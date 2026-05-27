@@ -7,7 +7,7 @@ RUN npm ci
 COPY frontend/ ./
 RUN npm run build
 
-FROM --platform=$BUILDPLATFORM golang:1.25.5-bookworm AS builder
+FROM --platform=$BUILDPLATFORM golang:1.25.10-bookworm AS builder
 ARG TARGETARCH
 WORKDIR /src
 COPY go.mod go.sum ./
