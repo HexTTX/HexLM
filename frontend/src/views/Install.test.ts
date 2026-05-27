@@ -5,6 +5,7 @@ import { publicApi } from '@/lib/axios'
 
 vi.mock('@/lib/axios', () => ({
   publicApi: {
+    get: vi.fn(),
     post: vi.fn()
   }
 }))
@@ -22,6 +23,7 @@ vi.mock('@/components/ui/switch', () => ({
 }))
 
 const mockedPublicPost = vi.mocked(publicApi.post)
+const mockedPublicGet = vi.mocked(publicApi.get)
 
 function mountInstall() {
   return mount(Install)
@@ -71,6 +73,13 @@ describe('Install', () => {
         }
       }
     })
+    mockedPublicGet.mockResolvedValue({
+      data: {
+        installed: false,
+        database_type: 'sqlite',
+        sqlite_path: 'data/hexlm-dev.db'
+      }
+    })
     mockedPublicPost.mockResolvedValue({ data: { installed: true } })
   })
 
@@ -82,8 +91,9 @@ describe('Install', () => {
     document.documentElement.classList.remove('dark', 'theme-transition')
   })
 
-  it('renders default sqlite install form', () => {
+  it('renders default sqlite install form', async () => {
     const wrapper = mountInstall()
+    await flushPromises()
 
     expect(wrapper.text()).toContain('HexLM 安装向导')
     expect(wrapper.text()).toContain('完成以下配置后即可进入后台管理系统')
@@ -91,7 +101,7 @@ describe('Install', () => {
     expect(wrapper.text()).toContain('管理员账号')
     expect(inputValue(wrapper, '8080')).toBe('8080')
     expect(wrapper.get('select').element.value).toBe('sqlite')
-    expect(inputValue(wrapper, 'data/hexlm.db')).toBe('data/hexlm.db')
+    expect(inputValue(wrapper, 'data/hexlm-dev.db')).toBe('data/hexlm-dev.db')
     expect(inputValue(wrapper, 'admin')).toBe('admin')
     expect(inputValue(wrapper, 'admin@example.com')).toBe('')
     expect(inputValue(wrapper, '请输入密码')).toBe('')
@@ -100,6 +110,7 @@ describe('Install', () => {
 
   it('switches database type to mysql and shows mysql fields', async () => {
     const wrapper = mountInstall()
+    await flushPromises()
 
     await wrapper.get('select').setValue('mysql')
 
@@ -108,11 +119,12 @@ describe('Install', () => {
     expect(inputValue(wrapper, 'root')).toBe('')
     expect(inputValue(wrapper, '密码')).toBe('')
     expect(inputValue(wrapper, 'HEXLM')).toBe('')
-    expect(wrapper.find('input[placeholder="data/hexlm.db"]').exists()).toBe(false)
+    expect(wrapper.find('input[placeholder="data/hexlm-dev.db"]').exists()).toBe(false)
   })
 
   it('enables redis settings with switch', async () => {
     const wrapper = mountInstall()
+    await flushPromises()
 
     await wrapper.get('.switch-stub').trigger('click')
 
@@ -123,9 +135,10 @@ describe('Install', () => {
 
   it('submits sqlite install config and redirects to login after success', async () => {
     const wrapper = mountInstall()
+    await flushPromises()
 
     await inputByPlaceholder(wrapper, '8080').setValue('9090')
-    await inputByPlaceholder(wrapper, 'data/hexlm.db').setValue('data/test.db')
+    await inputByPlaceholder(wrapper, 'data/hexlm-dev.db').setValue('data/test.db')
     await inputByPlaceholder(wrapper, 'admin').setValue('root')
     await inputByPlaceholder(wrapper, 'admin@example.com').setValue('root@example.com')
     await inputByPlaceholder(wrapper, '请输入密码').setValue('secret123')
@@ -151,6 +164,7 @@ describe('Install', () => {
 
   it('submits mysql and redis config when enabled', async () => {
     const wrapper = mountInstall()
+    await flushPromises()
 
     await wrapper.get('select').setValue('mysql')
     await inputByPlaceholder(wrapper, '127.0.0.1').setValue('mysql.local')
@@ -182,6 +196,7 @@ describe('Install', () => {
   it('shows backend error when install fails', async () => {
     mockedPublicPost.mockRejectedValueOnce({ response: { data: { message: '数据库连接失败' } } })
     const wrapper = mountInstall()
+    await flushPromises()
 
     await installButton(wrapper).trigger('click')
     await flushPromises()
@@ -196,6 +211,7 @@ describe('Install', () => {
       .mockRejectedValueOnce({ response: { data: { message: '数据库连接失败' } } })
       .mockResolvedValueOnce({ data: { installed: true } })
     const wrapper = mountInstall()
+    await flushPromises()
 
     await installButton(wrapper).trigger('click')
     await flushPromises()
@@ -219,6 +235,7 @@ describe('Install', () => {
 
   it('switches theme mode and clears transition class', async () => {
     const wrapper = mountInstall()
+    await flushPromises()
 
     await wrapper.find('button.absolute').trigger('click')
 

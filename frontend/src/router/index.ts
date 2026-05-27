@@ -1,5 +1,5 @@
-import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router';
-import type { Component } from 'vue';
+import { createRouter, createWebHistory, useRoute, type RouteRecordRaw } from 'vue-router';
+import { h, type Component } from 'vue';
 
 import { menuItems } from '@/config/menu';
 import { agentMenuItems } from '@/config/agent-menu';
@@ -34,19 +34,24 @@ function resolveDocumentTitle(path: string): string {
 
 // 简单的占位组件
 const PlaceholderComponent = {
-  template: `
-    <div class="bg-white p-8 rounded-xl border border-gray-200 shadow-sm dark:bg-card dark:border-border">
-      <h3 class="text-lg font-medium text-foreground mb-4">页面内容区</h3>
-      <p class="text-muted-foreground">正在构建: {{ $route.path }}</p>
-      <div class="mt-8 p-4 bg-secondary/20 rounded-lg border border-dashed border-border">
-        <p class="text-sm text-center text-muted-foreground">此处将加载具体业务组件</p>
-      </div>
-    </div>
-  `
+  setup() {
+    const route = useRoute();
+    return () => h('div', {
+      class: 'bg-white p-8 rounded-xl border border-gray-200 shadow-sm dark:bg-card dark:border-border',
+    }, [
+      h('h3', { class: 'text-lg font-medium text-foreground mb-4' }, '页面内容区'),
+      h('p', { class: 'text-muted-foreground' }, `正在构建: ${route.path}`),
+      h('div', { class: 'mt-8 p-4 bg-secondary/20 rounded-lg border border-dashed border-border' }, [
+        h('p', { class: 'text-sm text-center text-muted-foreground' }, '此处将加载具体业务组件'),
+      ]),
+    ]);
+  },
 };
 
 const EmptyRouteView = {
-  template: '<div />'
+  setup() {
+    return () => null;
+  },
 };
 
 // 懒加载组件类型

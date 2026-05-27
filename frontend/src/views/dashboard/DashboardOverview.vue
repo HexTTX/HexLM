@@ -322,7 +322,7 @@ const chartOption = computed(() => ({
         itemWidth: 12,
         itemHeight: 3
     },
-    grid: { left: 10, right: 16, top: 10, bottom: 36, containLabel: true },
+    grid: { left: 10, right: 16, top: 10, bottom: 36, outerBoundsMode: 'same', outerBoundsContain: 'axisLabel' },
     xAxis: {
         type: 'category',
         data: trendPoints.value.map(p => formatTimeLabel(p.time)),

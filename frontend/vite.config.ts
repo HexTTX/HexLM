@@ -62,10 +62,6 @@ export default defineConfig({
         target: 'http://localhost:8080',
         changeOrigin: true,
       },
-      '/install': {
-        target: 'http://localhost:8080',
-        changeOrigin: true,
-      },
       '/payment': {
         target: 'http://localhost:8080',
         changeOrigin: true,

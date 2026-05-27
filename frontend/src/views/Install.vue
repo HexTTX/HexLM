@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { publicApi } from '@/lib/axios'
 import { getErrorMessage } from '@/utils/errors'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -17,10 +17,11 @@ const error = ref('')
 const success = ref('')
 
 const { isDark, setLight, setDark } = usePublicEntryTheme()
+const defaultSqlitePath = ref('data/hexlm.db')
 
 const form = reactive({
   database_type: 'sqlite',
-  sqlite_path: 'data/hexlm.db',
+  sqlite_path: defaultSqlitePath.value,
   mysql_host: '127.0.0.1',
   mysql_port: 3306,
   mysql_user: '',
@@ -46,6 +47,21 @@ const installInputClass =
 const installSelectTriggerClass =
   'h-9 bg-slate-50/90 border-slate-200 text-slate-900 focus:ring-emerald-500/20 focus:border-emerald-500/40 dark:bg-slate-800/50 dark:border-white/10 dark:text-white'
 
+const loadInstallDefaults = async () => {
+  try {
+    const { data } = await publicApi.get('/api/install/status')
+    if (data?.database_type === 'sqlite' || data?.database_type === 'mysql') {
+      form.database_type = data.database_type
+    }
+    if (typeof data?.sqlite_path === 'string' && data.sqlite_path.trim() !== '') {
+      defaultSqlitePath.value = data.sqlite_path
+      form.sqlite_path = data.sqlite_path
+    }
+  } catch {
+    // 安装状态不可用时保留内置默认值，避免阻塞首次安装。
+  }
+}
+
 const handleInstall = async () => {
   loading.value = true
   error.value = ''
@@ -62,6 +78,10 @@ const handleInstall = async () => {
     loading.value = false
   }
 }
+
+onMounted(() => {
+  void loadInstallDefaults()
+})
 </script>
 
 <template>
@@ -167,7 +187,7 @@ const handleInstall = async () => {
               <!-- SQLite 配置 -->
               <div v-if="!isMySQL" class="col-span-5 space-y-1.5">
                 <Label class="text-xs text-slate-600 dark:text-white/70">数据库路径</Label>
-                <Input v-model="form.sqlite_path" placeholder="data/hexlm.db" :class="installInputClass" />
+                <Input v-model="form.sqlite_path" :placeholder="defaultSqlitePath" :class="installInputClass" />
               </div>
               <!-- MySQL 配置 -->
               <template v-else>

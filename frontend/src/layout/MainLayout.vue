@@ -17,7 +17,7 @@ import IdenticonAvatar from '@/components/IdenticonAvatar.vue';
 import {
   Tooltip, TooltipContent, TooltipProvider, TooltipTrigger
 } from '@/components/ui/tooltip';
-import { Dialog, DialogScrollContent } from '@/components/ui/dialog';
+import { Dialog, DialogDescription, DialogHeader, DialogScrollContent, DialogTitle } from '@/components/ui/dialog';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -353,6 +353,10 @@ const breadcrumbChain = computed(() => {
 
       <Dialog :open="profileDialogOpen" @update:open="handleProfileDialogOpenChange">
         <DialogScrollContent class="max-w-xl p-0 sm:max-h-[85vh]">
+          <DialogHeader class="sr-only">
+            <DialogTitle>个人资料</DialogTitle>
+            <DialogDescription>查看和更新当前管理员账号的公开资料与密码。</DialogDescription>
+          </DialogHeader>
           <Profile :key="profileDialogKey" />
         </DialogScrollContent>
       </Dialog>

@@ -14,8 +14,10 @@ import (
 )
 
 type InstallStatusResponse struct {
-	Installed bool   `json:"installed"`
-	Reason    string `json:"reason"`
+	Installed    bool   `json:"installed"`
+	Reason       string `json:"reason"`
+	DatabaseType string `json:"database_type"`
+	SQLitePath   string `json:"sqlite_path,omitempty"`
 }
 
 type InstallRequest struct {
@@ -41,7 +43,23 @@ type InstallRequest struct {
 func GetInstallStatus(c *gin.Context) {
 	installed, reason := core.DetectInstallStatus()
 	core.SetRuntimeInstalled(installed)
-	c.JSON(http.StatusOK, InstallStatusResponse{Installed: installed, Reason: reason})
+	databaseType := config.GetDatabaseType()
+	response := InstallStatusResponse{
+		Installed:    installed,
+		Reason:       reason,
+		DatabaseType: databaseType,
+	}
+	if strings.EqualFold(databaseType, "sqlite") {
+		response.SQLitePath = configuredSQLitePath()
+	}
+	c.JSON(http.StatusOK, response)
+}
+
+func configuredSQLitePath() string {
+	if config.ConfigData != nil {
+		return strings.TrimSpace(config.ConfigData.Database.Path)
+	}
+	return strings.TrimSpace(config.DefaultConfig().Database.Path)
 }
 
 func SubmitInstall(c *gin.Context) {
@@ -80,6 +98,9 @@ func SubmitInstall(c *gin.Context) {
 
 	if req.DatabaseType == "sqlite" {
 		path := strings.TrimSpace(req.SQLitePath)
+		if path == "" {
+			path = configuredSQLitePath()
+		}
 		if path == "" {
 			path = "data/hexlm.db"
 		}

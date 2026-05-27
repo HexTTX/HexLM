@@ -9,7 +9,7 @@ import { Label } from '@/components/ui/label';
 import TableStatusRow from '@/components/TableStatusRow.vue';
 import StaleDataAlert from '@/components/StaleDataAlert.vue';
 import UserIdentity from '@/components/UserIdentity.vue';
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import {
@@ -385,6 +385,7 @@ onMounted(() => {
         <DialogContent class="max-w-[620px]">
             <DialogHeader>
                 <DialogTitle class="flex items-center"><Gift class="w-5 h-5 mr-2 text-primary" /> 新建补偿</DialogTitle>
+                <DialogDescription class="sr-only">为指定授权用户提交时间或点数补偿申请。</DialogDescription>
             </DialogHeader>
             <div class="max-h-[72vh] space-y-3 overflow-y-auto pr-1">
                 <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
@@ -445,6 +446,7 @@ onMounted(() => {
                         ({{ infoDialog.currentIndex + 1 }}/{{ infoDialog.content.length }})
                     </span>
                 </DialogTitle>
+                <DialogDescription class="sr-only">查看补偿记录功能说明。</DialogDescription>
             </DialogHeader>
             <div class="space-y-4 text-sm text-muted-foreground">
                 <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-9">
