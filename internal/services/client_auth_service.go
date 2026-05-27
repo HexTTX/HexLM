@@ -1005,7 +1005,7 @@ func (s *ClientAuthService) CheckVerificationCodeGate(input VerificationCodeGate
 	}
 
 	var dailyCount int64
-	todayStart := biztime.GetBizDayStart(now)
+	todayStart := biztime.GetBizDayStart(now).In(now.Location())
 	if err := s.db.Model(&models.VerificationCode{}).
 		Where("app_id = ? AND target = ? AND type = ? AND created_at >= ?",
 			input.AppID, input.Target, input.CodeType, todayStart).

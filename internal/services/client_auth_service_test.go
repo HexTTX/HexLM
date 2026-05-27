@@ -1277,6 +1277,32 @@ func TestClientAuthServiceCheckVerificationCodeGateUsesBizDayStart(t *testing.T)
 	require.Equal(t, VerificationCodeGateFailureDailyLimit, result.Failure)
 }
 
+func TestClientAuthServiceCheckVerificationCodeGateUsesBizDayStartInNowLocation(t *testing.T) {
+	db := setupClientAuthServiceTestDB(t)
+	service := NewClientAuthService(db)
+	now := time.Date(2026, 5, 27, 17, 31, 0, 0, time.UTC) // 2026-05-28 01:31 in Asia/Shanghai.
+	appID := "app-verification-code-gate-utc-runner"
+	require.NoError(t, db.Create(&models.VerificationCode{
+		AppID:     appID,
+		Code:      "444444",
+		Type:      "register",
+		Target:    "utc-runner@example.com",
+		ExpiresAt: now.Add(10 * time.Minute),
+		CreatedAt: now.Add(-1 * time.Minute),
+	}).Error)
+
+	result, err := service.CheckVerificationCodeGate(VerificationCodeGateInput{
+		AppID:      appID,
+		CodeType:   "register",
+		Target:     "utc-runner@example.com",
+		Cooldown:   0,
+		DailyLimit: 1,
+		Now:        now,
+	})
+	require.NoError(t, err)
+	require.Equal(t, VerificationCodeGateFailureDailyLimit, result.Failure)
+}
+
 func TestClientAuthServiceCreateVerificationCode(t *testing.T) {
 	db := setupClientAuthServiceTestDB(t)
 	service := NewClientAuthService(db)

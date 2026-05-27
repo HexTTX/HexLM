@@ -589,10 +589,11 @@ func TestSendVerificationCodeDailyLimitKeepsResponseShape(t *testing.T) {
 		Category: "email",
 	}).FirstOrCreate(&models.SystemConfig{}).Error)
 
-	now := biztime.Now()
+	now := time.Now()
 	createdAt := now.Add(-time.Minute)
-	if createdAt.Before(biztime.GetBizDayStart(now)) {
-		createdAt = biztime.GetBizDayStart(now)
+	todayStart := biztime.GetBizDayStart(now).In(now.Location())
+	if createdAt.Before(todayStart) {
+		createdAt = todayStart
 	}
 	require.NoError(t, env.db.Create(&models.VerificationCode{
 		AppID:     env.app.AppID,

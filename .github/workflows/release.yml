@@ -61,7 +61,7 @@ jobs:
           version="${RELEASE_VERSION#v}"
           build_date="$(date -u +%Y-%m-%d)"
           build_number="$(date -u +%Y%m%d).001"
-          ldflags="-s -w -X hexmlm/api.Version=${version} -X hexmlm/api.BuildDate=${build_date} -X hexmlm/api.BuildNumber=${build_number}"
+          ldflags="-s -w -X hexlm/api.Version=${version} -X hexlm/api.BuildDate=${build_date} -X hexlm/api.BuildNumber=${build_number}"
           ip2region_url="https://raw.githubusercontent.com/lionsoul2014/ip2region/82a73fa60d8c/data/ip2region_v4.xdb"
           ip2region_sha256="cabf0493883e94015da95ce9ef22b514d9494eb47f66b22942c7710c5d6720be"
 
@@ -74,15 +74,15 @@ jobs:
           build_target() {
             local goos="$1"
             local goarch="$2"
-            local archive_base="hexmlm_${version}_${goos}_${goarch}"
+            local archive_base="hexlm_${version}_${goos}_${goarch}"
             local workdir="build/${goos}_${goarch}"
-            local binary_name="hexmlm"
+            local binary_name="hexlm"
 
             rm -rf "$workdir"
             mkdir -p "$workdir"
 
             if [[ "$goos" == "windows" ]]; then
-              binary_name="hexmlm.exe"
+              binary_name="hexlm.exe"
             fi
 
             CGO_ENABLED=0 GOOS="$goos" GOARCH="$goarch" go build -trimpath -ldflags="$ldflags" -o "$workdir/$binary_name" .
@@ -118,7 +118,10 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.RELEASE_VERSION }}
-          generate_release_notes: true
+          body: |
+            Release ${{ env.RELEASE_VERSION }}
+
+            Download the archive for your platform and verify it with SHA256SUMS.txt.
           files: |
             dist/*.tar.gz
             dist/*.zip
