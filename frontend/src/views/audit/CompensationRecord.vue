@@ -1,5 +1,5 @@
 ﻿<script setup lang="ts">
-import { ref, watch, onMounted, type Component } from 'vue';
+import { computed, ref, watch, onMounted, type Component } from 'vue';
 import { useDebounceFn } from '@vueuse/core';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -22,6 +22,7 @@ import { useToast } from '@/composables/useToast';
 import { useAppStore } from '@/stores/app';
 import { formatDateTime } from '@/utils/formatters';
 import { getErrorMessage } from '@/utils/errors';
+import type { LicenseUser } from '@/types';
 import api from '@/lib/axios';
 
 const toast = useToast();
@@ -132,21 +133,106 @@ const refreshRecords = async () => {
 
 const createDialogOpen = ref(false);
 const newComp = ref({ user_id: '', type: 'time' as CompType, amount: 0, reason: '' });
+type CompensationUserOption = Pick<LicenseUser, 'id' | 'username' | 'status' | 'balance_time' | 'balance_points'>;
+const compensationUserSearch = ref('');
+const compensationUserOptions = ref<CompensationUserOption[]>([]);
+const compensationUserLoading = ref(false);
+const compensationUserError = ref('');
+const selectedCompensationUser = ref<CompensationUserOption | null>(null);
+const compensationAmountLabel = computed(() => {
+    switch (newComp.value.type) {
+        case 'time':
+            return '补偿时长（分钟）';
+        case 'points':
+            return '补偿点数';
+        case 'card':
+            return '补发卡密数量';
+        case 'refund':
+            return '退款金额';
+        default:
+            return '补偿数量';
+    }
+});
+
+const compensationAmountPlaceholder = computed(() => {
+    switch (newComp.value.type) {
+        case 'time':
+            return '例如：1440 表示 1 天';
+        case 'points':
+            return '请输入补偿点数';
+        case 'card':
+            return '请输入补发数量';
+        case 'refund':
+            return '请输入退款金额';
+        default:
+            return '请输入补偿数量';
+    }
+});
 
 const openCreateDialog = () => {
     newComp.value = { user_id: '', type: 'time', amount: 0, reason: '' };
+    compensationUserSearch.value = '';
+    compensationUserOptions.value = [];
+    compensationUserError.value = '';
+    selectedCompensationUser.value = null;
     createDialogOpen.value = true;
 };
 
+const searchCompensationUsers = async () => {
+    const keyword = compensationUserSearch.value.trim();
+    compensationUserError.value = '';
+    if (!appStore.currentAppId || keyword === '') {
+        compensationUserOptions.value = [];
+        return;
+    }
+
+    compensationUserLoading.value = true;
+    try {
+        const res = await api.get('/license/users', {
+            params: {
+                app_id: appStore.currentAppId,
+                keyword,
+                page_size: 8
+            }
+        });
+        compensationUserOptions.value = res.data.items || [];
+    } catch (err: unknown) {
+        compensationUserOptions.value = [];
+        compensationUserError.value = getErrorMessage(err, '搜索用户失败');
+    } finally {
+        compensationUserLoading.value = false;
+    }
+};
+
+const debouncedSearchCompensationUsers = useDebounceFn(searchCompensationUsers, 250);
+
+const selectCompensationUser = (user: CompensationUserOption) => {
+    selectedCompensationUser.value = user;
+    newComp.value.user_id = user.id;
+    compensationUserSearch.value = user.username;
+    compensationUserOptions.value = [];
+    compensationUserError.value = '';
+};
+
+watch(compensationUserSearch, value => {
+    if (selectedCompensationUser.value && value === selectedCompensationUser.value.username) {
+        return;
+    }
+    selectedCompensationUser.value = null;
+    newComp.value.user_id = value.trim();
+    debouncedSearchCompensationUsers();
+});
+
 const createCompensation = async () => {
-    if (!newComp.value.user_id || !newComp.value.reason) {
+    const licenseUserID = selectedCompensationUser.value?.id || newComp.value.user_id.trim();
+    if (!licenseUserID || !newComp.value.reason) {
         toast.warning('请填写完整信息');
         return;
     }
     try {
         await api.post('compensations', {
             app_id: appStore.currentAppId,
-            license_user_id: newComp.value.user_id.trim(),
+            license_user_id: licenseUserID,
             type: newComp.value.type,
             time_value: newComp.value.type === 'time' ? newComp.value.amount : 0,
             points_value: newComp.value.type === 'points' ? newComp.value.amount : 0,
@@ -389,15 +475,36 @@ onMounted(() => {
             </DialogHeader>
             <div class="max-h-[72vh] space-y-3 overflow-y-auto pr-1">
                 <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
-                    <div class="grid gap-2 sm:grid-cols-[minmax(0,1fr)_160px]">
-                        <div class="space-y-1.5">
-                            <Label class="block text-xs font-bold opacity-70 uppercase">用户ID</Label>
-                            <Input v-model="newComp.user_id" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" placeholder="U10001" />
+                    <div class="space-y-1.5">
+                        <Label class="block text-xs font-bold opacity-70 uppercase">搜索用户</Label>
+                        <Input
+                            v-model="compensationUserSearch"
+                            :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]"
+                            placeholder="搜索用户名 / 用户ID"
+                        />
+                        <div v-if="selectedCompensationUser" class="rounded-md border border-emerald-500/20 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-700 dark:text-emerald-300">
+                            已选择：{{ selectedCompensationUser.username }} · {{ selectedCompensationUser.id }}
                         </div>
-                        <div class="space-y-1.5">
-                            <Label class="block text-xs font-bold opacity-70 uppercase">数量</Label>
-                            <Input type="number" v-model.number="newComp.amount" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
+                        <div v-else-if="compensationUserLoading" class="rounded-md border border-border/60 bg-background/60 px-3 py-2 text-xs text-muted-foreground">
+                            正在搜索用户...
                         </div>
+                        <div v-else-if="compensationUserOptions.length > 0" class="max-h-44 overflow-y-auto rounded-md border border-border/60 bg-background/95 p-1 shadow-sm">
+                            <button
+                                v-for="user in compensationUserOptions"
+                                :key="user.id"
+                                type="button"
+                                class="flex w-full items-center justify-between rounded px-2 py-2 text-left text-xs hover:bg-muted"
+                                @click="selectCompensationUser(user)"
+                            >
+                                <span class="min-w-0">
+                                    <span class="block truncate font-medium">{{ user.username }}</span>
+                                    <span class="block truncate text-muted-foreground">{{ user.id }}</span>
+                                </span>
+                                <span class="ml-3 shrink-0 text-muted-foreground">{{ user.status }}</span>
+                            </button>
+                        </div>
+                        <p v-else-if="compensationUserError" class="text-xs text-destructive">{{ compensationUserError }}</p>
+                        <p v-else class="text-xs text-muted-foreground">输入用户名或用户 ID 搜索，也可以直接粘贴用户 ID。</p>
                     </div>
                     <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary">
                         补偿对象
@@ -406,17 +513,23 @@ onMounted(() => {
 
                 <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
                     <div class="space-y-3">
-                        <div class="max-w-[220px] space-y-1.5">
-                            <Label class="block text-xs font-bold opacity-70 uppercase">补偿类型</Label>
-                            <Select v-model="newComp.type">
-                                <SelectTrigger :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]"><SelectValue /></SelectTrigger>
-                                <SelectContent>
-                                    <SelectItem value="time">时长补偿</SelectItem>
-                                    <SelectItem value="points">点数补偿</SelectItem>
-                                    <SelectItem value="card">卡密补发</SelectItem>
-                                    <SelectItem value="refund">退款</SelectItem>
-                                </SelectContent>
-                            </Select>
+                        <div class="grid gap-2 sm:grid-cols-[220px_minmax(0,1fr)]">
+                            <div class="space-y-1.5">
+                                <Label class="block text-xs font-bold opacity-70 uppercase">补偿类型</Label>
+                                <Select v-model="newComp.type">
+                                    <SelectTrigger :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]"><SelectValue /></SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem value="time">时长补偿</SelectItem>
+                                        <SelectItem value="points">点数补偿</SelectItem>
+                                        <SelectItem value="card">卡密补发</SelectItem>
+                                        <SelectItem value="refund">退款</SelectItem>
+                                    </SelectContent>
+                                </Select>
+                            </div>
+                            <div class="space-y-1.5">
+                                <Label class="block text-xs font-bold opacity-70 uppercase">{{ compensationAmountLabel }}</Label>
+                                <Input type="number" v-model.number="newComp.amount" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" :placeholder="compensationAmountPlaceholder" min="0" />
+                            </div>
                         </div>
                         <div class="space-y-1.5">
                             <Label class="block text-xs font-bold opacity-70 uppercase">补偿原因</Label>

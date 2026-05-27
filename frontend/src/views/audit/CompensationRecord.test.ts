@@ -129,6 +129,23 @@ function mockCompensationResponses(items = records) {
     if (url === 'compensations/stats') {
       return Promise.resolve({ data: { ...stats } })
     }
+    if (url === '/license/users') {
+      return Promise.resolve({
+        data: {
+          items: [
+            {
+              id: 'license-user-alpha',
+              app_id: 'app-1',
+              username: 'AlphaUser',
+              status: 'active',
+              balance_time: 120,
+              balance_points: 30
+            }
+          ],
+          total: 1
+        }
+      })
+    }
     return Promise.resolve({ data: {} })
   })
   mockedApiPost.mockResolvedValue({ data: {} })
@@ -160,10 +177,20 @@ function teleportedButtonByText(text: string) {
   return button
 }
 
+function inputByPlaceholder(wrapper: ReturnType<typeof mount>, placeholder: string) {
+  const input = wrapper.findAll('input').find(item => item.attributes('placeholder') === placeholder)
+  if (!input) throw new Error(`Input not found: ${placeholder}`)
+  return input
+}
+
 function recordRow(wrapper: ReturnType<typeof mount>, username: string) {
   const row = wrapper.findAll('tr').find(item => item.text().includes(username))
   if (!row) throw new Error(`Compensation row not found: ${username}`)
   return row
+}
+
+function formLabels(wrapper: ReturnType<typeof mount>) {
+  return wrapper.findAll('label').map(item => item.text())
 }
 
 function requireWrapper<T>(item: T | undefined, message: string): T {
@@ -296,6 +323,55 @@ describe('CompensationRecord', () => {
         app_id: 'app-1'
       }
     })
+  })
+
+  it('searches and selects a compensation user before submit', async () => {
+    setupCurrentApp()
+    const wrapper = await mountCompensationRecord()
+    mockedApiGet.mockClear()
+
+    teleportedButtonByText('新建补偿').click()
+    await flushPromises()
+
+    await inputByPlaceholder(wrapper, '搜索用户名 / 用户ID').setValue('alpha')
+    await flushPromises()
+
+    expect(mockedApiGet).toHaveBeenCalledWith('/license/users', {
+      params: {
+        app_id: 'app-1',
+        keyword: 'alpha',
+        page_size: 8
+      }
+    })
+
+    await buttonByText(wrapper, 'AlphaUser').trigger('click')
+    await inputByPlaceholder(wrapper, '例如：1440 表示 1 天').setValue('60')
+    await wrapper.get('textarea').setValue('搜索选择补偿')
+    await buttonByText(wrapper, '提交').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPost).toHaveBeenCalledWith('compensations', expect.objectContaining({
+      license_user_id: 'license-user-alpha',
+      time_value: 60,
+      reason: '搜索选择补偿'
+    }))
+  })
+
+  it('labels compensation amount by selected type', async () => {
+    setupCurrentApp()
+    const wrapper = await mountCompensationRecord()
+
+    teleportedButtonByText('新建补偿').click()
+    await flushPromises()
+
+    expect(formLabels(wrapper)).toContain('补偿时长（分钟）')
+    expect(formLabels(wrapper)).not.toContain('数量')
+
+    const selects = wrapper.findAll('select')
+    await requireWrapper(selects[selects.length - 1], 'Compensation type select not found').setValue('points')
+
+    expect(formLabels(wrapper)).toContain('补偿点数')
+    expect(formLabels(wrapper)).not.toContain('补偿时长（分钟）')
   })
 
   it('approves and rejects pending records', async () => {
