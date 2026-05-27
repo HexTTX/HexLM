@@ -589,7 +589,7 @@ func TestSendVerificationCodeDailyLimitKeepsResponseShape(t *testing.T) {
 		Category: "email",
 	}).FirstOrCreate(&models.SystemConfig{}).Error)
 
-	now := time.Now()
+	now := biztime.Now()
 	createdAt := now.Add(-time.Minute)
 	if createdAt.Before(biztime.GetBizDayStart(now)) {
 		createdAt = biztime.GetBizDayStart(now)
