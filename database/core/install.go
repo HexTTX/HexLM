@@ -11,9 +11,11 @@ import (
 	"time"
 )
 
-const installLockPath = "data/install.lock"
-
 var runtimeInstalled atomic.Bool
+
+func getInstallLockPath() string {
+	return config.ResolvePath(filepath.Join("data", "install.lock"))
+}
 
 func SetRuntimeInstalled(installed bool) {
 	runtimeInstalled.Store(installed)
@@ -26,6 +28,7 @@ func IsRuntimeInstalled() bool {
 // CreateInstallLock 创建安装锁文件
 func CreateInstallLock() error {
 	// 确保 data 目录存在
+	installLockPath := getInstallLockPath()
 	dir := filepath.Dir(installLockPath)
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		return fmt.Errorf("创建目录失败: %w", err)
@@ -42,6 +45,7 @@ func CreateInstallLock() error {
 
 // RemoveInstallLock 删除安装锁文件（用于重新安装）
 func RemoveInstallLock() error {
+	installLockPath := getInstallLockPath()
 	if _, err := os.Stat(installLockPath); os.IsNotExist(err) {
 		return nil // 文件不存在，无需删除
 	}
@@ -50,7 +54,7 @@ func RemoveInstallLock() error {
 
 // HasInstallLock 检查安装锁文件是否存在
 func HasInstallLock() bool {
-	_, err := os.Stat(installLockPath)
+	_, err := os.Stat(getInstallLockPath())
 	return err == nil
 }
 

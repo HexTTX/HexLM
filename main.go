@@ -259,8 +259,10 @@ func main() {
 	}
 
 	// 关闭数据库连接
-	if sqlDB, err := core.DB.DB(); err == nil {
-		sqlDB.Close()
+	if core.DB != nil {
+		if sqlDB, err := core.DB.DB(); err == nil {
+			sqlDB.Close()
+		}
 	}
 
 	kit.SugaredLogger.Info("[服务器] 服务已关闭")

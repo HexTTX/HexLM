@@ -278,7 +278,7 @@ func OpenDatabaseWithConfig(dbCfg config.DatabaseConfig) (*gorm.DB, error) {
 		dsn := fmt.Sprintf("%s:%s@tcp(%s:%d)/%s?charset=%s&parseTime=True&loc=Local", dbCfg.Username, dbCfg.Password, dbCfg.Host, dbCfg.Port, dbCfg.Name, dbCfg.Charset)
 		return gorm.Open(mysql.Open(dsn), &gorm.Config{DisableForeignKeyConstraintWhenMigrating: true})
 	case "sqlite", "":
-		return gorm.Open(sqlite.Open(dbCfg.Path), &gorm.Config{DisableForeignKeyConstraintWhenMigrating: true})
+		return gorm.Open(sqlite.Open(config.ResolvePath(dbCfg.Path)), &gorm.Config{DisableForeignKeyConstraintWhenMigrating: true})
 	default:
 		return nil, fmt.Errorf("unsupported database type: %s", dbCfg.Type)
 	}
