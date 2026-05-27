@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
-	"hexmlm/internal/services"
+	"hexlm/internal/services"
 )
 
 // SessionListResponse 会话列表响应

@@ -1,6 +1,6 @@
 package kit
 
-import "hexmlm/internal/i18n"
+import "hexlm/internal/i18n"
 
 // ErrorDefinition describes the stable, localizable contract for an error code.
 type ErrorDefinition struct {

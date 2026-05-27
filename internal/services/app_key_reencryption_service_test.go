@@ -6,9 +6,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	"hexmlm/config"
-	"hexmlm/database/models"
-	"hexmlm/internal/kit"
+	"hexlm/config"
+	"hexlm/database/models"
+	"hexlm/internal/kit"
 
 	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/require"

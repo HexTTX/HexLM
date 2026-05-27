@@ -4,8 +4,8 @@ import (
 	"errors"
 	"time"
 
-	"hexmlm/database/models"
-	"hexmlm/internal/kit"
+	"hexlm/database/models"
+	"hexlm/internal/kit"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"

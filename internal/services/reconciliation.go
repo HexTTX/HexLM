@@ -7,11 +7,11 @@ import (
 	"sync"
 	"time"
 
-	"hexmlm/database/models"
-	"hexmlm/internal/kit"
-	"hexmlm/payment"
-	"hexmlm/payment/alipay"
-	"hexmlm/payment/wxpay"
+	"hexlm/database/models"
+	"hexlm/internal/kit"
+	"hexlm/payment"
+	"hexlm/payment/alipay"
+	"hexlm/payment/wxpay"
 
 	"gorm.io/gorm"
 )

@@ -3,8 +3,8 @@ package services
 import (
 	"testing"
 
-	"hexmlm/database/models"
-	"hexmlm/internal/kit"
+	"hexlm/database/models"
+	"hexlm/internal/kit"
 
 	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/require"

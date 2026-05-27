@@ -5,9 +5,9 @@ import (
 	"testing"
 	"time"
 
-	"hexmlm/database/core"
-	"hexmlm/database/models"
-	"hexmlm/internal/kit"
+	"hexlm/database/core"
+	"hexlm/database/models"
+	"hexlm/internal/kit"
 
 	"github.com/glebarez/sqlite"
 	"go.uber.org/zap"

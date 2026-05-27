@@ -10,10 +10,10 @@ import (
 	"strings"
 	"time"
 
-	"hexmlm/api"
-	"hexmlm/config"
-	"hexmlm/database/core"
-	"hexmlm/internal/middleware"
+	"hexlm/api"
+	"hexlm/config"
+	"hexlm/database/core"
+	"hexlm/internal/middleware"
 
 	"github.com/gin-gonic/gin"
 )

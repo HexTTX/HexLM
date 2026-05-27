@@ -8,13 +8,13 @@ import (
 	"strconv"
 	"time"
 
-	"hexmlm/database/models"
-	"hexmlm/internal/kit"
-	"hexmlm/internal/middleware"
-	"hexmlm/internal/services"
-	"hexmlm/payment"
-	"hexmlm/payment/alipay"
-	"hexmlm/payment/wxpay"
+	"hexlm/database/models"
+	"hexlm/internal/kit"
+	"hexlm/internal/middleware"
+	"hexlm/internal/services"
+	"hexlm/payment"
+	"hexlm/payment/alipay"
+	"hexlm/payment/wxpay"
 
 	"github.com/gin-gonic/gin"
 )

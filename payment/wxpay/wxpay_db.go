@@ -1,7 +1,7 @@
 package wxpay
 
 import (
-	"hexmlm/database/core"
+	"hexlm/database/core"
 
 	"gorm.io/gorm"
 )

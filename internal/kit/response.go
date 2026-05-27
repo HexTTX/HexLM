@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"net/http"
 
-	"hexmlm/internal/i18n"
+	"hexlm/internal/i18n"
 
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"

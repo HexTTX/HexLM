@@ -1,7 +1,7 @@
 package services
 
 import (
-	"hexmlm/database/models"
+	"hexlm/database/models"
 	"time"
 )
 

@@ -16,8 +16,8 @@ import (
 	"strings"
 	"time"
 
-	"hexmlm/internal/kit"
-	"hexmlm/payment"
+	"hexlm/internal/kit"
+	"hexlm/payment"
 )
 
 const (

@@ -5,8 +5,8 @@ import (
 	"log"
 	"os"
 
-	"hexmlm/config"
-	"hexmlm/database/core"
+	"hexlm/config"
+	"hexlm/database/core"
 )
 
 func main() {

@@ -3,8 +3,8 @@ package core
 import (
 	"context"
 	"encoding/json"
-	"hexmlm/config"
-	"hexmlm/internal/kit"
+	"hexlm/config"
+	"hexlm/internal/kit"
 	"time"
 
 	"github.com/redis/go-redis/v9"

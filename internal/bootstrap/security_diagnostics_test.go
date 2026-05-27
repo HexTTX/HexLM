@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	"hexmlm/internal/kit"
+	"hexlm/internal/kit"
 
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"

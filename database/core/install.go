@@ -2,8 +2,8 @@ package core
 
 import (
 	"fmt"
-	"hexmlm/config"
-	"hexmlm/database/models"
+	"hexlm/config"
+	"hexlm/database/models"
 	"os"
 	"path/filepath"
 	"strings"

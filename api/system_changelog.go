@@ -2,8 +2,8 @@ package api
 
 import (
 	"encoding/json"
-	"hexmlm/config"
-	"hexmlm/database/models"
+	"hexlm/config"
+	"hexlm/database/models"
 	"net/http"
 	"os"
 	"path/filepath"

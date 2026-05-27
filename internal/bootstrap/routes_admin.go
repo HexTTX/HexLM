@@ -1,8 +1,8 @@
 package bootstrap
 
 import (
-	"hexmlm/api"
-	"hexmlm/internal/middleware"
+	"hexlm/api"
+	"hexlm/internal/middleware"
 	"time"
 
 	"github.com/gin-gonic/gin"

@@ -11,9 +11,9 @@ import (
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
 	"golang.org/x/crypto/bcrypt"
-	"hexmlm/database/models"
-	"hexmlm/internal/kit"
-	"hexmlm/internal/services"
+	"hexlm/database/models"
+	"hexlm/internal/kit"
+	"hexlm/internal/services"
 )
 
 // licenseUserToDTO 将 LicenseUser 转换为安全的响应 DTO

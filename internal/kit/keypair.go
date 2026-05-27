@@ -13,7 +13,7 @@ import (
 	"os"
 	"sync"
 
-	"hexmlm/config"
+	"hexlm/config"
 )
 
 var (

@@ -3,7 +3,7 @@ package api
 import (
 	"testing"
 
-	"hexmlm/database/models"
+	"hexlm/database/models"
 
 	"github.com/stretchr/testify/assert"
 )

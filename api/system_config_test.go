@@ -5,8 +5,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"hexmlm/database/core"
-	"hexmlm/database/models"
+	"hexlm/database/core"
+	"hexlm/database/models"
 
 	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"

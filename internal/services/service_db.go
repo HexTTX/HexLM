@@ -1,7 +1,7 @@
 package services
 
 import (
-	"hexmlm/database/core"
+	"hexlm/database/core"
 
 	"gorm.io/gorm"
 )

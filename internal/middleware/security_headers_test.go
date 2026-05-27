@@ -6,7 +6,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"hexmlm/config"
+	"hexlm/config"
 
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"

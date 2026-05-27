@@ -6,13 +6,13 @@
 
 ```bash
 docker compose --env-file .env -f deploy/compose/docker-compose.yml ps
-docker compose --env-file .env -f deploy/compose/docker-compose.yml logs -f hexmlm
+docker compose --env-file .env -f deploy/compose/docker-compose.yml logs -f hexlm
 ```
 
 SQLite 模式请替换为对应 Compose 文件：
 
 ```bash
-docker compose --env-file .env -f deploy/compose/docker-compose.sqlite.yml logs -f hexmlm
+docker compose --env-file .env -f deploy/compose/docker-compose.sqlite.yml logs -f hexlm
 ```
 
 ## 端口无法访问

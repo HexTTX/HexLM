@@ -1,6 +1,6 @@
 package api
 
-import "hexmlm/internal/services"
+import "hexlm/internal/services"
 
 func serviceProvider() services.Provider {
 	return services.DefaultProvider()

@@ -1,7 +1,7 @@
 package middleware
 
 import (
-	"hexmlm/internal/kit"
+	"hexlm/internal/kit"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"

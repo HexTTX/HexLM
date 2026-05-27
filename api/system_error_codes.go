@@ -6,8 +6,8 @@ import (
 	"strconv"
 	"time"
 
-	"hexmlm/internal/middleware"
-	"hexmlm/internal/services"
+	"hexlm/internal/middleware"
+	"hexlm/internal/services"
 	"net/http"
 
 	"github.com/gin-gonic/gin"

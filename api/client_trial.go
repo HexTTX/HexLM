@@ -6,9 +6,9 @@ import (
 	"strings"
 	"time"
 
-	"hexmlm/internal/kit"
-	"hexmlm/internal/middleware"
-	"hexmlm/internal/services"
+	"hexlm/internal/kit"
+	"hexlm/internal/middleware"
+	"hexlm/internal/services"
 
 	"github.com/gin-gonic/gin"
 )

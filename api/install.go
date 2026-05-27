@@ -1,9 +1,9 @@
 package api
 
 import (
-	"hexmlm/config"
-	"hexmlm/database/core"
-	"hexmlm/internal/kit"
+	"hexlm/config"
+	"hexlm/database/core"
+	"hexlm/internal/kit"
 	"net/http"
 	"os"
 	"path/filepath"

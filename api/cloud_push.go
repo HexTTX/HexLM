@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"hexmlm/database/models"
-	"hexmlm/internal/services"
+	"hexlm/database/models"
+	"hexlm/internal/services"
 
 	"github.com/gin-gonic/gin"
 )

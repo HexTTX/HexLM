@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"hexmlm/payment"
+	"hexlm/payment"
 )
 
 const (

@@ -1,9 +1,9 @@
-name: hexmlm-sqlite
+name: hexlm-sqlite
 
 services:
-  hexmlm:
-    image: ${HEXLM_IMAGE:-ghcr.io/hexmlm/hexmlm:latest}
-    container_name: hexmlm-sqlite
+  hexlm:
+    image: ${HEXLM_IMAGE:-ghcr.io/hexttx/hexlm:latest}
+    container_name: hexlm-sqlite
     restart: unless-stopped
     ports:
       - "${BIND_HOST:-127.0.0.1}:${HEXLM_PORT:-8080}:8080"
@@ -23,8 +23,8 @@ services:
       JWT_SECRET: ${JWT_SECRET:-}
       HEXLM_MASTER_SALT: ${HEXLM_MASTER_SALT:-}
     volumes:
-      - hexmlm-sqlite-runtime:/app/runtime
+      - hexlm-sqlite-runtime:/app/runtime
 
 volumes:
-  hexmlm-sqlite-runtime:
-    name: hexmlm-sqlite_runtime
+  hexlm-sqlite-runtime:
+    name: hexlm-sqlite_runtime

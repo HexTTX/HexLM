@@ -1,8 +1,8 @@
 package api
 
 import (
-	"hexmlm/database/models"
-	"hexmlm/internal/services"
+	"hexlm/database/models"
+	"hexlm/internal/services"
 )
 
 type ClientDeviceSwitchRequest struct {

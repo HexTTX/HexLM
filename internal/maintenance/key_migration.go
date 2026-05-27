@@ -4,9 +4,9 @@ import (
 	"fmt"
 	"log"
 
-	"hexmlm/config"
-	"hexmlm/database/core"
-	"hexmlm/internal/kit"
+	"hexlm/config"
+	"hexlm/database/core"
+	"hexlm/internal/kit"
 )
 
 // MigrateExistingKeys 迁移现有密钥到加密存储

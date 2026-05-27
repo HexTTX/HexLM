@@ -4,8 +4,8 @@ import (
 	"container/list"
 	"encoding/json"
 	"fmt"
-	"hexmlm/config"
-	"hexmlm/internal/kit"
+	"hexlm/config"
+	"hexlm/internal/kit"
 	"sync"
 	"time"
 

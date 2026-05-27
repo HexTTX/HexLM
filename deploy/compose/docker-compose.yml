@@ -1,9 +1,9 @@
-name: hexmlm
+name: hexlm
 
 services:
-  hexmlm:
-    image: ${HEXLM_IMAGE:-ghcr.io/hexmlm/hexmlm:latest}
-    container_name: hexmlm
+  hexlm:
+    image: ${HEXLM_IMAGE:-ghcr.io/hexttx/hexlm:latest}
+    container_name: hexlm
     restart: unless-stopped
     ports:
       - "${BIND_HOST:-0.0.0.0}:${HEXLM_PORT:-8080}:8080"
@@ -18,9 +18,9 @@ services:
       DB_TYPE: mysql
       DB_HOST: mysql
       DB_PORT: 3306
-      DB_USERNAME: ${DB_USERNAME:-hexmlm}
-      DB_PASSWORD: ${DB_PASSWORD:-hexmlm-change-me}
-      DB_NAME: ${DB_NAME:-hexmlm}
+      DB_USERNAME: ${DB_USERNAME:-hexlm}
+      DB_PASSWORD: ${DB_PASSWORD:-hexlm-change-me}
+      DB_NAME: ${DB_NAME:-hexlm}
       DB_CHARSET: ${DB_CHARSET:-utf8mb4}
       DB_AUTO_MIGRATE: ${DB_AUTO_MIGRATE:-true}
       DB_AUTO_SEED: ${DB_AUTO_SEED:-false}
@@ -28,22 +28,22 @@ services:
       JWT_SECRET: ${JWT_SECRET:-}
       HEXLM_MASTER_SALT: ${HEXLM_MASTER_SALT:-}
     volumes:
-      - hexmlm-runtime:/app/runtime
+      - hexlm-runtime:/app/runtime
     depends_on:
       mysql:
         condition: service_healthy
     networks:
-      - hexmlm-net
+      - hexlm-net
 
   mysql:
     image: mysql:8.4
-    container_name: hexmlm-mysql
+    container_name: hexlm-mysql
     restart: unless-stopped
     environment:
-      MYSQL_ROOT_PASSWORD: ${HEXLM_MYSQL_ROOT_PASSWORD:-hexmlm-root-change-me}
-      MYSQL_DATABASE: ${HEXLM_MYSQL_DATABASE:-hexmlm}
-      MYSQL_USER: ${HEXLM_MYSQL_USER:-hexmlm}
-      MYSQL_PASSWORD: ${HEXLM_MYSQL_PASSWORD:-hexmlm-change-me}
+      MYSQL_ROOT_PASSWORD: ${HEXLM_MYSQL_ROOT_PASSWORD:-hexlm-root-change-me}
+      MYSQL_DATABASE: ${HEXLM_MYSQL_DATABASE:-hexlm}
+      MYSQL_USER: ${HEXLM_MYSQL_USER:-hexlm}
+      MYSQL_PASSWORD: ${HEXLM_MYSQL_PASSWORD:-hexlm-change-me}
       TZ: ${TZ:-Asia/Shanghai}
     command:
       - --character-set-server=utf8mb4
@@ -55,16 +55,16 @@ services:
       retries: 12
       start_period: 30s
     volumes:
-      - hexmlm-mysql-data:/var/lib/mysql
+      - hexlm-mysql-data:/var/lib/mysql
     networks:
-      - hexmlm-net
+      - hexlm-net
 
 networks:
-  hexmlm-net:
+  hexlm-net:
     driver: bridge
 
 volumes:
-  hexmlm-runtime:
-    name: hexmlm_runtime
-  hexmlm-mysql-data:
-    name: hexmlm_mysql_data
+  hexlm-runtime:
+    name: hexlm_runtime
+  hexlm-mysql-data:
+    name: hexlm_mysql_data

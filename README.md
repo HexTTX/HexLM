@@ -56,8 +56,8 @@ Run it as a full **MySQL** deployment for production-style environments or as a 
 ### Interactive Deployment
 
 ```bash
-git clone <repository-url> hexmlm
-cd hexmlm
+git clone <repository-url> hexlm
+cd hexlm
 bash deploy/deploy.sh
 ```
 
@@ -80,7 +80,7 @@ Standard image mode:
 ```bash
 cp deploy/env/.env.example .env
 docker compose --env-file .env -f deploy/compose/docker-compose.yml up -d
-docker compose --env-file .env -f deploy/compose/docker-compose.yml logs -f hexmlm
+docker compose --env-file .env -f deploy/compose/docker-compose.yml logs -f hexlm
 ```
 
 Standard local build mode:
@@ -88,7 +88,7 @@ Standard local build mode:
 ```bash
 cp deploy/env/.env.example .env
 docker compose --env-file .env -f deploy/compose/docker-compose.local.yml up -d --build
-docker compose --env-file .env -f deploy/compose/docker-compose.local.yml logs -f hexmlm
+docker compose --env-file .env -f deploy/compose/docker-compose.local.yml logs -f hexlm
 ```
 
 SQLite image mode:
@@ -96,7 +96,7 @@ SQLite image mode:
 ```bash
 cp deploy/env/.env.sqlite.example .env
 docker compose --env-file .env -f deploy/compose/docker-compose.sqlite.yml up -d
-docker compose --env-file .env -f deploy/compose/docker-compose.sqlite.yml logs -f hexmlm
+docker compose --env-file .env -f deploy/compose/docker-compose.sqlite.yml logs -f hexlm
 ```
 
 SQLite local build mode:
@@ -104,7 +104,7 @@ SQLite local build mode:
 ```bash
 cp deploy/env/.env.sqlite.example .env
 docker compose --env-file .env -f deploy/compose/docker-compose.sqlite.local.yml up -d --build
-docker compose --env-file .env -f deploy/compose/docker-compose.sqlite.local.yml logs -f hexmlm
+docker compose --env-file .env -f deploy/compose/docker-compose.sqlite.local.yml logs -f hexlm
 ```
 
 After startup:
@@ -136,7 +136,7 @@ Upgrade an image deployment:
 ```bash
 docker compose --env-file .env -f deploy/compose/docker-compose.yml pull
 docker compose --env-file .env -f deploy/compose/docker-compose.yml up -d
-docker compose --env-file .env -f deploy/compose/docker-compose.yml logs -f hexmlm
+docker compose --env-file .env -f deploy/compose/docker-compose.yml logs -f hexlm
 ```
 
 Backend and embedded frontend run:

@@ -1,4 +1,4 @@
-module hexmlm
+module hexlm
 
 go 1.25.10
 

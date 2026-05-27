@@ -9,19 +9,19 @@ frontend:
 	cd frontend && npm run build
 
 build-dev: frontend
-	go build -ldflags "-X main.Version=$(VERSION)-dev -X main.BuildMode=dev -X main.BuildTime=$(BUILD_TIME) -X main.GitCommit=$(GIT_COMMIT)" -o $(DIST_DIR)/hexmlm-dev .
+	go build -ldflags "-X main.Version=$(VERSION)-dev -X main.BuildMode=dev -X main.BuildTime=$(BUILD_TIME) -X main.GitCommit=$(GIT_COMMIT)" -o $(DIST_DIR)/hexlm-dev .
 
 build-release: frontend
-	go build -trimpath -ldflags "-s -w -X main.Version=$(VERSION) -X main.BuildMode=release -X main.BuildTime=$(BUILD_TIME) -X main.GitCommit=$(GIT_COMMIT)" -o $(DIST_DIR)/hexmlm .
+	go build -trimpath -ldflags "-s -w -X main.Version=$(VERSION) -X main.BuildMode=release -X main.BuildTime=$(BUILD_TIME) -X main.GitCommit=$(GIT_COMMIT)" -o $(DIST_DIR)/hexlm .
 
 build-linux: frontend
-	GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-s -w -X main.Version=$(VERSION)" -o $(DIST_DIR)/hexmlm-$(VERSION)-linux-amd64 .
+	GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-s -w -X main.Version=$(VERSION)" -o $(DIST_DIR)/hexlm-$(VERSION)-linux-amd64 .
 
 build-windows: frontend
-	GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-s -w -X main.Version=$(VERSION)" -o $(DIST_DIR)/hexmlm-$(VERSION)-windows-amd64.exe .
+	GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-s -w -X main.Version=$(VERSION)" -o $(DIST_DIR)/hexlm-$(VERSION)-windows-amd64.exe .
 
 build-darwin: frontend
-	GOOS=darwin GOARCH=amd64 go build -trimpath -ldflags "-s -w -X main.Version=$(VERSION)" -o $(DIST_DIR)/hexmlm-$(VERSION)-darwin-amd64 .
+	GOOS=darwin GOARCH=amd64 go build -trimpath -ldflags "-s -w -X main.Version=$(VERSION)" -o $(DIST_DIR)/hexlm-$(VERSION)-darwin-amd64 .
 
 build-all: build-linux build-windows build-darwin
 

@@ -3,7 +3,7 @@ package services
 import (
 	"time"
 
-	"hexmlm/database/models"
+	"hexlm/database/models"
 
 	"gorm.io/gorm"
 )

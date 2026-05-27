@@ -5,7 +5,7 @@ import (
 	"regexp"
 	"strings"
 
-	"hexmlm/database/models"
+	"hexlm/database/models"
 )
 
 // validateUsername 验证用户名格式

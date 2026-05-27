@@ -17,21 +17,21 @@ COPY --from=frontend /src/frontend/dist/ ./frontend/dist/
 ADD --checksum=sha256:cabf0493883e94015da95ce9ef22b514d9494eb47f66b22942c7710c5d6720be \
 	https://raw.githubusercontent.com/lionsoul2014/ip2region/82a73fa60d8c/data/ip2region_v4.xdb \
 	assets/ip2region.xdb
-RUN CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH:-amd64} go build -trimpath -ldflags="-s -w" -o /out/hexmlm .
+RUN CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH:-amd64} go build -trimpath -ldflags="-s -w" -o /out/hexlm .
 
 FROM alpine:3.22 AS runtime
 RUN apk add --no-cache ca-certificates tzdata \
-	&& addgroup -S hexmlm \
-	&& adduser -S -G hexmlm -h /app hexmlm
+	&& addgroup -S hexlm \
+	&& adduser -S -G hexlm -h /app hexlm
 
 WORKDIR /app
-COPY --from=builder /out/hexmlm /app/hexmlm
+COPY --from=builder /out/hexlm /app/hexlm
 COPY --from=builder /src/assets /app/assets
 COPY deploy/config/config.example.yaml /app/config.example.yaml
 RUN mkdir -p /app/runtime/data /app/runtime/logs /app/runtime/uploads /app/runtime/downloads \
-	&& chown -R hexmlm:hexmlm /app
+	&& chown -R hexlm:hexlm /app
 
-USER hexmlm
+USER hexlm
 EXPOSE 8080
 ENV GIN_MODE=release \
 	APP_ENV=production \
@@ -40,4 +40,4 @@ ENV GIN_MODE=release \
 	SERVER_HOST=0.0.0.0 \
 	SERVER_PORT=8080
 VOLUME ["/app/runtime"]
-ENTRYPOINT ["/app/hexmlm"]
+ENTRYPOINT ["/app/hexlm"]

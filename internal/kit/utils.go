@@ -6,7 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"fmt"
-	"hexmlm/config"
+	"hexlm/config"
 	"strings"
 	"time"
 

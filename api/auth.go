@@ -2,10 +2,10 @@ package api
 
 import (
 	"fmt"
-	"hexmlm/config"
-	"hexmlm/database/models"
-	"hexmlm/internal/kit"
-	"hexmlm/internal/middleware"
+	"hexlm/config"
+	"hexlm/database/models"
+	"hexlm/internal/kit"
+	"hexlm/internal/middleware"
 	"io"
 	"net/http"
 	"regexp"

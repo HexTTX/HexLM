@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"hexmlm/database/models"
+	"hexlm/database/models"
 
 	"github.com/stretchr/testify/require"
 )

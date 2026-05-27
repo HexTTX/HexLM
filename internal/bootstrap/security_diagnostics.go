@@ -3,9 +3,9 @@ package bootstrap
 import (
 	"errors"
 	"fmt"
-	"hexmlm/config"
-	"hexmlm/database/core"
-	"hexmlm/internal/kit"
+	"hexlm/config"
+	"hexlm/database/core"
+	"hexlm/internal/kit"
 	"os"
 	"strings"
 

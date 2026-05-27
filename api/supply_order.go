@@ -10,8 +10,8 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
-	"hexmlm/database/models"
-	"hexmlm/internal/services"
+	"hexlm/database/models"
+	"hexlm/internal/services"
 )
 
 // SupplyOrderListResponse 供货订单列表响应

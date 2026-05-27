@@ -3,8 +3,8 @@ package services
 import (
 	"time"
 
-	"hexmlm/database/models"
-	"hexmlm/internal/kit"
+	"hexlm/database/models"
+	"hexlm/internal/kit"
 
 	"go.uber.org/zap"
 	"gorm.io/gorm"

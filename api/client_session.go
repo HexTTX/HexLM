@@ -4,9 +4,9 @@ import (
 	"net/http"
 	"time"
 
-	"hexmlm/database/models"
-	"hexmlm/internal/kit"
-	"hexmlm/internal/middleware"
+	"hexlm/database/models"
+	"hexlm/internal/kit"
+	"hexlm/internal/middleware"
 
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"

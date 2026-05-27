@@ -10,9 +10,9 @@ import (
 	"sync"
 	"time"
 
-	"hexmlm/database/models"
-	"hexmlm/internal/kit"
-	"hexmlm/internal/services"
+	"hexlm/database/models"
+	"hexlm/internal/kit"
+	"hexlm/internal/services"
 
 	"github.com/dop251/goja"
 	"github.com/gin-gonic/gin"

@@ -1,7 +1,7 @@
 package kit
 
 import (
-	"hexmlm/config"
+	"hexlm/config"
 )
 
 // ========== 密码安全配置读取函数 ==========

@@ -4,7 +4,7 @@ import (
 	"time"
 )
 
-// 注意：此模块使用 hexmlm 作为模块路径
+// 注意：此模块使用 hexlm 作为模块路径
 
 // PaymentType 支付类型
 type PaymentType string

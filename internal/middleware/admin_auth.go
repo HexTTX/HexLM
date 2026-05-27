@@ -3,9 +3,9 @@ package middleware
 import (
 	"net/http"
 
-	"hexmlm/database/core"
-	"hexmlm/database/models"
-	"hexmlm/internal/kit"
+	"hexlm/database/core"
+	"hexlm/database/models"
+	"hexlm/internal/kit"
 
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"

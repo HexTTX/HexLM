@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"hexmlm/database/models"
-	"hexmlm/internal/biztime"
+	"hexlm/database/models"
+	"hexlm/internal/biztime"
 
 	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/require"

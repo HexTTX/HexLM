@@ -15,8 +15,8 @@
 ## 交互式部署
 
 ```bash
-git clone <repository-url> hexmlm
-cd hexmlm
+git clone <repository-url> hexlm
+cd hexlm
 bash deploy/deploy.sh
 ```
 
@@ -27,7 +27,7 @@ bash deploy/deploy.sh
 ```bash
 cp deploy/env/.env.example .env
 docker compose --env-file .env -f deploy/compose/docker-compose.yml up -d
-docker compose --env-file .env -f deploy/compose/docker-compose.yml logs -f hexmlm
+docker compose --env-file .env -f deploy/compose/docker-compose.yml logs -f hexlm
 ```
 
 ## 本地源码容器构建
@@ -35,7 +35,7 @@ docker compose --env-file .env -f deploy/compose/docker-compose.yml logs -f hexm
 ```bash
 cp deploy/env/.env.example .env
 docker compose --env-file .env -f deploy/compose/docker-compose.local.yml up -d --build
-docker compose --env-file .env -f deploy/compose/docker-compose.local.yml logs -f hexmlm
+docker compose --env-file .env -f deploy/compose/docker-compose.local.yml logs -f hexlm
 ```
 
 ## SQLite 轻量部署
@@ -43,7 +43,7 @@ docker compose --env-file .env -f deploy/compose/docker-compose.local.yml logs -
 ```bash
 cp deploy/env/.env.sqlite.example .env
 docker compose --env-file .env -f deploy/compose/docker-compose.sqlite.yml up -d
-docker compose --env-file .env -f deploy/compose/docker-compose.sqlite.yml logs -f hexmlm
+docker compose --env-file .env -f deploy/compose/docker-compose.sqlite.yml logs -f hexlm
 ```
 
 ## SQLite 本地源码构建
@@ -51,7 +51,7 @@ docker compose --env-file .env -f deploy/compose/docker-compose.sqlite.yml logs 
 ```bash
 cp deploy/env/.env.sqlite.example .env
 docker compose --env-file .env -f deploy/compose/docker-compose.sqlite.local.yml up -d --build
-docker compose --env-file .env -f deploy/compose/docker-compose.sqlite.local.yml logs -f hexmlm
+docker compose --env-file .env -f deploy/compose/docker-compose.sqlite.local.yml logs -f hexlm
 ```
 
 ## 访问入口
@@ -69,14 +69,14 @@ docker compose --env-file .env -f deploy/compose/docker-compose.sqlite.local.yml
 ```bash
 docker compose --env-file .env -f deploy/compose/docker-compose.yml pull
 docker compose --env-file .env -f deploy/compose/docker-compose.yml up -d
-docker compose --env-file .env -f deploy/compose/docker-compose.yml logs -f hexmlm
+docker compose --env-file .env -f deploy/compose/docker-compose.yml logs -f hexlm
 ```
 
 源码构建部署升级：
 
 ```bash
 docker compose --env-file .env -f deploy/compose/docker-compose.local.yml up -d --build
-docker compose --env-file .env -f deploy/compose/docker-compose.local.yml logs -f hexmlm
+docker compose --env-file .env -f deploy/compose/docker-compose.local.yml logs -f hexlm
 ```
 
 升级前建议备份数据库和运行配置。不要在未确认备份可用前删除命名卷或运行态数据目录。

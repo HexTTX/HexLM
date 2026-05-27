@@ -5,9 +5,9 @@ import (
 	"strconv"
 	"strings"
 
-	"hexmlm/database/models"
-	"hexmlm/internal/kit"
-	"hexmlm/internal/services"
+	"hexlm/database/models"
+	"hexlm/internal/kit"
+	"hexlm/internal/services"
 
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"

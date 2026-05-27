@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"hexmlm/database/core"
-	"hexmlm/database/models"
-	"hexmlm/internal/kit"
+	"hexlm/database/core"
+	"hexlm/database/models"
+	"hexlm/internal/kit"
 
 	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"

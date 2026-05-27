@@ -3,7 +3,7 @@ package services
 import (
 	"encoding/json"
 
-	"hexmlm/database/models"
+	"hexlm/database/models"
 
 	"gorm.io/gorm"
 )

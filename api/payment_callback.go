@@ -4,10 +4,10 @@ import (
 	"io"
 	"net/http"
 
-	"hexmlm/internal/kit"
-	"hexmlm/payment"
-	"hexmlm/payment/alipay"
-	"hexmlm/payment/wxpay"
+	"hexlm/internal/kit"
+	"hexlm/payment"
+	"hexlm/payment/alipay"
+	"hexlm/payment/wxpay"
 
 	"github.com/gin-gonic/gin"
 )

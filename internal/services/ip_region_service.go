@@ -6,8 +6,8 @@ import (
 	"strings"
 	"sync"
 
-	"hexmlm/config"
-	"hexmlm/internal/kit"
+	"hexlm/config"
+	"hexlm/internal/kit"
 
 	"github.com/lionsoul2014/ip2region/binding/golang/xdb"
 )

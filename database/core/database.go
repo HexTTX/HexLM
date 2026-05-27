@@ -2,9 +2,9 @@ package core
 
 import (
 	"fmt"
-	"hexmlm/config"
-	"hexmlm/database/models"
-	"hexmlm/internal/kit"
+	"hexlm/config"
+	"hexlm/database/models"
+	"hexlm/internal/kit"
 	"sync"
 	"sync/atomic"
 	"time"

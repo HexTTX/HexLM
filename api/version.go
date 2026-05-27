@@ -12,11 +12,11 @@ import (
 	"strings"
 	"time"
 
-	"hexmlm/config"
-	"hexmlm/database/core"
-	"hexmlm/database/models"
-	"hexmlm/internal/kit"
-	"hexmlm/internal/services"
+	"hexlm/config"
+	"hexlm/database/core"
+	"hexlm/database/models"
+	"hexlm/internal/kit"
+	"hexlm/internal/services"
 
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"

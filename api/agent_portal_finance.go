@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"hexmlm/internal/services"
+	"hexlm/internal/services"
 
 	"github.com/gin-gonic/gin"
 )

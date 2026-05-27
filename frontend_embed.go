@@ -4,7 +4,7 @@ import (
 	"embed"
 	"io/fs"
 
-	"hexmlm/internal/bootstrap"
+	"hexlm/internal/bootstrap"
 )
 
 //go:embed frontend/dist/*

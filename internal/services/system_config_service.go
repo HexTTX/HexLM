@@ -3,7 +3,7 @@ package services
 import (
 	"errors"
 
-	"hexmlm/database/models"
+	"hexlm/database/models"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"

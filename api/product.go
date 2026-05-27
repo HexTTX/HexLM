@@ -5,8 +5,8 @@ import (
 	"strconv"
 
 	"github.com/gin-gonic/gin"
-	"hexmlm/database/models"
-	"hexmlm/internal/services"
+	"hexlm/database/models"
+	"hexlm/internal/services"
 )
 
 // ProductListResponse 商品列表响应

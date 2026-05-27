@@ -5,7 +5,7 @@ import (
 	"regexp"
 	"strings"
 
-	"hexmlm/internal/kit"
+	"hexlm/internal/kit"
 
 	"github.com/gin-gonic/gin"
 )

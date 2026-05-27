@@ -1,7 +1,7 @@
 package bootstrap
 
 import (
-	"hexmlm/config"
+	"hexlm/config"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"

@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"hexmlm/config"
+	"hexlm/config"
 
 	"github.com/gin-gonic/gin"
 )

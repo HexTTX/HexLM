@@ -3,10 +3,10 @@
 package bootstrap
 
 import (
-	"hexmlm/config"
-	"hexmlm/database/core"
-	"hexmlm/internal/kit"
-	"hexmlm/internal/services"
+	"hexlm/config"
+	"hexlm/database/core"
+	"hexlm/internal/kit"
+	"hexlm/internal/services"
 	"log"
 	"os"
 	"time"

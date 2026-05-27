@@ -6,9 +6,9 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
-	"hexmlm/database/core"
-	"hexmlm/database/models"
-	"hexmlm/internal/services"
+	"hexlm/database/core"
+	"hexlm/database/models"
+	"hexlm/internal/services"
 )
 
 // DashboardStats 仪表盘统计响应

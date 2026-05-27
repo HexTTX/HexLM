@@ -2,9 +2,9 @@
 package bootstrap
 
 import (
-	"hexmlm/config"
-	"hexmlm/internal/kit"
-	"hexmlm/internal/middleware"
+	"hexlm/config"
+	"hexlm/internal/kit"
+	"hexlm/internal/middleware"
 
 	"github.com/gin-contrib/cors"
 	"github.com/gin-gonic/gin"

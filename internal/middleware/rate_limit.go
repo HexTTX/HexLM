@@ -6,7 +6,7 @@ import (
 	"sync"
 	"time"
 
-	"hexmlm/internal/kit"
+	"hexlm/internal/kit"
 
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"

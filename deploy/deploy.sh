@@ -152,7 +152,7 @@ main() {
   choose_mode
   ask "Bind host" "$default_bind" bind_host
   ask "HTTP port" "8080" port
-  ask "Docker image" "ghcr.io/hexmlm/hexmlm:latest" image
+  ask "Docker image" "ghcr.io/hexttx/hexlm:latest" image
 
   jwt_secret="$(gen_secret)"
   master_salt="$(gen_secret)"
@@ -169,7 +169,7 @@ main() {
   info "Starting HexLM..."
   $compose --env-file .env -f "$compose_file" up -d $build_arg
   success "HexLM is starting at http://${bind_host}:${port}"
-  info "Logs: $compose --env-file .env -f $compose_file logs -f hexmlm"
+  info "Logs: $compose --env-file .env -f $compose_file logs -f hexlm"
 }
 
 main "$@"

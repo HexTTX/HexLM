@@ -2,13 +2,13 @@
 package bootstrap
 
 import (
-	"hexmlm/api"
-	"hexmlm/config"
-	"hexmlm/database/core"
-	"hexmlm/internal/kit"
-	"hexmlm/internal/middleware"
-	"hexmlm/internal/services"
-	"hexmlm/payment/wxpay"
+	"hexlm/api"
+	"hexlm/config"
+	"hexlm/database/core"
+	"hexlm/internal/kit"
+	"hexlm/internal/middleware"
+	"hexlm/internal/services"
+	"hexlm/payment/wxpay"
 	"time"
 )
 

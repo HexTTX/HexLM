@@ -3,7 +3,7 @@ package services
 import (
 	"testing"
 
-	"hexmlm/database/core"
+	"hexlm/database/core"
 
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"

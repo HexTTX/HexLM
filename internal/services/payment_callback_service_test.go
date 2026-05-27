@@ -4,8 +4,8 @@ import (
 	"testing"
 	"time"
 
-	"hexmlm/database/models"
-	"hexmlm/payment"
+	"hexlm/database/models"
+	"hexlm/payment"
 
 	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/require"

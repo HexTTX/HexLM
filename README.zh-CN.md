@@ -56,8 +56,8 @@
 ### 交互式部署
 
 ```bash
-git clone <repository-url> hexmlm
-cd hexmlm
+git clone <repository-url> hexlm
+cd hexlm
 bash deploy/deploy.sh
 ```
 
@@ -80,7 +80,7 @@ bash deploy/deploy.sh
 ```bash
 cp deploy/env/.env.example .env
 docker compose --env-file .env -f deploy/compose/docker-compose.yml up -d
-docker compose --env-file .env -f deploy/compose/docker-compose.yml logs -f hexmlm
+docker compose --env-file .env -f deploy/compose/docker-compose.yml logs -f hexlm
 ```
 
 标准本地构建版：
@@ -88,7 +88,7 @@ docker compose --env-file .env -f deploy/compose/docker-compose.yml logs -f hexm
 ```bash
 cp deploy/env/.env.example .env
 docker compose --env-file .env -f deploy/compose/docker-compose.local.yml up -d --build
-docker compose --env-file .env -f deploy/compose/docker-compose.local.yml logs -f hexmlm
+docker compose --env-file .env -f deploy/compose/docker-compose.local.yml logs -f hexlm
 ```
 
 SQLite 镜像版：
@@ -96,7 +96,7 @@ SQLite 镜像版：
 ```bash
 cp deploy/env/.env.sqlite.example .env
 docker compose --env-file .env -f deploy/compose/docker-compose.sqlite.yml up -d
-docker compose --env-file .env -f deploy/compose/docker-compose.sqlite.yml logs -f hexmlm
+docker compose --env-file .env -f deploy/compose/docker-compose.sqlite.yml logs -f hexlm
 ```
 
 SQLite 本地构建版：
@@ -104,7 +104,7 @@ SQLite 本地构建版：
 ```bash
 cp deploy/env/.env.sqlite.example .env
 docker compose --env-file .env -f deploy/compose/docker-compose.sqlite.local.yml up -d --build
-docker compose --env-file .env -f deploy/compose/docker-compose.sqlite.local.yml logs -f hexmlm
+docker compose --env-file .env -f deploy/compose/docker-compose.sqlite.local.yml logs -f hexlm
 ```
 
 启动后访问：
@@ -136,7 +136,7 @@ docker compose --env-file .env -f deploy/compose/docker-compose.sqlite.local.yml
 ```bash
 docker compose --env-file .env -f deploy/compose/docker-compose.yml pull
 docker compose --env-file .env -f deploy/compose/docker-compose.yml up -d
-docker compose --env-file .env -f deploy/compose/docker-compose.yml logs -f hexmlm
+docker compose --env-file .env -f deploy/compose/docker-compose.yml logs -f hexlm
 ```
 
 后端与嵌入式前端运行：

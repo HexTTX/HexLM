@@ -3,8 +3,8 @@ package api
 import (
 	"crypto/rand"
 	"encoding/base64"
-	"hexmlm/database/models"
-	"hexmlm/internal/kit"
+	"hexlm/database/models"
+	"hexlm/internal/kit"
 	"math/big"
 	"net/http"
 	"strings"

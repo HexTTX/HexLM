@@ -10,10 +10,10 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"go.uber.org/zap"
-	"hexmlm/database/models"
-	"hexmlm/internal/kit"
-	"hexmlm/internal/middleware"
-	"hexmlm/internal/services"
+	"hexlm/database/models"
+	"hexlm/internal/kit"
+	"hexlm/internal/middleware"
+	"hexlm/internal/services"
 )
 
 // CardListResponse 卡密列表响应

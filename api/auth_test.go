@@ -8,11 +8,11 @@ import (
 	"testing"
 	"time"
 
-	"hexmlm/config"
-	"hexmlm/database/core"
-	"hexmlm/database/models"
-	"hexmlm/internal/kit"
-	"hexmlm/internal/middleware"
+	"hexlm/config"
+	"hexlm/database/core"
+	"hexlm/database/models"
+	"hexlm/internal/kit"
+	"hexlm/internal/middleware"
 
 	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"

@@ -20,8 +20,8 @@ import (
 	dysmsapi "github.com/alibabacloud-go/dysmsapi-20170525/v5/client"
 	"github.com/alibabacloud-go/tea/tea"
 	"github.com/gin-gonic/gin"
-	"hexmlm/database/models"
-	"hexmlm/internal/services"
+	"hexlm/database/models"
+	"hexlm/internal/services"
 )
 
 var smtpSendMail = smtp.SendMail

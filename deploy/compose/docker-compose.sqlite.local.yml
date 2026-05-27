@@ -1,12 +1,12 @@
-name: hexmlm-sqlite-local
+name: hexlm-sqlite-local
 
 services:
-  hexmlm:
+  hexlm:
     build:
       context: ../..
       dockerfile: Dockerfile
-    image: hexmlm:sqlite-local
-    container_name: hexmlm-sqlite-local
+    image: hexlm:sqlite-local
+    container_name: hexlm-sqlite-local
     restart: unless-stopped
     ports:
       - "${BIND_HOST:-127.0.0.1}:${HEXLM_PORT:-8080}:8080"
@@ -26,8 +26,8 @@ services:
       JWT_SECRET: ${JWT_SECRET:-}
       HEXLM_MASTER_SALT: ${HEXLM_MASTER_SALT:-}
     volumes:
-      - hexmlm-sqlite-local-runtime:/app/runtime
+      - hexlm-sqlite-local-runtime:/app/runtime
 
 volumes:
-  hexmlm-sqlite-local-runtime:
-    name: hexmlm-sqlite-local_runtime
+  hexlm-sqlite-local-runtime:
+    name: hexlm-sqlite-local_runtime

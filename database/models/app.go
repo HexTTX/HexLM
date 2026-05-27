@@ -6,7 +6,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
-	"hexmlm/internal/kit"
+	"hexlm/internal/kit"
 )
 
 // App 应用模型

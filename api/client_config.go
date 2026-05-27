@@ -6,9 +6,9 @@ import (
 	"strconv"
 	"time"
 
-	"hexmlm/database/core"
-	"hexmlm/internal/kit"
-	"hexmlm/internal/middleware"
+	"hexlm/database/core"
+	"hexlm/internal/kit"
+	"hexlm/internal/middleware"
 
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"

@@ -4,7 +4,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
-	"hexmlm/database/core"
+	"hexlm/database/core"
 )
 
 // RequestMetrics 请求指标统计中间件

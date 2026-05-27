@@ -1,7 +1,7 @@
 package kit
 
 import (
-	"hexmlm/config"
+	"hexlm/config"
 	"os"
 	"path/filepath"
 

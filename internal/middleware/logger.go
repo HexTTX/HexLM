@@ -1,8 +1,8 @@
 package middleware
 
 import (
-	"hexmlm/config"
-	"hexmlm/internal/kit"
+	"hexlm/config"
+	"hexlm/internal/kit"
 	"time"
 
 	"github.com/gin-gonic/gin"

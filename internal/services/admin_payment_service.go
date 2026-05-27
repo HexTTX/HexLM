@@ -1,8 +1,8 @@
 package services
 
 import (
-	"hexmlm/database/models"
-	"hexmlm/internal/kit"
+	"hexlm/database/models"
+	"hexlm/internal/kit"
 
 	"gorm.io/gorm"
 )

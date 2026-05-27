@@ -9,10 +9,10 @@
 package bootstrap
 
 import (
-	"hexmlm/config"
-	"hexmlm/database/core"
-	"hexmlm/database/models"
-	"hexmlm/internal/kit"
+	"hexlm/config"
+	"hexlm/database/core"
+	"hexlm/database/models"
+	"hexlm/internal/kit"
 )
 
 // RunStartupMigrations 顺序执行所有启动期迁移

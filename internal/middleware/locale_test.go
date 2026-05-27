@@ -7,8 +7,8 @@ import (
 	"sync"
 	"testing"
 
-	"hexmlm/internal/i18n"
-	"hexmlm/internal/kit"
+	"hexlm/internal/i18n"
+	"hexlm/internal/kit"
 
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"

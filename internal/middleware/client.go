@@ -16,10 +16,10 @@ import (
 	"sync"
 	"time"
 
-	"hexmlm/database/core"
-	"hexmlm/database/models"
-	"hexmlm/internal/kit"
-	"hexmlm/internal/services"
+	"hexlm/database/core"
+	"hexlm/database/models"
+	"hexlm/internal/kit"
+	"hexlm/internal/services"
 
 	"github.com/cloudflare/circl/kem"
 	"github.com/cloudflare/circl/kem/schemes"

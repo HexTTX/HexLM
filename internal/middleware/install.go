@@ -1,7 +1,7 @@
 package middleware
 
 import (
-	"hexmlm/database/core"
+	"hexlm/database/core"
 	"net/http"
 	"strings"
 

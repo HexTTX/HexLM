@@ -8,10 +8,10 @@ import (
 	"strings"
 	"time"
 
-	"hexmlm/database/models"
-	"hexmlm/internal/kit"
-	"hexmlm/internal/middleware"
-	"hexmlm/internal/services"
+	"hexlm/database/models"
+	"hexlm/internal/kit"
+	"hexlm/internal/middleware"
+	"hexlm/internal/services"
 
 	"github.com/gin-gonic/gin"
 )
