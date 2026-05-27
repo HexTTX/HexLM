@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"hexmlm/database/models"
+	"hexmlm/internal/biztime"
 	"hexmlm/internal/kit"
 
 	"github.com/gin-gonic/gin"
@@ -587,13 +588,19 @@ func TestSendVerificationCodeDailyLimitKeepsResponseShape(t *testing.T) {
 		Value:    "true",
 		Category: "email",
 	}).FirstOrCreate(&models.SystemConfig{}).Error)
+
+	now := time.Now()
+	createdAt := now.Add(-time.Minute)
+	if createdAt.Before(biztime.GetBizDayStart(now)) {
+		createdAt = biztime.GetBizDayStart(now)
+	}
 	require.NoError(t, env.db.Create(&models.VerificationCode{
 		AppID:     env.app.AppID,
 		Code:      "123456",
 		Type:      "register",
 		Target:    "daily@example.com",
-		ExpiresAt: time.Now().Add(10 * time.Minute),
-		CreatedAt: time.Now().Add(-2 * time.Hour),
+		ExpiresAt: now.Add(10 * time.Minute),
+		CreatedAt: createdAt,
 	}).Error)
 
 	resp := invokeJSONHandler(t, SendVerificationCode, http.MethodPost, "/client/verification/send", map[string]any{
