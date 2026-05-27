@@ -1,0 +1,81 @@
+package kit
+
+import (
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// TestGenerateAppID 测试生成应用 ID
+func TestGenerateAppID(t *testing.T) {
+	appID := GenerateAppID()
+	assert.NotEmpty(t, appID)
+	assert.Contains(t, appID, "-")
+}
+
+// TestGenerateUserID 测试生成用户 ID
+func TestGenerateUserID(t *testing.T) {
+	userID := GenerateUserID()
+	assert.NotEmpty(t, userID)
+	assert.Contains(t, userID, "USR-")
+}
+
+// TestGenerateSessionID 测试生成会话 ID
+func TestGenerateSessionID(t *testing.T) {
+	sessionID := GenerateSessionID()
+	assert.NotEmpty(t, sessionID)
+	assert.Contains(t, sessionID, "SES-")
+}
+
+// TestGenerateSecretKey 测试生成密钥
+func TestGenerateSecretKey(t *testing.T) {
+	secretKey := GenerateSecretKey()
+	assert.NotEmpty(t, secretKey)
+	assert.Len(t, secretKey, 64) // 32 bytes = 64 hex chars
+}
+
+// TestGenerateMLKEM768Keys 测试生成 MLKEM-768 密钥对
+func TestGenerateMLKEM768Keys(t *testing.T) {
+	pubKey, privKey, err := GenerateMLKEM768Keys()
+	require.NoError(t, err)
+	assert.NotEmpty(t, pubKey)
+	assert.NotEmpty(t, privKey)
+	assert.NotEqual(t, pubKey, privKey)
+}
+
+// TestGenerateEd25519Keys 测试生成 Ed25519 密钥对
+func TestGenerateEd25519Keys(t *testing.T) {
+	pubKey, privKey, err := GenerateEd25519Keys()
+	require.NoError(t, err)
+	assert.NotEmpty(t, pubKey)
+	assert.NotEmpty(t, privKey)
+	assert.NotEqual(t, pubKey, privKey)
+}
+
+// TestGenerateBatchNo 测试生成批次号
+func TestGenerateBatchNo(t *testing.T) {
+	batchNo := GenerateBatchNo()
+	assert.NotEmpty(t, batchNo)
+	assert.Contains(t, batchNo, "-")
+}
+
+// TestGenerateAppIDUniqueness 测试生成的应用 ID 是否唯一
+func TestGenerateAppIDUniqueness(t *testing.T) {
+	ids := make(map[string]bool)
+	for i := 0; i < 100; i++ {
+		appID := GenerateAppID()
+		assert.False(t, ids[appID], "Generated duplicate app ID: %s", appID)
+		ids[appID] = true
+	}
+}
+
+// TestGenerateSecretKeyUniqueness 测试生成的密钥是否唯一
+func TestGenerateSecretKeyUniqueness(t *testing.T) {
+	keys := make(map[string]bool)
+	for i := 0; i < 100; i++ {
+		key := GenerateSecretKey()
+		assert.False(t, keys[key], "Generated duplicate secret key")
+		keys[key] = true
+	}
+}

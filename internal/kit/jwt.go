@@ -1,0 +1,503 @@
+package kit
+
+import (
+	"context"
+	"fmt"
+	"hexmlm/config"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/golang-jwt/jwt/v5"
+	"github.com/google/uuid"
+	"github.com/redis/go-redis/v9"
+)
+
+var SecretKey = []byte("") // 移除硬编码密钥，必须从配置读取
+
+// JWT 黑名单键前缀
+const jwtBlacklistKeyPrefix = "jwt:blacklist:"
+
+// JWT 黑名单（内存存储，用于 Redis 不可用时）
+var jwtBlacklist = struct {
+	sync.RWMutex
+	tokens map[string]time.Time // token -> 过期时间
+}{
+	tokens: make(map[string]time.Time),
+}
+
+// 密钥访问会话（内存存储，用于 Redis 不可用时）
+var secretSessions = struct {
+	sync.RWMutex
+	sessions map[string]struct {
+		token     string
+		expiresAt time.Time
+	}
+}{
+	sessions: make(map[string]struct {
+		token     string
+		expiresAt time.Time
+	}),
+}
+
+// Redis 客户端（用于黑名单）
+var redisClient *redis.Client
+var redisEnabled bool
+
+// InitJWTBlacklist 初始化 JWT 黑名单
+// 尝试连接 Redis，如果失败则使用内存存储
+func InitJWTBlacklist() error {
+	if !config.IsRedisEnabled() {
+		// Redis 未启用，使用内存存储
+		redisEnabled = false
+		return nil
+	}
+
+	// 从配置文件读取 Redis 配置
+	redisAddr := config.GetRedisAddr()
+	redisPassword := config.GetRedisPassword()
+	redisDB := config.GetRedisDB()
+
+	// 创建 Redis 客户端
+	redisClient = redis.NewClient(&redis.Options{
+		Addr:     redisAddr,
+		Password: redisPassword,
+		DB:       redisDB,
+	})
+
+	// 测试连接
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+
+	if err := redisClient.Ping(ctx).Err(); err != nil {
+		// Redis 连接失败，使用内存存储
+		redisEnabled = false
+		return fmt.Errorf("Redis 连接失败，使用内存存储: %w", err)
+	}
+
+	// Redis 连接成功
+	redisEnabled = true
+	return nil
+}
+
+type Claims struct {
+	UserID    string `json:"user_id"`
+	Username  string `json:"username"`
+	Role      string `json:"role"`
+	Version   int    `json:"version"`
+	TokenType string `json:"token_type"` // "access" or "refresh"
+	jwt.RegisteredClaims
+}
+
+// ValidateSecretKey 验证密钥配置
+func ValidateSecretKey() error {
+	// 从配置获取密钥
+	secret := config.GetJWTSecret()
+	if secret == "" {
+		return fmt.Errorf("JWT secret 未配置，请在配置文件中设置 jwt.secret")
+	}
+
+	if len(secret) < 32 {
+		return fmt.Errorf("JWT secret 长度不足，至少需要 32 个字符，当前长度: %d", len(secret))
+	}
+
+	SecretKey = []byte(secret)
+	return nil
+}
+
+// AddTokenToBlacklist 将 token 加入黑名单
+// 优先使用 Redis 存储，Redis 不可用时使用内存存储
+// 解决问题：
+// 1. 服务器重启后黑名单丢失 -> 使用 Redis 持久化存储
+// 2. 多实例部署黑名单不共享 -> 使用 Redis 共享存储
+// 3. 没有持久化机制 -> Redis 提供持久化
+func AddTokenToBlacklist(token string, expireAt time.Time) {
+	// 计算过期时间
+	expiration := time.Until(expireAt)
+	if expiration <= 0 {
+		return // 已过期，无需加入黑名单
+	}
+
+	if redisEnabled && redisClient != nil {
+		// 使用 Redis 存储
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+
+		key := jwtBlacklistKeyPrefix + token
+		redisClient.Set(ctx, key, "1", expiration)
+	} else {
+		// 使用内存存储
+		jwtBlacklist.Lock()
+		defer jwtBlacklist.Unlock()
+		jwtBlacklist.tokens[token] = expireAt
+	}
+}
+
+// IsTokenBlacklisted 检查 token 是否在黑名单中
+// 优先从 Redis 检查，Redis 不可用时从内存检查
+func IsTokenBlacklisted(token string) bool {
+	if redisEnabled && redisClient != nil {
+		// 从 Redis 检查
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+
+		key := jwtBlacklistKeyPrefix + token
+		_, err := redisClient.Get(ctx, key).Result()
+		return err == nil
+	}
+
+	// 从内存检查
+	jwtBlacklist.RLock()
+	defer jwtBlacklist.RUnlock()
+
+	if expireAt, exists := jwtBlacklist.tokens[token]; exists {
+		// 检查是否已过期
+		if time.Now().After(expireAt) {
+			// 已过期，从黑名单中移除
+			jwtBlacklist.RUnlock()
+			jwtBlacklist.Lock()
+			delete(jwtBlacklist.tokens, token)
+			jwtBlacklist.Unlock()
+			jwtBlacklist.RLock()
+			return false
+		}
+		return true
+	}
+	return false
+}
+
+// CleanupExpiredTokens 清理过期的黑名单 token
+// Redis 会自动清理过期键，只需清理内存中的过期 token
+func CleanupExpiredTokens() {
+	jwtBlacklist.Lock()
+	defer jwtBlacklist.Unlock()
+
+	now := time.Now()
+	for token, expireAt := range jwtBlacklist.tokens {
+		if now.After(expireAt) {
+			delete(jwtBlacklist.tokens, token)
+		}
+	}
+}
+
+// SanitizeForLog 清理用户输入，防止日志注入
+// 移除或替换可能导致日志注入的特殊字符
+func SanitizeForLog(input string) string {
+	if input == "" {
+		return ""
+	}
+
+	// 替换换行符、回车符、制表符等特殊字符
+	sanitized := strings.NewReplacer(
+		"\n", "\\n", // 换行符
+		"\r", "\\r", // 回车符
+		"\t", "\\t", // 制表符
+		"\x00", "", // 空字符
+		"\x1B", "", // ESC 字符
+	).Replace(input)
+
+	// 移除控制字符（除了换行符、回车符、制表符）
+	var result strings.Builder
+	for _, r := range sanitized {
+		if r >= 32 || r == '\n' || r == '\r' || r == '\t' {
+			result.WriteRune(r)
+		}
+	}
+
+	return result.String()
+}
+
+// SanitizeSensitiveInfo 清理敏感信息，防止日志泄露
+// 移除或脱敏敏感信息，如密码、密钥、Token等
+func SanitizeSensitiveInfo(input string) string {
+	if input == "" {
+		return ""
+	}
+
+	// 检查是否包含敏感信息模式
+	sensitivePatterns := []string{
+		"password", "passwd", "pwd", "secret", "key", "token", "api_key", "apikey",
+		"private_key", "public_key", "access_token", "refresh_token",
+		"authorization", "auth_token", "bearer",
+		"smtp_password", "db_password", "database_password",
+	}
+
+	inputLower := strings.ToLower(input)
+	for _, pattern := range sensitivePatterns {
+		if strings.Contains(inputLower, pattern) {
+			// 如果包含敏感信息模式，返回脱敏后的字符串
+			return "[REDACTED]"
+		}
+	}
+
+	// 如果输入看起来像密码（只包含字母数字，长度>8），脱敏处理
+	if len(input) > 8 && isPasswordLike(input) {
+		return "[REDACTED]"
+	}
+
+	return input
+}
+
+// isPasswordLike 检查字符串是否像密码
+func isPasswordLike(s string) bool {
+	if len(s) < 8 {
+		return false
+	}
+
+	// 检查是否只包含字母和数字
+	for _, r := range s {
+		if !((r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9')) {
+			return false
+		}
+	}
+	return true
+}
+
+// RedactString 脱敏字符串
+// 只显示前4个字符和后4个字符，中间用*代替
+func RedactString(s string) string {
+	if len(s) <= 8 {
+		return "****"
+	}
+	return s[:4] + "****" + s[len(s)-4:]
+}
+
+// ShouldLogSensitiveInfo 检查是否应该记录敏感信息
+// 返回 true 表示应该记录，false 表示应该脱敏
+func ShouldLogSensitiveInfo(field string) bool {
+	// 敏感字段列表
+	sensitiveFields := []string{
+		"password", "passwd", "pwd", "secret", "key", "token", "api_key", "apikey",
+		"private_key", "public_key", "access_token", "refresh_token",
+		"authorization", "auth_token", "bearer",
+		"smtp_password", "db_password", "database_password",
+		"email_password", "mail_password",
+	}
+
+	fieldLower := strings.ToLower(field)
+	for _, sensitive := range sensitiveFields {
+		if strings.Contains(fieldLower, sensitive) {
+			return false
+		}
+	}
+	return true
+}
+
+// GenerateToken 生成访问令牌（24小时过期）
+func GenerateToken(userID string, username, role string) (string, error) {
+	claims := Claims{
+		UserID:    userID,
+		Username:  username,
+		Role:      role,
+		Version:   config.GetJWTVersion(),
+		TokenType: "access",
+		RegisteredClaims: jwt.RegisteredClaims{
+			ID:        uuid.NewString(),
+			ExpiresAt: jwt.NewNumericDate(time.Now().Add(config.GetJWTAccessTokenExpire())), // 从配置读取
+			IssuedAt:  jwt.NewNumericDate(time.Now()),
+		},
+	}
+
+	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
+	return token.SignedString(SecretKey)
+}
+
+// GenerateRefreshToken 生成刷新令牌（7天过期）
+func GenerateRefreshToken(userID string, username, role string) (string, error) {
+	claims := Claims{
+		UserID:    userID,
+		Username:  username,
+		Role:      role,
+		Version:   config.GetJWTVersion(),
+		TokenType: "refresh",
+		RegisteredClaims: jwt.RegisteredClaims{
+			ID:        uuid.NewString(),
+			ExpiresAt: jwt.NewNumericDate(time.Now().Add(config.GetJWTRefreshTokenExpire())), // 从配置读取
+			IssuedAt:  jwt.NewNumericDate(time.Now()),
+		},
+	}
+
+	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
+	return token.SignedString(SecretKey)
+}
+
+// GenerateTokenPair 生成访问令牌和刷新令牌
+func GenerateTokenPair(userID string, username, role string) (accessToken, refreshToken string, err error) {
+	accessToken, err = GenerateToken(userID, username, role)
+	if err != nil {
+		return "", "", err
+	}
+
+	refreshToken, err = GenerateRefreshToken(userID, username, role)
+	if err != nil {
+		return "", "", err
+	}
+
+	return accessToken, refreshToken, nil
+}
+
+// ParseToken 解析令牌
+func ParseToken(tokenString string) (*Claims, error) {
+	// 检查 token 是否在黑名单中
+	if IsTokenBlacklisted(tokenString) {
+		return nil, fmt.Errorf("token 已失效（已登出）")
+	}
+
+	token, err := jwt.ParseWithClaims(tokenString, &Claims{}, func(token *jwt.Token) (interface{}, error) {
+		return SecretKey, nil
+	})
+
+	if err != nil {
+		return nil, err
+	}
+
+	if claims, ok := token.Claims.(*Claims); ok && token.Valid {
+		currentVersion := config.GetJWTVersion()
+		if currentVersion > 1 && claims.Version != currentVersion {
+			return nil, fmt.Errorf("token 已失效（版本不匹配）")
+		}
+		return claims, nil
+	}
+
+	return nil, err
+}
+
+// Logout 登出，将 access/refresh token 加入黑名单
+func Logout(accessTokenString string, refreshTokenString string) error {
+	claims, err := ParseToken(accessTokenString)
+	if err != nil {
+		return err
+	}
+	AddTokenToBlacklist(accessTokenString, claims.ExpiresAt.Time)
+
+	if strings.TrimSpace(refreshTokenString) != "" {
+		refreshClaims, err := ParseToken(refreshTokenString)
+		if err != nil {
+			return err
+		}
+		if refreshClaims.TokenType != "refresh" {
+			return jwt.ErrTokenInvalidClaims
+		}
+		AddTokenToBlacklist(refreshTokenString, refreshClaims.ExpiresAt.Time)
+	}
+
+	return nil
+}
+
+// RefreshToken 使用刷新令牌获取新的访问令牌
+func RefreshToken(refreshTokenString string) (string, error) {
+	claims, err := ParseToken(refreshTokenString)
+	if err != nil {
+		return "", err
+	}
+	if claims.TokenType != "refresh" {
+		return "", jwt.ErrTokenInvalidClaims
+	}
+	return GenerateToken(claims.UserID, claims.Username, claims.Role)
+}
+
+// RotateRefreshToken 使用刷新令牌轮换新的 token 对
+func RotateRefreshToken(refreshTokenString string) (string, string, error) {
+	claims, err := ParseToken(refreshTokenString)
+	if err != nil {
+		return "", "", err
+	}
+	if claims.TokenType != "refresh" {
+		return "", "", jwt.ErrTokenInvalidClaims
+	}
+
+	AddTokenToBlacklist(refreshTokenString, claims.ExpiresAt.Time)
+	return GenerateTokenPair(claims.UserID, claims.Username, claims.Role)
+}
+
+// generateRandomToken 生成随机token
+func generateRandomToken() string {
+	return uuid.New().String()
+}
+
+// generateSecretSessionToken 生成密钥访问会话token（内部函数）
+func generateSecretSessionToken(userID, appID string, expiresIn time.Duration) string {
+	return GenerateSecretSessionToken(userID, appID, expiresIn)
+}
+
+// GenerateSecretSessionToken 生成密钥访问会话token
+func GenerateSecretSessionToken(userID, appID string, expiresIn time.Duration) string {
+	token := generateRandomToken()
+	key := fmt.Sprintf("secret_session:%s:%s", userID, appID)
+
+	if redisEnabled && redisClient != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		redisClient.Set(ctx, key, token, expiresIn)
+	} else {
+		// 使用内存存储
+		secretSessions.Lock()
+		defer secretSessions.Unlock()
+		secretSessions.sessions[key] = struct {
+			token     string
+			expiresAt time.Time
+		}{
+			token:     token,
+			expiresAt: time.Now().Add(expiresIn),
+		}
+	}
+
+	return token
+}
+
+// ValidateSecretSessionToken 验证密钥访问会话token
+func ValidateSecretSessionToken(userID, appID, token string) bool {
+	key := fmt.Sprintf("secret_session:%s:%s", userID, appID)
+
+	if redisEnabled && redisClient != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+
+		storedToken, err := redisClient.Get(ctx, key).Result()
+		return err == nil && storedToken == token
+	}
+
+	secretSessions.RLock()
+	defer secretSessions.RUnlock()
+
+	if session, exists := secretSessions.sessions[key]; exists {
+		if time.Now().After(session.expiresAt) {
+			// 已过期，清理
+			secretSessions.RUnlock()
+			secretSessions.Lock()
+			delete(secretSessions.sessions, key)
+			secretSessions.Unlock()
+			secretSessions.RLock()
+			return false
+		}
+		return session.token == token
+	}
+	return false
+}
+
+// validateSecretSessionToken 验证密钥访问会话token（内部函数）
+func validateSecretSessionToken(userID, appID, token string) bool {
+	return ValidateSecretSessionToken(userID, appID, token)
+}
+
+// getSecretSessionExpires 获取会话token的过期时间
+func getSecretSessionExpires(token string) int64 {
+	// 从token中解析过期时间
+	// 这里简化处理，实际应该从Redis或内存中获取
+	return 7 * 24 * 3600 // 默认7天
+}
+
+// InvalidateSecretSession 使密钥访问会话失效
+func InvalidateSecretSession(userID, appID string) {
+	key := fmt.Sprintf("secret_session:%s:%s", userID, appID)
+
+	if redisEnabled && redisClient != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		redisClient.Del(ctx, key)
+	} else {
+		secretSessions.Lock()
+		defer secretSessions.Unlock()
+		delete(secretSessions.sessions, key)
+	}
+}

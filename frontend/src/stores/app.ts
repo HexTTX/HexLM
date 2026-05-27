@@ -1,0 +1,161 @@
+import { defineStore } from 'pinia';
+import { ref, computed } from 'vue';
+import api, { publicApi } from '@/lib/axios';
+import { useUserStore } from '@/stores/user';
+
+export interface App {
+    name: string;
+    app_id: string;
+    status: 'active' | 'inactive' | 'maintenance';
+}
+
+export const useAppStore = defineStore('app', () => {
+    const apps = ref<App[]>([]);
+    const currentAppId = ref<string | null>(null);
+    const loading = ref(false);
+    const loadedForCacheKey = ref('');
+
+    // 安装状态缓存
+    const installed = ref<boolean | null>(null);
+    const checkingInstall = ref(false);
+
+    const getAppsCacheKey = () => {
+        const userStore = useUserStore();
+        return userStore.token || '';
+    };
+
+    const reset = () => {
+        apps.value = [];
+        currentAppId.value = null;
+        loading.value = false;
+        loadedForCacheKey.value = '';
+        installed.value = null;
+    };
+
+    const getFallbackAppId = () => {
+        const activeApp = apps.value.find(app => app.status === 'active');
+        return activeApp?.app_id ?? apps.value[0]?.app_id ?? null;
+    };
+
+    const currentApp = computed(() => {
+        if (!currentAppId.value) return null;
+        const app = apps.value.find(app => app.app_id === currentAppId.value);
+        // 如果当前选中的应用不存在了，自动切换到第一个
+        if (!app) {
+            currentAppId.value = getFallbackAppId();
+            return apps.value.find(a => a.app_id === currentAppId.value) || null;
+        }
+        return app || null;
+    });
+
+    const getAppsEndpoint = () => {
+        const userStore = useUserStore();
+        return userStore.user?.role === 'agent' ? '/agent/apps' : '/apps';
+    };
+
+    const applyApps = (data: App[]) => {
+        apps.value = data || [];
+        if (!currentAppId.value) {
+            currentAppId.value = getFallbackAppId();
+            return;
+        }
+        const exists = apps.value.some(app => app.app_id === currentAppId.value);
+        if (!exists) {
+            currentAppId.value = getFallbackAppId();
+        }
+    };
+
+    const fetchApps = async () => {
+        const cacheKey = getAppsCacheKey();
+        if (apps.value.length > 0 && loadedForCacheKey.value === cacheKey) return;
+        loading.value = true;
+        try {
+            const res = await api.get(getAppsEndpoint());
+            applyApps(res.data || []);
+            loadedForCacheKey.value = cacheKey;
+        } catch (error) {
+            console.error('Failed to fetch apps', error);
+        } finally {
+            loading.value = false;
+        }
+    };
+
+    const refreshApps = async () => {
+        const cacheKey = getAppsCacheKey();
+        loading.value = true;
+        try {
+            const res = await api.get(getAppsEndpoint());
+            applyApps(res.data || []);
+            loadedForCacheKey.value = cacheKey;
+        } catch (error) {
+            console.error('Failed to refresh apps', error);
+        } finally {
+            loading.value = false;
+        }
+    };
+
+    // 删除应用后调用
+    const removeApp = (appId: string) => {
+        apps.value = apps.value.filter(app => app.app_id !== appId);
+        // 如果删除的是当前选中的应用，切换到其他应用
+        if (currentAppId.value === appId) {
+            currentAppId.value = getFallbackAppId();
+        }
+    };
+
+    const setCurrentApp = (appId: string | null) => {
+        currentAppId.value = appId;
+    };
+
+    // 检查安装状态（带缓存）
+    const checkInstalled = async (): Promise<boolean> => {
+        // 已缓存直接返回
+        if (installed.value !== null) {
+            return installed.value;
+        }
+        // 正在检查中，等待结果
+        if (checkingInstall.value) {
+            // 简单轮询等待
+            await new Promise(resolve => setTimeout(resolve, 100));
+            return installed.value ?? true;
+        }
+        checkingInstall.value = true;
+        try {
+            const res = await publicApi.get('/api/install/status', { timeout: 5000 });
+            installed.value = res.data?.installed === true;
+            return installed.value;
+        } catch {
+            installed.value = true;
+            return true;
+        } finally {
+            checkingInstall.value = false;
+        }
+    };
+
+    // 设置安装状态（安装完成后调用）
+    const setInstalled = (value: boolean) => {
+        installed.value = value;
+    };
+
+    // 重置安装状态（登出时调用）
+    const resetInstallStatus = () => {
+        installed.value = null;
+    };
+
+    return {
+        apps,
+        currentAppId,
+        currentApp,
+        loading,
+        fetchApps,
+        refreshApps,
+        removeApp,
+        setCurrentApp,
+        reset,
+        // 安装状态管理
+        installed,
+        checkInstalled,
+        setInstalled,
+        resetInstallStatus
+    };
+});

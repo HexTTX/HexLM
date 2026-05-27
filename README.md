@@ -1,0 +1,288 @@
+<p align="center">
+  <img src="frontend/public/HexLM.svg" alt="HexLM" width="128">
+</p>
+
+<p align="center">
+  <b>English</b> | <a href="README.zh-CN.md">中文</a>
+</p>
+
+<h1 align="center">HexLM</h1>
+
+<p align="center">
+  <b>A self-hosted license, activation, commerce, and client-cloud platform for commercial software.</b>
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/Go-1.25-00ADD8?style=for-the-badge&logo=go&logoColor=white" alt="Go">
+  <img src="https://img.shields.io/badge/Gin-1.11-00ACD7?style=for-the-badge" alt="Gin">
+  <img src="https://img.shields.io/badge/Vue-3-42B883?style=for-the-badge&logo=vue.js&logoColor=white" alt="Vue">
+  <img src="https://img.shields.io/badge/Vite-7-646CFF?style=for-the-badge&logo=vite&logoColor=white" alt="Vite">
+  <img src="https://img.shields.io/badge/DB-MySQL%20%7C%20SQLite-336791?style=for-the-badge" alt="Database">
+  <img src="https://img.shields.io/badge/Docker-Ready-2496ED?style=for-the-badge&logo=docker&logoColor=white" alt="Docker">
+</p>
+
+**HexLM helps software vendors operate licensing and client services from one unified backend.** It covers application management, license users, device binding, activation cards, subscriptions, reseller distribution, order/payment workflows, version delivery, client configuration, cloud functions, push messages, storage, and operational audit logs.
+
+Run it as a full **MySQL** deployment for production-style environments or as a lightweight **SQLite** deployment for single-node installations. The Vue admin console is built into the Go service for production images, so HexLM can be deployed as a compact service or container stack.
+
+<table>
+<tr><td width="210"><b>License operations</b></td><td>Manage applications, users, devices, sessions, trials, activation cards, balances, version releases, and client access policies.</td></tr>
+<tr><td><b>Commerce workflows</b></td><td>Operate products, plans, orders, payment channels, refunds, promotions, reseller supply orders, and account ledgers.</td></tr>
+<tr><td><b>Client-cloud services</b></td><td>Expose client authentication, heartbeat, recharge, transfer, configuration, cloud functions, push messages, and object storage APIs.</td></tr>
+<tr><td><b>Visual admin console</b></td><td>Use the embedded Vue dashboard for daily operation, audit review, system configuration, API reference, and runtime monitoring.</td></tr>
+<tr><td><b>Flexible deployment</b></td><td>Use Docker images, local source container builds, SQLite lightweight mode, or local Go + Vite development.</td></tr>
+</table>
+
+---
+
+## Contents
+
+- [Quick Start](#quick-start)
+- [Documentation](#documentation)
+- [Upgrade and Local Development](#upgrade-and-local-development)
+- [Configuration](#configuration)
+- [Public API](#public-api)
+- [Admin Console](#admin-console)
+- [Core Capabilities](#core-capabilities)
+- [Project Structure](#project-structure)
+- [License](#license)
+
+---
+
+## Quick Start
+
+> For detailed deployment instructions, see [DEPLOYMENT.md](docs/DEPLOYMENT.md).
+
+### Interactive Deployment
+
+```bash
+git clone <repository-url> hexmlm
+cd hexmlm
+bash deploy/deploy.sh
+```
+
+The interactive helper prepares `.env`, selects a deployment mode, writes runtime secrets, and starts the selected Docker Compose stack.
+
+### Deployment Modes
+
+| Mode | File | Use Case |
+| --- | --- | --- |
+| Docker image deployment | `deploy/compose/docker-compose.yml` | Recommended for servers and test environments using the prebuilt image |
+| Local source container build | `deploy/compose/docker-compose.local.yml` | Full container verification after local source changes |
+| SQLite lightweight deployment | `deploy/compose/docker-compose.sqlite.yml` | Single-node deployment without an external MySQL service |
+| SQLite local source build | `deploy/compose/docker-compose.sqlite.local.yml` | Local source verification for the lightweight SQLite mode |
+| Local development | `go run .` + `npm run dev` | Backend and frontend development |
+
+### Commands
+
+Standard image mode:
+
+```bash
+cp deploy/env/.env.example .env
+docker compose --env-file .env -f deploy/compose/docker-compose.yml up -d
+docker compose --env-file .env -f deploy/compose/docker-compose.yml logs -f hexmlm
+```
+
+Standard local build mode:
+
+```bash
+cp deploy/env/.env.example .env
+docker compose --env-file .env -f deploy/compose/docker-compose.local.yml up -d --build
+docker compose --env-file .env -f deploy/compose/docker-compose.local.yml logs -f hexmlm
+```
+
+SQLite image mode:
+
+```bash
+cp deploy/env/.env.sqlite.example .env
+docker compose --env-file .env -f deploy/compose/docker-compose.sqlite.yml up -d
+docker compose --env-file .env -f deploy/compose/docker-compose.sqlite.yml logs -f hexmlm
+```
+
+SQLite local build mode:
+
+```bash
+cp deploy/env/.env.sqlite.example .env
+docker compose --env-file .env -f deploy/compose/docker-compose.sqlite.local.yml up -d --build
+docker compose --env-file .env -f deploy/compose/docker-compose.sqlite.local.yml logs -f hexmlm
+```
+
+After startup:
+
+- Admin console: `http://localhost:8080/admin/`
+- Health check: `http://localhost:8080/health`
+
+---
+
+## Documentation
+
+| Document | Description | Path |
+| --- | --- | --- |
+| [Chinese README](README.zh-CN.md) | Main Chinese project overview | `README.zh-CN.md` |
+| [API Documentation](docs/API.md) | Public API categories, entry points, and response conventions | `docs/API.md` |
+| [Deployment Guide](docs/DEPLOYMENT.md) | Deployment modes, startup commands, upgrade notes | `docs/DEPLOYMENT.md` |
+| [Configuration Guide](docs/CONFIGURATION.md) | Configuration files, environment variables, runtime settings | `docs/CONFIGURATION.md` |
+| [Architecture](docs/ARCHITECTURE.md) | System modules, storage layout, admin embedding model | `docs/ARCHITECTURE.md` |
+| [Troubleshooting](docs/TROUBLESHOOTING.md) | Common deployment and runtime checks | `docs/TROUBLESHOOTING.md` |
+| [Contributing](docs/CONTRIBUTING.md) | Development workflow, testing, and PR expectations | `docs/CONTRIBUTING.md` |
+| [Changelog](docs/CHANGELOG.md) | Release notes and notable changes | `docs/CHANGELOG.md` |
+
+---
+
+## Upgrade and Local Development
+
+Upgrade an image deployment:
+
+```bash
+docker compose --env-file .env -f deploy/compose/docker-compose.yml pull
+docker compose --env-file .env -f deploy/compose/docker-compose.yml up -d
+docker compose --env-file .env -f deploy/compose/docker-compose.yml logs -f hexmlm
+```
+
+Backend and embedded frontend run:
+
+```bash
+go mod download
+cd frontend
+npm ci
+npm run build
+cd ..
+go run .
+```
+
+Frontend dev server:
+
+```bash
+cd frontend
+npm ci
+npm run dev
+```
+
+Build checks:
+
+```bash
+cd frontend
+npm run build
+npm run test -- --run
+
+cd ..
+go test ./...
+go build .
+```
+
+---
+
+## Configuration
+
+Main configuration references:
+
+| File | Purpose |
+| --- | --- |
+| `deploy/config/config.example.yaml` | Backend runtime configuration example |
+| `deploy/env/.env.example` | MySQL deployment environment example |
+| `deploy/env/.env.sqlite.example` | SQLite deployment environment example |
+| `deploy/compose/docker-compose.yml` | Docker image + MySQL deployment |
+| `deploy/compose/docker-compose.local.yml` | Local source build + MySQL deployment |
+| `deploy/compose/docker-compose.sqlite.yml` | Docker image + SQLite deployment |
+| `deploy/compose/docker-compose.sqlite.local.yml` | Local source build + SQLite deployment |
+
+Common environment variables:
+
+| Variable | Description |
+| --- | --- |
+| `BIND_HOST` | Host address used by Docker Compose port binding |
+| `HEXLM_PORT` | External HTTP port used by Docker Compose |
+| `HEXLM_IMAGE` | Docker image used by image-based deployments |
+| `CONFIG_PATH` | Backend runtime configuration file path |
+| `APP_ENV` | Runtime environment, such as `production` |
+| `SERVER_HOST` | HTTP host used inside the container or process |
+| `SERVER_PORT` | HTTP port used inside the container or process |
+| `DB_TYPE` | Database type, `mysql` or `sqlite` |
+| `DB_HOST` | MySQL host when `DB_TYPE=mysql` |
+| `DB_PORT` | MySQL port |
+| `DB_USERNAME` | MySQL application user |
+| `DB_PASSWORD` | MySQL application password |
+| `DB_NAME` | Database name |
+| `JWT_SECRET` | Optional JWT signing secret |
+| `HEXLM_MASTER_SALT` | Optional master salt for sensitive runtime operations |
+
+---
+
+## Public API
+
+HexLM exposes backend APIs for the admin console, agent portal, public shop pages, and client applications. Main API groups include:
+
+| Area | Capabilities |
+| --- | --- |
+| Admin | Dashboard, applications, users, cards, orders, payments, agents, audit logs, system settings |
+| Client | Login, registration, heartbeat, device binding, recharge, transfer, trial, configuration, storage |
+| Agent | Agent accounts, supply orders, user/order views, finance ledger, audit records |
+| Cloud | Cloud configuration, cloud functions, push messages, storage |
+| System | Health checks, changelog, API guide, OpenAPI metadata, runtime diagnostics |
+
+---
+
+## Admin Console
+
+The admin console is built with Vue 3 and Vite, then served by the Go backend in production builds.
+
+| Area | Capabilities |
+| --- | --- |
+| Dashboard | Overview, trend panels, operation status |
+| Applications | Application settings, versions, announcements |
+| License users | Users, devices, sessions, balances, reset flows |
+| Market | Products, orders, payment channels, promotions |
+| Agents | Reseller accounts, supply orders, ledgers, audits |
+| Cloud | Configuration, functions, push messages, storage |
+| System | Runtime status, changelog, notifications, API docs |
+
+---
+
+## Core Capabilities
+
+### Application and License Lifecycle
+
+HexLM models each software product as an application. An application can have its own client configuration, version records, device policy, trial policy, and operational settings.
+
+### Users, Cards, and Sessions
+
+The platform supports license users, activation cards, device binding, login sessions, heartbeat tracking, balance changes, and recharge records.
+
+### Commerce and Reseller Operations
+
+HexLM includes product plans, orders, payment channels, refund handling, promotions, reseller accounts, reseller supply orders, and account ledgers.
+
+### Cloud Runtime Services
+
+Client applications can use cloud configuration, cloud functions, push messages, and storage features through HexLM-managed endpoints.
+
+### Single-Service Deployment
+
+The frontend can be built into static assets and embedded into the Go backend, allowing the system to be released as a compact service or container image.
+
+---
+
+## Project Structure
+
+```text
+HexLM/
+|- main.go                     # Root server entrypoint
+|- frontend_embed.go           # Production embed for frontend/dist
+|- Dockerfile                  # Multi-stage production image build
+|- Makefile                    # Common development and build commands
+|- api/                        # HTTP handlers and generated API docs
+|- assets/                     # Backend runtime assets
+|- config/                     # Configuration loading
+|- database/                   # Database core and GORM models
+|- deploy/                     # Deployment script, Compose files, and examples
+|- docs/                       # Public project documentation
+|- frontend/                   # Vue 3 admin console
+|- internal/                   # Bootstrap, middleware, services, helpers, and tools
+`- payment/                    # Payment provider integrations
+```
+
+---
+
+## License
+
+Apache License 2.0

@@ -1,0 +1,500 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import { ref } from 'vue'
+import AgentList from './AgentList.vue'
+import api from '@/lib/axios'
+import { useAppStore } from '@/stores/app'
+import type { Agent } from '@/types'
+
+const toast = {
+  success: vi.fn(),
+  error: vi.fn(),
+  warning: vi.fn(),
+  enabled: vi.fn(),
+  disabled: vi.fn(),
+  deleted: vi.fn()
+}
+
+const moduleDisabled = ref(false)
+const moduleLoading = ref(false)
+const checkModuleStatus = vi.fn()
+const goToAppConfig = vi.fn()
+
+vi.mock('@/lib/axios', () => ({
+  default: {
+    get: vi.fn(),
+    post: vi.fn(),
+    put: vi.fn(),
+    delete: vi.fn()
+  }
+}))
+
+vi.mock('@/composables/useToast', () => ({
+  useToast: () => toast
+}))
+
+vi.mock('@/composables/useModuleGate', () => ({
+  useModuleGate: () => ({
+    moduleDisabled,
+    moduleLoading,
+    checkModuleStatus,
+    goToAppConfig
+  })
+}))
+
+vi.mock('@vueuse/core', async () => {
+  const actual = await vi.importActual<typeof import('@vueuse/core')>('@vueuse/core')
+  return {
+    ...actual,
+    useDebounceFn: (fn: () => void) => fn
+  }
+})
+
+vi.mock('@/components/ui/dialog', () => ({
+  Dialog: { props: ['open'], template: '<div v-if="open"><slot /></div>' },
+  DialogContent: { template: '<div><slot /></div>' },
+  DialogDescription: { template: '<div><slot /></div>' },
+  DialogHeader: { template: '<div><slot /></div>' },
+  DialogTitle: { template: '<div><slot /></div>' },
+  DialogFooter: { template: '<div><slot /></div>' }
+}))
+
+vi.mock('@/components/ui/select', () => ({
+  Select: { template: '<div><slot /></div>' },
+  SelectContent: { template: '<div><slot /></div>' },
+  SelectItem: { template: '<button type="button"><slot /></button>' },
+  SelectTrigger: { template: '<button type="button"><slot /></button>' },
+  SelectValue: { template: '<span><slot /></span>' }
+}))
+
+vi.mock('@/components/ui/dropdown-menu', () => ({
+  DropdownMenu: { template: '<div><slot /></div>' },
+  DropdownMenuContent: { template: '<div><slot /></div>' },
+  DropdownMenuItem: { template: '<button type="button"><slot /></button>' },
+  DropdownMenuTrigger: { template: '<div><slot /></div>' }
+}))
+
+const mockedApiGet = vi.mocked(api.get)
+const mockedApiPost = vi.mocked(api.post)
+const mockedApiPut = vi.mocked(api.put)
+const mockedApiDelete = vi.mocked(api.delete)
+
+const agents: Agent[] = [
+  {
+    id: 'agent-1',
+    user_id: 'user-1',
+    name: 'Gold Agent',
+    contact: 'Alice',
+    phone: '13800000001',
+    email: 'alice@example.com',
+    level: 'gold',
+    status: 'active',
+    discount_rate: 70,
+    balance: 12345,
+    total_sales: 98765,
+    total_orders: 42,
+    commission_rate: 15,
+    authorized_apps: ['app-1', 'app-2'],
+    username: 'gold_agent',
+    created_at: '2026-01-01T00:00:00Z',
+    updated_at: '2026-01-01T00:00:00Z',
+    last_active_at: '2026-01-02T03:04:00Z'
+  },
+  {
+    id: 'agent-2',
+    user_id: 'user-2',
+    name: 'Pending Agent',
+    contact: 'Bob',
+    phone: '13800000002',
+    email: 'bob@example.com',
+    level: 'bronze',
+    status: 'pending',
+    discount_rate: 90,
+    balance: 0,
+    total_sales: 0,
+    total_orders: 0,
+    commission_rate: 5,
+    authorized_apps: [],
+    username: 'pending_agent',
+    created_at: '2026-01-03T00:00:00Z',
+    updated_at: '2026-01-03T00:00:00Z'
+  }
+]
+
+
+async function mountAgentList() {
+  const wrapper = mount(AgentList, {
+    attachTo: document.body
+  })
+  await flushPromises()
+  return wrapper
+}
+
+function setupAppStore() {
+  const appStore = useAppStore()
+  appStore.apps = [
+    { app_id: 'app-1', name: 'Main App', status: 'active' },
+    { app_id: 'app-2', name: 'Second App', status: 'active' }
+  ]
+  appStore.setCurrentApp('app-1')
+}
+
+function mockAgentResponses(items = agents) {
+  const cloneAgents = () => items.map(item => ({
+    ...item,
+    authorized_apps: [...(item.authorized_apps || [])]
+  }))
+
+  mockedApiGet.mockImplementation((url: string) => {
+    if (url === 'agents') {
+      return Promise.resolve({ data: { items: cloneAgents() } })
+    }
+    if (url === '/apps') {
+      return Promise.resolve({
+        data: [
+          { app_id: 'app-1', name: 'Main App', status: 'active' },
+          { app_id: 'app-2', name: 'Second App', status: 'active' }
+        ]
+      })
+    }
+    return Promise.resolve({ data: {} })
+  })
+}
+
+function searchInput(wrapper: ReturnType<typeof mount>) {
+  return wrapper.get<HTMLInputElement>('#agent-search')
+}
+
+function buttonByText(wrapper: ReturnType<typeof mount>, text: string) {
+  const button = wrapper.findAll('button').find(item => item.text().includes(text))
+  if (!button) throw new Error(`Button not found: ${text}`)
+  return button
+}
+
+function exactButtonByText(wrapper: ReturnType<typeof mount>, text: string) {
+  const button = wrapper.findAll('button').find(item => item.text().trim() === text)
+  if (!button) throw new Error(`Button not found: ${text}`)
+  return button
+}
+
+function exactButtonsByText(wrapper: ReturnType<typeof mount>, text: string) {
+  return wrapper.findAll('button').filter(item => item.text().trim() === text)
+}
+
+function headerButtonByText(text: string) {
+  const button = Array.from(document.querySelectorAll<HTMLButtonElement>('#page-header-actions button'))
+    .find(item => item.textContent?.includes(text))
+  if (!button) throw new Error(`Header button not found: ${text}`)
+  return button
+}
+
+describe('AgentList', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    localStorage.clear()
+    document.body.innerHTML = '<div id="page-header-actions"></div>'
+    moduleDisabled.value = false
+    moduleLoading.value = false
+    vi.clearAllMocks()
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    mockAgentResponses()
+    mockedApiPost.mockResolvedValue({ data: {} })
+    mockedApiPut.mockResolvedValue({ data: {} })
+    mockedApiDelete.mockResolvedValue({ data: {} })
+  })
+
+  afterEach(() => {
+    document.body.innerHTML = ''
+    vi.restoreAllMocks()
+  })
+
+  it('shows module disabled state and skips agent requests', async () => {
+    setupAppStore()
+    moduleDisabled.value = true
+    const wrapper = await mountAgentList()
+
+    expect(checkModuleStatus).toHaveBeenCalled()
+    expect(mockedApiGet).not.toHaveBeenCalledWith('agents', expect.anything())
+    expect(wrapper.text()).toContain('代理商系统已禁用')
+    expect(wrapper.text()).toContain('当前应用的代理商系统未启用')
+  })
+
+  it('loads agents when module is enabled', async () => {
+    setupAppStore()
+    const wrapper = await mountAgentList()
+
+    expect(mockedApiGet).toHaveBeenCalledWith('agents', { params: {} })
+    expect(wrapper.text()).toContain('Gold Agent')
+    expect(wrapper.text()).toContain('Alice · 13800000001')
+  })
+
+  it('reloads agents with keyword and status filters', async () => {
+    setupAppStore()
+    const wrapper = await mountAgentList()
+    mockedApiGet.mockClear()
+
+    await searchInput(wrapper).setValue('Gold')
+    await flushPromises()
+
+    expect(mockedApiGet).toHaveBeenLastCalledWith('agents', {
+      params: {
+        keyword: 'Gold'
+      }
+    })
+
+    await buttonByText(wrapper, '待审核').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiGet).toHaveBeenLastCalledWith('agents', {
+      params: {
+        status: 'pending',
+        keyword: 'Gold'
+      }
+    })
+  })
+
+  it('renders agent level status and business fields', async () => {
+    setupAppStore()
+    const wrapper = await mountAgentList()
+
+    expect(wrapper.text()).toContain('Gold Agent')
+    expect(wrapper.text()).toContain('正常')
+    expect(wrapper.text()).toContain('70%')
+    expect(wrapper.text()).toContain('15%')
+    expect(wrapper.text()).toContain('42 单')
+    expect(wrapper.text()).toContain('2 应用')
+    expect(wrapper.text()).toContain('Pending Agent')
+    expect(wrapper.text()).toContain('待审核')
+  })
+
+  it('shows empty state and add agent entry', async () => {
+    setupAppStore()
+    mockAgentResponses([])
+    const wrapper = await mountAgentList()
+
+    expect(wrapper.text()).toContain('代理商是管理级，无需创建应用')
+    expect(wrapper.text()).toContain('添加代理')
+  })
+
+  it('shows error state and toast when agent list fails', async () => {
+    setupAppStore()
+    mockedApiGet.mockImplementation((url: string) => {
+      if (url === 'agents') {
+        return Promise.reject({ response: { data: { message: '代理商失败' } } })
+      }
+      if (url === '/apps') {
+        return Promise.resolve({ data: [] })
+      }
+      return Promise.resolve({ data: {} })
+    })
+    const wrapper = await mountAgentList()
+
+    expect(wrapper.text()).toContain('代理商列表暂时不可用')
+    expect(wrapper.text()).toContain('代理商失败')
+    expect(toast.error).toHaveBeenCalledWith('代理商失败')
+  })
+
+  it('validates and creates a new agent', async () => {
+    setupAppStore()
+    mockAgentResponses([])
+    const wrapper = await mountAgentList()
+
+    await buttonByText(wrapper, '添加代理').trigger('click')
+    await flushPromises()
+
+    await exactButtonByText(wrapper, '保存').trigger('click')
+    expect(toast.warning).toHaveBeenCalledWith('请输入代理商名称')
+
+    await wrapper.get<HTMLInputElement>('input[placeholder="代理商名称"]').setValue('New Agent')
+    await wrapper.get<HTMLInputElement>('input[placeholder="代理登录账号"]').setValue('new_agent')
+    await wrapper.get<HTMLInputElement>('input[placeholder="请输入登录密码"]').setValue('secret123')
+    await exactButtonByText(wrapper, '保存').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPost).toHaveBeenCalledWith('agents', expect.objectContaining({
+      name: 'New Agent',
+      username: 'new_agent',
+      password: 'secret123',
+      status: 'active',
+      level: 'bronze'
+    }))
+    expect(toast.success).toHaveBeenCalledWith('代理商已创建')
+  })
+
+  it('toggles status and deletes an agent', async () => {
+    setupAppStore()
+    const wrapper = await mountAgentList()
+
+    const disableButtons = exactButtonsByText(wrapper, '停用')
+    expect(disableButtons.length).toBeGreaterThan(1)
+    const rowDisableButton = disableButtons[1]
+    expect(rowDisableButton).toBeTruthy()
+    await rowDisableButton!.trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPut).toHaveBeenCalledWith('/agents/agent-1/status', { status: 'inactive' })
+    expect(toast.disabled).toHaveBeenCalledWith('代理商已停用')
+
+    await exactButtonByText(wrapper, '删除').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiDelete).toHaveBeenCalledWith('/agents/agent-1')
+    expect(toast.deleted).toHaveBeenCalledWith('代理商已删除')
+  })
+
+  it('shows status toggle error and keeps agent status when update fails', async () => {
+    setupAppStore()
+    const wrapper = await mountAgentList()
+    mockedApiPut.mockRejectedValueOnce({ response: { data: { message: '状态更新失败' } } })
+
+    const disableButtons = exactButtonsByText(wrapper, '停用')
+    expect(disableButtons.length).toBeGreaterThan(1)
+    const rowDisableButton = disableButtons[1]
+    expect(rowDisableButton).toBeTruthy()
+    await rowDisableButton!.trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPut).toHaveBeenCalledWith('/agents/agent-1/status', { status: 'inactive' })
+    expect(toast.error).toHaveBeenCalledWith('状态更新失败')
+    expect(wrapper.text()).toContain('正常')
+    expect(exactButtonsByText(wrapper, '停用').length).toBeGreaterThan(0)
+  })
+
+  it('shows delete error and keeps agent when delete fails', async () => {
+    setupAppStore()
+    const wrapper = await mountAgentList()
+    mockedApiGet.mockClear()
+    mockedApiDelete.mockRejectedValueOnce({ response: { data: { message: '代理删除失败' } } })
+
+    await exactButtonByText(wrapper, '删除').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiDelete).toHaveBeenCalledWith('/agents/agent-1')
+    expect(toast.error).toHaveBeenCalledWith('代理删除失败')
+    expect(mockedApiGet).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('Gold Agent')
+  })
+
+  it('opens agent detail dialog from card click', async () => {
+    setupAppStore()
+    const wrapper = await mountAgentList()
+
+    const agentCard = wrapper.findAll('.cursor-pointer')
+      .find(item => item.text().includes('Gold Agent') && item.text().includes('拿货折扣'))
+    expect(agentCard).toBeTruthy()
+    await agentCard!.trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('联系信息')
+    expect(wrapper.text()).toContain('经营指标')
+    expect(wrapper.text()).toContain('Main App')
+    expect(wrapper.text()).toContain('Second App')
+  })
+
+  it('refreshes agents successfully', async () => {
+    setupAppStore()
+    await mountAgentList()
+    mockedApiGet.mockClear()
+
+    headerButtonByText('刷新').click()
+    await flushPromises()
+
+    expect(mockedApiGet).toHaveBeenCalledWith('agents', { params: {} })
+    expect(toast.success).toHaveBeenCalledWith('代理商列表已刷新')
+  })
+
+  it('keeps cached agents and shows stale alert when refresh fails', async () => {
+    setupAppStore()
+    const wrapper = await mountAgentList()
+    mockedApiGet.mockImplementation((url: string) => {
+      if (url === 'agents') {
+        return Promise.reject({ response: { data: { message: '刷新代理失败' } } })
+      }
+      if (url === '/apps') {
+        return Promise.resolve({ data: [] })
+      }
+      return Promise.resolve({ data: {} })
+    })
+
+    headerButtonByText('刷新').click()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('当前显示的是上次成功加载的代理商列表')
+    expect(wrapper.text()).toContain('Gold Agent')
+    expect(toast.error).toHaveBeenCalledWith('刷新代理失败')
+  })
+
+  it('reloads module status and agents when current app changes', async () => {
+    setupAppStore()
+    await mountAgentList()
+    mockedApiGet.mockClear()
+    checkModuleStatus.mockClear()
+
+    const appStore = useAppStore()
+    appStore.setCurrentApp('app-2')
+    await flushPromises()
+
+    expect(checkModuleStatus).toHaveBeenCalled()
+    expect(mockedApiGet).toHaveBeenCalledWith('agents', { params: {} })
+  })
+
+  it('edits an existing agent and updates authorized apps', async () => {
+    setupAppStore()
+    const wrapper = await mountAgentList()
+
+    await exactButtonByText(wrapper, '编辑').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('编辑代理商')
+    await wrapper.get<HTMLInputElement>('input[placeholder="代理商名称"]').setValue('Gold Agent Updated')
+    await wrapper.get<HTMLInputElement>('input[placeholder="联系人姓名"]').setValue('Alice Updated')
+    await wrapper.get<HTMLInputElement>('input[placeholder="手机号码"]').setValue('13900000001')
+    await wrapper.get<HTMLInputElement>('input[placeholder="电子邮箱"]').setValue('alice.new@example.com')
+    await buttonByText(wrapper, 'Second App').trigger('click')
+    await exactButtonByText(wrapper, '保存').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPut).toHaveBeenCalledWith('/agents/agent-1', expect.objectContaining({
+      id: 'agent-1',
+      name: 'Gold Agent Updated',
+      contact: 'Alice Updated',
+      phone: '13900000001',
+      email: 'alice.new@example.com',
+      username: 'gold_agent',
+      password: '',
+      authorized_apps: ['app-1']
+    }))
+    expect(toast.success).toHaveBeenCalledWith('代理商已更新')
+    expect(mockedApiGet).toHaveBeenCalledWith('agents', { params: {} })
+  })
+
+  it('shows save error and keeps edit dialog state when agent update fails', async () => {
+    setupAppStore()
+    const wrapper = await mountAgentList()
+    mockedApiPut.mockRejectedValueOnce({ response: { data: { message: '代理保存失败' } } })
+
+    await exactButtonByText(wrapper, '编辑').trigger('click')
+    await flushPromises()
+
+    await wrapper.get<HTMLInputElement>('input[placeholder="代理商名称"]').setValue('Gold Agent Failed')
+    await wrapper.get<HTMLInputElement>('input[placeholder="联系人姓名"]').setValue('Alice Failed')
+    mockedApiGet.mockClear()
+
+    await exactButtonByText(wrapper, '保存').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPut).toHaveBeenCalledWith('/agents/agent-1', expect.objectContaining({
+      id: 'agent-1',
+      name: 'Gold Agent Failed',
+      contact: 'Alice Failed',
+      username: 'gold_agent'
+    }))
+    expect(toast.error).toHaveBeenCalledWith('代理保存失败')
+    expect(toast.success).not.toHaveBeenCalledWith('代理商已更新')
+    expect(mockedApiGet).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('编辑代理商')
+    expect(wrapper.get<HTMLInputElement>('input[placeholder="代理商名称"]').element.value).toBe('Gold Agent Failed')
+    expect(wrapper.get<HTMLInputElement>('input[placeholder="联系人姓名"]').element.value).toBe('Alice Failed')
+  })
+})

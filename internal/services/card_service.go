@@ -1,0 +1,235 @@
+package services
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"fmt"
+	"strings"
+	"time"
+
+	"hexmlm/database/models"
+	"hexmlm/internal/kit"
+
+	"go.uber.org/zap"
+	"gorm.io/gorm"
+)
+
+// CardService 卡密服务
+type CardService struct {
+	db *gorm.DB
+}
+
+// NewCardService 创建卡密服务实例。允许注入 DB，便于测试；无参时使用默认 DB。
+func NewCardService(db ...*gorm.DB) *CardService {
+	return &CardService{db: selectServiceDB(db...)}
+}
+
+// GenerateCardCode 生成卡密码
+// prefix: 卡密码前缀，可为空
+func (s *CardService) GenerateCardCode(prefix string) string {
+	bytes := make([]byte, 8)
+	rand.Read(bytes)
+	hexCode := strings.ToUpper(hex.EncodeToString(bytes))
+
+	if prefix != "" {
+		return fmt.Sprintf("%s-%s", prefix, hexCode)
+	}
+
+	// 默认格式: XXXX-XXXX-XXXX-XXXX
+	return fmt.Sprintf("%s-%s-%s-%s", hexCode[0:4], hexCode[4:8], hexCode[8:12], hexCode[12:16])
+}
+
+// MaskCardCode 脱敏显示卡密码
+// 保留前4位和后4位，中间用*代替
+func (s *CardService) MaskCardCode(code string) string {
+	if len(code) <= 8 {
+		return code
+	}
+	// 移除分隔符
+	cleanCode := strings.ReplaceAll(code, "-", "")
+	if len(cleanCode) <= 8 {
+		return code
+	}
+	// 格式化：前4位 + **** + 后4位
+	return fmt.Sprintf("%s****%s", cleanCode[:4], cleanCode[len(cleanCode)-4:])
+}
+
+// ValidateCardResult 卡密验证结果
+type ValidateCardResult struct {
+	Card       *models.Card
+	User       *models.LicenseUser // 如果卡密已绑定，返回关联用户
+	IsBound    bool                // 是否已绑定
+	ErrMessage string              // 错误信息
+}
+
+// ValidateCardForLogin 验证卡密是否可用于登录
+func (s *CardService) ValidateCardForLogin(appID, code string) *ValidateCardResult {
+	var card models.Card
+	if err := s.db.Where("app_id = ? AND code = ?", appID, code).First(&card).Error; err != nil {
+		return &ValidateCardResult{ErrMessage: "卡密不存在"}
+	}
+
+	// 检查用途类型：只允许登录卡登录
+	if card.UsageType != models.CardUsageLogin {
+		return &ValidateCardResult{ErrMessage: "此卡密不支持登录"}
+	}
+
+	// 根据不同状态返回友好提示
+	switch card.Status {
+	case models.CardStatusUnused:
+		// 正常状态，继续验证
+	case models.CardStatusBound:
+		// 已绑定卡密：查找关联用户，支持二次登录
+		if card.UsedBy != nil {
+			var user models.LicenseUser
+			if err := s.db.Where("user_id = ?", *card.UsedBy).First(&user).Error; err == nil {
+				return &ValidateCardResult{Card: &card, User: &user, IsBound: true}
+			}
+		}
+		return &ValidateCardResult{Card: &card, IsBound: true}
+	case models.CardStatusRecharged:
+		return &ValidateCardResult{ErrMessage: "充值卡不可用于登录"}
+	case models.CardStatusExpired:
+		return &ValidateCardResult{ErrMessage: "卡密已过期"}
+	case models.CardStatusDisabled:
+		return &ValidateCardResult{ErrMessage: "卡密已被禁用"}
+	default:
+		return &ValidateCardResult{ErrMessage: "卡密状态异常"}
+	}
+
+	// 检查过期时间
+	if card.ExpiresAt != nil && card.ExpiresAt.Before(time.Now()) {
+		return &ValidateCardResult{ErrMessage: "卡密已过期"}
+	}
+
+	return &ValidateCardResult{Card: &card, IsBound: false}
+}
+
+// MarkCardBound 标记卡密为已绑定
+func (s *CardService) MarkCardBound(card *models.Card, userID string) error {
+	now := time.Now()
+	return s.db.Model(card).Updates(map[string]interface{}{
+		"status":     models.CardStatusBound,
+		"used_by":    userID,
+		"bound_at":   &now,
+		"used_at":    &now,
+		"updated_at": now,
+	}).Error
+}
+
+// RechargeCardToUser 将卡密充值到用户余额
+func (s *CardService) RechargeCardToUser(user *models.LicenseUser, card *models.Card) error {
+	return s.db.Transaction(func(tx *gorm.DB) error {
+		// 更新用户余额
+		if err := tx.Model(user).Updates(map[string]interface{}{
+			"balance_time":   gorm.Expr("balance_time + ?", card.TimeValue),
+			"balance_points": gorm.Expr("balance_points + ?", card.PointsValue),
+		}).Error; err != nil {
+			return err
+		}
+
+		// 更新卡密状态
+		now := time.Now()
+		if err := tx.Model(card).Updates(map[string]interface{}{
+			"status":     models.CardStatusRecharged,
+			"used_by":    user.UserID,
+			"used_at":    &now,
+			"updated_at": now,
+		}).Error; err != nil {
+			return err
+		}
+
+		return nil
+	})
+}
+
+// CheckCardStatus 检查并更新所有卡密状态
+// 这个函数应该被定时任务调用
+func (s *CardService) CheckCardStatus() int {
+	now := time.Now()
+	totalUpdated := 0
+
+	// 1. 检查并更新过期的未使用卡密
+	var expiredUnusedCards []models.Card
+	result := s.db.Where("status = ? AND expires_at IS NOT NULL AND expires_at < ?",
+		models.CardStatusUnused, now).
+		Find(&expiredUnusedCards)
+
+	if result.Error != nil {
+		kit.Logger.Error("检查过期未使用卡密失败", zap.Error(result.Error))
+	} else if len(expiredUnusedCards) > 0 {
+		cardIDs := make([]string, len(expiredUnusedCards))
+		appIDs := make(map[string]int)
+
+		for i, card := range expiredUnusedCards {
+			cardIDs[i] = card.CardID
+			appIDs[card.AppID]++
+		}
+
+		updateResult := s.db.Model(&models.Card{}).
+			Where("card_id IN ?", cardIDs).
+			Update("status", models.CardStatusExpired)
+
+		if updateResult.Error != nil {
+			kit.Logger.Error("更新过期未使用卡密状态失败",
+				zap.Int("count", len(expiredUnusedCards)),
+				zap.Error(updateResult.Error))
+		} else {
+			kit.Logger.Info("卡密状态转换：自动过期",
+				zap.Int("count", len(expiredUnusedCards)),
+				zap.Int64("affected_rows", updateResult.RowsAffected),
+				zap.Any("affected_apps", appIDs))
+			totalUpdated += int(updateResult.RowsAffected)
+		}
+	}
+
+	// 2. 统计各状态卡密数量
+	statusCounts := make(map[string]int64)
+	for _, status := range []string{models.CardStatusUnused, models.CardStatusBound, models.CardStatusRecharged, models.CardStatusExpired, models.CardStatusDisabled} {
+		var count int64
+		s.db.Model(&models.Card{}).Where("status = ?", status).Count(&count)
+		statusCounts[status] = count
+	}
+
+	kit.Logger.Info("卡密状态检查完成",
+		zap.Int("total_updated", totalUpdated),
+		zap.Int64("unused", statusCounts[models.CardStatusUnused]),
+		zap.Int64("bound", statusCounts[models.CardStatusBound]),
+		zap.Int64("recharged", statusCounts[models.CardStatusRecharged]),
+		zap.Int64("expired", statusCounts[models.CardStatusExpired]),
+		zap.Int64("disabled", statusCounts[models.CardStatusDisabled]))
+
+	return totalUpdated
+}
+
+// FindOrCreateUserForCard 查找或创建卡密关联用户
+// 返回：用户对象、是否新用户、错误
+func (s *CardService) FindOrCreateUserForCard(card *models.Card, deviceID string) (*models.LicenseUser, bool, error) {
+	var user models.LicenseUser
+
+	// 生成用户名
+	cardUsername := "card_" + strings.ReplaceAll(card.Code, "-", "")[:8]
+
+	// 查找现有用户
+	err := s.db.Where("app_id = ? AND username = ?", card.AppID, cardUsername).First(&user).Error
+
+	if err != nil {
+		// 新用户：直接创建并充值
+		user = models.LicenseUser{
+			UserID:        kit.GenerateUserID(),
+			AppID:         card.AppID,
+			Username:      cardUsername,
+			Status:        models.UserStatusActive,
+			BalanceTime:   card.TimeValue,
+			BalancePoints: card.PointsValue,
+			DeviceID:      deviceID,
+		}
+		if err := s.db.Create(&user).Error; err != nil {
+			return nil, false, err
+		}
+		return &user, true, nil
+	}
+
+	// 老用户：返回用户信息
+	return &user, false, nil
+}

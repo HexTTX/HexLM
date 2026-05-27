@@ -1,0 +1,905 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import DashboardOverview from './DashboardOverview.vue'
+import api from '@/lib/axios'
+import { useAppStore } from '@/stores/app'
+import { useUserStore } from '@/stores/user'
+
+const push = vi.fn()
+const toast = {
+  enabled: vi.fn(),
+  disabled: vi.fn(),
+  success: vi.fn(),
+  error: vi.fn(),
+  deleted: vi.fn(),
+  processing: vi.fn()
+}
+
+vi.mock('vue-router', () => ({
+  useRouter: () => ({ push })
+}))
+
+vi.mock('@/lib/axios', () => ({
+  default: {
+    get: vi.fn(),
+    put: vi.fn(),
+    post: vi.fn(),
+    delete: vi.fn()
+  }
+}))
+
+vi.mock('@/composables/useToast', () => ({
+  useToast: () => toast
+}))
+
+vi.mock('vue-echarts', () => ({
+  default: {
+    template: '<div class="echarts-mock" :data-option="JSON.stringify(option)"></div>',
+    props: ['option', 'autoresize']
+  }
+}))
+
+vi.mock('echarts/core', () => ({
+  registerMap: vi.fn()
+}))
+
+vi.mock('echarts/lib/component/geo', () => ({}))
+
+vi.mock('@/components/ui/dialog', () => ({
+  Dialog: {
+    props: ['open'],
+    template: '<div v-if="open"><slot /></div>'
+  },
+  DialogContent: {
+    template: '<div><slot /></div>'
+  },
+  DialogHeader: {
+    template: '<div><slot /></div>'
+  },
+  DialogTitle: {
+    template: '<div><slot /></div>'
+  },
+  DialogDescription: {
+    template: '<div><slot /></div>'
+  },
+  DialogFooter: {
+    template: '<div><slot /></div>'
+  }
+}))
+
+const mockedApiGet = vi.mocked(api.get)
+const mockedApiPut = vi.mocked(api.put)
+const mockedApiPost = vi.mocked(api.post)
+const mockedApiDelete = vi.mocked(api.delete)
+const mountedWrappers: Array<ReturnType<typeof mount>> = []
+
+const adminApps = [
+  {
+    name: 'Active App',
+    description: 'active app',
+    version: 'v2.0.0',
+    app_id: 'app-active',
+    status: 'active',
+    created_at: '2026-01-01',
+    user_count: 1200,
+    online_count: 34
+  },
+  {
+    name: 'Inactive App',
+    description: 'inactive app',
+    version: 'v1.0.0',
+    app_id: 'app-inactive',
+    status: 'inactive',
+    created_at: '2026-01-02',
+    user_count: 300,
+    online_count: 5
+  }
+]
+
+const trendData = {
+  points: [
+    { time: '2026-01-01T00:00:00Z', requests: 10, users: 5, ips: 3 },
+    { time: '2026-01-01T01:00:00Z', requests: 20, users: 8, ips: 6 }
+  ]
+}
+
+function mountDashboard() {
+  const wrapper = mount(DashboardOverview, {
+    attachTo: document.body,
+    global: {
+      stubs: {
+        DashboardEChart: {
+          props: ['option', 'autoresize'],
+          template: '<div class="echarts-mock" :data-option="JSON.stringify(option)"></div>'
+        }
+      }
+    }
+  })
+  mountedWrappers.push(wrapper)
+  return flushPromises().then(() => wrapper)
+}
+
+function setUser(role: 'admin' | 'agent') {
+  const userStore = useUserStore()
+  userStore.setLogin(`${role}-token`, { username: role, role })
+}
+
+function buttonByText(wrapper: ReturnType<typeof mount>, text: string) {
+  const button = wrapper.findAll('button').find(item => item.text().includes(text))
+  if (!button) {
+    throw new Error(`Button not found: ${text}`)
+  }
+  return button
+}
+
+
+function inputByPlaceholder(wrapper: ReturnType<typeof mount>, placeholder: string) {
+  const input = wrapper.find(`input[placeholder="${placeholder}"]`)
+  if (!input.exists()) {
+    throw new Error(`Input not found: ${placeholder}`)
+  }
+  return input
+}
+
+function textareaByPlaceholder(wrapper: ReturnType<typeof mount>, placeholder: string) {
+  const textarea = wrapper.find(`textarea[placeholder="${placeholder}"]`)
+  if (!textarea.exists()) {
+    throw new Error(`Textarea not found: ${placeholder}`)
+  }
+  return textarea
+}
+
+function mapChartOption(wrapper: ReturnType<typeof mount>) {
+  const chart = wrapper.findAll('.echarts-mock').find(item => {
+    const option = item.attributes('data-option') || ''
+    return option.includes('"type":"map"')
+  })
+  if (!chart) {
+    throw new Error('Map chart not found')
+  }
+  return JSON.parse(chart.attributes('data-option')!)
+}
+
+function hasMapChart(wrapper: ReturnType<typeof mount>) {
+  return wrapper.findAll('.echarts-mock').some(item => {
+    const option = item.attributes('data-option') || ''
+    return option.includes('"type":"map"')
+  })
+}
+
+async function waitForMapChart(wrapper: ReturnType<typeof mount>) {
+  for (let i = 0; i < 10; i += 1) {
+    await flushPromises()
+    if (hasMapChart(wrapper)) return
+  }
+}
+
+function trendChartOption(wrapper: ReturnType<typeof mount>) {
+  const chart = wrapper.findAll('.echarts-mock').find(item => {
+    const option = item.attributes('data-option') || ''
+    return option.includes('"type":"line"') && option.includes('请求次数')
+  })
+  if (!chart) {
+    throw new Error('Trend chart not found')
+  }
+  return JSON.parse(chart.attributes('data-option')!)
+}
+
+function hasTrendChart(wrapper: ReturnType<typeof mount>) {
+  return wrapper.findAll('.echarts-mock').some(item => {
+    const option = item.attributes('data-option') || ''
+    return option.includes('"type":"line"') && option.includes('请求次数')
+  })
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>(innerResolve => {
+    resolve = innerResolve
+  })
+  return { promise, resolve }
+}
+
+describe('DashboardOverview', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    localStorage.clear()
+    document.body.innerHTML = '<div id="page-footer-actions"></div>'
+    vi.clearAllMocks()
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    mockedApiGet.mockImplementation((url: string) => {
+      if (typeof url === 'string' && url.includes('/dashboard/trends')) {
+        return Promise.resolve({ data: trendData })
+      }
+      return Promise.resolve({ data: adminApps })
+    })
+    mockedApiPut.mockResolvedValue({ data: {} })
+    mockedApiPost.mockResolvedValue({ data: {} })
+    mockedApiDelete.mockResolvedValue({ data: {} })
+  })
+
+  afterEach(() => {
+    for (const wrapper of mountedWrappers.splice(0)) {
+      wrapper.unmount()
+    }
+    vi.clearAllTimers()
+    vi.useRealTimers()
+    document.body.innerHTML = ''
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+  })
+
+  it('loads admin apps and renders two-panel layout', async () => {
+    setUser('admin')
+    const wrapper = await mountDashboard()
+
+    expect(mockedApiGet).toHaveBeenCalledWith('/apps')
+    expect(wrapper.text()).toContain('请求趋势')
+    expect(wrapper.text()).toContain('应用列表')
+    expect(wrapper.text()).toContain('Active App')
+    expect(wrapper.text()).toContain('Inactive App')
+  })
+
+  it('loads base map even when region distribution is empty', async () => {
+    vi.useFakeTimers()
+    setUser('admin')
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: () => Promise.resolve({
+        features: [
+          { properties: { name: '广东省' } }
+        ]
+      })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    mockedApiGet.mockImplementation((url: string) => {
+      if (typeof url === 'string' && url.includes('/dashboard/trends')) {
+        return Promise.resolve({ data: trendData })
+      }
+      if (typeof url === 'string' && url.includes('/dashboard/region-distribution')) {
+        return Promise.resolve({ data: { regions: [], total: 0 } })
+      }
+      if (typeof url === 'string' && url.includes('/dashboard/user-stats')) {
+        return Promise.resolve({ data: { total_users: 0, active_users: 0, new_users: 0, online_users: 0 } })
+      }
+      return Promise.resolve({ data: adminApps })
+    })
+
+    const wrapper = await mountDashboard()
+    await vi.advanceTimersByTimeAsync(300)
+    await flushPromises()
+
+    expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining('/100000_full.json'))
+    expect(wrapper.text()).toContain('暂无数据')
+    await waitForMapChart(wrapper)
+    expect(hasMapChart(wrapper)).toBe(true)
+    vi.useRealTimers()
+  })
+
+  it('does not render trend chart when trend response has no points', async () => {
+    vi.useFakeTimers()
+    setUser('admin')
+    mockedApiGet.mockImplementation((url: string) => {
+      if (typeof url === 'string' && url.includes('/dashboard/trends')) {
+        return Promise.resolve({ data: { points: [] } })
+      }
+      if (typeof url === 'string' && url.includes('/dashboard/region-distribution')) {
+        return Promise.resolve({ data: { regions: [], total: 0 } })
+      }
+      if (typeof url === 'string' && url.includes('/dashboard/user-stats')) {
+        return Promise.resolve({ data: { total_users: 0, active_users: 0, new_users: 0, online_users: 0 } })
+      }
+      return Promise.resolve({ data: adminApps })
+    })
+
+    const wrapper = await mountDashboard()
+    await vi.advanceTimersByTimeAsync(300)
+    await flushPromises()
+
+    expect(hasTrendChart(wrapper)).toBe(false)
+    expect(wrapper.text()).toContain('暂无数据')
+    vi.useRealTimers()
+  })
+
+  it('loads china map json after region distribution has data', async () => {
+    vi.useFakeTimers()
+    setUser('admin')
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: () => Promise.resolve({
+        features: [
+          { properties: { name: '广东省' } }
+        ]
+      })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    mockedApiGet.mockImplementation((url: string) => {
+      if (typeof url === 'string' && url.includes('/dashboard/trends')) {
+        return Promise.resolve({ data: trendData })
+      }
+      if (typeof url === 'string' && url.includes('/dashboard/region-distribution')) {
+        return Promise.resolve({
+          data: {
+            total: 8,
+            regions: [{ name: '广东省', count: 8, percent: 100 }]
+          }
+        })
+      }
+      if (typeof url === 'string' && url.includes('/dashboard/user-stats')) {
+        return Promise.resolve({ data: { total_users: 8, active_users: 8, new_users: 1, online_users: 2 } })
+      }
+      return Promise.resolve({ data: adminApps })
+    })
+
+    await mountDashboard()
+    await vi.advanceTimersByTimeAsync(300)
+    await flushPromises()
+
+    expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining('/100000_full.json'))
+    vi.useRealTimers()
+  })
+
+  it('retries china map load when period changes with existing region data', async () => {
+    vi.useFakeTimers()
+    setUser('admin')
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 404,
+        json: () => Promise.resolve({})
+      })
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 404,
+        json: () => Promise.resolve({})
+      })
+      .mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: () => Promise.resolve({
+          features: [
+            { properties: { name: '广东省' } }
+          ]
+        })
+      })
+    vi.stubGlobal('fetch', fetchMock)
+    mockedApiGet.mockImplementation((url: string) => {
+      if (typeof url === 'string' && url.includes('/dashboard/trends')) {
+        return Promise.resolve({ data: trendData })
+      }
+      if (typeof url === 'string' && url.includes('/dashboard/region-distribution')) {
+        return Promise.resolve({
+          data: {
+            total: 8,
+            regions: [{ name: '广东省', count: 8, percent: 100 }]
+          }
+        })
+      }
+      if (typeof url === 'string' && url.includes('/dashboard/user-stats')) {
+        return Promise.resolve({ data: { total_users: 8, active_users: 8, new_users: 1, online_users: 2 } })
+      }
+      return Promise.resolve({ data: adminApps })
+    })
+
+    const wrapper = await mountDashboard()
+    await vi.advanceTimersByTimeAsync(300)
+    await flushPromises()
+
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(hasMapChart(wrapper)).toBe(false)
+    expect(wrapper.text()).toContain('暂无地图')
+
+    await buttonByText(wrapper, '30D').trigger('click')
+    await vi.advanceTimersByTimeAsync(300)
+    await flushPromises()
+
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+    await flushPromises()
+    expect(hasMapChart(wrapper)).toBe(true)
+    vi.useRealTimers()
+  })
+
+  it('automatically retries china map load after initial refresh failure', async () => {
+    vi.useFakeTimers()
+    setUser('admin')
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 404,
+        json: () => Promise.resolve({})
+      })
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 404,
+        json: () => Promise.resolve({})
+      })
+      .mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: () => Promise.resolve({
+          features: [
+            { properties: { name: '广东省' } }
+          ]
+        })
+      })
+    vi.stubGlobal('fetch', fetchMock)
+    mockedApiGet.mockImplementation((url: string) => {
+      if (typeof url === 'string' && url.includes('/dashboard/trends')) {
+        return Promise.resolve({ data: trendData })
+      }
+      if (typeof url === 'string' && url.includes('/dashboard/region-distribution')) {
+        return Promise.resolve({
+          data: {
+            total: 8,
+            regions: [{ name: '广东省', count: 8, percent: 100 }]
+          }
+        })
+      }
+      if (typeof url === 'string' && url.includes('/dashboard/user-stats')) {
+        return Promise.resolve({ data: { total_users: 8, active_users: 8, new_users: 1, online_users: 2 } })
+      }
+      return Promise.resolve({ data: adminApps })
+    })
+
+    const wrapper = await mountDashboard()
+    await vi.advanceTimersByTimeAsync(300)
+    await flushPromises()
+
+    expect(hasMapChart(wrapper)).toBe(false)
+    expect(wrapper.text()).toContain('暂无地图')
+
+    await vi.advanceTimersByTimeAsync(1000)
+    await flushPromises()
+
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(hasMapChart(wrapper)).toBe(false)
+
+    await vi.advanceTimersByTimeAsync(2000)
+    await flushPromises()
+
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+    await waitForMapChart(wrapper)
+    expect(hasMapChart(wrapper)).toBe(true)
+    vi.useRealTimers()
+  })
+
+  it('renders province city names after map drilldown', async () => {
+    vi.useFakeTimers()
+    setUser('admin')
+    const fetchMock = vi.fn((url: string) => {
+      const data = url.includes('/440000')
+        ? {
+            features: [
+              { properties: { name: '广州市' } },
+              { properties: { name: '深圳市' } }
+            ]
+          }
+        : {
+            features: [
+              { properties: { name: '广东省' } },
+              { properties: { name: '南海诸岛' } }
+            ]
+          }
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        json: () => Promise.resolve(data)
+      })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    mockedApiGet.mockImplementation((url: string) => {
+      if (typeof url === 'string' && url.includes('/dashboard/trends')) {
+        return Promise.resolve({ data: trendData })
+      }
+      if (typeof url === 'string' && url.includes('/dashboard/region-distribution')) {
+        return Promise.resolve({
+          data: {
+            total: 8,
+            regions: [{ name: '广东省', count: 8, percent: 100 }]
+          }
+        })
+      }
+      if (typeof url === 'string' && url.includes('/dashboard/user-stats')) {
+        return Promise.resolve({ data: { total_users: 8, active_users: 8, new_users: 1, online_users: 2 } })
+      }
+      return Promise.resolve({ data: adminApps })
+    })
+
+    const wrapper = await mountDashboard()
+    await vi.advanceTimersByTimeAsync(300)
+    await flushPromises()
+
+    const guangdong = wrapper.findAll('.cursor-pointer').find(item => item.text().includes('广东省'))
+    expect(guangdong).toBeTruthy()
+    await guangdong!.trigger('click')
+    await flushPromises()
+
+    expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining('/440000_full.json'))
+    expect(wrapper.text()).toContain('广州市')
+    expect(wrapper.text()).toContain('深圳市')
+    vi.useRealTimers()
+  })
+
+  it('navigates to app config in normal mode and announcement in manage mode', async () => {
+    setUser('admin')
+    const wrapper = await mountDashboard()
+
+    await buttonByText(wrapper, '配置').trigger('click')
+    await buttonByText(wrapper, '管理').trigger('click')
+    await buttonByText(wrapper, '公告').trigger('click')
+
+    expect(push).toHaveBeenCalledWith('/apps/info?id=app-active')
+    expect(push).toHaveBeenCalledWith('/apps/announcement?id=app-active')
+  })
+
+  it('navigates from online user status to session monitor', async () => {
+    setUser('admin')
+    mockedApiGet.mockImplementation((url: string) => {
+      if (typeof url === 'string' && url.includes('/dashboard/trends')) {
+        return Promise.resolve({ data: trendData })
+      }
+      if (typeof url === 'string' && url.includes('/dashboard/region-distribution')) {
+        return Promise.resolve({ data: { regions: [], total: 0 } })
+      }
+      if (typeof url === 'string' && url.includes('/dashboard/user-stats')) {
+        return Promise.resolve({
+          data: {
+            total_users: 10,
+            active_users: 8,
+            new_users: 2,
+            online_users: 3
+          }
+        })
+      }
+      return Promise.resolve({ data: adminApps })
+    })
+
+    const wrapper = await mountDashboard()
+    const appStore = useAppStore()
+    await new Promise(resolve => setTimeout(resolve, 300))
+    await flushPromises()
+
+    await wrapper.get('button[title="查看在线会话"]').trigger('click')
+
+    expect(appStore.currentAppId).toBe('app-active')
+    expect(push).toHaveBeenCalledWith({ path: '/license/monitor', query: { status: 'online' } })
+  })
+
+  it('loads agent dashboard and hides admin-only controls', async () => {
+    setUser('agent')
+    mockedApiGet.mockImplementation((url: string) => {
+      if (typeof url === 'string' && url.includes('/dashboard/trends')) {
+        return Promise.resolve({ data: trendData })
+      }
+      return Promise.resolve({ data: [adminApps[0]] })
+    })
+    const wrapper = await mountDashboard()
+
+    expect(mockedApiGet).toHaveBeenCalledWith('/agent/apps')
+    expect(wrapper.text()).toContain('Active App')
+    expect(wrapper.text()).not.toContain('添加应用')
+    expect(wrapper.text()).not.toContain('公告')
+    expect(wrapper.html()).not.toContain('ArrowUp')
+    expect(wrapper.html()).not.toContain('arrow-up')
+  })
+
+  it('renders empty state when apps request fails', async () => {
+    setUser('admin')
+    mockedApiGet.mockRejectedValueOnce(new Error('network error'))
+    const wrapper = await mountDashboard()
+
+    expect(wrapper.text()).toContain('还没有授权应用')
+    expect(wrapper.text()).toContain('创建您的第一个应用')
+  })
+
+  it('creates an admin app and refreshes dashboard data', async () => {
+    setUser('admin')
+    const wrapper = await mountDashboard()
+
+    await buttonByText(wrapper, '添加应用').trigger('click')
+    await inputByPlaceholder(wrapper, '例如：我的应用').setValue('New App')
+    await textareaByPlaceholder(wrapper, '简单描述该应用的用途...').setValue('new app description')
+    await buttonByText(wrapper, '立即创建').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPost).toHaveBeenCalledWith('apps', {
+      name: 'New App',
+      description: 'new app description'
+    })
+    expect(toast.success).toHaveBeenCalledWith('应用创建成功')
+  })
+
+  it('shows create error and keeps dialog open when app creation fails', async () => {
+    setUser('admin')
+    const wrapper = await mountDashboard()
+
+    await buttonByText(wrapper, '添加应用').trigger('click')
+    await inputByPlaceholder(wrapper, '例如：我的应用').setValue('Broken App')
+    await textareaByPlaceholder(wrapper, '简单描述该应用的用途...').setValue('broken description')
+    mockedApiPost.mockRejectedValueOnce({ response: { data: { message: '创建应用失败' } } })
+
+    await buttonByText(wrapper, '立即创建').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPost).toHaveBeenCalledWith('apps', {
+      name: 'Broken App',
+      description: 'broken description'
+    })
+    expect(toast.error).toHaveBeenCalledWith('创建应用失败')
+    expect(wrapper.text()).toContain('创建新应用')
+    expect((inputByPlaceholder(wrapper, '例如：我的应用').element as HTMLInputElement).value).toBe('Broken App')
+  })
+
+  it('validates the create form before posting an app', async () => {
+    setUser('admin')
+    const wrapper = await mountDashboard()
+
+    await buttonByText(wrapper, '添加应用').trigger('click')
+    await buttonByText(wrapper, '立即创建').trigger('click')
+
+    expect(mockedApiPost).not.toHaveBeenCalledWith('apps', expect.anything())
+  })
+
+  it('switches period tabs and triggers trend fetch', async () => {
+    vi.useFakeTimers()
+    setUser('admin')
+    const wrapper = await mountDashboard()
+    mockedApiGet.mockClear()
+    mockedApiGet.mockImplementation((url: string) => {
+      if (typeof url === 'string' && url.includes('/dashboard/trends')) {
+        return Promise.resolve({ data: trendData })
+      }
+      return Promise.resolve({ data: adminApps })
+    })
+
+    await buttonByText(wrapper, '1H').trigger('click')
+    await vi.advanceTimersByTimeAsync(300)
+    await flushPromises()
+
+    const trendCalls = mockedApiGet.mock.calls.filter(
+      ([url]) => typeof url === 'string' && url.includes('/dashboard/trends')
+    )
+    const hasOneHourCall = trendCalls.some(([, config]) =>
+      (config as { params?: { period?: string } })?.params?.period === '1h'
+    )
+    expect(hasOneHourCall).toBe(true)
+    vi.useRealTimers()
+  })
+
+  it('ignores stale trend responses when period changes quickly', async () => {
+    vi.useFakeTimers()
+    setUser('admin')
+    const trendResponses: Array<ReturnType<typeof deferred<{ data: typeof trendData }>>> = []
+    mockedApiGet.mockImplementation((url: string) => {
+      if (typeof url === 'string' && url.includes('/dashboard/trends')) {
+        const response = deferred<{ data: typeof trendData }>()
+        trendResponses.push(response)
+        return response.promise
+      }
+      if (typeof url === 'string' && url.includes('/dashboard/region-distribution')) {
+        return Promise.resolve({ data: { regions: [], total: 0 } })
+      }
+      if (typeof url === 'string' && url.includes('/dashboard/user-stats')) {
+        return Promise.resolve({ data: { total_users: 0, active_users: 0, new_users: 0, online_users: 0 } })
+      }
+      return Promise.resolve({ data: adminApps })
+    })
+    const wrapper = await mountDashboard()
+    await vi.advanceTimersByTimeAsync(250)
+    await flushPromises()
+    trendResponses[0]?.resolve({ data: trendData })
+    await flushPromises()
+    trendResponses.length = 0
+
+    await buttonByText(wrapper, '1H').trigger('click')
+    await vi.advanceTimersByTimeAsync(200)
+    await flushPromises()
+    await buttonByText(wrapper, '6H').trigger('click')
+    await vi.advanceTimersByTimeAsync(200)
+    await flushPromises()
+
+    expect(trendResponses).toHaveLength(2)
+    trendResponses[1]!.resolve({
+      data: {
+        points: [{ time: '2026-01-01T06:00:00Z', requests: 99, users: 33, ips: 11 }]
+      }
+    })
+    await flushPromises()
+
+    expect(trendChartOption(wrapper).series[0].data).toEqual([99])
+
+    trendResponses[0]!.resolve({
+      data: {
+        points: [{ time: '2026-01-01T01:00:00Z', requests: 11, users: 7, ips: 3 }]
+      }
+    })
+    await flushPromises()
+
+    expect(trendChartOption(wrapper).series[0].data).toEqual([99])
+    vi.useRealTimers()
+  })
+
+  it('clears dashboard debounce timers when unmounted', async () => {
+    vi.useFakeTimers()
+    setUser('admin')
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: () => Promise.resolve({ features: [] })
+    }))
+    const clearTimeoutSpy = vi.spyOn(globalThis, 'clearTimeout')
+    const wrapper = await mountDashboard()
+
+    expect(vi.getTimerCount()).toBeGreaterThanOrEqual(2)
+
+    wrapper.unmount()
+
+    expect(clearTimeoutSpy.mock.calls.length).toBeGreaterThanOrEqual(2)
+  })
+
+  it('toggles app trend selection via trend button and persists to localStorage', async () => {
+    setUser('admin')
+    const wrapper = await mountDashboard()
+
+    const firstRow = wrapper.findAll('div')
+      .filter(item => item.text().includes('Active App') && item.findAll('button').length > 0)
+      .sort((left, right) => left.text().length - right.text().length)[0]
+    if (!firstRow) throw new Error('Active app row not found')
+
+    const iconCard = wrapper.findAll('div').find(d => {
+      const classes = d.attributes('class') || ''
+      return classes.includes('w-[50px]') && classes.includes('h-[50px]')
+    })
+    if (!iconCard) throw new Error('Active app icon card not found')
+
+    await iconCard.trigger('click')
+    await flushPromises()
+    expect(JSON.parse(localStorage.getItem('dashboard_checked_apps')!)).toContain('app-active')
+
+    const trendButton = firstRow.findAll('button').find(b => b.attributes('title') === '移出统计')
+    if (!trendButton) throw new Error('Statistics button not found')
+
+    await trendButton.trigger('click')
+    await flushPromises()
+
+    const stored = localStorage.getItem('dashboard_checked_apps')
+    expect(stored).toBeTruthy()
+    const parsed = JSON.parse(stored!)
+    expect(parsed).not.toContain('app-active')
+    expect(parsed).toContain('app-inactive')
+  })
+
+  it('renders uploaded app icon immediately while staying in manage mode', async () => {
+    setUser('admin')
+    const uploadedIcon = 'data:image/png;base64,uploaded-icon'
+
+    class MockFileReader {
+      result: string | ArrayBuffer | null = uploadedIcon
+      onload: ((event: ProgressEvent<FileReader>) => void) | null = null
+
+      readAsDataURL() {
+        this.onload?.({} as ProgressEvent<FileReader>)
+      }
+    }
+
+    vi.stubGlobal('FileReader', MockFileReader)
+
+    const wrapper = await mountDashboard()
+    await buttonByText(wrapper, '管理').trigger('click')
+
+    const iconCards = wrapper.findAll('div').filter(d => {
+      const classes = d.attributes('class') || ''
+      return classes.includes('w-[50px]') && classes.includes('h-[50px]')
+    })
+
+    await iconCards[0]!.trigger('click')
+
+    const input = wrapper.find('input[type="file"]')
+    Object.defineProperty(input.element, 'files', {
+      value: [new File(['icon'], 'icon.png', { type: 'image/png' })],
+      configurable: true
+    })
+    await input.trigger('change')
+    await flushPromises()
+
+    expect(mockedApiPut).toHaveBeenCalledWith('/apps/app-active', { icon: uploadedIcon })
+    expect(wrapper.find('img[alt="Active App"]').attributes('src')).toBe(uploadedIcon)
+    expect(wrapper.text()).toContain('完成')
+  })
+
+  it('sorts apps via up/down buttons and calls sort API', async () => {
+    setUser('admin')
+    const wrapper = await mountDashboard()
+
+    await buttonByText(wrapper, '管理').trigger('click')
+    await buttonByText(wrapper, '下移').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPost).toHaveBeenCalledWith('apps/sort', {
+      orders: [
+        { id: 'app-inactive', sort_order: 0 },
+        { id: 'app-active', sort_order: 1 }
+      ]
+    })
+    expect(toast.success).toHaveBeenCalledWith('排序已保存')
+  })
+
+  it('shows sort error and refreshes apps when sort save fails', async () => {
+    setUser('admin')
+    const wrapper = await mountDashboard()
+    mockedApiPost.mockRejectedValueOnce(new Error('sort failed'))
+    mockedApiGet.mockClear()
+    mockedApiGet.mockImplementation((url: string) => {
+      if (typeof url === 'string' && url.includes('/dashboard/trends')) {
+        return Promise.resolve({ data: trendData })
+      }
+      return Promise.resolve({ data: adminApps })
+    })
+
+    await buttonByText(wrapper, '管理').trigger('click')
+    await buttonByText(wrapper, '下移').trigger('click')
+    await flushPromises()
+
+    expect(toast.error).toHaveBeenCalledWith('保存排序失败')
+    expect(mockedApiGet).toHaveBeenCalledWith('/apps')
+  })
+
+  it('displays no-check message when all apps unchecked', async () => {
+    setUser('admin')
+    localStorage.setItem('dashboard_checked_apps', '[]')
+    const wrapper = await mountDashboard()
+
+    expect(wrapper.text()).toContain('暂无数据')
+  })
+
+  it('refreshes map colors when the html theme class changes', async () => {
+    vi.useFakeTimers()
+    setUser('admin')
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: () => Promise.resolve({
+        features: [
+          { properties: { name: '广东省' } }
+        ]
+      })
+    }))
+    mockedApiGet.mockImplementation((url: string) => {
+      if (typeof url === 'string' && url.includes('/dashboard/trends')) {
+        return Promise.resolve({ data: trendData })
+      }
+      if (typeof url === 'string' && url.includes('/dashboard/region-distribution')) {
+        return Promise.resolve({
+          data: {
+            total: 8,
+            regions: [{ name: '广东省', count: 8, percent: 100 }]
+          }
+        })
+      }
+      return Promise.resolve({ data: adminApps })
+    })
+    document.documentElement.style.setProperty('--muted', '210 20% 90%')
+    document.documentElement.style.setProperty('--primary', '16 76% 50%')
+    const wrapper = await mountDashboard()
+    await vi.advanceTimersByTimeAsync(300)
+    await flushPromises()
+
+    expect(mapChartOption(wrapper).series[0].itemStyle.areaColor).toBe('hsl(210, 20%, 90%)')
+    expect(mapChartOption(wrapper).visualMap.inRange.color).toEqual(['hsl(210, 20%, 90%)', 'hsl(16, 76%, 50%)'])
+    expect(mapChartOption(wrapper).series[0].emphasis.itemStyle.areaColor).toBe('hsl(16, 76%, 50%)')
+
+    document.documentElement.style.setProperty('--muted', '220 12% 18%')
+    document.documentElement.style.setProperty('--primary', '160 84% 35%')
+    document.documentElement.classList.add('dark')
+    await vi.advanceTimersByTimeAsync(0)
+    await flushPromises()
+
+    expect(mapChartOption(wrapper).series[0].itemStyle.areaColor).toBe('hsl(220, 12%, 18%)')
+    expect(mapChartOption(wrapper).visualMap.inRange.color).toEqual(['hsl(220, 12%, 18%)', 'hsl(160, 84%, 35%)'])
+    expect(mapChartOption(wrapper).series[0].emphasis.itemStyle.areaColor).toBe('hsl(160, 84%, 35%)')
+    vi.useRealTimers()
+  })
+})

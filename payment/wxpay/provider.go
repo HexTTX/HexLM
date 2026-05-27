@@ -1,0 +1,699 @@
+package wxpay
+
+import (
+	"crypto"
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/sha256"
+	"crypto/x509"
+	"encoding/base64"
+	"encoding/json"
+	"encoding/pem"
+	"fmt"
+	"net/http"
+	"strings"
+	"time"
+
+	"hexmlm/internal/kit"
+	"hexmlm/payment"
+)
+
+const (
+	// 微信支付网关地址
+	GatewayURL        = "https://api.mch.weixin.qq.com"
+	SandboxGatewayURL = "https://api.mch.weixin.qq.com/sandboxnew"
+)
+
+// Provider 微信支付提供商
+type Provider struct {
+	config     *payment.WxpayConfig
+	privateKey *rsa.PrivateKey
+	publicKey  *rsa.PublicKey
+	gatewayURL string
+}
+
+// New 创建微信支付提供商
+func New(config payment.ChannelConfig) (payment.Provider, error) {
+	wxpayConfig, ok := config.(*payment.WxpayConfig)
+	if !ok {
+		return nil, payment.NewPaymentError(payment.ErrCodeConfigInvalid, "invalid wxpay config type")
+	}
+
+	if err := wxpayConfig.Validate(); err != nil {
+		return nil, err
+	}
+
+	// 解析私钥
+	privateKey, err := parsePrivateKey(wxpayConfig.PrivateKey)
+	if err != nil {
+		return nil, payment.NewPaymentError(payment.ErrCodeConfigInvalid, "failed to parse private key", err)
+	}
+
+	gatewayURL := GatewayURL
+
+	return &Provider{
+		config:     wxpayConfig,
+		privateKey: privateKey,
+		gatewayURL: gatewayURL,
+	}, nil
+}
+
+func init() {
+	// 注册微信支付提供商
+	payment.Register("wxpay", New)
+}
+
+// Name 返回提供商名称
+func (p *Provider) Name() string {
+	return "微信支付"
+}
+
+// Code 返回提供商代码
+func (p *Provider) Code() string {
+	return "wxpay"
+}
+
+// SupportedTypes 返回支持的支付类型
+func (p *Provider) SupportedTypes() []payment.PaymentType {
+	return []payment.PaymentType{
+		payment.PaymentTypeNative, // 扫码支付
+		payment.PaymentTypeH5,     // H5支付
+		payment.PaymentTypeJSAPI,  // 公众号/小程序支付
+		payment.PaymentTypeApp,    // APP支付
+	}
+}
+
+// CreatePayment 创建支付
+func (p *Provider) CreatePayment(req *payment.CreatePaymentRequest) (*payment.CreatePaymentResponse, error) {
+	switch req.PaymentType {
+	case payment.PaymentTypeNative:
+		return p.createNativePay(req)
+	case payment.PaymentTypeH5:
+		return p.createH5Pay(req)
+	case payment.PaymentTypeJSAPI:
+		return p.createJSAPIPay(req)
+	default:
+		return nil, payment.NewPaymentError(payment.ErrCodeChannelNotSupport, "unsupported payment type: "+string(req.PaymentType))
+	}
+}
+
+// createNativePay 扫码支付
+func (p *Provider) createNativePay(req *payment.CreatePaymentRequest) (*payment.CreatePaymentResponse, error) {
+	// 构建请求
+	path := "/v3/pay/transactions/native"
+	body := map[string]interface{}{
+		"appid":        p.config.AppID,
+		"mchid":        p.config.MchID,
+		"description":  req.Subject,
+		"out_trade_no": req.OrderNo,
+		"notify_url":   p.config.NotifyURL,
+		"amount": map[string]interface{}{
+			"total":    int(req.Amount * 100), // 转换为分
+			"currency": "CNY",
+		},
+	}
+
+	resp, err := p.doRequest("POST", path, body)
+	if err != nil {
+		return nil, err
+	}
+
+	// 解析响应
+	codeURL, ok := resp["code_url"].(string)
+	if !ok {
+		return nil, payment.NewPaymentError(payment.ErrCodeResponseInvalid, "invalid native pay response")
+	}
+
+	expireAt := time.Now().Add(15 * time.Minute)
+
+	return &payment.CreatePaymentResponse{
+		QRCode:      codeURL,
+		PaymentType: payment.PaymentTypeNative,
+		ExpireAt:    &expireAt,
+	}, nil
+}
+
+// createH5Pay H5支付
+func (p *Provider) createH5Pay(req *payment.CreatePaymentRequest) (*payment.CreatePaymentResponse, error) {
+	path := "/v3/pay/transactions/h5"
+	body := map[string]interface{}{
+		"appid":        p.config.AppID,
+		"mchid":        p.config.MchID,
+		"description":  req.Subject,
+		"out_trade_no": req.OrderNo,
+		"notify_url":   p.config.NotifyURL,
+		"amount": map[string]interface{}{
+			"total":    int(req.Amount * 100),
+			"currency": "CNY",
+		},
+		"scene_info": map[string]interface{}{
+			"payer_client_ip": req.ClientIP,
+			"h5_info": map[string]interface{}{
+				"type": "Wap",
+			},
+		},
+	}
+
+	resp, err := p.doRequest("POST", path, body)
+	if err != nil {
+		return nil, err
+	}
+
+	h5URL, ok := resp["h5_url"].(string)
+	if !ok {
+		return nil, payment.NewPaymentError(payment.ErrCodeResponseInvalid, "invalid h5 pay response")
+	}
+
+	expireAt := time.Now().Add(15 * time.Minute)
+
+	return &payment.CreatePaymentResponse{
+		PayURL:      h5URL,
+		PaymentType: payment.PaymentTypeH5,
+		ExpireAt:    &expireAt,
+	}, nil
+}
+
+// createJSAPIPay 公众号/小程序支付
+func (p *Provider) createJSAPIPay(req *payment.CreatePaymentRequest) (*payment.CreatePaymentResponse, error) {
+	// 需要 openid
+	openid, _ := req.Extra["openid"].(string)
+	if openid == "" {
+		return nil, payment.NewPaymentError(payment.ErrCodeConfigInvalid, "openid is required for JSAPI payment")
+	}
+
+	path := "/v3/pay/transactions/jsapi"
+	body := map[string]interface{}{
+		"appid":        p.config.AppID,
+		"mchid":        p.config.MchID,
+		"description":  req.Subject,
+		"out_trade_no": req.OrderNo,
+		"notify_url":   p.config.NotifyURL,
+		"amount": map[string]interface{}{
+			"total":    int(req.Amount * 100),
+			"currency": "CNY",
+		},
+		"payer": map[string]interface{}{
+			"openid": openid,
+		},
+	}
+
+	resp, err := p.doRequest("POST", path, body)
+	if err != nil {
+		return nil, err
+	}
+
+	prepayID, ok := resp["prepay_id"].(string)
+	if !ok {
+		return nil, payment.NewPaymentError(payment.ErrCodeResponseInvalid, "invalid jsapi pay response")
+	}
+
+	expireAt := time.Now().Add(15 * time.Minute)
+
+	return &payment.CreatePaymentResponse{
+		PrepayID:    prepayID,
+		PaymentType: payment.PaymentTypeJSAPI,
+		ExpireAt:    &expireAt,
+	}, nil
+}
+
+// QueryOrder 查询订单
+func (p *Provider) QueryOrder(req *payment.QueryOrderRequest) (*payment.QueryOrderResponse, error) {
+	var path string
+	if req.OrderNo != "" {
+		path = fmt.Sprintf("/v3/pay/transactions/out-trade-no/%s?mchid=%s", req.OrderNo, p.config.MchID)
+	} else if req.TradeNo != "" {
+		path = fmt.Sprintf("/v3/pay/transactions/id/%s?mchid=%s", req.TradeNo, p.config.MchID)
+	} else {
+		return nil, payment.NewPaymentError(payment.ErrCodeConfigInvalid, "order_no or trade_no is required")
+	}
+
+	resp, err := p.doRequest("GET", path, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return &payment.QueryOrderResponse{
+		OrderNo: getString(resp, "out_trade_no"),
+		TradeNo: getString(resp, "transaction_id"),
+		Amount:  float64(getInt(resp, "amount.total")) / 100,
+		Status:  parseTradeStatus(getString(resp, "trade_state")),
+		BuyerID: getString(resp, "payer.openid"),
+		PaidAt:  parseTime(getString(resp, "success_time")),
+	}, nil
+}
+
+// VerifyNotification 验证回调通知
+func (p *Provider) VerifyNotification(rawBody []byte, headers map[string]string) (*payment.PaymentNotification, error) {
+	// 1. 验证 timestamp（5分钟有效期）
+	timestamp := headers["Wechatpay-Timestamp"]
+	if timestamp == "" {
+		return nil, payment.NewPaymentError(payment.ErrCodeVerifyFailed, "missing timestamp")
+	}
+
+	ts, err := parseTimestamp(timestamp)
+	if err != nil {
+		return nil, payment.NewPaymentError(payment.ErrCodeVerifyFailed, "invalid timestamp format")
+	}
+
+	now := time.Now().Unix()
+	if abs(now-ts) > 300 {
+		return nil, payment.NewPaymentError(payment.ErrCodeVerifyFailed, "timestamp expired")
+	}
+
+	// 2. 验证 serial（证书序列号）
+	serial := headers["Wechatpay-Serial"]
+	if serial == "" {
+		return nil, payment.NewPaymentError(payment.ErrCodeVerifyFailed, "missing serial")
+	}
+
+	// 3. 验签 - 使用指定序列号的证书
+	nonce := headers["Wechatpay-Nonce"]
+	signature := headers["Wechatpay-Signature"]
+
+	// 首先尝试使用指定 serial 的证书验签
+	if !p.verifySignWithSerial(timestamp, nonce, string(rawBody), signature, serial) {
+		// 如果失败，尝试用所有证书验签（兼容处理）
+		if !p.verifySign(timestamp, nonce, string(rawBody), signature) {
+			return nil, payment.NewPaymentError(payment.ErrCodeVerifyFailed, "signature verification failed")
+		}
+	}
+
+	// 4. 解密回调数据
+	var notifyData struct {
+		ID           string `json:"id"`
+		CreateTime   string `json:"create_time"`
+		ResourceType string `json:"resource_type"`
+		EventType    string `json:"event_type"`
+		Summary      string `json:"summary"`
+		Resource     struct {
+			OriginalType   string `json:"original_type"`
+			Algorithm      string `json:"algorithm"`
+			Ciphertext     string `json:"ciphertext"`
+			AssociatedData string `json:"associated_data"`
+			Nonce          string `json:"nonce"`
+		} `json:"resource"`
+	}
+
+	if err := json.Unmarshal(rawBody, &notifyData); err != nil {
+		return nil, payment.NewPaymentError(payment.ErrCodeResponseInvalid, "failed to parse notification", err)
+	}
+
+	// AES-GCM 解密
+	plaintext, err := p.decryptGCM(
+		notifyData.Resource.Ciphertext,
+		notifyData.Resource.AssociatedData,
+		notifyData.Resource.Nonce,
+	)
+	if err != nil {
+		return nil, payment.NewPaymentError(payment.ErrCodeVerifyFailed, "failed to decrypt notification", err)
+	}
+
+	// 解析支付结果
+	var paymentResult struct {
+		AppID         string `json:"appid"`
+		MchID         string `json:"mchid"`
+		OutTradeNo    string `json:"out_trade_no"`
+		TransactionID string `json:"transaction_id"`
+		TradeType     string `json:"trade_type"`
+		TradeState    string `json:"trade_state"`
+		SuccessTime   string `json:"success_time"`
+		Amount        struct {
+			Total         int    `json:"total"`
+			PayerTotal    int    `json:"payer_total"`
+			Currency      string `json:"currency"`
+			PayerCurrency string `json:"payer_currency"`
+		} `json:"amount"`
+		Payer struct {
+			OpenID string `json:"openid"`
+		} `json:"payer"`
+	}
+
+	if err := json.Unmarshal([]byte(plaintext), &paymentResult); err != nil {
+		return nil, payment.NewPaymentError(payment.ErrCodeResponseInvalid, "failed to parse payment result", err)
+	}
+
+	return &payment.PaymentNotification{
+		OrderNo: paymentResult.OutTradeNo,
+		TradeNo: paymentResult.TransactionID,
+		Amount:  float64(paymentResult.Amount.Total) / 100,
+		Status:  parseTradeStatus(paymentResult.TradeState),
+		PaidAt:  parseTime(paymentResult.SuccessTime),
+		BuyerID: paymentResult.Payer.OpenID,
+	}, nil
+}
+
+// Refund 退款
+func (p *Provider) Refund(req *payment.RefundRequest) (*payment.RefundResponse, error) {
+	path := "/v3/refund/domestic/refunds"
+	body := map[string]interface{}{
+		"out_trade_no":  req.OrderNo,
+		"out_refund_no": req.RefundNo,
+		"reason":        req.Reason,
+		"amount": map[string]interface{}{
+			"refund":   int(req.RefundAmount * 100),
+			"total":    int(req.RefundAmount * 100), // 简化处理
+			"currency": "CNY",
+		},
+	}
+
+	resp, err := p.doRequest("POST", path, body)
+	if err != nil {
+		return nil, err
+	}
+
+	return &payment.RefundResponse{
+		RefundNo:      req.RefundNo,
+		RefundTradeNo: getString(resp, "refund_id"),
+		RefundAmount:  req.RefundAmount,
+		Status:        parseRefundStatus(getString(resp, "status")),
+	}, nil
+}
+
+// CloseOrder 关闭订单
+func (p *Provider) CloseOrder(orderNo string) error {
+	path := fmt.Sprintf("/v3/pay/transactions/out-trade-no/%s/close", orderNo)
+	body := map[string]interface{}{
+		"mchid": p.config.MchID,
+	}
+
+	_, err := p.doRequest("POST", path, body)
+	return err
+}
+
+// doRequest 执行API请求
+func (p *Provider) doRequest(method, path string, body interface{}) (map[string]interface{}, error) {
+	// 构建签名
+	timestamp := fmt.Sprintf("%d", time.Now().Unix())
+	nonce := generateNonce()
+	bodyStr := ""
+	if body != nil {
+		b, _ := json.Marshal(body)
+		bodyStr = string(b)
+	}
+
+	signature := p.signRequest(method, path, timestamp, nonce, bodyStr)
+	authorization := fmt.Sprintf("WECHATPAY2-SHA256-RSA2048 mchid=\"%s\",nonce_str=\"%s\",timestamp=\"%s\",serial_no=\"%s\",signature=\"%s\"",
+		p.config.MchID, nonce, timestamp, p.config.SerialNo, signature)
+
+	// 构建请求
+	url := p.gatewayURL + path
+	var req *http.Request
+	var err error
+
+	if body != nil {
+		b, _ := json.Marshal(body)
+		req, err = http.NewRequest(method, url, strings.NewReader(string(b)))
+	} else {
+		req, err = http.NewRequest(method, url, nil)
+	}
+	if err != nil {
+		return nil, payment.NewPaymentError(payment.ErrCodeRequestFailed, "failed to create request", err)
+	}
+
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("Authorization", authorization)
+
+	// 发送请求
+	client := &http.Client{Timeout: 30 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, payment.NewPaymentError(payment.ErrCodeRequestFailed, "request failed", err)
+	}
+	defer resp.Body.Close()
+
+	// 读取响应
+	var result map[string]interface{}
+	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+		return nil, payment.NewPaymentError(payment.ErrCodeResponseInvalid, "failed to parse response", err)
+	}
+
+	// 检查错误
+	if resp.StatusCode >= 400 {
+		code := getString(result, "code")
+		message := getString(result, "message")
+		return nil, payment.NewPaymentError(payment.ErrCodeRequestFailed, fmt.Sprintf("%s: %s", code, message))
+	}
+
+	return result, nil
+}
+
+// signRequest 对请求签名
+func (p *Provider) signRequest(method, path, timestamp, nonce, body string) string {
+	message := fmt.Sprintf("%s\n%s\n%s\n%s\n%s\n", method, path, timestamp, nonce, body)
+	hashed := sha256.Sum256([]byte(message))
+	signature, _ := rsa.SignPKCS1v15(rand.Reader, p.privateKey, crypto.SHA256, hashed[:])
+	return base64.StdEncoding.EncodeToString(signature)
+}
+
+// verifySign 验证签名
+func (p *Provider) verifySign(timestamp, nonce, body, signature string) bool {
+	message := fmt.Sprintf("%s\n%s\n%s\n", timestamp, nonce, body)
+	hashed := sha256.Sum256([]byte(message))
+
+	sigBytes, err := base64.StdEncoding.DecodeString(signature)
+	if err != nil {
+		return false
+	}
+
+	// 尝试用所有有效的平台证书验签
+	for _, cert := range p.config.PlatformCerts {
+		// 检查证书是否过期
+		if cert.ExpireAt != nil && cert.ExpireAt.Before(time.Now()) {
+			continue
+		}
+
+		// 解析证书获取公钥
+		_, pubKey, err := ParseCertificate(cert.Certificate)
+		if err != nil {
+			continue
+		}
+
+		// 尝试验签
+		err = rsa.VerifyPKCS1v15(pubKey, crypto.SHA256, hashed[:], sigBytes)
+		if err == nil {
+			return true // 验签成功
+		}
+	}
+
+	// 如果配置了固定的公钥，也尝试用它验签（兼容旧配置）
+	if p.publicKey != nil {
+		err = rsa.VerifyPKCS1v15(p.publicKey, crypto.SHA256, hashed[:], sigBytes)
+		return err == nil
+	}
+
+	return false
+}
+
+// verifySignWithSerial 使用指定序列号的证书验签
+func (p *Provider) verifySignWithSerial(timestamp, nonce, body, signature, serial string) bool {
+	// 根据 serial 查找对应的证书
+	cert := p.config.GetCertBySerial(serial)
+	if cert == nil {
+		kit.SugaredLogger.Warnf("platform cert not found for serial: %s", serial)
+		return false
+	}
+
+	// 检查证书是否过期
+	if cert.ExpireAt != nil && cert.ExpireAt.Before(time.Now()) {
+		kit.SugaredLogger.Warnf("platform cert expired: %s", serial)
+		return false
+	}
+
+	// 解析证书获取公钥
+	_, pubKey, err := ParseCertificate(cert.Certificate)
+	if err != nil {
+		kit.SugaredLogger.Warnf("failed to parse cert %s: %v", serial, err)
+		return false
+	}
+
+	// 验签
+	message := fmt.Sprintf("%s\n%s\n%s\n", timestamp, nonce, body)
+	hashed := sha256.Sum256([]byte(message))
+
+	sigBytes, err := base64.StdEncoding.DecodeString(signature)
+	if err != nil {
+		return false
+	}
+
+	err = rsa.VerifyPKCS1v15(pubKey, crypto.SHA256, hashed[:], sigBytes)
+	return err == nil
+}
+
+// decryptGCM AES-GCM 解密
+func (p *Provider) decryptGCM(ciphertext, associatedData, nonce string) (string, error) {
+	cipherBytes, err := base64.StdEncoding.DecodeString(ciphertext)
+	if err != nil {
+		return "", err
+	}
+
+	key := []byte(p.config.APIV3Key)
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		return "", err
+	}
+
+	gcm, err := cipher.NewGCM(block)
+	if err != nil {
+		return "", err
+	}
+
+	// nonce + ciphertext + tag
+	nonceBytes := []byte(nonce)
+	plaintext, err := gcm.Open(nil, nonceBytes, cipherBytes, []byte(associatedData))
+	if err != nil {
+		return "", err
+	}
+
+	return string(plaintext), nil
+}
+
+// parsePrivateKey 解析私钥
+func parsePrivateKey(pemStr string) (*rsa.PrivateKey, error) {
+	pemStr = strings.TrimSpace(pemStr)
+	if !strings.HasPrefix(pemStr, "-----BEGIN") {
+		pemStr = "-----BEGIN PRIVATE KEY-----\n" + pemStr + "\n-----END PRIVATE KEY-----"
+	}
+
+	block, _ := pem.Decode([]byte(pemStr))
+	if block == nil {
+		return nil, fmt.Errorf("failed to decode PEM block")
+	}
+
+	key, err := x509.ParsePKCS8PrivateKey(block.Bytes)
+	if err != nil {
+		key, err = x509.ParsePKCS1PrivateKey(block.Bytes)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	privateKey, ok := key.(*rsa.PrivateKey)
+	if !ok {
+		return nil, fmt.Errorf("not an RSA private key")
+	}
+
+	return privateKey, nil
+}
+
+// parseTradeStatus 解析交易状态
+func parseTradeStatus(status string) payment.PaymentStatus {
+	switch status {
+	case "SUCCESS":
+		return payment.PaymentStatusPaid
+	case "REFUND":
+		return payment.PaymentStatusRefunded
+	case "NOTPAY", "USERPAYING":
+		return payment.PaymentStatusPending
+	case "CLOSED", "PAYERROR":
+		return payment.PaymentStatusCancelled
+	default:
+		return payment.PaymentStatusFailed
+	}
+}
+
+// parseRefundStatus 解析退款状态
+func parseRefundStatus(status string) payment.RefundStatus {
+	switch status {
+	case "SUCCESS":
+		return payment.RefundStatusSuccess
+	case "CLOSED":
+		return payment.RefundStatusFailed
+	default:
+		return payment.RefundStatusProcessing
+	}
+}
+
+// generateNonce 生成随机字符串
+func generateNonce() string {
+	b := make([]byte, 16)
+	rand.Read(b)
+	return fmt.Sprintf("%x", b)
+}
+
+// parseTimestamp 解析时间戳
+func parseTimestamp(s string) (int64, error) {
+	var ts int64
+	_, err := fmt.Sscanf(s, "%d", &ts)
+	return ts, err
+}
+
+// parseTime 解析时间
+func parseTime(s string) *time.Time {
+	if s == "" {
+		return nil
+	}
+	t, err := time.Parse(time.RFC3339, s)
+	if err != nil {
+		return nil
+	}
+	return &t
+}
+
+// abs 绝对值
+func abs(x int64) int64 {
+	if x < 0 {
+		return -x
+	}
+	return x
+}
+
+// getString 从 map 获取字符串
+func getString(m map[string]interface{}, key string) string {
+	keys := strings.Split(key, ".")
+	current := m
+	for i, k := range keys {
+		if i == len(keys)-1 {
+			if v, ok := current[k]; ok {
+				if s, ok := v.(string); ok {
+					return s
+				}
+				return fmt.Sprintf("%v", v)
+			}
+			return ""
+		}
+		if next, ok := current[k].(map[string]interface{}); ok {
+			current = next
+		} else {
+			return ""
+		}
+	}
+	return ""
+}
+
+// getInt 从 map 获取整数
+func getInt(m map[string]interface{}, key string) int {
+	keys := strings.Split(key, ".")
+	current := m
+	for i, k := range keys {
+		if i == len(keys)-1 {
+			if v, ok := current[k]; ok {
+				switch val := v.(type) {
+				case float64:
+					return int(val)
+				case int:
+					return val
+				}
+			}
+			return 0
+		}
+		if next, ok := current[k].(map[string]interface{}); ok {
+			current = next
+		} else {
+			return 0
+		}
+	}
+	return 0
+}
+
+// SignJSAPIPayload 为 JSAPI 支付生成前端签名
+func (p *Provider) SignJSAPIPayload(prepayID string) (string, string) {
+	timestamp := fmt.Sprintf("%d", time.Now().Unix())
+	nonce := generateNonce()
+	message := fmt.Sprintf("%s\n%s\n%s\n%s\n", p.config.AppID, timestamp, nonce, prepayID)
+	hashed := sha256.Sum256([]byte(message))
+	signature, _ := rsa.SignPKCS1v15(rand.Reader, p.privateKey, crypto.SHA256, hashed[:])
+	return timestamp, base64.StdEncoding.EncodeToString(signature)
+}

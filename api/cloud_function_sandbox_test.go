@@ -1,0 +1,152 @@
+package api
+
+import (
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+)
+
+func TestExecuteCloudFunctionReturnsMainResult(t *testing.T) {
+	t.Parallel()
+
+	result, err := executeCloudFunction(
+		`function main(params) { return { ok: true, value: params.value }; }`,
+		"javascript",
+		map[string]interface{}{"value": "dragon"},
+		1,
+	)
+
+	require.NoError(t, err)
+	require.Equal(t, map[string]interface{}{"ok": true, "value": "dragon"}, result)
+}
+
+func TestExecuteCloudFunctionInterruptsInfiniteLoopOnTimeout(t *testing.T) {
+	t.Parallel()
+
+	startedAt := time.Now()
+	result, err := executeCloudFunction(
+		`function main() { while (true) {} }`,
+		"javascript",
+		map[string]interface{}{},
+		1,
+	)
+
+	require.Nil(t, result)
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "执行超时")
+	require.Less(t, time.Since(startedAt), 3*time.Second)
+}
+
+func TestExecuteCloudFunctionDoesNotExposeHostCapabilities(t *testing.T) {
+	t.Parallel()
+
+	result, err := executeCloudFunction(
+		`function main() {
+			return {
+				fetch: typeof fetch,
+				require: typeof require,
+				process: typeof process,
+				Deno: typeof Deno,
+				params: typeof params,
+				console: typeof console
+			};
+		}`,
+		"javascript",
+		map[string]interface{}{},
+		1,
+	)
+
+	require.NoError(t, err)
+	require.Equal(t, map[string]interface{}{
+		"fetch":   "undefined",
+		"require": "undefined",
+		"process": "undefined",
+		"Deno":    "undefined",
+		"params":  "object",
+		"console": "object",
+	}, result)
+}
+
+func TestExecuteCloudFunctionRejectsResourceLimitViolations(t *testing.T) {
+	t.Parallel()
+
+	largeCode := strings.Repeat("a", maxCloudFunctionCodeBytes+1)
+	result, err := executeCloudFunction(largeCode, "javascript", nil, 1)
+	require.Nil(t, result)
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "代码体积超限")
+	var resourceErr cloudFunctionResourceError
+	require.True(t, errors.As(err, &resourceErr))
+	require.Equal(t, "CLOUD_FUNCTION_CODE_SIZE_EXCEEDED", resourceErr.Code)
+
+	result, err = executeCloudFunction(`function main() { return true; }`, "javascript", map[string]interface{}{
+		"payload": strings.Repeat("x", maxCloudFunctionParamsBytes+1),
+	}, 1)
+	require.Nil(t, result)
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "参数体积超限")
+	require.True(t, errors.As(err, &resourceErr))
+	require.Equal(t, "CLOUD_FUNCTION_PARAMS_SIZE_EXCEEDED", resourceErr.Code)
+
+	result, err = executeCloudFunction(`function main() { return true; }`, "javascript", nil, maxCloudFunctionTimeoutSeconds+1)
+	require.Nil(t, result)
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "超时时间超限")
+	require.True(t, errors.As(err, &resourceErr))
+	require.Equal(t, "CLOUD_FUNCTION_TIMEOUT_EXCEEDED", resourceErr.Code)
+}
+
+func TestCloudFunctionRunLimiterRejectsConcurrencyAndReleases(t *testing.T) {
+	t.Parallel()
+
+	limiter := newCloudFunctionRunLimiter()
+	releaseOne, err := limiter.acquire("app-1", "fn-1")
+	require.NoError(t, err)
+	releaseTwo, err := limiter.acquire("app-1", "fn-1")
+	require.NoError(t, err)
+
+	releaseRejected, err := limiter.acquire("app-1", "fn-1")
+	require.Nil(t, releaseRejected)
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "云函数并发执行已达上限")
+	var resourceErr cloudFunctionResourceError
+	require.True(t, errors.As(err, &resourceErr))
+	require.Equal(t, "CLOUD_FUNCTION_CONCURRENCY_EXCEEDED", resourceErr.Code)
+
+	releaseOne()
+	releaseThree, err := limiter.acquire("app-1", "fn-1")
+	require.NoError(t, err)
+
+	releaseTwo()
+	releaseThree()
+}
+
+func TestCloudFunctionRunLimiterRejectsAppConcurrency(t *testing.T) {
+	t.Parallel()
+
+	limiter := newCloudFunctionRunLimiter()
+	releases := make([]func(), 0, maxCloudAppConcurrency)
+	for i := range maxCloudAppConcurrency {
+		release, err := limiter.acquire("app-1", "fn-"+string(rune('a'+i)))
+		require.NoError(t, err)
+		releases = append(releases, release)
+	}
+
+	releaseRejected, err := limiter.acquire("app-1", "fn-overflow")
+	require.Nil(t, releaseRejected)
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "应用云函数并发执行已达上限")
+	var resourceErr cloudFunctionResourceError
+	require.True(t, errors.As(err, &resourceErr))
+	require.Equal(t, "CLOUD_FUNCTION_APP_CONCURRENCY_EXCEEDED", resourceErr.Code)
+
+	for _, release := range releases {
+		release()
+	}
+	release, err := limiter.acquire("app-1", "fn-overflow")
+	require.NoError(t, err)
+	release()
+}

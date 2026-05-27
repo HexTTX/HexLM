@@ -1,0 +1,373 @@
+package core
+
+import (
+	"fmt"
+	"hexmlm/config"
+	"hexmlm/database/models"
+	"hexmlm/internal/kit"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/glebarez/sqlite"
+	"go.uber.org/zap"
+	"golang.org/x/crypto/bcrypt"
+	"gorm.io/driver/mysql"
+	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
+)
+
+var DB *gorm.DB
+
+// SlowQueryMonitor 慢查询监控器
+type SlowQueryMonitor struct {
+	totalQueries   int64         // 总查询数
+	slowQueries    int64         // 慢查询数
+	alertThreshold int64         // 告警阈值（慢查询数量）
+	windowDuration time.Duration // 告警窗口期
+	lastAlertTime  time.Time     // 上次告警时间
+	mu             sync.Mutex
+}
+
+var slowQueryMonitor *SlowQueryMonitor
+
+// InitSlowQueryMonitor 初始化慢查询监控器
+func InitSlowQueryMonitor(threshold int64, windowDuration time.Duration) {
+	slowQueryMonitor = &SlowQueryMonitor{
+		totalQueries:   0,
+		slowQueries:    0,
+		alertThreshold: threshold,
+		windowDuration: windowDuration,
+		lastAlertTime:  time.Time{},
+	}
+}
+
+// RecordSlowQuery 记录慢查询
+func (m *SlowQueryMonitor) RecordSlowQuery() {
+	atomic.AddInt64(&m.slowQueries, 1)
+	atomic.AddInt64(&m.totalQueries, 1)
+
+	// 检查是否需要触发告警
+	m.checkAndTriggerAlert()
+}
+
+// RecordQuery 记录普通查询
+func (m *SlowQueryMonitor) RecordQuery() {
+	atomic.AddInt64(&m.totalQueries, 1)
+}
+
+// checkAndTriggerAlert 检查并触发告警
+func (m *SlowQueryMonitor) checkAndTriggerAlert() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	now := time.Now()
+	slowCount := atomic.LoadInt64(&m.slowQueries)
+
+	// 检查是否在告警窗口期内
+	if !m.lastAlertTime.IsZero() && now.Sub(m.lastAlertTime) < m.windowDuration {
+		return // 窗口期内不再告警
+	}
+
+	// 检查是否超过告警阈值
+	if slowCount >= m.alertThreshold {
+		totalCount := atomic.LoadInt64(&m.totalQueries)
+		slowRate := float64(slowCount) / float64(totalCount) * 100
+
+		kit.Logger.Error("慢查询告警：检测到大量慢查询",
+			zap.Int64("slow_queries", slowCount),
+			zap.Int64("total_queries", totalCount),
+			zap.Float64("slow_rate", slowRate),
+			zap.Int64("threshold", m.alertThreshold),
+			zap.String("message", "请检查数据库性能，考虑添加索引或优化SQL语句"),
+		)
+
+		m.lastAlertTime = now
+
+		// 重置计数器（可选：根据需求决定是否重置）
+		atomic.StoreInt64(&m.slowQueries, 0)
+		atomic.StoreInt64(&m.totalQueries, 0)
+	}
+}
+
+// GetSlowQueryStats 获取慢查询统计信息
+func GetSlowQueryStats() map[string]interface{} {
+	if slowQueryMonitor == nil {
+		return map[string]interface{}{
+			"enabled": false,
+		}
+	}
+
+	slowCount := atomic.LoadInt64(&slowQueryMonitor.slowQueries)
+	totalCount := atomic.LoadInt64(&slowQueryMonitor.totalQueries)
+	slowRate := 0.0
+	if totalCount > 0 {
+		slowRate = float64(slowCount) / float64(totalCount) * 100
+	}
+
+	return map[string]interface{}{
+		"enabled":         true,
+		"total_queries":   totalCount,
+		"slow_queries":    slowCount,
+		"slow_rate":       slowRate,
+		"alert_threshold": slowQueryMonitor.alertThreshold,
+		"window_duration": slowQueryMonitor.windowDuration.String(),
+		"last_alert_time": slowQueryMonitor.lastAlertTime.Format("2006-01-02 15:04:05"),
+	}
+}
+
+func InitDatabase() error {
+	var err error
+	DB, err = openDatabase()
+	if err != nil {
+		return fmt.Errorf("failed to connect to database: %w", err)
+	}
+
+	// 获取底层SQL DB
+	sqlDB, err := DB.DB()
+	if err != nil {
+		return fmt.Errorf("failed to get database instance: %w", err)
+	}
+
+	// 配置连接池（从配置文件读取）
+	sqlDB.SetMaxIdleConns(config.GetDatabaseMaxIdleConns())
+	sqlDB.SetMaxOpenConns(config.GetDatabaseMaxOpenConns())
+	sqlDB.SetConnMaxLifetime(config.GetDatabaseConnMaxLifetime())
+	sqlDB.SetConnMaxIdleTime(config.GetDatabaseConnMaxIdleTime())
+
+	if config.GetLoggingLevel() == "debug" {
+		kit.Logger.Info("database connection pool configured",
+			zap.Int("max_idle_conns", config.GetDatabaseMaxIdleConns()),
+			zap.Int("max_open_conns", config.GetDatabaseMaxOpenConns()),
+			zap.Duration("conn_max_lifetime", config.GetDatabaseConnMaxLifetime()),
+			zap.Duration("conn_max_idle_time", config.GetDatabaseConnMaxIdleTime()),
+		)
+	}
+
+	// 配置 GORM 日志级别
+	logLevel := logger.Silent
+	if config.GetAppEnvironment() == "development" {
+		logLevel = logger.Info
+	}
+	DB.Logger = logger.Default.LogMode(logLevel)
+
+	// 添加慢查询监控回调
+	slowQueryThreshold := time.Duration(config.GetDatabaseSlowQueryThreshold()) * time.Millisecond
+	slowQueryAlert := config.GetDatabaseSlowQueryAlert()
+	slowQueryWindow := time.Duration(config.GetDatabaseSlowQueryWindow()) * time.Second
+
+	// 初始化慢查询监控器
+	InitSlowQueryMonitor(int64(slowQueryAlert), slowQueryWindow)
+
+	DB.Callback().Query().Before("gorm:query").Register("slow_query:start", func(db *gorm.DB) {
+		db.InstanceSet("query_start_time", time.Now())
+	})
+	DB.Callback().Query().After("gorm:query").Register("slow_query:end", func(db *gorm.DB) {
+		if startTime, ok := db.InstanceGet("query_start_time"); ok {
+			duration := time.Since(startTime.(time.Time))
+
+			// 记录所有查询
+			if slowQueryMonitor != nil {
+				slowQueryMonitor.RecordQuery()
+			}
+
+			// 检查是否为慢查询
+			if duration > slowQueryThreshold {
+				kit.Logger.Warn("慢查询检测",
+					zap.String("sql", db.Statement.SQL.String()),
+					zap.String("duration", duration.String()),
+					zap.Int64("rows", db.Statement.RowsAffected),
+				)
+
+				// 记录慢查询
+				if slowQueryMonitor != nil {
+					slowQueryMonitor.RecordSlowQuery()
+				}
+			}
+		}
+	})
+	if config.GetLoggingLevel() == "debug" {
+		kit.Logger.Info("slow query monitor enabled",
+			zap.Duration("threshold", slowQueryThreshold),
+			zap.Int("alert_threshold", slowQueryAlert),
+			zap.Duration("window_duration", slowQueryWindow),
+		)
+	}
+
+	// 自动迁移（可通过配置关闭，生产环境建议使用迁移工具）
+	if config.GetDatabaseAutoMigrate() {
+		err = DB.AutoMigrate(
+			&models.User{},
+			&models.App{},
+			&models.LicenseUser{},
+			&models.Session{},
+			&models.Card{},
+			&models.Product{},
+			&models.Order{},
+			&models.Agent{},
+			&models.SupplyOrder{},
+			&models.AgentAuditRecord{},
+			// 公告
+			&models.Announcement{},
+			&models.AnnouncementReceipt{},
+			&models.AnnouncementTask{},
+			// 日志
+			&models.OperationLog{},
+			&models.ActivationLog{},
+			&models.BalanceLog{},
+			&models.UnbindLog{},
+			&models.CompensationRecord{},
+			&models.SalesRecord{},
+			// 支付与促销
+			&models.PaymentChannel{},
+			&models.Promotion{},
+			&models.OrderAuditLog{},              // 订单审计日志
+			&models.Refund{},                     // 退款记录
+			&models.PaymentReconciliationState{}, // 支付对账状态
+			// 云服务
+			&models.CloudConfig{},
+			&models.CloudFunction{},
+			&models.CloudPush{},
+			&models.CloudPushReceipt{},
+			&models.CloudStorage{},
+			&models.UserStorage{},
+			&models.AppVersion{},
+			// 系统
+			&models.Changelog{},
+			&models.SystemConfig{},
+			// 验证与日志
+			&models.VerificationCode{},
+			&models.TrialRecord{},
+			&models.RegisterLog{},
+			&models.LoginLog{},
+			&models.ScriptErrorLog{},
+			&models.DeviceBlacklist{},
+			&models.AuthQueryLog{},
+			&models.RechargeLog{},
+			&models.TransferLog{},
+			&models.ChangePasswordLog{},
+			&models.ForgetPasswordLog{},
+			// 状态码映射
+			&models.ErrorCodeMapping{},
+		)
+		if err != nil {
+			return fmt.Errorf("failed to migrate database: %w", err)
+		}
+		ensureAppKeyColumns()
+	} else {
+		kit.Logger.Info("auto_migrate disabled, skipping schema migration")
+	}
+	LogVersionedMigrationStatus(DB, config.GetDatabaseType())
+
+	// 初始数据（可通过配置关闭，生产环境建议关闭）
+	if config.GetDatabaseAutoSeed() {
+		seedAdminUser()
+	} else {
+		kit.Logger.Info("auto_seed disabled, skipping bootstrap data")
+	}
+	return nil
+}
+
+func openDatabase() (*gorm.DB, error) {
+	return OpenDatabaseWithConfig(config.GetDatabaseConfig())
+}
+
+func OpenDatabaseWithConfig(dbCfg config.DatabaseConfig) (*gorm.DB, error) {
+	switch dbCfg.Type {
+	case "mysql":
+		dsn := fmt.Sprintf("%s:%s@tcp(%s:%d)/%s?charset=%s&parseTime=True&loc=Local", dbCfg.Username, dbCfg.Password, dbCfg.Host, dbCfg.Port, dbCfg.Name, dbCfg.Charset)
+		return gorm.Open(mysql.Open(dsn), &gorm.Config{DisableForeignKeyConstraintWhenMigrating: true})
+	case "sqlite", "":
+		return gorm.Open(sqlite.Open(dbCfg.Path), &gorm.Config{DisableForeignKeyConstraintWhenMigrating: true})
+	default:
+		return nil, fmt.Errorf("unsupported database type: %s", dbCfg.Type)
+	}
+}
+
+func TestDatabaseConnection(dbCfg config.DatabaseConfig) error {
+	db, err := OpenDatabaseWithConfig(dbCfg)
+	if err != nil {
+		return err
+	}
+	sqlDB, err := db.DB()
+	if err != nil {
+		return err
+	}
+	defer sqlDB.Close()
+	return sqlDB.Ping()
+}
+
+func CreateAdminUser(username, password, email string) error {
+	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+	if err != nil {
+		return err
+	}
+
+	admin := models.User{
+		Username:     username,
+		PasswordHash: string(hashedPassword),
+		Email:        email,
+		Role:         "super_admin",
+	}
+	return DB.Create(&admin).Error
+}
+
+func HasAdminUser() (bool, error) {
+	if DB == nil {
+		return false, nil
+	}
+	var count int64
+	if err := DB.Model(&models.User{}).Count(&count).Error; err != nil {
+		return false, err
+	}
+	return count > 0, nil
+}
+
+// ensureAppKeyColumns 确保 apps 表有后量子密钥列和注册验证字段
+func ensureAppKeyColumns() {
+	columns := []string{
+		"mlkem_public_key",
+		"mlkem_private_key",
+		"ed_public_key",
+		"ed_private_key",
+		"obfuscation_key",
+	}
+	for _, col := range columns {
+		if !DB.Migrator().HasColumn(&models.App{}, col) {
+			if err := DB.Migrator().AddColumn(&models.App{}, col); err != nil {
+				kit.Logger.Warn("failed to add apps column",
+					zap.String("column", col),
+					zap.Error(err),
+				)
+			} else if config.GetLoggingLevel() == "debug" {
+				kit.Logger.Info("added missing apps column", zap.String("column", col))
+			}
+		}
+	}
+}
+
+// seedAdminUser 创建默认管理员账号
+func seedAdminUser() {
+	var count int64
+	DB.Model(&models.User{}).Count(&count)
+
+	if count == 0 {
+		// 检查是否有预设的配置
+		adminUser := config.GetAdminUsername()
+		adminPwd := config.GetAdminPassword()
+		adminEmail := config.GetAdminEmail()
+
+		// 如果配置文件中有设置，使用配置的账号
+		if adminUser != "" && adminPwd != "" {
+			if err := CreateAdminUser(adminUser, adminPwd, adminEmail); err == nil {
+				if config.GetLoggingLevel() == "debug" {
+					kit.Logger.Info("admin user created from config", zap.String("username", adminUser))
+				}
+				return
+			}
+		}
+
+		kit.Logger.Warn("admin bootstrap skipped because admin.username or admin.password is empty")
+		kit.Logger.Warn("create the first administrator through the install flow or explicit admin configuration")
+	}
+}

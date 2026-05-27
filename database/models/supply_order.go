@@ -1,0 +1,77 @@
+package models
+
+import (
+	"fmt"
+	"gorm.io/gorm"
+	"time"
+)
+
+// SupplyOrder 代理商供货订单
+type SupplyOrder struct {
+	ID        uint           `gorm:"primaryKey;autoIncrement;column:supply_order_id" json:"id"` // 数据库主键是 supply_order_id
+	CreatedAt time.Time      `json:"created_at"`
+	UpdatedAt time.Time      `json:"updated_at"`
+	DeletedAt gorm.DeletedAt `gorm:"index" json:"-"`
+
+	// 订单号
+	OrderNo string `gorm:"column:order_id;uniqueIndex;size:36;not null" json:"order_no"`
+
+	// 归属应用
+	AppID string `gorm:"index;not null;type:varchar(36)" json:"app_id"`
+
+	// 代理商
+	AgentID   string `gorm:"index;not null;type:varchar(36)" json:"agent_id"`
+	AgentName string `gorm:"size:64" json:"agent_name"` // 冗余存储
+
+	// 商品信息
+	ProductID   string `gorm:"index;type:varchar(36)" json:"product_id"`
+	ProductName string `gorm:"size:100" json:"product_name"`
+	ProductType string `gorm:"size:20" json:"product_type"` // time, points, combo
+
+	// 数量和价格
+	Quantity   int     `gorm:"default:1" json:"quantity"`
+	UnitPrice  float64 `json:"unit_price"`  // 单价（已折扣）
+	TotalPrice float64 `json:"total_price"` // 总价
+
+	// 状态: pending, processing, completed, failed
+	Status string `gorm:"size:20;default:'pending'" json:"status"`
+
+	// 生成的卡密 (JSON 数组)
+	Cards StringArray `gorm:"type:text" json:"cards"`
+
+	// 完成时间
+	CompletedAt *time.Time `json:"completed_at"`
+
+	// 备注
+	Remark      string `gorm:"size:255" json:"remark"`
+	AdminRemark string `gorm:"size:255" json:"admin_remark"`
+
+	// 所属管理员（用于权限验证）
+	UserID string `gorm:"index;not null;type:varchar(36)" json:"user_id"`
+}
+
+// TableName 指定表名
+func (SupplyOrder) TableName() string {
+	return "supply_orders"
+}
+
+// SupplyOrderStatus 供货订单状态枚举
+const (
+	SupplyOrderStatusPending    = "pending"
+	SupplyOrderStatusProcessing = "processing"
+	SupplyOrderStatusCompleted  = "completed"
+	SupplyOrderStatusFailed     = "failed"
+)
+
+// GenerateSupplyOrderNo 生成供货订单号
+func GenerateSupplyOrderNo() string {
+	return fmt.Sprintf("SUP%s%04d", time.Now().Format("20060102150405"), time.Now().Nanosecond()%10000)
+}
+
+// BeforeCreate 创建前生成订单号
+func (o *SupplyOrder) BeforeCreate(tx *gorm.DB) error {
+	if o.OrderNo == "" {
+		o.OrderNo = GenerateSupplyOrderNo()
+	}
+	return nil
+}

@@ -1,0 +1,514 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ref } from 'vue'
+import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import CloudFunctions from './CloudFunctions.vue'
+import api from '@/lib/axios'
+import { useAppStore } from '@/stores/app'
+
+const toast = {
+  success: vi.fn(),
+  error: vi.fn(),
+  warning: vi.fn(),
+  enabled: vi.fn(),
+  disabled: vi.fn(),
+  deleted: vi.fn(),
+  processing: vi.fn()
+}
+
+const moduleDisabled = ref(false)
+const moduleLoading = ref(false)
+const checkModuleStatus = vi.fn()
+const goToAppConfig = vi.fn()
+vi.mock('@/lib/axios', () => ({
+  default: {
+    get: vi.fn(),
+    post: vi.fn(),
+    put: vi.fn(),
+    delete: vi.fn()
+  }
+}))
+
+vi.mock('@/composables/useToast', () => ({
+  useToast: () => toast
+}))
+
+vi.mock('@/composables/useModuleGate', () => ({
+  useModuleGate: () => ({
+    moduleDisabled,
+    moduleLoading,
+    checkModuleStatus,
+    goToAppConfig
+  })
+}))
+
+vi.mock('@/components/ui/dialog', () => ({
+  Dialog: { props: ['open'], template: '<div v-if="open"><slot /></div>' },
+  DialogContent: { template: '<div><slot /></div>' },
+  DialogDescription: { template: '<div><slot /></div>' },
+  DialogHeader: { template: '<div><slot /></div>' },
+  DialogTitle: { template: '<div><slot /></div>' },
+  DialogFooter: { template: '<div><slot /></div>' }
+}))
+
+vi.mock('@/components/ui/select', () => ({
+  Select: { template: '<div><slot /></div>' },
+  SelectContent: { template: '<div><slot /></div>' },
+  SelectItem: { template: '<button type="button"><slot /></button>' },
+  SelectTrigger: { template: '<button type="button"><slot /></button>' },
+  SelectValue: { template: '<span><slot /></span>' }
+}))
+
+vi.mock('@/components/ui/dropdown-menu', () => ({
+  DropdownMenu: { template: '<div><slot /></div>' },
+  DropdownMenuContent: { template: '<div><slot /></div>' },
+  DropdownMenuItem: { template: '<button type="button"><slot /></button>' },
+  DropdownMenuTrigger: { template: '<div><slot /></div>' }
+}))
+
+const mockedApiGet = vi.mocked(api.get)
+const mockedApiPost = vi.mocked(api.post)
+const mockedApiPut = vi.mocked(api.put)
+const mockedApiDelete = vi.mocked(api.delete)
+
+const functions = [
+  {
+    id: 'func-1',
+    name: 'syncUser',
+    description: 'Sync user data',
+    runtime: 'javascript',
+    trigger_type: 'http',
+    status: 'active',
+    code: 'function main() { return true }',
+    timeout: 30,
+    invoke_count: 1200,
+    avg_duration: 250,
+    last_invoked_at: '2026-05-17T00:00:00Z',
+    created_at: '2026-05-16T00:00:00Z'
+  },
+  {
+    id: 'func-2',
+    name: 'nightlyJob',
+    description: 'Nightly schedule',
+    runtime: 'lua',
+    trigger_type: 'schedule',
+    status: 'inactive',
+    code: 'return true',
+    timeout: 60,
+    invoke_count: 4,
+    avg_duration: 1500,
+    last_invoked_at: null,
+    created_at: '2026-05-15T00:00:00Z'
+  }
+]
+
+async function mountCloudFunctions() {
+  const wrapper = mount(CloudFunctions, {
+    attachTo: document.body
+  })
+  await flushPromises()
+  await flushPromises()
+  return wrapper
+}
+
+function setupCurrentApp(currentAppId: string | null = 'app-1') {
+  const appStore = useAppStore()
+  appStore.apps = [
+    { app_id: 'app-1', name: 'Main App', status: 'active' }
+  ]
+  appStore.setCurrentApp(currentAppId)
+}
+
+function mockFunctionResponses(items = functions) {
+  mockedApiGet.mockImplementation((url: string) => {
+    if (url === 'cloud/functions') {
+      return Promise.resolve({ data: { items: items.map(item => ({ ...item })) } })
+    }
+    return Promise.resolve({ data: {} })
+  })
+  mockedApiPost.mockResolvedValue({ data: {} })
+  mockedApiPut.mockResolvedValue({ data: {} })
+  mockedApiDelete.mockResolvedValue({ data: {} })
+}
+
+function searchInput(wrapper: ReturnType<typeof mount>) {
+  return wrapper.get<HTMLInputElement>('#function-search')
+}
+
+function buttonByText(wrapper: ReturnType<typeof mount>, text: string) {
+  const button = wrapper.findAll('button').find(item => item.text().includes(text))
+  if (!button) throw new Error(`Button not found: ${text}`)
+  return button
+}
+
+function exactButtonByText(wrapper: ReturnType<typeof mount>, text: string) {
+  const button = wrapper.findAll('button').find(item => item.text().trim() === text)
+  if (!button) throw new Error(`Button not found: ${text}`)
+  return button
+}
+
+function inputByPlaceholder(wrapper: ReturnType<typeof mount>, text: string) {
+  const input = wrapper.findAll('input').find(item => item.attributes('placeholder') === text)
+  if (!input) throw new Error(`Input not found: ${text}`)
+  return input
+}
+
+function teleportedButtonByText(text: string) {
+  const button = Array.from(document.body.querySelectorAll('button')).find(item => item.textContent?.includes(text))
+  if (!button) throw new Error(`Teleported button not found: ${text}`)
+  return button
+}
+
+function cardByText(wrapper: ReturnType<typeof mount>, ...texts: string[]) {
+  const card = wrapper.findAll('div')
+    .filter(item =>
+      texts.every(text => item.text().includes(text)) &&
+      item.text().includes('总调用') &&
+      item.findAll('button').length >= 5
+    )
+    .sort((left, right) => left.text().length - right.text().length)[0]
+  if (!card) throw new Error(`Card not found: ${texts.join(', ')}`)
+  return card
+}
+
+function menuButton(card: ReturnType<typeof cardByText>, text: string) {
+  const button = card.findAll('button').find(item => item.text().includes(text))
+  if (!button) throw new Error(`Menu button not found: ${text}`)
+  return button
+}
+
+describe('CloudFunctions', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-05-17T00:00:00Z'))
+    setActivePinia(createPinia())
+    localStorage.clear()
+    document.body.innerHTML = '<div id="page-header-actions"></div><div id="page-footer-actions"></div>'
+    moduleDisabled.value = false
+    moduleLoading.value = false
+    vi.clearAllMocks()
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    mockFunctionResponses()
+  })
+
+  afterEach(() => {
+    vi.clearAllTimers()
+    vi.useRealTimers()
+    document.body.innerHTML = ''
+    vi.restoreAllMocks()
+  })
+
+  it('skips function request and shows empty state without current app', async () => {
+    setupCurrentApp(null)
+    const wrapper = await mountCloudFunctions()
+
+    expect(checkModuleStatus).toHaveBeenCalled()
+    expect(mockedApiGet).not.toHaveBeenCalledWith('cloud/functions', expect.anything())
+    expect(wrapper.text()).toContain('暂无云函数，请先创建应用')
+    expect(searchInput(wrapper).attributes('disabled')).toBeDefined()
+  })
+
+  it('shows module disabled state and routes to app config', async () => {
+    setupCurrentApp()
+    moduleDisabled.value = true
+    const wrapper = await mountCloudFunctions()
+
+    expect(wrapper.text()).toContain('云功能已禁用')
+    expect(wrapper.text()).toContain('当前应用的云功能未启用')
+
+    await buttonByText(wrapper, '前往配置').trigger('click')
+
+    expect(goToAppConfig).toHaveBeenCalled()
+  })
+
+  it('loads cloud functions with current app and renders cards', async () => {
+    setupCurrentApp()
+    const wrapper = await mountCloudFunctions()
+
+    expect(mockedApiGet).toHaveBeenCalledWith('cloud/functions', {
+      params: {
+        page_size: 500,
+        app_id: 'app-1'
+      }
+    })
+    expect(wrapper.text()).toContain('syncUser')
+    expect(wrapper.text()).toContain('Sync user data')
+    expect(wrapper.text()).toContain('JavaScript')
+    expect(wrapper.text()).toContain('HTTP触发')
+    expect(wrapper.text()).toContain('运行中')
+    expect(wrapper.text()).toContain('1.2K')
+    expect(wrapper.text()).toContain('nightlyJob')
+    expect(wrapper.text()).toContain('暂不支持')
+    expect(wrapper.text()).not.toContain('Lua')
+    expect(wrapper.text()).toContain('定时触发')
+  })
+
+  it('filters functions by keyword and status', async () => {
+    setupCurrentApp()
+    const wrapper = await mountCloudFunctions()
+
+    await searchInput(wrapper).setValue('nightly')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('nightlyJob')
+    expect(wrapper.text()).not.toContain('syncUser')
+
+    await buttonByText(wrapper, '运行中').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('暂无云函数')
+    teleportedButtonByText('刷新').click()
+    await flushPromises()
+
+    expect(mockedApiGet).toHaveBeenLastCalledWith('cloud/functions', {
+      params: {
+        page_size: 500,
+        app_id: 'app-1',
+        status: 'active'
+      }
+    })
+  })
+
+  it('refreshes functions from header action', async () => {
+    setupCurrentApp()
+    await mountCloudFunctions()
+    mockedApiGet.mockClear()
+
+    teleportedButtonByText('刷新').click()
+    await flushPromises()
+
+    expect(mockedApiGet).toHaveBeenCalledWith('cloud/functions', {
+      params: {
+        page_size: 500,
+        app_id: 'app-1'
+      }
+    })
+    expect(toast.success).toHaveBeenCalledWith('云函数已刷新')
+  })
+
+  it('validates and creates cloud function', async () => {
+    setupCurrentApp()
+    const wrapper = await mountCloudFunctions()
+
+    teleportedButtonByText('创建函数').click()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('JavaScript')
+    expect(wrapper.text()).not.toContain('Lua')
+
+    await exactButtonByText(wrapper, '保存').trigger('click')
+
+    expect(toast.warning).toHaveBeenCalledWith('请输入函数名称')
+    expect(mockedApiPost).not.toHaveBeenCalledWith('cloud/functions', expect.anything())
+
+    await inputByPlaceholder(wrapper, 'myFunction').setValue('newFunction')
+    await inputByPlaceholder(wrapper, '函数功能描述...').setValue('New function')
+    await exactButtonByText(wrapper, '保存').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPost).toHaveBeenCalledWith('cloud/functions', expect.objectContaining({
+      app_id: 'app-1',
+      name: 'newFunction',
+      description: 'New function',
+      runtime: 'javascript',
+      trigger_type: 'http',
+      timeout: 30,
+      status: 'inactive'
+    }))
+    expect(toast.success).toHaveBeenCalledWith('函数已创建')
+  })
+
+  it('updates existing function config', async () => {
+    setupCurrentApp()
+    const wrapper = await mountCloudFunctions()
+
+    await menuButton(cardByText(wrapper, 'syncUser', 'Sync user data'), '配置').trigger('click')
+    await inputByPlaceholder(wrapper, '函数功能描述...').setValue('Updated function')
+    await exactButtonByText(wrapper, '保存').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPut).toHaveBeenCalledWith('/cloud/functions/func-1', {
+      name: 'syncUser',
+      description: 'Updated function',
+      runtime: 'javascript',
+      trigger_type: 'http',
+      code: 'function main() { return true }',
+      timeout: 30,
+      status: 'active'
+    })
+    expect(toast.success).toHaveBeenCalledWith('函数已更新')
+  })
+
+  it('validates function timeout before saving', async () => {
+    setupCurrentApp()
+    const wrapper = await mountCloudFunctions()
+
+    await menuButton(cardByText(wrapper, 'nightlyJob', 'Nightly schedule'), '配置').trigger('click')
+    const timeoutInput = wrapper.findAll('input').find(item => item.attributes('type') === 'number')
+    if (!timeoutInput) throw new Error('Timeout input not found')
+
+    expect(timeoutInput.attributes('max')).toBe('30')
+    await timeoutInput.setValue('31')
+    await exactButtonByText(wrapper, '保存').trigger('click')
+    await flushPromises()
+
+    expect(toast.warning).toHaveBeenCalledWith('超时时间不能超过 30 秒')
+    expect(mockedApiPut).not.toHaveBeenCalledWith('/cloud/functions/func-2', expect.anything())
+  })
+
+  it('saves function code only', async () => {
+    setupCurrentApp()
+    const wrapper = await mountCloudFunctions()
+
+    await menuButton(cardByText(wrapper, 'syncUser', 'Sync user data'), '编辑代码').trigger('click')
+    await wrapper.get('textarea').setValue('function main() { return "ok" }')
+    await exactButtonByText(wrapper, '保存代码').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPut).toHaveBeenCalledWith('/cloud/functions/func-1', {
+      code: 'function main() { return "ok" }'
+    })
+    expect(toast.success).toHaveBeenCalledWith('代码已保存')
+  })
+
+  it('validates function code size before saving', async () => {
+    setupCurrentApp()
+    const wrapper = await mountCloudFunctions()
+
+    await menuButton(cardByText(wrapper, 'syncUser', 'Sync user data'), '编辑代码').trigger('click')
+    await wrapper.get('textarea').setValue('a'.repeat(64 * 1024 + 1))
+    await exactButtonByText(wrapper, '保存代码').trigger('click')
+    await flushPromises()
+
+    expect(toast.warning).toHaveBeenCalledWith('代码体积不能超过 65536 bytes')
+    expect(mockedApiPut).not.toHaveBeenCalledWith('/cloud/functions/func-1', expect.anything())
+  })
+
+  it('shows save error and keeps code editor when function code save fails', async () => {
+    setupCurrentApp()
+    const wrapper = await mountCloudFunctions()
+
+    await menuButton(cardByText(wrapper, 'syncUser', 'Sync user data'), '编辑代码').trigger('click')
+    await wrapper.get('textarea').setValue('function main() { throw new Error("broken") }')
+    mockedApiPut.mockRejectedValueOnce({ response: { data: { message: '代码保存失败' } } })
+    mockedApiGet.mockClear()
+
+    await exactButtonByText(wrapper, '保存代码').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPut).toHaveBeenCalledWith('/cloud/functions/func-1', {
+      code: 'function main() { throw new Error("broken") }'
+    })
+    expect(toast.error).toHaveBeenCalledWith('代码保存失败')
+    expect(toast.success).not.toHaveBeenCalledWith('代码已保存')
+    expect(mockedApiGet).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('编辑代码 - syncUser')
+    expect((wrapper.get('textarea').element as HTMLTextAreaElement).value).toBe('function main() { throw new Error("broken") }')
+  })
+
+  it('toggles function status', async () => {
+    setupCurrentApp()
+    const wrapper = await mountCloudFunctions()
+
+    await menuButton(cardByText(wrapper, 'syncUser', 'Sync user data'), '停用').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPut).toHaveBeenCalledWith('/cloud/functions/func-1/status', { status: 'inactive' })
+    expect(toast.disabled).toHaveBeenCalledWith('函数已停用')
+
+    await menuButton(cardByText(wrapper, 'nightlyJob', 'Nightly schedule'), '启用').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPut).toHaveBeenCalledWith('/cloud/functions/func-2/status', { status: 'active' })
+    expect(toast.enabled).toHaveBeenCalledWith('函数已启用')
+  })
+
+  it('runs active function and disables inactive function execution', async () => {
+    setupCurrentApp()
+    const wrapper = await mountCloudFunctions()
+
+    expect(cardByText(wrapper, 'nightlyJob', 'Nightly schedule')
+      .findAll('button')
+      .find(item => item.text().includes('执行'))!
+      .attributes('disabled')).toBeDefined()
+
+    expect(mockedApiPost).not.toHaveBeenCalledWith('/cloud/functions/func-2/run')
+
+    await cardByText(wrapper, 'syncUser', 'Sync user data').findAll('button').find(item => item.text().includes('执行'))!.trigger('click')
+    await flushPromises()
+
+    expect(toast.processing).toHaveBeenCalledWith('正在执行 syncUser...')
+    expect(mockedApiPost).toHaveBeenCalledWith('/cloud/functions/func-1/run')
+    expect(toast.success).toHaveBeenCalledWith('执行完成')
+  })
+
+  it('shows resource limit error when function run is rejected', async () => {
+    setupCurrentApp()
+    mockedApiPost.mockResolvedValueOnce({
+      data: {
+        success: false,
+        code: 'CLOUD_FUNCTION_CONCURRENCY_EXCEEDED',
+        error: '云函数并发执行已达上限'
+      }
+    })
+    const wrapper = await mountCloudFunctions()
+
+    await cardByText(wrapper, 'syncUser', 'Sync user data').findAll('button').find(item => item.text().includes('执行'))!.trigger('click')
+    await flushPromises()
+
+    expect(toast.processing).toHaveBeenCalledWith('正在执行 syncUser...')
+    expect(mockedApiPost).toHaveBeenCalledWith('/cloud/functions/func-1/run')
+    expect(toast.error).toHaveBeenCalledWith('云函数并发执行已达上限')
+    expect(toast.success).not.toHaveBeenCalledWith('执行完成')
+  })
+
+  it('deletes function', async () => {
+    setupCurrentApp()
+    const wrapper = await mountCloudFunctions()
+
+    await menuButton(cardByText(wrapper, 'syncUser', 'Sync user data'), '删除').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiDelete).toHaveBeenCalledWith('/cloud/functions/func-1')
+    expect(toast.deleted).toHaveBeenCalledWith('函数已删除')
+  })
+
+  it('shows delete error and keeps function when deletion fails', async () => {
+    setupCurrentApp()
+    const wrapper = await mountCloudFunctions()
+    mockedApiDelete.mockRejectedValueOnce({ response: { data: { message: '函数删除失败' } } })
+
+    await menuButton(cardByText(wrapper, 'syncUser', 'Sync user data'), '删除').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiDelete).toHaveBeenCalledWith('/cloud/functions/func-1')
+    expect(toast.error).toHaveBeenCalledWith('函数删除失败')
+    expect(toast.deleted).not.toHaveBeenCalled()
+    expect(cardByText(wrapper, 'syncUser', 'Sync user data').exists()).toBe(true)
+  })
+
+  it('shows error state when initial load fails', async () => {
+    setupCurrentApp()
+    mockedApiGet.mockRejectedValue({ response: { data: { message: '函数失败' } } })
+
+    const wrapper = await mountCloudFunctions()
+
+    expect(wrapper.text()).toContain('云函数暂时不可用')
+    expect(wrapper.text()).toContain('函数失败')
+    expect(toast.error).toHaveBeenCalledWith('函数失败')
+  })
+
+  it('shows stale data alert when refresh fails with cached functions', async () => {
+    setupCurrentApp()
+    const wrapper = await mountCloudFunctions()
+    mockedApiGet.mockRejectedValue({ response: { data: { message: '刷新失败' } } })
+
+    teleportedButtonByText('刷新').click()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('当前显示的是上次成功加载的云函数')
+    expect(wrapper.text()).toContain('刷新失败')
+    expect(wrapper.text()).toContain('syncUser')
+    expect(toast.error).toHaveBeenCalledWith('刷新失败')
+  })
+})

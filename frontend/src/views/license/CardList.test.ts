@@ -1,0 +1,437 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import { ref } from 'vue'
+import CardList from './CardList.vue'
+import api from '@/lib/axios'
+import { useAppStore } from '@/stores/app'
+import { useUserStore } from '@/stores/user'
+import type { Card } from '@/types'
+
+const toast = {
+  success: vi.fn(),
+  error: vi.fn(),
+  warning: vi.fn(),
+  enabled: vi.fn(),
+  disabled: vi.fn(),
+  deleted: vi.fn(),
+  expired: vi.fn()
+}
+
+const moduleDisabled = ref(false)
+const moduleLoading = ref(false)
+const checkModuleStatus = vi.fn()
+const goToAppConfig = vi.fn()
+
+vi.mock('@/lib/axios', () => ({
+  default: {
+    get: vi.fn(),
+    post: vi.fn(),
+    put: vi.fn(),
+    delete: vi.fn()
+  }
+}))
+
+vi.mock('@/composables/useToast', () => ({
+  useToast: () => toast
+}))
+
+vi.mock('@/composables/useModuleGate', () => ({
+  useModuleGate: () => ({
+    moduleDisabled,
+    moduleLoading,
+    checkModuleStatus,
+    goToAppConfig
+  })
+}))
+
+vi.mock('@vueuse/core', async () => {
+  const actual = await vi.importActual<typeof import('@vueuse/core')>('@vueuse/core')
+  return {
+    ...actual,
+    useClipboard: () => ({ copy: vi.fn() }),
+    useDebounceFn: (fn: () => void) => fn
+  }
+})
+
+vi.mock('@/components/ui/dialog', () => ({
+  Dialog: { props: ['open'], template: '<div v-if="open"><slot /></div>' },
+  DialogContent: { template: '<div><slot /></div>' },
+  DialogHeader: { template: '<div><slot /></div>' },
+  DialogTitle: { template: '<div><slot /></div>' },
+  DialogDescription: { template: '<div><slot /></div>' },
+  DialogFooter: { template: '<div><slot /></div>' }
+}))
+
+vi.mock('@/components/ui/select', () => ({
+  Select: { template: '<div><slot /></div>' },
+  SelectContent: { template: '<div><slot /></div>' },
+  SelectItem: { template: '<button type="button"><slot /></button>' },
+  SelectTrigger: { template: '<button type="button"><slot /></button>' },
+  SelectValue: { template: '<span><slot /></span>' }
+}))
+
+const mockedApiGet = vi.mocked(api.get)
+const mockedApiPost = vi.mocked(api.post)
+
+const cards: Card[] = [
+  {
+    id: 'card-1',
+    app_id: 'app-1',
+    code: 'HEXLM-AAAA-BBBB-CCCC',
+    type: '月卡',
+    usage_type: 'login',
+    status: 'unused',
+    time_value: 43200,
+    points_value: 0,
+    unbind_quota: 1,
+    created_at: '2026-01-01T00:00:00Z',
+    updated_at: '2026-01-01T00:00:00Z',
+    expires_at: '2026-02-01T00:00:00Z',
+    batch_no: 'batch-1'
+  },
+  {
+    id: 'card-2',
+    app_id: 'app-1',
+    code: 'HEXLM-DDDD-EEEE-FFFF',
+    type: '100点数',
+    usage_type: 'recharge',
+    status: 'recharged',
+    time_value: 0,
+    points_value: 100,
+    unbind_quota: 0,
+    used_by_name: 'alpha',
+    used_at: '2026-01-02T03:04:00Z',
+    created_at: '2026-01-01T00:00:00Z',
+    updated_at: '2026-01-02T03:04:00Z'
+  }
+]
+
+async function mountCardList() {
+  const wrapper = mount(CardList, {
+    attachTo: document.body
+  })
+  await flushPromises()
+  return wrapper
+}
+
+function setupStores(role: 'admin' | 'agent', currentAppId: string | null) {
+  const userStore = useUserStore()
+  userStore.setLogin(`${role}-token`, { username: role, role })
+  const appStore = useAppStore()
+  appStore.setCurrentApp(currentAppId)
+}
+
+function mockCardsResponse(items = cards, total = items.length) {
+  mockedApiGet.mockResolvedValue({ data: { items, total } })
+  mockedApiPost.mockResolvedValue({ data: {} })
+}
+
+function searchInput(wrapper: ReturnType<typeof mount>) {
+  return wrapper.get<HTMLInputElement>('#card-search')
+}
+
+function buttonByText(wrapper: ReturnType<typeof mount>, text: string) {
+  const button = wrapper.findAll('button').find(item => item.text().includes(text))
+  if (!button) throw new Error(`Button not found: ${text}`)
+  return button
+}
+
+function exactButtonByText(wrapper: ReturnType<typeof mount>, text: string) {
+  const button = wrapper.findAll('button').find(item => item.text().trim() === text)
+  if (!button) throw new Error(`Exact button not found: ${text}`)
+  return button
+}
+
+function headerButtonByText(text: string) {
+  const buttons = Array.from(document.querySelectorAll<HTMLButtonElement>('#page-header-actions button'))
+  const button = buttons.find(item => item.textContent?.trim().includes(text))
+  if (!button) throw new Error(`Header button not found: ${text}`)
+  return button
+}
+
+function footerButtonByText(text: string) {
+  const buttons = Array.from(document.querySelectorAll<HTMLButtonElement>('#page-footer-actions button'))
+  const button = buttons.find(item => item.textContent?.trim() === text)
+  if (!button) throw new Error(`Footer button not found: ${text}`)
+  return button
+}
+
+describe('CardList', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    localStorage.clear()
+    document.body.innerHTML = '<div id="page-header-actions"></div><div id="page-footer-actions"></div>'
+    moduleDisabled.value = false
+    moduleLoading.value = false
+    vi.clearAllMocks()
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    mockCardsResponse()
+  })
+
+  afterEach(() => {
+    document.body.innerHTML = ''
+    vi.restoreAllMocks()
+  })
+
+  it('does not request cards and shows app selection empty state without current app', async () => {
+    setupStores('admin', null)
+    const wrapper = await mountCardList()
+
+    expect(checkModuleStatus).toHaveBeenCalled()
+    expect(mockedApiGet).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('未找到匹配的卡密，请先创建应用')
+    expect(searchInput(wrapper).attributes('disabled')).toBeDefined()
+  })
+
+  it('loads admin cards with current app and renders list rows', async () => {
+    setupStores('admin', 'app-1')
+    const wrapper = await mountCardList()
+
+    expect(mockedApiGet).toHaveBeenCalledWith('/license/cards', {
+      params: {
+        page: 1,
+        page_size: 20,
+        app_id: 'app-1'
+      }
+    })
+    expect(wrapper.text()).toContain('HEXLM-****-****-CCCC')
+    expect(wrapper.text()).toContain('月卡')
+    expect(wrapper.text()).toContain('1月')
+    expect(wrapper.text()).toContain('未使用')
+    expect(wrapper.text()).toContain('100点数')
+    expect(wrapper.text()).toContain('100 点')
+    expect(wrapper.text()).toContain('已充值')
+    expect(wrapper.text()).toContain('alpha')
+  })
+
+  it('reloads cards with keyword and status filters', async () => {
+    setupStores('admin', 'app-1')
+    const wrapper = await mountCardList()
+    mockedApiGet.mockClear()
+
+    await searchInput(wrapper).setValue('HEXLM')
+    await flushPromises()
+
+    expect(mockedApiGet).toHaveBeenLastCalledWith('/license/cards', {
+      params: {
+        page: 1,
+        page_size: 20,
+        app_id: 'app-1',
+        keyword: 'HEXLM'
+      }
+    })
+
+    await buttonByText(wrapper, '已禁用').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiGet).toHaveBeenLastCalledWith('/license/cards', {
+      params: {
+        page: 1,
+        page_size: 20,
+        app_id: 'app-1',
+        status: 'disabled',
+        keyword: 'HEXLM'
+      }
+    })
+  })
+
+  it('loads cards from agent endpoint', async () => {
+    setupStores('agent', 'app-1')
+    const wrapper = await mountCardList()
+
+    expect(mockedApiGet).toHaveBeenCalledWith('/agent/cards', {
+      params: {
+        page: 1,
+        page_size: 20,
+        app_id: 'app-1'
+      }
+    })
+    expect(wrapper.text()).toContain('HEXLM-****-****-CCCC')
+  })
+
+  it('hides direct card creation actions for agents', async () => {
+    setupStores('agent', 'app-1')
+    const wrapper = await mountCardList()
+
+    await buttonByText(wrapper, '管理').trigger('click')
+    await flushPromises()
+
+    const footerText = document.querySelector('#page-footer-actions')?.textContent || ''
+    expect(footerText).not.toContain('新建')
+    expect(footerText).not.toContain('批建')
+    expect(mockedApiPost).not.toHaveBeenCalledWith('/agent/cards/batch', expect.anything())
+  })
+
+  it('shows module disabled state and skips card request', async () => {
+    setupStores('admin', 'app-1')
+    moduleDisabled.value = true
+    const wrapper = await mountCardList()
+
+    expect(checkModuleStatus).toHaveBeenCalled()
+    expect(mockedApiGet).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('卡密授权模式未启用')
+    expect(wrapper.text()).toContain('当前应用未开启卡密授权模式')
+  })
+
+  it('shows error state and toast when request fails', async () => {
+    setupStores('admin', 'app-1')
+    mockedApiGet.mockRejectedValueOnce({ response: { data: { message: '卡密列表失败' } } })
+    const wrapper = await mountCardList()
+
+    expect(wrapper.text()).toContain('卡密列表暂时不可用')
+    expect(wrapper.text()).toContain('卡密列表失败')
+    expect(toast.error).toHaveBeenCalledWith('卡密列表失败')
+  })
+
+  it('shows empty state when list is empty', async () => {
+    setupStores('admin', 'app-1')
+    mockCardsResponse([], 0)
+    const wrapper = await mountCardList()
+
+    expect(wrapper.text()).toContain('未找到匹配的卡密')
+  })
+
+  it('creates a single card and shows one-time code result', async () => {
+    setupStores('admin', 'app-1')
+    mockedApiPost.mockResolvedValueOnce({ data: { card: { code: 'HEXLM-1111-2222-3333' } } })
+    const wrapper = await mountCardList()
+
+    await buttonByText(wrapper, '管理').trigger('click')
+    await flushPromises()
+    footerButtonByText('新建').click()
+    await flushPromises()
+
+    await wrapper.get<HTMLInputElement>('input[placeholder="请输入卡密码"]').setValue('HEXLM-1111-2222-3333')
+    await exactButtonByText(wrapper, '创建').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPost).toHaveBeenCalledWith('/license/cards', {
+      app_id: 'app-1',
+      code: 'HEXLM-1111-2222-3333',
+      type: '月卡',
+      usage_type: 'login',
+      time_value: 43200,
+      points_value: 0,
+      expires_at: expect.any(String)
+    })
+    expect(wrapper.text()).toContain('卡密创建成功')
+    expect(wrapper.text()).toContain('HEXLM-1111-2222-3333')
+    expect(mockedApiGet).toHaveBeenCalledTimes(2)
+  })
+
+  it('batch generates cards from admin endpoint', async () => {
+    setupStores('admin', 'app-1')
+    const wrapper = await mountCardList()
+
+    await buttonByText(wrapper, '管理').trigger('click')
+    await flushPromises()
+    footerButtonByText('批建').click()
+    await flushPromises()
+    await exactButtonByText(wrapper, '生成').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPost).toHaveBeenCalledWith('/license/cards/generate', {
+      app_id: 'app-1',
+      type: '月卡',
+      usage_type: 'login',
+      count: 10,
+      time_value: 43200,
+      points_value: 0,
+      prefix: 'HEXLM',
+      expires_at: expect.any(String)
+    })
+    expect(toast.success).toHaveBeenCalledWith('成功生成 10 张卡密')
+    expect(mockedApiGet).toHaveBeenCalledTimes(2)
+  })
+
+  it('runs batch disable action for selected cards', async () => {
+    setupStores('admin', 'app-1')
+    const wrapper = await mountCardList()
+
+    await buttonByText(wrapper, '管理').trigger('click')
+    await flushPromises()
+    await buttonByText(wrapper, '全选当前页').trigger('click')
+    await flushPromises()
+    footerButtonByText('禁用').click()
+    await flushPromises()
+    await exactButtonByText(wrapper, '确认禁用').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPost).toHaveBeenCalledWith('/license/cards/batch', {
+      action: 'disable',
+      card_ids: ['card-1', 'card-2']
+    })
+    expect(toast.disabled).toHaveBeenCalledWith('已禁用 2 张卡密')
+  })
+
+  it('exports cards through backend export endpoint', async () => {
+    setupStores('admin', 'app-1')
+    Object.defineProperty(URL, 'createObjectURL', {
+      configurable: true,
+      value: vi.fn(() => 'blob:cards')
+    })
+    Object.defineProperty(URL, 'revokeObjectURL', {
+      configurable: true,
+      value: vi.fn()
+    })
+    const createObjectURL = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:cards')
+    const revokeObjectURL = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined)
+    mockedApiGet.mockImplementation((url: string) => {
+      if (url === '/license/cards/export') {
+        return Promise.resolve({ data: { codes: ['HEXLM-AAAA-BBBB-CCCC', 'HEXLM-DDDD-EEEE-FFFF'] } })
+      }
+      return Promise.resolve({ data: { items: cards, total: cards.length } })
+    })
+    const wrapper = await mountCardList()
+
+    headerButtonByText('导出').click()
+    await flushPromises()
+
+    expect(mockedApiGet).toHaveBeenCalledWith('/license/cards/export', {
+      params: {
+        app_id: 'app-1'
+      }
+    })
+    expect(createObjectURL).toHaveBeenCalled()
+    expect(revokeObjectURL).toHaveBeenCalledWith('blob:cards')
+    expect(toast.success).toHaveBeenCalledWith('已导出 2 条卡密数据')
+    expect(wrapper.text()).toContain('HEXLM-****-****-CCCC')
+  })
+
+  it('shows export error when backend export fails', async () => {
+    setupStores('admin', 'app-1')
+    const createObjectURL = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:cards')
+    mockedApiGet.mockImplementation((url: string) => {
+      if (url === '/license/cards/export') {
+        return Promise.reject({ response: { data: { message: '卡密导出失败' } } })
+      }
+      return Promise.resolve({ data: { items: cards, total: cards.length } })
+    })
+    await mountCardList()
+
+    headerButtonByText('导出').click()
+    await flushPromises()
+
+    expect(mockedApiGet).toHaveBeenCalledWith('/license/cards/export', {
+      params: {
+        app_id: 'app-1'
+      }
+    })
+    expect(toast.error).toHaveBeenCalledWith('卡密导出失败')
+    expect(createObjectURL).not.toHaveBeenCalled()
+  })
+
+  it('keeps cached cards and shows stale alert when refresh fails', async () => {
+    setupStores('admin', 'app-1')
+    const wrapper = await mountCardList()
+    mockedApiGet.mockRejectedValueOnce({ response: { data: { message: '刷新卡密失败' } } })
+
+    headerButtonByText('刷新').click()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('当前显示的是上次成功加载的卡密列表')
+    expect(wrapper.text()).toContain('HEXLM-****-****-CCCC')
+    expect(toast.error).toHaveBeenCalledWith('刷新卡密失败')
+  })
+})

@@ -1,0 +1,392 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import ActivationLog from './ActivationLog.vue'
+import api from '@/lib/axios'
+import { useAppStore } from '@/stores/app'
+
+const toast = {
+  success: vi.fn(),
+  error: vi.fn(),
+  warning: vi.fn()
+}
+
+vi.mock('@/lib/axios', () => ({
+  default: {
+    get: vi.fn()
+  }
+}))
+
+vi.mock('@/composables/useToast', () => ({
+  useToast: () => toast
+}))
+
+vi.mock('@vueuse/core', async importOriginal => {
+  const actual = await importOriginal<typeof import('@vueuse/core')>()
+  return {
+    ...actual,
+    useDebounceFn: (fn: () => void) => fn
+  }
+})
+
+vi.mock('@/components/ui/dialog', () => ({
+  Dialog: { props: ['open'], template: '<div v-if="open"><slot /></div>' },
+  DialogContent: { template: '<div><slot /></div>' },
+  DialogFooter: { template: '<div><slot /></div>' },
+  DialogHeader: { template: '<div><slot /></div>' },
+  DialogTitle: { template: '<div><slot /></div>' }
+}))
+
+const mockedApiGet = vi.mocked(api.get)
+
+const records = [
+  {
+    log_id: 'act-1',
+    created_at: '2026-05-18T08:30:00Z',
+    app_id: 'app-1',
+    card_id: 'card-1',
+    card_code: 'CARD-001',
+    card_type: 'time',
+    license_user_id: 'license-user-1',
+    username: 'HexUser',
+    time_value: 43200,
+    points_value: 0,
+    before_time: 0,
+    before_points: 10,
+    after_time: 43200,
+    after_points: 10,
+    source: 'client',
+    ip: '127.0.0.1',
+    user_id: 'admin-1'
+  },
+  {
+    log_id: 'act-2',
+    created_at: '2026-05-18T09:00:00Z',
+    app_id: 'app-1',
+    card_id: 'card-2',
+    card_code: 'CARD-002',
+    card_type: 'points',
+    license_user_id: 'license-user-2',
+    username: 'PointUser',
+    time_value: 0,
+    points_value: 100,
+    before_time: 60,
+    before_points: 0,
+    after_time: 60,
+    after_points: 100,
+    source: 'shop',
+    ip: '10.0.0.2',
+    user_id: 'admin-2'
+  }
+]
+
+const stats = {
+  total: 2,
+  total_time: 43200,
+  total_points: 100,
+  today_count: 2
+}
+
+function setupCurrentApp(currentAppId: string | null = 'app-1') {
+  const appStore = useAppStore()
+  appStore.apps = [
+    { app_id: 'app-1', name: 'Main App', status: 'active' }
+  ]
+  appStore.setCurrentApp(currentAppId)
+}
+
+function mockActivationResponses(items = records, total = 2) {
+  mockedApiGet.mockImplementation((url: string) => {
+    if (url === 'logs/activation') {
+      return Promise.resolve({
+        data: {
+          items: items.map(item => ({ ...item })),
+          total
+        }
+      })
+    }
+
+    if (url === 'logs/activation/stats') {
+      return Promise.resolve({ data: { ...stats } })
+    }
+
+    return Promise.resolve({ data: {} })
+  })
+}
+
+async function mountActivationLog() {
+  const wrapper = mount(ActivationLog, {
+    attachTo: document.body
+  })
+  await flushPromises()
+  await flushPromises()
+  return wrapper
+}
+
+function searchInput(wrapper: ReturnType<typeof mount>) {
+  return wrapper.get<HTMLInputElement>('#activation-search')
+}
+
+function buttonByText(wrapper: ReturnType<typeof mount>, text: string) {
+  const button = wrapper.findAll('button').find(item => item.text().includes(text))
+  if (!button) throw new Error(`Button not found: ${text}`)
+  return button
+}
+
+function teleportedButtonByText(text: string) {
+  const button = Array.from(document.body.querySelectorAll('button')).find(item => item.textContent?.includes(text))
+  if (!button) throw new Error(`Teleported button not found: ${text}`)
+  return button
+}
+
+function recordRow(wrapper: ReturnType<typeof mount>, cardCode: string) {
+  const row = wrapper.findAll('tr').find(item => item.text().includes(cardCode))
+  if (!row) throw new Error(`Activation row not found: ${cardCode}`)
+  return row
+}
+
+describe('ActivationLog', () => {
+  let createObjectURL: ReturnType<typeof vi.fn>
+  let revokeObjectURL: ReturnType<typeof vi.fn>
+  let clickSpy: ReturnType<typeof vi.fn>
+
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-05-18T10:00:00Z'))
+    setActivePinia(createPinia())
+    localStorage.clear()
+    document.body.innerHTML = '<div id="page-header-actions"></div>'
+    vi.clearAllMocks()
+    mockActivationResponses()
+    createObjectURL = vi.fn(() => 'blob:activation-logs')
+    revokeObjectURL = vi.fn()
+    clickSpy = vi.fn()
+    Object.defineProperty(URL, 'createObjectURL', { value: createObjectURL, writable: true })
+    Object.defineProperty(URL, 'revokeObjectURL', { value: revokeObjectURL, writable: true })
+    vi.spyOn(document, 'createElement').mockImplementation((tagName: string) => {
+      const element = document.createElementNS('http://www.w3.org/1999/xhtml', tagName) as HTMLElement
+      if (tagName === 'a') {
+        Object.defineProperty(element, 'click', { value: clickSpy })
+      }
+      return element
+    })
+  })
+
+  afterEach(() => {
+    vi.runOnlyPendingTimers()
+    vi.useRealTimers()
+    document.body.innerHTML = ''
+    vi.restoreAllMocks()
+  })
+
+  it('skips activation requests without current app', async () => {
+    setupCurrentApp(null)
+    const wrapper = await mountActivationLog()
+
+    expect(mockedApiGet).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('暂无数据，请先创建应用')
+    expect(searchInput(wrapper).attributes('disabled')).toBeDefined()
+    expect(teleportedButtonByText('刷新').hasAttribute('disabled')).toBe(true)
+  })
+
+  it('loads activation records and renders rows', async () => {
+    setupCurrentApp()
+    const wrapper = await mountActivationLog()
+
+    expect(mockedApiGet).toHaveBeenCalledWith('logs/activation', {
+      params: {
+        app_id: 'app-1'
+      }
+    })
+    expect(wrapper.text()).toContain('CARD-001')
+    expect(wrapper.text()).toContain('HexUser')
+    expect(wrapper.text()).toContain('ID: license-user-1')
+    expect(wrapper.text()).toContain('time')
+    expect(wrapper.text()).toContain('+43200 分钟')
+    expect(wrapper.text()).toContain('client')
+    expect(wrapper.text()).toContain('CARD-002')
+    expect(wrapper.text()).toContain('PointUser')
+    expect(wrapper.text()).toContain('+100 点数')
+    expect(wrapper.text()).toContain('shop')
+  })
+
+  it('reloads records with keyword and source filters', async () => {
+    setupCurrentApp()
+    const wrapper = await mountActivationLog()
+    mockedApiGet.mockClear()
+
+    await searchInput(wrapper).setValue('CARD')
+    await flushPromises()
+
+    expect(mockedApiGet).toHaveBeenLastCalledWith('logs/activation', {
+      params: {
+        app_id: 'app-1',
+        keyword: 'CARD'
+      }
+    })
+
+    await buttonByText(wrapper, '客户端').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiGet).toHaveBeenLastCalledWith('logs/activation', {
+      params: {
+        app_id: 'app-1',
+        keyword: 'CARD',
+        source: 'client'
+      }
+    })
+  })
+
+  it('refreshes records successfully', async () => {
+    setupCurrentApp()
+    await mountActivationLog()
+    mockedApiGet.mockClear()
+
+    teleportedButtonByText('刷新').click()
+    await flushPromises()
+
+    expect(mockedApiGet).toHaveBeenCalledWith('logs/activation', {
+      params: {
+        app_id: 'app-1'
+      }
+    })
+    expect(toast.success).toHaveBeenCalledWith('激活日志已刷新')
+  })
+
+  it('shows activation detail dialog', async () => {
+    setupCurrentApp()
+    const wrapper = await mountActivationLog()
+
+    await recordRow(wrapper, 'CARD-001').find('button').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('激活详情')
+    expect(wrapper.text()).toContain('CARD-001')
+    expect(wrapper.text()).toContain('HexUser')
+    expect(wrapper.text()).toContain('time')
+    expect(wrapper.text()).toContain('127.0.0.1')
+    expect(wrapper.text()).toContain('时长: +43200 分钟 (0 → 43200)')
+  })
+
+  it('exports records as csv', async () => {
+    setupCurrentApp()
+    await mountActivationLog()
+    mockedApiGet.mockClear()
+
+    teleportedButtonByText('导出').click()
+    await flushPromises()
+
+    expect(mockedApiGet).toHaveBeenCalledWith('logs/activation', {
+      params: {
+        app_id: 'app-1',
+        page_size: 10000
+      }
+    })
+    expect(createObjectURL).toHaveBeenCalledWith(expect.any(Blob))
+    expect(clickSpy).toHaveBeenCalled()
+    expect(revokeObjectURL).toHaveBeenCalledWith('blob:activation-logs')
+    expect(toast.success).toHaveBeenCalledWith('已导出 2 条激活记录')
+  })
+
+  it('shows export error and skips csv download when export request fails', async () => {
+    setupCurrentApp()
+    await mountActivationLog()
+    mockedApiGet.mockImplementation((url: string) => {
+      if (url === 'logs/activation') {
+        return Promise.reject({ response: { data: { message: '导出激活日志失败' } } })
+      }
+      if (url === 'logs/activation/stats') {
+        return Promise.resolve({ data: { ...stats } })
+      }
+      return Promise.resolve({ data: {} })
+    })
+
+    teleportedButtonByText('导出').click()
+    await flushPromises()
+
+    expect(mockedApiGet).toHaveBeenCalledWith('logs/activation', {
+      params: {
+        app_id: 'app-1',
+        page_size: 10000
+      }
+    })
+    expect(toast.error).toHaveBeenCalledWith('导出激活日志失败')
+    expect(createObjectURL).not.toHaveBeenCalled()
+    expect(clickSpy).not.toHaveBeenCalled()
+    expect(revokeObjectURL).not.toHaveBeenCalled()
+  })
+
+  it('shows initial load error and stale data on refresh failure', async () => {
+    setupCurrentApp()
+    mockedApiGet.mockImplementation((url: string) => {
+      if (url === 'logs/activation') {
+        return Promise.reject({ response: { data: { message: '激活日志失败' } } })
+      }
+      if (url === 'logs/activation/stats') {
+        return Promise.resolve({ data: { ...stats } })
+      }
+      return Promise.resolve({ data: {} })
+    })
+
+    const wrapper = await mountActivationLog()
+
+    expect(wrapper.text()).toContain('激活日志暂时不可用')
+    expect(wrapper.text()).toContain('激活日志失败')
+    expect(toast.error).toHaveBeenCalledWith('激活日志失败')
+    wrapper.unmount()
+    document.body.innerHTML = '<div id="page-header-actions"></div>'
+
+    mockActivationResponses()
+    const cachedWrapper = await mountActivationLog()
+    mockedApiGet.mockImplementation((url: string) => {
+      if (url === 'logs/activation') {
+        return Promise.reject({ response: { data: { message: '刷新失败' } } })
+      }
+      if (url === 'logs/activation/stats') {
+        return Promise.resolve({ data: { ...stats } })
+      }
+      return Promise.resolve({ data: {} })
+    })
+
+    teleportedButtonByText('刷新').click()
+    await flushPromises()
+
+    expect(cachedWrapper.text()).toContain('当前显示的是上次成功加载的激活日志')
+    expect(cachedWrapper.text()).toContain('刷新失败')
+    expect(cachedWrapper.text()).toContain('CARD-001')
+  })
+
+  it('reloads activation records when current app changes', async () => {
+    setupCurrentApp()
+    await mountActivationLog()
+    mockedApiGet.mockClear()
+
+    const appStore = useAppStore()
+    appStore.setCurrentApp('app-2')
+    await flushPromises()
+    await flushPromises()
+
+    expect(mockedApiGet).toHaveBeenCalledWith('logs/activation', {
+      params: {
+        app_id: 'app-2'
+      }
+    })
+  })
+
+  it('clears cached activation records and stats when current app is cleared', async () => {
+    setupCurrentApp()
+    const wrapper = await mountActivationLog()
+    expect(wrapper.text()).toContain('CARD-001')
+    mockedApiGet.mockClear()
+
+    const appStore = useAppStore()
+    appStore.setCurrentApp(null)
+    await flushPromises()
+    await flushPromises()
+
+    expect(mockedApiGet).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('暂无数据，请先创建应用')
+    expect(wrapper.text()).not.toContain('CARD-001')
+    expect(teleportedButtonByText('刷新').hasAttribute('disabled')).toBe(true)
+  })
+})

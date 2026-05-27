@@ -1,0 +1,1363 @@
+<script setup lang="ts">
+import { defineAsyncComponent, ref, computed, onMounted, onUnmounted, watch } from 'vue';
+import { useRouter } from 'vue-router';
+import api from '@/lib/axios';
+import { Card, CardContent } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
+import { Label } from '@/components/ui/label';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
+import {
+    Package, AppWindow, Loader2, Plus, Megaphone, ChevronRight,
+    AlertTriangle, ArrowUp, ArrowDown, TrendingUp, Trash2, Settings, Upload, Power,
+    MapPin, Users, BarChart3
+} from 'lucide-vue-next';
+import { cn } from '@/lib/utils';
+import { dialogInputClass, dialogTextareaClass } from '@/lib/dialogFormStyles';
+import { useToast } from '@/composables/useToast';
+import { useSafeTimers, type SafeTimeoutHandle } from '@/composables/useSafeTimers';
+import { useUserStore } from '@/stores/user';
+import { useAppStore } from '@/stores/app';
+import { getErrorMessage } from '@/utils/errors';
+
+const DashboardEChart = defineAsyncComponent(() => import('./components/DashboardEChart.vue'));
+
+interface GeoJsonFeature {
+    properties?: {
+        name?: string;
+    };
+    [key: string]: unknown;
+}
+
+interface GeoJsonData {
+    features?: GeoJsonFeature[];
+    [key: string]: unknown;
+}
+
+const router = useRouter();
+const toast = useToast();
+const userStore = useUserStore();
+const appStore = useAppStore();
+const { setSafeTimeout, clearSafeTimeout } = useSafeTimers();
+
+const isAgent = computed(() => userStore.user?.role === 'agent');
+const apiBase = computed(() => isAgent.value ? '/agent' : '');
+
+interface App {
+    name: string;
+    description: string;
+    version: string;
+    app_id: string;
+    status: 'active' | 'inactive' | 'maintenance';
+    created_at: string;
+    icon?: string;
+    user_count?: number;
+    online_count?: number;
+}
+
+const apps = ref<App[]>([]);
+const loading = ref(false);
+const themeRevision = ref(0);
+let themeObserver: MutationObserver | null = null;
+let componentActive = true;
+let appsRequestSeq = 0;
+let trendsRequestSeq = 0;
+let regionRequestSeq = 0;
+let userStatsRequestSeq = 0;
+
+const isLatestRequest = (requestSeq: number, currentSeq: number) => componentActive && requestSeq === currentSeq;
+
+type EChartsRegisterMap = typeof import('echarts/core')['registerMap'];
+let registerMapLoader: Promise<EChartsRegisterMap> | null = null;
+
+const getRegisterMap = async () => {
+    registerMapLoader ??= Promise.all([
+        import('echarts/core'),
+        import('echarts/lib/component/geo')
+    ]).then(([core]) => {
+        return core.registerMap;
+    });
+    return registerMapLoader;
+};
+
+const fetchApps = async () => {
+    const requestSeq = ++appsRequestSeq;
+    loading.value = true;
+    try {
+        const res = await api.get(`${apiBase.value}/apps`);
+        if (!isLatestRequest(requestSeq, appsRequestSeq)) return;
+        apps.value = res?.data || [];
+    } catch (error) {
+        if (!isLatestRequest(requestSeq, appsRequestSeq)) return;
+        console.error('Failed to fetch apps', error);
+    } finally {
+        if (isLatestRequest(requestSeq, appsRequestSeq)) {
+            loading.value = false;
+        }
+    }
+};
+
+onMounted(() => {
+    fetchApps();
+    if (typeof MutationObserver !== 'undefined') {
+        themeObserver = new MutationObserver(() => {
+            themeRevision.value += 1;
+        });
+        themeObserver.observe(document.documentElement, {
+            attributes: true,
+            attributeFilter: ['class', 'style']
+        });
+    }
+});
+
+onUnmounted(() => {
+    componentActive = false;
+    appsRequestSeq += 1;
+    trendsRequestSeq += 1;
+    regionRequestSeq += 1;
+    userStatsRequestSeq += 1;
+    clearBaseMapRetry();
+    themeObserver?.disconnect();
+    themeObserver = null;
+});
+
+// 时间选择器
+const periods = [
+    { value: '1h', label: '1H' },
+    { value: '6h', label: '6H' },
+    { value: '24h', label: '24H' },
+    { value: '7d', label: '7D' },
+    { value: '30d', label: '30D' }
+] as const;
+
+const PERIOD_STORAGE_KEY = 'dashboard_selected_period';
+const selectedPeriod = ref(localStorage.getItem(PERIOD_STORAGE_KEY) || '24h');
+
+watch(selectedPeriod, (v) => {
+    localStorage.setItem(PERIOD_STORAGE_KEY, v);
+});
+
+// 应用勾选状态
+const STORAGE_KEY = 'dashboard_checked_apps';
+
+const checkedAppIds = ref<Set<string>>(new Set());
+
+const initCheckedApps = () => {
+    try {
+        const saved = localStorage.getItem(STORAGE_KEY);
+        if (saved) {
+            const parsed = JSON.parse(saved) as string[];
+            checkedAppIds.value = new Set(parsed);
+            return;
+        }
+    } catch { /* ignore */ }
+    checkedAppIds.value = new Set(apps.value.map(a => a.app_id));
+};
+
+const saveCheckedApps = () => {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify([...checkedAppIds.value]));
+};
+
+const toggleCheck = (appId: string) => {
+    const s = new Set(checkedAppIds.value);
+    if (s.has(appId)) {
+        s.delete(appId);
+    } else {
+        s.add(appId);
+    }
+    checkedAppIds.value = s;
+    saveCheckedApps();
+};
+
+// 应用状态切换
+const toggleAppStatus = async (app: App) => {
+    const newStatus = app.status === 'active' ? 'inactive' : 'active';
+    const oldStatus = app.status;
+    app.status = newStatus;
+    try {
+        await api.put(`/apps/${app.app_id}/status`, { status: newStatus });
+        if (newStatus === 'active') toast.enabled(`${app.name}已启用`);
+        else toast.disabled(`${app.name}已禁用`);
+    } catch {
+        app.status = oldStatus;
+        toast.error('状态切换失败');
+    }
+};
+
+// 图标上传
+const iconFileInput = ref<HTMLInputElement | null>(null);
+const uploadingIconAppId = ref<string | null>(null);
+
+const triggerIconUpload = (app: App) => {
+    if (!manageMode.value) return;
+    uploadingIconAppId.value = app.app_id;
+    iconFileInput.value?.click();
+};
+
+const handleIconUpload = async (event: Event) => {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+    if (!file || !uploadingIconAppId.value) return;
+
+    const validTypes = ['image/svg+xml', 'image/png', 'image/jpeg'];
+    if (!validTypes.includes(file.type)) {
+        toast.error('仅支持 SVG/PNG/JPG 格式');
+        input.value = '';
+        return;
+    }
+    if (file.size > 512 * 1024) {
+        toast.error('图标文件不能超过 512KB');
+        input.value = '';
+        return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = async () => {
+        const dataUrl = reader.result as string;
+        try {
+            await api.put(`/apps/${uploadingIconAppId.value}`, { icon: dataUrl });
+            const app = apps.value.find(a => a.app_id === uploadingIconAppId.value);
+            if (app) app.icon = dataUrl;
+            toast.success('图标已更新');
+        } catch {
+            toast.error('图标上传失败');
+        }
+        uploadingIconAppId.value = null;
+    };
+    reader.readAsDataURL(file);
+    input.value = '';
+};
+
+watch(() => apps.value, (newApps) => {
+    if (newApps.length > 0 && checkedAppIds.value.size === 0) {
+        const saved = localStorage.getItem(STORAGE_KEY);
+        if (!saved) {
+            checkedAppIds.value = new Set(newApps.map(a => a.app_id));
+            saveCheckedApps();
+        }
+    }
+}, { immediate: true });
+
+watch(() => apps.value, () => {
+    if (apps.value.length > 0) {
+        initCheckedApps();
+    }
+}, { once: true });
+
+// 趋势数据
+interface TrendPoint {
+    time: string;
+    requests: number;
+    users: number;
+    ips: number;
+}
+
+const trendPoints = ref<TrendPoint[]>([]);
+const trendLoading = ref(false);
+const hasTrendPoints = computed(() => trendPoints.value.length > 0);
+
+const checkedAppIdsArray = computed(() => [...checkedAppIds.value].filter(id => apps.value.some(a => a.app_id === id)));
+
+const fetchTrends = async () => {
+    if (checkedAppIdsArray.value.length === 0) {
+        trendsRequestSeq += 1;
+        trendPoints.value = [];
+        trendLoading.value = false;
+        return;
+    }
+    const requestSeq = ++trendsRequestSeq;
+    trendLoading.value = true;
+    try {
+        const res = await api.get(`${apiBase.value}/dashboard/trends`, {
+            params: {
+                app_ids: checkedAppIdsArray.value.join(','),
+                period: selectedPeriod.value
+            }
+        });
+        if (!isLatestRequest(requestSeq, trendsRequestSeq)) return;
+        const pts = res?.data?.points || [];
+        trendPoints.value = pts;
+    } catch (error) {
+        if (!isLatestRequest(requestSeq, trendsRequestSeq)) return;
+        console.error('Failed to fetch trends', error);
+        trendPoints.value = [];
+    } finally {
+        if (isLatestRequest(requestSeq, trendsRequestSeq)) {
+            trendLoading.value = false;
+        }
+    }
+};
+
+let trendDebounceTimer: SafeTimeoutHandle | null = null;
+
+const debouncedFetchTrends = () => {
+    clearSafeTimeout(trendDebounceTimer);
+    trendDebounceTimer = setSafeTimeout(fetchTrends, 200);
+};
+
+watch([selectedPeriod, checkedAppIdsArray], debouncedFetchTrends, { immediate: true });
+
+// ECharts 配置
+const formatTimeLabel = (time: string) => {
+    const d = new Date(time);
+    if (selectedPeriod.value === '7d' || selectedPeriod.value === '30d') {
+        return `${(d.getMonth() + 1).toString().padStart(2, '0')}-${d.getDate().toString().padStart(2, '0')}`;
+    }
+    return `${d.getHours().toString().padStart(2, '0')}:${d.getMinutes().toString().padStart(2, '0')}`;
+};
+
+const chartOption = computed(() => ({
+    tooltip: {
+        trigger: 'axis',
+        backgroundColor: 'hsl(var(--popover))',
+        borderColor: 'hsl(var(--border))',
+        textStyle: { color: 'hsl(var(--popover-foreground))', fontSize: 12 }
+    },
+    legend: {
+        data: ['请求次数', '请求人数', '请求IP'],
+        bottom: 0,
+        textStyle: { color: 'hsl(var(--muted-foreground))', fontSize: 12 },
+        icon: 'roundRect',
+        itemWidth: 12,
+        itemHeight: 3
+    },
+    grid: { left: 10, right: 16, top: 10, bottom: 36, containLabel: true },
+    xAxis: {
+        type: 'category',
+        data: trendPoints.value.map(p => formatTimeLabel(p.time)),
+        boundaryGap: false,
+        axisLine: { lineStyle: { color: 'hsl(var(--border))' } },
+        axisLabel: { color: 'hsl(var(--muted-foreground))', fontSize: 10 },
+        axisTick: { show: false }
+    },
+    yAxis: {
+        type: 'value',
+        splitLine: { lineStyle: { color: 'hsl(var(--border))', type: 'dashed' } },
+        axisLabel: { color: 'hsl(var(--muted-foreground))', fontSize: 10 }
+    },
+    series: [
+        {
+            name: '请求次数',
+            type: 'line',
+            data: trendPoints.value.map(p => p.requests),
+            smooth: true,
+            showSymbol: false,
+            lineStyle: { width: 2, color: '#3b82f6' },
+            itemStyle: { color: '#3b82f6' },
+            areaStyle: { color: 'rgba(59, 130, 246, 0.08)' }
+        },
+        {
+            name: '请求人数',
+            type: 'line',
+            data: trendPoints.value.map(p => p.users),
+            smooth: true,
+            showSymbol: false,
+            lineStyle: { width: 2, color: '#22c55e' },
+            itemStyle: { color: '#22c55e' },
+            areaStyle: { color: 'rgba(34, 197, 94, 0.08)' }
+        },
+        {
+            name: '请求IP',
+            type: 'line',
+            data: trendPoints.value.map(p => p.ips),
+            smooth: true,
+            showSymbol: false,
+            lineStyle: { width: 2, color: '#f97316' },
+            itemStyle: { color: '#f97316' },
+            areaStyle: { color: 'rgba(249, 115, 22, 0.08)' }
+        }
+    ]
+}));
+
+// === 三卡片数据 ===
+
+interface RegionItem {
+    name: string;
+    count: number;
+    percent: number;
+}
+
+interface RegionDistribution {
+    regions: RegionItem[];
+    total: number;
+}
+
+interface UserStats {
+    total_users: number;
+    active_users: number;
+    new_users: number;
+    online_users: number;
+}
+
+const regionScope = ref<'domestic' | 'international'>('domestic');
+const regionData = ref<RegionDistribution>({ regions: [], total: 0 });
+const regionLoading = ref(false);
+
+const userStats = ref<UserStats>({ total_users: 0, active_users: 0, new_users: 0, online_users: 0 });
+const userStatsLoading = ref(false);
+
+const fetchRegionDistribution = async () => {
+    if (checkedAppIdsArray.value.length === 0) {
+        regionRequestSeq += 1;
+        regionData.value = { regions: [], total: 0 };
+        regionLoading.value = false;
+        return;
+    }
+    const requestSeq = ++regionRequestSeq;
+    regionLoading.value = true;
+    try {
+        const res = await api.get(`${apiBase.value}/dashboard/region-distribution`, {
+            params: {
+                app_ids: checkedAppIdsArray.value.join(','),
+                period: selectedPeriod.value,
+                scope: regionScope.value
+            }
+        });
+        if (!isLatestRequest(requestSeq, regionRequestSeq)) return;
+        const rd = res?.data?.regions ? res.data : { regions: [], total: 0 };
+        regionData.value = rd;
+        loadCurrentMapWhenNeeded();
+    } catch {
+        if (!isLatestRequest(requestSeq, regionRequestSeq)) return;
+        regionData.value = { regions: [], total: 0 };
+    } finally {
+        if (isLatestRequest(requestSeq, regionRequestSeq)) {
+            regionLoading.value = false;
+        }
+    }
+};
+
+const fetchUserStats = async () => {
+    if (checkedAppIdsArray.value.length === 0) {
+        userStatsRequestSeq += 1;
+        userStats.value = { total_users: 0, active_users: 0, new_users: 0, online_users: 0 };
+        userStatsLoading.value = false;
+        return;
+    }
+    const requestSeq = ++userStatsRequestSeq;
+    userStatsLoading.value = true;
+    try {
+        const res = await api.get(`${apiBase.value}/dashboard/user-stats`, {
+            params: {
+                app_ids: checkedAppIdsArray.value.join(','),
+                period: selectedPeriod.value
+            }
+        });
+        if (!isLatestRequest(requestSeq, userStatsRequestSeq)) return;
+        const d = res?.data;
+        const us = {
+            total_users: d?.total_users ?? 0,
+            active_users: d?.active_users ?? 0,
+            new_users: d?.new_users ?? 0,
+            online_users: d?.online_users ?? 0
+        };
+        userStats.value = us;
+    } catch {
+        if (!isLatestRequest(requestSeq, userStatsRequestSeq)) return;
+        userStats.value = { total_users: 0, active_users: 0, new_users: 0, online_users: 0 };
+    } finally {
+        if (isLatestRequest(requestSeq, userStatsRequestSeq)) {
+            userStatsLoading.value = false;
+        }
+    }
+};
+
+type SessionMonitorStatus = 'online' | 'offline';
+
+const openSessionMonitor = (status: SessionMonitorStatus) => {
+    const selectedIds = checkedAppIdsArray.value;
+    const firstSelectedId = selectedIds[0];
+    if (firstSelectedId && (!appStore.currentAppId || !selectedIds.includes(appStore.currentAppId))) {
+        appStore.setCurrentApp(firstSelectedId);
+    }
+    router.push({ path: '/license/monitor', query: { status } });
+};
+
+let cardsDebounceTimer: SafeTimeoutHandle | null = null;
+
+const debouncedFetchCards = () => {
+    clearSafeTimeout(cardsDebounceTimer);
+    cardsDebounceTimer = setSafeTimeout(() => {
+        fetchRegionDistribution();
+        fetchUserStats();
+    }, 250);
+};
+
+watch([selectedPeriod, checkedAppIdsArray], debouncedFetchCards, { immediate: true });
+watch(regionScope, () => {
+    selectedProvince.value = null;
+    fetchRegionDistribution();
+    loadCurrentMapWhenNeeded();
+});
+
+// === 地图 ===
+const DATAV_BASE = 'https://geo.datav.aliyun.com/areas_v3/bound';
+const registeredMapNames = new Set<string>();
+const provinceCityNameCache = new Map<string, string[]>();
+const mapLoading = ref(false);
+const mapReady = ref(false);
+const selectedProvince = ref<string | null>(null);
+let chinaMapLoadPromise: Promise<boolean> | null = null;
+const BASE_MAP_RETRY_DELAY_MS = 1000;
+const BASE_MAP_MAX_RETRIES = 3;
+let baseMapRetryTimer: SafeTimeoutHandle | null = null;
+let baseMapRetryKey = '';
+let baseMapRetryAttempts = 0;
+
+const provinceAdcodes: Record<string, number> = {
+    '北京市': 110000, '天津市': 120000, '河北省': 130000, '山西省': 140000,
+    '内蒙古自治区': 150000, '辽宁省': 210000, '吉林省': 220000, '黑龙江省': 230000,
+    '上海市': 310000, '江苏省': 320000, '浙江省': 330000, '安徽省': 340000,
+    '福建省': 350000, '江西省': 360000, '山东省': 370000, '河南省': 410000,
+    '湖北省': 420000, '湖南省': 430000, '广东省': 440000, '广西壮族自治区': 450000,
+    '海南省': 460000, '重庆市': 500000, '四川省': 510000, '贵州省': 520000,
+    '云南省': 530000, '西藏自治区': 540000, '陕西省': 610000, '甘肃省': 620000,
+    '青海省': 630000, '宁夏回族自治区': 640000, '新疆维吾尔自治区': 650000,
+    '台湾省': 710000, '香港特别行政区': 810000, '澳门特别行政区': 820000,
+};
+
+const fetchGeoJSON = async (url: string, retries = 2): Promise<GeoJsonData | null> => {
+    for (let i = 0; i <= retries; i++) {
+        try {
+            const res = await fetch(url);
+            if (res.status === 404) return null;
+            if (!res.ok) { if (i < retries) { await new Promise(r => setTimeout(r, 500)); continue; } return null; }
+            return await res.json() as GeoJsonData;
+        } catch {
+            if (i < retries) { await new Promise(r => setTimeout(r, 500)); continue; }
+            return null;
+        }
+    }
+    return null;
+};
+
+const featureNames = (data: GeoJsonData): string[] =>
+    (data.features || [])
+        .map(f => f.properties?.name)
+        .filter((name: string | undefined): name is string => !!name);
+
+const loadMap = async (name: string, adcode: number, full = false) => {
+    if (registeredMapNames.has(name)) return true;
+    const suffix = full ? '_full' : '';
+    const data = await fetchGeoJSON(`${DATAV_BASE}/${adcode}${suffix}.json`);
+    if (!data) return false;
+    const registerMap = await getRegisterMap();
+    registerMap(name, data as unknown as Parameters<EChartsRegisterMap>[1]);
+    registeredMapNames.add(name);
+    if (name.startsWith('province_')) {
+        const cities = featureNames(data);
+        if (cities.length > 0) {
+            provinceCityNameCache.set(name, cities);
+        }
+    }
+    return true;
+};
+
+const WORLD_MAP_CDN = 'https://cdn.jsdelivr.net/npm/echarts@6.1.0/map/json/world.json';
+const worldMapReady = ref(false);
+
+const cnToEnCountry: Record<string, string> = {
+    '中国': 'China', '美国': 'United States', '日本': 'Japan', '韩国': 'Korea',
+    '朝鲜': 'Dem. Rep. Korea', '新加坡': 'Singapore', '德国': 'Germany', '英国': 'United Kingdom',
+    '加拿大': 'Canada', '澳大利亚': 'Australia', '法国': 'France', '俄罗斯': 'Russia',
+    '巴西': 'Brazil', '印度': 'India', '泰国': 'Thailand', '越南': 'Vietnam',
+    '马来西亚': 'Malaysia', '印度尼西亚': 'Indonesia', '菲律宾': 'Philippines',
+    '荷兰': 'Netherlands', '瑞典': 'Sweden', '瑞士': 'Switzerland', '意大利': 'Italy',
+    '西班牙': 'Spain', '墨西哥': 'Mexico', '阿根廷': 'Argentina', '智利': 'Chile',
+    '哥伦比亚': 'Colombia', '秘鲁': 'Peru', '委内瑞拉': 'Venezuela', '古巴': 'Cuba',
+    '南非': 'South Africa', '埃及': 'Egypt', '尼日利亚': 'Nigeria', '肯尼亚': 'Kenya',
+    '摩洛哥': 'Morocco', '阿尔及利亚': 'Algeria', '埃塞俄比亚': 'Ethiopia',
+    '坦桑尼亚': 'Tanzania', '土耳其': 'Turkey', '伊朗': 'Iran', '伊拉克': 'Iraq',
+    '沙特阿拉伯': 'Saudi Arabia', '阿联酋': 'United Arab Emirates', '以色列': 'Israel',
+    '巴基斯坦': 'Pakistan', '孟加拉国': 'Bangladesh', '斯里兰卡': 'Sri Lanka',
+    '缅甸': 'Myanmar', '柬埔寨': 'Cambodia', '老挝': 'Lao PDR', '蒙古': 'Mongolia',
+    '尼泊尔': 'Nepal', '阿富汗': 'Afghanistan', '波兰': 'Poland', '乌克兰': 'Ukraine',
+    '罗马尼亚': 'Romania', '捷克': 'Czech Rep.', '匈牙利': 'Hungary', '奥地利': 'Austria',
+    '比利时': 'Belgium', '丹麦': 'Denmark', '芬兰': 'Finland', '挪威': 'Norway',
+    '爱尔兰': 'Ireland', '葡萄牙': 'Portugal', '希腊': 'Greece', '保加利亚': 'Bulgaria',
+    '塞尔维亚': 'Serbia', '克罗地亚': 'Croatia', '斯洛伐克': 'Slovakia',
+    '斯洛文尼亚': 'Slovenia', '白俄罗斯': 'Belarus', '立陶宛': 'Lithuania',
+    '拉脱维亚': 'Latvia', '爱沙尼亚': 'Estonia', '冰岛': 'Iceland', '卢森堡': 'Luxembourg',
+    '新西兰': 'New Zealand', '巴布亚新几内亚': 'Papua New Guinea',
+    '哈萨克斯坦': 'Kazakhstan', '乌兹别克斯坦': 'Uzbekistan', '吉尔吉斯斯坦': 'Kyrgyzstan',
+    '塔吉克斯坦': 'Tajikistan', '土库曼斯坦': 'Turkmenistan',
+    '格鲁吉亚': 'Georgia', '亚美尼亚': 'Armenia', '阿塞拜疆': 'Azerbaijan',
+    '约旦': 'Jordan', '黎巴嫩': 'Lebanon', '叙利亚': 'Syria', '也门': 'Yemen',
+    '阿曼': 'Oman', '卡塔尔': 'Qatar', '科威特': 'Kuwait', '巴林': 'Bahrain',
+    '利比亚': 'Libya', '突尼斯': 'Tunisia', '苏丹': 'Sudan', '南苏丹': 'S. Sudan',
+    '刚果(金)': 'Dem. Rep. Congo', '刚果(布)': 'Congo',
+    '安哥拉': 'Angola', '莫桑比克': 'Mozambique', '加纳': 'Ghana', '喀麦隆': 'Cameroon',
+    '乌干达': 'Uganda', '马达加斯加': 'Madagascar', '塞内加尔': 'Senegal',
+    '阿尔巴尼亚': 'Albania', '波黑': 'Bosnia and Herz.', '黑山': 'Montenegro',
+    '北马其顿': 'Macedonia', '摩尔多瓦': 'Moldova', '塞浦路斯': 'Cyprus',
+    '马耳他': 'Malta', '列支敦士登': 'Liechtenstein', '安道尔': 'Andorra',
+    '巴哈马': 'Bahamas', '巴巴多斯': 'Barbados', '牙买加': 'Jamaica',
+    '特立尼达和多巴哥': 'Trinidad and Tobago', '多米尼加': 'Dominican Rep.',
+    '哥斯达黎加': 'Costa Rica', '巴拿马': 'Panama', '危地马拉': 'Guatemala',
+    '洪都拉斯': 'Honduras', '萨尔瓦多': 'El Salvador', '尼加拉瓜': 'Nicaragua',
+    '伯利兹': 'Belize', '海地': 'Haiti', '圭亚那': 'Guyana', '苏里南': 'Suriname',
+    '厄瓜多尔': 'Ecuador', '玻利维亚': 'Bolivia', '巴拉圭': 'Paraguay', '乌拉圭': 'Uruguay',
+    '不丹': 'Bhutan', '文莱': 'Brunei', '东帝汶': 'Timor-Leste', '斐济': 'Fiji',
+    '所罗门群岛': 'Solomon Is.', '瓦努阿图': 'Vanuatu', '萨摩亚': 'Samoa', '汤加': 'Tonga',
+    '博茨瓦纳': 'Botswana', '纳米比亚': 'Namibia', '津巴布韦': 'Zimbabwe',
+    '赞比亚': 'Zambia', '马拉维': 'Malawi', '卢旺达': 'Rwanda', '布隆迪': 'Burundi',
+    '索马里': 'Somalia', '厄立特里亚': 'Eritrea', '吉布提': 'Djibouti',
+    '毛里塔尼亚': 'Mauritania', '马里': 'Mali', '尼日尔': 'Niger', '乍得': 'Chad',
+    '布基纳法索': 'Burkina Faso', '几内亚': 'Guinea', '几内亚比绍': 'Guinea-Bissau',
+    '塞拉利昂': 'Sierra Leone', '利比里亚': 'Liberia', '多哥': 'Togo', '贝宁': 'Benin',
+    '加蓬': 'Gabon', '赤道几内亚': 'Eq. Guinea', '中非': 'Central African Rep.',
+    '科特迪瓦': "Côte d'Ivoire", '冈比亚': 'Gambia', '莱索托': 'Lesotho',
+    '斯威士兰': 'Swaziland', '毛里求斯': 'Mauritius', '佛得角': 'Cape Verde',
+    '塞舌尔': 'Seychelles', '科摩罗': 'Comoros',
+    '巴勒斯坦': 'Palestine', '格陵兰': 'Greenland', '波多黎各': 'Puerto Rico',
+    '新喀里多尼亚': 'New Caledonia', '西撒哈拉': 'W. Sahara',
+};
+
+const enToCnCountry: Record<string, string> = Object.fromEntries(
+    Object.entries(cnToEnCountry).map(([cn, en]) => [en, cn])
+);
+
+const loadWorldMap = async () => {
+    if (registeredMapNames.has('world')) {
+        worldMapReady.value = true;
+        return true;
+    }
+    mapLoading.value = true;
+    try {
+        const data = await fetchGeoJSON(WORLD_MAP_CDN);
+        if (!data) return false;
+        const registerMap = await getRegisterMap();
+        registerMap('world', data as unknown as Parameters<EChartsRegisterMap>[1]);
+        registeredMapNames.add('world');
+        worldMapReady.value = true;
+        return true;
+    } catch {
+        return false;
+    } finally {
+        mapLoading.value = false;
+    }
+};
+
+const resolveHSL = (cssVar: string, fallback: string): string => {
+    try {
+        const val = getComputedStyle(document.documentElement).getPropertyValue(cssVar).trim();
+        if (!val) return fallback;
+        const parts = val.split(/\s+/);
+        return parts.length >= 3 ? `hsl(${parts[0]}, ${parts[1]}, ${parts[2]})` : fallback;
+    } catch { return fallback; }
+};
+
+const currentMapName = computed(() => {
+    if (regionScope.value === 'international') return 'world';
+    return selectedProvince.value || 'china';
+});
+
+const mapChartOption = computed(() => {
+    themeRevision.value;
+    const regions = displayRegions.value;
+    const regionMap = new Map<string, number>();
+    for (const r of regions) {
+        regionMap.set(r.name, r.count);
+    }
+    const maxVal = Math.max(...regions.map(r => r.count), 1);
+
+    return {
+        tooltip: {
+            trigger: 'item',
+            backgroundColor: resolveHSL('--popover', '#ffffff'),
+            borderColor: resolveHSL('--border', '#cbd5e1'),
+            textStyle: { color: resolveHSL('--popover-foreground', '#0f172a'), fontSize: 12 },
+            formatter: (p: { name: string; value?: number }) =>
+                `${p.name}: ${(p.value || 0).toLocaleString()}`
+        },
+        visualMap: {
+            min: 0,
+            max: maxVal,
+            left: 4,
+            bottom: 4,
+            text: ['高', '低'],
+            textStyle: { color: resolveHSL('--muted-foreground', '#64748b'), fontSize: 9 },
+            inRange: { color: [resolveHSL('--muted', '#e2e8f0'), resolveHSL('--primary', '#3b82f6')] },
+            itemWidth: 8,
+            itemHeight: 50,
+            show: !selectedProvince.value
+        },
+        series: [{
+            type: 'map',
+            map: currentMapName.value,
+            roam: false,
+            ...(regionScope.value === 'domestic' && !selectedProvince.value ? { zoom: 1.6, center: [105, 36] } : {}),
+            ...(regionScope.value === 'international' ? { nameMap: enToCnCountry } : {}),
+            label: { show: false },
+            emphasis: {
+                label: { show: true, fontSize: 10, color: '#fff' },
+                itemStyle: { areaColor: resolveHSL('--primary', '#60a5fa') }
+            },
+            itemStyle: {
+                borderColor: resolveHSL('--border', '#cbd5e1'),
+                borderWidth: 0.5,
+                areaColor: resolveHSL('--muted', '#e2e8f0')
+            },
+            select: { disabled: true },
+            data: displayRegions.value.map(r => ({
+                name: regionScope.value === 'international' ? (cnToEnCountry[r.name] || r.name) : r.name,
+                value: r.count
+            }))
+        }]
+    };
+});
+
+const provinceCityRegions = computed(() => {
+    if (!selectedProvince.value) return null;
+    const cities = provinceCityNameCache.get(selectedProvince.value);
+    if (!cities || cities.length === 0) return null;
+    return cities.map(name => ({ name, count: 0, percent: 0 }));
+});
+
+const displayRegions = computed(() => {
+    if (selectedProvince.value && provinceCityRegions.value) return provinceCityRegions.value;
+    return regionData.value.regions || [];
+});
+
+const handleRegionClick = async (name: string) => {
+    if (regionScope.value === 'international') return;
+    if (selectedProvince.value) return;
+    const adcode = provinceAdcodes[name];
+    if (!adcode) return;
+    const mapName = `province_${adcode}`;
+    mapLoading.value = true;
+    try {
+        const loaded = await loadMap(mapName, adcode, true) || await loadMap(mapName, adcode, false);
+        if (loaded) selectedProvince.value = mapName;
+    } finally {
+        mapLoading.value = false;
+    }
+};
+
+const handleMapClick = async (params: { seriesType?: string; name?: string }) => {
+    if (params.seriesType !== 'map' || !params.name) return;
+    if (regionScope.value === 'international') return;
+    if (selectedProvince.value) return;
+
+    const adcode = provinceAdcodes[params.name];
+    if (!adcode) return;
+
+    const mapName = `province_${adcode}`;
+    mapLoading.value = true;
+    try {
+        const loaded = await loadMap(mapName, adcode, true) || await loadMap(mapName, adcode, false);
+        if (loaded) {
+            selectedProvince.value = mapName;
+        }
+    } finally {
+        mapLoading.value = false;
+    }
+};
+
+const initChinaMap = async () => {
+    if (registeredMapNames.has('china')) { mapReady.value = true; return; }
+    if (chinaMapLoadPromise) return chinaMapLoadPromise;
+    mapLoading.value = true;
+    chinaMapLoadPromise = (async () => {
+        const data = await fetchGeoJSON(`${DATAV_BASE}/100000_full.json`);
+        if (!data) { mapReady.value = false; return false; }
+        if (data.features) {
+            data.features = data.features.filter(f =>
+                f.properties?.name !== '南海诸岛'
+            );
+        }
+        const registerMap = await getRegisterMap();
+        registerMap('china', data as unknown as Parameters<EChartsRegisterMap>[1]);
+        registeredMapNames.add('china');
+        mapReady.value = true;
+        return true;
+    })();
+    try {
+        return await chinaMapLoadPromise;
+    } catch {
+        mapReady.value = false;
+        return false;
+    } finally {
+        chinaMapLoadPromise = null;
+        mapLoading.value = false;
+    }
+};
+
+const shouldLoadBaseMap = computed(() => checkedAppIdsArray.value.length > 0);
+
+function currentBaseMapKey() {
+    return regionScope.value === 'international' ? 'world' : 'china';
+}
+
+function currentBaseMapReady() {
+    return regionScope.value === 'international' ? worldMapReady.value : mapReady.value;
+}
+
+function clearBaseMapRetry() {
+    clearSafeTimeout(baseMapRetryTimer);
+    baseMapRetryTimer = null;
+}
+
+function scheduleBaseMapRetry(key: string) {
+    if (!componentActive || !shouldLoadBaseMap.value || currentBaseMapKey() !== key || currentBaseMapReady()) return;
+    if (baseMapRetryKey !== key) {
+        baseMapRetryKey = key;
+        baseMapRetryAttempts = 0;
+    }
+    if (baseMapRetryAttempts >= BASE_MAP_MAX_RETRIES) return;
+
+    baseMapRetryAttempts += 1;
+    clearBaseMapRetry();
+    baseMapRetryTimer = setSafeTimeout(() => {
+        baseMapRetryTimer = null;
+        if (!componentActive || !shouldLoadBaseMap.value || currentBaseMapKey() !== key || currentBaseMapReady()) return;
+        void loadCurrentMapWhenNeeded();
+    }, BASE_MAP_RETRY_DELAY_MS * baseMapRetryAttempts);
+}
+
+async function loadCurrentMapWhenNeeded() {
+    clearBaseMapRetry();
+    if (!shouldLoadBaseMap.value) return;
+    const key = currentBaseMapKey();
+    const loaded = regionScope.value === 'international'
+        ? await loadWorldMap()
+        : await initChinaMap();
+    if (loaded) {
+        baseMapRetryKey = key;
+        baseMapRetryAttempts = 0;
+        return;
+    }
+    scheduleBaseMapRetry(key);
+}
+
+watch([shouldLoadBaseMap, regionScope], loadCurrentMapWhenNeeded, { immediate: true });
+
+// 排序
+const moveApp = async (index: number, direction: 'up' | 'down') => {
+    const targetIndex = direction === 'up' ? index - 1 : index + 1;
+    if (targetIndex < 0 || targetIndex >= apps.value.length) return;
+
+    const newApps = [...apps.value];
+    const temp = newApps[index]!;
+    newApps[index] = newApps[targetIndex]!;
+    newApps[targetIndex] = temp;
+    apps.value = newApps;
+
+    try {
+        const orders = newApps.map((app, idx) => ({ id: app.app_id, sort_order: idx }));
+        await api.post('apps/sort', { orders });
+        toast.success('排序已保存');
+    } catch {
+        toast.error('保存排序失败');
+        await fetchApps();
+    }
+};
+
+// 创建应用
+const isCreateDialogOpen = ref(false);
+const creating = ref(false);
+const createSuccess = ref(false);
+const newAppForm = ref({ name: '', description: '' });
+const nameInputShake = ref(false);
+
+const handleCreateApp = async () => {
+    if (!newAppForm.value.name.trim()) {
+        nameInputShake.value = true;
+        setSafeTimeout(() => nameInputShake.value = false, 500);
+        return;
+    }
+    creating.value = true;
+    try {
+        await api.post('apps', newAppForm.value);
+        createSuccess.value = true;
+        setSafeTimeout(() => {
+            isCreateDialogOpen.value = false;
+            setSafeTimeout(() => {
+                createSuccess.value = false;
+                newAppForm.value = { name: '', description: '' };
+            }, 300);
+        }, 600);
+        toast.success('应用创建成功');
+        await fetchApps();
+        await appStore.refreshApps();
+    } catch (error: unknown) {
+        toast.error(getErrorMessage(error, '创建失败'));
+    } finally {
+        creating.value = false;
+    }
+};
+
+// 删除应用
+const manageMode = ref(false);
+const isDeleteDialogOpen = ref(false);
+const deleting = ref(false);
+const appToDelete = ref<App | null>(null);
+const deleteConfirmInput = ref('');
+
+const confirmDeleteApp = (app: App) => {
+    appToDelete.value = app;
+    deleteConfirmInput.value = '';
+    isDeleteDialogOpen.value = true;
+};
+
+const handleDeleteApp = async () => {
+    if (!appToDelete.value || deleteConfirmInput.value !== appToDelete.value.name) return;
+    deleting.value = true;
+    try {
+        await api.delete(`/apps/${appToDelete.value.app_id}`);
+        const deletedAppId = appToDelete.value.app_id;
+        apps.value = apps.value.filter(a => a.app_id !== deletedAppId);
+        appStore.removeApp(deletedAppId);
+        const s = new Set(checkedAppIds.value);
+        s.delete(deletedAppId);
+        checkedAppIds.value = s;
+        saveCheckedApps();
+        toast.deleted('应用已删除');
+        isDeleteDialogOpen.value = false;
+        appToDelete.value = null;
+        deleteConfirmInput.value = '';
+    } catch (error: unknown) {
+        toast.error(getErrorMessage(error, '删除失败'));
+    } finally {
+        deleting.value = false;
+    }
+};
+</script>
+
+<template>
+    <div class="flex-1 overflow-hidden flex flex-col p-4 animate-in fade-in duration-300">
+        <!-- 加载状态 -->
+        <div v-if="loading" class="flex items-center justify-center py-24">
+            <Loader2 class="w-6 h-6 animate-spin text-muted-foreground" />
+        </div>
+
+        <!-- 空状态 -->
+        <Card v-else-if="apps.length === 0" class="shadow-none border-muted border-dashed">
+            <CardContent class="py-4 text-center">
+                <div class="w-20 h-20 mx-auto mb-6 rounded-full bg-primary/10 flex items-center justify-center">
+                    <AppWindow class="w-10 h-10 text-primary" />
+                </div>
+                <h3 class="text-lg font-bold mb-2">还没有授权应用</h3>
+                <p class="text-sm text-muted-foreground mb-6 max-w-md mx-auto leading-relaxed">
+                    {{ isAgent ? '请联系管理员为您分配应用授权' : '创建您的第一个应用来开始管理授权。应用是管理软件授权、用户和功能的基础单元。' }}
+                </p>
+                <Button v-if="!isAgent" @click="isCreateDialogOpen = true" class="h-10 px-6">
+                    <Plus class="w-4 h-4 mr-2" /> 创建第一个应用
+                </Button>
+            </CardContent>
+        </Card>
+
+        <!-- 两面板布局 -->
+        <div v-else class="flex-1 min-h-0 grid grid-cols-1 xl:grid-cols-10 gap-4">
+            <!-- 左侧：地区分布 + 统计卡片 (70%) -->
+            <div class="xl:col-span-7 min-h-0 flex flex-col gap-4">
+                <!-- 地区分布卡片 -->
+                <Card class="shadow-none border-muted flex-1 min-h-0 flex flex-col">
+                    <CardContent class="p-4 flex-1 min-h-0 flex flex-col">
+                        <div class="flex items-center justify-between mb-3">
+                            <div class="flex items-center gap-2">
+                                <MapPin class="w-4 h-4 text-muted-foreground" />
+                                <span class="text-sm font-bold">地区分布</span>
+                                <button v-if="selectedProvince" @click="selectedProvince = null"
+                                    class="text-xs text-primary hover:underline">← 返回全国</button>
+                            </div>
+                            <div class="flex items-center gap-1 rounded-md bg-muted p-0.5">
+                                <button @click="regionScope = 'domestic'; selectedProvince = null"
+                                    :class="cn(
+                                        'px-2 py-0.5 text-[11px] font-medium rounded transition-all',
+                                        regionScope === 'domestic'
+                                            ? 'bg-primary text-primary-foreground shadow-sm'
+                                            : 'text-muted-foreground hover:text-foreground'
+                                    )">国内</button>
+                                <button @click="regionScope = 'international'; selectedProvince = null"
+                                    :class="cn(
+                                        'px-2 py-0.5 text-[11px] font-medium rounded transition-all',
+                                        regionScope === 'international'
+                                            ? 'bg-primary text-primary-foreground shadow-sm'
+                                            : 'text-muted-foreground hover:text-foreground'
+                                    )">海外</button>
+                            </div>
+                        </div>
+                        <div v-if="regionLoading" class="flex items-center justify-center py-6 text-muted-foreground">
+                            <Loader2 class="w-4 h-4 animate-spin" />
+                        </div>
+                        <div v-else class="flex-1 min-h-0 flex gap-4">
+                            <!-- 左侧：列表 -->
+                            <div class="w-[30%] min-h-0 overflow-y-auto overflow-x-hidden space-y-2">
+                                <div v-if="displayRegions.length === 0" class="h-full flex items-center justify-center text-xs text-muted-foreground">
+                                    暂无数据
+                                </div>
+                                <template v-else>
+                                    <div v-for="(region, idx) in displayRegions" :key="region.name"
+                                    :class="cn('flex items-center gap-2 text-xs', regionScope === 'domestic' && !selectedProvince && 'cursor-pointer hover:bg-muted/50 rounded')"
+                                    @click="handleRegionClick(region.name)">
+                                    <span class="w-4 text-muted-foreground text-right">{{ idx + 1 }}</span>
+                                    <span class="flex-1 truncate">{{ region.name }}</span>
+                                    <span class="text-muted-foreground tabular-nums">{{ region.count }}</span>
+                                    <div class="w-16 h-1.5 rounded-full bg-muted overflow-hidden">
+                                        <div class="h-full rounded-full bg-primary/60" :style="{ width: region.percent + '%' }"></div>
+                                    </div>
+                                    <span class="w-10 text-right text-muted-foreground tabular-nums">{{ region.percent }}%</span>
+                                </div>
+                                </template>
+                            </div>
+                            <!-- 右侧：地图 -->
+                            <div class="w-[70%] h-full min-h-[220px]">
+                                <div v-if="mapLoading" class="h-full flex items-center justify-center">
+                                    <Loader2 class="w-4 h-4 animate-spin text-muted-foreground" />
+                                </div>
+                                <DashboardEChart v-else-if="(mapReady && regionScope === 'domestic') || (worldMapReady && regionScope === 'international')"
+                                    :key="currentMapName"
+                                    :option="mapChartOption"
+                                    :autoresize="true"
+                                    class="h-full w-full"
+                                    @click="handleMapClick" />
+                                <div v-else class="h-full flex items-center justify-center text-xs text-muted-foreground">
+                                    暂无地图
+                                </div>
+                            </div>
+                        </div>
+                    </CardContent>
+                </Card>
+
+                <!-- 用户状态 + 请求趋势（1:2） -->
+                <div class="h-[220px] grid grid-cols-1 md:grid-cols-3 gap-4">
+                    <!-- 用户状态卡片 (1/3) -->
+                    <Card class="shadow-none border-muted min-h-0 flex flex-col">
+                        <CardContent class="p-4 flex-1 min-h-0 flex flex-col">
+                            <div class="flex items-center justify-between mb-3">
+                                <div class="flex items-center gap-2">
+                                    <Users class="w-4 h-4 text-muted-foreground" />
+                                    <span class="text-sm font-bold">用户状态</span>
+                                </div>
+                                <span class="text-xs text-muted-foreground tabular-nums">{{ userStats.total_users.toLocaleString() }} 用户</span>
+                            </div>
+                            <div v-if="userStatsLoading" class="flex-1 flex items-center justify-center text-muted-foreground">
+                                <Loader2 class="w-4 h-4 animate-spin" />
+                            </div>
+                            <div v-else-if="userStats.total_users === 0" class="flex-1 flex items-center justify-center text-xs text-muted-foreground">
+                                暂无数据
+                            </div>
+                            <div v-else class="flex-1 flex flex-col justify-center gap-3">
+                                <!-- 在线/离线 -->
+                                <div class="space-y-1">
+                                    <div class="flex items-center justify-between text-xs">
+                                        <span class="text-muted-foreground">在线 / 离线</span>
+                                        <span class="tabular-nums">
+                                            <button
+                                                type="button"
+                                                class="rounded px-1 text-green-600 transition-colors hover:bg-green-500/10 hover:text-green-700"
+                                                title="查看在线会话"
+                                                @click="openSessionMonitor('online')">
+                                                {{ userStats.online_users.toLocaleString() }}
+                                            </button>
+                                            <span class="text-muted-foreground"> / </span>
+                                            <button
+                                                type="button"
+                                                class="rounded px-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                                                title="查看离线会话"
+                                                @click="openSessionMonitor('offline')">
+                                                {{ (userStats.total_users - userStats.online_users).toLocaleString() }}
+                                            </button>
+                                        </span>
+                                    </div>
+                                    <div class="w-full h-4 rounded-md bg-muted overflow-hidden flex">
+                                        <div class="h-full cursor-pointer bg-green-500 transition-all duration-500"
+                                            :title="`在线: ${userStats.online_users.toLocaleString()}`"
+                                            role="button"
+                                            tabindex="0"
+                                            @click="openSessionMonitor('online')"
+                                            @keydown.enter="openSessionMonitor('online')"
+                                            @keydown.space.prevent="openSessionMonitor('online')"
+                                            :style="{ width: (userStats.online_users / userStats.total_users * 100) + '%' }">
+                                        </div>
+                                        <div class="h-full flex-1 cursor-pointer"
+                                            role="button"
+                                            tabindex="0"
+                                            @click="openSessionMonitor('offline')"
+                                            @keydown.enter="openSessionMonitor('offline')"
+                                            @keydown.space.prevent="openSessionMonitor('offline')"
+                                            :title="`离线: ${(userStats.total_users - userStats.online_users).toLocaleString()}`">
+                                        </div>
+                                    </div>
+                                </div>
+                                <!-- 活跃/不活跃 -->
+                                <div class="space-y-1">
+                                    <div class="flex items-center justify-between text-xs">
+                                        <span class="text-muted-foreground">活跃 / 不活跃</span>
+                                        <span class="tabular-nums">{{ userStats.active_users.toLocaleString() }} / {{ (userStats.total_users - userStats.active_users).toLocaleString() }}</span>
+                                    </div>
+                                    <div class="w-full h-4 rounded-md bg-muted overflow-hidden flex">
+                                        <div class="h-full bg-blue-500 transition-all duration-500"
+                                            :title="`活跃: ${userStats.active_users.toLocaleString()}`"
+                                            :style="{ width: (userStats.active_users / userStats.total_users * 100) + '%' }">
+                                        </div>
+                                        <div class="h-full flex-1"
+                                            :title="`不活跃: ${(userStats.total_users - userStats.active_users).toLocaleString()}`">
+                                        </div>
+                                    </div>
+                                </div>
+                                <!-- 期间注册 -->
+                                <div class="space-y-1">
+                                    <div class="flex items-center justify-between text-xs">
+                                        <span class="text-muted-foreground">期间注册</span>
+                                        <span class="tabular-nums">{{ userStats.new_users.toLocaleString() }} / {{ userStats.total_users.toLocaleString() }}</span>
+                                    </div>
+                                    <div class="w-full h-4 rounded-md bg-muted overflow-hidden flex">
+                                        <div class="h-full bg-orange-500 transition-all duration-500"
+                                            :title="`新注册: ${userStats.new_users.toLocaleString()}`"
+                                            :style="{ width: Math.min(userStats.new_users / userStats.total_users * 100, 100) + '%' }">
+                                        </div>
+                                        <div class="h-full flex-1"
+                                            :title="`存量用户: ${(userStats.total_users - userStats.new_users).toLocaleString()}`">
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </CardContent>
+                    </Card>
+
+                    <!-- 请求趋势卡片 (2/3) -->
+                    <Card class="shadow-none border-muted min-h-0 flex flex-col md:col-span-2">
+                        <CardContent class="p-4 flex-1 min-h-0 flex flex-col">
+                            <div class="flex items-center justify-between mb-3">
+                                <div class="flex items-center gap-2">
+                                    <TrendingUp class="w-4 h-4 text-muted-foreground" />
+                                    <span class="text-sm font-bold">请求趋势</span>
+                                </div>
+                                <div class="flex items-center gap-1 rounded-lg bg-muted p-0.5">
+                                    <button v-for="p in periods" :key="p.value"
+                                        @click="selectedPeriod = p.value"
+                                        :class="cn(
+                                            'px-2 py-0.5 text-xs font-medium rounded-md transition-all',
+                                            selectedPeriod === p.value
+                                                ? 'bg-primary text-primary-foreground shadow-sm'
+                                                : 'text-muted-foreground hover:text-foreground'
+                                        )">
+                                        {{ p.label }}
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div v-if="checkedAppIdsArray.length === 0"
+                                class="flex-1 flex items-center justify-center text-xs text-muted-foreground">
+                                暂无数据
+                            </div>
+                            <div v-else-if="trendLoading"
+                                class="flex-1 flex items-center justify-center">
+                                <Loader2 class="w-5 h-5 animate-spin text-muted-foreground" />
+                            </div>
+                            <div v-else-if="!hasTrendPoints"
+                                class="flex-1 flex items-center justify-center text-xs text-muted-foreground">
+                                暂无数据
+                            </div>
+                            <DashboardEChart v-else
+                                :option="chartOption"
+                                :autoresize="true"
+                                class="flex-1 min-h-0 w-full" />
+                        </CardContent>
+                    </Card>
+                </div>
+            </div>
+
+            <!-- 右侧：应用列表 (30%) -->
+            <Card class="shadow-none border-muted xl:col-span-3 xl:h-full xl:overflow-hidden">
+                <CardContent class="flex h-full flex-col p-4">
+                    <div class="flex items-center justify-between mb-3">
+                        <div class="flex items-center gap-2">
+                            <Package class="w-4 h-4 text-muted-foreground" />
+                            <span class="text-sm font-bold">应用列表</span>
+                        </div>
+                        <Button v-if="!isAgent" variant="ghost" size="sm" class="h-7 px-2 text-xs"
+                            @click="manageMode = !manageMode">
+                            <Settings class="w-3 h-3 mr-1" />
+                            {{ manageMode ? '完成' : '管理' }}
+                        </Button>
+                    </div>
+
+                    <div class="min-h-0 flex-1 space-y-2 overflow-y-auto">
+                        <div v-for="(app, index) in apps" :key="app.app_id"
+                            class="flex h-[50px] items-center gap-3 px-2 rounded-lg transition-colors hover:bg-muted/50">
+                            <!-- 50x50 图标卡片（管理模式下点击上传图标） -->
+                            <div @click="manageMode && triggerIconUpload(app)"
+                                :class="cn(
+                                    'flex-shrink-0 w-[50px] h-[50px] rounded-lg border-2 flex items-center justify-center transition-all overflow-hidden',
+                                    'border-muted bg-background',
+                                    manageMode ? 'cursor-pointer hover:border-dashed hover:border-primary/50' : 'cursor-default',
+                                    app.status !== 'active' && 'opacity-50'
+                                )">
+                                <template v-if="app.icon">
+                                    <img :src="app.icon" :alt="app.name" class="w-full h-full object-cover rounded-md" />
+                                </template>
+                                <template v-else-if="manageMode">
+                                    <Upload class="w-4 h-4 text-muted-foreground" />
+                                </template>
+                                <template v-else>
+                                    <span class="text-lg font-bold text-muted-foreground select-none">{{ app.name.charAt(0) }}</span>
+                                </template>
+                            </div>
+
+                            <!-- 右侧内容区 -->
+                            <div class="flex-1 min-w-0 flex items-center justify-between gap-2">
+                                <div class="min-w-0">
+                                    <span class="text-sm font-medium truncate block leading-5" :title="app.name">{{ app.name }}</span>
+                                    <span class="text-xs text-muted-foreground leading-4">{{ app.version || '-' }}</span>
+                                </div>
+                                <div class="flex shrink-0 items-center justify-end gap-1">
+                                    <template v-if="!manageMode">
+                                    <Button v-if="!isAgent" variant="ghost" size="sm"
+                                        :class="cn('h-7 px-1.5 gap-1 text-[11px] flex-shrink-0', app.status === 'active' ? 'text-green-500 hover:text-green-600' : 'text-muted-foreground hover:text-foreground')"
+                                        :title="app.status === 'active' ? '禁用应用' : '启用应用'"
+                                        @click="toggleAppStatus(app)">
+                                        <Power class="w-3 h-3" />
+                                        {{ app.status === 'active' ? '禁用' : '启用' }}
+                                    </Button>
+                                    <Button variant="ghost" size="sm"
+                                        :class="cn('h-7 px-1.5 gap-1 text-[11px] flex-shrink-0', checkedAppIds.has(app.app_id) ? 'text-primary hover:text-primary' : 'text-muted-foreground hover:text-foreground')"
+                                        :title="checkedAppIds.has(app.app_id) ? '移出统计' : '加入统计'"
+                                        @click="toggleCheck(app.app_id)">
+                                        <BarChart3 class="w-3 h-3" />
+                                        {{ checkedAppIds.has(app.app_id) ? '移出' : '加入' }}
+                                    </Button>
+
+                                    <!-- 配置 -->
+                                    <Button variant="ghost" size="sm" class="h-7 px-1.5 gap-1 text-[11px]"
+                                        title="应用配置"
+                                        @click="router.push('/apps/info?id=' + app.app_id)"
+                                        :disabled="app.status !== 'active'">
+                                        <ChevronRight class="w-3 h-3" />
+                                        配置
+                                    </Button>
+                                    </template>
+
+                                    <template v-else-if="!isAgent">
+                                    <Button variant="ghost" size="sm"
+                                        class="h-7 px-1.5 gap-1 text-[11px] text-destructive hover:text-destructive hover:bg-destructive/10"
+                                        title="删除应用"
+                                        @click="confirmDeleteApp(app)">
+                                        <Trash2 class="w-3 h-3" />
+                                        删除
+                                    </Button>
+                                    <Button variant="ghost" size="sm" class="h-7 px-1.5 gap-1 text-[11px]"
+                                        title="上移"
+                                        :disabled="index === 0"
+                                        @click="moveApp(index, 'up')">
+                                        <ArrowUp class="w-3 h-3" />
+                                        上移
+                                    </Button>
+                                    <Button variant="ghost" size="sm" class="h-7 px-1.5 gap-1 text-[11px]"
+                                        title="下移"
+                                        :disabled="index === apps.length - 1"
+                                        @click="moveApp(index, 'down')">
+                                        <ArrowDown class="w-3 h-3" />
+                                        下移
+                                    </Button>
+                                    <Button variant="ghost" size="sm" class="h-7 px-1.5 gap-1 text-[11px]"
+                                        title="公告管理"
+                                        @click="router.push('/apps/announcement?id=' + app.app_id)"
+                                        :disabled="app.status !== 'active'">
+                                        <Megaphone class="w-3 h-3" />
+                                        公告
+                                    </Button>
+                                    </template>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 隐藏的文件上传 input -->
+                    <input ref="iconFileInput" type="file" accept=".svg,.png,.jpg,.jpeg"
+                        class="hidden" @change="handleIconUpload" />
+
+                    <!-- 添加应用按钮 -->
+                    <Button v-if="!isAgent" size="sm"
+                        class="w-full mt-3 h-8 text-xs"
+                        @click="isCreateDialogOpen = true">
+                        <Plus class="w-3 h-3 mr-1" /> 添加应用
+                    </Button>
+                </CardContent>
+            </Card>
+        </div>
+    </div>
+
+    <!-- 创建应用弹窗 -->
+    <Dialog :open="isCreateDialogOpen" @update:open="v => !createSuccess && (isCreateDialogOpen = v)">
+        <DialogContent :class="cn('max-w-md transition-all duration-300', createSuccess && 'border-green-500 ring-2 ring-green-500/30 success-fade-out')">
+            <DialogHeader>
+                <DialogTitle class="flex items-center">
+                    <Plus class="w-5 h-5 mr-2 text-primary" /> 创建新应用
+                </DialogTitle>
+                <DialogDescription>
+                    填写应用基本信息，AppID 和密钥将在创建后自动生成。
+                </DialogDescription>
+            </DialogHeader>
+            <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
+                <div class="space-y-4">
+                    <div class="space-y-1.5">
+                        <Label class="text-xs font-bold opacity-70 uppercase">应用名称</Label>
+                        <Input v-model="newAppForm.name" placeholder="例如：我的应用"
+                            :class="cn(dialogInputClass, 'h-9', nameInputShake && 'shake-warning border-yellow-500 ring-2 ring-yellow-500/30')" />
+                    </div>
+                    <div class="space-y-1.5">
+                        <Label class="text-xs font-bold opacity-70 uppercase">应用描述 (可选)</Label>
+                        <Textarea v-model="newAppForm.description" :class="dialogTextareaClass" placeholder="简单描述该应用的用途..." rows="3" />
+                    </div>
+                </div>
+                <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary">
+                    应用信息
+                </span>
+            </div>
+            <DialogFooter>
+                <Button variant="outline" @click="isCreateDialogOpen = false" :disabled="createSuccess">取消</Button>
+                <Button @click="handleCreateApp" :disabled="creating || createSuccess">
+                    <Loader2 v-if="creating" class="w-4 h-4 mr-2 animate-spin" />
+                    立即创建
+                </Button>
+            </DialogFooter>
+        </DialogContent>
+    </Dialog>
+
+    <!-- 删除应用确认弹窗 -->
+    <Dialog :open="isDeleteDialogOpen" @update:open="v => isDeleteDialogOpen = v">
+        <DialogContent class="max-w-md border-destructive/30">
+            <DialogHeader>
+                <DialogTitle class="flex items-center gap-2 text-destructive">
+                    <span class="flex h-8 w-8 items-center justify-center rounded-md bg-destructive/10">
+                        <AlertTriangle class="w-4 h-4" />
+                    </span>
+                    删除应用确认
+                </DialogTitle>
+                <DialogDescription class="leading-relaxed">
+                    此操作<span class="font-bold text-destructive">不可逆</span>。这将永久删除应用
+                    <span class="font-bold text-foreground">{{ appToDelete?.name }}</span>
+                    及其所有关联的授权数据、激活码和用户记录。
+                </DialogDescription>
+            </DialogHeader>
+            <div class="relative rounded-lg border border-destructive/20 bg-destructive/5 px-3 pb-3 pt-9 text-sm text-destructive">
+                删除后无法从系统内恢复，请确认已经备份必要数据。
+                <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-destructive/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-destructive">
+                    风险提示
+                </span>
+            </div>
+            <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
+                <Label class="text-xs text-muted-foreground">
+                    请输入 <span class="font-bold select-none">{{ appToDelete?.name }}</span> 以确认
+                </Label>
+                <Input v-model="deleteConfirmInput" placeholder="输入应用名称..." :class="[dialogInputClass, 'mt-2 h-9 focus-visible:ring-destructive']" />
+                <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary">
+                    确认校验
+                </span>
+            </div>
+            <DialogFooter>
+                <Button variant="outline" @click="isDeleteDialogOpen = false">取消</Button>
+                <Button variant="destructive" @click="handleDeleteApp"
+                    :disabled="deleting || deleteConfirmInput !== appToDelete?.name">
+                    <Loader2 v-if="deleting" class="w-4 h-4 mr-2 animate-spin" />
+                    确认删除
+                </Button>
+            </DialogFooter>
+        </DialogContent>
+    </Dialog>
+
+</template>

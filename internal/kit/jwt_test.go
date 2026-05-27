@@ -1,0 +1,295 @@
+package kit
+
+import (
+	"strings"
+	"testing"
+	"time"
+)
+
+// 测试 JWT 相关函数。这些函数依赖包级 SecretKey，且共享内存级
+// 黑名单，所以每个会写入黑名单的用例都使用唯一 token，避免互相干扰。
+
+const testJWTSecret = "test-jwt-secret-must-be-at-least-32-chars-long"
+
+func setupJWTSecret(t *testing.T) {
+	t.Helper()
+	prev := SecretKey
+	SecretKey = []byte(testJWTSecret)
+	t.Cleanup(func() { SecretKey = prev })
+}
+
+func TestValidateSecretKey(t *testing.T) {
+	// ValidateSecretKey 内部读取 config.GetJWTSecret()，配置未加载时
+	// 默认值为 "HexLm-Secret-Key-Change-Me"（22 字符），不达标。
+	if err := ValidateSecretKey(); err == nil {
+		t.Fatalf("expected ValidateSecretKey to fail with default short secret")
+	}
+}
+
+func TestGenerateAndParseAccessToken(t *testing.T) {
+	setupJWTSecret(t)
+
+	tok, err := GenerateToken("user-1", "alice", "admin")
+	if err != nil {
+		t.Fatalf("GenerateToken err: %v", err)
+	}
+	if tok == "" {
+		t.Fatalf("token should not be empty")
+	}
+
+	claims, err := ParseToken(tok)
+	if err != nil {
+		t.Fatalf("ParseToken err: %v", err)
+	}
+	if claims.UserID != "user-1" || claims.Username != "alice" || claims.Role != "admin" {
+		t.Fatalf("claims mismatch: %+v", claims)
+	}
+	if claims.TokenType != "access" {
+		t.Fatalf("expected access token, got %q", claims.TokenType)
+	}
+}
+
+func TestGenerateAndParseRefreshToken(t *testing.T) {
+	setupJWTSecret(t)
+
+	tok, err := GenerateRefreshToken("user-2", "bob", "agent")
+	if err != nil {
+		t.Fatalf("GenerateRefreshToken err: %v", err)
+	}
+	claims, err := ParseToken(tok)
+	if err != nil {
+		t.Fatalf("ParseToken err: %v", err)
+	}
+	if claims.TokenType != "refresh" {
+		t.Fatalf("expected refresh token type, got %q", claims.TokenType)
+	}
+}
+
+func TestGenerateTokenPairBothValid(t *testing.T) {
+	setupJWTSecret(t)
+
+	access, refresh, err := GenerateTokenPair("user-3", "carol", "admin")
+	if err != nil {
+		t.Fatalf("GenerateTokenPair err: %v", err)
+	}
+	if access == refresh || access == "" || refresh == "" {
+		t.Fatalf("invalid token pair: access=%q refresh=%q", access, refresh)
+	}
+	a, err := ParseToken(access)
+	if err != nil {
+		t.Fatalf("parse access err: %v", err)
+	}
+	r, err := ParseToken(refresh)
+	if err != nil {
+		t.Fatalf("parse refresh err: %v", err)
+	}
+	if a.TokenType != "access" || r.TokenType != "refresh" {
+		t.Fatalf("token types wrong: access=%q refresh=%q", a.TokenType, r.TokenType)
+	}
+}
+
+func TestParseTokenRejectsGarbage(t *testing.T) {
+	setupJWTSecret(t)
+	if _, err := ParseToken("not.a.token"); err == nil {
+		t.Fatalf("expected error parsing garbage")
+	}
+	if _, err := ParseToken(""); err == nil {
+		t.Fatalf("expected error parsing empty string")
+	}
+}
+
+func TestRefreshTokenRequiresRefreshType(t *testing.T) {
+	setupJWTSecret(t)
+
+	access, err := GenerateToken("user-4", "dan", "admin")
+	if err != nil {
+		t.Fatalf("GenerateToken err: %v", err)
+	}
+	// 不能用 access token 当 refresh 用
+	if _, err := RefreshToken(access); err == nil {
+		t.Fatalf("RefreshToken should reject access tokens")
+	}
+
+	refresh, err := GenerateRefreshToken("user-4", "dan", "admin")
+	if err != nil {
+		t.Fatalf("GenerateRefreshToken err: %v", err)
+	}
+	newAccess, err := RefreshToken(refresh)
+	if err != nil {
+		t.Fatalf("RefreshToken err: %v", err)
+	}
+	if newAccess == "" {
+		t.Fatalf("expected new access token")
+	}
+}
+
+func TestLogoutBlacklistsAccessAndRefreshTokens(t *testing.T) {
+	setupJWTSecret(t)
+
+	access, refresh, err := GenerateTokenPair("user-5", "eve", "admin")
+	if err != nil {
+		t.Fatalf("GenerateTokenPair err: %v", err)
+	}
+	if IsTokenBlacklisted(access) {
+		t.Fatalf("fresh token should not be blacklisted")
+	}
+	if err := Logout(access, refresh); err != nil {
+		t.Fatalf("Logout err: %v", err)
+	}
+	if !IsTokenBlacklisted(access) {
+		t.Fatalf("access token should be blacklisted after logout")
+	}
+	if !IsTokenBlacklisted(refresh) {
+		t.Fatalf("refresh token should be blacklisted after logout")
+	}
+
+	// 黑名单令牌不应再能解析
+	if _, err := ParseToken(access); err == nil {
+		t.Fatalf("ParseToken should reject blacklisted token")
+	}
+}
+
+func TestRotateRefreshTokenBlacklistsOldAndIssuesNew(t *testing.T) {
+	setupJWTSecret(t)
+
+	_, oldRefresh, err := GenerateTokenPair("user-6", "frank", "admin")
+	if err != nil {
+		t.Fatalf("GenerateTokenPair err: %v", err)
+	}
+	newAccess, newRefresh, err := RotateRefreshToken(oldRefresh)
+	if err != nil {
+		t.Fatalf("RotateRefreshToken err: %v", err)
+	}
+	if newAccess == "" || newRefresh == "" {
+		t.Fatalf("expected non-empty new tokens")
+	}
+	if !IsTokenBlacklisted(oldRefresh) {
+		t.Fatalf("old refresh token should be blacklisted after rotation")
+	}
+}
+
+func TestCleanupExpiredTokens(t *testing.T) {
+	// 直接操作内部黑名单：放一个已过期 token 和一个未过期 token
+	expired := "expired-token-x"
+	live := "live-token-x"
+
+	jwtBlacklist.Lock()
+	jwtBlacklist.tokens[expired] = time.Now().Add(-time.Hour)
+	jwtBlacklist.tokens[live] = time.Now().Add(time.Hour)
+	jwtBlacklist.Unlock()
+
+	t.Cleanup(func() {
+		jwtBlacklist.Lock()
+		delete(jwtBlacklist.tokens, expired)
+		delete(jwtBlacklist.tokens, live)
+		jwtBlacklist.Unlock()
+	})
+
+	CleanupExpiredTokens()
+
+	jwtBlacklist.RLock()
+	_, expiredStillThere := jwtBlacklist.tokens[expired]
+	_, liveStillThere := jwtBlacklist.tokens[live]
+	jwtBlacklist.RUnlock()
+
+	if expiredStillThere {
+		t.Fatalf("expected expired token to be removed")
+	}
+	if !liveStillThere {
+		t.Fatalf("expected live token to remain")
+	}
+}
+
+func TestAddTokenToBlacklistIgnoresAlreadyExpired(t *testing.T) {
+	tok := "already-expired-blacklist-attempt"
+	t.Cleanup(func() {
+		jwtBlacklist.Lock()
+		delete(jwtBlacklist.tokens, tok)
+		jwtBlacklist.Unlock()
+	})
+
+	AddTokenToBlacklist(tok, time.Now().Add(-time.Hour))
+
+	jwtBlacklist.RLock()
+	_, present := jwtBlacklist.tokens[tok]
+	jwtBlacklist.RUnlock()
+	if present {
+		t.Fatalf("AddTokenToBlacklist should skip already-expired tokens")
+	}
+}
+
+func TestSanitizeForLog(t *testing.T) {
+	cases := []struct {
+		in   string
+		want string
+	}{
+		{"", ""},
+		{"hello", "hello"},
+		{"line1\nline2", "line1\\nline2"},
+		{"col1\tcol2", "col1\\tcol2"},
+		{"carriage\rreturn", "carriage\\rreturn"},
+		{"with\x00null", "withnull"},
+		{"with\x1Bescape", "withescape"},
+	}
+	for _, c := range cases {
+		got := SanitizeForLog(c.in)
+		if got != c.want {
+			t.Fatalf("SanitizeForLog(%q) = %q, want %q", c.in, got, c.want)
+		}
+	}
+}
+
+func TestSanitizeSensitiveInfo(t *testing.T) {
+	if got := SanitizeSensitiveInfo("password=hunter2"); got != "[REDACTED]" {
+		t.Fatalf("expected redaction for password=...; got %q", got)
+	}
+	if got := SanitizeSensitiveInfo("api_key abc"); got != "[REDACTED]" {
+		t.Fatalf("expected redaction for api_key; got %q", got)
+	}
+	if got := SanitizeSensitiveInfo("normal sentence"); got != "normal sentence" {
+		t.Fatalf("expected pass-through for normal text; got %q", got)
+	}
+	if got := SanitizeSensitiveInfo(""); got != "" {
+		t.Fatalf("empty input should pass through")
+	}
+}
+
+func TestRedactString(t *testing.T) {
+	cases := []struct {
+		in   string
+		want string
+	}{
+		{"", "****"},
+		{"abc", "****"},
+		{"abcdefgh", "****"},
+		{"abcdefghij", "abcd****ghij"},
+		{"thisisalongersecret", "this****cret"},
+	}
+	for _, c := range cases {
+		got := RedactString(c.in)
+		if got != c.want {
+			t.Fatalf("RedactString(%q) = %q, want %q", c.in, got, c.want)
+		}
+		// 脱敏结果不应包含中间部分原文
+		if len(c.in) > 8 && strings.Contains(got, c.in[4:len(c.in)-4]) {
+			t.Fatalf("RedactString leaked middle portion of %q in %q", c.in, got)
+		}
+	}
+}
+
+func TestShouldLogSensitiveInfo(t *testing.T) {
+	// 包含敏感关键词的字段不应记录
+	notLogged := []string{"password", "user_password", "api_key", "access_token", "Authorization"}
+	for _, f := range notLogged {
+		if ShouldLogSensitiveInfo(f) {
+			t.Fatalf("ShouldLogSensitiveInfo(%q) should be false", f)
+		}
+	}
+	// 普通字段应该可以记录
+	logged := []string{"username", "email", "user_id", "request_id"}
+	for _, f := range logged {
+		if !ShouldLogSensitiveInfo(f) {
+			t.Fatalf("ShouldLogSensitiveInfo(%q) should be true", f)
+		}
+	}
+}

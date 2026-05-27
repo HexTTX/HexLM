@@ -1,0 +1,207 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import Login from './Login.vue'
+import { authApi } from '@/lib/axios'
+import { useAppStore } from '@/stores/app'
+import { useUserStore } from '@/stores/user'
+
+const push = vi.fn()
+
+vi.mock('vue-router', () => ({
+  useRouter: () => ({ push })
+}))
+
+vi.mock('@/config/api', () => ({
+  getApiBaseUrl: () => 'http://api.test'
+}))
+
+vi.mock('@/lib/axios', () => ({
+  authApi: {
+    get: vi.fn(),
+    post: vi.fn()
+  }
+}))
+
+const mockedAuthGet = vi.mocked(authApi.get)
+const mockedAuthPost = vi.mocked(authApi.post)
+
+function mountLogin() {
+  const wrapper = mount(Login)
+  return flushPromises().then(() => wrapper)
+}
+
+function inputByPlaceholder(wrapper: ReturnType<typeof mount>, placeholder: string) {
+  return wrapper.get(`input[placeholder="${placeholder}"]`)
+}
+
+function inputValue(wrapper: ReturnType<typeof mount>, placeholder: string) {
+  return (inputByPlaceholder(wrapper, placeholder).element as HTMLInputElement).value
+}
+
+function loginButton(wrapper: ReturnType<typeof mount>) {
+  const button = wrapper.findAll('button').find(item => item.text().includes('登 录'))
+  if (!button) {
+    throw new Error('Login button not found')
+  }
+  return button
+}
+
+describe('Login', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    localStorage.clear()
+    document.documentElement.classList.remove('dark', 'theme-transition')
+    vi.clearAllMocks()
+    vi.spyOn(Date, 'now').mockReturnValue(1_778_000_000_000)
+    vi.spyOn(Math, 'random').mockReturnValue(0.5)
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    mockedAuthGet.mockResolvedValue({ data: { enabled: true } })
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+    localStorage.clear()
+    document.documentElement.classList.remove('dark', 'theme-transition')
+  })
+
+  it('renders default login form and captcha when captcha is enabled', async () => {
+    const wrapper = await mountLogin()
+
+    expect(wrapper.text()).toContain('Hex')
+    expect(wrapper.text()).toContain('LM')
+    expect(wrapper.text()).toContain('授权管理平台')
+    expect(wrapper.text()).toContain('用户名')
+    expect(wrapper.text()).toContain('密码')
+    expect(wrapper.text()).toContain('图形验证码')
+    expect(wrapper.text()).toContain('登 录')
+    expect(inputValue(wrapper, '请输入用户名')).toBe('admin')
+    expect(inputValue(wrapper, '请输入密码')).toBe('admin123')
+    expect(wrapper.get('img[alt="图形验证码"]').attributes('src')).toBe('http://api.test/auth/captcha?t=1778000000000')
+    expect(mockedAuthGet).toHaveBeenCalledWith('/auth/captcha-config', { timeout: 5000 })
+  })
+
+  it('hides captcha field when captcha config is disabled', async () => {
+    mockedAuthGet.mockResolvedValueOnce({ data: { enabled: false } })
+
+    const wrapper = await mountLogin()
+
+    expect(wrapper.text()).not.toContain('图形验证码')
+    expect(wrapper.find('input[placeholder="请输入验证码"]').exists()).toBe(false)
+    expect(wrapper.find('img[alt="图形验证码"]').exists()).toBe(false)
+  })
+
+  it('falls back to enabled captcha when captcha config request fails', async () => {
+    mockedAuthGet.mockRejectedValueOnce(new Error('config unavailable'))
+
+    const wrapper = await mountLogin()
+
+    expect(console.warn).toHaveBeenCalledWith(
+      '加载登录验证码配置失败，使用默认配置',
+      expect.any(Error)
+    )
+    expect(wrapper.text()).toContain('图形验证码')
+    expect(wrapper.find('input[placeholder="请输入验证码"]').exists()).toBe(true)
+    expect(wrapper.get('img[alt="图形验证码"]').attributes('src')).toBe('http://api.test/auth/captcha?t=1778000000000')
+  })
+
+  it('logs in, stores csrf token and navigates home', async () => {
+    mockedAuthPost.mockResolvedValueOnce({
+      data: {
+        access_token: 'access-token',
+        user: { username: 'admin', role: 'admin' },
+        expires_in: 3600
+      }
+    })
+    mockedAuthGet
+      .mockResolvedValueOnce({ data: { enabled: true } })
+      .mockResolvedValueOnce({ data: { csrf_token: 'csrf-token' } })
+    const wrapper = await mountLogin()
+    const appStore = useAppStore()
+    const resetSpy = vi.spyOn(appStore, 'reset')
+
+    await inputByPlaceholder(wrapper, '请输入用户名').setValue('root')
+    await inputByPlaceholder(wrapper, '请输入密码').setValue('secret')
+    await inputByPlaceholder(wrapper, '请输入验证码').setValue('abcd')
+    await loginButton(wrapper).trigger('click')
+    await flushPromises()
+
+    expect(mockedAuthPost).toHaveBeenCalledWith('/auth/login', {
+      username: 'root',
+      password: 'secret',
+      captcha: 'abcd'
+    }, { timeout: 5000 })
+    expect(resetSpy).toHaveBeenCalled()
+
+    const userStore = useUserStore()
+    expect(userStore.token).toBe('access-token')
+    expect(userStore.user).toEqual({ username: 'admin', role: 'admin' })
+    expect(localStorage.getItem('csrf_token')).toBe('csrf-token')
+    expect(push).toHaveBeenCalledWith('/')
+  })
+
+  it('keeps login success flow when csrf token request fails', async () => {
+    mockedAuthPost.mockResolvedValueOnce({
+      data: {
+        access_token: 'access-token',
+        user: { username: 'admin', role: 'admin' },
+        expires_in: 3600
+      }
+    })
+    mockedAuthGet
+      .mockResolvedValueOnce({ data: { enabled: true } })
+      .mockRejectedValueOnce(new Error('csrf unavailable'))
+    const wrapper = await mountLogin()
+
+    await inputByPlaceholder(wrapper, '请输入用户名').setValue('root')
+    await inputByPlaceholder(wrapper, '请输入密码').setValue('secret')
+    await inputByPlaceholder(wrapper, '请输入验证码').setValue('abcd')
+    await loginButton(wrapper).trigger('click')
+    await flushPromises()
+
+    const userStore = useUserStore()
+    expect(userStore.token).toBe('access-token')
+    expect(localStorage.getItem('csrf_token')).toBeNull()
+    expect(console.warn).toHaveBeenCalledWith('获取 CSRF token 失败', expect.any(Error))
+    expect(push).toHaveBeenCalledWith('/')
+    expect(wrapper.text()).not.toContain('登录失败')
+  })
+
+  it('shows error, clears captcha and refreshes captcha image when login fails', async () => {
+    mockedAuthPost.mockRejectedValueOnce({ response: { data: { message: '验证码错误' } } })
+    const wrapper = await mountLogin()
+
+    await inputByPlaceholder(wrapper, '请输入验证码').setValue('abcd')
+    vi.mocked(Date.now).mockReturnValue(1_778_000_000_999)
+    await loginButton(wrapper).trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('验证码错误')
+    expect(inputValue(wrapper, '请输入验证码')).toBe('')
+    expect(wrapper.get('img[alt="图形验证码"]').attributes('src')).toBe('http://api.test/auth/captcha?t=1778000000999')
+    expect(push).not.toHaveBeenCalled()
+  })
+
+  it('switches theme mode and clears transition class', async () => {
+    vi.useFakeTimers()
+    const wrapper = await mountLogin()
+
+    await wrapper.get('button.absolute').trigger('click')
+
+    expect(localStorage.getItem('vueuse-color-scheme')).toBe('dark')
+    expect(document.documentElement.classList.contains('dark')).toBe(true)
+    expect(document.documentElement.classList.contains('theme-transition')).toBe(true)
+
+    await vi.advanceTimersByTimeAsync(300)
+
+    expect(document.documentElement.classList.contains('theme-transition')).toBe(false)
+
+    await wrapper.get('button.absolute').trigger('click')
+
+    expect(localStorage.getItem('vueuse-color-scheme')).toBe('light')
+    expect(document.documentElement.classList.contains('dark')).toBe(false)
+
+    vi.useRealTimers()
+  })
+})

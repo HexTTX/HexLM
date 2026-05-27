@@ -1,0 +1,123 @@
+package wxpay
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+	"time"
+
+	"hexmlm/database/core"
+	"hexmlm/database/models"
+	"hexmlm/payment"
+
+	"github.com/glebarez/sqlite"
+	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
+)
+
+func setupPlatformCertTestDB(t *testing.T) *gorm.DB {
+	t.Helper()
+
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(&models.PaymentChannel{}))
+	return db
+}
+
+func insertPaymentChannel(t *testing.T, db *gorm.DB, channel models.PaymentChannel) {
+	t.Helper()
+	require.NoError(t, db.Create(&channel).Error)
+}
+
+func marshalWxpayConfig(t *testing.T, config payment.WxpayConfig) string {
+	t.Helper()
+	data, err := json.Marshal(config)
+	require.NoError(t, err)
+	return string(data)
+}
+
+func TestPlatformCertServiceGetChannelCertStatusUsesInjectedDB(t *testing.T) {
+	globalDB := setupPlatformCertTestDB(t)
+	injectedDB := setupPlatformCertTestDB(t)
+
+	oldDB := core.DB
+	core.DB = globalDB
+	t.Cleanup(func() {
+		core.DB = oldDB
+	})
+
+	insertPaymentChannel(t, globalDB, models.PaymentChannel{
+		ID:     "shared-channel",
+		Name:   "Card",
+		Code:   "card",
+		Type:   "card",
+		Status: models.PaymentChannelStatusActive,
+		UserID: "admin-1",
+	})
+
+	expireAt := time.Now().Add(72 * time.Hour).Truncate(time.Second)
+	insertPaymentChannel(t, injectedDB, models.PaymentChannel{
+		ID:     "shared-channel",
+		Name:   "Wxpay",
+		Code:   "wxpay",
+		Type:   "online",
+		Status: models.PaymentChannelStatusActive,
+		UserID: "admin-1",
+		Config: marshalWxpayConfig(t, payment.WxpayConfig{
+			PlatformCerts: []payment.PlatformCert{
+				{
+					SerialNo:     "CERT-INJECTED",
+					Certificate:  "pem",
+					ExpireAt:     &expireAt,
+					DownloadedAt: time.Now().Truncate(time.Second),
+				},
+			},
+		}),
+	})
+
+	statuses, err := NewPlatformCertService(injectedDB).GetChannelCertStatus("shared-channel")
+	require.NoError(t, err)
+	require.Len(t, statuses, 1)
+	require.Equal(t, "CERT-INJECTED", statuses[0].SerialNo)
+}
+
+func TestPlatformCertServiceGetChannelCertStatusReturnsNilForNonWxpay(t *testing.T) {
+	db := setupPlatformCertTestDB(t)
+	insertPaymentChannel(t, db, models.PaymentChannel{
+		ID:     "alipay-channel",
+		Name:   "Alipay",
+		Code:   "alipay",
+		Type:   "online",
+		Status: models.PaymentChannelStatusActive,
+		UserID: "admin-1",
+	})
+
+	statuses, err := NewPlatformCertService(db).GetChannelCertStatus("alipay-channel")
+	require.NoError(t, err)
+	require.Nil(t, statuses)
+}
+
+func TestPlatformCertServiceGetChannelCertStatusMissingChannel(t *testing.T) {
+	db := setupPlatformCertTestDB(t)
+
+	statuses, err := NewPlatformCertService(db).GetChannelCertStatus("missing-channel")
+	require.Nil(t, statuses)
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "channel not found")
+}
+
+func TestPlatformCertServiceRefreshChannelCertRejectsNonWxpayBeforeDownload(t *testing.T) {
+	db := setupPlatformCertTestDB(t)
+	insertPaymentChannel(t, db, models.PaymentChannel{
+		ID:     "alipay-channel",
+		Name:   "Alipay",
+		Code:   "alipay",
+		Type:   "online",
+		Status: models.PaymentChannelStatusActive,
+		UserID: "admin-1",
+	})
+
+	err := NewPlatformCertService(db).RefreshChannelCert("alipay-channel")
+	require.Error(t, err)
+	require.True(t, strings.Contains(err.Error(), "only wxpay channels support cert refresh"))
+}

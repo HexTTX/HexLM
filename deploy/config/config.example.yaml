@@ -1,0 +1,121 @@
+# Copy this file to config.yaml or the external CONFIG_PATH used by your runtime.
+# Keep config.yaml outside git. Fill every secret, password, and administrator field with deployment-specific values.
+server:
+    port: 8080
+    host: 0.0.0.0
+    tls:
+        enabled: false
+        min_version: "1.2"
+        cert_file: ""
+        key_file: ""
+        auto_detect_domain: ""
+        http_port: 80
+database:
+    type: sqlite
+    path: data/hexlm.db
+    host: ""
+    port: 0
+    username: ""
+    password: ""
+    name: ""
+    charset: utf8mb4
+    max_idle_conns: 10
+    max_open_conns: 50
+    conn_max_lifetime: 7200
+    conn_max_idle_time: 600
+    slow_query_threshold: 500
+    slow_query_alert: 10
+    slow_query_window: 300
+    # 迁移控制（生产环境建议关闭）
+    auto_migrate: true
+    auto_seed: false
+    # 生产环境建议关闭自动迁移，发布前通过独立迁移流程执行版本化迁移。
+redis:
+    enabled: false
+    addr: localhost:6379
+    password: ""
+    db: 0
+    default_expiration: 3600
+    peak_expiration: 172800
+memory_cache:
+    max_size: 10000
+    cleanup_interval: 60
+jwt:
+    # 生产环境必须修改此密钥！可使用 openssl rand -base64 32 生成
+    secret: ""
+    version: 1
+    access_token_expire: 7200
+    refresh_token_expire: 604800
+rate_limit:
+    enabled: true
+    login:
+        requests: 5
+        burst: 10
+    api:
+        requests: 100
+        burst: 200
+logging:
+    enabled: true
+    level: info
+    slow_request_threshold: 1000
+    max_size: 100
+    max_backups: 10
+    max_age: 30
+    compress: true
+    dir: logs
+cors:
+    enabled: true
+    origins:
+        - http://localhost:5173
+        - http://127.0.0.1:5173
+csrf:
+    enabled: false
+security_headers:
+    csp:
+        # HTTP 级 CSP 默认关闭，启用前请确认内联脚本、WebSocket 和反代资源策略。
+        enabled: false
+        policy: "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+        development_policy: "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' ws://localhost:* wss://localhost:* ws://127.0.0.1:* wss://127.0.0.1:*; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+    hsts:
+        # HSTS 默认关闭；启用后默认只在 HTTPS 或 X-Forwarded-Proto=https 请求上下发。
+        enabled: false
+        max_age: 31536000
+        include_subdomains: false
+        preload: false
+        force: false
+security_preflight:
+    # APP_ENV=production 或 app.environment: production 且系统已安装时，启动安全预检默认强制阻断 fatal 风险。
+    # 仅在发布负责人显式接受风险时临时开启；也可用 SECURITY_PREFLIGHT_BYPASS=true 或 PRODUCTION_SECURITY_PREFLIGHT_BYPASS=true 覆盖。
+    bypass: false
+    # 必须记录临时绕过原因；也可用 SECURITY_PREFLIGHT_BYPASS_REASON 或 PRODUCTION_SECURITY_PREFLIGHT_BYPASS_REASON 覆盖。
+    bypass_reason: ""
+app:
+    name: HexLM
+    version: 3.2.0
+    environment: production
+    id_prefix: Hex
+    defaults:
+        encryption_mode: lightweight
+        login_mode: account,card
+        billing_mode: time
+        version: 1.0.0
+        status: active
+        market_enabled: true
+        market_auto_deliver: true
+        market_stock_alert: 10
+        market_allow_refund: false
+        promotion_enabled: true
+        agent_enabled: true
+        cloud_enabled: true
+password:
+    min_length: 8
+    require_upper: true
+    require_lower: true
+    require_digit: true
+    require_special: false
+# 首次安装时通过安装向导设置管理员账号
+# 此处配置仅用于首次初始化，安装后请删除
+admin:
+    username: ""
+    password: ""
+    email: ""

@@ -1,0 +1,363 @@
+package api
+
+import (
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"net/http"
+	"os"
+	"testing"
+	"time"
+
+	"hexmlm/database/core"
+	"hexmlm/database/models"
+
+	"github.com/gin-gonic/gin"
+	"github.com/glebarez/sqlite"
+	"github.com/stretchr/testify/require"
+	"golang.org/x/crypto/bcrypt"
+	"gorm.io/gorm"
+)
+
+func setupClientSessionTestEnv(t *testing.T) (*gorm.DB, models.App, models.LicenseUser, models.Session) {
+	t.Helper()
+
+	oldDB := core.DB
+	t.Cleanup(func() {
+		if core.DB != nil {
+			if sqlDB, err := core.DB.DB(); err == nil {
+				sqlDB.Close()
+			}
+		}
+		core.DB = oldDB
+	})
+
+	gin.SetMode(gin.TestMode)
+	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(&models.App{}, &models.LicenseUser{}, &models.Session{}, &models.Card{}, &models.UnbindLog{}, &models.DeviceBlacklist{}))
+	core.DB = db
+
+	app := models.App{
+		AppID:             "app-client-heartbeat",
+		UserID:            "owner",
+		Name:              "Client Heartbeat App",
+		Status:            "active",
+		BillingMode:       "time",
+		BindDevice:        true,
+		HeartbeatInterval: 60,
+		MaxUnbindsDaily:   3,
+	}
+	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&app).Error)
+	app.UnbindCost = 0
+
+	passwordHash, err := bcrypt.GenerateFromPassword([]byte("secret"), bcrypt.DefaultCost)
+	require.NoError(t, err)
+	user := models.LicenseUser{
+		UserID:        "user-client-heartbeat",
+		AppID:         app.AppID,
+		Username:      "client_user",
+		PasswordHash:  string(passwordHash),
+		Status:        models.UserStatusActive,
+		DeviceID:      "device-client",
+		BalanceTime:   10,
+		BalancePoints: 10,
+	}
+	require.NoError(t, db.Create(&user).Error)
+
+	session := models.Session{
+		SessionID:       "session-client-heartbeat",
+		AppID:           app.AppID,
+		UserID:          user.UserID,
+		SessionToken:    "token-client-heartbeat",
+		Status:          models.SessionStatusOnline,
+		LastHeartbeatAt: time.Now().Add(-2 * time.Minute),
+	}
+	require.NoError(t, db.Create(&session).Error)
+
+	return db, app, user, session
+}
+
+func TestClientHeartbeatUsesSessionServiceAndKeepsResponseShape(t *testing.T) {
+	db, app, user, session := setupClientSessionTestEnv(t)
+
+	resp := invokeJSONHandler(t, ClientHeartbeat, http.MethodPost, "/client/heartbeat", nil, func(c *gin.Context, req *http.Request) {
+		req.RemoteAddr = "127.0.0.1:12345"
+		c.Set("app", &app)
+		c.Set("user", &user)
+		c.Set("session", &session)
+	})
+
+	body := decodeJSONBody(t, resp)
+	require.Equal(t, http.StatusOK, resp.Code)
+	require.Equal(t, float64(100), body["code"])
+	require.Equal(t, "ok", body["message"])
+
+	data, ok := body["data"].(map[string]any)
+	require.True(t, ok)
+	require.NotZero(t, data["server_time"])
+	require.Equal(t, float64(8), data["balance_time"])
+	require.Equal(t, float64(10), data["balance_points"])
+	require.Equal(t, float64(2), data["deducted_time"])
+	require.Equal(t, float64(60), data["next_heartbeat"])
+
+	var storedUser models.LicenseUser
+	require.NoError(t, db.Where("user_id = ?", user.UserID).First(&storedUser).Error)
+	require.Equal(t, 8, storedUser.BalanceTime)
+
+	var storedSession models.Session
+	require.NoError(t, db.Where("session_id = ?", session.SessionID).First(&storedSession).Error)
+	require.Equal(t, "127.0.0.1", storedSession.IP)
+}
+
+func TestClientHeartbeatDoesNotDirectlyUseCoreDB(t *testing.T) {
+	assertHandlerUsesService(t, "ClientHeartbeat", "ProcessHeartbeat")
+}
+
+func TestClientDeductPointsUsesSessionServiceAndKeepsResponseShape(t *testing.T) {
+	db, app, user, session := setupClientSessionTestEnv(t)
+
+	resp := invokeJSONHandler(t, ClientDeductPoints, http.MethodPost, "/client/deduct", map[string]any{
+		"points": 4,
+		"reason": "unit-test",
+	}, func(c *gin.Context, req *http.Request) {
+		req.RemoteAddr = "127.0.0.2:12345"
+		c.Set("app", &app)
+		c.Set("user", &user)
+		c.Set("session", &session)
+	})
+
+	body := decodeJSONBody(t, resp)
+	require.Equal(t, http.StatusOK, resp.Code)
+	require.Equal(t, float64(100), body["code"])
+	require.Equal(t, "扣点成功", body["message"])
+
+	data, ok := body["data"].(map[string]any)
+	require.True(t, ok)
+	require.Equal(t, float64(4), data["deducted"])
+	require.Equal(t, float64(6), data["balance_points"])
+
+	var storedUser models.LicenseUser
+	require.NoError(t, db.Where("user_id = ?", user.UserID).First(&storedUser).Error)
+	require.Equal(t, 6, storedUser.BalancePoints)
+}
+
+func TestClientUnbindDeviceUsesSessionServiceAndKeepsResponseShape(t *testing.T) {
+	db, app, user, session := setupClientSessionTestEnv(t)
+
+	resp := invokeJSONHandler(t, ClientUnbindDevice, http.MethodPost, "/client/unbind", nil, func(c *gin.Context, req *http.Request) {
+		req.RemoteAddr = "127.0.0.3:12345"
+		c.Set("app", &app)
+		c.Set("user", &user)
+		c.Set("session", &session)
+	})
+
+	body := decodeJSONBody(t, resp)
+	require.Equal(t, http.StatusOK, resp.Code)
+	require.Equal(t, float64(100), body["code"])
+	require.Equal(t, "解绑成功", body["message"])
+
+	var storedUser models.LicenseUser
+	require.NoError(t, db.Where("user_id = ?", user.UserID).First(&storedUser).Error)
+	require.Empty(t, storedUser.DeviceID)
+	require.Equal(t, 1, storedUser.UnbindCountToday)
+
+	var storedSession models.Session
+	require.NoError(t, db.Where("session_id = ?", session.SessionID).First(&storedSession).Error)
+	require.Equal(t, models.SessionStatusOffline, storedSession.Status)
+}
+
+func TestClientDeviceSwitchCheckUsesSessionServiceAndKeepsResponseShape(t *testing.T) {
+	db, app, user, _ := setupClientSessionTestEnv(t)
+	require.NoError(t, db.Model(&user).Updates(map[string]interface{}{
+		"unbind_quota": 1,
+		"device_id":    "device-old",
+	}).Error)
+
+	resp := invokeJSONHandler(t, ClientDeviceSwitchCheck, http.MethodPost, "/client/device/switch/check", map[string]any{
+		"authCode":  user.Username,
+		"password":  "secret",
+		"device_id": "device-new",
+	}, func(c *gin.Context, req *http.Request) {
+		req.RemoteAddr = "127.0.0.4:12345"
+		c.Set("app", &app)
+	})
+
+	body := decodeJSONBody(t, resp)
+	require.Equal(t, http.StatusOK, resp.Code)
+	require.Equal(t, float64(100), body["code"])
+
+	data, ok := body["data"].(map[string]any)
+	require.True(t, ok)
+	require.Equal(t, true, data["can_switch"])
+	require.Equal(t, "free_quota", data["method"])
+	require.Equal(t, false, data["need_unbind_card"])
+	require.Equal(t, false, data["daily_limited"])
+	require.Equal(t, float64(1), data["free_quota"])
+	require.Equal(t, float64(60), data["cost_time"])
+	require.Equal(t, float64(0), data["cost_points"])
+	require.Equal(t, float64(10), data["balance_time"])
+	require.Equal(t, float64(10), data["balance_points"])
+}
+
+func TestClientDeviceSwitchUsesSessionServiceAndKeepsResponseShape(t *testing.T) {
+	db, app, user, session := setupClientSessionTestEnv(t)
+	require.NoError(t, db.Model(&user).Updates(map[string]interface{}{
+		"unbind_quota": 1,
+		"device_id":    "device-old",
+	}).Error)
+
+	resp := invokeJSONHandler(t, ClientDeviceSwitch, http.MethodPost, "/client/device/switch", map[string]any{
+		"authCode":  user.Username,
+		"password":  "secret",
+		"device_id": "device-new",
+	}, func(c *gin.Context, req *http.Request) {
+		req.RemoteAddr = "127.0.0.5:12345"
+		c.Set("app", &app)
+	})
+
+	body := decodeJSONBody(t, resp)
+	require.Equal(t, http.StatusOK, resp.Code)
+	require.Equal(t, float64(100), body["code"])
+	require.Equal(t, "设备换绑成功", body["message"])
+
+	data, ok := body["data"].(map[string]any)
+	require.True(t, ok)
+	require.Equal(t, "free_quota", data["method"])
+	require.Equal(t, "device-new", data["device_id"])
+	require.Equal(t, float64(0), data["free_quota"])
+
+	var storedUser models.LicenseUser
+	require.NoError(t, db.Where("user_id = ?", user.UserID).First(&storedUser).Error)
+	require.Equal(t, "device-new", storedUser.DeviceID)
+	require.Equal(t, 0, storedUser.UnbindQuota)
+
+	var storedSession models.Session
+	require.NoError(t, db.Where("session_id = ?", session.SessionID).First(&storedSession).Error)
+	require.Equal(t, models.SessionStatusOffline, storedSession.Status)
+
+	var log models.UnbindLog
+	require.NoError(t, db.Where("license_user_id = ?", user.UserID).First(&log).Error)
+	require.Equal(t, "free_quota", log.Method)
+	require.Equal(t, "device-old", log.OldDeviceID)
+	require.Equal(t, "device-new", log.NewDeviceID)
+}
+
+func TestClientLicenseStatusUsesSessionServiceAndKeepsResponseShape(t *testing.T) {
+	db, app, user, session := setupClientSessionTestEnv(t)
+	otherOnlineSession := models.Session{
+		SessionID:    "session-client-license-status-extra",
+		AppID:        app.AppID,
+		UserID:       user.UserID,
+		SessionToken: "token-client-license-status-extra",
+		Status:       models.SessionStatusOnline,
+		DeviceID:     "device-client-extra",
+	}
+	offlineSession := models.Session{
+		SessionID:    "session-client-license-status-offline",
+		AppID:        app.AppID,
+		UserID:       user.UserID,
+		SessionToken: "token-client-license-status-offline",
+		Status:       models.SessionStatusOffline,
+		DeviceID:     "device-client-offline",
+	}
+	require.NoError(t, db.Create(&otherOnlineSession).Error)
+	require.NoError(t, db.Create(&offlineSession).Error)
+
+	resp := invokeJSONHandler(t, ClientLicenseStatus, http.MethodGet, "/client/license/status", nil, func(c *gin.Context, req *http.Request) {
+		c.Set("app", &app)
+		c.Set("user", &user)
+		c.Set("session", &session)
+	})
+
+	body := decodeJSONBody(t, resp)
+	require.Equal(t, http.StatusOK, resp.Code)
+	require.Equal(t, float64(100), body["code"])
+
+	data, ok := body["data"].(map[string]any)
+	require.True(t, ok)
+	require.Equal(t, true, data["authorized"])
+	require.Equal(t, false, data["expired"])
+
+	sessionData, ok := data["session"].(map[string]any)
+	require.True(t, ok)
+	require.Equal(t, float64(2), sessionData["online_count"])
+	require.Equal(t, float64(60), sessionData["heartbeat_interval"])
+
+	currentSession, ok := sessionData["current"].(map[string]any)
+	require.True(t, ok)
+	require.Equal(t, session.SessionID, currentSession["session_id"])
+	require.Equal(t, session.DeviceID, currentSession["device_id"])
+}
+
+func TestClientLogoutUsesSessionServiceAndKeepsResponseShape(t *testing.T) {
+	db, app, user, session := setupClientSessionTestEnv(t)
+
+	resp := invokeJSONHandler(t, ClientLogout, http.MethodPost, "/client/logout", nil, func(c *gin.Context, req *http.Request) {
+		c.Set("app", &app)
+		c.Set("user", &user)
+		c.Set("session", &session)
+	})
+
+	body := decodeJSONBody(t, resp)
+	require.Equal(t, http.StatusOK, resp.Code)
+	require.Equal(t, float64(100), body["code"])
+	require.Equal(t, "登出成功", body["message"])
+
+	var storedSession models.Session
+	require.NoError(t, db.Where("session_id = ?", session.SessionID).First(&storedSession).Error)
+	require.Equal(t, models.SessionStatusOffline, storedSession.Status)
+}
+
+func TestClientLogoutWithoutSessionKeepsCompatibility(t *testing.T) {
+	resp := invokeJSONHandler(t, ClientLogout, http.MethodPost, "/client/logout", nil, nil)
+
+	body := decodeJSONBody(t, resp)
+	require.Equal(t, http.StatusOK, resp.Code)
+	require.Equal(t, float64(100), body["code"])
+	require.Equal(t, "已登出", body["message"])
+}
+
+func TestMigratedClientSessionHandlersDoNotDirectlyUseCoreDB(t *testing.T) {
+	assertHandlerUsesService(t, "ClientHeartbeat", "ProcessHeartbeat")
+	assertHandlerUsesService(t, "ClientDeductPoints", "DeductPoints")
+	assertHandlerUsesService(t, "ClientUnbindDevice", "UnbindDevice")
+	assertHandlerUsesService(t, "ClientDeviceSwitchCheck", "BuildDeviceSwitchState")
+	assertHandlerUsesService(t, "ClientDeviceSwitch", "SwitchUserDevice")
+	assertHandlerUsesService(t, "ClientLicenseStatus", "CountUserOnlineSessions")
+	assertHandlerUsesService(t, "ClientLogout", "LogoutSession")
+}
+
+func assertHandlerUsesService(t *testing.T, handlerName, serviceCall string) {
+	t.Helper()
+
+	for _, path := range []string{
+		"client_session.go",
+		"client_device.go",
+		"client_deduct.go",
+		"client_session_helpers.go",
+	} {
+		source, err := os.ReadFile(path)
+		require.NoError(t, err)
+
+		fileSet := token.NewFileSet()
+		file, err := parser.ParseFile(fileSet, path, source, 0)
+		require.NoError(t, err)
+
+		for _, decl := range file.Decls {
+			fn, ok := decl.(*ast.FuncDecl)
+			if !ok || fn.Name.Name != handlerName {
+				continue
+			}
+
+			start := fileSet.Position(fn.Pos()).Offset
+			end := fileSet.Position(fn.End()).Offset
+			body := string(source[start:end])
+			require.NotContains(t, body, "core.DB")
+			require.Contains(t, body, serviceCall)
+			return
+		}
+	}
+
+	require.Failf(t, "handler function not found", "%s function not found", handlerName)
+}

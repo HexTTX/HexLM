@@ -1,0 +1,429 @@
+package services
+
+import (
+	"encoding/json"
+	"fmt"
+	"strings"
+	"sync"
+	"time"
+
+	"hexmlm/database/models"
+	"hexmlm/internal/kit"
+	"hexmlm/payment"
+	"hexmlm/payment/alipay"
+	"hexmlm/payment/wxpay"
+
+	"gorm.io/gorm"
+)
+
+// ReconciliationResult 对账结果
+type ReconciliationResult struct {
+	OrderNo        string     `json:"order_no"`
+	ChannelOrderNo string     `json:"channel_order_no"`
+	LocalStatus    string     `json:"local_status"`
+	ChannelStatus  string     `json:"channel_status"`
+	Amount         float64    `json:"amount"`
+	PaidAt         *time.Time `json:"paid_at"`
+	Action         string     `json:"action"` // synced, fixed, ignored
+	Message        string     `json:"message"`
+}
+
+// ReconciliationReport 对账报告
+type ReconciliationReport struct {
+	TotalChecked int                    `json:"total_checked"`
+	SyncedCount  int                    `json:"synced_count"`
+	FixedCount   int                    `json:"fixed_count"`
+	ErrorCount   int                    `json:"error_count"`
+	StartTime    time.Time              `json:"start_time"`
+	EndTime      time.Time              `json:"end_time"`
+	Duration     time.Duration          `json:"duration"`
+	Results      []ReconciliationResult `json:"results,omitempty"`
+}
+
+// ReconciliationService 对账服务
+type ReconciliationService struct {
+	mu sync.Mutex
+	db *gorm.DB
+}
+
+var reconciliationService *ReconciliationService
+var reconciliationOnce sync.Once
+
+// GetReconciliationService 获取单例
+func GetReconciliationService() *ReconciliationService {
+	reconciliationOnce.Do(func() {
+		reconciliationService = NewReconciliationService()
+	})
+	return reconciliationService
+}
+
+// NewReconciliationService 创建订单对账服务实例。允许注入 DB，便于测试；无参时使用默认 DB。
+func NewReconciliationService(db ...*gorm.DB) *ReconciliationService {
+	return &ReconciliationService{db: selectServiceDB(db...)}
+}
+
+// ReconcileOrders 对账订单（查询待支付订单并核对状态）
+func (s *ReconciliationService) ReconcileOrders() (*ReconciliationReport, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	report := &ReconciliationReport{
+		StartTime: time.Now(),
+	}
+	if err := s.recordReconciliationStart(report.StartTime); err != nil {
+		return nil, err
+	}
+	finalErr := error(nil)
+	defer func() {
+		if err := s.recordReconciliationFinish(report, finalErr); err != nil {
+			kit.SugaredLogger.Warnf("record reconciliation state failed: %v", err)
+		}
+	}()
+
+	// 查询待支付订单（创建超过1分钟且未支付的）
+	var orders []models.Order
+	oneMinuteAgo := time.Now().Add(-1 * time.Minute)
+	if err := s.db.Where("status = ? AND created_at < ?",
+		models.OrderStatusPending, oneMinuteAgo).
+		Order("created_at DESC").
+		Limit(100). // 每次最多处理100个
+		Find(&orders).Error; err != nil {
+		finalErr = fmt.Errorf("query pending orders: %w", err)
+		report.EndTime = time.Now()
+		report.Duration = report.EndTime.Sub(report.StartTime)
+		return nil, finalErr
+	}
+
+	report.TotalChecked = len(orders)
+	if len(orders) == 0 {
+		report.EndTime = time.Now()
+		report.Duration = report.EndTime.Sub(report.StartTime)
+		return report, nil
+	}
+
+	kit.SugaredLogger.Infof("reconciliation: checking %d pending orders", len(orders))
+
+	for _, order := range orders {
+		result := s.reconcileOrder(&order)
+		report.Results = append(report.Results, result)
+
+		switch result.Action {
+		case "synced":
+			report.SyncedCount++
+		case "fixed":
+			report.FixedCount++
+		case "error":
+			report.ErrorCount++
+		}
+	}
+
+	report.EndTime = time.Now()
+	report.Duration = report.EndTime.Sub(report.StartTime)
+
+	kit.SugaredLogger.Infof("reconciliation completed: total=%d, synced=%d, fixed=%d, errors=%d, duration=%v",
+		report.TotalChecked, report.SyncedCount, report.FixedCount, report.ErrorCount, report.Duration)
+
+	return report, nil
+}
+
+func (s *ReconciliationService) recordReconciliationStart(startedAt time.Time) error {
+	state := models.PaymentReconciliationState{
+		TaskName:  models.PaymentReconciliationTaskOrders,
+		Status:    models.PaymentReconciliationStatusRunning,
+		StartedAt: startedAt,
+	}
+	updates := map[string]interface{}{
+		"status":        state.Status,
+		"started_at":    state.StartedAt,
+		"finished_at":   nil,
+		"total_checked": 0,
+		"synced_count":  0,
+		"fixed_count":   0,
+		"error_count":   0,
+		"error_summary": "",
+	}
+	return s.db.Where("task_name = ?", state.TaskName).
+		Assign(updates).
+		FirstOrCreate(&state).Error
+}
+
+func (s *ReconciliationService) recordReconciliationFinish(report *ReconciliationReport, runErr error) error {
+	if report.EndTime.IsZero() {
+		report.EndTime = time.Now()
+		report.Duration = report.EndTime.Sub(report.StartTime)
+	}
+
+	status := models.PaymentReconciliationStatusSuccess
+	errorSummary := reconciliationErrorSummary(report, runErr)
+	if runErr != nil || report.ErrorCount > 0 {
+		status = models.PaymentReconciliationStatusFailed
+	}
+
+	updates := map[string]interface{}{
+		"status":        status,
+		"started_at":    report.StartTime,
+		"finished_at":   report.EndTime,
+		"total_checked": report.TotalChecked,
+		"synced_count":  report.SyncedCount,
+		"fixed_count":   report.FixedCount,
+		"error_count":   report.ErrorCount,
+		"error_summary": errorSummary,
+	}
+
+	return s.db.Model(&models.PaymentReconciliationState{}).
+		Where("task_name = ?", models.PaymentReconciliationTaskOrders).
+		Updates(updates).Error
+}
+
+func reconciliationErrorSummary(report *ReconciliationReport, runErr error) string {
+	if runErr != nil {
+		return truncateReconciliationSummary(runErr.Error())
+	}
+
+	if report == nil || report.ErrorCount == 0 {
+		return ""
+	}
+
+	messages := make([]string, 0, report.ErrorCount)
+	for _, result := range report.Results {
+		if result.Action != "error" || result.Message == "" {
+			continue
+		}
+		messages = append(messages, result.OrderNo+": "+result.Message)
+		if len(messages) >= 3 {
+			break
+		}
+	}
+	return truncateReconciliationSummary(strings.Join(messages, "; "))
+}
+
+func truncateReconciliationSummary(message string) string {
+	const maxLen = 500
+	if len(message) <= maxLen {
+		return message
+	}
+	return message[:maxLen]
+}
+
+// reconcileOrder 对账单个订单
+func (s *ReconciliationService) reconcileOrder(order *models.Order) ReconciliationResult {
+	result := ReconciliationResult{
+		OrderNo:     order.OrderNo,
+		LocalStatus: order.Status,
+		Amount:      order.TotalAmount,
+		Action:      "ignored",
+	}
+
+	// 获取支付渠道
+	var channel models.PaymentChannel
+	if err := s.db.Where("id = ? OR code = ?", order.PaymentMethod, order.PaymentMethod).
+		First(&channel).Error; err != nil {
+		result.Action = "error"
+		result.Message = fmt.Sprintf("channel not found: %s", order.PaymentMethod)
+		return result
+	}
+
+	// 获取 Provider 并查询订单状态
+	provider, err := s.getProvider(&channel)
+	if err != nil {
+		result.Action = "error"
+		result.Message = fmt.Sprintf("get provider failed: %v", err)
+		return result
+	}
+
+	// 查询渠道订单状态
+	queryResp, err := provider.QueryOrder(&payment.QueryOrderRequest{
+		OrderNo: order.OrderNo,
+	})
+	if err != nil {
+		result.Action = "error"
+		result.Message = fmt.Sprintf("query order failed: %v", err)
+		return result
+	}
+
+	result.ChannelOrderNo = queryResp.TradeNo
+	result.ChannelStatus = string(queryResp.Status)
+
+	// 根据渠道状态处理
+	switch queryResp.Status {
+	case payment.PaymentStatusPaid:
+		// 渠道已支付，但本地未更新 -> 补单
+		result.PaidAt = queryResp.PaidAt
+		if err := s.markOrderPaid(order, queryResp); err != nil {
+			result.Action = "error"
+			result.Message = fmt.Sprintf("mark order paid failed: %v", err)
+		} else {
+			result.Action = "fixed"
+			result.Message = "order synced from channel (auto fixed)"
+			kit.SugaredLogger.Warnf("reconciliation: order %s auto fixed (was pending, channel shows paid)", order.OrderNo)
+		}
+
+	case payment.PaymentStatusCancelled:
+		// 渠道已关闭/取消，但本地未更新 -> 关闭订单
+		if err := s.markOrderClosed(order, "渠道订单已关闭"); err != nil {
+			result.Action = "error"
+			result.Message = fmt.Sprintf("mark order closed failed: %v", err)
+		} else {
+			result.Action = "fixed"
+			result.Message = "order closed (channel shows closed)"
+		}
+
+	case payment.PaymentStatusPending:
+		// 两边都是待支付，检查是否超时
+		if time.Since(order.CreatedAt) > 30*time.Minute {
+			// 超过30分钟未支付，关闭订单
+			if err := s.markOrderClosed(order, "订单超时未支付"); err != nil {
+				result.Action = "error"
+				result.Message = fmt.Sprintf("close expired order failed: %v", err)
+			} else {
+				result.Action = "synced"
+				result.Message = "order closed (expired)"
+			}
+		} else {
+			result.Action = "synced"
+			result.Message = "status matched (pending)"
+		}
+
+	default:
+		result.Action = "synced"
+		result.Message = fmt.Sprintf("status matched (%s)", queryResp.Status)
+	}
+
+	return result
+}
+
+// getProvider 获取支付提供商
+func (s *ReconciliationService) getProvider(channel *models.PaymentChannel) (payment.Provider, error) {
+	switch channel.Code {
+	case "alipay":
+		config := &payment.AlipayConfig{}
+		if channel.Config != "" {
+			if err := parseConfig(channel.Config, config); err != nil {
+				return nil, err
+			}
+		}
+		return alipay.New(config)
+
+	case "wxpay", "wechat":
+		config := &payment.WxpayConfig{}
+		if channel.Config != "" {
+			if err := parseConfig(channel.Config, config); err != nil {
+				return nil, err
+			}
+		}
+		return wxpay.New(config)
+
+	default:
+		return nil, fmt.Errorf("unsupported payment channel: %s", channel.Code)
+	}
+}
+
+// markOrderPaid 标记订单已支付
+func (s *ReconciliationService) markOrderPaid(order *models.Order, queryResp *payment.QueryOrderResponse) error {
+	return s.db.Transaction(func(tx *gorm.DB) error {
+		// 再次检查状态，避免重复处理
+		if err := tx.Where("order_no = ? AND status = ?", order.OrderNo, models.OrderStatusPending).
+			First(&models.Order{}).Error; err != nil {
+			return nil // 已被其他进程处理
+		}
+
+		var paidAt time.Time
+		if queryResp.PaidAt != nil {
+			paidAt = *queryResp.PaidAt
+		} else {
+			paidAt = time.Now()
+		}
+
+		updates := map[string]interface{}{
+			"status":     models.OrderStatusPaid,
+			"payment_no": queryResp.TradeNo,
+			"paid_at":    paidAt,
+		}
+
+		if err := tx.Model(order).Updates(updates).Error; err != nil {
+			return err
+		}
+
+		// 记录审计日志
+		return models.CreateOrderAuditLog(tx, order, models.OrderAuditPaid,
+			"对账系统自动补单", "system", "reconciliation", "system", "reconciliation", "127.0.0.1")
+	})
+}
+
+// markOrderClosed 标记订单已关闭
+func (s *ReconciliationService) markOrderClosed(order *models.Order, reason string) error {
+	return s.db.Transaction(func(tx *gorm.DB) error {
+		// 再次检查状态，避免重复处理
+		if err := tx.Where("order_no = ? AND status = ?", order.OrderNo, models.OrderStatusPending).
+			First(&models.Order{}).Error; err != nil {
+			return nil // 已被其他进程处理
+		}
+
+		updates := map[string]interface{}{
+			"status": models.OrderStatusCancelled,
+		}
+
+		if err := tx.Model(order).Updates(updates).Error; err != nil {
+			return err
+		}
+
+		// 记录审计日志
+		return models.CreateOrderAuditLog(tx, order, models.OrderAuditExpired,
+			reason, "system", "reconciliation", "system", "reconciliation", "127.0.0.1")
+	})
+}
+
+// parseConfig 解析配置
+func parseConfig(configStr string, config interface{}) error {
+	return json.Unmarshal([]byte(configStr), config)
+}
+
+// StartReconciliationScheduler 启动对账定时任务（每5分钟）
+func StartReconciliationScheduler() {
+	ticker := time.NewTicker(5 * time.Minute)
+	go func() {
+		// 启动后延迟1分钟执行第一次
+		time.Sleep(1 * time.Minute)
+		GetReconciliationService().ReconcileOrders()
+
+		for range ticker.C {
+			kit.SugaredLogger.Info("starting order reconciliation...")
+			GetReconciliationService().ReconcileOrders()
+		}
+	}()
+}
+
+// ReconcileSingleOrder 对账单个订单（手动触发）
+func (s *ReconciliationService) ReconcileSingleOrder(orderNo string) (*ReconciliationResult, error) {
+	var order models.Order
+	if err := s.db.Where("order_no = ?", orderNo).First(&order).Error; err != nil {
+		return nil, fmt.Errorf("order not found: %s", orderNo)
+	}
+
+	result := s.reconcileOrder(&order)
+	return &result, nil
+}
+
+// GetReconciliationStats 获取对账统计
+func (s *ReconciliationService) GetReconciliationStats() (map[string]interface{}, error) {
+	var pendingCount int64
+	var expiredCount int64
+
+	now := time.Now()
+	thirtyMinutesAgo := now.Add(-30 * time.Minute)
+
+	s.db.Model(&models.Order{}).Where("status = ?", models.OrderStatusPending).Count(&pendingCount)
+	s.db.Model(&models.Order{}).Where("status = ? AND created_at < ?", models.OrderStatusPending, thirtyMinutesAgo).Count(&expiredCount)
+
+	var lastState *models.PaymentReconciliationState
+	var state models.PaymentReconciliationState
+	if err := s.db.Where("task_name = ?", models.PaymentReconciliationTaskOrders).First(&state).Error; err == nil {
+		lastState = &state
+	}
+
+	return map[string]interface{}{
+		"pending_orders":      pendingCount,
+		"expired_orders":      expiredCount, // 超过30分钟未支付的
+		"last_reconciliation": lastState,
+	}, nil
+}

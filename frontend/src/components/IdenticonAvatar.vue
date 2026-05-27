@@ -1,0 +1,108 @@
+<script setup lang="ts">
+import { computed } from 'vue';
+import { cn } from '@/lib/utils';
+
+type AvatarSize = 'xs' | 'sm' | 'md';
+
+const props = withDefaults(defineProps<{
+    seed: string | number | null | undefined;
+    size?: AvatarSize;
+    label?: string;
+    class?: string;
+}>(), {
+    size: 'sm',
+    label: '用户头像',
+});
+
+const normalizedSeed = computed(() => String(props.seed ?? '').trim());
+const hasSeed = computed(() => normalizedSeed.value.length > 0);
+
+const hashSeed = (value: string) => {
+    let hash = 2166136261;
+    for (let i = 0; i < value.length; i += 1) {
+        hash ^= value.charCodeAt(i);
+        hash = Math.imul(hash, 16777619);
+    }
+    return hash >>> 0;
+};
+
+const hash = computed(() => hashSeed(normalizedSeed.value || 'empty-identicon'));
+const hue = computed(() => hash.value % 360);
+const patternBits = computed(() => {
+    let value = hash.value || 1;
+    return Array.from({ length: 15 }, (_, index) => {
+        value = Math.imul(value ^ (index + 1), 1103515245) + 12345;
+        return (value >>> 0) % 3 !== 0;
+    });
+});
+
+const cells = computed(() => {
+    const output: Array<{ x: number; y: number; on: boolean }> = [];
+
+    for (let y = 0; y < 5; y += 1) {
+        for (let x = 0; x < 3; x += 1) {
+            const on = patternBits.value[y * 3 + x] ?? false;
+            output.push({ x, y, on });
+            if (x < 2) {
+                output.push({ x: 4 - x, y, on });
+            }
+        }
+    }
+
+    return output;
+});
+
+const sizeClass = computed(() => ({
+    xs: 'h-6 w-6',
+    sm: 'h-8 w-8',
+    md: 'h-10 w-10',
+}[props.size]));
+
+const fillColor = computed(() => `hsl(${hue.value}, 70%, 44%)`);
+const backgroundColor = computed(() => `hsl(${hue.value}, 70%, 94%)`);
+</script>
+
+<template>
+    <span
+        :class="cn(
+            'inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full border border-border/60 bg-muted/40',
+            sizeClass,
+            props.class
+        )"
+    >
+        <svg
+            v-if="hasSeed"
+            viewBox="0 0 5 5"
+            role="img"
+            :aria-label="label"
+            class="h-full w-full"
+            shape-rendering="crispEdges"
+            :style="{ backgroundColor }"
+        >
+            <rect
+                v-for="cell in cells"
+                :key="`${cell.x}-${cell.y}`"
+                :x="cell.x"
+                :y="cell.y"
+                width="1"
+                height="1"
+                :fill="cell.on ? fillColor : 'transparent'"
+                :data-identicon-cell="cell.on ? 'on' : 'off'"
+            />
+        </svg>
+        <svg
+            v-else
+            data-testid="identicon-placeholder"
+            viewBox="0 0 5 5"
+            role="img"
+            :aria-label="label"
+            class="h-full w-full bg-muted"
+            shape-rendering="crispEdges"
+        >
+            <rect x="1" y="1" width="1" height="1" class="fill-muted-foreground/40" />
+            <rect x="3" y="1" width="1" height="1" class="fill-muted-foreground/40" />
+            <rect x="2" y="2" width="1" height="1" class="fill-muted-foreground/30" />
+            <rect x="1" y="3" width="3" height="1" class="fill-muted-foreground/30" />
+        </svg>
+    </span>
+</template>

@@ -1,0 +1,83 @@
+name: 问题 / 报错
+description: 服务报错、接口异常、后台卡住、数据不一致等问题从这里提交
+title: "[Bug] "
+labels: ["type/bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈。提交日志、截图或配置时，请先打码所有密码、Token、Cookie、API Key、数据库连接串和私有域名。
+
+  - type: checkboxes
+    id: prechecks
+    attributes:
+      label: 提交前确认
+      options:
+        - label: 我已经搜索过已有 issues，没有找到相同问题
+          required: true
+        - label: 我已经打码所有敏感信息
+          required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: 问题区域
+      options:
+        - 后台管理界面
+        - 客户端 API
+        - 用户 / 账号 / 权限
+        - 套餐 / 订单 / 支付
+        - 应用版本 / 配置分发
+        - 部署 / Docker / 数据库
+        - 其他 / 不确定
+    validations:
+      required: true
+
+  - type: dropdown
+    id: severity
+    attributes:
+      label: 严重程度
+      options:
+        - 阻塞 - 核心功能完全不可用
+        - 严重 - 主要功能受影响，但有临时绕过方式
+        - 一般 - 偶发或影响次要功能
+        - 轻微 - 体验问题，不影响主要使用
+    validations:
+      required: true
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: 发生了什么
+      description: 描述现象、错误信息、页面表现或接口响应。
+      placeholder: |
+        例如：调用客户端登录接口返回 500，后台日志显示 xxx；或者后台订单页一直加载。
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: 如何复现
+      placeholder: |
+        1. 打开 ...
+        2. 点击 ...
+        3. 提交 ...
+        4. 看到 ...
+
+  - type: textarea
+    id: environment
+    attributes:
+      label: 环境信息
+      value: |
+        - HexLM 版本或 commit：
+        - 部署方式：Docker SQLite / Docker MySQL / 源码运行 / 其他
+        - 操作系统：
+        - 浏览器（前端问题填写）：
+        - 数据库：
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: 日志或截图
+      description: 请确保已经打码敏感信息。

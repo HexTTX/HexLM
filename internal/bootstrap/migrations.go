@@ -1,0 +1,143 @@
+// Package bootstrap 提供启动期一次性数据迁移
+//
+// 这些函数在数据库初始化完成后、HTTP 服务启动前执行：
+//   - 历史明文密钥的检测与清空
+//   - 旧 App 补齐 X25519 密钥对
+//   - 旧 AppVersion 补齐版本密钥
+//
+// 设计原则：函数应当幂等且零数据时尽快返回，避免在每次启动时引入显著开销。
+package bootstrap
+
+import (
+	"hexmlm/config"
+	"hexmlm/database/core"
+	"hexmlm/database/models"
+	"hexmlm/internal/kit"
+)
+
+// RunStartupMigrations 顺序执行所有启动期迁移
+//
+// 调用前提：core.DB 已初始化、RSA 密钥对已就绪。
+func RunStartupMigrations() {
+	checkPlaintextAppKeys()
+	clearPlaintextAppKeys()
+	migrateAppX25519Keys()
+	migrateAppVersionKeys()
+}
+
+// checkPlaintextAppKeys 检查数据库中的明文密钥状态
+func checkPlaintextAppKeys() {
+	var countPlain, countEncrypted int
+
+	core.DB.Raw("SELECT COUNT(*) FROM apps WHERE secret_key IS NOT NULL AND secret_key != ''").Scan(&countPlain)
+	core.DB.Raw("SELECT COUNT(*) FROM apps WHERE secret_key_encrypted IS NOT NULL AND secret_key_encrypted != ''").Scan(&countEncrypted)
+
+	if countPlain > 0 {
+		kit.SugaredLogger.Warnf("[安全] 发现 %d 个应用包含明文密钥，将自动清空", countPlain)
+	} else if config.GetLoggingLevel() == "debug" {
+		kit.SugaredLogger.Debugf("[安全] 数据库安全检查通过（%d 个应用使用加密密钥）", countEncrypted)
+	}
+}
+
+// clearPlaintextAppKeys 清空数据库中遗留的明文密钥字段（安全加固）
+func clearPlaintextAppKeys() {
+	// 先统计明文密钥数量，没有则跳过所有 UPDATE
+	var countSecretKey, countObfuscationKey, countMLKEM, countEd int
+	core.DB.Raw("SELECT COUNT(*) FROM apps WHERE secret_key IS NOT NULL AND secret_key != ''").Scan(&countSecretKey)
+	core.DB.Raw("SELECT COUNT(*) FROM apps WHERE obfuscation_key IS NOT NULL AND obfuscation_key != ''").Scan(&countObfuscationKey)
+	core.DB.Raw("SELECT COUNT(*) FROM apps WHERE mlkem_private_key IS NOT NULL AND mlkem_private_key != ''").Scan(&countMLKEM)
+	core.DB.Raw("SELECT COUNT(*) FROM apps WHERE ed_private_key IS NOT NULL AND ed_private_key != ''").Scan(&countEd)
+
+	if countSecretKey == 0 && countObfuscationKey == 0 && countMLKEM == 0 && countEd == 0 {
+		return
+	}
+
+	clearColumn := func(column string) {
+		result := core.DB.Exec(
+			"UPDATE apps SET " + column + " = '' WHERE " + column + " IS NOT NULL AND " + column + " != ''",
+		)
+		if result.Error != nil {
+			kit.SugaredLogger.Warnf("[安全] 清空 %s 失败: %v", column, result.Error)
+		} else if result.RowsAffected > 0 {
+			kit.SugaredLogger.Debugf("[安全] 已清空 %d 条 %s 明文记录", result.RowsAffected, column)
+		}
+	}
+
+	clearColumn("secret_key")
+	clearColumn("obfuscation_key")
+	clearColumn("mlkem_private_key")
+	clearColumn("ed_private_key")
+	clearColumn("x25519_private_key")
+}
+
+// migrateAppX25519Keys 为现有 App 生成 X25519 密钥对
+func migrateAppX25519Keys() {
+	var apps []models.App
+	if err := core.DB.Where("x25519_public_key IS NULL OR x25519_public_key = ''").Find(&apps).Error; err != nil {
+		kit.SugaredLogger.Warnf("[迁移] 查询需要生成 X25519 密钥的 App 失败: %v", err)
+		return
+	}
+	if len(apps) == 0 {
+		return
+	}
+
+	kit.SugaredLogger.Debugf("[迁移] 发现 %d 个 App 需要生成 X25519 密钥", len(apps))
+
+	for _, app := range apps {
+		x25519Pub, x25519Priv, err := kit.GenerateX25519Keys()
+		if err != nil {
+			kit.SugaredLogger.Warnf("[迁移] App %s 生成 X25519 密钥失败: %v", app.AppID, err)
+			continue
+		}
+
+		// 加密私钥（使用 RSA 混合加密）
+		encryptedSessionKey, encryptedPriv, err := kit.EncryptAppKey(x25519Priv)
+		if err != nil {
+			kit.SugaredLogger.Warnf("[迁移] App %s 加密 X25519 私钥失败: %v", app.AppID, err)
+			continue
+		}
+
+		if err := core.DB.Model(&app).Updates(map[string]interface{}{
+			"x25519_public_key":            x25519Pub,
+			"x25519_private_key":           "",
+			"x25519_private_key_encrypted": encryptedPriv,
+			"encrypted_session_key":        encryptedSessionKey,
+		}).Error; err != nil {
+			kit.SugaredLogger.Warnf("[迁移] App %s 更新 X25519 密钥失败: %v", app.AppID, err)
+			continue
+		}
+
+		kit.SugaredLogger.Debugf("[迁移] App %s 已生成 X25519 密钥", app.AppID)
+	}
+
+	kit.SugaredLogger.Debug("[迁移] X25519 密钥迁移完成")
+}
+
+// migrateAppVersionKeys 为现有版本生成版本密钥
+func migrateAppVersionKeys() {
+	var versions []models.AppVersion
+	if err := core.DB.Where("version_key IS NULL OR version_key = ''").Find(&versions).Error; err != nil {
+		kit.SugaredLogger.Warnf("[迁移] 查询需要生成版本密钥的版本失败: %v", err)
+		return
+	}
+	if len(versions) == 0 {
+		return
+	}
+
+	kit.SugaredLogger.Debugf("[迁移] 发现 %d 个版本需要生成版本密钥", len(versions))
+
+	for _, version := range versions {
+		versionKey, err := kit.GenerateRandomKey(32)
+		if err != nil {
+			kit.SugaredLogger.Warnf("[迁移] 版本 %s 生成版本密钥失败: %v", version.Version, err)
+			continue
+		}
+
+		if err := core.DB.Model(&version).Update("version_key", versionKey).Error; err != nil {
+			kit.SugaredLogger.Warnf("[迁移] 版本 %s 更新版本密钥失败: %v", version.Version, err)
+			continue
+		}
+	}
+
+	kit.SugaredLogger.Debug("[迁移] 版本密钥迁移完成")
+}

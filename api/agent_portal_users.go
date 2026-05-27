@@ -1,0 +1,441 @@
+package api
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"hexmlm/database/models"
+	"hexmlm/internal/kit"
+	"hexmlm/internal/services"
+
+	"github.com/gin-gonic/gin"
+	"go.uber.org/zap"
+	"golang.org/x/crypto/bcrypt"
+)
+
+func GetAgentLicenseUsers(c *gin.Context) {
+	agent, ok := getCurrentAgent(c)
+	if !ok {
+		return
+	}
+
+	appID := strings.TrimSpace(c.Query("app_id"))
+	status := strings.TrimSpace(c.Query("status"))
+	keyword := strings.TrimSpace(c.Query("keyword"))
+	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
+	pageSize, _ := strconv.Atoi(c.DefaultQuery("page_size", "20"))
+
+	if page < 1 {
+		page = 1
+	}
+	if pageSize < 1 || pageSize > 100 {
+		pageSize = 20
+	}
+
+	allowedApps, err := getAgentAuthorizedApps(agent)
+	if err != nil {
+		kit.Logger.Error("获取代理授权应用失败",
+			zap.String("agent_id", agent.AgentID),
+			zap.Error(err))
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "加载用户列表失败，请稍后再试"})
+		return
+	}
+
+	allowedAppIDs := make([]string, 0, len(allowedApps))
+	for _, app := range allowedApps {
+		allowedAppIDs = append(allowedAppIDs, app.AppID)
+	}
+
+	if appID != "" {
+		if _, ok := getAuthorizedAgentApp(agent, appID); !ok {
+			c.JSON(http.StatusForbidden, gin.H{"error": "无权访问此应用"})
+			return
+		}
+		allowedAppIDs = []string{appID}
+	}
+
+	if len(allowedAppIDs) == 0 {
+		c.JSON(http.StatusOK, LicenseUserListResponse{Total: 0, Items: []models.LicenseUser{}})
+		return
+	}
+
+	licenseUserService := serviceProvider().LicenseUserManagement()
+	if err := licenseUserService.SyncExhaustedLicenseUsers(allowedAppIDs); err != nil {
+		kit.Logger.Error("同步余额耗尽用户状态失败",
+			zap.String("agent_id", agent.AgentID),
+			zap.Int("app_count", len(allowedAppIDs)),
+			zap.Error(err))
+	}
+
+	result, err := serviceProvider().AgentPortalUser().ListUsers(agent.AgentID, allowedAppIDs, services.AgentPortalUserFilters{
+		Status:  status,
+		Keyword: keyword,
+	}, page, pageSize)
+	if err != nil {
+		kit.Logger.Error("获取代理终端用户列表失败",
+			zap.String("agent_id", agent.AgentID),
+			zap.Error(err))
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "加载用户列表失败，请稍后再试"})
+		return
+	}
+	if err := licenseUserService.ApplyEffectiveStatuses(result.Items); err != nil {
+		kit.Logger.Error("加载应用计费模式失败",
+			zap.String("agent_id", agent.AgentID),
+			zap.Error(err))
+	}
+
+	c.JSON(http.StatusOK, LicenseUserListResponse{Total: result.Total, Items: result.Items})
+}
+
+func CreateAgentLicenseUser(c *gin.Context) {
+	agent, ok := getCurrentAgent(c)
+	if !ok {
+		return
+	}
+
+	var req CreateLicenseUserRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "请检查输入的参数是否正确"})
+		return
+	}
+
+	if req.Email != "" {
+		if err := validateLicenseUserEmail(req.Email); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
+	}
+
+	app, ok := getAuthorizedAgentApp(agent, req.AppID)
+	if !ok {
+		c.JSON(http.StatusForbidden, gin.H{"error": "无权操作此应用"})
+		return
+	}
+
+	user := models.LicenseUser{
+		AppID:         req.AppID,
+		AgentID:       agent.AgentID,
+		Username:      req.Username,
+		Email:         req.Email,
+		VipLevel:      req.VipLevel,
+		BalanceTime:   req.BalanceTime,
+		BalancePoints: req.BalancePoints,
+		UnbindQuota:   app.DefaultUnbindQuota,
+		Status:        models.UserStatusActive,
+	}
+
+	if req.Password != "" {
+		hashedPassword, _ := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)
+		user.PasswordHash = string(hashedPassword)
+	}
+
+	createdUser, err := serviceProvider().AgentPortalUser().CreateUser(user)
+	if err != nil {
+		if errors.Is(err, services.ErrAgentPortalUserConflict) {
+			c.JSON(http.StatusConflict, gin.H{"error": "用户名已存在，请使用其他用户名"})
+			return
+		}
+		kit.Logger.Error("代理创建终端用户失败",
+			zap.String("agent_id", agent.AgentID),
+			zap.String("app_id", req.AppID),
+			zap.String("username", req.Username),
+			zap.Error(err))
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "创建用户失败，请稍后再试"})
+		return
+	}
+
+	kit.Logger.Info("代理创建终端用户成功",
+		zap.String("agent_id", agent.AgentID),
+		zap.String("app_id", req.AppID),
+		zap.String("user_id", createdUser.UserID),
+		zap.String("username", createdUser.Username))
+
+	c.JSON(http.StatusOK, licenseUserToDTO(*createdUser))
+}
+
+// GetAgentLicenseUser 获取单个用户详情
+func GetAgentLicenseUser(c *gin.Context) {
+	agent, ok := getCurrentAgent(c)
+	if !ok {
+		return
+	}
+
+	userID := c.Param("id")
+	user, err := serviceProvider().AgentPortalUser().GetUser(agent.AgentID, userID)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "用户不存在"})
+		return
+	}
+
+	c.JSON(http.StatusOK, licenseUserToDTO(*user))
+}
+
+// UpdateAgentLicenseUser 更新用户
+func UpdateAgentLicenseUser(c *gin.Context) {
+	agent, ok := getCurrentAgent(c)
+	if !ok {
+		return
+	}
+
+	userID := c.Param("id")
+
+	var req struct {
+		Email         *string `json:"email"`
+		VipLevel      *int    `json:"vip_level"`
+		BalanceTime   *int64  `json:"balance_time"`
+		BalancePoints *int64  `json:"balance_points"`
+		UnbindQuota   *int    `json:"unbind_quota"`
+		Status        *string `json:"status"`
+	}
+
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "参数格式错误"})
+		return
+	}
+
+	updates := make(map[string]interface{})
+	if req.Email != nil {
+		if *req.Email != "" {
+			if err := validateLicenseUserEmail(*req.Email); err != nil {
+				c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+				return
+			}
+		}
+		updates["email"] = *req.Email
+	}
+	if req.VipLevel != nil {
+		updates["vip_level"] = *req.VipLevel
+	}
+	if req.BalanceTime != nil {
+		updates["balance_time"] = *req.BalanceTime
+	}
+	if req.BalancePoints != nil {
+		updates["balance_points"] = *req.BalancePoints
+	}
+	if req.UnbindQuota != nil {
+		updates["unbind_quota"] = *req.UnbindQuota
+	}
+	if req.Status != nil {
+		updates["status"] = *req.Status
+	}
+
+	user, err := serviceProvider().AgentPortalUser().UpdateUser(agent.AgentID, userID, updates)
+	if err != nil {
+		if errors.Is(err, services.ErrAgentPortalUserNotFound) {
+			c.JSON(http.StatusNotFound, gin.H{"error": "用户不存在"})
+			return
+		}
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "更新用户失败"})
+		return
+	}
+
+	c.JSON(http.StatusOK, licenseUserToDTO(*user))
+}
+
+// DeleteAgentLicenseUser 删除用户
+func DeleteAgentLicenseUser(c *gin.Context) {
+	agent, ok := getCurrentAgent(c)
+	if !ok {
+		return
+	}
+
+	userID := c.Param("id")
+	err := serviceProvider().AgentPortalUser().DeleteUser(agent.AgentID, userID)
+	if err != nil {
+		if errors.Is(err, services.ErrAgentPortalUserNotFound) {
+			c.JSON(http.StatusNotFound, gin.H{"error": "用户不存在"})
+			return
+		}
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "删除用户失败"})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"message": "用户已删除"})
+}
+
+// BatchUpdateAgentLicenseUsers 批量操作代理商用户
+func BatchUpdateAgentLicenseUsers(c *gin.Context) {
+	agent, ok := getCurrentAgent(c)
+	if !ok {
+		return
+	}
+
+	var req struct {
+		Action  string   `json:"action" binding:"required"`
+		UserIDs []string `json:"user_ids" binding:"required"`
+		Value   int      `json:"value"` // 用于扣除/增加时间点数
+	}
+
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "参数格式错误"})
+		return
+	}
+
+	if len(req.UserIDs) == 0 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "请选择要操作的用户"})
+		return
+	}
+
+	if len(req.UserIDs) > 100 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "单次最多操作100个用户"})
+		return
+	}
+
+	// 获取授权应用列表
+	allowedApps, err := getAgentAuthorizedApps(agent)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "操作失败"})
+		return
+	}
+	allowedAppIDs := make([]string, 0, len(allowedApps))
+	for _, app := range allowedApps {
+		allowedAppIDs = append(allowedAppIDs, app.AppID)
+	}
+
+	switch req.Action {
+	case "deduct_time":
+		if req.Value <= 0 {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "扣除时间必须大于0"})
+			return
+		}
+	case "add_time":
+		if req.Value <= 0 {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "增加时间必须大于0"})
+			return
+		}
+	case "deduct_points":
+		if req.Value <= 0 {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "扣除点数必须大于0"})
+			return
+		}
+	case "add_points":
+		if req.Value <= 0 {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "增加点数必须大于0"})
+			return
+		}
+	}
+
+	updateErr := serviceProvider().AgentPortalUser().BatchUpdateUsers(agent.AgentID, allowedAppIDs, services.AgentPortalBatchUserUpdateRequest{
+		Action:  req.Action,
+		UserIDs: req.UserIDs,
+		Value:   req.Value,
+	})
+	if updateErr != nil {
+		if errors.Is(updateErr, services.ErrAgentPortalUserForbidden) {
+			c.JSON(http.StatusForbidden, gin.H{"error": "包含无权操作的用户"})
+			return
+		}
+		if errors.Is(updateErr, services.ErrAgentPortalUserUnknownAction) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "未知的操作类型"})
+			return
+		}
+		kit.Logger.Error("批量操作用户失败",
+			zap.String("agent_id", agent.AgentID),
+			zap.String("action", req.Action),
+			zap.Any("user_ids", req.UserIDs),
+			zap.Error(updateErr))
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "操作失败"})
+		return
+	}
+
+	kit.Logger.Info("代理批量操作用户成功",
+		zap.String("agent_id", agent.AgentID),
+		zap.String("action", req.Action),
+		zap.Int("count", len(req.UserIDs)))
+
+	c.JSON(http.StatusOK, gin.H{
+		"message": "操作成功",
+		"count":   len(req.UserIDs),
+	})
+}
+
+// UnbindAgentLicenseUser 解绑设备
+func UnbindAgentLicenseUser(c *gin.Context) {
+	agent, ok := getCurrentAgent(c)
+	if !ok {
+		return
+	}
+
+	userID := c.Param("id")
+	user, err := serviceProvider().AgentPortalUser().GetUser(agent.AgentID, userID)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "用户不存在"})
+		return
+	}
+
+	if err := UnbindDeviceInternal(user, nil, "", "admin"); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "解绑失败"})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"message": "设备已解绑"})
+}
+
+// ResetAgentLicenseUserPassword 重置用户密码
+func ResetAgentLicenseUserPassword(c *gin.Context) {
+	agent, ok := getCurrentAgent(c)
+	if !ok {
+		return
+	}
+
+	userID := c.Param("id")
+
+	var req struct {
+		NewPassword string `json:"new_password" binding:"required,min=6,max=64"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "密码长度需在6-64位之间"})
+		return
+	}
+
+	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(req.NewPassword), bcrypt.DefaultCost)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "密码加密失败"})
+		return
+	}
+
+	if err := serviceProvider().AgentPortalUser().UpdatePasswordHash(agent.AgentID, userID, string(hashedPassword)); err != nil {
+		if errors.Is(err, services.ErrAgentPortalUserNotFound) {
+			c.JSON(http.StatusNotFound, gin.H{"error": "用户不存在"})
+			return
+		}
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "重置密码失败"})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"message": "密码已重置"})
+}
+
+// GenerateAgentLicenseUserResetCode 生成重置码
+func GenerateAgentLicenseUserResetCode(c *gin.Context) {
+	agent, ok := getCurrentAgent(c)
+	if !ok {
+		return
+	}
+
+	userID := c.Param("id")
+
+	// 生成8位随机重置码
+	bytes := make([]byte, 4)
+	rand.Read(bytes)
+	resetCode := hex.EncodeToString(bytes)
+
+	expiry := time.Now().Add(24 * time.Hour)
+
+	// 保存人工重置码：pending_verify_code 存储为 MANUAL:<code>
+	if err := serviceProvider().AgentPortalUser().SetManualResetCode(agent.AgentID, userID, resetCode, expiry); err != nil {
+		if errors.Is(err, services.ErrAgentPortalUserNotFound) {
+			c.JSON(http.StatusNotFound, gin.H{"error": "用户不存在"})
+			return
+		}
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "生成重置码失败"})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"reset_code": resetCode, "expires_at": expiry})
+}

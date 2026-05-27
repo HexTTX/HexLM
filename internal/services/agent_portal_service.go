@@ -1,0 +1,220 @@
+package services
+
+import (
+	"strings"
+	"time"
+
+	"hexmlm/database/models"
+
+	"gorm.io/gorm"
+)
+
+// AgentAppSummary 是代理门户应用概览项。
+type AgentAppSummary struct {
+	AppID       string `json:"app_id"`
+	Name        string `json:"name"`
+	Status      string `json:"status"`
+	UserCount   int64  `json:"user_count"`
+	OnlineCount int64  `json:"online_count"`
+}
+
+// AgentPortalDashboardStats 是代理门户仪表盘统计。
+type AgentPortalDashboardStats struct {
+	TotalOrders     int64
+	PendingOrders   int64
+	CompletedOrders int64
+	MonthSales      float64
+	UserCount       int64
+	CardCount       int64
+	AppCount        int
+	RecentOrders    []models.SupplyOrder
+}
+
+// AgentPortalService 管理代理门户基础查询。
+type AgentPortalService struct {
+	db *gorm.DB
+}
+
+// NewAgentPortalService 创建代理门户服务实例。允许注入 DB，便于测试；无参时使用默认 DB。
+func NewAgentPortalService(db ...*gorm.DB) *AgentPortalService {
+	selectedDB := selectServiceDB(db...)
+	return &AgentPortalService{db: selectedDB}
+}
+
+// ListAuthorizedApps 获取代理商已授权且启用代理功能的应用。
+func (s *AgentPortalService) ListAuthorizedApps(agent *models.Agent) ([]models.App, error) {
+	if agent == nil || len(agent.AuthorizedApps) == 0 {
+		return []models.App{}, nil
+	}
+
+	var apps []models.App
+	if err := s.db.
+		Select("app_id", "user_id", "name", "status", "agent_enabled").
+		Where("user_id = ? AND agent_enabled = ? AND app_id IN ?", agent.UserID, true, []string(agent.AuthorizedApps)).
+		Order("created_at DESC").
+		Find(&apps).Error; err != nil {
+		return nil, err
+	}
+	return apps, nil
+}
+
+// GetAuthorizedApp 获取代理商已授权的单个应用。未授权、未启用代理或不存在均返回 false。
+func (s *AgentPortalService) GetAuthorizedApp(agent *models.Agent, appID string) (*models.App, bool) {
+	if agent == nil || strings.TrimSpace(appID) == "" {
+		return nil, false
+	}
+	if !agentHasAuthorizedApp(agent, appID) {
+		return nil, false
+	}
+
+	var app models.App
+	if err := s.db.
+		Select("app_id", "user_id", "name", "status", "agent_enabled", "default_unbind_quota").
+		Where("app_id = ? AND user_id = ? AND agent_enabled = ?", appID, agent.UserID, true).
+		First(&app).Error; err != nil {
+		return nil, false
+	}
+
+	return &app, true
+}
+
+// BuildAppSummaries 生成代理门户应用概览，包含用户数和在线数。
+func (s *AgentPortalService) BuildAppSummaries(agent *models.Agent, apps []models.App, now time.Time) []AgentAppSummary {
+	if agent == nil || len(apps) == 0 {
+		return []AgentAppSummary{}
+	}
+	if now.IsZero() {
+		now = time.Now()
+	}
+
+	appIDs := appIDsFromApps(apps)
+	userCountMap := s.countLicenseUsersByApp(appIDs, agent.AgentID)
+	fiveMinAgo := now.Add(-5 * time.Minute)
+	onlineCountMap := s.countOnlineSessionsByApp(appIDs, agent.AgentID, fiveMinAgo)
+
+	result := make([]AgentAppSummary, 0, len(apps))
+	for _, app := range apps {
+		result = append(result, AgentAppSummary{
+			AppID:       app.AppID,
+			Name:        app.Name,
+			Status:      app.Status,
+			UserCount:   userCountMap[app.AppID],
+			OnlineCount: onlineCountMap[app.AppID],
+		})
+	}
+	return result
+}
+
+// GetDashboardStats 获取代理门户仪表盘统计。
+func (s *AgentPortalService) GetDashboardStats(agent *models.Agent, appIDs []string, now time.Time) AgentPortalDashboardStats {
+	if agent == nil {
+		return AgentPortalDashboardStats{}
+	}
+	if now.IsZero() {
+		now = time.Now()
+	}
+
+	var stats AgentPortalDashboardStats
+	stats.AppCount = len(appIDs)
+	s.dashboardOrderQuery(agent, appIDs).Count(&stats.TotalOrders)
+	s.dashboardOrderQuery(agent, appIDs).Where("status = ?", models.SupplyOrderStatusPending).Count(&stats.PendingOrders)
+	s.dashboardOrderQuery(agent, appIDs).Where("status = ?", models.SupplyOrderStatusCompleted).Count(&stats.CompletedOrders)
+
+	firstOfMonth := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, now.Location())
+	s.db.Model(&models.SupplyOrder{}).
+		Where("user_id = ? AND agent_id = ? AND status = ? AND created_at >= ?",
+			agent.UserID, agent.AgentID, models.SupplyOrderStatusCompleted, firstOfMonth).
+		Select("COALESCE(SUM(total_price), 0)").
+		Scan(&stats.MonthSales)
+
+	if len(appIDs) > 0 {
+		s.db.Model(&models.LicenseUser{}).
+			Where("app_id IN ? AND agent_id = ?", appIDs, agent.AgentID).
+			Count(&stats.UserCount)
+		s.db.Model(&models.Card{}).
+			Where("app_id IN ? AND agent_id = ?", appIDs, agent.AgentID).
+			Count(&stats.CardCount)
+	}
+
+	s.db.Where("user_id = ? AND agent_id = ?", agent.UserID, agent.AgentID).
+		Order("created_at DESC").
+		Limit(5).
+		Find(&stats.RecentOrders)
+
+	return stats
+}
+
+func agentHasAuthorizedApp(agent *models.Agent, appID string) bool {
+	for _, authorizedAppID := range agent.AuthorizedApps {
+		if authorizedAppID == appID {
+			return true
+		}
+	}
+	return false
+}
+
+func appIDsFromApps(apps []models.App) []string {
+	appIDs := make([]string, 0, len(apps))
+	for _, app := range apps {
+		appIDs = append(appIDs, app.AppID)
+	}
+	return appIDs
+}
+
+func (s *AgentPortalService) countLicenseUsersByApp(appIDs []string, agentID string) map[string]int64 {
+	type userCountAgg struct {
+		AppID string
+		Count int64
+	}
+
+	result := make(map[string]int64)
+	if len(appIDs) == 0 || agentID == "" {
+		return result
+	}
+
+	query := s.db.Model(&models.LicenseUser{}).
+		Select("app_id, COUNT(*) as count").
+		Where("app_id IN ? AND agent_id = ?", appIDs, agentID)
+
+	var aggs []userCountAgg
+	query.Group("app_id").Scan(&aggs)
+	for _, agg := range aggs {
+		result[agg.AppID] = agg.Count
+	}
+	return result
+}
+
+func (s *AgentPortalService) countOnlineSessionsByApp(appIDs []string, agentID string, heartbeatAfter time.Time) map[string]int64 {
+	type sessionCountAgg struct {
+		AppID string
+		Count int64
+	}
+
+	result := make(map[string]int64)
+	if len(appIDs) == 0 || agentID == "" {
+		return result
+	}
+
+	var aggs []sessionCountAgg
+	s.db.Model(&models.Session{}).
+		Select("sessions.app_id, COUNT(DISTINCT sessions.user_id) as count").
+		Joins("INNER JOIN license_users ON sessions.user_id = license_users.user_id AND sessions.app_id = license_users.app_id").
+		Where("sessions.app_id IN ? AND license_users.agent_id = ?", appIDs, agentID).
+		Where("sessions.status = ? AND sessions.last_heartbeat_at > ?", models.SessionStatusOnline, heartbeatAfter).
+		Where("license_users.deleted_at IS NULL").
+		Group("sessions.app_id").
+		Scan(&aggs)
+	for _, agg := range aggs {
+		result[agg.AppID] = agg.Count
+	}
+	return result
+}
+
+func (s *AgentPortalService) dashboardOrderQuery(agent *models.Agent, appIDs []string) *gorm.DB {
+	query := s.db.Model(&models.SupplyOrder{}).
+		Where("user_id = ? AND agent_id = ?", agent.UserID, agent.AgentID)
+	if len(appIDs) > 0 {
+		query = query.Where("app_id IN ?", appIDs)
+	}
+	return query
+}

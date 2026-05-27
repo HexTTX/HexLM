@@ -1,0 +1,73 @@
+name: hexmlm-local
+
+services:
+  hexmlm:
+    build:
+      context: ../..
+      dockerfile: Dockerfile
+    image: hexmlm:local
+    container_name: hexmlm-local
+    restart: unless-stopped
+    ports:
+      - "${BIND_HOST:-0.0.0.0}:${HEXLM_PORT:-8080}:8080"
+    env_file:
+      - ../../.env
+    environment:
+      CONFIG_PATH: ${CONFIG_PATH:-/app/runtime/config.yaml}
+      GIN_MODE: ${GIN_MODE:-release}
+      APP_ENV: ${APP_ENV:-production}
+      SERVER_HOST: ${SERVER_HOST:-0.0.0.0}
+      SERVER_PORT: ${SERVER_PORT:-8080}
+      DB_TYPE: mysql
+      DB_HOST: mysql
+      DB_PORT: 3306
+      DB_USERNAME: ${DB_USERNAME:-hexmlm}
+      DB_PASSWORD: ${DB_PASSWORD:-hexmlm-change-me}
+      DB_NAME: ${DB_NAME:-hexmlm}
+      DB_CHARSET: ${DB_CHARSET:-utf8mb4}
+      DB_AUTO_MIGRATE: ${DB_AUTO_MIGRATE:-true}
+      DB_AUTO_SEED: ${DB_AUTO_SEED:-false}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      JWT_SECRET: ${JWT_SECRET:-}
+      HEXLM_MASTER_SALT: ${HEXLM_MASTER_SALT:-}
+    volumes:
+      - hexmlm-local-runtime:/app/runtime
+    depends_on:
+      mysql:
+        condition: service_healthy
+    networks:
+      - hexmlm-local-net
+
+  mysql:
+    image: mysql:8.4
+    container_name: hexmlm-local-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${HEXLM_MYSQL_ROOT_PASSWORD:-hexmlm-root-change-me}
+      MYSQL_DATABASE: ${HEXLM_MYSQL_DATABASE:-hexmlm}
+      MYSQL_USER: ${HEXLM_MYSQL_USER:-hexmlm}
+      MYSQL_PASSWORD: ${HEXLM_MYSQL_PASSWORD:-hexmlm-change-me}
+      TZ: ${TZ:-Asia/Shanghai}
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u$${MYSQL_USER} -p$${MYSQL_PASSWORD} --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+    volumes:
+      - hexmlm-local-mysql-data:/var/lib/mysql
+    networks:
+      - hexmlm-local-net
+
+networks:
+  hexmlm-local-net:
+    driver: bridge
+
+volumes:
+  hexmlm-local-runtime:
+    name: hexmlm-local_runtime
+  hexmlm-local-mysql-data:
+    name: hexmlm-local_mysql_data

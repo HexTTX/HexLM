@@ -1,0 +1,208 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import Profile from './Profile.vue'
+import { authApi } from '@/lib/axios'
+import { useUserStore } from '@/stores/user'
+
+vi.mock('@/components/ui/tabs', () => ({
+  Tabs: {
+    template: '<div><slot /></div>'
+  },
+  TabsList: {
+    template: '<div><slot /></div>'
+  },
+  TabsTrigger: {
+    template: '<button type="button"><slot /></button>'
+  },
+  TabsContent: {
+    template: '<div><slot /></div>'
+  }
+}))
+
+vi.mock('@/lib/axios', () => ({
+  authApi: {
+    get: vi.fn(),
+    put: vi.fn()
+  }
+}))
+
+const mockedAuthGet = vi.mocked(authApi.get)
+const mockedAuthPut = vi.mocked(authApi.put)
+let reloadSpy: ReturnType<typeof vi.fn>
+
+async function mountProfile() {
+  const wrapper = mount(Profile)
+  await flushPromises()
+  return wrapper
+}
+
+function input(wrapper: ReturnType<typeof mount>, selector: string) {
+  return wrapper.get<HTMLInputElement>(selector)
+}
+
+function value(wrapper: ReturnType<typeof mount>, selector: string) {
+  return input(wrapper, selector).element.value
+}
+
+function buttonByText(wrapper: ReturnType<typeof mount>, text: string) {
+  const button = wrapper.findAll('button').find(item => item.text().includes(text))
+  if (!button) {
+    throw new Error(`Button not found: ${text}`)
+  }
+  return button
+}
+
+describe('Profile', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    localStorage.clear()
+    vi.clearAllMocks()
+    vi.useFakeTimers()
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    reloadSpy = vi.fn()
+    Object.defineProperty(window, 'location', {
+      configurable: true,
+      value: { ...window.location, reload: reloadSpy }
+    })
+    mockedAuthGet.mockResolvedValue({
+      data: {
+        username: 'admin',
+        email: 'admin@example.com'
+      }
+    })
+  })
+
+  afterEach(() => {
+    vi.runOnlyPendingTimers()
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+  })
+
+  it('loads profile and fills account form', async () => {
+    const wrapper = await mountProfile()
+
+    expect(wrapper.text()).toContain('个人资料')
+    expect(wrapper.text()).toContain('管理您的账号设置和偏好。')
+    expect(wrapper.text()).toContain('基本信息')
+    expect(wrapper.text()).toContain('安全设置')
+    expect(value(wrapper, '#username')).toBe('admin')
+    expect(value(wrapper, '#email')).toBe('admin@example.com')
+    expect(mockedAuthGet).toHaveBeenCalledWith('/auth/me', { timeout: 5000 })
+  })
+
+  it('validates username and email before saving profile', async () => {
+    const wrapper = await mountProfile()
+
+    await input(wrapper, '#username').setValue('ab')
+    await buttonByText(wrapper, '保存更改').trigger('click')
+
+    expect(wrapper.text()).toContain('用户名长度不能少于3位')
+    expect(mockedAuthPut).not.toHaveBeenCalled()
+
+    await input(wrapper, '#username').setValue('valid_name')
+    await input(wrapper, '#email').setValue('invalid-email')
+    await buttonByText(wrapper, '保存更改').trigger('click')
+
+    expect(wrapper.text()).toContain('邮箱格式不正确')
+    expect(mockedAuthPut).not.toHaveBeenCalled()
+  })
+
+  it('saves profile, updates user store and shows success message', async () => {
+    mockedAuthPut.mockResolvedValueOnce({ data: {} })
+    const wrapper = await mountProfile()
+    const userStore = useUserStore()
+    userStore.setLogin('token', { username: 'admin', role: 'admin', email: 'old@example.com' })
+    const updateUserSpy = vi.spyOn(userStore, 'updateUser')
+
+    await input(wrapper, '#username').setValue('  root  ')
+    await input(wrapper, '#email').setValue('root@example.com')
+    await buttonByText(wrapper, '保存更改').trigger('click')
+    await flushPromises()
+
+    expect(mockedAuthPut).toHaveBeenCalledWith('/auth/me', {
+      username: 'root',
+      email: 'root@example.com'
+    }, { timeout: 5000 })
+    expect(updateUserSpy).toHaveBeenCalledWith({
+      username: 'root',
+      email: 'root@example.com'
+    })
+    expect(value(wrapper, '#username')).toBe('root')
+    expect(wrapper.text()).toContain('基本信息更新成功')
+  })
+
+  it('shows backend error when saving profile fails', async () => {
+    mockedAuthPut.mockRejectedValueOnce({ response: { data: { message: '用户名已存在' } } })
+    const wrapper = await mountProfile()
+
+    await input(wrapper, '#username').setValue('root')
+    await buttonByText(wrapper, '保存更改').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('用户名已存在')
+  })
+
+  it('validates password confirmation before changing password', async () => {
+    const wrapper = await mountProfile()
+
+    await input(wrapper, '#new').setValue('new-password')
+    await input(wrapper, '#confirm').setValue('different-password')
+    await buttonByText(wrapper, '修改密码').trigger('click')
+
+    expect(wrapper.text()).toContain('两次输入的密码不一致')
+    expect(mockedAuthPut).not.toHaveBeenCalled()
+  })
+
+  it('changes password and logs out after delay', async () => {
+    mockedAuthPut.mockResolvedValueOnce({ data: {} })
+    const wrapper = await mountProfile()
+    const userStore = useUserStore()
+    userStore.setLogin('token', { username: 'admin', role: 'admin' })
+    const logoutSpy = vi.spyOn(userStore, 'logout')
+
+    await input(wrapper, '#old').setValue('old-password')
+    await input(wrapper, '#new').setValue('new-password')
+    await input(wrapper, '#confirm').setValue('new-password')
+    await buttonByText(wrapper, '修改密码').trigger('click')
+    await flushPromises()
+
+    expect(mockedAuthPut).toHaveBeenCalledWith('/auth/me', {
+      old_password: 'old-password',
+      new_password: 'new-password'
+    }, { timeout: 5000 })
+    expect(wrapper.text()).toContain('密码修改成功，请重新登录')
+
+    await vi.advanceTimersByTimeAsync(1500)
+
+    expect(logoutSpy).toHaveBeenCalled()
+    expect(reloadSpy).toHaveBeenCalled()
+  })
+
+  it('shows backend error and keeps session when password change fails', async () => {
+    mockedAuthPut.mockRejectedValueOnce({ response: { data: { message: '当前密码错误' } } })
+    const wrapper = await mountProfile()
+    const userStore = useUserStore()
+    userStore.setLogin('token', { username: 'admin', role: 'admin' })
+    const logoutSpy = vi.spyOn(userStore, 'logout')
+
+    await input(wrapper, '#old').setValue('wrong-password')
+    await input(wrapper, '#new').setValue('new-password')
+    await input(wrapper, '#confirm').setValue('new-password')
+    await buttonByText(wrapper, '修改密码').trigger('click')
+    await flushPromises()
+
+    expect(mockedAuthPut).toHaveBeenCalledWith('/auth/me', {
+      old_password: 'wrong-password',
+      new_password: 'new-password'
+    }, { timeout: 5000 })
+    expect(wrapper.text()).toContain('当前密码错误')
+    expect(value(wrapper, '#old')).toBe('wrong-password')
+    expect(value(wrapper, '#new')).toBe('new-password')
+
+    await vi.advanceTimersByTimeAsync(1500)
+
+    expect(logoutSpy).not.toHaveBeenCalled()
+    expect(reloadSpy).not.toHaveBeenCalled()
+  })
+})

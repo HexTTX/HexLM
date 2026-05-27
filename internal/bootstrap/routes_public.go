@@ -1,0 +1,186 @@
+package bootstrap
+
+import (
+	"bytes"
+	"io/fs"
+	"net/http"
+	"os"
+	"path"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"hexmlm/api"
+	"hexmlm/config"
+	"hexmlm/database/core"
+	"hexmlm/internal/middleware"
+
+	"github.com/gin-gonic/gin"
+)
+
+var embeddedFrontendFS fs.FS
+
+// SetEmbeddedFrontendFS sets the optional frontend asset filesystem embedded by the root server binary.
+func SetEmbeddedFrontendFS(fsys fs.FS) {
+	embeddedFrontendFS = fsys
+}
+
+// registerPublicRoutes 注册剩余的公开路由
+//
+// 包含：
+//   - 文档接口（/api/docs/*）
+//   - 支付回调（由 api.RegisterPaymentCallbackRoutes 注册）
+//   - 销售页面（由 api.RegisterShopRoutes 注册）
+//   - 健康检查（/ping、/health、/ready）
+//   - 静态资源 + SPA 兜底（/assets、/favicon.ico、/downloads、NoRoute）
+func registerPublicRoutes(r *gin.Engine) {
+	registerDocsRoutes(r)
+	api.RegisterPaymentCallbackRoutes(r)
+	api.RegisterShopRoutes(r)
+	registerHealthRoutes(r)
+	registerStaticAndFallback(r)
+}
+
+func registerDocsRoutes(r *gin.Engine) {
+	docs := r.Group("/api/docs")
+	docs.Use(middleware.GlobalRateLimitMiddleware(100*time.Millisecond, 30))
+	{
+		docs.GET("/api", api.GetApiDocs)
+		docs.GET("/sdk", api.GetSdkDocs)
+		docs.GET("/guide", api.GetGuideDocs)
+	}
+}
+
+func registerHealthRoutes(r *gin.Engine) {
+	r.GET("/ping", middleware.GlobalRateLimitMiddleware(100*time.Millisecond, 30), func(c *gin.Context) {
+		c.JSON(200, gin.H{"message": "pong"})
+	})
+
+	// 存活探针：服务是否存活
+	r.GET("/health", middleware.GlobalRateLimitMiddleware(100*time.Millisecond, 30), func(c *gin.Context) {
+		c.JSON(200, gin.H{
+			"status":    "ok",
+			"timestamp": time.Now().Unix(),
+		})
+	})
+
+	// 就绪探针：服务是否就绪（检查数据库连接）
+	r.GET("/ready", middleware.GlobalRateLimitMiddleware(200*time.Millisecond, 20), func(c *gin.Context) {
+		sqlDB, err := core.DB.DB()
+		if err != nil {
+			c.JSON(503, gin.H{
+				"status": "not_ready",
+				"error":  "database connection failed",
+			})
+			return
+		}
+
+		if err := sqlDB.Ping(); err != nil {
+			c.JSON(503, gin.H{
+				"status": "not_ready",
+				"error":  "database ping failed",
+			})
+			return
+		}
+
+		c.JSON(200, gin.H{
+			"status":    "ready",
+			"timestamp": time.Now().Unix(),
+		})
+	})
+}
+
+// registerStaticAndFallback 注册前端静态资源、下载目录与 SPA 路由兜底
+func registerStaticAndFallback(r *gin.Engine) {
+	downloadsDir := config.ResolvePath("downloads")
+	if downloadsStat, err := os.Stat(downloadsDir); err == nil && downloadsStat.IsDir() {
+		r.Static("/downloads", downloadsDir)
+	}
+
+	if frontendFSHasIndex(embeddedFrontendFS) {
+		registerEmbeddedFrontend(r, embeddedFrontendFS)
+		return
+	}
+
+	registerExternalFrontend(r)
+}
+
+func frontendFSHasIndex(fsys fs.FS) bool {
+	if fsys == nil {
+		return false
+	}
+	stat, err := fs.Stat(fsys, "index.html")
+	return err == nil && !stat.IsDir()
+}
+
+func registerEmbeddedFrontend(r *gin.Engine, frontendFS fs.FS) {
+	if assetsFS, err := fs.Sub(frontendFS, "assets"); err == nil {
+		r.GET("/assets/*filepath", gin.WrapH(http.StripPrefix("/assets/", http.FileServer(http.FS(assetsFS)))))
+	}
+	if faviconStat, err := fs.Stat(frontendFS, "favicon.ico"); err == nil && !faviconStat.IsDir() {
+		r.GET("/favicon.ico", func(c *gin.Context) {
+			serveFrontendFSFile(c, frontendFS, "favicon.ico")
+		})
+	}
+
+	r.NoRoute(func(c *gin.Context) {
+		if isAPIPath(c.Request.URL.Path) {
+			c.JSON(http.StatusNotFound, gin.H{"error": "Not found"})
+			return
+		}
+		serveFrontendFSFile(c, frontendFS, "index.html")
+	})
+}
+
+func registerExternalFrontend(r *gin.Engine) {
+	webDir := config.GetWebDir()
+	indexFile := filepath.Join(webDir, "index.html")
+	assetsDir := filepath.Join(webDir, "assets")
+	faviconFile := filepath.Join(webDir, "favicon.ico")
+
+	webStat, err := os.Stat(webDir)
+	if err != nil || !webStat.IsDir() {
+		return
+	}
+
+	if assetsStat, err := os.Stat(assetsDir); err == nil && assetsStat.IsDir() {
+		r.Static("/assets", assetsDir)
+	}
+	if _, err := os.Stat(faviconFile); err == nil {
+		r.StaticFile("/favicon.ico", faviconFile)
+	}
+
+	// SPA 路由支持：所有未匹配的路由返回 index.html
+	r.NoRoute(func(c *gin.Context) {
+		// API 请求返回 404
+		if isAPIPath(c.Request.URL.Path) {
+			c.JSON(http.StatusNotFound, gin.H{"error": "Not found"})
+			return
+		}
+		if !core.IsRuntimeInstalled() {
+			c.File(indexFile)
+			return
+		}
+		c.File(indexFile)
+	})
+}
+
+func isAPIPath(requestPath string) bool {
+	return strings.HasPrefix(requestPath, "/api/") ||
+		strings.HasPrefix(requestPath, "/auth/") ||
+		strings.HasPrefix(requestPath, "/client/")
+}
+
+func serveFrontendFSFile(c *gin.Context, frontendFS fs.FS, filename string) {
+	data, err := fs.ReadFile(frontendFS, filename)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Not found"})
+		return
+	}
+
+	modTime := time.Time{}
+	if stat, err := fs.Stat(frontendFS, filename); err == nil {
+		modTime = stat.ModTime()
+	}
+	http.ServeContent(c.Writer, c.Request, path.Base(filename), modTime, bytes.NewReader(data))
+}

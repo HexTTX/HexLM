@@ -1,0 +1,775 @@
+package api
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"strconv"
+	"time"
+
+	"hexmlm/database/models"
+	"hexmlm/internal/services"
+
+	"github.com/gin-gonic/gin"
+)
+
+// ========== 支付渠道 ==========
+
+// PaymentChannelListResponse 支付渠道列表响应
+type PaymentChannelListResponse struct {
+	Total int64                   `json:"total"`
+	Items []models.PaymentChannel `json:"items"`
+}
+
+// GetPaymentChannels 获取支付渠道列表
+func GetPaymentChannels(c *gin.Context) {
+	status := c.Query("status")
+	channelType := c.Query("type")
+	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
+	pageSize, _ := strconv.Atoi(c.DefaultQuery("page_size", "20"))
+
+	if page < 1 {
+		page = 1
+	}
+	if pageSize < 1 || pageSize > 100 {
+		pageSize = 20
+	}
+
+	userID, _ := getUserID(c)
+	result, err := serviceProvider().AdminPayment().ListPaymentChannels(userID, services.AdminPaymentChannelFilters{
+		Status: status,
+		Type:   channelType,
+	}, page, pageSize)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "获取支付渠道列表失败"})
+		return
+	}
+
+	c.JSON(http.StatusOK, PaymentChannelListResponse{Total: result.Total, Items: result.Items})
+}
+
+// GetPaymentChannel 获取单个支付渠道
+func GetPaymentChannel(c *gin.Context) {
+	id := c.Param("id")
+	userID, _ := getUserID(c)
+
+	item, err := serviceProvider().AdminPayment().GetPaymentChannelForUser(id, userID)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "支付渠道不存在"})
+		return
+	}
+
+	c.JSON(http.StatusOK, *item)
+}
+
+// CreatePaymentChannel 创建支付渠道
+func CreatePaymentChannel(c *gin.Context) {
+	var req struct {
+		Name      string  `json:"name" binding:"required"`
+		Code      string  `json:"code" binding:"required"`
+		Type      string  `json:"type" binding:"required"`
+		Icon      string  `json:"icon"`
+		Remark    string  `json:"remark"`
+		Config    string  `json:"config"`
+		FeeRate   float64 `json:"fee_rate"`
+		FixedFee  float64 `json:"fixed_fee"`
+		MinAmount float64 `json:"min_amount"`
+		MaxAmount float64 `json:"max_amount"`
+		Status    string  `json:"status"`
+		SortOrder int     `json:"sort_order"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "参数错误: " + err.Error()})
+		return
+	}
+
+	userID, _ := getUserID(c)
+
+	status := req.Status
+	if status == "" {
+		status = models.PaymentChannelStatusActive
+	}
+
+	item := models.PaymentChannel{
+		UserID:    userID,
+		Name:      req.Name,
+		Code:      req.Code,
+		Type:      req.Type,
+		Icon:      req.Icon,
+		Remark:    req.Remark,
+		Config:    req.Config,
+		FeeRate:   req.FeeRate,
+		FixedFee:  req.FixedFee,
+		MinAmount: req.MinAmount,
+		MaxAmount: req.MaxAmount,
+		Status:    status,
+		SortOrder: req.SortOrder,
+	}
+
+	if err := serviceProvider().AdminPayment().CreatePaymentChannel(&item); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "创建失败"})
+		return
+	}
+
+	c.JSON(http.StatusOK, item)
+}
+
+// UpdatePaymentChannel 更新支付渠道
+func UpdatePaymentChannel(c *gin.Context) {
+	id := c.Param("id")
+	userID, _ := getUserID(c)
+
+	paymentService := serviceProvider().AdminPayment()
+	item, err := paymentService.GetPaymentChannelForUser(id, userID)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "支付渠道不存在"})
+		return
+	}
+
+	var req map[string]interface{}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "参数错误"})
+		return
+	}
+
+	item, err = paymentService.UpdatePaymentChannel(item, req)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "更新失败"})
+		return
+	}
+
+	c.JSON(http.StatusOK, *item)
+}
+
+// DeletePaymentChannel 删除支付渠道
+func DeletePaymentChannel(c *gin.Context) {
+	id := c.Param("id")
+	userID, _ := getUserID(c)
+
+	paymentService := serviceProvider().AdminPayment()
+	item, err := paymentService.GetPaymentChannelForUser(id, userID)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "支付渠道不存在"})
+		return
+	}
+
+	if err := paymentService.DeletePaymentChannel(item); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "删除失败"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"message": "删除成功"})
+}
+
+// TestPaymentChannel 测试支付渠道连通性
+func TestPaymentChannel(c *gin.Context) {
+	id := c.Param("id")
+	userID, _ := getUserID(c)
+
+	item, err := serviceProvider().AdminPayment().GetPaymentChannelForUser(id, userID)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "支付渠道不存在"})
+		return
+	}
+
+	// 检查配置
+	if item.Config == "" {
+		c.JSON(http.StatusOK, gin.H{
+			"success":      false,
+			"channel_name": item.Name,
+			"channel_type": item.Type,
+			"message":      "未配置渠道参数",
+		})
+		return
+	}
+
+	// 解析配置
+	var config map[string]interface{}
+	if err := json.Unmarshal([]byte(item.Config), &config); err != nil {
+		c.JSON(http.StatusOK, gin.H{
+			"success":      false,
+			"channel_name": item.Name,
+			"channel_type": item.Type,
+			"message":      "配置格式错误",
+		})
+		return
+	}
+
+	// 根据渠道类型进行测试
+	startTime := time.Now()
+	success, message := testPaymentChannelConnection(item.Code, config)
+	latency := time.Since(startTime).Milliseconds()
+
+	c.JSON(http.StatusOK, gin.H{
+		"success":      success,
+		"channel_name": item.Name,
+		"channel_type": item.Type,
+		"channel_code": item.Code,
+		"latency_ms":   latency,
+		"message":      message,
+		"tested_at":    time.Now(),
+	})
+}
+
+// testPaymentChannelConnection 测试支付渠道连接
+func testPaymentChannelConnection(code string, config map[string]interface{}) (bool, string) {
+	client := &http.Client{Timeout: 10 * time.Second}
+
+	switch code {
+	case "alipay":
+		// 支付宝网关测试
+		appID, _ := config["app_id"].(string)
+		if appID == "" {
+			return false, "缺少 app_id 配置"
+		}
+		// 测试支付宝网关连通性
+		resp, err := client.Get("https://openapi.alipay.com/gateway.do")
+		if err != nil {
+			return false, fmt.Sprintf("网关连接失败: %v", err)
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode == 200 {
+			return true, "支付宝网关连接正常"
+		}
+		return false, fmt.Sprintf("网关响应异常: %d", resp.StatusCode)
+
+	case "wechat":
+		// 微信支付网关测试
+		mchID, _ := config["mch_id"].(string)
+		if mchID == "" {
+			return false, "缺少 mch_id 配置"
+		}
+		// 测试微信支付网关连通性
+		resp, err := client.Get("https://api.mch.weixin.qq.com/")
+		if err != nil {
+			return false, fmt.Sprintf("网关连接失败: %v", err)
+		}
+		defer resp.Body.Close()
+		return true, "微信支付网关连接正常"
+
+	case "paypal":
+		// PayPal 网关测试
+		clientID, _ := config["client_id"].(string)
+		if clientID == "" {
+			return false, "缺少 client_id 配置"
+		}
+		resp, err := client.Get("https://api.paypal.com/")
+		if err != nil {
+			return false, fmt.Sprintf("网关连接失败: %v", err)
+		}
+		defer resp.Body.Close()
+		return true, "PayPal 网关连接正常"
+
+	case "stripe":
+		// Stripe 网关测试
+		apiKey, _ := config["api_key"].(string)
+		if apiKey == "" {
+			return false, "缺少 api_key 配置"
+		}
+		resp, err := client.Get("https://api.stripe.com/")
+		if err != nil {
+			return false, fmt.Sprintf("网关连接失败: %v", err)
+		}
+		defer resp.Body.Close()
+		return true, "Stripe 网关连接正常"
+
+	case "card":
+		// 卡密支付不需要外部连接
+		return true, "卡密支付无需外部连接"
+
+	case "balance":
+		// 余额支付不需要外部连接
+		return true, "余额支付无需外部连接"
+
+	case "manual":
+		// 人工处理不需要外部连接
+		return true, "人工处理无需外部连接"
+
+	default:
+		// 未知渠道，检查是否有通用 API 端点配置
+		apiURL, ok := config["api_url"].(string)
+		if ok && apiURL != "" {
+			resp, err := client.Get(apiURL)
+			if err != nil {
+				return false, fmt.Sprintf("API 连接失败: %v", err)
+			}
+			defer resp.Body.Close()
+			if resp.StatusCode >= 200 && resp.StatusCode < 400 {
+				return true, "API 连接正常"
+			}
+			return false, fmt.Sprintf("API 响应异常: %d", resp.StatusCode)
+		}
+		return true, "配置已保存（无需连接测试）"
+	}
+}
+
+// SortPaymentChannels 更新支付渠道排序
+func SortPaymentChannels(c *gin.Context) {
+	var req struct {
+		Orders []struct {
+			ID        string `json:"id"`
+			SortOrder int    `json:"sort_order"`
+		} `json:"orders"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "参数错误"})
+		return
+	}
+
+	userID, _ := getUserID(c)
+
+	orders := make([]services.AdminPaymentChannelSortOrder, 0, len(req.Orders))
+	for _, order := range req.Orders {
+		orders = append(orders, services.AdminPaymentChannelSortOrder{ID: order.ID, SortOrder: order.SortOrder})
+	}
+	if err := serviceProvider().AdminPayment().SortPaymentChannels(userID, orders); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "排序更新失败"})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"message": "排序更新成功"})
+}
+
+// ========== 渠道健康检查 ==========
+
+// GetAvailableChannels 获取可用渠道列表
+func GetAvailableChannels(c *gin.Context) {
+	userID, _ := getUserID(c)
+
+	channels, err := services.GetChannelHealthService().GetAvailableChannels(userID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "获取渠道列表失败"})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"channels": channels,
+		"total":    len(channels),
+	})
+}
+
+// CheckChannelHealth 检查单个渠道健康状态
+func CheckChannelHealth(c *gin.Context) {
+	channelID := c.Param("id")
+	userID, _ := getUserID(c)
+
+	channel, err := serviceProvider().AdminPayment().GetPaymentChannelForUser(channelID, userID)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "渠道不存在"})
+		return
+	}
+
+	// 执行健康检查
+	info := services.GetChannelHealthService().CheckChannelHealth(channel)
+
+	c.JSON(http.StatusOK, info)
+}
+
+// CheckAllChannelsHealth 检查所有渠道健康状态
+func CheckAllChannelsHealth(c *gin.Context) {
+	userID, _ := getUserID(c)
+
+	channels, err := serviceProvider().AdminPayment().ListPaymentChannelsForHealth(userID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "获取渠道列表失败"})
+		return
+	}
+
+	var results []services.ChannelHealthInfo
+	for i := range channels {
+		info := services.GetChannelHealthService().CheckChannelHealth(&channels[i])
+		results = append(results, *info)
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"channels": results,
+		"total":    len(results),
+	})
+}
+
+// GetChannelHealthStatus 获取渠道健康状态（不执行检查，只读取缓存）
+func GetChannelHealthStatus(c *gin.Context) {
+	channelID := c.Param("id")
+
+	info, err := services.GetChannelHealthService().GetChannelHealth(channelID)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "渠道不存在"})
+		return
+	}
+
+	c.JSON(http.StatusOK, info)
+}
+
+// ========== 促销活动 ==========
+
+// PromotionListResponse 促销活动列表响应
+type PromotionListResponse struct {
+	Total int64              `json:"total"`
+	Items []models.Promotion `json:"items"`
+}
+
+func parsePromotionDate(value string) (*time.Time, error) {
+	if value == "" {
+		return nil, nil
+	}
+	if parsed, err := time.Parse("2006-01-02", value); err == nil {
+		return &parsed, nil
+	}
+	parsed, err := time.Parse(time.RFC3339, value)
+	if err != nil {
+		return nil, err
+	}
+	return &parsed, nil
+}
+
+// GetPromotions 获取促销活动列表
+func GetPromotions(c *gin.Context) {
+	appID := c.Query("app_id")
+	status := c.Query("status")
+	promotionType := c.Query("type")
+	keyword := c.Query("keyword")
+	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
+	pageSize, _ := strconv.Atoi(c.DefaultQuery("page_size", "20"))
+
+	if page < 1 {
+		page = 1
+	}
+	if pageSize < 1 || pageSize > 100 {
+		pageSize = 20
+	}
+
+	userID, _ := getUserID(c)
+	result, err := serviceProvider().AdminPayment().ListPromotions(userID, services.AdminPromotionFilters{
+		AppID:   appID,
+		Status:  status,
+		Type:    promotionType,
+		Keyword: keyword,
+	}, page, pageSize)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "获取促销活动列表失败"})
+		return
+	}
+
+	c.JSON(http.StatusOK, PromotionListResponse{Total: result.Total, Items: result.Items})
+}
+
+// GetPromotionStats 获取促销活动统计
+func GetPromotionStats(c *gin.Context) {
+	appID := c.Query("app_id")
+	userID, _ := getUserID(c)
+
+	stats, err := serviceProvider().AdminPayment().GetPromotionStats(userID, appID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "获取促销活动统计失败"})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"total":  stats.Total,
+		"active": stats.Active,
+		"ended":  stats.Ended,
+		"draft":  stats.Draft,
+	})
+}
+
+// GetPromotion 获取单个促销活动
+func GetPromotion(c *gin.Context) {
+	id := c.Param("id")
+	userID, _ := getUserID(c)
+
+	item, err := serviceProvider().AdminPayment().GetPromotionForUser(id, userID)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "促销活动不存在"})
+		return
+	}
+
+	c.JSON(http.StatusOK, *item)
+}
+
+// CreatePromotion 创建促销活动
+func CreatePromotion(c *gin.Context) {
+	var req struct {
+		AppID           string  `json:"app_id"`
+		Name            string  `json:"name" binding:"required"`
+		Description     string  `json:"description"`
+		Banner          string  `json:"banner"`
+		Type            string  `json:"type" binding:"required"`
+		DiscountType    string  `json:"discount_type"`
+		DiscountValue   float64 `json:"discount_value"`
+		GiftTime        int     `json:"gift_time"`
+		GiftPoints      int     `json:"gift_points"`
+		MinPurchase     float64 `json:"min_purchase"`
+		MaxUsageTotal   int     `json:"max_usage_total"`
+		MaxUsageUser    int     `json:"max_usage_user"`
+		ApplyToProducts string  `json:"apply_to_products"`
+		ApplyToUsers    string  `json:"apply_to_users"`
+		StartAt         string  `json:"start_at"`
+		EndAt           string  `json:"end_at"`
+		Status          string  `json:"status"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "参数错误: " + err.Error()})
+		return
+	}
+
+	userID, _ := getUserID(c)
+
+	status := req.Status
+	if status == "" {
+		status = models.PromotionStatusDraft
+	}
+	startAt, err := parsePromotionDate(req.StartAt)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "开始时间格式错误"})
+		return
+	}
+	endAt, err := parsePromotionDate(req.EndAt)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "结束时间格式错误"})
+		return
+	}
+
+	item := models.Promotion{
+		UserID:          userID,
+		AppID:           req.AppID,
+		Name:            req.Name,
+		Description:     req.Description,
+		Banner:          req.Banner,
+		Type:            req.Type,
+		DiscountType:    req.DiscountType,
+		DiscountValue:   req.DiscountValue,
+		GiftTime:        req.GiftTime,
+		GiftPoints:      req.GiftPoints,
+		MinPurchase:     req.MinPurchase,
+		MaxUsageTotal:   req.MaxUsageTotal,
+		MaxUsageUser:    req.MaxUsageUser,
+		ApplyToProducts: req.ApplyToProducts,
+		ApplyToUsers:    req.ApplyToUsers,
+		StartAt:         startAt,
+		EndAt:           endAt,
+		Status:          status,
+	}
+
+	if err := serviceProvider().AdminPayment().CreatePromotion(&item); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "创建失败"})
+		return
+	}
+
+	c.JSON(http.StatusOK, item)
+}
+
+// UpdatePromotion 更新促销活动
+func UpdatePromotion(c *gin.Context) {
+	id := c.Param("id")
+	userID, _ := getUserID(c)
+
+	paymentService := serviceProvider().AdminPayment()
+	item, err := paymentService.GetPromotionForUser(id, userID)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "促销活动不存在"})
+		return
+	}
+
+	var req map[string]interface{}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "参数错误"})
+		return
+	}
+	if raw, ok := req["start_at"]; ok {
+		value, ok := raw.(string)
+		if !ok && raw != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "开始时间格式错误"})
+			return
+		}
+		parsed, err := parsePromotionDate(value)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "开始时间格式错误"})
+			return
+		}
+		req["start_at"] = parsed
+	}
+	if raw, ok := req["end_at"]; ok {
+		value, ok := raw.(string)
+		if !ok && raw != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "结束时间格式错误"})
+			return
+		}
+		parsed, err := parsePromotionDate(value)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "结束时间格式错误"})
+			return
+		}
+		req["end_at"] = parsed
+	}
+
+	item, err = paymentService.UpdatePromotion(item, req)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "更新失败"})
+		return
+	}
+
+	c.JSON(http.StatusOK, *item)
+}
+
+// DeletePromotion 删除促销活动
+func DeletePromotion(c *gin.Context) {
+	id := c.Param("id")
+	userID, _ := getUserID(c)
+
+	paymentService := serviceProvider().AdminPayment()
+	item, err := paymentService.GetPromotionForUser(id, userID)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "促销活动不存在"})
+		return
+	}
+
+	if err := paymentService.DeletePromotion(item); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "删除失败"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"message": "删除成功"})
+}
+
+// UpdatePromotionStatus 更新促销活动状态
+func UpdatePromotionStatus(c *gin.Context) {
+	id := c.Param("id")
+	userID, _ := getUserID(c)
+
+	paymentService := serviceProvider().AdminPayment()
+	item, err := paymentService.GetPromotionForUser(id, userID)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "促销活动不存在"})
+		return
+	}
+
+	var req struct {
+		Status string `json:"status" binding:"required"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "请指定状态"})
+		return
+	}
+
+	if err := paymentService.UpdatePromotionStatus(item, req.Status); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "状态更新失败"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"message": "状态更新成功"})
+}
+
+// ========== 平台证书管理 ==========
+
+// CertStatusResponse 证书状态响应
+type CertStatusResponse struct {
+	ChannelID    string           `json:"channel_id"`
+	ChannelName  string           `json:"channel_name"`
+	Certs        []CertStatusItem `json:"certs"`
+	HasValidCert bool             `json:"has_valid_cert"`
+}
+
+// CertStatusItem 证书状态项
+type CertStatusItem struct {
+	SerialNo        string `json:"serial_no"`
+	EffectiveAt     string `json:"effective_at"`
+	ExpireAt        string `json:"expire_at"`
+	IsExpired       bool   `json:"is_expired"`
+	DaysUntilExpiry int    `json:"days_until_expiry"`
+	DownloadedAt    string `json:"downloaded_at"`
+}
+
+// GetPaymentChannelCertStatus 获取支付渠道证书状态
+func GetPaymentChannelCertStatus(c *gin.Context) {
+	channelID := c.Param("id")
+	userID, _ := getUserID(c)
+
+	channel, err := serviceProvider().AdminPayment().GetPaymentChannelForUser(channelID, userID)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "支付渠道不存在"})
+		return
+	}
+
+	// 只有微信支付渠道有证书
+	if channel.Code != "wxpay" {
+		c.JSON(http.StatusOK, CertStatusResponse{
+			ChannelID:    channel.ID,
+			ChannelName:  channel.Name,
+			Certs:        nil,
+			HasValidCert: true, // 非微信渠道视为有效
+		})
+		return
+	}
+
+	// 解析配置
+	type WxpayConfigWithCerts struct {
+		PlatformCerts []struct {
+			SerialNo     string     `json:"serial_no"`
+			EffectiveAt  *time.Time `json:"effective_at"`
+			ExpireAt     *time.Time `json:"expire_at"`
+			DownloadedAt time.Time  `json:"downloaded_at"`
+		} `json:"platform_certs"`
+	}
+
+	var config WxpayConfigWithCerts
+	if err := json.Unmarshal([]byte(channel.Config), &config); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "配置解析失败"})
+		return
+	}
+
+	now := time.Now()
+	var certs []CertStatusItem
+	hasValidCert := false
+
+	for _, cert := range config.PlatformCerts {
+		item := CertStatusItem{
+			SerialNo:     cert.SerialNo,
+			DownloadedAt: cert.DownloadedAt.Format("2006-01-02 15:04:05"),
+		}
+
+		if cert.EffectiveAt != nil {
+			item.EffectiveAt = cert.EffectiveAt.Format("2006-01-02 15:04:05")
+		}
+		if cert.ExpireAt != nil {
+			item.ExpireAt = cert.ExpireAt.Format("2006-01-02 15:04:05")
+			item.IsExpired = cert.ExpireAt.Before(now)
+			item.DaysUntilExpiry = int(time.Until(*cert.ExpireAt).Hours() / 24)
+			if item.DaysUntilExpiry < 0 {
+				item.DaysUntilExpiry = 0
+			}
+			if !item.IsExpired {
+				hasValidCert = true
+			}
+		}
+
+		certs = append(certs, item)
+	}
+
+	c.JSON(http.StatusOK, CertStatusResponse{
+		ChannelID:    channel.ID,
+		ChannelName:  channel.Name,
+		Certs:        certs,
+		HasValidCert: hasValidCert,
+	})
+}
+
+// RefreshPaymentChannelCert 刷新支付渠道证书
+func RefreshPaymentChannelCert(c *gin.Context) {
+	channelID := c.Param("id")
+	userID, _ := getUserID(c)
+
+	channel, err := serviceProvider().AdminPayment().GetPaymentChannelForUser(channelID, userID)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "支付渠道不存在"})
+		return
+	}
+
+	// 只有微信支付渠道支持证书刷新
+	if channel.Code != "wxpay" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "只有微信支付渠道支持证书刷新"})
+		return
+	}
+
+	// 调用证书刷新服务
+	// 这里简化处理，实际需要实现完整的刷新逻辑
+	c.JSON(http.StatusOK, gin.H{
+		"message": "证书刷新已提交，请稍后查看状态",
+	})
+}

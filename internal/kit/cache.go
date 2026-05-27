@@ -1,0 +1,382 @@
+package kit
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"sync"
+	"time"
+)
+
+// Cache 缓存接口
+type Cache interface {
+	// Set 设置缓存
+	Set(ctx context.Context, key string, value interface{}, expiration time.Duration) error
+	// Get 获取缓存
+	Get(ctx context.Context, key string, dest interface{}) error
+	// Delete 删除缓存
+	Delete(ctx context.Context, key string) error
+	// Exists 检查缓存是否存在
+	Exists(ctx context.Context, key string) (bool, error)
+	// Clear 清空所有缓存
+	Clear(ctx context.Context) error
+	// Close 关闭缓存连接
+	Close() error
+}
+
+// MemoryCacheMaxItems 内存缓存最大条目数
+const MemoryCacheMaxItems = 10000
+
+// MemoryCache 内存缓存实现
+type MemoryCache struct {
+	data    map[string]*cacheItem
+	mu      sync.RWMutex
+	maxSize int // 最大条目数
+}
+
+type cacheItem struct {
+	value      interface{}
+	expiration int64 // 过期时间戳（纳秒）
+	accessedAt int64 // 最后访问时间戳（纳秒），用于LRU淘汰
+}
+
+// NewMemoryCache 创建内存缓存
+func NewMemoryCache() *MemoryCache {
+	cache := &MemoryCache{
+		data:    make(map[string]*cacheItem),
+		maxSize: MemoryCacheMaxItems,
+	}
+	// 启动清理过期缓存的协程
+	go cache.cleanupExpired()
+	return cache
+}
+
+// NewMemoryCacheWithMax 创建内存缓存（带自定义最大容量）
+func NewMemoryCacheWithMax(maxSize int) *MemoryCache {
+	if maxSize <= 0 {
+		maxSize = MemoryCacheMaxItems
+	}
+	cache := &MemoryCache{
+		data:    make(map[string]*cacheItem),
+		maxSize: maxSize,
+	}
+	// 启动清理过期缓存的协程
+	go cache.cleanupExpired()
+	return cache
+}
+
+// Set 设置缓存
+func (m *MemoryCache) Set(ctx context.Context, key string, value interface{}, expiration time.Duration) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	// 检查是否超过最大容量
+	if len(m.data) >= m.maxSize {
+		m.evictLRU()
+	}
+
+	var exp int64
+	if expiration > 0 {
+		exp = time.Now().Add(expiration).UnixNano()
+	}
+
+	m.data[key] = &cacheItem{
+		value:      value,
+		expiration: exp,
+		accessedAt: time.Now().UnixNano(),
+	}
+	return nil
+}
+
+// evictLRU 淘汰最久未使用的条目
+func (m *MemoryCache) evictLRU() {
+	// 先清理过期条目
+	now := time.Now().UnixNano()
+	for key, item := range m.data {
+		if item.expiration > 0 && now > item.expiration {
+			delete(m.data, key)
+		}
+	}
+
+	// 如果仍然超过容量，按LRU淘汰
+	if len(m.data) >= m.maxSize {
+		// 找到最久未访问的条目
+		var oldestKey string
+		var oldestTime int64 = now
+		for key, item := range m.data {
+			if item.accessedAt < oldestTime {
+				oldestTime = item.accessedAt
+				oldestKey = key
+			}
+		}
+		if oldestKey != "" {
+			delete(m.data, oldestKey)
+		}
+	}
+}
+
+// Get 获取缓存
+func (m *MemoryCache) Get(ctx context.Context, key string, dest interface{}) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	item, ok := m.data[key]
+	if !ok {
+		return errors.New("key not found")
+	}
+
+	// 检查是否过期
+	if item.expiration > 0 && time.Now().UnixNano() > item.expiration {
+		delete(m.data, key)
+		return errors.New("key expired")
+	}
+
+	// 更新访问时间（用于LRU淘汰）
+	item.accessedAt = time.Now().UnixNano()
+
+	// 将缓存值转换为目标类型
+	switch v := dest.(type) {
+	case *string:
+		if str, ok := item.value.(string); ok {
+			*v = str
+		} else {
+			return errors.New("type mismatch")
+		}
+	case *[]byte:
+		if bytes, ok := item.value.([]byte); ok {
+			*v = bytes
+		} else {
+			return errors.New("type mismatch")
+		}
+	default:
+		// 尝试使用JSON反序列化
+		data, err := json.Marshal(item.value)
+		if err != nil {
+			return err
+		}
+		if err := json.Unmarshal(data, dest); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// Delete 删除缓存
+func (m *MemoryCache) Delete(ctx context.Context, key string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	delete(m.data, key)
+	return nil
+}
+
+// Exists 检查缓存是否存在
+func (m *MemoryCache) Exists(ctx context.Context, key string) (bool, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	item, ok := m.data[key]
+	if !ok {
+		return false, nil
+	}
+
+	// 检查是否过期
+	if item.expiration > 0 && time.Now().UnixNano() > item.expiration {
+		return false, nil
+	}
+
+	return true, nil
+}
+
+// Clear 清空所有缓存
+func (m *MemoryCache) Clear(ctx context.Context) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	m.data = make(map[string]*cacheItem)
+	return nil
+}
+
+// Close 关闭缓存连接
+func (m *MemoryCache) Close() error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	m.data = make(map[string]*cacheItem)
+	return nil
+}
+
+// cleanupExpired 定期清理过期缓存
+func (m *MemoryCache) cleanupExpired() {
+	ticker := time.NewTicker(5 * time.Minute)
+	defer ticker.Stop()
+
+	for range ticker.C {
+		m.mu.Lock()
+		now := time.Now().UnixNano()
+		for key, item := range m.data {
+			if item.expiration > 0 && now > item.expiration {
+				delete(m.data, key)
+			}
+		}
+		m.mu.Unlock()
+	}
+}
+
+// CacheManager 缓存管理器（支持降级）
+//
+// 当前 GlobalCache 仅由 MemoryCache 单层支撑；如果未来需要 Redis 一级缓存，
+// 应在 database/core/cache.go 既有 Redis 客户端基础上扩展，避免在本包内
+// 重复维护 Redis 连接配置。
+type CacheManager struct {
+	primary   Cache
+	secondary Cache
+}
+
+// NewCacheManager 创建缓存管理器
+func NewCacheManager(primary Cache, secondary Cache) *CacheManager {
+	return &CacheManager{
+		primary:   primary,
+		secondary: secondary,
+	}
+}
+
+// Set 设置缓存（优先使用主缓存）
+func (cm *CacheManager) Set(ctx context.Context, key string, value interface{}, expiration time.Duration) error {
+	// 优先使用主缓存
+	if cm.primary != nil {
+		if err := cm.primary.Set(ctx, key, value, expiration); err == nil {
+			return nil
+		}
+	}
+
+	// 主缓存失败，降级到二级缓存
+	if cm.secondary != nil {
+		return cm.secondary.Set(ctx, key, value, expiration)
+	}
+
+	return errors.New("no cache available")
+}
+
+// Get 获取缓存（优先使用主缓存）
+func (cm *CacheManager) Get(ctx context.Context, key string, dest interface{}) error {
+	// 优先使用主缓存
+	if cm.primary != nil {
+		if err := cm.primary.Get(ctx, key, dest); err == nil {
+			return nil
+		}
+	}
+
+	// 主缓存失败，降级到二级缓存
+	if cm.secondary != nil {
+		return cm.secondary.Get(ctx, key, dest)
+	}
+
+	return errors.New("no cache available")
+}
+
+// Delete 删除缓存
+func (cm *CacheManager) Delete(ctx context.Context, key string) error {
+	// 同时删除主缓存和二级缓存
+	var errs []error
+
+	if cm.primary != nil {
+		if err := cm.primary.Delete(ctx, key); err != nil {
+			errs = append(errs, err)
+		}
+	}
+
+	if cm.secondary != nil {
+		if err := cm.secondary.Delete(ctx, key); err != nil {
+			errs = append(errs, err)
+		}
+	}
+
+	if len(errs) > 0 {
+		return errs[0]
+	}
+
+	return nil
+}
+
+// Exists 检查缓存是否存在
+func (cm *CacheManager) Exists(ctx context.Context, key string) (bool, error) {
+	// 优先使用主缓存
+	if cm.primary != nil {
+		if exists, err := cm.primary.Exists(ctx, key); err == nil {
+			return exists, nil
+		}
+	}
+
+	// 主缓存失败，降级到二级缓存
+	if cm.secondary != nil {
+		return cm.secondary.Exists(ctx, key)
+	}
+
+	return false, errors.New("no cache available")
+}
+
+// Clear 清空所有缓存
+func (cm *CacheManager) Clear(ctx context.Context) error {
+	var errs []error
+
+	if cm.primary != nil {
+		if err := cm.primary.Clear(ctx); err != nil {
+			errs = append(errs, err)
+		}
+	}
+
+	if cm.secondary != nil {
+		if err := cm.secondary.Clear(ctx); err != nil {
+			errs = append(errs, err)
+		}
+	}
+
+	if len(errs) > 0 {
+		return errs[0]
+	}
+
+	return nil
+}
+
+// Close 关闭缓存连接
+func (cm *CacheManager) Close() error {
+	var errs []error
+
+	if cm.primary != nil {
+		if err := cm.primary.Close(); err != nil {
+			errs = append(errs, err)
+		}
+	}
+
+	if cm.secondary != nil {
+		if err := cm.secondary.Close(); err != nil {
+			errs = append(errs, err)
+		}
+	}
+
+	if len(errs) > 0 {
+		return errs[0]
+	}
+
+	return nil
+}
+
+// 全局缓存管理器实例
+var GlobalCache *CacheManager
+
+// InitCache 初始化全局缓存。
+//
+// 当前实现仅使用 MemoryCache。Redis 路径之前在本包内为占位实现，从未真正连接，
+// 真实的 Redis 缓存由 database/core/cache.go 维护。保留 redis* 形参是为了与
+// 既有调用方（bootstrap.InitCache）保持签名兼容，参数当前未被使用。
+func InitCache(redisAddr, redisPassword string, redisDB int) error {
+	_ = redisAddr
+	_ = redisPassword
+	_ = redisDB
+
+	memoryCache := NewMemoryCache()
+	GlobalCache = NewCacheManager(memoryCache, nil)
+	return nil
+}

@@ -1,0 +1,478 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"strconv"
+	"sync"
+	"time"
+
+	"hexmlm/database/models"
+	"hexmlm/internal/kit"
+	"hexmlm/internal/services"
+
+	"github.com/dop251/goja"
+	"github.com/gin-gonic/gin"
+	"go.uber.org/zap"
+)
+
+// ========== 云函数 ==========
+
+const (
+	maxCloudFunctionCodeBytes      = 64 * 1024
+	maxCloudFunctionParamsBytes    = 32 * 1024
+	maxCloudFunctionTimeoutSeconds = 30
+	maxCloudFunctionConcurrency    = 2
+	maxCloudAppConcurrency         = 10
+)
+
+var cloudFunctionRuns = newCloudFunctionRunLimiter()
+
+type cloudFunctionResourceError struct {
+	Code    string `json:"code"`
+	Message string `json:"error"`
+}
+
+func (e cloudFunctionResourceError) Error() string {
+	return e.Message
+}
+
+func newCloudFunctionResourceError(code, message string) error {
+	return cloudFunctionResourceError{Code: code, Message: message}
+}
+
+func cloudFunctionErrorPayload(err error) gin.H {
+	payload := gin.H{"error": err.Error()}
+	var resourceErr cloudFunctionResourceError
+	if errors.As(err, &resourceErr) {
+		payload["code"] = resourceErr.Code
+	}
+	return payload
+}
+
+func logCloudFunctionResourceRejection(c *gin.Context, item *models.CloudFunction, err error) {
+	if kit.Logger == nil {
+		return
+	}
+	var resourceErr cloudFunctionResourceError
+	if !errors.As(err, &resourceErr) {
+		return
+	}
+	kit.Logger.Warn("云函数资源限制拒绝执行",
+		zap.String("code", resourceErr.Code),
+		zap.String("function_id", item.ID),
+		zap.String("app_id", item.AppID),
+		zap.String("user_id", item.UserID),
+		zap.String("ip", c.ClientIP()))
+}
+
+type cloudFunctionRunLimiter struct {
+	mu         sync.Mutex
+	byFunction map[string]int
+	byApp      map[string]int
+}
+
+func newCloudFunctionRunLimiter() *cloudFunctionRunLimiter {
+	return &cloudFunctionRunLimiter{
+		byFunction: make(map[string]int),
+		byApp:      make(map[string]int),
+	}
+}
+
+func (l *cloudFunctionRunLimiter) acquire(appID, functionID string) (func(), error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	if l.byFunction[functionID] >= maxCloudFunctionConcurrency {
+		return nil, newCloudFunctionResourceError("CLOUD_FUNCTION_CONCURRENCY_EXCEEDED", "云函数并发执行已达上限")
+	}
+	if l.byApp[appID] >= maxCloudAppConcurrency {
+		return nil, newCloudFunctionResourceError("CLOUD_FUNCTION_APP_CONCURRENCY_EXCEEDED", "应用云函数并发执行已达上限")
+	}
+
+	l.byFunction[functionID]++
+	l.byApp[appID]++
+
+	return func() {
+		l.release(appID, functionID)
+	}, nil
+}
+
+func (l *cloudFunctionRunLimiter) release(appID, functionID string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	if l.byFunction[functionID] > 1 {
+		l.byFunction[functionID]--
+	} else {
+		delete(l.byFunction, functionID)
+	}
+	if l.byApp[appID] > 1 {
+		l.byApp[appID]--
+	} else {
+		delete(l.byApp, appID)
+	}
+}
+
+// CloudFunctionListResponse 云函数列表响应
+type CloudFunctionListResponse struct {
+	Total int64                  `json:"total"`
+	Items []models.CloudFunction `json:"items"`
+}
+
+// GetCloudFunctions 获取云函数列表
+func GetCloudFunctions(c *gin.Context) {
+	appID := c.Query("app_id")
+	status := c.Query("status")
+	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
+	pageSize, _ := strconv.Atoi(c.DefaultQuery("page_size", "20"))
+
+	if page < 1 {
+		page = 1
+	}
+	if pageSize < 1 || pageSize > 100 {
+		pageSize = 20
+	}
+
+	userID, _ := getUserID(c)
+
+	if appID != "" && !verifyAppOwnership(c, appID) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "无权访问此应用"})
+		return
+	}
+
+	result, err := serviceProvider().CloudManagement().ListCloudFunctions(userID, services.CloudFunctionFilters{
+		AppID:  appID,
+		Status: status,
+	}, page, pageSize)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "查询失败"})
+		return
+	}
+
+	c.JSON(http.StatusOK, CloudFunctionListResponse{Total: result.Total, Items: result.Items})
+}
+
+// GetCloudFunctionStats 获取云函数统计
+func GetCloudFunctionStats(c *gin.Context) {
+	appID := c.Query("app_id")
+	userID, _ := getUserID(c)
+
+	stats, err := serviceProvider().CloudManagement().GetCloudFunctionStats(userID, appID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "查询失败"})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"total":    stats.Total,
+		"active":   stats.Active,
+		"inactive": stats.Inactive,
+	})
+}
+
+// CreateCloudFunction 创建云函数
+func CreateCloudFunction(c *gin.Context) {
+	var req struct {
+		AppID         string `json:"app_id" binding:"required"`
+		Name          string `json:"name" binding:"required"`
+		Description   string `json:"description"`
+		Code          string `json:"code"`
+		Runtime       string `json:"runtime"`
+		Timeout       int    `json:"timeout"`
+		TriggerType   string `json:"trigger_type"`
+		TriggerConfig string `json:"trigger_config"`
+		Status        string `json:"status"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "参数错误: " + err.Error()})
+		return
+	}
+
+	userID, _ := getUserID(c)
+
+	if !verifyAppOwnershipByAppID(c, req.AppID) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "无权操作此应用"})
+		return
+	}
+
+	timeout := req.Timeout
+	if timeout == 0 {
+		timeout = 30
+	}
+	if err := validateCloudFunctionResources(req.Code, nil, timeout); err != nil {
+		c.JSON(http.StatusBadRequest, cloudFunctionErrorPayload(err))
+		return
+	}
+	status := req.Status
+	if status == "" {
+		status = "active"
+	}
+
+	item := models.CloudFunction{
+		UserID:        userID,
+		AppID:         req.AppID,
+		Name:          req.Name,
+		Description:   req.Description,
+		Code:          req.Code,
+		Runtime:       req.Runtime,
+		Timeout:       timeout,
+		TriggerType:   req.TriggerType,
+		TriggerConfig: req.TriggerConfig,
+		Status:        status,
+	}
+
+	if err := serviceProvider().CloudManagement().CreateCloudFunction(&item); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "创建失败"})
+		return
+	}
+
+	c.JSON(http.StatusOK, item)
+}
+
+// UpdateCloudFunction 更新云函数
+func UpdateCloudFunction(c *gin.Context) {
+	id := c.Param("id")
+	userID, _ := getUserID(c)
+
+	cloudService := serviceProvider().CloudManagement()
+	item, err := cloudService.GetCloudFunctionForUser(id, userID)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "云函数不存在"})
+		return
+	}
+
+	var req map[string]interface{}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "参数错误"})
+		return
+	}
+
+	code := item.Code
+	if rawCode, ok := req["code"]; ok {
+		if codeValue, ok := rawCode.(string); ok {
+			code = codeValue
+		}
+	}
+	timeout := item.Timeout
+	if rawTimeout, ok := req["timeout"]; ok {
+		switch value := rawTimeout.(type) {
+		case float64:
+			timeout = int(value)
+		case int:
+			timeout = value
+		}
+	}
+	if err := validateCloudFunctionResources(code, nil, timeout); err != nil {
+		c.JSON(http.StatusBadRequest, cloudFunctionErrorPayload(err))
+		return
+	}
+
+	updated, err := cloudService.UpdateCloudFunction(item, req)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "更新失败"})
+		return
+	}
+
+	c.JSON(http.StatusOK, updated)
+}
+
+// DeleteCloudFunction 删除云函数
+func DeleteCloudFunction(c *gin.Context) {
+	id := c.Param("id")
+	userID, _ := getUserID(c)
+
+	cloudService := serviceProvider().CloudManagement()
+	item, err := cloudService.GetCloudFunctionForUser(id, userID)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "云函数不存在"})
+		return
+	}
+
+	_ = cloudService.DeleteCloudFunction(item)
+	c.JSON(http.StatusOK, gin.H{"message": "删除成功"})
+}
+
+// RunCloudFunction 运行云函数
+func RunCloudFunction(c *gin.Context) {
+	id := c.Param("id")
+	userID, _ := getUserID(c)
+
+	cloudService := serviceProvider().CloudManagement()
+	item, err := cloudService.GetCloudFunctionForUser(id, userID)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "云函数不存在"})
+		return
+	}
+
+	if item.Status != "active" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "云函数未启用"})
+		return
+	}
+
+	// 获取运行参数
+	var req struct {
+		Params map[string]interface{} `json:"params"`
+	}
+	c.ShouldBindJSON(&req)
+
+	startTime := time.Now()
+
+	release, err := cloudFunctionRuns.acquire(item.AppID, item.ID)
+	if err != nil {
+		logCloudFunctionResourceRejection(c, item, err)
+		payload := cloudFunctionErrorPayload(err)
+		payload["success"] = false
+		payload["duration"] = "0ms"
+		payload["timestamp"] = startTime
+		c.JSON(http.StatusOK, payload)
+		return
+	}
+	defer release()
+
+	// 执行云函数
+	result, err := executeCloudFunction(item.Code, item.Runtime, req.Params, item.Timeout)
+
+	duration := time.Since(startTime)
+	now := time.Now()
+
+	// 更新调用统计
+	_ = cloudService.RecordCloudFunctionRun(item, float64(duration.Milliseconds()), now)
+
+	if err != nil {
+		logCloudFunctionResourceRejection(c, item, err)
+		payload := cloudFunctionErrorPayload(err)
+		payload["success"] = false
+		payload["duration"] = fmt.Sprintf("%dms", duration.Milliseconds())
+		payload["timestamp"] = now
+		c.JSON(http.StatusOK, payload)
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success":   true,
+		"result":    result,
+		"duration":  fmt.Sprintf("%dms", duration.Milliseconds()),
+		"timestamp": now,
+	})
+}
+
+// executeCloudFunction 执行云函数代码
+func executeCloudFunction(code, runtime string, params map[string]interface{}, timeout int) (interface{}, error) {
+	if timeout <= 0 {
+		timeout = 30
+	}
+	if err := validateCloudFunctionResources(code, params, timeout); err != nil {
+		return nil, err
+	}
+
+	// 创建带超时的上下文
+	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(timeout)*time.Second)
+	defer cancel()
+
+	switch runtime {
+	case "javascript", "js":
+		return executeJavaScript(ctx, code, params)
+	case "lua":
+		return nil, fmt.Errorf("Lua 运行时暂未支持")
+	default:
+		return executeJavaScript(ctx, code, params)
+	}
+}
+
+// executeJavaScript 执行 JavaScript 代码
+func executeJavaScript(ctx context.Context, code string, params map[string]interface{}) (interface{}, error) {
+	vm := goja.New()
+
+	// 设置中断处理（超时控制）
+	go func() {
+		<-ctx.Done()
+		vm.Interrupt("执行超时")
+	}()
+
+	// 注入参数
+	if params != nil {
+		vm.Set("params", params)
+	}
+
+	// 注入 console.log（简化版）
+	console := vm.NewObject()
+	console.Set("log", func(call goja.FunctionCall) goja.Value {
+		return goja.Undefined()
+	})
+	vm.Set("console", console)
+
+	// 包装用户代码，使其返回 main() 的结果
+	wrappedCode := fmt.Sprintf(`
+		(function() {
+			%s
+			if (typeof main === 'function') {
+				return main(params);
+			}
+			return null;
+		})()
+	`, code)
+
+	// 执行代码
+	val, err := vm.RunString(wrappedCode)
+	if err != nil {
+		return nil, fmt.Errorf("执行错误: %v", err)
+	}
+
+	// 导出结果
+	return val.Export(), nil
+}
+
+func validateCloudFunctionResources(code string, params map[string]interface{}, timeout int) error {
+	if len([]byte(code)) > maxCloudFunctionCodeBytes {
+		return newCloudFunctionResourceError("CLOUD_FUNCTION_CODE_SIZE_EXCEEDED", fmt.Sprintf("云函数代码体积超限，最大 %d bytes", maxCloudFunctionCodeBytes))
+	}
+	if timeout <= 0 {
+		timeout = 30
+	}
+	if timeout > maxCloudFunctionTimeoutSeconds {
+		return newCloudFunctionResourceError("CLOUD_FUNCTION_TIMEOUT_EXCEEDED", fmt.Sprintf("云函数超时时间超限，最大 %d 秒", maxCloudFunctionTimeoutSeconds))
+	}
+	if params != nil {
+		data, err := json.Marshal(params)
+		if err != nil {
+			return newCloudFunctionResourceError("CLOUD_FUNCTION_PARAMS_INVALID", "云函数参数无法序列化")
+		}
+		if len(data) > maxCloudFunctionParamsBytes {
+			return newCloudFunctionResourceError("CLOUD_FUNCTION_PARAMS_SIZE_EXCEEDED", fmt.Sprintf("云函数参数体积超限，最大 %d bytes", maxCloudFunctionParamsBytes))
+		}
+	}
+	return nil
+}
+
+// UpdateCloudFunctionStatus 更新云函数状态
+func UpdateCloudFunctionStatus(c *gin.Context) {
+	id := c.Param("id")
+	userID, _ := getUserID(c)
+
+	cloudService := serviceProvider().CloudManagement()
+	item, err := cloudService.GetCloudFunctionForUser(id, userID)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "云函数不存在"})
+		return
+	}
+
+	var req struct {
+		Status string `json:"status" binding:"required"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "请指定状态"})
+		return
+	}
+
+	if req.Status != "active" && req.Status != "inactive" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "无效的状态值"})
+		return
+	}
+
+	_ = cloudService.UpdateCloudFunctionStatus(item, req.Status)
+	c.JSON(http.StatusOK, gin.H{"message": "状态更新成功"})
+}

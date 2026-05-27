@@ -1,0 +1,549 @@
+﻿<script setup lang="ts">
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
+import { useDebounceFn } from '@vueuse/core';
+import { useRoute, useRouter } from 'vue-router';
+import api from '@/lib/axios';
+import { formatDateTime } from '@/utils/formatters';
+import { Card, CardContent } from '@/components/ui/card';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import ListSearchToolbar from '@/components/ListSearchToolbar.vue';
+import ListLoadingState from '@/components/ListLoadingState.vue';
+import ListEmptyState from '@/components/ListEmptyState.vue';
+import ListErrorState from '@/components/ListErrorState.vue';
+import StaleDataAlert from '@/components/StaleDataAlert.vue';
+import UserIdentity from '@/components/UserIdentity.vue';
+import {
+    Dialog,
+    DialogContent,
+    DialogHeader,
+    DialogTitle,
+    DialogFooter,
+} from '@/components/ui/dialog';
+import {
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuItem,
+    DropdownMenuSeparator,
+    DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import {
+    MonitorPlay, RefreshCw,
+    MoreHorizontal, Eye, LogOut, AlertTriangle, Smartphone, Monitor,
+    Laptop, Globe, Clock, Zap, HelpCircle, Lightbulb, ChevronLeft, ChevronRight, XCircle,
+    Settings, Info
+} from 'lucide-vue-next';
+import { cn } from '@/lib/utils';
+import { useToast } from '@/composables/useToast';
+import { useAppStore } from '@/stores/app';
+import { getErrorMessage } from '@/utils/errors';
+
+const router = useRouter();
+const route = useRoute();
+const toast = useToast();
+const appStore = useAppStore();
+
+// 设备绑定状态提示
+const bindDeviceDisabled = ref(false);
+const showBindWarning = ref(true);
+
+const checkBindDeviceStatus = async () => {
+    if (!appStore.currentAppId) return;
+    try {
+        const res = await api.get(`/apps/${appStore.currentAppId}`);
+        bindDeviceDisabled.value = !res.data.bind_device;
+    } catch (error) {
+        console.error('检查设备绑定状态失败:', error);
+    }
+};
+
+const goToAppConfig = () => {
+    router.push({ path: '/apps/info', query: { id: appStore.currentAppId, tab: 'security' } });
+};
+
+const dismissWarning = () => {
+    showBindWarning.value = false;
+};
+
+interface Session {
+    id: string;
+    user_id: string;
+    username: string;
+    device: string;
+    device_type: 'mobile' | 'desktop' | 'laptop';
+    ip: string;
+    location: string;
+    status: 'online' | 'offline';
+    version: string;
+    login_at: string;
+    last_active: string;
+    duration: number; // 分钟
+}
+
+type SessionStatusFilter = 'all' | 'online' | 'offline';
+
+interface SessionQueryParams {
+    app_id?: string | null;
+    status?: Exclude<SessionStatusFilter, 'all'>;
+    keyword?: string;
+}
+
+const sessions = ref<Session[]>([]);
+const loading = ref(false);
+const loadError = ref('');
+
+const normalizeStatusFilter = (value: unknown): SessionStatusFilter => {
+    return value === 'online' || value === 'offline' ? value : 'all';
+};
+
+const searchQuery = ref('');
+const statusFilter = ref<SessionStatusFilter>(normalizeStatusFilter(route.query.status));
+const statusOptions: Array<{ v: SessionStatusFilter; l: string }> = [
+    { v: 'all', l: '全部' },
+    { v: 'online', l: '在线' },
+    { v: 'offline', l: '离线' }
+];
+const isRefreshing = ref(false);
+const showDetailDialog = ref(false);
+const selectedSession = ref<Session | null>(null);
+const showKickDialog = ref(false);
+const kickTarget = ref<Session | null>(null);
+
+
+const filteredSessions = computed(() => sessions.value);
+const sessionListLabel = computed(() => {
+    if (statusFilter.value === 'online') return '在线会话';
+    if (statusFilter.value === 'offline') return '离线会话';
+    return '会话';
+});
+
+const loadSessions = async (refresh = false) => {
+    if (!appStore.currentAppId) {
+        sessions.value = [];
+        loadError.value = '';
+        loading.value = false;
+        isRefreshing.value = false;
+        return false;
+    }
+
+    const hadCachedItems = sessions.value.length > 0;
+    if (refresh && hadCachedItems) {
+        isRefreshing.value = true;
+    } else {
+        loading.value = true;
+        sessions.value = [];
+    }
+    loadError.value = '';
+    try {
+        const params: SessionQueryParams = { app_id: appStore.currentAppId };
+        if (statusFilter.value !== 'all') params.status = statusFilter.value;
+        if (searchQuery.value.trim()) params.keyword = searchQuery.value;
+        const res = await api.get('sessions', { params });
+        sessions.value = res.data.items || [];
+        return true;
+    } catch (error: unknown) {
+        loadError.value = getErrorMessage(error, '加载会话失败，请稍后重试');
+        toast.error(loadError.value);
+        return false;
+    } finally {
+        loading.value = false;
+        isRefreshing.value = false;
+    }
+};
+
+
+// 自动刷新
+let refreshInterval: number | null = null;
+onMounted(() => {
+    checkBindDeviceStatus();
+    loadSessions();
+    refreshInterval = window.setInterval(() => {
+        loadSessions(true);
+    }, 60000);
+});
+onUnmounted(() => {
+    if (refreshInterval) clearInterval(refreshInterval);
+});
+
+watch(() => appStore.currentAppId, () => {
+    checkBindDeviceStatus();
+    showBindWarning.value = true;
+    loadSessions();
+});
+
+watch(() => route.query.status, (value) => {
+    const nextStatus = normalizeStatusFilter(value);
+    if (statusFilter.value !== nextStatus) {
+        statusFilter.value = nextStatus;
+    }
+});
+
+const debouncedLoadSessions = useDebounceFn(() => {
+    loadSessions();
+}, 300);
+
+watch([statusFilter, searchQuery], () => {
+    debouncedLoadSessions();
+});
+
+const statusConfig = {
+    online: { label: '在线', color: 'text-green-600', bg: 'bg-green-500/10', dot: 'bg-green-500' },
+    offline: { label: '离线', color: 'text-gray-500', bg: 'bg-gray-500/10', dot: 'bg-gray-500' }
+};
+
+const deviceIcons = {
+    mobile: Smartphone,
+    desktop: Monitor,
+    laptop: Laptop
+};
+
+const formatDuration = (minutes: number): string => {
+    if (minutes < 60) return `${minutes}分钟`;
+    const hours = Math.floor(minutes / 60);
+    const mins = minutes % 60;
+    return mins > 0 ? `${hours}小时${mins}分钟` : `${hours}小时`;
+};
+
+const getTimeSince = (dateStr: string): string => {
+    const diff = Date.now() - new Date(dateStr).getTime();
+    const minutes = Math.floor(diff / 60000);
+    if (minutes < 1) return '刚刚';
+    if (minutes < 60) return `${minutes}分钟前`;
+    const hours = Math.floor(minutes / 60);
+    if (hours < 24) return `${hours}小时前`;
+    return `${Math.floor(hours / 24)}天前`;
+};
+
+const refreshData = async () => {
+    const loaded = await loadSessions(true);
+    if (loaded) {
+        toast.success(`${sessionListLabel.value}已刷新`);
+    }
+};
+
+const viewDetail = (session: Session) => {
+    selectedSession.value = session;
+    showDetailDialog.value = true;
+};
+
+const confirmKick = (session: Session) => {
+    kickTarget.value = session;
+    showKickDialog.value = true;
+};
+
+const kickSession = async () => {
+    if (kickTarget.value) {
+        try {
+            await api.post(`/sessions/${kickTarget.value.id}/kick`);
+            toast.success(`已踢出用户 ${kickTarget.value.username}`);
+            await loadSessions();
+        } catch (error: unknown) {
+            toast.error(getErrorMessage(error, '操作失败'));
+        }
+    }
+    showKickDialog.value = false;
+    kickTarget.value = null;
+};
+
+// 帮助信息
+const infoDialog = ref<{ open: boolean; title: string; content: string[]; paged: boolean; currentIndex: number }>({
+    open: false, title: '', content: [], paged: false, currentIndex: 0
+});
+
+const showHelp = () => {
+    infoDialog.value = {
+        open: true,
+        title: '会话监控说明',
+        content: [
+            '【实时监控】展示当前用户会话状态，包括设备信息、IP地址、会话时长等。',
+            '【状态说明】在线=心跳正常；离线=已断开连接或心跳超时。',
+            '【强制下线】管理员可强制踢出异常会话，用户需重新登录。',
+            '【安全提示】注意监控同一账号多设备登录、异地登录等异常情况。'
+        ],
+        paged: true,
+        currentIndex: 0
+    };
+};
+</script>
+
+<template>
+    <div class="flex-1 overflow-y-auto p-4 space-y-4 animate-in fade-in duration-300">
+
+        <!-- 页面头部：灯泡 -->
+        <Teleport to="#page-header-actions" defer>
+            <Button variant="outline" size="sm" class="h-8 text-xs" @click="refreshData" :disabled="!appStore.currentAppId">
+                <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': isRefreshing }" /> 刷新
+            </Button>
+            <Lightbulb @click="showHelp" class="w-4 h-4 text-amber-400/60 hover:text-amber-400 cursor-pointer transition-colors" />
+        </Teleport>
+
+        <!-- 设备绑定未启用提示横幅 -->
+        <div v-if="bindDeviceDisabled && showBindWarning"
+            class="flex items-center justify-between p-3 rounded-lg bg-amber-500/10 border border-amber-500/30 animate-in slide-in-from-top duration-300">
+            <div class="flex items-center space-x-3">
+                <Info class="w-5 h-5 text-amber-500 flex-shrink-0" />
+                <div>
+                    <p class="text-sm font-medium text-amber-700">设备绑定未启用</p>
+                    <p class="text-xs text-amber-600/80">用户可在多设备同时登录，会话监控仅供参考</p>
+                </div>
+            </div>
+            <div class="flex items-center space-x-2">
+                <Button variant="outline" size="sm" class="h-7 text-xs border-amber-500/30 text-amber-700 hover:bg-amber-500/10" @click="goToAppConfig">
+                    <Settings class="w-3 h-3 mr-1" /> 前往配置
+                </Button>
+                <Button variant="ghost" size="icon" tooltip="关闭提示" class="h-7 w-7 text-amber-600 hover:text-amber-700 hover:bg-amber-500/10" @click="dismissWarning">
+                    <XCircle class="w-4 h-4" />
+                </Button>
+            </div>
+        </div>
+
+        <!-- 搜索和筛选 -->
+        <ListSearchToolbar
+            v-model="searchQuery"
+            search-id="session-search"
+            search-label="搜索会话"
+            search-placeholder="搜索用户名、设备、IP地址..."
+            :disabled="!appStore.currentAppId"
+        >
+            <template #filters>
+                <button v-for="opt in statusOptions"
+                    :key="opt.v" @click="statusFilter = opt.v"
+                    :class="cn('px-3 py-1 text-xs font-medium rounded transition-colors', statusFilter === opt.v ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')">
+                    {{ opt.l }}
+                </button>
+            </template>
+        </ListSearchToolbar>
+
+        <ListLoadingState v-if="loading" />
+
+        <ListEmptyState v-else-if="!appStore.currentAppId" :icon="MonitorPlay" message="暂无会话，请先创建应用" />
+
+        <ListErrorState
+            v-else-if="loadError && filteredSessions.length === 0"
+            :title="`${sessionListLabel}暂时不可用`"
+            :message="loadError"
+            @retry="loadSessions"
+        />
+
+        <!-- 会话列表 -->
+        <div v-else-if="filteredSessions.length > 0" class="space-y-4">
+            <StaleDataAlert
+                v-if="loadError"
+                :title="`当前显示的是上次成功加载的${sessionListLabel}`"
+                :message="loadError"
+                @retry="refreshData"
+            />
+
+            <div class="grid md:grid-cols-2 lg:grid-cols-3 gap-3">
+            <Card v-for="session in filteredSessions" :key="session.id"
+                :class="cn('shadow-none border-muted hover:border-primary/30 hover:shadow-md hover:shadow-primary/5 hover:scale-[1.01] transition-all duration-200 group', session.status === 'online' && 'border-l-4 border-l-green-500')">
+                <CardContent class="p-4">
+                    <div class="flex items-start justify-between mb-3">
+                        <div class="flex items-center space-x-3">
+                            <div class="relative">
+                                <div class="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center">
+                                    <component :is="deviceIcons[session.device_type]" class="w-5 h-5 text-primary" />
+                                </div>
+                                <span :class="cn('absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full border-2 border-background', statusConfig[session.status].dot)"></span>
+                            </div>
+                            <UserIdentity
+                                :seed="session.user_id"
+                                :name="session.username"
+                                :id-text="session.device"
+                                size="sm"
+                                name-class="font-bold"
+                                id-class="font-sans"
+                            />
+                        </div>
+                        <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
+                                <Button variant="ghost" size="icon" tooltip="更多操作" class="h-7 w-7 opacity-0 group-hover:opacity-100 transition-opacity">
+                                    <MoreHorizontal class="w-4 h-4" />
+                                </Button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end">
+                                <DropdownMenuItem @click="viewDetail(session)">
+                                    <Eye class="w-4 h-4 mr-2" /> 查看详情
+                                </DropdownMenuItem>
+                                <DropdownMenuSeparator />
+                                <DropdownMenuItem @click="confirmKick(session)" class="text-destructive">
+                                    <LogOut class="w-4 h-4 mr-2" /> 强制下线
+                                </DropdownMenuItem>
+                            </DropdownMenuContent>
+                        </DropdownMenu>
+                    </div>
+
+                    <div class="space-y-2 text-xs">
+                        <div class="flex items-center justify-between">
+                            <span class="text-muted-foreground flex items-center">
+                                <Globe class="w-3 h-3 mr-1" /> {{ session.ip }}
+                            </span>
+                            <span class="text-muted-foreground">{{ session.location }}</span>
+                        </div>
+                        <div class="flex items-center justify-between">
+                            <span class="text-muted-foreground flex items-center">
+                                <Clock class="w-3 h-3 mr-1" /> 时长 {{ formatDuration(session.duration) }}
+                            </span>
+                            <Badge :class="cn('text-[10px]', statusConfig[session.status].bg, statusConfig[session.status].color)">
+                                {{ statusConfig[session.status].label }}
+                            </Badge>
+                        </div>
+                        <div class="flex items-center justify-between text-muted-foreground">
+                            <span class="flex items-center">
+                                <Zap class="w-3 h-3 mr-1" /> {{ session.version }}
+                            </span>
+                            <span>活跃于 {{ getTimeSince(session.last_active) }}</span>
+                        </div>
+                    </div>
+                </CardContent>
+            </Card>
+            </div>
+        </div>
+
+        <!-- 空状态 -->
+        <ListEmptyState v-else :icon="MonitorPlay" :message="`暂无${sessionListLabel}`" />
+    </div>
+
+    <!-- 详情弹窗 -->
+    <Dialog :open="showDetailDialog" @update:open="showDetailDialog = $event">
+        <DialogContent class="max-w-lg">
+            <DialogHeader>
+                <DialogTitle class="flex items-center">
+                    <MonitorPlay class="w-5 h-5 mr-2 text-primary" />
+                    会话详情
+                </DialogTitle>
+            </DialogHeader>
+            <div v-if="selectedSession" class="space-y-4">
+                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
+                    <div class="grid grid-cols-2 gap-4 text-sm">
+                        <div class="space-y-1 sm:col-span-2">
+                            <p class="text-muted-foreground">用户ID</p>
+                            <UserIdentity :seed="selectedSession.user_id" :name="selectedSession.username" :id-text="selectedSession.user_id" />
+                        </div>
+                        <div class="space-y-1">
+                            <p class="text-muted-foreground">状态</p>
+                            <Badge :class="cn('text-xs', statusConfig[selectedSession.status].bg, statusConfig[selectedSession.status].color)">
+                                {{ statusConfig[selectedSession.status].label }}
+                            </Badge>
+                        </div>
+                        <div class="space-y-1">
+                            <p class="text-muted-foreground">会话时长</p>
+                            <p class="font-medium text-primary">{{ formatDuration(selectedSession.duration) }}</p>
+                        </div>
+                    </div>
+                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary">
+                        用户信息
+                    </span>
+                </div>
+                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
+                    <div class="grid grid-cols-2 gap-4 text-sm">
+                        <div class="space-y-1">
+                            <p class="text-muted-foreground">设备</p>
+                            <p class="font-medium">{{ selectedSession.device }}</p>
+                        </div>
+                        <div class="space-y-1">
+                            <p class="text-muted-foreground">客户端版本</p>
+                            <p class="font-medium">{{ selectedSession.version }}</p>
+                        </div>
+                        <div class="space-y-1">
+                            <p class="text-muted-foreground">IP 地址</p>
+                            <p class="font-mono">{{ selectedSession.ip }}</p>
+                        </div>
+                        <div class="space-y-1">
+                            <p class="text-muted-foreground">地理位置</p>
+                            <p class="font-medium">{{ selectedSession.location }}</p>
+                        </div>
+                    </div>
+                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-cyan-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-cyan-600 dark:text-cyan-400">
+                        设备环境
+                    </span>
+                </div>
+                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
+                    <div class="grid grid-cols-2 gap-4 text-sm">
+                        <div class="space-y-1">
+                            <p class="text-muted-foreground">登录时间</p>
+                            <p class="font-medium">{{ formatDateTime(selectedSession.login_at) }}</p>
+                        </div>
+                        <div class="space-y-1">
+                            <p class="text-muted-foreground">最后活跃</p>
+                            <p class="font-medium">{{ formatDateTime(selectedSession.last_active) }}</p>
+                        </div>
+                    </div>
+                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-amber-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-amber-600 dark:text-amber-400">
+                        会话时间
+                    </span>
+                </div>
+            </div>
+            <DialogFooter>
+                <Button variant="outline" @click="showDetailDialog = false">关闭</Button>
+                <Button variant="destructive" @click="confirmKick(selectedSession!); showDetailDialog = false">
+                    <LogOut class="w-4 h-4 mr-2" /> 强制下线
+                </Button>
+            </DialogFooter>
+        </DialogContent>
+    </Dialog>
+
+    <!-- 踢出确认弹窗 -->
+    <Dialog :open="showKickDialog" @update:open="showKickDialog = $event">
+        <DialogContent class="max-w-[520px]">
+            <DialogHeader>
+                <DialogTitle class="flex items-center text-destructive">
+                    <AlertTriangle class="w-5 h-5 mr-2" />
+                    确认强制下线
+                </DialogTitle>
+            </DialogHeader>
+            <div class="space-y-4 text-sm text-muted-foreground">
+                <div class="relative rounded-lg border border-destructive/30 bg-destructive/5 px-3 pb-3 pt-6">
+                    <p>执行后当前会话会立即失效，用户需要重新登录才能继续使用。</p>
+                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-destructive/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-destructive/80">
+                        风险提示
+                    </span>
+                </div>
+                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
+                    <p>确定要将用户 <span class="font-bold text-foreground">{{ kickTarget?.username }}</span> 强制下线吗？</p>
+                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary">
+                        目标用户
+                    </span>
+                </div>
+            </div>
+            <DialogFooter>
+                <Button variant="outline" @click="showKickDialog = false">取消</Button>
+                <Button variant="destructive" @click="kickSession">确认下线</Button>
+            </DialogFooter>
+        </DialogContent>
+    </Dialog>
+
+    <!-- 帮助弹窗 -->
+    <Dialog :open="infoDialog.open" @update:open="v => infoDialog.open = v">
+        <DialogContent class="max-w-[620px]">
+            <DialogHeader>
+                <DialogTitle class="flex items-center">
+                    <HelpCircle class="w-5 h-5 mr-2 text-primary" />
+                    {{ infoDialog.title }}
+                    <span v-if="infoDialog.paged" class="ml-2 text-xs text-muted-foreground font-normal">
+                        ({{ infoDialog.currentIndex + 1 }}/{{ infoDialog.content.length }})
+                    </span>
+                </DialogTitle>
+            </DialogHeader>
+            <div class="space-y-4 text-sm text-muted-foreground">
+                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
+                    <p class="min-h-[80px] whitespace-pre-line leading-relaxed">
+                        {{ infoDialog.content[infoDialog.currentIndex] }}
+                    </p>
+                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary">
+                        功能说明
+                    </span>
+                </div>
+                <div v-if="infoDialog.paged && infoDialog.content.length > 1" class="flex items-center justify-between border-t pt-4">
+                    <Button v-if="infoDialog.currentIndex > 0" variant="ghost" size="sm" @click="infoDialog.currentIndex--" class="h-8 text-xs">
+                        <ChevronLeft class="w-4 h-4 mr-1" /> 上一条
+                    </Button>
+                    <div v-else></div>
+                    <Button v-if="infoDialog.currentIndex < infoDialog.content.length - 1" variant="ghost" size="sm" @click="infoDialog.currentIndex++" class="h-8 text-xs">
+                        下一条 <ChevronRight class="w-4 h-4 ml-1" />
+                    </Button>
+                </div>
+            </div>
+        </DialogContent>
+    </Dialog>
+</template>

@@ -1,0 +1,517 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ref } from 'vue'
+import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import PromotionList from './PromotionList.vue'
+import api from '@/lib/axios'
+import { useAppStore } from '@/stores/app'
+
+const toast = {
+  success: vi.fn(),
+  error: vi.fn(),
+  warning: vi.fn(),
+  enabled: vi.fn(),
+  paused: vi.fn(),
+  deleted: vi.fn(),
+  processing: vi.fn()
+}
+
+const moduleDisabled = ref(false)
+const moduleLoading = ref(false)
+const checkModuleStatus = vi.fn()
+const goToAppConfig = vi.fn()
+vi.mock('@/lib/axios', () => ({
+  default: {
+    get: vi.fn(),
+    post: vi.fn(),
+    put: vi.fn(),
+    delete: vi.fn()
+  }
+}))
+
+vi.mock('@/composables/useToast', () => ({
+  useToast: () => toast
+}))
+
+vi.mock('@/composables/useModuleGate', () => ({
+  useModuleGate: () => ({
+    moduleDisabled,
+    moduleLoading,
+    checkModuleStatus,
+    goToAppConfig
+  })
+}))
+
+vi.mock('@vueuse/core', async importOriginal => {
+  const actual = await importOriginal<typeof import('@vueuse/core')>()
+  return {
+    ...actual,
+    useDebounceFn: (fn: () => void) => fn
+  }
+})
+
+vi.mock('@/components/ui/dialog', () => ({
+  Dialog: { props: ['open'], template: '<div v-if="open"><slot /></div>' },
+  DialogContent: { template: '<div><slot /></div>' },
+  DialogDescription: { template: '<div><slot /></div>' },
+  DialogFooter: { template: '<div><slot /></div>' },
+  DialogHeader: { template: '<div><slot /></div>' },
+  DialogTitle: { template: '<div><slot /></div>' }
+}))
+
+vi.mock('@/components/ui/dropdown-menu', () => ({
+  DropdownMenu: { template: '<div><slot /></div>' },
+  DropdownMenuContent: { template: '<div><slot /></div>' },
+  DropdownMenuItem: { template: '<button type="button"><slot /></button>' },
+  DropdownMenuTrigger: { template: '<div><slot /></div>' }
+}))
+
+vi.mock('@/components/ui/select', () => ({
+  Select: { template: '<div><slot /></div>' },
+  SelectContent: { template: '<div><slot /></div>' },
+  SelectItem: { template: '<div><slot /></div>' },
+  SelectTrigger: { template: '<button type="button"><slot /></button>' },
+  SelectValue: { template: '<span><slot /></span>' }
+}))
+
+const mockedApiGet = vi.mocked(api.get)
+const mockedApiPost = vi.mocked(api.post)
+const mockedApiPut = vi.mocked(api.put)
+const mockedApiDelete = vi.mocked(api.delete)
+
+const promotions = [
+  {
+    channel_id: 'promo-1',
+    app_id: 'app-1',
+    name: '春季限时折扣',
+    description: '商城商品八折活动',
+    banner: '',
+    type: 'discount',
+    discount_type: 'percent',
+    discount_value: 20,
+    gift_time: 0,
+    gift_points: 0,
+    min_purchase: 100,
+    max_usage_total: 500,
+    max_usage_user: 1,
+    apply_to_products: 'all',
+    apply_to_users: 'all',
+    start_at: '2026-05-01T00:00:00Z',
+    end_at: '2026-05-31T00:00:00Z',
+    status: 'active',
+    usage_count: 1280,
+    total_saving: 15600,
+    created_at: '2026-05-01T00:00:00Z',
+    updated_at: '2026-05-01T00:00:00Z',
+    user_id: 'admin-1'
+  },
+  {
+    channel_id: 'promo-2',
+    app_id: 'app-1',
+    name: '新人优惠券',
+    description: '新用户满减券',
+    banner: '',
+    type: 'coupon',
+    discount_type: 'fixed',
+    discount_value: 10,
+    gift_time: 0,
+    gift_points: 0,
+    min_purchase: 50,
+    max_usage_total: 200,
+    max_usage_user: 1,
+    apply_to_products: 'all',
+    apply_to_users: 'new',
+    start_at: '2026-06-01T00:00:00Z',
+    end_at: '2026-06-30T00:00:00Z',
+    status: 'draft',
+    usage_count: 12,
+    total_saving: 120,
+    created_at: '2026-05-18T00:00:00Z',
+    updated_at: '2026-05-18T00:00:00Z',
+    user_id: 'admin-1'
+  }
+]
+
+function setupCurrentApp(currentAppId: string | null = 'app-1') {
+  const appStore = useAppStore()
+  appStore.apps = [
+    { app_id: 'app-1', name: 'Main App', status: 'active' }
+  ]
+  appStore.setCurrentApp(currentAppId)
+}
+
+function mockPromotionResponses(items = promotions) {
+  mockedApiGet.mockImplementation((url: string) => {
+    if (url === 'promotions') {
+      return Promise.resolve({ data: { items: items.map(item => ({ ...item })) } })
+    }
+    return Promise.resolve({ data: {} })
+  })
+  mockedApiPost.mockResolvedValue({ data: {} })
+  mockedApiPut.mockResolvedValue({ data: {} })
+  mockedApiDelete.mockResolvedValue({ data: {} })
+}
+
+async function mountPromotionList() {
+  const wrapper = mount(PromotionList, {
+    attachTo: document.body
+  })
+  await flushPromises()
+  await flushPromises()
+  return wrapper
+}
+
+function searchInput(wrapper: ReturnType<typeof mount>) {
+  return wrapper.get<HTMLInputElement>('#promotion-search')
+}
+
+type TextButtonContainer = Pick<ReturnType<typeof mount>, 'findAll'>
+
+function buttonByText(wrapper: TextButtonContainer, text: string) {
+  const button = wrapper.findAll('button').find(item => item.text().includes(text))
+  if (!button) throw new Error(`Button not found: ${text}`)
+  return button
+}
+
+function exactButtonByText(wrapper: ReturnType<typeof mount>, text: string) {
+  const button = wrapper.findAll('button').find(item => item.text().trim() === text)
+  if (!button) throw new Error(`Button not found: ${text}`)
+  return button
+}
+
+function teleportedButtonByText(text: string) {
+  const button = Array.from(document.body.querySelectorAll('button')).find(item => item.textContent?.includes(text))
+  if (!button) throw new Error(`Teleported button not found: ${text}`)
+  return button
+}
+
+function promotionCard(wrapper: ReturnType<typeof mount>, text: string) {
+  const card = wrapper.findAll('div')
+    .filter(item => item.text().includes(text) && item.text().includes('使用次数'))
+    .sort((left, right) => left.text().length - right.text().length)[0]
+  if (!card) throw new Error(`Promotion card not found: ${text}`)
+  return card
+}
+
+function dialogInputs(wrapper: ReturnType<typeof mount>) {
+  return wrapper.findAll('input').filter(input => input.attributes('id') !== 'promotion-search')
+}
+
+describe('PromotionList', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    localStorage.clear()
+    document.body.innerHTML = '<div id="page-header-actions"></div><div id="page-footer-actions"></div>'
+    moduleDisabled.value = false
+    moduleLoading.value = false
+    vi.clearAllMocks()
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    mockPromotionResponses()
+  })
+
+  afterEach(() => {
+    document.body.innerHTML = ''
+    vi.restoreAllMocks()
+  })
+
+  it('skips promotion requests without current app', async () => {
+    setupCurrentApp(null)
+    const wrapper = await mountPromotionList()
+
+    expect(checkModuleStatus).toHaveBeenCalled()
+    expect(mockedApiGet).not.toHaveBeenCalledWith('promotions', expect.anything())
+    expect(wrapper.text()).toContain('暂无优惠活动，请先创建应用')
+    expect(searchInput(wrapper).attributes('disabled')).toBeDefined()
+  })
+
+  it('shows promotion disabled and loading states', async () => {
+    setupCurrentApp()
+    moduleDisabled.value = true
+    const wrapper = await mountPromotionList()
+
+    expect(wrapper.text()).toContain('优惠活动已禁用')
+    expect(wrapper.text()).toContain('当前应用的优惠活动功能未启用')
+
+    await buttonByText(wrapper, '前往配置').trigger('click')
+    expect(goToAppConfig).toHaveBeenCalled()
+
+    moduleDisabled.value = false
+    moduleLoading.value = true
+    const loadingWrapper = await mountPromotionList()
+    expect(loadingWrapper.find('.animate-spin').exists()).toBe(true)
+  })
+
+  it('loads promotions with current app', async () => {
+    setupCurrentApp()
+    const wrapper = await mountPromotionList()
+
+    expect(mockedApiGet).toHaveBeenCalledWith('promotions', {
+      params: { app_id: 'app-1' }
+    })
+    expect(wrapper.text()).toContain('春季限时折扣')
+    expect(wrapper.text()).toContain('限时折扣')
+    expect(wrapper.text()).toContain('进行中')
+    expect(wrapper.text()).toContain('商城商品八折活动')
+    expect(wrapper.text()).toContain('2026-05-01 ~ 2026-05-31')
+    expect(wrapper.text()).toContain('满¥100减20%')
+    expect(wrapper.text()).toContain('1,280')
+    expect(wrapper.text()).toContain('¥1.6万')
+    expect(wrapper.text()).toContain('500')
+    expect(wrapper.text()).toContain('新人优惠券')
+    expect(wrapper.text()).toContain('优惠券')
+    expect(wrapper.text()).toContain('草稿')
+  })
+
+  it('filters by keyword and status', async () => {
+    setupCurrentApp()
+    const wrapper = await mountPromotionList()
+    mockedApiGet.mockClear()
+
+    await searchInput(wrapper).setValue('春季')
+    await flushPromises()
+
+    expect(mockedApiGet).toHaveBeenCalledWith('promotions', {
+      params: {
+        app_id: 'app-1',
+        keyword: '春季'
+      }
+    })
+
+    mockedApiGet.mockClear()
+    await buttonByText(wrapper, '草稿').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiGet).toHaveBeenCalledWith('promotions', {
+      params: {
+        app_id: 'app-1',
+        status: 'draft',
+        keyword: '春季'
+      }
+    })
+  })
+
+  it('refreshes promotions successfully', async () => {
+    setupCurrentApp()
+    await mountPromotionList()
+    mockedApiGet.mockClear()
+
+    teleportedButtonByText('刷新').click()
+    await flushPromises()
+
+    expect(toast.success).toHaveBeenCalledWith('优惠活动已刷新')
+  })
+
+  it('validates and creates a promotion', async () => {
+    setupCurrentApp()
+    const wrapper = await mountPromotionList()
+
+    teleportedButtonByText('创建活动').click()
+    await flushPromises()
+
+    await exactButtonByText(wrapper, '保存').trigger('click')
+    expect(toast.warning).toHaveBeenCalledWith('请输入活动名称')
+
+    const inputs = dialogInputs(wrapper)
+    await inputs[0]!.setValue('夏日活动')
+    await inputs[1]!.setValue('300')
+    await inputs[2]!.setValue('2')
+    await inputs[5]!.setValue('30')
+    await inputs[6]!.setValue('50')
+
+    await exactButtonByText(wrapper, '保存').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPost).toHaveBeenCalledWith('promotions', expect.objectContaining({
+      app_id: 'app-1',
+      name: '夏日活动',
+      type: 'discount',
+      discount_type: 'percent',
+      discount_value: 30,
+      min_purchase: 50,
+      max_usage_total: 300,
+      max_usage_user: 2,
+      status: 'draft'
+    }))
+    expect(toast.success).toHaveBeenCalledWith('活动已创建')
+  })
+
+  it('shows create error and keeps dialog open when promotion save fails', async () => {
+    setupCurrentApp()
+    const wrapper = await mountPromotionList()
+
+    teleportedButtonByText('创建活动').click()
+    await flushPromises()
+
+    const inputs = dialogInputs(wrapper)
+    await inputs[0]!.setValue('故障活动')
+    mockedApiPost.mockRejectedValueOnce({ response: { data: { message: '保存活动失败' } } })
+    mockedApiGet.mockClear()
+
+    await exactButtonByText(wrapper, '保存').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPost).toHaveBeenCalledWith('promotions', expect.objectContaining({
+      app_id: 'app-1',
+      name: '故障活动'
+    }))
+    expect(toast.error).toHaveBeenCalledWith('保存活动失败')
+    expect(mockedApiGet).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('创建活动')
+    expect(dialogInputs(wrapper)[0]!.element.value).toBe('故障活动')
+  })
+
+  it('edits a promotion', async () => {
+    setupCurrentApp()
+    const wrapper = await mountPromotionList()
+
+    await buttonByText(promotionCard(wrapper, '春季限时折扣'), '编辑').trigger('click')
+    await flushPromises()
+
+    const nameInput = dialogInputs(wrapper)[0]
+    if (!nameInput) throw new Error('Name input not found')
+    await nameInput.setValue('春季限时折扣 Pro')
+
+    await exactButtonByText(wrapper, '保存').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPut).toHaveBeenCalledWith('/promotions/promo-1', expect.objectContaining({
+      name: '春季限时折扣 Pro',
+      type: 'discount'
+    }))
+    expect(toast.success).toHaveBeenCalledWith('活动已更新')
+  })
+
+  it('toggles promotion status', async () => {
+    setupCurrentApp()
+    const wrapper = await mountPromotionList()
+
+    await buttonByText(promotionCard(wrapper, '春季限时折扣'), '暂停').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPut).toHaveBeenCalledWith('/promotions/promo-1/status', { status: 'paused' })
+    expect(toast.paused).toHaveBeenCalledWith('活动已暂停')
+    expect(promotionCard(wrapper, '春季限时折扣').text()).toContain('已暂停')
+
+    await buttonByText(promotionCard(wrapper, '新人优惠券'), '启动').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPut).toHaveBeenCalledWith('/promotions/promo-2/status', { status: 'active' })
+    expect(toast.enabled).toHaveBeenCalledWith('活动已启动')
+  })
+
+  it('shows toggle error and keeps promotion status when status update fails', async () => {
+    setupCurrentApp()
+    const wrapper = await mountPromotionList()
+    mockedApiPut.mockRejectedValueOnce({ response: { data: { message: '活动状态失败' } } })
+
+    await buttonByText(promotionCard(wrapper, '春季限时折扣'), '暂停').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPut).toHaveBeenCalledWith('/promotions/promo-1/status', { status: 'paused' })
+    expect(toast.error).toHaveBeenCalledWith('活动状态失败')
+    expect(promotionCard(wrapper, '春季限时折扣').text()).toContain('进行中')
+    expect(promotionCard(wrapper, '春季限时折扣').text()).toContain('暂停')
+  })
+
+  it('deletes promotion and refreshes data', async () => {
+    setupCurrentApp()
+    const wrapper = await mountPromotionList()
+    mockedApiGet.mockClear()
+
+    await buttonByText(promotionCard(wrapper, '春季限时折扣'), '删除').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiDelete).toHaveBeenCalledWith('/promotions/promo-1')
+    expect(toast.deleted).toHaveBeenCalledWith('活动已删除')
+    expect(mockedApiGet).toHaveBeenCalledWith('promotions', {
+      params: { app_id: 'app-1' }
+    })
+  })
+
+  it('shows delete error and keeps promotion when deletion fails', async () => {
+    setupCurrentApp()
+    const wrapper = await mountPromotionList()
+    mockedApiGet.mockClear()
+    mockedApiDelete.mockRejectedValueOnce({ response: { data: { message: '活动删除失败' } } })
+
+    await buttonByText(promotionCard(wrapper, '春季限时折扣'), '删除').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiDelete).toHaveBeenCalledWith('/promotions/promo-1')
+    expect(toast.error).toHaveBeenCalledWith('活动删除失败')
+    expect(mockedApiGet).not.toHaveBeenCalled()
+    expect(promotionCard(wrapper, '春季限时折扣').text()).toContain('进行中')
+    expect(promotionCard(wrapper, '春季限时折扣').text()).toContain('删除')
+  })
+
+  it('shows initial load error and stale data on refresh failure', async () => {
+    setupCurrentApp()
+    mockedApiGet.mockImplementation((url: string) => {
+      if (url === 'promotions') {
+        return Promise.reject({ response: { data: { message: '活动失败' } } })
+      }
+      return Promise.resolve({ data: {} })
+    })
+
+    const wrapper = await mountPromotionList()
+
+    expect(wrapper.text()).toContain('优惠活动暂时不可用')
+    expect(wrapper.text()).toContain('活动失败')
+    expect(toast.error).toHaveBeenCalledWith('活动失败')
+    wrapper.unmount()
+    document.body.innerHTML = '<div id="page-header-actions"></div><div id="page-footer-actions"></div>'
+
+    mockPromotionResponses()
+    const cachedWrapper = await mountPromotionList()
+    mockedApiGet.mockImplementation((url: string) => {
+      if (url === 'promotions') {
+        return Promise.reject({ response: { data: { message: '刷新失败' } } })
+      }
+      return Promise.resolve({ data: {} })
+    })
+
+    teleportedButtonByText('刷新').click()
+    await flushPromises()
+
+    expect(cachedWrapper.text()).toContain('当前显示的是上次成功加载的优惠活动')
+    expect(cachedWrapper.text()).toContain('刷新失败')
+    expect(cachedWrapper.text()).toContain('春季限时折扣')
+  })
+
+  it('reloads promotions when current app changes', async () => {
+    setupCurrentApp()
+    await mountPromotionList()
+    mockedApiGet.mockClear()
+    checkModuleStatus.mockClear()
+
+    const appStore = useAppStore()
+    appStore.setCurrentApp('app-2')
+    await flushPromises()
+    await flushPromises()
+
+    expect(checkModuleStatus).toHaveBeenCalled()
+    expect(mockedApiGet).toHaveBeenCalledWith('promotions', {
+      params: { app_id: 'app-2' }
+    })
+  })
+
+  it('clears cached promotions when current app is cleared', async () => {
+    setupCurrentApp()
+    const wrapper = await mountPromotionList()
+    expect(wrapper.text()).toContain('春季限时折扣')
+    mockedApiGet.mockClear()
+    checkModuleStatus.mockClear()
+
+    const appStore = useAppStore()
+    appStore.setCurrentApp(null)
+    await flushPromises()
+    await flushPromises()
+
+    expect(checkModuleStatus).toHaveBeenCalled()
+    expect(mockedApiGet).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('暂无优惠活动，请先创建应用')
+    expect(wrapper.text()).not.toContain('春季限时折扣')
+    expect(searchInput(wrapper).attributes('disabled')).toBeDefined()
+    expect(teleportedButtonByText('刷新').hasAttribute('disabled')).toBe(true)
+  })
+})

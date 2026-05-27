@@ -1,0 +1,304 @@
+package services
+
+import (
+	"testing"
+	"time"
+
+	"hexmlm/database/models"
+
+	"github.com/glebarez/sqlite"
+	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
+)
+
+func setupLicenseUserManagementServiceTestDB(t *testing.T) *gorm.DB {
+	t.Helper()
+
+	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(&models.App{}, &models.LicenseUser{}, &models.Session{}, &models.UserStorage{}))
+	return db
+}
+
+func seedLicenseUserManagementApp(t *testing.T, db *gorm.DB, appID, ownerID, billingMode string) {
+	t.Helper()
+	require.NoError(t, db.Create(&models.App{
+		AppID:       appID,
+		UserID:      ownerID,
+		Name:        appID,
+		BillingMode: billingMode,
+		Status:      "active",
+	}).Error)
+}
+
+func TestLicenseUserManagementServiceAppIDsSyncAndEffectiveStatuses(t *testing.T) {
+	db := setupLicenseUserManagementServiceTestDB(t)
+	service := NewLicenseUserManagementService(db)
+	seedLicenseUserManagementApp(t, db, "app-time", "owner-1", "time")
+	seedLicenseUserManagementApp(t, db, "app-points", "owner-1", "points")
+	seedLicenseUserManagementApp(t, db, "app-other", "owner-2", "time")
+
+	appIDs, err := service.ListOwnerAppIDs("owner-1")
+	require.NoError(t, err)
+	require.ElementsMatch(t, []string{"app-time", "app-points"}, appIDs)
+
+	users := []models.LicenseUser{
+		{UserID: "time-empty", AppID: "app-time", Username: "time-empty", Status: models.UserStatusActive, BalanceTime: 0},
+		{UserID: "time-ok", AppID: "app-time", Username: "time-ok", Status: models.UserStatusActive, BalanceTime: 10},
+		{UserID: "points-empty", AppID: "app-points", Username: "points-empty", Status: models.UserStatusActive, BalancePoints: 0},
+		{UserID: "points-ok", AppID: "app-points", Username: "points-ok", Status: models.UserStatusActive, BalancePoints: 5},
+		{UserID: "other-empty", AppID: "app-other", Username: "other-empty", Status: models.UserStatusActive, BalanceTime: 0},
+	}
+	for _, user := range users {
+		require.NoError(t, db.Create(&user).Error)
+	}
+
+	require.NoError(t, service.SyncExhaustedLicenseUsers([]string{"app-time", "app-points"}))
+
+	var timeEmpty, pointsEmpty, timeOK, otherEmpty models.LicenseUser
+	require.NoError(t, db.Where("user_id = ?", "time-empty").First(&timeEmpty).Error)
+	require.NoError(t, db.Where("user_id = ?", "points-empty").First(&pointsEmpty).Error)
+	require.NoError(t, db.Where("user_id = ?", "time-ok").First(&timeOK).Error)
+	require.NoError(t, db.Where("user_id = ?", "other-empty").First(&otherEmpty).Error)
+	require.Equal(t, models.UserStatusExpired, timeEmpty.Status)
+	require.Equal(t, models.UserStatusExpired, pointsEmpty.Status)
+	require.Equal(t, models.UserStatusActive, timeOK.Status)
+	require.Equal(t, models.UserStatusActive, otherEmpty.Status)
+
+	effectiveUsers := []models.LicenseUser{
+		{UserID: "effective-time", AppID: "app-time", Status: models.UserStatusActive, BalanceTime: 0},
+		{UserID: "effective-points", AppID: "app-points", Status: models.UserStatusActive, BalancePoints: 0},
+		{UserID: "effective-banned", AppID: "app-time", Status: models.UserStatusBanned, BalanceTime: 0},
+	}
+	require.NoError(t, service.ApplyEffectiveStatuses(effectiveUsers))
+	require.Equal(t, models.UserStatusExpired, effectiveUsers[0].Status)
+	require.Equal(t, models.UserStatusExpired, effectiveUsers[1].Status)
+	require.Equal(t, models.UserStatusBanned, effectiveUsers[2].Status)
+
+	status, err := service.EffectiveStatusForApp(models.LicenseUser{AppID: "app-points", Status: models.UserStatusActive, BalancePoints: 0})
+	require.NoError(t, err)
+	require.Equal(t, models.UserStatusExpired, status)
+}
+
+func TestLicenseUserManagementServiceListUsersFiltersAndPaginates(t *testing.T) {
+	db := setupLicenseUserManagementServiceTestDB(t)
+	service := NewLicenseUserManagementService(db)
+	seedLicenseUserManagementApp(t, db, "app-time", "owner-1", "time")
+	seedLicenseUserManagementApp(t, db, "app-points", "owner-1", "points")
+
+	now := time.Date(2026, 5, 15, 10, 0, 0, 0, time.UTC)
+	users := []models.LicenseUser{
+		{UserID: "user-old", AppID: "app-time", Username: "alpha-old", Email: "old@example.com", Status: models.UserStatusActive, BalanceTime: 10, CreatedAt: now.Add(-time.Hour)},
+		{UserID: "user-new", AppID: "app-time", Username: "alpha-new", Email: "new@example.com", Status: models.UserStatusActive, BalanceTime: 10, CreatedAt: now},
+		{UserID: "user-expired", AppID: "app-time", Username: "alpha-expired", Status: models.UserStatusActive, BalanceTime: 0, CreatedAt: now.Add(time.Hour)},
+		{UserID: "user-points-expired", AppID: "app-points", Username: "beta-expired", Email: "alpha@example.com", Status: models.UserStatusActive, BalancePoints: 0},
+		{UserID: "user-hidden", AppID: "app-time", Username: "alpha-hidden", Status: models.UserStatusHidden, BalanceTime: 10},
+	}
+	for _, user := range users {
+		require.NoError(t, db.Create(&user).Error)
+	}
+
+	result, err := service.ListLicenseUsers([]string{"app-time", "app-points"}, LicenseUserFilters{Status: models.UserStatusActive, Keyword: "alpha"}, 1, 1)
+	require.NoError(t, err)
+	require.Equal(t, int64(2), result.Total)
+	require.Len(t, result.Items, 1)
+	require.Equal(t, "user-new", result.Items[0].UserID)
+
+	expired, err := service.ListLicenseUsers([]string{"app-time", "app-points"}, LicenseUserFilters{Status: models.UserStatusExpired}, 1, 20)
+	require.NoError(t, err)
+	require.Equal(t, int64(2), expired.Total)
+
+	defaultResult, err := service.ListLicenseUsers([]string{"app-time"}, LicenseUserFilters{}, 1, 20)
+	require.NoError(t, err)
+	require.Equal(t, int64(3), defaultResult.Total)
+	for _, user := range defaultResult.Items {
+		require.NotEqual(t, models.UserStatusHidden, user.Status)
+	}
+}
+
+func TestLicenseUserManagementServiceStats(t *testing.T) {
+	db := setupLicenseUserManagementServiceTestDB(t)
+	service := NewLicenseUserManagementService(db)
+	seedLicenseUserManagementApp(t, db, "app-time", "owner-1", "time")
+	seedLicenseUserManagementApp(t, db, "app-points", "owner-1", "points")
+	now := time.Date(2026, 5, 15, 10, 0, 0, 0, time.UTC)
+
+	users := []models.LicenseUser{
+		{UserID: "active-time", AppID: "app-time", Username: "active-time", Status: models.UserStatusActive, BalanceTime: 10},
+		{UserID: "active-points-expired", AppID: "app-points", Username: "active-points-expired", Status: models.UserStatusActive, BalancePoints: 0},
+		{UserID: "expired", AppID: "app-time", Username: "expired", Status: models.UserStatusExpired, BalanceTime: 10},
+		{UserID: "banned", AppID: "app-time", Username: "banned", Status: models.UserStatusBanned, BalanceTime: 10},
+		{UserID: "hidden", AppID: "app-time", Username: "hidden", Status: models.UserStatusHidden, BalanceTime: 10},
+	}
+	for _, user := range users {
+		require.NoError(t, db.Create(&user).Error)
+	}
+	require.NoError(t, db.Create(&models.Session{SessionID: "online", AppID: "app-time", UserID: "active-time", SessionToken: "online-token", Status: models.SessionStatusOnline, LastHeartbeatAt: now.Add(-30 * time.Second)}).Error)
+	require.NoError(t, db.Create(&models.Session{SessionID: "stale", AppID: "app-time", UserID: "active-time", SessionToken: "stale-token", Status: models.SessionStatusOnline, LastHeartbeatAt: now.Add(-3 * time.Minute)}).Error)
+	require.NoError(t, db.Create(&models.Session{SessionID: "offline", AppID: "app-time", UserID: "active-time", SessionToken: "offline-token", Status: models.SessionStatusOffline, LastHeartbeatAt: now}).Error)
+
+	stats, err := service.GetLicenseUserStats([]string{"app-time", "app-points"}, now)
+	require.NoError(t, err)
+	require.Equal(t, int64(4), stats.Total)
+	require.Equal(t, int64(1), stats.Active)
+	require.Equal(t, int64(2), stats.Expired)
+	require.Equal(t, int64(1), stats.Banned)
+	require.Equal(t, int64(1), stats.Hidden)
+	require.Equal(t, int64(1), stats.Online)
+}
+
+func TestLicenseUserManagementServiceCRUD(t *testing.T) {
+	db := setupLicenseUserManagementServiceTestDB(t)
+	service := NewLicenseUserManagementService(db)
+	seedLicenseUserManagementApp(t, db, "app-1", "owner-1", "time")
+	require.NoError(t, db.Create(&models.LicenseUser{UserID: "existing", AppID: "app-1", Username: "taken"}).Error)
+
+	exists, err := service.UsernameExists("app-1", "taken")
+	require.NoError(t, err)
+	require.True(t, exists)
+
+	user := &models.LicenseUser{AppID: "app-1", Username: "new-user", Status: models.UserStatusActive}
+	require.NoError(t, service.CreateLicenseUser(user))
+	require.NotEmpty(t, user.UserID)
+
+	updated, err := service.UpdateLicenseUser(user, map[string]interface{}{"email": "new@example.com", "balance_time": 42})
+	require.NoError(t, err)
+	require.Equal(t, "new@example.com", updated.Email)
+	require.Equal(t, 42, updated.BalanceTime)
+
+	require.NoError(t, db.Create(&models.Session{SessionID: "session-delete", AppID: "app-1", UserID: user.UserID, SessionToken: "token-delete"}).Error)
+	require.NoError(t, db.Create(&models.UserStorage{ID: "storage-delete", AppID: "app-1", LicenseUserID: user.UserID, Key: "settings", Value: "{}"}).Error)
+	require.NoError(t, service.DeleteLicenseUser(updated))
+
+	var userCount, sessionCount, storageCount int64
+	require.NoError(t, db.Model(&models.LicenseUser{}).Where("user_id = ?", user.UserID).Count(&userCount).Error)
+	require.NoError(t, db.Model(&models.Session{}).Where("user_id = ?", user.UserID).Count(&sessionCount).Error)
+	require.NoError(t, db.Model(&models.UserStorage{}).Where("license_user_id = ?", user.UserID).Count(&storageCount).Error)
+	require.Equal(t, int64(0), userCount)
+	require.Equal(t, int64(0), sessionCount)
+	require.Equal(t, int64(0), storageCount)
+}
+
+func TestLicenseUserManagementServiceBatchOperations(t *testing.T) {
+	db := setupLicenseUserManagementServiceTestDB(t)
+	service := NewLicenseUserManagementService(db)
+	users := []models.LicenseUser{
+		{UserID: "user-1", AppID: "app-1", Username: "u1", Status: models.UserStatusActive, BalanceTime: 10, BalancePoints: 5},
+		{UserID: "user-2", AppID: "app-1", Username: "u2", Status: models.UserStatusActive, BalanceTime: 3, BalancePoints: 1},
+		{UserID: "user-3", AppID: "app-2", Username: "u3", Status: models.UserStatusActive},
+	}
+	for _, user := range users {
+		require.NoError(t, db.Create(&user).Error)
+	}
+
+	count, err := service.CountOwnedLicenseUsers([]string{"user-1", "user-2", "user-3"}, []string{"app-1"})
+	require.NoError(t, err)
+	require.Equal(t, int64(2), count)
+
+	require.NoError(t, service.BatchUpdateLicenseUsers([]string{"user-1", "user-2"}, "freeze", 0))
+	var frozenCount int64
+	require.NoError(t, db.Model(&models.LicenseUser{}).Where("status = ?", models.UserStatusFrozen).Count(&frozenCount).Error)
+	require.Equal(t, int64(2), frozenCount)
+
+	require.NoError(t, service.BatchUpdateLicenseUsers([]string{"user-1", "user-2"}, "deduct_time", 8))
+	var user1, user2 models.LicenseUser
+	require.NoError(t, db.Where("user_id = ?", "user-1").First(&user1).Error)
+	require.NoError(t, db.Where("user_id = ?", "user-2").First(&user2).Error)
+	require.Equal(t, 2, user1.BalanceTime)
+	require.Equal(t, 0, user2.BalanceTime)
+
+	require.NoError(t, service.BatchUpdateLicenseUsers([]string{"user-1", "user-2"}, "deduct_points", 3))
+	require.NoError(t, db.Where("user_id = ?", "user-1").First(&user1).Error)
+	require.NoError(t, db.Where("user_id = ?", "user-2").First(&user2).Error)
+	require.Equal(t, 2, user1.BalancePoints)
+	require.Equal(t, 0, user2.BalancePoints)
+
+	require.NoError(t, service.BatchUpdateLicenseUsers([]string{"user-1"}, "add_points", 7))
+	require.NoError(t, db.Where("user_id = ?", "user-1").First(&user1).Error)
+	require.Equal(t, 9, user1.BalancePoints)
+
+	require.NoError(t, db.Create(&models.Session{SessionID: "batch-session", AppID: "app-1", UserID: "user-1", SessionToken: "batch-token"}).Error)
+	require.NoError(t, db.Create(&models.UserStorage{ID: "batch-storage", AppID: "app-1", LicenseUserID: "user-1", Key: "settings", Value: "{}"}).Error)
+	require.NoError(t, service.BatchUpdateLicenseUsers([]string{"user-1", "user-2"}, "delete", 0))
+	var remaining, sessionCount, storageCount int64
+	require.NoError(t, db.Model(&models.LicenseUser{}).Where("user_id IN ?", []string{"user-1", "user-2"}).Count(&remaining).Error)
+	require.NoError(t, db.Model(&models.Session{}).Where("user_id = ?", "user-1").Count(&sessionCount).Error)
+	require.NoError(t, db.Model(&models.UserStorage{}).Where("license_user_id = ?", "user-1").Count(&storageCount).Error)
+	require.Equal(t, int64(0), remaining)
+	require.Equal(t, int64(0), sessionCount)
+	require.Equal(t, int64(0), storageCount)
+
+	err = service.BatchUpdateLicenseUsers([]string{"user-3"}, "unknown", 0)
+	require.ErrorIs(t, err, ErrLicenseUserManagementUnknownAction)
+}
+
+func TestLicenseUserManagementServiceAdminActions(t *testing.T) {
+	db := setupLicenseUserManagementServiceTestDB(t)
+	service := NewLicenseUserManagementService(db)
+	now := time.Date(2026, 5, 15, 10, 0, 0, 0, time.UTC)
+	expiresAt := now.Add(24 * time.Hour)
+	lockedUntil := now.Add(time.Hour)
+	pendingExpires := now.Add(time.Hour)
+	user := models.LicenseUser{
+		UserID:               "user-1",
+		AppID:                "app-1",
+		Username:             "u1",
+		Status:               models.UserStatusActive,
+		DeviceID:             "device-1",
+		AdminUnbindCount:     1,
+		UnbindQuota:          2,
+		BalanceTime:          0,
+		BalancePoints:        0,
+		PendingVerifyCode:    "old",
+		PendingVerifyExpires: &pendingExpires,
+		ResetFailCount:       3,
+		ResetLockedUntil:     &lockedUntil,
+	}
+	require.NoError(t, db.Create(&user).Error)
+	require.NoError(t, db.Create(&models.Session{SessionID: "session-1", AppID: "app-1", UserID: "user-1", SessionToken: "token-1", Status: models.SessionStatusOnline}).Error)
+
+	loaded, err := service.GetLicenseUser("user-1")
+	require.NoError(t, err)
+	require.NoError(t, service.AdminUnbindDevice(loaded, now))
+	require.NoError(t, db.Where("user_id = ?", "user-1").First(&user).Error)
+	require.Empty(t, user.DeviceID)
+	require.Equal(t, 2, user.AdminUnbindCount)
+	require.NotNil(t, user.LastUnbindAt)
+
+	require.NoError(t, service.AdminResetPassword(&user, "hash-value"))
+	require.NoError(t, db.Where("user_id = ?", "user-1").First(&user).Error)
+	require.Equal(t, "hash-value", user.PasswordHash)
+	require.Empty(t, user.PendingVerifyCode)
+	require.Nil(t, user.PendingVerifyExpires)
+	require.Equal(t, 0, user.ResetFailCount)
+	require.Nil(t, user.ResetLockedUntil)
+	var session models.Session
+	require.NoError(t, db.Where("session_id = ?", "session-1").First(&session).Error)
+	require.Equal(t, models.SessionStatusOffline, session.Status)
+
+	require.NoError(t, service.SaveManualResetCode(&user, "abcd1234", expiresAt))
+	require.NoError(t, db.Where("user_id = ?", "user-1").First(&user).Error)
+	require.Equal(t, "MANUAL:abcd1234", user.PendingVerifyCode)
+	require.NotNil(t, user.PendingVerifyExpires)
+	require.Equal(t, expiresAt, *user.PendingVerifyExpires)
+
+	require.NoError(t, db.Model(&session).Update("status", models.SessionStatusOnline).Error)
+	require.NoError(t, service.FreezeLicenseUser(&user))
+	require.NoError(t, db.Where("user_id = ?", "user-1").First(&user).Error)
+	require.Equal(t, models.UserStatusFrozen, user.Status)
+	require.NoError(t, db.Where("session_id = ?", "session-1").First(&session).Error)
+	require.Equal(t, models.SessionStatusOffline, session.Status)
+
+	newStatus, err := service.UnfreezeLicenseUser(&user)
+	require.NoError(t, err)
+	require.Equal(t, models.UserStatusExpired, newStatus)
+	require.NoError(t, db.Model(&user).Updates(map[string]interface{}{"status": models.UserStatusFrozen, "balance_time": 10}).Error)
+	require.NoError(t, db.Where("user_id = ?", "user-1").First(&user).Error)
+	newStatus, err = service.UnfreezeLicenseUser(&user)
+	require.NoError(t, err)
+	require.Equal(t, models.UserStatusActive, newStatus)
+
+	newQuota, err := service.AddUnbindQuota(&user, 3)
+	require.NoError(t, err)
+	require.Equal(t, 5, newQuota)
+}

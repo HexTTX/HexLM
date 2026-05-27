@@ -1,0 +1,183 @@
+package services
+
+import (
+	"errors"
+	"testing"
+	"time"
+
+	"hexmlm/database/models"
+
+	"github.com/glebarez/sqlite"
+	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
+)
+
+func setupClientStorageServiceTestDB(t *testing.T) *gorm.DB {
+	t.Helper()
+
+	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(&models.UserStorage{}))
+	return db
+}
+
+func TestClientStorageServiceSetCreatesAndUpdatesValue(t *testing.T) {
+	db := setupClientStorageServiceTestDB(t)
+	service := NewClientStorageService(db)
+	now := time.Date(2026, 5, 14, 10, 0, 0, 0, time.UTC)
+
+	created, err := service.Set(ClientStorageSetInput{
+		AppID:         "app-storage-set",
+		LicenseUserID: "user-storage-set",
+		Key:           "settings",
+		Value:         "first",
+		Now:           now,
+	})
+	require.NoError(t, err)
+	require.Equal(t, "settings", created.Key)
+	require.Equal(t, int64(5), created.Size)
+	require.Equal(t, now, created.UpdatedAt)
+
+	updated, err := service.Set(ClientStorageSetInput{
+		AppID:         "app-storage-set",
+		LicenseUserID: "user-storage-set",
+		Key:           "settings",
+		Value:         "second-value",
+		Now:           now.Add(time.Minute),
+	})
+	require.NoError(t, err)
+	require.Equal(t, int64(len("second-value")), updated.Size)
+
+	var count int64
+	require.NoError(t, db.Model(&models.UserStorage{}).
+		Where("app_id = ? AND license_user_id = ? AND `key` = ?", "app-storage-set", "user-storage-set", "settings").
+		Count(&count).Error)
+	require.Equal(t, int64(1), count)
+
+	got, err := service.Get("app-storage-set", "user-storage-set", "settings")
+	require.NoError(t, err)
+	require.Equal(t, "second-value", got.Value)
+	require.Equal(t, int64(len("second-value")), got.Size)
+}
+
+func TestClientStorageServiceSetRejectsValueTooLarge(t *testing.T) {
+	db := setupClientStorageServiceTestDB(t)
+	service := NewClientStorageService(db)
+
+	_, err := service.Set(ClientStorageSetInput{
+		AppID:         "app-storage-large",
+		LicenseUserID: "user-storage-large",
+		Key:           "large",
+		Value:         string(make([]byte, ClientStorageMaxValueSize+1)),
+	})
+	require.True(t, errors.Is(err, ErrClientStorageValueTooLarge))
+}
+
+func TestClientStorageServiceSetRejectsQuotaExceededButExcludesCurrentKey(t *testing.T) {
+	db := setupClientStorageServiceTestDB(t)
+	service := NewClientStorageService(db)
+	appID := "app-storage-quota"
+	userID := "user-storage-quota"
+
+	require.NoError(t, db.Create(&models.UserStorage{
+		AppID:         appID,
+		LicenseUserID: userID,
+		Key:           "existing",
+		Value:         "existing",
+		Size:          ClientStorageMaxTotalSize - 10,
+	}).Error)
+	require.NoError(t, db.Create(&models.UserStorage{
+		AppID:         appID,
+		LicenseUserID: userID,
+		Key:           "current",
+		Value:         "old",
+		Size:          20,
+	}).Error)
+
+	updated, err := service.Set(ClientStorageSetInput{
+		AppID:         appID,
+		LicenseUserID: userID,
+		Key:           "current",
+		Value:         "1234567890",
+	})
+	require.NoError(t, err)
+	require.Equal(t, int64(10), updated.Size)
+
+	_, err = service.Set(ClientStorageSetInput{
+		AppID:         appID,
+		LicenseUserID: userID,
+		Key:           "new",
+		Value:         "1",
+	})
+	require.True(t, errors.Is(err, ErrClientStorageQuotaExceeded))
+}
+
+func TestClientStorageServiceGetAndDeleteReturnNotFound(t *testing.T) {
+	db := setupClientStorageServiceTestDB(t)
+	service := NewClientStorageService(db)
+
+	_, err := service.Get("app-storage-missing", "user-storage-missing", "missing")
+	require.True(t, errors.Is(err, ErrClientStorageNotFound))
+
+	err = service.Delete("app-storage-missing", "user-storage-missing", "missing")
+	require.True(t, errors.Is(err, ErrClientStorageNotFound))
+}
+
+func TestClientStorageServiceDeleteRemovesValue(t *testing.T) {
+	db := setupClientStorageServiceTestDB(t)
+	service := NewClientStorageService(db)
+	appID := "app-storage-delete"
+	userID := "user-storage-delete"
+
+	require.NoError(t, db.Create(&models.UserStorage{
+		AppID:         appID,
+		LicenseUserID: userID,
+		Key:           "token",
+		Value:         "value",
+		Size:          5,
+	}).Error)
+
+	require.NoError(t, service.Delete(appID, userID, "token"))
+	_, err := service.Get(appID, userID, "token")
+	require.True(t, errors.Is(err, ErrClientStorageNotFound))
+}
+
+func TestClientStorageServiceListReturnsItemsAndTotalSize(t *testing.T) {
+	db := setupClientStorageServiceTestDB(t)
+	service := NewClientStorageService(db)
+	appID := "app-storage-list"
+	userID := "user-storage-list"
+	now := time.Now()
+
+	require.NoError(t, db.Create(&models.UserStorage{
+		AppID:         appID,
+		LicenseUserID: userID,
+		Key:           "older",
+		Value:         "aaa",
+		Size:          3,
+		UpdatedAt:     now.Add(-time.Hour),
+	}).Error)
+	require.NoError(t, db.Create(&models.UserStorage{
+		AppID:         appID,
+		LicenseUserID: userID,
+		Key:           "newer",
+		Value:         "bbbb",
+		Size:          4,
+		UpdatedAt:     now,
+	}).Error)
+	require.NoError(t, db.Create(&models.UserStorage{
+		AppID:         "other-app",
+		LicenseUserID: userID,
+		Key:           "ignored",
+		Value:         "ignored",
+		Size:          100,
+	}).Error)
+
+	result, err := service.List(appID, userID)
+	require.NoError(t, err)
+	require.Len(t, result.Items, 2)
+	require.Equal(t, "newer", result.Items[0].Key)
+	require.Equal(t, "older", result.Items[1].Key)
+	require.Equal(t, int64(7), result.TotalSize)
+	require.Equal(t, ClientStorageMaxTotalSize, result.MaxSize)
+}

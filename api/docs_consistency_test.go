@@ -1,0 +1,2019 @@
+package api
+
+import (
+	"encoding/json"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"reflect"
+	"runtime"
+	"sort"
+	"strconv"
+	"strings"
+	"testing"
+
+	"hexmlm/internal/kit"
+
+	"github.com/gin-gonic/gin"
+	"github.com/stretchr/testify/require"
+)
+
+type apiDocsResponse struct {
+	Groups     []apiDocsGroup          `json:"groups"`
+	ErrorCodes []apiDocsErrorCodeGroup `json:"error_codes"`
+}
+
+type apiDocsGroup struct {
+	ID        string            `json:"id"`
+	Name      string            `json:"name"`
+	Desc      string            `json:"desc"`
+	Endpoints []apiDocsEndpoint `json:"endpoints"`
+}
+
+type apiDocsEndpoint struct {
+	Method         string                       `json:"method"`
+	Path           string                       `json:"path"`
+	Name           string                       `json:"name"`
+	Desc           string                       `json:"desc"`
+	Auth           bool                         `json:"auth"`
+	Params         []apiDocsParam               `json:"params"`
+	Response       json.RawMessage              `json:"response"`
+	ResponseSchema []apiDocsResponseSchemaField `json:"response_schema"`
+}
+
+type apiDocsErrorCodeGroup struct {
+	Group string             `json:"group"`
+	Range string             `json:"range"`
+	Codes []apiDocsErrorCode `json:"codes"`
+}
+
+type apiDocsErrorCode struct {
+	Code    int    `json:"code"`
+	Message string `json:"message"`
+}
+
+type apiDocsParam struct {
+	Name     string `json:"name"`
+	Type     string `json:"type"`
+	Required bool   `json:"required"`
+	Desc     string `json:"desc"`
+}
+
+type apiDocsResponseSchemaField struct {
+	Name     string                       `json:"name"`
+	Type     string                       `json:"type"`
+	Required bool                         `json:"required"`
+	Fields   []apiDocsResponseSchemaField `json:"fields"`
+}
+
+func TestApiDocsMatchRegisteredRoutes(t *testing.T) {
+	t.Parallel()
+
+	documentedRoutes := documentedApiRoutes(t)
+	registeredRoutes := registeredApiRoutes(t)
+
+	require.Equal(t, registeredRoutes, documentedRoutes, "接口文档与真实路由不一致")
+}
+
+func TestApiDocsContentIsUsable(t *testing.T) {
+	t.Parallel()
+
+	resp := loadApiDocsResponse(t)
+	require.NotEmpty(t, resp.Groups, "接口文档至少应包含一个分组")
+
+	groupIDs := make(map[string]bool)
+	for _, group := range resp.Groups {
+		require.NotEmpty(t, strings.TrimSpace(group.ID), "接口文档分组缺少 id")
+		require.False(t, groupIDs[group.ID], "接口文档存在重复分组 id: %s", group.ID)
+		groupIDs[group.ID] = true
+		require.NotEmpty(t, strings.TrimSpace(group.Name), "接口文档分组 %q 缺少 name", group.ID)
+		require.NotEmpty(t, strings.TrimSpace(group.Desc), "接口文档分组 %q 缺少 desc", group.ID)
+		require.NotEmpty(t, group.Endpoints, "接口文档分组 %q 缺少 endpoints", group.ID)
+
+		for _, endpoint := range group.Endpoints {
+			routeKey := endpoint.Method + " " + endpoint.Path
+			require.NotEmpty(t, strings.TrimSpace(endpoint.Name), "接口文档 %s 缺少 name", routeKey)
+			require.NotEmpty(t, strings.TrimSpace(endpoint.Desc), "接口文档 %s 缺少 desc", routeKey)
+			require.Contains(t, []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodDelete}, endpoint.Method, "接口文档 %s method 不合法", routeKey)
+			require.True(t, strings.HasPrefix(endpoint.Path, "/"), "接口文档 %s path 必须以 / 开头", routeKey)
+			require.NotEmpty(t, endpoint.Response, "接口文档 %s 缺少响应示例", routeKey)
+			responseExample := apiDocsResponseExampleString(t, endpoint)
+			require.True(t, json.Valid([]byte(responseExample)), "接口文档 %s 响应示例字符串不是合法 JSON: %s", routeKey, responseExample)
+
+			for _, param := range endpoint.Params {
+				require.NotEmpty(t, strings.TrimSpace(param.Name), "接口文档 %s 存在空参数名", routeKey)
+				require.NotEmpty(t, strings.TrimSpace(param.Type), "接口文档 %s 参数 %q 缺少 type", routeKey, param.Name)
+				require.Contains(t, allowedApiDocsParamTypes(), param.Type, "接口文档 %s 参数 %q type 不合法", routeKey, param.Name)
+				require.NotEmpty(t, strings.TrimSpace(param.Desc), "接口文档 %s 参数 %q 缺少 desc", routeKey, param.Name)
+			}
+		}
+	}
+}
+
+func TestApiDocsPathParamsMatchRoutePlaceholders(t *testing.T) {
+	t.Parallel()
+
+	for _, endpoint := range documentedApiEndpoints(t) {
+		routeKey := endpoint.Method + " " + endpoint.Path
+		expected := apiDocsPathParamNames(endpoint.Path)
+		actual := make([]string, 0, len(endpoint.Params))
+
+		for _, param := range endpoint.Params {
+			if param.Type != "path" {
+				continue
+			}
+
+			actual = append(actual, param.Name)
+			require.True(t, param.Required, "接口文档 %s path 参数 %q 必须标记为 required", routeKey, param.Name)
+		}
+
+		require.ElementsMatch(t, expected, actual, "接口文档 %s path 参数必须与路由占位符一致", routeKey)
+	}
+}
+
+func TestApiDocsParamsAreUnique(t *testing.T) {
+	t.Parallel()
+
+	for _, endpoint := range documentedApiEndpoints(t) {
+		routeKey := endpoint.Method + " " + endpoint.Path
+		seen := make(map[string]bool, len(endpoint.Params))
+
+		for _, param := range endpoint.Params {
+			key := param.Type + "\x00" + param.Name
+			require.False(t, seen[key], "接口文档 %s 存在重复参数: %s %s", routeKey, param.Type, param.Name)
+			seen[key] = true
+		}
+	}
+}
+
+func allowedApiDocsParamTypes() []string {
+	return []string{"array", "boolean", "header", "number", "object", "path", "query", "string"}
+}
+
+func apiDocsPathParamNames(path string) []string {
+	parts := strings.Split(path, "/")
+	names := make([]string, 0)
+	for _, part := range parts {
+		if !strings.HasPrefix(part, ":") {
+			continue
+		}
+
+		name := strings.TrimPrefix(part, ":")
+		if name != "" {
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
+func allowedApiDocsResponseSchemaTypes() []string {
+	return []string{"array", "boolean", "number", "object", "string"}
+}
+
+func assertApiDocsResponseSchemaUsable(t *testing.T, endpoint apiDocsEndpoint, prefix string, schema []apiDocsResponseSchemaField) {
+	t.Helper()
+
+	seen := make(map[string]bool, len(schema))
+	for _, field := range schema {
+		fieldPath := field.Name
+		if prefix != "" {
+			fieldPath = prefix + "." + field.Name
+		}
+
+		require.NotEmpty(t, strings.TrimSpace(field.Name), "接口文档 %s %s response_schema 存在空字段名", endpoint.Method, endpoint.Path)
+		require.False(t, seen[field.Name], "接口文档 %s %s response_schema 存在重复字段: %s", endpoint.Method, endpoint.Path, fieldPath)
+		seen[field.Name] = true
+		require.Contains(t, allowedApiDocsResponseSchemaTypes(), field.Type, "接口文档 %s %s response_schema 字段 %s type 不合法", endpoint.Method, endpoint.Path, fieldPath)
+
+		if field.Type == "object" {
+			require.NotEmpty(t, field.Fields, "接口文档 %s %s response_schema 字段 %s 必须声明子字段", endpoint.Method, endpoint.Path, fieldPath)
+			assertApiDocsResponseSchemaUsable(t, endpoint, fieldPath, field.Fields)
+		} else if field.Type == "array" {
+			if len(field.Fields) > 0 {
+				assertApiDocsResponseSchemaUsable(t, endpoint, fieldPath, field.Fields)
+			}
+		} else {
+			require.Empty(t, field.Fields, "接口文档 %s %s response_schema 字段 %s 非 object/array 不应声明子字段", endpoint.Method, endpoint.Path, fieldPath)
+		}
+	}
+}
+
+func TestApiDocsErrorCodesMatchPkgMessages(t *testing.T) {
+	t.Parallel()
+
+	require.Equal(t, pkgErrorRegistryMessages(t), documentedApiErrorCodes(t), "接口文档错误码字典与错误码注册表不一致")
+}
+
+func TestApiDocsResponsesAreObjects(t *testing.T) {
+	t.Parallel()
+
+	for _, endpoint := range documentedApiEndpoints(t) {
+		apiDocsResponseExample(t, endpoint)
+	}
+}
+
+func TestApiDocsResponseSchemasAreUsable(t *testing.T) {
+	t.Parallel()
+
+	for _, endpoint := range documentedApiEndpoints(t) {
+		assertApiDocsResponseSchemaUsable(t, endpoint, "", endpoint.ResponseSchema)
+	}
+}
+
+func TestApiDocsResponseExamplesMatchSchemas(t *testing.T) {
+	t.Parallel()
+
+	for _, endpoint := range documentedApiEndpoints(t) {
+		if len(endpoint.ResponseSchema) == 0 {
+			continue
+		}
+
+		response := apiDocsResponseExample(t, endpoint)
+		assertApiDocsSchemaFields(t, endpoint, response, "接口文档 schema", "response_schema", "", apiDocsSchemaFieldsFromResponseSchema(endpoint.ResponseSchema))
+	}
+}
+
+func TestApiDocsResponseSchemasCoverExamples(t *testing.T) {
+	t.Parallel()
+
+	for _, endpoint := range documentedApiEndpoints(t) {
+		if len(endpoint.ResponseSchema) == 0 {
+			continue
+		}
+
+		response := apiDocsResponseExample(t, endpoint)
+		assertApiDocsResponseExampleFieldsCoveredBySchema(t, endpoint, response, "", apiDocsSchemaFieldsFromResponseSchema(endpoint.ResponseSchema))
+	}
+}
+
+func TestApiDocsResponseSchemaTypesMatchExamples(t *testing.T) {
+	t.Parallel()
+
+	for _, endpoint := range documentedApiEndpoints(t) {
+		if len(endpoint.ResponseSchema) == 0 {
+			continue
+		}
+
+		response := apiDocsResponseExample(t, endpoint)
+		assertApiDocsResponseSchemaTypesMatchExample(t, endpoint, response, "", endpoint.ResponseSchema)
+	}
+}
+
+func TestApiDocsClientResponsesDeclareSchemas(t *testing.T) {
+	t.Parallel()
+
+	for _, endpoint := range documentedApiEndpoints(t) {
+		if !requiresClientResponseSchema(endpoint.Path) {
+			continue
+		}
+
+		require.NotEmpty(t, endpoint.ResponseSchema, "接口文档 %s %s 客户端接入响应必须声明 response_schema", endpoint.Method, endpoint.Path)
+	}
+}
+
+func TestApiDocsClientResponsesUseSuccessCode(t *testing.T) {
+	t.Parallel()
+
+	for _, endpoint := range documentedApiEndpoints(t) {
+		if !isClientDocumentedEndpoint(endpoint.Path) {
+			continue
+		}
+
+		response := apiDocsResponseExample(t, endpoint)
+		code, exists := response["code"]
+		require.True(t, exists, "接口文档 %s %s 客户端响应示例缺少 code", endpoint.Method, endpoint.Path)
+		require.EqualValues(t, 100, code, "接口文档 %s %s 客户端成功响应 code 应为 100", endpoint.Method, endpoint.Path)
+	}
+}
+
+func TestApiDocsNamedResponseFieldsMatchHandlers(t *testing.T) {
+	t.Parallel()
+
+	routeHandlers := registeredApiRouteHandlers(t)
+	handlerResponses := handlerNamedResponseFields(t)
+
+	for _, endpoint := range documentedApiEndpoints(t) {
+		routeKey := endpoint.Method + " " + endpoint.Path
+		handlerName, exists := routeHandlers[routeKey]
+		require.True(t, exists, "接口文档 %s 没有匹配的真实 handler", routeKey)
+
+		requiredFields := handlerResponses[handlerName]
+		if len(requiredFields) == 0 {
+			continue
+		}
+
+		response := apiDocsResponseCoverage(t, endpoint)
+		for field := range requiredFields {
+			require.Contains(t, response, field, "接口文档 %s 响应示例缺少 handler %s 返回 DTO 字段 %q", routeKey, handlerName, field)
+		}
+	}
+}
+
+func TestApiDocsNamedResponseHelpersCoverCallResponses(t *testing.T) {
+	t.Parallel()
+
+	handlerResponses := handlerNamedResponseNames(t)
+
+	require.Contains(t, handlerResponses["GetApps"], "AppResponseWithStats", "GetApps 通过 make([]AppResponseWithStats, ...) 组装响应变量，应被文档一致性测试识别")
+	require.Contains(t, handlerResponses["CreateApp"], "AppResponse", "CreateApp 通过 toAppResponse(...) 返回 AppResponse DTO，应被文档一致性测试识别")
+	require.Contains(t, handlerResponses["GetAppInfo"], "AppResponse", "GetAppInfo 通过 toAppResponse(...) 返回 AppResponse DTO，应被文档一致性测试识别")
+}
+
+func TestApiDocsNamedResponseSchemaMatchHandlers(t *testing.T) {
+	t.Parallel()
+
+	routeHandlers := registeredApiRouteHandlers(t)
+	handlerResponses := handlerNamedResponseNames(t)
+	responseSchemas := apiResponseSchemas(t)
+
+	for _, endpoint := range documentedApiEndpoints(t) {
+		routeKey := endpoint.Method + " " + endpoint.Path
+		handlerName, exists := routeHandlers[routeKey]
+		require.True(t, exists, "接口文档 %s 没有匹配的真实 handler", routeKey)
+
+		responseNames := handlerResponses[handlerName]
+		if len(responseNames) == 0 {
+			continue
+		}
+
+		response := apiDocsResponseCoverage(t, endpoint)
+		for responseName := range responseNames {
+			assertApiDocsSchemaFields(t, endpoint, response, handlerName, responseName, "", responseSchemas[responseName])
+		}
+	}
+}
+
+func TestApiDocsStaticGinHResponseFieldsMatchHandlers(t *testing.T) {
+	t.Parallel()
+
+	routeHandlers := registeredApiRouteHandlers(t)
+	handlerResponses := handlerStaticGinHResponseSchemas(t)
+
+	for _, endpoint := range documentedApiEndpoints(t) {
+		routeKey := endpoint.Method + " " + endpoint.Path
+		handlerName, exists := routeHandlers[routeKey]
+		require.True(t, exists, "接口文档 %s 没有匹配的真实 handler", routeKey)
+
+		schema := handlerResponses[handlerName]
+		if len(schema) == 0 {
+			continue
+		}
+
+		response := apiDocsResponseCoverage(t, endpoint)
+		assertApiDocsSchemaFields(t, endpoint, response, handlerName, "静态 gin.H 成功响应", "", schema)
+	}
+}
+
+func TestApiDocsStaticGinHResponsesCoverNamedResponseSlices(t *testing.T) {
+	t.Parallel()
+
+	handlerResponses := handlerStaticGinHResponseSchemas(t)
+
+	requireApiDocsSchemaField(t, handlerResponses["GetShopProducts"], "products", true, "id")
+	requireApiDocsSchemaField(t, handlerResponses["GetShopChannels"], "channels", true, "daily_limit")
+	requireApiDocsSchemaField(t, handlerResponses["GetShopPromotions"], "promotions", true, "discount_value")
+}
+
+func documentedApiRoutes(t *testing.T) map[string]bool {
+	t.Helper()
+
+	resp := loadApiDocsResponse(t)
+
+	routes := make(map[string]bool)
+	for _, group := range resp.Groups {
+		for _, endpoint := range group.Endpoints {
+			key := endpoint.Method + " " + endpoint.Path
+			if _, exists := routes[key]; exists {
+				t.Fatalf("接口文档存在重复路由: %s", key)
+			}
+			routes[key] = endpoint.Auth
+		}
+	}
+
+	return routes
+}
+
+func documentedApiEndpoints(t *testing.T) []apiDocsEndpoint {
+	t.Helper()
+
+	resp := loadApiDocsResponse(t)
+
+	var endpoints []apiDocsEndpoint
+	for _, group := range resp.Groups {
+		endpoints = append(endpoints, group.Endpoints...)
+	}
+	require.NotEmpty(t, endpoints, "接口文档缺少 endpoints")
+	return endpoints
+}
+
+func isClientDocumentedEndpoint(path string) bool {
+	if path == "/client/error-mappings" {
+		return false
+	}
+	return strings.HasPrefix(path, "/client/") ||
+		path == "/public/client/config"
+}
+
+func requiresClientResponseSchema(path string) bool {
+	return isClientDocumentedEndpoint(path)
+}
+
+func apiDocsResponseExample(t *testing.T, endpoint apiDocsEndpoint) map[string]interface{} {
+	t.Helper()
+
+	responseJSON := apiDocsResponseExampleString(t, endpoint)
+
+	var response map[string]interface{}
+	require.NoError(t, json.Unmarshal([]byte(responseJSON), &response), "接口文档 %s %s 响应示例字符串必须是 JSON object", endpoint.Method, endpoint.Path)
+	return response
+}
+
+func apiDocsResponseCoverage(t *testing.T, endpoint apiDocsEndpoint) map[string]interface{} {
+	t.Helper()
+
+	response := apiDocsResponseExample(t, endpoint)
+	if len(endpoint.ResponseSchema) == 0 {
+		return response
+	}
+	return mergeApiDocsResponseCoverage(response, apiDocsResponseSchemaCoverageObject(endpoint.ResponseSchema))
+}
+
+func mergeApiDocsResponseCoverage(base, additions map[string]interface{}) map[string]interface{} {
+	result := make(map[string]interface{}, len(base)+len(additions))
+	for key, value := range base {
+		result[key] = value
+	}
+	for key, addition := range additions {
+		existing, exists := result[key]
+		if !exists {
+			result[key] = addition
+			continue
+		}
+		result[key] = mergeApiDocsResponseCoverageValue(existing, addition)
+	}
+	return result
+}
+
+func mergeApiDocsResponseCoverageValue(existing, addition interface{}) interface{} {
+	existingObject, existingIsObject := existing.(map[string]interface{})
+	additionObject, additionIsObject := addition.(map[string]interface{})
+	if existingIsObject && additionIsObject {
+		return mergeApiDocsResponseCoverage(existingObject, additionObject)
+	}
+
+	existingArray, existingIsArray := existing.([]interface{})
+	additionArray, additionIsArray := addition.([]interface{})
+	if existingIsArray && additionIsArray && len(existingArray) > 0 && len(additionArray) > 0 {
+		existingItem, existingItemIsObject := existingArray[0].(map[string]interface{})
+		additionItem, additionItemIsObject := additionArray[0].(map[string]interface{})
+		if existingItemIsObject && additionItemIsObject {
+			merged := append([]interface{}{}, existingArray...)
+			merged[0] = mergeApiDocsResponseCoverage(existingItem, additionItem)
+			return merged
+		}
+	}
+
+	return existing
+}
+
+func apiDocsResponseSchemaCoverageObject(schema []apiDocsResponseSchemaField) map[string]interface{} {
+	result := make(map[string]interface{}, len(schema))
+	for _, field := range schema {
+		switch field.Type {
+		case "object":
+			result[field.Name] = apiDocsResponseSchemaCoverageObject(field.Fields)
+		case "array":
+			result[field.Name] = []interface{}{apiDocsResponseSchemaCoverageObject(field.Fields)}
+		default:
+			result[field.Name] = true
+		}
+	}
+	return result
+}
+
+func apiDocsResponseExampleString(t *testing.T, endpoint apiDocsEndpoint) string {
+	t.Helper()
+
+	var responseJSON string
+	require.NoError(t, json.Unmarshal(endpoint.Response, &responseJSON), "接口文档 %s %s 响应示例字段必须是 JSON string", endpoint.Method, endpoint.Path)
+	require.NotEmpty(t, strings.TrimSpace(responseJSON), "接口文档 %s %s 响应示例不能为空", endpoint.Method, endpoint.Path)
+	return responseJSON
+}
+
+func documentedApiErrorCodes(t *testing.T) map[int]string {
+	t.Helper()
+
+	resp := loadApiDocsResponse(t)
+	require.NotEmpty(t, resp.ErrorCodes, "接口文档缺少 error_codes")
+
+	codes := make(map[int]string)
+	for _, group := range resp.ErrorCodes {
+		require.NotEmpty(t, strings.TrimSpace(group.Group), "错误码分组缺少 group")
+		require.NotEmpty(t, strings.TrimSpace(group.Range), "错误码分组 %q 缺少 range", group.Group)
+		require.NotEmpty(t, group.Codes, "错误码分组 %q 缺少 codes", group.Group)
+
+		for _, item := range group.Codes {
+			require.NotZero(t, item.Code, "错误码分组 %q 存在空 code", group.Group)
+			require.NotEmpty(t, strings.TrimSpace(item.Message), "错误码 %d 缺少 message", item.Code)
+			if _, exists := codes[item.Code]; exists {
+				t.Fatalf("接口文档存在重复错误码: %d", item.Code)
+			}
+			codes[item.Code] = item.Message
+		}
+	}
+
+	return codes
+}
+
+func pkgErrorRegistryMessages(t *testing.T) map[int]string {
+	t.Helper()
+
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, pkgErrorsFile(t), nil, 0)
+	require.NoError(t, err)
+
+	codes := make(map[int]string)
+	ast.Inspect(file, func(n ast.Node) bool {
+		decl, ok := n.(*ast.GenDecl)
+		if !ok || decl.Tok != token.CONST {
+			return true
+		}
+
+		for _, spec := range decl.Specs {
+			valueSpec, ok := spec.(*ast.ValueSpec)
+			if !ok {
+				continue
+			}
+			for i, name := range valueSpec.Names {
+				if !strings.HasPrefix(name.Name, "Code") {
+					continue
+				}
+				require.Less(t, i, len(valueSpec.Values), "错误码常量 %s 必须显式声明数值", name.Name)
+
+				lit, ok := valueSpec.Values[i].(*ast.BasicLit)
+				require.True(t, ok, "错误码常量 %s 必须使用字面量数值", name.Name)
+				require.Equal(t, token.INT, lit.Kind, "错误码常量 %s 必须使用整数数值", name.Name)
+
+				codeValue, err := strconv.ParseInt(lit.Value, 0, 64)
+				require.NoError(t, err, "错误码常量 %s 数值不合法", name.Name)
+				code := int(codeValue)
+				if _, exists := codes[code]; exists {
+					t.Fatalf("internal/kit/errors.go 存在重复错误码: %d", code)
+				}
+
+				errorCode := kit.ErrorCode(code)
+				def, exists := kit.GetErrorDefinition(errorCode)
+				require.True(t, exists, "错误码 %s(%d) 缺少注册表定义", name.Name, code)
+				require.NotEmpty(t, strings.TrimSpace(def.Key), "错误码 %s(%d) 缺少稳定 key", name.Name, code)
+				require.NotEmpty(t, strings.TrimSpace(def.En), "错误码 %s(%d) 缺少英文文案", name.Name, code)
+				require.NotEmpty(t, strings.TrimSpace(def.Reason), "错误码 %s(%d) 缺少 reason", name.Name, code)
+				require.Equal(t, errorCode, def.Code, "错误码 %s(%d) 注册表 code 不一致", name.Name, code)
+				require.Equal(t, kit.ErrorCodeToHTTPStatus(errorCode), def.HTTPStatus, "错误码 %s(%d) 注册表 HTTP 状态不一致", name.Name, code)
+				require.Equal(t, kit.GetErrorMessage(errorCode), def.Zh, "错误码 %s(%d) 注册表中文文案必须保持兼容", name.Name, code)
+
+				codes[code] = def.Zh
+			}
+		}
+		return true
+	})
+
+	require.NotEmpty(t, codes, "未从 internal/kit/errors.go 解析到 Code* 错误码常量")
+	require.Equal(t, len(codes), len(kit.GetErrorRegistry()), "错误码注册表不能多于或少于 internal/kit/errors.go 的 Code* 常量")
+	return codes
+}
+
+func handlerNamedResponseFields(t *testing.T) map[string]map[string]bool {
+	t.Helper()
+
+	responseStructs := apiResponseStructFields(t)
+	responseHelpers := namedResponseHelperNames(t)
+	handlerResponses := make(map[string]map[string]bool)
+
+	for _, filePath := range apiGoFiles(t) {
+		fset := token.NewFileSet()
+		file, err := parser.ParseFile(fset, filePath, nil, 0)
+		require.NoError(t, err)
+
+		for _, decl := range file.Decls {
+			funcDecl, ok := decl.(*ast.FuncDecl)
+			if !ok || funcDecl.Body == nil {
+				continue
+			}
+			localNamedResponseVariables := namedResponseVariableNames(funcDecl.Body)
+
+			ast.Inspect(funcDecl.Body, func(n ast.Node) bool {
+				responseName, ok := okJSONNamedResponse(n, localNamedResponseVariables, responseHelpers)
+				if !ok {
+					return true
+				}
+
+				fields, exists := responseStructs[responseName]
+				if !exists {
+					return true
+				}
+
+				if handlerResponses[funcDecl.Name.Name] == nil {
+					handlerResponses[funcDecl.Name.Name] = make(map[string]bool)
+				}
+				for field := range fields {
+					handlerResponses[funcDecl.Name.Name][field] = true
+				}
+				return true
+			})
+		}
+	}
+
+	return handlerResponses
+}
+
+type apiDocsSchemaField struct {
+	Name    string
+	IsArray bool
+	Fields  []apiDocsSchemaField
+}
+
+func handlerNamedResponseNames(t *testing.T) map[string]map[string]bool {
+	t.Helper()
+
+	responseStructs := apiResponseStructFields(t)
+	responseHelpers := namedResponseHelperNames(t)
+	handlerResponses := make(map[string]map[string]bool)
+
+	for _, filePath := range apiGoFiles(t) {
+		fset := token.NewFileSet()
+		file, err := parser.ParseFile(fset, filePath, nil, 0)
+		require.NoError(t, err)
+
+		for _, decl := range file.Decls {
+			funcDecl, ok := decl.(*ast.FuncDecl)
+			if !ok || funcDecl.Body == nil {
+				continue
+			}
+			localNamedResponseVariables := namedResponseVariableNames(funcDecl.Body)
+
+			ast.Inspect(funcDecl.Body, func(n ast.Node) bool {
+				responseName, ok := okJSONNamedResponse(n, localNamedResponseVariables, responseHelpers)
+				if !ok {
+					return true
+				}
+				if _, exists := responseStructs[responseName]; !exists {
+					return true
+				}
+
+				if handlerResponses[funcDecl.Name.Name] == nil {
+					handlerResponses[funcDecl.Name.Name] = make(map[string]bool)
+				}
+				handlerResponses[funcDecl.Name.Name][responseName] = true
+				return true
+			})
+		}
+	}
+
+	return handlerResponses
+}
+
+func handlerStaticGinHResponseSchemas(t *testing.T) map[string][]apiDocsSchemaField {
+	t.Helper()
+
+	responseSchemas := apiResponseSchemas(t)
+	helperSchemas := apiGinHHelperSchemas(t, responseSchemas)
+	handlerResponses := make(map[string][]apiDocsSchemaField)
+	for _, filePath := range apiGoFiles(t) {
+		fset := token.NewFileSet()
+		file, err := parser.ParseFile(fset, filePath, nil, 0)
+		require.NoError(t, err)
+
+		for _, decl := range file.Decls {
+			funcDecl, ok := decl.(*ast.FuncDecl)
+			if !ok || funcDecl.Body == nil {
+				continue
+			}
+			localGinHArrayVariables := staticGinHArrayVariableSchemas(funcDecl.Body, helperSchemas, responseSchemas)
+			localGinHVariables := staticGinHVariableSchemas(funcDecl.Body, helperSchemas, localGinHArrayVariables)
+
+			ast.Inspect(funcDecl.Body, func(n ast.Node) bool {
+				schema, ok := okJSONStaticGinHSchema(n, helperSchemas, localGinHArrayVariables)
+				if !ok || len(schema) == 0 {
+					variableName, ok := okJSONStaticGinHVariable(n)
+					if !ok {
+						return true
+					}
+					schema = localGinHVariables[variableName]
+				}
+				if len(schema) == 0 {
+					helperName, ok := okJSONStaticGinHHelperCall(n)
+					if ok {
+						schema = helperSchemas[helperName]
+					}
+				}
+				if len(schema) == 0 {
+					return true
+				}
+
+				handlerResponses[funcDecl.Name.Name] = mergeApiDocsSchemaFields(handlerResponses[funcDecl.Name.Name], schema)
+				return true
+			})
+		}
+	}
+
+	return handlerResponses
+}
+
+func apiGinHHelperSchemas(t *testing.T, responseSchemas map[string][]apiDocsSchemaField) map[string][]apiDocsSchemaField {
+	t.Helper()
+
+	helperDecls := make([]*ast.FuncDecl, 0)
+	for _, filePath := range apiGoFiles(t) {
+		fset := token.NewFileSet()
+		file, err := parser.ParseFile(fset, filePath, nil, 0)
+		require.NoError(t, err)
+
+		for _, decl := range file.Decls {
+			funcDecl, ok := decl.(*ast.FuncDecl)
+			if !ok || funcDecl.Body == nil || !funcReturnsGinH(funcDecl) {
+				continue
+			}
+			helperDecls = append(helperDecls, funcDecl)
+		}
+	}
+
+	helpers := make(map[string][]apiDocsSchemaField)
+	for pass := 0; pass < len(helperDecls); pass++ {
+		changed := false
+		for _, funcDecl := range helperDecls {
+			schema := apiGinHHelperReturnSchema(funcDecl, helpers, responseSchemas)
+			if len(schema) == 0 {
+				continue
+			}
+			merged := mergeApiDocsSchemaFields(helpers[funcDecl.Name.Name], schema)
+			if !reflect.DeepEqual(helpers[funcDecl.Name.Name], merged) {
+				helpers[funcDecl.Name.Name] = merged
+				changed = true
+			}
+		}
+		if !changed {
+			break
+		}
+	}
+	return helpers
+}
+
+func apiGinHHelperReturnSchema(funcDecl *ast.FuncDecl, helpers map[string][]apiDocsSchemaField, responseSchemas map[string][]apiDocsSchemaField) []apiDocsSchemaField {
+	localGinHArrayVariables := staticGinHArrayVariableSchemas(funcDecl.Body, helpers, responseSchemas)
+	localGinHVariables := staticGinHVariableSchemas(funcDecl.Body, helpers, localGinHArrayVariables)
+	var schema []apiDocsSchemaField
+
+	ast.Inspect(funcDecl.Body, func(n ast.Node) bool {
+		returnStmt, ok := n.(*ast.ReturnStmt)
+		if !ok {
+			return true
+		}
+		for _, result := range returnStmt.Results {
+			resultSchema := ginHReturnSchema(result, localGinHVariables, helpers, localGinHArrayVariables)
+			if len(resultSchema) > 0 {
+				schema = mergeApiDocsSchemaFields(schema, resultSchema)
+			}
+		}
+		return true
+	})
+
+	return schema
+}
+
+func funcReturnsGinH(funcDecl *ast.FuncDecl) bool {
+	if funcDecl.Type.Results == nil {
+		return false
+	}
+	for _, result := range funcDecl.Type.Results.List {
+		if isGinHType(result.Type) {
+			return true
+		}
+	}
+	return false
+}
+
+func ginHReturnSchema(expr ast.Expr, variables map[string][]apiDocsSchemaField, helpers map[string][]apiDocsSchemaField, arrayVariables map[string][]apiDocsSchemaField) []apiDocsSchemaField {
+	switch value := expr.(type) {
+	case *ast.CompositeLit:
+		if isGinHType(value.Type) {
+			return staticGinHSchemaFromComposite(value, helpers, arrayVariables)
+		}
+	case *ast.Ident:
+		return variables[value.Name]
+	case *ast.CallExpr:
+		if helperName, ok := ginHHelperCallName(value); ok {
+			return helpers[helperName]
+		}
+	}
+	return nil
+}
+
+func staticGinHVariableSchemas(body *ast.BlockStmt, helperSchemas map[string][]apiDocsSchemaField, arrayVariables map[string][]apiDocsSchemaField) map[string][]apiDocsSchemaField {
+	variables := make(map[string][]apiDocsSchemaField)
+
+	ast.Inspect(body, func(n ast.Node) bool {
+		switch node := n.(type) {
+		case *ast.AssignStmt:
+			for index, lhs := range node.Lhs {
+				if index >= len(node.Rhs) {
+					continue
+				}
+
+				if variableName, ok := assignedIdentName(lhs); ok {
+					if composite, ok := node.Rhs[index].(*ast.CompositeLit); ok && isGinHType(composite.Type) {
+						variables[variableName] = mergeApiDocsSchemaFields(variables[variableName], staticGinHSchemaFromComposite(composite, helperSchemas, arrayVariables))
+					} else if call, ok := node.Rhs[index].(*ast.CallExpr); ok {
+						if helperName, ok := ginHHelperCallName(call); ok {
+							variables[variableName] = mergeApiDocsSchemaFields(variables[variableName], helperSchemas[helperName])
+						}
+					}
+					continue
+				}
+
+				variableName, fieldName, ok := assignedGinHIndex(lhs)
+				if !ok {
+					continue
+				}
+				variables[variableName] = mergeApiDocsSchemaFields(variables[variableName], []apiDocsSchemaField{{
+					Name:    fieldName,
+					IsArray: isArrayGinHValue(node.Rhs[index], arrayVariables),
+					Fields:  staticGinHChildSchema(node.Rhs[index], helperSchemas, arrayVariables),
+				}})
+			}
+		case *ast.ValueSpec:
+			for index, name := range node.Names {
+				if index >= len(node.Values) {
+					continue
+				}
+				composite, ok := node.Values[index].(*ast.CompositeLit)
+				if ok && isGinHType(composite.Type) {
+					variables[name.Name] = mergeApiDocsSchemaFields(variables[name.Name], staticGinHSchemaFromComposite(composite, helperSchemas, arrayVariables))
+				}
+			}
+		}
+		return true
+	})
+
+	return variables
+}
+
+func staticGinHArrayVariableSchemas(body *ast.BlockStmt, helperSchemas map[string][]apiDocsSchemaField, responseSchemas map[string][]apiDocsSchemaField) map[string][]apiDocsSchemaField {
+	variables := make(map[string][]apiDocsSchemaField)
+
+	ast.Inspect(body, func(n ast.Node) bool {
+		switch node := n.(type) {
+		case *ast.AssignStmt:
+			for index, lhs := range node.Lhs {
+				if index >= len(node.Rhs) {
+					continue
+				}
+				variableName, ok := assignedIdentName(lhs)
+				if ok {
+					composite, ok := node.Rhs[index].(*ast.CompositeLit)
+					if ok && isGinHArrayType(composite.Type) {
+						variables[variableName] = mergeApiDocsSchemaFields(variables[variableName], staticGinHArrayItemSchema(composite, helperSchemas))
+						continue
+					}
+					if ok {
+						if responseName, ok := namedResponseTypeIdentName(composite.Type); ok {
+							variables[variableName] = mergeApiDocsSchemaFields(variables[variableName], responseSchemas[responseName])
+							continue
+						}
+					}
+
+					call, ok := node.Rhs[index].(*ast.CallExpr)
+					if ok {
+						if isMakeGinHArrayCall(call) {
+							variables[variableName] = mergeApiDocsSchemaFields(variables[variableName], nil)
+							continue
+						}
+						if responseName, ok := makeNamedResponseSliceName(call); ok {
+							variables[variableName] = mergeApiDocsSchemaFields(variables[variableName], responseSchemas[responseName])
+							continue
+						}
+						variables[variableName] = mergeApiDocsSchemaFields(variables[variableName], appendedGinHArrayItemSchema(call, variableName, helperSchemas))
+					}
+					continue
+				}
+
+				variableName, ok = assignedGinHArrayIndex(lhs)
+				if ok {
+					composite, ok := node.Rhs[index].(*ast.CompositeLit)
+					if ok && isGinHType(composite.Type) {
+						variables[variableName] = mergeApiDocsSchemaFields(variables[variableName], staticGinHSchemaFromComposite(composite, helperSchemas, nil))
+					}
+					continue
+				}
+
+				variableName, fieldName, ok := assignedGinHArrayItemField(lhs)
+				if ok {
+					variables[variableName] = mergeApiDocsSchemaFields(variables[variableName], []apiDocsSchemaField{{
+						Name:    fieldName,
+						IsArray: isArrayGinHValue(node.Rhs[index], nil),
+						Fields:  staticGinHChildSchema(node.Rhs[index], helperSchemas, nil),
+					}})
+				}
+			}
+		case *ast.ValueSpec:
+			for index, name := range node.Names {
+				if responseName, ok := namedResponseTypeIdentName(node.Type); ok {
+					variables[name.Name] = mergeApiDocsSchemaFields(variables[name.Name], responseSchemas[responseName])
+				}
+				if index < len(node.Values) {
+					composite, ok := node.Values[index].(*ast.CompositeLit)
+					if ok && isGinHArrayType(composite.Type) {
+						variables[name.Name] = mergeApiDocsSchemaFields(variables[name.Name], staticGinHArrayItemSchema(composite, helperSchemas))
+					}
+					if ok {
+						if responseName, ok := namedResponseTypeIdentName(composite.Type); ok {
+							variables[name.Name] = mergeApiDocsSchemaFields(variables[name.Name], responseSchemas[responseName])
+						}
+					}
+				}
+			}
+		}
+		return true
+	})
+
+	return variables
+}
+
+func appendedGinHArrayItemSchema(call *ast.CallExpr, variableName string, helperSchemas map[string][]apiDocsSchemaField) []apiDocsSchemaField {
+	callee, ok := call.Fun.(*ast.Ident)
+	if !ok || callee.Name != "append" || len(call.Args) < 2 {
+		return nil
+	}
+
+	target, ok := call.Args[0].(*ast.Ident)
+	if !ok || target.Name != variableName {
+		return nil
+	}
+
+	var schema []apiDocsSchemaField
+	for _, arg := range call.Args[1:] {
+		composite, ok := arg.(*ast.CompositeLit)
+		if ok && isGinHType(composite.Type) {
+			schema = mergeApiDocsSchemaFields(schema, staticGinHSchemaFromComposite(composite, helperSchemas, nil))
+		}
+	}
+	return schema
+}
+
+func isMakeGinHArrayCall(call *ast.CallExpr) bool {
+	callee, ok := call.Fun.(*ast.Ident)
+	if !ok || callee.Name != "make" || len(call.Args) == 0 {
+		return false
+	}
+	return isGinHArrayType(call.Args[0])
+}
+
+func makeNamedResponseSliceName(call *ast.CallExpr) (string, bool) {
+	callee, ok := call.Fun.(*ast.Ident)
+	if !ok || callee.Name != "make" || len(call.Args) == 0 {
+		return "", false
+	}
+	return namedResponseTypeIdentName(call.Args[0])
+}
+
+func assignedIdentName(expr ast.Expr) (string, bool) {
+	ident, ok := expr.(*ast.Ident)
+	if !ok {
+		return "", false
+	}
+	return ident.Name, true
+}
+
+func assignedGinHIndex(expr ast.Expr) (string, string, bool) {
+	index, ok := expr.(*ast.IndexExpr)
+	if !ok {
+		return "", "", false
+	}
+	ident, ok := index.X.(*ast.Ident)
+	if !ok {
+		return "", "", false
+	}
+	fieldName, ok := stringLiteralValue(index.Index)
+	if !ok {
+		return "", "", false
+	}
+	return ident.Name, fieldName, true
+}
+
+func assignedGinHArrayIndex(expr ast.Expr) (string, bool) {
+	index, ok := expr.(*ast.IndexExpr)
+	if !ok {
+		return "", false
+	}
+	ident, ok := index.X.(*ast.Ident)
+	if !ok {
+		return "", false
+	}
+	return ident.Name, true
+}
+
+func assignedGinHArrayItemField(expr ast.Expr) (string, string, bool) {
+	fieldIndex, ok := expr.(*ast.IndexExpr)
+	if !ok {
+		return "", "", false
+	}
+	fieldName, ok := stringLiteralValue(fieldIndex.Index)
+	if !ok {
+		return "", "", false
+	}
+	itemIndex, ok := fieldIndex.X.(*ast.IndexExpr)
+	if !ok {
+		return "", "", false
+	}
+	ident, ok := itemIndex.X.(*ast.Ident)
+	if !ok {
+		return "", "", false
+	}
+	return ident.Name, fieldName, true
+}
+
+func ginHHelperCallName(call *ast.CallExpr) (string, bool) {
+	ident, ok := call.Fun.(*ast.Ident)
+	if !ok {
+		return "", false
+	}
+	return ident.Name, true
+}
+
+func mergeApiDocsSchemaFields(base, additions []apiDocsSchemaField) []apiDocsSchemaField {
+	result := append([]apiDocsSchemaField(nil), base...)
+	fieldIndexes := make(map[string]int, len(result))
+	for index, field := range result {
+		fieldIndexes[field.Name] = index
+	}
+
+	for _, addition := range additions {
+		index, exists := fieldIndexes[addition.Name]
+		if !exists {
+			result = append(result, addition)
+			fieldIndexes[addition.Name] = len(result) - 1
+			continue
+		}
+
+		result[index].IsArray = result[index].IsArray || addition.IsArray
+		result[index].Fields = mergeApiDocsSchemaFields(result[index].Fields, addition.Fields)
+	}
+
+	sort.Slice(result, func(i, j int) bool {
+		return result[i].Name < result[j].Name
+	})
+	return result
+}
+
+func apiResponseSchemas(t *testing.T) map[string][]apiDocsSchemaField {
+	t.Helper()
+
+	responseStructs := apiResponseStructTypes(t)
+	schemas := make(map[string][]apiDocsSchemaField)
+
+	for responseName, structType := range responseStructs {
+		if !isNamedResponseTypeName(responseName) {
+			continue
+		}
+		schemas[responseName] = apiSchemaFieldsFromStruct(structType, responseStructs, map[string]bool{responseName: true})
+	}
+
+	return schemas
+}
+
+func apiDocsSchemaFieldsFromResponseSchema(schema []apiDocsResponseSchemaField) []apiDocsSchemaField {
+	fields := make([]apiDocsSchemaField, 0, len(schema))
+	for _, field := range schema {
+		fields = append(fields, apiDocsSchemaField{
+			Name:    field.Name,
+			IsArray: field.Type == "array",
+			Fields:  apiDocsSchemaFieldsFromResponseSchema(field.Fields),
+		})
+	}
+	return fields
+}
+
+func okJSONStaticGinHSchema(n ast.Node, helperSchemas map[string][]apiDocsSchemaField, arrayVariables map[string][]apiDocsSchemaField) ([]apiDocsSchemaField, bool) {
+	call, ok := n.(*ast.CallExpr)
+	if !ok || len(call.Args) < 2 {
+		return nil, false
+	}
+
+	selector, ok := call.Fun.(*ast.SelectorExpr)
+	if !ok || selector.Sel.Name != "JSON" {
+		return nil, false
+	}
+
+	statusOK, ok := call.Args[0].(*ast.SelectorExpr)
+	if !ok || statusOK.Sel.Name != "StatusOK" {
+		return nil, false
+	}
+
+	composite, ok := call.Args[1].(*ast.CompositeLit)
+	if !ok || !isGinHType(composite.Type) {
+		return nil, false
+	}
+
+	return staticGinHSchemaFromComposite(composite, helperSchemas, arrayVariables), true
+}
+
+func okJSONStaticGinHVariable(n ast.Node) (string, bool) {
+	call, ok := n.(*ast.CallExpr)
+	if !ok || len(call.Args) < 2 {
+		return "", false
+	}
+
+	selector, ok := call.Fun.(*ast.SelectorExpr)
+	if !ok || selector.Sel.Name != "JSON" {
+		return "", false
+	}
+
+	statusOK, ok := call.Args[0].(*ast.SelectorExpr)
+	if !ok || statusOK.Sel.Name != "StatusOK" {
+		return "", false
+	}
+
+	ident, ok := call.Args[1].(*ast.Ident)
+	if !ok {
+		return "", false
+	}
+	return ident.Name, true
+}
+
+func okJSONStaticGinHHelperCall(n ast.Node) (string, bool) {
+	call, ok := n.(*ast.CallExpr)
+	if !ok || len(call.Args) < 2 {
+		return "", false
+	}
+
+	selector, ok := call.Fun.(*ast.SelectorExpr)
+	if !ok || selector.Sel.Name != "JSON" {
+		return "", false
+	}
+
+	statusOK, ok := call.Args[0].(*ast.SelectorExpr)
+	if !ok || statusOK.Sel.Name != "StatusOK" {
+		return "", false
+	}
+
+	responseCall, ok := call.Args[1].(*ast.CallExpr)
+	if !ok {
+		return "", false
+	}
+	return ginHHelperCallName(responseCall)
+}
+
+func staticGinHSchemaFromComposite(composite *ast.CompositeLit, helperSchemas map[string][]apiDocsSchemaField, arrayVariables map[string][]apiDocsSchemaField) []apiDocsSchemaField {
+	fields := make([]apiDocsSchemaField, 0, len(composite.Elts))
+	for _, element := range composite.Elts {
+		keyValue, ok := element.(*ast.KeyValueExpr)
+		if !ok {
+			continue
+		}
+		key, ok := stringLiteralValue(keyValue.Key)
+		if ok {
+			fields = append(fields, apiDocsSchemaField{
+				Name:    key,
+				IsArray: isArrayGinHValue(keyValue.Value, arrayVariables),
+				Fields:  staticGinHChildSchema(keyValue.Value, helperSchemas, arrayVariables),
+			})
+		}
+	}
+	sort.Slice(fields, func(i, j int) bool {
+		return fields[i].Name < fields[j].Name
+	})
+	return fields
+}
+
+func staticGinHChildSchema(expr ast.Expr, helperSchemas map[string][]apiDocsSchemaField, arrayVariables map[string][]apiDocsSchemaField) []apiDocsSchemaField {
+	switch value := expr.(type) {
+	case *ast.CompositeLit:
+		if isGinHType(value.Type) {
+			return staticGinHSchemaFromComposite(value, helperSchemas, arrayVariables)
+		}
+
+		if !isGinHArrayType(value.Type) {
+			return nil
+		}
+
+		return staticGinHArrayItemSchema(value, helperSchemas)
+	case *ast.CallExpr:
+		if helperName, ok := ginHHelperCallName(value); ok {
+			return helperSchemas[helperName]
+		}
+	case *ast.Ident:
+		return arrayVariables[value.Name]
+	}
+	return nil
+}
+
+func staticGinHArrayItemSchema(composite *ast.CompositeLit, helperSchemas map[string][]apiDocsSchemaField) []apiDocsSchemaField {
+	for _, element := range composite.Elts {
+		item, ok := element.(*ast.CompositeLit)
+		if ok && isGinHType(item.Type) {
+			return staticGinHSchemaFromComposite(item, helperSchemas, nil)
+		}
+	}
+	return nil
+}
+
+func isArrayGinHValue(expr ast.Expr, arrayVariables map[string][]apiDocsSchemaField) bool {
+	if ident, ok := expr.(*ast.Ident); ok {
+		_, exists := arrayVariables[ident.Name]
+		return exists
+	}
+	composite, ok := expr.(*ast.CompositeLit)
+	if !ok {
+		return false
+	}
+	return isGinHArrayType(composite.Type)
+}
+
+func isGinHType(expr ast.Expr) bool {
+	selector, ok := expr.(*ast.SelectorExpr)
+	if !ok || selector.Sel.Name != "H" {
+		return false
+	}
+	ident, ok := selector.X.(*ast.Ident)
+	return ok && ident.Name == "gin"
+}
+
+func isGinHArrayType(expr ast.Expr) bool {
+	arrayType, ok := expr.(*ast.ArrayType)
+	return ok && isGinHType(arrayType.Elt)
+}
+
+func stringLiteralValue(expr ast.Expr) (string, bool) {
+	lit, ok := expr.(*ast.BasicLit)
+	if !ok || lit.Kind != token.STRING {
+		return "", false
+	}
+	value, err := strconv.Unquote(lit.Value)
+	if err != nil {
+		return "", false
+	}
+	return value, true
+}
+
+func apiResponseStructFields(t *testing.T) map[string]map[string]bool {
+	t.Helper()
+
+	responseStructTypes := apiResponseStructTypes(t)
+	responseStructs := make(map[string]map[string]bool)
+	for responseName, structType := range responseStructTypes {
+		if !isNamedResponseTypeName(responseName) {
+			continue
+		}
+		fields := jsonFieldsFromStruct(structType)
+		if len(fields) > 0 {
+			responseStructs[responseName] = fields
+		}
+	}
+	require.NotEmpty(t, responseStructs, "未从 api 包解析到命名 Response DTO")
+	return responseStructs
+}
+
+func apiResponseStructTypes(t *testing.T) map[string]*ast.StructType {
+	t.Helper()
+
+	responseStructs := make(map[string]*ast.StructType)
+	for _, filePath := range apiGoFiles(t) {
+		fset := token.NewFileSet()
+		file, err := parser.ParseFile(fset, filePath, nil, 0)
+		require.NoError(t, err)
+
+		for _, decl := range file.Decls {
+			genDecl, ok := decl.(*ast.GenDecl)
+			if !ok || genDecl.Tok != token.TYPE {
+				continue
+			}
+
+			for _, spec := range genDecl.Specs {
+				typeSpec, ok := spec.(*ast.TypeSpec)
+				if !ok {
+					continue
+				}
+				structType, ok := typeSpec.Type.(*ast.StructType)
+				if !ok {
+					continue
+				}
+
+				responseStructs[typeSpec.Name.Name] = structType
+			}
+		}
+	}
+	require.NotEmpty(t, responseStructs, "未从 api 包解析到命名结构体")
+	return responseStructs
+}
+
+func namedResponseVariableNames(body *ast.BlockStmt) map[string]string {
+	variables := make(map[string]string)
+
+	ast.Inspect(body, func(n ast.Node) bool {
+		switch node := n.(type) {
+		case *ast.AssignStmt:
+			for index, lhs := range node.Lhs {
+				if index >= len(node.Rhs) {
+					continue
+				}
+				variableName, ok := assignedIdentName(lhs)
+				if !ok {
+					continue
+				}
+				responseName, ok := namedResponseTypeName(node.Rhs[index])
+				if ok {
+					variables[variableName] = responseName
+					continue
+				}
+				if call, ok := node.Rhs[index].(*ast.CallExpr); ok {
+					responseName, ok := makeNamedResponseSliceName(call)
+					if ok {
+						variables[variableName] = responseName
+					}
+				}
+			}
+		case *ast.ValueSpec:
+			for index, name := range node.Names {
+				responseName, ok := namedResponseTypeIdentName(node.Type)
+				if ok {
+					variables[name.Name] = responseName
+				}
+				if index >= len(node.Values) {
+					continue
+				}
+				responseName, ok = namedResponseTypeName(node.Values[index])
+				if ok {
+					variables[name.Name] = responseName
+				}
+			}
+		}
+		return true
+	})
+
+	return variables
+}
+
+func namedResponseHelperNames(t *testing.T) map[string]string {
+	t.Helper()
+
+	helpers := make(map[string]string)
+	for _, filePath := range apiGoFiles(t) {
+		fset := token.NewFileSet()
+		file, err := parser.ParseFile(fset, filePath, nil, 0)
+		require.NoError(t, err)
+
+		for _, decl := range file.Decls {
+			funcDecl, ok := decl.(*ast.FuncDecl)
+			if !ok {
+				continue
+			}
+			responseName, ok := namedResponseReturnTypeName(funcDecl)
+			if ok {
+				helpers[funcDecl.Name.Name] = responseName
+			}
+		}
+	}
+	return helpers
+}
+
+func namedResponseReturnTypeName(funcDecl *ast.FuncDecl) (string, bool) {
+	if funcDecl.Type.Results == nil {
+		return "", false
+	}
+	for _, result := range funcDecl.Type.Results.List {
+		responseName, ok := namedResponseTypeIdentName(result.Type)
+		if ok {
+			return responseName, true
+		}
+	}
+	return "", false
+}
+
+func okJSONNamedResponse(n ast.Node, variables map[string]string, helpers map[string]string) (string, bool) {
+	call, ok := n.(*ast.CallExpr)
+	if !ok || len(call.Args) < 2 {
+		return "", false
+	}
+
+	selector, ok := call.Fun.(*ast.SelectorExpr)
+	if !ok || selector.Sel.Name != "JSON" {
+		return "", false
+	}
+
+	statusOK, ok := call.Args[0].(*ast.SelectorExpr)
+	if !ok || statusOK.Sel.Name != "StatusOK" {
+		return "", false
+	}
+
+	if responseName, ok := namedResponseTypeName(call.Args[1]); ok {
+		return responseName, true
+	}
+
+	ident, ok := call.Args[1].(*ast.Ident)
+	if ok {
+		responseName, exists := variables[ident.Name]
+		return responseName, exists
+	}
+
+	responseCall, ok := call.Args[1].(*ast.CallExpr)
+	if ok {
+		helperName, ok := ginHHelperCallName(responseCall)
+		if ok {
+			responseName, exists := helpers[helperName]
+			return responseName, exists
+		}
+	}
+
+	return "", false
+}
+
+func namedResponseTypeName(expr ast.Expr) (string, bool) {
+	if unary, ok := expr.(*ast.UnaryExpr); ok && unary.Op == token.AND {
+		expr = unary.X
+	}
+
+	composite, ok := expr.(*ast.CompositeLit)
+	if !ok {
+		return "", false
+	}
+
+	return namedResponseTypeIdentName(composite.Type)
+}
+
+func namedResponseTypeIdentName(expr ast.Expr) (string, bool) {
+	if star, ok := expr.(*ast.StarExpr); ok {
+		expr = star.X
+	}
+	if arrayType, ok := expr.(*ast.ArrayType); ok {
+		expr = arrayType.Elt
+	}
+
+	ident, ok := expr.(*ast.Ident)
+	if !ok || !isNamedResponseTypeName(ident.Name) {
+		return "", false
+	}
+	return ident.Name, true
+}
+
+func isNamedResponseTypeName(name string) bool {
+	return strings.Contains(name, "Response")
+}
+
+func jsonFieldsFromStruct(structType *ast.StructType) map[string]bool {
+	fields := make(map[string]bool)
+	for _, field := range structType.Fields.List {
+		jsonName, ok := jsonFieldName(field)
+		if ok {
+			fields[jsonName] = true
+			continue
+		}
+
+		if len(field.Names) == 0 {
+			if ident, ok := field.Type.(*ast.Ident); ok {
+				fields[lowerCamelJSONName(ident.Name)] = true
+			}
+			continue
+		}
+	}
+	return fields
+}
+
+func jsonFieldName(field *ast.Field) (string, bool) {
+	if len(field.Names) == 0 {
+		return "", false
+	}
+
+	jsonName := lowerCamelJSONName(field.Names[0].Name)
+	if field.Tag == nil {
+		return jsonName, true
+	}
+
+	tagValue, err := strconv.Unquote(field.Tag.Value)
+	if err != nil {
+		return jsonName, true
+	}
+	tagName := strings.Split(reflect.StructTag(tagValue).Get("json"), ",")[0]
+	if tagName == "-" {
+		return "", false
+	}
+	if tagName != "" {
+		jsonName = tagName
+	}
+	return jsonName, true
+}
+
+func apiSchemaFieldsFromStruct(structType *ast.StructType, knownStructs map[string]*ast.StructType, visiting map[string]bool) []apiDocsSchemaField {
+	fields := make([]apiDocsSchemaField, 0, len(structType.Fields.List))
+	for _, field := range structType.Fields.List {
+		fieldName, ok := jsonFieldName(field)
+		if !ok {
+			continue
+		}
+		fields = append(fields, apiDocsSchemaField{
+			Name:    fieldName,
+			IsArray: isArrayType(field.Type),
+			Fields:  apiSchemaChildFields(field.Type, knownStructs, visiting),
+		})
+	}
+	return fields
+}
+
+func apiSchemaChildFields(expr ast.Expr, knownStructs map[string]*ast.StructType, visiting map[string]bool) []apiDocsSchemaField {
+	switch value := expr.(type) {
+	case *ast.StructType:
+		return apiSchemaFieldsFromStruct(value, knownStructs, visiting)
+	case *ast.ArrayType:
+		return apiSchemaChildFields(value.Elt, knownStructs, visiting)
+	case *ast.StarExpr:
+		return apiSchemaChildFields(value.X, knownStructs, visiting)
+	case *ast.Ident:
+		structType, exists := knownStructs[value.Name]
+		if !exists || visiting[value.Name] {
+			return nil
+		}
+		nextVisiting := copyVisiting(visiting)
+		nextVisiting[value.Name] = true
+		return apiSchemaFieldsFromStruct(structType, knownStructs, nextVisiting)
+	}
+	return nil
+}
+
+func copyVisiting(input map[string]bool) map[string]bool {
+	output := make(map[string]bool, len(input)+1)
+	for key, value := range input {
+		output[key] = value
+	}
+	return output
+}
+
+func isArrayType(expr ast.Expr) bool {
+	_, ok := expr.(*ast.ArrayType)
+	return ok
+}
+
+func assertApiDocsSchemaFields(t *testing.T, endpoint apiDocsEndpoint, response map[string]interface{}, handlerName, responseName, prefix string, schema []apiDocsSchemaField) {
+	t.Helper()
+
+	routeKey := endpoint.Method + " " + endpoint.Path
+	for _, field := range schema {
+		fieldPath := joinJSONPath(prefix, field.Name)
+		value, exists := response[field.Name]
+		require.True(t, exists, "接口文档 %s 响应示例缺少 handler %s 返回 DTO %s 的字段 %q", routeKey, handlerName, responseName, fieldPath)
+
+		if len(field.Fields) == 0 {
+			continue
+		}
+
+		var nestedObject map[string]interface{}
+		if field.IsArray {
+			items, ok := value.([]interface{})
+			require.True(t, ok, "接口文档 %s 响应示例字段 %q 应为数组", routeKey, fieldPath)
+			require.NotEmpty(t, items, "接口文档 %s 响应示例字段 %q 至少应提供一个元素以校验数组项结构", routeKey, fieldPath)
+			nestedObject, ok = items[0].(map[string]interface{})
+			require.True(t, ok, "接口文档 %s 响应示例字段 %q 的首个元素应为 object", routeKey, fieldPath)
+		} else {
+			var ok bool
+			nestedObject, ok = value.(map[string]interface{})
+			require.True(t, ok, "接口文档 %s 响应示例字段 %q 应为 object", routeKey, fieldPath)
+		}
+
+		assertApiDocsSchemaFields(t, endpoint, nestedObject, handlerName, responseName, fieldPath, field.Fields)
+	}
+}
+
+func requireApiDocsSchemaField(t *testing.T, schema []apiDocsSchemaField, name string, isArray bool, childName string) {
+	t.Helper()
+
+	for _, field := range schema {
+		if field.Name != name {
+			continue
+		}
+		require.Equal(t, isArray, field.IsArray, "字段 %s 的数组标记不匹配", name)
+		for _, child := range field.Fields {
+			if child.Name == childName {
+				return
+			}
+		}
+		require.Failf(t, "缺少子字段", "字段 %s 缺少子字段 %s", name, childName)
+	}
+	require.Failf(t, "缺少字段", "schema 缺少字段 %s", name)
+}
+
+func assertApiDocsResponseExampleFieldsCoveredBySchema(t *testing.T, endpoint apiDocsEndpoint, response map[string]interface{}, prefix string, schema []apiDocsSchemaField) {
+	t.Helper()
+
+	routeKey := endpoint.Method + " " + endpoint.Path
+	schemaByName := make(map[string]apiDocsSchemaField, len(schema))
+	for _, field := range schema {
+		schemaByName[field.Name] = field
+	}
+
+	for name, value := range response {
+		fieldPath := name
+		if prefix != "" {
+			fieldPath = prefix + "." + name
+		}
+
+		field, exists := schemaByName[name]
+		require.True(t, exists, "接口文档 %s response_schema 缺少响应示例字段 %q", routeKey, fieldPath)
+		assertApiDocsResponseExampleValueCoveredBySchema(t, endpoint, value, fieldPath, field)
+	}
+}
+
+func assertApiDocsResponseExampleValueCoveredBySchema(t *testing.T, endpoint apiDocsEndpoint, value interface{}, fieldPath string, schema apiDocsSchemaField) {
+	t.Helper()
+
+	routeKey := endpoint.Method + " " + endpoint.Path
+	if schema.IsArray {
+		items, ok := value.([]interface{})
+		require.True(t, ok, "接口文档 %s 响应示例字段 %q 应为数组", routeKey, fieldPath)
+		for index, item := range items {
+			objectItem, ok := item.(map[string]interface{})
+			if !ok {
+				continue
+			}
+			require.NotEmpty(t, schema.Fields, "接口文档 %s response_schema 字段 %q 需要声明数组 object 项字段", routeKey, fieldPath)
+			assertApiDocsResponseExampleFieldsCoveredBySchema(t, endpoint, objectItem, fieldPath+"[]["+strconv.Itoa(index)+"]", schema.Fields)
+		}
+		return
+	}
+
+	objectValue, ok := value.(map[string]interface{})
+	if !ok {
+		return
+	}
+	require.NotEmpty(t, schema.Fields, "接口文档 %s response_schema 字段 %q 需要声明 object 子字段", routeKey, fieldPath)
+	assertApiDocsResponseExampleFieldsCoveredBySchema(t, endpoint, objectValue, fieldPath, schema.Fields)
+}
+
+func assertApiDocsResponseSchemaTypesMatchExample(t *testing.T, endpoint apiDocsEndpoint, response map[string]interface{}, prefix string, schema []apiDocsResponseSchemaField) {
+	t.Helper()
+
+	routeKey := endpoint.Method + " " + endpoint.Path
+	for _, field := range schema {
+		fieldPath := joinJSONPath(prefix, field.Name)
+		value, exists := response[field.Name]
+		if !exists && !field.Required {
+			continue
+		}
+		require.True(t, exists, "接口文档 %s 响应示例缺少 response_schema 字段 %q", routeKey, fieldPath)
+		assertApiDocsResponseSchemaValueType(t, endpoint, value, fieldPath, field)
+	}
+}
+
+func assertApiDocsResponseSchemaValueType(t *testing.T, endpoint apiDocsEndpoint, value interface{}, fieldPath string, schema apiDocsResponseSchemaField) {
+	t.Helper()
+
+	routeKey := endpoint.Method + " " + endpoint.Path
+	switch schema.Type {
+	case "array":
+		items, ok := value.([]interface{})
+		require.True(t, ok, "接口文档 %s 响应示例字段 %q 类型应为 array", routeKey, fieldPath)
+		if len(schema.Fields) == 0 {
+			return
+		}
+		require.NotEmpty(t, items, "接口文档 %s 响应示例字段 %q 至少应提供一个元素以校验数组项结构", routeKey, fieldPath)
+		for index, item := range items {
+			objectItem, ok := item.(map[string]interface{})
+			require.True(t, ok, "接口文档 %s 响应示例字段 %q 第 %d 项类型应为 object", routeKey, fieldPath, index)
+			assertApiDocsResponseSchemaTypesMatchExample(t, endpoint, objectItem, fieldPath+"[]["+strconv.Itoa(index)+"]", schema.Fields)
+		}
+	case "boolean":
+		_, ok := value.(bool)
+		require.True(t, ok, "接口文档 %s 响应示例字段 %q 类型应为 boolean", routeKey, fieldPath)
+	case "number":
+		_, ok := value.(float64)
+		require.True(t, ok, "接口文档 %s 响应示例字段 %q 类型应为 number", routeKey, fieldPath)
+	case "object":
+		objectValue, ok := value.(map[string]interface{})
+		require.True(t, ok, "接口文档 %s 响应示例字段 %q 类型应为 object", routeKey, fieldPath)
+		assertApiDocsResponseSchemaTypesMatchExample(t, endpoint, objectValue, fieldPath, schema.Fields)
+	case "string":
+		_, ok := value.(string)
+		require.True(t, ok, "接口文档 %s 响应示例字段 %q 类型应为 string", routeKey, fieldPath)
+	default:
+		t.Fatalf("接口文档 %s response_schema 字段 %q 类型不合法: %s", routeKey, fieldPath, schema.Type)
+	}
+}
+
+func joinJSONPath(prefix, name string) string {
+	if prefix == "" {
+		return name
+	}
+	return prefix + "." + name
+}
+
+func lowerCamelJSONName(name string) string {
+	if name == "" {
+		return ""
+	}
+	return strings.ToLower(name[:1]) + name[1:]
+}
+
+func apiGoFiles(t *testing.T) []string {
+	t.Helper()
+
+	_, currentFile, _, ok := runtime.Caller(0)
+	require.True(t, ok)
+
+	apiDir := filepath.Dir(currentFile)
+	entries, err := os.ReadDir(apiDir)
+	require.NoError(t, err)
+
+	var files []string
+	for _, entry := range entries {
+		name := entry.Name()
+		if entry.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		files = append(files, filepath.Join(apiDir, name))
+	}
+	require.NotEmpty(t, files, "未找到 api 包 Go 文件")
+	return files
+}
+
+func pkgErrorsFile(t *testing.T) string {
+	t.Helper()
+
+	_, currentFile, _, ok := runtime.Caller(0)
+	require.True(t, ok)
+
+	return filepath.Join(filepath.Dir(currentFile), "..", "internal", "kit", "errors.go")
+}
+
+func loadApiDocsResponse(t *testing.T) apiDocsResponse {
+	t.Helper()
+
+	gin.SetMode(gin.TestMode)
+
+	recorder := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(recorder)
+	GetApiDocs(c)
+
+	require.Equal(t, http.StatusOK, recorder.Code)
+
+	var resp apiDocsResponse
+	require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &resp))
+	return resp
+}
+
+func registeredApiRoutes(t *testing.T) map[string]bool {
+	t.Helper()
+
+	routes := make(map[string]bool)
+	for _, file := range routeRegistrationFiles(t) {
+		collectRoutesFromFile(t, file, routes)
+	}
+	return routes
+}
+
+func registeredApiRouteHandlers(t *testing.T) map[string]string {
+	t.Helper()
+
+	routes := make(map[string]string)
+	for _, file := range routeRegistrationFiles(t) {
+		collectRouteHandlersFromFile(t, file, routes)
+	}
+	return routes
+}
+
+func collectRouteHandlersFromFile(t *testing.T, path string, routes map[string]string) {
+	t.Helper()
+
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, path, nil, 0)
+	require.NoError(t, err)
+
+	ast.Inspect(file, func(n ast.Node) bool {
+		call, ok := n.(*ast.CallExpr)
+		if !ok {
+			return true
+		}
+
+		selector, ok := call.Fun.(*ast.SelectorExpr)
+		if !ok {
+			return true
+		}
+
+		receiver, ok := selector.X.(*ast.Ident)
+		if !ok {
+			return true
+		}
+
+		method := selector.Sel.Name
+		if method != http.MethodGet && method != http.MethodPost && method != http.MethodPut && method != http.MethodDelete {
+			return true
+		}
+
+		if len(call.Args) == 0 {
+			return true
+		}
+
+		pathLiteral, ok := call.Args[0].(*ast.BasicLit)
+		if !ok || pathLiteral.Kind != token.STRING {
+			return true
+		}
+
+		routePath, err := strconv.Unquote(pathLiteral.Value)
+		require.NoError(t, err)
+
+		routePath, _, include := normalizeClientRoute(receiver.Name, routePath)
+		if !include {
+			return true
+		}
+
+		handlerName, ok := apiHandlerNameFromArgs(call.Args[1:])
+		require.True(t, ok, "路由 %s %s 未能解析到 api handler", method, routePath)
+
+		key := method + " " + routePath
+		if _, exists := routes[key]; exists {
+			t.Fatalf("路由注册存在重复项: %s", key)
+		}
+		routes[key] = handlerName
+		return true
+	})
+}
+
+func apiHandlerNameFromArgs(args []ast.Expr) (string, bool) {
+	for i := len(args) - 1; i >= 0; i-- {
+		if handlerName, ok := apiHandlerName(args[i]); ok {
+			return handlerName, true
+		}
+	}
+	return "", false
+}
+
+func apiHandlerName(expr ast.Expr) (string, bool) {
+	switch value := expr.(type) {
+	case *ast.Ident:
+		return value.Name, true
+	case *ast.SelectorExpr:
+		if selectorOwner, ok := value.X.(*ast.Ident); ok && selectorOwner.Name == "api" {
+			return value.Sel.Name, true
+		}
+	case *ast.CallExpr:
+		return apiHandlerNameFromArgs(value.Args)
+	}
+	return "", false
+}
+
+func collectRoutesFromFile(t *testing.T, path string, routes map[string]bool) {
+	t.Helper()
+
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, path, nil, 0)
+	require.NoError(t, err)
+
+	ast.Inspect(file, func(n ast.Node) bool {
+		call, ok := n.(*ast.CallExpr)
+		if !ok {
+			return true
+		}
+
+		selector, ok := call.Fun.(*ast.SelectorExpr)
+		if !ok {
+			return true
+		}
+
+		receiver, ok := selector.X.(*ast.Ident)
+		if !ok {
+			return true
+		}
+
+		method := selector.Sel.Name
+		if method != http.MethodGet && method != http.MethodPost && method != http.MethodPut && method != http.MethodDelete {
+			return true
+		}
+
+		if len(call.Args) == 0 {
+			return true
+		}
+
+		pathLiteral, ok := call.Args[0].(*ast.BasicLit)
+		if !ok || pathLiteral.Kind != token.STRING {
+			return true
+		}
+
+		routePath, err := strconv.Unquote(pathLiteral.Value)
+		require.NoError(t, err)
+
+		routePath, auth, include := normalizeClientRoute(receiver.Name, routePath)
+		if !include {
+			return true
+		}
+
+		key := method + " " + routePath
+		if _, exists := routes[key]; exists {
+			t.Fatalf("路由注册存在重复项: %s", key)
+		}
+		routes[key] = auth
+		return true
+	})
+}
+
+func normalizeClientRoute(receiverName, path string) (string, bool, bool) {
+	switch receiverName {
+	case "clientPublic":
+		return "/client" + path, false, true
+	case "clientAuth":
+		return "/client" + path, true, true
+	case "cloudConfigs":
+		return "/api/v1/cloud/configs" + path, true, true
+	case "cloudFunctions":
+		return "/api/v1/cloud/functions" + path, true, true
+	case "cloudPushes":
+		return "/api/v1/cloud/pushes" + path, true, true
+	case "cloudStorage":
+		return "/api/v1/cloud/storage" + path, true, true
+	case "products":
+		return "/api/v1/market/products" + path, true, true
+	case "orders":
+		return "/api/v1/market/orders" + path, true, true
+	case "paymentChannels":
+		return "/api/v1/payment/channels" + path, true, true
+	case "promotions":
+		return "/api/v1/promotions" + path, true, true
+	case "agents":
+		return "/api/v1/agents" + path, true, true
+	case "supply":
+		return "/api/v1/agents/supply" + path, true, true
+	case "audit":
+		return "/api/v1/agents/audit" + path, true, true
+	case "sessions":
+		return "/api/v1/sessions" + path, true, true
+	case "operationLogs":
+		return "/api/v1/logs/operation" + path, true, true
+	case "scriptErrorLogs":
+		return "/api/v1/logs/script-errors" + path, true, true
+	case "activationLogs":
+		return "/api/v1/logs/activation" + path, true, true
+	case "balanceLogs":
+		return "/api/v1/logs/balance" + path, true, true
+	case "unbindLogs":
+		return "/api/v1/logs/unbind" + path, true, true
+	case "announcements":
+		return "/api/v1/announcements" + path, true, true
+	case "system":
+		return "/api/v1/system" + path, true, true
+	case "compensations":
+		return "/api/v1/compensations" + path, true, true
+	case "sales":
+		return "/api/v1/sales" + path, true, true
+	case "adminAPI":
+		if path == "/openapi.yaml" {
+			return "/api/v1" + path, true, true
+		}
+	case "shop":
+		return "/api/shop" + path, false, true
+	case "r":
+		if path == "/public/client/config" {
+			return path, false, true
+		}
+	}
+
+	return "", false, false
+}
+
+func routeRegistrationFiles(t *testing.T) []string {
+	t.Helper()
+
+	files := append([]string{}, bootstrapRouteFiles(t)...)
+	files = append(files, apiGoFiles(t)...)
+	return files
+}
+
+// bootstrapRouteFiles 返回所有 routes_*.go 路由注册文件的路径
+//
+// 路由注册曾经集中在 main.go，现在按业务域拆到
+// internal/bootstrap/routes_*.go。这里枚举该目录下所有匹配的文件。
+func bootstrapRouteFiles(t *testing.T) []string {
+	t.Helper()
+
+	_, currentFile, _, ok := runtime.Caller(0)
+	require.True(t, ok)
+
+	bootstrapDir := filepath.Join(filepath.Dir(currentFile), "..", "internal", "bootstrap")
+	entries, err := os.ReadDir(bootstrapDir)
+	require.NoError(t, err)
+
+	var files []string
+	for _, entry := range entries {
+		if entry.IsDir() {
+			continue
+		}
+		name := entry.Name()
+		if !strings.HasPrefix(name, "routes_") || !strings.HasSuffix(name, ".go") {
+			continue
+		}
+		if strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		files = append(files, filepath.Join(bootstrapDir, name))
+	}
+
+	require.NotEmpty(t, files, "未找到 routes_*.go 路由文件，路径: %s", bootstrapDir)
+	return files
+}

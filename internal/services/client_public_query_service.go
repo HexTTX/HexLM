@@ -1,0 +1,61 @@
+package services
+
+import (
+	"errors"
+	"time"
+
+	"hexmlm/database/models"
+
+	"gorm.io/gorm"
+)
+
+var ErrClientVersionNotFound = errors.New("client version not found")
+
+// ClientPublicQueryService 管理客户端公共只读查询。
+type ClientPublicQueryService struct {
+	db *gorm.DB
+}
+
+// NewClientPublicQueryService 创建客户端公共查询服务实例。允许注入 DB，便于测试；无参时使用默认 DB。
+func NewClientPublicQueryService(db ...*gorm.DB) *ClientPublicQueryService {
+	selectedDB := selectServiceDB(db...)
+	return &ClientPublicQueryService{db: selectedDB}
+}
+
+// GetLoginAnnouncements 获取登录触发公告。保持旧行为：查询失败时返回空列表，不阻断登录主流程。
+func (s *ClientPublicQueryService) GetLoginAnnouncements(appID string, now time.Time) []models.Announcement {
+	if now.IsZero() {
+		now = time.Now()
+	}
+
+	var announcements []models.Announcement
+	err := s.db.Where("app_id = ? AND status = ? AND trigger_type = ?",
+		appID, models.AnnouncementStatusPublished, "login").
+		Where("expires_at IS NULL OR expires_at > ?", now).
+		Order("priority DESC, published_at DESC").
+		Limit(5).
+		Find(&announcements).Error
+	if err != nil {
+		return []models.Announcement{}
+	}
+
+	return announcements
+}
+
+// FindLatestClientVersion 按平台查找客户端可用最新版本。
+func (s *ClientPublicQueryService) FindLatestClientVersion(appID, platform string) (*models.AppVersion, error) {
+	var latestVersion models.AppVersion
+	query := s.db.Where("app_id = ? AND status = ?", appID, models.AppVersionStatusActive)
+	if platform != "all" {
+		query = query.Where("platform IN (?, ?)", "all", platform)
+	}
+
+	if err := query.Order("version_code DESC").First(&latestVersion).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, ErrClientVersionNotFound
+		}
+		return nil, err
+	}
+
+	return &latestVersion, nil
+}

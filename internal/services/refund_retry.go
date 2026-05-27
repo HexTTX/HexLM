@@ -1,0 +1,364 @@
+package services
+
+import (
+	"encoding/json"
+	"fmt"
+	"strings"
+	"time"
+
+	"hexmlm/database/models"
+	"hexmlm/internal/kit"
+	"hexmlm/payment"
+
+	"gorm.io/gorm"
+)
+
+const (
+	// RefundRetryInterval 退款重试间隔（指数退避）
+	RefundRetryInterval = 5 * time.Minute
+	// RefundRetryCheckInterval 退款重试检查间隔
+	RefundRetryCheckInterval = 1 * time.Minute
+	// RefundRetryBatchSize 每批次处理的退款数量
+	RefundRetryBatchSize = 50
+)
+
+// RefundRetryScheduler 退款重试调度器
+type RefundRetryScheduler struct {
+	ticker    *time.Ticker
+	stopChan  chan struct{}
+	isRunning bool
+}
+
+// RefundRetryService 管理退款重试 DB 访问。
+type RefundRetryService struct {
+	db *gorm.DB
+}
+
+// NewRefundRetryService 创建退款重试服务实例。允许注入 DB，便于测试；无参时使用默认 DB。
+func NewRefundRetryService(db ...*gorm.DB) *RefundRetryService {
+	return &RefundRetryService{db: selectServiceDB(db...)}
+}
+
+// globalRefundScheduler 全局退款重试调度器
+var globalRefundScheduler *RefundRetryScheduler
+
+// StartRefundRetryScheduler 启动退款重试调度器
+func StartRefundRetryScheduler() {
+	if globalRefundScheduler != nil && globalRefundScheduler.isRunning {
+		kit.SugaredLogger.Warn("refund retry scheduler already running")
+		return
+	}
+
+	globalRefundScheduler = &RefundRetryScheduler{
+		ticker:   time.NewTicker(RefundRetryCheckInterval),
+		stopChan: make(chan struct{}),
+	}
+
+	go globalRefundScheduler.run()
+	kit.SugaredLogger.Info("refund retry scheduler started, interval: %v", RefundRetryCheckInterval)
+}
+
+// StopRefundRetryScheduler 停止退款重试调度器
+func StopRefundRetryScheduler() {
+	if globalRefundScheduler != nil && globalRefundScheduler.isRunning {
+		close(globalRefundScheduler.stopChan)
+		globalRefundScheduler.isRunning = false
+		kit.SugaredLogger.Info("refund retry scheduler stopped")
+	}
+}
+
+// run 运行调度器
+func (s *RefundRetryScheduler) run() {
+	s.isRunning = true
+	defer func() {
+		s.isRunning = false
+		s.ticker.Stop()
+	}()
+
+	for {
+		select {
+		case <-s.ticker.C:
+			if err := ProcessRefundRetries(); err != nil {
+				kit.SugaredLogger.Error("failed to process refund retries: %v", err)
+			}
+		case <-s.stopChan:
+			return
+		}
+	}
+}
+
+// ProcessRefundRetries 处理待重试的退款
+func ProcessRefundRetries() error {
+	return NewRefundRetryService().ProcessRefundRetries()
+}
+
+// ProcessRefundRetries 处理待重试的退款。
+func (s *RefundRetryService) ProcessRefundRetries() error {
+	// 查询需要重试的退款
+	var refunds []models.Refund
+	result := s.db.Where("status = ? AND next_retry_at <= ?",
+		models.RefundStatusFailed, time.Now()).
+		Limit(RefundRetryBatchSize).
+		Order("next_retry_at ASC").
+		Find(&refunds)
+
+	if result.Error != nil {
+		return result.Error
+	}
+
+	if len(refunds) == 0 {
+		return nil
+	}
+
+	kit.SugaredLogger.Info("found %d refunds to retry", len(refunds))
+
+	// 逐个处理退款
+	successCount := 0
+	for _, refund := range refunds {
+		if !refund.CanRetry() {
+			continue
+		}
+
+		if err := s.retryRefund(&refund); err != nil {
+			kit.SugaredLogger.Error("refund retry failed: %s, error: %v", refund.RefundNo, err)
+		} else {
+			successCount++
+		}
+	}
+
+	if successCount > 0 {
+		kit.SugaredLogger.Info("successfully retried %d refunds", successCount)
+	}
+
+	return nil
+}
+
+// retryRefund 重试单个退款
+func (s *RefundRetryService) retryRefund(refund *models.Refund) error {
+	// 获取关联订单
+	var order models.Order
+	if err := s.db.Where("order_id = ?", refund.OrderID).First(&order).Error; err != nil {
+		return fmt.Errorf("order not found: %w", err)
+	}
+
+	// 更新重试次数和状态
+	refund.RetryCount++
+	refund.Status = models.RefundStatusProcessing
+
+	if err := s.db.Save(refund).Error; err != nil {
+		return err
+	}
+
+	// 获取支付渠道配置
+	channelCode := order.PaymentMethod
+	provider, err := s.getPaymentProvider(channelCode)
+	if err != nil {
+		return s.handleRefundFailure(refund, fmt.Errorf("provider not found: %w", err))
+	}
+
+	// 执行退款
+	req := &payment.RefundRequest{
+		OrderNo:      order.OrderNo,
+		TradeNo:      order.PaymentNo,
+		RefundNo:     refund.RefundNo,
+		RefundAmount: refund.RefundAmount,
+		Reason:       refund.RefundReason,
+	}
+
+	resp, err := provider.Refund(req)
+	if err != nil {
+		// 退款失败
+		return s.handleRefundFailure(refund, err)
+	}
+
+	// 退款成功
+	return s.handleRefundSuccess(refund, resp)
+}
+
+// handleRefundFailure 处理退款失败
+func (s *RefundRetryService) handleRefundFailure(refund *models.Refund, err error) error {
+	refund.Status = models.RefundStatusFailed
+	refund.LastError = err.Error()
+
+	// 计算下次重试时间（指数退避）
+	if refund.CanRetry() {
+		nextRetry := time.Now().Add(RefundRetryInterval * time.Duration(1<<refund.RetryCount))
+		refund.NextRetryAt = &nextRetry
+	} else {
+		// 已达最大重试次数，不再重试
+		refund.NextRetryAt = nil
+		kit.SugaredLogger.Warn("refund reached max retry count: %s", refund.RefundNo)
+	}
+
+	return s.db.Save(refund).Error
+}
+
+// handleRefundSuccess 处理退款成功
+func (s *RefundRetryService) handleRefundSuccess(refund *models.Refund, resp *payment.RefundResponse) error {
+	now := time.Now()
+
+	updates := map[string]interface{}{
+		"status":         models.RefundStatusSuccess,
+		"third_party_no": resp.RefundTradeNo,
+		"completed_at":   now,
+		"last_error":     "",
+		"next_retry_at":  nil,
+	}
+
+	if err := s.db.Model(refund).Updates(updates).Error; err != nil {
+		return err
+	}
+
+	// 更新订单状态
+	var order models.Order
+	if err := s.db.Where("order_id = ?", refund.OrderID).First(&order).Error; err == nil {
+		s.db.Model(&order).Updates(map[string]interface{}{
+			"status":      models.OrderStatusRefunded,
+			"refunded_at": now,
+		})
+
+		// 记录审计日志
+		models.CreateOrderAuditLogWithStatusChange(
+			s.db,
+			&order,
+			models.OrderAuditRefundCompleted,
+			fmt.Sprintf("退款成功，金额: %.2f", refund.RefundAmount),
+			order.Status,
+			models.OrderStatusRefunded,
+			"system",
+			"系统",
+			"system",
+			"cron",
+			"",
+		)
+	}
+
+	kit.SugaredLogger.Info("refund completed: %s", refund.RefundNo)
+	return nil
+}
+
+// getPaymentProvider 获取支付提供商
+func (s *RefundRetryService) getPaymentProvider(channelCode string) (payment.Provider, error) {
+	var channel models.PaymentChannel
+	if err := s.db.Where("code = ? AND status = ?", channelCode, models.PaymentChannelStatusActive).First(&channel).Error; err != nil {
+		return nil, fmt.Errorf("payment channel not found: %s", channelCode)
+	}
+
+	providerCode, config, err := paymentProviderConfigFromChannel(&channel)
+	if err != nil {
+		return nil, err
+	}
+
+	return payment.Get(providerCode, config)
+}
+
+func paymentProviderConfigFromChannel(channel *models.PaymentChannel) (string, payment.ChannelConfig, error) {
+	if channel == nil {
+		return "", nil, fmt.Errorf("payment channel missing")
+	}
+
+	switch channel.Code {
+	case "alipay":
+		if strings.TrimSpace(channel.Config) == "" {
+			return "", nil, fmt.Errorf("payment channel config missing: %s", channel.Code)
+		}
+		config := &payment.AlipayConfig{}
+		if err := decodePaymentChannelConfig(channel.Config, config); err != nil {
+			return "", nil, err
+		}
+		return "alipay", config, nil
+	case "wxpay", "wechat":
+		if strings.TrimSpace(channel.Config) == "" {
+			return "", nil, fmt.Errorf("payment channel config missing: %s", channel.Code)
+		}
+		config := &payment.WxpayConfig{}
+		if err := decodePaymentChannelConfig(channel.Config, config); err != nil {
+			return "", nil, err
+		}
+		return "wxpay", config, nil
+	default:
+		return "", nil, fmt.Errorf("unsupported payment channel: %s", channel.Code)
+	}
+}
+
+func decodePaymentChannelConfig(configJSON string, config payment.ChannelConfig) error {
+	if err := json.Unmarshal([]byte(configJSON), config); err != nil {
+		return fmt.Errorf("payment channel config parse failed: %w", err)
+	}
+	if err := config.Validate(); err != nil {
+		return fmt.Errorf("payment channel config invalid: %w", err)
+	}
+	return nil
+}
+
+// CreateRefund 创建退款（带重试机制）
+func CreateRefund(db *gorm.DB, order *models.Order, amount float64, reason, applicantID string) (*models.Refund, error) {
+	refund := &models.Refund{
+		OrderID:      order.OrderID,
+		OrderNo:      order.OrderNo,
+		AppID:        order.AppID,
+		RefundNo:     generateRefundNo(),
+		RefundAmount: amount,
+		RefundReason: reason,
+		RefundMethod: order.PaymentMethod,
+		Status:       models.RefundStatusPending,
+		MaxRetry:     3,
+		ApplicantID:  applicantID,
+	}
+
+	if err := db.Create(refund).Error; err != nil {
+		return nil, err
+	}
+
+	return refund, nil
+}
+
+// generateRefundNo 生成退款单号
+func generateRefundNo() string {
+	return fmt.Sprintf("REF%s%04d", time.Now().Format("20060102150405"), time.Now().Nanosecond()%10000)
+}
+
+// ManualRetryRefund 手动重试退款
+func ManualRetryRefund(refundID string) error {
+	return NewRefundRetryService().ManualRetryRefund(refundID)
+}
+
+// ManualRetryRefund 手动重试退款。
+func (s *RefundRetryService) ManualRetryRefund(refundID string) error {
+	var refund models.Refund
+	if err := s.db.Where("refund_id = ?", refundID).First(&refund).Error; err != nil {
+		return err
+	}
+
+	if refund.Status == models.RefundStatusSuccess {
+		return fmt.Errorf("refund already completed")
+	}
+
+	if refund.Status == models.RefundStatusCancelled {
+		return fmt.Errorf("refund already cancelled")
+	}
+
+	// 重置重试计数，允许立即重试
+	refund.RetryCount = 0
+	refund.Status = models.RefundStatusFailed
+	now := time.Now()
+	refund.NextRetryAt = &now
+
+	return s.db.Save(&refund).Error
+}
+
+// CancelRefund 取消退款
+func CancelRefund(refundID, reason string) error {
+	return NewRefundRetryService().CancelRefund(refundID, reason)
+}
+
+// CancelRefund 取消退款。
+func (s *RefundRetryService) CancelRefund(refundID, reason string) error {
+	return s.db.Model(&models.Refund{}).
+		Where("refund_id = ? AND status IN ?", refundID, []string{models.RefundStatusPending, models.RefundStatusFailed}).
+		Updates(map[string]interface{}{
+			"status":        models.RefundStatusCancelled,
+			"last_error":    reason,
+			"next_retry_at": nil,
+		}).Error
+}

@@ -1,0 +1,277 @@
+package api
+
+import (
+	"net/http"
+	"strconv"
+
+	"github.com/gin-gonic/gin"
+	"hexmlm/database/models"
+	"hexmlm/internal/services"
+)
+
+// ProductListResponse 商品列表响应
+type ProductListResponse struct {
+	Total int64            `json:"total"`
+	Items []models.Product `json:"items"`
+}
+
+// GetProducts 获取商品列表
+func GetProducts(c *gin.Context) {
+	appID := c.Query("app_id")
+	status := c.Query("status")
+	productType := c.Query("type")
+	keyword := c.Query("keyword")
+	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
+	pageSize, _ := strconv.Atoi(c.DefaultQuery("page_size", "20"))
+
+	if page < 1 {
+		page = 1
+	}
+	if pageSize < 1 || pageSize > 100 {
+		pageSize = 20
+	}
+
+	// 验证应用归属
+	if appID != "" && !verifyAppOwnership(c, appID) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "无权访问此应用"})
+		return
+	}
+
+	userID, _ := getUserID(c)
+	productService := serviceProvider().AdminProduct()
+	result, err := productService.ListProductsWithCache(userID, services.AdminProductFilters{
+		AppID:   appID,
+		Status:  status,
+		Type:    productType,
+		Keyword: keyword,
+	}, page, pageSize)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "获取商品列表失败"})
+		return
+	}
+
+	c.JSON(http.StatusOK, ProductListResponse{Total: result.Total, Items: result.Items})
+}
+
+// GetProductStats 获取商品统计
+func GetProductStats(c *gin.Context) {
+	appID := c.Query("app_id")
+
+	userID, _ := getUserID(c)
+	if appID != "" {
+		if !verifyAppOwnership(c, appID) {
+			c.JSON(http.StatusForbidden, gin.H{"error": "无权访问此应用"})
+			return
+		}
+	}
+
+	productService := serviceProvider().AdminProduct()
+	stats, err := productService.GetProductStats(userID, appID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "获取商品统计失败"})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"total":    stats.Total,
+		"active":   stats.Active,
+		"inactive": stats.Inactive,
+		"soldout":  stats.Soldout,
+	})
+}
+
+// GetProduct 获取单个商品
+func GetProduct(c *gin.Context) {
+	id := c.Param("id")
+
+	productService := serviceProvider().AdminProduct()
+	product, err := productService.GetProductByID(id)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "商品不存在"})
+		return
+	}
+
+	if !verifyAppOwnershipByAppID(c, product.AppID) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "无权访问"})
+		return
+	}
+
+	c.JSON(http.StatusOK, product)
+}
+
+// CreateProductRequest 创建商品请求
+type CreateProductRequest struct {
+	AppID         string  `json:"app_id" binding:"required"`
+	Name          string  `json:"name" binding:"required"`
+	Description   string  `json:"description"`
+	Type          string  `json:"type" binding:"required"`
+	Price         float64 `json:"price" binding:"gte=0"`
+	OriginalPrice float64 `json:"original_price"`
+	TimeValue     int     `json:"time_value"`
+	PointsValue   int     `json:"points_value"`
+	Stock         int     `json:"stock"`
+	Status        string  `json:"status"`
+	SortOrder     int     `json:"sort_order"`
+	LimitPerUser  int     `json:"limit_per_user"`
+}
+
+// CreateProduct 创建商品
+func CreateProduct(c *gin.Context) {
+	var req CreateProductRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "参数错误: " + err.Error()})
+		return
+	}
+
+	// 验证应用归属
+	if !verifyAppOwnershipByAppID(c, req.AppID) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "无权操作此应用"})
+		return
+	}
+
+	productService := serviceProvider().AdminProduct()
+	product, err := productService.CreateProduct(services.AdminProductCreateInput{
+		AppID:         req.AppID,
+		Name:          req.Name,
+		Description:   req.Description,
+		Type:          req.Type,
+		Price:         req.Price,
+		OriginalPrice: req.OriginalPrice,
+		TimeValue:     req.TimeValue,
+		PointsValue:   req.PointsValue,
+		Stock:         req.Stock,
+		Status:        req.Status,
+		SortOrder:     req.SortOrder,
+		LimitPerUser:  req.LimitPerUser,
+	})
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "创建失败"})
+		return
+	}
+
+	c.JSON(http.StatusOK, product)
+}
+
+// UpdateProductRequest 更新商品请求
+type UpdateProductRequest struct {
+	Name          *string  `json:"name"`
+	Description   *string  `json:"description"`
+	Type          *string  `json:"type"`
+	Price         *float64 `json:"price"`
+	OriginalPrice *float64 `json:"original_price"`
+	TimeValue     *int     `json:"time_value"`
+	PointsValue   *int     `json:"points_value"`
+	Stock         *int     `json:"stock"`
+	Status        *string  `json:"status"`
+	SortOrder     *int     `json:"sort_order"`
+	LimitPerUser  *int     `json:"limit_per_user"`
+}
+
+// UpdateProduct 更新商品
+func UpdateProduct(c *gin.Context) {
+	id := c.Param("id")
+
+	productService := serviceProvider().AdminProduct()
+	product, err := productService.GetProductByID(id)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "商品不存在"})
+		return
+	}
+
+	if !verifyAppOwnershipByAppID(c, product.AppID) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "无权操作"})
+		return
+	}
+
+	var req UpdateProductRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "参数错误"})
+		return
+	}
+
+	updatedProduct, err := productService.UpdateProduct(product, services.AdminProductUpdateInput{
+		Name:          req.Name,
+		Description:   req.Description,
+		Type:          req.Type,
+		Price:         req.Price,
+		OriginalPrice: req.OriginalPrice,
+		TimeValue:     req.TimeValue,
+		PointsValue:   req.PointsValue,
+		Stock:         req.Stock,
+		Status:        req.Status,
+		SortOrder:     req.SortOrder,
+		LimitPerUser:  req.LimitPerUser,
+	})
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "更新失败"})
+		return
+	}
+
+	c.JSON(http.StatusOK, updatedProduct)
+}
+
+// DeleteProduct 删除商品
+func DeleteProduct(c *gin.Context) {
+	id := c.Param("id")
+
+	productService := serviceProvider().AdminProduct()
+	product, err := productService.GetProductByID(id)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "商品不存在"})
+		return
+	}
+
+	if !verifyAppOwnershipByAppID(c, product.AppID) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "无权操作"})
+		return
+	}
+
+	if err := productService.DeleteProduct(product); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "删除失败"})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"message": "删除成功"})
+}
+
+// UpdateProductStatus 更新商品状态
+func UpdateProductStatus(c *gin.Context) {
+	id := c.Param("id")
+
+	productService := serviceProvider().AdminProduct()
+	product, err := productService.GetProductByID(id)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "商品不存在"})
+		return
+	}
+
+	if !verifyAppOwnershipByAppID(c, product.AppID) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "无权操作"})
+		return
+	}
+
+	var req struct {
+		Status string `json:"status" binding:"required"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "请指定状态"})
+		return
+	}
+
+	// 验证状态值
+	validStatuses := map[string]bool{
+		models.ProductStatusActive:   true,
+		models.ProductStatusInactive: true,
+		models.ProductStatusSoldout:  true,
+	}
+	if !validStatuses[req.Status] {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "无效的状态值"})
+		return
+	}
+
+	if err := productService.UpdateProductStatus(product, req.Status); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "状态更新失败"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"message": "状态更新成功"})
+}

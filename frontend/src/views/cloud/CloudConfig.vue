@@ -1,0 +1,509 @@
+﻿<script setup lang="ts">
+import { ref, computed, watch, onMounted } from 'vue';
+import { Card, CardContent } from '@/components/ui/card';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Label } from '@/components/ui/label';
+import { Input } from '@/components/ui/input';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Textarea } from '@/components/ui/textarea';
+import {
+    Sliders, Plus, Edit, Trash2, Save, Copy, RefreshCw,
+    Lightbulb, HelpCircle, ChevronLeft, ChevronRight, FileJson
+} from 'lucide-vue-next';
+import { cn } from '@/lib/utils';
+import { dialogInputClass, dialogSelectTriggerClass, dialogTextareaClass } from '@/lib/dialogFormStyles';
+import { useToast } from '@/composables/useToast';
+import { useAppStore } from '@/stores/app';
+import { formatDateTime } from '@/utils/formatters';
+import ModuleDisabledState from '@/components/ModuleDisabledState.vue';
+import ListSearchToolbar from '@/components/ListSearchToolbar.vue';
+import ListLoadingState from '@/components/ListLoadingState.vue';
+import ListEmptyState from '@/components/ListEmptyState.vue';
+import ListErrorState from '@/components/ListErrorState.vue';
+import StaleDataAlert from '@/components/StaleDataAlert.vue';
+import { useModuleGate } from '@/composables/useModuleGate';
+import api from '@/lib/axios';
+import { getErrorMessage } from '@/utils/errors';
+
+const toast = useToast();
+const appStore = useAppStore();
+
+const { moduleDisabled, moduleLoading, checkModuleStatus, goToAppConfig } = useModuleGate({
+    disabledWhen: app => !app.cloud_enabled,
+    configTab: 'trial'
+});
+
+interface ConfigItem {
+    id: string;
+    key: string;
+    value: string;
+    type: 'string' | 'number' | 'boolean' | 'json';
+    status: 'active' | 'inactive';
+    description: string;
+    updated_at: string;
+    version: number;
+}
+
+type ConfigStatus = ConfigItem['status'];
+type ConfigStatusFilter = 'all' | ConfigStatus;
+
+interface CloudConfigParams {
+    page_size: number;
+    app_id?: string;
+    status?: ConfigStatus;
+    keyword?: string;
+}
+
+interface RawConfigItem {
+    id?: string | number;
+    key?: string;
+    value?: string;
+    type?: ConfigItem['type'];
+    status?: ConfigStatus;
+    description?: string;
+    updated_at?: string;
+    version?: number;
+}
+
+interface CloudConfigResponse {
+    items?: RawConfigItem[];
+}
+
+// 数据状态
+const configs = ref<ConfigItem[]>([]);
+const loading = ref(false);
+const loadError = ref('');
+const isRefreshing = ref(false);
+const searchQuery = ref('');
+const statusFilter = ref<ConfigStatusFilter>('all');
+
+// 加载配置
+const loadConfigs = async (refresh = false) => {
+    if (!appStore.currentAppId) {
+        configs.value = [];
+        loadError.value = '';
+        loading.value = false;
+        isRefreshing.value = false;
+        return false;
+    }
+
+    const hadCachedItems = configs.value.length > 0;
+    if (refresh && hadCachedItems) {
+        isRefreshing.value = true;
+    } else {
+        loading.value = true;
+    }
+    loadError.value = '';
+    try {
+        const params: CloudConfigParams = { page_size: 500 };
+        if (appStore.currentAppId) params.app_id = appStore.currentAppId;
+        if (statusFilter.value !== 'all') params.status = statusFilter.value;
+        if (searchQuery.value.trim()) params.keyword = searchQuery.value.trim();
+
+        const res = await api.get<CloudConfigResponse>('cloud/configs', { params });
+        configs.value = (res.data.items || []).map((c) => ({
+            id: String(c.id ?? ''),
+            key: c.key || '',
+            value: c.value || '',
+            type: c.type || 'string',
+            status: c.status === 'inactive' ? 'inactive' : 'active',
+            description: c.description || '',
+            updated_at: c.updated_at || '',
+            version: c.version ?? 1
+        }));
+        return true;
+    } catch (err: unknown) {
+        loadError.value = getErrorMessage(err, '加载配置失败，请稍后重试');
+        toast.error(loadError.value);
+        return false;
+    } finally {
+        loading.value = false;
+        isRefreshing.value = false;
+    }
+};
+
+const refreshConfigs = async () => {
+    const loaded = await loadConfigs(true);
+    if (loaded) {
+        toast.success('云配置已刷新');
+    }
+};
+
+const editDialogOpen = ref(false);
+const isNewConfig = ref(false);
+const editingConfig = ref<Partial<ConfigItem>>({});
+
+type ConfigType = 'string' | 'number' | 'boolean' | 'json';
+
+const typeConfig: Record<ConfigType, { label: string; color: string; bg: string }> = {
+    string: { label: '字符串', color: 'text-blue-500', bg: 'bg-blue-500/10' },
+    number: { label: '数字', color: 'text-green-500', bg: 'bg-green-500/10' },
+    boolean: { label: '布尔', color: 'text-purple-500', bg: 'bg-purple-500/10' },
+    json: { label: 'JSON', color: 'text-amber-500', bg: 'bg-amber-500/10' }
+};
+
+const statusConfig: Record<'active' | 'inactive', { label: string; color: string; bg: string }> = {
+    active: { label: '启用', color: 'text-green-500', bg: 'bg-green-500/10' },
+    inactive: { label: '停用', color: 'text-muted-foreground', bg: 'bg-muted' }
+};
+
+const filteredConfigs = computed(() => {
+    const keyword = searchQuery.value.trim().toLowerCase();
+
+    return configs.value.filter((config) => {
+        const matchesStatus = statusFilter.value === 'all' || config.status === statusFilter.value;
+        if (!matchesStatus) {
+            return false;
+        }
+
+        if (!keyword) {
+            return true;
+        }
+
+        return [config.key, config.value, config.description].some(field =>
+            field.toLowerCase().includes(keyword)
+        );
+    });
+});
+
+const openEditDialog = (config?: ConfigItem) => {
+    if (config) {
+        editingConfig.value = { ...config };
+        isNewConfig.value = false;
+    } else {
+        editingConfig.value = {
+            key: '',
+            value: '',
+            type: 'string',
+            description: '',
+            status: 'active'
+        };
+        isNewConfig.value = true;
+    }
+    editDialogOpen.value = true;
+};
+
+const saveConfig = async () => {
+    if (!editingConfig.value.key) {
+        toast.warning('请输入配置键名');
+        return;
+    }
+    try {
+        if (isNewConfig.value) {
+            await api.post('cloud/configs', {
+                app_id: appStore.currentAppId,
+                key: editingConfig.value.key,
+                value: editingConfig.value.value,
+                type: editingConfig.value.type || 'string',
+                description: editingConfig.value.description,
+                status: editingConfig.value.status || 'active'
+            });
+            toast.success('配置已创建');
+        } else {
+            await api.put(`/cloud/configs/${editingConfig.value.id}`, {
+                key: editingConfig.value.key,
+                value: editingConfig.value.value,
+                type: editingConfig.value.type || 'string',
+                description: editingConfig.value.description,
+                status: editingConfig.value.status || 'active'
+            });
+            toast.success('配置已更新');
+        }
+        editDialogOpen.value = false;
+        loadConfigs();
+    } catch (err: unknown) {
+        toast.error(getErrorMessage(err, '保存失败'));
+    }
+};
+
+const deleteConfig = async (config: ConfigItem) => {
+    try {
+        await api.delete(`/cloud/configs/${config.id}`);
+        toast.deleted('配置已删除');
+        loadConfigs();
+    } catch (err: unknown) {
+        toast.error(getErrorMessage(err, '删除失败'));
+    }
+};
+
+const copyKey = (key: string) => {
+    navigator.clipboard.writeText(key);
+    toast.success('已复制配置键');
+};
+
+const formatValue = (config: ConfigItem) => {
+    if (config.type === 'boolean') return config.value === 'true' ? '是' : '否';
+    if (config.type === 'json') {
+        try {
+            const formatted = JSON.stringify(JSON.parse(config.value));
+            return formatted.length > 30 ? `${formatted.slice(0, 30)}...` : formatted;
+        } catch {
+            return config.value;
+        }
+    }
+    return config.value.length > 30 ? config.value.slice(0, 30) + '...' : config.value;
+};
+
+// 帮助信息
+const infoDialog = ref<{ open: boolean; title: string; content: string[]; paged: boolean; currentIndex: number }>({
+    open: false, title: '', content: [], paged: false, currentIndex: 0
+});
+
+const showHelp = () => {
+    infoDialog.value = {
+        open: true,
+        title: '动态配置说明',
+        content: [
+            '【配置类型】\n• 字符串：普通文本配置\n• 数字：数值类型配置\n• 布尔：开关类型配置\n• JSON：复杂结构配置',
+            '【加密配置】\n敏感信息如API密钥建议设为加密，加密后仅显示掩码，但程序可正常读取。',
+            '【版本控制】\n每次修改配置会自动增加版本号，客户端可根据版本号判断是否需要更新本地缓存。',
+            '【配置分组】\n合理分组便于管理，支持按分组筛选和批量操作。'
+        ],
+        paged: true,
+        currentIndex: 0
+    };
+};
+
+// 监听
+watch(() => appStore.currentAppId, () => {
+    checkModuleStatus();
+    loadConfigs();
+});
+onMounted(() => {
+    checkModuleStatus();
+    loadConfigs();
+});
+</script>
+
+<template>
+    <ModuleDisabledState
+        v-if="moduleLoading || moduleDisabled"
+        :loading="moduleLoading"
+        :disabled="moduleDisabled"
+        title="云功能已禁用"
+        description="当前应用的云功能未启用。如需使用云配置功能，请前往应用配置中开启「云功能」选项。"
+        @configure="goToAppConfig"
+    />
+
+    <!-- 正常内容 -->
+    <div v-else class="flex-1 overflow-y-auto p-4 space-y-4 animate-in fade-in duration-300">
+
+        <!-- Teleport 按钮和帮助到 Tabs 右侧 -->
+        <Teleport to="#page-header-actions">
+            <div class="flex items-center gap-2">
+                <Button size="sm" variant="outline" class="h-8 text-xs" :disabled="isRefreshing || !appStore.currentAppId" @click="refreshConfigs">
+                    <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': isRefreshing }" /> 刷新
+                </Button>
+                <Button v-if="filteredConfigs.length > 0" size="sm" class="h-8 text-xs" @click="openEditDialog()">
+                    <Plus class="w-3.5 h-3.5 mr-1.5" /> 添加配置
+                </Button>
+                <Lightbulb @click="showHelp" class="w-4 h-4 text-amber-400/60 hover:text-amber-400 cursor-pointer transition-colors" />
+            </div>
+        </Teleport>
+
+        <!-- 搜索和筛选 -->
+        <ListSearchToolbar
+            v-model="searchQuery"
+            search-id="config-search"
+            search-label="搜索配置"
+            search-placeholder="搜索配置键名或描述..."
+            :disabled="!appStore.currentAppId"
+        >
+            <template #filters>
+                <button @click="statusFilter = 'all'"
+                    :class="cn('px-3 py-1 text-xs font-medium rounded transition-colors', statusFilter === 'all' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')">
+                    全部
+                </button>
+                <button @click="statusFilter = 'active'"
+                    :class="cn('px-3 py-1 text-xs font-medium rounded transition-colors', statusFilter === 'active' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')">
+                    启用
+                </button>
+                <button @click="statusFilter = 'inactive'"
+                    :class="cn('px-3 py-1 text-xs font-medium rounded transition-colors', statusFilter === 'inactive' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')">
+                    停用
+                </button>
+            </template>
+        </ListSearchToolbar>
+
+        <ListLoadingState v-if="loading" />
+
+        <ListEmptyState v-else-if="!appStore.currentAppId" :icon="FileJson" message="暂无配置项，请先创建应用" compact>
+            <Button @click="openEditDialog()" disabled>
+                <Plus class="w-4 h-4 mr-2" /> 添加配置
+            </Button>
+        </ListEmptyState>
+
+        <ListErrorState
+            v-else-if="loadError && filteredConfigs.length === 0"
+            title="云配置暂时不可用"
+            :message="loadError"
+            @retry="loadConfigs"
+        />
+
+        <!-- 配置列表 -->
+        <div v-else-if="filteredConfigs.length > 0" class="space-y-4">
+        <StaleDataAlert
+            v-if="loadError"
+            title="当前显示的是上次成功加载的云配置"
+            :message="loadError"
+            @retry="refreshConfigs"
+        />
+        <Card class="shadow-none border-muted">
+            <CardContent class="p-0">
+                <div class="divide-y">
+                    <div v-for="config in filteredConfigs" :key="config.id"
+                        class="flex items-center justify-between p-4 hover:bg-muted/30 hover:scale-[1.002] transition-all duration-200 group">
+                        <div class="flex items-center space-x-4 flex-1 min-w-0">
+                            <div class="flex items-center space-x-2 min-w-[200px]">
+                                <code class="text-sm font-mono font-medium">{{ config.key }}</code>
+                                <Button variant="ghost" size="icon" tooltip="复制键名" class="h-6 w-6 opacity-0 group-hover:opacity-100" @click="copyKey(config.key)">
+                                    <Copy class="w-3 h-3" />
+                                </Button>
+                            </div>
+                            <Badge :class="cn('text-[10px] h-5', typeConfig[config.type]?.bg || 'bg-muted', typeConfig[config.type]?.color || 'text-muted-foreground')">
+                                {{ typeConfig[config.type]?.label || config.type }}
+                            </Badge>
+                            <Badge :class="cn('text-[10px] h-5', statusConfig[config.status].bg, statusConfig[config.status].color)">
+                                {{ statusConfig[config.status].label }}
+                            </Badge>
+                            <span class="text-sm text-muted-foreground truncate flex-1">{{ config.description }}</span>
+                        </div>
+                        <div class="flex items-center space-x-4">
+                            <div class="text-right min-w-[120px]">
+                                <p class="text-sm font-medium">{{ formatValue(config) }}</p>
+                                <p class="text-[10px] text-muted-foreground">v{{ config.version }} · {{ formatDateTime(config.updated_at) }}</p>
+                            </div>
+                            <div class="flex items-center space-x-1">
+                                <Button variant="ghost" size="icon" tooltip="编辑配置" class="h-8 w-8" @click="openEditDialog(config)">
+                                    <Edit class="w-4 h-4" />
+                                </Button>
+                                <Button variant="ghost" size="icon" tooltip="删除配置" class="h-8 w-8 text-destructive" @click="deleteConfig(config)">
+                                    <Trash2 class="w-4 h-4" />
+                                </Button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </CardContent>
+        </Card>
+        </div>
+
+        <!-- 空状态 -->
+        <ListEmptyState v-else :icon="FileJson" message="暂无配置项" compact>
+            <Button @click="openEditDialog()">
+                <Plus class="w-4 h-4 mr-2" /> 添加配置
+            </Button>
+        </ListEmptyState>
+    </div>
+
+    <!-- 编辑配置弹窗 -->
+    <Dialog :open="editDialogOpen" @update:open="v => editDialogOpen = v">
+        <DialogContent class="max-w-[620px]">
+            <DialogHeader>
+                <DialogTitle class="flex items-center">
+                    <Sliders class="w-5 h-5 mr-2 text-primary" />
+                    {{ isNewConfig ? '添加配置' : '编辑配置' }}
+                </DialogTitle>
+                <DialogDescription>设置配置键名、数据类型和值</DialogDescription>
+            </DialogHeader>
+            <div class="max-h-[72vh] space-y-3 overflow-y-auto pr-1">
+                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
+                    <div class="space-y-3">
+                        <div class="space-y-1.5">
+                            <Label class="block text-xs font-bold opacity-70 uppercase">配置键名</Label>
+                            <Input v-model="editingConfig.key" :class="['h-9 w-full min-w-0 rounded-md font-mono', dialogInputClass]" placeholder="如: app_name" :disabled="!isNewConfig" />
+                        </div>
+                        <div class="grid gap-2 sm:grid-cols-2">
+                            <div class="space-y-1.5">
+                                <Label class="block text-xs font-bold opacity-70 uppercase">数据类型</Label>
+                                <Select v-model="editingConfig.type">
+                                    <SelectTrigger :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]"><SelectValue /></SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem value="string">字符串</SelectItem>
+                                        <SelectItem value="number">数字</SelectItem>
+                                        <SelectItem value="boolean">布尔</SelectItem>
+                                        <SelectItem value="json">JSON</SelectItem>
+                                    </SelectContent>
+                                </Select>
+                            </div>
+                            <div class="space-y-1.5">
+                                <Label class="block text-xs font-bold opacity-70 uppercase">配置状态</Label>
+                                <Select v-model="editingConfig.status">
+                                    <SelectTrigger :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]"><SelectValue /></SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem value="active">启用</SelectItem>
+                                        <SelectItem value="inactive">停用</SelectItem>
+                                    </SelectContent>
+                                </Select>
+                            </div>
+                        </div>
+                    </div>
+                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary">
+                        基础设置
+                    </span>
+                </div>
+
+                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
+                    <div class="space-y-3">
+                        <div class="space-y-1.5">
+                            <Label class="block text-xs font-bold opacity-70 uppercase">配置值</Label>
+                            <Textarea v-if="editingConfig.type === 'json'" v-model="editingConfig.value" rows="4" :class="['w-full min-w-0 rounded-md font-mono text-sm', dialogTextareaClass]" placeholder='{"key": "value"}' />
+                            <Input v-else-if="editingConfig.type === 'boolean'" v-model="editingConfig.value" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" placeholder="true 或 false" />
+                            <Input v-else v-model="editingConfig.value" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" :type="editingConfig.type === 'number' ? 'number' : 'text'" />
+                        </div>
+                        <div class="space-y-1.5">
+                            <Label class="block text-xs font-bold opacity-70 uppercase">描述说明</Label>
+                            <Input v-model="editingConfig.description" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" placeholder="配置项用途说明..." />
+                        </div>
+                    </div>
+                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-cyan-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-cyan-600 dark:text-cyan-400">
+                        配置内容
+                    </span>
+                </div>
+            </div>
+            <DialogFooter>
+                <Button variant="outline" @click="editDialogOpen = false">取消</Button>
+                <Button @click="saveConfig">
+                    <Save class="w-4 h-4 mr-1.5" /> 保存
+                </Button>
+            </DialogFooter>
+        </DialogContent>
+    </Dialog>
+
+    <!-- 帮助弹窗 -->
+    <Dialog :open="infoDialog.open" @update:open="v => infoDialog.open = v">
+        <DialogContent class="max-w-[620px]">
+            <DialogHeader>
+                <DialogTitle class="flex items-center">
+                    <HelpCircle class="w-5 h-5 mr-2 text-primary" />
+                    {{ infoDialog.title }}
+                    <span v-if="infoDialog.paged" class="ml-2 text-xs text-muted-foreground font-normal">
+                        ({{ infoDialog.currentIndex + 1 }}/{{ infoDialog.content.length }})
+                    </span>
+                </DialogTitle>
+                <DialogDescription class="sr-only">查看动态配置功能说明</DialogDescription>
+            </DialogHeader>
+            <div class="space-y-4 text-sm text-muted-foreground">
+                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
+                    <p class="min-h-[80px] whitespace-pre-line leading-relaxed">
+                        {{ infoDialog.content[infoDialog.currentIndex] }}
+                    </p>
+                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary">
+                        功能说明
+                    </span>
+                </div>
+                <div v-if="infoDialog.paged && infoDialog.content.length > 1" class="flex items-center justify-between border-t pt-4">
+                    <Button v-if="infoDialog.currentIndex > 0" variant="ghost" size="sm" @click="infoDialog.currentIndex--" class="h-8 text-xs">
+                        <ChevronLeft class="w-4 h-4 mr-1" /> 上一条
+                    </Button>
+                    <div v-else></div>
+                    <Button v-if="infoDialog.currentIndex < infoDialog.content.length - 1" variant="ghost" size="sm" @click="infoDialog.currentIndex++" class="h-8 text-xs">
+                        下一条 <ChevronRight class="w-4 h-4 ml-1" />
+                    </Button>
+                </div>
+            </div>
+        </DialogContent>
+    </Dialog>
+</template>

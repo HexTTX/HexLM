@@ -1,0 +1,445 @@
+package services
+
+import (
+	"fmt"
+	"time"
+
+	"hexmlm/database/core"
+	"hexmlm/database/models"
+	"hexmlm/internal/kit"
+
+	"go.uber.org/zap"
+	"gorm.io/gorm"
+)
+
+// OrderService 订单服务
+type OrderService struct {
+	db *gorm.DB
+}
+
+// NewOrderService 创建订单服务实例。允许注入 DB，便于测试；无参时使用默认 DB。
+func NewOrderService(db ...*gorm.DB) *OrderService {
+	selectedDB := selectServiceDB(db...)
+	return &OrderService{db: selectedDB}
+}
+
+// AdminOrderListParams 管理后台订单列表筛选条件。
+type AdminOrderListParams struct {
+	AppIDs        []string
+	Status        string
+	PaymentMethod string
+	Keyword       string
+	StartDate     string
+	EndDate       string
+	Page          int
+	PageSize      int
+}
+
+// AdminOrderStats 管理后台订单统计。
+type AdminOrderStats struct {
+	Total       int64   `json:"total"`
+	Pending     int64   `json:"pending"`
+	Paid        int64   `json:"paid"`
+	Completed   int64   `json:"completed"`
+	Refunded    int64   `json:"refunded"`
+	Cancelled   int64   `json:"cancelled"`
+	TotalAmount float64 `json:"total_amount"`
+	TodayAmount float64 `json:"today_amount"`
+	TodayCount  int64   `json:"today_count"`
+}
+
+// StatusTransitionResult 状态转换结果
+type StatusTransitionResult struct {
+	Valid   bool
+	Message string
+}
+
+// ValidOrderTransitions 定义合法的订单状态转换
+var validOrderTransitions = map[string][]string{
+	models.OrderStatusPending:      {models.OrderStatusPaid, models.OrderStatusCancelled},
+	models.OrderStatusPaid:         {models.OrderStatusRecharging, models.OrderStatusDelivered, models.OrderStatusRefunding, models.OrderStatusCancelled},
+	models.OrderStatusRecharging:   {models.OrderStatusDelivered, models.OrderStatusCompleted, models.OrderStatusRefunding}, // 充值完成或失败
+	models.OrderStatusDelivered:    {models.OrderStatusCompleted, models.OrderStatusRefunding},
+	models.OrderStatusCompleted:    {}, // 已完成不能变更
+	models.OrderStatusRefunding:    {models.OrderStatusRefunded, models.OrderStatusRefundFailed, models.OrderStatusDelivered},
+	models.OrderStatusRefunded:     {},                            // 已退款不能变更
+	models.OrderStatusRefundFailed: {models.OrderStatusRefunding}, // 退款失败可重试
+	models.OrderStatusCancelled:    {},                            // 已取消不能变更
+}
+
+// ValidateStatusTransition 验证订单状态转换是否合法
+func (s *OrderService) ValidateStatusTransition(currentStatus, newStatus string) *StatusTransitionResult {
+	allowedTransitions, isValid := validOrderTransitions[currentStatus]
+	if !isValid {
+		return &StatusTransitionResult{Valid: false, Message: "当前订单状态无效"}
+	}
+
+	for _, allowed := range allowedTransitions {
+		if allowed == newStatus {
+			return &StatusTransitionResult{Valid: true}
+		}
+	}
+
+	return &StatusTransitionResult{Valid: false, Message: "不允许的状态转换"}
+}
+
+// GetStatusTimestampUpdates 获取状态更新对应的时间戳字段
+func (s *OrderService) GetStatusTimestampUpdates(status string) map[string]interface{} {
+	now := time.Now()
+	updates := make(map[string]interface{})
+
+	switch status {
+	case models.OrderStatusPaid:
+		updates["paid_at"] = now
+	case models.OrderStatusRecharging:
+		// 充值处理中不更新时间戳，但可以记录开始充值时间
+	case models.OrderStatusDelivered:
+		updates["delivered_at"] = now
+	case models.OrderStatusCompleted:
+		updates["completed_at"] = now
+	case models.OrderStatusRefunded:
+		updates["refunded_at"] = now
+	case models.OrderStatusCancelled:
+		updates["cancelled_at"] = now
+	}
+
+	return updates
+}
+
+// ListOwnedAppIDs 查询管理员名下应用 ID。
+func (s *OrderService) ListOwnedAppIDs(userID string) ([]string, error) {
+	var appIDs []string
+	err := s.db.Model(&models.App{}).Where("user_id = ?", userID).Pluck("app_id", &appIDs).Error
+	return appIDs, err
+}
+
+// ListOrders 查询管理后台订单列表。
+func (s *OrderService) ListOrders(params AdminOrderListParams) ([]models.Order, int64, error) {
+	if len(params.AppIDs) == 0 {
+		return []models.Order{}, 0, nil
+	}
+	if params.Page < 1 {
+		params.Page = 1
+	}
+	if params.PageSize < 1 || params.PageSize > 100 {
+		params.PageSize = 20
+	}
+
+	query := s.db.Model(&models.Order{}).Where("app_id IN ?", params.AppIDs)
+	query = s.applyAdminOrderFilters(query, params)
+
+	var total int64
+	if err := query.Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+
+	var orders []models.Order
+	if err := query.Order("created_at DESC").
+		Offset((params.Page - 1) * params.PageSize).
+		Limit(params.PageSize).
+		Find(&orders).Error; err != nil {
+		return nil, 0, err
+	}
+
+	return orders, total, nil
+}
+
+// GetOrderStats 统计管理后台订单状态和收入。
+func (s *OrderService) GetOrderStats(appIDs []string, today time.Time) (AdminOrderStats, error) {
+	var stats AdminOrderStats
+	if len(appIDs) == 0 {
+		return stats, nil
+	}
+
+	if err := s.db.Model(&models.Order{}).Where("app_id IN ?", appIDs).Count(&stats.Total).Error; err != nil {
+		return stats, err
+	}
+	if err := s.db.Model(&models.Order{}).Where("app_id IN ? AND status = ?", appIDs, models.OrderStatusPending).Count(&stats.Pending).Error; err != nil {
+		return stats, err
+	}
+	if err := s.db.Model(&models.Order{}).Where("app_id IN ? AND status = ?", appIDs, models.OrderStatusPaid).Count(&stats.Paid).Error; err != nil {
+		return stats, err
+	}
+	if err := s.db.Model(&models.Order{}).Where("app_id IN ? AND status = ?", appIDs, models.OrderStatusCompleted).Count(&stats.Completed).Error; err != nil {
+		return stats, err
+	}
+	if err := s.db.Model(&models.Order{}).Where("app_id IN ? AND status = ?", appIDs, models.OrderStatusRefunded).Count(&stats.Refunded).Error; err != nil {
+		return stats, err
+	}
+	if err := s.db.Model(&models.Order{}).Where("app_id IN ? AND status = ?", appIDs, models.OrderStatusCancelled).Count(&stats.Cancelled).Error; err != nil {
+		return stats, err
+	}
+	if err := s.db.Model(&models.Order{}).
+		Where("app_id IN ? AND status = ?", appIDs, models.OrderStatusCompleted).
+		Select("COALESCE(SUM(total_amount), 0)").
+		Scan(&stats.TotalAmount).Error; err != nil {
+		return stats, err
+	}
+	if err := s.db.Model(&models.Order{}).
+		Where("app_id IN ? AND status = ? AND created_at >= ?", appIDs, models.OrderStatusCompleted, today).
+		Count(&stats.TodayCount).Error; err != nil {
+		return stats, err
+	}
+	if err := s.db.Model(&models.Order{}).
+		Where("app_id IN ? AND status = ? AND created_at >= ?", appIDs, models.OrderStatusCompleted, today).
+		Select("COALESCE(SUM(total_amount), 0)").
+		Scan(&stats.TodayAmount).Error; err != nil {
+		return stats, err
+	}
+
+	return stats, nil
+}
+
+// StartRecharging 开始充值处理（防止并发充值）
+// 使用 CAS 更新确保只有一个请求能成功
+func (s *OrderService) StartRecharging(orderID string) (bool, error) {
+	result := s.db.Model(&models.Order{}).
+		Where("order_id = ? AND status = ?", orderID, models.OrderStatusPaid).
+		Update("status", models.OrderStatusRecharging)
+
+	if result.Error != nil {
+		return false, result.Error
+	}
+
+	return result.RowsAffected > 0, nil
+}
+
+// FinishRecharging 完成充值处理
+func (s *OrderService) FinishRecharging(orderID string, success bool) error {
+	var newStatus string
+	if success {
+		newStatus = models.OrderStatusDelivered
+	} else {
+		newStatus = models.OrderStatusPaid // 充值失败，回退到已支付状态
+	}
+
+	return s.db.Model(&models.Order{}).
+		Where("order_id = ? AND status = ?", orderID, models.OrderStatusRecharging).
+		Update("status", newStatus).Error
+}
+
+// DeliverOrder 发货订单
+// 如果订单关联用户，为用户充值余额
+func (s *OrderService) DeliverOrder(order *models.Order) error {
+	// 更新订单状态
+	now := time.Now()
+	if err := s.db.Model(order).Updates(map[string]interface{}{
+		"status":       models.OrderStatusDelivered,
+		"delivered_at": now,
+	}).Error; err != nil {
+		kit.Logger.Error("订单发货失败",
+			zap.String("order_no", order.OrderID),
+			zap.String("app_id", order.AppID),
+			zap.Error(err))
+		return err
+	}
+
+	// 如果订单关联了用户，为用户充值
+	if order.UserID != "" {
+		s.rechargeUserFromOrder(order)
+	}
+
+	// 清除订单统计缓存
+	core.CacheDelete(fmt.Sprintf("order_stats:%s", order.AppID))
+
+	kit.Logger.Info("订单发货成功",
+		zap.String("order_no", order.OrderID),
+		zap.String("app_id", order.AppID),
+		zap.String("username", order.Username),
+		zap.Int("time_value", order.TimeValue),
+		zap.Int("points_value", order.PointsValue))
+
+	return nil
+}
+
+// rechargeUserFromOrder 为用户充值订单对应的余额
+func (s *OrderService) rechargeUserFromOrder(order *models.Order) {
+	if err := s.RechargeUserFromOrder(order, "订单充值"); err != nil {
+		kit.Logger.Warn("订单发货：关联用户不存在",
+			zap.String("order_no", order.OrderID),
+			zap.String("user_id", order.UserID))
+		return
+	}
+
+	kit.Logger.Info("订单发货：用户余额已充值",
+		zap.String("order_no", order.OrderID),
+		zap.String("user_id", order.UserID),
+		zap.String("username", order.Username),
+		zap.Int("time_value", order.TimeValue),
+		zap.Int("points_value", order.PointsValue))
+}
+
+// RechargeUserFromOrder 为用户充值订单对应的余额并写入余额日志。
+func (s *OrderService) RechargeUserFromOrder(order *models.Order, remark string) error {
+	if remark == "" {
+		remark = "订单充值"
+	}
+
+	return s.db.Transaction(func(tx *gorm.DB) error {
+		var user models.LicenseUser
+		if err := tx.Where("user_id = ?", order.UserID).First(&user).Error; err != nil {
+			return err
+		}
+
+		beforeTime := user.BalanceTime
+		beforePoints := user.BalancePoints
+		afterTime := beforeTime + order.TimeValue
+		afterPoints := beforePoints + order.PointsValue
+		updates := map[string]interface{}{
+			"balance_time":   afterTime,
+			"balance_points": afterPoints,
+		}
+		if err := tx.Model(&user).Updates(updates).Error; err != nil {
+			return err
+		}
+
+		balanceLog := models.BalanceLog{
+			UserID:        user.UserID,
+			AppID:         order.AppID,
+			LicenseUserID: user.UserID,
+			Username:      user.Username,
+			Type:          models.BalanceLogTypeRecharge,
+			TimeChange:    order.TimeValue,
+			PointsChange:  order.PointsValue,
+			BeforeTime:    beforeTime,
+			BeforePoints:  beforePoints,
+			AfterTime:     afterTime,
+			AfterPoints:   afterPoints,
+			RelatedType:   "order",
+			RelatedID:     order.OrderID,
+			Remark:        remark,
+		}
+		return tx.Create(&balanceLog).Error
+	})
+}
+
+// UpdateOrderStatus 更新订单状态
+func (s *OrderService) UpdateOrderStatus(order *models.Order, newStatus, adminRemark string) error {
+	updates := map[string]interface{}{
+		"status": newStatus,
+	}
+	if adminRemark != "" {
+		updates["admin_remark"] = adminRemark
+	}
+
+	// 添加时间戳
+	timestampUpdates := s.GetStatusTimestampUpdates(newStatus)
+	for k, v := range timestampUpdates {
+		updates[k] = v
+	}
+
+	if err := s.db.Model(order).Updates(updates).Error; err != nil {
+		kit.Logger.Error("更新订单状态失败",
+			zap.String("order_no", order.OrderID),
+			zap.String("old_status", order.Status),
+			zap.String("new_status", newStatus),
+			zap.Error(err))
+		return err
+	}
+
+	kit.Logger.Info("更新订单状态成功",
+		zap.String("order_no", order.OrderID),
+		zap.String("old_status", order.Status),
+		zap.String("new_status", newStatus))
+
+	// 清除订单统计缓存
+	core.CacheDelete(fmt.Sprintf("order_stats:%s", order.AppID))
+
+	return nil
+}
+
+// GetOrderByID 根据ID获取订单
+func (s *OrderService) GetOrderByID(orderID string) (*models.Order, error) {
+	var order models.Order
+	if err := s.db.Where("order_id = ?", orderID).First(&order).Error; err != nil {
+		return nil, err
+	}
+	return &order, nil
+}
+
+// FindProduct 按商品 ID 查询商品。
+func (s *OrderService) FindProduct(productID string) (*models.Product, error) {
+	var product models.Product
+	if err := s.db.Where("product_id = ?", productID).First(&product).Error; err != nil {
+		return nil, err
+	}
+	return &product, nil
+}
+
+// FindLicenseUser 按授权用户 ID 查询用户。
+func (s *OrderService) FindLicenseUser(userID string) (*models.LicenseUser, error) {
+	var user models.LicenseUser
+	if err := s.db.Where("user_id = ?", userID).First(&user).Error; err != nil {
+		return nil, err
+	}
+	return &user, nil
+}
+
+// CreateOrder 创建订单。
+func (s *OrderService) CreateOrder(order *models.Order) error {
+	return s.db.Create(order).Error
+}
+
+// FindApp 按应用 ID 查询应用。
+func (s *OrderService) FindApp(appID string) (*models.App, error) {
+	var app models.App
+	if err := s.db.Where("app_id = ?", appID).First(&app).Error; err != nil {
+		return nil, err
+	}
+	return &app, nil
+}
+
+// UpdateOrder 更新订单字段。
+func (s *OrderService) UpdateOrder(order *models.Order, updates map[string]interface{}) error {
+	return s.db.Model(order).Updates(updates).Error
+}
+
+// UpdateOrderRemark 更新订单管理备注。
+func (s *OrderService) UpdateOrderRemark(order *models.Order, remark string) error {
+	return s.db.Model(order).Update("admin_remark", remark).Error
+}
+
+// DeleteOrder 删除订单。
+func (s *OrderService) DeleteOrder(order *models.Order) error {
+	return s.db.Delete(order).Error
+}
+
+// CanDeliver 检查订单是否可以发货
+func (s *OrderService) CanDeliver(order *models.Order) (bool, string) {
+	if order.Status != models.OrderStatusPaid {
+		return false, "只能发货已支付的订单"
+	}
+	return true, ""
+}
+
+// ClearOrderStatsCache 清除订单统计缓存
+func (s *OrderService) ClearOrderStatsCache(appID string) {
+	core.CacheDelete(fmt.Sprintf("order_stats:%s", appID))
+}
+
+func (s *OrderService) applyAdminOrderFilters(query *gorm.DB, params AdminOrderListParams) *gorm.DB {
+	if params.Status != "" && params.Status != "all" {
+		query = query.Where("status = ?", params.Status)
+	}
+	if params.PaymentMethod != "" && params.PaymentMethod != "all" {
+		query = query.Where("payment_method = ?", params.PaymentMethod)
+	}
+	if params.Keyword != "" {
+		keyword := kit.SanitizeSearchKeyword(params.Keyword)
+		if keyword != "" {
+			query = query.Where("order_no LIKE ? OR username LIKE ?", "%"+keyword+"%", "%"+keyword+"%")
+		}
+	}
+	if params.StartDate != "" {
+		if t, err := time.Parse("2006-01-02", params.StartDate); err == nil {
+			query = query.Where("created_at >= ?", t)
+		}
+	}
+	if params.EndDate != "" {
+		if t, err := time.Parse("2006-01-02", params.EndDate); err == nil {
+			t = t.Add(24*time.Hour - time.Second)
+			query = query.Where("created_at <= ?", t)
+		}
+	}
+	return query
+}

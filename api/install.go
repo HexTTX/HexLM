@@ -1,0 +1,179 @@
+package api
+
+import (
+	"hexmlm/config"
+	"hexmlm/database/core"
+	"hexmlm/internal/kit"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/gin-gonic/gin"
+	"go.uber.org/zap"
+)
+
+type InstallStatusResponse struct {
+	Installed bool   `json:"installed"`
+	Reason    string `json:"reason"`
+}
+
+type InstallRequest struct {
+	DatabaseType  string `json:"database_type" binding:"required,oneof=sqlite mysql"`
+	SQLitePath    string `json:"sqlite_path"`
+	MySQLHost     string `json:"mysql_host"`
+	MySQLPort     int    `json:"mysql_port"`
+	MySQLUser     string `json:"mysql_user"`
+	MySQLPass     string `json:"mysql_pass"`
+	MySQLDB       string `json:"mysql_db"`
+	AdminUsername string `json:"admin_username" binding:"required"`
+	AdminPassword string `json:"admin_password" binding:"required"`
+	AdminEmail    string `json:"admin_email"`
+	// 服务器配置
+	ServerPort int `json:"server_port"`
+	// Redis 配置
+	RedisEnabled  bool   `json:"redis_enabled"`
+	RedisAddr     string `json:"redis_addr"`
+	RedisPassword string `json:"redis_password"`
+	RedisDB       int    `json:"redis_db"`
+}
+
+func GetInstallStatus(c *gin.Context) {
+	installed, reason := core.DetectInstallStatus()
+	core.SetRuntimeInstalled(installed)
+	c.JSON(http.StatusOK, InstallStatusResponse{Installed: installed, Reason: reason})
+}
+
+func SubmitInstall(c *gin.Context) {
+	// 安全检查：如果系统已安装，拒绝重复安装
+	if core.IsRuntimeInstalled() {
+		c.JSON(http.StatusForbidden, gin.H{"error": "系统已完成安装，禁止重复安装"})
+		return
+	}
+
+	// 双重检查：即使内存状态未同步，也检查实际安装状态
+	installed, _ := core.DetectInstallStatus()
+	if installed {
+		core.SetRuntimeInstalled(true)
+		c.JSON(http.StatusForbidden, gin.H{"error": "系统已完成安装，禁止重复安装"})
+		return
+	}
+
+	var req InstallRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "请检查安装参数是否正确"})
+		return
+	}
+
+	cfg := config.DefaultConfig()
+	cfg.Database.Type = req.DatabaseType
+	cfg.Admin.Username = strings.TrimSpace(req.AdminUsername)
+	cfg.Admin.Password = req.AdminPassword
+	cfg.Admin.Email = strings.TrimSpace(req.AdminEmail)
+	cfg.JWT.Secret = config.GenerateInstallJWTSecret()
+	cfg.JWT.Version = 1
+
+	if cfg.Admin.Username == "" || cfg.Admin.Password == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "管理员账号和密码不能为空"})
+		return
+	}
+
+	if req.DatabaseType == "sqlite" {
+		path := strings.TrimSpace(req.SQLitePath)
+		if path == "" {
+			path = "data/hexlm.db"
+		}
+		cfg.Database.Path = path
+		cfg.Database.Host = ""
+		cfg.Database.Port = 0
+		cfg.Database.Username = ""
+		cfg.Database.Password = ""
+		cfg.Database.Name = ""
+
+		resolvedPath := config.ResolvePath(path)
+		if dir := filepath.Dir(resolvedPath); dir != "." && dir != "" {
+			if err := os.MkdirAll(dir, 0755); err != nil {
+				c.JSON(http.StatusInternalServerError, gin.H{"error": "创建数据库目录失败"})
+				return
+			}
+		}
+	} else {
+		cfg.Database.Host = strings.TrimSpace(req.MySQLHost)
+		cfg.Database.Port = req.MySQLPort
+		cfg.Database.Username = strings.TrimSpace(req.MySQLUser)
+		cfg.Database.Password = req.MySQLPass
+		cfg.Database.Name = strings.TrimSpace(req.MySQLDB)
+		cfg.Database.Path = ""
+		if cfg.Database.Host == "" || cfg.Database.Username == "" || cfg.Database.Name == "" {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "MySQL 连接信息不完整"})
+			return
+		}
+		if cfg.Database.Port == 0 {
+			cfg.Database.Port = 3306
+		}
+	}
+
+	// 服务器端口配置
+	if req.ServerPort > 0 && req.ServerPort <= 65535 {
+		cfg.Server.Port = req.ServerPort
+	}
+
+	// Redis 配置
+	if req.RedisEnabled {
+		cfg.Redis.Enabled = true
+		if req.RedisAddr != "" {
+			cfg.Redis.Addr = strings.TrimSpace(req.RedisAddr)
+		}
+		if req.RedisPassword != "" {
+			cfg.Redis.Password = req.RedisPassword
+		}
+		if req.RedisDB >= 0 {
+			cfg.Redis.DB = req.RedisDB
+		}
+	}
+
+	config.ConfigData = cfg
+	if err := core.TestDatabaseConnection(cfg.Database); err != nil {
+		kit.Logger.Warn("database connection failed during install", zap.Error(err))
+		c.JSON(http.StatusBadRequest, gin.H{"error": "数据库连接失败，请检查配置"})
+		return
+	}
+
+	// 先初始化 JWT 密钥（内存中），再初始化数据库
+	if err := kit.ValidateSecretKey(); err != nil {
+		kit.Logger.Warn("jwt initialization failed during install", zap.Error(err))
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "系统初始化失败，请重试"})
+		return
+	}
+
+	// 先初始化数据库（创建表、种子用户），成功后再保存配置文件
+	// 这样确保原子性：如果数据库初始化失败，配置文件不会被写入
+	if err := core.InitDatabase(); err != nil {
+		kit.Logger.Warn("database initialization failed during install", zap.Error(err))
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "数据库初始化失败，请重试"})
+		return
+	}
+
+	// 数据库初始化成功，最后才保存配置文件到磁盘
+	configPath := config.GetConfigPath()
+	if configPath == "" {
+		configPath = config.GetDefaultConfigPath()
+	}
+	if err := config.SaveFullConfig(configPath); err != nil {
+		kit.Logger.Error("config file save failed after database init", zap.Error(err))
+		// 配置文件保存失败，但数据库已经初始化，记录错误但不回滚
+		// 用户可以手动检查配置或重新启动服务
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "配置文件保存失败，请检查文件权限"})
+		return
+	}
+
+	// 创建安装锁文件（快速检测安装状态的标记）
+	if err := core.CreateInstallLock(); err != nil {
+		kit.Logger.Warn("failed to create install lock file", zap.Error(err))
+		// 锁文件创建失败不影响安装结果，只是下次启动检测会稍慢
+	}
+
+	installed, _ = core.DetectInstallStatus()
+	core.SetRuntimeInstalled(installed)
+	c.JSON(http.StatusOK, gin.H{"message": "安装完成", "installed": installed})
+}

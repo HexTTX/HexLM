@@ -1,0 +1,228 @@
+package services
+
+import (
+	"errors"
+	"time"
+
+	"hexmlm/database/models"
+	"hexmlm/internal/kit"
+
+	"github.com/google/uuid"
+	"gorm.io/gorm"
+)
+
+var ErrAgentAuditRecordNotFound = errors.New("agent audit record not found")
+
+// AgentAuditFilters 是管理员代理审计列表过滤条件。
+type AgentAuditFilters struct {
+	AppID     string
+	AgentID   string
+	Status    string
+	Keyword   string
+	StartDate *time.Time
+	EndDate   *time.Time
+}
+
+// AgentAuditListResult 是管理员代理审计列表结果。
+type AgentAuditListResult struct {
+	Total int64
+	Items []models.AgentAuditRecord
+}
+
+// AgentAuditStats 是管理员代理审计统计。
+type AgentAuditStats struct {
+	Total   int64
+	Unused  int64
+	Used    int64
+	Expired int64
+}
+
+// AgentAuditExportFilters 是管理员代理审计导出过滤条件。
+type AgentAuditExportFilters struct {
+	AppID   string
+	AgentID string
+	Status  string
+}
+
+// AgentAuditExportLogInput 是管理员代理审计导出日志参数。
+type AgentAuditExportLogInput struct {
+	AppID     string
+	UserID    string
+	Detail    string
+	IP        string
+	UserAgent string
+}
+
+// AgentAuditService 管理管理员侧代理审计 DB 访问。
+type AgentAuditService struct {
+	db *gorm.DB
+}
+
+// NewAgentAuditService 创建管理员代理审计服务实例。允许注入 DB，便于测试；无参时使用默认 DB。
+func NewAgentAuditService(db ...*gorm.DB) *AgentAuditService {
+	selectedDB := selectServiceDB(db...)
+	return &AgentAuditService{db: selectedDB}
+}
+
+// ListRecords 获取审计记录列表。
+func (s *AgentAuditService) ListRecords(userID string, filters AgentAuditFilters, page, pageSize int) (*AgentAuditListResult, error) {
+	query := s.applyFilters(s.baseQuery(userID), filters)
+
+	var total int64
+	if err := query.Count(&total).Error; err != nil {
+		return nil, err
+	}
+
+	var records []models.AgentAuditRecord
+	if err := query.Order("fetch_time DESC").
+		Offset((page - 1) * pageSize).
+		Limit(pageSize).
+		Find(&records).Error; err != nil {
+		return nil, err
+	}
+
+	return &AgentAuditListResult{Total: total, Items: records}, nil
+}
+
+// GetStats 获取审计记录统计。
+func (s *AgentAuditService) GetStats(userID string, filters AgentAuditExportFilters) AgentAuditStats {
+	var stats AgentAuditStats
+	s.auditScopeQuery(userID, filters).Count(&stats.Total)
+	s.auditScopeQuery(userID, filters).Where("status = ?", models.AuditRecordStatusUnused).Count(&stats.Unused)
+	s.auditScopeQuery(userID, filters).Where("status = ?", models.AuditRecordStatusUsed).Count(&stats.Used)
+	s.auditScopeQuery(userID, filters).Where("status = ?", models.AuditRecordStatusExpired).Count(&stats.Expired)
+	return stats
+}
+
+// GetRecord 获取单条审计记录。
+func (s *AgentAuditService) GetRecord(userID, recordID string) (*models.AgentAuditRecord, error) {
+	var record models.AgentAuditRecord
+	if err := s.db.Where("record_id = ? AND user_id = ?", recordID, userID).First(&record).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, ErrAgentAuditRecordNotFound
+		}
+		return nil, err
+	}
+	return &record, nil
+}
+
+// SyncStatuses 从卡密状态同步审计记录状态。
+func (s *AgentAuditService) SyncStatuses(userID string, now time.Time) int {
+	if now.IsZero() {
+		now = time.Now()
+	}
+
+	var records []models.AgentAuditRecord
+	if err := s.db.Where("user_id = ? AND status = ?", userID, models.AuditRecordStatusUnused).Find(&records).Error; err != nil {
+		return 0
+	}
+
+	updatedCount := 0
+	for _, record := range records {
+		updates, ok := s.auditStatusUpdates(record.CardID, now)
+		if !ok {
+			continue
+		}
+		if err := s.db.Model(&record).Updates(updates).Error; err == nil {
+			updatedCount++
+		}
+	}
+	return updatedCount
+}
+
+// ExportRecords 获取导出审计记录。
+func (s *AgentAuditService) ExportRecords(userID string, filters AgentAuditExportFilters) ([]models.AgentAuditRecord, error) {
+	var records []models.AgentAuditRecord
+	if err := s.auditScopeQuery(userID, filters).Order("fetch_time DESC").Find(&records).Error; err != nil {
+		return nil, err
+	}
+	return records, nil
+}
+
+// CreateExportLog 写入导出操作日志。
+func (s *AgentAuditService) CreateExportLog(input AgentAuditExportLogInput) error {
+	return s.db.Create(&models.OperationLog{
+		LogID:     uuid.New().String(),
+		AppID:     input.AppID,
+		UserID:    input.UserID,
+		Module:    "agent_audit",
+		Action:    "export",
+		Detail:    input.Detail,
+		IP:        input.IP,
+		UserAgent: input.UserAgent,
+		Success:   true,
+	}).Error
+}
+
+func (s *AgentAuditService) baseQuery(userID string) *gorm.DB {
+	return s.db.Model(&models.AgentAuditRecord{}).Where("user_id = ?", userID)
+}
+
+func (s *AgentAuditService) applyFilters(query *gorm.DB, filters AgentAuditFilters) *gorm.DB {
+	query = applyAgentAuditScopeFilters(query, AgentAuditExportFilters{
+		AppID:   filters.AppID,
+		AgentID: filters.AgentID,
+		Status:  filters.Status,
+	})
+
+	if filters.Keyword != "" {
+		keyword := kit.SanitizeSearchKeyword(filters.Keyword)
+		if keyword != "" {
+			query = query.Where("card_code LIKE ? OR agent_name LIKE ? OR supply_order LIKE ?",
+				"%"+keyword+"%", "%"+keyword+"%", "%"+keyword+"%")
+		}
+	}
+	if filters.StartDate != nil {
+		query = query.Where("fetch_time >= ?", *filters.StartDate)
+	}
+	if filters.EndDate != nil {
+		query = query.Where("fetch_time <= ?", *filters.EndDate)
+	}
+	return query
+}
+
+func (s *AgentAuditService) auditScopeQuery(userID string, filters AgentAuditExportFilters) *gorm.DB {
+	return applyAgentAuditScopeFilters(s.baseQuery(userID), filters)
+}
+
+func applyAgentAuditScopeFilters(query *gorm.DB, filters AgentAuditExportFilters) *gorm.DB {
+	if filters.AppID != "" {
+		query = query.Where("app_id = ?", filters.AppID)
+	}
+	if filters.AgentID != "" {
+		query = query.Where("agent_id = ?", filters.AgentID)
+	}
+	if filters.Status != "" && filters.Status != "all" {
+		query = query.Where("status = ?", filters.Status)
+	}
+	return query
+}
+
+func (s *AgentAuditService) auditStatusUpdates(cardID string, now time.Time) (map[string]interface{}, bool) {
+	var card models.Card
+	if err := s.db.First(&card, "card_id = ?", cardID).Error; err != nil {
+		return nil, false
+	}
+
+	switch card.Status {
+	case models.CardStatusBound, models.CardStatusRecharged:
+		updates := map[string]interface{}{
+			"status":   models.AuditRecordStatusUsed,
+			"use_time": card.UsedAt,
+		}
+		if card.UsedBy != nil {
+			var user models.LicenseUser
+			if err := s.db.First(&user, "user_id = ?", *card.UsedBy).Error; err == nil {
+				updates["use_user"] = user.Username
+			}
+		}
+		return updates, true
+	case models.CardStatusExpired:
+		return map[string]interface{}{"status": models.AuditRecordStatusExpired}, true
+	default:
+		if card.ExpiresAt != nil && card.ExpiresAt.Before(now) {
+			return map[string]interface{}{"status": models.AuditRecordStatusExpired}, true
+		}
+	}
+	return nil, false
+}

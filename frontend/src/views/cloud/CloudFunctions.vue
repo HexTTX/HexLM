@@ -1,0 +1,692 @@
+﻿<script setup lang="ts">
+import { ref, computed, watch, onMounted } from 'vue';
+import { Card, CardContent } from '@/components/ui/card';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Label } from '@/components/ui/label';
+import { Input } from '@/components/ui/input';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Textarea } from '@/components/ui/textarea';
+import {
+    Code2, Plus, Trash2, Play, Square, Clock, Zap,
+    Activity, Terminal, FileCode, CheckCircle,
+    Lightbulb, HelpCircle, ChevronLeft, ChevronRight, MoreHorizontal,
+    Settings, RefreshCw
+} from 'lucide-vue-next';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { cn } from '@/lib/utils';
+import { dialogInputClass, dialogSelectTriggerClass } from '@/lib/dialogFormStyles';
+import { useToast } from '@/composables/useToast';
+import { useAppStore } from '@/stores/app';
+import { formatDateTime } from '@/utils/formatters';
+import ModuleDisabledState from '@/components/ModuleDisabledState.vue';
+import ListSearchToolbar from '@/components/ListSearchToolbar.vue';
+import ListLoadingState from '@/components/ListLoadingState.vue';
+import ListErrorState from '@/components/ListErrorState.vue';
+import StaleDataAlert from '@/components/StaleDataAlert.vue';
+import ListEmptyState from '@/components/ListEmptyState.vue';
+import { useModuleGate } from '@/composables/useModuleGate';
+import api from '@/lib/axios';
+import { getErrorMessage } from '@/utils/errors';
+import type { Component } from 'vue';
+
+const toast = useToast();
+const appStore = useAppStore();
+
+const CLOUD_FUNCTION_MAX_CODE_BYTES = 64 * 1024;
+const CLOUD_FUNCTION_MAX_TIMEOUT_SECONDS = 30;
+
+const { moduleDisabled, moduleLoading, checkModuleStatus, goToAppConfig } = useModuleGate({
+    disabledWhen: app => !app.cloud_enabled,
+    configTab: 'trial'
+});
+
+interface CloudFunction {
+    id: string;
+    name: string;
+    description: string;
+    runtime: RuntimeType;
+    trigger: 'http' | 'schedule' | 'event';
+    status: 'active' | 'inactive';
+    code: string;
+    timeout: number;
+    stats: {
+        total_calls: number;
+        avg_duration: number;
+    };
+    last_run: string | null;
+    created_at: string;
+}
+
+type RuntimeType = 'javascript' | 'unsupported';
+type TriggerType = 'http' | 'schedule' | 'event';
+type StatusType = 'active' | 'inactive';
+type StatusFilter = 'all' | StatusType;
+
+interface CloudFunctionParams {
+    page_size: number;
+    app_id?: string;
+    status?: StatusType;
+}
+
+interface RawCloudFunction {
+    id?: string | number;
+    name?: string;
+    description?: string;
+    runtime?: string;
+    trigger_type?: TriggerType;
+    status?: StatusType;
+    code?: string;
+    timeout?: number;
+    invoke_count?: number;
+    avg_duration?: number;
+    last_invoked_at?: string | null;
+    created_at?: string;
+}
+
+interface CloudFunctionsResponse {
+    items?: RawCloudFunction[];
+}
+
+interface CloudFunctionRunResponse {
+    success?: boolean;
+    error?: string;
+}
+
+// 数据状态
+const functions = ref<CloudFunction[]>([]);
+const loading = ref(false);
+const loadError = ref('');
+const isRefreshing = ref(false);
+const searchQuery = ref('');
+const statusOptions: Array<{ v: StatusFilter; l: string }> = [
+    { v: 'all', l: '全部' },
+    { v: 'active', l: '运行中' },
+    { v: 'inactive', l: '已停用' },
+];
+const statusFilter = ref<StatusFilter>('all');
+
+// 加载函数列表
+const loadFunctions = async (refresh = false) => {
+    if (!appStore.currentAppId) {
+        functions.value = [];
+        loadError.value = '';
+        loading.value = false;
+        isRefreshing.value = false;
+        return false;
+    }
+
+    const hadCachedItems = functions.value.length > 0;
+    if (refresh && hadCachedItems) {
+        isRefreshing.value = true;
+    } else {
+        loading.value = true;
+        functions.value = [];
+    }
+    loadError.value = '';
+    try {
+        const params: CloudFunctionParams = { page_size: 500 };
+        if (appStore.currentAppId) params.app_id = appStore.currentAppId;
+        if (statusFilter.value !== 'all') params.status = statusFilter.value;
+
+        const res = await api.get<CloudFunctionsResponse>('cloud/functions', { params });
+        functions.value = (res.data.items || []).map((f) => ({
+            id: String(f.id ?? ''),
+            name: f.name || '',
+            description: f.description || '',
+            runtime: f.runtime === 'javascript' || f.runtime === 'js' ? 'javascript' : 'unsupported',
+            trigger: f.trigger_type === 'schedule' ? 'schedule' : (f.trigger_type || 'http'),
+            status: f.status === 'active' ? 'active' : 'inactive',
+            code: f.code || '',
+            timeout: f.timeout || 30,
+            stats: {
+                total_calls: f.invoke_count ?? 0,
+                avg_duration: f.avg_duration ?? 0,
+            },
+            last_run: f.last_invoked_at || null,
+            created_at: f.created_at || ''
+        }));
+        return true;
+    } catch (err: unknown) {
+        loadError.value = getErrorMessage(err, '加载云函数失败，请稍后重试');
+        toast.error(loadError.value);
+        return false;
+    } finally {
+        loading.value = false;
+        isRefreshing.value = false;
+    }
+};
+
+const refreshFunctions = async () => {
+    const loaded = await loadFunctions(true);
+    if (loaded) {
+        toast.success('云函数已刷新');
+    }
+};
+
+const runtimeConfig: Record<RuntimeType, { label: string; color: string; bg: string }> = {
+    javascript: { label: 'JavaScript', color: 'text-yellow-600', bg: 'bg-yellow-500/10' },
+    unsupported: { label: '暂不支持', color: 'text-muted-foreground', bg: 'bg-muted' }
+};
+
+const triggerConfig: Record<TriggerType, { label: string; icon: Component }> = {
+    http: { label: 'HTTP触发', icon: Zap },
+    schedule: { label: '定时触发', icon: Clock },
+    event: { label: '事件触发', icon: Activity }
+};
+
+const statusConfig: Record<StatusType, { label: string; color: string; bg: string; icon: Component }> = {
+    active: { label: '运行中', color: 'text-green-500', bg: 'bg-green-500/10', icon: CheckCircle },
+    inactive: { label: '已停用', color: 'text-muted-foreground', bg: 'bg-muted', icon: Square }
+};
+
+const filteredFunctions = computed(() => {
+    const keyword = searchQuery.value.trim().toLowerCase();
+
+    return functions.value.filter((func) => {
+        const matchesStatus = statusFilter.value === 'all' || func.status === statusFilter.value;
+        if (!matchesStatus) {
+            return false;
+        }
+
+        if (!keyword) {
+            return true;
+        }
+
+        return [
+            func.name,
+            func.description,
+            runtimeConfig[func.runtime]?.label || '',
+            triggerConfig[func.trigger]?.label || '',
+        ].some(field => field.toLowerCase().includes(keyword));
+    });
+});
+
+// 编辑弹窗
+const editDialogOpen = ref(false);
+const codeDialogOpen = ref(false);
+const isNewFunction = ref(false);
+const editingFunction = ref<Partial<CloudFunction>>({});
+
+const openEditDialog = (func?: CloudFunction) => {
+    if (func) {
+        editingFunction.value = { ...func };
+        isNewFunction.value = false;
+    } else {
+        editingFunction.value = {
+            name: '',
+            description: '',
+            runtime: 'javascript',
+            trigger: 'http',
+            status: 'inactive',
+            code: 'function main(params) {\n  return {\n    success: true,\n    params,\n  };\n}',
+            timeout: 30,
+        };
+        isNewFunction.value = true;
+    }
+    editDialogOpen.value = true;
+};
+
+const openCodeEditor = (func: CloudFunction) => {
+    editingFunction.value = { ...func };
+    codeDialogOpen.value = true;
+};
+
+const textByteLength = (value: string) => new TextEncoder().encode(value).length;
+
+const validateFunctionLimits = () => {
+    const timeout = editingFunction.value.timeout || 30;
+    if (timeout > CLOUD_FUNCTION_MAX_TIMEOUT_SECONDS) {
+        toast.warning(`超时时间不能超过 ${CLOUD_FUNCTION_MAX_TIMEOUT_SECONDS} 秒`);
+        return false;
+    }
+    const code = editingFunction.value.code || '';
+    if (textByteLength(code) > CLOUD_FUNCTION_MAX_CODE_BYTES) {
+        toast.warning(`代码体积不能超过 ${CLOUD_FUNCTION_MAX_CODE_BYTES} bytes`);
+        return false;
+    }
+    return true;
+};
+
+const saveFunction = async () => {
+    if (!editingFunction.value.name) {
+        toast.warning('请输入函数名称');
+        return;
+    }
+    if (!validateFunctionLimits()) {
+        return;
+    }
+    try {
+        if (isNewFunction.value) {
+            await api.post('cloud/functions', {
+                app_id: appStore.currentAppId,
+                name: editingFunction.value.name,
+                description: editingFunction.value.description,
+                runtime: 'javascript',
+                trigger_type: editingFunction.value.trigger || 'http',
+                code: editingFunction.value.code,
+                timeout: editingFunction.value.timeout || 30,
+                status: editingFunction.value.status || 'inactive',
+            });
+            toast.success('函数已创建');
+        } else {
+            await api.put(`/cloud/functions/${editingFunction.value.id}`, {
+                name: editingFunction.value.name,
+                description: editingFunction.value.description,
+                runtime: 'javascript',
+                trigger_type: editingFunction.value.trigger || 'http',
+                code: editingFunction.value.code,
+                timeout: editingFunction.value.timeout || 30,
+                status: editingFunction.value.status || 'inactive',
+            });
+            toast.success('函数已更新');
+        }
+        editDialogOpen.value = false;
+        loadFunctions();
+    } catch (err: unknown) {
+        toast.error(getErrorMessage(err, '保存失败'));
+    }
+};
+
+const saveCode = async () => {
+    if (!validateFunctionLimits()) {
+        return;
+    }
+    try {
+        await api.put(`/cloud/functions/${editingFunction.value.id}`, { code: editingFunction.value.code });
+        toast.success('代码已保存');
+        codeDialogOpen.value = false;
+        loadFunctions();
+    } catch (err: unknown) {
+        toast.error(getErrorMessage(err, '保存失败'));
+    }
+};
+
+const toggleStatus = async (func: CloudFunction) => {
+    try {
+        const newStatus = func.status === 'active' ? 'inactive' : 'active';
+        await api.put(`/cloud/functions/${func.id}/status`, { status: newStatus });
+        newStatus === 'active' ? toast.enabled('函数已启用') : toast.disabled('函数已停用');
+        loadFunctions();
+    } catch (err: unknown) {
+        toast.error(getErrorMessage(err, '操作失败'));
+    }
+};
+
+const runFunction = async (func: CloudFunction) => {
+    if (func.status !== 'active') {
+        toast.warning('请先启用函数');
+        return;
+    }
+    toast.processing(`正在执行 ${func.name}...`);
+    try {
+        const res = await api.post<CloudFunctionRunResponse>(`/cloud/functions/${func.id}/run`);
+        if (res.data?.success === false) {
+            toast.error(res.data.error || '执行失败');
+            return;
+        }
+        toast.success('执行完成');
+        loadFunctions();
+    } catch (err: unknown) {
+        toast.error(getErrorMessage(err, '执行失败'));
+    }
+};
+
+const deleteFunction = async (func: CloudFunction) => {
+    try {
+        await api.delete(`/cloud/functions/${func.id}`);
+        toast.deleted('函数已删除');
+        loadFunctions();
+    } catch (err: unknown) {
+        toast.error(getErrorMessage(err, '删除失败'));
+    }
+};
+
+const formatDuration = (ms: number) => {
+    if (ms < 1000) return `${ms}ms`;
+    return `${(ms / 1000).toFixed(1)}s`;
+};
+
+const formatCalls = (n: number) => {
+    if (n >= 1000000) return `${(n / 1000000).toFixed(1)}M`;
+    if (n >= 1000) return `${(n / 1000).toFixed(1)}K`;
+    return n.toString();
+};
+
+// 帮助信息
+const infoDialog = ref<{ open: boolean; title: string; content: string[]; paged: boolean; currentIndex: number }>({
+    open: false, title: '', content: [], paged: false, currentIndex: 0
+});
+
+const showHelp = () => {
+    infoDialog.value = {
+        open: true,
+        title: '云函数说明',
+        content: [
+            '【运行时】\n• JavaScript: Node.js环境\n• 其他运行时暂未开放',
+            '【触发方式】\n• HTTP触发: 通过API调用执行\n• 定时触发: 按计划周期执行\n• 事件触发: 响应系统事件执行',
+            '【资源配置】\n• 超时时间: 函数最长执行时间\n• 内存配置: 函数可用内存大小，影响计费',
+            '【监控指标】\n• 调用次数: 函数被调用的总次数\n• 平均耗时: 函数执行的平均时间\n• 错误率: 执行失败的比例'
+        ],
+        paged: true,
+        currentIndex: 0
+    };
+};
+
+// 监听
+watch(() => appStore.currentAppId, () => {
+    checkModuleStatus();
+    loadFunctions();
+});
+onMounted(() => {
+    checkModuleStatus();
+    loadFunctions();
+});
+</script>
+
+<template>
+    <ModuleDisabledState
+        v-if="moduleLoading || moduleDisabled"
+        :loading="moduleLoading"
+        :disabled="moduleDisabled"
+        title="云功能已禁用"
+        description="当前应用的云功能未启用。如需使用云函数功能，请前往应用配置中开启「云功能」选项。"
+        @configure="goToAppConfig"
+    />
+
+    <!-- 正常内容 -->
+    <div v-else class="flex-1 overflow-y-auto p-4 space-y-4 animate-in fade-in duration-300">
+
+        <!-- Teleport 按钮和帮助到 Tabs 右侧 -->
+        <Teleport to="#page-header-actions">
+            <div class="flex items-center gap-2">
+                <Button size="sm" variant="outline" class="h-8 text-xs" :disabled="isRefreshing || !appStore.currentAppId" @click="refreshFunctions">
+                    <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': isRefreshing }" /> 刷新
+                </Button>
+                <Button v-if="filteredFunctions.length > 0" size="sm" class="h-8 text-xs" @click="openEditDialog()">
+                    <Plus class="w-3.5 h-3.5 mr-1.5" /> 创建函数
+                </Button>
+                <Lightbulb @click="showHelp" class="w-4 h-4 text-amber-400/60 hover:text-amber-400 cursor-pointer transition-colors" />
+            </div>
+        </Teleport>
+
+
+        <!-- 搜索和筛选 -->
+        <ListSearchToolbar
+            v-model="searchQuery"
+            search-id="function-search"
+            search-label="搜索函数"
+            search-placeholder="搜索函数名称..."
+            :disabled="!appStore.currentAppId"
+        >
+            <template #filters>
+                <button v-for="opt in statusOptions"
+                    :key="opt.v" @click="statusFilter = opt.v"
+                    :class="cn('px-3 py-1 text-xs font-medium rounded transition-colors', statusFilter === opt.v ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')">
+                    {{ opt.l }}
+                </button>
+            </template>
+        </ListSearchToolbar>
+
+        <ListLoadingState v-if="loading" />
+
+        <ListEmptyState v-else-if="!appStore.currentAppId" :icon="Code2" message="暂无云函数，请先创建应用" compact>
+            <Button @click="openEditDialog()" disabled>
+                <Plus class="w-4 h-4 mr-2" /> 创建函数
+            </Button>
+        </ListEmptyState>
+
+        <ListErrorState
+            v-else-if="loadError && filteredFunctions.length === 0"
+            title="云函数暂时不可用"
+            :message="loadError"
+            @retry="loadFunctions"
+        />
+
+        <!-- 函数列表 -->
+        <div v-else-if="filteredFunctions.length > 0" class="space-y-4">
+            <StaleDataAlert
+                v-if="loadError"
+                title="当前显示的是上次成功加载的云函数"
+                :message="loadError"
+                @retry="refreshFunctions"
+            />
+
+            <div class="grid md:grid-cols-2 gap-4">
+            <Card v-for="func in filteredFunctions" :key="func.id"
+                :class="cn(
+                    'shadow-none border-muted transition-all duration-200 cursor-pointer group',
+                    'hover:border-primary/30 hover:shadow-md hover:shadow-primary/5 hover:scale-[1.01]',
+                    func.status === 'inactive' && 'opacity-60'
+                )">
+                <CardContent class="p-4">
+                    <!-- 头部 -->
+                    <div class="flex items-start justify-between mb-3">
+                        <div class="flex items-center space-x-3 flex-1">
+                            <div :class="cn('p-2 rounded-lg', runtimeConfig[func.runtime].bg)">
+                                <FileCode :class="cn('w-5 h-5', runtimeConfig[func.runtime].color)" />
+                            </div>
+                            <div>
+                                <div class="flex items-center space-x-2">
+                                    <h3 class="font-bold font-mono">{{ func.name }}</h3>
+                                    <Badge :class="cn('text-[10px] h-4', statusConfig[func.status].bg, statusConfig[func.status].color)">
+                                        <component :is="statusConfig[func.status].icon" class="w-3 h-3 mr-1" />
+                                        {{ statusConfig[func.status].label }}
+                                    </Badge>
+                                </div>
+                                <p class="text-xs text-muted-foreground mt-0.5">{{ func.description }}</p>
+                            </div>
+                        </div>
+                        <!-- 下拉菜单 -->
+                        <DropdownMenu>
+                            <DropdownMenuTrigger as-child>
+                                <Button variant="ghost" size="icon" tooltip="更多操作" class="h-8 w-8 opacity-0 group-hover:opacity-100 transition-opacity">
+                                    <MoreHorizontal class="w-4 h-4" />
+                                </Button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end">
+                                <DropdownMenuItem @click="openCodeEditor(func)">
+                                    <Terminal class="w-4 h-4 mr-2" /> 编辑代码
+                                </DropdownMenuItem>
+                                <DropdownMenuItem @click="openEditDialog(func)">
+                                    <Settings class="w-4 h-4 mr-2" /> 配置
+                                </DropdownMenuItem>
+                                <DropdownMenuItem @click="toggleStatus(func)">
+                                    <component :is="func.status === 'active' ? Square : Play" class="w-4 h-4 mr-2" />
+                                    {{ func.status === 'active' ? '停用' : '启用' }}
+                                </DropdownMenuItem>
+                                <DropdownMenuItem @click="deleteFunction(func)" class="text-destructive">
+                                    <Trash2 class="w-4 h-4 mr-2" /> 删除
+                                </DropdownMenuItem>
+                            </DropdownMenuContent>
+                        </DropdownMenu>
+                    </div>
+
+                    <!-- 标签 -->
+                    <div class="flex items-center space-x-2 mb-3">
+                        <Badge :class="cn('text-[10px]', runtimeConfig[func.runtime].bg, runtimeConfig[func.runtime].color)">
+                            {{ runtimeConfig[func.runtime].label }}
+                        </Badge>
+                        <Badge variant="outline" class="text-[10px]">
+                            <component :is="triggerConfig[func.trigger].icon" class="w-3 h-3 mr-1" />
+                            {{ triggerConfig[func.trigger].label }}
+                        </Badge>
+                        <span class="text-[10px] text-muted-foreground">{{ func.timeout }}s 超时</span>
+                    </div>
+
+                    <!-- 统计 -->
+                    <div class="mb-3 grid grid-cols-4 gap-2 rounded-lg border border-border/50 bg-background/70 p-3">
+                        <div class="text-center">
+                            <p class="text-sm font-bold">{{ formatCalls(func.stats.total_calls) }}</p>
+                            <p class="text-[10px] text-muted-foreground">总调用</p>
+                        </div>
+                        <div class="text-center">
+                            <p class="text-sm font-bold">{{ formatDuration(func.stats.avg_duration) }}</p>
+                            <p class="text-[10px] text-muted-foreground">平均耗时</p>
+                        </div>
+                        <div class="text-center">
+                            <p class="text-sm font-bold">{{ func.trigger === 'schedule' ? '计划' : '实时' }}</p>
+                            <p class="text-[10px] text-muted-foreground">触发模式</p>
+                        </div>
+                        <div class="text-center">
+                            <p class="text-sm font-bold">{{ func.last_run ? formatDateTime(func.last_run) : '-' }}</p>
+                            <p class="text-[10px] text-muted-foreground">最后执行</p>
+                        </div>
+                    </div>
+
+                    <!-- 操作 -->
+                    <div class="flex items-center justify-between">
+                        <span class="text-[10px] text-muted-foreground">创建于 {{ formatDateTime(func.created_at) }}</span>
+                        <Button size="sm" variant="outline" class="h-7 text-xs" @click="runFunction(func)" :disabled="func.status !== 'active'">
+                            <Play class="w-3 h-3 mr-1" /> 执行
+                        </Button>
+                    </div>
+                </CardContent>
+            </Card>
+            </div>
+        </div>
+
+        <!-- 空状态 -->
+        <ListEmptyState v-else :icon="Code2" message="暂无云函数" compact>
+            <Button @click="openEditDialog()">
+                <Plus class="w-4 h-4 mr-2" /> 创建函数
+            </Button>
+        </ListEmptyState>
+    </div>
+
+    <!-- 配置弹窗 -->
+    <Dialog :open="editDialogOpen" @update:open="v => editDialogOpen = v">
+        <DialogContent class="max-w-[620px]">
+            <DialogHeader>
+                <DialogTitle class="flex items-center">
+                    <Code2 class="w-5 h-5 mr-2 text-primary" />
+                    {{ isNewFunction ? '创建函数' : '函数配置' }}
+                </DialogTitle>
+                <DialogDescription>配置云函数的基本信息和运行环境</DialogDescription>
+            </DialogHeader>
+            <div class="max-h-[72vh] space-y-3 overflow-y-auto pr-1">
+                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
+                    <div class="space-y-3">
+                        <div class="space-y-1.5">
+                            <Label class="block text-xs font-bold opacity-70 uppercase">函数名称</Label>
+                            <Input v-model="editingFunction.name" :class="['h-9 w-full min-w-0 rounded-md font-mono', dialogInputClass]" placeholder="myFunction" />
+                        </div>
+                        <div class="space-y-1.5">
+                            <Label class="block text-xs font-bold opacity-70 uppercase">描述说明</Label>
+                            <Input v-model="editingFunction.description" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" placeholder="函数功能描述..." />
+                        </div>
+                    </div>
+                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary">
+                        基础信息
+                    </span>
+                </div>
+
+                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
+                    <div class="grid gap-2 sm:grid-cols-2">
+                        <div class="space-y-1.5">
+                            <Label class="block text-xs font-bold opacity-70 uppercase">运行时</Label>
+                            <Select v-model="editingFunction.runtime">
+                                <SelectTrigger :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]"><SelectValue /></SelectTrigger>
+                                <SelectContent>
+                                    <SelectItem value="javascript">JavaScript</SelectItem>
+                                </SelectContent>
+                            </Select>
+                        </div>
+                        <div class="space-y-1.5">
+                            <Label class="block text-xs font-bold opacity-70 uppercase">触发方式</Label>
+                            <Select v-model="editingFunction.trigger">
+                                <SelectTrigger :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]"><SelectValue /></SelectTrigger>
+                                <SelectContent>
+                                    <SelectItem value="http">HTTP触发</SelectItem>
+                                    <SelectItem value="schedule">定时触发</SelectItem>
+                                    <SelectItem value="event">事件触发</SelectItem>
+                                </SelectContent>
+                            </Select>
+                        </div>
+                        <div class="space-y-1.5">
+                            <Label class="block text-xs font-bold opacity-70 uppercase">超时时间(秒)</Label>
+                            <Input type="number" :max="CLOUD_FUNCTION_MAX_TIMEOUT_SECONDS" v-model.number="editingFunction.timeout" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
+                            <p class="text-[11px] text-muted-foreground">最多 {{ CLOUD_FUNCTION_MAX_TIMEOUT_SECONDS }} 秒</p>
+                        </div>
+                        <div class="space-y-1.5">
+                            <Label class="block text-xs font-bold opacity-70 uppercase">初始状态</Label>
+                            <Select v-model="editingFunction.status">
+                                <SelectTrigger :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]"><SelectValue /></SelectTrigger>
+                                <SelectContent>
+                                    <SelectItem value="inactive">已停用</SelectItem>
+                                    <SelectItem value="active">运行中</SelectItem>
+                                </SelectContent>
+                            </Select>
+                        </div>
+                    </div>
+                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-cyan-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-cyan-600 dark:text-cyan-400">
+                        运行配置
+                    </span>
+                </div>
+            </div>
+            <DialogFooter>
+                <Button variant="outline" @click="editDialogOpen = false">取消</Button>
+                <Button @click="saveFunction">保存</Button>
+            </DialogFooter>
+        </DialogContent>
+    </Dialog>
+
+    <!-- 代码编辑弹窗 -->
+    <Dialog :open="codeDialogOpen" @update:open="v => codeDialogOpen = v">
+        <DialogContent class="max-w-3xl max-h-[80vh]">
+            <DialogHeader>
+                <DialogTitle class="flex items-center">
+                    <Terminal class="w-5 h-5 mr-2 text-primary" />
+                    编辑代码 - {{ editingFunction.name }}
+                </DialogTitle>
+                <DialogDescription class="sr-only">编辑云函数代码</DialogDescription>
+            </DialogHeader>
+            <div class="space-y-4">
+                <Textarea v-model="editingFunction.code" rows="20" class="font-mono text-sm bg-zinc-950 text-zinc-100 border-zinc-800" />
+                <div class="text-xs text-muted-foreground">
+                    代码 {{ textByteLength(editingFunction.code || '') }} / {{ CLOUD_FUNCTION_MAX_CODE_BYTES }} bytes，超时上限 {{ CLOUD_FUNCTION_MAX_TIMEOUT_SECONDS }} 秒
+                </div>
+            </div>
+            <DialogFooter>
+                <Button variant="outline" @click="codeDialogOpen = false">取消</Button>
+                <Button @click="saveCode">保存代码</Button>
+            </DialogFooter>
+        </DialogContent>
+    </Dialog>
+
+    <!-- 帮助弹窗 -->
+    <Dialog :open="infoDialog.open" @update:open="v => infoDialog.open = v">
+        <DialogContent class="max-w-[620px]">
+            <DialogHeader>
+                <DialogTitle class="flex items-center">
+                    <HelpCircle class="w-5 h-5 mr-2 text-primary" />
+                    {{ infoDialog.title }}
+                    <span v-if="infoDialog.paged" class="ml-2 text-xs text-muted-foreground font-normal">
+                        ({{ infoDialog.currentIndex + 1 }}/{{ infoDialog.content.length }})
+                    </span>
+                </DialogTitle>
+                <DialogDescription class="sr-only">查看云函数功能说明</DialogDescription>
+            </DialogHeader>
+            <div class="space-y-4 text-sm text-muted-foreground">
+                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
+                    <p class="min-h-[80px] whitespace-pre-line leading-relaxed">
+                        {{ infoDialog.content[infoDialog.currentIndex] }}
+                    </p>
+                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary">
+                        功能说明
+                    </span>
+                </div>
+                <div v-if="infoDialog.paged && infoDialog.content.length > 1" class="flex items-center justify-between border-t pt-4">
+                    <Button v-if="infoDialog.currentIndex > 0" variant="ghost" size="sm" @click="infoDialog.currentIndex--" class="h-8 text-xs">
+                        <ChevronLeft class="w-4 h-4 mr-1" /> 上一条
+                    </Button>
+                    <div v-else></div>
+                    <Button v-if="infoDialog.currentIndex < infoDialog.content.length - 1" variant="ghost" size="sm" @click="infoDialog.currentIndex++" class="h-8 text-xs">
+                        下一条 <ChevronRight class="w-4 h-4 ml-1" />
+                    </Button>
+                </div>
+            </div>
+        </DialogContent>
+    </Dialog>
+</template>

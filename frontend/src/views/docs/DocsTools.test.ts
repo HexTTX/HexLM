@@ -1,0 +1,664 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import DocsTools from './DocsTools.vue'
+import DocsRequestEditorPanel from './components/DocsRequestEditorPanel.vue'
+import DocsResponsePanel from './components/DocsResponsePanel.vue'
+import DocsHistoryPanel from './components/DocsHistoryPanel.vue'
+import DocsHistoryDetailDialog from './components/DocsHistoryDetailDialog.vue'
+import { useAppStore } from '@/stores/app'
+import api, { docsApi, toolApi } from '@/lib/axios'
+import { bytesToBase64, encryptLightweightBody } from '@/utils/clientCrypto'
+import { x25519 } from '@noble/curves/ed25519.js'
+
+const toast = {
+  info: vi.fn(),
+  processing: vi.fn(),
+  success: vi.fn(),
+  error: vi.fn(),
+  warning: vi.fn(),
+  deleted: vi.fn()
+}
+const writeText = vi.fn()
+
+vi.mock('@/lib/axios', () => ({
+  default: {
+    get: vi.fn(),
+    post: vi.fn(),
+    put: vi.fn(),
+    delete: vi.fn()
+  },
+  docsApi: {
+    get: vi.fn()
+  },
+  toolApi: {
+    get: vi.fn(),
+    post: vi.fn(),
+    put: vi.fn(),
+    delete: vi.fn()
+  }
+}))
+
+vi.mock('@/composables/useToast', () => ({
+  useToast: () => toast
+}))
+
+vi.mock('@/components/ui/select', () => ({
+  Select: {
+    props: ['modelValue', 'disabled'],
+    emits: ['update:modelValue'],
+    template: '<select data-testid="method-select" :value="modelValue" :disabled="disabled" @change="$emit(\'update:modelValue\', $event.target.value)"><slot /></select>'
+  },
+  SelectContent: { template: '<slot />' },
+  SelectItem: { props: ['value'], template: '<option :value="value"><slot /></option>' },
+  SelectTrigger: { template: '<slot />' },
+  SelectValue: { template: '<span><slot /></span>' }
+}))
+
+const mockedApiGet = vi.mocked(api.get)
+const mockedToolGet = vi.mocked(toolApi.get)
+const mockedToolPost = vi.mocked(toolApi.post)
+const mockedDocsGet = vi.mocked(docsApi.get)
+const clientAuthHeaders = (extra: Record<string, unknown> = {}) => expect.objectContaining({
+  'X-App-ID': 'app-1',
+  'X-Timestamp': '1779098400',
+  'X-Nonce': expect.any(String),
+  'X-Device-ID': 'HEXON-LBNC',
+  'X-Version-ID': '1.0.0',
+  'X-Key-Lifecycle': 'request',
+  ...extra
+})
+
+const docsGroups = [
+  {
+    id: 'public',
+    scope: 'client',
+    endpoints: [
+      { method: 'GET', path: '/public/client/config', name: '客户端配置', auth: false },
+      {
+        method: 'POST',
+        path: '/client/login',
+        name: '客户端登录',
+        auth: false,
+        params: [
+          { name: 'authCode', type: 'string', required: true },
+          { name: 'password', type: 'string', required: false },
+          { name: 'device_id', type: 'string', required: false },
+          { name: 'device_info', type: 'string', required: false },
+          { name: 'client_version', type: 'string', required: false }
+        ]
+      },
+      { method: 'GET', path: '/client/verify', name: '验证会话', auth: true },
+      { method: 'GET', path: '/internal/ignored', name: '内部接口', auth: false }
+    ]
+  },
+  {
+    id: 'admin-system',
+    scope: 'admin',
+    endpoints: [
+      { method: 'GET', path: '/api/v1/system/about', name: '系统信息', auth: true },
+      { method: 'GET', path: '/api/v1/system/about', name: '系统信息重复', auth: true }
+    ]
+  },
+  {
+    id: 'probe',
+    endpoints: [
+      { method: 'GET', path: '/ping', name: 'Ping测试', auth: false }
+    ]
+  }
+]
+
+const appVersions = [
+  {
+    id: 'version-1',
+    version: '1.0.0',
+    version_key: 'MDEyMzQ1Njc4OWFiY2RlZg==',
+    title: '稳定版',
+    status: 'active',
+    platform: 'all'
+  },
+  {
+    id: 'version-2',
+    version: '1.1.0',
+    version_key: 'YWJjZGVmMDEyMzQ1Njc4OQ==',
+    title: '测试版',
+    status: 'inactive',
+    platform: 'windows'
+  }
+]
+
+function mockDocsResponse() {
+  mockedDocsGet.mockResolvedValue({ data: { groups: structuredClone(docsGroups) } })
+}
+
+function setupAppStore(currentAppId: string | null = 'app-1') {
+  const appStore = useAppStore()
+  appStore.apps = [
+    { app_id: 'app-1', name: '主应用', status: 'active' },
+    { app_id: 'app-2', name: '备用应用', status: 'active' }
+  ]
+  appStore.setCurrentApp(currentAppId)
+}
+
+async function mountDocsTools() {
+  const wrapper = mount(DocsTools, {
+    attachTo: document.body
+  })
+  await flushPromises()
+  await flushPromises()
+  return wrapper
+}
+
+function buttonByText(wrapper: ReturnType<typeof mount>, text: string) {
+  const button = wrapper.findAll('button').find(item => item.text().includes(text))
+  if (!button) {
+    throw new Error(`Button not found: ${text}`)
+  }
+  return button
+}
+
+function documentButtonByText(text: string) {
+  const button = Array.from(document.body.querySelectorAll('button')).find(item => item.textContent?.includes(text))
+  if (!button) {
+    throw new Error(`Document button not found: ${text}`)
+  }
+  return button
+}
+
+function inputByPlaceholder(wrapper: ReturnType<typeof mount>, placeholder: string) {
+  const input = wrapper.findAll('input').find(item => item.attributes('placeholder') === placeholder)
+  if (!input) {
+    throw new Error(`Input not found: ${placeholder}`)
+  }
+  return input
+}
+
+describe('DocsTools', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-05-18T10:00:00Z'))
+    setActivePinia(createPinia())
+    document.body.innerHTML = '<div id="page-header-actions"></div>'
+    localStorage.clear()
+    vi.clearAllMocks()
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText }
+    })
+    mockDocsResponse()
+    mockedToolGet.mockResolvedValue({ status: 200, data: { code: 0, message: 'ok' } })
+    mockedToolPost.mockResolvedValue({ status: 201, data: { token: 'TOKEN' } })
+    mockedApiGet.mockImplementation((url: string) => {
+      if (url === '/apps/app-1') {
+        return Promise.resolve({ status: 200, data: { encryption_mode: 'plain' } })
+      }
+      if (url === '/apps/app-1/versions') {
+        return Promise.resolve({ status: 200, data: { items: structuredClone(appVersions) } })
+      }
+      return Promise.resolve({ status: 200, data: { version: '3.3.0' } })
+    })
+    setupAppStore()
+  })
+
+  afterEach(() => {
+    vi.clearAllTimers()
+    vi.useRealTimers()
+    document.body.innerHTML = ''
+    localStorage.clear()
+    vi.restoreAllMocks()
+  })
+
+  it('loads real api paths and renders client quick selectors', async () => {
+    const wrapper = await mountDocsTools()
+
+    expect(mockedDocsGet).toHaveBeenCalledWith('/api')
+    expect(wrapper.findComponent(DocsRequestEditorPanel).exists()).toBe(true)
+    expect(wrapper.findComponent(DocsResponsePanel).exists()).toBe(true)
+    expect(wrapper.findComponent(DocsHistoryPanel).exists()).toBe(true)
+    expect(wrapper.findComponent(DocsHistoryDetailDialog).exists()).toBe(true)
+    expect(document.querySelector('#page-header-actions')?.textContent).toContain('主应用')
+    expect(wrapper.text()).toContain('此工具直接调用后端 API')
+    expect(wrapper.text()).not.toContain('已同步')
+    expect(wrapper.text()).toContain('4 个')
+    expect(wrapper.text()).toContain('客户端配置')
+    expect(wrapper.text()).toContain('/public/client/config')
+    expect(wrapper.text()).toContain('客户端登录')
+    expect(wrapper.text()).toContain('认证')
+    expect(mockedApiGet).toHaveBeenCalledWith('/apps/app-1')
+    expect(mockedApiGet).toHaveBeenCalledWith('/apps/app-1/versions')
+    expect(wrapper.text()).not.toContain('客户端协议上下文')
+    expect(wrapper.text()).not.toContain('X-Device-ID')
+    expect(wrapper.text()).not.toContain('X-Version-ID')
+    expect(wrapper.text()).not.toContain('加密模式')
+    expect(wrapper.text()).not.toContain('内部接口')
+  })
+
+  it('keeps quick api order from api docs', async () => {
+    const wrapper = await mountDocsTools()
+    const text = wrapper.text()
+
+    expect(text.indexOf('客户端配置')).toBeLessThan(text.indexOf('客户端登录'))
+    expect(text.indexOf('客户端登录')).toBeLessThan(text.indexOf('验证会话'))
+    expect(text.indexOf('验证会话')).toBeLessThan(text.indexOf('Ping测试'))
+  })
+
+  it('automatically uses active app version for client protocol header', async () => {
+    const wrapper = await mountDocsTools()
+
+    await buttonByText(wrapper, '发送').trigger('click')
+    await flushPromises()
+
+    expect(mockedToolGet).toHaveBeenCalledWith('/public/client/config?app_id=app-1', { headers: clientAuthHeaders() })
+    expect(document.body.textContent).toContain('请求完成')
+    expect(document.body.querySelector('[role="progressbar"]')).not.toBeNull()
+    vi.advanceTimersByTime(3000)
+    await flushPromises()
+    expect(document.body.textContent).not.toContain('请求完成')
+  })
+
+  it('filters quick api paths and shows no match state', async () => {
+    const wrapper = await mountDocsTools()
+
+    await inputByPlaceholder(wrapper, '按名称、路径或方法筛选').setValue('not-exists')
+
+    expect(wrapper.text()).toContain('0 / 4')
+    expect(wrapper.text()).toContain('没有匹配的接口')
+  })
+
+  it('sends client get request through tool api, stores history and copies response', async () => {
+    const wrapper = await mountDocsTools()
+
+    await buttonByText(wrapper, '发送').trigger('click')
+    await flushPromises()
+
+    expect(mockedToolGet).toHaveBeenCalledWith('/public/client/config?app_id=app-1', {
+      headers: clientAuthHeaders()
+    })
+    expect(wrapper.text()).toContain('响应结果')
+    expect(wrapper.text()).toContain('200')
+    expect(wrapper.text()).toContain('"message": "ok"')
+    expect(wrapper.text()).toContain('/public/client/config')
+    const history = JSON.parse(localStorage.getItem('hexlm_api_tools_history') || '[]')
+    expect(history[0]).toMatchObject({
+      path: '/public/client/config',
+      actualPath: '/public/client/config?app_id=app-1',
+      transport: 'toolApi',
+      status: 'success',
+      statusCode: 200
+    })
+    expect(history[0].headers).toEqual(clientAuthHeaders())
+    expect(wrapper.text()).toContain('实发 /public/client/config?app_id=app-1')
+    expect(wrapper.text()).toContain('6 headers')
+
+    await buttonByText(wrapper, '复制').trigger('click')
+    expect(writeText).toHaveBeenCalledWith(JSON.stringify({ code: 0, message: 'ok' }, null, 2))
+    expect(toast.success).toHaveBeenCalledWith('已复制')
+  })
+
+  it('sends admin api path through authenticated api client after scope switch', async () => {
+    const wrapper = await mountDocsTools()
+
+    documentButtonByText('管理').click()
+    await flushPromises()
+    const appSelect = document.querySelector('#page-header-actions select') as HTMLSelectElement
+    expect(appSelect.disabled).toBe(true)
+    await buttonByText(wrapper, '系统信息').trigger('click')
+    await flushPromises()
+    await buttonByText(wrapper, '发送').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiGet).toHaveBeenCalledWith('/system/about', undefined)
+    expect(wrapper.text()).toContain('"version": "3.3.0"')
+  })
+
+  it('does not load client protocol or append app id for custom admin paths', async () => {
+    const wrapper = await mountDocsTools()
+    mockedApiGet.mockClear()
+
+    await wrapper.find('input[aria-label="API路径"]').setValue('/api/v1/system/about')
+    await buttonByText(wrapper, '发送').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiGet).toHaveBeenCalledWith('/system/about', undefined)
+    expect(mockedApiGet).not.toHaveBeenCalledWith('/apps/app-1')
+    expect(mockedApiGet).not.toHaveBeenCalledWith('/apps/app-1/versions')
+  })
+
+  it('formats post body and sends it through tool api with csrf header', async () => {
+    const wrapper = await mountDocsTools()
+
+    await buttonByText(wrapper, '客户端登录').trigger('click')
+    await flushPromises()
+    const textarea = wrapper.find('textarea[aria-label="请求体"]')
+    expect((textarea.element as HTMLTextAreaElement).value).toContain('"authCode": "test"')
+    expect((textarea.element as HTMLTextAreaElement).value).toContain('"device_id": "HEXON-LBNC"')
+    await textarea.setValue('{"username":"HexUser"}')
+    await buttonByText(wrapper, '格式化').trigger('click')
+
+    expect((textarea.element as HTMLTextAreaElement).value).toContain('    "username": "HexUser"')
+    expect(toast.success).toHaveBeenCalledWith('格式化成功')
+
+    localStorage.setItem('csrf_token', 'csrf-token')
+    await buttonByText(wrapper, '发送').trigger('click')
+    await flushPromises()
+
+    expect(mockedToolPost).toHaveBeenCalledWith(
+      '/client/login',
+      { username: 'HexUser', app_id: 'app-1' },
+      { headers: clientAuthHeaders({ 'X-CSRF-Token': 'csrf-token' }) }
+    )
+    expect(wrapper.text()).toContain('"token": "TOKEN"')
+    const history = JSON.parse(localStorage.getItem('hexlm_api_tools_history') || '[]')
+    expect(history[0].actualBody).toBe(JSON.stringify({ username: 'HexUser', app_id: 'app-1' }, null, 2))
+    expect(history[0].headers).toEqual(clientAuthHeaders({ 'X-CSRF-Token': 'csrf-token' }))
+
+    await wrapper.find('input[aria-label="API路径"]').setValue('/client/announcements')
+    await wrapper.find('select[data-testid="method-select"]').setValue('GET')
+    await buttonByText(wrapper, '发送').trigger('click')
+    await flushPromises()
+
+    expect(mockedToolGet).toHaveBeenLastCalledWith('/client/announcements?app_id=app-1', {
+      headers: clientAuthHeaders({ 'X-Session-Token': 'TOKEN' })
+    })
+  })
+
+  it('encrypts lightweight request body and decrypts encrypted lightweight response', async () => {
+    mockedApiGet.mockImplementation((url: string) => {
+      if (url === '/apps/app-1') {
+        return Promise.resolve({ status: 200, data: { encryption_mode: 'lightweight' } })
+      }
+      if (url === '/apps/app-1/versions') {
+        return Promise.resolve({ status: 200, data: { items: structuredClone(appVersions) } })
+      }
+      return Promise.resolve({ status: 200, data: { version: '3.3.0' } })
+    })
+    const wrapper = await mountDocsTools()
+
+    await buttonByText(wrapper, '客户端登录').trigger('click')
+    await flushPromises()
+    await wrapper.find('textarea[aria-label="请求体"]').setValue('{"username":"HexUser"}')
+
+    mockedToolPost.mockImplementationOnce((_path, body) => {
+      expect(typeof body).toBe('string')
+      expect(String(body)).not.toContain('HexUser')
+      const versionKey = appVersions[0]!.version_key
+      return Promise.resolve({
+        status: 200,
+        data: encryptLightweightBody(JSON.stringify({ code: 100, data: { token: 'TOKEN' } }), versionKey),
+        headers: {
+          'x-encrypted': 'true',
+          'x-encryption-mode': 'lightweight'
+        }
+      })
+    })
+
+    await buttonByText(wrapper, '发送').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('已自动解密 lightweight 响应')
+    expect(wrapper.text()).toContain('"token": "TOKEN"')
+    const history = JSON.parse(localStorage.getItem('hexlm_api_tools_history') || '[]')
+    expect(history[0].actualBody).not.toContain('HexUser')
+  })
+
+  it('automatically encrypts dynamic request without showing external script help', async () => {
+    const serverKeypair = x25519.keygen()
+    mockedApiGet.mockImplementation((url: string) => {
+      if (url === '/apps/app-1') {
+        return Promise.resolve({
+          status: 200,
+          data: {
+            encryption_mode: 'dynamic',
+            x25519_public_key: bytesToBase64(serverKeypair.publicKey)
+          }
+        })
+      }
+      if (url === '/apps/app-1/versions') {
+        return Promise.resolve({ status: 200, data: { items: structuredClone(appVersions) } })
+      }
+      return Promise.resolve({ status: 200, data: { version: '3.3.0' } })
+    })
+    const wrapper = await mountDocsTools()
+    await flushPromises()
+
+    await buttonByText(wrapper, '客户端登录').trigger('click')
+    await flushPromises()
+    await wrapper.find('textarea[aria-label="请求体"]').setValue('{"username":"HexUser"}')
+    await buttonByText(wrapper, '发送').trigger('click')
+    for (let i = 0; i < 8; i += 1) {
+      await flushPromises()
+    }
+
+    expect(mockedToolPost).toHaveBeenCalled()
+    const body = mockedToolPost.mock.calls[mockedToolPost.mock.calls.length - 1]?.[1]
+    expect(typeof body).toBe('string')
+    expect(String(body)).not.toContain('HexUser')
+    expect(wrapper.text()).not.toContain('static / dynamic 需要 X25519')
+    expect(wrapper.text()).not.toContain('apifox-HEXLM-crypto.py')
+    expect(wrapper.text()).not.toContain('encrypt_request')
+  })
+
+  it('shows progress bar when app encryption mode cannot be loaded', async () => {
+    mockedApiGet.mockImplementation((url: string) => {
+      if (url === '/apps/app-1') {
+        return Promise.reject(new Error('network error'))
+      }
+      if (url === '/apps/app-1/versions') {
+        return Promise.resolve({ status: 200, data: { items: structuredClone(appVersions) } })
+      }
+      return Promise.resolve({ status: 200, data: { version: '3.3.0' } })
+    })
+    const wrapper = await mountDocsTools()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('应用配置加载失败')
+    expect(buttonByText(wrapper, '发送').attributes('disabled')).toBeUndefined()
+    await buttonByText(wrapper, '发送').trigger('click')
+    await flushPromises()
+    expect(document.body.textContent).toContain('应用配置加载失败，暂不能发送客户端请求')
+    expect(document.body.querySelector('[role="progressbar"]')?.getAttribute('aria-valuenow')).toBe('100')
+  })
+
+  it('auto logs in before sending authenticated client api', async () => {
+    mockedToolPost.mockResolvedValueOnce({
+      status: 200,
+      data: { code: 100, data: { token: 'AUTO-TOKEN' } }
+    })
+    const wrapper = await mountDocsTools()
+
+    await buttonByText(wrapper, '验证会话').trigger('click')
+    await flushPromises()
+    await buttonByText(wrapper, '发送').trigger('click')
+    await flushPromises()
+    await flushPromises()
+
+    expect(document.body.textContent).toContain('请求完成')
+    expect(mockedToolPost).toHaveBeenCalledWith(
+      '/client/trial-login',
+      {
+        device_id: 'HEXON-LBNC',
+        device_info: 'Windows 11',
+        client_version: '1.0.0',
+        app_id: 'app-1'
+      },
+      { headers: clientAuthHeaders() }
+    )
+    expect(mockedToolGet).toHaveBeenLastCalledWith('/client/verify?app_id=app-1', {
+      headers: clientAuthHeaders({ 'X-Session-Token': 'AUTO-TOKEN' })
+    })
+  })
+
+  it('keeps manually supplied app id instead of overriding it', async () => {
+    const wrapper = await mountDocsTools()
+
+    await buttonByText(wrapper, '客户端登录').trigger('click')
+    await flushPromises()
+    await wrapper.find('textarea[aria-label="请求体"]').setValue('{"username":"HexUser","app_id":"manual-app"}')
+    await buttonByText(wrapper, '发送').trigger('click')
+    await flushPromises()
+
+    expect(mockedToolPost).toHaveBeenCalledWith(
+      '/client/login',
+      { username: 'HexUser', app_id: 'manual-app' },
+      { headers: clientAuthHeaders() }
+    )
+
+    await wrapper.find('input[aria-label="API路径"]').setValue('/public/client/config?app_id=query-app')
+    await wrapper.find('select[data-testid="method-select"]').setValue('GET')
+    await buttonByText(wrapper, '发送').trigger('click')
+    await flushPromises()
+
+    expect(mockedToolGet).toHaveBeenLastCalledWith('/public/client/config?app_id=query-app', {
+      headers: clientAuthHeaders()
+    })
+  })
+
+  it('stores real request snapshot when request fails', async () => {
+    mockedToolGet.mockRejectedValueOnce({
+      response: {
+        status: 401,
+        data: { code: 401, message: 'Unauthorized' }
+      }
+    })
+    const wrapper = await mountDocsTools()
+
+    await buttonByText(wrapper, '发送').trigger('click')
+    await flushPromises()
+
+    const history = JSON.parse(localStorage.getItem('hexlm_api_tools_history') || '[]')
+    expect(history[0]).toMatchObject({
+      path: '/public/client/config',
+      actualPath: '/public/client/config?app_id=app-1',
+      transport: 'toolApi',
+      status: 'error',
+      statusCode: 401
+    })
+    expect(history[0].headers).toEqual(clientAuthHeaders())
+  })
+
+  it('warns on invalid json body and does not send request', async () => {
+    const wrapper = await mountDocsTools()
+
+    await buttonByText(wrapper, '客户端登录').trigger('click')
+    await flushPromises()
+    await wrapper.find('textarea[aria-label="请求体"]').setValue('{bad json')
+    await buttonByText(wrapper, '发送').trigger('click')
+    await flushPromises()
+
+    expect(document.body.textContent).toContain('请求体 JSON 格式错误')
+    expect(toast.warning).not.toHaveBeenCalledWith('请求体 JSON 格式错误', 3000)
+    expect(mockedToolPost).not.toHaveBeenCalled()
+  })
+
+  it('opens removes and clears request history', async () => {
+    localStorage.setItem('hexlm_api_tools_history', JSON.stringify([
+      {
+        id: 1,
+        method: 'POST',
+        path: '/client/login',
+        body: '{"username":"Saved"}',
+        actualPath: '/client/login',
+        actualBody: '{"username":"Saved","app_id":"app-1"}',
+        headers: { 'X-App-ID': 'app-1' },
+        transport: 'toolApi',
+        count: 2,
+        status: 'success',
+        statusCode: 200,
+        time: 12,
+        responseBody: '{"code":100,"message":"ok","data":{"token":"NEW"}}',
+        timestamp: '18:00:00',
+        snapshots: [
+          {
+            id: 1,
+            actualPath: '/client/login',
+            actualBody: '{"username":"Saved","app_id":"app-1"}',
+            headers: { 'X-App-ID': 'app-1' },
+            transport: 'toolApi',
+            status: 'success',
+            statusCode: 200,
+            time: 12,
+            responseBody: '{"code":100,"message":"ok","data":{"token":"NEW"}}',
+            timestamp: '18:00:00'
+          },
+          {
+            id: 2,
+            actualPath: '/client/login',
+            actualBody: '{"username":"Saved","app_id":"app-1"}',
+            headers: { 'X-App-ID': 'app-1' },
+            transport: 'toolApi',
+            status: 'success',
+            statusCode: 200,
+            time: 15,
+            responseBody: '{"code":100,"message":"ok","data":{"token":"OLD"}}',
+            timestamp: '17:59:30'
+          }
+        ]
+      },
+      {
+        id: 3,
+        method: 'GET',
+        path: '/public/client/config',
+        actualPath: '/public/client/config?app_id=app-1',
+        headers: { 'X-App-ID': 'app-1' },
+        transport: 'toolApi',
+        count: 1,
+        status: 'error',
+        statusCode: 401,
+        time: 8,
+        timestamp: '17:59:00'
+      }
+    ]))
+    const wrapper = await mountDocsTools()
+
+    expect(wrapper.text()).toContain('/client/login')
+    expect(wrapper.text()).toContain('x2')
+
+    await wrapper.find('[role="button"]').trigger('click')
+    await flushPromises()
+    expect(document.body.textContent).toContain('请求历史详情')
+    expect(document.body.textContent).toContain('"username": "Saved"')
+    expect(document.body.textContent).toContain('"X-App-ID": "app-1"')
+    expect(document.body.textContent).toContain('1 / 2')
+    expect(document.body.textContent).toContain('上一条')
+    documentButtonByText('响应').click()
+    await flushPromises()
+    expect(document.body.textContent).toContain('"token": "NEW"')
+
+    documentButtonByText('上一条').click()
+    await flushPromises()
+    const dialogText = document.body.querySelector('[role="dialog"]')?.textContent || ''
+    expect(dialogText).toContain('"token": "OLD"')
+    expect(dialogText).not.toContain('/public/client/config?app_id=app-1')
+    expect(dialogText).toContain('2 / 2')
+    expect(dialogText).toContain('下一条')
+
+    const deleteHistoryButton = wrapper.findAll('button').find(item =>
+      item.text().trim() === '' && item.classes().includes('h-5')
+    )
+    await deleteHistoryButton?.trigger('click')
+    expect(toast.deleted).toHaveBeenCalledWith('已删除历史记录')
+    expect(wrapper.text()).toContain('/client/login')
+
+    await buttonByText(wrapper, '发送').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('/client/login')
+
+    const clearHistoryButton = wrapper.findAll('button').find(item =>
+      item.text().trim() === '' && item.classes().includes('h-6')
+    )
+    await clearHistoryButton?.trigger('click')
+    expect(toast.success).toHaveBeenCalledWith('历史已清空')
+    expect(localStorage.getItem('hexlm_api_tools_history')).toBe('[]')
+  })
+
+  it('falls back to local quick paths when api docs request fails', async () => {
+    mockedDocsGet.mockRejectedValueOnce(new Error('network error'))
+
+    const wrapper = await mountDocsTools()
+
+    expect(wrapper.text()).not.toContain('文档接口加载失败，当前显示本地常用接口')
+    expect(wrapper.text()).toContain('客户端配置')
+    expect(wrapper.text()).toContain('Ping测试')
+  })
+})

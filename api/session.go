@@ -1,0 +1,169 @@
+package api
+
+import (
+	"net/http"
+	"strconv"
+	"time"
+
+	"github.com/gin-gonic/gin"
+	"hexmlm/internal/services"
+)
+
+// SessionListResponse 会话列表响应
+type SessionListResponse struct {
+	Total int64                           `json:"total"`
+	Items []services.AdminSessionWithUser `json:"items"`
+}
+
+// GetSessions 获取会话列表（在线用户监控）
+func GetSessions(c *gin.Context) {
+	appID := c.Query("app_id")
+	status := c.Query("status")
+	keyword := c.Query("keyword")
+	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
+	pageSize, _ := strconv.Atoi(c.DefaultQuery("page_size", "20"))
+
+	if page < 1 {
+		page = 1
+	}
+	if pageSize < 1 || pageSize > 100 {
+		pageSize = 20
+	}
+
+	// 验证应用归属
+	if appID != "" && !verifyAppOwnership(c, appID) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "无权访问此应用"})
+		return
+	}
+
+	userID, _ := getUserID(c)
+	sessionService := serviceProvider().Session()
+	result, err := sessionService.ListAdminSessions(userID, services.AdminSessionFilters{
+		AppID:   appID,
+		Status:  status,
+		Keyword: keyword,
+	}, page, pageSize, time.Now())
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "获取会话列表失败"})
+		return
+	}
+
+	c.JSON(http.StatusOK, SessionListResponse{Total: result.Total, Items: result.Items})
+}
+
+// GetSessionStats 获取会话统计
+func GetSessionStats(c *gin.Context) {
+	appID := c.Query("app_id")
+
+	userID, _ := getUserID(c)
+	if appID != "" {
+		if !verifyAppOwnership(c, appID) {
+			c.JSON(http.StatusForbidden, gin.H{"error": "无权访问此应用"})
+			return
+		}
+	}
+
+	sessionService := serviceProvider().Session()
+	stats, err := sessionService.GetAdminSessionStats(userID, appID, time.Now())
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "获取会话统计失败"})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"total":      stats.Total,
+		"online":     stats.Online,
+		"offline":    stats.Offline,
+		"peak_today": stats.PeakToday,
+	})
+}
+
+// KickSession 踢出会话
+func KickSession(c *gin.Context) {
+	id := c.Param("id")
+
+	sessionService := serviceProvider().Session()
+	session, err := sessionService.GetSessionByID(id)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "会话不存在"})
+		return
+	}
+
+	if !verifyAppOwnershipByAppID(c, session.AppID) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "无权操作"})
+		return
+	}
+
+	if err := sessionService.KickSession(id); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "踢出失败"})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"message": "已踢出"})
+}
+
+// KickUserSessions 踢出用户所有会话
+func KickUserSessions(c *gin.Context) {
+	var req struct {
+		UserID uint `json:"user_id" binding:"required"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "参数错误"})
+		return
+	}
+
+	sessionService := serviceProvider().Session()
+
+	// 验证用户归属
+	user, err := sessionService.FindLicenseUserByNumericID(req.UserID)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "用户不存在"})
+		return
+	}
+
+	if !verifyAppOwnershipByAppID(c, user.AppID) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "无权操作"})
+		return
+	}
+
+	count, err := sessionService.KickUserSessions(user.UserID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "踢出失败"})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"message": "已踢出",
+		"count":   count,
+	})
+}
+
+// CleanOfflineSessions 清理离线会话
+func CleanOfflineSessions(c *gin.Context) {
+	appID := c.Query("app_id")
+
+	userID, _ := getUserID(c)
+	if appID != "" {
+		if !verifyAppOwnership(c, appID) {
+			c.JSON(http.StatusForbidden, gin.H{"error": "无权访问此应用"})
+			return
+		}
+	}
+
+	sessionService := serviceProvider().Session()
+	result, err := sessionService.CleanAdminOfflineSessions(userID, appID, time.Now())
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "清理失败"})
+		return
+	}
+
+	if !result.HasApps {
+		c.JSON(http.StatusOK, gin.H{"message": "无数据", "deleted": 0})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"message": "清理完成",
+		"deleted": result.Deleted,
+	})
+}

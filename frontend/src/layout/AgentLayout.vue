@@ -1,0 +1,334 @@
+<script setup lang="ts">
+import { computed, ref, watch, nextTick, onErrorCaptured } from 'vue';
+import { useRouter, useRoute } from 'vue-router';
+import { agentMenuItems } from '@/config/agent-menu';
+import type { MenuItem } from '@/config/menu';
+import {
+  PanelLeftClose,
+  LogOut,
+  User as UserIcon,
+  ChevronDown,
+  Package,
+  ShieldCheck
+} from 'lucide-vue-next';
+import { Button } from '@/components/ui/button';
+import IdenticonAvatar from '@/components/IdenticonAvatar.vue';
+import {
+  Tooltip, TooltipContent, TooltipProvider, TooltipTrigger
+} from '@/components/ui/tooltip';
+import { Dialog, DialogScrollContent } from '@/components/ui/dialog';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import ThemeToggle from '@/components/ThemeToggle.vue';
+import Profile from '@/views/Profile.vue';
+import { useUserStore } from '@/stores/user';
+import { useAppStore } from '@/stores/app';
+import { cn } from '@/lib/utils';
+import { pageHeaderActionsClass, pageHeaderControlsClass } from '@/layout/pageActions';
+
+const router = useRouter();
+const route = useRoute();
+const userStore = useUserStore();
+const appStore = useAppStore();
+
+// 需要显示应用筛选器的模块
+const needsAppFilter = computed(() => {
+  return route.path.startsWith('/agent-portal/users') ||
+         route.path.startsWith('/agent-portal/cards') ||
+         route.path.startsWith('/agent-portal/products') ||
+         route.path.startsWith('/agent-portal/supply') ||
+         route.path.startsWith('/agent-portal/sales');
+});
+
+// 当进入需要应用筛选的模块时，加载应用列表
+watch(needsAppFilter, (needs) => {
+  if (needs) {
+    appStore.fetchApps();
+  }
+}, { immediate: true });
+
+const isCollapsed = ref(true);
+const profileDialogOpen = ref(false);
+const profileDialogKey = ref(0);
+const lastNonProfilePath = ref('/agent-portal/dashboard');
+
+watch(() => route.path, (path) => {
+  if (path === '/agent-portal/profile') {
+    profileDialogOpen.value = true;
+    return;
+  }
+
+  profileDialogOpen.value = false;
+  lastNonProfilePath.value = path;
+}, { immediate: true });
+
+const handleLogout = async () => {
+  try {
+    if (userStore.token) {
+      const csrfToken = localStorage.getItem('csrf_token');
+      await fetch('/auth/logout', {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${userStore.token}`,
+          ...(csrfToken ? { 'X-CSRF-Token': csrfToken } : {}),
+        },
+        body: JSON.stringify({}),
+      });
+    }
+  } catch (error) {
+    console.error('Logout request failed:', error);
+  } finally {
+    userStore.logout();
+    appStore.reset();
+    router.push('/login');
+  }
+};
+
+const toggleCollapse = () => {
+  isCollapsed.value = !isCollapsed.value;
+};
+
+const handleProfileDialogOpenChange = (open: boolean) => {
+  profileDialogOpen.value = open;
+  if (!open) {
+    profileDialogKey.value += 1;
+    if (route.path === '/agent-portal/profile') {
+      router.push(lastNonProfilePath.value || '/agent-portal/dashboard');
+    }
+  }
+};
+
+const activeParentMenu = computed(() => {
+  // 首先检查路径是否以 item.path 开头
+  let found = agentMenuItems.find(item => route.path.startsWith(item.path));
+  if (found) return found;
+  
+  // 如果没找到，检查路径是否在某个菜单的 children 中
+  for (const item of agentMenuItems) {
+    if (item.children) {
+      const childMatch = item.children.find(child => route.path === child.path || route.path.startsWith(child.path + '/'));
+      if (childMatch) return item;
+    }
+  }
+  return undefined;
+});
+
+const handleSidebarClick = async (item: MenuItem) => {
+  try {
+    await nextTick();
+    const firstChild = item.children?.[0];
+    if (firstChild) {
+      router.push(firstChild.path);
+    } else {
+      router.push(item.path);
+    }
+  } catch (error) {
+    console.error('Navigation error:', error);
+  }
+};
+
+// 捕获子组件的错误
+onErrorCaptured((error, _instance, info) => {
+  console.error('Component error captured:', error, info);
+  return false;
+});
+
+</script>
+
+<template>
+  <TooltipProvider>
+    <div class="flex h-screen bg-background text-foreground font-sans overflow-hidden" @error="(e) => console.error('Layout error:', e)">
+      
+      <!-- Desktop Sidebar -->
+      <aside :class="cn('hidden md:flex border-r bg-card flex-col transition-all duration-300 ease-in-out z-20', isCollapsed ? 'w-12' : 'w-48')">
+        <div class="h-12 flex items-center justify-center border-b overflow-hidden relative flex-shrink-0">
+          <!-- 展开状态：Logo + 文字 居中 + 折叠按钮 -->
+          <div v-if="!isCollapsed" class="flex items-center justify-center w-full relative">
+            <div class="flex items-center space-x-2">
+              <svg class="w-7 h-7 animate-heartbeat" viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg">
+                <path fill="#33A95B" d="M102.3,74.78c14.89,9.06,15.28,25.6,14.68,36.06c-0.12,2.11,2.71,2.87,3.68,1c0.96-1.85,1.78-3.78,2.44-5.76c0.95-2.84,4.67-3.47,6.48-1.09c3.33,4.37,5.12,9.73,5.08,15.23c0,18.91-15.32,34.23-34.23,34.23s-34.21-15.32-34.21-34.21C68,104.13,90.44,91.21,95.42,77.23C96.43,74.42,99.76,73.23,102.3,74.78z"/>
+                <path fill="currentColor" d="M99.66,164.37c-5.37,0-11.18-0.92-16.89-2.68c-6.95-2.14-13.28-5.37-18.82-9.59c-9.67-7.36-21.28-21.31-21.72-45.96c-0.05-0.9-0.34-7.43,2.18-16.1c2.44-8.4,8.1-20.55,21.21-30.7c1.27-0.99,2.93-1.31,4.55-0.88c1.83,0.48,3.42,1.87,4.15,3.62c0.79,1.89,1.72,2.16,2.07,2.2c-0.03,0-0.06,0.01-0.01,0.01h0.01c0.43-0.12,2.37-0.79,4.88-3.48c4.95-5.33,8.07-14.12,9.82-20.55c0.41-1.52,1.46-2.83,2.87-3.61c1.4-0.77,2.99-0.93,4.47-0.47c3.61,1.13,10.15,4.59,16.71,10.64c5.28,4.87,12.27,13.06,15.61,24.41c0.46,1.55-0.43,3.18-1.98,3.64c-1.55,0.46-3.18-0.43-3.64-1.98c-2.96-10.07-9.23-17.39-13.96-21.76c-6.19-5.71-11.93-8.54-14.41-9.33c-0.01,0.01-0.02,0.01-0.02,0.02C89.7,67.77,78.43,69.95,77.17,70.11c-0.68,0.08-5.66,0.45-8.25-5.76c-0.01-0.03-0.04-0.06-0.06-0.09c-9.26,7.27-15.56,16.42-18.75,27.18c-2.42,8.19-2.03,14.31-2.02,14.37c0,0.05,0.01,0.11,0.01,0.16c0.16,9.51,2.14,18.03,5.87,25.33c3.24,6.33,7.79,11.76,13.54,16.14c10.73,8.18,23.53,11.07,32.2,11.07c0.23,0,0.45,0,0.67-0.01c8.21-0.14,15.75-1.73,22.43-4.72c5.88-2.63,11.12-6.36,15.58-11.08c10.55-11.16,14.89-25.92,14.51-35.58c-0.01-0.13-0.01-0.27,0-0.41c0.7-22.7-10.68-35.31-17.52-40.82c-1.26-1.01-1.46-2.86-0.45-4.12c1.01-1.26,2.86-1.46,4.12-0.45c3.77,3.03,9.13,8.29,13.3,16.2c4.58,8.67,6.73,18.55,6.4,29.36c0.43,10.89-4.39,27.43-16.11,39.83c-4.99,5.28-10.86,9.45-17.44,12.4c-7.4,3.31-15.72,5.08-24.72,5.24C100.21,164.37,99.93,164.37,99.66,164.37z"/>
+              </svg>
+              <span class="text-base font-black tracking-tight">Hex<span class="text-emerald-500 dark:text-emerald-400">LM</span></span>
+            </div>
+            <Button variant="ghost" size="icon" tooltip="折叠侧边栏" @click="toggleCollapse" class="h-7 w-7 absolute right-2">
+              <PanelLeftClose class="w-4 h-4" />
+            </Button>
+          </div>
+          <!-- 折叠状态：仅 Logo -->
+          <svg v-else class="w-9 h-9 animate-heartbeat cursor-pointer hover:opacity-80 transition-opacity" viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg" @click="toggleCollapse">
+              <path fill="#33A95B" d="M102.3,74.78c14.89,9.06,15.28,25.6,14.68,36.06c-0.12,2.11,2.71,2.87,3.68,1c0.96-1.85,1.78-3.78,2.44-5.76c0.95-2.84,4.67-3.47,6.48-1.09c3.33,4.37,5.12,9.73,5.08,15.23c0,18.91-15.32,34.23-34.23,34.23s-34.21-15.32-34.21-34.21C68,104.13,90.44,91.21,95.42,77.23C96.43,74.42,99.76,73.23,102.3,74.78z"/>
+              <path fill="currentColor" d="M99.66,164.37c-5.37,0-11.18-0.92-16.89-2.68c-6.95-2.14-13.28-5.37-18.82-9.59c-9.67-7.36-21.28-21.31-21.72-45.96c-0.05-0.9-0.34-7.43,2.18-16.1c2.44-8.4,8.1-20.55,21.21-30.7c1.27-0.99,2.93-1.31,4.55-0.88c1.83,0.48,3.42,1.87,4.15,3.62c0.79,1.89,1.72,2.16,2.07,2.2c-0.03,0-0.06,0.01-0.01,0.01h0.01c0.43-0.12,2.37-0.79,4.88-3.48c4.95-5.33,8.07-14.12,9.82-20.55c0.41-1.52,1.46-2.83,2.87-3.61c1.4-0.77,2.99-0.93,4.47-0.47c3.61,1.13,10.15,4.59,16.71,10.64c5.28,4.87,12.27,13.06,15.61,24.41c0.46,1.55-0.43,3.18-1.98,3.64c-1.55,0.46-3.18-0.43-3.64-1.98c-2.96-10.07-9.23-17.39-13.96-21.76c-6.19-5.71-11.93-8.54-14.41-9.33c-0.01,0.01-0.02,0.01-0.02,0.02C89.7,67.77,78.43,69.95,77.17,70.11c-0.68,0.08-5.66,0.45-8.25-5.76c-0.01-0.03-0.04-0.06-0.06-0.09c-9.26,7.27-15.56,16.42-18.75,27.18c-2.42,8.19-2.03,14.31-2.02,14.37c0,0.05,0.01,0.11,0.01,0.16c0.16,9.51,2.14,18.03,5.87,25.33c3.24,6.33,7.79,11.76,13.54,16.14c10.73,8.18,23.53,11.07,32.2,11.07c0.23,0,0.45,0,0.67-0.01c8.21-0.14,15.75-1.73,22.43-4.72c5.88-2.63,11.12-6.36,15.58-11.08c10.55-11.16,14.89-25.92,14.51-35.58c-0.01-0.13-0.01-0.27,0-0.41c0.7-22.7-10.68-35.31-17.52-40.82c-1.26-1.01-1.46-2.86-0.45-4.12c1.01-1.26,2.86-1.46,4.12-0.45c3.77,3.03,9.13,8.29,13.3,16.2c4.58,8.67,6.73,18.55,6.4,29.36c0.43,10.89-4.39,27.43-16.11,39.83c-4.99,5.28-10.86,9.45-17.44,12.4c-7.4,3.31-15.72,5.08-24.72,5.24C100.21,164.37,99.93,164.37,99.66,164.37z"/>
+            </svg>
+        </div>
+
+        <div class="flex-1 overflow-y-auto overflow-x-hidden py-3 custom-scrollbar">
+          <nav class="space-y-1 px-2">
+            <div v-for="item in agentMenuItems" :key="item.path">
+              <Tooltip :key="`tooltip-${item.path}`" :delay-duration="0" :disabled="!isCollapsed">
+                <TooltipTrigger as-child>
+                  <button @click="handleSidebarClick(item)" :class="cn('w-full flex items-center rounded-md transition-all duration-200 group h-9 justify-center', activeParentMenu?.path === item.path ? 'bg-primary text-primary-foreground shadow-sm' : 'text-muted-foreground hover:bg-secondary/80 hover:text-foreground')">
+                    <component :is="item.icon" :class="cn('w-4 h-4 flex-shrink-0', !isCollapsed && 'mr-2')" />
+                    <span v-if="!isCollapsed" class="text-sm font-medium whitespace-nowrap overflow-hidden">{{ item.title }}</span>
+                  </button>
+                </TooltipTrigger>
+                <TooltipContent side="right" :side-offset="10">{{ item.title }}</TooltipContent>
+              </Tooltip>
+            </div>
+          </nav>
+        </div>
+
+        <!-- Agent Profile (h-14) -->
+        <div class="h-14 border-t overflow-hidden flex-shrink-0 flex items-center px-2">
+          <DropdownMenu>
+            <DropdownMenuTrigger as-child>
+               <div :class="cn('w-full flex items-center transition-all cursor-pointer hover:opacity-80 rounded-md p-1 hover:bg-secondary/50', isCollapsed ? 'justify-center' : '')">
+                <IdenticonAvatar
+                  :seed="userStore.user?.id || userStore.user?.username || 'agent'"
+                  :label="`${userStore.user?.username || 'Agent'}头像`"
+                  size="sm"
+                />
+                <div :class="cn('transition-all duration-300 text-left overflow-hidden', isCollapsed ? 'opacity-0 w-0 ml-0' : 'opacity-100 ml-3')">
+                  <p class="text-xs font-bold truncate w-32 text-foreground">{{ userStore.user?.username || 'Agent' }}</p>
+                  <p class="text-[10px] text-muted-foreground truncate w-32">代理商</p>
+                </div>
+              </div>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" class="w-56">
+              <DropdownMenuItem @click="router.push('/agent-portal/profile')"><UserIcon class="mr-2 h-4 w-4" />个人资料</DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem @click="handleLogout" class="text-destructive"><LogOut class="mr-2 h-4 w-4" />退出登录</DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+      </aside>
+
+      <!-- Main Content Container -->
+      <main class="flex-1 flex flex-col h-screen overflow-hidden bg-background">
+        <header class="h-12 bg-background border-b z-10 flex-shrink-0">
+          <div class="h-full flex items-center justify-between px-6">
+            <div class="flex items-center space-x-2">
+                <DropdownMenu>
+                  <DropdownMenuTrigger as-child>
+                    <button class="flex items-center text-lg font-bold tracking-tight text-foreground hover:bg-muted/50 px-2 py-1 -ml-2 rounded-md transition-colors outline-none">
+                       <component :is="activeParentMenu?.icon" class="w-5 h-5 mr-2 text-primary" v-if="activeParentMenu?.icon" />
+                       {{ activeParentMenu?.title }}
+                       <ChevronDown class="w-4 h-4 ml-1 text-muted-foreground/50" />
+                    </button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="start" class="w-35">
+                    <DropdownMenuItem v-for="item in agentMenuItems" :key="item.path" @click="handleSidebarClick(item)" :class="cn('flex justify-center w-full items-center gap-2', {'bg-secondary/50': activeParentMenu?.path === item.path})">
+                       <component :is="item.icon" class="w-4 h-4" />
+                       <span>{{ item.title }}</span>
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+            </div>
+            <ThemeToggle surface="agent" />
+          </div>
+
+        </header>
+        
+        <!-- Content Area -->
+        <div class="flex-1 overflow-hidden bg-background flex flex-col">
+          <!-- 子页面导航栏 -->
+          <div v-if="activeParentMenu?.children?.length && activeParentMenu.children.length > 1" class="px-4 pt-4 pb-0 flex-shrink-0">
+            <div class="flex items-center justify-between">
+              <Tabs :model-value="route.path" class="w-auto">
+                <TabsList class="h-10 w-auto inline-flex">
+                  <TabsTrigger
+                    v-for="sub in activeParentMenu.children"
+                    :key="sub.path"
+                    :value="sub.path"
+                    @click="() => { try { router.push(sub.path) } catch (e) { console.error(e) } }"
+                    class="text-sm px-4 h-8 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground"
+                  >
+                    {{ sub.title }}
+                  </TabsTrigger>
+                </TabsList>
+              </Tabs>
+              <!-- 右侧控件区域 -->
+              <div :class="pageHeaderControlsClass">
+                <!-- 应用筛选器 -->
+                <div v-if="needsAppFilter" class="flex items-center space-x-2">
+                  <Select
+                    v-if="!appStore.loading && appStore.apps.length > 0"
+                    :model-value="appStore.currentAppId || ''"
+                    @update:model-value="(v) => appStore.setCurrentApp(v ? String(v) : null)"
+                  >
+                    <SelectTrigger class="h-8 w-36 text-xs">
+                      <Package class="w-3.5 h-3.5 mr-2 text-muted-foreground" />
+                      <SelectValue placeholder="选择应用" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem
+                        v-for="app in appStore.apps"
+                        :key="app.app_id"
+                        :value="app.app_id"
+                        class="text-xs"
+                      >
+                        {{ app.name }}
+                      </SelectItem>
+                    </SelectContent>
+                  </Select>
+                  <div v-else-if="appStore.loading" class="h-8 w-36 flex items-center justify-center text-xs text-muted-foreground">
+                    加载中...
+                  </div>
+                </div>
+                <!-- 页面自定义控件插槽 -->
+                <div id="page-header-actions" :class="pageHeaderActionsClass"></div>
+              </div>
+            </div>
+          </div>
+          <div class="flex-1 overflow-hidden flex flex-col">
+            <router-view></router-view>
+          </div>
+        </div>
+
+        <!-- 全局底栏 -->
+        <div class="h-14 border-t bg-background/95 backdrop-blur flex items-center flex-shrink-0 relative px-6">
+          <!-- 中间标识（绝对定位居中） -->
+          <div class="absolute left-1/2 -translate-x-1/2 flex items-center text-[10px] text-muted-foreground uppercase tracking-widest font-black pointer-events-none">
+            <ShieldCheck class="w-4 h-4 mr-2 text-green-600 animate-pulse" /> Agent Portal Active
+          </div>
+          <!-- 页面自定义底栏控件插槽（全宽） -->
+          <div id="page-footer-actions" class="flex-1 flex items-center"></div>
+        </div>
+      </main>
+
+      <Dialog :open="profileDialogOpen" @update:open="handleProfileDialogOpenChange">
+        <DialogScrollContent class="max-w-3xl p-0 sm:max-h-[85vh]">
+          <Profile :key="profileDialogKey" />
+        </DialogScrollContent>
+      </Dialog>
+    </div>
+  </TooltipProvider>
+</template>
+
+<style scoped>
+.custom-scrollbar::-webkit-scrollbar { width: 3px; }
+.custom-scrollbar::-webkit-scrollbar-track { background: transparent; }
+.custom-scrollbar::-webkit-scrollbar-thumb { background: rgba(156, 163, 175, 0.2); border-radius: 2px; }
+
+/* 心跳动画 */
+.animate-heartbeat {
+  animation: heartbeat 2s ease-in-out infinite;
+}
+
+@keyframes heartbeat {
+  0%, 100% { transform: scale(1); }
+  14% { transform: scale(1.15); }
+  28% { transform: scale(1); }
+  42% { transform: scale(1.1); }
+  56% { transform: scale(1); }
+}
+</style>

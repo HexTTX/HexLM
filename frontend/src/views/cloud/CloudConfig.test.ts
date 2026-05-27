@@ -1,0 +1,401 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ref } from 'vue'
+import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import CloudConfig from './CloudConfig.vue'
+import api from '@/lib/axios'
+import { useAppStore } from '@/stores/app'
+
+const toast = {
+  success: vi.fn(),
+  error: vi.fn(),
+  warning: vi.fn(),
+  deleted: vi.fn(),
+  processing: vi.fn()
+}
+
+const moduleDisabled = ref(false)
+const moduleLoading = ref(false)
+const checkModuleStatus = vi.fn()
+const goToAppConfig = vi.fn()
+const writeText = vi.fn()
+
+vi.mock('@/lib/axios', () => ({
+  default: {
+    get: vi.fn(),
+    post: vi.fn(),
+    put: vi.fn(),
+    delete: vi.fn()
+  }
+}))
+
+vi.mock('@/composables/useToast', () => ({
+  useToast: () => toast
+}))
+
+vi.mock('@/composables/useModuleGate', () => ({
+  useModuleGate: () => ({
+    moduleDisabled,
+    moduleLoading,
+    checkModuleStatus,
+    goToAppConfig
+  })
+}))
+
+vi.mock('@/components/ui/dialog', () => ({
+  Dialog: { props: ['open'], template: '<div v-if="open"><slot /></div>' },
+  DialogContent: { template: '<div><slot /></div>' },
+  DialogDescription: { template: '<div><slot /></div>' },
+  DialogHeader: { template: '<div><slot /></div>' },
+  DialogTitle: { template: '<div><slot /></div>' },
+  DialogFooter: { template: '<div><slot /></div>' }
+}))
+
+vi.mock('@/components/ui/select', () => ({
+  Select: { template: '<div><slot /></div>' },
+  SelectContent: { template: '<div><slot /></div>' },
+  SelectItem: { template: '<button type="button"><slot /></button>' },
+  SelectTrigger: { template: '<button type="button"><slot /></button>' },
+  SelectValue: { template: '<span><slot /></span>' }
+}))
+
+const mockedApiGet = vi.mocked(api.get)
+const mockedApiPost = vi.mocked(api.post)
+const mockedApiPut = vi.mocked(api.put)
+const mockedApiDelete = vi.mocked(api.delete)
+
+const configs = [
+  {
+    id: 'config-1',
+    key: 'feature.flag',
+    value: 'true',
+    type: 'boolean',
+    status: 'active',
+    description: 'Feature flag',
+    updated_at: '2026-05-17T00:00:00Z',
+    version: 2
+  },
+  {
+    id: 'config-2',
+    key: 'welcome.text',
+    value: 'hello cloud config',
+    type: 'string',
+    status: 'inactive',
+    description: 'Welcome message',
+    updated_at: '2026-05-10T00:00:00Z',
+    version: 1
+  }
+]
+
+async function mountCloudConfig() {
+  const wrapper = mount(CloudConfig, {
+    attachTo: document.body
+  })
+  await flushPromises()
+  await flushPromises()
+  return wrapper
+}
+
+function setupCurrentApp(currentAppId: string | null = 'app-1') {
+  const appStore = useAppStore()
+  appStore.apps = [
+    { app_id: 'app-1', name: 'Main App', status: 'active' }
+  ]
+  appStore.setCurrentApp(currentAppId)
+}
+
+function mockConfigResponses(items = configs) {
+  mockedApiGet.mockImplementation((url: string) => {
+    if (url === 'cloud/configs') {
+      return Promise.resolve({ data: { items: items.map(item => ({ ...item })) } })
+    }
+    return Promise.resolve({ data: {} })
+  })
+  mockedApiPost.mockResolvedValue({ data: {} })
+  mockedApiPut.mockResolvedValue({ data: {} })
+  mockedApiDelete.mockResolvedValue({ data: {} })
+}
+
+function searchInput(wrapper: ReturnType<typeof mount>) {
+  return wrapper.get<HTMLInputElement>('#config-search')
+}
+
+function buttonByText(wrapper: ReturnType<typeof mount>, text: string) {
+  const button = wrapper.findAll('button').find(item => item.text().includes(text))
+  if (!button) throw new Error(`Button not found: ${text}`)
+  return button
+}
+
+function exactButtonByText(wrapper: ReturnType<typeof mount>, text: string) {
+  const button = wrapper.findAll('button').find(item => item.text().trim() === text)
+  if (!button) throw new Error(`Button not found: ${text}`)
+  return button
+}
+
+function inputByPlaceholder(wrapper: ReturnType<typeof mount>, text: string) {
+  const input = wrapper.findAll('input').find(item => item.attributes('placeholder') === text)
+  if (!input) throw new Error(`Input not found: ${text}`)
+  return input
+}
+
+function teleportedButtonByText(text: string) {
+  const button = Array.from(document.body.querySelectorAll('button')).find(item => item.textContent?.includes(text))
+  if (!button) throw new Error(`Teleported button not found: ${text}`)
+  return button
+}
+
+function rowByText(wrapper: ReturnType<typeof mount>, ...texts: string[]) {
+  const row = wrapper.findAll('div')
+    .filter(item => texts.every(text => item.text().includes(text)) && item.findAll('button').length >= 3)
+    .sort((left, right) => left.text().length - right.text().length)[0]
+  if (!row) throw new Error(`Row not found: ${texts.join(', ')}`)
+  return row
+}
+
+function iconButtons(wrapper: ReturnType<typeof mount>) {
+  return wrapper.findAll('button').filter(item => item.text().trim() === '')
+}
+
+describe('CloudConfig', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-05-17T00:00:00Z'))
+    setActivePinia(createPinia())
+    localStorage.clear()
+    document.body.innerHTML = '<div id="page-header-actions"></div><div id="page-footer-actions"></div>'
+    moduleDisabled.value = false
+    moduleLoading.value = false
+    vi.clearAllMocks()
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText }
+    })
+    mockConfigResponses()
+  })
+
+  afterEach(() => {
+    vi.clearAllTimers()
+    vi.useRealTimers()
+    document.body.innerHTML = ''
+    vi.restoreAllMocks()
+  })
+
+  it('skips config request and shows empty state without current app', async () => {
+    setupCurrentApp(null)
+    const wrapper = await mountCloudConfig()
+
+    expect(checkModuleStatus).toHaveBeenCalled()
+    expect(mockedApiGet).not.toHaveBeenCalledWith('cloud/configs', expect.anything())
+    expect(wrapper.text()).toContain('暂无配置项，请先创建应用')
+    expect(searchInput(wrapper).attributes('disabled')).toBeDefined()
+  })
+
+  it('shows module disabled state and routes to app config', async () => {
+    setupCurrentApp()
+    moduleDisabled.value = true
+    const wrapper = await mountCloudConfig()
+
+    expect(wrapper.text()).toContain('云功能已禁用')
+    expect(wrapper.text()).toContain('当前应用的云功能未启用')
+
+    await buttonByText(wrapper, '前往配置').trigger('click')
+
+    expect(goToAppConfig).toHaveBeenCalled()
+  })
+
+  it('loads cloud configs with current app and renders rows', async () => {
+    setupCurrentApp()
+    const wrapper = await mountCloudConfig()
+
+    expect(mockedApiGet).toHaveBeenCalledWith('cloud/configs', {
+      params: {
+        page_size: 500,
+        app_id: 'app-1'
+      }
+    })
+    expect(wrapper.text()).toContain('feature.flag')
+    expect(wrapper.text()).toContain('布尔')
+    expect(wrapper.text()).toContain('启用')
+    expect(wrapper.text()).toContain('Feature flag')
+    expect(wrapper.text()).toContain('是')
+    expect(wrapper.text()).toContain('welcome.text')
+  })
+
+  it('filters configs by keyword and status', async () => {
+    setupCurrentApp()
+    const wrapper = await mountCloudConfig()
+
+    await searchInput(wrapper).setValue('welcome')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('welcome.text')
+    expect(wrapper.text()).not.toContain('feature.flag')
+
+    await buttonByText(wrapper, '启用').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('暂无配置项')
+    teleportedButtonByText('刷新').click()
+    await flushPromises()
+
+    expect(mockedApiGet).toHaveBeenLastCalledWith('cloud/configs', {
+      params: {
+        page_size: 500,
+        app_id: 'app-1',
+        status: 'active',
+        keyword: 'welcome'
+      }
+    })
+  })
+
+  it('refreshes configs from header action', async () => {
+    setupCurrentApp()
+    await mountCloudConfig()
+    mockedApiGet.mockClear()
+
+    teleportedButtonByText('刷新').click()
+    await flushPromises()
+
+    expect(mockedApiGet).toHaveBeenCalledWith('cloud/configs', {
+      params: {
+        page_size: 500,
+        app_id: 'app-1'
+      }
+    })
+    expect(toast.success).toHaveBeenCalledWith('云配置已刷新')
+  })
+
+  it('validates and creates cloud config', async () => {
+    setupCurrentApp()
+    const wrapper = await mountCloudConfig()
+
+    teleportedButtonByText('添加配置').click()
+    await flushPromises()
+
+    await exactButtonByText(wrapper, '保存').trigger('click')
+
+    expect(toast.warning).toHaveBeenCalledWith('请输入配置键名')
+    expect(mockedApiPost).not.toHaveBeenCalledWith('cloud/configs', expect.anything())
+
+    await inputByPlaceholder(wrapper, '如: app_name').setValue('new.config')
+    await inputByPlaceholder(wrapper, '配置项用途说明...').setValue('New config')
+    await exactButtonByText(wrapper, '保存').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPost).toHaveBeenCalledWith('cloud/configs', {
+      app_id: 'app-1',
+      key: 'new.config',
+      value: '',
+      type: 'string',
+      description: 'New config',
+      status: 'active'
+    })
+    expect(toast.success).toHaveBeenCalledWith('配置已创建')
+  })
+
+  it('updates existing config', async () => {
+    setupCurrentApp()
+    const wrapper = await mountCloudConfig()
+
+    await rowByText(wrapper, 'feature.flag', 'Feature flag').findAll('button')[1]!.trigger('click')
+    await inputByPlaceholder(wrapper, '配置项用途说明...').setValue('Updated flag')
+    await exactButtonByText(wrapper, '保存').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPut).toHaveBeenCalledWith('/cloud/configs/config-1', {
+      key: 'feature.flag',
+      value: 'true',
+      type: 'boolean',
+      description: 'Updated flag',
+      status: 'active'
+    })
+    expect(toast.success).toHaveBeenCalledWith('配置已更新')
+  })
+
+  it('shows save error and keeps edit dialog when config update fails', async () => {
+    setupCurrentApp()
+    const wrapper = await mountCloudConfig()
+
+    await rowByText(wrapper, 'feature.flag', 'Feature flag').findAll('button')[1]!.trigger('click')
+    await inputByPlaceholder(wrapper, '配置项用途说明...').setValue('Broken flag')
+    mockedApiPut.mockRejectedValueOnce({ response: { data: { message: '配置保存失败' } } })
+    mockedApiGet.mockClear()
+
+    await exactButtonByText(wrapper, '保存').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPut).toHaveBeenCalledWith('/cloud/configs/config-1', {
+      key: 'feature.flag',
+      value: 'true',
+      type: 'boolean',
+      description: 'Broken flag',
+      status: 'active'
+    })
+    expect(toast.error).toHaveBeenCalledWith('配置保存失败')
+    expect(toast.success).not.toHaveBeenCalledWith('配置已更新')
+    expect(mockedApiGet).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('编辑配置')
+    expect((inputByPlaceholder(wrapper, '配置项用途说明...').element as HTMLInputElement).value).toBe('Broken flag')
+  })
+
+  it('deletes config', async () => {
+    setupCurrentApp()
+    const wrapper = await mountCloudConfig()
+
+    await rowByText(wrapper, 'feature.flag', 'Feature flag').findAll('button')[2]!.trigger('click')
+    await flushPromises()
+
+    expect(mockedApiDelete).toHaveBeenCalledWith('/cloud/configs/config-1')
+    expect(toast.deleted).toHaveBeenCalledWith('配置已删除')
+  })
+
+  it('shows delete error and keeps config when deletion fails', async () => {
+    setupCurrentApp()
+    const wrapper = await mountCloudConfig()
+    mockedApiDelete.mockRejectedValueOnce({ response: { data: { message: '配置删除失败' } } })
+
+    await rowByText(wrapper, 'feature.flag', 'Feature flag').findAll('button')[2]!.trigger('click')
+    await flushPromises()
+
+    expect(mockedApiDelete).toHaveBeenCalledWith('/cloud/configs/config-1')
+    expect(toast.error).toHaveBeenCalledWith('配置删除失败')
+    expect(toast.deleted).not.toHaveBeenCalled()
+    expect(rowByText(wrapper, 'feature.flag', 'Feature flag').exists()).toBe(true)
+  })
+
+  it('copies config key to clipboard', async () => {
+    setupCurrentApp()
+    const wrapper = await mountCloudConfig()
+
+    await iconButtons(wrapper)[0]!.trigger('click')
+
+    expect(writeText).toHaveBeenCalledWith('feature.flag')
+    expect(toast.success).toHaveBeenCalledWith('已复制配置键')
+  })
+
+  it('shows error state when initial load fails', async () => {
+    setupCurrentApp()
+    mockedApiGet.mockRejectedValue({ response: { data: { message: '配置失败' } } })
+
+    const wrapper = await mountCloudConfig()
+
+    expect(wrapper.text()).toContain('云配置暂时不可用')
+    expect(wrapper.text()).toContain('配置失败')
+    expect(toast.error).toHaveBeenCalledWith('配置失败')
+  })
+
+  it('shows stale data alert when refresh fails with cached configs', async () => {
+    setupCurrentApp()
+    const wrapper = await mountCloudConfig()
+    mockedApiGet.mockRejectedValue({ response: { data: { message: '刷新失败' } } })
+
+    teleportedButtonByText('刷新').click()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('当前显示的是上次成功加载的云配置')
+    expect(wrapper.text()).toContain('刷新失败')
+    expect(wrapper.text()).toContain('feature.flag')
+    expect(toast.error).toHaveBeenCalledWith('刷新失败')
+  })
+})

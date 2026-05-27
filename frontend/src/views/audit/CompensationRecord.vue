@@ -1,0 +1,470 @@
+﻿<script setup lang="ts">
+import { ref, watch, onMounted, type Component } from 'vue';
+import { useDebounceFn } from '@vueuse/core';
+import { Card, CardContent } from '@/components/ui/card';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import TableStatusRow from '@/components/TableStatusRow.vue';
+import StaleDataAlert from '@/components/StaleDataAlert.vue';
+import UserIdentity from '@/components/UserIdentity.vue';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Textarea } from '@/components/ui/textarea';
+import {
+    Gift, Plus, Search, CheckCircle, Clock, XCircle,
+    Lightbulb, HelpCircle, ChevronLeft, ChevronRight, Download, RefreshCw
+} from 'lucide-vue-next';
+import { cn } from '@/lib/utils';
+import { dialogInputClass, dialogSelectTriggerClass, dialogTextareaClass } from '@/lib/dialogFormStyles';
+import { useToast } from '@/composables/useToast';
+import { useAppStore } from '@/stores/app';
+import { formatDateTime } from '@/utils/formatters';
+import { getErrorMessage } from '@/utils/errors';
+import api from '@/lib/axios';
+
+const toast = useToast();
+const appStore = useAppStore();
+
+// 接口（匹配后端 Compensation 模型）
+interface CompensationRecord {
+    record_id: string;
+    created_at: string;
+    app_id: string;
+    license_user_id: string;
+    username: string;
+    type: string;
+    time_value: number;
+    points_value: number;
+    reason: string;
+    status: string;
+    operator_id: number;
+    operator_name: string;
+    processed_at: string | null;
+    user_id: string;
+}
+
+interface CompensationQueryParams {
+    app_id?: string | null;
+    status?: StatusType;
+    keyword?: string;
+    page_size?: number;
+}
+
+// 数据状态
+const records = ref<CompensationRecord[]>([]);
+const loading = ref(false);
+const loadError = ref('');
+const isRefreshing = ref(false);
+const searchQuery = ref('');
+const statusFilter = ref<StatusFilter>('all');
+
+type CompType = 'time' | 'points' | 'card' | 'refund';
+type StatusType = 'pending' | 'approved' | 'rejected';
+type StatusFilter = StatusType | 'all';
+
+const statusOptions: Array<{ v: StatusFilter; l: string }> = [
+    { v: 'all', l: '全部' },
+    { v: 'pending', l: '待审核' },
+    { v: 'approved', l: '已通过' },
+    { v: 'rejected', l: '已拒绝' }
+];
+
+const typeConfig: Record<CompType, { label: string; unit: string; color: string; bg: string }> = {
+    time: { label: '时长补偿', unit: '天', color: 'text-blue-500', bg: 'bg-blue-500/10' },
+    points: { label: '点数补偿', unit: '点', color: 'text-green-500', bg: 'bg-green-500/10' },
+    card: { label: '卡密补发', unit: '张', color: 'text-purple-500', bg: 'bg-purple-500/10' },
+    refund: { label: '退款', unit: '元', color: 'text-amber-500', bg: 'bg-amber-500/10' }
+};
+
+const statusConfig: Record<StatusType, { label: string; icon: Component; color: string; bg: string }> = {
+    pending: { label: '待审核', icon: Clock, color: 'text-amber-500', bg: 'bg-amber-500/10' },
+    approved: { label: '已通过', icon: CheckCircle, color: 'text-green-500', bg: 'bg-green-500/10' },
+    rejected: { label: '已拒绝', icon: XCircle, color: 'text-red-500', bg: 'bg-red-500/10' }
+};
+
+
+// 加载数据
+const loadRecords = async (refresh = false) => {
+    if (!appStore.currentAppId) {
+        records.value = [];
+        loadError.value = '';
+        loading.value = false;
+        isRefreshing.value = false;
+        return false;
+    }
+
+    const hadCachedItems = records.value.length > 0;
+    if (refresh && hadCachedItems) {
+        isRefreshing.value = true;
+    } else {
+        loading.value = true;
+        records.value = [];
+    }
+    loadError.value = '';
+    try {
+        const params: CompensationQueryParams = {};
+        if (appStore.currentAppId) params.app_id = appStore.currentAppId;
+        if (statusFilter.value !== 'all') params.status = statusFilter.value;
+        if (searchQuery.value.trim()) params.keyword = searchQuery.value.trim();
+
+        const res = await api.get('compensations', { params });
+        records.value = res.data.items || [];
+        return true;
+    } catch (err: unknown) {
+        loadError.value = getErrorMessage(err, '加载补偿记录失败，请稍后重试');
+        toast.error(loadError.value);
+        return false;
+    } finally {
+        loading.value = false;
+        isRefreshing.value = false;
+    }
+};
+
+
+const refreshRecords = async () => {
+    const loaded = await loadRecords(true);
+    if (loaded) {
+        toast.success('补偿记录已刷新');
+    }
+};
+
+const createDialogOpen = ref(false);
+const newComp = ref({ user_id: '', type: 'time' as CompType, amount: 0, reason: '' });
+
+const openCreateDialog = () => {
+    newComp.value = { user_id: '', type: 'time', amount: 0, reason: '' };
+    createDialogOpen.value = true;
+};
+
+const createCompensation = async () => {
+    if (!newComp.value.user_id || !newComp.value.reason) {
+        toast.warning('请填写完整信息');
+        return;
+    }
+    try {
+        await api.post('compensations', {
+            app_id: appStore.currentAppId,
+            license_user_id: newComp.value.user_id.trim(),
+            type: newComp.value.type,
+            time_value: newComp.value.type === 'time' ? newComp.value.amount : 0,
+            points_value: newComp.value.type === 'points' ? newComp.value.amount : 0,
+            reason: newComp.value.reason
+        });
+        toast.success('补偿申请已提交');
+        createDialogOpen.value = false;
+        loadRecords();
+    } catch (err: unknown) {
+        toast.error(getErrorMessage(err, '创建失败'));
+    }
+};
+
+const approveRecord = async (record: CompensationRecord) => {
+    try {
+        await api.put(`/compensations/${record.record_id}/approve`);
+        toast.success('已通过');
+        loadRecords();
+    } catch (err: unknown) {
+        toast.error(getErrorMessage(err, '操作失败'));
+    }
+};
+
+const rejectRecord = async (record: CompensationRecord) => {
+    try {
+        await api.put(`/compensations/${record.record_id}/reject`);
+        toast.rejected('已拒绝');
+        loadRecords();
+    } catch (err: unknown) {
+        toast.error(getErrorMessage(err, '操作失败'));
+    }
+};
+
+// 导出补偿记录
+const exportRecords = async () => {
+    try {
+        const params: CompensationQueryParams = { app_id: appStore.currentAppId, page_size: 10000 };
+        if (statusFilter.value !== 'all') params.status = statusFilter.value;
+        if (searchQuery.value.trim()) params.keyword = searchQuery.value;
+
+        const res = await api.get('compensations', { params });
+        const exportData = res.data.items || [];
+
+        // 生成 CSV 内容
+        const headers = ['用户名', '用户ID', '补偿类型', '时长(分钟)', '点数', '原因', '状态', '审批人', '申请时间', '处理时间'];
+        const rows = exportData.map((record: CompensationRecord) => [
+            record.username || '',
+            record.license_user_id || '',
+            typeConfig[record.type as CompType]?.label || record.type,
+            record.time_value || 0,
+            record.points_value || 0,
+            record.reason || '',
+            statusConfig[record.status as StatusType]?.label || record.status,
+            record.operator_name || '',
+            record.created_at || '',
+            record.processed_at || ''
+        ]);
+
+        const csv = [headers, ...rows].map(row => row.map((cell: string) => `"${cell}"`).join(',')).join('\n');
+        const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' });
+        const link = document.createElement('a');
+        link.href = URL.createObjectURL(blob);
+        link.download = `补偿记录_${new Date().toISOString().slice(0, 10)}.csv`;
+        link.click();
+        URL.revokeObjectURL(link.href);
+
+        toast.success(`已导出 ${exportData.length} 条补偿记录`);
+    } catch (err: unknown) {
+        toast.error(getErrorMessage(err, '导出失败'));
+    }
+};
+
+// 帮助信息
+const infoDialog = ref<{ open: boolean; title: string; content: string[]; paged: boolean; currentIndex: number }>({
+    open: false, title: '', content: [], paged: false, currentIndex: 0
+});
+
+const showHelp = () => {
+    infoDialog.value = {
+        open: true,
+        title: '补偿记录说明',
+        content: [
+            '【补偿类型】\n• 时长补偿：为用户增加使用时长\n• 点数补偿：为用户增加功能点数\n• 卡密补发：重新发放卡密\n• 退款：退还用户款项',
+            '【审核流程】新建的补偿申请需要管理员审核，审核通过后会自动为用户充值或处理退款。',
+            '【统计数据】顶部卡片展示补偿总数、待审核数量、已通过数量及累计补偿时长等关键指标。',
+            '【导出功能】可将补偿记录导出为 CSV 格式，包含完整的申请和审批信息。',
+            '【操作记录】每条补偿记录会保留审批人信息和处理时间，便于追溯和审计。'
+        ],
+        paged: true,
+        currentIndex: 0
+    };
+};
+
+// 监听
+watch(() => appStore.currentAppId, () => {
+    loadRecords();
+});
+
+const debouncedLoadRecords = useDebounceFn(() => {
+    loadRecords();
+}, 300);
+
+watch([searchQuery, statusFilter], () => debouncedLoadRecords());
+onMounted(() => {
+    loadRecords();
+});
+</script>
+
+<template>
+    <div class="flex-1 overflow-y-auto p-4 space-y-4 animate-in fade-in duration-300">
+
+        <!-- 页面头部：导出和灯泡 -->
+        <Teleport to="#page-header-actions" defer>
+            <Button size="sm" variant="outline" class="h-8 text-xs" @click="exportRecords" :disabled="records.length === 0">
+                <Download class="w-3.5 h-3.5 mr-1.5" /> 导出
+            </Button>
+            <Button size="sm" variant="outline" class="h-8 text-xs" @click="refreshRecords" :disabled="isRefreshing || !appStore.currentAppId">
+                <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': isRefreshing }" /> 刷新
+            </Button>
+            <Button v-if="records.length > 0" size="sm" class="h-8 text-xs" @click="openCreateDialog">
+                <Plus class="w-3.5 h-3.5 mr-1.5" /> 新建补偿
+            </Button>
+            <Lightbulb @click="showHelp" class="w-4 h-4 text-amber-400/60 hover:text-amber-400 cursor-pointer transition-colors" />
+        </Teleport>
+
+
+        <div class="flex items-center space-x-3" :class="{ 'opacity-50 pointer-events-none': !appStore.currentAppId }">
+            <div class="relative flex-1">
+                <Search class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+                <Input id="compensation-search" aria-label="搜索补偿记录" v-model="searchQuery" placeholder="搜索用户..." class="h-9 pl-9" :disabled="!appStore.currentAppId" />
+            </div>
+            <div class="flex items-center space-x-1 border rounded-lg p-1">
+                <button v-for="opt in statusOptions"
+                    :key="opt.v" @click="statusFilter = opt.v"
+                    :class="cn('px-3 py-1 text-xs font-medium rounded transition-colors', statusFilter === opt.v ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')">
+                    {{ opt.l }}
+                </button>
+            </div>
+        </div>
+
+        <StaleDataAlert
+            v-if="loadError && records.length > 0"
+            title="当前显示的是上次成功加载的补偿记录"
+            :message="loadError"
+            @retry="refreshRecords"
+        />
+
+        <Card class="shadow-none border-muted">
+            <CardContent class="p-0">
+                <table class="w-full">
+                    <thead class="bg-muted/30">
+                        <tr class="text-xs text-muted-foreground">
+                            <th class="text-left p-3 font-medium">用户</th>
+                            <th class="text-center p-3 font-medium">类型</th>
+                            <th class="text-center p-3 font-medium">数量</th>
+                            <th class="text-left p-3 font-medium">原因</th>
+                            <th class="text-center p-3 font-medium">状态</th>
+                            <th class="text-center p-3 font-medium">时间</th>
+                            <th class="text-right p-3 font-medium">操作</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y">
+                        <TableStatusRow v-if="loading" :col-span="7" loading />
+                        <TableStatusRow
+                            v-else-if="!appStore.currentAppId"
+                            :col-span="7"
+                            :icon="Gift"
+                            title="暂无补偿记录，请先创建应用"
+                            message="还没有创建任何补偿记录，请先创建应用"
+                            padded
+                        >
+                            <Button @click="openCreateDialog" disabled>
+                                <Plus class="w-4 h-4 mr-2" /> 创建第一条补偿记录
+                            </Button>
+                        </TableStatusRow>
+                        <TableStatusRow
+                            v-else-if="loadError && records.length === 0"
+                            :col-span="7"
+                            :icon="Gift"
+                            title="补偿记录加载失败"
+                            :message="loadError"
+                            padded
+                        >
+                            <Button variant="outline" @click="refreshRecords">
+                                <RefreshCw class="w-4 h-4 mr-2" /> 重新加载
+                            </Button>
+                        </TableStatusRow>
+                        <TableStatusRow
+                            v-else-if="records.length === 0"
+                            :col-span="7"
+                            :icon="Gift"
+                            title="暂无补偿记录"
+                            message="还没有创建任何补偿记录，为用户创建第一条补偿吧"
+                            padded
+                        >
+                            <Button @click="openCreateDialog">
+                                <Plus class="w-4 h-4 mr-2" /> 创建第一条补偿记录
+                            </Button>
+                        </TableStatusRow>
+                        <tr v-else v-for="record in records" :key="record.record_id" class="hover:bg-muted/30 transition-colors">
+                            <td class="p-3">
+                                <UserIdentity :seed="record.license_user_id" :name="record.username" :id-text="record.license_user_id" id-prefix="ID:" />
+                            </td>
+                            <td class="p-3 text-center">
+                                <Badge :class="cn('text-[10px]', typeConfig[record.type as CompType]?.bg || 'bg-muted', typeConfig[record.type as CompType]?.color || 'text-muted-foreground')">
+                                    {{ typeConfig[record.type as CompType]?.label || record.type }}
+                                </Badge>
+                            </td>
+                            <td class="p-3 text-center">
+                                <p v-if="record.time_value" class="font-medium text-blue-500">+{{ record.time_value }} 分钟</p>
+                                <p v-if="record.points_value" class="font-medium text-purple-500">+{{ record.points_value }} 点数</p>
+                            </td>
+                            <td class="p-3 text-sm text-muted-foreground max-w-[200px] truncate">{{ record.reason }}</td>
+                            <td class="p-3 text-center">
+                                <Badge :class="cn('text-[10px]', statusConfig[record.status as StatusType]?.bg || 'bg-muted', statusConfig[record.status as StatusType]?.color || 'text-muted-foreground')">
+                                    <component :is="statusConfig[record.status as StatusType]?.icon || Clock" class="w-3 h-3 mr-1" />
+                                    {{ statusConfig[record.status as StatusType]?.label || record.status }}
+                                </Badge>
+                            </td>
+                            <td class="p-3 text-center text-xs text-muted-foreground">{{ formatDateTime(record.created_at) }}</td>
+                            <td class="p-3 text-right">
+                                <div v-if="record.status === 'pending'" class="flex items-center justify-end space-x-1">
+                                    <Button size="sm" class="h-7 text-xs" @click="approveRecord(record)">通过</Button>
+                                    <Button size="sm" variant="outline" class="h-7 text-xs" @click="rejectRecord(record)">拒绝</Button>
+                                </div>
+                                <span v-else class="text-xs text-muted-foreground">{{ record.operator_name || '-' }}</span>
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </CardContent>
+        </Card>
+    </div>
+
+    <Dialog :open="createDialogOpen" @update:open="v => createDialogOpen = v">
+        <DialogContent class="max-w-[620px]">
+            <DialogHeader>
+                <DialogTitle class="flex items-center"><Gift class="w-5 h-5 mr-2 text-primary" /> 新建补偿</DialogTitle>
+            </DialogHeader>
+            <div class="max-h-[72vh] space-y-3 overflow-y-auto pr-1">
+                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
+                    <div class="grid gap-2 sm:grid-cols-[minmax(0,1fr)_160px]">
+                        <div class="space-y-1.5">
+                            <Label class="block text-xs font-bold opacity-70 uppercase">用户ID</Label>
+                            <Input v-model="newComp.user_id" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" placeholder="U10001" />
+                        </div>
+                        <div class="space-y-1.5">
+                            <Label class="block text-xs font-bold opacity-70 uppercase">数量</Label>
+                            <Input type="number" v-model.number="newComp.amount" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
+                        </div>
+                    </div>
+                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary">
+                        补偿对象
+                    </span>
+                </div>
+
+                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
+                    <div class="space-y-3">
+                        <div class="max-w-[220px] space-y-1.5">
+                            <Label class="block text-xs font-bold opacity-70 uppercase">补偿类型</Label>
+                            <Select v-model="newComp.type">
+                                <SelectTrigger :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]"><SelectValue /></SelectTrigger>
+                                <SelectContent>
+                                    <SelectItem value="time">时长补偿</SelectItem>
+                                    <SelectItem value="points">点数补偿</SelectItem>
+                                    <SelectItem value="card">卡密补发</SelectItem>
+                                    <SelectItem value="refund">退款</SelectItem>
+                                </SelectContent>
+                            </Select>
+                        </div>
+                        <div class="space-y-1.5">
+                            <Label class="block text-xs font-bold opacity-70 uppercase">补偿原因</Label>
+                            <Textarea v-model="newComp.reason" rows="3" :class="['w-full min-w-0 rounded-md', dialogTextareaClass]" placeholder="详细说明补偿原因..." />
+                        </div>
+                    </div>
+                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-cyan-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-cyan-600 dark:text-cyan-400">
+                        补偿内容
+                    </span>
+                </div>
+            </div>
+            <DialogFooter>
+                <Button variant="outline" @click="createDialogOpen = false">取消</Button>
+                <Button @click="createCompensation">提交</Button>
+            </DialogFooter>
+        </DialogContent>
+    </Dialog>
+
+    <!-- 帮助弹窗 -->
+    <Dialog :open="infoDialog.open" @update:open="v => infoDialog.open = v">
+        <DialogContent class="max-w-[620px]">
+            <DialogHeader>
+                <DialogTitle class="flex items-center">
+                    <HelpCircle class="w-5 h-5 mr-2 text-primary" />
+                    {{ infoDialog.title }}
+                    <span v-if="infoDialog.paged" class="ml-2 text-xs text-muted-foreground font-normal">
+                        ({{ infoDialog.currentIndex + 1 }}/{{ infoDialog.content.length }})
+                    </span>
+                </DialogTitle>
+            </DialogHeader>
+            <div class="space-y-4 text-sm text-muted-foreground">
+                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-9">
+                    <p class="min-h-[80px] whitespace-pre-line leading-relaxed">
+                        {{ infoDialog.content[infoDialog.currentIndex] }}
+                    </p>
+                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary">
+                        功能说明
+                    </span>
+                </div>
+                <div v-if="infoDialog.paged && infoDialog.content.length > 1" class="flex items-center justify-between border-t pt-4">
+                    <Button v-if="infoDialog.currentIndex > 0" variant="ghost" size="sm" @click="infoDialog.currentIndex--" class="h-8 text-xs">
+                        <ChevronLeft class="w-4 h-4 mr-1" /> 上一条
+                    </Button>
+                    <div v-else></div>
+                    <Button v-if="infoDialog.currentIndex < infoDialog.content.length - 1" variant="ghost" size="sm" @click="infoDialog.currentIndex++" class="h-8 text-xs">
+                        下一条 <ChevronRight class="w-4 h-4 ml-1" />
+                    </Button>
+                </div>
+            </div>
+        </DialogContent>
+    </Dialog>
+</template>

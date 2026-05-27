@@ -1,0 +1,437 @@
+package api
+
+import (
+	"net/http"
+	"strings"
+	"time"
+
+	"hexmlm/database/core"
+	"hexmlm/database/models"
+	"hexmlm/internal/kit"
+	"hexmlm/internal/middleware"
+	"hexmlm/internal/services"
+
+	"github.com/gin-gonic/gin"
+)
+
+// ========== 登录 ==========
+
+// ClientLoginRequest 客户端登录请求
+type ClientLoginRequest struct {
+	AuthCode         string `json:"authCode" binding:"required"` // 账号模式下为用户名，卡号模式下为卡号
+	Password         string `json:"password"`                    // 账号模式必填，卡号模式为空
+	DeviceID         string `json:"device_id"`
+	DeviceInfo       string `json:"device_info"`
+	ClientVersion    string `json:"client_version"`
+	VerificationCode string `json:"verification_code"` // 登录验证码
+	CaptchaID        string `json:"captcha_id"`        // 图形验证码 ID
+	Captcha          string `json:"captcha"`           // 图形验证码答案
+}
+
+// ClientLogin 客户端用户登录（支持账密和卡密两种模式）
+// authCode: 账号模式下为用户名，卡号模式下为卡密
+// password: 账号模式必填，卡号模式为空
+func ClientLogin(c *gin.Context) {
+	app := middleware.GetAppFromContext(c)
+	if app == nil {
+		kit.AppAuthFailed(c)
+		return
+	}
+
+	var req ClientLoginRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		kit.ParamError(c)
+		return
+	}
+
+	// 判断登录模式：password 为空则尝试卡密登录，否则账密登录
+	if req.Password == "" {
+		// ========== 卡密登录模式 ==========
+		clientCardLogin(c, app, req.AuthCode, req.DeviceID, req.DeviceInfo, req.ClientVersion)
+	} else {
+		// ========== 账密登录模式 ==========
+		clientAccountLogin(c, app, req.AuthCode, req.Password, req.DeviceID, req.DeviceInfo, req.ClientVersion, req.VerificationCode, req.CaptchaID, req.Captcha)
+	}
+}
+
+// clientAccountLogin 账密登录逻辑
+func clientAccountLogin(c *gin.Context, app *models.App, username, password, deviceID, deviceInfo, clientVersion, verificationCode, captchaID, captcha string) {
+	// 检查是否允许账密登录
+	if !strings.Contains(app.LoginMode, "account") {
+		kit.LoginDisabled(c)
+		return
+	}
+
+	// 限流检查（每3秒1次，突发10次）
+	allowed, errMsg := checkRateLimit(c, 3*time.Second, 10)
+	if !allowed {
+		CreateLoginLog(app.AppID, "", username, deviceID, c.ClientIP(),
+			c.GetHeader("User-Agent"), deviceInfo, c.ClientIP(), clientVersion, "password", "failed", errMsg)
+		kit.RateLimitedWithMessage(c, errMsg)
+		return
+	}
+
+	lockResult := checkLoginCaptchaLock(username, c.ClientIP())
+	if lockResult.Locked {
+		CreateLoginLog(app.AppID, "", username, deviceID, c.ClientIP(),
+			c.GetHeader("User-Agent"), deviceInfo, c.ClientIP(), clientVersion, "password", "failed", "图形验证码失败次数过多")
+		data := clientLoginCaptchaChallengeData(true)
+		data["retry_after"] = lockResult.RetryAfter
+		kit.BusinessErrorWithData(c, kit.CodeRateLimited, kit.GetErrorMessage(kit.CodeRateLimited), data)
+		return
+	}
+
+	captchaRequired := isClientLoginCaptchaRequired(username, c.ClientIP())
+	if captchaRequired && !VerifyClientCaptcha(captchaID, captcha) {
+		CreateLoginLog(app.AppID, "", username, deviceID, c.ClientIP(),
+			c.GetHeader("User-Agent"), deviceInfo, c.ClientIP(), clientVersion, "password", "failed", "图形验证码错误或已过期")
+		kit.BusinessErrorWithData(c, kit.CodeVerificationCodeError, "图形验证码错误或已过期", clientLoginCaptchaChallengeData(true))
+		return
+	}
+
+	// 检查版本要求（如果配置了强制更新）
+	if app.ForceUpdate && clientVersion != "" {
+		if err := ValidateClientVersion(app, clientVersion); err != nil {
+			CreateLoginLog(app.AppID, "", username, deviceID, c.ClientIP(),
+				c.GetHeader("User-Agent"), deviceInfo, c.ClientIP(), clientVersion, "password", "failed", err.Error())
+			kit.BusinessError(c, kit.CodeParamError, err.Error())
+			return
+		}
+	}
+
+	// 检查设备黑名单
+	if deviceID != "" {
+		isBanned, err := CheckDeviceBlacklist(app.AppID, deviceID)
+		if err != nil {
+			CreateLoginLog(app.AppID, "", username, deviceID, c.ClientIP(),
+				c.GetHeader("User-Agent"), deviceInfo, c.ClientIP(), clientVersion, "password", "failed", "设备检查失败")
+			kit.DeviceCheckFailed(c)
+			return
+		}
+		if isBanned {
+			CreateLoginLog(app.AppID, "", username, deviceID, c.ClientIP(),
+				c.GetHeader("User-Agent"), deviceInfo, c.ClientIP(), clientVersion, "password", "failed", "设备已被封禁")
+			kit.DeviceBanned(c)
+			return
+		}
+	}
+
+	authService := serviceProvider().ClientAuth()
+	accountCheck, err := authService.CheckAccountLogin(services.AccountLoginCheckInput{
+		App:      app,
+		Username: username,
+		Password: password,
+		Now:      time.Now(),
+	})
+	if err != nil {
+		CreateLoginLog(app.AppID, "", username, deviceID, c.ClientIP(),
+			c.GetHeader("User-Agent"), deviceInfo, c.ClientIP(), clientVersion, "password", "failed", "用户名或密码错误")
+		kit.SystemError(c)
+		return
+	}
+	if accountCheck == nil {
+		CreateLoginLog(app.AppID, "", username, deviceID, c.ClientIP(),
+			c.GetHeader("User-Agent"), deviceInfo, c.ClientIP(), clientVersion, "password", "failed", "用户名或密码错误")
+		writeClientLoginInvalidCredentials(c, username)
+		return
+	}
+	if accountCheck.Failure == services.AccountLoginCheckFailureInvalidCredentials {
+		userID := ""
+		if accountCheck.User != nil {
+			userID = accountCheck.User.UserID
+		}
+		CreateLoginLog(app.AppID, userID, username, deviceID, c.ClientIP(),
+			c.GetHeader("User-Agent"), deviceInfo, c.ClientIP(), clientVersion, "password", "failed", "用户名或密码错误")
+		writeClientLoginInvalidCredentials(c, username)
+		return
+	}
+	if accountCheck.Failure == services.AccountLoginCheckFailureLocked {
+		CreateLoginLog(app.AppID, accountCheck.User.UserID, username, deviceID, c.ClientIP(),
+			c.GetHeader("User-Agent"), deviceInfo, c.ClientIP(), clientVersion, "password", "failed", "账号已被锁定")
+		kit.AccountLocked(c)
+		return
+	}
+	if accountCheck.Failure == services.AccountLoginCheckFailureLockedByFailures {
+		CreateLoginLog(app.AppID, accountCheck.User.UserID, username, deviceID, c.ClientIP(),
+			c.GetHeader("User-Agent"), deviceInfo, c.ClientIP(), clientVersion, "password", "failed", "登录失败次数过多，账号已被锁定")
+		kit.AccountLocked(c)
+		return
+	}
+	if accountCheck.Failure == services.AccountLoginCheckFailureBanned {
+		CreateLoginLog(app.AppID, accountCheck.User.UserID, username, deviceID, c.ClientIP(),
+			c.GetHeader("User-Agent"), deviceInfo, c.ClientIP(), clientVersion, "password", "failed", "账号已被禁用")
+		kit.AccountDisabled(c)
+		return
+	}
+	if accountCheck.User == nil {
+		CreateLoginLog(app.AppID, "", username, deviceID, c.ClientIP(),
+			c.GetHeader("User-Agent"), deviceInfo, c.ClientIP(), clientVersion, "password", "failed", "用户名或密码错误")
+		writeClientLoginInvalidCredentials(c, username)
+		return
+	}
+	user := *accountCheck.User
+
+	if err := verifyAppChallengeForScene(app, "login", user.Email, user.Phone, verificationCode); err != nil {
+		CreateLoginLog(app.AppID, user.UserID, username, deviceID, c.ClientIP(),
+			c.GetHeader("User-Agent"), deviceInfo, c.ClientIP(), clientVersion, "password", "failed", err.Error())
+		kit.BusinessError(c, kit.CodeParamError, err.Error())
+		return
+	}
+
+	if accountCheck.IsExpired && !app.AllowExpiredLogin {
+		CreateLoginLog(app.AppID, user.UserID, username, deviceID, c.ClientIP(),
+			c.GetHeader("User-Agent"), deviceInfo, c.ClientIP(), clientVersion, "password", "failed", "账号已过期")
+		kit.AccountExpired(c)
+		return
+	}
+
+	// 设备绑定检查
+	if app.BindDevice && user.DeviceID != "" && deviceID != "" {
+		if user.DeviceID != deviceID {
+			allowed, err := CheckDeviceUnbindLimit(app, user.UserID)
+			if err != nil || !allowed {
+				CreateLoginLog(app.AppID, user.UserID, username, deviceID, c.ClientIP(),
+					c.GetHeader("User-Agent"), deviceInfo, c.ClientIP(), clientVersion, "password", "failed", "设备不匹配且无法转绑")
+				kit.DeviceMismatch(c)
+				return
+			}
+			if err := UnbindDeviceInternal(&user, app, deviceID, "auto"); err != nil {
+				CreateLoginLog(app.AppID, user.UserID, username, deviceID, c.ClientIP(),
+					c.GetHeader("User-Agent"), deviceInfo, c.ClientIP(), clientVersion, "password", "failed", err.Error())
+				kit.BusinessError(c, kit.CodeForbidden, err.Error())
+				return
+			}
+		}
+	}
+
+	now := time.Now()
+	finalizeResult, err := authService.FinalizeAccountLogin(services.AccountLoginFinalizeInput{
+		App:        app,
+		User:       &user,
+		DeviceID:   deviceID,
+		DeviceInfo: deviceInfo,
+		IP:         c.ClientIP(),
+		UserAgent:  c.GetHeader("User-Agent"),
+		Now:        now,
+	})
+	if err != nil {
+		CreateLoginLog(app.AppID, user.UserID, username, deviceID, c.ClientIP(),
+			c.GetHeader("User-Agent"), deviceInfo, c.ClientIP(), clientVersion, "password", "failed", "会话创建失败")
+		kit.SystemError(c)
+		return
+	}
+
+	CreateLoginLog(app.AppID, user.UserID, username, deviceID, c.ClientIP(),
+		c.GetHeader("User-Agent"), deviceInfo, c.ClientIP(), clientVersion, "password", "success", "")
+	clearLoginCaptchaFailureState(username, c.ClientIP())
+
+	c.JSON(http.StatusOK, gin.H{
+		"code":    100,
+		"message": "登录成功",
+		"data": gin.H{
+			"token":              finalizeResult.SessionToken,
+			"user_id":            user.UserID,
+			"username":           user.Username,
+			"vip_level":          user.VipLevel,
+			"balance_time":       user.BalanceTime,
+			"balance_points":     user.BalancePoints,
+			"heartbeat_interval": app.HeartbeatInterval,
+			"announcements":      getLoginAnnouncements(app.AppID),
+		},
+	})
+}
+
+func isClientLoginCaptchaRequired(username, ip string) bool {
+	if !isLoginCaptchaEnabled() {
+		return false
+	}
+
+	userFailKey, _, ipFailKey, _ := buildLoginCaptchaLockKeys(username, ip)
+	if exists, _ := core.CacheExists(userFailKey); exists {
+		return true
+	}
+	if exists, _ := core.CacheExists(ipFailKey); exists {
+		return true
+	}
+	return false
+}
+
+func clientLoginCaptchaChallengeData(required bool) gin.H {
+	return gin.H{
+		"captcha_required": required,
+		"captcha": gin.H{
+			"required":   required,
+			"config_url": "/client/captcha-config",
+			"image_url":  "/client/captcha",
+		},
+	}
+}
+
+func writeClientLoginInvalidCredentials(c *gin.Context, username string) {
+	lockResult := recordLoginCaptchaFailure(username, c.ClientIP())
+	data := clientLoginCaptchaChallengeData(true)
+	if lockResult.Locked {
+		data["retry_after"] = lockResult.RetryAfter
+	}
+	kit.BusinessErrorWithData(c, kit.CodeUsernameOrPasswordError, kit.GetErrorMessage(kit.CodeUsernameOrPasswordError), data)
+}
+
+// clientCardLogin 卡密登录逻辑
+func clientCardLogin(c *gin.Context, app *models.App, cardCode, deviceID, deviceInfo, clientVersion string) {
+	// 检查是否允许卡密登录
+	if !strings.Contains(app.LoginMode, "card") {
+		kit.LoginDisabled(c)
+		return
+	}
+
+	// IP 限流检查（每分钟 5 次，突发 10 次）
+	allowed, errMsg := checkRateLimit(c, 12*time.Second, 10)
+	if !allowed {
+		CreateLoginLog(app.AppID, "", "", "", c.ClientIP(),
+			c.GetHeader("User-Agent"), "", c.ClientIP(), "", "card", "failed", errMsg)
+		kit.RateLimitedWithMessage(c, errMsg)
+		return
+	}
+
+	// 检查版本要求
+	if app.ForceUpdate && clientVersion != "" {
+		if err := ValidateClientVersion(app, clientVersion); err != nil {
+			CreateLoginLog(app.AppID, "", "", deviceID, c.ClientIP(),
+				c.GetHeader("User-Agent"), deviceInfo, c.ClientIP(), clientVersion, "card", "failed", err.Error())
+			kit.BusinessError(c, kit.CodeParamError, err.Error())
+			return
+		}
+	}
+
+	// 检查设备黑名单
+	if deviceID != "" {
+		isBanned, err := CheckDeviceBlacklist(app.AppID, deviceID)
+		if err != nil {
+			CreateLoginLog(app.AppID, "", "", deviceID, c.ClientIP(),
+				c.GetHeader("User-Agent"), deviceInfo, c.ClientIP(), clientVersion, "card", "failed", "设备检查失败")
+			kit.DeviceCheckFailed(c)
+			return
+		}
+		if isBanned {
+			CreateLoginLog(app.AppID, "", "", deviceID, c.ClientIP(),
+				c.GetHeader("User-Agent"), deviceInfo, c.ClientIP(), clientVersion, "card", "failed", "设备已被封禁")
+			kit.DeviceBanned(c)
+			return
+		}
+	}
+
+	authService := serviceProvider().ClientAuth()
+	cardLoginResult, err := authService.PrepareCardLogin(services.PrepareCardLoginInput{
+		AppID:    app.AppID,
+		CardCode: cardCode,
+		DeviceID: deviceID,
+	})
+	if err != nil {
+		CreateLoginLog(app.AppID, "", "", deviceID, c.ClientIP(),
+			c.GetHeader("User-Agent"), deviceInfo, c.ClientIP(), clientVersion, "card", "failed", "卡密验证失败")
+		kit.LogSecurityEvent(c, "card_validation_failed", "medium", map[string]interface{}{
+			"code":   cardCode,
+			"reason": err.Error(),
+		})
+		kit.BusinessError(c, kit.CodeParamError, err.Error())
+		return
+	}
+
+	card := cardLoginResult.Card
+	user := cardLoginResult.User
+	isCardUsedLogin := cardLoginResult.IsCardUsedLogin
+
+	// 检查用户状态
+	if user.Status == models.UserStatusBanned {
+		CreateLoginLog(app.AppID, user.UserID, user.Username, deviceID, c.ClientIP(),
+			c.GetHeader("User-Agent"), deviceInfo, c.ClientIP(), clientVersion, "card", "failed", "账号已被禁用")
+		kit.AccountDisabled(c)
+		return
+	}
+
+	// 设备绑定检查
+	if app.BindDevice && user.DeviceID != "" && deviceID != "" {
+		if user.DeviceID != deviceID {
+			allowed, checkErr := CheckDeviceUnbindLimit(app, user.UserID)
+			if checkErr != nil || !allowed {
+				CreateLoginLog(app.AppID, user.UserID, user.Username, deviceID, c.ClientIP(),
+					c.GetHeader("User-Agent"), deviceInfo, c.ClientIP(), clientVersion, "card", "failed", "设备不匹配且无法转绑")
+				kit.DeviceMismatch(c)
+				return
+			}
+			if unbindErr := UnbindDeviceInternal(user, app, deviceID, "auto"); unbindErr != nil {
+				CreateLoginLog(app.AppID, user.UserID, user.Username, deviceID, c.ClientIP(),
+					c.GetHeader("User-Agent"), deviceInfo, c.ClientIP(), clientVersion, "card", "failed", unbindErr.Error())
+				kit.BusinessError(c, kit.CodeForbidden, unbindErr.Error())
+				return
+			}
+		}
+	}
+
+	if err := authService.CompleteCardLoginPreSession(services.CompleteCardLoginPreSessionInput{
+		App:             app,
+		Card:            card,
+		User:            user,
+		DeviceID:        deviceID,
+		IP:              c.ClientIP(),
+		IsNewUser:       cardLoginResult.IsNewUser,
+		IsCardUsedLogin: isCardUsedLogin,
+	}); err != nil {
+		CreateLoginLog(app.AppID, user.UserID, user.Username, deviceID, c.ClientIP(),
+			c.GetHeader("User-Agent"), deviceInfo, c.ClientIP(), clientVersion, "card", "failed", "充值失败")
+		kit.LogError(c, err, "充值失败", nil)
+		kit.RechargeFailed(c)
+		return
+	}
+
+	sessionResult, err := authService.CreateCardLoginSession(services.CreateCardLoginSessionInput{
+		App:        app,
+		User:       user,
+		DeviceID:   deviceID,
+		DeviceInfo: deviceInfo,
+		IP:         c.ClientIP(),
+		UserAgent:  c.Request.UserAgent(),
+	})
+	if err != nil {
+		CreateLoginLog(app.AppID, user.UserID, user.Username, deviceID, c.ClientIP(),
+			c.GetHeader("User-Agent"), deviceInfo, c.ClientIP(), clientVersion, "card", "failed", "创建会话失败")
+		kit.LogError(c, err, "创建会话失败", nil)
+		kit.SystemError(c)
+		return
+	}
+	session := sessionResult.Session
+
+	// 记录日志
+	if isCardUsedLogin {
+		kit.LogBusinessEvent(c, "card_relogin", map[string]interface{}{
+			"card_id": card.CardID,
+			"user_id": user.UserID,
+		})
+	} else {
+		kit.LogBusinessEvent(c, "card_activated", map[string]interface{}{
+			"card_id": card.CardID,
+			"user_id": user.UserID,
+		})
+	}
+
+	loginMsg := ""
+	if isCardUsedLogin {
+		loginMsg = "卡密二次登录"
+	}
+	CreateLoginLog(app.AppID, user.UserID, user.Username, deviceID, c.ClientIP(),
+		c.GetHeader("User-Agent"), deviceInfo, c.ClientIP(), clientVersion, "card", "success", loginMsg)
+
+	c.JSON(http.StatusOK, gin.H{
+		"code":    100,
+		"message": "登录成功",
+		"data": gin.H{
+			"token":              session.SessionToken,
+			"user_id":            user.UserID,
+			"username":           user.Username,
+			"balance_time":       user.BalanceTime,
+			"balance_points":     user.BalancePoints,
+			"heartbeat_interval": app.HeartbeatInterval,
+			"announcements":      getLoginAnnouncements(app.AppID),
+		},
+	})
+}

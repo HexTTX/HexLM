@@ -1,0 +1,373 @@
+﻿<script setup lang="ts">
+import { ref, watch, onMounted } from 'vue';
+import { useDebounceFn } from '@vueuse/core';
+import { Card, CardContent } from '@/components/ui/card';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import TableStatusRow from '@/components/TableStatusRow.vue';
+import StaleDataAlert from '@/components/StaleDataAlert.vue';
+import UserIdentity from '@/components/UserIdentity.vue';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
+import {
+    Search, Eye, Download, Clock,
+    CreditCard, MapPin, Lightbulb, HelpCircle,
+    ChevronLeft, ChevronRight, RefreshCw, XCircle
+} from 'lucide-vue-next';
+import { cn } from '@/lib/utils';
+import { useToast } from '@/composables/useToast';
+import { useAppStore } from '@/stores/app';
+import { formatDateTime } from '@/utils/formatters';
+import { getErrorMessage } from '@/utils/errors';
+import api from '@/lib/axios';
+
+const toast = useToast();
+const appStore = useAppStore();
+
+// 接口定义（匹配后端 ActivationLog 模型）
+interface ActivationRecord {
+    log_id: string;
+    created_at: string;
+    app_id: string;
+    card_id: string;
+    card_code: string;
+    card_type: string;
+    license_user_id: string;
+    username: string;
+    time_value: number;
+    points_value: number;
+    before_time: number;
+    before_points: number;
+    after_time: number;
+    after_points: number;
+    source: string;
+    ip: string;
+    user_id: string;
+}
+
+interface ActivationLogParams {
+    app_id?: string | null;
+    keyword?: string;
+    source?: string;
+    page_size?: number;
+}
+
+// 数据状态
+const records = ref<ActivationRecord[]>([]);
+const loading = ref(false);
+const loadError = ref('');
+const isRefreshing = ref(false);
+const total = ref(0);
+const searchQuery = ref('');
+const sourceFilter = ref('all');
+const sourceOptions = [
+    { v: 'all', l: '全部' },
+    { v: 'admin', l: '后台' },
+    { v: 'shop', l: '商城' },
+    { v: 'client', l: '客户端' },
+    { v: 'payment_callback', l: '支付回调' },
+    { v: 'auto_deliver', l: '自动发货' },
+];
+
+
+// 加载数据
+const loadRecords = async (refresh = false) => {
+    if (!appStore.currentAppId) {
+        records.value = [];
+        total.value = 0;
+        loadError.value = '';
+        loading.value = false;
+        isRefreshing.value = false;
+        return false;
+    }
+
+    const hadCachedItems = records.value.length > 0;
+    if (refresh && hadCachedItems) {
+        isRefreshing.value = true;
+    } else {
+        loading.value = true;
+        records.value = [];
+        total.value = 0;
+    }
+    loadError.value = '';
+    try {
+        const params: ActivationLogParams = {};
+        if (appStore.currentAppId) params.app_id = appStore.currentAppId;
+        if (searchQuery.value.trim()) params.keyword = searchQuery.value.trim();
+        if (sourceFilter.value !== 'all') params.source = sourceFilter.value;
+
+        const res = await api.get('logs/activation', { params });
+        records.value = res.data.items || [];
+        total.value = res.data.total || 0;
+        return true;
+    } catch (err: unknown) {
+        loadError.value = getErrorMessage(err, '加载激活日志失败，请稍后重试');
+        toast.error(loadError.value);
+        return false;
+    } finally {
+        loading.value = false;
+        isRefreshing.value = false;
+    }
+};
+
+
+const refreshRecords = async () => {
+    const loaded = await loadRecords(true);
+    if (loaded) {
+        toast.success('激活日志已刷新');
+    }
+};
+
+const detailDialogOpen = ref(false);
+const viewingRecord = ref<ActivationRecord | null>(null);
+
+const viewDetail = (record: ActivationRecord) => {
+    viewingRecord.value = record;
+    detailDialogOpen.value = true;
+};
+
+// 导出激活记录
+const exportRecords = async () => {
+    try {
+        const params: ActivationLogParams = { app_id: appStore.currentAppId, page_size: 10000 };
+        if (searchQuery.value.trim()) params.keyword = searchQuery.value;
+        if (sourceFilter.value !== 'all') params.source = sourceFilter.value;
+
+        const res = await api.get('logs/activation', { params });
+        const exportData = res.data.items || [];
+
+        // 生成 CSV 内容
+        const headers = ['卡密码', '卡密类型', '用户名', '用户ID', '充值时长(分钟)', '充值点数', '变化前时长', '变化前点数', '变化后时长', '变化后点数', '来源', 'IP地址', '激活时间'];
+        const rows = exportData.map((record: ActivationRecord) => [
+            record.card_code || '',
+            record.card_type || '',
+            record.username || '',
+            record.license_user_id || '',
+            record.time_value || 0,
+            record.points_value || 0,
+            record.before_time || 0,
+            record.before_points || 0,
+            record.after_time || 0,
+            record.after_points || 0,
+            record.source || '',
+            record.ip || '',
+            record.created_at || ''
+        ]);
+
+        const csv = [headers, ...rows].map(row => row.map((cell: string) => `"${cell}"`).join(',')).join('\n');
+        const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' });
+        const link = document.createElement('a');
+        link.href = URL.createObjectURL(blob);
+        link.download = `激活日志_${new Date().toISOString().slice(0, 10)}.csv`;
+        link.click();
+        URL.revokeObjectURL(link.href);
+
+        toast.success(`已导出 ${exportData.length} 条激活记录`);
+    } catch (err: unknown) {
+        toast.error(getErrorMessage(err, '导出失败'));
+    }
+};
+
+// 帮助信息
+const infoDialog = ref<{ open: boolean; title: string; content: string[]; paged: boolean; currentIndex: number }>({
+    open: false, title: '', content: [], paged: false, currentIndex: 0
+});
+
+const showHelp = () => {
+    infoDialog.value = {
+        open: true,
+        title: '激活日志说明',
+        content: [
+            '【激活记录】记录所有卡密激活操作，包括激活时间、激活用户、充值内容等详细信息。',
+            '【充值内容】激活卡密后会为用户账户充值时长（分钟）和/或点数，记录中显示充值前后的余额变化。',
+            '【来源标识】记录激活来源，如「客户端」、「网页」等，便于追踪激活渠道。',
+            '【导出功能】可将激活日志导出为 CSV 格式，包含完整的激活详情和余额变化记录。',
+            '【统计数据】顶部卡片展示激活总数、今日激活、累计充值时长和点数等关键指标。'
+        ],
+        paged: true,
+        currentIndex: 0
+    };
+};
+
+// 监听应用切换
+watch(() => appStore.currentAppId, () => {
+    loadRecords();
+});
+
+// 监听筛选变化
+const debouncedLoadRecords = useDebounceFn(() => {
+    loadRecords();
+}, 300);
+
+watch([searchQuery, sourceFilter], () => {
+    debouncedLoadRecords();
+});
+
+onMounted(() => {
+    loadRecords();
+});
+</script>
+
+<template>
+    <div class="flex-1 overflow-y-auto p-4 space-y-4 animate-in fade-in duration-300">
+
+        <!-- 页面头部：导出和灯泡 -->
+        <Teleport to="#page-header-actions" defer>
+            <Button size="sm" variant="outline" class="h-8 text-xs" @click="exportRecords" :disabled="records.length === 0">
+                <Download class="w-3.5 h-3.5 mr-1.5" /> 导出
+            </Button>
+            <Button size="sm" variant="outline" class="h-8 text-xs" @click="refreshRecords" :disabled="isRefreshing || !appStore.currentAppId">
+                <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': isRefreshing }" /> 刷新
+            </Button>
+            <Lightbulb @click="showHelp" class="w-4 h-4 text-amber-400/60 hover:text-amber-400 cursor-pointer transition-colors" />
+        </Teleport>
+
+
+        <div class="flex items-center space-x-3" :class="{ 'opacity-50 pointer-events-none': !appStore.currentAppId }">
+            <div class="relative flex-1">
+                <Search class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+                <Input id="activation-search" aria-label="搜索激活记录" v-model="searchQuery" placeholder="搜索卡密、用户名或用户ID..." class="h-9 pl-9" :disabled="!appStore.currentAppId" />
+            </div>
+            <div class="flex items-center space-x-1 border rounded-lg p-1">
+                <button v-for="opt in sourceOptions"
+                    :key="opt.v" @click="sourceFilter = opt.v"
+                    :class="cn('px-3 py-1 text-xs font-medium rounded transition-colors', sourceFilter === opt.v ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')">
+                    {{ opt.l }}
+                </button>
+            </div>
+        </div>
+
+        <StaleDataAlert
+            v-if="loadError && records.length > 0"
+            title="当前显示的是上次成功加载的激活日志"
+            :message="loadError"
+            @retry="refreshRecords"
+        />
+
+        <Card class="shadow-none border-muted">
+            <CardContent class="p-0">
+                <table class="w-full">
+                    <thead class="bg-muted/30">
+                        <tr class="text-xs text-muted-foreground">
+                            <th class="text-left p-3 font-medium">卡密</th>
+                            <th class="text-left p-3 font-medium">用户</th>
+                            <th class="text-center p-3 font-medium">类型</th>
+                            <th class="text-center p-3 font-medium">充值内容</th>
+                            <th class="text-center p-3 font-medium">来源</th>
+                            <th class="text-center p-3 font-medium">时间</th>
+                            <th class="text-right p-3 font-medium">操作</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y">
+                        <TableStatusRow v-if="loading" :col-span="7" loading />
+                        <TableStatusRow v-else-if="!appStore.currentAppId" :col-span="7" message="暂无数据，请先创建应用" />
+                        <TableStatusRow v-else-if="loadError && records.length === 0" :col-span="7" :icon="XCircle" title="激活日志暂时不可用" :message="loadError">
+                            <Button variant="outline" size="sm" @click="refreshRecords">
+                                <RefreshCw class="w-3.5 h-3.5 mr-1.5" />
+                                重新加载
+                            </Button>
+                        </TableStatusRow>
+                        <TableStatusRow v-else-if="records.length === 0" :col-span="7" message="暂无数据" />
+                        <tr v-else v-for="record in records" :key="record.log_id" class="hover:bg-muted/30 transition-colors">
+                            <td class="p-3"><code class="text-sm font-mono">{{ record.card_code }}</code></td>
+                            <td class="p-3">
+                                <UserIdentity :seed="record.license_user_id" :name="record.username" :id-text="record.license_user_id" id-prefix="ID:" />
+                            </td>
+                            <td class="p-3 text-center">
+                                <Badge variant="outline" class="text-[10px]">{{ record.card_type || '-' }}</Badge>
+                            </td>
+                            <td class="p-3 text-center text-xs">
+                                <p v-if="record.time_value" class="text-blue-500">+{{ record.time_value }} 分钟</p>
+                                <p v-if="record.points_value" class="text-purple-500">+{{ record.points_value }} 点数</p>
+                            </td>
+                            <td class="p-3 text-center">
+                                <Badge variant="secondary" class="text-[10px]">{{ record.source || '-' }}</Badge>
+                            </td>
+                            <td class="p-3 text-center text-xs text-muted-foreground">{{ formatDateTime(record.created_at) }}</td>
+                            <td class="p-3 text-right">
+                                <Button variant="ghost" size="icon" tooltip="查看详情" class="h-7 w-7" @click="viewDetail(record)">
+                                    <Eye class="w-4 h-4" />
+                                </Button>
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </CardContent>
+        </Card>
+    </div>
+
+    <Dialog :open="detailDialogOpen" @update:open="v => detailDialogOpen = v">
+        <DialogContent class="max-w-[620px]" v-if="viewingRecord">
+            <DialogHeader>
+                <DialogTitle class="flex items-center">
+                    <CreditCard class="w-5 h-5 mr-2 text-primary" /> 激活详情
+                </DialogTitle>
+            </DialogHeader>
+            <div class="max-h-[72vh] space-y-3 overflow-y-auto pr-1">
+                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-9">
+                    <div class="rounded-lg border border-border/50 bg-background/70 p-3">
+                        <code class="font-mono font-bold">{{ viewingRecord.card_code }}</code>
+                    </div>
+                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary">
+                        卡密信息
+                    </span>
+                </div>
+
+                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
+                    <div class="grid gap-3 text-sm sm:grid-cols-2">
+                        <UserIdentity :seed="viewingRecord.license_user_id" :name="viewingRecord.username" :id-text="viewingRecord.license_user_id" id-prefix="ID:" />
+                        <div class="flex items-center space-x-2"><CreditCard class="w-4 h-4 text-muted-foreground" /><span>{{ viewingRecord.card_type || '-' }}</span></div>
+                        <div class="flex items-center space-x-2"><MapPin class="w-4 h-4 text-muted-foreground" /><span>{{ viewingRecord.ip || '-' }}</span></div>
+                        <div class="flex items-center space-x-2"><Clock class="w-4 h-4 text-muted-foreground" /><span>{{ formatDateTime(viewingRecord.created_at) }}</span></div>
+                    </div>
+                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-cyan-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-cyan-600 dark:text-cyan-400">
+                        激活记录
+                    </span>
+                </div>
+
+                <div class="relative rounded-lg border border-blue-500/20 bg-blue-500/10 px-3 pb-3 pt-9 text-sm">
+                    <p v-if="viewingRecord.time_value">时长: +{{ viewingRecord.time_value }} 分钟 ({{ viewingRecord.before_time }} → {{ viewingRecord.after_time }})</p>
+                    <p v-if="viewingRecord.points_value">点数: +{{ viewingRecord.points_value }} ({{ viewingRecord.before_points }} → {{ viewingRecord.after_points }})</p>
+                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-blue-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-blue-600 dark:text-blue-400">
+                        权益变化
+                    </span>
+                </div>
+            </div>
+            <DialogFooter><Button variant="outline" @click="detailDialogOpen = false">关闭</Button></DialogFooter>
+        </DialogContent>
+    </Dialog>
+
+    <!-- 帮助弹窗 -->
+    <Dialog :open="infoDialog.open" @update:open="v => infoDialog.open = v">
+        <DialogContent class="max-w-[620px]">
+            <DialogHeader>
+                <DialogTitle class="flex items-center">
+                    <HelpCircle class="w-5 h-5 mr-2 text-primary" />
+                    {{ infoDialog.title }}
+                    <span v-if="infoDialog.paged" class="ml-2 text-xs text-muted-foreground font-normal">
+                        ({{ infoDialog.currentIndex + 1 }}/{{ infoDialog.content.length }})
+                    </span>
+                </DialogTitle>
+            </DialogHeader>
+            <div class="space-y-4 text-sm text-muted-foreground">
+                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-9">
+                    <p class="min-h-[80px] whitespace-pre-line leading-relaxed">
+                        {{ infoDialog.content[infoDialog.currentIndex] }}
+                    </p>
+                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary">
+                        功能说明
+                    </span>
+                </div>
+                <div v-if="infoDialog.paged && infoDialog.content.length > 1" class="flex items-center justify-between border-t pt-4">
+                    <Button v-if="infoDialog.currentIndex > 0" variant="ghost" size="sm" @click="infoDialog.currentIndex--" class="h-8 text-xs">
+                        <ChevronLeft class="w-4 h-4 mr-1" /> 上一条
+                    </Button>
+                    <div v-else></div>
+                    <Button v-if="infoDialog.currentIndex < infoDialog.content.length - 1" variant="ghost" size="sm" @click="infoDialog.currentIndex++" class="h-8 text-xs">
+                        下一条 <ChevronRight class="w-4 h-4 ml-1" />
+                    </Button>
+                </div>
+            </div>
+        </DialogContent>
+    </Dialog>
+</template>

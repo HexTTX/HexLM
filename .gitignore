@@ -1,0 +1,104 @@
+# Dependencies
+node_modules/
+**/node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+# frontend build output and caches
+dist/
+**/dist/
+dist-ssr/
+.output/
+coverage/
+.vite/
+.vitest/
+
+# Go build output and coverage
+bin/
+build/
+out/
+frontend/dist/*
+!frontend/dist/README.md
+*.exe
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+coverage.out
+coverage.html
+
+# Runtime data
+logs/
+*.log
+**/logs/
+cache/
+web/
+uploads/
+downloads/
+runtime/
+**/uploads/
+**/downloads/
+**/runtime/
+**/install.lock
+data/
+assets/ip2region.xdb
+
+# Local configuration and secrets
+.env
+.env.*
+!deploy/env/.env.example
+!deploy/env/.env.sqlite.example
+config.yaml
+*.local
+*.secret
+*.token
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+*.cer
+*.csr
+*.db
+*.db-*
+
+# Release archives
+*.zip
+*.tar
+*.tar.gz
+*.tgz
+*.7z
+*.rar
+
+# Language and tool caches
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.cache/
+
+# IDE and OS files
+.idea/
+*.suo
+*.user
+*.userosscache
+*.sln.docstates
+*.sublime-*
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Temporary files
+tmp/
+temp/
+*.tmp
+*.temp
+*.bak
+*.backup
+*.old
+*.swp
+*.swo
+*~

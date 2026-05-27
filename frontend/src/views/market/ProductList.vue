@@ -1,0 +1,642 @@
+﻿<script setup lang="ts">
+import { ref, computed, onMounted, watch } from 'vue';
+import { useDebounceFn } from '@vueuse/core';
+import { Card, CardContent } from '@/components/ui/card';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Textarea } from '@/components/ui/textarea';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import {
+    Package, Plus, Edit, Trash2, Eye, EyeOff,
+    Clock, Zap, ShoppingCart, Lightbulb, HelpCircle,
+    ChevronLeft, ChevronRight, MoreHorizontal, Loader2, RefreshCw
+} from 'lucide-vue-next';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { cn } from '@/lib/utils';
+import { dialogInputClass, dialogSelectTriggerClass, dialogTextareaClass } from '@/lib/dialogFormStyles';
+import { useToast } from '@/composables/useToast';
+import ListSearchToolbar from '@/components/ListSearchToolbar.vue';
+import ListLoadingState from '@/components/ListLoadingState.vue';
+import ListEmptyState from '@/components/ListEmptyState.vue';
+import ListErrorState from '@/components/ListErrorState.vue';
+import StaleDataAlert from '@/components/StaleDataAlert.vue';
+import { useAppStore } from '@/stores/app';
+import { useUserStore } from '@/stores/user';
+import { formatTime } from '@/utils/formatters';
+import type { Product, ProductType } from '@/types';
+import { productTypeConfig, productStatusConfig } from '@/types';
+import ModuleDisabledState from '@/components/ModuleDisabledState.vue';
+import { useModuleGate } from '@/composables/useModuleGate';
+import api from '@/lib/axios';
+import { getErrorMessage } from '@/utils/errors';
+
+const toast = useToast();
+const appStore = useAppStore();
+const userStore = useUserStore();
+
+// 判断是否为代理商
+const isAgent = computed(() => userStore.user?.role === 'agent');
+
+// API 基础路径：管理员用 /market，代理商用 /agent
+const apiBase = computed(() => isAgent.value ? '/agent' : '/market');
+
+const { moduleDisabled, moduleLoading, checkModuleStatus, goToAppConfig } = useModuleGate({
+    disabledWhen: app => !app.market_enabled,
+    configTab: 'trial',
+    skipForAgent: true
+});
+
+// 数据状态
+const products = ref<Product[]>([]);
+const loading = ref(false);
+const loadError = ref('');
+const isRefreshing = ref(false);
+
+
+type ProductStatusFilter = 'all' | Product['status'];
+type QueryParamValue = string | number | boolean | null | undefined;
+type QueryParams = Record<string, QueryParamValue>;
+
+const searchQuery = ref('');
+const statusFilter = ref<ProductStatusFilter>('all');
+const statusOptions: Array<{ v: ProductStatusFilter; l: string }> = [
+    { v: 'all', l: '全部' },
+    { v: 'active', l: '在售' },
+    { v: 'inactive', l: '下架' },
+    { v: 'soldout', l: '售罄' },
+];
+const editDialogOpen = ref(false);
+const editingProduct = ref<Partial<Product>>({});
+const isNewProduct = ref(false);
+const saving = ref(false);
+
+// 商品类型图标映射
+const typeIcons = { time: Clock, points: Zap, combo: Package };
+
+// 商品类型卡片数据
+const typeCards = [
+    { code: 'time' as ProductType, name: '时长卡', icon: Clock, color: productTypeConfig.time.color, bg: productTypeConfig.time.bg, border: productTypeConfig.time.border, description: '按时长发放权益，适合订阅时长或时段包' },
+    { code: 'points' as ProductType, name: '点数卡', icon: Zap, color: productTypeConfig.points.color, bg: productTypeConfig.points.bg, border: productTypeConfig.points.border, description: '按点数发放权益，适合次数、额度或点数消费' },
+    { code: 'combo' as ProductType, name: '套餐卡', icon: Package, color: productTypeConfig.combo.color, bg: productTypeConfig.combo.bg, border: productTypeConfig.combo.border, description: '同时发放时长和点数，适合组合套餐商品' },
+];
+
+// 加载商品列表
+const loadProducts = async (refresh = false) => {
+    if (!appStore.currentAppId) {
+        products.value = [];
+        loadError.value = '';
+        loading.value = false;
+        isRefreshing.value = false;
+        return false;
+    }
+
+    const hadCachedItems = products.value.length > 0;
+    if (refresh && hadCachedItems) {
+        isRefreshing.value = true;
+    } else {
+        loading.value = true;
+        products.value = [];
+    }
+    loadError.value = '';
+    try {
+        const params: QueryParams = {};
+        if (appStore.currentAppId) {
+            params.app_id = appStore.currentAppId;
+        }
+        if (statusFilter.value !== 'all') {
+            params.status = statusFilter.value;
+        }
+        if (searchQuery.value.trim()) {
+            params.keyword = searchQuery.value.trim();
+        }
+
+        const res = await api.get(`${apiBase.value}/products`, { params });
+        products.value = res.data.items || [];
+        return true;
+    } catch (err: unknown) {
+        loadError.value = getErrorMessage(err, '加载商品列表失败，请稍后重试');
+        toast.error(loadError.value);
+        return false;
+    } finally {
+        loading.value = false;
+        isRefreshing.value = false;
+    }
+};
+
+const refreshProducts = async () => {
+    const loaded = await loadProducts(true);
+    if (loaded) {
+        toast.success('商品列表已刷新');
+    }
+};
+
+watch(() => appStore.currentAppId, () => {
+    checkModuleStatus();
+    loadProducts();
+});
+
+// 监听筛选变化
+const debouncedLoadProducts = useDebounceFn(() => {
+    loadProducts();
+}, 300);
+
+watch([statusFilter, searchQuery], () => {
+    debouncedLoadProducts();
+});
+
+// 初始加载
+onMounted(() => {
+    checkModuleStatus();
+    loadProducts();
+});
+
+const filteredProducts = computed(() => products.value);
+const currentProductType = computed(() => (editingProduct.value.type || 'time') as Product['type']);
+
+const selectProductType = (type: ProductType) => {
+    editingProduct.value.type = type;
+};
+
+const formatPrice = (price: number) => `¥${price.toFixed(2)}`;
+
+const openEditDialog = (product?: Product) => {
+    if (product) {
+        editingProduct.value = { ...product };
+        isNewProduct.value = false;
+    } else {
+        editingProduct.value = {
+            name: '',
+            type: 'time',
+            price: 0,
+            original_price: 0,
+            time_value: 43200,
+            points_value: 0,
+            stock: 999,
+            status: 'active',
+            description: ''
+        };
+        isNewProduct.value = true;
+    }
+    editDialogOpen.value = true;
+};
+
+const saveProduct = async () => {
+    if (!editingProduct.value.name) {
+        toast.warning('请输入商品名称');
+        return;
+    }
+    if (!appStore.currentAppId) {
+        toast.error('请先选择应用');
+        return;
+    }
+
+    const productType = currentProductType.value;
+    const payload = {
+        ...editingProduct.value,
+        time_value: productType === 'points' ? 0 : Number(editingProduct.value.time_value || 0),
+        points_value: productType === 'time' ? 0 : Number(editingProduct.value.points_value || 0),
+        stock: Number(editingProduct.value.stock || 0),
+        price: Number(editingProduct.value.price || 0),
+        original_price: Number(editingProduct.value.original_price || 0),
+    };
+
+    saving.value = true;
+    try {
+        if (isNewProduct.value) {
+            await api.post('market/products', {
+                app_id: appStore.currentAppId,
+                ...payload
+            });
+            toast.success('商品已创建');
+        } else {
+            await api.put(`/market/products/${editingProduct.value.id}`, payload);
+            toast.success('商品已更新');
+        }
+        editDialogOpen.value = false;
+        loadProducts();
+    } catch (err: unknown) {
+        toast.error(getErrorMessage(err, '保存失败'));
+    } finally {
+        saving.value = false;
+    }
+};
+
+const toggleStatus = async (product: Product) => {
+    const newStatus = product.status === 'active' ? 'inactive' : 'active';
+    try {
+        await api.put(`/market/products/${product.id}/status`, { status: newStatus });
+        product.status = newStatus;
+        newStatus === 'active' ? toast.enabled('商品已上架') : toast.disabled('商品已下架');
+    } catch (err: unknown) {
+        toast.error(getErrorMessage(err, '操作失败'));
+    }
+};
+
+const deleteProduct = async (product: Product) => {
+    try {
+        await api.delete(`/market/products/${product.id}`);
+        toast.deleted('商品已删除');
+        loadProducts();
+    } catch (err: unknown) {
+        toast.error(getErrorMessage(err, '删除失败'));
+    }
+};
+
+// 删除确认弹窗
+const deleteDialogOpen = ref(false);
+const deletingProduct = ref<Product | null>(null);
+
+const confirmDelete = (product: Product) => {
+    deletingProduct.value = product;
+    deleteDialogOpen.value = true;
+};
+
+const doDelete = async () => {
+    if (!deletingProduct.value) return;
+    await deleteProduct(deletingProduct.value);
+    deleteDialogOpen.value = false;
+    deletingProduct.value = null;
+};
+
+// 帮助信息
+const infoDialog = ref<{ open: boolean; title: string; content: string[]; paged: boolean; currentIndex: number }>({
+    open: false, title: '', content: [], paged: false, currentIndex: 0
+});
+
+const showHelp = () => {
+    infoDialog.value = {
+        open: true,
+        title: '商品管理说明',
+        content: [
+            '【商品类型】\n• 时长卡：按使用时间计费\n• 点数卡：按功能次数计费\n• 套餐卡：时长+点数组合',
+            '【定价策略】设置原价和现价，系统自动计算折扣率并展示。',
+            '【库存管理】库存为0时自动变为售罄状态，可手动补充库存。',
+            '【上下架】下架商品不会在商城展示，但已购买的用户不受影响。'
+        ],
+        paged: true,
+        currentIndex: 0
+    };
+};
+
+</script>
+
+<template>
+    <ModuleDisabledState
+        v-if="moduleLoading || moduleDisabled"
+        :loading="moduleLoading"
+        :disabled="moduleDisabled"
+        title="商城功能已禁用"
+        description="当前应用的商城功能未启用。如需使用商品管理功能，请前往应用配置中开启「商城」选项。"
+        @configure="goToAppConfig"
+    />
+
+    <!-- 正常内容 -->
+    <div v-else class="flex-1 overflow-y-auto p-4 space-y-4 animate-in fade-in duration-300">
+
+        <!-- Teleport 按钮和帮助到 Tabs 右侧 -->
+        <Teleport to="#page-header-actions">
+            <div class="flex items-center gap-2">
+                <Button size="sm" variant="outline" class="h-8 text-xs" :disabled="isRefreshing || !appStore.currentAppId" @click="refreshProducts">
+                    <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': isRefreshing }" /> 刷新
+                </Button>
+                <Button v-if="!isAgent && filteredProducts.length > 0" size="sm" class="h-8 text-xs" @click="openEditDialog()">
+                    <Plus class="w-3.5 h-3.5 mr-1.5" /> 添加商品
+                </Button>
+                <Lightbulb @click="showHelp" class="w-4 h-4 text-amber-400/60 hover:text-amber-400 cursor-pointer transition-colors" />
+            </div>
+        </Teleport>
+
+        <!-- 搜索和筛选 -->
+        <ListSearchToolbar
+            v-model="searchQuery"
+            search-id="product-search"
+            search-label="搜索商品"
+            search-placeholder="搜索商品名称..."
+            :disabled="!appStore.currentAppId"
+        >
+            <template #filters>
+                <button v-for="opt in statusOptions"
+                    :key="opt.v" @click="statusFilter = opt.v"
+                    :class="cn('px-3 py-1 text-xs font-medium rounded transition-colors', statusFilter === opt.v ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')">
+                    {{ opt.l }}
+                </button>
+            </template>
+        </ListSearchToolbar>
+
+        <!-- 加载状态 -->
+        <ListLoadingState v-if="loading" />
+
+        <ListEmptyState v-else-if="!appStore.currentAppId" :icon="Package" message="暂无商品，请先创建应用" compact>
+            <Button @click="openEditDialog()" disabled>
+                <Plus class="w-4 h-4 mr-2" /> 添加商品
+            </Button>
+        </ListEmptyState>
+
+        <ListErrorState
+            v-else-if="loadError && filteredProducts.length === 0"
+            title="商品列表暂时不可用"
+            :message="loadError"
+            @retry="loadProducts"
+        />
+
+        <!-- 商品列表 -->
+        <div v-else-if="filteredProducts.length > 0" class="space-y-4">
+            <StaleDataAlert
+                v-if="loadError"
+                title="当前显示的是上次成功加载的商品列表"
+                :message="loadError"
+                @retry="refreshProducts"
+            />
+
+            <div class="grid md:grid-cols-2 lg:grid-cols-3 gap-4">
+            <Card v-for="product in filteredProducts" :key="product.id"
+                :class="cn(
+                    'shadow-none border-muted transition-all duration-200 cursor-pointer group',
+                    'hover:border-primary/30 hover:shadow-md hover:shadow-primary/5 hover:scale-[1.01]',
+                    product.status === 'inactive' && 'opacity-60'
+                )">
+                <CardContent class="p-4">
+                    <div class="flex items-start justify-between mb-3">
+                        <div class="flex items-center space-x-2 flex-1">
+                            <div :class="cn('p-2 rounded-lg', productTypeConfig[product.type]?.bg || 'bg-muted')">
+                                <component :is="typeIcons[product.type] || Package" :class="cn('w-4 h-4', productTypeConfig[product.type]?.color || 'text-muted-foreground')" />
+                            </div>
+                            <div>
+                                <h3 class="font-bold text-sm">{{ product.name }}</h3>
+                                <Badge :class="cn('text-[10px] h-4 mt-0.5', productTypeConfig[product.type]?.bg, productTypeConfig[product.type]?.color)">
+                                    {{ productTypeConfig[product.type]?.label || product.type }}
+                                </Badge>
+                            </div>
+                        </div>
+                        <DropdownMenu v-if="!isAgent">
+                            <DropdownMenuTrigger as-child>
+                                <Button variant="ghost" size="icon" tooltip="更多操作" class="h-7 w-7 opacity-0 group-hover:opacity-100 transition-opacity">
+                                    <MoreHorizontal class="w-4 h-4" />
+                                </Button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end">
+                                <DropdownMenuItem @click="openEditDialog(product)">
+                                    <Edit class="w-4 h-4 mr-2" /> 编辑
+                                </DropdownMenuItem>
+                                <DropdownMenuItem @click="toggleStatus(product)">
+                                    <component :is="product.status === 'active' ? EyeOff : Eye" class="w-4 h-4 mr-2" />
+                                    {{ product.status === 'active' ? '下架' : '上架' }}
+                                </DropdownMenuItem>
+                                <DropdownMenuItem @click="confirmDelete(product)" class="text-destructive">
+                                    <Trash2 class="w-4 h-4 mr-2" /> 删除
+                                </DropdownMenuItem>
+                            </DropdownMenuContent>
+                        </DropdownMenu>
+                    </div>
+
+                    <p class="text-xs text-muted-foreground mb-3 line-clamp-1">{{ product.description }}</p>
+
+                    <div class="flex items-center justify-between mb-3">
+                        <div>
+                            <span class="text-xl font-black text-primary">{{ formatPrice(product.price) }}</span>
+                            <span v-if="product.original_price > product.price" class="text-xs text-muted-foreground line-through ml-2">
+                                {{ formatPrice(product.original_price) }}
+                            </span>
+                        </div>
+                        <Badge :class="cn('text-[10px]', productStatusConfig[product.status]?.bg, productStatusConfig[product.status]?.color)">
+                            {{ productStatusConfig[product.status]?.label || product.status }}
+                        </Badge>
+                    </div>
+
+                    <div class="flex items-center justify-between text-xs text-muted-foreground border-t pt-3">
+                        <div class="flex items-center space-x-3">
+                            <span v-if="product.time_value > 0" class="flex items-center">
+                                <Clock class="w-3 h-3 mr-1" /> {{ formatTime(product.time_value, '-') }}
+                            </span>
+                            <span v-if="product.points_value > 0" class="flex items-center">
+                                <Zap class="w-3 h-3 mr-1" /> {{ product.points_value }}点
+                            </span>
+                        </div>
+                        <span class="flex items-center">
+                            <ShoppingCart class="w-3 h-3 mr-1" /> 已售 {{ product.sold || 0 }}
+                        </span>
+                    </div>
+                </CardContent>
+            </Card>
+            </div>
+        </div>
+
+        <!-- 空状态 -->
+        <ListEmptyState v-else :icon="Package" message="暂无商品" compact>
+            <Button v-if="!isAgent" @click="openEditDialog()">
+                <Plus class="w-4 h-4 mr-2" /> 添加商品
+            </Button>
+        </ListEmptyState>
+    </div>
+
+    <!-- 编辑商品弹窗 -->
+    <Dialog :open="editDialogOpen" @update:open="v => editDialogOpen = v">
+        <DialogContent class="max-w-[620px]">
+            <DialogHeader>
+                <DialogTitle class="flex items-center">
+                    <Package class="w-5 h-5 mr-2 text-primary" />
+                    {{ isNewProduct ? '添加商品' : '编辑商品' }}
+                </DialogTitle>
+                <DialogDescription>配置商品的基本信息、价格和库存</DialogDescription>
+            </DialogHeader>
+            <div class="max-h-[74vh] space-y-3 overflow-y-auto pr-1">
+                <!-- 商品类型 -->
+                <div class="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                    <button v-for="card in typeCards" :key="card.code" type="button"
+                        @click="selectProductType(card.code)"
+                        :class="cn(
+                            'flex h-10 items-center justify-center gap-1.5 rounded-lg border px-3 text-sm transition-all cursor-pointer',
+                            currentProductType === card.code
+                                ? `${card.border} ${card.bg}`
+                                : 'border-transparent bg-muted/40 hover:bg-muted/60'
+                        )">
+                        <component :is="card.icon" :class="cn('h-4 w-4 shrink-0', card.color)" />
+                        <span :class="cn('truncate text-xs font-medium', currentProductType === card.code ? card.color : 'text-foreground')">{{ card.name }}</span>
+                    </button>
+                </div>
+
+                <div class="space-y-2.5">
+                    <div class="rounded-lg border border-border/60 bg-muted/10 p-2.5">
+                        <div class="mb-2">
+                            <Label class="block text-xs font-bold opacity-70 uppercase">基础信息</Label>
+                        </div>
+                        <div class="space-y-2">
+                            <div class="grid gap-2 sm:grid-cols-[minmax(0,1fr)_132px]">
+                                <div class="space-y-1.5">
+                                    <Label class="block text-xs font-bold opacity-70 uppercase">商品名称</Label>
+                                    <Input v-model="editingProduct.name" :class="['h-9 w-full min-w-0 rounded-md font-mono', dialogInputClass]" placeholder="输入商品名称..." />
+                                </div>
+                                <div class="space-y-1.5">
+                                    <Label class="block text-xs font-bold opacity-70 uppercase">销售状态</Label>
+                                    <Select v-model="editingProduct.status">
+                                    <SelectTrigger :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]"><SelectValue /></SelectTrigger>
+                                        <SelectContent>
+                                            <SelectItem value="active">在售</SelectItem>
+                                            <SelectItem value="inactive">下架</SelectItem>
+                                            <SelectItem value="soldout">售罄</SelectItem>
+                                        </SelectContent>
+                                    </Select>
+                                </div>
+                            </div>
+                            <div class="space-y-1.5">
+                                <Label class="block text-xs font-bold opacity-70 uppercase">商品描述</Label>
+                                <Textarea v-model="editingProduct.description" :class="['w-full min-w-0', dialogTextareaClass]" rows="3" placeholder="商品卖点、使用说明..." />
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="grid gap-2.5 md:grid-cols-[minmax(0,1fr)_188px]">
+                        <div class="rounded-lg border border-border/60 bg-muted/10 p-2.5">
+                            <div class="mb-2">
+                                <Label class="block text-xs font-bold opacity-70 uppercase">销售信息</Label>
+                            </div>
+                            <div class="grid max-w-[368px] gap-2 sm:grid-cols-2">
+                                <div class="space-y-2">
+                                    <div class="space-y-1.5">
+                                        <Label class="block text-xs font-bold opacity-70 uppercase">现价 (¥)</Label>
+                                        <Input type="number" v-model.number="editingProduct.price" :class="['h-9 w-full min-w-0 rounded-md font-mono', dialogInputClass]" step="0.01" min="0" placeholder="9.90" />
+                                    </div>
+                                    <div class="space-y-1.5">
+                                        <Label class="block text-xs font-bold opacity-70 uppercase">库存</Label>
+                                        <Input type="number" v-model.number="editingProduct.stock" :class="['h-9 w-full min-w-0 rounded-md font-mono', dialogInputClass]" min="0" placeholder="999" />
+                                    </div>
+                                </div>
+                                <div class="space-y-2">
+                                    <div class="space-y-1.5">
+                                        <Label class="block text-xs font-bold opacity-70 uppercase">原价 (¥)</Label>
+                                        <Input type="number" v-model.number="editingProduct.original_price" :class="['h-9 w-full min-w-0 rounded-md font-mono', dialogInputClass]" step="0.01" min="0" placeholder="19.90" />
+                                    </div>
+                                    <div class="space-y-1.5">
+                                        <Label class="block text-xs font-bold opacity-70 uppercase">限购</Label>
+                                        <Input type="number" v-model.number="editingProduct.limit_per_user" :class="['h-9 w-full min-w-0 rounded-md font-mono', dialogInputClass]" min="0" placeholder="0 不限" />
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="rounded-lg border border-border/60 bg-muted/10 p-2.5">
+                            <div class="mb-2">
+                                <Label class="block text-xs font-bold opacity-70 uppercase">商品权益</Label>
+                            </div>
+                            <Transition name="field-fade" mode="out-in">
+                                <div v-if="currentProductType === 'combo'" key="combo" class="grid max-w-[168px] gap-2">
+                                    <div class="space-y-1.5">
+                                        <Label class="block text-xs font-bold opacity-70 uppercase">时长 (分钟)</Label>
+                                        <Input type="number" v-model.number="editingProduct.time_value" :class="['h-9 w-full min-w-0 rounded-md font-mono', dialogInputClass]" min="0" placeholder="43200" />
+                                    </div>
+                                    <div class="space-y-1.5">
+                                        <Label class="block text-xs font-bold opacity-70 uppercase">点数</Label>
+                                        <Input type="number" v-model.number="editingProduct.points_value" :class="['h-9 w-full min-w-0 rounded-md font-mono', dialogInputClass]" min="0" placeholder="100" />
+                                    </div>
+                                </div>
+                                <div v-else-if="currentProductType === 'time'" key="time" class="max-w-[168px] space-y-1.5">
+                                    <Label class="block text-xs font-bold opacity-70 uppercase">时长 (分钟)</Label>
+                                    <Input type="number" v-model.number="editingProduct.time_value" :class="['h-9 w-full min-w-0 rounded-md font-mono', dialogInputClass]" min="0" placeholder="43200" />
+                                </div>
+                                <div v-else-if="currentProductType === 'points'" key="points" class="max-w-[168px] space-y-1.5">
+                                    <Label class="block text-xs font-bold opacity-70 uppercase">点数</Label>
+                                    <Input type="number" v-model.number="editingProduct.points_value" :class="['h-9 w-full min-w-0 rounded-md font-mono', dialogInputClass]" min="0" placeholder="100" />
+                                </div>
+                            </Transition>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <DialogFooter>
+                <Button variant="outline" @click="editDialogOpen = false">取消</Button>
+                <Button @click="saveProduct" :disabled="saving">
+                    <Loader2 v-if="saving" class="w-4 h-4 mr-2 animate-spin" />
+                    保存
+                </Button>
+            </DialogFooter>
+        </DialogContent>
+    </Dialog>
+
+    <!-- 帮助弹窗 -->
+    <Dialog :open="infoDialog.open" @update:open="v => infoDialog.open = v">
+        <DialogContent class="max-w-[620px]">
+            <DialogHeader>
+                <DialogTitle class="flex items-center">
+                    <HelpCircle class="w-5 h-5 mr-2 text-primary" />
+                    {{ infoDialog.title }}
+                    <span v-if="infoDialog.paged" class="ml-2 text-xs text-muted-foreground font-normal">
+                        ({{ infoDialog.currentIndex + 1 }}/{{ infoDialog.content.length }})
+                    </span>
+                </DialogTitle>
+                <DialogDescription class="sr-only">查看商品管理功能说明</DialogDescription>
+            </DialogHeader>
+            <div class="space-y-4 text-sm text-muted-foreground">
+                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
+                    <p class="min-h-[80px] whitespace-pre-line leading-relaxed">
+                        {{ infoDialog.content[infoDialog.currentIndex] }}
+                    </p>
+                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary">
+                        功能说明
+                    </span>
+                </div>
+                <div v-if="infoDialog.paged && infoDialog.content.length > 1" class="flex items-center justify-between border-t pt-4">
+                    <Button v-if="infoDialog.currentIndex > 0" variant="ghost" size="sm" @click="infoDialog.currentIndex--" class="h-8 text-xs">
+                        <ChevronLeft class="w-4 h-4 mr-1" /> 上一条
+                    </Button>
+                    <div v-else></div>
+                    <Button v-if="infoDialog.currentIndex < infoDialog.content.length - 1" variant="ghost" size="sm" @click="infoDialog.currentIndex++" class="h-8 text-xs">
+                        下一条 <ChevronRight class="w-4 h-4 ml-1" />
+                    </Button>
+                </div>
+            </div>
+        </DialogContent>
+    </Dialog>
+
+    <!-- 删除确认弹窗 -->
+    <Dialog :open="deleteDialogOpen" @update:open="v => deleteDialogOpen = v">
+        <DialogContent class="max-w-[520px]">
+            <DialogHeader>
+                <DialogTitle class="flex items-center text-destructive">
+                    <Trash2 class="w-5 h-5 mr-2" />
+                    确认删除
+                </DialogTitle>
+                <DialogDescription class="sr-only">删除商品确认</DialogDescription>
+            </DialogHeader>
+            <div class="space-y-4 text-sm text-muted-foreground">
+                <div class="relative rounded-lg border border-destructive/30 bg-destructive/5 px-3 pb-3 pt-6">
+                    <p>删除后商品将从列表中移除，现有配置与关联展示也会同步失效。</p>
+                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-destructive/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-destructive">
+                        删除提示
+                    </span>
+                </div>
+                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
+                    <p>
+                        确定要删除商品
+                        <span class="font-bold text-foreground">{{ deletingProduct?.name }}</span>
+                        吗？
+                    </p>
+                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary">
+                        删除对象
+                    </span>
+                </div>
+            </div>
+            <DialogFooter>
+                <Button variant="outline" class="h-9" @click="deleteDialogOpen = false">取消</Button>
+                <Button variant="destructive" class="h-9" @click="doDelete">确认删除</Button>
+            </DialogFooter>
+        </DialogContent>
+    </Dialog>
+</template>
+
+<style scoped>
+.field-fade-enter-active,
+.field-fade-leave-active {
+    transition: all 0.2s ease;
+}
+.field-fade-enter-from {
+    opacity: 0;
+    transform: translateY(-4px);
+}
+.field-fade-leave-to {
+    opacity: 0;
+    transform: translateY(4px);
+}
+</style>

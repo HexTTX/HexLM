@@ -1,0 +1,206 @@
+<script setup lang="ts">
+import { ref, onMounted, computed } from 'vue';
+import ListEmptyState from '@/components/ListEmptyState.vue';
+import ListErrorState from '@/components/ListErrorState.vue';
+import StaleDataAlert from '@/components/StaleDataAlert.vue';
+import { Card, CardContent } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import {
+    Copy, Loader2, RefreshCw, BookOpen, FileCode, HelpCircle
+} from 'lucide-vue-next';
+import { useToast } from '@/composables/useToast';
+import { docsApi } from '@/lib/axios';
+
+const toast = useToast();
+
+interface Step {
+    id: number;
+    title: string;
+    desc: string;
+    icon: string;
+}
+
+interface CodeExample {
+    language: string;
+    title: string;
+    code: string;
+}
+
+interface FAQ {
+    question: string;
+    answer: string;
+}
+
+// 数据
+const loading = ref(true);
+const isRefreshing = ref(false);
+const loadError = ref('');
+const steps = ref<Step[]>([]);
+const codeExamples = ref<CodeExample[]>([]);
+const faqs = ref<FAQ[]>([]);
+const activeTab = ref('csharp');
+
+const hasGuideContent = computed(() =>
+    steps.value.length > 0 || codeExamples.value.length > 0 || faqs.value.length > 0
+);
+
+// 获取使用指南
+async function fetchGuideDocs(refresh = false) {
+    const hadCachedContent = hasGuideContent.value;
+    if (refresh && hadCachedContent) {
+        isRefreshing.value = true;
+    } else {
+        loading.value = true;
+    }
+    loadError.value = '';
+    try {
+        const res = await docsApi.get('/guide');
+        if (res.data) {
+            steps.value = res.data.steps || [];
+            codeExamples.value = res.data.code_examples || [];
+            faqs.value = res.data.faqs || [];
+
+            // 设置默认激活的代码示例 tab
+            if (codeExamples.value.length > 0) {
+                const firstExample = codeExamples.value[0];
+                if (firstExample) {
+                    activeTab.value = firstExample.language.toLowerCase();
+                }
+            }
+        }
+        return true;
+    } catch (error) {
+        console.error('获取使用指南失败:', error);
+        loadError.value = '使用指南加载失败，请确认后端服务与文档接口可用';
+        if (refresh && hadCachedContent) {
+            toast.error(loadError.value);
+        }
+        return false;
+    } finally {
+        loading.value = false;
+        isRefreshing.value = false;
+    }
+}
+
+async function refreshGuideDocs() {
+    const ok = await fetchGuideDocs(true);
+    if (ok) {
+        toast.success('使用指南已刷新');
+    }
+}
+
+const copyCode = (code: string) => {
+    navigator.clipboard.writeText(code);
+    toast.success('代码已复制');
+};
+
+onMounted(() => {
+    fetchGuideDocs();
+});
+</script>
+
+<template>
+    <div class="flex-1 overflow-y-auto p-4 space-y-4 animate-in fade-in duration-300">
+        <Teleport to="#page-header-actions" defer>
+            <Button variant="outline" size="sm" class="h-8 text-xs" :disabled="isRefreshing" @click="refreshGuideDocs">
+                <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': isRefreshing }" /> 刷新
+            </Button>
+        </Teleport>
+
+        <!-- 加载状态 -->
+        <div v-if="loading" class="flex-1 flex items-center justify-center py-20">
+            <Loader2 class="w-8 h-8 animate-spin text-muted-foreground" />
+        </div>
+
+        <div v-else-if="loadError && !hasGuideContent" class="py-12">
+            <ListErrorState
+                title="使用指南暂时不可用"
+                :message="loadError"
+                @retry="fetchGuideDocs"
+            />
+        </div>
+
+        <template v-else>
+            <StaleDataAlert
+                v-if="loadError && hasGuideContent"
+                title="当前显示的是上次成功加载的使用指南"
+                :message="loadError"
+                @retry="refreshGuideDocs"
+            />
+
+            <!-- 接入步骤 -->
+            <Card class="shadow-none border-muted">
+                <CardContent class="p-6">
+                    <h3 class="text-lg font-bold mb-6">接入步骤</h3>
+                    <ListEmptyState v-if="steps.length === 0" :icon="BookOpen" message="暂无接入步骤" compact />
+                    <div v-else class="grid md:grid-cols-3 gap-4">
+                        <div
+                            v-for="step in steps"
+                            :key="step.id"
+                            class="flex items-start space-x-3 rounded-lg border border-border/50 bg-background/70 p-4">
+                            <div class="flex items-center justify-center w-8 h-8 rounded-full bg-primary/10 text-primary font-bold text-sm shrink-0">
+                                {{ step.id }}
+                            </div>
+                            <div>
+                                <h4 class="font-medium mb-1">{{ step.title }}</h4>
+                                <p class="text-xs text-muted-foreground">{{ step.desc }}</p>
+                            </div>
+                        </div>
+                    </div>
+                </CardContent>
+            </Card>
+
+            <!-- 代码示例 -->
+            <Card class="shadow-none border-muted">
+                <CardContent class="p-6">
+                    <div class="flex items-center justify-between mb-4">
+                        <h3 class="text-lg font-bold">代码示例</h3>
+                    </div>
+
+                    <ListEmptyState v-if="codeExamples.length === 0" :icon="FileCode" message="暂无代码示例" compact />
+                    <Tabs v-else v-model="activeTab" class="w-full">
+                        <TabsList class="mb-4">
+                            <TabsTrigger v-for="example in codeExamples" :key="example.language"
+                                :value="example.language.toLowerCase()">
+                                {{ example.language }}
+                            </TabsTrigger>
+                        </TabsList>
+
+                        <TabsContent v-for="example in codeExamples" :key="example.language"
+                            :value="example.language.toLowerCase()">
+                            <div class="space-y-2">
+                                <div class="flex items-center justify-between">
+                                    <p class="text-sm font-medium text-muted-foreground">{{ example.title }}</p>
+                                    <Button variant="outline" size="sm" class="h-7 text-xs" @click="copyCode(example.code)">
+                                        <Copy class="w-3 h-3 mr-1.5" /> 复制代码
+                                    </Button>
+                                </div>
+                                <div class="rounded-lg overflow-hidden">
+                                    <pre class="p-4 bg-zinc-950 text-zinc-100 text-sm font-mono overflow-x-auto"><code>{{ example.code }}</code></pre>
+                                </div>
+                            </div>
+                        </TabsContent>
+                    </Tabs>
+                </CardContent>
+            </Card>
+
+            <!-- 常见问题 -->
+            <Card class="shadow-none border-muted">
+                <CardContent class="p-6">
+                    <h3 class="text-lg font-bold mb-4">常见问题</h3>
+                    <ListEmptyState v-if="faqs.length === 0" :icon="HelpCircle" message="暂无常见问题" compact />
+                    <div v-else class="space-y-4">
+                        <div
+                            v-for="(faq, idx) in faqs"
+                            :key="idx"
+                            class="rounded-lg border border-border/50 bg-background/70 p-4">
+                            <h4 class="font-medium mb-2">Q: {{ faq.question }}</h4>
+                            <p class="text-sm text-muted-foreground">A: {{ faq.answer }}</p>
+                        </div>
+                    </div>
+                </CardContent>
+            </Card>
+        </template>
+    </div>
+</template>

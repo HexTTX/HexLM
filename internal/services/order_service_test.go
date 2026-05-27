@@ -1,0 +1,203 @@
+package services
+
+import (
+	"testing"
+	"time"
+
+	"hexmlm/database/models"
+
+	"github.com/glebarez/sqlite"
+	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
+)
+
+func setupOrderServiceTestDB(t *testing.T) *gorm.DB {
+	t.Helper()
+
+	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(&models.App{}, &models.Order{}, &models.Product{}, &models.LicenseUser{}, &models.BalanceLog{}))
+	return db
+}
+
+func TestOrderServiceListOwnedAppIDs(t *testing.T) {
+	db := setupOrderServiceTestDB(t)
+	service := NewOrderService(db)
+	require.NoError(t, db.Create(&models.App{AppID: "app-1", UserID: "owner-1", Name: "A"}).Error)
+	require.NoError(t, db.Create(&models.App{AppID: "app-2", UserID: "owner-1", Name: "B"}).Error)
+	require.NoError(t, db.Create(&models.App{AppID: "app-3", UserID: "owner-2", Name: "C"}).Error)
+
+	appIDs, err := service.ListOwnedAppIDs("owner-1")
+	require.NoError(t, err)
+	require.ElementsMatch(t, []string{"app-1", "app-2"}, appIDs)
+}
+
+func TestOrderServiceListOrdersFiltersAndPaginates(t *testing.T) {
+	db := setupOrderServiceTestDB(t)
+	service := NewOrderService(db)
+	now := time.Date(2026, 5, 15, 10, 0, 0, 0, time.UTC)
+	orders := []models.Order{
+		{OrderID: "order-1", OrderNo: "ORD-ALPHA-1", AppID: "app-1", Username: "alpha", Status: models.OrderStatusPaid, PaymentMethod: models.PaymentMethodAlipay, CreatedAt: now.Add(-time.Hour)},
+		{OrderID: "order-2", OrderNo: "ORD-ALPHA-2", AppID: "app-1", Username: "alpha-new", Status: models.OrderStatusPaid, PaymentMethod: models.PaymentMethodAlipay, CreatedAt: now},
+		{OrderID: "order-3", OrderNo: "ORD-BETA-1", AppID: "app-1", Username: "beta", Status: models.OrderStatusPaid, PaymentMethod: models.PaymentMethodAlipay, CreatedAt: now.Add(time.Hour)},
+		{OrderID: "order-4", OrderNo: "ORD-OTHER-STATUS", AppID: "app-1", Username: "alpha", Status: models.OrderStatusPending, PaymentMethod: models.PaymentMethodAlipay, CreatedAt: now.Add(2 * time.Hour)},
+		{OrderID: "order-5", OrderNo: "ORD-OTHER-PAY", AppID: "app-1", Username: "alpha", Status: models.OrderStatusPaid, PaymentMethod: models.PaymentMethodWechat, CreatedAt: now.Add(3 * time.Hour)},
+		{OrderID: "order-6", OrderNo: "ORD-OTHER-APP", AppID: "app-2", Username: "alpha", Status: models.OrderStatusPaid, PaymentMethod: models.PaymentMethodAlipay, CreatedAt: now.Add(4 * time.Hour)},
+	}
+	for _, order := range orders {
+		require.NoError(t, db.Create(&order).Error)
+	}
+
+	result, total, err := service.ListOrders(AdminOrderListParams{
+		AppIDs:        []string{"app-1"},
+		Status:        models.OrderStatusPaid,
+		PaymentMethod: models.PaymentMethodAlipay,
+		Keyword:       "ALPHA",
+		StartDate:     "2026-05-15",
+		EndDate:       "2026-05-15",
+		Page:          1,
+		PageSize:      1,
+	})
+	require.NoError(t, err)
+	require.Equal(t, int64(2), total)
+	require.Len(t, result, 1)
+	require.Equal(t, "order-2", result[0].OrderID)
+
+	empty, total, err := service.ListOrders(AdminOrderListParams{AppIDs: nil, Page: 1, PageSize: 20})
+	require.NoError(t, err)
+	require.Equal(t, int64(0), total)
+	require.Empty(t, empty)
+}
+
+func TestOrderServiceGetOrderStats(t *testing.T) {
+	db := setupOrderServiceTestDB(t)
+	service := NewOrderService(db)
+	today := time.Date(2026, 5, 15, 0, 0, 0, 0, time.UTC)
+	orders := []models.Order{
+		{OrderID: "order-pending", OrderNo: "ORD-PENDING", AppID: "app-1", Status: models.OrderStatusPending, TotalAmount: 10, CreatedAt: today},
+		{OrderID: "order-paid", OrderNo: "ORD-PAID", AppID: "app-1", Status: models.OrderStatusPaid, TotalAmount: 20, CreatedAt: today},
+		{OrderID: "order-completed-today", OrderNo: "ORD-COMP-TODAY", AppID: "app-1", Status: models.OrderStatusCompleted, TotalAmount: 30, CreatedAt: today.Add(time.Hour)},
+		{OrderID: "order-completed-old", OrderNo: "ORD-COMP-OLD", AppID: "app-1", Status: models.OrderStatusCompleted, TotalAmount: 40, CreatedAt: today.Add(-time.Hour)},
+		{OrderID: "order-refunded", OrderNo: "ORD-REFUNDED", AppID: "app-1", Status: models.OrderStatusRefunded, TotalAmount: 50, CreatedAt: today},
+		{OrderID: "order-cancelled", OrderNo: "ORD-CANCELLED", AppID: "app-1", Status: models.OrderStatusCancelled, TotalAmount: 60, CreatedAt: today},
+		{OrderID: "order-other-app", OrderNo: "ORD-OTHER", AppID: "app-2", Status: models.OrderStatusCompleted, TotalAmount: 70, CreatedAt: today},
+	}
+	for _, order := range orders {
+		require.NoError(t, db.Create(&order).Error)
+	}
+
+	stats, err := service.GetOrderStats([]string{"app-1"}, today)
+	require.NoError(t, err)
+	require.Equal(t, int64(6), stats.Total)
+	require.Equal(t, int64(1), stats.Pending)
+	require.Equal(t, int64(1), stats.Paid)
+	require.Equal(t, int64(2), stats.Completed)
+	require.Equal(t, int64(1), stats.Refunded)
+	require.Equal(t, int64(1), stats.Cancelled)
+	require.Equal(t, 70.0, stats.TotalAmount)
+	require.Equal(t, int64(1), stats.TodayCount)
+	require.Equal(t, 30.0, stats.TodayAmount)
+}
+
+func TestOrderServiceCreateOrderLookupAndRemark(t *testing.T) {
+	db := setupOrderServiceTestDB(t)
+	service := NewOrderService(db)
+	require.NoError(t, db.Create(&models.Product{
+		ProductID:   "product-1",
+		AppID:       "app-1",
+		Name:        "Month",
+		Type:        models.ProductTypeTime,
+		TimeValue:   30,
+		PointsValue: 7,
+		Price:       19.9,
+	}).Error)
+	require.NoError(t, db.Create(&models.LicenseUser{UserID: "user-1", AppID: "app-1", Username: "alice"}).Error)
+
+	product, err := service.FindProduct("product-1")
+	require.NoError(t, err)
+	require.Equal(t, "Month", product.Name)
+
+	user, err := service.FindLicenseUser("user-1")
+	require.NoError(t, err)
+	require.Equal(t, "alice", user.Username)
+
+	order := &models.Order{AppID: "app-1", UserID: user.UserID, Username: user.Username, ProductID: product.ProductID, ProductName: product.Name, Status: models.OrderStatusPending, TotalAmount: 19.9}
+	require.NoError(t, service.CreateOrder(order))
+	require.NotEmpty(t, order.OrderID)
+
+	stored, err := service.GetOrderByID(order.OrderID)
+	require.NoError(t, err)
+	require.Equal(t, "Month", stored.ProductName)
+
+	require.NoError(t, service.UpdateOrderRemark(stored, "checked"))
+	stored, err = service.GetOrderByID(order.OrderID)
+	require.NoError(t, err)
+	require.Equal(t, "checked", stored.AdminRemark)
+}
+
+func TestOrderServiceUpdateAndDeleteOrder(t *testing.T) {
+	db := setupOrderServiceTestDB(t)
+	service := NewOrderService(db)
+	order := &models.Order{OrderID: "order-1", OrderNo: "ORD-1", AppID: "app-1", Status: models.OrderStatusPending}
+	require.NoError(t, db.Create(order).Error)
+
+	require.NoError(t, service.UpdateOrder(order, map[string]interface{}{"status": models.OrderStatusPaid}))
+	updated, err := service.GetOrderByID("order-1")
+	require.NoError(t, err)
+	require.Equal(t, models.OrderStatusPaid, updated.Status)
+
+	require.NoError(t, service.UpdateOrderStatus(updated, models.OrderStatusCancelled, "stop"))
+	updated, err = service.GetOrderByID("order-1")
+	require.NoError(t, err)
+	require.Equal(t, models.OrderStatusCancelled, updated.Status)
+	require.Equal(t, "stop", updated.AdminRemark)
+	require.NotNil(t, updated.CancelledAt)
+
+	require.NoError(t, service.DeleteOrder(updated))
+	_, err = service.GetOrderByID("order-1")
+	require.Error(t, err)
+}
+
+func TestOrderServiceDeliverOrderAndRechargeUser(t *testing.T) {
+	db := setupOrderServiceTestDB(t)
+	service := NewOrderService(db)
+	require.NoError(t, db.Create(&models.LicenseUser{UserID: "user-1", AppID: "app-1", Username: "alice", BalanceTime: 5, BalancePoints: 2}).Error)
+	order := &models.Order{OrderID: "order-1", OrderNo: "ORD-1", AppID: "app-1", UserID: "user-1", Username: "alice", Status: models.OrderStatusPaid, TimeValue: 10, PointsValue: 3}
+	require.NoError(t, db.Create(order).Error)
+
+	require.NoError(t, service.DeliverOrder(order))
+
+	var user models.LicenseUser
+	require.NoError(t, db.Where("user_id = ?", "user-1").First(&user).Error)
+	require.Equal(t, 15, user.BalanceTime)
+	require.Equal(t, 5, user.BalancePoints)
+
+	var balanceLog models.BalanceLog
+	require.NoError(t, db.Where("related_id = ?", "order-1").First(&balanceLog).Error)
+	require.Equal(t, models.BalanceLogTypeRecharge, balanceLog.Type)
+	require.Equal(t, 5, balanceLog.BeforeTime)
+	require.Equal(t, 15, balanceLog.AfterTime)
+	require.Equal(t, "订单充值", balanceLog.Remark)
+
+	delivered, err := service.GetOrderByID("order-1")
+	require.NoError(t, err)
+	require.Equal(t, models.OrderStatusDelivered, delivered.Status)
+	require.NotNil(t, delivered.DeliveredAt)
+}
+
+func TestOrderServiceRechargeUserFromOrderManualRemark(t *testing.T) {
+	db := setupOrderServiceTestDB(t)
+	service := NewOrderService(db)
+	require.NoError(t, db.Create(&models.LicenseUser{UserID: "user-1", AppID: "app-1", Username: "alice", BalanceTime: 1, BalancePoints: 1}).Error)
+	order := &models.Order{OrderID: "order-1", OrderNo: "ORD-1", AppID: "app-1", UserID: "user-1", Username: "alice", TimeValue: 2, PointsValue: 4}
+
+	require.NoError(t, service.RechargeUserFromOrder(order, "订单手动充值"))
+
+	var balanceLog models.BalanceLog
+	require.NoError(t, db.Where("related_id = ?", "order-1").First(&balanceLog).Error)
+	require.Equal(t, "订单手动充值", balanceLog.Remark)
+	require.Equal(t, 1, balanceLog.BeforeTime)
+	require.Equal(t, 3, balanceLog.AfterTime)
+	require.Equal(t, 1, balanceLog.BeforePoints)
+	require.Equal(t, 5, balanceLog.AfterPoints)
+}

@@ -1,0 +1,338 @@
+<script setup lang="ts">
+import { onMounted, ref, watch, type Component } from 'vue';
+import { useDebounceFn } from '@vueuse/core';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import ModuleDisabledState from '@/components/ModuleDisabledState.vue';
+import TableStatusRow from '@/components/TableStatusRow.vue';
+import StaleDataAlert from '@/components/StaleDataAlert.vue';
+import UserIdentity from '@/components/UserIdentity.vue';
+import {
+    ArrowDownRight,
+    ArrowUpRight,
+    ChevronLeft,
+    ChevronRight,
+    Download,
+    Gift,
+    HelpCircle,
+    Lightbulb,
+    RefreshCw,
+    Search,
+    Wallet,
+    XCircle,
+} from 'lucide-vue-next';
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { cn } from '@/lib/utils';
+import { useAppStore } from '@/stores/app';
+import { useModuleGate } from '@/composables/useModuleGate';
+import { useToast } from '@/composables/useToast';
+import { formatDateTime } from '@/utils/formatters';
+import { getErrorMessage } from '@/utils/errors';
+import api from '@/lib/axios';
+
+const appStore = useAppStore();
+const toast = useToast();
+const { moduleDisabled, moduleLoading, checkModuleStatus, goToAppConfig } = useModuleGate({
+    disabledWhen: app => !app.agent_enabled,
+    configTab: 'trial',
+});
+
+type LedgerTypeFilter = 'all' | 'recharge' | 'consume' | 'compensate' | 'admin';
+
+interface AgentLedgerRecord {
+    log_id?: string;
+    created_at: string;
+    app_id?: string;
+    license_user_id: string;
+    username: string;
+    type: string;
+    money_change: number;
+    before_money: number;
+    after_money: number;
+    related_type?: string;
+    related_id?: string;
+    remark?: string;
+}
+
+interface AgentLedgerQueryParams {
+    app_id?: string;
+    type?: string;
+    keyword?: string;
+    page_size?: number;
+}
+
+const records = ref<AgentLedgerRecord[]>([]);
+const loading = ref(false);
+const isRefreshing = ref(false);
+const loadError = ref('');
+const searchQuery = ref('');
+const typeFilter = ref<LedgerTypeFilter>('all');
+
+const typeOptions: Array<{ v: LedgerTypeFilter; l: string }> = [
+    { v: 'all', l: '全部' },
+    { v: 'recharge', l: '充值' },
+    { v: 'consume', l: '扣款' },
+    { v: 'compensate', l: '退款' },
+    { v: 'admin', l: '调整' },
+];
+
+const typeConfig: Record<string, { label: string; icon: Component; color: string; bg: string }> = {
+    recharge: { label: '充值', icon: ArrowUpRight, color: 'text-green-600', bg: 'bg-green-500/10' },
+    consume: { label: '扣款', icon: ArrowDownRight, color: 'text-red-600', bg: 'bg-red-500/10' },
+    compensate: { label: '退款', icon: Gift, color: 'text-blue-600', bg: 'bg-blue-500/10' },
+    admin: { label: '调整', icon: Wallet, color: 'text-amber-600', bg: 'bg-amber-500/10' },
+};
+
+const buildParams = (includeExport = false): AgentLedgerQueryParams => {
+    const params: AgentLedgerQueryParams = {};
+    if (includeExport) params.page_size = 10000;
+    if (appStore.currentAppId) params.app_id = appStore.currentAppId;
+    if (typeFilter.value !== 'all') params.type = typeFilter.value;
+    if (searchQuery.value.trim()) params.keyword = searchQuery.value.trim();
+    return params;
+};
+
+const loadRecords = async (refresh = false) => {
+    if (moduleDisabled.value || !appStore.currentAppId) {
+        records.value = [];
+        loadError.value = '';
+        loading.value = false;
+        isRefreshing.value = false;
+        return false;
+    }
+
+    const hadCachedItems = records.value.length > 0;
+    if (refresh && hadCachedItems) {
+        isRefreshing.value = true;
+    } else {
+        loading.value = true;
+        records.value = [];
+    }
+    loadError.value = '';
+
+    try {
+        const res = await api.get('/agents/ledger', { params: buildParams() });
+        records.value = res.data.items || [];
+        return true;
+    } catch (err: unknown) {
+        loadError.value = getErrorMessage(err, '加载代理流水失败，请稍后重试');
+        toast.error(loadError.value);
+        return false;
+    } finally {
+        loading.value = false;
+        isRefreshing.value = false;
+    }
+};
+
+const refreshRecords = async () => {
+    const loaded = await loadRecords(true);
+    if (loaded) {
+        toast.success('代理流水已刷新');
+    }
+};
+
+const formatMoney = (value: number | undefined) => Number(value || 0).toFixed(2);
+const relatedLabel = (record: AgentLedgerRecord) => {
+    if (!record.related_id) return '-';
+    const typeText: Record<string, string> = {
+        supply_order: '供货单',
+        agent_supply_order: '供货单',
+        supply_order_cancel: '取消退款',
+    };
+    return `${typeText[record.related_type || ''] || record.related_type || '关联'} ${record.related_id}`;
+};
+
+const exportRecords = async () => {
+    try {
+        const res = await api.get('/agents/ledger', { params: buildParams(true) });
+        const exportData: AgentLedgerRecord[] = res.data.items || [];
+        const headers = ['类型', '代理商', '代理商ID', '金额变化', '变动前余额', '变动后余额', '关联对象', '备注', '时间'];
+        const rows = exportData.map(record => [
+            typeConfig[record.type]?.label || record.type,
+            record.username || '',
+            record.license_user_id || '',
+            record.money_change || 0,
+            record.before_money || 0,
+            record.after_money || 0,
+            relatedLabel(record),
+            record.remark || '',
+            record.created_at || '',
+        ]);
+
+        const csv = [headers, ...rows].map(row => row.map(cell => `"${String(cell).replace(/"/g, '""')}"`).join(',')).join('\n');
+        const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' });
+        const link = document.createElement('a');
+        link.href = URL.createObjectURL(blob);
+        link.download = `代理流水_${new Date().toISOString().slice(0, 10)}.csv`;
+        link.click();
+        URL.revokeObjectURL(link.href);
+
+        toast.success(`已导出 ${exportData.length} 条代理流水`);
+    } catch (err: unknown) {
+        toast.error(getErrorMessage(err, '导出代理流水失败'));
+    }
+};
+
+const infoDialog = ref({ open: false, currentIndex: 0 });
+const infoContent = [
+    '【代理流水】只展示代理商余额金额变动，包括后台充值、供货扣款、供货订单取消退款和管理员调整。',
+    '【口径边界】终端用户的时长和点数余额不进入代理流水，避免授权余额审计和渠道资金账本混在一起。',
+    '【应用筛选】代理流水跟随当前选择的应用，仅展示当前应用下的代理资金变动。',
+];
+
+const showHelp = () => {
+    infoDialog.value = { open: true, currentIndex: 0 };
+};
+
+watch(() => appStore.currentAppId, async () => {
+    await checkModuleStatus();
+    loadRecords();
+});
+
+const debouncedLoadRecords = useDebounceFn(() => {
+    loadRecords();
+}, 300);
+
+watch([searchQuery, typeFilter], () => {
+    debouncedLoadRecords();
+});
+
+onMounted(async () => {
+    await checkModuleStatus();
+    loadRecords();
+});
+</script>
+
+<template>
+    <ModuleDisabledState
+        v-if="moduleLoading || moduleDisabled"
+        :loading="moduleLoading"
+        :disabled="moduleDisabled"
+        title="代理商系统已禁用"
+        description="当前应用的代理商系统未启用。如需使用代理流水，请前往应用配置中开启「代理商系统」选项。"
+        @configure="goToAppConfig"
+    />
+
+    <div v-else class="flex-1 overflow-y-auto p-4 space-y-4 animate-in fade-in duration-300">
+        <Teleport to="#page-header-actions" defer>
+            <Button size="sm" variant="outline" class="h-8 text-xs" @click="exportRecords" :disabled="records.length === 0">
+                <Download class="w-3.5 h-3.5 mr-1.5" /> 导出
+            </Button>
+            <Button size="sm" variant="outline" class="h-8 text-xs" @click="refreshRecords" :disabled="isRefreshing || !appStore.currentAppId">
+                <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': isRefreshing }" /> 刷新
+            </Button>
+            <Lightbulb @click="showHelp" class="w-4 h-4 text-amber-400/60 hover:text-amber-400 cursor-pointer transition-colors" />
+        </Teleport>
+
+        <div class="flex flex-wrap items-center gap-3" :class="{ 'opacity-50 pointer-events-none': !appStore.currentAppId }">
+            <div class="relative min-w-[240px] flex-1">
+                <Search class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+                <Input id="agent-ledger-search" aria-label="搜索代理流水" v-model="searchQuery" placeholder="搜索代理商、流水号、备注..." class="h-9 pl-9" :disabled="!appStore.currentAppId" />
+            </div>
+            <div class="flex items-center space-x-1 border rounded-lg p-1">
+                <button
+                    v-for="opt in typeOptions"
+                    :key="opt.v"
+                    @click="typeFilter = opt.v"
+                    :class="cn('px-3 py-1 text-xs font-medium rounded transition-colors', typeFilter === opt.v ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')">
+                    {{ opt.l }}
+                </button>
+            </div>
+        </div>
+
+        <StaleDataAlert
+            v-if="loadError && records.length > 0"
+            title="当前显示的是上次成功加载的代理流水"
+            :message="loadError"
+            @retry="refreshRecords"
+        />
+
+        <div class="bg-card border border-border rounded-lg overflow-hidden">
+            <div class="overflow-x-auto">
+                <table class="w-full">
+                    <thead class="bg-muted/40">
+                        <tr class="text-xs text-muted-foreground">
+                            <th class="text-left p-3 font-medium">类型</th>
+                            <th class="text-left p-3 font-medium">代理商</th>
+                            <th class="text-right p-3 font-medium">金额变化</th>
+                            <th class="text-right p-3 font-medium">变动前</th>
+                            <th class="text-right p-3 font-medium">变动后</th>
+                            <th class="text-left p-3 font-medium">关联对象</th>
+                            <th class="text-left p-3 font-medium">备注</th>
+                            <th class="text-center p-3 font-medium">时间</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y">
+                        <TableStatusRow v-if="loading" :col-span="8" loading />
+                        <TableStatusRow v-else-if="!appStore.currentAppId" :col-span="8" :icon="Wallet" title="暂无代理流水，请先创建应用" message="当前未选择应用，暂时无法查询代理流水" />
+                        <TableStatusRow v-else-if="loadError && records.length === 0" :col-span="8" :icon="XCircle" title="代理流水暂时不可用" :message="loadError">
+                            <Button variant="outline" size="sm" @click="refreshRecords">
+                                <RefreshCw class="w-3.5 h-3.5 mr-1.5" />
+                                重新加载
+                            </Button>
+                        </TableStatusRow>
+                        <TableStatusRow v-else-if="records.length === 0" :col-span="8" :icon="Wallet" title="暂无代理流水" message="当前筛选条件下没有代理商资金变动记录" />
+                        <template v-else>
+                            <tr v-for="record in records" :key="record.log_id || `${record.license_user_id}-${record.created_at}`" class="hover:bg-muted/30 transition-colors">
+                                <td class="p-3">
+                                    <div class="flex items-center space-x-2">
+                                        <div :class="cn('p-1.5 rounded-lg', typeConfig[record.type]?.bg || 'bg-muted')">
+                                            <component :is="typeConfig[record.type]?.icon || Wallet" :class="cn('w-4 h-4', typeConfig[record.type]?.color || 'text-muted-foreground')" />
+                                        </div>
+                                        <span class="text-sm">{{ typeConfig[record.type]?.label || record.type }}</span>
+                                    </div>
+                                </td>
+                                <td class="p-3">
+                                    <UserIdentity :seed="record.license_user_id" :name="record.username" :id-text="record.license_user_id" />
+                                </td>
+                                <td class="p-3 text-right">
+                                    <span :class="cn('text-sm font-bold tabular-nums', record.money_change >= 0 ? 'text-green-600' : 'text-red-600')">
+                                        {{ record.money_change >= 0 ? '+' : '' }}{{ formatMoney(record.money_change) }}
+                                    </span>
+                                </td>
+                                <td class="p-3 text-right text-sm tabular-nums text-muted-foreground">{{ formatMoney(record.before_money) }}</td>
+                                <td class="p-3 text-right text-sm tabular-nums text-foreground">{{ formatMoney(record.after_money) }}</td>
+                                <td class="p-3 text-sm text-muted-foreground">{{ relatedLabel(record) }}</td>
+                                <td class="p-3 text-sm text-muted-foreground max-w-[220px] truncate">{{ record.remark || '-' }}</td>
+                                <td class="p-3 text-center text-xs text-muted-foreground whitespace-nowrap">{{ formatDateTime(record.created_at) }}</td>
+                            </tr>
+                        </template>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <Dialog :open="infoDialog.open" @update:open="v => infoDialog.open = v">
+            <DialogContent class="max-w-[620px]">
+                <DialogHeader>
+                    <DialogTitle class="flex items-center">
+                        <HelpCircle class="w-5 h-5 mr-2 text-primary" />
+                        代理流水说明
+                        <span class="ml-2 text-xs text-muted-foreground font-normal">
+                            ({{ infoDialog.currentIndex + 1 }}/{{ infoContent.length }})
+                        </span>
+                    </DialogTitle>
+                </DialogHeader>
+                <div class="space-y-4 text-sm text-muted-foreground">
+                    <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-9">
+                        <p class="min-h-[80px] whitespace-pre-line leading-relaxed">
+                            {{ infoContent[infoDialog.currentIndex] }}
+                        </p>
+                        <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary">
+                            功能说明
+                        </span>
+                    </div>
+                    <div class="flex items-center justify-between border-t pt-4">
+                        <Button v-if="infoDialog.currentIndex > 0" variant="ghost" size="sm" @click="infoDialog.currentIndex--" class="h-8 text-xs">
+                            <ChevronLeft class="w-4 h-4 mr-1" /> 上一条
+                        </Button>
+                        <div v-else></div>
+                        <Button v-if="infoDialog.currentIndex < infoContent.length - 1" variant="ghost" size="sm" @click="infoDialog.currentIndex++" class="h-8 text-xs">
+                            下一条 <ChevronRight class="w-4 h-4 ml-1" />
+                        </Button>
+                    </div>
+                </div>
+            </DialogContent>
+        </Dialog>
+    </div>
+</template>

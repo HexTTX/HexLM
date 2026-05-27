@@ -1,0 +1,33 @@
+name: hexmlm-sqlite-local
+
+services:
+  hexmlm:
+    build:
+      context: ../..
+      dockerfile: Dockerfile
+    image: hexmlm:sqlite-local
+    container_name: hexmlm-sqlite-local
+    restart: unless-stopped
+    ports:
+      - "${BIND_HOST:-127.0.0.1}:${HEXLM_PORT:-8080}:8080"
+    env_file:
+      - ../../.env
+    environment:
+      CONFIG_PATH: ${CONFIG_PATH:-/app/runtime/config.yaml}
+      GIN_MODE: ${GIN_MODE:-release}
+      APP_ENV: ${APP_ENV:-production}
+      SERVER_HOST: ${SERVER_HOST:-0.0.0.0}
+      SERVER_PORT: ${SERVER_PORT:-8080}
+      DB_TYPE: sqlite
+      DB_PATH: ${DB_PATH:-data/hexlm.db}
+      DB_AUTO_MIGRATE: ${DB_AUTO_MIGRATE:-true}
+      DB_AUTO_SEED: ${DB_AUTO_SEED:-false}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      JWT_SECRET: ${JWT_SECRET:-}
+      HEXLM_MASTER_SALT: ${HEXLM_MASTER_SALT:-}
+    volumes:
+      - hexmlm-sqlite-local-runtime:/app/runtime
+
+volumes:
+  hexmlm-sqlite-local-runtime:
+    name: hexmlm-sqlite-local_runtime

@@ -1,0 +1,1405 @@
+package config
+
+import (
+	"crypto/rand"
+	"encoding/base64"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+
+	"gopkg.in/yaml.v3"
+)
+
+// Config 应用配置
+type Config struct {
+	Server      ServerConfig      `yaml:"server"`
+	Database    DatabaseConfig    `yaml:"database"`
+	Redis       RedisConfig       `yaml:"redis"`
+	MemoryCache MemoryCacheConfig `yaml:"memory_cache"`
+	JWT         JWTConfig         `yaml:"jwt"`
+	RateLimit   RateLimitConfig   `yaml:"rate_limit"`
+	Logging     LoggingConfig     `yaml:"logging"`
+	CORS        CORSConfig        `yaml:"cors"`
+	CSRF        CSRFConfig        `yaml:"csrf"`
+	Security    SecurityConfig    `yaml:"security_headers"`
+	Preflight   PreflightConfig   `yaml:"security_preflight"`
+	App         AppConfig         `yaml:"app"`
+	Password    PasswordConfig    `yaml:"password"`
+	Admin       AdminConfig       `yaml:"admin"` // 管理员初始配置
+}
+
+// ServerConfig 服务器配置
+type ServerConfig struct {
+	Port int       `yaml:"port"`
+	Host string    `yaml:"host"`
+	TLS  TLSConfig `yaml:"tls"`
+	// 运行模式（debug/release）请使用环境变量 GIN_MODE 设置
+	// 例如：export GIN_MODE=debug 或 export GIN_MODE=release
+}
+
+// TLSConfig TLS配置
+type TLSConfig struct {
+	Enabled          bool   `yaml:"enabled"`
+	MinVersion       string `yaml:"min_version"`        // 最小TLS版本：1.2 或 1.3
+	CertFile         string `yaml:"cert_file"`          // 证书文件路径
+	KeyFile          string `yaml:"key_file"`           // 私钥文件路径
+	AutoDetectDomain string `yaml:"auto_detect_domain"` // 自动检测证书的域名
+	HTTPPort         int    `yaml:"http_port"`          // HTTP端口（用于重定向）
+}
+
+// DatabaseConfig 数据库配置
+type DatabaseConfig struct {
+	Type               string `yaml:"type"`
+	Path               string `yaml:"path"`
+	Host               string `yaml:"host"`
+	Port               int    `yaml:"port"`
+	Username           string `yaml:"username"`
+	Password           string `yaml:"password"`
+	Name               string `yaml:"name"`
+	Charset            string `yaml:"charset"`
+	MaxIdleConns       int    `yaml:"max_idle_conns"`
+	MaxOpenConns       int    `yaml:"max_open_conns"`
+	ConnMaxLifetime    int    `yaml:"conn_max_lifetime"`
+	ConnMaxIdleTime    int    `yaml:"conn_max_idle_time"`
+	SlowQueryThreshold int    `yaml:"slow_query_threshold"` // 慢查询阈值（毫秒）
+	SlowQueryAlert     int    `yaml:"slow_query_alert"`     // 慢查询告警阈值（数量）
+	SlowQueryWindow    int    `yaml:"slow_query_window"`    // 慢查询告警窗口期（秒）
+	// 迁移控制
+	AutoMigrate bool `yaml:"auto_migrate"` // 是否自动迁移（生产建议关闭）
+	AutoSeed    bool `yaml:"auto_seed"`    // 是否自动种子数据（生产建议关闭）
+}
+
+// RedisConfig Redis配置
+type RedisConfig struct {
+	Enabled           bool   `yaml:"enabled"`
+	Addr              string `yaml:"addr"`
+	Password          string `yaml:"password"`
+	DB                int    `yaml:"db"`
+	DefaultExpiration int    `yaml:"default_expiration"` // 默认缓存过期时间（秒）
+	PeakExpiration    int    `yaml:"peak_expiration"`    // 峰值在线人数缓存过期时间（秒）
+}
+
+// MemoryCacheConfig 内存缓存配置
+type MemoryCacheConfig struct {
+	MaxSize         int `yaml:"max_size"`         // 最大缓存项数量
+	CleanupInterval int `yaml:"cleanup_interval"` // 清理间隔（秒）
+}
+
+// JWTConfig JWT配置
+type JWTConfig struct {
+	Secret             string `yaml:"secret"`
+	Version            int    `yaml:"version"` // JWT secret 版本号
+	AccessTokenExpire  int    `yaml:"access_token_expire"`
+	RefreshTokenExpire int    `yaml:"refresh_token_expire"`
+}
+
+// RateLimitConfig 限流配置
+type RateLimitConfig struct {
+	Enabled bool          `yaml:"enabled"`
+	Login   RateLimitItem `yaml:"login"`
+	API     RateLimitItem `yaml:"api"`
+}
+
+// RateLimitItem 限流项
+type RateLimitItem struct {
+	Requests int `yaml:"requests"`
+	Burst    int `yaml:"burst"`
+}
+
+// LoggingConfig 日志配置
+type LoggingConfig struct {
+	Enabled              bool   `yaml:"enabled"`
+	Level                string `yaml:"level"`
+	SlowRequestThreshold int    `yaml:"slow_request_threshold"`
+	MaxSize              int    `yaml:"max_size"`    // 日志文件大小限制（MB）
+	MaxBackups           int    `yaml:"max_backups"` // 日志备份保留数量
+	MaxAge               int    `yaml:"max_age"`     // 日志保留时间（天）
+	Compress             bool   `yaml:"compress"`    // 是否压缩旧日志文件
+	Dir                  string `yaml:"dir"`         // 日志目录路径
+}
+
+// CORSConfig CORS配置
+type CORSConfig struct {
+	Enabled bool     `yaml:"enabled"`
+	Origins []string `yaml:"origins"`
+}
+
+// CSRFConfig CSRF配置
+type CSRFConfig struct {
+	Enabled bool `yaml:"enabled"`
+}
+
+// SecurityConfig 安全响应头配置
+type SecurityConfig struct {
+	CSP  CSPConfig  `yaml:"csp"`
+	HSTS HSTSConfig `yaml:"hsts"`
+}
+
+// PreflightConfig 生产安全预检配置
+type PreflightConfig struct {
+	Bypass       bool   `yaml:"bypass"`
+	BypassReason string `yaml:"bypass_reason"`
+}
+
+// CSPConfig HTTP Content-Security-Policy 配置
+type CSPConfig struct {
+	Enabled           bool   `yaml:"enabled"`
+	Policy            string `yaml:"policy"`
+	DevelopmentPolicy string `yaml:"development_policy"`
+}
+
+// HSTSConfig HTTP Strict-Transport-Security 配置
+type HSTSConfig struct {
+	Enabled           bool `yaml:"enabled"`
+	MaxAge            int  `yaml:"max_age"`
+	IncludeSubDomains bool `yaml:"include_subdomains"`
+	Preload           bool `yaml:"preload"`
+	Force             bool `yaml:"force"`
+}
+
+// AppConfig 应用配置
+type AppConfig struct {
+	Name        string      `yaml:"name"`
+	Version     string      `yaml:"version"`
+	Environment string      `yaml:"environment"`
+	IDPrefix    string      `yaml:"id_prefix"` // 应用 ID 前缀
+	Defaults    AppDefaults `yaml:"defaults"`  // 新建应用默认配置
+}
+
+// AppDefaults 新建应用默认配置
+type AppDefaults struct {
+	EncryptionMode    string `yaml:"encryption_mode"`     // 默认加密模式
+	LoginMode         string `yaml:"login_mode"`          // 默认登录模式
+	BillingMode       string `yaml:"billing_mode"`        // 默认计费模式
+	Version           string `yaml:"version"`             // 默认版本号
+	Status            string `yaml:"status"`              // 默认状态
+	MarketEnabled     bool   `yaml:"market_enabled"`      // 是否启用商城
+	MarketAutoDeliver bool   `yaml:"market_auto_deliver"` // 是否自动发货
+	MarketStockAlert  int    `yaml:"market_stock_alert"`  // 库存预警数量
+	MarketAllowRefund bool   `yaml:"market_allow_refund"` // 是否允许退款
+	PromotionEnabled  bool   `yaml:"promotion_enabled"`   // 是否启用推广
+	AgentEnabled      bool   `yaml:"agent_enabled"`       // 是否启用代理商
+	CloudEnabled      bool   `yaml:"cloud_enabled"`       // 是否启用云功能
+}
+
+// PasswordConfig 密码安全配置
+type PasswordConfig struct {
+	MinLength      int  `yaml:"min_length"`      // 密码最小长度
+	RequireUpper   bool `yaml:"require_upper"`   // 是否要求包含大写字母
+	RequireLower   bool `yaml:"require_lower"`   // 是否要求包含小写字母
+	RequireDigit   bool `yaml:"require_digit"`   // 是否要求包含数字
+	RequireSpecial bool `yaml:"require_special"` // 是否要求包含特殊字符
+}
+
+// AdminConfig 管理员初始配置（首次安装时使用）
+type AdminConfig struct {
+	Username string `yaml:"username"`
+	Password string `yaml:"password"`
+	Email    string `yaml:"email"`
+}
+
+var (
+	ConfigData       *Config
+	ConfigPath       string
+	ConfigFileExists bool
+)
+
+func normalizeConfigPath(configPath string) string {
+	if configPath == "" {
+		return ""
+	}
+
+	absPath, err := filepath.Abs(configPath)
+	if err != nil {
+		return configPath
+	}
+	return absPath
+}
+
+func getFallbackConfigDir() string {
+	if exePath, err := os.Executable(); err == nil {
+		return filepath.Dir(exePath)
+	}
+	if wd, err := os.Getwd(); err == nil {
+		return wd
+	}
+	return "."
+}
+
+// GetConfigDir 返回当前配置文件所在目录
+func GetConfigDir() string {
+	if ConfigPath != "" {
+		return filepath.Dir(ConfigPath)
+	}
+	return getFallbackConfigDir()
+}
+
+// GetDefaultConfigPath 返回默认配置文件路径
+func GetDefaultConfigPath() string {
+	if configPath := os.Getenv("CONFIG_PATH"); configPath != "" {
+		return configPath
+	}
+	return filepath.Join(getFallbackConfigDir(), "config.yaml")
+}
+
+// GetExecutableDir 返回当前可执行文件目录
+func GetExecutableDir() string {
+	return getFallbackConfigDir()
+}
+
+// ResolvePath 将相对路径解析为基于配置目录的稳定路径
+func ResolvePath(path string) string {
+	if path == "" {
+		return ""
+	}
+	if filepath.IsAbs(path) {
+		return path
+	}
+	return filepath.Join(GetConfigDir(), path)
+}
+
+// ResolveAssetPath returns a path under the immutable application assets directory.
+// Runtime data remains relative to CONFIG_PATH, while assets should stay next to
+// the source tree or installed binary.
+func ResolveAssetPath(name string) string {
+	if name == "" {
+		return ""
+	}
+	if filepath.IsAbs(name) {
+		return name
+	}
+
+	if assetDir := strings.TrimSpace(os.Getenv("ASSET_DIR")); assetDir != "" {
+		return filepath.Join(assetDir, name)
+	}
+
+	candidates := []string{}
+	if wd, err := os.Getwd(); err == nil {
+		candidates = append(candidates, filepath.Join(wd, "assets"))
+	}
+	candidates = append(candidates,
+		filepath.Join(GetConfigDir(), "assets"),
+		filepath.Join(GetExecutableDir(), "assets"),
+	)
+
+	for _, dir := range candidates {
+		if _, err := os.Stat(filepath.Join(dir, name)); err == nil {
+			return filepath.Join(dir, name)
+		}
+	}
+
+	if len(candidates) > 0 {
+		return filepath.Join(candidates[0], name)
+	}
+	return filepath.Join("assets", name)
+}
+
+// LoadConfig 加载配置文件
+func LoadConfig(configPath string) error {
+	ConfigPath = normalizeConfigPath(configPath)
+
+	if _, err := os.Stat(ConfigPath); os.IsNotExist(err) {
+		ConfigData = DefaultConfig()
+		ConfigFileExists = false
+		applyEnvOverrides()
+		return nil
+	}
+
+	data, err := os.ReadFile(ConfigPath)
+	if err != nil {
+		return fmt.Errorf("读取配置文件失败: %w", err)
+	}
+
+	var config Config
+	if err := yaml.Unmarshal(data, &config); err != nil {
+		return fmt.Errorf("解析配置文件失败: %w", err)
+	}
+
+	ConfigData = &config
+	ConfigFileExists = true
+
+	// 应用环境变量覆盖；后续默认密钥处理以最终环境为准。
+	applyEnvOverrides()
+
+	if ConfigData.JWT.Secret == "" || ConfigData.JWT.Secret == "HexLm-Secret-Key-Change-Me" {
+		if !strings.EqualFold(ConfigData.App.Environment, "production") {
+			newSecret := generateRandomSecret()
+			ConfigData.JWT.Secret = newSecret
+			ConfigData.JWT.Version = 1
+			if err := saveConfig(ConfigPath); err != nil {
+				fmt.Printf("警告：已生成新的 JWT 密钥，但保存到配置文件失败: %v\n", err)
+				fmt.Printf("新 JWT 密钥: %s\n", newSecret)
+			} else {
+				fmt.Printf("已自动生成新的 JWT 密钥并保存到配置文件\n")
+			}
+		}
+	} else if ConfigData.JWT.Version == 0 {
+		ConfigData.JWT.Version = 1
+		saveConfig(ConfigPath)
+	}
+
+	return nil
+}
+
+// applyEnvOverrides 应用环境变量覆盖配置
+// 环境变量优先级高于配置文件
+func applyEnvOverrides() {
+	// 数据库配置
+	if v := os.Getenv("DB_TYPE"); v != "" {
+		ConfigData.Database.Type = v
+	}
+	if v := os.Getenv("DB_PATH"); v != "" {
+		ConfigData.Database.Path = v
+	}
+	if v := os.Getenv("DB_HOST"); v != "" {
+		ConfigData.Database.Host = v
+	}
+	if v := os.Getenv("DB_PORT"); v != "" {
+		if port, err := parsePort(v); err == nil {
+			ConfigData.Database.Port = port
+		}
+	}
+	if v := os.Getenv("DB_USERNAME"); v != "" {
+		ConfigData.Database.Username = v
+	}
+	if v := os.Getenv("DB_PASSWORD"); v != "" {
+		ConfigData.Database.Password = v
+	}
+	if v := os.Getenv("DB_NAME"); v != "" {
+		ConfigData.Database.Name = v
+	}
+	if v := os.Getenv("DB_CHARSET"); v != "" {
+		ConfigData.Database.Charset = v
+	}
+	if v := os.Getenv("DB_AUTO_MIGRATE"); v != "" {
+		if enabled, err := parseBool(v); err == nil {
+			ConfigData.Database.AutoMigrate = enabled
+		}
+	}
+	if v := os.Getenv("DB_AUTO_SEED"); v != "" {
+		if enabled, err := parseBool(v); err == nil {
+			ConfigData.Database.AutoSeed = enabled
+		}
+	}
+
+	// Redis 配置
+	if v := os.Getenv("REDIS_ADDR"); v != "" {
+		ConfigData.Redis.Addr = v
+	}
+	if v := os.Getenv("REDIS_PASSWORD"); v != "" {
+		ConfigData.Redis.Password = v
+	}
+
+	// JWT 配置
+	if v := os.Getenv("JWT_SECRET"); v != "" {
+		ConfigData.JWT.Secret = v
+	}
+	if v := os.Getenv("JWT_ACCESS_TOKEN_EXPIRE"); v != "" {
+		if expire, err := parseInt(v); err == nil {
+			ConfigData.JWT.AccessTokenExpire = expire
+		}
+	}
+	if v := os.Getenv("JWT_REFRESH_TOKEN_EXPIRE"); v != "" {
+		if expire, err := parseInt(v); err == nil {
+			ConfigData.JWT.RefreshTokenExpire = expire
+		}
+	}
+
+	// 服务器配置
+	if v := os.Getenv("SERVER_PORT"); v != "" {
+		if port, err := parsePort(v); err == nil {
+			ConfigData.Server.Port = port
+		}
+	}
+	if v := os.Getenv("SERVER_HOST"); v != "" {
+		ConfigData.Server.Host = v
+	}
+
+	// 日志配置
+	if v := os.Getenv("LOG_LEVEL"); v != "" {
+		ConfigData.Logging.Level = v
+	}
+
+	// 应用环境
+	if v := os.Getenv("APP_ENV"); v != "" {
+		ConfigData.App.Environment = v
+	}
+
+	// 生产安全预检
+	if v := os.Getenv("SECURITY_PREFLIGHT_BYPASS"); v != "" {
+		if enabled, err := parseBool(v); err == nil {
+			ConfigData.Preflight.Bypass = enabled
+		}
+	}
+	if v := os.Getenv("PRODUCTION_SECURITY_PREFLIGHT_BYPASS"); v != "" {
+		if enabled, err := parseBool(v); err == nil {
+			ConfigData.Preflight.Bypass = enabled
+		}
+	}
+	if v := os.Getenv("SECURITY_PREFLIGHT_BYPASS_REASON"); v != "" {
+		ConfigData.Preflight.BypassReason = v
+	}
+	if v := os.Getenv("PRODUCTION_SECURITY_PREFLIGHT_BYPASS_REASON"); v != "" {
+		ConfigData.Preflight.BypassReason = v
+	}
+}
+
+// parsePort 解析端口号
+func parsePort(s string) (int, error) {
+	var port int
+	_, err := fmt.Sscanf(s, "%d", &port)
+	if err != nil {
+		return 0, err
+	}
+	if port < 1 || port > 65535 {
+		return 0, fmt.Errorf("invalid port number: %d", port)
+	}
+	return port, nil
+}
+
+// parseInt 解析整数
+func parseInt(s string) (int, error) {
+	var result int
+	_, err := fmt.Sscanf(s, "%d", &result)
+	return result, err
+}
+
+func parseBool(s string) (bool, error) {
+	return strconv.ParseBool(s)
+}
+
+// generateRandomSecret 生成 32 字节的随机密钥（Base64 编码）
+func generateRandomSecret() string {
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		// 如果随机数生成失败，返回一个基于时间的备用密钥
+		return fmt.Sprintf("HexLM-%d", time.Now().UnixNano())
+	}
+	return base64.StdEncoding.EncodeToString(b)
+}
+
+// GenerateInstallJWTSecret 为安装流程生成 JWT 密钥
+func GenerateInstallJWTSecret() string {
+	return generateRandomSecret()
+}
+
+// saveConfig 保存配置到文件（只更新 JWT secret 和 version 字段，保留注释）
+func saveConfig(configPath string) error {
+	configPath = normalizeConfigPath(configPath)
+	data, err := os.ReadFile(configPath)
+	if err != nil {
+		return fmt.Errorf("读取配置文件失败: %w", err)
+	}
+
+	content := string(data)
+	re := regexp.MustCompile(`(?m)^(\s*)secret:\s*(\S.*)?$`)
+	newContent := re.ReplaceAllString(content, fmt.Sprintf("${1}secret: %s", ConfigData.JWT.Secret))
+	re = regexp.MustCompile(`(?m)^(\s*)version:\s*(\S.*)?$`)
+	newContent = re.ReplaceAllString(newContent, fmt.Sprintf("${1}version: %d", ConfigData.JWT.Version))
+
+	if err := os.WriteFile(configPath, []byte(newContent), 0644); err != nil {
+		return fmt.Errorf("写入配置文件失败: %w", err)
+	}
+
+	ConfigFileExists = true
+	return nil
+}
+
+// SaveFullConfig 完整写入配置文件
+func SaveFullConfig(configPath string) error {
+	if ConfigData == nil {
+		return fmt.Errorf("配置未初始化")
+	}
+
+	configPath = normalizeConfigPath(configPath)
+	data, err := yaml.Marshal(ConfigData)
+	if err != nil {
+		return fmt.Errorf("序列化配置失败: %w", err)
+	}
+
+	if err := os.WriteFile(configPath, data, 0644); err != nil {
+		return fmt.Errorf("写入配置文件失败: %w", err)
+	}
+
+	ConfigPath = configPath
+	ConfigFileExists = true
+	return nil
+}
+
+// DefaultConfig 返回默认配置
+func DefaultConfig() *Config {
+	return &Config{
+		Server:      ServerConfig{Port: 8080, Host: "0.0.0.0", TLS: TLSConfig{Enabled: false, MinVersion: "1.2", HTTPPort: 80}},
+		Database:    DatabaseConfig{Type: "sqlite", Path: "data/hexlm.db", Host: "127.0.0.1", Port: 3306, Charset: "utf8mb4", MaxIdleConns: 10, MaxOpenConns: 50, ConnMaxLifetime: 7200, ConnMaxIdleTime: 600, SlowQueryThreshold: 500, SlowQueryAlert: 10, SlowQueryWindow: 300, AutoMigrate: true, AutoSeed: true},
+		Redis:       RedisConfig{Enabled: false, Addr: "localhost:6379", Password: "", DB: 0, DefaultExpiration: 3600, PeakExpiration: 172800},
+		MemoryCache: MemoryCacheConfig{MaxSize: 10000, CleanupInterval: 60},
+		JWT:         JWTConfig{Secret: "", Version: 0, AccessTokenExpire: 7200, RefreshTokenExpire: 604800},
+		RateLimit:   RateLimitConfig{Enabled: true, Login: RateLimitItem{Requests: 5, Burst: 10}, API: RateLimitItem{Requests: 100, Burst: 200}},
+		Logging:     LoggingConfig{Enabled: true, Level: "info", SlowRequestThreshold: 1000, MaxSize: 100, MaxBackups: 10, MaxAge: 30, Compress: true, Dir: "logs"},
+		CORS:        CORSConfig{Enabled: true, Origins: []string{"http://localhost:5173", "http://127.0.0.1:5173", "http://localhost:5174", "http://127.0.0.1:5174"}},
+		CSRF:        CSRFConfig{Enabled: false},
+		Security: SecurityConfig{
+			CSP: CSPConfig{
+				Enabled:           false,
+				Policy:            "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
+				DevelopmentPolicy: "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' ws://localhost:* wss://localhost:* ws://127.0.0.1:* wss://127.0.0.1:*; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
+			},
+			HSTS: HSTSConfig{
+				Enabled:           false,
+				MaxAge:            31536000,
+				IncludeSubDomains: false,
+				Preload:           false,
+				Force:             false,
+			},
+		},
+		Preflight: PreflightConfig{Bypass: false, BypassReason: ""},
+		App:       AppConfig{Name: "HexLM", Version: "3.2.0", Environment: "production", IDPrefix: "Hex", Defaults: AppDefaults{EncryptionMode: "lightweight", LoginMode: "account,card", BillingMode: "time", Version: "1.0.0", Status: "active", MarketEnabled: true, MarketAutoDeliver: true, MarketStockAlert: 10, MarketAllowRefund: false, PromotionEnabled: true, AgentEnabled: true, CloudEnabled: true}},
+		Password:  PasswordConfig{MinLength: 8, RequireUpper: true, RequireLower: true, RequireDigit: true, RequireSpecial: false},
+		Admin:     AdminConfig{},
+	}
+}
+
+// GetServerPort 获取服务器端口
+func GetServerPort() int {
+	if ConfigData != nil {
+		return ConfigData.Server.Port
+	}
+	return 8080
+}
+
+// GetServerHost 获取服务器监听地址
+// 默认返回 "0.0.0.0" 以支持外部访问
+func GetServerHost() string {
+	if ConfigData != nil && ConfigData.Server.Host != "" {
+		return ConfigData.Server.Host
+	}
+	return "0.0.0.0"
+}
+
+// GetDatabaseConfig 获取数据库配置
+func GetDatabaseConfig() DatabaseConfig {
+	var dbConfig DatabaseConfig
+	if ConfigData != nil {
+		dbConfig = ConfigData.Database
+	} else {
+		dbConfig = DefaultConfig().Database
+	}
+
+	if dbConfig.Type == "" || dbConfig.Type == "sqlite" {
+		dbConfig.Path = ResolvePath(dbConfig.Path)
+	}
+	return dbConfig
+}
+
+// GetDatabaseType 获取数据库类型
+func GetDatabaseType() string {
+	if ConfigData != nil && ConfigData.Database.Type != "" {
+		return ConfigData.Database.Type
+	}
+	return "sqlite"
+}
+
+// GetDatabasePath 获取数据库路径
+func GetDatabasePath() string {
+	return GetDatabaseConfig().Path
+}
+
+// GetDatabaseHost 获取数据库主机
+func GetDatabaseHost() string {
+	if ConfigData != nil {
+		return ConfigData.Database.Host
+	}
+	return "127.0.0.1"
+}
+
+// GetDatabasePort 获取数据库端口
+func GetDatabasePort() int {
+	if ConfigData != nil && ConfigData.Database.Port > 0 {
+		return ConfigData.Database.Port
+	}
+	return 3306
+}
+
+// GetDatabaseUsername 获取数据库用户名
+func GetDatabaseUsername() string {
+	if ConfigData != nil {
+		return ConfigData.Database.Username
+	}
+	return ""
+}
+
+// GetDatabasePassword 获取数据库密码
+func GetDatabasePassword() string {
+	if ConfigData != nil {
+		return ConfigData.Database.Password
+	}
+	return ""
+}
+
+// GetDatabaseName 获取数据库名
+func GetDatabaseName() string {
+	if ConfigData != nil {
+		return ConfigData.Database.Name
+	}
+	return ""
+}
+
+// GetDatabaseCharset 获取数据库字符集
+func GetDatabaseCharset() string {
+	if ConfigData != nil && ConfigData.Database.Charset != "" {
+		return ConfigData.Database.Charset
+	}
+	return "utf8mb4"
+}
+
+// GetDatabaseMaxIdleConns 获取最大空闲连接数
+func GetDatabaseMaxIdleConns() int {
+	if ConfigData != nil {
+		return ConfigData.Database.MaxIdleConns
+	}
+	return 10 // 默认 10，适合中小型应用
+}
+
+// GetDatabaseMaxOpenConns 获取最大打开连接数
+func GetDatabaseMaxOpenConns() int {
+	if ConfigData != nil {
+		return ConfigData.Database.MaxOpenConns
+	}
+	return 50 // 默认 50，适合中小型应用
+}
+
+// GetDatabaseConnMaxLifetime 获取连接最大生命周期
+func GetDatabaseConnMaxLifetime() time.Duration {
+	if ConfigData != nil {
+		return time.Duration(ConfigData.Database.ConnMaxLifetime) * time.Second
+	}
+	return 2 * time.Hour // 默认 2 小时
+}
+
+// GetDatabaseConnMaxIdleTime 获取连接最大空闲时间
+func GetDatabaseConnMaxIdleTime() time.Duration {
+	if ConfigData != nil {
+		return time.Duration(ConfigData.Database.ConnMaxIdleTime) * time.Second
+	}
+	return 10 * time.Minute
+}
+
+// GetDatabaseSlowQueryThreshold 获取慢查询阈值（毫秒）
+func GetDatabaseSlowQueryThreshold() int {
+	if ConfigData != nil {
+		return ConfigData.Database.SlowQueryThreshold
+	}
+	return 500 // 默认 500 毫秒
+}
+
+// GetDatabaseSlowQueryAlert 获取慢查询告警阈值（数量）
+func GetDatabaseSlowQueryAlert() int {
+	if ConfigData != nil {
+		return ConfigData.Database.SlowQueryAlert
+	}
+	return 10 // 默认 10 个慢查询
+}
+
+// GetDatabaseSlowQueryWindow 获取慢查询告警窗口期（秒）
+func GetDatabaseSlowQueryWindow() int {
+	if ConfigData != nil {
+		return ConfigData.Database.SlowQueryWindow
+	}
+	return 300 // 默认 5 分钟（300秒）
+}
+
+// GetDatabaseAutoMigrate 获取是否自动迁移（生产环境建议关闭）
+func GetDatabaseAutoMigrate() bool {
+	if ConfigData != nil {
+		return ConfigData.Database.AutoMigrate
+	}
+	return true // 默认开启（保持开发体验）
+}
+
+// GetDatabaseAutoSeed 获取是否自动种子数据（生产环境建议关闭）
+func GetDatabaseAutoSeed() bool {
+	if ConfigData != nil {
+		return ConfigData.Database.AutoSeed
+	}
+	return true // 默认开启（保持开发体验）
+}
+
+// GetSecurityConfig 获取安全响应头配置
+func GetSecurityConfig() SecurityConfig {
+	defaults := DefaultConfig().Security
+	if ConfigData == nil {
+		return defaults
+	}
+
+	security := ConfigData.Security
+	if security.CSP.Policy == "" {
+		security.CSP.Policy = defaults.CSP.Policy
+	}
+	if security.CSP.DevelopmentPolicy == "" {
+		security.CSP.DevelopmentPolicy = defaults.CSP.DevelopmentPolicy
+	}
+	if security.HSTS.MaxAge <= 0 {
+		security.HSTS.MaxAge = defaults.HSTS.MaxAge
+	}
+	return security
+}
+
+// GetSecurityPreflightBypass 获取是否显式绕过生产安全预检。
+func GetSecurityPreflightBypass() bool {
+	if ConfigData != nil {
+		return ConfigData.Preflight.Bypass
+	}
+	return false
+}
+
+// GetSecurityPreflightBypassReason 获取生产安全预检绕过原因。
+func GetSecurityPreflightBypassReason() string {
+	if ConfigData != nil {
+		return ConfigData.Preflight.BypassReason
+	}
+	return ""
+}
+
+// IsRedisEnabled 检查Redis是否启用
+func IsRedisEnabled() bool {
+	if ConfigData != nil {
+		return ConfigData.Redis.Enabled
+	}
+	return false
+}
+
+// GetRedisAddr 获取Redis地址
+func GetRedisAddr() string {
+	if ConfigData != nil {
+		return ConfigData.Redis.Addr
+	}
+	return "localhost:6379"
+}
+
+// GetRedisPassword 获取Redis密码
+func GetRedisPassword() string {
+	if ConfigData != nil {
+		return ConfigData.Redis.Password
+	}
+	return ""
+}
+
+// GetRedisDB 获取Redis数据库
+func GetRedisDB() int {
+	if ConfigData != nil {
+		return ConfigData.Redis.DB
+	}
+	return 0
+}
+
+// GetRedisDefaultExpiration 获取默认缓存过期时间
+func GetRedisDefaultExpiration() time.Duration {
+	if ConfigData != nil {
+		return time.Duration(ConfigData.Redis.DefaultExpiration) * time.Second
+	}
+	return 1 * time.Hour
+}
+
+// GetRedisPeakExpiration 获取峰值在线人数缓存过期时间
+func GetRedisPeakExpiration() time.Duration {
+	if ConfigData != nil {
+		return time.Duration(ConfigData.Redis.PeakExpiration) * time.Second
+	}
+	return 48 * time.Hour
+}
+
+// GetMemoryCacheMaxSize 获取内存缓存最大项数
+func GetMemoryCacheMaxSize() int {
+	if ConfigData != nil {
+		return ConfigData.MemoryCache.MaxSize
+	}
+	return 10000 // 默认 10000 项
+}
+
+// GetMemoryCacheCleanupInterval 获取内存缓存清理间隔
+func GetMemoryCacheCleanupInterval() time.Duration {
+	if ConfigData != nil {
+		return time.Duration(ConfigData.MemoryCache.CleanupInterval) * time.Second
+	}
+	return 1 * time.Minute // 默认 1 分钟
+}
+
+// GetJWTSecret 获取JWT密钥
+func GetJWTSecret() string {
+	if ConfigData != nil {
+		return ConfigData.JWT.Secret
+	}
+	return "HexLm-Secret-Key-Change-Me"
+}
+
+// GetJWTVersion 获取JWT版本号
+func GetJWTVersion() int {
+	if ConfigData != nil && ConfigData.JWT.Version > 0 {
+		return ConfigData.JWT.Version
+	}
+	return 1
+}
+
+// RotateJWTSecret 轮换 JWT 密钥与版本
+func RotateJWTSecret() (string, int, error) {
+	if ConfigData == nil {
+		return "", 0, fmt.Errorf("配置未初始化")
+	}
+	ConfigData.JWT.Secret = generateRandomSecret()
+	ConfigData.JWT.Version = GetJWTVersion() + 1
+	if err := SaveFullConfig(ConfigPath); err != nil {
+		return "", 0, err
+	}
+	return ConfigData.JWT.Secret, ConfigData.JWT.Version, nil
+}
+
+// InvalidateJWTs 仅提升版本号使现有令牌失效
+func InvalidateJWTs() (int, error) {
+	if ConfigData == nil {
+		return 0, fmt.Errorf("配置未初始化")
+	}
+	ConfigData.JWT.Version = GetJWTVersion() + 1
+	if err := SaveFullConfig(ConfigPath); err != nil {
+		return 0, err
+	}
+	return ConfigData.JWT.Version, nil
+}
+
+// GetJWTAccessTokenExpire 获取访问令牌过期时间
+func GetJWTAccessTokenExpire() time.Duration {
+	if ConfigData != nil {
+		return time.Duration(ConfigData.JWT.AccessTokenExpire) * time.Second
+	}
+	return 24 * time.Hour
+}
+
+// GetJWTRefreshTokenExpire 获取刷新令牌过期时间
+func GetJWTRefreshTokenExpire() time.Duration {
+	if ConfigData != nil {
+		return time.Duration(ConfigData.JWT.RefreshTokenExpire) * time.Second
+	}
+	return 7 * 24 * time.Hour
+}
+
+// IsRateLimitEnabled 检查限流是否启用
+func IsRateLimitEnabled() bool {
+	if ConfigData != nil {
+		return ConfigData.RateLimit.Enabled
+	}
+	return true
+}
+
+// GetLoginRateLimit 获取登录限流配置
+func GetLoginRateLimit() (int, int) {
+	if ConfigData != nil {
+		return ConfigData.RateLimit.Login.Requests, ConfigData.RateLimit.Login.Burst
+	}
+	return 5, 10
+}
+
+// GetAPIRateLimit 获取API限流配置
+func GetAPIRateLimit() (int, int) {
+	if ConfigData != nil {
+		return ConfigData.RateLimit.API.Requests, ConfigData.RateLimit.API.Burst
+	}
+	return 100, 200
+}
+
+// IsLoggingEnabled 检查日志是否启用
+func IsLoggingEnabled() bool {
+	if ConfigData != nil {
+		return ConfigData.Logging.Enabled
+	}
+	return true
+}
+
+// GetLoggingLevel 获取日志级别
+func GetLoggingLevel() string {
+	if ConfigData != nil && ConfigData.Logging.Level != "" {
+		return ConfigData.Logging.Level
+	}
+	return "info"
+}
+
+// GetSlowRequestThreshold 获取慢请求阈值
+func GetSlowRequestThreshold() time.Duration {
+	if ConfigData != nil {
+		return time.Duration(ConfigData.Logging.SlowRequestThreshold) * time.Millisecond
+	}
+	return 1 * time.Second
+}
+
+// GetLogMaxSize 获取日志文件大小限制（MB）
+// ⚠️ 风险点：设置过大会导致单个日志文件过大，影响日志查看和备份
+// 💾 磁盘占用估算：100MB × 10（备份数）= 1GB（默认配置）
+func GetLogMaxSize() int {
+	if ConfigData != nil {
+		return ConfigData.Logging.MaxSize
+	}
+	return 100 // 默认 100MB
+}
+
+// GetLogMaxBackups 获取日志备份保留数量
+// ⚠️ 风险点：设置过多会占用大量磁盘空间
+// 📦 磁盘占用估算：100MB × 10（备份数）= 1GB（默认配置）
+func GetLogMaxBackups() int {
+	if ConfigData != nil {
+		return ConfigData.Logging.MaxBackups
+	}
+	return 10 // 默认保留 10 个备份
+}
+
+// GetLogMaxAge 获取日志保留时间（天）
+// ⚠️ 风险点：设置过短可能导致重要日志丢失，设置过长会占用大量磁盘空间
+// 📊 日志保留策略：根据合规要求和磁盘空间调整
+//   - 30天：满足一般审计需求
+//   - 90天：满足大多数合规要求
+//   - 180天：满足严格的合规要求（如金融、医疗行业）
+func GetLogMaxAge() int {
+	if ConfigData != nil {
+		return ConfigData.Logging.MaxAge
+	}
+	return 30 // 默认保留 30 天
+}
+
+// GetLogCompress 获取是否压缩旧日志文件
+// 💾 空间节省：压缩后文件大小约为原文件的 10-20%
+// ⚡ 性能影响：压缩过程会占用少量 CPU，但通常可以忽略
+func GetLogCompress() bool {
+	if ConfigData != nil {
+		return ConfigData.Logging.Compress
+	}
+	return true // 默认启用压缩
+}
+
+// GetLogDir 获取日志目录路径
+// ⚠️ 风险点：确保程序有读写权限，磁盘空间充足
+// 📂 目录权限建议：755（所有者可读写，其他用户可读）
+func GetLogDir() string {
+	if ConfigData != nil && ConfigData.Logging.Dir != "" {
+		return ResolvePath(ConfigData.Logging.Dir)
+	}
+	return ResolvePath("logs") // 默认 logs 目录
+}
+
+// GetDataDir 获取数据目录路径
+func GetDataDir() string {
+	return filepath.Dir(GetDatabasePath())
+}
+
+// GetPublicKeyPath 获取公钥文件路径
+func GetPublicKeyPath() string {
+	return ResolvePath(filepath.Join("data", "hexlm_public.pem"))
+}
+
+// GetPrivateKeyPath 获取私钥文件路径
+func GetPrivateKeyPath() string {
+	return ResolvePath(filepath.Join("data", "hexlm_private.pem"))
+}
+
+// GetKeyBackupDir 获取密钥备份目录路径
+func GetKeyBackupDir() string {
+	return ResolvePath(filepath.Join("data", "backups", "keys"))
+}
+
+// GetWebDir 获取前端静态资源目录路径
+func GetWebDir() string {
+	return ResolvePath("web")
+}
+
+// GetVersionUploadDir 获取版本上传目录路径
+func GetVersionUploadDir() string {
+	return ResolvePath(filepath.Join("uploads", "versions"))
+}
+
+// IsCORSEnabled 检查CORS是否启用
+func IsCORSEnabled() bool {
+	if ConfigData != nil {
+		return ConfigData.CORS.Enabled
+	}
+	return true
+}
+
+// GetCORSOrigins 获取CORS允许的源
+func GetCORSOrigins() []string {
+	if ConfigData != nil {
+		return ConfigData.CORS.Origins
+	}
+	return []string{"http://localhost:5173", "http://127.0.0.1:5173"}
+}
+
+// IsCSRFEnabled 检查CSRF是否启用
+func IsCSRFEnabled() bool {
+	if ConfigData != nil {
+		return ConfigData.CSRF.Enabled
+	}
+	return false // 默认禁用（前后端分离架构）
+}
+
+// GetAppName 获取应用名称
+func GetAppName() string {
+	if ConfigData != nil {
+		return ConfigData.App.Name
+	}
+	return "HexLM"
+}
+
+// GetAppVersion 获取应用版本
+func GetAppVersion() string {
+	if ConfigData != nil {
+		return ConfigData.App.Version
+	}
+	return "3.2.0"
+}
+
+// GetAppEnvironment 获取应用环境
+func GetAppEnvironment() string {
+	if ConfigData != nil {
+		return ConfigData.App.Environment
+	}
+	return "production"
+}
+
+// GetAppIDPrefix 获取应用 ID 前缀
+// ⚠️ 重要提示：修改此配置后，需要手动删除数据库中的 apps 记录
+// 💡 用途：允许自定义应用 ID 前缀，避免与其他系统冲突
+func GetAppIDPrefix() string {
+	if ConfigData != nil && ConfigData.App.IDPrefix != "" {
+		return ConfigData.App.IDPrefix
+	}
+	return "Hex" // 默认前缀
+}
+
+// ========== 密码安全配置 ==========
+
+// GetPasswordMinLength 获取密码最小长度
+// ⚠️ 安全提示：密码长度越长，暴力破解难度越大
+func GetPasswordMinLength() int {
+	if ConfigData != nil {
+		return ConfigData.Password.MinLength
+	}
+	return 8 // 默认 8 位
+}
+
+// GetPasswordRequireUpper 获取是否要求包含大写字母
+func GetPasswordRequireUpper() bool {
+	if ConfigData != nil {
+		return ConfigData.Password.RequireUpper
+	}
+	return true // 默认要求
+}
+
+// GetPasswordRequireLower 获取是否要求包含小写字母
+func GetPasswordRequireLower() bool {
+	if ConfigData != nil {
+		return ConfigData.Password.RequireLower
+	}
+	return true // 默认要求
+}
+
+// GetPasswordRequireDigit 获取是否要求包含数字
+func GetPasswordRequireDigit() bool {
+	if ConfigData != nil {
+		return ConfigData.Password.RequireDigit
+	}
+	return true // 默认要求
+}
+
+// GetPasswordRequireSpecial 获取是否要求包含特殊字符
+func GetPasswordRequireSpecial() bool {
+	if ConfigData != nil {
+		return ConfigData.Password.RequireSpecial
+	}
+	return false // 默认不要求
+}
+
+// ========== 新建应用默认配置 ==========
+
+// GetAppDefaultEncryptionMode 获取默认加密模式
+// plain: 明文模式
+// lightweight: 轻量模式（XOR 混淆）
+// static: 静态模式（服务端公钥直接加密）
+// dynamic: 动态模式（X25519 ECDH + AES-128-GCM）
+func GetAppDefaultEncryptionMode() string {
+	if ConfigData != nil && ConfigData.App.Defaults.EncryptionMode != "" {
+		return ConfigData.App.Defaults.EncryptionMode
+	}
+	return "dynamic" // 默认动态模式
+}
+
+// GetAppDefaultLoginMode 获取默认登录模式
+// account: 账号密码登录
+// card: 卡密登录
+func GetAppDefaultLoginMode() string {
+	if ConfigData != nil && ConfigData.App.Defaults.LoginMode != "" {
+		return ConfigData.App.Defaults.LoginMode
+	}
+	return "account,card" // 默认支持账号和卡密登录
+}
+
+// GetAppDefaultBillingMode 获取默认计费模式
+// time: 时间计费
+// points: 积分计费
+func GetAppDefaultBillingMode() string {
+	if ConfigData != nil && ConfigData.App.Defaults.BillingMode != "" {
+		return ConfigData.App.Defaults.BillingMode
+	}
+	return "time" // 默认时间计费
+}
+
+// GetAppDefaultVersion 获取默认应用版本号
+func GetAppDefaultVersion() string {
+	if ConfigData != nil && ConfigData.App.Defaults.Version != "" {
+		return ConfigData.App.Defaults.Version
+	}
+	return "1.0.0" // 默认版本号
+}
+
+// GetAppDefaultStatus 获取默认应用状态
+// active: 激活
+// suspended: 暂停
+func GetAppDefaultStatus() string {
+	if ConfigData != nil && ConfigData.App.Defaults.Status != "" {
+		return ConfigData.App.Defaults.Status
+	}
+	return "active" // 默认激活状态
+}
+
+// GetAppDefaultMarketEnabled 获取是否默认启用商城
+func GetAppDefaultMarketEnabled() bool {
+	if ConfigData != nil {
+		return ConfigData.App.Defaults.MarketEnabled
+	}
+	return true // 默认启用
+}
+
+// GetAppDefaultMarketAutoDeliver 获取是否默认自动发货
+func GetAppDefaultMarketAutoDeliver() bool {
+	if ConfigData != nil {
+		return ConfigData.App.Defaults.MarketAutoDeliver
+	}
+	return true // 默认自动发货
+}
+
+// GetAppDefaultMarketStockAlert 获取默认库存预警数量
+func GetAppDefaultMarketStockAlert() int {
+	if ConfigData != nil {
+		return ConfigData.App.Defaults.MarketStockAlert
+	}
+	return 10 // 默认预警数量
+}
+
+// GetAppDefaultMarketAllowRefund 获取是否默认允许退款
+func GetAppDefaultMarketAllowRefund() bool {
+	if ConfigData != nil {
+		return ConfigData.App.Defaults.MarketAllowRefund
+	}
+	return false // 默认不允许退款
+}
+
+// GetAppDefaultPromotionEnabled 获取是否默认启用推广
+func GetAppDefaultPromotionEnabled() bool {
+	if ConfigData != nil {
+		return ConfigData.App.Defaults.PromotionEnabled
+	}
+	return true // 默认启用推广
+}
+
+// GetAppDefaultAgentEnabled 获取是否默认启用代理商
+func GetAppDefaultAgentEnabled() bool {
+	if ConfigData != nil {
+		return ConfigData.App.Defaults.AgentEnabled
+	}
+	return true // 默认启用代理商
+}
+
+// GetAppDefaultCloudEnabled 获取是否默认启用云功能
+func GetAppDefaultCloudEnabled() bool {
+	if ConfigData != nil {
+		return ConfigData.App.Defaults.CloudEnabled
+	}
+	return true // 默认启用云功能
+}
+
+// GetAdminUsername 获取管理员用户名
+func GetAdminUsername() string {
+	if ConfigData != nil {
+		return ConfigData.Admin.Username
+	}
+	return ""
+}
+
+// GetAdminPassword 获取管理员密码
+func GetAdminPassword() string {
+	if ConfigData != nil {
+		return ConfigData.Admin.Password
+	}
+	return ""
+}
+
+// GetAdminEmail 获取管理员邮箱
+func GetAdminEmail() string {
+	if ConfigData != nil {
+		return ConfigData.Admin.Email
+	}
+	return ""
+}
+
+// HasConfigFile 检查配置文件是否存在
+func HasConfigFile() bool {
+	return ConfigFileExists
+}
+
+// GetConfigPath 返回当前配置路径
+func GetConfigPath() string {
+	return ConfigPath
+}
+
+// IsFirstInstall 检查是否是首次安装
+func IsFirstInstall() bool {
+	if !ConfigFileExists {
+		return true
+	}
+	if ConfigData == nil {
+		return true
+	}
+	if GetDatabaseType() == "sqlite" {
+		dbPath := GetDatabasePath()
+		if dbPath == "" {
+			return true
+		}
+		if _, err := os.Stat(dbPath); os.IsNotExist(err) {
+			return true
+		}
+	}
+	return false
+}
+
+// GetTLSConfig 获取TLS配置，自动检测证书路径
+// 返回: certFile, keyFile, enabled
+func GetTLSConfig() (certFile, keyFile string, enabled bool) {
+	if ConfigData == nil {
+		return "", "", false
+	}
+
+	tls := ConfigData.Server.TLS
+	if !tls.Enabled {
+		return "", "", false
+	}
+
+	// 1. 如果配置了证书路径，直接使用
+	if tls.CertFile != "" && tls.KeyFile != "" {
+		certFile = ResolvePath(tls.CertFile)
+		keyFile = ResolvePath(tls.KeyFile)
+		if fileExists(certFile) && fileExists(keyFile) {
+			return certFile, keyFile, true
+		}
+	}
+
+	// 2. 自动检测 Let's Encrypt 证书
+	if tls.AutoDetectDomain != "" {
+		letsEncryptPaths := []struct {
+			cert string
+			key  string
+		}{
+			{"/etc/letsencrypt/live/" + tls.AutoDetectDomain + "/fullchain.pem",
+				"/etc/letsencrypt/live/" + tls.AutoDetectDomain + "/privkey.pem"},
+		}
+		for _, p := range letsEncryptPaths {
+			if fileExists(p.cert) && fileExists(p.key) {
+				return p.cert, p.key, true
+			}
+		}
+	}
+
+	// 3. 自动检测常见证书位置
+	commonPaths := []struct {
+		cert string
+		key  string
+	}{
+		// Let's Encrypt 默认位置（遍历域名）
+		{"/etc/letsencrypt/live/*/fullchain.pem", "/etc/letsencrypt/live/*/privkey.pem"},
+		// Debian/Ubuntu 常见位置
+		{"/etc/ssl/certs/server.crt", "/etc/ssl/private/server.key"},
+		{"/etc/ssl/certs/ssl-cert-snakeoil.pem", "/etc/ssl/private/ssl-cert-snakeoil.key"},
+		// RedHat/CentOS 常见位置
+		{"/etc/pki/tls/certs/server.crt", "/etc/pki/tls/private/server.key"},
+		// 自定义位置
+		{ResolvePath(filepath.Join("certs", "server.crt")), ResolvePath(filepath.Join("certs", "server.key"))},
+		{ResolvePath(filepath.Join("data", "certs", "server.crt")), ResolvePath(filepath.Join("data", "certs", "server.key"))},
+	}
+
+	for _, p := range commonPaths {
+		// 处理通配符路径
+		if containsWildcard(p.cert) {
+			cert, key := findWildcardCert(p.cert, p.key)
+			if cert != "" && key != "" {
+				return cert, key, true
+			}
+		} else if fileExists(p.cert) && fileExists(p.key) {
+			return p.cert, p.key, true
+		}
+	}
+
+	// 4. 没有找到证书
+	return "", "", false
+}
+
+// fileExists 检查文件是否存在
+func fileExists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
+}
+
+// containsWildcard 检查路径是否包含通配符
+func containsWildcard(path string) bool {
+	for _, c := range path {
+		if c == '*' || c == '?' || c == '[' {
+			return true
+		}
+	}
+	return false
+}
+
+// findWildcardCert 查找通配符路径中的证书
+func findWildcardCert(certPattern, keyPattern string) (cert, key string) {
+	// 尝试 Let's Encrypt 目录
+	letsEncryptDir := "/etc/letsencrypt/live"
+	entries, err := os.ReadDir(letsEncryptDir)
+	if err != nil {
+		return "", ""
+	}
+
+	for _, entry := range entries {
+		if entry.IsDir() {
+			domain := entry.Name()
+			certPath := letsEncryptDir + "/" + domain + "/fullchain.pem"
+			keyPath := letsEncryptDir + "/" + domain + "/privkey.pem"
+			if fileExists(certPath) && fileExists(keyPath) {
+				return certPath, keyPath
+			}
+		}
+	}
+
+	return "", ""
+}
+
+// GetTLSMinVersion 获取TLS最小版本
+func GetTLSMinVersion() string {
+	if ConfigData != nil && ConfigData.Server.TLS.MinVersion != "" {
+		return ConfigData.Server.TLS.MinVersion
+	}
+	return "1.2" // 默认 TLS 1.2
+}
+
+// GetHTTPPort 获取HTTP端口（用于重定向）
+func GetHTTPPort() int {
+	if ConfigData != nil && ConfigData.Server.TLS.HTTPPort > 0 {
+		return ConfigData.Server.TLS.HTTPPort
+	}
+	return 80 // 默认 80
+}

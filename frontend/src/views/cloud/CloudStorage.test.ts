@@ -1,0 +1,470 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ref } from 'vue'
+import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import CloudStorage from './CloudStorage.vue'
+import api from '@/lib/axios'
+import { useAppStore } from '@/stores/app'
+
+const toast = {
+  success: vi.fn(),
+  error: vi.fn(),
+  warning: vi.fn(),
+  deleted: vi.fn(),
+  processing: vi.fn()
+}
+
+const moduleDisabled = ref(false)
+const moduleLoading = ref(false)
+const checkModuleStatus = vi.fn()
+const goToAppConfig = vi.fn()
+const writeText = vi.fn()
+const openWindow = vi.fn()
+const createObjectURL = vi.fn(() => 'blob:metadata')
+const revokeObjectURL = vi.fn()
+const anchorClick = vi.fn()
+
+vi.mock('@/lib/axios', () => ({
+  default: {
+    get: vi.fn(),
+    post: vi.fn(),
+    put: vi.fn(),
+    delete: vi.fn()
+  }
+}))
+
+vi.mock('@/composables/useToast', () => ({
+  useToast: () => toast
+}))
+
+vi.mock('@/composables/useModuleGate', () => ({
+  useModuleGate: () => ({
+    moduleDisabled,
+    moduleLoading,
+    checkModuleStatus,
+    goToAppConfig
+  })
+}))
+
+vi.mock('@/components/ui/dialog', () => ({
+  Dialog: { props: ['open'], template: '<div v-if="open"><slot /></div>' },
+  DialogContent: { template: '<div><slot /></div>' },
+  DialogDescription: { template: '<div><slot /></div>' },
+  DialogHeader: { template: '<div><slot /></div>' },
+  DialogTitle: { template: '<div><slot /></div>' },
+  DialogFooter: { template: '<div><slot /></div>' }
+}))
+
+vi.mock('@/components/ui/select', () => ({
+  Select: { template: '<div><slot /></div>' },
+  SelectContent: { template: '<div><slot /></div>' },
+  SelectItem: { template: '<button type="button"><slot /></button>' },
+  SelectTrigger: { template: '<button type="button"><slot /></button>' },
+  SelectValue: { template: '<span><slot /></span>' }
+}))
+
+vi.mock('@/components/ui/dropdown-menu', () => ({
+  DropdownMenu: { template: '<div><slot /></div>' },
+  DropdownMenuContent: { template: '<div><slot /></div>' },
+  DropdownMenuItem: { template: '<button type="button"><slot /></button>' },
+  DropdownMenuTrigger: { template: '<div><slot /></div>' }
+}))
+
+const mockedApiGet = vi.mocked(api.get)
+const mockedApiPost = vi.mocked(api.post)
+const mockedApiPut = vi.mocked(api.put)
+const mockedApiDelete = vi.mocked(api.delete)
+
+const files = [
+  {
+    id: 'file-1',
+    app_id: 'app-1',
+    name: 'logo.png',
+    path: '/public/logo.png',
+    url: 'https://cdn.example.test/logo.png',
+    type: 'image/png',
+    size: 2048,
+    hash: 'hash-logo',
+    category: 'image',
+    is_public: true,
+    download_count: 12,
+    created_at: '2026-05-17T00:00:00Z',
+    updated_at: '2026-05-17T01:00:00Z'
+  },
+  {
+    id: 'file-2',
+    app_id: 'app-1',
+    name: 'manual.pdf',
+    path: '/docs/manual.pdf',
+    url: '',
+    type: 'application/pdf',
+    size: 1024 * 1024,
+    hash: 'hash-manual',
+    category: 'document',
+    is_public: false,
+    download_count: 3,
+    created_at: '2026-05-10T00:00:00Z',
+    updated_at: '2026-05-10T02:00:00Z'
+  }
+]
+
+async function mountCloudStorage() {
+  const wrapper = mount(CloudStorage, {
+    attachTo: document.body
+  })
+  await flushPromises()
+  await flushPromises()
+  return wrapper
+}
+
+function setupCurrentApp(currentAppId: string | null = 'app-1') {
+  const appStore = useAppStore()
+  appStore.apps = [
+    { app_id: 'app-1', name: 'Main App', status: 'active' }
+  ]
+  appStore.setCurrentApp(currentAppId)
+}
+
+function mockStorageResponses(items = files) {
+  mockedApiGet.mockImplementation((url: string) => {
+    if (url === 'cloud/storage') {
+      return Promise.resolve({ data: { items: items.map(item => ({ ...item })) } })
+    }
+    return Promise.resolve({ data: {} })
+  })
+  mockedApiPost.mockResolvedValue({ data: {} })
+  mockedApiPut.mockResolvedValue({ data: {} })
+  mockedApiDelete.mockResolvedValue({ data: {} })
+}
+
+function searchInput(wrapper: ReturnType<typeof mount>) {
+  return wrapper.get<HTMLInputElement>('#storage-search')
+}
+
+function buttonByText(wrapper: ReturnType<typeof mount>, text: string) {
+  const button = wrapper.findAll('button').find(item => item.text().includes(text))
+  if (!button) throw new Error(`Button not found: ${text}`)
+  return button
+}
+
+function exactButtonByText(wrapper: ReturnType<typeof mount>, text: string) {
+  const button = wrapper.findAll('button').find(item => item.text().trim() === text)
+  if (!button) throw new Error(`Button not found: ${text}`)
+  return button
+}
+
+function inputByPlaceholder(wrapper: ReturnType<typeof mount>, text: string) {
+  const input = wrapper.findAll('input').find(item => item.attributes('placeholder') === text)
+  if (!input) throw new Error(`Input not found: ${text}`)
+  return input
+}
+
+function teleportedButtonByText(text: string) {
+  const button = Array.from(document.body.querySelectorAll('button')).find(item => item.textContent?.includes(text))
+  if (!button) throw new Error(`Teleported button not found: ${text}`)
+  return button
+}
+
+function rowByText(wrapper: ReturnType<typeof mount>, ...texts: string[]) {
+  const row = wrapper.findAll('tr')
+    .find(item => texts.every(text => item.text().includes(text)))
+  if (!row) throw new Error(`Row not found: ${texts.join(', ')}`)
+  return row
+}
+
+function menuButton(row: ReturnType<typeof rowByText>, text: string) {
+  const button = row.findAll('button').find(item => item.text().includes(text))
+  if (!button) throw new Error(`Menu button not found: ${text}`)
+  return button
+}
+
+describe('CloudStorage', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-05-17T00:00:00Z'))
+    setActivePinia(createPinia())
+    localStorage.clear()
+    document.body.innerHTML = '<div id="page-header-actions"></div><div id="page-footer-actions"></div>'
+    moduleDisabled.value = false
+    moduleLoading.value = false
+    vi.clearAllMocks()
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText }
+    })
+    vi.spyOn(window, 'open').mockImplementation(openWindow)
+    Object.defineProperty(URL, 'createObjectURL', {
+      configurable: true,
+      value: createObjectURL
+    })
+    Object.defineProperty(URL, 'revokeObjectURL', {
+      configurable: true,
+      value: revokeObjectURL
+    })
+    vi.spyOn(document, 'createElement').mockImplementation((tagName: string) => {
+      const element = document.createElementNS('http://www.w3.org/1999/xhtml', tagName) as HTMLElement
+      if (tagName.toLowerCase() === 'a') {
+        Object.defineProperty(element, 'click', {
+          configurable: true,
+          value: anchorClick
+        })
+      }
+      return element
+    })
+    mockStorageResponses()
+  })
+
+  afterEach(() => {
+    vi.clearAllTimers()
+    vi.useRealTimers()
+    document.body.innerHTML = ''
+    vi.restoreAllMocks()
+  })
+
+  it('skips storage request and shows empty state without current app', async () => {
+    setupCurrentApp(null)
+    const wrapper = await mountCloudStorage()
+
+    expect(checkModuleStatus).toHaveBeenCalled()
+    expect(mockedApiGet).not.toHaveBeenCalledWith('cloud/storage', expect.anything())
+    expect(wrapper.text()).toContain('暂无云文件，请先创建应用')
+    expect(searchInput(wrapper).attributes('disabled')).toBeDefined()
+  })
+
+  it('shows module disabled state and routes to app config', async () => {
+    setupCurrentApp()
+    moduleDisabled.value = true
+    const wrapper = await mountCloudStorage()
+
+    expect(wrapper.text()).toContain('云功能已禁用')
+    expect(wrapper.text()).toContain('当前应用的云功能未启用')
+
+    await buttonByText(wrapper, '前往配置').trigger('click')
+
+    expect(goToAppConfig).toHaveBeenCalled()
+  })
+
+  it('loads cloud storage with current app and renders files', async () => {
+    setupCurrentApp()
+    const wrapper = await mountCloudStorage()
+
+    expect(mockedApiGet).toHaveBeenCalledWith('cloud/storage', {
+      params: {
+        page_size: 500,
+        app_id: 'app-1'
+      }
+    })
+    expect(wrapper.text()).toContain('logo.png')
+    expect(wrapper.text()).toContain('图片')
+    expect(wrapper.text()).toContain('2.0 KB')
+    expect(wrapper.text()).toContain('image/png')
+    expect(wrapper.text()).toContain('/public/logo.png')
+    expect(wrapper.text()).toContain('公开')
+    expect(wrapper.text()).toContain('下载 12')
+    expect(wrapper.text()).toContain('manual.pdf')
+  })
+
+  it('filters files by keyword and category', async () => {
+    setupCurrentApp()
+    const wrapper = await mountCloudStorage()
+
+    await searchInput(wrapper).setValue('manual')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('manual.pdf')
+    expect(wrapper.text()).not.toContain('logo.png')
+
+    await buttonByText(wrapper, '图片').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('暂无云文件记录')
+  })
+
+  it('refreshes files from header action', async () => {
+    setupCurrentApp()
+    await mountCloudStorage()
+    mockedApiGet.mockClear()
+
+    teleportedButtonByText('刷新').click()
+    await flushPromises()
+
+    expect(mockedApiGet).toHaveBeenCalledWith('cloud/storage', {
+      params: {
+        page_size: 500,
+        app_id: 'app-1'
+      }
+    })
+    expect(toast.success).toHaveBeenCalledWith('云文件已刷新')
+  })
+
+  it('syncs file index and refreshes list', async () => {
+    setupCurrentApp()
+    await mountCloudStorage()
+    mockedApiGet.mockClear()
+
+    teleportedButtonByText('同步').click()
+    await flushPromises()
+
+    expect(toast.processing).toHaveBeenCalledWith('正在同步文件索引...')
+    expect(mockedApiPost).toHaveBeenCalledWith('cloud/storage/sync', {}, {
+      params: { app_id: 'app-1' }
+    })
+    expect(mockedApiGet).toHaveBeenCalledWith('cloud/storage', {
+      params: {
+        page_size: 500,
+        app_id: 'app-1'
+      }
+    })
+    expect(toast.success).toHaveBeenCalledWith('同步完成')
+  })
+
+  it('opens detail dialog with file metadata', async () => {
+    setupCurrentApp()
+    const wrapper = await mountCloudStorage()
+
+    await menuButton(rowByText(wrapper, 'logo.png', '/public/logo.png'), '查看详情').trigger('click')
+
+    expect(wrapper.text()).toContain('查看云文件索引和元信息')
+    expect(wrapper.text()).toContain('分类')
+    expect(wrapper.text()).toContain('大小')
+    expect(wrapper.text()).toContain('image/png')
+    expect(wrapper.text()).toContain('公开状态')
+    expect(wrapper.text()).toContain('https://cdn.example.test/logo.png')
+    expect(wrapper.text()).toContain('hash-logo')
+  })
+
+  it('validates and updates file metadata', async () => {
+    setupCurrentApp()
+    const wrapper = await mountCloudStorage()
+
+    await menuButton(rowByText(wrapper, 'logo.png', '/public/logo.png'), '编辑信息').trigger('click')
+    await inputByPlaceholder(wrapper, '输入文件名称').setValue('')
+    await exactButtonByText(wrapper, '保存').trigger('click')
+
+    expect(toast.warning).toHaveBeenCalledWith('请输入文件名称')
+    expect(mockedApiPut).not.toHaveBeenCalledWith('/cloud/storage/file-1', expect.anything())
+
+    await inputByPlaceholder(wrapper, '输入文件名称').setValue('logo-new.png')
+    await exactButtonByText(wrapper, '保存').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPut).toHaveBeenCalledWith('/cloud/storage/file-1', {
+      name: 'logo-new.png',
+      category: 'image'
+    })
+    expect(toast.success).toHaveBeenCalledWith('文件信息已更新')
+  })
+
+  it('shows save error and keeps edit dialog when file metadata update fails', async () => {
+    setupCurrentApp()
+    const wrapper = await mountCloudStorage()
+
+    await menuButton(rowByText(wrapper, 'logo.png', '/public/logo.png'), '编辑信息').trigger('click')
+    await inputByPlaceholder(wrapper, '输入文件名称').setValue('logo-broken.png')
+    mockedApiPut.mockRejectedValueOnce({ response: { data: { message: '文件保存失败' } } })
+    mockedApiGet.mockClear()
+
+    await exactButtonByText(wrapper, '保存').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPut).toHaveBeenCalledWith('/cloud/storage/file-1', {
+      name: 'logo-broken.png',
+      category: 'image'
+    })
+    expect(toast.error).toHaveBeenCalledWith('文件保存失败')
+    expect(toast.success).not.toHaveBeenCalledWith('文件信息已更新')
+    expect(mockedApiGet).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('编辑文件信息')
+    expect((inputByPlaceholder(wrapper, '输入文件名称').element as HTMLInputElement).value).toBe('logo-broken.png')
+  })
+
+  it('copies file path and hash', async () => {
+    setupCurrentApp()
+    const wrapper = await mountCloudStorage()
+
+    await menuButton(rowByText(wrapper, 'logo.png', '/public/logo.png'), '复制路径').trigger('click')
+    await flushPromises()
+
+    expect(writeText).toHaveBeenCalledWith('/public/logo.png')
+    expect(toast.success).toHaveBeenCalledWith('已复制文件路径')
+
+    await menuButton(rowByText(wrapper, 'logo.png', '/public/logo.png'), '复制哈希').trigger('click')
+    await flushPromises()
+
+    expect(writeText).toHaveBeenCalledWith('hash-logo')
+    expect(toast.success).toHaveBeenCalledWith('已复制文件哈希')
+  })
+
+  it('opens file url and hides open action when url is missing', async () => {
+    setupCurrentApp()
+    const wrapper = await mountCloudStorage()
+
+    await menuButton(rowByText(wrapper, 'logo.png', '/public/logo.png'), '打开链接').trigger('click')
+
+    expect(openWindow).toHaveBeenCalledWith('https://cdn.example.test/logo.png', '_blank', 'noopener,noreferrer')
+    expect(rowByText(wrapper, 'manual.pdf', '/docs/manual.pdf').text()).not.toContain('打开链接')
+  })
+
+  it('exports file metadata', async () => {
+    setupCurrentApp()
+    const wrapper = await mountCloudStorage()
+
+    await menuButton(rowByText(wrapper, 'logo.png', '/public/logo.png'), '导出记录').trigger('click')
+
+    expect(createObjectURL).toHaveBeenCalled()
+    expect(anchorClick).toHaveBeenCalled()
+    expect(revokeObjectURL).toHaveBeenCalledWith('blob:metadata')
+    expect(toast.success).toHaveBeenCalledWith('文件记录已导出')
+  })
+
+  it('deletes file', async () => {
+    setupCurrentApp()
+    const wrapper = await mountCloudStorage()
+
+    await menuButton(rowByText(wrapper, 'logo.png', '/public/logo.png'), '删除').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiDelete).toHaveBeenCalledWith('/cloud/storage/file-1')
+    expect(toast.deleted).toHaveBeenCalledWith('文件已删除')
+  })
+
+  it('shows delete error and keeps file when deletion fails', async () => {
+    setupCurrentApp()
+    const wrapper = await mountCloudStorage()
+    mockedApiDelete.mockRejectedValueOnce({ response: { data: { message: '文件删除失败' } } })
+
+    await menuButton(rowByText(wrapper, 'logo.png', '/public/logo.png'), '删除').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiDelete).toHaveBeenCalledWith('/cloud/storage/file-1')
+    expect(toast.error).toHaveBeenCalledWith('文件删除失败')
+    expect(toast.deleted).not.toHaveBeenCalled()
+    expect(rowByText(wrapper, 'logo.png', '/public/logo.png').exists()).toBe(true)
+  })
+
+  it('shows error state when initial load fails', async () => {
+    setupCurrentApp()
+    mockedApiGet.mockRejectedValue({ response: { data: { message: '文件失败' } } })
+
+    const wrapper = await mountCloudStorage()
+
+    expect(wrapper.text()).toContain('云文件暂时不可用')
+    expect(wrapper.text()).toContain('文件失败')
+    expect(toast.error).toHaveBeenCalledWith('文件失败')
+  })
+
+  it('shows stale data alert when refresh fails with cached files', async () => {
+    setupCurrentApp()
+    const wrapper = await mountCloudStorage()
+    mockedApiGet.mockRejectedValue({ response: { data: { message: '刷新失败' } } })
+
+    teleportedButtonByText('刷新').click()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('当前显示的是上次成功加载的云文件')
+    expect(wrapper.text()).toContain('刷新失败')
+    expect(wrapper.text()).toContain('logo.png')
+    expect(toast.error).toHaveBeenCalledWith('刷新失败')
+  })
+})

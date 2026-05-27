@@ -1,0 +1,435 @@
+package services
+
+import (
+	"errors"
+	"time"
+
+	"hexmlm/database/models"
+	"hexmlm/internal/kit"
+
+	"gorm.io/gorm"
+)
+
+var ErrLicenseUserManagementUnknownAction = errors.New("license user management unknown action")
+
+// LicenseUserFilters 是管理后台终端用户列表过滤条件。
+type LicenseUserFilters struct {
+	Status  string
+	Keyword string
+}
+
+// LicenseUserListResult 是管理后台终端用户列表查询结果。
+type LicenseUserListResult struct {
+	Total int64
+	Items []models.LicenseUser
+}
+
+// LicenseUserStats 是管理后台终端用户统计结果。
+type LicenseUserStats struct {
+	Total   int64
+	Active  int64
+	Expired int64
+	Banned  int64
+	Hidden  int64
+	Online  int64
+}
+
+// LicenseUserManagementService 管理管理后台终端用户 DB 访问。
+type LicenseUserManagementService struct {
+	db *gorm.DB
+}
+
+// NewLicenseUserManagementService 创建管理后台终端用户服务实例。允许注入 DB，便于测试；无参时使用默认 DB。
+func NewLicenseUserManagementService(db ...*gorm.DB) *LicenseUserManagementService {
+	selectedDB := selectServiceDB(db...)
+	return &LicenseUserManagementService{db: selectedDB}
+}
+
+// ListOwnerAppIDs 查询管理员名下应用 ID。
+func (s *LicenseUserManagementService) ListOwnerAppIDs(userID string) ([]string, error) {
+	var appIDs []string
+	err := s.db.Model(&models.App{}).Where("user_id = ?", userID).Pluck("app_id", &appIDs).Error
+	return appIDs, err
+}
+
+// SyncExhaustedLicenseUsers 将余额耗尽的 active 用户同步为 expired。
+func (s *LicenseUserManagementService) SyncExhaustedLicenseUsers(appIDs []string) error {
+	if len(appIDs) == 0 {
+		return nil
+	}
+
+	var userIDs []string
+	if err := s.db.Model(&models.LicenseUser{}).
+		Joins("JOIN apps ON apps.app_id = license_users.app_id").
+		Where("license_users.app_id IN ? AND license_users.status = ? AND ("+licenseUserManagementEffectiveExpiredCondition()+")", appIDs, models.UserStatusActive).
+		Pluck("license_users.user_id", &userIDs).Error; err != nil {
+		return err
+	}
+	if len(userIDs) == 0 {
+		return nil
+	}
+
+	return s.db.Model(&models.LicenseUser{}).
+		Where("user_id IN ?", userIDs).
+		Update("status", models.UserStatusExpired).Error
+}
+
+// ApplyEffectiveStatuses 按应用计费模式把列表中的余额耗尽 active 用户映射为 expired。
+func (s *LicenseUserManagementService) ApplyEffectiveStatuses(users []models.LicenseUser) error {
+	if len(users) == 0 {
+		return nil
+	}
+
+	appIDSet := make(map[string]struct{})
+	for _, user := range users {
+		if user.AppID != "" {
+			appIDSet[user.AppID] = struct{}{}
+		}
+	}
+	if len(appIDSet) == 0 {
+		return nil
+	}
+
+	appIDs := make([]string, 0, len(appIDSet))
+	for appID := range appIDSet {
+		appIDs = append(appIDs, appID)
+	}
+
+	type appBillingMode struct {
+		AppID       string
+		BillingMode string
+	}
+	var billingRows []appBillingMode
+	if err := s.db.Model(&models.App{}).
+		Select("app_id, billing_mode").
+		Where("app_id IN ?", appIDs).
+		Scan(&billingRows).Error; err != nil {
+		return err
+	}
+
+	billingModeMap := make(map[string]string, len(billingRows))
+	for _, row := range billingRows {
+		billingModeMap[row.AppID] = row.BillingMode
+	}
+
+	for i := range users {
+		users[i].Status = licenseUserManagementEffectiveStatus(users[i], billingModeMap[users[i].AppID])
+	}
+	return nil
+}
+
+// EffectiveStatusForApp 按用户所属应用计费模式返回有效状态。
+func (s *LicenseUserManagementService) EffectiveStatusForApp(user models.LicenseUser) (string, error) {
+	var app models.App
+	if err := s.db.Select("billing_mode").Where("app_id = ?", user.AppID).First(&app).Error; err != nil {
+		return user.Status, err
+	}
+	return licenseUserManagementEffectiveStatus(user, app.BillingMode), nil
+}
+
+// ListLicenseUsers 获取管理后台终端用户列表。
+func (s *LicenseUserManagementService) ListLicenseUsers(appIDs []string, filters LicenseUserFilters, page, pageSize int) (*LicenseUserListResult, error) {
+	if len(appIDs) == 0 {
+		return &LicenseUserListResult{Items: []models.LicenseUser{}}, nil
+	}
+
+	query := s.db.Model(&models.LicenseUser{}).Where("license_users.app_id IN ?", appIDs)
+	query = applyLicenseUserManagementStatusFilter(query, filters.Status)
+
+	if filters.Keyword != "" {
+		keyword := kit.SanitizeSearchKeyword(filters.Keyword)
+		if keyword != "" {
+			query = query.Where("license_users.username LIKE ? OR license_users.email LIKE ?", "%"+keyword+"%", "%"+keyword+"%")
+		}
+	}
+
+	var total int64
+	if err := query.Count(&total).Error; err != nil {
+		return nil, err
+	}
+
+	var users []models.LicenseUser
+	if err := query.Order("license_users.created_at DESC").
+		Offset((page - 1) * pageSize).
+		Limit(pageSize).
+		Find(&users).Error; err != nil {
+		return nil, err
+	}
+
+	if err := s.ApplyEffectiveStatuses(users); err != nil {
+		return nil, err
+	}
+
+	return &LicenseUserListResult{Total: total, Items: users}, nil
+}
+
+// GetLicenseUserStats 获取管理后台终端用户统计。
+func (s *LicenseUserManagementService) GetLicenseUserStats(appIDs []string, now time.Time) (*LicenseUserStats, error) {
+	stats := &LicenseUserStats{}
+	if len(appIDs) == 0 {
+		return stats, nil
+	}
+
+	if err := s.db.Model(&models.LicenseUser{}).
+		Where("app_id IN ? AND status != ?", appIDs, models.UserStatusHidden).
+		Count(&stats.Total).Error; err != nil {
+		return nil, err
+	}
+	if err := s.db.Model(&models.LicenseUser{}).
+		Joins("JOIN apps ON apps.app_id = license_users.app_id").
+		Where("license_users.app_id IN ? AND license_users.status = ? AND NOT ("+licenseUserManagementEffectiveExpiredCondition()+")", appIDs, models.UserStatusActive).
+		Count(&stats.Active).Error; err != nil {
+		return nil, err
+	}
+	if err := s.db.Model(&models.LicenseUser{}).
+		Joins("JOIN apps ON apps.app_id = license_users.app_id").
+		Where("license_users.app_id IN ? AND (license_users.status = ? OR (license_users.status = ? AND ("+licenseUserManagementEffectiveExpiredCondition()+")))", appIDs, models.UserStatusExpired, models.UserStatusActive).
+		Count(&stats.Expired).Error; err != nil {
+		return nil, err
+	}
+	if err := s.db.Model(&models.LicenseUser{}).
+		Where("app_id IN ? AND status = ?", appIDs, models.UserStatusBanned).
+		Count(&stats.Banned).Error; err != nil {
+		return nil, err
+	}
+	if err := s.db.Model(&models.LicenseUser{}).
+		Where("app_id IN ? AND status = ?", appIDs, models.UserStatusHidden).
+		Count(&stats.Hidden).Error; err != nil {
+		return nil, err
+	}
+
+	cutoff := now.Add(-120 * time.Second)
+	if err := s.db.Model(&models.Session{}).
+		Where("app_id IN ? AND status = ? AND last_heartbeat_at > ?", appIDs, models.SessionStatusOnline, cutoff).
+		Count(&stats.Online).Error; err != nil {
+		return nil, err
+	}
+
+	return stats, nil
+}
+
+// GetLicenseUser 获取单个终端用户。
+func (s *LicenseUserManagementService) GetLicenseUser(id string) (*models.LicenseUser, error) {
+	var user models.LicenseUser
+	if err := s.db.Where("user_id = ?", id).First(&user).Error; err != nil {
+		return nil, err
+	}
+	return &user, nil
+}
+
+// UsernameExists 检查同应用用户名是否已存在。
+func (s *LicenseUserManagementService) UsernameExists(appID, username string) (bool, error) {
+	var count int64
+	if err := s.db.Model(&models.LicenseUser{}).
+		Where("app_id = ? AND username = ?", appID, username).
+		Count(&count).Error; err != nil {
+		return false, err
+	}
+	return count > 0, nil
+}
+
+// CreateLicenseUser 创建终端用户。
+func (s *LicenseUserManagementService) CreateLicenseUser(user *models.LicenseUser) error {
+	return s.db.Create(user).Error
+}
+
+// UpdateLicenseUser 更新终端用户并重新加载。
+func (s *LicenseUserManagementService) UpdateLicenseUser(user *models.LicenseUser, updates map[string]interface{}) (*models.LicenseUser, error) {
+	if len(updates) > 0 {
+		if err := s.db.Model(user).Updates(updates).Error; err != nil {
+			return nil, err
+		}
+	}
+	return s.GetLicenseUser(user.UserID)
+}
+
+// DeleteLicenseUser 删除终端用户及关联会话 / 云存储。
+func (s *LicenseUserManagementService) DeleteLicenseUser(user *models.LicenseUser) error {
+	return s.db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Where("user_id = ?", user.UserID).Delete(&models.Session{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("license_user_id = ?", user.UserID).Delete(&models.UserStorage{}).Error; err != nil {
+			return err
+		}
+		return tx.Delete(user).Error
+	})
+}
+
+// CountOwnedLicenseUsers 统计指定用户 ID 中属于指定应用集合的数量。
+func (s *LicenseUserManagementService) CountOwnedLicenseUsers(userIDs, appIDs []string) (int64, error) {
+	var count int64
+	if len(userIDs) == 0 || len(appIDs) == 0 {
+		return 0, nil
+	}
+	err := s.db.Model(&models.LicenseUser{}).
+		Where("user_id IN ? AND app_id IN ?", userIDs, appIDs).
+		Count(&count).Error
+	return count, err
+}
+
+// BatchUpdateLicenseUsers 批量操作终端用户。
+func (s *LicenseUserManagementService) BatchUpdateLicenseUsers(userIDs []string, action string, value int) error {
+	switch action {
+	case "ban":
+		return s.batchUpdateStatus(userIDs, models.UserStatusBanned)
+	case "unban":
+		return s.batchUpdateStatus(userIDs, models.UserStatusActive)
+	case "set_expired":
+		return s.batchUpdateStatus(userIDs, models.UserStatusExpired)
+	case "hide":
+		return s.batchUpdateStatus(userIDs, models.UserStatusHidden)
+	case "unhide":
+		return s.batchUpdateStatus(userIDs, models.UserStatusActive)
+	case "delete":
+		return s.batchDeleteUsers(userIDs)
+	case "add_time":
+		return s.db.Model(&models.LicenseUser{}).Where("user_id IN ?", userIDs).
+			Update("balance_time", gorm.Expr("balance_time + ?", value)).Error
+	case "add_points":
+		return s.db.Model(&models.LicenseUser{}).Where("user_id IN ?", userIDs).
+			Update("balance_points", gorm.Expr("balance_points + ?", value)).Error
+	case "deduct_time":
+		return s.db.Model(&models.LicenseUser{}).Where("user_id IN ?", userIDs).
+			Update("balance_time", gorm.Expr("CASE WHEN balance_time >= ? THEN balance_time - ? ELSE 0 END", value, value)).Error
+	case "deduct_points":
+		return s.db.Model(&models.LicenseUser{}).Where("user_id IN ?", userIDs).
+			Update("balance_points", gorm.Expr("CASE WHEN balance_points >= ? THEN balance_points - ? ELSE 0 END", value, value)).Error
+	case "freeze":
+		return s.batchUpdateStatus(userIDs, models.UserStatusFrozen)
+	case "unfreeze":
+		return s.batchUpdateStatus(userIDs, models.UserStatusActive)
+	default:
+		return ErrLicenseUserManagementUnknownAction
+	}
+}
+
+// AdminUnbindDevice 管理员解绑终端用户设备。
+func (s *LicenseUserManagementService) AdminUnbindDevice(user *models.LicenseUser, now time.Time) error {
+	return s.db.Model(user).Updates(map[string]interface{}{
+		"device_id":          "",
+		"admin_unbind_count": gorm.Expr("admin_unbind_count + 1"),
+		"last_unbind_at":     now,
+	}).Error
+}
+
+// AdminResetPassword 管理员重置终端用户密码并下线会话。
+func (s *LicenseUserManagementService) AdminResetPassword(user *models.LicenseUser, passwordHash string) error {
+	return s.db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Model(user).Updates(map[string]interface{}{
+			"password_hash":          passwordHash,
+			"pending_verify_code":    "",
+			"pending_verify_expires": nil,
+			"reset_fail_count":       0,
+			"reset_locked_until":     nil,
+		}).Error; err != nil {
+			return err
+		}
+		return tx.Model(&models.Session{}).
+			Where("app_id = ? AND user_id = ?", user.AppID, user.UserID).
+			Update("status", models.SessionStatusOffline).Error
+	})
+}
+
+// SaveManualResetCode 保存人工重置码。
+func (s *LicenseUserManagementService) SaveManualResetCode(user *models.LicenseUser, code string, expiresAt time.Time) error {
+	return s.db.Model(user).Updates(map[string]interface{}{
+		"pending_verify_code":    "MANUAL:" + code,
+		"pending_verify_expires": expiresAt,
+		"reset_fail_count":       0,
+		"reset_locked_until":     nil,
+	}).Error
+}
+
+// FreezeLicenseUser 冻结终端用户并下线会话。
+func (s *LicenseUserManagementService) FreezeLicenseUser(user *models.LicenseUser) error {
+	return s.db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Model(user).Update("status", models.UserStatusFrozen).Error; err != nil {
+			return err
+		}
+		return tx.Model(&models.Session{}).
+			Where("app_id = ? AND user_id = ?", user.AppID, user.UserID).
+			Update("status", models.SessionStatusOffline).Error
+	})
+}
+
+// UnfreezeLicenseUser 解冻终端用户，并按余额决定 active / expired。
+func (s *LicenseUserManagementService) UnfreezeLicenseUser(user *models.LicenseUser) (string, error) {
+	newStatus := models.UserStatusActive
+	if user.BalanceTime <= 0 && user.BalancePoints <= 0 {
+		newStatus = models.UserStatusExpired
+	}
+
+	if err := s.db.Model(user).Update("status", newStatus).Error; err != nil {
+		return "", err
+	}
+	return newStatus, nil
+}
+
+// AddUnbindQuota 增加终端用户换绑配额。
+func (s *LicenseUserManagementService) AddUnbindQuota(user *models.LicenseUser, quota int) (int, error) {
+	newQuota := user.UnbindQuota + quota
+	if err := s.db.Model(user).Update("unbind_quota", newQuota).Error; err != nil {
+		return 0, err
+	}
+	return newQuota, nil
+}
+
+func (s *LicenseUserManagementService) batchUpdateStatus(userIDs []string, status string) error {
+	return s.db.Model(&models.LicenseUser{}).Where("user_id IN ?", userIDs).Update("status", status).Error
+}
+
+func (s *LicenseUserManagementService) batchDeleteUsers(userIDs []string) error {
+	return s.db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Where("user_id IN ?", userIDs).Delete(&models.Session{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("license_user_id IN ?", userIDs).Delete(&models.UserStorage{}).Error; err != nil {
+			return err
+		}
+		return tx.Where("user_id IN ?", userIDs).Delete(&models.LicenseUser{}).Error
+	})
+}
+
+func licenseUserManagementExpiredByBillingMode(user models.LicenseUser, billingMode string) bool {
+	if user.Status == models.UserStatusExpired {
+		return true
+	}
+	if user.Status != models.UserStatusActive {
+		return false
+	}
+	if billingMode == "points" {
+		return user.BalancePoints <= 0
+	}
+	return user.BalanceTime <= 0
+}
+
+func licenseUserManagementEffectiveStatus(user models.LicenseUser, billingMode string) string {
+	if licenseUserManagementExpiredByBillingMode(user, billingMode) {
+		return models.UserStatusExpired
+	}
+	return user.Status
+}
+
+func licenseUserManagementEffectiveExpiredCondition() string {
+	return "(apps.billing_mode = 'points' AND license_users.balance_points <= 0) OR (apps.billing_mode <> 'points' AND license_users.balance_time <= 0)"
+}
+
+func applyLicenseUserManagementStatusFilter(query *gorm.DB, status string) *gorm.DB {
+	if status == "" || status == "all" {
+		return query.Where("license_users.status != ?", models.UserStatusHidden)
+	}
+
+	switch status {
+	case models.UserStatusActive:
+		return query.
+			Joins("JOIN apps ON apps.app_id = license_users.app_id").
+			Where("license_users.status = ? AND NOT ("+licenseUserManagementEffectiveExpiredCondition()+")", models.UserStatusActive)
+	case models.UserStatusExpired:
+		return query.
+			Joins("JOIN apps ON apps.app_id = license_users.app_id").
+			Where("license_users.status = ? OR (license_users.status = ? AND ("+licenseUserManagementEffectiveExpiredCondition()+"))", models.UserStatusExpired, models.UserStatusActive)
+	default:
+		return query.Where("license_users.status = ?", status)
+	}
+}

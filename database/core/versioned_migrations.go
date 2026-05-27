@@ -1,0 +1,244 @@
+package core
+
+import (
+	"crypto/sha256"
+	"embed"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"path"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"hexmlm/internal/kit"
+
+	"go.uber.org/zap"
+	"gorm.io/gorm"
+)
+
+//go:embed migrations/sqlite/*.sql migrations/mysql/*.sql
+var migrationFiles embed.FS
+
+// SchemaMigration records an applied database migration.
+type SchemaMigration struct {
+	Version   int64     `gorm:"primaryKey;column:version"`
+	Name      string    `gorm:"size:190;not null;column:name"`
+	Checksum  string    `gorm:"size:64;not null;column:checksum"`
+	AppliedAt time.Time `gorm:"column:applied_at"`
+}
+
+func (SchemaMigration) TableName() string {
+	return "schema_migrations"
+}
+
+// VersionedMigration is a single embedded SQL migration.
+type VersionedMigration struct {
+	Version  int64
+	Name     string
+	Driver   string
+	SQL      string
+	Checksum string
+}
+
+// LoadVersionedMigrations loads embedded SQL migrations for the requested driver.
+func LoadVersionedMigrations(driver string) ([]VersionedMigration, error) {
+	driver = normalizeMigrationDriver(driver)
+	dir := path.Join("migrations", driver)
+	entries, err := migrationFiles.ReadDir(dir)
+	if err != nil {
+		return nil, fmt.Errorf("read migrations: %w", err)
+	}
+
+	migrations := make([]VersionedMigration, 0, len(entries))
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".sql") {
+			continue
+		}
+		version, name, err := parseMigrationFilename(entry.Name())
+		if err != nil {
+			return nil, err
+		}
+		content, err := migrationFiles.ReadFile(path.Join(dir, entry.Name()))
+		if err != nil {
+			return nil, fmt.Errorf("read migration %s: %w", entry.Name(), err)
+		}
+		sql := string(content)
+		migrations = append(migrations, VersionedMigration{
+			Version:  version,
+			Name:     name,
+			Driver:   driver,
+			SQL:      sql,
+			Checksum: migrationChecksum(sql),
+		})
+	}
+
+	sort.Slice(migrations, func(i, j int) bool {
+		return migrations[i].Version < migrations[j].Version
+	})
+	return migrations, nil
+}
+
+// ApplyVersionedMigrations applies all pending embedded migrations.
+func ApplyVersionedMigrations(db *gorm.DB, driver string) error {
+	migrations, err := LoadVersionedMigrations(driver)
+	if err != nil {
+		return err
+	}
+	if err := ensureSchemaMigrationsTable(db); err != nil {
+		return err
+	}
+	for _, migration := range migrations {
+		applied, err := getAppliedMigration(db, migration.Version)
+		if err != nil {
+			return err
+		}
+		if applied != nil {
+			if applied.Checksum != migration.Checksum {
+				return fmt.Errorf("migration %d checksum mismatch", migration.Version)
+			}
+			continue
+		}
+		if err := applyVersionedMigration(db, migration); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// CheckVersionedMigrationStatus checks whether the database is at the latest embedded migration.
+func CheckVersionedMigrationStatus(db *gorm.DB, driver string) error {
+	migrations, err := LoadVersionedMigrations(driver)
+	if err != nil {
+		return err
+	}
+	if len(migrations) == 0 {
+		return nil
+	}
+	if !db.Migrator().HasTable(&SchemaMigration{}) {
+		return fmt.Errorf("schema_migrations table missing; run dbmigrate before production startup")
+	}
+
+	var applied []SchemaMigration
+	if err := db.Find(&applied).Error; err != nil {
+		return err
+	}
+	appliedByVersion := make(map[int64]SchemaMigration, len(applied))
+	for _, item := range applied {
+		appliedByVersion[item.Version] = item
+	}
+
+	pending := make([]string, 0)
+	for _, migration := range migrations {
+		appliedMigration, ok := appliedByVersion[migration.Version]
+		if !ok {
+			pending = append(pending, fmt.Sprintf("%06d_%s", migration.Version, migration.Name))
+			continue
+		}
+		if appliedMigration.Checksum != migration.Checksum {
+			return fmt.Errorf("migration %d checksum mismatch", migration.Version)
+		}
+	}
+	if len(pending) > 0 {
+		return fmt.Errorf("pending database migrations: %s", strings.Join(pending, ", "))
+	}
+	return nil
+}
+
+// LogVersionedMigrationStatus writes a startup migration status log without applying migrations.
+func LogVersionedMigrationStatus(db *gorm.DB, driver string) {
+	if err := CheckVersionedMigrationStatus(db, driver); err != nil {
+		kit.Logger.Warn("database migration status check failed", zap.Error(err))
+		return
+	}
+	kit.Logger.Info("database migration status is up to date")
+}
+
+func ensureSchemaMigrationsTable(db *gorm.DB) error {
+	return db.AutoMigrate(&SchemaMigration{})
+}
+
+func getAppliedMigration(db *gorm.DB, version int64) (*SchemaMigration, error) {
+	var applied SchemaMigration
+	err := db.Where("version = ?", version).First(&applied).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &applied, nil
+}
+
+func applyVersionedMigration(db *gorm.DB, migration VersionedMigration) error {
+	return db.Transaction(func(tx *gorm.DB) error {
+		sql := strings.TrimSpace(migration.SQL)
+		if sql != "" {
+			for _, statement := range splitMigrationStatements(sql) {
+				if err := tx.Exec(statement).Error; err != nil {
+					return fmt.Errorf("apply migration %d %s: %w", migration.Version, migration.Name, err)
+				}
+			}
+		}
+		return tx.Create(&SchemaMigration{
+			Version:   migration.Version,
+			Name:      migration.Name,
+			Checksum:  migration.Checksum,
+			AppliedAt: time.Now(),
+		}).Error
+	})
+}
+
+func splitMigrationStatements(sql string) []string {
+	sql = stripMigrationLineComments(sql)
+	parts := strings.Split(sql, ";")
+	statements := make([]string, 0, len(parts))
+	for _, part := range parts {
+		statement := strings.TrimSpace(part)
+		if statement == "" {
+			continue
+		}
+		statements = append(statements, statement)
+	}
+	return statements
+}
+
+func stripMigrationLineComments(sql string) string {
+	lines := strings.Split(sql, "\n")
+	kept := make([]string, 0, len(lines))
+	for _, line := range lines {
+		if strings.HasPrefix(strings.TrimSpace(line), "--") {
+			continue
+		}
+		kept = append(kept, line)
+	}
+	return strings.Join(kept, "\n")
+}
+
+func parseMigrationFilename(filename string) (int64, string, error) {
+	name := strings.TrimSuffix(filename, ".sql")
+	parts := strings.SplitN(name, "_", 2)
+	if len(parts) != 2 {
+		return 0, "", fmt.Errorf("invalid migration filename: %s", filename)
+	}
+	version, err := strconv.ParseInt(parts[0], 10, 64)
+	if err != nil {
+		return 0, "", fmt.Errorf("invalid migration version %s: %w", filename, err)
+	}
+	return version, parts[1], nil
+}
+
+func migrationChecksum(sql string) string {
+	sum := sha256.Sum256([]byte(strings.TrimSpace(sql)))
+	return hex.EncodeToString(sum[:])
+}
+
+func normalizeMigrationDriver(driver string) string {
+	switch strings.ToLower(driver) {
+	case "mysql":
+		return "mysql"
+	default:
+		return "sqlite"
+	}
+}

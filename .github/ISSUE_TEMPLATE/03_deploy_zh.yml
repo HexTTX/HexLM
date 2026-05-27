@@ -1,0 +1,65 @@
+name: 部署问题
+description: Docker、数据库、配置、启动失败、反向代理等部署问题
+title: "[Deploy] "
+labels: ["type/deploy"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        请不要上传完整 `.env`、`config.yaml`、数据库备份或任何包含密码 / Token 的文件。
+
+  - type: checkboxes
+    id: prechecks
+    attributes:
+      label: 提交前确认
+      options:
+        - label: 我已经打码所有密码、Token、Cookie、API Key 和数据库连接信息
+          required: true
+        - label: 我已经贴出关键错误日志，而不是只描述“启动不了”
+          required: true
+
+  - type: dropdown
+    id: deploy-mode
+    attributes:
+      label: 部署方式
+      options:
+        - Docker SQLite
+        - Docker MySQL
+        - 源码运行
+        - 其他
+    validations:
+      required: true
+
+  - type: textarea
+    id: environment
+    attributes:
+      label: 环境信息
+      value: |
+        - 操作系统：
+        - Docker 版本：
+        - Compose 版本：
+        - 数据库：
+        - HexLM 版本或 commit：
+
+  - type: textarea
+    id: command
+    attributes:
+      label: 执行的命令
+      render: shell
+      placeholder: |
+        docker compose --env-file .env -f deploy/compose/docker-compose.sqlite.yml up -d
+        docker compose --env-file .env -f deploy/compose/docker-compose.sqlite.yml logs -f
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: 关键日志
+      description: 请只贴关键错误段，并打码敏感信息。
+      render: text
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: 期望结果

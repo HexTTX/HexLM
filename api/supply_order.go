@@ -1,0 +1,290 @@
+package api
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"fmt"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/gin-gonic/gin"
+	"hexmlm/database/models"
+	"hexmlm/internal/services"
+)
+
+// SupplyOrderListResponse 供货订单列表响应
+type SupplyOrderListResponse struct {
+	Total int64                `json:"total"`
+	Items []models.SupplyOrder `json:"items"`
+}
+
+// GetSupplyOrders 获取供货订单列表
+func GetSupplyOrders(c *gin.Context) {
+	appID := c.Query("app_id")
+	agentID := c.Query("agent_id")
+	status := c.Query("status")
+	keyword := c.Query("keyword")
+	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
+	pageSize, _ := strconv.Atoi(c.DefaultQuery("page_size", "20"))
+
+	if page < 1 {
+		page = 1
+	}
+	if pageSize < 1 || pageSize > 100 {
+		pageSize = 20
+	}
+
+	userID, _ := getUserID(c)
+	result, err := serviceProvider().AdminSupplyOrder().ListSupplyOrders(userID, services.AdminSupplyOrderFilters{
+		AppID:   appID,
+		AgentID: agentID,
+		Status:  status,
+		Keyword: keyword,
+	}, page, pageSize)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "获取供货订单列表失败"})
+		return
+	}
+
+	c.JSON(http.StatusOK, SupplyOrderListResponse{
+		Total: result.Total,
+		Items: result.Items,
+	})
+}
+
+// GetSupplyOrderStats 获取供货订单统计
+func GetSupplyOrderStats(c *gin.Context) {
+	appID := c.Query("app_id")
+	userID, _ := getUserID(c)
+
+	stats, err := serviceProvider().AdminSupplyOrder().GetSupplyOrderStats(userID, appID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "获取供货订单统计失败"})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"total":        stats.Total,
+		"pending":      stats.Pending,
+		"processing":   stats.Processing,
+		"completed":    stats.Completed,
+		"failed":       stats.Failed,
+		"total_amount": stats.TotalAmount,
+	})
+}
+
+// GetSupplyOrder 获取单个供货订单
+func GetSupplyOrder(c *gin.Context) {
+	id := c.Param("id")
+	userID, _ := getUserID(c)
+
+	order, err := serviceProvider().AdminSupplyOrder().GetSupplyOrderByOrderNo(userID, id)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "订单不存在"})
+		return
+	}
+
+	c.JSON(http.StatusOK, *order)
+}
+
+// CreateSupplyOrderRequest 创建供货订单请求
+type CreateSupplyOrderRequest struct {
+	AppID       string  `json:"app_id" binding:"required"`
+	AgentID     string  `json:"agent_id" binding:"required"`
+	ProductID   string  `json:"product_id"`
+	ProductName string  `json:"product_name"`
+	ProductType string  `json:"product_type"`
+	Quantity    int     `json:"quantity" binding:"required,min=1"`
+	UnitPrice   float64 `json:"unit_price"`
+	Remark      string  `json:"remark"`
+}
+
+// CreateSupplyOrder 创建供货订单
+func CreateSupplyOrder(c *gin.Context) {
+	var req CreateSupplyOrderRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "参数错误: " + err.Error()})
+		return
+	}
+
+	userID, _ := getUserID(c)
+	supplyOrderService := serviceProvider().AdminSupplyOrder()
+
+	// 验证代理商
+	agent, err := supplyOrderService.FindAgentForUser(req.AgentID, userID)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "代理商不存在"})
+		return
+	}
+
+	// 验证代理商状态
+	if agent.Status != models.AgentStatusActive {
+		c.JSON(http.StatusForbidden, gin.H{"error": "代理商账户未激活"})
+		return
+	}
+
+	// 验证应用归属
+	if !verifyAppOwnershipByAppID(c, req.AppID) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "无权操作此应用"})
+		return
+	}
+
+	unitPrice := req.UnitPrice
+	productName := req.ProductName
+	productType := req.ProductType
+
+	if req.ProductID != "" {
+		if product, err := supplyOrderService.FindProduct(req.ProductID); err == nil {
+			if productName == "" {
+				productName = product.Name
+			}
+			if productType == "" {
+				productType = product.Type
+			}
+			if unitPrice == 0 {
+				// 应用代理商折扣
+				unitPrice = product.Price * agent.DiscountRate / 100
+			}
+		}
+	}
+
+	totalPrice := unitPrice * float64(req.Quantity)
+
+	// 检查代理商余额是否充足
+	if agent.Balance < totalPrice {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "代理商余额不足"})
+		return
+	}
+
+	order, err := supplyOrderService.CreateSupplyOrder(userID, services.AdminCreateSupplyOrderInput{
+		AppID:       req.AppID,
+		AgentID:     req.AgentID,
+		ProductID:   req.ProductID,
+		ProductName: productName,
+		ProductType: productType,
+		Quantity:    req.Quantity,
+		UnitPrice:   unitPrice,
+		Remark:      req.Remark,
+	})
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "创建失败"})
+		return
+	}
+
+	c.JSON(http.StatusOK, *order)
+}
+
+// ProcessSupplyOrder 处理供货订单（生成卡密）
+func ProcessSupplyOrder(c *gin.Context) {
+	id := c.Param("id")
+	userID, _ := getUserID(c)
+	supplyOrderService := serviceProvider().AdminSupplyOrder()
+
+	order, err := supplyOrderService.GetSupplyOrderByOrderNo(userID, id)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "订单不存在"})
+		return
+	}
+
+	if order.Status != models.SupplyOrderStatusPending {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "订单状态不允许处理"})
+		return
+	}
+
+	cards := make([]string, order.Quantity)
+	for i := 0; i < order.Quantity; i++ {
+		cards[i] = generateSupplyCardCode()
+	}
+
+	cards, err = supplyOrderService.ProcessSupplyOrder(order, cards, time.Now())
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "生成卡密失败"})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"message": "处理成功",
+		"cards":   cards,
+		"count":   len(cards),
+	})
+}
+
+// CancelSupplyOrder 取消供货订单
+func CancelSupplyOrder(c *gin.Context) {
+	id := c.Param("id")
+	userID, _ := getUserID(c)
+	supplyOrderService := serviceProvider().AdminSupplyOrder()
+
+	order, err := supplyOrderService.GetSupplyOrderByOrderNo(userID, id)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "订单不存在"})
+		return
+	}
+
+	if order.Status != models.SupplyOrderStatusPending {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "只能取消待处理的订单"})
+		return
+	}
+
+	if err := supplyOrderService.CancelSupplyOrder(order, userID); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "代理商不存在"})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"message": "订单已取消，余额已退还"})
+}
+
+// DeleteSupplyOrder 删除供货订单
+func DeleteSupplyOrder(c *gin.Context) {
+	id := c.Param("id")
+	userID, _ := getUserID(c)
+	supplyOrderService := serviceProvider().AdminSupplyOrder()
+
+	order, err := supplyOrderService.GetSupplyOrderByOrderNo(userID, id)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "订单不存在"})
+		return
+	}
+
+	// 只能删除待处理或失败的订单
+	if order.Status != models.SupplyOrderStatusPending && order.Status != models.SupplyOrderStatusFailed {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "只能删除待处理或失败的订单"})
+		return
+	}
+
+	supplyOrderService.DeleteSupplyOrder(order)
+	c.JSON(http.StatusOK, gin.H{"message": "删除成功"})
+}
+
+// RetrySupplyOrder 重试失败的供货订单
+func RetrySupplyOrder(c *gin.Context) {
+	id := c.Param("id")
+	userID, _ := getUserID(c)
+	supplyOrderService := serviceProvider().AdminSupplyOrder()
+
+	order, err := supplyOrderService.GetSupplyOrderByOrderNo(userID, id)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "订单不存在"})
+		return
+	}
+
+	// 只能重试失败的订单
+	if order.Status != models.SupplyOrderStatusFailed {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "只能重试失败的订单"})
+		return
+	}
+
+	// 重置状态为待处理
+	supplyOrderService.RetrySupplyOrder(order)
+	c.JSON(http.StatusOK, gin.H{"message": "已重新加入处理队列"})
+}
+
+// generateSupplyCardCode 生成供货卡密码
+func generateSupplyCardCode() string {
+	bytes := make([]byte, 8)
+	rand.Read(bytes)
+	code := strings.ToUpper(hex.EncodeToString(bytes))
+	return fmt.Sprintf("%s-%s-%s-%s", code[0:4], code[4:8], code[8:12], code[12:16])
+}

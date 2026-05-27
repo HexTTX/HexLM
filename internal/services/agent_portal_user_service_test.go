@@ -1,0 +1,171 @@
+package services
+
+import (
+	"testing"
+	"time"
+
+	"hexmlm/database/models"
+
+	"github.com/glebarez/sqlite"
+	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
+)
+
+func setupAgentPortalUserServiceTestDB(t *testing.T) *gorm.DB {
+	t.Helper()
+
+	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(&models.App{}, &models.LicenseUser{}, &models.Session{}, &models.UserStorage{}))
+	return db
+}
+
+func TestAgentPortalUserServiceListUsersFiltersAndPaginates(t *testing.T) {
+	db := setupAgentPortalUserServiceTestDB(t)
+	service := NewAgentPortalUserService(db)
+	require.NoError(t, db.Create(&models.App{AppID: "app-1", UserID: "owner-1", Name: "App 1", BillingMode: "time"}).Error)
+	require.NoError(t, db.Create(&models.App{AppID: "app-2", UserID: "owner-1", Name: "App 2", BillingMode: "points"}).Error)
+
+	now := time.Date(2026, 5, 14, 10, 0, 0, 0, time.UTC)
+	users := []models.LicenseUser{
+		{UserID: "user-1", AppID: "app-1", AgentID: "agent-1", Username: "alpha-old", Email: "old@example.com", Status: models.UserStatusActive, BalanceTime: 10, CreatedAt: now.Add(-time.Hour)},
+		{UserID: "user-2", AppID: "app-1", AgentID: "agent-1", Username: "alpha-new", Email: "new@example.com", Status: models.UserStatusActive, BalanceTime: 10, CreatedAt: now},
+		{UserID: "user-expired", AppID: "app-1", AgentID: "agent-1", Username: "alpha-expired", Status: models.UserStatusActive, BalanceTime: 0, CreatedAt: now.Add(time.Hour)},
+		{UserID: "user-other-agent", AppID: "app-1", AgentID: "agent-2", Username: "alpha-other-agent", Status: models.UserStatusActive, BalanceTime: 10},
+		{UserID: "user-other-app", AppID: "app-3", AgentID: "agent-1", Username: "alpha-other-app", Status: models.UserStatusActive, BalanceTime: 10},
+		{UserID: "user-hidden", AppID: "app-1", AgentID: "agent-1", Username: "alpha-hidden", Status: models.UserStatusHidden, BalanceTime: 10},
+	}
+	for _, user := range users {
+		require.NoError(t, db.Create(&user).Error)
+	}
+
+	result, err := service.ListUsers("agent-1", []string{"app-1", "app-2"}, AgentPortalUserFilters{
+		Status:  models.UserStatusActive,
+		Keyword: "alpha",
+	}, 1, 1)
+	require.NoError(t, err)
+	require.Equal(t, int64(2), result.Total)
+	require.Len(t, result.Items, 1)
+	require.Equal(t, "user-2", result.Items[0].UserID)
+
+	expired, err := service.ListUsers("agent-1", []string{"app-1"}, AgentPortalUserFilters{Status: models.UserStatusExpired}, 1, 20)
+	require.NoError(t, err)
+	require.Equal(t, int64(1), expired.Total)
+	require.Equal(t, "user-expired", expired.Items[0].UserID)
+}
+
+func TestAgentPortalUserServiceCreateUser(t *testing.T) {
+	db := setupAgentPortalUserServiceTestDB(t)
+	service := NewAgentPortalUserService(db)
+	require.NoError(t, db.Create(&models.LicenseUser{UserID: "existing", AppID: "app-1", AgentID: "agent-1", Username: "taken"}).Error)
+
+	created, err := service.CreateUser(models.LicenseUser{AppID: "app-1", AgentID: "agent-1", Username: "new-user", Status: models.UserStatusActive})
+	require.NoError(t, err)
+	require.NotEmpty(t, created.UserID)
+	require.Equal(t, "new-user", created.Username)
+
+	_, err = service.CreateUser(models.LicenseUser{AppID: "app-1", AgentID: "agent-1", Username: "taken"})
+	require.ErrorIs(t, err, ErrAgentPortalUserConflict)
+}
+
+func TestAgentPortalUserServiceGetAndUpdateUser(t *testing.T) {
+	db := setupAgentPortalUserServiceTestDB(t)
+	service := NewAgentPortalUserService(db)
+	require.NoError(t, db.Create(&models.LicenseUser{UserID: "user-1", AppID: "app-1", AgentID: "agent-1", Username: "u1", Email: "old@example.com"}).Error)
+	require.NoError(t, db.Create(&models.LicenseUser{UserID: "user-2", AppID: "app-1", AgentID: "agent-2", Username: "u2"}).Error)
+
+	user, err := service.GetUser("agent-1", "user-1")
+	require.NoError(t, err)
+	require.Equal(t, "u1", user.Username)
+
+	updated, err := service.UpdateUser("agent-1", "user-1", map[string]interface{}{"email": "new@example.com", "balance_time": 42})
+	require.NoError(t, err)
+	require.Equal(t, "new@example.com", updated.Email)
+	require.Equal(t, 42, updated.BalanceTime)
+
+	_, err = service.GetUser("agent-1", "user-2")
+	require.ErrorIs(t, err, ErrAgentPortalUserNotFound)
+}
+
+func TestAgentPortalUserServiceDeleteUserCleansRelatedData(t *testing.T) {
+	db := setupAgentPortalUserServiceTestDB(t)
+	service := NewAgentPortalUserService(db)
+	require.NoError(t, db.Create(&models.LicenseUser{UserID: "user-delete", AppID: "app-1", AgentID: "agent-1", Username: "delete-me"}).Error)
+	require.NoError(t, db.Create(&models.Session{SessionID: "session-delete", AppID: "app-1", UserID: "user-delete", SessionToken: "token-delete"}).Error)
+	require.NoError(t, db.Create(&models.UserStorage{ID: "storage-delete", AppID: "app-1", LicenseUserID: "user-delete", Key: "settings", Value: "{}"}).Error)
+
+	require.NoError(t, service.DeleteUser("agent-1", "user-delete"))
+
+	var userCount, sessionCount, storageCount int64
+	require.NoError(t, db.Model(&models.LicenseUser{}).Where("user_id = ?", "user-delete").Count(&userCount).Error)
+	require.NoError(t, db.Model(&models.Session{}).Where("user_id = ?", "user-delete").Count(&sessionCount).Error)
+	require.NoError(t, db.Model(&models.UserStorage{}).Where("license_user_id = ?", "user-delete").Count(&storageCount).Error)
+	require.Equal(t, int64(0), userCount)
+	require.Equal(t, int64(0), sessionCount)
+	require.Equal(t, int64(0), storageCount)
+}
+
+func TestAgentPortalUserServiceBatchUpdateUsersValidatesScopeAndAction(t *testing.T) {
+	db := setupAgentPortalUserServiceTestDB(t)
+	service := NewAgentPortalUserService(db)
+	require.NoError(t, db.Create(&models.LicenseUser{UserID: "user-1", AppID: "app-1", AgentID: "agent-1", Username: "u1"}).Error)
+	require.NoError(t, db.Create(&models.LicenseUser{UserID: "user-2", AppID: "app-2", AgentID: "agent-1", Username: "u2"}).Error)
+
+	err := service.BatchUpdateUsers("agent-1", []string{"app-1"}, AgentPortalBatchUserUpdateRequest{Action: "ban", UserIDs: []string{"user-1", "user-2"}})
+	require.ErrorIs(t, err, ErrAgentPortalUserForbidden)
+
+	err = service.BatchUpdateUsers("agent-1", []string{"app-1"}, AgentPortalBatchUserUpdateRequest{Action: "unknown", UserIDs: []string{"user-1"}})
+	require.ErrorIs(t, err, ErrAgentPortalUserUnknownAction)
+}
+
+func TestAgentPortalUserServiceBatchUpdateUsersAppliesMutations(t *testing.T) {
+	db := setupAgentPortalUserServiceTestDB(t)
+	service := NewAgentPortalUserService(db)
+	users := []models.LicenseUser{
+		{UserID: "user-1", AppID: "app-1", AgentID: "agent-1", Username: "u1", BalanceTime: 10, BalancePoints: 5, Status: models.UserStatusActive},
+		{UserID: "user-2", AppID: "app-1", AgentID: "agent-1", Username: "u2", BalanceTime: 3, BalancePoints: 1, Status: models.UserStatusActive},
+	}
+	for _, user := range users {
+		require.NoError(t, db.Create(&user).Error)
+	}
+
+	require.NoError(t, service.BatchUpdateUsers("agent-1", []string{"app-1"}, AgentPortalBatchUserUpdateRequest{Action: "freeze", UserIDs: []string{"user-1", "user-2"}}))
+	var frozenCount int64
+	require.NoError(t, db.Model(&models.LicenseUser{}).Where("status = ?", models.UserStatusFrozen).Count(&frozenCount).Error)
+	require.Equal(t, int64(2), frozenCount)
+
+	require.NoError(t, service.BatchUpdateUsers("agent-1", []string{"app-1"}, AgentPortalBatchUserUpdateRequest{Action: "deduct_time", UserIDs: []string{"user-1", "user-2"}, Value: 8}))
+	var user1, user2 models.LicenseUser
+	require.NoError(t, db.Where("user_id = ?", "user-1").First(&user1).Error)
+	require.NoError(t, db.Where("user_id = ?", "user-2").First(&user2).Error)
+	require.Equal(t, 2, user1.BalanceTime)
+	require.Equal(t, 0, user2.BalanceTime)
+
+	require.NoError(t, service.BatchUpdateUsers("agent-1", []string{"app-1"}, AgentPortalBatchUserUpdateRequest{Action: "add_points", UserIDs: []string{"user-1"}, Value: 7}))
+	require.NoError(t, db.Where("user_id = ?", "user-1").First(&user1).Error)
+	require.Equal(t, 12, user1.BalancePoints)
+
+	require.NoError(t, service.BatchUpdateUsers("agent-1", []string{"app-1"}, AgentPortalBatchUserUpdateRequest{Action: "delete", UserIDs: []string{"user-1", "user-2"}}))
+	var remaining int64
+	require.NoError(t, db.Model(&models.LicenseUser{}).Count(&remaining).Error)
+	require.Equal(t, int64(0), remaining)
+}
+
+func TestAgentPortalUserServicePasswordAndManualResetCode(t *testing.T) {
+	db := setupAgentPortalUserServiceTestDB(t)
+	service := NewAgentPortalUserService(db)
+	require.NoError(t, db.Create(&models.LicenseUser{UserID: "user-1", AppID: "app-1", AgentID: "agent-1", Username: "u1"}).Error)
+
+	require.NoError(t, service.UpdatePasswordHash("agent-1", "user-1", "hash-value"))
+	expiresAt := time.Date(2026, 5, 15, 10, 0, 0, 0, time.UTC)
+	require.NoError(t, service.SetManualResetCode("agent-1", "user-1", "abcd1234", expiresAt))
+
+	var user models.LicenseUser
+	require.NoError(t, db.Where("user_id = ?", "user-1").First(&user).Error)
+	require.Equal(t, "hash-value", user.PasswordHash)
+	require.Equal(t, "MANUAL:abcd1234", user.PendingVerifyCode)
+	require.NotNil(t, user.PendingVerifyExpires)
+	require.Equal(t, expiresAt, *user.PendingVerifyExpires)
+	require.Equal(t, 0, user.ResetFailCount)
+	require.Nil(t, user.ResetLockedUntil)
+}

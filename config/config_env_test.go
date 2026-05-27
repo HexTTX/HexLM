@@ -1,0 +1,129 @@
+package config
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func TestLoadConfigAppliesEnvOverridesWhenConfigFileIsMissing(t *testing.T) {
+	previousConfigData := ConfigData
+	previousConfigPath := ConfigPath
+	previousConfigFileExists := ConfigFileExists
+	t.Cleanup(func() {
+		ConfigData = previousConfigData
+		ConfigPath = previousConfigPath
+		ConfigFileExists = previousConfigFileExists
+	})
+
+	configPath := filepath.Join(t.TempDir(), "config.yaml")
+	t.Setenv("CONFIG_PATH", configPath)
+	t.Setenv("DB_TYPE", "mysql")
+	t.Setenv("DB_HOST", "mysql")
+	t.Setenv("DB_PORT", "3306")
+	t.Setenv("DB_USERNAME", "HEXLM")
+	t.Setenv("DB_PASSWORD", "secret")
+	t.Setenv("DB_NAME", "HEXLM")
+	t.Setenv("DB_CHARSET", "utf8mb4")
+	t.Setenv("DB_AUTO_MIGRATE", "false")
+	t.Setenv("DB_AUTO_SEED", "false")
+	t.Setenv("SERVER_PORT", "18080")
+
+	if err := LoadConfig(GetDefaultConfigPath()); err != nil {
+		t.Fatalf("LoadConfig() error = %v", err)
+	}
+
+	if ConfigPath != configPath {
+		t.Fatalf("ConfigPath = %q, want %q", ConfigPath, configPath)
+	}
+	if ConfigFileExists {
+		t.Fatal("ConfigFileExists = true, want false")
+	}
+	if ConfigData.Database.Type != "mysql" {
+		t.Fatalf("Database.Type = %q, want mysql", ConfigData.Database.Type)
+	}
+	if ConfigData.Database.Host != "mysql" {
+		t.Fatalf("Database.Host = %q, want mysql", ConfigData.Database.Host)
+	}
+	if ConfigData.Database.Port != 3306 {
+		t.Fatalf("Database.Port = %d, want 3306", ConfigData.Database.Port)
+	}
+	if ConfigData.Database.Username != "HEXLM" {
+		t.Fatalf("Database.Username = %q, want HEXLM", ConfigData.Database.Username)
+	}
+	if ConfigData.Database.Password != "secret" {
+		t.Fatalf("Database.Password = %q, want secret", ConfigData.Database.Password)
+	}
+	if ConfigData.Database.Name != "HEXLM" {
+		t.Fatalf("Database.Name = %q, want HEXLM", ConfigData.Database.Name)
+	}
+	if ConfigData.Database.Charset != "utf8mb4" {
+		t.Fatalf("Database.Charset = %q, want utf8mb4", ConfigData.Database.Charset)
+	}
+	if ConfigData.Database.AutoMigrate {
+		t.Fatal("Database.AutoMigrate = true, want false")
+	}
+	if ConfigData.Database.AutoSeed {
+		t.Fatal("Database.AutoSeed = true, want false")
+	}
+	if ConfigData.Server.Port != 18080 {
+		t.Fatalf("Server.Port = %d, want 18080", ConfigData.Server.Port)
+	}
+}
+
+func TestLoadConfigKeepsBlankJWTSecretInProductionConfig(t *testing.T) {
+	previousConfigData := ConfigData
+	previousConfigPath := ConfigPath
+	previousConfigFileExists := ConfigFileExists
+	t.Cleanup(func() {
+		ConfigData = previousConfigData
+		ConfigPath = previousConfigPath
+		ConfigFileExists = previousConfigFileExists
+	})
+
+	configPath := filepath.Join(t.TempDir(), "config.yaml")
+	content := []byte(`app:
+    environment: production
+jwt:
+    secret: ""
+    version: 1
+`)
+	if err := os.WriteFile(configPath, content, 0644); err != nil {
+		t.Fatalf("WriteFile() error = %v", err)
+	}
+
+	if err := LoadConfig(configPath); err != nil {
+		t.Fatalf("LoadConfig() error = %v", err)
+	}
+
+	if ConfigData.JWT.Secret != "" {
+		t.Fatalf("JWT.Secret = %q, want blank so production preflight can block startup", ConfigData.JWT.Secret)
+	}
+}
+
+func TestLoadConfigAppliesSecurityPreflightEnvOverrides(t *testing.T) {
+	previousConfigData := ConfigData
+	previousConfigPath := ConfigPath
+	previousConfigFileExists := ConfigFileExists
+	t.Cleanup(func() {
+		ConfigData = previousConfigData
+		ConfigPath = previousConfigPath
+		ConfigFileExists = previousConfigFileExists
+	})
+
+	configPath := filepath.Join(t.TempDir(), "config.yaml")
+	t.Setenv("CONFIG_PATH", configPath)
+	t.Setenv("SECURITY_PREFLIGHT_BYPASS", "true")
+	t.Setenv("SECURITY_PREFLIGHT_BYPASS_REASON", "release-owner-approved")
+
+	if err := LoadConfig(GetDefaultConfigPath()); err != nil {
+		t.Fatalf("LoadConfig() error = %v", err)
+	}
+
+	if !GetSecurityPreflightBypass() {
+		t.Fatal("GetSecurityPreflightBypass() = false, want true")
+	}
+	if GetSecurityPreflightBypassReason() != "release-owner-approved" {
+		t.Fatalf("GetSecurityPreflightBypassReason() = %q", GetSecurityPreflightBypassReason())
+	}
+}

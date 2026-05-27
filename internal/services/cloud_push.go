@@ -1,0 +1,211 @@
+package services
+
+import (
+	"errors"
+	"strings"
+	"time"
+
+	"hexmlm/database/models"
+	"hexmlm/internal/kit"
+
+	"gorm.io/gorm"
+)
+
+const (
+	CloudPushCheckInterval = 30 * time.Second
+	CloudPushBatchSize     = 100
+)
+
+var (
+	ErrCloudPushNotFound      = errors.New("cloud push not found")
+	ErrCloudPushStatusInvalid = errors.New("cloud push status invalid")
+)
+
+type CloudPushScheduler struct {
+	ticker    *time.Ticker
+	stopChan  chan struct{}
+	isRunning bool
+}
+
+// CloudPushDispatchService 管理云推送定时扫描与派发 DB 访问。
+type CloudPushDispatchService struct {
+	db *gorm.DB
+}
+
+// NewCloudPushDispatchService 创建云推送派发服务实例。允许注入 DB，便于测试；无参时使用默认 DB。
+func NewCloudPushDispatchService(db ...*gorm.DB) *CloudPushDispatchService {
+	return &CloudPushDispatchService{db: selectServiceDB(db...)}
+}
+
+var globalCloudPushScheduler *CloudPushScheduler
+
+func StartCloudPushScheduler() {
+	if globalCloudPushScheduler != nil && globalCloudPushScheduler.isRunning {
+		kit.SugaredLogger.Warn("cloud push scheduler already running")
+		return
+	}
+
+	globalCloudPushScheduler = &CloudPushScheduler{
+		ticker:   time.NewTicker(CloudPushCheckInterval),
+		stopChan: make(chan struct{}),
+	}
+
+	go globalCloudPushScheduler.run()
+	kit.SugaredLogger.Info("cloud push scheduler started, interval: %v", CloudPushCheckInterval)
+}
+
+func StopCloudPushScheduler() {
+	if globalCloudPushScheduler != nil && globalCloudPushScheduler.isRunning {
+		close(globalCloudPushScheduler.stopChan)
+		globalCloudPushScheduler.isRunning = false
+		kit.SugaredLogger.Info("cloud push scheduler stopped")
+	}
+}
+
+func (s *CloudPushScheduler) run() {
+	s.isRunning = true
+	defer func() {
+		s.isRunning = false
+		s.ticker.Stop()
+	}()
+
+	for {
+		select {
+		case <-s.ticker.C:
+			if err := ProcessDueCloudPushes(); err != nil {
+				kit.SugaredLogger.Error("failed to process scheduled cloud pushes: %v", err)
+			}
+		case <-s.stopChan:
+			return
+		}
+	}
+}
+
+func ProcessDueCloudPushes() error {
+	return NewCloudPushDispatchService().ProcessDueCloudPushes()
+}
+
+// ProcessDueCloudPushes 处理到期云推送任务。
+func (s *CloudPushDispatchService) ProcessDueCloudPushes() error {
+	var pushes []models.CloudPush
+	if err := s.db.
+		Where("status = ? AND scheduled_at IS NOT NULL AND scheduled_at <= ?", models.CloudPushStatusPending, time.Now()).
+		Order("scheduled_at ASC").
+		Limit(CloudPushBatchSize).
+		Find(&pushes).Error; err != nil {
+		return err
+	}
+
+	if len(pushes) == 0 {
+		return nil
+	}
+
+	kit.SugaredLogger.Info("found %d scheduled cloud pushes to process", len(pushes))
+
+	processed := 0
+	for _, push := range pushes {
+		if _, err := s.DispatchCloudPushByID(push.ID); err != nil {
+			if errors.Is(err, ErrCloudPushStatusInvalid) || errors.Is(err, ErrCloudPushNotFound) {
+				continue
+			}
+			kit.SugaredLogger.Error("failed to dispatch cloud push %s: %v", push.ID, err)
+			continue
+		}
+		processed++
+	}
+
+	if processed > 0 {
+		kit.SugaredLogger.Info("successfully dispatched %d scheduled cloud pushes", processed)
+	}
+
+	return nil
+}
+
+func DispatchCloudPushByID(id string) (int64, error) {
+	return NewCloudPushDispatchService().DispatchCloudPushByID(id)
+}
+
+// DispatchCloudPushByID 按 ID 派发云推送。
+func (s *CloudPushDispatchService) DispatchCloudPushByID(id string) (int64, error) {
+	var targetCount int64
+
+	err := s.db.Transaction(func(tx *gorm.DB) error {
+		var push models.CloudPush
+		if err := tx.Where("id = ?", id).First(&push).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return ErrCloudPushNotFound
+			}
+			return err
+		}
+
+		if push.Status != models.CloudPushStatusPending {
+			return ErrCloudPushStatusInvalid
+		}
+
+		targetCount = calculateCloudPushTargetCount(tx, &push)
+		now := time.Now()
+
+		result := tx.Model(&models.CloudPush{}).
+			Where("id = ? AND status = ?", push.ID, models.CloudPushStatusPending).
+			Updates(map[string]interface{}{
+				"status":        models.CloudPushStatusSent,
+				"sent_at":       now,
+				"total_count":   targetCount,
+				"success_count": targetCount,
+				"fail_count":    0,
+			})
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected == 0 {
+			return ErrCloudPushStatusInvalid
+		}
+
+		return nil
+	})
+
+	return targetCount, err
+}
+
+func calculateCloudPushTargetCount(tx *gorm.DB, push *models.CloudPush) int64 {
+	var targetCount int64
+
+	switch push.TargetType {
+	case "all":
+		tx.Model(&models.LicenseUser{}).
+			Where("app_id = ? AND status = ?", push.AppID, "active").
+			Count(&targetCount)
+	case "user":
+		targetCount = int64(len(splitCSVValues(push.TargetValue)))
+	case "device":
+		deviceIDs := splitCSVValues(push.TargetValue)
+		if len(deviceIDs) == 0 {
+			return 0
+		}
+		tx.Model(&models.Session{}).
+			Where("app_id = ? AND device_id IN ?", push.AppID, deviceIDs).
+			Distinct("user_id").
+			Count(&targetCount)
+	case "tag":
+		targetCount = 0
+	}
+
+	return targetCount
+}
+
+func splitCSVValues(value string) []string {
+	if value == "" {
+		return nil
+	}
+
+	parts := strings.Split(value, ",")
+	result := make([]string, 0, len(parts))
+	for _, item := range parts {
+		trimmed := strings.TrimSpace(item)
+		if trimmed != "" {
+			result = append(result, trimmed)
+		}
+	}
+
+	return result
+}

@@ -1,0 +1,407 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import OperationLog from './OperationLog.vue'
+import api from '@/lib/axios'
+import { useAppStore } from '@/stores/app'
+
+const toast = {
+  success: vi.fn(),
+  error: vi.fn()
+}
+
+vi.mock('@/lib/axios', () => ({
+  default: {
+    get: vi.fn()
+  }
+}))
+
+vi.mock('@/composables/useToast', () => ({
+  useToast: () => toast
+}))
+
+vi.mock('@vueuse/core', async importOriginal => {
+  const actual = await importOriginal<typeof import('@vueuse/core')>()
+  return {
+    ...actual,
+    useDebounceFn: (fn: () => void) => fn
+  }
+})
+
+vi.mock('@/components/ui/dialog', () => ({
+  Dialog: { props: ['open'], template: '<div v-if="open"><slot /></div>' },
+  DialogContent: { template: '<div><slot /></div>' },
+  DialogDescription: { template: '<div><slot /></div>' },
+  DialogFooter: { template: '<div><slot /></div>' },
+  DialogHeader: { template: '<div><slot /></div>' },
+  DialogTitle: { template: '<div><slot /></div>' }
+}))
+
+const mockedApiGet = vi.mocked(api.get)
+
+const logs = [
+  {
+    log_id: 'log-1',
+    created_at: '2026-05-18T08:30:00Z',
+    app_id: 'app-1',
+    user_id: 'admin-1',
+    module: 'market',
+    action: 'delete',
+    target_id: 'product-1',
+    detail: '删除商品月卡套餐',
+    ip: '127.0.0.1',
+    user_agent: 'Mozilla/5.0 HexLM',
+    success: true,
+    error: ''
+  },
+  {
+    log_id: 'log-2',
+    created_at: '2026-05-18T09:00:00Z',
+    app_id: 'app-1',
+    user_id: 'admin-2',
+    module: 'system',
+    action: 'config',
+    target_id: 'security',
+    detail: '修改安全配置',
+    ip: '10.0.0.2',
+    user_agent: 'Mozilla/5.0 Hexon',
+    success: false,
+    error: '权限不足'
+  }
+]
+
+const todayStartDate = '2026-05-17'
+const todayEndDate = '2026-05-18'
+
+function setupCurrentApp(currentAppId: string | null = 'app-1') {
+  const appStore = useAppStore()
+  appStore.apps = [
+    { app_id: 'app-1', name: 'Main App', status: 'active' }
+  ]
+  appStore.setCurrentApp(currentAppId)
+}
+
+function mockLogResponses(items = logs, total = 32) {
+  mockedApiGet.mockImplementation((url: string) => {
+    if (url === 'logs/operation') {
+      return Promise.resolve({
+        data: {
+          items: items.map(item => ({ ...item })),
+          total
+        }
+      })
+    }
+    return Promise.resolve({ data: {} })
+  })
+}
+
+async function mountOperationLog() {
+  const wrapper = mount(OperationLog, {
+    attachTo: document.body
+  })
+  await flushPromises()
+  await flushPromises()
+  return wrapper
+}
+
+function searchInput(wrapper: ReturnType<typeof mount>) {
+  return wrapper.get<HTMLInputElement>('#operation-search')
+}
+
+function moduleSelect(wrapper: ReturnType<typeof mount>) {
+  return wrapper.get<HTMLSelectElement>('#module-filter')
+}
+
+function buttonByText(wrapper: ReturnType<typeof mount>, text: string) {
+  const button = wrapper.findAll('button').find(item => item.text().includes(text))
+  if (!button) throw new Error(`Button not found: ${text}`)
+  return button
+}
+
+function teleportedButtonByText(text: string) {
+  const button = Array.from(document.body.querySelectorAll('button')).find(item => item.textContent?.includes(text))
+  if (!button) throw new Error(`Teleported button not found: ${text}`)
+  return button
+}
+
+function logRow(wrapper: ReturnType<typeof mount>, detail: string) {
+  const row = wrapper.findAll('tr').find(item => item.text().includes(detail))
+  if (!row) throw new Error(`Log row not found: ${detail}`)
+  return row
+}
+
+describe('OperationLog', () => {
+  let createObjectURL: ReturnType<typeof vi.fn>
+  let revokeObjectURL: ReturnType<typeof vi.fn>
+  let clickSpy: ReturnType<typeof vi.fn>
+
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-05-18T10:00:00Z'))
+    setActivePinia(createPinia())
+    localStorage.clear()
+    document.body.innerHTML = '<div id="page-header-actions"></div>'
+    vi.clearAllMocks()
+    mockLogResponses()
+    createObjectURL = vi.fn(() => 'blob:operation-logs')
+    revokeObjectURL = vi.fn()
+    clickSpy = vi.fn()
+    Object.defineProperty(URL, 'createObjectURL', { value: createObjectURL, writable: true })
+    Object.defineProperty(URL, 'revokeObjectURL', { value: revokeObjectURL, writable: true })
+    vi.spyOn(document, 'createElement').mockImplementation((tagName: string) => {
+      const element = document.createElementNS('http://www.w3.org/1999/xhtml', tagName) as HTMLElement
+      if (tagName === 'a') {
+        Object.defineProperty(element, 'click', { value: clickSpy })
+      }
+      return element
+    })
+  })
+
+  afterEach(() => {
+    vi.runOnlyPendingTimers()
+    vi.useRealTimers()
+    document.body.innerHTML = ''
+    vi.restoreAllMocks()
+  })
+
+  it('skips log request without current app', async () => {
+    setupCurrentApp(null)
+    const wrapper = await mountOperationLog()
+
+    expect(mockedApiGet).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('暂无操作日志，请先创建应用')
+    expect(searchInput(wrapper).attributes('disabled')).toBeDefined()
+    expect(moduleSelect(wrapper).attributes('disabled')).toBeDefined()
+  })
+
+  it('loads operation logs and renders rows', async () => {
+    setupCurrentApp()
+    const wrapper = await mountOperationLog()
+
+    expect(mockedApiGet).toHaveBeenCalledWith('logs/operation', {
+      params: {
+        page: 1,
+        page_size: 15,
+        start_date: todayStartDate,
+        end_date: todayEndDate,
+        app_id: 'app-1'
+      }
+    })
+    expect(wrapper.text()).toContain('商城管理')
+    expect(wrapper.text()).toContain('系统设置')
+    expect(wrapper.text()).toContain('删除')
+    expect(wrapper.text()).toContain('配置')
+    expect(wrapper.text()).toContain('删除商品月卡套餐')
+    expect(wrapper.text()).toContain('目标ID: product-1')
+    expect(wrapper.text()).toContain('127.0.0.1')
+    expect(wrapper.text()).toContain('成功')
+    expect(wrapper.text()).toContain('失败')
+    expect(wrapper.text()).toContain('共 32 条记录')
+    expect(wrapper.text()).toContain('当前第 1 / 3 页')
+  })
+
+  it('reloads logs with keyword module level and date filters', async () => {
+    setupCurrentApp()
+    const wrapper = await mountOperationLog()
+    mockedApiGet.mockClear()
+
+    await searchInput(wrapper).setValue('商品')
+    await flushPromises()
+
+    expect(mockedApiGet).toHaveBeenLastCalledWith('logs/operation', {
+      params: {
+        page: 1,
+        page_size: 15,
+        start_date: todayStartDate,
+        end_date: todayEndDate,
+        app_id: 'app-1',
+        keyword: '商品'
+      }
+    })
+
+    await moduleSelect(wrapper).setValue('market')
+    await flushPromises()
+
+    expect(mockedApiGet).toHaveBeenLastCalledWith('logs/operation', {
+      params: expect.objectContaining({
+        app_id: 'app-1',
+        module: 'market',
+        keyword: '商品'
+      })
+    })
+
+    await buttonByText(wrapper, '异常').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiGet).toHaveBeenLastCalledWith('logs/operation', {
+      params: expect.objectContaining({
+        app_id: 'app-1',
+        module: 'market',
+        level: 'error',
+        keyword: '商品'
+      })
+    })
+
+    await buttonByText(wrapper, '本周').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiGet).toHaveBeenLastCalledWith('logs/operation', {
+      params: expect.objectContaining({
+        start_date: todayStartDate,
+        end_date: todayEndDate,
+        app_id: 'app-1',
+        module: 'market',
+        level: 'error',
+        keyword: '商品'
+      })
+    })
+  })
+
+  it('loads next page from pagination', async () => {
+    setupCurrentApp()
+    const wrapper = await mountOperationLog()
+    mockedApiGet.mockClear()
+
+    const buttons = wrapper.findAll('button')
+    const nextButton = buttons[buttons.length - 1]
+    if (!nextButton) throw new Error('Next page button not found')
+    await nextButton.trigger('click')
+    await flushPromises()
+
+    expect(mockedApiGet).toHaveBeenCalledWith('logs/operation', {
+      params: {
+        page: 2,
+        page_size: 15,
+        start_date: todayStartDate,
+        end_date: todayEndDate,
+        app_id: 'app-1'
+      }
+    })
+  })
+
+  it('refreshes logs successfully', async () => {
+    setupCurrentApp()
+    await mountOperationLog()
+    mockedApiGet.mockClear()
+
+    teleportedButtonByText('刷新').click()
+    await flushPromises()
+
+    expect(mockedApiGet).toHaveBeenCalledWith('logs/operation', {
+      params: expect.objectContaining({
+        app_id: 'app-1',
+        page: 1,
+        page_size: 15
+      })
+    })
+    expect(toast.success).toHaveBeenCalledWith('操作日志已刷新')
+  })
+
+  it('shows operation detail dialog', async () => {
+    setupCurrentApp()
+    const wrapper = await mountOperationLog()
+
+    await logRow(wrapper, '删除商品月卡套餐').find('button').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('操作详情')
+    expect(wrapper.text()).toContain('日志ID: log-1')
+    expect(wrapper.text()).toContain('操作人')
+    expect(wrapper.text()).toContain('管理员 #admin-1')
+    expect(wrapper.text()).toContain('所属模块')
+    expect(wrapper.text()).toContain('商城管理')
+    expect(wrapper.text()).toContain('操作类型')
+    expect(wrapper.text()).toContain('删除')
+    expect(wrapper.text()).toContain('IP地址')
+    expect(wrapper.text()).toContain('127.0.0.1')
+    expect(wrapper.text()).toContain('执行结果')
+    expect(wrapper.text()).toContain('删除商品月卡套餐')
+    expect(wrapper.text()).toContain('product-1')
+    expect(wrapper.text()).toContain('Mozilla/5.0 HexLM')
+  })
+
+  it('exports logs as csv', async () => {
+    setupCurrentApp()
+    await mountOperationLog()
+    mockedApiGet.mockClear()
+
+    teleportedButtonByText('导出').click()
+    await flushPromises()
+
+    expect(mockedApiGet).toHaveBeenCalledWith('logs/operation', {
+      params: {
+        page_size: 10000,
+        start_date: todayStartDate,
+        end_date: todayEndDate,
+        app_id: 'app-1'
+      }
+    })
+    expect(createObjectURL).toHaveBeenCalledWith(expect.any(Blob))
+    expect(clickSpy).toHaveBeenCalled()
+    expect(revokeObjectURL).toHaveBeenCalledWith('blob:operation-logs')
+    expect(toast.success).toHaveBeenCalledWith('已导出 2 条操作日志')
+  })
+
+  it('shows initial load error and stale data on refresh failure', async () => {
+    setupCurrentApp()
+    mockedApiGet.mockRejectedValueOnce({ response: { data: { message: '日志失败' } } })
+
+    const wrapper = await mountOperationLog()
+
+    expect(wrapper.text()).toContain('操作日志加载失败')
+    expect(wrapper.text()).toContain('日志失败')
+    expect(toast.error).toHaveBeenCalledWith('日志失败')
+    wrapper.unmount()
+    document.body.innerHTML = '<div id="page-header-actions"></div>'
+
+    mockLogResponses()
+    const cachedWrapper = await mountOperationLog()
+    mockedApiGet.mockRejectedValue({ response: { data: { message: '刷新失败' } } })
+
+    teleportedButtonByText('刷新').click()
+    await flushPromises()
+
+    expect(cachedWrapper.text()).toContain('当前显示的是上次成功加载的操作日志')
+    expect(cachedWrapper.text()).toContain('刷新失败')
+    expect(cachedWrapper.text()).toContain('删除商品月卡套餐')
+  })
+
+  it('reloads operation logs when current app changes', async () => {
+    setupCurrentApp()
+    await mountOperationLog()
+    mockedApiGet.mockClear()
+
+    const appStore = useAppStore()
+    appStore.setCurrentApp('app-2')
+    await flushPromises()
+    await flushPromises()
+
+    expect(mockedApiGet).toHaveBeenCalledWith('logs/operation', {
+      params: {
+        page: 1,
+        page_size: 15,
+        start_date: todayStartDate,
+        end_date: todayEndDate,
+        app_id: 'app-2'
+      }
+    })
+  })
+
+  it('clears cached operation logs when current app is cleared', async () => {
+    setupCurrentApp()
+    const wrapper = await mountOperationLog()
+    expect(wrapper.text()).toContain('删除商品月卡套餐')
+    mockedApiGet.mockClear()
+
+    const appStore = useAppStore()
+    appStore.setCurrentApp(null)
+    await flushPromises()
+    await flushPromises()
+
+    expect(mockedApiGet).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('暂无操作日志，请先创建应用')
+    expect(wrapper.text()).not.toContain('删除商品月卡套餐')
+    expect(teleportedButtonByText('刷新').hasAttribute('disabled')).toBe(true)
+    expect(teleportedButtonByText('导出').hasAttribute('disabled')).toBe(true)
+  })
+})

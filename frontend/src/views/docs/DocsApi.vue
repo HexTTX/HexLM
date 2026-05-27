@@ -1,0 +1,1023 @@
+<script setup lang="ts">
+import { ref, computed, onMounted, watch } from 'vue';
+import ListEmptyState from '@/components/ListEmptyState.vue';
+import ListErrorState from '@/components/ListErrorState.vue';
+import StaleDataAlert from '@/components/StaleDataAlert.vue';
+import { Card, CardContent } from '@/components/ui/card';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import {
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+} from '@/components/ui/select';
+import {
+    Dialog,
+    DialogContent,
+    DialogHeader,
+    DialogTitle,
+    DialogFooter,
+} from '@/components/ui/dialog';
+import {
+    Code2, Search, ChevronRight, ChevronDown, Copy, Lock,
+    CheckCircle, AlertCircle, ArrowRight, Key, FileCode, Loader2,
+    Edit2, Shuffle, RefreshCw
+} from 'lucide-vue-next';
+import { cn } from '@/lib/utils';
+import { useToast } from '@/composables/useToast';
+import api, { docsApi } from '@/lib/axios';
+import { getErrorMessage } from '@/utils/errors';
+
+const toast = useToast();
+
+interface ApiParam {
+    name: string;
+    type: string;
+    required: boolean;
+    desc: string;
+}
+
+interface ApiEndpoint {
+    method: 'GET' | 'POST' | 'PUT' | 'DELETE';
+    path: string;
+    name: string;
+    desc: string;
+    auth: boolean;
+    params?: ApiParam[];
+    response?: string;
+}
+
+type ApiScope = 'client' | 'admin';
+
+interface ApiGroup {
+    id: string;
+    name: string;
+    desc: string;
+    scope?: ApiScope;
+    endpoints: ApiEndpoint[];
+}
+
+interface ErrorCodeGroup {
+    group: string;
+    range: string;
+    codes: ErrorCode[];
+}
+
+interface ErrorCode {
+    code: number;
+    message: string;
+}
+
+interface HeaderInfo {
+    name: string;
+    required: boolean;
+    desc: string;
+}
+
+interface SignAlgorithm {
+    name: string;
+    steps: string[];
+    example: string;
+}
+
+interface App {
+    app_id: string;
+    name: string;
+}
+
+// 数据
+const loading = ref(true);
+const isRefreshing = ref(false);
+const loadError = ref('');
+const apiGroups = ref<ApiGroup[]>([]);
+const errorCodes = ref<ErrorCodeGroup[]>([]);
+const headers = ref<HeaderInfo[]>([]);
+const signAlgorithm = ref<SignAlgorithm | null>(null);
+
+// 状态码映射相关
+const apps = ref<App[]>([]);
+const appsLoadError = ref('');
+const selectedAppId = ref<string>('__global__');
+const mappings = ref<Record<number, number>>({});
+const loadingMappings = ref(false);
+const mappingsLoadError = ref('');
+const editDialogOpen = ref(false);
+const editingCode = ref<ErrorCode | null>(null);
+const editingMappedCode = ref<number>(0);
+const saving = ref(false);
+const generating = ref(false);
+
+// 状态
+const searchQuery = ref('');
+const expandedGroups = ref<string[]>(['auth']);
+const selectedEndpoint = ref<ApiEndpoint | null>(null);
+const activeTab = ref<'endpoints' | 'errors' | 'auth'>('endpoints');
+const activeScope = ref<ApiScope>('client');
+const scopeOptions: Array<{ value: ApiScope; label: string }> = [
+    { value: 'client', label: '应用接口' },
+    { value: 'admin', label: '管理接口' },
+];
+const methodOrder: Record<ApiEndpoint['method'], number> = {
+    GET: 0,
+    POST: 1,
+    PUT: 2,
+    DELETE: 3,
+};
+
+const clientGroupOrder = ['public', 'session', 'account', 'password', 'cloud'];
+const clientGroupOrderMap = new Map(clientGroupOrder.map((id, index) => [id, index]));
+const clientGroupNames: Record<string, string> = {
+    public: '客户端配置',
+    session: '账号与会话',
+    account: '授权与余额',
+    password: '密码与验证',
+    cloud: '云配置数据',
+};
+const clientEndpointNames: Record<string, string> = {
+    '/public/client/config': '获取应用配置',
+};
+const clientEndpointOrder: Record<string, string[]> = {
+    public: [
+        '/public/client/config',
+        '/client/version',
+        '/client/service/status',
+        '/client/announcements',
+        '/client/announcements/:id/read',
+        '/client/announcements/:id/confirm',
+        '/client/error-mappings',
+        '/client/errors/report',
+    ],
+    session: [
+        '/client/register',
+        '/client/trial-login',
+        '/client/login',
+        '/client/verify',
+        '/client/user',
+        '/client/license/status',
+        '/client/heartbeat',
+        '/client/logout',
+    ],
+    account: [
+        '/client/account/check',
+        '/client/query/account',
+        '/client/card/check',
+        '/client/query/card',
+        '/client/device/switch/check',
+        '/client/device/switch',
+        '/client/recharge/preview',
+        '/client/recharge',
+        '/client/deduct',
+        '/client/unbind',
+    ],
+    password: [
+        '/client/auth/capabilities',
+        '/client/auth/methods',
+        '/client/send-code',
+        '/client/reset/request',
+        '/client/reset/verify',
+        '/client/reset/password',
+        '/client/change-password',
+        '/client/forget-password',
+    ],
+    cloud: [
+        '/client/configs',
+        '/client/configs/:key',
+        '/client/pushes',
+        '/client/pushes/:id/read',
+        '/client/storage',
+        '/client/storage/:key',
+    ],
+};
+const clientEndpointOrderMaps = Object.fromEntries(
+    Object.entries(clientEndpointOrder).map(([groupId, paths]) => [
+        groupId,
+        new Map(paths.map((path, index) => [path, index])),
+    ])
+) as Record<string, Map<string, number>>;
+
+const methodColors: Record<string, { text: string; bg: string }> = {
+    GET: { text: 'text-green-600', bg: 'bg-green-500/10' },
+    POST: { text: 'text-blue-600', bg: 'bg-blue-500/10' },
+    PUT: { text: 'text-amber-600', bg: 'bg-amber-500/10' },
+    DELETE: { text: 'text-red-600', bg: 'bg-red-500/10' }
+};
+
+function endpointKey(endpoint: ApiEndpoint) {
+    return `${endpoint.method}:${endpoint.path}`;
+}
+
+function isSelectedEndpoint(endpoint: ApiEndpoint) {
+    if (!selectedEndpoint.value) return false;
+    return endpointKey(selectedEndpoint.value) === endpointKey(endpoint);
+}
+
+function normalizeApiGroups(groups: ApiGroup[]) {
+    return groups.map(group => {
+        const scope = group.scope || (group.id?.startsWith('admin-') ? 'admin' : 'client');
+        const endpointOrderMap = scope === 'client' ? clientEndpointOrderMaps[group.id] : undefined;
+
+        return {
+            ...group,
+            name: scope === 'client' ? (clientGroupNames[group.id] || group.name) : group.name,
+            scope,
+            endpoints: [...group.endpoints].map(endpoint => ({
+                ...endpoint,
+                name: scope === 'client' ? (clientEndpointNames[endpoint.path] || endpoint.name) : endpoint.name,
+            })).sort((a, b) => {
+                if (endpointOrderMap) {
+                    const orderDiff = (endpointOrderMap.get(a.path) ?? Number.MAX_SAFE_INTEGER) -
+                        (endpointOrderMap.get(b.path) ?? Number.MAX_SAFE_INTEGER);
+                    if (orderDiff !== 0) return orderDiff;
+                }
+
+                const methodDiff = methodOrder[a.method] - methodOrder[b.method];
+                if (methodDiff !== 0) return methodDiff;
+
+                const pathDiff = a.path.localeCompare(b.path);
+                if (pathDiff !== 0) return pathDiff;
+
+                return a.name.localeCompare(b.name);
+            }),
+        };
+    }).sort((a, b) => {
+        if (a.scope === 'client' && b.scope === 'client') {
+            return (clientGroupOrderMap.get(a.id) ?? Number.MAX_SAFE_INTEGER) -
+                (clientGroupOrderMap.get(b.id) ?? Number.MAX_SAFE_INTEGER);
+        }
+
+        return 0;
+    });
+}
+
+const hasApiDocsContent = computed(() =>
+    apiGroups.value.length > 0 ||
+    errorCodes.value.length > 0 ||
+    headers.value.length > 0 ||
+    signAlgorithm.value !== null
+);
+
+// 获取接口文档
+async function fetchApiDocs(refresh = false) {
+    const hadCachedContent = hasApiDocsContent.value;
+    if (refresh && hadCachedContent) {
+        isRefreshing.value = true;
+    } else {
+        loading.value = true;
+    }
+    loadError.value = '';
+    try {
+        const res = await docsApi.get('/api');
+        if (res.data) {
+            apiGroups.value = normalizeApiGroups(res.data.groups || []);
+            errorCodes.value = res.data.error_codes || [];
+            headers.value = res.data.headers || [];
+            signAlgorithm.value = res.data.sign_algorithm || null;
+
+            expandedGroups.value = scopedGroups.value.slice(0, 2).map(group => group.id);
+            selectedEndpoint.value = filteredEndpoints.value[0] || null;
+        }
+        return true;
+    } catch (error) {
+        console.error('获取接口文档失败:', error);
+        loadError.value = '接口文档加载失败，请确认后端服务与文档接口可用';
+        return false;
+    } finally {
+        loading.value = false;
+        isRefreshing.value = false;
+    }
+}
+
+// 获取应用列表
+async function fetchApps() {
+    appsLoadError.value = '';
+    try {
+        const res = await api.get('/apps');
+        if (res.data) {
+            // API 返回的是数组
+            apps.value = Array.isArray(res.data) ? res.data : (res.data.apps || []);
+        }
+    } catch (error) {
+        console.error('获取应用列表失败:', error);
+        appsLoadError.value = '应用列表加载失败，当前仅支持查看原始状态码';
+    }
+}
+
+// 获取状态码映射
+async function fetchMappings() {
+    if (!selectedAppId.value || selectedAppId.value === '__global__') {
+        mappings.value = {};
+        mappingsLoadError.value = '';
+        return;
+    }
+    
+    loadingMappings.value = true;
+    mappingsLoadError.value = '';
+    try {
+        const res = await api.get(`/system/error-code-mappings?app_id=${selectedAppId.value}`);
+        if (res.data) {
+            mappings.value = res.data.mappings || {};
+        }
+    } catch (error) {
+        console.error('获取映射失败:', error);
+        mappings.value = {};
+        mappingsLoadError.value = '映射加载失败，当前显示原始状态码';
+        toast.error('获取映射失败');
+    } finally {
+        loadingMappings.value = false;
+    }
+}
+
+async function refreshDocs() {
+    const loaded = await fetchApiDocs(true);
+    if (loaded) {
+        toast.success('接口文档已刷新');
+    }
+}
+
+async function refreshApps() {
+    await fetchApps();
+    if (!appsLoadError.value) {
+        toast.success('应用列表已刷新');
+    }
+}
+
+async function refreshMappings() {
+    await fetchMappings();
+    if (!mappingsLoadError.value) {
+        toast.success('状态码映射已刷新');
+    }
+}
+
+// 生成随机映射
+async function generateMappings() {
+    if (!selectedAppId.value || selectedAppId.value === '__global__') return;
+    
+    generating.value = true;
+    try {
+        const res = await api.post(`/system/error-code-mappings/generate?app_id=${selectedAppId.value}`);
+        if (res.data) {
+            mappings.value = res.data.mappings || {};
+            toast.success('已生成随机映射');
+        }
+    } catch (error) {
+        console.error('生成映射失败:', error);
+        toast.error('生成映射失败');
+    } finally {
+        generating.value = false;
+    }
+}
+
+// 打开编辑对话框
+function openEditDialog(err: ErrorCode) {
+    editingCode.value = err;
+    editingMappedCode.value = mappings.value[err.code] || err.code;
+    editDialogOpen.value = true;
+}
+
+// 保存单个映射
+async function saveMapping() {
+    if (!selectedAppId.value || selectedAppId.value === '__global__' || !editingCode.value) return;
+    
+    saving.value = true;
+    try {
+        await api.post('/system/error-code-mappings', {
+            app_id: selectedAppId.value,
+            original_code: editingCode.value.code,
+            mapped_code: editingMappedCode.value,
+        });
+        mappings.value[editingCode.value.code] = editingMappedCode.value;
+        toast.success('保存成功');
+        editDialogOpen.value = false;
+    } catch (error: unknown) {
+        console.error('保存映射失败:', error);
+        toast.error(getErrorMessage(error, '保存失败'));
+    } finally {
+        saving.value = false;
+    }
+}
+
+// 删除映射
+async function deleteMapping(code: number) {
+    if (!selectedAppId.value || selectedAppId.value === '__global__') return;
+    
+    try {
+        await api.delete(`/system/error-code-mappings?app_id=${selectedAppId.value}&original_code=${code}`);
+        delete mappings.value[code];
+        toast.deleted('已删除映射');
+    } catch (error) {
+        console.error('删除映射失败:', error);
+        toast.error('删除失败');
+    }
+}
+
+// 监听应用选择变化
+watch(selectedAppId, () => {
+    if (activeTab.value === 'errors') {
+        fetchMappings();
+    }
+});
+
+// 获取显示的状态码（映射后或原始）
+function getDisplayCode(code: number): number {
+    if (selectedAppId.value && selectedAppId.value !== '__global__' && mappings.value[code]) {
+        return mappings.value[code];
+    }
+    return code;
+}
+
+// 检查是否有映射
+function hasMapping(code: number): boolean {
+    return !!(selectedAppId.value && selectedAppId.value !== '__global__' && mappings.value[code] !== undefined);
+}
+
+const scopedGroups = computed(() =>
+    apiGroups.value.filter(group => (group.scope || 'client') === activeScope.value)
+);
+
+const filteredGroups = computed(() => {
+    if (!searchQuery.value.trim()) return scopedGroups.value;
+    const kw = searchQuery.value.toLowerCase();
+    return scopedGroups.value.map(group => ({
+        ...group,
+        endpoints: group.endpoints.filter(e =>
+            group.name.toLowerCase().includes(kw) ||
+            group.desc.toLowerCase().includes(kw) ||
+            e.name.toLowerCase().includes(kw) ||
+            e.path.toLowerCase().includes(kw) ||
+            e.desc.toLowerCase().includes(kw)
+        )
+    })).filter(g => g.endpoints.length > 0);
+});
+
+const filteredEndpoints = computed(() =>
+    filteredGroups.value.flatMap(group => group.endpoints)
+);
+
+const isSearchActive = computed(() => !!searchQuery.value.trim());
+
+const totalEndpoints = computed(() =>
+    scopedGroups.value.reduce((sum, g) => sum + g.endpoints.length, 0)
+);
+
+const endpointCountLabel = computed(() => {
+    if (!searchQuery.value.trim()) {
+        return `${totalEndpoints.value} 个`;
+    }
+
+    return `${filteredEndpoints.value.length} / ${totalEndpoints.value}`;
+});
+
+const syncSelectedEndpoint = (endpoints: ApiEndpoint[]) => {
+    if (endpoints.length === 0) {
+        selectedEndpoint.value = null;
+        return;
+    }
+
+    if (!selectedEndpoint.value || !endpoints.some(endpoint => endpointKey(endpoint) === endpointKey(selectedEndpoint.value!))) {
+        selectedEndpoint.value = endpoints[0] || null;
+    }
+};
+
+watch(filteredEndpoints, (endpoints) => {
+    if (activeTab.value !== 'endpoints') {
+        return;
+    }
+
+    syncSelectedEndpoint(endpoints);
+}, { immediate: true });
+
+watch(activeScope, () => {
+    expandedGroups.value = filteredGroups.value.slice(0, 2).map(group => group.id);
+    syncSelectedEndpoint(filteredEndpoints.value);
+});
+
+// 监听 tab 变化
+watch(activeTab, (newTab) => {
+    if (newTab === 'endpoints') {
+        syncSelectedEndpoint(filteredEndpoints.value);
+        return;
+    }
+
+    if (newTab === 'errors' && apps.value.length === 0) {
+        fetchApps();
+    }
+    if (newTab === 'errors' && selectedAppId.value) {
+        fetchMappings();
+    }
+});
+
+const toggleGroup = (id: string) => {
+    if (isSearchActive.value) {
+        return;
+    }
+
+    const idx = expandedGroups.value.indexOf(id);
+    if (idx >= 0) expandedGroups.value.splice(idx, 1);
+    else expandedGroups.value.push(id);
+};
+
+const isGroupExpanded = (id: string) =>
+    isSearchActive.value || expandedGroups.value.includes(id);
+
+const selectEndpoint = (endpoint: ApiEndpoint) => {
+    selectedEndpoint.value = endpoint;
+};
+
+const copyText = (text: string) => {
+    navigator.clipboard.writeText(text);
+    toast.success('已复制');
+};
+
+const formatJson = (jsonStr: string) => {
+    try {
+        return JSON.stringify(JSON.parse(jsonStr), null, 2);
+    } catch {
+        return jsonStr;
+    }
+};
+
+onMounted(() => {
+    fetchApiDocs();
+});
+</script>
+
+<template>
+    <div class="flex-1 overflow-hidden flex animate-in fade-in duration-300">
+        <!-- 加载状态 -->
+        <div v-if="loading" class="flex-1 flex items-center justify-center">
+            <Loader2 class="w-8 h-8 animate-spin text-muted-foreground" />
+        </div>
+
+        <div v-else-if="loadError && !hasApiDocsContent" class="flex-1 p-4">
+            <ListErrorState
+                title="接口文档暂时不可用"
+                :message="loadError"
+                @retry="refreshDocs"
+            />
+        </div>
+
+        <template v-else>
+            <Teleport to="#page-header-actions" defer>
+                <div class="mr-2 grid w-36 shrink-0 grid-cols-2 rounded-lg border border-border/50 bg-background/70 p-1">
+                    <button
+                        v-for="option in scopeOptions"
+                        :key="option.value"
+                        @click="activeScope = option.value"
+                        :class="cn(
+                            'rounded-md px-2 py-1.5 text-xs font-medium transition-colors',
+                            activeScope === option.value
+                                ? 'bg-primary text-primary-foreground'
+                                : 'text-muted-foreground hover:bg-background/90 hover:text-foreground'
+                        )"
+                    >
+                        {{ option.label.replace('接口', '') }}
+                    </button>
+                </div>
+            </Teleport>
+
+            <!-- 左侧接口列表 -->
+            <div class="w-80 border-r flex flex-col">
+                <div class="p-3 border-b">
+                    <div class="flex items-center gap-2">
+                        <div class="relative flex-1">
+                            <Search class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+                            <Input v-model="searchQuery" placeholder="搜索接口..." class="h-9 pl-9 pr-16" />
+                            <span class="absolute right-3 top-1/2 -translate-y-1/2 text-[10px] text-muted-foreground">
+                                {{ endpointCountLabel }}
+                            </span>
+                        </div>
+                        <Button
+                            variant="outline"
+                            size="sm"
+                            class="h-9 w-9 shrink-0 px-0"
+                            :class="activeTab === 'errors' ? 'border-primary bg-primary/10 text-primary' : ''"
+                            @click="activeTab = 'errors'"
+                            title="状态码"
+                        >
+                            <AlertCircle class="w-3.5 h-3.5" />
+                        </Button>
+                        <Button variant="outline" size="sm" class="h-9 text-xs shrink-0" @click="refreshDocs" :disabled="isRefreshing">
+                            <RefreshCw class="w-3.5 h-3.5" :class="{ 'animate-spin': isRefreshing }" />
+                        </Button>
+                    </div>
+                </div>
+
+                <!-- 快捷导航 -->
+                <div class="flex border-b">
+                    <button @click="activeTab = 'endpoints'"
+                        :class="cn('flex-1 py-2 text-xs font-medium transition-colors',
+                            activeTab === 'endpoints' ? 'text-primary border-b-2 border-primary' : 'text-muted-foreground hover:text-foreground')">
+                        接口列表
+                    </button>
+                    <button @click="activeTab = 'auth'"
+                        :class="cn('flex-1 py-2 text-xs font-medium transition-colors',
+                            activeTab === 'auth' ? 'text-primary border-b-2 border-primary' : 'text-muted-foreground hover:text-foreground')">
+                        鉴权说明
+                    </button>
+                </div>
+
+                <div class="flex-1 overflow-y-auto p-2">
+                    <div v-if="activeTab === 'endpoints' && filteredGroups.length === 0" class="h-full flex items-center justify-center px-4 text-center text-muted-foreground">
+                        <p class="text-sm">没有找到匹配的接口</p>
+                    </div>
+
+                    <div v-for="group in filteredGroups" :key="group.id" class="mb-2">
+                        <button @click="toggleGroup(group.id)"
+                            class="w-full flex items-center justify-between p-2 rounded-lg hover:bg-background/70 transition-colors">
+                            <div class="flex items-center space-x-2 min-w-0">
+                                <component :is="isGroupExpanded(group.id) ? ChevronDown : ChevronRight"
+                                    class="w-4 h-4 text-muted-foreground shrink-0" />
+                                <span class="font-medium text-sm truncate">{{ group.name }}</span>
+                            </div>
+                            <Badge variant="secondary" class="text-[10px] shrink-0">{{ group.endpoints.length }}</Badge>
+                        </button>
+
+                        <div v-if="isGroupExpanded(group.id)" class="ml-4 space-y-1">
+                            <button v-for="endpoint in group.endpoints" :key="endpointKey(endpoint)" @click="selectEndpoint(endpoint)"
+                                :class="cn('w-full flex items-center space-x-2 p-2 rounded-lg text-left transition-colors',
+                                    isSelectedEndpoint(endpoint) ? 'bg-primary/10' : 'hover:bg-background/70')">
+                                <Badge :class="cn('w-14 shrink-0 justify-center px-0 text-[10px] font-mono', methodColors[endpoint.method]?.bg || '', methodColors[endpoint.method]?.text || '')">
+                                    {{ endpoint.method }}
+                                </Badge>
+                                <div class="min-w-0 flex-1 text-sm truncate">{{ endpoint.name }}</div>
+                                <Lock v-if="endpoint.auth" class="w-3 h-3 text-amber-500 shrink-0" />
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 右侧详情 -->
+            <div class="flex-1 overflow-y-auto p-4">
+                <StaleDataAlert
+                    v-if="loadError"
+                    class="mb-4"
+                    title="当前显示的是上次成功加载的接口文档"
+                    :message="loadError"
+                    @retry="refreshDocs"
+                />
+
+                <!-- 接口详情 -->
+                <div v-if="activeTab === 'endpoints' && selectedEndpoint" class="space-y-4">
+                    <Card class="shadow-none border-muted">
+                        <CardContent class="p-4">
+                            <div class="flex items-center justify-between mb-4">
+                                <div class="flex items-center space-x-3">
+                                    <Badge :class="cn('font-mono', methodColors[selectedEndpoint.method]?.bg || '', methodColors[selectedEndpoint.method]?.text || '')">
+                                        {{ selectedEndpoint.method }}
+                                    </Badge>
+                                    <h3 class="text-lg font-bold">{{ selectedEndpoint.name }}</h3>
+                                    <Badge v-if="selectedEndpoint.auth" variant="outline" class="text-[10px]">
+                                        <Lock class="w-3 h-3 mr-1" /> 需要认证
+                                    </Badge>
+                                </div>
+                            </div>
+                            <p class="text-muted-foreground mb-4">{{ selectedEndpoint.desc }}</p>
+                            <div class="flex items-center space-x-2 rounded-lg border border-border/50 bg-background/70 p-3">
+                                <code class="flex-1 font-mono text-sm">{{ selectedEndpoint.path }}</code>
+                                <Button variant="ghost" size="icon" tooltip="复制路径" class="h-7 w-7" @click="copyText(selectedEndpoint.path)">
+                                    <Copy class="w-4 h-4" />
+                                </Button>
+                            </div>
+                        </CardContent>
+                    </Card>
+
+                    <!-- 请求参数 -->
+                    <Card v-if="selectedEndpoint.params && selectedEndpoint.params.length > 0" class="shadow-none border-muted">
+                        <CardContent class="p-4">
+                            <h4 class="font-bold mb-3 flex items-center">
+                                <ArrowRight class="w-4 h-4 mr-2 text-primary" /> 请求参数
+                            </h4>
+                            <table class="w-full text-sm">
+                                <thead class="bg-muted/30">
+                                    <tr class="text-xs text-muted-foreground">
+                                        <th class="text-left p-2 font-medium">参数名</th>
+                                        <th class="text-center p-2 font-medium">类型</th>
+                                        <th class="text-center p-2 font-medium">必填</th>
+                                        <th class="text-left p-2 font-medium">说明</th>
+                                    </tr>
+                                </thead>
+                                <tbody class="divide-y">
+                                    <tr v-for="param in selectedEndpoint.params" :key="param.name">
+                                        <td class="p-2"><code class="font-mono text-primary">{{ param.name }}</code></td>
+                                        <td class="p-2 text-center"><Badge variant="secondary" class="text-[10px]">{{ param.type }}</Badge></td>
+                                        <td class="p-2 text-center">
+                                            <CheckCircle v-if="param.required" class="w-4 h-4 text-green-500 mx-auto" />
+                                            <span v-else class="text-muted-foreground">-</span>
+                                        </td>
+                                        <td class="p-2 text-muted-foreground">{{ param.desc }}</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </CardContent>
+                    </Card>
+
+                    <!-- 响应示例 -->
+                    <Card v-if="selectedEndpoint.response" class="shadow-none border-muted">
+                        <CardContent class="p-4">
+                            <div class="flex items-center justify-between mb-3">
+                                <h4 class="font-bold flex items-center">
+                                    <CheckCircle class="w-4 h-4 mr-2 text-green-500" /> 响应示例
+                                </h4>
+                                <Button variant="outline" size="sm" class="h-7 text-xs" @click="copyText(selectedEndpoint.response)">
+                                    <Copy class="w-3 h-3 mr-1" /> 复制
+                                </Button>
+                            </div>
+                            <pre class="p-4 bg-zinc-950 text-zinc-100 rounded-lg overflow-x-auto text-sm font-mono"><code>{{ formatJson(selectedEndpoint.response) }}</code></pre>
+                        </CardContent>
+                    </Card>
+                </div>
+
+                <!-- 鉴权说明 -->
+                <div v-else-if="activeTab === 'auth'" class="space-y-4">
+                    <Card v-if="selectedEndpoint" class="shadow-none border-muted">
+                        <CardContent class="p-4">
+                            <div class="flex items-start justify-between gap-3 mb-4">
+                                <div class="min-w-0">
+                                    <div class="flex items-center gap-2">
+                                        <Badge :class="cn('font-mono', methodColors[selectedEndpoint.method]?.bg || '', methodColors[selectedEndpoint.method]?.text || '')">
+                                            {{ selectedEndpoint.method }}
+                                        </Badge>
+                                        <h4 class="font-bold truncate">{{ selectedEndpoint.name }}</h4>
+                                    </div>
+                                    <p class="mt-2 truncate font-mono text-xs text-muted-foreground">{{ selectedEndpoint.path }}</p>
+                                </div>
+                                <Badge :variant="selectedEndpoint.auth ? 'outline' : 'secondary'" class="shrink-0 text-[10px]">
+                                    {{ selectedEndpoint.auth ? '需要认证' : '无需登录认证' }}
+                                </Badge>
+                            </div>
+
+                            <div
+                                v-if="!selectedEndpoint.params || selectedEndpoint.params.length === 0"
+                                class="rounded-lg border border-dashed border-muted px-3 py-2 text-xs text-muted-foreground"
+                            >
+                                当前接口暂无专属鉴权参数
+                            </div>
+                            <table v-else class="w-full text-sm">
+                                <thead class="bg-muted/30">
+                                    <tr class="text-xs text-muted-foreground">
+                                        <th class="text-left p-2 font-medium">参数</th>
+                                        <th class="text-left p-2 font-medium">位置</th>
+                                        <th class="text-center p-2 font-medium">必填</th>
+                                        <th class="text-left p-2 font-medium">说明</th>
+                                    </tr>
+                                </thead>
+                                <tbody class="divide-y">
+                                    <tr v-for="param in selectedEndpoint.params" :key="`${param.type}:${param.name}`">
+                                        <td class="p-2"><code class="font-mono text-primary">{{ param.name }}</code></td>
+                                        <td class="p-2 text-muted-foreground">{{ param.type }}</td>
+                                        <td class="p-2 text-center">
+                                            <CheckCircle v-if="param.required" class="w-4 h-4 text-green-500 mx-auto" />
+                                            <span v-else class="text-muted-foreground">可选</span>
+                                        </td>
+                                        <td class="p-2 text-muted-foreground">{{ param.desc }}</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </CardContent>
+                    </Card>
+
+                    <!-- 请求头 -->
+                    <Card class="shadow-none border-muted">
+                        <CardContent class="p-4">
+                            <h4 class="font-bold mb-4 flex items-center">
+                                <Key class="w-4 h-4 mr-2 text-primary" /> 请求头说明
+                            </h4>
+                            <ListEmptyState v-if="headers.length === 0" :icon="Key" message="暂无请求头说明" compact />
+                            <table v-else class="w-full text-sm">
+                                <thead class="bg-muted/30">
+                                    <tr class="text-xs text-muted-foreground">
+                                        <th class="text-left p-2 font-medium">Header</th>
+                                        <th class="text-center p-2 font-medium">必填</th>
+                                        <th class="text-left p-2 font-medium">说明</th>
+                                    </tr>
+                                </thead>
+                                <tbody class="divide-y">
+                                    <tr v-for="h in headers" :key="h.name">
+                                        <td class="p-2"><code class="font-mono text-primary">{{ h.name }}</code></td>
+                                        <td class="p-2 text-center">
+                                            <CheckCircle v-if="h.required" class="w-4 h-4 text-green-500 mx-auto" />
+                                            <span v-else class="text-muted-foreground">可选</span>
+                                        </td>
+                                        <td class="p-2 text-muted-foreground">{{ h.desc }}</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </CardContent>
+                    </Card>
+
+                    <!-- 签名算法 -->
+                    <Card v-if="signAlgorithm" class="shadow-none border-muted">
+                        <CardContent class="p-4">
+                            <h4 class="font-bold mb-4 flex items-center">
+                                <FileCode class="w-4 h-4 mr-2 text-primary" /> 签名算法：{{ signAlgorithm.name }}
+                            </h4>
+                            <div class="space-y-2 mb-4">
+                                <div
+                                    v-for="(step, idx) in signAlgorithm.steps"
+                                    :key="idx"
+                                    class="flex items-start space-x-3 rounded-lg border border-border/50 bg-background/70 p-2">
+                                    <Badge variant="secondary" class="text-[10px] shrink-0">{{ idx + 1 }}</Badge>
+                                    <span class="text-sm">{{ step.replace(/^\d+\.\s*/, '') }}</span>
+                                </div>
+                            </div>
+                            <div class="p-3 bg-zinc-950 rounded-lg">
+                                <p class="text-xs text-zinc-400 mb-2">示例：</p>
+                                <code class="text-sm text-zinc-100 font-mono">{{ signAlgorithm.example }}</code>
+                            </div>
+                        </CardContent>
+                    </Card>
+
+                    <Card v-else class="shadow-none border-muted">
+                        <CardContent class="p-4">
+                            <ListEmptyState :icon="FileCode" message="暂无签名算法说明" compact />
+                        </CardContent>
+                    </Card>
+                </div>
+
+                 <!-- 状态码 -->
+                 <div v-else-if="activeTab === 'errors'" class="space-y-4">
+                     <Card class="shadow-none border-muted">
+                         <CardContent class="p-4">
+                             <!-- 标题栏和应用选择 -->
+                             <div class="flex items-center justify-between mb-4">
+                                 <h4 class="font-bold flex items-center">
+                                     <AlertCircle class="w-4 h-4 mr-2 text-amber-500" /> 状态码说明
+                                 </h4>
+                                 <div class="flex items-center gap-2">
+                                     <Select v-model="selectedAppId">
+                                         <SelectTrigger class="w-48 h-8">
+                                             <SelectValue placeholder="选择应用查看映射" />
+                                         </SelectTrigger>
+                                         <SelectContent>
+                                             <SelectItem value="__global__">全局（原始状态码）</SelectItem>
+                                             <SelectItem v-for="app in apps" :key="app.app_id" :value="app.app_id">
+                                                 {{ app.name }}
+                                             </SelectItem>
+                                         </SelectContent>
+                                     </Select>
+                                     <Button 
+                                         v-if="selectedAppId !== '__global__'" 
+                                         variant="outline" 
+                                         size="sm" 
+                                         class="h-8"
+                                         @click="generateMappings"
+                                         :disabled="generating"
+                                     >
+                                         <Shuffle v-if="!generating" class="w-3 h-3 mr-1" />
+                                         <RefreshCw v-else class="w-3 h-3 mr-1 animate-spin" />
+                                         生成随机映射
+                                     </Button>
+                                     <Button
+                                         variant="outline"
+                                         size="sm"
+                                         class="h-8"
+                                         @click="selectedAppId === '__global__' ? refreshApps() : refreshMappings()"
+                                         :disabled="loadingMappings"
+                                     >
+                                         <RefreshCw class="w-3 h-3 mr-1" :class="{ 'animate-spin': loadingMappings }" />
+                                         {{ selectedAppId === '__global__' ? '刷新应用' : '刷新映射' }}
+                                     </Button>
+                                 </div>
+                             </div>
+
+                             <!-- 映射说明 -->
+                             <div v-if="selectedAppId !== '__global__'" class="mb-4 p-3 bg-blue-500/10 rounded-lg text-sm text-blue-600">
+                                 <strong>映射模式：</strong>显示的是对外传输的状态码，客户端可通过映射表还原真实含义。
+                             </div>
+
+                             <div v-if="appsLoadError" class="mb-4 p-3 bg-amber-500/10 rounded-lg text-sm text-amber-600">
+                                 <div class="flex items-center justify-between gap-3">
+                                     <span>{{ appsLoadError }}</span>
+                                     <Button variant="outline" size="sm" class="h-7 text-xs" @click="refreshApps">
+                                         <RefreshCw class="w-3 h-3 mr-1" />
+                                         重试
+                                     </Button>
+                                 </div>
+                             </div>
+
+                             <div v-if="mappingsLoadError" class="mb-4 p-3 bg-amber-500/10 rounded-lg text-sm text-amber-600">
+                                 <div class="flex items-center justify-between gap-3">
+                                     <span>{{ mappingsLoadError }}</span>
+                                     <Button variant="outline" size="sm" class="h-7 text-xs" @click="refreshMappings">
+                                         <RefreshCw class="w-3 h-3 mr-1" />
+                                         重试
+                                     </Button>
+                                 </div>
+                             </div>
+
+                             <!-- 加载中 -->
+                             <div v-if="loadingMappings" class="flex items-center justify-center py-8">
+                                 <Loader2 class="w-6 h-6 animate-spin text-muted-foreground" />
+                             </div>
+
+                             <!-- 状态码列表 -->
+                             <ListEmptyState v-else-if="errorCodes.length === 0" :icon="AlertCircle" message="暂无状态码说明" compact />
+
+                             <div v-else v-for="group in errorCodes" :key="group.group" class="mb-6 last:mb-0">
+                                 <div class="flex items-center justify-between mb-3">
+                                     <h5 class="font-bold text-sm">{{ group.group }}</h5>
+                                     <Badge variant="secondary" class="text-[10px]">{{ group.range }}</Badge>
+                                 </div>
+                                 <div class="grid grid-cols-2 gap-2">
+                                     <div v-for="err in group.codes" :key="err.code"
+                                         :class="cn('group relative flex items-center justify-between rounded-lg border p-3',
+                                             err.code === 100 ? 'border-green-500/20 bg-green-500/10' : 'border-border/50 bg-background/70')">
+                                         <div class="flex items-center gap-2">
+                                             <code :class="cn('font-mono font-medium', 
+                                                 err.code === 100 ? 'text-green-600' : '',
+                                                 hasMapping(err.code) ? 'text-primary' : '')">
+                                                 {{ getDisplayCode(err.code) }}
+                                             </code>
+                                             <Badge v-if="hasMapping(err.code)" variant="outline" class="text-[9px] h-4 px-1">
+                                                 映射
+                                             </Badge>
+                                         </div>
+                                         <span class="text-sm text-muted-foreground">{{ err.message }}</span>
+                                         
+                                         <!-- 编辑按钮（仅选中应用时显示） -->
+                                         <Button 
+                                             v-if="selectedAppId !== '__global__'"
+                                             variant="ghost" 
+                                             size="icon" 
+                                             tooltip="编辑映射"
+                                             class="h-6 w-6 opacity-0 group-hover:opacity-100 transition-opacity"
+                                             @click="openEditDialog(err)"
+                                         >
+                                             <Edit2 class="w-3 h-3" />
+                                         </Button>
+                                     </div>
+                                 </div>
+                             </div>
+                         </CardContent>
+                     </Card>
+                 </div>
+
+                <!-- 空状态 -->
+                <div v-else class="h-full flex items-center justify-center">
+                    <div class="text-center text-muted-foreground">
+                        <Code2 class="w-12 h-12 mx-auto mb-4 opacity-30" />
+                        <p>选择左侧接口查看详情</p>
+                    </div>
+                </div>
+            </div>
+        </template>
+    </div>
+
+    <!-- 编辑映射对话框 -->
+    <Dialog v-model:open="editDialogOpen">
+        <DialogContent class="sm:max-w-md">
+            <DialogHeader>
+                <DialogTitle>编辑状态码映射</DialogTitle>
+            </DialogHeader>
+            <div class="space-y-4 py-4">
+                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
+                    <div class="flex items-center justify-between gap-4">
+                        <div>
+                            <div class="text-xs text-muted-foreground">原始状态码</div>
+                            <code class="font-mono font-bold text-lg">{{ editingCode?.code }}</code>
+                        </div>
+                        <div class="text-muted-foreground">→</div>
+                        <div>
+                            <div class="text-xs text-muted-foreground">映射状态码</div>
+                            <Input 
+                                v-model.number="editingMappedCode" 
+                                type="number" 
+                                class="w-24 text-center font-mono"
+                                :min="1000"
+                                :max="9999"
+                            />
+                        </div>
+                    </div>
+                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary">
+                        映射配置
+                    </span>
+                </div>
+                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-9 text-sm text-muted-foreground">
+                    <p><strong>说明：</strong>{{ editingCode?.message }}</p>
+                    <p class="mt-2 text-xs">建议映射值范围：1000-9999，避免与原始状态码冲突</p>
+                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-cyan-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-cyan-600 dark:text-cyan-400">
+                        规则说明
+                    </span>
+                </div>
+            </div>
+            <DialogFooter>
+                <Button variant="outline" @click="editDialogOpen = false">取消</Button>
+                <Button 
+                    v-if="hasMapping(editingCode?.code || 0)"
+                    variant="destructive" 
+                    @click="deleteMapping(editingCode?.code || 0); editDialogOpen = false"
+                >
+                    删除映射
+                </Button>
+                <Button @click="saveMapping" :disabled="saving">
+                    <Loader2 v-if="saving" class="w-4 h-4 mr-2 animate-spin" />
+                    保存
+                </Button>
+            </DialogFooter>
+        </DialogContent>
+    </Dialog>
+</template>

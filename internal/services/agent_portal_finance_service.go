@@ -1,0 +1,196 @@
+package services
+
+import (
+	"time"
+
+	"hexmlm/database/models"
+
+	"gorm.io/gorm"
+)
+
+// AgentPortalSalesStats 是代理门户销售统计。
+type AgentPortalSalesStats struct {
+	TotalSales      float64
+	TotalOrders     int64
+	CompletedOrders int64
+	PendingOrders   int64
+}
+
+// AgentPortalSalesFilters 是代理门户销售记录过滤条件。
+type AgentPortalSalesFilters struct {
+	Keyword   string
+	Status    string
+	StartDate *time.Time
+	EndDate   *time.Time
+}
+
+// AgentPortalSalesListResult 是代理门户销售记录列表结果。
+type AgentPortalSalesListResult struct {
+	Total int64
+	Items []models.SupplyOrder
+}
+
+// AgentPortalBalanceFilters 是代理门户余额记录过滤条件。
+type AgentPortalBalanceFilters struct {
+	Keyword string
+	Type    string
+}
+
+// AgentPortalBalanceRecord 是代理门户余额记录展示项。
+type AgentPortalBalanceRecord struct {
+	ID           string  `json:"id"`
+	Type         string  `json:"type"`
+	Amount       float64 `json:"amount"`
+	BalanceAfter float64 `json:"balance_after"`
+	Description  string  `json:"description"`
+	CreatedAt    string  `json:"created_at"`
+}
+
+// AgentPortalBalanceRecordListResult 是代理门户余额记录列表结果。
+type AgentPortalBalanceRecordListResult struct {
+	Total int64
+	Items []AgentPortalBalanceRecord
+}
+
+// AgentPortalFinanceService 管理代理门户财务只读查询。
+type AgentPortalFinanceService struct {
+	db *gorm.DB
+}
+
+// NewAgentPortalFinanceService 创建代理门户财务服务实例。允许注入 DB，便于测试；无参时使用默认 DB。
+func NewAgentPortalFinanceService(db ...*gorm.DB) *AgentPortalFinanceService {
+	selectedDB := selectServiceDB(db...)
+	return &AgentPortalFinanceService{db: selectedDB}
+}
+
+// GetSalesStats 获取代理销售统计。
+func (s *AgentPortalFinanceService) GetSalesStats(userID, agentID string, appIDs []string) AgentPortalSalesStats {
+	if userID == "" || agentID == "" || len(appIDs) == 0 {
+		return AgentPortalSalesStats{}
+	}
+
+	var stats AgentPortalSalesStats
+	s.salesBaseQuery(userID, agentID, appIDs).Count(&stats.TotalOrders)
+	s.salesBaseQuery(userID, agentID, appIDs).Where("status = ?", models.SupplyOrderStatusCompleted).Count(&stats.CompletedOrders)
+	s.salesBaseQuery(userID, agentID, appIDs).Where("status = ?", models.SupplyOrderStatusPending).Count(&stats.PendingOrders)
+	s.salesBaseQuery(userID, agentID, appIDs).
+		Where("status = ?", models.SupplyOrderStatusCompleted).
+		Select("COALESCE(SUM(total_price), 0)").
+		Scan(&stats.TotalSales)
+
+	return stats
+}
+
+// ListSalesRecords 获取代理销售记录。
+func (s *AgentPortalFinanceService) ListSalesRecords(userID, agentID string, appIDs []string, filters AgentPortalSalesFilters, page, pageSize int) (*AgentPortalSalesListResult, error) {
+	if userID == "" || agentID == "" || len(appIDs) == 0 {
+		return &AgentPortalSalesListResult{Items: []models.SupplyOrder{}}, nil
+	}
+	if page < 1 {
+		page = 1
+	}
+	if pageSize < 1 {
+		pageSize = 20
+	}
+
+	query := applyAgentPortalSalesFilters(s.salesBaseQuery(userID, agentID, appIDs), filters)
+
+	var total int64
+	if err := query.Count(&total).Error; err != nil {
+		return nil, err
+	}
+
+	var orders []models.SupplyOrder
+	if err := query.Order("created_at DESC").
+		Offset((page - 1) * pageSize).
+		Limit(pageSize).
+		Find(&orders).Error; err != nil {
+		return nil, err
+	}
+
+	return &AgentPortalSalesListResult{Total: total, Items: orders}, nil
+}
+
+// GetTotalExpense 获取代理已完成供货订单支出总额。
+func (s *AgentPortalFinanceService) GetTotalExpense(userID, agentID string) float64 {
+	if userID == "" || agentID == "" {
+		return 0
+	}
+
+	var totalExpense float64
+	s.db.Model(&models.SupplyOrder{}).
+		Where("user_id = ? AND agent_id = ? AND status = ?", userID, agentID, models.SupplyOrderStatusCompleted).
+		Select("COALESCE(SUM(total_price), 0)").
+		Scan(&totalExpense)
+	return totalExpense
+}
+
+// ListBalanceRecords 从已完成供货订单生成余额支出记录。
+func (s *AgentPortalFinanceService) ListBalanceRecords(userID, agentID string, balanceAfter float64, filters AgentPortalBalanceFilters, page, pageSize int) (*AgentPortalBalanceRecordListResult, error) {
+	if userID == "" || agentID == "" {
+		return &AgentPortalBalanceRecordListResult{Items: []AgentPortalBalanceRecord{}}, nil
+	}
+	if filters.Type != "" && filters.Type != "all" && filters.Type != "expense" {
+		return &AgentPortalBalanceRecordListResult{Items: []AgentPortalBalanceRecord{}}, nil
+	}
+	if page < 1 {
+		page = 1
+	}
+	if pageSize < 1 {
+		pageSize = 20
+	}
+
+	query := s.db.Model(&models.SupplyOrder{}).
+		Where("user_id = ? AND agent_id = ? AND status = ?", userID, agentID, models.SupplyOrderStatusCompleted)
+	if filters.Keyword != "" {
+		query = query.Where("order_id LIKE ? OR product_name LIKE ?", "%"+filters.Keyword+"%", "%"+filters.Keyword+"%")
+	}
+
+	var total int64
+	if err := query.Count(&total).Error; err != nil {
+		return nil, err
+	}
+
+	var orders []models.SupplyOrder
+	if err := query.Order("created_at DESC").
+		Offset((page - 1) * pageSize).
+		Limit(pageSize).
+		Find(&orders).Error; err != nil {
+		return nil, err
+	}
+
+	records := make([]AgentPortalBalanceRecord, 0, len(orders))
+	for _, order := range orders {
+		records = append(records, AgentPortalBalanceRecord{
+			ID:           order.OrderNo,
+			Type:         "expense",
+			Amount:       order.TotalPrice,
+			BalanceAfter: balanceAfter,
+			Description:  "采购商品: " + order.ProductName,
+			CreatedAt:    order.CreatedAt.Format("2006-01-02T15:04:05Z07:00"),
+		})
+	}
+
+	return &AgentPortalBalanceRecordListResult{Total: total, Items: records}, nil
+}
+
+func (s *AgentPortalFinanceService) salesBaseQuery(userID, agentID string, appIDs []string) *gorm.DB {
+	return s.db.Model(&models.SupplyOrder{}).
+		Where("user_id = ? AND agent_id = ? AND app_id IN ?", userID, agentID, appIDs)
+}
+
+func applyAgentPortalSalesFilters(query *gorm.DB, filters AgentPortalSalesFilters) *gorm.DB {
+	if filters.Keyword != "" {
+		query = query.Where("order_id LIKE ? OR product_name LIKE ?", "%"+filters.Keyword+"%", "%"+filters.Keyword+"%")
+	}
+	if filters.Status != "" {
+		query = query.Where("status = ?", filters.Status)
+	}
+	if filters.StartDate != nil {
+		query = query.Where("created_at >= ?", *filters.StartDate)
+	}
+	if filters.EndDate != nil {
+		query = query.Where("created_at <= ?", filters.EndDate.Add(24*time.Hour))
+	}
+	return query
+}

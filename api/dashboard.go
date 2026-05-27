@@ -1,0 +1,369 @@
+package api
+
+import (
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/gin-gonic/gin"
+	"hexmlm/database/core"
+	"hexmlm/database/models"
+	"hexmlm/internal/services"
+)
+
+// DashboardStats 仪表盘统计响应
+type DashboardStats = services.DashboardStats
+
+// GetDashboardStats 获取仪表盘统计数据
+func GetDashboardStats(c *gin.Context) {
+	userID, err := getUserID(c)
+	if err != nil {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "鉴权失败"})
+		return
+	}
+
+	stats := serviceProvider().Dashboard().GetDashboardStats(userID, time.Now())
+
+	c.JSON(http.StatusOK, stats)
+}
+
+// DashboardStatsV2 增强版仪表盘统计（包含更多并行查询）
+type DashboardStatsV2 = services.DashboardStatsV2
+
+// ChannelStat 渠道统计
+type ChannelStat = services.ChannelStat
+
+// GetDashboardStatsV2 获取增强版仪表盘统计（并行查询）
+func GetDashboardStatsV2(c *gin.Context) {
+	userID, err := getUserID(c)
+	if err != nil {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "鉴权失败"})
+		return
+	}
+
+	stats := serviceProvider().Dashboard().GetDashboardStatsV2(userID, time.Now())
+
+	c.JSON(http.StatusOK, stats)
+}
+
+// getTotalOnlineCount 获取所有应用的总在线人数
+func getTotalOnlineCount(appIDs []string) int64 {
+	return serviceProvider().Dashboard().GetTotalOnlineCount(appIDs, time.Now())
+}
+
+// RealtimeStats 实时统计（可选的 WebSocket 端点数据）
+type RealtimeStats = services.RealtimeStats
+
+type AppOnlineStats = services.AppOnlineStats
+
+// GetRealtimeStats 获取实时统计（轻量级，用于频繁刷新）
+func GetRealtimeStats(c *gin.Context) {
+	userID, err := getUserID(c)
+	if err != nil {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "鉴权失败"})
+		return
+	}
+
+	stats := serviceProvider().Dashboard().GetRealtimeStats(userID, time.Now())
+
+	c.JSON(http.StatusOK, stats)
+}
+
+// ServerLoadResponse 服务器负载响应
+type ServerLoadResponse struct {
+	Level           string `json:"level"`             // 负载级别: low, medium, high, critical
+	ActiveRequests  int64  `json:"active_requests"`   // 当前活跃请求数
+	OnlineSessions  int64  `json:"online_sessions"`   // 在线会话总数
+	AvgRPS          int64  `json:"avg_rps"`           // 平均每秒请求数
+	AvgResponseTime int64  `json:"avg_response_time"` // 平均响应时间(ms)
+	MemoryUsageMB   int64  `json:"memory_usage_mb"`   // 内存使用(MB)
+	HeartbeatConfig struct {
+		MinInterval   int     `json:"min_interval"`   // 最小心跳间隔
+		MaxInterval   int     `json:"max_interval"`   // 最大心跳间隔
+		MediumRatio   float64 `json:"medium_ratio"`   // 中负载倍率
+		HighRatio     float64 `json:"high_ratio"`     // 高负载倍率
+		CriticalRatio float64 `json:"critical_ratio"` // 危险负载倍率
+	} `json:"heartbeat_config"`
+}
+
+// GetServerLoad 获取服务器负载状态
+func GetServerLoad(c *gin.Context) {
+	_, err := getUserID(c)
+	if err != nil {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "鉴权失败"})
+		return
+	}
+
+	// 获取负载统计
+	stats := core.GetLoadMonitor().GetStats()
+
+	response := ServerLoadResponse{
+		Level:           stats.Level.String(),
+		ActiveRequests:  stats.ActiveRequests,
+		OnlineSessions:  stats.OnlineSessions,
+		AvgRPS:          stats.AvgRPS,
+		AvgResponseTime: stats.AvgResponseTime,
+		MemoryUsageMB:   stats.MemoryUsageMB,
+	}
+
+	// 心跳配置
+	hbConfig := core.DefaultHeartbeatConfig()
+	response.HeartbeatConfig.MinInterval = hbConfig.MinInterval
+	response.HeartbeatConfig.MaxInterval = hbConfig.MaxInterval
+	response.HeartbeatConfig.MediumRatio = hbConfig.MediumRatio
+	response.HeartbeatConfig.HighRatio = hbConfig.HighRatio
+	response.HeartbeatConfig.CriticalRatio = hbConfig.CriticalRatio
+
+	c.JSON(http.StatusOK, response)
+}
+
+// GetStatsTrends 获取请求趋势数据
+func GetStatsTrends(c *gin.Context) {
+	userID, err := getUserID(c)
+	if err != nil {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "鉴权失败"})
+		return
+	}
+
+	appIDsParam := c.Query("app_ids")
+	period := c.DefaultQuery("period", "24h")
+
+	var appIDs []string
+	if appIDsParam != "" {
+		appIDs = splitAppIDs(appIDsParam)
+	}
+
+	// 只允许查询自己拥有的应用
+	appIDs = filterOwnedAppIDs(userID, appIDs)
+
+	trends := serviceProvider().Dashboard().GetTrends(appIDs, period, time.Now())
+	c.JSON(http.StatusOK, trends)
+}
+
+// GetAgentStatsTrends 获取代理商请求趋势数据
+func GetAgentStatsTrends(c *gin.Context) {
+	agent, ok := getCurrentAgent(c)
+	if !ok {
+		return
+	}
+
+	appIDsParam := c.Query("app_ids")
+	period := c.DefaultQuery("period", "24h")
+
+	var requestedAppIDs []string
+	if appIDsParam != "" {
+		requestedAppIDs = splitAppIDs(appIDsParam)
+	}
+
+	// 获取代理商授权的应用
+	allowedApps, err := getAgentAuthorizedApps(agent)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "加载趋势数据失败"})
+		return
+	}
+
+	allowedSet := make(map[string]bool, len(allowedApps))
+	for _, app := range allowedApps {
+		allowedSet[app.AppID] = true
+	}
+
+	// 过滤为授权范围内的应用
+	var appIDs []string
+	if len(requestedAppIDs) == 0 {
+		for _, app := range allowedApps {
+			appIDs = append(appIDs, app.AppID)
+		}
+	} else {
+		for _, id := range requestedAppIDs {
+			if allowedSet[id] {
+				appIDs = append(appIDs, id)
+			}
+		}
+	}
+
+	trends := serviceProvider().Dashboard().GetTrends(appIDs, period, time.Now())
+	c.JSON(http.StatusOK, trends)
+}
+
+func splitAppIDs(s string) []string {
+	parts := strings.Split(s, ",")
+	result := make([]string, 0, len(parts))
+	for _, p := range parts {
+		p = strings.TrimSpace(p)
+		if p != "" {
+			result = append(result, p)
+		}
+	}
+	return result
+}
+
+func filterOwnedAppIDs(userID string, requestedIDs []string) []string {
+	db := serviceProvider().Dashboard().DB()
+	var ownedAppIDs []string
+	db.Model(&models.App{}).Where("user_id = ?", userID).Pluck("app_id", &ownedAppIDs)
+
+	if len(requestedIDs) == 0 {
+		return ownedAppIDs
+	}
+
+	ownedSet := make(map[string]bool, len(ownedAppIDs))
+	for _, id := range ownedAppIDs {
+		ownedSet[id] = true
+	}
+
+	filtered := make([]string, 0, len(requestedIDs))
+	for _, id := range requestedIDs {
+		if ownedSet[id] {
+			filtered = append(filtered, id)
+		}
+	}
+	return filtered
+}
+
+// GetRegionDistribution 获取地区分布
+func GetRegionDistribution(c *gin.Context) {
+	userID, err := getUserID(c)
+	if err != nil {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "鉴权失败"})
+		return
+	}
+
+	appIDsParam := c.Query("app_ids")
+	period := c.DefaultQuery("period", "24h")
+	scope := c.DefaultQuery("scope", "domestic")
+
+	var appIDs []string
+	if appIDsParam != "" {
+		appIDs = splitAppIDs(appIDsParam)
+	}
+	appIDs = filterOwnedAppIDs(userID, appIDs)
+
+	result := serviceProvider().Dashboard().GetRegionDistribution(appIDs, period, scope, time.Now())
+	c.JSON(http.StatusOK, result)
+}
+
+// GetAgentRegionDistribution 获取代理商地区分布
+func GetAgentRegionDistribution(c *gin.Context) {
+	agent, ok := getCurrentAgent(c)
+	if !ok {
+		return
+	}
+
+	appIDsParam := c.Query("app_ids")
+	period := c.DefaultQuery("period", "24h")
+	scope := c.DefaultQuery("scope", "domestic")
+
+	appIDs := filterAgentAppIDs(agent, appIDsParam)
+
+	result := serviceProvider().Dashboard().GetRegionDistribution(appIDs, period, scope, time.Now())
+	c.JSON(http.StatusOK, result)
+}
+
+// GetUserStats 获取用户统计
+func GetUserStats(c *gin.Context) {
+	userID, err := getUserID(c)
+	if err != nil {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "鉴权失败"})
+		return
+	}
+
+	appIDsParam := c.Query("app_ids")
+	period := c.DefaultQuery("period", "24h")
+
+	var appIDs []string
+	if appIDsParam != "" {
+		appIDs = splitAppIDs(appIDsParam)
+	}
+	appIDs = filterOwnedAppIDs(userID, appIDs)
+
+	result := serviceProvider().Dashboard().GetUserStats(appIDs, period, time.Now())
+	c.JSON(http.StatusOK, result)
+}
+
+// GetAgentUserStats 获取代理商用户统计
+func GetAgentUserStats(c *gin.Context) {
+	agent, ok := getCurrentAgent(c)
+	if !ok {
+		return
+	}
+
+	appIDsParam := c.Query("app_ids")
+	period := c.DefaultQuery("period", "24h")
+
+	appIDs := filterAgentAppIDs(agent, appIDsParam)
+
+	result := serviceProvider().Dashboard().GetUserStats(appIDs, period, time.Now())
+	c.JSON(http.StatusOK, result)
+}
+
+// GetFinanceStats 获取财务统计
+func GetFinanceStats(c *gin.Context) {
+	userID, err := getUserID(c)
+	if err != nil {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "鉴权失败"})
+		return
+	}
+
+	appIDsParam := c.Query("app_ids")
+	period := c.DefaultQuery("period", "24h")
+
+	var appIDs []string
+	if appIDsParam != "" {
+		appIDs = splitAppIDs(appIDsParam)
+	}
+	appIDs = filterOwnedAppIDs(userID, appIDs)
+
+	result := serviceProvider().Dashboard().GetFinanceStats(appIDs, period, time.Now())
+	c.JSON(http.StatusOK, result)
+}
+
+// GetFinanceTrends 获取财务趋势数据
+func GetFinanceTrends(c *gin.Context) {
+	userID, err := getUserID(c)
+	if err != nil {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "鉴权失败"})
+		return
+	}
+
+	appIDsParam := c.Query("app_ids")
+	period := c.DefaultQuery("period", "24h")
+
+	var appIDs []string
+	if appIDsParam != "" {
+		appIDs = splitAppIDs(appIDsParam)
+	}
+	appIDs = filterOwnedAppIDs(userID, appIDs)
+
+	result := serviceProvider().Dashboard().GetFinanceTrends(appIDs, period, time.Now())
+	c.JSON(http.StatusOK, result)
+}
+
+// filterAgentAppIDs 过滤代理商授权的应用ID
+func filterAgentAppIDs(agent *models.Agent, appIDsParam string) []string {
+	allowedApps, err := getAgentAuthorizedApps(agent)
+	if err != nil {
+		return nil
+	}
+
+	allowedSet := make(map[string]bool, len(allowedApps))
+	for _, app := range allowedApps {
+		allowedSet[app.AppID] = true
+	}
+
+	if appIDsParam == "" {
+		appIDs := make([]string, 0, len(allowedApps))
+		for _, app := range allowedApps {
+			appIDs = append(appIDs, app.AppID)
+		}
+		return appIDs
+	}
+
+	requestedAppIDs := splitAppIDs(appIDsParam)
+	appIDs := make([]string, 0, len(requestedAppIDs))
+	for _, id := range requestedAppIDs {
+		if allowedSet[id] {
+			appIDs = append(appIDs, id)
+		}
+	}
+	return appIDs
+}

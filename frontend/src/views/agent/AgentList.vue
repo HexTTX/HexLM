@@ -1,0 +1,666 @@
+﻿<script setup lang="ts">
+import { ref, computed, onMounted, watch } from 'vue';
+import { useDebounceFn } from '@vueuse/core';
+import { Card, CardContent } from '@/components/ui/card';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import {
+    Users, Plus, Search, Edit, Trash2, MoreHorizontal, TrendingUp,
+    ShoppingCart, Crown, Medal, Award, UserCheck, UserX,
+    Lightbulb, HelpCircle, ChevronLeft, ChevronRight, Phone, Mail, Calendar, Package,
+    Check, RefreshCw, Loader2
+} from 'lucide-vue-next';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { cn } from '@/lib/utils';
+import { dialogInputClass, dialogSelectTriggerClass } from '@/lib/dialogFormStyles';
+import { useToast } from '@/composables/useToast';
+import { useAppStore } from '@/stores/app';
+import { formatMoneyShort, formatDateTime } from '@/utils/formatters';
+import type { Agent, AgentStatus } from '@/types';
+import { agentLevelConfig, agentStatusConfig } from '@/types';
+import ModuleDisabledState from '@/components/ModuleDisabledState.vue';
+import ListLoadingState from '@/components/ListLoadingState.vue';
+import ListEmptyState from '@/components/ListEmptyState.vue';
+import ListErrorState from '@/components/ListErrorState.vue';
+import StaleDataAlert from '@/components/StaleDataAlert.vue';
+import { useModuleGate } from '@/composables/useModuleGate';
+import api from '@/lib/axios';
+import { getErrorMessage } from '@/utils/errors';
+
+const toast = useToast();
+const appStore = useAppStore();
+
+const { moduleDisabled, moduleLoading, checkModuleStatus, goToAppConfig } = useModuleGate({
+    disabledWhen: app => !app.agent_enabled,
+    configTab: 'trial'
+});
+
+// 代理等级图标映射
+const levelIcons = { gold: Crown, silver: Medal, bronze: Award };
+
+// 数据状态
+const agents = ref<Agent[]>([]);
+const loading = ref(false);
+const loadError = ref('');
+const isRefreshing = ref(false);
+
+const searchQuery = ref('');
+type AgentStatusFilter = 'all' | AgentStatus;
+interface AgentListParams {
+    status?: AgentStatus;
+    keyword?: string;
+}
+const statusOptions: Array<{ v: AgentStatusFilter; l: string }> = [
+    { v: 'all', l: '全部' },
+    { v: 'active', l: '正常' },
+    { v: 'pending', l: '待审核' },
+    { v: 'inactive', l: '停用' },
+];
+const statusFilter = ref<AgentStatusFilter>('all');
+
+// 加载代理商列表
+const loadAgents = async (refresh = false) => {
+    if (moduleDisabled.value) {
+        agents.value = [];
+        loadError.value = '';
+        loading.value = false;
+        isRefreshing.value = false;
+        return false;
+    }
+
+    const hadCachedItems = agents.value.length > 0;
+    if (refresh && hadCachedItems) {
+        isRefreshing.value = true;
+    } else {
+        loading.value = true;
+        agents.value = [];
+    }
+    loadError.value = '';
+    try {
+        const params: AgentListParams = {};
+        if (statusFilter.value !== 'all') params.status = statusFilter.value;
+        if (searchQuery.value.trim()) params.keyword = searchQuery.value.trim();
+
+        const res = await api.get('agents', { params });
+        agents.value = res.data.items || [];
+        return true;
+    } catch (err: unknown) {
+        loadError.value = getErrorMessage(err, '加载代理商列表失败，请稍后重试');
+        toast.error(loadError.value);
+        return false;
+    } finally {
+        loading.value = false;
+        isRefreshing.value = false;
+    }
+};
+
+
+const refreshAgents = async () => {
+    const loaded = await loadAgents(true);
+    if (loaded) {
+        toast.success('代理商列表已刷新');
+    }
+};
+
+// 加载应用列表
+onMounted(async () => {
+    await checkModuleStatus();
+    appStore.fetchApps();
+    loadAgents();
+});
+
+// 监听应用切换
+watch(() => appStore.currentAppId, async () => {
+    await checkModuleStatus();
+    loadAgents();
+});
+
+// 监听筛选变化
+const debouncedLoadAgents = useDebounceFn(() => {
+    loadAgents();
+}, 300);
+
+watch([statusFilter, searchQuery], () => {
+    debouncedLoadAgents();
+});
+
+const filteredAgents = computed(() => agents.value);
+
+// 编辑弹窗
+const editDialogOpen = ref(false);
+const detailDialogOpen = ref(false);
+const isNewAgent = ref(false);
+const editingAgent = ref<Partial<Agent> & { password?: string }>({});
+const viewingAgent = ref<Agent | null>(null);
+const saving = ref(false);
+
+const openEditDialog = (agent?: Agent) => {
+    if (agent) {
+        editingAgent.value = { ...agent, password: '', authorized_apps: [...(agent.authorized_apps || [])] };
+        isNewAgent.value = false;
+    } else {
+        editingAgent.value = {
+            name: '',
+            contact: '',
+            phone: '',
+            email: '',
+            username: '',
+            password: '',
+            level: 'bronze',
+            status: 'active',
+            commission_rate: 3,
+            balance: 0,
+            authorized_apps: []
+        };
+        isNewAgent.value = true;
+    }
+    editDialogOpen.value = true;
+};
+
+// 切换应用授权
+const toggleAppAuth = (appId: string, checked: boolean | 'indeterminate') => {
+    if (!editingAgent.value.authorized_apps) {
+        editingAgent.value.authorized_apps = [];
+    }
+
+    if (checked === true) {
+        if (!editingAgent.value.authorized_apps.includes(appId)) {
+            editingAgent.value.authorized_apps.push(appId);
+        }
+    } else {
+        const index = editingAgent.value.authorized_apps.indexOf(appId);
+        if (index > -1) {
+            editingAgent.value.authorized_apps.splice(index, 1);
+        }
+    }
+};
+
+// 获取应用名称
+const getAppName = (appId: string) => {
+    return appStore.apps.find(app => app.app_id === appId)?.name || `应用${appId}`;
+};
+
+const viewDetail = (agent: Agent) => {
+    viewingAgent.value = agent;
+    detailDialogOpen.value = true;
+};
+
+const saveAgent = async () => {
+    if (!editingAgent.value.name) {
+        toast.warning('请输入代理商名称');
+        return;
+    }
+    if (!editingAgent.value.username?.trim()) {
+        toast.warning('请输入代理登录账号');
+        return;
+    }
+    if (isNewAgent.value && !editingAgent.value.password?.trim()) {
+        toast.warning('请输入代理登录密码');
+        return;
+    }
+
+    const payload = {
+        ...editingAgent.value,
+        name: editingAgent.value.name?.trim(),
+        contact: editingAgent.value.contact?.trim() || '',
+        phone: editingAgent.value.phone?.trim() || '',
+        email: editingAgent.value.email?.trim() || '',
+        username: editingAgent.value.username?.trim(),
+        password: editingAgent.value.password || '',
+        authorized_apps: [...(editingAgent.value.authorized_apps || [])],
+    };
+
+    saving.value = true;
+    try {
+        if (isNewAgent.value) {
+            await api.post('agents', payload);
+            toast.success('代理商已创建');
+        } else {
+            await api.put(`/agents/${editingAgent.value.id}`, payload);
+            toast.success('代理商已更新');
+        }
+        editDialogOpen.value = false;
+        loadAgents();
+    } catch (err: unknown) {
+        toast.error(getErrorMessage(err, '保存失败'));
+    } finally {
+        saving.value = false;
+    }
+};
+
+const toggleStatus = async (agent: Agent) => {
+    const newStatus = agent.status === 'pending' ? 'active' : (agent.status === 'active' ? 'inactive' : 'active');
+    try {
+        await api.put(`/agents/${agent.id}/status`, { status: newStatus });
+        agent.status = newStatus;
+        newStatus === 'active' ? toast.enabled('代理商已启用') : toast.disabled('代理商已停用');
+    } catch (err: unknown) {
+        toast.error(getErrorMessage(err, '操作失败'));
+    }
+};
+
+const deleteAgent = async (agent: Agent) => {
+    try {
+        await api.delete(`/agents/${agent.id}`);
+        toast.deleted('代理商已删除');
+        loadAgents();
+    } catch (err: unknown) {
+        toast.error(getErrorMessage(err, '删除失败'));
+    }
+};
+
+// 帮助
+const infoDialog = ref<{ open: boolean; title: string; content: string[]; paged: boolean; currentIndex: number }>({
+    open: false, title: '', content: [], paged: false, currentIndex: 0
+});
+
+const showHelp = () => {
+    infoDialog.value = {
+        open: true,
+        title: '代理商管理说明',
+        content: [
+            '【代理等级】\n• 金牌: 7折拿货，15%佣金\n• 银牌: 8折拿货，10%佣金\n• 铜牌: 9折拿货，5%佣金',
+            '【审核流程】\n新代理商注册后需要审核，审核通过后方可进行提卡操作。',
+            '【佣金结算】\n佣金自动累积到余额，代理商可申请提现，T+1到账。',
+            '【注意事项】\n• 停用代理商将无法登录和提卡\n• 删除代理商前请确保余额已清零'
+        ],
+        paged: true,
+        currentIndex: 0
+    };
+};
+</script>
+
+<template>
+    <ModuleDisabledState
+        v-if="moduleLoading || moduleDisabled"
+        :loading="moduleLoading"
+        :disabled="moduleDisabled"
+        title="代理商系统已禁用"
+        description="当前应用的代理商系统未启用。如需使用代理商管理功能，请前往应用配置中开启「代理商系统」选项。"
+        @configure="goToAppConfig"
+    />
+
+    <!-- 正常内容 -->
+    <div v-else class="flex-1 overflow-y-auto p-4 space-y-4 animate-in fade-in duration-300">
+
+        <!-- Teleport 按钮和帮助到 Tabs 右侧 -->
+        <Teleport to="#page-header-actions">
+            <div class="flex items-center gap-2">
+                <Button size="sm" variant="outline" class="h-8 text-xs" @click="refreshAgents" :disabled="isRefreshing">
+                    <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': isRefreshing }" /> 刷新
+                </Button>
+                <Button v-if="filteredAgents.length > 0" size="sm" class="h-8 text-xs" @click="openEditDialog()">
+                    <Plus class="w-3.5 h-3.5 mr-1.5" /> 添加代理
+                </Button>
+                <Lightbulb @click="showHelp" class="w-4 h-4 text-amber-400/60 hover:text-amber-400 cursor-pointer transition-colors" />
+            </div>
+        </Teleport>
+
+        <!-- 搜索和筛选 -->
+        <div class="flex items-center space-x-3" :class="{ 'opacity-50 pointer-events-none': !appStore.currentAppId }">
+            <div class="relative flex-1">
+                <Search class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+                <Input id="agent-search" aria-label="搜索代理商" v-model="searchQuery" placeholder="搜索代理商名称或联系人..." class="h-9 pl-9" :disabled="!appStore.currentAppId" />
+            </div>
+            <div class="flex items-center space-x-1 border rounded-lg p-1">
+                <button v-for="opt in statusOptions"
+                    :key="opt.v" @click="statusFilter = opt.v"
+                    :class="cn('px-3 py-1 text-xs font-medium rounded transition-colors', statusFilter === opt.v ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')">
+                    {{ opt.l }}
+                </button>
+            </div>
+        </div>
+
+        <!-- 加载状态 -->
+        <ListLoadingState v-if="loading" />
+
+        <ListErrorState
+            v-else-if="loadError && filteredAgents.length === 0"
+            title="代理商列表暂时不可用"
+            :message="loadError"
+            @retry="loadAgents"
+        />
+
+        <!-- 代理列表 -->
+        <div v-else-if="filteredAgents.length > 0" class="space-y-4">
+            <StaleDataAlert
+                v-if="loadError"
+                title="当前显示的是上次成功加载的代理商列表"
+                :message="loadError"
+                @retry="refreshAgents"
+            />
+
+            <div class="grid md:grid-cols-2 lg:grid-cols-3 gap-4">
+            <Card v-for="agent in filteredAgents" :key="agent.id"
+                :class="cn('shadow-none border-muted hover:border-primary/30 hover:shadow-md hover:shadow-primary/5 hover:scale-[1.01] transition-all duration-200 cursor-pointer', agent.status === 'inactive' && 'opacity-60')"
+                @click="viewDetail(agent)">
+                <CardContent class="p-4">
+                    <div class="flex items-start justify-between mb-3">
+                        <div class="flex items-center space-x-3">
+                            <div :class="cn('p-2.5 rounded-xl', agentLevelConfig[agent.level]?.bg || 'bg-muted')">
+                                <component :is="levelIcons[agent.level] || Award" :class="cn('w-5 h-5', agentLevelConfig[agent.level]?.color || 'text-muted-foreground')" />
+                            </div>
+                            <div>
+                                <div class="flex items-center space-x-2">
+                                    <h3 class="font-bold">{{ agent.name }}</h3>
+                                    <Badge :class="cn('text-[10px] h-4', agentStatusConfig[agent.status]?.bg, agentStatusConfig[agent.status]?.color)">
+                                        {{ agentStatusConfig[agent.status]?.label || agent.status }}
+                                    </Badge>
+                                </div>
+                                <p class="text-xs text-muted-foreground">{{ agent.contact }} · {{ agent.phone }}</p>
+                            </div>
+                        </div>
+                        <DropdownMenu>
+                            <DropdownMenuTrigger as-child @click.stop>
+                                <Button variant="ghost" size="icon" tooltip="更多操作" class="h-8 w-8">
+                                    <MoreHorizontal class="w-4 h-4" />
+                                </Button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end">
+                                <DropdownMenuItem @click.stop="openEditDialog(agent)">
+                                    <Edit class="w-4 h-4 mr-2" /> 编辑
+                                </DropdownMenuItem>
+                                <DropdownMenuItem @click.stop="toggleStatus(agent)">
+                                    <component :is="agent.status === 'active' ? UserX : UserCheck" class="w-4 h-4 mr-2" />
+                                    {{ agent.status === 'pending' ? '审核通过' : agent.status === 'active' ? '停用' : '启用' }}
+                                </DropdownMenuItem>
+                                <DropdownMenuItem @click.stop="deleteAgent(agent)" class="text-destructive">
+                                    <Trash2 class="w-4 h-4 mr-2" /> 删除
+                                </DropdownMenuItem>
+                            </DropdownMenuContent>
+                        </DropdownMenu>
+                    </div>
+
+                    <div class="mb-3 grid grid-cols-3 gap-2 rounded-lg border border-border/50 bg-background/70 p-3">
+                        <div class="text-center">
+                            <p class="text-sm font-bold">{{ agent.discount_rate }}%</p>
+                            <p class="text-[10px] text-muted-foreground">拿货折扣</p>
+                        </div>
+                        <div class="text-center">
+                            <p class="text-sm font-bold">{{ agent.commission_rate }}%</p>
+                            <p class="text-[10px] text-muted-foreground">佣金比例</p>
+                        </div>
+                        <div class="text-center">
+                            <p class="text-sm font-bold text-amber-600">{{ formatMoneyShort(agent.balance || 0) }}</p>
+                            <p class="text-[10px] text-muted-foreground">账户余额</p>
+                        </div>
+                    </div>
+
+                    <div class="flex items-center justify-between text-xs text-muted-foreground">
+                        <span class="flex items-center">
+                            <ShoppingCart class="w-3 h-3 mr-1" /> {{ agent.total_orders || 0 }} 单
+                        </span>
+                        <span class="flex items-center">
+                            <Package class="w-3 h-3 mr-1" /> {{ agent.authorized_apps?.length || 0 }} 应用
+                        </span>
+                        <span class="flex items-center">
+                            <TrendingUp class="w-3 h-3 mr-1" /> {{ formatMoneyShort(agent.total_sales || 0) }}
+                        </span>
+                    </div>
+                </CardContent>
+            </Card>
+            </div>
+        </div>
+
+        <!-- 空状态 -->
+        <ListEmptyState v-else :icon="Users" message="代理商是管理级，无需创建应用" compact>
+            <Button @click="openEditDialog()">
+                <Plus class="w-4 h-4 mr-2" /> 添加代理
+            </Button>
+        </ListEmptyState>
+    </div>
+
+    <!-- 编辑代理商弹窗 -->
+    <Dialog :open="editDialogOpen" @update:open="v => editDialogOpen = v">
+        <DialogContent class="max-w-[620px]">
+            <DialogHeader>
+                <DialogTitle class="flex items-center">
+                    <Users class="w-5 h-5 mr-2 text-primary" />
+                    {{ isNewAgent ? '添加代理商' : '编辑代理商' }}
+                </DialogTitle>
+                <DialogDescription>配置代理商基本信息、等级和授权应用</DialogDescription>
+            </DialogHeader>
+            <div class="max-h-[72vh] space-y-3 overflow-y-auto pr-1">
+                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
+                    <div class="grid gap-2 sm:grid-cols-2">
+                        <div class="space-y-1.5">
+                            <Label class="block text-xs font-bold opacity-70 uppercase">代理名称</Label>
+                            <Input v-model="editingAgent.name" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" placeholder="代理商名称" />
+                        </div>
+                        <div class="space-y-1.5">
+                            <Label class="block text-xs font-bold opacity-70 uppercase">联系人</Label>
+                            <Input v-model="editingAgent.contact" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" placeholder="联系人姓名" />
+                        </div>
+                        <div class="space-y-1.5">
+                            <Label class="block text-xs font-bold opacity-70 uppercase">联系电话</Label>
+                            <Input v-model="editingAgent.phone" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" placeholder="手机号码" />
+                        </div>
+                        <div class="space-y-1.5">
+                            <Label class="block text-xs font-bold opacity-70 uppercase">邮箱</Label>
+                            <Input v-model="editingAgent.email" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" placeholder="电子邮箱" />
+                        </div>
+                    </div>
+                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary">
+                        基础信息
+                    </span>
+                </div>
+
+                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
+                    <div class="space-y-3">
+                        <div class="grid gap-2 sm:grid-cols-2">
+                            <div class="space-y-1.5">
+                                <Label class="block text-xs font-bold opacity-70 uppercase">登录账号</Label>
+                                <Input v-model="editingAgent.username" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" placeholder="代理登录账号" />
+                                <p class="text-[11px] text-muted-foreground">必须全局唯一，不能与管理员账号重名</p>
+                            </div>
+                            <div class="space-y-1.5">
+                                <Label class="block text-xs font-bold opacity-70 uppercase">登录密码</Label>
+                                <Input v-model="editingAgent.password" type="password" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" :placeholder="isNewAgent ? '请输入登录密码' : '留空则不修改'" />
+                                <p class="text-[11px] text-muted-foreground">新建后默认可登录，如需审核可改成待审核</p>
+                            </div>
+                        </div>
+                        <div class="grid gap-2 sm:grid-cols-3">
+                            <div class="space-y-1.5">
+                                <Label class="block text-xs font-bold opacity-70 uppercase">代理等级</Label>
+                                <Select v-model="editingAgent.level">
+                                    <SelectTrigger :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]"><SelectValue /></SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem value="gold">金牌代理</SelectItem>
+                                        <SelectItem value="silver">银牌代理</SelectItem>
+                                        <SelectItem value="bronze">铜牌代理</SelectItem>
+                                    </SelectContent>
+                                </Select>
+                            </div>
+                            <div class="space-y-1.5">
+                                <Label class="block text-xs font-bold opacity-70 uppercase">账号状态</Label>
+                                <Select v-model="editingAgent.status">
+                                    <SelectTrigger :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]"><SelectValue /></SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem value="active">正常</SelectItem>
+                                        <SelectItem value="pending">待审核</SelectItem>
+                                        <SelectItem value="inactive">停用</SelectItem>
+                                    </SelectContent>
+                                </Select>
+                            </div>
+                            <div class="space-y-1.5">
+                                <Label class="block text-xs font-bold opacity-70 uppercase">佣金比例(%)</Label>
+                                <Input type="number" v-model.number="editingAgent.commission_rate" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
+                            </div>
+                        </div>
+                    </div>
+                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-cyan-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-cyan-600 dark:text-cyan-400">
+                        账户设置
+                    </span>
+                </div>
+
+                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-9">
+                    <div class="mb-3 flex items-center justify-between gap-2">
+                        <Label class="flex items-center text-xs font-bold opacity-70 uppercase">
+                            <Package class="mr-1.5 h-3.5 w-3.5" /> 授权应用
+                        </Label>
+                        <span class="text-[11px] text-muted-foreground">{{ editingAgent.authorized_apps?.length || 0 }} 个已选择</span>
+                    </div>
+                    <div class="grid max-h-[168px] gap-2 overflow-y-auto sm:grid-cols-2">
+                        <div v-if="appStore.apps.length === 0" class="rounded-md border border-dashed border-border/60 px-3 py-3 text-center text-xs text-muted-foreground">
+                            暂无应用
+                        </div>
+                        <button
+                            v-for="app in appStore.apps"
+                            :key="app.app_id"
+                            type="button"
+                            class="flex items-center gap-2 rounded-md border px-3 py-2 text-left transition-colors"
+                            :class="editingAgent.authorized_apps?.includes(app.app_id)
+                                ? 'border-primary/40 bg-primary/10 text-foreground'
+                                : 'border-border/50 bg-background/70 hover:border-primary/30 hover:bg-background/90'"
+                            @click.stop.prevent="toggleAppAuth(app.app_id, !editingAgent.authorized_apps?.includes(app.app_id))"
+                        >
+                            <div
+                                class="grid h-4 w-4 shrink-0 place-content-center rounded-sm border transition-colors"
+                                :class="editingAgent.authorized_apps?.includes(app.app_id)
+                                    ? 'border-primary bg-primary text-primary-foreground'
+                                    : 'border-border/70 bg-background'"
+                            >
+                                <Check v-if="editingAgent.authorized_apps?.includes(app.app_id)" class="h-3 w-3" />
+                            </div>
+                            <span class="min-w-0 truncate text-sm">{{ app.name }}</span>
+                        </button>
+                    </div>
+                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-amber-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-amber-600 dark:text-amber-400">
+                        授权应用
+                    </span>
+                </div>
+            </div>
+            <DialogFooter>
+                <Button variant="outline" @click="editDialogOpen = false">取消</Button>
+                <Button @click="saveAgent" :disabled="saving">
+                    <Loader2 v-if="saving" class="w-4 h-4 mr-2 animate-spin" />
+                    保存
+                </Button>
+            </DialogFooter>
+        </DialogContent>
+    </Dialog>
+
+    <!-- 详情弹窗 -->
+    <Dialog :open="detailDialogOpen" @update:open="v => detailDialogOpen = v">
+        <DialogContent class="max-w-[620px]" v-if="viewingAgent">
+            <DialogHeader>
+                <DialogTitle class="flex items-center">
+                    <component :is="levelIcons[viewingAgent.level] || Award" :class="cn('w-5 h-5 mr-2', agentLevelConfig[viewingAgent.level]?.color)" />
+                    {{ viewingAgent.name }}
+                    <Badge :class="cn('ml-2 text-[10px]', agentLevelConfig[viewingAgent.level]?.bg, agentLevelConfig[viewingAgent.level]?.color)">
+                        {{ agentLevelConfig[viewingAgent.level]?.label || viewingAgent.level }}代理
+                    </Badge>
+                </DialogTitle>
+                <DialogDescription class="sr-only">查看代理商详细信息和经营数据</DialogDescription>
+            </DialogHeader>
+            <div class="space-y-4">
+                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
+                    <div class="grid grid-cols-2 gap-4">
+                        <div class="flex items-center space-x-2 text-sm">
+                            <Phone class="w-4 h-4 text-muted-foreground" />
+                            <span>{{ viewingAgent.phone || '-' }}</span>
+                        </div>
+                        <div class="flex items-center space-x-2 text-sm">
+                            <Mail class="w-4 h-4 text-muted-foreground" />
+                            <span>{{ viewingAgent.email || '-' }}</span>
+                        </div>
+                    </div>
+                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary">
+                        联系信息
+                    </span>
+                </div>
+                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
+                    <div class="grid grid-cols-4 gap-3">
+                        <div class="rounded-lg border border-border/50 bg-background/70 p-3 text-center">
+                            <p class="text-xl font-bold">{{ viewingAgent.discount_rate }}%</p>
+                            <p class="text-[10px] text-muted-foreground">拿货折扣</p>
+                        </div>
+                        <div class="rounded-lg border border-border/50 bg-background/70 p-3 text-center">
+                            <p class="text-xl font-bold">{{ viewingAgent.commission_rate }}%</p>
+                            <p class="text-[10px] text-muted-foreground">佣金比例</p>
+                        </div>
+                        <div class="rounded-lg border border-amber-500/20 bg-amber-500/10 p-3 text-center">
+                            <p class="text-xl font-bold text-amber-600">{{ formatMoneyShort(viewingAgent.balance || 0) }}</p>
+                            <p class="text-[10px] text-muted-foreground">账户余额</p>
+                        </div>
+                        <div class="rounded-lg border border-green-500/20 bg-green-500/10 p-3 text-center">
+                            <p class="text-xl font-bold text-green-600">{{ viewingAgent.total_orders || 0 }}</p>
+                            <p class="text-[10px] text-muted-foreground">订单数</p>
+                        </div>
+                    </div>
+                    <div class="mt-3 rounded-lg border border-blue-500/20 bg-blue-500/10 p-4">
+                        <div class="flex items-center justify-between">
+                            <span class="text-sm text-muted-foreground">累计销售额</span>
+                            <span class="text-2xl font-bold text-blue-600">{{ formatMoneyShort(viewingAgent.total_sales || 0) }}</span>
+                        </div>
+                    </div>
+                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-cyan-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-cyan-600 dark:text-cyan-400">
+                        经营指标
+                    </span>
+                </div>
+                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 space-y-2">
+                    <div class="flex flex-wrap gap-2">
+                        <Badge v-if="!viewingAgent.authorized_apps?.length" variant="outline" class="text-xs text-muted-foreground">
+                            暂无授权应用
+                        </Badge>
+                        <Badge v-for="appId in viewingAgent.authorized_apps" :key="appId" variant="secondary" class="text-xs">
+                            {{ getAppName(appId) }}
+                        </Badge>
+                    </div>
+                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-amber-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-amber-600 dark:text-amber-400">
+                        授权应用
+                    </span>
+                </div>
+                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 flex items-center justify-between text-xs text-muted-foreground">
+                    <span class="flex items-center"><Calendar class="w-3 h-3 mr-1" /> 入驻: {{ formatDateTime(viewingAgent.created_at) }}</span>
+                    <span>最后活跃: {{ viewingAgent.last_active_at ? formatDateTime(viewingAgent.last_active_at) : '-' }}</span>
+                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary">
+                        时间信息
+                    </span>
+                </div>
+            </div>
+            <DialogFooter>
+                <Button variant="outline" @click="detailDialogOpen = false">关闭</Button>
+            </DialogFooter>
+        </DialogContent>
+    </Dialog>
+
+    <!-- 帮助弹窗 -->
+    <Dialog :open="infoDialog.open" @update:open="v => infoDialog.open = v">
+        <DialogContent class="max-w-[620px]">
+            <DialogHeader>
+                <DialogTitle class="flex items-center">
+                    <HelpCircle class="w-5 h-5 mr-2 text-primary" />
+                    {{ infoDialog.title }}
+                    <span v-if="infoDialog.paged" class="ml-2 text-xs text-muted-foreground font-normal">
+                        ({{ infoDialog.currentIndex + 1 }}/{{ infoDialog.content.length }})
+                    </span>
+                </DialogTitle>
+                <DialogDescription class="sr-only">查看代理商管理功能说明</DialogDescription>
+            </DialogHeader>
+            <div class="space-y-4 text-sm text-muted-foreground">
+                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-9">
+                    <p class="min-h-[80px] whitespace-pre-line leading-relaxed">
+                        {{ infoDialog.content[infoDialog.currentIndex] }}
+                    </p>
+                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary">
+                        功能说明
+                    </span>
+                </div>
+                <div v-if="infoDialog.paged && infoDialog.content.length > 1" class="flex items-center justify-between border-t pt-4">
+                    <Button v-if="infoDialog.currentIndex > 0" variant="ghost" size="sm" @click="infoDialog.currentIndex--" class="h-8 text-xs">
+                        <ChevronLeft class="w-4 h-4 mr-1" /> 上一条
+                    </Button>
+                    <div v-else></div>
+                    <Button v-if="infoDialog.currentIndex < infoDialog.content.length - 1" variant="ghost" size="sm" @click="infoDialog.currentIndex++" class="h-8 text-xs">
+                        下一条 <ChevronRight class="w-4 h-4 ml-1" />
+                    </Button>
+                </div>
+            </div>
+        </DialogContent>
+    </Dialog>
+</template>

@@ -1,0 +1,402 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import { ref } from 'vue'
+import AgentAudit from './AgentAudit.vue'
+import api from '@/lib/axios'
+import { useAppStore } from '@/stores/app'
+import type { AgentAuditRecord } from '@/types'
+
+const toast = {
+  success: vi.fn(),
+  error: vi.fn(),
+  warning: vi.fn()
+}
+
+const moduleDisabled = ref(false)
+const moduleLoading = ref(false)
+const checkModuleStatus = vi.fn()
+const goToAppConfig = vi.fn()
+
+vi.mock('@/lib/axios', () => ({
+  default: {
+    get: vi.fn()
+  }
+}))
+
+vi.mock('@/composables/useToast', () => ({
+  useToast: () => toast
+}))
+
+vi.mock('@/composables/useModuleGate', () => ({
+  useModuleGate: () => ({
+    moduleDisabled,
+    moduleLoading,
+    checkModuleStatus,
+    goToAppConfig
+  })
+}))
+
+vi.mock('@vueuse/core', async importOriginal => {
+  const actual = await importOriginal<typeof import('@vueuse/core')>()
+  return {
+    ...actual,
+    useDebounceFn: (fn: () => void) => fn
+  }
+})
+
+vi.mock('@/components/ui/dialog', () => ({
+  Dialog: { props: ['open'], template: '<div v-if="open"><slot /></div>' },
+  DialogContent: { template: '<div><slot /></div>' },
+  DialogDescription: { template: '<div><slot /></div>' },
+  DialogHeader: { template: '<div><slot /></div>' },
+  DialogTitle: { template: '<div><slot /></div>' },
+  DialogFooter: { template: '<div><slot /></div>' }
+}))
+
+const mockedApiGet = vi.mocked(api.get)
+let createObjectURL: ReturnType<typeof vi.fn>
+let revokeObjectURL: ReturnType<typeof vi.fn>
+let clickSpy: ReturnType<typeof vi.spyOn>
+
+const records: AgentAuditRecord[] = [
+  {
+    record_id: 'record-1',
+    card_code: 'CARD-USED-001',
+    app_id: 'app-1',
+    agent_id: 'agent-1',
+    agent_name: 'Gold Agent',
+    product_name: '月度会员',
+    supply_order: 'SUP-20260517-0001',
+    fetch_time: '2026-05-17 10:05:00',
+    use_time: '2026-05-17 10:20:00',
+    use_user: 'alice',
+    status: 'used'
+  },
+  {
+    record_id: 'record-2',
+    card_code: 'CARD-UNUSED-002',
+    app_id: 'app-1',
+    agent_id: 'agent-2',
+    agent_name: 'Silver Agent',
+    product_name: '季度会员',
+    supply_order: 'SUP-20260517-0002',
+    fetch_time: '2026-05-17 11:05:00',
+    use_time: null,
+    use_user: null,
+    status: 'unused'
+  }
+]
+
+
+async function mountAgentAudit() {
+  const wrapper = mount(AgentAudit, {
+    attachTo: document.body
+  })
+  await flushPromises()
+  return wrapper
+}
+
+function setupAppStore(currentAppId: string | null = 'app-1') {
+  const appStore = useAppStore()
+  appStore.apps = [
+    { app_id: 'app-1', name: 'Main App', status: 'active' }
+  ]
+  appStore.setCurrentApp(currentAppId)
+}
+
+function mockAuditResponses(items = records) {
+  mockedApiGet.mockImplementation((url: string) => {
+    if (url === 'agents/audit') {
+      return Promise.resolve({ data: { items } })
+    }
+    if (url === 'agents/audit/export') {
+      return Promise.resolve({
+        data: {
+          count: items.length,
+          records: items.map(item => ({
+            card_code: item.card_code,
+            agent_name: item.agent_name,
+            product_name: item.product_name,
+            fetch_time: item.fetch_time,
+            status: item.status,
+            use_user: item.use_user || ''
+          }))
+        }
+      })
+    }
+    return Promise.resolve({ data: {} })
+  })
+}
+
+function searchInput(wrapper: ReturnType<typeof mount>) {
+  return wrapper.get<HTMLInputElement>('#audit-search')
+}
+
+function buttonByText(wrapper: ReturnType<typeof mount>, text: string) {
+  const button = wrapper.findAll('button').find(item => item.text().includes(text))
+  if (!button) throw new Error(`Button not found: ${text}`)
+  return button
+}
+
+function teleportedButtonByText(text: string) {
+  const buttons = Array.from(document.body.querySelectorAll('button'))
+  const button = buttons.find(item => item.textContent?.trim() === text)
+  if (!button) throw new Error(`Teleported button not found: ${text}`)
+  return button
+}
+
+function headerButtonByText(text: string) {
+  const button = Array.from(document.querySelectorAll<HTMLButtonElement>('#page-header-actions button'))
+    .find(item => item.textContent?.includes(text))
+  if (!button) throw new Error(`Header button not found: ${text}`)
+  return button
+}
+
+describe('AgentAudit', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    localStorage.clear()
+    document.body.innerHTML = '<div id="page-header-actions"></div>'
+    moduleDisabled.value = false
+    moduleLoading.value = false
+    vi.clearAllMocks()
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    createObjectURL = vi.fn(() => 'blob:audit')
+    revokeObjectURL = vi.fn()
+    Object.defineProperty(URL, 'createObjectURL', { value: createObjectURL, writable: true })
+    Object.defineProperty(URL, 'revokeObjectURL', { value: revokeObjectURL, writable: true })
+    clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined)
+    mockAuditResponses()
+  })
+
+  afterEach(() => {
+    document.body.innerHTML = ''
+    vi.restoreAllMocks()
+  })
+
+  it('shows module disabled state and skips audit requests', async () => {
+    setupAppStore()
+    moduleDisabled.value = true
+    const wrapper = await mountAgentAudit()
+
+    expect(checkModuleStatus).toHaveBeenCalled()
+    expect(mockedApiGet).not.toHaveBeenCalledWith('agents/audit', expect.anything())
+    expect(wrapper.text()).toContain('代理商系统已禁用')
+    expect(wrapper.text()).toContain('当前应用的代理商系统未启用')
+  })
+
+  it('shows empty state and skips requests when no app is selected', async () => {
+    setupAppStore(null)
+    const wrapper = await mountAgentAudit()
+
+    expect(mockedApiGet).not.toHaveBeenCalledWith('agents/audit', expect.anything())
+    expect(wrapper.text()).toContain('暂无提卡审计，请先创建应用')
+  })
+
+  it('loads audit records when module is enabled', async () => {
+    setupAppStore()
+    const wrapper = await mountAgentAudit()
+
+    expect(mockedApiGet).toHaveBeenCalledWith('agents/audit', { params: { app_id: 'app-1' } })
+    expect(wrapper.text()).toContain('CARD-USED-001')
+    expect(wrapper.text()).toContain('Gold Agent')
+  })
+
+  it('reloads audit records with keyword and status filters', async () => {
+    setupAppStore()
+    const wrapper = await mountAgentAudit()
+    mockedApiGet.mockClear()
+
+    await searchInput(wrapper).setValue('CARD')
+    await flushPromises()
+
+    expect(mockedApiGet).toHaveBeenLastCalledWith('agents/audit', {
+      params: {
+        app_id: 'app-1',
+        keyword: 'CARD'
+      }
+    })
+
+    await buttonByText(wrapper, '已过期').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiGet).toHaveBeenLastCalledWith('agents/audit', {
+      params: {
+        app_id: 'app-1',
+        status: 'expired',
+        keyword: 'CARD'
+      }
+    })
+  })
+
+  it('renders audit record business fields', async () => {
+    setupAppStore()
+    const wrapper = await mountAgentAudit()
+
+    expect(wrapper.text()).toContain('CARD-USED-001')
+    expect(wrapper.text()).toContain('Gold Agent')
+    expect(wrapper.text()).toContain('月度会员')
+    expect(wrapper.text()).toContain('2026-05-17 10:05:00')
+    expect(wrapper.text()).toContain('alice')
+    expect(wrapper.text()).toContain('2026-05-17 10:20:00')
+    expect(wrapper.text()).toContain('已使用')
+    expect(wrapper.text()).toContain('CARD-UNUSED-002')
+    expect(wrapper.text()).toContain('未使用')
+  })
+
+  it('shows empty state when audit list is empty', async () => {
+    setupAppStore()
+    mockAuditResponses([])
+    const wrapper = await mountAgentAudit()
+
+    expect(wrapper.text()).toContain('暂无提卡审计记录')
+    expect(wrapper.text()).toContain('当前筛选条件下没有提卡审计记录')
+  })
+
+  it('shows error state and toast when audit list fails', async () => {
+    setupAppStore()
+    mockedApiGet.mockImplementation((url: string) => {
+      if (url === 'agents/audit') {
+        return Promise.reject({ response: { data: { message: '审计失败' } } })
+      }
+      return Promise.resolve({ data: {} })
+    })
+    const wrapper = await mountAgentAudit()
+
+    expect(wrapper.text()).toContain('提卡审计加载失败')
+    expect(wrapper.text()).toContain('审计失败')
+    expect(toast.error).toHaveBeenCalledWith('审计失败')
+  })
+
+  it('exports audit records from header action', async () => {
+    setupAppStore()
+    await mountAgentAudit()
+    mockedApiGet.mockClear()
+
+    teleportedButtonByText('导出').click()
+    await flushPromises()
+
+    expect(mockedApiGet).toHaveBeenCalledWith('agents/audit/export', {
+      params: { app_id: 'app-1' }
+    })
+    expect(createObjectURL).toHaveBeenCalledWith(expect.any(Blob))
+    expect(clickSpy).toHaveBeenCalled()
+    expect(revokeObjectURL).toHaveBeenCalledWith('blob:audit')
+    expect(toast.success).toHaveBeenCalledWith('已导出 2 条提卡审计记录')
+  })
+
+  it('exports audit records with status filter', async () => {
+    setupAppStore()
+    const wrapper = await mountAgentAudit()
+
+    await buttonByText(wrapper, '已使用').trigger('click')
+    await flushPromises()
+    mockedApiGet.mockClear()
+
+    teleportedButtonByText('导出').click()
+    await flushPromises()
+
+    expect(mockedApiGet).toHaveBeenCalledWith('agents/audit/export', {
+      params: {
+        app_id: 'app-1',
+        status: 'used'
+      }
+    })
+  })
+
+  it('shows export error when audit export fails', async () => {
+    setupAppStore()
+    await mountAgentAudit()
+    mockedApiGet.mockImplementation((url: string) => {
+      if (url === 'agents/audit/export') {
+        return Promise.reject({ response: { data: { message: '导出审计失败' } } })
+      }
+      if (url === 'agents/audit') {
+        return Promise.resolve({ data: { items: records } })
+      }
+      return Promise.resolve({ data: {} })
+    })
+
+    teleportedButtonByText('导出').click()
+    await flushPromises()
+
+    expect(toast.error).toHaveBeenCalledWith('导出审计失败')
+    expect(createObjectURL).not.toHaveBeenCalled()
+  })
+
+  it('disables export action when audit list is empty', async () => {
+    setupAppStore()
+    mockAuditResponses([])
+    await mountAgentAudit()
+
+    const exportButton = teleportedButtonByText('导出')
+    expect(exportButton.disabled).toBe(true)
+    exportButton.click()
+    await flushPromises()
+
+    expect(mockedApiGet).not.toHaveBeenCalledWith('agents/audit/export', expect.anything())
+  })
+
+  it('opens audit detail dialog from row action', async () => {
+    setupAppStore()
+    const wrapper = await mountAgentAudit()
+
+    const iconButtons = wrapper.findAll('button').filter(item => item.text().trim() === '')
+    expect(iconButtons.length).toBeGreaterThan(0)
+    await iconButtons[0]!.trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('卡密详情')
+    expect(wrapper.text()).toContain('卡密信息')
+    expect(wrapper.text()).toContain('提取记录')
+    expect(wrapper.text()).toContain('使用信息')
+    expect(wrapper.text()).toContain('SUP-20260517-0001')
+    expect(wrapper.text()).toContain('CARD-USED-001')
+    expect(wrapper.text()).toContain('alice')
+  })
+
+  it('refreshes audit records successfully', async () => {
+    setupAppStore()
+    await mountAgentAudit()
+    mockedApiGet.mockClear()
+
+    headerButtonByText('刷新').click()
+    await flushPromises()
+
+    expect(mockedApiGet).toHaveBeenCalledWith('agents/audit', { params: { app_id: 'app-1' } })
+    expect(toast.success).toHaveBeenCalledWith('提卡审计已刷新')
+  })
+
+  it('keeps cached audit records and shows stale alert when refresh fails', async () => {
+    setupAppStore()
+    const wrapper = await mountAgentAudit()
+    mockedApiGet.mockImplementation((url: string) => {
+      if (url === 'agents/audit') {
+        return Promise.reject({ response: { data: { message: '刷新审计失败' } } })
+      }
+      return Promise.resolve({ data: {} })
+    })
+
+    headerButtonByText('刷新').click()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('当前显示的是上次成功加载的提卡审计')
+    expect(wrapper.text()).toContain('CARD-USED-001')
+    expect(toast.error).toHaveBeenCalledWith('刷新审计失败')
+  })
+
+  it('reloads module status and audit records when current app changes', async () => {
+    setupAppStore()
+    await mountAgentAudit()
+    mockedApiGet.mockClear()
+    checkModuleStatus.mockClear()
+
+    const appStore = useAppStore()
+    appStore.setCurrentApp('app-2')
+    await flushPromises()
+
+    expect(checkModuleStatus).toHaveBeenCalled()
+    expect(mockedApiGet).toHaveBeenCalledWith('agents/audit', { params: { app_id: 'app-2' } })
+  })
+})

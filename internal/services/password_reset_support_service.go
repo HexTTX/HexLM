@@ -1,0 +1,268 @@
+package services
+
+import (
+	"time"
+
+	"hexmlm/database/models"
+
+	"gorm.io/gorm"
+)
+
+// PasswordResetSupportService 管理客户端密码重置辅助数据访问。
+type PasswordResetSupportService struct {
+	db *gorm.DB
+}
+
+// NewPasswordResetSupportService 创建密码重置辅助服务实例。允许注入 DB，便于测试；无参时使用默认 DB。
+func NewPasswordResetSupportService(db ...*gorm.DB) *PasswordResetSupportService {
+	selectedDB := selectServiceDB(db...)
+	return &PasswordResetSupportService{db: selectedDB}
+}
+
+// GetUserSecurityQuestions 获取用户密保问题。
+func (s *PasswordResetSupportService) GetUserSecurityQuestions(userID, appID string) ([]models.UserSecurityQuestion, error) {
+	var questions []models.UserSecurityQuestion
+	err := s.db.Where("user_id = ? AND app_id = ?", userID, appID).
+		Order("created_at ASC").
+		Find(&questions).Error
+	return questions, err
+}
+
+// VerifySecurityAnswer 验证用户密保答案。
+func (s *PasswordResetSupportService) VerifySecurityAnswer(userID, appID string, answers map[int]string) (bool, error) {
+	questions, err := s.GetUserSecurityQuestions(userID, appID)
+	if err != nil {
+		return false, err
+	}
+
+	for _, question := range questions {
+		answer, exists := answers[question.QuestionID]
+		if !exists {
+			return false, nil
+		}
+		if !models.VerifyAnswer(answer, question.Salt, question.AnswerHash) {
+			return false, nil
+		}
+	}
+
+	return true, nil
+}
+
+// LogSecurityQuestionUse 记录密保问题使用日志。
+func (s *PasswordResetSupportService) LogSecurityQuestionUse(userID, appID, action string, questionID int, success bool, ip, userAgent string) error {
+	log := models.SecurityQuestionLog{
+		UserID:     userID,
+		AppID:      appID,
+		Action:     action,
+		QuestionID: questionID,
+		Success:    success,
+		IP:         ip,
+		UserAgent:  userAgent,
+	}
+	return s.db.Create(&log).Error
+}
+
+// CreateEmailCodeLog 创建邮件验证码发送记录。
+func (s *PasswordResetSupportService) CreateEmailCodeLog(app *models.App, user *models.LicenseUser, code string, expiresAt time.Time) (*models.EmailLog, error) {
+	emailLog := &models.EmailLog{
+		AppID:               app.AppID,
+		ToUserID:            user.UserID,
+		ToUsername:          user.Username,
+		ToEmail:             user.Email,
+		Subject:             app.Name + " - 验证码",
+		Content:             "您的验证码是：" + code + "，10分钟内有效。请勿泄露给他人。",
+		Template:            "password_reset",
+		VerifyCode:          code,
+		VerifyCodeExpiresAt: &expiresAt,
+		Status:              models.EmailStatusPending,
+		Provider:            "smtp",
+	}
+	if err := s.db.Create(emailLog).Error; err != nil {
+		return nil, err
+	}
+	return emailLog, nil
+}
+
+// MarkEmailCodeLogFailed 标记邮件验证码发送失败。
+func (s *PasswordResetSupportService) MarkEmailCodeLogFailed(emailLog *models.EmailLog, sendErr error) error {
+	errorMessage := ""
+	if sendErr != nil {
+		errorMessage = sendErr.Error()
+	}
+	err := s.db.Model(emailLog).Updates(map[string]interface{}{
+		"status":        models.EmailStatusFailed,
+		"error_message": errorMessage,
+	}).Error
+	if err == nil {
+		emailLog.Status = models.EmailStatusFailed
+		emailLog.ErrorMessage = errorMessage
+	}
+	return err
+}
+
+// MarkEmailCodeLogSent 标记邮件验证码发送成功。
+func (s *PasswordResetSupportService) MarkEmailCodeLogSent(emailLog *models.EmailLog, sentAt time.Time) error {
+	messageID := "SMTP-" + emailLog.LogID
+	err := s.db.Model(emailLog).Updates(map[string]interface{}{
+		"status":     models.EmailStatusSuccess,
+		"sent_at":    sentAt,
+		"message_id": messageID,
+	}).Error
+	if err == nil {
+		emailLog.Status = models.EmailStatusSuccess
+		emailLog.SentAt = &sentAt
+		emailLog.MessageID = messageID
+	}
+	return err
+}
+
+// CreateSMSCodeLog 创建短信验证码发送记录。
+func (s *PasswordResetSupportService) CreateSMSCodeLog(app *models.App, user *models.LicenseUser, code, provider string, expiresAt time.Time) (*models.SMSLog, error) {
+	smsLog := &models.SMSLog{
+		AppID:               app.AppID,
+		ToUserID:            user.UserID,
+		ToUsername:          user.Username,
+		ToPhone:             user.Phone,
+		Content:             app.Name + "验证码：" + code + "，10分钟内有效。请勿泄露给他人。",
+		Template:            "password_reset",
+		VerifyCode:          code,
+		VerifyCodeExpiresAt: &expiresAt,
+		Status:              models.SMSStatusPending,
+		Provider:            provider,
+	}
+	if err := s.db.Create(smsLog).Error; err != nil {
+		return nil, err
+	}
+	return smsLog, nil
+}
+
+// MarkSMSCodeLogFailed 标记短信验证码发送失败。
+func (s *PasswordResetSupportService) MarkSMSCodeLogFailed(smsLog *models.SMSLog, sendErr error) error {
+	errorMessage := ""
+	if sendErr != nil {
+		errorMessage = sendErr.Error()
+	}
+	err := s.db.Model(smsLog).Updates(map[string]interface{}{
+		"status":        models.SMSStatusFailed,
+		"error_message": errorMessage,
+	}).Error
+	if err == nil {
+		smsLog.Status = models.SMSStatusFailed
+		smsLog.ErrorMessage = errorMessage
+	}
+	return err
+}
+
+// MarkSMSCodeLogSent 标记短信验证码发送成功。
+func (s *PasswordResetSupportService) MarkSMSCodeLogSent(smsLog *models.SMSLog, sentAt time.Time, messageID string) error {
+	if messageID == "" {
+		messageID = "SMS-" + smsLog.LogID
+	}
+	err := s.db.Model(smsLog).Updates(map[string]interface{}{
+		"status":     models.SMSStatusSuccess,
+		"sent_at":    sentAt,
+		"message_id": messageID,
+	}).Error
+	if err == nil {
+		smsLog.Status = models.SMSStatusSuccess
+		smsLog.SentAt = &sentAt
+		smsLog.MessageID = messageID
+	}
+	return err
+}
+
+// VerifyEmailCode 验证邮件验证码，成功后标记为已使用。
+func (s *PasswordResetSupportService) VerifyEmailCode(userID, email, code string, now time.Time) (bool, error) {
+	var emailLog models.EmailLog
+	err := s.db.Where("to_user_id = ? AND to_email = ? AND verify_code = ? AND status = ? AND verify_code_expires_at > ?",
+		userID, email, code, models.EmailStatusSuccess, now).
+		Order("created_at DESC").
+		First(&emailLog).Error
+	if err != nil {
+		return false, err
+	}
+	if err := s.db.Model(&emailLog).Update("verify_code", "").Error; err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// VerifySMSCode 验证短信验证码，成功后标记为已使用。
+func (s *PasswordResetSupportService) VerifySMSCode(userID, phone, code string, now time.Time) (bool, error) {
+	var smsLog models.SMSLog
+	err := s.db.Where("to_user_id = ? AND to_phone = ? AND verify_code = ? AND status = ? AND verify_code_expires_at > ?",
+		userID, phone, code, models.SMSStatusSuccess, now).
+		Order("created_at DESC").
+		First(&smsLog).Error
+	if err != nil {
+		return false, err
+	}
+	if err := s.db.Model(&smsLog).Update("verify_code", "").Error; err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// CheckSendCooldown 检查验证码发送冷却。
+func (s *PasswordResetSupportService) CheckSendCooldown(userID, appID, method string, cooldown int, now time.Time) (bool, int, error) {
+	var err error
+	var lastSentAt time.Time
+
+	switch method {
+	case "email":
+		var emailLog models.EmailLog
+		err = s.db.Select("created_at").
+			Where("to_user_id = ? AND app_id = ? AND status = ?", userID, appID, models.EmailStatusSuccess).
+			Order("created_at DESC").
+			First(&emailLog).Error
+		lastSentAt = emailLog.CreatedAt
+	case "sms":
+		var smsLog models.SMSLog
+		err = s.db.Select("created_at").
+			Where("to_user_id = ? AND app_id = ? AND status = ?", userID, appID, models.SMSStatusSuccess).
+			Order("created_at DESC").
+			First(&smsLog).Error
+		lastSentAt = smsLog.CreatedAt
+	default:
+		return true, 0, nil
+	}
+
+	if err != nil || lastSentAt.IsZero() {
+		return true, 0, nil
+	}
+
+	elapsed := now.Sub(lastSentAt).Seconds()
+	if elapsed < float64(cooldown) {
+		return false, cooldown - int(elapsed), nil
+	}
+
+	return true, 0, nil
+}
+
+// CheckDailyLimit 检查验证码发送日限。
+func (s *PasswordResetSupportService) CheckDailyLimit(userID, appID, method string, limit int, now time.Time) (bool, int, error) {
+	today := now.Truncate(24 * time.Hour)
+	var count int64
+	var err error
+
+	switch method {
+	case "email":
+		err = s.db.Model(&models.EmailLog{}).
+			Where("to_user_id = ? AND app_id = ? AND created_at >= ?", userID, appID, today).
+			Count(&count).Error
+	case "sms":
+		err = s.db.Model(&models.SMSLog{}).
+			Where("to_user_id = ? AND app_id = ? AND created_at >= ?", userID, appID, today).
+			Count(&count).Error
+	default:
+		return true, 0, nil
+	}
+
+	if err != nil {
+		return false, 0, err
+	}
+	if count >= int64(limit) {
+		return false, int(count), nil
+	}
+	return true, int(count), nil
+}

@@ -1,0 +1,257 @@
+<script setup lang="ts">
+import {
+    Ban,
+    Check,
+    Clock,
+    Download,
+    Eye,
+    EyeOff,
+    Lightbulb,
+    Minus,
+    Plus,
+    RefreshCw,
+    Settings,
+    Snowflake,
+    Trash2,
+    XCircle,
+} from 'lucide-vue-next';
+import { Button } from '@/components/ui/button';
+import ListSearchToolbar from '@/components/ListSearchToolbar.vue';
+import { cn } from '@/lib/utils';
+import { userStatusConfig } from '@/types';
+
+type UserStatusFilter = 'all' | 'active' | 'expired' | 'banned' | 'frozen' | 'hidden';
+
+const props = defineProps<{
+    searchQuery: string;
+    statusFilter: UserStatusFilter;
+    isManageMode: boolean;
+    currentAppId: string | null;
+    userCount: number;
+    total: number;
+    selectedCount: number;
+    isProcessing: boolean;
+    isRefreshing: boolean;
+}>();
+
+const emit = defineEmits<{
+    'update:searchQuery': [value: string];
+    'update:statusFilter': [value: UserStatusFilter];
+    'export-users': [];
+    'refresh-users': [];
+    'show-help': [];
+    'open-create-dialog': [];
+    'show-confirm': [actionType: string];
+    'open-deduct-dialog': [];
+    'open-add-dialog': [];
+    'enter-manage-mode': [];
+    'exit-manage-mode': [];
+}>();
+
+const statusOptions: Array<{ value: UserStatusFilter; label: string }> = [
+    { value: 'all', label: '全部' },
+    { value: 'active', label: '正常' },
+    { value: 'expired', label: '过期' },
+    { value: 'frozen', label: '冻结' },
+    { value: 'banned', label: '封禁' },
+    { value: 'hidden', label: '隐藏' },
+];
+</script>
+
+<template>
+    <Teleport to="#page-header-actions" defer>
+        <Button
+            variant="outline"
+            size="sm"
+            class="h-8 text-xs"
+            :disabled="userCount === 0 || !currentAppId"
+            @click="emit('export-users')"
+        >
+            <Download class="w-3.5 h-3.5 mr-1.5" /> 导出
+        </Button>
+        <Button
+            variant="outline"
+            size="sm"
+            class="h-8 text-xs"
+            :disabled="isRefreshing || !currentAppId"
+            @click="emit('refresh-users')"
+        >
+            <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': isRefreshing }" /> 刷新
+        </Button>
+        <Lightbulb
+            class="w-4 h-4 text-amber-400/60 hover:text-amber-400 cursor-pointer transition-colors"
+            @click="emit('show-help')"
+        />
+    </Teleport>
+
+    <Teleport v-if="!isManageMode" to="#page-footer-actions" defer>
+        <div class="flex items-center gap-3 flex-shrink-0">
+            <span class="text-xs text-muted-foreground">
+                {{ statusFilter === 'all' ? '全部' : userStatusConfig[statusFilter]?.label }}
+                <span class="font-bold text-foreground">{{ total }}</span> 人
+            </span>
+        </div>
+    </Teleport>
+
+    <Teleport v-if="isManageMode" to="#page-footer-actions" defer>
+        <div class="flex items-center gap-3 flex-shrink-0">
+            <span class="text-xs text-muted-foreground">
+                {{ statusFilter === 'all' ? '全部' : userStatusConfig[statusFilter]?.label }}
+                <span class="font-bold text-foreground">{{ total }}</span> 人
+            </span>
+            <span class="text-muted-foreground/30">|</span>
+            <span class="text-xs text-muted-foreground">
+                已选 <span class="font-bold text-foreground">{{ selectedCount }}</span> 人
+            </span>
+            <Button
+                size="sm"
+                variant="outline"
+                class="h-8 text-xs text-primary hover:text-primary hover:bg-primary/10 border-primary/30"
+                @click="emit('open-create-dialog')"
+            >
+                <Plus class="w-3.5 h-3.5 mr-1" /> 新建
+            </Button>
+            <Button
+                size="sm"
+                variant="destructive"
+                class="h-8 text-xs"
+                :disabled="selectedCount === 0 || isProcessing"
+                @click="emit('show-confirm', 'delete')"
+            >
+                <Trash2 class="w-3.5 h-3.5 mr-1" /> 删除
+            </Button>
+            <Button
+                size="sm"
+                variant="outline"
+                class="h-8 text-xs text-orange-600 hover:text-orange-700 hover:bg-orange-50 border-orange-200"
+                :disabled="selectedCount === 0 || isProcessing"
+                @click="emit('open-deduct-dialog')"
+            >
+                <Minus class="w-3.5 h-3.5 mr-1" /> 扣除
+            </Button>
+            <Button
+                size="sm"
+                variant="outline"
+                class="h-8 text-xs text-green-600 hover:text-green-700 hover:bg-green-50 border-green-200"
+                :disabled="selectedCount === 0 || isProcessing"
+                @click="emit('open-add-dialog')"
+            >
+                <Plus class="w-3.5 h-3.5 mr-1" /> 增加
+            </Button>
+        </div>
+
+        <div class="flex items-center gap-2 ml-auto">
+            <Button
+                size="sm"
+                variant="outline"
+                class="h-8 text-xs text-green-600 hover:text-green-700 hover:bg-green-50 border-green-200"
+                :disabled="selectedCount === 0 || isProcessing"
+                @click="emit('show-confirm', 'active')"
+            >
+                <Check class="w-3.5 h-3.5 mr-1" /> 正常
+            </Button>
+            <Button
+                size="sm"
+                variant="outline"
+                class="h-8 text-xs text-amber-600 hover:text-amber-700 hover:bg-amber-50 border-amber-200"
+                :disabled="selectedCount === 0 || isProcessing"
+                @click="emit('show-confirm', 'expired')"
+            >
+                <Clock class="w-3.5 h-3.5 mr-1" /> 过期
+            </Button>
+            <Button
+                v-if="statusFilter !== 'frozen'"
+                size="sm"
+                variant="outline"
+                class="h-8 text-xs text-blue-600 hover:text-blue-700 hover:bg-blue-50 border-blue-200"
+                :disabled="selectedCount === 0 || isProcessing"
+                @click="emit('show-confirm', 'frozen')"
+            >
+                <Snowflake class="w-3.5 h-3.5 mr-1" /> 冻结
+            </Button>
+            <Button
+                v-else
+                size="sm"
+                variant="outline"
+                class="h-8 text-xs text-blue-600 hover:text-blue-700 hover:bg-blue-50 border-blue-200"
+                :disabled="selectedCount === 0 || isProcessing"
+                @click="emit('show-confirm', 'unfreeze')"
+            >
+                <Snowflake class="w-3.5 h-3.5 mr-1" /> 解冻
+            </Button>
+            <Button
+                size="sm"
+                variant="outline"
+                class="h-8 text-xs text-red-600 hover:text-red-700 hover:bg-red-50 border-red-200"
+                :disabled="selectedCount === 0 || isProcessing"
+                @click="emit('show-confirm', 'banned')"
+            >
+                <Ban class="w-3.5 h-3.5 mr-1" /> 封禁
+            </Button>
+            <Button
+                v-if="statusFilter !== 'hidden'"
+                size="sm"
+                variant="outline"
+                class="h-8 text-xs text-zinc-600 hover:text-zinc-700 hover:bg-zinc-50 border-zinc-200"
+                :disabled="selectedCount === 0 || isProcessing"
+                @click="emit('show-confirm', 'hide')"
+            >
+                <EyeOff class="w-3.5 h-3.5 mr-1" /> 隐藏
+            </Button>
+            <Button
+                v-else
+                size="sm"
+                variant="outline"
+                class="h-8 text-xs text-zinc-600 hover:text-zinc-700 hover:bg-zinc-50 border-zinc-200"
+                :disabled="selectedCount === 0 || isProcessing"
+                @click="emit('show-confirm', 'unhide')"
+            >
+                <Eye class="w-3.5 h-3.5 mr-1" /> 恢复
+            </Button>
+            <Button
+                size="sm"
+                class="h-8 text-xs px-4 font-bold shadow-md bg-primary hover:bg-primary/90"
+                @click="emit('exit-manage-mode')"
+            >
+                <XCircle class="w-3.5 h-3.5 mr-1" /> 退出
+            </Button>
+        </div>
+    </Teleport>
+
+    <ListSearchToolbar
+        :model-value="searchQuery"
+        search-id="user-search"
+        search-label="搜索用户"
+        search-placeholder="搜索用户名、邮箱或设备ID..."
+        :disabled="!currentAppId"
+        @update:model-value="emit('update:searchQuery', $event)"
+    >
+        <template #filters>
+            <button
+                v-for="option in statusOptions"
+                :key="option.value"
+                :class="cn(
+                    'px-3 py-1 text-xs font-medium rounded transition-colors',
+                    statusFilter === option.value
+                        ? 'bg-primary text-primary-foreground'
+                        : 'text-muted-foreground hover:bg-muted'
+                )"
+                @click="emit('update:statusFilter', option.value)"
+            >
+                {{ option.label }}
+            </button>
+        </template>
+        <template #actions>
+            <Button
+                v-if="!isManageMode"
+                variant="outline"
+                size="sm"
+                class="h-8 text-xs"
+                :disabled="!currentAppId"
+                @click="emit('enter-manage-mode')"
+            >
+                <Settings class="w-3.5 h-3.5 mr-1.5" /> 管理
+            </Button>
+        </template>
+    </ListSearchToolbar>
+</template>

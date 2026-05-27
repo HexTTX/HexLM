@@ -1,0 +1,126 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { createPinia, setActivePinia } from 'pinia'
+import { useAppStore, type App } from './app'
+import { useUserStore } from './user'
+import api, { publicApi } from '@/lib/axios'
+
+vi.mock('@/lib/axios', () => ({
+  default: {
+    get: vi.fn()
+  },
+  publicApi: {
+    get: vi.fn()
+  }
+}))
+
+const activeApp: App = { app_id: 'app-active', name: 'Active App', status: 'active' }
+const inactiveApp: App = { app_id: 'app-inactive', name: 'Inactive App', status: 'inactive' }
+const maintenanceApp: App = { app_id: 'app-maintenance', name: 'Maintenance App', status: 'maintenance' }
+
+const mockedApiGet = vi.mocked(api.get)
+const mockedPublicApiGet = vi.mocked(publicApi.get)
+
+describe('useAppStore', () => {
+  beforeEach(() => {
+    localStorage.clear()
+    setActivePinia(createPinia())
+    vi.clearAllMocks()
+    vi.restoreAllMocks()
+  })
+
+  it('fetches admin apps, selects active fallback and caches by token', async () => {
+    const userStore = useUserStore()
+    userStore.setLogin('admin-token', { username: 'admin', role: 'admin' })
+    mockedApiGet.mockResolvedValue({ data: [inactiveApp, activeApp] })
+    const store = useAppStore()
+
+    await store.fetchApps()
+    await store.fetchApps()
+
+    expect(mockedApiGet).toHaveBeenCalledTimes(1)
+    expect(mockedApiGet).toHaveBeenCalledWith('/apps')
+    expect(store.apps).toEqual([inactiveApp, activeApp])
+    expect(store.currentAppId).toBe(activeApp.app_id)
+    expect(store.currentApp).toEqual(activeApp)
+    expect(store.loading).toBe(false)
+  })
+
+  it('fetches agent apps from agent endpoint', async () => {
+    const userStore = useUserStore()
+    userStore.setLogin('agent-token', { username: 'agent', role: 'agent' })
+    mockedApiGet.mockResolvedValue({ data: [activeApp] })
+    const store = useAppStore()
+
+    await store.fetchApps()
+
+    expect(mockedApiGet).toHaveBeenCalledWith('/agent/apps')
+    expect(store.currentAppId).toBe(activeApp.app_id)
+  })
+
+  it('refreshes apps and falls back when current app disappears', async () => {
+    const userStore = useUserStore()
+    userStore.setLogin('admin-token', { username: 'admin', role: 'admin' })
+    mockedApiGet.mockResolvedValueOnce({ data: [activeApp, maintenanceApp] })
+    const store = useAppStore()
+    await store.fetchApps()
+    store.setCurrentApp(maintenanceApp.app_id)
+
+    mockedApiGet.mockResolvedValueOnce({ data: [inactiveApp] })
+    await store.refreshApps()
+
+    expect(mockedApiGet).toHaveBeenCalledTimes(2)
+    expect(store.apps).toEqual([inactiveApp])
+    expect(store.currentAppId).toBe(inactiveApp.app_id)
+    expect(store.currentApp).toEqual(inactiveApp)
+  })
+
+  it('removes current app and switches to active fallback', async () => {
+    mockedApiGet.mockResolvedValue({ data: [inactiveApp, activeApp, maintenanceApp] })
+    const store = useAppStore()
+    await store.fetchApps()
+    store.setCurrentApp(inactiveApp.app_id)
+
+    store.removeApp(inactiveApp.app_id)
+
+    expect(store.apps).toEqual([activeApp, maintenanceApp])
+    expect(store.currentAppId).toBe(activeApp.app_id)
+  })
+
+  it('resets list and install state', async () => {
+    mockedApiGet.mockResolvedValue({ data: [activeApp] })
+    const store = useAppStore()
+    await store.fetchApps()
+    store.setInstalled(true)
+
+    store.reset()
+
+    expect(store.apps).toEqual([])
+    expect(store.currentAppId).toBeNull()
+    expect(store.currentApp).toBeNull()
+    expect(store.loading).toBe(false)
+    expect(store.installed).toBeNull()
+  })
+
+  it('checks install status once and reuses cached value', async () => {
+    mockedPublicApiGet.mockResolvedValue({ data: { installed: false } })
+    const store = useAppStore()
+
+    await expect(store.checkInstalled()).resolves.toBe(false)
+    await expect(store.checkInstalled()).resolves.toBe(false)
+
+    expect(mockedPublicApiGet).toHaveBeenCalledTimes(1)
+    expect(mockedPublicApiGet).toHaveBeenCalledWith('/api/install/status', { timeout: 5000 })
+    expect(store.installed).toBe(false)
+  })
+
+  it('defaults install status to true when check fails and can reset cache', async () => {
+    mockedPublicApiGet.mockRejectedValue(new Error('network error'))
+    const store = useAppStore()
+
+    await expect(store.checkInstalled()).resolves.toBe(true)
+    expect(store.installed).toBe(true)
+
+    store.resetInstallStatus()
+    expect(store.installed).toBeNull()
+  })
+})

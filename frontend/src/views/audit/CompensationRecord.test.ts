@@ -1,0 +1,466 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import CompensationRecord from './CompensationRecord.vue'
+import api from '@/lib/axios'
+import { useAppStore } from '@/stores/app'
+
+const toast = {
+  success: vi.fn(),
+  error: vi.fn(),
+  warning: vi.fn(),
+  rejected: vi.fn()
+}
+
+vi.mock('@/lib/axios', () => ({
+  default: {
+    get: vi.fn(),
+    post: vi.fn(),
+    put: vi.fn()
+  }
+}))
+
+vi.mock('@/composables/useToast', () => ({
+  useToast: () => toast
+}))
+
+vi.mock('@vueuse/core', async importOriginal => {
+  const actual = await importOriginal<typeof import('@vueuse/core')>()
+  return {
+    ...actual,
+    useDebounceFn: (fn: () => void) => fn
+  }
+})
+
+vi.mock('@/components/ui/dialog', () => ({
+  Dialog: { props: ['open'], template: '<div v-if="open"><slot /></div>' },
+  DialogContent: { template: '<div><slot /></div>' },
+  DialogFooter: { template: '<div><slot /></div>' },
+  DialogHeader: { template: '<div><slot /></div>' },
+  DialogTitle: { template: '<div><slot /></div>' }
+}))
+
+vi.mock('@/components/ui/select', () => ({
+  Select: { props: ['modelValue'], emits: ['update:modelValue'], template: '<select :value="modelValue" @change="$emit(\'update:modelValue\', $event.target.value)"><slot /></select>' },
+  SelectContent: { template: '<slot />' },
+  SelectItem: { props: ['value'], template: '<option :value="value"><slot /></option>' },
+  SelectTrigger: { template: '<div><slot /></div>' },
+  SelectValue: { template: '<span><slot /></span>' }
+}))
+
+const mockedApiGet = vi.mocked(api.get)
+const mockedApiPost = vi.mocked(api.post)
+const mockedApiPut = vi.mocked(api.put)
+
+const records = [
+  {
+    record_id: 'comp-1',
+    created_at: '2026-05-18T08:30:00Z',
+    app_id: 'app-1',
+    license_user_id: 'license-user-1',
+    username: 'HexUser',
+    type: 'time',
+    time_value: 120,
+    points_value: 0,
+    reason: '服务中断补偿',
+    status: 'pending',
+    operator_id: 0,
+    operator_name: '',
+    processed_at: null,
+    user_id: 'admin-1'
+  },
+  {
+    record_id: 'comp-2',
+    created_at: '2026-05-18T09:00:00Z',
+    app_id: 'app-1',
+    license_user_id: 'license-user-2',
+    username: 'PointUser',
+    type: 'points',
+    time_value: 0,
+    points_value: 30,
+    reason: '活动补发点数',
+    status: 'approved',
+    operator_id: 1,
+    operator_name: 'Admin',
+    processed_at: '2026-05-18T09:10:00Z',
+    user_id: 'admin-1'
+  },
+  {
+    record_id: 'comp-3',
+    created_at: '2026-05-18T09:30:00Z',
+    app_id: 'app-1',
+    license_user_id: 'license-user-3',
+    username: 'RejectUser',
+    type: 'refund',
+    time_value: 0,
+    points_value: 0,
+    reason: '退款凭证不完整',
+    status: 'rejected',
+    operator_id: 1,
+    operator_name: 'Auditor',
+    processed_at: '2026-05-18T09:40:00Z',
+    user_id: 'admin-1'
+  }
+]
+
+const stats = {
+  total: 3,
+  pending: 1,
+  approved: 1,
+  rejected: 1,
+  total_time: 120,
+  total_points: 30
+}
+
+function setupCurrentApp(currentAppId: string | null = 'app-1') {
+  const appStore = useAppStore()
+  appStore.apps = [
+    { app_id: 'app-1', name: 'Main App', status: 'active' }
+  ]
+  appStore.setCurrentApp(currentAppId)
+}
+
+function mockCompensationResponses(items = records) {
+  mockedApiGet.mockImplementation((url: string) => {
+    if (url === 'compensations') {
+      return Promise.resolve({ data: { items: items.map(item => ({ ...item })) } })
+    }
+    if (url === 'compensations/stats') {
+      return Promise.resolve({ data: { ...stats } })
+    }
+    return Promise.resolve({ data: {} })
+  })
+  mockedApiPost.mockResolvedValue({ data: {} })
+  mockedApiPut.mockResolvedValue({ data: {} })
+}
+
+async function mountCompensationRecord() {
+  const wrapper = mount(CompensationRecord, {
+    attachTo: document.body
+  })
+  await flushPromises()
+  await flushPromises()
+  return wrapper
+}
+
+function searchInput(wrapper: ReturnType<typeof mount>) {
+  return wrapper.get<HTMLInputElement>('#compensation-search')
+}
+
+function buttonByText(wrapper: ReturnType<typeof mount>, text: string) {
+  const button = wrapper.findAll('button').find(item => item.text().includes(text))
+  if (!button) throw new Error(`Button not found: ${text}`)
+  return button
+}
+
+function teleportedButtonByText(text: string) {
+  const button = Array.from(document.body.querySelectorAll('button')).find(item => item.textContent?.includes(text))
+  if (!button) throw new Error(`Teleported button not found: ${text}`)
+  return button
+}
+
+function recordRow(wrapper: ReturnType<typeof mount>, username: string) {
+  const row = wrapper.findAll('tr').find(item => item.text().includes(username))
+  if (!row) throw new Error(`Compensation row not found: ${username}`)
+  return row
+}
+
+function requireWrapper<T>(item: T | undefined, message: string): T {
+  if (!item) throw new Error(message)
+  return item
+}
+
+describe('CompensationRecord', () => {
+  let createObjectURL: ReturnType<typeof vi.fn>
+  let revokeObjectURL: ReturnType<typeof vi.fn>
+  let clickSpy: ReturnType<typeof vi.fn>
+
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-05-18T10:00:00Z'))
+    setActivePinia(createPinia())
+    localStorage.clear()
+    document.body.innerHTML = '<div id="page-header-actions"></div>'
+    vi.clearAllMocks()
+    mockCompensationResponses()
+    createObjectURL = vi.fn(() => 'blob:compensation-records')
+    revokeObjectURL = vi.fn()
+    clickSpy = vi.fn()
+    Object.defineProperty(URL, 'createObjectURL', { value: createObjectURL, writable: true })
+    Object.defineProperty(URL, 'revokeObjectURL', { value: revokeObjectURL, writable: true })
+    vi.spyOn(document, 'createElement').mockImplementation((tagName: string) => {
+      const element = document.createElementNS('http://www.w3.org/1999/xhtml', tagName) as HTMLElement
+      if (tagName === 'a') {
+        Object.defineProperty(element, 'click', { value: clickSpy })
+      }
+      return element
+    })
+  })
+
+  afterEach(() => {
+    vi.runOnlyPendingTimers()
+    vi.useRealTimers()
+    document.body.innerHTML = ''
+    vi.restoreAllMocks()
+  })
+
+  it('skips compensation requests without current app', async () => {
+    setupCurrentApp(null)
+    const wrapper = await mountCompensationRecord()
+
+    expect(mockedApiGet).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('暂无补偿记录，请先创建应用')
+    expect(searchInput(wrapper).attributes('disabled')).toBeDefined()
+    expect(teleportedButtonByText('刷新').hasAttribute('disabled')).toBe(true)
+  })
+
+  it('loads compensation records and renders rows', async () => {
+    setupCurrentApp()
+    const wrapper = await mountCompensationRecord()
+
+    expect(mockedApiGet).toHaveBeenCalledWith('compensations', {
+      params: {
+        app_id: 'app-1'
+      }
+    })
+    expect(wrapper.text()).toContain('HexUser')
+    expect(wrapper.text()).toContain('ID: license-user-1')
+    expect(wrapper.text()).toContain('时长补偿')
+    expect(wrapper.text()).toContain('+120 分钟')
+    expect(wrapper.text()).toContain('服务中断补偿')
+    expect(wrapper.text()).toContain('PointUser')
+    expect(wrapper.text()).toContain('点数补偿')
+    expect(wrapper.text()).toContain('+30 点数')
+    expect(wrapper.text()).toContain('活动补发点数')
+    expect(wrapper.text()).toContain('Admin')
+    expect(wrapper.text()).toContain('Auditor')
+  })
+
+  it('reloads records with keyword and status filters', async () => {
+    setupCurrentApp()
+    const wrapper = await mountCompensationRecord()
+    mockedApiGet.mockClear()
+
+    await searchInput(wrapper).setValue('HexUser')
+    await flushPromises()
+
+    expect(mockedApiGet).toHaveBeenLastCalledWith('compensations', {
+      params: {
+        app_id: 'app-1',
+        keyword: 'HexUser'
+      }
+    })
+
+    await buttonByText(wrapper, '已通过').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiGet).toHaveBeenLastCalledWith('compensations', {
+      params: {
+        app_id: 'app-1',
+        status: 'approved',
+        keyword: 'HexUser'
+      }
+    })
+  })
+
+  it('creates compensation and reloads data', async () => {
+    setupCurrentApp()
+    const wrapper = await mountCompensationRecord()
+
+    teleportedButtonByText('新建补偿').click()
+    await flushPromises()
+    await buttonByText(wrapper, '提交').trigger('click')
+
+    expect(toast.warning).toHaveBeenCalledWith('请填写完整信息')
+
+    const inputs = wrapper.findAll('input')
+    await requireWrapper(inputs[1], 'User input not found').setValue('license-user-9')
+    await requireWrapper(inputs[2], 'Amount input not found').setValue('45')
+    await wrapper.get('textarea').setValue('人工补偿')
+    await buttonByText(wrapper, '提交').trigger('click')
+    await flushPromises()
+    await flushPromises()
+
+    expect(mockedApiPost).toHaveBeenCalledWith('compensations', {
+      app_id: 'app-1',
+      license_user_id: 'license-user-9',
+      type: 'time',
+      time_value: 45,
+      points_value: 0,
+      reason: '人工补偿'
+    })
+    expect(toast.success).toHaveBeenCalledWith('补偿申请已提交')
+    expect(mockedApiGet).toHaveBeenCalledWith('compensations', {
+      params: {
+        app_id: 'app-1'
+      }
+    })
+  })
+
+  it('approves and rejects pending records', async () => {
+    setupCurrentApp()
+    const wrapper = await mountCompensationRecord()
+    mockedApiGet.mockClear()
+
+    await requireWrapper(recordRow(wrapper, 'HexUser').findAll('button')[0], 'Approve button not found').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPut).toHaveBeenCalledWith('/compensations/comp-1/approve')
+    expect(toast.success).toHaveBeenCalledWith('已通过')
+    expect(mockedApiGet).toHaveBeenCalledWith('compensations', {
+      params: {
+        app_id: 'app-1'
+      }
+    })
+
+    await requireWrapper(recordRow(wrapper, 'HexUser').findAll('button')[1], 'Reject button not found').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPut).toHaveBeenCalledWith('/compensations/comp-1/reject')
+    expect(toast.rejected).toHaveBeenCalledWith('已拒绝')
+  })
+
+  it('shows approve error and keeps pending actions when approve fails', async () => {
+    setupCurrentApp()
+    const wrapper = await mountCompensationRecord()
+    mockedApiGet.mockClear()
+    mockedApiPut.mockRejectedValueOnce({ response: { data: { message: '通过补偿失败' } } })
+
+    await requireWrapper(recordRow(wrapper, 'HexUser').findAll('button')[0], 'Approve button not found').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPut).toHaveBeenCalledWith('/compensations/comp-1/approve')
+    expect(toast.error).toHaveBeenCalledWith('通过补偿失败')
+    expect(mockedApiGet).not.toHaveBeenCalled()
+    expect(recordRow(wrapper, 'HexUser').text()).toContain('待审核')
+    expect(recordRow(wrapper, 'HexUser').text()).toContain('通过')
+    expect(recordRow(wrapper, 'HexUser').text()).toContain('拒绝')
+  })
+
+  it('shows reject error and keeps pending actions when reject fails', async () => {
+    setupCurrentApp()
+    const wrapper = await mountCompensationRecord()
+    mockedApiGet.mockClear()
+    mockedApiPut.mockRejectedValueOnce({ response: { data: { message: '拒绝补偿失败' } } })
+
+    await requireWrapper(recordRow(wrapper, 'HexUser').findAll('button')[1], 'Reject button not found').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPut).toHaveBeenCalledWith('/compensations/comp-1/reject')
+    expect(toast.error).toHaveBeenCalledWith('拒绝补偿失败')
+    expect(mockedApiGet).not.toHaveBeenCalled()
+    expect(recordRow(wrapper, 'HexUser').text()).toContain('待审核')
+    expect(recordRow(wrapper, 'HexUser').text()).toContain('通过')
+    expect(recordRow(wrapper, 'HexUser').text()).toContain('拒绝')
+  })
+
+  it('refreshes records successfully', async () => {
+    setupCurrentApp()
+    await mountCompensationRecord()
+    mockedApiGet.mockClear()
+
+    teleportedButtonByText('刷新').click()
+    await flushPromises()
+
+    expect(mockedApiGet).toHaveBeenCalledWith('compensations', {
+      params: {
+        app_id: 'app-1'
+      }
+    })
+    expect(toast.success).toHaveBeenCalledWith('补偿记录已刷新')
+  })
+
+  it('exports records as csv', async () => {
+    setupCurrentApp()
+    await mountCompensationRecord()
+    mockedApiGet.mockClear()
+
+    teleportedButtonByText('导出').click()
+    await flushPromises()
+
+    expect(mockedApiGet).toHaveBeenCalledWith('compensations', {
+      params: {
+        app_id: 'app-1',
+        page_size: 10000
+      }
+    })
+    expect(createObjectURL).toHaveBeenCalledWith(expect.any(Blob))
+    expect(clickSpy).toHaveBeenCalled()
+    expect(revokeObjectURL).toHaveBeenCalledWith('blob:compensation-records')
+    expect(toast.success).toHaveBeenCalledWith('已导出 3 条补偿记录')
+  })
+
+  it('shows initial load error and stale data on refresh failure', async () => {
+    setupCurrentApp()
+    mockedApiGet.mockImplementation((url: string) => {
+      if (url === 'compensations') {
+        return Promise.reject({ response: { data: { message: '补偿记录失败' } } })
+      }
+      if (url === 'compensations/stats') {
+        return Promise.resolve({ data: { ...stats } })
+      }
+      return Promise.resolve({ data: {} })
+    })
+
+    const wrapper = await mountCompensationRecord()
+
+    expect(wrapper.text()).toContain('补偿记录加载失败')
+    expect(wrapper.text()).toContain('补偿记录失败')
+    expect(toast.error).toHaveBeenCalledWith('补偿记录失败')
+    wrapper.unmount()
+    document.body.innerHTML = '<div id="page-header-actions"></div>'
+
+    mockCompensationResponses()
+    const cachedWrapper = await mountCompensationRecord()
+    mockedApiGet.mockImplementation((url: string) => {
+      if (url === 'compensations') {
+        return Promise.reject({ response: { data: { message: '刷新失败' } } })
+      }
+      if (url === 'compensations/stats') {
+        return Promise.resolve({ data: { ...stats } })
+      }
+      return Promise.resolve({ data: {} })
+    })
+
+    teleportedButtonByText('刷新').click()
+    await flushPromises()
+
+    expect(cachedWrapper.text()).toContain('当前显示的是上次成功加载的补偿记录')
+    expect(cachedWrapper.text()).toContain('刷新失败')
+    expect(cachedWrapper.text()).toContain('HexUser')
+  })
+
+  it('reloads compensation records when current app changes', async () => {
+    setupCurrentApp()
+    await mountCompensationRecord()
+    mockedApiGet.mockClear()
+
+    const appStore = useAppStore()
+    appStore.setCurrentApp('app-2')
+    await flushPromises()
+    await flushPromises()
+
+    expect(mockedApiGet).toHaveBeenCalledWith('compensations', {
+      params: {
+        app_id: 'app-2'
+      }
+    })
+  })
+
+  it('clears cached compensation records and stats when current app is cleared', async () => {
+    setupCurrentApp()
+    const wrapper = await mountCompensationRecord()
+    expect(wrapper.text()).toContain('HexUser')
+    mockedApiGet.mockClear()
+
+    const appStore = useAppStore()
+    appStore.setCurrentApp(null)
+    await flushPromises()
+    await flushPromises()
+
+    expect(mockedApiGet).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('暂无补偿记录，请先创建应用')
+    expect(wrapper.text()).not.toContain('HexUser')
+    expect(teleportedButtonByText('刷新').hasAttribute('disabled')).toBe(true)
+  })
+})

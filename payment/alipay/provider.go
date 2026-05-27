@@ -1,0 +1,478 @@
+package alipay
+
+import (
+	"crypto"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/sha256"
+	"crypto/x509"
+	"encoding/base64"
+	"encoding/pem"
+	"fmt"
+	"net/url"
+	"sort"
+	"strings"
+	"time"
+
+	"hexmlm/payment"
+)
+
+const (
+	// 支付宝网关地址
+	GatewayURL        = "https://openapi.alipay.com/gateway.do"
+	SandboxGatewayURL = "https://openapi.alipaydev.com/gateway.do"
+)
+
+// Provider 支付宝支付提供商
+type Provider struct {
+	config *payment.AlipayConfig
+	client *Client
+
+	privateKey *rsa.PrivateKey
+	publicKey  *rsa.PublicKey
+	gatewayURL string
+}
+
+// New 创建支付宝提供商
+func New(config payment.ChannelConfig) (payment.Provider, error) {
+	alipayConfig, ok := config.(*payment.AlipayConfig)
+	if !ok {
+		return nil, payment.NewPaymentError(payment.ErrCodeConfigInvalid, "invalid alipay config type")
+	}
+
+	if err := alipayConfig.Validate(); err != nil {
+		return nil, err
+	}
+
+	// 解析私钥
+	privateKey, err := parsePrivateKey(alipayConfig.PrivateKey)
+	if err != nil {
+		return nil, payment.NewPaymentError(payment.ErrCodeConfigInvalid, "failed to parse private key", err)
+	}
+
+	// 解析公钥
+	publicKey, err := parsePublicKey(alipayConfig.PublicKey)
+	if err != nil {
+		return nil, payment.NewPaymentError(payment.ErrCodeConfigInvalid, "failed to parse public key", err)
+	}
+
+	gatewayURL := GatewayURL
+	if alipayConfig.Sandbox {
+		gatewayURL = SandboxGatewayURL
+	}
+
+	return &Provider{
+		config:     alipayConfig,
+		privateKey: privateKey,
+		publicKey:  publicKey,
+		gatewayURL: gatewayURL,
+		client:     NewClient(alipayConfig.AppID, gatewayURL),
+	}, nil
+}
+
+func init() {
+	// 注册支付宝提供商
+	payment.Register("alipay", New)
+}
+
+// Name 返回提供商名称
+func (p *Provider) Name() string {
+	return "支付宝"
+}
+
+// Code 返回提供商代码
+func (p *Provider) Code() string {
+	return "alipay"
+}
+
+// SupportedTypes 返回支持的支付类型
+func (p *Provider) SupportedTypes() []payment.PaymentType {
+	return []payment.PaymentType{
+		payment.PaymentTypeNative,   // 扫码支付
+		payment.PaymentTypeH5,       // H5支付
+		payment.PaymentTypeRedirect, // 电脑网站支付
+	}
+}
+
+// CreatePayment 创建支付
+func (p *Provider) CreatePayment(req *payment.CreatePaymentRequest) (*payment.CreatePaymentResponse, error) {
+	// 根据支付类型选择不同的API
+	switch req.PaymentType {
+	case payment.PaymentTypeNative:
+		return p.createPrecreate(req)
+	case payment.PaymentTypeH5, payment.PaymentTypeRedirect:
+		return p.createWapPay(req)
+	default:
+		return nil, payment.NewPaymentError(payment.ErrCodeChannelNotSupport, "unsupported payment type: "+string(req.PaymentType))
+	}
+}
+
+// createPrecreate 扫码支付（当面付）
+func (p *Provider) createPrecreate(req *payment.CreatePaymentRequest) (*payment.CreatePaymentResponse, error) {
+	bizContent := map[string]interface{}{
+		"out_trade_no": req.OrderNo,
+		"total_amount": fmt.Sprintf("%.2f", req.Amount),
+		"subject":      req.Subject,
+	}
+
+	params := map[string]string{
+		"method":      "alipay.trade.precreate",
+		"notify_url":  p.config.NotifyURL,
+		"biz_content": toJSON(bizContent),
+	}
+
+	resp, err := p.client.Execute(params, p.privateKey)
+	if err != nil {
+		return nil, err
+	}
+
+	// 解析响应
+	precreateResp, ok := resp.Data["alipay_trade_precreate_response"].(map[string]interface{})
+	if !ok {
+		return nil, payment.NewPaymentError(payment.ErrCodeResponseInvalid, "invalid precreate response")
+	}
+
+	code := getString(precreateResp, "code")
+	if code != "10000" {
+		msg := getString(precreateResp, "msg")
+		subMsg := getString(precreateResp, "sub_msg")
+		return nil, payment.NewPaymentError(payment.ErrCodeRequestFailed, fmt.Sprintf("%s: %s", msg, subMsg))
+	}
+
+	qrCode := getString(precreateResp, "qr_code")
+	tradeNo := getString(precreateResp, "out_trade_no")
+
+	expireAt := time.Now().Add(15 * time.Minute) // 默认15分钟过期
+
+	return &payment.CreatePaymentResponse{
+		TradeNo:     tradeNo,
+		QRCode:      qrCode,
+		PaymentType: payment.PaymentTypeNative,
+		ExpireAt:    &expireAt,
+	}, nil
+}
+
+// createWapPay H5支付
+func (p *Provider) createWapPay(req *payment.CreatePaymentRequest) (*payment.CreatePaymentResponse, error) {
+	bizContent := map[string]interface{}{
+		"out_trade_no": req.OrderNo,
+		"total_amount": fmt.Sprintf("%.2f", req.Amount),
+		"subject":      req.Subject,
+		"product_code": "QUICK_WAP_WAY",
+	}
+
+	params := map[string]string{
+		"method":      "alipay.trade.wap.pay",
+		"notify_url":  p.config.NotifyURL,
+		"return_url":  p.config.ReturnURL,
+		"biz_content": toJSON(bizContent),
+	}
+
+	// 生成支付URL
+	payURL, err := p.client.BuildPayURL(params, p.privateKey)
+	if err != nil {
+		return nil, err
+	}
+
+	expireAt := time.Now().Add(15 * time.Minute)
+
+	return &payment.CreatePaymentResponse{
+		PayURL:      payURL,
+		PaymentType: req.PaymentType,
+		ExpireAt:    &expireAt,
+	}, nil
+}
+
+// QueryOrder 查询订单
+func (p *Provider) QueryOrder(req *payment.QueryOrderRequest) (*payment.QueryOrderResponse, error) {
+	bizContent := map[string]interface{}{}
+	if req.OrderNo != "" {
+		bizContent["out_trade_no"] = req.OrderNo
+	}
+	if req.TradeNo != "" {
+		bizContent["trade_no"] = req.TradeNo
+	}
+
+	params := map[string]string{
+		"method":      "alipay.trade.query",
+		"biz_content": toJSON(bizContent),
+	}
+
+	resp, err := p.client.Execute(params, p.privateKey)
+	if err != nil {
+		return nil, err
+	}
+
+	queryResp, ok := resp.Data["alipay_trade_query_response"].(map[string]interface{})
+	if !ok {
+		return nil, payment.NewPaymentError(payment.ErrCodeResponseInvalid, "invalid query response")
+	}
+
+	code := getString(queryResp, "code")
+	if code != "10000" {
+		return nil, payment.NewPaymentError(payment.ErrCodeOrderNotFound, "order not found")
+	}
+
+	return &payment.QueryOrderResponse{
+		OrderNo:   getString(queryResp, "out_trade_no"),
+		TradeNo:   getString(queryResp, "trade_no"),
+		Amount:    getFloat(queryResp, "total_amount"),
+		Status:    parseTradeStatus(getString(queryResp, "trade_status")),
+		BuyerID:   getString(queryResp, "buyer_user_id"),
+		BuyerName: getString(queryResp, "buyer_logon_id"),
+	}, nil
+}
+
+// VerifyNotification 验证回调通知
+func (p *Provider) VerifyNotification(rawBody []byte, headers map[string]string) (*payment.PaymentNotification, error) {
+	// 解析表单数据
+	values, err := url.ParseQuery(string(rawBody))
+	if err != nil {
+		return nil, payment.NewPaymentError(payment.ErrCodeResponseInvalid, "failed to parse notification", err)
+	}
+
+	// 验证签名
+	sign := values.Get("sign")
+	signType := values.Get("sign_type")
+
+	if !p.verifySign(values, sign, signType) {
+		return nil, payment.NewPaymentError(payment.ErrCodeVerifyFailed, "signature verification failed")
+	}
+
+	// 解析通知内容
+	amount := parseFloat(values.Get("total_amount"))
+	paidAt := parseTime(values.Get("gmt_payment"))
+
+	return &payment.PaymentNotification{
+		OrderNo:   values.Get("out_trade_no"),
+		TradeNo:   values.Get("trade_no"),
+		Amount:    amount,
+		Status:    parseTradeStatus(values.Get("trade_status")),
+		PaidAt:    paidAt,
+		BuyerID:   values.Get("buyer_id"),
+		BuyerName: values.Get("buyer_logon_id"),
+	}, nil
+}
+
+// Refund 退款
+func (p *Provider) Refund(req *payment.RefundRequest) (*payment.RefundResponse, error) {
+	bizContent := map[string]interface{}{
+		"out_trade_no":   req.OrderNo,
+		"refund_amount":  fmt.Sprintf("%.2f", req.RefundAmount),
+		"refund_reason":  req.Reason,
+		"out_request_no": req.RefundNo,
+	}
+
+	params := map[string]string{
+		"method":      "alipay.trade.refund",
+		"biz_content": toJSON(bizContent),
+	}
+
+	resp, err := p.client.Execute(params, p.privateKey)
+	if err != nil {
+		return nil, err
+	}
+
+	refundResp, ok := resp.Data["alipay_trade_refund_response"].(map[string]interface{})
+	if !ok {
+		return nil, payment.NewPaymentError(payment.ErrCodeResponseInvalid, "invalid refund response")
+	}
+
+	code := getString(refundResp, "code")
+	if code != "10000" {
+		msg := getString(refundResp, "msg")
+		return nil, payment.NewPaymentError(payment.ErrCodeRefundFailed, msg)
+	}
+
+	return &payment.RefundResponse{
+		RefundNo:      req.RefundNo,
+		RefundTradeNo: getString(refundResp, "trade_no"),
+		RefundAmount:  req.RefundAmount,
+		Status:        payment.RefundStatusSuccess,
+	}, nil
+}
+
+// CloseOrder 关闭订单
+func (p *Provider) CloseOrder(orderNo string) error {
+	bizContent := map[string]interface{}{
+		"out_trade_no": orderNo,
+	}
+
+	params := map[string]string{
+		"method":      "alipay.trade.close",
+		"biz_content": toJSON(bizContent),
+	}
+
+	_, err := p.client.Execute(params, p.privateKey)
+	return err
+}
+
+// verifySign 验证签名
+func (p *Provider) verifySign(values url.Values, sign, signType string) bool {
+	// 移除 sign 和 sign_type
+	delete(values, "sign")
+	delete(values, "sign_type")
+
+	// 按字典序排序并拼接
+	var keys []string
+	for k := range values {
+		if values.Get(k) != "" {
+			keys = append(keys, k)
+		}
+	}
+	sort.Strings(keys)
+
+	var parts []string
+	for _, k := range keys {
+		parts = append(parts, k+"="+values.Get(k))
+	}
+	signStr := strings.Join(parts, "&")
+
+	// Base64 解码签名
+	signBytes, err := base64.StdEncoding.DecodeString(sign)
+	if err != nil {
+		return false
+	}
+
+	// RSA-SHA256 验签
+	hashed := sha256.Sum256([]byte(signStr))
+	err = rsa.VerifyPKCS1v15(p.publicKey, crypto.SHA256, hashed[:], signBytes)
+	return err == nil
+}
+
+// parsePrivateKey 解析私钥
+func parsePrivateKey(pemStr string) (*rsa.PrivateKey, error) {
+	// 格式化私钥
+	pemStr = strings.TrimSpace(pemStr)
+	if !strings.HasPrefix(pemStr, "-----BEGIN") {
+		pemStr = "-----BEGIN RSA PRIVATE KEY-----\n" + pemStr + "\n-----END RSA PRIVATE KEY-----"
+	}
+
+	block, _ := pem.Decode([]byte(pemStr))
+	if block == nil {
+		return nil, fmt.Errorf("failed to decode PEM block")
+	}
+
+	key, err := x509.ParsePKCS8PrivateKey(block.Bytes)
+	if err != nil {
+		key, err = x509.ParsePKCS1PrivateKey(block.Bytes)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	privateKey, ok := key.(*rsa.PrivateKey)
+	if !ok {
+		return nil, fmt.Errorf("not an RSA private key")
+	}
+
+	return privateKey, nil
+}
+
+// parsePublicKey 解析公钥
+func parsePublicKey(pemStr string) (*rsa.PublicKey, error) {
+	pemStr = strings.TrimSpace(pemStr)
+	if !strings.HasPrefix(pemStr, "-----BEGIN") {
+		pemStr = "-----BEGIN PUBLIC KEY-----\n" + pemStr + "\n-----END PUBLIC KEY-----"
+	}
+
+	block, _ := pem.Decode([]byte(pemStr))
+	if block == nil {
+		return nil, fmt.Errorf("failed to decode PEM block")
+	}
+
+	key, err := x509.ParsePKIXPublicKey(block.Bytes)
+	if err != nil {
+		return nil, err
+	}
+
+	publicKey, ok := key.(*rsa.PublicKey)
+	if !ok {
+		return nil, fmt.Errorf("not an RSA public key")
+	}
+
+	return publicKey, nil
+}
+
+// parseTradeStatus 解析交易状态
+func parseTradeStatus(status string) payment.PaymentStatus {
+	switch status {
+	case "TRADE_SUCCESS", "TRADE_FINISHED":
+		return payment.PaymentStatusPaid
+	case "TRADE_CLOSED":
+		return payment.PaymentStatusCancelled
+	case "WAIT_BUYER_PAY":
+		return payment.PaymentStatusPending
+	default:
+		return payment.PaymentStatusFailed
+	}
+}
+
+// parseFloat 解析浮点数
+func parseFloat(s string) float64 {
+	var f float64
+	fmt.Sscanf(s, "%f", &f)
+	return f
+}
+
+// parseTime 解析时间
+func parseTime(s string) *time.Time {
+	if s == "" {
+		return nil
+	}
+	t, err := time.Parse("2006-01-02 15:04:05", s)
+	if err != nil {
+		return nil
+	}
+	return &t
+}
+
+// toJSON 简单JSON序列化（避免依赖）
+func toJSON(v interface{}) string {
+	switch val := v.(type) {
+	case map[string]interface{}:
+		var parts []string
+		for k, v := range val {
+			parts = append(parts, fmt.Sprintf(`"%s":%s`, k, jsonValue(v)))
+		}
+		return "{" + strings.Join(parts, ",") + "}"
+	default:
+		return fmt.Sprintf(`"%v"`, v)
+	}
+}
+
+func jsonValue(v interface{}) string {
+	switch val := v.(type) {
+	case string:
+		return fmt.Sprintf(`"%s"`, val)
+	case float64, float32, int, int64:
+		return fmt.Sprintf("%v", val)
+	default:
+		return fmt.Sprintf(`"%v"`, val)
+	}
+}
+
+// Sign 对参数进行签名
+func (p *Provider) Sign(params map[string]string) string {
+	// 排序
+	var keys []string
+	for k := range params {
+		if params[k] != "" {
+			keys = append(keys, k)
+		}
+	}
+	sort.Strings(keys)
+
+	// 拼接
+	var parts []string
+	for _, k := range keys {
+		parts = append(parts, k+"="+params[k])
+	}
+	signStr := strings.Join(parts, "&")
+
+	// RSA-SHA256 签名
+	hashed := sha256.Sum256([]byte(signStr))
+	signature, _ := rsa.SignPKCS1v15(rand.Reader, p.privateKey, crypto.SHA256, hashed[:])
+
+	return base64.StdEncoding.EncodeToString(signature)
+}

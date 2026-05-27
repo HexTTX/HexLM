@@ -1,0 +1,188 @@
+package services
+
+import (
+	"errors"
+	"testing"
+	"time"
+
+	"hexmlm/database/models"
+
+	"github.com/glebarez/sqlite"
+	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
+)
+
+func setupPasswordResetSupportServiceTestDB(t *testing.T) *gorm.DB {
+	t.Helper()
+
+	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(
+		&models.UserSecurityQuestion{},
+		&models.SecurityQuestionLog{},
+		&models.EmailLog{},
+		&models.SMSLog{},
+	))
+	return db
+}
+
+func TestPasswordResetSupportServiceVerifySecurityAnswerAndLogsUse(t *testing.T) {
+	db := setupPasswordResetSupportServiceTestDB(t)
+	service := NewPasswordResetSupportService(db)
+	now := time.Date(2026, 5, 15, 10, 0, 0, 0, time.UTC)
+	salt := "salt"
+	questions := []models.UserSecurityQuestion{
+		{UserID: "user-1", AppID: "app-1", QuestionID: 1, Question: "Q1", Salt: salt, AnswerHash: models.HashAnswer("answer-1", salt), CreatedAt: now},
+		{UserID: "user-1", AppID: "app-1", QuestionID: 2, Question: "Q2", Salt: salt, AnswerHash: models.HashAnswer("answer-2", salt), CreatedAt: now.Add(time.Minute)},
+	}
+	require.NoError(t, db.Create(&questions).Error)
+
+	ok, err := service.VerifySecurityAnswer("user-1", "app-1", map[int]string{1: "answer-1", 2: "answer-2"})
+	require.NoError(t, err)
+	require.True(t, ok)
+
+	ok, err = service.VerifySecurityAnswer("user-1", "app-1", map[int]string{1: "answer-1"})
+	require.NoError(t, err)
+	require.False(t, ok)
+
+	require.NoError(t, service.LogSecurityQuestionUse("user-1", "app-1", models.SecurityQuestionActionVerify, 1, true, "127.0.0.1", "ua"))
+
+	var log models.SecurityQuestionLog
+	require.NoError(t, db.Where("user_id = ? AND app_id = ?", "user-1", "app-1").First(&log).Error)
+	require.Equal(t, models.SecurityQuestionActionVerify, log.Action)
+	require.True(t, log.Success)
+	require.Equal(t, "127.0.0.1", log.IP)
+}
+
+func TestPasswordResetSupportServiceEmailCodeLogLifecycle(t *testing.T) {
+	db := setupPasswordResetSupportServiceTestDB(t)
+	service := NewPasswordResetSupportService(db)
+	app := &models.App{AppID: "app-email", Name: "Email App"}
+	user := &models.LicenseUser{UserID: "user-email", Username: "email_user", Email: "user@example.com"}
+	now := time.Date(2026, 5, 15, 10, 0, 0, 0, time.UTC)
+
+	emailLog, err := service.CreateEmailCodeLog(app, user, "123456", now.Add(10*time.Minute))
+	require.NoError(t, err)
+	require.Equal(t, models.EmailStatusPending, emailLog.Status)
+	require.Equal(t, "password_reset", emailLog.Template)
+
+	require.NoError(t, service.MarkEmailCodeLogSent(emailLog, now))
+	var stored models.EmailLog
+	require.NoError(t, db.Where("log_id = ?", emailLog.LogID).First(&stored).Error)
+	require.Equal(t, models.EmailStatusSuccess, stored.Status)
+	require.Equal(t, "SMTP-"+emailLog.LogID, stored.MessageID)
+	require.NotNil(t, stored.SentAt)
+
+	failedLog, err := service.CreateEmailCodeLog(app, user, "654321", now.Add(10*time.Minute))
+	require.NoError(t, err)
+	sendErr := errors.New("smtp failed")
+	require.NoError(t, service.MarkEmailCodeLogFailed(failedLog, sendErr))
+	var failedStored models.EmailLog
+	require.NoError(t, db.Where("log_id = ?", failedLog.LogID).First(&failedStored).Error)
+	require.Equal(t, models.EmailStatusFailed, failedStored.Status)
+	require.Equal(t, sendErr.Error(), failedStored.ErrorMessage)
+}
+
+func TestPasswordResetSupportServiceSMSCodeLogLifecycle(t *testing.T) {
+	db := setupPasswordResetSupportServiceTestDB(t)
+	service := NewPasswordResetSupportService(db)
+	app := &models.App{AppID: "app-sms", Name: "SMS App"}
+	user := &models.LicenseUser{UserID: "user-sms", Username: "sms_user", Phone: "13800138000"}
+	now := time.Date(2026, 5, 15, 10, 0, 0, 0, time.UTC)
+
+	smsLog, err := service.CreateSMSCodeLog(app, user, "123456", models.SMSProviderAliyun, now.Add(10*time.Minute))
+	require.NoError(t, err)
+	require.Equal(t, models.SMSStatusPending, smsLog.Status)
+	require.Equal(t, models.SMSProviderAliyun, smsLog.Provider)
+
+	require.NoError(t, service.MarkSMSCodeLogSent(smsLog, now, "provider-message-id"))
+	var stored models.SMSLog
+	require.NoError(t, db.Where("log_id = ?", smsLog.LogID).First(&stored).Error)
+	require.Equal(t, models.SMSStatusSuccess, stored.Status)
+	require.Equal(t, "provider-message-id", stored.MessageID)
+	require.NotNil(t, stored.SentAt)
+
+	failedLog, err := service.CreateSMSCodeLog(app, user, "654321", models.SMSProviderTencent, now.Add(10*time.Minute))
+	require.NoError(t, err)
+	sendErr := errors.New("sms failed")
+	require.NoError(t, service.MarkSMSCodeLogFailed(failedLog, sendErr))
+	var failedStored models.SMSLog
+	require.NoError(t, db.Where("log_id = ?", failedLog.LogID).First(&failedStored).Error)
+	require.Equal(t, models.SMSStatusFailed, failedStored.Status)
+	require.Equal(t, sendErr.Error(), failedStored.ErrorMessage)
+}
+
+func TestPasswordResetSupportServiceVerifyCodeMarksUsed(t *testing.T) {
+	db := setupPasswordResetSupportServiceTestDB(t)
+	service := NewPasswordResetSupportService(db)
+	now := time.Date(2026, 5, 15, 10, 0, 0, 0, time.UTC)
+	expiresAt := now.Add(10 * time.Minute)
+	emailLog := models.EmailLog{
+		AppID:               "app-verify",
+		ToUserID:            "user-verify",
+		ToEmail:             "user@example.com",
+		Subject:             "subject",
+		VerifyCode:          "111111",
+		VerifyCodeExpiresAt: &expiresAt,
+		Status:              models.EmailStatusSuccess,
+		CreatedAt:           now,
+	}
+	smsLog := models.SMSLog{
+		AppID:               "app-verify",
+		ToUserID:            "user-verify",
+		ToPhone:             "13800138000",
+		Content:             "content",
+		VerifyCode:          "222222",
+		VerifyCodeExpiresAt: &expiresAt,
+		Status:              models.SMSStatusSuccess,
+		CreatedAt:           now,
+	}
+	require.NoError(t, db.Create(&emailLog).Error)
+	require.NoError(t, db.Create(&smsLog).Error)
+
+	ok, err := service.VerifyEmailCode("user-verify", "user@example.com", "111111", now)
+	require.NoError(t, err)
+	require.True(t, ok)
+	require.NoError(t, db.Where("log_id = ?", emailLog.LogID).First(&emailLog).Error)
+	require.Empty(t, emailLog.VerifyCode)
+
+	ok, err = service.VerifySMSCode("user-verify", "13800138000", "222222", now)
+	require.NoError(t, err)
+	require.True(t, ok)
+	require.NoError(t, db.Where("log_id = ?", smsLog.LogID).First(&smsLog).Error)
+	require.Empty(t, smsLog.VerifyCode)
+}
+
+func TestPasswordResetSupportServiceCooldownAndDailyLimit(t *testing.T) {
+	db := setupPasswordResetSupportServiceTestDB(t)
+	service := NewPasswordResetSupportService(db)
+	now := time.Date(2026, 5, 15, 10, 0, 0, 0, time.UTC)
+	expiresAt := now.Add(10 * time.Minute)
+	emailLogs := []models.EmailLog{
+		{AppID: "app-limit", ToUserID: "user-limit", ToEmail: "user@example.com", Subject: "subject", VerifyCode: "111111", VerifyCodeExpiresAt: &expiresAt, Status: models.EmailStatusSuccess, CreatedAt: now.Add(-30 * time.Second)},
+		{AppID: "app-limit", ToUserID: "user-limit", ToEmail: "user@example.com", Subject: "subject", VerifyCode: "222222", VerifyCodeExpiresAt: &expiresAt, Status: models.EmailStatusFailed, CreatedAt: now.Add(-20 * time.Second)},
+		{AppID: "app-limit", ToUserID: "user-limit", ToEmail: "user@example.com", Subject: "subject", VerifyCode: "333333", VerifyCodeExpiresAt: &expiresAt, Status: models.EmailStatusSuccess, CreatedAt: now.Add(-2 * time.Hour)},
+		{AppID: "app-limit", ToUserID: "other-user", ToEmail: "other@example.com", Subject: "subject", VerifyCode: "444444", VerifyCodeExpiresAt: &expiresAt, Status: models.EmailStatusSuccess, CreatedAt: now},
+	}
+	require.NoError(t, db.Create(&emailLogs).Error)
+
+	allowed, remaining, err := service.CheckSendCooldown("user-limit", "app-limit", "email", 60, now)
+	require.NoError(t, err)
+	require.False(t, allowed)
+	require.Equal(t, 30, remaining)
+
+	allowed, remaining, err = service.CheckSendCooldown("user-limit", "app-limit", "email", 20, now)
+	require.NoError(t, err)
+	require.True(t, allowed)
+	require.Equal(t, 0, remaining)
+
+	allowed, count, err := service.CheckDailyLimit("user-limit", "app-limit", "email", 3, now)
+	require.NoError(t, err)
+	require.False(t, allowed)
+	require.Equal(t, 3, count)
+
+	allowed, count, err = service.CheckDailyLimit("user-limit", "app-limit", "email", 4, now)
+	require.NoError(t, err)
+	require.True(t, allowed)
+	require.Equal(t, 3, count)
+}

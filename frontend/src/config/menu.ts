@@ -1,0 +1,138 @@
+import {
+  LayoutDashboard,
+  ShieldCheck,
+  Cloud,
+  ShoppingBag,
+  Users,
+  FileText,
+  BookOpen,
+  Settings,
+  // Sub-menu icons
+  Activity,
+  Info,
+  UserCog,
+  CreditCard,
+  MonitorPlay,
+  Sliders,
+  Code2,
+  Bell,
+  Database,
+  Package,
+  ShoppingCart,
+  Banknote,
+  Ticket,
+  UserPlus,
+  Truck,
+  FileSearch,
+  History,
+  Gift,
+  Wallet,
+  ScrollText,
+  Book,
+  Download,
+  Wrench,
+  Server,
+  Bug
+} from 'lucide-vue-next';
+import type { Component } from 'vue';
+
+export interface MenuChildItem {
+  title: string;
+  path: string;
+  icon: Component;
+}
+
+export interface MenuItem {
+  title: string;
+  icon: Component;
+  path: string;
+  children?: MenuChildItem[];
+}
+
+export const menuItems: MenuItem[] = [
+  {
+    title: '数据概况',
+    icon: LayoutDashboard,
+    path: '/dashboard',
+    children: [
+      { title: '运行概况', path: '/dashboard/overview', icon: Activity }
+    ]
+  },
+  {
+    title: '授权体系',
+    icon: ShieldCheck,
+    path: '/license',
+    children: [
+      { title: '用户档案', path: '/license/users', icon: UserCog },
+      { title: '卡密管理', path: '/license/cards', icon: CreditCard },
+      { title: '补偿记录', path: '/license/compensations', icon: Gift },
+      { title: '会话监控', path: '/license/monitor', icon: MonitorPlay }
+    ]
+  },
+  {
+    title: '云端服务',
+    icon: Cloud,
+    path: '/cloud',
+    children: [
+      { title: '动态配置', path: '/cloud/config', icon: Sliders },
+      { title: '云端函数', path: '/cloud/functions', icon: Code2 },
+      { title: '消息推送', path: '/cloud/push', icon: Bell },
+      { title: '云端存档', path: '/cloud/storage', icon: Database }
+    ]
+  },
+  {
+    title: '营销商城',
+    icon: ShoppingBag,
+    path: '/market',
+    children: [
+      { title: '商品管理', path: '/market/products', icon: Package },
+      { title: '优惠活动', path: '/market/promotions', icon: Ticket },
+      { title: '交易订单', path: '/market/orders', icon: ShoppingCart },
+      { title: '支付渠道', path: '/market/payment', icon: Banknote }
+    ]
+  },
+  {
+    title: '渠道分销',
+    icon: Users,
+    path: '/agent',
+    children: [
+      { title: '代理管理', path: '/agent/list', icon: UserPlus },
+      { title: '供货管理', path: '/agent/supply', icon: Truck },
+      { title: '提卡审计', path: '/agent/audit', icon: FileSearch },
+      { title: '代理流水', path: '/agent/ledger', icon: Wallet }
+    ]
+  },
+  {
+    title: '财务审计',
+    icon: FileText,
+    path: '/audit',
+    children: [
+      { title: '销售流水', path: '/audit/sales', icon: History },
+      { title: '激活日志', path: '/audit/activations', icon: ScrollText },
+      { title: '脚本错误', path: '/audit/script-errors', icon: Bug },
+      { title: '操作日志', path: '/audit/logs', icon: FileText }
+    ]
+  },
+  {
+    title: '开发文档',
+    icon: BookOpen,
+    path: '/docs',
+    children: [
+      { title: '接入指南', path: '/docs/guide', icon: Book },
+      { title: 'SDK 下载', path: '/docs/sdk', icon: Download },
+      { title: '接口文档', path: '/docs/api', icon: Code2 },
+      { title: '联调工具', path: '/docs/tools', icon: Wrench }
+    ]
+  },
+  {
+    title: '系统维护',
+    icon: Settings,
+    path: '/system',
+    children: [
+      { title: '系统状态', path: '/system/status', icon: Server },
+      { title: '通知配置', path: '/system/notify', icon: Bell },
+      { title: '更新日志', path: '/system/changelog', icon: History },
+      { title: '关于系统', path: '/system/about', icon: Info }
+    ]
+  }
+];

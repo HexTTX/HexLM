@@ -1,0 +1,540 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import { ref } from 'vue'
+import AgentSupply from './AgentSupply.vue'
+import api from '@/lib/axios'
+import { useAppStore } from '@/stores/app'
+import type { Agent, Product, SupplyOrder } from '@/types'
+
+const toast = {
+  success: vi.fn(),
+  error: vi.fn(),
+  warning: vi.fn(),
+  processing: vi.fn(),
+  info: vi.fn()
+}
+
+const moduleDisabled = ref(false)
+const moduleLoading = ref(false)
+const checkModuleStatus = vi.fn()
+const goToAppConfig = vi.fn()
+
+vi.mock('@/lib/axios', () => ({
+  default: {
+    get: vi.fn(),
+    post: vi.fn()
+  }
+}))
+
+vi.mock('@/composables/useToast', () => ({
+  useToast: () => toast
+}))
+
+vi.mock('@/composables/useModuleGate', () => ({
+  useModuleGate: () => ({
+    moduleDisabled,
+    moduleLoading,
+    checkModuleStatus,
+    goToAppConfig
+  })
+}))
+
+vi.mock('@vueuse/core', async importOriginal => {
+  const actual = await importOriginal<typeof import('@vueuse/core')>()
+  return {
+    ...actual,
+    useDebounceFn: (fn: () => void) => fn
+  }
+})
+
+vi.mock('@/components/ui/dialog', () => ({
+  Dialog: { props: ['open'], template: '<div v-if="open"><slot /></div>' },
+  DialogContent: { template: '<div><slot /></div>' },
+  DialogDescription: { template: '<div><slot /></div>' },
+  DialogHeader: { template: '<div><slot /></div>' },
+  DialogTitle: { template: '<div><slot /></div>' },
+  DialogFooter: { template: '<div><slot /></div>' }
+}))
+
+vi.mock('@/components/ui/select', () => ({
+  Select: {
+    props: ['modelValue'],
+    emits: ['update:modelValue'],
+    provide(this: { $emit: (event: string, value: string) => void }) {
+      return {
+        updateSelectValue: (value: string) => this.$emit('update:modelValue', value)
+      }
+    },
+    template: '<div><slot /></div>'
+  },
+  SelectContent: { template: '<div><slot /></div>' },
+  SelectItem: {
+    props: ['value'],
+    inject: ['updateSelectValue'],
+    template: '<button type="button" @click="updateSelectValue(value)"><slot /></button>'
+  },
+  SelectTrigger: { template: '<button type="button"><slot /></button>' },
+  SelectValue: { template: '<span><slot /></span>' }
+}))
+
+const mockedApiGet = vi.mocked(api.get)
+const mockedApiPost = vi.mocked(api.post)
+
+const orders: SupplyOrder[] = [
+  {
+    id: 'order-1',
+    order_no: 'SUP-20260517-0001',
+    app_id: 'app-1',
+    agent_id: 'agent-1',
+    agent_name: 'Gold Agent',
+    product_id: 'product-1',
+    product_name: '月度会员',
+    product_type: 'time',
+    quantity: 20,
+    unit_price: 20.93,
+    total_price: 418.6,
+    status: 'pending',
+    cards: ['CARD-001', 'CARD-002'],
+    created_at: '2026-05-17T01:02:03Z',
+    completed_at: null
+  },
+  {
+    id: 'order-2',
+    order_no: 'SUP-20260517-0002',
+    app_id: 'app-1',
+    agent_id: 'agent-2',
+    agent_name: 'Silver Agent',
+    product_id: 'product-2',
+    product_name: '点数包-500',
+    product_type: 'points',
+    quantity: 5,
+    unit_price: 27.93,
+    total_price: 139.65,
+    status: 'failed',
+    cards: [],
+    created_at: '2026-05-17T02:03:04Z',
+    completed_at: null
+  }
+]
+
+const supplyAgents: Agent[] = [
+  {
+    id: 'agent-1',
+    user_id: 'admin-1',
+    name: 'Gold Agent',
+    contact: 'Alice',
+    phone: '13800000000',
+    email: 'gold@example.com',
+    level: 'gold',
+    status: 'active',
+    discount_rate: 70,
+    balance: 1000,
+    total_sales: 0,
+    total_orders: 0,
+    commission_rate: 10,
+    authorized_apps: ['app-1'],
+    username: 'gold-agent',
+    remark: '',
+    created_at: '2026-05-17T01:00:00Z',
+    updated_at: '2026-05-17T01:00:00Z'
+  },
+  {
+    id: 'agent-2',
+    user_id: 'admin-1',
+    name: 'Other App Agent',
+    contact: 'Bob',
+    phone: '13900000000',
+    email: 'other@example.com',
+    level: 'silver',
+    status: 'active',
+    discount_rate: 80,
+    balance: 1000,
+    total_sales: 0,
+    total_orders: 0,
+    commission_rate: 8,
+    authorized_apps: ['app-2'],
+    username: 'other-agent',
+    remark: '',
+    created_at: '2026-05-17T01:00:00Z',
+    updated_at: '2026-05-17T01:00:00Z'
+  }
+]
+
+const supplyProducts: Product[] = [
+  {
+    id: 'product-1',
+    app_id: 'app-1',
+    name: '月度会员',
+    type: 'time',
+    price: 29.9,
+    original_price: 39.9,
+    time_value: 30,
+    points_value: 0,
+    stock: 100,
+    sold: 0,
+    status: 'active',
+    sort_order: 1,
+    limit_per_user: 0,
+    created_at: '2026-05-17T01:00:00Z',
+    updated_at: '2026-05-17T01:00:00Z',
+    description: '月卡'
+  },
+  {
+    id: 'product-2',
+    app_id: 'app-1',
+    name: '下架商品',
+    type: 'points',
+    price: 10,
+    original_price: 10,
+    time_value: 0,
+    points_value: 100,
+    stock: 100,
+    sold: 0,
+    status: 'inactive',
+    sort_order: 2,
+    limit_per_user: 0,
+    created_at: '2026-05-17T01:00:00Z',
+    updated_at: '2026-05-17T01:00:00Z',
+    description: '不可供货'
+  }
+]
+
+
+async function mountAgentSupply() {
+  const wrapper = mount(AgentSupply, {
+    attachTo: document.body
+  })
+  await flushPromises()
+  return wrapper
+}
+
+function setupAppStore(currentAppId: string | null = 'app-1') {
+  const appStore = useAppStore()
+  appStore.apps = [
+    { app_id: 'app-1', name: 'Main App', status: 'active' }
+  ]
+  appStore.setCurrentApp(currentAppId)
+}
+
+function mockSupplyResponses(items = orders) {
+  const cloneOrders = () => items.map(item => ({
+    ...item,
+    cards: [...(item.cards || [])]
+  }))
+
+  mockedApiGet.mockImplementation((url: string) => {
+    if (url === 'agents/supply') {
+      return Promise.resolve({ data: { items: cloneOrders() } })
+    }
+    if (url === 'agents') {
+      return Promise.resolve({ data: { items: supplyAgents.map(item => ({ ...item, authorized_apps: [...item.authorized_apps] })) } })
+    }
+    if (url === '/market/products') {
+      return Promise.resolve({ data: { items: supplyProducts.map(item => ({ ...item })) } })
+    }
+    return Promise.resolve({ data: {} })
+  })
+}
+
+function searchInput(wrapper: ReturnType<typeof mount>) {
+  return wrapper.get<HTMLInputElement>('#supply-search')
+}
+
+function buttonByText(wrapper: ReturnType<typeof mount>, text: string) {
+  const button = wrapper.findAll('button').find(item => item.text().includes(text))
+  if (!button) throw new Error(`Button not found: ${text}`)
+  return button
+}
+
+function exactButtonByText(wrapper: ReturnType<typeof mount>, text: string) {
+  const button = wrapper.findAll('button').find(item => item.text().trim() === text)
+  if (!button) throw new Error(`Button not found: ${text}`)
+  return button
+}
+
+function headerButtonByText(text: string) {
+  const button = Array.from(document.querySelectorAll<HTMLButtonElement>('#page-header-actions button'))
+    .find(item => item.textContent?.includes(text))
+  if (!button) throw new Error(`Header button not found: ${text}`)
+  return button
+}
+
+describe('AgentSupply', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    localStorage.clear()
+    document.body.innerHTML = '<div id="page-header-actions"></div>'
+    moduleDisabled.value = false
+    moduleLoading.value = false
+    vi.clearAllMocks()
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    mockSupplyResponses()
+    mockedApiPost.mockResolvedValue({ data: {} })
+  })
+
+  afterEach(() => {
+    document.body.innerHTML = ''
+    vi.restoreAllMocks()
+  })
+
+  it('shows module disabled state and skips supply requests', async () => {
+    setupAppStore()
+    moduleDisabled.value = true
+    const wrapper = await mountAgentSupply()
+
+    expect(checkModuleStatus).toHaveBeenCalled()
+    expect(mockedApiGet).not.toHaveBeenCalledWith('agents/supply', expect.anything())
+    expect(wrapper.text()).toContain('代理商系统已禁用')
+    expect(wrapper.text()).toContain('当前应用的代理商系统未启用')
+  })
+
+  it('shows empty state and skips requests when no app is selected', async () => {
+    setupAppStore(null)
+    const wrapper = await mountAgentSupply()
+
+    expect(mockedApiGet).not.toHaveBeenCalledWith('agents/supply', expect.anything())
+    expect(wrapper.text()).toContain('暂无供货订单，请先创建应用')
+  })
+
+  it('loads supply orders when module is enabled', async () => {
+    setupAppStore()
+    const wrapper = await mountAgentSupply()
+
+    expect(mockedApiGet).toHaveBeenCalledWith('agents/supply', { params: { app_id: 'app-1' } })
+    expect(wrapper.text()).toContain('待处理')
+    expect(wrapper.text()).toContain('SUP-20260517-0001')
+    expect(wrapper.text()).toContain('Gold Agent')
+  })
+
+  it('reloads orders with keyword and status filters', async () => {
+    setupAppStore()
+    const wrapper = await mountAgentSupply()
+    mockedApiGet.mockClear()
+
+    await searchInput(wrapper).setValue('Gold')
+    await flushPromises()
+
+    expect(mockedApiGet).toHaveBeenLastCalledWith('agents/supply', {
+      params: {
+        app_id: 'app-1',
+        keyword: 'Gold'
+      }
+    })
+
+    await buttonByText(wrapper, '失败').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiGet).toHaveBeenLastCalledWith('agents/supply', {
+      params: {
+        app_id: 'app-1',
+        status: 'failed',
+        keyword: 'Gold'
+      }
+    })
+  })
+
+  it('renders supply order business fields', async () => {
+    setupAppStore()
+    const wrapper = await mountAgentSupply()
+
+    expect(wrapper.text()).toContain('SUP-20260517-0001')
+    expect(wrapper.text()).toContain('Gold Agent')
+    expect(wrapper.text()).toContain('月度会员')
+    expect(wrapper.text()).toContain('20')
+    expect(wrapper.text()).toContain('¥418.60')
+    expect(wrapper.text()).toContain('¥20.93/张')
+    expect(wrapper.text()).toContain('待处理')
+    expect(wrapper.text()).toContain('失败')
+  })
+
+  it('shows empty state and create supply entry', async () => {
+    setupAppStore()
+    mockSupplyResponses([])
+    const wrapper = await mountAgentSupply()
+
+    expect(wrapper.text()).toContain('暂无供货订单')
+    expect(wrapper.text()).toContain('新建供货')
+  })
+
+  it('shows error state and toast when supply list fails', async () => {
+    setupAppStore()
+    mockedApiGet.mockImplementation((url: string) => {
+      if (url === 'agents/supply') {
+        return Promise.reject({ response: { data: { message: '供货失败' } } })
+      }
+      return Promise.resolve({ data: {} })
+    })
+    const wrapper = await mountAgentSupply()
+
+    expect(wrapper.text()).toContain('供货订单暂时不可用')
+    expect(wrapper.text()).toContain('供货失败')
+    expect(toast.error).toHaveBeenCalledWith('供货失败')
+  })
+
+  it('validates and creates a supply order through backend API', async () => {
+    setupAppStore()
+    mockSupplyResponses([])
+    const wrapper = await mountAgentSupply()
+
+    await buttonByText(wrapper, '新建供货').trigger('click')
+    await flushPromises()
+
+    await exactButtonByText(wrapper, '创建订单').trigger('click')
+    expect(toast.warning).toHaveBeenCalledWith('请选择代理商和商品')
+
+    expect(mockedApiGet).toHaveBeenCalledWith('agents', { params: { status: 'active', page_size: 100 } })
+    expect(mockedApiGet).toHaveBeenCalledWith('/market/products', { params: { app_id: 'app-1', status: 'active', page_size: 100 } })
+    expect(wrapper.text()).toContain('Gold Agent')
+    expect(wrapper.text()).not.toContain('Other App Agent')
+    expect(wrapper.text()).toContain('月度会员')
+    expect(wrapper.text()).not.toContain('下架商品')
+
+    await buttonByText(wrapper, 'Gold Agent').trigger('click')
+    await buttonByText(wrapper, '月度会员').trigger('click')
+    await wrapper.get<HTMLInputElement>('input[type="number"]').setValue(3)
+    await exactButtonByText(wrapper, '创建订单').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPost).toHaveBeenCalledWith('agents/supply', {
+      app_id: 'app-1',
+      agent_id: 'agent-1',
+      product_id: 'product-1',
+      quantity: 3,
+      remark: ''
+    })
+    expect(toast.success).toHaveBeenCalledWith('供货订单已创建')
+    expect(mockedApiGet).toHaveBeenLastCalledWith('agents/supply', { params: { app_id: 'app-1' } })
+  })
+
+  it('shows create error and keeps dialog open when backend rejects supply order', async () => {
+    setupAppStore()
+    const wrapper = await mountAgentSupply()
+
+    await headerButtonByText('新建供货').click()
+    await flushPromises()
+
+    await buttonByText(wrapper, 'Gold Agent').trigger('click')
+    await buttonByText(wrapper, '月度会员').trigger('click')
+    mockedApiPost.mockRejectedValueOnce({ response: { data: { message: '代理商余额不足' } } })
+    mockedApiGet.mockClear()
+
+    await exactButtonByText(wrapper, '创建订单').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPost).toHaveBeenCalledWith('agents/supply', expect.objectContaining({
+      app_id: 'app-1',
+      agent_id: 'agent-1',
+      product_id: 'product-1'
+    }))
+    expect(toast.error).toHaveBeenCalledWith('代理商余额不足')
+    expect(mockedApiGet).not.toHaveBeenCalledWith('agents/supply', expect.anything())
+    expect(wrapper.text()).toContain('新建供货')
+  })
+
+  it('processes pending order and retries failed order', async () => {
+    setupAppStore()
+    const wrapper = await mountAgentSupply()
+
+    await exactButtonByText(wrapper, '处理').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPost).toHaveBeenCalledWith('/agents/supply/order-1/process')
+    expect(toast.processing).toHaveBeenCalledWith('开始处理订单...')
+
+    await exactButtonByText(wrapper, '重试').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPost).toHaveBeenCalledWith('/agents/supply/order-2/retry')
+    expect(toast.info).toHaveBeenCalledWith('订单已重置')
+  })
+
+  it('shows process error and keeps pending order unchanged when process fails', async () => {
+    setupAppStore()
+    const wrapper = await mountAgentSupply()
+    mockedApiPost.mockRejectedValueOnce({ response: { data: { message: '处理供货失败' } } })
+
+    await exactButtonByText(wrapper, '处理').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPost).toHaveBeenCalledWith('/agents/supply/order-1/process')
+    expect(toast.error).toHaveBeenCalledWith('处理供货失败')
+    expect(wrapper.text()).toContain('待处理')
+    expect(exactButtonByText(wrapper, '处理')).toBeTruthy()
+  })
+
+  it('shows retry error and keeps failed order unchanged when retry fails', async () => {
+    setupAppStore()
+    const wrapper = await mountAgentSupply()
+    mockedApiPost.mockRejectedValueOnce({ response: { data: { message: '重试供货失败' } } })
+
+    await exactButtonByText(wrapper, '重试').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPost).toHaveBeenCalledWith('/agents/supply/order-2/retry')
+    expect(toast.error).toHaveBeenCalledWith('重试供货失败')
+    expect(wrapper.text()).toContain('失败')
+    expect(exactButtonByText(wrapper, '重试')).toBeTruthy()
+  })
+
+  it('opens order detail dialog from row action', async () => {
+    setupAppStore()
+    const wrapper = await mountAgentSupply()
+
+    const iconButtons = wrapper.findAll('button').filter(item => item.text().trim() === '')
+    expect(iconButtons.length).toBeGreaterThan(0)
+    await iconButtons[0]!.trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('订单详情')
+    expect(wrapper.text()).toContain('订单信息')
+    expect(wrapper.text()).toContain('订单概况')
+    expect(wrapper.text()).toContain('卡密列表 (2张)')
+    expect(wrapper.text()).toContain('CARD-001')
+    expect(wrapper.text()).toContain('CARD-002')
+  })
+
+  it('refreshes supply orders successfully', async () => {
+    setupAppStore()
+    await mountAgentSupply()
+    mockedApiGet.mockClear()
+
+    headerButtonByText('刷新').click()
+    await flushPromises()
+
+    expect(mockedApiGet).toHaveBeenCalledWith('agents/supply', { params: { app_id: 'app-1' } })
+    expect(toast.success).toHaveBeenCalledWith('供货订单已刷新')
+  })
+
+  it('keeps cached supply orders and shows stale alert when refresh fails', async () => {
+    setupAppStore()
+    const wrapper = await mountAgentSupply()
+    mockedApiGet.mockImplementation((url: string) => {
+      if (url === 'agents/supply') {
+        return Promise.reject({ response: { data: { message: '刷新供货失败' } } })
+      }
+      return Promise.resolve({ data: {} })
+    })
+
+    headerButtonByText('刷新').click()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('当前显示的是上次成功加载的供货订单')
+    expect(wrapper.text()).toContain('SUP-20260517-0001')
+    expect(toast.error).toHaveBeenCalledWith('刷新供货失败')
+  })
+
+  it('reloads module status and supply orders when current app changes', async () => {
+    setupAppStore()
+    await mountAgentSupply()
+    mockedApiGet.mockClear()
+    checkModuleStatus.mockClear()
+
+    const appStore = useAppStore()
+    appStore.setCurrentApp('app-2')
+    await flushPromises()
+
+    expect(checkModuleStatus).toHaveBeenCalled()
+    expect(mockedApiGet).toHaveBeenCalledWith('agents/supply', { params: { app_id: 'app-2' } })
+  })
+})

@@ -1,0 +1,288 @@
+<p align="center">
+  <img src="frontend/public/HexLM.svg" alt="HexLM" width="128">
+</p>
+
+<p align="center">
+  <a href="README.md">English</a> | <b>中文</b>
+</p>
+
+<h1 align="center">HexLM</h1>
+
+<p align="center">
+  <b>面向商业软件的自托管授权、激活、交易与客户端云服务平台。</b>
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/Go-1.25-00ADD8?style=for-the-badge&logo=go&logoColor=white" alt="Go">
+  <img src="https://img.shields.io/badge/Gin-1.11-00ACD7?style=for-the-badge" alt="Gin">
+  <img src="https://img.shields.io/badge/Vue-3-42B883?style=for-the-badge&logo=vue.js&logoColor=white" alt="Vue">
+  <img src="https://img.shields.io/badge/Vite-7-646CFF?style=for-the-badge&logo=vite&logoColor=white" alt="Vite">
+  <img src="https://img.shields.io/badge/DB-MySQL%20%7C%20SQLite-336791?style=for-the-badge" alt="Database">
+  <img src="https://img.shields.io/badge/Docker-Ready-2496ED?style=for-the-badge&logo=docker&logoColor=white" alt="Docker">
+</p>
+
+**HexLM 帮助软件团队用一套统一后端运营授权与客户端服务。** 它覆盖应用管理、授权用户、设备绑定、卡密、订阅、代理分销、订单支付、版本分发、客户端配置、云函数、推送、存储和操作审计。
+
+项目可以使用完整的 **MySQL** 部署形态，也可以使用 **SQLite** 作为轻量单机部署。Vue 管理后台在生产环境中由 Go 服务统一承载，因此可以作为紧凑的单服务或容器栈发布。
+
+<table>
+<tr><td width="210"><b>授权运营</b></td><td>管理应用、用户、设备、会话、试用、卡密、余额、版本发布和客户端访问策略。</td></tr>
+<tr><td><b>交易流程</b></td><td>运营商品、套餐、订单、支付通道、退款、促销、代理供货单和账户账本。</td></tr>
+<tr><td><b>客户端云服务</b></td><td>提供客户端登录、心跳、设备绑定、充值、转账、配置、云函数、推送和对象存储接口。</td></tr>
+<tr><td><b>可视化管理后台</b></td><td>内置 Vue 控制台，用于日常运营、审计查看、系统配置、接口文档和运行状态监控。</td></tr>
+<tr><td><b>灵活部署</b></td><td>支持 Docker 镜像、本地源码容器构建、SQLite 轻量模式，以及 Go + Vite 本地开发。</td></tr>
+</table>
+
+---
+
+## 目录
+
+- [快速开始](#快速开始)
+- [完整文档](#完整文档)
+- [升级与本地开发](#升级与本地开发)
+- [环境配置](#环境配置)
+- [对外接口](#对外接口)
+- [管理后台](#管理后台)
+- [核心能力](#核心能力)
+- [目录结构](#目录结构)
+- [开源协议](#开源协议)
+
+---
+
+## 快速开始
+
+> 详细部署说明请参考：[DEPLOYMENT.md](docs/DEPLOYMENT.md)
+
+### 交互式部署
+
+```bash
+git clone <repository-url> hexmlm
+cd hexmlm
+bash deploy/deploy.sh
+```
+
+交互式脚本会准备 `.env`、选择部署模式、写入运行密钥，并启动对应的 Docker Compose 编排。
+
+### 部署模式总览
+
+| 模式 | 文件 | 适用场景 |
+| --- | --- | --- |
+| Docker 镜像部署 | `deploy/compose/docker-compose.yml` | **推荐**，服务器或测试环境，直接使用预构建镜像 |
+| 本地源码容器构建 | `deploy/compose/docker-compose.local.yml` | 本地改代码后做完整容器验证 |
+| SQLite 轻量部署 | `deploy/compose/docker-compose.sqlite.yml` | 单机轻量部署，不依赖外部 MySQL 服务 |
+| SQLite 本地源码构建 | `deploy/compose/docker-compose.sqlite.local.yml` | 本地改代码后验证 SQLite 轻量模式 |
+| 本地开发 | `go run .` + `npm run dev` | 前后端联调与调试 |
+
+### 部署命令速查
+
+标准镜像版：
+
+```bash
+cp deploy/env/.env.example .env
+docker compose --env-file .env -f deploy/compose/docker-compose.yml up -d
+docker compose --env-file .env -f deploy/compose/docker-compose.yml logs -f hexmlm
+```
+
+标准本地构建版：
+
+```bash
+cp deploy/env/.env.example .env
+docker compose --env-file .env -f deploy/compose/docker-compose.local.yml up -d --build
+docker compose --env-file .env -f deploy/compose/docker-compose.local.yml logs -f hexmlm
+```
+
+SQLite 镜像版：
+
+```bash
+cp deploy/env/.env.sqlite.example .env
+docker compose --env-file .env -f deploy/compose/docker-compose.sqlite.yml up -d
+docker compose --env-file .env -f deploy/compose/docker-compose.sqlite.yml logs -f hexmlm
+```
+
+SQLite 本地构建版：
+
+```bash
+cp deploy/env/.env.sqlite.example .env
+docker compose --env-file .env -f deploy/compose/docker-compose.sqlite.local.yml up -d --build
+docker compose --env-file .env -f deploy/compose/docker-compose.sqlite.local.yml logs -f hexmlm
+```
+
+启动后访问：
+
+- 管理后台：`http://localhost:8080/admin/`
+- 健康检查：`http://localhost:8080/health`
+
+---
+
+## 完整文档
+
+| 文档 | 说明 | 路径 |
+| --- | --- | --- |
+| [English README](README.md) | 英文项目介绍、部署和后台功能概览 | `README.md` |
+| [API 文档](docs/API.md) | 对外接口分类、入口和响应约定 | `docs/API.md` |
+| [部署文档](docs/DEPLOYMENT.md) | 部署模式、启动命令和升级说明 | `docs/DEPLOYMENT.md` |
+| [配置文档](docs/CONFIGURATION.md) | 配置文件、环境变量和运行设置 | `docs/CONFIGURATION.md` |
+| [架构文档](docs/ARCHITECTURE.md) | 系统模块、存储布局和后台嵌入模型 | `docs/ARCHITECTURE.md` |
+| [故障排查](docs/TROUBLESHOOTING.md) | 常见部署与运行检查 | `docs/TROUBLESHOOTING.md` |
+| [贡献指南](docs/CONTRIBUTING.md) | 开发流程、测试和 PR 要求 | `docs/CONTRIBUTING.md` |
+| [更新日志](docs/CHANGELOG.md) | 版本记录和重要变更 | `docs/CHANGELOG.md` |
+
+---
+
+## 升级与本地开发
+
+升级镜像部署：
+
+```bash
+docker compose --env-file .env -f deploy/compose/docker-compose.yml pull
+docker compose --env-file .env -f deploy/compose/docker-compose.yml up -d
+docker compose --env-file .env -f deploy/compose/docker-compose.yml logs -f hexmlm
+```
+
+后端与嵌入式前端运行：
+
+```bash
+go mod download
+cd frontend
+npm ci
+npm run build
+cd ..
+go run .
+```
+
+前端开发服务：
+
+```bash
+cd frontend
+npm ci
+npm run dev
+```
+
+构建检查：
+
+```bash
+cd frontend
+npm run build
+npm run test -- --run
+
+cd ..
+go test ./...
+go build .
+```
+
+---
+
+## 环境配置
+
+主要配置参考：
+
+| 文件 | 用途 |
+| --- | --- |
+| `deploy/config/config.example.yaml` | 后端运行配置示例 |
+| `deploy/env/.env.example` | MySQL 部署环境变量示例 |
+| `deploy/env/.env.sqlite.example` | SQLite 部署环境变量示例 |
+| `deploy/compose/docker-compose.yml` | Docker 镜像 + MySQL 部署 |
+| `deploy/compose/docker-compose.local.yml` | 本地源码构建 + MySQL 部署 |
+| `deploy/compose/docker-compose.sqlite.yml` | Docker 镜像 + SQLite 部署 |
+| `deploy/compose/docker-compose.sqlite.local.yml` | 本地源码构建 + SQLite 部署 |
+
+常用环境变量：
+
+| 变量 | 说明 |
+| --- | --- |
+| `BIND_HOST` | Docker Compose 端口绑定地址 |
+| `HEXLM_PORT` | Docker Compose 暴露的 HTTP 端口 |
+| `HEXLM_IMAGE` | 镜像部署使用的 Docker 镜像 |
+| `CONFIG_PATH` | 后端运行配置文件路径 |
+| `APP_ENV` | 运行环境，例如 `production` |
+| `SERVER_HOST` | 容器或进程内部的 HTTP 监听地址 |
+| `SERVER_PORT` | 容器或进程内部的 HTTP 监听端口 |
+| `DB_TYPE` | 数据库类型，`mysql` 或 `sqlite` |
+| `DB_HOST` | `DB_TYPE=mysql` 时的 MySQL 地址 |
+| `DB_PORT` | MySQL 端口 |
+| `DB_USERNAME` | MySQL 应用用户 |
+| `DB_PASSWORD` | MySQL 应用密码 |
+| `DB_NAME` | 数据库名称 |
+| `JWT_SECRET` | 可选 JWT 签名密钥 |
+| `HEXLM_MASTER_SALT` | 可选运行主盐值 |
+
+---
+
+## 对外接口
+
+HexLM 为管理后台、代理端、公开商店页和客户端应用提供后端接口。主要接口组包括：
+
+| 区域 | 能力 |
+| --- | --- |
+| 管理端 | 仪表盘、应用、用户、卡密、订单、支付、代理、审计日志、系统设置 |
+| 客户端 | 登录、注册、心跳、设备绑定、充值、转账、试用、配置、存储 |
+| 代理端 | 代理账号、供货单、用户/订单视图、财务账本、审计记录 |
+| 云服务 | 云配置、云函数、推送消息、存储 |
+| 系统 | 健康检查、更新日志、接口指南、OpenAPI 元数据、运行诊断 |
+
+---
+
+## 管理后台
+
+管理后台基于 Vue 3 和 Vite 构建，生产构建中由 Go 后端统一提供访问。
+
+| 区域 | 能力 |
+| --- | --- |
+| 仪表盘 | 总览、趋势面板、运行状态 |
+| 应用 | 应用设置、版本、公告 |
+| 授权用户 | 用户、设备、会话、余额、重置流程 |
+| 商店 | 商品、订单、支付通道、促销 |
+| 代理 | 代理账号、供货单、账本、审计 |
+| 云服务 | 云配置、云函数、推送、存储 |
+| 系统 | 运行状态、更新日志、通知、接口文档 |
+
+---
+
+## 核心能力
+
+### 应用与授权生命周期
+
+HexLM 将每个软件产品建模为一个应用。应用可以拥有独立的客户端配置、版本记录、设备策略、试用策略和运营设置。
+
+### 用户、卡密与会话
+
+平台支持授权用户、卡密激活、设备绑定、登录会话、心跳记录、余额变更和充值记录。
+
+### 交易与代理运营
+
+HexLM 包含商品套餐、订单、支付通道、退款处理、促销、代理账号、代理供货单和账户账本。
+
+### 云端运行服务
+
+客户端应用可以通过 HexLM 管理的接口使用云配置、云函数、推送消息和存储功能。
+
+### 单服务部署
+
+前端可以构建为静态资源并嵌入 Go 后端，使系统可以以紧凑的服务或容器镜像发布。
+
+---
+
+## 目录结构
+
+```text
+HexLM/
+|- main.go                     # 根目录服务入口
+|- frontend_embed.go           # 生产环境嵌入 frontend/dist
+|- Dockerfile                  # 多阶段生产镜像构建
+|- Makefile                    # 常用开发和构建命令
+|- api/                        # HTTP 处理器与接口文档
+|- assets/                     # 后端运行资源
+|- config/                     # 配置加载
+|- database/                   # 数据库核心与 GORM 模型
+|- deploy/                     # 部署脚本、Compose 文件和示例配置
+|- docs/                       # 公开项目文档
+|- frontend/                   # Vue 3 管理后台
+|- internal/                   # 启动、中间件、服务、辅助代码和工具
+`- payment/                    # 支付适配
+```
+
+---
+
+## 开源协议
+
+Apache License 2.0

@@ -1,0 +1,51 @@
+name: 后台 UI / 交互问题
+description: 页面显示、交互、样式、移动端适配、可用性问题
+title: "[UI] "
+labels: ["type/ui"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        截图里如果包含账号、订单、邮箱、手机号、密钥或私有数据，请先打码。
+
+  - type: checkboxes
+    id: prechecks
+    attributes:
+      label: 提交前确认
+      options:
+        - label: 我已经打码截图和日志里的敏感信息
+          required: true
+
+  - type: textarea
+    id: page
+    attributes:
+      label: 出问题的页面或功能
+      placeholder: |
+        例如：系统设置页、订单详情弹窗、应用版本列表、文档调试工具。
+    validations:
+      required: true
+
+  - type: textarea
+    id: issue
+    attributes:
+      label: 具体问题
+      placeholder: |
+        例如：按钮被遮挡、表格横向滚动异常、刷新后筛选丢失、移动端无法点击。
+    validations:
+      required: true
+
+  - type: textarea
+    id: environment
+    attributes:
+      label: 浏览器和设备
+      value: |
+        - 浏览器：
+        - 屏幕尺寸：
+        - 操作系统：
+        - HexLM 版本或 commit：
+
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: 截图或录屏
+      description: 请先打码敏感信息。

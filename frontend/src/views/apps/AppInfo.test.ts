@@ -1,0 +1,520 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import AppInfo from './AppInfo.vue'
+import api from '@/lib/axios'
+
+const routerMocks = vi.hoisted(() => ({
+  route: { query: {} as Record<string, string> },
+  push: vi.fn(),
+  replace: vi.fn()
+}))
+
+const copy = vi.hoisted(() => vi.fn())
+const confirm = vi.hoisted(() => vi.fn())
+
+const toast = {
+  success: vi.fn(),
+  error: vi.fn(),
+  warning: vi.fn(),
+  enabled: vi.fn(),
+  disabled: vi.fn(),
+  info: vi.fn(),
+  deleted: vi.fn(),
+  processing: vi.fn()
+}
+let triggerVersionSortMode: (() => void) | undefined
+
+vi.mock('vue-router', () => ({
+  useRoute: () => routerMocks.route,
+  useRouter: () => ({
+    push: routerMocks.push,
+    replace: routerMocks.replace
+  })
+}))
+
+vi.mock('@/lib/axios', () => ({
+  default: {
+    get: vi.fn(),
+    post: vi.fn(),
+    put: vi.fn(),
+    delete: vi.fn()
+  }
+}))
+
+vi.mock('@vueuse/core', async () => {
+  const actual = await vi.importActual<typeof import('@vueuse/core')>('@vueuse/core')
+  return {
+    ...actual,
+    useClipboard: () => ({ copy })
+  }
+})
+
+vi.mock('@/composables/useToast', () => ({
+  useToast: () => toast
+}))
+
+vi.mock('@/composables/useConfirm', () => ({
+  useConfirm: () => ({ confirm })
+}))
+
+vi.mock('@/composables/useLongPressSort', () => ({
+  useLongPressSort: (options: { onTrigger: () => void }) => {
+    triggerVersionSortMode = options.onTrigger
+    return {
+      handlers: {}
+    }
+  }
+}))
+
+vi.mock('@/components/DecryptedText.vue', () => ({
+  default: {
+    props: ['text'],
+    template: '<span>{{ text }}</span>'
+  }
+}))
+
+vi.mock('@/components/ui/dialog', () => ({
+  Dialog: { props: ['open'], template: '<div v-if="open"><slot /></div>' },
+  DialogContent: { template: '<div><slot /></div>' },
+  DialogHeader: { template: '<div><slot /></div>' },
+  DialogTitle: { template: '<div><slot /></div>' }
+}))
+
+vi.mock('@/components/ui/tabs', () => ({
+  Tabs: { template: '<div><slot /></div>' },
+  TabsContent: { template: '<section><slot /></section>' },
+  TabsList: { template: '<div><slot /></div>' },
+  TabsTrigger: { template: '<button type="button"><slot /></button>' }
+}))
+
+vi.mock('@/components/ui/select', () => ({
+  Select: { template: '<div><slot /></div>' },
+  SelectContent: { template: '<div><slot /></div>' },
+  SelectItem: { template: '<button type="button"><slot /></button>' },
+  SelectTrigger: { template: '<button type="button"><slot /></button>' },
+  SelectValue: { template: '<span><slot /></span>' }
+}))
+
+const mockedApiGet = vi.mocked(api.get)
+const mockedApiPost = vi.mocked(api.post)
+const mockedApiPut = vi.mocked(api.put)
+const mockedApiDelete = vi.mocked(api.delete)
+
+const appInfo = {
+  name: 'Dragon App',
+  description: 'Main app config',
+  encryption_mode: 'lightweight',
+  secret_key: '',
+  obfuscation_key: '',
+  x25519_public_key: '',
+  mlkem_public_key: '',
+  ed_public_key: '',
+  login_mode: 'account,card',
+  billing_mode: 'time',
+  heartbeat_interval: 120,
+  bind_device: true,
+  max_unbinds_daily: 3,
+  unbind_cost: 30,
+  unbind_cost_time: 60,
+  log_cost: false,
+  allow_expired_login: false,
+  captcha_scenes: 'login',
+  trial_time: 60,
+  trial_points: 10,
+  trial_card_type: 'none',
+  market_enabled: true,
+  app_id: 'app-1',
+  updated_at: '2026-05-17T00:00:00Z',
+  min_version: '1.0.0',
+  force_update: false,
+  trial_limit_enabled: true,
+  trial_limit: 1,
+  allow_register: true,
+  allow_trial: true,
+  adaptive_heartbeat: false,
+  min_heartbeat: 30,
+  max_heartbeat: 300,
+  allow_multi_instance: false,
+  allow_multi_device: false,
+  max_instances: 1,
+  max_devices: 1,
+  market_auto_deliver: true,
+  market_stock_alert: 10,
+  market_allow_refund: false,
+  promotion_enabled: true,
+  agent_enabled: true,
+  cloud_enabled: true,
+  auth_methods: 'email,device,card',
+  reset_code_cooldown: 60,
+  reset_code_daily_limit: 5,
+  reset_fail_lock_minutes: 30,
+  reset_fail_max_attempts: 5,
+  reset_daily_limit: 3,
+  reset_limit_cycle_days: 1,
+  default_unbind_quota: 3
+}
+
+const secrets = {
+  secret_key: 'lightweight-secret-key',
+  x25519_public_key: 'x25519-public-key',
+  mlkem_public_key: 'mlkem-public-key',
+  ed_public_key: 'ed-public-key'
+}
+
+const versions = [
+  {
+    id: 'version-1',
+    app_id: 'app-1',
+    version: '1.0.0',
+    version_code: 1,
+    version_key: 'version-key-1',
+    title: 'v1',
+    description: 'first',
+    download_url: 'https://example.test/app.zip',
+    file_size: 1024,
+    file_hash: 'hash',
+    platform: 'all',
+    force_update: false,
+    min_version: '',
+    status: 'active',
+    published_at: '2026-05-17T00:00:00Z',
+    created_at: '2026-05-17T00:00:00Z'
+  },
+  {
+    id: 'version-2',
+    app_id: 'app-1',
+    version: '0.9.0',
+    version_code: 0,
+    version_key: 'version-key-2',
+    title: 'v0.9',
+    description: 'previous',
+    download_url: 'https://example.test/app-old.zip',
+    file_size: 512,
+    file_hash: 'old-hash',
+    platform: 'windows',
+    force_update: false,
+    min_version: '',
+    status: 'inactive',
+    published_at: '2026-05-16T00:00:00Z',
+    created_at: '2026-05-16T00:00:00Z'
+  }
+]
+
+function createVersions() {
+  return versions.map(version => ({ ...version }))
+}
+
+async function mountAppInfo() {
+  const wrapper = mount(AppInfo, {
+    attachTo: document.body
+  })
+  await flushPromises()
+  await flushPromises()
+  return wrapper
+}
+
+function mockAppInfoResponses() {
+  mockedApiGet.mockImplementation((url: string) => {
+    if (url === '/apps/app-1') {
+      return Promise.resolve({ data: { ...appInfo } })
+    }
+    if (url === '/apps/app-1/versions') {
+      return Promise.resolve({ data: { items: createVersions() } })
+    }
+    return Promise.resolve({ data: {} })
+  })
+  mockedApiPost.mockImplementation((url: string) => {
+    if (url === '/apps/app-1/secrets') {
+      return Promise.resolve({ data: secrets })
+    }
+    return Promise.resolve({ data: {} })
+  })
+  mockedApiPut.mockResolvedValue({ data: {} })
+  mockedApiDelete.mockResolvedValue({ data: {} })
+}
+
+function buttonByText(wrapper: ReturnType<typeof mount>, text: string) {
+  const button = wrapper.findAll('button').find(item => item.text().includes(text))
+  if (!button) throw new Error(`Button not found: ${text}`)
+  return button
+}
+
+function exactButtonByText(wrapper: ReturnType<typeof mount>, text: string) {
+  const button = wrapper.findAll('button').find(item => item.text().trim() === text)
+  if (!button) throw new Error(`Button not found: ${text}`)
+  return button
+}
+
+function titleButtons(wrapper: ReturnType<typeof mount>, title: string, scope: Pick<ReturnType<typeof mount>, 'findAll'> = wrapper) {
+  return scope.findAll(`button[title="${title}"]`)
+}
+
+function firstTitleButton(wrapper: ReturnType<typeof mount>, title: string, scope: Pick<ReturnType<typeof mount>, 'findAll'> = wrapper) {
+  const button = titleButtons(wrapper, title, scope)[0]
+  if (!button) throw new Error(`Button not found: ${title}`)
+  return button
+}
+
+function inputByPlaceholder(wrapper: ReturnType<typeof mount>, placeholder: string) {
+  const input = wrapper.find(`input[placeholder="${placeholder}"]`)
+  if (!input.exists()) throw new Error(`Input not found: ${placeholder}`)
+  return input
+}
+
+function versionCardByText(wrapper: ReturnType<typeof mount>, text: string) {
+  const card = wrapper.findAll('[draggable="true"]').find(item => item.text().includes(text))
+  if (!card) throw new Error(`Version card not found: ${text}`)
+  return card
+}
+
+function versionSection(wrapper: ReturnType<typeof mount>) {
+  return sectionByText(wrapper, '版本历史', '版本总数', '强制更新', '版本密钥')
+}
+
+function sectionByText(wrapper: ReturnType<typeof mount>, ...texts: string[]) {
+  const section = wrapper.findAll('div')
+    .filter(item => texts.every(text => item.text().includes(text)))
+    .sort((left, right) => left.text().length - right.text().length)[0]
+  if (!section) throw new Error(`Section not found: ${texts.join(', ')}`)
+  return section
+}
+
+describe('AppInfo', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    document.body.innerHTML = ''
+    routerMocks.route.query = { id: 'app-1' }
+    vi.clearAllMocks()
+    triggerVersionSortMode = undefined
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    confirm.mockResolvedValue(true)
+    mockAppInfoResponses()
+  })
+
+  afterEach(() => {
+    vi.clearAllTimers()
+    vi.useRealTimers()
+    document.body.innerHTML = ''
+    vi.restoreAllMocks()
+  })
+
+  it('redirects to dashboard overview when app id is missing', async () => {
+    routerMocks.route.query = {}
+
+    await mountAppInfo()
+
+    expect(routerMocks.push).toHaveBeenCalledWith('/dashboard/overview')
+    expect(mockedApiGet).not.toHaveBeenCalledWith('/apps/app-1')
+  })
+
+  it('loads app info secrets and versions', async () => {
+    const wrapper = await mountAppInfo()
+
+    expect(mockedApiGet).toHaveBeenCalledWith('/apps/app-1')
+    expect(mockedApiPost).toHaveBeenCalledWith('/apps/app-1/secrets', {})
+    expect(mockedApiGet).toHaveBeenCalledWith('/apps/app-1/versions')
+    expect(wrapper.text()).toContain('配置管理: Dragon App')
+    expect(wrapper.text()).toContain('app-1')
+    expect(wrapper.text()).toContain('业务配置')
+    expect(wrapper.text()).toContain('通信加密')
+    expect(wrapper.text()).toContain('version-key-1')
+  })
+
+  it('saves app configuration', async () => {
+    const wrapper = await mountAppInfo()
+
+    await exactButtonByText(wrapper, '保存配置').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPut).toHaveBeenCalledWith('/apps/app-1', expect.objectContaining({
+      name: 'Dragon App',
+      app_id: 'app-1',
+      encryption_mode: 'lightweight'
+    }))
+    expect(toast.success).toHaveBeenCalledWith('配置已成功保存')
+  })
+
+  it('shows save error and restores action when app configuration update fails', async () => {
+    const wrapper = await mountAppInfo()
+    mockedApiPut.mockRejectedValueOnce({ response: { data: { message: '保存配置失败' } } })
+    mockedApiGet.mockClear()
+
+    await exactButtonByText(wrapper, '保存配置').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPut).toHaveBeenCalledWith('/apps/app-1', expect.objectContaining({
+      name: 'Dragon App',
+      app_id: 'app-1',
+      encryption_mode: 'lightweight'
+    }))
+    expect(toast.error).toHaveBeenCalledWith('保存失败: 保存配置失败')
+    expect(toast.success).not.toHaveBeenCalledWith('配置已成功保存')
+    expect(mockedApiGet).not.toHaveBeenCalled()
+    expect(exactButtonByText(wrapper, '保存配置').attributes('disabled')).toBeUndefined()
+  })
+
+  it('shows toast when app info loading fails', async () => {
+    mockedApiGet.mockImplementation((url: string) => {
+      if (url === '/apps/app-1') {
+        return Promise.reject({ response: { data: { message: '应用不存在' } } })
+      }
+      return Promise.resolve({ data: {} })
+    })
+
+    await mountAppInfo()
+
+    expect(toast.error).toHaveBeenCalledWith('加载失败: 应用不存在')
+  })
+
+  it('shows toast when secret loading fails', async () => {
+    mockedApiPost.mockImplementation((url: string) => {
+      if (url === '/apps/app-1/secrets') {
+        return Promise.reject({ response: { data: { message: '密钥失败' } } })
+      }
+      return Promise.resolve({ data: {} })
+    })
+
+    const wrapper = await mountAppInfo()
+
+    expect(wrapper.text()).toContain('配置管理: Dragon App')
+    expect(toast.error).toHaveBeenCalledWith('密钥失败')
+  })
+
+  it('copies the selected version key', async () => {
+    const wrapper = await mountAppInfo()
+    const copyButtons = titleButtons(wrapper, '复制')
+
+    expect(copyButtons.length).toBeGreaterThan(1)
+    await copyButtons[1]!.trigger('click')
+
+    expect(copy).toHaveBeenCalledWith('version-key-1')
+    expect(toast.success).toHaveBeenCalledWith('已复制版本密钥')
+  })
+
+  it('toggles market cloud and agent modules', async () => {
+    const wrapper = await mountAppInfo()
+
+    await sectionByText(wrapper, '商城配置', '销售链接', '库存预警')
+      .findAll('div')
+      .find(item => item.text().trim() === '已启用')!
+      .trigger('click')
+    await sectionByText(wrapper, '云功能', '云配置', '云函数')
+      .findAll('div')
+      .find(item => item.text().trim() === '已启用')!
+      .trigger('click')
+    await sectionByText(wrapper, '代理商系统', '代理商管理', '代理进货')
+      .findAll('div')
+      .find(item => item.text().trim() === '已启用')!
+      .trigger('click')
+
+    expect(toast.disabled).toHaveBeenCalledWith('已关闭支持自购')
+    expect(toast.disabled).toHaveBeenCalledWith('已关闭云功能')
+    expect(toast.disabled).toHaveBeenCalledWith('已关闭代理商系统')
+
+    await exactButtonByText(wrapper, '保存配置').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPut).toHaveBeenCalledWith('/apps/app-1', expect.objectContaining({
+      market_enabled: false,
+      cloud_enabled: false,
+      agent_enabled: false
+    }))
+  })
+
+  it('switches to versions tab and requests version list', async () => {
+    const wrapper = await mountAppInfo()
+    mockedApiGet.mockClear()
+
+    await buttonByText(wrapper, '版本管理').trigger('click')
+
+    expect(routerMocks.replace).toHaveBeenCalledWith({ query: { id: 'app-1', tab: 'versions' } })
+    expect(mockedApiGet).toHaveBeenCalledWith('/apps/app-1/versions')
+  })
+
+  it('toggles version status and force update flags', async () => {
+    const wrapper = await mountAppInfo()
+    const versionsArea = versionSection(wrapper)
+    mockedApiPost.mockImplementation((url: string) => {
+      if (url === '/apps/versions/version-1/toggle') {
+        return Promise.resolve({ data: { status: 'inactive' } })
+      }
+      return Promise.resolve({ data: {} })
+    })
+
+    await firstTitleButton(wrapper, '禁用版本', versionsArea).trigger('click')
+    await firstTitleButton(wrapper, '开启强制更新', versionsArea).trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPost).toHaveBeenCalledWith('/apps/versions/version-1/toggle')
+    expect(mockedApiPut).toHaveBeenCalledWith('/apps/versions/version-1', { force_update: true })
+    expect(toast.disabled).toHaveBeenCalledWith('版本已禁用')
+    expect(toast.enabled).toHaveBeenCalledWith('已开启强制更新')
+  })
+
+  it('edits and saves an existing version key', async () => {
+    const wrapper = await mountAppInfo()
+    const versionsArea = versionSection(wrapper)
+
+    await firstTitleButton(wrapper, '编辑密钥', versionsArea).trigger('click')
+    await inputByPlaceholder(wrapper, '输入版本密钥').setValue('manual-version-key')
+    await exactButtonByText(wrapper, '保存').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPut).toHaveBeenCalledWith('/apps/versions/version-1', {
+      version_key: 'manual-version-key'
+    })
+    expect(toast.success).toHaveBeenCalledWith('版本密钥已更新')
+    expect(wrapper.text()).toContain('manual-version-key')
+  })
+
+  it('resets copies and deletes a version key flow item', async () => {
+    const wrapper = await mountAppInfo()
+    const versionsArea = versionSection(wrapper)
+
+    await firstTitleButton(wrapper, '重置密钥', versionsArea).trigger('click')
+    await flushPromises()
+    await firstTitleButton(wrapper, '复制密钥', versionsArea).trigger('click')
+    await triggerVersionSortMode?.()
+    await flushPromises()
+    await versionCardByText(wrapper, 'v1.0.0').find('button.text-destructive').trigger('click')
+    await flushPromises()
+
+    expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ title: '重置版本密钥' }))
+    expect(mockedApiPut).toHaveBeenCalledWith('/apps/versions/version-1', {
+      version_key: expect.any(String)
+    })
+    expect(copy).toHaveBeenCalled()
+    expect(mockedApiDelete).toHaveBeenCalledWith('/apps/versions/version-1')
+    expect(toast.success).toHaveBeenCalledWith('版本密钥已重置')
+    expect(toast.success).toHaveBeenCalledWith('已复制版本密钥')
+    expect(toast.deleted).toHaveBeenCalledWith('版本已删除')
+    expect(wrapper.text()).not.toContain('version-key-1')
+  })
+
+  it('saves version drag sort order', async () => {
+    const wrapper = await mountAppInfo()
+    const dataTransfer = {
+      effectAllowed: '',
+      dropEffect: '',
+      setData: vi.fn()
+    }
+
+    triggerVersionSortMode?.()
+    await flushPromises()
+    await versionCardByText(wrapper, 'v1.0.0').trigger('dragstart', { dataTransfer })
+    await versionCardByText(wrapper, 'v0.9.0').trigger('drop', {
+      dataTransfer,
+      preventDefault: vi.fn()
+    })
+    await flushPromises()
+
+    expect(toast.processing).toHaveBeenCalledWith('进入排序模式，拖拽调整顺序，点击右上角删除')
+    expect(mockedApiPost).toHaveBeenCalledWith('apps/versions/sort', {
+      orders: [
+        { id: 'version-2', sort_order: 0 },
+        { id: 'version-1', sort_order: 1 }
+      ]
+    })
+    expect(toast.success).toHaveBeenCalledWith('排序已保存')
+  })
+})

@@ -1,0 +1,131 @@
+package api
+
+import (
+	"net/http"
+	"strconv"
+	"strings"
+
+	"hexmlm/database/models"
+	"hexmlm/internal/kit"
+	"hexmlm/internal/services"
+
+	"github.com/gin-gonic/gin"
+	"go.uber.org/zap"
+)
+
+func GetAgentAuditRecordsPortal(c *gin.Context) {
+	agent, ok := getCurrentAgent(c)
+	if !ok {
+		return
+	}
+
+	appID := strings.TrimSpace(c.Query("app_id"))
+	status := strings.TrimSpace(c.Query("status"))
+	keyword := strings.TrimSpace(c.Query("keyword"))
+	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
+	pageSize, _ := strconv.Atoi(c.DefaultQuery("page_size", "20"))
+
+	if page < 1 {
+		page = 1
+	}
+	if pageSize < 1 || pageSize > 100 {
+		pageSize = 20
+	}
+
+	allowedApps, err := getAgentAuthorizedApps(agent)
+	if err != nil {
+		kit.Logger.Error("获取代理授权应用失败",
+			zap.String("agent_id", agent.AgentID),
+			zap.Error(err))
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "加载审计记录失败，请稍后再试"})
+		return
+	}
+
+	allowedAppIDs := make([]string, 0, len(allowedApps))
+	for _, app := range allowedApps {
+		allowedAppIDs = append(allowedAppIDs, app.AppID)
+	}
+
+	if appID != "" {
+		if _, ok := getAuthorizedAgentApp(agent, appID); !ok {
+			c.JSON(http.StatusForbidden, gin.H{"error": "无权访问此应用"})
+			return
+		}
+		allowedAppIDs = []string{appID}
+	}
+
+	if len(allowedAppIDs) == 0 {
+		c.JSON(http.StatusOK, AgentAuditListResponse{Total: 0, Items: []models.AgentAuditRecord{}})
+		return
+	}
+
+	if keyword != "" {
+		keyword = kit.SanitizeSearchKeyword(keyword)
+	}
+
+	result, err := serviceProvider().AgentPortalAudit().ListRecords(agent.UserID, agent.AgentID, allowedAppIDs, services.AgentPortalAuditFilters{
+		Status:  status,
+		Keyword: keyword,
+	}, page, pageSize)
+	if err != nil {
+		kit.Logger.Error("获取代理审计记录失败",
+			zap.String("agent_id", agent.AgentID),
+			zap.Error(err))
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "加载审计记录失败，请稍后再试"})
+		return
+	}
+
+	c.JSON(http.StatusOK, AgentAuditListResponse{Total: result.Total, Items: result.Items})
+}
+
+func GetAgentAuditStatsPortal(c *gin.Context) {
+	agent, ok := getCurrentAgent(c)
+	if !ok {
+		return
+	}
+
+	appID := strings.TrimSpace(c.Query("app_id"))
+
+	allowedApps, err := getAgentAuthorizedApps(agent)
+	if err != nil {
+		kit.Logger.Error("获取代理授权应用失败",
+			zap.String("agent_id", agent.AgentID),
+			zap.Error(err))
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "加载审计统计失败，请稍后再试"})
+		return
+	}
+
+	allowedAppIDs := make([]string, 0, len(allowedApps))
+	for _, app := range allowedApps {
+		allowedAppIDs = append(allowedAppIDs, app.AppID)
+	}
+
+	if appID != "" {
+		if _, ok := getAuthorizedAgentApp(agent, appID); !ok {
+			c.JSON(http.StatusForbidden, gin.H{"error": "无权访问此应用"})
+			return
+		}
+		allowedAppIDs = []string{appID}
+	}
+
+	if len(allowedAppIDs) == 0 {
+		c.JSON(http.StatusOK, gin.H{
+			"total":    0,
+			"unused":   0,
+			"used":     0,
+			"expired":  0,
+			"use_rate": 0,
+		})
+		return
+	}
+
+	stats := serviceProvider().AgentPortalAudit().GetStats(agent.UserID, agent.AgentID, allowedAppIDs)
+
+	c.JSON(http.StatusOK, gin.H{
+		"total":    stats.Total,
+		"unused":   stats.Unused,
+		"used":     stats.Used,
+		"expired":  stats.Expired,
+		"use_rate": stats.UseRate,
+	})
+}

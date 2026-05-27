@@ -1,0 +1,204 @@
+<script setup lang="ts">
+import DecryptedText from '@/components/DecryptedText.vue';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { cn } from '@/lib/utils';
+import { Cloud, Copy, ExternalLink, Lightbulb, Rocket, Store, Users, Tag, Undo2, Send } from 'lucide-vue-next';
+
+type SweepAnimation = 'none' | 'enabled' | 'disabled';
+
+interface Props {
+    marketEnabled: boolean;
+    shopLinkText: string;
+    shopLinkEncrypted: boolean;
+    marketStockAlert?: number;
+    promotionEnabled: boolean;
+    allowRefundEnabled: boolean;
+    autoDeliverEnabled: boolean;
+    cloudEnabled: boolean;
+    agentEnabled: boolean;
+    marketAnimation: SweepAnimation;
+    promotionAnimation: SweepAnimation;
+    allowRefundAnimation: SweepAnimation;
+    autoDeliverAnimation: SweepAnimation;
+    cloudAnimation: SweepAnimation;
+    agentAnimation: SweepAnimation;
+}
+
+interface Emits {
+    (e: 'show-help'): void;
+    (e: 'toggle-market', value: boolean): void;
+    (e: 'copy-shop-url'): void;
+    (e: 'open-shop'): void;
+    (e: 'update:marketStockAlert', value: number): void;
+    (e: 'toggle-promotion', value: boolean): void;
+    (e: 'toggle-refund', value: boolean): void;
+    (e: 'toggle-auto-deliver', value: boolean): void;
+    (e: 'toggle-cloud', value: boolean): void;
+    (e: 'toggle-agent', value: boolean): void;
+}
+
+const props = defineProps<Props>();
+const emit = defineEmits<Emits>();
+</script>
+
+<template>
+    <Card class="shadow-none border-muted/50 hover:border-primary/30 hover:shadow-md hover:shadow-primary/5 transition-all duration-200 bg-card/40 backdrop-blur-sm">
+        <CardHeader class="pb-2">
+            <CardTitle class="text-lg font-bold flex items-center justify-between">
+                <span class="flex items-center">
+                    <Rocket class="w-5 h-5 mr-2 text-primary" /> 扩展功能
+                </span>
+                <Lightbulb @click="emit('show-help')" class="w-4 h-4 text-amber-400/60 hover:text-amber-400 cursor-pointer transition-colors" />
+            </CardTitle>
+        </CardHeader>
+        <CardContent class="space-y-4 pt-1">
+            <div class="p-3 rounded-lg border">
+                <div class="flex items-center justify-between mb-2">
+                    <Label class="text-[10px] font-bold text-green-700 uppercase tracking-wider flex items-center">
+                        <Store class="w-3 h-3 mr-1.5" /> 商城配置
+                    </Label>
+                    <div
+                        @click="emit('toggle-market', !props.marketEnabled)"
+                        :class="cn(
+                            'flex items-center justify-center px-3 h-6 rounded-md border transition-all cursor-pointer text-[10px] font-bold',
+                            props.marketEnabled ? 'border-green-500 bg-green-500/10 text-green-600' : 'border-border/50 bg-background/70 text-muted-foreground hover:border-green-500/20 hover:bg-background/90',
+                            props.marketAnimation === 'enabled' ? 'border-sweep-green' : '',
+                            props.marketAnimation === 'disabled' ? 'border-sweep-red' : ''
+                        )">
+                        {{ props.marketEnabled ? '已启用' : '未启用' }}
+                    </div>
+                </div>
+
+                <div class="flex items-center gap-2 mb-2">
+                    <Label class="text-[9px] font-bold text-muted-foreground uppercase shrink-0">销售链接</Label>
+                    <div class="flex-1 bg-muted/10 rounded-md px-2 py-1 font-mono text-[10px] text-muted-foreground truncate flex items-center justify-between gap-2">
+                        <span class="truncate">
+                            <DecryptedText
+                                :text="props.shopLinkText"
+                                :encrypted="props.shopLinkEncrypted"
+                                :duration="2200"
+                            />
+                        </span>
+                        <div class="flex items-center gap-1 shrink-0">
+                            <Button variant="ghost" size="sm" class="h-5 px-1.5 text-[10px]" tooltip="复制链接" @click="emit('copy-shop-url')" :disabled="!props.marketEnabled">
+                                <Copy class="w-3 h-3" />
+                            </Button>
+                            <Button variant="ghost" size="sm" class="h-5 px-1.5 text-[10px]" tooltip="打开商城" @click="emit('open-shop')" :disabled="!props.marketEnabled">
+                                <ExternalLink class="w-3 h-3" />
+                            </Button>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-4 gap-2">
+                    <div :class="['space-y-1', !props.marketEnabled ? 'opacity-50' : '']">
+                        <Label class="text-[9px] font-bold text-muted-foreground uppercase">库存预警</Label>
+                        <div :class="['rounded-md', props.marketAnimation === 'enabled' ? 'border-sweep-green' : '', props.marketAnimation === 'disabled' ? 'border-sweep-red' : '']">
+                            <Input
+                                type="number"
+                                :model-value="props.marketStockAlert"
+                                class="h-9 text-sm"
+                                min="0"
+                                :disabled="!props.marketEnabled"
+                                @update:model-value="emit('update:marketStockAlert', Number($event))"
+                            />
+                        </div>
+                    </div>
+                    <div class="space-y-1">
+                        <Label class="text-[9px] font-bold text-muted-foreground uppercase invisible">占位</Label>
+                        <div
+                            @click="props.marketEnabled && emit('toggle-promotion', !props.promotionEnabled)"
+                            :class="cn(
+                                'flex items-center justify-center px-3 h-9 rounded-md border-2 transition-all',
+                                !props.marketEnabled ? 'cursor-not-allowed opacity-50' : 'cursor-pointer',
+                                props.promotionEnabled && props.marketEnabled ? 'border-green-500 bg-green-500/10' : 'border-border/50 bg-background/70',
+                                props.marketEnabled && !props.promotionEnabled ? 'hover:border-green-500/20 hover:bg-background/90' : '',
+                                props.promotionAnimation === 'enabled' ? 'border-sweep-green' : '',
+                                props.promotionAnimation === 'disabled' ? 'border-sweep-red' : ''
+                            )">
+                            <Tag :class="cn('w-3.5 h-3.5 mr-1 transition-colors', props.promotionEnabled && props.marketEnabled ? 'text-green-600' : 'text-muted-foreground')" />
+                            <span :class="cn('text-sm font-bold transition-colors', props.promotionEnabled && props.marketEnabled ? 'text-green-600' : 'text-muted-foreground')">优惠活动</span>
+                        </div>
+                    </div>
+                    <div class="space-y-1">
+                        <Label class="text-[9px] font-bold text-muted-foreground uppercase invisible">占位</Label>
+                        <div
+                            @click="props.marketEnabled && emit('toggle-refund', !props.allowRefundEnabled)"
+                            :class="cn(
+                                'flex items-center justify-center px-3 h-9 rounded-md border-2 transition-all',
+                                !props.marketEnabled ? 'cursor-not-allowed opacity-50' : 'cursor-pointer',
+                                props.allowRefundEnabled && props.marketEnabled ? 'border-green-500 bg-green-500/10' : 'border-border/50 bg-background/70',
+                                props.marketEnabled && !props.allowRefundEnabled ? 'hover:border-green-500/20 hover:bg-background/90' : '',
+                                props.allowRefundAnimation === 'enabled' ? 'border-sweep-green' : '',
+                                props.allowRefundAnimation === 'disabled' ? 'border-sweep-red' : ''
+                            )">
+                            <Undo2 :class="cn('w-3.5 h-3.5 mr-1 transition-colors', props.allowRefundEnabled && props.marketEnabled ? 'text-green-600' : 'text-muted-foreground')" />
+                            <span :class="cn('text-sm font-bold transition-colors', props.allowRefundEnabled && props.marketEnabled ? 'text-green-600' : 'text-muted-foreground')">允许退款</span>
+                        </div>
+                    </div>
+                    <div class="space-y-1">
+                        <Label class="text-[9px] font-bold text-muted-foreground uppercase invisible">占位</Label>
+                        <div
+                            @click="props.marketEnabled && emit('toggle-auto-deliver', !props.autoDeliverEnabled)"
+                            :class="cn(
+                                'flex items-center justify-center px-3 h-9 rounded-md border-2 transition-all',
+                                !props.marketEnabled ? 'cursor-not-allowed opacity-50' : 'cursor-pointer',
+                                props.autoDeliverEnabled && props.marketEnabled ? 'border-green-500 bg-green-500/10' : 'border-border/50 bg-background/70',
+                                props.marketEnabled && !props.autoDeliverEnabled ? 'hover:border-green-500/20 hover:bg-background/90' : '',
+                                props.autoDeliverAnimation === 'enabled' ? 'border-sweep-green' : '',
+                                props.autoDeliverAnimation === 'disabled' ? 'border-sweep-red' : ''
+                            )">
+                            <Send :class="cn('w-3.5 h-3.5 mr-1 transition-colors', props.autoDeliverEnabled && props.marketEnabled ? 'text-green-600' : 'text-muted-foreground')" />
+                            <span :class="cn('text-sm font-bold transition-colors', props.autoDeliverEnabled && props.marketEnabled ? 'text-green-600' : 'text-muted-foreground')">自动发卡</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="p-3 rounded-lg border">
+                <div class="flex items-center justify-between mb-2">
+                    <Label class="text-[10px] font-bold text-cyan-700 uppercase tracking-wider flex items-center">
+                        <Cloud class="w-3 h-3 mr-1.5" /> 云功能
+                    </Label>
+                    <div
+                        @click="emit('toggle-cloud', !props.cloudEnabled)"
+                        :class="cn(
+                            'flex items-center justify-center px-3 h-6 rounded-md border transition-all cursor-pointer text-[10px] font-bold',
+                            props.cloudEnabled ? 'border-cyan-500 bg-cyan-500/10 text-cyan-600' : 'border-border/50 bg-background/70 text-muted-foreground hover:border-cyan-500/20 hover:bg-background/90',
+                            props.cloudAnimation === 'enabled' ? 'border-sweep-green' : '',
+                            props.cloudAnimation === 'disabled' ? 'border-sweep-red' : ''
+                        )">
+                        {{ props.cloudEnabled ? '已启用' : '未启用' }}
+                    </div>
+                </div>
+                <p class="text-[10px] text-muted-foreground leading-relaxed">
+                    开启后可使用云配置、云函数、云推送、云存储等功能，实现远程管理与数据同步。
+                </p>
+            </div>
+
+            <div class="p-3 rounded-lg border">
+                <div class="flex items-center justify-between mb-2">
+                    <Label class="text-[10px] font-bold text-indigo-700 uppercase tracking-wider flex items-center">
+                        <Users class="w-3 h-3 mr-1.5" /> 代理商系统
+                    </Label>
+                    <div
+                        @click="emit('toggle-agent', !props.agentEnabled)"
+                        :class="cn(
+                            'flex items-center justify-center px-3 h-6 rounded-md border transition-all cursor-pointer text-[10px] font-bold',
+                            props.agentEnabled ? 'border-indigo-500 bg-indigo-500/10 text-indigo-600' : 'border-border/50 bg-background/70 text-muted-foreground hover:border-indigo-500/20 hover:bg-background/90',
+                            props.agentAnimation === 'enabled' ? 'border-sweep-green' : '',
+                            props.agentAnimation === 'disabled' ? 'border-sweep-red' : ''
+                        )">
+                        {{ props.agentEnabled ? '已启用' : '未启用' }}
+                    </div>
+                </div>
+                <p class="text-[10px] text-muted-foreground leading-relaxed">
+                    开启后可使用代理商管理、代理进货、代理审计等功能，支持多级代理分销体系。
+                </p>
+            </div>
+        </CardContent>
+    </Card>
+</template>

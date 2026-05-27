@@ -1,0 +1,394 @@
+package api
+
+import (
+	"crypto/md5"
+	"encoding/hex"
+	"errors"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	"hexmlm/database/models"
+	"hexmlm/internal/kit"
+	"hexmlm/internal/services"
+
+	"github.com/gin-gonic/gin"
+	"go.uber.org/zap"
+)
+
+// ========== 云存储 ==========
+
+// CloudStorageListResponse 云存储列表响应
+type CloudStorageListResponse struct {
+	Total int64                 `json:"total"`
+	Items []models.CloudStorage `json:"items"`
+}
+
+// GetCloudStorageFiles 获取云存储文件列表
+func GetCloudStorageFiles(c *gin.Context) {
+	appID := c.Query("app_id")
+	category := c.Query("category")
+	keyword := c.Query("keyword")
+	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
+	pageSize, _ := strconv.Atoi(c.DefaultQuery("page_size", "20"))
+
+	if page < 1 {
+		page = 1
+	}
+	if pageSize < 1 || pageSize > 100 {
+		pageSize = 20
+	}
+
+	userID, _ := getUserID(c)
+
+	if appID != "" && !verifyAppOwnership(c, appID) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "无权访问此应用"})
+		return
+	}
+
+	result, err := serviceProvider().CloudManagement().ListCloudStorageFiles(userID, services.CloudStorageFilters{
+		AppID:    appID,
+		Category: category,
+		Keyword:  keyword,
+	}, page, pageSize)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "查询失败"})
+		return
+	}
+
+	c.JSON(http.StatusOK, CloudStorageListResponse{Total: result.Total, Items: result.Items})
+}
+
+// GetCloudStorageStats 获取云存储统计
+func GetCloudStorageStats(c *gin.Context) {
+	appID := c.Query("app_id")
+	userID, _ := getUserID(c)
+
+	stats, err := serviceProvider().CloudManagement().GetCloudStorageStats(userID, appID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "查询失败"})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"total_count": stats.TotalCount,
+		"total_size":  stats.TotalSize,
+	})
+}
+
+// DeleteCloudStorageFile 删除云存储文件
+func DeleteCloudStorageFile(c *gin.Context) {
+	id := c.Param("id")
+	userID, _ := getUserID(c)
+
+	cloudService := serviceProvider().CloudManagement()
+	item, err := cloudService.GetCloudStorageFileForUser(id, userID)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "文件不存在"})
+		return
+	}
+
+	// 删除实际文件
+	if item.Path != "" {
+		storagePath, err := resolveCloudStoragePath(item.Path)
+		if err != nil {
+			if kit.Logger != nil {
+				kit.Logger.Warn("云存储文件路径越界，跳过磁盘删除",
+					zap.String("cloud_storage_id", item.ID),
+					zap.String("path_status", "unsafe"),
+				)
+			}
+			_ = cloudService.DeleteCloudStorageFile(item)
+			c.JSON(http.StatusOK, gin.H{"message": "删除成功"})
+			return
+		}
+		if err := os.Remove(storagePath); err != nil && !os.IsNotExist(err) {
+			if kit.Logger != nil {
+				kit.Logger.Warn("删除云存储文件失败，继续删除数据库记录",
+					zap.String("cloud_storage_id", item.ID),
+					zap.String("path_status", "safe"),
+					zap.String("error_type", classifyFileOperationError(err)),
+				)
+			}
+		}
+	}
+
+	_ = cloudService.DeleteCloudStorageFile(item)
+	c.JSON(http.StatusOK, gin.H{"message": "删除成功"})
+}
+
+var errUnsafeCloudStoragePath = errors.New("unsafe cloud storage path")
+
+// resolveCloudStorageRoot 获取云存储根目录的绝对 clean 路径。
+func resolveCloudStorageRoot() (string, error) {
+	baseDir := os.Getenv("STORAGE_PATH")
+	if baseDir == "" {
+		baseDir = "storage"
+	}
+	absBaseDir, err := filepath.Abs(baseDir)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Clean(absBaseDir), nil
+}
+
+// resolveCloudStoragePath 获取存储根目录内的安全文件路径。
+func resolveCloudStoragePath(relativePath string) (string, error) {
+	root, err := resolveCloudStorageRoot()
+	if err != nil {
+		return "", err
+	}
+	if !isSafeCloudStorageRelativePath(relativePath) {
+		return "", errUnsafeCloudStoragePath
+	}
+	cleanPath := filepath.Clean(relativePath)
+	resolved := filepath.Join(root, cleanPath)
+	if _, err := safeCloudStorageRelativePath(root, resolved); err != nil {
+		return "", err
+	}
+	return resolved, nil
+}
+
+func isSafeCloudStorageRelativePath(path string) bool {
+	if strings.TrimSpace(path) == "" || filepath.IsAbs(path) {
+		return false
+	}
+	cleanPath := filepath.Clean(path)
+	if cleanPath == "." || cleanPath == ".." {
+		return false
+	}
+	for _, segment := range strings.FieldsFunc(path, func(r rune) bool {
+		return r == '/' || r == '\\'
+	}) {
+		if segment == ".." {
+			return false
+		}
+	}
+	return true
+}
+
+func safeCloudStorageRelativePath(root, path string) (string, error) {
+	absPath, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
+	}
+	rel, err := filepath.Rel(root, filepath.Clean(absPath))
+	if err != nil {
+		return "", err
+	}
+	if rel == "." || rel == ".." || filepath.IsAbs(rel) || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
+		return "", errUnsafeCloudStoragePath
+	}
+	return filepath.ToSlash(filepath.Clean(rel)), nil
+}
+
+func classifyFileOperationError(err error) string {
+	switch {
+	case os.IsPermission(err):
+		return "permission"
+	case os.IsNotExist(err):
+		return "not_exist"
+	default:
+		return "other"
+	}
+}
+
+// UpdateCloudStorage 更新云存储文件信息
+func UpdateCloudStorage(c *gin.Context) {
+	id := c.Param("id")
+	userID, _ := getUserID(c)
+
+	cloudService := serviceProvider().CloudManagement()
+	item, err := cloudService.GetCloudStorageFileForUser(id, userID)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "文件不存在"})
+		return
+	}
+
+	var req struct {
+		Name     string `json:"name"`
+		Category string `json:"category"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "参数错误"})
+		return
+	}
+
+	updates := make(map[string]interface{})
+	if req.Name != "" {
+		updates["name"] = req.Name
+	}
+	if req.Category != "" {
+		updates["category"] = req.Category
+	}
+
+	updated, err := cloudService.UpdateCloudStorageFile(item, updates)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "更新失败"})
+		return
+	}
+
+	c.JSON(http.StatusOK, updated)
+}
+
+// SyncCloudStorage 同步云存储（刷新文件列表）
+func SyncCloudStorage(c *gin.Context) {
+	appID := c.Query("app_id")
+	userID, _ := getUserID(c)
+
+	if appID != "" && !verifyAppOwnership(c, appID) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "无权访问此应用"})
+		return
+	}
+
+	baseDir, err := resolveCloudStorageRoot()
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "存储路径无效"})
+		return
+	}
+
+	// 确定要扫描的目录
+	var scanDir string
+	if appID != "" {
+		scanDir, err = resolveCloudStoragePath(filepath.Join("apps", appID))
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "存储路径无效"})
+			return
+		}
+	} else {
+		scanDir = baseDir
+	}
+
+	// 确保目录存在
+	if _, err := os.Stat(scanDir); os.IsNotExist(err) {
+		c.JSON(http.StatusOK, gin.H{
+			"success":       true,
+			"message":       "同步完成（目录不存在）",
+			"synced_at":     time.Now(),
+			"files_added":   0,
+			"files_removed": 0,
+		})
+		return
+	}
+
+	var filesAdded, filesRemoved int64
+	cloudService := serviceProvider().CloudManagement()
+
+	// 扫描目录中的文件
+	var foundPaths []string
+	filepath.Walk(scanDir, func(path string, info os.FileInfo, err error) error {
+		if err != nil || info.IsDir() {
+			return nil
+		}
+
+		relativePath, err := safeCloudStorageRelativePath(baseDir, path)
+		if err != nil {
+			if kit.Logger != nil {
+				kit.Logger.Warn("同步云存储时跳过越界路径",
+					zap.String("path_status", "unsafe"),
+				)
+			}
+			return nil
+		}
+		foundPaths = append(foundPaths, relativePath)
+
+		// 检查文件是否已在数据库中
+		if _, err := cloudService.GetCloudStorageByPath(relativePath); err != nil {
+			// 文件不在数据库中，添加
+			hash := calculateFileHash(path)
+			newFile := models.CloudStorage{
+				AppID:    appID,
+				UserID:   userID,
+				Name:     info.Name(),
+				Path:     relativePath,
+				Type:     getFileType(info.Name()),
+				Size:     info.Size(),
+				Hash:     hash,
+				Category: getCategoryFromExt(filepath.Ext(info.Name())),
+			}
+			_ = cloudService.CreateCloudStorageFile(&newFile)
+			filesAdded++
+		}
+		return nil
+	})
+
+	// 检查数据库中是否有已删除的文件
+	dbFiles, _ := cloudService.ListCloudStorageByApp(appID)
+
+	pathSet := make(map[string]bool)
+	for _, p := range foundPaths {
+		pathSet[p] = true
+	}
+
+	for _, dbFile := range dbFiles {
+		if !pathSet[dbFile.Path] {
+			// 文件已从磁盘删除
+			_ = cloudService.DeleteCloudStorageFile(&dbFile)
+			filesRemoved++
+		}
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success":       true,
+		"message":       "同步完成",
+		"synced_at":     time.Now(),
+		"files_added":   filesAdded,
+		"files_removed": filesRemoved,
+	})
+}
+
+// calculateFileHash 计算文件 MD5 哈希
+func calculateFileHash(path string) string {
+	file, err := os.Open(path)
+	if err != nil {
+		return ""
+	}
+	defer file.Close()
+
+	hash := md5.New()
+	if _, err := io.Copy(hash, file); err != nil {
+		return ""
+	}
+	return hex.EncodeToString(hash.Sum(nil))
+}
+
+// getFileType 根据文件名获取 MIME 类型
+func getFileType(name string) string {
+	ext := strings.ToLower(filepath.Ext(name))
+	types := map[string]string{
+		".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png",
+		".gif": "image/gif", ".webp": "image/webp", ".svg": "image/svg+xml",
+		".pdf": "application/pdf", ".doc": "application/msword",
+		".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+		".xls":  "application/vnd.ms-excel",
+		".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+		".zip":  "application/zip", ".rar": "application/x-rar-compressed",
+		".mp4": "video/mp4", ".mp3": "audio/mpeg", ".wav": "audio/wav",
+		".txt": "text/plain", ".json": "application/json", ".xml": "application/xml",
+	}
+	if t, ok := types[ext]; ok {
+		return t
+	}
+	return "application/octet-stream"
+}
+
+// getCategoryFromExt 根据扩展名获取分类
+func getCategoryFromExt(ext string) string {
+	ext = strings.ToLower(ext)
+	switch ext {
+	case ".jpg", ".jpeg", ".png", ".gif", ".webp", ".svg", ".bmp":
+		return "image"
+	case ".mp4", ".avi", ".mov", ".wmv", ".flv":
+		return "video"
+	case ".mp3", ".wav", ".flac", ".aac", ".ogg":
+		return "audio"
+	case ".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".txt":
+		return "document"
+	default:
+		return "other"
+	}
+}

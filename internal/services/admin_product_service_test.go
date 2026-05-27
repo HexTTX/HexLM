@@ -1,0 +1,153 @@
+package services
+
+import (
+	"testing"
+	"time"
+
+	"hexmlm/database/models"
+
+	"github.com/glebarez/sqlite"
+	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
+)
+
+func setupAdminProductServiceTestDB(t *testing.T) *gorm.DB {
+	t.Helper()
+
+	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(&models.App{}, &models.Product{}))
+	return db
+}
+
+func TestAdminProductServiceListProductsFiltersAndPaginates(t *testing.T) {
+	db := setupAdminProductServiceTestDB(t)
+	service := NewAdminProductService(db)
+	now := time.Date(2026, 5, 15, 10, 0, 0, 0, time.UTC)
+
+	apps := []models.App{
+		{AppID: "app-product-a", UserID: "owner-product", Name: "App A"},
+		{AppID: "app-product-b", UserID: "owner-product", Name: "App B"},
+		{AppID: "app-product-other", UserID: "other-owner", Name: "Other App"},
+	}
+	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&apps).Error)
+
+	products := []models.Product{
+		{ProductID: "product-later", AppID: "app-product-a", Name: "Alpha Later", Type: models.ProductTypeTime, Price: 10, Status: models.ProductStatusActive, SortOrder: 2, CreatedAt: now.Add(time.Hour)},
+		{ProductID: "product-first-new", AppID: "app-product-a", Name: "Alpha New", Type: models.ProductTypeTime, Price: 10, Status: models.ProductStatusActive, SortOrder: 1, CreatedAt: now.Add(2 * time.Hour)},
+		{ProductID: "product-first-old", AppID: "app-product-b", Name: "Alpha Old", Type: models.ProductTypeTime, Price: 10, Status: models.ProductStatusActive, SortOrder: 1, CreatedAt: now},
+		{ProductID: "product-inactive", AppID: "app-product-a", Name: "Alpha Hidden", Type: models.ProductTypeTime, Price: 10, Status: models.ProductStatusInactive, SortOrder: 0},
+		{ProductID: "product-points", AppID: "app-product-a", Name: "Point Pack", Type: models.ProductTypePoints, Price: 10, Status: models.ProductStatusActive, SortOrder: 0},
+		{ProductID: "product-other-app", AppID: "app-product-other", Name: "Alpha Other", Type: models.ProductTypeTime, Price: 10, Status: models.ProductStatusActive, SortOrder: 0},
+		{ProductID: "product-other-name", AppID: "app-product-a", Name: "Beta", Type: models.ProductTypeTime, Price: 10, Status: models.ProductStatusActive, SortOrder: 0},
+	}
+	require.NoError(t, db.Create(&products).Error)
+
+	result, err := service.ListProducts("owner-product", AdminProductFilters{
+		Status:  models.ProductStatusActive,
+		Type:    models.ProductTypeTime,
+		Keyword: "Alpha",
+	}, 1, 2)
+	require.NoError(t, err)
+	require.Equal(t, int64(3), result.Total)
+	require.Len(t, result.Items, 2)
+	require.Equal(t, "product-first-new", result.Items[0].ProductID)
+	require.Equal(t, "product-first-old", result.Items[1].ProductID)
+
+	result, err = service.ListProducts("owner-product", AdminProductFilters{
+		Status:  models.ProductStatusActive,
+		Type:    models.ProductTypeTime,
+		Keyword: "Alpha",
+	}, 2, 2)
+	require.NoError(t, err)
+	require.Equal(t, int64(3), result.Total)
+	require.Len(t, result.Items, 1)
+	require.Equal(t, "product-later", result.Items[0].ProductID)
+
+	result, err = service.ListProducts("owner-product", AdminProductFilters{AppID: "app-product-a"}, 1, 20)
+	require.NoError(t, err)
+	require.Equal(t, int64(5), result.Total)
+
+	result, err = service.ListProducts("owner-without-app", AdminProductFilters{}, 1, 20)
+	require.NoError(t, err)
+	require.Equal(t, int64(0), result.Total)
+	require.Empty(t, result.Items)
+}
+
+func TestAdminProductServiceGetProductStats(t *testing.T) {
+	db := setupAdminProductServiceTestDB(t)
+	service := NewAdminProductService(db)
+	apps := []models.App{
+		{AppID: "app-product-stats-a", UserID: "owner-product-stats", Name: "App A"},
+		{AppID: "app-product-stats-other", UserID: "other-owner", Name: "Other App"},
+	}
+	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&apps).Error)
+	products := []models.Product{
+		{ProductID: "product-active", AppID: "app-product-stats-a", Name: "Active", Type: models.ProductTypeTime, Price: 10, Status: models.ProductStatusActive},
+		{ProductID: "product-inactive", AppID: "app-product-stats-a", Name: "Inactive", Type: models.ProductTypeTime, Price: 10, Status: models.ProductStatusInactive},
+		{ProductID: "product-soldout", AppID: "app-product-stats-a", Name: "Soldout", Type: models.ProductTypeTime, Price: 10, Status: models.ProductStatusSoldout},
+		{ProductID: "product-other", AppID: "app-product-stats-other", Name: "Other", Type: models.ProductTypeTime, Price: 10, Status: models.ProductStatusActive},
+	}
+	require.NoError(t, db.Create(&products).Error)
+
+	stats, err := service.GetProductStats("owner-product-stats", "")
+	require.NoError(t, err)
+	require.Equal(t, int64(3), stats.Total)
+	require.Equal(t, int64(1), stats.Active)
+	require.Equal(t, int64(1), stats.Inactive)
+	require.Equal(t, int64(1), stats.Soldout)
+}
+
+func TestAdminProductServiceCreateProductDefaults(t *testing.T) {
+	db := setupAdminProductServiceTestDB(t)
+	service := NewAdminProductService(db)
+
+	product, err := service.CreateProduct(AdminProductCreateInput{
+		AppID: "app-product-create",
+		Name:  "Month",
+		Type:  models.ProductTypeTime,
+		Price: 19.9,
+	})
+	require.NoError(t, err)
+	require.Equal(t, models.ProductStatusActive, product.Status)
+	require.Equal(t, -1, product.Stock)
+
+	var stored models.Product
+	require.NoError(t, db.Where("product_id = ?", product.ProductID).First(&stored).Error)
+	require.Equal(t, product.Name, stored.Name)
+	require.Equal(t, models.ProductStatusActive, stored.Status)
+	require.Equal(t, -1, stored.Stock)
+}
+
+func TestAdminProductServiceUpdateDeleteAndStatus(t *testing.T) {
+	db := setupAdminProductServiceTestDB(t)
+	service := NewAdminProductService(db)
+	product := &models.Product{
+		ProductID: "product-update",
+		AppID:     "app-product-update",
+		Name:      "Old Name",
+		Type:      models.ProductTypeTime,
+		Price:     10,
+		Status:    models.ProductStatusActive,
+	}
+	require.NoError(t, db.Create(product).Error)
+
+	newName := "New Name"
+	newPrice := 20.0
+	updated, err := service.UpdateProduct(product, AdminProductUpdateInput{
+		Name:  &newName,
+		Price: &newPrice,
+	})
+	require.NoError(t, err)
+	require.Equal(t, newName, updated.Name)
+	require.Equal(t, newPrice, updated.Price)
+
+	require.NoError(t, service.UpdateProductStatus(updated, models.ProductStatusInactive))
+	var stored models.Product
+	require.NoError(t, db.Where("product_id = ?", product.ProductID).First(&stored).Error)
+	require.Equal(t, models.ProductStatusInactive, stored.Status)
+
+	require.NoError(t, service.DeleteProduct(&stored))
+	err = db.Where("product_id = ?", product.ProductID).First(&models.Product{}).Error
+	require.ErrorIs(t, err, gorm.ErrRecordNotFound)
+}

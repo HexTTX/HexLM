@@ -1,0 +1,130 @@
+package services
+
+import (
+	"errors"
+	"testing"
+
+	"hexmlm/database/models"
+
+	"github.com/glebarez/sqlite"
+	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
+)
+
+func setupAgentPortalCardServiceTestDB(t *testing.T) *gorm.DB {
+	t.Helper()
+
+	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(&models.Card{}, &models.AgentAuditRecord{}))
+	return db
+}
+
+func TestAgentPortalCardServiceCreateCards(t *testing.T) {
+	db := setupAgentPortalCardServiceTestDB(t)
+	service := NewAgentPortalCardService(db)
+
+	cards := []models.Card{
+		{CardID: "card-1", AppID: "app-1", AgentID: "agent-1", Code: "CARD-1", Type: "month", Status: models.CardStatusUnused},
+		{CardID: "card-2", AppID: "app-1", AgentID: "agent-1", Code: "CARD-2", Type: "month", Status: models.CardStatusUnused},
+	}
+
+	require.NoError(t, service.CreateCards(cards))
+
+	var count int64
+	require.NoError(t, db.Model(&models.Card{}).Where("agent_id = ?", "agent-1").Count(&count).Error)
+	require.Equal(t, int64(2), count)
+}
+
+func TestAgentPortalCardServiceDeleteCardChecksAgentIDOwnership(t *testing.T) {
+	db := setupAgentPortalCardServiceTestDB(t)
+	service := NewAgentPortalCardService(db)
+	require.NoError(t, db.Create(&models.Card{CardID: "card-owned", AppID: "app-1", AgentID: "agent-1", Code: "CARD-OWNED", Type: "month", Status: models.CardStatusUnused}).Error)
+	require.NoError(t, db.Create(&models.Card{CardID: "card-other", AppID: "app-1", AgentID: "agent-2", Code: "CARD-OTHER", Type: "month", Status: models.CardStatusUnused}).Error)
+
+	deleted, err := service.DeleteCard("agent-1", "card-owned")
+	require.NoError(t, err)
+	require.Equal(t, "card-owned", deleted.CardID)
+
+	_, err = service.DeleteCard("agent-1", "card-other")
+	require.ErrorIs(t, err, ErrAgentPortalCardForbidden)
+}
+
+func TestAgentPortalCardServiceUsesAuditRecordFallbackForLegacyCards(t *testing.T) {
+	db := setupAgentPortalCardServiceTestDB(t)
+	service := NewAgentPortalCardService(db)
+	require.NoError(t, db.Create(&models.Card{CardID: "legacy-card", AppID: "app-1", Code: "LEGACY-CARD", Type: "month", Status: models.CardStatusUnused}).Error)
+	require.NoError(t, db.Create(&models.AgentAuditRecord{
+		RecordID: "audit-1",
+		CardID:   "legacy-card",
+		CardCode: "LEGACY-CARD",
+		AppID:    "app-1",
+		AgentID:  "agent-1",
+		UserID:   "owner-1",
+		Status:   models.AuditRecordStatusUnused,
+	}).Error)
+
+	updated, err := service.UpdateCardStatus("agent-1", "legacy-card", models.CardStatusDisabled)
+	require.NoError(t, err)
+	require.Equal(t, models.CardStatusDisabled, updated.Status)
+
+	_, err = service.UpdateCardStatus("agent-2", "legacy-card", models.CardStatusExpired)
+	require.ErrorIs(t, err, ErrAgentPortalCardForbidden)
+}
+
+func TestAgentPortalCardServiceRejectsImmutableCards(t *testing.T) {
+	db := setupAgentPortalCardServiceTestDB(t)
+	service := NewAgentPortalCardService(db)
+	require.NoError(t, db.Create(&models.Card{CardID: "card-bound", AppID: "app-1", AgentID: "agent-1", Code: "CARD-BOUND", Type: "month", Status: models.CardStatusBound}).Error)
+	require.NoError(t, db.Create(&models.Card{CardID: "card-recharged", AppID: "app-1", AgentID: "agent-1", Code: "CARD-RECHARGED", Type: "month", Status: models.CardStatusRecharged}).Error)
+
+	_, err := service.DeleteCard("agent-1", "card-bound")
+	require.ErrorIs(t, err, ErrAgentPortalCardImmutable)
+	_, err = service.UpdateCardStatus("agent-1", "card-recharged", models.CardStatusDisabled)
+	require.ErrorIs(t, err, ErrAgentPortalCardImmutable)
+}
+
+func TestAgentPortalCardServiceDeleteCardRemovesAuditRecord(t *testing.T) {
+	db := setupAgentPortalCardServiceTestDB(t)
+	service := NewAgentPortalCardService(db)
+	require.NoError(t, db.Create(&models.Card{CardID: "card-delete", AppID: "app-1", AgentID: "agent-1", Code: "CARD-DELETE", Type: "month", Status: models.CardStatusUnused}).Error)
+	require.NoError(t, db.Create(&models.AgentAuditRecord{
+		RecordID: "audit-delete",
+		CardID:   "card-delete",
+		CardCode: "CARD-DELETE",
+		AppID:    "app-1",
+		AgentID:  "agent-1",
+		UserID:   "owner-1",
+		Status:   models.AuditRecordStatusUnused,
+	}).Error)
+
+	_, err := service.DeleteCard("agent-1", "card-delete")
+	require.NoError(t, err)
+
+	var cardCount int64
+	require.NoError(t, db.Unscoped().Model(&models.Card{}).Where("card_id = ?", "card-delete").Count(&cardCount).Error)
+	require.Equal(t, int64(1), cardCount)
+	require.NoError(t, db.Model(&models.Card{}).Where("card_id = ?", "card-delete").Count(&cardCount).Error)
+	require.Equal(t, int64(0), cardCount)
+
+	var auditCount int64
+	require.NoError(t, db.Model(&models.AgentAuditRecord{}).Where("card_id = ?", "card-delete").Count(&auditCount).Error)
+	require.Equal(t, int64(0), auditCount)
+}
+
+func TestAgentPortalCardServiceUpdateCardStatus(t *testing.T) {
+	db := setupAgentPortalCardServiceTestDB(t)
+	service := NewAgentPortalCardService(db)
+	require.NoError(t, db.Create(&models.Card{CardID: "card-status", AppID: "app-1", AgentID: "agent-1", Code: "CARD-STATUS", Type: "month", Status: models.CardStatusUnused}).Error)
+
+	card, err := service.UpdateCardStatus("agent-1", "card-status", models.CardStatusExpired)
+	require.NoError(t, err)
+	require.Equal(t, models.CardStatusExpired, card.Status)
+
+	var stored models.Card
+	require.NoError(t, db.Where("card_id = ?", "card-status").First(&stored).Error)
+	require.Equal(t, models.CardStatusExpired, stored.Status)
+
+	_, err = service.UpdateCardStatus("agent-1", "missing-card", models.CardStatusExpired)
+	require.True(t, errors.Is(err, ErrAgentPortalCardNotFound))
+}

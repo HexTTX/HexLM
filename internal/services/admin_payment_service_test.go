@@ -1,0 +1,190 @@
+package services
+
+import (
+	"testing"
+	"time"
+
+	"hexmlm/database/models"
+
+	"github.com/glebarez/sqlite"
+	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
+)
+
+func setupAdminPaymentServiceTestDB(t *testing.T) *gorm.DB {
+	t.Helper()
+
+	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(&models.PaymentChannel{}, &models.Promotion{}))
+	return db
+}
+
+func TestAdminPaymentServiceListCreateAndGetPaymentChannels(t *testing.T) {
+	db := setupAdminPaymentServiceTestDB(t)
+	service := NewAdminPaymentService(db)
+	now := time.Date(2026, 5, 15, 10, 0, 0, 0, time.UTC)
+	channels := []models.PaymentChannel{
+		{ID: "channel-later", UserID: "owner-1", Name: "Later", Code: "alipay", Type: "online", Status: models.PaymentChannelStatusActive, SortOrder: 2, CreatedAt: now.Add(time.Hour)},
+		{ID: "channel-first-new", UserID: "owner-1", Name: "First New", Code: "wechat", Type: "online", Status: models.PaymentChannelStatusActive, SortOrder: 1, CreatedAt: now.Add(2 * time.Hour)},
+		{ID: "channel-first-old", UserID: "owner-1", Name: "First Old", Code: "card", Type: "card", Status: models.PaymentChannelStatusActive, SortOrder: 1, CreatedAt: now},
+		{ID: "channel-inactive", UserID: "owner-1", Name: "Inactive", Code: "manual", Type: "offline", Status: models.PaymentChannelStatusInactive, SortOrder: 0},
+		{ID: "channel-other-owner", UserID: "owner-2", Name: "Other", Code: "alipay", Type: "online", Status: models.PaymentChannelStatusActive, SortOrder: 0},
+	}
+	for _, channel := range channels {
+		require.NoError(t, db.Create(&channel).Error)
+	}
+
+	result, err := service.ListPaymentChannels("owner-1", AdminPaymentChannelFilters{
+		Status: models.PaymentChannelStatusActive,
+		Type:   "online",
+	}, 1, 2)
+	require.NoError(t, err)
+	require.Equal(t, int64(2), result.Total)
+	require.Len(t, result.Items, 2)
+	require.Equal(t, "channel-first-new", result.Items[0].ID)
+	require.Equal(t, "channel-later", result.Items[1].ID)
+
+	created := &models.PaymentChannel{ID: "channel-created", UserID: "owner-1", Name: "Created", Code: "stripe", Type: "online", Status: models.PaymentChannelStatusTesting}
+	require.NoError(t, service.CreatePaymentChannel(created))
+
+	stored, err := service.GetPaymentChannelForUser("channel-created", "owner-1")
+	require.NoError(t, err)
+	require.Equal(t, "stripe", stored.Code)
+
+	_, err = service.GetPaymentChannelForUser("channel-other-owner", "owner-1")
+	require.Error(t, err)
+}
+
+func TestAdminPaymentServiceUpdateDeleteSortAndHealthChannels(t *testing.T) {
+	db := setupAdminPaymentServiceTestDB(t)
+	service := NewAdminPaymentService(db)
+	require.NoError(t, db.Create(&models.PaymentChannel{ID: "channel-1", UserID: "owner-1", Name: "One", Code: "alipay", Type: "online", Status: models.PaymentChannelStatusActive, SortOrder: 2}).Error)
+	require.NoError(t, db.Create(&models.PaymentChannel{ID: "channel-2", UserID: "owner-1", Name: "Two", Code: "wechat", Type: "online", Status: models.PaymentChannelStatusActive, SortOrder: 1}).Error)
+	require.NoError(t, db.Create(&models.PaymentChannel{ID: "channel-other", UserID: "owner-2", Name: "Other", Code: "card", Type: "card", Status: models.PaymentChannelStatusActive, SortOrder: 0}).Error)
+
+	channel, err := service.GetPaymentChannelForUser("channel-1", "owner-1")
+	require.NoError(t, err)
+	updated, err := service.UpdatePaymentChannel(channel, map[string]interface{}{"name": "Updated", "status": models.PaymentChannelStatusInactive})
+	require.NoError(t, err)
+	require.Equal(t, "Updated", updated.Name)
+	require.Equal(t, models.PaymentChannelStatusInactive, updated.Status)
+
+	require.NoError(t, service.SortPaymentChannels("owner-1", []AdminPaymentChannelSortOrder{
+		{ID: "channel-1", SortOrder: 5},
+		{ID: "channel-2", SortOrder: 3},
+		{ID: "channel-other", SortOrder: 9},
+	}))
+
+	channels, err := service.ListPaymentChannelsForHealth("owner-1")
+	require.NoError(t, err)
+	require.Len(t, channels, 2)
+	require.Equal(t, "channel-2", channels[0].ID)
+	require.Equal(t, 3, channels[0].SortOrder)
+	require.Equal(t, "channel-1", channels[1].ID)
+	require.Equal(t, 5, channels[1].SortOrder)
+
+	other, err := service.GetPaymentChannelForUser("channel-other", "owner-2")
+	require.NoError(t, err)
+	require.Equal(t, 0, other.SortOrder)
+
+	require.NoError(t, service.DeletePaymentChannel(updated))
+	_, err = service.GetPaymentChannelForUser("channel-1", "owner-1")
+	require.Error(t, err)
+}
+
+func TestAdminPaymentServiceListAndStatsPromotions(t *testing.T) {
+	db := setupAdminPaymentServiceTestDB(t)
+	service := NewAdminPaymentService(db)
+	now := time.Date(2026, 5, 15, 10, 0, 0, 0, time.UTC)
+	promotions := []models.Promotion{
+		{ChannelID: "promo-active-new", UserID: "owner-1", AppID: "app-1", Name: "Active New", Type: models.PromotionTypeDiscount, Status: models.PromotionStatusActive, CreatedAt: now.Add(time.Hour)},
+		{ChannelID: "promo-active-old", UserID: "owner-1", AppID: "app-1", Name: "Active Old", Type: models.PromotionTypeDiscount, Status: models.PromotionStatusActive, CreatedAt: now},
+		{ChannelID: "promo-ended", UserID: "owner-1", AppID: "app-1", Name: "Ended", Type: models.PromotionTypeGift, Status: models.PromotionStatusEnded, CreatedAt: now.Add(2 * time.Hour)},
+		{ChannelID: "promo-draft-global", UserID: "owner-1", AppID: "0", Name: "Draft Global", Type: models.PromotionTypeDiscount, Status: models.PromotionStatusDraft, CreatedAt: now.Add(3 * time.Hour)},
+		{ChannelID: "promo-other-app", UserID: "owner-1", AppID: "app-2", Name: "Other App", Type: models.PromotionTypeDiscount, Status: models.PromotionStatusActive, CreatedAt: now.Add(4 * time.Hour)},
+		{ChannelID: "promo-other-owner", UserID: "owner-2", AppID: "app-1", Name: "Other Owner", Type: models.PromotionTypeDiscount, Status: models.PromotionStatusActive, CreatedAt: now.Add(5 * time.Hour)},
+	}
+	for _, promotion := range promotions {
+		require.NoError(t, db.Create(&promotion).Error)
+	}
+
+	result, err := service.ListPromotions("owner-1", AdminPromotionFilters{
+		AppID:  "app-1",
+		Status: models.PromotionStatusActive,
+		Type:   models.PromotionTypeDiscount,
+	}, 1, 1)
+	require.NoError(t, err)
+	require.Equal(t, int64(2), result.Total)
+	require.Len(t, result.Items, 1)
+	require.Equal(t, "promo-active-new", result.Items[0].ChannelID)
+
+	keywordResult, err := service.ListPromotions("owner-1", AdminPromotionFilters{
+		AppID:   "app-1",
+		Keyword: "Active Old",
+	}, 1, 10)
+	require.NoError(t, err)
+	require.Equal(t, int64(1), keywordResult.Total)
+	require.Len(t, keywordResult.Items, 1)
+	require.Equal(t, "promo-active-old", keywordResult.Items[0].ChannelID)
+
+	shortKeywordResult, err := service.ListPromotions("owner-1", AdminPromotionFilters{
+		AppID:   "app-1",
+		Keyword: "%",
+	}, 1, 10)
+	require.NoError(t, err)
+	require.Equal(t, int64(4), shortKeywordResult.Total)
+
+	stats, err := service.GetPromotionStats("owner-1", "app-1")
+	require.NoError(t, err)
+	require.Equal(t, int64(4), stats.Total)
+	require.Equal(t, int64(2), stats.Active)
+	require.Equal(t, int64(1), stats.Ended)
+	require.Equal(t, int64(1), stats.Draft)
+}
+
+func TestAdminPaymentServiceCreateUpdateDeleteAndStatusPromotion(t *testing.T) {
+	db := setupAdminPaymentServiceTestDB(t)
+	service := NewAdminPaymentService(db)
+
+	promotion := &models.Promotion{
+		ChannelID: "promo-created",
+		UserID:    "owner-1",
+		AppID:     "app-1",
+		Name:      "Created",
+		Type:      models.PromotionTypeDiscount,
+		Status:    models.PromotionStatusDraft,
+	}
+	require.NoError(t, service.CreatePromotion(promotion))
+
+	stored, err := service.GetPromotionForUser("promo-created", "owner-1")
+	require.NoError(t, err)
+	require.Equal(t, "Created", stored.Name)
+
+	autoPromotion := &models.Promotion{
+		UserID: "owner-1",
+		AppID:  "app-1",
+		Name:   "Auto ID",
+		Type:   models.PromotionTypeGift,
+		Status: models.PromotionStatusDraft,
+	}
+	require.NoError(t, service.CreatePromotion(autoPromotion))
+	require.NotEmpty(t, autoPromotion.ChannelID)
+
+	updated, err := service.UpdatePromotion(stored, map[string]interface{}{"name": "Updated", "discount_value": 12.5})
+	require.NoError(t, err)
+	require.Equal(t, "Updated", updated.Name)
+	require.Equal(t, 12.5, updated.DiscountValue)
+
+	require.NoError(t, service.UpdatePromotionStatus(updated, models.PromotionStatusActive))
+	updated, err = service.GetPromotionForUser("promo-created", "owner-1")
+	require.NoError(t, err)
+	require.Equal(t, models.PromotionStatusActive, updated.Status)
+
+	_, err = service.GetPromotionForUser("promo-created", "owner-2")
+	require.Error(t, err)
+
+	require.NoError(t, service.DeletePromotion(updated))
+	_, err = service.GetPromotionForUser("promo-created", "owner-1")
+	require.Error(t, err)
+}

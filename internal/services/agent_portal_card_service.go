@@ -1,0 +1,107 @@
+package services
+
+import (
+	"errors"
+
+	"hexmlm/database/models"
+
+	"gorm.io/gorm"
+)
+
+var (
+	ErrAgentPortalCardNotFound  = errors.New("agent portal card not found")
+	ErrAgentPortalCardForbidden = errors.New("agent portal card forbidden")
+	ErrAgentPortalCardImmutable = errors.New("agent portal card immutable")
+)
+
+// AgentPortalCardService 管理代理门户卡密写操作。
+type AgentPortalCardService struct {
+	db *gorm.DB
+}
+
+// NewAgentPortalCardService 创建代理门户卡密服务实例。允许注入 DB，便于测试；无参时使用默认 DB。
+func NewAgentPortalCardService(db ...*gorm.DB) *AgentPortalCardService {
+	selectedDB := selectServiceDB(db...)
+	return &AgentPortalCardService{db: selectedDB}
+}
+
+// CreateCards 创建代理卡密。
+func (s *AgentPortalCardService) CreateCards(cards []models.Card) error {
+	if len(cards) == 0 {
+		return nil
+	}
+	return s.db.Create(&cards).Error
+}
+
+// DeleteCard 删除代理卡密及关联审计记录。
+func (s *AgentPortalCardService) DeleteCard(agentID, cardID string) (*models.Card, error) {
+	card, err := s.getOwnedCard(agentID, cardID)
+	if err != nil {
+		return nil, err
+	}
+	if isAgentPortalCardImmutable(card.Status) {
+		return nil, ErrAgentPortalCardImmutable
+	}
+
+	if err := s.db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Where("card_id = ?", cardID).Delete(&models.Card{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("card_id = ?", cardID).Delete(&models.AgentAuditRecord{}).Error; err != nil {
+			return err
+		}
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+
+	return card, nil
+}
+
+// UpdateCardStatus 更新代理卡密状态。
+func (s *AgentPortalCardService) UpdateCardStatus(agentID, cardID, status string) (*models.Card, error) {
+	card, err := s.getOwnedCard(agentID, cardID)
+	if err != nil {
+		return nil, err
+	}
+	if isAgentPortalCardImmutable(card.Status) {
+		return nil, ErrAgentPortalCardImmutable
+	}
+
+	if err := s.db.Model(card).Update("status", status).Error; err != nil {
+		return nil, err
+	}
+	card.Status = status
+	return card, nil
+}
+
+func (s *AgentPortalCardService) getOwnedCard(agentID, cardID string) (*models.Card, error) {
+	var card models.Card
+	if err := s.db.Where("card_id = ?", cardID).First(&card).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, ErrAgentPortalCardNotFound
+		}
+		return nil, err
+	}
+
+	if card.AgentID != "" {
+		if card.AgentID != agentID {
+			return nil, ErrAgentPortalCardForbidden
+		}
+		return &card, nil
+	}
+
+	var auditRecord models.AgentAuditRecord
+	if err := s.db.Where("card_id = ? AND agent_id = ?", cardID, agentID).First(&auditRecord).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, ErrAgentPortalCardForbidden
+		}
+		return nil, err
+	}
+
+	return &card, nil
+}
+
+func isAgentPortalCardImmutable(status string) bool {
+	return status == models.CardStatusBound || status == models.CardStatusRecharged
+}

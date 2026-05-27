@@ -1,0 +1,112 @@
+package services
+
+import (
+	"hexmlm/database/models"
+
+	"gorm.io/gorm"
+)
+
+// AgentPortalAuditFilters 是代理门户审计列表过滤条件。
+type AgentPortalAuditFilters struct {
+	Status  string
+	Keyword string
+}
+
+// AgentPortalAuditListResult 是代理门户审计列表查询结果。
+type AgentPortalAuditListResult struct {
+	Total int64
+	Items []models.AgentAuditRecord
+}
+
+// AgentPortalAuditStats 是代理门户审计统计结果。
+type AgentPortalAuditStats struct {
+	Total   int64
+	Unused  int64
+	Used    int64
+	Expired int64
+	UseRate float64
+}
+
+// AgentPortalAuditService 管理代理门户审计记录查询。
+type AgentPortalAuditService struct {
+	db *gorm.DB
+}
+
+// NewAgentPortalAuditService 创建代理门户审计服务实例。允许注入 DB，便于测试；无参时使用默认 DB。
+func NewAgentPortalAuditService(db ...*gorm.DB) *AgentPortalAuditService {
+	selectedDB := selectServiceDB(db...)
+	return &AgentPortalAuditService{db: selectedDB}
+}
+
+// ListRecords 查询代理门户可见审计记录。
+func (s *AgentPortalAuditService) ListRecords(userID, agentID string, appIDs []string, filters AgentPortalAuditFilters, page, pageSize int) (*AgentPortalAuditListResult, error) {
+	if userID == "" || agentID == "" || len(appIDs) == 0 {
+		return &AgentPortalAuditListResult{Items: []models.AgentAuditRecord{}}, nil
+	}
+	if page < 1 {
+		page = 1
+	}
+	if pageSize < 1 {
+		pageSize = 20
+	}
+
+	query := s.baseQuery(userID, agentID, appIDs)
+	query = applyAgentPortalAuditFilters(query, filters)
+
+	var total int64
+	if err := query.Count(&total).Error; err != nil {
+		return nil, err
+	}
+
+	var records []models.AgentAuditRecord
+	if err := query.Order("fetch_time DESC").
+		Offset((page - 1) * pageSize).
+		Limit(pageSize).
+		Find(&records).Error; err != nil {
+		return nil, err
+	}
+
+	return &AgentPortalAuditListResult{Total: total, Items: records}, nil
+}
+
+// GetStats 统计代理门户可见审计记录。
+func (s *AgentPortalAuditService) GetStats(userID, agentID string, appIDs []string) AgentPortalAuditStats {
+	if userID == "" || agentID == "" || len(appIDs) == 0 {
+		return AgentPortalAuditStats{}
+	}
+
+	var total, unused, used, expired int64
+	s.baseQuery(userID, agentID, appIDs).Count(&total)
+	s.baseQuery(userID, agentID, appIDs).Where("status = ?", models.AuditRecordStatusUnused).Count(&unused)
+	s.baseQuery(userID, agentID, appIDs).Where("status = ?", models.AuditRecordStatusUsed).Count(&used)
+	s.baseQuery(userID, agentID, appIDs).Where("status = ?", models.AuditRecordStatusExpired).Count(&expired)
+
+	useRate := 0.0
+	if total > 0 {
+		useRate = float64(used) * 100 / float64(total)
+	}
+
+	return AgentPortalAuditStats{
+		Total:   total,
+		Unused:  unused,
+		Used:    used,
+		Expired: expired,
+		UseRate: useRate,
+	}
+}
+
+func (s *AgentPortalAuditService) baseQuery(userID, agentID string, appIDs []string) *gorm.DB {
+	return s.db.Model(&models.AgentAuditRecord{}).
+		Where("user_id = ? AND agent_id = ? AND app_id IN ?", userID, agentID, appIDs)
+}
+
+func applyAgentPortalAuditFilters(query *gorm.DB, filters AgentPortalAuditFilters) *gorm.DB {
+	if filters.Status != "" && filters.Status != "all" {
+		query = query.Where("status = ?", filters.Status)
+	}
+	if filters.Keyword != "" {
+		query = query.Where("card_code LIKE ? OR supply_order LIKE ? OR product_name LIKE ?",
+			"%"+filters.Keyword+"%", "%"+filters.Keyword+"%", "%"+filters.Keyword+"%")
+	}
+	return query
+}

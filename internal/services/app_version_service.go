@@ -1,0 +1,134 @@
+package services
+
+import (
+	"errors"
+	"time"
+
+	"hexmlm/database/models"
+
+	"gorm.io/gorm"
+)
+
+var ErrAppVersionSortMixedApps = errors.New("app version sort contains mixed apps")
+
+// AppVersionListParams 描述管理后台版本列表查询条件。
+type AppVersionListParams struct {
+	AppID    string
+	UserID   string
+	Platform string
+	Status   string
+	Page     int
+	PageSize int
+}
+
+// AppVersionSortOrder 描述单条版本排序更新。
+type AppVersionSortOrder struct {
+	ID        string
+	SortOrder int
+}
+
+// AppVersionService 管理应用版本 DB 访问。
+type AppVersionService struct {
+	db *gorm.DB
+}
+
+// NewAppVersionService 创建应用版本服务实例。允许注入 DB，便于测试；无参时使用默认 DB。
+func NewAppVersionService(db ...*gorm.DB) *AppVersionService {
+	selectedDB := selectServiceDB(db...)
+	return &AppVersionService{db: selectedDB}
+}
+
+// ListVersions 查询应用版本列表和总数。
+func (s *AppVersionService) ListVersions(params AppVersionListParams) ([]models.AppVersion, int64, error) {
+	query := s.db.Model(&models.AppVersion{}).Where("app_id = ? AND user_id = ?", params.AppID, params.UserID)
+	if params.Platform != "" && params.Platform != "all" {
+		query = query.Where("platform = ? OR platform = 'all'", params.Platform)
+	}
+	if params.Status != "" {
+		query = query.Where("status = ?", params.Status)
+	}
+
+	var total int64
+	if err := query.Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+
+	offset := (params.Page - 1) * params.PageSize
+	var versions []models.AppVersion
+	if err := query.Order("sort_order ASC, created_at DESC").
+		Limit(params.PageSize).
+		Offset(offset).
+		Find(&versions).Error; err != nil {
+		return nil, 0, err
+	}
+
+	return versions, total, nil
+}
+
+// GetVersionForUser 获取当前管理员名下的版本。
+func (s *AppVersionService) GetVersionForUser(versionID, userID string) (*models.AppVersion, error) {
+	var version models.AppVersion
+	if err := s.db.Where("id = ? AND user_id = ?", versionID, userID).First(&version).Error; err != nil {
+		return nil, err
+	}
+	return &version, nil
+}
+
+// VersionExists 检查应用下版本号是否已存在。
+func (s *AppVersionService) VersionExists(appID, version string) (bool, error) {
+	var count int64
+	if err := s.db.Model(&models.AppVersion{}).
+		Where("app_id = ? AND version = ?", appID, version).
+		Count(&count).Error; err != nil {
+		return false, err
+	}
+	return count > 0, nil
+}
+
+// CreateVersion 创建版本记录。
+func (s *AppVersionService) CreateVersion(version *models.AppVersion) error {
+	return s.db.Create(version).Error
+}
+
+// UpdateVersion 更新版本记录。
+func (s *AppVersionService) UpdateVersion(version *models.AppVersion, updates map[string]interface{}) error {
+	return s.db.Model(version).Updates(updates).Error
+}
+
+// ReloadVersion 重新读取版本记录。
+func (s *AppVersionService) ReloadVersion(versionID string) (*models.AppVersion, error) {
+	var version models.AppVersion
+	if err := s.db.Where("id = ?", versionID).First(&version).Error; err != nil {
+		return nil, err
+	}
+	return &version, nil
+}
+
+// DeleteVersion 删除版本记录。
+func (s *AppVersionService) DeleteVersion(version *models.AppVersion) error {
+	return s.db.Delete(version).Error
+}
+
+// ValidateSameAppVersionOrders 校验排序项都属于当前管理员且来自同一应用。
+func (s *AppVersionService) ValidateSameAppVersionOrders(userID string, orders []AppVersionSortOrder) error {
+	appIDs := make(map[string]struct{})
+	for _, order := range orders {
+		version, err := s.GetVersionForUser(order.ID, userID)
+		if err != nil {
+			return err
+		}
+		appIDs[version.AppID] = struct{}{}
+	}
+
+	if len(appIDs) != 1 {
+		return ErrAppVersionSortMixedApps
+	}
+	return nil
+}
+
+// UpdateVersionSort 更新单个版本排序。
+func (s *AppVersionService) UpdateVersionSort(userID string, order AppVersionSortOrder, now time.Time) error {
+	return s.db.Model(&models.AppVersion{}).
+		Where("id = ? AND user_id = ?", order.ID, userID).
+		Updates(map[string]interface{}{"sort_order": order.SortOrder, "updated_at": now}).Error
+}

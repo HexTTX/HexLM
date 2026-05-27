@@ -1,0 +1,238 @@
+package api
+
+import (
+	"errors"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"hexmlm/database/models"
+	"hexmlm/internal/services"
+
+	"github.com/gin-gonic/gin"
+)
+
+// ========== 云推送 ==========
+
+// CloudPushListResponse 云推送列表响应
+type CloudPushListResponse struct {
+	Total int64              `json:"total"`
+	Items []models.CloudPush `json:"items"`
+}
+
+// GetCloudPushes 获取云推送列表
+func GetCloudPushes(c *gin.Context) {
+	appID := c.Query("app_id")
+	status := c.Query("status")
+	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
+	pageSize, _ := strconv.Atoi(c.DefaultQuery("page_size", "20"))
+
+	if page < 1 {
+		page = 1
+	}
+	if pageSize < 1 || pageSize > 100 {
+		pageSize = 20
+	}
+
+	userID, _ := getUserID(c)
+
+	if appID != "" && !verifyAppOwnership(c, appID) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "无权访问此应用"})
+		return
+	}
+
+	result, err := serviceProvider().CloudManagement().ListCloudPushes(userID, services.CloudPushFilters{
+		AppID:  appID,
+		Status: status,
+	}, page, pageSize)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "查询失败"})
+		return
+	}
+
+	c.JSON(http.StatusOK, CloudPushListResponse{Total: result.Total, Items: result.Items})
+}
+
+// GetCloudPushStats 获取云推送统计
+func GetCloudPushStats(c *gin.Context) {
+	appID := c.Query("app_id")
+	userID, _ := getUserID(c)
+
+	stats, err := serviceProvider().CloudManagement().GetCloudPushStats(userID, appID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "查询失败"})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"total":     stats.Total,
+		"pending":   stats.Pending,
+		"sent":      stats.Sent,
+		"cancelled": stats.Cancelled,
+	})
+}
+
+// CreateCloudPush 创建云推送
+func CreateCloudPush(c *gin.Context) {
+	var req struct {
+		AppID       string `json:"app_id" binding:"required"`
+		Title       string `json:"title" binding:"required"`
+		Content     string `json:"content"`
+		Data        string `json:"data"`
+		Type        string `json:"type"`
+		TargetType  string `json:"target_type" binding:"required"`
+		TargetValue string `json:"target_value"`
+		ScheduledAt string `json:"scheduled_at"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "参数错误: " + err.Error()})
+		return
+	}
+
+	userID, _ := getUserID(c)
+
+	if !verifyAppOwnershipByAppID(c, req.AppID) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "无权操作此应用"})
+		return
+	}
+
+	pushType := req.Type
+	if pushType == "" {
+		pushType = "notification"
+	}
+
+	item := models.CloudPush{
+		UserID:      userID,
+		AppID:       req.AppID,
+		Title:       req.Title,
+		Content:     req.Content,
+		Data:        req.Data,
+		Type:        pushType,
+		TargetType:  req.TargetType,
+		TargetValue: strings.Join(splitTargetValue(req.TargetValue), ","),
+		Status:      models.CloudPushStatusPending,
+	}
+
+	if req.ScheduledAt != "" {
+		if t, err := time.Parse("2006-01-02 15:04:05", req.ScheduledAt); err == nil {
+			item.ScheduledAt = &t
+		}
+	}
+
+	if err := serviceProvider().CloudManagement().CreateCloudPush(&item); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "创建失败"})
+		return
+	}
+
+	c.JSON(http.StatusOK, item)
+}
+
+// SendCloudPush 发送云推送
+func SendCloudPush(c *gin.Context) {
+	id := c.Param("id")
+	userID, _ := getUserID(c)
+
+	item, err := serviceProvider().CloudManagement().GetCloudPushForUser(id, userID)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "推送不存在"})
+		return
+	}
+
+	if item.Status != models.CloudPushStatusPending {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "推送状态不允许发送"})
+		return
+	}
+
+	targetCount, err := services.DispatchCloudPushByID(item.ID)
+	if err != nil {
+		if errors.Is(err, services.ErrCloudPushStatusInvalid) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "推送状态不允许发送"})
+			return
+		}
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "推送失败"})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"message":      "推送成功",
+		"target_count": targetCount,
+	})
+}
+
+// splitTargetValue 分割目标值（逗号分隔）
+func splitTargetValue(value string) []string {
+	if value == "" {
+		return nil
+	}
+	parts := strings.Split(value, ",")
+	var result []string
+	for _, v := range parts {
+		v = strings.TrimSpace(v)
+		if v != "" {
+			result = append(result, v)
+		}
+	}
+	return result
+}
+
+// CancelCloudPush 取消云推送
+func CancelCloudPush(c *gin.Context) {
+	id := c.Param("id")
+	userID, _ := getUserID(c)
+
+	cloudService := serviceProvider().CloudManagement()
+	item, err := cloudService.GetCloudPushForUser(id, userID)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "推送不存在"})
+		return
+	}
+
+	if item.Status != models.CloudPushStatusPending {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "只能取消待发送的推送"})
+		return
+	}
+
+	_ = cloudService.CancelCloudPush(item)
+	c.JSON(http.StatusOK, gin.H{"message": "已取消"})
+}
+
+// DeleteCloudPush 删除云推送
+func DeleteCloudPush(c *gin.Context) {
+	id := c.Param("id")
+	userID, _ := getUserID(c)
+
+	cloudService := serviceProvider().CloudManagement()
+	item, err := cloudService.GetCloudPushForUser(id, userID)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "推送不存在"})
+		return
+	}
+
+	_ = cloudService.DeleteCloudPush(item)
+	c.JSON(http.StatusOK, gin.H{"message": "删除成功"})
+}
+
+// RetryCloudPush 重试失败的云推送
+func RetryCloudPush(c *gin.Context) {
+	id := c.Param("id")
+	userID, _ := getUserID(c)
+
+	cloudService := serviceProvider().CloudManagement()
+	item, err := cloudService.GetCloudPushForUser(id, userID)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "推送不存在"})
+		return
+	}
+
+	// 只能重试失败或已取消的推送
+	if item.Status != models.CloudPushStatusFailed && item.Status != models.CloudPushStatusCancelled {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "只能重试失败或已取消的推送"})
+		return
+	}
+
+	// 重置状态为待发送
+	_ = cloudService.RetryCloudPush(item)
+
+	c.JSON(http.StatusOK, gin.H{"message": "已重新加入发送队列"})
+}

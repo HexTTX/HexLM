@@ -1,0 +1,526 @@
+<script setup lang="ts">
+import { computed, onMounted, ref, watch } from 'vue';
+import { useDebounceFn } from '@vueuse/core';
+import { Card, CardContent } from '@/components/ui/card';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import StaleDataAlert from '@/components/StaleDataAlert.vue';
+import TableStatusRow from '@/components/TableStatusRow.vue';
+import UserIdentity from '@/components/UserIdentity.vue';
+import {
+  AlertTriangle,
+  ChevronLeft,
+  ChevronRight,
+  Download,
+  Eye,
+  HelpCircle,
+  Lightbulb,
+  RefreshCw,
+  Search,
+} from 'lucide-vue-next';
+import { cn } from '@/lib/utils';
+import { useToast } from '@/composables/useToast';
+import { useAppStore } from '@/stores/app';
+import { formatDateTime } from '@/utils/formatters';
+import { getErrorMessage } from '@/utils/errors';
+import api from '@/lib/axios';
+
+interface ScriptErrorLog {
+  id: number;
+  created_at: string;
+  app_id: string;
+  license_user_id: string;
+  username: string;
+  session_id: string;
+  device_id: string;
+  device_info: string;
+  client_version: string;
+  ip: string;
+  user_agent: string;
+  level: string;
+  module: string;
+  error_code: string;
+  message: string;
+  stack: string;
+  file_name: string;
+  line_no: number;
+  column_no: number;
+  extra_data: string;
+}
+
+
+interface ScriptErrorQueryParams {
+  page: number;
+  page_size: number;
+  app_id?: string | null;
+  keyword?: string;
+  level?: string;
+  module?: string;
+}
+
+const PAGE_SIZE = 20;
+
+const toast = useToast();
+const appStore = useAppStore();
+
+const logs = ref<ScriptErrorLog[]>([]);
+const loading = ref(false);
+const loadError = ref('');
+const isRefreshing = ref(false);
+const exporting = ref(false);
+const total = ref(0);
+const currentPage = ref(1);
+const searchQuery = ref('');
+const levelFilter = ref('all');
+const moduleFilter = ref('');
+const detailDialogOpen = ref(false);
+const viewingLog = ref<ScriptErrorLog | null>(null);
+
+const infoDialog = ref({
+  open: false,
+  title: '',
+  content: [] as string[],
+  currentIndex: 0
+});
+
+const hasActiveApp = computed(() => Boolean(appStore.currentAppId));
+const totalPages = computed(() => Math.max(1, Math.ceil(total.value / PAGE_SIZE)));
+
+const levelMeta: Record<string, { label: string; dot: string; badge: string }> = {
+  debug: { label: '调试', dot: 'bg-slate-400', badge: 'border-slate-500/30 text-slate-500' },
+  info: { label: '信息', dot: 'bg-sky-500', badge: 'border-sky-500/30 text-sky-500' },
+  warn: { label: '警告', dot: 'bg-amber-500', badge: 'border-amber-500/30 text-amber-500' },
+  error: { label: '异常', dot: 'bg-rose-500', badge: 'border-rose-500/30 text-rose-500' },
+  fatal: { label: '致命', dot: 'bg-violet-500', badge: 'border-violet-500/30 text-violet-500' }
+};
+
+const buildParams = (page = currentPage.value, pageSize = PAGE_SIZE) => {
+  const params: ScriptErrorQueryParams = {
+    page,
+    page_size: pageSize
+  };
+
+  if (appStore.currentAppId) {
+    params.app_id = appStore.currentAppId;
+  }
+  if (searchQuery.value.trim()) {
+    params.keyword = searchQuery.value.trim();
+  }
+  if (levelFilter.value !== 'all') {
+    params.level = levelFilter.value;
+  }
+  if (moduleFilter.value.trim()) {
+    params.module = moduleFilter.value.trim();
+  }
+
+  return params;
+};
+
+const loadLogs = async (refresh = false) => {
+  if (!appStore.currentAppId) {
+    logs.value = [];
+    total.value = 0;
+    loadError.value = '';
+    loading.value = false;
+    isRefreshing.value = false;
+    return false;
+  }
+
+  const hadCachedItems = logs.value.length > 0;
+  if (refresh && hadCachedItems) {
+    isRefreshing.value = true;
+  } else {
+    loading.value = true;
+    logs.value = [];
+    total.value = 0;
+  }
+  loadError.value = '';
+  try {
+    const res = await api.get('logs/script-errors', { params: buildParams() });
+    logs.value = res.data.items || [];
+    total.value = res.data.total || 0;
+    return true;
+  } catch (err: unknown) {
+    loadError.value = getErrorMessage(err, '加载脚本错误日志失败，请稍后重试');
+    toast.error(loadError.value);
+    return false;
+  } finally {
+    loading.value = false;
+    isRefreshing.value = false;
+  }
+};
+
+
+const refreshLogs = async () => {
+  const loaded = await loadLogs(true);
+  if (loaded) {
+    toast.success('脚本错误日志已刷新');
+  }
+};
+
+const viewDetail = (log: ScriptErrorLog) => {
+  viewingLog.value = log;
+  detailDialogOpen.value = true;
+};
+
+const csvEscape = (value: unknown) => `"${String(value ?? '').replace(/"/g, '""')}"`;
+
+const exportLogs = async () => {
+  if (!appStore.currentAppId || exporting.value) {
+    return;
+  }
+
+  exporting.value = true;
+  try {
+    const exportItems: ScriptErrorLog[] = [];
+    let page = 1;
+    const exportPageSize = 100;
+
+    while (true) {
+      const res = await api.get('logs/script-errors', {
+        params: buildParams(page, exportPageSize)
+      });
+      const items = res.data.items || [];
+      const totalCount = res.data.total || 0;
+
+      exportItems.push(...items);
+
+      if (exportItems.length >= totalCount || items.length < exportPageSize) {
+        break;
+      }
+      page += 1;
+    }
+
+    const headers = ['时间', '级别', '模块', '错误码', '错误信息', '文件', '行列', '用户名', '授权用户ID', '设备ID', '客户端版本', '会话ID', 'IP地址'];
+    const rows = exportItems.map((log) => [
+      formatDateTime(log.created_at),
+      levelMeta[log.level]?.label || log.level || '-',
+      log.module || '-',
+      log.error_code || '-',
+      log.message || '-',
+      log.file_name || '-',
+      log.line_no ? `${log.line_no}:${log.column_no || 0}` : '-',
+      log.username || '-',
+      log.license_user_id || '-',
+      log.device_id || '-',
+      log.client_version || '-',
+      log.session_id || '-',
+      log.ip || '-'
+    ]);
+
+    const csv = [headers, ...rows]
+      .map((row) => row.map(csvEscape).join(','))
+      .join('\n');
+    const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' });
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = `脚本错误日志_${new Date().toISOString().slice(0, 10)}.csv`;
+    link.click();
+    URL.revokeObjectURL(link.href);
+
+    toast.success(`已导出 ${exportItems.length} 条错误日志`);
+  } catch (err: unknown) {
+    toast.error(getErrorMessage(err, '导出脚本错误日志失败'));
+  } finally {
+    exporting.value = false;
+  }
+};
+
+const showHelp = () => {
+  infoDialog.value = {
+    open: true,
+    title: '脚本错误日志说明',
+    content: [
+      '这里展示客户端主动上报的脚本异常，可按错误级别、模块、关键字筛选具体问题。',
+      '如果客户端带了会话令牌，日志会自动关联到授权用户、会话和设备信息，便于定位个体问题。',
+      '顶部统计卡片用于快速判断当日波动、致命错误数量以及影响用户范围。',
+      '详情弹窗会显示错误堆栈、文件位置、设备信息和原始附加数据，适合直接排查线上问题。'
+    ],
+    currentIndex: 0
+  };
+};
+
+watch(() => appStore.currentAppId, async () => {
+  currentPage.value = 1;
+  await loadLogs();
+});
+
+watch(currentPage, () => {
+  loadLogs();
+});
+
+const debouncedLoadLogs = useDebounceFn(() => {
+  loadLogs();
+}, 300);
+
+watch([searchQuery, levelFilter, moduleFilter], () => {
+  if (currentPage.value !== 1) {
+    currentPage.value = 1;
+    return;
+  }
+  debouncedLoadLogs();
+});
+
+onMounted(async () => {
+  await loadLogs();
+});
+</script>
+
+<template>
+  <div class="flex-1 overflow-y-auto p-4 space-y-4 animate-in fade-in duration-300">
+    <Teleport to="#page-header-actions" defer>
+      <Button variant="outline" size="sm" class="h-8 text-xs" @click="exportLogs" :disabled="!hasActiveApp || logs.length === 0 || exporting">
+        <Download class="w-3.5 h-3.5 mr-1.5" />
+        {{ exporting ? '导出中' : '导出' }}
+      </Button>
+      <Button variant="outline" size="sm" class="h-8 text-xs" @click="refreshLogs" :disabled="!hasActiveApp || isRefreshing">
+        <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': isRefreshing }" /> 刷新
+      </Button>
+      <Lightbulb @click="showHelp" class="w-4 h-4 text-amber-400/60 hover:text-amber-400 cursor-pointer transition-colors" />
+    </Teleport>
+
+
+    <div class="flex items-center space-x-3" :class="{ 'opacity-50 pointer-events-none': !hasActiveApp }">
+      <div class="relative flex-1">
+        <Search class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+        <Input v-model="searchQuery" aria-label="搜索脚本错误日志" placeholder="搜索错误信息、文件名、用户名或设备ID..." class="h-9 pl-9" :disabled="!hasActiveApp" />
+      </div>
+      <Input v-model="moduleFilter" aria-label="按模块筛选" placeholder="模块名" class="h-9 w-36" :disabled="!hasActiveApp" />
+      <div class="flex items-center space-x-1 border rounded-lg p-1">
+        <button
+          v-for="opt in [{ v: 'all', l: '全部' }, { v: 'warn', l: '警告' }, { v: 'error', l: '异常' }, { v: 'fatal', l: '致命' }]"
+          :key="opt.v"
+          @click="levelFilter = opt.v"
+          :class="cn('px-3 py-1 text-xs font-medium rounded transition-colors', levelFilter === opt.v ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')"
+        >
+          {{ opt.l }}
+        </button>
+      </div>
+    </div>
+
+    <StaleDataAlert
+      v-if="loadError && logs.length > 0"
+      title="当前显示的是上次成功加载的脚本错误日志"
+      :message="loadError"
+      @retry="refreshLogs"
+    />
+
+    <Card class="shadow-none border-muted">
+      <CardContent class="p-0">
+        <table class="w-full">
+          <thead class="bg-muted/30">
+            <tr class="text-xs text-muted-foreground">
+              <th class="text-left p-3 font-medium">时间</th>
+              <th class="text-left p-3 font-medium">级别</th>
+              <th class="text-left p-3 font-medium">模块 / 错误</th>
+              <th class="text-left p-3 font-medium">关联用户</th>
+              <th class="text-left p-3 font-medium">设备</th>
+              <th class="text-left p-3 font-medium">位置</th>
+              <th class="text-right p-3 font-medium">操作</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y">
+            <TableStatusRow v-if="loading" :col-span="7" loading />
+            <TableStatusRow v-else-if="!hasActiveApp" :col-span="7" message="暂无数据，请先创建应用" />
+            <TableStatusRow
+              v-else-if="loadError && logs.length === 0"
+              :col-span="7"
+              :icon="AlertTriangle"
+              title="脚本错误日志加载失败"
+              :message="loadError"
+            >
+              <Button variant="outline" size="sm" class="h-8 text-xs" @click="refreshLogs">
+                <RefreshCw class="w-3.5 h-3.5 mr-1.5" />
+                重新加载
+              </Button>
+            </TableStatusRow>
+            <TableStatusRow v-else-if="logs.length === 0" :col-span="7" message="暂无脚本错误日志" />
+            <tr
+              v-else
+              v-for="log in logs"
+              :key="log.id"
+              class="hover:bg-muted/30 transition-colors"
+            >
+              <td class="p-3 align-top">
+                <p class="text-sm">{{ formatDateTime(log.created_at) }}</p>
+                <p class="text-xs text-muted-foreground">ID: {{ log.id }}</p>
+              </td>
+              <td class="p-3 align-top">
+                <Badge variant="outline" :class="cn('text-[10px]', levelMeta[log.level]?.badge || 'border-muted text-muted-foreground')">
+                  <span class="w-1.5 h-1.5 rounded-full mr-1.5" :class="levelMeta[log.level]?.dot || 'bg-muted-foreground'" />
+                  {{ levelMeta[log.level]?.label || log.level || '-' }}
+                </Badge>
+              </td>
+              <td class="p-3 align-top max-w-[340px]">
+                <div class="flex items-center gap-2">
+                  <p class="text-sm font-medium truncate" :title="log.module || '-'">{{ log.module || '-' }}</p>
+                  <Badge v-if="log.error_code" variant="secondary" class="text-[10px]">{{ log.error_code }}</Badge>
+                </div>
+                <p class="text-xs text-muted-foreground mt-1 line-clamp-2" :title="log.message">{{ log.message }}</p>
+              </td>
+              <td class="p-3 align-top">
+                <UserIdentity :seed="log.license_user_id" :name="log.username" :id-text="log.license_user_id" id-prefix="用户ID:" />
+              </td>
+              <td class="p-3 align-top">
+                <p class="text-sm font-mono">{{ log.device_id || '-' }}</p>
+                <p class="text-xs text-muted-foreground truncate max-w-[220px]" :title="log.client_version || log.device_info">
+                  {{ log.client_version || log.device_info || '-' }}
+                </p>
+              </td>
+              <td class="p-3 align-top">
+                <p class="text-sm">{{ log.file_name || '-' }}</p>
+                <p class="text-xs text-muted-foreground">
+                  {{ log.line_no ? `${log.line_no}:${log.column_no || 0}` : '位置未知' }}
+                </p>
+              </td>
+              <td class="p-3 text-right align-top">
+                                <Button variant="ghost" size="icon" tooltip="查看详情" class="h-7 w-7" @click="viewDetail(log)">
+                  <Eye class="w-4 h-4" />
+                </Button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </CardContent>
+      <div v-if="hasActiveApp && total > 0" class="px-4 py-3 border-t flex items-center justify-between">
+        <p class="text-sm text-muted-foreground">
+          共 {{ total }} 条记录，当前第 {{ currentPage }} / {{ totalPages }} 页
+        </p>
+        <div class="flex gap-2">
+          <Button variant="outline" size="sm" :disabled="currentPage <= 1" @click="currentPage--">
+            <ChevronLeft class="w-4 h-4" />
+          </Button>
+          <Button variant="outline" size="sm" :disabled="currentPage >= totalPages" @click="currentPage++">
+            <ChevronRight class="w-4 h-4" />
+          </Button>
+        </div>
+      </div>
+    </Card>
+
+    <Dialog :open="detailDialogOpen" @update:open="detailDialogOpen = $event">
+      <DialogContent class="max-w-3xl">
+        <DialogHeader>
+          <DialogTitle>脚本错误详情</DialogTitle>
+          <DialogDescription>日志 ID: {{ viewingLog?.id }}</DialogDescription>
+        </DialogHeader>
+
+        <div v-if="viewingLog" class="space-y-4">
+          <div class="grid grid-cols-2 gap-4 text-sm">
+            <div class="space-y-1">
+              <p class="text-muted-foreground">错误时间</p>
+              <p>{{ formatDateTime(viewingLog.created_at) }}</p>
+            </div>
+            <div class="space-y-1">
+              <p class="text-muted-foreground">错误级别</p>
+              <Badge variant="outline" :class="cn('text-[10px]', levelMeta[viewingLog.level]?.badge || 'border-muted text-muted-foreground')">
+                {{ levelMeta[viewingLog.level]?.label || viewingLog.level || '-' }}
+              </Badge>
+            </div>
+            <div class="space-y-1">
+              <p class="text-muted-foreground">所属模块</p>
+              <p>{{ viewingLog.module || '-' }}</p>
+            </div>
+            <div class="space-y-1">
+              <p class="text-muted-foreground">错误码</p>
+              <p>{{ viewingLog.error_code || '-' }}</p>
+            </div>
+            <div class="space-y-1">
+              <p class="text-muted-foreground">关联用户</p>
+              <UserIdentity :seed="viewingLog.license_user_id" :name="viewingLog.username" :id-text="viewingLog.license_user_id" id-prefix="授权用户ID:" />
+            </div>
+            <div class="space-y-1">
+              <p class="text-muted-foreground">设备ID</p>
+              <p class="font-mono break-all">{{ viewingLog.device_id || '-' }}</p>
+            </div>
+            <div class="space-y-1">
+              <p class="text-muted-foreground">客户端版本</p>
+              <p>{{ viewingLog.client_version || '-' }}</p>
+            </div>
+            <div class="space-y-1">
+              <p class="text-muted-foreground">会话ID</p>
+              <p class="font-mono break-all">{{ viewingLog.session_id || '-' }}</p>
+            </div>
+            <div class="space-y-1">
+              <p class="text-muted-foreground">IP 地址</p>
+              <p class="font-mono">{{ viewingLog.ip || '-' }}</p>
+            </div>
+            <div class="space-y-1">
+              <p class="text-muted-foreground">文件位置</p>
+              <p>{{ viewingLog.file_name || '-' }} {{ viewingLog.line_no ? `(${viewingLog.line_no}:${viewingLog.column_no || 0})` : '' }}</p>
+            </div>
+            <div class="space-y-1">
+              <p class="text-muted-foreground">设备信息</p>
+              <p class="break-all">{{ viewingLog.device_info || '-' }}</p>
+            </div>
+          </div>
+
+          <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-9">
+            <pre class="text-sm whitespace-pre-wrap break-all">{{ viewingLog.message || '-' }}</pre>
+            <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary">
+              错误信息
+            </span>
+          </div>
+
+          <div v-if="viewingLog.stack" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-9">
+            <pre class="max-h-64 overflow-y-auto text-xs whitespace-pre-wrap break-all">{{ viewingLog.stack }}</pre>
+            <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-cyan-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-cyan-600 dark:text-cyan-400">
+              错误堆栈
+            </span>
+          </div>
+
+          <div v-if="viewingLog.extra_data" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-9">
+            <pre class="max-h-48 overflow-y-auto text-xs whitespace-pre-wrap break-all">{{ viewingLog.extra_data }}</pre>
+            <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-blue-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-blue-600 dark:text-blue-400">
+              附加数据
+            </span>
+          </div>
+
+          <div v-if="viewingLog.user_agent" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-9">
+            <pre class="max-h-32 overflow-y-auto text-xs whitespace-pre-wrap break-all">{{ viewingLog.user_agent }}</pre>
+            <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-slate-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-slate-600 dark:text-slate-400">
+              User Agent
+            </span>
+          </div>
+        </div>
+
+        <DialogFooter>
+          <Button variant="outline" @click="detailDialogOpen = false">关闭</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+
+    <Dialog :open="infoDialog.open" @update:open="v => infoDialog.open = v">
+      <DialogContent class="max-w-[620px]">
+        <DialogHeader>
+          <DialogTitle class="flex items-center">
+            <HelpCircle class="w-5 h-5 mr-2 text-primary" />
+            {{ infoDialog.title }}
+            <span class="ml-2 text-xs text-muted-foreground font-normal">
+              ({{ infoDialog.currentIndex + 1 }}/{{ infoDialog.content.length }})
+            </span>
+          </DialogTitle>
+        </DialogHeader>
+        <div class="space-y-4 text-sm text-muted-foreground">
+          <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-9">
+            <p class="min-h-[80px] whitespace-pre-line leading-relaxed">
+              {{ infoDialog.content[infoDialog.currentIndex] }}
+            </p>
+            <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary">
+              功能说明
+            </span>
+          </div>
+        </div>
+        <DialogFooter class="flex items-center justify-between">
+          <Button variant="outline" size="sm" :disabled="infoDialog.currentIndex === 0" @click="infoDialog.currentIndex--">
+            上一页
+          </Button>
+          <Button variant="outline" size="sm" :disabled="infoDialog.currentIndex >= infoDialog.content.length - 1" @click="infoDialog.currentIndex++">
+            下一页
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  </div>
+</template>

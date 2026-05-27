@@ -1,0 +1,936 @@
+﻿<script setup lang="ts">
+import { ref, computed, onMounted, watch, type Component } from 'vue';
+import { useDebounceFn } from '@vueuse/core';
+import { Card, CardContent } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
+import {
+    Users, Eye, Ban,
+    Clock,
+    ChevronLeft, ChevronRight,
+    Trash2, EyeOff, Check, Square, CheckSquare, AlertTriangle,
+    Snowflake
+} from 'lucide-vue-next';
+import { useToast } from '@/composables/useToast';
+import { useClipboard } from '@vueuse/core';
+import { validateEmail } from '@/utils/validators';
+import ListLoadingState from '@/components/ListLoadingState.vue';
+import ListEmptyState from '@/components/ListEmptyState.vue';
+import ListErrorState from '@/components/ListErrorState.vue';
+import StaleDataAlert from '@/components/StaleDataAlert.vue';
+import UserBatchConfirmDialog from './components/UserBatchConfirmDialog.vue';
+import UserBalanceAdjustDialog from './components/UserBalanceAdjustDialog.vue';
+import UserCreateDialog from './components/UserCreateDialog.vue';
+import UserDetailDialog from './components/UserDetailDialog.vue';
+import UserHelpDialog from './components/UserHelpDialog.vue';
+import UserListRowItem from './components/UserListRowItem.vue';
+import UserListToolbar from './components/UserListToolbar.vue';
+import UserResetPasswordDialog from './components/UserResetPasswordDialog.vue';
+import { useAppStore } from '@/stores/app';
+import { useUserStore } from '@/stores/user';
+import { formatDateTime } from '@/utils/formatters';
+import { getErrorMessage } from '@/utils/errors';
+import type { LicenseUser } from '@/types';
+import { userStatusConfig } from '@/types';
+import api from '@/lib/axios';
+
+const toast = useToast();
+const appStore = useAppStore();
+const userStore = useUserStore();
+
+// 判断是否为代理商
+const isAgent = computed(() => userStore.user?.role === 'agent');
+
+// API 基础路径
+const apiBase = computed(() => isAgent.value ? '/agent/license/users' : '/license/users');
+
+const { copy } = useClipboard();
+
+// 数据状态
+const users = ref<LicenseUser[]>([]);
+const loading = ref(false);
+const loadError = ref('');
+const isRefreshing = ref(false);
+const total = ref(0);
+const page = ref(1);
+const pageSize = ref(20);
+
+// 筛选状态
+const searchQuery = ref('');
+type UserStatusFilter = 'all' | 'active' | 'expired' | 'banned' | 'frozen' | 'hidden';
+
+interface UserListQueryParams {
+    page?: number;
+    page_size?: number;
+    app_id?: string | null;
+    status?: Exclude<UserStatusFilter, 'all'>;
+    keyword?: string;
+}
+
+const statusFilter = ref<UserStatusFilter>('all');
+const selectedUser = ref<LicenseUser | null>(null);
+const detailDialogOpen = ref(false);
+
+// 编辑用户
+const isEditMode = ref(false);
+const editForm = ref({
+    email: '',
+    balance_time: 0,
+    balance_points: 0,
+    unbind_quota: 0,
+    vip_level: 0
+});
+const isSaving = ref(false);
+
+// 管理模式
+const isManageMode = ref(false);
+const selectedUserIds = ref<Set<string>>(new Set());
+const isProcessing = ref(false);
+
+// 创建用户弹窗
+const createDialogOpen = ref(false);
+const createForm = ref({
+    username: '',
+    password: '',
+    email: '',
+    vip_level: 0,
+    balance_time: 0,
+    balance_points: 0
+});
+const isCreating = ref(false);
+const createdPassword = ref<string | null>(null);
+const showCreatedDialog = ref(false);
+const createdUsername = ref('');
+
+// 重置密码弹窗
+const resetDialogOpen = ref(false);
+const resetMode = ref<'direct' | 'code'>('direct');
+const resetTargetUser = ref<LicenseUser | null>(null);
+const resetNewPassword = ref('');
+const isResetting = ref(false);
+const resetResult = ref<{ type: 'password' | 'code'; value: string } | null>(null);
+const showResetResultDialog = ref(false);
+
+// 扣除弹窗
+const deductDialogOpen = ref(false);
+const deductType = ref<'time' | 'points'>('time');
+const deductAmount = ref(0);
+const isDeducting = ref(false);
+
+// 增加弹窗
+const addDialogOpen = ref(false);
+const addType = ref<'time' | 'points'>('time');
+const addAmount = ref(0);
+const isAdding = ref(false);
+
+// 生成随机密码
+const generatePassword = () => {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
+    let password = '';
+    for (let i = 0; i < 12; i++) {
+        password += chars.charAt(Math.floor(Math.random() * chars.length));
+    }
+    createForm.value.password = password;
+};
+
+// 验证邮箱格式（已移至 utils/validators.ts）
+
+// 打开创建用户弹窗
+const openCreateDialog = () => {
+    createForm.value = {
+        username: '',
+        password: '',
+        email: '',
+        vip_level: 0,
+        balance_time: 0,
+        balance_points: 0
+    };
+    generatePassword();
+    createDialogOpen.value = true;
+};
+
+// 创建用户
+const handleCreateUser = async () => {
+    if (!createForm.value.username.trim()) {
+        toast.warning('请输入用户名');
+        return;
+    }
+    if (!createForm.value.password.trim()) {
+        toast.warning('请输入密码');
+        return;
+    }
+    if (createForm.value.email) {
+        const emailError = validateEmail(createForm.value.email);
+        if (emailError) {
+            toast.warning(emailError);
+            return;
+        }
+    }
+    if (!appStore.currentAppId) {
+        toast.warning('请先选择应用');
+        return;
+    }
+
+    isCreating.value = true;
+    try {
+        await api.post(apiBase.value, {
+            app_id: appStore.currentAppId,
+            username: createForm.value.username.trim(),
+            password: createForm.value.password,
+            email: createForm.value.email.trim(),
+            vip_level: createForm.value.vip_level,
+            balance_time: createForm.value.balance_time,
+            balance_points: createForm.value.balance_points
+        });
+
+        // 保存密码用于显示
+        createdPassword.value = createForm.value.password;
+        createdUsername.value = createForm.value.username;
+
+        createDialogOpen.value = false;
+        showCreatedDialog.value = true;
+
+        loadUsers();
+    } catch (err: unknown) {
+        toast.error(getErrorMessage(err, '创建失败'));
+    } finally {
+        isCreating.value = false;
+    }
+};
+
+const closeCreatedResult = () => {
+    showCreatedDialog.value = false;
+    createdPassword.value = null;
+};
+
+const handleCreatedResultOpenChange = (open: boolean) => {
+    showCreatedDialog.value = open;
+    if (!open) {
+        createdPassword.value = null;
+    }
+};
+
+const copyCreatedPassword = () => {
+    copy(createdPassword.value || '');
+    toast.success('密码已复制');
+};
+
+// 加载用户列表
+const loadUsers = async (refresh = false) => {
+    if (!appStore.currentAppId) {
+        users.value = [];
+        total.value = 0;
+        loadError.value = '';
+        loading.value = false;
+        isRefreshing.value = false;
+        return false;
+    }
+
+    const hadCachedItems = users.value.length > 0;
+    if (refresh && hadCachedItems) {
+        isRefreshing.value = true;
+    } else {
+        loading.value = true;
+        users.value = [];
+        total.value = 0;
+    }
+    loadError.value = '';
+    try {
+        const params: UserListQueryParams = {
+            page: page.value,
+            page_size: pageSize.value,
+        };
+        if (appStore.currentAppId) {
+            params.app_id = appStore.currentAppId;
+        }
+        if (statusFilter.value !== 'all') {
+            params.status = statusFilter.value;
+        }
+        if (searchQuery.value.trim()) {
+            params.keyword = searchQuery.value.trim();
+        }
+
+        const res = await api.get(apiBase.value, { params });
+        users.value = res.data.items || [];
+        total.value = res.data.total || 0;
+        return true;
+    } catch (err: unknown) {
+        loadError.value = getErrorMessage(err, '加载用户列表失败，请稍后重试');
+        toast.error(loadError.value);
+        return false;
+    } finally {
+        loading.value = false;
+        isRefreshing.value = false;
+    }
+};
+
+const refreshUsers = async () => {
+    const loaded = await loadUsers(true);
+    if (loaded) {
+        toast.success('用户列表已刷新');
+    }
+};
+
+// 监听应用切换
+watch(() => appStore.currentAppId, () => {
+    page.value = 1;
+    loadUsers();
+});
+
+// 创建防抖版本的加载函数
+const debouncedLoadUsers = useDebounceFn(() => {
+    page.value = 1;
+    loadUsers();
+}, 300);
+
+// 监听筛选条件变化
+watch([statusFilter, searchQuery], () => {
+    debouncedLoadUsers();
+});
+
+// 初始加载
+onMounted(() => {
+    loadUsers();
+});
+
+const viewUserDetail = async (user: LicenseUser) => {
+    // 从后端重新获取最新的用户数据
+    try {
+        const res = await api.get(`${apiBase.value}/${user.id}`);
+        selectedUser.value = res.data;
+        // 同时更新列表中的数据
+        const idx = users.value.findIndex(u => u.id === user.id);
+        if (idx !== -1) {
+            users.value[idx] = res.data;
+        }
+    } catch {
+        // 如果获取失败，使用列表中的数据
+        selectedUser.value = user;
+    }
+    isEditMode.value = false;
+    detailDialogOpen.value = true;
+};
+
+// 进入编辑模式
+const enterEditMode = () => {
+    if (!selectedUser.value) return;
+    editForm.value = {
+        email: selectedUser.value.email || '',
+        balance_time: selectedUser.value.balance_time || 0,
+        balance_points: selectedUser.value.balance_points || 0,
+        unbind_quota: selectedUser.value.unbind_quota || 0,
+        vip_level: selectedUser.value.vip_level || 0
+    };
+    isEditMode.value = true;
+};
+
+// 取消编辑
+const cancelEdit = () => {
+    isEditMode.value = false;
+};
+
+// 保存编辑
+const saveEdit = async () => {
+    if (!selectedUser.value) return;
+    isSaving.value = true;
+    try {
+        await api.put(`${apiBase.value}/${selectedUser.value.id}`, {
+            email: editForm.value.email || undefined,
+            balance_time: editForm.value.balance_time,
+            balance_points: editForm.value.balance_points,
+            unbind_quota: editForm.value.unbind_quota,
+            vip_level: editForm.value.vip_level
+        });
+        // 更新本地数据
+        selectedUser.value.email = editForm.value.email;
+        selectedUser.value.balance_time = editForm.value.balance_time;
+        selectedUser.value.balance_points = editForm.value.balance_points;
+        selectedUser.value.unbind_quota = editForm.value.unbind_quota;
+        selectedUser.value.vip_level = editForm.value.vip_level;
+        // 更新列表中的数据
+        const idx = users.value.findIndex(u => u.id === selectedUser.value!.id);
+        if (idx !== -1) {
+            users.value[idx] = { ...selectedUser.value };
+        }
+        isEditMode.value = false;
+        toast.success('用户信息已更新');
+    } catch (err: unknown) {
+        toast.error(getErrorMessage(err, '保存失败'));
+    } finally {
+        isSaving.value = false;
+    }
+};
+
+const banUser = async (user: LicenseUser) => {
+    const newStatus = user.status === 'banned' ? 'active' : 'banned';
+    try {
+        await api.put(`${apiBase.value}/${user.id}`, { status: newStatus });
+        user.status = newStatus;
+        newStatus === 'banned' ? toast.disabled('用户已封禁') : toast.enabled('用户已解封');
+    } catch (err: unknown) {
+        toast.error(getErrorMessage(err, '操作失败'));
+    }
+};
+
+const resetDevice = async (user: LicenseUser) => {
+    try {
+        await api.post(`${apiBase.value}/${user.id}/unbind`);
+        // 更新用户数据
+        user.device_id = '';
+        user.admin_unbind_count = (user.admin_unbind_count || 0) + 1;
+        // 如果详情弹窗打开，也更新 selectedUser
+        if (selectedUser.value && selectedUser.value.id === user.id) {
+            selectedUser.value.device_id = '';
+            selectedUser.value.admin_unbind_count = user.admin_unbind_count;
+        }
+        toast.success('设备已解绑');
+    } catch (err: unknown) {
+        toast.error(getErrorMessage(err, '解绑失败'));
+    }
+};
+
+// 打开重置密码弹窗
+const openResetDialog = (user: LicenseUser) => {
+    resetTargetUser.value = user;
+    resetMode.value = 'direct';
+    resetNewPassword.value = '';
+    generateResetPassword();
+    resetDialogOpen.value = true;
+};
+
+// 生成重置密码
+const generateResetPassword = () => {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
+    let password = '';
+    for (let i = 0; i < 12; i++) {
+        password += chars.charAt(Math.floor(Math.random() * chars.length));
+    }
+    resetNewPassword.value = password;
+};
+
+// 直接重置密码
+const handleDirectReset = async () => {
+    if (!resetTargetUser.value) return;
+    if (!resetNewPassword.value.trim()) {
+        toast.warning('请输入新密码');
+        return;
+    }
+    if (resetNewPassword.value.length < 6) {
+        toast.warning('密码长度不能少于6位');
+        return;
+    }
+    if (resetNewPassword.value.length > 64) {
+        toast.warning('密码长度不能超过64位');
+        return;
+    }
+
+    isResetting.value = true;
+    try {
+        await api.post(`${apiBase.value}/${resetTargetUser.value.id}/reset-password`, {
+            new_password: resetNewPassword.value
+        });
+        resetResult.value = { type: 'password', value: resetNewPassword.value };
+        resetDialogOpen.value = false;
+        showResetResultDialog.value = true;
+    } catch (err: unknown) {
+        toast.error(getErrorMessage(err, '重置失败'));
+    } finally {
+        isResetting.value = false;
+    }
+};
+
+// 生成重置码
+const handleGenerateCode = async () => {
+    if (!resetTargetUser.value) return;
+
+    isResetting.value = true;
+    try {
+        const res = await api.post(`${apiBase.value}/${resetTargetUser.value.id}/generate-reset-code`);
+        resetResult.value = { type: 'code', value: res.data.reset_code };
+        resetDialogOpen.value = false;
+        showResetResultDialog.value = true;
+    } catch (err: unknown) {
+        toast.error(getErrorMessage(err, '生成失败'));
+    } finally {
+        isResetting.value = false;
+    }
+};
+
+const handleResetResultOpenChange = (open: boolean) => {
+    showResetResultDialog.value = open;
+    if (!open) {
+        resetResult.value = null;
+    }
+};
+
+const copyResetResult = () => {
+    copy(resetResult.value?.value || '');
+    toast.success('已复制到剪贴板');
+};
+
+const closeResetResult = () => {
+    showResetResultDialog.value = false;
+    resetResult.value = null;
+    resetTargetUser.value = null;
+};
+
+// 分页
+const totalPages = computed(() => Math.ceil(total.value / pageSize.value));
+const prevPage = () => {
+    if (page.value > 1) {
+        page.value--;
+        loadUsers();
+    }
+};
+const nextPage = () => {
+    if (page.value < totalPages.value) {
+        page.value++;
+        loadUsers();
+    }
+};
+
+// ========== 管理模式 ==========
+const enterManageMode = () => {
+    isManageMode.value = true;
+    selectedUserIds.value.clear();
+};
+
+const exitManageMode = () => {
+    isManageMode.value = false;
+    selectedUserIds.value.clear();
+};
+
+const toggleSelectUser = (userId: string) => {
+    if (selectedUserIds.value.has(userId)) {
+        selectedUserIds.value.delete(userId);
+    } else {
+        selectedUserIds.value.add(userId);
+    }
+    // 触发响应式更新
+    selectedUserIds.value = new Set(selectedUserIds.value);
+};
+
+const isUserSelected = (userId: string) => selectedUserIds.value.has(userId);
+
+const selectAll = () => {
+    users.value.forEach(user => selectedUserIds.value.add(user.id));
+    selectedUserIds.value = new Set(selectedUserIds.value);
+};
+
+const deselectAll = () => {
+    selectedUserIds.value.clear();
+    selectedUserIds.value = new Set(selectedUserIds.value);
+};
+
+const isAllSelected = computed(() => {
+    return users.value.length > 0 && users.value.every(user => selectedUserIds.value.has(user.id));
+});
+
+const selectedCount = computed(() => selectedUserIds.value.size);
+
+// ========== 确认弹窗 ==========
+interface ConfirmAction {
+    type: 'delete' | 'hide' | 'unhide' | 'active' | 'expired' | 'banned' | 'frozen' | 'unfreeze';
+    label: string;
+    description: string;
+    color: string;
+    icon: Component;
+}
+
+const confirmDialog = ref<{ open: boolean; action: ConfirmAction | null }>({
+    open: false,
+    action: null
+});
+
+const actionConfigs: Record<string, ConfirmAction> = {
+    delete: { type: 'delete', label: '删除', description: '删除后将无法恢复', color: 'text-red-600', icon: Trash2 },
+    hide: { type: 'hide', label: '隐藏', description: '隐藏后用户将不会出现在常规列表中', color: 'text-zinc-600', icon: EyeOff },
+    unhide: { type: 'unhide', label: '恢复显示', description: '恢复后用户将重新出现在列表中', color: 'text-zinc-600', icon: Eye },
+    active: { type: 'active', label: '设为正常', description: '用户状态将变更为正常', color: 'text-green-600', icon: Check },
+    expired: { type: 'expired', label: '设为过期', description: '用户状态将变更为已过期', color: 'text-amber-600', icon: Clock },
+    banned: { type: 'banned', label: '设为封禁', description: '用户将被封禁，无法登录使用', color: 'text-red-600', icon: Ban },
+    frozen: { type: 'frozen', label: '冻结', description: '用户将被冻结，登录失败但时间不流逝', color: 'text-blue-600', icon: Snowflake },
+    unfreeze: { type: 'unfreeze', label: '解冻', description: '解除冻结状态，用户可正常使用', color: 'text-blue-600', icon: Snowflake }
+};
+
+const showConfirm = (actionType: string) => {
+    if (selectedUserIds.value.size === 0) {
+        toast.warning('请先选择用户');
+        return;
+    }
+    confirmDialog.value = {
+        open: true,
+        action: actionConfigs[actionType] ?? null
+    };
+};
+
+const executeAction = async () => {
+    if (!confirmDialog.value.action) return;
+
+    const actionType = confirmDialog.value.action.type;
+    confirmDialog.value.open = false;
+
+    const actionMap: Record<string, string> = {
+        delete: 'delete',
+        hide: 'hide',
+        unhide: 'unhide',
+        active: 'unban',
+        expired: 'set_expired',
+        banned: 'ban',
+        frozen: 'freeze',
+        unfreeze: 'unfreeze'
+    };
+
+    const successMap: Record<string, string> = {
+        delete: '已删除',
+        hide: '已隐藏',
+        unhide: '已恢复',
+        active: '已设为正常',
+        expired: '已设为过期',
+        banned: '已封禁',
+        frozen: '已冻结',
+        unfreeze: '已解冻'
+    };
+
+    isProcessing.value = true;
+    try {
+        await api.post(`${apiBase.value}/batch`, {
+            action: actionMap[actionType],
+            user_ids: Array.from(selectedUserIds.value)
+        });
+        const message = `${successMap[actionType]} ${selectedUserIds.value.size} 个用户`;
+        if (actionType === 'delete') {
+            toast.deleted(message);
+        } else if (actionType === 'banned' || actionType === 'hide') {
+            toast.disabled(message);
+        } else if (actionType === 'expired') {
+            toast.expired(message);
+        } else if (actionType === 'frozen') {
+            toast.paused(message);
+        } else {
+            toast.enabled(message);
+        }
+        selectedUserIds.value.clear();
+        loadUsers();
+    } catch (err: unknown) {
+        toast.error(getErrorMessage(err, '操作失败'));
+    } finally {
+        isProcessing.value = false;
+    }
+};
+
+// 帮助信息
+const infoDialog = ref<{ open: boolean; title: string; content: string[]; paged: boolean; currentIndex: number }>({
+    open: false, title: '', content: [], paged: false, currentIndex: 0
+});
+
+const showHelp = () => {
+    infoDialog.value = {
+        open: true,
+        title: '用户档案说明',
+        content: [
+            '【用户状态】\n• 正常：用户可正常使用软件\n• 已过期：授权已到期，需续费\n• 已封禁：违规用户，禁止登录\n• 已冻结：暂停服务，时间不流逝\n• 已隐藏：不在常规列表显示，需切换到隐藏筛选才能查看',
+            '【VIP等级】根据用户消费金额自动升级，等级越高享受更多权益。',
+            '【剩余时长/点数】用户当前可用的授权余额，支持查看和手动调整。',
+            '【设备绑定】显示用户当前绑定的设备ID，可执行解绑操作。'
+        ],
+        paged: true,
+        currentIndex: 0
+    };
+};
+
+// 打开扣除弹窗
+const openDeductDialog = () => {
+    if (selectedUserIds.value.size === 0) {
+        toast.warning('请先选择用户');
+        return;
+    }
+    deductType.value = 'time';
+    deductAmount.value = 0;
+    deductDialogOpen.value = true;
+};
+
+// 执行扣除
+const executeDeduct = async () => {
+    if (deductAmount.value <= 0) {
+        toast.warning('请输入有效的扣除数量');
+        return;
+    }
+
+    isDeducting.value = true;
+    try {
+        await api.post(`${apiBase.value}/batch`, {
+            action: deductType.value === 'time' ? 'deduct_time' : 'deduct_points',
+            user_ids: Array.from(selectedUserIds.value),
+            value: deductAmount.value
+        });
+        const label = deductType.value === 'time' ? '时长' : '点数';
+        toast.success(`已扣除 ${selectedUserIds.value.size} 个用户的${label}`);
+        deductDialogOpen.value = false;
+        selectedUserIds.value.clear();
+        loadUsers();
+    } catch (err: unknown) {
+        toast.error(getErrorMessage(err, '扣除失败'));
+    } finally {
+        isDeducting.value = false;
+    }
+};
+
+// 打开增加弹窗
+const openAddDialog = () => {
+    if (selectedUserIds.value.size === 0) {
+        toast.warning('请先选择用户');
+        return;
+    }
+    addType.value = 'time';
+    addAmount.value = 0;
+    addDialogOpen.value = true;
+};
+
+// 执行增加
+const executeAdd = async () => {
+    if (addAmount.value <= 0) {
+        toast.warning('请输入有效的增加数量');
+        return;
+    }
+
+    isAdding.value = true;
+    try {
+        await api.post(`${apiBase.value}/batch`, {
+            action: addType.value === 'time' ? 'add_time' : 'add_points',
+            user_ids: Array.from(selectedUserIds.value),
+            value: addAmount.value
+        });
+        const label = addType.value === 'time' ? '时长' : '点数';
+        toast.success(`已增加 ${selectedUserIds.value.size} 个用户的${label}`);
+        addDialogOpen.value = false;
+        selectedUserIds.value.clear();
+        loadUsers();
+    } catch (err: unknown) {
+        toast.error(getErrorMessage(err, '增加失败'));
+    } finally {
+        isAdding.value = false;
+    }
+};
+
+// 导出用户列表
+const exportUsers = async () => {
+    try {
+        const params: UserListQueryParams = { app_id: appStore.currentAppId, page_size: 10000 };
+        if (statusFilter.value !== 'all') params.status = statusFilter.value;
+        if (searchQuery.value.trim()) params.keyword = searchQuery.value;
+
+        const res = await api.get(apiBase.value, { params });
+        const exportData = res.data.items || [];
+
+        // 生成 CSV 内容
+        const headers = ['用户名', '邮箱', 'VIP等级', '剩余时长(分钟)', '剩余点数', '状态', '设备ID', '登录次数', '注册时间', '最后登录'];
+        const rows = exportData.map((user: LicenseUser) => [
+            user.username,
+            user.email || '',
+            user.vip_level || 0,
+            user.balance_time || 0,
+            user.balance_points || 0,
+            userStatusConfig[user.status]?.label || user.status,
+            user.device_id || '',
+            user.login_count || 0,
+            user.created_at ? formatDateTime(user.created_at) : '',
+            user.last_login_at ? formatDateTime(user.last_login_at) : ''
+        ]);
+
+        const csv = [headers, ...rows].map(row => row.map((cell: string | number) => `"${cell}"`).join(',')).join('\n');
+        const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' });
+        const link = document.createElement('a');
+        link.href = URL.createObjectURL(blob);
+        link.download = `用户列表_${new Date().toISOString().slice(0, 10)}.csv`;
+        link.click();
+        URL.revokeObjectURL(link.href);
+
+        toast.success(`已导出 ${exportData.length} 条用户数据`);
+    } catch (err: unknown) {
+        toast.error(getErrorMessage(err, '导出失败'));
+    }
+};
+</script>
+
+<template>
+    <div class="flex-1 overflow-y-auto p-4 space-y-4 animate-in fade-in duration-300">
+
+        <UserListToolbar
+            v-model:search-query="searchQuery"
+            v-model:status-filter="statusFilter"
+            :is-manage-mode="isManageMode"
+            :current-app-id="appStore.currentAppId"
+            :user-count="users.length"
+            :total="total"
+            :selected-count="selectedCount"
+            :is-processing="isProcessing"
+            :is-refreshing="isRefreshing"
+            @export-users="exportUsers"
+            @refresh-users="refreshUsers"
+            @show-help="showHelp"
+            @open-create-dialog="openCreateDialog"
+            @show-confirm="showConfirm"
+            @open-deduct-dialog="openDeductDialog"
+            @open-add-dialog="openAddDialog"
+            @enter-manage-mode="enterManageMode"
+            @exit-manage-mode="exitManageMode"
+        />
+
+        <!-- 管理模式下的全选操作 -->
+        <div v-if="isManageMode && users.length > 0" class="flex items-center space-x-3 px-1">
+            <button @click="isAllSelected ? deselectAll() : selectAll()"
+                class="flex items-center space-x-2 text-xs text-muted-foreground hover:text-foreground transition-colors">
+                <component :is="isAllSelected ? CheckSquare : Square" class="w-4 h-4" />
+                <span>{{ isAllSelected ? '取消全选' : '全选当前页' }}</span>
+            </button>
+            <span class="text-xs text-muted-foreground">|</span>
+            <span class="text-xs text-muted-foreground">点击用户行进行选择</span>
+        </div>
+
+        <!-- 加载状态 -->
+        <ListLoadingState v-if="loading" />
+
+        <!-- 无应用时的空状态 -->
+        <Card v-else-if="!appStore.currentAppId" class="shadow-none border-muted">
+            <CardContent class="p-0">
+                <ListEmptyState :icon="AlertTriangle" message="未找到匹配的用户，请先创建应用" compact />
+            </CardContent>
+        </Card>
+
+        <ListErrorState
+            v-else-if="loadError && users.length === 0"
+            title="用户列表暂时不可用"
+            :message="loadError"
+            @retry="loadUsers"
+        />
+
+        <!-- 用户列表 -->
+        <div v-else class="space-y-4">
+            <StaleDataAlert
+                v-if="loadError"
+                title="当前显示的是上次成功加载的用户列表"
+                :message="loadError"
+                @retry="refreshUsers"
+            />
+
+            <Card class="shadow-none border-muted">
+            <CardContent class="p-0">
+                <ListEmptyState v-if="users.length === 0" :icon="Users" message="未找到匹配的用户" compact />
+                <div v-else class="divide-y">
+                    <UserListRowItem
+                        v-for="user in users"
+                        :key="user.id"
+                        :user="user"
+                        :is-manage-mode="isManageMode"
+                        :is-selected="isUserSelected(user.id)"
+                        @select="toggleSelectUser"
+                        @view-detail="viewUserDetail"
+                        @reset-password="openResetDialog"
+                        @reset-device="resetDevice"
+                        @toggle-ban="banUser"
+                    />
+                </div>
+            </CardContent>
+        </Card>
+        </div>
+
+        <!-- 分页 -->
+        <div v-if="totalPages > 1" class="flex items-center justify-between text-sm">
+            <span class="text-muted-foreground">共 {{ total }} 条记录</span>
+            <div class="flex items-center space-x-2">
+                <Button variant="outline" size="sm" :disabled="page <= 1" @click="prevPage">
+                    <ChevronLeft class="w-4 h-4" />
+                </Button>
+                <span>{{ page }} / {{ totalPages }}</span>
+                <Button variant="outline" size="sm" :disabled="page >= totalPages" @click="nextPage">
+                    <ChevronRight class="w-4 h-4" />
+                </Button>
+            </div>
+        </div>
+    </div>
+
+    <UserDetailDialog
+        :open="detailDialogOpen"
+        :is-edit-mode="isEditMode"
+        v-model:edit-form="editForm"
+        :user="selectedUser"
+        :is-saving="isSaving"
+        @update:open="detailDialogOpen = $event"
+        @update:is-edit-mode="$event ? enterEditMode() : cancelEdit()"
+        @save="saveEdit"
+    />
+
+    <UserCreateDialog
+        v-model:create-open="createDialogOpen"
+        :result-open="showCreatedDialog"
+        v-model:username="createForm.username"
+        v-model:password="createForm.password"
+        v-model:email="createForm.email"
+        v-model:vip-level="createForm.vip_level"
+        v-model:balance-time="createForm.balance_time"
+        v-model:balance-points="createForm.balance_points"
+        :is-creating="isCreating"
+        :created-username="createdUsername"
+        :created-password="createdPassword"
+        @update:result-open="handleCreatedResultOpenChange"
+        @generate-password="generatePassword"
+        @create-user="handleCreateUser"
+        @copy-created-password="copyCreatedPassword"
+        @close-created-result="closeCreatedResult"
+    />
+
+    <UserBatchConfirmDialog
+        :open="confirmDialog.open"
+        :action="confirmDialog.action"
+        :selected-count="selectedCount"
+        :is-processing="isProcessing"
+        @update:open="confirmDialog.open = $event"
+        @confirm="executeAction"
+    />
+
+    <UserHelpDialog
+        :open="infoDialog.open"
+        :title="infoDialog.title"
+        :content="infoDialog.content"
+        :paged="infoDialog.paged"
+        :current-index="infoDialog.currentIndex"
+        @update:open="infoDialog.open = $event"
+        @update:current-index="infoDialog.currentIndex = $event"
+    />
+
+    <UserBalanceAdjustDialog
+        v-model:open="deductDialogOpen"
+        mode="deduct"
+        v-model:balance-type="deductType"
+        v-model:amount="deductAmount"
+        :selected-count="selectedCount"
+        :is-processing="isDeducting"
+        @confirm="executeDeduct"
+    />
+
+    <UserBalanceAdjustDialog
+        v-model:open="addDialogOpen"
+        mode="add"
+        v-model:balance-type="addType"
+        v-model:amount="addAmount"
+        :selected-count="selectedCount"
+        :is-processing="isAdding"
+        @confirm="executeAdd"
+    />
+
+    <UserResetPasswordDialog
+        v-model:open="resetDialogOpen"
+        :result-open="showResetResultDialog"
+        :target-user="resetTargetUser"
+        v-model:mode="resetMode"
+        v-model:new-password="resetNewPassword"
+        :is-resetting="isResetting"
+        :result="resetResult"
+        @update:result-open="handleResetResultOpenChange"
+        @generate-password="generateResetPassword"
+        @direct-reset="handleDirectReset"
+        @generate-code="handleGenerateCode"
+        @copy-result="copyResetResult"
+        @close-result="closeResetResult"
+    />
+</template>

@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/HexLM.svg" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>HexLM - 管理后台</title>
+    <!-- 内容安全策略（CSP） -->
+    <!-- 防止XSS攻击、数据注入攻击等安全威胁 -->
+    <!-- 注意：如果使用 HTTPS，请添加 upgrade-insecure-requests 指令 -->
+    <meta http-equiv="Content-Security-Policy" content="
+      default-src 'self';
+      script-src 'self' 'unsafe-inline' 'unsafe-eval';
+      style-src 'self' 'unsafe-inline';
+      img-src 'self' data: blob:;
+      font-src 'self';
+      connect-src 'self' ws://localhost:* wss://localhost:* ws://127.0.0.1:* wss://127.0.0.1:* https://geo.datav.aliyun.com https://cdn.jsdelivr.net;
+      object-src 'none';
+      base-uri 'self';
+      form-action 'self';
+    " />
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

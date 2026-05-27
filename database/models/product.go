@@ -1,0 +1,69 @@
+package models
+
+import (
+	"github.com/google/uuid"
+	"gorm.io/gorm"
+	"time"
+)
+
+// Product 商品
+type Product struct {
+	ProductID string         `gorm:"primaryKey;type:varchar(36);column:product_id" json:"id"`
+	CreatedAt time.Time      `gorm:"column:created_at" json:"created_at"`
+	UpdatedAt time.Time      `gorm:"column:updated_at" json:"updated_at"`
+	DeletedAt gorm.DeletedAt `gorm:"index;column:deleted_at" json:"-"`
+
+	// 归属应用
+	AppID string `gorm:"index;not null;type:varchar(36);column:app_id" json:"app_id"`
+
+	// 商品信息
+	Name          string  `gorm:"index:idx_product_name;size:100;not null;column:name" json:"name"`
+	Description   string  `gorm:"size:500;column:description" json:"description"`
+	Type          string  `gorm:"size:20;not null;column:type" json:"type"`
+	Price         float64 `gorm:"type:decimal(10,2);not null;column:price" json:"price"`
+	OriginalPrice float64 `gorm:"type:decimal(10,2);default:0;column:original_price" json:"original_price"`
+
+	// 充值值
+	TimeValue   int `gorm:"default:0;column:time_value" json:"time_value"`
+	PointsValue int `gorm:"default:0;column:points_value" json:"points_value"`
+
+	// 库存
+	Stock int `gorm:"default:-1;column:stock" json:"stock"`
+	Sold  int `gorm:"default:0;column:sold" json:"sold"`
+
+	// 状态: active, inactive, soldout
+	Status string `gorm:"size:20;default:'active';column:status;index" json:"status"`
+
+	// 排序
+	SortOrder int `gorm:"default:0;column:sort_order" json:"sort_order"`
+
+	// 限购
+	LimitPerUser int `gorm:"default:0;column:limit_per_user" json:"limit_per_user"`
+}
+
+// TableName 指定表名
+func (Product) TableName() string {
+	return "products"
+}
+
+// BeforeCreate 创建前的钩子：生成 UUID
+func (p *Product) BeforeCreate(tx *gorm.DB) (err error) {
+	if p.ProductID == "" {
+		p.ProductID = uuid.New().String()
+	}
+	return nil
+}
+
+// ProductStatus 商品状态枚举
+const (
+	ProductStatusActive   = "active"
+	ProductStatusInactive = "inactive"
+	ProductStatusSoldout  = "soldout"
+)
+
+// ProductType 商品类型枚举
+const (
+	ProductTypeTime   = "time"
+	ProductTypePoints = "points"
+	ProductTypeCombo  = "combo"
+)

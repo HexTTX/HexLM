@@ -1,0 +1,159 @@
+package services
+
+import (
+	"testing"
+	"time"
+
+	"hexmlm/database/models"
+
+	"github.com/glebarez/sqlite"
+	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
+)
+
+func setupAgentPortalServiceTestDB(t *testing.T) *gorm.DB {
+	t.Helper()
+
+	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(&models.App{}, &models.Agent{}, &models.LicenseUser{}, &models.Session{}, &models.Card{}, &models.SupplyOrder{}))
+	return db
+}
+
+func TestAgentPortalServiceListAuthorizedAppsFiltersAuthorizedAndEnabled(t *testing.T) {
+	db := setupAgentPortalServiceTestDB(t)
+	service := NewAgentPortalService(db)
+	agent := &models.Agent{AgentID: "agent-1", UserID: "owner-1", AuthorizedApps: models.StringArray{"app-enabled", "app-disabled", "app-other-owner"}}
+
+	apps := []models.App{
+		{AppID: "app-enabled", UserID: "owner-1", Name: "Enabled", Status: "active", AgentEnabled: true},
+		{AppID: "app-disabled", UserID: "owner-1", Name: "Disabled", Status: "active", AgentEnabled: false},
+		{AppID: "app-other-owner", UserID: "owner-2", Name: "Other Owner", Status: "active", AgentEnabled: true},
+		{AppID: "app-not-authorized", UserID: "owner-1", Name: "Not Authorized", Status: "active", AgentEnabled: true},
+	}
+	for _, app := range apps {
+		require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&app).Error)
+	}
+	require.NoError(t, db.Model(&models.App{}).
+		Where("app_id = ?", "app-disabled").
+		Update("agent_enabled", false).Error)
+
+	result, err := service.ListAuthorizedApps(agent)
+	require.NoError(t, err)
+	require.Len(t, result, 1)
+	require.Equal(t, "app-enabled", result[0].AppID)
+}
+
+func TestAgentPortalServiceGetAuthorizedApp(t *testing.T) {
+	db := setupAgentPortalServiceTestDB(t)
+	service := NewAgentPortalService(db)
+	agent := &models.Agent{AgentID: "agent-1", UserID: "owner-1", AuthorizedApps: models.StringArray{"app-ok", "app-disabled"}}
+
+	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&models.App{
+		AppID:              "app-ok",
+		UserID:             "owner-1",
+		Name:               "OK",
+		Status:             "active",
+		AgentEnabled:       true,
+		DefaultUnbindQuota: 3,
+	}).Error)
+	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&models.App{
+		AppID:        "app-disabled",
+		UserID:       "owner-1",
+		Name:         "Disabled",
+		Status:       "active",
+		AgentEnabled: false,
+	}).Error)
+	require.NoError(t, db.Model(&models.App{}).
+		Where("app_id = ?", "app-disabled").
+		Update("agent_enabled", false).Error)
+
+	app, ok := service.GetAuthorizedApp(agent, "app-ok")
+	require.True(t, ok)
+	require.Equal(t, "app-ok", app.AppID)
+	require.Equal(t, 3, app.DefaultUnbindQuota)
+
+	_, ok = service.GetAuthorizedApp(agent, "app-disabled")
+	require.False(t, ok)
+	_, ok = service.GetAuthorizedApp(agent, "app-missing")
+	require.False(t, ok)
+}
+
+func TestAgentPortalServiceBuildAppSummariesAggregatesUserCounts(t *testing.T) {
+	db := setupAgentPortalServiceTestDB(t)
+	service := NewAgentPortalService(db)
+	now := time.Date(2026, 5, 14, 10, 0, 0, 0, time.UTC)
+	agent := &models.Agent{AgentID: "agent-1", UserID: "owner-1"}
+	apps := []models.App{
+		{AppID: "app-1", Name: "App 1", Status: "active"},
+		{AppID: "app-2", Name: "App 2", Status: "active"},
+	}
+
+	users := []models.LicenseUser{
+		{UserID: "user-1", AppID: "app-1", AgentID: "agent-1", Username: "u1", LastLoginAt: ptrTime(now)},
+		{UserID: "user-2", AppID: "app-1", AgentID: "agent-1", Username: "u2"},
+		{UserID: "user-3", AppID: "app-2", AgentID: "agent-1", Username: "u3"},
+		{UserID: "user-4", AppID: "app-1", AgentID: "agent-2", Username: "u4"},
+	}
+	for _, user := range users {
+		require.NoError(t, db.Create(&user).Error)
+	}
+
+	sessions := []models.Session{
+		{SessionID: "session-1", AppID: "app-1", UserID: "user-1", SessionToken: "token-1", Status: models.SessionStatusOnline, LastHeartbeatAt: now.Add(-time.Minute)},
+		{SessionID: "session-2", AppID: "app-1", UserID: "user-2", SessionToken: "token-2", Status: models.SessionStatusOnline, LastHeartbeatAt: now.Add(-10 * time.Minute)},
+		{SessionID: "session-3", AppID: "app-2", UserID: "user-3", SessionToken: "token-3", Status: models.SessionStatusOnline, LastHeartbeatAt: now.Add(-2 * time.Minute)},
+		{SessionID: "session-4", AppID: "app-1", UserID: "user-4", SessionToken: "token-4", Status: models.SessionStatusOnline, LastHeartbeatAt: now.Add(-time.Minute)},
+	}
+	for _, session := range sessions {
+		require.NoError(t, db.Create(&session).Error)
+	}
+
+	summaries := service.BuildAppSummaries(agent, apps, now)
+	require.Len(t, summaries, 2)
+	require.Equal(t, int64(2), summaries[0].UserCount)
+	require.Equal(t, int64(1), summaries[0].OnlineCount)
+	require.Equal(t, int64(1), summaries[1].UserCount)
+	require.Equal(t, int64(1), summaries[1].OnlineCount)
+}
+
+func TestAgentPortalServiceGetDashboardStats(t *testing.T) {
+	db := setupAgentPortalServiceTestDB(t)
+	service := NewAgentPortalService(db)
+	now := time.Date(2026, 5, 14, 10, 0, 0, 0, time.UTC)
+	lastMonth := now.AddDate(0, -1, 0)
+	agent := &models.Agent{AgentID: "agent-1", UserID: "owner-1"}
+
+	orders := []models.SupplyOrder{
+		{OrderNo: "SUP-1", UserID: "owner-1", AgentID: "agent-1", AppID: "app-1", ProductName: "A", Status: models.SupplyOrderStatusCompleted, TotalPrice: 100, CreatedAt: now.Add(-time.Hour)},
+		{OrderNo: "SUP-2", UserID: "owner-1", AgentID: "agent-1", AppID: "app-1", ProductName: "B", Status: models.SupplyOrderStatusPending, TotalPrice: 50, CreatedAt: now.Add(-2 * time.Hour)},
+		{OrderNo: "SUP-3", UserID: "owner-1", AgentID: "agent-1", AppID: "app-2", ProductName: "C", Status: models.SupplyOrderStatusCompleted, TotalPrice: 20, CreatedAt: now.Add(-3 * time.Hour)},
+		{OrderNo: "SUP-4", UserID: "owner-1", AgentID: "agent-1", AppID: "app-1", ProductName: "D", Status: models.SupplyOrderStatusCompleted, TotalPrice: 999, CreatedAt: lastMonth},
+		{OrderNo: "SUP-5", UserID: "owner-1", AgentID: "agent-2", AppID: "app-1", ProductName: "E", Status: models.SupplyOrderStatusCompleted, TotalPrice: 500, CreatedAt: now},
+	}
+	for _, order := range orders {
+		require.NoError(t, db.Create(&order).Error)
+	}
+
+	require.NoError(t, db.Create(&models.LicenseUser{UserID: "user-1", AppID: "app-1", AgentID: "agent-1", Username: "u1"}).Error)
+	require.NoError(t, db.Create(&models.LicenseUser{UserID: "user-2", AppID: "app-2", AgentID: "agent-1", Username: "u2"}).Error)
+	require.NoError(t, db.Create(&models.LicenseUser{UserID: "user-3", AppID: "app-3", AgentID: "agent-1", Username: "u3"}).Error)
+	require.NoError(t, db.Create(&models.Card{CardID: "card-1", AppID: "app-1", AgentID: "agent-1", Code: "CARD-1", Type: "month"}).Error)
+	require.NoError(t, db.Create(&models.Card{CardID: "card-2", AppID: "app-2", AgentID: "agent-1", Code: "CARD-2", Type: "month"}).Error)
+	require.NoError(t, db.Create(&models.Card{CardID: "card-3", AppID: "app-1", AgentID: "agent-2", Code: "CARD-3", Type: "month"}).Error)
+
+	stats := service.GetDashboardStats(agent, []string{"app-1", "app-2"}, now)
+	require.Equal(t, 2, stats.AppCount)
+	require.Equal(t, int64(4), stats.TotalOrders)
+	require.Equal(t, int64(1), stats.PendingOrders)
+	require.Equal(t, int64(3), stats.CompletedOrders)
+	require.Equal(t, 120.0, stats.MonthSales)
+	require.Equal(t, int64(2), stats.UserCount)
+	require.Equal(t, int64(2), stats.CardCount)
+	require.Len(t, stats.RecentOrders, 4)
+	require.Equal(t, "SUP-1", stats.RecentOrders[0].OrderNo)
+}
+
+func ptrTime(t time.Time) *time.Time {
+	return &t
+}

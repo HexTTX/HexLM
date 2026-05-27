@@ -1,0 +1,56 @@
+name: 功能建议
+description: 新功能、改进建议、使用体验优化
+title: "[Feature] "
+labels: ["type/enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        可以先描述场景和痛点，不需要一开始就给完整方案。
+
+  - type: checkboxes
+    id: prechecks
+    attributes:
+      label: 提交前确认
+      options:
+        - label: 我已经搜索过已有 issues，没有找到类似建议
+          required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: 想解决什么问题
+      placeholder: |
+        我在使用 HexLM 做 ... 时，遇到 ...，现在需要 ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 期望的解决方式
+      placeholder: |
+        希望可以增加 ...；或者现有 ... 可以支持 ...
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: 相关区域
+      options:
+        - 后台管理
+        - 客户端 API
+        - 用户 / 权限
+        - 套餐 / 订单 / 支付
+        - 应用版本 / 配置分发
+        - 部署 / 运维
+        - 文档
+        - 其他
+
+  - type: dropdown
+    id: priority
+    attributes:
+      label: 对你的重要程度
+      options:
+        - 顺手优化
+        - 日常使用会明显更方便
+        - 当前使用被明显卡住

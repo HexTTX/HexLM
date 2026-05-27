@@ -1,0 +1,351 @@
+package bootstrap
+
+import (
+	"errors"
+	"fmt"
+	"hexmlm/config"
+	"hexmlm/database/core"
+	"hexmlm/internal/kit"
+	"os"
+	"strings"
+
+	"go.uber.org/zap"
+)
+
+const (
+	securityDiagnosticStatusOK      = "ok"
+	securityDiagnosticStatusWarning = "warning"
+	securityDiagnosticStatusFatal   = "fatal"
+	securityDiagnosticStatusSkipped = "skipped"
+
+	defaultJWTSecret  = "HexLm-Secret-Key-Change-Me"
+	defaultMasterSalt = "HexLm-Dev-Salt-Change-In-Production-2026"
+)
+
+type SecurityDiagnosticItem struct {
+	Key         string
+	Name        string
+	Status      string
+	Message     string
+	Remediation string
+}
+
+type SecurityDiagnosticReport struct {
+	Installed         bool
+	Production        bool
+	PreflightEnforced bool
+	PreflightBypassed bool
+	BypassReason      string
+	Items             []SecurityDiagnosticItem
+	WarningCount      int
+	FatalCount        int
+}
+
+type startupSecurityDiagnosticInput struct {
+	Installed       bool
+	Environment     string
+	PreflightBypass bool
+	BypassReason    string
+	DatabaseType    string
+	JWTSecret       string
+	MasterSalt      string
+	PublicKeyPath   string
+	PrivateKeyPath  string
+	TLSEnabled      bool
+	HSTSEnabled     bool
+	AutoMigrate     bool
+	AutoSeed        bool
+	AdminUser       func() (bool, error)
+	DatabasePing    func() error
+	FileExists      func(string) bool
+}
+
+func RunStartupSecurityDiagnostics(installed bool) (SecurityDiagnosticReport, error) {
+	_, _, tlsEnabled := config.GetTLSConfig()
+	security := config.GetSecurityConfig()
+
+	report := buildStartupSecurityDiagnosticReport(startupSecurityDiagnosticInput{
+		Installed:       installed,
+		Environment:     config.GetAppEnvironment(),
+		PreflightBypass: config.GetSecurityPreflightBypass(),
+		BypassReason:    config.GetSecurityPreflightBypassReason(),
+		DatabaseType:    config.GetDatabaseType(),
+		JWTSecret:       config.GetJWTSecret(),
+		MasterSalt:      os.Getenv("HEXLM_MASTER_SALT"),
+		PublicKeyPath:   config.GetPublicKeyPath(),
+		PrivateKeyPath:  config.GetPrivateKeyPath(),
+		TLSEnabled:      tlsEnabled,
+		HSTSEnabled:     security.HSTS.Enabled,
+		AutoMigrate:     config.GetDatabaseAutoMigrate(),
+		AutoSeed:        config.GetDatabaseAutoSeed(),
+		AdminUser:       core.HasAdminUser,
+		DatabasePing:    pingRuntimeDatabase,
+		FileExists:      pathExists,
+	})
+
+	EmitStartupSecurityDiagnostics(report)
+	return report, report.StartupError()
+}
+
+func buildStartupSecurityDiagnosticReport(input startupSecurityDiagnosticInput) SecurityDiagnosticReport {
+	if input.FileExists == nil {
+		input.FileExists = pathExists
+	}
+
+	report := SecurityDiagnosticReport{
+		Installed:         input.Installed,
+		Production:        isProductionEnvironment(input.Environment),
+		PreflightEnforced: input.Installed && isProductionEnvironment(input.Environment),
+		PreflightBypassed: input.Installed && isProductionEnvironment(input.Environment) && input.PreflightBypass,
+		BypassReason:      strings.TrimSpace(input.BypassReason),
+	}
+	report.add(checkInstallStatus(input.Installed))
+	report.add(checkAdminUser(input))
+	report.add(checkDatabaseConnection(input))
+	report.add(checkJWTSecret(input.JWTSecret))
+	report.add(checkMasterSalt(input.MasterSalt))
+	report.add(checkRSAKeyPair(input))
+	report.add(checkTLS(input.TLSEnabled))
+	report.add(checkHSTS(input.HSTSEnabled))
+	report.add(checkProductionMigration(input.AutoMigrate, input.AutoSeed))
+	if report.PreflightEnforced {
+		report.escalateProductionFatalChecks()
+	}
+	return report
+}
+
+func (report *SecurityDiagnosticReport) add(item SecurityDiagnosticItem) {
+	report.Items = append(report.Items, item)
+	if item.Status == securityDiagnosticStatusWarning {
+		report.WarningCount++
+	}
+	if item.Status == securityDiagnosticStatusFatal {
+		report.FatalCount++
+	}
+}
+
+func (report *SecurityDiagnosticReport) escalateProductionFatalChecks() {
+	report.WarningCount = 0
+	report.FatalCount = 0
+	for i := range report.Items {
+		if report.Items[i].Status == securityDiagnosticStatusWarning && isProductionFatalCheck(report.Items[i].Key) {
+			report.Items[i].Status = securityDiagnosticStatusFatal
+		}
+		switch report.Items[i].Status {
+		case securityDiagnosticStatusWarning:
+			report.WarningCount++
+		case securityDiagnosticStatusFatal:
+			report.FatalCount++
+		}
+	}
+}
+
+func (report SecurityDiagnosticReport) FatalCheckKeys() []string {
+	keys := make([]string, 0, report.FatalCount)
+	for _, item := range report.Items {
+		if item.Status == securityDiagnosticStatusFatal {
+			keys = append(keys, item.Key)
+		}
+	}
+	return keys
+}
+
+func (report SecurityDiagnosticReport) ShouldBlockStartup() bool {
+	return report.PreflightEnforced && !report.PreflightBypassed && report.FatalCount > 0
+}
+
+func (report SecurityDiagnosticReport) StartupError() error {
+	if !report.ShouldBlockStartup() {
+		return nil
+	}
+	return fmt.Errorf("生产安全预检失败: fatal_checks=%s", strings.Join(report.FatalCheckKeys(), ","))
+}
+
+func isProductionEnvironment(environment string) bool {
+	return strings.EqualFold(strings.TrimSpace(environment), "production")
+}
+
+func isProductionFatalCheck(key string) bool {
+	switch key {
+	case "admin_user", "jwt_secret", "master_salt", "rsa_key_pair", "tls", "hsts", "production_migration":
+		return true
+	default:
+		return false
+	}
+}
+
+func checkInstallStatus(installed bool) SecurityDiagnosticItem {
+	if !installed {
+		return warningItem("install", "安装状态", "系统尚未完成安装，当前处于安装模式", "完成安装向导并确认 data/install.lock 已创建")
+	}
+	return okItem("install", "安装状态", "系统已安装")
+}
+
+func checkAdminUser(input startupSecurityDiagnosticInput) SecurityDiagnosticItem {
+	if !input.Installed {
+		return skippedItem("admin_user", "管理员账号", "安装模式下跳过管理员账号检查")
+	}
+	if input.AdminUser == nil {
+		return warningItem("admin_user", "管理员账号", "管理员账号检查不可用", "确认数据库初始化成功后重启服务")
+	}
+	hasAdmin, err := input.AdminUser()
+	if err != nil {
+		return warningItem("admin_user", "管理员账号", "读取管理员账号状态失败", "检查数据库连接和 users 表状态")
+	}
+	if !hasAdmin {
+		return warningItem("admin_user", "管理员账号", "未检测到管理员账号", "通过安装向导或后台维护流程创建管理员账号")
+	}
+	return okItem("admin_user", "管理员账号", "已检测到管理员账号")
+}
+
+func checkDatabaseConnection(input startupSecurityDiagnosticInput) SecurityDiagnosticItem {
+	if !input.Installed {
+		return skippedItem("database", "数据库连接", "安装模式下跳过数据库连接检查")
+	}
+	if input.DatabasePing == nil {
+		return warningItem("database", "数据库连接", "数据库连接检查不可用", "确认数据库已初始化")
+	}
+	if err := input.DatabasePing(); err != nil {
+		return warningItem("database", "数据库连接", "数据库连接不可用（"+strings.ToLower(input.DatabaseType)+"）", "检查数据库服务、配置文件和网络连通性")
+	}
+	return okItem("database", "数据库连接", "数据库连接正常（"+strings.ToLower(input.DatabaseType)+"）")
+}
+
+func checkJWTSecret(secret string) SecurityDiagnosticItem {
+	switch {
+	case strings.TrimSpace(secret) == "":
+		return warningItem("jwt_secret", "JWT 密钥", "JWT secret 未配置", "在 config.yaml 的 jwt.secret 中配置至少 32 字符的随机密钥")
+	case secret == defaultJWTSecret:
+		return warningItem("jwt_secret", "JWT 密钥", "JWT secret 仍为默认值", "使用 openssl rand -base64 32 生成生产密钥并轮换 JWT")
+	case len(secret) < 32:
+		return warningItem("jwt_secret", "JWT 密钥", "JWT secret 长度不足", "配置至少 32 字符的随机密钥")
+	default:
+		return okItem("jwt_secret", "JWT 密钥", "JWT secret 已配置且长度满足要求")
+	}
+}
+
+func checkMasterSalt(salt string) SecurityDiagnosticItem {
+	if strings.TrimSpace(salt) == "" {
+		return warningItem("master_salt", "主密钥盐值", "HEXLM_MASTER_SALT 未配置，将使用开发默认盐值", "为生产环境设置 HEXLM_MASTER_SALT，并使用随机盐值")
+	}
+	if salt == defaultMasterSalt {
+		return warningItem("master_salt", "主密钥盐值", "HEXLM_MASTER_SALT 仍为开发默认值", "使用随机盐值替换默认值并按密钥轮换流程处理")
+	}
+	if err := kit.ValidateMasterSalt(salt); err != nil {
+		return warningItem("master_salt", "主密钥盐值", "HEXLM_MASTER_SALT 格式无效", "使用 kit.GenerateMasterSalt 或等效随机 Base64 盐值")
+	}
+	return okItem("master_salt", "主密钥盐值", "主密钥盐值已配置")
+}
+
+func checkRSAKeyPair(input startupSecurityDiagnosticInput) SecurityDiagnosticItem {
+	if !input.Installed {
+		return skippedItem("rsa_key_pair", "RSA 密钥对", "安装模式下跳过 RSA 密钥对检查")
+	}
+	publicExists := input.FileExists(input.PublicKeyPath)
+	privateExists := input.FileExists(input.PrivateKeyPath)
+	if !publicExists || !privateExists {
+		return warningItem("rsa_key_pair", "RSA 密钥对", "RSA 公私钥文件不完整", "确认 data/hexlm_public.pem 和 data/hexlm_private.pem 存在且权限正确")
+	}
+	return okItem("rsa_key_pair", "RSA 密钥对", "RSA 公私钥文件存在")
+}
+
+func checkTLS(enabled bool) SecurityDiagnosticItem {
+	if !enabled {
+		return warningItem("tls", "HTTPS/TLS", "HTTPS/TLS 未启用或证书不可用", "为生产环境配置 TLS 证书，或放在可信 HTTPS 反向代理后")
+	}
+	return okItem("tls", "HTTPS/TLS", "HTTPS/TLS 已启用")
+}
+
+func checkHSTS(enabled bool) SecurityDiagnosticItem {
+	if !enabled {
+		return warningItem("hsts", "HSTS", "HSTS 未启用", "确认全站 HTTPS 后启用 security_headers.hsts.enabled")
+	}
+	return okItem("hsts", "HSTS", "HSTS 已启用")
+}
+
+func checkProductionMigration(autoMigrate, autoSeed bool) SecurityDiagnosticItem {
+	if autoMigrate && autoSeed {
+		return warningItem("production_migration", "生产迁移策略", "database.auto_migrate 与 database.auto_seed 已开启", "生产发布前关闭 auto_migrate 和 auto_seed，改用版本化迁移流程")
+	}
+	if autoMigrate {
+		return warningItem("production_migration", "生产迁移策略", "database.auto_migrate 已开启", "生产发布前关闭 auto_migrate，改用独立迁移流程执行版本化迁移")
+	}
+	if autoSeed {
+		return warningItem("production_migration", "生产迁移策略", "database.auto_seed 已开启", "生产发布前关闭 auto_seed，避免启动期写入种子数据")
+	}
+	return okItem("production_migration", "生产迁移策略", "生产启动自动迁移和自动种子数据已关闭")
+}
+
+func okItem(key, name, message string) SecurityDiagnosticItem {
+	return SecurityDiagnosticItem{Key: key, Name: name, Status: securityDiagnosticStatusOK, Message: message}
+}
+
+func warningItem(key, name, message, remediation string) SecurityDiagnosticItem {
+	return SecurityDiagnosticItem{Key: key, Name: name, Status: securityDiagnosticStatusWarning, Message: message, Remediation: remediation}
+}
+
+func skippedItem(key, name, message string) SecurityDiagnosticItem {
+	return SecurityDiagnosticItem{Key: key, Name: name, Status: securityDiagnosticStatusSkipped, Message: message}
+}
+
+func EmitStartupSecurityDiagnostics(report SecurityDiagnosticReport) {
+	if kit.Logger == nil {
+		return
+	}
+
+	kit.Logger.Info("[安全] 启动安全自检完成",
+		zap.Bool("installed", report.Installed),
+		zap.Bool("production", report.Production),
+		zap.Bool("production_preflight_enforced", report.PreflightEnforced),
+		zap.Bool("production_preflight_bypass", report.PreflightBypassed),
+		zap.Int("checks", len(report.Items)),
+		zap.Int("warnings", report.WarningCount),
+		zap.Int("fatal", report.FatalCount),
+	)
+
+	if report.PreflightBypassed {
+		kit.Logger.Warn("[安全] 生产安全预检已显式 bypass",
+			zap.Bool("production_preflight_bypass", true),
+			zap.String("bypass_reason", report.BypassReason),
+			zap.Strings("fatal_checks", report.FatalCheckKeys()),
+		)
+	}
+
+	for _, item := range report.Items {
+		fields := []zap.Field{
+			zap.String("check", item.Key),
+			zap.String("status", item.Status),
+			zap.String("message", item.Message),
+		}
+		if item.Remediation != "" {
+			fields = append(fields, zap.String("remediation", item.Remediation))
+		}
+		if item.Status == securityDiagnosticStatusWarning {
+			kit.Logger.Warn("[安全] "+item.Name, fields...)
+			continue
+		}
+		if item.Status == securityDiagnosticStatusFatal {
+			kit.Logger.Error("[安全] "+item.Name, fields...)
+			continue
+		}
+		if config.GetLoggingLevel() == "debug" {
+			kit.Logger.Debug("[安全] "+item.Name, fields...)
+		}
+	}
+}
+
+func pingRuntimeDatabase() error {
+	if core.DB == nil {
+		return errors.New("database is not initialized")
+	}
+	sqlDB, err := core.DB.DB()
+	if err != nil {
+		return err
+	}
+	return sqlDB.Ping()
+}
+
+func pathExists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
+}

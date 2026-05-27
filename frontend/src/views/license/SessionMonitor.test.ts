@@ -1,0 +1,421 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { DOMWrapper, flushPromises, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import SessionMonitor from './SessionMonitor.vue'
+import api from '@/lib/axios'
+import { useAppStore } from '@/stores/app'
+
+const push = vi.fn()
+const toast = {
+  success: vi.fn(),
+  error: vi.fn(),
+  warning: vi.fn(),
+  processing: vi.fn()
+}
+
+vi.mock('vue-router', () => ({
+  useRouter: () => ({ push }),
+  useRoute: () => ({ query: {} })
+}))
+
+vi.mock('@/lib/axios', () => ({
+  default: {
+    get: vi.fn(),
+    post: vi.fn()
+  }
+}))
+
+vi.mock('@/composables/useToast', () => ({
+  useToast: () => toast
+}))
+
+vi.mock('@vueuse/core', async importOriginal => {
+  const actual = await importOriginal<typeof import('@vueuse/core')>()
+  return {
+    ...actual,
+    useDebounceFn: (fn: () => void) => fn
+  }
+})
+
+
+vi.mock('@/components/ui/dialog', () => ({
+  Dialog: { props: ['open'], template: '<div v-if="open"><slot /></div>' },
+  DialogContent: { template: '<div><slot /></div>' },
+  DialogHeader: { template: '<div><slot /></div>' },
+  DialogTitle: { template: '<div><slot /></div>' },
+  DialogFooter: { template: '<div><slot /></div>' }
+}))
+
+vi.mock('@/components/ui/dropdown-menu', () => ({
+  DropdownMenu: { template: '<div><slot /></div>' },
+  DropdownMenuContent: { template: '<div><slot /></div>' },
+  DropdownMenuItem: { template: '<button type="button"><slot /></button>' },
+  DropdownMenuSeparator: { template: '<hr>' },
+  DropdownMenuTrigger: { template: '<div><slot /></div>' }
+}))
+
+const mockedApiGet = vi.mocked(api.get)
+const mockedApiPost = vi.mocked(api.post)
+
+interface SessionFixture {
+  id: string
+  user_id: string
+  username: string
+  device: string
+  device_type: 'mobile' | 'desktop' | 'laptop'
+  ip: string
+  location: string
+  status: 'online' | 'offline'
+  version: string
+  login_at: string
+  last_active: string
+  duration: number
+}
+
+const sessions: SessionFixture[] = [
+  {
+    id: 'session-1',
+    user_id: 'user-1',
+    username: 'alpha',
+    device: 'Windows PC',
+    device_type: 'desktop',
+    ip: '127.0.0.1',
+    location: 'Shanghai',
+    status: 'online',
+    version: '1.0.0',
+    login_at: '2026-01-01T00:00:00Z',
+    last_active: new Date().toISOString(),
+    duration: 125
+  },
+  {
+    id: 'session-2',
+    user_id: 'user-2',
+    username: 'bravo',
+    device: 'Android Phone',
+    device_type: 'mobile',
+    ip: '10.0.0.2',
+    location: 'Beijing',
+    status: 'offline',
+    version: '1.1.0',
+    login_at: '2026-01-02T00:00:00Z',
+    last_active: '2026-01-02T03:04:00Z',
+    duration: 35
+  }
+]
+
+
+async function mountSessionMonitor() {
+  const wrapper = mount(SessionMonitor, {
+    attachTo: document.body
+  })
+  await flushPromises()
+  return wrapper
+}
+
+function setupCurrentApp(currentAppId: string | null) {
+  const appStore = useAppStore()
+  appStore.setCurrentApp(currentAppId)
+}
+
+function mockSessionResponses(items = sessions, bindDevice = true) {
+  mockedApiGet.mockImplementation((url: string) => {
+    if (url === '/apps/app-1') {
+      return Promise.resolve({ data: { bind_device: bindDevice } })
+    }
+    if (url === 'sessions') {
+      return Promise.resolve({ data: { items } })
+    }
+    return Promise.resolve({ data: {} })
+  })
+}
+
+function searchInput(wrapper: ReturnType<typeof mount>) {
+  return wrapper.get<HTMLInputElement>('#session-search')
+}
+
+function buttonByText(wrapper: ReturnType<typeof mount>, text: string) {
+  const button = wrapper.findAll('button').find(item => item.text().includes(text))
+  if (button) return button
+  const teleportedButton = Array.from(document.body.querySelectorAll('button'))
+    .find(item => item.textContent?.includes(text))
+  if (!teleportedButton) throw new Error(`Button not found: ${text}`)
+  return new DOMWrapper(teleportedButton)
+}
+
+function exactButtonByText(wrapper: ReturnType<typeof mount>, text: string) {
+  const button = wrapper.findAll('button').find(item => item.text().trim() === text)
+  if (!button) throw new Error(`Button not found: ${text}`)
+  return button
+}
+
+describe('SessionMonitor', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    setActivePinia(createPinia())
+    localStorage.clear()
+    document.body.innerHTML = '<div id="page-header-actions"></div><div id="page-footer-actions"></div>'
+    vi.clearAllMocks()
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    mockSessionResponses()
+    mockedApiPost.mockResolvedValue({ data: {} })
+  })
+
+  afterEach(() => {
+    vi.runOnlyPendingTimers()
+    vi.useRealTimers()
+    document.body.innerHTML = ''
+    vi.restoreAllMocks()
+  })
+
+  it('does not request session data and shows app selection empty state without current app', async () => {
+    setupCurrentApp(null)
+    const wrapper = await mountSessionMonitor()
+
+    expect(mockedApiGet).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('暂无会话，请先创建应用')
+    expect(searchInput(wrapper).attributes('disabled')).toBeDefined()
+  })
+
+  it('loads app config and sessions with current app', async () => {
+    setupCurrentApp('app-1')
+    const wrapper = await mountSessionMonitor()
+
+    expect(mockedApiGet).toHaveBeenCalledWith('/apps/app-1')
+    expect(mockedApiGet).toHaveBeenCalledWith('sessions', {
+      params: {
+        app_id: 'app-1'
+      }
+    })
+    expect(wrapper.text()).toContain('alpha')
+    expect(wrapper.text()).toContain('Windows PC')
+    expect(wrapper.text()).toContain('127.0.0.1')
+    expect(wrapper.text()).toContain('Shanghai')
+    expect(wrapper.text()).toContain('1.0.0')
+    expect(wrapper.text()).toContain('在线')
+  })
+
+  it('reloads sessions with keyword and status filters', async () => {
+    setupCurrentApp('app-1')
+    const wrapper = await mountSessionMonitor()
+    mockedApiGet.mockClear()
+
+    await searchInput(wrapper).setValue('alpha')
+    await flushPromises()
+
+    expect(mockedApiGet).toHaveBeenLastCalledWith('sessions', {
+      params: {
+        app_id: 'app-1',
+        keyword: 'alpha'
+      }
+    })
+
+    await buttonByText(wrapper, '离线').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiGet).toHaveBeenLastCalledWith('sessions', {
+      params: {
+        app_id: 'app-1',
+        status: 'offline',
+        keyword: 'alpha'
+      }
+    })
+
+    mockedApiGet.mockClear()
+    await buttonByText(wrapper, '刷新').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiGet).toHaveBeenCalledWith('sessions', {
+      params: {
+        app_id: 'app-1',
+        status: 'offline',
+        keyword: 'alpha'
+      }
+    })
+    expect(toast.success).toHaveBeenCalledWith('离线会话已刷新')
+  })
+
+  it('renders online and offline session details', async () => {
+    setupCurrentApp('app-1')
+    const wrapper = await mountSessionMonitor()
+
+    expect(wrapper.text()).toContain('在线')
+    expect(wrapper.text()).toContain('离线')
+    expect(wrapper.text()).toContain('Android Phone')
+    expect(wrapper.text()).toContain('10.0.0.2')
+    expect(wrapper.text()).toContain('Beijing')
+    expect(wrapper.text()).toContain('1.1.0')
+    expect(wrapper.text()).toContain('时长 2小时5分钟')
+    expect(wrapper.text()).toContain('时长 35分钟')
+  })
+
+  it('shows bind device warning and navigates to app config', async () => {
+    setupCurrentApp('app-1')
+    mockSessionResponses(sessions, false)
+    const wrapper = await mountSessionMonitor()
+
+    expect(wrapper.text()).toContain('设备绑定未启用')
+    expect(wrapper.text()).toContain('用户可在多设备同时登录')
+
+    await buttonByText(wrapper, '前往配置').trigger('click')
+
+    expect(push).toHaveBeenCalledWith({
+      path: '/apps/info',
+      query: { id: 'app-1', tab: 'security' }
+    })
+  })
+
+  it('opens detail and kicks a session', async () => {
+    setupCurrentApp('app-1')
+    const wrapper = await mountSessionMonitor()
+    mockedApiGet.mockClear()
+
+    await buttonByText(wrapper, '查看详情').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('会话详情')
+    expect(wrapper.text()).toContain('用户ID')
+
+    await buttonByText(wrapper, '强制下线').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('确认强制下线')
+
+    await exactButtonByText(wrapper, '确认下线').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPost).toHaveBeenCalledWith('/sessions/session-1/kick')
+    expect(toast.success).toHaveBeenCalledWith('已踢出用户 alpha')
+    expect(mockedApiGet).toHaveBeenCalledWith('sessions', {
+      params: {
+        app_id: 'app-1'
+      }
+    })
+  })
+
+  it('shows error and does not reload when kicking a session fails', async () => {
+    setupCurrentApp('app-1')
+    const wrapper = await mountSessionMonitor()
+
+    await buttonByText(wrapper, '查看详情').trigger('click')
+    await flushPromises()
+
+    await buttonByText(wrapper, '强制下线').trigger('click')
+    await flushPromises()
+
+    mockedApiGet.mockClear()
+    mockedApiPost.mockRejectedValueOnce({ response: { data: { message: '下线失败' } } })
+
+    await exactButtonByText(wrapper, '确认下线').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPost).toHaveBeenCalledWith('/sessions/session-1/kick')
+    expect(toast.error).toHaveBeenCalledWith('下线失败')
+    expect(mockedApiGet).not.toHaveBeenCalled()
+    expect(wrapper.text()).not.toContain('确认强制下线')
+  })
+
+  it('shows error state and toast when sessions request fails', async () => {
+    setupCurrentApp('app-1')
+    mockedApiGet.mockImplementation((url: string) => {
+      if (url === '/apps/app-1') {
+        return Promise.resolve({ data: { bind_device: true } })
+      }
+      if (url === 'sessions') {
+        return Promise.reject({ response: { data: { message: '会话失败' } } })
+      }
+      return Promise.resolve({ data: {} })
+    })
+    const wrapper = await mountSessionMonitor()
+
+    expect(wrapper.text()).toContain('会话暂时不可用')
+    expect(wrapper.text()).toContain('会话失败')
+    expect(toast.error).toHaveBeenCalledWith('会话失败')
+  })
+
+  it('shows empty state when sessions list is empty', async () => {
+    setupCurrentApp('app-1')
+    mockSessionResponses([])
+    const wrapper = await mountSessionMonitor()
+
+    expect(wrapper.text()).toContain('暂无会话')
+  })
+
+  it('refreshes sessions successfully', async () => {
+    setupCurrentApp('app-1')
+    const wrapper = await mountSessionMonitor()
+    mockedApiGet.mockClear()
+
+    await buttonByText(wrapper, '刷新').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiGet).toHaveBeenCalledWith('sessions', {
+      params: {
+        app_id: 'app-1'
+      }
+    })
+    expect(toast.success).toHaveBeenCalledWith('会话已刷新')
+  })
+
+  it('keeps cached sessions and shows stale alert when refresh fails', async () => {
+    setupCurrentApp('app-1')
+    const wrapper = await mountSessionMonitor()
+    mockedApiGet.mockImplementation((url: string) => {
+      if (url === '/apps/app-1') {
+        return Promise.resolve({ data: { bind_device: true } })
+      }
+      if (url === 'sessions') {
+        return Promise.reject({ response: { data: { message: '刷新会话失败' } } })
+      }
+      return Promise.resolve({ data: {} })
+    })
+
+    await buttonByText(wrapper, '刷新').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('当前显示的是上次成功加载的会话')
+    expect(wrapper.text()).toContain('alpha')
+    expect(toast.error).toHaveBeenCalledWith('刷新会话失败')
+    mockSessionResponses()
+  })
+
+  it('reloads app config and sessions when current app changes', async () => {
+    setupCurrentApp('app-1')
+    await mountSessionMonitor()
+    mockedApiGet.mockImplementation((url: string) => {
+      if (url === '/apps/app-2') {
+        return Promise.resolve({ data: { bind_device: true } })
+      }
+      if (url === 'sessions') {
+        return Promise.resolve({ data: { items: sessions } })
+      }
+      return Promise.resolve({ data: {} })
+    })
+    mockedApiGet.mockClear()
+
+    const appStore = useAppStore()
+    appStore.setCurrentApp('app-2')
+    await flushPromises()
+
+    expect(mockedApiGet).toHaveBeenCalledWith('/apps/app-2')
+    expect(mockedApiGet).toHaveBeenCalledWith('sessions', {
+      params: {
+        app_id: 'app-2'
+      }
+    })
+  })
+
+  it('auto refreshes sessions every minute', async () => {
+    setupCurrentApp('app-1')
+    await mountSessionMonitor()
+    mockedApiGet.mockClear()
+
+    vi.advanceTimersByTime(60000)
+    await flushPromises()
+
+    expect(mockedApiGet).toHaveBeenCalledWith('sessions', {
+      params: {
+        app_id: 'app-1'
+      }
+    })
+  })
+})

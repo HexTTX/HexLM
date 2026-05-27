@@ -1,0 +1,106 @@
+package models
+
+import (
+	"fmt"
+	"github.com/google/uuid"
+	"gorm.io/gorm"
+	"time"
+)
+
+// Order 订单
+type Order struct {
+	OrderID   string         `gorm:"primaryKey;type:varchar(36);column:order_id" json:"id"`
+	CreatedAt time.Time      `gorm:"column:created_at" json:"created_at"`
+	UpdatedAt time.Time      `gorm:"column:updated_at" json:"updated_at"`
+	DeletedAt gorm.DeletedAt `gorm:"index;column:deleted_at" json:"-"`
+
+	// 归属应用
+	AppID string `gorm:"index;not null;type:varchar(36);column:app_id" json:"app_id"`
+
+	// 订单号
+	OrderNo string `gorm:"uniqueIndex;size:32;not null;column:order_no" json:"order_no"`
+
+	// 用户信息
+	UserID   string `gorm:"index;type:varchar(36);column:user_id" json:"user_id"`
+	Username string `gorm:"index:idx_order_username;size:64;column:username" json:"username"`
+
+	// 商品信息（冗余存储，防止商品修改影响历史订单）
+	ProductID   string `gorm:"index;type:varchar(36);column:product_id" json:"product_id"`
+	ProductName string `gorm:"size:100;column:product_name" json:"product_name"`
+	ProductType string `gorm:"size:20;column:product_type" json:"product_type"`
+	TimeValue   int    `gorm:"column:time_value" json:"time_value"`
+	PointsValue int    `gorm:"column:points_value" json:"points_value"`
+
+	// 金额
+	Quantity       float64 `gorm:"default:1;column:quantity" json:"quantity"`
+	UnitPrice      float64 `gorm:"type:decimal(10,2);column:unit_price" json:"unit_price"`
+	TotalAmount    float64 `gorm:"type:decimal(10,2);column:total_amount" json:"total_amount"`
+	DiscountAmount float64 `gorm:"type:decimal(10,2);default:0;column:discount_amount" json:"discount_amount"`
+
+	// 支付
+	PaymentMethod string `gorm:"size:20;column:payment_method" json:"payment_method"`
+	PaymentNo     string `gorm:"size:64;column:payment_no" json:"payment_no"`
+
+	// 状态: pending, paid, delivered, completed, refunding, refunded, cancelled
+	Status string `gorm:"size:20;default:'pending';column:status;index" json:"status"`
+
+	// 时间戳
+	PaidAt      *time.Time `gorm:"column:paid_at" json:"paid_at"`
+	DeliveredAt *time.Time `gorm:"column:delivered_at" json:"delivered_at"`
+	CompletedAt *time.Time `gorm:"column:completed_at" json:"completed_at"`
+	RefundedAt  *time.Time `gorm:"column:refunded_at" json:"refunded_at"`
+	CancelledAt *time.Time `gorm:"column:cancelled_at" json:"cancelled_at"`
+
+	// 来源
+	Source string `gorm:"size:50;column:source" json:"source"`
+	IP     string `gorm:"size:45;column:ip" json:"ip"`
+
+	// 备注
+	Remark      string `gorm:"size:255;column:remark" json:"remark"`
+	AdminRemark string `gorm:"size:255;column:admin_remark" json:"admin_remark"`
+
+	// 代理商（如有）
+	AgentID *string `gorm:"index;type:varchar(36);column:agent_id" json:"agent_id"`
+}
+
+// TableName 指定表名
+func (Order) TableName() string {
+	return "orders"
+}
+
+// BeforeCreate 创建前的钩子：生成 UUID 和订单号
+func (o *Order) BeforeCreate(tx *gorm.DB) error {
+	if o.OrderID == "" {
+		o.OrderID = uuid.New().String()
+	}
+	if o.OrderNo == "" {
+		o.OrderNo = GenerateOrderNo()
+	}
+	return nil
+}
+
+// OrderStatus 订单状态枚举
+const (
+	OrderStatusPending      = "pending"
+	OrderStatusPaid         = "paid"
+	OrderStatusRecharging   = "recharging" // 充值处理中（防止并发）
+	OrderStatusDelivered    = "delivered"
+	OrderStatusCompleted    = "completed"
+	OrderStatusRefunding    = "refunding"
+	OrderStatusRefunded     = "refunded"
+	OrderStatusRefundFailed = "refund_failed" // 退款失败
+	OrderStatusCancelled    = "cancelled"
+)
+
+// PaymentMethod 支付方式枚举
+const (
+	PaymentMethodAlipay  = "alipay"
+	PaymentMethodWechat  = "wechat"
+	PaymentMethodBalance = "balance"
+	PaymentMethodCard    = "card"
+)
+
+// GenerateOrderNo 生成订单号
+func GenerateOrderNo() string {
+	return fmt.Sprintf("ORD%s%04d", time.Now().Format("20060102150405"), time.Now().Nanosecond()%10000)
+}

@@ -1,0 +1,236 @@
+package services
+
+import (
+	"errors"
+
+	"hexmlm/database/models"
+	"hexmlm/internal/kit"
+
+	"github.com/google/uuid"
+	"gorm.io/gorm"
+)
+
+var (
+	ErrAgentPortalOrderProductUnavailable      = errors.New("agent portal product unavailable")
+	ErrAgentPortalOrderInvalidDiscount         = errors.New("agent portal invalid discount")
+	ErrAgentPortalOrderInsufficientFunds       = errors.New("agent portal insufficient funds")
+	ErrAgentPortalOrderConcurrentBalanceChange = errors.New("agent portal concurrent balance change")
+)
+
+// AgentPortalProductStats 是代理门户商品统计。
+type AgentPortalProductStats struct {
+	Total        int64
+	Active       int64
+	Inactive     int64
+	Soldout      int64
+	TotalSold    int64
+	TotalRevenue float64
+}
+
+// AgentPortalSupplyOrderFilters 是代理门户供货订单过滤条件。
+type AgentPortalSupplyOrderFilters struct {
+	Status  string
+	Keyword string
+}
+
+// AgentPortalSupplyOrderListResult 是代理门户供货订单列表结果。
+type AgentPortalSupplyOrderListResult struct {
+	Total int64
+	Items []models.SupplyOrder
+}
+
+// AgentPortalSupplyOrderStats 是代理门户供货订单统计。
+type AgentPortalSupplyOrderStats struct {
+	Total       int64
+	Pending     int64
+	Processing  int64
+	Completed   int64
+	Failed      int64
+	TotalAmount float64
+}
+
+// AgentPortalCreateSupplyOrderRequest 是代理门户创建供货订单参数。
+type AgentPortalCreateSupplyOrderRequest struct {
+	AppID     string
+	ProductID string
+	Quantity  int
+	Remark    string
+}
+
+// AgentPortalOrderService 管理代理门户商品与供货订单查询 / 写入。
+type AgentPortalOrderService struct {
+	db *gorm.DB
+}
+
+// NewAgentPortalOrderService 创建代理门户供货订单服务实例。允许注入 DB，便于测试；无参时使用默认 DB。
+func NewAgentPortalOrderService(db ...*gorm.DB) *AgentPortalOrderService {
+	selectedDB := selectServiceDB(db...)
+	return &AgentPortalOrderService{db: selectedDB}
+}
+
+// ListProducts 获取代理可购买商品列表。
+func (s *AgentPortalOrderService) ListProducts(appID, keyword string) ([]models.Product, error) {
+	query := s.db.Model(&models.Product{}).
+		Where("app_id = ? AND status = ?", appID, models.ProductStatusActive)
+
+	if keyword != "" {
+		keyword = kit.SanitizeSearchKeyword(keyword)
+		if keyword != "" {
+			query = query.Where("name LIKE ?", "%"+keyword+"%")
+		}
+	}
+
+	var products []models.Product
+	if err := query.Order("sort_order ASC, created_at DESC").Find(&products).Error; err != nil {
+		return nil, err
+	}
+	return products, nil
+}
+
+// GetProductStats 获取代理商品统计。
+func (s *AgentPortalOrderService) GetProductStats(appID string) AgentPortalProductStats {
+	var stats AgentPortalProductStats
+	s.db.Model(&models.Product{}).Where("app_id = ?", appID).Count(&stats.Total)
+	s.db.Model(&models.Product{}).Where("app_id = ? AND status = ?", appID, models.ProductStatusActive).Count(&stats.Active)
+	s.db.Model(&models.Product{}).Where("app_id = ? AND status = ?", appID, models.ProductStatusInactive).Count(&stats.Inactive)
+	s.db.Model(&models.Product{}).Where("app_id = ? AND status = ?", appID, models.ProductStatusSoldout).Count(&stats.Soldout)
+	return stats
+}
+
+// ListSupplyOrders 获取代理供货订单列表。
+func (s *AgentPortalOrderService) ListSupplyOrders(userID, agentID string, appIDs []string, filters AgentPortalSupplyOrderFilters, page, pageSize int) (*AgentPortalSupplyOrderListResult, error) {
+	if len(appIDs) == 0 {
+		return &AgentPortalSupplyOrderListResult{Items: []models.SupplyOrder{}}, nil
+	}
+
+	query := s.applySupplyOrderFilters(s.supplyOrderBaseQuery(userID, agentID, appIDs), filters)
+
+	var total int64
+	if err := query.Count(&total).Error; err != nil {
+		return nil, err
+	}
+
+	var orders []models.SupplyOrder
+	if err := query.Order("created_at DESC").Offset((page - 1) * pageSize).Limit(pageSize).Find(&orders).Error; err != nil {
+		return nil, err
+	}
+
+	return &AgentPortalSupplyOrderListResult{Total: total, Items: orders}, nil
+}
+
+// GetSupplyOrderStats 获取代理供货订单统计。
+func (s *AgentPortalOrderService) GetSupplyOrderStats(userID, agentID string, appIDs []string) AgentPortalSupplyOrderStats {
+	if len(appIDs) == 0 {
+		return AgentPortalSupplyOrderStats{}
+	}
+
+	var stats AgentPortalSupplyOrderStats
+	s.supplyOrderBaseQuery(userID, agentID, appIDs).Count(&stats.Total)
+	s.supplyOrderBaseQuery(userID, agentID, appIDs).Where("status = ?", models.SupplyOrderStatusPending).Count(&stats.Pending)
+	s.supplyOrderBaseQuery(userID, agentID, appIDs).Where("status = ?", models.SupplyOrderStatusProcessing).Count(&stats.Processing)
+	s.supplyOrderBaseQuery(userID, agentID, appIDs).Where("status = ?", models.SupplyOrderStatusCompleted).Count(&stats.Completed)
+	s.supplyOrderBaseQuery(userID, agentID, appIDs).Where("status = ?", models.SupplyOrderStatusFailed).Count(&stats.Failed)
+	s.supplyOrderBaseQuery(userID, agentID, appIDs).
+		Where("status = ?", models.SupplyOrderStatusCompleted).
+		Select("COALESCE(SUM(total_price), 0)").
+		Scan(&stats.TotalAmount)
+
+	return stats
+}
+
+// CreateSupplyOrder 创建代理供货订单并扣减余额。
+func (s *AgentPortalOrderService) CreateSupplyOrder(agent *models.Agent, req AgentPortalCreateSupplyOrderRequest) (*models.SupplyOrder, error) {
+	var product models.Product
+	if err := s.db.Where("product_id = ? AND app_id = ? AND status = ?", req.ProductID, req.AppID, models.ProductStatusActive).First(&product).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, ErrAgentPortalOrderProductUnavailable
+		}
+		return nil, err
+	}
+
+	if agent.DiscountRate <= 0 || agent.DiscountRate > 100 {
+		return nil, ErrAgentPortalOrderInvalidDiscount
+	}
+
+	unitPrice := product.Price * agent.DiscountRate / 100
+	totalPrice := unitPrice * float64(req.Quantity)
+	if agent.Balance < totalPrice {
+		return nil, ErrAgentPortalOrderInsufficientFunds
+	}
+
+	var order models.SupplyOrder
+	if err := s.db.Transaction(func(tx *gorm.DB) error {
+		result := tx.Model(&models.Agent{}).
+			Where("agent_id = ? AND balance >= ?", agent.AgentID, totalPrice).
+			Update("balance", gorm.Expr("balance - ?", totalPrice))
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected == 0 {
+			return ErrAgentPortalOrderConcurrentBalanceChange
+		}
+
+		var updatedAgent models.Agent
+		if err := tx.Where("agent_id = ?", agent.AgentID).First(&updatedAgent).Error; err != nil {
+			return err
+		}
+
+		order = models.SupplyOrder{
+			UserID:      agent.UserID,
+			AppID:       req.AppID,
+			AgentID:     agent.AgentID,
+			AgentName:   agent.Name,
+			ProductID:   product.ProductID,
+			ProductName: product.Name,
+			ProductType: product.Type,
+			Quantity:    req.Quantity,
+			UnitPrice:   unitPrice,
+			TotalPrice:  totalPrice,
+			Status:      models.SupplyOrderStatusPending,
+			Remark:      req.Remark,
+		}
+		if err := tx.Create(&order).Error; err != nil {
+			return err
+		}
+
+		balanceLog := models.BalanceLog{
+			LogID:         uuid.New().String(),
+			UserID:        agent.UserID,
+			AppID:         req.AppID,
+			LicenseUserID: agent.AgentID,
+			Username:      agent.Name,
+			Type:          models.BalanceLogTypeConsume,
+			MoneyChange:   -totalPrice,
+			BeforeMoney:   agent.Balance,
+			AfterMoney:    updatedAgent.Balance,
+			RelatedType:   "agent_supply_order",
+			RelatedID:     order.OrderNo,
+			Remark:        "代理自助创建供货订单",
+		}
+		return tx.Create(&balanceLog).Error
+	}); err != nil {
+		return nil, err
+	}
+
+	return &order, nil
+}
+
+func (s *AgentPortalOrderService) supplyOrderBaseQuery(userID, agentID string, appIDs []string) *gorm.DB {
+	return s.db.Model(&models.SupplyOrder{}).
+		Where("user_id = ? AND agent_id = ? AND app_id IN ?", userID, agentID, appIDs)
+}
+
+func (s *AgentPortalOrderService) applySupplyOrderFilters(query *gorm.DB, filters AgentPortalSupplyOrderFilters) *gorm.DB {
+	if filters.Status != "" && filters.Status != "all" {
+		query = query.Where("status = ?", filters.Status)
+	}
+
+	if filters.Keyword != "" {
+		keyword := kit.SanitizeSearchKeyword(filters.Keyword)
+		if keyword != "" {
+			query = query.Where("order_id LIKE ? OR product_name LIKE ?", "%"+keyword+"%", "%"+keyword+"%")
+		}
+	}
+
+	return query
+}

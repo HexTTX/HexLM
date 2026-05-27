@@ -1,0 +1,151 @@
+package services
+
+import (
+	"testing"
+	"time"
+
+	"hexmlm/database/models"
+
+	"github.com/glebarez/sqlite"
+	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
+)
+
+func setupScriptErrorServiceTestDB(t *testing.T) *gorm.DB {
+	t.Helper()
+
+	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(&models.ScriptErrorLog{}, &models.Session{}, &models.LicenseUser{}))
+	return db
+}
+
+func createScriptErrorLog(t *testing.T, db *gorm.DB, log models.ScriptErrorLog) {
+	t.Helper()
+	require.NoError(t, db.Create(&log).Error)
+}
+
+func TestScriptErrorServiceCreateLogFillsSessionUserAndDeviceContext(t *testing.T) {
+	db := setupScriptErrorServiceTestDB(t)
+	service := NewScriptErrorService(db)
+	now := time.Date(2026, 5, 14, 10, 0, 0, 0, time.UTC)
+
+	require.NoError(t, db.Create(&models.Session{
+		SessionID:       "session-1",
+		AppID:           "app-1",
+		UserID:          "license-user-1",
+		SessionToken:    "session-token-1",
+		DeviceID:        "device-from-session",
+		DeviceInfo:      "Windows 11",
+		LastHeartbeatAt: now,
+		Status:          models.SessionStatusOnline,
+	}).Error)
+	require.NoError(t, db.Create(&models.LicenseUser{
+		UserID:   "license-user-1",
+		AppID:    "app-1",
+		Username: "alice",
+		Status:   models.UserStatusActive,
+	}).Error)
+
+	log, err := service.CreateLog(ScriptErrorLogInput{
+		AppID:         "app-1",
+		UserID:        "owner-1",
+		SessionToken:  "session-token-1",
+		ClientVersion: "1.0.0",
+		IP:            "127.0.0.1",
+		UserAgent:     "test-agent",
+		Level:         "error",
+		Module:        "cloud",
+		Message:       "boom",
+	})
+	require.NoError(t, err)
+	require.NotZero(t, log.ID)
+	require.Equal(t, "session-1", log.SessionID)
+	require.Equal(t, "license-user-1", log.LicenseUserID)
+	require.Equal(t, "alice", log.Username)
+	require.Equal(t, "device-from-session", log.DeviceID)
+	require.Equal(t, "Windows 11", log.DeviceInfo)
+}
+
+func TestScriptErrorServiceCreateLogIgnoresInvalidSessionToken(t *testing.T) {
+	db := setupScriptErrorServiceTestDB(t)
+	service := NewScriptErrorService(db)
+
+	log, err := service.CreateLog(ScriptErrorLogInput{
+		AppID:        "app-1",
+		UserID:       "owner-1",
+		SessionToken: "missing-token",
+		DeviceID:     "request-device",
+		DeviceInfo:   "request-device-info",
+		Level:        "warn",
+		Module:       "runtime",
+		Message:      "warning",
+	})
+	require.NoError(t, err)
+	require.NotZero(t, log.ID)
+	require.Empty(t, log.SessionID)
+	require.Empty(t, log.LicenseUserID)
+	require.Equal(t, "request-device", log.DeviceID)
+	require.Equal(t, "request-device-info", log.DeviceInfo)
+}
+
+func TestScriptErrorServiceListLogsFiltersAndPaginates(t *testing.T) {
+	db := setupScriptErrorServiceTestDB(t)
+	service := NewScriptErrorService(db)
+	now := time.Date(2026, 5, 14, 10, 0, 0, 0, time.UTC)
+
+	logs := []models.ScriptErrorLog{
+		{AppID: "app-1", UserID: "owner-1", Level: "error", Module: "cloud", Message: "old boom", FileName: "old.js", Username: "alice", DeviceID: "device-1", CreatedAt: now.Add(-time.Hour)},
+		{AppID: "app-1", UserID: "owner-1", Level: "error", Module: "cloud", Message: "new boom", FileName: "new.js", Username: "alice", DeviceID: "device-1", CreatedAt: now},
+		{AppID: "app-1", UserID: "owner-1", Level: "warn", Module: "cloud", Message: "warn boom", FileName: "warn.js", Username: "alice", DeviceID: "device-1", CreatedAt: now},
+		{AppID: "app-1", UserID: "owner-1", Level: "error", Module: "ui", Message: "ui boom", FileName: "ui.js", Username: "alice", DeviceID: "device-1", CreatedAt: now},
+		{AppID: "app-2", UserID: "owner-1", Level: "error", Module: "cloud", Message: "other app boom", FileName: "other.js", Username: "alice", DeviceID: "device-1", CreatedAt: now},
+		{AppID: "app-1", UserID: "owner-2", Level: "error", Module: "cloud", Message: "other owner boom", FileName: "owner.js", Username: "alice", DeviceID: "device-1", CreatedAt: now},
+	}
+	for _, log := range logs {
+		createScriptErrorLog(t, db, log)
+	}
+	start := now.Add(-2 * time.Hour)
+	end := now.Add(30 * time.Minute)
+
+	result, err := service.ListLogs("owner-1", ScriptErrorLogFilters{
+		AppID:     "app-1",
+		Level:     "error",
+		Module:    "cloud",
+		Keyword:   "boom",
+		StartDate: &start,
+		EndDate:   &end,
+	}, 1, 1)
+	require.NoError(t, err)
+	require.Equal(t, int64(2), result.Total)
+	require.Len(t, result.Items, 1)
+	require.Equal(t, "new boom", result.Items[0].Message)
+}
+
+func TestScriptErrorServiceGetStats(t *testing.T) {
+	db := setupScriptErrorServiceTestDB(t)
+	service := NewScriptErrorService(db)
+	now := time.Date(2026, 5, 14, 10, 0, 0, 0, time.UTC)
+	older := now.Add(-25 * time.Hour)
+
+	logs := []models.ScriptErrorLog{
+		{AppID: "app-1", UserID: "owner-1", Level: "error", LicenseUserID: "user-1", CreatedAt: now},
+		{AppID: "app-1", UserID: "owner-1", Level: "fatal", LicenseUserID: "user-2", CreatedAt: now},
+		{AppID: "app-1", UserID: "owner-1", Level: "warn", LicenseUserID: "user-1", CreatedAt: now},
+		{AppID: "app-1", UserID: "owner-1", Level: "info", CreatedAt: older},
+		{AppID: "app-2", UserID: "owner-1", Level: "error", LicenseUserID: "user-3", CreatedAt: now},
+		{AppID: "app-1", UserID: "owner-2", Level: "error", LicenseUserID: "user-4", CreatedAt: now},
+	}
+	for _, log := range logs {
+		createScriptErrorLog(t, db, log)
+	}
+
+	stats, err := service.GetStats("owner-1", "app-1", now)
+	require.NoError(t, err)
+	require.Equal(t, int64(4), stats.Total)
+	require.Equal(t, int64(1), stats.ErrorCount)
+	require.Equal(t, int64(1), stats.FatalCount)
+	require.Equal(t, int64(1), stats.WarnCount)
+	require.Equal(t, int64(3), stats.TodayCount)
+	require.Equal(t, int64(2), stats.AffectedUsers)
+}

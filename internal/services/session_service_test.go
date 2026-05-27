@@ -1,0 +1,869 @@
+package services
+
+import (
+	"testing"
+	"time"
+
+	"hexmlm/database/core"
+	"hexmlm/database/models"
+	"hexmlm/internal/kit"
+
+	"github.com/glebarez/sqlite"
+	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
+	"golang.org/x/crypto/bcrypt"
+	"gorm.io/gorm"
+)
+
+func setupSessionServiceTestDB(t *testing.T) *gorm.DB {
+	t.Helper()
+
+	oldDB := core.DB
+	oldCache := core.Cache
+	oldLogger := kit.Logger
+	t.Cleanup(func() {
+		core.DB = oldDB
+		core.Cache = oldCache
+		kit.Logger = oldLogger
+	})
+
+	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(&models.App{}, &models.LicenseUser{}, &models.Session{}, &models.Card{}, &models.UnbindLog{}))
+	core.DB = db
+	core.Cache = nil
+	kit.Logger = zap.NewNop()
+	return db
+}
+
+func TestSessionServiceBuildSessionAuthContextSuccess(t *testing.T) {
+	db := setupSessionServiceTestDB(t)
+	service := NewSessionService(db)
+	app := models.App{AppID: "app-session-auth-ok", Name: "Session Auth", HeartbeatInterval: 60}
+	user := models.LicenseUser{
+		UserID:   "user-session-auth-ok",
+		AppID:    app.AppID,
+		Username: "session_auth_ok",
+		Status:   models.UserStatusActive,
+	}
+	session := models.Session{
+		SessionID:       "session-auth-ok",
+		AppID:           app.AppID,
+		UserID:          user.UserID,
+		SessionToken:    "token-session-auth-ok",
+		Status:          models.SessionStatusOnline,
+		LastHeartbeatAt: time.Now(),
+	}
+	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&app).Error)
+	require.NoError(t, db.Create(&user).Error)
+	require.NoError(t, db.Create(&session).Error)
+
+	result, err := service.BuildSessionAuthContext(session.SessionToken)
+	require.NoError(t, err)
+	require.Empty(t, result.Failure)
+	require.Equal(t, app.AppID, result.App.AppID)
+	require.Equal(t, session.SessionID, result.Session.SessionID)
+	require.Equal(t, user.UserID, result.User.UserID)
+}
+
+func TestSessionServiceBuildSessionAuthContextMarksTimeoutOffline(t *testing.T) {
+	db := setupSessionServiceTestDB(t)
+	service := NewSessionService(db)
+	app := models.App{AppID: "app-session-auth-timeout", Name: "Session Auth Timeout", HeartbeatInterval: 1}
+	user := models.LicenseUser{
+		UserID:   "user-session-auth-timeout",
+		AppID:    app.AppID,
+		Username: "session_auth_timeout",
+		Status:   models.UserStatusActive,
+	}
+	session := models.Session{
+		SessionID:       "session-auth-timeout",
+		AppID:           app.AppID,
+		UserID:          user.UserID,
+		SessionToken:    "token-session-auth-timeout",
+		Status:          models.SessionStatusOnline,
+		LastHeartbeatAt: time.Now().Add(-5 * time.Second),
+	}
+	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&app).Error)
+	require.NoError(t, db.Create(&user).Error)
+	require.NoError(t, db.Create(&session).Error)
+
+	result, err := service.BuildSessionAuthContext(session.SessionToken)
+	require.NoError(t, err)
+	require.Equal(t, SessionAuthFailureTimeout, result.Failure)
+	require.Equal(t, models.SessionStatusOffline, result.Session.Status)
+
+	var storedSession models.Session
+	require.NoError(t, db.Where("session_id = ?", session.SessionID).First(&storedSession).Error)
+	require.Equal(t, models.SessionStatusOffline, storedSession.Status)
+}
+
+func TestSessionServiceBuildSessionAuthContextMissingUser(t *testing.T) {
+	db := setupSessionServiceTestDB(t)
+	service := NewSessionService(db)
+	app := models.App{AppID: "app-session-auth-missing-user", Name: "Session Auth Missing User", HeartbeatInterval: 60}
+	session := models.Session{
+		SessionID:       "session-auth-missing-user",
+		AppID:           app.AppID,
+		UserID:          "missing-user",
+		SessionToken:    "token-session-auth-missing-user",
+		Status:          models.SessionStatusOnline,
+		LastHeartbeatAt: time.Now(),
+	}
+	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&app).Error)
+	require.NoError(t, db.Create(&session).Error)
+
+	result, err := service.BuildSessionAuthContext(session.SessionToken)
+	require.NoError(t, err)
+	require.Equal(t, SessionAuthFailureMissingUser, result.Failure)
+	require.Equal(t, app.AppID, result.App.AppID)
+	require.Equal(t, session.SessionID, result.Session.SessionID)
+	require.Nil(t, result.User)
+}
+
+func TestSessionServiceBuildSessionAuthContextBannedUser(t *testing.T) {
+	db := setupSessionServiceTestDB(t)
+	service := NewSessionService(db)
+	app := models.App{AppID: "app-session-auth-banned", Name: "Session Auth Banned", HeartbeatInterval: 60}
+	user := models.LicenseUser{
+		UserID:   "user-session-auth-banned",
+		AppID:    app.AppID,
+		Username: "session_auth_banned",
+		Status:   models.UserStatusBanned,
+	}
+	session := models.Session{
+		SessionID:       "session-auth-banned",
+		AppID:           app.AppID,
+		UserID:          user.UserID,
+		SessionToken:    "token-session-auth-banned",
+		Status:          models.SessionStatusOnline,
+		LastHeartbeatAt: time.Now(),
+	}
+	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&app).Error)
+	require.NoError(t, db.Create(&user).Error)
+	require.NoError(t, db.Create(&session).Error)
+
+	result, err := service.BuildSessionAuthContext(session.SessionToken)
+	require.NoError(t, err)
+	require.Equal(t, SessionAuthFailureBannedUser, result.Failure)
+	require.Equal(t, user.UserID, result.User.UserID)
+}
+
+func TestSessionServiceProcessHeartbeatDeductsTimeAndRefreshesSession(t *testing.T) {
+	db := setupSessionServiceTestDB(t)
+	service := NewSessionService(db)
+	now := time.Date(2026, 5, 6, 10, 0, 0, 0, time.UTC)
+	app := &models.App{AppID: "app-heartbeat", BillingMode: "time", HeartbeatInterval: 60}
+	user := &models.LicenseUser{
+		UserID:      "user-heartbeat",
+		AppID:       app.AppID,
+		Username:    "heartbeat_user",
+		Status:      models.UserStatusActive,
+		BalanceTime: 10,
+	}
+	session := &models.Session{
+		SessionID:       "session-heartbeat",
+		AppID:           app.AppID,
+		UserID:          user.UserID,
+		SessionToken:    "token-heartbeat",
+		Status:          models.SessionStatusOnline,
+		LastHeartbeatAt: now.Add(-3 * time.Minute),
+	}
+	require.NoError(t, db.Create(user).Error)
+	require.NoError(t, db.Create(session).Error)
+
+	result, err := service.ProcessHeartbeat(app, session, user, "127.0.0.1", now)
+	require.NoError(t, err)
+	require.Equal(t, 3, result.DeductedTime)
+	require.Equal(t, 7, result.BalanceTime)
+	require.Equal(t, int64(1778061600), result.ServerTime)
+
+	var storedUser models.LicenseUser
+	require.NoError(t, db.Where("user_id = ?", user.UserID).First(&storedUser).Error)
+	require.Equal(t, 7, storedUser.BalanceTime)
+	require.Equal(t, models.UserStatusActive, storedUser.Status)
+
+	var storedSession models.Session
+	require.NoError(t, db.Where("session_id = ?", session.SessionID).First(&storedSession).Error)
+	require.Equal(t, "127.0.0.1", storedSession.IP)
+	require.True(t, storedSession.LastHeartbeatAt.Equal(now))
+}
+
+func TestSessionServiceProcessHeartbeatExpiresUserWhenBalanceDrained(t *testing.T) {
+	db := setupSessionServiceTestDB(t)
+	service := NewSessionService(db)
+	now := time.Date(2026, 5, 6, 10, 0, 0, 0, time.UTC)
+	app := &models.App{AppID: "app-heartbeat-expire", BillingMode: "time", HeartbeatInterval: 60}
+	user := &models.LicenseUser{
+		UserID:      "user-heartbeat-expire",
+		AppID:       app.AppID,
+		Username:    "expire_user",
+		Status:      models.UserStatusActive,
+		BalanceTime: 2,
+	}
+	session := &models.Session{
+		SessionID:       "session-heartbeat-expire",
+		AppID:           app.AppID,
+		UserID:          user.UserID,
+		SessionToken:    "token-heartbeat-expire",
+		Status:          models.SessionStatusOnline,
+		LastHeartbeatAt: now.Add(-5 * time.Minute),
+	}
+	require.NoError(t, db.Create(user).Error)
+	require.NoError(t, db.Create(session).Error)
+
+	result, err := service.ProcessHeartbeat(app, session, user, "127.0.0.1", now)
+	require.NoError(t, err)
+	require.Equal(t, 2, result.DeductedTime)
+	require.Equal(t, 0, result.BalanceTime)
+
+	var storedUser models.LicenseUser
+	require.NoError(t, db.Where("user_id = ?", user.UserID).First(&storedUser).Error)
+	require.Equal(t, 0, storedUser.BalanceTime)
+	require.Equal(t, models.UserStatusExpired, storedUser.Status)
+}
+
+func TestSessionServiceProcessHeartbeatSkipsDeductOnClockRollback(t *testing.T) {
+	db := setupSessionServiceTestDB(t)
+	service := NewSessionService(db)
+	now := time.Date(2026, 5, 6, 10, 0, 0, 0, time.UTC)
+	app := &models.App{AppID: "app-heartbeat-clock", BillingMode: "time", HeartbeatInterval: 60}
+	user := &models.LicenseUser{
+		UserID:      "user-heartbeat-clock",
+		AppID:       app.AppID,
+		Username:    "clock_user",
+		Status:      models.UserStatusActive,
+		BalanceTime: 10,
+	}
+	session := &models.Session{
+		SessionID:       "session-heartbeat-clock",
+		AppID:           app.AppID,
+		UserID:          user.UserID,
+		SessionToken:    "token-heartbeat-clock",
+		Status:          models.SessionStatusOnline,
+		LastHeartbeatAt: now.Add(5 * time.Minute),
+	}
+	require.NoError(t, db.Create(user).Error)
+	require.NoError(t, db.Create(session).Error)
+
+	result, err := service.ProcessHeartbeat(app, session, user, "127.0.0.1", now)
+	require.NoError(t, err)
+	require.Equal(t, 0, result.DeductedTime)
+	require.Equal(t, 10, result.BalanceTime)
+
+	var storedUser models.LicenseUser
+	require.NoError(t, db.Where("user_id = ?", user.UserID).First(&storedUser).Error)
+	require.Equal(t, 10, storedUser.BalanceTime)
+}
+
+func TestSessionServiceProcessHeartbeatReturnsErrorWhenUserMissing(t *testing.T) {
+	db := setupSessionServiceTestDB(t)
+	service := NewSessionService(db)
+	now := time.Date(2026, 5, 6, 10, 0, 0, 0, time.UTC)
+	app := &models.App{AppID: "app-heartbeat-missing", BillingMode: "time", HeartbeatInterval: 60}
+	user := &models.LicenseUser{
+		UserID:      "user-heartbeat-missing",
+		AppID:       app.AppID,
+		Username:    "missing_user",
+		Status:      models.UserStatusActive,
+		BalanceTime: 10,
+	}
+	session := &models.Session{
+		SessionID:       "session-heartbeat-missing",
+		AppID:           app.AppID,
+		UserID:          user.UserID,
+		SessionToken:    "token-heartbeat-missing",
+		Status:          models.SessionStatusOnline,
+		LastHeartbeatAt: now.Add(-2 * time.Minute),
+	}
+	require.NoError(t, db.Create(session).Error)
+
+	result, err := service.ProcessHeartbeat(app, session, user, "127.0.0.1", now)
+	require.Error(t, err)
+	require.Nil(t, result)
+}
+
+func TestSessionServiceDeductPoints(t *testing.T) {
+	db := setupSessionServiceTestDB(t)
+	service := NewSessionService(db)
+	user := &models.LicenseUser{
+		UserID:        "user-deduct-points",
+		AppID:         "app-deduct-points",
+		Username:      "deduct_user",
+		Status:        models.UserStatusActive,
+		BalancePoints: 10,
+	}
+	require.NoError(t, db.Create(user).Error)
+
+	result, err := service.DeductPoints(user, 4)
+	require.NoError(t, err)
+	require.Equal(t, 4, result.Deducted)
+	require.Equal(t, 6, result.BalancePoints)
+	require.Equal(t, 6, user.BalancePoints)
+
+	var storedUser models.LicenseUser
+	require.NoError(t, db.Where("user_id = ?", user.UserID).First(&storedUser).Error)
+	require.Equal(t, 6, storedUser.BalancePoints)
+}
+
+func TestSessionServiceDeductPointsInsufficientBalance(t *testing.T) {
+	db := setupSessionServiceTestDB(t)
+	service := NewSessionService(db)
+	user := &models.LicenseUser{
+		UserID:        "user-deduct-insufficient",
+		AppID:         "app-deduct-insufficient",
+		Username:      "deduct_insufficient_user",
+		Status:        models.UserStatusActive,
+		BalancePoints: 3,
+	}
+	require.NoError(t, db.Create(user).Error)
+
+	result, err := service.DeductPoints(user, 4)
+	require.ErrorIs(t, err, ErrSessionInsufficientBalance)
+	require.Nil(t, result)
+}
+
+func TestSessionServiceCountUserOnlineSessions(t *testing.T) {
+	db := setupSessionServiceTestDB(t)
+	service := NewSessionService(db)
+	appID := "app-online-count"
+	userID := "user-online-count"
+	sessions := []models.Session{
+		{SessionID: "session-online-1", AppID: appID, UserID: userID, SessionToken: "token-online-1", Status: models.SessionStatusOnline},
+		{SessionID: "session-online-2", AppID: appID, UserID: userID, SessionToken: "token-online-2", Status: models.SessionStatusOnline},
+		{SessionID: "session-offline", AppID: appID, UserID: userID, SessionToken: "token-offline", Status: models.SessionStatusOffline},
+		{SessionID: "session-other-user", AppID: appID, UserID: "other-user", SessionToken: "token-other-user", Status: models.SessionStatusOnline},
+		{SessionID: "session-other-app", AppID: "other-app", UserID: userID, SessionToken: "token-other-app", Status: models.SessionStatusOnline},
+	}
+	require.NoError(t, db.Create(&sessions).Error)
+
+	count, err := service.CountUserOnlineSessions(appID, userID)
+	require.NoError(t, err)
+	require.Equal(t, int64(2), count)
+}
+
+func TestSessionServiceLogoutSessionMarksOffline(t *testing.T) {
+	db := setupSessionServiceTestDB(t)
+	service := NewSessionService(db)
+	session := &models.Session{
+		SessionID:    "session-logout",
+		AppID:        "app-logout",
+		UserID:       "user-logout",
+		SessionToken: "token-logout",
+		Status:       models.SessionStatusOnline,
+	}
+	require.NoError(t, db.Create(session).Error)
+
+	require.NoError(t, service.LogoutSession(session))
+	require.Equal(t, models.SessionStatusOffline, session.Status)
+
+	var storedSession models.Session
+	require.NoError(t, db.Where("session_id = ?", session.SessionID).First(&storedSession).Error)
+	require.Equal(t, models.SessionStatusOffline, storedSession.Status)
+}
+
+func TestSessionServiceListAdminSessionsFiltersAndPaginates(t *testing.T) {
+	db := setupSessionServiceTestDB(t)
+	service := NewSessionService(db)
+	now := time.Date(2026, 5, 15, 10, 0, 0, 0, time.UTC)
+
+	apps := []models.App{
+		{AppID: "app-admin-list-a", UserID: "owner-admin-list", Name: "App A"},
+		{AppID: "app-admin-list-b", UserID: "owner-admin-list", Name: "App B"},
+		{AppID: "app-admin-list-other", UserID: "other-owner", Name: "Other App"},
+	}
+	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&apps).Error)
+
+	users := []models.LicenseUser{
+		{UserID: "user-admin-list-a", AppID: "app-admin-list-a", Username: "alpha_user"},
+		{UserID: "user-admin-list-b", AppID: "app-admin-list-a", Username: "bravo_user"},
+		{UserID: "user-admin-list-c", AppID: "app-admin-list-b", Username: "charlie_user"},
+		{UserID: "user-admin-list-other", AppID: "app-admin-list-other", Username: "alpha_other"},
+	}
+	require.NoError(t, db.Create(&users).Error)
+
+	sessions := []models.Session{
+		{SessionID: "session-admin-list-a", AppID: "app-admin-list-a", UserID: "user-admin-list-a", SessionToken: "token-admin-list-a", Status: models.SessionStatusOnline, DeviceID: "alpha-device", IP: "10.0.0.1", LastHeartbeatAt: now.Add(-30 * time.Second)},
+		{SessionID: "session-admin-list-b", AppID: "app-admin-list-a", UserID: "user-admin-list-b", SessionToken: "token-admin-list-b", Status: models.SessionStatusOnline, DeviceID: "bravo-device", IP: "10.0.0.2", LastHeartbeatAt: now.Add(-90 * time.Second)},
+		{SessionID: "session-admin-list-c", AppID: "app-admin-list-b", UserID: "user-admin-list-c", SessionToken: "token-admin-list-c", Status: models.SessionStatusOnline, DeviceID: "charlie-device", IP: "10.0.0.3", LastHeartbeatAt: now.Add(-4 * time.Minute)},
+		{SessionID: "session-admin-list-offline", AppID: "app-admin-list-b", UserID: "user-admin-list-c", SessionToken: "token-admin-list-offline", Status: models.SessionStatusOffline, DeviceID: "alpha-offline", IP: "10.0.0.4", LastHeartbeatAt: now.Add(-5 * time.Minute)},
+		{SessionID: "session-admin-list-other", AppID: "app-admin-list-other", UserID: "user-admin-list-other", SessionToken: "token-admin-list-other", Status: models.SessionStatusOnline, DeviceID: "alpha-other", IP: "10.0.0.5", LastHeartbeatAt: now},
+	}
+	require.NoError(t, db.Create(&sessions).Error)
+
+	result, err := service.ListAdminSessions("owner-admin-list", AdminSessionFilters{Status: "online"}, 1, 1, now)
+	require.NoError(t, err)
+	require.Equal(t, int64(2), result.Total)
+	require.Len(t, result.Items, 1)
+	require.Equal(t, "session-admin-list-a", result.Items[0].SessionID)
+	require.Equal(t, "alpha_user", result.Items[0].Username)
+
+	result, err = service.ListAdminSessions("owner-admin-list", AdminSessionFilters{Status: "online"}, 2, 1, now)
+	require.NoError(t, err)
+	require.Equal(t, int64(2), result.Total)
+	require.Len(t, result.Items, 1)
+	require.Equal(t, "session-admin-list-b", result.Items[0].SessionID)
+
+	result, err = service.ListAdminSessions("owner-admin-list", AdminSessionFilters{Status: "offline"}, 1, 20, now)
+	require.NoError(t, err)
+	require.Equal(t, int64(1), result.Total)
+	require.Len(t, result.Items, 1)
+	require.Equal(t, "session-admin-list-c", result.Items[0].SessionID)
+	require.Equal(t, models.SessionStatusOffline, result.Items[0].Status)
+
+	result, err = service.ListAdminSessions("owner-admin-list", AdminSessionFilters{}, 1, 20, now)
+	require.NoError(t, err)
+	require.Equal(t, int64(3), result.Total)
+	require.Len(t, result.Items, 3)
+	require.Equal(t, "session-admin-list-a", result.Items[0].SessionID)
+	require.Equal(t, "session-admin-list-b", result.Items[1].SessionID)
+	require.Equal(t, "session-admin-list-c", result.Items[2].SessionID)
+	require.Equal(t, models.SessionStatusOffline, result.Items[2].Status)
+
+	result, err = service.ListAdminSessions("owner-admin-list", AdminSessionFilters{Keyword: "alpha"}, 1, 20, now)
+	require.NoError(t, err)
+	require.Equal(t, int64(2), result.Total)
+	require.Len(t, result.Items, 2)
+	require.Equal(t, "session-admin-list-a", result.Items[0].SessionID)
+	require.Equal(t, "session-admin-list-offline", result.Items[1].SessionID)
+
+	result, err = service.ListAdminSessions("owner-admin-list", AdminSessionFilters{AppID: "app-admin-list-a"}, 1, 20, now)
+	require.NoError(t, err)
+	require.Equal(t, int64(2), result.Total)
+	require.Len(t, result.Items, 2)
+}
+
+func TestSessionServiceGetAdminSessionStats(t *testing.T) {
+	db := setupSessionServiceTestDB(t)
+	service := NewSessionService(db)
+	now := time.Date(2026, 5, 15, 10, 0, 0, 0, time.UTC)
+
+	apps := []models.App{
+		{AppID: "app-admin-stats-a", UserID: "owner-admin-stats", Name: "App A"},
+		{AppID: "app-admin-stats-other", UserID: "other-owner", Name: "Other App"},
+	}
+	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&apps).Error)
+
+	users := []models.LicenseUser{
+		{UserID: "user-admin-stats-a", AppID: "app-admin-stats-a", Username: "stats_a"},
+		{UserID: "user-admin-stats-b", AppID: "app-admin-stats-a", Username: "stats_b"},
+		{UserID: "user-admin-stats-c", AppID: "app-admin-stats-a", Username: "stats_c"},
+		{UserID: "user-admin-stats-other", AppID: "app-admin-stats-other", Username: "stats_other"},
+	}
+	require.NoError(t, db.Create(&users).Error)
+
+	sessions := []models.Session{
+		{SessionID: "session-admin-stats-online", AppID: "app-admin-stats-a", UserID: "user-admin-stats-a", SessionToken: "token-admin-stats-online", Status: models.SessionStatusOnline, LastHeartbeatAt: now.Add(-30 * time.Second)},
+		{SessionID: "session-admin-stats-stale", AppID: "app-admin-stats-a", UserID: "user-admin-stats-b", SessionToken: "token-admin-stats-stale", Status: models.SessionStatusOnline, LastHeartbeatAt: now.Add(-3 * time.Minute)},
+		{SessionID: "session-admin-stats-offline", AppID: "app-admin-stats-a", UserID: "user-admin-stats-c", SessionToken: "token-admin-stats-offline", Status: models.SessionStatusOffline, LastHeartbeatAt: now.Add(-5 * time.Minute)},
+		{SessionID: "session-admin-stats-other", AppID: "app-admin-stats-other", UserID: "user-admin-stats-other", SessionToken: "token-admin-stats-other", Status: models.SessionStatusOnline, LastHeartbeatAt: now},
+	}
+	require.NoError(t, db.Create(&sessions).Error)
+
+	stats, err := service.GetAdminSessionStats("owner-admin-stats", "", now)
+	require.NoError(t, err)
+	require.Equal(t, int64(3), stats.Total)
+	require.Equal(t, int64(1), stats.Online)
+	require.Equal(t, int64(2), stats.Offline)
+	require.Equal(t, stats.Online, stats.PeakToday)
+}
+
+func TestSessionServiceFindLicenseUserByNumericID(t *testing.T) {
+	db := setupSessionServiceTestDB(t)
+	service := NewSessionService(db)
+	user := &models.LicenseUser{UserID: "1", AppID: "app-numeric-user", Username: "numeric_user"}
+	require.NoError(t, db.Create(user).Error)
+
+	found, err := service.FindLicenseUserByNumericID(1)
+	require.NoError(t, err)
+	require.Equal(t, user.UserID, found.UserID)
+	require.Equal(t, user.AppID, found.AppID)
+}
+
+func TestSessionServiceCleanAdminOfflineSessions(t *testing.T) {
+	db := setupSessionServiceTestDB(t)
+	service := NewSessionService(db)
+	now := time.Date(2026, 5, 15, 10, 0, 0, 0, time.UTC)
+
+	apps := []models.App{
+		{AppID: "app-admin-clean-a", UserID: "owner-admin-clean", Name: "App A"},
+		{AppID: "app-admin-clean-other", UserID: "other-owner", Name: "Other App"},
+	}
+	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&apps).Error)
+
+	sessions := []models.Session{
+		{SessionID: "session-admin-clean-old", AppID: "app-admin-clean-a", UserID: "user-admin-clean", SessionToken: "token-admin-clean-old", Status: models.SessionStatusOffline, LastHeartbeatAt: now.AddDate(0, 0, -8)},
+		{SessionID: "session-admin-clean-fresh", AppID: "app-admin-clean-a", UserID: "user-admin-clean", SessionToken: "token-admin-clean-fresh", Status: models.SessionStatusOffline, LastHeartbeatAt: now.AddDate(0, 0, -6)},
+		{SessionID: "session-admin-clean-online", AppID: "app-admin-clean-a", UserID: "user-admin-clean", SessionToken: "token-admin-clean-online", Status: models.SessionStatusOnline, LastHeartbeatAt: now.AddDate(0, 0, -8)},
+		{SessionID: "session-admin-clean-other", AppID: "app-admin-clean-other", UserID: "user-admin-clean", SessionToken: "token-admin-clean-other", Status: models.SessionStatusOffline, LastHeartbeatAt: now.AddDate(0, 0, -8)},
+	}
+	require.NoError(t, db.Create(&sessions).Error)
+
+	result, err := service.CleanAdminOfflineSessions("owner-admin-clean", "", now)
+	require.NoError(t, err)
+	require.True(t, result.HasApps)
+	require.Equal(t, int64(1), result.Deleted)
+
+	var remaining []models.Session
+	require.NoError(t, db.Order("session_id").Find(&remaining).Error)
+	require.Len(t, remaining, 3)
+	require.Equal(t, "session-admin-clean-fresh", remaining[0].SessionID)
+	require.Equal(t, "session-admin-clean-online", remaining[1].SessionID)
+	require.Equal(t, "session-admin-clean-other", remaining[2].SessionID)
+
+	emptyResult, err := service.CleanAdminOfflineSessions("owner-admin-clean-empty", "", now)
+	require.NoError(t, err)
+	require.False(t, emptyResult.HasApps)
+	require.Equal(t, int64(0), emptyResult.Deleted)
+}
+
+func TestSessionServiceUnbindDeviceClearsDeviceAndOfflineSessions(t *testing.T) {
+	db := setupSessionServiceTestDB(t)
+	service := NewSessionService(db)
+	now := time.Date(2026, 5, 6, 10, 0, 0, 0, time.UTC)
+	app := &models.App{
+		AppID:           "app-unbind-free",
+		BillingMode:     "time",
+		MaxUnbindsDaily: 3,
+	}
+	user := &models.LicenseUser{
+		UserID:           "user-unbind-free",
+		AppID:            app.AppID,
+		Username:         "unbind_user",
+		Status:           models.UserStatusActive,
+		DeviceID:         "device-old",
+		UnbindCountToday: 0,
+		BalanceTime:      10,
+	}
+	session := &models.Session{
+		SessionID:       "session-unbind-free",
+		AppID:           app.AppID,
+		UserID:          user.UserID,
+		SessionToken:    "token-unbind-free",
+		Status:          models.SessionStatusOnline,
+		LastHeartbeatAt: now,
+	}
+	require.NoError(t, db.Create(user).Error)
+	require.NoError(t, db.Create(session).Error)
+
+	err := service.UnbindDevice(app, user, now)
+	require.NoError(t, err)
+	require.Empty(t, user.DeviceID)
+	require.Equal(t, 1, user.UnbindCountToday)
+
+	var storedUser models.LicenseUser
+	require.NoError(t, db.Where("user_id = ?", user.UserID).First(&storedUser).Error)
+	require.Empty(t, storedUser.DeviceID)
+	require.Equal(t, 1, storedUser.UnbindCountToday)
+	require.NotNil(t, storedUser.LastUnbindAt)
+
+	var storedSession models.Session
+	require.NoError(t, db.Where("session_id = ?", session.SessionID).First(&storedSession).Error)
+	require.Equal(t, models.SessionStatusOffline, storedSession.Status)
+}
+
+func TestSessionServiceUnbindDeviceDeductsPointCost(t *testing.T) {
+	db := setupSessionServiceTestDB(t)
+	service := NewSessionService(db)
+	now := time.Date(2026, 5, 6, 10, 0, 0, 0, time.UTC)
+	app := &models.App{
+		AppID:           "app-unbind-points",
+		BillingMode:     "points",
+		MaxUnbindsDaily: 3,
+		UnbindCost:      4,
+	}
+	user := &models.LicenseUser{
+		UserID:           "user-unbind-points",
+		AppID:            app.AppID,
+		Username:         "unbind_points_user",
+		Status:           models.UserStatusActive,
+		DeviceID:         "device-old",
+		UnbindCountToday: 0,
+		BalancePoints:    10,
+	}
+	require.NoError(t, db.Create(user).Error)
+
+	err := service.UnbindDevice(app, user, now)
+	require.NoError(t, err)
+	require.Equal(t, 6, user.BalancePoints)
+
+	var storedUser models.LicenseUser
+	require.NoError(t, db.Where("user_id = ?", user.UserID).First(&storedUser).Error)
+	require.Equal(t, 6, storedUser.BalancePoints)
+}
+
+func TestSessionServiceUnbindDeviceQuotaExhausted(t *testing.T) {
+	db := setupSessionServiceTestDB(t)
+	service := NewSessionService(db)
+	now := time.Date(2026, 5, 6, 10, 0, 0, 0, time.UTC)
+	app := &models.App{
+		AppID:           "app-unbind-limited",
+		BillingMode:     "time",
+		MaxUnbindsDaily: 1,
+	}
+	lastUnbindAt := now.Add(-time.Hour)
+	user := &models.LicenseUser{
+		UserID:           "user-unbind-limited",
+		AppID:            app.AppID,
+		Username:         "unbind_limited_user",
+		Status:           models.UserStatusActive,
+		DeviceID:         "device-old",
+		UnbindCountToday: 1,
+		LastUnbindAt:     &lastUnbindAt,
+		BalanceTime:      10,
+	}
+	require.NoError(t, db.Create(user).Error)
+
+	err := service.UnbindDevice(app, user, now)
+	require.ErrorIs(t, err, ErrSessionUnbindQuotaExhausted)
+}
+
+func TestSessionServiceUnbindDeviceInsufficientBalance(t *testing.T) {
+	db := setupSessionServiceTestDB(t)
+	service := NewSessionService(db)
+	now := time.Date(2026, 5, 6, 10, 0, 0, 0, time.UTC)
+	app := &models.App{
+		AppID:           "app-unbind-insufficient",
+		BillingMode:     "points",
+		MaxUnbindsDaily: 3,
+		UnbindCost:      5,
+	}
+	user := &models.LicenseUser{
+		UserID:           "user-unbind-insufficient",
+		AppID:            app.AppID,
+		Username:         "unbind_insufficient_user",
+		Status:           models.UserStatusActive,
+		DeviceID:         "device-old",
+		UnbindCountToday: 0,
+		BalancePoints:    3,
+	}
+	require.NoError(t, db.Create(user).Error)
+
+	err := service.UnbindDevice(app, user, now)
+	require.ErrorIs(t, err, ErrSessionInsufficientBalance)
+}
+
+func TestSessionServiceFindDeviceSwitchUser(t *testing.T) {
+	db := setupSessionServiceTestDB(t)
+	service := NewSessionService(db)
+	app := &models.App{AppID: "app-switch-user"}
+	passwordHash, err := bcrypt.GenerateFromPassword([]byte("secret"), bcrypt.DefaultCost)
+	require.NoError(t, err)
+	user := &models.LicenseUser{
+		UserID:       "user-switch-user",
+		AppID:        app.AppID,
+		Username:     "switch_user",
+		PasswordHash: string(passwordHash),
+		Status:       models.UserStatusActive,
+	}
+	require.NoError(t, db.Create(user).Error)
+	usedBy := user.UserID
+	card := &models.Card{
+		AppID:     app.AppID,
+		Code:      "LOGIN-CARD",
+		Type:      "trial",
+		UsageType: models.CardUsageLogin,
+		Status:    models.CardStatusBound,
+		UsedBy:    &usedBy,
+	}
+	require.NoError(t, db.Create(card).Error)
+
+	passwordUser, err := service.FindDeviceSwitchUser(app, user.Username, "secret")
+	require.NoError(t, err)
+	require.Equal(t, user.UserID, passwordUser.UserID)
+
+	cardUser, err := service.FindDeviceSwitchUser(app, card.Code, "")
+	require.NoError(t, err)
+	require.Equal(t, user.UserID, cardUser.UserID)
+}
+
+func TestSessionServiceBuildDeviceSwitchState(t *testing.T) {
+	service := NewSessionService(setupSessionServiceTestDB(t))
+	now := time.Date(2026, 5, 6, 10, 0, 0, 0, time.UTC)
+	app := &models.App{
+		AppID:           "app-switch-state",
+		BindDevice:      true,
+		MaxUnbindsDaily: 3,
+		UnbindCostTime:  60,
+		UnbindCost:      30,
+	}
+
+	unbound, err := service.BuildDeviceSwitchState(app, &models.LicenseUser{DeviceID: ""}, "device-new", "", now)
+	require.NoError(t, err)
+	require.True(t, unbound.CanSwitch)
+	require.Equal(t, "bind", unbound.Method)
+	require.False(t, unbound.IncludeBalances)
+
+	sameDevice, err := service.BuildDeviceSwitchState(app, &models.LicenseUser{DeviceID: "device-new"}, "device-new", "", now)
+	require.NoError(t, err)
+	require.True(t, sameDevice.CanSwitch)
+	require.Equal(t, "none", sameDevice.Method)
+	require.False(t, sameDevice.IncludeBalances)
+
+	freeQuota, err := service.BuildDeviceSwitchState(app, &models.LicenseUser{DeviceID: "device-old", UnbindQuota: 1}, "device-new", "", now)
+	require.NoError(t, err)
+	require.True(t, freeQuota.CanSwitch)
+	require.Equal(t, "free_quota", freeQuota.Method)
+	require.False(t, freeQuota.NeedUnbindCard)
+
+	balance, err := service.BuildDeviceSwitchState(app, &models.LicenseUser{DeviceID: "device-old", BalanceTime: 60, BalancePoints: 30}, "device-new", "", now)
+	require.NoError(t, err)
+	require.True(t, balance.CanSwitch)
+	require.Equal(t, "balance", balance.Method)
+	require.False(t, balance.NeedUnbindCard)
+
+	needCard, err := service.BuildDeviceSwitchState(app, &models.LicenseUser{DeviceID: "device-old"}, "device-new", "", now)
+	require.NoError(t, err)
+	require.False(t, needCard.CanSwitch)
+	require.Equal(t, "unbind_card", needCard.Method)
+	require.True(t, needCard.NeedUnbindCard)
+}
+
+func TestSessionServiceSwitchUserDeviceBindsEmptyDevice(t *testing.T) {
+	db := setupSessionServiceTestDB(t)
+	service := NewSessionService(db)
+	app := &models.App{AppID: "app-switch-bind", BindDevice: true}
+	user := &models.LicenseUser{
+		UserID:   "user-switch-bind",
+		AppID:    app.AppID,
+		Username: "switch_bind_user",
+		Status:   models.UserStatusActive,
+	}
+	require.NoError(t, db.Create(user).Error)
+
+	result, err := service.SwitchUserDevice(app, user, "device-new", "", "127.0.0.1", time.Now())
+	require.NoError(t, err)
+	require.Equal(t, "none", result.Method)
+	require.Equal(t, "device-new", result.DeviceID)
+	require.False(t, result.IncludeBalances)
+
+	var storedUser models.LicenseUser
+	require.NoError(t, db.Where("user_id = ?", user.UserID).First(&storedUser).Error)
+	require.Equal(t, "device-new", storedUser.DeviceID)
+}
+
+func TestSessionServiceSwitchUserDeviceUsesFreeQuotaAndOfflinesSessions(t *testing.T) {
+	db := setupSessionServiceTestDB(t)
+	service := NewSessionService(db)
+	now := time.Date(2026, 5, 6, 10, 0, 0, 0, time.UTC)
+	app := &models.App{AppID: "app-switch-quota", UserID: "owner", BindDevice: true, MaxUnbindsDaily: 3}
+	user := &models.LicenseUser{
+		UserID:      "user-switch-quota",
+		AppID:       app.AppID,
+		Username:    "switch_quota_user",
+		Status:      models.UserStatusActive,
+		DeviceID:    "device-old",
+		UnbindQuota: 1,
+	}
+	session := &models.Session{
+		SessionID:       "session-switch-quota",
+		AppID:           app.AppID,
+		UserID:          user.UserID,
+		SessionToken:    "token-switch-quota",
+		Status:          models.SessionStatusOnline,
+		LastHeartbeatAt: now,
+	}
+	require.NoError(t, db.Create(user).Error)
+	require.NoError(t, db.Create(session).Error)
+
+	result, err := service.SwitchUserDevice(app, user, "device-new", "", "127.0.0.1", now)
+	require.NoError(t, err)
+	require.Equal(t, "free_quota", result.Method)
+	require.Equal(t, 0, result.FreeQuota)
+
+	var storedUser models.LicenseUser
+	require.NoError(t, db.Where("user_id = ?", user.UserID).First(&storedUser).Error)
+	require.Equal(t, "device-new", storedUser.DeviceID)
+	require.Equal(t, 0, storedUser.UnbindQuota)
+	require.Equal(t, 1, storedUser.UnbindCountToday)
+
+	var storedSession models.Session
+	require.NoError(t, db.Where("session_id = ?", session.SessionID).First(&storedSession).Error)
+	require.Equal(t, models.SessionStatusOffline, storedSession.Status)
+
+	var log models.UnbindLog
+	require.NoError(t, db.Where("license_user_id = ?", user.UserID).First(&log).Error)
+	require.Equal(t, "device-old", log.OldDeviceID)
+	require.Equal(t, "device-new", log.NewDeviceID)
+	require.Equal(t, "free_quota", log.Method)
+}
+
+func TestSessionServiceSwitchUserDeviceUsesBalance(t *testing.T) {
+	db := setupSessionServiceTestDB(t)
+	service := NewSessionService(db)
+	now := time.Date(2026, 5, 6, 10, 0, 0, 0, time.UTC)
+	app := &models.App{
+		AppID:           "app-switch-balance",
+		UserID:          "owner",
+		BindDevice:      true,
+		MaxUnbindsDaily: 3,
+		UnbindCostTime:  60,
+		UnbindCost:      30,
+	}
+	user := &models.LicenseUser{
+		UserID:        "user-switch-balance",
+		AppID:         app.AppID,
+		Username:      "switch_balance_user",
+		Status:        models.UserStatusActive,
+		DeviceID:      "device-old",
+		BalanceTime:   90,
+		BalancePoints: 40,
+	}
+	require.NoError(t, db.Create(user).Error)
+
+	result, err := service.SwitchUserDevice(app, user, "device-new", "", "127.0.0.1", now)
+	require.NoError(t, err)
+	require.Equal(t, "balance", result.Method)
+	require.Equal(t, 30, result.BalanceTime)
+	require.Equal(t, 10, result.BalancePoints)
+
+	var storedUser models.LicenseUser
+	require.NoError(t, db.Where("user_id = ?", user.UserID).First(&storedUser).Error)
+	require.Equal(t, 30, storedUser.BalanceTime)
+	require.Equal(t, 10, storedUser.BalancePoints)
+}
+
+func TestSessionServiceSwitchUserDeviceUsesUnbindCard(t *testing.T) {
+	db := setupSessionServiceTestDB(t)
+	service := NewSessionService(db)
+	now := time.Date(2026, 5, 6, 10, 0, 0, 0, time.UTC)
+	app := &models.App{
+		AppID:           "app-switch-card",
+		UserID:          "owner",
+		BindDevice:      true,
+		MaxUnbindsDaily: 3,
+		UnbindCostTime:  60,
+		UnbindCost:      30,
+	}
+	user := &models.LicenseUser{
+		UserID:        "user-switch-card",
+		AppID:         app.AppID,
+		Username:      "switch_card_user",
+		Status:        models.UserStatusActive,
+		DeviceID:      "device-old",
+		BalanceTime:   10,
+		BalancePoints: 10,
+	}
+	card := &models.Card{
+		AppID:     app.AppID,
+		Code:      "UNBIND-CARD",
+		Type:      "unbind",
+		UsageType: models.CardUsageUnbind,
+		Status:    models.CardStatusUnused,
+	}
+	require.NoError(t, db.Create(user).Error)
+	require.NoError(t, db.Create(card).Error)
+
+	result, err := service.SwitchUserDevice(app, user, "device-new", card.Code, "127.0.0.1", now)
+	require.NoError(t, err)
+	require.Equal(t, "unbind_card", result.Method)
+	require.Nil(t, result.FreeQuota)
+	require.Nil(t, result.BalanceTime)
+	require.Nil(t, result.BalancePoints)
+
+	var storedCard models.Card
+	require.NoError(t, db.Where("code = ?", card.Code).First(&storedCard).Error)
+	require.Equal(t, models.CardStatusRecharged, storedCard.Status)
+	require.NotNil(t, storedCard.UsedBy)
+	require.Equal(t, user.UserID, *storedCard.UsedBy)
+}

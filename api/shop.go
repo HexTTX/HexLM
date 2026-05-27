@@ -1,0 +1,606 @@
+package api
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"strconv"
+	"time"
+
+	"hexmlm/database/models"
+	"hexmlm/internal/kit"
+	"hexmlm/internal/middleware"
+	"hexmlm/internal/services"
+	"hexmlm/payment"
+	"hexmlm/payment/alipay"
+	"hexmlm/payment/wxpay"
+
+	"github.com/gin-gonic/gin"
+)
+
+// ========== 公开 API（销售页面使用）==========
+
+// ShopProductResponse 销售页面商品响应
+type ShopProductResponse struct {
+	ProductID     string  `json:"id"`
+	Name          string  `json:"name"`
+	Description   string  `json:"description"`
+	Type          string  `json:"type"`
+	Price         float64 `json:"price"`
+	OriginalPrice float64 `json:"original_price"`
+	TimeValue     int     `json:"time_value"`
+	PointsValue   int     `json:"points_value"`
+	Stock         int     `json:"stock"`
+	Sold          int     `json:"sold"`
+	SortOrder     int     `json:"sort_order"`
+	LimitPerUser  int     `json:"limit_per_user"`
+	HasDiscount   bool    `json:"has_discount"`
+	DiscountRate  float64 `json:"discount_rate"` // 折扣比例 (0-1)
+}
+
+// ShopChannelResponse 销售页面支付渠道响应
+type ShopChannelResponse struct {
+	ID           string `json:"id"`
+	Name         string `json:"name"`
+	Code         string `json:"code"`
+	Icon         string `json:"icon"`
+	FeeRate      string `json:"fee_rate"`
+	MinAmount    string `json:"min_amount"`
+	MaxAmount    string `json:"max_amount"`
+	DailyLimit   string `json:"daily_limit"`
+	HealthStatus string `json:"health_status"`
+	LatencyMs    int    `json:"latency_ms"`
+}
+
+// ShopPromotionResponse 销售页面优惠活动响应
+type ShopPromotionResponse struct {
+	ChannelID     string     `json:"id"`
+	Name          string     `json:"name"`
+	Description   string     `json:"description"`
+	Banner        string     `json:"banner"`
+	Type          string     `json:"type"`
+	DiscountType  string     `json:"discount_type"`
+	DiscountValue float64    `json:"discount_value"`
+	MinPurchase   float64    `json:"min_purchase"`
+	EndAt         *time.Time `json:"end_at"`
+}
+
+// CreateShopOrderRequest 创建销售订单请求
+type CreateShopOrderRequest struct {
+	AppID       string `json:"app_id" binding:"required"`
+	ProductID   string `json:"product_id" binding:"required"`
+	PaymentCode string `json:"payment_code" binding:"required"`
+	Username    string `json:"username"`     // 用户名（可选）
+	PromotionID string `json:"promotion_id"` // 优惠活动ID（可选）
+	ReturnURL   string `json:"return_url"`   // 支付完成后跳转URL
+	ClientIP    string `json:"client_ip"`    // 客户端IP
+}
+
+// CreateShopOrderResponse 创建销售订单响应
+type CreateShopOrderResponse struct {
+	OrderNo     string `json:"order_no"`
+	TotalAmount string `json:"total_amount"`
+	PayURL      string `json:"pay_url"`   // H5支付跳转URL
+	QRCode      string `json:"qr_code"`   // Native支付二维码
+	ExpireAt    string `json:"expire_at"` // 过期时间
+}
+
+// ShopPrecheckResponse 销售页面预检响应
+type ShopPrecheckResponse struct {
+	Exists        bool `json:"exists"`
+	Active        bool `json:"active"`
+	MarketEnabled bool `json:"market_enabled"`
+}
+
+func getShopAccessibleApp(appID string) (*models.App, int, gin.H) {
+	if appID == "" {
+		return nil, http.StatusBadRequest, gin.H{"error": "缺少 app_id 参数"}
+	}
+
+	shopService := serviceProvider().Shop()
+	app, err := shopService.GetApp(appID)
+	if err != nil {
+		return nil, http.StatusNotFound, gin.H{"error": "页面不存在"}
+	}
+
+	if app.Status != "active" {
+		return nil, http.StatusNotFound, gin.H{"error": "页面不存在"}
+	}
+
+	if !app.MarketEnabled {
+		return nil, http.StatusNotFound, gin.H{"error": "页面不存在"}
+	}
+
+	return app, 0, nil
+}
+
+func GetShopPrecheck(c *gin.Context) {
+	appID := c.Query("app_id")
+	app, status, errBody := getShopAccessibleApp(appID)
+	if errBody != nil {
+		c.JSON(status, errBody)
+		return
+	}
+
+	c.JSON(http.StatusOK, ShopPrecheckResponse{
+		Exists:        true,
+		Active:        app.Status == "active",
+		MarketEnabled: app.MarketEnabled,
+	})
+}
+
+// GetShopProducts 获取销售页面商品列表
+func GetShopProducts(c *gin.Context) {
+	appID := c.Query("app_id")
+	app, status, errBody := getShopAccessibleApp(appID)
+	if errBody != nil {
+		c.JSON(status, errBody)
+		return
+	}
+
+	// 获取商品列表（只返回上架商品）
+	shopService := serviceProvider().Shop()
+	products, err := shopService.ListActiveProducts(appID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "获取商品失败"})
+		return
+	}
+
+	// 获取优惠活动
+	now := time.Now()
+	promotions, _ := shopService.ListActivePromotions(appID, now)
+
+	// 构建优惠映射
+	promotionMap := make(map[string]models.Promotion)
+	for _, p := range promotions {
+		if p.ApplyToProducts == "" || p.ApplyToProducts == "all" {
+			// 全局优惠
+			for _, prod := range products {
+				promotionMap[prod.ProductID] = p
+			}
+		} else {
+			// 指定商品
+			var productIDs []string
+			json.Unmarshal([]byte(p.ApplyToProducts), &productIDs)
+			for _, pid := range productIDs {
+				promotionMap[pid] = p
+			}
+		}
+	}
+
+	// 转换响应
+	var response []ShopProductResponse
+	for _, p := range products {
+		item := ShopProductResponse{
+			ProductID:     p.ProductID,
+			Name:          p.Name,
+			Description:   p.Description,
+			Type:          p.Type,
+			Price:         p.Price,
+			OriginalPrice: p.OriginalPrice,
+			TimeValue:     p.TimeValue,
+			PointsValue:   p.PointsValue,
+			Stock:         p.Stock,
+			Sold:          p.Sold,
+			SortOrder:     p.SortOrder,
+			LimitPerUser:  p.LimitPerUser,
+		}
+
+		// 计算折扣
+		if promo, ok := promotionMap[p.ProductID]; ok {
+			item.HasDiscount = true
+			if promo.DiscountType == "percent" {
+				item.DiscountRate = promo.DiscountValue / 100
+				item.Price = p.Price * item.DiscountRate
+			} else if promo.DiscountType == "fixed" {
+				item.Price = p.Price - promo.DiscountValue
+				if item.Price < 0 {
+					item.Price = 0
+				}
+				item.DiscountRate = item.Price / p.Price
+			}
+		}
+
+		response = append(response, item)
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"products": response,
+		"app_name": app.Name,
+		"total":    len(response),
+	})
+}
+
+// GetShopChannels 获取销售页面支付渠道
+func GetShopChannels(c *gin.Context) {
+	appID := c.Query("app_id")
+	app, status, errBody := getShopAccessibleApp(appID)
+	if errBody != nil {
+		c.JSON(status, errBody)
+		return
+	}
+
+	// 获取应用所属管理员的可用支付渠道
+	shopService := serviceProvider().Shop()
+	channels, err := shopService.ListActivePaymentChannels(app.UserID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "获取支付渠道失败"})
+		return
+	}
+
+	// 过滤健康的渠道
+	var response []ShopChannelResponse
+	for _, ch := range channels {
+		// 只返回健康的渠道
+		if ch.HealthStatus != "healthy" && ch.HealthStatus != "" {
+			continue
+		}
+
+		response = append(response, ShopChannelResponse{
+			ID:           ch.ID,
+			Name:         ch.Name,
+			Code:         ch.Code,
+			Icon:         ch.Icon,
+			FeeRate:      fmt.Sprintf("%.2f%%", ch.FeeRate),
+			MinAmount:    formatAmount(ch.MinAmount),
+			MaxAmount:    formatAmount(ch.MaxAmount),
+			DailyLimit:   formatAmount(paymentChannelDailyLimit(ch.Config)),
+			HealthStatus: ch.HealthStatus,
+			LatencyMs:    ch.LatencyMs,
+		})
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"channels": response,
+		"total":    len(response),
+	})
+}
+
+// GetShopPromotions 获取销售页面优惠活动
+func GetShopPromotions(c *gin.Context) {
+	appID := c.Query("app_id")
+	_, status, errBody := getShopAccessibleApp(appID)
+	if errBody != nil {
+		c.JSON(status, errBody)
+		return
+	}
+
+	now := time.Now()
+	shopService := serviceProvider().Shop()
+	promotions, err := shopService.ListActivePromotions(appID, now)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "获取优惠活动失败"})
+		return
+	}
+
+	var response []ShopPromotionResponse
+	for _, p := range promotions {
+		response = append(response, ShopPromotionResponse{
+			ChannelID:     p.ChannelID,
+			Name:          p.Name,
+			Description:   p.Description,
+			Banner:        p.Banner,
+			Type:          p.Type,
+			DiscountType:  p.DiscountType,
+			DiscountValue: p.DiscountValue,
+			MinPurchase:   p.MinPurchase,
+			EndAt:         p.EndAt,
+		})
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"promotions": response,
+		"total":      len(response),
+	})
+}
+
+// CreateShopOrder 创建销售订单
+func CreateShopOrder(c *gin.Context) {
+	var req CreateShopOrderRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "参数错误"})
+		return
+	}
+
+	app, status, errBody := getShopAccessibleApp(req.AppID)
+	if errBody != nil {
+		c.JSON(status, errBody)
+		return
+	}
+
+	// 验证商品
+	shopService := serviceProvider().Shop()
+	product, err := shopService.GetActiveProduct(req.ProductID, req.AppID)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "商品不存在或已下架"})
+		return
+	}
+
+	// 检查库存
+	if product.Stock > 0 && product.Sold >= product.Stock {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "商品已售罄"})
+		return
+	}
+
+	// 计算价格
+	totalAmount := product.Price
+	var discountAmount float64 = 0
+
+	// 应用优惠
+	if req.PromotionID != "" {
+		promo, err := shopService.GetActivePromotion(req.PromotionID, req.AppID)
+		if err == nil {
+			// 验证时间
+			now := time.Now()
+			if promo.StartAt != nil && promo.StartAt.After(now) {
+				c.JSON(http.StatusBadRequest, gin.H{"error": "优惠活动尚未开始"})
+				return
+			}
+			if promo.EndAt != nil && promo.EndAt.Before(now) {
+				c.JSON(http.StatusBadRequest, gin.H{"error": "优惠活动已结束"})
+				return
+			}
+
+			// 计算折扣
+			if promo.DiscountType == "percent" {
+				discountAmount = totalAmount * (promo.DiscountValue / 100)
+			} else if promo.DiscountType == "fixed" {
+				discountAmount = promo.DiscountValue
+			}
+
+			// 检查最低消费
+			if promo.MinPurchase > 0 && totalAmount < promo.MinPurchase {
+				c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("最低消费 %.2f 元", promo.MinPurchase)})
+				return
+			}
+		}
+	}
+
+	finalAmount := totalAmount - discountAmount
+	if finalAmount < 0 {
+		finalAmount = 0
+	}
+
+	// 获取支付渠道
+	channel, err := shopService.GetActivePaymentChannel(req.PaymentCode, app.UserID)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "支付渠道不可用"})
+		return
+	}
+	if err := services.NewPaymentLimitService(services.DefaultPaymentLimitConfig).CheckLimitForChannel(req.Username, channel, finalAmount); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": paymentLimitErrorMessage(err)})
+		return
+	}
+
+	// 创建订单
+	order := models.Order{
+		AppID:          req.AppID,
+		UserID:         "",
+		Username:       req.Username,
+		ProductID:      product.ProductID,
+		ProductName:    product.Name,
+		ProductType:    product.Type,
+		TimeValue:      product.TimeValue,
+		PointsValue:    product.PointsValue,
+		Quantity:       1,
+		UnitPrice:      product.Price,
+		TotalAmount:    finalAmount,
+		DiscountAmount: discountAmount,
+		PaymentMethod:  channel.Code,
+		Status:         models.OrderStatusPending,
+		Source:         "shop",
+		IP:             c.ClientIP(),
+	}
+
+	if err := shopService.CreateOrder(&order); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "创建订单失败"})
+		return
+	}
+
+	// 更新商品销量
+	shopService.IncrementProductSold(product)
+
+	// 构建 notify URL（使用请求的 host）
+	scheme := "http"
+	if c.Request.TLS != nil {
+		scheme = "https"
+	}
+	host := c.Request.Host
+	notifyURLBase := fmt.Sprintf("%s://%s/payment/callback", scheme, host)
+
+	// 发起支付
+	payURL, qrCode, err := initiatePayment(&order, channel, notifyURLBase, req.ReturnURL)
+	if err != nil {
+		kit.SugaredLogger.Errorf("initiate payment failed: %v", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "发起支付失败"})
+		return
+	}
+
+	// 计算过期时间
+	expireAt := time.Now().Add(30 * time.Minute)
+
+	c.JSON(http.StatusOK, CreateShopOrderResponse{
+		OrderNo:     order.OrderNo,
+		TotalAmount: fmt.Sprintf("%.2f", finalAmount),
+		PayURL:      payURL,
+		QRCode:      qrCode,
+		ExpireAt:    expireAt.Format("2006-01-02 15:04:05"),
+	})
+}
+
+// GetShopOrderStatus 查询订单状态
+func GetShopOrderStatus(c *gin.Context) {
+	orderNo := c.Param("order_no")
+	if orderNo == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "缺少订单号"})
+		return
+	}
+
+	shopService := serviceProvider().Shop()
+	order, err := shopService.GetOrderByNo(orderNo)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "订单不存在"})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"order_no":       order.OrderNo,
+		"status":         order.Status,
+		"total_amount":   order.TotalAmount,
+		"payment_method": order.PaymentMethod,
+		"product_name":   order.ProductName,
+		"created_at":     order.CreatedAt.Format("2006-01-02 15:04:05"),
+		"paid_at":        formatTime(order.PaidAt),
+	})
+}
+
+// initiatePayment 发起支付
+func initiatePayment(order *models.Order, channel *models.PaymentChannel, notifyURLBase, returnURL string) (payURL, qrCode string, err error) {
+	switch channel.Code {
+	case "alipay":
+		alipayConfig := &payment.AlipayConfig{}
+		if channel.Config != "" {
+			if err := json.Unmarshal([]byte(channel.Config), alipayConfig); err != nil {
+				return "", "", fmt.Errorf("parse alipay config: %w", err)
+			}
+		}
+		alipayConfig.NotifyURL = notifyURLBase + "/alipay/" + channel.ID
+		if returnURL != "" {
+			alipayConfig.ReturnURL = returnURL
+		}
+
+		req := &payment.CreatePaymentRequest{
+			OrderNo:     order.OrderNo,
+			Amount:      order.TotalAmount,
+			Subject:     order.ProductName,
+			Description: fmt.Sprintf("购买: %s", order.ProductName),
+			PaymentType: payment.PaymentTypeNative,
+			NotifyURL:   alipayConfig.NotifyURL,
+			ReturnURL:   returnURL,
+			ClientIP:    order.IP,
+		}
+
+		provider, err := alipay.New(alipayConfig)
+		if err != nil {
+			return "", "", fmt.Errorf("create provider: %w", err)
+		}
+
+		resp, err := provider.CreatePayment(req)
+		if err != nil {
+			return "", "", fmt.Errorf("create payment: %w", err)
+		}
+
+		return resp.PayURL, resp.QRCode, nil
+
+	case "wxpay", "wechat":
+		wxpayConfig := &payment.WxpayConfig{}
+		if channel.Config != "" {
+			if err := json.Unmarshal([]byte(channel.Config), wxpayConfig); err != nil {
+				return "", "", fmt.Errorf("parse wxpay config: %w", err)
+			}
+		}
+		wxpayConfig.NotifyURL = notifyURLBase + "/wxpay/" + channel.ID
+
+		req := &payment.CreatePaymentRequest{
+			OrderNo:     order.OrderNo,
+			Amount:      order.TotalAmount,
+			Subject:     order.ProductName,
+			Description: fmt.Sprintf("购买: %s", order.ProductName),
+			PaymentType: payment.PaymentTypeNative,
+			NotifyURL:   wxpayConfig.NotifyURL,
+			ReturnURL:   returnURL,
+			ClientIP:    order.IP,
+		}
+
+		provider, err := wxpay.New(wxpayConfig)
+		if err != nil {
+			return "", "", fmt.Errorf("create provider: %w", err)
+		}
+
+		resp, err := provider.CreatePayment(req)
+		if err != nil {
+			return "", "", fmt.Errorf("create payment: %w", err)
+		}
+
+		return resp.PayURL, resp.QRCode, nil
+
+	default:
+		return "", "", fmt.Errorf("unsupported payment channel: %s", channel.Code)
+	}
+}
+
+// formatAmount 格式化金额显示
+func formatAmount(amount float64) string {
+	if amount == 0 {
+		return "不限"
+	}
+	return fmt.Sprintf("%.2f", amount)
+}
+
+func paymentChannelDailyLimit(config string) float64 {
+	if config == "" {
+		return services.DefaultPaymentLimitConfig.ChannelDailyLimit
+	}
+	var data map[string]interface{}
+	if err := json.Unmarshal([]byte(config), &data); err != nil {
+		return services.DefaultPaymentLimitConfig.ChannelDailyLimit
+	}
+	raw, ok := data["channel_daily_limit"]
+	if !ok || raw == nil {
+		return services.DefaultPaymentLimitConfig.ChannelDailyLimit
+	}
+	switch value := raw.(type) {
+	case float64:
+		if value > 0 {
+			return value
+		}
+	case string:
+		if parsed, err := strconv.ParseFloat(value, 64); err == nil && parsed > 0 {
+			return parsed
+		}
+	}
+	return services.DefaultPaymentLimitConfig.ChannelDailyLimit
+}
+
+func paymentLimitErrorMessage(err error) string {
+	switch {
+	case errors.Is(err, services.ErrAmountTooSmall):
+		return "支付金额低于渠道最小限额"
+	case errors.Is(err, services.ErrAmountTooLarge):
+		return "支付金额超过渠道单笔限额"
+	case errors.Is(err, services.ErrDailyLimitExceeded):
+		return "已超过用户每日支付限额"
+	case errors.Is(err, services.ErrChannelLimitExceeded):
+		return "支付渠道已达每日限额"
+	case errors.Is(err, services.ErrPlatformLimitExceeded):
+		return "平台已达每日限额"
+	case errors.Is(err, services.ErrPaymentChannelMissing):
+		return "支付渠道不可用"
+	case errors.Is(err, services.ErrPaymentChannelInvalid):
+		return "支付渠道限额配置无效"
+	default:
+		return "支付限额校验失败"
+	}
+}
+
+// formatTime 格式化时间
+func formatTime(t *time.Time) string {
+	if t == nil {
+		return ""
+	}
+	return t.Format("2006-01-02 15:04:05")
+}
+
+// RegisterShopRoutes 注册销售页面路由（公开访问）
+func RegisterShopRoutes(r *gin.Engine) {
+	shop := r.Group("/api/shop")
+	{
+		shop.GET("/precheck", middleware.GlobalRateLimitMiddleware(100*time.Millisecond, 30), GetShopPrecheck)
+		shop.GET("/products", middleware.GlobalRateLimitMiddleware(100*time.Millisecond, 30), GetShopProducts)
+		shop.GET("/channels", middleware.GlobalRateLimitMiddleware(100*time.Millisecond, 30), GetShopChannels)
+		shop.GET("/promotions", middleware.GlobalRateLimitMiddleware(100*time.Millisecond, 30), GetShopPromotions)
+		shop.POST("/orders", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), CreateShopOrder)
+		shop.GET("/orders/:order_no", middleware.GlobalRateLimitMiddleware(200*time.Millisecond, 20), GetShopOrderStatus)
+	}
+}

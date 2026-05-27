@@ -1,0 +1,215 @@
+package services
+
+import (
+	"time"
+
+	"hexmlm/database/models"
+	"hexmlm/internal/kit"
+
+	"gorm.io/gorm"
+)
+
+// ScriptErrorLogInput 是客户端脚本错误日志创建参数。
+type ScriptErrorLogInput struct {
+	AppID         string
+	UserID        string
+	SessionToken  string
+	DeviceID      string
+	DeviceInfo    string
+	ClientVersion string
+	IP            string
+	UserAgent     string
+	Level         string
+	Module        string
+	ErrorCode     string
+	Message       string
+	Stack         string
+	FileName      string
+	LineNo        int
+	ColumnNo      int
+	ExtraData     string
+}
+
+// ScriptErrorLogFilters 是客户端脚本错误日志列表过滤条件。
+type ScriptErrorLogFilters struct {
+	AppID     string
+	Level     string
+	Module    string
+	Keyword   string
+	StartDate *time.Time
+	EndDate   *time.Time
+}
+
+// ScriptErrorLogListResult 是客户端脚本错误日志列表结果。
+type ScriptErrorLogListResult struct {
+	Total int64
+	Items []models.ScriptErrorLog
+}
+
+// ScriptErrorLogStats 是客户端脚本错误日志统计。
+type ScriptErrorLogStats struct {
+	Total         int64
+	ErrorCount    int64
+	FatalCount    int64
+	WarnCount     int64
+	TodayCount    int64
+	AffectedUsers int64
+}
+
+// ScriptErrorService 管理客户端脚本错误日志 DB 访问。
+type ScriptErrorService struct {
+	db *gorm.DB
+}
+
+// NewScriptErrorService 创建脚本错误日志服务实例。允许注入 DB，便于测试；无参时使用默认 DB。
+func NewScriptErrorService(db ...*gorm.DB) *ScriptErrorService {
+	selectedDB := selectServiceDB(db...)
+	return &ScriptErrorService{db: selectedDB}
+}
+
+// CreateLog 创建脚本错误日志，并尽量根据 session token 补齐会话、设备和终端用户信息。
+func (s *ScriptErrorService) CreateLog(input ScriptErrorLogInput) (*models.ScriptErrorLog, error) {
+	log := models.ScriptErrorLog{
+		AppID:         input.AppID,
+		UserID:        input.UserID,
+		DeviceID:      input.DeviceID,
+		DeviceInfo:    input.DeviceInfo,
+		ClientVersion: input.ClientVersion,
+		IP:            input.IP,
+		UserAgent:     input.UserAgent,
+		Level:         input.Level,
+		Module:        input.Module,
+		ErrorCode:     input.ErrorCode,
+		Message:       input.Message,
+		Stack:         input.Stack,
+		FileName:      input.FileName,
+		LineNo:        input.LineNo,
+		ColumnNo:      input.ColumnNo,
+		ExtraData:     input.ExtraData,
+	}
+
+	if input.SessionToken != "" {
+		s.applySessionContext(&log, input.AppID, input.SessionToken)
+	}
+
+	if err := s.db.Create(&log).Error; err != nil {
+		return nil, err
+	}
+	return &log, nil
+}
+
+// ListLogs 获取脚本错误日志列表。
+func (s *ScriptErrorService) ListLogs(userID string, filters ScriptErrorLogFilters, page, pageSize int) (*ScriptErrorLogListResult, error) {
+	query := s.applyFilters(s.baseQuery(userID), filters)
+
+	var total int64
+	if err := query.Count(&total).Error; err != nil {
+		return nil, err
+	}
+
+	var items []models.ScriptErrorLog
+	if err := query.Order("created_at DESC").
+		Offset((page - 1) * pageSize).
+		Limit(pageSize).
+		Find(&items).Error; err != nil {
+		return nil, err
+	}
+
+	return &ScriptErrorLogListResult{Total: total, Items: items}, nil
+}
+
+// GetStats 获取脚本错误日志统计。
+func (s *ScriptErrorService) GetStats(userID string, appID string, now time.Time) (ScriptErrorLogStats, error) {
+	if now.IsZero() {
+		now = time.Now()
+	}
+
+	var stats ScriptErrorLogStats
+	if err := s.statsScopeQuery(userID, appID).Count(&stats.Total).Error; err != nil {
+		return stats, err
+	}
+	if err := s.statsScopeQuery(userID, appID).Where("level = ?", "error").Count(&stats.ErrorCount).Error; err != nil {
+		return stats, err
+	}
+	if err := s.statsScopeQuery(userID, appID).Where("level = ?", "fatal").Count(&stats.FatalCount).Error; err != nil {
+		return stats, err
+	}
+	if err := s.statsScopeQuery(userID, appID).Where("level = ?", "warn").Count(&stats.WarnCount).Error; err != nil {
+		return stats, err
+	}
+
+	today := now.Truncate(24 * time.Hour)
+	if err := s.statsScopeQuery(userID, appID).Where("created_at >= ?", today).Count(&stats.TodayCount).Error; err != nil {
+		return stats, err
+	}
+	if err := s.statsScopeQuery(userID, appID).
+		Where("license_user_id != ''").
+		Distinct("license_user_id").
+		Count(&stats.AffectedUsers).Error; err != nil {
+		return stats, err
+	}
+
+	return stats, nil
+}
+
+func (s *ScriptErrorService) applySessionContext(log *models.ScriptErrorLog, appID, sessionToken string) {
+	var session models.Session
+	if err := s.db.Where("app_id = ? AND session_token = ?", appID, sessionToken).First(&session).Error; err != nil {
+		return
+	}
+
+	log.SessionID = session.SessionID
+	if log.DeviceID == "" {
+		log.DeviceID = session.DeviceID
+	}
+	if log.DeviceInfo == "" {
+		log.DeviceInfo = session.DeviceInfo
+	}
+
+	var user models.LicenseUser
+	if err := s.db.Where("app_id = ? AND user_id = ?", appID, session.UserID).First(&user).Error; err != nil {
+		return
+	}
+	log.LicenseUserID = user.UserID
+	log.Username = user.Username
+}
+
+func (s *ScriptErrorService) baseQuery(userID string) *gorm.DB {
+	return s.db.Model(&models.ScriptErrorLog{}).Where("user_id = ?", userID)
+}
+
+func (s *ScriptErrorService) applyFilters(query *gorm.DB, filters ScriptErrorLogFilters) *gorm.DB {
+	query = applyScriptErrorScopeFilters(query, filters.AppID, filters.Level, filters.Module)
+
+	if filters.Keyword != "" {
+		keyword := kit.SanitizeSearchKeyword(filters.Keyword)
+		if keyword != "" {
+			query = query.Where("message LIKE ? OR file_name LIKE ? OR username LIKE ? OR device_id LIKE ?",
+				"%"+keyword+"%", "%"+keyword+"%", "%"+keyword+"%", "%"+keyword+"%")
+		}
+	}
+	if filters.StartDate != nil {
+		query = query.Where("created_at >= ?", *filters.StartDate)
+	}
+	if filters.EndDate != nil {
+		query = query.Where("created_at <= ?", *filters.EndDate)
+	}
+	return query
+}
+
+func (s *ScriptErrorService) statsScopeQuery(userID string, appID string) *gorm.DB {
+	return applyScriptErrorScopeFilters(s.baseQuery(userID), appID, "", "")
+}
+
+func applyScriptErrorScopeFilters(query *gorm.DB, appID, level, module string) *gorm.DB {
+	if appID != "" {
+		query = query.Where("app_id = ?", appID)
+	}
+	if level != "" && level != "all" {
+		query = query.Where("level = ?", level)
+	}
+	if module != "" && module != "all" {
+		query = query.Where("module = ?", module)
+	}
+	return query
+}

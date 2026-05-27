@@ -1,0 +1,160 @@
+package services
+
+import (
+	"fmt"
+	"testing"
+	"time"
+
+	"hexmlm/database/core"
+	"hexmlm/database/models"
+	"hexmlm/internal/kit"
+
+	"github.com/glebarez/sqlite"
+	"go.uber.org/zap"
+	"golang.org/x/crypto/bcrypt"
+	"gorm.io/gorm"
+)
+
+func setupHotPathBenchDB(b *testing.B, modelsToMigrate ...interface{}) *gorm.DB {
+	b.Helper()
+
+	oldDB := core.DB
+	oldCache := core.Cache
+	oldLogger := kit.Logger
+	b.Cleanup(func() {
+		core.DB = oldDB
+		core.Cache = oldCache
+		kit.Logger = oldLogger
+	})
+
+	db, err := gorm.Open(sqlite.Open(fmt.Sprintf("file:%s?mode=memory&cache=shared", b.Name())), &gorm.Config{})
+	if err != nil {
+		b.Fatal(err)
+	}
+	if err := db.AutoMigrate(modelsToMigrate...); err != nil {
+		b.Fatal(err)
+	}
+	core.DB = db
+	core.Cache = nil
+	kit.Logger = zap.NewNop()
+	return db
+}
+
+func BenchmarkSessionServiceProcessHeartbeatSQLite(b *testing.B) {
+	db := setupHotPathBenchDB(b, &models.App{}, &models.LicenseUser{}, &models.Session{})
+	service := NewSessionService(db)
+	app := &models.App{AppID: "bench-heartbeat-app", Name: "Bench", BillingMode: "time", HeartbeatInterval: 60}
+	user := &models.LicenseUser{
+		UserID:      "bench-heartbeat-user",
+		AppID:       app.AppID,
+		Username:    "bench-heartbeat-user",
+		Status:      models.UserStatusActive,
+		BalanceTime: b.N + 600,
+	}
+	session := &models.Session{
+		SessionID:       "bench-heartbeat-session",
+		SessionToken:    "bench-heartbeat-token",
+		AppID:           app.AppID,
+		UserID:          user.UserID,
+		Status:          models.SessionStatusOnline,
+		LastHeartbeatAt: time.Now().Add(-time.Minute),
+	}
+	if err := db.Create(app).Error; err != nil {
+		b.Fatal(err)
+	}
+	if err := db.Create(user).Error; err != nil {
+		b.Fatal(err)
+	}
+	if err := db.Create(session).Error; err != nil {
+		b.Fatal(err)
+	}
+
+	now := time.Now()
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		heartbeatAt := now.Add(time.Duration(i) * time.Minute)
+		session.LastHeartbeatAt = heartbeatAt.Add(-time.Minute)
+		result, err := service.ProcessHeartbeat(app, session, user, "127.0.0.1", heartbeatAt)
+		if err != nil {
+			b.Fatal(err)
+		}
+		if result.DeductedTime != 1 {
+			b.Fatalf("expected deducted time 1, got %d", result.DeductedTime)
+		}
+	}
+}
+
+func BenchmarkSessionServiceBuildSessionAuthContextSQLite(b *testing.B) {
+	db := setupHotPathBenchDB(b, &models.App{}, &models.LicenseUser{}, &models.Session{})
+	service := NewSessionService(db)
+	app := &models.App{AppID: "bench-auth-app", Name: "Bench", HeartbeatInterval: 60}
+	user := &models.LicenseUser{UserID: "bench-auth-user", AppID: app.AppID, Username: "bench-auth-user", Status: models.UserStatusActive}
+	session := &models.Session{
+		SessionID:       "bench-auth-session",
+		SessionToken:    "bench-auth-token",
+		AppID:           app.AppID,
+		UserID:          user.UserID,
+		Status:          models.SessionStatusOnline,
+		LastHeartbeatAt: time.Now(),
+	}
+	if err := db.Create(app).Error; err != nil {
+		b.Fatal(err)
+	}
+	if err := db.Create(user).Error; err != nil {
+		b.Fatal(err)
+	}
+	if err := db.Create(session).Error; err != nil {
+		b.Fatal(err)
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		context, err := service.BuildSessionAuthContext(session.SessionToken)
+		if err != nil {
+			b.Fatal(err)
+		}
+		if context.Failure != "" {
+			b.Fatalf("unexpected session auth failure: %s", context.Failure)
+		}
+	}
+}
+
+func BenchmarkClientAuthServiceCheckAccountLoginSQLite(b *testing.B) {
+	db := setupHotPathBenchDB(b, &models.LicenseUser{})
+	service := NewClientAuthService(db)
+	app := &models.App{AppID: "bench-login-app", BillingMode: "time", ResetFailMaxAttempts: 5, ResetFailLockMinutes: 15}
+	passwordHash, err := bcrypt.GenerateFromPassword([]byte("BenchPass123"), bcrypt.MinCost)
+	if err != nil {
+		b.Fatal(err)
+	}
+	user := &models.LicenseUser{
+		UserID:       "bench-login-user",
+		AppID:        app.AppID,
+		Username:     "bench-login-user",
+		PasswordHash: string(passwordHash),
+		Status:       models.UserStatusActive,
+		BalanceTime:  3600,
+	}
+	if err := db.Create(user).Error; err != nil {
+		b.Fatal(err)
+	}
+
+	now := time.Now()
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		result, err := service.CheckAccountLogin(AccountLoginCheckInput{
+			App:      app,
+			Username: user.Username,
+			Password: "BenchPass123",
+			Now:      now,
+		})
+		if err != nil {
+			b.Fatal(err)
+		}
+		if result.Failure != AccountLoginCheckFailureNone {
+			b.Fatalf("unexpected account login failure: %s", result.Failure)
+		}
+	}
+}

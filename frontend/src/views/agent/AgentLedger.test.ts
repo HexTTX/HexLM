@@ -1,0 +1,259 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import { ref } from 'vue'
+import AgentLedger from './AgentLedger.vue'
+import api from '@/lib/axios'
+import { useAppStore } from '@/stores/app'
+
+const toast = {
+  success: vi.fn(),
+  error: vi.fn(),
+}
+
+const moduleDisabled = ref(false)
+const moduleLoading = ref(false)
+const checkModuleStatus = vi.fn()
+const goToAppConfig = vi.fn()
+
+vi.mock('@/lib/axios', () => ({
+  default: {
+    get: vi.fn(),
+  },
+}))
+
+vi.mock('@/composables/useToast', () => ({
+  useToast: () => toast,
+}))
+
+vi.mock('@/composables/useModuleGate', () => ({
+  useModuleGate: () => ({
+    moduleDisabled,
+    moduleLoading,
+    checkModuleStatus,
+    goToAppConfig,
+  }),
+}))
+
+vi.mock('@vueuse/core', async importOriginal => {
+  const actual = await importOriginal<typeof import('@vueuse/core')>()
+  return {
+    ...actual,
+    useDebounceFn: (fn: () => void) => fn
+  }
+})
+
+vi.mock('@/components/ui/dialog', () => ({
+  Dialog: { props: ['open'], template: '<div v-if="open"><slot /></div>' },
+  DialogContent: { template: '<div><slot /></div>' },
+  DialogHeader: { template: '<div><slot /></div>' },
+  DialogTitle: { template: '<div><slot /></div>' },
+}))
+
+const mockedApiGet = vi.mocked(api.get)
+
+const records = [
+  {
+    log_id: 'ledger-1',
+    created_at: '2026-05-18T10:00:00Z',
+    app_id: '',
+    license_user_id: 'agent-1',
+    username: 'Alpha Agent',
+    type: 'recharge',
+    money_change: 100,
+    before_money: 20,
+    after_money: 120,
+    related_type: '',
+    related_id: '',
+    remark: '后台充值',
+  },
+  {
+    log_id: 'ledger-2',
+    created_at: '2026-05-18T09:00:00Z',
+    app_id: 'app-1',
+    license_user_id: 'agent-1',
+    username: 'Alpha Agent',
+    type: 'consume',
+    money_change: -35,
+    before_money: 120,
+    after_money: 85,
+    related_type: 'agent_supply_order',
+    related_id: 'SUP-001',
+    remark: '代理自助创建供货订单',
+  },
+]
+
+function setupApp(currentAppId: string | null = 'app-1') {
+  const appStore = useAppStore()
+  appStore.apps = [
+    { app_id: 'app-1', name: 'Main App', status: 'active' },
+  ]
+  appStore.setCurrentApp(currentAppId)
+}
+
+function mockLedgerResponses(items = records) {
+  mockedApiGet.mockImplementation((url: string) => {
+    if (url === '/agents/ledger') {
+      return Promise.resolve({ data: { total: items.length, items: items.map(item => ({ ...item })) } })
+    }
+    return Promise.resolve({ data: {} })
+  })
+}
+
+async function mountAgentLedger() {
+  const wrapper = mount(AgentLedger, {
+    attachTo: document.body,
+  })
+  await flushPromises()
+  await flushPromises()
+  return wrapper
+}
+
+function searchInput(wrapper: ReturnType<typeof mount>) {
+  return wrapper.get<HTMLInputElement>('#agent-ledger-search')
+}
+
+function buttonByText(wrapper: ReturnType<typeof mount>, text: string) {
+  const button = wrapper.findAll('button').find(item => item.text().includes(text))
+  if (!button) throw new Error(`Button not found: ${text}`)
+  return button
+}
+
+function teleportedButtonByText(text: string) {
+  const button = Array.from(document.body.querySelectorAll('button')).find(item => item.textContent?.includes(text))
+  if (!button) throw new Error(`Teleported button not found: ${text}`)
+  return button
+}
+
+describe('AgentLedger', () => {
+  let createObjectURL: ReturnType<typeof vi.fn>
+  let revokeObjectURL: ReturnType<typeof vi.fn>
+  let clickSpy: ReturnType<typeof vi.fn>
+
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-05-18T10:00:00Z'))
+    setActivePinia(createPinia())
+    moduleDisabled.value = false
+    moduleLoading.value = false
+    checkModuleStatus.mockResolvedValue(undefined)
+    document.body.innerHTML = '<div id="page-header-actions"></div>'
+    vi.clearAllMocks()
+    mockLedgerResponses()
+    setupApp()
+    createObjectURL = vi.fn(() => 'blob:agent-ledger')
+    revokeObjectURL = vi.fn()
+    clickSpy = vi.fn()
+    Object.defineProperty(URL, 'createObjectURL', { value: createObjectURL, writable: true })
+    Object.defineProperty(URL, 'revokeObjectURL', { value: revokeObjectURL, writable: true })
+    vi.spyOn(document, 'createElement').mockImplementation((tagName: string) => {
+      const element = document.createElementNS('http://www.w3.org/1999/xhtml', tagName) as HTMLElement
+      if (tagName === 'a') {
+        Object.defineProperty(element, 'click', { value: clickSpy })
+      }
+      return element
+    })
+  })
+
+  afterEach(() => {
+    vi.runOnlyPendingTimers()
+    vi.useRealTimers()
+    document.body.innerHTML = ''
+    vi.restoreAllMocks()
+  })
+
+  it('loads current app agent money ledger', async () => {
+    const wrapper = await mountAgentLedger()
+
+    expect(mockedApiGet).toHaveBeenCalledWith('/agents/ledger', { params: { app_id: 'app-1' } })
+    expect(wrapper.text()).toContain('Alpha Agent')
+    expect(wrapper.text()).toContain('+100.00')
+    expect(wrapper.text()).toContain('-35.00')
+    expect(wrapper.text()).toContain('供货单 SUP-001')
+    expect(wrapper.text()).toContain('后台充值')
+  })
+
+  it('filters ledger by keyword and type within current app', async () => {
+    const wrapper = await mountAgentLedger()
+    mockedApiGet.mockClear()
+
+    await searchInput(wrapper).setValue('SUP-001')
+    await flushPromises()
+
+    expect(mockedApiGet).toHaveBeenLastCalledWith('/agents/ledger', {
+      params: {
+        app_id: 'app-1',
+        keyword: 'SUP-001',
+      },
+    })
+
+    await buttonByText(wrapper, '扣款').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiGet).toHaveBeenLastCalledWith('/agents/ledger', {
+      params: {
+        app_id: 'app-1',
+        type: 'consume',
+        keyword: 'SUP-001',
+      },
+    })
+  })
+
+  it('refreshes and exports ledger records', async () => {
+    await mountAgentLedger()
+    mockedApiGet.mockClear()
+
+    teleportedButtonByText('刷新').click()
+    await flushPromises()
+
+    expect(mockedApiGet).toHaveBeenCalledWith('/agents/ledger', { params: { app_id: 'app-1' } })
+    expect(toast.success).toHaveBeenCalledWith('代理流水已刷新')
+
+    mockedApiGet.mockClear()
+    teleportedButtonByText('导出').click()
+    await flushPromises()
+
+    expect(mockedApiGet).toHaveBeenCalledWith('/agents/ledger', {
+      params: {
+        app_id: 'app-1',
+        page_size: 10000,
+      },
+    })
+    expect(createObjectURL).toHaveBeenCalledWith(expect.any(Blob))
+    expect(clickSpy).toHaveBeenCalled()
+    expect(revokeObjectURL).toHaveBeenCalledWith('blob:agent-ledger')
+    expect(toast.success).toHaveBeenCalledWith('已导出 2 条代理流水')
+  })
+
+  it('shows initial and stale load errors', async () => {
+    mockedApiGet.mockImplementation((url: string) => {
+      if (url === '/agents/ledger') {
+        return Promise.reject({ response: { data: { message: '代理流水失败' } } })
+      }
+      return Promise.resolve({ data: {} })
+    })
+    const wrapper = await mountAgentLedger()
+
+    expect(wrapper.text()).toContain('代理流水暂时不可用')
+    expect(wrapper.text()).toContain('代理流水失败')
+    expect(toast.error).toHaveBeenCalledWith('代理流水失败')
+    wrapper.unmount()
+    document.body.innerHTML = '<div id="page-header-actions"></div>'
+
+    mockLedgerResponses()
+    const cachedWrapper = await mountAgentLedger()
+    mockedApiGet.mockImplementation((url: string) => {
+      if (url === '/agents/ledger') {
+        return Promise.reject({ response: { data: { message: '刷新失败' } } })
+      }
+      return Promise.resolve({ data: {} })
+    })
+
+    teleportedButtonByText('刷新').click()
+    await flushPromises()
+
+    expect(cachedWrapper.text()).toContain('当前显示的是上次成功加载的代理流水')
+    expect(cachedWrapper.text()).toContain('刷新失败')
+    expect(cachedWrapper.text()).toContain('Alpha Agent')
+  })
+})

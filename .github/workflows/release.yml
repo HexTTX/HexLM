@@ -1,0 +1,125 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release version, for example v3.4.4'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Build Release Assets
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      RELEASE_VERSION: ${{ inputs.version || github.ref_name }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+
+      - name: Build frontend
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+
+      - name: Build release assets
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          if [[ ! "$RELEASE_VERSION" =~ ^v[0-9]+(\.[0-9]+){2}(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "RELEASE_VERSION must look like v3.4.4"
+            exit 1
+          fi
+
+          version="${RELEASE_VERSION#v}"
+          build_date="$(date -u +%Y-%m-%d)"
+          build_number="$(date -u +%Y%m%d).001"
+          ldflags="-s -w -X hexmlm/api.Version=${version} -X hexmlm/api.BuildDate=${build_date} -X hexmlm/api.BuildNumber=${build_number}"
+          ip2region_url="https://raw.githubusercontent.com/lionsoul2014/ip2region/82a73fa60d8c/data/ip2region_v4.xdb"
+          ip2region_sha256="cabf0493883e94015da95ce9ef22b514d9494eb47f66b22942c7710c5d6720be"
+
+          rm -rf dist build
+          mkdir -p dist build
+          mkdir -p assets
+          curl -fsSL "$ip2region_url" -o assets/ip2region.xdb
+          echo "${ip2region_sha256}  assets/ip2region.xdb" | sha256sum -c -
+
+          build_target() {
+            local goos="$1"
+            local goarch="$2"
+            local archive_base="hexmlm_${version}_${goos}_${goarch}"
+            local workdir="build/${goos}_${goarch}"
+            local binary_name="hexmlm"
+
+            rm -rf "$workdir"
+            mkdir -p "$workdir"
+
+            if [[ "$goos" == "windows" ]]; then
+              binary_name="hexmlm.exe"
+            fi
+
+            CGO_ENABLED=0 GOOS="$goos" GOARCH="$goarch" go build -trimpath -ldflags="$ldflags" -o "$workdir/$binary_name" .
+
+            cp deploy/config/config.example.yaml "$workdir/config.example.yaml"
+            cp -R assets "$workdir/assets"
+            if [[ -f README.md ]]; then
+              cp README.md "$workdir/README.md"
+            fi
+
+            if [[ "$goos" == "windows" ]]; then
+              (
+                cd "$workdir"
+                zip -r "../../dist/${archive_base}.zip" .
+              )
+            else
+              tar -C "$workdir" -czf "dist/${archive_base}.tar.gz" .
+            fi
+          }
+
+          build_target linux amd64
+          build_target linux arm64
+          build_target darwin amd64
+          build_target darwin arm64
+          build_target windows amd64
+
+          (
+            cd dist
+            sha256sum * > SHA256SUMS.txt
+          )
+
+      - name: Create release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.RELEASE_VERSION }}
+          generate_release_notes: true
+          files: |
+            dist/*.tar.gz
+            dist/*.zip
+            dist/SHA256SUMS.txt

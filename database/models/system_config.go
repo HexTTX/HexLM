@@ -1,0 +1,65 @@
+package models
+
+import (
+	"time"
+)
+
+// SystemConfig 系统配置
+type SystemConfig struct {
+	ID        string    `gorm:"primaryKey;type:varchar(36)" json:"id"`
+	Key       string    `gorm:"uniqueIndex;size:64;not null" json:"key"`
+	Value     string    `gorm:"type:text" json:"value"`
+	Category  string    `gorm:"size:32;index" json:"category"`  // email, sms, general
+	Encrypted bool      `gorm:"default:false" json:"encrypted"` // 是否加密存储
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// TableName 指定表名
+func (SystemConfig) TableName() string {
+	return "system_configs"
+}
+
+// 配置键常量 - 邮箱
+const (
+	ConfigEmailSMTPHost = "email_smtp_host"
+	ConfigEmailSMTPPort = "email_smtp_port"
+	ConfigEmailUsername = "email_username"
+	ConfigEmailPassword = "email_password"
+	ConfigEmailFromName = "email_from_name"
+	ConfigEmailEnabled  = "email_enabled"
+)
+
+// 配置键常量 - 短信
+const (
+	ConfigSMSProvider    = "sms_provider" // aliyun, tencent, juhe
+	ConfigSMSAccessKey   = "sms_access_key"
+	ConfigSMSSecretKey   = "sms_secret_key"
+	ConfigSMSSignName    = "sms_sign_name"
+	ConfigSMSTemplateID  = "sms_template_id"
+	ConfigSMSAppID       = "sms_app_id"
+	ConfigSMSRegion      = "sms_region"
+	ConfigSMSEndpoint    = "sms_endpoint"
+	ConfigSMSTemplateVar = "sms_template_var"
+	ConfigSMSEnabled     = "sms_enabled"
+)
+
+// 配置键常量 - 安全中心
+const (
+	ConfigChallengeScenes                     = "challenge_scenes"
+	ConfigLoginCaptchaEnabled                 = "login_captcha_enabled"
+	ConfigLoginCaptchaComplexity              = "login_captcha_complexity"
+	ConfigLoginCaptchaLockEnabled             = "login_captcha_lock_enabled"
+	ConfigLoginCaptchaLockUserIPWindowSeconds = "login_captcha_lock_userip_window_seconds"
+	ConfigLoginCaptchaLockUserIPMaxFails      = "login_captcha_lock_userip_max_fails"
+	ConfigLoginCaptchaLockUserIPLockSeconds   = "login_captcha_lock_userip_lock_seconds"
+	ConfigLoginCaptchaLockIPWindowSeconds     = "login_captcha_lock_ip_window_seconds"
+	ConfigLoginCaptchaLockIPMaxFails          = "login_captcha_lock_ip_max_fails"
+	ConfigLoginCaptchaLockIPLockSeconds       = "login_captcha_lock_ip_lock_seconds"
+)
+
+// SMS 服务商
+const (
+	SMSProviderAliyun  = "aliyun"
+	SMSProviderTencent = "tencent"
+	SMSProviderJuhe    = "juhe"
+)

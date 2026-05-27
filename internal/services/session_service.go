@@ -1,0 +1,1078 @@
+package services
+
+import (
+	"errors"
+	"fmt"
+	"time"
+
+	"hexmlm/database/core"
+	"hexmlm/database/models"
+	"hexmlm/internal/kit"
+
+	"github.com/gin-gonic/gin"
+	"go.uber.org/zap"
+	"golang.org/x/crypto/bcrypt"
+	"gorm.io/gorm"
+)
+
+var (
+	ErrSessionInsufficientBalance  = errors.New("insufficient balance")
+	ErrSessionUnbindQuotaExhausted = errors.New("unbind quota exhausted")
+)
+
+type SessionAuthFailure string
+
+const (
+	SessionAuthFailureInvalidSession SessionAuthFailure = "invalid_session"
+	SessionAuthFailureExpiredSession SessionAuthFailure = "expired_session"
+	SessionAuthFailureMissingApp     SessionAuthFailure = "missing_app"
+	SessionAuthFailureTimeout        SessionAuthFailure = "timeout"
+	SessionAuthFailureMissingUser    SessionAuthFailure = "missing_user"
+	SessionAuthFailureBannedUser     SessionAuthFailure = "banned_user"
+)
+
+// SessionService 会话服务
+type SessionService struct {
+	db *gorm.DB
+}
+
+// NewSessionService 创建会话服务实例。允许注入 DB，便于测试和后续迁移；无参时使用默认 DB。
+func NewSessionService(db ...*gorm.DB) *SessionService {
+	selectedDB := selectServiceDB(db...)
+	return &SessionService{db: selectedDB}
+}
+
+// CreateSessionResult 创建会话结果
+type CreateSessionResult struct {
+	Session *models.Session
+	Error   error
+}
+
+// HeartbeatResult 心跳处理结果
+type HeartbeatResult struct {
+	ServerTime    int64
+	BalanceTime   int
+	BalancePoints int
+	DeductedTime  int
+	NextHeartbeat int
+}
+
+// DeductPointsResult 扣点结果
+type DeductPointsResult struct {
+	Deducted      int
+	BalancePoints int
+}
+
+// DeviceSwitchState 设备换绑检查结果。
+type DeviceSwitchState struct {
+	CanSwitch       bool
+	Method          string
+	Message         string
+	NeedUnbindCard  bool
+	DailyLimited    bool
+	FreeQuota       int
+	CostTime        int
+	CostPoints      int
+	BalanceTime     int
+	BalancePoints   int
+	IncludeBalances bool
+}
+
+// DeviceSwitchResult 设备换绑结果。
+type DeviceSwitchResult struct {
+	Method          string
+	DeviceID        string
+	FreeQuota       any
+	BalanceTime     any
+	BalancePoints   any
+	IncludeBalances bool
+}
+
+// AdminSessionFilters 管理后台会话列表筛选条件。
+type AdminSessionFilters struct {
+	AppID   string
+	Status  string
+	Keyword string
+}
+
+// AdminSessionWithUser 管理后台会话列表项。
+type AdminSessionWithUser struct {
+	models.Session
+	Username string `json:"username"`
+}
+
+// AdminSessionListResult 管理后台会话列表查询结果。
+type AdminSessionListResult struct {
+	Total int64
+	Items []AdminSessionWithUser
+}
+
+// AdminSessionStats 管理后台会话统计。
+type AdminSessionStats struct {
+	Total     int64
+	Online    int64
+	Offline   int64
+	PeakToday int64
+}
+
+const adminSessionOnlineWindow = 120 * time.Second
+
+// CleanAdminOfflineSessionsResult 管理后台离线会话清理结果。
+type CleanAdminOfflineSessionsResult struct {
+	Deleted int64
+	HasApps bool
+}
+
+type SessionAuthContext struct {
+	App     *models.App
+	Session *models.Session
+	User    *models.LicenseUser
+	Failure SessionAuthFailure
+}
+
+// BuildSessionAuthContext 构建客户端会话认证上下文。
+func (s *SessionService) BuildSessionAuthContext(token string) (*SessionAuthContext, error) {
+	session, err := core.GetSessionByToken(token)
+	if err != nil {
+		return &SessionAuthContext{Failure: SessionAuthFailureInvalidSession}, nil
+	}
+
+	if session.Status != models.SessionStatusOnline {
+		return &SessionAuthContext{Session: session, Failure: SessionAuthFailureExpiredSession}, nil
+	}
+
+	app, err := core.GetAppConfig(session.AppID)
+	if err != nil {
+		return &SessionAuthContext{Session: session, Failure: SessionAuthFailureMissingApp}, nil
+	}
+
+	if !session.IsOnline(app.HeartbeatInterval) {
+		if err := s.db.Model(session).Update("status", models.SessionStatusOffline).Error; err != nil {
+			return nil, err
+		}
+		session.Status = models.SessionStatusOffline
+		core.DeleteSessionCache(token)
+		return &SessionAuthContext{App: app, Session: session, Failure: SessionAuthFailureTimeout}, nil
+	}
+
+	var user models.LicenseUser
+	if err := s.db.Where("user_id = ?", session.UserID).First(&user).Error; err != nil {
+		return &SessionAuthContext{App: app, Session: session, Failure: SessionAuthFailureMissingUser}, nil
+	}
+
+	if user.Status == models.UserStatusBanned {
+		return &SessionAuthContext{App: app, Session: session, User: &user, Failure: SessionAuthFailureBannedUser}, nil
+	}
+
+	return &SessionAuthContext{App: app, Session: session, User: &user}, nil
+}
+
+// CreateSession 创建会话
+func (s *SessionService) CreateSession(user *models.LicenseUser, app *models.App, c *gin.Context, deviceID, deviceInfo string) (*models.Session, error) {
+	// 并发会话控制
+	s.controlConcurrentSessions(user, app, deviceID)
+
+	// 创建新会话
+	session := &models.Session{
+		SessionID:       kit.GenerateSessionID(),
+		SessionToken:    s.generateSessionToken(),
+		UserID:          user.UserID,
+		AppID:           user.AppID,
+		Status:          models.SessionStatusOnline,
+		LastHeartbeatAt: time.Now(),
+		DeviceID:        deviceID,
+		DeviceInfo:      deviceInfo,
+		IP:              c.ClientIP(),
+		UserAgent:       c.Request.UserAgent(),
+	}
+
+	if err := s.db.Create(session).Error; err != nil {
+		kit.Logger.Error("创建会话失败",
+			zap.String("user_id", user.UserID),
+			zap.String("app_id", app.AppID),
+			zap.Error(err))
+		return nil, err
+	}
+
+	return session, nil
+}
+
+// controlConcurrentSessions 控制并发会话
+func (s *SessionService) controlConcurrentSessions(user *models.LicenseUser, app *models.App, deviceID string) {
+	// 1. 如果不允许多开，踢掉该设备的旧会话
+	if !app.AllowMultiInstance && deviceID != "" {
+		s.db.Model(&models.Session{}).
+			Where("app_id = ? AND user_id = ? AND device_id = ? AND status = ?",
+				app.AppID, user.UserID, deviceID, models.SessionStatusOnline).
+			Update("status", models.SessionStatusOffline)
+	}
+
+	// 2. 检查并限制实例数（允许多开时）
+	if app.AllowMultiInstance && app.MaxInstances > 0 {
+		var currentOnlineCount int64
+		s.db.Model(&models.Session{}).
+			Where("app_id = ? AND user_id = ? AND status = ?", app.AppID, user.UserID, models.SessionStatusOnline).
+			Count(&currentOnlineCount)
+
+		sessionsToKick := int(currentOnlineCount) - (app.MaxInstances - 1)
+		if sessionsToKick > 0 {
+			s.kickOldestSessions(app.AppID, user.UserID, sessionsToKick)
+		}
+	}
+
+	// 3. 检查并限制设备数（允许多机时）
+	if app.AllowMultiDevice && app.MaxDevices > 0 && deviceID != "" {
+		var currentDeviceCount int64
+		s.db.Model(&models.Session{}).
+			Where("app_id = ? AND user_id = ? AND status = ? AND device_id != ?",
+				app.AppID, user.UserID, models.SessionStatusOnline, deviceID).
+			Distinct("device_id").
+			Count(&currentDeviceCount)
+
+		if int(currentDeviceCount) >= app.MaxDevices {
+			s.kickOldestDevice(app.AppID, user.UserID, deviceID)
+		}
+	}
+
+	// 4. 都不允许多开/多机时，踢掉所有其他会话（单点登录）
+	if !app.AllowMultiInstance && !app.AllowMultiDevice {
+		s.db.Model(&models.Session{}).
+			Where("app_id = ? AND user_id = ? AND status = ?",
+				app.AppID, user.UserID, models.SessionStatusOnline).
+			Update("status", models.SessionStatusOffline)
+	}
+}
+
+// kickOldestSessions 踢出最旧的会话
+func (s *SessionService) kickOldestSessions(appID, userID string, count int) {
+	var oldSessionIDs []string
+	s.db.Model(&models.Session{}).
+		Where("app_id = ? AND user_id = ? AND status = ?", appID, userID, models.SessionStatusOnline).
+		Order("last_heartbeat_at ASC").
+		Limit(count).
+		Pluck("session_id", &oldSessionIDs)
+
+	if len(oldSessionIDs) > 0 {
+		s.db.Model(&models.Session{}).
+			Where("session_id IN ?", oldSessionIDs).
+			Update("status", models.SessionStatusOffline)
+	}
+}
+
+// kickOldestDevice 踢出最旧设备的会话
+func (s *SessionService) kickOldestDevice(appID, userID, currentDeviceID string) {
+	var oldestDeviceID string
+	s.db.Model(&models.Session{}).
+		Select("device_id").
+		Where("app_id = ? AND user_id = ? AND status = ? AND device_id != ?",
+			appID, userID, models.SessionStatusOnline, currentDeviceID).
+		Order("last_heartbeat_at ASC").
+		First(&oldestDeviceID)
+
+	if oldestDeviceID != "" {
+		s.db.Model(&models.Session{}).
+			Where("app_id = ? AND user_id = ? AND device_id = ? AND status = ?",
+				appID, userID, oldestDeviceID, models.SessionStatusOnline).
+			Update("status", models.SessionStatusOffline)
+	}
+}
+
+// generateSessionToken 生成会话令牌
+func (s *SessionService) generateSessionToken() string {
+	return kit.GenerateSessionToken()
+}
+
+// KickSession 踢出会话
+func (s *SessionService) KickSession(sessionID string) error {
+	return s.db.Model(&models.Session{}).
+		Where("session_id = ?", sessionID).
+		Update("status", models.SessionStatusOffline).Error
+}
+
+// LogoutSession 将当前客户端会话标记为离线。
+func (s *SessionService) LogoutSession(session *models.Session) error {
+	if session == nil {
+		return nil
+	}
+	if err := s.db.Model(session).Update("status", models.SessionStatusOffline).Error; err != nil {
+		return err
+	}
+	session.Status = models.SessionStatusOffline
+	return nil
+}
+
+// KickUserSessions 踢出用户所有会话
+func (s *SessionService) KickUserSessions(userID string) (int64, error) {
+	result := s.db.Model(&models.Session{}).
+		Where("user_id = ? AND status = ?", userID, models.SessionStatusOnline).
+		Update("status", models.SessionStatusOffline)
+	return result.RowsAffected, result.Error
+}
+
+// CleanOfflineSessions 清理离线会话
+// 删除超过指定天数的离线会话
+func (s *SessionService) CleanOfflineSessions(appIDs []string, days int) (int64, error) {
+	expireTime := time.Now().AddDate(0, 0, -days)
+	result := s.db.Where("app_id IN ? AND status = ? AND last_heartbeat_at < ?",
+		appIDs, models.SessionStatusOffline, expireTime).
+		Delete(&models.Session{})
+	return result.RowsAffected, result.Error
+}
+
+// ListAdminSessions 查询管理后台可见的会话列表。
+func (s *SessionService) ListAdminSessions(userID string, filters AdminSessionFilters, page, pageSize int, now time.Time) (*AdminSessionListResult, error) {
+	if now.IsZero() {
+		now = time.Now()
+	}
+	if page < 1 {
+		page = 1
+	}
+	if pageSize < 1 {
+		pageSize = 20
+	}
+
+	appIDs, err := s.adminSessionAppIDs(userID, filters.AppID)
+	if err != nil {
+		return nil, err
+	}
+	if len(appIDs) == 0 {
+		return &AdminSessionListResult{Items: []AdminSessionWithUser{}}, nil
+	}
+	return s.listAdminSessionsByUser(appIDs, filters, page, pageSize, now)
+}
+
+func (s *SessionService) listAdminSessionsByUser(appIDs []string, filters AdminSessionFilters, page, pageSize int, now time.Time) (*AdminSessionListResult, error) {
+	filtered := s.adminSessionBaseQuery(appIDs)
+	filtered = s.applyAdminSessionFilters(filtered, filters, now)
+
+	distinctUsers := filtered.Session(&gorm.Session{}).
+		Select("sessions.app_id, sessions.user_id").
+		Group("sessions.app_id, sessions.user_id")
+
+	var total int64
+	if err := s.db.Table("(?) AS session_users", distinctUsers).Count(&total).Error; err != nil {
+		return nil, err
+	}
+
+	ranked := filtered.Session(&gorm.Session{}).
+		Select("sessions.*, license_users.username, ROW_NUMBER() OVER (PARTITION BY sessions.app_id, sessions.user_id ORDER BY sessions.last_heartbeat_at DESC, sessions.session_id DESC) AS session_rank")
+
+	var items []AdminSessionWithUser
+	if err := s.db.Table("(?) AS ranked_sessions", ranked).
+		Where("session_rank = ?", 1).
+		Order("last_heartbeat_at DESC").
+		Offset((page - 1) * pageSize).
+		Limit(pageSize).
+		Scan(&items).Error; err != nil {
+		return nil, err
+	}
+	normalizeAdminSessionStatuses(items, now)
+
+	return &AdminSessionListResult{Total: total, Items: items}, nil
+}
+
+// GetAdminSessionStats 统计管理后台可见的会话状态。
+func (s *SessionService) GetAdminSessionStats(userID, appID string, now time.Time) (AdminSessionStats, error) {
+	if now.IsZero() {
+		now = time.Now()
+	}
+
+	appIDs, err := s.adminSessionAppIDs(userID, appID)
+	if err != nil {
+		return AdminSessionStats{}, err
+	}
+	if len(appIDs) == 0 {
+		return AdminSessionStats{}, nil
+	}
+
+	timeout := adminSessionOnlineCutoff(now)
+	baseQuery := s.adminSessionModelQuery(appIDs)
+
+	var stats AdminSessionStats
+	if err := baseQuery.Count(&stats.Total).Error; err != nil {
+		return AdminSessionStats{}, err
+	}
+	if err := s.adminSessionModelQuery(appIDs).
+		Where("sessions.status = ? AND sessions.last_heartbeat_at > ?", models.SessionStatusOnline, timeout).
+		Count(&stats.Online).Error; err != nil {
+		return AdminSessionStats{}, err
+	}
+	if err := s.adminSessionModelQuery(appIDs).
+		Where("sessions.status = ? OR sessions.last_heartbeat_at <= ?", models.SessionStatusOffline, timeout).
+		Count(&stats.Offline).Error; err != nil {
+		return AdminSessionStats{}, err
+	}
+	stats.PeakToday = stats.Online
+
+	return stats, nil
+}
+
+// FindLicenseUserByNumericID 按旧管理后台接口的数字 user_id 语义查询授权用户。
+func (s *SessionService) FindLicenseUserByNumericID(id uint) (*models.LicenseUser, error) {
+	var user models.LicenseUser
+	if err := s.db.First(&user, id).Error; err != nil {
+		return nil, err
+	}
+	return &user, nil
+}
+
+// CleanAdminOfflineSessions 清理管理后台可见应用下超过 7 天的离线会话。
+func (s *SessionService) CleanAdminOfflineSessions(userID, appID string, now time.Time) (*CleanAdminOfflineSessionsResult, error) {
+	if now.IsZero() {
+		now = time.Now()
+	}
+
+	appIDs, err := s.adminSessionAppIDs(userID, appID)
+	if err != nil {
+		return nil, err
+	}
+	if len(appIDs) == 0 {
+		return &CleanAdminOfflineSessionsResult{HasApps: false}, nil
+	}
+
+	expireTime := now.AddDate(0, 0, -7)
+	result := s.db.Where("app_id IN ? AND status = ? AND last_heartbeat_at < ?",
+		appIDs, models.SessionStatusOffline, expireTime).
+		Delete(&models.Session{})
+	if result.Error != nil {
+		return nil, result.Error
+	}
+
+	return &CleanAdminOfflineSessionsResult{Deleted: result.RowsAffected, HasApps: true}, nil
+}
+
+// UpdateHeartbeat 更新会话心跳
+func (s *SessionService) UpdateHeartbeat(sessionID string) error {
+	return s.db.Model(&models.Session{}).
+		Where("session_id = ?", sessionID).
+		Updates(map[string]interface{}{
+			"last_heartbeat_at": time.Now(),
+			"status":            models.SessionStatusOnline,
+		}).Error
+}
+
+// GetOnlineCount 获取在线会话数
+func (s *SessionService) GetOnlineCount(appID string, timeoutSeconds int) int64 {
+	timeout := time.Now().Add(-time.Duration(timeoutSeconds) * time.Second)
+	var count int64
+	s.db.Model(&models.Session{}).
+		Where("app_id = ? AND status = ? AND last_heartbeat_at > ?",
+			appID, models.SessionStatusOnline, timeout).
+		Count(&count)
+	return count
+}
+
+// CountUserOnlineSessions 统计指定应用用户当前在线会话数。
+func (s *SessionService) CountUserOnlineSessions(appID, userID string) (int64, error) {
+	var count int64
+	err := s.db.Model(&models.Session{}).
+		Where("app_id = ? AND user_id = ? AND status = ?", appID, userID, models.SessionStatusOnline).
+		Count(&count).Error
+	return count, err
+}
+
+// GetSessionByID 根据ID获取会话
+func (s *SessionService) GetSessionByID(sessionID string) (*models.Session, error) {
+	var session models.Session
+	if err := s.db.Where("session_id = ?", sessionID).First(&session).Error; err != nil {
+		return nil, err
+	}
+	return &session, nil
+}
+
+// ValidateSession 验证会话是否有效
+func (s *SessionService) ValidateSession(sessionToken string, timeoutSeconds int) (*models.Session, bool) {
+	var session models.Session
+	if err := s.db.Where("session_token = ?", sessionToken).First(&session).Error; err != nil {
+		return nil, false
+	}
+
+	// 检查状态
+	if session.Status != models.SessionStatusOnline {
+		return nil, false
+	}
+
+	// 检查心跳超时
+	timeout := time.Now().Add(-time.Duration(timeoutSeconds) * time.Second)
+	if session.LastHeartbeatAt.Before(timeout) {
+		return nil, false
+	}
+
+	return &session, true
+}
+
+// ProcessHeartbeat 处理客户端心跳扣费与会话刷新。
+func (s *SessionService) ProcessHeartbeat(app *models.App, session *models.Session, user *models.LicenseUser, clientIP string, now time.Time) (result *HeartbeatResult, err error) {
+	if app == nil || session == nil || user == nil {
+		return nil, fmt.Errorf("缺少心跳上下文")
+	}
+	if now.IsZero() {
+		now = time.Now()
+	}
+
+	result = &HeartbeatResult{
+		ServerTime:    now.Unix(),
+		BalanceTime:   user.BalanceTime,
+		BalancePoints: user.BalancePoints,
+		NextHeartbeat: app.HeartbeatInterval,
+	}
+
+	defer func() {
+		if r := recover(); r != nil {
+			kit.Logger.Error("心跳扣费失败：panic",
+				zap.String("user_id", user.UserID),
+				zap.String("app_id", app.AppID),
+				zap.Any("error", r))
+			result = nil
+			err = fmt.Errorf("心跳扣费失败")
+		}
+	}()
+
+	lastHeartbeat := session.LastHeartbeatAt
+	if app.BillingMode == "time" && user.BalanceTime > 0 {
+		elapsed := int(now.Sub(lastHeartbeat).Minutes())
+		if elapsed < 0 {
+			elapsed = 0
+		} else if elapsed < 1 {
+			elapsed = 1
+		}
+
+		actualDeductedTime, newBalance, deductErr := s.deductHeartbeatTime(app, user, elapsed)
+		if deductErr != nil {
+			return nil, deductErr
+		}
+
+		result.DeductedTime = actualDeductedTime
+		result.BalanceTime = newBalance
+		user.BalanceTime = newBalance
+	}
+
+	if updateErr := s.db.Model(session).Updates(map[string]interface{}{
+		"last_heartbeat_at": now,
+		"ip":                clientIP,
+	}).Error; updateErr != nil {
+		kit.Logger.Error("心跳会话刷新失败",
+			zap.String("session_id", session.SessionID),
+			zap.String("user_id", user.UserID),
+			zap.String("app_id", app.AppID),
+			zap.Error(updateErr))
+	}
+
+	return result, nil
+}
+
+func (s *SessionService) deductHeartbeatTime(app *models.App, user *models.LicenseUser, deductedTime int) (int, int, error) {
+	tx := s.db.Begin()
+	if tx.Error != nil {
+		return 0, user.BalanceTime, tx.Error
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			tx.Rollback()
+			panic(r)
+		}
+	}()
+
+	var lockedUser models.LicenseUser
+	if err := tx.Where("user_id = ? AND app_id = ?", user.UserID, app.AppID).
+		First(&lockedUser).Error; err != nil {
+		tx.Rollback()
+		kit.Logger.Error("心跳扣费失败：查询用户失败",
+			zap.String("user_id", user.UserID),
+			zap.String("app_id", app.AppID),
+			zap.Error(err))
+		return 0, user.BalanceTime, err
+	}
+
+	actualDeductedTime := deductedTime
+	if actualDeductedTime < 0 {
+		actualDeductedTime = 0
+	}
+	if actualDeductedTime > lockedUser.BalanceTime {
+		actualDeductedTime = lockedUser.BalanceTime
+	}
+
+	newBalance := lockedUser.BalanceTime - actualDeductedTime
+	if err := tx.Model(&lockedUser).Update("balance_time", newBalance).Error; err != nil {
+		tx.Rollback()
+		kit.Logger.Error("心跳扣费失败：更新余额失败",
+			zap.String("user_id", user.UserID),
+			zap.String("app_id", app.AppID),
+			zap.Error(err))
+		return 0, user.BalanceTime, err
+	}
+
+	if newBalance <= 0 {
+		if err := tx.Model(&lockedUser).Update("status", models.UserStatusExpired).Error; err != nil {
+			tx.Rollback()
+			kit.Logger.Error("心跳扣费失败：更新用户状态失败",
+				zap.String("user_id", user.UserID),
+				zap.String("app_id", app.AppID),
+				zap.Error(err))
+			return 0, user.BalanceTime, err
+		}
+	}
+
+	if err := tx.Commit().Error; err != nil {
+		kit.Logger.Error("心跳扣费失败：事务提交失败",
+			zap.String("user_id", user.UserID),
+			zap.String("app_id", app.AppID),
+			zap.Error(err))
+		return 0, user.BalanceTime, err
+	}
+
+	return actualDeductedTime, newBalance, nil
+}
+
+// DeductPoints 扣除用户点数。
+func (s *SessionService) DeductPoints(user *models.LicenseUser, points int) (*DeductPointsResult, error) {
+	if user == nil {
+		return nil, fmt.Errorf("缺少用户上下文")
+	}
+	if points <= 0 {
+		return nil, fmt.Errorf("扣点数量必须大于 0")
+	}
+	if user.BalancePoints < points {
+		return nil, ErrSessionInsufficientBalance
+	}
+
+	newBalance := user.BalancePoints - points
+	if err := s.db.Model(user).Update("balance_points", newBalance).Error; err != nil {
+		return nil, err
+	}
+	user.BalancePoints = newBalance
+
+	return &DeductPointsResult{
+		Deducted:      points,
+		BalancePoints: newBalance,
+	}, nil
+}
+
+// UnbindDevice 解绑当前用户设备，并将该用户所有会话置为离线。
+func (s *SessionService) UnbindDevice(app *models.App, user *models.LicenseUser, now time.Time) error {
+	if app == nil || user == nil {
+		return fmt.Errorf("缺少解绑上下文")
+	}
+	if now.IsZero() {
+		now = time.Now()
+	}
+
+	tx := s.db.Begin()
+	if tx.Error != nil {
+		return tx.Error
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			tx.Rollback()
+			panic(r)
+		}
+	}()
+
+	var lockedUser models.LicenseUser
+	if err := tx.Where("user_id = ? AND app_id = ?", user.UserID, app.AppID).First(&lockedUser).Error; err != nil {
+		tx.Rollback()
+		return err
+	}
+
+	today := now.Truncate(24 * time.Hour)
+	if lockedUser.LastUnbindAt == nil || !lockedUser.LastUnbindAt.After(today) {
+		lockedUser.UnbindCountToday = 0
+	}
+
+	if lockedUser.UnbindCountToday >= app.MaxUnbindsDaily {
+		tx.Rollback()
+		return ErrSessionUnbindQuotaExhausted
+	}
+
+	unbindCount := lockedUser.UnbindCountToday + 1
+	updates := map[string]interface{}{
+		"device_id":          "",
+		"unbind_count_today": unbindCount,
+		"last_unbind_at":     now,
+	}
+
+	if app.UnbindCost > 0 {
+		if app.BillingMode == "points" {
+			if lockedUser.BalancePoints < app.UnbindCost {
+				tx.Rollback()
+				return ErrSessionInsufficientBalance
+			}
+			updates["balance_points"] = lockedUser.BalancePoints - app.UnbindCost
+		} else {
+			if lockedUser.BalanceTime < app.UnbindCost {
+				tx.Rollback()
+				return ErrSessionInsufficientBalance
+			}
+			updates["balance_time"] = lockedUser.BalanceTime - app.UnbindCost
+		}
+	}
+
+	if err := tx.Model(&lockedUser).Updates(updates).Error; err != nil {
+		tx.Rollback()
+		return err
+	}
+
+	if err := tx.Model(&models.Session{}).
+		Where("app_id = ? AND user_id = ?", app.AppID, user.UserID).
+		Update("status", models.SessionStatusOffline).Error; err != nil {
+		tx.Rollback()
+		return err
+	}
+
+	if err := tx.Commit().Error; err != nil {
+		return err
+	}
+
+	user.DeviceID = ""
+	user.UnbindCountToday = unbindCount
+	user.LastUnbindAt = &now
+	if balancePoints, ok := updates["balance_points"].(int); ok {
+		user.BalancePoints = balancePoints
+	}
+	if balanceTime, ok := updates["balance_time"].(int); ok {
+		user.BalanceTime = balanceTime
+	}
+
+	return nil
+}
+
+// FindDeviceSwitchUser 解析设备换绑用户，支持账号密码和已绑定登录卡入口。
+func (s *SessionService) FindDeviceSwitchUser(app *models.App, authCode, password string) (*models.LicenseUser, error) {
+	if app == nil {
+		return nil, fmt.Errorf("缺少应用上下文")
+	}
+
+	if password != "" {
+		var user models.LicenseUser
+		if err := s.db.Where("app_id = ? AND username = ?", app.AppID, authCode).First(&user).Error; err != nil {
+			return nil, fmt.Errorf("账号或密码错误")
+		}
+		if err := bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(password)); err != nil {
+			return nil, fmt.Errorf("账号或密码错误")
+		}
+		if user.Status == models.UserStatusBanned || user.Status == models.UserStatusFrozen {
+			return nil, fmt.Errorf("账号不可用")
+		}
+		return &user, nil
+	}
+
+	card, user, err := s.validateLoginCard(app.AppID, authCode, time.Now())
+	if err != nil {
+		return nil, err
+	}
+	if card.Status != models.CardStatusBound || user == nil {
+		return nil, fmt.Errorf("卡密尚未绑定账号")
+	}
+	if user.Status == models.UserStatusBanned || user.Status == models.UserStatusFrozen {
+		return nil, fmt.Errorf("账号不可用")
+	}
+	return user, nil
+}
+
+// BuildDeviceSwitchState 计算设备换绑检查状态。
+func (s *SessionService) BuildDeviceSwitchState(app *models.App, user *models.LicenseUser, deviceID, unbindCard string, now time.Time) (*DeviceSwitchState, error) {
+	if app == nil || user == nil {
+		return nil, fmt.Errorf("缺少设备换绑上下文")
+	}
+	if now.IsZero() {
+		now = time.Now()
+	}
+
+	if !app.BindDevice {
+		return &DeviceSwitchState{CanSwitch: false, Method: "none", Message: "应用未启用设备绑定"}, nil
+	}
+	if user.DeviceID == "" {
+		return &DeviceSwitchState{CanSwitch: true, Method: "bind", Message: "账号尚未绑定设备"}, nil
+	}
+	if user.DeviceID == deviceID {
+		return &DeviceSwitchState{CanSwitch: true, Method: "none", Message: "当前设备已绑定"}, nil
+	}
+
+	s.resetDailyUnbindCount(user, now)
+	dailyLimited := app.MaxUnbindsDaily > 0 && user.UnbindCountToday >= app.MaxUnbindsDaily
+	method := "unbind_card"
+	needUnbindCard := unbindCard == ""
+	if user.UnbindQuota > 0 && !dailyLimited {
+		method = "free_quota"
+		needUnbindCard = false
+	} else if s.deviceSwitchBalanceEnough(app, user) && !dailyLimited {
+		method = "balance"
+		needUnbindCard = false
+	}
+
+	return &DeviceSwitchState{
+		CanSwitch:       !needUnbindCard,
+		Method:          method,
+		NeedUnbindCard:  needUnbindCard,
+		DailyLimited:    dailyLimited,
+		FreeQuota:       user.UnbindQuota,
+		CostTime:        app.UnbindCostTime,
+		CostPoints:      app.UnbindCost,
+		BalanceTime:     user.BalanceTime,
+		BalancePoints:   user.BalancePoints,
+		IncludeBalances: true,
+	}, nil
+}
+
+// SwitchUserDevice 执行客户端设备换绑。
+func (s *SessionService) SwitchUserDevice(app *models.App, user *models.LicenseUser, newDeviceID, unbindCardCode, ip string, now time.Time) (*DeviceSwitchResult, error) {
+	if app == nil || user == nil {
+		return nil, fmt.Errorf("缺少设备换绑上下文")
+	}
+	if now.IsZero() {
+		now = time.Now()
+	}
+
+	if !app.BindDevice {
+		return &DeviceSwitchResult{Method: "none"}, nil
+	}
+	if user.DeviceID == "" || user.DeviceID == newDeviceID {
+		if user.DeviceID == "" {
+			if err := s.db.Model(user).Update("device_id", newDeviceID).Error; err != nil {
+				return nil, err
+			}
+			user.DeviceID = newDeviceID
+		}
+		return &DeviceSwitchResult{Method: "none", DeviceID: newDeviceID}, nil
+	}
+
+	tx := s.db.Begin()
+	if tx.Error != nil {
+		return nil, tx.Error
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			tx.Rollback()
+			panic(r)
+		}
+	}()
+
+	var lockedUser models.LicenseUser
+	if err := tx.Where("user_id = ?", user.UserID).First(&lockedUser).Error; err != nil {
+		tx.Rollback()
+		return nil, err
+	}
+
+	s.resetDailyUnbindCount(&lockedUser, now)
+	dailyLimited := app.MaxUnbindsDaily > 0 && lockedUser.UnbindCountToday >= app.MaxUnbindsDaily
+	oldDeviceID := lockedUser.DeviceID
+	method := ""
+	cost := 0
+	updates := map[string]interface{}{
+		"device_id":          newDeviceID,
+		"unbind_count_today": lockedUser.UnbindCountToday + 1,
+		"last_unbind_at":     now,
+	}
+
+	if lockedUser.UnbindQuota > 0 && !dailyLimited {
+		method = "free_quota"
+		updates["unbind_quota"] = lockedUser.UnbindQuota - 1
+	} else if s.deviceSwitchBalanceEnough(app, &lockedUser) && !dailyLimited {
+		method = "balance"
+		if app.UnbindCostTime > 0 {
+			updates["balance_time"] = lockedUser.BalanceTime - app.UnbindCostTime
+			cost += app.UnbindCostTime
+		}
+		if app.UnbindCost > 0 {
+			updates["balance_points"] = lockedUser.BalancePoints - app.UnbindCost
+			cost += app.UnbindCost
+		}
+	} else {
+		if unbindCardCode == "" {
+			tx.Rollback()
+			return nil, fmt.Errorf("余额不足，请提供解绑卡")
+		}
+		var card models.Card
+		if err := tx.Where("app_id = ? AND code = ?", app.AppID, unbindCardCode).First(&card).Error; err != nil {
+			tx.Rollback()
+			return nil, fmt.Errorf("解绑卡不存在")
+		}
+		if card.UsageType != models.CardUsageUnbind {
+			tx.Rollback()
+			return nil, fmt.Errorf("此卡密不支持设备换绑")
+		}
+		if card.Status != models.CardStatusUnused {
+			tx.Rollback()
+			return nil, fmt.Errorf("解绑卡已使用或不可用")
+		}
+		if card.ExpiresAt != nil && card.ExpiresAt.Before(now) {
+			tx.Model(&card).Update("status", models.CardStatusExpired)
+			tx.Rollback()
+			return nil, fmt.Errorf("解绑卡已过期")
+		}
+		if err := tx.Model(&card).Updates(map[string]interface{}{
+			"status":  models.CardStatusRecharged,
+			"used_by": lockedUser.UserID,
+			"used_at": now,
+		}).Error; err != nil {
+			tx.Rollback()
+			return nil, err
+		}
+		method = "unbind_card"
+	}
+
+	if err := tx.Model(&lockedUser).Updates(updates).Error; err != nil {
+		tx.Rollback()
+		return nil, err
+	}
+	if err := tx.Model(&models.Session{}).
+		Where("app_id = ? AND user_id = ?", app.AppID, lockedUser.UserID).
+		Update("status", models.SessionStatusOffline).Error; err != nil {
+		tx.Rollback()
+		return nil, err
+	}
+	log := models.UnbindLog{
+		UnbindLogID:   kit.GenerateSessionID(),
+		AppID:         app.AppID,
+		LicenseUserID: lockedUser.UserID,
+		Username:      lockedUser.Username,
+		OldDeviceID:   oldDeviceID,
+		NewDeviceID:   newDeviceID,
+		Method:        method,
+		Reason:        "client device switch",
+		Status:        models.UnbindLogStatusApproved,
+		ProcessedAt:   &now,
+		Cost:          cost,
+		IP:            ip,
+		UserID:        app.UserID,
+	}
+	if err := tx.Create(&log).Error; err != nil {
+		tx.Rollback()
+		return nil, err
+	}
+	if err := tx.Commit().Error; err != nil {
+		return nil, err
+	}
+
+	user.DeviceID = newDeviceID
+	user.UnbindCountToday = lockedUser.UnbindCountToday + 1
+	user.LastUnbindAt = &now
+	if freeQuota, ok := updates["unbind_quota"].(int); ok {
+		user.UnbindQuota = freeQuota
+	}
+	if balanceTime, ok := updates["balance_time"].(int); ok {
+		user.BalanceTime = balanceTime
+	}
+	if balancePoints, ok := updates["balance_points"].(int); ok {
+		user.BalancePoints = balancePoints
+	}
+
+	return &DeviceSwitchResult{
+		Method:          method,
+		DeviceID:        newDeviceID,
+		FreeQuota:       updates["unbind_quota"],
+		BalanceTime:     updates["balance_time"],
+		BalancePoints:   updates["balance_points"],
+		IncludeBalances: true,
+	}, nil
+}
+
+func (s *SessionService) validateLoginCard(appID, code string, now time.Time) (*models.Card, *models.LicenseUser, error) {
+	var card models.Card
+	if err := s.db.Where("app_id = ? AND code = ?", appID, code).First(&card).Error; err != nil {
+		return nil, nil, fmt.Errorf("卡密不存在")
+	}
+
+	if card.UsageType != models.CardUsageLogin {
+		return nil, nil, fmt.Errorf("此卡密不支持登录")
+	}
+
+	switch card.Status {
+	case models.CardStatusUnused:
+	case models.CardStatusBound:
+		if card.UsedBy != nil {
+			var user models.LicenseUser
+			if err := s.db.Where("user_id = ?", *card.UsedBy).First(&user).Error; err == nil {
+				return &card, &user, nil
+			}
+		}
+		return &card, nil, nil
+	case models.CardStatusRecharged:
+		return nil, nil, fmt.Errorf("充值卡不可用于登录")
+	case models.CardStatusExpired:
+		return nil, nil, fmt.Errorf("卡密已过期")
+	case models.CardStatusDisabled:
+		return nil, nil, fmt.Errorf("卡密已被禁用")
+	default:
+		return nil, nil, fmt.Errorf("卡密状态异常")
+	}
+
+	if card.ExpiresAt != nil && card.ExpiresAt.Before(now) {
+		return nil, nil, fmt.Errorf("卡密已过期")
+	}
+
+	return &card, nil, nil
+}
+
+func (s *SessionService) adminSessionAppIDs(userID, appID string) ([]string, error) {
+	if appID != "" {
+		return []string{appID}, nil
+	}
+
+	var appIDs []string
+	err := s.db.Model(&models.App{}).Where("user_id = ?", userID).Pluck("app_id", &appIDs).Error
+	return appIDs, err
+}
+
+func (s *SessionService) adminSessionBaseQuery(appIDs []string) *gorm.DB {
+	return s.db.Table("sessions").
+		Select("sessions.*, license_users.username").
+		Joins("INNER JOIN license_users ON sessions.user_id = license_users.user_id AND sessions.app_id = license_users.app_id AND license_users.deleted_at IS NULL").
+		Where("sessions.app_id IN ?", appIDs)
+}
+
+func (s *SessionService) adminSessionModelQuery(appIDs []string) *gorm.DB {
+	return s.db.Model(&models.Session{}).
+		Joins("INNER JOIN license_users ON sessions.user_id = license_users.user_id AND sessions.app_id = license_users.app_id AND license_users.deleted_at IS NULL").
+		Where("sessions.app_id IN ?", appIDs)
+}
+
+func (s *SessionService) applyAdminSessionFilters(query *gorm.DB, filters AdminSessionFilters, now time.Time) *gorm.DB {
+	timeout := adminSessionOnlineCutoff(now)
+	switch filters.Status {
+	case "online":
+		query = query.Where("sessions.status = ? AND sessions.last_heartbeat_at > ?", models.SessionStatusOnline, timeout)
+	case "offline":
+		query = query.Where("sessions.status = ? OR (sessions.status = ? AND sessions.last_heartbeat_at <= ?)", models.SessionStatusOffline, models.SessionStatusOnline, timeout)
+	}
+
+	if filters.Keyword == "" {
+		return query
+	}
+	keyword := kit.SanitizeSearchKeyword(filters.Keyword)
+	if keyword == "" {
+		return query
+	}
+	likeKeyword := "%" + keyword + "%"
+	return query.Where("license_users.username LIKE ? OR sessions.device_id LIKE ? OR sessions.ip LIKE ?", likeKeyword, likeKeyword, likeKeyword)
+}
+
+func adminSessionOnlineCutoff(now time.Time) time.Time {
+	return now.Add(-adminSessionOnlineWindow)
+}
+
+func normalizeAdminSessionStatuses(items []AdminSessionWithUser, now time.Time) {
+	timeout := adminSessionOnlineCutoff(now)
+	for i := range items {
+		if items[i].Status == models.SessionStatusOnline && !items[i].LastHeartbeatAt.After(timeout) {
+			items[i].Status = models.SessionStatusOffline
+		}
+	}
+}
+
+func (s *SessionService) resetDailyUnbindCount(user *models.LicenseUser, now time.Time) {
+	today := now.Truncate(24 * time.Hour)
+	if user.LastUnbindAt == nil || !user.LastUnbindAt.After(today) {
+		user.UnbindCountToday = 0
+	}
+}
+
+func (s *SessionService) deviceSwitchBalanceEnough(app *models.App, user *models.LicenseUser) bool {
+	if app.UnbindCostTime > 0 && user.BalanceTime < app.UnbindCostTime {
+		return false
+	}
+	if app.UnbindCost > 0 && user.BalancePoints < app.UnbindCost {
+		return false
+	}
+	return true
+}

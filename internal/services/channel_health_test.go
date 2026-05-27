@@ -1,0 +1,156 @@
+package services
+
+import (
+	"testing"
+
+	"hexmlm/database/models"
+	"hexmlm/internal/kit"
+
+	"github.com/glebarez/sqlite"
+	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
+	"gorm.io/gorm"
+)
+
+func setupChannelHealthServiceTestDB(t *testing.T) *gorm.DB {
+	t.Helper()
+
+	previousLogger := kit.SugaredLogger
+	kit.SugaredLogger = zap.NewNop().Sugar()
+	t.Cleanup(func() {
+		kit.SugaredLogger = previousLogger
+	})
+
+	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(&models.PaymentChannel{}))
+	return db
+}
+
+func TestChannelHealthServiceCheckChannelHealthWritesStatus(t *testing.T) {
+	db := setupChannelHealthServiceTestDB(t)
+	service := NewChannelHealthService(db)
+	channel := models.PaymentChannel{
+		ID:     "channel-card-health",
+		UserID: "owner-health",
+		Name:   "Card Pay",
+		Code:   "card",
+		Type:   "card",
+		Status: models.PaymentChannelStatusActive,
+	}
+	require.NoError(t, db.Create(&channel).Error)
+
+	info := service.CheckChannelHealth(&channel)
+	require.Equal(t, channel.ID, info.ChannelID)
+	require.Equal(t, HealthStatusHealthy, info.Status)
+	require.Equal(t, "卡密支付无需外部连接", info.Message)
+	require.True(t, info.IsAvailable)
+	require.NotNil(t, info.LastCheck)
+
+	var stored models.PaymentChannel
+	require.NoError(t, db.Where("id = ?", channel.ID).First(&stored).Error)
+	require.Equal(t, string(HealthStatusHealthy), stored.HealthStatus)
+	require.Equal(t, "卡密支付无需外部连接", stored.HealthMessage)
+	require.NotNil(t, stored.LastHealthCheck)
+}
+
+func TestChannelHealthServiceGetAvailableChannelsFiltersAndSorts(t *testing.T) {
+	db := setupChannelHealthServiceTestDB(t)
+	service := NewChannelHealthService(db)
+	channels := []models.PaymentChannel{
+		{ID: "channel-second", UserID: "owner-1", Name: "Second", Code: "card", Type: "card", Status: models.PaymentChannelStatusActive, HealthStatus: string(HealthStatusHealthy), SortOrder: 2},
+		{ID: "channel-first", UserID: "owner-1", Name: "First", Code: "balance", Type: "offline", Status: models.PaymentChannelStatusActive, HealthStatus: string(HealthStatusHealthy), SortOrder: 1},
+		{ID: "channel-unhealthy", UserID: "owner-1", Name: "Unhealthy", Code: "manual", Type: "offline", Status: models.PaymentChannelStatusActive, HealthStatus: string(HealthStatusUnhealthy), SortOrder: 3},
+		{ID: "channel-inactive", UserID: "owner-1", Name: "Inactive", Code: "card", Type: "card", Status: models.PaymentChannelStatusInactive, HealthStatus: string(HealthStatusHealthy), SortOrder: 4},
+		{ID: "channel-other-owner", UserID: "owner-2", Name: "Other", Code: "card", Type: "card", Status: models.PaymentChannelStatusActive, HealthStatus: string(HealthStatusHealthy), SortOrder: 0},
+	}
+	require.NoError(t, db.Create(&channels).Error)
+
+	results, err := service.GetAvailableChannels("owner-1")
+	require.NoError(t, err)
+	require.Len(t, results, 3)
+	require.Equal(t, "channel-first", results[0].ChannelID)
+	require.Equal(t, "channel-second", results[1].ChannelID)
+	require.Equal(t, "channel-unhealthy", results[2].ChannelID)
+	require.True(t, results[0].IsAvailable)
+	require.True(t, results[1].IsAvailable)
+	require.False(t, results[2].IsAvailable)
+
+	allResults, err := service.GetAvailableChannels("")
+	require.NoError(t, err)
+	require.Len(t, allResults, 4)
+	require.Equal(t, "channel-other-owner", allResults[0].ChannelID)
+}
+
+func TestChannelHealthServiceCheckAllChannelsChecksOnlyActive(t *testing.T) {
+	db := setupChannelHealthServiceTestDB(t)
+	service := NewChannelHealthService(db)
+	activeCard := models.PaymentChannel{
+		ID:     "channel-check-all-card",
+		UserID: "owner-check-all",
+		Name:   "Card",
+		Code:   "card",
+		Type:   "card",
+		Status: models.PaymentChannelStatusActive,
+	}
+	activeManual := models.PaymentChannel{
+		ID:     "channel-check-all-manual",
+		UserID: "owner-check-all",
+		Name:   "Manual",
+		Code:   "manual",
+		Type:   "offline",
+		Status: models.PaymentChannelStatusActive,
+	}
+	inactive := models.PaymentChannel{
+		ID:     "channel-check-all-inactive",
+		UserID: "owner-check-all",
+		Name:   "Inactive",
+		Code:   "card",
+		Type:   "card",
+		Status: models.PaymentChannelStatusInactive,
+	}
+	require.NoError(t, db.Create(&activeCard).Error)
+	require.NoError(t, db.Create(&activeManual).Error)
+	require.NoError(t, db.Create(&inactive).Error)
+
+	results := service.CheckAllChannels()
+	require.Len(t, results, 2)
+	require.ElementsMatch(t, []string{"channel-check-all-card", "channel-check-all-manual"}, []string{results[0].ChannelID, results[1].ChannelID})
+
+	var storedActive models.PaymentChannel
+	require.NoError(t, db.Where("id = ?", activeCard.ID).First(&storedActive).Error)
+	require.Equal(t, string(HealthStatusHealthy), storedActive.HealthStatus)
+
+	var storedInactive models.PaymentChannel
+	require.NoError(t, db.Where("id = ?", inactive.ID).First(&storedInactive).Error)
+	require.Equal(t, string(HealthStatusUnknown), storedInactive.HealthStatus)
+}
+
+func TestChannelHealthServiceGetChannelHealth(t *testing.T) {
+	db := setupChannelHealthServiceTestDB(t)
+	service := NewChannelHealthService(db)
+	channel := models.PaymentChannel{
+		ID:            "channel-get-health",
+		UserID:        "owner-get-health",
+		Name:          "Get Health",
+		Code:          "card",
+		Type:          "card",
+		Status:        models.PaymentChannelStatusActive,
+		HealthStatus:  string(HealthStatusHealthy),
+		HealthMessage: "ok",
+		LatencyMs:     12,
+	}
+	require.NoError(t, db.Create(&channel).Error)
+
+	info, err := service.GetChannelHealth(channel.ID)
+	require.NoError(t, err)
+	require.Equal(t, channel.ID, info.ChannelID)
+	require.Equal(t, channel.Name, info.ChannelName)
+	require.Equal(t, HealthStatusHealthy, info.Status)
+	require.Equal(t, "ok", info.Message)
+	require.Equal(t, 12, info.LatencyMs)
+	require.True(t, info.IsAvailable)
+
+	_, err = service.GetChannelHealth("missing-channel")
+	require.EqualError(t, err, "channel not found")
+}

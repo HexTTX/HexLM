@@ -1,0 +1,192 @@
+package services
+
+import (
+	"errors"
+	"testing"
+	"time"
+
+	"hexmlm/database/models"
+
+	"github.com/glebarez/sqlite"
+	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
+)
+
+func setupAdminSupplyOrderServiceTestDB(t *testing.T) *gorm.DB {
+	t.Helper()
+
+	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(&models.Agent{}, &models.Product{}, &models.SupplyOrder{}, &models.BalanceLog{}, &models.Card{}, &models.AgentAuditRecord{}))
+	return db
+}
+
+func TestAdminSupplyOrderServiceListAndStats(t *testing.T) {
+	db := setupAdminSupplyOrderServiceTestDB(t)
+	service := NewAdminSupplyOrderService(db)
+	now := time.Date(2026, 5, 15, 10, 0, 0, 0, time.UTC)
+	orders := []models.SupplyOrder{
+		{OrderNo: "SUP-ALPHA-1", UserID: "owner-1", AppID: "app-1", AgentID: "agent-1", AgentName: "Alpha Agent", ProductName: "Month", Status: models.SupplyOrderStatusPending, TotalPrice: 10, CreatedAt: now.Add(-time.Hour)},
+		{OrderNo: "SUP-ALPHA-2", UserID: "owner-1", AppID: "app-1", AgentID: "agent-1", AgentName: "Alpha Agent", ProductName: "Year", Status: models.SupplyOrderStatusPending, TotalPrice: 20, CreatedAt: now},
+		{OrderNo: "SUP-BETA-1", UserID: "owner-1", AppID: "app-1", AgentID: "agent-2", AgentName: "Beta Agent", ProductName: "Month", Status: models.SupplyOrderStatusCompleted, TotalPrice: 30, CreatedAt: now.Add(time.Hour)},
+		{OrderNo: "SUP-APP-2", UserID: "owner-1", AppID: "app-2", AgentID: "agent-1", AgentName: "Alpha Agent", ProductName: "Month", Status: models.SupplyOrderStatusFailed, TotalPrice: 40, CreatedAt: now.Add(2 * time.Hour)},
+		{OrderNo: "SUP-OTHER", UserID: "owner-2", AppID: "app-1", AgentID: "agent-1", AgentName: "Alpha Agent", ProductName: "Month", Status: models.SupplyOrderStatusProcessing, TotalPrice: 50, CreatedAt: now.Add(3 * time.Hour)},
+	}
+	for _, order := range orders {
+		require.NoError(t, db.Create(&order).Error)
+	}
+
+	result, err := service.ListSupplyOrders("owner-1", AdminSupplyOrderFilters{
+		AppID:   "app-1",
+		AgentID: "agent-1",
+		Status:  models.SupplyOrderStatusPending,
+		Keyword: "ALPHA",
+	}, 1, 1)
+	require.NoError(t, err)
+	require.Equal(t, int64(2), result.Total)
+	require.Len(t, result.Items, 1)
+	require.Equal(t, "SUP-ALPHA-2", result.Items[0].OrderNo)
+
+	stats, err := service.GetSupplyOrderStats("owner-1", "app-1")
+	require.NoError(t, err)
+	require.Equal(t, int64(3), stats.Total)
+	require.Equal(t, int64(2), stats.Pending)
+	require.Equal(t, int64(0), stats.Processing)
+	require.Equal(t, int64(1), stats.Completed)
+	require.Equal(t, int64(1), stats.Failed)
+	require.Equal(t, 30.0, stats.TotalAmount)
+}
+
+func TestAdminSupplyOrderServiceCreateSupplyOrderDeductsBalanceAndWritesLog(t *testing.T) {
+	db := setupAdminSupplyOrderServiceTestDB(t)
+	service := NewAdminSupplyOrderService(db)
+	require.NoError(t, db.Create(&models.Agent{AgentID: "agent-1", UserID: "owner-1", Name: "Agent One", Status: models.AgentStatusActive, DiscountRate: 80, Balance: 500}).Error)
+	require.NoError(t, db.Create(&models.Product{ProductID: "product-1", AppID: "app-1", Name: "Month", Type: models.ProductTypeTime, Price: 100, TimeValue: 30, PointsValue: 5, Status: models.ProductStatusActive}).Error)
+
+	order, err := service.CreateSupplyOrder("owner-1", AdminCreateSupplyOrderInput{
+		AppID:     "app-1",
+		AgentID:   "agent-1",
+		ProductID: "product-1",
+		Quantity:  2,
+		Remark:    "manual",
+	})
+	require.NoError(t, err)
+	require.Equal(t, "Agent One", order.AgentName)
+	require.Equal(t, "Month", order.ProductName)
+	require.Equal(t, models.ProductTypeTime, order.ProductType)
+	require.Equal(t, 80.0, order.UnitPrice)
+	require.Equal(t, 160.0, order.TotalPrice)
+	require.Equal(t, models.SupplyOrderStatusPending, order.Status)
+
+	stored, err := service.GetSupplyOrderByOrderNo("owner-1", order.OrderNo)
+	require.NoError(t, err)
+	require.Equal(t, order.OrderNo, stored.OrderNo)
+
+	agent, err := service.FindAgentForUser("agent-1", "owner-1")
+	require.NoError(t, err)
+	require.Equal(t, 340.0, agent.Balance)
+
+	var balanceLog models.BalanceLog
+	require.NoError(t, db.Where("license_user_id = ?", "agent-1").First(&balanceLog).Error)
+	require.Equal(t, models.BalanceLogTypeConsume, balanceLog.Type)
+	require.Equal(t, -160.0, balanceLog.MoneyChange)
+	require.Equal(t, 500.0, balanceLog.BeforeMoney)
+	require.Equal(t, 340.0, balanceLog.AfterMoney)
+	require.Equal(t, "supply_order", balanceLog.RelatedType)
+	require.Equal(t, "agent-1", balanceLog.RelatedID)
+	require.Equal(t, "创建供货订单: manual", balanceLog.Remark)
+}
+
+func TestAdminSupplyOrderServiceProcessSupplyOrderCreatesCardsAuditAndStats(t *testing.T) {
+	db := setupAdminSupplyOrderServiceTestDB(t)
+	service := NewAdminSupplyOrderService(db)
+	now := time.Date(2026, 5, 15, 12, 0, 0, 0, time.UTC)
+	require.NoError(t, db.Create(&models.Agent{AgentID: "agent-1", UserID: "owner-1", Name: "Agent One", Status: models.AgentStatusActive}).Error)
+	require.NoError(t, db.Create(&models.Product{ProductID: "product-1", AppID: "app-1", Name: "Month", Type: models.ProductTypeTime, TimeValue: 30, PointsValue: 5, Price: 100}).Error)
+	order := &models.SupplyOrder{OrderNo: "SUP-PROCESS", UserID: "owner-1", AppID: "app-1", AgentID: "agent-1", AgentName: "Agent One", ProductID: "product-1", ProductName: "Month", ProductType: models.ProductTypeTime, Quantity: 2, TotalPrice: 160, Status: models.SupplyOrderStatusPending}
+	require.NoError(t, db.Create(order).Error)
+
+	cards, err := service.ProcessSupplyOrder(order, []string{"CARD-CODE-000001", "CARD-CODE-000002"}, now)
+	require.NoError(t, err)
+	require.Equal(t, []string{"CARD-CODE-000001", "CARD-CODE-000002"}, cards)
+
+	var storedCards []models.Card
+	require.NoError(t, db.Order("code ASC").Find(&storedCards).Error)
+	require.Len(t, storedCards, 2)
+	require.Equal(t, "CARD-CODE-000001", storedCards[0].Code)
+	require.Equal(t, 30, storedCards[0].TimeValue)
+	require.Equal(t, 5, storedCards[0].PointsValue)
+	require.Equal(t, "SUP-PROCESS", storedCards[0].BatchNo)
+
+	var auditRecords []models.AgentAuditRecord
+	require.NoError(t, db.Order("card_code ASC").Find(&auditRecords).Error)
+	require.Len(t, auditRecords, 2)
+	require.Equal(t, storedCards[0].CardID, auditRecords[0].CardID)
+	require.Equal(t, "SUP-PROCESS", auditRecords[0].SupplyOrder)
+	require.Equal(t, models.AuditRecordStatusUnused, auditRecords[0].Status)
+	require.Equal(t, now, auditRecords[0].FetchTime)
+
+	reloaded, err := service.GetSupplyOrderByOrderNo("owner-1", "SUP-PROCESS")
+	require.NoError(t, err)
+	require.Equal(t, models.SupplyOrderStatusCompleted, reloaded.Status)
+	require.Equal(t, models.StringArray(cards), reloaded.Cards)
+	require.NotNil(t, reloaded.CompletedAt)
+
+	var agent models.Agent
+	require.NoError(t, db.Where("agent_id = ?", "agent-1").First(&agent).Error)
+	require.Equal(t, 160.0, agent.TotalSales)
+	require.Equal(t, 1, agent.TotalOrders)
+	require.NotNil(t, agent.LastActive)
+}
+
+func TestAdminSupplyOrderServiceProcessSupplyOrderMarksFailedOnCardCreateError(t *testing.T) {
+	db := setupAdminSupplyOrderServiceTestDB(t)
+	service := NewAdminSupplyOrderService(db)
+	order := &models.SupplyOrder{OrderNo: "SUP-FAIL", UserID: "owner-1", AppID: "app-1", AgentID: "agent-1", AgentName: "Agent One", ProductName: "Month", ProductType: models.ProductTypeTime, Quantity: 1, Status: models.SupplyOrderStatusPending}
+	require.NoError(t, db.Create(order).Error)
+	require.NoError(t, db.Create(&models.Card{CardID: "card-existing", AppID: "app-1", Code: "DUPLICATE-CARD", Type: models.ProductTypeTime}).Error)
+
+	_, err := service.ProcessSupplyOrder(order, []string{"DUPLICATE-CARD"}, time.Now())
+	require.Error(t, err)
+
+	reloaded, err := service.GetSupplyOrderByOrderNo("owner-1", "SUP-FAIL")
+	require.NoError(t, err)
+	require.Equal(t, models.SupplyOrderStatusFailed, reloaded.Status)
+	require.Equal(t, "生成卡密失败", reloaded.AdminRemark)
+}
+
+func TestAdminSupplyOrderServiceCancelDeleteAndRetry(t *testing.T) {
+	db := setupAdminSupplyOrderServiceTestDB(t)
+	service := NewAdminSupplyOrderService(db)
+	require.NoError(t, db.Create(&models.Agent{AgentID: "agent-1", UserID: "owner-1", Name: "Agent One", Balance: 100}).Error)
+	order := &models.SupplyOrder{OrderNo: "SUP-CANCEL", UserID: "owner-1", AppID: "app-1", AgentID: "agent-1", AgentName: "Agent One", Quantity: 1, TotalPrice: 60, Status: models.SupplyOrderStatusPending, Remark: "cancel me"}
+	require.NoError(t, db.Create(order).Error)
+
+	require.NoError(t, service.CancelSupplyOrder(order, "owner-1"))
+	agent, err := service.FindAgentForUser("agent-1", "owner-1")
+	require.NoError(t, err)
+	require.Equal(t, 160.0, agent.Balance)
+
+	var balanceLog models.BalanceLog
+	require.NoError(t, db.Where("related_id = ?", "SUP-CANCEL").First(&balanceLog).Error)
+	require.Equal(t, models.BalanceLogTypeCompensate, balanceLog.Type)
+	require.Equal(t, 60.0, balanceLog.MoneyChange)
+	require.Equal(t, 100.0, balanceLog.BeforeMoney)
+	require.Equal(t, 160.0, balanceLog.AfterMoney)
+	require.Equal(t, "supply_order_cancel", balanceLog.RelatedType)
+	require.Equal(t, "取消供货订单退款: cancel me", balanceLog.Remark)
+
+	reloaded, err := service.GetSupplyOrderByOrderNo("owner-1", "SUP-CANCEL")
+	require.NoError(t, err)
+	require.Equal(t, models.SupplyOrderStatusFailed, reloaded.Status)
+
+	require.NoError(t, service.RetrySupplyOrder(reloaded))
+	reloaded, err = service.GetSupplyOrderByOrderNo("owner-1", "SUP-CANCEL")
+	require.NoError(t, err)
+	require.Equal(t, models.SupplyOrderStatusPending, reloaded.Status)
+
+	require.NoError(t, service.DeleteSupplyOrder(reloaded))
+	_, err = service.GetSupplyOrderByOrderNo("owner-1", "SUP-CANCEL")
+	require.Error(t, err)
+	require.True(t, errors.Is(err, gorm.ErrRecordNotFound))
+}

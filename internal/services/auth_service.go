@@ -1,0 +1,206 @@
+package services
+
+import (
+	"hexmlm/database/models"
+	"hexmlm/internal/kit"
+	"time"
+
+	"go.uber.org/zap"
+	"golang.org/x/crypto/bcrypt"
+	"gorm.io/gorm"
+)
+
+// LoginResult 登录结果
+type LoginResult struct {
+	UserID    string
+	Username  string
+	Role      string
+	IsAgent   bool
+	AgentInfo *models.Agent // 如果是代理商登录，包含代理商信息
+}
+
+// LoginError 登录错误类型
+type LoginError struct {
+	Code    int
+	Message string
+}
+
+func (e *LoginError) Error() string {
+	return e.Message
+}
+
+// AuthService 认证服务
+type AuthService struct {
+	db *gorm.DB
+}
+
+// NewAuthService 创建认证服务实例。允许注入 DB，便于测试；无参时使用默认 DB。
+func NewAuthService(db ...*gorm.DB) *AuthService {
+	selectedDB := selectServiceDB(db...)
+	return &AuthService{db: selectedDB}
+}
+
+// ValidateLogin 验证登录凭证
+// 返回登录结果或错误
+func (s *AuthService) ValidateLogin(username, password string) (*LoginResult, *LoginError) {
+	// 1. 先尝试作为管理员查询
+	var user models.User
+	userErr := s.db.Where("username = ?", username).First(&user).Error
+
+	if userErr == nil {
+		// 找到管理员用户
+		if err := bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(password)); err != nil {
+			kit.Logger.Warn("登录失败：密码错误（管理员）",
+				zap.String("username", username),
+				zap.String("user_id", user.UserID))
+			return nil, &LoginError{Code: 401, Message: "账号或密码错误，请检查后重试"}
+		}
+
+		return &LoginResult{
+			UserID:   user.UserID,
+			Username: user.Username,
+			Role:     user.Role,
+			IsAgent:  false,
+		}, nil
+	}
+
+	// 检查是否是其他错误
+	if userErr != gorm.ErrRecordNotFound {
+		kit.Logger.Error("登录失败：查询管理员账号失败",
+			zap.String("username", username),
+			zap.Error(userErr))
+		return nil, &LoginError{Code: 500, Message: "系统繁忙，请稍后再试"}
+	}
+
+	// 2. 尝试作为代理商查询
+	var agent models.Agent
+	agentErr := s.db.Where("username = ?", username).First(&agent).Error
+
+	if agentErr != nil {
+		if agentErr != gorm.ErrRecordNotFound {
+			kit.Logger.Error("登录失败：查询代理账号失败",
+				zap.String("username", username),
+				zap.Error(agentErr))
+			return nil, &LoginError{Code: 500, Message: "系统繁忙，请稍后再试"}
+		}
+		kit.Logger.Warn("登录失败：用户不存在",
+			zap.String("username", username))
+		return nil, &LoginError{Code: 401, Message: "账号或密码错误，请检查后重试"}
+	}
+
+	// 检查代理商状态
+	if agent.Status != models.AgentStatusActive {
+		kit.Logger.Warn("登录失败：代理商未激活",
+			zap.String("username", username),
+			zap.String("agent_id", agent.AgentID),
+			zap.String("status", agent.Status))
+		return nil, &LoginError{Code: 403, Message: "代理账号尚未启用，请联系管理员激活后再登录"}
+	}
+
+	// 验证密码
+	if err := bcrypt.CompareHashAndPassword([]byte(agent.PasswordHash), []byte(password)); err != nil {
+		kit.Logger.Warn("登录失败：密码错误（代理商）",
+			zap.String("username", username),
+			zap.String("agent_id", agent.AgentID))
+		return nil, &LoginError{Code: 401, Message: "账号或密码错误，请检查后重试"}
+	}
+
+	return &LoginResult{
+		UserID:    agent.AgentID,
+		Username:  agent.Username,
+		Role:      models.UserRoleAgent,
+		IsAgent:   true,
+		AgentInfo: &agent,
+	}, nil
+}
+
+// UpdateLastLoginTime 更新最后登录时间
+func (s *AuthService) UpdateLastLoginTime(userID string, isAgent bool) {
+	now := time.Now()
+	if isAgent {
+		if err := s.db.Model(&models.Agent{}).Where("agent_id = ?", userID).Update("last_active", &now).Error; err != nil {
+			kit.Logger.Error("登录成功但更新最后登录时间失败（代理商）",
+				zap.String("agent_id", userID),
+				zap.Error(err))
+		}
+	} else {
+		if err := s.db.Model(&models.User{}).Where("user_id = ?", userID).Update("last_login_at", &now).Error; err != nil {
+			kit.Logger.Error("登录成功但更新最后登录时间失败（管理员）",
+				zap.String("user_id", userID),
+				zap.Error(err))
+		}
+	}
+}
+
+// ValidatePassword 验证密码强度
+func (s *AuthService) ValidatePassword(password string) (valid bool, message string) {
+	if len(password) < 6 {
+		return false, "密码长度至少6位"
+	}
+	if len(password) > 72 {
+		return false, "密码长度不能超过72位"
+	}
+	return true, ""
+}
+
+// HashPassword 对密码进行哈希
+func (s *AuthService) HashPassword(password string) (string, error) {
+	bytes, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+	return string(bytes), err
+}
+
+// CheckPassword 验证密码
+func (s *AuthService) CheckPassword(hashedPassword, password string) bool {
+	err := bcrypt.CompareHashAndPassword([]byte(hashedPassword), []byte(password))
+	return err == nil
+}
+
+// GetAdminProfile 获取管理员个人资料。
+func (s *AuthService) GetAdminProfile(userID string) (*models.User, error) {
+	var user models.User
+	if err := s.db.Where("user_id = ?", userID).First(&user).Error; err != nil {
+		return nil, err
+	}
+	return &user, nil
+}
+
+// GetAgentProfile 获取代理商个人资料。
+func (s *AuthService) GetAgentProfile(agentID string) (*models.Agent, error) {
+	var agent models.Agent
+	if err := s.db.Where("agent_id = ?", agentID).First(&agent).Error; err != nil {
+		return nil, err
+	}
+	return &agent, nil
+}
+
+// IsAdminEmailTaken 检查管理员邮箱是否被其他用户占用。
+func (s *AuthService) IsAdminEmailTaken(email, excludeUserID string) (bool, error) {
+	var count int64
+	if err := s.db.Model(&models.User{}).
+		Where("email = ? AND user_id != ?", email, excludeUserID).
+		Count(&count).Error; err != nil {
+		return false, err
+	}
+	return count > 0, nil
+}
+
+// IsAgentEmailTaken 检查代理商邮箱是否被其他代理商占用。
+func (s *AuthService) IsAgentEmailTaken(email, excludeAgentID string) (bool, error) {
+	var count int64
+	if err := s.db.Model(&models.Agent{}).
+		Where("email = ? AND agent_id != ?", email, excludeAgentID).
+		Count(&count).Error; err != nil {
+		return false, err
+	}
+	return count > 0, nil
+}
+
+// SaveAdminProfile 保存管理员个人资料。
+func (s *AuthService) SaveAdminProfile(user *models.User) error {
+	return s.db.Save(user).Error
+}
+
+// SaveAgentProfile 保存代理商个人资料。
+func (s *AuthService) SaveAgentProfile(agent *models.Agent) error {
+	return s.db.Save(agent).Error
+}

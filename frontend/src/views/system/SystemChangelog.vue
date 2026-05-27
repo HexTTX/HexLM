@@ -1,0 +1,669 @@
+﻿<script setup lang="ts">
+import { ref, onMounted, computed } from 'vue';
+import { Card, CardContent } from '@/components/ui/card';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from '@/components/ui/dialog';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import ListEmptyState from '@/components/ListEmptyState.vue';
+import ListErrorState from '@/components/ListErrorState.vue';
+import ListLoadingState from '@/components/ListLoadingState.vue';
+import StaleDataAlert from '@/components/StaleDataAlert.vue';
+import {
+    History, Rocket, Bug, Sparkles, AlertTriangle, ChevronDown, ChevronUp,
+    Calendar, GitCommit, Loader2, RefreshCw, Plus, Trash2, PlusCircle,
+    Eye, GripVertical, Zap, Lightbulb, Check, Shield
+} from 'lucide-vue-next';
+import { cn } from '@/lib/utils';
+import { dialogInputClass, dialogSelectTriggerClass } from '@/lib/dialogFormStyles';
+import api from '@/lib/axios';
+import { useToast } from '@/composables/useToast';
+import { getErrorMessage } from '@/utils/errors';
+import type { Component } from 'vue';
+
+const toast = useToast();
+
+const isRefreshing = ref(false);
+const refreshChangelog = async () => {
+    isRefreshing.value = true;
+    const ok = await loadChangelog();
+    isRefreshing.value = false;
+    if (ok) {
+        toast.success('更新日志已刷新');
+    }
+};
+
+interface ChangeItem {
+    type: 'feature' | 'fix' | 'improve' | 'breaking' | 'security' | 'perf' | 'refactor';
+    desc: string;
+}
+
+interface VersionLog {
+    id?: number;
+    version: string;
+    date: string;
+    tag: 'latest' | 'stable' | 'beta' | null;
+    changes: ChangeItem[];
+}
+
+const changelog = ref<VersionLog[]>([]);
+const loading = ref(false);
+const hasMore = ref(true);
+const page = ref(1);
+const loadError = ref('');
+const expandedVersions = ref<string[]>([]);
+
+const expandLatestVersion = () => {
+    const latestVersion = changelog.value[0]?.version;
+    expandedVersions.value = latestVersion ? [latestVersion] : [];
+};
+
+// Debug 模式
+const isDebugMode = ref(false);
+
+// 加载 debug 模式状态
+const loadDebugMode = async () => {
+    try {
+        const res = await api.get('system/debug-mode');
+        isDebugMode.value = res.data.debug || false;
+    } catch {
+        isDebugMode.value = false;
+    }
+};
+
+// 加载更新日志
+const loadChangelog = async (loadMore = false): Promise<boolean> => {
+    const targetPage = loadMore ? page.value + 1 : 1;
+    const hadCachedItems = changelog.value.length > 0;
+
+    loading.value = true;
+    loadError.value = '';
+    try {
+        const res = await api.get('system/changelog', { params: { page: targetPage } });
+        const items = res.data.items || [];
+        if (loadMore) {
+            changelog.value.push(...items);
+        } else {
+            changelog.value = items;
+            expandLatestVersion();
+        }
+        page.value = targetPage;
+        hasMore.value = items.length >= 10;
+        return true;
+    } catch (err) {
+        console.error('加载更新日志失败', err);
+        loadError.value = '更新日志加载失败，请确认后端服务可用';
+        if (loadMore) {
+            toast.error('加载更早版本失败');
+        } else if (hadCachedItems) {
+            toast.error(loadError.value);
+        }
+        return false;
+    } finally {
+        loading.value = false;
+    }
+};
+
+const typeConfig: Record<string, { label: string; icon: Component; color: string; bg: string; border: string }> = {
+    feature: { label: '新功能', icon: Sparkles, color: 'text-green-500', bg: 'bg-green-500/10', border: 'border-green-500/30' },
+    fix: { label: '修复', icon: Bug, color: 'text-blue-500', bg: 'bg-blue-500/10', border: 'border-blue-500/30' },
+    improve: { label: '优化', icon: Rocket, color: 'text-purple-500', bg: 'bg-purple-500/10', border: 'border-purple-500/30' },
+    breaking: { label: '破坏性', icon: AlertTriangle, color: 'text-red-500', bg: 'bg-red-500/10', border: 'border-red-500/30' },
+    security: { label: '安全', icon: Shield, color: 'text-amber-500', bg: 'bg-amber-500/10', border: 'border-amber-500/30' },
+    perf: { label: '性能', icon: Zap, color: 'text-orange-500', bg: 'bg-orange-500/10', border: 'border-orange-500/30' },
+    refactor: { label: '重构', icon: GitCommit, color: 'text-cyan-500', bg: 'bg-cyan-500/10', border: 'border-cyan-500/30' }
+};
+
+const fallbackTypeConfig = { label: '其他', icon: GitCommit, color: 'text-muted-foreground', bg: 'bg-muted', border: 'border-border' };
+const getTypeConfig = (type: string) => typeConfig[type] ?? fallbackTypeConfig;
+
+const tagConfig: Record<string, { label: string; color: string; bg: string }> = {
+    latest: { label: '最新', color: 'text-green-500', bg: 'bg-green-500/10' },
+    stable: { label: '稳定', color: 'text-blue-500', bg: 'bg-blue-500/10' },
+    beta: { label: '测试', color: 'text-amber-500', bg: 'bg-amber-500/10' }
+};
+
+const toggleVersion = (version: string) => {
+    const idx = expandedVersions.value.indexOf(version);
+    if (idx >= 0) expandedVersions.value.splice(idx, 1);
+    else expandedVersions.value.push(version);
+};
+
+// ========== 发布日志弹窗 ==========
+const publishDialogOpen = ref(false);
+const publishing = ref(false);
+const publishForm = ref({
+    version: '',
+    date: new Date().toISOString().split('T')[0],
+    tag: '' as string,
+    changes: [{ type: 'feature' as ChangeItem['type'], desc: '' }]
+});
+
+// 计算建议的下一个版本号
+const suggestedVersion = computed(() => {
+    if (changelog.value.length === 0) return '1.0.0';
+    const latestEntry = changelog.value[0];
+    if (!latestEntry) return '1.0.0';
+    const latest = latestEntry.version;
+    const parts = latest.split('.').map(Number);
+    if (parts.length === 3 && parts[2] !== undefined) {
+        parts[2] += 1; // 递增补丁版本
+        const newVersion = parts.join('.');
+        // 检查新版本号是否已存在
+        if (changelog.value.some(l => l.version === newVersion)) {
+            // 如果已存在，继续递增
+            parts[2] += 1;
+            return parts.join('.');
+        }
+        return newVersion;
+    }
+    return '';
+});
+
+// 版本号验证
+const versionError = computed(() => {
+    if (!publishForm.value.version) return '';
+    const pattern = /^\d+\.\d+\.\d+$/;
+    if (!pattern.test(publishForm.value.version)) {
+        return '格式应为 x.y.z';
+    }
+    // 检查是否已存在
+    if (changelog.value.some(l => l.version === publishForm.value.version)) {
+        return '版本已存在';
+    }
+    return '';
+});
+
+// 有效的更新内容数量
+const validChangesCount = computed(() => {
+    return publishForm.value.changes.filter(c => c.desc.trim()).length;
+});
+
+// 预览数据
+const previewData = computed(() => ({
+    version: publishForm.value.version || suggestedVersion.value,
+    date: publishForm.value.date,
+    tag: publishForm.value.tag === 'none' ? null : (publishForm.value.tag || null),
+    changes: publishForm.value.changes.filter(c => c.desc.trim())
+}));
+
+// 是否可以发布
+const canPublish = computed(() => {
+    return publishForm.value.version &&
+           !versionError.value &&
+           validChangesCount.value > 0;
+});
+
+const openPublishDialog = () => {
+    publishForm.value = {
+        version: suggestedVersion.value,
+        date: new Date().toISOString().split('T')[0],
+        tag: 'none',
+        changes: [{ type: 'feature', desc: '' }]
+    };
+    publishDialogOpen.value = true;
+};
+
+const addChangeItem = (type: ChangeItem['type'] = 'feature') => {
+    publishForm.value.changes.push({ type, desc: '' });
+    // 自动聚焦到新添加的输入框
+    setTimeout(() => {
+        const inputs = document.querySelectorAll('.change-input');
+        const lastInput = inputs[inputs.length - 1] as HTMLInputElement;
+        lastInput?.focus();
+    }, 50);
+};
+
+const removeChangeItem = (index: number) => {
+    if (publishForm.value.changes.length > 1) {
+        publishForm.value.changes.splice(index, 1);
+    }
+};
+
+// 快捷添加指定类型
+const quickAddType = (type: ChangeItem['type']) => {
+    addChangeItem(type);
+};
+
+// 处理输入框回车
+const handleInputKeydown = (e: KeyboardEvent, index: number) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        // 如果当前行有内容，添加新行
+        const currentChange = publishForm.value.changes[index];
+        if (currentChange?.desc.trim()) {
+            addChangeItem(currentChange.type);
+        }
+    }
+};
+
+// 拖拽排序
+const dragIndex = ref<number | null>(null);
+const dragOverIndex = ref<number | null>(null);
+
+const onDragStart = (index: number) => {
+    dragIndex.value = index;
+};
+
+const onDragOver = (e: DragEvent, index: number) => {
+    e.preventDefault();
+    dragOverIndex.value = index;
+};
+
+const onDrop = (index: number) => {
+    if (dragIndex.value !== null && dragIndex.value !== index) {
+        const item = publishForm.value.changes.splice(dragIndex.value, 1)[0];
+        if (!item) {
+            dragOverIndex.value = null;
+            dragIndex.value = null;
+            return;
+        }
+        publishForm.value.changes.splice(index, 0, item);
+    }
+    dragIndex.value = null;
+    dragOverIndex.value = null;
+};
+
+const onDragEnd = () => {
+    dragIndex.value = null;
+    dragOverIndex.value = null;
+};
+
+const handlePublish = async () => {
+    if (!canPublish.value) {
+        if (!publishForm.value.version) {
+            toast.warning('请输入版本号');
+        } else if (versionError.value) {
+            toast.warning(versionError.value);
+        } else if (validChangesCount.value === 0) {
+            toast.warning('请至少添加一条更新内容');
+        }
+        return;
+    }
+
+    publishing.value = true;
+    try {
+        const tagValue = publishForm.value.tag === 'none' ? null : (publishForm.value.tag || null);
+        await api.post('system/changelog', {
+            version: publishForm.value.version,
+            date: publishForm.value.date,
+            tag: tagValue,
+            changes: publishForm.value.changes.filter(c => c.desc.trim())
+        });
+        toast.success('发布成功');
+        publishDialogOpen.value = false;
+        loadChangelog();
+    } catch (err: unknown) {
+        toast.error(getErrorMessage(err, '发布失败'));
+    } finally {
+        publishing.value = false;
+    }
+};
+
+onMounted(() => {
+    loadChangelog();
+    loadDebugMode();
+});
+
+// 删除日志
+const handleDelete = async (log: VersionLog) => {
+    if (!log.id) return;
+    try {
+        await api.delete(`/system/changelog/${log.id}`);
+        toast.deleted('删除成功');
+        loadChangelog();
+    } catch (err: unknown) {
+        toast.error(getErrorMessage(err, '删除失败'));
+    }
+};
+</script>
+
+<template>
+    <!-- Teleport 刷新按钮到 MainLayout（defer 等待目标渲染） -->
+    <Teleport to="#page-header-actions" defer>
+        <Button size="sm" variant="outline" class="h-8 text-xs" :disabled="isRefreshing" @click="refreshChangelog">
+            <RefreshCw :class="cn('w-3.5 h-3.5 mr-1.5', isRefreshing && 'animate-spin')" /> 刷新
+        </Button>
+    </Teleport>
+
+    <!-- Debug 模式：底栏发布按钮 -->
+    <Teleport to="#page-footer-actions" v-if="isDebugMode" defer>
+        <div class="flex items-center gap-3 ml-auto">
+            <Badge class="bg-amber-500/10 text-amber-500 text-[10px]">开发模式</Badge>
+            <Button size="sm" @click="openPublishDialog"
+                class="h-9 text-xs px-6 font-bold shadow-md bg-primary hover:bg-primary/90 hover:shadow-lg hover:shadow-primary/20 text-primary-foreground transition-all duration-200">
+                <Plus class="w-3.5 h-3.5 mr-1.5" /> 发布日志
+            </Button>
+        </div>
+    </Teleport>
+
+    <div class="flex-1 overflow-y-auto p-4 space-y-4 animate-in fade-in duration-300">
+        <!-- 统计 -->
+        <div class="grid grid-cols-4 gap-3">
+            <Card class="shadow-none border-muted">
+                <CardContent class="p-3 text-center">
+                    <p class="text-2xl font-black text-primary">{{ changelog.length }}</p>
+                    <p class="text-[10px] text-muted-foreground">版本总数</p>
+                </CardContent>
+            </Card>
+            <Card class="shadow-none border-muted border-green-500/20 bg-green-500/5">
+                <CardContent class="p-3 text-center">
+                    <p class="text-2xl font-black text-green-600">
+                        {{ changelog.reduce((acc, v) => acc + v.changes.filter(c => c.type === 'feature').length, 0) }}
+                    </p>
+                    <p class="text-[10px] text-muted-foreground">新功能</p>
+                </CardContent>
+            </Card>
+            <Card class="shadow-none border-muted border-blue-500/20 bg-blue-500/5">
+                <CardContent class="p-3 text-center">
+                    <p class="text-2xl font-black text-blue-600">
+                        {{ changelog.reduce((acc, v) => acc + v.changes.filter(c => c.type === 'fix').length, 0) }}
+                    </p>
+                    <p class="text-[10px] text-muted-foreground">问题修复</p>
+                </CardContent>
+            </Card>
+            <Card class="shadow-none border-muted border-purple-500/20 bg-purple-500/5">
+                <CardContent class="p-3 text-center">
+                    <p class="text-2xl font-black text-purple-600">
+                        {{ changelog.reduce((acc, v) => acc + v.changes.filter(c => c.type === 'improve').length, 0) }}
+                    </p>
+                    <p class="text-[10px] text-muted-foreground">性能优化</p>
+                </CardContent>
+            </Card>
+        </div>
+
+        <div v-if="loadError && changelog.length > 0" class="py-1">
+            <StaleDataAlert
+                title="当前显示的是上次成功加载的数据"
+                :message="loadError"
+                @retry="loadChangelog()"
+            />
+        </div>
+
+        <!-- 版本列表 -->
+        <div v-if="changelog.length > 0" class="space-y-3 py-1">
+            <Card v-for="log in changelog" :key="log.version" class="shadow-none border-muted hover:border-primary/30 hover:shadow-lg hover:shadow-primary/10 hover:scale-[1.01] transition-all duration-200 cursor-pointer">
+                <CardContent class="p-0">
+                    <button @click="toggleVersion(log.version)"
+                        class="w-full p-4 flex items-center justify-between hover:bg-background/70 transition-colors">
+                        <div class="flex items-center space-x-3">
+                            <div class="flex items-center space-x-2">
+                                <GitCommit class="w-5 h-5 text-primary" />
+                                <span class="text-lg font-bold">v{{ log.version }}</span>
+                            </div>
+                            <Badge v-if="log.tag" :class="cn('text-[10px]', tagConfig[log.tag]?.bg || '', tagConfig[log.tag]?.color || '')">
+                                {{ tagConfig[log.tag]?.label || log.tag }}
+                            </Badge>
+                        </div>
+                        <div class="flex items-center space-x-4">
+                            <div class="flex items-center space-x-1">
+                                <Badge v-for="type in ['feature', 'fix', 'improve', 'breaking']" :key="type"
+                                    v-show="log.changes.some(c => c.type === type)"
+                                    :class="cn('text-[8px] px-1', typeConfig[type]?.bg || '', typeConfig[type]?.color || '')">
+                                    {{ log.changes.filter(c => c.type === type).length }}
+                                </Badge>
+                            </div>
+                            <div class="flex items-center space-x-1 text-xs text-muted-foreground">
+                                <Calendar class="w-3 h-3" />
+                                <span>{{ log.date }}</span>
+                            </div>
+                            <!-- Debug 模式：删除按钮 -->
+                            <Button v-if="isDebugMode && log.id" variant="ghost" size="icon" tooltip="删除日志" class="h-7 w-7 text-destructive"
+                                @click.stop="handleDelete(log)">
+                                <Trash2 class="w-3.5 h-3.5" />
+                            </Button>
+                            <component :is="expandedVersions.includes(log.version) ? ChevronUp : ChevronDown"
+                                class="w-4 h-4 text-muted-foreground" />
+                        </div>
+                    </button>
+
+                    <div v-if="expandedVersions.includes(log.version)" class="px-4 pb-4 border-t">
+                        <div class="pt-4 space-y-2">
+                            <div v-for="(change, idx) in log.changes" :key="idx"
+                                class="flex items-start space-x-3 p-2 rounded-lg hover:bg-background/70 transition-colors">
+                                <Badge :class="cn('text-[10px] shrink-0', getTypeConfig(change.type).bg, getTypeConfig(change.type).color)">
+                                    <component :is="getTypeConfig(change.type).icon" class="w-3 h-3 mr-1" />
+                                    {{ getTypeConfig(change.type).label || change.type }}
+                                </Badge>
+                                <span class="text-sm">{{ change.desc }}</span>
+                            </div>
+                        </div>
+                    </div>
+                </CardContent>
+            </Card>
+        </div>
+
+        <!-- 加载更多 -->
+        <div v-if="hasMore" class="text-center py-4">
+            <Button variant="outline" class="text-xs" :disabled="loading" @click="loadChangelog(true)">
+                <Loader2 v-if="loading" class="w-3 h-3 mr-1.5 animate-spin" />
+                加载更早版本
+            </Button>
+        </div>
+
+        <!-- 加载中 -->
+        <ListLoadingState v-if="loading && changelog.length === 0" message="加载中..." />
+
+        <!-- 加载失败 -->
+        <div v-else-if="loadError && changelog.length === 0" class="py-12">
+            <ListErrorState
+                title="更新日志暂时不可用"
+                :message="loadError"
+                @retry="loadChangelog()"
+            />
+        </div>
+
+        <!-- 暂无数据 -->
+        <ListEmptyState v-else-if="!loading && changelog.length === 0" :icon="History" message="暂无更新日志" compact />
+    </div>
+
+    <!-- 发布日志弹窗 -->
+    <Dialog :open="publishDialogOpen" @update:open="v => publishDialogOpen = v">
+        <DialogContent class="max-w-2xl max-h-[85vh] overflow-hidden flex flex-col">
+            <DialogHeader class="flex-shrink-0">
+                <DialogTitle class="flex items-center">
+                    <GitCommit class="w-5 h-5 mr-2 text-primary" /> 发布更新日志
+                </DialogTitle>
+                <DialogDescription class="text-xs">
+                    填写版本信息和更新内容，支持拖拽排序、回车快速添加
+                </DialogDescription>
+            </DialogHeader>
+
+            <div class="flex-1 overflow-y-auto space-y-4 pr-1">
+                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
+                    <div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                        <div class="space-y-1.5">
+                            <Label class="block text-xs font-bold opacity-70 uppercase">版本号</Label>
+                            <div class="relative">
+                                <Input
+                                    v-model="publishForm.version"
+                                    :placeholder="suggestedVersion"
+                                    :class="cn('h-9 w-full min-w-0 rounded-md font-mono', versionError && 'border-red-500 focus-visible:ring-red-500')"
+                                />
+                                <Check v-if="publishForm.version && !versionError" class="absolute right-2.5 top-1/2 -translate-y-1/2 w-4 h-4 text-green-500" />
+                            </div>
+                            <p v-if="versionError" class="text-[10px] text-red-500">{{ versionError }}</p>
+                            <p v-else-if="!publishForm.version" class="text-[10px] text-muted-foreground">建议: {{ suggestedVersion }}</p>
+                        </div>
+                        <div class="space-y-1.5">
+                            <Label class="block text-xs font-bold opacity-70 uppercase">发布日期</Label>
+                            <Input v-model="publishForm.date" type="date" :class="['changelog-date-input h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
+                        </div>
+                        <div class="space-y-1.5">
+                            <Label class="block text-xs font-bold opacity-70 uppercase">版本标签</Label>
+                            <Select v-model="publishForm.tag">
+                                <SelectTrigger :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]"><SelectValue placeholder="无标签" /></SelectTrigger>
+                                <SelectContent>
+                                    <SelectItem value="none">无标签</SelectItem>
+                                    <SelectItem value="latest">
+                                        <span class="flex items-center"><span class="w-2 h-2 rounded-full bg-green-500 mr-2"></span>最新</span>
+                                    </SelectItem>
+                                    <SelectItem value="stable">
+                                        <span class="flex items-center"><span class="w-2 h-2 rounded-full bg-blue-500 mr-2"></span>稳定</span>
+                                    </SelectItem>
+                                    <SelectItem value="beta">
+                                        <span class="flex items-center"><span class="w-2 h-2 rounded-full bg-amber-500 mr-2"></span>测试</span>
+                                    </SelectItem>
+                                </SelectContent>
+                            </Select>
+                        </div>
+                    </div>
+                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary">
+                        基础信息
+                    </span>
+                </div>
+
+                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 space-y-3">
+                    <div class="flex items-center pl-8">
+                        <div class="flex flex-wrap items-center gap-1">
+                            <button
+                                v-for="(config, type) in typeConfig" :key="type"
+                                @click="quickAddType(type as ChangeItem['type'])"
+                                :class="cn(
+                                    'flex items-center gap-1 px-2 py-1 rounded-md text-[10px] font-medium transition-all',
+                                    'border hover:scale-105',
+                                    config.bg, config.color, config.border
+                                )"
+                            >
+                                <component :is="config.icon" class="w-3 h-3" />
+                                {{ config.label }}
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- 更新条目列表 -->
+                    <div class="space-y-2 max-h-[200px] overflow-y-auto">
+                        <div
+                            v-for="(item, index) in publishForm.changes" :key="index"
+                            draggable="true"
+                            @dragstart="onDragStart(index)"
+                            @dragover="(e: DragEvent) => onDragOver(e, index)"
+                            @drop="onDrop(index)"
+                            @dragend="onDragEnd"
+                            :class="cn(
+                                'flex items-center gap-2 p-2 rounded-lg border transition-all',
+                                'hover:bg-background/70',
+                                dragOverIndex === index && dragIndex !== index && 'border-primary border-dashed bg-primary/5',
+                                dragIndex === index && 'opacity-50'
+                            )"
+                        >
+                            <!-- 拖拽手柄 -->
+                            <GripVertical class="w-4 h-4 text-muted-foreground/50 cursor-grab active:cursor-grabbing flex-shrink-0" />
+
+                            <!-- 类型选择器 -->
+                            <button
+                                @click="item.type = ({ feature: 'fix', fix: 'improve', improve: 'perf', perf: 'security', security: 'refactor', refactor: 'breaking', breaking: 'feature' } as const)[item.type]"
+                                :class="cn(
+                                    'flex items-center gap-1 px-2 py-1 rounded text-[10px] font-medium transition-all flex-shrink-0',
+                                    'border hover:scale-105',
+                                    getTypeConfig(item.type).bg, getTypeConfig(item.type).color, getTypeConfig(item.type).border
+                                )"
+                                title="点击切换类型"
+                            >
+                                <component :is="getTypeConfig(item.type).icon" class="w-3 h-3" />
+                                {{ getTypeConfig(item.type).label || item.type }}
+                            </button>
+
+                            <!-- 内容输入 -->
+                            <Input
+                                v-model="item.desc"
+                                placeholder="输入更新内容，按 Enter 添加新行..."
+                                :class="['h-8 flex-1 change-input rounded-md', dialogInputClass]"
+                                @keydown="(e: KeyboardEvent) => handleInputKeydown(e, index)"
+                            />
+
+                            <!-- 删除按钮 -->
+                            <Button
+                                v-if="publishForm.changes.length > 1"
+                                variant="ghost" size="icon"
+                                class="h-8 w-8 text-muted-foreground hover:text-destructive flex-shrink-0"
+                                @click="removeChangeItem(index)"
+                            >
+                                <Trash2 class="w-4 h-4" />
+                            </Button>
+                        </div>
+                    </div>
+
+                    <!-- 添加按钮 -->
+                    <button
+                        type="button"
+                        class="w-full h-8 text-xs border border-dashed border-border rounded-md flex items-center justify-center gap-1.5 hover:bg-background/70 transition-colors text-muted-foreground hover:text-foreground"
+                        @click="addChangeItem('feature')"
+                    >
+                        <PlusCircle class="w-3.5 h-3.5" /> 添加更新条目
+                    </button>
+                    <span class="pointer-events-none absolute right-3 top-2 !mt-0 inline-flex items-center rounded-md bg-cyan-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-cyan-600 dark:text-cyan-400">
+                        更新内容
+                    </span>
+                </div>
+
+                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 space-y-3">
+                    <Label class="text-xs font-bold opacity-70 uppercase flex items-center">
+                        <Eye class="w-3 h-3 mr-1.5" /> 发布预览
+                    </Label>
+                    <Card class="shadow-none border-muted">
+                        <CardContent class="p-3">
+                            <div class="flex items-center space-x-3 mb-3">
+                                <GitCommit class="w-4 h-4 text-primary" />
+                                <span class="font-bold">v{{ previewData.version || '?.?.?' }}</span>
+                                <Badge v-if="previewData.tag" :class="cn('text-[10px]', tagConfig[previewData.tag]?.bg, tagConfig[previewData.tag]?.color)">
+                                    {{ tagConfig[previewData.tag]?.label }}
+                                </Badge>
+                                <span class="text-xs text-muted-foreground ml-auto">{{ previewData.date }}</span>
+                            </div>
+                            <div v-if="previewData.changes.length > 0" class="space-y-1.5">
+                                <div v-for="(change, idx) in previewData.changes" :key="idx" class="flex items-start space-x-2">
+                                    <Badge :class="cn('text-[10px] shrink-0', getTypeConfig(change.type).bg, getTypeConfig(change.type).color)">
+                                        <component :is="getTypeConfig(change.type).icon" class="w-3 h-3 mr-1" />
+                                        {{ getTypeConfig(change.type).label || change.type }}
+                                    </Badge>
+                                    <span class="text-sm">{{ change.desc }}</span>
+                                </div>
+                            </div>
+                            <div v-else class="text-center py-4 text-muted-foreground text-sm">
+                                暂无更新内容
+                            </div>
+                        </CardContent>
+                    </Card>
+                    <span class="pointer-events-none absolute right-3 top-2 !mt-0 inline-flex items-center rounded-md bg-amber-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-amber-600 dark:text-amber-400">
+                        发布预览
+                    </span>
+                </div>
+            </div>
+
+            <DialogFooter class="flex-shrink-0 pt-4 border-t mt-4">
+                <div class="flex items-center justify-between w-full">
+                    <p class="text-xs text-muted-foreground">
+                        <Lightbulb class="w-3 h-3 inline mr-1 text-amber-400/60" />
+                        点击类型标签可快速切换类型
+                    </p>
+                    <div class="flex items-center gap-2">
+                        <Button variant="outline" @click="publishDialogOpen = false">取消</Button>
+                        <Button @click="handlePublish" :disabled="publishing || !canPublish">
+                            <Loader2 v-if="publishing" class="w-4 h-4 mr-1.5 animate-spin" />
+                            <Check v-else class="w-4 h-4 mr-1.5" />
+                            发布 v{{ publishForm.version || suggestedVersion }}
+                        </Button>
+                    </div>
+                </div>
+            </DialogFooter>
+        </DialogContent>
+    </Dialog>
+</template>
+
+<style>
+input.changelog-date-input[type="date"] {
+    color-scheme: light dark;
+}
+
+input.changelog-date-input[type="date"]::-webkit-calendar-picker-indicator {
+    cursor: pointer;
+    opacity: 0.72;
+}
+
+input.changelog-date-input[type="date"]::-webkit-calendar-picker-indicator:hover {
+    opacity: 1;
+}
+</style>

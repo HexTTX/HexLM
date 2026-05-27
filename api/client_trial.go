@@ -1,0 +1,150 @@
+package api
+
+import (
+	"errors"
+	"net/http"
+	"strings"
+	"time"
+
+	"hexmlm/internal/kit"
+	"hexmlm/internal/middleware"
+	"hexmlm/internal/services"
+
+	"github.com/gin-gonic/gin"
+)
+
+// ClientTrialLoginRequest 客户端试用登录请求
+type ClientTrialLoginRequest struct {
+	DeviceID      string `json:"device_id"`
+	DeviceInfo    string `json:"device_info"`
+	ClientVersion string `json:"client_version"`
+}
+
+// ClientTrialLogin 客户端试用登录
+func ClientTrialLogin(c *gin.Context) {
+	app := middleware.GetAppFromContext(c)
+	if app == nil {
+		kit.AppAuthFailed(c)
+		return
+	}
+
+	if !app.AllowTrial {
+		kit.BusinessError(c, kit.CodeForbidden, "当前应用未开启试用")
+		return
+	}
+
+	var req ClientTrialLoginRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		kit.ParamError(c)
+		return
+	}
+
+	allowed, errMsg := checkRateLimit(c, 5*time.Second, 5)
+	if !allowed {
+		CreateLoginLog(app.AppID, "", "", req.DeviceID, c.ClientIP(),
+			c.GetHeader("User-Agent"), req.DeviceInfo, c.ClientIP(), req.ClientVersion, "trial", "failed", errMsg)
+		kit.RateLimitedWithMessage(c, errMsg)
+		return
+	}
+
+	if app.ForceUpdate && req.ClientVersion != "" {
+		if err := ValidateClientVersion(app, req.ClientVersion); err != nil {
+			CreateLoginLog(app.AppID, "", "", req.DeviceID, c.ClientIP(),
+				c.GetHeader("User-Agent"), req.DeviceInfo, c.ClientIP(), req.ClientVersion, "trial", "failed", err.Error())
+			kit.BusinessError(c, kit.CodeParamError, err.Error())
+			return
+		}
+	}
+
+	if req.DeviceID != "" {
+		isBanned, err := CheckDeviceBlacklist(app.AppID, req.DeviceID)
+		if err != nil {
+			CreateLoginLog(app.AppID, "", "", req.DeviceID, c.ClientIP(),
+				c.GetHeader("User-Agent"), req.DeviceInfo, c.ClientIP(), req.ClientVersion, "trial", "failed", "设备检查失败")
+			kit.DeviceCheckFailed(c)
+			return
+		}
+		if isBanned {
+			CreateLoginLog(app.AppID, "", "", req.DeviceID, c.ClientIP(),
+				c.GetHeader("User-Agent"), req.DeviceInfo, c.ClientIP(), req.ClientVersion, "trial", "failed", "设备已被封禁")
+			kit.DeviceBanned(c)
+			return
+		}
+	}
+
+	if app.TrialLimitEnabled {
+		trialAllowed, err := CheckTrialLimit(app, req.DeviceID, c.ClientIP())
+		if err != nil || !trialAllowed {
+			errMessage := "试用次数已达上限"
+			if err != nil && strings.TrimSpace(err.Error()) != "" {
+				errMessage = err.Error()
+			}
+			CreateLoginLog(app.AppID, "", "", req.DeviceID, c.ClientIP(),
+				c.GetHeader("User-Agent"), req.DeviceInfo, c.ClientIP(), req.ClientVersion, "trial", "failed", errMessage)
+			kit.BusinessError(c, kit.CodeTrialLimitReached, errMessage)
+			return
+		}
+	}
+
+	result, err := serviceProvider().ClientAuth().CreateTrialLoginSession(services.CreateTrialLoginSessionInput{
+		App:        app,
+		DeviceID:   req.DeviceID,
+		DeviceInfo: req.DeviceInfo,
+		IP:         c.ClientIP(),
+		UserAgent:  c.GetHeader("User-Agent"),
+		Now:        time.Now(),
+	})
+	if err != nil {
+		username := ""
+		userID := ""
+		if result != nil {
+			username = result.Username
+			if result.User != nil {
+				userID = result.User.UserID
+				username = result.User.Username
+			}
+		}
+		errMessage := trialLoginErrorMessage(err)
+		CreateLoginLog(app.AppID, userID, username, req.DeviceID, c.ClientIP(),
+			c.GetHeader("User-Agent"), req.DeviceInfo, c.ClientIP(), req.ClientVersion, "trial", "failed", errMessage)
+		kit.SystemError(c)
+		return
+	}
+	user := result.User
+
+	CreateLoginLog(app.AppID, user.UserID, user.Username, req.DeviceID, c.ClientIP(),
+		c.GetHeader("User-Agent"), req.DeviceInfo, c.ClientIP(), req.ClientVersion, "trial", "success", "")
+
+	c.JSON(http.StatusOK, gin.H{
+		"code":    100,
+		"message": "试用登录成功",
+		"data": gin.H{
+			"token":              result.SessionToken,
+			"user_id":            user.UserID,
+			"username":           user.Username,
+			"vip_level":          user.VipLevel,
+			"balance_time":       user.BalanceTime,
+			"balance_points":     user.BalancePoints,
+			"heartbeat_interval": app.HeartbeatInterval,
+			"announcements":      getLoginAnnouncements(app.AppID),
+			"trial_user":         true,
+		},
+	})
+}
+
+func trialLoginErrorMessage(err error) string {
+	switch {
+	case errors.Is(err, services.ErrTrialUsernameGenerate):
+		return "生成试用账号失败"
+	case errors.Is(err, services.ErrTrialUserCreate):
+		return "创建试用账号失败"
+	case errors.Is(err, services.ErrTrialSessionCreate):
+		return "会话创建失败"
+	case errors.Is(err, services.ErrTrialLoginMetadataUpdate):
+		return "更新登录信息失败"
+	case errors.Is(err, services.ErrTrialRecordCreate):
+		return "创建试用记录失败"
+	default:
+		return "创建试用账号失败"
+	}
+}

@@ -1,0 +1,618 @@
+<template>
+  <div class="flex-1 overflow-y-auto p-4 space-y-4 animate-in fade-in duration-300">
+    <Teleport to="#page-header-actions" defer>
+      <Button variant="outline" size="sm" class="h-8 text-xs" @click="exportLogs" :disabled="logs.length === 0">
+        <Download class="w-3.5 h-3.5 mr-1.5" /> 导出
+      </Button>
+      <Button variant="outline" size="sm" class="h-8 text-xs" @click="refreshLogs" :disabled="!appStore.currentAppId || isRefreshing">
+        <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': isRefreshing }" /> 刷新
+      </Button>
+      <Lightbulb @click="showHelp" class="w-4 h-4 text-amber-400/60 hover:text-amber-400 cursor-pointer transition-colors" />
+    </Teleport>
+
+
+    <div class="flex items-center space-x-3" :class="{ 'opacity-50 pointer-events-none': !appStore.currentAppId }">
+      <div class="relative flex-1">
+        <Search class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+        <Input id="operation-search" aria-label="搜索操作日志" v-model="searchQuery" placeholder="搜索详情、目标 ID、IP..." class="h-9 pl-9" :disabled="!appStore.currentAppId" />
+      </div>
+      <select id="module-filter" aria-label="筛选模块" v-model="moduleFilter" class="h-9 px-3 bg-background border border-input rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-ring" :disabled="!appStore.currentAppId">
+        <option value="all">全部模块</option>
+        <option value="user">用户管理</option>
+        <option value="license">授权管理</option>
+        <option value="market">商城管理</option>
+        <option value="system">系统设置</option>
+        <option value="audit">审计管理</option>
+      </select>
+      <div class="flex items-center space-x-1 border rounded-lg p-1">
+        <button
+          v-for="opt in levelOptions"
+          :key="opt.v"
+          @click="levelFilter = opt.v"
+          :class="cn('px-3 py-1 text-xs font-medium rounded transition-colors', levelFilter === opt.v ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')"
+        >
+          {{ opt.l }}
+        </button>
+      </div>
+      <div class="flex items-center space-x-1 border rounded-lg p-1">
+        <button
+          v-for="opt in dateOptions"
+          :key="opt.v"
+          @click="dateRange = opt.v"
+          :class="cn('px-3 py-1 text-xs font-medium rounded transition-colors', dateRange === opt.v ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')"
+        >
+          {{ opt.l }}
+        </button>
+      </div>
+    </div>
+
+    <StaleDataAlert
+      v-if="loadError && logs.length > 0"
+      title="当前显示的是上次成功加载的操作日志"
+      :message="loadError"
+      @retry="refreshLogs"
+    />
+
+    <div class="bg-card border border-border rounded-xl overflow-hidden">
+      <div class="overflow-x-auto">
+        <table class="w-full">
+          <thead class="bg-muted/50">
+            <tr>
+              <th class="px-4 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">时间</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">操作人</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">模块</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">操作类型</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">操作内容</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">IP地址</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">结果</th>
+              <th class="px-4 py-3 text-right text-xs font-medium text-muted-foreground uppercase tracking-wider">操作</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-border">
+            <TableStatusRow v-if="loading" :col-span="8" loading />
+            <TableStatusRow
+              v-else-if="!appStore.currentAppId"
+              :col-span="8"
+              :icon="Activity"
+              title="暂无操作日志，请先创建应用"
+              message="当前未选择应用，暂时无法查询操作日志"
+              padded
+            />
+            <TableStatusRow
+              v-else-if="loadError && logs.length === 0"
+              :col-span="8"
+              :icon="Activity"
+              title="操作日志加载失败"
+              :message="loadError"
+              padded
+            >
+              <Button variant="outline" size="sm" class="h-8 text-xs" @click="refreshLogs">
+                <RefreshCw class="w-3.5 h-3.5 mr-1.5" />
+                重新加载
+              </Button>
+            </TableStatusRow>
+            <TableStatusRow
+              v-else-if="logs.length === 0"
+              :col-span="8"
+              :icon="Activity"
+              title="暂无操作日志"
+              message="当前筛选条件下没有操作日志"
+              padded
+            />
+            <tr
+              v-else
+              v-for="log in logs"
+              :key="log.log_id"
+              class="hover:bg-muted/30 transition-colors"
+              :class="{ 'bg-red-500/5': !log.success }"
+            >
+              <td class="px-4 py-3">
+                <p class="text-sm text-foreground">{{ formatDateTime(log.created_at) }}</p>
+              </td>
+              <td class="px-4 py-3">
+                <UserIdentity :seed="log.user_id" :name="`管理员 #${log.user_id}`" :id-text="log.app_id || '全局'" />
+              </td>
+              <td class="px-4 py-3">
+                <Badge variant="outline" :class="getModuleStyle(log.module)">
+                  {{ getModuleLabel(log.module) }}
+                </Badge>
+              </td>
+              <td class="px-4 py-3">
+                <div class="flex items-center gap-2">
+                  <component :is="getActionIcon(log.action)" class="w-4 h-4 text-muted-foreground" />
+                  <span class="text-sm text-foreground">{{ getActionLabel(log.action) }}</span>
+                </div>
+              </td>
+              <td class="px-4 py-3 max-w-xs">
+                <p class="text-sm text-foreground truncate" :title="log.detail">{{ log.detail || '-' }}</p>
+                <p v-if="log.target_id" class="text-xs text-muted-foreground">目标ID: {{ log.target_id }}</p>
+              </td>
+              <td class="px-4 py-3">
+                <p class="text-sm text-foreground font-mono">{{ log.ip || '-' }}</p>
+              </td>
+              <td class="px-4 py-3">
+                <div class="flex items-center gap-1.5">
+                  <component :is="log.success ? CheckCircle : XCircle" class="w-4 h-4" :class="log.success ? 'text-green-500' : 'text-red-500'" />
+                  <span class="text-sm" :class="log.success ? 'text-green-500' : 'text-red-500'">
+                    {{ log.success ? '成功' : '失败' }}
+                  </span>
+                </div>
+              </td>
+              <td class="px-4 py-3 text-right">
+                <Button variant="ghost" size="icon" tooltip="查看详情" class="h-8 w-8" @click="viewDetail(log)">
+                  <Eye class="w-4 h-4" />
+                </Button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div v-if="logs.length > 0" class="px-4 py-3 border-t border-border flex items-center justify-between">
+        <p class="text-sm text-muted-foreground">
+          共 {{ totalLogs }} 条记录，当前第 {{ currentPage }} / {{ totalPages }} 页
+        </p>
+        <div class="flex gap-2">
+          <Button variant="outline" size="sm" :disabled="currentPage <= 1" @click="currentPage--">
+            <ChevronLeft class="w-4 h-4" />
+          </Button>
+          <Button variant="outline" size="sm" :disabled="currentPage >= totalPages" @click="currentPage++">
+            <ChevronRight class="w-4 h-4" />
+          </Button>
+        </div>
+      </div>
+    </div>
+
+    <Dialog :open="showDetailDialog" @update:open="showDetailDialog = $event">
+      <DialogContent class="max-w-2xl">
+        <DialogHeader>
+          <DialogTitle>操作详情</DialogTitle>
+          <DialogDescription>日志ID: {{ selectedLog?.log_id }}</DialogDescription>
+        </DialogHeader>
+
+        <div v-if="selectedLog" class="space-y-4">
+          <div class="grid grid-cols-2 gap-4 text-sm">
+            <div class="space-y-1">
+              <p class="text-muted-foreground">操作时间</p>
+              <p class="text-foreground">{{ formatDateTime(selectedLog.created_at) }}</p>
+            </div>
+            <div class="space-y-1">
+              <p class="text-muted-foreground">操作人</p>
+              <UserIdentity :seed="selectedLog.user_id" :name="`管理员 #${selectedLog.user_id}`" :id-text="selectedLog.app_id || '全局'" />
+            </div>
+            <div class="space-y-1">
+              <p class="text-muted-foreground">所属模块</p>
+              <Badge variant="outline" :class="getModuleStyle(selectedLog.module)">
+                {{ getModuleLabel(selectedLog.module) }}
+              </Badge>
+            </div>
+            <div class="space-y-1">
+              <p class="text-muted-foreground">操作类型</p>
+              <p class="text-foreground">{{ getActionLabel(selectedLog.action) }}</p>
+            </div>
+            <div class="space-y-1">
+              <p class="text-muted-foreground">IP地址</p>
+              <p class="text-foreground font-mono">{{ selectedLog.ip || '-' }}</p>
+            </div>
+            <div class="space-y-1">
+              <p class="text-muted-foreground">执行结果</p>
+              <p class="font-medium" :class="selectedLog.success ? 'text-green-500' : 'text-red-500'">
+                {{ selectedLog.success ? '成功' : '失败' }}
+              </p>
+            </div>
+          </div>
+
+          <div v-if="selectedLog.detail" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-9">
+            <p class="text-sm text-foreground leading-relaxed">{{ selectedLog.detail }}</p>
+            <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary">
+              操作详情
+            </span>
+          </div>
+
+          <div v-if="selectedLog.target_id" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-9">
+            <p class="text-sm text-foreground font-mono break-all">{{ selectedLog.target_id }}</p>
+            <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-cyan-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-cyan-600 dark:text-cyan-400">
+              目标 ID
+            </span>
+          </div>
+
+          <div v-if="selectedLog.error" class="relative rounded-lg border border-red-500/20 bg-red-500/10 px-3 pb-3 pt-9">
+            <p class="text-sm text-red-500 leading-relaxed">{{ selectedLog.error }}</p>
+            <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-red-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-red-500">
+              错误信息
+            </span>
+          </div>
+
+          <div v-if="selectedLog.user_agent" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-9">
+            <p class="text-xs text-muted-foreground break-all">{{ selectedLog.user_agent }}</p>
+            <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-slate-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-slate-600 dark:text-slate-400">
+              User Agent
+            </span>
+          </div>
+        </div>
+
+        <DialogFooter>
+          <Button variant="outline" @click="showDetailDialog = false">关闭</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+
+    <Dialog :open="infoDialog.open" @update:open="v => infoDialog.open = v">
+      <DialogContent class="max-w-[620px]">
+        <DialogHeader>
+          <DialogTitle class="flex items-center">
+            <HelpCircle class="w-5 h-5 mr-2 text-primary" />
+            {{ infoDialog.title }}
+            <span v-if="infoDialog.paged" class="ml-2 text-xs text-muted-foreground font-normal">
+              ({{ infoDialog.currentIndex + 1 }}/{{ infoDialog.content.length }})
+            </span>
+          </DialogTitle>
+        </DialogHeader>
+        <div class="space-y-4 text-sm text-muted-foreground">
+          <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-9">
+            <p class="min-h-[80px] whitespace-pre-line leading-relaxed">
+              {{ infoDialog.content[infoDialog.currentIndex] }}
+            </p>
+            <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary">
+              功能说明
+            </span>
+          </div>
+          <div v-if="infoDialog.paged && infoDialog.content.length > 1" class="flex items-center justify-between border-t pt-4">
+            <Button v-if="infoDialog.currentIndex > 0" variant="ghost" size="sm" @click="infoDialog.currentIndex--" class="h-8 text-xs">
+              <ChevronLeft class="w-4 h-4 mr-1" /> 上一条
+            </Button>
+            <div v-else></div>
+            <Button v-if="infoDialog.currentIndex < infoDialog.content.length - 1" variant="ghost" size="sm" @click="infoDialog.currentIndex++" class="h-8 text-xs">
+              下一条 <ChevronRight class="w-4 h-4 ml-1" />
+            </Button>
+          </div>
+        </div>
+      </DialogContent>
+    </Dialog>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { computed, onMounted, ref, watch, type Component } from 'vue';
+import { useDebounceFn } from '@vueuse/core';
+import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
+import { Input } from '@/components/ui/input';
+import StaleDataAlert from '@/components/StaleDataAlert.vue';
+import TableStatusRow from '@/components/TableStatusRow.vue';
+import UserIdentity from '@/components/UserIdentity.vue';
+import { cn } from '@/lib/utils';
+import { useAppStore } from '@/stores/app';
+import { useToast } from '@/composables/useToast';
+import api from '@/lib/axios';
+import { formatDateTime } from '@/utils/formatters';
+import { getErrorMessage } from '@/utils/errors';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import {
+  Activity,
+  XCircle,
+  Search,
+  Download,
+  RefreshCw,
+  Eye,
+  ChevronLeft,
+  ChevronRight,
+  CheckCircle,
+  Plus,
+  Pencil,
+  Trash2,
+  LogIn,
+  LogOut,
+  Settings,
+  Lightbulb,
+  HelpCircle,
+  Database,
+} from 'lucide-vue-next';
+
+interface OperationLog {
+  log_id: string;
+  created_at: string;
+  app_id: string;
+  user_id: string;
+  module: string;
+  action: string;
+  target_id: string;
+  detail: string;
+  ip: string;
+  user_agent: string;
+  success: boolean;
+  error: string;
+}
+
+interface OperationLogQueryParams {
+  page?: number;
+  page_size?: number;
+  start_date?: string;
+  end_date?: string;
+  app_id?: string | null;
+  module?: string;
+  level?: string;
+  keyword?: string;
+}
+
+const appStore = useAppStore();
+const toast = useToast();
+
+const logs = ref<OperationLog[]>([]);
+const loading = ref(false);
+const loadError = ref('');
+const total = ref(0);
+
+const searchQuery = ref('');
+const moduleFilter = ref('all');
+const levelFilter = ref('all');
+const dateRange = ref('today');
+const currentPage = ref(1);
+const pageSize = 15;
+const isRefreshing = ref(false);
+
+const showDetailDialog = ref(false);
+const selectedLog = ref<OperationLog | null>(null);
+
+const levelOptions = [
+  { v: 'all', l: '全部' },
+  { v: 'info', l: '正常' },
+  { v: 'warning', l: '警告' },
+  { v: 'error', l: '异常' },
+];
+const dateOptions = [
+  { v: 'today', l: '今日' },
+  { v: 'week', l: '本周' },
+  { v: 'month', l: '本月' },
+  { v: 'all', l: '全部' },
+];
+
+const getDateRangeParams = (range: string) => {
+  if (range === 'all') {
+    return {};
+  }
+
+  const now = new Date();
+  const end = new Date(now);
+  let start = new Date(now);
+
+  if (range === 'today') {
+    start.setHours(0, 0, 0, 0);
+  } else if (range === 'week') {
+    const day = now.getDay() || 7;
+    start.setDate(now.getDate() - day + 1);
+    start.setHours(0, 0, 0, 0);
+  } else if (range === 'month') {
+    start = new Date(now.getFullYear(), now.getMonth(), 1);
+  }
+
+  const toDate = (date: Date) => date.toISOString().slice(0, 10);
+  return {
+    start_date: toDate(start),
+    end_date: toDate(end),
+  };
+};
+
+const loadLogs = async (refresh = false) => {
+  if (!appStore.currentAppId) {
+    logs.value = [];
+    total.value = 0;
+    loadError.value = '';
+    loading.value = false;
+    isRefreshing.value = false;
+    return false;
+  }
+
+  const hadCachedItems = logs.value.length > 0;
+  if (refresh && hadCachedItems) {
+    isRefreshing.value = true;
+  } else {
+    loading.value = true;
+    logs.value = [];
+    total.value = 0;
+  }
+  loadError.value = '';
+  try {
+    const params: OperationLogQueryParams = {
+      page: currentPage.value,
+      page_size: pageSize,
+      ...getDateRangeParams(dateRange.value),
+    };
+
+    if (appStore.currentAppId) {
+      params.app_id = appStore.currentAppId;
+    }
+    if (moduleFilter.value !== 'all') {
+      params.module = moduleFilter.value;
+    }
+    if (levelFilter.value !== 'all') {
+      params.level = levelFilter.value;
+    }
+    if (searchQuery.value.trim()) {
+      params.keyword = searchQuery.value.trim();
+    }
+
+    const res = await api.get('logs/operation', { params });
+    logs.value = res.data.items || [];
+    total.value = res.data.total || 0;
+    return true;
+  } catch (err: unknown) {
+    loadError.value = getErrorMessage(err, '加载操作日志失败，请稍后重试');
+    toast.error(loadError.value);
+    return false;
+  } finally {
+    loading.value = false;
+    isRefreshing.value = false;
+  }
+};
+
+const totalLogs = computed(() => total.value);
+const totalPages = computed(() => Math.max(1, Math.ceil(total.value / pageSize)));
+
+const getModuleLabel = (module: string) => {
+  const labels: Record<string, string> = {
+    user: '用户管理',
+    license: '授权管理',
+    market: '商城管理',
+    system: '系统设置',
+    audit: '审计管理',
+  };
+  return labels[module] || module;
+};
+
+const getModuleStyle = (module: string) => {
+  const styles: Record<string, string> = {
+    user: 'border-blue-500/50 text-blue-500',
+    license: 'border-green-500/50 text-green-500',
+    market: 'border-purple-500/50 text-purple-500',
+    system: 'border-amber-500/50 text-amber-500',
+    audit: 'border-gray-500/50 text-gray-500',
+  };
+  return styles[module] || '';
+};
+
+const getActionIcon = (action: string) => {
+  const icons: Record<string, Component> = {
+    create: Plus,
+    update: Pencil,
+    delete: Trash2,
+    login: LogIn,
+    logout: LogOut,
+    config: Settings,
+    export: Download,
+    batch: Database,
+  };
+  return icons[action] || Activity;
+};
+
+const getActionLabel = (action: string) => {
+  const labels: Record<string, string> = {
+    create: '新增',
+    update: '修改',
+    delete: '删除',
+    login: '登录',
+    logout: '登出',
+    config: '配置',
+    export: '导出',
+    batch: '批量操作',
+  };
+  return labels[action] || action;
+};
+
+const refreshLogs = async () => {
+  const loaded = await loadLogs(true);
+  if (loaded) {
+    toast.success('操作日志已刷新');
+  }
+};
+
+const viewDetail = (log: OperationLog) => {
+  selectedLog.value = log;
+  showDetailDialog.value = true;
+};
+
+const exportLogs = async () => {
+  try {
+    const params: OperationLogQueryParams = {
+      page_size: 10000,
+      ...getDateRangeParams(dateRange.value),
+    };
+    if (appStore.currentAppId) {
+      params.app_id = appStore.currentAppId;
+    }
+    if (moduleFilter.value !== 'all') {
+      params.module = moduleFilter.value;
+    }
+    if (levelFilter.value !== 'all') {
+      params.level = levelFilter.value;
+    }
+    if (searchQuery.value.trim()) {
+      params.keyword = searchQuery.value.trim();
+    }
+
+    const res = await api.get('logs/operation', { params });
+    const exportData = res.data.items || [];
+
+    const headers = ['时间', '模块', '操作', '目标ID', '详情', 'IP地址', 'User Agent', '成功', '错误信息'];
+    const rows = exportData.map((log: OperationLog) => [
+      log.created_at || '',
+      log.module || '',
+      log.action || '',
+      log.target_id || '',
+      log.detail || '',
+      log.ip || '',
+      log.user_agent || '',
+      log.success ? '是' : '否',
+      log.error || '',
+    ]);
+
+    const csv = [headers, ...rows].map((row) => row.map((cell: string) => `"${cell}"`).join(',')).join('\n');
+    const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' });
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = `操作日志_${new Date().toISOString().slice(0, 10)}.csv`;
+    link.click();
+    URL.revokeObjectURL(link.href);
+
+    toast.success(`已导出 ${exportData.length} 条操作日志`);
+  } catch (err: unknown) {
+    toast.error(getErrorMessage(err, '导出失败'));
+  }
+};
+
+const infoDialog = ref<{ open: boolean; title: string; content: string[]; paged: boolean; currentIndex: number }>({
+  open: false,
+  title: '',
+  content: [],
+  paged: false,
+  currentIndex: 0,
+});
+
+const showHelp = () => {
+  infoDialog.value = {
+    open: true,
+    title: '操作日志说明',
+    content: [
+      '【日志级别】正常对应成功操作，警告对应敏感操作，异常对应失败操作。',
+      '【模块分类】日志按功能模块分类，包括用户管理、授权管理、商城管理、系统设置、审计管理等。',
+      '【时间筛选】支持按今日、本周、本月换算成真实日期范围查询。',
+      '【安全审计】所有操作都会记录 IP 地址和 User Agent，用于安全审计和问题追踪。',
+      '【数据导出】可将当前筛选结果导出为 CSV，方便合规审计和问题排查。',
+    ],
+    paged: true,
+    currentIndex: 0,
+  };
+};
+
+watch(() => appStore.currentAppId, () => {
+  currentPage.value = 1;
+  loadLogs();
+});
+
+const debouncedLoadLogs = useDebounceFn(() => {
+  loadLogs();
+}, 300);
+
+watch([moduleFilter, levelFilter, dateRange, searchQuery], () => {
+  if (currentPage.value !== 1) {
+    currentPage.value = 1;
+    return;
+  }
+  debouncedLoadLogs();
+});
+
+watch(currentPage, () => {
+  loadLogs();
+});
+
+onMounted(() => {
+  loadLogs();
+});
+</script>

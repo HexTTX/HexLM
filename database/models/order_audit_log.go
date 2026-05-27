@@ -1,0 +1,113 @@
+package models
+
+import (
+	"time"
+
+	"github.com/google/uuid"
+	"gorm.io/gorm"
+)
+
+// OrderAuditLog 订单审计日志
+type OrderAuditLog struct {
+	ID        string         `gorm:"primaryKey;type:varchar(36)" json:"id"`
+	CreatedAt time.Time      `json:"created_at"`
+	DeletedAt gorm.DeletedAt `gorm:"index" json:"-"`
+
+	// 订单信息
+	OrderID string `gorm:"index;not null;type:varchar(36)" json:"order_id"`
+	OrderNo string `gorm:"index;size:32;not null" json:"order_no"`
+
+	// 操作类型
+	Action string `gorm:"size:50;not null" json:"action"` // ORDER_CREATED, ORDER_PAID, ORDER_DELIVERED, ORDER_CANCELLED, REFUND_REQUESTED, REFUND_COMPLETED
+
+	// 操作详情
+	Detail string `gorm:"type:text" json:"detail"` // JSON 格式的详情
+
+	// 操作前后状态
+	BeforeStatus string `gorm:"size:20" json:"before_status"`
+	AfterStatus  string `gorm:"size:20" json:"after_status"`
+
+	// 操作人
+	OperatorID   string `gorm:"size:36" json:"operator_id"`   // 操作人ID
+	OperatorName string `gorm:"size:64" json:"operator_name"` // 操作人名称
+	OperatorType string `gorm:"size:20" json:"operator_type"` // user, admin, system, callback
+
+	// 来源信息
+	Source string `gorm:"size:50" json:"source"` // web, api, callback, cron
+	IP     string `gorm:"size:45" json:"ip"`
+
+	// 关联信息
+	AppID string `gorm:"index;type:varchar(36)" json:"app_id"`
+}
+
+// TableName 指定表名
+func (OrderAuditLog) TableName() string {
+	return "order_audit_logs"
+}
+
+// BeforeCreate 创建前的钩子
+func (l *OrderAuditLog) BeforeCreate(tx *gorm.DB) error {
+	if l.ID == "" {
+		l.ID = uuid.New().String()
+	}
+	return nil
+}
+
+// OrderAuditAction 审计操作类型
+const (
+	OrderAuditCreated          = "ORDER_CREATED"        // 订单创建
+	OrderAuditPaid             = "ORDER_PAID"           // 订单支付
+	OrderAuditRecharging       = "ORDER_RECHARGING"     // 开始充值
+	OrderAuditDelivered        = "ORDER_DELIVERED"      // 订单发货
+	OrderAuditCompleted        = "ORDER_COMPLETED"      // 订单完成
+	OrderAuditCancelled        = "ORDER_CANCELLED"      // 订单取消
+	OrderAuditExpired          = "ORDER_EXPIRED"        // 订单过期
+	OrderAuditRefundRequested  = "REFUND_REQUESTED"     // 退款申请
+	OrderAuditRefundProcessing = "REFUND_PROCESSING"    // 退款处理中
+	OrderAuditRefundCompleted  = "REFUND_COMPLETED"     // 退款完成
+	OrderAuditRefundFailed     = "REFUND_FAILED"        // 退款失败
+	OrderAuditStatusChanged    = "ORDER_STATUS_CHANGED" // 状态变更
+)
+
+// CreateOrderAuditLog 创建订单审计日志
+func CreateOrderAuditLog(db *gorm.DB, order *Order, action, detail string, operatorID, operatorName, operatorType, source, ip string) error {
+	log := &OrderAuditLog{
+		OrderID:      order.OrderID,
+		OrderNo:      order.OrderNo,
+		Action:       action,
+		Detail:       detail,
+		BeforeStatus: order.Status,
+		AfterStatus:  order.Status,
+		OperatorID:   operatorID,
+		OperatorName: operatorName,
+		OperatorType: operatorType,
+		Source:       source,
+		IP:           ip,
+		AppID:        order.AppID,
+	}
+	return db.Create(log).Error
+}
+
+// CreateOrderAuditLogDirect 直接创建审计日志
+func CreateOrderAuditLogDirect(db *gorm.DB, log *OrderAuditLog) error {
+	return db.Create(log).Error
+}
+
+// CreateOrderAuditLogWithStatusChange 创建带状态变更的审计日志
+func CreateOrderAuditLogWithStatusChange(db *gorm.DB, order *Order, action, detail, beforeStatus, afterStatus string, operatorID, operatorName, operatorType, source, ip string) error {
+	log := &OrderAuditLog{
+		OrderID:      order.OrderID,
+		OrderNo:      order.OrderNo,
+		Action:       action,
+		Detail:       detail,
+		BeforeStatus: beforeStatus,
+		AfterStatus:  afterStatus,
+		OperatorID:   operatorID,
+		OperatorName: operatorName,
+		OperatorType: operatorType,
+		Source:       source,
+		IP:           ip,
+		AppID:        order.AppID,
+	}
+	return db.Create(log).Error
+}

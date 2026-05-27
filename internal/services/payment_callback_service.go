@@ -1,0 +1,231 @@
+package services
+
+import (
+	"encoding/json"
+	"fmt"
+	"time"
+
+	"hexmlm/database/models"
+	"hexmlm/internal/kit"
+	"hexmlm/payment"
+
+	"gorm.io/gorm"
+)
+
+// PaymentCallbackService 管理支付回调相关 DB 访问。
+type PaymentCallbackService struct {
+	db *gorm.DB
+}
+
+// NewPaymentCallbackService 创建支付回调服务实例。允许注入 DB，便于测试；无参时使用默认 DB。
+func NewPaymentCallbackService(db ...*gorm.DB) *PaymentCallbackService {
+	selectedDB := selectServiceDB(db...)
+	return &PaymentCallbackService{db: selectedDB}
+}
+
+// GetAlipayChannelConfig 获取支付宝渠道配置。支持 ID 或 code 查询。
+func (s *PaymentCallbackService) GetAlipayChannelConfig(idOrCode string) (*payment.AlipayConfig, error) {
+	var channel models.PaymentChannel
+	err := s.db.Where("(id = ? OR code = ?) AND status = ?",
+		idOrCode, idOrCode, models.PaymentChannelStatusActive).First(&channel).Error
+	if err != nil {
+		return nil, err
+	}
+
+	config := &payment.AlipayConfig{}
+	if channel.Config != "" {
+		if err := json.Unmarshal([]byte(channel.Config), config); err != nil {
+			logPaymentCallbackError("failed to parse alipay config: %v", err)
+			return nil, err
+		}
+	}
+
+	return config, nil
+}
+
+// GetWxpayChannelConfig 获取微信支付渠道配置。支持 ID 或 code 查询。
+func (s *PaymentCallbackService) GetWxpayChannelConfig(idOrCode string) (*payment.WxpayConfig, error) {
+	var channel models.PaymentChannel
+	err := s.db.Where("(id = ? OR code = ?) AND status = ?",
+		idOrCode, idOrCode, models.PaymentChannelStatusActive).First(&channel).Error
+	if err != nil {
+		return nil, err
+	}
+
+	config := &payment.WxpayConfig{}
+	if channel.Config != "" {
+		if err := json.Unmarshal([]byte(channel.Config), config); err != nil {
+			logPaymentCallbackError("failed to parse wxpay config: %v", err)
+			return nil, err
+		}
+	}
+
+	return config, nil
+}
+
+// HandlePaymentSuccess 处理支付成功通知。
+func (s *PaymentCallbackService) HandlePaymentSuccess(notification *payment.PaymentNotification) error {
+	var order models.Order
+	if err := s.db.Where("order_no = ?", notification.OrderNo).First(&order).Error; err != nil {
+		return err
+	}
+
+	if order.Status != models.OrderStatusPending {
+		return nil
+	}
+
+	if notification.Amount < order.TotalAmount {
+		logPaymentCallbackWarn("payment amount mismatch: order=%s, expected=%.2f, actual=%.2f",
+			order.OrderNo, order.TotalAmount, notification.Amount)
+		return nil
+	}
+
+	paidAt := notification.PaidAt
+	if paidAt == nil {
+		now := time.Now()
+		paidAt = &now
+	}
+
+	var app models.App
+	autoDeliver := false
+	if err := s.db.Where("app_id = ?", order.AppID).First(&app).Error; err == nil {
+		autoDeliver = app.MarketAutoDeliver
+	}
+
+	targetStatus := models.OrderStatusPaid
+	if autoDeliver {
+		targetStatus = models.OrderStatusDelivered
+	}
+
+	tx := s.db.Begin()
+	defer func() {
+		if r := recover(); r != nil {
+			tx.Rollback()
+		}
+	}()
+
+	now := time.Now()
+	updates := map[string]interface{}{
+		"status":     targetStatus,
+		"payment_no": notification.TradeNo,
+		"paid_at":    paidAt,
+	}
+	if autoDeliver {
+		updates["delivered_at"] = now
+	}
+
+	if err := tx.Model(&order).Updates(updates).Error; err != nil {
+		tx.Rollback()
+		return err
+	}
+
+	beforeStatus := order.Status
+	order.Status = targetStatus
+	order.PaymentNo = notification.TradeNo
+	order.PaidAt = paidAt
+
+	auditLog := &models.OrderAuditLog{
+		OrderID:      order.OrderID,
+		OrderNo:      order.OrderNo,
+		Action:       models.OrderAuditPaid,
+		Detail:       fmt.Sprintf("支付成功，交易号: %s，金额: %.2f", notification.TradeNo, notification.Amount),
+		BeforeStatus: beforeStatus,
+		AfterStatus:  targetStatus,
+		OperatorID:   "system",
+		OperatorName: "支付回调",
+		OperatorType: "callback",
+		Source:       "payment_callback",
+		IP:           "127.0.0.1",
+		AppID:        order.AppID,
+	}
+	if err := tx.Create(auditLog).Error; err != nil {
+		logPaymentCallbackWarn("failed to create payment audit log: %v", err)
+	}
+
+	if autoDeliver && order.UserID != "" {
+		if err := s.rechargeUserFromOrder(tx, &order); err != nil {
+			logPaymentCallbackError("auto deliver failed: %v", err)
+			tx.Model(&order).Update("status", models.OrderStatusPaid)
+			order.Status = models.OrderStatusPaid
+		} else {
+			deliverLog := &models.OrderAuditLog{
+				OrderID:      order.OrderID,
+				OrderNo:      order.OrderNo,
+				Action:       models.OrderAuditDelivered,
+				Detail:       fmt.Sprintf("自动发货：时长 +%d 天，点数 +%d", order.TimeValue, order.PointsValue),
+				BeforeStatus: models.OrderStatusPaid,
+				AfterStatus:  models.OrderStatusDelivered,
+				OperatorID:   "system",
+				OperatorName: "自动发货",
+				OperatorType: "system",
+				Source:       "auto_deliver",
+				IP:           "127.0.0.1",
+				AppID:        order.AppID,
+			}
+			tx.Create(deliverLog)
+
+			logPaymentCallbackInfo("order auto delivered: order_no=%s, user_id=%s, time=%d, points=%d",
+				order.OrderNo, order.UserID, order.TimeValue, order.PointsValue)
+		}
+	}
+
+	if err := tx.Commit().Error; err != nil {
+		return err
+	}
+
+	logPaymentCallbackInfo("payment success: order_no=%s, trade_no=%s, amount=%.2f, auto_deliver=%v",
+		order.OrderNo, notification.TradeNo, notification.Amount, autoDeliver)
+
+	return nil
+}
+
+func (s *PaymentCallbackService) rechargeUserFromOrder(tx *gorm.DB, order *models.Order) error {
+	var user models.LicenseUser
+	if err := tx.Where("user_id = ?", order.UserID).First(&user).Error; err != nil {
+		return err
+	}
+
+	updates := map[string]interface{}{
+		"balance_time":   user.BalanceTime + order.TimeValue,
+		"balance_points": user.BalancePoints + order.PointsValue,
+	}
+	if err := tx.Model(&user).Updates(updates).Error; err != nil {
+		return err
+	}
+
+	balanceLog := models.BalanceLog{
+		UserID:        user.UserID,
+		AppID:         order.AppID,
+		LicenseUserID: user.UserID,
+		Username:      user.Username,
+		Type:          models.BalanceLogTypeRecharge,
+		TimeChange:    order.TimeValue,
+		PointsChange:  order.PointsValue,
+		BeforeTime:    user.BalanceTime,
+		BeforePoints:  user.BalancePoints,
+		AfterTime:     user.BalanceTime + order.TimeValue,
+		AfterPoints:   user.BalancePoints + order.PointsValue,
+		RelatedType:   "order",
+		RelatedID:     order.OrderID,
+		Remark:        "订单自动充值",
+	}
+	return tx.Create(&balanceLog).Error
+}
+
+func logPaymentCallbackError(template string, args ...interface{}) {
+	if kit.SugaredLogger != nil {
+		kit.SugaredLogger.Errorf(template, args...)
+	}
+}
+
+func logPaymentCallbackWarn(template string, args ...interface{}) {
+	if kit.SugaredLogger != nil {
+		kit.SugaredLogger.Warnf(template, args...)
+	}
+}
+
+func logPaymentCallbackInfo(template string, args ...interface{}) {
+	if kit.SugaredLogger != nil {
+		kit.SugaredLogger.Infof(template, args...)
+	}
+}

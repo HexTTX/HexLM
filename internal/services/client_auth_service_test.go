@@ -1,0 +1,2493 @@
+package services
+
+import (
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	"hexmlm/database/models"
+	"hexmlm/internal/biztime"
+
+	"github.com/glebarez/sqlite"
+	"github.com/stretchr/testify/require"
+	"golang.org/x/crypto/bcrypt"
+	"gorm.io/gorm"
+)
+
+func setupClientAuthServiceTestDB(t *testing.T) *gorm.DB {
+	t.Helper()
+
+	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(&models.LicenseUser{}, &models.Session{}, &models.Card{}, &models.ChangePasswordLog{}, &models.ForgetPasswordLog{}, &models.EmailLog{}, &models.SMSLog{}, &models.VerificationCode{}, &models.TrialRecord{}, &models.RegisterLog{}, &models.LoginLog{}, &models.AuthQueryLog{}, &models.DeviceBlacklist{}, &models.UnbindLog{}))
+	return db
+}
+
+func cardLoginUsername(code string) string {
+	return "card_" + strings.ReplaceAll(code, "-", "")[:8]
+}
+
+func TestClientAuthServiceRegisterLicenseUserCreatesUser(t *testing.T) {
+	db := setupClientAuthServiceTestDB(t)
+	service := NewClientAuthService(db)
+	app := &models.App{
+		AppID:              "app-register-service",
+		BindDevice:         true,
+		DefaultUnbindQuota: 5,
+		AllowTrial:         true,
+		TrialTime:          120,
+		TrialPoints:        30,
+	}
+
+	result, err := service.RegisterLicenseUser(RegisterLicenseUserInput{
+		App:      app,
+		Username: "register_user",
+		Password: "Secret123",
+		Email:    "register@example.com",
+		Phone:    "13800000000",
+		DeviceID: "device-register",
+	})
+	require.NoError(t, err)
+	require.NotNil(t, result.User)
+	require.Equal(t, app.AppID, result.User.AppID)
+	require.Equal(t, "register_user", result.User.Username)
+	require.Equal(t, "register@example.com", result.User.Email)
+	require.Equal(t, "13800000000", result.User.Phone)
+	require.Equal(t, models.UserStatusActive, result.User.Status)
+	require.Equal(t, "device-register", result.User.DeviceID)
+	require.Equal(t, 5, result.User.UnbindQuota)
+	require.Equal(t, 120, result.User.BalanceTime)
+	require.Equal(t, 30, result.User.BalancePoints)
+	require.True(t, result.User.TrialUsed)
+	require.NoError(t, bcrypt.CompareHashAndPassword([]byte(result.User.PasswordHash), []byte("Secret123")))
+
+	var storedUser models.LicenseUser
+	require.NoError(t, db.Where("app_id = ? AND username = ?", app.AppID, "register_user").First(&storedUser).Error)
+	require.Equal(t, result.User.UserID, storedUser.UserID)
+	require.NoError(t, bcrypt.CompareHashAndPassword([]byte(storedUser.PasswordHash), []byte("Secret123")))
+}
+
+func TestClientAuthServiceRegisterLicenseUserRejectsDuplicateUsername(t *testing.T) {
+	db := setupClientAuthServiceTestDB(t)
+	service := NewClientAuthService(db)
+	app := &models.App{AppID: "app-register-duplicate-username"}
+	require.NoError(t, db.Create(&models.LicenseUser{
+		AppID:        app.AppID,
+		Username:     "same_user",
+		PasswordHash: "hash",
+		Status:       models.UserStatusActive,
+	}).Error)
+
+	_, err := service.RegisterLicenseUser(RegisterLicenseUserInput{
+		App:      app,
+		Username: "same_user",
+		Password: "Secret123",
+	})
+	require.True(t, errors.Is(err, ErrRegisterUsernameExists))
+}
+
+func TestClientAuthServiceRegisterLicenseUserRejectsDuplicateEmail(t *testing.T) {
+	db := setupClientAuthServiceTestDB(t)
+	service := NewClientAuthService(db)
+	app := &models.App{AppID: "app-register-duplicate-email"}
+	require.NoError(t, db.Create(&models.LicenseUser{
+		AppID:        app.AppID,
+		Username:     "existing_user",
+		PasswordHash: "hash",
+		Email:        "same@example.com",
+		Status:       models.UserStatusActive,
+	}).Error)
+
+	_, err := service.RegisterLicenseUser(RegisterLicenseUserInput{
+		App:      app,
+		Username: "new_user",
+		Password: "Secret123",
+		Email:    "same@example.com",
+	})
+	require.True(t, errors.Is(err, ErrRegisterEmailExists))
+}
+
+func TestClientAuthServiceRegisterLicenseUserRejectsDuplicatePhone(t *testing.T) {
+	db := setupClientAuthServiceTestDB(t)
+	service := NewClientAuthService(db)
+	app := &models.App{AppID: "app-register-duplicate-phone"}
+	require.NoError(t, db.Create(&models.LicenseUser{
+		AppID:        app.AppID,
+		Username:     "existing_user",
+		PasswordHash: "hash",
+		Phone:        "13900000000",
+		Status:       models.UserStatusActive,
+	}).Error)
+
+	_, err := service.RegisterLicenseUser(RegisterLicenseUserInput{
+		App:      app,
+		Username: "new_user",
+		Password: "Secret123",
+		Phone:    "13900000000",
+	})
+	require.True(t, errors.Is(err, ErrRegisterPhoneExists))
+}
+
+func TestClientAuthServiceCheckAccountLoginRejectsMissingAndLockedUsers(t *testing.T) {
+	db := setupClientAuthServiceTestDB(t)
+	service := NewClientAuthService(db)
+	app := &models.App{
+		AppID:                "app-account-check-missing-locked",
+		ResetFailMaxAttempts: 3,
+		ResetFailLockMinutes: 15,
+	}
+
+	missingResult, err := service.CheckAccountLogin(AccountLoginCheckInput{
+		App:      app,
+		Username: "missing_user",
+		Password: "Secret123",
+	})
+	require.NoError(t, err)
+	require.Equal(t, AccountLoginCheckFailureInvalidCredentials, missingResult.Failure)
+	require.Nil(t, missingResult.User)
+
+	passwordHash, err := bcrypt.GenerateFromPassword([]byte("Secret123"), bcrypt.DefaultCost)
+	require.NoError(t, err)
+	lockedUntil := time.Now().Add(10 * time.Minute)
+	user := models.LicenseUser{
+		UserID:         "user-account-check-locked",
+		AppID:          app.AppID,
+		Username:       "locked_user",
+		PasswordHash:   string(passwordHash),
+		Status:         models.UserStatusActive,
+		LockedUntil:    &lockedUntil,
+		BalanceTime:    60,
+		LoginFailCount: 2,
+	}
+	require.NoError(t, db.Create(&user).Error)
+
+	lockedResult, err := service.CheckAccountLogin(AccountLoginCheckInput{
+		App:      app,
+		Username: user.Username,
+		Password: "Secret123",
+		Now:      time.Now(),
+	})
+	require.NoError(t, err)
+	require.Equal(t, AccountLoginCheckFailureLocked, lockedResult.Failure)
+	require.Equal(t, user.UserID, lockedResult.User.UserID)
+
+	var storedUser models.LicenseUser
+	require.NoError(t, db.Where("user_id = ?", user.UserID).First(&storedUser).Error)
+	require.Equal(t, 2, storedUser.LoginFailCount)
+}
+
+func TestClientAuthServiceCheckAccountLoginWrongPasswordIncrementsAndLocks(t *testing.T) {
+	db := setupClientAuthServiceTestDB(t)
+	service := NewClientAuthService(db)
+	now := time.Date(2026, 5, 6, 12, 30, 0, 0, time.UTC)
+	app := &models.App{
+		AppID:                "app-account-check-wrong-password",
+		ResetFailMaxAttempts: 3,
+		ResetFailLockMinutes: 20,
+	}
+	passwordHash, err := bcrypt.GenerateFromPassword([]byte("Secret123"), bcrypt.DefaultCost)
+	require.NoError(t, err)
+	user := models.LicenseUser{
+		UserID:         "user-account-check-wrong",
+		AppID:          app.AppID,
+		Username:       "wrong_user",
+		PasswordHash:   string(passwordHash),
+		Status:         models.UserStatusActive,
+		BalanceTime:    60,
+		LoginFailCount: 1,
+	}
+	require.NoError(t, db.Create(&user).Error)
+
+	result, err := service.CheckAccountLogin(AccountLoginCheckInput{
+		App:      app,
+		Username: user.Username,
+		Password: "Wrong123",
+		Now:      now,
+	})
+	require.NoError(t, err)
+	require.Equal(t, AccountLoginCheckFailureInvalidCredentials, result.Failure)
+	require.Equal(t, 2, result.User.LoginFailCount)
+
+	var storedUser models.LicenseUser
+	require.NoError(t, db.Where("user_id = ?", user.UserID).First(&storedUser).Error)
+	require.Equal(t, 2, storedUser.LoginFailCount)
+	require.Nil(t, storedUser.LockedUntil)
+
+	result, err = service.CheckAccountLogin(AccountLoginCheckInput{
+		App:      app,
+		Username: user.Username,
+		Password: "Wrong123",
+		Now:      now,
+	})
+	require.NoError(t, err)
+	require.Equal(t, AccountLoginCheckFailureLockedByFailures, result.Failure)
+	require.Equal(t, 3, result.User.LoginFailCount)
+	require.NotNil(t, result.User.LockedUntil)
+	require.True(t, result.User.LockedUntil.Equal(now.Add(20*time.Minute)))
+
+	require.NoError(t, db.Where("user_id = ?", user.UserID).First(&storedUser).Error)
+	require.Equal(t, 3, storedUser.LoginFailCount)
+	require.NotNil(t, storedUser.LockedUntil)
+	require.True(t, storedUser.LockedUntil.Equal(now.Add(20*time.Minute)))
+}
+
+func TestClientAuthServiceCheckAccountLoginStatusAndSuccess(t *testing.T) {
+	db := setupClientAuthServiceTestDB(t)
+	service := NewClientAuthService(db)
+	app := &models.App{
+		AppID:                "app-account-check-status",
+		BillingMode:          "time",
+		ResetFailMaxAttempts: 3,
+		ResetFailLockMinutes: 15,
+	}
+	passwordHash, err := bcrypt.GenerateFromPassword([]byte("Secret123"), bcrypt.DefaultCost)
+	require.NoError(t, err)
+
+	bannedUser := models.LicenseUser{
+		UserID:       "user-account-check-banned",
+		AppID:        app.AppID,
+		Username:     "banned_user",
+		PasswordHash: string(passwordHash),
+		Status:       models.UserStatusBanned,
+		BalanceTime:  60,
+	}
+	expiredUser := models.LicenseUser{
+		UserID:       "user-account-check-expired",
+		AppID:        app.AppID,
+		Username:     "expired_user",
+		PasswordHash: string(passwordHash),
+		Status:       models.UserStatusActive,
+		BalanceTime:  0,
+	}
+	activeUser := models.LicenseUser{
+		UserID:       "user-account-check-active",
+		AppID:        app.AppID,
+		Username:     "active_user",
+		PasswordHash: string(passwordHash),
+		Status:       models.UserStatusActive,
+		BalanceTime:  30,
+	}
+	require.NoError(t, db.Create(&bannedUser).Error)
+	require.NoError(t, db.Create(&expiredUser).Error)
+	require.NoError(t, db.Create(&activeUser).Error)
+
+	bannedResult, err := service.CheckAccountLogin(AccountLoginCheckInput{
+		App:      app,
+		Username: bannedUser.Username,
+		Password: "Secret123",
+	})
+	require.NoError(t, err)
+	require.Equal(t, AccountLoginCheckFailureBanned, bannedResult.Failure)
+	require.Equal(t, bannedUser.UserID, bannedResult.User.UserID)
+
+	expiredResult, err := service.CheckAccountLogin(AccountLoginCheckInput{
+		App:      app,
+		Username: expiredUser.Username,
+		Password: "Secret123",
+	})
+	require.NoError(t, err)
+	require.Equal(t, AccountLoginCheckFailureNone, expiredResult.Failure)
+	require.True(t, expiredResult.IsExpired)
+	require.Equal(t, expiredUser.UserID, expiredResult.User.UserID)
+
+	activeResult, err := service.CheckAccountLogin(AccountLoginCheckInput{
+		App:      app,
+		Username: activeUser.Username,
+		Password: "Secret123",
+	})
+	require.NoError(t, err)
+	require.Equal(t, AccountLoginCheckFailureNone, activeResult.Failure)
+	require.False(t, activeResult.IsExpired)
+	require.Equal(t, activeUser.UserID, activeResult.User.UserID)
+}
+
+func TestClientAuthServiceCheckChangePasswordRejectsMissingAndOldPassword(t *testing.T) {
+	db := setupClientAuthServiceTestDB(t)
+	service := NewClientAuthService(db)
+	app := &models.App{AppID: "app-change-password-rejects"}
+
+	_, err := service.CheckChangePassword(ChangePasswordCheckInput{
+		App:         app,
+		Username:    "missing_user",
+		OldPassword: "Secret123",
+	})
+	require.True(t, errors.Is(err, ErrChangePasswordAccountNotFound))
+
+	passwordHash, err := bcrypt.GenerateFromPassword([]byte("Secret123"), bcrypt.DefaultCost)
+	require.NoError(t, err)
+	user := models.LicenseUser{
+		UserID:       "user-change-password-wrong-old",
+		AppID:        app.AppID,
+		Username:     "change_user",
+		PasswordHash: string(passwordHash),
+		Status:       models.UserStatusActive,
+	}
+	require.NoError(t, db.Create(&user).Error)
+
+	_, err = service.CheckChangePassword(ChangePasswordCheckInput{
+		App:         app,
+		Username:    user.Username,
+		OldPassword: "Wrong123",
+	})
+	require.True(t, errors.Is(err, ErrChangePasswordOldPasswordIncorrect))
+}
+
+func TestClientAuthServiceCheckChangePasswordRereadFailures(t *testing.T) {
+	t.Run("missing on reread", func(t *testing.T) {
+		db := setupClientAuthServiceTestDB(t)
+		service := NewClientAuthService(db)
+		app := &models.App{AppID: "app-change-password-reread-missing"}
+		passwordHash, err := bcrypt.GenerateFromPassword([]byte("Secret123"), bcrypt.DefaultCost)
+		require.NoError(t, err)
+		user := models.LicenseUser{
+			UserID:       "user-change-password-reread-missing",
+			AppID:        app.AppID,
+			Username:     "reread_missing",
+			PasswordHash: string(passwordHash),
+			Status:       models.UserStatusActive,
+		}
+		require.NoError(t, db.Create(&user).Error)
+
+		queryCount := 0
+		callbackName := "test:delete_change_password_user_after_first_query"
+		require.NoError(t, db.Callback().Query().After("gorm:query").Register(callbackName, func(tx *gorm.DB) {
+			if tx.Statement.Schema == nil || tx.Statement.Schema.Name != "LicenseUser" {
+				return
+			}
+			queryCount++
+			if queryCount == 1 {
+				_ = tx.Session(&gorm.Session{NewDB: true}).Delete(&models.LicenseUser{}, "user_id = ?", user.UserID).Error
+			}
+		}))
+		t.Cleanup(func() {
+			_ = db.Callback().Query().Remove(callbackName)
+		})
+
+		_, err = service.CheckChangePassword(ChangePasswordCheckInput{
+			App:         app,
+			Username:    user.Username,
+			OldPassword: "Secret123",
+		})
+		require.Error(t, err)
+		require.False(t, errors.Is(err, ErrChangePasswordOldPasswordIncorrect))
+		require.False(t, errors.Is(err, ErrChangePasswordAccountNotFound))
+	})
+
+	t.Run("changed password on reread", func(t *testing.T) {
+		db := setupClientAuthServiceTestDB(t)
+		service := NewClientAuthService(db)
+		app := &models.App{AppID: "app-change-password-reread-changed"}
+		passwordHash, err := bcrypt.GenerateFromPassword([]byte("Secret123"), bcrypt.DefaultCost)
+		require.NoError(t, err)
+		changedHash, err := bcrypt.GenerateFromPassword([]byte("Changed123"), bcrypt.DefaultCost)
+		require.NoError(t, err)
+		user := models.LicenseUser{
+			UserID:       "user-change-password-reread-changed",
+			AppID:        app.AppID,
+			Username:     "reread_changed",
+			PasswordHash: string(passwordHash),
+			Status:       models.UserStatusActive,
+		}
+		require.NoError(t, db.Create(&user).Error)
+
+		queryCount := 0
+		callbackName := "test:update_change_password_hash_after_first_query"
+		require.NoError(t, db.Callback().Query().After("gorm:query").Register(callbackName, func(tx *gorm.DB) {
+			if tx.Statement.Schema == nil || tx.Statement.Schema.Name != "LicenseUser" {
+				return
+			}
+			queryCount++
+			if queryCount == 1 {
+				_ = tx.Session(&gorm.Session{NewDB: true}).
+					Model(&models.LicenseUser{}).
+					Where("user_id = ?", user.UserID).
+					Update("password_hash", string(changedHash)).Error
+			}
+		}))
+		t.Cleanup(func() {
+			_ = db.Callback().Query().Remove(callbackName)
+		})
+
+		_, err = service.CheckChangePassword(ChangePasswordCheckInput{
+			App:         app,
+			Username:    user.Username,
+			OldPassword: "Secret123",
+		})
+		require.True(t, errors.Is(err, ErrChangePasswordOldPasswordIncorrect))
+	})
+}
+
+func TestClientAuthServiceUpdateChangePassword(t *testing.T) {
+	db := setupClientAuthServiceTestDB(t)
+	service := NewClientAuthService(db)
+	passwordHash, err := bcrypt.GenerateFromPassword([]byte("Secret123"), bcrypt.DefaultCost)
+	require.NoError(t, err)
+	user := models.LicenseUser{
+		UserID:       "user-change-password-update",
+		AppID:        "app-change-password-update",
+		Username:     "update_user",
+		PasswordHash: string(passwordHash),
+		Status:       models.UserStatusActive,
+	}
+	require.NoError(t, db.Create(&user).Error)
+
+	err = service.UpdateChangePassword(ChangePasswordUpdateInput{
+		User:        &user,
+		NewPassword: "NewSecret123",
+	})
+	require.NoError(t, err)
+
+	var storedUser models.LicenseUser
+	require.NoError(t, db.Where("user_id = ?", user.UserID).First(&storedUser).Error)
+	require.NoError(t, bcrypt.CompareHashAndPassword([]byte(storedUser.PasswordHash), []byte("NewSecret123")))
+	require.Error(t, bcrypt.CompareHashAndPassword([]byte(storedUser.PasswordHash), []byte("Secret123")))
+}
+
+func TestClientAuthServiceCreateChangePasswordLog(t *testing.T) {
+	db := setupClientAuthServiceTestDB(t)
+	service := NewClientAuthService(db)
+
+	err := service.CreateChangePasswordLog(ChangePasswordLogInput{
+		AppID:         "app-change-password-log",
+		Username:      "log_user",
+		EmailOrPhone:  "log@example.com",
+		DeviceID:      "device-log",
+		IP:            "127.0.0.10",
+		UserAgent:     "HexLM-Test",
+		DeviceInfo:    "Windows 11",
+		ClientVersion: "1.0.0",
+		Success:       false,
+		FailReason:    "旧的密码不正确",
+	})
+	require.NoError(t, err)
+
+	var log models.ChangePasswordLog
+	require.NoError(t, db.Where("app_id = ? AND username = ?", "app-change-password-log", "log_user").First(&log).Error)
+	require.Equal(t, "log@example.com", log.EmailOrPhone)
+	require.Equal(t, "device-log", log.DeviceID)
+	require.Equal(t, "Windows 11", log.DeviceInfo)
+	require.Equal(t, "127.0.0.10", log.IP)
+	require.Equal(t, "HexLM-Test", log.UserAgent)
+	require.Equal(t, "1.0.0", log.ClientVersion)
+	require.False(t, log.Success)
+	require.Equal(t, "旧的密码不正确", log.FailReason)
+}
+
+func TestClientAuthServiceCheckForgetPasswordRejectsMissingAndContactMismatch(t *testing.T) {
+	db := setupClientAuthServiceTestDB(t)
+	service := NewClientAuthService(db)
+	app := &models.App{AppID: "app-forget-password-rejects"}
+	passwordHash, err := bcrypt.GenerateFromPassword([]byte("Secret123"), bcrypt.DefaultCost)
+	require.NoError(t, err)
+	user := models.LicenseUser{
+		UserID:       "user-forget-password-rejects",
+		AppID:        app.AppID,
+		Username:     "forget_user",
+		PasswordHash: string(passwordHash),
+		Email:        "forget@example.com",
+		Phone:        "13900000000",
+		Status:       models.UserStatusActive,
+	}
+	require.NoError(t, db.Create(&user).Error)
+
+	_, err = service.CheckForgetPassword(ForgetPasswordCheckInput{
+		App:      app,
+		Username: "missing_user",
+	})
+	require.True(t, errors.Is(err, ErrForgetPasswordAccountNotFound))
+
+	result, err := service.CheckForgetPassword(ForgetPasswordCheckInput{
+		App:      app,
+		Username: user.Username,
+	})
+	require.NoError(t, err)
+	require.Equal(t, user.UserID, result.User.UserID)
+
+	err = service.ValidateForgetPasswordContact(ForgetPasswordContactInput{
+		User:         result.User,
+		EmailOrPhone: "wrong@example.com",
+	})
+	require.True(t, errors.Is(err, ErrForgetPasswordContactNotMatch))
+
+	require.NoError(t, service.ValidateForgetPasswordContact(ForgetPasswordContactInput{
+		User:         result.User,
+		EmailOrPhone: user.Email,
+	}))
+	require.NoError(t, service.ValidateForgetPasswordContact(ForgetPasswordContactInput{
+		User:         result.User,
+		EmailOrPhone: user.Phone,
+	}))
+}
+
+func TestClientAuthServiceUpdateForgetPassword(t *testing.T) {
+	db := setupClientAuthServiceTestDB(t)
+	service := NewClientAuthService(db)
+	passwordHash, err := bcrypt.GenerateFromPassword([]byte("Secret123"), bcrypt.DefaultCost)
+	require.NoError(t, err)
+	user := models.LicenseUser{
+		UserID:       "user-forget-password-update",
+		AppID:        "app-forget-password-update",
+		Username:     "forget_update_user",
+		PasswordHash: string(passwordHash),
+		Status:       models.UserStatusActive,
+	}
+	require.NoError(t, db.Create(&user).Error)
+
+	err = service.UpdateForgetPassword(ForgetPasswordUpdateInput{
+		User:        &user,
+		NewPassword: "NewSecret123",
+	})
+	require.NoError(t, err)
+
+	var storedUser models.LicenseUser
+	require.NoError(t, db.Where("user_id = ?", user.UserID).First(&storedUser).Error)
+	require.NoError(t, bcrypt.CompareHashAndPassword([]byte(storedUser.PasswordHash), []byte("NewSecret123")))
+	require.Error(t, bcrypt.CompareHashAndPassword([]byte(storedUser.PasswordHash), []byte("Secret123")))
+}
+
+func TestClientAuthServiceCreateForgetPasswordLog(t *testing.T) {
+	db := setupClientAuthServiceTestDB(t)
+	service := NewClientAuthService(db)
+
+	err := service.CreateForgetPasswordLog(ForgetPasswordLogInput{
+		AppID:         "app-forget-password-log",
+		Username:      "log_user",
+		EmailOrPhone:  "log@example.com",
+		DeviceID:      "device-log",
+		IP:            "127.0.0.11",
+		UserAgent:     "HexLM-Test",
+		DeviceInfo:    "Windows 11",
+		ClientVersion: "1.0.0",
+		Success:       false,
+		FailReason:    "邮箱/手机不存在",
+	})
+	require.NoError(t, err)
+
+	var log models.ForgetPasswordLog
+	require.NoError(t, db.Where("app_id = ? AND username = ?", "app-forget-password-log", "log_user").First(&log).Error)
+	require.Equal(t, "log@example.com", log.EmailOrPhone)
+	require.Equal(t, "device-log", log.DeviceID)
+	require.Equal(t, "Windows 11", log.DeviceInfo)
+	require.Equal(t, "127.0.0.11", log.IP)
+	require.Equal(t, "HexLM-Test", log.UserAgent)
+	require.Equal(t, "1.0.0", log.ClientVersion)
+	require.False(t, log.Success)
+	require.Equal(t, "邮箱/手机不存在", log.FailReason)
+}
+
+func TestClientAuthServiceCheckResetRequestRejectsMissingAndBanned(t *testing.T) {
+	db := setupClientAuthServiceTestDB(t)
+	service := NewClientAuthService(db)
+	app := &models.App{AppID: "app-reset-request-rejects", ResetDailyLimit: 3}
+	passwordHash, err := bcrypt.GenerateFromPassword([]byte("Secret123"), bcrypt.DefaultCost)
+	require.NoError(t, err)
+	bannedUser := models.LicenseUser{
+		UserID:       "user-reset-request-banned",
+		AppID:        app.AppID,
+		Username:     "banned_reset_user",
+		PasswordHash: string(passwordHash),
+		Status:       models.UserStatusBanned,
+	}
+	require.NoError(t, db.Create(&bannedUser).Error)
+
+	missingResult, err := service.CheckResetRequest(ResetRequestCheckInput{
+		App:      app,
+		Username: "missing_user",
+	})
+	require.NoError(t, err)
+	require.Equal(t, ResetRequestFailureNotFound, missingResult.Failure)
+	require.Nil(t, missingResult.User)
+
+	bannedResult, err := service.CheckResetRequest(ResetRequestCheckInput{
+		App:      app,
+		Username: bannedUser.Username,
+	})
+	require.NoError(t, err)
+	require.Equal(t, ResetRequestFailureBanned, bannedResult.Failure)
+	require.Equal(t, bannedUser.UserID, bannedResult.User.UserID)
+}
+
+func TestClientAuthServiceCheckResetRequestRejectsLockedAndDailyLimit(t *testing.T) {
+	db := setupClientAuthServiceTestDB(t)
+	service := NewClientAuthService(db)
+	now := time.Date(2026, 5, 12, 10, 0, 0, 0, time.UTC)
+	app := &models.App{AppID: "app-reset-request-locked-daily", ResetDailyLimit: 3}
+	passwordHash, err := bcrypt.GenerateFromPassword([]byte("Secret123"), bcrypt.DefaultCost)
+	require.NoError(t, err)
+	lockedUntil := now.Add(42 * time.Minute)
+	lastLoginAt := now.Add(-time.Hour)
+	users := []models.LicenseUser{
+		{
+			UserID:       "user-reset-request-locked",
+			AppID:        app.AppID,
+			Username:     "locked_reset_user",
+			PasswordHash: string(passwordHash),
+			Status:       models.UserStatusActive,
+			LockedUntil:  &lockedUntil,
+		},
+		{
+			UserID:       "user-reset-request-daily-limit",
+			AppID:        app.AppID,
+			Username:     "daily_limit_reset_user",
+			PasswordHash: string(passwordHash),
+			Status:       models.UserStatusActive,
+			LoginCount:   3,
+			LastLoginAt:  &lastLoginAt,
+		},
+	}
+	require.NoError(t, db.Create(&users).Error)
+
+	lockedResult, err := service.CheckResetRequest(ResetRequestCheckInput{
+		App:      app,
+		Username: "locked_reset_user",
+		Now:      now,
+	})
+	require.NoError(t, err)
+	require.Equal(t, ResetRequestFailureLocked, lockedResult.Failure)
+	require.Equal(t, 42, lockedResult.LockedRemainingMinutes)
+
+	dailyResult, err := service.CheckResetRequest(ResetRequestCheckInput{
+		App:      app,
+		Username: "daily_limit_reset_user",
+		Now:      now,
+	})
+	require.NoError(t, err)
+	require.Equal(t, ResetRequestFailureDailyLimit, dailyResult.Failure)
+	require.Equal(t, "user-reset-request-daily-limit", dailyResult.User.UserID)
+}
+
+func TestClientAuthServiceCheckResetRequestAllowsValidUser(t *testing.T) {
+	db := setupClientAuthServiceTestDB(t)
+	service := NewClientAuthService(db)
+	now := time.Date(2026, 5, 12, 10, 0, 0, 0, time.UTC)
+	app := &models.App{AppID: "app-reset-request-valid", ResetDailyLimit: 3}
+	passwordHash, err := bcrypt.GenerateFromPassword([]byte("Secret123"), bcrypt.DefaultCost)
+	require.NoError(t, err)
+	lastLoginAt := now.Add(-time.Hour)
+	user := models.LicenseUser{
+		UserID:       "user-reset-request-valid",
+		AppID:        app.AppID,
+		Username:     "valid_reset_user",
+		PasswordHash: string(passwordHash),
+		Status:       models.UserStatusActive,
+		LoginCount:   2,
+		LastLoginAt:  &lastLoginAt,
+	}
+	require.NoError(t, db.Create(&user).Error)
+
+	result, err := service.CheckResetRequest(ResetRequestCheckInput{
+		App:      app,
+		Username: user.Username,
+		Now:      now,
+	})
+	require.NoError(t, err)
+	require.Equal(t, ResetRequestFailureNone, result.Failure)
+	require.Equal(t, user.UserID, result.User.UserID)
+}
+
+func TestClientAuthServiceCheckResetCodeGateRejectsMissingBannedAndLocked(t *testing.T) {
+	db := setupClientAuthServiceTestDB(t)
+	service := NewClientAuthService(db)
+	now := time.Date(2026, 5, 12, 11, 0, 0, 0, time.UTC)
+	app := &models.App{AppID: "app-reset-code-gate-rejects", ResetCodeCooldown: 60, ResetCodeDailyLimit: 3}
+	passwordHash, err := bcrypt.GenerateFromPassword([]byte("Secret123"), bcrypt.DefaultCost)
+	require.NoError(t, err)
+	lockedUntil := now.Add(20 * time.Minute)
+	users := []models.LicenseUser{
+		{
+			UserID:       "user-reset-code-gate-banned",
+			AppID:        app.AppID,
+			Username:     "banned_code_user",
+			PasswordHash: string(passwordHash),
+			Status:       models.UserStatusBanned,
+		},
+		{
+			UserID:       "user-reset-code-gate-locked",
+			AppID:        app.AppID,
+			Username:     "locked_code_user",
+			PasswordHash: string(passwordHash),
+			Status:       models.UserStatusActive,
+			LockedUntil:  &lockedUntil,
+		},
+	}
+	require.NoError(t, db.Create(&users).Error)
+
+	missingResult, err := service.CheckResetCodeGate(ResetCodeGateInput{
+		App:      app,
+		Username: "missing_user",
+		Method:   "email",
+		Now:      now,
+	})
+	require.NoError(t, err)
+	require.Equal(t, ResetCodeGateFailureNotFound, missingResult.Failure)
+	require.Nil(t, missingResult.User)
+
+	bannedResult, err := service.CheckResetCodeGate(ResetCodeGateInput{
+		App:      app,
+		Username: "banned_code_user",
+		Method:   "email",
+		Now:      now,
+	})
+	require.NoError(t, err)
+	require.Equal(t, ResetCodeGateFailureBanned, bannedResult.Failure)
+	require.Equal(t, "user-reset-code-gate-banned", bannedResult.User.UserID)
+
+	lockedResult, err := service.CheckResetCodeGate(ResetCodeGateInput{
+		App:      app,
+		Username: "locked_code_user",
+		Method:   "email",
+		Now:      now,
+	})
+	require.NoError(t, err)
+	require.Equal(t, ResetCodeGateFailureLocked, lockedResult.Failure)
+	require.Equal(t, "user-reset-code-gate-locked", lockedResult.User.UserID)
+}
+
+func TestClientAuthServiceCheckResetCodeGateRejectsCooldownAndDailyLimit(t *testing.T) {
+	db := setupClientAuthServiceTestDB(t)
+	service := NewClientAuthService(db)
+	now := time.Date(2026, 5, 12, 11, 0, 0, 0, time.UTC)
+	app := &models.App{AppID: "app-reset-code-gate-limits", ResetCodeCooldown: 60, ResetCodeDailyLimit: 2}
+	passwordHash, err := bcrypt.GenerateFromPassword([]byte("Secret123"), bcrypt.DefaultCost)
+	require.NoError(t, err)
+	cooldownUser := models.LicenseUser{
+		UserID:       "user-reset-code-gate-cooldown",
+		AppID:        app.AppID,
+		Username:     "cooldown_code_user",
+		PasswordHash: string(passwordHash),
+		Status:       models.UserStatusActive,
+		Email:        "cooldown@example.com",
+	}
+	dailyUser := models.LicenseUser{
+		UserID:       "user-reset-code-gate-daily",
+		AppID:        app.AppID,
+		Username:     "daily_code_user",
+		PasswordHash: string(passwordHash),
+		Status:       models.UserStatusActive,
+		Email:        "daily@example.com",
+	}
+	require.NoError(t, db.Create(&cooldownUser).Error)
+	require.NoError(t, db.Create(&dailyUser).Error)
+	require.NoError(t, db.Create(&models.EmailLog{
+		AppID:      app.AppID,
+		ToUserID:   cooldownUser.UserID,
+		ToUsername: cooldownUser.Username,
+		ToEmail:    cooldownUser.Email,
+		Subject:    "code",
+		Status:     models.EmailStatusSuccess,
+		CreatedAt:  now.Add(-10 * time.Second),
+	}).Error)
+	require.NoError(t, db.Create(&[]models.EmailLog{
+		{
+			AppID:      app.AppID,
+			ToUserID:   dailyUser.UserID,
+			ToUsername: dailyUser.Username,
+			ToEmail:    dailyUser.Email,
+			Subject:    "code",
+			Status:     models.EmailStatusFailed,
+			CreatedAt:  now.Add(-2 * time.Hour),
+		},
+		{
+			AppID:      app.AppID,
+			ToUserID:   dailyUser.UserID,
+			ToUsername: dailyUser.Username,
+			ToEmail:    dailyUser.Email,
+			Subject:    "code",
+			Status:     models.EmailStatusSuccess,
+			CreatedAt:  now.Add(-90 * time.Minute),
+		},
+	}).Error)
+
+	cooldownResult, err := service.CheckResetCodeGate(ResetCodeGateInput{
+		App:      app,
+		Username: cooldownUser.Username,
+		Method:   "email",
+		Now:      now,
+	})
+	require.NoError(t, err)
+	require.Equal(t, ResetCodeGateFailureCooldown, cooldownResult.Failure)
+	require.Equal(t, 50, cooldownResult.CooldownRemaining)
+
+	dailyResult, err := service.CheckResetCodeGate(ResetCodeGateInput{
+		App:      app,
+		Username: dailyUser.Username,
+		Method:   "email",
+		Now:      now,
+	})
+	require.NoError(t, err)
+	require.Equal(t, ResetCodeGateFailureDailyLimit, dailyResult.Failure)
+	require.Equal(t, dailyUser.UserID, dailyResult.User.UserID)
+}
+
+func TestClientAuthServiceCheckResetCodeGateAllowsValidUser(t *testing.T) {
+	db := setupClientAuthServiceTestDB(t)
+	service := NewClientAuthService(db)
+	now := time.Date(2026, 5, 12, 11, 0, 0, 0, time.UTC)
+	app := &models.App{AppID: "app-reset-code-gate-valid", ResetCodeCooldown: 60, ResetCodeDailyLimit: 3}
+	passwordHash, err := bcrypt.GenerateFromPassword([]byte("Secret123"), bcrypt.DefaultCost)
+	require.NoError(t, err)
+	user := models.LicenseUser{
+		UserID:       "user-reset-code-gate-valid",
+		AppID:        app.AppID,
+		Username:     "valid_code_user",
+		PasswordHash: string(passwordHash),
+		Status:       models.UserStatusActive,
+		Email:        "valid@example.com",
+	}
+	require.NoError(t, db.Create(&user).Error)
+	require.NoError(t, db.Create(&models.EmailLog{
+		AppID:      app.AppID,
+		ToUserID:   user.UserID,
+		ToUsername: user.Username,
+		ToEmail:    user.Email,
+		Subject:    "code",
+		Status:     models.EmailStatusSuccess,
+		CreatedAt:  now.Add(-2 * time.Hour),
+	}).Error)
+
+	result, err := service.CheckResetCodeGate(ResetCodeGateInput{
+		App:      app,
+		Username: user.Username,
+		Method:   "email",
+		Now:      now,
+	})
+	require.NoError(t, err)
+	require.Equal(t, ResetCodeGateFailureNone, result.Failure)
+	require.Equal(t, user.UserID, result.User.UserID)
+}
+
+func TestClientAuthServiceCheckResetVerifyGateRejectsMissingBannedAndResetLocked(t *testing.T) {
+	db := setupClientAuthServiceTestDB(t)
+	service := NewClientAuthService(db)
+	now := time.Date(2026, 5, 12, 11, 0, 0, 0, time.UTC)
+	app := &models.App{AppID: "app-reset-verify-gate-rejects"}
+	passwordHash, err := bcrypt.GenerateFromPassword([]byte("Secret123"), bcrypt.DefaultCost)
+	require.NoError(t, err)
+	resetLockedUntil := now.Add(20 * time.Minute)
+	users := []models.LicenseUser{
+		{
+			UserID:       "user-reset-verify-banned",
+			AppID:        app.AppID,
+			Username:     "banned_verify_user",
+			PasswordHash: string(passwordHash),
+			Status:       models.UserStatusBanned,
+		},
+		{
+			UserID:           "user-reset-verify-locked",
+			AppID:            app.AppID,
+			Username:         "locked_verify_user",
+			PasswordHash:     string(passwordHash),
+			Status:           models.UserStatusActive,
+			ResetLockedUntil: &resetLockedUntil,
+		},
+	}
+	require.NoError(t, db.Create(&users).Error)
+
+	missingResult, err := service.CheckResetVerifyGate(ResetVerifyGateInput{
+		App:      app,
+		Username: "missing_user",
+		Now:      now,
+	})
+	require.NoError(t, err)
+	require.Equal(t, ResetVerifyGateFailureNotFound, missingResult.Failure)
+	require.Nil(t, missingResult.User)
+
+	bannedResult, err := service.CheckResetVerifyGate(ResetVerifyGateInput{
+		App:      app,
+		Username: "banned_verify_user",
+		Now:      now,
+	})
+	require.NoError(t, err)
+	require.Equal(t, ResetVerifyGateFailureBanned, bannedResult.Failure)
+	require.Equal(t, "user-reset-verify-banned", bannedResult.User.UserID)
+
+	lockedResult, err := service.CheckResetVerifyGate(ResetVerifyGateInput{
+		App:      app,
+		Username: "locked_verify_user",
+		Now:      now,
+	})
+	require.NoError(t, err)
+	require.Equal(t, ResetVerifyGateFailureLocked, lockedResult.Failure)
+	require.Equal(t, "user-reset-verify-locked", lockedResult.User.UserID)
+}
+
+func TestClientAuthServiceValidateResetVerifyCard(t *testing.T) {
+	db := setupClientAuthServiceTestDB(t)
+	service := NewClientAuthService(db)
+	appID := "app-reset-verify-card"
+	userID := "user-reset-verify-card"
+	otherUserID := "user-reset-verify-card-other"
+	usedAt := time.Date(2026, 5, 12, 11, 0, 0, 0, time.UTC)
+	require.NoError(t, db.Create(&models.Card{
+		AppID:     appID,
+		Code:      "CARD-VERIFY-OK",
+		Type:      "month",
+		UsageType: models.CardUsageLogin,
+		Status:    models.CardStatusBound,
+		UsedBy:    &userID,
+		UsedAt:    &usedAt,
+	}).Error)
+
+	require.NoError(t, service.ValidateResetVerifyCard(appID, "CARD-VERIFY-OK", userID))
+	require.True(t, errors.Is(service.ValidateResetVerifyCard(appID, "CARD-VERIFY-OK", otherUserID), ErrResetVerifyCardInvalid))
+	require.True(t, errors.Is(service.ValidateResetVerifyCard(appID, "CARD-MISSING", userID), ErrResetVerifyCardInvalid))
+}
+
+func TestClientAuthServiceRecordResetVerifyFailureIncrementsCount(t *testing.T) {
+	db := setupClientAuthServiceTestDB(t)
+	service := NewClientAuthService(db)
+	now := time.Date(2026, 5, 12, 12, 0, 0, 0, time.UTC)
+	app := &models.App{
+		AppID:                "app-reset-failure-increment",
+		ResetFailMaxAttempts: 3,
+		ResetFailLockMinutes: 15,
+	}
+	user := models.LicenseUser{
+		UserID:         "user-reset-failure-increment",
+		AppID:          app.AppID,
+		Username:       "reset_failure_increment_user",
+		PasswordHash:   "hash",
+		Status:         models.UserStatusActive,
+		ResetFailCount: 1,
+	}
+	require.NoError(t, db.Create(&user).Error)
+
+	err := service.RecordResetVerifyFailure(app, &user, now)
+	require.NoError(t, err)
+	require.Equal(t, 2, user.ResetFailCount)
+	require.Nil(t, user.ResetLockedUntil)
+
+	var storedUser models.LicenseUser
+	require.NoError(t, db.Where("user_id = ?", user.UserID).First(&storedUser).Error)
+	require.Equal(t, 2, storedUser.ResetFailCount)
+	require.Nil(t, storedUser.ResetLockedUntil)
+}
+
+func TestClientAuthServiceRecordResetVerifyFailureLocksAtMaxAttempts(t *testing.T) {
+	db := setupClientAuthServiceTestDB(t)
+	service := NewClientAuthService(db)
+	now := time.Date(2026, 5, 12, 12, 0, 0, 0, time.UTC)
+	app := &models.App{
+		AppID:                "app-reset-failure-lock",
+		ResetFailMaxAttempts: 3,
+		ResetFailLockMinutes: 20,
+	}
+	user := models.LicenseUser{
+		UserID:         "user-reset-failure-lock",
+		AppID:          app.AppID,
+		Username:       "reset_failure_lock_user",
+		PasswordHash:   "hash",
+		Status:         models.UserStatusActive,
+		ResetFailCount: 2,
+	}
+	require.NoError(t, db.Create(&user).Error)
+
+	err := service.RecordResetVerifyFailure(app, &user, now)
+	require.NoError(t, err)
+	require.Zero(t, user.ResetFailCount)
+	require.NotNil(t, user.ResetLockedUntil)
+	require.True(t, user.ResetLockedUntil.Equal(now.Add(20*time.Minute)))
+
+	var storedUser models.LicenseUser
+	require.NoError(t, db.Where("user_id = ?", user.UserID).First(&storedUser).Error)
+	require.Zero(t, storedUser.ResetFailCount)
+	require.NotNil(t, storedUser.ResetLockedUntil)
+	require.True(t, storedUser.ResetLockedUntil.Equal(now.Add(20*time.Minute)))
+}
+
+func TestClientAuthServiceStoreResetToken(t *testing.T) {
+	db := setupClientAuthServiceTestDB(t)
+	service := NewClientAuthService(db)
+	existingExpires := time.Date(2026, 5, 12, 10, 0, 0, 0, time.UTC)
+	tokenExpires := time.Date(2026, 5, 12, 11, 15, 0, 0, time.UTC)
+	user := models.LicenseUser{
+		UserID:               "user-store-reset-token",
+		AppID:                "app-store-reset-token",
+		Username:             "store_reset_token_user",
+		PasswordHash:         "hash",
+		Status:               models.UserStatusActive,
+		PendingVerifyCode:    "MANUAL:old-code",
+		PendingVerifyExpires: &existingExpires,
+		ResetFailCount:       3,
+	}
+	require.NoError(t, db.Create(&user).Error)
+
+	err := service.StoreResetToken(StoreResetTokenInput{
+		User:      &user,
+		Token:     "token-123",
+		ExpiresAt: tokenExpires,
+	})
+	require.NoError(t, err)
+	require.Equal(t, "RESET:token-123", user.PendingVerifyCode)
+	require.NotNil(t, user.PendingVerifyExpires)
+	require.True(t, user.PendingVerifyExpires.Equal(tokenExpires))
+	require.Zero(t, user.ResetFailCount)
+
+	var storedUser models.LicenseUser
+	require.NoError(t, db.Where("user_id = ?", user.UserID).First(&storedUser).Error)
+	require.Equal(t, "RESET:token-123", storedUser.PendingVerifyCode)
+	require.NotNil(t, storedUser.PendingVerifyExpires)
+	require.True(t, storedUser.PendingVerifyExpires.Equal(tokenExpires))
+	require.Zero(t, storedUser.ResetFailCount)
+}
+
+func TestClientAuthServiceCheckResetPasswordRejectsMissingInvalidAndExpiredToken(t *testing.T) {
+	db := setupClientAuthServiceTestDB(t)
+	service := NewClientAuthService(db)
+	now := time.Date(2026, 5, 12, 11, 0, 0, 0, time.UTC)
+	app := &models.App{AppID: "app-reset-password-check"}
+	validExpires := now.Add(15 * time.Minute)
+	expiredAt := now.Add(-1 * time.Minute)
+	passwordHash, err := bcrypt.GenerateFromPassword([]byte("OldPass123"), bcrypt.DefaultCost)
+	require.NoError(t, err)
+	require.NoError(t, db.Create(&[]models.LicenseUser{
+		{
+			UserID:               "user-reset-password-invalid-token",
+			AppID:                app.AppID,
+			Username:             "invalid_token_user",
+			PasswordHash:         string(passwordHash),
+			Status:               models.UserStatusActive,
+			PendingVerifyCode:    "RESET:expected-token",
+			PendingVerifyExpires: &validExpires,
+		},
+		{
+			UserID:               "user-reset-password-expired-token",
+			AppID:                app.AppID,
+			Username:             "expired_token_user",
+			PasswordHash:         string(passwordHash),
+			Status:               models.UserStatusActive,
+			PendingVerifyCode:    "RESET:expired-token",
+			PendingVerifyExpires: &expiredAt,
+		},
+	}).Error)
+
+	missingResult, err := service.CheckResetPassword(ResetPasswordCheckInput{
+		App:        app,
+		Username:   "missing_user",
+		ResetToken: "any-token",
+		Now:        now,
+	})
+	require.NoError(t, err)
+	require.Equal(t, ResetPasswordFailureNotFound, missingResult.Failure)
+	require.Nil(t, missingResult.User)
+
+	invalidResult, err := service.CheckResetPassword(ResetPasswordCheckInput{
+		App:        app,
+		Username:   "invalid_token_user",
+		ResetToken: "wrong-token",
+		Now:        now,
+	})
+	require.NoError(t, err)
+	require.Equal(t, ResetPasswordFailureTokenInvalid, invalidResult.Failure)
+	require.Equal(t, "user-reset-password-invalid-token", invalidResult.User.UserID)
+
+	expiredResult, err := service.CheckResetPassword(ResetPasswordCheckInput{
+		App:        app,
+		Username:   "expired_token_user",
+		ResetToken: "expired-token",
+		Now:        now,
+	})
+	require.NoError(t, err)
+	require.Equal(t, ResetPasswordFailureTokenExpired, expiredResult.Failure)
+	require.Equal(t, "user-reset-password-expired-token", expiredResult.User.UserID)
+}
+
+func TestClientAuthServiceCheckResetPasswordAllowsValidToken(t *testing.T) {
+	db := setupClientAuthServiceTestDB(t)
+	service := NewClientAuthService(db)
+	now := time.Date(2026, 5, 12, 11, 0, 0, 0, time.UTC)
+	app := &models.App{AppID: "app-reset-password-valid-token"}
+	expiresAt := now.Add(15 * time.Minute)
+	passwordHash, err := bcrypt.GenerateFromPassword([]byte("OldPass123"), bcrypt.DefaultCost)
+	require.NoError(t, err)
+	user := models.LicenseUser{
+		UserID:               "user-reset-password-valid-token",
+		AppID:                app.AppID,
+		Username:             "valid_token_user",
+		PasswordHash:         string(passwordHash),
+		Status:               models.UserStatusActive,
+		PendingVerifyCode:    "RESET:valid-token",
+		PendingVerifyExpires: &expiresAt,
+	}
+	require.NoError(t, db.Create(&user).Error)
+
+	result, err := service.CheckResetPassword(ResetPasswordCheckInput{
+		App:        app,
+		Username:   user.Username,
+		ResetToken: "valid-token",
+		Now:        now,
+	})
+	require.NoError(t, err)
+	require.Equal(t, ResetPasswordFailureNone, result.Failure)
+	require.Equal(t, user.UserID, result.User.UserID)
+}
+
+func TestClientAuthServiceCommitResetPasswordUpdatesUserAndSessions(t *testing.T) {
+	db := setupClientAuthServiceTestDB(t)
+	service := NewClientAuthService(db)
+	now := time.Date(2026, 5, 12, 11, 0, 0, 0, time.UTC)
+	app := &models.App{AppID: "app-reset-password-commit"}
+	expiresAt := now.Add(15 * time.Minute)
+	resetLockedUntil := now.Add(30 * time.Minute)
+	passwordHash, err := bcrypt.GenerateFromPassword([]byte("OldPass123"), bcrypt.DefaultCost)
+	require.NoError(t, err)
+	user := models.LicenseUser{
+		UserID:               "user-reset-password-commit",
+		AppID:                app.AppID,
+		Username:             "commit_reset_user",
+		PasswordHash:         string(passwordHash),
+		Status:               models.UserStatusActive,
+		PendingVerifyCode:    "RESET:valid-token",
+		PendingVerifyExpires: &expiresAt,
+		ResetFailCount:       3,
+		ResetLockedUntil:     &resetLockedUntil,
+	}
+	require.NoError(t, db.Create(&user).Error)
+	require.NoError(t, db.Create(&[]models.Session{
+		{
+			SessionID:    "session-reset-password-same-app",
+			AppID:        app.AppID,
+			UserID:       user.UserID,
+			SessionToken: "token-reset-password-same-app",
+			Status:       models.SessionStatusOnline,
+		},
+		{
+			SessionID:    "session-reset-password-other-app",
+			AppID:        "other-app",
+			UserID:       user.UserID,
+			SessionToken: "token-reset-password-other-app",
+			Status:       models.SessionStatusOnline,
+		},
+		{
+			SessionID:    "session-reset-password-other-user",
+			AppID:        app.AppID,
+			UserID:       "other-user",
+			SessionToken: "token-reset-password-other-user",
+			Status:       models.SessionStatusOnline,
+		},
+	}).Error)
+
+	err = service.CommitResetPassword(ResetPasswordCommitInput{
+		App:         app,
+		User:        &user,
+		NewPassword: "NewPass123",
+		Now:         now,
+	})
+	require.NoError(t, err)
+	require.NoError(t, bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte("NewPass123")))
+	require.Empty(t, user.PendingVerifyCode)
+	require.Nil(t, user.PendingVerifyExpires)
+	require.Zero(t, user.ResetFailCount)
+	require.Nil(t, user.ResetLockedUntil)
+	require.NotNil(t, user.LastResetAt)
+	require.True(t, user.LastResetAt.Equal(now))
+
+	var storedUser models.LicenseUser
+	require.NoError(t, db.Where("user_id = ?", user.UserID).First(&storedUser).Error)
+	require.NoError(t, bcrypt.CompareHashAndPassword([]byte(storedUser.PasswordHash), []byte("NewPass123")))
+	require.Empty(t, storedUser.PendingVerifyCode)
+	require.Nil(t, storedUser.PendingVerifyExpires)
+	require.Zero(t, storedUser.ResetFailCount)
+	require.Nil(t, storedUser.ResetLockedUntil)
+	require.NotNil(t, storedUser.LastResetAt)
+	require.True(t, storedUser.LastResetAt.Equal(now))
+
+	var sameAppSession models.Session
+	require.NoError(t, db.Where("session_id = ?", "session-reset-password-same-app").First(&sameAppSession).Error)
+	require.Equal(t, models.SessionStatusOffline, sameAppSession.Status)
+
+	var otherAppSession models.Session
+	require.NoError(t, db.Where("session_id = ?", "session-reset-password-other-app").First(&otherAppSession).Error)
+	require.Equal(t, models.SessionStatusOnline, otherAppSession.Status)
+
+	var otherUserSession models.Session
+	require.NoError(t, db.Where("session_id = ?", "session-reset-password-other-user").First(&otherUserSession).Error)
+	require.Equal(t, models.SessionStatusOnline, otherUserSession.Status)
+}
+
+func TestClientAuthServiceCheckVerificationCodeGateRejectsCooldownAndDailyLimit(t *testing.T) {
+	db := setupClientAuthServiceTestDB(t)
+	service := NewClientAuthService(db)
+	now := time.Date(2026, 5, 12, 11, 0, 0, 0, time.UTC)
+	appID := "app-verification-code-gate"
+	require.NoError(t, db.Create(&models.VerificationCode{
+		AppID:     appID,
+		Code:      "111111",
+		Type:      "register",
+		Target:    "cooldown@example.com",
+		ExpiresAt: now.Add(10 * time.Minute),
+		CreatedAt: now.Add(-10 * time.Second),
+	}).Error)
+	require.NoError(t, db.Create(&models.VerificationCode{
+		AppID:     appID,
+		Code:      "222222",
+		Type:      "register",
+		Target:    "daily@example.com",
+		ExpiresAt: now.Add(10 * time.Minute),
+		CreatedAt: now.Add(-2 * time.Hour),
+	}).Error)
+
+	cooldownResult, err := service.CheckVerificationCodeGate(VerificationCodeGateInput{
+		AppID:      appID,
+		CodeType:   "register",
+		Target:     "cooldown@example.com",
+		Cooldown:   60,
+		DailyLimit: 5,
+		Now:        now,
+	})
+	require.NoError(t, err)
+	require.Equal(t, VerificationCodeGateFailureCooldown, cooldownResult.Failure)
+
+	dailyResult, err := service.CheckVerificationCodeGate(VerificationCodeGateInput{
+		AppID:      appID,
+		CodeType:   "register",
+		Target:     "daily@example.com",
+		Cooldown:   60,
+		DailyLimit: 1,
+		Now:        now,
+	})
+	require.NoError(t, err)
+	require.Equal(t, VerificationCodeGateFailureDailyLimit, dailyResult.Failure)
+}
+
+func TestClientAuthServiceCheckVerificationCodeGateUsesBizDayStart(t *testing.T) {
+	db := setupClientAuthServiceTestDB(t)
+	service := NewClientAuthService(db)
+	now := time.Date(2026, 5, 12, 8, 30, 0, 0, biztime.GetBizLocation())
+	appID := "app-verification-code-gate-biz-day"
+	require.NoError(t, db.Create(&models.VerificationCode{
+		AppID:     appID,
+		Code:      "333333",
+		Type:      "register",
+		Target:    "bizday@example.com",
+		ExpiresAt: now.Add(10 * time.Minute),
+		CreatedAt: now.Add(-2 * time.Hour),
+	}).Error)
+
+	result, err := service.CheckVerificationCodeGate(VerificationCodeGateInput{
+		AppID:      appID,
+		CodeType:   "register",
+		Target:     "bizday@example.com",
+		Cooldown:   60,
+		DailyLimit: 1,
+		Now:        now,
+	})
+	require.NoError(t, err)
+	require.Equal(t, VerificationCodeGateFailureDailyLimit, result.Failure)
+}
+
+func TestClientAuthServiceCreateVerificationCode(t *testing.T) {
+	db := setupClientAuthServiceTestDB(t)
+	service := NewClientAuthService(db)
+	expiresAt := time.Date(2026, 5, 12, 11, 10, 0, 0, time.UTC)
+
+	code, err := service.CreateVerificationCode(CreateVerificationCodeInput{
+		AppID:     "app-create-verification-code",
+		CodeType:  "register",
+		Target:    "create@example.com",
+		Code:      "123456",
+		ExpiresAt: expiresAt,
+		IP:        "127.0.0.1",
+	})
+	require.NoError(t, err)
+	require.NotZero(t, code.ID)
+	require.Equal(t, "app-create-verification-code", code.AppID)
+	require.Equal(t, "register", code.Type)
+	require.Equal(t, "create@example.com", code.Target)
+	require.Equal(t, "123456", code.Code)
+	require.False(t, code.Used)
+
+	var stored models.VerificationCode
+	require.NoError(t, db.Where("id = ?", code.ID).First(&stored).Error)
+	require.Equal(t, "127.0.0.1", stored.IP)
+	require.True(t, stored.ExpiresAt.Equal(expiresAt))
+}
+
+func TestClientAuthServiceConsumeVerificationCodeRejectsInvalidUsedAndExpired(t *testing.T) {
+	db := setupClientAuthServiceTestDB(t)
+	service := NewClientAuthService(db)
+	now := time.Date(2026, 5, 12, 11, 0, 0, 0, time.UTC)
+	usedAt := now.Add(-2 * time.Minute)
+	appID := "app-consume-verification-code"
+	require.NoError(t, db.Create(&[]models.VerificationCode{
+		{
+			AppID:     appID,
+			Code:      "111111",
+			Type:      "register",
+			Target:    "used@example.com",
+			Used:      true,
+			UsedAt:    &usedAt,
+			ExpiresAt: now.Add(10 * time.Minute),
+			CreatedAt: now.Add(-5 * time.Minute),
+		},
+		{
+			AppID:     appID,
+			Code:      "222222",
+			Type:      "register",
+			Target:    "expired@example.com",
+			ExpiresAt: now.Add(-1 * time.Minute),
+			CreatedAt: now.Add(-5 * time.Minute),
+		},
+	}).Error)
+
+	err := service.ConsumeVerificationCode(ConsumeVerificationCodeInput{
+		AppID:    appID,
+		CodeType: "register",
+		Target:   "missing@example.com",
+		Code:     "000000",
+		Now:      now,
+	})
+	require.True(t, errors.Is(err, ErrVerificationCodeInvalid))
+
+	err = service.ConsumeVerificationCode(ConsumeVerificationCodeInput{
+		AppID:    appID,
+		CodeType: "register",
+		Target:   "used@example.com",
+		Code:     "111111",
+		Now:      now,
+	})
+	require.True(t, errors.Is(err, ErrVerificationCodeUsed))
+
+	err = service.ConsumeVerificationCode(ConsumeVerificationCodeInput{
+		AppID:    appID,
+		CodeType: "register",
+		Target:   "expired@example.com",
+		Code:     "222222",
+		Now:      now,
+	})
+	require.True(t, errors.Is(err, ErrVerificationCodeExpired))
+}
+
+func TestClientAuthServiceConsumeVerificationCodeMarksLatestCodeUsed(t *testing.T) {
+	db := setupClientAuthServiceTestDB(t)
+	service := NewClientAuthService(db)
+	now := time.Date(2026, 5, 12, 11, 0, 0, 0, time.UTC)
+	appID := "app-consume-verification-code-valid"
+	require.NoError(t, db.Create(&[]models.VerificationCode{
+		{
+			AppID:     appID,
+			Code:      "333333",
+			Type:      "register",
+			Target:    "valid@example.com",
+			ExpiresAt: now.Add(10 * time.Minute),
+			CreatedAt: now.Add(-10 * time.Minute),
+		},
+		{
+			AppID:     appID,
+			Code:      "333333",
+			Type:      "register",
+			Target:    "valid@example.com",
+			ExpiresAt: now.Add(10 * time.Minute),
+			CreatedAt: now.Add(-1 * time.Minute),
+		},
+	}).Error)
+
+	err := service.ConsumeVerificationCode(ConsumeVerificationCodeInput{
+		AppID:    appID,
+		CodeType: "register",
+		Target:   "valid@example.com",
+		Code:     "333333",
+		Now:      now,
+	})
+	require.NoError(t, err)
+
+	var codes []models.VerificationCode
+	require.NoError(t, db.Where("app_id = ? AND target = ?", appID, "valid@example.com").Order("created_at asc").Find(&codes).Error)
+	require.Len(t, codes, 2)
+	require.False(t, codes[0].Used)
+	require.True(t, codes[1].Used)
+	require.NotNil(t, codes[1].UsedAt)
+	require.True(t, codes[1].UsedAt.Equal(now))
+}
+
+func TestClientAuthServiceCheckTrialLimit(t *testing.T) {
+	db := setupClientAuthServiceTestDB(t)
+	service := NewClientAuthService(db)
+	app := &models.App{
+		AppID:             "app-trial-limit",
+		TrialLimitEnabled: true,
+		TrialLimit:        2,
+	}
+	require.NoError(t, db.Create(&[]models.TrialRecord{
+		{
+			AppID:    app.AppID,
+			DeviceID: "device-limit",
+			IP:       "127.0.0.1",
+			Username: "trial_one",
+		},
+		{
+			AppID:    app.AppID,
+			DeviceID: "device-limit",
+			IP:       "127.0.0.2",
+			Username: "trial_two",
+		},
+		{
+			AppID:    app.AppID,
+			DeviceID: "device-other",
+			IP:       "127.0.0.3",
+			Username: "trial_three",
+		},
+	}).Error)
+
+	allowed, err := service.CheckTrialLimit(&models.App{AppID: app.AppID, TrialLimitEnabled: false, TrialLimit: 1}, "device-limit", "127.0.0.1")
+	require.NoError(t, err)
+	require.True(t, allowed)
+
+	allowed, err = service.CheckTrialLimit(app, "device-limit", "127.0.0.9")
+	require.EqualError(t, err, "该设备试用次数已达上限（2次）")
+	require.False(t, allowed)
+
+	allowed, err = service.CheckTrialLimit(&models.App{AppID: app.AppID, TrialLimitEnabled: true, TrialLimit: 1}, "device-new", "127.0.0.3")
+	require.EqualError(t, err, "该IP地址试用次数已达上限（1次）")
+	require.False(t, allowed)
+
+	allowed, err = service.CheckTrialLimit(app, "device-new", "127.0.0.9")
+	require.NoError(t, err)
+	require.True(t, allowed)
+}
+
+func TestClientAuthServiceCreateTrialRecord(t *testing.T) {
+	db := setupClientAuthServiceTestDB(t)
+	service := NewClientAuthService(db)
+
+	err := service.CreateTrialRecord(TrialRecordInput{
+		AppID:    "app-create-trial-record",
+		DeviceID: "device-trial",
+		IP:       "127.0.0.10",
+		Username: "trial_user",
+		Email:    "trial@example.com",
+		Phone:    "13800000000",
+	})
+	require.NoError(t, err)
+
+	var record models.TrialRecord
+	require.NoError(t, db.Where("app_id = ? AND username = ?", "app-create-trial-record", "trial_user").First(&record).Error)
+	require.Equal(t, "device-trial", record.DeviceID)
+	require.Equal(t, "127.0.0.10", record.IP)
+	require.Equal(t, "trial@example.com", record.Email)
+	require.Equal(t, "13800000000", record.Phone)
+}
+
+func TestClientAuthServiceCreateTrialLoginSessionCreatesUserSessionAndRecord(t *testing.T) {
+	db := setupClientAuthServiceTestDB(t)
+	service := NewClientAuthService(db)
+	now := time.Date(2026, 5, 14, 10, 0, 0, 0, time.UTC)
+	app := &models.App{
+		AppID:              "app-trial-login-session",
+		TrialTime:          90,
+		TrialPoints:        12,
+		BindDevice:         true,
+		DefaultUnbindQuota: 3,
+	}
+
+	result, err := service.CreateTrialLoginSession(CreateTrialLoginSessionInput{
+		App:        app,
+		DeviceID:   "device-trial-login",
+		DeviceInfo: "Windows 11",
+		IP:         "127.0.0.20",
+		UserAgent:  "HexLM-Trial",
+		Now:        now,
+	})
+	require.NoError(t, err)
+	require.NotNil(t, result.User)
+	require.NotNil(t, result.Session)
+	require.Len(t, result.SessionToken, 64)
+	require.Equal(t, result.SessionToken, result.Session.SessionToken)
+	require.NotEmpty(t, result.Username)
+	require.Equal(t, result.Username, result.User.Username)
+	require.True(t, strings.HasPrefix(result.User.Username, "trial_"))
+	require.Equal(t, app.AppID, result.User.AppID)
+	require.Equal(t, models.UserStatusActive, result.User.Status)
+	require.True(t, result.User.TrialUsed)
+	require.Equal(t, 90, result.User.BalanceTime)
+	require.Equal(t, 12, result.User.BalancePoints)
+	require.Equal(t, "device-trial-login", result.User.DeviceID)
+	require.Equal(t, 3, result.User.UnbindQuota)
+	require.Equal(t, 1, result.User.LoginCount)
+	require.Equal(t, "127.0.0.20", result.User.LastLoginIP)
+	require.NotNil(t, result.User.LastLoginAt)
+	require.True(t, result.User.LastLoginAt.Equal(now))
+
+	require.Equal(t, app.AppID, result.Session.AppID)
+	require.Equal(t, result.User.UserID, result.Session.UserID)
+	require.Equal(t, models.SessionStatusOnline, result.Session.Status)
+	require.Equal(t, "device-trial-login", result.Session.DeviceID)
+	require.Equal(t, "Windows 11", result.Session.DeviceInfo)
+	require.Equal(t, "127.0.0.20", result.Session.IP)
+	require.Equal(t, "HexLM-Trial", result.Session.UserAgent)
+	require.True(t, result.Session.LastHeartbeatAt.Equal(now))
+
+	var storedUser models.LicenseUser
+	require.NoError(t, db.Where("user_id = ?", result.User.UserID).First(&storedUser).Error)
+	require.Equal(t, result.User.Username, storedUser.Username)
+	require.True(t, storedUser.TrialUsed)
+	require.Equal(t, 90, storedUser.BalanceTime)
+	require.Equal(t, 12, storedUser.BalancePoints)
+	require.Equal(t, "device-trial-login", storedUser.DeviceID)
+	require.Equal(t, 3, storedUser.UnbindQuota)
+	require.Equal(t, 1, storedUser.LoginCount)
+	require.Equal(t, "127.0.0.20", storedUser.LastLoginIP)
+	require.NotNil(t, storedUser.LastLoginAt)
+	require.True(t, storedUser.LastLoginAt.Equal(now))
+
+	var storedSession models.Session
+	require.NoError(t, db.Where("session_token = ?", result.SessionToken).First(&storedSession).Error)
+	require.Equal(t, result.User.UserID, storedSession.UserID)
+	require.Equal(t, models.SessionStatusOnline, storedSession.Status)
+	require.Equal(t, "device-trial-login", storedSession.DeviceID)
+	require.Equal(t, "Windows 11", storedSession.DeviceInfo)
+
+	var trialRecord models.TrialRecord
+	require.NoError(t, db.Where("app_id = ? AND username = ?", app.AppID, result.User.Username).First(&trialRecord).Error)
+	require.Equal(t, "device-trial-login", trialRecord.DeviceID)
+	require.Equal(t, "127.0.0.20", trialRecord.IP)
+}
+
+func TestClientAuthServiceCreateRegisterAndLoginLog(t *testing.T) {
+	db := setupClientAuthServiceTestDB(t)
+	service := NewClientAuthService(db)
+
+	require.NoError(t, service.CreateRegisterLog(RegisterLogInput{
+		AppID:         "app-auth-support-log",
+		UserID:        "user-register-log",
+		Username:      "register_log_user",
+		Email:         "register@example.com",
+		Phone:         "13900000000",
+		DeviceID:      "device-register-log",
+		IP:            "127.0.0.11",
+		UserAgent:     "register-agent",
+		DeviceInfo:    "Windows",
+		ClientIP:      "127.0.0.12",
+		ClientVersion: "1.0.0",
+		Status:        "success",
+		ErrorMsg:      "",
+	}))
+
+	var registerLog models.RegisterLog
+	require.NoError(t, db.Where("app_id = ? AND user_id = ?", "app-auth-support-log", "user-register-log").First(&registerLog).Error)
+	require.Equal(t, "register_log_user", registerLog.Username)
+	require.Equal(t, "register@example.com", registerLog.Email)
+	require.Equal(t, "device-register-log", registerLog.DeviceID)
+	require.Equal(t, "success", registerLog.Status)
+
+	require.NoError(t, service.CreateLoginLog(LoginLogInput{
+		AppID:         "app-auth-support-log",
+		UserID:        "user-login-log",
+		Username:      "login_log_user",
+		DeviceID:      "device-login-log",
+		IP:            "127.0.0.13",
+		UserAgent:     "login-agent",
+		DeviceInfo:    "Windows",
+		ClientIP:      "127.0.0.14",
+		ClientVersion: "1.0.1",
+		LoginMethod:   "password",
+		Status:        "failed",
+		ErrorMsg:      "bad credentials",
+	}))
+
+	var loginLog models.LoginLog
+	require.NoError(t, db.Where("app_id = ? AND user_id = ?", "app-auth-support-log", "user-login-log").First(&loginLog).Error)
+	require.Equal(t, "login_log_user", loginLog.Username)
+	require.Equal(t, "device-login-log", loginLog.DeviceID)
+	require.Equal(t, "password", loginLog.LoginMethod)
+	require.Equal(t, "failed", loginLog.Status)
+	require.Equal(t, "bad credentials", loginLog.ErrorMsg)
+}
+
+func TestClientAuthServiceCreateAuthQueryLog(t *testing.T) {
+	db := setupClientAuthServiceTestDB(t)
+	service := NewClientAuthService(db)
+
+	err := service.CreateAuthQueryLog(AuthQueryLogInput{
+		AppID:         "app-auth-query-log",
+		QueryType:     "account",
+		Target:        "query_user",
+		DeviceID:      "device-query-log",
+		IP:            "127.0.0.15",
+		UserAgent:     "query-agent",
+		DeviceInfo:    "Windows 11",
+		ClientVersion: "1.0.2",
+		Status:        "success",
+		ErrorMsg:      "",
+		UserID:        "user-query-log",
+		Username:      "query_user",
+		BalanceTime:   120,
+		BalancePoints: 15,
+	})
+	require.NoError(t, err)
+
+	var queryLog models.AuthQueryLog
+	require.NoError(t, db.Where("app_id = ? AND user_id = ?", "app-auth-query-log", "user-query-log").First(&queryLog).Error)
+	require.Equal(t, "account", queryLog.QueryType)
+	require.Equal(t, "query_user", queryLog.Target)
+	require.Equal(t, "device-query-log", queryLog.DeviceID)
+	require.Equal(t, "127.0.0.15", queryLog.IP)
+	require.Equal(t, "query-agent", queryLog.UserAgent)
+	require.Equal(t, "Windows 11", queryLog.DeviceInfo)
+	require.Equal(t, "1.0.2", queryLog.ClientVersion)
+	require.Equal(t, "success", queryLog.Status)
+	require.Empty(t, queryLog.ErrorMsg)
+	require.Equal(t, "query_user", queryLog.Username)
+	require.Equal(t, 120, queryLog.BalanceTime)
+	require.Equal(t, 15, queryLog.BalancePoints)
+	require.NotEmpty(t, queryLog.LogID)
+}
+
+func TestClientAuthServiceFindQueryAccount(t *testing.T) {
+	db := setupClientAuthServiceTestDB(t)
+	service := NewClientAuthService(db)
+	user := models.LicenseUser{
+		UserID:        "user-query-account",
+		AppID:         "app-query-account",
+		Username:      "query_account_user",
+		PasswordHash:  "hash",
+		Status:        models.UserStatusActive,
+		BalanceTime:   60,
+		BalancePoints: 6,
+	}
+	require.NoError(t, db.Create(&user).Error)
+
+	result, err := service.FindQueryAccount(user.AppID, user.Username)
+	require.NoError(t, err)
+	require.Equal(t, user.UserID, result.UserID)
+	require.Equal(t, user.Username, result.Username)
+	require.Equal(t, 60, result.BalanceTime)
+	require.Equal(t, 6, result.BalancePoints)
+
+	_, err = service.FindQueryAccount(user.AppID, "missing_user")
+	require.Error(t, err)
+}
+
+func TestClientAuthServiceTouchAccountQueryAt(t *testing.T) {
+	db := setupClientAuthServiceTestDB(t)
+	service := NewClientAuthService(db)
+	require.NoError(t, db.Exec("ALTER TABLE license_users ADD COLUMN last_query_at datetime").Error)
+	now := time.Date(2026, 5, 14, 13, 0, 0, 0, time.UTC)
+	user := models.LicenseUser{
+		UserID:       "user-touch-account-query",
+		AppID:        "app-touch-account-query",
+		Username:     "touch_account_query_user",
+		PasswordHash: "hash",
+		Status:       models.UserStatusActive,
+	}
+	require.NoError(t, db.Create(&user).Error)
+
+	err := service.TouchAccountQueryAt(&user, now)
+	require.NoError(t, err)
+
+	var stored struct {
+		LastQueryAt time.Time `gorm:"column:last_query_at"`
+	}
+	require.NoError(t, db.Table("license_users").Select("last_query_at").Where("user_id = ?", user.UserID).Scan(&stored).Error)
+	require.True(t, stored.LastQueryAt.Equal(now))
+}
+
+func TestClientAuthServiceFindQueryCard(t *testing.T) {
+	db := setupClientAuthServiceTestDB(t)
+	service := NewClientAuthService(db)
+	card := models.Card{
+		CardID:      "card-query-card",
+		AppID:       "app-query-card",
+		Code:        "QUERY-CARD",
+		Type:        "month",
+		UsageType:   models.CardUsageLogin,
+		Status:      models.CardStatusUnused,
+		TimeValue:   60,
+		PointsValue: 8,
+	}
+	require.NoError(t, db.Create(&card).Error)
+
+	result, err := service.FindQueryCard(card.AppID, card.Code)
+	require.NoError(t, err)
+	require.Equal(t, card.CardID, result.CardID)
+	require.Equal(t, card.Code, result.Code)
+	require.Equal(t, models.CardUsageLogin, result.UsageType)
+	require.Equal(t, 60, result.TimeValue)
+	require.Equal(t, 8, result.PointsValue)
+
+	_, err = service.FindQueryCard(card.AppID, "MISSING-CARD")
+	require.Error(t, err)
+}
+
+func TestClientAuthServiceTouchCardQueryAt(t *testing.T) {
+	db := setupClientAuthServiceTestDB(t)
+	service := NewClientAuthService(db)
+	require.NoError(t, db.Exec("ALTER TABLE cards ADD COLUMN last_query_at datetime").Error)
+	now := time.Date(2026, 5, 14, 14, 0, 0, 0, time.UTC)
+	card := models.Card{
+		CardID:    "card-touch-query",
+		AppID:     "app-touch-card-query",
+		Code:      "TOUCH-CARD",
+		Type:      "month",
+		UsageType: models.CardUsageLogin,
+		Status:    models.CardStatusUnused,
+	}
+	require.NoError(t, db.Create(&card).Error)
+
+	err := service.TouchCardQueryAt(&card, now)
+	require.NoError(t, err)
+
+	var stored struct {
+		LastQueryAt time.Time `gorm:"column:last_query_at"`
+	}
+	require.NoError(t, db.Table("cards").Select("last_query_at").Where("card_id = ?", card.CardID).Scan(&stored).Error)
+	require.True(t, stored.LastQueryAt.Equal(now))
+}
+
+func TestClientAuthServiceCheckDeviceBlacklist(t *testing.T) {
+	db := setupClientAuthServiceTestDB(t)
+	service := NewClientAuthService(db)
+	now := time.Now()
+	expiredAt := now.Add(-1 * time.Minute)
+	futureAt := now.Add(1 * time.Hour)
+	require.NoError(t, db.Create(&[]models.DeviceBlacklist{
+		{
+			BlacklistID: "blacklist-active",
+			AppID:       "app-blacklist",
+			DeviceID:    "device-active",
+			Status:      models.BlacklistStatusActive,
+			BannedAt:    now.Add(-1 * time.Hour),
+			BannedUntil: &futureAt,
+		},
+		{
+			BlacklistID: "blacklist-expired",
+			AppID:       "app-blacklist",
+			DeviceID:    "device-expired",
+			Status:      models.BlacklistStatusActive,
+			BannedAt:    now.Add(-2 * time.Hour),
+			BannedUntil: &expiredAt,
+		},
+		{
+			BlacklistID: "blacklist-lifted",
+			AppID:       "app-blacklist",
+			DeviceID:    "device-lifted",
+			Status:      models.BlacklistStatusLifted,
+			BannedAt:    now.Add(-2 * time.Hour),
+		},
+	}).Error)
+
+	isBanned, err := service.CheckDeviceBlacklist("app-blacklist", "device-missing")
+	require.NoError(t, err)
+	require.False(t, isBanned)
+
+	isBanned, err = service.CheckDeviceBlacklist("app-blacklist", "device-active")
+	require.NoError(t, err)
+	require.True(t, isBanned)
+
+	isBanned, err = service.CheckDeviceBlacklist("app-blacklist", "device-expired")
+	require.NoError(t, err)
+	require.False(t, isBanned)
+
+	isBanned, err = service.CheckDeviceBlacklist("app-blacklist", "device-lifted")
+	require.NoError(t, err)
+	require.False(t, isBanned)
+}
+
+func TestClientAuthServiceUnbindDeviceInternalUsesFreeQuota(t *testing.T) {
+	db := setupClientAuthServiceTestDB(t)
+	service := NewClientAuthService(db)
+	now := time.Date(2026, 5, 12, 11, 0, 0, 0, time.UTC)
+	user := models.LicenseUser{
+		UserID:           "user-unbind-free-quota",
+		AppID:            "app-unbind-free-quota",
+		Username:         "unbind_free_user",
+		DeviceID:         "old-device",
+		UnbindQuota:      2,
+		UnbindCountToday: 1,
+		BalanceTime:      100,
+		BalancePoints:    20,
+	}
+	require.NoError(t, db.Create(&user).Error)
+
+	err := service.UnbindDeviceInternal(DeviceUnbindInput{
+		App:         &models.App{AppID: user.AppID, UnbindCostTime: 30, UnbindCost: 5},
+		User:        &user,
+		NewDeviceID: "new-device",
+		UnbindType:  "auto",
+		Now:         now,
+	})
+	require.NoError(t, err)
+	require.Equal(t, "new-device", user.DeviceID)
+	require.Equal(t, 2, user.UnbindCountToday)
+	require.Equal(t, 1, user.UnbindQuota)
+	require.Equal(t, 100, user.BalanceTime)
+	require.Equal(t, 20, user.BalancePoints)
+	require.NotNil(t, user.LastUnbindAt)
+	require.True(t, user.LastUnbindAt.Equal(now))
+
+	var storedUser models.LicenseUser
+	require.NoError(t, db.Where("user_id = ?", user.UserID).First(&storedUser).Error)
+	require.Equal(t, "new-device", storedUser.DeviceID)
+	require.Equal(t, 2, storedUser.UnbindCountToday)
+	require.Equal(t, 1, storedUser.UnbindQuota)
+	require.NotNil(t, storedUser.LastUnbindAt)
+	require.True(t, storedUser.LastUnbindAt.Equal(now))
+}
+
+func TestClientAuthServiceUnbindDeviceInternalChargesBalanceAndRejectsInsufficient(t *testing.T) {
+	db := setupClientAuthServiceTestDB(t)
+	service := NewClientAuthService(db)
+	now := time.Date(2026, 5, 12, 11, 0, 0, 0, time.UTC)
+	user := models.LicenseUser{
+		UserID:        "user-unbind-charge",
+		AppID:         "app-unbind-charge",
+		Username:      "unbind_charge_user",
+		DeviceID:      "old-device",
+		UnbindQuota:   0,
+		BalanceTime:   90,
+		BalancePoints: 10,
+	}
+	require.NoError(t, db.Create(&user).Error)
+
+	err := service.UnbindDeviceInternal(DeviceUnbindInput{
+		App:         &models.App{AppID: user.AppID, UnbindCostTime: 30, UnbindCost: 4},
+		User:        &user,
+		NewDeviceID: "new-device",
+		Now:         now,
+	})
+	require.NoError(t, err)
+	require.Equal(t, 60, user.BalanceTime)
+	require.Equal(t, 6, user.BalancePoints)
+
+	var storedUser models.LicenseUser
+	require.NoError(t, db.Where("user_id = ?", user.UserID).First(&storedUser).Error)
+	require.Equal(t, "new-device", storedUser.DeviceID)
+	require.Equal(t, 60, storedUser.BalanceTime)
+	require.Equal(t, 6, storedUser.BalancePoints)
+
+	poorTimeUser := models.LicenseUser{
+		UserID:      "user-unbind-poor-time",
+		AppID:       "app-unbind-charge",
+		Username:    "poor_time_user",
+		DeviceID:    "old-device",
+		BalanceTime: 10,
+	}
+	require.NoError(t, db.Create(&poorTimeUser).Error)
+	err = service.UnbindDeviceInternal(DeviceUnbindInput{
+		App:         &models.App{AppID: poorTimeUser.AppID, UnbindCostTime: 30},
+		User:        &poorTimeUser,
+		NewDeviceID: "new-device",
+		Now:         now,
+	})
+	require.EqualError(t, err, "时长不足，需要 30 分钟")
+
+	poorPointsUser := models.LicenseUser{
+		UserID:        "user-unbind-poor-points",
+		AppID:         "app-unbind-charge",
+		Username:      "poor_points_user",
+		DeviceID:      "old-device",
+		BalancePoints: 1,
+	}
+	require.NoError(t, db.Create(&poorPointsUser).Error)
+	err = service.UnbindDeviceInternal(DeviceUnbindInput{
+		App:         &models.App{AppID: poorPointsUser.AppID, UnbindCost: 5},
+		User:        &poorPointsUser,
+		NewDeviceID: "new-device",
+		Now:         now,
+	})
+	require.EqualError(t, err, "点数不足，需要 5 点")
+}
+
+func TestClientAuthServiceUnbindDeviceInternalSupportsAdminUnbindWithoutApp(t *testing.T) {
+	db := setupClientAuthServiceTestDB(t)
+	service := NewClientAuthService(db)
+	now := time.Date(2026, 5, 12, 11, 0, 0, 0, time.UTC)
+	user := models.LicenseUser{
+		UserID:      "user-unbind-admin",
+		AppID:       "app-unbind-admin",
+		Username:    "unbind_admin_user",
+		DeviceID:    "old-device",
+		UnbindQuota: 1,
+	}
+	require.NoError(t, db.Create(&user).Error)
+
+	err := service.UnbindDeviceInternal(DeviceUnbindInput{
+		User:        &user,
+		NewDeviceID: "",
+		UnbindType:  "admin",
+		Now:         now,
+	})
+	require.NoError(t, err)
+	require.Empty(t, user.DeviceID)
+	require.Equal(t, 1, user.UnbindCountToday)
+	require.Zero(t, user.UnbindQuota)
+
+	var storedUser models.LicenseUser
+	require.NoError(t, db.Where("user_id = ?", user.UserID).First(&storedUser).Error)
+	require.Empty(t, storedUser.DeviceID)
+	require.Equal(t, 1, storedUser.UnbindCountToday)
+	require.Zero(t, storedUser.UnbindQuota)
+}
+
+func TestClientAuthServiceCheckDeviceUnbindLimit(t *testing.T) {
+	db := setupClientAuthServiceTestDB(t)
+	service := NewClientAuthService(db)
+	now := time.Date(2026, 5, 12, 11, 0, 0, 0, time.UTC)
+	require.NoError(t, db.Create(&[]models.UnbindLog{
+		{
+			UnbindLogID:   "unbind-log-today",
+			AppID:         "app-unbind-limit",
+			LicenseUserID: "user-unbind-limit",
+			Username:      "limit_user",
+			CreatedAt:     now.Add(-1 * time.Hour),
+		},
+		{
+			UnbindLogID:   "unbind-log-yesterday",
+			AppID:         "app-unbind-limit",
+			LicenseUserID: "user-unbind-limit",
+			Username:      "limit_user",
+			CreatedAt:     now.Add(-25 * time.Hour),
+		},
+	}).Error)
+
+	allowed, err := service.CheckDeviceUnbindLimit(DeviceUnbindLimitInput{
+		App:    &models.App{AppID: "app-unbind-limit", MaxUnbindsDaily: 0},
+		UserID: "user-unbind-limit",
+		Now:    now,
+	})
+	require.NoError(t, err)
+	require.True(t, allowed)
+
+	allowed, err = service.CheckDeviceUnbindLimit(DeviceUnbindLimitInput{
+		App:    &models.App{AppID: "app-unbind-limit", MaxUnbindsDaily: 1},
+		UserID: "user-unbind-limit",
+		Now:    now,
+	})
+	require.EqualError(t, err, "今日转绑次数已达上限（1次）")
+	require.False(t, allowed)
+
+	allowed, err = service.CheckDeviceUnbindLimit(DeviceUnbindLimitInput{
+		App:    &models.App{AppID: "app-unbind-limit", MaxUnbindsDaily: 2},
+		UserID: "user-unbind-limit",
+		Now:    now,
+	})
+	require.NoError(t, err)
+	require.True(t, allowed)
+}
+
+func TestClientAuthServiceFinalizeAccountLoginCreatesSessionAndUpdatesUser(t *testing.T) {
+	db := setupClientAuthServiceTestDB(t)
+	service := NewClientAuthService(db)
+	now := time.Date(2026, 5, 6, 12, 0, 0, 0, time.UTC)
+	app := &models.App{
+		AppID:              "app-account-login-finalize",
+		BindDevice:         true,
+		AllowMultiInstance: false,
+		AllowMultiDevice:   false,
+	}
+	user := &models.LicenseUser{
+		UserID:         "user-account-login-finalize",
+		AppID:          app.AppID,
+		Username:       "finalize_user",
+		Status:         models.UserStatusActive,
+		LoginCount:     2,
+		LoginFailCount: 3,
+	}
+	oldSession := &models.Session{
+		SessionID:       "session-account-login-old",
+		AppID:           app.AppID,
+		UserID:          user.UserID,
+		SessionToken:    "token-account-login-old",
+		Status:          models.SessionStatusOnline,
+		DeviceID:        "device-old",
+		LastHeartbeatAt: now.Add(-time.Minute),
+	}
+	require.NoError(t, db.Create(user).Error)
+	require.NoError(t, db.Create(oldSession).Error)
+
+	result, err := service.FinalizeAccountLogin(AccountLoginFinalizeInput{
+		App:        app,
+		User:       user,
+		DeviceID:   "device-new",
+		DeviceInfo: "Windows 11",
+		IP:         "127.0.0.10",
+		UserAgent:  "HexLM-Test",
+		Now:        now,
+	})
+	require.NoError(t, err)
+	require.NotNil(t, result.Session)
+	require.Len(t, result.SessionToken, 64)
+	require.Equal(t, result.SessionToken, result.Session.SessionToken)
+	require.Equal(t, "device-new", user.DeviceID)
+	require.Equal(t, 3, user.LoginCount)
+	require.Equal(t, 0, user.LoginFailCount)
+	require.NotNil(t, user.LastLoginAt)
+	require.True(t, user.LastLoginAt.Equal(now))
+	require.Equal(t, "127.0.0.10", user.LastLoginIP)
+
+	var storedOldSession models.Session
+	require.NoError(t, db.Where("session_id = ?", oldSession.SessionID).First(&storedOldSession).Error)
+	require.Equal(t, models.SessionStatusOffline, storedOldSession.Status)
+
+	var storedNewSession models.Session
+	require.NoError(t, db.Where("session_token = ?", result.SessionToken).First(&storedNewSession).Error)
+	require.Equal(t, models.SessionStatusOnline, storedNewSession.Status)
+	require.Equal(t, app.AppID, storedNewSession.AppID)
+	require.Equal(t, user.UserID, storedNewSession.UserID)
+	require.Equal(t, "device-new", storedNewSession.DeviceID)
+	require.Equal(t, "Windows 11", storedNewSession.DeviceInfo)
+	require.Equal(t, "127.0.0.10", storedNewSession.IP)
+	require.Equal(t, "HexLM-Test", storedNewSession.UserAgent)
+	require.True(t, storedNewSession.LastHeartbeatAt.Equal(now))
+
+	var storedUser models.LicenseUser
+	require.NoError(t, db.Where("user_id = ?", user.UserID).First(&storedUser).Error)
+	require.Equal(t, "device-new", storedUser.DeviceID)
+	require.Equal(t, 3, storedUser.LoginCount)
+	require.Equal(t, 0, storedUser.LoginFailCount)
+	require.NotNil(t, storedUser.LastLoginAt)
+	require.True(t, storedUser.LastLoginAt.Equal(now))
+	require.Equal(t, "127.0.0.10", storedUser.LastLoginIP)
+}
+
+func TestClientAuthServicePrepareCardLoginRejectsInvalidCards(t *testing.T) {
+	db := setupClientAuthServiceTestDB(t)
+	service := NewClientAuthService(db)
+	appID := "app-card-invalid"
+
+	_, err := service.PrepareCardLogin(PrepareCardLoginInput{AppID: appID, CardCode: "missing-card"})
+	require.EqualError(t, err, "卡密不存在")
+
+	rechargeCard := models.Card{
+		CardID:    "card-invalid-recharge",
+		AppID:     appID,
+		Code:      "RECHARGE001",
+		Type:      "points_100",
+		UsageType: models.CardUsageRecharge,
+		Status:    models.CardStatusUnused,
+	}
+	require.NoError(t, db.Create(&rechargeCard).Error)
+	_, err = service.PrepareCardLogin(PrepareCardLoginInput{AppID: appID, CardCode: rechargeCard.Code})
+	require.EqualError(t, err, "此卡密不支持登录")
+
+	expiredAt := time.Now().Add(-time.Hour)
+	tests := []struct {
+		name       string
+		card       models.Card
+		wantErrMsg string
+	}{
+		{
+			name: "expired status",
+			card: models.Card{
+				CardID:    "card-invalid-expired-status",
+				AppID:     appID,
+				Code:      "EXPIRED001",
+				Type:      "week",
+				UsageType: models.CardUsageLogin,
+				Status:    models.CardStatusExpired,
+			},
+			wantErrMsg: "卡密已过期",
+		},
+		{
+			name: "expired at",
+			card: models.Card{
+				CardID:    "card-invalid-expired-at",
+				AppID:     appID,
+				Code:      "EXPIRED002",
+				Type:      "week",
+				UsageType: models.CardUsageLogin,
+				Status:    models.CardStatusUnused,
+				ExpiresAt: &expiredAt,
+			},
+			wantErrMsg: "卡密已过期",
+		},
+		{
+			name: "disabled",
+			card: models.Card{
+				CardID:    "card-invalid-disabled",
+				AppID:     appID,
+				Code:      "DISABLED001",
+				Type:      "week",
+				UsageType: models.CardUsageLogin,
+				Status:    models.CardStatusDisabled,
+			},
+			wantErrMsg: "卡密已被禁用",
+		},
+		{
+			name: "recharged",
+			card: models.Card{
+				CardID:    "card-invalid-recharged",
+				AppID:     appID,
+				Code:      "RECHARGED01",
+				Type:      "week",
+				UsageType: models.CardUsageLogin,
+				Status:    models.CardStatusRecharged,
+			},
+			wantErrMsg: "充值卡不可用于登录",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			require.NoError(t, db.Create(&tt.card).Error)
+			_, err := service.PrepareCardLogin(PrepareCardLoginInput{AppID: appID, CardCode: tt.card.Code})
+			require.EqualError(t, err, tt.wantErrMsg)
+		})
+	}
+}
+
+func TestClientAuthServiceCardLoginBoundCardSecondLogin(t *testing.T) {
+	db := setupClientAuthServiceTestDB(t)
+	service := NewClientAuthService(db)
+	now := time.Date(2026, 5, 6, 13, 0, 0, 0, time.UTC)
+	userID := "user-card-bound"
+	user := models.LicenseUser{
+		UserID:        userID,
+		AppID:         "app-card-bound",
+		Username:      "bound_user",
+		Status:        models.UserStatusActive,
+		BalanceTime:   100,
+		BalancePoints: 10,
+		LoginCount:    2,
+	}
+	card := models.Card{
+		CardID:      "card-bound-login",
+		AppID:       user.AppID,
+		Code:        "BOUNDLOGIN01",
+		Type:        "week",
+		UsageType:   models.CardUsageLogin,
+		Status:      models.CardStatusBound,
+		TimeValue:   60,
+		PointsValue: 5,
+		UsedBy:      &userID,
+	}
+	require.NoError(t, db.Create(&user).Error)
+	require.NoError(t, db.Create(&card).Error)
+
+	result, err := service.PrepareCardLogin(PrepareCardLoginInput{
+		AppID:    user.AppID,
+		CardCode: card.Code,
+		DeviceID: "device-bound",
+	})
+	require.NoError(t, err)
+	require.True(t, result.IsCardUsedLogin)
+	require.False(t, result.IsNewUser)
+	require.Equal(t, user.UserID, result.User.UserID)
+
+	require.NoError(t, service.CompleteCardLoginPreSession(CompleteCardLoginPreSessionInput{
+		App:             &models.App{AppID: user.AppID, BindDevice: false},
+		Card:            result.Card,
+		User:            result.User,
+		DeviceID:        "device-bound",
+		IP:              "127.0.0.11",
+		IsNewUser:       result.IsNewUser,
+		IsCardUsedLogin: result.IsCardUsedLogin,
+		Now:             now,
+	}))
+
+	var storedUser models.LicenseUser
+	require.NoError(t, db.Where("user_id = ?", user.UserID).First(&storedUser).Error)
+	require.Equal(t, 100, storedUser.BalanceTime)
+	require.Equal(t, 10, storedUser.BalancePoints)
+	require.Equal(t, 3, storedUser.LoginCount)
+	require.Equal(t, "device-bound", storedUser.DeviceID)
+	require.NotNil(t, storedUser.LastLoginAt)
+	require.True(t, storedUser.LastLoginAt.Equal(now))
+	require.Equal(t, "127.0.0.11", storedUser.LastLoginIP)
+}
+
+func TestClientAuthServiceCardLoginCreatesNewUserAndBindsCard(t *testing.T) {
+	db := setupClientAuthServiceTestDB(t)
+	service := NewClientAuthService(db)
+	now := time.Date(2026, 5, 6, 14, 0, 0, 0, time.UTC)
+	card := models.Card{
+		CardID:      "card-new-user",
+		AppID:       "app-card-new-user",
+		Code:        "NEWUSER001",
+		Type:        "week",
+		UsageType:   models.CardUsageLogin,
+		Status:      models.CardStatusUnused,
+		TimeValue:   90,
+		PointsValue: 7,
+	}
+	require.NoError(t, db.Create(&card).Error)
+
+	result, err := service.PrepareCardLogin(PrepareCardLoginInput{
+		AppID:    card.AppID,
+		CardCode: card.Code,
+		DeviceID: "device-new-card-user",
+	})
+	require.NoError(t, err)
+	require.True(t, result.IsNewUser)
+	require.False(t, result.IsCardUsedLogin)
+	require.Equal(t, cardLoginUsername(card.Code), result.User.Username)
+	require.Equal(t, 90, result.User.BalanceTime)
+	require.Equal(t, 7, result.User.BalancePoints)
+
+	require.NoError(t, service.CompleteCardLoginPreSession(CompleteCardLoginPreSessionInput{
+		App:             &models.App{AppID: card.AppID, BindDevice: true},
+		Card:            result.Card,
+		User:            result.User,
+		DeviceID:        "device-new-card-user",
+		IP:              "127.0.0.12",
+		IsNewUser:       result.IsNewUser,
+		IsCardUsedLogin: result.IsCardUsedLogin,
+		Now:             now,
+	}))
+
+	var storedCard models.Card
+	require.NoError(t, db.Where("card_id = ?", card.CardID).First(&storedCard).Error)
+	require.Equal(t, models.CardStatusBound, storedCard.Status)
+	require.NotNil(t, storedCard.UsedBy)
+	require.Equal(t, result.User.UserID, *storedCard.UsedBy)
+	require.NotNil(t, storedCard.UsedAt)
+	require.True(t, storedCard.UsedAt.Equal(now))
+
+	var storedUser models.LicenseUser
+	require.NoError(t, db.Where("user_id = ?", result.User.UserID).First(&storedUser).Error)
+	require.Equal(t, "device-new-card-user", storedUser.DeviceID)
+	require.Equal(t, 1, storedUser.LoginCount)
+	require.Equal(t, "127.0.0.12", storedUser.LastLoginIP)
+}
+
+func TestClientAuthServiceCardLoginRechargesExistingUserAndBindsCard(t *testing.T) {
+	db := setupClientAuthServiceTestDB(t)
+	service := NewClientAuthService(db)
+	now := time.Date(2026, 5, 6, 15, 0, 0, 0, time.UTC)
+	card := models.Card{
+		CardID:      "card-existing-user",
+		AppID:       "app-card-existing-user",
+		Code:        "EXISTING01",
+		Type:        "month",
+		UsageType:   models.CardUsageLogin,
+		Status:      models.CardStatusUnused,
+		TimeValue:   120,
+		PointsValue: 9,
+	}
+	user := models.LicenseUser{
+		UserID:        "user-card-existing",
+		AppID:         card.AppID,
+		Username:      cardLoginUsername(card.Code),
+		Status:        models.UserStatusExpired,
+		BalanceTime:   10,
+		BalancePoints: 1,
+		LoginCount:    4,
+	}
+	require.NoError(t, db.Create(&card).Error)
+	require.NoError(t, db.Create(&user).Error)
+
+	result, err := service.PrepareCardLogin(PrepareCardLoginInput{
+		AppID:    card.AppID,
+		CardCode: card.Code,
+		DeviceID: "device-existing-card-user",
+	})
+	require.NoError(t, err)
+	require.False(t, result.IsNewUser)
+	require.False(t, result.IsCardUsedLogin)
+	require.Equal(t, user.UserID, result.User.UserID)
+
+	require.NoError(t, service.CompleteCardLoginPreSession(CompleteCardLoginPreSessionInput{
+		App:             &models.App{AppID: card.AppID, BindDevice: true},
+		Card:            result.Card,
+		User:            result.User,
+		DeviceID:        "device-existing-card-user",
+		IP:              "127.0.0.13",
+		IsNewUser:       result.IsNewUser,
+		IsCardUsedLogin: result.IsCardUsedLogin,
+		Now:             now,
+	}))
+
+	var storedUser models.LicenseUser
+	require.NoError(t, db.Where("user_id = ?", user.UserID).First(&storedUser).Error)
+	require.Equal(t, models.UserStatusActive, storedUser.Status)
+	require.Equal(t, 130, storedUser.BalanceTime)
+	require.Equal(t, 10, storedUser.BalancePoints)
+	require.Equal(t, 5, storedUser.LoginCount)
+	require.Equal(t, "device-existing-card-user", storedUser.DeviceID)
+
+	var storedCard models.Card
+	require.NoError(t, db.Where("card_id = ?", card.CardID).First(&storedCard).Error)
+	require.Equal(t, models.CardStatusBound, storedCard.Status)
+	require.NotNil(t, storedCard.UsedBy)
+	require.Equal(t, user.UserID, *storedCard.UsedBy)
+}
+
+func TestClientAuthServiceCreateCardLoginSessionCreatesSessionAndKicksSinglePointSessions(t *testing.T) {
+	db := setupClientAuthServiceTestDB(t)
+	service := NewClientAuthService(db)
+	now := time.Date(2026, 5, 6, 16, 0, 0, 0, time.UTC)
+	app := &models.App{
+		AppID:              "app-card-session-single",
+		AllowMultiInstance: false,
+		AllowMultiDevice:   false,
+	}
+	user := &models.LicenseUser{
+		UserID:   "user-card-session-single",
+		AppID:    app.AppID,
+		Username: "card_session_single",
+		Status:   models.UserStatusActive,
+	}
+	oldSameDevice := models.Session{
+		SessionID:       "session-card-same-device",
+		AppID:           app.AppID,
+		UserID:          user.UserID,
+		SessionToken:    "token-card-same-device",
+		Status:          models.SessionStatusOnline,
+		DeviceID:        "device-new",
+		LastHeartbeatAt: now.Add(-3 * time.Minute),
+	}
+	oldOtherDevice := models.Session{
+		SessionID:       "session-card-other-device",
+		AppID:           app.AppID,
+		UserID:          user.UserID,
+		SessionToken:    "token-card-other-device",
+		Status:          models.SessionStatusOnline,
+		DeviceID:        "device-old",
+		LastHeartbeatAt: now.Add(-2 * time.Minute),
+	}
+	require.NoError(t, db.Create(user).Error)
+	require.NoError(t, db.Create(&oldSameDevice).Error)
+	require.NoError(t, db.Create(&oldOtherDevice).Error)
+
+	result, err := service.CreateCardLoginSession(CreateCardLoginSessionInput{
+		App:        app,
+		User:       user,
+		DeviceID:   "device-new",
+		DeviceInfo: "Windows 11",
+		IP:         "127.0.0.14",
+		UserAgent:  "HexLM-Card-Session",
+		Now:        now,
+	})
+	require.NoError(t, err)
+	require.NotNil(t, result.Session)
+	require.Len(t, result.SessionToken, 64)
+	require.Equal(t, result.SessionToken, result.Session.SessionToken)
+	require.NotEmpty(t, result.Session.SessionID)
+	require.Equal(t, app.AppID, result.Session.AppID)
+	require.Equal(t, user.UserID, result.Session.UserID)
+	require.Equal(t, models.SessionStatusOnline, result.Session.Status)
+	require.Equal(t, "device-new", result.Session.DeviceID)
+	require.Equal(t, "Windows 11", result.Session.DeviceInfo)
+	require.Equal(t, "127.0.0.14", result.Session.IP)
+	require.Equal(t, "HexLM-Card-Session", result.Session.UserAgent)
+	require.True(t, result.Session.LastHeartbeatAt.Equal(now))
+
+	var storedOldSame models.Session
+	require.NoError(t, db.Where("session_id = ?", oldSameDevice.SessionID).First(&storedOldSame).Error)
+	require.Equal(t, models.SessionStatusOffline, storedOldSame.Status)
+
+	var storedOldOther models.Session
+	require.NoError(t, db.Where("session_id = ?", oldOtherDevice.SessionID).First(&storedOldOther).Error)
+	require.Equal(t, models.SessionStatusOffline, storedOldOther.Status)
+}
+
+func TestClientAuthServiceCreateCardLoginSessionLimitsMultiInstance(t *testing.T) {
+	db := setupClientAuthServiceTestDB(t)
+	service := NewClientAuthService(db)
+	now := time.Date(2026, 5, 6, 17, 0, 0, 0, time.UTC)
+	app := &models.App{
+		AppID:              "app-card-session-instance",
+		AllowMultiInstance: true,
+		MaxInstances:       2,
+	}
+	user := &models.LicenseUser{
+		UserID:   "user-card-session-instance",
+		AppID:    app.AppID,
+		Username: "card_session_instance",
+		Status:   models.UserStatusActive,
+	}
+	oldest := models.Session{
+		SessionID:       "session-card-instance-oldest",
+		AppID:           app.AppID,
+		UserID:          user.UserID,
+		SessionToken:    "token-card-instance-oldest",
+		Status:          models.SessionStatusOnline,
+		DeviceID:        "device-a",
+		LastHeartbeatAt: now.Add(-3 * time.Minute),
+	}
+	newer := models.Session{
+		SessionID:       "session-card-instance-newer",
+		AppID:           app.AppID,
+		UserID:          user.UserID,
+		SessionToken:    "token-card-instance-newer",
+		Status:          models.SessionStatusOnline,
+		DeviceID:        "device-b",
+		LastHeartbeatAt: now.Add(-2 * time.Minute),
+	}
+	require.NoError(t, db.Create(user).Error)
+	require.NoError(t, db.Create(&oldest).Error)
+	require.NoError(t, db.Create(&newer).Error)
+
+	_, err := service.CreateCardLoginSession(CreateCardLoginSessionInput{
+		App:      app,
+		User:     user,
+		DeviceID: "device-c",
+		Now:      now,
+	})
+	require.NoError(t, err)
+
+	var storedOldest models.Session
+	require.NoError(t, db.Where("session_id = ?", oldest.SessionID).First(&storedOldest).Error)
+	require.Equal(t, models.SessionStatusOffline, storedOldest.Status)
+
+	var storedNewer models.Session
+	require.NoError(t, db.Where("session_id = ?", newer.SessionID).First(&storedNewer).Error)
+	require.Equal(t, models.SessionStatusOnline, storedNewer.Status)
+
+	var onlineCount int64
+	require.NoError(t, db.Model(&models.Session{}).
+		Where("app_id = ? AND user_id = ? AND status = ?", app.AppID, user.UserID, models.SessionStatusOnline).
+		Count(&onlineCount).Error)
+	require.Equal(t, int64(2), onlineCount)
+}
+
+func TestClientAuthServiceCreateCardLoginSessionLimitsMultiDevice(t *testing.T) {
+	db := setupClientAuthServiceTestDB(t)
+	service := NewClientAuthService(db)
+	now := time.Date(2026, 5, 6, 18, 0, 0, 0, time.UTC)
+	app := &models.App{
+		AppID:            "app-card-session-device",
+		AllowMultiDevice: true,
+		MaxDevices:       2,
+	}
+	user := &models.LicenseUser{
+		UserID:   "user-card-session-device",
+		AppID:    app.AppID,
+		Username: "card_session_device",
+		Status:   models.UserStatusActive,
+	}
+	oldestDevice := models.Session{
+		SessionID:       "session-card-device-oldest",
+		AppID:           app.AppID,
+		UserID:          user.UserID,
+		SessionToken:    "token-card-device-oldest",
+		Status:          models.SessionStatusOnline,
+		DeviceID:        "device-a",
+		LastHeartbeatAt: now.Add(-3 * time.Minute),
+	}
+	newerDevice := models.Session{
+		SessionID:       "session-card-device-newer",
+		AppID:           app.AppID,
+		UserID:          user.UserID,
+		SessionToken:    "token-card-device-newer",
+		Status:          models.SessionStatusOnline,
+		DeviceID:        "device-b",
+		LastHeartbeatAt: now.Add(-2 * time.Minute),
+	}
+	require.NoError(t, db.Create(user).Error)
+	require.NoError(t, db.Create(&oldestDevice).Error)
+	require.NoError(t, db.Create(&newerDevice).Error)
+
+	_, err := service.CreateCardLoginSession(CreateCardLoginSessionInput{
+		App:      app,
+		User:     user,
+		DeviceID: "device-c",
+		Now:      now,
+	})
+	require.NoError(t, err)
+
+	var storedOldestDevice models.Session
+	require.NoError(t, db.Where("session_id = ?", oldestDevice.SessionID).First(&storedOldestDevice).Error)
+	require.Equal(t, models.SessionStatusOffline, storedOldestDevice.Status)
+
+	var storedNewerDevice models.Session
+	require.NoError(t, db.Where("session_id = ?", newerDevice.SessionID).First(&storedNewerDevice).Error)
+	require.Equal(t, models.SessionStatusOnline, storedNewerDevice.Status)
+
+	var onlineCount int64
+	require.NoError(t, db.Model(&models.Session{}).
+		Where("app_id = ? AND user_id = ? AND status = ?", app.AppID, user.UserID, models.SessionStatusOnline).
+		Count(&onlineCount).Error)
+	require.Equal(t, int64(2), onlineCount)
+}

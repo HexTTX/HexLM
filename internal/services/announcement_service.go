@@ -1,0 +1,370 @@
+package services
+
+import (
+	"errors"
+	"time"
+
+	"hexmlm/database/models"
+
+	"gorm.io/gorm"
+)
+
+var ErrAnnouncementNotAvailable = errors.New("announcement not available")
+
+// AnnouncementFilters 管理后台公告筛选条件。
+type AnnouncementFilters struct {
+	AppID  string
+	Status string
+	Type   string
+}
+
+// AnnouncementListResult 公告列表结果。
+type AnnouncementListResult struct {
+	Total int64
+	Items []models.Announcement
+}
+
+// AnnouncementReceiptResult 客户端公告回执处理结果。
+type AnnouncementReceiptResult struct {
+	AnnouncementID string
+	Read           bool
+	Confirmed      bool
+}
+
+// AnnouncementService 公告 DB 访问。
+type AnnouncementService struct {
+	db *gorm.DB
+}
+
+// NewAnnouncementService 创建公告服务实例。允许注入 DB，便于测试；无参时使用默认 DB。
+func NewAnnouncementService(db ...*gorm.DB) *AnnouncementService {
+	selectedDB := selectServiceDB(db...)
+	return &AnnouncementService{db: selectedDB}
+}
+
+// ListAnnouncements 查询管理后台公告列表。
+func (s *AnnouncementService) ListAnnouncements(userID string, filters AnnouncementFilters, page, pageSize int) (*AnnouncementListResult, error) {
+	if page < 1 {
+		page = 1
+	}
+	if pageSize < 1 || pageSize > 100 {
+		pageSize = 20
+	}
+
+	query := s.applyAnnouncementFilters(s.db.Model(&models.Announcement{}).Where("user_id = ?", userID), filters)
+
+	var total int64
+	if err := query.Count(&total).Error; err != nil {
+		return nil, err
+	}
+
+	var items []models.Announcement
+	if err := query.Order("pinned DESC, priority DESC, created_at DESC").
+		Offset((page - 1) * pageSize).
+		Limit(pageSize).
+		Find(&items).Error; err != nil {
+		return nil, err
+	}
+
+	return &AnnouncementListResult{Total: total, Items: items}, nil
+}
+
+// GetAnnouncementForUser 读取管理员名下公告。
+func (s *AnnouncementService) GetAnnouncementForUser(id, userID string) (*models.Announcement, error) {
+	var item models.Announcement
+	if err := s.db.Where("announcement_id = ? AND user_id = ?", id, userID).First(&item).Error; err != nil {
+		return nil, err
+	}
+	return &item, nil
+}
+
+// CreateAnnouncement 创建公告。
+func (s *AnnouncementService) CreateAnnouncement(item *models.Announcement) error {
+	return s.db.Create(item).Error
+}
+
+// UpdateAnnouncement 更新公告并重新读取。
+func (s *AnnouncementService) UpdateAnnouncement(item *models.Announcement, updates map[string]interface{}) (*models.Announcement, error) {
+	if err := s.db.Model(item).Updates(updates).Error; err != nil {
+		return nil, err
+	}
+	if err := s.db.Where("announcement_id = ?", item.AnnouncementID).First(item).Error; err != nil {
+		return nil, err
+	}
+	return item, nil
+}
+
+// DeleteAnnouncement 删除公告。
+func (s *AnnouncementService) DeleteAnnouncement(item *models.Announcement) error {
+	return s.db.Delete(item).Error
+}
+
+// PublishAnnouncement 发布公告。
+func (s *AnnouncementService) PublishAnnouncement(item *models.Announcement, now time.Time) error {
+	return s.db.Model(item).Updates(map[string]interface{}{
+		"status":       models.AnnouncementStatusPublished,
+		"published_at": now,
+	}).Error
+}
+
+// ListClientAnnouncements 查询客户端可见公告。
+func (s *AnnouncementService) ListClientAnnouncements(appID string, now time.Time) ([]models.Announcement, error) {
+	var items []models.Announcement
+	if err := s.db.Where("app_id = ? AND status = ?", appID, models.AnnouncementStatusPublished).
+		Where("expires_at IS NULL OR expires_at > ?", now).
+		Order("pinned DESC, priority DESC, published_at DESC").
+		Limit(20).
+		Find(&items).Error; err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+// MarkClientAnnouncementReceipt 创建或更新客户端公告阅读 / 确认回执。
+func (s *AnnouncementService) MarkClientAnnouncementReceipt(appID, userID, announcementID string, confirm bool, now time.Time) (*AnnouncementReceiptResult, error) {
+	var result AnnouncementReceiptResult
+	err := s.db.Transaction(func(tx *gorm.DB) error {
+		var announcement models.Announcement
+		if err := tx.Where("announcement_id = ? AND app_id = ? AND status = ?", announcementID, appID, models.AnnouncementStatusPublished).
+			Where("expires_at IS NULL OR expires_at > ?", now).
+			First(&announcement).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return ErrAnnouncementNotAvailable
+			}
+			return err
+		}
+
+		var receipt models.AnnouncementReceipt
+		err := tx.Where("announcement_id = ? AND user_id = ?", announcementID, userID).First(&receipt).Error
+		if err != nil {
+			if !errors.Is(err, gorm.ErrRecordNotFound) {
+				return err
+			}
+			receipt = models.AnnouncementReceipt{
+				AppID:          appID,
+				AnnouncementID: announcementID,
+				UserID:         userID,
+				ReadAt:         &now,
+			}
+			if confirm {
+				receipt.ConfirmedAt = &now
+			}
+			if err := tx.Create(&receipt).Error; err != nil {
+				return err
+			}
+			if err := tx.Model(&announcement).Update("view_count", gorm.Expr("view_count + ?", 1)).Error; err != nil {
+				return err
+			}
+		} else {
+			updates := map[string]interface{}{}
+			if receipt.ReadAt == nil {
+				updates["read_at"] = now
+				if err := tx.Model(&announcement).Update("view_count", gorm.Expr("view_count + ?", 1)).Error; err != nil {
+					return err
+				}
+			}
+			if confirm && receipt.ConfirmedAt == nil {
+				updates["confirmed_at"] = now
+			}
+			if len(updates) > 0 {
+				if err := tx.Model(&receipt).Updates(updates).Error; err != nil {
+					return err
+				}
+				if err := tx.Where("receipt_id = ?", receipt.ReceiptID).First(&receipt).Error; err != nil {
+					return err
+				}
+			}
+		}
+
+		result = AnnouncementReceiptResult{
+			AnnouncementID: announcementID,
+			Read:           true,
+			Confirmed:      confirm || receipt.ConfirmedAt != nil,
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &result, nil
+}
+
+// ListAppAnnouncements 查询指定应用公告列表。
+func (s *AnnouncementService) ListAppAnnouncements(appID, status string, page, pageSize int) (*AnnouncementListResult, error) {
+	if page < 1 {
+		page = 1
+	}
+	if pageSize < 1 || pageSize > 100 {
+		pageSize = 20
+	}
+
+	query := s.db.Model(&models.Announcement{}).Where("app_id = ?", appID)
+	if status != "" && status != "all" {
+		query = query.Where("status = ?", status)
+	}
+
+	var total int64
+	if err := query.Count(&total).Error; err != nil {
+		return nil, err
+	}
+
+	var items []models.Announcement
+	if err := query.Order("pinned DESC, priority DESC, created_at DESC").
+		Offset((page - 1) * pageSize).
+		Limit(pageSize).
+		Find(&items).Error; err != nil {
+		return nil, err
+	}
+
+	return &AnnouncementListResult{Total: total, Items: items}, nil
+}
+
+// ListAppAnnouncementTasks 查询指定应用公告任务列表。
+func (s *AnnouncementService) ListAppAnnouncementTasks(appID, status string) ([]models.AnnouncementTask, error) {
+	query := s.db.Model(&models.AnnouncementTask{}).Where("app_id = ?", appID)
+	if status != "" && status != "all" {
+		query = query.Where("status = ?", status)
+	}
+
+	var items []models.AnnouncementTask
+	if err := query.Order("scheduled_at ASC").Find(&items).Error; err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+// CreateAnnouncementTask 创建公告任务。
+func (s *AnnouncementService) CreateAnnouncementTask(task *models.AnnouncementTask) error {
+	return s.db.Create(task).Error
+}
+
+// GetAnnouncementTaskForUser 读取管理员名下公告任务。
+func (s *AnnouncementService) GetAnnouncementTaskForUser(id, userID string) (*models.AnnouncementTask, error) {
+	var task models.AnnouncementTask
+	if err := s.db.Where("task_id = ? AND user_id = ?", id, userID).First(&task).Error; err != nil {
+		return nil, err
+	}
+	return &task, nil
+}
+
+func (s *AnnouncementService) PauseAnnouncementTask(task *models.AnnouncementTask) error {
+	return s.db.Model(task).Update("status", models.AnnouncementTaskStatusPaused).Error
+}
+
+func (s *AnnouncementService) ResumeAnnouncementTask(task *models.AnnouncementTask) error {
+	return s.db.Model(task).Update("status", models.AnnouncementTaskStatusPending).Error
+}
+
+func (s *AnnouncementService) RetryAnnouncementTask(task *models.AnnouncementTask) error {
+	return s.db.Model(task).Updates(map[string]interface{}{
+		"status":      models.AnnouncementTaskStatusPending,
+		"fail_reason": "",
+		"progress":    0,
+	}).Error
+}
+
+func (s *AnnouncementService) MarkAnnouncementTaskSending(task *models.AnnouncementTask) error {
+	return s.db.Model(task).Updates(map[string]interface{}{
+		"status":   models.AnnouncementTaskStatusSending,
+		"progress": 0,
+	}).Error
+}
+
+func (s *AnnouncementService) CompleteAnnouncementTask(task *models.AnnouncementTask, targetCount int64, now time.Time) error {
+	return s.db.Model(task).Updates(map[string]interface{}{
+		"status":       models.AnnouncementTaskStatusCompleted,
+		"progress":     100,
+		"sent_at":      now,
+		"target_count": targetCount,
+	}).Error
+}
+
+func (s *AnnouncementService) FailAnnouncementTask(task *models.AnnouncementTask, reason string) error {
+	updates := map[string]interface{}{"status": models.AnnouncementTaskStatusFailed}
+	if reason != "" {
+		updates["fail_reason"] = reason
+	}
+	return s.db.Model(task).Updates(updates).Error
+}
+
+// ExecuteAnnouncementTask 统计目标用户并创建已发布公告记录。
+func (s *AnnouncementService) ExecuteAnnouncementTask(task *models.AnnouncementTask, now time.Time) (int64, error) {
+	var targetCount int64
+	query := s.db.Model(&models.LicenseUser{}).Where("app_id = ?", task.AppID)
+
+	switch task.Target {
+	case "all":
+		query = query.Where("status != ?", models.UserStatusBanned)
+	case "online":
+		onlineUserIDs, err := s.distinctSessionUserIDs(task.AppID, "status = ?", models.SessionStatusOnline)
+		if err != nil {
+			return 0, err
+		}
+		if len(onlineUserIDs) == 0 {
+			return 0, nil
+		}
+		query = query.Where("user_id IN ?", onlineUserIDs)
+	case "vip":
+		query = query.Where("is_vip = ?", true)
+	case "version":
+		if task.TargetVersion != "" {
+			versionUserIDs, err := s.distinctSessionUserIDs(task.AppID, "version = ?", task.TargetVersion)
+			if err != nil {
+				return 0, err
+			}
+			if len(versionUserIDs) == 0 {
+				return 0, nil
+			}
+			query = query.Where("user_id IN ?", versionUserIDs)
+		}
+	}
+
+	if err := query.Count(&targetCount).Error; err != nil {
+		return 0, err
+	}
+
+	announcement := models.Announcement{
+		AppID:       task.AppID,
+		UserID:      task.UserID,
+		Title:       task.Title,
+		Content:     task.Content,
+		Type:        task.Type,
+		Priority:    1,
+		Status:      models.AnnouncementStatusPublished,
+		PublishedAt: &now,
+	}
+	if err := s.db.Create(&announcement).Error; err != nil {
+		return 0, err
+	}
+
+	return targetCount, nil
+}
+
+// DeleteAnnouncementTask 删除公告任务。
+func (s *AnnouncementService) DeleteAnnouncementTask(task *models.AnnouncementTask) error {
+	return s.db.Delete(task).Error
+}
+
+func (s *AnnouncementService) applyAnnouncementFilters(query *gorm.DB, filters AnnouncementFilters) *gorm.DB {
+	if filters.AppID != "" {
+		query = query.Where("app_id = ?", filters.AppID)
+	}
+	if filters.Status != "" && filters.Status != "all" {
+		query = query.Where("status = ?", filters.Status)
+	}
+	if filters.Type != "" && filters.Type != "all" {
+		query = query.Where("type = ?", filters.Type)
+	}
+	return query
+}
+
+func (s *AnnouncementService) distinctSessionUserIDs(appID, condition string, args ...interface{}) ([]string, error) {
+	query := s.db.Model(&models.Session{}).Where("app_id = ?", appID)
+	query = query.Where(condition, args...)
+
+	var userIDs []string
+	if err := query.Distinct().Pluck("user_id", &userIDs).Error; err != nil {
+		return nil, err
+	}
+	return userIDs, nil
+}

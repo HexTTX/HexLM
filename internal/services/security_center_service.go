@@ -1,0 +1,84 @@
+package services
+
+import (
+	"fmt"
+	"time"
+
+	"hexmlm/database/models"
+
+	"github.com/google/uuid"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+)
+
+// SecurityCenterConfigInput 是安全中心配置保存参数。
+type SecurityCenterConfigInput struct {
+	Key   string
+	Value string
+}
+
+// JWTActionLogInput 是 JWT 操作日志参数。
+type JWTActionLogInput struct {
+	UserID    string
+	Action    string
+	Version   int
+	IP        string
+	UserAgent string
+}
+
+// SecurityCenterService 管理安全中心 DB 写入。
+type SecurityCenterService struct {
+	db *gorm.DB
+}
+
+// NewSecurityCenterService 创建安全中心服务实例。允许注入 DB，便于测试；无参时使用默认 DB。
+func NewSecurityCenterService(db ...*gorm.DB) *SecurityCenterService {
+	selectedDB := selectServiceDB(db...)
+	return &SecurityCenterService{db: selectedDB}
+}
+
+// SaveConfig 保存单个安全中心配置。
+func (s *SecurityCenterService) SaveConfig(key, value string, now time.Time) error {
+	return s.SaveConfigs([]SecurityCenterConfigInput{{Key: key, Value: value}}, now)
+}
+
+// SaveConfigs 批量保存安全中心配置。
+func (s *SecurityCenterService) SaveConfigs(configs []SecurityCenterConfigInput, now time.Time) error {
+	if now.IsZero() {
+		now = time.Now()
+	}
+
+	for _, input := range configs {
+		cfg := models.SystemConfig{
+			ID:        uuid.New().String(),
+			Key:       input.Key,
+			Value:     input.Value,
+			Category:  "security",
+			Encrypted: false,
+			UpdatedAt: now,
+		}
+		if err := s.db.Clauses(clause.OnConflict{
+			Columns:   []clause.Column{{Name: "key"}},
+			DoUpdates: clause.AssignmentColumns([]string{"value", "category", "updated_at"}),
+		}).Create(&cfg).Error; err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// CreateJWTActionLog 写入 JWT 操作日志。
+func (s *SecurityCenterService) CreateJWTActionLog(input JWTActionLogInput) error {
+	return s.db.Create(&models.OperationLog{
+		LogID:     uuid.New().String(),
+		CreatedAt: time.Now(),
+		UserID:    input.UserID,
+		Module:    "security_center",
+		Action:    input.Action,
+		TargetID:  "jwt",
+		Detail:    fmt.Sprintf("jwt_version=%d", input.Version),
+		IP:        input.IP,
+		UserAgent: input.UserAgent,
+		Success:   true,
+	}).Error
+}

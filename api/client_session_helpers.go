@@ -1,0 +1,199 @@
+package api
+
+import (
+	"encoding/hex"
+	"fmt"
+	"math/rand"
+	"strings"
+	"time"
+
+	"hexmlm/database/models"
+	"hexmlm/internal/kit"
+
+	"go.uber.org/zap"
+)
+
+// ========== 辅助函数 ==========
+
+// generateSessionToken 生成会话令牌
+func generateSessionToken() string {
+	bytes := make([]byte, 32)
+	rand.Read(bytes)
+	return hex.EncodeToString(bytes)
+}
+
+// generateVerifyCode 生成6位数字验证码
+func generateVerifyCode() string {
+	bytes := make([]byte, 3)
+	rand.Read(bytes)
+	num := int(bytes[0])<<16 | int(bytes[1])<<8 | int(bytes[2])
+	return fmt.Sprintf("%06d", num%1000000)
+}
+
+// generateResetToken 生成重置令牌
+func generateResetToken() string {
+	bytes := make([]byte, 16)
+	rand.Read(bytes)
+	return hex.EncodeToString(bytes)
+}
+
+func splitConfigList(value string) []string {
+	parts := strings.Split(value, ",")
+	result := make([]string, 0, len(parts))
+	seen := make(map[string]bool)
+	for _, part := range parts {
+		item := strings.TrimSpace(part)
+		if item == "" || seen[item] {
+			continue
+		}
+		seen[item] = true
+		result = append(result, item)
+	}
+	return result
+}
+
+func stringListContains(items []string, target string) bool {
+	for _, item := range items {
+		if item == target {
+			return true
+		}
+	}
+	return false
+}
+
+func accountExpired(app *models.App, user *models.LicenseUser) bool {
+	if user.Status == models.UserStatusExpired {
+		return true
+	}
+	switch app.BillingMode {
+	case "points":
+		return user.BalancePoints <= 0
+	default:
+		return user.BalanceTime <= 0
+	}
+}
+
+func resetDailyUnbindCount(user *models.LicenseUser) {
+	today := time.Now().Truncate(24 * time.Hour)
+	if user.LastUnbindAt == nil || !user.LastUnbindAt.After(today) {
+		user.UnbindCountToday = 0
+	}
+}
+
+func deviceSwitchBalanceEnough(app *models.App, user *models.LicenseUser) bool {
+	if app.UnbindCostTime > 0 && user.BalanceTime < app.UnbindCostTime {
+		return false
+	}
+	if app.UnbindCost > 0 && user.BalancePoints < app.UnbindCost {
+		return false
+	}
+	return true
+}
+
+func cardCheckReason(card *models.Card, expired bool, deviceBanned bool) (string, string) {
+	switch {
+	case deviceBanned:
+		return "device_banned", "设备已被封禁"
+	case expired || card.Status == models.CardStatusExpired:
+		return "card_expired", "卡密已过期"
+	case card.Status == models.CardStatusDisabled:
+		return "card_disabled", "卡密已禁用"
+	case card.Status == models.CardStatusRecharged:
+		return "card_used", "卡密已使用"
+	case card.Status == models.CardStatusBound:
+		if card.UsageType == models.CardUsageLogin {
+			return "", "已绑定登录卡，可用于二次登录"
+		}
+		return "card_used", "卡密已绑定"
+	case card.Status == models.CardStatusUnused:
+		switch card.UsageType {
+		case models.CardUsageLogin:
+			return "", "登录卡可用"
+		case models.CardUsageRecharge:
+			return "", "充值卡可用"
+		case models.CardUsageUnbind:
+			return "", "解绑卡可用"
+		default:
+			return "unsupported_usage_type", "卡密用途不支持"
+		}
+	default:
+		return "invalid_status", "卡密状态异常"
+	}
+}
+
+// maskEmail 脱敏邮箱
+func maskEmail(email string) string {
+	parts := strings.Split(email, "@")
+	if len(parts) != 2 {
+		return "***"
+	}
+	name := parts[0]
+	if len(name) <= 2 {
+		return name[:1] + "***@" + parts[1]
+	}
+	return name[:2] + "***@" + parts[1]
+}
+
+// maskPhone 脱敏手机号
+func maskPhone(phone string) string {
+	if len(phone) < 7 {
+		return "***"
+	}
+	return phone[:3] + "****" + phone[len(phone)-4:]
+}
+
+// handleVerifyFail 处理验证失败
+func handleVerifyFail(app *models.App, user *models.LicenseUser) {
+	if err := serviceProvider().ClientAuth().RecordResetVerifyFailure(app, user, time.Now()); err != nil {
+		kit.Logger.Error("记录重置验证失败次数失败",
+			zap.String("app_id", app.AppID),
+			zap.String("user_id", user.UserID),
+			zap.Error(err))
+	}
+}
+
+// sendEmailCode 发送邮箱验证码
+func sendEmailCode(to, code, appName string) error {
+	subject := fmt.Sprintf("[%s] 密码重置验证码", appName)
+	body := fmt.Sprintf("您的验证码是：%s\n\n验证码10分钟内有效，请勿泄露给他人。\n\n如非本人操作，请忽略此邮件。", code)
+	return sendEmailMessage(to, subject, body)
+}
+
+// sendSMSCode 发送短信验证码
+func sendSMSCode(phone, code string) error {
+	configs := getConfigsByCategory("sms")
+	_, err := sendSMSWithMessageID(configs, phone, code)
+	return err
+}
+
+// compareVersion 比较版本号 (a > b 返回1, a < b 返回-1, a == b 返回0)
+func compareVersion(a, b string) int {
+	aParts := strings.Split(a, ".")
+	bParts := strings.Split(b, ".")
+
+	maxLen := len(aParts)
+	if len(bParts) > maxLen {
+		maxLen = len(bParts)
+	}
+
+	for i := 0; i < maxLen; i++ {
+		aNum := 0
+		bNum := 0
+
+		if i < len(aParts) {
+			fmt.Sscanf(aParts[i], "%d", &aNum)
+		}
+		if i < len(bParts) {
+			fmt.Sscanf(bParts[i], "%d", &bNum)
+		}
+
+		if aNum > bNum {
+			return 1
+		}
+		if aNum < bNum {
+			return -1
+		}
+	}
+
+	return 0
+}

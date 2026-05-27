@@ -1,0 +1,43 @@
+package main
+
+import (
+	"flag"
+	"log"
+	"os"
+
+	"hexmlm/config"
+	"hexmlm/database/core"
+)
+
+func main() {
+	configPath := flag.String("config", config.GetDefaultConfigPath(), "config.yaml path")
+	checkOnly := flag.Bool("check", false, "only check migration status")
+	flag.Parse()
+
+	if err := config.LoadConfig(*configPath); err != nil {
+		log.Fatalf("load config failed: %v", err)
+	}
+
+	db, err := core.OpenDatabaseWithConfig(config.GetDatabaseConfig())
+	if err != nil {
+		log.Fatalf("open database failed: %v", err)
+	}
+	sqlDB, err := db.DB()
+	if err == nil {
+		defer sqlDB.Close()
+	}
+
+	driver := config.GetDatabaseType()
+	if *checkOnly {
+		if err := core.CheckVersionedMigrationStatus(db, driver); err != nil {
+			log.Fatalf("migration check failed: %v", err)
+		}
+		log.Println("database migrations are up to date")
+		os.Exit(0)
+	}
+
+	if err := core.ApplyVersionedMigrations(db, driver); err != nil {
+		log.Fatalf("apply migrations failed: %v", err)
+	}
+	log.Println("database migrations applied")
+}

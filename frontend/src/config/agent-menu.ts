@@ -1,0 +1,64 @@
+import {
+  LayoutDashboard,
+  ShieldCheck,
+  ShoppingBag,
+  FileText,
+  Settings,
+  // Sub-menu icons
+  Activity,
+  UserCog,
+  CreditCard,
+  Package,
+  ShoppingCart,
+  History,
+  Wallet,
+  Server
+} from 'lucide-vue-next';
+import type { MenuItem } from '@/config/menu';
+
+// 代理商菜单 - 与后台保持一致，但功能裁剪
+export const agentMenuItems: MenuItem[] = [
+  {
+    title: '数据概况',
+    icon: LayoutDashboard,
+    path: '/agent-portal/dashboard',
+    children: [
+      { title: '运行概况', path: '/agent-portal/dashboard', icon: Activity }
+    ]
+  },
+  {
+    title: '授权体系',
+    icon: ShieldCheck,
+    path: '/agent-portal/users',
+    children: [
+      { title: '用户档案', path: '/agent-portal/users', icon: UserCog },
+      { title: '卡密管理', path: '/agent-portal/cards', icon: CreditCard }
+    ]
+  },
+  {
+    title: '营销商城',
+    icon: ShoppingBag,
+    path: '/agent-portal/products',
+    children: [
+      { title: '商品目录', path: '/agent-portal/products', icon: Package },
+      { title: '供货订单', path: '/agent-portal/supply', icon: ShoppingCart }
+    ]
+  },
+  {
+    title: '财务审计',
+    icon: FileText,
+    path: '/agent-portal/sales',
+    children: [
+      { title: '销售流水', path: '/agent-portal/sales', icon: History },
+      { title: '资金明细', path: '/agent-portal/balance', icon: Wallet }
+    ]
+  },
+  {
+    title: '系统维护',
+    icon: Settings,
+    path: '/agent-portal/status',
+    children: [
+      { title: '系统状态', path: '/agent-portal/status', icon: Server }
+    ]
+  }
+];

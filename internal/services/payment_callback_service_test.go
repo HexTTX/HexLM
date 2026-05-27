@@ -1,0 +1,262 @@
+package services
+
+import (
+	"testing"
+	"time"
+
+	"hexmlm/database/models"
+	"hexmlm/payment"
+
+	"github.com/glebarez/sqlite"
+	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
+)
+
+func setupPaymentCallbackServiceTestDB(t *testing.T) *gorm.DB {
+	t.Helper()
+
+	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(
+		&models.PaymentChannel{},
+		&models.Order{},
+		&models.App{},
+		&models.LicenseUser{},
+		&models.BalanceLog{},
+		&models.OrderAuditLog{},
+	))
+	return db
+}
+
+func TestPaymentCallbackServiceGetChannelConfig(t *testing.T) {
+	db := setupPaymentCallbackServiceTestDB(t)
+	service := NewPaymentCallbackService(db)
+
+	channels := []models.PaymentChannel{
+		{ID: "channel-alipay", Code: "alipay-main", Name: "Alipay", Type: "online", Status: models.PaymentChannelStatusActive, UserID: "owner", Config: `{"app_id":"ali-app","private_key":"ali-private","public_key":"ali-public","sandbox":true}`},
+		{ID: "channel-wxpay", Code: "wxpay-main", Name: "Wxpay", Type: "online", Status: models.PaymentChannelStatusActive, UserID: "owner", Config: `{"app_id":"wx-app","mch_id":"mch-1","api_v3_key":"v3","private_key":"wx-private","serial_no":"serial"}`},
+	}
+	require.NoError(t, db.Create(&channels).Error)
+
+	alipayConfig, err := service.GetAlipayChannelConfig("alipay-main")
+	require.NoError(t, err)
+	require.Equal(t, "ali-app", alipayConfig.AppID)
+	require.Equal(t, "ali-private", alipayConfig.PrivateKey)
+	require.True(t, alipayConfig.Sandbox)
+
+	wxpayConfig, err := service.GetWxpayChannelConfig("channel-wxpay")
+	require.NoError(t, err)
+	require.Equal(t, "wx-app", wxpayConfig.AppID)
+	require.Equal(t, "mch-1", wxpayConfig.MchID)
+}
+
+func TestPaymentCallbackServiceGetChannelConfigInvalidJSON(t *testing.T) {
+	db := setupPaymentCallbackServiceTestDB(t)
+	service := NewPaymentCallbackService(db)
+	require.NoError(t, db.Create(&models.PaymentChannel{
+		ID:     "channel-invalid",
+		Code:   "invalid",
+		Name:   "Invalid",
+		Type:   "online",
+		Status: models.PaymentChannelStatusActive,
+		UserID: "owner",
+		Config: `{bad-json`,
+	}).Error)
+
+	_, err := service.GetAlipayChannelConfig("invalid")
+	require.Error(t, err)
+}
+
+func TestPaymentCallbackServiceHandlePaymentSuccessMarksPaid(t *testing.T) {
+	db := setupPaymentCallbackServiceTestDB(t)
+	service := NewPaymentCallbackService(db)
+	paidAt := time.Date(2026, 5, 15, 10, 0, 0, 0, time.UTC)
+	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&models.App{
+		AppID:             "app-payment-paid",
+		UserID:            "owner-payment",
+		Name:              "Payment App",
+		MarketAutoDeliver: false,
+	}).Error)
+	require.NoError(t, db.Model(&models.App{}).Where("app_id = ?", "app-payment-paid").Update("market_auto_deliver", false).Error)
+	require.NoError(t, db.Create(&models.Order{
+		OrderID:     "order-payment-paid",
+		OrderNo:     "ORD-PAYMENT-PAID",
+		AppID:       "app-payment-paid",
+		UserID:      "user-payment-paid",
+		Username:    "paid_user",
+		Status:      models.OrderStatusPending,
+		TotalAmount: 100,
+	}).Error)
+
+	err := service.HandlePaymentSuccess(&payment.PaymentNotification{
+		OrderNo: "ORD-PAYMENT-PAID",
+		TradeNo: "TRADE-PAID",
+		Amount:  100,
+		Status:  payment.PaymentStatusPaid,
+		PaidAt:  &paidAt,
+	})
+	require.NoError(t, err)
+
+	var order models.Order
+	require.NoError(t, db.Where("order_no = ?", "ORD-PAYMENT-PAID").First(&order).Error)
+	require.Equal(t, models.OrderStatusPaid, order.Status)
+	require.Equal(t, "TRADE-PAID", order.PaymentNo)
+	require.NotNil(t, order.PaidAt)
+	require.Nil(t, order.DeliveredAt)
+
+	var auditCount int64
+	require.NoError(t, db.Model(&models.OrderAuditLog{}).Where("order_no = ?", "ORD-PAYMENT-PAID").Count(&auditCount).Error)
+	require.Equal(t, int64(1), auditCount)
+}
+
+func TestPaymentCallbackServiceHandlePaymentSuccessIdempotentForNonPendingOrder(t *testing.T) {
+	db := setupPaymentCallbackServiceTestDB(t)
+	service := NewPaymentCallbackService(db)
+	require.NoError(t, db.Create(&models.Order{
+		OrderID:     "order-payment-idempotent",
+		OrderNo:     "ORD-PAYMENT-IDEMPOTENT",
+		AppID:       "app-payment-idempotent",
+		Status:      models.OrderStatusPaid,
+		PaymentNo:   "TRADE-OLD",
+		TotalAmount: 100,
+	}).Error)
+
+	err := service.HandlePaymentSuccess(&payment.PaymentNotification{
+		OrderNo: "ORD-PAYMENT-IDEMPOTENT",
+		TradeNo: "TRADE-NEW",
+		Amount:  100,
+		Status:  payment.PaymentStatusPaid,
+	})
+	require.NoError(t, err)
+
+	var order models.Order
+	require.NoError(t, db.Where("order_no = ?", "ORD-PAYMENT-IDEMPOTENT").First(&order).Error)
+	require.Equal(t, models.OrderStatusPaid, order.Status)
+	require.Equal(t, "TRADE-OLD", order.PaymentNo)
+}
+
+func TestPaymentCallbackServiceHandlePaymentSuccessAmountMismatchDoesNotUpdate(t *testing.T) {
+	db := setupPaymentCallbackServiceTestDB(t)
+	service := NewPaymentCallbackService(db)
+	require.NoError(t, db.Create(&models.Order{
+		OrderID:     "order-payment-mismatch",
+		OrderNo:     "ORD-PAYMENT-MISMATCH",
+		AppID:       "app-payment-mismatch",
+		Status:      models.OrderStatusPending,
+		TotalAmount: 100,
+	}).Error)
+
+	err := service.HandlePaymentSuccess(&payment.PaymentNotification{
+		OrderNo: "ORD-PAYMENT-MISMATCH",
+		TradeNo: "TRADE-MISMATCH",
+		Amount:  99,
+		Status:  payment.PaymentStatusPaid,
+	})
+	require.NoError(t, err)
+
+	var order models.Order
+	require.NoError(t, db.Where("order_no = ?", "ORD-PAYMENT-MISMATCH").First(&order).Error)
+	require.Equal(t, models.OrderStatusPending, order.Status)
+	require.Empty(t, order.PaymentNo)
+}
+
+func TestPaymentCallbackServiceHandlePaymentSuccessAutoDeliver(t *testing.T) {
+	db := setupPaymentCallbackServiceTestDB(t)
+	service := NewPaymentCallbackService(db)
+	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&models.App{
+		AppID:             "app-payment-deliver",
+		UserID:            "owner-payment",
+		Name:              "Deliver App",
+		MarketAutoDeliver: true,
+	}).Error)
+	require.NoError(t, db.Create(&models.LicenseUser{
+		UserID:        "user-payment-deliver",
+		AppID:         "app-payment-deliver",
+		Username:      "deliver_user",
+		BalanceTime:   10,
+		BalancePoints: 20,
+	}).Error)
+	require.NoError(t, db.Create(&models.Order{
+		OrderID:     "order-payment-deliver",
+		OrderNo:     "ORD-PAYMENT-DELIVER",
+		AppID:       "app-payment-deliver",
+		UserID:      "user-payment-deliver",
+		Username:    "deliver_user",
+		Status:      models.OrderStatusPending,
+		TotalAmount: 100,
+		TimeValue:   30,
+		PointsValue: 40,
+	}).Error)
+
+	err := service.HandlePaymentSuccess(&payment.PaymentNotification{
+		OrderNo: "ORD-PAYMENT-DELIVER",
+		TradeNo: "TRADE-DELIVER",
+		Amount:  100,
+		Status:  payment.PaymentStatusPaid,
+	})
+	require.NoError(t, err)
+
+	var order models.Order
+	require.NoError(t, db.Where("order_no = ?", "ORD-PAYMENT-DELIVER").First(&order).Error)
+	require.Equal(t, models.OrderStatusDelivered, order.Status)
+	require.NotNil(t, order.DeliveredAt)
+
+	var user models.LicenseUser
+	require.NoError(t, db.Where("user_id = ?", "user-payment-deliver").First(&user).Error)
+	require.Equal(t, 40, user.BalanceTime)
+	require.Equal(t, 60, user.BalancePoints)
+
+	var balanceLog models.BalanceLog
+	require.NoError(t, db.Where("related_id = ?", "order-payment-deliver").First(&balanceLog).Error)
+	require.Equal(t, 40, balanceLog.BeforeTime)
+	require.Equal(t, 70, balanceLog.AfterTime)
+	require.Equal(t, 60, balanceLog.BeforePoints)
+	require.Equal(t, 100, balanceLog.AfterPoints)
+
+	var auditCount int64
+	require.NoError(t, db.Model(&models.OrderAuditLog{}).Where("order_no = ?", "ORD-PAYMENT-DELIVER").Count(&auditCount).Error)
+	require.Equal(t, int64(2), auditCount)
+}
+
+func TestPaymentCallbackServiceHandlePaymentSuccessAutoDeliverFailureRollsBackToPaid(t *testing.T) {
+	db := setupPaymentCallbackServiceTestDB(t)
+	service := NewPaymentCallbackService(db)
+	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&models.App{
+		AppID:             "app-payment-deliver-fail",
+		UserID:            "owner-payment",
+		Name:              "Deliver Fail App",
+		MarketAutoDeliver: true,
+	}).Error)
+	require.NoError(t, db.Create(&models.Order{
+		OrderID:     "order-payment-deliver-fail",
+		OrderNo:     "ORD-PAYMENT-DELIVER-FAIL",
+		AppID:       "app-payment-deliver-fail",
+		UserID:      "missing-user",
+		Username:    "missing_user",
+		Status:      models.OrderStatusPending,
+		TotalAmount: 100,
+		TimeValue:   30,
+		PointsValue: 40,
+	}).Error)
+
+	err := service.HandlePaymentSuccess(&payment.PaymentNotification{
+		OrderNo: "ORD-PAYMENT-DELIVER-FAIL",
+		TradeNo: "TRADE-DELIVER-FAIL",
+		Amount:  100,
+		Status:  payment.PaymentStatusPaid,
+	})
+	require.NoError(t, err)
+
+	var order models.Order
+	require.NoError(t, db.Where("order_no = ?", "ORD-PAYMENT-DELIVER-FAIL").First(&order).Error)
+	require.Equal(t, models.OrderStatusPaid, order.Status)
+	require.NotNil(t, order.DeliveredAt)
+
+	var balanceLogCount int64
+	require.NoError(t, db.Model(&models.BalanceLog{}).Where("related_id = ?", "order-payment-deliver-fail").Count(&balanceLogCount).Error)
+	require.Equal(t, int64(0), balanceLogCount)
+
+	var auditCount int64
+	require.NoError(t, db.Model(&models.OrderAuditLog{}).Where("order_no = ?", "ORD-PAYMENT-DELIVER-FAIL").Count(&auditCount).Error)
+	require.Equal(t, int64(1), auditCount)
+}

@@ -1,0 +1,281 @@
+package services
+
+import (
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"hexmlm/database/models"
+
+	"gorm.io/gorm"
+)
+
+var ErrClientCloudPushNotFound = errors.New("client cloud push not found")
+
+// ClientCloudPushService 管理客户端云推送读取与回执。
+type ClientCloudPushService struct {
+	db *gorm.DB
+}
+
+// NewClientCloudPushService 创建客户端云推送服务实例。允许注入 DB，便于测试；无参时使用默认 DB。
+func NewClientCloudPushService(db ...*gorm.DB) *ClientCloudPushService {
+	selectedDB := selectServiceDB(db...)
+	return &ClientCloudPushService{db: selectedDB}
+}
+
+type ClientCloudPushListInput struct {
+	AppID      string
+	UserID     string
+	DeviceID   string
+	Page       int
+	PageSize   int
+	Type       string
+	UnreadOnly bool
+}
+
+type ClientCloudPushItem struct {
+	ID        string     `json:"id"`
+	CreatedAt time.Time  `json:"created_at"`
+	SentAt    *time.Time `json:"sent_at"`
+	Title     string     `json:"title"`
+	Content   string     `json:"content"`
+	Data      string     `json:"data"`
+	Type      string     `json:"type"`
+	Read      bool       `json:"read"`
+	ReadAt    *time.Time `json:"read_at"`
+}
+
+type ClientCloudPushListResult struct {
+	Total int64                 `json:"total"`
+	Items []ClientCloudPushItem `json:"items"`
+}
+
+type ClientCloudPushReadInput struct {
+	AppID     string
+	UserID    string
+	DeviceID  string
+	SessionID string
+	PushID    string
+	Now       time.Time
+}
+
+type ClientCloudPushReadResult struct {
+	ID     string
+	ReadAt time.Time
+}
+
+// List 获取当前客户端可见的云推送列表。
+func (s *ClientCloudPushService) List(input ClientCloudPushListInput) (*ClientCloudPushListResult, error) {
+	query := s.db.Model(&models.CloudPush{}).
+		Where("cloud_pushes.app_id = ? AND cloud_pushes.status = ?", input.AppID, models.CloudPushStatusSent)
+
+	if input.Type != "" && input.Type != "all" {
+		query = query.Where("cloud_pushes.type = ?", input.Type)
+	}
+
+	targetCondition, targetArgs := buildClientCloudPushTargetCondition(input.UserID, input.DeviceID)
+	query = query.Where(targetCondition, targetArgs...)
+
+	if input.UnreadOnly {
+		query = query.Joins(
+			"LEFT JOIN cloud_push_receipts ON cloud_push_receipts.push_id = cloud_pushes.id AND cloud_push_receipts.app_id = ? AND cloud_push_receipts.license_user_id = ? AND cloud_push_receipts.deleted_at IS NULL",
+			input.AppID,
+			input.UserID,
+		).Where("cloud_push_receipts.read_at IS NULL")
+	}
+
+	var total int64
+	if err := query.Count(&total).Error; err != nil {
+		return nil, err
+	}
+
+	var pushes []models.CloudPush
+	if err := query.Order("COALESCE(cloud_pushes.sent_at, cloud_pushes.created_at) DESC").
+		Offset((input.Page - 1) * input.PageSize).
+		Limit(input.PageSize).
+		Find(&pushes).Error; err != nil {
+		return nil, err
+	}
+
+	receiptByPushID := make(map[string]models.CloudPushReceipt)
+	if len(pushes) > 0 {
+		pushIDs := make([]string, 0, len(pushes))
+		for _, push := range pushes {
+			pushIDs = append(pushIDs, push.ID)
+		}
+
+		var receipts []models.CloudPushReceipt
+		if err := s.db.Where("app_id = ? AND license_user_id = ? AND push_id IN ?", input.AppID, input.UserID, pushIDs).
+			Find(&receipts).Error; err == nil {
+			for _, receipt := range receipts {
+				receiptByPushID[receipt.PushID] = receipt
+			}
+		}
+	}
+
+	items := make([]ClientCloudPushItem, 0, len(pushes))
+	for _, push := range pushes {
+		receipt, ok := receiptByPushID[push.ID]
+		items = append(items, ClientCloudPushItem{
+			ID:        push.ID,
+			CreatedAt: push.CreatedAt,
+			SentAt:    push.SentAt,
+			Title:     push.Title,
+			Content:   push.Content,
+			Data:      push.Data,
+			Type:      push.Type,
+			Read:      ok && receipt.ReadAt != nil,
+			ReadAt:    receipt.ReadAt,
+		})
+	}
+
+	return &ClientCloudPushListResult{
+		Total: total,
+		Items: items,
+	}, nil
+}
+
+// MarkRead 标记当前客户端可见云推送为已读。
+func (s *ClientCloudPushService) MarkRead(input ClientCloudPushReadInput) (*ClientCloudPushReadResult, error) {
+	now := input.Now
+	if now.IsZero() {
+		now = time.Now()
+	}
+
+	var push models.CloudPush
+	if err := s.db.Where("id = ? AND app_id = ? AND status = ?", input.PushID, input.AppID, models.CloudPushStatusSent).First(&push).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, ErrClientCloudPushNotFound
+		}
+		return nil, err
+	}
+	if !clientCloudPushTargetsClient(&push, input.UserID, input.DeviceID) {
+		return nil, ErrClientCloudPushNotFound
+	}
+
+	err := s.db.Transaction(func(tx *gorm.DB) error {
+		var receipt models.CloudPushReceipt
+		err := tx.Where("app_id = ? AND push_id = ? AND license_user_id = ?", input.AppID, push.ID, input.UserID).First(&receipt).Error
+		switch {
+		case errors.Is(err, gorm.ErrRecordNotFound):
+			receipt = models.CloudPushReceipt{
+				AppID:         input.AppID,
+				PushID:        push.ID,
+				LicenseUserID: input.UserID,
+				SessionID:     input.SessionID,
+				ReadAt:        &now,
+			}
+			if err := tx.Create(&receipt).Error; err != nil {
+				return err
+			}
+			return tx.Model(&push).Update("read_count", gorm.Expr("read_count + ?", 1)).Error
+		case err != nil:
+			return err
+		default:
+			if receipt.ReadAt != nil {
+				return nil
+			}
+			updates := map[string]interface{}{
+				"read_at": now,
+			}
+			if input.SessionID != "" {
+				updates["session_id"] = input.SessionID
+			}
+			if err := tx.Model(&receipt).Updates(updates).Error; err != nil {
+				return err
+			}
+			return tx.Model(&push).Update("read_count", gorm.Expr("read_count + ?", 1)).Error
+		}
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return &ClientCloudPushReadResult{
+		ID:     push.ID,
+		ReadAt: now,
+	}, nil
+}
+
+func buildClientCloudPushTargetCondition(userID string, deviceID string) (string, []interface{}) {
+	clauses := []string{"cloud_pushes.target_type = ?"}
+	args := []interface{}{"all"}
+
+	if clause, clauseArgs := buildClientCloudPushCSVMatchClause("user", userID); clause != "" {
+		clauses = append(clauses, clause)
+		args = append(args, clauseArgs...)
+	}
+	if clause, clauseArgs := buildClientCloudPushCSVMatchClause("device", deviceID); clause != "" {
+		clauses = append(clauses, clause)
+		args = append(args, clauseArgs...)
+	}
+
+	return fmt.Sprintf("(%s)", strings.Join(clauses, " OR ")), args
+}
+
+func buildClientCloudPushCSVMatchClause(targetType string, value string) (string, []interface{}) {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return "", nil
+	}
+
+	normalizedColumn := "REPLACE(cloud_pushes.target_value, ' ', '')"
+	clause := fmt.Sprintf(
+		"(cloud_pushes.target_type = ? AND (%s = ? OR %s LIKE ? OR %s LIKE ? OR %s LIKE ?))",
+		normalizedColumn,
+		normalizedColumn,
+		normalizedColumn,
+		normalizedColumn,
+	)
+
+	return clause, []interface{}{
+		targetType,
+		value,
+		value + ",%",
+		"%," + value,
+		"%," + value + ",%",
+	}
+}
+
+func clientCloudPushTargetsClient(push *models.CloudPush, userID string, deviceID string) bool {
+	switch push.TargetType {
+	case "all":
+		return true
+	case "user":
+		return clientCloudPushContainsTargetValue(push.TargetValue, userID)
+	case "device":
+		return clientCloudPushContainsTargetValue(push.TargetValue, deviceID)
+	default:
+		return false
+	}
+}
+
+func clientCloudPushContainsTargetValue(targetValue string, expected string) bool {
+	expected = strings.TrimSpace(expected)
+	if expected == "" {
+		return false
+	}
+
+	for _, item := range splitClientCloudPushTargetValue(targetValue) {
+		if item == expected {
+			return true
+		}
+	}
+	return false
+}
+
+func splitClientCloudPushTargetValue(value string) []string {
+	if value == "" {
+		return nil
+	}
+	parts := strings.Split(value, ",")
+	result := make([]string, 0, len(parts))
+	for _, item := range parts {
+		trimmed := strings.TrimSpace(item)
+		if trimmed != "" {
+			result = append(result, trimmed)
+		}
+	}
+	return result
+}

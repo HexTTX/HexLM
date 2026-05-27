@@ -1,0 +1,2020 @@
+package services
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"hexmlm/database/models"
+	"hexmlm/internal/biztime"
+	"hexmlm/internal/kit"
+
+	"go.uber.org/zap"
+	"golang.org/x/crypto/bcrypt"
+	"gorm.io/gorm"
+)
+
+var (
+	// ErrRegisterUsernameExists 表示同应用下注册用户名已存在。
+	ErrRegisterUsernameExists = errors.New("register username exists")
+	// ErrRegisterEmailExists 表示同应用下注册邮箱已存在。
+	ErrRegisterEmailExists = errors.New("register email exists")
+	// ErrRegisterPhoneExists 表示同应用下注册手机号已存在。
+	ErrRegisterPhoneExists = errors.New("register phone exists")
+	// ErrChangePasswordAccountNotFound 表示改密账号不存在。
+	ErrChangePasswordAccountNotFound = errors.New("change password account not found")
+	// ErrChangePasswordOldPasswordIncorrect 表示旧密码不正确。
+	ErrChangePasswordOldPasswordIncorrect = errors.New("change password old password incorrect")
+	// ErrChangePasswordHashFailed 表示新密码 hash 生成失败。
+	ErrChangePasswordHashFailed = errors.New("change password hash failed")
+	// ErrForgetPasswordAccountNotFound 表示忘密账号不存在。
+	ErrForgetPasswordAccountNotFound = errors.New("forget password account not found")
+	// ErrForgetPasswordContactNotMatch 表示忘密邮箱或手机号不匹配。
+	ErrForgetPasswordContactNotMatch = errors.New("forget password contact not match")
+	// ErrForgetPasswordHashFailed 表示忘密新密码 hash 生成失败。
+	ErrForgetPasswordHashFailed = errors.New("forget password hash failed")
+	// ErrResetVerifyCardInvalid 表示重置身份验证卡密无效或不属于该用户。
+	ErrResetVerifyCardInvalid = errors.New("reset verify card invalid for user")
+	// ErrResetPasswordHashFailed 表示正式重置密码 hash 生成失败。
+	ErrResetPasswordHashFailed = errors.New("reset password hash failed")
+	// ErrVerificationCodeInvalid 表示验证码不存在或不匹配。
+	ErrVerificationCodeInvalid = errors.New("验证码错误")
+	// ErrVerificationCodeUsed 表示验证码已使用。
+	ErrVerificationCodeUsed = errors.New("验证码已使用")
+	// ErrVerificationCodeExpired 表示验证码已过期。
+	ErrVerificationCodeExpired = errors.New("验证码已过期")
+	// ErrTrialUsernameGenerate 表示生成唯一试用账号失败。
+	ErrTrialUsernameGenerate = errors.New("trial username generate failed")
+	// ErrTrialUserCreate 表示创建试用账号失败。
+	ErrTrialUserCreate = errors.New("trial user create failed")
+	// ErrTrialSessionCreate 表示创建试用 session 失败。
+	ErrTrialSessionCreate = errors.New("trial session create failed")
+	// ErrTrialLoginMetadataUpdate 表示更新试用账号登录元数据失败。
+	ErrTrialLoginMetadataUpdate = errors.New("trial login metadata update failed")
+	// ErrTrialRecordCreate 表示创建试用记录失败。
+	ErrTrialRecordCreate = errors.New("trial record create failed")
+)
+
+// ClientAuthService 客户端认证服务
+type ClientAuthService struct {
+	db          *gorm.DB
+	userService *UserService
+}
+
+// NewClientAuthService 创建客户端认证服务实例。允许注入 DB，便于测试和后续迁移；无参时使用默认 DB。
+func NewClientAuthService(db ...*gorm.DB) *ClientAuthService {
+	selectedDB := selectServiceDB(db...)
+	return &ClientAuthService{
+		db:          selectedDB,
+		userService: NewUserService(selectedDB),
+	}
+}
+
+// AccountLoginResult 账密登录结果
+type AccountLoginResult struct {
+	User       *models.LicenseUser
+	ErrCode    int
+	ErrMsg     string
+	IsLocked   bool
+	IsExpired  bool
+	IsBanned   bool
+	NeedVerify bool // 是否需要人机验证
+}
+
+type AccountLoginCheckFailure string
+
+const (
+	AccountLoginCheckFailureNone               AccountLoginCheckFailure = ""
+	AccountLoginCheckFailureInvalidCredentials AccountLoginCheckFailure = "invalid_credentials"
+	AccountLoginCheckFailureLocked             AccountLoginCheckFailure = "locked"
+	AccountLoginCheckFailureLockedByFailures   AccountLoginCheckFailure = "locked_by_failures"
+	AccountLoginCheckFailureBanned             AccountLoginCheckFailure = "banned"
+)
+
+// AccountLoginCheckInput 账密登录认证校验上下文。
+type AccountLoginCheckInput struct {
+	App      *models.App
+	Username string
+	Password string
+	Now      time.Time
+}
+
+// AccountLoginCheckResult 账密登录认证校验结果。
+type AccountLoginCheckResult struct {
+	User      *models.LicenseUser
+	Failure   AccountLoginCheckFailure
+	IsExpired bool
+}
+
+// AccountLoginFinalizeInput 账密登录成功后的收尾上下文。
+type AccountLoginFinalizeInput struct {
+	App        *models.App
+	User       *models.LicenseUser
+	DeviceID   string
+	DeviceInfo string
+	IP         string
+	UserAgent  string
+	Now        time.Time
+}
+
+// AccountLoginFinalizeResult 账密登录成功收尾结果。
+type AccountLoginFinalizeResult struct {
+	Session      *models.Session
+	SessionToken string
+}
+
+// RegisterLicenseUserInput 客户端注册用户创建上下文。
+type RegisterLicenseUserInput struct {
+	App      *models.App
+	Username string
+	Password string
+	Email    string
+	Phone    string
+	DeviceID string
+}
+
+// RegisterLicenseUserResult 客户端注册用户创建结果。
+type RegisterLicenseUserResult struct {
+	User *models.LicenseUser
+}
+
+// PrepareCardLoginInput 卡密登录创建会话前的卡密与用户解析上下文。
+type PrepareCardLoginInput struct {
+	AppID    string
+	CardCode string
+	DeviceID string
+}
+
+// PrepareCardLoginResult 卡密登录创建会话前的卡密与用户解析结果。
+type PrepareCardLoginResult struct {
+	Card            *models.Card
+	User            *models.LicenseUser
+	IsNewUser       bool
+	IsCardUsedLogin bool
+}
+
+// CompleteCardLoginPreSessionInput 卡密登录创建会话前的成功写入上下文。
+type CompleteCardLoginPreSessionInput struct {
+	App             *models.App
+	Card            *models.Card
+	User            *models.LicenseUser
+	DeviceID        string
+	IP              string
+	IsNewUser       bool
+	IsCardUsedLogin bool
+	Now             time.Time
+}
+
+// CreateCardLoginSessionInput 卡密登录 session 创建上下文。
+type CreateCardLoginSessionInput struct {
+	App        *models.App
+	User       *models.LicenseUser
+	DeviceID   string
+	DeviceInfo string
+	IP         string
+	UserAgent  string
+	Now        time.Time
+}
+
+// CreateCardLoginSessionResult 卡密登录 session 创建结果。
+type CreateCardLoginSessionResult struct {
+	Session      *models.Session
+	SessionToken string
+}
+
+// ChangePasswordCheckInput 客户端改密旧密码校验上下文。
+type ChangePasswordCheckInput struct {
+	App         *models.App
+	Username    string
+	OldPassword string
+}
+
+// ChangePasswordCheckResult 客户端改密旧密码校验结果。
+type ChangePasswordCheckResult struct {
+	User *models.LicenseUser
+}
+
+// ChangePasswordUpdateInput 客户端改密密码更新上下文。
+type ChangePasswordUpdateInput struct {
+	User        *models.LicenseUser
+	NewPassword string
+}
+
+// ChangePasswordLogInput 客户端改密日志上下文。
+type ChangePasswordLogInput struct {
+	AppID         string
+	Username      string
+	EmailOrPhone  string
+	DeviceID      string
+	IP            string
+	UserAgent     string
+	DeviceInfo    string
+	ClientVersion string
+	Success       bool
+	FailReason    string
+}
+
+// ForgetPasswordCheckInput 客户端忘密用户查询上下文。
+type ForgetPasswordCheckInput struct {
+	App      *models.App
+	Username string
+}
+
+// ForgetPasswordCheckResult 客户端忘密用户查询结果。
+type ForgetPasswordCheckResult struct {
+	User *models.LicenseUser
+}
+
+// ForgetPasswordContactInput 客户端忘密邮箱 / 手机匹配上下文。
+type ForgetPasswordContactInput struct {
+	User         *models.LicenseUser
+	EmailOrPhone string
+}
+
+// ForgetPasswordUpdateInput 客户端忘密密码更新上下文。
+type ForgetPasswordUpdateInput struct {
+	User        *models.LicenseUser
+	NewPassword string
+}
+
+// ForgetPasswordLogInput 客户端忘密日志上下文。
+type ForgetPasswordLogInput struct {
+	AppID         string
+	Username      string
+	EmailOrPhone  string
+	DeviceID      string
+	IP            string
+	UserAgent     string
+	DeviceInfo    string
+	ClientVersion string
+	Success       bool
+	FailReason    string
+}
+
+type ResetRequestFailure string
+
+const (
+	ResetRequestFailureNone       ResetRequestFailure = ""
+	ResetRequestFailureNotFound   ResetRequestFailure = "not_found"
+	ResetRequestFailureBanned     ResetRequestFailure = "banned"
+	ResetRequestFailureLocked     ResetRequestFailure = "locked"
+	ResetRequestFailureDailyLimit ResetRequestFailure = "daily_limit"
+)
+
+// ResetRequestCheckInput 客户端密码重置请求门禁上下文。
+type ResetRequestCheckInput struct {
+	App      *models.App
+	Username string
+	Now      time.Time
+}
+
+// ResetRequestCheckResult 客户端密码重置请求门禁结果。
+type ResetRequestCheckResult struct {
+	User                   *models.LicenseUser
+	Failure                ResetRequestFailure
+	LockedRemainingMinutes int
+}
+
+type ResetCodeGateFailure string
+
+const (
+	ResetCodeGateFailureNone       ResetCodeGateFailure = ""
+	ResetCodeGateFailureNotFound   ResetCodeGateFailure = "not_found"
+	ResetCodeGateFailureBanned     ResetCodeGateFailure = "banned"
+	ResetCodeGateFailureLocked     ResetCodeGateFailure = "locked"
+	ResetCodeGateFailureCooldown   ResetCodeGateFailure = "cooldown"
+	ResetCodeGateFailureDailyLimit ResetCodeGateFailure = "daily_limit"
+)
+
+// ResetCodeGateInput 客户端重置验证码发送前门禁上下文。
+type ResetCodeGateInput struct {
+	App      *models.App
+	Username string
+	Method   string
+	Now      time.Time
+}
+
+// ResetCodeGateResult 客户端重置验证码发送前门禁结果。
+type ResetCodeGateResult struct {
+	User              *models.LicenseUser
+	Failure           ResetCodeGateFailure
+	CooldownRemaining int
+}
+
+type ResetVerifyGateFailure string
+
+const (
+	ResetVerifyGateFailureNone     ResetVerifyGateFailure = ""
+	ResetVerifyGateFailureNotFound ResetVerifyGateFailure = "not_found"
+	ResetVerifyGateFailureBanned   ResetVerifyGateFailure = "banned"
+	ResetVerifyGateFailureLocked   ResetVerifyGateFailure = "locked"
+)
+
+// ResetVerifyGateInput 客户端重置身份验证门禁上下文。
+type ResetVerifyGateInput struct {
+	App      *models.App
+	Username string
+	Now      time.Time
+}
+
+// ResetVerifyGateResult 客户端重置身份验证门禁结果。
+type ResetVerifyGateResult struct {
+	User    *models.LicenseUser
+	Failure ResetVerifyGateFailure
+}
+
+// StoreResetTokenInput 客户端重置身份验证成功后的 token 写入上下文。
+type StoreResetTokenInput struct {
+	User      *models.LicenseUser
+	Token     string
+	ExpiresAt time.Time
+}
+
+type ResetPasswordFailure string
+
+const (
+	ResetPasswordFailureNone         ResetPasswordFailure = ""
+	ResetPasswordFailureNotFound     ResetPasswordFailure = "not_found"
+	ResetPasswordFailureTokenInvalid ResetPasswordFailure = "token_invalid"
+	ResetPasswordFailureTokenExpired ResetPasswordFailure = "token_expired"
+)
+
+// ResetPasswordCheckInput 客户端正式重置密码前的 token 校验上下文。
+type ResetPasswordCheckInput struct {
+	App        *models.App
+	Username   string
+	ResetToken string
+	Now        time.Time
+}
+
+// ResetPasswordCheckResult 客户端正式重置密码前的 token 校验结果。
+type ResetPasswordCheckResult struct {
+	User    *models.LicenseUser
+	Failure ResetPasswordFailure
+}
+
+// ResetPasswordCommitInput 客户端正式重置密码提交上下文。
+type ResetPasswordCommitInput struct {
+	App         *models.App
+	User        *models.LicenseUser
+	NewPassword string
+	Now         time.Time
+}
+
+type VerificationCodeGateFailure string
+
+const (
+	VerificationCodeGateFailureNone       VerificationCodeGateFailure = ""
+	VerificationCodeGateFailureCooldown   VerificationCodeGateFailure = "cooldown"
+	VerificationCodeGateFailureDailyLimit VerificationCodeGateFailure = "daily_limit"
+)
+
+// VerificationCodeGateInput 通用验证码发送前的频控门禁上下文。
+type VerificationCodeGateInput struct {
+	AppID      string
+	CodeType   string
+	Target     string
+	Cooldown   int
+	DailyLimit int
+	Now        time.Time
+}
+
+// VerificationCodeGateResult 通用验证码发送前的频控门禁结果。
+type VerificationCodeGateResult struct {
+	Failure VerificationCodeGateFailure
+}
+
+// CreateVerificationCodeInput 通用验证码记录创建上下文。
+type CreateVerificationCodeInput struct {
+	AppID     string
+	CodeType  string
+	Target    string
+	Code      string
+	ExpiresAt time.Time
+	IP        string
+}
+
+// ConsumeVerificationCodeInput 通用验证码消费上下文。
+type ConsumeVerificationCodeInput struct {
+	AppID    string
+	CodeType string
+	Target   string
+	Code     string
+	Now      time.Time
+}
+
+// TrialRecordInput 客户端试用记录创建上下文。
+type TrialRecordInput struct {
+	AppID    string
+	DeviceID string
+	IP       string
+	Username string
+	Email    string
+	Phone    string
+}
+
+// CreateTrialLoginSessionInput 客户端试用登录事务上下文。
+type CreateTrialLoginSessionInput struct {
+	App        *models.App
+	DeviceID   string
+	DeviceInfo string
+	IP         string
+	UserAgent  string
+	Now        time.Time
+}
+
+// CreateTrialLoginSessionResult 客户端试用登录事务结果。
+type CreateTrialLoginSessionResult struct {
+	User         *models.LicenseUser
+	Session      *models.Session
+	SessionToken string
+	Username     string
+}
+
+// RegisterLogInput 客户端注册日志创建上下文。
+type RegisterLogInput struct {
+	AppID         string
+	UserID        string
+	Username      string
+	Email         string
+	Phone         string
+	DeviceID      string
+	IP            string
+	UserAgent     string
+	DeviceInfo    string
+	ClientIP      string
+	ClientVersion string
+	Status        string
+	ErrorMsg      string
+}
+
+// LoginLogInput 客户端登录日志创建上下文。
+type LoginLogInput struct {
+	AppID         string
+	UserID        string
+	Username      string
+	DeviceID      string
+	IP            string
+	UserAgent     string
+	DeviceInfo    string
+	ClientIP      string
+	ClientVersion string
+	LoginMethod   string
+	Status        string
+	ErrorMsg      string
+}
+
+// AuthQueryLogInput 客户端授权查询日志创建上下文。
+type AuthQueryLogInput struct {
+	AppID         string
+	QueryType     string
+	Target        string
+	DeviceID      string
+	IP            string
+	UserAgent     string
+	DeviceInfo    string
+	ClientVersion string
+	Status        string
+	ErrorMsg      string
+	UserID        string
+	Username      string
+	BalanceTime   int
+	BalancePoints int
+}
+
+// DeviceUnbindInput 客户端设备转绑提交上下文。
+type DeviceUnbindInput struct {
+	App         *models.App
+	User        *models.LicenseUser
+	NewDeviceID string
+	UnbindType  string
+	Now         time.Time
+}
+
+// DeviceUnbindLimitInput 客户端设备转绑次数门禁上下文。
+type DeviceUnbindLimitInput struct {
+	App    *models.App
+	UserID string
+	Now    time.Time
+}
+
+// ValidateAccountLogin 验证账密登录
+// 返回用户信息和验证结果
+func (s *ClientAuthService) ValidateAccountLogin(app *models.App, username, password, deviceID string) *AccountLoginResult {
+	result, err := s.CheckAccountLogin(AccountLoginCheckInput{
+		App:      app,
+		Username: username,
+		Password: password,
+	})
+	if err != nil {
+		return &AccountLoginResult{ErrCode: 500, ErrMsg: err.Error()}
+	}
+	switch result.Failure {
+	case AccountLoginCheckFailureInvalidCredentials:
+		return &AccountLoginResult{User: result.User, ErrCode: 400, ErrMsg: "用户名或密码错误"}
+	case AccountLoginCheckFailureLocked:
+		return &AccountLoginResult{User: result.User, ErrCode: 403, ErrMsg: "账号已被锁定，请稍后再试", IsLocked: true}
+	case AccountLoginCheckFailureLockedByFailures:
+		return &AccountLoginResult{User: result.User, ErrCode: 403, ErrMsg: "登录失败次数过多，账号已被锁定", IsLocked: true}
+	case AccountLoginCheckFailureBanned:
+		return &AccountLoginResult{User: result.User, ErrCode: 403, ErrMsg: "账号已被禁用", IsBanned: true}
+	}
+	if result.IsExpired && !app.AllowExpiredLogin {
+		return &AccountLoginResult{User: result.User, ErrCode: 403, ErrMsg: "账号已过期，请充值", IsExpired: true}
+	}
+	return &AccountLoginResult{User: result.User, ErrCode: 0, IsExpired: result.IsExpired}
+}
+
+// CheckAccountLogin 完成账密登录认证校验和失败锁定写入，不处理验证码、设备换绑和 session 收尾。
+func (s *ClientAuthService) CheckAccountLogin(input AccountLoginCheckInput) (*AccountLoginCheckResult, error) {
+	if input.App == nil {
+		return nil, gorm.ErrInvalidData
+	}
+	now := input.Now
+	if now.IsZero() {
+		now = time.Now()
+	}
+
+	var user models.LicenseUser
+	if err := s.db.Where("app_id = ? AND username = ?", input.App.AppID, input.Username).First(&user).Error; err != nil {
+		return &AccountLoginCheckResult{Failure: AccountLoginCheckFailureInvalidCredentials}, nil
+	}
+
+	if user.LockedUntil != nil && user.LockedUntil.After(now) {
+		return &AccountLoginCheckResult{
+			User:    &user,
+			Failure: AccountLoginCheckFailureLocked,
+		}, nil
+	}
+
+	if err := bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(input.Password)); err != nil {
+		if err := s.db.Model(&user).Update("login_fail_count", gorm.Expr("login_fail_count + 1")).Error; err != nil {
+			return nil, err
+		}
+		var latest models.LicenseUser
+		if err := s.db.Model(&models.LicenseUser{}).
+			Select("login_fail_count").
+			Where("user_id = ?", user.UserID).
+			First(&latest).Error; err != nil {
+			return nil, err
+		}
+		user.LoginFailCount = latest.LoginFailCount
+
+		if user.LoginFailCount >= input.App.ResetFailMaxAttempts {
+			lockedUntil := now.Add(time.Duration(input.App.ResetFailLockMinutes) * time.Minute)
+			if err := s.db.Model(&user).Updates(map[string]interface{}{
+				"locked_until": lockedUntil,
+			}).Error; err != nil {
+				return nil, err
+			}
+			user.LockedUntil = &lockedUntil
+			return &AccountLoginCheckResult{
+				User:    &user,
+				Failure: AccountLoginCheckFailureLockedByFailures,
+			}, nil
+		}
+
+		return &AccountLoginCheckResult{
+			User:    &user,
+			Failure: AccountLoginCheckFailureInvalidCredentials,
+		}, nil
+	}
+
+	if user.Status == models.UserStatusBanned {
+		return &AccountLoginCheckResult{
+			User:    &user,
+			Failure: AccountLoginCheckFailureBanned,
+		}, nil
+	}
+
+	return &AccountLoginCheckResult{
+		User:      &user,
+		IsExpired: s.isUserExpired(&user, input.App),
+	}, nil
+}
+
+// CheckChangePassword 完成客户端改密前的用户查询和旧密码双重校验。
+func (s *ClientAuthService) CheckChangePassword(input ChangePasswordCheckInput) (*ChangePasswordCheckResult, error) {
+	if input.App == nil {
+		return nil, gorm.ErrInvalidData
+	}
+
+	var user models.LicenseUser
+	if err := s.db.Where("app_id = ? AND username = ?", input.App.AppID, input.Username).First(&user).Error; err != nil {
+		return nil, ErrChangePasswordAccountNotFound
+	}
+
+	if err := bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(input.OldPassword)); err != nil {
+		return nil, ErrChangePasswordOldPasswordIncorrect
+	}
+
+	var userCheck models.LicenseUser
+	if err := s.db.Where("user_id = ?", user.UserID).First(&userCheck).Error; err != nil {
+		return nil, err
+	}
+
+	if err := bcrypt.CompareHashAndPassword([]byte(userCheck.PasswordHash), []byte(input.OldPassword)); err != nil {
+		return nil, ErrChangePasswordOldPasswordIncorrect
+	}
+
+	return &ChangePasswordCheckResult{User: &userCheck}, nil
+}
+
+// UpdateChangePassword 生成新密码 hash 并更新客户端账号密码。
+func (s *ClientAuthService) UpdateChangePassword(input ChangePasswordUpdateInput) error {
+	if input.User == nil {
+		return gorm.ErrInvalidData
+	}
+
+	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(input.NewPassword), bcrypt.DefaultCost)
+	if err != nil {
+		return fmt.Errorf("%w: %v", ErrChangePasswordHashFailed, err)
+	}
+
+	return s.db.Model(input.User).Updates(map[string]interface{}{
+		"password_hash": string(hashedPassword),
+	}).Error
+}
+
+// CreateChangePasswordLog 写入客户端改密日志。
+func (s *ClientAuthService) CreateChangePasswordLog(input ChangePasswordLogInput) error {
+	changePasswordLog := models.ChangePasswordLog{
+		AppID:         input.AppID,
+		Username:      input.Username,
+		EmailOrPhone:  input.EmailOrPhone,
+		DeviceID:      input.DeviceID,
+		DeviceInfo:    input.DeviceInfo,
+		IP:            input.IP,
+		UserAgent:     input.UserAgent,
+		ClientVersion: input.ClientVersion,
+		Success:       input.Success,
+		FailReason:    input.FailReason,
+	}
+
+	return s.db.Create(&changePasswordLog).Error
+}
+
+// CheckForgetPassword 查询客户端忘密账号。
+func (s *ClientAuthService) CheckForgetPassword(input ForgetPasswordCheckInput) (*ForgetPasswordCheckResult, error) {
+	if input.App == nil {
+		return nil, gorm.ErrInvalidData
+	}
+
+	var user models.LicenseUser
+	if err := s.db.Where("app_id = ? AND username = ?", input.App.AppID, input.Username).First(&user).Error; err != nil {
+		return nil, ErrForgetPasswordAccountNotFound
+	}
+
+	return &ForgetPasswordCheckResult{User: &user}, nil
+}
+
+// ValidateForgetPasswordContact 校验客户端忘密邮箱或手机号是否属于当前账号。
+func (s *ClientAuthService) ValidateForgetPasswordContact(input ForgetPasswordContactInput) error {
+	if input.User == nil {
+		return gorm.ErrInvalidData
+	}
+	if input.EmailOrPhone == "" {
+		return ErrForgetPasswordContactNotMatch
+	}
+	if input.User.Email == input.EmailOrPhone || input.User.Phone == input.EmailOrPhone {
+		return nil
+	}
+	return ErrForgetPasswordContactNotMatch
+}
+
+// UpdateForgetPassword 生成新密码 hash 并更新客户端忘密账号密码。
+func (s *ClientAuthService) UpdateForgetPassword(input ForgetPasswordUpdateInput) error {
+	if input.User == nil {
+		return gorm.ErrInvalidData
+	}
+
+	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(input.NewPassword), bcrypt.DefaultCost)
+	if err != nil {
+		return fmt.Errorf("%w: %v", ErrForgetPasswordHashFailed, err)
+	}
+
+	return s.db.Model(input.User).Updates(map[string]interface{}{
+		"password_hash": string(hashedPassword),
+	}).Error
+}
+
+// CreateForgetPasswordLog 写入客户端忘密日志。
+func (s *ClientAuthService) CreateForgetPasswordLog(input ForgetPasswordLogInput) error {
+	forgetPasswordLog := models.ForgetPasswordLog{
+		AppID:         input.AppID,
+		Username:      input.Username,
+		EmailOrPhone:  input.EmailOrPhone,
+		DeviceID:      input.DeviceID,
+		DeviceInfo:    input.DeviceInfo,
+		IP:            input.IP,
+		UserAgent:     input.UserAgent,
+		ClientVersion: input.ClientVersion,
+		Success:       input.Success,
+		FailReason:    input.FailReason,
+	}
+
+	return s.db.Create(&forgetPasswordLog).Error
+}
+
+// CheckResetRequest 完成客户端多步骤密码重置入口的用户查询和门禁检查。
+func (s *ClientAuthService) CheckResetRequest(input ResetRequestCheckInput) (*ResetRequestCheckResult, error) {
+	if input.App == nil {
+		return nil, gorm.ErrInvalidData
+	}
+	now := input.Now
+	if now.IsZero() {
+		now = time.Now()
+	}
+
+	var user models.LicenseUser
+	if err := s.db.Where("app_id = ? AND username = ?", input.App.AppID, input.Username).First(&user).Error; err != nil {
+		return &ResetRequestCheckResult{Failure: ResetRequestFailureNotFound}, nil
+	}
+
+	if user.Status == models.UserStatusBanned {
+		return &ResetRequestCheckResult{
+			User:    &user,
+			Failure: ResetRequestFailureBanned,
+		}, nil
+	}
+
+	if user.LockedUntil != nil && user.LockedUntil.After(now) {
+		return &ResetRequestCheckResult{
+			User:                   &user,
+			Failure:                ResetRequestFailureLocked,
+			LockedRemainingMinutes: int(user.LockedUntil.Sub(now).Minutes()),
+		}, nil
+	}
+
+	today := biztime.GetBizDayStart(now)
+	if user.LastLoginAt != nil && user.LastLoginAt.After(today) && user.LoginCount >= input.App.ResetDailyLimit {
+		return &ResetRequestCheckResult{
+			User:    &user,
+			Failure: ResetRequestFailureDailyLimit,
+		}, nil
+	}
+
+	return &ResetRequestCheckResult{User: &user}, nil
+}
+
+// CheckResetCodeGate 完成客户端重置验证码发送前的用户查询和频控门禁检查。
+func (s *ClientAuthService) CheckResetCodeGate(input ResetCodeGateInput) (*ResetCodeGateResult, error) {
+	if input.App == nil {
+		return nil, gorm.ErrInvalidData
+	}
+	now := input.Now
+	if now.IsZero() {
+		now = time.Now()
+	}
+
+	var user models.LicenseUser
+	if err := s.db.Where("app_id = ? AND username = ?", input.App.AppID, input.Username).First(&user).Error; err != nil {
+		return &ResetCodeGateResult{Failure: ResetCodeGateFailureNotFound}, nil
+	}
+
+	if user.Status == models.UserStatusBanned {
+		return &ResetCodeGateResult{
+			User:    &user,
+			Failure: ResetCodeGateFailureBanned,
+		}, nil
+	}
+
+	if user.LockedUntil != nil && user.LockedUntil.After(now) {
+		return &ResetCodeGateResult{
+			User:    &user,
+			Failure: ResetCodeGateFailureLocked,
+		}, nil
+	}
+
+	cooldownOK, remaining, err := s.checkResetCodeSendCooldown(user.UserID, input.App.AppID, input.Method, input.App.ResetCodeCooldown, now)
+	if err != nil {
+		return nil, err
+	}
+	if !cooldownOK {
+		return &ResetCodeGateResult{
+			User:              &user,
+			Failure:           ResetCodeGateFailureCooldown,
+			CooldownRemaining: remaining,
+		}, nil
+	}
+
+	limitOK, err := s.checkResetCodeDailyLimit(user.UserID, input.App.AppID, input.Method, input.App.ResetCodeDailyLimit, now)
+	if err != nil {
+		return nil, err
+	}
+	if !limitOK {
+		return &ResetCodeGateResult{
+			User:    &user,
+			Failure: ResetCodeGateFailureDailyLimit,
+		}, nil
+	}
+
+	return &ResetCodeGateResult{User: &user}, nil
+}
+
+// CheckResetVerifyGate 完成客户端重置身份验证前的用户查询和门禁检查。
+func (s *ClientAuthService) CheckResetVerifyGate(input ResetVerifyGateInput) (*ResetVerifyGateResult, error) {
+	if input.App == nil {
+		return nil, gorm.ErrInvalidData
+	}
+	now := input.Now
+	if now.IsZero() {
+		now = time.Now()
+	}
+
+	var user models.LicenseUser
+	if err := s.db.Where("app_id = ? AND username = ?", input.App.AppID, input.Username).First(&user).Error; err != nil {
+		return &ResetVerifyGateResult{Failure: ResetVerifyGateFailureNotFound}, nil
+	}
+
+	if user.Status == models.UserStatusBanned {
+		return &ResetVerifyGateResult{
+			User:    &user,
+			Failure: ResetVerifyGateFailureBanned,
+		}, nil
+	}
+
+	if user.ResetLockedUntil != nil && user.ResetLockedUntil.After(now) {
+		return &ResetVerifyGateResult{
+			User:    &user,
+			Failure: ResetVerifyGateFailureLocked,
+		}, nil
+	}
+
+	return &ResetVerifyGateResult{User: &user}, nil
+}
+
+// ValidateResetVerifyCard 校验重置身份验证卡密是否属于当前用户。
+func (s *ClientAuthService) ValidateResetVerifyCard(appID, cardCode, userID string) error {
+	var card models.Card
+	if err := s.db.Where("app_id = ? AND code = ? AND used_by = ?", appID, cardCode, userID).First(&card).Error; err != nil {
+		return ErrResetVerifyCardInvalid
+	}
+	return nil
+}
+
+// RecordResetVerifyFailure 记录客户端重置身份验证失败次数，并在达到阈值后锁定。
+func (s *ClientAuthService) RecordResetVerifyFailure(app *models.App, user *models.LicenseUser, now time.Time) error {
+	if app == nil || user == nil {
+		return gorm.ErrInvalidData
+	}
+	if now.IsZero() {
+		now = time.Now()
+	}
+
+	failCount := user.ResetFailCount + 1
+	updates := map[string]interface{}{
+		"reset_fail_count": failCount,
+	}
+
+	if failCount >= app.ResetFailMaxAttempts {
+		lockUntil := now.Add(time.Duration(app.ResetFailLockMinutes) * time.Minute)
+		updates["reset_locked_until"] = lockUntil
+		updates["reset_fail_count"] = 0
+	}
+
+	if err := s.db.Model(user).Updates(updates).Error; err != nil {
+		return err
+	}
+
+	if lockedUntil, ok := updates["reset_locked_until"].(time.Time); ok {
+		user.ResetLockedUntil = &lockedUntil
+		user.ResetFailCount = 0
+	} else {
+		user.ResetFailCount = failCount
+	}
+	return nil
+}
+
+// StoreResetToken 写入客户端重置身份验证成功后的 reset token。
+func (s *ClientAuthService) StoreResetToken(input StoreResetTokenInput) error {
+	if input.User == nil {
+		return gorm.ErrInvalidData
+	}
+
+	pendingCode := "RESET:" + input.Token
+	if err := s.db.Model(input.User).Updates(map[string]interface{}{
+		"pending_verify_code":    pendingCode,
+		"pending_verify_expires": input.ExpiresAt,
+		"reset_fail_count":       0,
+	}).Error; err != nil {
+		return err
+	}
+
+	input.User.PendingVerifyCode = pendingCode
+	input.User.PendingVerifyExpires = &input.ExpiresAt
+	input.User.ResetFailCount = 0
+	return nil
+}
+
+// CheckResetPassword 完成客户端正式重置密码前的用户查询和 reset token 校验。
+func (s *ClientAuthService) CheckResetPassword(input ResetPasswordCheckInput) (*ResetPasswordCheckResult, error) {
+	if input.App == nil {
+		return nil, gorm.ErrInvalidData
+	}
+	now := input.Now
+	if now.IsZero() {
+		now = time.Now()
+	}
+
+	var user models.LicenseUser
+	if err := s.db.Where("app_id = ? AND username = ?", input.App.AppID, input.Username).First(&user).Error; err != nil {
+		return &ResetPasswordCheckResult{Failure: ResetPasswordFailureNotFound}, nil
+	}
+
+	expectedToken := "RESET:" + input.ResetToken
+	if user.PendingVerifyCode != expectedToken {
+		return &ResetPasswordCheckResult{
+			User:    &user,
+			Failure: ResetPasswordFailureTokenInvalid,
+		}, nil
+	}
+	if user.PendingVerifyExpires == nil || user.PendingVerifyExpires.Before(now) {
+		return &ResetPasswordCheckResult{
+			User:    &user,
+			Failure: ResetPasswordFailureTokenExpired,
+		}, nil
+	}
+
+	return &ResetPasswordCheckResult{User: &user}, nil
+}
+
+// CommitResetPassword 提交客户端正式重置密码，并下线该用户当前应用下的 session。
+func (s *ClientAuthService) CommitResetPassword(input ResetPasswordCommitInput) error {
+	if input.App == nil || input.User == nil {
+		return gorm.ErrInvalidData
+	}
+	now := input.Now
+	if now.IsZero() {
+		now = time.Now()
+	}
+
+	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(input.NewPassword), bcrypt.DefaultCost)
+	if err != nil {
+		return fmt.Errorf("%w: %v", ErrResetPasswordHashFailed, err)
+	}
+
+	if err := s.db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Model(input.User).Updates(map[string]interface{}{
+			"password_hash":          string(hashedPassword),
+			"pending_verify_code":    "",
+			"pending_verify_expires": nil,
+			"reset_fail_count":       0,
+			"reset_locked_until":     nil,
+			"last_reset_at":          now,
+		}).Error; err != nil {
+			return err
+		}
+
+		return tx.Model(&models.Session{}).
+			Where("app_id = ? AND user_id = ?", input.App.AppID, input.User.UserID).
+			Update("status", models.SessionStatusOffline).Error
+	}); err != nil {
+		return err
+	}
+
+	input.User.PasswordHash = string(hashedPassword)
+	input.User.PendingVerifyCode = ""
+	input.User.PendingVerifyExpires = nil
+	input.User.ResetFailCount = 0
+	input.User.ResetLockedUntil = nil
+	input.User.LastResetAt = &now
+	return nil
+}
+
+// CheckVerificationCodeGate 完成通用验证码发送前的冷却和日限门禁检查。
+func (s *ClientAuthService) CheckVerificationCodeGate(input VerificationCodeGateInput) (*VerificationCodeGateResult, error) {
+	now := input.Now
+	if now.IsZero() {
+		now = time.Now()
+	}
+
+	var recentCount int64
+	cooldownTime := now.Add(-time.Duration(input.Cooldown) * time.Second)
+	if err := s.db.Model(&models.VerificationCode{}).
+		Where("app_id = ? AND target = ? AND type = ? AND created_at > ?",
+			input.AppID, input.Target, input.CodeType, cooldownTime).
+		Count(&recentCount).Error; err != nil {
+		return nil, err
+	}
+	if recentCount > 0 {
+		return &VerificationCodeGateResult{Failure: VerificationCodeGateFailureCooldown}, nil
+	}
+
+	var dailyCount int64
+	todayStart := biztime.GetBizDayStart(now)
+	if err := s.db.Model(&models.VerificationCode{}).
+		Where("app_id = ? AND target = ? AND type = ? AND created_at >= ?",
+			input.AppID, input.Target, input.CodeType, todayStart).
+		Count(&dailyCount).Error; err != nil {
+		return nil, err
+	}
+	if dailyCount >= int64(input.DailyLimit) {
+		return &VerificationCodeGateResult{Failure: VerificationCodeGateFailureDailyLimit}, nil
+	}
+
+	return &VerificationCodeGateResult{}, nil
+}
+
+// CreateVerificationCode 创建通用验证码记录。
+func (s *ClientAuthService) CreateVerificationCode(input CreateVerificationCodeInput) (*models.VerificationCode, error) {
+	verificationCode := &models.VerificationCode{
+		AppID:     input.AppID,
+		Code:      input.Code,
+		Type:      input.CodeType,
+		Target:    input.Target,
+		Used:      false,
+		ExpiresAt: input.ExpiresAt,
+		IP:        input.IP,
+	}
+	if err := s.db.Create(verificationCode).Error; err != nil {
+		return nil, err
+	}
+	return verificationCode, nil
+}
+
+// ConsumeVerificationCode 校验并标记通用验证码为已使用。
+func (s *ClientAuthService) ConsumeVerificationCode(input ConsumeVerificationCodeInput) error {
+	now := input.Now
+	if now.IsZero() {
+		now = time.Now()
+	}
+
+	var verificationCode models.VerificationCode
+	if err := s.db.Where("app_id = ? AND type = ? AND target = ? AND code = ?",
+		input.AppID, input.CodeType, input.Target, input.Code).
+		Order("created_at desc").
+		First(&verificationCode).Error; err != nil {
+		return ErrVerificationCodeInvalid
+	}
+	if verificationCode.Used {
+		return ErrVerificationCodeUsed
+	}
+	if verificationCode.ExpiresAt.Before(now) {
+		return ErrVerificationCodeExpired
+	}
+
+	return s.db.Model(&verificationCode).Updates(map[string]interface{}{
+		"used":    true,
+		"used_at": &now,
+	}).Error
+}
+
+func (s *ClientAuthService) checkResetCodeSendCooldown(userID, appID, method string, cooldown int, now time.Time) (bool, int, error) {
+	var lastSentAt time.Time
+	var err error
+
+	switch method {
+	case "email":
+		err = s.db.Model(&models.EmailLog{}).
+			Where("to_user_id = ? AND app_id = ? AND status = ?", userID, appID, models.EmailStatusSuccess).
+			Order("created_at DESC").
+			Pluck("created_at", &lastSentAt).Error
+	case "sms":
+		err = s.db.Model(&models.SMSLog{}).
+			Where("to_user_id = ? AND app_id = ? AND status = ?", userID, appID, models.SMSStatusSuccess).
+			Order("created_at DESC").
+			Pluck("created_at", &lastSentAt).Error
+	default:
+		return true, 0, nil
+	}
+	if err != nil {
+		return true, 0, nil
+	}
+
+	elapsed := now.Sub(lastSentAt).Seconds()
+	if elapsed < float64(cooldown) {
+		return false, cooldown - int(elapsed), nil
+	}
+	return true, 0, nil
+}
+
+func (s *ClientAuthService) checkResetCodeDailyLimit(userID, appID, method string, limit int, now time.Time) (bool, error) {
+	today := biztime.GetBizDayStart(now)
+	var count int64
+	var err error
+
+	switch method {
+	case "email":
+		err = s.db.Model(&models.EmailLog{}).
+			Where("to_user_id = ? AND app_id = ? AND created_at >= ?", userID, appID, today).
+			Count(&count).Error
+	case "sms":
+		err = s.db.Model(&models.SMSLog{}).
+			Where("to_user_id = ? AND app_id = ? AND created_at >= ?", userID, appID, today).
+			Count(&count).Error
+	default:
+		return true, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return count < int64(limit), nil
+}
+
+// RegisterLicenseUser 完成客户端注册中的用户查重、密码 hash 和 LicenseUser 创建。
+func (s *ClientAuthService) RegisterLicenseUser(input RegisterLicenseUserInput) (*RegisterLicenseUserResult, error) {
+	if input.App == nil {
+		return nil, gorm.ErrInvalidData
+	}
+
+	if err := s.CheckRegisterIdentityAvailable(input); err != nil {
+		return nil, err
+	}
+
+	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(input.Password), bcrypt.DefaultCost)
+	if err != nil {
+		return nil, err
+	}
+
+	user := models.LicenseUser{
+		AppID:        input.App.AppID,
+		Username:     input.Username,
+		PasswordHash: string(hashedPassword),
+		Email:        input.Email,
+		Phone:        input.Phone,
+		Status:       models.UserStatusActive,
+	}
+
+	if input.App.BindDevice && input.DeviceID != "" {
+		user.DeviceID = input.DeviceID
+		user.UnbindQuota = input.App.DefaultUnbindQuota
+	}
+
+	if input.App.AllowTrial && input.App.TrialTime > 0 {
+		user.BalanceTime = input.App.TrialTime
+		user.TrialUsed = true
+	}
+	if input.App.AllowTrial && input.App.TrialPoints > 0 {
+		user.BalancePoints = input.App.TrialPoints
+	}
+
+	if err := s.db.Create(&user).Error; err != nil {
+		return nil, err
+	}
+
+	return &RegisterLicenseUserResult{User: &user}, nil
+}
+
+// CheckRegisterIdentityAvailable 检查客户端注册身份字段是否可用。
+func (s *ClientAuthService) CheckRegisterIdentityAvailable(input RegisterLicenseUserInput) error {
+	if input.App == nil {
+		return gorm.ErrInvalidData
+	}
+
+	var count int64
+	if err := s.db.Model(&models.LicenseUser{}).
+		Where("app_id = ? AND username = ?", input.App.AppID, input.Username).
+		Count(&count).Error; err != nil {
+		return err
+	}
+	if count > 0 {
+		return ErrRegisterUsernameExists
+	}
+
+	if input.Email != "" {
+		var emailCount int64
+		if err := s.db.Model(&models.LicenseUser{}).
+			Where("app_id = ? AND email = ?", input.App.AppID, input.Email).
+			Count(&emailCount).Error; err != nil {
+			return err
+		}
+		if emailCount > 0 {
+			return ErrRegisterEmailExists
+		}
+	}
+
+	if input.Phone != "" {
+		var phoneCount int64
+		if err := s.db.Model(&models.LicenseUser{}).
+			Where("app_id = ? AND phone = ?", input.App.AppID, input.Phone).
+			Count(&phoneCount).Error; err != nil {
+			return err
+		}
+		if phoneCount > 0 {
+			return ErrRegisterPhoneExists
+		}
+	}
+
+	return nil
+}
+
+// PrepareCardLogin 解析卡密登录中的卡密和用户，不执行充值、绑定和登录元数据写入。
+func (s *ClientAuthService) PrepareCardLogin(input PrepareCardLoginInput) (*PrepareCardLoginResult, error) {
+	card, existingUser, err := s.validateCardForLogin(input.AppID, input.CardCode)
+	if err != nil {
+		return nil, err
+	}
+
+	if card.Status == models.CardStatusBound && existingUser != nil {
+		return &PrepareCardLoginResult{
+			Card:            card,
+			User:            existingUser,
+			IsCardUsedLogin: true,
+		}, nil
+	}
+
+	user, isNewUser, err := s.findOrCreateUserForCard(card, input.DeviceID)
+	if err != nil {
+		return nil, err
+	}
+
+	return &PrepareCardLoginResult{
+		Card:      card,
+		User:      user,
+		IsNewUser: isNewUser,
+	}, nil
+}
+
+// CompleteCardLoginPreSession 完成卡密登录创建会话前的充值、卡密绑定和用户登录元数据写入。
+func (s *ClientAuthService) CompleteCardLoginPreSession(input CompleteCardLoginPreSessionInput) error {
+	if input.App == nil || input.Card == nil || input.User == nil {
+		return gorm.ErrInvalidData
+	}
+	now := input.Now
+	if now.IsZero() {
+		now = time.Now()
+	}
+
+	if !input.IsCardUsedLogin && !input.IsNewUser {
+		if err := s.rechargeCardToUser(input.User, input.Card, now); err != nil {
+			return err
+		}
+	}
+
+	if !input.IsCardUsedLogin {
+		if err := s.markCardBound(input.Card, input.User.UserID, now); err != nil {
+			if kit.Logger != nil {
+				kit.Logger.Error("标记卡密失败",
+					zap.String("card_id", input.Card.CardID),
+					zap.String("user_id", input.User.UserID),
+					zap.Error(err))
+			}
+		}
+	}
+
+	if err := s.updateCardLoginUserMetadata(input.App, input.User, input.DeviceID, input.IP, now); err != nil {
+		if kit.Logger != nil {
+			kit.Logger.Error("更新卡密登录用户信息失败",
+				zap.String("app_id", input.App.AppID),
+				zap.String("user_id", input.User.UserID),
+				zap.Error(err))
+		}
+	}
+
+	return nil
+}
+
+func (s *ClientAuthService) validateCardForLogin(appID, code string) (*models.Card, *models.LicenseUser, error) {
+	var card models.Card
+	if err := s.db.Where("app_id = ? AND code = ?", appID, code).First(&card).Error; err != nil {
+		return nil, nil, fmt.Errorf("卡密不存在")
+	}
+
+	if card.UsageType != models.CardUsageLogin {
+		return nil, nil, fmt.Errorf("此卡密不支持登录")
+	}
+
+	switch card.Status {
+	case models.CardStatusUnused:
+	case models.CardStatusBound:
+		if card.UsedBy != nil {
+			var user models.LicenseUser
+			if err := s.db.Where("user_id = ?", *card.UsedBy).First(&user).Error; err == nil {
+				return &card, &user, nil
+			}
+		}
+		return &card, nil, nil
+	case models.CardStatusRecharged:
+		return nil, nil, fmt.Errorf("充值卡不可用于登录")
+	case models.CardStatusExpired:
+		return nil, nil, fmt.Errorf("卡密已过期")
+	case models.CardStatusDisabled:
+		return nil, nil, fmt.Errorf("卡密已被禁用")
+	default:
+		return nil, nil, fmt.Errorf("卡密状态异常")
+	}
+
+	if card.ExpiresAt != nil && card.ExpiresAt.Before(time.Now()) {
+		return nil, nil, fmt.Errorf("卡密已过期")
+	}
+
+	return &card, nil, nil
+}
+
+func (s *ClientAuthService) findOrCreateUserForCard(card *models.Card, deviceID string) (*models.LicenseUser, bool, error) {
+	var user models.LicenseUser
+	cardUsername := "card_" + strings.ReplaceAll(card.Code, "-", "")[:8]
+	err := s.db.Where("app_id = ? AND username = ?", card.AppID, cardUsername).First(&user).Error
+	if err != nil {
+		user = models.LicenseUser{
+			UserID:        kit.GenerateUserID(),
+			AppID:         card.AppID,
+			Username:      cardUsername,
+			Status:        models.UserStatusActive,
+			BalanceTime:   card.TimeValue,
+			BalancePoints: card.PointsValue,
+			DeviceID:      deviceID,
+		}
+		if err := s.db.Create(&user).Error; err != nil {
+			return nil, false, err
+		}
+		return &user, true, nil
+	}
+
+	return &user, false, nil
+}
+
+func (s *ClientAuthService) rechargeCardToUser(user *models.LicenseUser, card *models.Card, now time.Time) error {
+	updates := map[string]interface{}{
+		"balance_time":   gorm.Expr("balance_time + ?", card.TimeValue),
+		"balance_points": gorm.Expr("balance_points + ?", card.PointsValue),
+		"status":         models.UserStatusActive,
+		"updated_at":     now,
+	}
+	if err := s.db.Model(user).Updates(updates).Error; err != nil {
+		return err
+	}
+	return s.db.Where("user_id = ?", user.UserID).First(user).Error
+}
+
+func (s *ClientAuthService) markCardBound(card *models.Card, userID string, now time.Time) error {
+	oldStatus := card.Status
+	oldUsedBy := card.UsedBy
+	if err := s.db.Model(card).Updates(map[string]interface{}{
+		"status":  models.CardStatusBound,
+		"used_by": userID,
+		"used_at": now,
+	}).Error; err != nil {
+		if kit.Logger != nil {
+			kit.Logger.Error("标记卡密绑定失败",
+				zap.String("card_id", card.CardID),
+				zap.String("code", card.Code),
+				zap.String("app_id", card.AppID),
+				zap.String("old_status", oldStatus),
+				zap.String("new_status", models.CardStatusBound),
+				zap.String("user_id", userID),
+				zap.Error(err))
+		}
+		return err
+	}
+
+	card.Status = models.CardStatusBound
+	card.UsedBy = &userID
+	card.UsedAt = &now
+
+	if kit.Logger != nil {
+		kit.Logger.Info("卡密状态转换：已绑定",
+			zap.String("card_id", card.CardID),
+			zap.String("code", card.Code),
+			zap.String("app_id", card.AppID),
+			zap.String("old_status", oldStatus),
+			zap.String("new_status", models.CardStatusBound),
+			zap.String("old_used_by", func() string {
+				if oldUsedBy != nil {
+					return *oldUsedBy
+				}
+				return ""
+			}()),
+			zap.String("new_used_by", userID),
+			zap.Time("used_at", now))
+	}
+
+	return nil
+}
+
+func (s *ClientAuthService) updateCardLoginUserMetadata(app *models.App, user *models.LicenseUser, deviceID, ip string, now time.Time) error {
+	updateFields := map[string]interface{}{
+		"last_login_at": now,
+		"last_login_ip": ip,
+		"login_count":   gorm.Expr("login_count + 1"),
+	}
+
+	if deviceID != "" && user.DeviceID != deviceID {
+		if !app.BindDevice {
+			updateFields["device_id"] = deviceID
+		} else if user.DeviceID == "" {
+			updateFields["device_id"] = deviceID
+		}
+	}
+
+	if err := s.db.Model(user).Updates(updateFields).Error; err != nil {
+		return err
+	}
+
+	if newDeviceID, ok := updateFields["device_id"].(string); ok {
+		user.DeviceID = newDeviceID
+	}
+	user.LastLoginAt = &now
+	user.LastLoginIP = ip
+	user.LoginCount++
+	return nil
+}
+
+// CreateCardLoginSession 完成卡密登录的 session 并发控制和新 session 创建。
+func (s *ClientAuthService) CreateCardLoginSession(input CreateCardLoginSessionInput) (*CreateCardLoginSessionResult, error) {
+	if input.App == nil || input.User == nil {
+		return nil, gorm.ErrInvalidData
+	}
+	now := input.Now
+	if now.IsZero() {
+		now = time.Now()
+	}
+
+	s.controlLoginSessions(input.App, input.User, input.DeviceID)
+
+	sessionToken := generateAccountSessionToken()
+	session := &models.Session{
+		SessionID:       kit.GenerateSessionID(),
+		SessionToken:    sessionToken,
+		UserID:          input.User.UserID,
+		AppID:           input.User.AppID,
+		Status:          models.SessionStatusOnline,
+		LastHeartbeatAt: now,
+		DeviceID:        input.DeviceID,
+		DeviceInfo:      input.DeviceInfo,
+		IP:              input.IP,
+		UserAgent:       input.UserAgent,
+	}
+	if err := s.db.Create(session).Error; err != nil {
+		return nil, err
+	}
+
+	return &CreateCardLoginSessionResult{
+		Session:      session,
+		SessionToken: sessionToken,
+	}, nil
+}
+
+// CheckDeviceBinding 检查设备绑定
+// 返回：是否需要换绑、错误信息
+func (s *ClientAuthService) CheckDeviceBinding(app *models.App, user *models.LicenseUser, deviceID string) (needUnbind bool, errMsg string) {
+	if user.DeviceID == "" || deviceID == "" {
+		return false, ""
+	}
+
+	if user.DeviceID == deviceID {
+		return false, ""
+	}
+
+	// 设备不匹配，检查是否允许换绑
+	// 检查每日换绑限制
+	if app.MaxUnbindsDaily > 0 && user.UnbindCountToday >= app.MaxUnbindsDaily {
+		return false, "今日换绑次数已用完，请明天再试"
+	}
+
+	// 检查总换绑配额
+	if user.UnbindQuota > 0 && user.AdminUnbindCount >= user.UnbindQuota {
+		return false, "换绑次数已用完，请联系客服"
+	}
+
+	return true, ""
+}
+
+// CheckDeviceBlacklist 检查设备是否在黑名单中
+func (s *ClientAuthService) CheckDeviceBlacklist(appID, deviceID string) (bool, error) {
+	if deviceID == "" {
+		return false, nil
+	}
+
+	var blacklist models.DeviceBlacklist
+	err := s.db.Where("app_id = ? AND device_id = ? AND status = ?", appID, deviceID, models.BlacklistStatusActive).
+		First(&blacklist).Error
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return false, nil
+		}
+		kit.Logger.Error("检查设备黑名单失败",
+			zap.String("app_id", appID),
+			zap.String("device_id", deviceID),
+			zap.Error(err))
+		return false, err
+	}
+
+	if blacklist.BannedUntil != nil && time.Now().After(*blacklist.BannedUntil) {
+		return false, nil
+	}
+
+	return true, nil
+}
+
+// CheckTrialLimit 检查试用限制
+func (s *ClientAuthService) CheckTrialLimit(app *models.App, deviceID, ip string) (bool, error) {
+	if app == nil {
+		return false, gorm.ErrInvalidData
+	}
+	if !app.TrialLimitEnabled {
+		return true, nil
+	}
+
+	if deviceID != "" {
+		var deviceCount int64
+		if err := s.db.Model(&models.TrialRecord{}).
+			Where("app_id = ? AND device_id = ?", app.AppID, deviceID).
+			Count(&deviceCount).Error; err != nil {
+			return false, err
+		}
+		if deviceCount >= int64(app.TrialLimit) {
+			return false, fmt.Errorf("该设备试用次数已达上限（%d次）", app.TrialLimit)
+		}
+	}
+
+	if ip != "" {
+		var ipCount int64
+		if err := s.db.Model(&models.TrialRecord{}).
+			Where("app_id = ? AND ip = ?", app.AppID, ip).
+			Count(&ipCount).Error; err != nil {
+			return false, err
+		}
+		if ipCount >= int64(app.TrialLimit) {
+			return false, fmt.Errorf("该IP地址试用次数已达上限（%d次）", app.TrialLimit)
+		}
+	}
+
+	return true, nil
+}
+
+// CreateTrialRecord 创建客户端试用记录。
+func (s *ClientAuthService) CreateTrialRecord(input TrialRecordInput) error {
+	trialRecord := models.TrialRecord{
+		AppID:    input.AppID,
+		DeviceID: input.DeviceID,
+		IP:       input.IP,
+		Username: input.Username,
+		Email:    input.Email,
+		Phone:    input.Phone,
+	}
+
+	return s.db.Create(&trialRecord).Error
+}
+
+// CreateTrialLoginSession 创建试用账号、session 和试用记录。
+func (s *ClientAuthService) CreateTrialLoginSession(input CreateTrialLoginSessionInput) (*CreateTrialLoginSessionResult, error) {
+	if input.App == nil {
+		return nil, gorm.ErrInvalidData
+	}
+	now := input.Now
+	if now.IsZero() {
+		now = time.Now()
+	}
+
+	username, err := s.generateTrialUsername(input.App.AppID)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrTrialUsernameGenerate, err)
+	}
+
+	user := &models.LicenseUser{
+		AppID:         input.App.AppID,
+		Username:      username,
+		Status:        models.UserStatusActive,
+		TrialUsed:     true,
+		BalanceTime:   input.App.TrialTime,
+		BalancePoints: input.App.TrialPoints,
+	}
+	if input.App.BindDevice && input.DeviceID != "" {
+		user.DeviceID = input.DeviceID
+		user.UnbindQuota = input.App.DefaultUnbindQuota
+	}
+
+	sessionToken := generateAccountSessionToken()
+	session := &models.Session{
+		AppID:           input.App.AppID,
+		SessionToken:    sessionToken,
+		DeviceID:        input.DeviceID,
+		DeviceInfo:      input.DeviceInfo,
+		IP:              input.IP,
+		UserAgent:       input.UserAgent,
+		LastHeartbeatAt: now,
+		Status:          models.SessionStatusOnline,
+	}
+
+	if err := s.db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Create(user).Error; err != nil {
+			return fmt.Errorf("%w: %v", ErrTrialUserCreate, err)
+		}
+
+		session.UserID = user.UserID
+		if err := tx.Create(session).Error; err != nil {
+			return fmt.Errorf("%w: %v", ErrTrialSessionCreate, err)
+		}
+
+		if err := tx.Model(user).Updates(map[string]interface{}{
+			"login_count":   gorm.Expr("login_count + 1"),
+			"last_login_at": now,
+			"last_login_ip": input.IP,
+		}).Error; err != nil {
+			return fmt.Errorf("%w: %v", ErrTrialLoginMetadataUpdate, err)
+		}
+
+		if err := tx.Create(&models.TrialRecord{
+			AppID:    input.App.AppID,
+			DeviceID: input.DeviceID,
+			IP:       input.IP,
+			Username: user.Username,
+		}).Error; err != nil {
+			return fmt.Errorf("%w: %v", ErrTrialRecordCreate, err)
+		}
+
+		return nil
+	}); err != nil {
+		return &CreateTrialLoginSessionResult{
+			User:         user,
+			Session:      session,
+			SessionToken: sessionToken,
+			Username:     username,
+		}, err
+	}
+
+	user.LoginCount = 1
+	user.LastLoginAt = &now
+	user.LastLoginIP = input.IP
+
+	return &CreateTrialLoginSessionResult{
+		User:         user,
+		Session:      session,
+		SessionToken: sessionToken,
+		Username:     username,
+	}, nil
+}
+
+func (s *ClientAuthService) generateTrialUsername(appID string) (string, error) {
+	for i := 0; i < 5; i++ {
+		b := make([]byte, 6)
+		if _, err := rand.Read(b); err != nil {
+			return "", err
+		}
+
+		username := "trial_" + hex.EncodeToString(b)
+		var count int64
+		if err := s.db.Model(&models.LicenseUser{}).
+			Where("app_id = ? AND username = ?", appID, username).
+			Count(&count).Error; err != nil {
+			return "", err
+		}
+		if count == 0 {
+			return username, nil
+		}
+	}
+
+	return "", fmt.Errorf("generate unique trial username failed")
+}
+
+// CreateRegisterLog 创建客户端注册日志。
+func (s *ClientAuthService) CreateRegisterLog(input RegisterLogInput) error {
+	registerLog := models.RegisterLog{
+		AppID:         input.AppID,
+		UserID:        input.UserID,
+		Username:      input.Username,
+		Email:         input.Email,
+		Phone:         input.Phone,
+		DeviceID:      input.DeviceID,
+		IP:            input.IP,
+		UserAgent:     input.UserAgent,
+		DeviceInfo:    input.DeviceInfo,
+		ClientIP:      input.ClientIP,
+		ClientVersion: input.ClientVersion,
+		Status:        input.Status,
+		ErrorMsg:      input.ErrorMsg,
+	}
+
+	return s.db.Create(&registerLog).Error
+}
+
+// CreateLoginLog 创建客户端登录日志。
+func (s *ClientAuthService) CreateLoginLog(input LoginLogInput) error {
+	loginLog := models.LoginLog{
+		AppID:         input.AppID,
+		UserID:        input.UserID,
+		Username:      input.Username,
+		DeviceID:      input.DeviceID,
+		IP:            input.IP,
+		UserAgent:     input.UserAgent,
+		DeviceInfo:    input.DeviceInfo,
+		ClientIP:      input.ClientIP,
+		ClientVersion: input.ClientVersion,
+		LoginMethod:   input.LoginMethod,
+		Status:        input.Status,
+		ErrorMsg:      input.ErrorMsg,
+	}
+
+	return s.db.Create(&loginLog).Error
+}
+
+// CreateAuthQueryLog 创建客户端授权查询日志。
+func (s *ClientAuthService) CreateAuthQueryLog(input AuthQueryLogInput) error {
+	queryLog := models.AuthQueryLog{
+		AppID:         input.AppID,
+		QueryType:     input.QueryType,
+		Target:        input.Target,
+		DeviceID:      input.DeviceID,
+		DeviceInfo:    input.DeviceInfo,
+		IP:            input.IP,
+		UserAgent:     input.UserAgent,
+		ClientVersion: input.ClientVersion,
+		Status:        input.Status,
+		ErrorMsg:      input.ErrorMsg,
+		UserID:        input.UserID,
+		Username:      input.Username,
+		BalanceTime:   input.BalanceTime,
+		BalancePoints: input.BalancePoints,
+	}
+
+	return s.db.Create(&queryLog).Error
+}
+
+// FindQueryAccount 查询客户端授权查询使用的账号。
+func (s *ClientAuthService) FindQueryAccount(appID, username string) (*models.LicenseUser, error) {
+	var user models.LicenseUser
+	if err := s.db.Where("app_id = ? AND username = ?", appID, username).First(&user).Error; err != nil {
+		return nil, err
+	}
+	return &user, nil
+}
+
+// TouchAccountQueryAt 更新账号最后查询时间。
+func (s *ClientAuthService) TouchAccountQueryAt(user *models.LicenseUser, now time.Time) error {
+	if user == nil {
+		return gorm.ErrInvalidData
+	}
+	if now.IsZero() {
+		now = time.Now()
+	}
+	return s.db.Model(user).Update("last_query_at", now).Error
+}
+
+// FindQueryCard 查询客户端授权查询使用的卡密。
+func (s *ClientAuthService) FindQueryCard(appID, code string) (*models.Card, error) {
+	var card models.Card
+	if err := s.db.Where("app_id = ? AND code = ?", appID, code).First(&card).Error; err != nil {
+		return nil, err
+	}
+	return &card, nil
+}
+
+// TouchCardQueryAt 更新卡密最后查询时间。
+func (s *ClientAuthService) TouchCardQueryAt(card *models.Card, now time.Time) error {
+	if card == nil {
+		return gorm.ErrInvalidData
+	}
+	if now.IsZero() {
+		now = time.Now()
+	}
+	return s.db.Model(card).Update("last_query_at", now).Error
+}
+
+// UnbindDeviceInternal 提交客户端设备转绑，包含设备、次数、配额和扣费更新。
+func (s *ClientAuthService) UnbindDeviceInternal(input DeviceUnbindInput) error {
+	if input.User == nil {
+		return gorm.ErrInvalidData
+	}
+	now := input.Now
+	if now.IsZero() {
+		now = time.Now()
+	}
+
+	input.User.DeviceID = input.NewDeviceID
+	input.User.UnbindCountToday++
+	input.User.LastUnbindAt = &now
+
+	if input.User.UnbindQuota > 0 {
+		input.User.UnbindQuota--
+	} else if input.App != nil {
+		if input.App.UnbindCostTime > 0 {
+			if input.User.BalanceTime < input.App.UnbindCostTime {
+				return fmt.Errorf("时长不足，需要 %d 分钟", input.App.UnbindCostTime)
+			}
+			input.User.BalanceTime -= input.App.UnbindCostTime
+		}
+		if input.App.UnbindCost > 0 {
+			if input.User.BalancePoints < input.App.UnbindCost {
+				return fmt.Errorf("点数不足，需要 %d 点", input.App.UnbindCost)
+			}
+			input.User.BalancePoints -= input.App.UnbindCost
+		}
+	}
+
+	return s.db.Save(input.User).Error
+}
+
+// CheckDeviceUnbindLimit 检查客户端设备转绑当日次数限制。
+func (s *ClientAuthService) CheckDeviceUnbindLimit(input DeviceUnbindLimitInput) (bool, error) {
+	if input.App == nil {
+		return false, gorm.ErrInvalidData
+	}
+	if input.App.MaxUnbindsDaily <= 0 {
+		return true, nil
+	}
+	now := input.Now
+	if now.IsZero() {
+		now = time.Now()
+	}
+
+	todayStart := biztime.GetBizDayStart(now)
+	var count int64
+	if err := s.db.Model(&models.UnbindLog{}).
+		Where("license_user_id = ? AND created_at >= ?", input.UserID, todayStart).
+		Count(&count).Error; err != nil {
+		return false, err
+	}
+	if count >= int64(input.App.MaxUnbindsDaily) {
+		return false, fmt.Errorf("今日转绑次数已达上限（%d次）", input.App.MaxUnbindsDaily)
+	}
+
+	return true, nil
+}
+
+// incrementLoginFailCount 增加登录失败次数
+func (s *ClientAuthService) incrementLoginFailCount(user *models.LicenseUser) {
+	s.db.Model(user).Update("login_fail_count", user.LoginFailCount+1)
+}
+
+// lockUser 锁定用户
+func (s *ClientAuthService) lockUser(user *models.LicenseUser, lockMinutes int) {
+	lockedUntil := time.Now().Add(time.Duration(lockMinutes) * time.Minute)
+	s.db.Model(user).Updates(map[string]interface{}{
+		"locked_until": lockedUntil,
+	})
+}
+
+// isUserExpired 检查用户是否过期
+func (s *ClientAuthService) isUserExpired(user *models.LicenseUser, app *models.App) bool {
+	if user.Status == models.UserStatusExpired {
+		return true
+	}
+
+	switch app.BillingMode {
+	case "points":
+		return user.BalancePoints <= 0
+	default:
+		return user.BalanceTime <= 0
+	}
+}
+
+// ResetLoginFailCount 重置登录失败次数
+func (s *ClientAuthService) ResetLoginFailCount(user *models.LicenseUser) error {
+	return s.db.Model(user).Updates(map[string]interface{}{
+		"login_fail_count": 0,
+		"locked_until":     nil,
+	}).Error
+}
+
+// UpdateDeviceBinding 更新设备绑定
+func (s *ClientAuthService) UpdateDeviceBinding(user *models.LicenseUser, deviceID string) error {
+	return s.db.Model(user).Updates(map[string]interface{}{
+		"device_id":          deviceID,
+		"unbind_count_today": user.UnbindCountToday + 1,
+		"admin_unbind_count": user.AdminUnbindCount + 1,
+		"last_unbind_at":     time.Now(),
+	}).Error
+}
+
+// ValidateUserStatus 验证用户状态是否允许登录
+func (s *ClientAuthService) ValidateUserStatus(user *models.LicenseUser) (valid bool, errMsg string) {
+	switch user.Status {
+	case models.UserStatusBanned:
+		return false, "账号已被禁用"
+	case models.UserStatusFrozen:
+		if user.LockedUntil != nil && user.LockedUntil.After(time.Now()) {
+			return false, "账号已被冻结"
+		}
+	}
+	return true, ""
+}
+
+// FinalizeAccountLogin 完成账密登录成功后的 DB 写入：首次设备绑定、会话控制、创建 session 和登录元数据更新。
+func (s *ClientAuthService) FinalizeAccountLogin(input AccountLoginFinalizeInput) (*AccountLoginFinalizeResult, error) {
+	if input.App == nil || input.User == nil {
+		return nil, gorm.ErrInvalidData
+	}
+	now := input.Now
+	if now.IsZero() {
+		now = time.Now()
+	}
+
+	if input.App.BindDevice && input.User.DeviceID == "" && input.DeviceID != "" {
+		if err := s.db.Model(input.User).Update("device_id", input.DeviceID).Error; err != nil {
+			kit.Logger.Error("账密登录首次绑定设备失败",
+				zap.String("app_id", input.App.AppID),
+				zap.String("user_id", input.User.UserID),
+				zap.String("device_id", input.DeviceID),
+				zap.Error(err))
+		} else {
+			input.User.DeviceID = input.DeviceID
+		}
+	}
+
+	s.controlLoginSessions(input.App, input.User, input.DeviceID)
+
+	sessionToken := generateAccountSessionToken()
+	session := &models.Session{
+		AppID:           input.App.AppID,
+		UserID:          input.User.UserID,
+		SessionToken:    sessionToken,
+		DeviceID:        input.DeviceID,
+		DeviceInfo:      input.DeviceInfo,
+		IP:              input.IP,
+		UserAgent:       input.UserAgent,
+		LastHeartbeatAt: now,
+		Status:          models.SessionStatusOnline,
+	}
+	if err := s.db.Create(session).Error; err != nil {
+		return nil, err
+	}
+
+	nextLoginCount := input.User.LoginCount + 1
+	if err := s.db.Model(input.User).Updates(map[string]interface{}{
+		"login_count":      nextLoginCount,
+		"login_fail_count": 0,
+		"last_login_at":    now,
+		"last_login_ip":    input.IP,
+	}).Error; err != nil {
+		kit.Logger.Error("账密登录更新登录信息失败",
+			zap.String("app_id", input.App.AppID),
+			zap.String("user_id", input.User.UserID),
+			zap.Error(err))
+	} else {
+		input.User.LoginCount = nextLoginCount
+		input.User.LoginFailCount = 0
+		input.User.LastLoginAt = &now
+		input.User.LastLoginIP = input.IP
+	}
+
+	return &AccountLoginFinalizeResult{
+		Session:      session,
+		SessionToken: sessionToken,
+	}, nil
+}
+
+func (s *ClientAuthService) controlLoginSessions(app *models.App, user *models.LicenseUser, deviceID string) {
+	if !app.AllowMultiInstance && deviceID != "" {
+		s.db.Model(&models.Session{}).
+			Where("app_id = ? AND user_id = ? AND device_id = ? AND status = ?",
+				app.AppID, user.UserID, deviceID, models.SessionStatusOnline).
+			Update("status", models.SessionStatusOffline)
+	}
+
+	if app.AllowMultiInstance && app.MaxInstances > 0 {
+		var currentOnlineCount int64
+		s.db.Model(&models.Session{}).
+			Where("app_id = ? AND user_id = ? AND status = ?", app.AppID, user.UserID, models.SessionStatusOnline).
+			Count(&currentOnlineCount)
+
+		sessionsToKick := int(currentOnlineCount) - (app.MaxInstances - 1)
+		if sessionsToKick > 0 {
+			var oldSessionIDs []string
+			s.db.Model(&models.Session{}).
+				Where("app_id = ? AND user_id = ? AND status = ?", app.AppID, user.UserID, models.SessionStatusOnline).
+				Order("last_heartbeat_at ASC").
+				Limit(sessionsToKick).
+				Pluck("session_id", &oldSessionIDs)
+
+			if len(oldSessionIDs) > 0 {
+				s.db.Model(&models.Session{}).
+					Where("session_id IN ?", oldSessionIDs).
+					Update("status", models.SessionStatusOffline)
+			}
+		}
+	}
+
+	if app.AllowMultiDevice && app.MaxDevices > 0 && deviceID != "" {
+		var currentDeviceCount int64
+		s.db.Model(&models.Session{}).
+			Where("app_id = ? AND user_id = ? AND status = ? AND device_id != ?",
+				app.AppID, user.UserID, models.SessionStatusOnline, deviceID).
+			Distinct("device_id").
+			Count(&currentDeviceCount)
+
+		if int(currentDeviceCount) >= app.MaxDevices {
+			var oldestDeviceIDs []string
+			s.db.Model(&models.Session{}).
+				Where("app_id = ? AND user_id = ? AND status = ? AND device_id != ?",
+					app.AppID, user.UserID, models.SessionStatusOnline, deviceID).
+				Order("last_heartbeat_at ASC").
+				Limit(1).
+				Pluck("device_id", &oldestDeviceIDs)
+
+			if len(oldestDeviceIDs) > 0 && oldestDeviceIDs[0] != "" {
+				s.db.Model(&models.Session{}).
+					Where("app_id = ? AND user_id = ? AND device_id = ? AND status = ?",
+						app.AppID, user.UserID, oldestDeviceIDs[0], models.SessionStatusOnline).
+					Update("status", models.SessionStatusOffline)
+			}
+		}
+	}
+
+	if !app.AllowMultiInstance && !app.AllowMultiDevice {
+		s.db.Model(&models.Session{}).
+			Where("app_id = ? AND user_id = ? AND status = ?",
+				app.AppID, user.UserID, models.SessionStatusOnline).
+			Update("status", models.SessionStatusOffline)
+	}
+}
+
+func generateAccountSessionToken() string {
+	bytes := make([]byte, 32)
+	rand.Read(bytes)
+	return hex.EncodeToString(bytes)
+}

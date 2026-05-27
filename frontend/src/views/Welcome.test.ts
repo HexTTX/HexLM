@@ -1,0 +1,130 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import Welcome from './Welcome.vue'
+import { publicApi } from '@/lib/axios'
+
+const push = vi.fn()
+
+vi.mock('vue-router', () => ({
+  useRouter: () => ({ push })
+}))
+
+vi.mock('@/lib/axios', () => ({
+  publicApi: {
+    get: vi.fn()
+  }
+}))
+
+const mockedPublicGet = vi.mocked(publicApi.get)
+
+async function mountWelcome() {
+  const wrapper = mount(Welcome)
+  await flushPromises()
+  return wrapper
+}
+
+function enterButton(wrapper: ReturnType<typeof mount>) {
+  const button = wrapper.findAll('button').find(item =>
+    item.text().includes('进入系统')
+    || item.text().includes('正在进入')
+    || item.text().includes('检测中')
+  )
+  if (!button) {
+    throw new Error('Enter button not found')
+  }
+  return button
+}
+
+async function clickEnterAndRunAnimation(wrapper: ReturnType<typeof mount>) {
+  await enterButton(wrapper).trigger('click')
+  expect(wrapper.text()).toContain('正在进入...')
+  await vi.advanceTimersByTimeAsync(600)
+  await flushPromises()
+}
+
+describe('Welcome', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.clearAllMocks()
+    localStorage.clear()
+    document.documentElement.classList.remove('dark', 'theme-transition')
+    mockedPublicGet.mockResolvedValue({ data: { installed: true } })
+  })
+
+  afterEach(() => {
+    vi.runOnlyPendingTimers()
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+    localStorage.clear()
+    document.documentElement.classList.remove('dark', 'theme-transition')
+  })
+
+  it('renders loading state and then the welcome entry content', async () => {
+    const pending = new Promise<{ data: { installed: boolean } }>(() => undefined)
+    mockedPublicGet.mockReturnValueOnce(pending)
+    const wrapper = mount(Welcome)
+
+    expect(wrapper.text()).toContain('Hex')
+    expect(wrapper.text()).toContain('LM')
+    expect(wrapper.text()).toContain('授权管理平台')
+    expect(wrapper.text()).toContain('安全 · 稳定 · 高效')
+    expect(wrapper.text()).toContain('安全加密')
+    expect(wrapper.text()).toContain('高效稳定')
+    expect(wrapper.text()).toContain('云端同步')
+    expect(wrapper.text()).toContain('权限管理')
+    expect(wrapper.text()).toContain('检测中...')
+    expect(enterButton(wrapper).attributes('disabled')).toBeDefined()
+    expect(mockedPublicGet).toHaveBeenCalledWith('/api/install/status')
+
+    mockedPublicGet.mockResolvedValueOnce({ data: { installed: true } })
+    const resolvedWrapper = await mountWelcome()
+
+    expect(resolvedWrapper.text()).toContain('进入系统')
+    expect(enterButton(resolvedWrapper).attributes('disabled')).toBeUndefined()
+  })
+
+  it('navigates to login when install status is installed', async () => {
+    const wrapper = await mountWelcome()
+
+    await clickEnterAndRunAnimation(wrapper)
+
+    expect(push).toHaveBeenCalledWith('/login')
+  })
+
+  it('navigates to install when install status is not installed', async () => {
+    mockedPublicGet.mockResolvedValueOnce({ data: { installed: false } })
+    const wrapper = await mountWelcome()
+
+    await clickEnterAndRunAnimation(wrapper)
+
+    expect(push).toHaveBeenCalledWith('/install')
+  })
+
+  it('falls back to login when install status request fails', async () => {
+    mockedPublicGet.mockRejectedValueOnce(new Error('network error'))
+    const wrapper = await mountWelcome()
+
+    await clickEnterAndRunAnimation(wrapper)
+
+    expect(push).toHaveBeenCalledWith('/login')
+  })
+
+  it('switches theme mode and clears transition class', async () => {
+    const wrapper = await mountWelcome()
+
+    await wrapper.get('button.absolute').trigger('click')
+
+    expect(localStorage.getItem('vueuse-color-scheme')).toBe('dark')
+    expect(document.documentElement.classList.contains('dark')).toBe(true)
+    expect(document.documentElement.classList.contains('theme-transition')).toBe(true)
+
+    await vi.advanceTimersByTimeAsync(300)
+
+    expect(document.documentElement.classList.contains('theme-transition')).toBe(false)
+
+    await wrapper.get('button.absolute').trigger('click')
+
+    expect(localStorage.getItem('vueuse-color-scheme')).toBe('light')
+    expect(document.documentElement.classList.contains('dark')).toBe(false)
+  })
+})

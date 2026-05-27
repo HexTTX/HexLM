@@ -1,0 +1,624 @@
+<script setup lang="ts">
+import { ref, computed, watch, onMounted } from 'vue';
+import { Card, CardContent } from '@/components/ui/card';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import {
+    Database, Eye, Trash2, RefreshCw, FileJson, Copy,
+    MoreHorizontal, Lightbulb, HelpCircle, ChevronLeft, ChevronRight, Archive,
+    Image as ImageIcon, FileText, Film, Music,
+    Pencil, ExternalLink
+} from 'lucide-vue-next';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { cn } from '@/lib/utils';
+import { dialogInputClass, dialogSelectTriggerClass } from '@/lib/dialogFormStyles';
+import { useToast } from '@/composables/useToast';
+import { useAppStore } from '@/stores/app';
+import { formatDateTime } from '@/utils/formatters';
+import ModuleDisabledState from '@/components/ModuleDisabledState.vue';
+import ListSearchToolbar from '@/components/ListSearchToolbar.vue';
+import ListLoadingState from '@/components/ListLoadingState.vue';
+import ListErrorState from '@/components/ListErrorState.vue';
+import ListEmptyState from '@/components/ListEmptyState.vue';
+import StaleDataAlert from '@/components/StaleDataAlert.vue';
+import { useModuleGate } from '@/composables/useModuleGate';
+import api from '@/lib/axios';
+import { getErrorMessage } from '@/utils/errors';
+import type { Component } from 'vue';
+
+const toast = useToast();
+const appStore = useAppStore();
+
+const { moduleDisabled, moduleLoading, checkModuleStatus, goToAppConfig } = useModuleGate({
+    disabledWhen: app => !app.cloud_enabled,
+    configTab: 'trial'
+});
+
+type FileCategory = 'image' | 'video' | 'audio' | 'document' | 'other';
+
+interface CloudStorageFile {
+    id: string;
+    app_id: string;
+    name: string;
+    path: string;
+    url: string;
+    type: string;
+    size: number;
+    hash: string;
+    category: FileCategory;
+    is_public: boolean;
+    download_count: number;
+    created_at: string;
+    updated_at: string;
+}
+
+interface CloudStorageParams {
+    page_size: number;
+    app_id?: string;
+}
+
+interface RawCloudStorageFile {
+    id?: string | number;
+    app_id?: string;
+    name?: string;
+    path?: string;
+    url?: string;
+    type?: string;
+    size?: number;
+    hash?: string;
+    category?: FileCategory;
+    is_public?: boolean;
+    download_count?: number;
+    created_at?: string;
+    updated_at?: string;
+}
+
+interface CloudStorageResponse {
+    items?: RawCloudStorageFile[];
+}
+
+const files = ref<CloudStorageFile[]>([]);
+const loading = ref(false);
+const loadError = ref('');
+const isRefreshing = ref(false);
+const syncing = ref(false);
+const searchQuery = ref('');
+const categoryFilter = ref<'all' | FileCategory>('all');
+
+const categoryOptions: Array<{ value: 'all' | FileCategory; label: string }> = [
+    { value: 'all', label: '全部' },
+    { value: 'image', label: '图片' },
+    { value: 'document', label: '文档' },
+    { value: 'video', label: '视频' },
+    { value: 'audio', label: '音频' },
+    { value: 'other', label: '其他' },
+];
+
+const categoryConfig: Record<FileCategory, { label: string; icon: Component; color: string; bg: string }> = {
+    image: { label: '图片', icon: ImageIcon, color: 'text-blue-500', bg: 'bg-blue-500/10' },
+    document: { label: '文档', icon: FileText, color: 'text-emerald-500', bg: 'bg-emerald-500/10' },
+    video: { label: '视频', icon: Film, color: 'text-violet-500', bg: 'bg-violet-500/10' },
+    audio: { label: '音频', icon: Music, color: 'text-amber-500', bg: 'bg-amber-500/10' },
+    other: { label: '其他', icon: Archive, color: 'text-muted-foreground', bg: 'bg-muted/50' },
+};
+
+const getCategoryMeta = (category?: string) => {
+    const key = (category || 'other') as FileCategory;
+    return categoryConfig[key] || categoryConfig.other;
+};
+
+const loadFiles = async (refresh = false) => {
+    if (!appStore.currentAppId) {
+        files.value = [];
+        loadError.value = '';
+        loading.value = false;
+        isRefreshing.value = false;
+        return false;
+    }
+
+    const hadCachedItems = files.value.length > 0;
+    if (refresh && hadCachedItems) {
+        isRefreshing.value = true;
+    } else {
+        loading.value = true;
+        files.value = [];
+    }
+    loadError.value = '';
+    try {
+        const params: CloudStorageParams = { page_size: 500 };
+        if (appStore.currentAppId) params.app_id = appStore.currentAppId;
+
+        const res = await api.get<CloudStorageResponse>('cloud/storage', { params });
+        files.value = (res.data.items || []).map((item) => ({
+            id: String(item.id ?? ''),
+            app_id: item.app_id || '',
+            name: item.name || '',
+            path: item.path || '',
+            url: item.url || '',
+            type: item.type || 'application/octet-stream',
+            size: item.size ?? 0,
+            hash: item.hash || '',
+            category: (item.category || 'other') as FileCategory,
+            is_public: item.is_public === true,
+            download_count: item.download_count ?? 0,
+            created_at: item.created_at || '',
+            updated_at: item.updated_at || '',
+        }));
+        return true;
+    } catch (err: unknown) {
+        loadError.value = getErrorMessage(err, '加载云文件失败，请稍后重试');
+        toast.error(loadError.value);
+        return false;
+    } finally {
+        loading.value = false;
+        isRefreshing.value = false;
+    }
+};
+
+const refreshFiles = async () => {
+    const loaded = await loadFiles(true);
+    if (loaded) {
+        toast.success('云文件已刷新');
+    }
+};
+
+const formatSize = (bytes: number) => {
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+    return `${(bytes / (1024 * 1024 * 1024)).toFixed(1)} GB`;
+};
+
+const filteredFiles = computed(() => {
+    const keyword = searchQuery.value.trim().toLowerCase();
+
+    return files.value.filter((file) => {
+        const matchesCategory = categoryFilter.value === 'all' || file.category === categoryFilter.value;
+        if (!matchesCategory) {
+            return false;
+        }
+
+        if (!keyword) {
+            return true;
+        }
+
+        return [
+            file.name,
+            file.path,
+            file.type,
+            file.hash,
+            getCategoryMeta(file.category).label,
+        ].some(field => field.toLowerCase().includes(keyword));
+    });
+});
+
+const detailDialogOpen = ref(false);
+const editDialogOpen = ref(false);
+const viewingFile = ref<CloudStorageFile | null>(null);
+const editingFile = ref<{ name: string; category: FileCategory }>({
+    name: '',
+    category: 'other',
+});
+
+const viewDetail = (file: CloudStorageFile) => {
+    viewingFile.value = file;
+    detailDialogOpen.value = true;
+};
+
+const openEditDialog = (file: CloudStorageFile) => {
+    viewingFile.value = file;
+    editingFile.value = {
+        name: file.name,
+        category: file.category,
+    };
+    editDialogOpen.value = true;
+};
+
+const saveFile = async () => {
+    if (!viewingFile.value) return;
+    if (!editingFile.value.name.trim()) {
+        toast.warning('请输入文件名称');
+        return;
+    }
+
+    try {
+        await api.put(`/cloud/storage/${viewingFile.value.id}`, {
+            name: editingFile.value.name.trim(),
+            category: editingFile.value.category,
+        });
+        toast.success('文件信息已更新');
+        editDialogOpen.value = false;
+        loadFiles();
+    } catch (err: unknown) {
+        toast.error(getErrorMessage(err, '保存失败'));
+    }
+};
+
+const deleteFile = async (file: CloudStorageFile) => {
+    try {
+        await api.delete(`/cloud/storage/${file.id}`);
+        toast.deleted('文件已删除');
+        loadFiles();
+    } catch (err: unknown) {
+        toast.error(getErrorMessage(err, '删除失败'));
+    }
+};
+
+const copyText = async (text: string, message: string) => {
+    try {
+        await navigator.clipboard.writeText(text);
+        toast.success(message);
+    } catch {
+        toast.error('复制失败');
+    }
+};
+
+const exportMetadata = (file: CloudStorageFile) => {
+    const blob = new Blob([JSON.stringify(file, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${file.name || 'cloud-file'}-metadata.json`;
+    link.click();
+    URL.revokeObjectURL(url);
+    toast.success('文件记录已导出');
+};
+
+const openFileUrl = (file: CloudStorageFile) => {
+    if (!file.url) {
+        toast.warning('当前文件没有可访问链接');
+        return;
+    }
+    window.open(file.url, '_blank', 'noopener,noreferrer');
+};
+
+const refreshAll = async () => {
+    syncing.value = true;
+    toast.processing('正在同步文件索引...');
+    try {
+        await api.post('cloud/storage/sync', {}, {
+            params: appStore.currentAppId ? { app_id: appStore.currentAppId } : {},
+        });
+        const loaded = await loadFiles(true);
+        if (loaded) {
+            toast.success('同步完成');
+        } else {
+            toast.warning('同步完成，但文件列表刷新失败');
+        }
+    } catch (err: unknown) {
+        toast.error(getErrorMessage(err, '同步失败'));
+    } finally {
+        syncing.value = false;
+    }
+};
+
+const infoDialog = ref<{ open: boolean; title: string; content: string[]; paged: boolean; currentIndex: number }>({
+    open: false, title: '', content: [], paged: false, currentIndex: 0
+});
+
+const showHelp = () => {
+    infoDialog.value = {
+        open: true,
+        title: '云文件说明',
+        content: [
+            '【文件索引】\n同步会扫描应用存储目录，把新文件写入索引，同时清理已经不存在的文件记录。',
+            '【文件分类】\n系统会根据扩展名自动识别图片、文档、视频、音频和其他类型，也支持手动调整分类。',
+            '【元信息管理】\n当前页面可维护文件名称与分类，便于后台检索和运营整理。',
+            '【访问能力】\n如果文件记录带有 URL，可直接打开访问；没有 URL 时仍可复制路径、哈希和导出记录。'
+        ],
+        paged: true,
+        currentIndex: 0
+    };
+};
+
+watch(() => appStore.currentAppId, () => {
+    checkModuleStatus();
+    loadFiles();
+});
+
+onMounted(() => {
+    checkModuleStatus();
+    loadFiles();
+});
+</script>
+
+<template>
+    <ModuleDisabledState
+        v-if="moduleLoading || moduleDisabled"
+        :loading="moduleLoading"
+        :disabled="moduleDisabled"
+        title="云功能已禁用"
+        description="当前应用的云功能未启用。如需使用云文件功能，请前往应用配置中开启「云功能」选项。"
+        @configure="goToAppConfig"
+    />
+
+    <div v-else class="flex-1 overflow-y-auto p-4 space-y-4 animate-in fade-in duration-300">
+        <Teleport to="#page-header-actions" defer>
+            <div class="flex items-center gap-2">
+                <Button size="sm" variant="outline" class="h-8 text-xs" @click="refreshAll" :disabled="!appStore.currentAppId || syncing">
+                    <RefreshCw :class="cn('w-3.5 h-3.5 mr-1.5', syncing && 'animate-spin')" /> 同步
+                </Button>
+                <Button size="sm" variant="outline" class="h-8 text-xs" @click="refreshFiles" :disabled="!appStore.currentAppId || isRefreshing || syncing">
+                    <RefreshCw :class="cn('w-3.5 h-3.5 mr-1.5', isRefreshing && 'animate-spin')" /> 刷新
+                </Button>
+                <Lightbulb @click="showHelp" class="w-4 h-4 text-amber-400/60 hover:text-amber-400 cursor-pointer transition-colors" />
+            </div>
+        </Teleport>
+
+
+        <ListSearchToolbar
+            v-model="searchQuery"
+            search-id="storage-search"
+            search-label="搜索文件"
+            search-placeholder="搜索文件名、路径或哈希..."
+            :disabled="!appStore.currentAppId"
+        >
+            <template #filters>
+                <button v-for="option in categoryOptions"
+                    :key="option.value"
+                    @click="categoryFilter = option.value"
+                    :class="cn('px-3 py-1 text-xs font-medium rounded transition-colors', categoryFilter === option.value ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')">
+                    {{ option.label }}
+                </button>
+            </template>
+        </ListSearchToolbar>
+
+        <ListLoadingState v-if="loading" />
+
+        <ListEmptyState v-else-if="!appStore.currentAppId" :icon="Database" message="暂无云文件，请先创建应用" compact />
+
+        <ListErrorState
+            v-else-if="loadError && filteredFiles.length === 0"
+            title="云文件暂时不可用"
+            :message="loadError"
+            @retry="loadFiles"
+        />
+
+        <div v-else-if="filteredFiles.length > 0" class="space-y-4">
+            <StaleDataAlert
+                v-if="loadError"
+                title="当前显示的是上次成功加载的云文件"
+                :message="loadError"
+                @retry="refreshFiles"
+            />
+
+            <Card class="shadow-none border-muted">
+            <CardContent class="p-0">
+                <table class="w-full">
+                    <thead class="bg-muted/30">
+                        <tr class="text-xs text-muted-foreground">
+                            <th class="text-left p-3 font-medium">文件</th>
+                            <th class="text-center p-3 font-medium">分类</th>
+                            <th class="text-center p-3 font-medium">大小</th>
+                            <th class="text-center p-3 font-medium">类型</th>
+                            <th class="text-left p-3 font-medium">路径</th>
+                            <th class="text-center p-3 font-medium">更新时间</th>
+                            <th class="text-right p-3 font-medium">操作</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y">
+                        <tr v-for="file in filteredFiles" :key="file.id" class="hover:bg-muted/30 transition-colors">
+                            <td class="p-3 min-w-[220px]">
+                                <div class="flex items-center space-x-3">
+                                    <div :class="cn('w-9 h-9 rounded-lg flex items-center justify-center', getCategoryMeta(file.category).bg)">
+                                        <component :is="getCategoryMeta(file.category).icon" :class="cn('w-4 h-4', getCategoryMeta(file.category).color)" />
+                                    </div>
+                                    <div class="min-w-0">
+                                        <p class="font-medium text-sm truncate">{{ file.name }}</p>
+                                        <div class="flex items-center gap-2 mt-0.5">
+                                            <Badge v-if="file.is_public" class="text-[10px] h-4 bg-emerald-500/10 text-emerald-600">公开</Badge>
+                                            <span class="text-[10px] text-muted-foreground">下载 {{ file.download_count }}</span>
+                                        </div>
+                                    </div>
+                                </div>
+                            </td>
+                            <td class="p-3 text-center">
+                                <Badge :class="cn('text-[10px] h-5', getCategoryMeta(file.category).bg, getCategoryMeta(file.category).color)">
+                                    {{ getCategoryMeta(file.category).label }}
+                                </Badge>
+                            </td>
+                            <td class="p-3 text-center text-sm">{{ formatSize(file.size) }}</td>
+                            <td class="p-3 text-center text-xs text-muted-foreground">{{ file.type }}</td>
+                            <td class="p-3 max-w-[320px]">
+                                <p class="text-xs font-mono truncate">{{ file.path }}</p>
+                            </td>
+                            <td class="p-3 text-center text-xs text-muted-foreground">{{ formatDateTime(file.updated_at || file.created_at) }}</td>
+                            <td class="p-3 text-right">
+                                <DropdownMenu>
+                                    <DropdownMenuTrigger as-child>
+                                <Button variant="ghost" size="icon" tooltip="更多操作" class="h-8 w-8">
+                                            <MoreHorizontal class="w-4 h-4" />
+                                        </Button>
+                                    </DropdownMenuTrigger>
+                                    <DropdownMenuContent align="end">
+                                        <DropdownMenuItem @click="viewDetail(file)">
+                                            <Eye class="w-4 h-4 mr-2" /> 查看详情
+                                        </DropdownMenuItem>
+                                        <DropdownMenuItem @click="openEditDialog(file)">
+                                            <Pencil class="w-4 h-4 mr-2" /> 编辑信息
+                                        </DropdownMenuItem>
+                                        <DropdownMenuItem @click="copyText(file.path, '已复制文件路径')">
+                                            <Copy class="w-4 h-4 mr-2" /> 复制路径
+                                        </DropdownMenuItem>
+                                        <DropdownMenuItem v-if="file.hash" @click="copyText(file.hash, '已复制文件哈希')">
+                                            <FileJson class="w-4 h-4 mr-2" /> 复制哈希
+                                        </DropdownMenuItem>
+                                        <DropdownMenuItem v-if="file.url" @click="openFileUrl(file)">
+                                            <ExternalLink class="w-4 h-4 mr-2" /> 打开链接
+                                        </DropdownMenuItem>
+                                        <DropdownMenuItem @click="exportMetadata(file)">
+                                            <Archive class="w-4 h-4 mr-2" /> 导出记录
+                                        </DropdownMenuItem>
+                                        <DropdownMenuItem @click="deleteFile(file)" class="text-destructive">
+                                            <Trash2 class="w-4 h-4 mr-2" /> 删除
+                                        </DropdownMenuItem>
+                                    </DropdownMenuContent>
+                                </DropdownMenu>
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </CardContent>
+        </Card>
+        </div>
+
+        <ListEmptyState v-else :icon="Database" message="暂无云文件记录" compact>
+            <Button size="sm" variant="outline" class="h-8 text-xs" @click="refreshAll" :disabled="syncing">
+                <RefreshCw :class="cn('w-3.5 h-3.5 mr-1.5', syncing && 'animate-spin')" /> 同步
+            </Button>
+        </ListEmptyState>
+    </div>
+
+    <Dialog :open="detailDialogOpen" @update:open="v => detailDialogOpen = v">
+        <DialogContent class="max-w-2xl" v-if="viewingFile">
+            <DialogHeader>
+                <DialogTitle class="flex items-center">
+                    <component :is="getCategoryMeta(viewingFile.category).icon" class="w-5 h-5 mr-2 text-primary" />
+                    {{ viewingFile.name }}
+                </DialogTitle>
+                <DialogDescription>查看云文件索引和元信息</DialogDescription>
+            </DialogHeader>
+            <div class="space-y-4">
+                <div class="grid grid-cols-2 gap-3 text-sm">
+                    <div class="rounded-lg border border-border/50 bg-background/70 p-3">
+                        <p class="text-xs text-muted-foreground mb-1">分类</p>
+                        <p class="font-medium">{{ getCategoryMeta(viewingFile.category).label }}</p>
+                    </div>
+                    <div class="rounded-lg border border-border/50 bg-background/70 p-3">
+                        <p class="text-xs text-muted-foreground mb-1">大小</p>
+                        <p class="font-medium">{{ formatSize(viewingFile.size) }}</p>
+                    </div>
+                    <div class="rounded-lg border border-border/50 bg-background/70 p-3">
+                        <p class="text-xs text-muted-foreground mb-1">类型</p>
+                        <p class="font-medium break-all">{{ viewingFile.type }}</p>
+                    </div>
+                    <div class="rounded-lg border border-border/50 bg-background/70 p-3">
+                        <p class="text-xs text-muted-foreground mb-1">公开状态</p>
+                        <p class="font-medium">{{ viewingFile.is_public ? '公开' : '非公开' }}</p>
+                    </div>
+                </div>
+
+                <div class="space-y-2">
+                    <div class="flex items-center justify-between">
+                        <Label class="text-xs font-bold opacity-70 uppercase">存储路径</Label>
+                        <Button variant="ghost" size="sm" class="h-7 text-xs" @click="copyText(viewingFile.path, '已复制文件路径')">
+                            <Copy class="w-3.5 h-3.5 mr-1.5" /> 复制
+                        </Button>
+                    </div>
+                    <div class="rounded-lg border border-border/50 bg-background/70 px-3 py-2 text-xs font-mono break-all">{{ viewingFile.path }}</div>
+                </div>
+
+                <div v-if="viewingFile.hash" class="space-y-2">
+                    <div class="flex items-center justify-between">
+                        <Label class="text-xs font-bold opacity-70 uppercase">文件哈希</Label>
+                        <Button variant="ghost" size="sm" class="h-7 text-xs" @click="copyText(viewingFile.hash, '已复制文件哈希')">
+                            <Copy class="w-3.5 h-3.5 mr-1.5" /> 复制
+                        </Button>
+                    </div>
+                    <div class="rounded-lg border border-border/50 bg-background/70 px-3 py-2 text-xs font-mono break-all">{{ viewingFile.hash }}</div>
+                </div>
+
+                <div v-if="viewingFile.url" class="space-y-2">
+                    <div class="flex items-center justify-between">
+                        <Label class="text-xs font-bold opacity-70 uppercase">访问链接</Label>
+                        <Button variant="ghost" size="sm" class="h-7 text-xs" @click="openFileUrl(viewingFile)">
+                            <ExternalLink class="w-3.5 h-3.5 mr-1.5" /> 打开
+                        </Button>
+                    </div>
+                    <div class="rounded-lg border border-border/50 bg-background/70 px-3 py-2 text-xs font-mono break-all">{{ viewingFile.url }}</div>
+                </div>
+
+                <div class="text-xs text-muted-foreground space-y-1">
+                    <p>创建时间: {{ formatDateTime(viewingFile.created_at) }}</p>
+                    <p>更新时间: {{ formatDateTime(viewingFile.updated_at || viewingFile.created_at) }}</p>
+                </div>
+            </div>
+            <DialogFooter>
+                <Button variant="outline" @click="exportMetadata(viewingFile)">
+                    <Archive class="w-4 h-4 mr-1.5" /> 导出记录
+                </Button>
+                <Button variant="outline" @click="detailDialogOpen = false">关闭</Button>
+            </DialogFooter>
+        </DialogContent>
+    </Dialog>
+
+    <Dialog :open="editDialogOpen" @update:open="v => editDialogOpen = v">
+        <DialogContent class="max-w-[620px]" v-if="viewingFile">
+            <DialogHeader>
+                <DialogTitle class="flex items-center">
+                    <Pencil class="w-5 h-5 mr-2 text-primary" />
+                    编辑文件信息
+                </DialogTitle>
+                <DialogDescription>调整文件名称和分类，不会修改实际文件内容。</DialogDescription>
+            </DialogHeader>
+            <div class="max-h-[72vh] space-y-3 overflow-y-auto pr-1">
+                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
+                    <div class="grid gap-2 sm:grid-cols-[minmax(0,1fr)_180px]">
+                        <div class="space-y-1.5">
+                            <Label class="block text-xs font-bold opacity-70 uppercase">文件名称</Label>
+                            <Input v-model="editingFile.name" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" placeholder="输入文件名称" />
+                        </div>
+                        <div class="space-y-1.5">
+                            <Label class="block text-xs font-bold opacity-70 uppercase">文件分类</Label>
+                            <Select v-model="editingFile.category">
+                                <SelectTrigger :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]"><SelectValue /></SelectTrigger>
+                                <SelectContent>
+                                    <SelectItem value="image">图片</SelectItem>
+                                    <SelectItem value="document">文档</SelectItem>
+                                    <SelectItem value="video">视频</SelectItem>
+                                    <SelectItem value="audio">音频</SelectItem>
+                                    <SelectItem value="other">其他</SelectItem>
+                                </SelectContent>
+                            </Select>
+                        </div>
+                    </div>
+                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary">
+                        文件信息
+                    </span>
+                </div>
+            </div>
+            <DialogFooter>
+                <Button variant="outline" @click="editDialogOpen = false">取消</Button>
+                <Button @click="saveFile">保存</Button>
+            </DialogFooter>
+        </DialogContent>
+    </Dialog>
+
+    <Dialog :open="infoDialog.open" @update:open="v => infoDialog.open = v">
+        <DialogContent class="max-w-[620px]">
+            <DialogHeader>
+                <DialogTitle class="flex items-center">
+                    <HelpCircle class="w-5 h-5 mr-2 text-primary" />
+                    {{ infoDialog.title }}
+                    <span v-if="infoDialog.paged" class="ml-2 text-xs text-muted-foreground font-normal">
+                        ({{ infoDialog.currentIndex + 1 }}/{{ infoDialog.content.length }})
+                    </span>
+                </DialogTitle>
+                <DialogDescription class="sr-only">查看云文件功能说明</DialogDescription>
+            </DialogHeader>
+            <div class="space-y-4 text-sm text-muted-foreground">
+                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
+                    <p class="min-h-[80px] whitespace-pre-line leading-relaxed">
+                        {{ infoDialog.content[infoDialog.currentIndex] }}
+                    </p>
+                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary">
+                        功能说明
+                    </span>
+                </div>
+                <div v-if="infoDialog.paged && infoDialog.content.length > 1" class="flex items-center justify-between border-t pt-4">
+                    <Button v-if="infoDialog.currentIndex > 0" variant="ghost" size="sm" @click="infoDialog.currentIndex--" class="h-8 text-xs">
+                        <ChevronLeft class="w-4 h-4 mr-1" /> 上一条
+                    </Button>
+                    <div v-else></div>
+                    <Button v-if="infoDialog.currentIndex < infoDialog.content.length - 1" variant="ghost" size="sm" @click="infoDialog.currentIndex++" class="h-8 text-xs">
+                        下一条 <ChevronRight class="w-4 h-4 ml-1" />
+                    </Button>
+                </div>
+            </div>
+        </DialogContent>
+    </Dialog>
+</template>

@@ -1,0 +1,53 @@
+name: 安全问题
+description: 安全风险、敏感信息泄露、权限绕过等问题
+title: "[Security] "
+labels: ["type/security"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        如果你发现的是可被利用的漏洞，请不要在公开 issue 中贴利用细节、真实密钥、数据库内容或可攻击的公网地址。请只描述影响范围和联系方式，维护者会进一步沟通。
+
+  - type: checkboxes
+    id: prechecks
+    attributes:
+      label: 提交前确认
+      options:
+        - label: 我没有公开贴出真实密钥、Token、Cookie、密码、数据库连接串或用户隐私数据
+          required: true
+        - label: 我没有公开贴出可直接复制执行的攻击细节
+          required: true
+
+  - type: dropdown
+    id: category
+    attributes:
+      label: 风险类型
+      options:
+        - 敏感信息泄露
+        - 权限绕过
+        - 认证 / 会话问题
+        - 配置安全
+        - 依赖漏洞
+        - 其他 / 不确定
+    validations:
+      required: true
+
+  - type: textarea
+    id: impact
+    attributes:
+      label: 影响范围
+      placeholder: |
+        描述可能影响哪些功能、数据或部署方式。不要贴出可直接利用的细节。
+    validations:
+      required: true
+
+  - type: textarea
+    id: contact
+    attributes:
+      label: 联系方式
+      description: 如果需要私下沟通，请留下可联系你的方式。
+
+  - type: textarea
+    id: notes
+    attributes:
+      label: 其他说明

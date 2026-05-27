@@ -1,0 +1,270 @@
+import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router';
+import type { Component } from 'vue';
+
+import { menuItems } from '@/config/menu';
+import { agentMenuItems } from '@/config/agent-menu';
+import { useUserStore } from '@/stores/user';
+import { useAppStore } from '@/stores/app';
+import { publicApi } from '@/lib/axios';
+
+async function canEnterShop(appId: string | null): Promise<boolean> {
+  if (!appId) {
+    return false;
+  }
+
+  try {
+    await publicApi.get('/api/shop/precheck', { params: { app_id: appId } });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function resolveDocumentTitle(path: string): string {
+  if (path.startsWith('/shop')) {
+    return 'HexLM - 在线商城';
+  }
+
+  if (path.startsWith('/agent-portal')) {
+    return 'HexLM - 代理后台';
+  }
+
+  return 'HexLM - 管理后台';
+}
+
+// 简单的占位组件
+const PlaceholderComponent = {
+  template: `
+    <div class="bg-white p-8 rounded-xl border border-gray-200 shadow-sm dark:bg-card dark:border-border">
+      <h3 class="text-lg font-medium text-foreground mb-4">页面内容区</h3>
+      <p class="text-muted-foreground">正在构建: {{ $route.path }}</p>
+      <div class="mt-8 p-4 bg-secondary/20 rounded-lg border border-dashed border-border">
+        <p class="text-sm text-center text-muted-foreground">此处将加载具体业务组件</p>
+      </div>
+    </div>
+  `
+};
+
+const EmptyRouteView = {
+  template: '<div />'
+};
+
+// 懒加载组件类型
+type LazyComponent = () => Promise<Component>;
+
+// 路由组件映射 - 后台（懒加载）
+const componentMap: Record<string, LazyComponent> = {
+  '/dashboard/overview': () => import('@/views/dashboard/DashboardOverview.vue'),
+  '/license/users': () => import('@/views/license/UserList.vue'),
+  '/license/cards': () => import('@/views/license/CardList.vue'),
+  '/license/compensations': () => import('@/views/audit/CompensationRecord.vue'),
+  '/license/monitor': () => import('@/views/license/SessionMonitor.vue'),
+  '/market/products': () => import('@/views/market/ProductList.vue'),
+  '/market/orders': () => import('@/views/market/OrderList.vue'),
+  '/market/payment': () => import('@/views/market/PaymentChannel.vue'),
+  '/market/promotions': () => import('@/views/market/PromotionList.vue'),
+  '/cloud/config': () => import('@/views/cloud/CloudConfig.vue'),
+  '/cloud/functions': () => import('@/views/cloud/CloudFunctions.vue'),
+  '/cloud/push': () => import('@/views/cloud/CloudPush.vue'),
+  '/cloud/storage': () => import('@/views/cloud/CloudStorage.vue'),
+  '/agent/list': () => import('@/views/agent/AgentList.vue'),
+  '/agent/supply': () => import('@/views/agent/AgentSupply.vue'),
+  '/agent/audit': () => import('@/views/agent/AgentAudit.vue'),
+  '/agent/ledger': () => import('@/views/agent/AgentLedger.vue'),
+  '/audit/sales': () => import('@/views/audit/SalesFlow.vue'),
+  '/audit/activations': () => import('@/views/audit/ActivationLog.vue'),
+  '/audit/script-errors': () => import('@/views/audit/ScriptErrorLog.vue'),
+  '/audit/logs': () => import('@/views/audit/OperationLog.vue'),
+  '/docs/guide': () => import('@/views/docs/DocsGuide.vue'),
+  '/docs/api': () => import('@/views/docs/DocsApi.vue'),
+  '/docs/sdk': () => import('@/views/docs/DocsSdk.vue'),
+  '/docs/tools': () => import('@/views/docs/DocsTools.vue'),
+  '/system/status': () => import('@/views/system/SystemStatus.vue'),
+  '/system/notify': () => import('@/views/system/SystemNotify.vue'),
+  '/system/changelog': () => import('@/views/system/SystemChangelog.vue'),
+  '/system/about': () => import('@/views/system/SystemAbout.vue'),
+};
+
+// 路由组件映射 - 代理商（复用后台组件）
+const agentComponentMap: Record<string, LazyComponent> = {
+  '/agent-portal/dashboard': () => import('@/views/dashboard/DashboardOverview.vue'),
+  '/agent-portal/users': () => import('@/views/license/UserList.vue'),
+  '/agent-portal/cards': () => import('@/views/license/CardList.vue'),
+  '/agent-portal/products': () => import('@/views/market/ProductList.vue'),
+  '/agent-portal/supply': () => import('@/views/market/OrderList.vue'),
+  '/agent-portal/sales': () => import('@/views/audit/SalesFlow.vue'),
+  '/agent-portal/balance': () => import('@/views/audit/BalanceDetail.vue'),
+  '/agent-portal/status': () => import('@/views/system/SystemStatus.vue'),
+};
+
+const rootRoute: RouteRecordRaw = {
+  path: '/',
+  component: () => import('@/layout/MainLayout.vue'),
+  redirect: '/dashboard/overview',
+  children: [
+    { path: '/profile', component: EmptyRouteView, meta: { title: '个人资料' } }
+  ]
+};
+
+const agentRootRoute: RouteRecordRaw = {
+  path: '/agent-portal',
+  component: () => import('@/layout/AgentLayout.vue'),
+  redirect: '/agent-portal/dashboard',
+  children: [
+    { path: 'profile', component: EmptyRouteView, meta: { title: '个人资料' } },
+  ]
+};
+
+// 动态生成路由 - 后台
+menuItems.forEach(item => {
+  if (item.children) {
+    item.children.forEach(sub => {
+      const lazyLoader = componentMap[sub.path];
+      rootRoute.children?.push({
+        path: sub.path,
+        component: lazyLoader ? lazyLoader : PlaceholderComponent,
+        meta: { title: sub.title }
+      });
+    });
+  }
+});
+
+// 动态生成路由 - 代理商
+agentMenuItems.forEach(item => {
+  if (item.children) {
+    item.children.forEach(sub => {
+      const lazyLoader = agentComponentMap[sub.path];
+      const relativePath = sub.path.replace('/agent-portal/', '');
+      agentRootRoute.children?.push({
+        path: relativePath,
+        component: lazyLoader ? lazyLoader : PlaceholderComponent,
+        meta: { title: sub.title, isAgent: true }
+      });
+    });
+  }
+});
+
+// 独立路由（不在菜单中显示但需要访问）
+rootRoute.children?.push({
+  path: '/apps/info',
+  component: () => import('@/views/apps/AppInfo.vue'),
+  meta: {
+    title: '应用配置',
+    parent: { title: '数据概况', path: '/dashboard/overview' }
+  }
+});
+
+rootRoute.children?.push({
+  path: '/apps/announcement',
+  component: () => import('@/views/apps/AppAnnouncement.vue'),
+  meta: {
+    title: '公告管理',
+    parent: { title: '数据概况', path: '/dashboard/overview' }
+  }
+});
+
+rootRoute.children?.push({
+  path: '/market/payment/add',
+  component: () => import('@/views/market/PaymentChannelAdd.vue'),
+  meta: {
+    title: '添加渠道',
+    parent: { title: '支付渠道', path: '/market/payment' }
+  }
+});
+
+rootRoute.children?.push({
+  path: '/market/payment/edit/:id',
+  component: () => import('@/views/market/PaymentChannelEdit.vue'),
+  meta: {
+    title: '渠道配置',
+    parent: { title: '支付渠道', path: '/market/payment' }
+  }
+});
+
+rootRoute.children?.push({
+  path: '/docs/sdk/:id',
+  component: () => import('@/views/docs/DocsSdk.vue'),
+  meta: {
+    title: 'SDK 下载',
+    parent: { title: '开发文档', path: '/docs/sdk' }
+  }
+});
+
+const routes: RouteRecordRaw[] = [
+  { path: '/', component: () => import('@/views/Welcome.vue'), meta: { public: true } },
+  { path: '/login', component: () => import('@/views/Login.vue'), meta: { public: true } },
+  { path: '/install', component: () => import('@/views/Install.vue'), meta: { public: true } },
+  { path: '/404', component: () => import('@/views/NotFound.vue'), meta: { public: true } },
+  {
+    path: '/shop',
+    component: () => import('@/views/Shop.vue'),
+    meta: { public: true },
+    beforeEnter: async (to) => {
+      const appId = typeof to.query.app_id === 'string' ? to.query.app_id : null;
+      if (await canEnterShop(appId)) {
+        return true;
+      }
+      return '/404';
+    },
+  },
+  { path: '/shop/result', component: () => import('@/views/ShopResult.vue'), meta: { public: true } },
+  rootRoute,
+  agentRootRoute,
+  { path: '/:pathMatch(.*)*', redirect: '/404', meta: { public: true } },
+];
+
+const router = createRouter({
+  history: createWebHistory(),
+  routes
+});
+
+// 路由守卫 - 使用 appStore 管理安装状态
+router.beforeEach(async (to, _from, next) => {
+  const userStore = useUserStore();
+  const appStore = useAppStore();
+
+  // 从 store 获取安装状态（store 内部有缓存）
+  const installed = await appStore.checkInstalled();
+  const isPublic = to.meta.public;
+  const role = userStore.user?.role;
+  const isAgentRoute = to.path.startsWith('/agent-portal');
+  const isAdminRoute = !isPublic && !isAgentRoute && to.path !== '/install' && to.path !== '/';
+
+  if (!installed && to.path !== '/install') {
+    next('/install');
+    return;
+  }
+
+  if (installed && to.path === '/install') {
+    next(userStore.token ? (role === 'agent' ? '/agent-portal/dashboard' : '/dashboard/overview') : '/');
+    return;
+  }
+
+  if (!isPublic && !userStore.token) {
+    next('/');
+    return;
+  }
+
+  if ((to.path === '/login' || to.path === '/') && userStore.token) {
+    next(role === 'agent' ? '/agent-portal/dashboard' : '/dashboard/overview');
+    return;
+  }
+
+  if (userStore.token && role === 'agent' && isAdminRoute) {
+    next('/agent-portal/dashboard');
+    return;
+  }
+
+  if (userStore.token && role !== 'agent' && isAgentRoute) {
+    next('/dashboard/overview');
+    return;
+  }
+
+  next();
+});
+
+router.afterEach((to) => {
+  document.title = resolveDocumentTitle(to.path);
+});
+
+export default router;

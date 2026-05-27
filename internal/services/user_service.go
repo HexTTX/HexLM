@@ -1,0 +1,369 @@
+package services
+
+import (
+	"time"
+
+	"hexmlm/database/models"
+	"hexmlm/internal/kit"
+
+	"go.uber.org/zap"
+	"gorm.io/gorm"
+)
+
+// UserService 用户服务
+type UserService struct {
+	db *gorm.DB
+}
+
+// NewUserService 创建用户服务实例。允许注入 DB，便于测试；无参时兼容使用全局默认 DB。
+func NewUserService(db ...*gorm.DB) *UserService {
+	return &UserService{db: selectServiceDB(db...)}
+}
+
+// CheckUserStatus 检查并更新所有授权用户状态
+// 这个函数应该被定时任务调用
+func (s *UserService) CheckUserStatus() int {
+	now := time.Now()
+	totalUpdated := 0
+
+	// 1. 检查并更新余额耗尽的活跃用户
+	totalUpdated += s.checkExhaustedUsers()
+
+	// 2. 检查并解锁锁定时间已到的用户
+	totalUpdated += s.unlockExpiredFrozenUsers(now)
+
+	// 3. 清理过期的验证码
+	totalUpdated += s.clearExpiredVerifyCodes(now)
+
+	// 4. 清理过期的重置锁定
+	totalUpdated += s.clearExpiredResetLocks(now)
+
+	// 5. 重置每日换绑次数
+	totalUpdated += s.resetDailyUnbindCount(now)
+
+	// 6. 统计各状态用户数量
+	s.logUserStatusCounts(totalUpdated)
+
+	return totalUpdated
+}
+
+// checkExhaustedUsers 检查并更新余额耗尽的活跃用户
+func (s *UserService) checkExhaustedUsers() int {
+	var exhaustedUsers []models.LicenseUser
+	result := s.db.Model(&models.LicenseUser{}).
+		Joins("JOIN apps ON apps.app_id = license_users.app_id").
+		Where("license_users.status = ? AND ((apps.billing_mode = ? AND license_users.balance_points <= 0) OR (apps.billing_mode <> ? AND license_users.balance_time <= 0))",
+			models.UserStatusActive, "points", "points").
+		Find(&exhaustedUsers)
+
+	if result.Error != nil {
+		kit.Logger.Error("检查余额耗尽用户失败", zap.Error(result.Error))
+		return 0
+	}
+
+	if len(exhaustedUsers) == 0 {
+		return 0
+	}
+
+	userIDs := make([]string, len(exhaustedUsers))
+	for i, user := range exhaustedUsers {
+		userIDs[i] = user.UserID
+	}
+
+	updateResult := s.db.Model(&models.LicenseUser{}).
+		Where("user_id IN ?", userIDs).
+		Update("status", models.UserStatusExpired)
+
+	if updateResult.Error != nil {
+		kit.Logger.Error("更新余额耗尽用户状态失败",
+			zap.Int("count", len(exhaustedUsers)),
+			zap.Error(updateResult.Error))
+		return 0
+	}
+
+	kit.Logger.Info("已更新余额耗尽用户状态",
+		zap.Int("count", len(exhaustedUsers)),
+		zap.Int64("affected_rows", updateResult.RowsAffected))
+	return int(updateResult.RowsAffected)
+}
+
+// unlockExpiredFrozenUsers 解锁锁定时间已到的用户
+func (s *UserService) unlockExpiredFrozenUsers(now time.Time) int {
+	var lockedUsers []models.LicenseUser
+	result := s.db.Where("status = ? AND locked_until IS NOT NULL AND locked_until < ?",
+		models.UserStatusFrozen, now).
+		Find(&lockedUsers)
+
+	if result.Error != nil {
+		kit.Logger.Error("检查锁定用户失败", zap.Error(result.Error))
+		return 0
+	}
+
+	count := 0
+	for _, user := range lockedUsers {
+		// 根据应用计费模式和余额决定恢复的状态
+		newStatus := s.effectiveUserStatus(user)
+
+		updateResult := s.db.Model(&user).
+			Updates(map[string]interface{}{
+				"status":           newStatus,
+				"locked_until":     nil,
+				"login_fail_count": 0,
+			})
+
+		if updateResult.Error != nil {
+			kit.Logger.Error("解锁用户失败",
+				zap.String("user_id", user.UserID),
+				zap.Error(updateResult.Error))
+		} else {
+			kit.Logger.Info("已解锁用户",
+				zap.String("user_id", user.UserID),
+				zap.String("username", user.Username),
+				zap.String("new_status", newStatus))
+			count++
+		}
+	}
+	return count
+}
+
+// clearExpiredVerifyCodes 清理过期的验证码
+func (s *UserService) clearExpiredVerifyCodes(now time.Time) int {
+	var expiredVerifyUsers []models.LicenseUser
+	result := s.db.Where("pending_verify_expires IS NOT NULL AND pending_verify_expires < ?", now).
+		Find(&expiredVerifyUsers)
+
+	if result.Error != nil {
+		kit.Logger.Error("检查过期验证码失败", zap.Error(result.Error))
+		return 0
+	}
+
+	if len(expiredVerifyUsers) == 0 {
+		return 0
+	}
+
+	userIDs := make([]string, len(expiredVerifyUsers))
+	for i, user := range expiredVerifyUsers {
+		userIDs[i] = user.UserID
+	}
+
+	updateResult := s.db.Model(&models.LicenseUser{}).
+		Where("user_id IN ?", userIDs).
+		Updates(map[string]interface{}{
+			"pending_verify_code":    nil,
+			"pending_verify_expires": nil,
+			"reset_fail_count":       0,
+		})
+
+	if updateResult.Error != nil {
+		kit.Logger.Error("清理过期验证码失败",
+			zap.Int("count", len(expiredVerifyUsers)),
+			zap.Error(updateResult.Error))
+		return 0
+	}
+
+	kit.Logger.Info("已清理过期验证码",
+		zap.Int("count", len(expiredVerifyUsers)),
+		zap.Int64("affected_rows", updateResult.RowsAffected))
+	return int(updateResult.RowsAffected)
+}
+
+// clearExpiredResetLocks 清理过期的重置锁定
+func (s *UserService) clearExpiredResetLocks(now time.Time) int {
+	var expiredResetLockUsers []models.LicenseUser
+	result := s.db.Where("reset_locked_until IS NOT NULL AND reset_locked_until < ?", now).
+		Find(&expiredResetLockUsers)
+
+	if result.Error != nil {
+		kit.Logger.Error("检查过期重置锁定失败", zap.Error(result.Error))
+		return 0
+	}
+
+	if len(expiredResetLockUsers) == 0 {
+		return 0
+	}
+
+	userIDs := make([]string, len(expiredResetLockUsers))
+	for i, user := range expiredResetLockUsers {
+		userIDs[i] = user.UserID
+	}
+
+	updateResult := s.db.Model(&models.LicenseUser{}).
+		Where("user_id IN ?", userIDs).
+		Updates(map[string]interface{}{
+			"reset_locked_until": nil,
+			"reset_fail_count":   0,
+		})
+
+	if updateResult.Error != nil {
+		kit.Logger.Error("清理过期重置锁定失败",
+			zap.Int("count", len(expiredResetLockUsers)),
+			zap.Error(updateResult.Error))
+		return 0
+	}
+
+	kit.Logger.Info("已清理过期重置锁定",
+		zap.Int("count", len(expiredResetLockUsers)),
+		zap.Int64("affected_rows", updateResult.RowsAffected))
+	return int(updateResult.RowsAffected)
+}
+
+// resetDailyUnbindCount 重置每日换绑次数
+func (s *UserService) resetDailyUnbindCount(now time.Time) int {
+	todayStart := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+	var resetUnbindUsers []models.LicenseUser
+	result := s.db.Where("last_unbind_at IS NOT NULL AND last_unbind_at < ?", todayStart).
+		Find(&resetUnbindUsers)
+
+	if result.Error != nil {
+		kit.Logger.Error("检查需要重置换绑次数的用户失败", zap.Error(result.Error))
+		return 0
+	}
+
+	if len(resetUnbindUsers) == 0 {
+		return 0
+	}
+
+	userIDs := make([]string, len(resetUnbindUsers))
+	for i, user := range resetUnbindUsers {
+		userIDs[i] = user.UserID
+	}
+
+	updateResult := s.db.Model(&models.LicenseUser{}).
+		Where("user_id IN ?", userIDs).
+		Update("unbind_count_today", 0)
+
+	if updateResult.Error != nil {
+		kit.Logger.Error("重置换绑次数失败",
+			zap.Int("count", len(resetUnbindUsers)),
+			zap.Error(updateResult.Error))
+		return 0
+	}
+
+	kit.Logger.Info("已重置换绑次数",
+		zap.Int("count", len(resetUnbindUsers)),
+		zap.Int64("affected_rows", updateResult.RowsAffected))
+	return int(updateResult.RowsAffected)
+}
+
+// logUserStatusCounts 统计各状态用户数量
+func (s *UserService) logUserStatusCounts(totalUpdated int) {
+	// 使用 GROUP BY 一次查询所有状态统计
+	type StatusCount struct {
+		Status string
+		Count  int64
+	}
+	var statusCounts []StatusCount
+	s.db.Model(&models.LicenseUser{}).
+		Select("status, COUNT(*) as count").
+		Group("status").
+		Scan(&statusCounts)
+
+	// 构建 Map
+	counts := make(map[string]int64)
+	for _, sc := range statusCounts {
+		counts[sc.Status] = sc.Count
+	}
+
+	kit.Logger.Info("授权用户状态检查完成",
+		zap.Int("total_updated", totalUpdated),
+		zap.Int64("active", counts[models.UserStatusActive]),
+		zap.Int64("expired", counts[models.UserStatusExpired]),
+		zap.Int64("banned", counts[models.UserStatusBanned]),
+		zap.Int64("frozen", counts[models.UserStatusFrozen]))
+}
+
+// FreezeUser 冻结用户
+func (s *UserService) FreezeUser(userID string, duration time.Duration, reason string) error {
+	lockedUntil := time.Now().Add(duration)
+	return s.db.Model(&models.LicenseUser{}).
+		Where("user_id = ?", userID).
+		Updates(map[string]interface{}{
+			"status":       models.UserStatusFrozen,
+			"locked_until": &lockedUntil,
+		}).Error
+}
+
+// UnfreezeUser 解冻用户
+func (s *UserService) UnfreezeUser(userID string) error {
+	// 查询用户余额决定恢复状态
+	var user models.LicenseUser
+	if err := s.db.Where("user_id = ?", userID).First(&user).Error; err != nil {
+		return err
+	}
+
+	newStatus := s.effectiveUserStatus(user)
+
+	return s.db.Model(&user).
+		Updates(map[string]interface{}{
+			"status":           newStatus,
+			"locked_until":     nil,
+			"login_fail_count": 0,
+		}).Error
+}
+
+func (s *UserService) effectiveUserStatus(user models.LicenseUser) string {
+	if user.Status == models.UserStatusExpired {
+		return models.UserStatusExpired
+	}
+	if user.Status != models.UserStatusActive && user.Status != models.UserStatusFrozen {
+		return user.Status
+	}
+
+	var app models.App
+	if err := s.db.Select("billing_mode").Where("app_id = ?", user.AppID).First(&app).Error; err != nil {
+		kit.Logger.Error("加载应用计费模式失败",
+			zap.String("app_id", user.AppID),
+			zap.String("user_id", user.UserID),
+			zap.Error(err))
+		return models.UserStatusActive
+	}
+	if app.BillingMode == "points" && user.BalancePoints <= 0 {
+		return models.UserStatusExpired
+	}
+	if app.BillingMode != "points" && user.BalanceTime <= 0 {
+		return models.UserStatusExpired
+	}
+	return models.UserStatusActive
+}
+
+// GetUserByID 根据ID获取用户
+func (s *UserService) GetUserByID(userID string) (*models.LicenseUser, error) {
+	var user models.LicenseUser
+	if err := s.db.Where("user_id = ?", userID).First(&user).Error; err != nil {
+		return nil, err
+	}
+	return &user, nil
+}
+
+// GetUserByUsername 根据用户名获取用户
+func (s *UserService) GetUserByUsername(appID, username string) (*models.LicenseUser, error) {
+	var user models.LicenseUser
+	if err := s.db.Where("app_id = ? AND username = ?", appID, username).First(&user).Error; err != nil {
+		return nil, err
+	}
+	return &user, nil
+}
+
+// UpdateUserBalance 更新用户余额
+func (s *UserService) UpdateUserBalance(userID string, timeDelta, pointsDelta int) error {
+	return s.db.Model(&models.LicenseUser{}).
+		Where("user_id = ?", userID).
+		Updates(map[string]interface{}{
+			"balance_time":   gorm.Expr("balance_time + ?", timeDelta),
+			"balance_points": gorm.Expr("balance_points + ?", pointsDelta),
+		}).Error
+}
+
+// DeductUserTime 扣减用户时间
+func (s *UserService) DeductUserTime(userID string, seconds int) error {
+	return s.db.Model(&models.LicenseUser{}).
+		Where("user_id = ? AND balance_time >= ?", userID, seconds).
+		Update("balance_time", gorm.Expr("balance_time - ?", seconds)).Error
+}
+
+// DeductUserPoints 扣减用户点数
+func (s *UserService) DeductUserPoints(userID string, points int) error {
+	return s.db.Model(&models.LicenseUser{}).
+		Where("user_id = ? AND balance_points >= ?", userID, points).
+		Update("balance_points", gorm.Expr("balance_points - ?", points)).Error
+}

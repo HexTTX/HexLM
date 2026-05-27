@@ -1,0 +1,555 @@
+package api
+
+import (
+	"fmt"
+	"hexmlm/config"
+	"hexmlm/database/models"
+	"hexmlm/internal/kit"
+	"hexmlm/internal/middleware"
+	"io"
+	"net/http"
+	"regexp"
+	"strings"
+
+	"github.com/gin-gonic/gin"
+	"go.uber.org/zap"
+	"golang.org/x/crypto/bcrypt"
+)
+
+type LoginRequest struct {
+	Username string `json:"username" binding:"required"`
+	Password string `json:"password" binding:"required"`
+	Captcha  string `json:"captcha"`
+}
+
+type RefreshTokenRequest struct {
+	RefreshToken string `json:"refresh_token"`
+}
+
+type LogoutRequest struct {
+	RefreshToken string `json:"refresh_token"`
+}
+
+type UpdateProfileRequest struct {
+	Username    string `json:"username"`
+	Email       string `json:"email"`
+	OldPassword string `json:"old_password"` // 可选，只有改密码时需要
+	NewPassword string `json:"new_password"` // 可选
+}
+
+func validateProfileUsername(username string) error {
+	username = strings.TrimSpace(username)
+	if username == "" {
+		return &ValidationError{Field: "username", Message: "用户名不能为空"}
+	}
+
+	if len(username) < 3 || len(username) > 20 {
+		return &ValidationError{Field: "username", Message: "用户名长度必须在3-20位之间"}
+	}
+
+	regex := regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
+	if !regex.MatchString(username) {
+		return &ValidationError{Field: "username", Message: "用户名只能包含字母、数字、下划线和中划线"}
+	}
+
+	return nil
+}
+
+const refreshTokenCookieName = "refresh_token"
+
+func shouldUseSecureAuthCookie() bool {
+	_, _, enabled := config.GetTLSConfig()
+	return enabled
+}
+
+func setRefreshTokenCookie(c *gin.Context, refreshToken string) {
+	c.SetSameSite(http.SameSiteLaxMode)
+	c.SetCookie(
+		refreshTokenCookieName,
+		refreshToken,
+		int(config.GetJWTRefreshTokenExpire().Seconds()),
+		"/auth",
+		"",
+		shouldUseSecureAuthCookie(),
+		true,
+	)
+}
+
+func clearRefreshTokenCookie(c *gin.Context) {
+	c.SetSameSite(http.SameSiteLaxMode)
+	c.SetCookie(
+		refreshTokenCookieName,
+		"",
+		-1,
+		"/auth",
+		"",
+		shouldUseSecureAuthCookie(),
+		true,
+	)
+}
+
+func getRefreshToken(c *gin.Context, fallback string) string {
+	if cookieToken, err := c.Cookie(refreshTokenCookieName); err == nil && strings.TrimSpace(cookieToken) != "" {
+		return cookieToken
+	}
+	return strings.TrimSpace(fallback)
+}
+
+func Login(c *gin.Context) {
+	var req LoginRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		kit.Logger.Warn("登录失败：参数错误",
+			zap.String("ip", c.ClientIP()),
+			zap.Error(err))
+		c.JSON(http.StatusBadRequest, gin.H{"error": "请检查输入的参数是否正确"})
+		return
+	}
+
+	loginIP := c.ClientIP()
+	loginUsername := strings.TrimSpace(req.Username)
+
+	// 验证码检查（保留在 API 层，因为涉及 HTTP 上下文）
+	if isLoginCaptchaEnabled() {
+		lockResult := checkLoginCaptchaLock(loginUsername, loginIP)
+		if lockResult.Locked {
+			kit.Logger.Warn("登录失败：图形验证码已锁定",
+				zap.String("username", loginUsername),
+				zap.String("ip", loginIP),
+				zap.Int("retry_after", lockResult.RetryAfter))
+			c.JSON(http.StatusTooManyRequests, gin.H{"error": fmt.Sprintf("图形验证码错误次数过多，请%d秒后再试", lockResult.RetryAfter), "retry_after": lockResult.RetryAfter})
+			return
+		}
+
+		if !VerifyLoginCaptcha(c, req.Captcha) {
+			lockResult = recordLoginCaptchaFailure(loginUsername, loginIP)
+			kit.Logger.Warn("登录失败：图形验证码错误",
+				zap.String("username", loginUsername),
+				zap.String("ip", loginIP),
+				zap.Bool("locked", lockResult.Locked),
+				zap.Int("retry_after", lockResult.RetryAfter))
+			if lockResult.Locked {
+				c.JSON(http.StatusTooManyRequests, gin.H{"error": fmt.Sprintf("图形验证码错误次数过多，请%d秒后再试", lockResult.RetryAfter), "retry_after": lockResult.RetryAfter})
+				return
+			}
+			c.JSON(http.StatusBadRequest, gin.H{"error": "图形验证码错误或已过期"})
+			return
+		}
+	}
+
+	// 使用 AuthService 进行登录验证
+	authService := serviceProvider().Auth()
+	loginResult, loginErr := authService.ValidateLogin(loginUsername, req.Password)
+	if loginErr != nil {
+		c.JSON(loginErr.Code, gin.H{"error": loginErr.Message})
+		return
+	}
+
+	// 生成 Token
+	accessToken, refreshToken, err := kit.GenerateTokenPair(loginResult.UserID, loginResult.Username, loginResult.Role)
+	if err != nil {
+		kit.Logger.Error("登录失败：Token生成失败",
+			zap.String("username", req.Username),
+			zap.String("user_id", loginResult.UserID),
+			zap.String("role", loginResult.Role),
+			zap.Error(err))
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "系统繁忙，请稍后再试"})
+		return
+	}
+
+	// 更新最后登录时间
+	authService.UpdateLastLoginTime(loginResult.UserID, loginResult.IsAgent)
+
+	clearLoginCaptchaFailureState(loginUsername, loginIP)
+
+	kit.Logger.Info("用户登录成功",
+		zap.String("username", req.Username),
+		zap.String("user_id", loginResult.UserID),
+		zap.String("role", loginResult.Role),
+		zap.String("ip", c.ClientIP()))
+
+	setRefreshTokenCookie(c, refreshToken)
+
+	c.JSON(http.StatusOK, gin.H{
+		"access_token": accessToken,
+		"expires_in":   int(config.GetJWTAccessTokenExpire().Seconds()),
+		"user": gin.H{
+			"id":       loginResult.UserID,
+			"username": loginResult.Username,
+			"role":     loginResult.Role,
+		},
+	})
+}
+
+// GetProfile 获取当前登录用户信息
+func GetProfile(c *gin.Context) {
+	tokenString := c.GetHeader("Authorization")
+	if len(tokenString) > 7 && tokenString[:7] == "Bearer " {
+		tokenString = tokenString[7:]
+	}
+
+	claims, err := kit.ParseToken(tokenString)
+	if err != nil {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "登录已过期，请重新登录"})
+		return
+	}
+
+	authService := serviceProvider().Auth()
+	if claims.Role == models.UserRoleAgent {
+		agent, err := authService.GetAgentProfile(claims.UserID)
+		if err != nil {
+			c.JSON(http.StatusNotFound, gin.H{"error": "代理商不存在，请检查后重试"})
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{
+			"id":         agent.AgentID,
+			"username":   agent.Username,
+			"role":       models.UserRoleAgent,
+			"email":      agent.Email,
+			"name":       agent.Name,
+			"contact":    agent.Contact,
+			"phone":      agent.Phone,
+			"status":     agent.Status,
+			"created_at": agent.CreatedAt,
+			"updated_at": agent.UpdatedAt,
+		})
+		return
+	}
+
+	user, err := authService.GetAdminProfile(claims.UserID)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "用户不存在，请检查后重试"})
+		return
+	}
+
+	// 使用明确的 DTO 返回用户信息，防止敏感数据泄露
+	c.JSON(http.StatusOK, gin.H{
+		"id":         user.UserID,
+		"username":   user.Username,
+		"role":       user.Role,
+		"email":      user.Email,
+		"last_login": user.LastLoginAt,
+		"created_at": user.CreatedAt,
+		"updated_at": user.UpdatedAt,
+	})
+}
+
+// validateEmail 验证邮箱格式
+func validateEmail(email string) error {
+	if email == "" {
+		return nil // 邮箱是可选的
+	}
+
+	// 基本邮箱格式验证
+	regex := regexp.MustCompile(`^[^\s@]+@[^\s@]+\.[^\s@]+$`)
+	if !regex.MatchString(email) {
+		return &ValidationError{Field: "email", Message: "邮箱格式不正确"}
+	}
+
+	// 邮箱长度验证
+	if len(email) > 128 {
+		return &ValidationError{Field: "email", Message: "邮箱长度不能超过128位"}
+	}
+
+	// 检查邮箱是否包含连续的点
+	if regexp.MustCompile(`\.\.`).MatchString(email) {
+		return &ValidationError{Field: "email", Message: "邮箱格式不正确"}
+	}
+
+	// 检查邮箱是否以点开头或结尾
+	if email[0] == '.' || email[len(email)-1] == '.' {
+		return &ValidationError{Field: "email", Message: "邮箱格式不正确"}
+	}
+
+	// 提取域名
+	parts := strings.Split(email, "@")
+	if len(parts) != 2 {
+		return &ValidationError{Field: "email", Message: "邮箱格式不正确"}
+	}
+	domain := strings.ToLower(parts[1])
+
+	// 检查是否为一次性邮箱域名
+	if isDisposableEmailDomain(domain) {
+		return &ValidationError{Field: "email", Message: "不支持使用临时邮箱"}
+	}
+
+	return nil
+}
+
+// 一次性邮箱域名列表（常见临时邮箱服务）
+var disposableEmailDomains = map[string]bool{
+	"temp-mail.org":     true,
+	"10minutemail.com":  true,
+	"guerrillamail.com": true,
+	"mailinator.com":    true,
+	"trashmail.com":     true,
+	"yopmail.com":       true,
+	"sharklasers.com":   true,
+	"getairmail.com":    true,
+	"maildrop.cc":       true,
+	"throwawaymail.com": true,
+	"tempmail.net":      true,
+	"tempmail.com":      true,
+	"temp-mail.com":     true,
+	"fakeinbox.com":     true,
+	"incognitomail.com": true,
+	"mailtemp.com":      true,
+	"mytemp.email":      true,
+	"spam4.me":          true,
+	"spamavert.com":     true,
+	"temp-mail.ru":      true,
+	"tempmaildemo.com":  true,
+}
+
+// isDisposableEmailDomain 检查是否为一次性邮箱域名
+func isDisposableEmailDomain(domain string) bool {
+	return disposableEmailDomains[domain]
+}
+
+// UpdateProfile 更新个人资料
+func UpdateProfile(c *gin.Context) {
+	tokenString := c.GetHeader("Authorization")
+	if len(tokenString) > 7 && tokenString[:7] == "Bearer " {
+		tokenString = tokenString[7:]
+	}
+
+	claims, err := kit.ParseToken(tokenString)
+	if err != nil {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "登录已过期，请重新登录"})
+		return
+	}
+
+	var req UpdateProfileRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "请检查输入的参数是否正确"})
+		return
+	}
+
+	req.Username = strings.TrimSpace(req.Username)
+	req.Email = strings.TrimSpace(req.Email)
+
+	if req.Username != "" {
+		if err := validateProfileUsername(req.Username); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
+	}
+
+	if err := validateEmail(req.Email); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	authService := serviceProvider().Auth()
+	if claims.Role == models.UserRoleAgent {
+		if req.Email != "" {
+			taken, err := authService.IsAgentEmailTaken(req.Email, claims.UserID)
+			if err != nil {
+				c.JSON(http.StatusInternalServerError, gin.H{"error": "保存失败，请稍后再试"})
+				return
+			}
+			if taken {
+				c.JSON(http.StatusBadRequest, gin.H{"error": "该邮箱已被其他代理商使用"})
+				return
+			}
+		}
+
+		agent, err := authService.GetAgentProfile(claims.UserID)
+		if err != nil {
+			c.JSON(http.StatusNotFound, gin.H{"error": "代理商不存在，请检查后重试"})
+			return
+		}
+
+		if req.Username != "" {
+			agent.Username = req.Username
+		}
+		if req.Email != "" {
+			agent.Email = req.Email
+		}
+
+		if req.NewPassword != "" {
+			if req.OldPassword == "" {
+				c.JSON(http.StatusBadRequest, gin.H{"error": "修改密码需要提供旧密码以验证身份"})
+				return
+			}
+			if err := bcrypt.CompareHashAndPassword([]byte(agent.PasswordHash), []byte(req.OldPassword)); err != nil {
+				c.JSON(http.StatusBadRequest, gin.H{"error": "旧密码错误，请检查后重试"})
+				return
+			}
+			if err := validatePasswordStrength(req.NewPassword); err != nil {
+				c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+				return
+			}
+			hashedPassword, _ := bcrypt.GenerateFromPassword([]byte(req.NewPassword), bcrypt.DefaultCost)
+			agent.PasswordHash = string(hashedPassword)
+		}
+
+		if err := authService.SaveAgentProfile(agent); err != nil {
+			kit.Logger.Error("代理商更新个人资料失败",
+				zap.String("agent_id", agent.AgentID),
+				zap.Error(err))
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "保存失败，请稍后再试"})
+			return
+		}
+
+		kit.Logger.Info("代理商更新个人资料成功",
+			zap.String("agent_id", agent.AgentID),
+			zap.String("username", agent.Username),
+			zap.String("email", agent.Email),
+			zap.Bool("password_changed", req.NewPassword != ""))
+
+		c.JSON(http.StatusOK, gin.H{"message": "更新成功", "user": gin.H{
+			"id":       agent.AgentID,
+			"username": agent.Username,
+			"role":     models.UserRoleAgent,
+			"email":    agent.Email,
+		}})
+		return
+	}
+
+	if req.Email != "" {
+		taken, err := authService.IsAdminEmailTaken(req.Email, claims.UserID)
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "保存失败，请稍后再试"})
+			return
+		}
+		if taken {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "该邮箱已被其他用户使用"})
+			return
+		}
+	}
+
+	user, err := authService.GetAdminProfile(claims.UserID)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "用户不存在，请检查后重试"})
+		return
+	}
+
+	if req.Username != "" {
+		user.Username = req.Username
+	}
+	if req.Email != "" {
+		user.Email = req.Email
+	}
+
+	if req.NewPassword != "" {
+		if req.OldPassword == "" {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "修改密码需要提供旧密码以验证身份"})
+			return
+		}
+		if err := bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(req.OldPassword)); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "旧密码错误，请检查后重试"})
+			return
+		}
+		if err := validatePasswordStrength(req.NewPassword); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
+		hashedPassword, _ := bcrypt.GenerateFromPassword([]byte(req.NewPassword), bcrypt.DefaultCost)
+		user.PasswordHash = string(hashedPassword)
+	}
+
+	if err := authService.SaveAdminProfile(user); err != nil {
+		kit.Logger.Error("更新个人资料失败",
+			zap.String("user_id", user.UserID),
+			zap.Error(err))
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "保存失败，请稍后再试"})
+		return
+	}
+
+	kit.Logger.Info("用户更新个人资料成功",
+		zap.String("user_id", user.UserID),
+		zap.String("username", user.Username),
+		zap.String("email", user.Email),
+		zap.Bool("password_changed", req.NewPassword != ""))
+
+	c.JSON(http.StatusOK, gin.H{"message": "更新成功", "user": user})
+}
+
+// RefreshToken 刷新 Token（实现 Refresh Token 轮换机制）
+func RefreshToken(c *gin.Context) {
+	var req RefreshTokenRequest
+	if err := c.ShouldBindJSON(&req); err != nil && err != io.EOF {
+		kit.Logger.Warn("刷新Token失败：参数错误",
+			zap.String("ip", c.ClientIP()),
+			zap.Error(err))
+		c.JSON(http.StatusBadRequest, gin.H{"error": "请检查输入的参数是否正确"})
+		return
+	}
+
+	refreshToken := getRefreshToken(c, req.RefreshToken)
+	if refreshToken == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "refresh_token 不能为空"})
+		return
+	}
+
+	newAccessToken, newRefreshToken, err := kit.RotateRefreshToken(refreshToken)
+	if err != nil {
+		kit.Logger.Warn("刷新Token失败：无效的Refresh Token",
+			zap.String("ip", c.ClientIP()),
+			zap.Error(err))
+		clearRefreshTokenCookie(c)
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "登录已过期，请重新登录"})
+		return
+	}
+
+	setRefreshTokenCookie(c, newRefreshToken)
+
+	kit.Logger.Info("用户刷新Token成功",
+		zap.String("ip", c.ClientIP()))
+
+	c.JSON(http.StatusOK, gin.H{
+		"access_token": newAccessToken,
+		"expires_in":   int(config.GetJWTAccessTokenExpire().Seconds()),
+	})
+}
+
+// Logout 登出当前登录用户
+func Logout(c *gin.Context) {
+	tokenString := c.GetHeader("Authorization")
+	if len(tokenString) > 7 && tokenString[:7] == "Bearer " {
+		tokenString = tokenString[7:]
+	}
+
+	var req LogoutRequest
+	if err := c.ShouldBindJSON(&req); err != nil && err != io.EOF {
+		kit.Logger.Warn("登出失败：参数错误",
+			zap.String("ip", c.ClientIP()),
+			zap.Error(err))
+		c.JSON(http.StatusBadRequest, gin.H{"error": "请检查输入的参数是否正确"})
+		return
+	}
+
+	refreshToken := getRefreshToken(c, req.RefreshToken)
+	if strings.TrimSpace(tokenString) == "" && refreshToken == "" {
+		clearRefreshTokenCookie(c)
+		c.JSON(http.StatusOK, gin.H{"message": "登出成功"})
+		return
+	}
+
+	if strings.TrimSpace(tokenString) != "" {
+		if err := kit.Logout(tokenString, refreshToken); err != nil {
+			kit.Logger.Warn("登出失败：Token无效",
+				zap.String("ip", c.ClientIP()),
+				zap.Error(err))
+			if refreshToken == "" {
+				clearRefreshTokenCookie(c)
+				c.JSON(http.StatusOK, gin.H{"message": "登出成功"})
+				return
+			}
+			c.JSON(http.StatusUnauthorized, gin.H{"error": "登录已过期，请重新登录"})
+			return
+		}
+	} else if refreshToken != "" {
+		if refreshClaims, err := kit.ParseToken(refreshToken); err == nil && refreshClaims.TokenType == "refresh" {
+			kit.AddTokenToBlacklist(refreshToken, refreshClaims.ExpiresAt.Time)
+		}
+	}
+
+	clearRefreshTokenCookie(c)
+	c.JSON(http.StatusOK, gin.H{"message": "登出成功"})
+}
+
+// GetCSRFToken 获取 CSRF Token
+func GetCSRFToken(c *gin.Context) {
+	c.JSON(http.StatusOK, middleware.CSRFTokenPair(c))
+}

@@ -1,0 +1,322 @@
+<script setup lang="ts">
+import { ref, onMounted } from 'vue';
+import { useRouter } from 'vue-router';
+import { useUserStore } from '@/stores/user';
+import { useAppStore } from '@/stores/app';
+import { authApi } from '@/lib/axios';
+import { getErrorMessage } from '@/utils/errors';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Hexagon, Loader2, User, Lock, Sparkles, Shield, Sun, Moon } from 'lucide-vue-next';
+import { getApiBaseUrl } from '@/config/api';
+import { usePublicEntryTheme } from '@/composables/usePublicEntryTheme';
+
+interface LoginCaptchaConfig {
+  enabled: boolean;
+  complexity: 'low' | 'medium' | 'high';
+}
+
+const router = useRouter();
+const userStore = useUserStore();
+const appStore = useAppStore();
+
+const username = ref('admin');
+const password = ref('admin123');
+const captcha = ref('');
+const captchaUrl = ref('');
+const captchaEnabled = ref(true);
+const loading = ref(false);
+const error = ref('');
+const usernameFocused = ref(false);
+const passwordFocused = ref(false);
+const captchaFocused = ref(false);
+
+const { isDark, setLight, setDark } = usePublicEntryTheme();
+
+// 浮动几何图形
+const shapes = ref<Array<{ id: number; x: number; y: number; size: number; delay: number; duration: number; rotation: number }>>([]);
+
+const refreshCaptcha = () => {
+  if (!captchaEnabled.value) {
+    captchaUrl.value = '';
+    return;
+  }
+  captchaUrl.value = `${getApiBaseUrl()}/auth/captcha?t=${Date.now()}`;
+};
+
+const loadCaptchaConfig = async () => {
+  try {
+    const res = await authApi.get<LoginCaptchaConfig>('/auth/captcha-config', { timeout: 5000 });
+    captchaEnabled.value = res.data.enabled;
+  } catch (err) {
+    console.warn('加载登录验证码配置失败，使用默认配置', err);
+    captchaEnabled.value = true;
+  }
+
+  if (!captchaEnabled.value) {
+    captcha.value = '';
+    captchaFocused.value = false;
+    captchaUrl.value = '';
+    return;
+  }
+
+  refreshCaptcha();
+};
+
+onMounted(async () => {
+  // 生成随机浮动图形
+  for (let i = 0; i < 15; i++) {
+    shapes.value.push({
+      id: i,
+      x: Math.random() * 100,
+      y: Math.random() * 100,
+      size: Math.random() * 60 + 20,
+      delay: Math.random() * 5,
+      duration: Math.random() * 10 + 15,
+      rotation: Math.random() * 360,
+    });
+  }
+
+  await loadCaptchaConfig();
+});
+
+const handleLogin = async () => {
+  loading.value = true;
+  error.value = '';
+  try {
+    const res = await authApi.post('/auth/login', {
+      username: username.value,
+      password: password.value,
+      captcha: captcha.value,
+    }, { timeout: 5000 });
+    
+    appStore.reset();
+    userStore.setLogin(res.data.access_token, res.data.user, res.data.expires_in);
+
+    try {
+      const csrfRes = await authApi.get('/auth/csrf-token', { timeout: 5000 });
+      if (csrfRes.data.csrf_token) {
+        localStorage.setItem('csrf_token', csrfRes.data.csrf_token);
+      }
+    } catch (csrfErr) {
+      console.warn('获取 CSRF token 失败', csrfErr);
+    }
+    
+    router.push('/');
+  } catch (e: unknown) {
+    console.error(e);
+    error.value = getErrorMessage(e, '登录失败，请检查网络');
+    if (captchaEnabled.value) {
+      captcha.value = '';
+      refreshCaptcha();
+    }
+  } finally {
+    loading.value = false;
+  }
+};
+</script>
+
+<template>
+  <div class="min-h-screen relative overflow-hidden flex items-center justify-center bg-slate-100 dark:bg-gradient-to-br dark:from-slate-950 dark:via-slate-900 dark:to-slate-950">
+    <!-- 动态渐变背景 -->
+    <div class="absolute inset-0 bg-gradient-to-br from-slate-100 via-white to-slate-200 dark:from-slate-950 dark:via-slate-900 dark:to-slate-950">
+      <!-- 渐变光晕 -->
+      <div class="absolute top-0 left-1/4 w-96 h-96 bg-emerald-200/50 dark:bg-emerald-500/20 rounded-full blur-3xl animate-pulse"></div>
+      <div class="absolute bottom-0 right-1/4 w-96 h-96 bg-emerald-100/30 dark:bg-emerald-500/10 rounded-full blur-3xl animate-pulse" style="animation-delay: 1s;"></div>
+      <div class="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[600px] h-[600px] bg-emerald-50/20 dark:bg-emerald-500/5 rounded-full blur-3xl"></div>
+    </div>
+
+    <!-- 浮动几何图形 -->
+    <div class="absolute inset-0 overflow-hidden pointer-events-none">
+      <div
+        v-for="shape in shapes"
+        :key="shape.id"
+        class="absolute opacity-10"
+        :style="{
+          left: shape.x + '%',
+          top: shape.y + '%',
+          width: shape.size + 'px',
+          height: shape.size + 'px',
+          animation: `float ${shape.duration}s ease-in-out infinite`,
+          animationDelay: shape.delay + 's',
+          transform: `rotate(${shape.rotation}deg)`,
+        }"
+      >
+        <Hexagon class="w-full h-full text-slate-400 dark:text-white" />
+      </div>
+    </div>
+
+    <!-- 登录卡片 -->
+    <div class="relative z-10 w-full max-w-md px-4">
+      <!-- 玻璃态卡片 -->
+      <div class="backdrop-blur-xl bg-white/80 dark:bg-white/10 border border-slate-200 dark:border-white/20 rounded-2xl shadow-2xl p-8 transform transition-all duration-500 hover:shadow-emerald-200/50 dark:hover:shadow-emerald-500/20 hover:shadow-2xl">
+        <!-- Logo 区域 -->
+        <div class="text-center mb-8">
+          <div class="inline-flex items-center justify-center w-20 h-20 rounded-2xl bg-emerald-100 dark:bg-emerald-500/20 border border-slate-200 dark:border-white/10 shadow-lg mb-4 transform hover:scale-105 transition-transform duration-300">
+            <svg class="w-12 h-12 animate-heartbeat text-slate-800 dark:text-white" viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg">
+              <path fill="#33A95B" d="M102.3,74.78c14.89,9.06,15.28,25.6,14.68,36.06c-0.12,2.11,2.71,2.87,3.68,1c0.96-1.85,1.78-3.78,2.44-5.76c0.95-2.84,4.67-3.47,6.48-1.09c3.33,4.37,5.12,9.73,5.08,15.23c0,18.91-15.32,34.23-34.23,34.23s-34.21-15.32-34.21-34.21C68,104.13,90.44,91.21,95.42,77.23C96.43,74.42,99.76,73.23,102.3,74.78z"/>
+              <path fill="currentColor" d="M99.66,164.37c-5.37,0-11.18-0.92-16.89-2.68c-6.95-2.14-13.28-5.37-18.82-9.59c-9.67-7.36-21.28-21.31-21.72-45.96c-0.05-0.9-0.34-7.43,2.18-16.1c2.44-8.4,8.1-20.55,21.21-30.7c1.27-0.99,2.93-1.31,4.55-0.88c1.83,0.48,3.42,1.87,4.15,3.62c0.79,1.89,1.72,2.16,2.07,2.2c-0.03,0-0.06,0.01-0.01,0.01h0.01c0.43-0.12,2.37-0.79,4.88-3.48c4.95-5.33,8.07-14.12,9.82-20.55c0.41-1.52,1.46-2.83,2.87-3.61c1.4-0.77,2.99-0.93,4.47-0.47c3.61,1.13,10.15,4.59,16.71,10.64c5.28,4.87,12.27,13.06,15.61,24.41c0.46,1.55-0.43,3.18-1.98,3.64c-1.55,0.46-3.18-0.43-3.64-1.98c-2.96-10.07-9.23-17.39-13.96-21.76c-6.19-5.71-11.93-8.54-14.41-9.33c-0.01,0.01-0.02,0.01-0.02,0.02C89.7,67.77,78.43,69.95,77.17,70.11c-0.68,0.08-5.66,0.45-8.25-5.76c-0.01-0.03-0.04-0.06-0.06-0.09c-9.26,7.27-15.56,16.42-18.75,27.18c-2.42,8.19-2.03,14.31-2.02,14.37c0,0.05,0.01,0.11,0.01,0.16c0.16,9.51,2.14,18.03,5.87,25.33c3.24,6.33,7.79,11.76,13.54,16.14c10.73,8.18,23.53,11.07,32.2,11.07c0.23,0,0.45,0,0.67-0.01c8.21-0.14,15.75-1.73,22.43-4.72c5.88-2.63,11.12-6.36,15.58-11.08c10.55-11.16,14.89-25.92,14.51-35.58c-0.01-0.13-0.01-0.27,0-0.41c0.7-22.7-10.68-35.31-17.52-40.82c-1.26-1.01-1.46-2.86-0.45-4.12c1.01-1.26,2.86-1.46,4.12-0.45c3.77,3.03,9.13,8.29,13.3,16.2c4.58,8.67,6.73,18.55,6.4,29.36c0.43,10.89-4.39,27.43-16.11,39.83c-4.99,5.28-10.86,9.45-17.44,12.4c-7.4,3.31-15.72,5.08-24.72,5.24C100.21,164.37,99.93,164.37,99.66,164.37z"/>
+            </svg>
+          </div>
+          <h1 class="text-3xl font-bold text-slate-800 dark:text-white">
+            Hex<span class="text-emerald-500 dark:text-emerald-400">LM</span>
+          </h1>
+          <p class="text-slate-600 dark:text-white/60 text-sm mt-2 tracking-wide">授权管理平台</p>
+        </div>
+
+        <!-- 表单区域 -->
+        <div class="space-y-6">
+          <!-- 用户名输入 -->
+          <div class="relative group">
+            <label class="block text-sm font-medium text-slate-600 dark:text-white/70 mb-2 ml-1">用户名</label>
+            <div 
+              class="relative rounded-xl transition-all duration-300"
+              :class="usernameFocused ? 'ring-2 ring-emerald-500/50 shadow-lg shadow-emerald-500/10' : ''"
+            >
+              <div class="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 dark:text-white/40 transition-colors duration-300" :class="usernameFocused ? 'text-emerald-500 dark:text-emerald-400' : ''">
+                <User class="w-5 h-5" />
+              </div>
+              <Input
+                v-model="username"
+                placeholder="请输入用户名"
+                autocomplete="username"
+                class="h-12 pl-12 bg-slate-50 dark:bg-white/5 border-slate-200 dark:border-white/10 text-slate-800 dark:text-white placeholder:text-slate-400 dark:placeholder:text-white/30 focus:border-emerald-500/50 focus:bg-white dark:focus:bg-white/10 transition-all duration-300"
+                @focus="usernameFocused = true"
+                @blur="usernameFocused = false"
+                @keyup.enter="handleLogin"
+              />
+            </div>
+          </div>
+
+          <!-- 密码输入 -->
+          <div class="relative group">
+            <label class="block text-sm font-medium text-slate-600 dark:text-white/70 mb-2 ml-1">密码</label>
+            <div 
+              class="relative rounded-xl transition-all duration-300"
+              :class="passwordFocused ? 'ring-2 ring-emerald-500/50 shadow-lg shadow-emerald-500/10' : ''"
+            >
+              <div class="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 dark:text-white/40 transition-colors duration-300" :class="passwordFocused ? 'text-emerald-500 dark:text-emerald-400' : ''">
+                <Lock class="w-5 h-5" />
+              </div>
+              <Input
+                v-model="password"
+                type="password"
+                placeholder="请输入密码"
+                autocomplete="current-password"
+                class="h-12 pl-12 bg-slate-50 dark:bg-white/5 border-slate-200 dark:border-white/10 text-slate-800 dark:text-white placeholder:text-slate-400 dark:placeholder:text-white/30 focus:border-emerald-500/50 focus:bg-white dark:focus:bg-white/10 transition-all duration-300"
+                @focus="passwordFocused = true"
+                @blur="passwordFocused = false"
+                @keyup.enter="handleLogin"
+              />
+            </div>
+          </div>
+
+          <!-- 图形验证码 -->
+          <div v-if="captchaEnabled" class="relative group">
+            <label class="block text-sm font-medium text-slate-600 dark:text-white/70 mb-2 ml-1">图形验证码</label>
+            <div class="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_160px] sm:items-stretch">
+              <div
+                class="relative rounded-xl transition-all duration-300"
+                :class="captchaFocused ? 'ring-2 ring-emerald-500/50 shadow-lg shadow-emerald-500/10' : ''"
+              >
+                <div class="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 dark:text-white/40 transition-colors duration-300" :class="captchaFocused ? 'text-emerald-500 dark:text-emerald-400' : ''">
+                  <Shield class="w-5 h-5" />
+                </div>
+                <Input
+                  v-model="captcha"
+                  placeholder="请输入验证码"
+                  autocomplete="off"
+                  class="h-12 pl-12 bg-slate-50 dark:bg-white/5 border-slate-200 dark:border-white/10 text-slate-800 dark:text-white placeholder:text-slate-400 dark:placeholder:text-white/30 focus:border-emerald-500/50 focus:bg-white dark:focus:bg-white/10 transition-all duration-300"
+                  @focus="captchaFocused = true"
+                  @blur="captchaFocused = false"
+                  @keyup.enter="handleLogin"
+                />
+              </div>
+              <button
+                type="button"
+                class="flex h-[52px] w-full items-center justify-center overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-white/10 dark:bg-slate-950/40 hover:bg-slate-50 dark:hover:bg-white/10 transition-colors sm:w-[160px]"
+                @click="refreshCaptcha"
+              >
+                <img
+                  :src="captchaUrl"
+                  alt="图形验证码"
+                  class="block h-full w-full object-contain"
+                />
+              </button>
+            </div>
+          </div>
+
+          <!-- 错误提示 -->
+          <div
+            v-if="error"
+            class="flex items-center gap-2 p-3 rounded-lg bg-red-50 dark:bg-destructive/20 border border-red-200 dark:border-destructive/30 text-red-600 dark:text-destructive text-sm"
+          >
+            <Sparkles class="w-4 h-4" />
+            {{ error }}
+          </div>
+
+          <!-- 登录按钮 -->
+          <Button
+            @click="handleLogin"
+            :disabled="loading"
+            class="w-full h-12 text-base font-semibold bg-emerald-500 hover:bg-emerald-600 transition-all duration-300 shadow-lg shadow-emerald-500/30 hover:shadow-xl hover:shadow-emerald-500/40 transform hover:-translate-y-0.5 active:translate-y-0"
+          >
+            <Loader2 v-if="loading" class="mr-2 h-5 w-5 animate-spin" />
+            <span v-else>登 录</span>
+          </Button>
+        </div>
+
+        <!-- 底部装饰 -->
+        <div class="mt-8 pt-6 border-t border-slate-200 dark:border-white/10 text-center">
+          <p class="text-slate-500 dark:text-white/40 text-xs">
+            安全登录 · 数据加密传输
+          </p>
+        </div>
+      </div>
+
+      <!-- 版本信息 -->
+      <div class="text-center mt-6 text-slate-400 dark:text-white/30 text-xs">
+        <span>v1.0.0</span>
+        <span class="mx-2">·</span>
+        <span>© 2025 HexLM</span>
+      </div>
+    </div>
+    
+    <!-- 主题切换按钮 -->
+    <button
+        v-if="isDark"
+        @click="setLight"
+        class="absolute top-4 right-4 p-3 rounded-full bg-white/80 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 shadow-lg hover:scale-110 transition-transform duration-200"
+    >
+        <Sun class="w-5 h-5 text-amber-500" />
+    </button>
+    <button
+        v-else
+        @click="setDark"
+        class="absolute top-4 right-4 p-3 rounded-full bg-white/80 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 shadow-lg hover:scale-110 transition-transform duration-200"
+    >
+        <Moon class="w-5 h-5 text-slate-600" />
+    </button>
+  </div>
+</template>
+
+<style scoped>
+@keyframes float {
+  0%, 100% {
+    transform: translateY(0) rotate(0deg);
+    opacity: 0.1;
+  }
+  25% {
+    transform: translateY(-20px) rotate(90deg);
+    opacity: 0.15;
+  }
+  50% {
+    transform: translateY(-10px) rotate(180deg);
+    opacity: 0.1;
+  }
+  75% {
+    transform: translateY(-30px) rotate(270deg);
+    opacity: 0.2;
+  }
+}
+</style>

@@ -1,0 +1,386 @@
+package api
+
+import (
+	"bytes"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	"hexmlm/config"
+	"hexmlm/database/core"
+	"hexmlm/database/models"
+	"hexmlm/internal/kit"
+	"hexmlm/internal/middleware"
+
+	"github.com/gin-gonic/gin"
+	"github.com/glebarez/sqlite"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"golang.org/x/crypto/bcrypt"
+	"gorm.io/gorm"
+)
+
+// ========== 测试环境设置 ==========
+
+type authTestEnv struct {
+	app1       models.App
+	app2       models.App
+	admin      models.User
+	adminToken string
+	db         *gorm.DB
+}
+
+func setupAuthTestEnv(t *testing.T) *authTestEnv {
+	t.Helper()
+
+	gin.SetMode(gin.TestMode)
+
+	// 保存原始状态
+	oldDB := core.DB
+	oldConfig := config.ConfigData
+	oldSecret := kit.SecretKey
+	oldInstalled := core.IsRuntimeInstalled()
+
+	t.Cleanup(func() {
+		if core.DB != nil {
+			if sqlDB, err := core.DB.DB(); err == nil {
+				sqlDB.Close()
+			}
+		}
+		core.DB = oldDB
+		config.ConfigData = oldConfig
+		kit.SecretKey = oldSecret
+		core.SetRuntimeInstalled(oldInstalled)
+	})
+
+	// 设置测试配置
+	config.ConfigData = config.DefaultConfig()
+	config.ConfigData.JWT.Secret = "test-secret-key-32-bytes-long!!"
+	config.ConfigData.JWT.Version = 1
+	config.ConfigData.JWT.AccessTokenExpire = 3600
+	kit.SecretKey = []byte(config.ConfigData.JWT.Secret)
+	core.SetRuntimeInstalled(true)
+
+	// 初始化 logger（避免 nil pointer）
+	if err := kit.InitLogger("", "error", false); err != nil {
+		t.Logf("警告: logger 初始化失败: %v", err)
+	}
+
+	// 创建内存数据库
+	dsn := "file:auth_test?mode=memory&cache=shared"
+	db, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(
+		&models.App{},
+		&models.User{},
+		&models.LicenseUser{},
+		&models.Session{},
+		&models.SystemConfig{},
+		&models.Agent{},
+	))
+	core.DB = db
+
+	// 创建管理员
+	passwordHash, err := bcrypt.GenerateFromPassword([]byte("Admin123"), bcrypt.DefaultCost)
+	require.NoError(t, err)
+
+	admin := models.User{
+		UserID:       "admin-001",
+		Username:     "admin",
+		PasswordHash: string(passwordHash),
+		Role:         models.UserRoleAdmin,
+	}
+	require.NoError(t, db.Create(&admin).Error)
+
+	// 创建测试应用
+	app1 := models.App{
+		AppID:          "app-test-001",
+		UserID:         admin.UserID,
+		Name:           "Test App 1",
+		Status:         "active",
+		EncryptionMode: "stone",
+	}
+	require.NoError(t, db.Create(&app1).Error)
+
+	app2 := models.App{
+		AppID:          "app-test-002",
+		UserID:         admin.UserID,
+		Name:           "Test App 2",
+		Status:         "active",
+		EncryptionMode: "stone",
+	}
+	require.NoError(t, db.Create(&app2).Error)
+
+	// 添加系统配置（禁用登录验证码以便测试）
+	loginCaptchaDisabled := models.SystemConfig{
+		Key:   "login_captcha_enabled",
+		Value: "false",
+	}
+	require.NoError(t, db.Create(&loginCaptchaDisabled).Error)
+
+	// 生成管理员 token
+	token, err := kit.GenerateToken(admin.UserID, admin.Username, admin.Role)
+	require.NoError(t, err)
+
+	return &authTestEnv{
+		app1:       app1,
+		app2:       app2,
+		admin:      admin,
+		adminToken: token,
+		db:         db,
+	}
+}
+
+// ========== 登录测试 ==========
+
+func TestLoginSuccess(t *testing.T) {
+	_ = setupAuthTestEnv(t)
+
+	// 创建登录路由
+	r := gin.New()
+	r.POST("/auth/login", Login)
+
+	body := map[string]any{
+		"username": "admin",
+		"password": "Admin123",
+	}
+	jsonBody, _ := json.Marshal(body)
+	req := httptest.NewRequest(http.MethodPost, "/auth/login", bytes.NewReader(jsonBody))
+	req.Header.Set("Content-Type", "application/json")
+
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	assert.Equal(t, http.StatusOK, w.Code)
+
+	var resp map[string]any
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+
+	assert.NotEmpty(t, resp["access_token"])
+	assert.Equal(t, float64(3600), resp["expires_in"])
+
+	// refresh_token 通过 cookie 设置
+	cookies := w.Result().Cookies()
+	var hasRefreshToken bool
+	for _, c := range cookies {
+		if c.Name == "refresh_token" {
+			hasRefreshToken = true
+			break
+		}
+	}
+	assert.True(t, hasRefreshToken, "refresh_token cookie should be set")
+}
+
+func TestLoginWrongPassword(t *testing.T) {
+	_ = setupAuthTestEnv(t)
+
+	r := gin.New()
+	r.POST("/auth/login", Login)
+
+	body := map[string]any{
+		"username": "admin",
+		"password": "WrongPassword",
+	}
+	jsonBody, _ := json.Marshal(body)
+	req := httptest.NewRequest(http.MethodPost, "/auth/login", bytes.NewReader(jsonBody))
+	req.Header.Set("Content-Type", "application/json")
+
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	assert.Equal(t, http.StatusUnauthorized, w.Code)
+
+	var resp map[string]any
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+	assert.Contains(t, resp["error"], "账号或密码错误")
+}
+
+func TestLoginUserNotFound(t *testing.T) {
+	_ = setupAuthTestEnv(t)
+
+	r := gin.New()
+	r.POST("/auth/login", Login)
+
+	body := map[string]any{
+		"username": "nonexistent",
+		"password": "AnyPassword",
+	}
+	jsonBody, _ := json.Marshal(body)
+	req := httptest.NewRequest(http.MethodPost, "/auth/login", bytes.NewReader(jsonBody))
+	req.Header.Set("Content-Type", "application/json")
+
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	assert.Equal(t, http.StatusUnauthorized, w.Code)
+}
+
+// ========== 应用隔离测试 ==========
+
+func TestAppIsolation(t *testing.T) {
+	env := setupAuthTestEnv(t)
+
+	// 为 app1 创建用户
+	passwordHash, _ := bcrypt.GenerateFromPassword([]byte("User123"), bcrypt.DefaultCost)
+	user1 := models.LicenseUser{
+		UserID:       "user-app1-001",
+		AppID:        env.app1.AppID,
+		Username:     "testuser",
+		PasswordHash: string(passwordHash),
+		Status:       models.UserStatusActive,
+	}
+	require.NoError(t, env.db.Create(&user1).Error)
+
+	// 为 app2 创建同名用户
+	user2 := models.LicenseUser{
+		UserID:       "user-app2-001",
+		AppID:        env.app2.AppID,
+		Username:     "testuser",
+		PasswordHash: string(passwordHash),
+		Status:       models.UserStatusActive,
+	}
+	require.NoError(t, env.db.Create(&user2).Error)
+
+	// 验证两个应用有独立的用户
+	var count int64
+	env.db.Model(&models.LicenseUser{}).Where("username = ?", "testuser").Count(&count)
+	assert.Equal(t, int64(2), count)
+
+	// 验证应用隔离查询
+	var app1Users []models.LicenseUser
+	env.db.Where("app_id = ?", env.app1.AppID).Find(&app1Users)
+	assert.Len(t, app1Users, 1)
+	assert.Equal(t, "user-app1-001", app1Users[0].UserID)
+
+	var app2Users []models.LicenseUser
+	env.db.Where("app_id = ?", env.app2.AppID).Find(&app2Users)
+	assert.Len(t, app2Users, 1)
+	assert.Equal(t, "user-app2-001", app2Users[0].UserID)
+}
+
+// ========== JWT Token 验证测试 ==========
+
+func TestJWTTokenValidation(t *testing.T) {
+	env := setupAuthTestEnv(t)
+
+	r := gin.New()
+	r.Use(middleware.AdminAuthMiddleware())
+	r.GET("/protected", func(c *gin.Context) {
+		c.JSON(http.StatusOK, gin.H{"message": "success"})
+	})
+
+	t.Run("valid token", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/protected", nil)
+		req.Header.Set("Authorization", "Bearer "+env.adminToken)
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		assert.Equal(t, http.StatusOK, w.Code)
+	})
+
+	t.Run("missing token", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/protected", nil)
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		assert.Equal(t, http.StatusUnauthorized, w.Code)
+	})
+
+	t.Run("invalid token", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/protected", nil)
+		req.Header.Set("Authorization", "Bearer invalid-token")
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		assert.Equal(t, http.StatusUnauthorized, w.Code)
+	})
+}
+
+// ========== 刷新 Token 测试 ==========
+
+func TestRefreshToken(t *testing.T) {
+	_ = setupAuthTestEnv(t)
+
+	// 先登录获取 refresh token
+	r := gin.New()
+	r.POST("/auth/login", Login)
+	r.POST("/auth/refresh", RefreshToken)
+
+	// 登录
+	body := map[string]any{
+		"username": "admin",
+		"password": "Admin123",
+	}
+	jsonBody, _ := json.Marshal(body)
+	req := httptest.NewRequest(http.MethodPost, "/auth/login", bytes.NewReader(jsonBody))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	require.Equal(t, http.StatusOK, w.Code)
+
+	// refresh_token 通过 cookie 设置
+	cookies := w.Result().Cookies()
+	var refreshToken string
+	for _, c := range cookies {
+		if c.Name == "refresh_token" {
+			refreshToken = c.Value
+			break
+		}
+	}
+	require.NotEmpty(t, refreshToken, "refresh_token cookie should be set")
+
+	// 刷新 token
+	refreshBody := map[string]any{
+		"refresh_token": refreshToken,
+	}
+	jsonRefreshBody, _ := json.Marshal(refreshBody)
+	req = httptest.NewRequest(http.MethodPost, "/auth/refresh", bytes.NewReader(jsonRefreshBody))
+	req.Header.Set("Content-Type", "application/json")
+	w = httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	assert.Equal(t, http.StatusOK, w.Code)
+	var refreshResp map[string]any
+	json.Unmarshal(w.Body.Bytes(), &refreshResp)
+	assert.NotEmpty(t, refreshResp["access_token"])
+}
+
+// ========== 中间件测试 ==========
+
+func TestInstallGuard(t *testing.T) {
+	_ = setupAuthTestEnv(t) // 确保测试环境初始化
+	// 保存状态
+	oldInstalled := core.IsRuntimeInstalled()
+	defer core.SetRuntimeInstalled(oldInstalled)
+
+	// 测试未安装状态
+	core.SetRuntimeInstalled(false)
+	r := gin.New()
+	r.Use(middleware.InstallGuard())
+	r.GET("/test", func(c *gin.Context) {
+		c.JSON(http.StatusOK, gin.H{"message": "ok"})
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/test", nil)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	// 未安装时应该允许访问安装相关接口，但这个测试接口应该被放行
+	// InstallGuard 的逻辑是：如果已安装，阻止访问安装接口；如果未安装，允许访问
+	assert.Equal(t, http.StatusOK, w.Code)
+}
+
+// ========== 辅助函数 ==========
+
+func createTestSession(t *testing.T, db *gorm.DB, appID, userID string) models.Session {
+	session := models.Session{
+		SessionID:       "session-" + time.Now().Format("20060102150405"),
+		AppID:           appID,
+		UserID:          userID,
+		SessionToken:    "token-" + time.Now().Format("20060102150405"),
+		Status:          models.SessionStatusOnline,
+		LastHeartbeatAt: time.Now(),
+	}
+	require.NoError(t, db.Create(&session).Error)
+	return session
+}

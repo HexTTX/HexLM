@@ -1,0 +1,585 @@
+﻿<script setup lang="ts">
+import { ref, computed, onMounted, watch } from 'vue';
+import { useDebounceFn } from '@vueuse/core';
+import { useAppStore } from '@/stores/app';
+import { Card, CardContent } from '@/components/ui/card';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import {
+    Truck, Plus, Search, Package, Clock, CheckCircle, XCircle,
+    AlertTriangle, Eye,
+    Lightbulb, HelpCircle, ChevronLeft, ChevronRight, User, Hash, RefreshCw
+} from 'lucide-vue-next';
+import { cn } from '@/lib/utils';
+import { dialogInputClass, dialogSelectTriggerClass } from '@/lib/dialogFormStyles';
+import { useToast } from '@/composables/useToast';
+import { formatMoney, formatDateTime } from '@/utils/formatters';
+import type { Agent, Product, SupplyOrder, SupplyOrderStatus } from '@/types';
+import { supplyOrderStatusConfig } from '@/types';
+import ModuleDisabledState from '@/components/ModuleDisabledState.vue';
+import ListLoadingState from '@/components/ListLoadingState.vue';
+import ListEmptyState from '@/components/ListEmptyState.vue';
+import ListErrorState from '@/components/ListErrorState.vue';
+import StaleDataAlert from '@/components/StaleDataAlert.vue';
+import { useModuleGate } from '@/composables/useModuleGate';
+import api from '@/lib/axios';
+import { getErrorMessage } from '@/utils/errors';
+
+const toast = useToast();
+const appStore = useAppStore();
+
+const { moduleDisabled, moduleLoading, checkModuleStatus, goToAppConfig } = useModuleGate({
+    disabledWhen: app => !app.agent_enabled,
+    configTab: 'trial'
+});
+
+// 数据状态
+const orders = ref<SupplyOrder[]>([]);
+const loading = ref(false);
+const loadError = ref('');
+const isRefreshing = ref(false);
+
+// 筛选状态（必须在 watch 之前定义）
+const searchQuery = ref('');
+type SupplyStatusFilter = 'all' | SupplyOrderStatus;
+interface SupplyOrderParams {
+    app_id?: string;
+    status?: SupplyOrderStatus;
+    keyword?: string;
+}
+const statusOptions: Array<{ v: SupplyStatusFilter; l: string }> = [
+    { v: 'all', l: '全部' },
+    { v: 'pending', l: '待处理' },
+    { v: 'processing', l: '处理中' },
+    { v: 'completed', l: '已完成' },
+    { v: 'failed', l: '失败' },
+];
+const statusFilter = ref<SupplyStatusFilter>('all');
+
+// 加载供货订单
+const loadOrders = async (refresh = false) => {
+    if (moduleDisabled.value) {
+        orders.value = [];
+        loadError.value = '';
+        loading.value = false;
+        isRefreshing.value = false;
+        return false;
+    }
+
+    if (!appStore.currentAppId) {
+        orders.value = [];
+        loadError.value = '';
+        loading.value = false;
+        isRefreshing.value = false;
+        return false;
+    }
+
+    const hadCachedItems = orders.value.length > 0;
+    if (refresh && hadCachedItems) {
+        isRefreshing.value = true;
+    } else {
+        loading.value = true;
+        orders.value = [];
+    }
+    loadError.value = '';
+    try {
+        const params: SupplyOrderParams = {};
+        if (appStore.currentAppId) params.app_id = appStore.currentAppId;
+        if (statusFilter.value !== 'all') params.status = statusFilter.value;
+        if (searchQuery.value.trim()) params.keyword = searchQuery.value.trim();
+
+        const res = await api.get('agents/supply', { params });
+        orders.value = res.data.items || [];
+        return true;
+    } catch (err: unknown) {
+        loadError.value = getErrorMessage(err, '加载供货订单失败，请稍后重试');
+        toast.error(loadError.value);
+        return false;
+    } finally {
+        loading.value = false;
+        isRefreshing.value = false;
+    }
+};
+
+
+const refreshOrders = async () => {
+    const loaded = await loadOrders(true);
+    if (loaded) {
+        toast.success('供货订单已刷新');
+    }
+};
+
+// 监听应用切换
+watch(() => appStore.currentAppId, async () => {
+    await checkModuleStatus();
+    loadOrders();
+});
+
+// 监听筛选变化
+const debouncedLoadOrders = useDebounceFn(() => {
+    loadOrders();
+}, 300);
+
+watch([statusFilter, searchQuery], () => {
+    debouncedLoadOrders();
+});
+
+onMounted(async () => {
+    await checkModuleStatus();
+    loadOrders();
+});
+
+// 商品类型配置
+const productTypeConfig: Record<string, { label: string; color: string; bg: string }> = {
+    time: { label: '时长卡', color: 'text-blue-500', bg: 'bg-blue-500/10' },
+    points: { label: '点数卡', color: 'text-green-500', bg: 'bg-green-500/10' },
+    combo: { label: '套餐卡', color: 'text-purple-500', bg: 'bg-purple-500/10' }
+};
+
+// 状态图标映射
+const statusIcons = { pending: Clock, processing: AlertTriangle, completed: CheckCircle, failed: XCircle };
+
+const filteredOrders = computed(() => orders.value);
+
+// 弹窗
+const detailDialogOpen = ref(false);
+const createDialogOpen = ref(false);
+const viewingOrder = ref<SupplyOrder | null>(null);
+const newOrder = ref({
+    agent_id: '',
+    product_id: '',
+    quantity: 10,
+    remark: ''
+});
+const createOptionsLoading = ref(false);
+const createSaving = ref(false);
+const createOptionsError = ref('');
+const agents = ref<Agent[]>([]);
+const products = ref<Product[]>([]);
+
+const viewDetail = (order: SupplyOrder) => {
+    viewingOrder.value = order;
+    detailDialogOpen.value = true;
+};
+
+const loadCreateOptions = async () => {
+    if (!appStore.currentAppId) {
+        agents.value = [];
+        products.value = [];
+        return false;
+    }
+
+    createOptionsLoading.value = true;
+    createOptionsError.value = '';
+    try {
+        const [agentRes, productRes] = await Promise.all([
+            api.get('agents', { params: { status: 'active', page_size: 100 } }),
+            api.get('/market/products', { params: { app_id: appStore.currentAppId, status: 'active', page_size: 100 } })
+        ]);
+        const allAgents: Agent[] = agentRes.data.items || [];
+        agents.value = allAgents.filter(agent =>
+            agent.status === 'active'
+            && Array.isArray(agent.authorized_apps)
+            && agent.authorized_apps.includes(appStore.currentAppId!)
+        );
+        products.value = (productRes.data.items || []).filter((product: Product) => product.status === 'active');
+        return true;
+    } catch (err: unknown) {
+        createOptionsError.value = getErrorMessage(err, '加载代理商或商品失败，请稍后重试');
+        toast.error(createOptionsError.value);
+        return false;
+    } finally {
+        createOptionsLoading.value = false;
+    }
+};
+
+const openCreateDialog = async () => {
+    newOrder.value = { agent_id: '', product_id: '', quantity: 10, remark: '' };
+    createDialogOpen.value = true;
+    await loadCreateOptions();
+};
+
+const createOrder = async () => {
+    if (!appStore.currentAppId) {
+        toast.warning('请先选择应用');
+        return;
+    }
+    if (!newOrder.value.agent_id || !newOrder.value.product_id) {
+        toast.warning('请选择代理商和商品');
+        return;
+    }
+    if (!Number.isFinite(newOrder.value.quantity) || newOrder.value.quantity < 1) {
+        toast.warning('供货数量必须大于 0');
+        return;
+    }
+
+    createSaving.value = true;
+    try {
+        await api.post('agents/supply', {
+            app_id: appStore.currentAppId,
+            agent_id: newOrder.value.agent_id,
+            product_id: newOrder.value.product_id,
+            quantity: Number(newOrder.value.quantity),
+            remark: newOrder.value.remark || ''
+        });
+        toast.success('供货订单已创建');
+        createDialogOpen.value = false;
+        await loadOrders();
+    } catch (err: unknown) {
+        toast.error(getErrorMessage(err, '创建供货订单失败'));
+    } finally {
+        createSaving.value = false;
+    }
+};
+
+const processOrder = async (order: SupplyOrder) => {
+    try {
+        await api.post(`/agents/supply/${order.id}/process`);
+        order.status = 'processing';
+        toast.processing('开始处理订单...');
+        loadOrders();
+    } catch (err: unknown) {
+        toast.error(getErrorMessage(err, '处理失败'));
+    }
+};
+
+const retryOrder = async (order: SupplyOrder) => {
+    try {
+        await api.post(`/agents/supply/${order.id}/retry`);
+        order.status = 'pending';
+        toast.info('订单已重置');
+        loadOrders();
+    } catch (err: unknown) {
+        toast.error(getErrorMessage(err, '重置失败'));
+    }
+};
+
+// 帮助
+const infoDialog = ref<{ open: boolean; title: string; content: string[]; paged: boolean; currentIndex: number }>({
+    open: false, title: '', content: [], paged: false, currentIndex: 0
+});
+
+const showHelp = () => {
+    infoDialog.value = {
+        open: true,
+        title: '供货管理说明',
+        content: [
+            '【供货流程】\n1. 代理商提交供货申请\n2. 系统自动扣除代理商余额\n3. 生成卡密并发放给代理商',
+            '【价格计算】\n供货价格 = 商品原价 × 代理折扣\n例: 月卡29.9元 × 70% = 20.93元',
+            '【失败处理】\n供货失败时余额会自动退回，可点击重试重新处理。',
+            '【注意事项】\n• 请确保代理商余额充足\n• 大批量供货建议分批处理\n• 供货完成后卡密即时生效'
+        ],
+        paged: true,
+        currentIndex: 0
+    };
+};
+</script>
+
+<template>
+    <ModuleDisabledState
+        v-if="moduleLoading || moduleDisabled"
+        :loading="moduleLoading"
+        :disabled="moduleDisabled"
+        title="代理商系统已禁用"
+        description="当前应用的代理商系统未启用。如需使用代理商供货功能，请前往应用配置中开启「代理商系统」选项。"
+        @configure="goToAppConfig"
+    />
+
+    <!-- 正常内容 -->
+    <div v-else class="flex-1 overflow-y-auto p-4 space-y-4 animate-in fade-in duration-300">
+
+        <!-- Teleport 按钮和帮助到 Tabs 右侧 -->
+        <Teleport to="#page-header-actions">
+            <div class="flex items-center gap-2">
+                <Button size="sm" variant="outline" class="h-8 text-xs" @click="refreshOrders" :disabled="isRefreshing || !appStore.currentAppId">
+                    <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': isRefreshing }" /> 刷新
+                </Button>
+                <Button v-if="filteredOrders.length > 0" size="sm" class="h-8 text-xs" @click="openCreateDialog">
+                    <Plus class="w-3.5 h-3.5 mr-1.5" /> 新建供货
+                </Button>
+                <Lightbulb @click="showHelp" class="w-4 h-4 text-amber-400/60 hover:text-amber-400 cursor-pointer transition-colors" />
+            </div>
+        </Teleport>
+
+        <!-- 搜索和筛选 -->
+        <div class="flex items-center space-x-3" :class="{ 'opacity-50 pointer-events-none': !appStore.currentAppId }">
+            <div class="relative flex-1">
+                <Search class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+                <Input id="supply-search" aria-label="搜索供货订单" v-model="searchQuery" placeholder="搜索订单号、代理商或商品..." class="h-9 pl-9" :disabled="!appStore.currentAppId" />
+            </div>
+            <div class="flex items-center space-x-1 border rounded-lg p-1">
+                <button v-for="opt in statusOptions"
+                    :key="opt.v" @click="statusFilter = opt.v"
+                    :class="cn('px-3 py-1 text-xs font-medium rounded transition-colors', statusFilter === opt.v ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')">
+                    {{ opt.l }}
+                </button>
+            </div>
+        </div>
+
+        <!-- 加载状态 -->
+        <ListLoadingState v-if="loading" />
+
+        <ListEmptyState v-else-if="!appStore.currentAppId" :icon="Truck" message="暂无供货订单，请先创建应用" compact>
+            <Button @click="openCreateDialog" disabled>
+                <Plus class="w-4 h-4 mr-2" /> 新建供货
+            </Button>
+        </ListEmptyState>
+
+        <ListErrorState
+            v-else-if="loadError && filteredOrders.length === 0"
+            title="供货订单暂时不可用"
+            :message="loadError"
+            @retry="loadOrders"
+        />
+
+        <!-- 订单列表 -->
+        <div v-else-if="filteredOrders.length > 0" class="space-y-4">
+            <StaleDataAlert
+                v-if="loadError"
+                title="当前显示的是上次成功加载的供货订单"
+                :message="loadError"
+                @retry="refreshOrders"
+            />
+
+            <Card class="shadow-none border-muted">
+            <CardContent class="p-0">
+                <table class="w-full">
+                    <thead class="bg-muted/30">
+                        <tr class="text-xs text-muted-foreground">
+                            <th class="text-left p-3 font-medium">订单信息</th>
+                            <th class="text-left p-3 font-medium">代理商</th>
+                            <th class="text-center p-3 font-medium">商品</th>
+                            <th class="text-center p-3 font-medium">数量</th>
+                            <th class="text-center p-3 font-medium">金额</th>
+                            <th class="text-center p-3 font-medium">状态</th>
+                            <th class="text-right p-3 font-medium">操作</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y">
+                        <tr v-for="order in filteredOrders" :key="order.id" class="hover:bg-muted/30 transition-colors">
+                            <td class="p-3">
+                                <p class="font-mono text-sm font-medium">{{ order.order_no }}</p>
+                                <p class="text-xs text-muted-foreground">{{ formatDateTime(order.created_at) }}</p>
+                            </td>
+                            <td class="p-3">
+                                <div class="flex items-center space-x-2">
+                                    <User class="w-4 h-4 text-muted-foreground" />
+                                    <span class="text-sm">{{ order.agent_name }}</span>
+                                </div>
+                            </td>
+                            <td class="p-3 text-center">
+                                <Badge :class="cn('text-[10px]', productTypeConfig[order.product_type]?.bg, productTypeConfig[order.product_type]?.color)">
+                                    {{ order.product_name }}
+                                </Badge>
+                            </td>
+                            <td class="p-3 text-center font-medium">{{ order.quantity }}</td>
+                            <td class="p-3 text-center">
+                                <p class="font-medium">{{ formatMoney(order.total_price) }}</p>
+                                <p class="text-[10px] text-muted-foreground">{{ formatMoney(order.unit_price) }}/张</p>
+                            </td>
+                            <td class="p-3 text-center">
+                                <Badge :class="cn('text-[10px]', supplyOrderStatusConfig[order.status].bg, supplyOrderStatusConfig[order.status].color)">
+                                    <component :is="statusIcons[order.status]" class="w-3 h-3 mr-1" />
+                                    {{ supplyOrderStatusConfig[order.status].label }}
+                                </Badge>
+                            </td>
+                            <td class="p-3 text-right">
+                                <div class="flex items-center justify-end space-x-1">
+                                    <Button v-if="order.status === 'pending'" size="sm" class="h-7 text-xs" @click="processOrder(order)">
+                                        处理
+                                    </Button>
+                                    <Button v-if="order.status === 'failed'" size="sm" variant="outline" class="h-7 text-xs" @click="retryOrder(order)">
+                                        重试
+                                    </Button>
+                                    <Button variant="ghost" size="icon" tooltip="查看详情" class="h-7 w-7" @click="viewDetail(order)">
+                                        <Eye class="w-4 h-4" />
+                                    </Button>
+                                </div>
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </CardContent>
+        </Card>
+        </div>
+
+        <!-- 空状态 -->
+        <ListEmptyState v-else-if="filteredOrders.length === 0" :icon="Truck" message="暂无供货订单" compact>
+            <Button @click="openCreateDialog">
+                <Plus class="w-4 h-4 mr-2" /> 新建供货
+            </Button>
+        </ListEmptyState>
+    </div>
+
+    <!-- 订单详情弹窗 -->
+    <Dialog :open="detailDialogOpen" @update:open="v => detailDialogOpen = v">
+        <DialogContent class="max-w-[620px]" v-if="viewingOrder">
+            <DialogHeader>
+                <DialogTitle class="flex items-center">
+                    <Package class="w-5 h-5 mr-2 text-primary" />
+                    订单详情
+                </DialogTitle>
+                <DialogDescription class="sr-only">查看供货订单详细信息和卡密列表</DialogDescription>
+            </DialogHeader>
+            <div class="space-y-4">
+                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
+                    <div class="grid grid-cols-2 gap-4 text-sm">
+                        <div class="flex items-center space-x-2">
+                            <Hash class="w-4 h-4 text-muted-foreground" />
+                            <span class="font-mono">{{ viewingOrder.order_no }}</span>
+                        </div>
+                        <div class="flex items-center space-x-2">
+                            <User class="w-4 h-4 text-muted-foreground" />
+                            <span>{{ viewingOrder.agent_name }}</span>
+                        </div>
+                    </div>
+                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary">
+                        订单信息
+                    </span>
+                </div>
+                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
+                    <div class="grid grid-cols-3 gap-3">
+                        <div class="rounded-lg border border-border/50 bg-background/70 p-3 text-center">
+                            <p class="font-bold">{{ viewingOrder.product_name }}</p>
+                            <p class="text-[10px] text-muted-foreground">商品</p>
+                        </div>
+                        <div class="rounded-lg border border-border/50 bg-background/70 p-3 text-center">
+                            <p class="font-bold">{{ viewingOrder.quantity }} 张</p>
+                            <p class="text-[10px] text-muted-foreground">数量</p>
+                        </div>
+                        <div class="rounded-lg border border-green-500/20 bg-green-500/10 p-3 text-center">
+                            <p class="font-bold text-green-600">{{ formatMoney(viewingOrder.total_price) }}</p>
+                            <p class="text-[10px] text-muted-foreground">总金额</p>
+                        </div>
+                    </div>
+                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-cyan-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-cyan-600 dark:text-cyan-400">
+                        订单概况
+                    </span>
+                </div>
+                <div v-if="viewingOrder.cards.length > 0" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-9 space-y-2">
+                    <div class="max-h-[200px] overflow-y-auto p-3 bg-zinc-950 rounded-lg">
+                        <code class="text-xs text-zinc-100 font-mono">
+                            <div v-for="card in viewingOrder.cards.slice(0, 10)" :key="card">{{ card }}</div>
+                            <div v-if="viewingOrder.cards.length > 10" class="text-muted-foreground">... 等 {{ viewingOrder.cards.length }} 张</div>
+                        </code>
+                    </div>
+                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-amber-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-amber-600 dark:text-amber-400">
+                        卡密列表 ({{ viewingOrder.cards.length }}张)
+                    </span>
+                </div>
+                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 flex items-center justify-between text-xs text-muted-foreground">
+                    <span>创建: {{ formatDateTime(viewingOrder.created_at) }}</span>
+                    <span v-if="viewingOrder.completed_at">完成: {{ formatDateTime(viewingOrder.completed_at) }}</span>
+                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary">
+                        时间信息
+                    </span>
+                </div>
+            </div>
+            <DialogFooter>
+                <Button variant="outline" @click="detailDialogOpen = false">关闭</Button>
+            </DialogFooter>
+        </DialogContent>
+    </Dialog>
+
+    <!-- 新建供货弹窗 -->
+    <Dialog :open="createDialogOpen" @update:open="v => createDialogOpen = v">
+        <DialogContent class="max-w-[620px]">
+            <DialogHeader>
+                <DialogTitle class="flex items-center">
+                    <Truck class="w-5 h-5 mr-2 text-primary" />
+                    新建供货
+                </DialogTitle>
+                <DialogDescription>选择代理商和商品，配置供货数量</DialogDescription>
+            </DialogHeader>
+            <div class="max-h-[72vh] space-y-3 overflow-y-auto pr-1">
+                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
+                    <div class="space-y-3">
+                        <div class="space-y-1.5">
+                            <Label class="block text-xs font-bold opacity-70 uppercase">选择代理商</Label>
+                            <Select v-model="newOrder.agent_id">
+                                <SelectTrigger :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]"><SelectValue placeholder="选择代理商" /></SelectTrigger>
+                                <SelectContent>
+                                    <SelectItem v-for="agent in agents" :key="agent.id" :value="agent.id">
+                                        {{ agent.name }} - 余额 {{ formatMoney(agent.balance) }}
+                                    </SelectItem>
+                                </SelectContent>
+                            </Select>
+                        </div>
+                        <div class="space-y-1.5">
+                            <Label class="block text-xs font-bold opacity-70 uppercase">选择商品</Label>
+                            <Select v-model="newOrder.product_id">
+                                <SelectTrigger :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]"><SelectValue placeholder="选择商品" /></SelectTrigger>
+                                <SelectContent>
+                                    <SelectItem v-for="product in products" :key="product.id" :value="product.id">
+                                        {{ product.name }} - {{ formatMoney(product.price) }}
+                                    </SelectItem>
+                                </SelectContent>
+                            </Select>
+                        </div>
+                        <div class="grid gap-2 sm:grid-cols-[180px_minmax(0,1fr)]">
+                            <div class="space-y-1.5">
+                                <Label class="block text-xs font-bold opacity-70 uppercase">数量</Label>
+                                <Input type="number" v-model.number="newOrder.quantity" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" min="1" />
+                            </div>
+                            <div class="space-y-1.5">
+                                <Label class="block text-xs font-bold opacity-70 uppercase">备注</Label>
+                                <Input v-model="newOrder.remark" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" placeholder="可选" />
+                            </div>
+                        </div>
+                        <div v-if="createOptionsLoading" class="text-xs text-muted-foreground">正在加载可供货代理商和商品...</div>
+                        <div v-else-if="createOptionsError" class="text-xs text-destructive">{{ createOptionsError }}</div>
+                        <div v-else-if="agents.length === 0 || products.length === 0" class="text-xs text-muted-foreground">
+                            当前应用暂无可供货的正常代理商或在售商品
+                        </div>
+                    </div>
+                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary">
+                        供货信息
+                    </span>
+                </div>
+            </div>
+            <DialogFooter>
+                <Button variant="outline" @click="createDialogOpen = false">取消</Button>
+                <Button @click="createOrder" :disabled="createSaving || createOptionsLoading">创建订单</Button>
+            </DialogFooter>
+        </DialogContent>
+    </Dialog>
+
+    <!-- 帮助弹窗 -->
+    <Dialog :open="infoDialog.open" @update:open="v => infoDialog.open = v">
+        <DialogContent class="max-w-[620px]">
+            <DialogHeader>
+                <DialogTitle class="flex items-center">
+                    <HelpCircle class="w-5 h-5 mr-2 text-primary" />
+                    {{ infoDialog.title }}
+                    <span v-if="infoDialog.paged" class="ml-2 text-xs text-muted-foreground font-normal">
+                        ({{ infoDialog.currentIndex + 1 }}/{{ infoDialog.content.length }})
+                    </span>
+                </DialogTitle>
+                <DialogDescription class="sr-only">查看供货管理功能说明</DialogDescription>
+            </DialogHeader>
+            <div class="space-y-4 text-sm text-muted-foreground">
+                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-9">
+                    <p class="min-h-[80px] whitespace-pre-line leading-relaxed">
+                        {{ infoDialog.content[infoDialog.currentIndex] }}
+                    </p>
+                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary">
+                        功能说明
+                    </span>
+                </div>
+                <div v-if="infoDialog.paged && infoDialog.content.length > 1" class="flex items-center justify-between border-t pt-4">
+                    <Button v-if="infoDialog.currentIndex > 0" variant="ghost" size="sm" @click="infoDialog.currentIndex--" class="h-8 text-xs">
+                        <ChevronLeft class="w-4 h-4 mr-1" /> 上一条
+                    </Button>
+                    <div v-else></div>
+                    <Button v-if="infoDialog.currentIndex < infoDialog.content.length - 1" variant="ghost" size="sm" @click="infoDialog.currentIndex++" class="h-8 text-xs">
+                        下一条 <ChevronRight class="w-4 h-4 ml-1" />
+                    </Button>
+                </div>
+            </div>
+        </DialogContent>
+    </Dialog>
+</template>

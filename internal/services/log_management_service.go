@@ -1,0 +1,702 @@
+package services
+
+import (
+	"errors"
+	"time"
+
+	"hexmlm/database/models"
+	"hexmlm/internal/kit"
+
+	"gorm.io/gorm"
+)
+
+var ErrLogManagementLicenseUserNotFound = errors.New("license user not found")
+
+type LogDateFilters struct {
+	StartDate string
+	EndDate   string
+}
+
+type OperationLogFilters struct {
+	AppID     string
+	Module    string
+	Action    string
+	Level     string
+	Keyword   string
+	StartDate string
+	EndDate   string
+}
+
+type OperationLogListResult struct {
+	Total int64
+	Items []models.OperationLog
+}
+
+type ActivationLogFilters struct {
+	AppID     string
+	CardType  string
+	Source    string
+	Keyword   string
+	StartDate string
+	EndDate   string
+}
+
+type ActivationLogListResult struct {
+	Total int64
+	Items []models.ActivationLog
+}
+
+type ActivationLogStats struct {
+	Total       int64
+	TotalTime   int64
+	TotalPoints int64
+	TodayCount  int64
+}
+
+type BalanceLogFilters struct {
+	AppID         string
+	LicenseUserID string
+	Type          string
+	Keyword       string
+	StartDate     string
+	EndDate       string
+}
+
+type BalanceLogListResult struct {
+	Total int64
+	Items []models.BalanceLog
+}
+
+type AgentLedgerFilters struct {
+	AppID     string
+	AgentID   string
+	Type      string
+	Keyword   string
+	StartDate string
+	EndDate   string
+}
+
+type AgentLedgerListResult struct {
+	Total int64
+	Items []models.BalanceLog
+}
+
+type BalanceLogStats struct {
+	Total          int64
+	TotalTimeIn    int64
+	TotalTimeOut   int64
+	TotalPointsIn  int64
+	TotalPointsOut int64
+	TodayCount     int64
+}
+
+type UnbindLogFilters struct {
+	AppID     string
+	Keyword   string
+	Method    string
+	StartDate string
+	EndDate   string
+}
+
+type UnbindLogListResult struct {
+	Total int64
+	Items []models.UnbindLog
+}
+
+type UnbindLogStats struct {
+	Total       int64
+	AdminCount  int64
+	UserCount   int64
+	SystemCount int64
+	TodayCount  int64
+}
+
+type CompensationFilters struct {
+	AppID     string
+	Keyword   string
+	Status    string
+	StartDate string
+	EndDate   string
+}
+
+type CompensationListResult struct {
+	Total int64
+	Items []models.CompensationRecord
+}
+
+type CompensationStats struct {
+	Total       int64
+	Pending     int64
+	Approved    int64
+	Rejected    int64
+	TotalTime   int64
+	TotalPoints int64
+	TodayCount  int64
+	UserCount   int64
+}
+
+type SalesRecordFilters struct {
+	AppID         string
+	OrderType     string
+	PaymentMethod string
+	Keyword       string
+	StartDate     string
+	EndDate       string
+}
+
+type SalesRecordListResult struct {
+	Total int64
+	Items []models.SalesRecord
+}
+
+type SalesStats struct {
+	TotalCount      int64
+	TotalAmount     float64
+	TotalProfit     float64
+	TotalCommission float64
+	TodayCount      int64
+	TodayAmount     float64
+}
+
+type LogManagementService struct {
+	db *gorm.DB
+}
+
+func NewLogManagementService(db ...*gorm.DB) *LogManagementService {
+	selectedDB := selectServiceDB(db...)
+	return &LogManagementService{db: selectedDB}
+}
+
+func (s *LogManagementService) ListOperationLogs(userID string, filters OperationLogFilters, page, pageSize int) (*OperationLogListResult, error) {
+	page, pageSize = normalizeLogPage(page, pageSize)
+	query := s.db.Model(&models.OperationLog{}).Where("user_id = ?", userID)
+	if filters.AppID != "" {
+		query = query.Where("app_id = ?", filters.AppID)
+	}
+	if filters.Module != "" {
+		query = query.Where("module = ?", filters.Module)
+	}
+	if filters.Action != "" {
+		query = query.Where("action = ?", filters.Action)
+	}
+	switch filters.Level {
+	case "error":
+		query = query.Where("success = ?", false)
+	case "warning":
+		query = query.Where("action IN ?", []string{"delete", "config"})
+	case "info":
+		query = query.Where("success = ? AND action NOT IN ?", true, []string{"delete", "config"})
+	}
+	if filters.Keyword != "" {
+		keyword := kit.SanitizeSearchKeyword(filters.Keyword)
+		if keyword != "" {
+			likeKeyword := "%" + keyword + "%"
+			query = query.Where(
+				"detail LIKE ? OR target_id LIKE ? OR ip LIKE ? OR module LIKE ? OR action LIKE ?",
+				likeKeyword, likeKeyword, likeKeyword, likeKeyword, likeKeyword,
+			)
+		}
+	}
+	query = applyLogDateRange(query, filters.StartDate, filters.EndDate)
+
+	var total int64
+	if err := query.Count(&total).Error; err != nil {
+		return nil, err
+	}
+
+	var items []models.OperationLog
+	if err := query.Order("created_at DESC").Offset((page - 1) * pageSize).Limit(pageSize).Find(&items).Error; err != nil {
+		return nil, err
+	}
+	return &OperationLogListResult{Total: total, Items: items}, nil
+}
+
+func (s *LogManagementService) ListActivationLogs(userID string, filters ActivationLogFilters, page, pageSize int) (*ActivationLogListResult, error) {
+	page, pageSize = normalizeLogPage(page, pageSize)
+	query := s.db.Model(&models.ActivationLog{}).Where("user_id = ?", userID)
+	if filters.AppID != "" {
+		query = query.Where("app_id = ?", filters.AppID)
+	}
+	if filters.CardType != "" {
+		query = query.Where("card_type = ?", filters.CardType)
+	}
+	if filters.Source != "" {
+		query = query.Where("source = ?", filters.Source)
+	}
+	if filters.Keyword != "" {
+		keyword := kit.SanitizeSearchKeyword(filters.Keyword)
+		if keyword != "" {
+			query = query.Where("card_code LIKE ? OR username LIKE ?", "%"+keyword+"%", "%"+keyword+"%")
+		}
+	}
+	query = applyLogDateRange(query, filters.StartDate, filters.EndDate)
+
+	var total int64
+	if err := query.Count(&total).Error; err != nil {
+		return nil, err
+	}
+
+	var items []models.ActivationLog
+	if err := query.Order("created_at DESC").Offset((page - 1) * pageSize).Limit(pageSize).Find(&items).Error; err != nil {
+		return nil, err
+	}
+	return &ActivationLogListResult{Total: total, Items: items}, nil
+}
+
+func (s *LogManagementService) GetActivationLogStats(userID, appID string, now time.Time) (*ActivationLogStats, error) {
+	query := s.db.Model(&models.ActivationLog{}).Where("user_id = ?", userID)
+	if appID != "" {
+		query = query.Where("app_id = ?", appID)
+	}
+
+	stats := &ActivationLogStats{}
+	if err := query.Count(&stats.Total).Error; err != nil {
+		return nil, err
+	}
+	if err := query.Session(&gorm.Session{}).Select("COALESCE(SUM(time_value), 0)").Scan(&stats.TotalTime).Error; err != nil {
+		return nil, err
+	}
+	if err := query.Session(&gorm.Session{}).Select("COALESCE(SUM(points_value), 0)").Scan(&stats.TotalPoints).Error; err != nil {
+		return nil, err
+	}
+	today := now.Truncate(24 * time.Hour)
+	if err := query.Session(&gorm.Session{}).Where("created_at >= ?", today).Count(&stats.TodayCount).Error; err != nil {
+		return nil, err
+	}
+	return stats, nil
+}
+
+func (s *LogManagementService) ListBalanceLogs(userID string, filters BalanceLogFilters, page, pageSize int) (*BalanceLogListResult, error) {
+	page, pageSize = normalizeLogPage(page, pageSize)
+	query := s.db.Model(&models.BalanceLog{}).Where("user_id = ?", userID)
+	if filters.AppID != "" {
+		query = query.Where("app_id = ?", filters.AppID)
+	}
+	if filters.LicenseUserID != "" {
+		query = query.Where("license_user_id = ?", filters.LicenseUserID)
+	}
+	if filters.Type != "" && filters.Type != "all" {
+		query = query.Where("type = ?", filters.Type)
+	}
+	if filters.Keyword != "" {
+		keyword := kit.SanitizeSearchKeyword(filters.Keyword)
+		if keyword != "" {
+			likeKeyword := "%" + keyword + "%"
+			query = query.Where("username LIKE ? OR license_user_id LIKE ? OR related_id LIKE ? OR remark LIKE ?", likeKeyword, likeKeyword, likeKeyword, likeKeyword)
+		}
+	}
+	query = applyLogDateRange(query, filters.StartDate, filters.EndDate)
+
+	var total int64
+	if err := query.Count(&total).Error; err != nil {
+		return nil, err
+	}
+
+	var items []models.BalanceLog
+	if err := query.Order("created_at DESC").Offset((page - 1) * pageSize).Limit(pageSize).Find(&items).Error; err != nil {
+		return nil, err
+	}
+	return &BalanceLogListResult{Total: total, Items: items}, nil
+}
+
+func (s *LogManagementService) ListAgentLedger(userID string, filters AgentLedgerFilters, page, pageSize int) (*AgentLedgerListResult, error) {
+	page, pageSize = normalizeLogPage(page, pageSize)
+	query := s.db.Model(&models.BalanceLog{}).
+		Joins("INNER JOIN agents ON agents.agent_id = balance_logs.license_user_id AND agents.user_id = balance_logs.user_id AND agents.deleted_at IS NULL").
+		Where("balance_logs.user_id = ? AND balance_logs.money_change != 0", userID)
+	if filters.AppID != "" {
+		query = query.Where("balance_logs.app_id = ?", filters.AppID)
+	}
+	if filters.AgentID != "" {
+		query = query.Where("balance_logs.license_user_id = ?", filters.AgentID)
+	}
+	if filters.Type != "" && filters.Type != "all" {
+		query = query.Where("balance_logs.type = ?", filters.Type)
+	}
+	if filters.Keyword != "" {
+		keyword := kit.SanitizeSearchKeyword(filters.Keyword)
+		if keyword != "" {
+			likeKeyword := "%" + keyword + "%"
+			query = query.Where("balance_logs.username LIKE ? OR balance_logs.license_user_id LIKE ? OR balance_logs.related_id LIKE ? OR balance_logs.remark LIKE ? OR agents.username LIKE ? OR agents.name LIKE ?", likeKeyword, likeKeyword, likeKeyword, likeKeyword, likeKeyword, likeKeyword)
+		}
+	}
+	query = applyLogDateRange(query, filters.StartDate, filters.EndDate)
+
+	var total int64
+	if err := query.Count(&total).Error; err != nil {
+		return nil, err
+	}
+
+	var items []models.BalanceLog
+	if err := query.Order("balance_logs.created_at DESC").Offset((page - 1) * pageSize).Limit(pageSize).Find(&items).Error; err != nil {
+		return nil, err
+	}
+	return &AgentLedgerListResult{Total: total, Items: items}, nil
+}
+
+func (s *LogManagementService) GetBalanceLogStats(userID, appID string, now time.Time) (*BalanceLogStats, error) {
+	query := s.db.Model(&models.BalanceLog{}).Where("user_id = ?", userID)
+	if appID != "" {
+		query = query.Where("app_id = ?", appID)
+	}
+
+	stats := &BalanceLogStats{}
+	if err := query.Count(&stats.Total).Error; err != nil {
+		return nil, err
+	}
+	if err := query.Session(&gorm.Session{}).Where("time_change > 0").Select("COALESCE(SUM(time_change), 0)").Scan(&stats.TotalTimeIn).Error; err != nil {
+		return nil, err
+	}
+	if err := query.Session(&gorm.Session{}).Where("points_change > 0").Select("COALESCE(SUM(points_change), 0)").Scan(&stats.TotalPointsIn).Error; err != nil {
+		return nil, err
+	}
+	if err := query.Session(&gorm.Session{}).Where("time_change < 0").Select("COALESCE(SUM(ABS(time_change)), 0)").Scan(&stats.TotalTimeOut).Error; err != nil {
+		return nil, err
+	}
+	if err := query.Session(&gorm.Session{}).Where("points_change < 0").Select("COALESCE(SUM(ABS(points_change)), 0)").Scan(&stats.TotalPointsOut).Error; err != nil {
+		return nil, err
+	}
+	today := now.Truncate(24 * time.Hour)
+	if err := query.Session(&gorm.Session{}).Where("created_at >= ?", today).Count(&stats.TodayCount).Error; err != nil {
+		return nil, err
+	}
+	return stats, nil
+}
+
+func (s *LogManagementService) ListUnbindLogs(userID string, filters UnbindLogFilters, page, pageSize int) (*UnbindLogListResult, error) {
+	page, pageSize = normalizeLogPage(page, pageSize)
+	query := s.db.Model(&models.UnbindLog{}).Where("user_id = ?", userID)
+	if filters.AppID != "" {
+		query = query.Where("app_id = ?", filters.AppID)
+	}
+	if filters.Keyword != "" {
+		keyword := kit.SanitizeSearchKeyword(filters.Keyword)
+		if keyword != "" {
+			query = query.Where("username LIKE ? OR old_device_id LIKE ?", "%"+keyword+"%", "%"+keyword+"%")
+		}
+	}
+	if filters.Method != "" {
+		query = query.Where("method = ?", filters.Method)
+	}
+	query = applyLogDateRange(query, filters.StartDate, filters.EndDate)
+
+	var total int64
+	if err := query.Count(&total).Error; err != nil {
+		return nil, err
+	}
+
+	var items []models.UnbindLog
+	if err := query.Order("created_at DESC").Offset((page - 1) * pageSize).Limit(pageSize).Find(&items).Error; err != nil {
+		return nil, err
+	}
+	return &UnbindLogListResult{Total: total, Items: items}, nil
+}
+
+func (s *LogManagementService) GetUnbindLogStats(userID, appID string, now time.Time) (*UnbindLogStats, error) {
+	query := s.db.Model(&models.UnbindLog{}).Where("user_id = ?", userID)
+	if appID != "" {
+		query = query.Where("app_id = ?", appID)
+	}
+
+	stats := &UnbindLogStats{}
+	if err := query.Count(&stats.Total).Error; err != nil {
+		return nil, err
+	}
+	if err := query.Session(&gorm.Session{}).Where("method = ?", "admin").Count(&stats.AdminCount).Error; err != nil {
+		return nil, err
+	}
+	if err := query.Session(&gorm.Session{}).Where("method = ?", "user").Count(&stats.UserCount).Error; err != nil {
+		return nil, err
+	}
+	if err := query.Session(&gorm.Session{}).Where("method = ?", "system").Count(&stats.SystemCount).Error; err != nil {
+		return nil, err
+	}
+	today := now.Truncate(24 * time.Hour)
+	if err := query.Session(&gorm.Session{}).Where("created_at >= ?", today).Count(&stats.TodayCount).Error; err != nil {
+		return nil, err
+	}
+	return stats, nil
+}
+
+func (s *LogManagementService) GetUnbindLogForUser(id, userID string) (*models.UnbindLog, error) {
+	var item models.UnbindLog
+	if err := s.db.Where("unbind_log_id = ? AND user_id = ?", id, userID).First(&item).Error; err != nil {
+		return nil, err
+	}
+	return &item, nil
+}
+
+func (s *LogManagementService) ApproveUnbindLog(item *models.UnbindLog, adminName string, now time.Time) error {
+	return s.db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Model(item).Updates(map[string]interface{}{
+			"status":       models.UnbindLogStatusApproved,
+			"processed_at": now,
+			"processed_by": adminName,
+		}).Error; err != nil {
+			return err
+		}
+		return tx.Model(&models.LicenseUser{}).
+			Where("user_id = ? AND app_id = ?", item.LicenseUserID, item.AppID).
+			Update("device_id", "").Error
+	})
+}
+
+func (s *LogManagementService) RejectUnbindLog(item *models.UnbindLog, adminName string, now time.Time) error {
+	return s.db.Model(item).Updates(map[string]interface{}{
+		"status":       models.UnbindLogStatusRejected,
+		"processed_at": now,
+		"processed_by": adminName,
+	}).Error
+}
+
+func (s *LogManagementService) ListCompensationRecords(userID string, filters CompensationFilters, page, pageSize int) (*CompensationListResult, error) {
+	page, pageSize = normalizeLogPage(page, pageSize)
+	query := s.db.Model(&models.CompensationRecord{}).Where("user_id = ?", userID)
+	if filters.AppID != "" {
+		query = query.Where("app_id = ?", filters.AppID)
+	}
+	switch filters.Status {
+	case models.CompensationStatusPending, models.CompensationStatusApproved, models.CompensationStatusRejected:
+		query = query.Where("status = ?", filters.Status)
+	}
+	if filters.Keyword != "" {
+		keyword := kit.SanitizeSearchKeyword(filters.Keyword)
+		if keyword != "" {
+			query = query.Where("username LIKE ? OR reason LIKE ?", "%"+keyword+"%", "%"+keyword+"%")
+		}
+	}
+	query = applyLogDateRange(query, filters.StartDate, filters.EndDate)
+
+	var total int64
+	if err := query.Count(&total).Error; err != nil {
+		return nil, err
+	}
+
+	var items []models.CompensationRecord
+	if err := query.Order("created_at DESC").Offset((page - 1) * pageSize).Limit(pageSize).Find(&items).Error; err != nil {
+		return nil, err
+	}
+	return &CompensationListResult{Total: total, Items: items}, nil
+}
+
+func (s *LogManagementService) GetCompensationStats(userID, appID string, now time.Time) (*CompensationStats, error) {
+	query := s.db.Model(&models.CompensationRecord{}).Where("user_id = ?", userID)
+	if appID != "" {
+		query = query.Where("app_id = ?", appID)
+	}
+
+	stats := &CompensationStats{}
+	if err := query.Count(&stats.Total).Error; err != nil {
+		return nil, err
+	}
+	approvedQuery := query.Session(&gorm.Session{}).Where("status = ?", models.CompensationStatusApproved)
+	if err := query.Session(&gorm.Session{}).Where("status = ?", models.CompensationStatusPending).Count(&stats.Pending).Error; err != nil {
+		return nil, err
+	}
+	if err := approvedQuery.Count(&stats.Approved).Error; err != nil {
+		return nil, err
+	}
+	if err := query.Session(&gorm.Session{}).Where("status = ?", models.CompensationStatusRejected).Count(&stats.Rejected).Error; err != nil {
+		return nil, err
+	}
+	if err := approvedQuery.Session(&gorm.Session{}).Select("COALESCE(SUM(time_value), 0)").Scan(&stats.TotalTime).Error; err != nil {
+		return nil, err
+	}
+	if err := approvedQuery.Session(&gorm.Session{}).Select("COALESCE(SUM(points_value), 0)").Scan(&stats.TotalPoints).Error; err != nil {
+		return nil, err
+	}
+	today := now.Truncate(24 * time.Hour)
+	if err := query.Session(&gorm.Session{}).Where("created_at >= ?", today).Count(&stats.TodayCount).Error; err != nil {
+		return nil, err
+	}
+	if err := approvedQuery.Session(&gorm.Session{}).Distinct("license_user_id").Count(&stats.UserCount).Error; err != nil {
+		return nil, err
+	}
+	return stats, nil
+}
+
+func (s *LogManagementService) GetCompensationForUser(id, userID string) (*models.CompensationRecord, error) {
+	var record models.CompensationRecord
+	if err := s.db.Where("record_id = ? AND user_id = ?", id, userID).First(&record).Error; err != nil {
+		return nil, err
+	}
+	return &record, nil
+}
+
+func (s *LogManagementService) FindAdminName(userID string) (string, error) {
+	var admin models.User
+	err := s.db.Select("user_id", "username").Where("user_id = ?", userID).First(&admin).Error
+	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+		return "", err
+	}
+	return admin.Username, nil
+}
+
+func (s *LogManagementService) FindLicenseUserForApp(userID, appID string) (*models.LicenseUser, error) {
+	var licenseUser models.LicenseUser
+	if err := s.db.Where("user_id = ? AND app_id = ?", userID, appID).First(&licenseUser).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, ErrLogManagementLicenseUserNotFound
+		}
+		return nil, err
+	}
+	return &licenseUser, nil
+}
+
+func (s *LogManagementService) CreateCompensationRecord(record *models.CompensationRecord) error {
+	return s.db.Create(record).Error
+}
+
+func (s *LogManagementService) ApproveCompensation(record *models.CompensationRecord, operatorID, operatorName string, now time.Time) error {
+	return s.db.Transaction(func(tx *gorm.DB) error {
+		var licenseUser models.LicenseUser
+		if err := tx.Where("user_id = ? AND app_id = ?", record.LicenseUserID, record.AppID).First(&licenseUser).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return ErrLogManagementLicenseUserNotFound
+			}
+			return err
+		}
+
+		beforeTime := licenseUser.BalanceTime
+		beforePoints := licenseUser.BalancePoints
+		afterTime := beforeTime + record.TimeValue
+		afterPoints := beforePoints + record.PointsValue
+
+		if err := tx.Model(record).Updates(map[string]interface{}{
+			"status":        models.CompensationStatusApproved,
+			"processed_at":  now,
+			"operator_id":   operatorID,
+			"operator_name": operatorName,
+		}).Error; err != nil {
+			return err
+		}
+
+		if err := tx.Model(&licenseUser).Updates(map[string]interface{}{
+			"balance_time":   afterTime,
+			"balance_points": afterPoints,
+		}).Error; err != nil {
+			return err
+		}
+
+		balanceLog := models.BalanceLog{
+			UserID:        operatorID,
+			AppID:         record.AppID,
+			LicenseUserID: record.LicenseUserID,
+			Username:      licenseUser.Username,
+			Type:          models.BalanceLogTypeCompensate,
+			TimeChange:    record.TimeValue,
+			PointsChange:  record.PointsValue,
+			BeforeTime:    beforeTime,
+			BeforePoints:  beforePoints,
+			AfterTime:     afterTime,
+			AfterPoints:   afterPoints,
+			RelatedType:   "compensation",
+			RelatedID:     record.RecordID,
+			Remark:        record.Reason,
+		}
+
+		return tx.Create(&balanceLog).Error
+	})
+}
+
+func (s *LogManagementService) RejectCompensation(record *models.CompensationRecord, operatorID, operatorName string, now time.Time) error {
+	return s.db.Model(record).Updates(map[string]interface{}{
+		"status":        models.CompensationStatusRejected,
+		"processed_at":  now,
+		"operator_id":   operatorID,
+		"operator_name": operatorName,
+	}).Error
+}
+
+func (s *LogManagementService) ListSalesRecords(userID string, filters SalesRecordFilters, page, pageSize int) (*SalesRecordListResult, error) {
+	page, pageSize = normalizeLogPage(page, pageSize)
+	query := s.db.Model(&models.SalesRecord{}).Where("user_id = ?", userID)
+	if filters.AppID != "" {
+		query = query.Where("app_id = ?", filters.AppID)
+	}
+	if filters.OrderType != "" {
+		query = query.Where("order_type = ?", filters.OrderType)
+	}
+	if filters.PaymentMethod != "" {
+		query = query.Where("payment_method = ?", filters.PaymentMethod)
+	}
+	if filters.Keyword != "" {
+		keyword := kit.SanitizeSearchKeyword(filters.Keyword)
+		if keyword != "" {
+			likeKeyword := "%" + keyword + "%"
+			clauses := "order_no LIKE ? OR buyer_name LIKE ? OR buyer_id LIKE ?"
+			args := []interface{}{likeKeyword, likeKeyword, likeKeyword}
+			if s.db.Migrator().HasColumn(&models.SalesRecord{}, "product_name") {
+				clauses += " OR product_name LIKE ?"
+				args = append(args, likeKeyword)
+			}
+			query = query.Where(clauses, args...)
+		}
+	}
+	query = applyLogDateRange(query, filters.StartDate, filters.EndDate)
+
+	var total int64
+	if err := query.Count(&total).Error; err != nil {
+		return nil, err
+	}
+
+	var items []models.SalesRecord
+	if err := query.Order("created_at DESC").Offset((page - 1) * pageSize).Limit(pageSize).Find(&items).Error; err != nil {
+		return nil, err
+	}
+	return &SalesRecordListResult{Total: total, Items: items}, nil
+}
+
+func (s *LogManagementService) GetSalesStats(userID, appID string, now time.Time) (*SalesStats, error) {
+	query := s.db.Model(&models.SalesRecord{}).Where("user_id = ?", userID)
+	if appID != "" {
+		query = query.Where("app_id = ?", appID)
+	}
+
+	stats := &SalesStats{}
+	if err := query.Count(&stats.TotalCount).Error; err != nil {
+		return nil, err
+	}
+	if err := query.Session(&gorm.Session{}).Select("COALESCE(SUM(amount), 0)").Scan(&stats.TotalAmount).Error; err != nil {
+		return nil, err
+	}
+	if err := query.Session(&gorm.Session{}).Select("COALESCE(SUM(profit), 0)").Scan(&stats.TotalProfit).Error; err != nil {
+		return nil, err
+	}
+	if err := query.Session(&gorm.Session{}).Select("COALESCE(SUM(commission), 0)").Scan(&stats.TotalCommission).Error; err != nil {
+		return nil, err
+	}
+	today := now.Truncate(24 * time.Hour)
+	todayQuery := query.Session(&gorm.Session{}).Where("created_at >= ?", today)
+	if err := todayQuery.Count(&stats.TodayCount).Error; err != nil {
+		return nil, err
+	}
+	if err := todayQuery.Session(&gorm.Session{}).Select("COALESCE(SUM(amount), 0)").Scan(&stats.TodayAmount).Error; err != nil {
+		return nil, err
+	}
+	return stats, nil
+}
+
+func normalizeLogPage(page, pageSize int) (int, int) {
+	if page < 1 {
+		page = 1
+	}
+	if pageSize < 1 || pageSize > 100 {
+		pageSize = 20
+	}
+	return page, pageSize
+}
+
+func applyLogDateRange(query *gorm.DB, startDate, endDate string) *gorm.DB {
+	if startDate != "" {
+		if t, err := time.Parse("2006-01-02", startDate); err == nil {
+			query = query.Where("created_at >= ?", t)
+		}
+	}
+	if endDate != "" {
+		if t, err := time.Parse("2006-01-02", endDate); err == nil {
+			query = query.Where("created_at <= ?", t.Add(24*time.Hour))
+		}
+	}
+	return query
+}

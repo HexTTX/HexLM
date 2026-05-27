@@ -1,0 +1,192 @@
+package services
+
+import (
+	"testing"
+	"time"
+
+	"hexmlm/database/models"
+
+	"github.com/glebarez/sqlite"
+	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
+)
+
+func setupAdminCardServiceTestDB(t *testing.T) *gorm.DB {
+	t.Helper()
+
+	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(
+		&models.App{},
+		&models.Card{},
+		&models.LicenseUser{},
+		&models.OperationLog{},
+		&models.AgentAuditRecord{},
+	))
+	return db
+}
+
+func TestAdminCardServiceListCardsStatsAndUsernames(t *testing.T) {
+	db := setupAdminCardServiceTestDB(t)
+	service := NewAdminCardService(db)
+	now := time.Date(2026, 5, 15, 10, 0, 0, 0, time.UTC)
+	usedBy := "user-1"
+	require.NoError(t, db.Create(&models.App{AppID: "app-1", UserID: "owner-1", Name: "App 1"}).Error)
+	require.NoError(t, db.Create(&models.App{AppID: "app-2", UserID: "owner-1", Name: "App 2"}).Error)
+	require.NoError(t, db.Create(&models.App{AppID: "app-other", UserID: "owner-2", Name: "Other"}).Error)
+	require.NoError(t, db.Create(&models.LicenseUser{UserID: usedBy, AppID: "app-1", Username: "alice"}).Error)
+
+	cards := []models.Card{
+		{CardID: "card-new", AppID: "app-1", Code: "ALPHA-NEW", Type: "month", Status: models.CardStatusUnused, CreatedAt: now.Add(time.Hour)},
+		{CardID: "card-used", AppID: "app-1", Code: "ALPHA-USED", Type: "month", Status: models.CardStatusBound, UsedBy: &usedBy, CreatedAt: now},
+		{CardID: "card-expired", AppID: "app-1", Code: "BETA-EXPIRED", Type: "week", Status: models.CardStatusExpired},
+		{CardID: "card-app-2", AppID: "app-2", Code: "ALPHA-APP2", Type: "month", Status: models.CardStatusRecharged},
+		{CardID: "card-other", AppID: "app-other", Code: "ALPHA-OTHER", Type: "month", Status: models.CardStatusUnused},
+	}
+	for _, card := range cards {
+		require.NoError(t, db.Create(&card).Error)
+	}
+
+	appIDs, err := service.ListOwnerAppIDs("owner-1")
+	require.NoError(t, err)
+	require.ElementsMatch(t, []string{"app-1", "app-2"}, appIDs)
+
+	result, err := service.ListCards(AdminCardFilters{AppIDs: []string{"app-1"}, Status: "all", Type: "month", Keyword: "ALPHA"}, 1, 10)
+	require.NoError(t, err)
+	require.Equal(t, int64(2), result.Total)
+	require.Equal(t, "card-new", result.Items[0].CardID)
+	require.Equal(t, "card-used", result.Items[1].CardID)
+
+	usernames, err := service.GetCardUsernames(result.Items)
+	require.NoError(t, err)
+	require.Equal(t, "alice", usernames[usedBy])
+
+	stats, err := service.GetCardStats([]string{"app-1", "app-2"})
+	require.NoError(t, err)
+	require.Equal(t, int64(4), stats.Total)
+	require.Equal(t, int64(1), stats.Unused)
+	require.Equal(t, int64(2), stats.Used)
+	require.Equal(t, int64(1), stats.Expired)
+}
+
+func TestAdminCardServiceCreateExportAndDelete(t *testing.T) {
+	db := setupAdminCardServiceTestDB(t)
+	service := NewAdminCardService(db)
+	now := time.Date(2026, 5, 15, 10, 0, 0, 0, time.UTC)
+	cards := []models.Card{
+		{CardID: "card-a", AppID: "app-1", Code: "CODE-A", Type: "month", Status: models.CardStatusUnused, BatchNo: "batch-1", CreatedAt: now.Add(time.Hour)},
+		{CardID: "card-b", AppID: "app-1", Code: "CODE-B", Type: "month", Status: models.CardStatusUnused, BatchNo: "batch-1", CreatedAt: now},
+		{CardID: "card-c", AppID: "app-1", Code: "CODE-C", Type: "week", Status: models.CardStatusDisabled, BatchNo: "batch-2"},
+	}
+	require.NoError(t, service.CreateCards(cards))
+
+	exists, err := service.CardCodeExists("CODE-A")
+	require.NoError(t, err)
+	require.True(t, exists)
+	exists, err = service.CardCodeExists("MISSING")
+	require.NoError(t, err)
+	require.False(t, exists)
+
+	require.NoError(t, service.CreateCard(&models.Card{CardID: "card-manual", AppID: "app-1", Code: "MANUAL", Type: "trial", Status: models.CardStatusUnused}))
+	require.NoError(t, service.CreateOperationLog(&models.OperationLog{LogID: "log-1", UserID: "owner", Module: "card", Action: "create"}))
+
+	codes, err := service.ListExportCardCodes("app-1", "batch-1", models.CardStatusUnused, 100)
+	require.NoError(t, err)
+	require.Equal(t, []string{"CODE-A", "CODE-B"}, codes)
+
+	card, err := service.GetCardByID("card-c")
+	require.NoError(t, err)
+	require.NoError(t, service.DeleteCard(card))
+	_, err = service.GetCardByID("card-c")
+	require.Error(t, err)
+
+	count, err := service.CountOwnedCards([]string{"card-a", "card-b", "card-manual"}, []string{"app-1"})
+	require.NoError(t, err)
+	require.Equal(t, int64(3), count)
+
+	require.NoError(t, service.DeleteCardsByIDs([]string{"card-a"}))
+	deleted, err := service.DeleteCardsByBatch("app-1", "batch-1")
+	require.NoError(t, err)
+	require.Equal(t, int64(1), deleted)
+}
+
+func TestAdminCardServiceBatchStatusOperations(t *testing.T) {
+	db := setupAdminCardServiceTestDB(t)
+	service := NewAdminCardService(db)
+	usedBy := "user-1"
+	cards := []models.Card{
+		{CardID: "card-unused", AppID: "app-1", Code: "UNUSED", Type: "month", Status: models.CardStatusUnused},
+		{CardID: "card-used", AppID: "app-1", Code: "USED", Type: "month", Status: models.CardStatusBound, UsedBy: &usedBy},
+		{CardID: "card-expired", AppID: "app-1", Code: "EXPIRED", Type: "month", Status: models.CardStatusExpired},
+		{CardID: "card-disabled", AppID: "app-1", Code: "DISABLED", Type: "month", Status: models.CardStatusDisabled},
+	}
+	require.NoError(t, service.CreateCards(cards))
+
+	usedCount, err := service.CountUsedCards([]string{"card-unused", "card-used"})
+	require.NoError(t, err)
+	require.Equal(t, int64(1), usedCount)
+
+	require.NoError(t, service.ExpireCards([]string{"card-unused"}))
+	card, err := service.GetCardByID("card-unused")
+	require.NoError(t, err)
+	require.Equal(t, models.CardStatusExpired, card.Status)
+
+	require.NoError(t, service.DisableCards([]string{"card-used"}))
+	card, err = service.GetCardByID("card-used")
+	require.NoError(t, err)
+	require.Equal(t, models.CardStatusDisabled, card.Status)
+
+	invalid, err := service.FindInvalidEnableCards([]string{"card-expired", "card-disabled"})
+	require.NoError(t, err)
+	require.Len(t, invalid, 1)
+	require.Equal(t, "card-expired", invalid[0].CardID)
+
+	disabled, err := service.ListDisabledCards([]string{"card-disabled"})
+	require.NoError(t, err)
+	require.Len(t, disabled, 1)
+	require.NoError(t, service.EnableDisabledCards([]string{"card-disabled"}))
+	card, err = service.GetCardByID("card-disabled")
+	require.NoError(t, err)
+	require.Equal(t, models.CardStatusUnused, card.Status)
+}
+
+func TestAdminCardServiceAgentCardsAndStats(t *testing.T) {
+	db := setupAdminCardServiceTestDB(t)
+	service := NewAdminCardService(db)
+	now := time.Date(2026, 5, 15, 10, 0, 0, 0, time.UTC)
+	usedBy := "user-1"
+	require.NoError(t, db.Create(&models.LicenseUser{UserID: usedBy, AppID: "app-1", Username: "bob"}).Error)
+	cards := []models.Card{
+		{CardID: "card-agent-new", AppID: "app-1", Code: "AGENT-NEW", Type: "month", Status: models.CardStatusUnused, BatchNo: "SO-1", UsedBy: &usedBy, CreatedAt: now.Add(time.Hour)},
+		{CardID: "card-agent-old", AppID: "app-1", Code: "AGENT-OLD", Type: "week", Status: models.CardStatusBound, BatchNo: "SO-2", CreatedAt: now},
+		{CardID: "card-agent-other-app", AppID: "app-2", Code: "AGENT-APP2", Type: "month", Status: models.CardStatusRecharged, BatchNo: "SO-3"},
+		{CardID: "card-other-agent", AppID: "app-1", Code: "OTHER", Type: "month", Status: models.CardStatusUnused},
+	}
+	require.NoError(t, service.CreateCards(cards))
+	records := []models.AgentAuditRecord{
+		{RecordID: "record-new", UserID: "owner", AgentID: "agent-1", AppID: "app-1", CardID: "card-agent-new", CardCode: "AGENT-NEW"},
+		{RecordID: "record-old", UserID: "owner", AgentID: "agent-1", AppID: "app-1", CardID: "card-agent-old", CardCode: "AGENT-OLD"},
+		{RecordID: "record-app2", UserID: "owner", AgentID: "agent-1", AppID: "app-2", CardID: "card-agent-other-app", CardCode: "AGENT-APP2"},
+		{RecordID: "record-other", UserID: "owner", AgentID: "agent-2", AppID: "app-1", CardID: "card-other-agent", CardCode: "OTHER"},
+	}
+	for _, record := range records {
+		require.NoError(t, db.Create(&record).Error)
+	}
+
+	result, err := service.ListAgentCards("agent-1", AgentCardFilters{AppID: "app-1", Status: "all", Keyword: "AGENT", SupplyOrder: ""}, 1, 10)
+	require.NoError(t, err)
+	require.Equal(t, int64(2), result.Total)
+	require.Equal(t, "card-agent-new", result.Items[0].CardID)
+
+	usernames, err := service.GetCardUsernames(result.Items)
+	require.NoError(t, err)
+	require.Equal(t, "bob", usernames[usedBy])
+
+	stats, err := service.GetAgentCardStats("agent-1", "")
+	require.NoError(t, err)
+	require.Equal(t, int64(3), stats.Total)
+	require.Equal(t, int64(1), stats.Unused)
+	require.Equal(t, int64(1), stats.Bound)
+	require.Equal(t, int64(1), stats.Recharged)
+	require.ElementsMatch(t, []AgentCardAppCount{{AppID: "app-1", Count: 2}, {AppID: "app-2", Count: 1}}, stats.ByApp)
+}

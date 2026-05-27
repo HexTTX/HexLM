@@ -1,0 +1,278 @@
+package services
+
+import (
+	"errors"
+	"testing"
+	"time"
+
+	"hexmlm/database/models"
+
+	"github.com/glebarez/sqlite"
+	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
+)
+
+func setupLogManagementServiceTestDB(t *testing.T) *gorm.DB {
+	t.Helper()
+
+	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(
+		&models.OperationLog{},
+		&models.ActivationLog{},
+		&models.BalanceLog{},
+		&models.UnbindLog{},
+		&models.CompensationRecord{},
+		&models.SalesRecord{},
+		&models.LicenseUser{},
+		&models.Agent{},
+		&models.User{},
+	))
+	return db
+}
+
+func TestLogManagementServiceOperationLogFiltersLevelKeywordDateAndPagination(t *testing.T) {
+	db := setupLogManagementServiceTestDB(t)
+	service := NewLogManagementService(db)
+	base := time.Date(2026, 5, 15, 10, 0, 0, 0, time.UTC)
+	logs := []models.OperationLog{
+		{LogID: "op-error", UserID: "owner", AppID: "app-1", Module: "user", Action: "update", TargetID: "target-1", Detail: "alpha failure", IP: "10.0.0.1", Success: false, CreatedAt: base},
+		{LogID: "op-delete", UserID: "owner", AppID: "app-1", Module: "user", Action: "delete", TargetID: "target-2", Detail: "alpha delete", Success: true, CreatedAt: base.Add(time.Hour)},
+		{LogID: "op-info", UserID: "owner", AppID: "app-1", Module: "card", Action: "create", TargetID: "target-3", Detail: "alpha create", Success: true, CreatedAt: base.Add(2 * time.Hour)},
+		{LogID: "op-other-app", UserID: "owner", AppID: "app-2", Module: "user", Action: "update", Detail: "alpha app2", Success: true, CreatedAt: base},
+		{LogID: "op-other-owner", UserID: "other", AppID: "app-1", Module: "user", Action: "update", Detail: "alpha other", Success: false, CreatedAt: base},
+	}
+	require.NoError(t, db.Create(&logs).Error)
+
+	result, err := service.ListOperationLogs("owner", OperationLogFilters{AppID: "app-1", Level: "warning", Keyword: "alpha", StartDate: "2026-05-15", EndDate: "2026-05-15"}, 1, 10)
+	require.NoError(t, err)
+	require.Equal(t, int64(1), result.Total)
+	require.Equal(t, "op-delete", result.Items[0].LogID)
+
+	info, err := service.ListOperationLogs("owner", OperationLogFilters{AppID: "app-1", Level: "info"}, 1, 10)
+	require.NoError(t, err)
+	require.Equal(t, int64(2), info.Total)
+	require.Equal(t, "op-info", info.Items[0].LogID)
+
+	page, err := service.ListOperationLogs("owner", OperationLogFilters{AppID: "app-1"}, 2, 2)
+	require.NoError(t, err)
+	require.Equal(t, int64(3), page.Total)
+	require.Len(t, page.Items, 1)
+	require.Equal(t, "op-error", page.Items[0].LogID)
+}
+
+func TestLogManagementServiceActivationLogsListAndStats(t *testing.T) {
+	db := setupLogManagementServiceTestDB(t)
+	service := NewLogManagementService(db)
+	now := time.Date(2026, 5, 15, 10, 0, 0, 0, time.UTC)
+	logs := []models.ActivationLog{
+		{LogID: "act-1", UserID: "owner", AppID: "app-1", CardID: "card-1", CardCode: "ALPHA", CardType: "time", Source: "client", Username: "alice", TimeValue: 10, PointsValue: 1, CreatedAt: now},
+		{LogID: "act-2", UserID: "owner", AppID: "app-1", CardID: "card-2", CardCode: "BETA", CardType: "points", Source: "admin", Username: "bob", TimeValue: 20, PointsValue: 2, CreatedAt: now.Add(-24 * time.Hour)},
+		{LogID: "act-3", UserID: "owner", AppID: "app-2", CardID: "card-3", CardCode: "ALPHA2", CardType: "time", Source: "client", Username: "alice", TimeValue: 30, PointsValue: 3, CreatedAt: now},
+	}
+	require.NoError(t, db.Create(&logs).Error)
+
+	result, err := service.ListActivationLogs("owner", ActivationLogFilters{AppID: "app-1", CardType: "time", Source: "client", Keyword: "ali"}, 1, 10)
+	require.NoError(t, err)
+	require.Equal(t, int64(1), result.Total)
+	require.Equal(t, "act-1", result.Items[0].LogID)
+
+	stats, err := service.GetActivationLogStats("owner", "app-1", now)
+	require.NoError(t, err)
+	require.Equal(t, int64(2), stats.Total)
+	require.Equal(t, int64(30), stats.TotalTime)
+	require.Equal(t, int64(3), stats.TotalPoints)
+	require.Equal(t, int64(1), stats.TodayCount)
+}
+
+func TestLogManagementServiceBalanceLogsListAndStats(t *testing.T) {
+	db := setupLogManagementServiceTestDB(t)
+	service := NewLogManagementService(db)
+	now := time.Date(2026, 5, 15, 10, 0, 0, 0, time.UTC)
+	logs := []models.BalanceLog{
+		{LogID: "bal-in", UserID: "owner", AppID: "app-1", LicenseUserID: "user-1", Username: "alice", Type: models.BalanceLogTypeRecharge, TimeChange: 30, PointsChange: 5, CreatedAt: now},
+		{LogID: "bal-out", UserID: "owner", AppID: "app-1", LicenseUserID: "user-1", Username: "alice", Type: models.BalanceLogTypeConsume, TimeChange: -10, PointsChange: -2, CreatedAt: now.Add(-24 * time.Hour)},
+		{LogID: "bal-other", UserID: "owner", AppID: "app-2", LicenseUserID: "user-2", Username: "bob", Type: models.BalanceLogTypeRecharge, TimeChange: 100, PointsChange: 20, CreatedAt: now},
+	}
+	require.NoError(t, db.Create(&logs).Error)
+
+	result, err := service.ListBalanceLogs("owner", BalanceLogFilters{AppID: "app-1", LicenseUserID: "user-1", Type: models.BalanceLogTypeRecharge}, 1, 10)
+	require.NoError(t, err)
+	require.Equal(t, int64(1), result.Total)
+	require.Equal(t, "bal-in", result.Items[0].LogID)
+
+	stats, err := service.GetBalanceLogStats("owner", "app-1", now)
+	require.NoError(t, err)
+	require.Equal(t, int64(2), stats.Total)
+	require.Equal(t, int64(30), stats.TotalTimeIn)
+	require.Equal(t, int64(10), stats.TotalTimeOut)
+	require.Equal(t, int64(5), stats.TotalPointsIn)
+	require.Equal(t, int64(2), stats.TotalPointsOut)
+	require.Equal(t, int64(1), stats.TodayCount)
+}
+
+func TestLogManagementServiceListAgentLedgerFiltersAgentMoneyOnly(t *testing.T) {
+	db := setupLogManagementServiceTestDB(t)
+	service := NewLogManagementService(db)
+	now := time.Date(2026, 5, 15, 10, 0, 0, 0, time.UTC)
+	require.NoError(t, db.Create(&[]models.Agent{
+		{AgentID: "agent-1", UserID: "owner", Name: "Alpha Agent", Username: "alpha_agent"},
+		{AgentID: "agent-2", UserID: "owner", Name: "Beta Agent", Username: "beta_agent"},
+		{AgentID: "agent-other", UserID: "other-owner", Name: "Other Agent", Username: "other_agent"},
+	}).Error)
+	require.NoError(t, db.Create(&[]models.BalanceLog{
+		{LogID: "agent-recharge", UserID: "owner", AppID: "", LicenseUserID: "agent-1", Username: "Alpha Agent", Type: models.BalanceLogTypeRecharge, MoneyChange: 100, BeforeMoney: 10, AfterMoney: 110, Remark: "manual topup", CreatedAt: now},
+		{LogID: "agent-consume", UserID: "owner", AppID: "app-1", LicenseUserID: "agent-1", Username: "Alpha Agent", Type: models.BalanceLogTypeConsume, MoneyChange: -35, BeforeMoney: 110, AfterMoney: 75, RelatedType: "agent_supply_order", RelatedID: "SUP-001", Remark: "代理自助创建供货订单", CreatedAt: now.Add(-time.Hour)},
+		{LogID: "agent-refund", UserID: "owner", AppID: "app-2", LicenseUserID: "agent-2", Username: "Beta Agent", Type: models.BalanceLogTypeCompensate, MoneyChange: 20, BeforeMoney: 30, AfterMoney: 50, RelatedType: "supply_order_cancel", RelatedID: "SUP-002", CreatedAt: now.Add(-2 * time.Hour)},
+		{LogID: "license-user-balance", UserID: "owner", AppID: "app-1", LicenseUserID: "license-user-1", Username: "License User", Type: models.BalanceLogTypeRecharge, TimeChange: 30, PointsChange: 5, CreatedAt: now},
+		{LogID: "other-owner-agent", UserID: "other-owner", AppID: "app-1", LicenseUserID: "agent-other", Username: "Other Agent", Type: models.BalanceLogTypeRecharge, MoneyChange: 999, CreatedAt: now},
+	}).Error)
+
+	result, err := service.ListAgentLedger("owner", AgentLedgerFilters{}, 1, 20)
+	require.NoError(t, err)
+	require.Equal(t, int64(3), result.Total)
+	require.Equal(t, "agent-recharge", result.Items[0].LogID)
+	require.Equal(t, "agent-consume", result.Items[1].LogID)
+	require.Equal(t, "agent-refund", result.Items[2].LogID)
+
+	result, err = service.ListAgentLedger("owner", AgentLedgerFilters{AppID: "app-1", Type: models.BalanceLogTypeConsume, Keyword: "SUP-001"}, 1, 20)
+	require.NoError(t, err)
+	require.Equal(t, int64(1), result.Total)
+	require.Equal(t, "agent-consume", result.Items[0].LogID)
+	require.Equal(t, -35.0, result.Items[0].MoneyChange)
+
+	result, err = service.ListAgentLedger("owner", AgentLedgerFilters{AgentID: "agent-2"}, 1, 20)
+	require.NoError(t, err)
+	require.Equal(t, int64(1), result.Total)
+	require.Equal(t, "agent-refund", result.Items[0].LogID)
+}
+
+func TestLogManagementServiceUnbindLogsListStatsApproveAndReject(t *testing.T) {
+	db := setupLogManagementServiceTestDB(t)
+	service := NewLogManagementService(db)
+	now := time.Date(2026, 5, 15, 10, 0, 0, 0, time.UTC)
+	require.NoError(t, db.Create(&models.User{UserID: "owner", Username: "Admin", PasswordHash: "hash"}).Error)
+	require.NoError(t, db.Create(&models.LicenseUser{UserID: "license-1", AppID: "app-1", Username: "alice", PasswordHash: "hash", DeviceID: "device-old"}).Error)
+	logs := []models.UnbindLog{
+		{UnbindLogID: "unbind-approve", UserID: "owner", AppID: "app-1", LicenseUserID: "license-1", Username: "alice", OldDeviceID: "device-old", Method: "admin", Status: models.UnbindLogStatusPending, CreatedAt: now},
+		{UnbindLogID: "unbind-reject", UserID: "owner", AppID: "app-1", LicenseUserID: "license-1", Username: "alice", OldDeviceID: "device-two", Method: "user", Status: models.UnbindLogStatusPending, CreatedAt: now.Add(-24 * time.Hour)},
+		{UnbindLogID: "unbind-system", UserID: "owner", AppID: "app-1", LicenseUserID: "license-1", Username: "alice", Method: "system", Status: models.UnbindLogStatusApproved, CreatedAt: now},
+	}
+	require.NoError(t, db.Create(&logs).Error)
+
+	result, err := service.ListUnbindLogs("owner", UnbindLogFilters{AppID: "app-1", Keyword: "device", Method: "admin"}, 1, 10)
+	require.NoError(t, err)
+	require.Equal(t, int64(1), result.Total)
+	require.Equal(t, "unbind-approve", result.Items[0].UnbindLogID)
+
+	stats, err := service.GetUnbindLogStats("owner", "app-1", now)
+	require.NoError(t, err)
+	require.Equal(t, int64(3), stats.Total)
+	require.Equal(t, int64(1), stats.AdminCount)
+	require.Equal(t, int64(1), stats.UserCount)
+	require.Equal(t, int64(1), stats.SystemCount)
+	require.Equal(t, int64(2), stats.TodayCount)
+
+	adminName, err := service.FindAdminName("owner")
+	require.NoError(t, err)
+	approveItem, err := service.GetUnbindLogForUser("unbind-approve", "owner")
+	require.NoError(t, err)
+	require.NoError(t, service.ApproveUnbindLog(approveItem, adminName, now))
+	var licenseUser models.LicenseUser
+	require.NoError(t, db.Where("user_id = ?", "license-1").First(&licenseUser).Error)
+	require.Empty(t, licenseUser.DeviceID)
+	require.NoError(t, db.Where("unbind_log_id = ?", "unbind-approve").First(approveItem).Error)
+	require.Equal(t, models.UnbindLogStatusApproved, approveItem.Status)
+	require.Equal(t, "Admin", approveItem.ProcessedBy)
+
+	rejectItem, err := service.GetUnbindLogForUser("unbind-reject", "owner")
+	require.NoError(t, err)
+	require.NoError(t, service.RejectUnbindLog(rejectItem, adminName, now))
+	require.NoError(t, db.Where("unbind_log_id = ?", "unbind-reject").First(rejectItem).Error)
+	require.Equal(t, models.UnbindLogStatusRejected, rejectItem.Status)
+}
+
+func TestLogManagementServiceCompensationListStatsCreateApproveAndReject(t *testing.T) {
+	db := setupLogManagementServiceTestDB(t)
+	service := NewLogManagementService(db)
+	now := time.Date(2026, 5, 15, 10, 0, 0, 0, time.UTC)
+	require.NoError(t, db.Create(&models.User{UserID: "owner", Username: "Admin", PasswordHash: "hash"}).Error)
+	require.NoError(t, db.Create(&models.LicenseUser{UserID: "license-1", AppID: "app-1", Username: "alice", PasswordHash: "hash", BalanceTime: 100, BalancePoints: 10}).Error)
+	records := []models.CompensationRecord{
+		{RecordID: "comp-pending", UserID: "owner", AppID: "app-1", LicenseUserID: "license-1", Username: "alice", Type: "time", TimeValue: 30, PointsValue: 3, Reason: "outage", Status: models.CompensationStatusPending, CreatedAt: now},
+		{RecordID: "comp-approved", UserID: "owner", AppID: "app-1", LicenseUserID: "license-1", Username: "alice", Type: "time", TimeValue: 10, PointsValue: 1, Reason: "old", Status: models.CompensationStatusApproved, CreatedAt: now.Add(-24 * time.Hour)},
+		{RecordID: "comp-rejected", UserID: "owner", AppID: "app-1", LicenseUserID: "license-1", Username: "alice", Type: "time", Reason: "bad", Status: models.CompensationStatusRejected, CreatedAt: now},
+	}
+	require.NoError(t, db.Create(&records).Error)
+
+	result, err := service.ListCompensationRecords("owner", CompensationFilters{AppID: "app-1", Keyword: "outage", Status: models.CompensationStatusPending}, 1, 10)
+	require.NoError(t, err)
+	require.Equal(t, int64(1), result.Total)
+	require.Equal(t, "comp-pending", result.Items[0].RecordID)
+
+	stats, err := service.GetCompensationStats("owner", "app-1", now)
+	require.NoError(t, err)
+	require.Equal(t, int64(3), stats.Total)
+	require.Equal(t, int64(1), stats.Pending)
+	require.Equal(t, int64(1), stats.Approved)
+	require.Equal(t, int64(1), stats.Rejected)
+	require.Equal(t, int64(10), stats.TotalTime)
+	require.Equal(t, int64(1), stats.TotalPoints)
+	require.Equal(t, int64(2), stats.TodayCount)
+	require.Equal(t, int64(1), stats.UserCount)
+
+	licenseUser, err := service.FindLicenseUserForApp("license-1", "app-1")
+	require.NoError(t, err)
+	created := &models.CompensationRecord{RecordID: "comp-created", UserID: "owner", AppID: "app-1", LicenseUserID: licenseUser.UserID, Username: licenseUser.Username, Type: "points", PointsValue: 9, Reason: "manual", Status: models.CompensationStatusPending, OperatorID: "owner", OperatorName: "Admin"}
+	require.NoError(t, service.CreateCompensationRecord(created))
+	stored, err := service.GetCompensationForUser("comp-created", "owner")
+	require.NoError(t, err)
+	require.Equal(t, "alice", stored.Username)
+
+	adminName, err := service.FindAdminName("owner")
+	require.NoError(t, err)
+	pending, err := service.GetCompensationForUser("comp-pending", "owner")
+	require.NoError(t, err)
+	require.NoError(t, service.ApproveCompensation(pending, "owner", adminName, now))
+	require.NoError(t, db.Where("user_id = ?", "license-1").First(licenseUser).Error)
+	require.Equal(t, 130, licenseUser.BalanceTime)
+	require.Equal(t, 13, licenseUser.BalancePoints)
+	var balanceLog models.BalanceLog
+	require.NoError(t, db.Where("related_id = ?", "comp-pending").First(&balanceLog).Error)
+	require.Equal(t, models.BalanceLogTypeCompensate, balanceLog.Type)
+	require.Equal(t, 100, balanceLog.BeforeTime)
+	require.Equal(t, 130, balanceLog.AfterTime)
+
+	require.NoError(t, service.RejectCompensation(stored, "owner", adminName, now))
+	require.NoError(t, db.Where("record_id = ?", "comp-created").First(stored).Error)
+	require.Equal(t, models.CompensationStatusRejected, stored.Status)
+
+	_, err = service.FindLicenseUserForApp("missing", "app-1")
+	require.True(t, errors.Is(err, ErrLogManagementLicenseUserNotFound))
+}
+
+func TestLogManagementServiceSalesRecordsListAndStats(t *testing.T) {
+	db := setupLogManagementServiceTestDB(t)
+	service := NewLogManagementService(db)
+	now := time.Date(2026, 5, 15, 10, 0, 0, 0, time.UTC)
+	records := []models.SalesRecord{
+		{RecordID: "sales-1", UserID: "owner", AppID: "app-1", OrderNo: "SO-ALPHA", OrderType: "product", PaymentMethod: "alipay", BuyerID: "buyer-1", BuyerName: "Alice", Amount: 100, Profit: 40, Commission: 5, CreatedAt: now},
+		{RecordID: "sales-2", UserID: "owner", AppID: "app-1", OrderNo: "SO-BETA", OrderType: "card", PaymentMethod: "wxpay", BuyerID: "buyer-2", BuyerName: "Bob", Amount: 50, Profit: 20, Commission: 2, CreatedAt: now.Add(-24 * time.Hour)},
+		{RecordID: "sales-3", UserID: "owner", AppID: "app-2", OrderNo: "SO-GAMMA", OrderType: "product", PaymentMethod: "alipay", BuyerID: "buyer-3", BuyerName: "Alice", Amount: 70, Profit: 30, Commission: 3, CreatedAt: now},
+	}
+	require.NoError(t, db.Create(&records).Error)
+
+	result, err := service.ListSalesRecords("owner", SalesRecordFilters{AppID: "app-1", OrderType: "product", PaymentMethod: "alipay", Keyword: "alpha"}, 1, 10)
+	require.NoError(t, err)
+	require.Equal(t, int64(1), result.Total)
+	require.Equal(t, "sales-1", result.Items[0].RecordID)
+
+	stats, err := service.GetSalesStats("owner", "app-1", now)
+	require.NoError(t, err)
+	require.Equal(t, int64(2), stats.TotalCount)
+	require.InDelta(t, 150, stats.TotalAmount, 0.001)
+	require.InDelta(t, 60, stats.TotalProfit, 0.001)
+	require.InDelta(t, 7, stats.TotalCommission, 0.001)
+	require.Equal(t, int64(1), stats.TodayCount)
+	require.InDelta(t, 100, stats.TodayAmount, 0.001)
+}

@@ -1,0 +1,4 @@
+-- Baseline migration for existing HexLM schemas.
+-- This migration intentionally records the current GORM model state as the
+-- starting point for future versioned migrations. Existing environments should
+-- run it after verifying their schema already matches the current release.

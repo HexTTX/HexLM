@@ -1,0 +1,642 @@
+﻿<script setup lang="ts">
+import { ref, computed, watch, onMounted, type Component } from 'vue';
+import { useDebounceFn } from '@vueuse/core';
+import api from '@/lib/axios';
+import { useAppStore } from '@/stores/app';
+import { Card, CardContent } from '@/components/ui/card';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Textarea } from '@/components/ui/textarea';
+import {
+    Tag, Plus, Edit, Trash2, Gift, Percent, Ticket,
+    Calendar, Eye, EyeOff, MoreHorizontal,
+    Lightbulb, HelpCircle, ChevronLeft, ChevronRight, Package,
+    RefreshCw
+} from 'lucide-vue-next';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { cn } from '@/lib/utils';
+import { dialogInputClass, dialogSelectTriggerClass, dialogTextareaClass } from '@/lib/dialogFormStyles';
+import { useToast } from '@/composables/useToast';
+import ListSearchToolbar from '@/components/ListSearchToolbar.vue';
+import ListLoadingState from '@/components/ListLoadingState.vue';
+import ListEmptyState from '@/components/ListEmptyState.vue';
+import ListErrorState from '@/components/ListErrorState.vue';
+import StaleDataAlert from '@/components/StaleDataAlert.vue';
+import ModuleDisabledState from '@/components/ModuleDisabledState.vue';
+import { useModuleGate } from '@/composables/useModuleGate';
+import { getErrorMessage } from '@/utils/errors';
+
+const toast = useToast();
+const appStore = useAppStore();
+
+const { moduleDisabled, moduleLoading, checkModuleStatus, goToAppConfig } = useModuleGate({
+    disabledWhen: app => !app.market_enabled || !app.promotion_enabled,
+    configTab: 'trial'
+});
+
+interface Promotion {
+    channel_id: string;
+    app_id: string;
+    name: string;
+    description: string;
+    banner: string;
+    type: PromotionType;
+    discount_type: DiscountType;
+    discount_value: number;
+    gift_time: number;
+    gift_points: number;
+    min_purchase: number;
+    max_usage_total: number;
+    max_usage_user: number;
+    apply_to_products: string;
+    apply_to_users: string;
+    start_at: string;
+    end_at: string;
+    status: PromotionStatus;
+    usage_count: number;
+    total_saving: number;
+    created_at: string;
+    updated_at?: string;
+}
+
+const promotions = ref<Promotion[]>([]);
+const loading = ref(false);
+const loadError = ref('');
+const isRefreshing = ref(false);
+
+const searchQuery = ref('');
+
+type PromotionType = 'discount' | 'gift' | 'coupon' | 'bundle';
+type PromotionStatus = 'draft' | 'active' | 'paused' | 'ended';
+type DiscountType = '' | 'percent' | 'fixed';
+type PromotionStatusFilter = 'all' | PromotionStatus;
+type QueryParamValue = string | number | boolean | null | undefined;
+type QueryParams = Record<string, QueryParamValue>;
+
+const statusFilter = ref<PromotionStatusFilter>('all');
+const statusOptions: Array<{ v: PromotionStatusFilter; l: string }> = [
+    { v: 'all', l: '全部' },
+    { v: 'active', l: '进行中' },
+    { v: 'draft', l: '草稿' },
+    { v: 'paused', l: '已暂停' },
+    { v: 'ended', l: '已结束' },
+];
+
+const typeConfig: Record<PromotionType, { label: string; icon: Component; color: string; bg: string }> = {
+    discount: { label: '限时折扣', icon: Percent, color: 'text-blue-500', bg: 'bg-blue-500/10' },
+    gift: { label: '赠送活动', icon: Gift, color: 'text-green-500', bg: 'bg-green-500/10' },
+    coupon: { label: '优惠券', icon: Ticket, color: 'text-purple-500', bg: 'bg-purple-500/10' },
+    bundle: { label: '组合活动', icon: Package, color: 'text-amber-500', bg: 'bg-amber-500/10' }
+};
+
+const statusConfig: Record<PromotionStatus, { label: string; color: string; bg: string }> = {
+    draft: { label: '草稿', color: 'text-blue-500', bg: 'bg-blue-500/10' },
+    active: { label: '进行中', color: 'text-green-500', bg: 'bg-green-500/10' },
+    ended: { label: '已结束', color: 'text-muted-foreground', bg: 'bg-muted' },
+    paused: { label: '已暂停', color: 'text-amber-500', bg: 'bg-amber-500/10' }
+};
+
+const filteredPromotions = computed(() => promotions.value);
+
+
+
+
+
+
+const loadPromotions = async (refresh = false) => {
+    if (!appStore.currentAppId) {
+        promotions.value = [];
+        loadError.value = '';
+        loading.value = false;
+        isRefreshing.value = false;
+        return false;
+    }
+
+    const hadCachedItems = promotions.value.length > 0;
+    if (refresh && hadCachedItems) {
+        isRefreshing.value = true;
+    } else {
+        loading.value = true;
+        promotions.value = [];
+    }
+    loadError.value = '';
+    try {
+        const params: QueryParams = { app_id: appStore.currentAppId };
+        if (statusFilter.value !== 'all') params.status = statusFilter.value;
+        if (searchQuery.value.trim()) params.keyword = searchQuery.value;
+        const res = await api.get('promotions', { params });
+        promotions.value = res.data.items || res.data.data || [];
+        return true;
+    } catch (error: unknown) {
+        loadError.value = getErrorMessage(error, '加载优惠活动失败，请稍后重试');
+        toast.error(loadError.value);
+        return false;
+    } finally {
+        loading.value = false;
+        isRefreshing.value = false;
+    }
+};
+
+
+const refreshPromotions = async () => {
+    const loaded = await loadPromotions(true);
+    if (loaded) {
+        toast.success('优惠活动已刷新');
+    }
+};
+
+watch(() => appStore.currentAppId, () => {
+    checkModuleStatus();
+    loadPromotions();
+});
+
+const debouncedLoadPromotions = useDebounceFn(() => {
+    loadPromotions();
+}, 300);
+
+watch([statusFilter, searchQuery], () => {
+    debouncedLoadPromotions();
+});
+
+onMounted(() => {
+    checkModuleStatus();
+    loadPromotions();
+});
+
+// 编辑弹窗
+const editDialogOpen = ref(false);
+const isNewPromotion = ref(false);
+const editingPromotion = ref<Partial<Promotion>>({});
+
+const toDateInputValue = (value?: string | null) => value ? value.slice(0, 10) : '';
+const formatDateRange = (promotion: Promotion) => {
+    const start = toDateInputValue(promotion.start_at) || '未设置';
+    const end = toDateInputValue(promotion.end_at) || '不限';
+    return `${start} ~ ${end}`;
+};
+
+const defaultPromotion = (): Partial<Promotion> => ({
+    name: '',
+    type: 'discount',
+    status: 'draft',
+    discount_type: 'percent',
+    discount_value: 10,
+    gift_time: 0,
+    gift_points: 0,
+    min_purchase: 0,
+    max_usage_total: 0,
+    max_usage_user: 1,
+    apply_to_products: 'all',
+    apply_to_users: 'all',
+    start_at: new Date().toISOString().slice(0, 10),
+    end_at: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
+    description: '',
+    banner: ''
+});
+
+const openEditDialog = (promotion?: Promotion) => {
+    if (promotion) {
+        editingPromotion.value = {
+            ...JSON.parse(JSON.stringify(promotion)),
+            start_at: toDateInputValue(promotion.start_at),
+            end_at: toDateInputValue(promotion.end_at)
+        };
+        isNewPromotion.value = false;
+    } else {
+        editingPromotion.value = defaultPromotion();
+        isNewPromotion.value = true;
+    }
+    editDialogOpen.value = true;
+};
+
+const buildPromotionPayload = () => ({
+    app_id: appStore.currentAppId,
+    name: editingPromotion.value.name || '',
+    description: editingPromotion.value.description || '',
+    banner: editingPromotion.value.banner || '',
+    type: editingPromotion.value.type || 'discount',
+    discount_type: editingPromotion.value.discount_type || '',
+    discount_value: Number(editingPromotion.value.discount_value || 0),
+    gift_time: Number(editingPromotion.value.gift_time || 0),
+    gift_points: Number(editingPromotion.value.gift_points || 0),
+    min_purchase: Number(editingPromotion.value.min_purchase || 0),
+    max_usage_total: Number(editingPromotion.value.max_usage_total || 0),
+    max_usage_user: Number(editingPromotion.value.max_usage_user || 0),
+    apply_to_products: editingPromotion.value.apply_to_products || 'all',
+    apply_to_users: editingPromotion.value.apply_to_users || 'all',
+    start_at: editingPromotion.value.start_at || '',
+    end_at: editingPromotion.value.end_at || '',
+    status: editingPromotion.value.status || 'draft'
+});
+
+const savePromotion = async () => {
+    if (!editingPromotion.value.name) {
+        toast.warning('请输入活动名称');
+        return;
+    }
+    try {
+        const payload = buildPromotionPayload();
+        if (isNewPromotion.value) {
+            await api.post('promotions', payload);
+            toast.success('活动已创建');
+        } else {
+            await api.put(`/promotions/${editingPromotion.value.channel_id}`, payload);
+            toast.success('活动已更新');
+        }
+        await loadPromotions();
+        editDialogOpen.value = false;
+    } catch (error: unknown) {
+        toast.error(getErrorMessage(error, '保存失败'));
+    }
+};
+
+const toggleStatus = async (promotion: Promotion) => {
+    try {
+        let newStatus = promotion.status;
+        if (promotion.status === 'active') newStatus = 'paused';
+        else if (promotion.status === 'paused') newStatus = 'active';
+        else if (promotion.status === 'draft') newStatus = 'active';
+
+        await api.put(`/promotions/${promotion.channel_id}/status`, { status: newStatus });
+        promotion.status = newStatus;
+        newStatus === 'active' ? toast.enabled('活动已启动') : toast.paused('活动已暂停');
+    } catch (error: unknown) {
+        toast.error(getErrorMessage(error, '操作失败'));
+    }
+};
+
+const deletePromotion = async (promotion: Promotion) => {
+    try {
+        await api.delete(`/promotions/${promotion.channel_id}`);
+        toast.deleted('活动已删除');
+        await loadPromotions();
+    } catch (error: unknown) {
+        toast.error(getErrorMessage(error, '删除失败'));
+    }
+};
+
+const formatMoney = (amount: number) => {
+    if (amount >= 10000) return `¥${(amount / 10000).toFixed(1)}万`;
+    return `¥${amount.toLocaleString()}`;
+};
+
+const getRuleText = (promotion: Promotion) => {
+    switch (promotion.type) {
+        case 'discount':
+            if (promotion.discount_type === 'percent') {
+                return promotion.min_purchase ? `满¥${promotion.min_purchase}减${promotion.discount_value}%` : `全场减${promotion.discount_value}%`;
+            }
+            if (promotion.discount_type === 'fixed') {
+                return promotion.min_purchase ? `满¥${promotion.min_purchase}减¥${promotion.discount_value}` : `立减¥${promotion.discount_value}`;
+            }
+            return '折扣规则未配置';
+        case 'coupon':
+            return promotion.min_purchase ? `满¥${promotion.min_purchase}用券` : '无门槛优惠券';
+        case 'gift':
+            return `赠送 ${promotion.gift_time || 0} 分钟 / ${promotion.gift_points || 0} 点`;
+        case 'bundle':
+            return promotion.min_purchase ? `组合满¥${promotion.min_purchase}可用` : '组合商品优惠';
+        default:
+            return '';
+    }
+};
+
+// 帮助信息
+const infoDialog = ref<{ open: boolean; title: string; content: string[]; paged: boolean; currentIndex: number }>({
+    open: false, title: '', content: [], paged: false, currentIndex: 0
+});
+
+const showHelp = () => {
+    infoDialog.value = {
+        open: true,
+        title: '优惠活动说明',
+        content: [
+            '【限时折扣】\n设置特定时间段内的商品折扣，可设置最低消费门槛。',
+            '【赠送活动】\n按消费门槛赠送时长或点数，适合提升用户充值意愿。',
+            '【优惠券】\n配置固定金额或百分比优惠，可限制总使用次数和单用户次数。',
+            '【组合活动】\n用于组合商品促销，可设置最低消费门槛和优惠值。'
+        ],
+        paged: true,
+        currentIndex: 0
+    };
+};
+</script>
+
+<template>
+    <ModuleDisabledState
+        v-if="moduleLoading || moduleDisabled"
+        :loading="moduleLoading"
+        :disabled="moduleDisabled"
+        title="优惠活动已禁用"
+        description="当前应用的优惠活动功能未启用。如需使用此功能，请前往应用配置中开启「商城」和「优惠活动」选项。"
+        @configure="goToAppConfig"
+    />
+
+    <!-- 正常内容 -->
+    <div v-else class="flex-1 overflow-y-auto p-4 space-y-4 animate-in fade-in duration-300">
+
+        <!-- Teleport 按钮和帮助到 Tabs 右侧 -->
+        <Teleport to="#page-header-actions">
+            <div class="flex items-center gap-2">
+                <Button size="sm" variant="outline" class="h-8 text-xs" :disabled="isRefreshing || !appStore.currentAppId" @click="refreshPromotions">
+                    <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': isRefreshing }" /> 刷新
+                </Button>
+                <Button v-if="filteredPromotions.length > 0" size="sm" class="h-8 text-xs" @click="openEditDialog()">
+                    <Plus class="w-3.5 h-3.5 mr-1.5" /> 创建活动
+                </Button>
+                <Lightbulb @click="showHelp" class="w-4 h-4 text-amber-400/60 hover:text-amber-400 cursor-pointer transition-colors" />
+            </div>
+        </Teleport>
+
+        <!-- 搜索和筛选 -->
+        <ListSearchToolbar
+            v-model="searchQuery"
+            search-id="promotion-search"
+            search-label="搜索促销活动"
+            search-placeholder="搜索活动名称、描述或活动ID..."
+            :disabled="!appStore.currentAppId"
+        >
+            <template #filters>
+                <button v-for="opt in statusOptions"
+                    :key="opt.v" @click="statusFilter = opt.v"
+                    :class="cn('px-3 py-1 text-xs font-medium rounded transition-colors', statusFilter === opt.v ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')">
+                    {{ opt.l }}
+                </button>
+            </template>
+        </ListSearchToolbar>
+
+        <ListLoadingState v-if="loading" />
+
+        <ListEmptyState v-else-if="!appStore.currentAppId" :icon="Tag" message="暂无优惠活动，请先创建应用" compact>
+            <Button @click="openEditDialog()" disabled>
+                <Plus class="w-4 h-4 mr-2" /> 创建活动
+            </Button>
+        </ListEmptyState>
+
+        <ListErrorState
+            v-else-if="loadError && filteredPromotions.length === 0"
+            title="优惠活动暂时不可用"
+            :message="loadError"
+            @retry="loadPromotions"
+        />
+
+        <!-- 活动列表 -->
+        <div v-else-if="filteredPromotions.length > 0" class="space-y-4">
+            <StaleDataAlert
+                v-if="loadError"
+                title="当前显示的是上次成功加载的优惠活动"
+                :message="loadError"
+                @retry="refreshPromotions"
+            />
+
+            <div class="space-y-3">
+            <Card v-for="promotion in filteredPromotions" :key="promotion.channel_id"
+                :class="cn(
+                    'shadow-none border-muted transition-all duration-200 cursor-pointer',
+                    'hover:border-primary/30 hover:shadow-md hover:shadow-primary/5 hover:scale-[1.005]',
+                    promotion.status === 'ended' && 'opacity-50'
+                )">
+                <CardContent class="p-4">
+                    <div class="flex items-start justify-between">
+                        <!-- 左侧信息 -->
+                        <div class="flex items-start space-x-4 flex-1">
+                            <div :class="cn('p-3 rounded-xl', typeConfig[promotion.type].bg)">
+                                <component :is="typeConfig[promotion.type].icon" :class="cn('w-6 h-6', typeConfig[promotion.type].color)" />
+                            </div>
+                            <div class="flex-1">
+                                <div class="flex items-center space-x-2 mb-1">
+                                    <h3 class="font-bold">{{ promotion.name }}</h3>
+                                    <Badge :class="cn('text-[10px] h-4', typeConfig[promotion.type].bg, typeConfig[promotion.type].color)">
+                                        {{ typeConfig[promotion.type].label }}
+                                    </Badge>
+                                    <Badge :class="cn('text-[10px] h-4', statusConfig[promotion.status].bg, statusConfig[promotion.status].color)">
+                                        {{ statusConfig[promotion.status].label }}
+                                    </Badge>
+                                </div>
+                                <p class="text-xs text-muted-foreground mb-2">{{ promotion.description }}</p>
+                                <div class="flex items-center space-x-4 text-xs">
+                                    <span class="flex items-center text-muted-foreground">
+                                        <Calendar class="w-3.5 h-3.5 mr-1" />
+                                        {{ formatDateRange(promotion) }}
+                                    </span>
+                                    <span class="font-medium text-primary">{{ getRuleText(promotion) }}</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- 右侧统计和操作 -->
+                        <div class="flex items-center space-x-6">
+                            <div class="grid grid-cols-3 gap-6 text-center">
+                                <div>
+                                    <p class="text-lg font-bold">{{ (promotion.usage_count || 0).toLocaleString() }}</p>
+                                    <p class="text-[10px] text-muted-foreground">使用次数</p>
+                                </div>
+                                <div>
+                                    <p class="text-lg font-bold text-amber-600">{{ formatMoney(promotion.total_saving || 0) }}</p>
+                                    <p class="text-[10px] text-muted-foreground">优惠金额</p>
+                                </div>
+                                <div>
+                                    <p class="text-lg font-bold text-green-600">{{ promotion.max_usage_total || '不限' }}</p>
+                                    <p class="text-[10px] text-muted-foreground">总次数</p>
+                                </div>
+                            </div>
+                            <DropdownMenu>
+                                <DropdownMenuTrigger as-child>
+                                    <Button variant="ghost" size="icon" tooltip="更多操作" class="h-8 w-8">
+                                        <MoreHorizontal class="w-4 h-4" />
+                                    </Button>
+                                </DropdownMenuTrigger>
+                                <DropdownMenuContent align="end">
+                                    <DropdownMenuItem @click="openEditDialog(promotion)">
+                                        <Edit class="w-4 h-4 mr-2" /> 编辑
+                                    </DropdownMenuItem>
+                                    <DropdownMenuItem v-if="promotion.status !== 'ended'" @click="toggleStatus(promotion)">
+                                        <component :is="promotion.status === 'active' ? EyeOff : Eye" class="w-4 h-4 mr-2" />
+                                        {{ promotion.status === 'active' ? '暂停' : '启动' }}
+                                    </DropdownMenuItem>
+                                    <DropdownMenuItem @click="deletePromotion(promotion)" class="text-destructive">
+                                        <Trash2 class="w-4 h-4 mr-2" /> 删除
+                                    </DropdownMenuItem>
+                                </DropdownMenuContent>
+                            </DropdownMenu>
+                        </div>
+                    </div>
+                </CardContent>
+            </Card>
+            </div>
+        </div>
+
+        <!-- 空状态 -->
+        <ListEmptyState v-else :icon="Tag" message="暂无优惠活动" compact>
+            <Button @click="openEditDialog()">
+                <Plus class="w-4 h-4 mr-2" /> 创建活动
+            </Button>
+        </ListEmptyState>
+    </div>
+
+    <!-- 编辑活动弹窗 -->
+    <Dialog :open="editDialogOpen" @update:open="v => editDialogOpen = v">
+        <DialogContent class="max-w-[620px]">
+            <DialogHeader>
+                <DialogTitle class="flex items-center">
+                    <Tag class="w-5 h-5 mr-2 text-primary" />
+                    {{ isNewPromotion ? '创建活动' : '编辑活动' }}
+                </DialogTitle>
+                <DialogDescription>配置优惠活动的基本信息和优惠规则</DialogDescription>
+            </DialogHeader>
+            <div class="max-h-[72vh] space-y-3 overflow-y-auto pr-1">
+                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
+                    <div class="space-y-3">
+                        <div class="grid gap-2 sm:grid-cols-[minmax(0,1fr)_140px]">
+                            <div class="space-y-1.5">
+                                <Label class="block text-xs font-bold opacity-70 uppercase">活动名称</Label>
+                                <Input v-model="editingPromotion.name" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" placeholder="输入活动名称..." />
+                            </div>
+                            <div class="space-y-1.5">
+                                <Label class="block text-xs font-bold opacity-70 uppercase">活动类型</Label>
+                                <Select v-model="editingPromotion.type">
+                                    <SelectTrigger :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]"><SelectValue /></SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem value="discount">限时折扣</SelectItem>
+                                        <SelectItem value="gift">赠送活动</SelectItem>
+                                        <SelectItem value="coupon">优惠券</SelectItem>
+                                        <SelectItem value="bundle">组合活动</SelectItem>
+                                    </SelectContent>
+                                </Select>
+                            </div>
+                        </div>
+                        <div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-[132px_132px_minmax(0,1fr)_minmax(0,1fr)]">
+                            <div class="space-y-1.5">
+                                <Label class="block text-xs font-bold opacity-70 uppercase">总次数</Label>
+                                <Input type="number" v-model.number="editingPromotion.max_usage_total" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" placeholder="0为不限" />
+                            </div>
+                            <div class="space-y-1.5">
+                                <Label class="block text-xs font-bold opacity-70 uppercase">每人次数</Label>
+                                <Input type="number" v-model.number="editingPromotion.max_usage_user" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" placeholder="0为不限" />
+                            </div>
+                            <div class="space-y-1.5">
+                                <Label class="block text-xs font-bold opacity-70 uppercase">开始时间</Label>
+                                <Input type="date" v-model="editingPromotion.start_at" :class="['promotion-date-input h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
+                            </div>
+                            <div class="space-y-1.5 sm:col-span-2 lg:col-span-1">
+                                <Label class="block text-xs font-bold opacity-70 uppercase">结束时间</Label>
+                                <Input type="date" v-model="editingPromotion.end_at" :class="['promotion-date-input h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
+                            </div>
+                        </div>
+                    </div>
+                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary">
+                        基础信息
+                    </span>
+                </div>
+
+                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
+
+                    <div v-if="editingPromotion.type === 'discount' || editingPromotion.type === 'coupon' || editingPromotion.type === 'bundle'" class="grid gap-2 sm:grid-cols-3">
+                        <div class="space-y-1.5">
+                            <Label class="block text-xs font-bold opacity-70 uppercase">优惠类型</Label>
+                            <Select v-model="editingPromotion.discount_type">
+                                <SelectTrigger :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]"><SelectValue /></SelectTrigger>
+                                <SelectContent>
+                                    <SelectItem value="percent">百分比</SelectItem>
+                                    <SelectItem value="fixed">固定金额</SelectItem>
+                                </SelectContent>
+                            </Select>
+                        </div>
+                        <div class="space-y-1.5">
+                            <Label class="block text-xs font-bold opacity-70 uppercase">优惠值</Label>
+                            <Input type="number" v-model.number="editingPromotion.discount_value" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" placeholder="百分比或金额" />
+                        </div>
+                        <div class="space-y-1.5">
+                            <Label class="block text-xs font-bold opacity-70 uppercase">最低消费 (¥)</Label>
+                            <Input type="number" v-model.number="editingPromotion.min_purchase" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" placeholder="0为不限" />
+                        </div>
+                    </div>
+
+                    <div v-else class="grid gap-2 sm:grid-cols-3">
+                        <div class="space-y-1.5">
+                            <Label class="block text-xs font-bold opacity-70 uppercase">赠送分钟</Label>
+                            <Input type="number" v-model.number="editingPromotion.gift_time" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
+                        </div>
+                        <div class="space-y-1.5">
+                            <Label class="block text-xs font-bold opacity-70 uppercase">赠送点数</Label>
+                            <Input type="number" v-model.number="editingPromotion.gift_points" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
+                        </div>
+                        <div class="space-y-1.5">
+                            <Label class="block text-xs font-bold opacity-70 uppercase">最低消费 (¥)</Label>
+                            <Input type="number" v-model.number="editingPromotion.min_purchase" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" placeholder="0为不限" />
+                        </div>
+                    </div>
+                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-cyan-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-cyan-600 dark:text-cyan-400">
+                        活动规则
+                    </span>
+                </div>
+
+                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-9">
+                    <Textarea v-model="editingPromotion.description" rows="3" :class="['w-full min-w-0 rounded-md', dialogTextareaClass]" placeholder="简短描述活动内容..." />
+                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-amber-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-amber-600 dark:text-amber-400">
+                        活动描述
+                    </span>
+                </div>
+            </div>
+            <DialogFooter>
+                <Button variant="outline" @click="editDialogOpen = false">取消</Button>
+                <Button @click="savePromotion">保存</Button>
+            </DialogFooter>
+        </DialogContent>
+    </Dialog>
+
+    <!-- 帮助弹窗 -->
+    <Dialog :open="infoDialog.open" @update:open="v => infoDialog.open = v">
+        <DialogContent class="max-w-[620px]">
+            <DialogHeader>
+                <DialogTitle class="flex items-center">
+                    <HelpCircle class="w-5 h-5 mr-2 text-primary" />
+                    {{ infoDialog.title }}
+                    <span v-if="infoDialog.paged" class="ml-2 text-xs text-muted-foreground font-normal">
+                        ({{ infoDialog.currentIndex + 1 }}/{{ infoDialog.content.length }})
+                    </span>
+                </DialogTitle>
+                <DialogDescription class="sr-only">查看优惠活动功能说明</DialogDescription>
+            </DialogHeader>
+            <div class="space-y-4 text-sm text-muted-foreground">
+                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
+                    <p class="min-h-[80px] whitespace-pre-line leading-relaxed">
+                        {{ infoDialog.content[infoDialog.currentIndex] }}
+                    </p>
+                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary">
+                        功能说明
+                    </span>
+                </div>
+                <div v-if="infoDialog.paged && infoDialog.content.length > 1" class="flex items-center justify-between border-t pt-4">
+                    <Button v-if="infoDialog.currentIndex > 0" variant="ghost" size="sm" @click="infoDialog.currentIndex--" class="h-8 text-xs">
+                        <ChevronLeft class="w-4 h-4 mr-1" /> 上一条
+                    </Button>
+                    <div v-else></div>
+                    <Button v-if="infoDialog.currentIndex < infoDialog.content.length - 1" variant="ghost" size="sm" @click="infoDialog.currentIndex++" class="h-8 text-xs">
+                        下一条 <ChevronRight class="w-4 h-4 ml-1" />
+                    </Button>
+                </div>
+            </div>
+        </DialogContent>
+    </Dialog>
+</template>
+
+
+<style>
+input.promotion-date-input[type="date"] {
+    color-scheme: light dark;
+}
+
+input.promotion-date-input[type="date"]::-webkit-calendar-picker-indicator {
+    cursor: pointer;
+    opacity: 0.72;
+}
+
+input.promotion-date-input[type="date"]::-webkit-calendar-picker-indicator:hover {
+    opacity: 1;
+}
+</style>

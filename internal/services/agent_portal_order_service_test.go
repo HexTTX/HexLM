@@ -1,0 +1,173 @@
+package services
+
+import (
+	"testing"
+	"time"
+
+	"hexmlm/database/models"
+
+	"github.com/glebarez/sqlite"
+	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
+)
+
+func setupAgentPortalOrderServiceTestDB(t *testing.T) *gorm.DB {
+	t.Helper()
+
+	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(&models.Agent{}, &models.Product{}, &models.SupplyOrder{}, &models.BalanceLog{}))
+	return db
+}
+
+func TestAgentPortalOrderServiceListProductsFiltersActiveKeywordAndSorts(t *testing.T) {
+	db := setupAgentPortalOrderServiceTestDB(t)
+	service := NewAgentPortalOrderService(db)
+	now := time.Date(2026, 5, 14, 10, 0, 0, 0, time.UTC)
+	products := []models.Product{
+		{ProductID: "product-later", AppID: "app-1", Name: "Alpha Later", Type: models.ProductTypeTime, Price: 10, Status: models.ProductStatusActive, SortOrder: 2, CreatedAt: now.Add(time.Hour)},
+		{ProductID: "product-first-new", AppID: "app-1", Name: "Alpha New", Type: models.ProductTypeTime, Price: 10, Status: models.ProductStatusActive, SortOrder: 1, CreatedAt: now.Add(2 * time.Hour)},
+		{ProductID: "product-first-old", AppID: "app-1", Name: "Alpha Old", Type: models.ProductTypeTime, Price: 10, Status: models.ProductStatusActive, SortOrder: 1, CreatedAt: now},
+		{ProductID: "product-inactive", AppID: "app-1", Name: "Alpha Hidden", Type: models.ProductTypeTime, Price: 10, Status: models.ProductStatusInactive, SortOrder: 0},
+		{ProductID: "product-other-app", AppID: "app-2", Name: "Alpha Other", Type: models.ProductTypeTime, Price: 10, Status: models.ProductStatusActive, SortOrder: 0},
+		{ProductID: "product-other-name", AppID: "app-1", Name: "Beta", Type: models.ProductTypeTime, Price: 10, Status: models.ProductStatusActive, SortOrder: 0},
+	}
+	for _, product := range products {
+		require.NoError(t, db.Create(&product).Error)
+	}
+
+	result, err := service.ListProducts("app-1", "Alpha")
+	require.NoError(t, err)
+	require.Len(t, result, 3)
+	require.Equal(t, "product-first-new", result[0].ProductID)
+	require.Equal(t, "product-first-old", result[1].ProductID)
+	require.Equal(t, "product-later", result[2].ProductID)
+}
+
+func TestAgentPortalOrderServiceGetProductStats(t *testing.T) {
+	db := setupAgentPortalOrderServiceTestDB(t)
+	service := NewAgentPortalOrderService(db)
+	products := []models.Product{
+		{ProductID: "product-active", AppID: "app-1", Name: "Active", Type: models.ProductTypeTime, Price: 10, Status: models.ProductStatusActive},
+		{ProductID: "product-inactive", AppID: "app-1", Name: "Inactive", Type: models.ProductTypeTime, Price: 10, Status: models.ProductStatusInactive},
+		{ProductID: "product-soldout", AppID: "app-1", Name: "Soldout", Type: models.ProductTypeTime, Price: 10, Status: models.ProductStatusSoldout},
+		{ProductID: "product-other", AppID: "app-2", Name: "Other", Type: models.ProductTypeTime, Price: 10, Status: models.ProductStatusActive},
+	}
+	for _, product := range products {
+		require.NoError(t, db.Create(&product).Error)
+	}
+
+	stats := service.GetProductStats("app-1")
+	require.Equal(t, int64(3), stats.Total)
+	require.Equal(t, int64(1), stats.Active)
+	require.Equal(t, int64(1), stats.Inactive)
+	require.Equal(t, int64(1), stats.Soldout)
+	require.Equal(t, int64(0), stats.TotalSold)
+	require.Equal(t, 0.0, stats.TotalRevenue)
+}
+
+func TestAgentPortalOrderServiceListSupplyOrdersFiltersAndPaginates(t *testing.T) {
+	db := setupAgentPortalOrderServiceTestDB(t)
+	service := NewAgentPortalOrderService(db)
+	now := time.Date(2026, 5, 14, 10, 0, 0, 0, time.UTC)
+	orders := []models.SupplyOrder{
+		{OrderNo: "SUP-1", UserID: "owner-1", AgentID: "agent-1", AppID: "app-1", ProductName: "Alpha Month", Status: models.SupplyOrderStatusPending, TotalPrice: 10, CreatedAt: now.Add(-time.Hour)},
+		{OrderNo: "SUP-2", UserID: "owner-1", AgentID: "agent-1", AppID: "app-1", ProductName: "Alpha Year", Status: models.SupplyOrderStatusPending, TotalPrice: 20, CreatedAt: now},
+		{OrderNo: "SUP-3", UserID: "owner-1", AgentID: "agent-1", AppID: "app-2", ProductName: "Alpha Other App", Status: models.SupplyOrderStatusPending, TotalPrice: 30, CreatedAt: now.Add(time.Hour)},
+		{OrderNo: "SUP-4", UserID: "owner-1", AgentID: "agent-1", AppID: "app-1", ProductName: "Beta", Status: models.SupplyOrderStatusCompleted, TotalPrice: 40, CreatedAt: now.Add(2 * time.Hour)},
+		{OrderNo: "SUP-5", UserID: "owner-1", AgentID: "agent-2", AppID: "app-1", ProductName: "Alpha Other Agent", Status: models.SupplyOrderStatusPending, TotalPrice: 50, CreatedAt: now.Add(3 * time.Hour)},
+	}
+	for _, order := range orders {
+		require.NoError(t, db.Create(&order).Error)
+	}
+
+	result, err := service.ListSupplyOrders("owner-1", "agent-1", []string{"app-1"}, AgentPortalSupplyOrderFilters{
+		Status:  models.SupplyOrderStatusPending,
+		Keyword: "Alpha",
+	}, 1, 1)
+	require.NoError(t, err)
+	require.Equal(t, int64(2), result.Total)
+	require.Len(t, result.Items, 1)
+	require.Equal(t, "SUP-2", result.Items[0].OrderNo)
+
+	empty, err := service.ListSupplyOrders("owner-1", "agent-1", nil, AgentPortalSupplyOrderFilters{}, 1, 20)
+	require.NoError(t, err)
+	require.Equal(t, int64(0), empty.Total)
+	require.Empty(t, empty.Items)
+}
+
+func TestAgentPortalOrderServiceGetSupplyOrderStats(t *testing.T) {
+	db := setupAgentPortalOrderServiceTestDB(t)
+	service := NewAgentPortalOrderService(db)
+	orders := []models.SupplyOrder{
+		{OrderNo: "SUP-1", UserID: "owner-1", AgentID: "agent-1", AppID: "app-1", ProductName: "A", Status: models.SupplyOrderStatusPending, TotalPrice: 10},
+		{OrderNo: "SUP-2", UserID: "owner-1", AgentID: "agent-1", AppID: "app-1", ProductName: "B", Status: models.SupplyOrderStatusProcessing, TotalPrice: 20},
+		{OrderNo: "SUP-3", UserID: "owner-1", AgentID: "agent-1", AppID: "app-2", ProductName: "C", Status: models.SupplyOrderStatusCompleted, TotalPrice: 30},
+		{OrderNo: "SUP-4", UserID: "owner-1", AgentID: "agent-1", AppID: "app-2", ProductName: "D", Status: models.SupplyOrderStatusFailed, TotalPrice: 40},
+		{OrderNo: "SUP-5", UserID: "owner-1", AgentID: "agent-2", AppID: "app-1", ProductName: "E", Status: models.SupplyOrderStatusCompleted, TotalPrice: 50},
+	}
+	for _, order := range orders {
+		require.NoError(t, db.Create(&order).Error)
+	}
+
+	stats := service.GetSupplyOrderStats("owner-1", "agent-1", []string{"app-1", "app-2"})
+	require.Equal(t, int64(4), stats.Total)
+	require.Equal(t, int64(1), stats.Pending)
+	require.Equal(t, int64(1), stats.Processing)
+	require.Equal(t, int64(1), stats.Completed)
+	require.Equal(t, int64(1), stats.Failed)
+	require.Equal(t, 30.0, stats.TotalAmount)
+}
+
+func TestAgentPortalOrderServiceCreateSupplyOrderRejectsInvalidInputs(t *testing.T) {
+	db := setupAgentPortalOrderServiceTestDB(t)
+	service := NewAgentPortalOrderService(db)
+	require.NoError(t, db.Create(&models.Product{ProductID: "product-inactive", AppID: "app-1", Name: "Inactive", Type: models.ProductTypeTime, Price: 100, Status: models.ProductStatusInactive}).Error)
+	require.NoError(t, db.Create(&models.Product{ProductID: "product-active", AppID: "app-1", Name: "Active", Type: models.ProductTypeTime, Price: 100, Status: models.ProductStatusActive}).Error)
+	require.NoError(t, db.Create(&models.Agent{AgentID: "agent-1", UserID: "owner-1", Username: "agent1", Name: "Agent", Balance: 50, DiscountRate: 80}).Error)
+
+	agent := &models.Agent{AgentID: "agent-1", UserID: "owner-1", Name: "Agent", Balance: 50, DiscountRate: 80}
+	_, err := service.CreateSupplyOrder(agent, AgentPortalCreateSupplyOrderRequest{AppID: "app-1", ProductID: "product-inactive", Quantity: 1})
+	require.ErrorIs(t, err, ErrAgentPortalOrderProductUnavailable)
+
+	agent.DiscountRate = 0
+	_, err = service.CreateSupplyOrder(agent, AgentPortalCreateSupplyOrderRequest{AppID: "app-1", ProductID: "product-active", Quantity: 1})
+	require.ErrorIs(t, err, ErrAgentPortalOrderInvalidDiscount)
+
+	agent.DiscountRate = 80
+	_, err = service.CreateSupplyOrder(agent, AgentPortalCreateSupplyOrderRequest{AppID: "app-1", ProductID: "product-active", Quantity: 1})
+	require.ErrorIs(t, err, ErrAgentPortalOrderInsufficientFunds)
+}
+
+func TestAgentPortalOrderServiceCreateSupplyOrderCreatesOrderAndBalanceLog(t *testing.T) {
+	db := setupAgentPortalOrderServiceTestDB(t)
+	service := NewAgentPortalOrderService(db)
+	require.NoError(t, db.Create(&models.Product{ProductID: "product-active", AppID: "app-1", Name: "Month", Type: models.ProductTypeTime, Price: 100, Status: models.ProductStatusActive}).Error)
+	require.NoError(t, db.Create(&models.Agent{AgentID: "agent-1", UserID: "owner-1", Username: "agent1", Name: "Agent", Balance: 500, DiscountRate: 80}).Error)
+
+	agent := &models.Agent{AgentID: "agent-1", UserID: "owner-1", Name: "Agent", Balance: 500, DiscountRate: 80}
+	order, err := service.CreateSupplyOrder(agent, AgentPortalCreateSupplyOrderRequest{
+		AppID:     "app-1",
+		ProductID: "product-active",
+		Quantity:  2,
+		Remark:    "need cards",
+	})
+	require.NoError(t, err)
+	require.Equal(t, "agent-1", order.AgentID)
+	require.Equal(t, "Month", order.ProductName)
+	require.Equal(t, 80.0, order.UnitPrice)
+	require.Equal(t, 160.0, order.TotalPrice)
+	require.Equal(t, models.SupplyOrderStatusPending, order.Status)
+
+	var storedAgent models.Agent
+	require.NoError(t, db.Where("agent_id = ?", "agent-1").First(&storedAgent).Error)
+	require.Equal(t, 340.0, storedAgent.Balance)
+
+	var balanceLog models.BalanceLog
+	require.NoError(t, db.Where("related_id = ?", order.OrderNo).First(&balanceLog).Error)
+	require.Equal(t, models.BalanceLogTypeConsume, balanceLog.Type)
+	require.Equal(t, -160.0, balanceLog.MoneyChange)
+	require.Equal(t, 500.0, balanceLog.BeforeMoney)
+	require.Equal(t, 340.0, balanceLog.AfterMoney)
+	require.Equal(t, "agent_supply_order", balanceLog.RelatedType)
+}

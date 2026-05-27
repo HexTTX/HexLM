@@ -1,0 +1,220 @@
+package services
+
+import (
+	"errors"
+	"time"
+
+	"gorm.io/gorm"
+	"hexmlm/database/models"
+	"hexmlm/internal/kit"
+)
+
+// 订单相关错误
+var (
+	ErrOrderNotFound = errors.New("order not found")
+)
+
+const (
+	// DefaultOrderExpireDuration 默认订单过期时间
+	DefaultOrderExpireDuration = 15 * time.Minute
+	// OrderExpireCheckInterval 订单过期检查间隔
+	OrderExpireCheckInterval = 30 * time.Second
+	// OrderExpireBatchSize 每批次处理的订单数量
+	OrderExpireBatchSize = 100
+)
+
+// OrderTimeoutScheduler 订单超时调度器
+type OrderTimeoutScheduler struct {
+	ticker    *time.Ticker
+	stopChan  chan struct{}
+	isRunning bool
+}
+
+// OrderTimeoutService 管理订单超时与取消 DB 访问。
+type OrderTimeoutService struct {
+	db *gorm.DB
+}
+
+// NewOrderTimeoutService 创建订单超时服务实例。允许注入 DB，便于测试；无参时使用默认 DB。
+func NewOrderTimeoutService(db ...*gorm.DB) *OrderTimeoutService {
+	return &OrderTimeoutService{db: selectServiceDB(db...)}
+}
+
+// globalOrderScheduler 全局订单超时调度器
+var globalOrderScheduler *OrderTimeoutScheduler
+
+// StartOrderTimeoutScheduler 启动订单超时调度器
+func StartOrderTimeoutScheduler() {
+	if globalOrderScheduler != nil && globalOrderScheduler.isRunning {
+		kit.SugaredLogger.Warn("order timeout scheduler already running")
+		return
+	}
+
+	globalOrderScheduler = &OrderTimeoutScheduler{
+		ticker:   time.NewTicker(OrderExpireCheckInterval),
+		stopChan: make(chan struct{}),
+	}
+
+	go globalOrderScheduler.run()
+	kit.SugaredLogger.Info("order timeout scheduler started, interval: %v", OrderExpireCheckInterval)
+}
+
+// StopOrderTimeoutScheduler 停止订单超时调度器
+func StopOrderTimeoutScheduler() {
+	if globalOrderScheduler != nil && globalOrderScheduler.isRunning {
+		globalOrderScheduler.stop()
+		kit.SugaredLogger.Info("order timeout scheduler stopped")
+	}
+}
+
+// run 运行调度器
+func (s *OrderTimeoutScheduler) run() {
+	s.isRunning = true
+	defer func() {
+		s.isRunning = false
+		s.ticker.Stop()
+	}()
+
+	for {
+		select {
+		case <-s.ticker.C:
+			if err := ExpirePendingOrders(); err != nil {
+				kit.SugaredLogger.Error("failed to expire pending orders: %v", err)
+			}
+		case <-s.stopChan:
+			return
+		}
+	}
+}
+
+// stop 停止调度器
+func (s *OrderTimeoutScheduler) stop() {
+	close(s.stopChan)
+}
+
+// ExpirePendingOrders 处理过期订单
+func ExpirePendingOrders() error {
+	return NewOrderTimeoutService().ExpirePendingOrders()
+}
+
+// ExpirePendingOrders 处理过期订单。
+func (s *OrderTimeoutService) ExpirePendingOrders() error {
+	// 计算过期时间点（当前时间 - 默认过期时长）
+	expireThreshold := time.Now().Add(-DefaultOrderExpireDuration)
+
+	// 查询过期订单
+	var orders []models.Order
+	result := s.db.Where("status = ? AND created_at < ?",
+		models.OrderStatusPending, expireThreshold).
+		Limit(OrderExpireBatchSize).
+		Order("created_at ASC").
+		Find(&orders)
+
+	if result.Error != nil {
+		return result.Error
+	}
+
+	if len(orders) == 0 {
+		return nil
+	}
+
+	kit.SugaredLogger.Info("found %d expired orders to process", len(orders))
+
+	// 逐个处理订单（使用 CAS 更新保证幂等）
+	successCount := 0
+	for _, order := range orders {
+		if err := s.expireOrder(&order); err != nil {
+			kit.SugaredLogger.Error("failed to expire order %s: %v", order.OrderNo, err)
+		} else {
+			successCount++
+		}
+	}
+
+	if successCount > 0 {
+		kit.SugaredLogger.Info("successfully expired %d orders", successCount)
+	}
+
+	return nil
+}
+
+// expireOrder 将单个订单标记为过期
+func (s *OrderTimeoutService) expireOrder(order *models.Order) error {
+	// 使用事务保证原子性
+	return s.db.Transaction(func(tx *gorm.DB) error {
+		// CAS 更新：只有当前状态为 pending 时才更新
+		result := tx.Model(&models.Order{}).
+			Where("order_id = ? AND status = ?", order.OrderID, models.OrderStatusPending).
+			Updates(map[string]interface{}{
+				"status":       models.OrderStatusCancelled,
+				"cancelled_at": time.Now(),
+				"remark":       "订单超时自动取消",
+			})
+
+		if result.Error != nil {
+			return result.Error
+		}
+
+		if result.RowsAffected == 0 {
+			// 订单状态已变更，跳过
+			return nil
+		}
+
+		// 记录日志
+		kit.SugaredLogger.Info("order %s expired and cancelled", order.OrderNo)
+
+		return nil
+	})
+}
+
+// GetOrderExpireTime 获取订单过期时间
+func GetOrderExpireTime(createdAt time.Time) time.Time {
+	return createdAt.Add(DefaultOrderExpireDuration)
+}
+
+// IsOrderExpired 检查订单是否过期
+func IsOrderExpired(createdAt time.Time) bool {
+	return time.Now().After(GetOrderExpireTime(createdAt))
+}
+
+// CancelOrder 取消订单
+func CancelOrder(orderID string, reason string) error {
+	return NewOrderTimeoutService().CancelOrder(orderID, reason)
+}
+
+// CancelOrder 取消订单。
+func (s *OrderTimeoutService) CancelOrder(orderID string, reason string) error {
+	return s.db.Model(&models.Order{}).
+		Where("order_id = ? AND status = ?", orderID, models.OrderStatusPending).
+		Updates(map[string]interface{}{
+			"status":       models.OrderStatusCancelled,
+			"cancelled_at": time.Now(),
+			"remark":       reason,
+		}).Error
+}
+
+// CancelOrderByUser 用户取消订单
+func CancelOrderByUser(orderID, userID string) error {
+	return NewOrderTimeoutService().CancelOrderByUser(orderID, userID)
+}
+
+// CancelOrderByUser 用户取消订单。
+func (s *OrderTimeoutService) CancelOrderByUser(orderID, userID string) error {
+	result := s.db.Model(&models.Order{}).
+		Where("order_id = ? AND user_id = ? AND status = ?",
+			orderID, userID, models.OrderStatusPending).
+		Updates(map[string]interface{}{
+			"status":       models.OrderStatusCancelled,
+			"cancelled_at": time.Now(),
+			"remark":       "用户取消",
+		})
+
+	if result.Error != nil {
+		return result.Error
+	}
+
+	if result.RowsAffected == 0 {
+		return ErrOrderNotFound
+	}
+
+	return nil
+}

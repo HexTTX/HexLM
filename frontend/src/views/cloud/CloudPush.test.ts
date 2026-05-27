@@ -1,0 +1,639 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { defineComponent, h, inject, provide, ref } from 'vue'
+import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import CloudPush from './CloudPush.vue'
+import api from '@/lib/axios'
+import { useAppStore } from '@/stores/app'
+
+const toast = {
+  success: vi.fn(),
+  error: vi.fn(),
+  warning: vi.fn(),
+  disabled: vi.fn(),
+  deleted: vi.fn(),
+  processing: vi.fn()
+}
+
+const moduleDisabled = ref(false)
+const moduleLoading = ref(false)
+const checkModuleStatus = vi.fn()
+const goToAppConfig = vi.fn()
+vi.mock('@/lib/axios', () => ({
+  default: {
+    get: vi.fn(),
+    post: vi.fn(),
+    delete: vi.fn()
+  }
+}))
+
+vi.mock('@/composables/useToast', () => ({
+  useToast: () => toast
+}))
+
+vi.mock('@/composables/useModuleGate', () => ({
+  useModuleGate: () => ({
+    moduleDisabled,
+    moduleLoading,
+    checkModuleStatus,
+    goToAppConfig
+  })
+}))
+
+vi.mock('@/components/ui/dialog', () => ({
+  Dialog: { props: ['open'], template: '<div v-if="open"><slot /></div>' },
+  DialogContent: { template: '<div><slot /></div>' },
+  DialogDescription: { template: '<div><slot /></div>' },
+  DialogHeader: { template: '<div><slot /></div>' },
+  DialogTitle: { template: '<div><slot /></div>' },
+  DialogFooter: { template: '<div><slot /></div>' }
+}))
+
+vi.mock('@/components/ui/select', () => ({
+  Select: defineComponent({
+    props: ['modelValue'],
+    emits: ['update:modelValue'],
+    setup(_props, { emit, slots }) {
+      provide('selectValue', (value: string) => emit('update:modelValue', value))
+      return () => h('div', slots.default?.())
+    }
+  }),
+  SelectContent: { template: '<div><slot /></div>' },
+  SelectItem: defineComponent({
+    props: ['value'],
+    setup(props, { slots }) {
+      const selectValue = inject<(value: string) => void>('selectValue')
+      return () =>
+        h('button', {
+          type: 'button',
+          onClick: () => selectValue?.(String(props.value))
+        }, slots.default?.())
+      }
+  }),
+  SelectTrigger: { template: '<button type="button"><slot /></button>' },
+  SelectValue: { template: '<span><slot /></span>' }
+}))
+
+vi.mock('@/components/ui/dropdown-menu', () => ({
+  DropdownMenu: { template: '<div><slot /></div>' },
+  DropdownMenuContent: { template: '<div><slot /></div>' },
+  DropdownMenuItem: { template: '<button type="button"><slot /></button>' },
+  DropdownMenuTrigger: { template: '<div><slot /></div>' }
+}))
+
+const mockedApiGet = vi.mocked(api.get)
+const mockedApiPost = vi.mocked(api.post)
+const mockedApiDelete = vi.mocked(api.delete)
+
+const messages = [
+  {
+    id: 'push-1',
+    title: '版本更新',
+    content: '请升级到新版本',
+    data: '{"url":"https://example.test"}',
+    type: 'notification',
+    target_type: 'all',
+    target_value: '',
+    status: 'sent',
+    total_count: 100,
+    success_count: 90,
+    read_count: 45,
+    fail_count: 10,
+    scheduled_at: null,
+    sent_at: '2026-05-18T00:00:00Z',
+    created_at: '2026-05-18T00:00:00Z'
+  },
+  {
+    id: 'push-2',
+    title: '定时公告',
+    content: '计划发送',
+    data: '',
+    type: 'message',
+    target_type: 'user',
+    target_value: 'user-1',
+    status: 'pending',
+    total_count: 1,
+    success_count: 0,
+    read_count: 0,
+    fail_count: 0,
+    scheduled_at: '2026-05-19 10:00:00',
+    sent_at: null,
+    created_at: '2026-05-18T01:00:00Z'
+  },
+  {
+    id: 'push-3',
+    title: '待发送命令',
+    content: '',
+    data: '{"action":"refresh_config"}',
+    type: 'command',
+    target_type: 'device',
+    target_value: 'device-1',
+    status: 'pending',
+    total_count: 1,
+    success_count: 0,
+    read_count: 0,
+    fail_count: 0,
+    scheduled_at: null,
+    sent_at: null,
+    created_at: '2026-05-18T02:00:00Z'
+  },
+  {
+    id: 'push-4',
+    title: '失败推送',
+    content: '失败内容',
+    data: '',
+    type: 'notification',
+    target_type: 'all',
+    target_value: '',
+    status: 'failed',
+    total_count: 10,
+    success_count: 0,
+    read_count: 0,
+    fail_count: 10,
+    scheduled_at: null,
+    sent_at: null,
+    created_at: '2026-05-18T03:00:00Z'
+  },
+  {
+    id: 'push-5',
+    title: '未来失败计划',
+    content: '未来计划',
+    data: '',
+    type: 'message',
+    target_type: 'all',
+    target_value: '',
+    status: 'failed',
+    total_count: 10,
+    success_count: 0,
+    read_count: 0,
+    fail_count: 10,
+    scheduled_at: '2026-05-20 10:00:00',
+    sent_at: null,
+    created_at: '2026-05-18T04:00:00Z'
+  },
+  {
+    id: 'push-6',
+    title: '已取消推送',
+    content: '取消内容',
+    data: '',
+    type: 'message',
+    target_type: 'all',
+    target_value: '',
+    status: 'cancelled',
+    total_count: 10,
+    success_count: 0,
+    read_count: 0,
+    fail_count: 0,
+    scheduled_at: null,
+    sent_at: null,
+    created_at: '2026-05-18T05:00:00Z'
+  }
+]
+
+async function mountCloudPush() {
+  const wrapper = mount(CloudPush, {
+    attachTo: document.body
+  })
+  await flushPromises()
+  await flushPromises()
+  return wrapper
+}
+
+function setupCurrentApp(currentAppId: string | null = 'app-1') {
+  const appStore = useAppStore()
+  appStore.apps = [
+    { app_id: 'app-1', name: 'Main App', status: 'active' }
+  ]
+  appStore.setCurrentApp(currentAppId)
+}
+
+function mockPushResponses(items = messages) {
+  mockedApiGet.mockImplementation((url: string) => {
+    if (url === 'cloud/pushes') {
+      return Promise.resolve({ data: { items: items.map(item => ({ ...item })) } })
+    }
+    return Promise.resolve({ data: {} })
+  })
+  mockedApiPost.mockResolvedValue({ data: {} })
+  mockedApiDelete.mockResolvedValue({ data: {} })
+}
+
+function searchInput(wrapper: ReturnType<typeof mount>) {
+  return wrapper.get<HTMLInputElement>('#push-search')
+}
+
+function buttonByText(wrapper: ReturnType<typeof mount>, text: string) {
+  const button = wrapper.findAll('button').find(item => item.text().includes(text))
+  if (!button) throw new Error(`Button not found: ${text}`)
+  return button
+}
+
+function exactButtonByText(wrapper: ReturnType<typeof mount>, text: string) {
+  const button = wrapper.findAll('button').find(item => item.text().trim() === text)
+  if (!button) throw new Error(`Button not found: ${text}`)
+  return button
+}
+
+function lastExactButtonByText(wrapper: ReturnType<typeof mount>, text: string) {
+  const buttons = wrapper.findAll('button').filter(item => item.text().trim() === text)
+  const button = buttons[buttons.length - 1]
+  if (!button) throw new Error(`Button not found: ${text}`)
+  return button
+}
+
+function inputByPlaceholder(wrapper: ReturnType<typeof mount>, text: string) {
+  const input = wrapper.findAll('input').find(item => item.attributes('placeholder') === text)
+  if (!input) throw new Error(`Input not found: ${text}`)
+  return input
+}
+
+function textareaByPlaceholder(wrapper: ReturnType<typeof mount>, text: string) {
+  const textarea = wrapper.findAll('textarea').find(item => item.attributes('placeholder') === text)
+  if (!textarea) throw new Error(`Textarea not found: ${text}`)
+  return textarea
+}
+
+function teleportedButtonByText(text: string) {
+  const button = Array.from(document.body.querySelectorAll('button')).find(item => item.textContent?.includes(text))
+  if (!button) throw new Error(`Teleported button not found: ${text}`)
+  return button
+}
+
+function cardByText(wrapper: ReturnType<typeof mount>, ...texts: string[]) {
+  const card = wrapper.findAll('.cursor-pointer')
+    .filter(item => texts.every(text => item.text().includes(text)))
+    .sort((left, right) => left.text().length - right.text().length)[0]
+  if (!card) throw new Error(`Card not found: ${texts.join(', ')}`)
+  return card
+}
+
+function menuButton(card: ReturnType<typeof cardByText>, text: string) {
+  const button = card.findAll('button').find(item => item.text().includes(text))
+  if (!button) throw new Error(`Button not found in card: ${text}`)
+  return button
+}
+
+describe('CloudPush', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-05-18T00:00:00Z'))
+    setActivePinia(createPinia())
+    localStorage.clear()
+    document.body.innerHTML = '<div id="page-header-actions"></div><div id="page-footer-actions"></div>'
+    moduleDisabled.value = false
+    moduleLoading.value = false
+    vi.clearAllMocks()
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    mockPushResponses()
+  })
+
+  afterEach(() => {
+    vi.clearAllTimers()
+    vi.useRealTimers()
+    document.body.innerHTML = ''
+    vi.restoreAllMocks()
+  })
+
+  it('skips push request and shows empty state without current app', async () => {
+    setupCurrentApp(null)
+    const wrapper = await mountCloudPush()
+
+    expect(checkModuleStatus).toHaveBeenCalled()
+    expect(mockedApiGet).not.toHaveBeenCalledWith('cloud/pushes', expect.anything())
+    expect(wrapper.text()).toContain('暂无推送记录，请先创建应用')
+    expect(searchInput(wrapper).attributes('disabled')).toBeDefined()
+  })
+
+  it('shows module disabled state and routes to app config', async () => {
+    setupCurrentApp()
+    moduleDisabled.value = true
+    const wrapper = await mountCloudPush()
+
+    expect(wrapper.text()).toContain('云功能已禁用')
+    expect(wrapper.text()).toContain('当前应用的云功能未启用')
+
+    await buttonByText(wrapper, '前往配置').trigger('click')
+
+    expect(goToAppConfig).toHaveBeenCalled()
+  })
+
+  it('shows module disabled state while module gate is loading', async () => {
+    setupCurrentApp()
+    moduleLoading.value = true
+    const wrapper = await mountCloudPush()
+
+    expect(wrapper.find('.animate-spin').exists()).toBe(true)
+    expect(checkModuleStatus).toHaveBeenCalled()
+  })
+
+  it('loads cloud pushes with current app and renders messages', async () => {
+    setupCurrentApp()
+    const wrapper = await mountCloudPush()
+
+    expect(mockedApiGet).toHaveBeenCalledWith('cloud/pushes', {
+      params: {
+        page_size: 500,
+        app_id: 'app-1'
+      }
+    })
+    expect(wrapper.text()).toContain('版本更新')
+    expect(wrapper.text()).toContain('通知')
+    expect(wrapper.text()).toContain('全体用户')
+    expect(wrapper.text()).toContain('已发送')
+    expect(wrapper.text()).toContain('100目标数')
+    expect(wrapper.text()).toContain('定时公告')
+    expect(wrapper.text()).toContain('已计划')
+    expect(wrapper.text()).toContain('待发送命令')
+    expect(wrapper.text()).toContain('命令')
+  })
+
+  it('filters pushes by keyword and status', async () => {
+    setupCurrentApp()
+    const wrapper = await mountCloudPush()
+
+    await searchInput(wrapper).setValue('失败')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('失败推送')
+    expect(wrapper.text()).not.toContain('版本更新')
+
+    await buttonByText(wrapper, '已发送').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('暂无推送记录')
+  })
+
+  it('refreshes pushes from header action', async () => {
+    setupCurrentApp()
+    await mountCloudPush()
+    mockedApiGet.mockClear()
+
+    teleportedButtonByText('刷新').click()
+    await flushPromises()
+
+    expect(mockedApiGet).toHaveBeenCalledWith('cloud/pushes', {
+      params: {
+        page_size: 500,
+        app_id: 'app-1'
+      }
+    })
+    expect(toast.success).toHaveBeenCalledWith('推送记录已刷新')
+  })
+
+  it('validates new push form fields', async () => {
+    setupCurrentApp()
+    const wrapper = await mountCloudPush()
+
+    teleportedButtonByText('新建推送').click()
+    await flushPromises()
+    expect(wrapper.text()).toContain('标签推送')
+    expect(wrapper.text()).not.toContain('用户组')
+    await lastExactButtonByText(wrapper, '立即发送').trigger('click')
+
+    expect(toast.warning).toHaveBeenCalledWith('请填写推送标题')
+
+    await inputByPlaceholder(wrapper, '输入推送标题...').setValue('新推送')
+    await lastExactButtonByText(wrapper, '立即发送').trigger('click')
+
+    expect(toast.warning).toHaveBeenCalledWith('请至少填写推送内容或附加数据')
+
+    await textareaByPlaceholder(wrapper, '输入推送内容...').setValue('新内容')
+    await exactButtonByText(wrapper, '指定用户').trigger('click')
+    await lastExactButtonByText(wrapper, '立即发送').trigger('click')
+
+    expect(toast.warning).toHaveBeenCalledWith('请填写推送目标')
+  })
+
+  it('creates immediate push and sends it', async () => {
+    setupCurrentApp()
+    const wrapper = await mountCloudPush()
+    mockedApiPost.mockImplementation((url: string) => {
+      if (url === 'cloud/pushes') {
+        return Promise.resolve({ data: { id: 'new-push' } })
+      }
+      return Promise.resolve({ data: {} })
+    })
+
+    teleportedButtonByText('新建推送').click()
+    await flushPromises()
+    await inputByPlaceholder(wrapper, '输入推送标题...').setValue('立即推送')
+    await textareaByPlaceholder(wrapper, '输入推送内容...').setValue('立即内容')
+    await lastExactButtonByText(wrapper, '立即发送').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPost).toHaveBeenCalledWith('cloud/pushes', {
+      app_id: 'app-1',
+      title: '立即推送',
+      content: '立即内容',
+      data: '',
+      type: 'notification',
+      target_type: 'all',
+      target_value: '',
+      scheduled_at: null
+    })
+    expect(mockedApiPost).toHaveBeenCalledWith('cloud/pushes/new-push/send')
+    expect(toast.success).toHaveBeenCalledWith('推送已发送')
+  })
+
+  it('creates tag targeted push', async () => {
+    setupCurrentApp()
+    const wrapper = await mountCloudPush()
+    mockedApiPost.mockImplementation((url: string) => {
+      if (url === 'cloud/pushes') {
+        return Promise.resolve({ data: { id: 'tag-push' } })
+      }
+      return Promise.resolve({ data: {} })
+    })
+
+    teleportedButtonByText('新建推送').click()
+    await flushPromises()
+    await inputByPlaceholder(wrapper, '输入推送标题...').setValue('标签推送')
+    await textareaByPlaceholder(wrapper, '输入推送内容...').setValue('标签内容')
+    await exactButtonByText(wrapper, '标签推送').trigger('click')
+    await inputByPlaceholder(wrapper, 'vip,beta').setValue('vip,beta')
+    await lastExactButtonByText(wrapper, '立即发送').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPost).toHaveBeenCalledWith('cloud/pushes', {
+      app_id: 'app-1',
+      title: '标签推送',
+      content: '标签内容',
+      data: '',
+      type: 'notification',
+      target_type: 'tag',
+      target_value: 'vip,beta',
+      scheduled_at: null
+    })
+    expect(mockedApiPost).toHaveBeenCalledWith('cloud/pushes/tag-push/send')
+    expect(toast.success).toHaveBeenCalledWith('推送已发送')
+  })
+
+  it('shows create error and keeps dialog state when new push creation fails', async () => {
+    setupCurrentApp()
+    const wrapper = await mountCloudPush()
+    mockedApiPost.mockRejectedValueOnce({ response: { data: { message: '创建推送失败' } } })
+
+    teleportedButtonByText('新建推送').click()
+    await flushPromises()
+    await inputByPlaceholder(wrapper, '输入推送标题...').setValue('失败推送')
+    await textareaByPlaceholder(wrapper, '输入推送内容...').setValue('失败内容')
+    mockedApiGet.mockClear()
+
+    await lastExactButtonByText(wrapper, '立即发送').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPost).toHaveBeenCalledWith('cloud/pushes', {
+      app_id: 'app-1',
+      title: '失败推送',
+      content: '失败内容',
+      data: '',
+      type: 'notification',
+      target_type: 'all',
+      target_value: '',
+      scheduled_at: null
+    })
+    expect(mockedApiPost).not.toHaveBeenCalledWith(expect.stringContaining('/send'))
+    expect(toast.error).toHaveBeenCalledWith('创建推送失败')
+    expect(toast.success).not.toHaveBeenCalledWith('推送已发送')
+    expect(mockedApiGet).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('新建推送')
+    expect(inputByPlaceholder(wrapper, '输入推送标题...').element.value).toBe('失败推送')
+    expect(textareaByPlaceholder(wrapper, '输入推送内容...').element.value).toBe('失败内容')
+  })
+
+  it('creates scheduled push with formatted time', async () => {
+    setupCurrentApp()
+    const wrapper = await mountCloudPush()
+
+    teleportedButtonByText('新建推送').click()
+    await flushPromises()
+    await inputByPlaceholder(wrapper, '输入推送标题...').setValue('定时推送')
+    await textareaByPlaceholder(wrapper, '输入推送内容...').setValue('定时内容')
+    await wrapper.get('#scheduled').setValue(true)
+    await lastExactButtonByText(wrapper, '计划推送').trigger('click')
+
+    expect(toast.warning).toHaveBeenCalledWith('请选择定时发送时间')
+
+    await wrapper.get('input[type="datetime-local"]').setValue('2026-05-19T10:30')
+    await lastExactButtonByText(wrapper, '计划推送').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPost).toHaveBeenCalledWith('cloud/pushes', expect.objectContaining({
+      app_id: 'app-1',
+      title: '定时推送',
+      scheduled_at: '2026-05-19 10:30:00'
+    }))
+    expect(mockedApiPost).not.toHaveBeenCalledWith(expect.stringContaining('/send'))
+    expect(toast.success).toHaveBeenCalledWith('推送已计划')
+  })
+
+  it('shows push detail dialog', async () => {
+    setupCurrentApp()
+    const wrapper = await mountCloudPush()
+
+    await menuButton(cardByText(wrapper, '版本更新', '请升级到新版本'), '查看详情').trigger('click')
+
+    expect(wrapper.text()).toContain('推送详情')
+    expect(wrapper.text()).toContain('版本更新')
+    expect(wrapper.text()).toContain('请升级到新版本')
+    expect(wrapper.text()).toContain('{"url":"https://example.test"}')
+    expect(wrapper.text()).toContain('成功送达')
+    expect(wrapper.text()).toContain('用户打开')
+  })
+
+  it('cancels scheduled push', async () => {
+    setupCurrentApp()
+    const wrapper = await mountCloudPush()
+
+    await menuButton(cardByText(wrapper, '定时公告', '计划发送'), '取消计划').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPost).toHaveBeenCalledWith('/cloud/pushes/push-2/cancel')
+    expect(toast.disabled).toHaveBeenCalledWith('已取消计划推送')
+  })
+
+  it('sends pending push immediately', async () => {
+    setupCurrentApp()
+    const wrapper = await mountCloudPush()
+
+    await menuButton(cardByText(wrapper, '待发送命令', 'device-1'), '立即发送').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPost).toHaveBeenCalledWith('/cloud/pushes/push-3/send')
+    expect(toast.success).toHaveBeenCalledWith('推送已发送')
+  })
+
+  it('retries failed push and sends immediately when schedule is not future', async () => {
+    setupCurrentApp()
+    const wrapper = await mountCloudPush()
+
+    await menuButton(cardByText(wrapper, '失败推送', '失败内容'), '重试').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPost).toHaveBeenCalledWith('/cloud/pushes/push-4/retry')
+    expect(mockedApiPost).toHaveBeenCalledWith('/cloud/pushes/push-4/send')
+    expect(toast.success).toHaveBeenCalledWith('已重新发送')
+  })
+
+  it('retries future scheduled failed push without sending immediately', async () => {
+    setupCurrentApp()
+    const wrapper = await mountCloudPush()
+
+    await menuButton(cardByText(wrapper, '未来失败计划', '未来计划'), '重试').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPost).toHaveBeenCalledWith('/cloud/pushes/push-5/retry')
+    expect(mockedApiPost).not.toHaveBeenCalledWith('/cloud/pushes/push-5/send')
+    expect(toast.success).toHaveBeenCalledWith('已重新加入计划队列')
+  })
+
+  it('deletes push', async () => {
+    setupCurrentApp()
+    const wrapper = await mountCloudPush()
+
+    await menuButton(cardByText(wrapper, '版本更新', '请升级到新版本'), '删除').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiDelete).toHaveBeenCalledWith('/cloud/pushes/push-1')
+    expect(toast.deleted).toHaveBeenCalledWith('推送已删除')
+  })
+
+  it('shows delete error and keeps push when deletion fails', async () => {
+    setupCurrentApp()
+    const wrapper = await mountCloudPush()
+    mockedApiDelete.mockRejectedValueOnce({ response: { data: { message: '推送删除失败' } } })
+
+    await menuButton(cardByText(wrapper, '版本更新', '请升级到新版本'), '删除').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiDelete).toHaveBeenCalledWith('/cloud/pushes/push-1')
+    expect(toast.error).toHaveBeenCalledWith('推送删除失败')
+    expect(toast.deleted).not.toHaveBeenCalled()
+    expect(cardByText(wrapper, '版本更新', '请升级到新版本').exists()).toBe(true)
+  })
+
+  it('shows error state when initial load fails', async () => {
+    setupCurrentApp()
+    mockedApiGet.mockRejectedValue({ response: { data: { message: '推送失败' } } })
+
+    const wrapper = await mountCloudPush()
+
+    expect(wrapper.text()).toContain('推送记录暂时不可用')
+    expect(wrapper.text()).toContain('推送失败')
+    expect(toast.error).toHaveBeenCalledWith('推送失败')
+  })
+
+  it('shows stale data alert when refresh fails with cached pushes', async () => {
+    setupCurrentApp()
+    const wrapper = await mountCloudPush()
+    mockedApiGet.mockRejectedValue({ response: { data: { message: '刷新失败' } } })
+
+    teleportedButtonByText('刷新').click()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('当前显示的是上次成功加载的推送记录')
+    expect(wrapper.text()).toContain('刷新失败')
+    expect(wrapper.text()).toContain('版本更新')
+    expect(toast.error).toHaveBeenCalledWith('刷新失败')
+  })
+})

@@ -1,0 +1,251 @@
+package api
+
+import (
+	"net/http"
+	"time"
+
+	"hexmlm/database/models"
+	"hexmlm/internal/kit"
+	"hexmlm/internal/middleware"
+
+	"github.com/gin-gonic/gin"
+	"go.uber.org/zap"
+)
+
+// HeartbeatRequest 心跳请求
+type HeartbeatRequest struct {
+	// 可选附带信息
+}
+
+// ClientHeartbeat 客户端心跳
+func ClientHeartbeat(c *gin.Context) {
+	app := middleware.GetAppFromContext(c)
+	session := middleware.GetSessionFromContext(c)
+	user := middleware.GetUserFromContext(c)
+	if app == nil || session == nil || user == nil {
+		kit.UserNotLogin(c)
+		return
+	}
+
+	heartbeat, err := serviceProvider().Session().ProcessHeartbeat(app, session, user, c.ClientIP(), time.Now())
+	if err != nil {
+		kit.DeductFailed(c)
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"code":    100,
+		"message": "ok",
+		"data": gin.H{
+			"server_time":    heartbeat.ServerTime,
+			"balance_time":   heartbeat.BalanceTime,
+			"balance_points": heartbeat.BalancePoints,
+			"deducted_time":  heartbeat.DeductedTime,
+			"next_heartbeat": heartbeat.NextHeartbeat,
+		},
+	})
+}
+
+// ========== 授权验证 ==========
+
+// ClientVerify 验证授权状态
+func ClientVerify(c *gin.Context) {
+	app := middleware.GetAppFromContext(c)
+	user := middleware.GetUserFromContext(c)
+	if app == nil || user == nil {
+		kit.UserNotLogin(c)
+		return
+	}
+
+	// 检查用户状态
+	if user.Status == models.UserStatusBanned {
+		c.JSON(http.StatusForbidden, gin.H{"code": kit.CodeAccountDisabled, "message": kit.GetErrorMessage(kit.CodeAccountDisabled), "authorized": false})
+		return
+	}
+
+	// 检查余额
+	authorized := true
+	if app.BillingMode == "time" && user.BalanceTime <= 0 {
+		authorized = false
+	}
+	if app.BillingMode == "points" && user.BalancePoints <= 0 {
+		authorized = false
+	}
+
+	if !authorized && !app.AllowExpiredLogin {
+		c.JSON(http.StatusForbidden, gin.H{
+			"code":       kit.CodeAccountExpired,
+			"error":      kit.GetErrorMessage(kit.CodeAccountExpired),
+			"authorized": false,
+		})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"code":       100,
+		"authorized": true,
+		"data": gin.H{
+			"user_id":        user.UserID,
+			"username":       user.Username,
+			"vip_level":      user.VipLevel,
+			"balance_time":   user.BalanceTime,
+			"balance_points": user.BalancePoints,
+			"status":         user.Status,
+		},
+	})
+}
+
+// ========== 用户信息 ==========
+
+// ClientGetUserInfo 获取用户信息
+func ClientGetUserInfo(c *gin.Context) {
+	user := middleware.GetUserFromContext(c)
+	if user == nil {
+		kit.UserNotLogin(c)
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"code": 100,
+		"data": gin.H{
+			"user_id":        user.UserID,
+			"username":       user.Username,
+			"email":          user.Email,
+			"vip_level":      user.VipLevel,
+			"balance_time":   user.BalanceTime,
+			"balance_points": user.BalancePoints,
+			"status":         user.Status,
+			"device_id":      user.DeviceID,
+			"login_count":    user.LoginCount,
+			"last_login_at":  user.LastLoginAt,
+			"created_at":     user.CreatedAt,
+		},
+	})
+}
+
+func ClientLicenseStatus(c *gin.Context) {
+	app := middleware.GetAppFromContext(c)
+	user := middleware.GetUserFromContext(c)
+	session := middleware.GetSessionFromContext(c)
+	if app == nil || user == nil {
+		kit.UserNotLogin(c)
+		return
+	}
+
+	resetDailyUnbindCount(user)
+	expired := accountExpired(app, user)
+	authorized := user.Status == models.UserStatusActive || (user.Status == models.UserStatusExpired && app.AllowExpiredLogin)
+	if expired && !app.AllowExpiredLogin {
+		authorized = false
+	}
+	if user.Status == models.UserStatusBanned || user.Status == models.UserStatusFrozen {
+		authorized = false
+	}
+
+	onlineSessions := int64(0)
+	sessionService := serviceProvider().Session()
+	if count, err := sessionService.CountUserOnlineSessions(app.AppID, user.UserID); err == nil {
+		onlineSessions = count
+	} else {
+		kit.Logger.Error("统计在线会话数失败",
+			zap.String("app_id", app.AppID),
+			zap.String("user_id", user.UserID),
+			zap.Error(err))
+	}
+
+	currentSession := gin.H{}
+	if session != nil {
+		currentSession = gin.H{
+			"session_id":        session.SessionID,
+			"device_id":         session.DeviceID,
+			"device_info":       session.DeviceInfo,
+			"ip":                session.IP,
+			"status":            session.Status,
+			"last_heartbeat_at": session.LastHeartbeatAt,
+			"is_online":         session.IsOnline(app.HeartbeatInterval),
+		}
+	}
+
+	renewRecommended := false
+	if app.BillingMode == "points" {
+		renewRecommended = user.BalancePoints <= app.UnbindCost
+	} else {
+		renewRecommended = user.BalanceTime <= app.HeartbeatInterval*60
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"code": 100,
+		"data": gin.H{
+			"authorized": authorized,
+			"expired":    expired,
+			"user": gin.H{
+				"user_id":       user.UserID,
+				"username":      user.Username,
+				"email":         user.Email,
+				"phone":         user.Phone,
+				"vip_level":     user.VipLevel,
+				"status":        user.Status,
+				"created_at":    user.CreatedAt,
+				"last_login_at": user.LastLoginAt,
+				"last_login_ip": user.LastLoginIP,
+				"login_count":   user.LoginCount,
+			},
+			"balance": gin.H{
+				"billing_mode":        app.BillingMode,
+				"balance_time":        user.BalanceTime,
+				"balance_points":      user.BalancePoints,
+				"allow_expired_login": app.AllowExpiredLogin,
+				"renew_recommended":   renewRecommended,
+			},
+			"device": gin.H{
+				"bind_enabled":         app.BindDevice,
+				"device_id":            user.DeviceID,
+				"unbind_quota":         user.UnbindQuota,
+				"unbind_count_today":   user.UnbindCountToday,
+				"max_unbinds_daily":    app.MaxUnbindsDaily,
+				"last_unbind_at":       user.LastUnbindAt,
+				"allow_multi_instance": app.AllowMultiInstance,
+				"allow_multi_device":   app.AllowMultiDevice,
+				"max_instances":        app.MaxInstances,
+				"max_devices":          app.MaxDevices,
+			},
+			"unbind": gin.H{
+				"free_quota_available": user.UnbindQuota > 0,
+				"balance_available":    deviceSwitchBalanceEnough(app, user),
+				"card_available":       true,
+				"cost_time":            app.UnbindCostTime,
+				"cost_points":          app.UnbindCost,
+			},
+			"session": gin.H{
+				"current":            currentSession,
+				"online_count":       onlineSessions,
+				"heartbeat_interval": app.HeartbeatInterval,
+			},
+			"server_time": time.Now().Unix(),
+		},
+	})
+}
+
+// ========== 登出 ==========
+
+// ClientLogout 客户端登出
+func ClientLogout(c *gin.Context) {
+	session := middleware.GetSessionFromContext(c)
+	if session == nil {
+		c.JSON(http.StatusOK, gin.H{"code": kit.CodeSuccess, "message": "已登出"})
+		return
+	}
+
+	if err := serviceProvider().Session().LogoutSession(session); err != nil {
+		kit.Logger.Error("客户端登出更新会话状态失败",
+			zap.String("session_id", session.SessionID),
+			zap.String("user_id", session.UserID),
+			zap.String("app_id", session.AppID),
+			zap.Error(err))
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"code":    100,
+		"message": "登出成功",
+	})
+}

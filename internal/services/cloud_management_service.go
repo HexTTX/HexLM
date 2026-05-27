@@ -1,0 +1,489 @@
+package services
+
+import (
+	"time"
+
+	"hexmlm/database/models"
+	"hexmlm/internal/kit"
+
+	"gorm.io/gorm"
+)
+
+// CloudConfigFilters 云配置筛选条件。
+type CloudConfigFilters struct {
+	AppID   string
+	Status  string
+	Keyword string
+}
+
+// CloudConfigListResult 云配置列表结果。
+type CloudConfigListResult struct {
+	Total int64
+	Items []models.CloudConfig
+}
+
+// CloudStatusStats active / inactive 状态统计。
+type CloudStatusStats struct {
+	Total    int64
+	Active   int64
+	Inactive int64
+}
+
+// CloudFunctionFilters 云函数筛选条件。
+type CloudFunctionFilters struct {
+	AppID  string
+	Status string
+}
+
+// CloudFunctionListResult 云函数列表结果。
+type CloudFunctionListResult struct {
+	Total int64
+	Items []models.CloudFunction
+}
+
+// CloudPushFilters 云推送筛选条件。
+type CloudPushFilters struct {
+	AppID  string
+	Status string
+}
+
+// CloudPushListResult 云推送列表结果。
+type CloudPushListResult struct {
+	Total int64
+	Items []models.CloudPush
+}
+
+// CloudPushStats 云推送统计。
+type CloudPushStats struct {
+	Total     int64
+	Pending   int64
+	Sent      int64
+	Cancelled int64
+}
+
+// CloudStorageFilters 云存储筛选条件。
+type CloudStorageFilters struct {
+	AppID    string
+	Category string
+	Keyword  string
+}
+
+// CloudStorageListResult 云存储列表结果。
+type CloudStorageListResult struct {
+	Total int64
+	Items []models.CloudStorage
+}
+
+// CloudStorageStats 云存储统计。
+type CloudStorageStats struct {
+	TotalCount int64
+	TotalSize  int64
+}
+
+// CloudManagementService 云管理 DB 访问。
+type CloudManagementService struct {
+	db *gorm.DB
+}
+
+// NewCloudManagementService 创建云管理服务实例。允许注入 DB，便于测试；无参时使用默认 DB。
+func NewCloudManagementService(db ...*gorm.DB) *CloudManagementService {
+	selectedDB := selectServiceDB(db...)
+	return &CloudManagementService{db: selectedDB}
+}
+
+// ListCloudConfigs 查询云配置列表。
+func (s *CloudManagementService) ListCloudConfigs(userID string, filters CloudConfigFilters, page, pageSize int) (*CloudConfigListResult, error) {
+	page, pageSize = normalizeCloudPage(page, pageSize)
+	query := s.applyCloudConfigFilters(s.db.Model(&models.CloudConfig{}).Where("user_id = ?", userID), filters)
+
+	var total int64
+	if err := query.Count(&total).Error; err != nil {
+		return nil, err
+	}
+
+	var items []models.CloudConfig
+	if err := query.Order("key ASC").
+		Offset((page - 1) * pageSize).
+		Limit(pageSize).
+		Find(&items).Error; err != nil {
+		return nil, err
+	}
+
+	return &CloudConfigListResult{Total: total, Items: items}, nil
+}
+
+// GetCloudConfigStats 获取云配置统计。
+func (s *CloudManagementService) GetCloudConfigStats(userID, appID string) (*CloudStatusStats, error) {
+	return s.countCloudStatusStats(s.db.Model(&models.CloudConfig{}), userID, appID)
+}
+
+// GetCloudConfigForUser 读取管理员名下云配置。
+func (s *CloudManagementService) GetCloudConfigForUser(id, userID string) (*models.CloudConfig, error) {
+	var item models.CloudConfig
+	if err := s.db.Where("id = ? AND user_id = ?", id, userID).First(&item).Error; err != nil {
+		return nil, err
+	}
+	return &item, nil
+}
+
+// CreateCloudConfig 创建云配置。
+func (s *CloudManagementService) CreateCloudConfig(item *models.CloudConfig) error {
+	return s.db.Create(item).Error
+}
+
+// UpdateCloudConfig 更新云配置并重新读取。
+func (s *CloudManagementService) UpdateCloudConfig(item *models.CloudConfig, updates map[string]interface{}) (*models.CloudConfig, error) {
+	if err := s.db.Model(item).Updates(updates).Error; err != nil {
+		return nil, err
+	}
+	if err := s.db.First(item, "id = ?", item.ID).Error; err != nil {
+		return nil, err
+	}
+	return item, nil
+}
+
+// DeleteCloudConfig 删除云配置。
+func (s *CloudManagementService) DeleteCloudConfig(item *models.CloudConfig) error {
+	return s.db.Delete(item).Error
+}
+
+// ListActiveClientCloudConfigs 查询客户端可用云配置。
+func (s *CloudManagementService) ListActiveClientCloudConfigs(appID, key string) ([]models.CloudConfig, error) {
+	query := s.db.Where("app_id = ? AND status = ?", appID, "active")
+	if key != "" {
+		query = query.Where("`key` = ?", key)
+	}
+
+	var configs []models.CloudConfig
+	if err := query.Limit(1000).Find(&configs).Error; err != nil {
+		return nil, err
+	}
+	return configs, nil
+}
+
+// GetActiveClientCloudConfigByKey 查询客户端可用单个云配置。
+func (s *CloudManagementService) GetActiveClientCloudConfigByKey(appID, key string) (*models.CloudConfig, error) {
+	var cfg models.CloudConfig
+	if err := s.db.Where("app_id = ? AND `key` = ? AND status = ?", appID, key, "active").First(&cfg).Error; err != nil {
+		return nil, err
+	}
+	return &cfg, nil
+}
+
+// ListCloudFunctions 查询云函数列表。
+func (s *CloudManagementService) ListCloudFunctions(userID string, filters CloudFunctionFilters, page, pageSize int) (*CloudFunctionListResult, error) {
+	page, pageSize = normalizeCloudPage(page, pageSize)
+	query := s.applyCloudFunctionFilters(s.db.Model(&models.CloudFunction{}).Where("user_id = ?", userID), filters)
+
+	var total int64
+	if err := query.Count(&total).Error; err != nil {
+		return nil, err
+	}
+
+	var items []models.CloudFunction
+	if err := query.Order("name ASC").
+		Offset((page - 1) * pageSize).
+		Limit(pageSize).
+		Find(&items).Error; err != nil {
+		return nil, err
+	}
+
+	return &CloudFunctionListResult{Total: total, Items: items}, nil
+}
+
+// GetCloudFunctionStats 获取云函数统计。
+func (s *CloudManagementService) GetCloudFunctionStats(userID, appID string) (*CloudStatusStats, error) {
+	return s.countCloudStatusStats(s.db.Model(&models.CloudFunction{}), userID, appID)
+}
+
+// GetCloudFunctionForUser 读取管理员名下云函数。
+func (s *CloudManagementService) GetCloudFunctionForUser(id, userID string) (*models.CloudFunction, error) {
+	var item models.CloudFunction
+	if err := s.db.Where("id = ? AND user_id = ?", id, userID).First(&item).Error; err != nil {
+		return nil, err
+	}
+	return &item, nil
+}
+
+// CreateCloudFunction 创建云函数。
+func (s *CloudManagementService) CreateCloudFunction(item *models.CloudFunction) error {
+	return s.db.Create(item).Error
+}
+
+// UpdateCloudFunction 更新云函数并重新读取。
+func (s *CloudManagementService) UpdateCloudFunction(item *models.CloudFunction, updates map[string]interface{}) (*models.CloudFunction, error) {
+	if err := s.db.Model(item).Updates(updates).Error; err != nil {
+		return nil, err
+	}
+	if err := s.db.First(item, "id = ?", item.ID).Error; err != nil {
+		return nil, err
+	}
+	return item, nil
+}
+
+// DeleteCloudFunction 删除云函数。
+func (s *CloudManagementService) DeleteCloudFunction(item *models.CloudFunction) error {
+	return s.db.Delete(item).Error
+}
+
+// RecordCloudFunctionRun 更新云函数运行统计。
+func (s *CloudManagementService) RecordCloudFunctionRun(item *models.CloudFunction, durationMs float64, now time.Time) error {
+	return s.db.Model(item).Updates(map[string]interface{}{
+		"invoke_count":    item.InvokeCount + 1,
+		"last_invoked_at": now,
+	}).Error
+}
+
+// UpdateCloudFunctionStatus 更新云函数状态。
+func (s *CloudManagementService) UpdateCloudFunctionStatus(item *models.CloudFunction, status string) error {
+	return s.db.Model(item).Update("status", status).Error
+}
+
+// ListCloudPushes 查询云推送列表。
+func (s *CloudManagementService) ListCloudPushes(userID string, filters CloudPushFilters, page, pageSize int) (*CloudPushListResult, error) {
+	page, pageSize = normalizeCloudPage(page, pageSize)
+	query := s.applyCloudPushFilters(s.db.Model(&models.CloudPush{}).Where("user_id = ?", userID), filters)
+
+	var total int64
+	if err := query.Count(&total).Error; err != nil {
+		return nil, err
+	}
+
+	var items []models.CloudPush
+	if err := query.Order("created_at DESC").
+		Offset((page - 1) * pageSize).
+		Limit(pageSize).
+		Find(&items).Error; err != nil {
+		return nil, err
+	}
+
+	return &CloudPushListResult{Total: total, Items: items}, nil
+}
+
+// GetCloudPushStats 获取云推送统计。
+func (s *CloudManagementService) GetCloudPushStats(userID, appID string) (*CloudPushStats, error) {
+	query := s.db.Model(&models.CloudPush{}).Where("user_id = ?", userID)
+	if appID != "" {
+		query = query.Where("app_id = ?", appID)
+	}
+
+	stats := &CloudPushStats{}
+	if err := query.Count(&stats.Total).Error; err != nil {
+		return nil, err
+	}
+	if err := query.Session(&gorm.Session{}).Where("status = ?", models.CloudPushStatusPending).Count(&stats.Pending).Error; err != nil {
+		return nil, err
+	}
+	if err := query.Session(&gorm.Session{}).Where("status = ?", models.CloudPushStatusSent).Count(&stats.Sent).Error; err != nil {
+		return nil, err
+	}
+	if err := query.Session(&gorm.Session{}).Where("status = ?", models.CloudPushStatusCancelled).Count(&stats.Cancelled).Error; err != nil {
+		return nil, err
+	}
+	return stats, nil
+}
+
+// GetCloudPushForUser 读取管理员名下云推送。
+func (s *CloudManagementService) GetCloudPushForUser(id, userID string) (*models.CloudPush, error) {
+	var item models.CloudPush
+	if err := s.db.Where("id = ? AND user_id = ?", id, userID).First(&item).Error; err != nil {
+		return nil, err
+	}
+	return &item, nil
+}
+
+// CreateCloudPush 创建云推送。
+func (s *CloudManagementService) CreateCloudPush(item *models.CloudPush) error {
+	return s.db.Create(item).Error
+}
+
+// CancelCloudPush 取消云推送。
+func (s *CloudManagementService) CancelCloudPush(item *models.CloudPush) error {
+	return s.db.Model(item).Update("status", models.CloudPushStatusCancelled).Error
+}
+
+// DeleteCloudPush 删除云推送。
+func (s *CloudManagementService) DeleteCloudPush(item *models.CloudPush) error {
+	return s.db.Delete(item).Error
+}
+
+// RetryCloudPush 将失败或取消的云推送重置为待发送。
+func (s *CloudManagementService) RetryCloudPush(item *models.CloudPush) error {
+	return s.db.Model(item).Updates(map[string]interface{}{
+		"status": models.CloudPushStatusPending,
+	}).Error
+}
+
+// ListCloudStorageFiles 查询云存储文件列表。
+func (s *CloudManagementService) ListCloudStorageFiles(userID string, filters CloudStorageFilters, page, pageSize int) (*CloudStorageListResult, error) {
+	page, pageSize = normalizeCloudPage(page, pageSize)
+	query := s.applyCloudStorageFilters(s.db.Model(&models.CloudStorage{}).Where("user_id = ?", userID), filters)
+
+	var total int64
+	if err := query.Count(&total).Error; err != nil {
+		return nil, err
+	}
+
+	var items []models.CloudStorage
+	if err := query.Order("created_at DESC").
+		Offset((page - 1) * pageSize).
+		Limit(pageSize).
+		Find(&items).Error; err != nil {
+		return nil, err
+	}
+
+	return &CloudStorageListResult{Total: total, Items: items}, nil
+}
+
+// GetCloudStorageStats 获取云存储统计。
+func (s *CloudManagementService) GetCloudStorageStats(userID, appID string) (*CloudStorageStats, error) {
+	query := s.db.Model(&models.CloudStorage{}).Where("user_id = ?", userID)
+	if appID != "" {
+		query = query.Where("app_id = ?", appID)
+	}
+
+	stats := &CloudStorageStats{}
+	if err := query.Count(&stats.TotalCount).Error; err != nil {
+		return nil, err
+	}
+	if err := query.Select("COALESCE(SUM(size), 0)").Scan(&stats.TotalSize).Error; err != nil {
+		return nil, err
+	}
+	return stats, nil
+}
+
+// GetCloudStorageFileForUser 读取管理员名下云存储文件。
+func (s *CloudManagementService) GetCloudStorageFileForUser(id, userID string) (*models.CloudStorage, error) {
+	var item models.CloudStorage
+	if err := s.db.Where("id = ? AND user_id = ?", id, userID).First(&item).Error; err != nil {
+		return nil, err
+	}
+	return &item, nil
+}
+
+// DeleteCloudStorageFile 删除云存储文件记录。
+func (s *CloudManagementService) DeleteCloudStorageFile(item *models.CloudStorage) error {
+	return s.db.Delete(item).Error
+}
+
+// UpdateCloudStorageFile 更新云存储文件并重新读取。
+func (s *CloudManagementService) UpdateCloudStorageFile(item *models.CloudStorage, updates map[string]interface{}) (*models.CloudStorage, error) {
+	if len(updates) > 0 {
+		if err := s.db.Model(item).Updates(updates).Error; err != nil {
+			return nil, err
+		}
+	}
+	if err := s.db.First(item, "id = ?", item.ID).Error; err != nil {
+		return nil, err
+	}
+	return item, nil
+}
+
+// GetCloudStorageByPath 按路径读取云存储文件。
+func (s *CloudManagementService) GetCloudStorageByPath(path string) (*models.CloudStorage, error) {
+	var item models.CloudStorage
+	if err := s.db.Where("path = ?", path).First(&item).Error; err != nil {
+		return nil, err
+	}
+	return &item, nil
+}
+
+// CreateCloudStorageFile 创建云存储文件记录。
+func (s *CloudManagementService) CreateCloudStorageFile(item *models.CloudStorage) error {
+	return s.db.Create(item).Error
+}
+
+// ListCloudStorageByApp 查询指定应用云存储记录，用于本地文件同步。
+func (s *CloudManagementService) ListCloudStorageByApp(appID string) ([]models.CloudStorage, error) {
+	query := s.db.Model(&models.CloudStorage{})
+	if appID != "" {
+		query = query.Where("app_id = ?", appID)
+	}
+
+	var items []models.CloudStorage
+	if err := query.Limit(50000).Find(&items).Error; err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+func normalizeCloudPage(page, pageSize int) (int, int) {
+	if page < 1 {
+		page = 1
+	}
+	if pageSize < 1 || pageSize > 100 {
+		pageSize = 20
+	}
+	return page, pageSize
+}
+
+func (s *CloudManagementService) countCloudStatusStats(query *gorm.DB, userID, appID string) (*CloudStatusStats, error) {
+	query = query.Where("user_id = ?", userID)
+	if appID != "" {
+		query = query.Where("app_id = ?", appID)
+	}
+
+	stats := &CloudStatusStats{}
+	if err := query.Count(&stats.Total).Error; err != nil {
+		return nil, err
+	}
+	if err := query.Session(&gorm.Session{}).Where("status = ?", "active").Count(&stats.Active).Error; err != nil {
+		return nil, err
+	}
+	if err := query.Session(&gorm.Session{}).Where("status = ?", "inactive").Count(&stats.Inactive).Error; err != nil {
+		return nil, err
+	}
+	return stats, nil
+}
+
+func (s *CloudManagementService) applyCloudConfigFilters(query *gorm.DB, filters CloudConfigFilters) *gorm.DB {
+	if filters.AppID != "" {
+		query = query.Where("app_id = ?", filters.AppID)
+	}
+	if filters.Status != "" && filters.Status != "all" {
+		query = query.Where("status = ?", filters.Status)
+	}
+	if filters.Keyword != "" {
+		keyword := kit.SanitizeSearchKeyword(filters.Keyword)
+		if keyword != "" {
+			query = query.Where("key LIKE ? OR description LIKE ?", "%"+keyword+"%", "%"+keyword+"%")
+		}
+	}
+	return query
+}
+
+func (s *CloudManagementService) applyCloudFunctionFilters(query *gorm.DB, filters CloudFunctionFilters) *gorm.DB {
+	if filters.AppID != "" {
+		query = query.Where("app_id = ?", filters.AppID)
+	}
+	if filters.Status != "" && filters.Status != "all" {
+		query = query.Where("status = ?", filters.Status)
+	}
+	return query
+}
+
+func (s *CloudManagementService) applyCloudPushFilters(query *gorm.DB, filters CloudPushFilters) *gorm.DB {
+	if filters.AppID != "" {
+		query = query.Where("app_id = ?", filters.AppID)
+	}
+	if filters.Status != "" && filters.Status != "all" {
+		query = query.Where("status = ?", filters.Status)
+	}
+	return query
+}
+
+func (s *CloudManagementService) applyCloudStorageFilters(query *gorm.DB, filters CloudStorageFilters) *gorm.DB {
+	if filters.AppID != "" {
+		query = query.Where("app_id = ?", filters.AppID)
+	}
+	if filters.Category != "" && filters.Category != "all" {
+		query = query.Where("category = ?", filters.Category)
+	}
+	if filters.Keyword != "" {
+		keyword := kit.SanitizeSearchKeyword(filters.Keyword)
+		if keyword != "" {
+			query = query.Where("name LIKE ?", "%"+keyword+"%")
+		}
+	}
+	return query
+}

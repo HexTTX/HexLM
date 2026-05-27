@@ -1,0 +1,543 @@
+package api
+
+import (
+	"fmt"
+	"net/http"
+	"strconv"
+	"time"
+
+	"github.com/gin-gonic/gin"
+	"go.uber.org/zap"
+	"hexmlm/database/core"
+	"hexmlm/database/models"
+	"hexmlm/internal/kit"
+	"hexmlm/internal/services"
+)
+
+// OrderListResponse 订单列表响应
+type OrderListResponse struct {
+	Total int64          `json:"total"`
+	Items []models.Order `json:"items"`
+}
+
+// GetOrders 获取订单列表
+func GetOrders(c *gin.Context) {
+	appID := c.Query("app_id")
+	status := c.Query("status")
+	paymentMethod := c.Query("payment_method")
+	keyword := c.Query("keyword")
+	startDate := c.Query("start_date")
+	endDate := c.Query("end_date")
+	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
+	pageSize, _ := strconv.Atoi(c.DefaultQuery("page_size", "20"))
+
+	if page < 1 {
+		page = 1
+	}
+	if pageSize < 1 || pageSize > 100 {
+		pageSize = 20
+	}
+
+	// 验证应用归属
+	if appID != "" && !verifyAppOwnership(c, appID) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "无权访问此应用"})
+		return
+	}
+
+	orderService := serviceProvider().Order()
+	userID, _ := getUserID(c)
+	appIDs := []string{appID}
+
+	if appID == "" {
+		var err error
+		appIDs, err = orderService.ListOwnedAppIDs(userID)
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "获取订单列表失败，请稍后再试"})
+			return
+		}
+		if len(appIDs) == 0 {
+			c.JSON(http.StatusOK, OrderListResponse{Total: 0, Items: []models.Order{}})
+			return
+		}
+	}
+
+	orders, total, err := orderService.ListOrders(services.AdminOrderListParams{
+		AppIDs:        appIDs,
+		Status:        status,
+		PaymentMethod: paymentMethod,
+		Keyword:       keyword,
+		StartDate:     startDate,
+		EndDate:       endDate,
+		Page:          page,
+		PageSize:      pageSize,
+	})
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "获取订单列表失败，请稍后再试"})
+		return
+	}
+
+	c.JSON(http.StatusOK, OrderListResponse{
+		Total: total,
+		Items: orders,
+	})
+}
+
+// GetOrderStats 获取订单统计
+func GetOrderStats(c *gin.Context) {
+	appID := c.Query("app_id")
+
+	userID, _ := getUserID(c)
+	var appIDs []string
+	orderService := serviceProvider().Order()
+
+	if appID != "" {
+		if !verifyAppOwnership(c, appID) {
+			c.JSON(http.StatusForbidden, gin.H{"error": "无权访问此应用"})
+			return
+		}
+		appIDs = []string{appID}
+	} else {
+		var err error
+		appIDs, err = orderService.ListOwnedAppIDs(userID)
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "获取订单统计失败，请稍后再试"})
+			return
+		}
+	}
+
+	if len(appIDs) == 0 {
+		c.JSON(http.StatusOK, gin.H{
+			"total": 0, "pending": 0, "paid": 0, "completed": 0, "refunded": 0, "cancelled": 0,
+			"total_amount": 0, "today_amount": 0, "today_count": 0,
+		})
+		return
+	}
+
+	// 生成缓存键
+	cacheKey := fmt.Sprintf("order_stats:%s", appID)
+
+	// 尝试从缓存获取数据
+	var cachedStats map[string]interface{}
+	if err := core.CacheGet(cacheKey, &cachedStats); err == nil {
+		c.JSON(http.StatusOK, cachedStats)
+		return
+	}
+
+	today := time.Now().Truncate(24 * time.Hour)
+	statsResult, err := orderService.GetOrderStats(appIDs, today)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "获取订单统计失败，请稍后再试"})
+		return
+	}
+
+	stats := gin.H{
+		"total":        statsResult.Total,
+		"pending":      statsResult.Pending,
+		"paid":         statsResult.Paid,
+		"completed":    statsResult.Completed,
+		"refunded":     statsResult.Refunded,
+		"cancelled":    statsResult.Cancelled,
+		"total_amount": statsResult.TotalAmount,
+		"today_amount": statsResult.TodayAmount,
+		"today_count":  statsResult.TodayCount,
+	}
+
+	// 将结果存入缓存（1分钟过期，因为今日统计会变化）
+	core.CacheSet(cacheKey, stats, 1*time.Minute)
+
+	c.JSON(http.StatusOK, stats)
+}
+
+// GetOrder 获取单个订单
+func GetOrder(c *gin.Context) {
+	id := c.Param("id")
+
+	orderService := serviceProvider().Order()
+	order, err := orderService.GetOrderByID(id)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "订单不存在"})
+		return
+	}
+
+	if !verifyAppOwnershipByAppID(c, order.AppID) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "无权访问"})
+		return
+	}
+
+	c.JSON(http.StatusOK, *order)
+}
+
+// CreateOrderRequest 创建订单请求（管理员手动创建）
+type CreateOrderRequest struct {
+	AppID         string  `json:"app_id" binding:"required"`
+	UserID        string  `json:"user_id"`
+	Username      string  `json:"username"`
+	ProductID     string  `json:"product_id"`
+	ProductName   string  `json:"product_name"`
+	ProductType   string  `json:"product_type"`
+	TimeValue     int     `json:"time_value"`
+	PointsValue   int     `json:"points_value"`
+	Quantity      float64 `json:"quantity"`
+	UnitPrice     float64 `json:"unit_price"`
+	TotalAmount   float64 `json:"total_amount"`
+	PaymentMethod string  `json:"payment_method"`
+	Status        string  `json:"status"`
+	Source        string  `json:"source"`
+	Remark        string  `json:"remark"`
+}
+
+// CreateOrder 创建订单（管理员手动）
+func CreateOrder(c *gin.Context) {
+	var req CreateOrderRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "请检查输入的参数是否正确"})
+		return
+	}
+
+	// 验证应用归属
+	if !verifyAppOwnershipByAppID(c, req.AppID) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "无权操作此应用"})
+		return
+	}
+
+	orderService := serviceProvider().Order()
+
+	// 如果指定了商品 ID，获取商品信息
+	if req.ProductID != "" {
+		if product, err := orderService.FindProduct(req.ProductID); err == nil {
+			if req.ProductName == "" {
+				req.ProductName = product.Name
+			}
+			if req.ProductType == "" {
+				req.ProductType = product.Type
+			}
+			if req.TimeValue == 0 {
+				req.TimeValue = product.TimeValue
+			}
+			if req.PointsValue == 0 {
+				req.PointsValue = product.PointsValue
+			}
+			if req.UnitPrice == 0 {
+				req.UnitPrice = product.Price
+			}
+		}
+	}
+
+	// 如果指定了用户 ID，获取用户名
+	if req.UserID != "" && req.Username == "" {
+		if user, err := orderService.FindLicenseUser(req.UserID); err == nil {
+			req.Username = user.Username
+		}
+	}
+
+	// 默认值
+	quantity := req.Quantity
+	if quantity == 0 {
+		quantity = 1
+	}
+	totalAmount := req.TotalAmount
+	if totalAmount == 0 {
+		totalAmount = req.UnitPrice * quantity
+	}
+	status := req.Status
+	if status == "" {
+		status = models.OrderStatusPending
+	}
+	source := req.Source
+	if source == "" {
+		source = "admin"
+	}
+
+	order := models.Order{
+		AppID:         req.AppID,
+		UserID:        req.UserID,
+		Username:      req.Username,
+		ProductID:     req.ProductID,
+		ProductName:   req.ProductName,
+		ProductType:   req.ProductType,
+		TimeValue:     req.TimeValue,
+		PointsValue:   req.PointsValue,
+		Quantity:      quantity,
+		UnitPrice:     req.UnitPrice,
+		TotalAmount:   totalAmount,
+		PaymentMethod: req.PaymentMethod,
+		Status:        status,
+		Source:        source,
+		Remark:        req.Remark,
+		IP:            c.ClientIP(),
+	}
+
+	// 如果状态是已支付或已完成，设置时间戳
+	now := time.Now()
+	if status == models.OrderStatusPaid || status == models.OrderStatusCompleted {
+		order.PaidAt = &now
+	}
+	if status == models.OrderStatusCompleted {
+		order.DeliveredAt = &now
+		order.CompletedAt = &now
+	}
+
+	if err := orderService.CreateOrder(&order); err != nil {
+		kit.Logger.Error("创建订单失败",
+			zap.String("order_no", order.OrderID),
+			zap.String("app_id", order.AppID),
+			zap.String("username", order.Username),
+			zap.Float64("amount", order.TotalAmount),
+			zap.Error(err))
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "创建订单失败，请稍后再试"})
+		return
+	}
+
+	kit.Logger.Info("创建订单成功",
+		zap.String("order_no", order.OrderID),
+		zap.String("app_id", order.AppID),
+		zap.String("username", order.Username),
+		zap.String("product_name", order.ProductName),
+		zap.Float64("amount", order.TotalAmount),
+		zap.String("status", order.Status),
+		zap.String("source", order.Source))
+
+	// 清除订单统计缓存
+	core.CacheDelete(fmt.Sprintf("order_stats:%s", order.AppID))
+
+	c.JSON(http.StatusOK, order)
+}
+
+// UpdateOrderStatus 更新订单状态
+func UpdateOrderStatus(c *gin.Context) {
+	id := c.Param("id")
+
+	orderService := serviceProvider().Order()
+	order, err := orderService.GetOrderByID(id)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "订单不存在或无权访问"})
+		return
+	}
+
+	if !verifyAppOwnershipByAppID(c, order.AppID) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "无权操作此订单"})
+		return
+	}
+
+	var req struct {
+		Status      string `json:"status" binding:"required"`
+		AdminRemark string `json:"admin_remark"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "请指定订单状态"})
+		return
+	}
+
+	// 验证状态转换合法性
+	validTransitions := map[string][]string{
+		models.OrderStatusPending:   {models.OrderStatusPaid, models.OrderStatusCancelled},
+		models.OrderStatusPaid:      {models.OrderStatusDelivered, models.OrderStatusRefunding, models.OrderStatusCancelled},
+		models.OrderStatusDelivered: {models.OrderStatusCompleted, models.OrderStatusRefunding},
+		models.OrderStatusCompleted: {}, // 已完成不能变更
+		models.OrderStatusRefunding: {models.OrderStatusRefunded, models.OrderStatusDelivered},
+		models.OrderStatusRefunded:  {}, // 已退款不能变更
+		models.OrderStatusCancelled: {}, // 已取消不能变更
+	}
+
+	allowedTransitions, isValid := validTransitions[order.Status]
+	if !isValid {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "当前订单状态无效"})
+		return
+	}
+
+	isValidTransition := false
+	for _, allowed := range allowedTransitions {
+		if allowed == req.Status {
+			isValidTransition = true
+			break
+		}
+	}
+
+	if !isValidTransition {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "不允许的状态转换"})
+		return
+	}
+
+	updates := map[string]interface{}{
+		"status": req.Status,
+	}
+	if req.AdminRemark != "" {
+		updates["admin_remark"] = req.AdminRemark
+	}
+
+	// 设置时间戳
+	now := time.Now()
+	switch req.Status {
+	case models.OrderStatusPaid:
+		if order.PaidAt == nil {
+			updates["paid_at"] = now
+		}
+	case models.OrderStatusDelivered:
+		if order.DeliveredAt == nil {
+			updates["delivered_at"] = now
+		}
+	case models.OrderStatusCompleted:
+		if order.CompletedAt == nil {
+			updates["completed_at"] = now
+		}
+	case models.OrderStatusRefunded:
+		updates["refunded_at"] = now
+	case models.OrderStatusCancelled:
+		updates["cancelled_at"] = now
+	}
+
+	// 检查是否需要自动发货（当状态变为 paid 时）
+	autoDeliver := false
+	if req.Status == models.OrderStatusPaid {
+		if app, err := orderService.FindApp(order.AppID); err == nil {
+			autoDeliver = app.MarketAutoDeliver
+		}
+	}
+
+	// 如果自动发货，直接更新为 delivered 状态
+	if autoDeliver {
+		updates["status"] = models.OrderStatusDelivered
+		updates["delivered_at"] = now
+	}
+
+	if err := orderService.UpdateOrder(order, updates); err != nil {
+		kit.Logger.Error("更新订单状态失败",
+			zap.String("order_no", order.OrderID),
+			zap.String("old_status", order.Status),
+			zap.String("new_status", req.Status),
+			zap.Error(err))
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "更新订单状态失败，请稍后再试"})
+		return
+	}
+
+	// 自动发货：为用户充值
+	if autoDeliver && order.UserID != "" {
+		if err := orderService.RechargeUserFromOrder(order, "订单手动充值"); err != nil {
+			kit.Logger.Error("自动发货失败",
+				zap.String("order_no", order.OrderID),
+				zap.String("user_id", order.UserID),
+				zap.Error(err))
+			// 发货失败，回退状态为已支付
+			orderService.UpdateOrder(order, map[string]interface{}{"status": models.OrderStatusPaid})
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "自动发货失败，请手动发货"})
+			return
+		}
+		kit.Logger.Info("订单自动发货成功",
+			zap.String("order_no", order.OrderID),
+			zap.String("user_id", order.UserID),
+			zap.Int("time_value", order.TimeValue),
+			zap.Int("points_value", order.PointsValue))
+	}
+
+	kit.Logger.Info("更新订单状态成功",
+		zap.String("order_no", order.OrderID),
+		zap.String("old_status", order.Status),
+		zap.String("new_status", updates["status"].(string)),
+		zap.String("admin_remark", req.AdminRemark),
+		zap.Bool("auto_deliver", autoDeliver))
+
+	// 清除订单统计缓存
+	core.CacheDelete(fmt.Sprintf("order_stats:%s", order.AppID))
+
+	c.JSON(http.StatusOK, gin.H{"message": "状态更新成功"})
+}
+
+// UpdateOrderRemark 更新订单备注
+func UpdateOrderRemark(c *gin.Context) {
+	id := c.Param("id")
+
+	orderService := serviceProvider().Order()
+	order, err := orderService.GetOrderByID(id)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "订单不存在"})
+		return
+	}
+
+	if !verifyAppOwnershipByAppID(c, order.AppID) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "无权操作"})
+		return
+	}
+
+	var req struct {
+		AdminRemark string `json:"admin_remark"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "参数错误"})
+		return
+	}
+
+	orderService.UpdateOrderRemark(order, req.AdminRemark)
+	c.JSON(http.StatusOK, gin.H{"message": "备注更新成功"})
+}
+
+// DeleteOrder 删除订单（仅限未支付订单）
+func DeleteOrder(c *gin.Context) {
+	id := c.Param("id")
+
+	orderService := serviceProvider().Order()
+	order, err := orderService.GetOrderByID(id)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "订单不存在或无权访问"})
+		return
+	}
+
+	if !verifyAppOwnershipByAppID(c, order.AppID) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "无权操作此订单"})
+		return
+	}
+
+	// 只能删除未支付或已取消的订单
+	if order.Status != models.OrderStatusPending && order.Status != models.OrderStatusCancelled {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "只能删除未支付或已取消的订单"})
+		return
+	}
+
+	if err := orderService.DeleteOrder(order); err != nil {
+		kit.Logger.Error("删除订单失败",
+			zap.String("order_no", order.OrderID),
+			zap.String("app_id", order.AppID),
+			zap.String("status", order.Status),
+			zap.Error(err))
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "删除订单失败，请稍后再试"})
+		return
+	}
+
+	kit.Logger.Warn("删除订单成功",
+		zap.String("order_no", order.OrderID),
+		zap.String("app_id", order.AppID),
+		zap.String("status", order.Status),
+		zap.String("ip", c.ClientIP()))
+
+	c.JSON(http.StatusOK, gin.H{"message": "删除成功"})
+}
+
+// DeliverOrder 订单发货
+func DeliverOrder(c *gin.Context) {
+	id := c.Param("id")
+
+	orderService := serviceProvider().Order()
+	order, err := orderService.GetOrderByID(id)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "订单不存在或无权访问"})
+		return
+	}
+
+	if !verifyAppOwnershipByAppID(c, order.AppID) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "无权操作此订单"})
+		return
+	}
+
+	// 检查是否可以发货
+	if canDeliver, msg := orderService.CanDeliver(order); !canDeliver {
+		c.JSON(http.StatusBadRequest, gin.H{"error": msg})
+		return
+	}
+
+	// 执行发货
+	if err := orderService.DeliverOrder(order); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "订单发货失败，请稍后再试"})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"message": "发货成功"})
+}

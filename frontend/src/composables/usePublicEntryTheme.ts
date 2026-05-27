@@ -1,0 +1,56 @@
+import { computed, ref } from 'vue'
+
+type ThemeMode = 'light' | 'dark'
+
+const STORAGE_KEY = 'vueuse-color-scheme'
+const mode = ref<ThemeMode>('light')
+
+function resolveInitialMode(): ThemeMode {
+  if (typeof window === 'undefined') {
+    return 'light'
+  }
+
+  const stored = window.localStorage.getItem(STORAGE_KEY)
+  if (stored === 'dark' || stored === 'light') {
+    applyThemeClass(stored)
+    return stored
+  }
+
+  const preferred = window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+  applyThemeClass(preferred)
+  return preferred
+}
+
+function applyThemeClass(nextMode: ThemeMode) {
+  if (typeof document === 'undefined') {
+    return
+  }
+
+  document.documentElement.classList.toggle('dark', nextMode === 'dark')
+}
+
+function setMode(nextMode: ThemeMode) {
+  mode.value = nextMode
+  applyThemeClass(nextMode)
+  window.localStorage.setItem(STORAGE_KEY, nextMode)
+}
+
+function setModeWithTransition(nextMode: ThemeMode) {
+  const html = document.documentElement
+  html.classList.add('theme-transition')
+  setMode(nextMode)
+  setTimeout(() => {
+    html.classList.remove('theme-transition')
+  }, 300)
+}
+
+export function usePublicEntryTheme() {
+  mode.value = resolveInitialMode()
+
+  return {
+    mode,
+    isDark: computed(() => mode.value === 'dark'),
+    setLight: () => setModeWithTransition('light'),
+    setDark: () => setModeWithTransition('dark')
+  }
+}

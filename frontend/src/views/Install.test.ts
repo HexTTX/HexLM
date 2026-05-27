@@ -1,0 +1,238 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import Install from './Install.vue'
+import { publicApi } from '@/lib/axios'
+
+vi.mock('@/lib/axios', () => ({
+  publicApi: {
+    post: vi.fn()
+  }
+}))
+
+vi.mock('@/components/ui/select', () => ({
+  Select: { props: ['modelValue'], emits: ['update:modelValue'], template: '<select :value="modelValue" @change="$emit(\'update:modelValue\', $event.target.value)"><slot /></select>' },
+  SelectContent: { template: '<slot />' },
+  SelectItem: { props: ['value'], template: '<option :value="value"><slot /></option>' },
+  SelectTrigger: { template: '<div><slot /></div>' },
+  SelectValue: { template: '<span><slot /></span>' }
+}))
+
+vi.mock('@/components/ui/switch', () => ({
+  Switch: { props: ['modelValue'], emits: ['update:modelValue'], template: '<button type="button" class="switch-stub" @click="$emit(\'update:modelValue\', !modelValue)"><slot /></button>' }
+}))
+
+const mockedPublicPost = vi.mocked(publicApi.post)
+
+function mountInstall() {
+  return mount(Install)
+}
+
+function inputByPlaceholder(wrapper: ReturnType<typeof mount>, placeholder: string) {
+  const input = wrapper.findAll('input').find(item => item.attributes('placeholder') === placeholder)
+  if (!input) {
+    throw new Error(`Input not found: ${placeholder}`)
+  }
+  return input
+}
+
+function inputValue(wrapper: ReturnType<typeof mount>, placeholder: string) {
+  return inputByPlaceholder(wrapper, placeholder).element.value
+}
+
+function buttonByText(wrapper: ReturnType<typeof mount>, text: string) {
+  const button = wrapper.findAll('button').find(item => item.text().includes(text))
+  if (!button) {
+    throw new Error(`Button not found: ${text}`)
+  }
+  return button
+}
+
+function installButton(wrapper: ReturnType<typeof mount>) {
+  return buttonByText(wrapper, '开始安装')
+}
+
+describe('Install', () => {
+  let locationHref = ''
+
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.clearAllMocks()
+    localStorage.clear()
+    document.documentElement.classList.remove('dark', 'theme-transition')
+    locationHref = ''
+    Object.defineProperty(window, 'location', {
+      configurable: true,
+      value: {
+        get href() {
+          return locationHref
+        },
+        set href(value: string) {
+          locationHref = value
+        }
+      }
+    })
+    mockedPublicPost.mockResolvedValue({ data: { installed: true } })
+  })
+
+  afterEach(() => {
+    vi.clearAllTimers()
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+    localStorage.clear()
+    document.documentElement.classList.remove('dark', 'theme-transition')
+  })
+
+  it('renders default sqlite install form', () => {
+    const wrapper = mountInstall()
+
+    expect(wrapper.text()).toContain('HexLM 安装向导')
+    expect(wrapper.text()).toContain('完成以下配置后即可进入后台管理系统')
+    expect(wrapper.text()).toContain('系统配置')
+    expect(wrapper.text()).toContain('管理员账号')
+    expect(inputValue(wrapper, '8080')).toBe('8080')
+    expect(wrapper.get('select').element.value).toBe('sqlite')
+    expect(inputValue(wrapper, 'data/hexlm.db')).toBe('data/hexlm.db')
+    expect(inputValue(wrapper, 'admin')).toBe('admin')
+    expect(inputValue(wrapper, 'admin@example.com')).toBe('')
+    expect(inputValue(wrapper, '请输入密码')).toBe('')
+    expect(wrapper.text()).toContain('未启用时使用内存缓存，适合中小规模部署')
+  })
+
+  it('switches database type to mysql and shows mysql fields', async () => {
+    const wrapper = mountInstall()
+
+    await wrapper.get('select').setValue('mysql')
+
+    expect(inputValue(wrapper, '127.0.0.1')).toBe('127.0.0.1')
+    expect(inputValue(wrapper, '3306')).toBe('3306')
+    expect(inputValue(wrapper, 'root')).toBe('')
+    expect(inputValue(wrapper, '密码')).toBe('')
+    expect(inputValue(wrapper, 'HEXLM')).toBe('')
+    expect(wrapper.find('input[placeholder="data/hexlm.db"]').exists()).toBe(false)
+  })
+
+  it('enables redis settings with switch', async () => {
+    const wrapper = mountInstall()
+
+    await wrapper.get('.switch-stub').trigger('click')
+
+    expect(inputValue(wrapper, 'localhost:6379')).toBe('localhost:6379')
+    expect(inputValue(wrapper, '无密码留空')).toBe('')
+    expect(inputValue(wrapper, '0')).toBe('0')
+  })
+
+  it('submits sqlite install config and redirects to login after success', async () => {
+    const wrapper = mountInstall()
+
+    await inputByPlaceholder(wrapper, '8080').setValue('9090')
+    await inputByPlaceholder(wrapper, 'data/hexlm.db').setValue('data/test.db')
+    await inputByPlaceholder(wrapper, 'admin').setValue('root')
+    await inputByPlaceholder(wrapper, 'admin@example.com').setValue('root@example.com')
+    await inputByPlaceholder(wrapper, '请输入密码').setValue('secret123')
+    await installButton(wrapper).trigger('click')
+    await flushPromises()
+
+    expect(mockedPublicPost).toHaveBeenCalledWith('/api/install/setup', expect.objectContaining({
+      database_type: 'sqlite',
+      sqlite_path: 'data/test.db',
+      admin_username: 'root',
+      admin_password: 'secret123',
+      admin_email: 'root@example.com',
+      server_port: 9090,
+      redis_enabled: false
+    }))
+    expect(wrapper.text()).toContain('安装完成，正在跳转到登录页...')
+    expect(wrapper.text()).toContain('安装成功')
+
+    await vi.advanceTimersByTimeAsync(1200)
+
+    expect(locationHref).toBe('/login')
+  })
+
+  it('submits mysql and redis config when enabled', async () => {
+    const wrapper = mountInstall()
+
+    await wrapper.get('select').setValue('mysql')
+    await inputByPlaceholder(wrapper, '127.0.0.1').setValue('mysql.local')
+    await inputByPlaceholder(wrapper, '3306').setValue('3307')
+    await inputByPlaceholder(wrapper, 'root').setValue('dragon')
+    await inputByPlaceholder(wrapper, '密码').setValue('db-secret')
+    await inputByPlaceholder(wrapper, 'HEXLM').setValue('HEXLM_prod')
+    await wrapper.get('.switch-stub').trigger('click')
+    await inputByPlaceholder(wrapper, 'localhost:6379').setValue('redis.local:6379')
+    await inputByPlaceholder(wrapper, '无密码留空').setValue('redis-secret')
+    await inputByPlaceholder(wrapper, '0').setValue('2')
+    await installButton(wrapper).trigger('click')
+    await flushPromises()
+
+    expect(mockedPublicPost).toHaveBeenCalledWith('/api/install/setup', expect.objectContaining({
+      database_type: 'mysql',
+      mysql_host: 'mysql.local',
+      mysql_port: 3307,
+      mysql_user: 'dragon',
+      mysql_pass: 'db-secret',
+      mysql_db: 'HEXLM_prod',
+      redis_enabled: true,
+      redis_addr: 'redis.local:6379',
+      redis_password: 'redis-secret',
+      redis_db: 2
+    }))
+  })
+
+  it('shows backend error when install fails', async () => {
+    mockedPublicPost.mockRejectedValueOnce({ response: { data: { message: '数据库连接失败' } } })
+    const wrapper = mountInstall()
+
+    await installButton(wrapper).trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('安装失败')
+    expect(wrapper.text()).toContain('数据库连接失败')
+    expect(locationHref).toBe('')
+  })
+
+  it('clears previous install error after retry succeeds', async () => {
+    mockedPublicPost
+      .mockRejectedValueOnce({ response: { data: { message: '数据库连接失败' } } })
+      .mockResolvedValueOnce({ data: { installed: true } })
+    const wrapper = mountInstall()
+
+    await installButton(wrapper).trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('安装失败')
+    expect(wrapper.text()).toContain('数据库连接失败')
+
+    await inputByPlaceholder(wrapper, '请输入密码').setValue('secret123')
+    await installButton(wrapper).trigger('click')
+    await flushPromises()
+
+    expect(mockedPublicPost).toHaveBeenCalledTimes(2)
+    expect(wrapper.text()).not.toContain('数据库连接失败')
+    expect(wrapper.text()).toContain('安装成功')
+    expect(wrapper.text()).toContain('安装完成，正在跳转到登录页...')
+
+    await vi.advanceTimersByTimeAsync(1200)
+
+    expect(locationHref).toBe('/login')
+  })
+
+  it('switches theme mode and clears transition class', async () => {
+    const wrapper = mountInstall()
+
+    await wrapper.find('button.absolute').trigger('click')
+
+    expect(localStorage.getItem('vueuse-color-scheme')).toBe('dark')
+    expect(document.documentElement.classList.contains('dark')).toBe(true)
+    expect(document.documentElement.classList.contains('theme-transition')).toBe(true)
+
+    await vi.advanceTimersByTimeAsync(300)
+
+    expect(document.documentElement.classList.contains('theme-transition')).toBe(false)
+
+    await wrapper.find('button.absolute').trigger('click')
+
+    expect(localStorage.getItem('vueuse-color-scheme')).toBe('light')
+    expect(document.documentElement.classList.contains('dark')).toBe(false)
+  })
+})

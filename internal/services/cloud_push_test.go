@@ -1,0 +1,144 @@
+package services
+
+import (
+	"errors"
+	"testing"
+	"time"
+
+	"hexmlm/database/models"
+	"hexmlm/internal/kit"
+
+	"github.com/glebarez/sqlite"
+	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
+	"gorm.io/gorm"
+)
+
+func setupCloudPushTestDB(t *testing.T) *gorm.DB {
+	t.Helper()
+
+	previousBaseLogger := kit.Logger
+	previousLogger := kit.SugaredLogger
+	nopLogger := zap.NewNop()
+	kit.Logger = nopLogger
+	kit.SugaredLogger = nopLogger.Sugar()
+	t.Cleanup(func() {
+		if previousBaseLogger != nil {
+			kit.Logger = previousBaseLogger
+		}
+		if previousLogger != nil {
+			kit.SugaredLogger = previousLogger
+		}
+	})
+
+	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(
+		&models.CloudPush{},
+		&models.LicenseUser{},
+		&models.Session{},
+	))
+
+	return db
+}
+
+func TestCloudPushDispatchServiceDispatchCloudPushByID(t *testing.T) {
+	db := setupCloudPushTestDB(t)
+	service := NewCloudPushDispatchService(db)
+
+	require.NoError(t, db.Create(&models.LicenseUser{
+		UserID:   "user-1",
+		AppID:    "app-1",
+		Username: "tester",
+		Status:   models.UserStatusActive,
+	}).Error)
+
+	push := models.CloudPush{
+		ID:         "push-1",
+		AppID:      "app-1",
+		UserID:     "admin-1",
+		Title:      "hello",
+		TargetType: "all",
+		Status:     models.CloudPushStatusPending,
+	}
+	require.NoError(t, db.Create(&push).Error)
+
+	targetCount, err := service.DispatchCloudPushByID(push.ID)
+	require.NoError(t, err)
+	require.EqualValues(t, 1, targetCount)
+
+	var updated models.CloudPush
+	require.NoError(t, db.First(&updated, "id = ?", push.ID).Error)
+	require.Equal(t, models.CloudPushStatusSent, updated.Status)
+	require.Equal(t, 1, updated.TotalCount)
+	require.Equal(t, 1, updated.SuccessCount)
+	require.NotNil(t, updated.SentAt)
+}
+
+func TestCloudPushDispatchServiceProcessDueCloudPushes(t *testing.T) {
+	db := setupCloudPushTestDB(t)
+	service := NewCloudPushDispatchService(db)
+
+	past := time.Now().Add(-time.Minute)
+	future := time.Now().Add(time.Hour)
+
+	require.NoError(t, db.Create(&models.CloudPush{
+		ID:          "push-due",
+		AppID:       "app-1",
+		UserID:      "admin-1",
+		Title:       "due",
+		TargetType:  "user",
+		TargetValue: "user-1,user-2",
+		Status:      models.CloudPushStatusPending,
+		ScheduledAt: &past,
+	}).Error)
+
+	require.NoError(t, db.Create(&models.CloudPush{
+		ID:          "push-future",
+		AppID:       "app-1",
+		UserID:      "admin-1",
+		Title:       "future",
+		TargetType:  "user",
+		TargetValue: "user-3",
+		Status:      models.CloudPushStatusPending,
+		ScheduledAt: &future,
+	}).Error)
+
+	require.NoError(t, service.ProcessDueCloudPushes())
+
+	var due models.CloudPush
+	require.NoError(t, db.First(&due, "id = ?", "push-due").Error)
+	require.Equal(t, models.CloudPushStatusSent, due.Status)
+	require.Equal(t, 2, due.TotalCount)
+	require.Equal(t, 2, due.SuccessCount)
+
+	var scheduled models.CloudPush
+	require.NoError(t, db.First(&scheduled, "id = ?", "push-future").Error)
+	require.Equal(t, models.CloudPushStatusPending, scheduled.Status)
+	require.Nil(t, scheduled.SentAt)
+}
+
+func TestCloudPushDispatchServiceDispatchCloudPushByIDInvalidStatus(t *testing.T) {
+	db := setupCloudPushTestDB(t)
+	service := NewCloudPushDispatchService(db)
+	push := models.CloudPush{
+		ID:         "push-sent",
+		AppID:      "app-1",
+		UserID:     "admin-1",
+		Title:      "sent",
+		TargetType: "user",
+		Status:     models.CloudPushStatusSent,
+	}
+	require.NoError(t, db.Create(&push).Error)
+
+	_, err := service.DispatchCloudPushByID(push.ID)
+	require.True(t, errors.Is(err, ErrCloudPushStatusInvalid))
+}
+
+func TestCloudPushDispatchServiceDispatchCloudPushByIDNotFound(t *testing.T) {
+	db := setupCloudPushTestDB(t)
+	service := NewCloudPushDispatchService(db)
+
+	_, err := service.DispatchCloudPushByID("missing-push")
+	require.True(t, errors.Is(err, ErrCloudPushNotFound))
+}

@@ -1,0 +1,835 @@
+<template>
+  <div class="flex-1 overflow-y-auto p-4 space-y-4 animate-in fade-in duration-300">
+    <Teleport to="#page-header-actions" defer>
+      <Button variant="outline" size="sm" class="h-8 text-xs" @click="exportData" :disabled="records.length === 0">
+        <Download class="w-3.5 h-3.5 mr-1.5" /> 导出
+      </Button>
+      <Button variant="outline" size="sm" class="h-8 text-xs" @click="refreshData" :disabled="!appStore.currentAppId || isRefreshing">
+        <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': isRefreshing }" /> 刷新
+      </Button>
+      <Lightbulb @click="showHelp" class="w-4 h-4 text-amber-400/60 hover:text-amber-400 cursor-pointer transition-colors" />
+    </Teleport>
+
+
+    <div class="flex items-center space-x-3" :class="{ 'opacity-50 pointer-events-none': !appStore.currentAppId }">
+      <div class="relative flex-1">
+        <Search class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+        <Input
+          id="sales-search"
+          aria-label="搜索销售记录"
+          v-model="searchQuery"
+          :placeholder="isAgent ? '搜索订单号或商品名...' : '搜索订单号、买家或商品名...'"
+          class="h-9 pl-9"
+          :disabled="!appStore.currentAppId"
+        />
+      </div>
+      <div class="flex items-center space-x-1 border rounded-lg p-1">
+        <button
+          v-for="opt in filterOptions"
+          :key="opt.v"
+          @click="typeFilter = opt.v"
+          :class="cn('px-3 py-1 text-xs font-medium rounded transition-colors', typeFilter === opt.v ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')"
+        >
+          {{ opt.l }}
+        </button>
+      </div>
+      <div class="flex items-center space-x-1 border rounded-lg p-1">
+        <button
+          v-for="opt in dateOptions"
+          :key="opt.v"
+          @click="dateRange = opt.v"
+          :class="cn('px-3 py-1 text-xs font-medium rounded transition-colors', dateRange === opt.v ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')"
+        >
+          {{ opt.l }}
+        </button>
+      </div>
+    </div>
+
+    <StaleDataAlert
+      v-if="loadError && records.length > 0"
+      title="当前显示的是上次成功加载的销售记录"
+      :message="loadError"
+      @retry="refreshData"
+    />
+
+    <div class="bg-card border border-border rounded-xl overflow-hidden">
+      <div class="overflow-x-auto">
+        <table class="w-full">
+          <thead class="bg-muted/50">
+            <tr v-if="isAgent">
+              <th class="px-4 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">订单号</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">商品</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">数量金额</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">状态</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">备注</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">时间</th>
+              <th class="px-4 py-3 text-right text-xs font-medium text-muted-foreground uppercase tracking-wider">操作</th>
+            </tr>
+            <tr v-else>
+              <th class="px-4 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">记录</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">订单号</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">买家</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">金额</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">支付</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">状态</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">时间</th>
+              <th class="px-4 py-3 text-right text-xs font-medium text-muted-foreground uppercase tracking-wider">操作</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-border">
+            <TableStatusRow v-if="loading" :col-span="isAgent ? 7 : 8" loading />
+            <TableStatusRow
+              v-else-if="!appStore.currentAppId"
+              :col-span="isAgent ? 7 : 8"
+              :icon="Wallet"
+              title="暂无销售记录，请先创建应用"
+              message="当前未选择应用，暂时无法查询销售记录"
+              padded
+            />
+            <TableStatusRow
+              v-else-if="loadError && records.length === 0"
+              :col-span="isAgent ? 7 : 8"
+              :icon="Wallet"
+              title="销售记录加载失败"
+              :message="loadError"
+              padded
+            >
+              <Button variant="outline" size="sm" class="h-8 text-xs" @click="refreshData">
+                <RefreshCw class="w-3.5 h-3.5 mr-1.5" />
+                重新加载
+              </Button>
+            </TableStatusRow>
+            <TableStatusRow
+              v-else-if="records.length === 0"
+              :col-span="isAgent ? 7 : 8"
+              :icon="Wallet"
+              title="暂无销售记录"
+              message="当前筛选条件下没有销售记录"
+              padded
+            />
+
+            <template v-else-if="isAgent">
+              <tr v-for="record in records" :key="record.id || record.order_no" class="hover:bg-muted/30 transition-colors">
+                <td class="px-4 py-4">
+                  <p class="text-sm font-medium text-foreground font-mono">{{ record.order_no }}</p>
+                  <p class="text-xs text-muted-foreground">#{{ record.id }}</p>
+                </td>
+                <td class="px-4 py-4">
+                  <p class="text-sm text-foreground">{{ record.product_name || '-' }}</p>
+                  <p class="text-xs text-muted-foreground">{{ getProductTypeLabel(record.product_type) }}</p>
+                </td>
+                <td class="px-4 py-4">
+                  <p class="text-sm font-medium text-red-500">-¥{{ Number(record.total_price || 0).toFixed(2) }}</p>
+                  <p class="text-xs text-muted-foreground">数量 {{ record.quantity || 0 }} / 单价 ¥{{ Number(record.unit_price || 0).toFixed(2) }}</p>
+                </td>
+                <td class="px-4 py-4">
+                  <Badge :class="getStatusStyle(record.status)">{{ getStatusLabel(record.status) }}</Badge>
+                </td>
+                <td class="px-4 py-4 max-w-xs">
+                  <p class="text-sm text-foreground truncate">{{ record.remark || record.admin_remark || '-' }}</p>
+                  <p v-if="record.admin_remark && record.remark" class="text-xs text-muted-foreground truncate">后台: {{ record.admin_remark }}</p>
+                </td>
+                <td class="px-4 py-4">
+                  <p class="text-sm text-foreground">{{ formatDateTime(record.created_at) }}</p>
+                  <p v-if="record.completed_at" class="text-xs text-muted-foreground">完成 {{ formatDateTime(record.completed_at) }}</p>
+                </td>
+                <td class="px-4 py-4 text-right">
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button variant="ghost" size="icon" tooltip="更多操作" class="h-8 w-8">
+                        <MoreHorizontal class="w-4 h-4" />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end">
+                      <DropdownMenuItem @click="viewDetail(record)">
+                        <Eye class="w-4 h-4 mr-2" />
+                        查看详情
+                      </DropdownMenuItem>
+                      <DropdownMenuItem @click="copyOrderNo(record.order_no)">
+                        <Copy class="w-4 h-4 mr-2" />
+                        复制订单号
+                      </DropdownMenuItem>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem @click="exportSingle(record)">
+                        <FileText class="w-4 h-4 mr-2" />
+                        导出凭证
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                </td>
+              </tr>
+            </template>
+
+            <template v-else>
+              <tr v-for="record in records" :key="record.record_id || record.order_no" class="hover:bg-muted/30 transition-colors">
+                <td class="px-4 py-4">
+                  <div class="flex items-center gap-3">
+                    <div class="w-10 h-10 rounded-lg flex items-center justify-center" :class="getOrderTypeStyle(record.order_type).bg">
+                      <component :is="getOrderTypeStyle(record.order_type).icon" class="w-5 h-5" :class="getOrderTypeStyle(record.order_type).text" />
+                    </div>
+                    <div>
+                      <p class="text-sm font-medium text-foreground font-mono">{{ record.record_id }}</p>
+                      <p class="text-xs text-muted-foreground">{{ getOrderTypeLabel(record.order_type) }}</p>
+                    </div>
+                  </div>
+                </td>
+                <td class="px-4 py-4">
+                  <p class="text-sm text-foreground font-mono">{{ record.order_no || '-' }}</p>
+                  <p class="text-xs text-muted-foreground">{{ record.product_name || '-' }}</p>
+                </td>
+                <td class="px-4 py-4">
+                  <p class="text-sm text-foreground">{{ record.buyer_name || '-' }}</p>
+                  <p class="text-xs text-muted-foreground">{{ record.buyer_id || '-' }}</p>
+                </td>
+                <td class="px-4 py-4">
+                  <p class="text-sm font-medium text-green-500">¥{{ Number(record.amount || 0).toFixed(2) }}</p>
+                  <p class="text-xs text-muted-foreground">利润 ¥{{ Number(record.profit || 0).toFixed(2) }} / 佣金 ¥{{ Number(record.commission || 0).toFixed(2) }}</p>
+                </td>
+                <td class="px-4 py-4">
+                  <div class="flex items-center gap-2">
+                    <component :is="getPaymentIcon(record.payment_method, record.payment_channel)" class="w-4 h-4 text-muted-foreground" />
+                    <span class="text-sm text-foreground">{{ getPaymentLabel(record.payment_method, record.payment_channel) }}</span>
+                  </div>
+                </td>
+                <td class="px-4 py-4">
+                  <Badge :class="getStatusStyle(record.status)">{{ getStatusLabel(record.status) }}</Badge>
+                </td>
+                <td class="px-4 py-4">
+                  <p class="text-sm text-foreground">{{ formatDateTime(record.paid_at || record.created_at) }}</p>
+                </td>
+                <td class="px-4 py-4 text-right">
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button variant="ghost" size="icon" tooltip="更多操作" class="h-8 w-8">
+                        <MoreHorizontal class="w-4 h-4" />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end">
+                      <DropdownMenuItem @click="viewDetail(record)">
+                        <Eye class="w-4 h-4 mr-2" />
+                        查看详情
+                      </DropdownMenuItem>
+                      <DropdownMenuItem @click="copyOrderNo(record.order_no)">
+                        <Copy class="w-4 h-4 mr-2" />
+                        复制订单号
+                      </DropdownMenuItem>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem @click="exportSingle(record)">
+                        <FileText class="w-4 h-4 mr-2" />
+                        导出凭证
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                </td>
+              </tr>
+            </template>
+          </tbody>
+        </table>
+      </div>
+
+      <div v-if="records.length > 0" class="px-4 py-3 border-t border-border flex items-center justify-between">
+        <p class="text-sm text-muted-foreground">
+          共 {{ totalRecords }} 条记录，当前第 {{ currentPage }} / {{ totalPages }} 页
+        </p>
+        <div class="flex gap-2">
+          <Button variant="outline" size="sm" :disabled="currentPage <= 1" @click="currentPage--">
+            <ChevronLeft class="w-4 h-4" />
+          </Button>
+          <Button variant="outline" size="sm" :disabled="currentPage >= totalPages" @click="currentPage++">
+            <ChevronRight class="w-4 h-4" />
+          </Button>
+        </div>
+      </div>
+    </div>
+
+    <Dialog :open="showDetailDialog" @update:open="showDetailDialog = $event">
+      <DialogContent class="max-w-[620px]">
+        <DialogHeader>
+          <DialogTitle>{{ isAgent ? '供货订单详情' : '销售记录详情' }}</DialogTitle>
+          <DialogDescription>订单号: {{ selectedRecord?.order_no || '-' }}</DialogDescription>
+        </DialogHeader>
+
+        <div v-if="selectedRecord" class="space-y-4">
+          <div v-if="isAgent" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 grid grid-cols-2 gap-4 text-sm">
+            <div class="space-y-1">
+              <p class="text-muted-foreground">商品名称</p>
+              <p class="text-foreground font-medium">{{ selectedRecord.product_name || '-' }}</p>
+            </div>
+            <div class="space-y-1">
+              <p class="text-muted-foreground">商品类型</p>
+              <p class="text-foreground font-medium">{{ getProductTypeLabel(selectedRecord.product_type) }}</p>
+            </div>
+            <div class="space-y-1">
+              <p class="text-muted-foreground">订单金额</p>
+              <p class="text-red-500 font-medium">¥{{ Number(selectedRecord.total_price || 0).toFixed(2) }}</p>
+            </div>
+            <div class="space-y-1">
+              <p class="text-muted-foreground">数量 / 单价</p>
+              <p class="text-foreground font-medium">{{ selectedRecord.quantity || 0 }} / ¥{{ Number(selectedRecord.unit_price || 0).toFixed(2) }}</p>
+            </div>
+            <div class="space-y-1">
+              <p class="text-muted-foreground">状态</p>
+              <Badge :class="getStatusStyle(selectedRecord.status)">{{ getStatusLabel(selectedRecord.status) }}</Badge>
+            </div>
+            <div class="space-y-1">
+              <p class="text-muted-foreground">创建时间</p>
+              <p class="text-foreground font-medium">{{ formatDateTime(selectedRecord.created_at) }}</p>
+            </div>
+            <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary">
+              供货信息
+            </span>
+          </div>
+
+          <div v-else class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 grid grid-cols-2 gap-4 text-sm">
+            <div class="space-y-1">
+              <p class="text-muted-foreground">记录 ID</p>
+              <p class="text-foreground font-medium font-mono">{{ selectedRecord.record_id || '-' }}</p>
+            </div>
+            <div class="space-y-1">
+              <p class="text-muted-foreground">订单类型</p>
+              <p class="text-foreground font-medium">{{ getOrderTypeLabel(selectedRecord.order_type) }}</p>
+            </div>
+            <div class="space-y-1">
+              <p class="text-muted-foreground">买家</p>
+              <p class="text-foreground font-medium">{{ selectedRecord.buyer_name || '-' }}</p>
+            </div>
+            <div class="space-y-1">
+              <p class="text-muted-foreground">买家 ID</p>
+              <p class="text-foreground font-medium">{{ selectedRecord.buyer_id || '-' }}</p>
+            </div>
+            <div class="space-y-1">
+              <p class="text-muted-foreground">订单金额</p>
+              <p class="text-green-500 font-medium">¥{{ Number(selectedRecord.amount || 0).toFixed(2) }}</p>
+            </div>
+            <div class="space-y-1">
+              <p class="text-muted-foreground">利润 / 佣金</p>
+              <p class="text-foreground font-medium">¥{{ Number(selectedRecord.profit || 0).toFixed(2) }} / ¥{{ Number(selectedRecord.commission || 0).toFixed(2) }}</p>
+            </div>
+            <div class="space-y-1">
+              <p class="text-muted-foreground">支付方式</p>
+              <p class="text-foreground font-medium">{{ getPaymentLabel(selectedRecord.payment_method, selectedRecord.payment_channel) }}</p>
+            </div>
+            <div class="space-y-1">
+              <p class="text-muted-foreground">状态</p>
+              <Badge :class="getStatusStyle(selectedRecord.status)">{{ getStatusLabel(selectedRecord.status) }}</Badge>
+            </div>
+            <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-cyan-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-cyan-600 dark:text-cyan-400">
+              销售信息
+            </span>
+          </div>
+
+          <div v-if="selectedRecord.remark || selectedRecord.admin_remark" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-9">
+            <p class="text-sm text-foreground leading-relaxed">
+              {{ selectedRecord.remark || selectedRecord.admin_remark }}
+            </p>
+            <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-amber-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-amber-600 dark:text-amber-400">
+              备注信息
+            </span>
+          </div>
+        </div>
+
+        <DialogFooter>
+          <Button variant="outline" @click="showDetailDialog = false">关闭</Button>
+          <Button @click="exportSingle(selectedRecord!)">
+            <Download class="w-4 h-4 mr-2" />
+            导出凭证
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+
+    <Dialog :open="infoDialog.open" @update:open="v => infoDialog.open = v">
+      <DialogContent class="max-w-[620px]">
+        <DialogHeader>
+          <DialogTitle class="flex items-center">
+            <HelpCircle class="w-5 h-5 mr-2 text-primary" />
+            {{ infoDialog.title }}
+            <span v-if="infoDialog.paged" class="ml-2 text-xs text-muted-foreground font-normal">
+              ({{ infoDialog.currentIndex + 1 }}/{{ infoDialog.content.length }})
+            </span>
+          </DialogTitle>
+        </DialogHeader>
+        <div class="space-y-4 text-sm text-muted-foreground">
+          <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-9">
+            <p class="min-h-[80px] whitespace-pre-line leading-relaxed">
+              {{ infoDialog.content[infoDialog.currentIndex] }}
+            </p>
+            <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary">
+              功能说明
+            </span>
+          </div>
+          <div v-if="infoDialog.paged && infoDialog.content.length > 1" class="flex items-center justify-between border-t pt-4">
+            <Button v-if="infoDialog.currentIndex > 0" variant="ghost" size="sm" @click="infoDialog.currentIndex--" class="h-8 text-xs">
+              <ChevronLeft class="w-4 h-4 mr-1" /> 上一条
+            </Button>
+            <div v-else></div>
+            <Button v-if="infoDialog.currentIndex < infoDialog.content.length - 1" variant="ghost" size="sm" @click="infoDialog.currentIndex++" class="h-8 text-xs">
+              下一条 <ChevronRight class="w-4 h-4 ml-1" />
+            </Button>
+          </div>
+        </div>
+      </DialogContent>
+    </Dialog>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { computed, onMounted, ref, watch, type Component } from 'vue';
+import { useDebounceFn } from '@vueuse/core';
+import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
+import { Input } from '@/components/ui/input';
+import StaleDataAlert from '@/components/StaleDataAlert.vue';
+import TableStatusRow from '@/components/TableStatusRow.vue';
+import { cn } from '@/lib/utils';
+import { useAppStore } from '@/stores/app';
+import { useUserStore } from '@/stores/user';
+import { useToast } from '@/composables/useToast';
+import api from '@/lib/axios';
+import { formatDateTime } from '@/utils/formatters';
+import { getErrorMessage } from '@/utils/errors';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import {
+  Wallet,
+  Search,
+  Download,
+  RefreshCw,
+  MoreHorizontal,
+  Eye,
+  Copy,
+  FileText,
+  ChevronLeft,
+  ChevronRight,
+  ShoppingCart,
+  CreditCard,
+  UserRound,
+  Smartphone,
+  Coins,
+  ReceiptText,
+  Lightbulb,
+  HelpCircle,
+} from 'lucide-vue-next';
+
+interface SalesRecord {
+  record_id?: string;
+  id?: number;
+  created_at: string;
+  app_id?: string | null;
+  order_id?: string;
+  order_no: string;
+  order_type?: string;
+  amount?: number;
+  profit?: number;
+  commission?: number;
+  payment_method?: string;
+  payment_channel?: string;
+  paid_at?: string | null;
+  buyer_id?: string;
+  buyer_name?: string;
+  status: string;
+  product_name?: string;
+  product_type?: string;
+  quantity?: number;
+  unit_price?: number;
+  total_price?: number;
+  remark?: string;
+  admin_remark?: string;
+  completed_at?: string | null;
+}
+
+interface SalesQueryParams {
+  page?: number;
+  page_size?: number;
+  start_date?: string;
+  end_date?: string;
+  app_id?: string;
+  keyword?: string;
+  status?: string;
+  order_type?: string;
+}
+
+interface OrderTypeStyle {
+  bg: string;
+  text: string;
+  icon: Component;
+}
+
+const toast = useToast();
+const appStore = useAppStore();
+const userStore = useUserStore();
+const isAgent = computed(() => userStore.user?.role === 'agent');
+
+const records = ref<SalesRecord[]>([]);
+const loading = ref(false);
+const loadError = ref('');
+const total = ref(0);
+
+const searchQuery = ref('');
+const typeFilter = ref('all');
+const dateRange = ref('today');
+const currentPage = ref(1);
+const pageSize = 20;
+const isRefreshing = ref(false);
+
+const showDetailDialog = ref(false);
+const selectedRecord = ref<SalesRecord | null>(null);
+
+const adminFilterOptions = [
+  { v: 'all', l: '全部' },
+  { v: 'product', l: '商品' },
+  { v: 'card', l: '卡密' },
+  { v: 'agent', l: '代理' },
+];
+const agentFilterOptions = [
+  { v: 'all', l: '全部' },
+  { v: 'pending', l: '待处理' },
+  { v: 'processing', l: '处理中' },
+  { v: 'completed', l: '已完成' },
+  { v: 'failed', l: '失败' },
+];
+const filterOptions = computed(() => (isAgent.value ? agentFilterOptions : adminFilterOptions));
+const dateOptions = [
+  { v: 'today', l: '今日' },
+  { v: 'week', l: '本周' },
+  { v: 'month', l: '本月' },
+  { v: 'all', l: '全部' },
+];
+
+const getDateRangeParams = (range: string) => {
+  if (range === 'all') {
+    return {};
+  }
+
+  const now = new Date();
+  const end = new Date(now);
+  let start = new Date(now);
+
+  if (range === 'today') {
+    start.setHours(0, 0, 0, 0);
+  } else if (range === 'week') {
+    const day = now.getDay() || 7;
+    start.setDate(now.getDate() - day + 1);
+    start.setHours(0, 0, 0, 0);
+  } else if (range === 'month') {
+    start = new Date(now.getFullYear(), now.getMonth(), 1);
+  }
+
+  const toDate = (date: Date) => date.toISOString().slice(0, 10);
+  return {
+    start_date: toDate(start),
+    end_date: toDate(end),
+  };
+};
+
+const loadRecords = async (refresh = false) => {
+  if (!appStore.currentAppId) {
+    records.value = [];
+    total.value = 0;
+    loadError.value = '';
+    loading.value = false;
+    isRefreshing.value = false;
+    return false;
+  }
+
+  const hadCachedItems = records.value.length > 0;
+  if (refresh && hadCachedItems) {
+    isRefreshing.value = true;
+  } else {
+    loading.value = true;
+    records.value = [];
+    total.value = 0;
+  }
+  loadError.value = '';
+  try {
+    const params: SalesQueryParams = {
+      page: currentPage.value,
+      page_size: pageSize,
+      ...getDateRangeParams(dateRange.value),
+    };
+
+    if (appStore.currentAppId) {
+      params.app_id = appStore.currentAppId;
+    }
+    if (searchQuery.value.trim()) {
+      params.keyword = searchQuery.value.trim();
+    }
+
+    const endpoint = isAgent.value ? '/agent/sales/records' : '/sales';
+    if (typeFilter.value !== 'all') {
+      if (isAgent.value) {
+        params.status = typeFilter.value;
+      } else {
+        params.order_type = typeFilter.value;
+      }
+    }
+
+    const res = await api.get(endpoint, { params });
+    records.value = res.data.items || [];
+    total.value = res.data.total || 0;
+    return true;
+  } catch (err: unknown) {
+    loadError.value = getErrorMessage(err, '加载销售记录失败，请稍后重试');
+    toast.error(loadError.value);
+    return false;
+  } finally {
+    loading.value = false;
+    isRefreshing.value = false;
+  }
+};
+
+
+watch(() => appStore.currentAppId, () => {
+  currentPage.value = 1;
+  loadRecords();
+});
+
+const debouncedLoadRecords = useDebounceFn(() => {
+  loadRecords();
+}, 300);
+
+watch([typeFilter, dateRange, searchQuery], () => {
+  if (currentPage.value !== 1) {
+    currentPage.value = 1;
+    return;
+  }
+  debouncedLoadRecords();
+});
+
+watch(currentPage, () => {
+  loadRecords();
+});
+
+onMounted(() => {
+  loadRecords();
+});
+
+const totalRecords = computed(() => total.value);
+const totalPages = computed(() => Math.max(1, Math.ceil(total.value / pageSize)));
+
+const defaultOrderTypeStyle: OrderTypeStyle = { bg: 'bg-blue-500/10', text: 'text-blue-500', icon: ShoppingCart };
+const getOrderTypeStyle = (type?: string) => {
+  const styles: Record<string, OrderTypeStyle> = {
+    product: defaultOrderTypeStyle,
+    card: { bg: 'bg-purple-500/10', text: 'text-purple-500', icon: CreditCard },
+    agent: { bg: 'bg-amber-500/10', text: 'text-amber-500', icon: UserRound },
+  };
+  return styles[type || ''] || defaultOrderTypeStyle;
+};
+
+const getOrderTypeLabel = (type?: string) => {
+  const labels: Record<string, string> = {
+    product: '商品',
+    card: '卡密',
+    agent: '代理',
+  };
+  return labels[type || ''] || (type || '-');
+};
+
+const getProductTypeLabel = (type?: string) => {
+  const labels: Record<string, string> = {
+    time: '时长',
+    points: '点数',
+    combo: '组合',
+  };
+  return labels[type || ''] || (type || '-');
+};
+
+const getPaymentIcon = (paymentMethod?: string, paymentChannel?: string) => {
+  const key = paymentChannel || paymentMethod || '';
+  const icons: Record<string, Component> = {
+    alipay: Wallet,
+    wechat: Smartphone,
+    wxpay: Smartphone,
+    balance: Coins,
+    bank: CreditCard,
+    system: ReceiptText,
+  };
+  return icons[key] || CreditCard;
+};
+
+const getPaymentLabel = (paymentMethod?: string, paymentChannel?: string) => paymentChannel || paymentMethod || '-';
+
+const getStatusLabel = (status?: string) => {
+  const labels: Record<string, string> = {
+    success: '成功',
+    pending: '待处理',
+    processing: '处理中',
+    completed: '已完成',
+    failed: '失败',
+    paid: '已支付',
+    delivered: '已发货',
+  };
+  return labels[status || ''] || (status || '-');
+};
+
+const getStatusStyle = (status?: string) => {
+  const styles: Record<string, string> = {
+    success: 'bg-green-100 text-green-600 dark:bg-green-900/30 dark:text-green-400',
+    completed: 'bg-green-100 text-green-600 dark:bg-green-900/30 dark:text-green-400',
+    paid: 'bg-green-100 text-green-600 dark:bg-green-900/30 dark:text-green-400',
+    delivered: 'bg-green-100 text-green-600 dark:bg-green-900/30 dark:text-green-400',
+    pending: 'bg-amber-100 text-amber-600 dark:bg-amber-900/30 dark:text-amber-400',
+    processing: 'bg-blue-100 text-blue-600 dark:bg-blue-900/30 dark:text-blue-400',
+    failed: 'bg-red-100 text-red-600 dark:bg-red-900/30 dark:text-red-400',
+  };
+  return styles[status || ''] || 'bg-muted text-muted-foreground';
+};
+
+const refreshData = async () => {
+  const loaded = await loadRecords(true);
+  if (loaded) {
+    toast.success('销售记录已刷新');
+  }
+};
+
+const viewDetail = (record: SalesRecord) => {
+  selectedRecord.value = record;
+  showDetailDialog.value = true;
+};
+
+const copyOrderNo = async (orderNo: string) => {
+  await navigator.clipboard.writeText(orderNo);
+  toast.success('订单号已复制');
+};
+
+const exportData = () => {
+  const headers = isAgent.value
+    ? ['订单号', '商品', '商品类型', '数量', '单价', '总价', '状态', '备注', '创建时间']
+    : ['记录ID', '订单号', '订单类型', '买家ID', '买家名称', '金额', '利润', '佣金', '支付方式', '状态', '时间'];
+
+  const rows = records.value.map((record) => isAgent.value
+    ? [
+        record.order_no,
+        record.product_name || '-',
+        getProductTypeLabel(record.product_type),
+        record.quantity || 0,
+        Number(record.unit_price || 0).toFixed(2),
+        Number(record.total_price || 0).toFixed(2),
+        getStatusLabel(record.status),
+        record.remark || record.admin_remark || '-',
+        formatDateTime(record.created_at),
+      ]
+    : [
+        record.record_id || '-',
+        record.order_no,
+        getOrderTypeLabel(record.order_type),
+        record.buyer_id || '-',
+        record.buyer_name || '-',
+        Number(record.amount || 0).toFixed(2),
+        Number(record.profit || 0).toFixed(2),
+        Number(record.commission || 0).toFixed(2),
+        getPaymentLabel(record.payment_method, record.payment_channel),
+        getStatusLabel(record.status),
+        formatDateTime(record.paid_at || record.created_at),
+      ]);
+
+  const csvContent = '\uFEFF' + [
+    headers.join(','),
+    ...rows.map((row) => row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(',')),
+  ].join('\n');
+
+  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `销售记录_${new Date().toISOString().slice(0, 10)}.csv`;
+  link.click();
+  URL.revokeObjectURL(url);
+
+  toast.success(`已导出 ${records.value.length} 条记录`);
+};
+
+const exportSingle = (record: SalesRecord) => {
+  const content = isAgent.value
+    ? `
+================================
+         供货订单凭证
+================================
+
+订单号：${record.order_no}
+商品：${record.product_name || '-'}
+商品类型：${getProductTypeLabel(record.product_type)}
+数量：${record.quantity || 0}
+单价：¥${Number(record.unit_price || 0).toFixed(2)}
+总价：¥${Number(record.total_price || 0).toFixed(2)}
+状态：${getStatusLabel(record.status)}
+创建时间：${formatDateTime(record.created_at)}
+${record.completed_at ? `完成时间：${formatDateTime(record.completed_at)}` : ''}
+${record.remark ? `备注：${record.remark}` : ''}
+${record.admin_remark ? `后台备注：${record.admin_remark}` : ''}
+================================
+    `
+    : `
+================================
+         销售记录凭证
+================================
+
+记录ID：${record.record_id || '-'}
+订单号：${record.order_no}
+订单类型：${getOrderTypeLabel(record.order_type)}
+买家ID：${record.buyer_id || '-'}
+买家名称：${record.buyer_name || '-'}
+订单金额：¥${Number(record.amount || 0).toFixed(2)}
+利润：¥${Number(record.profit || 0).toFixed(2)}
+佣金：¥${Number(record.commission || 0).toFixed(2)}
+支付方式：${getPaymentLabel(record.payment_method, record.payment_channel)}
+状态：${getStatusLabel(record.status)}
+时间：${formatDateTime(record.paid_at || record.created_at)}
+================================
+    `;
+
+  const blob = new Blob([content.trim()], { type: 'text/plain;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `销售记录_${record.order_no}.txt`;
+  link.click();
+  URL.revokeObjectURL(url);
+
+  toast.success('凭证已导出');
+};
+
+const infoDialog = ref<{ open: boolean; title: string; content: string[]; paged: boolean; currentIndex: number }>({
+  open: false,
+  title: '',
+  content: [],
+  paged: false,
+  currentIndex: 0,
+});
+
+const showHelp = () => {
+  infoDialog.value = {
+    open: true,
+    title: '销售记录说明',
+    content: isAgent.value
+      ? [
+          '【供货订单】展示代理商采购商品的订单记录，包括商品、数量、价格和处理状态。',
+          '【状态筛选】支持按待处理、处理中、已完成、失败查看订单进度。',
+          '【金额统计】顶部卡片展示累计销售额、订单总数、已完成和待处理数量。',
+          '【导出功能】可导出当前列表为 CSV，也可单独导出一笔订单凭证。',
+        ]
+      : [
+          '【销售记录】展示真实销售入账记录，对应后端 sales_records 数据。',
+          '【订单类型】支持商品、卡密、代理三类销售记录筛选。',
+          '【财务指标】顶部卡片展示今日金额、累计金额、累计利润和累计佣金。',
+          '【导出功能】可导出当前列表为 CSV，也可单独导出一笔销售凭证。',
+        ],
+    paged: true,
+    currentIndex: 0,
+  };
+};
+</script>

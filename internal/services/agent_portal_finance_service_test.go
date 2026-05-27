@@ -1,0 +1,143 @@
+package services
+
+import (
+	"testing"
+	"time"
+
+	"hexmlm/database/models"
+
+	"github.com/glebarez/sqlite"
+	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
+)
+
+func setupAgentPortalFinanceServiceTestDB(t *testing.T) *gorm.DB {
+	t.Helper()
+
+	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(&models.SupplyOrder{}))
+	return db
+}
+
+func createAgentPortalSupplyOrder(t *testing.T, db *gorm.DB, order models.SupplyOrder) {
+	t.Helper()
+	require.NoError(t, db.Create(&order).Error)
+}
+
+func TestAgentPortalFinanceServiceGetSalesStats(t *testing.T) {
+	db := setupAgentPortalFinanceServiceTestDB(t)
+	service := NewAgentPortalFinanceService(db)
+	now := time.Date(2026, 5, 14, 10, 0, 0, 0, time.UTC)
+
+	orders := []models.SupplyOrder{
+		{OrderNo: "SUP-1", UserID: "owner-1", AgentID: "agent-1", AppID: "app-1", ProductName: "套餐 A", Status: models.SupplyOrderStatusCompleted, TotalPrice: 100, CreatedAt: now},
+		{OrderNo: "SUP-2", UserID: "owner-1", AgentID: "agent-1", AppID: "app-2", ProductName: "套餐 B", Status: models.SupplyOrderStatusCompleted, TotalPrice: 50, CreatedAt: now},
+		{OrderNo: "SUP-3", UserID: "owner-1", AgentID: "agent-1", AppID: "app-1", ProductName: "套餐 C", Status: models.SupplyOrderStatusPending, TotalPrice: 25, CreatedAt: now},
+		{OrderNo: "SUP-4", UserID: "owner-1", AgentID: "agent-1", AppID: "app-3", ProductName: "套餐 D", Status: models.SupplyOrderStatusCompleted, TotalPrice: 200, CreatedAt: now},
+		{OrderNo: "SUP-5", UserID: "owner-1", AgentID: "agent-2", AppID: "app-1", ProductName: "套餐 E", Status: models.SupplyOrderStatusCompleted, TotalPrice: 300, CreatedAt: now},
+	}
+	for _, order := range orders {
+		createAgentPortalSupplyOrder(t, db, order)
+	}
+
+	stats := service.GetSalesStats("owner-1", "agent-1", []string{"app-1", "app-2"})
+	require.Equal(t, int64(3), stats.TotalOrders)
+	require.Equal(t, int64(2), stats.CompletedOrders)
+	require.Equal(t, int64(1), stats.PendingOrders)
+	require.Equal(t, 150.0, stats.TotalSales)
+}
+
+func TestAgentPortalFinanceServiceListSalesRecordsFiltersAndPaginates(t *testing.T) {
+	db := setupAgentPortalFinanceServiceTestDB(t)
+	service := NewAgentPortalFinanceService(db)
+
+	day1 := time.Date(2026, 5, 10, 9, 0, 0, 0, time.UTC)
+	day2 := time.Date(2026, 5, 11, 9, 0, 0, 0, time.UTC)
+	day3 := time.Date(2026, 5, 12, 9, 0, 0, 0, time.UTC)
+	orders := []models.SupplyOrder{
+		{OrderNo: "SUP-ALPHA-1", UserID: "owner-1", AgentID: "agent-1", AppID: "app-1", ProductName: "基础套餐", Status: models.SupplyOrderStatusCompleted, TotalPrice: 100, CreatedAt: day1},
+		{OrderNo: "SUP-ALPHA-2", UserID: "owner-1", AgentID: "agent-1", AppID: "app-1", ProductName: "高级套餐", Status: models.SupplyOrderStatusCompleted, TotalPrice: 120, CreatedAt: day2},
+		{OrderNo: "SUP-BETA-1", UserID: "owner-1", AgentID: "agent-1", AppID: "app-1", ProductName: "基础套餐", Status: models.SupplyOrderStatusCompleted, TotalPrice: 80, CreatedAt: day3},
+		{OrderNo: "SUP-ALPHA-3", UserID: "owner-1", AgentID: "agent-1", AppID: "app-1", ProductName: "基础套餐", Status: models.SupplyOrderStatusPending, TotalPrice: 90, CreatedAt: day3},
+	}
+	for _, order := range orders {
+		createAgentPortalSupplyOrder(t, db, order)
+	}
+
+	start := time.Date(2026, 5, 10, 0, 0, 0, 0, time.UTC)
+	end := time.Date(2026, 5, 11, 0, 0, 0, 0, time.UTC)
+	result, err := service.ListSalesRecords("owner-1", "agent-1", []string{"app-1"}, AgentPortalSalesFilters{
+		Keyword:   "ALPHA",
+		Status:    models.SupplyOrderStatusCompleted,
+		StartDate: &start,
+		EndDate:   &end,
+	}, 1, 1)
+	require.NoError(t, err)
+	require.Equal(t, int64(2), result.Total)
+	require.Len(t, result.Items, 1)
+	require.Equal(t, "SUP-ALPHA-2", result.Items[0].OrderNo)
+
+	result, err = service.ListSalesRecords("owner-1", "agent-1", []string{"app-1"}, AgentPortalSalesFilters{
+		Keyword:   "ALPHA",
+		Status:    models.SupplyOrderStatusCompleted,
+		StartDate: &start,
+		EndDate:   &end,
+	}, 2, 1)
+	require.NoError(t, err)
+	require.Equal(t, int64(2), result.Total)
+	require.Len(t, result.Items, 1)
+	require.Equal(t, "SUP-ALPHA-1", result.Items[0].OrderNo)
+}
+
+func TestAgentPortalFinanceServiceGetTotalExpense(t *testing.T) {
+	db := setupAgentPortalFinanceServiceTestDB(t)
+	service := NewAgentPortalFinanceService(db)
+	now := time.Date(2026, 5, 14, 10, 0, 0, 0, time.UTC)
+
+	orders := []models.SupplyOrder{
+		{OrderNo: "SUP-EXP-1", UserID: "owner-1", AgentID: "agent-1", AppID: "app-1", ProductName: "套餐 A", Status: models.SupplyOrderStatusCompleted, TotalPrice: 100, CreatedAt: now},
+		{OrderNo: "SUP-EXP-2", UserID: "owner-1", AgentID: "agent-1", AppID: "app-1", ProductName: "套餐 B", Status: models.SupplyOrderStatusCompleted, TotalPrice: 40, CreatedAt: now},
+		{OrderNo: "SUP-EXP-3", UserID: "owner-1", AgentID: "agent-1", AppID: "app-1", ProductName: "套餐 C", Status: models.SupplyOrderStatusPending, TotalPrice: 60, CreatedAt: now},
+		{OrderNo: "SUP-EXP-4", UserID: "owner-1", AgentID: "agent-2", AppID: "app-1", ProductName: "套餐 D", Status: models.SupplyOrderStatusCompleted, TotalPrice: 500, CreatedAt: now},
+	}
+	for _, order := range orders {
+		createAgentPortalSupplyOrder(t, db, order)
+	}
+
+	require.Equal(t, 140.0, service.GetTotalExpense("owner-1", "agent-1"))
+}
+
+func TestAgentPortalFinanceServiceListBalanceRecords(t *testing.T) {
+	db := setupAgentPortalFinanceServiceTestDB(t)
+	service := NewAgentPortalFinanceService(db)
+
+	oldTime := time.Date(2026, 5, 10, 9, 0, 0, 0, time.UTC)
+	newTime := time.Date(2026, 5, 11, 9, 0, 0, 0, time.UTC)
+	orders := []models.SupplyOrder{
+		{OrderNo: "SUP-BAL-1", UserID: "owner-1", AgentID: "agent-1", AppID: "app-1", ProductName: "基础套餐", Status: models.SupplyOrderStatusCompleted, TotalPrice: 100, CreatedAt: oldTime},
+		{OrderNo: "SUP-BAL-2", UserID: "owner-1", AgentID: "agent-1", AppID: "app-1", ProductName: "高级套餐", Status: models.SupplyOrderStatusCompleted, TotalPrice: 200, CreatedAt: newTime},
+		{OrderNo: "SUP-BAL-3", UserID: "owner-1", AgentID: "agent-1", AppID: "app-1", ProductName: "高级套餐", Status: models.SupplyOrderStatusPending, TotalPrice: 300, CreatedAt: newTime},
+	}
+	for _, order := range orders {
+		createAgentPortalSupplyOrder(t, db, order)
+	}
+
+	result, err := service.ListBalanceRecords("owner-1", "agent-1", 88.5, AgentPortalBalanceFilters{
+		Keyword: "高级",
+		Type:    "expense",
+	}, 1, 20)
+	require.NoError(t, err)
+	require.Equal(t, int64(1), result.Total)
+	require.Len(t, result.Items, 1)
+	require.Equal(t, "SUP-BAL-2", result.Items[0].ID)
+	require.Equal(t, "expense", result.Items[0].Type)
+	require.Equal(t, 200.0, result.Items[0].Amount)
+	require.Equal(t, 88.5, result.Items[0].BalanceAfter)
+	require.Equal(t, "采购商品: 高级套餐", result.Items[0].Description)
+
+	empty, err := service.ListBalanceRecords("owner-1", "agent-1", 88.5, AgentPortalBalanceFilters{Type: "income"}, 1, 20)
+	require.NoError(t, err)
+	require.Zero(t, empty.Total)
+	require.Empty(t, empty.Items)
+}

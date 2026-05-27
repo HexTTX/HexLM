@@ -1,0 +1,231 @@
+package services
+
+import (
+	"errors"
+	"testing"
+	"time"
+
+	"hexmlm/database/models"
+
+	"github.com/glebarez/sqlite"
+	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
+)
+
+func setupPaymentLimitTestDB(t *testing.T) *gorm.DB {
+	t.Helper()
+
+	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(&models.Order{}, &models.PaymentChannel{}))
+	return db
+}
+
+func seedPaymentLimitOrder(t *testing.T, db *gorm.DB, orderID, userID, method, status string, amount float64, paidAt *time.Time) {
+	t.Helper()
+
+	require.NoError(t, db.Create(&models.Order{
+		OrderID:       orderID,
+		OrderNo:       orderID,
+		AppID:         "app-payment-limit",
+		UserID:        userID,
+		PaymentMethod: method,
+		Status:        status,
+		TotalAmount:   amount,
+		PaidAt:        paidAt,
+	}).Error)
+}
+
+func seedPaymentLimitChannel(t *testing.T, db *gorm.DB, code string, minAmount, maxAmount float64, config string) {
+	t.Helper()
+
+	require.NoError(t, db.Create(&models.PaymentChannel{
+		ID:        "channel-" + code,
+		Name:      code,
+		Code:      code,
+		Type:      "online",
+		Status:    models.PaymentChannelStatusActive,
+		MinAmount: minAmount,
+		MaxAmount: maxAmount,
+		Config:    config,
+		UserID:    "admin-payment-limit",
+	}).Error)
+}
+
+func TestPaymentLimitServiceCheckLimit(t *testing.T) {
+	db := setupPaymentLimitTestDB(t)
+	now := time.Now()
+	seedPaymentLimitChannel(t, db, "alipay", 10, 100, `{"channel_daily_limit":200}`)
+	seedPaymentLimitChannel(t, db, "wechat", 10, 100, `{"channel_daily_limit":200}`)
+	yesterday := now.Add(-24 * time.Hour)
+	seedPaymentLimitOrder(t, db, "order-user", "user-1", "alipay", models.OrderStatusPaid, 70, &now)
+	seedPaymentLimitOrder(t, db, "order-channel", "user-2", "alipay", models.OrderStatusDelivered, 120, &now)
+	seedPaymentLimitOrder(t, db, "order-platform", "user-3", "wechat", models.OrderStatusCompleted, 80, &now)
+	seedPaymentLimitOrder(t, db, "order-yesterday", "user-1", "alipay", models.OrderStatusPaid, 100, &yesterday)
+	seedPaymentLimitOrder(t, db, "order-pending", "user-1", "wechat", models.OrderStatusPending, 999, &now)
+
+	service := NewPaymentLimitService(PaymentLimitConfig{
+		MinAmount:          10,
+		MaxAmount:          100,
+		UserDailyLimit:     100,
+		ChannelDailyLimit:  200,
+		PlatformDailyLimit: 300,
+	}, db)
+
+	require.True(t, errors.Is(service.CheckLimit("user-1", "wechat", 5), ErrAmountTooSmall))
+	require.True(t, errors.Is(service.CheckLimit("user-1", "wechat", 101), ErrAmountTooLarge))
+	require.True(t, errors.Is(service.CheckLimit("user-1", "wechat", 40), ErrDailyLimitExceeded))
+	require.True(t, errors.Is(service.CheckLimit("new-user", "alipay", 20), ErrChannelLimitExceeded))
+	require.True(t, errors.Is(service.CheckLimit("new-user", "wechat", 40), ErrPlatformLimitExceeded))
+	require.NoError(t, service.CheckLimit("new-user", "wechat", 10))
+}
+
+func TestPaymentLimitServiceCheckLimitUsesChannelSingleLimits(t *testing.T) {
+	db := setupPaymentLimitTestDB(t)
+	seedPaymentLimitChannel(t, db, "alipay", 5, 20, `{"channel_daily_limit":0}`)
+	seedPaymentLimitChannel(t, db, "wechat", 0, 0, `{"channel_daily_limit":0}`)
+
+	service := NewPaymentLimitService(PaymentLimitConfig{
+		MinAmount:         1,
+		MaxAmount:         100,
+		ChannelDailyLimit: 0,
+	}, db)
+
+	require.True(t, errors.Is(service.CheckLimit("user-1", "alipay", 4), ErrAmountTooSmall))
+	require.True(t, errors.Is(service.CheckLimit("user-1", "alipay", 21), ErrAmountTooLarge))
+	require.NoError(t, service.CheckLimit("user-1", "wechat", 80))
+}
+
+func TestPaymentLimitServiceStatsAndLimitInfo(t *testing.T) {
+	db := setupPaymentLimitTestDB(t)
+	now := time.Now()
+	seedPaymentLimitChannel(t, db, "alipay", 2, 80, `{"channel_daily_limit":200}`)
+	seedPaymentLimitChannel(t, db, "wechat", 0, 0, `{"channel_daily_limit":200}`)
+	seedPaymentLimitOrder(t, db, "order-user-alipay", "user-1", "alipay", models.OrderStatusPaid, 25, &now)
+	seedPaymentLimitOrder(t, db, "order-user-wechat", "user-1", "wechat", models.OrderStatusCompleted, 15, &now)
+	seedPaymentLimitOrder(t, db, "order-other-alipay", "user-2", "alipay", models.OrderStatusDelivered, 60, &now)
+
+	service := NewPaymentLimitService(PaymentLimitConfig{
+		MinAmount:          1,
+		MaxAmount:          1000,
+		UserDailyLimit:     100,
+		ChannelDailyLimit:  200,
+		PlatformDailyLimit: 500,
+	}, db)
+
+	count, amount, err := service.GetUserDailyStats("user-1")
+	require.NoError(t, err)
+	require.Equal(t, 2, count)
+	require.Equal(t, 40.0, amount)
+
+	info := service.GetLimitInfo("user-1", "alipay")
+	require.Equal(t, 40.0, info["user_daily_used"])
+	require.Equal(t, 60.0, info["user_daily_remaining"])
+	require.Equal(t, 2.0, info["min_amount"])
+	require.Equal(t, 80.0, info["max_amount"])
+	require.Equal(t, 85.0, info["channel_daily_used"])
+	require.Equal(t, 115.0, info["channel_daily_remaining"])
+	require.Equal(t, 100.0, info["platform_daily_used"])
+	require.Equal(t, 400.0, info["platform_daily_remaining"])
+}
+
+func TestPaymentLimitServiceQueryMethodLimits(t *testing.T) {
+	db := setupPaymentLimitTestDB(t)
+	now := time.Now()
+	seedPaymentLimitChannel(t, db, "alipay", 0, 0, `{"channel_daily_limit":100}`)
+	seedPaymentLimitChannel(t, db, "wechat", 0, 0, `{"channel_daily_limit":100}`)
+	seedPaymentLimitChannel(t, db, "card", 0, 0, `{"channel_daily_limit":100}`)
+	seedPaymentLimitOrder(t, db, "order-alipay-1", "user-1", "alipay", models.OrderStatusPaid, 25, &now)
+	seedPaymentLimitOrder(t, db, "order-alipay-2", "user-2", "alipay", models.OrderStatusDelivered, 60, &now)
+	seedPaymentLimitOrder(t, db, "order-wechat", "user-1", "wechat", models.OrderStatusCompleted, 15, &now)
+
+	service := NewPaymentLimitService(PaymentLimitConfig{ChannelDailyLimit: 100}, db)
+
+	limits, err := service.QueryMethodLimits([]string{"alipay", "wechat", "card"})
+	require.NoError(t, err)
+	require.Equal(t, 85.0, limits["alipay"].Used)
+	require.Equal(t, 15.0, limits["alipay"].Remaining)
+	require.True(t, limits["alipay"].Available)
+	require.Equal(t, 15.0, limits["wechat"].Used)
+	require.Equal(t, 85.0, limits["wechat"].Remaining)
+	require.Equal(t, 0.0, limits["card"].Used)
+	require.Equal(t, 100.0, limits["card"].Remaining)
+}
+
+func TestPaymentLimitServiceQueryMethodLimitsUsesChannelConfig(t *testing.T) {
+	db := setupPaymentLimitTestDB(t)
+	now := time.Now()
+	seedPaymentLimitOrder(t, db, "order-alipay-config", "user-1", "alipay", models.OrderStatusPaid, 30, &now)
+	seedPaymentLimitOrder(t, db, "order-wechat-config", "user-2", "wechat", models.OrderStatusPaid, 80, &now)
+	require.NoError(t, db.Create(&models.PaymentChannel{
+		ID:        "channel-alipay",
+		Name:      "Alipay",
+		Code:      "alipay",
+		Type:      "online",
+		Status:    models.PaymentChannelStatusActive,
+		MaxAmount: 40,
+		Config:    `{"channel_daily_limit":40}`,
+		UserID:    "admin-payment-limit",
+	}).Error)
+	require.NoError(t, db.Create(&models.PaymentChannel{
+		ID:        "channel-wechat",
+		Name:      "Wechat",
+		Code:      "wechat",
+		Type:      "online",
+		Status:    models.PaymentChannelStatusActive,
+		MaxAmount: 90,
+		Config:    `{"channel_daily_limit":90}`,
+		UserID:    "admin-payment-limit",
+	}).Error)
+
+	service := NewPaymentLimitService(PaymentLimitConfig{ChannelDailyLimit: 100}, db)
+
+	limits, err := service.QueryMethodLimits([]string{"alipay", "wechat"})
+	require.NoError(t, err)
+	require.Equal(t, 40.0, limits["alipay"].DailyLimit)
+	require.Equal(t, 10.0, limits["alipay"].Remaining)
+	require.Equal(t, 90.0, limits["wechat"].DailyLimit)
+	require.Equal(t, 10.0, limits["wechat"].Remaining)
+}
+
+func TestPaymentLimitServiceRejectsMissingDisabledAndInvalidChannels(t *testing.T) {
+	db := setupPaymentLimitTestDB(t)
+	require.NoError(t, db.Create(&models.PaymentChannel{
+		ID:     "channel-disabled",
+		Name:   "Disabled",
+		Code:   "disabled",
+		Type:   "online",
+		Status: models.PaymentChannelStatusInactive,
+		UserID: "admin-payment-limit",
+	}).Error)
+	require.NoError(t, db.Create(&models.PaymentChannel{
+		ID:     "channel-invalid",
+		Name:   "Invalid",
+		Code:   "invalid",
+		Type:   "online",
+		Status: models.PaymentChannelStatusActive,
+		Config: `{"channel_daily_limit":-1}`,
+		UserID: "admin-payment-limit",
+	}).Error)
+
+	service := NewPaymentLimitService(PaymentLimitConfig{MinAmount: 1, ChannelDailyLimit: 100}, db)
+
+	require.True(t, errors.Is(service.CheckLimit("user-1", "missing", 10), ErrPaymentChannelMissing))
+	require.True(t, errors.Is(service.CheckLimit("user-1", "disabled", 10), ErrPaymentChannelMissing))
+	require.True(t, errors.Is(service.CheckLimit("user-1", "invalid", 10), ErrPaymentChannelInvalid))
+}
+
+func TestPaymentLimitServiceBatchCheckLimits(t *testing.T) {
+	db := setupPaymentLimitTestDB(t)
+	now := time.Now()
+	seedPaymentLimitOrder(t, db, "order-user-1", "user-1", "alipay", models.OrderStatusPaid, 40, &now)
+	seedPaymentLimitOrder(t, db, "order-user-2", "user-2", "wechat", models.OrderStatusCompleted, 60, &now)
+
+	service := NewPaymentLimitService(PaymentLimitConfig{UserDailyLimit: 50}, db)
+
+	allowed, err := service.BatchCheckLimits([]string{"user-1", "user-2", "user-3"}, "ignored")
+	require.NoError(t, err)
+	require.True(t, allowed["user-1"])
+	require.False(t, allowed["user-2"])
+	require.True(t, allowed["user-3"])
+}

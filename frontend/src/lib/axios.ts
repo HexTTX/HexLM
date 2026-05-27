@@ -1,0 +1,281 @@
+import axios, { AxiosError } from 'axios';
+import { useUserStore } from '@/stores/user';
+import { API_PATHS, getApiBaseUrl, getApiBaseUrlWithVersion } from '@/config/api';
+
+// ==================== API 错误类型 ====================
+
+export interface ApiError {
+  status: number;
+  code?: string;
+  message: string;
+}
+
+// ==================== Axios 实例配置 ====================
+
+const api = axios.create({
+  baseURL: getApiBaseUrlWithVersion(),
+  timeout: 30000, // 增加超时时间
+  withCredentials: true, // 启用凭据发送，允许浏览器自动发送 Cookie
+});
+
+export const authApi = axios.create({
+  baseURL: getApiBaseUrl(),
+  timeout: 30000,
+  withCredentials: true,
+});
+
+// 游客/安装/商店等公开接口：无 token 刷新拦截器，避免公开页面被登录态逻辑影响。
+export const publicApi = axios.create({
+  baseURL: getApiBaseUrl(),
+  timeout: 10000,
+  withCredentials: true,
+});
+
+// 文档公开接口：集中维护 docs baseURL。
+export const docsApi = axios.create({
+  baseURL: getApiBaseUrl() + API_PATHS.docs,
+  timeout: 5000,
+  withCredentials: true,
+});
+
+// 文档工具页的原始请求接口：允许调用 /api/v1、/client、/ping 等不同前缀。
+export const toolApi = axios.create({
+  baseURL: getApiBaseUrl(),
+  timeout: 30000,
+  withCredentials: true,
+});
+
+// ==================== Token 刷新状态管理 ====================
+
+let isRefreshing = false;
+let refreshSubscribers: ((token: string, expiresIn?: number) => void)[] = [];
+let authRedirectHandler: (() => unknown | Promise<unknown>) | null = null;
+
+export function setAuthRedirectHandler(handler: () => unknown | Promise<unknown>) {
+  authRedirectHandler = handler;
+}
+
+function subscribeTokenRefresh(cb: (token: string, expiresIn?: number) => void) {
+  refreshSubscribers.push(cb);
+}
+
+function onRefreshed(token: string, expiresIn?: number) {
+  refreshSubscribers.forEach(cb => cb(token, expiresIn));
+  refreshSubscribers = [];
+}
+
+function onRefreshFailed() {
+  refreshSubscribers = [];
+}
+
+async function redirectToLogin() {
+  if (authRedirectHandler) {
+    await authRedirectHandler();
+    return;
+  }
+
+  window.location.assign('/login');
+}
+
+// ==================== Token 过期判断 ====================
+
+// 检查 Token 是否即将过期（使用存储的时间戳，比解析 JWT 更高效）
+function isTokenExpiringSoon(): boolean {
+  const expiresAt = localStorage.getItem('token_expires_at');
+  if (!expiresAt) {
+    // 没有过期时间，尝试从 JWT 解析（兼容旧数据）
+    const token = localStorage.getItem('token');
+    if (!token) return true;
+    return isTokenExpiringSoonFromJwt(token);
+  }
+  
+  const expiresAtNum = parseInt(expiresAt, 10);
+  if (isNaN(expiresAtNum)) return true;
+  
+  // 如果剩余时间少于 10 分钟（600000 毫秒），返回 true
+  return Date.now() + 600000 > expiresAtNum;
+}
+
+// 从 JWT 解析过期时间（兼容旧数据）
+function isTokenExpiringSoonFromJwt(token: string): boolean {
+  try {
+    const payloadPart = token.split('.')[1];
+    if (!payloadPart) return true;
+    
+    const payload = JSON.parse(atob(payloadPart));
+    const exp = payload.exp * 1000;
+    return Date.now() + 600000 > exp;
+  } catch {
+    return true;
+  }
+}
+
+// ==================== Token 刷新 ====================
+
+async function refreshToken(): Promise<{ token: string; expiresIn: number }> {
+  const userStore = useUserStore();
+  const csrfToken = localStorage.getItem('csrf_token');
+  
+  try {
+    const response = await authApi.post(
+      '/auth/refresh',
+      {},
+      { headers: csrfToken ? { 'X-CSRF-Token': csrfToken } : {} },
+    );
+    
+    const newToken = response.data.access_token;
+    const expiresIn = response.data.expires_in;
+    
+    // 更新 Token 和过期时间
+    userStore.updateAccessToken(newToken, expiresIn);
+    
+    return { token: newToken, expiresIn };
+  } catch (error) {
+    userStore.logout();
+    await redirectToLogin();
+    throw error;
+  }
+}
+
+// authApi 用于 /auth/*，需要在资料页等已登录场景携带 token，但不挂载自动刷新逻辑。
+authApi.interceptors.request.use((config) => {
+  const userStore = useUserStore();
+  if (userStore.token) {
+    config.headers.Authorization = `Bearer ${userStore.token}`;
+  }
+  return config;
+});
+
+// ==================== 请求拦截器 ====================
+
+api.interceptors.request.use(async (config) => {
+  const userStore = useUserStore();
+
+  if (userStore.token) {
+    // 检查 Token 是否即将过期
+    if (isTokenExpiringSoon()) {
+      if (!isRefreshing) {
+        isRefreshing = true;
+        try {
+          const { token, expiresIn } = await refreshToken();
+          onRefreshed(token, expiresIn);
+          config.headers.Authorization = `Bearer ${token}`;
+        } catch (error) {
+          onRefreshFailed();
+          return Promise.reject(error);
+        } finally {
+          isRefreshing = false;
+        }
+      } else {
+        // 如果正在刷新，等待刷新完成
+        return new Promise((resolve) => {
+          subscribeTokenRefresh((token: string) => {
+            config.headers.Authorization = `Bearer ${token}`;
+            resolve(config);
+          });
+        });
+      }
+    } else {
+      config.headers.Authorization = `Bearer ${userStore.token}`;
+    }
+  }
+
+  // 添加 CSRF token（对于非 GET 请求）
+  if (config.method && config.method.toLowerCase() !== 'get') {
+    const csrfToken = localStorage.getItem('csrf_token');
+    if (csrfToken) {
+      config.headers['X-CSRF-Token'] = csrfToken;
+    }
+  }
+
+  return config;
+});
+
+// ==================== 响应拦截器 ====================
+
+api.interceptors.response.use(
+  (response) => {
+    // 如果响应体中有 CSRF token，更新 localStorage
+    const csrfToken = response.data?.csrf_token || response.data?.csrf_token_body;
+    if (csrfToken) {
+      localStorage.setItem('csrf_token', csrfToken);
+    }
+    return response;
+  },
+  async (error: AxiosError<{ error?: string; message?: string; csrf_token?: string }>) => {
+    const originalRequest = error.config;
+    
+    // 处理 401 未授权错误
+    if (error.response?.status === 401 && originalRequest) {
+      const userStore = useUserStore();
+
+      // 如果不是已经在刷新 Token，尝试刷新
+      if (!isRefreshing && userStore.token) {
+        isRefreshing = true;
+        try {
+          const { token, expiresIn } = await refreshToken();
+          onRefreshed(token, expiresIn);
+          originalRequest.headers.Authorization = `Bearer ${token}`;
+          return api(originalRequest);
+        } catch (refreshError) {
+          onRefreshFailed();
+          userStore.logout();
+          await redirectToLogin();
+          return Promise.reject(createApiError(401, 'TOKEN_REFRESH_FAILED', '登录已过期，请重新登录'));
+        } finally {
+          isRefreshing = false;
+        }
+      } else if (isRefreshing) {
+        // 如果正在刷新，等待刷新完成
+        return new Promise((resolve) => {
+          subscribeTokenRefresh((token: string) => {
+            originalRequest.headers.Authorization = `Bearer ${token}`;
+            resolve(api(originalRequest));
+          });
+        });
+      } else {
+        // 没有 Token，直接登出
+        userStore.logout();
+        await redirectToLogin();
+      }
+    }
+
+    // 处理 403 CSRF 错误
+    if (error.response?.status === 403 && error.response.data?.error === '缺少 CSRF token') {
+      const newCsrfToken = error.response.data?.csrf_token;
+      if (newCsrfToken && originalRequest) {
+        localStorage.setItem('csrf_token', newCsrfToken);
+        originalRequest.headers['X-CSRF-Token'] = newCsrfToken;
+        return api(originalRequest);
+      }
+    }
+
+    // 统一错误格式
+    return Promise.reject(createApiErrorFromAxios(error));
+  }
+);
+
+// ==================== 辅助函数 ====================
+
+function createApiError(status: number, code: string | undefined, message: string): ApiError {
+  return { status, code, message };
+}
+
+function createApiErrorFromAxios(error: AxiosError<{ error?: string; message?: string }>): ApiError {
+  if (error.response) {
+    const { status, data } = error.response;
+    return {
+      status,
+      code: undefined,
+      message: data?.error || data?.message || error.message || '请求失败',
+    };
+  }
+  
+  if (error.code === 'ECONNABORTED') {
+    return { status: 0, code: 'TIMEOUT', message: '请求超时，请检查网络' };
+  }
+  
+  return { status: 0, code: 'NETWORK_ERROR', message: '网络错误，请检查连接' };
+}
+
+export default api;

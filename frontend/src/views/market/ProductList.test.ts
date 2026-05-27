@@ -1,0 +1,535 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import { ref } from 'vue'
+import ProductList from './ProductList.vue'
+import api from '@/lib/axios'
+import { useAppStore } from '@/stores/app'
+import { useUserStore } from '@/stores/user'
+
+const toast = {
+  success: vi.fn(),
+  error: vi.fn(),
+  warning: vi.fn(),
+  enabled: vi.fn(),
+  disabled: vi.fn(),
+  deleted: vi.fn(),
+  processing: vi.fn()
+}
+
+const moduleDisabled = ref(false)
+const moduleLoading = ref(false)
+const checkModuleStatus = vi.fn()
+const goToAppConfig = vi.fn()
+vi.mock('@/lib/axios', () => ({
+  default: {
+    get: vi.fn(),
+    post: vi.fn(),
+    put: vi.fn(),
+    delete: vi.fn()
+  }
+}))
+
+vi.mock('@/composables/useToast', () => ({
+  useToast: () => toast
+}))
+
+vi.mock('@/composables/useModuleGate', () => ({
+  useModuleGate: () => ({
+    moduleDisabled,
+    moduleLoading,
+    checkModuleStatus,
+    goToAppConfig
+  })
+}))
+
+vi.mock('@vueuse/core', async importOriginal => {
+  const actual = await importOriginal<typeof import('@vueuse/core')>()
+  return {
+    ...actual,
+    useDebounceFn: (fn: () => void) => fn
+  }
+})
+
+vi.mock('@/components/ui/dialog', () => ({
+  Dialog: { props: ['open'], template: '<div v-if="open"><slot /></div>' },
+  DialogContent: { template: '<div><slot /></div>' },
+  DialogDescription: { template: '<div><slot /></div>' },
+  DialogFooter: { template: '<div><slot /></div>' },
+  DialogHeader: { template: '<div><slot /></div>' },
+  DialogTitle: { template: '<div><slot /></div>' }
+}))
+
+vi.mock('@/components/ui/dropdown-menu', () => ({
+  DropdownMenu: { template: '<div><slot /></div>' },
+  DropdownMenuContent: { template: '<div><slot /></div>' },
+  DropdownMenuItem: { template: '<button type="button"><slot /></button>' },
+  DropdownMenuTrigger: { template: '<div><slot /></div>' }
+}))
+
+vi.mock('@/components/ui/select', () => ({
+  Select: { template: '<div><slot /></div>' },
+  SelectContent: { template: '<div><slot /></div>' },
+  SelectItem: { template: '<div><slot /></div>' },
+  SelectTrigger: { template: '<button type="button"><slot /></button>' },
+  SelectValue: { template: '<span><slot /></span>' }
+}))
+
+const mockedApiGet = vi.mocked(api.get)
+const mockedApiPost = vi.mocked(api.post)
+const mockedApiPut = vi.mocked(api.put)
+const mockedApiDelete = vi.mocked(api.delete)
+
+const products = [
+  {
+    id: 'product-1',
+    app_id: 'app-1',
+    name: '月卡套餐',
+    type: 'time',
+    price: 90,
+    original_price: 120,
+    time_value: 43200,
+    points_value: 0,
+    stock: 99,
+    sold: 12,
+    limit_per_user: 0,
+    status: 'active',
+    description: '30 天使用时长',
+    sort_order: 1,
+    created_at: '2026-05-18T00:00:00Z',
+    updated_at: '2026-05-18T00:00:00Z'
+  },
+  {
+    id: 'product-2',
+    app_id: 'app-1',
+    name: '点数包',
+    type: 'points',
+    price: 30,
+    original_price: 30,
+    time_value: 0,
+    points_value: 100,
+    stock: 0,
+    sold: 5,
+    limit_per_user: 2,
+    status: 'inactive',
+    description: '100 点额度',
+    sort_order: 2,
+    created_at: '2026-05-18T01:00:00Z',
+    updated_at: '2026-05-18T01:00:00Z'
+  }
+]
+
+function setupCurrentApp(currentAppId: string | null = 'app-1') {
+  const appStore = useAppStore()
+  appStore.apps = [
+    { app_id: 'app-1', name: 'Main App', status: 'active' }
+  ]
+  appStore.setCurrentApp(currentAppId)
+}
+
+function setupUser(role: 'admin' | 'agent' = 'admin') {
+  const userStore = useUserStore()
+  userStore.setLogin('token', {
+    id: 'u-1',
+    username: role === 'agent' ? 'agent-user' : 'admin-user',
+    role
+  })
+}
+
+function mockProductResponses(items = products) {
+  mockedApiGet.mockImplementation((url: string) => {
+    if (url === '/market/products' || url === '/agent/products') {
+      return Promise.resolve({ data: { items: items.map(item => ({ ...item })) } })
+    }
+    return Promise.resolve({ data: {} })
+  })
+  mockedApiPost.mockResolvedValue({ data: {} })
+  mockedApiPut.mockResolvedValue({ data: {} })
+  mockedApiDelete.mockResolvedValue({ data: {} })
+}
+
+async function mountProductList() {
+  const wrapper = mount(ProductList, {
+    attachTo: document.body
+  })
+  await flushPromises()
+  await flushPromises()
+  return wrapper
+}
+
+function searchInput(wrapper: ReturnType<typeof mount>) {
+  return wrapper.get<HTMLInputElement>('#product-search')
+}
+
+type TextButtonContainer = Pick<ReturnType<typeof mount>, 'findAll'>
+
+function buttonByText(wrapper: TextButtonContainer, text: string) {
+  const button = wrapper.findAll('button').find(item => item.text().includes(text))
+  if (!button) throw new Error(`Button not found: ${text}`)
+  return button
+}
+
+function exactButtonByText(wrapper: ReturnType<typeof mount>, text: string) {
+  const button = wrapper.findAll('button').find(item => item.text().trim() === text)
+  if (!button) throw new Error(`Button not found: ${text}`)
+  return button
+}
+
+function teleportedButtonByText(text: string) {
+  const button = Array.from(document.body.querySelectorAll('button')).find(item => item.textContent?.includes(text))
+  if (!button) throw new Error(`Teleported button not found: ${text}`)
+  return button
+}
+
+function productCard(wrapper: ReturnType<typeof mount>, text: string) {
+  const card = wrapper.findAll('div')
+    .filter(item => item.text().includes(text) && item.text().includes('已售'))
+    .sort((left, right) => left.text().length - right.text().length)[0]
+  if (!card) throw new Error(`Product card not found: ${text}`)
+  return card
+}
+
+function dialogInputs(wrapper: ReturnType<typeof mount>) {
+  return wrapper.findAll('input').filter(input => input.attributes('id') !== 'product-search')
+}
+
+describe('ProductList', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    localStorage.clear()
+    document.body.innerHTML = '<div id="page-header-actions"></div><div id="page-footer-actions"></div>'
+    moduleDisabled.value = false
+    moduleLoading.value = false
+    vi.clearAllMocks()
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    mockProductResponses()
+    setupUser('admin')
+  })
+
+  afterEach(() => {
+    document.body.innerHTML = ''
+    vi.restoreAllMocks()
+  })
+
+  it('skips product requests without current app', async () => {
+    setupCurrentApp(null)
+    const wrapper = await mountProductList()
+
+    expect(checkModuleStatus).toHaveBeenCalled()
+    expect(mockedApiGet).not.toHaveBeenCalledWith('/market/products', expect.anything())
+    expect(wrapper.text()).toContain('暂无商品，请先创建应用')
+    expect(searchInput(wrapper).attributes('disabled')).toBeDefined()
+  })
+
+  it('shows market disabled and loading states', async () => {
+    setupCurrentApp()
+    moduleDisabled.value = true
+    const wrapper = await mountProductList()
+
+    expect(wrapper.text()).toContain('商城功能已禁用')
+    expect(wrapper.text()).toContain('当前应用的商城功能未启用')
+
+    await buttonByText(wrapper, '前往配置').trigger('click')
+    expect(goToAppConfig).toHaveBeenCalled()
+
+    moduleDisabled.value = false
+    moduleLoading.value = true
+    const loadingWrapper = await mountProductList()
+    expect(loadingWrapper.find('.animate-spin').exists()).toBe(true)
+  })
+
+  it('loads admin products with current app', async () => {
+    setupCurrentApp()
+    const wrapper = await mountProductList()
+
+    expect(mockedApiGet).toHaveBeenCalledWith('/market/products', {
+      params: { app_id: 'app-1' }
+    })
+    expect(wrapper.text()).toContain('月卡套餐')
+    expect(wrapper.text()).toContain('时长卡')
+    expect(wrapper.text()).toContain('¥90.00')
+    expect(wrapper.text()).toContain('¥120.00')
+    expect(wrapper.text()).toContain('在售')
+    expect(wrapper.text()).toContain('1月')
+    expect(wrapper.text()).toContain('已售 12')
+    expect(wrapper.text()).toContain('点数包')
+    expect(wrapper.text()).toContain('100点')
+  })
+
+  it('uses agent endpoints and hides admin product actions for agent user', async () => {
+    setupUser('agent')
+    setupCurrentApp()
+    const wrapper = await mountProductList()
+
+    expect(mockedApiGet).toHaveBeenCalledWith('/agent/products', {
+      params: { app_id: 'app-1' }
+    })
+    expect(productCard(wrapper, '月卡套餐').text()).not.toContain('编辑')
+    expect(productCard(wrapper, '月卡套餐').text()).not.toContain('下架')
+    expect(document.body.textContent).not.toContain('添加商品')
+  })
+
+  it('filters by keyword and status', async () => {
+    setupCurrentApp()
+    const wrapper = await mountProductList()
+    mockedApiGet.mockClear()
+
+    await searchInput(wrapper).setValue('月卡')
+    await flushPromises()
+
+    expect(mockedApiGet).toHaveBeenCalledWith('/market/products', {
+      params: {
+        app_id: 'app-1',
+        keyword: '月卡'
+      }
+    })
+
+    mockedApiGet.mockClear()
+    await buttonByText(wrapper, '下架').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiGet).toHaveBeenCalledWith('/market/products', {
+      params: {
+        app_id: 'app-1',
+        status: 'inactive',
+        keyword: '月卡'
+      }
+    })
+  })
+
+  it('refreshes products successfully', async () => {
+    setupCurrentApp()
+    await mountProductList()
+    mockedApiGet.mockClear()
+
+    teleportedButtonByText('刷新').click()
+    await flushPromises()
+
+    expect(toast.success).toHaveBeenCalledWith('商品列表已刷新')
+  })
+
+  it('validates and creates a product', async () => {
+    setupCurrentApp()
+    const wrapper = await mountProductList()
+
+    teleportedButtonByText('添加商品').click()
+    await flushPromises()
+
+    await exactButtonByText(wrapper, '保存').trigger('click')
+    expect(toast.warning).toHaveBeenCalledWith('请输入商品名称')
+
+    const inputs = dialogInputs(wrapper)
+    await inputs[0]!.setValue('季度套餐')
+    await inputs[1]!.setValue('66')
+    await inputs[2]!.setValue('20')
+    await inputs[3]!.setValue('88')
+    await inputs[4]!.setValue('1')
+    await inputs[5]!.setValue('129600')
+
+    await exactButtonByText(wrapper, '保存').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPost).toHaveBeenCalledWith('market/products', expect.objectContaining({
+      app_id: 'app-1',
+      name: '季度套餐',
+      type: 'time',
+      price: 66,
+      original_price: 88,
+      stock: 20,
+      time_value: 129600
+    }))
+    expect(toast.success).toHaveBeenCalledWith('商品已创建')
+  })
+
+  it('shows create error and keeps dialog open when product save fails', async () => {
+    setupCurrentApp()
+    const wrapper = await mountProductList()
+
+    teleportedButtonByText('添加商品').click()
+    await flushPromises()
+
+    const inputs = dialogInputs(wrapper)
+    await inputs[0]!.setValue('故障套餐')
+    mockedApiPost.mockRejectedValueOnce({ response: { data: { message: '保存商品失败' } } })
+    mockedApiGet.mockClear()
+
+    await exactButtonByText(wrapper, '保存').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPost).toHaveBeenCalledWith('market/products', expect.objectContaining({
+      app_id: 'app-1',
+      name: '故障套餐'
+    }))
+    expect(toast.error).toHaveBeenCalledWith('保存商品失败')
+    expect(mockedApiGet).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('添加商品')
+    expect(dialogInputs(wrapper)[0]!.element.value).toBe('故障套餐')
+    expect(exactButtonByText(wrapper, '保存').attributes('disabled')).toBeUndefined()
+  })
+
+  it('edits a product', async () => {
+    setupCurrentApp()
+    const wrapper = await mountProductList()
+
+    await buttonByText(productCard(wrapper, '月卡套餐'), '编辑').trigger('click')
+    await flushPromises()
+
+    const nameInput = dialogInputs(wrapper)[0]
+    if (!nameInput) throw new Error('Name input not found')
+    await nameInput.setValue('月卡套餐 Pro')
+
+    await exactButtonByText(wrapper, '保存').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPut).toHaveBeenCalledWith('/market/products/product-1', expect.objectContaining({
+      id: 'product-1',
+      name: '月卡套餐 Pro',
+      type: 'time',
+      time_value: 43200,
+      points_value: 0
+    }))
+    expect(toast.success).toHaveBeenCalledWith('商品已更新')
+  })
+
+  it('toggles product status', async () => {
+    setupCurrentApp()
+    const wrapper = await mountProductList()
+
+    await buttonByText(productCard(wrapper, '月卡套餐'), '下架').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPut).toHaveBeenCalledWith('/market/products/product-1/status', { status: 'inactive' })
+    expect(toast.disabled).toHaveBeenCalledWith('商品已下架')
+    expect(productCard(wrapper, '月卡套餐').text()).toContain('下架')
+
+    await buttonByText(productCard(wrapper, '点数包'), '上架').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPut).toHaveBeenCalledWith('/market/products/product-2/status', { status: 'active' })
+    expect(toast.enabled).toHaveBeenCalledWith('商品已上架')
+  })
+
+  it('shows toggle error and keeps product status when status update fails', async () => {
+    setupCurrentApp()
+    const wrapper = await mountProductList()
+    mockedApiPut.mockRejectedValueOnce({ response: { data: { message: '状态更新失败' } } })
+
+    await buttonByText(productCard(wrapper, '月卡套餐'), '下架').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPut).toHaveBeenCalledWith('/market/products/product-1/status', { status: 'inactive' })
+    expect(toast.error).toHaveBeenCalledWith('状态更新失败')
+    expect(productCard(wrapper, '月卡套餐').text()).toContain('在售')
+    expect(productCard(wrapper, '月卡套餐').text()).toContain('下架')
+  })
+
+  it('deletes product after confirmation', async () => {
+    setupCurrentApp()
+    const wrapper = await mountProductList()
+    mockedApiGet.mockClear()
+
+    await buttonByText(productCard(wrapper, '月卡套餐'), '删除').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('确认删除')
+    expect(wrapper.text()).toContain('月卡套餐')
+
+    await exactButtonByText(wrapper, '确认删除').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiDelete).toHaveBeenCalledWith('/market/products/product-1')
+    expect(toast.deleted).toHaveBeenCalledWith('商品已删除')
+    expect(mockedApiGet).toHaveBeenCalledWith('/market/products', {
+      params: { app_id: 'app-1' }
+    })
+  })
+
+  it('shows delete error and keeps product when deletion fails', async () => {
+    setupCurrentApp()
+    const wrapper = await mountProductList()
+    mockedApiGet.mockClear()
+    mockedApiDelete.mockRejectedValueOnce({ response: { data: { message: '商品删除失败' } } })
+
+    await buttonByText(productCard(wrapper, '月卡套餐'), '删除').trigger('click')
+    await flushPromises()
+    await exactButtonByText(wrapper, '确认删除').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiDelete).toHaveBeenCalledWith('/market/products/product-1')
+    expect(toast.error).toHaveBeenCalledWith('商品删除失败')
+    expect(mockedApiGet).not.toHaveBeenCalled()
+    expect(productCard(wrapper, '月卡套餐').text()).toContain('在售')
+    expect(productCard(wrapper, '月卡套餐').text()).toContain('删除')
+  })
+
+  it('shows initial load error and stale data on refresh failure', async () => {
+    setupCurrentApp()
+    mockedApiGet.mockImplementation((url: string) => {
+      if (url === '/market/products') {
+        return Promise.reject({ response: { data: { message: '商品失败' } } })
+      }
+      return Promise.resolve({ data: {} })
+    })
+
+    const wrapper = await mountProductList()
+
+    expect(wrapper.text()).toContain('商品列表暂时不可用')
+    expect(wrapper.text()).toContain('商品失败')
+    expect(toast.error).toHaveBeenCalledWith('商品失败')
+    wrapper.unmount()
+    document.body.innerHTML = '<div id="page-header-actions"></div><div id="page-footer-actions"></div>'
+
+    mockProductResponses()
+    const cachedWrapper = await mountProductList()
+    mockedApiGet.mockImplementation((url: string) => {
+      if (url === '/market/products') {
+        return Promise.reject({ response: { data: { message: '刷新失败' } } })
+      }
+      return Promise.resolve({ data: {} })
+    })
+
+    teleportedButtonByText('刷新').click()
+    await flushPromises()
+
+    expect(cachedWrapper.text()).toContain('当前显示的是上次成功加载的商品列表')
+    expect(cachedWrapper.text()).toContain('刷新失败')
+    expect(cachedWrapper.text()).toContain('月卡套餐')
+  })
+
+  it('reloads products when current app changes', async () => {
+    setupCurrentApp()
+    await mountProductList()
+    mockedApiGet.mockClear()
+    checkModuleStatus.mockClear()
+
+    const appStore = useAppStore()
+    appStore.setCurrentApp('app-2')
+    await flushPromises()
+    await flushPromises()
+
+    expect(checkModuleStatus).toHaveBeenCalled()
+    expect(mockedApiGet).toHaveBeenCalledWith('/market/products', {
+      params: { app_id: 'app-2' }
+    })
+  })
+
+  it('clears cached products when current app is cleared', async () => {
+    setupCurrentApp()
+    const wrapper = await mountProductList()
+    expect(wrapper.text()).toContain('月卡套餐')
+    mockedApiGet.mockClear()
+    checkModuleStatus.mockClear()
+
+    const appStore = useAppStore()
+    appStore.setCurrentApp(null)
+    await flushPromises()
+    await flushPromises()
+
+    expect(checkModuleStatus).toHaveBeenCalled()
+    expect(mockedApiGet).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('暂无商品，请先创建应用')
+    expect(wrapper.text()).not.toContain('月卡套餐')
+    expect(searchInput(wrapper).attributes('disabled')).toBeDefined()
+    expect(teleportedButtonByText('刷新').hasAttribute('disabled')).toBe(true)
+  })
+})

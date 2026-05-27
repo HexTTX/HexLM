@@ -1,0 +1,691 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import UserList from './UserList.vue'
+import UserBatchConfirmDialog from './components/UserBatchConfirmDialog.vue'
+import UserBalanceAdjustDialog from './components/UserBalanceAdjustDialog.vue'
+import UserDetailDialog from './components/UserDetailDialog.vue'
+import UserHelpDialog from './components/UserHelpDialog.vue'
+import UserListRowItem from './components/UserListRowItem.vue'
+import UserIdentity from '@/components/UserIdentity.vue'
+import api from '@/lib/axios'
+import { useAppStore } from '@/stores/app'
+import { useUserStore } from '@/stores/user'
+import type { LicenseUser } from '@/types'
+
+const toast = {
+  success: vi.fn(),
+  error: vi.fn(),
+  warning: vi.fn(),
+  enabled: vi.fn(),
+  disabled: vi.fn(),
+  deleted: vi.fn(),
+  expired: vi.fn(),
+  paused: vi.fn()
+}
+
+vi.mock('@/lib/axios', () => ({
+  default: {
+    get: vi.fn(),
+    post: vi.fn(),
+    put: vi.fn()
+  }
+}))
+
+vi.mock('@/composables/useToast', () => ({
+  useToast: () => toast
+}))
+
+vi.mock('@vueuse/core', async () => {
+  const actual = await vi.importActual<typeof import('@vueuse/core')>('@vueuse/core')
+  return {
+    ...actual,
+    useClipboard: () => ({ copy: vi.fn() }),
+    useDebounceFn: (fn: () => void) => fn
+  }
+})
+
+vi.mock('@/components/ui/dialog', () => ({
+  Dialog: {
+    name: 'Dialog',
+    props: ['open'],
+    emits: ['update:open'],
+    template: '<div v-if="open"><slot /></div>'
+  },
+  DialogContent: { template: '<div><slot /></div>' },
+  DialogHeader: { template: '<div><slot /></div>' },
+  DialogTitle: { template: '<div><slot /></div>' },
+  DialogFooter: { template: '<div><slot /></div>' }
+}))
+
+vi.mock('@/components/ui/select', () => ({
+  Select: { template: '<div><slot /></div>' },
+  SelectContent: { template: '<div><slot /></div>' },
+  SelectItem: { template: '<button type="button"><slot /></button>' },
+  SelectTrigger: { template: '<button type="button"><slot /></button>' },
+  SelectValue: { template: '<span><slot /></span>' }
+}))
+
+vi.mock('@/components/ui/dropdown-menu', () => ({
+  DropdownMenu: { template: '<div><slot /></div>' },
+  DropdownMenuContent: { template: '<div><slot /></div>' },
+  DropdownMenuItem: { template: '<button type="button"><slot /></button>' },
+  DropdownMenuTrigger: { template: '<button type="button"><slot /></button>' }
+}))
+
+const mockedApiGet = vi.mocked(api.get)
+const mockedApiPost = vi.mocked(api.post)
+const mockedApiPut = vi.mocked(api.put)
+
+const users: LicenseUser[] = [
+  {
+    id: 'user-1',
+    app_id: 'app-1',
+    username: 'alpha',
+    email: 'alpha@example.com',
+    status: 'active',
+    vip_level: 2,
+    balance_time: 1440,
+    balance_points: 30,
+    device_id: 'device-a',
+    unbind_quota: 1,
+    unbind_count_today: 0,
+    login_count: 2,
+    login_fail_count: 0,
+    trial_used: false,
+    created_at: '2026-01-01T00:00:00Z',
+    updated_at: '2026-01-01T00:00:00Z',
+    last_login_at: '2026-01-02T03:04:00Z'
+  },
+  {
+    id: 'user-2',
+    app_id: 'app-1',
+    username: 'card_demo',
+    email: '',
+    status: 'banned',
+    vip_level: 0,
+    balance_time: 0,
+    balance_points: 0,
+    device_id: '',
+    unbind_quota: 0,
+    unbind_count_today: 0,
+    login_count: 0,
+    login_fail_count: 0,
+    trial_used: false,
+    created_at: '2026-01-01T00:00:00Z',
+    updated_at: '2026-01-01T00:00:00Z'
+  }
+]
+
+async function mountUserList() {
+  const wrapper = mount(UserList, {
+    attachTo: document.body
+  })
+  await flushPromises()
+  return wrapper
+}
+
+function setupStores(role: 'admin' | 'agent', currentAppId: string | null) {
+  const userStore = useUserStore()
+  userStore.setLogin(`${role}-token`, { username: role, role })
+  const appStore = useAppStore()
+  appStore.setCurrentApp(currentAppId)
+}
+
+function mockUsersResponse(items = users, total = items.length) {
+  mockedApiGet.mockResolvedValue({ data: { items, total } })
+  mockedApiPost.mockResolvedValue({ data: {} })
+  mockedApiPut.mockResolvedValue({ data: {} })
+}
+
+function searchInput(wrapper: ReturnType<typeof mount>) {
+  return wrapper.get<HTMLInputElement>('#user-search')
+}
+
+function buttonByText(wrapper: ReturnType<typeof mount>, text: string) {
+  const button = wrapper.findAll('button').find(item => item.text().includes(text))
+  if (!button) throw new Error(`Button not found: ${text}`)
+  return button
+}
+
+function exactButtonByText(wrapper: ReturnType<typeof mount>, text: string) {
+  const button = wrapper.findAll('button').find(item => item.text().trim() === text)
+  if (!button) throw new Error(`Exact button not found: ${text}`)
+  return button
+}
+
+function lastExactButtonByText(wrapper: ReturnType<typeof mount>, text: string) {
+  const buttons = wrapper.findAll('button').filter(item => item.text().trim() === text)
+  const button = buttons[buttons.length - 1]
+  if (!button) throw new Error(`Exact button not found: ${text}`)
+  return button
+}
+
+function headerButtonByText(text: string) {
+  const buttons = Array.from(document.querySelectorAll<HTMLButtonElement>('#page-header-actions button'))
+  const button = buttons.find(item => item.textContent?.trim().includes(text))
+  if (!button) throw new Error(`Header button not found: ${text}`)
+  return button
+}
+
+function footerButtonByText(text: string) {
+  const buttons = Array.from(document.querySelectorAll<HTMLButtonElement>('#page-footer-actions button'))
+  const button = buttons.find(item => item.textContent?.trim() === text)
+  if (!button) throw new Error(`Footer button not found: ${text}`)
+  return button
+}
+
+describe('UserList', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    localStorage.clear()
+    document.body.innerHTML = '<div id="page-header-actions"></div><div id="page-footer-actions"></div>'
+    vi.clearAllMocks()
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    mockUsersResponse()
+  })
+
+  afterEach(() => {
+    document.body.innerHTML = ''
+    vi.restoreAllMocks()
+  })
+
+  it('does not request users and shows app selection empty state without current app', async () => {
+    setupStores('admin', null)
+    const wrapper = await mountUserList()
+
+    expect(mockedApiGet).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('未找到匹配的用户，请先创建应用')
+    expect(searchInput(wrapper).attributes('disabled')).toBeDefined()
+  })
+
+  it('loads admin users with current app and renders list rows', async () => {
+    setupStores('admin', 'app-1')
+    const wrapper = await mountUserList()
+
+    expect(mockedApiGet).toHaveBeenCalledWith('/license/users', {
+      params: {
+        page: 1,
+        page_size: 20,
+        app_id: 'app-1'
+      }
+    })
+    expect(wrapper.text()).toContain('alpha')
+    expect(wrapper.text()).toContain('alpha@example.com')
+    expect(wrapper.text()).toContain('正常')
+    expect(wrapper.text()).toContain('高级会员')
+    expect(wrapper.text()).toContain('1天')
+    expect(wrapper.text()).toContain('30 点')
+    expect(wrapper.text()).toContain('card_demo')
+    expect(wrapper.text()).toContain('已封禁')
+  })
+
+  it('reloads users with keyword and status filters', async () => {
+    setupStores('admin', 'app-1')
+    const wrapper = await mountUserList()
+    mockedApiGet.mockClear()
+
+    await searchInput(wrapper).setValue('alpha')
+    await flushPromises()
+
+    expect(mockedApiGet).toHaveBeenLastCalledWith('/license/users', {
+      params: {
+        page: 1,
+        page_size: 20,
+        app_id: 'app-1',
+        keyword: 'alpha'
+      }
+    })
+
+    await buttonByText(wrapper, '封禁').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiGet).toHaveBeenLastCalledWith('/license/users', {
+      params: {
+        page: 1,
+        page_size: 20,
+        app_id: 'app-1',
+        status: 'banned',
+        keyword: 'alpha'
+      }
+    })
+  })
+
+  it('loads users from agent endpoint', async () => {
+    setupStores('agent', 'app-1')
+    const wrapper = await mountUserList()
+
+    expect(mockedApiGet).toHaveBeenCalledWith('/agent/license/users', {
+      params: {
+        page: 1,
+        page_size: 20,
+        app_id: 'app-1'
+      }
+    })
+    expect(wrapper.text()).toContain('alpha')
+  })
+
+  it('shows error state and toast when request fails', async () => {
+    setupStores('admin', 'app-1')
+    mockedApiGet.mockRejectedValueOnce({ response: { data: { message: '列表失败' } } })
+    const wrapper = await mountUserList()
+
+    expect(wrapper.text()).toContain('用户列表暂时不可用')
+    expect(wrapper.text()).toContain('列表失败')
+    expect(toast.error).toHaveBeenCalledWith('列表失败')
+  })
+
+  it('shows empty state when list is empty', async () => {
+    setupStores('admin', 'app-1')
+    mockUsersResponse([], 0)
+    const wrapper = await mountUserList()
+
+    expect(wrapper.text()).toContain('未找到匹配的用户')
+  })
+
+  it('creates account user and shows one-time password result', async () => {
+    setupStores('admin', 'app-1')
+    const wrapper = await mountUserList()
+
+    await buttonByText(wrapper, '管理').trigger('click')
+    await flushPromises()
+    footerButtonByText('新建').click()
+    await flushPromises()
+
+    await wrapper.get<HTMLInputElement>('input[placeholder="3-50位字符"]').setValue('new_user')
+    await wrapper.get<HTMLInputElement>('input[placeholder="可选"]').setValue('new@example.com')
+    await wrapper.get<HTMLInputElement>('input[placeholder="6-128位字符"]').setValue('Secret123')
+    await exactButtonByText(wrapper, '创建').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPost).toHaveBeenCalledWith('/license/users', {
+      app_id: 'app-1',
+      username: 'new_user',
+      password: 'Secret123',
+      email: 'new@example.com',
+      vip_level: 0,
+      balance_time: 0,
+      balance_points: 0
+    })
+    expect(wrapper.text()).toContain('用户创建成功')
+    expect(wrapper.text()).toContain('new_user')
+    expect(wrapper.text()).toContain('Secret123')
+    expect(mockedApiGet).toHaveBeenCalledTimes(2)
+  })
+
+  it('loads detail and saves editable user fields', async () => {
+    setupStores('admin', 'app-1')
+    mockedApiGet.mockImplementation((url: string) => {
+      if (url === '/license/users/user-1') {
+        return Promise.resolve({
+          data: {
+            ...users[0],
+            email: 'fresh@example.com',
+            balance_time: 60,
+            balance_points: 5,
+            unbind_quota: 2
+          }
+        })
+      }
+      return Promise.resolve({ data: { items: users, total: users.length } })
+    })
+    const wrapper = await mountUserList()
+
+    await buttonByText(wrapper, '查看详情').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('fresh@example.com')
+
+    await exactButtonByText(wrapper, '编辑').trigger('click')
+    await wrapper.get<HTMLInputElement>('input[placeholder="输入邮箱"]').setValue('updated@example.com')
+    await exactButtonByText(wrapper, '保存').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPut).toHaveBeenCalledWith('/license/users/user-1', {
+      email: 'updated@example.com',
+      balance_time: 60,
+      balance_points: 5,
+      unbind_quota: 2,
+      vip_level: 2
+    })
+    expect(toast.success).toHaveBeenCalledWith('用户信息已更新')
+    expect(wrapper.text()).toContain('updated@example.com')
+  })
+
+  it('emits detail dialog edit form and action events', async () => {
+    const baseUser = users[0]!
+    const detailUser: LicenseUser = {
+      ...baseUser,
+      email: 'alpha@example.com',
+      balance_time: 1440,
+      balance_points: 30,
+      unbind_quota: 1,
+      vip_level: 2
+    }
+    const editForm = {
+      email: 'alpha@example.com',
+      balance_time: 1440,
+      balance_points: 30,
+      unbind_quota: 1,
+      vip_level: 2
+    }
+    const wrapper = mount(UserDetailDialog, {
+      props: {
+        open: true,
+        user: detailUser,
+        isEditMode: false,
+        editForm,
+        isSaving: false
+      }
+    })
+
+    expect(wrapper.text()).toContain('用户详情')
+    expect(wrapper.text()).toContain('alpha')
+    expect(wrapper.text()).toContain('alpha@example.com')
+    expect(wrapper.text()).toContain('1天')
+
+    await exactButtonByText(wrapper, '编辑').trigger('click')
+    expect(wrapper.emitted('update:isEditMode')?.[0]).toEqual([true])
+
+    await wrapper.setProps({ isEditMode: true })
+    await wrapper.get<HTMLInputElement>('input[placeholder="输入邮箱"]').setValue('updated@example.com')
+    await exactButtonByText(wrapper, '取消').trigger('click')
+    await exactButtonByText(wrapper, '保存').trigger('click')
+
+    expect(wrapper.emitted('update:editForm')?.[0]).toEqual([{ ...editForm, email: 'updated@example.com' }])
+    expect(wrapper.emitted('update:isEditMode')?.[1]).toEqual([false])
+    expect(wrapper.emitted('save')?.length).toBe(1)
+
+    await wrapper.setProps({ isEditMode: false })
+    await exactButtonByText(wrapper, '关闭').trigger('click')
+    expect(wrapper.emitted('update:open')?.[0]).toEqual([false])
+  })
+
+  it('bans user and unbinds device from row actions', async () => {
+    setupStores('admin', 'app-1')
+    const wrapper = await mountUserList()
+
+    await buttonByText(wrapper, '封禁用户').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPut).toHaveBeenCalledWith('/license/users/user-1', { status: 'banned' })
+    expect(toast.disabled).toHaveBeenCalledWith('用户已封禁')
+    expect(wrapper.text()).toContain('已封禁')
+
+    await buttonByText(wrapper, '解绑设备').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPost).toHaveBeenCalledWith('/license/users/user-1/unbind')
+    expect(toast.success).toHaveBeenCalledWith('设备已解绑')
+    expect(wrapper.text()).toContain('未绑定')
+  })
+
+  it('resets password directly and shows reset result', async () => {
+    setupStores('admin', 'app-1')
+    const wrapper = await mountUserList()
+
+    await buttonByText(wrapper, '重置密码').trigger('click')
+    await flushPromises()
+
+    const passwordInput = wrapper.get<HTMLInputElement>('input[placeholder="6-64位字符"]')
+    await passwordInput.setValue('')
+    await exactButtonByText(wrapper, '确认重置').trigger('click')
+    await flushPromises()
+
+    expect(toast.warning).toHaveBeenCalledWith('请输入新密码')
+    expect(mockedApiPost).not.toHaveBeenCalled()
+
+    await passwordInput.setValue('NewPass123')
+    await exactButtonByText(wrapper, '确认重置').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPost).toHaveBeenCalledWith('/license/users/user-1/reset-password', {
+      new_password: 'NewPass123'
+    })
+    expect(wrapper.text()).toContain('密码已重置')
+    expect(wrapper.text()).toContain('NewPass123')
+  })
+
+  it('generates reset code and shows reset result', async () => {
+    setupStores('admin', 'app-1')
+    mockedApiPost.mockResolvedValueOnce({ data: { reset_code: 'RESET-123456' } })
+    const wrapper = await mountUserList()
+
+    await buttonByText(wrapper, '重置密码').trigger('click')
+    await flushPromises()
+    await exactButtonByText(wrapper, '生成重置码').trigger('click')
+    await flushPromises()
+    await lastExactButtonByText(wrapper, '生成重置码').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPost).toHaveBeenCalledWith('/license/users/user-1/generate-reset-code')
+    expect(wrapper.text()).toContain('重置码已生成')
+    expect(wrapper.text()).toContain('RESET-123456')
+  })
+
+  it('runs batch banned action for selected users', async () => {
+    setupStores('admin', 'app-1')
+    const wrapper = await mountUserList()
+
+    await buttonByText(wrapper, '管理').trigger('click')
+    await flushPromises()
+    await buttonByText(wrapper, '全选当前页').trigger('click')
+    await flushPromises()
+    footerButtonByText('封禁').click()
+    await flushPromises()
+    await exactButtonByText(wrapper, '确认设为封禁').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPost).toHaveBeenCalledWith('/license/users/batch', {
+      action: 'ban',
+      user_ids: ['user-1', 'user-2']
+    })
+    expect(toast.disabled).toHaveBeenCalledWith('已封禁 2 个用户')
+  })
+
+  it('emits batch confirm dialog cancel and confirm events', async () => {
+    const wrapper = mount(UserBatchConfirmDialog, {
+      props: {
+        open: true,
+        action: {
+          type: 'delete',
+          label: '删除',
+          description: '删除后将无法恢复',
+          color: 'text-red-600',
+          icon: { template: '<span />' }
+        },
+        selectedCount: 2,
+        isProcessing: false
+      }
+    })
+
+    expect(wrapper.text()).toContain('确认删除')
+    expect(wrapper.text()).toContain('2')
+    expect(wrapper.text()).toContain('删除后将无法恢复')
+
+    await exactButtonByText(wrapper, '取消').trigger('click')
+    await exactButtonByText(wrapper, '确认删除').trigger('click')
+
+    expect(wrapper.emitted('update:open')?.[0]).toEqual([false])
+    expect(wrapper.emitted('confirm')?.length).toBe(1)
+  })
+
+  it('emits help dialog navigation and close events', async () => {
+    const wrapper = mount(UserHelpDialog, {
+      props: {
+        open: true,
+        title: '用户档案说明',
+        content: ['第一条说明', '第二条说明'],
+        paged: true,
+        currentIndex: 0
+      }
+    })
+
+    expect(wrapper.text()).toContain('用户档案说明')
+    expect(wrapper.text()).toContain('(1/2)')
+    expect(wrapper.text()).toContain('第一条说明')
+    expect(wrapper.text()).toContain('下一条')
+    expect(wrapper.text()).not.toContain('上一条')
+
+    await exactButtonByText(wrapper, '下一条').trigger('click')
+    expect(wrapper.emitted('update:currentIndex')?.[0]).toEqual([1])
+
+    await wrapper.setProps({ currentIndex: 1 })
+    expect(wrapper.text()).toContain('(2/2)')
+    expect(wrapper.text()).toContain('第二条说明')
+    expect(wrapper.text()).toContain('上一条')
+
+    await exactButtonByText(wrapper, '上一条').trigger('click')
+    expect(wrapper.emitted('update:currentIndex')?.[1]).toEqual([0])
+
+    wrapper.getComponent({ name: 'Dialog' }).vm.$emit('update:open', false)
+    expect(wrapper.emitted('update:open')?.[0]).toEqual([false])
+  })
+
+  it('emits balance adjust dialog input, cancel and confirm events', async () => {
+    const wrapper = mount(UserBalanceAdjustDialog, {
+      props: {
+        open: true,
+        mode: 'deduct',
+        balanceType: 'time',
+        amount: 0,
+        selectedCount: 3,
+        isProcessing: false
+      }
+    })
+
+    expect(wrapper.text()).toContain('扣除时长')
+    expect(wrapper.text()).toContain('将对 3 个用户执行扣除操作')
+    expect(wrapper.text()).toContain('扣除后用户剩余时长将减少')
+
+    await exactButtonByText(wrapper, '点数').trigger('click')
+    expect(wrapper.emitted('update:balanceType')?.[0]).toEqual(['points'])
+
+    await wrapper.get<HTMLInputElement>('input[placeholder="请输入扣除数量"]').setValue('12')
+    expect(wrapper.emitted('update:amount')?.[0]).toEqual([12])
+
+    await wrapper.setProps({ amount: 12 })
+    await exactButtonByText(wrapper, '取消').trigger('click')
+    await exactButtonByText(wrapper, '确认扣除').trigger('click')
+
+    expect(wrapper.emitted('update:open')?.[0]).toEqual([false])
+    expect(wrapper.emitted('confirm')?.length).toBe(1)
+  })
+
+  it('renders add balance adjust dialog and disables confirm while processing', async () => {
+    const wrapper = mount(UserBalanceAdjustDialog, {
+      props: {
+        open: true,
+        mode: 'add',
+        balanceType: 'points',
+        amount: 5,
+        selectedCount: 2,
+        isProcessing: true
+      }
+    })
+
+    expect(wrapper.text()).toContain('增加点数')
+    expect(wrapper.text()).toContain('将对 2 个用户执行增加操作')
+    expect(wrapper.text()).toContain('增加后用户剩余点数将增加对应数值')
+    expect(wrapper.get<HTMLInputElement>('input[placeholder="请输入增加数量"]').element.value).toBe('5')
+    expect(exactButtonByText(wrapper, '确认增加').attributes('disabled')).toBeDefined()
+  })
+
+  it('renders user row item details and emits row actions', async () => {
+    const rowUser: LicenseUser = {
+      ...users[0]!,
+      status: 'active',
+      email: 'alpha@example.com',
+      balance_time: 1440,
+      balance_points: 30,
+      device_id: 'device-a'
+    }
+    const wrapper = mount(UserListRowItem, {
+      props: {
+        user: rowUser,
+        isManageMode: false,
+        isSelected: false
+      }
+    })
+
+    expect(wrapper.text()).toContain('alpha')
+    expect(wrapper.text()).toContain('正常')
+    expect(wrapper.text()).toContain('高级会员')
+    expect(wrapper.text()).toContain('alpha@example.com')
+    expect(wrapper.text()).toContain('device-a')
+    expect(wrapper.text()).toContain('1天')
+    expect(wrapper.text()).toContain('30 点')
+    expect(wrapper.findComponent(UserIdentity).props('seed')).toBe(rowUser.id)
+
+    await buttonByText(wrapper, '查看详情').trigger('click')
+    await buttonByText(wrapper, '重置密码').trigger('click')
+    await buttonByText(wrapper, '解绑设备').trigger('click')
+    await buttonByText(wrapper, '封禁用户').trigger('click')
+
+    expect(wrapper.emitted('view-detail')?.[0]).toEqual([rowUser])
+    expect(wrapper.emitted('reset-password')?.[0]).toEqual([rowUser])
+    expect(wrapper.emitted('reset-device')?.[0]).toEqual([rowUser])
+    expect(wrapper.emitted('toggle-ban')?.[0]).toEqual([rowUser])
+  })
+
+  it('emits select event from user row item in manage mode', async () => {
+    const rowUser: LicenseUser = {
+      ...users[1]!,
+      status: 'banned',
+      email: '',
+      device_id: ''
+    }
+    const wrapper = mount(UserListRowItem, {
+      props: {
+        user: rowUser,
+        isManageMode: true,
+        isSelected: true
+      }
+    })
+
+    expect(wrapper.text()).toContain('card_demo')
+    expect(wrapper.text()).toContain('已封禁')
+    expect(wrapper.text()).toContain('未设置')
+    expect(wrapper.text()).toContain('未绑定')
+    expect(wrapper.text()).not.toContain('更多操作')
+
+    await wrapper.trigger('click')
+
+    expect(wrapper.emitted('select')?.[0]).toEqual([rowUser.id])
+  })
+
+  it('shows export error when user export request fails', async () => {
+    setupStores('admin', 'app-1')
+    Object.defineProperty(URL, 'createObjectURL', {
+      configurable: true,
+      value: vi.fn(() => 'blob:users')
+    })
+    const createObjectURL = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:users')
+    await mountUserList()
+    mockedApiGet.mockRejectedValueOnce({ response: { data: { message: '用户导出失败' } } })
+
+    headerButtonByText('导出').click()
+    await flushPromises()
+
+    expect(mockedApiGet).toHaveBeenCalledWith('/license/users', {
+      params: {
+        app_id: 'app-1',
+        page_size: 10000
+      }
+    })
+    expect(toast.error).toHaveBeenCalledWith('用户导出失败')
+    expect(createObjectURL).not.toHaveBeenCalled()
+  })
+
+  it('keeps cached users and shows stale alert when refresh fails', async () => {
+    setupStores('admin', 'app-1')
+    const wrapper = await mountUserList()
+    mockedApiGet.mockRejectedValueOnce({ response: { data: { message: '刷新失败' } } })
+
+    headerButtonByText('刷新').click()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('当前显示的是上次成功加载的用户列表')
+    expect(wrapper.text()).toContain('alpha')
+    expect(toast.error).toHaveBeenCalledWith('刷新失败')
+  })
+})

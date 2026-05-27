@@ -1,0 +1,26 @@
+<script setup lang="ts">
+import { use } from 'echarts/core';
+import { LineChart, MapChart } from 'echarts/charts';
+import { GridComponent, LegendComponent, TooltipComponent, VisualMapComponent } from 'echarts/components';
+import { CanvasRenderer } from 'echarts/renderers';
+import VChart from 'vue-echarts';
+
+use([CanvasRenderer, LineChart, MapChart, GridComponent, TooltipComponent, LegendComponent, VisualMapComponent]);
+
+defineProps<{
+    option: Record<string, unknown>;
+    autoresize?: boolean;
+}>();
+
+const emit = defineEmits<{
+    click: [payload: { seriesType?: string; name?: string }];
+}>();
+</script>
+
+<template>
+    <VChart
+        :option="option"
+        :autoresize="autoresize"
+        @click="emit('click', $event)"
+    />
+</template>

@@ -1,0 +1,220 @@
+package services
+
+import (
+	"testing"
+	"time"
+
+	"hexmlm/database/models"
+
+	"github.com/glebarez/sqlite"
+	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
+)
+
+func setupCloudManagementServiceTestDB(t *testing.T) *gorm.DB {
+	t.Helper()
+
+	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(
+		&models.CloudConfig{},
+		&models.CloudFunction{},
+		&models.CloudPush{},
+		&models.CloudStorage{},
+	))
+	return db
+}
+
+func TestCloudManagementServiceCloudConfigListStatsCRUDAndClientReads(t *testing.T) {
+	db := setupCloudManagementServiceTestDB(t)
+	service := NewCloudManagementService(db)
+
+	configs := []models.CloudConfig{
+		{ID: "cfg-a", UserID: "owner-1", AppID: "app-1", Key: "alpha", Value: "1", Type: "number", Description: "first keyword", Status: "active", Version: 1},
+		{ID: "cfg-b", UserID: "owner-1", AppID: "app-1", Key: "beta", Value: "true", Type: "boolean", Description: "second", Status: "inactive", Version: 1},
+		{ID: "cfg-c", UserID: "owner-1", AppID: "app-2", Key: "gamma", Value: "text", Type: "string", Description: "keyword", Status: "active", Version: 1},
+		{ID: "cfg-other", UserID: "owner-2", AppID: "app-1", Key: "delta", Value: "x", Type: "string", Status: "active", Version: 1},
+	}
+	require.NoError(t, db.Create(&configs).Error)
+
+	result, err := service.ListCloudConfigs("owner-1", CloudConfigFilters{AppID: "app-1", Status: "all", Keyword: "key"}, 1, 10)
+	require.NoError(t, err)
+	require.Equal(t, int64(1), result.Total)
+	require.Len(t, result.Items, 1)
+	require.Equal(t, "cfg-a", result.Items[0].ID)
+
+	all, err := service.ListCloudConfigs("owner-1", CloudConfigFilters{}, 1, 10)
+	require.NoError(t, err)
+	require.Equal(t, []string{"alpha", "beta", "gamma"}, []string{all.Items[0].Key, all.Items[1].Key, all.Items[2].Key})
+
+	stats, err := service.GetCloudConfigStats("owner-1", "app-1")
+	require.NoError(t, err)
+	require.Equal(t, int64(2), stats.Total)
+	require.Equal(t, int64(1), stats.Active)
+	require.Equal(t, int64(1), stats.Inactive)
+
+	created := &models.CloudConfig{ID: "cfg-created", UserID: "owner-1", AppID: "app-1", Key: "created", Status: "active", Version: 1}
+	require.NoError(t, service.CreateCloudConfig(created))
+	stored, err := service.GetCloudConfigForUser("cfg-created", "owner-1")
+	require.NoError(t, err)
+	updated, err := service.UpdateCloudConfig(stored, map[string]interface{}{"value": "updated", "version": stored.Version + 1})
+	require.NoError(t, err)
+	require.Equal(t, "updated", updated.Value)
+	require.Equal(t, 2, updated.Version)
+
+	clientConfigs, err := service.ListActiveClientCloudConfigs("app-1", "")
+	require.NoError(t, err)
+	require.Len(t, clientConfigs, 3)
+	keyConfig, err := service.GetActiveClientCloudConfigByKey("app-1", "created")
+	require.NoError(t, err)
+	require.Equal(t, "updated", keyConfig.Value)
+
+	require.NoError(t, service.DeleteCloudConfig(updated))
+	_, err = service.GetCloudConfigForUser("cfg-created", "owner-1")
+	require.Error(t, err)
+}
+
+func TestCloudManagementServiceCloudFunctionListStatsCRUDRunAndStatus(t *testing.T) {
+	db := setupCloudManagementServiceTestDB(t)
+	service := NewCloudManagementService(db)
+	now := time.Date(2026, 5, 15, 10, 0, 0, 0, time.UTC)
+
+	functions := []models.CloudFunction{
+		{ID: "fn-b", UserID: "owner-1", AppID: "app-1", Name: "beta", Status: "active", InvokeCount: 2, AvgDuration: 10},
+		{ID: "fn-a", UserID: "owner-1", AppID: "app-1", Name: "alpha", Status: "inactive"},
+		{ID: "fn-c", UserID: "owner-1", AppID: "app-2", Name: "gamma", Status: "active"},
+		{ID: "fn-other", UserID: "owner-2", AppID: "app-1", Name: "delta", Status: "active"},
+	}
+	require.NoError(t, db.Create(&functions).Error)
+
+	result, err := service.ListCloudFunctions("owner-1", CloudFunctionFilters{AppID: "app-1"}, 1, 10)
+	require.NoError(t, err)
+	require.Equal(t, int64(2), result.Total)
+	require.Equal(t, []string{"alpha", "beta"}, []string{result.Items[0].Name, result.Items[1].Name})
+
+	stats, err := service.GetCloudFunctionStats("owner-1", "app-1")
+	require.NoError(t, err)
+	require.Equal(t, int64(2), stats.Total)
+	require.Equal(t, int64(1), stats.Active)
+	require.Equal(t, int64(1), stats.Inactive)
+
+	created := &models.CloudFunction{ID: "fn-created", UserID: "owner-1", AppID: "app-1", Name: "created", Status: "active", Runtime: "javascript"}
+	require.NoError(t, service.CreateCloudFunction(created))
+	stored, err := service.GetCloudFunctionForUser("fn-created", "owner-1")
+	require.NoError(t, err)
+	updated, err := service.UpdateCloudFunction(stored, map[string]interface{}{"description": "updated"})
+	require.NoError(t, err)
+	require.Equal(t, "updated", updated.Description)
+
+	runTarget, err := service.GetCloudFunctionForUser("fn-b", "owner-1")
+	require.NoError(t, err)
+	require.NoError(t, service.RecordCloudFunctionRun(runTarget, 40, now))
+	runTarget, err = service.GetCloudFunctionForUser("fn-b", "owner-1")
+	require.NoError(t, err)
+	require.Equal(t, 3, runTarget.InvokeCount)
+	require.NotNil(t, runTarget.LastInvokedAt)
+	require.True(t, runTarget.LastInvokedAt.Equal(now))
+	require.InDelta(t, 10, runTarget.AvgDuration, 0.001)
+
+	require.NoError(t, service.UpdateCloudFunctionStatus(runTarget, "inactive"))
+	runTarget, err = service.GetCloudFunctionForUser("fn-b", "owner-1")
+	require.NoError(t, err)
+	require.Equal(t, "inactive", runTarget.Status)
+
+	require.NoError(t, service.DeleteCloudFunction(updated))
+	_, err = service.GetCloudFunctionForUser("fn-created", "owner-1")
+	require.Error(t, err)
+}
+
+func TestCloudManagementServiceCloudPushListStatsCreateCancelDeleteAndRetry(t *testing.T) {
+	db := setupCloudManagementServiceTestDB(t)
+	service := NewCloudManagementService(db)
+	now := time.Date(2026, 5, 15, 10, 0, 0, 0, time.UTC)
+
+	pushes := []models.CloudPush{
+		{ID: "push-old", UserID: "owner-1", AppID: "app-1", Title: "old", TargetType: "all", Status: models.CloudPushStatusPending, CreatedAt: now.Add(-time.Hour)},
+		{ID: "push-new", UserID: "owner-1", AppID: "app-1", Title: "new", TargetType: "all", Status: models.CloudPushStatusSent, CreatedAt: now},
+		{ID: "push-cancelled", UserID: "owner-1", AppID: "app-1", Title: "cancelled", TargetType: "all", Status: models.CloudPushStatusCancelled, CreatedAt: now.Add(-2 * time.Hour)},
+		{ID: "push-failed", UserID: "owner-1", AppID: "app-2", Title: "failed", TargetType: "all", Status: models.CloudPushStatusFailed, CreatedAt: now},
+		{ID: "push-other", UserID: "owner-2", AppID: "app-1", Title: "other", TargetType: "all", Status: models.CloudPushStatusPending, CreatedAt: now},
+	}
+	require.NoError(t, db.Create(&pushes).Error)
+
+	result, err := service.ListCloudPushes("owner-1", CloudPushFilters{AppID: "app-1", Status: "all"}, 1, 10)
+	require.NoError(t, err)
+	require.Equal(t, int64(3), result.Total)
+	require.Equal(t, "push-new", result.Items[0].ID)
+
+	stats, err := service.GetCloudPushStats("owner-1", "app-1")
+	require.NoError(t, err)
+	require.Equal(t, int64(3), stats.Total)
+	require.Equal(t, int64(1), stats.Pending)
+	require.Equal(t, int64(1), stats.Sent)
+	require.Equal(t, int64(1), stats.Cancelled)
+
+	created := &models.CloudPush{ID: "push-created", UserID: "owner-1", AppID: "app-1", Title: "created", TargetType: "all", Status: models.CloudPushStatusPending}
+	require.NoError(t, service.CreateCloudPush(created))
+	stored, err := service.GetCloudPushForUser("push-created", "owner-1")
+	require.NoError(t, err)
+	require.NoError(t, service.CancelCloudPush(stored))
+	stored, err = service.GetCloudPushForUser("push-created", "owner-1")
+	require.NoError(t, err)
+	require.Equal(t, models.CloudPushStatusCancelled, stored.Status)
+	require.NoError(t, service.RetryCloudPush(stored))
+	stored, err = service.GetCloudPushForUser("push-created", "owner-1")
+	require.NoError(t, err)
+	require.Equal(t, models.CloudPushStatusPending, stored.Status)
+	require.NoError(t, service.DeleteCloudPush(stored))
+	_, err = service.GetCloudPushForUser("push-created", "owner-1")
+	require.Error(t, err)
+}
+
+func TestCloudManagementServiceCloudStorageListStatsDeleteUpdatePathCreateAndListByApp(t *testing.T) {
+	db := setupCloudManagementServiceTestDB(t)
+	service := NewCloudManagementService(db)
+	now := time.Date(2026, 5, 15, 10, 0, 0, 0, time.UTC)
+
+	files := []models.CloudStorage{
+		{ID: "file-old", UserID: "owner-1", AppID: "app-1", Name: "old.png", Path: "apps/app-1/old.png", Category: "image", Size: 10, CreatedAt: now.Add(-time.Hour)},
+		{ID: "file-new", UserID: "owner-1", AppID: "app-1", Name: "new.pdf", Path: "apps/app-1/new.pdf", Category: "document", Size: 30, CreatedAt: now},
+		{ID: "file-other-app", UserID: "owner-1", AppID: "app-2", Name: "other.png", Path: "apps/app-2/other.png", Category: "image", Size: 50, CreatedAt: now},
+		{ID: "file-other-owner", UserID: "owner-2", AppID: "app-1", Name: "other-owner.png", Path: "apps/app-1/other-owner.png", Category: "image", Size: 70, CreatedAt: now},
+	}
+	require.NoError(t, db.Create(&files).Error)
+
+	result, err := service.ListCloudStorageFiles("owner-1", CloudStorageFilters{AppID: "app-1", Category: "all", Keyword: "pdf"}, 1, 10)
+	require.NoError(t, err)
+	require.Equal(t, int64(1), result.Total)
+	require.Equal(t, "file-new", result.Items[0].ID)
+
+	imageResult, err := service.ListCloudStorageFiles("owner-1", CloudStorageFilters{Category: "image"}, 1, 10)
+	require.NoError(t, err)
+	require.Equal(t, int64(2), imageResult.Total)
+	require.Equal(t, "file-other-app", imageResult.Items[0].ID)
+
+	stats, err := service.GetCloudStorageStats("owner-1", "app-1")
+	require.NoError(t, err)
+	require.Equal(t, int64(2), stats.TotalCount)
+	require.Equal(t, int64(40), stats.TotalSize)
+
+	pathItem, err := service.GetCloudStorageByPath("apps/app-1/new.pdf")
+	require.NoError(t, err)
+	require.Equal(t, "file-new", pathItem.ID)
+
+	created := &models.CloudStorage{ID: "file-created", UserID: "owner-1", AppID: "app-1", Name: "created.txt", Path: "apps/app-1/created.txt", Category: "document", Size: 5}
+	require.NoError(t, service.CreateCloudStorageFile(created))
+	appFiles, err := service.ListCloudStorageByApp("app-1")
+	require.NoError(t, err)
+	require.Len(t, appFiles, 4)
+
+	stored, err := service.GetCloudStorageFileForUser("file-created", "owner-1")
+	require.NoError(t, err)
+	updated, err := service.UpdateCloudStorageFile(stored, map[string]interface{}{"name": "renamed.txt", "category": "other"})
+	require.NoError(t, err)
+	require.Equal(t, "renamed.txt", updated.Name)
+	require.Equal(t, "other", updated.Category)
+
+	require.NoError(t, service.DeleteCloudStorageFile(updated))
+	_, err = service.GetCloudStorageFileForUser("file-created", "owner-1")
+	require.Error(t, err)
+}

@@ -1,0 +1,109 @@
+package services
+
+import (
+	"errors"
+	"testing"
+	"time"
+
+	"hexmlm/database/models"
+
+	"github.com/glebarez/sqlite"
+	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
+)
+
+func setupClientPublicQueryServiceTestDB(t *testing.T) *gorm.DB {
+	t.Helper()
+
+	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(&models.Announcement{}, &models.AppVersion{}))
+	return db
+}
+
+func TestClientPublicQueryServiceGetLoginAnnouncementsFiltersAndOrders(t *testing.T) {
+	db := setupClientPublicQueryServiceTestDB(t)
+	service := NewClientPublicQueryService(db)
+	now := time.Date(2026, 5, 14, 10, 0, 0, 0, time.UTC)
+	expiredAt := now.Add(-time.Minute)
+	futureAt := now.Add(time.Hour)
+	publishedOld := now.Add(-2 * time.Hour)
+	publishedNew := now.Add(-time.Hour)
+	appID := "app-login-announcements"
+
+	items := []models.Announcement{
+		{AppID: appID, UserID: "admin", Title: "low-priority", Status: models.AnnouncementStatusPublished, TriggerType: "login", Priority: 1, PublishedAt: &publishedNew, ExpiresAt: &futureAt},
+		{AppID: appID, UserID: "admin", Title: "high-old", Status: models.AnnouncementStatusPublished, TriggerType: "login", Priority: 9, PublishedAt: &publishedOld},
+		{AppID: appID, UserID: "admin", Title: "high-new", Status: models.AnnouncementStatusPublished, TriggerType: "login", Priority: 9, PublishedAt: &publishedNew},
+		{AppID: appID, UserID: "admin", Title: "expired", Status: models.AnnouncementStatusPublished, TriggerType: "login", Priority: 10, PublishedAt: &publishedNew, ExpiresAt: &expiredAt},
+		{AppID: appID, UserID: "admin", Title: "draft", Status: models.AnnouncementStatusDraft, TriggerType: "login", Priority: 10, PublishedAt: &publishedNew},
+		{AppID: appID, UserID: "admin", Title: "wrong-trigger", Status: models.AnnouncementStatusPublished, TriggerType: "idle", Priority: 10, PublishedAt: &publishedNew},
+		{AppID: "other-app", UserID: "admin", Title: "other-app", Status: models.AnnouncementStatusPublished, TriggerType: "login", Priority: 10, PublishedAt: &publishedNew},
+	}
+	require.NoError(t, db.Create(&items).Error)
+
+	result := service.GetLoginAnnouncements(appID, now)
+	require.Len(t, result, 3)
+	require.Equal(t, "high-new", result[0].Title)
+	require.Equal(t, "high-old", result[1].Title)
+	require.Equal(t, "low-priority", result[2].Title)
+}
+
+func TestClientPublicQueryServiceGetLoginAnnouncementsLimitsToFive(t *testing.T) {
+	db := setupClientPublicQueryServiceTestDB(t)
+	service := NewClientPublicQueryService(db)
+	now := time.Date(2026, 5, 14, 10, 0, 0, 0, time.UTC)
+	appID := "app-login-announcements-limit"
+
+	for i := 0; i < 7; i++ {
+		publishedAt := now.Add(time.Duration(i) * time.Minute)
+		require.NoError(t, db.Create(&models.Announcement{
+			AppID:       appID,
+			UserID:      "admin",
+			Title:       "announcement",
+			Status:      models.AnnouncementStatusPublished,
+			TriggerType: "login",
+			Priority:    i,
+			PublishedAt: &publishedAt,
+		}).Error)
+	}
+
+	result := service.GetLoginAnnouncements(appID, now)
+	require.Len(t, result, 5)
+	require.Equal(t, 6, result[0].Priority)
+	require.Equal(t, 2, result[4].Priority)
+}
+
+func TestClientPublicQueryServiceFindLatestClientVersionFiltersPlatform(t *testing.T) {
+	db := setupClientPublicQueryServiceTestDB(t)
+	service := NewClientPublicQueryService(db)
+	appID := "app-client-version"
+	publishedAt := time.Date(2026, 5, 14, 10, 0, 0, 0, time.UTC)
+
+	versions := []models.AppVersion{
+		{AppID: appID, UserID: "admin", Version: "1.0.0", VersionCode: 100, Status: models.AppVersionStatusActive, Platform: "all", Title: "all", VersionKey: "version-key-all", PublishedAt: &publishedAt},
+		{AppID: appID, UserID: "admin", Version: "1.1.0", VersionCode: 110, Status: models.AppVersionStatusActive, Platform: "windows", Title: "windows", VersionKey: "version-key-windows", ForceUpdate: true, MinVersion: "1.0.0", PublishedAt: &publishedAt},
+		{AppID: appID, UserID: "admin", Version: "1.2.0", VersionCode: 120, Status: models.AppVersionStatusActive, Platform: "macos", Title: "macos", VersionKey: "version-key-macos", PublishedAt: &publishedAt},
+		{AppID: appID, UserID: "admin", Version: "2.0.0", VersionCode: 200, Status: models.AppVersionStatusInactive, Platform: "windows", Title: "inactive", VersionKey: "version-key-inactive", PublishedAt: &publishedAt},
+		{AppID: "other-app", UserID: "admin", Version: "9.0.0", VersionCode: 900, Status: models.AppVersionStatusActive, Platform: "windows", Title: "other", VersionKey: "version-key-other", PublishedAt: &publishedAt},
+	}
+	require.NoError(t, db.Create(&versions).Error)
+
+	windowsVersion, err := service.FindLatestClientVersion(appID, "windows")
+	require.NoError(t, err)
+	require.Equal(t, "1.1.0", windowsVersion.Version)
+	require.True(t, windowsVersion.ForceUpdate)
+	require.Equal(t, "1.0.0", windowsVersion.MinVersion)
+
+	allVersion, err := service.FindLatestClientVersion(appID, "all")
+	require.NoError(t, err)
+	require.Equal(t, "1.2.0", allVersion.Version)
+}
+
+func TestClientPublicQueryServiceFindLatestClientVersionReturnsNotFound(t *testing.T) {
+	db := setupClientPublicQueryServiceTestDB(t)
+	service := NewClientPublicQueryService(db)
+
+	_, err := service.FindLatestClientVersion("missing-app", "windows")
+	require.True(t, errors.Is(err, ErrClientVersionNotFound))
+}

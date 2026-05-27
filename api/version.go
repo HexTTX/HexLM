@@ -1,0 +1,693 @@
+package api
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	"hexmlm/config"
+	"hexmlm/database/core"
+	"hexmlm/database/models"
+	"hexmlm/internal/kit"
+	"hexmlm/internal/services"
+
+	"github.com/gin-gonic/gin"
+	"go.uber.org/zap"
+)
+
+func getVersionUploadDir() string {
+	return config.GetVersionUploadDir()
+}
+
+func ensureVersionUploadDir() error {
+	return os.MkdirAll(getVersionUploadDir(), 0755)
+}
+
+// 文件上传安全配置
+const (
+	MaxVersionFileSize = 500 * 1024 * 1024 // 500MB 最大文件大小
+)
+
+// 允许的文件扩展名白名单
+var allowedVersionExtensions = map[string]bool{
+	".zip":    true,
+	".exe":    true,
+	".msi":    true,
+	".dmg":    true,
+	".pkg":    true,
+	".deb":    true,
+	".rpm":    true,
+	".apk":    true,
+	".ipa":    true,
+	".tar":    true,
+	".tar.gz": true,
+	".tgz":    true,
+	".7z":     true,
+}
+
+// isSafeExtension 检查文件扩展名是否安全
+func isSafeExtension(filename string) bool {
+	// 获取扩展名并转为小写
+	ext := strings.ToLower(filepath.Ext(filename))
+	if ext == "" {
+		return false
+	}
+
+	// 检查是否在白名单中
+	if allowedVersionExtensions[ext] {
+		return true
+	}
+
+	// 检查双扩展名（如 .tar.gz）
+	if strings.HasSuffix(strings.ToLower(filename), ".tar.gz") {
+		return true
+	}
+
+	return false
+}
+
+// ========== DTO ==========
+
+type VersionListResponse struct {
+	Total int64               `json:"total"`
+	Items []models.AppVersion `json:"items"`
+}
+
+type CreateVersionRequest struct {
+	Version     string `json:"version"`      // 版本号 如 1.2.3
+	VersionCode int    `json:"version_code"` // 版本代码 如 123
+	Title       string `json:"title"`        // 更新标题
+	Description string `json:"description"`  // 更新说明
+	Platform    string `json:"platform"`     // 平台 all/windows/macos/linux/android/ios
+	ForceUpdate bool   `json:"force_update"` // 是否强制更新
+	MinVersion  string `json:"min_version"`  // 最低兼容版本
+	// 直链模式
+	DownloadURL string `json:"download_url"` // 下载直链
+	FileSize    int64  `json:"file_size"`    // 文件大小（直链模式需手动填写）
+	FileHash    string `json:"file_hash"`    // 文件哈希（直链模式可选）
+}
+
+type UpdateVersionRequest struct {
+	Title       *string `json:"title"`
+	Description *string `json:"description"`
+	Platform    *string `json:"platform"`
+	ForceUpdate *bool   `json:"force_update"`
+	MinVersion  *string `json:"min_version"`
+	DownloadURL *string `json:"download_url"`
+	FileSize    *int64  `json:"file_size"`
+	FileHash    *string `json:"file_hash"`
+	Status      *string `json:"status"`
+	VersionKey  *string `json:"version_key"` // 版本密钥，可编辑
+}
+
+type SortVersionsRequest struct {
+	Orders []struct {
+		ID        string `json:"id"`
+		SortOrder int    `json:"sort_order"`
+	} `json:"orders"`
+}
+
+// ========== API ==========
+
+// GetVersions 获取版本列表
+func GetVersions(c *gin.Context) {
+	appID := c.Param("id") // 从路由参数获取 app_id
+	if appID == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "缺少应用ID"})
+		return
+	}
+
+	userID, _ := getUserID(c)
+	if !verifyAppOwnership(c, appID) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "无权访问此应用"})
+		return
+	}
+
+	// 分页参数
+	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
+	pageSize, _ := strconv.Atoi(c.DefaultQuery("page_size", "20"))
+	platform := c.Query("platform")
+	status := c.Query("status")
+
+	if page < 1 {
+		page = 1
+	}
+	if pageSize < 1 || pageSize > 100 {
+		pageSize = 20
+	}
+
+	versionService := serviceProvider().AppVersion()
+	versions, total, err := versionService.ListVersions(services.AppVersionListParams{
+		AppID:    appID,
+		UserID:   userID,
+		Platform: platform,
+		Status:   status,
+		Page:     page,
+		PageSize: pageSize,
+	})
+	if err != nil {
+		kit.Logger.Error("查询版本列表失败", zap.Error(err))
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "查询失败"})
+		return
+	}
+
+	c.JSON(http.StatusOK, VersionListResponse{
+		Total: total,
+		Items: versions,
+	})
+}
+
+// GetVersion 获取单个版本详情
+func GetVersion(c *gin.Context) {
+	versionID := c.Param("id")
+	userID, _ := getUserID(c)
+
+	versionService := serviceProvider().AppVersion()
+	version, err := versionService.GetVersionForUser(versionID, userID)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "版本不存在"})
+		return
+	}
+
+	c.JSON(http.StatusOK, version)
+}
+
+// CreateVersion 创建版本（直链模式）
+func CreateVersion(c *gin.Context) {
+	appID := c.Param("id") // 路由参数是 :id
+	userID, _ := getUserID(c)
+
+	if !verifyAppOwnership(c, appID) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "无权访问此应用"})
+		return
+	}
+
+	var req CreateVersionRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "参数错误"})
+		return
+	}
+
+	// 验证必填字段
+	if req.Version == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "版本号不能为空"})
+		return
+	}
+
+	// 检查版本号是否已存在
+	versionService := serviceProvider().AppVersion()
+	exists, err := versionService.VersionExists(appID, req.Version)
+	if err != nil {
+		kit.Logger.Error("检查版本号失败", zap.Error(err))
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "创建失败"})
+		return
+	}
+	if exists {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "该版本号已存在"})
+		return
+	}
+
+	// 自动生成 VersionCode
+	versionCode := req.VersionCode
+	if versionCode == 0 {
+		versionCode = parseVersionToCode(req.Version)
+	}
+
+	// 默认平台
+	platform := req.Platform
+	if platform == "" {
+		platform = "all"
+	}
+
+	// 生成版本密钥
+	versionKey, err := kit.GenerateRandomKey(32)
+	if err != nil {
+		kit.Logger.Error("生成版本密钥失败", zap.Error(err))
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "生成版本密钥失败"})
+		return
+	}
+
+	now := time.Now()
+	version := models.AppVersion{
+		AppID:       appID,
+		UserID:      userID,
+		Version:     req.Version,
+		VersionCode: versionCode,
+		Title:       req.Title,
+		Description: req.Description,
+		DownloadURL: req.DownloadURL,
+		FileSize:    req.FileSize,
+		FileHash:    req.FileHash,
+		ForceUpdate: req.ForceUpdate,
+		MinVersion:  req.MinVersion,
+		Platform:    platform,
+		Status:      models.AppVersionStatusActive,
+		VersionKey:  versionKey,
+		PublishedAt: &now,
+		CreatedAt:   now,
+		UpdatedAt:   now,
+	}
+
+	if err := versionService.CreateVersion(&version); err != nil {
+		kit.Logger.Error("创建版本失败", zap.Error(err))
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "创建失败"})
+		return
+	}
+
+	kit.Logger.Info("创建版本成功",
+		zap.String("app_id", appID),
+		zap.String("version", req.Version))
+
+	c.JSON(http.StatusOK, version)
+}
+
+// UploadVersion 上传版本文件
+func UploadVersion(c *gin.Context) {
+	appID := c.Param("id") // 路由参数是 :id
+	userID, _ := getUserID(c)
+
+	if !verifyAppOwnership(c, appID) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "无权访问此应用"})
+		return
+	}
+
+	// 获取上传的文件
+	file, header, err := c.Request.FormFile("file")
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "请选择要上传的文件"})
+		return
+	}
+	defer file.Close()
+
+	// 安全检查：文件大小限制
+	if header.Size > MaxVersionFileSize {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "文件大小超过限制（最大500MB）"})
+		return
+	}
+
+	// 安全检查：文件扩展名白名单
+	if !isSafeExtension(header.Filename) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "不支持的文件类型"})
+		return
+	}
+
+	// 安全检查：文件名清理
+	safeFilename := filepath.Base(header.Filename)
+	if safeFilename != header.Filename {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "无效的文件名"})
+		return
+	}
+
+	// 获取表单参数
+	versionNum := c.PostForm("version")
+	title := c.PostForm("title")
+	description := c.PostForm("description")
+	platform := c.PostForm("platform")
+	forceUpdate := c.PostForm("force_update") == "true"
+	minVersion := c.PostForm("min_version")
+
+	if versionNum == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "版本号不能为空"})
+		return
+	}
+
+	// 检查版本号是否已存在
+	versionService := serviceProvider().AppVersion()
+	exists, err := versionService.VersionExists(appID, versionNum)
+	if err != nil {
+		kit.Logger.Error("检查版本号失败", zap.Error(err))
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "创建版本记录失败"})
+		return
+	}
+	if exists {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "该版本号已存在"})
+		return
+	}
+
+	// 计算文件哈希
+	hasher := sha256.New()
+	fileSize, err := io.Copy(hasher, file)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "文件处理失败"})
+		return
+	}
+	fileHash := hex.EncodeToString(hasher.Sum(nil))
+
+	// 重置文件读取位置
+	if seeker, ok := file.(interface {
+		Seek(offset int64, whence int) (int64, error)
+	}); ok {
+		seeker.Seek(0, 0)
+	} else {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "文件读取失败"})
+		return
+	}
+
+	if err := ensureVersionUploadDir(); err != nil {
+		kit.Logger.Error("创建版本上传目录失败", zap.Error(err))
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "创建上传目录失败"})
+		return
+	}
+
+	// 创建应用专属目录
+	appDir := filepath.Join(getVersionUploadDir(), appID)
+	if err := os.MkdirAll(appDir, 0755); err != nil {
+		kit.Logger.Error("创建应用上传目录失败", zap.Error(err))
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "创建上传目录失败"})
+		return
+	}
+
+	// 生成文件名：版本号_平台_原文件名
+	if platform == "" {
+		platform = "all"
+	}
+	ext := filepath.Ext(header.Filename)
+	filename := fmt.Sprintf("%s_%s_%d%s", versionNum, platform, time.Now().Unix(), ext)
+	filePath := filepath.Join(appDir, filename)
+
+	// 保存文件
+	dst, err := os.Create(filePath)
+	if err != nil {
+		kit.Logger.Error("创建文件失败", zap.Error(err))
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "文件保存失败"})
+		return
+	}
+	defer dst.Close()
+
+	if _, err := io.Copy(dst, file); err != nil {
+		kit.Logger.Error("保存文件失败", zap.Error(err))
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "文件保存失败"})
+		return
+	}
+
+	// 生成下载URL
+	downloadURL := fmt.Sprintf("/api/admin/versions/download/%s/%s", appID, filename)
+
+	// 自动生成 VersionCode
+	versionCode := parseVersionToCode(versionNum)
+
+	// 生成版本密钥
+	versionKey, err := kit.GenerateRandomKey(32)
+	if err != nil {
+		kit.Logger.Error("生成版本密钥失败", zap.Error(err))
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "生成版本密钥失败"})
+		return
+	}
+
+	now := time.Now()
+	version := models.AppVersion{
+		AppID:       appID,
+		UserID:      userID,
+		Version:     versionNum,
+		VersionCode: versionCode,
+		Title:       title,
+		Description: description,
+		DownloadURL: downloadURL,
+		FileSize:    fileSize,
+		FileHash:    fileHash,
+		ForceUpdate: forceUpdate,
+		MinVersion:  minVersion,
+		Platform:    platform,
+		Status:      models.AppVersionStatusActive,
+		VersionKey:  versionKey,
+		PublishedAt: &now,
+		CreatedAt:   now,
+		UpdatedAt:   now,
+	}
+
+	if err := versionService.CreateVersion(&version); err != nil {
+		os.Remove(filePath)
+		kit.Logger.Error("创建版本记录失败", zap.Error(err))
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "创建版本记录失败"})
+		return
+	}
+
+	kit.Logger.Info("上传版本成功",
+		zap.String("app_id", appID),
+		zap.String("version", versionNum),
+		zap.Int64("file_size", fileSize))
+
+	c.JSON(http.StatusOK, version)
+}
+
+// DownloadVersion 下载版本文件
+func DownloadVersion(c *gin.Context) {
+	appID := c.Param("app_id")
+	filename := c.Param("filename")
+
+	// 安全检查：防止路径遍历攻击
+	// 1. 检查是否包含路径遍历字符
+	if strings.Contains(filename, "..") || strings.ContainsAny(filename, "/\\") {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "无效的文件名"})
+		return
+	}
+
+	// 2. 使用 filepath.Base 获取干净的文件名
+	safeFilename := filepath.Base(filename)
+	if safeFilename != filename {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "无效的文件名"})
+		return
+	}
+
+	// 3. 构建完整路径
+	baseDir := getVersionUploadDir()
+	filePath := filepath.Join(baseDir, appID, safeFilename)
+
+	// 4. 验证最终路径是否在预期目录内
+	absBaseDir, err := filepath.Abs(baseDir)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "服务器错误"})
+		return
+	}
+	absFilePath, err := filepath.Abs(filePath)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "服务器错误"})
+		return
+	}
+
+	// 5. 确保解析后的路径仍在预期目录内
+	if !strings.HasPrefix(absFilePath, absBaseDir+string(filepath.Separator)) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "无权访问此文件"})
+		return
+	}
+
+	// 检查文件是否存在
+	if _, err := os.Stat(filePath); os.IsNotExist(err) {
+		c.JSON(http.StatusNotFound, gin.H{"error": "文件不存在"})
+		return
+	}
+
+	c.FileAttachment(filePath, safeFilename)
+}
+
+// UpdateVersion 更新版本信息
+func UpdateVersion(c *gin.Context) {
+	versionID := c.Param("id")
+	userID, _ := getUserID(c)
+
+	versionService := serviceProvider().AppVersion()
+	version, err := versionService.GetVersionForUser(versionID, userID)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "版本不存在"})
+		return
+	}
+
+	var req UpdateVersionRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "参数错误"})
+		return
+	}
+
+	updates := map[string]interface{}{
+		"updated_at": time.Now(),
+	}
+
+	if req.Title != nil {
+		updates["title"] = *req.Title
+	}
+	if req.Description != nil {
+		updates["description"] = *req.Description
+	}
+	if req.Platform != nil {
+		updates["platform"] = *req.Platform
+	}
+	if req.ForceUpdate != nil {
+		updates["force_update"] = *req.ForceUpdate
+	}
+	if req.MinVersion != nil {
+		updates["min_version"] = *req.MinVersion
+	}
+	if req.DownloadURL != nil {
+		updates["download_url"] = *req.DownloadURL
+	}
+	if req.FileSize != nil {
+		updates["file_size"] = *req.FileSize
+	}
+	if req.FileHash != nil {
+		updates["file_hash"] = *req.FileHash
+	}
+	if req.Status != nil {
+		updates["status"] = *req.Status
+	}
+	if req.VersionKey != nil {
+		updates["version_key"] = *req.VersionKey
+	}
+
+	if err := versionService.UpdateVersion(version, updates); err != nil {
+		kit.Logger.Error("更新版本失败", zap.Error(err))
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "更新失败"})
+		return
+	}
+
+	if version.VersionKey != "" {
+		core.InvalidateVersionKeyCache(version.AppID, version.VersionKey)
+	}
+	core.InvalidateVersionIDCache(version.AppID, version.Version)
+
+	reloadedVersion, err := versionService.ReloadVersion(versionID)
+	if err == nil {
+		version = reloadedVersion
+	}
+	c.JSON(http.StatusOK, version)
+}
+
+// ToggleVersionStatus 切换版本状态
+func ToggleVersionStatus(c *gin.Context) {
+	versionID := c.Param("id")
+	userID, _ := getUserID(c)
+
+	versionService := serviceProvider().AppVersion()
+	version, err := versionService.GetVersionForUser(versionID, userID)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "版本不存在"})
+		return
+	}
+
+	newStatus := models.AppVersionStatusActive
+	if version.Status == models.AppVersionStatusActive {
+		newStatus = models.AppVersionStatusInactive
+	}
+
+	if err := versionService.UpdateVersion(version, map[string]interface{}{
+		"status":     newStatus,
+		"updated_at": time.Now(),
+	}); err != nil {
+		kit.Logger.Error("切换版本状态失败", zap.Error(err))
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "操作失败"})
+		return
+	}
+
+	// 清除版本密钥缓存
+	if version.VersionKey != "" {
+		core.InvalidateVersionKeyCache(version.AppID, version.VersionKey)
+	}
+	// 清除版本ID缓存（用于配置签名）
+	core.InvalidateVersionIDCache(version.AppID, version.Version)
+
+	version.Status = newStatus
+	c.JSON(http.StatusOK, version)
+}
+
+// DeleteVersion 删除版本
+func DeleteVersion(c *gin.Context) {
+	versionID := c.Param("id")
+	userID, _ := getUserID(c)
+
+	versionService := serviceProvider().AppVersion()
+	version, err := versionService.GetVersionForUser(versionID, userID)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "版本不存在"})
+		return
+	}
+
+	// 如果是本地文件，删除文件
+	if strings.HasPrefix(version.DownloadURL, "/api/admin/versions/download/") {
+		parts := strings.Split(version.DownloadURL, "/")
+		if len(parts) >= 6 {
+			filename := parts[5]
+			filePath := filepath.Join(getVersionUploadDir(), version.AppID, filename)
+			os.Remove(filePath)
+		}
+	}
+
+	// 软删除
+	if err := versionService.DeleteVersion(version); err != nil {
+		kit.Logger.Error("删除版本失败", zap.Error(err))
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "删除失败"})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"message": "删除成功"})
+}
+
+// SortVersions 更新版本排序
+func SortVersions(c *gin.Context) {
+	var req SortVersionsRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "参数错误"})
+		return
+	}
+	if len(req.Orders) == 0 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "排序数据不能为空"})
+		return
+	}
+
+	userID, _ := getUserID(c)
+	versionService := serviceProvider().AppVersion()
+	orders := make([]services.AppVersionSortOrder, 0, len(req.Orders))
+	for _, order := range req.Orders {
+		orders = append(orders, services.AppVersionSortOrder{
+			ID:        order.ID,
+			SortOrder: order.SortOrder,
+		})
+	}
+
+	if err := versionService.ValidateSameAppVersionOrders(userID, orders); err != nil {
+		if err == services.ErrAppVersionSortMixedApps {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "只能对同一应用下的版本进行排序"})
+			return
+		}
+		c.JSON(http.StatusNotFound, gin.H{"error": "存在无权访问或不存在的版本"})
+		return
+	}
+
+	now := time.Now()
+	for _, order := range orders {
+		if err := versionService.UpdateVersionSort(userID, order, now); err != nil {
+			kit.Logger.Error("更新版本排序失败", zap.Error(err), zap.String("version_id", order.ID))
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "更新排序失败"})
+			return
+		}
+	}
+
+	c.JSON(http.StatusOK, gin.H{"message": "排序更新成功"})
+}
+
+// ========== 辅助函数 ==========
+
+// parseVersionToCode 将版本号转换为版本代码
+// 例如: "1.2.3" -> 10203, "2.0.0" -> 20000
+func parseVersionToCode(version string) int {
+	parts := strings.Split(version, ".")
+	code := 0
+	for i, p := range parts {
+		n, _ := strconv.Atoi(p)
+		if i < 3 {
+			code = code*100 + n
+		}
+	}
+	// 补齐位数
+	if len(parts) == 1 {
+		code *= 10000
+	} else if len(parts) == 2 {
+		code *= 100
+	}
+	return code
+}
