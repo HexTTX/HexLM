@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
 const srcRoot = join(__dirname, '..');
-const allowedAxiosModule = 'lib\\axios.ts';
+const allowedAxiosModule = 'lib/axios.ts';
 
 function sourceFiles(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap(entry => {
@@ -25,7 +25,7 @@ function sourceFiles(dir: string): string[] {
 describe('axios boundary', () => {
   it('keeps axios instances centralized in lib/axios.ts', () => {
     for (const file of sourceFiles(srcRoot)) {
-      const rel = relative(srcRoot, file);
+      const rel = relative(srcRoot, file).replace(/\\/g, '/');
       const source = readFileSync(file, 'utf8');
 
       if (rel === allowedAxiosModule) {

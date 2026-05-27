@@ -70,7 +70,7 @@ const logs = [
   }
 ]
 
-const todayStartDate = '2026-05-17'
+const todayStartDate = '2026-05-18'
 const todayEndDate = '2026-05-18'
 
 function setupCurrentApp(currentAppId: string | null = 'app-1') {
