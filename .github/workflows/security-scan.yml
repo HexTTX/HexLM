@@ -2,10 +2,6 @@ name: Security Scan
 
 on:
   pull_request:
-  push:
-    branches:
-      - main
-      - master
   schedule:
     - cron: '0 3 * * 1'
   workflow_dispatch:
@@ -24,16 +20,16 @@ jobs:
     timeout-minutes: 20
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Set up Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
           cache-dependency-path: go.sum
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v6
         with:
           node-version: 24
           cache: npm
@@ -57,10 +53,10 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v6
         with:
           node-version: 24
           cache: npm
@@ -72,5 +68,12 @@ jobs:
 
       - name: Run npm audit
         working-directory: frontend
-        continue-on-error: true
-        run: npm audit --omit=dev --audit-level=high
+        shell: bash
+        run: |
+          set +e
+          npm audit --omit=dev --audit-level=high
+          status=$?
+          if [ "$status" -ne 0 ]; then
+            echo "::warning title=npm audit::Frontend production dependency audit reported vulnerabilities. Review the npm audit output."
+          fi
+          exit 0
