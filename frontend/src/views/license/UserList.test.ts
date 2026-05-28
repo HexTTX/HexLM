@@ -55,6 +55,7 @@ vi.mock('@/components/ui/dialog', () => ({
   DialogContent: { template: '<div><slot /></div>' },
   DialogHeader: { template: '<div><slot /></div>' },
   DialogTitle: { template: '<div><slot /></div>' },
+  DialogDescription: { template: '<div><slot /></div>' },
   DialogFooter: { template: '<div><slot /></div>' }
 }))
 
@@ -382,6 +383,7 @@ describe('UserList', () => {
     expect(wrapper.text()).toContain('alpha')
     expect(wrapper.text()).toContain('alpha@example.com')
     expect(wrapper.text()).toContain('1天')
+    expect(wrapper.findComponent(UserIdentity).props('seed')).toBe(detailUser.id)
 
     await exactButtonByText(wrapper, '编辑').trigger('click')
     expect(wrapper.emitted('update:isEditMode')?.[0]).toEqual([true])
@@ -412,6 +414,13 @@ describe('UserList', () => {
     expect(wrapper.text()).toContain('已封禁')
 
     await buttonByText(wrapper, '解绑设备').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPost).not.toHaveBeenCalledWith('/license/users/user-1/unbind')
+    expect(wrapper.text()).toContain('解绑设备确认')
+    expect(wrapper.text()).toContain('device-a')
+
+    await exactButtonByText(wrapper, '确认解绑').trigger('click')
     await flushPromises()
 
     expect(mockedApiPost).toHaveBeenCalledWith('/license/users/user-1/unbind')

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { CreditCard, Loader2, User as UserIcon, Users } from 'lucide-vue-next';
+import { Loader2, Users } from 'lucide-vue-next';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -10,6 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { cn } from '@/lib/utils';
 import { dialogInputClass, dialogSelectTriggerClass } from '@/lib/dialogFormStyles';
 import { formatDateTime, formatTime } from '@/utils/formatters';
+import UserIdentity from '@/components/UserIdentity.vue';
 import type { LicenseUser } from '@/types';
 import { userStatusConfig, vipLabels } from '@/types';
 
@@ -35,8 +36,6 @@ const emit = defineEmits<{
     'update:editForm': [value: EditForm];
     save: [];
 }>();
-
-const isCardUser = (username: string) => username.startsWith('card_');
 
 const emailModel = computed({
     get: () => props.editForm.email,
@@ -75,16 +74,17 @@ const unbindQuotaModel = computed({
             </DialogHeader>
             <div class="space-y-4">
                 <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 flex items-center justify-between">
-                    <div class="flex items-center space-x-4">
-                        <div :class="cn(
-                            'w-16 h-16 rounded-full flex items-center justify-center',
-                            isCardUser(user.username) ? 'bg-amber-100' : 'bg-blue-100'
-                        )">
-                            <CreditCard v-if="isCardUser(user.username)" class="w-8 h-8 text-amber-600" />
-                            <UserIcon v-else class="w-8 h-8 text-blue-600" />
-                        </div>
+                    <div class="flex min-w-0 items-center space-x-4">
+                        <UserIdentity
+                            :seed="user.id"
+                            :name="user.username"
+                            :id-text="user.id"
+                            size="md"
+                            class="min-w-0"
+                            name-class="text-lg font-bold"
+                            id-class="max-w-[220px]"
+                        />
                         <div>
-                            <h3 class="text-lg font-bold">{{ user.username }}</h3>
                             <p class="text-sm text-muted-foreground">{{ user.email || '未设置邮箱' }}</p>
                             <div class="flex items-center space-x-2 mt-1">
                                 <Badge :class="cn('text-[10px]', userStatusConfig[user.status]?.bg, userStatusConfig[user.status]?.color)">

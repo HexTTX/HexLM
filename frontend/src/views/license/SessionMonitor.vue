@@ -334,70 +334,81 @@ const showHelp = () => {
                 @retry="refreshData"
             />
 
-            <div class="grid md:grid-cols-2 lg:grid-cols-3 gap-3">
-            <Card v-for="session in filteredSessions" :key="session.id"
-                :class="cn('shadow-none border-muted hover:border-primary/30 hover:shadow-md hover:shadow-primary/5 hover:scale-[1.01] transition-all duration-200 group', session.status === 'online' && 'border-l-4 border-l-green-500')">
-                <CardContent class="p-4">
-                    <div class="flex items-start justify-between mb-3">
-                        <div class="flex items-center space-x-3">
-                            <div class="relative">
-                                <div class="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center">
-                                    <component :is="deviceIcons[session.device_type]" class="w-5 h-5 text-primary" />
+            <Card class="shadow-none border-muted">
+                <CardContent class="p-0">
+                    <div
+                        v-for="session in filteredSessions"
+                        :key="session.id"
+                        :class="cn(
+                            'group p-4 hover:bg-muted/30 hover:scale-[1.002] transition-all duration-200',
+                            'border-b last:border-b-0',
+                            session.status === 'online' && 'border-l-4 border-l-green-500'
+                        )"
+                    >
+                        <div class="flex items-center justify-between gap-4">
+                            <div class="min-w-0">
+                                <div class="flex items-center gap-2">
+                                    <div class="relative min-w-0">
+                                        <UserIdentity
+                                            :seed="session.user_id"
+                                            :name="session.username"
+                                            :id-text="session.user_id"
+                                            size="md"
+                                            class="min-w-0"
+                                            name-class="font-bold"
+                                        />
+                                        <span :class="cn('absolute left-7 top-7 w-3 h-3 rounded-full border-2 border-background', statusConfig[session.status].dot)"></span>
+                                    </div>
+                                    <Badge :class="cn('text-[10px] h-5', statusConfig[session.status].bg, statusConfig[session.status].color)">
+                                        {{ statusConfig[session.status].label }}
+                                    </Badge>
                                 </div>
-                                <span :class="cn('absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full border-2 border-background', statusConfig[session.status].dot)"></span>
+                                <div class="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-muted-foreground">
+                                    <span class="flex items-center">
+                                        <component :is="deviceIcons[session.device_type]" class="w-3 h-3 mr-1" /> {{ session.device }}
+                                    </span>
+                                    <span class="flex items-center">
+                                        <Globe class="w-3 h-3 mr-1" /> {{ session.ip }}
+                                    </span>
+                                    <span>{{ session.location }}</span>
+                                </div>
                             </div>
-                            <UserIdentity
-                                :seed="session.user_id"
-                                :name="session.username"
-                                :id-text="session.device"
-                                size="sm"
-                                name-class="font-bold"
-                                id-class="font-sans"
-                            />
-                        </div>
-                        <DropdownMenu>
-                            <DropdownMenuTrigger asChild>
-                                <Button variant="ghost" size="icon" tooltip="更多操作" class="h-7 w-7 opacity-0 group-hover:opacity-100 transition-opacity">
-                                    <MoreHorizontal class="w-4 h-4" />
-                                </Button>
-                            </DropdownMenuTrigger>
-                            <DropdownMenuContent align="end">
-                                <DropdownMenuItem @click="viewDetail(session)">
-                                    <Eye class="w-4 h-4 mr-2" /> 查看详情
-                                </DropdownMenuItem>
-                                <DropdownMenuSeparator />
-                                <DropdownMenuItem @click="confirmKick(session)" class="text-destructive">
-                                    <LogOut class="w-4 h-4 mr-2" /> 强制下线
-                                </DropdownMenuItem>
-                            </DropdownMenuContent>
-                        </DropdownMenu>
-                    </div>
 
-                    <div class="space-y-2 text-xs">
-                        <div class="flex items-center justify-between">
-                            <span class="text-muted-foreground flex items-center">
-                                <Globe class="w-3 h-3 mr-1" /> {{ session.ip }}
-                            </span>
-                            <span class="text-muted-foreground">{{ session.location }}</span>
-                        </div>
-                        <div class="flex items-center justify-between">
-                            <span class="text-muted-foreground flex items-center">
-                                <Clock class="w-3 h-3 mr-1" /> 时长 {{ formatDuration(session.duration) }}
-                            </span>
-                            <Badge :class="cn('text-[10px]', statusConfig[session.status].bg, statusConfig[session.status].color)">
-                                {{ statusConfig[session.status].label }}
-                            </Badge>
-                        </div>
-                        <div class="flex items-center justify-between text-muted-foreground">
-                            <span class="flex items-center">
-                                <Zap class="w-3 h-3 mr-1" /> {{ session.version }}
-                            </span>
-                            <span>活跃于 {{ getTimeSince(session.last_active) }}</span>
+                            <div class="flex shrink-0 items-center gap-6">
+                                <div class="text-right">
+                                    <div class="flex items-center justify-end gap-3 text-sm">
+                                        <span class="flex items-center text-blue-600">
+                                            <Clock class="w-3.5 h-3.5 mr-1" /> 时长 {{ formatDuration(session.duration) }}
+                                        </span>
+                                        <span class="flex items-center text-green-600">
+                                            <Zap class="w-3.5 h-3.5 mr-1" /> {{ session.version }}
+                                        </span>
+                                    </div>
+                                    <p class="mt-0.5 text-[10px] text-muted-foreground">
+                                        活跃于 {{ getTimeSince(session.last_active) }}
+                                    </p>
+                                </div>
+                                <DropdownMenu>
+                                    <DropdownMenuTrigger asChild>
+                                        <Button variant="ghost" size="icon" tooltip="更多操作" class="h-8 w-8 opacity-0 transition-opacity group-hover:opacity-100">
+                                            <MoreHorizontal class="w-4 h-4" />
+                                        </Button>
+                                    </DropdownMenuTrigger>
+                                    <DropdownMenuContent align="end">
+                                        <DropdownMenuItem @click="viewDetail(session)">
+                                            <Eye class="w-4 h-4 mr-2" /> 查看详情
+                                        </DropdownMenuItem>
+                                        <DropdownMenuSeparator />
+                                        <DropdownMenuItem @click="confirmKick(session)" class="text-destructive">
+                                            <LogOut class="w-4 h-4 mr-2" /> 强制下线
+                                        </DropdownMenuItem>
+                                    </DropdownMenuContent>
+                                </DropdownMenu>
+                            </div>
                         </div>
                     </div>
                 </CardContent>
             </Card>
-            </div>
         </div>
 
         <!-- 空状态 -->

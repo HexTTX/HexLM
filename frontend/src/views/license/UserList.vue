@@ -3,12 +3,13 @@ import { ref, computed, onMounted, watch, type Component } from 'vue';
 import { useDebounceFn } from '@vueuse/core';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import {
     Users, Eye, Ban,
     Clock,
     ChevronLeft, ChevronRight,
     Trash2, EyeOff, Check, Square, CheckSquare, AlertTriangle,
-    Snowflake
+    Snowflake, Loader2, RefreshCw
 } from 'lucide-vue-next';
 import { useToast } from '@/composables/useToast';
 import { useClipboard } from '@vueuse/core';
@@ -109,6 +110,11 @@ const resetNewPassword = ref('');
 const isResetting = ref(false);
 const resetResult = ref<{ type: 'password' | 'code'; value: string } | null>(null);
 const showResetResultDialog = ref(false);
+
+// 解绑设备确认弹窗
+const unbindConfirmOpen = ref(false);
+const unbindTargetUser = ref<LicenseUser | null>(null);
+const isUnbinding = ref(false);
 
 // 扣除弹窗
 const deductDialogOpen = ref(false);
@@ -371,7 +377,15 @@ const banUser = async (user: LicenseUser) => {
     }
 };
 
-const resetDevice = async (user: LicenseUser) => {
+const openUnbindConfirm = (user: LicenseUser) => {
+    unbindTargetUser.value = user;
+    unbindConfirmOpen.value = true;
+};
+
+const resetDevice = async () => {
+    if (!unbindTargetUser.value) return;
+    const user = unbindTargetUser.value;
+    isUnbinding.value = true;
     try {
         await api.post(`${apiBase.value}/${user.id}/unbind`);
         // 更新用户数据
@@ -383,8 +397,12 @@ const resetDevice = async (user: LicenseUser) => {
             selectedUser.value.admin_unbind_count = user.admin_unbind_count;
         }
         toast.success('设备已解绑');
+        unbindConfirmOpen.value = false;
+        unbindTargetUser.value = null;
     } catch (err: unknown) {
         toast.error(getErrorMessage(err, '解绑失败'));
+    } finally {
+        isUnbinding.value = false;
     }
 };
 
@@ -826,7 +844,7 @@ const exportUsers = async () => {
                         @select="toggleSelectUser"
                         @view-detail="viewUserDetail"
                         @reset-password="openResetDialog"
-                        @reset-device="resetDevice"
+                        @reset-device="openUnbindConfirm"
                         @toggle-ban="banUser"
                     />
                 </div>
@@ -933,4 +951,56 @@ const exportUsers = async () => {
         @copy-result="copyResetResult"
         @close-result="closeResetResult"
     />
+
+    <Dialog :open="unbindConfirmOpen" @update:open="unbindConfirmOpen = $event">
+        <DialogContent class="max-w-[520px] border-amber-500/30">
+            <DialogHeader>
+                <DialogTitle class="flex items-center gap-2">
+                    <span class="inline-flex h-8 w-8 items-center justify-center rounded-md bg-amber-500/10 text-amber-600">
+                        <RefreshCw class="h-4 w-4" />
+                    </span>
+                    解绑设备确认
+                </DialogTitle>
+                <DialogDescription class="sr-only">
+                    确认是否清除授权用户当前绑定设备
+                </DialogDescription>
+            </DialogHeader>
+
+            <div class="space-y-3 text-sm" v-if="unbindTargetUser">
+                <div class="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-3 text-amber-700 dark:text-amber-300">
+                    <div class="flex items-start gap-2">
+                        <AlertTriangle class="mt-0.5 h-4 w-4 shrink-0" />
+                        <p class="leading-6">
+                            解绑后会清除当前绑定设备，用户下次登录可重新绑定新设备；本次操作会计入强制解绑次数。
+                        </p>
+                    </div>
+                </div>
+
+                <div class="grid gap-2 rounded-lg border border-border/60 bg-muted/10 p-3">
+                    <div class="flex items-center justify-between gap-3">
+                        <span class="text-muted-foreground">用户</span>
+                        <span class="truncate font-bold">{{ unbindTargetUser.username }}</span>
+                    </div>
+                    <div class="flex items-center justify-between gap-3">
+                        <span class="text-muted-foreground">当前设备</span>
+                        <span class="truncate font-mono text-xs">{{ unbindTargetUser.device_id || '未绑定' }}</span>
+                    </div>
+                    <div class="flex items-center justify-between gap-3">
+                        <span class="text-muted-foreground">强制解绑</span>
+                        <span class="font-bold text-orange-600">{{ unbindTargetUser.admin_unbind_count ?? 0 }} 次</span>
+                    </div>
+                </div>
+            </div>
+
+            <DialogFooter class="gap-2 sm:gap-2">
+                <Button variant="outline" class="h-9" :disabled="isUnbinding" @click="unbindConfirmOpen = false">
+                    取消
+                </Button>
+                <Button class="h-9" variant="destructive" :disabled="isUnbinding" @click="resetDevice">
+                    <Loader2 v-if="isUnbinding" class="mr-2 h-4 w-4 animate-spin" />
+                    确认解绑
+                </Button>
+            </DialogFooter>
+        </DialogContent>
+    </Dialog>
 </template>
