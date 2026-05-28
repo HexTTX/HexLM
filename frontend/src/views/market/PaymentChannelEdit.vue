@@ -12,7 +12,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/u
 import {
     QrCode, Wallet, Landmark, Coins, CreditCard, UserCheck,
     ArrowLeft, Save, TestTube2, Lightbulb, Shield, Eye, EyeOff,
-    Loader2, Copy, RefreshCw, ChevronLeft, ChevronRight, ShieldCheck, AlertTriangle
+    Loader2, Copy, RefreshCw, ChevronLeft, ChevronRight, ShieldCheck, AlertTriangle, Trash2
 } from 'lucide-vue-next';
 import { cn } from '@/lib/utils';
 import { dialogInputClass } from '@/lib/dialogFormStyles';
@@ -60,7 +60,9 @@ const currentChannelId = ref('');
 const loading = ref(false);
 const saving = ref(false);
 const testing = ref(false);
+const deleting = ref(false);
 const showSecrets = ref<Record<string, boolean>>({});
+const deleteDialogOpen = ref(false);
 
 // 平台证书状态
 const certStatus = ref<{
@@ -180,6 +182,22 @@ const testConnection = async () => {
     finally { testing.value = false; }
 };
 
+const deleteChannel = async () => {
+    if (!currentChannelId.value) return;
+
+    deleting.value = true;
+    try {
+        await api.delete(`/payment/channels/${currentChannelId.value}`);
+        toast.deleted(`${form.value.name}已删除`);
+        deleteDialogOpen.value = false;
+        router.push('/market/payment');
+    } catch (e: unknown) {
+        toast.error(getErrorMessage(e, '删除失败'));
+    } finally {
+        deleting.value = false;
+    }
+};
+
 const saveChannel = async () => {
     if (!form.value.name.trim()) { toast.warning('请输入渠道名称'); return; }
     saving.value = true;
@@ -266,7 +284,18 @@ watch(() => route.params.id, (newId) => {
                                 <p class="text-xs text-muted-foreground">{{ currentChannelType?.description }}</p>
                             </div>
                         </div>
-                        <Lightbulb v-if="currentTips.length" @click="showTips" class="w-4 h-4 text-amber-400/60 hover:text-amber-400 cursor-pointer" />
+                        <div class="flex items-center gap-2">
+                            <Button
+                                variant="outline"
+                                size="sm"
+                                class="h-8 text-xs text-destructive border-destructive/30 hover:bg-destructive/5 hover:text-destructive"
+                                @click="deleteDialogOpen = true"
+                            >
+                                <Trash2 class="w-3.5 h-3.5 mr-1.5" />
+                                删除渠道
+                            </Button>
+                            <Lightbulb v-if="currentTips.length" @click="showTips" class="w-4 h-4 text-amber-400/60 hover:text-amber-400 cursor-pointer" />
+                        </div>
                     </div>
                 </CardContent>
             </Card>
@@ -557,6 +586,43 @@ watch(() => route.params.id, (newId) => {
                         下一条 <ChevronRight class="w-4 h-4 ml-1" />
                     </Button>
                 </div>
+            </div>
+        </DialogContent>
+    </Dialog>
+
+    <Dialog :open="deleteDialogOpen" @update:open="v => deleteDialogOpen = v">
+        <DialogContent class="max-w-[460px]">
+            <DialogHeader>
+                <DialogTitle class="flex items-center text-destructive">
+                    <Trash2 class="w-5 h-5 mr-2" />
+                    确认删除
+                </DialogTitle>
+            </DialogHeader>
+            <div class="space-y-4 text-sm text-muted-foreground">
+                <div class="relative rounded-lg border border-destructive/30 bg-destructive/5 px-3 pb-3 pt-6">
+                    <p>删除后将移除当前支付渠道配置，</p>
+                    <p>相关密钥信息也会一并失效。</p>
+                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-destructive/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-destructive">
+                        删除提示
+                    </span>
+                </div>
+                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
+                    <p>
+                        确定要删除支付渠道
+                        <span class="font-bold text-foreground">{{ form.name }}</span>
+                        吗？
+                    </p>
+                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary">
+                        删除对象
+                    </span>
+                </div>
+            </div>
+            <div class="flex justify-end gap-2">
+                <Button variant="outline" class="h-9" @click="deleteDialogOpen = false">取消</Button>
+                <Button variant="destructive" class="h-9" :disabled="deleting" @click="deleteChannel">
+                    <Loader2 v-if="deleting" class="w-4 h-4 mr-2 animate-spin" />
+                    确认删除
+                </Button>
             </div>
         </DialogContent>
     </Dialog>

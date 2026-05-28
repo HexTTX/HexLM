@@ -341,6 +341,64 @@ describe('ProductList', () => {
     expect(toast.success).toHaveBeenCalledWith('商品已创建')
   })
 
+  it('shows the newly created product after reloading the list', async () => {
+    setupCurrentApp()
+    const wrapper = await mountProductList()
+
+    teleportedButtonByText('添加商品').click()
+    await flushPromises()
+
+    const inputs = dialogInputs(wrapper)
+    await inputs[0]!.setValue('季度套餐')
+    await inputs[1]!.setValue('66')
+    await inputs[2]!.setValue('20')
+    await inputs[3]!.setValue('88')
+    await inputs[4]!.setValue('1')
+    await inputs[5]!.setValue('129600')
+
+    mockedApiPost.mockResolvedValueOnce({
+      data: {
+        id: 'product-3',
+        app_id: 'app-1',
+        name: '季度套餐'
+      }
+    })
+    mockedApiGet.mockResolvedValueOnce({
+      data: {
+        items: [
+          {
+            id: 'product-3',
+            app_id: 'app-1',
+            name: '季度套餐',
+            type: 'time',
+            price: 66,
+            original_price: 88,
+            time_value: 129600,
+            points_value: 0,
+            stock: 20,
+            sold: 0,
+            limit_per_user: 1,
+            status: 'active',
+            description: '',
+            sort_order: 0,
+            created_at: '2026-05-29T00:00:00Z',
+            updated_at: '2026-05-29T00:00:00Z'
+          },
+          ...products.map(item => ({ ...item }))
+        ]
+      }
+    })
+
+    await exactButtonByText(wrapper, '保存').trigger('click')
+    await flushPromises()
+    await flushPromises()
+
+    expect(mockedApiGet).toHaveBeenCalledWith('/market/products', {
+      params: { app_id: 'app-1' }
+    })
+    expect(wrapper.text()).toContain('季度套餐')
+  })
+
   it('shows create error and keeps dialog open when product save fails', async () => {
     setupCurrentApp()
     const wrapper = await mountProductList()
@@ -460,6 +518,32 @@ describe('ProductList', () => {
     expect(mockedApiGet).not.toHaveBeenCalled()
     expect(productCard(wrapper, '月卡套餐').text()).toContain('在售')
     expect(productCard(wrapper, '月卡套餐').text()).toContain('删除')
+  })
+
+  it('refreshes stale products when deletion returns 404', async () => {
+    setupCurrentApp()
+    const wrapper = await mountProductList()
+    mockedApiGet.mockClear()
+
+    await buttonByText(productCard(wrapper, '月卡套餐'), '删除').trigger('click')
+    await flushPromises()
+
+    mockedApiDelete.mockRejectedValueOnce({ response: { status: 404, data: { message: '商品不存在' } } })
+    mockedApiGet.mockResolvedValueOnce({
+      data: {
+        items: products.filter(item => item.id !== 'product-1').map(item => ({ ...item }))
+      }
+    })
+
+    await exactButtonByText(wrapper, '确认删除').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiDelete).toHaveBeenCalledWith('/market/products/product-1')
+    expect(mockedApiGet).toHaveBeenCalledWith('/market/products', {
+      params: { app_id: 'app-1' }
+    })
+    expect(toast.deleted).toHaveBeenCalledWith('商品已不存在，列表已刷新')
+    expect(wrapper.text()).not.toContain('月卡套餐')
   })
 
   it('shows initial load error and stale data on refresh failure', async () => {

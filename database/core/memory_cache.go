@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"hexlm/config"
 	"hexlm/internal/kit"
+	"strings"
 	"sync"
 	"time"
 
@@ -165,9 +166,11 @@ func MemoryCacheDeleteByPattern(pattern string) error {
 	memoryCache.mu.Lock()
 	defer memoryCache.mu.Unlock()
 
-	// 简单模式匹配（只支持前缀匹配）
+	prefix := strings.TrimSuffix(pattern, "*")
+
+	// 简单模式匹配（支持尾部 * 前缀匹配；无 * 时按完整前缀处理）
 	for key, element := range memoryCache.items {
-		if len(key) >= len(pattern) && key[:len(pattern)] == pattern {
+		if strings.HasPrefix(key, prefix) {
 			delete(memoryCache.items, key)
 			memoryCache.lruList.Remove(element)
 		}

@@ -31,7 +31,7 @@ import { productTypeConfig, productStatusConfig } from '@/types';
 import ModuleDisabledState from '@/components/ModuleDisabledState.vue';
 import { useModuleGate } from '@/composables/useModuleGate';
 import api from '@/lib/axios';
-import { getErrorMessage } from '@/utils/errors';
+import { getErrorMessage, getErrorStatus } from '@/utils/errors';
 
 const toast = useToast();
 const appStore = useAppStore();
@@ -162,6 +162,76 @@ const selectProductType = (type: ProductType) => {
 
 const formatPrice = (price: number) => `¥${price.toFixed(2)}`;
 
+const sortProducts = (items: Product[]) => {
+    return [...items].sort((left, right) => {
+        if (left.sort_order !== right.sort_order) {
+            return left.sort_order - right.sort_order;
+        }
+        return new Date(right.created_at).getTime() - new Date(left.created_at).getTime();
+    });
+};
+
+const matchesCurrentFilters = (product: Product) => {
+    if (appStore.currentAppId && product.app_id !== appStore.currentAppId) {
+        return false;
+    }
+    if (statusFilter.value !== 'all' && product.status !== statusFilter.value) {
+        return false;
+    }
+
+    const keyword = searchQuery.value.trim().toLowerCase();
+    if (keyword && !product.name.toLowerCase().includes(keyword)) {
+        return false;
+    }
+
+    return true;
+};
+
+const materializeProduct = (
+    source: Partial<Product> | null | undefined,
+    fallback: Partial<Product>,
+) => {
+    const candidate = { ...fallback, ...source };
+    const now = new Date().toISOString();
+    const id = typeof candidate.id === 'string' ? candidate.id : '';
+    const appId = typeof candidate.app_id === 'string' ? candidate.app_id : appStore.currentAppId || '';
+    const name = typeof candidate.name === 'string' ? candidate.name : '';
+
+    if (!id || !appId || !name) {
+        return null;
+    }
+
+    return {
+        id,
+        app_id: appId,
+        name,
+        type: (candidate.type || 'time') as Product['type'],
+        price: Number(candidate.price ?? 0),
+        original_price: Number(candidate.original_price ?? 0),
+        time_value: Number(candidate.time_value ?? 0),
+        points_value: Number(candidate.points_value ?? 0),
+        stock: Number(candidate.stock ?? 0),
+        sold: Number(candidate.sold ?? 0),
+        status: (candidate.status || 'active') as Product['status'],
+        sort_order: Number(candidate.sort_order ?? 0),
+        limit_per_user: Number(candidate.limit_per_user ?? 0),
+        created_at: typeof candidate.created_at === 'string' ? candidate.created_at : now,
+        updated_at: typeof candidate.updated_at === 'string' ? candidate.updated_at : now,
+        description: typeof candidate.description === 'string' ? candidate.description : '',
+    } satisfies Product;
+};
+
+const syncProductInList = (product: Product) => {
+    const nextProducts = products.value.filter(item => item.id !== product.id);
+    if (!matchesCurrentFilters(product)) {
+        products.value = sortProducts(nextProducts);
+        return;
+    }
+
+    nextProducts.unshift(product);
+    products.value = sortProducts(nextProducts);
+};
+
 const openEditDialog = (product?: Product) => {
     if (product) {
         editingProduct.value = { ...product };
@@ -206,17 +276,34 @@ const saveProduct = async () => {
     saving.value = true;
     try {
         if (isNewProduct.value) {
-            await api.post('market/products', {
+            const res = await api.post('market/products', {
                 app_id: appStore.currentAppId,
                 ...payload
             });
+            const createdProduct = materializeProduct(res.data as Partial<Product>, {
+                app_id: appStore.currentAppId,
+                ...payload
+            });
+            if (createdProduct) {
+                syncProductInList(createdProduct);
+            } else {
+                void loadProducts(true);
+            }
             toast.success('商品已创建');
         } else {
-            await api.put(`/market/products/${editingProduct.value.id}`, payload);
+            const res = await api.put(`/market/products/${editingProduct.value.id}`, payload);
+            const updatedProduct = materializeProduct(res.data as Partial<Product>, {
+                ...editingProduct.value,
+                ...payload
+            });
+            if (updatedProduct) {
+                syncProductInList(updatedProduct);
+            } else {
+                void loadProducts(true);
+            }
             toast.success('商品已更新');
         }
         editDialogOpen.value = false;
-        loadProducts();
     } catch (err: unknown) {
         toast.error(getErrorMessage(err, '保存失败'));
     } finally {
@@ -241,6 +328,11 @@ const deleteProduct = async (product: Product) => {
         toast.deleted('商品已删除');
         loadProducts();
     } catch (err: unknown) {
+        if (getErrorStatus(err) === 404) {
+            await loadProducts();
+            toast.deleted('商品已不存在，列表已刷新');
+            return;
+        }
         toast.error(getErrorMessage(err, '删除失败'));
     }
 };
@@ -592,7 +684,7 @@ const showHelp = () => {
 
     <!-- 删除确认弹窗 -->
     <Dialog :open="deleteDialogOpen" @update:open="v => deleteDialogOpen = v">
-        <DialogContent class="max-w-[520px]">
+        <DialogContent class="max-w-[460px]">
             <DialogHeader>
                 <DialogTitle class="flex items-center text-destructive">
                     <Trash2 class="w-5 h-5 mr-2" />
@@ -602,7 +694,8 @@ const showHelp = () => {
             </DialogHeader>
             <div class="space-y-4 text-sm text-muted-foreground">
                 <div class="relative rounded-lg border border-destructive/30 bg-destructive/5 px-3 pb-3 pt-6">
-                    <p>删除后商品将从列表中移除，现有配置与关联展示也会同步失效。</p>
+                    <p>删除后商品将从列表中移除，</p>
+                    <p>现有配置与关联展示也会同步失效。</p>
                     <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-destructive/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-destructive">
                         删除提示
                     </span>

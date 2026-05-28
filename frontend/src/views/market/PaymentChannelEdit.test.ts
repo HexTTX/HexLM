@@ -15,7 +15,8 @@ const toast = {
   error: vi.fn(),
   warning: vi.fn(),
   info: vi.fn(),
-  processing: vi.fn()
+  processing: vi.fn(),
+  deleted: vi.fn()
 }
 
 vi.mock('vue-router', () => ({
@@ -27,7 +28,8 @@ vi.mock('@/lib/axios', () => ({
   default: {
     get: vi.fn(),
     post: vi.fn(),
-    put: vi.fn()
+    put: vi.fn(),
+    delete: vi.fn()
   }
 }))
 
@@ -45,6 +47,7 @@ vi.mock('@/components/ui/dialog', () => ({
 const mockedApiGet = vi.mocked(api.get)
 const mockedApiPost = vi.mocked(api.post)
 const mockedApiPut = vi.mocked(api.put)
+const mockedApiDelete = vi.mocked(api.delete)
 
 const channelDetail = {
   id: 'pay-1',
@@ -104,6 +107,7 @@ function mockDetail(detail = channelDetail) {
   })
   mockedApiPost.mockResolvedValue({ data: {} })
   mockedApiPut.mockResolvedValue({ data: {} })
+  mockedApiDelete.mockResolvedValue({ data: {} })
 }
 
 async function mountEdit() {
@@ -284,6 +288,23 @@ describe('PaymentChannelEdit', () => {
     expect(toast.success).toHaveBeenCalledWith('已复制')
 
     await buttonByText(wrapper, '返回列表').trigger('click')
+    expect(push).toHaveBeenCalledWith('/market/payment')
+  })
+
+  it('deletes channel after confirmation and returns to list', async () => {
+    const wrapper = await mountEdit()
+
+    await exactButtonByText(wrapper, '删除渠道').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('确认删除')
+    expect(wrapper.text()).toContain('微信主渠道')
+
+    await exactButtonByText(wrapper, '确认删除').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiDelete).toHaveBeenCalledWith('/payment/channels/pay-1')
+    expect(toast.deleted).toHaveBeenCalledWith('微信主渠道已删除')
     expect(push).toHaveBeenCalledWith('/market/payment')
   })
 
