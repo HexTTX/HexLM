@@ -11,6 +11,7 @@ type LoginMode = 'account' | 'card';
 
 interface Props {
     name?: string;
+    description?: string;
     appId?: string;
     billingMode?: string;
     billingModeAnimation: string;
@@ -67,72 +68,80 @@ const emit = defineEmits<Emits>();
                 </div>
             </div>
 
-            <div class="p-3 rounded-lg border bg-muted/10 border-emerald-500/20">
-                <Label class="text-[10px] font-bold text-emerald-700 uppercase tracking-wider flex items-center mb-2">
-                    <Coins class="w-3 h-3 mr-1.5" /> 收费模式
-                </Label>
-                <div class="grid grid-cols-2 gap-2">
-                    <div
-                        @click="emit('switch-billing-mode', 'time')"
-                        :class="cn(
-                            'flex items-center justify-center h-9 rounded-md border-2 transition-all cursor-pointer',
-                            props.billingMode === 'time' ? 'border-emerald-500 bg-emerald-500/10' : 'border-border/50 bg-background/70 hover:border-emerald-500/20 hover:bg-background/90',
-                            props.billingModeAnimation === 'time' ? 'border-sweep-green' : ''
-                        )">
-                        <span :class="cn('text-sm font-bold transition-colors flex items-center', props.billingMode === 'time' ? 'text-emerald-600' : 'text-muted-foreground')">
-                            <Clock class="w-3.5 h-3.5 mr-1.5" /> 计时
-                        </span>
-                    </div>
-                    <div
-                        @click="emit('switch-billing-mode', 'point')"
-                        :class="cn(
-                            'flex items-center justify-center h-9 rounded-md border-2 transition-all cursor-pointer',
-                            props.billingMode === 'point' ? 'border-emerald-500 bg-emerald-500/10' : 'border-border/50 bg-background/70 hover:border-emerald-500/20 hover:bg-background/90',
-                            props.billingModeAnimation === 'point' ? 'border-sweep-green' : ''
-                        )">
-                        <span :class="cn('text-sm font-bold transition-colors flex items-center', props.billingMode === 'point' ? 'text-emerald-600' : 'text-muted-foreground')">
-                            <Coins class="w-3.5 h-3.5 mr-1.5" /> 计点
-                        </span>
-                    </div>
-                </div>
+            <div v-if="props.description?.trim()" class="rounded-lg border border-border/50 bg-muted/10 px-3 py-2">
+                <p class="whitespace-pre-line text-xs leading-relaxed text-muted-foreground">
+                    {{ props.description }}
+                </p>
             </div>
 
-            <div class="p-3 rounded-lg border bg-muted/10 border-sky-500/20">
-                <Label class="text-[10px] font-bold text-sky-700 uppercase tracking-wider flex items-center mb-2">
-                    <Key class="w-3 h-3 mr-1.5" /> 授权方式
-                </Label>
-                <div class="grid grid-cols-2 gap-2">
-                    <div
-                        @click="emit('toggle-login-mode', 'account')"
-                        :class="cn(
-                            'flex items-center justify-center h-9 rounded-md border-2 transition-all cursor-pointer',
-                            props.loginModeWarning === 'account' ? 'border-yellow-500 bg-yellow-500/20 shake-warning' :
-                                props.loginModes.includes('account') ? 'border-sky-500 bg-sky-500/10' : 'border-border/50 bg-background/70 hover:border-sky-500/20 hover:bg-background/90',
-                            props.loginModeAnimation === 'account' ? (props.loginModes.includes('account') ? 'border-sweep-green' : 'border-sweep-red') : ''
-                        )">
-                        <span :class="cn(
-                            'text-sm font-bold transition-colors flex items-center',
-                            props.loginModeWarning === 'account' ? 'text-yellow-600' :
-                                props.loginModes.includes('account') ? 'text-sky-600' : 'text-muted-foreground'
-                        )">
-                            <UserCircle class="w-3.5 h-3.5 mr-1.5" /> 账密
-                        </span>
+            <div class="grid grid-cols-2 gap-3">
+                <div class="p-3 rounded-lg border bg-muted/10 border-emerald-500/20">
+                    <Label class="text-[10px] font-bold text-emerald-700 uppercase tracking-wider flex items-center mb-2">
+                        <Coins class="w-3 h-3 mr-1.5" /> 收费模式
+                    </Label>
+                    <div class="grid grid-cols-1 gap-2">
+                        <div
+                            @click="emit('switch-billing-mode', 'point')"
+                            :class="cn(
+                                'flex items-center justify-center h-9 rounded-md border-2 transition-all cursor-pointer',
+                                props.billingMode === 'point' ? 'border-emerald-500 bg-emerald-500/10' : 'border-border/50 bg-background/70 hover:border-emerald-500/20 hover:bg-background/90',
+                                props.billingModeAnimation === 'point' ? 'border-sweep-green' : ''
+                            )">
+                            <span :class="cn('text-sm font-bold transition-colors flex items-center', props.billingMode === 'point' ? 'text-emerald-600' : 'text-muted-foreground')">
+                                <Coins class="w-3.5 h-3.5 mr-1.5" /> 计点
+                            </span>
+                        </div>
+                        <div
+                            @click="emit('switch-billing-mode', 'time')"
+                            :class="cn(
+                                'flex items-center justify-center h-9 rounded-md border-2 transition-all cursor-pointer',
+                                props.billingMode === 'time' ? 'border-emerald-500 bg-emerald-500/10' : 'border-border/50 bg-background/70 hover:border-emerald-500/20 hover:bg-background/90',
+                                props.billingModeAnimation === 'time' ? 'border-sweep-green' : ''
+                            )">
+                            <span :class="cn('text-sm font-bold transition-colors flex items-center', props.billingMode === 'time' ? 'text-emerald-600' : 'text-muted-foreground')">
+                                <Clock class="w-3.5 h-3.5 mr-1.5" /> 计时
+                            </span>
+                        </div>
                     </div>
-                    <div
-                        @click="emit('toggle-login-mode', 'card')"
-                        :class="cn(
-                            'flex items-center justify-center h-9 rounded-md border-2 transition-all cursor-pointer',
-                            props.loginModeWarning === 'card' ? 'border-yellow-500 bg-yellow-500/20 shake-warning' :
-                                props.loginModes.includes('card') ? 'border-sky-500 bg-sky-500/10' : 'border-border/50 bg-background/70 hover:border-sky-500/20 hover:bg-background/90',
-                            props.loginModeAnimation === 'card' ? (props.loginModes.includes('card') ? 'border-sweep-green' : 'border-sweep-red') : ''
-                        )">
-                        <span :class="cn(
-                            'text-sm font-bold transition-colors flex items-center',
-                            props.loginModeWarning === 'card' ? 'text-yellow-600' :
-                                props.loginModes.includes('card') ? 'text-sky-600' : 'text-muted-foreground'
-                        )">
-                            <Ticket class="w-3.5 h-3.5 mr-1.5" /> 卡密
-                        </span>
+                </div>
+
+                <div class="p-3 rounded-lg border bg-muted/10 border-sky-500/20">
+                    <Label class="text-[10px] font-bold text-sky-700 uppercase tracking-wider flex items-center mb-2">
+                        <Key class="w-3 h-3 mr-1.5" /> 授权方式
+                    </Label>
+                    <div class="grid grid-cols-1 gap-2">
+                        <div
+                            @click="emit('toggle-login-mode', 'card')"
+                            :class="cn(
+                                'flex items-center justify-center h-9 rounded-md border-2 transition-all cursor-pointer',
+                                props.loginModeWarning === 'card' ? 'border-yellow-500 bg-yellow-500/20 shake-warning' :
+                                    props.loginModes.includes('card') ? 'border-sky-500 bg-sky-500/10' : 'border-border/50 bg-background/70 hover:border-sky-500/20 hover:bg-background/90',
+                                props.loginModeAnimation === 'card' ? (props.loginModes.includes('card') ? 'border-sweep-green' : 'border-sweep-red') : ''
+                            )">
+                            <span :class="cn(
+                                'text-sm font-bold transition-colors flex items-center',
+                                props.loginModeWarning === 'card' ? 'text-yellow-600' :
+                                    props.loginModes.includes('card') ? 'text-sky-600' : 'text-muted-foreground'
+                            )">
+                                <Ticket class="w-3.5 h-3.5 mr-1.5" /> 卡密
+                            </span>
+                        </div>
+                        <div
+                            @click="emit('toggle-login-mode', 'account')"
+                            :class="cn(
+                                'flex items-center justify-center h-9 rounded-md border-2 transition-all cursor-pointer',
+                                props.loginModeWarning === 'account' ? 'border-yellow-500 bg-yellow-500/20 shake-warning' :
+                                    props.loginModes.includes('account') ? 'border-sky-500 bg-sky-500/10' : 'border-border/50 bg-background/70 hover:border-sky-500/20 hover:bg-background/90',
+                                props.loginModeAnimation === 'account' ? (props.loginModes.includes('account') ? 'border-sweep-green' : 'border-sweep-red') : ''
+                            )">
+                            <span :class="cn(
+                                'text-sm font-bold transition-colors flex items-center',
+                                props.loginModeWarning === 'account' ? 'text-yellow-600' :
+                                    props.loginModes.includes('account') ? 'text-sky-600' : 'text-muted-foreground'
+                            )">
+                                <UserCircle class="w-3.5 h-3.5 mr-1.5" /> 账密
+                            </span>
+                        </div>
                     </div>
                 </div>
             </div>

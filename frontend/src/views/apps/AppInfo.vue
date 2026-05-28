@@ -1164,13 +1164,18 @@ const handleRegenerate = async (type: string) => {
         app_id: '软件 ID',
         efficient: '高效模式密钥',
         obfuscation: '混淆模式密钥',
+        static: '协商公钥',
+        dynamic: '协商公钥',
         advanced: '后量子密钥对'
     };
+    const isNegotiationPublicKey = type === 'static' || type === 'dynamic';
     const confirmed = await confirm({
-        title: '重置确认',
-        message: `确定要重新生成${typeLabels[type] || '密钥'}吗？将创建新版本密钥，旧密钥仍可使用，直到手动停用。客户端可以通过 X-Key-Version 头指定使用哪个版本的密钥。`,
+        title: isNegotiationPublicKey ? '重置协商公钥' : '重置确认',
+        message: isNegotiationPublicKey
+            ? '确定要重新生成当前加密模式的协商公钥吗？\n重置后旧公钥将立即失效，\n使用旧公钥的客户端将无法完成加密协商。'
+            : `确定要重新生成${typeLabels[type] || '密钥'}吗？将创建新版本密钥，旧密钥仍可使用，直到手动停用。客户端可以通过 X-Key-Version 头指定使用哪个版本的密钥。`,
         type: 'warning',
-        confirmText: '确认重置',
+        confirmText: isNegotiationPublicKey ? '重置' : '确认重置',
         cancelText: '取消'
     });
     if (!confirmed) return;
@@ -1278,6 +1283,7 @@ onUnmounted(() => {
                     <div class="space-y-4 flex flex-col">
                         <AppBusinessConfigCard
                             :name="form.name"
+                            :description="form.description"
                             :app-id="app?.app_id"
                             :billing-mode="form.billing_mode"
                             :billing-mode-animation="billingModeAnimation"

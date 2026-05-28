@@ -597,6 +597,15 @@ describe('DashboardOverview', () => {
 
   it('creates an admin app and refreshes dashboard data', async () => {
     setUser('admin')
+    mockedApiPost.mockImplementation((url: string) => {
+      if (url === 'apps') {
+        return Promise.resolve({ data: { app_id: 'app-new' } })
+      }
+      if (url === '/apps/app-new/versions') {
+        return Promise.resolve({ data: { id: 'version-new', version: '0.0.1' } })
+      }
+      return Promise.resolve({ data: {} })
+    })
     const wrapper = await mountDashboard()
 
     await buttonByText(wrapper, '添加应用').trigger('click')
@@ -609,7 +618,68 @@ describe('DashboardOverview', () => {
       name: 'New App',
       description: 'new app description'
     })
+    expect(mockedApiPost).toHaveBeenCalledWith('/apps/app-new/versions', {
+      version: '0.0.1',
+      title: '预发版本',
+      description: '创建应用时自动生成的预发版本',
+      platform: 'all',
+      force_update: false
+    })
     expect(toast.success).toHaveBeenCalledWith('应用创建成功')
+  })
+
+  it('skips prerelease version creation when the option is disabled', async () => {
+    setUser('admin')
+    mockedApiPost.mockImplementation((url: string) => {
+      if (url === 'apps') {
+        return Promise.resolve({ data: { app_id: 'app-new' } })
+      }
+      return Promise.resolve({ data: {} })
+    })
+    const wrapper = await mountDashboard()
+
+    await buttonByText(wrapper, '添加应用').trigger('click')
+    await inputByPlaceholder(wrapper, '例如：我的应用').setValue('New App')
+    await buttonByText(wrapper, '预发版本').trigger('click')
+    await buttonByText(wrapper, '立即创建').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPost).toHaveBeenCalledWith('apps', {
+      name: 'New App',
+      description: ''
+    })
+    expect(mockedApiPost).not.toHaveBeenCalledWith('/apps/app-new/versions', expect.anything())
+  })
+
+  it('fills delete confirmation name from the icon button before deleting an app', async () => {
+    setUser('admin')
+    const wrapper = await mountDashboard()
+
+    await buttonByText(wrapper, '管理').trigger('click')
+    await buttonByText(wrapper, '删除').trigger('click')
+    await flushPromises()
+
+    const normalizedText = wrapper.text().replace(/\s+/g, '')
+    expect(normalizedText).toContain('此操作不可逆，删除后无法从系统内恢复；')
+    expect(normalizedText).toContain('删除应用ActiveApp会同时清除授权数据、激活码和用户记录。')
+    expect(normalizedText).toContain('风险提示')
+    expect(normalizedText).not.toContain('请确认删除范围并完成下方校验。')
+
+    const fillButton = wrapper.get('button[title="填入应用名称"]')
+    await fillButton.trigger('click')
+    await flushPromises()
+
+    expect((inputByPlaceholder(wrapper, '输入应用名称...').element as HTMLInputElement).value).toBe('Active App')
+
+    const confirmDeleteButton = wrapper.findAll('button').find(item =>
+      item.text().trim() === '删除' && item.attributes('title') !== '删除应用'
+    )
+    if (!confirmDeleteButton) throw new Error('Confirm delete button not found')
+    await confirmDeleteButton.trigger('click')
+    await flushPromises()
+
+    expect(mockedApiDelete).toHaveBeenCalledWith('/apps/app-active')
+    expect(toast.deleted).toHaveBeenCalledWith('应用已删除')
   })
 
   it('shows create error and keeps dialog open when app creation fails', async () => {

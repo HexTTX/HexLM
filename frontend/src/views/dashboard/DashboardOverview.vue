@@ -11,7 +11,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, Di
 import {
     Package, AppWindow, Loader2, Plus, Megaphone, ChevronRight,
     AlertTriangle, ArrowUp, ArrowDown, TrendingUp, Trash2, Settings, Upload, Power,
-    MapPin, Users, BarChart3
+    MapPin, Users, BarChart3, ClipboardPaste, KeyRound
 } from 'lucide-vue-next';
 import { cn } from '@/lib/utils';
 import { dialogInputClass, dialogTextareaClass } from '@/lib/dialogFormStyles';
@@ -859,6 +859,7 @@ const isCreateDialogOpen = ref(false);
 const creating = ref(false);
 const createSuccess = ref(false);
 const newAppForm = ref({ name: '', description: '' });
+const createPrereleaseVersion = ref(true);
 const nameInputShake = ref(false);
 
 const handleCreateApp = async () => {
@@ -869,13 +870,28 @@ const handleCreateApp = async () => {
     }
     creating.value = true;
     try {
-        await api.post('apps', newAppForm.value);
+        const res = await api.post<{ app_id?: string }>('apps', newAppForm.value);
+        const createdAppID = res.data?.app_id;
+        if (createPrereleaseVersion.value && createdAppID) {
+            try {
+                await api.post(`/apps/${createdAppID}/versions`, {
+                    version: '0.0.1',
+                    title: '预发版本',
+                    description: '创建应用时自动生成的预发版本',
+                    platform: 'all',
+                    force_update: false
+                });
+            } catch (error: unknown) {
+                toast.error(getErrorMessage(error, '应用已创建，预发版本创建失败'));
+            }
+        }
         createSuccess.value = true;
         setSafeTimeout(() => {
             isCreateDialogOpen.value = false;
             setSafeTimeout(() => {
                 createSuccess.value = false;
                 newAppForm.value = { name: '', description: '' };
+                createPrereleaseVersion.value = true;
             }, 300);
         }, 600);
         toast.success('应用创建成功');
@@ -1296,8 +1312,23 @@ const handleDeleteApp = async () => {
                 <div class="space-y-4">
                     <div class="space-y-1.5">
                         <Label class="text-xs font-bold opacity-70 uppercase">应用名称</Label>
-                        <Input v-model="newAppForm.name" placeholder="例如：我的应用"
-                            :class="cn(dialogInputClass, 'h-9', nameInputShake && 'shake-warning border-yellow-500 ring-2 ring-yellow-500/30')" />
+                        <div class="flex items-center gap-2">
+                            <Input v-model="newAppForm.name" placeholder="例如：我的应用"
+                                :class="cn(dialogInputClass, 'h-9 min-w-0 flex-1', nameInputShake && 'shake-warning border-yellow-500 ring-2 ring-yellow-500/30')" />
+                            <button
+                                type="button"
+                                :title="createPrereleaseVersion ? '自动生成0.0.1的版本密钥' : '不自动生成0.0.1的版本密钥'"
+                                :class="cn(
+                                    'inline-flex h-9 shrink-0 items-center gap-2 rounded-md border px-2.5 text-[11px] font-bold uppercase tracking-wide transition-colors',
+                                    createPrereleaseVersion
+                                        ? 'border-primary/30 bg-primary/10 text-primary hover:bg-primary/15'
+                                        : 'border-border/60 bg-background/70 text-muted-foreground hover:bg-muted/50'
+                                )"
+                                @click="createPrereleaseVersion = !createPrereleaseVersion">
+                                <KeyRound class="h-3 w-3" />
+                                <span>预发版本</span>
+                            </button>
+                        </div>
                     </div>
                     <div class="space-y-1.5">
                         <Label class="text-xs font-bold opacity-70 uppercase">应用描述 (可选)</Label>
@@ -1328,33 +1359,46 @@ const handleDeleteApp = async () => {
                     </span>
                     删除应用确认
                 </DialogTitle>
-                <DialogDescription class="leading-relaxed">
-                    此操作<span class="font-bold text-destructive">不可逆</span>。这将永久删除应用
-                    <span class="font-bold text-foreground">{{ appToDelete?.name }}</span>
-                    及其所有关联的授权数据、激活码和用户记录。
+                <DialogDescription class="sr-only">
+                    删除应用风险确认
                 </DialogDescription>
             </DialogHeader>
-            <div class="relative rounded-lg border border-destructive/20 bg-destructive/5 px-3 pb-3 pt-9 text-sm text-destructive">
-                删除后无法从系统内恢复，请确认已经备份必要数据。
-                <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-destructive/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-destructive">
-                    风险提示
-                </span>
+            <div class="rounded-lg border border-destructive/20 bg-destructive/5 p-3 text-sm text-destructive">
+                <div class="flex items-start justify-between gap-3">
+                    <span>
+                        此操作不可逆，删除后无法从系统内恢复；
+                    </span>
+                    <span class="inline-flex shrink-0 items-center rounded-md bg-destructive/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-destructive">
+                        风险提示
+                    </span>
+                </div>
+                <p class="mt-1.5">
+                    删除应用 <span class="font-bold text-foreground">{{ appToDelete?.name }}</span> 会同时清除授权数据、激活码和用户记录。
+                </p>
             </div>
-            <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
-                <Label class="text-xs text-muted-foreground">
+            <div class="relative rounded-lg border border-border/60 bg-muted/10 p-3">
+                <Label class="block text-xs font-bold text-muted-foreground uppercase">
                     请输入 <span class="font-bold select-none">{{ appToDelete?.name }}</span> 以确认
                 </Label>
-                <Input v-model="deleteConfirmInput" placeholder="输入应用名称..." :class="[dialogInputClass, 'mt-2 h-9 focus-visible:ring-destructive']" />
-                <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary">
-                    确认校验
-                </span>
+                <div class="mt-2 flex items-center gap-2">
+                    <Input v-model="deleteConfirmInput" placeholder="输入应用名称..." :class="[dialogInputClass, 'h-9 min-w-0 flex-1 focus-visible:ring-destructive']" />
+                    <Button
+                        variant="outline"
+                        size="icon"
+                        class="h-9 w-9 shrink-0"
+                        title="填入应用名称"
+                        :disabled="!appToDelete?.name"
+                        @click="deleteConfirmInput = appToDelete?.name || ''">
+                        <ClipboardPaste class="h-4 w-4" />
+                    </Button>
+                </div>
             </div>
             <DialogFooter>
                 <Button variant="outline" @click="isDeleteDialogOpen = false">取消</Button>
                 <Button variant="destructive" @click="handleDeleteApp"
                     :disabled="deleting || deleteConfirmInput !== appToDelete?.name">
                     <Loader2 v-if="deleting" class="w-4 h-4 mr-2 animate-spin" />
-                    确认删除
+                    删除
                 </Button>
             </DialogFooter>
         </DialogContent>

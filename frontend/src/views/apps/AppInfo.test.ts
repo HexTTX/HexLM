@@ -314,6 +314,7 @@ describe('AppInfo', () => {
     expect(mockedApiPost).toHaveBeenCalledWith('/apps/app-1/secrets', {})
     expect(mockedApiGet).toHaveBeenCalledWith('/apps/app-1/versions')
     expect(wrapper.text()).toContain('配置管理: Dragon App')
+    expect(wrapper.text()).toContain('Main app config')
     expect(wrapper.text()).toContain('app-1')
     expect(wrapper.text()).toContain('业务配置')
     expect(wrapper.text()).toContain('通信加密')
@@ -389,6 +390,42 @@ describe('AppInfo', () => {
 
     expect(copy).toHaveBeenCalledWith('version-key-1')
     expect(toast.success).toHaveBeenCalledWith('已复制版本密钥')
+  })
+
+  it('uses negotiation public key confirmation text when regenerating encryption public key', async () => {
+    mockedApiGet.mockImplementation((url: string) => {
+      if (url === '/apps/app-1') {
+        return Promise.resolve({ data: { ...appInfo, encryption_mode: 'dynamic', x25519_public_key: 'x25519-public-key' } })
+      }
+      if (url === '/apps/app-1/versions') {
+        return Promise.resolve({ data: { items: createVersions() } })
+      }
+      return Promise.resolve({ data: {} })
+    })
+    mockedApiPost.mockImplementation((url: string) => {
+      if (url === '/apps/app-1/secrets') {
+        return Promise.resolve({ data: secrets })
+      }
+      if (url === '/apps/app-1/regenerate') {
+        return Promise.resolve({ data: { updates: { x25519_public_key: 'new-x25519-public-key' } } })
+      }
+      return Promise.resolve({ data: {} })
+    })
+
+    const wrapper = await mountAppInfo()
+    const encryptionArea = sectionByText(wrapper, '通信加密', '协商公钥', '版本密钥')
+
+    await firstTitleButton(wrapper, '重置密钥', encryptionArea).trigger('click')
+    await flushPromises()
+
+    expect(confirm).toHaveBeenCalledWith(expect.objectContaining({
+      title: '重置协商公钥',
+      message: '确定要重新生成当前加密模式的协商公钥吗？\n重置后旧公钥将立即失效，\n使用旧公钥的客户端将无法完成加密协商。',
+      confirmText: '重置',
+      cancelText: '取消'
+    }))
+    expect(mockedApiPost).toHaveBeenCalledWith('/apps/app-1/regenerate', { type: 'dynamic' })
+    expect(toast.success).toHaveBeenCalledWith('协商公钥已重置')
   })
 
   it('toggles market cloud and agent modules', async () => {
