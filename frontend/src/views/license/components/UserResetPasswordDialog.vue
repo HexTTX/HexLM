@@ -101,7 +101,7 @@ const passwordModel = computed({
                             </div>
                             <div class="mt-1.5 flex gap-2">
                                 <Input v-model="passwordModel" placeholder="6-64位字符" maxlength="64" :class="['h-9 w-full min-w-0 rounded-md font-mono flex-1', dialogInputClass]" />
-                                <Button variant="outline" size="sm" class="h-9 px-3" @click="emit('generate-password')">
+                                <Button variant="outline" size="sm" class="h-9 px-3" aria-label="生成随机密码" @click="emit('generate-password')">
                                     <RefreshCw class="w-3.5 h-3.5" />
                                 </Button>
                             </div>

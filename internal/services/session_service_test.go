@@ -397,6 +397,7 @@ func TestSessionServiceListAdminSessionsFiltersAndPaginates(t *testing.T) {
 	require.Len(t, result.Items, 1)
 	require.Equal(t, "session-admin-list-a", result.Items[0].SessionID)
 	require.Equal(t, "alpha_user", result.Items[0].Username)
+	require.Equal(t, "内网地址", result.Items[0].Location)
 
 	result, err = service.ListAdminSessions("owner-admin-list", AdminSessionFilters{Status: "online"}, 2, 1, now)
 	require.NoError(t, err)

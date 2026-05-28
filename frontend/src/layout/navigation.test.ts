@@ -40,7 +40,9 @@ describe('layout navigation state', () => {
   });
 
   it('keeps page header action buttons visually grouped', () => {
+    expect(pageHeaderControlsClass).toContain('flex-wrap');
     expect(pageHeaderControlsClass).toContain('gap-2');
+    expect(pageHeaderActionsClass).toContain('flex-wrap');
     expect(pageHeaderActionsClass).toContain('gap-2');
     expect(pageHeaderActionsClass).not.toContain('gap-4');
   });

@@ -176,7 +176,7 @@ onErrorCaptured((error, _instance, info) => {
             <div v-for="item in agentMenuItems" :key="item.path">
               <Tooltip :key="`tooltip-${item.path}`" :delay-duration="0" :disabled="!isCollapsed">
                 <TooltipTrigger as-child>
-                  <button @click="handleSidebarClick(item)" :class="cn('w-full flex items-center rounded-md transition-all duration-200 group h-9 justify-center', activeParentMenu?.path === item.path ? 'bg-primary text-primary-foreground shadow-sm' : 'text-muted-foreground hover:bg-secondary/80 hover:text-foreground')">
+                  <button @click="handleSidebarClick(item)" :aria-label="item.title" :class="cn('w-full flex items-center rounded-md transition-all duration-200 group h-9 justify-center', activeParentMenu?.path === item.path ? 'bg-primary text-primary-foreground shadow-sm' : 'text-muted-foreground hover:bg-secondary/80 hover:text-foreground')">
                     <component :is="item.icon" :class="cn('w-4 h-4 flex-shrink-0', !isCollapsed && 'mr-2')" />
                     <span v-if="!isCollapsed" class="text-sm font-medium whitespace-nowrap overflow-hidden">{{ item.title }}</span>
                   </button>
@@ -219,7 +219,7 @@ onErrorCaptured((error, _instance, info) => {
             <div class="flex items-center space-x-2">
                 <DropdownMenu>
                   <DropdownMenuTrigger as-child>
-                    <button class="flex items-center text-lg font-bold tracking-tight text-foreground hover:bg-muted/50 px-2 py-1 -ml-2 rounded-md transition-colors outline-none">
+                    <button class="flex items-center text-lg font-bold tracking-tight text-foreground hover:bg-muted/50 px-2 py-1 -ml-2 rounded-md transition-colors outline-none" :aria-label="`切换到${activeParentMenu?.title || '模块'}`">
                        <component :is="activeParentMenu?.icon" class="w-5 h-5 mr-2 text-primary" v-if="activeParentMenu?.icon" />
                        {{ activeParentMenu?.title }}
                        <ChevronDown class="w-4 h-4 ml-1 text-muted-foreground/50" />
@@ -242,9 +242,9 @@ onErrorCaptured((error, _instance, info) => {
         <div class="flex-1 overflow-hidden bg-background flex flex-col">
           <!-- 子页面导航栏 -->
           <div v-if="activeParentMenu?.children?.length && activeParentMenu.children.length > 1" class="px-4 pt-4 pb-0 flex-shrink-0">
-            <div class="flex items-center justify-between">
-              <Tabs :model-value="route.path" class="w-auto">
-                <TabsList class="h-10 w-auto inline-flex">
+            <div class="flex flex-wrap items-start justify-between gap-3">
+              <Tabs :model-value="route.path" class="min-w-0 max-w-full overflow-x-auto">
+                <TabsList class="h-10 w-max min-w-0 inline-flex">
                   <TabsTrigger
                     v-for="sub in activeParentMenu.children"
                     :key="sub.path"

@@ -67,17 +67,25 @@ const dismissWarning = () => {
 
 interface Session {
     id: string;
+    session_id?: string;
     user_id: string;
     username: string;
     device: string;
+    device_id?: string;
+    device_info?: string;
+    user_agent?: string;
     device_type: 'mobile' | 'desktop' | 'laptop';
     ip: string;
     location: string;
     status: 'online' | 'offline';
     version: string;
+    client_version?: string;
     login_at: string;
     last_active: string;
-    duration: number; // 分钟
+    created_at?: string;
+    updated_at?: string;
+    last_heartbeat_at?: string;
+    duration: number | null; // 分钟
 }
 
 type SessionStatusFilter = 'all' | 'online' | 'offline';
@@ -139,7 +147,7 @@ const loadSessions = async (refresh = false) => {
         if (statusFilter.value !== 'all') params.status = statusFilter.value;
         if (searchQuery.value.trim()) params.keyword = searchQuery.value;
         const res = await api.get('sessions', { params });
-        sessions.value = res.data.items || [];
+        sessions.value = (res.data.items || []).map((item: Partial<Session>) => normalizeSession(item));
         return true;
     } catch (error: unknown) {
         loadError.value = getErrorMessage(error, '加载会话失败，请稍后重试');
@@ -197,7 +205,71 @@ const deviceIcons = {
     laptop: Laptop
 };
 
-const formatDuration = (minutes: number): string => {
+const parseTimestamp = (value?: string | null): number | null => {
+    if (!value) return null;
+    const timestamp = new Date(value).getTime();
+    return Number.isFinite(timestamp) ? timestamp : null;
+};
+
+const inferDeviceType = (session: Partial<Session>): Session['device_type'] => {
+    if (session.device_type === 'mobile' || session.device_type === 'desktop' || session.device_type === 'laptop') {
+        return session.device_type;
+    }
+
+    const deviceText = `${session.device || ''} ${session.device_info || ''} ${session.user_agent || ''}`.toLowerCase();
+    if (/android|iphone|ipad|mobile/.test(deviceText)) return 'mobile';
+    if (/laptop|notebook/.test(deviceText)) return 'laptop';
+    return 'desktop';
+};
+
+const calculateDurationMinutes = (session: Partial<Session>, loginAt: string, lastActive: string): number | null => {
+    if (Number.isFinite(session.duration) && session.duration !== null && session.duration! >= 0) {
+        return Math.floor(session.duration!);
+    }
+
+    const loginTimestamp = parseTimestamp(loginAt);
+    if (loginTimestamp === null) return null;
+
+    const activeTimestamp = parseTimestamp(lastActive);
+    const endTimestamp: number | null = session.status === 'online' ? Date.now() : activeTimestamp;
+    const safeEndTimestamp = endTimestamp !== null && endTimestamp >= loginTimestamp
+        ? endTimestamp
+        : activeTimestamp;
+
+    if (safeEndTimestamp === null || safeEndTimestamp < loginTimestamp) return null;
+    return Math.floor((safeEndTimestamp - loginTimestamp) / 60000);
+};
+
+const normalizeSession = (session: Partial<Session>): Session => {
+    const loginAt = session.login_at || session.created_at || '';
+    const lastActive = session.last_active || session.last_heartbeat_at || session.updated_at || '';
+    const device = session.device || session.device_info || session.device_id || '未知设备';
+
+    return {
+        id: session.id || session.session_id || '',
+        session_id: session.session_id,
+        user_id: session.user_id || '',
+        username: session.username || '未知用户',
+        device,
+        device_id: session.device_id,
+        device_info: session.device_info,
+        user_agent: session.user_agent,
+        device_type: inferDeviceType(session),
+        ip: session.ip || '-',
+        location: session.location || '-',
+        status: session.status === 'offline' ? 'offline' : 'online',
+        version: session.version || session.client_version || '未上报',
+        client_version: session.client_version,
+        login_at: loginAt,
+        last_active: lastActive,
+        created_at: session.created_at,
+        last_heartbeat_at: session.last_heartbeat_at,
+        duration: calculateDurationMinutes(session, loginAt, lastActive)
+    };
+};
+
+const formatDuration = (minutes: number | null | undefined): string => {
+    if (typeof minutes !== 'number' || !Number.isFinite(minutes) || minutes < 0) return '未知';
     if (minutes < 60) return `${minutes}分钟`;
     const hours = Math.floor(minutes / 60);
     const mins = minutes % 60;
@@ -205,7 +277,9 @@ const formatDuration = (minutes: number): string => {
 };
 
 const getTimeSince = (dateStr: string): string => {
-    const diff = Date.now() - new Date(dateStr).getTime();
+    const activeAt = new Date(dateStr).getTime();
+    if (!Number.isFinite(activeAt)) return '未知';
+    const diff = Date.now() - activeAt;
     const minutes = Math.floor(diff / 60000);
     if (minutes < 1) return '刚刚';
     if (minutes < 60) return `${minutes}分钟前`;
@@ -381,7 +455,7 @@ const showHelp = () => {
                                             <Clock class="w-3.5 h-3.5 mr-1" /> 时长 {{ formatDuration(session.duration) }}
                                         </span>
                                         <span class="flex items-center text-green-600">
-                                            <Zap class="w-3.5 h-3.5 mr-1" /> {{ session.version }}
+                                            <Zap class="w-3.5 h-3.5 mr-1" /> 版本 {{ session.version }}
                                         </span>
                                     </div>
                                     <p class="mt-0.5 text-[10px] text-muted-foreground">

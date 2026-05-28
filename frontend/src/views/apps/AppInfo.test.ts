@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
 import AppInfo from './AppInfo.vue'
 import api from '@/lib/axios'
+import { useAppStore } from '@/stores/app'
 
 const routerMocks = vi.hoisted(() => ({
   route: { query: {} as Record<string, string> },
@@ -281,6 +283,7 @@ function sectionByText(wrapper: ReturnType<typeof mount>, ...texts: string[]) {
 
 describe('AppInfo', () => {
   beforeEach(() => {
+    setActivePinia(createPinia())
     vi.useFakeTimers()
     document.body.innerHTML = ''
     routerMocks.route.query = { id: 'app-1' }
@@ -298,13 +301,16 @@ describe('AppInfo', () => {
     vi.restoreAllMocks()
   })
 
-  it('redirects to dashboard overview when app id is missing', async () => {
+  it('uses the selected app when app id is missing', async () => {
     routerMocks.route.query = {}
+    const appStore = useAppStore()
+    appStore.setCurrentApp('app-1')
 
     await mountAppInfo()
 
-    expect(routerMocks.push).toHaveBeenCalledWith('/dashboard/overview')
-    expect(mockedApiGet).not.toHaveBeenCalledWith('/apps/app-1')
+    expect(routerMocks.replace).toHaveBeenCalledWith({ query: { id: 'app-1' } })
+    expect(routerMocks.push).not.toHaveBeenCalledWith('/dashboard/overview')
+    expect(mockedApiGet).toHaveBeenCalledWith('/apps/app-1')
   })
 
   it('loads app info secrets and versions', async () => {

@@ -1,2 +1,2 @@
-export const pageHeaderControlsClass = 'flex items-center gap-2';
-export const pageHeaderActionsClass = 'flex items-center gap-2';
+export const pageHeaderControlsClass = 'flex flex-wrap items-center justify-end gap-2 min-w-0';
+export const pageHeaderActionsClass = 'flex flex-wrap items-center justify-end gap-2 min-w-0';

@@ -39,15 +39,15 @@ const handleRowClick = () => {
             isManageMode && isSelected && 'bg-primary/5 border-l-4 border-l-primary'
         )"
     >
-        <div class="flex items-center justify-between">
-            <div class="flex items-center space-x-4">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="flex min-w-0 items-center space-x-4">
                 <div v-if="isManageMode" class="flex items-center justify-center w-6">
                     <component
                         :is="isSelected ? CheckSquare : Square"
                         :class="cn('w-5 h-5 transition-colors', isSelected ? 'text-primary' : 'text-muted-foreground')"
                     />
                 </div>
-                <div>
+                <div class="min-w-0">
                     <div class="flex items-center space-x-2">
                         <UserIdentity
                             :seed="user.id"
@@ -65,14 +65,14 @@ const handleRowClick = () => {
                         </Badge>
                     </div>
                     <div class="flex items-center space-x-4 mt-1 text-[11px] text-muted-foreground">
-                        <span class="flex items-center"><Mail class="w-3 h-3 mr-1" /> {{ user.email || '未设置' }}</span>
-                        <span class="flex items-center"><Monitor class="w-3 h-3 mr-1" /> {{ user.device_id || '未绑定' }}</span>
+                        <span class="flex min-w-0 items-center"><Mail class="w-3 h-3 mr-1 shrink-0" /> <span class="truncate">{{ user.email || '未设置' }}</span></span>
+                        <span class="flex min-w-0 items-center"><Monitor class="w-3 h-3 mr-1 shrink-0" /> <span class="truncate">{{ user.device_id || '未绑定' }}</span></span>
                     </div>
                 </div>
             </div>
-            <div class="flex items-center space-x-6">
+            <div class="ml-auto flex shrink-0 items-center gap-3 sm:gap-6">
                 <div class="text-right">
-                    <div class="flex items-center space-x-3 text-sm">
+                    <div class="flex flex-wrap items-center justify-end gap-x-3 gap-y-1 text-sm">
                         <span class="flex items-center text-blue-600">
                             <Clock class="w-3.5 h-3.5 mr-1" /> {{ formatTime(user.balance_time) }}
                         </span>

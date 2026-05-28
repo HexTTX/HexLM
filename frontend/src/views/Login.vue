@@ -165,10 +165,10 @@ const handleLogin = async () => {
         </div>
 
         <!-- 表单区域 -->
-        <div class="space-y-6">
+        <form class="space-y-6" aria-label="管理员登录" @submit.prevent="handleLogin">
           <!-- 用户名输入 -->
           <div class="relative group">
-            <label class="block text-sm font-medium text-slate-600 dark:text-white/70 mb-2 ml-1">用户名</label>
+            <label for="login-username" class="block text-sm font-medium text-slate-600 dark:text-white/70 mb-2 ml-1">用户名</label>
             <div 
               class="relative rounded-xl transition-all duration-300"
               :class="usernameFocused ? 'ring-2 ring-emerald-500/50 shadow-lg shadow-emerald-500/10' : ''"
@@ -177,6 +177,8 @@ const handleLogin = async () => {
                 <User class="w-5 h-5" />
               </div>
               <Input
+                id="login-username"
+                name="username"
                 v-model="username"
                 placeholder="请输入用户名"
                 autocomplete="username"
@@ -190,7 +192,7 @@ const handleLogin = async () => {
 
           <!-- 密码输入 -->
           <div class="relative group">
-            <label class="block text-sm font-medium text-slate-600 dark:text-white/70 mb-2 ml-1">密码</label>
+            <label for="login-password" class="block text-sm font-medium text-slate-600 dark:text-white/70 mb-2 ml-1">密码</label>
             <div 
               class="relative rounded-xl transition-all duration-300"
               :class="passwordFocused ? 'ring-2 ring-emerald-500/50 shadow-lg shadow-emerald-500/10' : ''"
@@ -199,6 +201,8 @@ const handleLogin = async () => {
                 <Lock class="w-5 h-5" />
               </div>
               <Input
+                id="login-password"
+                name="password"
                 v-model="password"
                 type="password"
                 placeholder="请输入密码"
@@ -213,7 +217,7 @@ const handleLogin = async () => {
 
           <!-- 图形验证码 -->
           <div v-if="captchaEnabled" class="relative group">
-            <label class="block text-sm font-medium text-slate-600 dark:text-white/70 mb-2 ml-1">图形验证码</label>
+            <label for="login-captcha" class="block text-sm font-medium text-slate-600 dark:text-white/70 mb-2 ml-1">图形验证码</label>
             <div class="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_160px] sm:items-stretch">
               <div
                 class="relative rounded-xl transition-all duration-300"
@@ -223,6 +227,8 @@ const handleLogin = async () => {
                   <Shield class="w-5 h-5" />
                 </div>
                 <Input
+                  id="login-captcha"
+                  name="captcha"
                   v-model="captcha"
                   placeholder="请输入验证码"
                   autocomplete="off"
@@ -234,6 +240,7 @@ const handleLogin = async () => {
               </div>
               <button
                 type="button"
+                aria-label="刷新图形验证码"
                 class="flex h-[52px] w-full items-center justify-center overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-white/10 dark:bg-slate-950/40 hover:bg-slate-50 dark:hover:bg-white/10 transition-colors sm:w-[160px]"
                 @click="refreshCaptcha"
               >
@@ -257,14 +264,15 @@ const handleLogin = async () => {
 
           <!-- 登录按钮 -->
           <Button
-            @click="handleLogin"
+            type="submit"
+            @click.prevent="handleLogin"
             :disabled="loading"
             class="w-full h-12 text-base font-semibold bg-emerald-500 hover:bg-emerald-600 transition-all duration-300 shadow-lg shadow-emerald-500/30 hover:shadow-xl hover:shadow-emerald-500/40 transform hover:-translate-y-0.5 active:translate-y-0"
           >
             <Loader2 v-if="loading" class="mr-2 h-5 w-5 animate-spin" />
             <span v-else>登 录</span>
           </Button>
-        </div>
+        </form>
 
         <!-- 底部装饰 -->
         <div class="mt-8 pt-6 border-t border-slate-200 dark:border-white/10 text-center">

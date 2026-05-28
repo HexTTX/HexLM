@@ -248,6 +248,43 @@ describe('SessionMonitor', () => {
     expect(wrapper.text()).toContain('时长 35分钟')
   })
 
+  it('computes duration from backend session timestamps when duration is missing', async () => {
+    vi.setSystemTime(new Date('2026-01-01T02:30:00Z'))
+    setupCurrentApp('app-1')
+    mockSessionResponses([
+      {
+        ...sessions[0]!,
+        created_at: '2026-01-01T00:00:00Z',
+        last_heartbeat_at: '2026-01-01T02:25:00Z',
+        duration: undefined as unknown as number,
+        login_at: '',
+        last_active: '',
+        device_info: 'Windows PC'
+      } as SessionFixture
+    ])
+
+    const wrapper = await mountSessionMonitor()
+
+    expect(wrapper.text()).toContain('时长 2小时30分钟')
+    expect(wrapper.text()).toContain('活跃于 5分钟前')
+    expect(wrapper.text()).not.toContain('NaN')
+  })
+
+  it('labels missing client version instead of rendering a bare dash', async () => {
+    setupCurrentApp('app-1')
+    mockSessionResponses([
+      {
+        ...sessions[0]!,
+        version: ''
+      }
+    ])
+
+    const wrapper = await mountSessionMonitor()
+
+    expect(wrapper.text()).toContain('版本 未上报')
+    expect(wrapper.text()).not.toContain(' - ')
+  })
+
   it('shows bind device warning and navigates to app config', async () => {
     setupCurrentApp('app-1')
     mockSessionResponses(sessions, false)

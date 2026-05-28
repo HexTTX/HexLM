@@ -3,6 +3,8 @@ package services
 import (
 	"errors"
 	"fmt"
+	"net"
+	"strings"
 	"time"
 
 	"hexlm/database/core"
@@ -99,6 +101,7 @@ type AdminSessionFilters struct {
 type AdminSessionWithUser struct {
 	models.Session
 	Username string `json:"username"`
+	Location string `json:"location"`
 }
 
 // AdminSessionListResult 管理后台会话列表查询结果。
@@ -367,6 +370,7 @@ func (s *SessionService) listAdminSessionsByUser(appIDs []string, filters AdminS
 		return nil, err
 	}
 	normalizeAdminSessionStatuses(items, now)
+	enrichAdminSessionLocations(items)
 
 	return &AdminSessionListResult{Total: total, Items: items}, nil
 }
@@ -1058,6 +1062,41 @@ func normalizeAdminSessionStatuses(items []AdminSessionWithUser, now time.Time) 
 			items[i].Status = models.SessionStatusOffline
 		}
 	}
+}
+
+func enrichAdminSessionLocations(items []AdminSessionWithUser) {
+	for i := range items {
+		items[i].Location = resolveSessionLocation(items[i].IP)
+	}
+}
+
+func resolveSessionLocation(ip string) string {
+	parsedIP := net.ParseIP(strings.TrimSpace(ip))
+	if parsedIP == nil {
+		return "未知"
+	}
+	if parsedIP.IsLoopback() || parsedIP.IsPrivate() || parsedIP.IsLinkLocalUnicast() {
+		return "内网地址"
+	}
+
+	return formatIPRegionLocation(GetIPRegionService().Resolve(parsedIP.String()))
+}
+
+func formatIPRegionLocation(region IPRegionResult) string {
+	parts := make([]string, 0, 3)
+	if region.Country != "" && region.Country != "中国" {
+		parts = append(parts, region.Country)
+	}
+	if region.Province != "" {
+		parts = append(parts, region.Province)
+	}
+	if region.City != "" && region.City != region.Province {
+		parts = append(parts, region.City)
+	}
+	if len(parts) == 0 {
+		return "未知"
+	}
+	return strings.Join(parts, " ")
 }
 
 func (s *SessionService) resetDailyUnbindCount(user *models.LicenseUser, now time.Time) {

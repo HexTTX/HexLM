@@ -27,9 +27,11 @@ import { useToast } from '@/composables/useToast';
 import { useConfirm } from '@/composables/useConfirm';
 import { useLongPressSort } from '@/composables/useLongPressSort';
 import { getErrorMessage } from '@/utils/errors';
+import { useAppStore } from '@/stores/app';
 
 const route = useRoute();
 const router = useRouter();
+const appStore = useAppStore();
 const { copy } = useClipboard();
 const toast = useToast();
 const { confirm } = useConfirm();
@@ -873,10 +875,26 @@ const currentSymmetricKey = computed(() => {
     return '';
 });
 
+const resolveAppId = async (): Promise<string | null> => {
+    const routeId = typeof route.query.id === 'string' ? route.query.id : '';
+    if (routeId) return routeId;
+
+    if (!appStore.currentAppId) {
+        await appStore.fetchApps();
+    }
+
+    if (appStore.currentAppId) {
+        router.replace({ query: { ...route.query, id: appStore.currentAppId } });
+        return appStore.currentAppId;
+    }
+
+    toast.error('请先创建应用');
+    return null;
+};
+
 const fetchAppInfo = async () => {
-    const id = route.query.id;
+    const id = await resolveAppId();
     if (!id) {
-        router.push('/dashboard/overview');
         return;
     }
     loading.value = true;
