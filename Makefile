@@ -1,27 +1,28 @@
 .PHONY: build build-dev build-release build-linux build-windows build-darwin build-all clean frontend test test-backend test-frontend test-coverage test-all run
 
-VERSION ?= 1.0.0
-BUILD_TIME := $(shell date +%Y%m%d-%H%M%S)
-GIT_COMMIT := $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)
+VERSION ?= $(shell powershell -NoProfile -Command "$$m = Select-String -Path 'api/system_about.go' -Pattern 'Version\s+=' | Select-Object -First 1; if ($$m) { ($$m.Line -split '\"')[1] }")
+BUILD_DATE := $(shell powershell -NoProfile -Command "Get-Date -Format yyyy-MM-dd")
+BUILD_NUMBER := $(shell powershell -NoProfile -Command "Get-Date -Format yyyyMMdd").dev
+GIT_COMMIT := $(shell powershell -NoProfile -Command "try { git rev-parse --short HEAD 2>$$null } catch { 'unknown' }")
 DIST_DIR := dist
 
 frontend:
 	cd frontend && npm run build
 
 build-dev: frontend
-	go build -ldflags "-X main.Version=$(VERSION)-dev -X main.BuildMode=dev -X main.BuildTime=$(BUILD_TIME) -X main.GitCommit=$(GIT_COMMIT)" -o $(DIST_DIR)/hexlm-dev .
+	go build -ldflags "-X hexlm/api.Version=$(VERSION)-dev -X hexlm/api.BuildDate=$(BUILD_DATE) -X hexlm/api.BuildNumber=$(BUILD_NUMBER).$(GIT_COMMIT)" -o $(DIST_DIR)/hexlm-dev .
 
 build-release: frontend
-	go build -trimpath -ldflags "-s -w -X main.Version=$(VERSION) -X main.BuildMode=release -X main.BuildTime=$(BUILD_TIME) -X main.GitCommit=$(GIT_COMMIT)" -o $(DIST_DIR)/hexlm .
+	go build -trimpath -ldflags "-s -w -X hexlm/api.Version=$(VERSION) -X hexlm/api.BuildDate=$(BUILD_DATE) -X hexlm/api.BuildNumber=$(BUILD_NUMBER).$(GIT_COMMIT)" -o $(DIST_DIR)/hexlm .
 
 build-linux: frontend
-	GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-s -w -X main.Version=$(VERSION)" -o $(DIST_DIR)/hexlm-$(VERSION)-linux-amd64 .
+	GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-s -w -X hexlm/api.Version=$(VERSION)" -o $(DIST_DIR)/hexlm-$(VERSION)-linux-amd64 .
 
 build-windows: frontend
-	GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-s -w -X main.Version=$(VERSION)" -o $(DIST_DIR)/hexlm-$(VERSION)-windows-amd64.exe .
+	GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-s -w -X hexlm/api.Version=$(VERSION)" -o $(DIST_DIR)/hexlm-$(VERSION)-windows-amd64.exe .
 
 build-darwin: frontend
-	GOOS=darwin GOARCH=amd64 go build -trimpath -ldflags "-s -w -X main.Version=$(VERSION)" -o $(DIST_DIR)/hexlm-$(VERSION)-darwin-amd64 .
+	GOOS=darwin GOARCH=amd64 go build -trimpath -ldflags "-s -w -X hexlm/api.Version=$(VERSION)" -o $(DIST_DIR)/hexlm-$(VERSION)-darwin-amd64 .
 
 build-all: build-linux build-windows build-darwin
 

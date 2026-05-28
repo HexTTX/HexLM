@@ -115,7 +115,7 @@ func verifyAppOwnershipByAppID(c *gin.Context, appID string) bool {
 }
 
 // respondError 统一错误响应
-// 使用 pkg/response 中的函数，提供更一致的错误响应格式
+// 使用 internal/kit/response 中的函数，提供更一致的错误响应格式
 func respondError(c *gin.Context, code int, message string) {
 	c.JSON(code, kit.Response{
 		Code:    code,
