@@ -441,7 +441,7 @@ const showHelp = () => {
                         订单信息
                     </span>
                 </div>
-                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
+                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-8">
                     <div class="grid grid-cols-3 gap-3">
                         <div class="rounded-lg border border-border/50 bg-background/70 p-3 text-center">
                             <p class="font-bold">{{ viewingOrder.product_name }}</p>

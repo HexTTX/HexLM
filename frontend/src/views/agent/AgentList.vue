@@ -558,7 +558,7 @@ const showHelp = () => {
                 <DialogDescription class="sr-only">查看代理商详细信息和经营数据</DialogDescription>
             </DialogHeader>
             <div class="space-y-4">
-                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
+                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-11">
                     <div class="grid grid-cols-2 gap-4">
                         <div class="flex items-center space-x-2 text-sm">
                             <Phone class="w-4 h-4 text-muted-foreground" />
@@ -573,7 +573,7 @@ const showHelp = () => {
                         联系信息
                     </span>
                 </div>
-                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
+                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-11">
                     <div class="grid grid-cols-4 gap-3">
                         <div class="rounded-lg border border-border/50 bg-background/70 p-3 text-center">
                             <p class="text-xl font-bold">{{ viewingAgent.discount_rate }}%</p>
@@ -602,25 +602,31 @@ const showHelp = () => {
                         经营指标
                     </span>
                 </div>
-                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 space-y-2">
-                    <div class="flex flex-wrap gap-2">
-                        <Badge v-if="!viewingAgent.authorized_apps?.length" variant="outline" class="text-xs text-muted-foreground">
-                            暂无授权应用
-                        </Badge>
-                        <Badge v-for="appId in viewingAgent.authorized_apps" :key="appId" variant="secondary" class="text-xs">
-                            {{ getAppName(appId) }}
-                        </Badge>
+                <div class="rounded-lg border border-border/60 bg-muted/10 px-3 py-3">
+                    <div class="flex items-start justify-between gap-3">
+                        <div class="flex min-w-0 flex-1 flex-wrap gap-2">
+                            <Badge v-if="!viewingAgent.authorized_apps?.length" variant="outline" class="text-xs text-muted-foreground">
+                                暂无授权应用
+                            </Badge>
+                            <Badge v-for="appId in viewingAgent.authorized_apps" :key="appId" variant="secondary" class="text-xs">
+                                {{ getAppName(appId) }}
+                            </Badge>
+                        </div>
+                        <span class="shrink-0 inline-flex items-center rounded-md bg-amber-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-amber-600 dark:text-amber-400">
+                            授权应用
+                        </span>
                     </div>
-                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-amber-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-amber-600 dark:text-amber-400">
-                        授权应用
-                    </span>
                 </div>
-                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 flex items-center justify-between text-xs text-muted-foreground">
-                    <span class="flex items-center"><Calendar class="w-3 h-3 mr-1" /> 入驻: {{ formatDateTime(viewingAgent.created_at) }}</span>
-                    <span>最后活跃: {{ viewingAgent.last_active_at ? formatDateTime(viewingAgent.last_active_at) : '-' }}</span>
-                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary">
-                        时间信息
-                    </span>
+                <div class="rounded-lg border border-border/60 bg-muted/10 px-3 py-3 text-xs text-muted-foreground">
+                    <div class="flex items-start justify-between gap-3">
+                        <div class="min-w-0 flex-1 space-y-1">
+                            <span class="flex items-center"><Calendar class="w-3 h-3 mr-1" /> 入驻: {{ formatDateTime(viewingAgent.created_at) }}</span>
+                            <span class="block">最后活跃: {{ viewingAgent.last_active_at ? formatDateTime(viewingAgent.last_active_at) : '-' }}</span>
+                        </div>
+                        <span class="shrink-0 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary">
+                            时间信息
+                        </span>
+                    </div>
                 </div>
             </div>
             <DialogFooter>
