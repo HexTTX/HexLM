@@ -44,7 +44,7 @@ vi.mock('@/composables/useModuleGate', () => ({
 
 vi.mock('@/components/ui/dialog', () => ({
   Dialog: { props: ['open'], template: '<div v-if="open"><slot /></div>' },
-  DialogContent: { template: '<div><slot /></div>' },
+  DialogContent: { template: '<div role="dialog"><slot /></div>' },
   DialogDescription: { template: '<div><slot /></div>' },
   DialogHeader: { template: '<div><slot /></div>' },
   DialogTitle: { template: '<div><slot /></div>' },
@@ -369,6 +369,20 @@ describe('CloudFunctions', () => {
       code: 'function main() { return "ok" }'
     })
     expect(toast.success).toHaveBeenCalledWith('代码已保存')
+  })
+
+  it('keeps code editor actions inside the dialog', async () => {
+    setupCurrentApp()
+    const wrapper = await mountCloudFunctions()
+
+    await menuButton(cardByText(wrapper, 'syncUser', 'Sync user data'), '编辑代码').trigger('click')
+    await flushPromises()
+
+    const dialog = document.body.querySelector('[role="dialog"]')
+    expect(dialog).toBeTruthy()
+    expect(dialog?.textContent).toContain('编辑代码 - syncUser')
+    expect(Array.from(document.body.querySelectorAll('button')).some(item => item.textContent?.trim() === '保存代码')).toBe(true)
+    expect(Array.from(document.body.querySelectorAll('button')).some(item => item.textContent?.trim() === '取消')).toBe(true)
   })
 
   it('validates function code size before saving', async () => {

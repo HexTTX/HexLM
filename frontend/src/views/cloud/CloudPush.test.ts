@@ -539,6 +539,11 @@ describe('CloudPush', () => {
     expect(wrapper.text()).toContain('{"url":"https://example.test"}')
     expect(wrapper.text()).toContain('成功送达')
     expect(wrapper.text()).toContain('用户打开')
+
+    const detailText = wrapper.text()
+    expect(detailText.indexOf('基本信息')).toBeLessThan(detailText.indexOf('投递统计'))
+    expect(detailText.indexOf('推送内容')).toBeLessThan(detailText.indexOf('投递统计'))
+    expect(detailText.indexOf('附加数据')).toBeLessThan(detailText.indexOf('时间信息'))
   })
 
   it('cancels scheduled push', async () => {

@@ -634,7 +634,7 @@ onMounted(() => {
 
     <!-- 代码编辑弹窗 -->
     <Dialog :open="codeDialogOpen" @update:open="v => codeDialogOpen = v">
-        <DialogContent class="max-w-3xl max-h-[80vh]">
+        <DialogContent class="max-w-3xl max-h-[80vh] overflow-hidden flex flex-col">
             <DialogHeader>
                 <DialogTitle class="flex items-center">
                     <Terminal class="w-5 h-5 mr-2 text-primary" />
@@ -642,13 +642,13 @@ onMounted(() => {
                 </DialogTitle>
                 <DialogDescription class="sr-only">编辑云函数代码</DialogDescription>
             </DialogHeader>
-            <div class="space-y-4">
-                <Textarea v-model="editingFunction.code" rows="20" class="font-mono text-sm bg-zinc-950 text-zinc-100 border-zinc-800" />
+            <div class="min-h-0 flex-1 space-y-4 overflow-y-auto pr-1">
+                <Textarea v-model="editingFunction.code" rows="16" class="max-h-[48vh] min-h-[320px] font-mono text-sm bg-zinc-950 text-zinc-100 border-zinc-800" />
                 <div class="text-xs text-muted-foreground">
                     代码 {{ textByteLength(editingFunction.code || '') }} / {{ CLOUD_FUNCTION_MAX_CODE_BYTES }} bytes，超时上限 {{ CLOUD_FUNCTION_MAX_TIMEOUT_SECONDS }} 秒
                 </div>
             </div>
-            <DialogFooter>
+            <DialogFooter class="flex-shrink-0 pt-4">
                 <Button variant="outline" @click="codeDialogOpen = false">取消</Button>
                 <Button @click="saveCode">保存代码</Button>
             </DialogFooter>

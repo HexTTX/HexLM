@@ -699,7 +699,7 @@ onMounted(() => {
 
     <!-- 详情弹窗 -->
     <Dialog :open="detailDialogOpen" @update:open="v => detailDialogOpen = v">
-        <DialogContent class="max-w-[620px]" v-if="viewingMessage">
+        <DialogContent class="max-w-[860px]" v-if="viewingMessage">
             <DialogHeader>
                 <DialogTitle class="flex items-center">
                     <Mail class="w-5 h-5 mr-2 text-primary" />
@@ -707,66 +707,70 @@ onMounted(() => {
                 </DialogTitle>
                 <DialogDescription class="sr-only">查看推送消息详细信息和统计数据</DialogDescription>
             </DialogHeader>
-            <div class="space-y-4">
-                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
-                    <h3 class="font-bold text-lg">{{ viewingMessage.title }}</h3>
-                    <div class="flex items-center space-x-2 mt-2">
-                        <Badge :class="cn('text-[10px]', getMessageTypeMeta(viewingMessage.type).bg, getMessageTypeMeta(viewingMessage.type).color)">
-                            {{ getMessageTypeMeta(viewingMessage.type).label }}
-                        </Badge>
-                        <Badge :class="cn('text-[10px]', getTargetMeta(viewingMessage.target).bg, getTargetMeta(viewingMessage.target).color)">
-                            {{ getTargetMeta(viewingMessage.target).label }}
-                        </Badge>
-                        <Badge :class="cn('text-[10px]', getStatusMeta(viewingMessage.status).bg, getStatusMeta(viewingMessage.status).color)">
-                            {{ getStatusMeta(viewingMessage.status).label }}
-                        </Badge>
+            <div class="grid gap-4 lg:grid-cols-[minmax(0,1.2fr)_minmax(280px,0.8fr)]">
+                <div class="space-y-4">
+                    <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
+                        <h3 class="font-bold text-lg">{{ viewingMessage.title }}</h3>
+                        <div class="flex items-center space-x-2 mt-2">
+                            <Badge :class="cn('text-[10px]', getMessageTypeMeta(viewingMessage.type).bg, getMessageTypeMeta(viewingMessage.type).color)">
+                                {{ getMessageTypeMeta(viewingMessage.type).label }}
+                            </Badge>
+                            <Badge :class="cn('text-[10px]', getTargetMeta(viewingMessage.target).bg, getTargetMeta(viewingMessage.target).color)">
+                                {{ getTargetMeta(viewingMessage.target).label }}
+                            </Badge>
+                            <Badge :class="cn('text-[10px]', getStatusMeta(viewingMessage.status).bg, getStatusMeta(viewingMessage.status).color)">
+                                {{ getStatusMeta(viewingMessage.status).label }}
+                            </Badge>
+                        </div>
+                        <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary">
+                            基本信息
+                        </span>
                     </div>
-                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary">
-                        基本信息
-                    </span>
-                </div>
-                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-4 pb-4 pt-7">
-                    <p class="text-sm">{{ viewingMessage.content }}</p>
-                    <span class="pointer-events-none absolute right-4 top-2 inline-flex items-center rounded-md bg-cyan-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-cyan-600 dark:text-cyan-400">
-                        推送内容
-                    </span>
-                </div>
-                <div v-if="viewingMessage.data" class="relative rounded-lg border border-border/60 bg-muted/10 px-4 pb-4 pt-7">
-                    <pre class="text-xs whitespace-pre-wrap break-all">{{ viewingMessage.data }}</pre>
-                    <span class="pointer-events-none absolute right-4 top-2 inline-flex items-center rounded-md bg-blue-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-blue-600 dark:text-blue-400">
-                        附加数据
-                    </span>
-                </div>
-                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6" v-if="viewingMessage.status === 'sent'">
-                    <div class="grid grid-cols-2 gap-4 text-sm">
-                        <div class="rounded-lg border border-border/50 bg-background/70 p-3 text-center">
-                            <p class="text-2xl font-bold">{{ viewingMessage.stats.total.toLocaleString() }}</p>
-                            <p class="text-xs text-muted-foreground">目标数</p>
-                        </div>
-                        <div class="rounded-lg border border-green-500/20 bg-green-500/10 p-3 text-center">
-                            <p class="text-2xl font-bold text-green-600">{{ viewingMessage.stats.delivered.toLocaleString() }}</p>
-                            <p class="text-xs text-muted-foreground">成功送达</p>
-                        </div>
-                        <div class="rounded-lg border border-blue-500/20 bg-blue-500/10 p-3 text-center">
-                            <p class="text-2xl font-bold text-blue-600">{{ viewingMessage.stats.opened.toLocaleString() }}</p>
-                            <p class="text-xs text-muted-foreground">用户打开</p>
-                        </div>
-                        <div class="rounded-lg border border-red-500/20 bg-red-500/10 p-3 text-center">
-                            <p class="text-2xl font-bold text-red-500">{{ viewingMessage.stats.failed }}</p>
-                            <p class="text-xs text-muted-foreground">发送失败</p>
-                        </div>
+                    <div class="relative rounded-lg border border-border/60 bg-muted/10 px-4 pb-4 pt-7">
+                        <p class="text-sm">{{ viewingMessage.content }}</p>
+                        <span class="pointer-events-none absolute right-4 top-2 inline-flex items-center rounded-md bg-cyan-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-cyan-600 dark:text-cyan-400">
+                            推送内容
+                        </span>
                     </div>
-                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-amber-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-amber-600 dark:text-amber-400">
-                        投递统计
-                    </span>
+                    <div v-if="viewingMessage.data" class="relative rounded-lg border border-border/60 bg-muted/10 px-4 pb-4 pt-7">
+                        <pre class="text-xs whitespace-pre-wrap break-all">{{ viewingMessage.data }}</pre>
+                        <span class="pointer-events-none absolute right-4 top-2 inline-flex items-center rounded-md bg-blue-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-blue-600 dark:text-blue-400">
+                            附加数据
+                        </span>
+                    </div>
                 </div>
-                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 text-xs text-muted-foreground space-y-1">
-                    <p>创建时间: {{ formatDateTime(viewingMessage.created_at) }}</p>
-                    <p v-if="viewingMessage.scheduled_at">计划时间: {{ formatDateTime(viewingMessage.scheduled_at) }}</p>
-                    <p v-if="viewingMessage.sent_at">发送时间: {{ formatDateTime(viewingMessage.sent_at) }}</p>
-                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-slate-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-slate-600 dark:text-slate-400">
-                        时间信息
-                    </span>
+                <div class="space-y-4">
+                    <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-8" v-if="viewingMessage.status === 'sent'">
+                        <div class="grid grid-cols-2 gap-1.5 text-sm">
+                            <div class="rounded-sm border border-border/50 bg-background/70 px-2 py-1.5 text-center">
+                                <p class="text-base font-bold leading-tight">{{ viewingMessage.stats.total.toLocaleString() }}</p>
+                                <p class="mt-0.5 text-[10px] text-muted-foreground">目标数</p>
+                            </div>
+                            <div class="rounded-sm border border-green-500/20 bg-green-500/10 px-2 py-1.5 text-center">
+                                <p class="text-base font-bold leading-tight text-green-600">{{ viewingMessage.stats.delivered.toLocaleString() }}</p>
+                                <p class="mt-0.5 text-[10px] text-muted-foreground">成功送达</p>
+                            </div>
+                            <div class="rounded-sm border border-blue-500/20 bg-blue-500/10 px-2 py-1.5 text-center">
+                                <p class="text-base font-bold leading-tight text-blue-600">{{ viewingMessage.stats.opened.toLocaleString() }}</p>
+                                <p class="mt-0.5 text-[10px] text-muted-foreground">用户打开</p>
+                            </div>
+                            <div class="rounded-sm border border-red-500/20 bg-red-500/10 px-2 py-1.5 text-center">
+                                <p class="text-base font-bold leading-tight text-red-500">{{ viewingMessage.stats.failed }}</p>
+                                <p class="mt-0.5 text-[10px] text-muted-foreground">发送失败</p>
+                            </div>
+                        </div>
+                        <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-amber-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-amber-600 dark:text-amber-400">
+                            投递统计
+                        </span>
+                    </div>
+                    <div class="relative rounded-lg border border-border/60 bg-muted/10 px-4 pb-4 pt-4 text-xs text-muted-foreground space-y-1">
+                        <p>创建时间: {{ formatDateTime(viewingMessage.created_at) }}</p>
+                        <p v-if="viewingMessage.scheduled_at">计划时间: {{ formatDateTime(viewingMessage.scheduled_at) }}</p>
+                        <p v-if="viewingMessage.sent_at">发送时间: {{ formatDateTime(viewingMessage.sent_at) }}</p>
+                        <span class="pointer-events-none absolute right-4 top-2 inline-flex items-center rounded-md bg-slate-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-slate-600 dark:text-slate-400">
+                            时间信息
+                        </span>
+                    </div>
                 </div>
             </div>
             <DialogFooter>
