@@ -66,6 +66,27 @@ const pageOneLogs = [
   }
 ]
 
+const duplicateLatestLogs = [
+  {
+    id: 1,
+    version: '3.4.5',
+    date: '2026-05-28',
+    tag: 'latest',
+    changes: [
+      { type: 'feature', desc: '发布 3.4.5' }
+    ]
+  },
+  {
+    id: 2,
+    version: '3.4.4',
+    date: '2026-05-27',
+    tag: 'latest',
+    changes: [
+      { type: 'fix', desc: '发布 3.4.4' }
+    ]
+  }
+]
+
 const olderLogs = Array.from({ length: 10 }, (_, index) => ({
   id: 10 + index,
   version: `3.1.${index}`,
@@ -183,6 +204,26 @@ describe('SystemChangelog', () => {
     await buttonByText('v3.2.0').click()
     await flushPromises()
     expect(wrapper.text()).toContain('强化认证链路')
+  })
+
+  it('shows only the first latest changelog as latest', async () => {
+    mockedApiGet.mockImplementation((url: string) => {
+      if (url === 'system/changelog') {
+        return Promise.resolve({ data: { items: structuredClone(duplicateLatestLogs) } })
+      }
+      if (url === 'system/debug-mode') {
+        return Promise.resolve({ data: { debug: false } })
+      }
+      return Promise.resolve({ data: {} })
+    })
+
+    const wrapper = await mountSystemChangelog()
+
+    const text = wrapper.text()
+    expect(text).toContain('v3.4.5')
+    expect(text).toContain('v3.4.4')
+    expect(text.match(/最新/g)).toHaveLength(1)
+    expect(text).toContain('稳定')
   })
 
   it('refreshes and loads older versions', async () => {

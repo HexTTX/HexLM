@@ -98,6 +98,8 @@ func writeChangelogFileItems(items []changelogFileItem) error {
 		return err
 	}
 
+	normalizeChangelogLatestTag(items)
+
 	data, err := json.MarshalIndent(items, "", "  ")
 	if err != nil {
 		return err
@@ -105,6 +107,14 @@ func writeChangelogFileItems(items []changelogFileItem) error {
 
 	data = append(data, '\n')
 	return os.WriteFile(GetChangelogFilePath(), data, 0644)
+}
+
+func normalizeChangelogLatestTag(items []changelogFileItem) {
+	for i := range items {
+		if items[i].Tag == "latest" && i != 0 {
+			items[i].Tag = "stable"
+		}
+	}
 }
 
 func paginateChangelogItems(items []changelogFileItem, page, pageSize int) []changelogFileItem {
@@ -135,6 +145,8 @@ func GetSystemChangelog(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "获取更新日志失败"})
 		return
 	}
+
+	normalizeChangelogLatestTag(items)
 
 	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
 	pageSize, _ := strconv.Atoi(c.DefaultQuery("page_size", "10"))

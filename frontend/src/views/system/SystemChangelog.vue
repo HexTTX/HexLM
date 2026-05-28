@@ -125,6 +125,11 @@ const tagConfig: Record<string, { label: string; color: string; bg: string }> = 
     beta: { label: '测试', color: 'text-amber-500', bg: 'bg-amber-500/10' }
 };
 
+const getDisplayTag = (log: VersionLog, index: number) => {
+    if (log.tag === 'latest' && index > 0) return 'stable';
+    return log.tag;
+};
+
 const toggleVersion = (version: string) => {
     const idx = expandedVersions.value.indexOf(version);
     if (idx >= 0) expandedVersions.value.splice(idx, 1);
@@ -384,7 +389,7 @@ const handleDelete = async (log: VersionLog) => {
 
         <!-- 版本列表 -->
         <div v-if="changelog.length > 0" class="space-y-3 py-1">
-            <Card v-for="log in changelog" :key="log.version" class="shadow-none border-muted hover:border-primary/30 hover:shadow-lg hover:shadow-primary/10 hover:scale-[1.01] transition-all duration-200 cursor-pointer">
+            <Card v-for="(log, index) in changelog" :key="log.version" class="shadow-none border-muted hover:border-primary/30 hover:shadow-lg hover:shadow-primary/10 hover:scale-[1.01] transition-all duration-200 cursor-pointer">
                 <CardContent class="p-0">
                     <button @click="toggleVersion(log.version)"
                         class="w-full p-4 flex items-center justify-between hover:bg-background/70 transition-colors">
@@ -393,8 +398,8 @@ const handleDelete = async (log: VersionLog) => {
                                 <GitCommit class="w-5 h-5 text-primary" />
                                 <span class="text-lg font-bold">v{{ log.version }}</span>
                             </div>
-                            <Badge v-if="log.tag" :class="cn('text-[10px]', tagConfig[log.tag]?.bg || '', tagConfig[log.tag]?.color || '')">
-                                {{ tagConfig[log.tag]?.label || log.tag }}
+                            <Badge v-if="getDisplayTag(log, index)" :class="cn('text-[10px]', tagConfig[getDisplayTag(log, index) || '']?.bg || '', tagConfig[getDisplayTag(log, index) || '']?.color || '')">
+                                {{ tagConfig[getDisplayTag(log, index) || '']?.label || getDisplayTag(log, index) }}
                             </Badge>
                         </div>
                         <div class="flex items-center space-x-4">
