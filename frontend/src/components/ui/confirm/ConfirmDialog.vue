@@ -25,19 +25,18 @@ const colors = {
                     </div>
                     {{ options.title }}
                 </DialogTitle>
-                <DialogDescription class="pt-2 text-sm text-muted-foreground">
+                <DialogDescription class="whitespace-pre-line pt-2 text-sm text-muted-foreground">
                     {{ options.message }}
                 </DialogDescription>
             </DialogHeader>
-            <DialogFooter class="gap-2 sm:gap-0">
-                <Button variant="outline" size="sm" @click="handleCancel" class="h-9">
+            <DialogFooter class="flex justify-end gap-2 pt-1">
+                <Button variant="outline" size="sm" @click="handleCancel">
                     {{ options.cancelText }}
                 </Button>
                 <Button
                     :variant="options.type === 'danger' ? 'destructive' : 'default'"
                     size="sm"
-                    @click="handleConfirm"
-                    class="h-9">
+                    @click="handleConfirm">
                     {{ options.confirmText }}
                 </Button>
             </DialogFooter>

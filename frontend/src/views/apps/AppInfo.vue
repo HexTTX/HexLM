@@ -715,9 +715,9 @@ const resetVersionKey = async () => {
 
     const confirmed = await confirm({
         title: '重置版本密钥',
-        message: `确定要重置版本 ${version.version} 的密钥吗？重置后旧密钥将立即失效，使用该版本的客户端将无法正常连接。`,
+        message: `确定要重置版本 ${version.version} 的密钥吗？\n重置后旧密钥将立即失效，\n使用该版本的客户端将无法正常连接。`,
         type: 'warning',
-        confirmText: '确认重置',
+        confirmText: '重置',
         cancelText: '取消'
     });
     if (!confirmed) return;
@@ -1505,6 +1505,7 @@ onUnmounted(() => {
         :input-class="dialogInputClass"
         @update:open="v => !v && (editingVersionKey = null)"
         @update:model-value="versionKeyInput = $event"
+        @copy="copyToClipboard($event, '版本密钥')"
         @save="saveVersionKey"
     />
 </template>

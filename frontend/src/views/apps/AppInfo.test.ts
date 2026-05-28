@@ -456,10 +456,13 @@ describe('AppInfo', () => {
     const versionsArea = versionSection(wrapper)
 
     await firstTitleButton(wrapper, '编辑密钥', versionsArea).trigger('click')
+    await firstTitleButton(wrapper, '复制版本密钥').trigger('click')
     await inputByPlaceholder(wrapper, '输入版本密钥').setValue('manual-version-key')
     await exactButtonByText(wrapper, '保存').trigger('click')
     await flushPromises()
 
+    expect(copy).toHaveBeenCalledWith('version-key-1')
+    expect(toast.success).toHaveBeenCalledWith('已复制版本密钥')
     expect(mockedApiPut).toHaveBeenCalledWith('/apps/versions/version-1', {
       version_key: 'manual-version-key'
     })
