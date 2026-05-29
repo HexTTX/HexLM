@@ -1,0 +1,214 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import AgentLayout from './AgentLayout.vue'
+import api from '@/lib/axios'
+import { useAppStore } from '@/stores/app'
+import { useUserStore } from '@/stores/user'
+
+const routerMocks = vi.hoisted(() => ({
+  route: {
+    path: '/agent-portal/users',
+    meta: { title: '用户档案' } as Record<string, unknown>
+  },
+  push: vi.fn()
+}))
+
+vi.mock('vue-router', () => ({
+  useRoute: () => routerMocks.route,
+  useRouter: () => ({
+    push: routerMocks.push
+  })
+}))
+
+vi.mock('@/lib/axios', () => ({
+  default: {
+    get: vi.fn()
+  },
+  publicApi: {
+    get: vi.fn()
+  }
+}))
+
+vi.mock('@/components/IdenticonAvatar.vue', () => ({
+  default: {
+    props: ['label'],
+    template: '<span>{{ label }}</span>'
+  }
+}))
+
+vi.mock('@/components/ThemeToggle.vue', () => ({
+  default: {
+    props: ['surface'],
+    template: '<button type="button">theme:{{ surface }}</button>'
+  }
+}))
+
+vi.mock('@/views/Profile.vue', () => ({
+  default: {
+    template: '<section>代理资料内容</section>'
+  }
+}))
+
+vi.mock('@/components/ui/dialog', () => ({
+  Dialog: {
+    props: ['open'],
+    emits: ['update:open'],
+    template: '<div v-if="open" data-dialog><button type="button" data-close-dialog @click="$emit(\'update:open\', false)">关闭弹窗</button><slot /></div>'
+  },
+  DialogScrollContent: { template: '<div><slot /></div>' }
+}))
+
+vi.mock('@/components/ui/dropdown-menu', () => ({
+  DropdownMenu: { template: '<div><slot /></div>' },
+  DropdownMenuContent: { template: '<div><slot /></div>' },
+  DropdownMenuItem: { template: '<button type="button"><slot /></button>' },
+  DropdownMenuSeparator: { template: '<hr />' },
+  DropdownMenuTrigger: { template: '<div><slot /></div>' }
+}))
+
+vi.mock('@/components/ui/select', () => ({
+  Select: {
+    props: ['modelValue'],
+    emits: ['update:modelValue'],
+    template: '<div data-select><slot /><button type="button" data-select-app @click="$emit(\'update:modelValue\', \'app-2\')">select-app</button></div>'
+  },
+  SelectContent: { template: '<div><slot /></div>' },
+  SelectItem: { props: ['value'], template: '<button type="button" :data-value="value"><slot /></button>' },
+  SelectTrigger: { template: '<button type="button"><slot /></button>' },
+  SelectValue: { template: '<span><slot /></span>' }
+}))
+
+vi.mock('@/components/ui/tabs', () => ({
+  Tabs: { props: ['modelValue'], template: '<div data-tabs="true"><slot /></div>' },
+  TabsList: { template: '<div><slot /></div>' },
+  TabsTrigger: { props: ['value'], template: '<button type="button" :data-value="value"><slot /></button>' }
+}))
+
+vi.mock('@/components/ui/tooltip', () => ({
+  Tooltip: { template: '<div><slot /></div>' },
+  TooltipContent: { template: '<span><slot /></span>' },
+  TooltipProvider: { template: '<div><slot /></div>' },
+  TooltipTrigger: { template: '<div><slot /></div>' }
+}))
+
+const mockedApiGet = vi.mocked(api.get)
+
+async function mountAgentLayout() {
+  const wrapper = mount(AgentLayout, {
+    attachTo: document.body,
+    global: {
+      stubs: {
+        RouterView: { template: '<main data-router-view>agent page content</main>' }
+      }
+    }
+  })
+  await flushPromises()
+  return wrapper
+}
+
+function setupStores() {
+  const userStore = useUserStore()
+  userStore.setLogin('agent-token', {
+    id: 'agent-1',
+    username: 'agent',
+    role: 'agent',
+    email: 'agent@example.com'
+  })
+}
+
+function buttonByText(wrapper: ReturnType<typeof mount>, text: string) {
+  const button = wrapper.findAll('button').find(item => item.text().includes(text))
+  if (!button) throw new Error(`Button not found: ${text}`)
+  return button
+}
+
+describe('AgentLayout', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    localStorage.clear()
+    document.body.innerHTML = ''
+    routerMocks.route.path = '/agent-portal/users'
+    routerMocks.route.meta = { title: '用户档案' }
+    routerMocks.push.mockClear()
+    mockedApiGet.mockResolvedValue({
+      data: [
+        { app_id: 'app-1', name: 'Agent App', status: 'active' },
+        { app_id: 'app-2', name: 'Second Agent App', status: 'inactive' }
+      ]
+    })
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true }))
+    setupStores()
+  })
+
+  afterEach(() => {
+    document.body.innerHTML = ''
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  })
+
+  it('renders agent navigation tabs app selector and layout action targets', async () => {
+    const wrapper = await mountAgentLayout()
+    const appStore = useAppStore()
+
+    expect(mockedApiGet).toHaveBeenCalledWith('/agent/apps')
+    expect(wrapper.text()).toContain('授权体系')
+    expect(wrapper.text()).toContain('用户档案')
+    expect(wrapper.text()).toContain('卡密管理')
+    expect(wrapper.text()).toContain('Agent App')
+    expect(wrapper.text()).toContain('Agent Portal Active')
+    expect(wrapper.find('#page-header-actions').exists()).toBe(true)
+    expect(wrapper.find('#page-footer-actions').exists()).toBe(true)
+    expect(wrapper.text()).toContain('theme:agent')
+    expect(appStore.currentAppId).toBe('app-1')
+
+    await wrapper.get('[data-select-app]').trigger('click')
+    expect(appStore.currentAppId).toBe('app-2')
+  })
+
+  it('navigates through agent sidebar parent items and child tabs', async () => {
+    const wrapper = await mountAgentLayout()
+
+    await wrapper.get('button[aria-label="营销商城"]').trigger('click')
+    await flushPromises()
+    expect(routerMocks.push).toHaveBeenCalledWith('/agent-portal/products')
+
+    await buttonByText(wrapper, '卡密管理').trigger('click')
+    expect(routerMocks.push).toHaveBeenCalledWith('/agent-portal/cards')
+  })
+
+  it('opens agent profile dialog and returns to agent dashboard when closed', async () => {
+    routerMocks.route.path = '/agent-portal/profile'
+    routerMocks.route.meta = { title: '个人资料' }
+    const wrapper = await mountAgentLayout()
+
+    expect(wrapper.text()).toContain('代理资料内容')
+
+    await wrapper.get('[data-close-dialog]').trigger('click')
+    expect(routerMocks.push).toHaveBeenCalledWith('/agent-portal/dashboard')
+  })
+
+  it('logs out with csrf header then clears agent user and app state', async () => {
+    localStorage.setItem('csrf_token', 'agent-csrf')
+    const wrapper = await mountAgentLayout()
+    const userStore = useUserStore()
+    const appStore = useAppStore()
+
+    await buttonByText(wrapper, '退出登录').trigger('click')
+    await flushPromises()
+
+    expect(fetch).toHaveBeenCalledWith('/auth/logout', expect.objectContaining({
+      method: 'POST',
+      credentials: 'include',
+      headers: expect.objectContaining({
+        Authorization: 'Bearer agent-token',
+        'X-CSRF-Token': 'agent-csrf'
+      })
+    }))
+    expect(userStore.token).toBe('')
+    expect(userStore.user).toBeNull()
+    expect(appStore.apps).toEqual([])
+    expect(routerMocks.push).toHaveBeenCalledWith('/login')
+  })
+})

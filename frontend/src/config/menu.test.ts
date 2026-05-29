@@ -1,0 +1,64 @@
+import { describe, expect, it } from 'vitest'
+import { menuItems } from './menu'
+
+function flattenPaths() {
+  return menuItems.flatMap(item => [
+    item.path,
+    ...(item.children ?? []).map(child => child.path)
+  ])
+}
+
+describe('admin menu config', () => {
+  it('keeps the top-level admin modules in the expected order', () => {
+    expect(menuItems.map(item => [item.title, item.path])).toEqual([
+      ['数据概况', '/dashboard'],
+      ['授权体系', '/license'],
+      ['云端服务', '/cloud'],
+      ['营销商城', '/market'],
+      ['渠道分销', '/agent'],
+      ['财务审计', '/audit'],
+      ['开发文档', '/docs'],
+      ['系统维护', '/system']
+    ])
+  })
+
+  it('keeps critical child routes grouped under their owning modules', () => {
+    expect(menuItems.find(item => item.path === '/license')?.children?.map(item => [item.title, item.path])).toEqual([
+      ['用户档案', '/license/users'],
+      ['卡密管理', '/license/cards'],
+      ['补偿记录', '/license/compensations'],
+      ['会话监控', '/license/monitor']
+    ])
+
+    expect(menuItems.find(item => item.path === '/market')?.children?.map(item => [item.title, item.path])).toEqual([
+      ['商品管理', '/market/products'],
+      ['优惠活动', '/market/promotions'],
+      ['交易订单', '/market/orders'],
+      ['支付渠道', '/market/payment']
+    ])
+
+    expect(menuItems.find(item => item.path === '/agent')?.children?.map(item => [item.title, item.path])).toEqual([
+      ['代理管理', '/agent/list'],
+      ['供货管理', '/agent/supply'],
+      ['提卡审计', '/agent/audit'],
+      ['代理流水', '/agent/ledger']
+    ])
+  })
+
+  it('keeps menu paths unique and suitable for direct router navigation', () => {
+    const paths = flattenPaths()
+
+    expect(new Set(paths).size).toBe(paths.length)
+    expect(paths.every(path => path.startsWith('/'))).toBe(true)
+    expect(paths.every(path => !path.endsWith('/') || path === '/')).toBe(true)
+    expect(menuItems.every(item => item.children && item.children.length > 0)).toBe(true)
+  })
+
+  it('does not duplicate agent ledger under financial audit', () => {
+    const auditChildren = menuItems.find(item => item.path === '/audit')?.children ?? []
+
+    expect(auditChildren.map(item => item.title)).toEqual(['销售流水', '激活日志', '脚本错误', '操作日志'])
+    expect(auditChildren.some(item => item.path === '/agent/ledger')).toBe(false)
+    expect(auditChildren.some(item => item.title === '资金明细')).toBe(false)
+  })
+})
