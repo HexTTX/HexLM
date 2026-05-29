@@ -1,0 +1,185 @@
+package middleware
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"hexlm/database/core"
+	"hexlm/database/models"
+	"hexlm/internal/kit"
+
+	"github.com/gin-gonic/gin"
+	"github.com/glebarez/sqlite"
+	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
+)
+
+func setupClientAuthMiddlewareTest(t *testing.T) *gorm.DB {
+	t.Helper()
+
+	gin.SetMode(gin.TestMode)
+
+	oldDB := core.DB
+	oldCache := core.Cache
+	core.Cache = nil
+
+	require.NoError(t, kit.InitLogger("", "error", false))
+
+	globalNonceCache.mu.Lock()
+	oldNonces := globalNonceCache.nonces
+	globalNonceCache.nonces = make(map[string]int64)
+	globalNonceCache.mu.Unlock()
+
+	db, err := gorm.Open(sqlite.Open("file:"+strings.NewReplacer("/", "_", " ", "_").Replace(t.Name())+"?mode=memory&cache=shared"), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(&models.App{}))
+	core.DB = db
+
+	t.Cleanup(func() {
+		if sqlDB, err := db.DB(); err == nil {
+			_ = sqlDB.Close()
+		}
+		core.DB = oldDB
+		core.Cache = oldCache
+		globalNonceCache.mu.Lock()
+		globalNonceCache.nonces = oldNonces
+		globalNonceCache.mu.Unlock()
+	})
+
+	return db
+}
+
+func clientAuthTestRouter() *gin.Engine {
+	router := gin.New()
+	router.POST("/client", ClientAuth(), func(c *gin.Context) {
+		app := GetAppFromContext(c)
+		appDBID, _ := c.Get("app_db_id")
+		c.JSON(http.StatusOK, gin.H{
+			"app_id":    app.AppID,
+			"app_db_id": appDBID,
+		})
+	})
+	return router
+}
+
+func signedPlainClientRequest(appID string, nonce string, timestamp int64) *http.Request {
+	req := httptest.NewRequest(http.MethodPost, "/client", nil)
+	req.Header.Set("X-App-ID", appID)
+	req.Header.Set("X-Timestamp", strconv.FormatInt(timestamp, 10))
+	req.Header.Set("X-Nonce", nonce)
+	return req
+}
+
+func TestClientAuthAllowsActivePlainApp(t *testing.T) {
+	db := setupClientAuthMiddlewareTest(t)
+	require.NoError(t, db.Create(&models.App{
+		AppID:          "app-active",
+		UserID:         "owner-1",
+		Name:           "Active App",
+		Status:         "active",
+		EncryptionMode: "plain",
+	}).Error)
+
+	req := signedPlainClientRequest("app-active", "nonce-1", time.Now().Unix())
+	rec := httptest.NewRecorder()
+
+	clientAuthTestRouter().ServeHTTP(rec, req)
+
+	require.Equal(t, http.StatusOK, rec.Code)
+
+	var body map[string]any
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+	require.Equal(t, "app-active", body["app_id"])
+	require.Equal(t, "app-active", body["app_db_id"])
+}
+
+func TestClientAuthRejectsMissingAppID(t *testing.T) {
+	_ = setupClientAuthMiddlewareTest(t)
+
+	req := signedPlainClientRequest("", "nonce-1", time.Now().Unix())
+	rec := httptest.NewRecorder()
+
+	clientAuthTestRouter().ServeHTTP(rec, req)
+
+	require.Equal(t, http.StatusUnauthorized, rec.Code)
+	require.Contains(t, rec.Body.String(), "缺少应用标识")
+}
+
+func TestClientAuthRejectsUnknownOrDisabledApp(t *testing.T) {
+	db := setupClientAuthMiddlewareTest(t)
+	require.NoError(t, db.Create(&models.App{
+		AppID:          "app-disabled",
+		UserID:         "owner-1",
+		Name:           "Disabled App",
+		Status:         "disabled",
+		EncryptionMode: "plain",
+	}).Error)
+
+	for _, tc := range []struct {
+		name  string
+		appID string
+	}{
+		{name: "unknown", appID: "app-missing"},
+		{name: "disabled", appID: "app-disabled"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := signedPlainClientRequest(tc.appID, "nonce-"+tc.name, time.Now().Unix())
+			rec := httptest.NewRecorder()
+
+			clientAuthTestRouter().ServeHTTP(rec, req)
+
+			require.Equal(t, http.StatusUnauthorized, rec.Code)
+			require.Contains(t, rec.Body.String(), "应用不存在或已禁用")
+		})
+	}
+}
+
+func TestClientAuthRejectsExpiredTimestamp(t *testing.T) {
+	db := setupClientAuthMiddlewareTest(t)
+	require.NoError(t, db.Create(&models.App{
+		AppID:          "app-active",
+		UserID:         "owner-1",
+		Name:           "Active App",
+		Status:         "active",
+		EncryptionMode: "plain",
+	}).Error)
+
+	req := signedPlainClientRequest("app-active", "nonce-1", time.Now().Add(-(TimestampWindow+1)*time.Second).Unix())
+	rec := httptest.NewRecorder()
+
+	clientAuthTestRouter().ServeHTTP(rec, req)
+
+	require.Equal(t, http.StatusUnauthorized, rec.Code)
+	require.Contains(t, rec.Body.String(), "请求已过期")
+}
+
+func TestClientAuthRejectsReusedNonce(t *testing.T) {
+	db := setupClientAuthMiddlewareTest(t)
+	require.NoError(t, db.Create(&models.App{
+		AppID:          "app-active",
+		UserID:         "owner-1",
+		Name:           "Active App",
+		Status:         "active",
+		EncryptionMode: "plain",
+	}).Error)
+
+	router := clientAuthTestRouter()
+	now := time.Now().Unix()
+
+	first := signedPlainClientRequest("app-active", "nonce-reused", now)
+	firstRec := httptest.NewRecorder()
+	router.ServeHTTP(firstRec, first)
+	require.Equal(t, http.StatusOK, firstRec.Code)
+
+	second := signedPlainClientRequest("app-active", "nonce-reused", now)
+	secondRec := httptest.NewRecorder()
+	router.ServeHTTP(secondRec, second)
+
+	require.Equal(t, http.StatusUnauthorized, secondRec.Code)
+	require.Contains(t, secondRec.Body.String(), "请求已处理过")
+}
