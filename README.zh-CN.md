@@ -266,8 +266,7 @@ HexLM 包含商品套餐、订单、支付通道、退款处理、促销、代�
 
 ```text
 HexLM/
-|- main.go                     # 根目录服务入口
-|- frontend_embed.go           # 生产环境嵌入 frontend/dist
+|- main.go                     # 根目录服务入口，并嵌入生产前端 frontend/dist
 |- Dockerfile                  # 多阶段生产镜像构建
 |- Makefile                    # 常用开发和构建命令
 |- api/                        # HTTP 处理器与接口文档

@@ -21,7 +21,7 @@ Go + Gin HTTP Service
 Database and runtime services
 ```
 
-生产构建中，前端 `frontend/dist` 会通过 `frontend_embed.go` 嵌入 Go 服务。后端统一提供管理后台静态资源、API 路由、健康检查和系统文档入口。
+生产构建中，前端 `frontend/dist` 会通过根包 `main.go` 的 `go:embed` 声明嵌入 Go 服务。后端统一提供管理后台静态资源、API 路由、健康检查和系统文档入口。
 
 ## 核心目录
 
@@ -59,7 +59,7 @@ Database and runtime services
 
 ## 前端嵌入
 
-`frontend_embed.go` 位于仓库根目录，因为 Go 的 `go:embed` 路径相对当前包解析。生产运行前需要先构建前端：
+`go:embed` 声明位于仓库根包的 `main.go` 中，因为 Go 的嵌入路径相对当前包解析。生产运行前需要先构建前端：
 
 ```bash
 cd frontend
@@ -68,4 +68,3 @@ npm run build
 cd ..
 go run .
 ```
-

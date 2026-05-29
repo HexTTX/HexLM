@@ -266,8 +266,7 @@ The frontend can be built into static assets and embedded into the Go backend, a
 
 ```text
 HexLM/
-|- main.go                     # Root server entrypoint
-|- frontend_embed.go           # Production embed for frontend/dist
+|- main.go                     # Root server entrypoint and production embed for frontend/dist
 |- Dockerfile                  # Multi-stage production image build
 |- Makefile                    # Common development and build commands
 |- api/                        # HTTP handlers and generated API docs

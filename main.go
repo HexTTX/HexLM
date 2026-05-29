@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"embed"
 	"flag"
 	"fmt"
 	"hexlm/api"
@@ -11,6 +12,7 @@ import (
 	"hexlm/internal/kit"
 	"hexlm/internal/maintenance"
 	"hexlm/internal/services"
+	"io/fs"
 	"log"
 	"net/http"
 	"os"
@@ -21,6 +23,17 @@ import (
 
 	"github.com/gin-gonic/gin"
 )
+
+//go:embed all:frontend/dist
+var embeddedFrontend embed.FS
+
+func registerEmbeddedFrontendFS() {
+	frontendFS, err := fs.Sub(embeddedFrontend, "frontend/dist")
+	if err != nil {
+		return
+	}
+	bootstrap.SetEmbeddedFrontendFS(frontendFS)
+}
 
 func main() {
 	// 解析命令行参数
