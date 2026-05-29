@@ -105,6 +105,19 @@ func TestAgentPortalUserServiceDeleteUserCleansRelatedData(t *testing.T) {
 	require.Equal(t, int64(0), storageCount)
 }
 
+func TestAgentPortalUserServiceDeleteUserRejectsOtherAgentUser(t *testing.T) {
+	db := setupAgentPortalUserServiceTestDB(t)
+	service := NewAgentPortalUserService(db)
+	require.NoError(t, db.Create(&models.LicenseUser{UserID: "user-other-agent", AppID: "app-1", AgentID: "agent-2", Username: "other-agent-user"}).Error)
+
+	err := service.DeleteUser("agent-1", "user-other-agent")
+	require.ErrorIs(t, err, ErrAgentPortalUserNotFound)
+
+	var stored models.LicenseUser
+	require.NoError(t, db.Where("user_id = ?", "user-other-agent").First(&stored).Error)
+	require.Equal(t, "agent-2", stored.AgentID)
+}
+
 func TestAgentPortalUserServiceBatchUpdateUsersValidatesScopeAndAction(t *testing.T) {
 	db := setupAgentPortalUserServiceTestDB(t)
 	service := NewAgentPortalUserService(db)

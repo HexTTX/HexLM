@@ -111,6 +111,33 @@ func TestDeletePaymentChannelRemovesItFromAPIResults(t *testing.T) {
 	require.Empty(t, body["items"])
 }
 
+func TestPaymentChannelAPIMutationsRejectOtherOwnerChannels(t *testing.T) {
+	db := setupPaymentAPITestEnv(t)
+	require.NoError(t, db.Create(&models.PaymentChannel{
+		ID:     "channel-other-owner",
+		UserID: "owner-other",
+		Name:   "Other Owner Channel",
+		Code:   "card",
+		Type:   "card",
+		Status: models.PaymentChannelStatusActive,
+	}).Error)
+
+	getResp := invokeJSONHandler(t, GetPaymentChannel, http.MethodGet, "/api/v1/payment/channels/channel-other-owner", nil, withPaymentAPIUser("owner-payment", gin.Param{Key: "id", Value: "channel-other-owner"}))
+	require.Equal(t, http.StatusNotFound, getResp.Code)
+
+	updateResp := invokeJSONHandler(t, UpdatePaymentChannel, http.MethodPut, "/api/v1/payment/channels/channel-other-owner", map[string]any{
+		"name": "Mutated",
+	}, withPaymentAPIUser("owner-payment", gin.Param{Key: "id", Value: "channel-other-owner"}))
+	require.Equal(t, http.StatusNotFound, updateResp.Code)
+
+	deleteResp := invokeJSONHandler(t, DeletePaymentChannel, http.MethodDelete, "/api/v1/payment/channels/channel-other-owner", nil, withPaymentAPIUser("owner-payment", gin.Param{Key: "id", Value: "channel-other-owner"}))
+	require.Equal(t, http.StatusNotFound, deleteResp.Code)
+
+	var stored models.PaymentChannel
+	require.NoError(t, db.Where("id = ?", "channel-other-owner").First(&stored).Error)
+	require.Equal(t, "Other Owner Channel", stored.Name)
+}
+
 func TestSortPaymentChannelsDoesNotMoveOtherUsersChannels(t *testing.T) {
 	db := setupPaymentAPITestEnv(t)
 	require.NoError(t, db.Create(&[]models.PaymentChannel{

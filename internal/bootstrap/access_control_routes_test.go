@@ -1,0 +1,182 @@
+package bootstrap
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"hexlm/config"
+	"hexlm/database/core"
+	"hexlm/database/models"
+	"hexlm/internal/kit"
+
+	"github.com/gin-gonic/gin"
+	"github.com/glebarez/sqlite"
+	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
+)
+
+func setupAccessBoundaryRouteTest(t *testing.T) {
+	t.Helper()
+
+	gin.SetMode(gin.TestMode)
+	oldConfig := config.ConfigData
+	oldSecret := kit.SecretKey
+
+	config.ConfigData = config.DefaultConfig()
+	config.ConfigData.JWT.Secret = "test-access-boundary-secret-32-bytes"
+	config.ConfigData.JWT.Version = 1
+	config.ConfigData.JWT.AccessTokenExpire = 3600
+	kit.SecretKey = []byte(config.ConfigData.JWT.Secret)
+	require.NoError(t, kit.InitLogger("", "error", false))
+
+	t.Cleanup(func() {
+		config.ConfigData = oldConfig
+		kit.SecretKey = oldSecret
+	})
+}
+
+func performRouteBoundaryRequest(router http.Handler, method, path, token string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(method, path, strings.NewReader(`{}`))
+	req.Header.Set("Content-Type", "application/json")
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	return rec
+}
+
+func TestAdminRoutesRejectMissingAndCrossRoleCredentialsBeforeHandlers(t *testing.T) {
+	setupAccessBoundaryRouteTest(t)
+
+	agentToken, err := kit.GenerateToken("agent-route-boundary", "agent", models.UserRoleAgent)
+	require.NoError(t, err)
+
+	router := gin.New()
+	registerAdminRoutes(router)
+
+	for _, tc := range []struct {
+		name   string
+		method string
+		path   string
+	}{
+		{name: "create app", method: http.MethodPost, path: "/api/v1/apps"},
+		{name: "delete app", method: http.MethodDelete, path: "/api/v1/apps/app-1"},
+		{name: "create payment channel", method: http.MethodPost, path: "/api/v1/payment/channels"},
+		{name: "agent recharge", method: http.MethodPost, path: "/api/v1/agents/agent-1/recharge"},
+		{name: "system security update", method: http.MethodPut, path: "/api/v1/system/security"},
+		{name: "app key reencrypt", method: http.MethodPost, path: "/api/v1/system/security/app-keys/reencrypt"},
+	} {
+		t.Run(tc.name+"/missing token", func(t *testing.T) {
+			rec := performRouteBoundaryRequest(router, tc.method, tc.path, "")
+			require.Equal(t, http.StatusUnauthorized, rec.Code)
+		})
+
+		t.Run(tc.name+"/agent token", func(t *testing.T) {
+			rec := performRouteBoundaryRequest(router, tc.method, tc.path, agentToken)
+			require.Equal(t, http.StatusForbidden, rec.Code)
+			require.Contains(t, rec.Body.String(), "无权访问此接口")
+		})
+	}
+}
+
+func TestAgentRoutesRejectMissingAndAdminCredentialsBeforeHandlers(t *testing.T) {
+	setupAccessBoundaryRouteTest(t)
+
+	adminToken, err := kit.GenerateToken("admin-route-boundary", "admin", models.UserRoleAdmin)
+	require.NoError(t, err)
+
+	router := gin.New()
+	registerAgentRoutes(router)
+
+	for _, tc := range []struct {
+		name   string
+		method string
+		path   string
+	}{
+		{name: "create agent user", method: http.MethodPost, path: "/api/v1/agent/license/users"},
+		{name: "batch create cards", method: http.MethodPost, path: "/api/v1/agent/cards/batch"},
+		{name: "delete card", method: http.MethodDelete, path: "/api/v1/agent/cards/card-1"},
+		{name: "create supply order", method: http.MethodPost, path: "/api/v1/agent/supply/orders"},
+	} {
+		t.Run(tc.name+"/missing token", func(t *testing.T) {
+			rec := performRouteBoundaryRequest(router, tc.method, tc.path, "")
+			require.Equal(t, http.StatusUnauthorized, rec.Code)
+		})
+
+		t.Run(tc.name+"/admin token", func(t *testing.T) {
+			rec := performRouteBoundaryRequest(router, tc.method, tc.path, adminToken)
+			require.Equal(t, http.StatusForbidden, rec.Code)
+			require.Contains(t, rec.Body.String(), "无权访问此接口")
+		})
+	}
+}
+
+func TestClientSessionRoutesRequireSessionAfterClientAppAuth(t *testing.T) {
+	setupAccessBoundaryRouteTest(t)
+
+	oldDB := core.DB
+	oldCache := core.Cache
+	core.Cache = nil
+
+	db, err := gorm.Open(sqlite.Open("file:"+strings.NewReplacer("/", "_", " ", "_").Replace(t.Name())+"?mode=memory&cache=shared"), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(&models.App{}))
+	require.NoError(t, db.Create(&models.App{
+		AppID:          "app-client-boundary",
+		UserID:         "owner-client-boundary",
+		Name:           "Client Boundary",
+		Status:         "active",
+		EncryptionMode: "plain",
+	}).Error)
+	core.DB = db
+
+	t.Cleanup(func() {
+		if sqlDB, err := db.DB(); err == nil {
+			_ = sqlDB.Close()
+		}
+		core.DB = oldDB
+		core.Cache = oldCache
+	})
+
+	router := gin.New()
+	registerClientRoutes(router)
+
+	req := httptest.NewRequest(http.MethodGet, "/client/user", nil)
+	req.Header.Set("X-App-ID", "app-client-boundary")
+	req.Header.Set("X-Timestamp", strconv.FormatInt(time.Now().Unix(), 10))
+	req.Header.Set("X-Nonce", "client-session-boundary")
+	rec := httptest.NewRecorder()
+
+	router.ServeHTTP(rec, req)
+
+	require.Equal(t, http.StatusUnauthorized, rec.Code)
+	require.Contains(t, rec.Body.String(), "未登录")
+}
+
+func TestPublicBoundaryRoutesAreExplicitlyRegistered(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	router := gin.New()
+	registerPublicRoutes(router)
+
+	routes := registeredRouteSet(router)
+	for _, route := range []string{
+		http.MethodGet + " /api/shop/products",
+		http.MethodGet + " /api/shop/channels",
+		http.MethodGet + " /api/shop/promotions",
+		http.MethodPost + " /api/shop/orders",
+		http.MethodGet + " /api/shop/orders/:order_no",
+		http.MethodPost + " /payment/callback/alipay/:channel_code",
+		http.MethodPost + " /payment/callback/wxpay/:channel_code",
+		http.MethodGet + " /api/docs/api",
+		http.MethodGet + " /health",
+		http.MethodGet + " /ready",
+	} {
+		require.True(t, routes[route], "public boundary route must be explicitly registered: %s", route)
+	}
+}

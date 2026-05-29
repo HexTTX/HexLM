@@ -54,10 +54,15 @@
 - 重要变更
 - 迁移注意事项
 
+### 8. 权限边界 ([ACCESS_CONTROL.md](ACCESS_CONTROL.md))
+
+- 路由访问边界
+- 敏感操作审计清单
+- 公开入口约束和回归测试期望
+
 ## 快速开始
 
 1. 新用户先阅读根目录 [README.md](../README.md) 或 [README.zh-CN.md](../README.zh-CN.md)。
 2. 部署前阅读 [DEPLOYMENT.md](DEPLOYMENT.md) 和 [CONFIGURATION.md](CONFIGURATION.md)。
-3. 开发前阅读 [ARCHITECTURE.md](ARCHITECTURE.md) 和 [CONTRIBUTING.md](CONTRIBUTING.md)。
+3. 开发前阅读 [ARCHITECTURE.md](ARCHITECTURE.md)、[ACCESS_CONTROL.md](ACCESS_CONTROL.md) 和 [CONTRIBUTING.md](CONTRIBUTING.md)。
 4. 对接客户端或后台接口时阅读 [API.md](API.md)。
-
