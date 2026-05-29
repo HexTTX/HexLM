@@ -208,10 +208,10 @@ func TestPaymentCallbackServiceHandlePaymentSuccessAutoDeliver(t *testing.T) {
 
 	var balanceLog models.BalanceLog
 	require.NoError(t, db.Where("related_id = ?", "order-payment-deliver").First(&balanceLog).Error)
-	require.Equal(t, 40, balanceLog.BeforeTime)
-	require.Equal(t, 70, balanceLog.AfterTime)
-	require.Equal(t, 60, balanceLog.BeforePoints)
-	require.Equal(t, 100, balanceLog.AfterPoints)
+	require.Equal(t, 10, balanceLog.BeforeTime)
+	require.Equal(t, 40, balanceLog.AfterTime)
+	require.Equal(t, 20, balanceLog.BeforePoints)
+	require.Equal(t, 60, balanceLog.AfterPoints)
 
 	var auditCount int64
 	require.NoError(t, db.Model(&models.OrderAuditLog{}).Where("order_no = ?", "ORD-PAYMENT-DELIVER").Count(&auditCount).Error)

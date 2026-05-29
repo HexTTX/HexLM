@@ -185,9 +185,14 @@ func (s *PaymentCallbackService) rechargeUserFromOrder(tx *gorm.DB, order *model
 		return err
 	}
 
+	beforeTime := user.BalanceTime
+	beforePoints := user.BalancePoints
+	afterTime := beforeTime + order.TimeValue
+	afterPoints := beforePoints + order.PointsValue
+
 	updates := map[string]interface{}{
-		"balance_time":   user.BalanceTime + order.TimeValue,
-		"balance_points": user.BalancePoints + order.PointsValue,
+		"balance_time":   afterTime,
+		"balance_points": afterPoints,
 	}
 	if err := tx.Model(&user).Updates(updates).Error; err != nil {
 		return err
@@ -201,10 +206,10 @@ func (s *PaymentCallbackService) rechargeUserFromOrder(tx *gorm.DB, order *model
 		Type:          models.BalanceLogTypeRecharge,
 		TimeChange:    order.TimeValue,
 		PointsChange:  order.PointsValue,
-		BeforeTime:    user.BalanceTime,
-		BeforePoints:  user.BalancePoints,
-		AfterTime:     user.BalanceTime + order.TimeValue,
-		AfterPoints:   user.BalancePoints + order.PointsValue,
+		BeforeTime:    beforeTime,
+		BeforePoints:  beforePoints,
+		AfterTime:     afterTime,
+		AfterPoints:   afterPoints,
 		RelatedType:   "order",
 		RelatedID:     order.OrderID,
 		Remark:        "订单自动充值",
