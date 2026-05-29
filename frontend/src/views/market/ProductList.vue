@@ -232,6 +232,10 @@ const syncProductInList = (product: Product) => {
     products.value = sortProducts(nextProducts);
 };
 
+const removeProductFromList = (productId: string) => {
+    products.value = products.value.filter(item => item.id !== productId);
+};
+
 const openEditDialog = (product?: Product) => {
     if (product) {
         editingProduct.value = { ...product };
@@ -315,7 +319,11 @@ const toggleStatus = async (product: Product) => {
     const newStatus = product.status === 'active' ? 'inactive' : 'active';
     try {
         await api.put(`/market/products/${product.id}/status`, { status: newStatus });
-        product.status = newStatus;
+        syncProductInList({
+            ...product,
+            status: newStatus,
+            updated_at: new Date().toISOString(),
+        });
         newStatus === 'active' ? toast.enabled('商品已上架') : toast.disabled('商品已下架');
     } catch (err: unknown) {
         toast.error(getErrorMessage(err, '操作失败'));
@@ -325,8 +333,8 @@ const toggleStatus = async (product: Product) => {
 const deleteProduct = async (product: Product) => {
     try {
         await api.delete(`/market/products/${product.id}`);
+        removeProductFromList(product.id);
         toast.deleted('商品已删除');
-        loadProducts();
     } catch (err: unknown) {
         if (getErrorStatus(err) === 404) {
             await loadProducts();

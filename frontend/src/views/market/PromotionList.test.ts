@@ -399,6 +399,22 @@ describe('PromotionList', () => {
     expect(toast.enabled).toHaveBeenCalledWith('活动已启动')
   })
 
+  it('removes promotion from the current filtered list when status update no longer matches the filter', async () => {
+    setupCurrentApp()
+    const wrapper = await mountPromotionList()
+
+    await buttonByText(wrapper, '进行中').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('春季限时折扣')
+
+    await buttonByText(promotionCard(wrapper, '春季限时折扣'), '暂停').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPut).toHaveBeenCalledWith('/promotions/promo-1/status', { status: 'paused' })
+    expect(wrapper.text()).not.toContain('春季限时折扣')
+  })
+
   it('shows toggle error and keeps promotion status when status update fails', async () => {
     setupCurrentApp()
     const wrapper = await mountPromotionList()
@@ -413,7 +429,7 @@ describe('PromotionList', () => {
     expect(promotionCard(wrapper, '春季限时折扣').text()).toContain('暂停')
   })
 
-  it('deletes promotion and refreshes data', async () => {
+  it('deletes promotion and removes it from the visible list', async () => {
     setupCurrentApp()
     const wrapper = await mountPromotionList()
     mockedApiGet.mockClear()
@@ -423,9 +439,8 @@ describe('PromotionList', () => {
 
     expect(mockedApiDelete).toHaveBeenCalledWith('/promotions/promo-1')
     expect(toast.deleted).toHaveBeenCalledWith('活动已删除')
-    expect(mockedApiGet).toHaveBeenCalledWith('promotions', {
-      params: { app_id: 'app-1' }
-    })
+    expect(mockedApiGet).not.toHaveBeenCalled()
+    expect(wrapper.text()).not.toContain('春季限时折扣')
   })
 
   it('shows delete error and keeps promotion when deletion fails', async () => {

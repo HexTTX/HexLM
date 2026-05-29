@@ -28,7 +28,7 @@ import ListErrorState from '@/components/ListErrorState.vue';
 import StaleDataAlert from '@/components/StaleDataAlert.vue';
 import ModuleDisabledState from '@/components/ModuleDisabledState.vue';
 import { useModuleGate } from '@/composables/useModuleGate';
-import { getErrorMessage } from '@/utils/errors';
+import { getErrorMessage, getErrorStatus } from '@/utils/errors';
 
 const toast = useToast();
 const appStore = useAppStore();
@@ -101,6 +101,94 @@ const statusConfig: Record<PromotionStatus, { label: string; color: string; bg: 
 };
 
 const filteredPromotions = computed(() => promotions.value);
+
+const sortPromotions = (items: Promotion[]) => {
+    return [...items].sort((left, right) => {
+        return new Date(right.created_at).getTime() - new Date(left.created_at).getTime();
+    });
+};
+
+const matchesCurrentFilters = (promotion: Promotion) => {
+    if (appStore.currentAppId && promotion.app_id !== appStore.currentAppId) {
+        return false;
+    }
+    if (statusFilter.value !== 'all' && promotion.status !== statusFilter.value) {
+        return false;
+    }
+
+    const keyword = searchQuery.value.trim().toLowerCase();
+    if (!keyword) {
+        return true;
+    }
+
+    return [
+        promotion.channel_id,
+        promotion.name,
+        promotion.description
+    ].some(value => value.toLowerCase().includes(keyword));
+};
+
+const materializePromotion = (
+    source: Partial<Promotion> | null | undefined,
+    fallback: Partial<Promotion>,
+) => {
+    const candidate = { ...fallback, ...source };
+    const now = new Date().toISOString();
+    const channelId = typeof candidate.channel_id === 'string' ? candidate.channel_id : '';
+    const appId = typeof candidate.app_id === 'string' ? candidate.app_id : appStore.currentAppId || '';
+    const name = typeof candidate.name === 'string' ? candidate.name : '';
+
+    if (!channelId || !appId || !name) {
+        return null;
+    }
+
+    return {
+        channel_id: channelId,
+        app_id: appId,
+        name,
+        description: typeof candidate.description === 'string' ? candidate.description : '',
+        banner: typeof candidate.banner === 'string' ? candidate.banner : '',
+        type: (candidate.type || 'discount') as PromotionType,
+        discount_type: (candidate.discount_type || '') as DiscountType,
+        discount_value: Number(candidate.discount_value || 0),
+        gift_time: Number(candidate.gift_time || 0),
+        gift_points: Number(candidate.gift_points || 0),
+        min_purchase: Number(candidate.min_purchase || 0),
+        max_usage_total: Number(candidate.max_usage_total || 0),
+        max_usage_user: Number(candidate.max_usage_user || 0),
+        apply_to_products: typeof candidate.apply_to_products === 'string' ? candidate.apply_to_products : 'all',
+        apply_to_users: typeof candidate.apply_to_users === 'string' ? candidate.apply_to_users : 'all',
+        start_at: typeof candidate.start_at === 'string' ? candidate.start_at : '',
+        end_at: typeof candidate.end_at === 'string' ? candidate.end_at : '',
+        status: (candidate.status || 'draft') as PromotionStatus,
+        usage_count: Number(candidate.usage_count || 0),
+        total_saving: Number(candidate.total_saving || 0),
+        created_at: typeof candidate.created_at === 'string' ? candidate.created_at : now,
+        updated_at: typeof candidate.updated_at === 'string' ? candidate.updated_at : now,
+    } satisfies Promotion;
+};
+
+const syncPromotionInList = (promotion: Promotion) => {
+    const existingIndex = promotions.value.findIndex(item => item.channel_id === promotion.channel_id);
+    const nextPromotions = promotions.value.filter(item => item.channel_id !== promotion.channel_id);
+
+    if (!matchesCurrentFilters(promotion)) {
+        promotions.value = sortPromotions(nextPromotions);
+        return;
+    }
+
+    if (existingIndex >= 0) {
+        nextPromotions.splice(existingIndex, 0, promotion);
+        promotions.value = nextPromotions;
+        return;
+    }
+
+    promotions.value = sortPromotions([promotion, ...nextPromotions]);
+};
+
+const removePromotionFromList = (promotionId: string) => {
+    promotions.value = promotions.value.filter(item => item.channel_id !== promotionId);
+};
 
 
 
@@ -213,13 +301,13 @@ const openEditDialog = (promotion?: Promotion) => {
     editDialogOpen.value = true;
 };
 
-const buildPromotionPayload = () => ({
-    app_id: appStore.currentAppId,
+const buildPromotionPayload = (): Partial<Promotion> => ({
+    app_id: appStore.currentAppId || '',
     name: editingPromotion.value.name || '',
     description: editingPromotion.value.description || '',
     banner: editingPromotion.value.banner || '',
-    type: editingPromotion.value.type || 'discount',
-    discount_type: editingPromotion.value.discount_type || '',
+    type: (editingPromotion.value.type || 'discount') as PromotionType,
+    discount_type: (editingPromotion.value.discount_type || '') as DiscountType,
     discount_value: Number(editingPromotion.value.discount_value || 0),
     gift_time: Number(editingPromotion.value.gift_time || 0),
     gift_points: Number(editingPromotion.value.gift_points || 0),
@@ -241,13 +329,27 @@ const savePromotion = async () => {
     try {
         const payload = buildPromotionPayload();
         if (isNewPromotion.value) {
-            await api.post('promotions', payload);
+            const res = await api.post('promotions', payload);
+            const createdPromotion = materializePromotion(res.data as Partial<Promotion>, payload);
+            if (createdPromotion) {
+                syncPromotionInList(createdPromotion);
+            } else {
+                await loadPromotions(true);
+            }
             toast.success('活动已创建');
         } else {
-            await api.put(`/promotions/${editingPromotion.value.channel_id}`, payload);
+            const res = await api.put(`/promotions/${editingPromotion.value.channel_id}`, payload);
+            const updatedPromotion = materializePromotion(res.data as Partial<Promotion>, {
+                ...editingPromotion.value,
+                ...payload
+            });
+            if (updatedPromotion) {
+                syncPromotionInList(updatedPromotion);
+            } else {
+                await loadPromotions(true);
+            }
             toast.success('活动已更新');
         }
-        await loadPromotions();
         editDialogOpen.value = false;
     } catch (error: unknown) {
         toast.error(getErrorMessage(error, '保存失败'));
@@ -262,7 +364,11 @@ const toggleStatus = async (promotion: Promotion) => {
         else if (promotion.status === 'draft') newStatus = 'active';
 
         await api.put(`/promotions/${promotion.channel_id}/status`, { status: newStatus });
-        promotion.status = newStatus;
+        syncPromotionInList({
+            ...promotion,
+            status: newStatus,
+            updated_at: new Date().toISOString()
+        });
         newStatus === 'active' ? toast.enabled('活动已启动') : toast.paused('活动已暂停');
     } catch (error: unknown) {
         toast.error(getErrorMessage(error, '操作失败'));
@@ -272,9 +378,14 @@ const toggleStatus = async (promotion: Promotion) => {
 const deletePromotion = async (promotion: Promotion) => {
     try {
         await api.delete(`/promotions/${promotion.channel_id}`);
+        removePromotionFromList(promotion.channel_id);
         toast.deleted('活动已删除');
-        await loadPromotions();
     } catch (error: unknown) {
+        if (getErrorStatus(error) === 404) {
+            await loadPromotions();
+            toast.deleted('活动已不存在，列表已刷新');
+            return;
+        }
         toast.error(getErrorMessage(error, '删除失败'));
     }
 };

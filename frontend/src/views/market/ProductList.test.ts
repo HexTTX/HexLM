@@ -399,6 +399,51 @@ describe('ProductList', () => {
     expect(wrapper.text()).toContain('季度套餐')
   })
 
+  it('shows the newly created product immediately without reloading the list', async () => {
+    setupCurrentApp()
+    const wrapper = await mountProductList()
+    mockedApiGet.mockClear()
+
+    teleportedButtonByText('添加商品').click()
+    await flushPromises()
+
+    const inputs = dialogInputs(wrapper)
+    await inputs[0]!.setValue('半年套餐')
+    await inputs[1]!.setValue('128')
+    await inputs[2]!.setValue('12')
+    await inputs[3]!.setValue('168')
+    await inputs[4]!.setValue('1')
+    await inputs[5]!.setValue('259200')
+
+    mockedApiPost.mockResolvedValueOnce({
+      data: {
+        id: 'product-4',
+        app_id: 'app-1',
+        name: '半年套餐',
+        type: 'time',
+        price: 128,
+        original_price: 168,
+        time_value: 259200,
+        points_value: 0,
+        stock: 12,
+        sold: 0,
+        limit_per_user: 1,
+        status: 'active',
+        description: '',
+        sort_order: 0,
+        created_at: '2026-05-29T02:00:00Z',
+        updated_at: '2026-05-29T02:00:00Z'
+      }
+    })
+
+    await exactButtonByText(wrapper, '保存').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPost).toHaveBeenCalled()
+    expect(mockedApiGet).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('半年套餐')
+  })
+
   it('shows create error and keeps dialog open when product save fails', async () => {
     setupCurrentApp()
     const wrapper = await mountProductList()
@@ -467,6 +512,22 @@ describe('ProductList', () => {
     expect(toast.enabled).toHaveBeenCalledWith('商品已上架')
   })
 
+  it('removes product from the current filtered list when status update no longer matches the filter', async () => {
+    setupCurrentApp()
+    const wrapper = await mountProductList()
+
+    await buttonByText(wrapper, '在售').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('月卡套餐')
+
+    await buttonByText(productCard(wrapper, '月卡套餐'), '下架').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPut).toHaveBeenCalledWith('/market/products/product-1/status', { status: 'inactive' })
+    expect(wrapper.text()).not.toContain('月卡套餐')
+  })
+
   it('shows toggle error and keeps product status when status update fails', async () => {
     setupCurrentApp()
     const wrapper = await mountProductList()
@@ -497,9 +558,8 @@ describe('ProductList', () => {
 
     expect(mockedApiDelete).toHaveBeenCalledWith('/market/products/product-1')
     expect(toast.deleted).toHaveBeenCalledWith('商品已删除')
-    expect(mockedApiGet).toHaveBeenCalledWith('/market/products', {
-      params: { app_id: 'app-1' }
-    })
+    expect(mockedApiGet).not.toHaveBeenCalled()
+    expect(wrapper.text()).not.toContain('月卡套餐')
   })
 
   it('shows delete error and keeps product when deletion fails', async () => {
