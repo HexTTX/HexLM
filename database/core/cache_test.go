@@ -1,0 +1,75 @@
+package core
+
+import (
+	"container/list"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+)
+
+func setupCacheFacadeTest(t *testing.T) {
+	t.Helper()
+	oldRedisEnabled := RedisEnabled
+	oldRedisClient := RedisClient
+	oldMemoryCache := memoryCache
+	oldCache := Cache
+
+	memoryCache = &MemoryCache{
+		items:   make(map[string]*list.Element),
+		lruList: list.New(),
+		maxSize: 32,
+	}
+	RedisEnabled = false
+	RedisClient = nil
+
+	t.Cleanup(func() {
+		RedisEnabled = oldRedisEnabled
+		RedisClient = oldRedisClient
+		memoryCache = oldMemoryCache
+		Cache = oldCache
+	})
+}
+
+func TestMemoryCacheInterfaceRoundTripAndDelete(t *testing.T) {
+	setupCacheFacadeTest(t)
+	cache := &MemoryCacheInterface{cache: memoryCache}
+
+	require.NoError(t, cache.Set("cache-key", `{"name":"cached","count":2}`, time.Minute))
+
+	raw, err := cache.Get("cache-key")
+	require.NoError(t, err)
+	require.JSONEq(t, `{"name":"cached","count":2}`, raw)
+
+	require.NoError(t, cache.Delete("cache-key"))
+	_, err = cache.Get("cache-key")
+	require.Error(t, err)
+}
+
+func TestCacheFacadeUsesMemoryCacheWhenRedisDisabled(t *testing.T) {
+	setupCacheFacadeTest(t)
+
+	type cachedValue struct {
+		Name string `json:"name"`
+	}
+
+	require.NoError(t, CacheSet("facade:one", cachedValue{Name: "one"}, time.Minute))
+	require.NoError(t, CacheSet("facade:two", cachedValue{Name: "two"}, time.Minute))
+
+	var loaded cachedValue
+	require.NoError(t, CacheGet("facade:one", &loaded))
+	require.Equal(t, "one", loaded.Name)
+
+	exists, err := CacheExists("facade:one")
+	require.NoError(t, err)
+	require.True(t, exists)
+
+	require.NoError(t, CacheDeleteByPattern("facade:*"))
+
+	exists, err = CacheExists("facade:one")
+	require.NoError(t, err)
+	require.False(t, exists)
+	exists, err = CacheExists("facade:two")
+	require.NoError(t, err)
+	require.False(t, exists)
+}

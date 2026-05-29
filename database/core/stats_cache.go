@@ -64,6 +64,7 @@ func calculateDashboardStats(appID string) (*DashboardStats, error) {
 	today := time.Now().Format("2006-01-02")
 	yesterday := time.Now().AddDate(0, 0, -1).Format("2006-01-02")
 	cutoff := time.Now().Add(-120 * time.Second)
+	appIDs := []string{appID}
 
 	err := DB.Raw(`
 		SELECT
@@ -81,10 +82,10 @@ func calculateDashboardStats(appID string) (*DashboardStats, error) {
 			 WHERE app_id IN ? AND deleted_at IS NULL AND DATE(created_at) = ?) as yesterday_new_users
 	`,
 		appID, appID, "active",
-		appID, appID, models.SessionStatusOnline, cutoff,
-		appID, today,
-		appID, today,
-		appID, yesterday).Scan(&stats).Error
+		appIDs, appIDs, models.SessionStatusOnline, cutoff,
+		appIDs, today,
+		appIDs, today,
+		appIDs, yesterday).Scan(&stats).Error
 
 	stats.UpdatedAt = time.Now()
 

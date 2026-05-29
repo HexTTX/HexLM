@@ -1,0 +1,126 @@
+package config
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+)
+
+func preserveConfigGlobals(t *testing.T) {
+	t.Helper()
+	oldData := ConfigData
+	oldPath := ConfigPath
+	oldExists := ConfigFileExists
+	t.Cleanup(func() {
+		ConfigData = oldData
+		ConfigPath = oldPath
+		ConfigFileExists = oldExists
+	})
+}
+
+func TestSaveFullConfigLoadConfigAndPathGetters(t *testing.T) {
+	preserveConfigGlobals(t)
+
+	dir := t.TempDir()
+	configPath := filepath.Join(dir, "config.yaml")
+	cfg := DefaultConfig()
+	cfg.App.Environment = "production"
+	cfg.JWT.Secret = "0123456789abcdef0123456789abcdef"
+	cfg.JWT.Version = 3
+	cfg.Server.Port = 18081
+	cfg.Database.Path = filepath.Join("data", "test.db")
+	cfg.Database.AutoMigrate = false
+	cfg.Database.AutoSeed = false
+	cfg.Logging.Dir = "logs"
+	ConfigData = cfg
+
+	require.NoError(t, SaveFullConfig(configPath))
+	require.True(t, ConfigFileExists)
+	require.Equal(t, configPath, ConfigPath)
+
+	require.NoError(t, LoadConfig(configPath))
+
+	require.Equal(t, 18081, GetServerPort())
+	require.Equal(t, "production", GetAppEnvironment())
+	require.Equal(t, "0123456789abcdef0123456789abcdef", GetJWTSecret())
+	require.Equal(t, 3, GetJWTVersion())
+	require.Equal(t, filepath.Join(dir, "data", "test.db"), GetDatabasePath())
+	require.Equal(t, filepath.Join(dir, "logs"), GetLogDir())
+	require.False(t, GetDatabaseAutoMigrate())
+	require.False(t, GetDatabaseAutoSeed())
+}
+
+func TestResolveAssetPathPrefersAssetDirAndExistingWorkingAsset(t *testing.T) {
+	preserveConfigGlobals(t)
+
+	assetDir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(assetDir, "known.json"), []byte("{}"), 0644))
+	t.Setenv("ASSET_DIR", assetDir)
+
+	require.Equal(t, filepath.Join(assetDir, "known.json"), ResolveAssetPath("known.json"))
+	require.Equal(t, "", ResolveAssetPath(""))
+
+	absolute := filepath.Join(assetDir, "absolute.json")
+	require.Equal(t, absolute, ResolveAssetPath(absolute))
+}
+
+func TestRotateAndInvalidateJWTsPersistVersion(t *testing.T) {
+	preserveConfigGlobals(t)
+
+	configPath := filepath.Join(t.TempDir(), "config.yaml")
+	ConfigData = DefaultConfig()
+	ConfigData.App.Environment = "production"
+	ConfigData.JWT.Secret = "0123456789abcdef0123456789abcdef"
+	ConfigData.JWT.Version = 7
+	ConfigPath = configPath
+	require.NoError(t, SaveFullConfig(configPath))
+
+	secret, version, err := RotateJWTSecret()
+	require.NoError(t, err)
+	require.NotEmpty(t, secret)
+	require.NotEqual(t, "0123456789abcdef0123456789abcdef", secret)
+	require.Equal(t, 8, version)
+
+	version, err = InvalidateJWTs()
+	require.NoError(t, err)
+	require.Equal(t, 9, version)
+
+	content, err := os.ReadFile(configPath)
+	require.NoError(t, err)
+	require.Contains(t, string(content), "version: 9")
+}
+
+func TestGenerateInstallJWTSecretIsRandomBase64Sized(t *testing.T) {
+	first := GenerateInstallJWTSecret()
+	second := GenerateInstallJWTSecret()
+
+	require.NotEmpty(t, first)
+	require.NotEqual(t, first, second)
+	require.GreaterOrEqual(t, len(first), 32)
+	require.False(t, strings.Contains(first, "\n"))
+}
+
+func TestDefaultFallbackGettersReturnStableValues(t *testing.T) {
+	preserveConfigGlobals(t)
+	ConfigData = nil
+	ConfigPath = ""
+	ConfigFileExists = false
+
+	require.Equal(t, 8080, GetServerPort())
+	require.Equal(t, "0.0.0.0", GetServerHost())
+	require.Equal(t, "sqlite", GetDatabaseType())
+	require.Equal(t, "utf8mb4", GetDatabaseCharset())
+	require.Equal(t, 10, GetDatabaseMaxIdleConns())
+	require.Equal(t, 50, GetDatabaseMaxOpenConns())
+	require.Equal(t, 2*time.Hour, GetDatabaseConnMaxLifetime())
+	require.Equal(t, 10*time.Minute, GetDatabaseConnMaxIdleTime())
+	require.Equal(t, "HexLm-Secret-Key-Change-Me", GetJWTSecret())
+	require.Equal(t, 1, GetJWTVersion())
+	require.True(t, IsRateLimitEnabled())
+	require.Equal(t, 24*time.Hour, GetJWTAccessTokenExpire())
+	require.Equal(t, 7*24*time.Hour, GetJWTRefreshTokenExpire())
+}
