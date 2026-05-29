@@ -91,6 +91,15 @@ func TestAdminPaymentServiceUpdateDeleteSortAndHealthChannels(t *testing.T) {
 	require.NoError(t, service.DeletePaymentChannel(updated))
 	_, err = service.GetPaymentChannelForUser("channel-1", "owner-1")
 	require.Error(t, err)
+
+	var softDeleted models.PaymentChannel
+	require.NoError(t, db.Unscoped().Where("id = ?", "channel-1").First(&softDeleted).Error)
+	require.True(t, softDeleted.DeletedAt.Valid)
+
+	listResult, err := service.ListPaymentChannels("owner-1", AdminPaymentChannelFilters{}, 1, 20)
+	require.NoError(t, err)
+	require.Len(t, listResult.Items, 1)
+	require.Equal(t, "channel-2", listResult.Items[0].ID)
 }
 
 func TestAdminPaymentServiceListAndStatsPromotions(t *testing.T) {
@@ -187,4 +196,20 @@ func TestAdminPaymentServiceCreateUpdateDeleteAndStatusPromotion(t *testing.T) {
 	require.NoError(t, service.DeletePromotion(updated))
 	_, err = service.GetPromotionForUser("promo-created", "owner-1")
 	require.Error(t, err)
+
+	var softDeleted models.Promotion
+	require.NoError(t, db.Unscoped().Where("channel_id = ?", "promo-created").First(&softDeleted).Error)
+	require.True(t, softDeleted.DeletedAt.Valid)
+
+	listResult, err := service.ListPromotions("owner-1", AdminPromotionFilters{AppID: "app-1"}, 1, 20)
+	require.NoError(t, err)
+	require.Len(t, listResult.Items, 1)
+	require.Equal(t, autoPromotion.ChannelID, listResult.Items[0].ChannelID)
+
+	stats, err := service.GetPromotionStats("owner-1", "app-1")
+	require.NoError(t, err)
+	require.Equal(t, int64(1), stats.Total)
+	require.Equal(t, int64(0), stats.Active)
+	require.Equal(t, int64(0), stats.Ended)
+	require.Equal(t, int64(1), stats.Draft)
 }

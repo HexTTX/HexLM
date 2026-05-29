@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"hexlm/database/core"
 	"hexlm/database/models"
 
 	"github.com/glebarez/sqlite"
@@ -150,4 +151,56 @@ func TestAdminProductServiceUpdateDeleteAndStatus(t *testing.T) {
 	require.NoError(t, service.DeleteProduct(&stored))
 	err = db.Where("product_id = ?", product.ProductID).First(&models.Product{}).Error
 	require.ErrorIs(t, err, gorm.ErrRecordNotFound)
+
+	var softDeleted models.Product
+	require.NoError(t, db.Unscoped().Where("product_id = ?", product.ProductID).First(&softDeleted).Error)
+	require.True(t, softDeleted.DeletedAt.Valid)
+
+	listResult, err := service.ListProducts("owner-product-update", AdminProductFilters{AppID: "app-product-update"}, 1, 20)
+	require.NoError(t, err)
+	require.Empty(t, listResult.Items)
+	require.Equal(t, int64(0), listResult.Total)
+}
+
+func TestAdminProductServiceClearsProductListCacheAfterWrites(t *testing.T) {
+	db := setupAdminProductServiceTestDB(t)
+	service := NewAdminProductService(db)
+
+	core.InitMemoryCache()
+
+	const appID = "app-product-cache"
+	require.NoError(t, core.MemoryCacheSet("products:app-product-cache::all:keyword:1:20", map[string]any{"total": 1}, time.Minute))
+	require.NoError(t, core.MemoryCacheSet("products:app-product-cache:active::1:20", map[string]any{"total": 2}, time.Minute))
+
+	product, err := service.CreateProduct(AdminProductCreateInput{
+		AppID: appID,
+		Name:  "Month",
+		Type:  models.ProductTypeTime,
+		Price: 19.9,
+	})
+	require.NoError(t, err)
+
+	exists, err := core.MemoryCacheExists("products:app-product-cache::all:keyword:1:20")
+	require.NoError(t, err)
+	require.False(t, exists)
+
+	require.NoError(t, core.MemoryCacheSet("products:app-product-cache::all:keyword:1:20", map[string]any{"total": 1}, time.Minute))
+	newName := "Month Pro"
+	_, err = service.UpdateProduct(product, AdminProductUpdateInput{Name: &newName})
+	require.NoError(t, err)
+	exists, err = core.MemoryCacheExists("products:app-product-cache::all:keyword:1:20")
+	require.NoError(t, err)
+	require.False(t, exists)
+
+	require.NoError(t, core.MemoryCacheSet("products:app-product-cache::all:keyword:1:20", map[string]any{"total": 1}, time.Minute))
+	require.NoError(t, service.UpdateProductStatus(product, models.ProductStatusInactive))
+	exists, err = core.MemoryCacheExists("products:app-product-cache::all:keyword:1:20")
+	require.NoError(t, err)
+	require.False(t, exists)
+
+	require.NoError(t, core.MemoryCacheSet("products:app-product-cache::all:keyword:1:20", map[string]any{"total": 1}, time.Minute))
+	require.NoError(t, service.DeleteProduct(product))
+	exists, err = core.MemoryCacheExists("products:app-product-cache::all:keyword:1:20")
+	require.NoError(t, err)
+	require.False(t, exists)
 }
