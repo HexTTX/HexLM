@@ -8,6 +8,7 @@ export interface ApiError {
   status: number;
   code?: string;
   message: string;
+  data?: unknown;
 }
 
 // ==================== Axios 实例配置 ====================
@@ -268,6 +269,7 @@ function createApiErrorFromAxios(error: AxiosError<{ error?: string; message?: s
       status,
       code: undefined,
       message: data?.error || data?.message || error.message || '请求失败',
+      data,
     };
   }
   

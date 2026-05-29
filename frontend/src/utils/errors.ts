@@ -4,6 +4,8 @@ interface ErrorResponseData {
 }
 
 interface HttpErrorLike {
+    status?: number;
+    data?: ErrorResponseData | string;
     response?: {
         status?: number;
         statusText?: string;
@@ -18,7 +20,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function isHttpErrorLike(error: unknown): error is HttpErrorLike {
-    return isRecord(error) && ('response' in error || 'request' in error || 'message' in error);
+    return isRecord(error) && ('response' in error || 'request' in error || 'message' in error || 'status' in error || 'data' in error);
 }
 
 function responseMessage(data: ErrorResponseData | string | undefined): string | undefined {
@@ -51,11 +53,12 @@ export function getErrorMessage(error: unknown, fallback: string): string {
     }
 
     return responseMessage(error.response?.data)
+        || responseMessage(error.data)
         || (typeof error.message === 'string' && error.message.trim() ? error.message : fallback);
 }
 
 export function getErrorStatus(error: unknown): number | undefined {
-    return isHttpErrorLike(error) ? error.response?.status : undefined;
+    return isHttpErrorLike(error) ? error.response?.status ?? error.status : undefined;
 }
 
 export function formatHttpErrorResponse(error: unknown): string {

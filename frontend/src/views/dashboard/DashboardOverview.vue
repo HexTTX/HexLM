@@ -917,6 +917,12 @@ const confirmDeleteApp = (app: App) => {
     isDeleteDialogOpen.value = true;
 };
 
+const resetDeleteDialogState = () => {
+    appToDelete.value = null;
+    deleteConfirmInput.value = '';
+    deleting.value = false;
+};
+
 const handleDeleteApp = async () => {
     if (!appToDelete.value || deleteConfirmInput.value !== appToDelete.value.name) return;
     deleting.value = true;
@@ -931,8 +937,7 @@ const handleDeleteApp = async () => {
         saveCheckedApps();
         toast.deleted('应用已删除');
         isDeleteDialogOpen.value = false;
-        appToDelete.value = null;
-        deleteConfirmInput.value = '';
+        resetDeleteDialogState();
     } catch (error: unknown) {
         toast.error(getErrorMessage(error, '删除失败'));
     } finally {
@@ -1350,7 +1355,7 @@ const handleDeleteApp = async () => {
     </Dialog>
 
     <!-- 删除应用确认弹窗 -->
-    <Dialog :open="isDeleteDialogOpen" @update:open="v => isDeleteDialogOpen = v">
+    <Dialog :open="isDeleteDialogOpen" @update:open="v => { isDeleteDialogOpen = v; if (!v) resetDeleteDialogState(); }">
         <DialogContent class="max-w-md border-destructive/30">
             <DialogHeader>
                 <DialogTitle class="flex items-center gap-2 text-destructive">

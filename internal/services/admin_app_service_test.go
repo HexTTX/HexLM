@@ -194,6 +194,79 @@ func TestAdminAppServiceDeleteBlockersAndCascade(t *testing.T) {
 	require.Equal(t, int64(0), logCount)
 }
 
+func TestAdminAppServiceForceDeleteAppCascadeRemovesLinkedRecords(t *testing.T) {
+	db := setupAdminAppServiceTestDB(t)
+	service := NewAdminAppService(db)
+	now := time.Now()
+	app := &models.App{AppID: "app-force-delete", UserID: "admin-force-delete", Name: "Force Delete", Status: "active"}
+	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(app).Error)
+	require.NoError(t, db.Create(&models.LicenseUser{UserID: "force-user", AppID: app.AppID, Username: "force", PasswordHash: "hash", Status: models.UserStatusActive}).Error)
+	require.NoError(t, db.Create(&models.Card{CardID: "force-card", AppID: app.AppID, Code: "FORCE-CARD", Type: "month", Status: models.CardStatusUnused}).Error)
+	require.NoError(t, db.Create(&models.Order{OrderID: "force-order", AppID: app.AppID, OrderNo: "FORCE-ORDER", UserID: "force-user", Username: "force", Status: models.OrderStatusPaid}).Error)
+	require.NoError(t, db.Create(&models.Session{SessionID: "force-session", AppID: app.AppID, UserID: "force-user", SessionToken: "force-token", LastHeartbeatAt: now, Status: models.SessionStatusOnline}).Error)
+	require.NoError(t, db.Create(&models.CloudConfig{ID: "force-cloud", AppID: app.AppID, UserID: app.UserID, Key: "feature", Value: "on", Status: "active"}).Error)
+	require.NoError(t, db.Create(&models.Announcement{AnnouncementID: "force-announcement", AppID: app.AppID, UserID: app.UserID, Title: "Notice", Type: models.AnnouncementTypePopup, Status: models.AnnouncementStatusDraft}).Error)
+	require.NoError(t, db.Create(&models.Product{ProductID: "force-product", AppID: app.AppID, Name: "Product", Type: models.ProductTypeTime, Price: 10, Status: models.ProductStatusActive}).Error)
+	require.NoError(t, db.Create(&models.Refund{RefundID: "force-refund", AppID: app.AppID, OrderID: "force-order", OrderNo: "FORCE-ORDER", RefundNo: "FORCE-REFUND", RefundAmount: 10, Status: models.RefundStatusPending}).Error)
+	require.NoError(t, db.Create(&models.SupplyOrder{AppID: app.AppID, UserID: app.UserID, AgentID: "force-agent", AgentName: "Agent", ProductID: "force-product", ProductName: "Product", ProductType: models.ProductTypeTime, Quantity: 1, Status: models.SupplyOrderStatusPending}).Error)
+	require.NoError(t, db.Create(&models.AuthQueryLog{LogID: "force-auth-log", AppID: app.AppID, QueryType: "account", Target: "force", Status: "success"}).Error)
+	require.NoError(t, db.Create(&models.OperationLog{LogID: "force-operation-log", AppID: app.AppID, UserID: app.UserID, Module: "app", Action: "delete", Success: true}).Error)
+
+	summary, err := service.ForceDeleteAppCascade(app)
+	require.NoError(t, err)
+	require.Equal(t, app.AppID, summary.AppID)
+	require.Equal(t, app.Name, summary.AppName)
+	require.Equal(t, int64(1), summary.UserCount)
+	require.Equal(t, int64(1), summary.CardCount)
+	require.Equal(t, int64(1), summary.OrderCount)
+
+	for name, model := range map[string]any{
+		"apps":            &models.App{},
+		"license_users":   &models.LicenseUser{},
+		"cards":           &models.Card{},
+		"orders":          &models.Order{},
+		"sessions":        &models.Session{},
+		"cloud_configs":   &models.CloudConfig{},
+		"announcements":   &models.Announcement{},
+		"products":        &models.Product{},
+		"refunds":         &models.Refund{},
+		"supply_orders":   &models.SupplyOrder{},
+		"auth_query_logs": &models.AuthQueryLog{},
+		"operation_logs":  &models.OperationLog{},
+	} {
+		var count int64
+		require.NoError(t, db.Model(model).Where("app_id = ?", app.AppID).Count(&count).Error, name)
+		require.Equal(t, int64(0), count, name)
+	}
+}
+
+func TestAdminAppServiceForceDeleteAppCascadeSkipsMissingOptionalTables(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(
+		&models.App{},
+		&models.LicenseUser{},
+		&models.Card{},
+		&models.Order{},
+	))
+	service := NewAdminAppService(db)
+	app := &models.App{AppID: "app-force-missing-tables", UserID: "admin-force", Name: "Missing Optional Tables", Status: "active"}
+	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(app).Error)
+	require.NoError(t, db.Create(&models.LicenseUser{UserID: "missing-user", AppID: app.AppID, Username: "missing", PasswordHash: "hash", Status: models.UserStatusActive}).Error)
+	require.NoError(t, db.Create(&models.Card{CardID: "missing-card", AppID: app.AppID, Code: "MISSING-CARD", Type: "month", Status: models.CardStatusUnused}).Error)
+	require.NoError(t, db.Create(&models.Order{OrderID: "missing-order", AppID: app.AppID, OrderNo: "MISSING-ORDER", UserID: "missing-user", Username: "missing", Status: models.OrderStatusPaid}).Error)
+
+	summary, err := service.ForceDeleteAppCascade(app)
+	require.NoError(t, err)
+	require.Equal(t, int64(1), summary.UserCount)
+	require.Equal(t, int64(1), summary.CardCount)
+	require.Equal(t, int64(1), summary.OrderCount)
+
+	var appCount int64
+	require.NoError(t, db.Model(&models.App{}).Where("app_id = ?", app.AppID).Count(&appCount).Error)
+	require.Equal(t, int64(0), appCount)
+}
+
 func TestAdminAppServiceCreateOperationLog(t *testing.T) {
 	db := setupAdminAppServiceTestDB(t)
 	service := NewAdminAppService(db)

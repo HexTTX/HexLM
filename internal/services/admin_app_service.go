@@ -22,6 +22,15 @@ type AdminAppDeleteBlockers struct {
 	OrderCount int64
 }
 
+// AdminAppDeleteSummary 描述强制删除应用后的影响范围。
+type AdminAppDeleteSummary struct {
+	AppID      string `json:"app_id"`
+	AppName    string `json:"app_name"`
+	UserCount  int64  `json:"user_count"`
+	CardCount  int64  `json:"card_count"`
+	OrderCount int64  `json:"order_count"`
+}
+
 // AdminAppService 管理后台应用 DB 访问。
 type AdminAppService struct {
 	db *gorm.DB
@@ -145,75 +154,98 @@ func (s *AdminAppService) CountDeleteBlockers(appID string) (AdminAppDeleteBlock
 	return blockers, nil
 }
 
+func deleteAppLinkedRecords(tx *gorm.DB, appID string) error {
+	modelsToDelete := []interface{}{
+		&models.UserStorage{},
+		&models.AppVersion{},
+		&models.Session{},
+		&models.LicenseUser{},
+		&models.Card{},
+		&models.Product{},
+		&models.Order{},
+		&models.CloudConfig{},
+		&models.Announcement{},
+		&models.AnnouncementTask{},
+		&models.IPBlacklist{},
+		&models.UserBlacklist{},
+		&models.DeviceBlacklist{},
+		&models.Coupon{},
+		&models.UserCoupon{},
+		&models.InviteCode{},
+		&models.InviteRecord{},
+		&models.Device{},
+		&models.UserSecurityQuestion{},
+		&models.SecurityQuestionLog{},
+		&models.Notification{},
+		&models.EmailLog{},
+		&models.SMSLog{},
+		&models.CloudPushReceipt{},
+		&models.ErrorCodeMapping{},
+		&models.AgentAuditRecord{},
+		&models.SupplyOrder{},
+		&models.Refund{},
+		&models.Statistics{},
+		&models.LoginLog{},
+		&models.ScriptErrorLog{},
+		&models.RegisterLog{},
+		&models.AuthQueryLog{},
+		&models.TrialRecord{},
+		&models.ChangePasswordLog{},
+		&models.ForgetPasswordLog{},
+		&models.RechargeLog{},
+		&models.TransferLog{},
+		&models.BalanceLog{},
+		&models.OrderAuditLog{},
+		&models.VerificationCode{},
+		&models.OperationLog{},
+	}
+
+	for _, model := range modelsToDelete {
+		if !tx.Migrator().HasTable(model) {
+			continue
+		}
+		if err := tx.Where("app_id = ?", appID).Delete(model).Error; err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // DeleteAppCascade 级联删除应用及其关联数据。
 func (s *AdminAppService) DeleteAppCascade(app *models.App) error {
 	return s.db.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Where("app_id = ?", app.AppID).Delete(&models.UserStorage{}).Error; err != nil {
+		if err := deleteAppLinkedRecords(tx, app.AppID); err != nil {
 			return err
 		}
-		if err := tx.Where("app_id = ?", app.AppID).Delete(&models.AppVersion{}).Error; err != nil {
-			return err
-		}
-		if err := tx.Where("app_id = ?", app.AppID).Delete(&models.Session{}).Error; err != nil {
-			return err
-		}
-		if err := tx.Where("app_id = ?", app.AppID).Delete(&models.LicenseUser{}).Error; err != nil {
-			return err
-		}
-		if err := tx.Where("app_id = ?", app.AppID).Delete(&models.Card{}).Error; err != nil {
-			return err
-		}
-		if err := tx.Where("app_id = ?", app.AppID).Delete(&models.Product{}).Error; err != nil {
-			return err
-		}
-		if err := tx.Where("app_id = ?", app.AppID).Delete(&models.Order{}).Error; err != nil {
-			return err
-		}
-		if err := tx.Where("app_id = ?", app.AppID).Delete(&models.CloudConfig{}).Error; err != nil {
-			return err
-		}
-		if err := tx.Where("app_id = ?", app.AppID).Delete(&models.Announcement{}).Error; err != nil {
-			return err
-		}
-		if err := tx.Where("app_id = ?", app.AppID).Delete(&models.AnnouncementTask{}).Error; err != nil {
-			return err
-		}
-
-		tx.Where("app_id = ?", app.AppID).Delete(&models.IPBlacklist{})
-		tx.Where("app_id = ?", app.AppID).Delete(&models.UserBlacklist{})
-		tx.Where("app_id = ?", app.AppID).Delete(&models.DeviceBlacklist{})
-		tx.Where("app_id = ?", app.AppID).Delete(&models.Coupon{})
-		tx.Where("app_id = ?", app.AppID).Delete(&models.UserCoupon{})
-		tx.Where("app_id = ?", app.AppID).Delete(&models.InviteCode{})
-		tx.Where("app_id = ?", app.AppID).Delete(&models.InviteRecord{})
-		tx.Where("app_id = ?", app.AppID).Delete(&models.Device{})
-		tx.Where("app_id = ?", app.AppID).Delete(&models.UserSecurityQuestion{})
-		tx.Where("app_id = ?", app.AppID).Delete(&models.SecurityQuestionLog{})
-		tx.Where("app_id = ?", app.AppID).Delete(&models.Notification{})
-		tx.Where("app_id = ?", app.AppID).Delete(&models.EmailLog{})
-		tx.Where("app_id = ?", app.AppID).Delete(&models.SMSLog{})
-		tx.Where("app_id = ?", app.AppID).Delete(&models.CloudPushReceipt{})
-		tx.Where("app_id = ?", app.AppID).Delete(&models.ErrorCodeMapping{})
-		tx.Where("app_id = ?", app.AppID).Delete(&models.AgentAuditRecord{})
-		tx.Where("app_id = ?", app.AppID).Delete(&models.SupplyOrder{})
-		tx.Where("app_id = ?", app.AppID).Delete(&models.Refund{})
-		tx.Where("app_id = ?", app.AppID).Delete(&models.Statistics{})
-		tx.Where("app_id = ?", app.AppID).Delete(&models.LoginLog{})
-		tx.Where("app_id = ?", app.AppID).Delete(&models.ScriptErrorLog{})
-		tx.Where("app_id = ?", app.AppID).Delete(&models.RegisterLog{})
-		tx.Where("app_id = ?", app.AppID).Delete(&models.AuthQueryLog{})
-		tx.Where("app_id = ?", app.AppID).Delete(&models.TrialRecord{})
-		tx.Where("app_id = ?", app.AppID).Delete(&models.ChangePasswordLog{})
-		tx.Where("app_id = ?", app.AppID).Delete(&models.ForgetPasswordLog{})
-		tx.Where("app_id = ?", app.AppID).Delete(&models.RechargeLog{})
-		tx.Where("app_id = ?", app.AppID).Delete(&models.TransferLog{})
-		tx.Where("app_id = ?", app.AppID).Delete(&models.BalanceLog{})
-		tx.Where("app_id = ?", app.AppID).Delete(&models.OrderAuditLog{})
-		tx.Where("app_id = ?", app.AppID).Delete(&models.VerificationCode{})
-		tx.Where("app_id = ?", app.AppID).Delete(&models.OperationLog{})
 
 		return tx.Delete(app).Error
 	})
+}
+
+// ForceDeleteAppCascade 强制删除应用及关联数据，并返回核心阻断数据摘要。
+func (s *AdminAppService) ForceDeleteAppCascade(app *models.App) (AdminAppDeleteSummary, error) {
+	blockers, err := s.CountDeleteBlockers(app.AppID)
+	if err != nil {
+		return AdminAppDeleteSummary{}, err
+	}
+
+	summary := AdminAppDeleteSummary{
+		AppID:      app.AppID,
+		AppName:    app.Name,
+		UserCount:  blockers.UserCount,
+		CardCount:  blockers.CardCount,
+		OrderCount: blockers.OrderCount,
+	}
+	err = s.db.Transaction(func(tx *gorm.DB) error {
+		if err := deleteAppLinkedRecords(tx, app.AppID); err != nil {
+			return err
+		}
+		return tx.Delete(app).Error
+	})
+	if err != nil {
+		return AdminAppDeleteSummary{}, err
+	}
+	return summary, nil
 }
 
 // CreateOperationLog 写入操作日志。

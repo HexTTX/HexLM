@@ -752,34 +752,6 @@ func DeleteApp(c *gin.Context) {
 		return
 	}
 
-	// 检查是否有关联数据
-	blockers, err := appService.CountDeleteBlockers(app.AppID)
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "删除应用失败，请稍后再试"})
-		return
-	}
-
-	// 如果有关联数据，返回错误提示
-	if blockers.UserCount > 0 || blockers.CardCount > 0 || blockers.OrderCount > 0 {
-		var warnings []string
-		if blockers.UserCount > 0 {
-			warnings = append(warnings, fmt.Sprintf("存在 %d 个授权用户", blockers.UserCount))
-		}
-		if blockers.CardCount > 0 {
-			warnings = append(warnings, fmt.Sprintf("存在 %d 张卡密", blockers.CardCount))
-		}
-		if blockers.OrderCount > 0 {
-			warnings = append(warnings, fmt.Sprintf("存在 %d 个订单", blockers.OrderCount))
-		}
-
-		c.JSON(http.StatusConflict, gin.H{
-			"error":      "应用存在关联数据，无法删除",
-			"details":    warnings,
-			"suggestion": "请先删除或迁移关联数据后再删除应用",
-		})
-		return
-	}
-
 	if err := appService.DeleteAppCascade(app); err != nil {
 		kit.Logger.Error("删除应用失败：事务提交失败",
 			zap.String("user_id", userID),
