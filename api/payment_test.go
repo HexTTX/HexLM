@@ -1,0 +1,220 @@
+package api
+
+import (
+	"net/http"
+	"testing"
+	"time"
+
+	"hexlm/config"
+	"hexlm/database/core"
+	"hexlm/database/models"
+	"hexlm/internal/kit"
+
+	"github.com/gin-gonic/gin"
+	"github.com/glebarez/sqlite"
+	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
+)
+
+func setupPaymentAPITestEnv(t *testing.T) *gorm.DB {
+	t.Helper()
+
+	gin.SetMode(gin.TestMode)
+	oldDB := core.DB
+	oldConfig := config.ConfigData
+
+	config.ConfigData = config.DefaultConfig()
+	require.NoError(t, kit.InitLogger("", "error", false))
+
+	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(&models.PaymentChannel{}, &models.Promotion{}))
+	core.DB = db
+
+	t.Cleanup(func() {
+		if sqlDB, err := db.DB(); err == nil {
+			_ = sqlDB.Close()
+		}
+		core.DB = oldDB
+		config.ConfigData = oldConfig
+	})
+
+	return db
+}
+
+func withPaymentAPIUser(userID string, params ...gin.Param) func(*gin.Context, *http.Request) {
+	return func(c *gin.Context, _ *http.Request) {
+		c.Set("user_id", userID)
+		c.Params = params
+	}
+}
+
+func TestCreateAndListPaymentChannelsUsesCurrentUserScope(t *testing.T) {
+	db := setupPaymentAPITestEnv(t)
+	require.NoError(t, db.Create(&models.PaymentChannel{
+		ID:        "channel-other",
+		UserID:    "owner-other",
+		Name:      "Other Channel",
+		Code:      "card",
+		Type:      "card",
+		Status:    models.PaymentChannelStatusActive,
+		SortOrder: 1,
+	}).Error)
+
+	createResp := invokeJSONHandler(t, CreatePaymentChannel, http.MethodPost, "/api/v1/payment/channels", map[string]any{
+		"name":       "Manual Channel",
+		"code":       "manual",
+		"type":       "offline",
+		"sort_order": 3,
+	}, withPaymentAPIUser("owner-payment"))
+	require.Equal(t, http.StatusOK, createResp.Code)
+
+	created := decodeJSONBody(t, createResp)
+	require.NotEmpty(t, created["id"])
+	require.Equal(t, "owner-payment", created["user_id"])
+	require.Equal(t, models.PaymentChannelStatusActive, created["status"])
+
+	listResp := invokeJSONHandler(t, GetPaymentChannels, http.MethodGet, "/api/v1/payment/channels?status=active&type=offline", nil, withPaymentAPIUser("owner-payment"))
+	require.Equal(t, http.StatusOK, listResp.Code)
+
+	list := decodeJSONBody(t, listResp)
+	require.Equal(t, float64(1), list["total"])
+	items := list["items"].([]any)
+	require.Len(t, items, 1)
+	item := items[0].(map[string]any)
+	require.Equal(t, "Manual Channel", item["name"])
+	require.Equal(t, "owner-payment", item["user_id"])
+}
+
+func TestDeletePaymentChannelRemovesItFromAPIResults(t *testing.T) {
+	db := setupPaymentAPITestEnv(t)
+	require.NoError(t, db.Create(&models.PaymentChannel{
+		ID:     "channel-delete",
+		UserID: "owner-payment",
+		Name:   "Delete Me",
+		Code:   "card",
+		Type:   "card",
+		Status: models.PaymentChannelStatusActive,
+	}).Error)
+
+	deleteResp := invokeJSONHandler(t, DeletePaymentChannel, http.MethodDelete, "/api/v1/payment/channels/channel-delete", nil, withPaymentAPIUser("owner-payment", gin.Param{Key: "id", Value: "channel-delete"}))
+	require.Equal(t, http.StatusOK, deleteResp.Code)
+	require.Equal(t, "删除成功", decodeJSONBody(t, deleteResp)["message"])
+
+	getResp := invokeJSONHandler(t, GetPaymentChannel, http.MethodGet, "/api/v1/payment/channels/channel-delete", nil, withPaymentAPIUser("owner-payment", gin.Param{Key: "id", Value: "channel-delete"}))
+	require.Equal(t, http.StatusNotFound, getResp.Code)
+
+	listResp := invokeJSONHandler(t, GetPaymentChannels, http.MethodGet, "/api/v1/payment/channels", nil, withPaymentAPIUser("owner-payment"))
+	require.Equal(t, http.StatusOK, listResp.Code)
+	body := decodeJSONBody(t, listResp)
+	require.Equal(t, float64(0), body["total"])
+	require.Empty(t, body["items"])
+}
+
+func TestSortPaymentChannelsDoesNotMoveOtherUsersChannels(t *testing.T) {
+	db := setupPaymentAPITestEnv(t)
+	require.NoError(t, db.Create(&[]models.PaymentChannel{
+		{ID: "channel-owned-1", UserID: "owner-payment", Name: "One", Code: "card", Type: "card", Status: models.PaymentChannelStatusActive, SortOrder: 1},
+		{ID: "channel-owned-2", UserID: "owner-payment", Name: "Two", Code: "manual", Type: "offline", Status: models.PaymentChannelStatusActive, SortOrder: 2},
+		{ID: "channel-other", UserID: "owner-other", Name: "Other", Code: "card", Type: "card", Status: models.PaymentChannelStatusActive, SortOrder: 7},
+	}).Error)
+
+	resp := invokeJSONHandler(t, SortPaymentChannels, http.MethodPost, "/api/v1/payment/channels/sort", map[string]any{
+		"orders": []map[string]any{
+			{"id": "channel-owned-1", "sort_order": 20},
+			{"id": "channel-owned-2", "sort_order": 10},
+			{"id": "channel-other", "sort_order": 99},
+		},
+	}, withPaymentAPIUser("owner-payment"))
+	require.Equal(t, http.StatusOK, resp.Code)
+
+	var ownedOne, ownedTwo, other models.PaymentChannel
+	require.NoError(t, db.Where("id = ?", "channel-owned-1").First(&ownedOne).Error)
+	require.NoError(t, db.Where("id = ?", "channel-owned-2").First(&ownedTwo).Error)
+	require.NoError(t, db.Where("id = ?", "channel-other").First(&other).Error)
+	require.Equal(t, 20, ownedOne.SortOrder)
+	require.Equal(t, 10, ownedTwo.SortOrder)
+	require.Equal(t, 7, other.SortOrder)
+}
+
+func TestTestPaymentChannelHandlesLocalAndInvalidConfigurations(t *testing.T) {
+	db := setupPaymentAPITestEnv(t)
+	require.NoError(t, db.Create(&[]models.PaymentChannel{
+		{ID: "channel-card", UserID: "owner-payment", Name: "Card", Code: "card", Type: "card", Status: models.PaymentChannelStatusActive, Config: `{}`},
+		{ID: "channel-invalid", UserID: "owner-payment", Name: "Invalid", Code: "manual", Type: "offline", Status: models.PaymentChannelStatusActive, Config: `{bad-json`},
+	}).Error)
+
+	cardResp := invokeJSONHandler(t, TestPaymentChannel, http.MethodPost, "/api/v1/payment/channels/channel-card/test", nil, withPaymentAPIUser("owner-payment", gin.Param{Key: "id", Value: "channel-card"}))
+	require.Equal(t, http.StatusOK, cardResp.Code)
+	cardBody := decodeJSONBody(t, cardResp)
+	require.Equal(t, true, cardBody["success"])
+	require.Equal(t, "卡密支付无需外部连接", cardBody["message"])
+
+	invalidResp := invokeJSONHandler(t, TestPaymentChannel, http.MethodPost, "/api/v1/payment/channels/channel-invalid/test", nil, withPaymentAPIUser("owner-payment", gin.Param{Key: "id", Value: "channel-invalid"}))
+	require.Equal(t, http.StatusOK, invalidResp.Code)
+	invalidBody := decodeJSONBody(t, invalidResp)
+	require.Equal(t, false, invalidBody["success"])
+	require.Equal(t, "配置格式错误", invalidBody["message"])
+}
+
+func TestPromotionAPICreateUpdateStatusAndDelete(t *testing.T) {
+	db := setupPaymentAPITestEnv(t)
+
+	createResp := invokeJSONHandler(t, CreatePromotion, http.MethodPost, "/api/v1/promotions", map[string]any{
+		"app_id":         "app-promo",
+		"name":           "Launch Promo",
+		"type":           models.PromotionTypeDiscount,
+		"discount_type":  "percent",
+		"discount_value": 15,
+		"start_at":       "2026-05-15",
+		"end_at":         "2026-05-30T23:59:59Z",
+	}, withPaymentAPIUser("owner-payment"))
+	require.Equal(t, http.StatusOK, createResp.Code)
+	created := decodeJSONBody(t, createResp)
+	promotionID := created["channel_id"].(string)
+	require.NotEmpty(t, promotionID)
+	require.Equal(t, models.PromotionStatusDraft, created["status"])
+
+	updateResp := invokeJSONHandler(t, UpdatePromotion, http.MethodPut, "/api/v1/promotions/"+promotionID, map[string]any{
+		"name":     "Launch Promo Updated",
+		"start_at": nil,
+	}, withPaymentAPIUser("owner-payment", gin.Param{Key: "id", Value: promotionID}))
+	require.Equal(t, http.StatusOK, updateResp.Code)
+	require.Equal(t, "Launch Promo Updated", decodeJSONBody(t, updateResp)["name"])
+
+	statusResp := invokeJSONHandler(t, UpdatePromotionStatus, http.MethodPost, "/api/v1/promotions/"+promotionID+"/status", map[string]any{
+		"status": models.PromotionStatusActive,
+	}, withPaymentAPIUser("owner-payment", gin.Param{Key: "id", Value: promotionID}))
+	require.Equal(t, http.StatusOK, statusResp.Code)
+
+	deleteResp := invokeJSONHandler(t, DeletePromotion, http.MethodDelete, "/api/v1/promotions/"+promotionID, nil, withPaymentAPIUser("owner-payment", gin.Param{Key: "id", Value: promotionID}))
+	require.Equal(t, http.StatusOK, deleteResp.Code)
+
+	var remaining int64
+	require.NoError(t, db.Model(&models.Promotion{}).Where("user_id = ?", "owner-payment").Count(&remaining).Error)
+	require.Equal(t, int64(0), remaining)
+}
+
+func TestGetPaymentChannelCertStatusReportsWxpayCertificateValidity(t *testing.T) {
+	db := setupPaymentAPITestEnv(t)
+	expireAt := time.Now().Add(48 * time.Hour).UTC()
+	require.NoError(t, db.Create(&models.PaymentChannel{
+		ID:     "channel-wxpay",
+		UserID: "owner-payment",
+		Name:   "Wxpay",
+		Code:   "wxpay",
+		Type:   "online",
+		Status: models.PaymentChannelStatusActive,
+		Config: `{"platform_certs":[{"serial_no":"serial-1","expire_at":"` + expireAt.Format(time.RFC3339) + `","downloaded_at":"2026-05-15T00:00:00Z"}]}`,
+	}).Error)
+
+	resp := invokeJSONHandler(t, GetPaymentChannelCertStatus, http.MethodGet, "/api/v1/payment/channels/channel-wxpay/certs", nil, withPaymentAPIUser("owner-payment", gin.Param{Key: "id", Value: "channel-wxpay"}))
+	require.Equal(t, http.StatusOK, resp.Code)
+
+	body := decodeJSONBody(t, resp)
+	require.Equal(t, "channel-wxpay", body["channel_id"])
+	require.Equal(t, true, body["has_valid_cert"])
+	certs := body["certs"].([]any)
+	require.Len(t, certs, 1)
+	require.Equal(t, "serial-1", certs[0].(map[string]any)["serial_no"])
+}
