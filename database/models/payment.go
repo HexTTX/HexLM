@@ -55,6 +55,14 @@ func (PaymentChannel) TableName() string {
 	return "payment_channels"
 }
 
+// BeforeCreate 创建前生成支付渠道 ID。
+func (p *PaymentChannel) BeforeCreate(tx *gorm.DB) error {
+	if p.ID == "" {
+		p.ID = uuid.New().String()
+	}
+	return nil
+}
+
 // PaymentChannelStatus 支付渠道状态
 const (
 	PaymentChannelStatusActive   = "active"

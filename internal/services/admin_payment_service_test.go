@@ -52,6 +52,14 @@ func TestAdminPaymentServiceListCreateAndGetPaymentChannels(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "stripe", stored.Code)
 
+	autoCreated := &models.PaymentChannel{UserID: "owner-1", Name: "Auto Created", Code: "manual", Type: "offline", Status: models.PaymentChannelStatusActive}
+	require.NoError(t, service.CreatePaymentChannel(autoCreated))
+	require.NotEmpty(t, autoCreated.ID)
+
+	autoStored, err := service.GetPaymentChannelForUser(autoCreated.ID, "owner-1")
+	require.NoError(t, err)
+	require.Equal(t, "manual", autoStored.Code)
+
 	_, err = service.GetPaymentChannelForUser("channel-other-owner", "owner-1")
 	require.Error(t, err)
 }
