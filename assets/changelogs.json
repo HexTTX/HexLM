@@ -31,7 +31,7 @@
     "id": "3.4.4",
     "version": "3.4.4",
     "date": "2026-05-26",
-    "tag": "latest",
+    "tag": "stable",
     "changes": [
       {
         "type": "feature",

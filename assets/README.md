@@ -18,4 +18,4 @@ Default SHA256:
 cabf0493883e94015da95ce9ef22b514d9494eb47f66b22942c7710c5d6720be
 ```
 
-To update this asset, change the pinned URL and checksum together in `Dockerfile`, `.github/workflows/release.yml`, and `deploy.sh`.
+To update this asset, change the pinned URL and checksum together in `Dockerfile`, `.github/workflows/release.yml`, and `deploy/deploy.sh`.

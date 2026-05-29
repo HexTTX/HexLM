@@ -18,7 +18,7 @@ This changelog is generated from `assets/changelogs.json`.
 - 个人资料与应用配置界面优化，补充配置项图标和提示，提升后台配置辨识度。
 - 数据概况地图高亮和热力颜色跟随当前主题色，主题切换后的视觉一致性更好。
 
-## v3.4.4 - 2026-05-26 - latest
+## v3.4.4 - 2026-05-26 - stable
 
 ### Features
 
