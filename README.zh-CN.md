@@ -121,6 +121,7 @@ docker compose --env-file .env -f deploy/compose/docker-compose.sqlite.local.yml
 | [English README](README.md) | 英文项目介绍、部署和后台功能概览 | `README.md` |
 | [API 文档](docs/API.md) | 对外接口分类、入口和响应约定 | `docs/API.md` |
 | [部署文档](docs/DEPLOYMENT.md) | 部署模式、启动命令和升级说明 | `docs/DEPLOYMENT.md` |
+| [发布检查清单](docs/RELEASE.md) | 发布前检查命令、版本事实源和人工门禁 | `docs/RELEASE.md` |
 | [配置文档](docs/CONFIGURATION.md) | 配置文件、环境变量和运行设置 | `docs/CONFIGURATION.md` |
 | [架构文档](docs/ARCHITECTURE.md) | 系统模块、存储布局和后台嵌入模型 | `docs/ARCHITECTURE.md` |
 | [故障排查](docs/TROUBLESHOOTING.md) | 常见部署与运行检查 | `docs/TROUBLESHOOTING.md` |
@@ -161,13 +162,20 @@ npm run dev
 构建检查：
 
 ```bash
+make release-preflight
+```
+
+手动等价命令：
+
+```bash
 cd frontend
 npm run build
 npm run test -- --run
 
 cd ..
 go test ./...
-go build .
+go test ./api -run TestReleaseFactsStayInSync -count=1
+git diff --check
 ```
 
 ---

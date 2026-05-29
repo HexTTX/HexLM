@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { flushPromises, mount } from '@vue/test-utils'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import DocsTools from './DocsTools.vue'
 import DocsRequestEditorPanel from './components/DocsRequestEditorPanel.vue'
@@ -59,6 +59,7 @@ const mockedApiGet = vi.mocked(api.get)
 const mockedToolGet = vi.mocked(toolApi.get)
 const mockedToolPost = vi.mocked(toolApi.post)
 const mockedDocsGet = vi.mocked(docsApi.get)
+const mountedWrappers: VueWrapper[] = []
 const clientAuthHeaders = (extra: Record<string, unknown> = {}) => expect.objectContaining({
   'X-App-ID': 'app-1',
   'X-Timestamp': '1779098400',
@@ -144,6 +145,7 @@ async function mountDocsTools() {
   const wrapper = mount(DocsTools, {
     attachTo: document.body
   })
+  mountedWrappers.push(wrapper)
   await flushPromises()
   await flushPromises()
   return wrapper
@@ -202,6 +204,9 @@ describe('DocsTools', () => {
   })
 
   afterEach(() => {
+    for (const wrapper of mountedWrappers.splice(0)) {
+      wrapper.unmount()
+    }
     vi.clearAllTimers()
     vi.useRealTimers()
     document.body.innerHTML = ''

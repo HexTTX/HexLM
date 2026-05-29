@@ -1,4 +1,4 @@
-.PHONY: build build-dev build-release build-linux build-windows build-darwin build-all clean frontend test test-backend test-frontend test-coverage test-all run
+.PHONY: build build-dev build-release build-linux build-windows build-darwin build-all clean frontend test test-backend test-frontend test-release-facts test-coverage test-all release-preflight run
 
 VERSION ?= $(shell powershell -NoProfile -Command "$$m = Select-String -Path 'api/system_about.go' -Pattern 'Version\s+=' | Select-Object -First 1; if ($$m) { ($$m.Line -split '\"')[1] }")
 BUILD_DATE := $(shell powershell -NoProfile -Command "Get-Date -Format yyyy-MM-dd")
@@ -37,6 +37,9 @@ test-backend: frontend
 test-frontend:
 	cd frontend && npm run test -- --run
 
+test-release-facts:
+	go test ./api -run TestReleaseFactsStayInSync -count=1
+
 test: test-backend
 
 test-coverage: frontend
@@ -44,6 +47,12 @@ test-coverage: frontend
 	go tool cover -html=coverage.out -o coverage.html
 
 test-all: test-backend test-frontend
+
+release-preflight:
+	$(MAKE) test-backend
+	$(MAKE) test-frontend
+	$(MAKE) test-release-facts
+	git diff --check
 
 clean:
 	rm -rf $(DIST_DIR) coverage.out coverage.html frontend/dist

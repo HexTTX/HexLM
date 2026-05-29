@@ -31,7 +31,13 @@ npm run dev
 
 ## 测试
 
-提交前建议运行：
+提交前建议至少运行相关测试。准备发布或合并发布候选时，运行完整发布前检查：
+
+```bash
+make release-preflight
+```
+
+如果当前机器没有 `make`，手动运行等价命令：
 
 ```bash
 cd frontend
@@ -40,7 +46,11 @@ npm run test -- --run
 
 cd ..
 go test ./...
+go test ./api -run TestReleaseFactsStayInSync -count=1
+git diff --check
 ```
+
+发布流程和人工门禁详见 [RELEASE.md](RELEASE.md)。
 
 ## 代码规范
 
@@ -59,4 +69,3 @@ PR 描述建议包含：
 - 测试结果。
 - 部署或迁移影响。
 - UI 变更截图。
-

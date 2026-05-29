@@ -121,6 +121,7 @@ After startup:
 | [Chinese README](README.zh-CN.md) | Main Chinese project overview | `README.zh-CN.md` |
 | [API Documentation](docs/API.md) | Public API categories, entry points, and response conventions | `docs/API.md` |
 | [Deployment Guide](docs/DEPLOYMENT.md) | Deployment modes, startup commands, upgrade notes | `docs/DEPLOYMENT.md` |
+| [Release Checklist](docs/RELEASE.md) | Release preflight command, fact sources, and manual gates | `docs/RELEASE.md` |
 | [Configuration Guide](docs/CONFIGURATION.md) | Configuration files, environment variables, runtime settings | `docs/CONFIGURATION.md` |
 | [Architecture](docs/ARCHITECTURE.md) | System modules, storage layout, admin embedding model | `docs/ARCHITECTURE.md` |
 | [Troubleshooting](docs/TROUBLESHOOTING.md) | Common deployment and runtime checks | `docs/TROUBLESHOOTING.md` |
@@ -161,13 +162,20 @@ npm run dev
 Build checks:
 
 ```bash
+make release-preflight
+```
+
+Manual equivalent:
+
+```bash
 cd frontend
 npm run build
 npm run test -- --run
 
 cd ..
 go test ./...
-go build .
+go test ./api -run TestReleaseFactsStayInSync -count=1
+git diff --check
 ```
 
 ---
