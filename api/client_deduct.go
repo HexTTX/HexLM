@@ -10,6 +10,7 @@ import (
 	"hexlm/internal/services"
 
 	"github.com/gin-gonic/gin"
+	"go.uber.org/zap"
 )
 
 type DeductPointsRequest struct {
@@ -21,7 +22,8 @@ type DeductPointsRequest struct {
 func ClientDeductPoints(c *gin.Context) {
 	app := middleware.GetAppFromContext(c)
 	user := middleware.GetUserFromContext(c)
-	if app == nil || user == nil {
+	session := middleware.GetSessionFromContext(c)
+	if app == nil || user == nil || session == nil {
 		kit.UserNotLogin(c)
 		return
 	}
@@ -41,9 +43,24 @@ func ClientDeductPoints(c *gin.Context) {
 
 	result, err := serviceProvider().Session().DeductPoints(user, req.Points)
 	if err != nil {
+		fields := append(kit.LogRequestFields(c, session.SessionID),
+			zap.String(kit.LogFieldAppID, app.AppID),
+			zap.String(kit.LogFieldUserID, user.UserID),
+			zap.String(kit.LogFieldSessionID, session.SessionID),
+			zap.Int("points", req.Points),
+			zap.Error(err),
+		)
 		if errors.Is(err, services.ErrSessionInsufficientBalance) {
+			fields = append(fields, kit.LogErrorCode(kit.CodeInsufficientBalance))
+			if kit.Logger != nil {
+				kit.Logger.Warn("client deduct points failed", fields...)
+			}
 			kit.InsufficientBalance(c)
 			return
+		}
+		fields = append(fields, kit.LogErrorCode(kit.CodeDeductFailed))
+		if kit.Logger != nil {
+			kit.Logger.Error("client deduct points failed", fields...)
 		}
 		kit.DeductFailed(c)
 		return

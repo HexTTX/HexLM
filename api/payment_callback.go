@@ -10,6 +10,7 @@ import (
 	"hexlm/payment/wxpay"
 
 	"github.com/gin-gonic/gin"
+	"go.uber.org/zap"
 )
 
 // PaymentCallbackRequest 支付回调请求
@@ -22,7 +23,10 @@ func AlipayCallback(c *gin.Context) {
 	// 读取原始请求体
 	rawBody, err := io.ReadAll(c.Request.Body)
 	if err != nil {
-		kit.SugaredLogger.Error("failed to read callback body: %v", err)
+		fields := append(paymentCallbackLogFields(c, "", nil, kit.CodePaymentFailed), zap.Error(err))
+		if kit.Logger != nil {
+			kit.Logger.Error("payment callback read body failed", fields...)
+		}
 		c.String(http.StatusBadRequest, "fail")
 		return
 	}
@@ -36,7 +40,10 @@ func AlipayCallback(c *gin.Context) {
 	// 获取渠道配置
 	config, err := getPaymentChannelConfig(channelCode)
 	if err != nil {
-		kit.SugaredLogger.Error("failed to get channel config: %v", err)
+		fields := append(paymentCallbackLogFields(c, channelCode, nil, kit.CodePaymentFailed), zap.Error(err))
+		if kit.Logger != nil {
+			kit.Logger.Error("payment callback channel config failed", fields...)
+		}
 		c.String(http.StatusBadRequest, "fail")
 		return
 	}
@@ -44,7 +51,10 @@ func AlipayCallback(c *gin.Context) {
 	// 创建支付提供商
 	provider, err := alipay.New(config)
 	if err != nil {
-		kit.SugaredLogger.Error("failed to create provider: %v", err)
+		fields := append(paymentCallbackLogFields(c, channelCode, nil, kit.CodePaymentFailed), zap.Error(err))
+		if kit.Logger != nil {
+			kit.Logger.Error("payment callback provider creation failed", fields...)
+		}
 		c.String(http.StatusBadRequest, "fail")
 		return
 	}
@@ -59,7 +69,10 @@ func AlipayCallback(c *gin.Context) {
 
 	notification, err := provider.VerifyNotification(rawBody, headers)
 	if err != nil {
-		kit.SugaredLogger.Error("failed to verify notification: %v", err)
+		fields := append(paymentCallbackLogFields(c, channelCode, nil, kit.CodePaymentFailed), zap.Error(err))
+		if kit.Logger != nil {
+			kit.Logger.Error("payment callback verification failed", fields...)
+		}
 		c.String(http.StatusBadRequest, "fail")
 		return
 	}
@@ -68,7 +81,10 @@ func AlipayCallback(c *gin.Context) {
 	if notification.Status == payment.PaymentStatusPaid {
 		err = handlePaymentSuccess(notification)
 		if err != nil {
-			kit.SugaredLogger.Error("failed to handle payment success: %v", err)
+			fields := append(paymentCallbackLogFields(c, channelCode, notification, kit.CodePaymentFailed), zap.Error(err))
+			if kit.Logger != nil {
+				kit.Logger.Error("payment callback success handling failed", fields...)
+			}
 			c.String(http.StatusInternalServerError, "fail")
 			return
 		}
@@ -83,7 +99,10 @@ func WxpayCallback(c *gin.Context) {
 	// 读取原始请求体
 	rawBody, err := io.ReadAll(c.Request.Body)
 	if err != nil {
-		kit.SugaredLogger.Error("failed to read callback body: %v", err)
+		fields := append(paymentCallbackLogFields(c, "", nil, kit.CodePaymentFailed), zap.Error(err))
+		if kit.Logger != nil {
+			kit.Logger.Error("payment callback read body failed", fields...)
+		}
 		c.JSON(http.StatusOK, gin.H{"code": "FAIL", "message": "read body failed"})
 		return
 	}
@@ -97,7 +116,10 @@ func WxpayCallback(c *gin.Context) {
 	// 获取渠道配置
 	config, err := getWxpayChannelConfig(channelCode)
 	if err != nil {
-		kit.SugaredLogger.Error("failed to get channel config: %v", err)
+		fields := append(paymentCallbackLogFields(c, channelCode, nil, kit.CodePaymentFailed), zap.Error(err))
+		if kit.Logger != nil {
+			kit.Logger.Error("payment callback channel config failed", fields...)
+		}
 		c.JSON(http.StatusOK, gin.H{"code": "FAIL", "message": "channel not found"})
 		return
 	}
@@ -105,7 +127,10 @@ func WxpayCallback(c *gin.Context) {
 	// 创建微信支付提供商
 	provider, err := wxpay.New(config)
 	if err != nil {
-		kit.SugaredLogger.Error("failed to create provider: %v", err)
+		fields := append(paymentCallbackLogFields(c, channelCode, nil, kit.CodePaymentFailed), zap.Error(err))
+		if kit.Logger != nil {
+			kit.Logger.Error("payment callback provider creation failed", fields...)
+		}
 		c.JSON(http.StatusOK, gin.H{"code": "FAIL", "message": "provider error"})
 		return
 	}
@@ -121,7 +146,10 @@ func WxpayCallback(c *gin.Context) {
 	// 验证回调通知
 	notification, err := provider.VerifyNotification(rawBody, headers)
 	if err != nil {
-		kit.SugaredLogger.Error("failed to verify notification: %v", err)
+		fields := append(paymentCallbackLogFields(c, channelCode, nil, kit.CodePaymentFailed), zap.Error(err))
+		if kit.Logger != nil {
+			kit.Logger.Error("payment callback verification failed", fields...)
+		}
 		c.JSON(http.StatusOK, gin.H{"code": "FAIL", "message": "verification failed"})
 		return
 	}
@@ -130,7 +158,10 @@ func WxpayCallback(c *gin.Context) {
 	if notification.Status == payment.PaymentStatusPaid {
 		err = handlePaymentSuccess(notification)
 		if err != nil {
-			kit.SugaredLogger.Error("failed to handle payment success: %v", err)
+			fields := append(paymentCallbackLogFields(c, channelCode, notification, kit.CodePaymentFailed), zap.Error(err))
+			if kit.Logger != nil {
+				kit.Logger.Error("payment callback success handling failed", fields...)
+			}
 			c.JSON(http.StatusOK, gin.H{"code": "FAIL", "message": "handle failed"})
 			return
 		}
@@ -155,6 +186,31 @@ func getWxpayChannelConfig(idOrCode string) (*payment.WxpayConfig, error) {
 // handlePaymentSuccess 处理支付成功
 func handlePaymentSuccess(notification *payment.PaymentNotification) error {
 	return serviceProvider().PaymentCallback().HandlePaymentSuccess(notification)
+}
+
+func paymentCallbackLogFields(c *gin.Context, channelCode string, notification *payment.PaymentNotification, code kit.ErrorCode) []zap.Field {
+	var operationCandidates []string
+	if notification != nil {
+		operationCandidates = append(operationCandidates, notification.OrderNo, notification.TradeNo)
+	}
+
+	fields := kit.LogRequestFields(c, operationCandidates...)
+	if channelCode != "" {
+		fields = append(fields, zap.String(kit.LogFieldPaymentChannelID, channelCode))
+	}
+	if notification != nil {
+		if notification.OrderNo != "" {
+			fields = append(fields, zap.String(kit.LogFieldOrderNo, notification.OrderNo))
+		}
+		if notification.TradeNo != "" {
+			fields = append(fields, zap.String(kit.LogFieldTradeNo, notification.TradeNo))
+		}
+		if notification.Status != "" {
+			fields = append(fields, zap.String(kit.LogFieldPaymentStatus, string(notification.Status)))
+		}
+	}
+	fields = append(fields, kit.LogErrorCode(code))
+	return fields
 }
 
 // RegisterPaymentCallbackRoutes 注册支付回调路由

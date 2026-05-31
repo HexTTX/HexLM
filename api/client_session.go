@@ -237,11 +237,18 @@ func ClientLogout(c *gin.Context) {
 	}
 
 	if err := serviceProvider().Session().LogoutSession(session); err != nil {
-		kit.Logger.Error("客户端登出更新会话状态失败",
+		fields := append(kit.LogRequestFields(c, session.SessionID),
+			kit.LogErrorCode(kit.CodeSystemError),
+		)
+		fields = append(fields,
 			zap.String("session_id", session.SessionID),
 			zap.String("user_id", session.UserID),
 			zap.String("app_id", session.AppID),
-			zap.Error(err))
+			zap.Error(err),
+		)
+		if kit.Logger != nil {
+			kit.Logger.Error("client logout session update failed", fields...)
+		}
 	}
 
 	c.JSON(http.StatusOK, gin.H{

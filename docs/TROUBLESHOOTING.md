@@ -59,6 +59,34 @@ go test ./...
 go build .
 ```
 
+## 按请求定位运行时故障
+
+接口响应头会返回 `X-Request-ID`。排查“支付了没到账”“创建订单失败”“客户端扣点失败”“会话登出异常”等问题时，先记录这个响应头，再结合响应里的业务 `code` / `reason` 和相关业务 ID 查后端日志。
+
+推荐排查顺序：
+
+1. 从浏览器网络面板、客户端日志或反向代理日志拿到 `X-Request-ID`。
+2. 用 `request_id` 搜索后端结构化日志，确认 HTTP 状态、路径和错误节点。
+3. 如果日志里有 `operation_id`，继续用它串起同一业务操作。
+4. 按业务场景补充搜索对应字段：
+   - 客户端授权、会话、扣点：`app_id`、`user_id`、`session_id`、`error_code`
+   - 商城订单：`app_id`、`product_id`、`order_no`、`payment_channel_id`、`error_code`
+   - 支付回调：`order_no`、`trade_no`、`payment_channel_id`、`payment_status`、`error_code`
+5. 再回到数据库或后台页面核对订单、用户余额、支付渠道配置和会话状态。
+
+核心日志字段约定：
+
+| 字段 | 含义 |
+|---|---|
+| `request_id` | 单次 HTTP 请求 ID，对应响应头 `X-Request-ID` |
+| `operation_id` | 单次业务操作 ID，优先使用订单号、会话 ID、交易号等业务标识，没有自然 ID 时回退到 `request_id` |
+| `error_code` | 后端业务错误码，便于和接口响应或错误码配置关联 |
+| `app_id` / `user_id` / `session_id` | 客户端授权、会话和扣点排查字段 |
+| `product_id` / `order_no` / `payment_channel_id` | 商城订单和支付链路排查字段 |
+| `trade_no` / `payment_status` | 支付平台交易号和回调状态 |
+
+日志中不应出现密码、密保答案、token、Authorization header、应用密钥、签名密钥、私钥、卡密明文、加密请求体或完整原始请求体。遇到这些内容应优先按安全问题处理。
+
 ## 清理商城软删除残留
 
 商城里的商品、支付渠道、优惠活动默认走软删除。正常管理后台删除成功后，这些记录会从常规列表和详情查询中消失，但数据库里仍会保留 `deleted_at IS NOT NULL` 的记录，直到显式清理。

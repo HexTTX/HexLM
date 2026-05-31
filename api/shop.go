@@ -17,6 +17,7 @@ import (
 	"hexlm/payment/wxpay"
 
 	"github.com/gin-gonic/gin"
+	"go.uber.org/zap"
 )
 
 // ========== 公开 API（销售页面使用）==========
@@ -412,7 +413,17 @@ func CreateShopOrder(c *gin.Context) {
 	// 发起支付
 	payURL, qrCode, err := initiatePayment(&order, channel, notifyURLBase, req.ReturnURL)
 	if err != nil {
-		kit.SugaredLogger.Errorf("initiate payment failed: %v", err)
+		fields := append(kit.LogRequestFields(c, order.OrderNo),
+			zap.String(kit.LogFieldAppID, req.AppID),
+			zap.String(kit.LogFieldProductID, product.ProductID),
+			zap.String(kit.LogFieldOrderNo, order.OrderNo),
+			zap.String(kit.LogFieldPaymentChannelID, channel.ID),
+			kit.LogErrorCode(kit.CodePaymentFailed),
+			zap.Error(err),
+		)
+		if kit.Logger != nil {
+			kit.Logger.Error("shop order payment initiation failed", fields...)
+		}
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "发起支付失败"})
 		return
 	}
