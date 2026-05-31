@@ -431,11 +431,10 @@ describe('DocsTools', () => {
     await flushPromises()
     await wrapper.find('textarea[aria-label="请求体"]').setValue('{"username":"HexUser"}')
     await buttonByText(wrapper, '发送').trigger('click')
-    for (let i = 0; i < 8; i += 1) {
-      await flushPromises()
-    }
 
-    expect(mockedToolPost).toHaveBeenCalled()
+    await vi.waitFor(() => {
+      expect(mockedToolPost).toHaveBeenCalled()
+    })
     const body = mockedToolPost.mock.calls[mockedToolPost.mock.calls.length - 1]?.[1]
     expect(typeof body).toBe('string')
     expect(String(body)).not.toContain('HexUser')
