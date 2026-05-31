@@ -259,6 +259,7 @@ const loadJWTState = async (): Promise<boolean> => {
 };
 
 const saveCaptchaSettings = async () => {
+    if (savingSecurity.value) return;
     savingSecurity.value = true;
     try {
         await api.put('system/security', {
@@ -282,6 +283,7 @@ const saveCaptchaSettings = async () => {
 };
 
 const doJWTAction = async (action: 'rotate' | 'invalidate') => {
+    if (jwtActing.value) return;
     jwtActing.value = action;
     try {
         await api.post('system/security/jwt', { action });
@@ -295,6 +297,7 @@ const doJWTAction = async (action: 'rotate' | 'invalidate') => {
 };
 
 const runAppKeyReencryption = async (dryRun: boolean) => {
+    if (appKeyActing.value) return;
     if (!dryRun && appKeyConfirmText.value.trim() !== 'REENCRYPT') {
         toast.error('请输入 REENCRYPT 后再执行');
         return;

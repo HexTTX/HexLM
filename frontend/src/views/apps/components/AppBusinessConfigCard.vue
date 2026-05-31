@@ -18,6 +18,7 @@ interface Props {
     loginModes: string[];
     loginModeWarning: string;
     loginModeAnimation: string;
+    regeneratingAppId?: boolean;
 }
 
 interface Emits {
@@ -58,7 +59,7 @@ const emit = defineEmits<Emits>();
                     </div>
                     <div class="flex gap-1">
                         <Input :model-value="props.appId" readonly class="h-9 font-mono text-[10px] tracking-tight flex-1 bg-muted/10" />
-                        <Button variant="outline" size="icon" class="h-9 w-9 shrink-0 border-border/50 bg-background/70 hover:border-primary/20 hover:bg-background/90" title="重置" @click="emit('regenerate-app-id')">
+                        <Button variant="outline" size="icon" class="h-9 w-9 shrink-0 border-border/50 bg-background/70 hover:border-primary/20 hover:bg-background/90" title="重置" :disabled="props.regeneratingAppId" @click="emit('regenerate-app-id')">
                             <RotateCw class="w-3.5 h-3.5" />
                         </Button>
                         <Button variant="outline" size="icon" class="h-9 w-9 shrink-0 border-border/50 bg-background/70 hover:border-primary/20 hover:bg-background/90" title="复制" @click="emit('copy-app-id')">

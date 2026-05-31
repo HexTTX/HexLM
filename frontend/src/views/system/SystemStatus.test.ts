@@ -275,6 +275,29 @@ describe('SystemStatus', () => {
     expect(requireWrapper(inputs[1], 'User IP max fails input not found').element.value).toBe('8')
   })
 
+  it('prevents duplicate captcha security saves while request is pending', async () => {
+    setupUser('admin')
+    let resolveSave: (value: { data: Record<string, never> }) => void = () => undefined
+    mockedApiPut.mockReturnValue(new Promise(resolve => {
+      resolveSave = resolve
+    }))
+    const wrapper = await mountSystemStatus()
+    mockedApiGet.mockClear()
+
+    const vm = wrapper.vm as unknown as { saveCaptchaSettings: () => Promise<void> }
+    void vm.saveCaptchaSettings()
+    void vm.saveCaptchaSettings()
+    await flushPromises()
+
+    expect(mockedApiPut).toHaveBeenCalledTimes(1)
+    expect(buttonByText(wrapper, '保存配置').attributes('disabled')).toBeDefined()
+
+    resolveSave({ data: {} })
+    await flushPromises()
+
+    expect(buttonByText(wrapper, '保存配置').attributes('disabled')).toBeUndefined()
+  })
+
   it('shows jwt rotate error and restores action button when request fails', async () => {
     setupUser('admin')
     const wrapper = await mountSystemStatus()
@@ -288,6 +311,29 @@ describe('SystemStatus', () => {
     expect(toast.error).toHaveBeenCalledWith('JWT 轮换失败')
     expect(toast.success).not.toHaveBeenCalledWith('JWT 已轮换')
     expect(mockedApiGet).not.toHaveBeenCalled()
+    expect(buttonByText(wrapper, '轮换 JWT').attributes('disabled')).toBeUndefined()
+  })
+
+  it('prevents duplicate jwt actions while request is pending', async () => {
+    setupUser('admin')
+    let resolveJWT: (value: { data: Record<string, never> }) => void = () => undefined
+    mockedApiPost.mockReturnValue(new Promise(resolve => {
+      resolveJWT = resolve
+    }))
+    const wrapper = await mountSystemStatus()
+    mockedApiGet.mockClear()
+
+    const vm = wrapper.vm as unknown as { doJWTAction: (action: 'rotate' | 'invalidate') => Promise<void> }
+    void vm.doJWTAction('rotate')
+    void vm.doJWTAction('rotate')
+    await flushPromises()
+
+    expect(mockedApiPost).toHaveBeenCalledTimes(1)
+    expect(buttonByText(wrapper, '轮换 JWT').attributes('disabled')).toBeDefined()
+
+    resolveJWT({ data: {} })
+    await flushPromises()
+
     expect(buttonByText(wrapper, '轮换 JWT').attributes('disabled')).toBeUndefined()
   })
 
@@ -382,6 +428,41 @@ describe('SystemStatus', () => {
     expect(wrapper.text()).toContain('失败明细')
     const textarea = wrapper.find('textarea')
     expect(textarea.element.value).toContain('app-1 secret_key_encrypted')
+  })
+
+  it('prevents duplicate app key dry-runs while request is pending', async () => {
+    setupUser('admin')
+    let resolveDryRun: (value: { data: Record<string, unknown> }) => void = () => undefined
+    mockedApiPost.mockReturnValue(new Promise(resolve => {
+      resolveDryRun = resolve
+    }))
+    const wrapper = await mountSystemStatus()
+
+    const vm = wrapper.vm as unknown as { runAppKeyReencryption: (dryRun: boolean) => Promise<void> }
+    void vm.runAppKeyReencryption(true)
+    void vm.runAppKeyReencryption(true)
+    await flushPromises()
+
+    expect(mockedApiPost).toHaveBeenCalledTimes(1)
+    expect(buttonByText(wrapper, 'Dry-run').attributes('disabled')).toBeDefined()
+
+    resolveDryRun({
+      data: {
+        dry_run: true,
+        total_apps: 1,
+        checked_apps: 1,
+        reencrypted_apps: 0,
+        skipped_apps: 0,
+        total_fields: 6,
+        checked_fields: 6,
+        reencrypted_fields: 0,
+        failed_fields: 0,
+        failures: []
+      }
+    })
+    await flushPromises()
+
+    expect(buttonByText(wrapper, 'Dry-run').attributes('disabled')).toBeUndefined()
   })
 
   it('refreshes all data successfully and switches refresh mode', async () => {

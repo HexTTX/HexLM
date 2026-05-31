@@ -348,6 +348,34 @@ describe('SessionMonitor', () => {
     expect(mockedApiPost).toHaveBeenCalledWith('/sessions/session-1/kick')
     expect(toast.error).toHaveBeenCalledWith('下线失败')
     expect(mockedApiGet).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('确认强制下线')
+    expect(exactButtonByText(wrapper, '确认下线').attributes('disabled')).toBeUndefined()
+  })
+
+  it('disables kick confirmation while request is pending and prevents duplicate submissions', async () => {
+    setupCurrentApp('app-1')
+    let resolveKick: (value: { data: Record<string, never> }) => void = () => undefined
+    mockedApiPost.mockReturnValue(new Promise(resolve => {
+      resolveKick = resolve
+    }))
+    const wrapper = await mountSessionMonitor()
+
+    await buttonByText(wrapper, '查看详情').trigger('click')
+    await flushPromises()
+    await buttonByText(wrapper, '强制下线').trigger('click')
+    await flushPromises()
+
+    await exactButtonByText(wrapper, '确认下线').trigger('click')
+    await exactButtonByText(wrapper, '确认下线').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPost).toHaveBeenCalledTimes(1)
+    expect(exactButtonByText(wrapper, '取消').attributes('disabled')).toBeDefined()
+    expect(exactButtonByText(wrapper, '确认下线').attributes('disabled')).toBeDefined()
+
+    resolveKick({ data: {} })
+    await flushPromises()
+
     expect(wrapper.text()).not.toContain('确认强制下线')
   })
 

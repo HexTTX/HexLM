@@ -461,6 +461,9 @@ const versionDragging = ref(false);
 const versionUploading = ref(false);
 const versionUploadProgress = ref(0);
 const selectedVersionFile = ref<File | null>(null);
+const deletingVersionId = ref('');
+const resettingVersionKeyId = ref('');
+const regeneratingKeyType = ref('');
 
 const newVersion = reactive({
     version: '',
@@ -513,12 +516,14 @@ const loadVersions = async () => {
 };
 
 const uploadSelectedFile = async () => {
+    if (versionUploading.value) return;
     if (!selectedVersionFile.value) return;
     await uploadVersionFile(selectedVersionFile.value);
 };
 
 const uploadVersionFile = async (file: File) => {
     if (!app.value) return;
+    if (versionUploading.value) return;
     if (!newVersion.version) {
         toast.warning('请先填写版本号');
         return;
@@ -564,6 +569,7 @@ const uploadVersionFile = async (file: File) => {
 
 const handleCreateVersion = async () => {
     if (!app.value) return;
+    if (versionUploading.value) return;
     if (!newVersion.version) {
         toast.warning('请填写版本号');
         return;
@@ -593,16 +599,18 @@ const handleCreateVersion = async () => {
 };
 
 const deleteVersion = async (v: AppVersion) => {
-    const confirmed = await confirm({
-        title: '删除版本',
-        message: `确定要删除版本 ${v.version} 吗？此操作不可恢复。`,
-        type: 'danger',
-        confirmText: '确认删除',
-        cancelText: '取消'
-    });
-    if (!confirmed) return;
-
+    if (deletingVersionId.value) return;
+    deletingVersionId.value = v.id;
     try {
+        const confirmed = await confirm({
+            title: '删除版本',
+            message: `确定要删除版本 ${v.version} 吗？此操作不可恢复。`,
+            type: 'danger',
+            confirmText: '确认删除',
+            cancelText: '取消'
+        });
+        if (!confirmed) return;
+
         await api.delete(`/apps/versions/${v.id}`);
         versions.value = versions.value.filter(item => item.id !== v.id);
         if (selectedVersionId.value === v.id) {
@@ -611,6 +619,8 @@ const deleteVersion = async (v: AppVersion) => {
         toast.deleted('版本已删除');
     } catch (error: unknown) {
         toast.error(getErrorMessage(error, '删除失败'));
+    } finally {
+        deletingVersionId.value = '';
     }
 };
 
@@ -715,23 +725,25 @@ const resetVersionKey = async () => {
     if (!selectedVersionId.value) return;
     const version = versions.value.find(v => v.id === selectedVersionId.value);
     if (!version) return;
+    if (resettingVersionKeyId.value) return;
 
-    const confirmed = await confirm({
-        title: '重置版本密钥',
-        message: `确定要重置版本 ${version.version} 的密钥吗？\n重置后旧密钥将立即失效，\n使用该版本的客户端将无法正常连接。`,
-        type: 'warning',
-        confirmText: '重置',
-        cancelText: '取消'
-    });
-    if (!confirmed) return;
-    
+    resettingVersionKeyId.value = version.id;
     try {
+        const confirmed = await confirm({
+            title: '重置版本密钥',
+            message: `确定要重置版本 ${version.version} 的密钥吗？\n重置后旧密钥将立即失效，\n使用该版本的客户端将无法正常连接。`,
+            type: 'warning',
+            confirmText: '重置',
+            cancelText: '取消'
+        });
+        if (!confirmed) return;
+
         const newKey = generateVersionKey();
-        await api.put(`/apps/versions/${selectedVersionId.value}`, {
+        await api.put(`/apps/versions/${version.id}`, {
             version_key: newKey
         });
         // 更新本地数据
-        const idx = versions.value.findIndex(v => v.id === selectedVersionId.value);
+        const idx = versions.value.findIndex(v => v.id === version.id);
         if (idx !== -1) {
             const currentVersion = versions.value[idx];
             if (currentVersion) {
@@ -741,6 +753,8 @@ const resetVersionKey = async () => {
         toast.success('版本密钥已重置');
     } catch (error: unknown) {
         toast.error(getErrorMessage(error, '重置失败'));
+    } finally {
+        resettingVersionKeyId.value = '';
     }
 };
 
@@ -1179,6 +1193,7 @@ const toggleCaptcha = (item: string) => {
 
 const handleRegenerate = async (type: string) => {
     if (!app.value) return;
+    if (regeneratingKeyType.value) return;
     const typeLabels: Record<string, string> = {
         app_id: '软件 ID',
         efficient: '高效模式密钥',
@@ -1188,17 +1203,19 @@ const handleRegenerate = async (type: string) => {
         advanced: '后量子密钥对'
     };
     const isNegotiationPublicKey = type === 'static' || type === 'dynamic';
-    const confirmed = await confirm({
-        title: isNegotiationPublicKey ? '重置协商公钥' : '重置确认',
-        message: isNegotiationPublicKey
-            ? '确定要重新生成当前加密模式的协商公钥吗？\n重置后旧公钥将立即失效，\n使用旧公钥的客户端将无法完成加密协商。'
-            : `确定要重新生成${typeLabels[type] || '密钥'}吗？将创建新版本密钥，旧密钥仍可使用，直到手动停用。客户端可以通过 X-Key-Version 头指定使用哪个版本的密钥。`,
-        type: 'warning',
-        confirmText: isNegotiationPublicKey ? '重置' : '确认重置',
-        cancelText: '取消'
-    });
-    if (!confirmed) return;
+    regeneratingKeyType.value = type;
     try {
+        const confirmed = await confirm({
+            title: isNegotiationPublicKey ? '重置协商公钥' : '重置确认',
+            message: isNegotiationPublicKey
+                ? '确定要重新生成当前加密模式的协商公钥吗？\n重置后旧公钥将立即失效，\n使用旧公钥的客户端将无法完成加密协商。'
+                : `确定要重新生成${typeLabels[type] || '密钥'}吗？将创建新版本密钥，旧密钥仍可使用，直到手动停用。客户端可以通过 X-Key-Version 头指定使用哪个版本的密钥。`,
+            type: 'warning',
+            confirmText: isNegotiationPublicKey ? '重置' : '确认重置',
+            cancelText: '取消'
+        });
+        if (!confirmed) return;
+
         const res = await api.post(`/apps/${app.value.app_id}/regenerate`, { type });
         if (res.data.updates) {
             Object.assign(form, res.data.updates);
@@ -1210,6 +1227,8 @@ const handleRegenerate = async (type: string) => {
         startSecretAutoHide();
     } catch (error) {
         toast.error('重置失败');
+    } finally {
+        regeneratingKeyType.value = '';
     }
 };
 
@@ -1307,6 +1326,7 @@ onUnmounted(() => {
                             :login-modes="loginModeList"
                             :login-mode-warning="loginModeWarning"
                             :login-mode-animation="loginModeAnimation"
+                            :regenerating-app-id="regeneratingKeyType === 'app_id'"
                             @show-help="showHelp('business')"
                             @update:name="form.name = $event"
                             @regenerate-app-id="handleRegenerate('app_id')"
@@ -1326,6 +1346,8 @@ onUnmounted(() => {
                         :versions="versions"
                         :selected-version-id="selectedVersionId"
                         :selected-version-key="selectedVersionKey"
+                        :version-key-resetting="!!resettingVersionKeyId"
+                        :regenerating-key-type="regeneratingKeyType"
                         @show-help="showHelp('encryption')"
                         @switch-encryption-mode="switchEncryptionMode"
                         @show-secret="openSecretDialog('show')"
@@ -1476,6 +1498,8 @@ onUnmounted(() => {
                         :version-uploading="versionUploading"
                         :version-upload-progress="versionUploadProgress"
                         :selected-version-file="selectedVersionFile"
+                        :version-deleting-id="deletingVersionId"
+                        :version-key-resetting-id="resettingVersionKeyId"
                         :dialog-input-class="dialogInputClass"
                         :dialog-select-trigger-class="dialogSelectTriggerClass"
                         :dialog-textarea-class="dialogTextareaClass"

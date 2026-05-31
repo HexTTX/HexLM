@@ -37,6 +37,8 @@ interface Props {
     versions: VersionOption[];
     selectedVersionId: string;
     selectedVersionKey: string;
+    versionKeyResetting?: boolean;
+    regeneratingKeyType?: string;
 }
 
 interface Emits {
@@ -168,7 +170,7 @@ const emit = defineEmits<Emits>();
                                 <Pencil class="h-3 w-3" />
                             </Button>
                             <Button variant="outline" size="icon" class="h-7 w-7 shrink-0 border-green-500/30 hover:bg-green-500/10"
-                                @click="emit('reset-version-key')" title="重置" :disabled="!props.selectedVersionId">
+                                @click="emit('reset-version-key')" title="重置" :disabled="!props.selectedVersionId || props.versionKeyResetting">
                                 <RotateCw class="h-3 w-3" />
                             </Button>
                             <Button variant="outline" size="icon" class="h-7 w-7 shrink-0 border-green-500/30 hover:bg-green-500/10"
@@ -225,7 +227,7 @@ const emit = defineEmits<Emits>();
                             </div>
                             <Button variant="outline" size="icon" class="h-7 w-7 shrink-0"
                                 :class="props.encryptionMode === 'static' ? 'border-violet-500/30 hover:bg-violet-500/10' : 'border-blue-500/30 hover:bg-blue-500/10'"
-                                @click="emit('regenerate-key', props.encryptionMode)" title="重置密钥">
+                                @click="emit('regenerate-key', props.encryptionMode)" title="重置密钥" :disabled="props.regeneratingKeyType === props.encryptionMode">
                                 <RotateCw class="h-3 w-3" />
                             </Button>
                             <Button variant="outline" size="icon" class="h-7 w-7 shrink-0"
@@ -285,7 +287,7 @@ const emit = defineEmits<Emits>();
                             </Button>
                             <Button variant="outline" size="icon" class="h-7 w-7 shrink-0"
                                 :class="props.encryptionMode === 'static' ? 'border-violet-500/30 hover:bg-violet-500/10' : 'border-blue-500/30 hover:bg-blue-500/10'"
-                                @click="emit('reset-version-key')" title="重置" :disabled="!props.selectedVersionId">
+                                @click="emit('reset-version-key')" title="重置" :disabled="!props.selectedVersionId || props.versionKeyResetting">
                                 <RotateCw class="h-3 w-3" />
                             </Button>
                             <Button variant="outline" size="icon" class="h-7 w-7 shrink-0"

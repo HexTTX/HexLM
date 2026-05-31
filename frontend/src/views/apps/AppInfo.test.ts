@@ -553,6 +553,77 @@ describe('AppInfo', () => {
     expect(wrapper.text()).not.toContain('version-key-1')
   })
 
+  it('disables version delete while request is pending and prevents duplicate submissions', async () => {
+    let resolveDelete: (value: { data: Record<string, never> }) => void = () => undefined
+    mockedApiDelete.mockReturnValue(new Promise(resolve => {
+      resolveDelete = resolve
+    }))
+    const wrapper = await mountAppInfo()
+
+    await triggerVersionSortMode?.()
+    await flushPromises()
+    const deleteButton = versionCardByText(wrapper, 'v1.0.0').find('button.text-destructive')
+
+    await deleteButton.trigger('click')
+    await flushPromises()
+    await deleteButton.trigger('click')
+    await flushPromises()
+
+    expect(mockedApiDelete).toHaveBeenCalledTimes(1)
+    expect(versionCardByText(wrapper, 'v1.0.0').find('button.text-destructive').attributes('disabled')).toBeDefined()
+
+    resolveDelete({ data: {} })
+    await flushPromises()
+
+    expect(wrapper.text()).not.toContain('v1.0.0')
+  })
+
+  it('disables version key reset while request is pending and prevents duplicate submissions', async () => {
+    let resolveReset: (value: { data: Record<string, never> }) => void = () => undefined
+    mockedApiPut.mockReturnValue(new Promise(resolve => {
+      resolveReset = resolve
+    }))
+    const wrapper = await mountAppInfo()
+    const versionsArea = versionSection(wrapper)
+
+    await firstTitleButton(wrapper, '重置密钥', versionsArea).trigger('click')
+    await flushPromises()
+    await firstTitleButton(wrapper, '重置密钥', versionsArea).trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPut).toHaveBeenCalledTimes(1)
+    expect(firstTitleButton(wrapper, '重置密钥', versionsArea).attributes('disabled')).toBeDefined()
+
+    resolveReset({ data: {} })
+    await flushPromises()
+
+    expect(firstTitleButton(wrapper, '重置密钥', versionsArea).attributes('disabled')).toBeUndefined()
+  })
+
+  it('disables app id regeneration while request is pending and prevents duplicate submissions', async () => {
+    let resolveRegenerate: (value: { data: { updates: Record<string, string> } }) => void = () => undefined
+    const wrapper = await mountAppInfo()
+    const businessArea = sectionByText(wrapper, '业务配置', '软件 ID', '收费模式')
+    mockedApiPost.mockClear()
+    mockedApiPost.mockReturnValue(new Promise(resolve => {
+      resolveRegenerate = resolve
+    }))
+
+    await firstTitleButton(wrapper, '重置', businessArea).trigger('click')
+    await flushPromises()
+    await firstTitleButton(wrapper, '重置', businessArea).trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPost).toHaveBeenCalledTimes(1)
+    expect(mockedApiPost).toHaveBeenCalledWith('/apps/app-1/regenerate', { type: 'app_id' })
+    expect(firstTitleButton(wrapper, '重置', businessArea).attributes('disabled')).toBeDefined()
+
+    resolveRegenerate({ data: { updates: { app_id: 'app-2' } } })
+    await flushPromises()
+
+    expect(firstTitleButton(wrapper, '重置', businessArea).attributes('disabled')).toBeUndefined()
+  })
+
   it('saves version drag sort order', async () => {
     const wrapper = await mountAppInfo()
     const dataTransfer = {

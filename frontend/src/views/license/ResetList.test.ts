@@ -244,6 +244,12 @@ describe('ResetList', () => {
     await exactButtonByText(wrapper, '通过').trigger('click')
     await flushPromises()
 
+    expect(wrapper.text()).toContain('确认通过换机申请')
+    expect(wrapper.text()).toContain('批准后旧设备绑定将被解除')
+
+    await exactButtonByText(wrapper, '确认通过').trigger('click')
+    await flushPromises()
+
     expect(mockedApiPut).toHaveBeenCalledWith('/logs/unbind/101/approve')
     expect(toast.success).toHaveBeenCalledWith('已批准换机申请')
     expect(mockedApiGet).toHaveBeenCalledWith('logs/unbind', {
@@ -259,6 +265,13 @@ describe('ResetList', () => {
     mockedApiGet.mockClear()
 
     await exactButtonByText(wrapper, '拒绝').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('确认拒绝换机申请')
+    expect(wrapper.text()).toContain('拒绝后用户仍会保留当前设备绑定')
+    expect(mockedApiPut).not.toHaveBeenCalled()
+
+    await exactButtonByText(wrapper, '确认拒绝').trigger('click')
     await flushPromises()
 
     expect(mockedApiPut).toHaveBeenCalledWith('/logs/unbind/101/reject')
@@ -278,10 +291,14 @@ describe('ResetList', () => {
 
     await exactButtonByText(wrapper, '通过').trigger('click')
     await flushPromises()
+    await exactButtonByText(wrapper, '确认通过').trigger('click')
+    await flushPromises()
 
     expect(mockedApiPut).toHaveBeenCalledWith('/logs/unbind/101/approve')
     expect(toast.error).toHaveBeenCalledWith('通过失败')
     expect(mockedApiGet).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('确认通过换机申请')
+    expect(exactButtonByText(wrapper, '确认通过').attributes('disabled')).toBeUndefined()
   })
 
   it('shows error and does not reload when rejecting a request fails', async () => {
@@ -292,10 +309,39 @@ describe('ResetList', () => {
 
     await exactButtonByText(wrapper, '拒绝').trigger('click')
     await flushPromises()
+    await exactButtonByText(wrapper, '确认拒绝').trigger('click')
+    await flushPromises()
 
     expect(mockedApiPut).toHaveBeenCalledWith('/logs/unbind/101/reject')
     expect(toast.error).toHaveBeenCalledWith('拒绝失败')
     expect(mockedApiGet).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('确认拒绝换机申请')
+    expect(exactButtonByText(wrapper, '确认拒绝').attributes('disabled')).toBeUndefined()
+  })
+
+  it('disables reset decision confirmation while request is pending and prevents duplicate submissions', async () => {
+    setupCurrentApp('app-1')
+    let resolveApprove: (value: { data: Record<string, never> }) => void = () => undefined
+    mockedApiPut.mockReturnValue(new Promise(resolve => {
+      resolveApprove = resolve
+    }))
+    const wrapper = await mountResetList()
+
+    await exactButtonByText(wrapper, '通过').trigger('click')
+    await flushPromises()
+
+    await exactButtonByText(wrapper, '确认通过').trigger('click')
+    await exactButtonByText(wrapper, '确认通过').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPut).toHaveBeenCalledTimes(1)
+    expect(exactButtonByText(wrapper, '取消').attributes('disabled')).toBeDefined()
+    expect(exactButtonByText(wrapper, '确认通过').attributes('disabled')).toBeDefined()
+
+    resolveApprove({ data: {} })
+    await flushPromises()
+
+    expect(wrapper.text()).not.toContain('确认通过换机申请')
   })
 
   it('shows error state and toast when request list fails', async () => {

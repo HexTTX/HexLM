@@ -116,6 +116,7 @@ const showDetailDialog = ref(false);
 const selectedSession = ref<Session | null>(null);
 const showKickDialog = ref(false);
 const kickTarget = ref<Session | null>(null);
+const kickingSession = ref(false);
 
 
 const filteredSessions = computed(() => sessions.value);
@@ -301,22 +302,33 @@ const viewDetail = (session: Session) => {
 };
 
 const confirmKick = (session: Session) => {
+    if (kickingSession.value) return;
     kickTarget.value = session;
     showKickDialog.value = true;
 };
 
-const kickSession = async () => {
-    if (kickTarget.value) {
-        try {
-            await api.post(`/sessions/${kickTarget.value.id}/kick`);
-            toast.success(`已踢出用户 ${kickTarget.value.username}`);
-            await loadSessions();
-        } catch (error: unknown) {
-            toast.error(getErrorMessage(error, '操作失败'));
-        }
+const closeKickDialog = (open: boolean) => {
+    if (kickingSession.value) return;
+    showKickDialog.value = open;
+    if (!open) {
+        kickTarget.value = null;
     }
-    showKickDialog.value = false;
-    kickTarget.value = null;
+};
+
+const kickSession = async () => {
+    if (!kickTarget.value || kickingSession.value) return;
+    kickingSession.value = true;
+    try {
+        await api.post(`/sessions/${kickTarget.value.id}/kick`);
+        toast.success(`已踢出用户 ${kickTarget.value.username}`);
+        await loadSessions();
+        showKickDialog.value = false;
+        kickTarget.value = null;
+    } catch (error: unknown) {
+        toast.error(getErrorMessage(error, '操作失败'));
+    } finally {
+        kickingSession.value = false;
+    }
 };
 
 // 帮助信息
@@ -569,7 +581,7 @@ const showHelp = () => {
     </Dialog>
 
     <!-- 踢出确认弹窗 -->
-    <Dialog :open="showKickDialog" @update:open="showKickDialog = $event">
+    <Dialog :open="showKickDialog" @update:open="closeKickDialog">
         <DialogContent class="max-w-[520px]">
             <DialogHeader>
                 <DialogTitle class="flex items-center text-destructive">
@@ -592,8 +604,8 @@ const showHelp = () => {
                 </div>
             </div>
             <DialogFooter>
-                <Button variant="outline" @click="showKickDialog = false">取消</Button>
-                <Button variant="destructive" @click="kickSession">确认下线</Button>
+                <Button variant="outline" :disabled="kickingSession" @click="closeKickDialog(false)">取消</Button>
+                <Button variant="destructive" :disabled="kickingSession" @click="kickSession">确认下线</Button>
             </DialogFooter>
         </DialogContent>
     </Dialog>

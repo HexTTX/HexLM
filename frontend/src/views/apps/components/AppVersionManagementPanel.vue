@@ -79,6 +79,8 @@ interface Props {
     versionUploading: boolean;
     versionUploadProgress: number;
     selectedVersionFile: File | null;
+    versionDeletingId?: string;
+    versionKeyResettingId?: string;
     dialogInputClass: string;
     dialogSelectTriggerClass: string;
     dialogTextareaClass: string;
@@ -252,6 +254,7 @@ const handleVersionFileSelect = (event: Event) => {
                                     <Button v-if="props.versionDragMode" variant="ghost" size="icon"
                                         tooltip="删除版本"
                                         class="h-7 w-7 text-destructive hover:text-destructive hover:bg-destructive/10 shrink-0"
+                                        :disabled="props.versionDeletingId === version.id"
                                         @click.stop="emit('delete-version', version)"
                                         @mousedown.stop @mouseup.stop>
                                         <Trash2 class="w-3.5 h-3.5" />
@@ -299,7 +302,7 @@ const handleVersionFileSelect = (event: Event) => {
                                             <Button variant="ghost" size="sm" class="h-5 w-5 p-0" :tooltip="props.showSecret ? '隐藏密钥' : '显示密钥'" @click.stop="emit('reveal-version-key')">
                                                 <component :is="props.showSecret ? EyeOff : Eye" class="w-3 h-3" />
                                             </Button>
-                                            <Button variant="ghost" size="sm" class="h-5 w-5 p-0" tooltip="重置密钥" @click.stop="emit('reset-version-key', version)">
+                                            <Button variant="ghost" size="sm" class="h-5 w-5 p-0" tooltip="重置密钥" :disabled="props.versionKeyResettingId === version.id" @click.stop="emit('reset-version-key', version)">
                                                 <RotateCw class="w-3 h-3" />
                                             </Button>
                                             <Button variant="ghost" size="sm" class="h-5 w-5 p-0" tooltip="编辑密钥" @click.stop="emit('edit-version-key', version)">

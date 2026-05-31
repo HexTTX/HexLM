@@ -76,9 +76,24 @@ const statusOptions: Array<{ v: ResetStatusFilter; l: string }> = [
 const isRefreshing = ref(false);
 const showDetailDialog = ref(false);
 const selectedRequest = ref<ResetRequest | null>(null);
+const showDecisionDialog = ref(false);
+const decisionTarget = ref<ResetRequest | null>(null);
+const decisionAction = ref<'approve' | 'reject' | null>(null);
+const decisionActing = ref(false);
 
 
 const filteredRequests = computed(() => requests.value);
+const decisionTitle = computed(() => decisionAction.value === 'approve' ? '确认通过换机申请' : '确认拒绝换机申请');
+const decisionMessage = computed(() => {
+    if (decisionAction.value === 'approve') {
+        return '批准后旧设备绑定将被解除，用户可使用新设备继续登录。';
+    }
+    return '拒绝后用户仍会保留当前设备绑定，新设备不会获得登录权限。';
+});
+const decisionConfirmText = computed(() => decisionAction.value === 'approve' ? '确认通过' : '确认拒绝');
+const isRequestActing = (requestId: number) => {
+    return decisionActing.value && decisionTarget.value?.id === requestId;
+};
 
 const loadRequests = async (refresh = false) => {
     if (!appStore.currentAppId) {
@@ -155,23 +170,60 @@ const viewDetail = (request: ResetRequest) => {
     showDetailDialog.value = true;
 };
 
-const approveRequest = async (request: ResetRequest) => {
+const openDecisionDialog = (request: ResetRequest, action: 'approve' | 'reject') => {
+    if (decisionActing.value) return;
+    decisionTarget.value = request;
+    decisionAction.value = action;
+    showDecisionDialog.value = true;
+};
+
+const closeDecisionDialog = (open: boolean) => {
+    if (decisionActing.value) return;
+    showDecisionDialog.value = open;
+    if (!open) {
+        decisionTarget.value = null;
+        decisionAction.value = null;
+    }
+};
+
+const approveRequest = async (request: ResetRequest): Promise<boolean> => {
     try {
         await api.put(`/logs/unbind/${request.id}/approve`);
         toast.success('已批准换机申请');
         await loadRequests();
+        return true;
     } catch (error: unknown) {
         toast.error(getErrorMessage(error, '操作失败'));
+        return false;
     }
 };
 
-const rejectRequest = async (request: ResetRequest) => {
+const rejectRequest = async (request: ResetRequest): Promise<boolean> => {
     try {
         await api.put(`/logs/unbind/${request.id}/reject`);
         toast.rejected('已拒绝换机申请');
         await loadRequests();
+        return true;
     } catch (error: unknown) {
         toast.error(getErrorMessage(error, '操作失败'));
+        return false;
+    }
+};
+
+const submitDecision = async () => {
+    if (!decisionTarget.value || !decisionAction.value || decisionActing.value) return;
+
+    decisionActing.value = true;
+    const succeeded = decisionAction.value === 'approve'
+        ? await approveRequest(decisionTarget.value)
+        : await rejectRequest(decisionTarget.value);
+    decisionActing.value = false;
+
+    if (succeeded) {
+        showDecisionDialog.value = false;
+        decisionTarget.value = null;
+        decisionAction.value = null;
+        showDetailDialog.value = false;
     }
 };
 
@@ -284,10 +336,10 @@ const showHelp = () => {
                         <!-- 操作按钮 -->
                         <div class="flex items-center space-x-2">
                             <template v-if="request.status === 'pending'">
-                                <Button size="sm" variant="outline" class="h-8 text-xs text-green-600 hover:text-green-700 hover:bg-green-50" @click="approveRequest(request)">
+                                <Button size="sm" variant="outline" class="h-8 text-xs text-green-600 hover:text-green-700 hover:bg-green-50" :disabled="isRequestActing(request.id)" @click="openDecisionDialog(request, 'approve')">
                                     <Check class="w-3.5 h-3.5 mr-1" /> 通过
                                 </Button>
-                                <Button size="sm" variant="outline" class="h-8 text-xs text-red-600 hover:text-red-700 hover:bg-red-50" @click="rejectRequest(request)">
+                                <Button size="sm" variant="outline" class="h-8 text-xs text-red-600 hover:text-red-700 hover:bg-red-50" :disabled="isRequestActing(request.id)" @click="openDecisionDialog(request, 'reject')">
                                     <X class="w-3.5 h-3.5 mr-1" /> 拒绝
                                 </Button>
                             </template>
@@ -372,11 +424,47 @@ const showHelp = () => {
                 </div>
             </div>
             <DialogFooter>
-                <Button variant="outline" @click="showDetailDialog = false">关闭</Button>
+                <Button variant="outline" :disabled="decisionActing" @click="showDetailDialog = false">关闭</Button>
                 <template v-if="selectedRequest?.status === 'pending'">
-                    <Button variant="outline" class="text-red-600" @click="rejectRequest(selectedRequest!); showDetailDialog = false">拒绝</Button>
-                    <Button @click="approveRequest(selectedRequest!); showDetailDialog = false">通过</Button>
+                    <Button variant="outline" class="text-red-600" :disabled="isRequestActing(selectedRequest.id)" @click="openDecisionDialog(selectedRequest!, 'reject')">拒绝</Button>
+                    <Button :disabled="isRequestActing(selectedRequest.id)" @click="openDecisionDialog(selectedRequest!, 'approve')">通过</Button>
                 </template>
+            </DialogFooter>
+        </DialogContent>
+    </Dialog>
+
+    <!-- 审核确认弹窗 -->
+    <Dialog :open="showDecisionDialog" @update:open="closeDecisionDialog">
+        <DialogContent class="max-w-[520px]">
+            <DialogHeader>
+                <DialogTitle class="flex items-center">
+                    <component :is="decisionAction === 'approve' ? CheckCircle : XCircle" class="w-5 h-5 mr-2" :class="decisionAction === 'approve' ? 'text-green-600' : 'text-red-600'" />
+                    {{ decisionTitle }}
+                </DialogTitle>
+            </DialogHeader>
+            <div v-if="decisionTarget" class="space-y-4 text-sm text-muted-foreground">
+                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
+                    <p>{{ decisionMessage }}</p>
+                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary">
+                        影响范围
+                    </span>
+                </div>
+                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
+                    <p>
+                        用户 <span class="font-bold text-foreground">{{ decisionTarget.username }}</span>
+                        将从 <span class="font-medium text-foreground">{{ decisionTarget.old_device }}</span>
+                        切换到 <span class="font-medium text-foreground">{{ decisionTarget.new_device }}</span>。
+                    </p>
+                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-cyan-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-cyan-600 dark:text-cyan-400">
+                        目标申请
+                    </span>
+                </div>
+            </div>
+            <DialogFooter>
+                <Button variant="outline" :disabled="decisionActing" @click="closeDecisionDialog(false)">取消</Button>
+                <Button :variant="decisionAction === 'reject' ? 'destructive' : 'default'" :disabled="decisionActing" @click="submitDecision">
+                    {{ decisionConfirmText }}
+                </Button>
             </DialogFooter>
         </DialogContent>
     </Dialog>
