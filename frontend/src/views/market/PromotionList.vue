@@ -15,7 +15,7 @@ import {
     Tag, Plus, Edit, Trash2, Gift, Percent, Ticket,
     Calendar, Eye, EyeOff, MoreHorizontal,
     Lightbulb, HelpCircle, ChevronLeft, ChevronRight, Package,
-    RefreshCw
+    RefreshCw, Loader2
 } from 'lucide-vue-next';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { cn } from '@/lib/utils';
@@ -356,7 +356,11 @@ const savePromotion = async () => {
     }
 };
 
+const togglingPromotionIds = ref<Set<string>>(new Set());
+
 const toggleStatus = async (promotion: Promotion) => {
+    if (togglingPromotionIds.value.has(promotion.channel_id)) return;
+    togglingPromotionIds.value = new Set(togglingPromotionIds.value).add(promotion.channel_id);
     try {
         let newStatus = promotion.status;
         if (promotion.status === 'active') newStatus = 'paused';
@@ -372,6 +376,10 @@ const toggleStatus = async (promotion: Promotion) => {
         newStatus === 'active' ? toast.enabled('活动已启动') : toast.paused('活动已暂停');
     } catch (error: unknown) {
         toast.error(getErrorMessage(error, '操作失败'));
+    } finally {
+        const next = new Set(togglingPromotionIds.value);
+        next.delete(promotion.channel_id);
+        togglingPromotionIds.value = next;
     }
 };
 
@@ -388,6 +396,25 @@ const deletePromotion = async (promotion: Promotion) => {
         }
         toast.error(getErrorMessage(error, '删除失败'));
     }
+};
+
+// 删除确认弹窗
+const deleteDialogOpen = ref(false);
+const deletingPromotion = ref<Promotion | null>(null);
+const deletingPromotionId = ref('');
+
+const confirmDelete = (promotion: Promotion) => {
+    deletingPromotion.value = promotion;
+    deleteDialogOpen.value = true;
+};
+
+const doDelete = async () => {
+    if (!deletingPromotion.value || deletingPromotionId.value) return;
+    deletingPromotionId.value = deletingPromotion.value.channel_id;
+    await deletePromotion(deletingPromotion.value);
+    deletingPromotionId.value = '';
+    deleteDialogOpen.value = false;
+    deletingPromotion.value = null;
 };
 
 const formatMoney = (amount: number) => {
@@ -565,11 +592,11 @@ const showHelp = () => {
                                     <DropdownMenuItem @click="openEditDialog(promotion)">
                                         <Edit class="w-4 h-4 mr-2" /> 编辑
                                     </DropdownMenuItem>
-                                    <DropdownMenuItem v-if="promotion.status !== 'ended'" @click="toggleStatus(promotion)">
+                                    <DropdownMenuItem v-if="promotion.status !== 'ended'" :disabled="togglingPromotionIds.has(promotion.channel_id)" @click="toggleStatus(promotion)">
                                         <component :is="promotion.status === 'active' ? EyeOff : Eye" class="w-4 h-4 mr-2" />
                                         {{ promotion.status === 'active' ? '暂停' : '启动' }}
                                     </DropdownMenuItem>
-                                    <DropdownMenuItem @click="deletePromotion(promotion)" class="text-destructive">
+                                    <DropdownMenuItem @click="confirmDelete(promotion)" class="text-destructive">
                                         <Trash2 class="w-4 h-4 mr-2" /> 删除
                                     </DropdownMenuItem>
                                 </DropdownMenuContent>
@@ -696,6 +723,45 @@ const showHelp = () => {
             <DialogFooter>
                 <Button variant="outline" @click="editDialogOpen = false">取消</Button>
                 <Button @click="savePromotion">保存</Button>
+            </DialogFooter>
+        </DialogContent>
+    </Dialog>
+
+    <!-- 删除确认弹窗 -->
+    <Dialog :open="deleteDialogOpen" @update:open="v => deleteDialogOpen = v">
+        <DialogContent class="max-w-[420px]">
+            <DialogHeader>
+                <DialogTitle class="flex items-center text-destructive">
+                    <Trash2 class="w-5 h-5 mr-2" />
+                    确认删除
+                </DialogTitle>
+                <DialogDescription class="sr-only">删除优惠活动确认</DialogDescription>
+            </DialogHeader>
+            <div class="space-y-4 text-sm text-muted-foreground">
+                <div class="relative rounded-lg border border-destructive/30 bg-destructive/5 px-3 pb-3 pt-6">
+                    <p>删除后优惠活动将从列表中移除，</p>
+                    <p>已领取或已使用记录不会回滚。</p>
+                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-destructive/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-destructive">
+                        删除提示
+                    </span>
+                </div>
+                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
+                    <p>
+                        确定要删除活动
+                        <span class="font-bold text-foreground">{{ deletingPromotion?.name }}</span>
+                        吗？
+                    </p>
+                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary">
+                        删除对象
+                    </span>
+                </div>
+            </div>
+            <DialogFooter>
+                <Button variant="outline" class="h-9" :disabled="deletingPromotionId !== ''" @click="deleteDialogOpen = false">取消</Button>
+                <Button variant="destructive" class="h-9" :disabled="deletingPromotionId !== ''" @click="doDelete">
+                    <Loader2 v-if="deletingPromotionId !== ''" class="w-4 h-4 mr-2 animate-spin" />
+                    确认删除
+                </Button>
             </DialogFooter>
         </DialogContent>
     </Dialog>

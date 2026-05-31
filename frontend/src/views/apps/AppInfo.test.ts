@@ -373,6 +373,22 @@ describe('AppInfo', () => {
     expect(toast.error).toHaveBeenCalledWith('加载失败: 应用不存在')
   })
 
+  it('shows an explicit shared loading message while app configuration is loading', async () => {
+    mockedApiGet.mockImplementation((url: string) => {
+      if (url === '/apps/app-1') {
+        return new Promise(() => undefined)
+      }
+      return Promise.resolve({ data: {} })
+    })
+
+    const wrapper = mount(AppInfo, {
+      attachTo: document.body
+    })
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('正在加载应用配置...')
+  })
+
   it('shows toast when secret loading fails', async () => {
     mockedApiPost.mockImplementation((url: string) => {
       if (url === '/apps/app-1/secrets') {

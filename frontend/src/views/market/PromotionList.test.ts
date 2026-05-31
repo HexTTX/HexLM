@@ -399,6 +399,26 @@ describe('PromotionList', () => {
     expect(toast.enabled).toHaveBeenCalledWith('活动已启动')
   })
 
+  it('disables promotion status toggle while request is in flight', async () => {
+    setupCurrentApp()
+    let resolveToggle: (value: unknown) => void = () => undefined
+    mockedApiPut.mockImplementationOnce(() => new Promise(resolve => {
+      resolveToggle = resolve
+    }))
+    const wrapper = await mountPromotionList()
+
+    const toggleButton = buttonByText(promotionCard(wrapper, '春季限时折扣'), '暂停')
+    await toggleButton.trigger('click')
+    await flushPromises()
+
+    expect(toggleButton.attributes('disabled')).toBeDefined()
+
+    resolveToggle({ data: {} })
+    await flushPromises()
+
+    expect(promotionCard(wrapper, '春季限时折扣').text()).toContain('已暂停')
+  })
+
   it('removes promotion from the current filtered list when status update no longer matches the filter', async () => {
     setupCurrentApp()
     const wrapper = await mountPromotionList()
@@ -429,7 +449,7 @@ describe('PromotionList', () => {
     expect(promotionCard(wrapper, '春季限时折扣').text()).toContain('暂停')
   })
 
-  it('deletes promotion and removes it from the visible list', async () => {
+  it('confirms promotion deletion with impact text and removes it from the visible list', async () => {
     setupCurrentApp()
     const wrapper = await mountPromotionList()
     mockedApiGet.mockClear()
@@ -437,9 +457,41 @@ describe('PromotionList', () => {
     await buttonByText(promotionCard(wrapper, '春季限时折扣'), '删除').trigger('click')
     await flushPromises()
 
+    expect(mockedApiDelete).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('确认删除')
+    expect(wrapper.text()).toContain('删除后优惠活动将从列表中移除')
+    expect(wrapper.text()).toContain('已领取或已使用记录不会回滚')
+    expect(wrapper.text()).toContain('春季限时折扣')
+
+    await exactButtonByText(wrapper, '确认删除').trigger('click')
+    await flushPromises()
+
     expect(mockedApiDelete).toHaveBeenCalledWith('/promotions/promo-1')
     expect(toast.deleted).toHaveBeenCalledWith('活动已删除')
     expect(mockedApiGet).not.toHaveBeenCalled()
+    expect(wrapper.text()).not.toContain('春季限时折扣')
+  })
+
+  it('disables promotion delete confirmation while request is in flight', async () => {
+    setupCurrentApp()
+    let resolveDelete: (value: unknown) => void = () => undefined
+    mockedApiDelete.mockImplementationOnce(() => new Promise(resolve => {
+      resolveDelete = resolve
+    }))
+    const wrapper = await mountPromotionList()
+
+    await buttonByText(promotionCard(wrapper, '春季限时折扣'), '删除').trigger('click')
+    await flushPromises()
+
+    const confirmButton = exactButtonByText(wrapper, '确认删除')
+    await confirmButton.trigger('click')
+    await flushPromises()
+
+    expect(confirmButton.attributes('disabled')).toBeDefined()
+
+    resolveDelete({ data: {} })
+    await flushPromises()
+
     expect(wrapper.text()).not.toContain('春季限时折扣')
   })
 
@@ -450,6 +502,8 @@ describe('PromotionList', () => {
     mockedApiDelete.mockRejectedValueOnce({ response: { data: { message: '活动删除失败' } } })
 
     await buttonByText(promotionCard(wrapper, '春季限时折扣'), '删除').trigger('click')
+    await flushPromises()
+    await exactButtonByText(wrapper, '确认删除').trigger('click')
     await flushPromises()
 
     expect(mockedApiDelete).toHaveBeenCalledWith('/promotions/promo-1')

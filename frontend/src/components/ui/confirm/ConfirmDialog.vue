@@ -17,7 +17,7 @@ const colors = {
 
 <template>
     <Dialog :open="isOpen" @update:open="v => !v && handleCancel()">
-        <DialogContent class="max-w-sm">
+        <DialogContent class="w-[calc(100vw-2rem)] max-w-[420px]">
             <DialogHeader>
                 <DialogTitle class="flex items-center text-base">
                     <div :class="cn('p-2 rounded-lg mr-3', colors[options.type || 'info'])">
@@ -25,7 +25,7 @@ const colors = {
                     </div>
                     {{ options.title }}
                 </DialogTitle>
-                <DialogDescription class="whitespace-pre-line pt-2 text-sm text-muted-foreground">
+                <DialogDescription class="whitespace-pre-line break-words pt-2 text-sm text-muted-foreground">
                     {{ options.message }}
                 </DialogDescription>
             </DialogHeader>

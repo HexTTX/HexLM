@@ -299,13 +299,28 @@ const copyCode = (code: string) => {
     toast.success('卡密已复制');
 };
 
+const singleDeleteDialogOpen = ref(false);
+const deletingCard = ref<CardItem | null>(null);
+const deletingCardId = ref('');
+
+const confirmDeleteCard = (card: CardItem) => {
+    deletingCard.value = card;
+    singleDeleteDialogOpen.value = true;
+};
+
 const deleteCard = async (card: CardItem) => {
+    if (deletingCardId.value) return;
+    deletingCardId.value = card.id;
     try {
         await api.delete(`${apiBase.value}/${card.id}`);
         toast.deleted('卡密已删除');
         loadCards();
     } catch (err: unknown) {
         toast.error(getErrorMessage(err, '删除失败'));
+    } finally {
+        deletingCardId.value = '';
+        singleDeleteDialogOpen.value = false;
+        deletingCard.value = null;
     }
 };
 
@@ -757,7 +772,7 @@ const exportCards = async () => {
                                         有效期至 {{ card.expires_at ? formatDateTime(card.expires_at) : '永久' }}
                                     </p>
                                 </div>
-                                <Button v-if="card.status === 'unused' && !isManageMode" variant="ghost" size="icon" tooltip="删除卡密" class="h-8 w-8 text-muted-foreground hover:text-destructive" @click="deleteCard(card)">
+                                <Button v-if="card.status === 'unused' && !isManageMode" variant="ghost" size="icon" tooltip="删除卡密" class="h-8 w-8 text-muted-foreground hover:text-destructive" @click="confirmDeleteCard(card)">
                                     <Trash2 class="w-4 h-4" />
                                 </Button>
                             </div>
@@ -992,6 +1007,26 @@ const exportCards = async () => {
             </div>
             <DialogFooter>
                 <Button @click="showCreatedDialog = false; createdCode = null">我已保存，关闭</Button>
+            </DialogFooter>
+        </DialogContent>
+    </Dialog>
+
+    <!-- 单条卡密删除确认弹窗 -->
+    <Dialog :open="singleDeleteDialogOpen" @update:open="v => singleDeleteDialogOpen = v">
+        <DialogContent class="max-w-[420px]">
+            <DialogHeader>
+                <DialogTitle class="flex items-center text-destructive">
+                    <Trash2 class="w-5 h-5 mr-2" />
+                    确认删除卡密
+                </DialogTitle>
+                <DialogDescription>删除后卡密将无法恢复，也无法再用于激活或充值。</DialogDescription>
+            </DialogHeader>
+            <DialogFooter>
+                <Button variant="outline" :disabled="deletingCardId !== ''" @click="singleDeleteDialogOpen = false">取消</Button>
+                <Button variant="destructive" :disabled="deletingCardId !== ''" @click="deletingCard && deleteCard(deletingCard)">
+                    <Loader2 v-if="deletingCardId !== ''" class="w-4 h-4 mr-2 animate-spin" />
+                    确认删除
+                </Button>
             </DialogFooter>
         </DialogContent>
     </Dialog>

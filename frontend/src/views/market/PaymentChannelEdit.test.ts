@@ -308,6 +308,30 @@ describe('PaymentChannelEdit', () => {
     expect(push).toHaveBeenCalledWith('/market/payment')
   })
 
+  it('disables channel deletion dialog while request is in flight', async () => {
+    let resolveDelete: (value: unknown) => void = () => undefined
+    mockedApiDelete.mockImplementationOnce(() => new Promise(resolve => {
+      resolveDelete = resolve
+    }))
+    const wrapper = await mountEdit()
+
+    await exactButtonByText(wrapper, '删除渠道').trigger('click')
+    await flushPromises()
+
+    const cancelButton = exactButtonByText(wrapper, '取消')
+    const confirmButton = exactButtonByText(wrapper, '确认删除')
+    await confirmButton.trigger('click')
+    await flushPromises()
+
+    expect(cancelButton.attributes('disabled')).toBeDefined()
+    expect(confirmButton.attributes('disabled')).toBeDefined()
+
+    resolveDelete({ data: {} })
+    await flushPromises()
+
+    expect(push).toHaveBeenCalledWith('/market/payment')
+  })
+
   it('loads and refreshes wxpay cert status', async () => {
     mockDetail(wxpayDetail)
     const wrapper = await mountEdit()

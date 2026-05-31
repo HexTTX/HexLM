@@ -13,10 +13,11 @@ import AppSecuritySettingsCard from './components/AppSecuritySettingsCard.vue';
 import AppTrialConfigCard from './components/AppTrialConfigCard.vue';
 import AppVersionManagementPanel from './components/AppVersionManagementPanel.vue';
 import AppVersionKeyDialog from './components/AppVersionKeyDialog.vue';
+import ListLoadingState from '@/components/ListLoadingState.vue';
 import { Badge } from '@/components/ui/badge';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
-    Eye, Loader2, Lock,
+    Eye, Lock,
     Zap, Feather, Settings2, Shield,
     Target,
     Package
@@ -1267,9 +1268,7 @@ onUnmounted(() => {
     <!-- 容器占满全屏且禁止外部滚动 -->
     <div class="flex-1 flex flex-col h-full bg-transparent relative overflow-hidden">
 
-        <div v-if="loading" class="flex justify-center py-20 flex-1">
-            <Loader2 class="h-8 w-8 animate-spin text-muted-foreground" />
-        </div>
+        <ListLoadingState v-if="loading" class="flex-1 py-20" message="正在加载应用配置..." />
 
         <!-- 1. 独立滚动的内容区 -->
         <div v-else-if="app" class="flex-1 overflow-y-auto p-4 space-y-3 animate-in fade-in duration-300">

@@ -11,7 +11,7 @@ import {
     CreditCard, Settings, Wallet, QrCode, Coins, Landmark, UserCheck, TestTube2,
     CheckCircle, XCircle, AlertTriangle,
     Lightbulb, HelpCircle, ChevronLeft, ChevronRight, Shield, RefreshCw,
-    Plus, Trash2
+    Plus, Trash2, Loader2
 } from 'lucide-vue-next';
 import { cn } from '@/lib/utils';
 import { useToast } from '@/composables/useToast';
@@ -113,11 +113,33 @@ const healthConfig: Record<HealthStatus, { label: string; color: string; bg: str
 // 删除确认弹窗
 const deleteDialogOpen = ref(false);
 const deletingChannel = ref<PaymentChannel | null>(null);
+const deletingChannelId = ref('');
+const testingChannelIds = ref<Set<string>>(new Set());
+const togglingChannelIds = ref<Set<string>>(new Set());
+
+const setChannelAction = (target: typeof testingChannelIds | typeof togglingChannelIds, channelID: string, active: boolean) => {
+    const next = new Set(target.value);
+    if (active) {
+        next.add(channelID);
+    } else {
+        next.delete(channelID);
+    }
+    target.value = next;
+};
+
+const isTestingChannel = (channelID: string) => testingChannelIds.value.has(channelID);
+const isTogglingChannel = (channelID: string) => togglingChannelIds.value.has(channelID);
+
+const openDeleteDialog = (channel: PaymentChannel) => {
+    deletingChannel.value = channel;
+    deleteDialogOpen.value = true;
+};
 
 
 const deleteChannel = async () => {
-    if (!deletingChannel.value) return;
+    if (!deletingChannel.value || deletingChannelId.value) return;
 
+    deletingChannelId.value = deletingChannel.value.id;
     try {
         await api.delete(`/payment/channels/${deletingChannel.value.id}`);
         channels.value = channels.value.filter(ch => ch.id !== deletingChannel.value!.id);
@@ -125,6 +147,7 @@ const deleteChannel = async () => {
     } catch (error: unknown) {
         toast.error(getErrorMessage(error, '删除失败'));
     } finally {
+        deletingChannelId.value = '';
         deleteDialogOpen.value = false;
         deletingChannel.value = null;
     }
@@ -259,6 +282,7 @@ const formatLimit = (amount: number) => amount > 0 ? `¥${amount.toLocaleString(
 const toggleChannel = async (channel: PaymentChannel, index: number) => {
     const current = channels.value[index];
     if (!current || !channel.id) return;
+    if (isTogglingChannel(channel.id)) return;
     const previous = { ...current };
 
     const newEnabled = !current.enabled;
@@ -274,11 +298,14 @@ const toggleChannel = async (channel: PaymentChannel, index: number) => {
     newEnabled ? toast.enabled(`${channel.name}已启用`) : toast.disabled(`${channel.name}已禁用`);
 
     // 同步到后端
+    setChannelAction(togglingChannelIds, channel.id, true);
     try {
         await api.put(`/payment/channels/${channel.id}`, { status: newStatus });
     } catch (error: unknown) {
         channels.value = channels.value.map((ch, i) => i === index ? previous : ch);
         toast.error(getErrorMessage(error, '同步状态失败'));
+    } finally {
+        setChannelAction(togglingChannelIds, channel.id, false);
     }
 };
 
@@ -287,12 +314,16 @@ const testChannel = async (channel: PaymentChannel) => {
         toast.error('渠道ID无效');
         return;
     }
+    if (isTestingChannel(channel.id)) return;
     toast.processing(`正在测试 ${channel.name}...`);
+    setChannelAction(testingChannelIds, channel.id, true);
     try {
         await api.post(`/payment/channels/${channel.id}/test`);
         toast.success('测试成功：支付通道正常');
     } catch (error: unknown) {
         toast.error(getErrorMessage(error, '测试失败'));
+    } finally {
+        setChannelAction(testingChannelIds, channel.id, false);
     }
 };
 
@@ -436,11 +467,24 @@ const showHelp = () => {
 
                     <!-- 操作按钮：测试渠道、渠道配置 -->
                     <div class="flex items-center space-x-2">
-                        <Button variant="outline" size="sm" class="flex-1 h-8 text-xs" @click.stop="testChannel(channel)" :disabled="!channel.enabled">
-                            <TestTube2 class="w-3.5 h-3.5 mr-1.5" /> 测试渠道
+                        <Button variant="outline" size="sm" class="flex-1 h-8 text-xs" @click.stop="testChannel(channel)" :disabled="!channel.enabled || isTestingChannel(channel.id)">
+                            <Loader2 v-if="isTestingChannel(channel.id)" class="w-3.5 h-3.5 mr-1.5 animate-spin" />
+                            <TestTube2 v-else class="w-3.5 h-3.5 mr-1.5" />
+                            测试渠道
                         </Button>
                         <Button variant="outline" size="sm" class="flex-1 h-8 text-xs" @click.stop="channel.id && router.push(`/market/payment/edit/${channel.id}`)" :disabled="!channel.enabled">
                             <Settings class="w-3.5 h-3.5 mr-1.5" /> 渠道配置
+                        </Button>
+                        <Button
+                            variant="outline"
+                            size="sm"
+                            class="h-8 text-xs text-destructive hover:text-destructive"
+                            @click.stop="openDeleteDialog(channel)"
+                            :disabled="deletingChannelId === channel.id"
+                        >
+                            <Loader2 v-if="deletingChannelId === channel.id" class="w-3.5 h-3.5 mr-1.5 animate-spin" />
+                            <Trash2 v-else class="w-3.5 h-3.5 mr-1.5" />
+                            删除
                         </Button>
                     </div>
                 </CardContent>
@@ -535,8 +579,11 @@ const showHelp = () => {
                 </div>
             </div>
             <DialogFooter>
-                <Button variant="outline" class="h-9" @click="deleteDialogOpen = false">取消</Button>
-                <Button variant="destructive" class="h-9" @click="deleteChannel">确认删除</Button>
+                <Button variant="outline" class="h-9" :disabled="deletingChannelId !== ''" @click="deleteDialogOpen = false">取消</Button>
+                <Button variant="destructive" class="h-9" :disabled="deletingChannelId !== ''" @click="deleteChannel">
+                    <Loader2 v-if="deletingChannelId !== ''" class="w-4 h-4 mr-2 animate-spin" />
+                    确认删除
+                </Button>
             </DialogFooter>
         </DialogContent>
     </Dialog>

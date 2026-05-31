@@ -5,6 +5,8 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import StaleDataAlert from '@/components/StaleDataAlert.vue';
+import ListEmptyState from '@/components/ListEmptyState.vue';
+import ListLoadingState from '@/components/ListLoadingState.vue';
 import { Switch } from '@/components/ui/switch';
 import { useToast } from '@/composables/useToast';
 import { useUserStore } from '@/stores/user';
@@ -613,9 +615,7 @@ onUnmounted(() => {
                 <div v-show="!isServicesCollapsed">
                     <div class="p-4 pt-4">
                         <!-- 加载中 -->
-                        <div v-if="loadingServices && services.length === 0" class="flex justify-center py-8">
-                            <Loader2 class="w-6 h-6 animate-spin text-primary" />
-                        </div>
+                        <ListLoadingState v-if="loadingServices && services.length === 0" message="正在加载服务状态..." />
                         <!-- 服务列表 -->
                         <div v-else-if="services.length > 0" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                             <Tooltip v-for="service in services" :key="service.id">
@@ -652,9 +652,7 @@ onUnmounted(() => {
                             </Tooltip>
                         </div>
                         <!-- 无数据 -->
-                        <div v-else class="text-center py-8 text-muted-foreground text-sm">
-                            暂无服务状态数据
-                        </div>
+                        <ListEmptyState v-else :icon="Server" message="暂无服务状态数据" compact />
                     </div>
                 </div>
             </CardContent>
@@ -885,9 +883,7 @@ onUnmounted(() => {
                     <Cpu class="w-4 h-4 mr-2 text-primary" /> 系统指标
                 </h3>
                 <!-- 加载中 -->
-                <div v-if="loadingMetrics && metrics.length === 0" class="flex justify-center py-8">
-                    <Loader2 class="w-6 h-6 animate-spin text-primary" />
-                </div>
+                <ListLoadingState v-if="loadingMetrics && metrics.length === 0" message="正在加载系统指标..." />
                 <!-- 指标列表 -->
                 <div v-else-if="metrics.length > 0" class="grid md:grid-cols-4 gap-4">
                     <div v-for="metric in metrics" :key="metric.name" class="space-y-2">
@@ -914,9 +910,7 @@ onUnmounted(() => {
                     </div>
                 </div>
                 <!-- 无数据 -->
-                <div v-else class="text-center py-8 text-muted-foreground text-sm">
-                    暂无系统指标数据
-                </div>
+                <ListEmptyState v-else :icon="Cpu" message="暂无系统指标数据" compact />
             </CardContent>
         </Card>
 

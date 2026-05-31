@@ -512,6 +512,26 @@ describe('ProductList', () => {
     expect(toast.enabled).toHaveBeenCalledWith('商品已上架')
   })
 
+  it('disables product status toggle while request is in flight', async () => {
+    setupCurrentApp()
+    let resolveToggle: (value: unknown) => void = () => undefined
+    mockedApiPut.mockImplementationOnce(() => new Promise(resolve => {
+      resolveToggle = resolve
+    }))
+    const wrapper = await mountProductList()
+
+    const toggleButton = buttonByText(productCard(wrapper, '月卡套餐'), '下架')
+    await toggleButton.trigger('click')
+    await flushPromises()
+
+    expect(toggleButton.attributes('disabled')).toBeDefined()
+
+    resolveToggle({ data: {} })
+    await flushPromises()
+
+    expect(productCard(wrapper, '月卡套餐').text()).toContain('下架')
+  })
+
   it('removes product from the current filtered list when status update no longer matches the filter', async () => {
     setupCurrentApp()
     const wrapper = await mountProductList()
@@ -559,6 +579,29 @@ describe('ProductList', () => {
     expect(mockedApiDelete).toHaveBeenCalledWith('/market/products/product-1')
     expect(toast.deleted).toHaveBeenCalledWith('商品已删除')
     expect(mockedApiGet).not.toHaveBeenCalled()
+    expect(wrapper.text()).not.toContain('月卡套餐')
+  })
+
+  it('disables product delete confirmation while request is in flight', async () => {
+    setupCurrentApp()
+    let resolveDelete: (value: unknown) => void = () => undefined
+    mockedApiDelete.mockImplementationOnce(() => new Promise(resolve => {
+      resolveDelete = resolve
+    }))
+    const wrapper = await mountProductList()
+
+    await buttonByText(productCard(wrapper, '月卡套餐'), '删除').trigger('click')
+    await flushPromises()
+
+    const confirmButton = exactButtonByText(wrapper, '确认删除')
+    await confirmButton.trigger('click')
+    await flushPromises()
+
+    expect(confirmButton.attributes('disabled')).toBeDefined()
+
+    resolveDelete({ data: {} })
+    await flushPromises()
+
     expect(wrapper.text()).not.toContain('月卡套餐')
   })
 

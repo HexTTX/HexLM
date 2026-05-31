@@ -124,8 +124,10 @@
                     <DropdownMenuItem @click="viewOrderDetail(order)">
                       <Eye class="w-4 h-4 mr-2" /> 查看详情
                     </DropdownMenuItem>
-                    <DropdownMenuItem v-if="!isAgent && order.status === 'paid'" @click="deliverOrder(order)">
-                      <Send class="w-4 h-4 mr-2" /> 立即发货
+                    <DropdownMenuItem v-if="!isAgent && order.status === 'paid'" :disabled="isDeliveringOrder(order.id)" @click="deliverOrder(order)">
+                      <Loader2 v-if="isDeliveringOrder(order.id)" class="w-4 h-4 mr-2 animate-spin" />
+                      <Send v-else class="w-4 h-4 mr-2" />
+                      立即发货
                     </DropdownMenuItem>
                     <DropdownMenuItem @click="copyOrderNo(order.order_no)">
                       <Copy class="w-4 h-4 mr-2" /> 复制订单号
@@ -227,7 +229,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import {
   ShoppingCart, RefreshCw, MoreHorizontal,
   Eye, Send, Copy, ChevronLeft, ChevronRight, CreditCard, Wallet, Smartphone, Timer, Coins, Package,
-  Download, Lightbulb, HelpCircle
+  Download, Lightbulb, HelpCircle, Loader2
 } from 'lucide-vue-next';
 import { useAppStore } from '@/stores/app';
 import { useUserStore } from '@/stores/user';
@@ -278,6 +280,7 @@ const statusFilter = ref('all');
 // 弹窗
 const showDetailDialog = ref(false);
 const selectedOrder = ref<Order | null>(null);
+const deliveringOrderIds = ref<Set<string>>(new Set());
 
 const totalPages = computed(() => Math.ceil(total.value / pageSize));
 
@@ -370,13 +373,29 @@ const getStatusStyle = (status: string): string => {
 
 const viewOrderDetail = (order: Order) => { selectedOrder.value = order; showDetailDialog.value = true; };
 
+const setOrderDelivery = (orderID: string, active: boolean) => {
+  const next = new Set(deliveringOrderIds.value);
+  if (active) {
+    next.add(orderID);
+  } else {
+    next.delete(orderID);
+  }
+  deliveringOrderIds.value = next;
+};
+
+const isDeliveringOrder = (orderID: string) => deliveringOrderIds.value.has(orderID);
+
 const deliverOrder = async (order: Order) => {
+  if (isDeliveringOrder(order.id)) return;
+  setOrderDelivery(order.id, true);
   try {
     await api.post(`/market/orders/${order.id}/deliver`);
     order.status = 'delivered';
     toast.success('发货成功');
   } catch (err: unknown) {
     toast.error(getErrorMessage(err, '发货失败'));
+  } finally {
+    setOrderDelivery(order.id, false);
   }
 };
 

@@ -400,6 +400,26 @@ describe('OrderList', () => {
     expect(orderRow(wrapper, 'ORD-001').text()).toContain('立即发货')
   })
 
+  it('disables paid order delivery while request is in flight', async () => {
+    setupCurrentApp()
+    let resolveDeliver: (value: unknown) => void = () => undefined
+    mockedApiPost.mockImplementationOnce(() => new Promise(resolve => {
+      resolveDeliver = resolve
+    }))
+    const wrapper = await mountOrderList()
+
+    const deliverButton = rowButton(orderRow(wrapper, 'ORD-001'), '立即发货')
+    await deliverButton.trigger('click')
+    await flushPromises()
+
+    expect(deliverButton.attributes('disabled')).toBeDefined()
+
+    resolveDeliver({ data: {} })
+    await flushPromises()
+
+    expect(orderRow(wrapper, 'ORD-001').text()).toContain('已发货')
+  })
+
   it('exports orders as csv', async () => {
     setupCurrentApp()
     await mountOrderList()

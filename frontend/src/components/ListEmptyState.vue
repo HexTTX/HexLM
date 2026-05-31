@@ -11,9 +11,9 @@ withDefaults(defineProps<{
 </script>
 
 <template>
-    <div class="text-center text-muted-foreground" :class="compact ? 'py-12' : 'py-16'">
+    <div class="min-w-0 text-center text-muted-foreground" :class="compact ? 'py-12' : 'py-16'">
         <component :is="icon" class="w-12 h-12 mx-auto mb-4 text-muted-foreground/30" />
-        <p class="text-sm">
+        <p class="mx-auto max-w-full break-words text-sm">
             {{ message }}
         </p>
         <div v-if="$slots.default" class="mt-4">

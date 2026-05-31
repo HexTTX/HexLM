@@ -42,4 +42,17 @@ describe('ListEmptyState', () => {
     expect(wrapper.text()).toContain('清空筛选')
     expect(wrapper.find('.mt-4').exists()).toBe(true)
   })
+
+  it('keeps long messages within the state container', () => {
+    const wrapper = mount(ListEmptyState, {
+      props: {
+        icon: TestIcon,
+        message: '这是一个很长的空状态说明，用于确认文本会在容器内换行而不是撑开页面布局'
+      }
+    })
+
+    expect(wrapper.classes()).toContain('min-w-0')
+    expect(wrapper.get('p').classes()).toContain('break-words')
+    expect(wrapper.get('p').classes()).toContain('mx-auto')
+  })
 })

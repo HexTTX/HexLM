@@ -116,6 +116,11 @@ const unbindConfirmOpen = ref(false);
 const unbindTargetUser = ref<LicenseUser | null>(null);
 const isUnbinding = ref(false);
 
+// 封禁用户确认弹窗
+const banConfirmOpen = ref(false);
+const banTargetUser = ref<LicenseUser | null>(null);
+const isBanning = ref(false);
+
 // 扣除弹窗
 const deductDialogOpen = ref(false);
 const deductType = ref<'time' | 'points'>('time');
@@ -366,14 +371,26 @@ const saveEdit = async () => {
     }
 };
 
-const banUser = async (user: LicenseUser) => {
+const openBanConfirm = (user: LicenseUser) => {
+    banTargetUser.value = user;
+    banConfirmOpen.value = true;
+};
+
+const banUser = async () => {
+    if (!banTargetUser.value || isBanning.value) return;
+    const user = banTargetUser.value;
     const newStatus = user.status === 'banned' ? 'active' : 'banned';
+    isBanning.value = true;
     try {
         await api.put(`${apiBase.value}/${user.id}`, { status: newStatus });
         user.status = newStatus;
         newStatus === 'banned' ? toast.disabled('用户已封禁') : toast.enabled('用户已解封');
+        banConfirmOpen.value = false;
+        banTargetUser.value = null;
     } catch (err: unknown) {
         toast.error(getErrorMessage(err, '操作失败'));
+    } finally {
+        isBanning.value = false;
     }
 };
 
@@ -845,7 +862,7 @@ const exportUsers = async () => {
                         @view-detail="viewUserDetail"
                         @reset-password="openResetDialog"
                         @reset-device="openUnbindConfirm"
-                        @toggle-ban="banUser"
+                        @toggle-ban="openBanConfirm"
                     />
                 </div>
             </CardContent>
@@ -999,6 +1016,44 @@ const exportUsers = async () => {
                 <Button class="h-9" variant="destructive" :disabled="isUnbinding" @click="resetDevice">
                     <Loader2 v-if="isUnbinding" class="mr-2 h-4 w-4 animate-spin" />
                     确认解绑
+                </Button>
+            </DialogFooter>
+        </DialogContent>
+    </Dialog>
+
+    <Dialog :open="banConfirmOpen" @update:open="banConfirmOpen = $event">
+        <DialogContent class="max-w-[520px] border-amber-500/30">
+            <DialogHeader>
+                <DialogTitle class="flex items-center gap-2">
+                    <span class="inline-flex h-8 w-8 items-center justify-center rounded-md bg-amber-500/10 text-amber-600">
+                        <AlertTriangle class="h-4 w-4" />
+                    </span>
+                    {{ banTargetUser?.status === 'banned' ? '解除封禁确认' : '封禁用户确认' }}
+                </DialogTitle>
+                <DialogDescription class="sr-only">
+                    确认是否变更授权用户登录状态
+                </DialogDescription>
+            </DialogHeader>
+
+            <div v-if="banTargetUser" class="space-y-3 text-sm">
+                <div class="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-3 text-amber-700 dark:text-amber-300">
+                    <p class="leading-6">
+                        {{ banTargetUser.status === 'banned'
+                            ? '解除封禁后用户可以重新登录并继续使用现有授权。'
+                            : '封禁后用户将无法继续登录，现有授权数据仍会保留。' }}
+                    </p>
+                </div>
+                <div class="flex items-center justify-between gap-3 rounded-lg border border-border/60 bg-muted/10 p-3">
+                    <span class="text-muted-foreground">用户</span>
+                    <span class="truncate font-bold">{{ banTargetUser.username }}</span>
+                </div>
+            </div>
+
+            <DialogFooter class="gap-2 sm:gap-2">
+                <Button variant="outline" class="h-9" :disabled="isBanning" @click="banConfirmOpen = false">取消</Button>
+                <Button class="h-9" :variant="banTargetUser?.status === 'banned' ? 'default' : 'destructive'" :disabled="isBanning" @click="banUser">
+                    <Loader2 v-if="isBanning" class="mr-2 h-4 w-4 animate-spin" />
+                    {{ banTargetUser?.status === 'banned' ? '确认解封' : '确认封禁' }}
                 </Button>
             </DialogFooter>
         </DialogContent>

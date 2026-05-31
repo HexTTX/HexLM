@@ -457,4 +457,25 @@ describe('SystemStatus', () => {
     expect(wrapper.text()).toContain('暂无系统指标数据')
     expect(wrapper.text()).toContain('系统运行正常，无异常事件')
   })
+
+  it('shows explicit shared loading messages while services and metrics are loading', async () => {
+    setupUser('admin')
+    mockedApiGet.mockImplementation((url: string) => {
+      if (url === '/system/metrics' || url === '/system/services') {
+        return new Promise(() => undefined)
+      }
+      if (url === 'system/security') {
+        return Promise.resolve({ data: { ...security, jwt: { ...security.jwt }, captcha: { ...security.captcha } } })
+      }
+      return Promise.resolve({ data: {} })
+    })
+
+    const wrapper = mount(SystemStatus, {
+      attachTo: document.body
+    })
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('正在加载服务状态...')
+    expect(wrapper.text()).toContain('正在加载系统指标...')
+  })
 })

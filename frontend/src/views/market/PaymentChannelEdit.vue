@@ -183,7 +183,7 @@ const testConnection = async () => {
 };
 
 const deleteChannel = async () => {
-    if (!currentChannelId.value) return;
+    if (!currentChannelId.value || deleting.value) return;
 
     deleting.value = true;
     try {
@@ -618,7 +618,7 @@ watch(() => route.params.id, (newId) => {
                 </div>
             </div>
             <div class="flex justify-end gap-2">
-                <Button variant="outline" class="h-9" @click="deleteDialogOpen = false">取消</Button>
+                <Button variant="outline" class="h-9" :disabled="deleting" @click="deleteDialogOpen = false">取消</Button>
                 <Button variant="destructive" class="h-9" :disabled="deleting" @click="deleteChannel">
                     <Loader2 v-if="deleting" class="w-4 h-4 mr-2 animate-spin" />
                     确认删除

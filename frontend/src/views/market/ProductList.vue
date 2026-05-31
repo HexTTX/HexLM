@@ -315,8 +315,12 @@ const saveProduct = async () => {
     }
 };
 
+const togglingProductIds = ref<Set<string>>(new Set());
+
 const toggleStatus = async (product: Product) => {
+    if (togglingProductIds.value.has(product.id)) return;
     const newStatus = product.status === 'active' ? 'inactive' : 'active';
+    togglingProductIds.value = new Set(togglingProductIds.value).add(product.id);
     try {
         await api.put(`/market/products/${product.id}/status`, { status: newStatus });
         syncProductInList({
@@ -327,6 +331,10 @@ const toggleStatus = async (product: Product) => {
         newStatus === 'active' ? toast.enabled('商品已上架') : toast.disabled('商品已下架');
     } catch (err: unknown) {
         toast.error(getErrorMessage(err, '操作失败'));
+    } finally {
+        const next = new Set(togglingProductIds.value);
+        next.delete(product.id);
+        togglingProductIds.value = next;
     }
 };
 
@@ -348,6 +356,7 @@ const deleteProduct = async (product: Product) => {
 // 删除确认弹窗
 const deleteDialogOpen = ref(false);
 const deletingProduct = ref<Product | null>(null);
+const deletingProductId = ref('');
 
 const confirmDelete = (product: Product) => {
     deletingProduct.value = product;
@@ -355,8 +364,10 @@ const confirmDelete = (product: Product) => {
 };
 
 const doDelete = async () => {
-    if (!deletingProduct.value) return;
+    if (!deletingProduct.value || deletingProductId.value) return;
+    deletingProductId.value = deletingProduct.value.id;
     await deleteProduct(deletingProduct.value);
+    deletingProductId.value = '';
     deleteDialogOpen.value = false;
     deletingProduct.value = null;
 };
@@ -481,7 +492,7 @@ const showHelp = () => {
                                 <DropdownMenuItem @click="openEditDialog(product)">
                                     <Edit class="w-4 h-4 mr-2" /> 编辑
                                 </DropdownMenuItem>
-                                <DropdownMenuItem @click="toggleStatus(product)">
+                                <DropdownMenuItem :disabled="togglingProductIds.has(product.id)" @click="toggleStatus(product)">
                                     <component :is="product.status === 'active' ? EyeOff : Eye" class="w-4 h-4 mr-2" />
                                     {{ product.status === 'active' ? '下架' : '上架' }}
                                 </DropdownMenuItem>
@@ -720,8 +731,11 @@ const showHelp = () => {
                 </div>
             </div>
             <DialogFooter>
-                <Button variant="outline" class="h-9" @click="deleteDialogOpen = false">取消</Button>
-                <Button variant="destructive" class="h-9" @click="doDelete">确认删除</Button>
+                <Button variant="outline" class="h-9" :disabled="deletingProductId !== ''" @click="deleteDialogOpen = false">取消</Button>
+                <Button variant="destructive" class="h-9" :disabled="deletingProductId !== ''" @click="doDelete">
+                    <Loader2 v-if="deletingProductId !== ''" class="w-4 h-4 mr-2 animate-spin" />
+                    确认删除
+                </Button>
             </DialogFooter>
         </DialogContent>
     </Dialog>

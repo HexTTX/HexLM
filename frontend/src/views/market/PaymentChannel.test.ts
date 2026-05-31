@@ -273,6 +273,54 @@ describe('PaymentChannel', () => {
     expect(push).toHaveBeenCalledWith('/market/payment/add')
   })
 
+  it('disables channel test action while request is in flight', async () => {
+    setupCurrentApp()
+    let resolveTest: (value: unknown) => void = () => undefined
+    mockedApiPost.mockImplementationOnce(() => new Promise(resolve => {
+      resolveTest = resolve
+    }))
+    const wrapper = await mountPaymentChannel()
+
+    const testButton = channelCard(wrapper, '微信主渠道').findAll('button').find(button => button.text().includes('测试渠道'))!
+    await testButton.trigger('click')
+    await flushPromises()
+
+    expect(testButton.attributes('disabled')).toBeDefined()
+
+    resolveTest({ data: {} })
+    await flushPromises()
+
+    expect(testButton.attributes('disabled')).toBeUndefined()
+  })
+
+  it('confirms channel deletion with impact text and disables confirm while deleting', async () => {
+    setupCurrentApp()
+    let resolveDelete: (value: unknown) => void = () => undefined
+    mockedApiDelete.mockImplementationOnce(() => new Promise(resolve => {
+      resolveDelete = resolve
+    }))
+    const wrapper = await mountPaymentChannel()
+
+    await channelCard(wrapper, '微信主渠道').findAll('button').find(button => button.text().includes('删除'))!.trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('删除后将移除当前支付渠道配置')
+    expect(wrapper.text()).toContain('相关密钥信息也会一并失效')
+
+    const confirmButton = buttonByText(wrapper, '确认删除')
+    await confirmButton.trigger('click')
+    await flushPromises()
+
+    expect(mockedApiDelete).toHaveBeenCalledWith('/payment/channels/pay-1')
+    expect(confirmButton.attributes('disabled')).toBeDefined()
+
+    resolveDelete({ data: {} })
+    await flushPromises()
+
+    expect(wrapper.text()).not.toContain('微信主渠道')
+    expect(toast.deleted).toHaveBeenCalledWith('微信主渠道已删除')
+  })
+
   it('shows channel test error when backend test request fails', async () => {
     setupCurrentApp()
     const wrapper = await mountPaymentChannel()

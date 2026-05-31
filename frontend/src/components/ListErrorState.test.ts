@@ -58,4 +58,17 @@ describe('ListErrorState', () => {
     expect(wrapper.find('.text-xs').exists()).toBe(true)
     expect(wrapper.get('button').classes()).toContain('h-8')
   })
+
+  it('wraps long error messages without expanding the container', () => {
+    const wrapper = mount(ListErrorState, {
+      props: {
+        title: '加载失败',
+        message: '这是一段很长的错误信息，用来确认错误说明会自动换行并保持在当前卡片或内嵌容器宽度内',
+        icon: TestIcon
+      }
+    })
+
+    expect(wrapper.get('[data-state-message]').classes()).toContain('break-words')
+    expect(wrapper.get('[data-state-message]').classes()).toContain('max-w-full')
+  })
 })

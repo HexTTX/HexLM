@@ -73,6 +73,7 @@ vi.mock('@/components/ui/select', () => ({
 
 const mockedApiGet = vi.mocked(api.get)
 const mockedApiPost = vi.mocked(api.post)
+const mockedApiDelete = vi.mocked(api.delete)
 
 const cards: Card[] = [
   {
@@ -363,6 +364,34 @@ describe('CardList', () => {
       card_ids: ['card-1', 'card-2']
     })
     expect(toast.disabled).toHaveBeenCalledWith('已禁用 2 张卡密')
+  })
+
+  it('confirms single card deletion and disables confirm while deleting', async () => {
+    setupStores('admin', 'app-1')
+    let resolveDelete: (value: unknown) => void = () => undefined
+    mockedApiDelete.mockImplementationOnce(() => new Promise(resolve => {
+      resolveDelete = resolve
+    }))
+    const wrapper = await mountCardList()
+
+    await wrapper.get('button[title="删除卡密"]').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiDelete).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('确认删除卡密')
+    expect(wrapper.text()).toContain('删除后卡密将无法恢复')
+
+    const confirmButton = exactButtonByText(wrapper, '确认删除')
+    await confirmButton.trigger('click')
+    await flushPromises()
+
+    expect(mockedApiDelete).toHaveBeenCalledWith('/license/cards/card-1')
+    expect(confirmButton.attributes('disabled')).toBeDefined()
+
+    resolveDelete({ data: {} })
+    await flushPromises()
+
+    expect(toast.deleted).toHaveBeenCalledWith('卡密已删除')
   })
 
   it('exports cards through backend export endpoint', async () => {

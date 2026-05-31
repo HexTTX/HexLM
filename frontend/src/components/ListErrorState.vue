@@ -44,9 +44,15 @@ const iconClass = computed(() =>
     <component :is="embedded ? 'div' : Card" :class="containerClass">
         <component :is="embedded ? 'div' : CardContent" :class="contentClass">
             <component :is="icon" :class="iconClass" />
-            <div class="space-y-1">
+            <div class="max-w-full min-w-0 space-y-1">
                 <p class="font-medium" :class="embedded ? 'text-sm text-foreground' : ''">{{ title }}</p>
-                <p class="text-sm text-muted-foreground" :class="embedded ? 'text-xs mt-1' : ''">{{ message }}</p>
+                <p
+                    data-state-message
+                    class="max-w-full break-words text-sm text-muted-foreground"
+                    :class="embedded ? 'text-xs mt-1' : ''"
+                >
+                    {{ message }}
+                </p>
             </div>
             <Button variant="outline" size="sm" :class="embedded ? 'mt-4 h-8 text-xs' : ''" @click="$emit('retry')">
                 {{ actionLabel }}

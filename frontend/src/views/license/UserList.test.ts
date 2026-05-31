@@ -134,7 +134,7 @@ function setupStores(role: 'admin' | 'agent', currentAppId: string | null) {
 }
 
 function mockUsersResponse(items = users, total = items.length) {
-  mockedApiGet.mockResolvedValue({ data: { items, total } })
+  mockedApiGet.mockResolvedValue({ data: { items: items.map(item => ({ ...item })), total } })
   mockedApiPost.mockResolvedValue({ data: {} })
   mockedApiPut.mockResolvedValue({ data: {} })
 }
@@ -409,6 +409,13 @@ describe('UserList', () => {
     await buttonByText(wrapper, '封禁用户').trigger('click')
     await flushPromises()
 
+    expect(mockedApiPut).not.toHaveBeenCalledWith('/license/users/user-1', { status: 'banned' })
+    expect(wrapper.text()).toContain('封禁用户确认')
+    expect(wrapper.text()).toContain('封禁后用户将无法继续登录')
+
+    await exactButtonByText(wrapper, '确认封禁').trigger('click')
+    await flushPromises()
+
     expect(mockedApiPut).toHaveBeenCalledWith('/license/users/user-1', { status: 'banned' })
     expect(toast.disabled).toHaveBeenCalledWith('用户已封禁')
     expect(wrapper.text()).toContain('已封禁')
@@ -426,6 +433,29 @@ describe('UserList', () => {
     expect(mockedApiPost).toHaveBeenCalledWith('/license/users/user-1/unbind')
     expect(toast.success).toHaveBeenCalledWith('设备已解绑')
     expect(wrapper.text()).toContain('未绑定')
+  })
+
+  it('disables user ban confirmation while request is in flight', async () => {
+    setupStores('admin', 'app-1')
+    let resolveBan: (value: unknown) => void = () => undefined
+    mockedApiPut.mockImplementationOnce(() => new Promise(resolve => {
+      resolveBan = resolve
+    }))
+    const wrapper = await mountUserList()
+
+    await buttonByText(wrapper, '封禁用户').trigger('click')
+    await flushPromises()
+
+    const confirmButton = exactButtonByText(wrapper, '确认封禁')
+    await confirmButton.trigger('click')
+    await flushPromises()
+
+    expect(confirmButton.attributes('disabled')).toBeDefined()
+
+    resolveBan({ data: {} })
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('已封禁')
   })
 
   it('resets password directly and shows reset result', async () => {
