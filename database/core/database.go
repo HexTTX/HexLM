@@ -194,6 +194,9 @@ func InitDatabase() error {
 		)
 	}
 
+	// 自动迁移前先做一次升级前备份，保证 schema 变更失败可回滚到升级前状态
+	BackupDatabaseBeforeMigration()
+
 	// 自动迁移（可通过配置关闭，生产环境建议使用迁移工具）
 	if config.GetDatabaseAutoMigrate() {
 		err = DB.AutoMigrate(
