@@ -1,0 +1,40 @@
+{
+  "schema_version": 1,
+  "description": "Backend performance baseline for hot-path benchmarks. Tracks allocation metrics (B/op, allocs/op) which are stable across runs and CPU speeds. ns/op is recorded for reference only and is NOT checked, because it varies by machine/load.",
+  "check_command": "go test ./internal/services/ -run TestPerfBaselineRegression -count=1",
+  "update_command": "make perf-baseline-update",
+  "tolerance": {
+    "bytes_op_pct": 25,
+    "allocs_op_pct": 15,
+    "note": "regressions within tolerance are warnings (non-blocking); the test fails only if a metric is missing or exceeds tolerance by 2x"
+  },
+  "benchmarks": [
+    {
+      "name": "BenchmarkSessionServiceProcessHeartbeatSQLite",
+      "what": "client heartbeat: update session + deduct time balance",
+      "baseline": {
+        "bytes_per_op": 23220,
+        "allocs_per_op": 324,
+        "ns_per_op_ref": 96000
+      }
+    },
+    {
+      "name": "BenchmarkSessionServiceBuildSessionAuthContextSQLite",
+      "what": "session auth context lookup by token",
+      "baseline": {
+        "bytes_per_op": 56440,
+        "allocs_per_op": 694,
+        "ns_per_op_ref": 370000
+      }
+    },
+    {
+      "name": "BenchmarkClientAuthServiceCheckAccountLoginSQLite",
+      "what": "account login check with bcrypt verify",
+      "baseline": {
+        "bytes_per_op": 15063,
+        "allocs_per_op": 180,
+        "ns_per_op_ref": 797000
+      }
+    }
+  ]
+}

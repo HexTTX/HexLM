@@ -27,7 +27,11 @@ func setupHotPathBenchDB(b *testing.B, modelsToMigrate ...interface{}) *gorm.DB 
 		kit.Logger = oldLogger
 	})
 
-	db, err := gorm.Open(sqlite.Open(fmt.Sprintf("file:%s?mode=memory&cache=shared", b.Name())), &gorm.Config{})
+	// 用唯一 DSN（含时间戳 + b.Name）避免共享内存库跨 bench/count 残留数据。
+	// 之前用固定 cache=shared 内存库，count>1 时第二次插入相同主键会 UNIQUE 冲突。
+	// mode=memory 不带 cache=shared：每个连接独立内存库，进程内天然隔离。
+	dsn := fmt.Sprintf("file:%s-%d?mode=memory", b.Name(), time.Now().UnixNano())
+	db, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{})
 	if err != nil {
 		b.Fatal(err)
 	}
