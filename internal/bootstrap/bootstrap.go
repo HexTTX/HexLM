@@ -6,6 +6,7 @@ import (
 	"hexlm/config"
 	"hexlm/database/core"
 	"hexlm/internal/kit"
+	"hexlm/internal/kit/alert"
 	"hexlm/internal/services"
 	"log"
 	"os"
@@ -111,6 +112,18 @@ func InitRateLimiter() {
 	rateLimitRate := 10.0
 	rateLimitWindowSize := 1 * time.Minute
 	kit.InitRateLimiter(rateLimitEnabled, rateLimitAlgorithm, rateLimitCapacity, rateLimitRate, rateLimitWindowSize)
+}
+
+// InitAlert 初始化运维告警通道。
+// 从配置注入；未配置 webhook 时自动降级为只记日志，对现有部署零破坏。
+func InitAlert() {
+	alert.Configure(alert.Config{
+		Enabled:     config.GetAlertEnabled(),
+		WebhookURL:  config.GetAlertWebhookURL(),
+		Source:      config.GetAlertSource(),
+		DedupWindow: time.Duration(config.GetAlertDedupWindow()) * time.Second,
+		SendTimeout: time.Duration(config.GetAlertSendTimeout()) * time.Second,
+	})
 }
 
 // InitIPRegion 初始化 IP 地区解析服务

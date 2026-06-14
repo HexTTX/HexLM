@@ -155,9 +155,10 @@ func main() {
 		}
 	}
 
-	// 初始化缓存、限流器、JWT 密钥
+	// 初始化缓存、限流器、JWT 密钥、告警通道
 	bootstrap.InitCache()
 	bootstrap.InitRateLimiter()
+	bootstrap.InitAlert()
 	bootstrap.UpdateJWTSecret()
 
 	// 启动后台任务（JWT 清理、状态检查、Nonce 清理）

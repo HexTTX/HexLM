@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"hexlm/internal/kit"
+	"hexlm/internal/kit/alert"
 	"hexlm/payment"
 	"hexlm/payment/alipay"
 	"hexlm/payment/wxpay"
@@ -85,6 +86,17 @@ func AlipayCallback(c *gin.Context) {
 			if kit.Logger != nil {
 				kit.Logger.Error("payment callback success handling failed", fields...)
 			}
+			// 用户已付款但本地发货失败 —— 资金类静默故障，必须告警运维
+			alert.Send(alert.LevelCritical,
+				"payment_success_handler_failed:"+notification.OrderNo,
+				"支付成功但发货处理失败",
+				"用户已付款，但本地订单/发货事务失败，支付方将重试；若持续失败需运维介入",
+				alert.Field{Key: "order_no", Value: notification.OrderNo},
+				alert.Field{Key: "trade_no", Value: notification.TradeNo},
+				alert.Field{Key: "channel_code", Value: channelCode},
+				alert.Field{Key: "provider", Value: "alipay"},
+				alert.Field{Key: "error", Value: err.Error()},
+			)
 			c.String(http.StatusInternalServerError, "fail")
 			return
 		}
@@ -162,6 +174,17 @@ func WxpayCallback(c *gin.Context) {
 			if kit.Logger != nil {
 				kit.Logger.Error("payment callback success handling failed", fields...)
 			}
+			// 用户已付款但本地发货失败 —— 资金类静默故障，必须告警运维
+			alert.Send(alert.LevelCritical,
+				"payment_success_handler_failed:"+notification.OrderNo,
+				"支付成功但发货处理失败",
+				"用户已付款，但本地订单/发货事务失败，支付方将重试；若持续失败需运维介入",
+				alert.Field{Key: "order_no", Value: notification.OrderNo},
+				alert.Field{Key: "trade_no", Value: notification.TradeNo},
+				alert.Field{Key: "channel_code", Value: channelCode},
+				alert.Field{Key: "provider", Value: "wxpay"},
+				alert.Field{Key: "error", Value: err.Error()},
+			)
 			c.JSON(http.StatusOK, gin.H{"code": "FAIL", "message": "handle failed"})
 			return
 		}

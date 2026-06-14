@@ -7,11 +7,13 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"errors"
+	"sync"
 	"testing"
 	"time"
 
 	"hexlm/database/models"
 	"hexlm/internal/kit"
+	"hexlm/internal/kit/alert"
 	"hexlm/payment"
 
 	"github.com/glebarez/sqlite"
@@ -188,6 +190,54 @@ func TestRefundRetryServiceHandleRefundFailureMaxRetry(t *testing.T) {
 	require.Equal(t, models.RefundStatusFailed, stored.Status)
 	require.Equal(t, "permanent failure", stored.LastError)
 	require.Nil(t, stored.NextRetryAt)
+}
+
+// TestRefundExhaustedTriggersAlert 验证退款耗尽时触发 critical 告警。
+// 这是 P2 告警闭环的关键接入点：用户钱没退回去，运维必须知道。
+func TestRefundExhaustedTriggersAlert(t *testing.T) {
+	oldLogger := kit.Logger
+	kit.Logger = zap.NewNop()
+	t.Cleanup(func() { kit.Logger = oldLogger })
+
+	capture := &alertCapture{}
+	restore := alert.SetSenderForTest(capture)
+	t.Cleanup(restore)
+
+	db := setupRefundRetryTestDB(t)
+	service := NewRefundRetryService(db)
+	refund := models.Refund{
+		RefundID:     "refund-alert",
+		OrderNo:      "ORD-ALERT",
+		AppID:        "app-refund",
+		RefundNo:     "REF-ALERT",
+		RefundAmount: 99.5,
+		Status:       models.RefundStatusProcessing,
+		RetryCount:   3,
+		MaxRetry:     3,
+	}
+	require.NoError(t, db.Create(&refund).Error)
+
+	require.NoError(t, service.handleRefundFailure(&refund, errors.New("exhausted")))
+
+	// alert.Send 是异步的，等待送达
+	require.True(t, capture.wait(1, time.Second), "应收到 1 条告警")
+	require.Len(t, capture.payloads, 1)
+	p := capture.payloads[0]
+	require.Equal(t, alert.LevelCritical, p.Level)
+	require.Contains(t, p.Title, "退款")
+	require.Contains(t, p.Title, "耗尽")
+	// 字段应含退款单号和订单号
+	var hasRefundNo, hasOrderNo bool
+	for _, f := range p.Fields {
+		if f.Key == "refund_no" && f.Value == "REF-ALERT" {
+			hasRefundNo = true
+		}
+		if f.Key == "order_no" && f.Value == "ORD-ALERT" {
+			hasOrderNo = true
+		}
+	}
+	require.True(t, hasRefundNo, "告警应含 refund_no 字段")
+	require.True(t, hasOrderNo, "告警应含 order_no 字段")
 }
 
 func TestRefundRetryServiceHandleRefundSuccess(t *testing.T) {
@@ -404,4 +454,31 @@ func refundRetryTestRSAKeys(t *testing.T) (string, string) {
 func quoteJSON(value string) string {
 	encoded, _ := json.Marshal(value)
 	return string(encoded)
+}
+
+// alertCapture 记录 alert.Send 异步送达的 payload，供接入点测试断言告警触发。
+type alertCapture struct {
+	mu       sync.Mutex
+	payloads []alert.Payload
+}
+
+func (a *alertCapture) Send(p alert.Payload) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.payloads = append(a.payloads, p)
+	return nil
+}
+
+func (a *alertCapture) wait(want int, timeout time.Duration) bool {
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		a.mu.Lock()
+		n := len(a.payloads)
+		a.mu.Unlock()
+		if n >= want {
+			return true
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	return false
 }

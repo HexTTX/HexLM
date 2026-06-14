@@ -119,3 +119,12 @@ admin:
     username: ""
     password: ""
     email: ""
+
+# 运维告警通道（默认关闭，配置 webhook 后启用）
+# 兼容钉钉/飞书/企业微信自定义机器人或自建 HTTP 端点
+alert:
+    enabled: false
+    webhook_url: ""
+    source: hexlm
+    dedup_window: 900   # 防抖窗口（秒），同一故障类型在此窗口内只通知一次
+    send_timeout: 5     # 单次 HTTP 发送超时（秒）

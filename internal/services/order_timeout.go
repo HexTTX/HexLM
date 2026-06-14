@@ -2,11 +2,13 @@ package services
 
 import (
 	"errors"
+	"fmt"
 	"time"
 
 	"gorm.io/gorm"
 	"hexlm/database/models"
 	"hexlm/internal/kit"
+	"hexlm/internal/kit/alert"
 )
 
 // 订单相关错误
@@ -71,6 +73,15 @@ func StopOrderTimeoutScheduler() {
 func (s *OrderTimeoutScheduler) run() {
 	s.isRunning = true
 	defer func() {
+		// recover 防止 panic 让订单超时取消永久停摆且无人察觉
+		if r := recover(); r != nil {
+			kit.SugaredLogger.Error("order timeout scheduler panicked: %v", r)
+			alert.Send(alert.LevelCritical,
+				"scheduler_panic:order_timeout",
+				"订单超时调度器崩溃",
+				fmt.Sprintf("订单超时调度器 goroutine panic，已停止，pending 订单将堆积，需运维介入: %v", r),
+			)
+		}
 		s.isRunning = false
 		s.ticker.Stop()
 	}()

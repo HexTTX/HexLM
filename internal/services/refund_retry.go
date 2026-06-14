@@ -8,6 +8,7 @@ import (
 
 	"hexlm/database/models"
 	"hexlm/internal/kit"
+	"hexlm/internal/kit/alert"
 	"hexlm/payment"
 
 	"gorm.io/gorm"
@@ -71,6 +72,15 @@ func StopRefundRetryScheduler() {
 func (s *RefundRetryScheduler) run() {
 	s.isRunning = true
 	defer func() {
+		// recover 防止 panic 让退款重试永久停摆且无人察觉
+		if r := recover(); r != nil {
+			kit.SugaredLogger.Error("refund retry scheduler panicked: %v", r)
+			alert.Send(alert.LevelCritical,
+				"scheduler_panic:refund_retry",
+				"退款重试调度器崩溃",
+				fmt.Sprintf("退款重试调度器 goroutine panic，已停止，需运维介入: %v", r),
+			)
+		}
 		s.isRunning = false
 		s.ticker.Stop()
 	}()
@@ -185,9 +195,18 @@ func (s *RefundRetryService) handleRefundFailure(refund *models.Refund, err erro
 		nextRetry := time.Now().Add(RefundRetryInterval * time.Duration(1<<refund.RetryCount))
 		refund.NextRetryAt = &nextRetry
 	} else {
-		// 已达最大重试次数，不再重试
+		// 已达最大重试次数，不再重试 —— 这是资金类静默故障，必须告警运维
 		refund.NextRetryAt = nil
 		kit.SugaredLogger.Warn("refund reached max retry count: %s", refund.RefundNo)
+		alert.Send(alert.LevelCritical,
+			"refund_exhausted:"+refund.RefundNo,
+			"退款重试耗尽，用户资金未退回",
+			fmt.Sprintf("退款单 %s 已达最大重试次数（%d 次），不再自动重试，需运维介入处理", refund.RefundNo, refund.RetryCount),
+			alert.Field{Key: "refund_no", Value: refund.RefundNo},
+			alert.Field{Key: "order_no", Value: refund.OrderNo},
+			alert.Field{Key: "amount", Value: fmt.Sprintf("%.2f", refund.RefundAmount)},
+			alert.Field{Key: "last_error", Value: err.Error()},
+		)
 	}
 
 	return s.db.Save(refund).Error

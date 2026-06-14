@@ -65,3 +65,47 @@ HexLM 常见配置来源包括：
 
 生产环境启动时会检查关键安全配置。若预检失败，应优先修正配置，而不是绕过检查。只有在明确理解风险时才使用安全预检绕过变量。
 
+## 告警配置
+
+HexLM 默认关闭运维告警。配置 webhook 后，核心链路的静默故障（退款耗尽、支付发货失败、调度器崩溃）会主动通知运维，不再依赖人工巡检日志。
+
+### 配置项
+
+```yaml
+alert:
+    enabled: true
+    webhook_url: "https://oapi.dingtalk.com/robot/send?access_token=xxx"
+    source: hexlm
+    dedup_window: 900   # 防抖窗口（秒），同一故障在此窗口内只通知一次
+    send_timeout: 5     # 单次 HTTP 发送超时（秒）
+```
+
+或用环境变量（优先级高于配置文件）：
+
+| 环境变量 | 说明 |
+| --- | --- |
+| `ALERT_ENABLED` | `true` / `false` |
+| `ALERT_WEBHOOK_URL` | webhook 地址 |
+| `ALERT_SOURCE` | 告警来源标识 |
+| `ALERT_DEDUP_WINDOW` | 防抖窗口（秒） |
+| `ALERT_SEND_TIMEOUT` | 发送超时（秒） |
+
+### 兼容的 webhook
+
+`alert` 通道发送的是通用 JSON（`POST`，`Content-Type: application/json`），字段：`level`、`title`、`message`、`fields`、`timestamp`、`source`。兼容：
+
+- **自建 HTTP 端点**：直接接收上述 JSON 即可。
+- **钉钉/飞书/企业微信自定义机器人**：若机器人只接受特定格式（如钉钉的 `text` 字段），需在 webhook 端加一层转换（如用 n8n、自建薄转发服务）。首期不内置各平台专用 SDK，避免依赖膨胀。
+
+### 防抖说明
+
+同一故障类型（按告警 key 区分，如 `refund_exhausted:REF-123`）在 `dedup_window` 内只通知一次。这是**预期行为**——防止故障风暴刷屏。防抖窗口内的后续重复故障仍会正常记日志，排查时应结合日志看全貌，不要只依赖告警计数。
+
+### 未配置时的行为
+
+`enabled: false` 或 `webhook_url` 为空时，`alert.Send` 只记 `kit.Logger.Warn`，不 panic、不阻塞业务。对未配置告警的现有部署**零破坏**。
+
+### 发送失败处理
+
+告警发送是异步的，绝不阻塞业务主路径。发送失败（网络错误、webhook 返回 4xx/5xx）只记一条 `kit.Logger.Error`，不重试、不影响业务。
+

@@ -30,6 +30,16 @@ type Config struct {
 	App         AppConfig         `yaml:"app"`
 	Password    PasswordConfig    `yaml:"password"`
 	Admin       AdminConfig       `yaml:"admin"` // 管理员初始配置
+	Alert       AlertConfig       `yaml:"alert"` // 运维告警通道
+}
+
+// AlertConfig 运维告警配置（webhook 通知，默认关闭）
+type AlertConfig struct {
+	Enabled     bool   `yaml:"enabled"`       // 总开关
+	WebhookURL  string `yaml:"webhook_url"`   // 目标 webhook（钉钉/飞书/企业微信/自建端点）
+	Source      string `yaml:"source"`        // 告警来源标识，默认 "hexlm"
+	DedupWindow int    `yaml:"dedup_window"`  // 防抖窗口（秒），同 key 内只发一次，默认 900（15min）
+	SendTimeout int    `yaml:"send_timeout"`  // 单次 HTTP 发送超时（秒），默认 5
 }
 
 // ServerConfig 服务器配置
@@ -409,6 +419,29 @@ func applyEnvOverrides() {
 		}
 	}
 
+	// 告警通道配置
+	if v := os.Getenv("ALERT_ENABLED"); v != "" {
+		if enabled, err := parseBool(v); err == nil {
+			ConfigData.Alert.Enabled = enabled
+		}
+	}
+	if v := os.Getenv("ALERT_WEBHOOK_URL"); v != "" {
+		ConfigData.Alert.WebhookURL = v
+	}
+	if v := os.Getenv("ALERT_SOURCE"); v != "" {
+		ConfigData.Alert.Source = v
+	}
+	if v := os.Getenv("ALERT_DEDUP_WINDOW"); v != "" {
+		if w, err := parseInt(v); err == nil {
+			ConfigData.Alert.DedupWindow = w
+		}
+	}
+	if v := os.Getenv("ALERT_SEND_TIMEOUT"); v != "" {
+		if t, err := parseInt(v); err == nil {
+			ConfigData.Alert.SendTimeout = t
+		}
+	}
+
 	// 服务器配置
 	if v := os.Getenv("SERVER_PORT"); v != "" {
 		if port, err := parsePort(v); err == nil {
@@ -560,6 +593,7 @@ func DefaultConfig() *Config {
 		App:       AppConfig{Name: "HexLM", Version: "3.2.0", Environment: "production", IDPrefix: "Hex", Defaults: AppDefaults{EncryptionMode: "lightweight", LoginMode: "account,card", BillingMode: "time", Version: "1.0.0", Status: "active", MarketEnabled: true, MarketAutoDeliver: true, MarketStockAlert: 10, MarketAllowRefund: false, PromotionEnabled: true, AgentEnabled: true, CloudEnabled: true}},
 		Password:  PasswordConfig{MinLength: 8, RequireUpper: true, RequireLower: true, RequireDigit: true, RequireSpecial: false},
 		Admin:     AdminConfig{},
+		Alert:     AlertConfig{Enabled: false, WebhookURL: "", Source: "hexlm", DedupWindow: 900, SendTimeout: 5},
 	}
 }
 
@@ -1402,4 +1436,44 @@ func GetHTTPPort() int {
 		return ConfigData.Server.TLS.HTTPPort
 	}
 	return 80 // 默认 80
+}
+
+// GetAlertEnabled 获取告警通道是否启用
+func GetAlertEnabled() bool {
+	if ConfigData != nil {
+		return ConfigData.Alert.Enabled
+	}
+	return false
+}
+
+// GetAlertWebhookURL 获取告警 webhook 地址
+func GetAlertWebhookURL() string {
+	if ConfigData != nil {
+		return ConfigData.Alert.WebhookURL
+	}
+	return ""
+}
+
+// GetAlertSource 获取告警来源标识
+func GetAlertSource() string {
+	if ConfigData != nil && ConfigData.Alert.Source != "" {
+		return ConfigData.Alert.Source
+	}
+	return "hexlm"
+}
+
+// GetAlertDedupWindow 获取告警防抖窗口（秒）
+func GetAlertDedupWindow() int {
+	if ConfigData != nil && ConfigData.Alert.DedupWindow > 0 {
+		return ConfigData.Alert.DedupWindow
+	}
+	return 900 // 默认 15 分钟
+}
+
+// GetAlertSendTimeout 获取告警发送超时（秒）
+func GetAlertSendTimeout() int {
+	if ConfigData != nil && ConfigData.Alert.SendTimeout > 0 {
+		return ConfigData.Alert.SendTimeout
+	}
+	return 5
 }

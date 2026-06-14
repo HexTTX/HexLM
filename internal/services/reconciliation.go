@@ -9,6 +9,7 @@ import (
 
 	"hexlm/database/models"
 	"hexlm/internal/kit"
+	"hexlm/internal/kit/alert"
 	"hexlm/payment"
 	"hexlm/payment/alipay"
 	"hexlm/payment/wxpay"
@@ -382,6 +383,17 @@ func parseConfig(configStr string, config interface{}) error {
 func StartReconciliationScheduler() {
 	ticker := time.NewTicker(5 * time.Minute)
 	go func() {
+		// recover 防止 panic 让对账（支付补单兜底）永久停摆且无人察觉
+		defer func() {
+			if r := recover(); r != nil {
+				kit.SugaredLogger.Error("reconciliation scheduler panicked: %v", r)
+				alert.Send(alert.LevelCritical,
+					"scheduler_panic:reconciliation",
+					"对账调度器崩溃",
+					fmt.Sprintf("对账调度器 goroutine panic，已停止，依赖对账补单的丢单将无法恢复，需运维介入: %v", r),
+				)
+			}
+		}()
 		// 启动后延迟1分钟执行第一次
 		time.Sleep(1 * time.Minute)
 		GetReconciliationService().ReconcileOrders()

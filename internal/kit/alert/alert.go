@@ -1,0 +1,266 @@
+// Package alert 提供运维告警通知能力。
+//
+// 设计目标（见 OpenSpec change add-critical-alert-notification）：
+//   - 让核心链路的"静默故障"（退款耗尽、支付发货失败、调度器 panic）能主动通知运维。
+//   - 不阻塞业务：发送异步 + 超时；失败只记日志。
+//   - 降级安全：未配置 webhook 时 Send 只记日志，对现有部署零破坏。
+//   - 防抖：同一 alert key 在窗口期内只通知一次，避免故障风暴刷屏。
+package alert
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"sync"
+	"time"
+
+	"hexlm/internal/kit"
+
+	"go.uber.org/zap"
+)
+
+// Level 告警级别
+type Level string
+
+const (
+	LevelCritical Level = "critical" // 资金/数据安全、服务停摆，需立即介入
+	LevelWarning  Level = "warning"  // 需关注但非立即致命
+)
+
+// Field 告警附加字段（如 order_no、refund_id、scheduler_name）
+type Field struct {
+	Key   string `json:"key"`
+	Value string `json:"value"`
+}
+
+// Payload 发送到 webhook 的 JSON 结构。
+// 采用通用扁平结构，兼容钉钉/飞书/企业微信的自定义机器人（按 text/json 解析）。
+type Payload struct {
+	Level     Level    `json:"level"`
+	Title     string   `json:"title"`
+	Message   string   `json:"message"`
+	Fields    []Field  `json:"fields,omitempty"`
+	Timestamp string   `json:"timestamp"`
+	Source    string   `json:"source"`
+}
+
+// Config 告警通道配置，由 bootstrap 从 config 注入。
+type Config struct {
+	Enabled      bool          // 总开关，false 时 Send 只记日志
+	WebhookURL   string        // 目标 webhook，空时同 Enabled=false
+	Source       string        // 告警来源标识（如服务名/主机名）
+	DedupWindow  time.Duration // 防抖窗口，同 key 内只发一次
+	SendTimeout  time.Duration // 单次 HTTP 发送超时
+}
+
+// Sender 抽象发送动作，便于测试注入 mock。
+type Sender interface {
+	Send(payload Payload) error
+}
+
+// webhookSender 生产实现：HTTP POST JSON。
+type webhookSender struct {
+	url     string
+	source  string
+	client  *http.Client
+}
+
+func (w *webhookSender) Send(payload Payload) error {
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return fmt.Errorf("marshal payload: %w", err)
+	}
+	req, err := http.NewRequest(http.MethodPost, w.url, bytes.NewReader(body))
+	if err != nil {
+		return fmt.Errorf("build request: %w", err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := w.client.Do(req)
+	if err != nil {
+		return fmt.Errorf("send webhook: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 400 {
+		return fmt.Errorf("webhook returned status %d", resp.StatusCode)
+	}
+	return nil
+}
+
+// noopSender 测试/降级用：什么都不发。
+type noopSender struct{}
+
+func (noopSender) Send(Payload) error { return nil }
+
+var (
+	mu          sync.Mutex
+	current     Sender = noopSender{}
+	cfg         Config
+	dedup       = map[string]time.Time{} // key -> 上次发送时间
+	configured  bool
+)
+
+// Configure 初始化告警通道。由 bootstrap 在启动期调用一次。
+// 未调用或 Enabled=false 时，Send 自动降级为只记日志。
+func Configure(c Config) {
+	mu.Lock()
+	defer mu.Unlock()
+
+	// 填充默认值
+	if c.DedupWindow <= 0 {
+		c.DedupWindow = 15 * time.Minute
+	}
+	if c.SendTimeout <= 0 {
+		c.SendTimeout = 5 * time.Second
+	}
+	if c.Source == "" {
+		c.Source = "hexlm"
+	}
+
+	cfg = c
+	configured = true
+
+	if c.Enabled && c.WebhookURL != "" {
+		current = &webhookSender{
+			url:    c.WebhookURL,
+			source: c.Source,
+			client: &http.Client{Timeout: c.SendTimeout},
+		}
+		logInfo("alert channel configured",
+			zap.String("webhook", maskedURL(c.WebhookURL)),
+			zap.String("dedup_window", c.DedupWindow.String()),
+		)
+	} else {
+		current = noopSender{}
+		logInfo("alert channel disabled (webhook not configured)")
+	}
+}
+
+// IsEnabled 返回告警通道是否真正启用（配置了 webhook）。
+func IsEnabled() bool {
+	mu.Lock()
+	defer mu.Unlock()
+	return cfg.Enabled && cfg.WebhookURL != ""
+}
+
+// Send 发送一条告警。绝不阻塞业务主路径：
+//   - 异步 goroutine 执行实际 HTTP 发送
+//   - 同 key 在 DedupWindow 内只发一次（防抖）
+//   - 发送失败只记日志，不返回 error
+//   - 未配置时只记 kit.Logger.Warn，不 panic
+//
+// alertKey 是防抖键，应为"故障类型 + 业务标识"，如 "refund_exhausted:RF-123"。
+func Send(level Level, alertKey, title, message string, fields ...Field) {
+	mu.Lock()
+	sender := current
+	c := cfg
+	enabled := configured && c.Enabled && c.WebhookURL != ""
+
+	// 防抖检查：窗口内同 key 只发一次
+	if enabled {
+		if last, ok := dedup[alertKey]; ok {
+			if time.Since(last) < c.DedupWindow {
+				mu.Unlock()
+				// 窗口内重复，静默跳过（这是预期行为，不打日志避免刷屏）
+				return
+			}
+		}
+		dedup[alertKey] = time.Now()
+	}
+	mu.Unlock()
+
+	payload := Payload{
+		Level:     level,
+		Title:     title,
+		Message:   message,
+		Fields:    fields,
+		Timestamp: time.Now().Format(time.RFC3339),
+		Source:    c.Source,
+	}
+
+	if !enabled {
+		// 降级：未配置 webhook，只记日志
+		logFallback(level, title, message, fields)
+		return
+	}
+
+	// 异步发送，绝不阻塞调用方
+	go func() {
+		if err := sender.Send(payload); err != nil {
+			// 发送失败只记日志，不影响业务，也不重试（避免雪崩）
+			kit.Logger.Error("alert send failed",
+				zap.String("alert_key", alertKey),
+				zap.String("title", title),
+				zap.String("error", err.Error()),
+			)
+		}
+	}()
+}
+
+// ResetForTest 重置内部状态，仅供测试用。
+func ResetForTest() {
+	mu.Lock()
+	defer mu.Unlock()
+	current = noopSender{}
+	cfg = Config{}
+	dedup = map[string]time.Time{}
+	configured = false
+}
+
+// SetSenderForTest 注入 mock sender，仅供测试用。返回还原函数。
+func SetSenderForTest(s Sender) func() {
+	mu.Lock()
+	old := current
+	wasConfigured := configured
+	oldCfg := cfg
+	current = s
+	configured = true
+	cfg = Config{Enabled: true, WebhookURL: "test://injected", DedupWindow: 15 * time.Minute}
+	mu.Unlock()
+	return func() {
+		mu.Lock()
+		current = old
+		configured = wasConfigured
+		cfg = oldCfg
+		mu.Unlock()
+	}
+}
+
+func logInfo(msg string, fields ...zap.Field) {
+	if kit.Logger == nil {
+		return
+	}
+	kit.Logger.Info(msg, fields...)
+}
+
+func logFallback(level Level, title, message string, fields []Field) {
+	// 避免在 kit.Logger 未初始化时（极早期）panic
+	if kit.Logger == nil {
+		return
+	}
+	zfields := []zap.Field{
+		zap.String("level", string(level)),
+		zap.String("title", title),
+	}
+	for _, f := range fields {
+		zfields = append(zfields, zap.String(f.Key, f.Value))
+	}
+	kit.Logger.Warn("alert (no webhook configured, logged only): "+message, zfields...)
+}
+
+// maskedURL 日志中只显示 webhook 的 host，不暴露完整 URL（可能含 secret token）。
+func maskedURL(raw string) string {
+	// 简单脱敏：取 scheme://host，丢弃 path/query
+	for i := 0; i < len(raw); i++ {
+		if raw[i] == '/' && i+1 < len(raw) && raw[i+1] == '/' {
+			rest := raw[i+2:]
+			for j := 0; j < len(rest); j++ {
+				if rest[j] == '/' {
+					return raw[:i+2+j] + "...(redacted)"
+				}
+			}
+			return raw
+		}
+	}
+	return raw
+}

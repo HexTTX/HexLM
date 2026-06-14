@@ -1,0 +1,181 @@
+package alert
+
+import (
+	"sync"
+	"testing"
+	"time"
+
+	"hexlm/internal/kit"
+
+	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
+)
+
+// captureSender 记录所有发送的 payload，供断言。
+type captureSender struct {
+	mu       sync.Mutex
+	payloads []Payload
+	failWith error // 非 nil 时模拟发送失败
+}
+
+func (c *captureSender) Send(p Payload) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.failWith != nil {
+		return c.failWith
+	}
+	c.payloads = append(c.payloads, p)
+	return nil
+}
+
+func (c *captureSender) count() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return len(c.payloads)
+}
+
+// setup 注入 capture sender + no-op logger，返回 capture 和还原函数。
+func setup(t *testing.T) (*captureSender, func()) {
+	t.Helper()
+	oldLogger := kit.Logger
+	kit.Logger = zap.NewNop()
+	c := &captureSender{}
+	restore := SetSenderForTest(c)
+	return c, func() {
+		restore()
+		kit.Logger = oldLogger // 恢复原值，不设 nil（避免破坏其他测试的 logger 状态）
+	}
+}
+
+// waitSend 等待异步 goroutine 把 payload 送进 capture（带超时）。
+func waitSend(c *captureSender, want int, timeout time.Duration) bool {
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		if c.count() >= want {
+			return true
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	return c.count() >= want
+}
+
+func TestSend_DeliversToWebhook(t *testing.T) {
+	c, restore := setup(t)
+	defer restore()
+
+	Send(LevelCritical, "test:1", "refund failed", "user money stuck",
+		Field{Key: "refund_id", Value: "RF-1"})
+
+	require.True(t, waitSend(c, 1, time.Second), "应异步送达 1 条")
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	require.Len(t, c.payloads, 1)
+	require.Equal(t, LevelCritical, c.payloads[0].Level)
+	require.Equal(t, "refund failed", c.payloads[0].Title)
+	require.Equal(t, "RF-1", c.payloads[0].Fields[0].Value)
+	require.NotEmpty(t, c.payloads[0].Timestamp)
+}
+
+func TestSend_DedupSuppressesWithinWindow(t *testing.T) {
+	c, restore := setup(t)
+	defer restore()
+
+	// 同 key 连发 3 次，窗口期内应只送达 1 次
+	for i := 0; i < 3; i++ {
+		Send(LevelWarning, "same-key", "dup", "msg")
+	}
+	require.True(t, waitSend(c, 1, time.Second))
+	time.Sleep(50 * time.Millisecond) // 等待可能的异步任务
+	require.Equal(t, 1, c.count(), "防抖窗口内同 key 应只发 1 次")
+}
+
+func TestSend_DifferentKeysNotSuppressed(t *testing.T) {
+	c, restore := setup(t)
+	defer restore()
+
+	Send(LevelCritical, "key-a", "a", "msg")
+	Send(LevelCritical, "key-b", "b", "msg")
+	Send(LevelCritical, "key-c", "c", "msg")
+
+	require.True(t, waitSend(c, 3, time.Second), "不同 key 不应被防抖")
+	require.Equal(t, 3, c.count())
+}
+
+func TestSend_SendFailureDoesNotPanic(t *testing.T) {
+	c, restore := setup(t)
+	defer restore()
+	c.failWith = errMock{}
+
+	// 不应 panic
+	require.NotPanics(t, func() {
+		Send(LevelCritical, "fail-key", "will fail", "msg")
+	})
+	// 给异步 goroutine 时间执行
+	time.Sleep(50 * time.Millisecond)
+	// 失败时 payload 不进 capture（因为返回了 error）
+	require.Equal(t, 0, c.count(), "发送失败的 payload 不应被记录为成功")
+}
+
+func TestConfigure_DisabledDegradesToLogOnly(t *testing.T) {
+	ResetForTest()
+	oldLogger := kit.Logger
+	kit.Logger = zap.NewNop()
+	defer func() { kit.Logger = oldLogger }()
+
+	// 未 Configure 时，IsEnabled 应为 false
+	require.False(t, IsEnabled())
+
+	// Send 不应 panic，应静默降级
+	require.NotPanics(t, func() {
+		Send(LevelCritical, "no-config-key", "no webhook", "should degrade")
+	})
+}
+
+func TestConfigure_EnabledSetsSender(t *testing.T) {
+	ResetForTest()
+	oldLogger := kit.Logger
+	kit.Logger = zap.NewNop()
+	defer func() {
+		ResetForTest()
+		kit.Logger = oldLogger
+	}()
+
+	Configure(Config{
+		Enabled:    true,
+		WebhookURL: "https://example.com/hook",
+	})
+	require.True(t, IsEnabled())
+}
+
+func TestSend_AsyncDoesNotBlock(t *testing.T) {
+	oldLogger := kit.Logger
+	kit.Logger = zap.NewNop()
+	defer func() { kit.Logger = oldLogger }()
+
+	// 用一个慢 sender 验证 Send 本身不阻塞
+	slow := &slowSender{onSend: func() { time.Sleep(200 * time.Millisecond) }}
+	restoreSlow := SetSenderForTest(slow)
+	defer restoreSlow()
+
+	start := time.Now()
+	Send(LevelCritical, "slow-key", "slow", "msg")
+	elapsed := time.Since(start)
+
+	// Send 应在远小于 200ms 内返回（异步）
+	require.Less(t, elapsed, 100*time.Millisecond, "Send 必须异步，不应被慢 sender 阻塞")
+}
+
+// --- 辅助 ---
+
+type errMock struct{}
+
+func (errMock) Error() string { return "mock send failure" }
+
+type slowSender struct {
+	onSend func()
+}
+
+func (s *slowSender) Send(Payload) error {
+	s.onSend()
+	return nil
+}
