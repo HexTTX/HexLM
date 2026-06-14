@@ -62,3 +62,41 @@ Some release checks depend on the operator environment and cannot be treated as 
 | External payment channels | Release owner confirms sandbox or production channel credentials as appropriate |
 
 If a manual gate cannot be completed on the current machine, record the blocker and complete it on a suitable environment before treating the release as fully cleared.
+
+## Upgrade Flow
+
+Releasing a new HexLM version and upgrading an existing deployment are
+different operations. Release is about cutting a version; upgrade is about
+moving a live database from an old schema to a new one without losing data.
+
+### Before upgrading a deployment
+
+1. **Back up the database.** HexLM creates an automatic pre-migration snapshot
+   for SQLite (see `database/core/migrations/README.md`), but do not rely on it
+   as the only copy. For SQLite, copy the `.db` file. For MySQL, run `mysqldump`.
+2. **Stop the running instance** before replacing the binary.
+3. **Review schema changes** in the target version's changelog. If a versioned
+   SQL migration is required, apply it with `go run ./internal/tools/dbmigrate`
+   against the target database **before** starting the new binary.
+4. **Start the new binary.** On startup it will:
+   - run `AutoMigrate` (additive schema changes only),
+   - run startup data migrations (idempotent),
+   - check versioned migration status and warn if any are pending.
+
+### If the upgrade fails
+
+- The pre-migration backup is at `data/backups/pre-migration-<timestamp>.db`
+  (SQLite). Restore it, restart the previous binary, and verify.
+- For MySQL, restore from the dump taken before the upgrade.
+- Do **not** attempt to "fix" a half-migrated database by hand without a backup.
+
+### MySQL note
+
+`AutoMigrate` runs with `DisableForeignKeyConstraintWhenMigrating: true`. This
+keeps additive migrations safe but means destructive changes must go through a
+versioned migration file, not rely on GORM.
+
+## Migration responsibility split
+
+See `database/core/migrations/README.md` for the authoritative rule on which
+schema changes use `AutoMigrate` versus versioned SQL migrations.
