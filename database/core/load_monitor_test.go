@@ -51,7 +51,6 @@ func TestLoadMonitorCalculatesHighestLoadLevel(t *testing.T) {
 
 func TestHeartbeatManagerUsesLoadLevelAndBounds(t *testing.T) {
 	oldGlobal := globalLoadMonitor
-	oldOnce := loadMonitorOnce
 	globalLoadMonitor = NewLoadMonitor(LoadMonitorConfig{
 		MediumRequestThreshold:   1,
 		HighRequestThreshold:     2,
@@ -80,7 +79,9 @@ func TestHeartbeatManagerUsesLoadLevelAndBounds(t *testing.T) {
 	})
 	t.Cleanup(func() {
 		globalLoadMonitor = oldGlobal
-		loadMonitorOnce = oldOnce
+		// 不保存/恢复 sync.Once 值（含 noCopy，拷贝触发 vet 警告并破坏互斥语义）；
+		// 重置为新的 Once，让后续测试可重新初始化。
+		loadMonitorOnce = sync.Once{}
 	})
 
 	GetLoadMonitor().IncrementActiveRequests()
