@@ -19,7 +19,7 @@
 
 - 只支持后端应用的 `plain` / `stone` 明文协议模式。
 - 暂不支持 `lightweight`、`static`、`dynamic`、`advanced` 加密模式。
-- 暂不计算 `X-Sign` / `X-Pre-Sign`。
+- 已支持 `X-Sign` Blake3 请求签名；暂不计算 `X-Pre-Sign`。
 - 暂不提供后台心跳线程；宿主程序需要自行定时调用 `HexLM_Heartbeat`。
 - 暂不实现离线票据、风险评分、策略缓存和幂等扣点。
 
@@ -60,6 +60,8 @@ $env:HEXLM_APP_ID = "your-app-id"
 $env:HEXLM_DEVICE_ID = "demo-device-001"
 $env:HEXLM_USERNAME = "your-username"
 $env:HEXLM_PASSWORD = "your-password"
+$env:HEXLM_ENCRYPTION_MODE = "plain"
+$env:HEXLM_SIGN_KEY = ""
 .\sdk\cpp\build\Debug\hexmlm_console_client.exe
 ```
 
@@ -76,12 +78,24 @@ $env:HEXLM_PASSWORD = "your-password"
 
 DLL 不跨边界分配返回字符串。所有文本结果写入调用方提供的缓冲区，避免不同运行时之间释放内存的问题。
 
+## X-Sign
+
+当 `HexLM_Config.encryption_mode` 不是 `plain`、`stone` 或 `stoneage`，且 `HexLM_Config.sign_key` 非空时，SDK 会自动写入 `X-Sign`。
+
+签名内容与当前 Go 后端保持一致：
+
+```text
+Blake3(path + body + X-Timestamp + X-Nonce + SignKey)
+```
+
+单元测试里包含来自 Go 后端 `github.com/zeebo/blake3` 的固定向量，用来确认 C++ 侧输出一致。
+
 ## 后续计划
 
 建议下一步按顺序补齐：
 
 1. 后台心跳 worker。
-2. `X-Sign` Blake3 签名。
+2. 后台心跳 worker。
 3. lightweight 模式响应解密。
 4. 完整错误码映射。
 5. 可选离线票据。

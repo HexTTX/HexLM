@@ -32,12 +32,14 @@ private:
     std::string device_id_;
     std::string device_info_;
     std::string client_version_;
+    std::string encryption_mode_;
+    std::string sign_key_;
     std::string session_token_;
     int timeout_ms_ = 10000;
     std::string last_error_;
 
     HexLM_Result post_json(const std::string& path, const std::string& body, bool requires_session, std::string* response_body);
-    std::map<std::string, std::string> base_headers(const std::string& path, bool requires_session) const;
+    std::map<std::string, std::string> base_headers(const std::string& path, const std::string& body, bool requires_session) const;
 };
 
 bool config_has_required_fields(const HexLM_Config* config, std::string* error);

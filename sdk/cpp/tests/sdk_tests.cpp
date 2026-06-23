@@ -1,6 +1,7 @@
 #include "hexmlm/hexmlm_sdk.h"
 #include "json_utils.hpp"
 #include "nonce.hpp"
+#include "sign.hpp"
 
 #include <cassert>
 #include <cstring>
@@ -52,6 +53,24 @@ void test_nonce_is_non_empty_and_changes() {
     assert(first != second);
 }
 
+void test_request_sign_matches_go_backend_vectors() {
+    const std::string first = hexmlm::calculate_request_sign(
+        "/client/login",
+        R"({"authCode":"alice","password":"secret"})",
+        "1776736800",
+        "nonce-001",
+        "sign-key-001");
+    assert(first == "af513890d039f4a9b50af026939107ae29fe113fdff9ce91f2e70c82cc3b5015");
+
+    const std::string second = hexmlm::calculate_request_sign(
+        "/client/access/decision",
+        R"({"action":"feature","feature_code":"export","quantity":2})",
+        "1776736810",
+        "nonce-002",
+        "sign-key-002");
+    assert(second == "4385756efc0ec5dfc35c9bf467ae330477029daebd4e1791185aa74ad55ed34b");
+}
+
 void test_error_buffer_truncates_safely() {
     HexLM_Config config{};
     config.base_url = "http://localhost:8000";
@@ -77,6 +96,7 @@ int main() {
     test_json_extracts_nested_login_token();
     test_json_extracts_access_decision();
     test_nonce_is_non_empty_and_changes();
+    test_request_sign_matches_go_backend_vectors();
     test_error_buffer_truncates_safely();
 
     std::cout << "hexmlm_sdk_tests passed\n";

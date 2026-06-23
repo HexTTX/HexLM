@@ -2,6 +2,7 @@
 
 #include "json_utils.hpp"
 #include "nonce.hpp"
+#include "sign.hpp"
 
 #include <chrono>
 #include <cstring>
@@ -75,6 +76,8 @@ Client::Client(const HexLM_Config& config)
       device_id_(cstr(config.device_id)),
       device_info_(cstr(config.device_info)),
       client_version_(cstr(config.client_version)),
+      encryption_mode_(cstr(config.encryption_mode).empty() ? "plain" : cstr(config.encryption_mode)),
+      sign_key_(cstr(config.sign_key)),
       timeout_ms_(config.timeout_ms > 0 ? config.timeout_ms : 10000) {}
 
 const std::string& Client::last_error() const {
@@ -85,15 +88,22 @@ void Client::set_last_error(std::string message) {
     last_error_ = std::move(message);
 }
 
-std::map<std::string, std::string> Client::base_headers(const std::string&, bool requires_session) const {
+std::map<std::string, std::string> Client::base_headers(const std::string& path, const std::string& body, bool requires_session) const {
     std::map<std::string, std::string> headers;
+    const std::string timestamp = std::to_string(unix_seconds());
+    const std::string nonce = generate_nonce();
+
     headers["Content-Type"] = "application/json";
     headers["X-App-ID"] = app_id_;
-    headers["X-Timestamp"] = std::to_string(unix_seconds());
-    headers["X-Nonce"] = generate_nonce();
+    headers["X-Timestamp"] = timestamp;
+    headers["X-Nonce"] = nonce;
+    headers["X-Encryption-Mode"] = encryption_mode_;
     if (!client_version_.empty()) {
         headers["X-Version-ID"] = client_version_;
         headers["X-Client-Version"] = client_version_;
+    }
+    if (mode_requires_sign(encryption_mode_) && !sign_key_.empty()) {
+        headers["X-Sign"] = calculate_request_sign(path, body, timestamp, nonce, sign_key_);
     }
     if (requires_session && !session_token_.empty()) {
         headers["X-Session-Token"] = session_token_;
@@ -108,7 +118,7 @@ HexLM_Result Client::post_json(const std::string& path, const std::string& body,
     }
 
     std::string http_error;
-    const HttpResponse response = http_post_json(base_url_, path, body, base_headers(path, requires_session), timeout_ms_, &http_error);
+    const HttpResponse response = http_post_json(base_url_, path, body, base_headers(path, body, requires_session), timeout_ms_, &http_error);
     if (!http_error.empty()) {
         set_last_error(http_error);
         return HEXLM_ERROR_HTTP;
