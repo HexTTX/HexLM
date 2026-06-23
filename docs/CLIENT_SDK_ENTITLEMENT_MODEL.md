@@ -202,6 +202,14 @@ authorizeFeature(feature_code, quantity, context)
 
 SDK 应以 AccessDecision 为准，而不是本地自行拼接余额和策略。
 
+当前已落地的最小版本是只读 `AccessDecision` service/API：
+
+- `POST /client/access/decision` 已在客户端会话路由中注册，需要 `ClientAuth + SessionAuth + ResponseEncryption`。
+- 当前决策依据包括应用状态、用户状态、会话状态、`billing_mode`、`balance_time`、`balance_points` 和 `allow_expired_login`。
+- 当前支持 `run` 与 `feature` 两类动作；`feature` 必须传 `feature_code`。
+- 当前接口不扣减余额、不写会话、不生成 `decision_id`、不签发 `offline_ticket`，也不执行风险评分。
+- Plan、Benefit、LicenseGrant、FeatureAccess、离线票据和风险动作仍是后续能力，不能按已实现能力对外承诺。
+
 ## 与现有模型的关系
 
 ### App
@@ -424,4 +432,3 @@ HexLM 应吸收的是“权益层”思想，而不是 Ghost 的具体业务形�
 - 如果 Product、Card、Order 同时各自实现权益逻辑，会形成重复规则。
 
 因此建议先做“决策服务”，再逐步迁移发放来源。
-

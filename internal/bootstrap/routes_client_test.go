@@ -24,6 +24,18 @@ func TestClientCaptchaRoutesAreRegistered(t *testing.T) {
 	require.True(t, routes[http.MethodGet+" /client/captcha"], "客户端验证码图片路由应已注册")
 }
 
+func TestClientAccessDecisionRouteIsRegistered(t *testing.T) {
+	t.Parallel()
+
+	gin.SetMode(gin.TestMode)
+
+	router := gin.New()
+	registerClientRoutes(router)
+
+	routes := registeredRouteSet(router)
+	require.True(t, routes[http.MethodPost+" /client/access/decision"], "客户端授权决策路由应已注册")
+}
+
 func registeredRouteSet(router *gin.Engine) map[string]bool {
 	routes := make(map[string]bool)
 	for _, route := range router.Routes() {

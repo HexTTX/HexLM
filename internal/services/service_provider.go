@@ -35,6 +35,11 @@ func (p Provider) Session() *SessionService {
 	return NewSessionService(p.DB())
 }
 
+// AccessDecision creates a client access decision service with the provider DB.
+func (p Provider) AccessDecision() *AccessDecisionService {
+	return NewAccessDecisionService(p.DB())
+}
+
 // CloudManagement creates a cloud management service with the provider DB.
 func (p Provider) CloudManagement() *CloudManagementService {
 	return NewCloudManagementService(p.DB())

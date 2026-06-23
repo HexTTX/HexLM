@@ -146,16 +146,29 @@ func TestClientSessionRoutesRequireSessionAfterClientAppAuth(t *testing.T) {
 	router := gin.New()
 	registerClientRoutes(router)
 
-	req := httptest.NewRequest(http.MethodGet, "/client/user", nil)
-	req.Header.Set("X-App-ID", "app-client-boundary")
-	req.Header.Set("X-Timestamp", strconv.FormatInt(time.Now().Unix(), 10))
-	req.Header.Set("X-Nonce", "client-session-boundary")
-	rec := httptest.NewRecorder()
+	for _, tc := range []struct {
+		name   string
+		method string
+		path   string
+		body   string
+	}{
+		{name: "user info", method: http.MethodGet, path: "/client/user"},
+		{name: "access decision", method: http.MethodPost, path: "/client/access/decision", body: `{"action":"run"}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(tc.method, tc.path, strings.NewReader(tc.body))
+			req.Header.Set("X-App-ID", "app-client-boundary")
+			req.Header.Set("X-Timestamp", strconv.FormatInt(time.Now().Unix(), 10))
+			req.Header.Set("X-Nonce", "client-session-boundary-"+strings.ReplaceAll(tc.name, " ", "-"))
+			req.Header.Set("Content-Type", "application/json")
+			rec := httptest.NewRecorder()
 
-	router.ServeHTTP(rec, req)
+			router.ServeHTTP(rec, req)
 
-	require.Equal(t, http.StatusUnauthorized, rec.Code)
-	require.Contains(t, rec.Body.String(), "未登录")
+			require.Equal(t, http.StatusUnauthorized, rec.Code)
+			require.Contains(t, rec.Body.String(), "未登录")
+		})
+	}
 }
 
 func TestPublicBoundaryRoutesAreExplicitlyRegistered(t *testing.T) {

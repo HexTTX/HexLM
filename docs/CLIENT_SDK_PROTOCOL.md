@@ -26,6 +26,7 @@ SDK 不是简单的 HTTP 调用封装。它应当承担以下职责：
 - 会话级认证：`SessionAuth` 校验 `session_token`、会话状态、用户状态和超时。
 - 登录接口：`/client/login` 创建客户端会话并返回用户余额、心跳间隔等数据。
 - 心跳接口：`/client/heartbeat` 维持在线会话；计时模式下可扣减 `balance_time`。
+- 授权决策接口：`/client/access/decision` 在已登录会话下返回当前 `run` 或 `feature` 动作是否允许，首期只读，不扣减余额。
 - 扣点接口：`/client/deduct` 扣减 `balance_points`。
 - 充值接口：`/client/recharge` 通过卡密增加 `balance_time` 和 `balance_points`。
 - 用户余额模型：`license_users.balance_time` 与 `license_users.balance_points`。
@@ -112,7 +113,7 @@ SDK 应在登录成功后启动心跳调度：
 
 ### 5. 功能授权与扣点
 
-SDK 应提供统一的功能授权入口，而不是让业务代码直接调用 `/client/deduct`。
+SDK 应提供统一的功能授权入口，而不是让业务代码直接调用 `/client/deduct`。当前后端已提供最小在线授权决策接口 `/client/access/decision`，SDK 应先请求该接口取得 `allowed`、`reason`、余额和会话状态；只有在决策允许且功能策略要求扣点时，才继续调用 `/client/deduct`。
 
 建议 SDK API：
 
@@ -122,11 +123,13 @@ authorizeFeature(feature_code, quantity, context) -> AuthorizedExecution
 
 执行流程：
 
-1. SDK 根据本地策略判断该功能是否需要扣点。
-2. 需要扣点时，SDK 请求后端扣减对应点数。
-3. 后端返回扣点成功、余额和幂等结果。
-4. SDK 才允许业务功能继续执行。
-5. 如果业务功能失败，是否补偿由功能策略决定，不能由客户端自由决定。
+1. SDK 请求 `/client/access/decision`，传入 `action=feature`、`feature_code` 和 `quantity`。
+2. 后端根据应用状态、用户状态、会话状态、计费模式和余额返回只读授权结论。
+3. SDK 根据本地或后端功能策略判断该功能是否需要扣点。
+4. 需要扣点时，SDK 请求 `/client/deduct` 扣减对应点数。
+5. 后端返回扣点成功、余额和幂等结果。
+6. SDK 才允许业务功能继续执行。
+7. 如果业务功能失败，是否补偿由功能策略决定，不能由客户端自由决定。
 
 后端应提供功能策略表，让 SDK 不硬编码扣点规则。
 

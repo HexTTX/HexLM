@@ -9,7 +9,7 @@
 | 管理员 API | `/api/v1/*` | 管理后台管理员 | `AdminAuthMiddleware`、owner/app 作用域检查、写操作限流 |
 | 代理门户 API | `/api/v1/agent/*` | 已登录代理 | `AgentAuthMiddleware`、代理身份、授权应用范围 |
 | 客户端公开 API | `/client/register`、`/client/login`、公开账号/卡密查询、重置流程 | 带应用凭据的 SDK 客户端 | `ClientAuth`，按应用配置走响应加密 |
-| 客户端会话 API | `/client/user`、`/client/recharge`、`/client/deduct`、云配置、云推送、用户存储 | 带应用凭据和 session token 的 SDK 客户端 | `ClientAuth`、`SessionAuth`，按应用配置走响应加密 |
+| 客户端会话 API | `/client/user`、`/client/access/decision`、`/client/recharge`、`/client/deduct`、云配置、云推送、用户存储 | 带应用凭据和 session token 的 SDK 客户端 | `ClientAuth`、`SessionAuth`，按应用配置走响应加密 |
 | 公开商城 | `/api/shop/*` | 未登录购买页访问者 | 应用 active、商城启用、仅 active 记录、限流 |
 | 支付回调 | `/payment/callback/*` | 支付平台 | 公开入口、渠道配置查询、平台通知验签、订单幂等处理 |
 | 文档与健康检查 | `/api/docs/*`、`/ping`、`/health`、`/ready` | 浏览器、工具、探针 | 限流和最小响应字段 |
@@ -25,7 +25,7 @@
 | 支付渠道 | `/api/v1/payment/channels/*` | 管理员 owner 作用域；证书、配置、删除操作不能暴露其他 owner 的渠道 |
 | 代理与供货订单 | `/api/v1/agents/*`、`/api/v1/agent/supply/orders` | 管理员 owner 作用域管理代理；代理门户只能操作自身和授权应用；余额变化写入 `BalanceLog` |
 | 系统安全 | `/api/v1/system/security*`、`/api/v1/system/configs/*`、`/api/v1/system/error-code-mappings/*` | 管理员认证、限流，安全配置和密钥动作需要操作日志 |
-| 客户端账号状态 | `/client/recharge`、`/client/deduct`、`/client/unbind`、`/client/storage/*` | 应用认证、会话认证、用户/app 作用域，充值、扣点、解绑需要业务记录 |
+| 客户端账号状态 | `/client/access/decision`、`/client/recharge`、`/client/deduct`、`/client/unbind`、`/client/storage/*` | 应用认证、会话认证、用户/app 作用域，授权决策只读；充值、扣点、解绑需要业务记录 |
 
 ## 公开入口规则
 

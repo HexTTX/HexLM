@@ -68,6 +68,7 @@ func registerClientRoutes(r *gin.Engine) {
 		clientAuth.POST("/heartbeat", api.ClientHeartbeat)
 
 		clientAuth.GET("/verify", api.ClientVerify)
+		clientAuth.POST("/access/decision", api.ClientAccessDecision)
 		clientAuth.POST("/announcements/:id/read", api.ClientMarkAnnouncementRead)
 		clientAuth.POST("/announcements/:id/confirm", api.ClientConfirmAnnouncement)
 

@@ -332,6 +332,7 @@ func assertHandlerUsesService(t *testing.T, handlerName, serviceCall string) {
 	t.Helper()
 
 	for _, path := range []string{
+		"client_access_decision.go",
 		"client_session.go",
 		"client_device.go",
 		"client_deduct.go",
