@@ -1,0 +1,264 @@
+#include "client.hpp"
+
+#include "json_utils.hpp"
+#include "nonce.hpp"
+
+#include <chrono>
+#include <cstring>
+#include <sstream>
+#include <string>
+
+namespace hexmlm {
+
+namespace {
+
+std::string cstr(const char* value) {
+    return value == nullptr ? std::string{} : std::string(value);
+}
+
+long long unix_seconds() {
+    using namespace std::chrono;
+    return duration_cast<seconds>(system_clock::now().time_since_epoch()).count();
+}
+
+void fill_balance_from_data(const std::string& body, HexLM_Balance* balance) {
+    if (balance == nullptr) {
+        return;
+    }
+    balance->balance_time = json_get_int(body, "data.balance_time");
+    balance->balance_points = json_get_int(body, "data.balance_points");
+    balance->heartbeat_interval = json_get_int(body, "data.heartbeat_interval", json_get_int(body, "data.next_heartbeat"));
+}
+
+std::string api_error_message(const std::string& body) {
+    std::string message = json_get_string(body, "message");
+    if (message.empty()) {
+        message = json_get_string(body, "error");
+    }
+    return message.empty() ? "api returned error" : message;
+}
+
+} // namespace
+
+bool config_has_required_fields(const HexLM_Config* config, std::string* error) {
+    if (config == nullptr) {
+        if (error != nullptr) *error = "config is required";
+        return false;
+    }
+    if (cstr(config->base_url).empty()) {
+        if (error != nullptr) *error = "base_url is required";
+        return false;
+    }
+    if (cstr(config->app_id).empty()) {
+        if (error != nullptr) *error = "app_id is required";
+        return false;
+    }
+    if (cstr(config->device_id).empty()) {
+        if (error != nullptr) *error = "device_id is required";
+        return false;
+    }
+    return true;
+}
+
+void copy_string(char* buffer, size_t buffer_size, const std::string& value) {
+    if (buffer == nullptr || buffer_size == 0) {
+        return;
+    }
+    const size_t count = value.size() < buffer_size - 1 ? value.size() : buffer_size - 1;
+    std::memcpy(buffer, value.data(), count);
+    buffer[count] = '\0';
+}
+
+Client::Client(const HexLM_Config& config)
+    : base_url_(cstr(config.base_url)),
+      app_id_(cstr(config.app_id)),
+      device_id_(cstr(config.device_id)),
+      device_info_(cstr(config.device_info)),
+      client_version_(cstr(config.client_version)),
+      timeout_ms_(config.timeout_ms > 0 ? config.timeout_ms : 10000) {}
+
+const std::string& Client::last_error() const {
+    return last_error_;
+}
+
+void Client::set_last_error(std::string message) {
+    last_error_ = std::move(message);
+}
+
+std::map<std::string, std::string> Client::base_headers(const std::string&, bool requires_session) const {
+    std::map<std::string, std::string> headers;
+    headers["Content-Type"] = "application/json";
+    headers["X-App-ID"] = app_id_;
+    headers["X-Timestamp"] = std::to_string(unix_seconds());
+    headers["X-Nonce"] = generate_nonce();
+    if (!client_version_.empty()) {
+        headers["X-Version-ID"] = client_version_;
+        headers["X-Client-Version"] = client_version_;
+    }
+    if (requires_session && !session_token_.empty()) {
+        headers["X-Session-Token"] = session_token_;
+    }
+    return headers;
+}
+
+HexLM_Result Client::post_json(const std::string& path, const std::string& body, bool requires_session, std::string* response_body) {
+    if (requires_session && session_token_.empty()) {
+        set_last_error("session token is missing");
+        return HEXLM_ERROR_STATE;
+    }
+
+    std::string http_error;
+    const HttpResponse response = http_post_json(base_url_, path, body, base_headers(path, requires_session), timeout_ms_, &http_error);
+    if (!http_error.empty()) {
+        set_last_error(http_error);
+        return HEXLM_ERROR_HTTP;
+    }
+    if (response.status_code < 200 || response.status_code >= 300) {
+        set_last_error("http status " + std::to_string(response.status_code) + ": " + response.body);
+        return HEXLM_ERROR_HTTP;
+    }
+    if (response_body != nullptr) {
+        *response_body = response.body;
+    }
+    return HEXLM_OK;
+}
+
+HexLM_Result Client::login_account(const HexLM_LoginRequest& request, HexLM_Balance* balance) {
+    if (cstr(request.username).empty() || cstr(request.password).empty()) {
+        set_last_error("username and password are required");
+        return HEXLM_ERROR_INVALID_ARGUMENT;
+    }
+
+    std::ostringstream body;
+    body << "{\"authCode\":\"" << json_escape(cstr(request.username)) << "\","
+         << "\"password\":\"" << json_escape(cstr(request.password)) << "\","
+         << "\"device_id\":\"" << json_escape(device_id_) << "\","
+         << "\"device_info\":\"" << json_escape(device_info_) << "\","
+         << "\"client_version\":\"" << json_escape(client_version_) << "\"}";
+
+    std::string response_body;
+    HexLM_Result result = post_json("/client/login", body.str(), false, &response_body);
+    if (result != HEXLM_OK) {
+        return result;
+    }
+    result = parse_login_response(response_body, &session_token_, balance, &last_error_);
+    return result;
+}
+
+HexLM_Result Client::authorize_run(HexLM_AccessDecision* decision) {
+    std::string response_body;
+    HexLM_Result result = post_json("/client/access/decision", "{\"action\":\"run\"}", true, &response_body);
+    if (result != HEXLM_OK) {
+        return result;
+    }
+    return parse_access_decision_response(response_body, decision, &last_error_);
+}
+
+HexLM_Result Client::authorize_feature(const char* feature_code, int quantity, HexLM_AccessDecision* decision) {
+    if (cstr(feature_code).empty()) {
+        set_last_error("feature_code is required");
+        return HEXLM_ERROR_INVALID_ARGUMENT;
+    }
+    if (quantity <= 0) {
+        quantity = 1;
+    }
+
+    std::ostringstream body;
+    body << "{\"action\":\"feature\",\"feature_code\":\"" << json_escape(cstr(feature_code))
+         << "\",\"quantity\":" << quantity << "}";
+
+    std::string response_body;
+    HexLM_Result result = post_json("/client/access/decision", body.str(), true, &response_body);
+    if (result != HEXLM_OK) {
+        return result;
+    }
+    return parse_access_decision_response(response_body, decision, &last_error_);
+}
+
+HexLM_Result Client::deduct_points(int points, const char* reason, HexLM_Balance* balance) {
+    if (points <= 0) {
+        set_last_error("points must be positive");
+        return HEXLM_ERROR_INVALID_ARGUMENT;
+    }
+
+    std::ostringstream body;
+    body << "{\"points\":" << points << ",\"reason\":\"" << json_escape(cstr(reason)) << "\"}";
+
+    std::string response_body;
+    HexLM_Result result = post_json("/client/deduct", body.str(), true, &response_body);
+    if (result != HEXLM_OK) {
+        return result;
+    }
+    return parse_balance_response(response_body, balance, &last_error_);
+}
+
+HexLM_Result Client::heartbeat(HexLM_Balance* balance) {
+    std::string response_body;
+    HexLM_Result result = post_json("/client/heartbeat", "{}", true, &response_body);
+    if (result != HEXLM_OK) {
+        return result;
+    }
+    return parse_balance_response(response_body, balance, &last_error_);
+}
+
+HexLM_Result Client::logout() {
+    std::string response_body;
+    HexLM_Result result = post_json("/client/logout", "{}", true, &response_body);
+    if (result == HEXLM_OK) {
+        session_token_.clear();
+    }
+    return result;
+}
+
+HexLM_Result parse_login_response(const std::string& body, std::string* token, HexLM_Balance* balance, std::string* error) {
+    const int code = json_get_int(body, "code", -1);
+    if (code != 100) {
+        if (error != nullptr) *error = api_error_message(body);
+        return HEXLM_ERROR_API;
+    }
+    const std::string parsed_token = json_get_string(body, "data.token");
+    if (parsed_token.empty()) {
+        if (error != nullptr) *error = "login response missing data.token";
+        return HEXLM_ERROR_JSON;
+    }
+    if (token != nullptr) {
+        *token = parsed_token;
+    }
+    fill_balance_from_data(body, balance);
+    return HEXLM_OK;
+}
+
+HexLM_Result parse_access_decision_response(const std::string& body, HexLM_AccessDecision* decision, std::string* error) {
+    const int code = json_get_int(body, "code", -1);
+    if (code != 100) {
+        if (error != nullptr) *error = api_error_message(body);
+        return HEXLM_ERROR_API;
+    }
+    if (decision == nullptr) {
+        return HEXLM_OK;
+    }
+    decision->allowed = json_get_bool(body, "data.allowed") ? 1 : 0;
+    copy_string(decision->reason, sizeof(decision->reason), json_get_string(body, "data.reason"));
+    copy_string(decision->message, sizeof(decision->message), json_get_string(body, "data.message"));
+    copy_string(decision->action, sizeof(decision->action), json_get_string(body, "data.action"));
+    copy_string(decision->billing_mode, sizeof(decision->billing_mode), json_get_string(body, "data.billing_mode"));
+    decision->balance_time = json_get_int(body, "data.balance_time");
+    decision->balance_points = json_get_int(body, "data.balance_points");
+    copy_string(decision->session_status, sizeof(decision->session_status), json_get_string(body, "data.session_status"));
+    copy_string(decision->feature_code, sizeof(decision->feature_code), json_get_string(body, "data.feature_code"));
+    decision->quantity = json_get_int(body, "data.quantity", 1);
+    decision->server_time = json_get_int64(body, "data.server_time");
+    return HEXLM_OK;
+}
+
+HexLM_Result parse_balance_response(const std::string& body, HexLM_Balance* balance, std::string* error) {
+    const int code = json_get_int(body, "code", -1);
+    if (code != 100) {
+        if (error != nullptr) *error = api_error_message(body);
+        return HEXLM_ERROR_API;
+    }
+    fill_balance_from_data(body, balance);
+    return HEXLM_OK;
+}
+
+} // namespace hexmlm

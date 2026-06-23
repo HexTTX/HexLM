@@ -1,0 +1,52 @@
+cmake_minimum_required(VERSION 3.20)
+
+project(HexLMCppSdk VERSION 0.1.0 LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+add_library(hexmlm_sdk SHARED
+    src/hexmlm_sdk.cpp
+    src/client.cpp
+    src/http_winhttp.cpp
+    src/json_utils.cpp
+    src/nonce.cpp
+)
+
+target_include_directories(hexmlm_sdk
+    PUBLIC
+        ${CMAKE_CURRENT_SOURCE_DIR}/include
+    PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+
+target_compile_definitions(hexmlm_sdk PRIVATE HEXLM_SDK_BUILD)
+
+if(WIN32)
+    target_link_libraries(hexmlm_sdk PRIVATE winhttp)
+endif()
+
+add_executable(hexmlm_sdk_tests
+    tests/sdk_tests.cpp
+    src/json_utils.cpp
+    src/nonce.cpp
+)
+
+target_include_directories(hexmlm_sdk_tests
+    PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/include
+        ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+
+target_link_libraries(hexmlm_sdk_tests PRIVATE hexmlm_sdk)
+
+enable_testing()
+add_test(NAME hexmlm_sdk_tests COMMAND hexmlm_sdk_tests)
+
+add_executable(hexmlm_console_client
+    examples/console_client/main.cpp
+)
+
+target_link_libraries(hexmlm_console_client PRIVATE hexmlm_sdk)
+target_include_directories(hexmlm_console_client PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)

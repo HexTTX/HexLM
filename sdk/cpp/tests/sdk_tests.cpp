@@ -1,0 +1,84 @@
+#include "hexmlm/hexmlm_sdk.h"
+#include "json_utils.hpp"
+#include "nonce.hpp"
+
+#include <cassert>
+#include <cstring>
+#include <iostream>
+#include <string>
+
+namespace {
+
+void test_create_rejects_missing_required_config() {
+    HexLM_Config config{};
+    config.base_url = "http://localhost:5173";
+    char error[128]{};
+
+    HexLM_ClientHandle client = HexLM_CreateClient(&config);
+
+    assert(client == nullptr);
+    assert(HexLM_GetLastGlobalError(error, sizeof(error)) == HEXLM_OK);
+    assert(std::string(error).find("app_id") != std::string::npos);
+}
+
+void test_json_extracts_nested_login_token() {
+    const std::string body =
+        R"({"code":100,"message":"登录成功","data":{"token":"session-token","balance_time":30,"balance_points":7,"heartbeat_interval":60}})";
+
+    assert(hexmlm::json_get_int(body, "code") == 100);
+    assert(hexmlm::json_get_string(body, "data.token") == "session-token");
+    assert(hexmlm::json_get_int(body, "data.balance_time") == 30);
+    assert(hexmlm::json_get_int(body, "data.balance_points") == 7);
+    assert(hexmlm::json_get_int(body, "data.heartbeat_interval") == 60);
+}
+
+void test_json_extracts_access_decision() {
+    const std::string body =
+        R"({"code":100,"message":"ok","data":{"allowed":true,"reason":"allowed","message":"允许访问","action":"run","billing_mode":"time","balance_time":29,"balance_points":7,"session_status":"online","feature_code":"","quantity":1,"server_time":1776736800}})";
+
+    assert(hexmlm::json_get_bool(body, "data.allowed") == true);
+    assert(hexmlm::json_get_string(body, "data.reason") == "allowed");
+    assert(hexmlm::json_get_string(body, "data.action") == "run");
+    assert(hexmlm::json_get_int(body, "data.balance_time") == 29);
+    assert(hexmlm::json_get_int(body, "data.quantity") == 1);
+}
+
+void test_nonce_is_non_empty_and_changes() {
+    const std::string first = hexmlm::generate_nonce();
+    const std::string second = hexmlm::generate_nonce();
+
+    assert(first.size() >= 16);
+    assert(second.size() >= 16);
+    assert(first != second);
+}
+
+void test_error_buffer_truncates_safely() {
+    HexLM_Config config{};
+    config.base_url = "http://localhost:8000";
+    config.app_id = "app-1";
+    config.device_id = "device-1";
+
+    HexLM_ClientHandle client = HexLM_CreateClient(&config);
+    assert(client != nullptr);
+
+    char tiny[4]{};
+    HexLM_Result result = HexLM_GetLastError(client, tiny, sizeof(tiny));
+
+    assert(result == HEXLM_OK);
+    assert(tiny[sizeof(tiny) - 1] == '\0');
+
+    HexLM_DestroyClient(client);
+}
+
+} // namespace
+
+int main() {
+    test_create_rejects_missing_required_config();
+    test_json_extracts_nested_login_token();
+    test_json_extracts_access_decision();
+    test_nonce_is_non_empty_and_changes();
+    test_error_buffer_truncates_safely();
+
+    std::cout << "hexmlm_sdk_tests passed\n";
+    return 0;
+}
