@@ -51,6 +51,8 @@ describe('Login', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     localStorage.clear()
+    vi.stubEnv('VITE_DEV_LOGIN_USERNAME', 'HexTTX')
+    vi.stubEnv('VITE_DEV_LOGIN_PASSWORD', 'HexTTX2026')
     document.documentElement.classList.remove('dark', 'theme-transition')
     vi.clearAllMocks()
     vi.spyOn(Date, 'now').mockReturnValue(1_778_000_000_000)
@@ -61,6 +63,7 @@ describe('Login', () => {
   })
 
   afterEach(() => {
+    vi.unstubAllEnvs()
     vi.restoreAllMocks()
     localStorage.clear()
     document.documentElement.classList.remove('dark', 'theme-transition')
@@ -76,8 +79,8 @@ describe('Login', () => {
     expect(wrapper.text()).toContain('密码')
     expect(wrapper.text()).toContain('图形验证码')
     expect(wrapper.text()).toContain('登 录')
-    expect(inputValue(wrapper, '请输入用户名')).toBe('admin')
-    expect(inputValue(wrapper, '请输入密码')).toBe('admin123')
+    expect(inputValue(wrapper, '请输入用户名')).toBe('HexTTX')
+    expect(inputValue(wrapper, '请输入密码')).toBe('HexTTX2026')
     expect(wrapper.find('form[aria-label="管理员登录"]').exists()).toBe(true)
     expect(wrapper.get('label[for="login-username"]').text()).toBe('用户名')
     expect(wrapper.get('input#login-username').attributes('name')).toBe('username')

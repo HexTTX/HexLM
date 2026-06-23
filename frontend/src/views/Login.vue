@@ -20,8 +20,11 @@ const router = useRouter();
 const userStore = useUserStore();
 const appStore = useAppStore();
 
-const username = ref('admin');
-const password = ref('admin123');
+const devLoginUsername = import.meta.env.DEV ? (import.meta.env.VITE_DEV_LOGIN_USERNAME ?? '') : '';
+const devLoginPassword = import.meta.env.DEV ? (import.meta.env.VITE_DEV_LOGIN_PASSWORD ?? '') : '';
+
+const username = ref(devLoginUsername);
+const password = ref(devLoginPassword);
 const captcha = ref('');
 const captchaUrl = ref('');
 const captchaEnabled = ref(true);
