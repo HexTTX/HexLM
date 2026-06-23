@@ -89,6 +89,29 @@ void test_error_buffer_truncates_safely() {
     HexLM_DestroyClient(client);
 }
 
+void test_heartbeat_worker_lifecycle() {
+    HexLM_Config config{};
+    config.base_url = "http://localhost:8000";
+    config.app_id = "app-1";
+    config.device_id = "device-1";
+
+    HexLM_ClientHandle client = HexLM_CreateClient(&config);
+    assert(client != nullptr);
+    assert(HexLM_IsHeartbeatRunning(client) == 0);
+
+    HexLM_Result start = HexLM_StartHeartbeat(client, 1);
+    assert(start == HEXLM_OK);
+    assert(HexLM_IsHeartbeatRunning(client) == 1);
+
+    HexLM_Result duplicate = HexLM_StartHeartbeat(client, 1);
+    assert(duplicate == HEXLM_ERROR_STATE);
+
+    HexLM_StopHeartbeat(client);
+    assert(HexLM_IsHeartbeatRunning(client) == 0);
+
+    HexLM_DestroyClient(client);
+}
+
 } // namespace
 
 int main() {
@@ -98,6 +121,7 @@ int main() {
     test_nonce_is_non_empty_and_changes();
     test_request_sign_matches_go_backend_vectors();
     test_error_buffer_truncates_safely();
+    test_heartbeat_worker_lifecycle();
 
     std::cout << "hexmlm_sdk_tests passed\n";
     return 0;

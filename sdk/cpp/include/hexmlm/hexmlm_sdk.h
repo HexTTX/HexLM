@@ -74,6 +74,9 @@ HEXLM_API HexLM_Result HexLM_AuthorizeRun(HexLM_ClientHandle client, HexLM_Acces
 HEXLM_API HexLM_Result HexLM_AuthorizeFeature(HexLM_ClientHandle client, const char* feature_code, int quantity, HexLM_AccessDecision* decision);
 HEXLM_API HexLM_Result HexLM_DeductPoints(HexLM_ClientHandle client, int points, const char* reason, HexLM_Balance* balance);
 HEXLM_API HexLM_Result HexLM_Heartbeat(HexLM_ClientHandle client, HexLM_Balance* balance);
+HEXLM_API HexLM_Result HexLM_StartHeartbeat(HexLM_ClientHandle client, int interval_seconds);
+HEXLM_API void HexLM_StopHeartbeat(HexLM_ClientHandle client);
+HEXLM_API int HexLM_IsHeartbeatRunning(HexLM_ClientHandle client);
 HEXLM_API HexLM_Result HexLM_Logout(HexLM_ClientHandle client);
 
 #ifdef __cplusplus

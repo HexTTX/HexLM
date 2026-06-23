@@ -80,11 +80,17 @@ Client::Client(const HexLM_Config& config)
       sign_key_(cstr(config.sign_key)),
       timeout_ms_(config.timeout_ms > 0 ? config.timeout_ms : 10000) {}
 
-const std::string& Client::last_error() const {
+Client::~Client() {
+    stop_heartbeat();
+}
+
+std::string Client::last_error() const {
+    std::lock_guard<std::mutex> lock(error_mutex_);
     return last_error_;
 }
 
 void Client::set_last_error(std::string message) {
+    std::lock_guard<std::mutex> lock(error_mutex_);
     last_error_ = std::move(message);
 }
 
@@ -92,6 +98,11 @@ std::map<std::string, std::string> Client::base_headers(const std::string& path,
     std::map<std::string, std::string> headers;
     const std::string timestamp = std::to_string(unix_seconds());
     const std::string nonce = generate_nonce();
+    std::string session_token;
+    if (requires_session) {
+        std::lock_guard<std::mutex> lock(session_mutex_);
+        session_token = session_token_;
+    }
 
     headers["Content-Type"] = "application/json";
     headers["X-App-ID"] = app_id_;
@@ -105,16 +116,19 @@ std::map<std::string, std::string> Client::base_headers(const std::string& path,
     if (mode_requires_sign(encryption_mode_) && !sign_key_.empty()) {
         headers["X-Sign"] = calculate_request_sign(path, body, timestamp, nonce, sign_key_);
     }
-    if (requires_session && !session_token_.empty()) {
-        headers["X-Session-Token"] = session_token_;
+    if (requires_session && !session_token.empty()) {
+        headers["X-Session-Token"] = session_token;
     }
     return headers;
 }
 
 HexLM_Result Client::post_json(const std::string& path, const std::string& body, bool requires_session, std::string* response_body) {
-    if (requires_session && session_token_.empty()) {
-        set_last_error("session token is missing");
-        return HEXLM_ERROR_STATE;
+    if (requires_session) {
+        std::lock_guard<std::mutex> lock(session_mutex_);
+        if (session_token_.empty()) {
+            set_last_error("session token is missing");
+            return HEXLM_ERROR_STATE;
+        }
     }
 
     std::string http_error;
@@ -151,7 +165,15 @@ HexLM_Result Client::login_account(const HexLM_LoginRequest& request, HexLM_Bala
     if (result != HEXLM_OK) {
         return result;
     }
-    result = parse_login_response(response_body, &session_token_, balance, &last_error_);
+    std::string parse_error;
+    std::string parsed_token;
+    result = parse_login_response(response_body, &parsed_token, balance, &parse_error);
+    if (result != HEXLM_OK) {
+        set_last_error(parse_error);
+    } else {
+        std::lock_guard<std::mutex> lock(session_mutex_);
+        session_token_ = parsed_token;
+    }
     return result;
 }
 
@@ -161,7 +183,12 @@ HexLM_Result Client::authorize_run(HexLM_AccessDecision* decision) {
     if (result != HEXLM_OK) {
         return result;
     }
-    return parse_access_decision_response(response_body, decision, &last_error_);
+    std::string parse_error;
+    result = parse_access_decision_response(response_body, decision, &parse_error);
+    if (result != HEXLM_OK) {
+        set_last_error(parse_error);
+    }
+    return result;
 }
 
 HexLM_Result Client::authorize_feature(const char* feature_code, int quantity, HexLM_AccessDecision* decision) {
@@ -182,7 +209,12 @@ HexLM_Result Client::authorize_feature(const char* feature_code, int quantity, H
     if (result != HEXLM_OK) {
         return result;
     }
-    return parse_access_decision_response(response_body, decision, &last_error_);
+    std::string parse_error;
+    result = parse_access_decision_response(response_body, decision, &parse_error);
+    if (result != HEXLM_OK) {
+        set_last_error(parse_error);
+    }
+    return result;
 }
 
 HexLM_Result Client::deduct_points(int points, const char* reason, HexLM_Balance* balance) {
@@ -199,7 +231,12 @@ HexLM_Result Client::deduct_points(int points, const char* reason, HexLM_Balance
     if (result != HEXLM_OK) {
         return result;
     }
-    return parse_balance_response(response_body, balance, &last_error_);
+    std::string parse_error;
+    result = parse_balance_response(response_body, balance, &parse_error);
+    if (result != HEXLM_OK) {
+        set_last_error(parse_error);
+    }
+    return result;
 }
 
 HexLM_Result Client::heartbeat(HexLM_Balance* balance) {
@@ -208,13 +245,67 @@ HexLM_Result Client::heartbeat(HexLM_Balance* balance) {
     if (result != HEXLM_OK) {
         return result;
     }
-    return parse_balance_response(response_body, balance, &last_error_);
+    std::string parse_error;
+    result = parse_balance_response(response_body, balance, &parse_error);
+    if (result != HEXLM_OK) {
+        set_last_error(parse_error);
+    }
+    return result;
+}
+
+HexLM_Result Client::start_heartbeat(int interval_seconds) {
+    if (interval_seconds <= 0) {
+        interval_seconds = 30;
+    }
+
+    std::lock_guard<std::mutex> lock(heartbeat_mutex_);
+    if (heartbeat_running_) {
+        set_last_error("heartbeat worker is already running");
+        return HEXLM_ERROR_STATE;
+    }
+
+    heartbeat_stop_requested_ = false;
+    heartbeat_running_ = true;
+    heartbeat_thread_ = std::thread([this, interval_seconds]() {
+        std::unique_lock<std::mutex> lock(heartbeat_mutex_);
+        while (!heartbeat_stop_requested_) {
+            if (heartbeat_cv_.wait_for(lock, std::chrono::seconds(interval_seconds), [this]() { return heartbeat_stop_requested_; })) {
+                break;
+            }
+            lock.unlock();
+            (void)this->heartbeat(nullptr);
+            lock.lock();
+        }
+        heartbeat_running_ = false;
+    });
+    return HEXLM_OK;
+}
+
+void Client::stop_heartbeat() {
+    {
+        std::lock_guard<std::mutex> lock(heartbeat_mutex_);
+        if (!heartbeat_running_ && !heartbeat_thread_.joinable()) {
+            return;
+        }
+        heartbeat_stop_requested_ = true;
+    }
+    heartbeat_cv_.notify_all();
+    if (heartbeat_thread_.joinable()) {
+        heartbeat_thread_.join();
+    }
+    heartbeat_running_ = false;
+}
+
+bool Client::is_heartbeat_running() const {
+    return heartbeat_running_;
 }
 
 HexLM_Result Client::logout() {
+    stop_heartbeat();
     std::string response_body;
     HexLM_Result result = post_json("/client/logout", "{}", true, &response_body);
     if (result == HEXLM_OK) {
+        std::lock_guard<std::mutex> lock(session_mutex_);
         session_token_.clear();
     }
     return result;

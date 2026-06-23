@@ -12,6 +12,7 @@
 - 功能授权：`POST /client/access/decision`，`action=feature`。
 - 点数扣减：`POST /client/deduct`。
 - 心跳：`POST /client/heartbeat`。
+- 后台心跳 worker：宿主登录后可调用 `HexLM_StartHeartbeat`，SDK 按固定间隔自动调用心跳接口。
 - 登出：`POST /client/logout`。
 - 获取最后错误文本。
 
@@ -20,7 +21,7 @@
 - 只支持后端应用的 `plain` / `stone` 明文协议模式。
 - 暂不支持 `lightweight`、`static`、`dynamic`、`advanced` 加密模式。
 - 已支持 `X-Sign` Blake3 请求签名；暂不计算 `X-Pre-Sign`。
-- 暂不提供后台心跳线程；宿主程序需要自行定时调用 `HexLM_Heartbeat`。
+- 后台心跳 worker 仅负责固定间隔在线心跳，不包含离线票据、断网宽限、指数退避或事件回调。
 - 暂不实现离线票据、风险评分、策略缓存和幂等扣点。
 
 ## 目录结构
@@ -72,6 +73,33 @@ $env:HEXLM_SIGN_KEY = ""
 3. 调用 `HexLM_AuthorizeRun`。
 4. 登出并销毁 client。
 
+## 心跳
+
+SDK 同时提供手动心跳和后台心跳两种用法：
+
+- `HexLM_Heartbeat(client, &balance)`：由宿主程序自行定时调用，适合已有主循环或任务调度器的客户端。
+- `HexLM_StartHeartbeat(client, interval_seconds)`：启动 SDK 内部后台线程，按固定秒数调用 `HexLM_Heartbeat`。
+- `HexLM_StopHeartbeat(client)`：停止后台线程并等待正在执行的心跳返回。
+- `HexLM_IsHeartbeatRunning(client)`：返回后台线程是否处于运行状态。
+
+推荐流程：
+
+```cpp
+HexLM_Balance balance{};
+HexLM_LoginAccount(client, &login, &balance);
+
+int interval = balance.heartbeat_interval > 0 ? balance.heartbeat_interval : 30;
+HexLM_StartHeartbeat(client, interval);
+
+// 宿主业务逻辑...
+
+HexLM_StopHeartbeat(client);
+HexLM_Logout(client);
+HexLM_DestroyClient(client);
+```
+
+`HexLM_Logout` 和 `HexLM_DestroyClient` 会自动停止后台心跳；显式调用 `HexLM_StopHeartbeat` 仍然推荐，因为宿主可以更清楚地控制线程停止时机。后台心跳不会在未登录状态下建立会话，调用前应先完成 `HexLM_LoginAccount`。
+
 ## C ABI 设计
 
 公共头文件是 `include/hexmlm/hexmlm_sdk.h`。宿主程序只持有 `HexLM_ClientHandle`，不直接依赖 C++ 类。
@@ -94,8 +122,7 @@ Blake3(path + body + X-Timestamp + X-Nonce + SignKey)
 
 建议下一步按顺序补齐：
 
-1. 后台心跳 worker。
-2. 后台心跳 worker。
-3. lightweight 模式响应解密。
-4. 完整错误码映射。
-5. 可选离线票据。
+1. lightweight 模式响应解密。
+2. 完整错误码映射。
+3. 后台心跳失败回调和退避策略。
+4. 可选离线票据。

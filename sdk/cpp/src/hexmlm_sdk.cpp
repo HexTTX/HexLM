@@ -91,6 +91,27 @@ HexLM_Result HexLM_Heartbeat(HexLM_ClientHandle client, HexLM_Balance* balance) 
     return client->impl.heartbeat(balance);
 }
 
+HexLM_Result HexLM_StartHeartbeat(HexLM_ClientHandle client, int interval_seconds) {
+    if (client == nullptr) {
+        return HEXLM_ERROR_INVALID_ARGUMENT;
+    }
+    return client->impl.start_heartbeat(interval_seconds);
+}
+
+void HexLM_StopHeartbeat(HexLM_ClientHandle client) {
+    if (client == nullptr) {
+        return;
+    }
+    client->impl.stop_heartbeat();
+}
+
+int HexLM_IsHeartbeatRunning(HexLM_ClientHandle client) {
+    if (client == nullptr) {
+        return 0;
+    }
+    return client->impl.is_heartbeat_running() ? 1 : 0;
+}
+
 HexLM_Result HexLM_Logout(HexLM_ClientHandle client) {
     if (client == nullptr) {
         return HEXLM_ERROR_INVALID_ARGUMENT;
