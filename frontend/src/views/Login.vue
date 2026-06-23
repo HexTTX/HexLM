@@ -10,6 +10,7 @@ import { Input } from '@/components/ui/input';
 import { Hexagon, Loader2, User, Lock, Sparkles, Shield, Sun, Moon } from 'lucide-vue-next';
 import { getApiBaseUrl } from '@/config/api';
 import { usePublicEntryTheme } from '@/composables/usePublicEntryTheme';
+import { version as appVersion } from '../../package.json';
 
 interface LoginCaptchaConfig {
   enabled: boolean;
@@ -185,7 +186,7 @@ const handleLogin = async () => {
                 v-model="username"
                 placeholder="请输入用户名"
                 autocomplete="username"
-                class="h-12 pl-12 bg-slate-50 dark:bg-white/5 border-slate-200 dark:border-white/10 text-slate-800 dark:text-white placeholder:text-slate-400 dark:placeholder:text-white/30 focus:border-emerald-500/50 focus:bg-white dark:focus:bg-white/10 transition-all duration-300"
+                class="h-12 pl-12 rounded-xl bg-slate-50 dark:bg-white/5 border-slate-200 dark:border-white/10 text-slate-800 dark:text-white placeholder:text-slate-400 dark:placeholder:text-white/30 focus:border-emerald-500/50 focus:bg-white dark:focus:bg-white/10 transition-all duration-300"
                 @focus="usernameFocused = true"
                 @blur="usernameFocused = false"
                 @keyup.enter="handleLogin"
@@ -210,7 +211,7 @@ const handleLogin = async () => {
                 type="password"
                 placeholder="请输入密码"
                 autocomplete="current-password"
-                class="h-12 pl-12 bg-slate-50 dark:bg-white/5 border-slate-200 dark:border-white/10 text-slate-800 dark:text-white placeholder:text-slate-400 dark:placeholder:text-white/30 focus:border-emerald-500/50 focus:bg-white dark:focus:bg-white/10 transition-all duration-300"
+                class="h-12 pl-12 rounded-xl bg-slate-50 dark:bg-white/5 border-slate-200 dark:border-white/10 text-slate-800 dark:text-white placeholder:text-slate-400 dark:placeholder:text-white/30 focus:border-emerald-500/50 focus:bg-white dark:focus:bg-white/10 transition-all duration-300"
                 @focus="passwordFocused = true"
                 @blur="passwordFocused = false"
                 @keyup.enter="handleLogin"
@@ -235,7 +236,7 @@ const handleLogin = async () => {
                   v-model="captcha"
                   placeholder="请输入验证码"
                   autocomplete="off"
-                  class="h-12 pl-12 bg-slate-50 dark:bg-white/5 border-slate-200 dark:border-white/10 text-slate-800 dark:text-white placeholder:text-slate-400 dark:placeholder:text-white/30 focus:border-emerald-500/50 focus:bg-white dark:focus:bg-white/10 transition-all duration-300"
+                  class="h-12 pl-12 rounded-xl bg-slate-50 dark:bg-white/5 border-slate-200 dark:border-white/10 text-slate-800 dark:text-white placeholder:text-slate-400 dark:placeholder:text-white/30 focus:border-emerald-500/50 focus:bg-white dark:focus:bg-white/10 transition-all duration-300"
                   @focus="captchaFocused = true"
                   @blur="captchaFocused = false"
                   @keyup.enter="handleLogin"
@@ -287,7 +288,7 @@ const handleLogin = async () => {
 
       <!-- 版本信息 -->
       <div class="text-center mt-6 text-slate-400 dark:text-white/30 text-xs">
-        <span>v1.0.0</span>
+        <span>v{{ appVersion }}</span>
         <span class="mx-2">·</span>
         <span>© 2025 HexLM</span>
       </div>
