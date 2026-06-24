@@ -92,6 +92,13 @@ HexLM_Result HexLM_DeductPoints(HexLM_ClientHandle client, int points, const cha
     return client->impl.deduct_points(points, reason, balance);
 }
 
+HexLM_Result HexLM_RechargeCard(HexLM_ClientHandle client, const char* card_code, HexLM_Balance* balance) {
+    if (client == nullptr) {
+        return HEXLM_ERROR_INVALID_ARGUMENT;
+    }
+    return client->impl.recharge_card(card_code, balance);
+}
+
 HexLM_Result HexLM_Heartbeat(HexLM_ClientHandle client, HexLM_Balance* balance) {
     if (client == nullptr) {
         return HEXLM_ERROR_INVALID_ARGUMENT;

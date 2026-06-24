@@ -11,6 +11,7 @@
 - 运行授权：`POST /client/access/decision`，`action=run`。
 - 功能授权：`POST /client/access/decision`，`action=feature`。
 - 点数扣减：`POST /client/deduct`。
+- 卡密充值：`POST /client/recharge`。
 - 心跳：`POST /client/heartbeat`。
 - 后台心跳 worker：宿主登录后可调用 `HexLM_StartHeartbeat`，SDK 按固定间隔自动调用心跳接口。
 - 登出：`POST /client/logout`。
@@ -126,6 +127,20 @@ HexLM_SetHeartbeatCallback(client, OnHeartbeat, nullptr);
 ```
 
 后台 worker 对连续失败使用有界退避：第 1 次失败后仍按原间隔重试，第 2 次失败后使用 `interval * 2`，第 3 次及以后最多使用 `interval * 4`。任意一次心跳成功后，失败计数清零并恢复原间隔。`HexLM_StopHeartbeat`、`HexLM_Logout` 和 `HexLM_DestroyClient` 仍会打断等待并停止线程。
+
+## 充值
+
+宿主登录成功后可以调用 `HexLM_RechargeCard` 使用充值卡为当前会话用户增加时长或点数：
+
+```cpp
+HexLM_Balance balance{};
+HexLM_Result result = HexLM_RechargeCard(client, "CARD-CODE-001", &balance);
+if (result == HEXLM_OK) {
+    // 使用 balance.balance_time / balance.balance_points 刷新宿主显示。
+}
+```
+
+该接口会请求 `/client/recharge`，并随请求发送当前设备 ID、设备信息和客户端版本。SDK 只信任后端返回的最终余额，不在本地推断卡密面值或到账结果。调用前必须已经通过 `HexLM_LoginAccount` 建立 session；空卡密会返回 `HEXLM_ERROR_INVALID_ARGUMENT`。
 
 ## C ABI 设计
 

@@ -25,6 +25,7 @@ public:
     HexLM_Result authorize_run(HexLM_AccessDecision* decision);
     HexLM_Result authorize_feature(const char* feature_code, int quantity, HexLM_AccessDecision* decision);
     HexLM_Result deduct_points(int points, const char* reason, HexLM_Balance* balance);
+    HexLM_Result recharge_card(const char* card_code, HexLM_Balance* balance);
     HexLM_Result heartbeat(HexLM_Balance* balance);
     HexLM_Result set_heartbeat_callback(HexLM_HeartbeatCallback callback, void* user_data);
     HexLM_Result start_heartbeat(int interval_seconds);

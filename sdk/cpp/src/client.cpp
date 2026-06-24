@@ -309,6 +309,32 @@ HexLM_Result Client::deduct_points(int points, const char* reason, HexLM_Balance
     return result;
 }
 
+HexLM_Result Client::recharge_card(const char* card_code, HexLM_Balance* balance) {
+    if (cstr(card_code).empty()) {
+        set_last_error_info(HEXLM_ERROR_INVALID_ARGUMENT, "argument", "card_code is required");
+        return HEXLM_ERROR_INVALID_ARGUMENT;
+    }
+
+    std::ostringstream body;
+    body << "{\"cardCode\":\"" << json_escape(cstr(card_code)) << "\","
+         << "\"device_id\":\"" << json_escape(device_id_) << "\","
+         << "\"device_info\":\"" << json_escape(device_info_) << "\","
+         << "\"client_version\":\"" << json_escape(client_version_) << "\"}";
+
+    std::string response_body;
+    HexLM_Result result = post_json("/client/recharge", body.str(), true, &response_body);
+    if (result != HEXLM_OK) {
+        return result;
+    }
+    std::string parse_error;
+    HexLM_ErrorInfo parse_info{};
+    result = parse_balance_response(response_body, balance, &parse_error, &parse_info);
+    if (result != HEXLM_OK) {
+        set_last_error_info(parse_info.result, parse_info.category, parse_error, parse_info.http_status, parse_info.api_code);
+    }
+    return result;
+}
+
 HexLM_Result Client::heartbeat(HexLM_Balance* balance) {
     std::string response_body;
     HexLM_Result result = post_json("/client/heartbeat", "{}", true, &response_body);

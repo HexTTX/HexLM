@@ -86,6 +86,7 @@ HEXLM_API HexLM_Result HexLM_LoginAccount(HexLM_ClientHandle client, const HexLM
 HEXLM_API HexLM_Result HexLM_AuthorizeRun(HexLM_ClientHandle client, HexLM_AccessDecision* decision);
 HEXLM_API HexLM_Result HexLM_AuthorizeFeature(HexLM_ClientHandle client, const char* feature_code, int quantity, HexLM_AccessDecision* decision);
 HEXLM_API HexLM_Result HexLM_DeductPoints(HexLM_ClientHandle client, int points, const char* reason, HexLM_Balance* balance);
+HEXLM_API HexLM_Result HexLM_RechargeCard(HexLM_ClientHandle client, const char* card_code, HexLM_Balance* balance);
 HEXLM_API HexLM_Result HexLM_Heartbeat(HexLM_ClientHandle client, HexLM_Balance* balance);
 HEXLM_API HexLM_Result HexLM_SetHeartbeatCallback(HexLM_ClientHandle client, HexLM_HeartbeatCallback callback, void* user_data);
 HEXLM_API HexLM_Result HexLM_StartHeartbeat(HexLM_ClientHandle client, int interval_seconds);

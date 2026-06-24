@@ -7,9 +7,19 @@
 #include "static_crypto.hpp"
 
 #include <cassert>
+#include <cstdlib>
 #include <cstring>
 #include <iostream>
 #include <string>
+
+#undef assert
+#define assert(condition)                                                                                              \
+    do {                                                                                                               \
+        if (!(condition)) {                                                                                            \
+            std::cerr << "assertion failed: " << #condition << " at " << __FILE__ << ":" << __LINE__ << "\n";       \
+            std::exit(1);                                                                                              \
+        }                                                                                                              \
+    } while (false)
 
 namespace {
 
@@ -181,6 +191,46 @@ void test_session_state_can_be_checked_and_cleared() {
     HexLM_DestroyClient(client);
 }
 
+void test_recharge_card_rejects_empty_card_code() {
+    HexLM_Config config{};
+    config.base_url = "http://localhost:8000";
+    config.app_id = "app-1";
+    config.device_id = "device-1";
+
+    HexLM_ClientHandle client = HexLM_CreateClient(&config);
+    assert(client != nullptr);
+
+    HexLM_Balance balance{};
+    HexLM_Result result = HexLM_RechargeCard(client, "", &balance);
+    assert(result == HEXLM_ERROR_INVALID_ARGUMENT);
+
+    HexLM_ErrorInfo info{};
+    assert(HexLM_GetLastErrorInfo(client, &info) == HEXLM_OK);
+    assert(info.result == HEXLM_ERROR_INVALID_ARGUMENT);
+    assert(std::string(info.category) == "argument");
+    assert(std::string(info.message).find("card_code") != std::string::npos);
+
+    HexLM_DestroyClient(client);
+}
+
+void test_parse_balance_response_accepts_recharge_result() {
+    std::string error;
+    HexLM_ErrorInfo info{};
+    HexLM_Balance balance{};
+
+    HexLM_Result result = hexmlm::parse_balance_response(
+        R"({"code":100,"message":"ok","data":{"added_time":30,"added_points":5,"balance_time":90,"balance_points":12}})",
+        &balance,
+        &error,
+        &info);
+
+    assert(result == HEXLM_OK);
+    assert(error.empty());
+    assert(balance.balance_time == 90);
+    assert(balance.balance_points == 12);
+    assert(balance.heartbeat_interval == 0);
+}
+
 void test_parse_error_info_preserves_api_code() {
     std::string error;
     HexLM_ErrorInfo info{};
@@ -309,6 +359,8 @@ int main() {
     test_error_buffer_truncates_safely();
     test_error_info_reports_state_category();
     test_session_state_can_be_checked_and_cleared();
+    test_recharge_card_rejects_empty_card_code();
+    test_parse_balance_response_accepts_recharge_result();
     test_parse_error_info_preserves_api_code();
     test_heartbeat_worker_lifecycle();
     test_heartbeat_callback_can_be_set_and_cleared();
