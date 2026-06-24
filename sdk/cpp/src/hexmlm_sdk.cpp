@@ -99,6 +99,13 @@ HexLM_Result HexLM_Heartbeat(HexLM_ClientHandle client, HexLM_Balance* balance) 
     return client->impl.heartbeat(balance);
 }
 
+HexLM_Result HexLM_SetHeartbeatCallback(HexLM_ClientHandle client, HexLM_HeartbeatCallback callback, void* user_data) {
+    if (client == nullptr) {
+        return HEXLM_ERROR_INVALID_ARGUMENT;
+    }
+    return client->impl.set_heartbeat_callback(callback, user_data);
+}
+
 HexLM_Result HexLM_StartHeartbeat(HexLM_ClientHandle client, int interval_seconds) {
     if (client == nullptr) {
         return HEXLM_ERROR_INVALID_ARGUMENT;

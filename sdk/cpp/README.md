@@ -23,7 +23,7 @@
 - 支持 `lightweight` 模式请求体加密和响应体解密。
 - 暂不支持 `static`、`dynamic`、`advanced` 加密模式。
 - 已支持 `X-Sign` Blake3 请求签名；暂不计算 `X-Pre-Sign`。
-- 后台心跳 worker 仅负责固定间隔在线心跳，不包含离线票据、断网宽限、指数退避或事件回调。
+- 后台心跳 worker 支持失败回调和有界退避，但不包含离线票据或断网宽限。
 - 暂不实现离线票据、风险评分、策略缓存和幂等扣点。
 
 ## 目录结构
@@ -81,6 +81,7 @@ $env:HEXLM_VERSION_KEY = ""
 SDK 同时提供手动心跳和后台心跳两种用法：
 
 - `HexLM_Heartbeat(client, &balance)`：由宿主程序自行定时调用，适合已有主循环或任务调度器的客户端。
+- `HexLM_SetHeartbeatCallback(client, callback, user_data)`：注册可选回调，接收手动心跳和后台心跳结果。
 - `HexLM_StartHeartbeat(client, interval_seconds)`：启动 SDK 内部后台线程，按固定秒数调用 `HexLM_Heartbeat`。
 - `HexLM_StopHeartbeat(client)`：停止后台线程并等待正在执行的心跳返回。
 - `HexLM_IsHeartbeatRunning(client)`：返回后台线程是否处于运行状态。
@@ -102,6 +103,24 @@ HexLM_DestroyClient(client);
 ```
 
 `HexLM_Logout` 和 `HexLM_DestroyClient` 会自动停止后台心跳；显式调用 `HexLM_StopHeartbeat` 仍然推荐，因为宿主可以更清楚地控制线程停止时机。后台心跳不会在未登录状态下建立会话，调用前应先完成 `HexLM_LoginAccount`。
+
+心跳回调示例：
+
+```cpp
+void OnHeartbeat(HexLM_Result result, const HexLM_Balance* balance, const HexLM_ErrorInfo* error, void* user_data) {
+    if (result == HEXLM_OK && balance != nullptr) {
+        // 使用 balance->balance_time / balance->balance_points 更新宿主状态。
+        return;
+    }
+    if (error != nullptr) {
+        // 使用 error->category / error->message 记录或提示心跳失败。
+    }
+}
+
+HexLM_SetHeartbeatCallback(client, OnHeartbeat, nullptr);
+```
+
+后台 worker 对连续失败使用有界退避：第 1 次失败后仍按原间隔重试，第 2 次失败后使用 `interval * 2`，第 3 次及以后最多使用 `interval * 4`。任意一次心跳成功后，失败计数清零并恢复原间隔。`HexLM_StopHeartbeat`、`HexLM_Logout` 和 `HexLM_DestroyClient` 仍会打断等待并停止线程。
 
 ## C ABI 设计
 
@@ -177,7 +196,5 @@ $env:HEXLM_VERSION_KEY = "base64-version-key"
 
 建议下一步按顺序补齐：
 
-1. 完整错误码映射。
-2. 后台心跳失败回调和退避策略。
-3. static / dynamic 加密模式。
-4. 可选离线票据。
+1. static / dynamic 加密模式。
+2. 可选离线票据。

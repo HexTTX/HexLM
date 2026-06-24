@@ -42,6 +42,17 @@ std::string api_error_message(const std::string& body) {
 
 } // namespace
 
+int heartbeat_backoff_seconds(int interval_seconds, int consecutive_failures) {
+    const int base = interval_seconds > 0 ? interval_seconds : 30;
+    if (consecutive_failures <= 1) {
+        return base;
+    }
+    if (consecutive_failures == 2) {
+        return base * 2;
+    }
+    return base * 4;
+}
+
 bool config_has_required_fields(const HexLM_Config* config, std::string* error) {
     if (config == nullptr) {
         if (error != nullptr) *error = "config is required";
@@ -290,6 +301,8 @@ HexLM_Result Client::heartbeat(HexLM_Balance* balance) {
     std::string response_body;
     HexLM_Result result = post_json("/client/heartbeat", "{}", true, &response_body);
     if (result != HEXLM_OK) {
+        heartbeat_failure_count_ += 1;
+        notify_heartbeat_result(result, nullptr);
         return result;
     }
     std::string parse_error;
@@ -297,8 +310,20 @@ HexLM_Result Client::heartbeat(HexLM_Balance* balance) {
     result = parse_balance_response(response_body, balance, &parse_error, &parse_info);
     if (result != HEXLM_OK) {
         set_last_error_info(parse_info.result, parse_info.category, parse_error, parse_info.http_status, parse_info.api_code);
+        heartbeat_failure_count_ += 1;
+        notify_heartbeat_result(result, nullptr);
+    } else {
+        heartbeat_failure_count_ = 0;
+        notify_heartbeat_result(HEXLM_OK, balance);
     }
     return result;
+}
+
+HexLM_Result Client::set_heartbeat_callback(HexLM_HeartbeatCallback callback, void* user_data) {
+    std::lock_guard<std::mutex> lock(heartbeat_mutex_);
+    heartbeat_callback_ = callback;
+    heartbeat_callback_user_data_ = user_data;
+    return HEXLM_OK;
 }
 
 HexLM_Result Client::start_heartbeat(int interval_seconds) {
@@ -313,11 +338,13 @@ HexLM_Result Client::start_heartbeat(int interval_seconds) {
     }
 
     heartbeat_stop_requested_ = false;
+    heartbeat_failure_count_ = 0;
     heartbeat_running_ = true;
     heartbeat_thread_ = std::thread([this, interval_seconds]() {
         std::unique_lock<std::mutex> lock(heartbeat_mutex_);
         while (!heartbeat_stop_requested_) {
-            if (heartbeat_cv_.wait_for(lock, std::chrono::seconds(interval_seconds), [this]() { return heartbeat_stop_requested_; })) {
+            const int wait_seconds = heartbeat_backoff_seconds(interval_seconds, heartbeat_failure_count_.load());
+            if (heartbeat_cv_.wait_for(lock, std::chrono::seconds(wait_seconds), [this]() { return heartbeat_stop_requested_; })) {
                 break;
             }
             lock.unlock();
@@ -346,6 +373,26 @@ void Client::stop_heartbeat() {
 
 bool Client::is_heartbeat_running() const {
     return heartbeat_running_;
+}
+
+void Client::notify_heartbeat_result(HexLM_Result result, const HexLM_Balance* balance) {
+    HexLM_HeartbeatCallback callback = nullptr;
+    void* user_data = nullptr;
+    {
+        std::lock_guard<std::mutex> lock(heartbeat_mutex_);
+        callback = heartbeat_callback_;
+        user_data = heartbeat_callback_user_data_;
+    }
+    if (callback == nullptr) {
+        return;
+    }
+    HexLM_ErrorInfo error{};
+    const HexLM_ErrorInfo* error_ptr = nullptr;
+    if (result != HEXLM_OK) {
+        error = last_error_info();
+        error_ptr = &error;
+    }
+    callback(result, balance, error_ptr, user_data);
 }
 
 HexLM_Result Client::logout() {

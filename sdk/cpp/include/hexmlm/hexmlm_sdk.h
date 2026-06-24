@@ -73,6 +73,8 @@ typedef struct HexLM_ErrorInfo {
     char message[256];
 } HexLM_ErrorInfo;
 
+typedef void (*HexLM_HeartbeatCallback)(HexLM_Result result, const HexLM_Balance* balance, const HexLM_ErrorInfo* error, void* user_data);
+
 HEXLM_API HexLM_ClientHandle HexLM_CreateClient(const HexLM_Config* config);
 HEXLM_API void HexLM_DestroyClient(HexLM_ClientHandle client);
 HEXLM_API HexLM_Result HexLM_GetLastGlobalError(char* buffer, size_t buffer_size);
@@ -84,6 +86,7 @@ HEXLM_API HexLM_Result HexLM_AuthorizeRun(HexLM_ClientHandle client, HexLM_Acces
 HEXLM_API HexLM_Result HexLM_AuthorizeFeature(HexLM_ClientHandle client, const char* feature_code, int quantity, HexLM_AccessDecision* decision);
 HEXLM_API HexLM_Result HexLM_DeductPoints(HexLM_ClientHandle client, int points, const char* reason, HexLM_Balance* balance);
 HEXLM_API HexLM_Result HexLM_Heartbeat(HexLM_ClientHandle client, HexLM_Balance* balance);
+HEXLM_API HexLM_Result HexLM_SetHeartbeatCallback(HexLM_ClientHandle client, HexLM_HeartbeatCallback callback, void* user_data);
 HEXLM_API HexLM_Result HexLM_StartHeartbeat(HexLM_ClientHandle client, int interval_seconds);
 HEXLM_API void HexLM_StopHeartbeat(HexLM_ClientHandle client);
 HEXLM_API int HexLM_IsHeartbeatRunning(HexLM_ClientHandle client);

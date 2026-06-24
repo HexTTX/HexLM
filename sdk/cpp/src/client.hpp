@@ -26,6 +26,7 @@ public:
     HexLM_Result authorize_feature(const char* feature_code, int quantity, HexLM_AccessDecision* decision);
     HexLM_Result deduct_points(int points, const char* reason, HexLM_Balance* balance);
     HexLM_Result heartbeat(HexLM_Balance* balance);
+    HexLM_Result set_heartbeat_callback(HexLM_HeartbeatCallback callback, void* user_data);
     HexLM_Result start_heartbeat(int interval_seconds);
     void stop_heartbeat();
     bool is_heartbeat_running() const;
@@ -55,13 +56,18 @@ private:
     std::condition_variable heartbeat_cv_;
     std::thread heartbeat_thread_;
     std::atomic<bool> heartbeat_running_{false};
+    std::atomic<int> heartbeat_failure_count_{0};
+    HexLM_HeartbeatCallback heartbeat_callback_ = nullptr;
+    void* heartbeat_callback_user_data_ = nullptr;
     bool heartbeat_stop_requested_ = false;
 
     HexLM_Result post_json(const std::string& path, const std::string& body, bool requires_session, std::string* response_body);
     std::map<std::string, std::string> base_headers(const std::string& path, const std::string& body, bool requires_session) const;
+    void notify_heartbeat_result(HexLM_Result result, const HexLM_Balance* balance);
 };
 
 bool config_has_required_fields(const HexLM_Config* config, std::string* error);
+int heartbeat_backoff_seconds(int interval_seconds, int consecutive_failures);
 void copy_string(char* buffer, size_t buffer_size, const std::string& value);
 HexLM_Result parse_login_response(const std::string& body, std::string* token, HexLM_Balance* balance, std::string* error, HexLM_ErrorInfo* info = nullptr);
 HexLM_Result parse_access_decision_response(const std::string& body, HexLM_AccessDecision* decision, std::string* error, HexLM_ErrorInfo* info = nullptr);

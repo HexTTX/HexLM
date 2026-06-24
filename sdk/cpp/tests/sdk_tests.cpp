@@ -12,6 +12,24 @@
 
 namespace {
 
+struct HeartbeatCallbackCapture {
+    int calls = 0;
+    HexLM_Result result = HEXLM_OK;
+    HexLM_ErrorInfo error{};
+};
+
+void capture_heartbeat_callback(HexLM_Result result, const HexLM_Balance* balance, const HexLM_ErrorInfo* error, void* user_data) {
+    auto* capture = static_cast<HeartbeatCallbackCapture*>(user_data);
+    capture->calls += 1;
+    capture->result = result;
+    if (balance != nullptr) {
+        assert(balance->balance_time >= 0);
+    }
+    if (error != nullptr) {
+        capture->error = *error;
+    }
+}
+
 void test_create_rejects_missing_required_config() {
     HexLM_Config config{};
     config.base_url = "http://localhost:5173";
@@ -171,6 +189,41 @@ void test_heartbeat_worker_lifecycle() {
     HexLM_DestroyClient(client);
 }
 
+void test_heartbeat_callback_can_be_set_and_cleared() {
+    HexLM_Config config{};
+    config.base_url = "http://localhost:8000";
+    config.app_id = "app-1";
+    config.device_id = "device-1";
+
+    HexLM_ClientHandle client = HexLM_CreateClient(&config);
+    assert(client != nullptr);
+
+    HeartbeatCallbackCapture capture{};
+    assert(HexLM_SetHeartbeatCallback(client, capture_heartbeat_callback, &capture) == HEXLM_OK);
+
+    HexLM_Result result = HexLM_Heartbeat(client, nullptr);
+    assert(result == HEXLM_ERROR_STATE);
+    assert(capture.calls == 1);
+    assert(capture.result == HEXLM_ERROR_STATE);
+    assert(std::string(capture.error.category) == "state");
+
+    assert(HexLM_SetHeartbeatCallback(client, nullptr, nullptr) == HEXLM_OK);
+    result = HexLM_Heartbeat(client, nullptr);
+    assert(result == HEXLM_ERROR_STATE);
+    assert(capture.calls == 1);
+
+    HexLM_DestroyClient(client);
+}
+
+void test_heartbeat_backoff_is_bounded_and_resets() {
+    assert(hexmlm::heartbeat_backoff_seconds(30, 0) == 30);
+    assert(hexmlm::heartbeat_backoff_seconds(30, 1) == 30);
+    assert(hexmlm::heartbeat_backoff_seconds(30, 2) == 60);
+    assert(hexmlm::heartbeat_backoff_seconds(30, 3) == 120);
+    assert(hexmlm::heartbeat_backoff_seconds(30, 8) == 120);
+    assert(hexmlm::heartbeat_backoff_seconds(0, 3) == 120);
+}
+
 void test_lightweight_decrypt_matches_go_backend_vector() {
     const std::string version_key = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=";
     const std::string encrypted =
@@ -223,6 +276,8 @@ int main() {
     test_error_info_reports_state_category();
     test_parse_error_info_preserves_api_code();
     test_heartbeat_worker_lifecycle();
+    test_heartbeat_callback_can_be_set_and_cleared();
+    test_heartbeat_backoff_is_bounded_and_resets();
     test_lightweight_decrypt_matches_go_backend_vector();
     test_lightweight_encrypt_uses_supplied_nonce_and_round_trips();
     test_lightweight_rejects_bad_inputs();
