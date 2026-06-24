@@ -31,6 +31,8 @@ endif()
 
 add_executable(hexmlm_sdk_tests
     tests/sdk_tests.cpp
+    src/client.cpp
+    src/http_winhttp.cpp
     src/json_utils.cpp
     src/lightweight_crypto.cpp
     src/nonce.cpp
@@ -44,6 +46,10 @@ target_include_directories(hexmlm_sdk_tests
 )
 
 target_link_libraries(hexmlm_sdk_tests PRIVATE hexmlm_sdk)
+
+if(WIN32)
+    target_link_libraries(hexmlm_sdk_tests PRIVATE winhttp)
+endif()
 
 enable_testing()
 add_test(NAME hexmlm_sdk_tests COMMAND hexmlm_sdk_tests)

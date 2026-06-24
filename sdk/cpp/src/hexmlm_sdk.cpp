@@ -56,6 +56,14 @@ HexLM_Result HexLM_GetLastError(HexLM_ClientHandle client, char* buffer, size_t 
     return HEXLM_OK;
 }
 
+HexLM_Result HexLM_GetLastErrorInfo(HexLM_ClientHandle client, HexLM_ErrorInfo* info) {
+    if (client == nullptr || info == nullptr) {
+        return HEXLM_ERROR_INVALID_ARGUMENT;
+    }
+    *info = client->impl.last_error_info();
+    return HEXLM_OK;
+}
+
 HexLM_Result HexLM_LoginAccount(HexLM_ClientHandle client, const HexLM_LoginRequest* request, HexLM_Balance* balance) {
     if (client == nullptr || request == nullptr) {
         return HEXLM_ERROR_INVALID_ARGUMENT;

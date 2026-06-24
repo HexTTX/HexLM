@@ -1,4 +1,5 @@
 #include "hexmlm/hexmlm_sdk.h"
+#include "client.hpp"
 #include "json_utils.hpp"
 #include "lightweight_crypto.hpp"
 #include "nonce.hpp"
@@ -106,6 +107,47 @@ void test_error_buffer_truncates_safely() {
     HexLM_DestroyClient(client);
 }
 
+void test_error_info_reports_state_category() {
+    HexLM_Config config{};
+    config.base_url = "http://localhost:8000";
+    config.app_id = "app-1";
+    config.device_id = "device-1";
+
+    HexLM_ClientHandle client = HexLM_CreateClient(&config);
+    assert(client != nullptr);
+
+    HexLM_Result result = HexLM_AuthorizeRun(client, nullptr);
+    assert(result == HEXLM_ERROR_STATE);
+
+    HexLM_ErrorInfo info{};
+    assert(HexLM_GetLastErrorInfo(client, &info) == HEXLM_OK);
+    assert(info.result == HEXLM_ERROR_STATE);
+    assert(info.http_status == 0);
+    assert(info.api_code == 0);
+    assert(std::string(info.category) == "state");
+    assert(std::string(info.message).find("session token") != std::string::npos);
+
+    HexLM_DestroyClient(client);
+}
+
+void test_parse_error_info_preserves_api_code() {
+    std::string error;
+    HexLM_ErrorInfo info{};
+    HexLM_Result result = hexmlm::parse_login_response(
+        R"({"code":401,"message":"balance exhausted","data":{}})",
+        nullptr,
+        nullptr,
+        &error,
+        &info);
+
+    assert(result == HEXLM_ERROR_API);
+    assert(error == "balance exhausted");
+    assert(info.result == HEXLM_ERROR_API);
+    assert(info.api_code == 401);
+    assert(std::string(info.category) == "api");
+    assert(std::string(info.message) == "balance exhausted");
+}
+
 void test_heartbeat_worker_lifecycle() {
     HexLM_Config config{};
     config.base_url = "http://localhost:8000";
@@ -178,6 +220,8 @@ int main() {
     test_nonce_is_non_empty_and_changes();
     test_request_sign_matches_go_backend_vectors();
     test_error_buffer_truncates_safely();
+    test_error_info_reports_state_category();
+    test_parse_error_info_preserves_api_code();
     test_heartbeat_worker_lifecycle();
     test_lightweight_decrypt_matches_go_backend_vector();
     test_lightweight_encrypt_uses_supplied_nonce_and_round_trips();

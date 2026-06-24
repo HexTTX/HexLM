@@ -15,6 +15,7 @@
 - 后台心跳 worker：宿主登录后可调用 `HexLM_StartHeartbeat`，SDK 按固定间隔自动调用心跳接口。
 - 登出：`POST /client/logout`。
 - 获取最后错误文本。
+- 获取最后错误详情：`HexLM_GetLastErrorInfo`。
 
 ## 当前限制
 
@@ -107,6 +108,33 @@ HexLM_DestroyClient(client);
 公共头文件是 `include/hexmlm/hexmlm_sdk.h`。宿主程序只持有 `HexLM_ClientHandle`，不直接依赖 C++ 类。
 
 DLL 不跨边界分配返回字符串。所有文本结果写入调用方提供的缓冲区，避免不同运行时之间释放内存的问题。
+
+## 错误处理
+
+SDK 调用仍以 `HexLM_Result` 作为主返回值。已有调用方可以继续使用 `HexLM_GetLastError` 获取最后错误文本。
+
+需要更细诊断时，可以调用 `HexLM_GetLastErrorInfo`：
+
+```cpp
+HexLM_ErrorInfo info{};
+if (HexLM_GetLastErrorInfo(client, &info) == HEXLM_OK) {
+    // info.result: SDK 结果码
+    // info.category: argument / state / network / http / api / json / crypto / internal
+    // info.http_status: HTTP 状态码，仅 HTTP 状态错误时非 0
+    // info.api_code: 后端业务 code，仅 API 错误时非 0
+    // info.message: 可读错误消息
+}
+```
+
+常见分类：
+
+- `argument`：调用参数无效，例如缺少用户名、密码、功能码或 lightweight 版本密钥。
+- `state`：SDK 状态不满足调用要求，例如未登录就访问会话接口，或重复启动后台心跳。
+- `network`：WinHTTP、DNS、连接或超时等网络层错误。
+- `http`：后端返回非 2xx HTTP 状态。
+- `api`：后端 JSON `code` 非 `100`。
+- `json`：响应 JSON 格式或必要字段不符合 SDK 预期。
+- `crypto`：lightweight 加密或解密失败。
 
 ## X-Sign
 

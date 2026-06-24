@@ -100,9 +100,24 @@ std::string Client::last_error() const {
     return last_error_;
 }
 
-void Client::set_last_error(std::string message) {
+HexLM_ErrorInfo Client::last_error_info() const {
     std::lock_guard<std::mutex> lock(error_mutex_);
-    last_error_ = std::move(message);
+    return last_error_info_;
+}
+
+void Client::set_last_error(std::string message) {
+    set_last_error_info(HEXLM_ERROR_INTERNAL, "internal", std::move(message));
+}
+
+void Client::set_last_error_info(HexLM_Result result, const char* category, std::string message, int http_status, int api_code) {
+    std::lock_guard<std::mutex> lock(error_mutex_);
+    last_error_ = message;
+    last_error_info_ = {};
+    last_error_info_.result = result;
+    last_error_info_.http_status = http_status;
+    last_error_info_.api_code = api_code;
+    copy_string(last_error_info_.category, sizeof(last_error_info_.category), cstr(category));
+    copy_string(last_error_info_.message, sizeof(last_error_info_.message), message);
 }
 
 std::map<std::string, std::string> Client::base_headers(const std::string& path, const std::string& body, bool requires_session) const {
@@ -137,7 +152,7 @@ HexLM_Result Client::post_json(const std::string& path, const std::string& body,
     if (requires_session) {
         std::lock_guard<std::mutex> lock(session_mutex_);
         if (session_token_.empty()) {
-            set_last_error("session token is missing");
+            set_last_error_info(HEXLM_ERROR_STATE, "state", "session token is missing");
             return HEXLM_ERROR_STATE;
         }
     }
@@ -146,7 +161,7 @@ HexLM_Result Client::post_json(const std::string& path, const std::string& body,
     if (is_lightweight_mode(encryption_mode_)) {
         std::string crypto_error;
         if (!lightweight_encrypt_base64(body, version_key_, &request_body, &crypto_error)) {
-            set_last_error(crypto_error);
+            set_last_error_info(HEXLM_ERROR_INVALID_ARGUMENT, "crypto", crypto_error);
             return HEXLM_ERROR_INVALID_ARGUMENT;
         }
     }
@@ -154,18 +169,18 @@ HexLM_Result Client::post_json(const std::string& path, const std::string& body,
     std::string http_error;
     const HttpResponse response = http_post_json(base_url_, path, request_body, base_headers(path, body, requires_session), timeout_ms_, &http_error);
     if (!http_error.empty()) {
-        set_last_error(http_error);
+        set_last_error_info(HEXLM_ERROR_HTTP, "network", http_error);
         return HEXLM_ERROR_HTTP;
     }
     if (response.status_code < 200 || response.status_code >= 300) {
-        set_last_error("http status " + std::to_string(response.status_code) + ": " + response.body);
+        set_last_error_info(HEXLM_ERROR_HTTP, "http", "http status " + std::to_string(response.status_code) + ": " + response.body, response.status_code);
         return HEXLM_ERROR_HTTP;
     }
     if (response_body != nullptr) {
         if (is_lightweight_mode(encryption_mode_)) {
             std::string crypto_error;
             if (!lightweight_decrypt_base64(response.body, version_key_, response_body, &crypto_error)) {
-                set_last_error(crypto_error);
+                set_last_error_info(HEXLM_ERROR_JSON, "crypto", crypto_error);
                 return HEXLM_ERROR_JSON;
             }
         } else {
@@ -177,7 +192,7 @@ HexLM_Result Client::post_json(const std::string& path, const std::string& body,
 
 HexLM_Result Client::login_account(const HexLM_LoginRequest& request, HexLM_Balance* balance) {
     if (cstr(request.username).empty() || cstr(request.password).empty()) {
-        set_last_error("username and password are required");
+        set_last_error_info(HEXLM_ERROR_INVALID_ARGUMENT, "argument", "username and password are required");
         return HEXLM_ERROR_INVALID_ARGUMENT;
     }
 
@@ -194,10 +209,11 @@ HexLM_Result Client::login_account(const HexLM_LoginRequest& request, HexLM_Bala
         return result;
     }
     std::string parse_error;
+    HexLM_ErrorInfo parse_info{};
     std::string parsed_token;
-    result = parse_login_response(response_body, &parsed_token, balance, &parse_error);
+    result = parse_login_response(response_body, &parsed_token, balance, &parse_error, &parse_info);
     if (result != HEXLM_OK) {
-        set_last_error(parse_error);
+        set_last_error_info(parse_info.result, parse_info.category, parse_error, parse_info.http_status, parse_info.api_code);
     } else {
         std::lock_guard<std::mutex> lock(session_mutex_);
         session_token_ = parsed_token;
@@ -212,16 +228,17 @@ HexLM_Result Client::authorize_run(HexLM_AccessDecision* decision) {
         return result;
     }
     std::string parse_error;
-    result = parse_access_decision_response(response_body, decision, &parse_error);
+    HexLM_ErrorInfo parse_info{};
+    result = parse_access_decision_response(response_body, decision, &parse_error, &parse_info);
     if (result != HEXLM_OK) {
-        set_last_error(parse_error);
+        set_last_error_info(parse_info.result, parse_info.category, parse_error, parse_info.http_status, parse_info.api_code);
     }
     return result;
 }
 
 HexLM_Result Client::authorize_feature(const char* feature_code, int quantity, HexLM_AccessDecision* decision) {
     if (cstr(feature_code).empty()) {
-        set_last_error("feature_code is required");
+        set_last_error_info(HEXLM_ERROR_INVALID_ARGUMENT, "argument", "feature_code is required");
         return HEXLM_ERROR_INVALID_ARGUMENT;
     }
     if (quantity <= 0) {
@@ -238,16 +255,17 @@ HexLM_Result Client::authorize_feature(const char* feature_code, int quantity, H
         return result;
     }
     std::string parse_error;
-    result = parse_access_decision_response(response_body, decision, &parse_error);
+    HexLM_ErrorInfo parse_info{};
+    result = parse_access_decision_response(response_body, decision, &parse_error, &parse_info);
     if (result != HEXLM_OK) {
-        set_last_error(parse_error);
+        set_last_error_info(parse_info.result, parse_info.category, parse_error, parse_info.http_status, parse_info.api_code);
     }
     return result;
 }
 
 HexLM_Result Client::deduct_points(int points, const char* reason, HexLM_Balance* balance) {
     if (points <= 0) {
-        set_last_error("points must be positive");
+        set_last_error_info(HEXLM_ERROR_INVALID_ARGUMENT, "argument", "points must be positive");
         return HEXLM_ERROR_INVALID_ARGUMENT;
     }
 
@@ -260,9 +278,10 @@ HexLM_Result Client::deduct_points(int points, const char* reason, HexLM_Balance
         return result;
     }
     std::string parse_error;
-    result = parse_balance_response(response_body, balance, &parse_error);
+    HexLM_ErrorInfo parse_info{};
+    result = parse_balance_response(response_body, balance, &parse_error, &parse_info);
     if (result != HEXLM_OK) {
-        set_last_error(parse_error);
+        set_last_error_info(parse_info.result, parse_info.category, parse_error, parse_info.http_status, parse_info.api_code);
     }
     return result;
 }
@@ -274,9 +293,10 @@ HexLM_Result Client::heartbeat(HexLM_Balance* balance) {
         return result;
     }
     std::string parse_error;
-    result = parse_balance_response(response_body, balance, &parse_error);
+    HexLM_ErrorInfo parse_info{};
+    result = parse_balance_response(response_body, balance, &parse_error, &parse_info);
     if (result != HEXLM_OK) {
-        set_last_error(parse_error);
+        set_last_error_info(parse_info.result, parse_info.category, parse_error, parse_info.http_status, parse_info.api_code);
     }
     return result;
 }
@@ -288,7 +308,7 @@ HexLM_Result Client::start_heartbeat(int interval_seconds) {
 
     std::lock_guard<std::mutex> lock(heartbeat_mutex_);
     if (heartbeat_running_) {
-        set_last_error("heartbeat worker is already running");
+        set_last_error_info(HEXLM_ERROR_STATE, "state", "heartbeat worker is already running");
         return HEXLM_ERROR_STATE;
     }
 
@@ -339,15 +359,29 @@ HexLM_Result Client::logout() {
     return result;
 }
 
-HexLM_Result parse_login_response(const std::string& body, std::string* token, HexLM_Balance* balance, std::string* error) {
+HexLM_Result parse_login_response(const std::string& body, std::string* token, HexLM_Balance* balance, std::string* error, HexLM_ErrorInfo* info) {
     const int code = json_get_int(body, "code", -1);
     if (code != 100) {
-        if (error != nullptr) *error = api_error_message(body);
+        const std::string message = api_error_message(body);
+        if (error != nullptr) *error = message;
+        if (info != nullptr) {
+            *info = {};
+            info->result = HEXLM_ERROR_API;
+            info->api_code = code;
+            copy_string(info->category, sizeof(info->category), "api");
+            copy_string(info->message, sizeof(info->message), message);
+        }
         return HEXLM_ERROR_API;
     }
     const std::string parsed_token = json_get_string(body, "data.token");
     if (parsed_token.empty()) {
         if (error != nullptr) *error = "login response missing data.token";
+        if (info != nullptr) {
+            *info = {};
+            info->result = HEXLM_ERROR_JSON;
+            copy_string(info->category, sizeof(info->category), "json");
+            copy_string(info->message, sizeof(info->message), "login response missing data.token");
+        }
         return HEXLM_ERROR_JSON;
     }
     if (token != nullptr) {
@@ -357,10 +391,18 @@ HexLM_Result parse_login_response(const std::string& body, std::string* token, H
     return HEXLM_OK;
 }
 
-HexLM_Result parse_access_decision_response(const std::string& body, HexLM_AccessDecision* decision, std::string* error) {
+HexLM_Result parse_access_decision_response(const std::string& body, HexLM_AccessDecision* decision, std::string* error, HexLM_ErrorInfo* info) {
     const int code = json_get_int(body, "code", -1);
     if (code != 100) {
-        if (error != nullptr) *error = api_error_message(body);
+        const std::string message = api_error_message(body);
+        if (error != nullptr) *error = message;
+        if (info != nullptr) {
+            *info = {};
+            info->result = HEXLM_ERROR_API;
+            info->api_code = code;
+            copy_string(info->category, sizeof(info->category), "api");
+            copy_string(info->message, sizeof(info->message), message);
+        }
         return HEXLM_ERROR_API;
     }
     if (decision == nullptr) {
@@ -380,10 +422,18 @@ HexLM_Result parse_access_decision_response(const std::string& body, HexLM_Acces
     return HEXLM_OK;
 }
 
-HexLM_Result parse_balance_response(const std::string& body, HexLM_Balance* balance, std::string* error) {
+HexLM_Result parse_balance_response(const std::string& body, HexLM_Balance* balance, std::string* error, HexLM_ErrorInfo* info) {
     const int code = json_get_int(body, "code", -1);
     if (code != 100) {
-        if (error != nullptr) *error = api_error_message(body);
+        const std::string message = api_error_message(body);
+        if (error != nullptr) *error = message;
+        if (info != nullptr) {
+            *info = {};
+            info->result = HEXLM_ERROR_API;
+            info->api_code = code;
+            copy_string(info->category, sizeof(info->category), "api");
+            copy_string(info->message, sizeof(info->message), message);
+        }
         return HEXLM_ERROR_API;
     }
     fill_balance_from_data(body, balance);

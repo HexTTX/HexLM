@@ -32,7 +32,9 @@ public:
     HexLM_Result logout();
 
     std::string last_error() const;
+    HexLM_ErrorInfo last_error_info() const;
     void set_last_error(std::string message);
+    void set_last_error_info(HexLM_Result result, const char* category, std::string message, int http_status = 0, int api_code = 0);
 
 private:
     std::string base_url_;
@@ -48,6 +50,7 @@ private:
     int timeout_ms_ = 10000;
     mutable std::mutex error_mutex_;
     std::string last_error_;
+    HexLM_ErrorInfo last_error_info_{};
     mutable std::mutex heartbeat_mutex_;
     std::condition_variable heartbeat_cv_;
     std::thread heartbeat_thread_;
@@ -60,9 +63,9 @@ private:
 
 bool config_has_required_fields(const HexLM_Config* config, std::string* error);
 void copy_string(char* buffer, size_t buffer_size, const std::string& value);
-HexLM_Result parse_login_response(const std::string& body, std::string* token, HexLM_Balance* balance, std::string* error);
-HexLM_Result parse_access_decision_response(const std::string& body, HexLM_AccessDecision* decision, std::string* error);
-HexLM_Result parse_balance_response(const std::string& body, HexLM_Balance* balance, std::string* error);
+HexLM_Result parse_login_response(const std::string& body, std::string* token, HexLM_Balance* balance, std::string* error, HexLM_ErrorInfo* info = nullptr);
+HexLM_Result parse_access_decision_response(const std::string& body, HexLM_AccessDecision* decision, std::string* error, HexLM_ErrorInfo* info = nullptr);
+HexLM_Result parse_balance_response(const std::string& body, HexLM_Balance* balance, std::string* error, HexLM_ErrorInfo* info = nullptr);
 
 HttpResponse http_post_json(const std::string& base_url,
                             const std::string& path,
