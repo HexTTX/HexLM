@@ -5,6 +5,7 @@
 #include <iomanip>
 #include <sstream>
 #include <string>
+#include <vector>
 
 namespace hexmlm {
 
@@ -21,7 +22,11 @@ constexpr uint8_t MSG_PERMUTATION[16] = {
 
 constexpr uint32_t CHUNK_START = 1u << 0;
 constexpr uint32_t CHUNK_END = 1u << 1;
+constexpr uint32_t PARENT = 1u << 2;
 constexpr uint32_t ROOT = 1u << 3;
+constexpr uint32_t KEYED_HASH = 1u << 4;
+constexpr uint32_t DERIVE_KEY_CONTEXT = 1u << 5;
+constexpr uint32_t DERIVE_KEY_MATERIAL = 1u << 6;
 
 uint32_t rotr32(uint32_t value, uint32_t bits) {
     return (value >> bits) | (value << (32 - bits));
@@ -115,42 +120,39 @@ std::string to_hex(const uint8_t bytes[32]) {
     return out.str();
 }
 
-} // namespace
-
-std::string blake3_hex(const std::string& input) {
+void hash_bytes(const uint8_t* input, size_t input_size, const uint32_t key[8], uint32_t flags, uint32_t out_words[16]) {
     uint32_t cv[8] = {
-        IV[0], IV[1], IV[2], IV[3], IV[4], IV[5], IV[6], IV[7],
+        key[0], key[1], key[2], key[3], key[4], key[5], key[6], key[7],
     };
 
     size_t offset = 0;
     bool first_block = true;
-    while (offset < input.size() || first_block) {
-        const size_t remaining = input.size() - offset;
+    while (offset < input_size || first_block) {
+        const size_t remaining = input_size - offset;
         const size_t block_size = remaining >= 64 ? 64 : remaining;
-        const bool last_block = offset + block_size >= input.size();
+        const bool last_block = offset + block_size >= input_size;
 
         uint8_t block[64]{};
         if (block_size > 0) {
             for (size_t i = 0; i < block_size; ++i) {
-                block[i] = static_cast<uint8_t>(input[offset + i]);
+                block[i] = input[offset + i];
             }
         }
 
-        uint32_t flags = 0;
+        uint32_t block_flags = flags;
         if (first_block) {
-            flags |= CHUNK_START;
+            block_flags |= CHUNK_START;
         }
         if (last_block) {
-            flags |= CHUNK_END | ROOT;
+            block_flags |= CHUNK_END | ROOT;
         }
 
-        const auto output = compress(cv, block, 0, static_cast<uint32_t>(block_size), flags);
+        const auto output = compress(cv, block, 0, static_cast<uint32_t>(block_size), block_flags);
         if (last_block) {
-            uint8_t digest[32]{};
-            for (size_t i = 0; i < 8; ++i) {
-                store32(digest + i * 4, output[i]);
+            for (size_t i = 0; i < 16; ++i) {
+                out_words[i] = output[i];
             }
-            return to_hex(digest);
+            return;
         }
 
         for (size_t i = 0; i < 8; ++i) {
@@ -159,8 +161,66 @@ std::string blake3_hex(const std::string& input) {
         offset += block_size;
         first_block = false;
     }
+}
 
-    return {};
+void output_words_to_bytes(const uint32_t words[16], uint8_t* output) {
+    for (size_t i = 0; i < 16; ++i) {
+        store32(output + i * 4, words[i]);
+    }
+}
+
+} // namespace
+
+std::string blake3_hex(const std::string& input) {
+    const uint32_t key[8] = {
+        IV[0], IV[1], IV[2], IV[3], IV[4], IV[5], IV[6], IV[7],
+    };
+    uint32_t output_words[16]{};
+    hash_bytes(reinterpret_cast<const uint8_t*>(input.data()), input.size(), key, 0, output_words);
+    uint8_t digest[32]{};
+    for (size_t i = 0; i < 8; ++i) {
+        store32(digest + i * 4, output_words[i]);
+    }
+    return to_hex(digest);
+}
+
+std::vector<uint8_t> blake3_derive_key(const std::vector<uint8_t>& input, const std::string& context, size_t output_len) {
+    const uint32_t iv_key[8] = {
+        IV[0], IV[1], IV[2], IV[3], IV[4], IV[5], IV[6], IV[7],
+    };
+
+    uint32_t context_words[16]{};
+    hash_bytes(reinterpret_cast<const uint8_t*>(context.data()), context.size(), iv_key, DERIVE_KEY_CONTEXT, context_words);
+
+    uint32_t context_key[8]{};
+    for (size_t i = 0; i < 8; ++i) {
+        context_key[i] = context_words[i];
+    }
+
+    std::vector<uint8_t> output(output_len);
+    uint8_t block[64]{};
+    const size_t block_size = input.size() < 64 ? input.size() : 64;
+    for (size_t i = 0; i < block_size; ++i) {
+        block[i] = input[i];
+    }
+
+    size_t written = 0;
+    uint64_t counter = 0;
+    const uint32_t flags = DERIVE_KEY_MATERIAL | CHUNK_START | CHUNK_END | ROOT;
+    while (written < output_len) {
+        const auto block_words = compress(context_key, block, counter, static_cast<uint32_t>(block_size), flags);
+        uint8_t block_bytes[64]{};
+        for (size_t i = 0; i < 16; ++i) {
+            store32(block_bytes + i * 4, block_words[i]);
+        }
+        const size_t copy_len = (output_len - written) < 64 ? (output_len - written) : 64;
+        for (size_t i = 0; i < copy_len; ++i) {
+            output[written + i] = block_bytes[i];
+        }
+        written += copy_len;
+        ++counter;
+    }
+    return output;
 }
 
 std::string calculate_request_sign(const std::string& path,

@@ -42,6 +42,7 @@ private:
     std::string client_version_;
     std::string encryption_mode_;
     std::string sign_key_;
+    std::string version_key_;
     mutable std::mutex session_mutex_;
     std::string session_token_;
     int timeout_ms_ = 10000;

@@ -1,6 +1,7 @@
 #include "client.hpp"
 
 #include "json_utils.hpp"
+#include "lightweight_crypto.hpp"
 #include "nonce.hpp"
 #include "sign.hpp"
 
@@ -58,6 +59,15 @@ bool config_has_required_fields(const HexLM_Config* config, std::string* error) 
         if (error != nullptr) *error = "device_id is required";
         return false;
     }
+    if (is_lightweight_mode(cstr(config->encryption_mode))) {
+        if (cstr(config->client_version).empty()) {
+            if (error != nullptr) *error = "client_version is required for lightweight mode";
+            return false;
+        }
+        if (!validate_lightweight_version_key(cstr(config->version_key), error)) {
+            return false;
+        }
+    }
     return true;
 }
 
@@ -78,6 +88,7 @@ Client::Client(const HexLM_Config& config)
       client_version_(cstr(config.client_version)),
       encryption_mode_(cstr(config.encryption_mode).empty() ? "plain" : cstr(config.encryption_mode)),
       sign_key_(cstr(config.sign_key)),
+      version_key_(cstr(config.version_key)),
       timeout_ms_(config.timeout_ms > 0 ? config.timeout_ms : 10000) {}
 
 Client::~Client() {
@@ -131,8 +142,17 @@ HexLM_Result Client::post_json(const std::string& path, const std::string& body,
         }
     }
 
+    std::string request_body = body;
+    if (is_lightweight_mode(encryption_mode_)) {
+        std::string crypto_error;
+        if (!lightweight_encrypt_base64(body, version_key_, &request_body, &crypto_error)) {
+            set_last_error(crypto_error);
+            return HEXLM_ERROR_INVALID_ARGUMENT;
+        }
+    }
+
     std::string http_error;
-    const HttpResponse response = http_post_json(base_url_, path, body, base_headers(path, body, requires_session), timeout_ms_, &http_error);
+    const HttpResponse response = http_post_json(base_url_, path, request_body, base_headers(path, body, requires_session), timeout_ms_, &http_error);
     if (!http_error.empty()) {
         set_last_error(http_error);
         return HEXLM_ERROR_HTTP;
@@ -142,7 +162,15 @@ HexLM_Result Client::post_json(const std::string& path, const std::string& body,
         return HEXLM_ERROR_HTTP;
     }
     if (response_body != nullptr) {
-        *response_body = response.body;
+        if (is_lightweight_mode(encryption_mode_)) {
+            std::string crypto_error;
+            if (!lightweight_decrypt_base64(response.body, version_key_, response_body, &crypto_error)) {
+                set_last_error(crypto_error);
+                return HEXLM_ERROR_JSON;
+            }
+        } else {
+            *response_body = response.body;
+        }
     }
     return HEXLM_OK;
 }

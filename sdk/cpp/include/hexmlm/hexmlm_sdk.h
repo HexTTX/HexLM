@@ -36,6 +36,7 @@ typedef struct HexLM_Config {
     const char* client_version;
     const char* encryption_mode;
     const char* sign_key;
+    const char* version_key;
     int timeout_ms;
 } HexLM_Config;
 

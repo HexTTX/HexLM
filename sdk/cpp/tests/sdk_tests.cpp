@@ -1,5 +1,6 @@
 #include "hexmlm/hexmlm_sdk.h"
 #include "json_utils.hpp"
+#include "lightweight_crypto.hpp"
 #include "nonce.hpp"
 #include "sign.hpp"
 
@@ -20,6 +21,22 @@ void test_create_rejects_missing_required_config() {
     assert(client == nullptr);
     assert(HexLM_GetLastGlobalError(error, sizeof(error)) == HEXLM_OK);
     assert(std::string(error).find("app_id") != std::string::npos);
+}
+
+void test_create_rejects_lightweight_without_version_key() {
+    HexLM_Config config{};
+    config.base_url = "http://localhost:8000";
+    config.app_id = "app-1";
+    config.device_id = "device-1";
+    config.client_version = "1.0.0";
+    config.encryption_mode = "lightweight";
+
+    HexLM_ClientHandle client = HexLM_CreateClient(&config);
+
+    char error[128]{};
+    assert(client == nullptr);
+    assert(HexLM_GetLastGlobalError(error, sizeof(error)) == HEXLM_OK);
+    assert(std::string(error).find("version key") != std::string::npos);
 }
 
 void test_json_extracts_nested_login_token() {
@@ -112,16 +129,59 @@ void test_heartbeat_worker_lifecycle() {
     HexLM_DestroyClient(client);
 }
 
+void test_lightweight_decrypt_matches_go_backend_vector() {
+    const std::string version_key = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=";
+    const std::string encrypted =
+        "bm9uY2UtMTYtYnl0ZXMhIWpQsQ9DzKFfVFEdNo60GxSprFV+q4ThSNtrJdyzPhAfEuxAejJGGY2x1i30dxm3TR75FTwykfb48reEjw==";
+
+    std::string plaintext;
+    std::string error;
+    const bool ok = hexmlm::lightweight_decrypt_base64(encrypted, version_key, &plaintext, &error);
+
+    assert(ok);
+    assert(error.empty());
+    assert(plaintext == R"({"code":100,"message":"ok","data":{"token":"session-token"}})");
+}
+
+void test_lightweight_encrypt_uses_supplied_nonce_and_round_trips() {
+    const std::string version_key = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=";
+    const std::string plaintext = R"({"action":"run"})";
+    const std::string nonce = "nonce-16-bytes!!";
+
+    std::string encrypted;
+    std::string decrypted;
+    std::string error;
+    assert(hexmlm::lightweight_encrypt_base64_with_nonce(plaintext, version_key, nonce, &encrypted, &error));
+    assert(hexmlm::lightweight_decrypt_base64(encrypted, version_key, &decrypted, &error));
+    assert(decrypted == plaintext);
+}
+
+void test_lightweight_rejects_bad_inputs() {
+    std::string output;
+    std::string error;
+
+    assert(!hexmlm::lightweight_decrypt_base64("AQID", "short-key", &output, &error));
+    assert(error.find("version key") != std::string::npos);
+
+    error.clear();
+    assert(!hexmlm::lightweight_decrypt_base64("AQID", "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=", &output, &error));
+    assert(error.find("ciphertext") != std::string::npos);
+}
+
 } // namespace
 
 int main() {
     test_create_rejects_missing_required_config();
+    test_create_rejects_lightweight_without_version_key();
     test_json_extracts_nested_login_token();
     test_json_extracts_access_decision();
     test_nonce_is_non_empty_and_changes();
     test_request_sign_matches_go_backend_vectors();
     test_error_buffer_truncates_safely();
     test_heartbeat_worker_lifecycle();
+    test_lightweight_decrypt_matches_go_backend_vector();
+    test_lightweight_encrypt_uses_supplied_nonce_and_round_trips();
+    test_lightweight_rejects_bad_inputs();
 
     std::cout << "hexmlm_sdk_tests passed\n";
     return 0;

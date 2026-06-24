@@ -18,8 +18,9 @@
 
 ## 当前限制
 
-- 只支持后端应用的 `plain` / `stone` 明文协议模式。
-- 暂不支持 `lightweight`、`static`、`dynamic`、`advanced` 加密模式。
+- 支持后端应用的 `plain` / `stone` 明文协议模式。
+- 支持 `lightweight` 模式请求体加密和响应体解密。
+- 暂不支持 `static`、`dynamic`、`advanced` 加密模式。
 - 已支持 `X-Sign` Blake3 请求签名；暂不计算 `X-Pre-Sign`。
 - 后台心跳 worker 仅负责固定间隔在线心跳，不包含离线票据、断网宽限、指数退避或事件回调。
 - 暂不实现离线票据、风险评分、策略缓存和幂等扣点。
@@ -63,6 +64,7 @@ $env:HEXLM_USERNAME = "your-username"
 $env:HEXLM_PASSWORD = "your-password"
 $env:HEXLM_ENCRYPTION_MODE = "plain"
 $env:HEXLM_SIGN_KEY = ""
+$env:HEXLM_VERSION_KEY = ""
 .\sdk\cpp\build\Debug\hexmlm_console_client.exe
 ```
 
@@ -118,11 +120,36 @@ Blake3(path + body + X-Timestamp + X-Nonce + SignKey)
 
 单元测试里包含来自 Go 后端 `github.com/zeebo/blake3` 的固定向量，用来确认 C++ 侧输出一致。
 
+## Lightweight 模式
+
+`lightweight` 模式需要同时配置：
+
+- `HexLM_Config.encryption_mode = "lightweight"`。
+- `HexLM_Config.client_version`：发送为 `X-Version-ID`，后端用它查找版本密钥。
+- `HexLM_Config.version_key`：当前版本的 base64 版本密钥，解码后至少 16 字节。
+- `HexLM_Config.sign_key`：如果应用启用了签名，SDK 会用明文 JSON 请求体计算 `X-Sign`。
+
+请求流程：
+
+1. SDK 构造明文 JSON 请求体。
+2. SDK 使用明文请求体计算 `X-Sign`。
+3. SDK 使用后端兼容的 Blake3 derive-key + XOR 算法把请求体加密为 base64。
+4. 后端解密后执行业务并返回 base64 加密响应。
+5. SDK 解密响应后再执行现有 JSON 解析。
+
+控制台示例启用 lightweight 时：
+
+```powershell
+$env:HEXLM_ENCRYPTION_MODE = "lightweight"
+$env:HEXLM_SIGN_KEY = "your-app-sign-key"
+$env:HEXLM_VERSION_KEY = "base64-version-key"
+```
+
 ## 后续计划
 
 建议下一步按顺序补齐：
 
-1. lightweight 模式响应解密。
-2. 完整错误码映射。
-3. 后台心跳失败回调和退避策略。
+1. 完整错误码映射。
+2. 后台心跳失败回调和退避策略。
+3. static / dynamic 加密模式。
 4. 可选离线票据。
