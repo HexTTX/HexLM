@@ -14,6 +14,7 @@ add_library(hexmlm_sdk SHARED
     src/lightweight_crypto.cpp
     src/nonce.cpp
     src/sign.cpp
+    src/static_support.cpp
 )
 
 target_include_directories(hexmlm_sdk
@@ -37,6 +38,7 @@ add_executable(hexmlm_sdk_tests
     src/lightweight_crypto.cpp
     src/nonce.cpp
     src/sign.cpp
+    src/static_support.cpp
 )
 
 target_include_directories(hexmlm_sdk_tests

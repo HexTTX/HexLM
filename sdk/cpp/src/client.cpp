@@ -4,6 +4,7 @@
 #include "lightweight_crypto.hpp"
 #include "nonce.hpp"
 #include "sign.hpp"
+#include "static_crypto.hpp"
 
 #include <chrono>
 #include <cstring>
@@ -76,6 +77,11 @@ bool config_has_required_fields(const HexLM_Config* config, std::string* error) 
             return false;
         }
         if (!validate_lightweight_version_key(cstr(config->version_key), error)) {
+            return false;
+        }
+    }
+    if (is_static_mode(cstr(config->encryption_mode))) {
+        if (!validate_static_consult_key(cstr(config->consult_key), error)) {
             return false;
         }
     }
@@ -175,6 +181,12 @@ HexLM_Result Client::post_json(const std::string& path, const std::string& body,
             set_last_error_info(HEXLM_ERROR_INVALID_ARGUMENT, "crypto", crypto_error);
             return HEXLM_ERROR_INVALID_ARGUMENT;
         }
+    } else if (is_static_mode(encryption_mode_)) {
+        set_last_error_info(
+            HEXLM_ERROR_INVALID_ARGUMENT,
+            "crypto",
+            "static encryption requires a vetted X25519/AES-GCM implementation");
+        return HEXLM_ERROR_INVALID_ARGUMENT;
     }
 
     std::string http_error;

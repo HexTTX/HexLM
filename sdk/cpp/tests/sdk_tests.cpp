@@ -4,6 +4,7 @@
 #include "lightweight_crypto.hpp"
 #include "nonce.hpp"
 #include "sign.hpp"
+#include "static_crypto.hpp"
 
 #include <cassert>
 #include <cstring>
@@ -56,6 +57,22 @@ void test_create_rejects_lightweight_without_version_key() {
     assert(client == nullptr);
     assert(HexLM_GetLastGlobalError(error, sizeof(error)) == HEXLM_OK);
     assert(std::string(error).find("version key") != std::string::npos);
+}
+
+void test_create_rejects_static_without_consult_key() {
+    HexLM_Config config{};
+    config.base_url = "http://localhost:8000";
+    config.app_id = "app-1";
+    config.device_id = "device-1";
+    config.client_version = "1.0.0";
+    config.encryption_mode = "static";
+
+    HexLM_ClientHandle client = HexLM_CreateClient(&config);
+
+    char error[128]{};
+    assert(client == nullptr);
+    assert(HexLM_GetLastGlobalError(error, sizeof(error)) == HEXLM_OK);
+    assert(std::string(error).find("consult key") != std::string::npos);
 }
 
 void test_json_extracts_nested_login_token() {
@@ -268,6 +285,7 @@ void test_lightweight_rejects_bad_inputs() {
 int main() {
     test_create_rejects_missing_required_config();
     test_create_rejects_lightweight_without_version_key();
+    test_create_rejects_static_without_consult_key();
     test_json_extracts_nested_login_token();
     test_json_extracts_access_decision();
     test_nonce_is_non_empty_and_changes();
