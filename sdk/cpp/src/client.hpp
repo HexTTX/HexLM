@@ -30,6 +30,8 @@ public:
     HexLM_Result start_heartbeat(int interval_seconds);
     void stop_heartbeat();
     bool is_heartbeat_running() const;
+    bool is_logged_in() const;
+    HexLM_Result clear_session();
     HexLM_Result logout();
 
     std::string last_error() const;

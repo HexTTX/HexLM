@@ -165,6 +165,22 @@ void test_error_info_reports_state_category() {
     HexLM_DestroyClient(client);
 }
 
+void test_session_state_can_be_checked_and_cleared() {
+    HexLM_Config config{};
+    config.base_url = "http://localhost:8000";
+    config.app_id = "app-1";
+    config.device_id = "device-1";
+
+    HexLM_ClientHandle client = HexLM_CreateClient(&config);
+    assert(client != nullptr);
+    assert(HexLM_IsLoggedIn(client) == 0);
+
+    assert(HexLM_ClearSession(client) == HEXLM_OK);
+    assert(HexLM_IsLoggedIn(client) == 0);
+
+    HexLM_DestroyClient(client);
+}
+
 void test_parse_error_info_preserves_api_code() {
     std::string error;
     HexLM_ErrorInfo info{};
@@ -292,6 +308,7 @@ int main() {
     test_request_sign_matches_go_backend_vectors();
     test_error_buffer_truncates_safely();
     test_error_info_reports_state_category();
+    test_session_state_can_be_checked_and_cleared();
     test_parse_error_info_preserves_api_code();
     test_heartbeat_worker_lifecycle();
     test_heartbeat_callback_can_be_set_and_cleared();

@@ -387,6 +387,18 @@ bool Client::is_heartbeat_running() const {
     return heartbeat_running_;
 }
 
+bool Client::is_logged_in() const {
+    std::lock_guard<std::mutex> lock(session_mutex_);
+    return !session_token_.empty();
+}
+
+HexLM_Result Client::clear_session() {
+    stop_heartbeat();
+    std::lock_guard<std::mutex> lock(session_mutex_);
+    session_token_.clear();
+    return HEXLM_OK;
+}
+
 void Client::notify_heartbeat_result(HexLM_Result result, const HexLM_Balance* balance) {
     HexLM_HeartbeatCallback callback = nullptr;
     void* user_data = nullptr;

@@ -14,6 +14,7 @@
 - 心跳：`POST /client/heartbeat`。
 - 后台心跳 worker：宿主登录后可调用 `HexLM_StartHeartbeat`，SDK 按固定间隔自动调用心跳接口。
 - 登出：`POST /client/logout`。
+- 会话状态查询和本地会话清理。
 - 获取最后错误文本。
 - 获取最后错误详情：`HexLM_GetLastErrorInfo`。
 
@@ -85,6 +86,8 @@ SDK 同时提供手动心跳和后台心跳两种用法：
 - `HexLM_StartHeartbeat(client, interval_seconds)`：启动 SDK 内部后台线程，按固定秒数调用 `HexLM_Heartbeat`。
 - `HexLM_StopHeartbeat(client)`：停止后台线程并等待正在执行的心跳返回。
 - `HexLM_IsHeartbeatRunning(client)`：返回后台线程是否处于运行状态。
+- `HexLM_IsLoggedIn(client)`：返回 SDK 当前是否持有本地 session token。
+- `HexLM_ClearSession(client)`：停止后台心跳并清除本地 session token，不请求后端 logout。
 
 推荐流程：
 
@@ -103,6 +106,8 @@ HexLM_DestroyClient(client);
 ```
 
 `HexLM_Logout` 和 `HexLM_DestroyClient` 会自动停止后台心跳；显式调用 `HexLM_StopHeartbeat` 仍然推荐，因为宿主可以更清楚地控制线程停止时机。后台心跳不会在未登录状态下建立会话，调用前应先完成 `HexLM_LoginAccount`。
+
+如果宿主检测到账户切换、会话失效、用户主动回到登录页，且不希望请求后端 logout，可以调用 `HexLM_ClearSession` 清掉本地 session。该操作会先停止后台心跳，避免清除 token 后后台线程继续发起会话请求。
 
 心跳回调示例：
 

@@ -91,6 +91,8 @@ HEXLM_API HexLM_Result HexLM_SetHeartbeatCallback(HexLM_ClientHandle client, Hex
 HEXLM_API HexLM_Result HexLM_StartHeartbeat(HexLM_ClientHandle client, int interval_seconds);
 HEXLM_API void HexLM_StopHeartbeat(HexLM_ClientHandle client);
 HEXLM_API int HexLM_IsHeartbeatRunning(HexLM_ClientHandle client);
+HEXLM_API int HexLM_IsLoggedIn(HexLM_ClientHandle client);
+HEXLM_API HexLM_Result HexLM_ClearSession(HexLM_ClientHandle client);
 HEXLM_API HexLM_Result HexLM_Logout(HexLM_ClientHandle client);
 
 #ifdef __cplusplus

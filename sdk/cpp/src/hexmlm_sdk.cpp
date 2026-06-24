@@ -127,6 +127,20 @@ int HexLM_IsHeartbeatRunning(HexLM_ClientHandle client) {
     return client->impl.is_heartbeat_running() ? 1 : 0;
 }
 
+int HexLM_IsLoggedIn(HexLM_ClientHandle client) {
+    if (client == nullptr) {
+        return 0;
+    }
+    return client->impl.is_logged_in() ? 1 : 0;
+}
+
+HexLM_Result HexLM_ClearSession(HexLM_ClientHandle client) {
+    if (client == nullptr) {
+        return HEXLM_ERROR_INVALID_ARGUMENT;
+    }
+    return client->impl.clear_session();
+}
+
 HexLM_Result HexLM_Logout(HexLM_ClientHandle client) {
     if (client == nullptr) {
         return HEXLM_ERROR_INVALID_ARGUMENT;
