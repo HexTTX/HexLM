@@ -2,6 +2,7 @@
 
 #include <cstdlib>
 #include <iostream>
+#include <string>
 
 namespace {
 
@@ -13,6 +14,31 @@ const char* env_or_empty(const char* name) {
 bool env_is_true(const char* name) {
     const char* value = std::getenv(name);
     return value != nullptr && std::string(value) == "1";
+}
+
+bool require_env(const char* name) {
+    if (env_or_empty(name)[0] != '\0') {
+        return true;
+    }
+    std::cerr << "missing required smoke env: " << name << "\n";
+    return false;
+}
+
+bool validate_smoke_environment() {
+    bool ok = true;
+    ok = require_env("HEXLM_BASE_URL") && ok;
+    ok = require_env("HEXLM_APP_ID") && ok;
+    ok = require_env("HEXLM_DEVICE_ID") && ok;
+    ok = require_env("HEXLM_USERNAME") && ok;
+    ok = require_env("HEXLM_PASSWORD") && ok;
+
+    const std::string mode = env_or_empty("HEXLM_ENCRYPTION_MODE");
+    if (mode == "lightweight") {
+        ok = require_env("HEXLM_VERSION_KEY") && ok;
+    } else if (mode == "static" || mode == "dynamic") {
+        ok = require_env("HEXLM_CONSULT_KEY") && ok;
+    }
+    return ok;
 }
 
 void print_last_error(HexLM_ClientHandle client) {
@@ -34,6 +60,9 @@ int main() {
     if (smoke_mode && !smoke_run) {
         std::cout << "smoke disabled\n";
         return 77;
+    }
+    if (smoke_mode && !validate_smoke_environment()) {
+        return 1;
     }
 
     HexLM_Config config{};

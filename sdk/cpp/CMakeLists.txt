@@ -70,3 +70,15 @@ set_tests_properties(hexmlm_console_smoke PROPERTIES
     ENVIRONMENT "HEXLM_SMOKE_MODE=1"
     SKIP_RETURN_CODE 77
 )
+
+add_test(NAME hexmlm_console_dynamic_request_smoke COMMAND hexmlm_console_client)
+set_tests_properties(hexmlm_console_dynamic_request_smoke PROPERTIES
+    ENVIRONMENT "HEXLM_SMOKE_MODE=1;HEXLM_ENCRYPTION_MODE=dynamic;HEXLM_KEY_LIFECYCLE=request"
+    SKIP_RETURN_CODE 77
+)
+
+add_test(NAME hexmlm_console_dynamic_session_smoke COMMAND hexmlm_console_client)
+set_tests_properties(hexmlm_console_dynamic_session_smoke PROPERTIES
+    ENVIRONMENT "HEXLM_SMOKE_MODE=1;HEXLM_ENCRYPTION_MODE=dynamic;HEXLM_KEY_LIFECYCLE=session"
+    SKIP_RETURN_CODE 77
+)

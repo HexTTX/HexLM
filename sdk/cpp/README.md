@@ -91,6 +91,14 @@ $env:HEXLM_SMOKE_MODE = "1"
 
 这会让示例输出 `smoke ...` 标记，便于把它放进手动联调或外层脚本里；默认情况下它仍然只是普通示例，不会变成持续性集成依赖。
 
+CTest 里包含三条真实后端 smoke：
+
+- `hexmlm_console_smoke`：使用外部环境里的 `HEXLM_ENCRYPTION_MODE`。
+- `hexmlm_console_dynamic_request_smoke`：强制 `HEXLM_ENCRYPTION_MODE=dynamic` 和 `HEXLM_KEY_LIFECYCLE=request`。
+- `hexmlm_console_dynamic_session_smoke`：强制 `HEXLM_ENCRYPTION_MODE=dynamic` 和 `HEXLM_KEY_LIFECYCLE=session`。
+
+三条 smoke 都需要外部提供 `HEXLM_BASE_URL`、`HEXLM_APP_ID`、`HEXLM_DEVICE_ID`、`HEXLM_USERNAME`、`HEXLM_PASSWORD`，以及对应模式所需的 `HEXLM_SIGN_KEY`、`HEXLM_VERSION_KEY` 或 `HEXLM_CONSULT_KEY`。未设置 `HEXLM_SMOKE_RUN=1` 时它们都会跳过。
+
 ## 心跳
 
 SDK 同时提供手动心跳和后台心跳两种用法：
