@@ -32,6 +32,7 @@ int main() {
     config.encryption_mode = env_or_empty("HEXLM_ENCRYPTION_MODE");
     config.sign_key = env_or_empty("HEXLM_SIGN_KEY");
     config.version_key = env_or_empty("HEXLM_VERSION_KEY");
+    config.consult_key = env_or_empty("HEXLM_CONSULT_KEY");
     config.timeout_ms = 10000;
 
     HexLM_ClientHandle client = HexLM_CreateClient(&config);

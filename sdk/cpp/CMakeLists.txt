@@ -27,7 +27,7 @@ target_include_directories(hexmlm_sdk
 target_compile_definitions(hexmlm_sdk PRIVATE HEXLM_SDK_BUILD)
 
 if(WIN32)
-    target_link_libraries(hexmlm_sdk PRIVATE winhttp)
+    target_link_libraries(hexmlm_sdk PRIVATE winhttp bcrypt)
 endif()
 
 add_executable(hexmlm_sdk_tests
@@ -50,7 +50,7 @@ target_include_directories(hexmlm_sdk_tests
 target_link_libraries(hexmlm_sdk_tests PRIVATE hexmlm_sdk)
 
 if(WIN32)
-    target_link_libraries(hexmlm_sdk_tests PRIVATE winhttp)
+    target_link_libraries(hexmlm_sdk_tests PRIVATE winhttp bcrypt)
 endif()
 
 enable_testing()

@@ -106,6 +106,7 @@ Client::Client(const HexLM_Config& config)
       encryption_mode_(cstr(config.encryption_mode).empty() ? "plain" : cstr(config.encryption_mode)),
       sign_key_(cstr(config.sign_key)),
       version_key_(cstr(config.version_key)),
+      consult_key_(cstr(config.consult_key)),
       timeout_ms_(config.timeout_ms > 0 ? config.timeout_ms : 10000) {}
 
 Client::~Client() {
@@ -137,10 +138,12 @@ void Client::set_last_error_info(HexLM_Result result, const char* category, std:
     copy_string(last_error_info_.message, sizeof(last_error_info_.message), message);
 }
 
-std::map<std::string, std::string> Client::base_headers(const std::string& path, const std::string& body, bool requires_session) const {
+std::map<std::string, std::string> Client::base_headers(const std::string& path,
+                                                        const std::string& body,
+                                                        bool requires_session,
+                                                        const std::string& timestamp,
+                                                        const std::string& nonce) const {
     std::map<std::string, std::string> headers;
-    const std::string timestamp = std::to_string(unix_seconds());
-    const std::string nonce = generate_nonce();
     std::string session_token;
     if (requires_session) {
         std::lock_guard<std::mutex> lock(session_mutex_);
@@ -175,6 +178,9 @@ HexLM_Result Client::post_json(const std::string& path, const std::string& body,
     }
 
     std::string request_body = body;
+    const std::string timestamp = std::to_string(unix_seconds());
+    const std::string nonce = generate_nonce();
+    std::vector<uint8_t> static_private_key;
     if (is_lightweight_mode(encryption_mode_)) {
         std::string crypto_error;
         if (!lightweight_encrypt_base64(body, version_key_, &request_body, &crypto_error)) {
@@ -182,15 +188,15 @@ HexLM_Result Client::post_json(const std::string& path, const std::string& body,
             return HEXLM_ERROR_INVALID_ARGUMENT;
         }
     } else if (is_static_mode(encryption_mode_)) {
-        set_last_error_info(
-            HEXLM_ERROR_INVALID_ARGUMENT,
-            "crypto",
-            "static encryption requires a vetted X25519/AES-GCM implementation");
-        return HEXLM_ERROR_INVALID_ARGUMENT;
+        std::string crypto_error;
+        if (!static_encrypt_base64(body, consult_key_, app_id_, timestamp, &request_body, &static_private_key, &crypto_error)) {
+            set_last_error_info(HEXLM_ERROR_INVALID_ARGUMENT, "crypto", crypto_error);
+            return HEXLM_ERROR_INVALID_ARGUMENT;
+        }
     }
 
     std::string http_error;
-    const HttpResponse response = http_post_json(base_url_, path, request_body, base_headers(path, body, requires_session), timeout_ms_, &http_error);
+    const HttpResponse response = http_post_json(base_url_, path, request_body, base_headers(path, body, requires_session, timestamp, nonce), timeout_ms_, &http_error);
     if (!http_error.empty()) {
         set_last_error_info(HEXLM_ERROR_HTTP, "network", http_error);
         return HEXLM_ERROR_HTTP;
@@ -203,6 +209,12 @@ HexLM_Result Client::post_json(const std::string& path, const std::string& body,
         if (is_lightweight_mode(encryption_mode_)) {
             std::string crypto_error;
             if (!lightweight_decrypt_base64(response.body, version_key_, response_body, &crypto_error)) {
+                set_last_error_info(HEXLM_ERROR_JSON, "crypto", crypto_error);
+                return HEXLM_ERROR_JSON;
+            }
+        } else if (is_static_mode(encryption_mode_)) {
+            std::string crypto_error;
+            if (!static_decrypt_base64_with_private_key(response.body, static_private_key, app_id_, timestamp, response_body, &crypto_error)) {
                 set_last_error_info(HEXLM_ERROR_JSON, "crypto", crypto_error);
                 return HEXLM_ERROR_JSON;
             }

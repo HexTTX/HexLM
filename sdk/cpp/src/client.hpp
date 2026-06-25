@@ -49,6 +49,7 @@ private:
     std::string encryption_mode_;
     std::string sign_key_;
     std::string version_key_;
+    std::string consult_key_;
     mutable std::mutex session_mutex_;
     std::string session_token_;
     int timeout_ms_ = 10000;
@@ -65,7 +66,11 @@ private:
     bool heartbeat_stop_requested_ = false;
 
     HexLM_Result post_json(const std::string& path, const std::string& body, bool requires_session, std::string* response_body);
-    std::map<std::string, std::string> base_headers(const std::string& path, const std::string& body, bool requires_session) const;
+    std::map<std::string, std::string> base_headers(const std::string& path,
+                                                    const std::string& body,
+                                                    bool requires_session,
+                                                    const std::string& timestamp,
+                                                    const std::string& nonce) const;
     void notify_heartbeat_result(HexLM_Result result, const HexLM_Balance* balance);
 };
 

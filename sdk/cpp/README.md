@@ -23,7 +23,8 @@
 
 - 支持后端应用的 `plain` / `stone` 明文协议模式。
 - 支持 `lightweight` 模式请求体加密和响应体解密。
-- 暂不支持 `static`、`dynamic`、`advanced` 加密模式。
+- 支持 `static` 模式 X25519 + AES-128-GCM 请求体加密和响应体解密。
+- 暂不支持 `dynamic`、`advanced` 加密模式。
 - 已支持 `X-Sign` Blake3 请求签名；暂不计算 `X-Pre-Sign`。
 - 后台心跳 worker 支持失败回调和有界退避，但不包含离线票据或断网宽限。
 - 暂不实现离线票据、风险评分、策略缓存和幂等扣点。
@@ -212,9 +213,34 @@ $env:HEXLM_SIGN_KEY = "your-app-sign-key"
 $env:HEXLM_VERSION_KEY = "base64-version-key"
 ```
 
+## Static 模式
+
+`static` 模式需要配置：
+
+- `HexLM_Config.encryption_mode = "static"`。
+- `HexLM_Config.consult_key`：后端应用的 X25519 公钥，base64 编码后长度为 32 字节。
+- `HexLM_Config.sign_key`：如果应用启用了签名，SDK 会用明文 JSON 请求体计算 `X-Sign`。
+
+请求流程：
+
+1. SDK 为每次请求生成临时 X25519 私钥和公钥。
+2. SDK 使用临时私钥与 `consult_key` 做 X25519，派生共享密钥。
+3. SDK 使用 `Blake3 DeriveKey("HEXLM-STATIC-AES-128-GCM", shared_secret)` 派生 AES-128-GCM 密钥。
+4. SDK 使用 `app_id + X-Timestamp` 作为 AAD，加密明文 JSON 请求体。
+5. 请求体格式为 `base64(client_ephemeral_public_key + aes_gcm_nonce + ciphertext + tag)`。
+6. 后端响应会加密给本次请求的客户端临时公钥，SDK 用同一临时私钥解密。
+
+控制台示例启用 static 时：
+
+```powershell
+$env:HEXLM_ENCRYPTION_MODE = "static"
+$env:HEXLM_SIGN_KEY = "your-app-sign-key"
+$env:HEXLM_CONSULT_KEY = "base64-x25519-public-key"
+```
+
 ## 后续计划
 
 建议下一步按顺序补齐：
 
-1. static / dynamic 加密模式。
+1. dynamic 加密模式。
 2. 可选离线票据。

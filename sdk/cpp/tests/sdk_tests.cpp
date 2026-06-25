@@ -346,6 +346,75 @@ void test_lightweight_rejects_bad_inputs() {
     assert(error.find("ciphertext") != std::string::npos);
 }
 
+void test_static_encrypt_matches_go_backend_vector() {
+    const std::string plaintext = R"({"authCode":"alice","password":"secret"})";
+    const std::string server_public_key = "2J47rXlDfb7Z+ENBgwT0YP8Fx/6B/kqVd6gEy5Nn/2Y=";
+    const std::string expected =
+        "eaYx7t4b+cmPEgMs3q3Q56B5OY/HhriMyEbsia+FpRoAESIzRFVmd4iZqrtyLE66zWiQsSokInMRZaI0dSDuJ+7zJiuUKODnm6WX/dYBGxvByiWv9XiiZM9iljvCrnXHxlp7Jg==";
+    const std::vector<uint8_t> client_private_key = {
+        0x40, 0x41, 0x42, 0x43, 0x44, 0x45, 0x46, 0x47,
+        0x48, 0x49, 0x4a, 0x4b, 0x4c, 0x4d, 0x4e, 0x4f,
+        0x50, 0x51, 0x52, 0x53, 0x54, 0x55, 0x56, 0x57,
+        0x58, 0x59, 0x5a, 0x5b, 0x5c, 0x5d, 0x5e, 0x5f,
+    };
+    const std::vector<uint8_t> nonce = {
+        0x00, 0x11, 0x22, 0x33, 0x44, 0x55,
+        0x66, 0x77, 0x88, 0x99, 0xaa, 0xbb,
+    };
+
+    std::string encrypted;
+    std::string error;
+    assert(hexmlm::static_encrypt_base64_with_private_key_and_nonce(
+        plaintext,
+        server_public_key,
+        client_private_key,
+        nonce,
+        "app-static-001",
+        "1776736900",
+        &encrypted,
+        &error));
+    assert(error.empty());
+    assert(encrypted == expected);
+}
+
+void test_static_public_key_matches_go_backend_vector() {
+    const std::vector<uint8_t> client_private_key = {
+        0x40, 0x41, 0x42, 0x43, 0x44, 0x45, 0x46, 0x47,
+        0x48, 0x49, 0x4a, 0x4b, 0x4c, 0x4d, 0x4e, 0x4f,
+        0x50, 0x51, 0x52, 0x53, 0x54, 0x55, 0x56, 0x57,
+        0x58, 0x59, 0x5a, 0x5b, 0x5c, 0x5d, 0x5e, 0x5f,
+    };
+    std::string public_key;
+    std::string error;
+    assert(hexmlm::static_public_key_base64_from_private_key_for_test(client_private_key, &public_key, &error));
+    assert(error.empty());
+    assert(public_key == "eaYx7t4b+cmPEgMs3q3Q56B5OY/HhriMyEbsia+FpRo=");
+}
+
+void test_static_decrypt_matches_go_backend_vector() {
+    const std::string encrypted =
+        "Z13VdO13iTELPS52gfN5C0ZsdzsVIf7PNld5WDcepS+Imaq7zN3u/wARIjMdtrl/kMBU4HD/aj00vQRuSSWtWYYViCPinaMHh+Wlho9jy7A6tQI3FOt0sfdzKna+NKumh7uoFnzoVHMyHjossrFBBY/firxd7oZWASV9asDT91IPTGPWMoz92A1IZrv51YSumb2Shr1HkV+sNg64Yg==";
+    const std::string expected = R"({"code":100,"message":"ok","data":{"token":"session-token","balance_time":30,"balance_points":7}})";
+    const std::vector<uint8_t> client_private_key = {
+        0x40, 0x41, 0x42, 0x43, 0x44, 0x45, 0x46, 0x47,
+        0x48, 0x49, 0x4a, 0x4b, 0x4c, 0x4d, 0x4e, 0x4f,
+        0x50, 0x51, 0x52, 0x53, 0x54, 0x55, 0x56, 0x57,
+        0x58, 0x59, 0x5a, 0x5b, 0x5c, 0x5d, 0x5e, 0x5f,
+    };
+
+    std::string plaintext;
+    std::string error;
+    assert(hexmlm::static_decrypt_base64_with_private_key(
+        encrypted,
+        client_private_key,
+        "app-static-001",
+        "1776736900",
+        &plaintext,
+        &error));
+    assert(error.empty());
+    assert(plaintext == expected);
+}
+
 } // namespace
 
 int main() {
@@ -368,6 +437,9 @@ int main() {
     test_lightweight_decrypt_matches_go_backend_vector();
     test_lightweight_encrypt_uses_supplied_nonce_and_round_trips();
     test_lightweight_rejects_bad_inputs();
+    test_static_public_key_matches_go_backend_vector();
+    test_static_encrypt_matches_go_backend_vector();
+    test_static_decrypt_matches_go_backend_vector();
 
     std::cout << "hexmlm_sdk_tests passed\n";
     return 0;
