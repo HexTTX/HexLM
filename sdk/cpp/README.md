@@ -1,36 +1,95 @@
 # HexLM C++ SDK
 
-è¿™æ˜¯ HexLM å®¢æˆ·ç«¯ SDK çš„ C++ DLL é¦–ç‰ˆéª¨æ¶ã€‚å®ƒé¢å‘ Windows å®¢æˆ·ç«¯é›†æˆï¼Œå¯¼å‡ºç¨³å®š C ABIï¼Œå†…éƒ¨ä½¿ç”¨ C++ å®ç°ã€‚
+ÕâÊÇ HexLM ¿Í»§¶Ë SDK µÄ C++ DLL¡£ËüÃæÏò Windows ¿Í»§¶Ë¼¯³É£¬µ¼³öÎÈ¶¨ C ABI£¬ÄÚ²¿Ê¹ÓÃ C++ ÊµÏÖ¡£
 
-## å½“å‰èƒ½åŠ›
+## 16 ¸öºËĞÄÒµÎñ·½·¨
 
-é¦–ç‰ˆåªè¦†ç›–åœ¨çº¿æ¨¡å¼æœ€å°é“¾è·¯ï¼š
+SDK Ìá¹©ÒÔÏÂ 16 ¸öºËĞÄ·½·¨£¬°´±àºÅÅÅÁĞ£º
 
-- åˆ›å»ºå’Œé”€æ¯ SDK clientã€‚
-- è´¦å·ç™»å½•ï¼š`POST /client/login`ã€‚
-- è¿è¡Œæˆæƒï¼š`POST /client/access/decision`ï¼Œ`action=run`ã€‚
-- åŠŸèƒ½æˆæƒï¼š`POST /client/access/decision`ï¼Œ`action=feature`ã€‚
-- ç‚¹æ•°æ‰£å‡ï¼š`POST /client/deduct`ã€‚
-- å¡å¯†å……å€¼ï¼š`POST /client/recharge`ã€‚
-- å¿ƒè·³ï¼š`POST /client/heartbeat`ã€‚
-- åå°å¿ƒè·³ workerï¼šå®¿ä¸»ç™»å½•åå¯è°ƒç”¨ `HexLM_StartHeartbeat`ï¼ŒSDK æŒ‰å›ºå®šé—´éš”è‡ªåŠ¨è°ƒç”¨å¿ƒè·³æ¥å£ã€‚
-- ç™»å‡ºï¼š`POST /client/logout`ã€‚
-- ä¼šè¯çŠ¶æ€æŸ¥è¯¢å’Œæœ¬åœ°ä¼šè¯æ¸…ç†ã€‚
-- è·å–æœ€åé”™è¯¯æ–‡æœ¬ã€‚
-- è·å–æœ€åé”™è¯¯è¯¦æƒ…ï¼š`HexLM_GetLastErrorInfo`ã€‚
+| # | ·½·¨ | C ABI | ºó¶Ë¶Ëµã | ĞèÒª Session |
+|---|---|---|---|---|
+| 1 | »ñÈ¡ÅäÖÃ | `HexLM_GetConfig` | `GET /public/client/config` | ·ñ |
+| 2 | ÓÃ»§×¢²á | `HexLM_Register` | `POST /client/register` | ·ñ |
+| 3 | ÃÜÂëĞŞ¸Ä | `HexLM_ChangePassword` | `POST /client/change-password` | ·ñ |
+| 4 | ÃÜÂëÖØÖÃ | `HexLM_ResetPassword` (¼òÒ×) / `HexLM_ResetRequest` + `HexLM_VerifyReset` + `HexLM_SetPassword` (·Ö¶Î) | `POST /client/reset/*` | ·ñ |
+| 5 | ÓÃ»§µÇÂ¼ | `HexLM_LoginAccount` | `POST /client/login` | ·ñ |
+| 6 | ÊÚÈ¨ÑéÖ¤ | `HexLM_Authorize` | `POST /client/access/decision` | ÊÇ |
+| 7 | Ping ²âÊÔ | `HexLM_Ping` | `GET /ping` | ·ñ |
+| 8 | ĞÄÌøÊØ»¤ | `HexLM_Heartbeat` / `HexLM_StartHeartbeat` | `POST /client/heartbeat` | ÊÇ |
+| 9 | ÓÃ»§³äÖµ | `HexLM_RechargeCard` | `POST /client/recharge` | ÊÇ |
+| 10 | ½â°óµ±Ç° | `HexLM_UnbindDevice` | `POST /client/unbind` | ÊÇ |
+| 11 | ÍË³öµÇÂ¼ | `HexLM_Logout` | `POST /client/logout` | ÊÇ |
+| 12 | ¿Û¼õµãÊı | `HexLM_DeductPoints` | `POST /client/deduct` | ÊÇ |
+| 13 | ÔÆ¶Ë¶ÁÈ¡ | `HexLM_CloudRead` | `GET /client/storage/:key` | ÊÇ |
+| 14 | ÔÆ¶Ë±£´æ | `HexLM_CloudSave` | `POST /client/storage` | ÊÇ |
+| 15 | ÔÆ¶ËÁĞ±í | `HexLM_CloudList` | `GET /client/storage` | ÊÇ |
 
-## å½“å‰é™åˆ¶
+### ¸¨Öúº¯Êı
 
-- æ”¯æŒåç«¯åº”ç”¨çš„ `plain` / `stone` æ˜æ–‡åè®®æ¨¡å¼ã€‚
-- æ”¯æŒ `lightweight` æ¨¡å¼è¯·æ±‚ä½“åŠ å¯†å’Œå“åº”ä½“è§£å¯†ã€‚
-- æ”¯æŒ `static` æ¨¡å¼ X25519 + AES-128-GCM è¯·æ±‚ä½“åŠ å¯†å’Œå“åº”ä½“è§£å¯†ã€‚
-- æ”¯æŒ `dynamic` æ¨¡å¼ X25519 + AES-128-GCM è¯·æ±‚ä½“åŠ å¯†å’Œå“åº”ä½“è§£å¯†ï¼Œé»˜è®¤ request ç”Ÿå‘½å‘¨æœŸï¼Œå¯æ˜¾å¼å¯ç”¨ session å“åº”çŸ­æ ¼å¼ã€‚
-- æš‚ä¸æ”¯æŒ `advanced` åŠ å¯†æ¨¡å¼ã€‚
-- å·²æ”¯æŒ `X-Sign` Blake3 è¯·æ±‚ç­¾åï¼›æš‚ä¸è®¡ç®— `X-Pre-Sign`ã€‚
-- åå°å¿ƒè·³ worker æ”¯æŒå¤±è´¥å›è°ƒå’Œæœ‰ç•Œé€€é¿ï¼Œä½†ä¸åŒ…å«ç¦»çº¿ç¥¨æ®æˆ–æ–­ç½‘å®½é™ã€‚
-- æš‚ä¸å®ç°ç¦»çº¿ç¥¨æ®ã€é£é™©è¯„åˆ†ã€ç­–ç•¥ç¼“å­˜å’Œå¹‚ç­‰æ‰£ç‚¹ã€‚
+| º¯Êı | ËµÃ÷ |
+|---|---|
+| `HexLM_CreateClient` / `HexLM_DestroyClient` | SDK ÉúÃüÖÜÆÚ |
+| `HexLM_GetLastError` / `HexLM_GetLastErrorInfo` | ´íÎóĞÅÏ¢²éÑ¯ |
+| `HexLM_StartHeartbeat` / `HexLM_StopHeartbeat` | ºóÌ¨ĞÄÌøÏß³Ì¹ÜÀí |
+| `HexLM_IsHeartbeatRunning` / `HexLM_IsLoggedIn` | ×´Ì¬²éÑ¯ |
+| `HexLM_ClearSession` | Çå³ı±¾µØ»á»°£¨²»ÇëÇóºó¶Ë£© |
+| `HexLM_SetKeyLifecycle` | Dynamic Ä£Ê½ÏÂÇĞ»» request/session ÉúÃüÖÜÆÚ |
 
-## ç›®å½•ç»“æ„
+## Éè¼ÆÀíÄî£ºÅäÖÃ·¢ÏÖÓÅÏÈ
+
+SDK µÄÉè¼ÆÀíÄîÊÇ**¿Í»§¶ËÏÈÍ¨¹ı"»ñÈ¡ÅäÖÃ"·¢ÏÖ·şÎñ¶ËÄÜÁ¦£¬ÔÙÖ´ĞĞºóĞøÒµÎñµ÷ÓÃ**¡£
+
+µäĞÍµÄ³õÊ¼»¯Á÷³Ì£º
+
+```c
+HexLM_Config config;
+config.base_url = "http://localhost:8000";
+config.app_id = "your-app-id";
+config.device_id = "demo-device-001";
+
+HexLM_ClientHandle client = HexLM_CreateClient(&config);
+
+// Step 1: »ñÈ¡ÅäÖÃ
+// ×Ô¶¯´Ó·şÎñ¶Ë»ñÈ¡ encryption_mode¡¢consult_key¡¢version_key¡¢sign_key
+// ºóĞøËùÓĞÇëÇó×Ô¶¯Ê¹ÓÃÅäÖÃÖĞµÄ¼ÓÃÜ²ÎÊı
+HexLM_GetConfig(client);
+
+// Step 2: µÇÂ¼
+HexLM_LoginRequest login;
+login.username = "your-username";
+login.password = "your-password";
+HexLM_Balance balance;
+HexLM_LoginAccount(client, &login, &balance);
+
+// Step 3: ÊÚÈ¨ÑéÖ¤
+HexLM_AuthorizeRequest authReq;
+authReq.action = "run";
+HexLM_AccessDecision decision;
+HexLM_Authorize(client, &authReq, &decision);
+
+// Step 4: µÇ³ö
+HexLM_Logout(client);
+HexLM_DestroyClient(client);
+```
+
+Èç¹ûËŞÖ÷ĞèÒªÊÖ¶¯¸²¸Ç¼ÓÃÜ²ÎÊı£¬¿ÉÒÔÔÚ `HexLM_Config` ÖĞÔ¤ÏÈÌîÈë£¬`GetConfig` ²»»á¸²¸ÇÒÑÉèÖÃµÄÖµ¡£
+
+## µ±Ç°Ö§³ÖµÄ¼ÓÃÜÄ£Ê½
+
+| Ä£Ê½ | ¼ÓÃÜËã·¨ | ÃÜÔ¿À´Ô´ |
+|---|---|---|
+| `plain` / `stone` | ÎŞ¼ÓÃÜ | ¡ª |
+| `lightweight` | Blake3 derive-key + XOR | GetConfig ×Ô¶¯»ñÈ¡ version_key |
+| `static` | X25519 + AES-128-GCM | GetConfig ×Ô¶¯»ñÈ¡ consult_key |
+| `dynamic` | X25519 + AES-128-GCM (request/session ÉúÃüÖÜÆÚ) | GetConfig ×Ô¶¯»ñÈ¡ consult_key |
+
+## µ±Ç°ÏŞÖÆ
+
+- Ôİ²»Ö§³Ö `advanced` ¼ÓÃÜÄ£Ê½¡£
+- Ôİ²»ÊµÏÖÀëÏßÆ±¾İ¡¢·çÏÕÆÀ·Ö¡¢²ßÂÔ»º´æºÍÃİµÈ¿Ûµã¡£
+- ²»Ö§³Ö×ªÔù¿¨ÃÜ£¨ºó¶ËÔİÎ´Ìá¹©¶ÔÓ¦¶Ëµã£©¡£
+
+## Ä¿Â¼½á¹¹
 
 ```text
 sdk/cpp/
@@ -41,7 +100,7 @@ sdk/cpp/
   examples/console_client/
 ```
 
-## æ„å»º
+## ¹¹½¨
 
 ```powershell
 cmake -S sdk/cpp -B sdk/cpp/build -A x64
@@ -49,7 +108,7 @@ cmake --build sdk/cpp/build --config Debug
 ctest --test-dir sdk/cpp/build -C Debug --output-on-failure
 ```
 
-æ„å»ºäº§ç‰©ä½äºï¼š
+¹¹½¨²úÎïÎ»ÓÚ£º
 
 ```text
 sdk/cpp/build/Debug/hexmlm_sdk.dll
@@ -57,9 +116,9 @@ sdk/cpp/build/Debug/hexmlm_sdk.lib
 sdk/cpp/build/Debug/hexmlm_console_client.exe
 ```
 
-## æ§åˆ¶å°ç¤ºä¾‹
+## ¿ØÖÆÌ¨Ê¾Àı
 
-æ§åˆ¶å°ç¤ºä¾‹é€šè¿‡ç¯å¢ƒå˜é‡è¯»å–é…ç½®ï¼š
+¿ØÖÆÌ¨Ê¾ÀıÍ¨¹ı»·¾³±äÁ¿¶ÁÈ¡ÅäÖÃ£º
 
 ```powershell
 $env:HEXLM_BASE_URL = "http://localhost:8000"
@@ -67,242 +126,123 @@ $env:HEXLM_APP_ID = "your-app-id"
 $env:HEXLM_DEVICE_ID = "demo-device-001"
 $env:HEXLM_USERNAME = "your-username"
 $env:HEXLM_PASSWORD = "your-password"
-$env:HEXLM_ENCRYPTION_MODE = "plain"
-$env:HEXLM_SIGN_KEY = ""
-$env:HEXLM_VERSION_KEY = ""
 .\sdk\cpp\build\Debug\hexmlm_console_client.exe
 ```
 
-ç¤ºä¾‹ä¼šæ‰§è¡Œï¼š
+Ê¾Àı»áÖ´ĞĞ£º
 
-1. åˆ›å»º SDK clientã€‚
-2. è´¦å·ç™»å½•ã€‚
-3. è°ƒç”¨ `HexLM_AuthorizeRun`ã€‚
-4. ç™»å‡ºå¹¶é”€æ¯ clientã€‚
+1. µ÷ÓÃ `HexLM_GetConfig` »ñÈ¡·şÎñ¶ËÅäÖÃ¡£
+2. ÕËºÅµÇÂ¼¡£
+3. µ÷ÓÃ `HexLM_Authorize`£¨action=run£©¡£
+4. µÇ³ö²¢Ïú»Ù client¡£
 
-å¦‚æœè¦åšçœŸå®åç«¯ smokeï¼Œå¯é¢å¤–è®¾ç½®ï¼š
+Èç¹ûÒª×öÕæÊµºó¶Ë smoke£¬¿ÉÉèÖÃ `HEXLM_SMOKE_MODE=1` ºÍ `HEXLM_SMOKE_RUN=1`¡£
 
-```powershell
-$env:HEXLM_SMOKE_MODE = "1"
-.\sdk\cpp\build\Debug\hexmlm_console_client.exe
+CTest Àï°üº¬ÈıÌõÕæÊµºó¶Ë smoke£¨Ä¬ÈÏÌø¹ı£¬ĞèÉèÖÃ `HEXLM_SMOKE_RUN=1`£©£º
+
+- `hexmlm_console_smoke`£ºÊ¹ÓÃÍâ²¿»·¾³ÅäÖÃ¡£
+- `hexmlm_console_dynamic_request_smoke`£º`HEXLM_ENCRYPTION_MODE=dynamic` + `HEXLM_KEY_LIFECYCLE=request`¡£
+- `hexmlm_console_dynamic_session_smoke`£º`HEXLM_ENCRYPTION_MODE=dynamic` + `HEXLM_KEY_LIFECYCLE=session`¡£
+
+## ĞÄÌø
+
+SDK Í¬Ê±Ìá¹©ÊÖ¶¯ĞÄÌøºÍºóÌ¨ĞÄÌøÁ½ÖÖÓÃ·¨£º
+
+- `HexLM_Heartbeat(client, &balance)` ¡ª ÓÉËŞÖ÷³ÌĞò×ÔĞĞ¶¨Ê±µ÷ÓÃ¡£
+- `HexLM_SetHeartbeatCallback(client, callback, user_data)` ¡ª ×¢²áĞÄÌø½á¹û»Øµ÷¡£
+- `HexLM_StartHeartbeat(client, interval_seconds)` ¡ª Æô¶¯ºóÌ¨ĞÄÌøÏß³Ì¡£
+- `HexLM_StopHeartbeat(client)` ¡ª Í£Ö¹ºóÌ¨Ïß³Ì¡£
+
+ºóÌ¨ worker ¶ÔÁ¬ĞøÊ§°ÜÊ¹ÓÃÓĞ½çÍË±Ü£ºµÚ 1 ´ÎÊ§°Üºó°´Ô­¼ä¸ôÖØÊÔ£¬µÚ 2 ´ÎºóÊ¹ÓÃ `interval * 2`£¬µÚ 3 ´Î¼°ÒÔºó×î¶àÊ¹ÓÃ `interval * 4`¡£
+
+## ÊÚÈ¨ÑéÖ¤
+
+ÊÚÈ¨ÑéÖ¤Ê¹ÓÃÍ³Ò»Èë¿Ú `HexLM_Authorize`£¬Í¨¹ı `action` ²ÎÊıÇø·Ö£º
+
+```c
+// ÔËĞĞÊÚÈ¨
+HexLM_AuthorizeRequest req;
+req.action = "run";
+HexLM_AccessDecision decision;
+HexLM_Authorize(client, &req, &decision);
+
+// ¹¦ÄÜÊÚÈ¨
+req.action = "feature";
+req.feature_code = "export";
+req.quantity = 1;
+HexLM_Authorize(client, &req, &decision);
 ```
 
-å¦‚æœè¿˜è¦è®© CTest çœŸæ­£æ‰§è¡Œå®ƒï¼Œå†è¡¥ä¸Š `HEXLM_SMOKE_RUN=1`ã€‚å¦åˆ™å®ƒä¼šè¿”å› `77` å¹¶è¢« CTest è§†ä¸ºè·³è¿‡ã€‚
+## ÃÜÂëÖØÖÃ
 
-è¿™ä¼šè®©ç¤ºä¾‹è¾“å‡º `smoke ...` æ ‡è®°ï¼Œä¾¿äºæŠŠå®ƒæ”¾è¿›æ‰‹åŠ¨è”è°ƒæˆ–å¤–å±‚è„šæœ¬é‡Œï¼›é»˜è®¤æƒ…å†µä¸‹å®ƒä»ç„¶åªæ˜¯æ™®é€šç¤ºä¾‹ï¼Œä¸ä¼šå˜æˆæŒç»­æ€§é›†æˆä¾èµ–ã€‚
+Ìá¹©Á½ÖÖ½Ó¿Ú£º
 
-CTest é‡ŒåŒ…å«ä¸‰æ¡çœŸå®åç«¯ smokeï¼š
+```c
+// ¼òÒ×½Ó¿Ú£ºSDK ×Ô¶¯×ß request ¡ú send-code ¡ú verify ¡ú reset Á÷³Ì
+HexLM_ResetPassword(client, username);
 
-- `hexmlm_console_smoke`ï¼šä½¿ç”¨å¤–éƒ¨ç¯å¢ƒé‡Œçš„ `HEXLM_ENCRYPTION_MODE`ã€‚
-- `hexmlm_console_dynamic_request_smoke`ï¼šå¼ºåˆ¶ `HEXLM_ENCRYPTION_MODE=dynamic` å’Œ `HEXLM_KEY_LIFECYCLE=request`ã€‚
-- `hexmlm_console_dynamic_session_smoke`ï¼šå¼ºåˆ¶ `HEXLM_ENCRYPTION_MODE=dynamic` å’Œ `HEXLM_KEY_LIFECYCLE=session`ã€‚
-
-ä¸‰æ¡ smoke éƒ½éœ€è¦å¤–éƒ¨æä¾› `HEXLM_BASE_URL`ã€`HEXLM_APP_ID`ã€`HEXLM_DEVICE_ID`ã€`HEXLM_USERNAME`ã€`HEXLM_PASSWORD`ï¼Œä»¥åŠå¯¹åº”æ¨¡å¼æ‰€éœ€çš„ `HEXLM_SIGN_KEY`ã€`HEXLM_VERSION_KEY` æˆ– `HEXLM_CONSULT_KEY`ã€‚æœªè®¾ç½® `HEXLM_SMOKE_RUN=1` æ—¶å®ƒä»¬éƒ½ä¼šè·³è¿‡ã€‚
-
-## å¿ƒè·³
-
-SDK åŒæ—¶æä¾›æ‰‹åŠ¨å¿ƒè·³å’Œåå°å¿ƒè·³ä¸¤ç§ç”¨æ³•ï¼š
-
-- `HexLM_Heartbeat(client, &balance)`ï¼šç”±å®¿ä¸»ç¨‹åºè‡ªè¡Œå®šæ—¶è°ƒç”¨ï¼Œé€‚åˆå·²æœ‰ä¸»å¾ªç¯æˆ–ä»»åŠ¡è°ƒåº¦å™¨çš„å®¢æˆ·ç«¯ã€‚
-- `HexLM_SetHeartbeatCallback(client, callback, user_data)`ï¼šæ³¨å†Œå¯é€‰å›è°ƒï¼Œæ¥æ”¶æ‰‹åŠ¨å¿ƒè·³å’Œåå°å¿ƒè·³ç»“æœã€‚
-- `HexLM_StartHeartbeat(client, interval_seconds)`ï¼šå¯åŠ¨ SDK å†…éƒ¨åå°çº¿ç¨‹ï¼ŒæŒ‰å›ºå®šç§’æ•°è°ƒç”¨ `HexLM_Heartbeat`ã€‚
-- `HexLM_StopHeartbeat(client)`ï¼šåœæ­¢åå°çº¿ç¨‹å¹¶ç­‰å¾…æ­£åœ¨æ‰§è¡Œçš„å¿ƒè·³è¿”å›ã€‚
-- `HexLM_IsHeartbeatRunning(client)`ï¼šè¿”å›åå°çº¿ç¨‹æ˜¯å¦å¤„äºè¿è¡ŒçŠ¶æ€ã€‚
-- `HexLM_IsLoggedIn(client)`ï¼šè¿”å› SDK å½“å‰æ˜¯å¦æŒæœ‰æœ¬åœ° session tokenã€‚
-- `HexLM_ClearSession(client)`ï¼šåœæ­¢åå°å¿ƒè·³å¹¶æ¸…é™¤æœ¬åœ° session tokenï¼Œä¸è¯·æ±‚åç«¯ logoutã€‚
-
-æ¨èæµç¨‹ï¼š
-
-```cpp
-HexLM_Balance balance{};
-HexLM_LoginAccount(client, &login, &balance);
-
-int interval = balance.heartbeat_interval > 0 ? balance.heartbeat_interval : 30;
-HexLM_StartHeartbeat(client, interval);
-
-// å®¿ä¸»ä¸šåŠ¡é€»è¾‘...
-
-HexLM_StopHeartbeat(client);
-HexLM_Logout(client);
-HexLM_DestroyClient(client);
+// ·Ö¶Î½Ó¿Ú£ºÁé»î¿ØÖÆÃ¿²½
+HexLM_ResetRequest(client, &input);
+HexLM_VerifyReset(client, &verifyInput);  // ·µ»Ø reset_token
+HexLM_SetPassword(client, &setInput);     // ´«Èë reset_token + ĞÂÃÜÂë
 ```
 
-`HexLM_Logout` å’Œ `HexLM_DestroyClient` ä¼šè‡ªåŠ¨åœæ­¢åå°å¿ƒè·³ï¼›æ˜¾å¼è°ƒç”¨ `HexLM_StopHeartbeat` ä»ç„¶æ¨èï¼Œå› ä¸ºå®¿ä¸»å¯ä»¥æ›´æ¸…æ¥šåœ°æ§åˆ¶çº¿ç¨‹åœæ­¢æ—¶æœºã€‚åå°å¿ƒè·³ä¸ä¼šåœ¨æœªç™»å½•çŠ¶æ€ä¸‹å»ºç«‹ä¼šè¯ï¼Œè°ƒç”¨å‰åº”å…ˆå®Œæˆ `HexLM_LoginAccount`ã€‚
+## ÔÆ¶Ë´æ´¢
 
-å¿ƒè·³å›è°ƒæ˜¯ç”±åå°çº¿ç¨‹ç›´æ¥è°ƒç”¨çš„ã€‚å›è°ƒé‡Œä¸è¦åŒæ­¥è°ƒç”¨ `HexLM_DestroyClient`ï¼Œä¹Ÿä¸è¦åœ¨åŒä¸€ä¸ªå›è°ƒæ ˆé‡Œé˜»å¡ç­‰å¾… `HexLM_StopHeartbeat` è¿”å›ï¼›å¦‚æœå®¿ä¸»éœ€è¦åœè¡¨ï¼Œåº”è¯¥å…ˆè®©å›è°ƒé€€å‡ºï¼Œå†åœ¨å¤–å±‚çº¿ç¨‹è°ƒç”¨åœæ­¢/é”€æ¯æ¥å£ã€‚
+```c
+// ±£´æ
+HexLM_CloudSave(client, "my-key", "my-value");
 
-å¦‚æœå®¿ä¸»æ£€æµ‹åˆ°è´¦æˆ·åˆ‡æ¢ã€ä¼šè¯å¤±æ•ˆã€ç”¨æˆ·ä¸»åŠ¨å›åˆ°ç™»å½•é¡µï¼Œä¸”ä¸å¸Œæœ›è¯·æ±‚åç«¯ logoutï¼Œå¯ä»¥è°ƒç”¨ `HexLM_ClearSession` æ¸…æ‰æœ¬åœ° sessionã€‚è¯¥æ“ä½œä¼šå…ˆåœæ­¢åå°å¿ƒè·³ï¼Œé¿å…æ¸…é™¤ token ååå°çº¿ç¨‹ç»§ç»­å‘èµ·ä¼šè¯è¯·æ±‚ã€‚
+// ¶ÁÈ¡
+char value[1024];
+HexLM_CloudRead(client, "my-key", value, sizeof(value));
 
-å¿ƒè·³å›è°ƒç¤ºä¾‹ï¼š
-
-```cpp
-void OnHeartbeat(HexLM_Result result, const HexLM_Balance* balance, const HexLM_ErrorInfo* error, void* user_data) {
-    if (result == HEXLM_OK && balance != nullptr) {
-        // ä½¿ç”¨ balance->balance_time / balance->balance_points æ›´æ–°å®¿ä¸»çŠ¶æ€ã€‚
-        return;
-    }
-    if (error != nullptr) {
-        // ä½¿ç”¨ error->category / error->message è®°å½•æˆ–æç¤ºå¿ƒè·³å¤±è´¥ã€‚
-    }
-}
-
-HexLM_SetHeartbeatCallback(client, OnHeartbeat, nullptr);
+// ÁĞ±í
+HexLM_CloudEntry entries[64];
+int count = 0;
+HexLM_CloudList(client, entries, &count, 64);
 ```
 
-åå° worker å¯¹è¿ç»­å¤±è´¥ä½¿ç”¨æœ‰ç•Œé€€é¿ï¼šç¬¬ 1 æ¬¡å¤±è´¥åä»æŒ‰åŸé—´éš”é‡è¯•ï¼Œç¬¬ 2 æ¬¡å¤±è´¥åä½¿ç”¨ `interval * 2`ï¼Œç¬¬ 3 æ¬¡åŠä»¥åæœ€å¤šä½¿ç”¨ `interval * 4`ã€‚ä»»æ„ä¸€æ¬¡å¿ƒè·³æˆåŠŸåï¼Œå¤±è´¥è®¡æ•°æ¸…é›¶å¹¶æ¢å¤åŸé—´éš”ã€‚`HexLM_StopHeartbeat`ã€`HexLM_Logout` å’Œ `HexLM_DestroyClient` ä»ä¼šæ‰“æ–­ç­‰å¾…å¹¶åœæ­¢çº¿ç¨‹ã€‚
+## C ABI Éè¼Æ
 
-## å……å€¼
+¹«¹²Í·ÎÄ¼şÊÇ `include/hexmlm/hexmlm_sdk.h`¡£ËŞÖ÷³ÌĞòÖ»³ÖÓĞ `HexLM_ClientHandle`£¬²»Ö±½ÓÒÀÀµ C++ Àà¡£
 
-å®¿ä¸»ç™»å½•æˆåŠŸåå¯ä»¥è°ƒç”¨ `HexLM_RechargeCard` ä½¿ç”¨å……å€¼å¡ä¸ºå½“å‰ä¼šè¯ç”¨æˆ·å¢åŠ æ—¶é•¿æˆ–ç‚¹æ•°ï¼š
+DLL ²»¿ç±ß½ç·ÖÅä·µ»Ø×Ö·û´®¡£ËùÓĞÎÄ±¾½á¹ûĞ´Èëµ÷ÓÃ·½Ìá¹©µÄ»º³åÇø¡£
 
-```cpp
-HexLM_Balance balance{};
-HexLM_Result result = HexLM_RechargeCard(client, "CARD-CODE-001", &balance);
-if (result == HEXLM_OK) {
-    // ä½¿ç”¨ balance.balance_time / balance.balance_points åˆ·æ–°å®¿ä¸»æ˜¾ç¤ºã€‚
-}
-```
+## ´íÎó´¦Àí
 
-è¯¥æ¥å£ä¼šè¯·æ±‚ `/client/recharge`ï¼Œå¹¶éšè¯·æ±‚å‘é€å½“å‰è®¾å¤‡ IDã€è®¾å¤‡ä¿¡æ¯å’Œå®¢æˆ·ç«¯ç‰ˆæœ¬ã€‚SDK åªä¿¡ä»»åç«¯è¿”å›çš„æœ€ç»ˆä½™é¢ï¼Œä¸åœ¨æœ¬åœ°æ¨æ–­å¡å¯†é¢å€¼æˆ–åˆ°è´¦ç»“æœã€‚è°ƒç”¨å‰å¿…é¡»å·²ç»é€šè¿‡ `HexLM_LoginAccount` å»ºç«‹ sessionï¼›ç©ºå¡å¯†ä¼šè¿”å› `HEXLM_ERROR_INVALID_ARGUMENT`ã€‚
+SDK µ÷ÓÃÒÔ `HexLM_Result` ×÷ÎªÖ÷·µ»ØÖµ¡£ĞèÒª¸üÏ¸Õï¶ÏÊ±µ÷ÓÃ `HexLM_GetLastErrorInfo`£º
 
-## C ABI è®¾è®¡
-
-å…¬å…±å¤´æ–‡ä»¶æ˜¯ `include/hexmlm/hexmlm_sdk.h`ã€‚å®¿ä¸»ç¨‹åºåªæŒæœ‰ `HexLM_ClientHandle`ï¼Œä¸ç›´æ¥ä¾èµ– C++ ç±»ã€‚
-
-DLL ä¸è·¨è¾¹ç•Œåˆ†é…è¿”å›å­—ç¬¦ä¸²ã€‚æ‰€æœ‰æ–‡æœ¬ç»“æœå†™å…¥è°ƒç”¨æ–¹æä¾›çš„ç¼“å†²åŒºï¼Œé¿å…ä¸åŒè¿è¡Œæ—¶ä¹‹é—´é‡Šæ”¾å†…å­˜çš„é—®é¢˜ã€‚
-
-## é”™è¯¯å¤„ç†
-
-SDK è°ƒç”¨ä»ä»¥ `HexLM_Result` ä½œä¸ºä¸»è¿”å›å€¼ã€‚å·²æœ‰è°ƒç”¨æ–¹å¯ä»¥ç»§ç»­ä½¿ç”¨ `HexLM_GetLastError` è·å–æœ€åé”™è¯¯æ–‡æœ¬ã€‚
-
-éœ€è¦æ›´ç»†è¯Šæ–­æ—¶ï¼Œå¯ä»¥è°ƒç”¨ `HexLM_GetLastErrorInfo`ï¼š
-
-```cpp
+```c
 HexLM_ErrorInfo info{};
 if (HexLM_GetLastErrorInfo(client, &info) == HEXLM_OK) {
-    // info.result: SDK ç»“æœç 
+    // info.result: SDK ½á¹ûÂë
     // info.category: argument / state / network / http / api / json / crypto / internal
-    // info.http_status: HTTP çŠ¶æ€ç ï¼Œä»… HTTP çŠ¶æ€é”™è¯¯æ—¶é 0
-    // info.api_code: åç«¯ä¸šåŠ¡ codeï¼Œä»… API é”™è¯¯æ—¶é 0
-    // info.message: å¯è¯»é”™è¯¯æ¶ˆæ¯
+    // info.http_status: HTTP ×´Ì¬Âë
+    // info.api_code: ºó¶ËÒµÎñ code
+    // info.message: ¿É¶Á´íÎóÏûÏ¢
 }
 ```
-
-å¸¸è§åˆ†ç±»ï¼š
-
-- `argument`ï¼šè°ƒç”¨å‚æ•°æ— æ•ˆï¼Œä¾‹å¦‚ç¼ºå°‘ç”¨æˆ·åã€å¯†ç ã€åŠŸèƒ½ç æˆ– lightweight ç‰ˆæœ¬å¯†é’¥ã€‚
-- `state`ï¼šSDK çŠ¶æ€ä¸æ»¡è¶³è°ƒç”¨è¦æ±‚ï¼Œä¾‹å¦‚æœªç™»å½•å°±è®¿é—®ä¼šè¯æ¥å£ï¼Œæˆ–é‡å¤å¯åŠ¨åå°å¿ƒè·³ã€‚
-- `network`ï¼šWinHTTPã€DNSã€è¿æ¥æˆ–è¶…æ—¶ç­‰ç½‘ç»œå±‚é”™è¯¯ã€‚
-- `http`ï¼šåç«¯è¿”å›é 2xx HTTP çŠ¶æ€ã€‚
-- `api`ï¼šåç«¯ JSON `code` é `100`ã€‚
-- `json`ï¼šå“åº” JSON æ ¼å¼æˆ–å¿…è¦å­—æ®µä¸ç¬¦åˆ SDK é¢„æœŸã€‚
-- `crypto`ï¼šlightweightã€static æˆ– dynamic åŠ å¯†/è§£å¯†å¤±è´¥ã€‚
 
 ## X-Sign
 
-å½“ `HexLM_Config.encryption_mode` ä¸æ˜¯ `plain`ã€`stone` æˆ– `stoneage`ï¼Œä¸” `HexLM_Config.sign_key` éç©ºæ—¶ï¼ŒSDK ä¼šè‡ªåŠ¨å†™å…¥ `X-Sign`ã€‚
-
-ç­¾åå†…å®¹ä¸å½“å‰ Go åç«¯ä¿æŒä¸€è‡´ï¼š
+µ±¼ÓÃÜÄ£Ê½²»ÊÇ `plain`/`stone` ÇÒ `sign_key` ·Ç¿ÕÊ±£¬SDK ×Ô¶¯Ğ´Èë `X-Sign`£º
 
 ```text
 Blake3(path + body + X-Timestamp + X-Nonce + SignKey)
 ```
 
-å•å…ƒæµ‹è¯•é‡ŒåŒ…å«æ¥è‡ª Go åç«¯ `github.com/zeebo/blake3` çš„å›ºå®šå‘é‡ï¼Œç”¨æ¥ç¡®è®¤ C++ ä¾§è¾“å‡ºä¸€è‡´ã€‚
+µ¥Ôª²âÊÔ°üº¬À´×Ô Go ºó¶Ë `github.com/zeebo/blake3` µÄ¹Ì¶¨ÏòÁ¿£¬ÓÃÓÚÈ·ÈÏ C++ ²àÊä³öÒ»ÖÂ¡£
 
-## Lightweight æ¨¡å¼
+## GetConfig ÏêÏ¸ËµÃ÷
 
-`lightweight` æ¨¡å¼éœ€è¦åŒæ—¶é…ç½®ï¼š
+`HexLM_GetConfig` ÇëÇó `GET /public/client/config`£¬½âÎöÏìÓ¦ÖĞµÄÒÔÏÂ×Ö¶Î£º
 
-- `HexLM_Config.encryption_mode = "lightweight"`ã€‚
-- `HexLM_Config.client_version`ï¼šå‘é€ä¸º `X-Version-ID`ï¼Œåç«¯ç”¨å®ƒæŸ¥æ‰¾ç‰ˆæœ¬å¯†é’¥ã€‚
-- `HexLM_Config.version_key`ï¼šå½“å‰ç‰ˆæœ¬çš„ base64 ç‰ˆæœ¬å¯†é’¥ï¼Œè§£ç åè‡³å°‘ 16 å­—èŠ‚ã€‚
-- `HexLM_Config.sign_key`ï¼šå¦‚æœåº”ç”¨å¯ç”¨äº†ç­¾åï¼ŒSDK ä¼šç”¨æ˜æ–‡ JSON è¯·æ±‚ä½“è®¡ç®— `X-Sign`ã€‚
+| ÏìÓ¦×Ö¶Î | SDK ÄÚ²¿ÅäÖÃ |
+|---|---|
+| `data.encryption_mode` | ÉèÖÃ `encryption_mode_` |
+| `data.consult_key` | ÉèÖÃ `consult_key_`£¨ÓÃÓÚ static/dynamic Ä£Ê½£© |
+| `data.sign_key` | ÉèÖÃ `sign_key_`£¨ÓÃÓÚÇ©Ãû£© |
+| `data.version_key` | ÉèÖÃ `version_key_`£¨ÓÃÓÚ lightweight Ä£Ê½£© |
 
-è¯·æ±‚æµç¨‹ï¼š
-
-1. SDK æ„é€ æ˜æ–‡ JSON è¯·æ±‚ä½“ã€‚
-2. SDK ä½¿ç”¨æ˜æ–‡è¯·æ±‚ä½“è®¡ç®— `X-Sign`ã€‚
-3. SDK ä½¿ç”¨åç«¯å…¼å®¹çš„ Blake3 derive-key + XOR ç®—æ³•æŠŠè¯·æ±‚ä½“åŠ å¯†ä¸º base64ã€‚
-4. åç«¯è§£å¯†åæ‰§è¡Œä¸šåŠ¡å¹¶è¿”å› base64 åŠ å¯†å“åº”ã€‚
-5. SDK è§£å¯†å“åº”åå†æ‰§è¡Œç°æœ‰ JSON è§£æã€‚
-
-æ§åˆ¶å°ç¤ºä¾‹å¯ç”¨ lightweight æ—¶ï¼š
-
-```powershell
-$env:HEXLM_ENCRYPTION_MODE = "lightweight"
-$env:HEXLM_SIGN_KEY = "your-app-sign-key"
-$env:HEXLM_VERSION_KEY = "base64-version-key"
-```
-
-## Static æ¨¡å¼
-
-`static` æ¨¡å¼éœ€è¦é…ç½®ï¼š
-
-- `HexLM_Config.encryption_mode = "static"`ã€‚
-- `HexLM_Config.consult_key`ï¼šåç«¯åº”ç”¨çš„ X25519 å…¬é’¥ï¼Œbase64 ç¼–ç åé•¿åº¦ä¸º 32 å­—èŠ‚ã€‚
-- `HexLM_Config.sign_key`ï¼šå¦‚æœåº”ç”¨å¯ç”¨äº†ç­¾åï¼ŒSDK ä¼šç”¨æ˜æ–‡ JSON è¯·æ±‚ä½“è®¡ç®— `X-Sign`ã€‚
-
-è¯·æ±‚æµç¨‹ï¼š
-
-1. SDK ä¸ºæ¯æ¬¡è¯·æ±‚ç”Ÿæˆä¸´æ—¶ X25519 ç§é’¥å’Œå…¬é’¥ã€‚
-2. SDK ä½¿ç”¨ä¸´æ—¶ç§é’¥ä¸ `consult_key` åš X25519ï¼Œæ´¾ç”Ÿå…±äº«å¯†é’¥ã€‚
-3. SDK ä½¿ç”¨ `Blake3 DeriveKey("HEXLM-STATIC-AES-128-GCM", shared_secret)` æ´¾ç”Ÿ AES-128-GCM å¯†é’¥ã€‚
-4. SDK ä½¿ç”¨ `app_id + X-Timestamp` ä½œä¸º AADï¼ŒåŠ å¯†æ˜æ–‡ JSON è¯·æ±‚ä½“ã€‚
-5. è¯·æ±‚ä½“æ ¼å¼ä¸º `base64(client_ephemeral_public_key + aes_gcm_nonce + ciphertext + tag)`ã€‚
-6. åç«¯å“åº”ä¼šåŠ å¯†ç»™æœ¬æ¬¡è¯·æ±‚çš„å®¢æˆ·ç«¯ä¸´æ—¶å…¬é’¥ï¼ŒSDK ç”¨åŒä¸€ä¸´æ—¶ç§é’¥è§£å¯†ã€‚
-
-æ§åˆ¶å°ç¤ºä¾‹å¯ç”¨ static æ—¶ï¼š
-
-```powershell
-$env:HEXLM_ENCRYPTION_MODE = "static"
-$env:HEXLM_SIGN_KEY = "your-app-sign-key"
-$env:HEXLM_CONSULT_KEY = "base64-x25519-public-key"
-```
-
-## Dynamic æ¨¡å¼
-
-`dynamic` æ¨¡å¼éœ€è¦é…ç½®ï¼š
-
-- `HexLM_Config.encryption_mode = "dynamic"`ã€‚
-- `HexLM_Config.consult_key`ï¼šæ¥è‡ª `/public/client/config` çš„ `consult_key`ï¼Œå³åç«¯åº”ç”¨ X25519 å…¬é’¥ï¼Œbase64 ç¼–ç åé•¿åº¦ä¸º 32 å­—èŠ‚ã€‚
-- `HexLM_Config.sign_key`ï¼šå¦‚æœåº”ç”¨å¯ç”¨äº†ç­¾åï¼ŒSDK ä¼šç”¨æ˜æ–‡ JSON è¯·æ±‚ä½“è®¡ç®— `X-Sign`ã€‚
-
-è¯·æ±‚çº§ç”Ÿå‘½å‘¨æœŸæ˜¯é»˜è®¤å€¼ï¼š
-
-1. SDK æ¯æ¬¡è¯·æ±‚ç”Ÿæˆä¸´æ—¶ X25519 ç§é’¥å’Œå…¬é’¥ã€‚
-2. SDK ä½¿ç”¨ä¸´æ—¶ç§é’¥ä¸ `consult_key` æ´¾ç”Ÿ dynamic å…±äº«å¯†é’¥ã€‚
-3. SDK ä½¿ç”¨ `Blake3 DeriveKey("HEXLM-DYNAMIC-AES-128-GCM", shared_secret)` æ´¾ç”Ÿ AES-128-GCM å¯†é’¥ã€‚
-4. SDK å‘é€ `X-Key-Lifecycle: request`ã€‚
-5. è¯·æ±‚ä½“æ ¼å¼ä¸º `base64(client_ephemeral_public_key + nonce + ciphertext + tag)`ã€‚
-6. åç«¯å“åº”ä½“æ ¼å¼ä¸º `base64(server_ephemeral_public_key + nonce + ciphertext + tag)`ï¼ŒSDK ç”¨æœ¬æ¬¡è¯·æ±‚ä¸´æ—¶ç§é’¥è§£å¯†ã€‚
-
-session ç”Ÿå‘½å‘¨æœŸéœ€è¦æ˜¾å¼å¯ç”¨ï¼š
-
-```cpp
-HexLM_Config config{};
-config.encryption_mode = "dynamic";
-config.consult_key = "base64-x25519-public-key";
-HexLM_ClientHandle client = HexLM_CreateClient(&config);
-HexLM_SetKeyLifecycle(client, "session");
-```
-
-æ§åˆ¶å°ç¤ºä¾‹å¯ç”¨ dynamic request ç”Ÿå‘½å‘¨æœŸæ—¶ï¼š
-
-```powershell
-$env:HEXLM_ENCRYPTION_MODE = "dynamic"
-$env:HEXLM_SIGN_KEY = "your-app-sign-key"
-$env:HEXLM_CONSULT_KEY = "base64-x25519-public-key"
-$env:HEXLM_KEY_LIFECYCLE = "request"
-```
-
-å¦‚éœ€æµ‹è¯• session å“åº”çŸ­æ ¼å¼ï¼Œå°† `HEXLM_KEY_LIFECYCLE` è®¾ä¸º `"session"`ã€‚
-
-å¯ç”¨åï¼ŒSDK ä¼šå‘é€ `X-Key-Lifecycle: session`ã€‚å½“å‰å®ç°ä»ä¸ºæ¯ä¸ªè¯·æ±‚å‘é€å®Œæ•´ dynamic è¯·æ±‚ä½“ï¼Œåç«¯ä½¿ç”¨æœ¬æ¬¡è¯·æ±‚åå•†å‡ºçš„ shared secret è¿”å› `base64(nonce + ciphertext + tag)` çŸ­æ ¼å¼å“åº”ï¼›SDK ä¸è·¨è¯·æ±‚ä¿ç•™ dynamic å¯†é’¥çŠ¶æ€ã€‚request ç”Ÿå‘½å‘¨æœŸå®‰å…¨è¾¹ç•Œæ›´å¼ºï¼Œæ˜¯é»˜è®¤æ¨èï¼›session å“åº”çŸ­æ ¼å¼é€‚åˆé™ä½å“åº”ä½“å¼€é”€ã€‚
-
-## åç»­è®¡åˆ’
-
-å»ºè®®ä¸‹ä¸€æ­¥æŒ‰é¡ºåºè¡¥é½ï¼š
-
-1. å¯é€‰ç¦»çº¿ç¥¨æ®ã€‚
-2. å“åº”éªŒç­¾å’Œæ›´å®Œæ•´çš„åè®®é™çº§ä¿æŠ¤ã€‚
+Èç¹ûËŞÖ÷ÔÚ `HexLM_Config` ÖĞÔ¤ÏÈÉèÖÃÁËÕâĞ©×Ö¶Î£¬`GetConfig` ²»»á¸²¸ÇËüÃÇ¡£

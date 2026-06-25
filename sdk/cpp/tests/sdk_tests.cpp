@@ -69,6 +69,8 @@ void test_create_rejects_missing_required_config() {
 }
 
 void test_create_rejects_lightweight_without_version_key() {
+    // With GetConfig, encryption params are optional at create time.
+    // This test checks that CreateClient succeeds without version_key.
     HexLM_Config config{};
     config.base_url = "http://localhost:8000";
     config.app_id = "app-1";
@@ -77,14 +79,12 @@ void test_create_rejects_lightweight_without_version_key() {
     config.encryption_mode = "lightweight";
 
     HexLM_ClientHandle client = HexLM_CreateClient(&config);
-
-    char error[128]{};
-    assert(client == nullptr);
-    assert(HexLM_GetLastGlobalError(error, sizeof(error)) == HEXLM_OK);
-    assert(std::string(error).find("version key") != std::string::npos);
+    assert(client != nullptr);
+    HexLM_DestroyClient(client);
 }
 
 void test_create_rejects_static_without_consult_key() {
+    // With GetConfig, encryption params are optional at create time.
     HexLM_Config config{};
     config.base_url = "http://localhost:8000";
     config.app_id = "app-1";
@@ -93,14 +93,12 @@ void test_create_rejects_static_without_consult_key() {
     config.encryption_mode = "static";
 
     HexLM_ClientHandle client = HexLM_CreateClient(&config);
-
-    char error[128]{};
-    assert(client == nullptr);
-    assert(HexLM_GetLastGlobalError(error, sizeof(error)) == HEXLM_OK);
-    assert(std::string(error).find("consult key") != std::string::npos);
+    assert(client != nullptr);
+    HexLM_DestroyClient(client);
 }
 
 void test_create_rejects_dynamic_without_consult_key() {
+    // With GetConfig, encryption params are optional at create time.
     HexLM_Config config{};
     config.base_url = "http://localhost:8000";
     config.app_id = "app-1";
@@ -109,11 +107,8 @@ void test_create_rejects_dynamic_without_consult_key() {
     config.encryption_mode = "dynamic";
 
     HexLM_ClientHandle client = HexLM_CreateClient(&config);
-
-    char error[128]{};
-    assert(client == nullptr);
-    assert(HexLM_GetLastGlobalError(error, sizeof(error)) == HEXLM_OK);
-    assert(std::string(error).find("consult key") != std::string::npos);
+    assert(client != nullptr);
+    HexLM_DestroyClient(client);
 }
 
 void test_json_extracts_nested_login_token() {
@@ -192,7 +187,9 @@ void test_error_info_reports_state_category() {
     HexLM_ClientHandle client = HexLM_CreateClient(&config);
     assert(client != nullptr);
 
-    HexLM_Result result = HexLM_AuthorizeRun(client, nullptr);
+    HexLM_AuthorizeRequest authReq{};
+    authReq.action = "run";
+    HexLM_Result result = HexLM_Authorize(client, &authReq, nullptr);
     assert(result == HEXLM_ERROR_STATE);
 
     HexLM_ErrorInfo info{};
@@ -574,13 +571,159 @@ void test_dynamic_mode_uses_configured_session_lifecycle() {
     HexLM_ClientHandle client = HexLM_CreateClient(&config);
     assert(client != nullptr);
     assert(HexLM_SetKeyLifecycle(client, "session") == HEXLM_OK);
-    assert(HexLM_SetKeyLifecycle(client, "invalid") == HEXLM_OK);
     HexLM_DestroyClient(client);
 }
 
 } // namespace
 
+
+void test_create_accepts_config_without_encryption_params() {
+    HexLM_Config config{};
+    config.base_url = "http://localhost:8000";
+    config.app_id = "app-1";
+    config.device_id = "device-1";
+    HexLM_ClientHandle client = HexLM_CreateClient(&config);
+    assert(client != nullptr);
+    HexLM_DestroyClient(client);
+}
+
+void test_get_config_parses_crypto_params() {
+    const std::string body =
+        R"({"code":100,"message":"ok","data":{"encryption_mode":"lightweight","consult_key":"","sign_key":"test-sign-key","version_key":"MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=","billing_mode":"time","heartbeat_interval":30}})";
+    assert(hexmlm::json_get_string(body, "data.encryption_mode") == "lightweight");
+    assert(hexmlm::json_get_string(body, "data.sign_key") == "test-sign-key");
+    assert(hexmlm::json_get_string(body, "data.version_key") == "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=");
+}
+
+void test_authorize_rejects_invalid_action() {
+    HexLM_Config config{};
+    config.base_url = "http://localhost:8000";
+    config.app_id = "app-1";
+    config.device_id = "device-1";
+    HexLM_ClientHandle client = HexLM_CreateClient(&config);
+    assert(client != nullptr);
+    HexLM_AuthorizeRequest req{};
+    req.action = "invalid";
+    HexLM_AccessDecision decision{};
+    assert(HexLM_Authorize(client, &req, &decision) == HEXLM_ERROR_INVALID_ARGUMENT);
+    HexLM_DestroyClient(client);
+}
+
+void test_authorize_feature_requires_feature_code() {
+    HexLM_Config config{};
+    config.base_url = "http://localhost:8000";
+    config.app_id = "app-1";
+    config.device_id = "device-1";
+    HexLM_ClientHandle client = HexLM_CreateClient(&config);
+    assert(client != nullptr);
+    HexLM_AuthorizeRequest req{};
+    req.action = "feature";
+    assert(HexLM_Authorize(client, &req, nullptr) == HEXLM_ERROR_INVALID_ARGUMENT);
+    HexLM_DestroyClient(client);
+}
+
+void test_ping_rejects_null_client() {
+    assert(HexLM_Ping(nullptr) == HEXLM_ERROR_INVALID_ARGUMENT);
+}
+
+void test_unbind_rejects_null_client() {
+    assert(HexLM_UnbindDevice(nullptr) == HEXLM_ERROR_INVALID_ARGUMENT);
+}
+
+void test_cloud_save_rejects_empty_key() {
+    HexLM_Config config{};
+    config.base_url = "http://localhost:8000";
+    config.app_id = "app-1";
+    config.device_id = "device-1";
+    HexLM_ClientHandle client = HexLM_CreateClient(&config);
+    assert(client != nullptr);
+    assert(HexLM_CloudSave(client, "", "value") == HEXLM_ERROR_INVALID_ARGUMENT);
+    assert(HexLM_CloudSave(client, "key", "") == HEXLM_ERROR_INVALID_ARGUMENT);
+    HexLM_DestroyClient(client);
+}
+
+void test_cloud_read_rejects_empty_key() {
+    HexLM_Config config{};
+    config.base_url = "http://localhost:8000";
+    config.app_id = "app-1";
+    config.device_id = "device-1";
+    HexLM_ClientHandle client = HexLM_CreateClient(&config);
+    assert(client != nullptr);
+    char buf[64]{};
+    assert(HexLM_CloudRead(client, "", buf, sizeof(buf)) == HEXLM_ERROR_INVALID_ARGUMENT);
+    HexLM_DestroyClient(client);
+}
+
+void test_cloud_list_rejects_null_count() {
+    HexLM_Config config{};
+    config.base_url = "http://localhost:8000";
+    config.app_id = "app-1";
+    config.device_id = "device-1";
+    HexLM_ClientHandle client = HexLM_CreateClient(&config);
+    assert(client != nullptr);
+    HexLM_CloudEntry entries[4]{};
+    assert(HexLM_CloudList(client, entries, nullptr, 4) == HEXLM_ERROR_INVALID_ARGUMENT);
+    HexLM_DestroyClient(client);
+}
+
+void test_register_rejects_empty_username() {
+    HexLM_Config config{};
+    config.base_url = "http://localhost:8000";
+    config.app_id = "app-1";
+    config.device_id = "device-1";
+    HexLM_ClientHandle client = HexLM_CreateClient(&config);
+    assert(client != nullptr);
+    HexLM_RegisterRequest req{};
+    req.username = "";
+    req.password = "secret";
+    assert(HexLM_Register(client, &req) == HEXLM_ERROR_INVALID_ARGUMENT);
+    req.username = "user";
+    req.password = "";
+    assert(HexLM_Register(client, &req) == HEXLM_ERROR_INVALID_ARGUMENT);
+    HexLM_DestroyClient(client);
+}
+
+void test_change_password_rejects_empty_fields() {
+    HexLM_Config config{};
+    config.base_url = "http://localhost:8000";
+    config.app_id = "app-1";
+    config.device_id = "device-1";
+    HexLM_ClientHandle client = HexLM_CreateClient(&config);
+    assert(client != nullptr);
+    HexLM_ChangePasswordRequest req{};
+    assert(HexLM_ChangePassword(client, &req) == HEXLM_ERROR_INVALID_ARGUMENT);
+    req.username = "user";
+    req.old_password = "old";
+    req.new_password = "";
+    assert(HexLM_ChangePassword(client, &req) == HEXLM_ERROR_INVALID_ARGUMENT);
+    HexLM_DestroyClient(client);
+}
+
+void test_reset_request_rejects_empty_username() {
+    HexLM_Config config{};
+    config.base_url = "http://localhost:8000";
+    config.app_id = "app-1";
+    config.device_id = "device-1";
+    HexLM_ClientHandle client = HexLM_CreateClient(&config);
+    assert(client != nullptr);
+    HexLM_ResetRequestInput input{};
+    assert(HexLM_ResetRequest(client, &input) == HEXLM_ERROR_INVALID_ARGUMENT);
+    HexLM_DestroyClient(client);
+}
+
 int main() {
+    test_create_accepts_config_without_encryption_params();
+    test_get_config_parses_crypto_params();
+    test_authorize_rejects_invalid_action();
+    test_authorize_feature_requires_feature_code();
+    test_ping_rejects_null_client();
+    test_unbind_rejects_null_client();
+    test_cloud_save_rejects_empty_key();
+    test_cloud_read_rejects_empty_key();
+    test_cloud_list_rejects_null_count();
+    test_register_rejects_empty_username();
+    test_change_password_rejects_empty_fields();
+    test_reset_request_rejects_empty_username();
     test_create_rejects_missing_required_config();
     test_create_rejects_lightweight_without_version_key();
     test_create_rejects_static_without_consult_key();

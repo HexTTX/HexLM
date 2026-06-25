@@ -31,13 +31,6 @@ bool validate_smoke_environment() {
     ok = require_env("HEXLM_DEVICE_ID") && ok;
     ok = require_env("HEXLM_USERNAME") && ok;
     ok = require_env("HEXLM_PASSWORD") && ok;
-
-    const std::string mode = env_or_empty("HEXLM_ENCRYPTION_MODE");
-    if (mode == "lightweight") {
-        ok = require_env("HEXLM_VERSION_KEY") && ok;
-    } else if (mode == "static" || mode == "dynamic") {
-        ok = require_env("HEXLM_CONSULT_KEY") && ok;
-    }
     return ok;
 }
 
@@ -102,8 +95,10 @@ int main() {
               << ", balance_time=" << balance.balance_time
               << ", balance_points=" << balance.balance_points << "\n";
 
+    HexLM_AuthorizeRequest authReq{};
+    authReq.action = "run";
     HexLM_AccessDecision decision{};
-    result = HexLM_AuthorizeRun(client, &decision);
+    result = HexLM_Authorize(client, &authReq, &decision);
     if (result != HEXLM_OK) {
         print_last_error(client);
         HexLM_DestroyClient(client);
