@@ -844,6 +844,13 @@ HexLM_Result Client::cloud_del(const char* key) {
     return get_request(path + "?method=delete", true, nullptr);
 }
 
+bool Client::verify_config_signature(const std::string& enc_mode, const std::string& consult_key, const std::string& sign_key, const std::string& billing_mode, const std::string& signature) {
+    if (signature.empty() || version_key_.empty()) return true;
+    std::string msg = enc_mode + "|" + consult_key + "|" + sign_key + "|" + billing_mode;
+    std::string exp = hmac_sha256_hex(version_key_, msg);
+    return !exp.empty() && exp == signature;
+}
+
 HexLM_Result Client::set_key_lifecycle(const char* key_lifecycle) {
     std::lock_guard<std::mutex> lock(key_lifecycle_mutex_);
     key_lifecycle_ = (std::string(key_lifecycle ? key_lifecycle : "") == "session") ? "session" : "request";

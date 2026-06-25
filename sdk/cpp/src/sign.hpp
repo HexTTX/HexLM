@@ -15,5 +15,7 @@ std::string calculate_request_sign(const std::string& path,
                                    const std::string& nonce,
                                    const std::string& sign_key);
 bool mode_requires_sign(const std::string& encryption_mode);
+std::string hmac_sha256_hex(const std::string& key, const std::string& message);
+std::string hmac_sha256_hex(const std::string& key, const std::string& message);
 
 } // namespace hexmlm

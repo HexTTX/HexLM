@@ -723,6 +723,19 @@ void test_cloud_del_rejects_empty_key() {
     HexLM_DestroyClient(client);
 }
 
+
+void test_hmac_sha256_matches_go_backend() {
+    const std::string key = "test-key-001";
+    const std::string msg = "lightweight|||time";
+    const std::string result = hexmlm::hmac_sha256_hex(key, msg);
+    assert(result == "a1cf10f473859c45db6faf714e99c3caffd5bd092dce112adf439e07f1ea4c5a");
+}
+
+void test_hmac_sha256_empty_key_returns_hash() {
+    // BCrypt HMAC-SHA256 with empty key still produces a hash
+    assert(hexmlm::hmac_sha256_hex("", "test") != "");
+}
+
 int main() {
     test_create_accepts_config_without_encryption_params();
     test_get_config_parses_crypto_params();
@@ -734,6 +747,8 @@ int main() {
     test_cloud_read_rejects_empty_key();
     test_cloud_list_rejects_null_count();
     test_cloud_del_rejects_empty_key();
+    test_hmac_sha256_matches_go_backend();
+    test_hmac_sha256_empty_key_returns_hash();
     test_register_rejects_empty_username();
     test_change_password_rejects_empty_fields();
     test_reset_request_rejects_empty_username();

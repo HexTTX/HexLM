@@ -231,6 +231,48 @@ std::string calculate_request_sign(const std::string& path,
     return blake3_hex(path + body + timestamp + nonce + sign_key);
 }
 
+#if defined(_WIN32)
+#include <windows.h>
+#include <bcrypt.h>
+#endif
+
+std::string hmac_sha256_hex(const std::string& key, const std::string& message) {
+#if !defined(_WIN32)
+    return "";
+#else
+    // Use BCryptHash (Win8+) directly for SHA256, then do HMAC padding manually
+    BCRYPT_ALG_HANDLE alg = nullptr;
+    if (BCryptOpenAlgorithmProvider(&alg, BCRYPT_SHA256_ALGORITHM, nullptr, 0) < 0) return "";
+    DWORD len = 0;
+    BCryptGetProperty(alg, BCRYPT_HASH_LENGTH, (PUCHAR)&len, sizeof(len), &len, 0);
+
+    auto sha = [&](const std::vector<uint8_t>& d, std::vector<uint8_t>& out) -> bool {
+        return BCryptHash(alg, nullptr, 0, (PUCHAR)d.data(), (ULONG)d.size(), out.data(), (ULONG)out.size()) >= 0;
+    };
+    // Key preparation
+    std::vector<uint8_t> k(64, 0);
+    if (key.size() > 64) {
+        std::vector<uint8_t> hk(len);
+        if (!sha(std::vector<uint8_t>(key.begin(), key.end()), hk)) { BCryptCloseAlgorithmProvider(alg, 0); return ""; }
+        memcpy(k.data(), hk.data(), hk.size());
+    } else {
+        memcpy(k.data(), key.data(), key.size());
+    }
+    std::vector<uint8_t> ipad(64), opad(64), ihash(len), ohash(len);
+    for (int i = 0; i < 64; i++) { ipad[i] = k[i] ^ 0x36; opad[i] = k[i] ^ 0x5c; }
+    std::vector<uint8_t> inner_input = ipad;
+    inner_input.insert(inner_input.end(), message.begin(), message.end());
+    if (!sha(inner_input, ihash)) { BCryptCloseAlgorithmProvider(alg, 0); return ""; }
+    std::vector<uint8_t> outer_input = opad;
+    outer_input.insert(outer_input.end(), ihash.begin(), ihash.end());
+    if (!sha(outer_input, ohash)) { BCryptCloseAlgorithmProvider(alg, 0); return ""; }
+    BCryptCloseAlgorithmProvider(alg, 0);
+    std::ostringstream hx;
+    hx << std::hex << std::setfill('0');
+    for (uint8_t b : ohash) hx << std::setw(2) << (int)b;
+    return hx.str();
+#endif
+}
 bool mode_requires_sign(const std::string& encryption_mode) {
     return !(encryption_mode.empty() || encryption_mode == "plain" || encryption_mode == "stone" || encryption_mode == "stoneage");
 }
