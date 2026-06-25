@@ -62,3 +62,9 @@ add_executable(hexmlm_console_client
 
 target_link_libraries(hexmlm_console_client PRIVATE hexmlm_sdk)
 target_include_directories(hexmlm_console_client PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
+
+add_test(NAME hexmlm_console_smoke COMMAND hexmlm_console_client)
+set_tests_properties(hexmlm_console_smoke PROPERTIES
+    ENVIRONMENT "HEXLM_SMOKE_MODE=1"
+    SKIP_RETURN_CODE 77
+)

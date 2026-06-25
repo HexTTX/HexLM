@@ -7,10 +7,13 @@
 #include "static_crypto.hpp"
 
 #include <cassert>
+#include <atomic>
+#include <chrono>
 #include <cstdlib>
 #include <cstring>
 #include <iostream>
 #include <string>
+#include <thread>
 
 #undef assert
 #define assert(condition)                                                                                              \
@@ -29,6 +32,11 @@ struct HeartbeatCallbackCapture {
     HexLM_ErrorInfo error{};
 };
 
+struct StopHeartbeatFromCallbackCapture {
+    HexLM_ClientHandle client = nullptr;
+    std::atomic<int> calls{0};
+};
+
 void capture_heartbeat_callback(HexLM_Result result, const HexLM_Balance* balance, const HexLM_ErrorInfo* error, void* user_data) {
     auto* capture = static_cast<HeartbeatCallbackCapture*>(user_data);
     capture->calls += 1;
@@ -39,6 +47,12 @@ void capture_heartbeat_callback(HexLM_Result result, const HexLM_Balance* balanc
     if (error != nullptr) {
         capture->error = *error;
     }
+}
+
+void stop_heartbeat_from_callback(HexLM_Result, const HexLM_Balance*, const HexLM_ErrorInfo*, void* user_data) {
+    auto* capture = static_cast<StopHeartbeatFromCallbackCapture*>(user_data);
+    capture->calls.fetch_add(1);
+    HexLM_StopHeartbeat(capture->client);
 }
 
 void test_create_rejects_missing_required_config() {
@@ -298,6 +312,31 @@ void test_heartbeat_callback_can_be_set_and_cleared() {
     HexLM_DestroyClient(client);
 }
 
+void test_heartbeat_callback_can_stop_background_worker() {
+    HexLM_Config config{};
+    config.base_url = "http://localhost:8000";
+    config.app_id = "app-1";
+    config.device_id = "device-1";
+
+    HexLM_ClientHandle client = HexLM_CreateClient(&config);
+    assert(client != nullptr);
+
+    StopHeartbeatFromCallbackCapture capture{};
+    capture.client = client;
+    assert(HexLM_SetHeartbeatCallback(client, stop_heartbeat_from_callback, &capture) == HEXLM_OK);
+    assert(HexLM_StartHeartbeat(client, 1) == HEXLM_OK);
+
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+    while (HexLM_IsHeartbeatRunning(client) && std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+
+    assert(capture.calls.load() == 1);
+    assert(HexLM_IsHeartbeatRunning(client) == 0);
+
+    HexLM_DestroyClient(client);
+}
+
 void test_heartbeat_backoff_is_bounded_and_resets() {
     assert(hexmlm::heartbeat_backoff_seconds(30, 0) == 30);
     assert(hexmlm::heartbeat_backoff_seconds(30, 1) == 30);
@@ -433,6 +472,7 @@ int main() {
     test_parse_error_info_preserves_api_code();
     test_heartbeat_worker_lifecycle();
     test_heartbeat_callback_can_be_set_and_cleared();
+    test_heartbeat_callback_can_stop_background_worker();
     test_heartbeat_backoff_is_bounded_and_resets();
     test_lightweight_decrypt_matches_go_backend_vector();
     test_lightweight_encrypt_uses_supplied_nonce_and_round_trips();

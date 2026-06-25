@@ -10,6 +10,11 @@ const char* env_or_empty(const char* name) {
     return value == nullptr ? "" : value;
 }
 
+bool env_is_true(const char* name) {
+    const char* value = std::getenv(name);
+    return value != nullptr && std::string(value) == "1";
+}
+
 void print_last_error(HexLM_ClientHandle client) {
     char error[512]{};
     if (client != nullptr) {
@@ -23,6 +28,14 @@ void print_last_error(HexLM_ClientHandle client) {
 } // namespace
 
 int main() {
+    const bool smoke_mode = env_is_true("HEXLM_SMOKE_MODE");
+    const bool smoke_run = env_is_true("HEXLM_SMOKE_RUN");
+
+    if (smoke_mode && !smoke_run) {
+        std::cout << "smoke disabled\n";
+        return 77;
+    }
+
     HexLM_Config config{};
     config.base_url = env_or_empty("HEXLM_BASE_URL");
     config.app_id = env_or_empty("HEXLM_APP_ID");
@@ -53,7 +66,8 @@ int main() {
         return 1;
     }
 
-    std::cout << "login ok, balance_time=" << balance.balance_time
+    std::cout << (smoke_mode ? "smoke login ok" : "login ok")
+              << ", balance_time=" << balance.balance_time
               << ", balance_points=" << balance.balance_points << "\n";
 
     HexLM_AccessDecision decision{};
@@ -64,10 +78,21 @@ int main() {
         return 1;
     }
 
-    std::cout << "authorize run: allowed=" << decision.allowed
+    std::cout << (smoke_mode ? "smoke authorize run" : "authorize run")
+              << ": allowed=" << decision.allowed
               << ", reason=" << decision.reason << "\n";
 
-    HexLM_Logout(client);
+    result = HexLM_Logout(client);
+    if (result != HEXLM_OK) {
+        print_last_error(client);
+        HexLM_DestroyClient(client);
+        return 1;
+    }
+
+    if (smoke_mode) {
+        std::cout << "smoke logout ok\n";
+    }
+
     HexLM_DestroyClient(client);
     return 0;
 }

@@ -79,6 +79,17 @@ $env:HEXLM_VERSION_KEY = ""
 3. 调用 `HexLM_AuthorizeRun`。
 4. 登出并销毁 client。
 
+如果要做真实后端 smoke，可额外设置：
+
+```powershell
+$env:HEXLM_SMOKE_MODE = "1"
+.\sdk\cpp\build\Debug\hexmlm_console_client.exe
+```
+
+如果还要让 CTest 真正执行它，再补上 `HEXLM_SMOKE_RUN=1`。否则它会返回 `77` 并被 CTest 视为跳过。
+
+这会让示例输出 `smoke ...` 标记，便于把它放进手动联调或外层脚本里；默认情况下它仍然只是普通示例，不会变成持续性集成依赖。
+
 ## 心跳
 
 SDK 同时提供手动心跳和后台心跳两种用法：
@@ -108,6 +119,8 @@ HexLM_DestroyClient(client);
 ```
 
 `HexLM_Logout` 和 `HexLM_DestroyClient` 会自动停止后台心跳；显式调用 `HexLM_StopHeartbeat` 仍然推荐，因为宿主可以更清楚地控制线程停止时机。后台心跳不会在未登录状态下建立会话，调用前应先完成 `HexLM_LoginAccount`。
+
+心跳回调是由后台线程直接调用的。回调里不要同步调用 `HexLM_DestroyClient`，也不要在同一个回调栈里阻塞等待 `HexLM_StopHeartbeat` 返回；如果宿主需要停表，应该先让回调退出，再在外层线程调用停止/销毁接口。
 
 如果宿主检测到账户切换、会话失效、用户主动回到登录页，且不希望请求后端 logout，可以调用 `HexLM_ClearSession` 清掉本地 session。该操作会先停止后台心跳，避免清除 token 后后台线程继续发起会话请求。
 

@@ -10,6 +10,7 @@
 #include <cstring>
 #include <sstream>
 #include <string>
+#include <thread>
 
 namespace hexmlm {
 
@@ -382,6 +383,9 @@ HexLM_Result Client::start_heartbeat(int interval_seconds) {
     }
 
     std::lock_guard<std::mutex> lock(heartbeat_mutex_);
+    if (!heartbeat_running_ && heartbeat_thread_.joinable()) {
+        heartbeat_thread_.join();
+    }
     if (heartbeat_running_) {
         set_last_error_info(HEXLM_ERROR_STATE, "state", "heartbeat worker is already running");
         return HEXLM_ERROR_STATE;
@@ -407,18 +411,23 @@ HexLM_Result Client::start_heartbeat(int interval_seconds) {
 }
 
 void Client::stop_heartbeat() {
+    bool called_from_heartbeat_thread = false;
     {
         std::lock_guard<std::mutex> lock(heartbeat_mutex_);
         if (!heartbeat_running_ && !heartbeat_thread_.joinable()) {
             return;
         }
         heartbeat_stop_requested_ = true;
+        called_from_heartbeat_thread = heartbeat_thread_.joinable() &&
+                                       heartbeat_thread_.get_id() == std::this_thread::get_id();
     }
     heartbeat_cv_.notify_all();
-    if (heartbeat_thread_.joinable()) {
+    if (heartbeat_thread_.joinable() && !called_from_heartbeat_thread) {
         heartbeat_thread_.join();
     }
-    heartbeat_running_ = false;
+    if (!called_from_heartbeat_thread) {
+        heartbeat_running_ = false;
+    }
 }
 
 bool Client::is_heartbeat_running() const {
