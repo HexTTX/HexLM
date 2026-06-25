@@ -1,5 +1,6 @@
 #include "client.hpp"
 
+#include "dynamic_crypto.hpp"
 #include "json_utils.hpp"
 #include "lightweight_crypto.hpp"
 #include "nonce.hpp"
@@ -86,6 +87,11 @@ bool config_has_required_fields(const HexLM_Config* config, std::string* error) 
             return false;
         }
     }
+    if (is_dynamic_mode(cstr(config->encryption_mode))) {
+        if (!validate_dynamic_consult_key(cstr(config->consult_key), error)) {
+            return false;
+        }
+    }
     return true;
 }
 
@@ -108,6 +114,7 @@ Client::Client(const HexLM_Config& config)
       sign_key_(cstr(config.sign_key)),
       version_key_(cstr(config.version_key)),
       consult_key_(cstr(config.consult_key)),
+      key_lifecycle_("request"),
       timeout_ms_(config.timeout_ms > 0 ? config.timeout_ms : 10000) {}
 
 Client::~Client() {
@@ -163,10 +170,25 @@ std::map<std::string, std::string> Client::base_headers(const std::string& path,
     if (mode_requires_sign(encryption_mode_) && !sign_key_.empty()) {
         headers["X-Sign"] = calculate_request_sign(path, body, timestamp, nonce, sign_key_);
     }
+    if (is_dynamic_mode(encryption_mode_)) {
+        headers["X-Key-Lifecycle"] = is_dynamic_session_mode() ? "session" : "request";
+    }
     if (requires_session && !session_token.empty()) {
         headers["X-Session-Token"] = session_token;
     }
     return headers;
+}
+
+bool Client::is_dynamic_session_mode() const {
+    std::lock_guard<std::mutex> lock(key_lifecycle_mutex_);
+    return is_dynamic_mode(encryption_mode_) && key_lifecycle_ == "session";
+}
+
+HexLM_Result Client::set_key_lifecycle(const char* key_lifecycle) {
+    const std::string lifecycle = cstr(key_lifecycle);
+    std::lock_guard<std::mutex> lock(key_lifecycle_mutex_);
+    key_lifecycle_ = lifecycle == "session" ? "session" : "request";
+    return HEXLM_OK;
 }
 
 HexLM_Result Client::post_json(const std::string& path, const std::string& body, bool requires_session, std::string* response_body) {
@@ -182,6 +204,7 @@ HexLM_Result Client::post_json(const std::string& path, const std::string& body,
     const std::string timestamp = std::to_string(unix_seconds());
     const std::string nonce = generate_nonce();
     std::vector<uint8_t> static_private_key;
+    std::vector<uint8_t> dynamic_private_key;
     if (is_lightweight_mode(encryption_mode_)) {
         std::string crypto_error;
         if (!lightweight_encrypt_base64(body, version_key_, &request_body, &crypto_error)) {
@@ -191,6 +214,12 @@ HexLM_Result Client::post_json(const std::string& path, const std::string& body,
     } else if (is_static_mode(encryption_mode_)) {
         std::string crypto_error;
         if (!static_encrypt_base64(body, consult_key_, app_id_, timestamp, &request_body, &static_private_key, &crypto_error)) {
+            set_last_error_info(HEXLM_ERROR_INVALID_ARGUMENT, "crypto", crypto_error);
+            return HEXLM_ERROR_INVALID_ARGUMENT;
+        }
+    } else if (is_dynamic_mode(encryption_mode_)) {
+        std::string crypto_error;
+        if (!dynamic_encrypt_base64(body, consult_key_, app_id_, timestamp, &request_body, &dynamic_private_key, &crypto_error)) {
             set_last_error_info(HEXLM_ERROR_INVALID_ARGUMENT, "crypto", crypto_error);
             return HEXLM_ERROR_INVALID_ARGUMENT;
         }
@@ -218,6 +247,38 @@ HexLM_Result Client::post_json(const std::string& path, const std::string& body,
             if (!static_decrypt_base64_with_private_key(response.body, static_private_key, app_id_, timestamp, response_body, &crypto_error)) {
                 set_last_error_info(HEXLM_ERROR_JSON, "crypto", crypto_error);
                 return HEXLM_ERROR_JSON;
+            }
+        } else if (is_dynamic_mode(encryption_mode_)) {
+            std::string crypto_error;
+            auto lifecycle_it = response.headers.find("x-key-lifecycle");
+            if (lifecycle_it == response.headers.end()) {
+                lifecycle_it = response.headers.find("X-Key-Lifecycle");
+            }
+            const std::string response_lifecycle = lifecycle_it == response.headers.end() ? "request" : lifecycle_it->second;
+            if (response_lifecycle == "session") {
+                if (!dynamic_private_key.empty()) {
+                    std::vector<uint8_t> shared_secret;
+                    if (!dynamic_shared_secret_from_private_key_and_peer_key(dynamic_private_key, consult_key_, &shared_secret, &crypto_error)) {
+                        set_last_error_info(HEXLM_ERROR_JSON, "crypto", crypto_error);
+                        return HEXLM_ERROR_JSON;
+                    }
+                    if (!dynamic_decrypt_reuse_base64_with_shared_secret(response.body, shared_secret, app_id_, timestamp, response_body, &crypto_error)) {
+                        set_last_error_info(HEXLM_ERROR_JSON, "crypto", crypto_error);
+                        return HEXLM_ERROR_JSON;
+                    }
+                } else {
+                    set_last_error_info(HEXLM_ERROR_JSON, "crypto", "dynamic session response is missing request key");
+                    return HEXLM_ERROR_JSON;
+                }
+            } else {
+                if (dynamic_private_key.empty()) {
+                    set_last_error_info(HEXLM_ERROR_JSON, "crypto", "dynamic request private key is missing");
+                    return HEXLM_ERROR_JSON;
+                }
+                if (!dynamic_decrypt_base64_with_private_key(response.body, dynamic_private_key, app_id_, timestamp, response_body, &crypto_error)) {
+                    set_last_error_info(HEXLM_ERROR_JSON, "crypto", crypto_error);
+                    return HEXLM_ERROR_JSON;
+                }
             }
         } else {
             *response_body = response.body;

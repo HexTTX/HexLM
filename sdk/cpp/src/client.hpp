@@ -8,12 +8,14 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <vector>
 
 namespace hexmlm {
 
 struct HttpResponse {
     int status_code = 0;
     std::string body;
+    std::map<std::string, std::string> headers;
 };
 
 class Client {
@@ -34,6 +36,7 @@ public:
     bool is_logged_in() const;
     HexLM_Result clear_session();
     HexLM_Result logout();
+    HexLM_Result set_key_lifecycle(const char* key_lifecycle);
 
     std::string last_error() const;
     HexLM_ErrorInfo last_error_info() const;
@@ -50,6 +53,8 @@ private:
     std::string sign_key_;
     std::string version_key_;
     std::string consult_key_;
+    std::string key_lifecycle_;
+    mutable std::mutex key_lifecycle_mutex_;
     mutable std::mutex session_mutex_;
     std::string session_token_;
     int timeout_ms_ = 10000;
@@ -66,6 +71,7 @@ private:
     bool heartbeat_stop_requested_ = false;
 
     HexLM_Result post_json(const std::string& path, const std::string& body, bool requires_session, std::string* response_body);
+    bool is_dynamic_session_mode() const;
     std::map<std::string, std::string> base_headers(const std::string& path,
                                                     const std::string& body,
                                                     bool requires_session,

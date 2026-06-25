@@ -12,6 +12,7 @@ add_library(hexmlm_sdk SHARED
     src/http_winhttp.cpp
     src/json_utils.cpp
     src/lightweight_crypto.cpp
+    src/dynamic_crypto.cpp
     src/nonce.cpp
     src/sign.cpp
     src/static_support.cpp
@@ -36,6 +37,7 @@ add_executable(hexmlm_sdk_tests
     src/http_winhttp.cpp
     src/json_utils.cpp
     src/lightweight_crypto.cpp
+    src/dynamic_crypto.cpp
     src/nonce.cpp
     src/sign.cpp
     src/static_support.cpp

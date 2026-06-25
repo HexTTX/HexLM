@@ -39,6 +39,9 @@ HexLM_ClientHandle HexLM_CreateClient(const HexLM_Config* config) {
 }
 
 void HexLM_DestroyClient(HexLM_ClientHandle client) {
+    if (client != nullptr) {
+        client->impl.clear_session();
+    }
     delete client;
 }
 
@@ -62,6 +65,13 @@ HexLM_Result HexLM_GetLastErrorInfo(HexLM_ClientHandle client, HexLM_ErrorInfo* 
     }
     *info = client->impl.last_error_info();
     return HEXLM_OK;
+}
+
+HexLM_Result HexLM_SetKeyLifecycle(HexLM_ClientHandle client, const char* key_lifecycle) {
+    if (client == nullptr) {
+        return HEXLM_ERROR_INVALID_ARGUMENT;
+    }
+    return client->impl.set_key_lifecycle(key_lifecycle);
 }
 
 HexLM_Result HexLM_LoginAccount(HexLM_ClientHandle client, const HexLM_LoginRequest* request, HexLM_Balance* balance) {

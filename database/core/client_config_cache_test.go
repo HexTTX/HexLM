@@ -91,6 +91,24 @@ func TestGetClientConfigBuildsAndCachesActiveAppConfig(t *testing.T) {
 	require.Equal(t, "points", cached.BillingMode)
 }
 
+func TestGetClientConfigKeepsDynamicConsultKeyFromX25519PublicKey(t *testing.T) {
+	_ = setupClientConfigCacheTest(t)
+	require.NoError(t, DB.Session(&gorm.Session{SkipHooks: true}).Create(&models.App{
+		AppID:           "app-dynamic-config",
+		UserID:          "owner",
+		Name:            "Dynamic Config",
+		Status:          "active",
+		EncryptionMode:  "dynamic",
+		X25519PublicKey: "dynamic-x25519-public",
+	}).Error)
+
+	cfg, err := GetClientConfig("app-dynamic-config")
+
+	require.NoError(t, err)
+	require.Equal(t, "dynamic", cfg.EncryptionMode)
+	require.Equal(t, "dynamic-x25519-public", cfg.ConsultKey)
+}
+
 func TestGetClientConfigRejectsDisabledApp(t *testing.T) {
 	_ = setupClientConfigCacheTest(t)
 	require.NoError(t, DB.Session(&gorm.Session{SkipHooks: true}).Create(&models.App{

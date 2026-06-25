@@ -59,6 +59,7 @@
 |---|---|
 | `RequestSigner` | canonical string 和请求签名 |
 | `ResponseVerifier` | 响应验签 |
+| `DynamicTransport` | `dynamic` 请求/响应加解密，默认 request 生命周期，可选 session 响应短格式 |
 | `NonceStore` | 本地 nonce 和请求追踪 |
 | `SecureStorage` | session、票据、设备密钥保存 |
 | `DeviceKeyManager` | 设备密钥生成、注册、轮换 |
@@ -67,6 +68,7 @@
 ### 后端工作
 
 - 定义统一签名 canonical string。
+- 固化 `/public/client/config` 中 `consult_key` 对 `dynamic` 的 X25519 公钥含义。
 - 增加响应签名字段或响应头。
 - 落地 nonce/timestamp 重放校验。
 - 增加设备公钥注册和轮换接口。
@@ -75,6 +77,8 @@
 ### 验证
 
 - 修改请求体后后端拒绝。
+- C++ SDK `dynamic` request 生命周期请求可被后端解密，响应可被 SDK 解密。
+- 显式启用 `dynamic` session 生命周期时，请求发送 `X-Key-Lifecycle: session`，后端返回 session 响应短格式。
 - 重放同一 nonce 后后端拒绝。
 - 修改响应体后 SDK 拒绝。
 - 本地时间偏移过大时 SDK 能同步或拒绝。

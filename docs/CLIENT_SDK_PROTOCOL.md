@@ -166,8 +166,30 @@ SDK 每个请求应携带协议版本，例如：
 | `X-Nonce` | 单次请求随机值 |
 | `X-Sign` | 当前客户端请求签名头 |
 | `X-Pre-Sign` | 可选预签名，用于部分加密模式快速拒绝非法请求 |
+| `X-Key-Lifecycle` | `dynamic` 模式可选，`request` 或 `session`；缺省按 `request` 处理 |
 
 后端应允许一段时间内多个协议版本并存，并在响应里返回 `min_supported_protocol` 和 `latest_protocol`，方便 SDK 提示升级。
+
+## Dynamic 加密模式
+
+`dynamic` 模式使用公开客户端配置中的 `consult_key`。该字段来自 `/public/client/config`，对 `static` 和 `dynamic` 都表示应用 X25519 公钥。
+
+请求级生命周期是默认值：
+
+1. SDK 为每个请求生成临时 X25519 密钥对。
+2. SDK 用临时私钥和 `consult_key` 做 X25519，派生 `HEXLM-DYNAMIC-AES-128-GCM` AES-128-GCM 密钥。
+3. 请求体格式为 `base64(client_ephemeral_public_key + nonce12 + ciphertext + tag16)`。
+4. SDK 发送 `X-Key-Lifecycle: request`。
+5. 后端响应体格式为 `base64(server_ephemeral_public_key + nonce12 + ciphertext + tag16)`。
+
+会话级生命周期必须由 SDK 宿主显式开启：
+
+1. SDK 仍为每个请求发送完整 dynamic 请求体，以便后端获得本次请求的客户端临时公钥。
+2. SDK 发送 `X-Key-Lifecycle: session`，请求后端使用本次请求协商出的 shared secret 返回短格式响应。
+3. 会话级响应体格式为 `base64(nonce12 + ciphertext + tag16)`。
+4. 当前 C++ SDK 不跨请求保留 dynamic 密钥状态；如后续扩展为跨请求复用，SDK 必须在 logout、本地 clear session 或 destroy client 时清理会话级动态密钥状态。
+
+默认使用请求级生命周期。只有对吞吐或低延迟有明确需求，并且宿主能接受会话级密钥复用的安全取舍时，才应启用 `session`。
 
 ## 错误处理原则
 

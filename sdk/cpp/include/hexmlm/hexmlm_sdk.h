@@ -81,6 +81,7 @@ HEXLM_API void HexLM_DestroyClient(HexLM_ClientHandle client);
 HEXLM_API HexLM_Result HexLM_GetLastGlobalError(char* buffer, size_t buffer_size);
 HEXLM_API HexLM_Result HexLM_GetLastError(HexLM_ClientHandle client, char* buffer, size_t buffer_size);
 HEXLM_API HexLM_Result HexLM_GetLastErrorInfo(HexLM_ClientHandle client, HexLM_ErrorInfo* info);
+HEXLM_API HexLM_Result HexLM_SetKeyLifecycle(HexLM_ClientHandle client, const char* key_lifecycle);
 
 HEXLM_API HexLM_Result HexLM_LoginAccount(HexLM_ClientHandle client, const HexLM_LoginRequest* request, HexLM_Balance* balance);
 HEXLM_API HexLM_Result HexLM_AuthorizeRun(HexLM_ClientHandle client, HexLM_AccessDecision* decision);

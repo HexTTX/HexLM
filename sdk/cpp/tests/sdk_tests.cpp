@@ -1,5 +1,6 @@
 #include "hexmlm/hexmlm_sdk.h"
 #include "client.hpp"
+#include "dynamic_crypto.hpp"
 #include "json_utils.hpp"
 #include "lightweight_crypto.hpp"
 #include "nonce.hpp"
@@ -90,6 +91,22 @@ void test_create_rejects_static_without_consult_key() {
     config.device_id = "device-1";
     config.client_version = "1.0.0";
     config.encryption_mode = "static";
+
+    HexLM_ClientHandle client = HexLM_CreateClient(&config);
+
+    char error[128]{};
+    assert(client == nullptr);
+    assert(HexLM_GetLastGlobalError(error, sizeof(error)) == HEXLM_OK);
+    assert(std::string(error).find("consult key") != std::string::npos);
+}
+
+void test_create_rejects_dynamic_without_consult_key() {
+    HexLM_Config config{};
+    config.base_url = "http://localhost:8000";
+    config.app_id = "app-1";
+    config.device_id = "device-1";
+    config.client_version = "1.0.0";
+    config.encryption_mode = "dynamic";
 
     HexLM_ClientHandle client = HexLM_CreateClient(&config);
 
@@ -454,12 +471,120 @@ void test_static_decrypt_matches_go_backend_vector() {
     assert(plaintext == expected);
 }
 
+void test_dynamic_encrypt_and_decrypt_round_trips_with_fixed_nonce() {
+    const std::string plaintext = R"({"code":100,"message":"ok","data":{"token":"session-token"}})";
+    const std::vector<uint8_t> server_private_key = {
+        0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27,
+        0x28, 0x29, 0x2a, 0x2b, 0x2c, 0x2d, 0x2e, 0x2f,
+        0x30, 0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x37,
+        0x38, 0x39, 0x3a, 0x3b, 0x3c, 0x3d, 0x3e, 0x3f,
+    };
+    const std::vector<uint8_t> client_private_key = {
+        0x60, 0x61, 0x62, 0x63, 0x64, 0x65, 0x66, 0x67,
+        0x68, 0x69, 0x6a, 0x6b, 0x6c, 0x6d, 0x6e, 0x6f,
+        0x70, 0x71, 0x72, 0x73, 0x74, 0x75, 0x76, 0x77,
+        0x78, 0x79, 0x7a, 0x7b, 0x7c, 0x7d, 0x7e, 0x7f,
+    };
+    const std::vector<uint8_t> nonce = {
+        0x10, 0x11, 0x12, 0x13, 0x14, 0x15,
+        0x16, 0x17, 0x18, 0x19, 0x1a, 0x1b,
+    };
+
+    std::string encrypted;
+    std::string decrypted;
+    std::string error;
+    std::string server_public_key;
+    std::string client_public_key;
+    assert(hexmlm::static_public_key_base64_from_private_key_for_test(server_private_key, &server_public_key, &error));
+    assert(error.empty());
+    assert(hexmlm::static_public_key_base64_from_private_key_for_test(client_private_key, &client_public_key, &error));
+    assert(error.empty());
+
+    assert(hexmlm::dynamic_encrypt_base64_with_private_key_and_nonce(
+        plaintext,
+        server_public_key,
+        client_private_key,
+        nonce,
+        "app-dynamic-001",
+        "1776736900",
+        &encrypted,
+        &error));
+    assert(error.empty());
+    assert(hexmlm::dynamic_decrypt_base64_with_private_key(
+        encrypted,
+        server_private_key,
+        "app-dynamic-001",
+        "1776736900",
+        &decrypted,
+        &error));
+    assert(error.empty());
+    assert(decrypted == plaintext);
+
+    assert(hexmlm::dynamic_encrypt_base64_with_private_key_and_nonce(
+        plaintext,
+        client_public_key,
+        server_private_key,
+        nonce,
+        "app-dynamic-001",
+        "1776736900",
+        &encrypted,
+        &error));
+    assert(error.empty());
+    assert(hexmlm::dynamic_decrypt_base64_with_private_key(
+        encrypted,
+        client_private_key,
+        "app-dynamic-001",
+        "1776736900",
+        &decrypted,
+        &error));
+    assert(error.empty());
+    assert(decrypted == plaintext);
+
+    std::vector<uint8_t> shared_secret;
+    assert(hexmlm::dynamic_shared_secret_from_private_key_and_peer_key(client_private_key, server_public_key, &shared_secret, &error));
+    assert(error.empty());
+    assert(hexmlm::dynamic_encrypt_reuse_base64(
+        plaintext,
+        shared_secret,
+        "app-dynamic-001",
+        "1776736900",
+        &encrypted,
+        &error));
+    assert(error.empty());
+    assert(hexmlm::dynamic_decrypt_reuse_base64_with_shared_secret(
+        encrypted,
+        shared_secret,
+        "app-dynamic-001",
+        "1776736900",
+        &decrypted,
+        &error));
+    assert(error.empty());
+    assert(decrypted == plaintext);
+}
+
+void test_dynamic_mode_uses_configured_session_lifecycle() {
+    HexLM_Config config{};
+    config.base_url = "http://localhost:8000";
+    config.app_id = "app-1";
+    config.device_id = "device-1";
+    config.client_version = "1.0.0";
+    config.encryption_mode = "dynamic";
+    config.consult_key = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=";
+
+    HexLM_ClientHandle client = HexLM_CreateClient(&config);
+    assert(client != nullptr);
+    assert(HexLM_SetKeyLifecycle(client, "session") == HEXLM_OK);
+    assert(HexLM_SetKeyLifecycle(client, "invalid") == HEXLM_OK);
+    HexLM_DestroyClient(client);
+}
+
 } // namespace
 
 int main() {
     test_create_rejects_missing_required_config();
     test_create_rejects_lightweight_without_version_key();
     test_create_rejects_static_without_consult_key();
+    test_create_rejects_dynamic_without_consult_key();
     test_json_extracts_nested_login_token();
     test_json_extracts_access_decision();
     test_nonce_is_non_empty_and_changes();
@@ -480,6 +605,8 @@ int main() {
     test_static_public_key_matches_go_backend_vector();
     test_static_encrypt_matches_go_backend_vector();
     test_static_decrypt_matches_go_backend_vector();
+    test_dynamic_encrypt_and_decrypt_round_trips_with_fixed_nonce();
+    test_dynamic_mode_uses_configured_session_lifecycle();
 
     std::cout << "hexmlm_sdk_tests passed\n";
     return 0;

@@ -53,6 +53,9 @@ int main() {
         print_last_error(nullptr);
         return 1;
     }
+    if (env_or_empty("HEXLM_KEY_LIFECYCLE")[0] != '\0') {
+        HexLM_SetKeyLifecycle(client, env_or_empty("HEXLM_KEY_LIFECYCLE"));
+    }
 
     HexLM_LoginRequest login{};
     login.username = env_or_empty("HEXLM_USERNAME");

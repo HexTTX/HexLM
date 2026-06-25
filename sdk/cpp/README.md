@@ -24,7 +24,8 @@
 - 支持后端应用的 `plain` / `stone` 明文协议模式。
 - 支持 `lightweight` 模式请求体加密和响应体解密。
 - 支持 `static` 模式 X25519 + AES-128-GCM 请求体加密和响应体解密。
-- 暂不支持 `dynamic`、`advanced` 加密模式。
+- 支持 `dynamic` 模式 X25519 + AES-128-GCM 请求体加密和响应体解密，默认 request 生命周期，可显式启用 session 响应短格式。
+- 暂不支持 `advanced` 加密模式。
 - 已支持 `X-Sign` Blake3 请求签名；暂不计算 `X-Pre-Sign`。
 - 后台心跳 worker 支持失败回调和有界退避，但不包含离线票据或断网宽限。
 - 暂不实现离线票据、风险评分、策略缓存和幂等扣点。
@@ -187,7 +188,7 @@ if (HexLM_GetLastErrorInfo(client, &info) == HEXLM_OK) {
 - `http`：后端返回非 2xx HTTP 状态。
 - `api`：后端 JSON `code` 非 `100`。
 - `json`：响应 JSON 格式或必要字段不符合 SDK 预期。
-- `crypto`：lightweight 加密或解密失败。
+- `crypto`：lightweight、static 或 dynamic 加密/解密失败。
 
 ## X-Sign
 
@@ -251,9 +252,49 @@ $env:HEXLM_SIGN_KEY = "your-app-sign-key"
 $env:HEXLM_CONSULT_KEY = "base64-x25519-public-key"
 ```
 
+## Dynamic 模式
+
+`dynamic` 模式需要配置：
+
+- `HexLM_Config.encryption_mode = "dynamic"`。
+- `HexLM_Config.consult_key`：来自 `/public/client/config` 的 `consult_key`，即后端应用 X25519 公钥，base64 编码后长度为 32 字节。
+- `HexLM_Config.sign_key`：如果应用启用了签名，SDK 会用明文 JSON 请求体计算 `X-Sign`。
+
+请求级生命周期是默认值：
+
+1. SDK 每次请求生成临时 X25519 私钥和公钥。
+2. SDK 使用临时私钥与 `consult_key` 派生 dynamic 共享密钥。
+3. SDK 使用 `Blake3 DeriveKey("HEXLM-DYNAMIC-AES-128-GCM", shared_secret)` 派生 AES-128-GCM 密钥。
+4. SDK 发送 `X-Key-Lifecycle: request`。
+5. 请求体格式为 `base64(client_ephemeral_public_key + nonce + ciphertext + tag)`。
+6. 后端响应体格式为 `base64(server_ephemeral_public_key + nonce + ciphertext + tag)`，SDK 用本次请求临时私钥解密。
+
+session 生命周期需要显式启用：
+
+```cpp
+HexLM_Config config{};
+config.encryption_mode = "dynamic";
+config.consult_key = "base64-x25519-public-key";
+HexLM_ClientHandle client = HexLM_CreateClient(&config);
+HexLM_SetKeyLifecycle(client, "session");
+```
+
+控制台示例启用 dynamic request 生命周期时：
+
+```powershell
+$env:HEXLM_ENCRYPTION_MODE = "dynamic"
+$env:HEXLM_SIGN_KEY = "your-app-sign-key"
+$env:HEXLM_CONSULT_KEY = "base64-x25519-public-key"
+$env:HEXLM_KEY_LIFECYCLE = "request"
+```
+
+如需测试 session 响应短格式，将 `HEXLM_KEY_LIFECYCLE` 设为 `"session"`。
+
+启用后，SDK 会发送 `X-Key-Lifecycle: session`。当前实现仍为每个请求发送完整 dynamic 请求体，后端使用本次请求协商出的 shared secret 返回 `base64(nonce + ciphertext + tag)` 短格式响应；SDK 不跨请求保留 dynamic 密钥状态。request 生命周期安全边界更强，是默认推荐；session 响应短格式适合降低响应体开销。
+
 ## 后续计划
 
 建议下一步按顺序补齐：
 
-1. dynamic 加密模式。
-2. 可选离线票据。
+1. 可选离线票据。
+2. 响应验签和更完整的协议降级保护。

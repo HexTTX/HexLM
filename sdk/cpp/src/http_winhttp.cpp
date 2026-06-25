@@ -5,8 +5,11 @@
 #include <winhttp.h>
 #endif
 
+#include <algorithm>
+#include <cctype>
 #include <sstream>
 #include <string>
+#include <vector>
 
 namespace hexmlm {
 
@@ -38,6 +41,23 @@ bool parse_base_url(const std::string& base_url, bool* secure, std::wstring* hos
     *host = std::wstring(parts.lpszHostName, parts.dwHostNameLength);
     *port = parts.nPort;
     return true;
+}
+
+std::string narrow(const std::wstring& value) {
+    if (value.empty()) {
+        return {};
+    }
+    const int count = WideCharToMultiByte(CP_UTF8, 0, value.c_str(), static_cast<int>(value.size()), nullptr, 0, nullptr, nullptr);
+    std::string result(static_cast<size_t>(count), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, value.c_str(), static_cast<int>(value.size()), result.data(), count, nullptr, nullptr);
+    return result;
+}
+
+std::string lowercase_ascii(std::string value) {
+    std::transform(value.begin(), value.end(), value.begin(), [](unsigned char ch) {
+        return static_cast<char>(std::tolower(ch));
+    });
+    return value;
 }
 
 } // namespace
@@ -115,6 +135,39 @@ HttpResponse http_post_json(const std::string& base_url,
     DWORD status_size = sizeof(status);
     WinHttpQueryHeaders(request, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, nullptr, &status, &status_size, nullptr);
     response.status_code = static_cast<int>(status);
+
+    DWORD header_size = 0;
+    WinHttpQueryHeaders(request, WINHTTP_QUERY_RAW_HEADERS_CRLF, WINHTTP_HEADER_NAME_BY_INDEX, nullptr, &header_size, WINHTTP_NO_HEADER_INDEX);
+    if (GetLastError() == ERROR_INSUFFICIENT_BUFFER && header_size > 0) {
+        std::wstring headers_buffer(header_size / sizeof(wchar_t), L'\0');
+        if (WinHttpQueryHeaders(request, WINHTTP_QUERY_RAW_HEADERS_CRLF, WINHTTP_HEADER_NAME_BY_INDEX, headers_buffer.data(), &header_size, WINHTTP_NO_HEADER_INDEX)) {
+            std::wstring all_headers = headers_buffer.c_str();
+            size_t pos = 0;
+            while (pos < all_headers.size()) {
+                size_t end = all_headers.find(L"\r\n", pos);
+                if (end == std::wstring::npos) {
+                    end = all_headers.size();
+                }
+                std::wstring line = all_headers.substr(pos, end - pos);
+                pos = end + 2;
+                const size_t colon = line.find(L':');
+                if (colon == std::wstring::npos) {
+                    continue;
+                }
+                std::string name = lowercase_ascii(narrow(line.substr(0, colon)));
+                std::wstring value_w = line.substr(colon + 1);
+                size_t value_start = value_w.find_first_not_of(L" \t");
+                if (value_start != std::wstring::npos) {
+                    value_w = value_w.substr(value_start);
+                    const size_t value_end = value_w.find_last_not_of(L" \t");
+                    if (value_end != std::wstring::npos) {
+                        value_w = value_w.substr(0, value_end + 1);
+                    }
+                }
+                response.headers[name] = narrow(value_w);
+            }
+        }
+    }
 
     for (;;) {
         DWORD available = 0;
