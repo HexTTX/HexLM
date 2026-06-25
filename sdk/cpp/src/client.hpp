@@ -71,6 +71,7 @@ public:
     HexLM_Result cloud_save(const char* key, const char* value);
     HexLM_Result cloud_read(const char* key, char* value, size_t value_size);
     HexLM_Result cloud_list(HexLM_CloudEntry* entries, int* count, int max_count);
+    HexLM_Result cloud_del(const char* key);
 
     /* 辅助 */
     HexLM_Result clear_session();
@@ -95,6 +96,7 @@ private:
     mutable std::mutex key_lifecycle_mutex_;
     mutable std::mutex session_mutex_;
     std::string session_token_;
+    std::string reset_token_;
     int timeout_ms_ = 10000;
     mutable std::mutex error_mutex_;
     std::string last_error_;
@@ -110,6 +112,7 @@ private:
 
     /* internal */
     HexLM_Result post_json(const std::string& path, const std::string& body, bool requires_session, std::string* response_body);
+    HexLM_Result get_request(const std::string& path, bool requires_session, std::string* response_body);
     bool is_dynamic_session_mode() const;
     std::map<std::string, std::string> base_headers(const std::string& path,
                                                     const std::string& body,
@@ -117,7 +120,6 @@ private:
                                                     const std::string& timestamp,
                                                     const std::string& nonce) const;
     void notify_heartbeat_result(HexLM_Result result, const HexLM_Balance* balance);
-    HexLM_Result get_bool_result(HexLM_Result result);
 };
 
 /* namespace-level helpers */
@@ -127,6 +129,12 @@ void copy_string(char* buffer, size_t buffer_size, const std::string& value);
 HexLM_Result parse_login_response(const std::string& body, std::string* token, HexLM_Balance* balance, std::string* error, HexLM_ErrorInfo* info = nullptr);
 HexLM_Result parse_access_decision_response(const std::string& body, HexLM_AccessDecision* decision, std::string* error, HexLM_ErrorInfo* info = nullptr);
 HexLM_Result parse_balance_response(const std::string& body, HexLM_Balance* balance, std::string* error, HexLM_ErrorInfo* info = nullptr);
+
+HttpResponse http_get_json(const std::string& base_url,
+                           const std::string& path,
+                           const std::map<std::string, std::string>& headers,
+                           int timeout_ms,
+                           std::string* error);
 
 HttpResponse http_post_json(const std::string& base_url,
                             const std::string& path,

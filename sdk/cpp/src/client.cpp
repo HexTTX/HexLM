@@ -194,8 +194,18 @@ HexLM_Result Client::register_account(const HexLM_RegisterRequest& request) {
     }
     std::ostringstream body;
     body << "{\"username\":\"" << json_escape(cstr(request.username))
-         << "\",\"password\":\"" << json_escape(cstr(request.password)) << "\"}";
-    return get_bool_result(post_json("/client/register", body.str(), false, nullptr));
+         << "\",\"password\":\"" << json_escape(cstr(request.password)) << "\"";
+    if (cstr(request.email)[0] != 0) body << ",\"email\":\"" << json_escape(cstr(request.email)) << "\"";
+    if (cstr(request.phone)[0] != 0) body << ",\"phone\":\"" << json_escape(cstr(request.phone)) << "\"";
+    if (cstr(request.verification_code)[0] != 0) body << ",\"verification_code\":\"" << json_escape(cstr(request.verification_code)) << "\"";
+    if (cstr(request.device_id)[0] != 0) body << ",\"device_id\":\"" << json_escape(cstr(request.device_id)) << "\"";
+    else if (!device_id_.empty()) body << ",\"device_id\":\"" << json_escape(device_id_) << "\"";
+    if (cstr(request.device_info)[0] != 0) body << ",\"device_info\":\"" << json_escape(cstr(request.device_info)) << "\"";
+    else if (!device_info_.empty()) body << ",\"device_info\":\"" << json_escape(device_info_) << "\"";
+    if (cstr(request.client_version)[0] != 0) body << ",\"client_version\":\"" << json_escape(cstr(request.client_version)) << "\"";
+    else if (!client_version_.empty()) body << ",\"client_version\":\"" << json_escape(client_version_) << "\"";
+    body << "}";
+    return post_json("/client/register", body.str(), false, nullptr);
 }
 
 /* === 3. change password === */
@@ -207,8 +217,17 @@ HexLM_Result Client::change_password(const HexLM_ChangePasswordRequest& request)
     std::ostringstream body;
     body << "{\"username\":\"" << json_escape(cstr(request.username))
          << "\",\"old_password\":\"" << json_escape(cstr(request.old_password))
-         << "\",\"new_password\":\"" << json_escape(cstr(request.new_password)) << "\"}";
-    return get_bool_result(post_json("/client/change-password", body.str(), false, nullptr));
+         << "\",\"new_password\":\"" << json_escape(cstr(request.new_password)) << "\"";
+    if (cstr(request.email_or_phone)[0] != 0) body << ",\"email_or_phone\":\"" << json_escape(cstr(request.email_or_phone)) << "\"";
+    if (cstr(request.verification_code)[0] != 0) body << ",\"verification_code\":\"" << json_escape(cstr(request.verification_code)) << "\"";
+    if (cstr(request.device_id)[0] != 0) body << ",\"device_id\":\"" << json_escape(cstr(request.device_id)) << "\"";
+    else if (!device_id_.empty()) body << ",\"device_id\":\"" << json_escape(device_id_) << "\"";
+    if (cstr(request.device_info)[0] != 0) body << ",\"device_info\":\"" << json_escape(cstr(request.device_info)) << "\"";
+    else if (!device_info_.empty()) body << ",\"device_info\":\"" << json_escape(device_info_) << "\"";
+    if (cstr(request.client_version)[0] != 0) body << ",\"client_version\":\"" << json_escape(cstr(request.client_version)) << "\"";
+    else if (!client_version_.empty()) body << ",\"client_version\":\"" << json_escape(client_version_) << "\"";
+    body << "}";
+    return post_json("/client/change-password", body.str(), false, nullptr);
 }
 
 /* === 4. reset password === */
@@ -218,7 +237,7 @@ HexLM_Result Client::reset_request(const HexLM_ResetRequestInput& input) {
         return HEXLM_ERROR_INVALID_ARGUMENT;
     }
     std::string body = "{\"username\":\"" + json_escape(cstr(input.username)) + "\"}";
-    return get_bool_result(post_json("/client/reset/request", body, false, nullptr));
+    return post_json("/client/reset/request", body, false, nullptr);
 }
 
 HexLM_Result Client::verify_reset(const HexLM_VerifyResetInput& input) {
@@ -234,8 +253,7 @@ HexLM_Result Client::verify_reset(const HexLM_VerifyResetInput& input) {
     if (result != HEXLM_OK) return result;
     const std::string reset_token = json_get_string(response_body, "data.reset_token");
     if (!reset_token.empty()) {
-        std::lock_guard<std::mutex> lock(session_mutex_);
-        session_token_ = reset_token;
+        reset_token_ = reset_token;
     }
     return HEXLM_OK;
 }
@@ -249,7 +267,7 @@ HexLM_Result Client::set_password(const HexLM_SetPasswordInput& input) {
     body << "{\"username\":\"" << json_escape(cstr(input.username))
          << "\",\"reset_token\":\"" << json_escape(cstr(input.reset_token))
          << "\",\"new_password\":\"" << json_escape(cstr(input.new_password)) << "\"}";
-    return get_bool_result(post_json("/client/reset/password", body.str(), false, nullptr));
+    return post_json("/client/reset/password", body.str(), false, nullptr);
 }
 
 HexLM_Result Client::reset_password(const std::string& username) {
@@ -332,7 +350,7 @@ HexLM_Result Client::ping() {
     headers["X-Timestamp"] = timestamp;
     headers["X-Nonce"] = nonce;
     std::string http_error;
-    const HttpResponse response = http_post_json(base_url_, "/ping", "", headers, timeout_ms_, &http_error);
+    const HttpResponse response = http_get_json(base_url_, "/ping", headers, timeout_ms_, &http_error);
     if (!http_error.empty()) {
         set_last_error_info(HEXLM_ERROR_HTTP, "network", http_error);
         return HEXLM_ERROR_HTTP;
@@ -501,7 +519,7 @@ HexLM_Result Client::cloud_read(const char* key, char* value, size_t value_size)
     }
     std::string path = std::string("/client/storage/") + cstr(key);
     std::string response_body;
-    HexLM_Result result = post_json(path, "{}", true, &response_body);
+    HexLM_Result result = get_request(path, true, &response_body);
     if (result != HEXLM_OK) return result;
     const int code = json_get_int(response_body, "code", -1);
     if (code != 100) {
@@ -520,7 +538,7 @@ HexLM_Result Client::cloud_list(HexLM_CloudEntry* entries, int* count, int max_c
         return HEXLM_ERROR_INVALID_ARGUMENT;
     }
     std::string response_body;
-    HexLM_Result result = post_json("/client/storage", "{}", true, &response_body);
+    HexLM_Result result = get_request("/client/storage", true, &response_body);
     if (result != HEXLM_OK) return result;
     const int code = json_get_int(response_body, "code", -1);
     if (code != 100) {
@@ -567,9 +585,7 @@ void Client::notify_heartbeat_result(HexLM_Result result, const HexLM_Balance* b
     callback(result, balance, error_ptr, user_data);
 }
 
-HexLM_Result Client::get_bool_result(HexLM_Result result) {
-    return result;
-}
+
 
 /* === namespace-level parse helpers === */
 HexLM_Result parse_login_response(const std::string& body, std::string* token, HexLM_Balance* balance, std::string* error, HexLM_ErrorInfo* info) {
@@ -783,6 +799,51 @@ HexLM_Result Client::post_json(const std::string& path, const std::string& body,
     }
     return HEXLM_OK;
 }
+
+HexLM_Result Client::get_request(const std::string& path, bool requires_session, std::string* response_body) {
+    if (requires_session) {
+        std::lock_guard<std::mutex> lock(session_mutex_);
+        if (session_token_.empty()) {
+            set_last_error_info(HEXLM_ERROR_STATE, "state", "session token is missing");
+            return HEXLM_ERROR_STATE;
+        }
+    }
+    const std::string timestamp = std::to_string(unix_seconds());
+    const std::string nonce = generate_nonce();
+    std::string http_error;
+    const HttpResponse response = http_get_json(base_url_, path, base_headers(path, "", requires_session, timestamp, nonce), timeout_ms_, &http_error);
+    if (!http_error.empty()) {
+        set_last_error_info(HEXLM_ERROR_HTTP, "network", http_error);
+        return HEXLM_ERROR_HTTP;
+    }
+    if (response.status_code < 200 || response.status_code >= 300) {
+        set_last_error_info(HEXLM_ERROR_HTTP, "http", "http status " + std::to_string(response.status_code) + ": " + response.body, response.status_code);
+        return HEXLM_ERROR_HTTP;
+    }
+    if (response_body != nullptr) {
+        if (is_lightweight_mode(encryption_mode_)) {
+            std::string crypto_error;
+            if (!lightweight_decrypt_base64(response.body, version_key_, response_body, &crypto_error)) {
+                set_last_error_info(HEXLM_ERROR_JSON, "crypto", crypto_error);
+                return HEXLM_ERROR_JSON;
+            }
+        } else {
+            *response_body = response.body;
+        }
+    }
+    return HEXLM_OK;
+}
+
+/* === 16. cloud delete === */
+HexLM_Result Client::cloud_del(const char* key) {
+    if (cstr(key).empty()) {
+        set_last_error_info(HEXLM_ERROR_INVALID_ARGUMENT, "argument", "key is required");
+        return HEXLM_ERROR_INVALID_ARGUMENT;
+    }
+    std::string path = std::string("/client/storage/") + cstr(key);
+    return get_request(path + "?method=delete", true, nullptr);
+}
+
 HexLM_Result Client::set_key_lifecycle(const char* key_lifecycle) {
     std::lock_guard<std::mutex> lock(key_lifecycle_mutex_);
     key_lifecycle_ = (std::string(key_lifecycle ? key_lifecycle : "") == "session") ? "session" : "request";

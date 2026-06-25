@@ -197,6 +197,7 @@ HEXLM_API HexLM_Result HexLM_DeductPoints(HexLM_ClientHandle client, int points,
 HEXLM_API HexLM_Result HexLM_CloudSave(HexLM_ClientHandle client, const char* key, const char* value);
 HEXLM_API HexLM_Result HexLM_CloudRead(HexLM_ClientHandle client, const char* key, char* value, size_t value_size);
 HEXLM_API HexLM_Result HexLM_CloudList(HexLM_ClientHandle client, HexLM_CloudEntry* entries, int* count, int max_count);
+HEXLM_API HexLM_Result HexLM_CloudDel(HexLM_ClientHandle client, const char* key);
 
 /* helpers */
 HEXLM_API HexLM_Result HexLM_GetLastGlobalError(char* buffer, size_t buffer_size);

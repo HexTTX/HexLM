@@ -711,6 +711,18 @@ void test_reset_request_rejects_empty_username() {
     HexLM_DestroyClient(client);
 }
 
+
+void test_cloud_del_rejects_empty_key() {
+    HexLM_Config config{};
+    config.base_url = "http://localhost:8000";
+    config.app_id = "app-1";
+    config.device_id = "device-1";
+    HexLM_ClientHandle client = HexLM_CreateClient(&config);
+    assert(client != nullptr);
+    assert(HexLM_CloudDel(client, "") == HEXLM_ERROR_INVALID_ARGUMENT);
+    HexLM_DestroyClient(client);
+}
+
 int main() {
     test_create_accepts_config_without_encryption_params();
     test_get_config_parses_crypto_params();
@@ -721,6 +733,7 @@ int main() {
     test_cloud_save_rejects_empty_key();
     test_cloud_read_rejects_empty_key();
     test_cloud_list_rejects_null_count();
+    test_cloud_del_rejects_empty_key();
     test_register_rejects_empty_username();
     test_change_password_rejects_empty_fields();
     test_reset_request_rejects_empty_username();

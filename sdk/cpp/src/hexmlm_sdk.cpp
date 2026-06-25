@@ -196,6 +196,12 @@ HexLM_Result HexLM_SetKeyLifecycle(HexLM_ClientHandle client, const char* key_li
     return client->impl.set_key_lifecycle(key_lifecycle);
 }
 
+/* 16. cloud delete */
+HexLM_Result HexLM_CloudDel(HexLM_ClientHandle client, const char* key) {
+    if (client == nullptr) return HEXLM_ERROR_INVALID_ARGUMENT;
+    return client->impl.cloud_del(key);
+}
+
 /* helpers */
 HexLM_Result HexLM_ClearSession(HexLM_ClientHandle client) {
     if (client == nullptr) return HEXLM_ERROR_INVALID_ARGUMENT;
