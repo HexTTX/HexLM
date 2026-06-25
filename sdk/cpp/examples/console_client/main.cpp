@@ -63,7 +63,8 @@ int main() {
     config.app_id = env_or_empty("HEXLM_APP_ID");
     config.device_id = env_or_empty("HEXLM_DEVICE_ID");
     config.device_info = "HexLM C++ console demo";
-    config.client_version = "0.1.0";
+    const std::string cv = env_or_empty("HEXLM_CLIENT_VERSION");
+    config.client_version = cv.empty() ? "0.1.0" : cv.c_str();
     config.encryption_mode = env_or_empty("HEXLM_ENCRYPTION_MODE");
     config.sign_key = env_or_empty("HEXLM_SIGN_KEY");
     config.version_key = env_or_empty("HEXLM_VERSION_KEY");
