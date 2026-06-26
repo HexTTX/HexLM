@@ -1,6 +1,7 @@
 #pragma once
 
 #include "xlm/xlm_runtime.h"
+#include "keystore.hpp"
 
 #include <atomic>
 #include <condition_variable>
@@ -89,15 +90,15 @@ private:
     std::string device_info_;
     std::string client_version_;
     std::string encryption_mode_;
-    std::string sign_key_;
-    std::string version_key_;
-    std::string consult_key_;
+    KeyStore sign_key_store_;
+    KeyStore version_key_store_;
+    KeyStore consult_key_store_;
     std::string key_lifecycle_;
     bool config_fetched_ = false;
     mutable std::mutex key_lifecycle_mutex_;
     mutable std::mutex session_mutex_;
-    std::string session_token_;
-    std::string reset_token_;
+    KeyStore session_token_store_;
+    KeyStore reset_token_store_;
     int timeout_ms_ = 10000;
     mutable std::mutex error_mutex_;
     std::string last_error_;

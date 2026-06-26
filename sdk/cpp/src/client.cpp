@@ -93,11 +93,12 @@ Client::Client(const XLM_Config& config)
       device_info_(cstr(config.device_info)),
       client_version_(cstr(config.client_version)),
       encryption_mode_(cstr(config.encryption_mode).empty() ? "plain" : cstr(config.encryption_mode)),
-      sign_key_(cstr(config.sign_key)),
-      version_key_(cstr(config.version_key)),
-      consult_key_(cstr(config.consult_key)),
       key_lifecycle_("request"),
-      timeout_ms_(config.timeout_ms > 0 ? config.timeout_ms : 10000) {}
+      timeout_ms_(config.timeout_ms > 0 ? config.timeout_ms : 10000) {
+    sign_key_store_.set(cstr(config.sign_key));
+    version_key_store_.set(cstr(config.version_key));
+    consult_key_store_.set(cstr(config.consult_key));
+}
 
 Client::~Client() {
     stop_heartbeat();
@@ -168,15 +169,15 @@ XLM_Result Client::get_config() {
     }
     const std::string cfg_consult = json_get_string(response.body, "data.consult_key");
     if (!cfg_consult.empty()) {
-        consult_key_ = cfg_consult;
+        consult_key_store_.set(cfg_consult);
     }
     const std::string cfg_sign = json_get_string(response.body, "data.sign_key");
     if (!cfg_sign.empty()) {
-        sign_key_ = cfg_sign;
+        sign_key_store_.set(cfg_sign);
     }
     const std::string cfg_version_key = json_get_string(response.body, "data.version_key");
     if (!cfg_version_key.empty()) {
-        version_key_ = cfg_version_key;
+        version_key_store_.set(cfg_version_key);
     }
 
     config_fetched_ = true;
@@ -253,7 +254,7 @@ XLM_Result Client::verify_reset(const xlm_verify_resetInput& input) {
     if (result != XLM_OK) return result;
     const std::string reset_token = json_get_string(response_body, "data.reset_token");
     if (!reset_token.empty()) {
-        reset_token_ = reset_token;
+        reset_token_store_.set(reset_token);
     }
     return XLM_OK;
 }
@@ -303,7 +304,7 @@ XLM_Result Client::login_account(const XLM_LoginRequest& request, XLM_Balance* b
         set_last_error_info(parse_info.result, parse_info.category, parse_error, parse_info.http_status, parse_info.api_code);
     } else {
         std::lock_guard<std::mutex> lock(session_mutex_);
-        session_token_ = parsed_token;
+        session_token_store_.set(parsed_token);
     }
     return result;
 }
@@ -434,7 +435,7 @@ bool Client::is_heartbeat_running() const { return heartbeat_running_; }
 
 bool Client::is_logged_in() const {
     std::lock_guard<std::mutex> lock(session_mutex_);
-    return !session_token_.empty();
+    return !session_token_store_.empty();
 }
 
 /* === 9. recharge === */
@@ -472,7 +473,7 @@ XLM_Result Client::logout() {
     XLM_Result result = post_json("/client/logout", "{}", true, &response_body);
     if (result == XLM_OK) {
         std::lock_guard<std::mutex> lock(session_mutex_);
-        session_token_.clear();
+        session_token_store_.clear();
     }
     return result;
 }
@@ -563,7 +564,7 @@ XLM_Result Client::cloud_list(XLM_CloudEntry* entries, int* count, int max_count
 XLM_Result Client::clear_session() {
     stop_heartbeat();
     std::lock_guard<std::mutex> lock(session_mutex_);
-    session_token_.clear();
+    session_token_store_.clear();
     return XLM_OK;
 }
 
@@ -675,7 +676,7 @@ std::map<std::string, std::string> Client::base_headers(const std::string& path,
     std::string session_token;
     if (requires_session) {
         std::lock_guard<std::mutex> lock(session_mutex_);
-        session_token = session_token_;
+        session_token = session_token_store_.get();
     }
     headers["Content-Type"] = "application/json";
     headers["X-App-ID"] = app_id_;
@@ -689,8 +690,8 @@ std::map<std::string, std::string> Client::base_headers(const std::string& path,
     if (!device_id_.empty()) {
         headers["X-Device-ID"] = device_id_;
     }
-    if (mode_requires_sign(encryption_mode_) && !sign_key_.empty()) {
-        headers["X-Sign"] = calculate_request_sign(path, body, timestamp, nonce, sign_key_);
+    if (mode_requires_sign(encryption_mode_) && !sign_key_store_.empty()) {
+        headers["X-Sign"] = calculate_request_sign(path, body, timestamp, nonce, sign_key_store_.get());
     }
     if (is_dynamic_mode(encryption_mode_)) {
         headers["X-Key-Lifecycle"] = is_dynamic_session_mode() ? "session" : "request";
@@ -709,7 +710,7 @@ bool Client::is_dynamic_session_mode() const {
 XLM_Result Client::post_json(const std::string& path, const std::string& body, bool requires_session, std::string* response_body) {
     if (requires_session) {
         std::lock_guard<std::mutex> lock(session_mutex_);
-        if (session_token_.empty()) {
+        if (session_token_store_.empty()) {
             set_last_error_info(XLM_ERROR_STATE, "state", "session token is missing");
             return XLM_ERROR_STATE;
         }
@@ -721,19 +722,19 @@ XLM_Result Client::post_json(const std::string& path, const std::string& body, b
     std::vector<uint8_t> dynamic_private_key;
     if (is_lightweight_mode(encryption_mode_)) {
         std::string crypto_error;
-        if (!lightweight_encrypt_base64(body, version_key_, &request_body, &crypto_error)) {
+        if (!lightweight_encrypt_base64(body, version_key_store_.get(), &request_body, &crypto_error)) {
             set_last_error_info(XLM_ERROR_INVALID_ARGUMENT, "crypto", crypto_error);
             return XLM_ERROR_INVALID_ARGUMENT;
         }
     } else if (is_static_mode(encryption_mode_)) {
         std::string crypto_error;
-        if (!static_encrypt_base64(body, consult_key_, app_id_, timestamp, &request_body, &static_private_key, &crypto_error)) {
+        if (!static_encrypt_base64(body, consult_key_store_.get(), app_id_, timestamp, &request_body, &static_private_key, &crypto_error)) {
             set_last_error_info(XLM_ERROR_INVALID_ARGUMENT, "crypto", crypto_error);
             return XLM_ERROR_INVALID_ARGUMENT;
         }
     } else if (is_dynamic_mode(encryption_mode_)) {
         std::string crypto_error;
-        if (!dynamic_encrypt_base64(body, consult_key_, app_id_, timestamp, &request_body, &dynamic_private_key, &crypto_error)) {
+        if (!dynamic_encrypt_base64(body, consult_key_store_.get(), app_id_, timestamp, &request_body, &dynamic_private_key, &crypto_error)) {
             set_last_error_info(XLM_ERROR_INVALID_ARGUMENT, "crypto", crypto_error);
             return XLM_ERROR_INVALID_ARGUMENT;
         }
@@ -751,7 +752,7 @@ XLM_Result Client::post_json(const std::string& path, const std::string& body, b
     if (response_body != nullptr) {
         if (is_lightweight_mode(encryption_mode_)) {
             std::string crypto_error;
-            if (!lightweight_decrypt_base64(response.body, version_key_, response_body, &crypto_error)) {
+            if (!lightweight_decrypt_base64(response.body, version_key_store_.get(), response_body, &crypto_error)) {
                 set_last_error_info(XLM_ERROR_JSON, "crypto", crypto_error);
                 return XLM_ERROR_JSON;
             }
@@ -771,7 +772,7 @@ XLM_Result Client::post_json(const std::string& path, const std::string& body, b
             if (response_lifecycle == "session") {
                 if (!dynamic_private_key.empty()) {
                     std::vector<uint8_t> shared_secret;
-                    if (!dynamic_shared_secret_from_private_key_and_peer_key(dynamic_private_key, consult_key_, &shared_secret, &crypto_error)) {
+                    if (!dynamic_shared_secret_from_private_key_and_peer_key(dynamic_private_key, consult_key_store_.get(), &shared_secret, &crypto_error)) {
                         set_last_error_info(XLM_ERROR_JSON, "crypto", crypto_error);
                         return XLM_ERROR_JSON;
                     }
@@ -803,7 +804,7 @@ XLM_Result Client::post_json(const std::string& path, const std::string& body, b
 XLM_Result Client::get_request(const std::string& path, bool requires_session, std::string* response_body) {
     if (requires_session) {
         std::lock_guard<std::mutex> lock(session_mutex_);
-        if (session_token_.empty()) {
+        if (session_token_store_.empty()) {
             set_last_error_info(XLM_ERROR_STATE, "state", "session token is missing");
             return XLM_ERROR_STATE;
         }
@@ -823,7 +824,7 @@ XLM_Result Client::get_request(const std::string& path, bool requires_session, s
     if (response_body != nullptr) {
         if (is_lightweight_mode(encryption_mode_)) {
             std::string crypto_error;
-            if (!lightweight_decrypt_base64(response.body, version_key_, response_body, &crypto_error)) {
+            if (!lightweight_decrypt_base64(response.body, version_key_store_.get(), response_body, &crypto_error)) {
                 set_last_error_info(XLM_ERROR_JSON, "crypto", crypto_error);
                 return XLM_ERROR_JSON;
             }
@@ -845,9 +846,9 @@ XLM_Result Client::cloud_del(const char* key) {
 }
 
 bool Client::verify_config_signature(const std::string& enc_mode, const std::string& consult_key, const std::string& sign_key, const std::string& billing_mode, const std::string& signature) {
-    if (signature.empty() || version_key_.empty()) return true;
+    if (signature.empty() || version_key_store_.empty()) return true;
     std::string msg = enc_mode + "|" + consult_key + "|" + sign_key + "|" + billing_mode;
-    std::string exp = hmac_sha256_hex(version_key_, msg);
+    std::string exp = hmac_sha256_hex(version_key_store_.get(), msg);
     return !exp.empty() && exp == signature;
 }
 
