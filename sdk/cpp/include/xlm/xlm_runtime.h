@@ -2,7 +2,9 @@
 
 #include <stddef.h>
 
-#if defined(_WIN32)
+#if defined(XLM_STATIC_LIB)
+#define XLM_API
+#elif defined(_WIN32)
 #if defined(XLM_RUNTIME_BUILD)
 #define XLM_API __declspec(dllexport)
 #else

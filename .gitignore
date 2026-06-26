@@ -102,3 +102,8 @@ temp/
 *.swp
 *.swo
 *~
+
+# SDK build outputs
+sdk/cpp/build/
+sdk/cpp/build-x86/
+build-x86/
