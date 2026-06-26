@@ -1,4 +1,5 @@
 #include "client.hpp"
+#include "integrity_check.hpp"
 
 #include <memory>
 #include <mutex>

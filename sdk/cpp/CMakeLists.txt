@@ -16,6 +16,7 @@ set(XLM_SOURCES
     src/nonce.cpp
     src/sign.cpp
     src/static_support.cpp
+    src/integrity_check.cpp
 )
 
 # === 共享库 (DLL + import lib) ===
@@ -24,7 +25,15 @@ target_include_directories(xlm_runtime
     PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include
     PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src
 )
-target_compile_definitions(xlm_runtime PRIVATE XLM_RUNTIME_BUILD)
+target_compile_definitions(xlm_runtime PRIVATE XLM_RUNTIME_BUILD XLM_INTEGRITY_CHECK)
+
+# Post-build: inject integrity hash into DLL
+set(PATCH_SCRIPT ${CMAKE_CURRENT_SOURCE_DIR}/scripts/patch_integrity_hash.py)
+add_custom_command(TARGET xlm_runtime POST_BUILD
+    COMMAND "${CMAKE_CXX_COMPILER}" /nologo /EP /TP ${CMAKE_CURRENT_SOURCE_DIR}/src/integrity_check.cpp 2>nul > nul || echo "patching..."
+    COMMAND "D:/Program Files/Python/Python312/python.exe" "${PATCH_SCRIPT}" "$<TARGET_FILE:xlm_runtime>"
+    COMMENT "Injecting .text integrity hash..."
+)
 if(WIN32)
     target_link_libraries(xlm_runtime PRIVATE winhttp bcrypt)
 endif()
