@@ -19,8 +19,9 @@ import (
 )
 
 type CreateAppRequest struct {
-	Name        string `json:"name" binding:"required"`
-	Description string `json:"description"`
+	Name            string  `json:"name" binding:"required"`
+	Description     string  `json:"description"`
+	EncryptionMode  string  `json:"encryption_mode"`
 }
 
 // AppWithStats 带统计数据的应用响应
@@ -275,7 +276,12 @@ func CreateApp(c *gin.Context) {
 		X25519PrivateKey: x25519Priv,     // 高效/混淆模式 - X25519 私钥
 		UserID:           userID,
 		// 从配置文件读取默认值
-		EncryptionMode: config.GetAppDefaultEncryptionMode(),
+				EncryptionMode: func() string {
+			if req.EncryptionMode != "" {
+				return req.EncryptionMode
+			}
+			return config.GetAppDefaultEncryptionMode()
+		}(),
 		Status:         config.GetAppDefaultStatus(),
 		Version:        config.GetAppDefaultVersion(),
 		LoginMode:      config.GetAppDefaultLoginMode(),
@@ -454,6 +460,7 @@ func UpdateAppInfo(c *gin.Context) {
 			}
 			updates["x25519_public_key"] = x25519Pub
 			updates["x25519_private_key"] = x25519Priv
+							core.InvalidateClientConfig(app.AppID)
 		}
 	}
 	if req.LoginMode != nil {
