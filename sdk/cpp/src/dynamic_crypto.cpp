@@ -13,7 +13,7 @@
 #include <string>
 #include <vector>
 
-namespace hexmlm {
+namespace xlm {
 
 namespace {
 
@@ -631,4 +631,4 @@ bool dynamic_decrypt_reuse_base64_with_shared_secret(const std::string& encrypte
     return aes_gcm_decrypt(aes_key, nonce, ciphertext_and_tag, app_id + timestamp, output, error);
 }
 
-} // namespace hexmlm
+} // namespace xlm

@@ -1,4 +1,4 @@
-#include "hexmlm/hexmlm_sdk.h"
+#include "xlm/xlm_runtime.h"
 
 #include <cstdlib>
 #include <iostream>
@@ -34,12 +34,12 @@ bool validate_smoke_environment() {
     return ok;
 }
 
-void print_last_error(HexLM_ClientHandle client) {
+void print_last_error(XLM_ClientHandle client) {
     char error[512]{};
     if (client != nullptr) {
-        HexLM_GetLastError(client, error, sizeof(error));
+        xlm_get_last_error(client, error, sizeof(error));
     } else {
-        HexLM_GetLastGlobalError(error, sizeof(error));
+        xlm_get_last_global_error(error, sizeof(error));
     }
     std::cerr << error << "\n";
 }
@@ -58,7 +58,7 @@ int main() {
         return 1;
     }
 
-    HexLM_Config config{};
+    XLM_Config config{};
     config.base_url = env_or_empty("HEXLM_BASE_URL");
     config.app_id = env_or_empty("HEXLM_APP_ID");
     config.device_id = env_or_empty("HEXLM_DEVICE_ID");
@@ -71,24 +71,24 @@ int main() {
     config.consult_key = env_or_empty("HEXLM_CONSULT_KEY");
     config.timeout_ms = 10000;
 
-    HexLM_ClientHandle client = HexLM_CreateClient(&config);
+    XLM_ClientHandle client = xlm_create_client(&config);
     if (client == nullptr) {
         print_last_error(nullptr);
         return 1;
     }
     if (env_or_empty("HEXLM_KEY_LIFECYCLE")[0] != '\0') {
-        HexLM_SetKeyLifecycle(client, env_or_empty("HEXLM_KEY_LIFECYCLE"));
+        xlm_set_key_lifecycle(client, env_or_empty("HEXLM_KEY_LIFECYCLE"));
     }
 
-    HexLM_LoginRequest login{};
+    XLM_LoginRequest login{};
     login.username = env_or_empty("HEXLM_USERNAME");
     login.password = env_or_empty("HEXLM_PASSWORD");
 
-    HexLM_Balance balance{};
-    HexLM_Result result = HexLM_LoginAccount(client, &login, &balance);
-    if (result != HEXLM_OK) {
+    XLM_Balance balance{};
+    XLM_Result result = xlm_login_account(client, &login, &balance);
+    if (result != XLM_OK) {
         print_last_error(client);
-        HexLM_DestroyClient(client);
+        xlm_destroy_client(client);
         return 1;
     }
 
@@ -96,13 +96,13 @@ int main() {
               << ", balance_time=" << balance.balance_time
               << ", balance_points=" << balance.balance_points << "\n";
 
-    HexLM_AuthorizeRequest authReq{};
+    xlm_authorizeRequest authReq{};
     authReq.action = "run";
-    HexLM_AccessDecision decision{};
-    result = HexLM_Authorize(client, &authReq, &decision);
-    if (result != HEXLM_OK) {
+    XLM_AccessDecision decision{};
+    result = xlm_authorize(client, &authReq, &decision);
+    if (result != XLM_OK) {
         print_last_error(client);
-        HexLM_DestroyClient(client);
+        xlm_destroy_client(client);
         return 1;
     }
 
@@ -110,10 +110,10 @@ int main() {
               << ": allowed=" << decision.allowed
               << ", reason=" << decision.reason << "\n";
 
-    result = HexLM_Logout(client);
-    if (result != HEXLM_OK) {
+    result = xlm_logout(client);
+    if (result != XLM_OK) {
         print_last_error(client);
-        HexLM_DestroyClient(client);
+        xlm_destroy_client(client);
         return 1;
     }
 
@@ -121,6 +121,6 @@ int main() {
         std::cout << "smoke logout ok\n";
     }
 
-    HexLM_DestroyClient(client);
+    xlm_destroy_client(client);
     return 0;
 }

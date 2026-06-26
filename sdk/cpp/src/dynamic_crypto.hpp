@@ -3,7 +3,7 @@
 #include <string>
 #include <vector>
 
-namespace hexmlm {
+namespace xlm {
 
 bool is_dynamic_mode(const std::string& encryption_mode);
 bool validate_dynamic_consult_key(const std::string& consult_key, std::string* error);
@@ -45,4 +45,4 @@ bool dynamic_decrypt_reuse_base64_with_shared_secret(const std::string& encrypte
                                                      std::string* output,
                                                      std::string* error);
 
-} // namespace hexmlm
+} // namespace xlm

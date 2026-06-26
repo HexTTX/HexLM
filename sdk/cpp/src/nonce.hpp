@@ -2,8 +2,8 @@
 
 #include <string>
 
-namespace hexmlm {
+namespace xlm {
 
 std::string generate_nonce();
 
-} // namespace hexmlm
+} // namespace xlm

@@ -13,7 +13,7 @@
 #include <string>
 #include <vector>
 
-namespace hexmlm {
+namespace xlm {
 
 namespace {
 
@@ -561,4 +561,4 @@ bool static_public_key_base64_from_private_key_for_test(const std::vector<uint8_
     return true;
 }
 
-} // namespace hexmlm
+} // namespace xlm

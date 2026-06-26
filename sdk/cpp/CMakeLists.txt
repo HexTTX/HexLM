@@ -1,13 +1,13 @@
 cmake_minimum_required(VERSION 3.20)
 
-project(HexLMCppSdk VERSION 0.1.0 LANGUAGES CXX)
+project(XLMRuntime VERSION 0.1.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-add_library(hexmlm_sdk SHARED
-    src/hexmlm_sdk.cpp
+add_library(xlm_runtime SHARED
+    src/xlm_runtime.cpp
     src/client.cpp
     src/http_winhttp.cpp
     src/json_utils.cpp
@@ -18,20 +18,20 @@ add_library(hexmlm_sdk SHARED
     src/static_support.cpp
 )
 
-target_include_directories(hexmlm_sdk
+target_include_directories(xlm_runtime
     PUBLIC
         ${CMAKE_CURRENT_SOURCE_DIR}/include
     PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src
 )
 
-target_compile_definitions(hexmlm_sdk PRIVATE HEXLM_SDK_BUILD)
+target_compile_definitions(xlm_runtime PRIVATE XLM_RUNTIME_BUILD)
 
 if(WIN32)
-    target_link_libraries(hexmlm_sdk PRIVATE winhttp bcrypt)
+    target_link_libraries(xlm_runtime PRIVATE winhttp bcrypt)
 endif()
 
-add_executable(hexmlm_sdk_tests
+add_executable(xlm_runtime_tests
     tests/sdk_tests.cpp
     src/client.cpp
     src/http_winhttp.cpp
@@ -43,42 +43,42 @@ add_executable(hexmlm_sdk_tests
     src/static_support.cpp
 )
 
-target_include_directories(hexmlm_sdk_tests
+target_include_directories(xlm_runtime_tests
     PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/include
         ${CMAKE_CURRENT_SOURCE_DIR}/src
 )
 
-target_link_libraries(hexmlm_sdk_tests PRIVATE hexmlm_sdk)
+target_link_libraries(xlm_runtime_tests PRIVATE xlm_runtime)
 
 if(WIN32)
-    target_link_libraries(hexmlm_sdk_tests PRIVATE winhttp bcrypt)
+    target_link_libraries(xlm_runtime_tests PRIVATE winhttp bcrypt)
 endif()
 
 enable_testing()
-add_test(NAME hexmlm_sdk_tests COMMAND hexmlm_sdk_tests)
+add_test(NAME xlm_runtime_tests COMMAND xlm_runtime_tests)
 
-add_executable(hexmlm_console_client
+add_executable(xlm_console_client
     examples/console_client/main.cpp
 )
 
-target_link_libraries(hexmlm_console_client PRIVATE hexmlm_sdk)
-target_include_directories(hexmlm_console_client PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_link_libraries(xlm_console_client PRIVATE xlm_runtime)
+target_include_directories(xlm_console_client PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
 
-add_test(NAME hexmlm_console_smoke COMMAND hexmlm_console_client)
-set_tests_properties(hexmlm_console_smoke PROPERTIES
+add_test(NAME xlm_console_smoke COMMAND xlm_console_client)
+set_tests_properties(xlm_console_smoke PROPERTIES
     ENVIRONMENT "HEXLM_SMOKE_MODE=1"
     SKIP_RETURN_CODE 77
 )
 
-add_test(NAME hexmlm_console_dynamic_request_smoke COMMAND hexmlm_console_client)
-set_tests_properties(hexmlm_console_dynamic_request_smoke PROPERTIES
+add_test(NAME xlm_console_dynamic_request_smoke COMMAND xlm_console_client)
+set_tests_properties(xlm_console_dynamic_request_smoke PROPERTIES
     ENVIRONMENT "HEXLM_SMOKE_MODE=1;HEXLM_ENCRYPTION_MODE=dynamic;HEXLM_KEY_LIFECYCLE=request"
     SKIP_RETURN_CODE 77
 )
 
-add_test(NAME hexmlm_console_dynamic_session_smoke COMMAND hexmlm_console_client)
-set_tests_properties(hexmlm_console_dynamic_session_smoke PROPERTIES
+add_test(NAME xlm_console_dynamic_session_smoke COMMAND xlm_console_client)
+set_tests_properties(xlm_console_dynamic_session_smoke PROPERTIES
     ENVIRONMENT "HEXLM_SMOKE_MODE=1;HEXLM_ENCRYPTION_MODE=dynamic;HEXLM_KEY_LIFECYCLE=session"
     SKIP_RETURN_CODE 77
 )

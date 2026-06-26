@@ -7,7 +7,7 @@
 #include <string>
 #include <vector>
 
-namespace hexmlm {
+namespace xlm {
 
 namespace {
 
@@ -277,4 +277,4 @@ bool mode_requires_sign(const std::string& encryption_mode) {
     return !(encryption_mode.empty() || encryption_mode == "plain" || encryption_mode == "stone" || encryption_mode == "stoneage");
 }
 
-} // namespace hexmlm
+} // namespace xlm

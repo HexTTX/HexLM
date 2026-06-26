@@ -5,7 +5,7 @@
 #include <random>
 #include <sstream>
 
-namespace hexmlm {
+namespace xlm {
 
 std::string generate_nonce() {
     static thread_local std::mt19937_64 rng{
@@ -18,4 +18,4 @@ std::string generate_nonce() {
     return out.str();
 }
 
-} // namespace hexmlm
+} // namespace xlm

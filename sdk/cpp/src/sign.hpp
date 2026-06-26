@@ -5,7 +5,7 @@
 #include <vector>
 #include <string>
 
-namespace hexmlm {
+namespace xlm {
 
 std::string blake3_hex(const std::string& input);
 std::vector<uint8_t> blake3_derive_key(const std::vector<uint8_t>& input, const std::string& context, size_t output_len);
@@ -18,4 +18,4 @@ bool mode_requires_sign(const std::string& encryption_mode);
 std::string hmac_sha256_hex(const std::string& key, const std::string& message);
 std::string hmac_sha256_hex(const std::string& key, const std::string& message);
 
-} // namespace hexmlm
+} // namespace xlm

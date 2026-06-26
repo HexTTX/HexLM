@@ -11,7 +11,7 @@
 #include <string>
 #include <vector>
 
-namespace hexmlm {
+namespace xlm {
 
 #if defined(_WIN32)
 namespace {
@@ -304,4 +304,4 @@ HttpResponse http_get_json(const std::string& base_url,
 #endif
 }
 
-} // namespace hexmlm
+} // namespace xlm

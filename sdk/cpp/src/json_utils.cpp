@@ -6,7 +6,7 @@
 #include <string>
 #include <vector>
 
-namespace hexmlm {
+namespace xlm {
 
 namespace {
 
@@ -182,4 +182,4 @@ bool json_get_bool(const std::string& json, const std::string& path, bool fallba
     return fallback;
 }
 
-} // namespace hexmlm
+} // namespace xlm

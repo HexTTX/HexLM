@@ -1,4 +1,4 @@
-#include "hexmlm/hexmlm_sdk.h"
+#include "xlm/xlm_runtime.h"
 #include "client.hpp"
 #include "dynamic_crypto.hpp"
 #include "json_utils.hpp"
@@ -29,16 +29,16 @@ namespace {
 
 struct HeartbeatCallbackCapture {
     int calls = 0;
-    HexLM_Result result = HEXLM_OK;
-    HexLM_ErrorInfo error{};
+    XLM_Result result = XLM_OK;
+    XLM_ErrorInfo error{};
 };
 
 struct StopHeartbeatFromCallbackCapture {
-    HexLM_ClientHandle client = nullptr;
+    XLM_ClientHandle client = nullptr;
     std::atomic<int> calls{0};
 };
 
-void capture_heartbeat_callback(HexLM_Result result, const HexLM_Balance* balance, const HexLM_ErrorInfo* error, void* user_data) {
+void capture_heartbeat_callback(XLM_Result result, const XLM_Balance* balance, const XLM_ErrorInfo* error, void* user_data) {
     auto* capture = static_cast<HeartbeatCallbackCapture*>(user_data);
     capture->calls += 1;
     capture->result = result;
@@ -50,92 +50,92 @@ void capture_heartbeat_callback(HexLM_Result result, const HexLM_Balance* balanc
     }
 }
 
-void stop_heartbeat_from_callback(HexLM_Result, const HexLM_Balance*, const HexLM_ErrorInfo*, void* user_data) {
+void stop_heartbeat_from_callback(XLM_Result, const XLM_Balance*, const XLM_ErrorInfo*, void* user_data) {
     auto* capture = static_cast<StopHeartbeatFromCallbackCapture*>(user_data);
     capture->calls.fetch_add(1);
-    HexLM_StopHeartbeat(capture->client);
+    xlm_stop_heartbeat(capture->client);
 }
 
 void test_create_rejects_missing_required_config() {
-    HexLM_Config config{};
+    XLM_Config config{};
     config.base_url = "http://localhost:5173";
     char error[128]{};
 
-    HexLM_ClientHandle client = HexLM_CreateClient(&config);
+    XLM_ClientHandle client = xlm_create_client(&config);
 
     assert(client == nullptr);
-    assert(HexLM_GetLastGlobalError(error, sizeof(error)) == HEXLM_OK);
+    assert(xlm_get_last_global_error(error, sizeof(error)) == XLM_OK);
     assert(std::string(error).find("app_id") != std::string::npos);
 }
 
 void test_create_rejects_lightweight_without_version_key() {
     // With GetConfig, encryption params are optional at create time.
     // This test checks that CreateClient succeeds without version_key.
-    HexLM_Config config{};
+    XLM_Config config{};
     config.base_url = "http://localhost:8000";
     config.app_id = "app-1";
     config.device_id = "device-1";
     config.client_version = "1.0.0";
     config.encryption_mode = "lightweight";
 
-    HexLM_ClientHandle client = HexLM_CreateClient(&config);
+    XLM_ClientHandle client = xlm_create_client(&config);
     assert(client != nullptr);
-    HexLM_DestroyClient(client);
+    xlm_destroy_client(client);
 }
 
 void test_create_rejects_static_without_consult_key() {
     // With GetConfig, encryption params are optional at create time.
-    HexLM_Config config{};
+    XLM_Config config{};
     config.base_url = "http://localhost:8000";
     config.app_id = "app-1";
     config.device_id = "device-1";
     config.client_version = "1.0.0";
     config.encryption_mode = "static";
 
-    HexLM_ClientHandle client = HexLM_CreateClient(&config);
+    XLM_ClientHandle client = xlm_create_client(&config);
     assert(client != nullptr);
-    HexLM_DestroyClient(client);
+    xlm_destroy_client(client);
 }
 
 void test_create_rejects_dynamic_without_consult_key() {
     // With GetConfig, encryption params are optional at create time.
-    HexLM_Config config{};
+    XLM_Config config{};
     config.base_url = "http://localhost:8000";
     config.app_id = "app-1";
     config.device_id = "device-1";
     config.client_version = "1.0.0";
     config.encryption_mode = "dynamic";
 
-    HexLM_ClientHandle client = HexLM_CreateClient(&config);
+    XLM_ClientHandle client = xlm_create_client(&config);
     assert(client != nullptr);
-    HexLM_DestroyClient(client);
+    xlm_destroy_client(client);
 }
 
 void test_json_extracts_nested_login_token() {
     const std::string body =
         R"({"code":100,"message":"登录成功","data":{"token":"session-token","balance_time":30,"balance_points":7,"heartbeat_interval":60}})";
 
-    assert(hexmlm::json_get_int(body, "code") == 100);
-    assert(hexmlm::json_get_string(body, "data.token") == "session-token");
-    assert(hexmlm::json_get_int(body, "data.balance_time") == 30);
-    assert(hexmlm::json_get_int(body, "data.balance_points") == 7);
-    assert(hexmlm::json_get_int(body, "data.heartbeat_interval") == 60);
+    assert(xlm::json_get_int(body, "code") == 100);
+    assert(xlm::json_get_string(body, "data.token") == "session-token");
+    assert(xlm::json_get_int(body, "data.balance_time") == 30);
+    assert(xlm::json_get_int(body, "data.balance_points") == 7);
+    assert(xlm::json_get_int(body, "data.heartbeat_interval") == 60);
 }
 
 void test_json_extracts_access_decision() {
     const std::string body =
         R"({"code":100,"message":"ok","data":{"allowed":true,"reason":"allowed","message":"允许访问","action":"run","billing_mode":"time","balance_time":29,"balance_points":7,"session_status":"online","feature_code":"","quantity":1,"server_time":1776736800}})";
 
-    assert(hexmlm::json_get_bool(body, "data.allowed") == true);
-    assert(hexmlm::json_get_string(body, "data.reason") == "allowed");
-    assert(hexmlm::json_get_string(body, "data.action") == "run");
-    assert(hexmlm::json_get_int(body, "data.balance_time") == 29);
-    assert(hexmlm::json_get_int(body, "data.quantity") == 1);
+    assert(xlm::json_get_bool(body, "data.allowed") == true);
+    assert(xlm::json_get_string(body, "data.reason") == "allowed");
+    assert(xlm::json_get_string(body, "data.action") == "run");
+    assert(xlm::json_get_int(body, "data.balance_time") == 29);
+    assert(xlm::json_get_int(body, "data.quantity") == 1);
 }
 
 void test_nonce_is_non_empty_and_changes() {
-    const std::string first = hexmlm::generate_nonce();
-    const std::string second = hexmlm::generate_nonce();
+    const std::string first = xlm::generate_nonce();
+    const std::string second = xlm::generate_nonce();
 
     assert(first.size() >= 16);
     assert(second.size() >= 16);
@@ -143,7 +143,7 @@ void test_nonce_is_non_empty_and_changes() {
 }
 
 void test_request_sign_matches_go_backend_vectors() {
-    const std::string first = hexmlm::calculate_request_sign(
+    const std::string first = xlm::calculate_request_sign(
         "/client/login",
         R"({"authCode":"alice","password":"secret"})",
         "1776736800",
@@ -151,7 +151,7 @@ void test_request_sign_matches_go_backend_vectors() {
         "sign-key-001");
     assert(first == "af513890d039f4a9b50af026939107ae29fe113fdff9ce91f2e70c82cc3b5015");
 
-    const std::string second = hexmlm::calculate_request_sign(
+    const std::string second = xlm::calculate_request_sign(
         "/client/access/decision",
         R"({"action":"feature","feature_code":"export","quantity":2})",
         "1776736810",
@@ -161,98 +161,98 @@ void test_request_sign_matches_go_backend_vectors() {
 }
 
 void test_error_buffer_truncates_safely() {
-    HexLM_Config config{};
+    XLM_Config config{};
     config.base_url = "http://localhost:8000";
     config.app_id = "app-1";
     config.device_id = "device-1";
 
-    HexLM_ClientHandle client = HexLM_CreateClient(&config);
+    XLM_ClientHandle client = xlm_create_client(&config);
     assert(client != nullptr);
 
     char tiny[4]{};
-    HexLM_Result result = HexLM_GetLastError(client, tiny, sizeof(tiny));
+    XLM_Result result = xlm_get_last_error(client, tiny, sizeof(tiny));
 
-    assert(result == HEXLM_OK);
+    assert(result == XLM_OK);
     assert(tiny[sizeof(tiny) - 1] == '\0');
 
-    HexLM_DestroyClient(client);
+    xlm_destroy_client(client);
 }
 
 void test_error_info_reports_state_category() {
-    HexLM_Config config{};
+    XLM_Config config{};
     config.base_url = "http://localhost:8000";
     config.app_id = "app-1";
     config.device_id = "device-1";
 
-    HexLM_ClientHandle client = HexLM_CreateClient(&config);
+    XLM_ClientHandle client = xlm_create_client(&config);
     assert(client != nullptr);
 
-    HexLM_AuthorizeRequest authReq{};
+    xlm_authorizeRequest authReq{};
     authReq.action = "run";
-    HexLM_Result result = HexLM_Authorize(client, &authReq, nullptr);
-    assert(result == HEXLM_ERROR_STATE);
+    XLM_Result result = xlm_authorize(client, &authReq, nullptr);
+    assert(result == XLM_ERROR_STATE);
 
-    HexLM_ErrorInfo info{};
-    assert(HexLM_GetLastErrorInfo(client, &info) == HEXLM_OK);
-    assert(info.result == HEXLM_ERROR_STATE);
+    XLM_ErrorInfo info{};
+    assert(xlm_get_last_errorInfo(client, &info) == XLM_OK);
+    assert(info.result == XLM_ERROR_STATE);
     assert(info.http_status == 0);
     assert(info.api_code == 0);
     assert(std::string(info.category) == "state");
     assert(std::string(info.message).find("session token") != std::string::npos);
 
-    HexLM_DestroyClient(client);
+    xlm_destroy_client(client);
 }
 
 void test_session_state_can_be_checked_and_cleared() {
-    HexLM_Config config{};
+    XLM_Config config{};
     config.base_url = "http://localhost:8000";
     config.app_id = "app-1";
     config.device_id = "device-1";
 
-    HexLM_ClientHandle client = HexLM_CreateClient(&config);
+    XLM_ClientHandle client = xlm_create_client(&config);
     assert(client != nullptr);
-    assert(HexLM_IsLoggedIn(client) == 0);
+    assert(xlm_is_logged_in(client) == 0);
 
-    assert(HexLM_ClearSession(client) == HEXLM_OK);
-    assert(HexLM_IsLoggedIn(client) == 0);
+    assert(xlm_clear_session(client) == XLM_OK);
+    assert(xlm_is_logged_in(client) == 0);
 
-    HexLM_DestroyClient(client);
+    xlm_destroy_client(client);
 }
 
 void test_recharge_card_rejects_empty_card_code() {
-    HexLM_Config config{};
+    XLM_Config config{};
     config.base_url = "http://localhost:8000";
     config.app_id = "app-1";
     config.device_id = "device-1";
 
-    HexLM_ClientHandle client = HexLM_CreateClient(&config);
+    XLM_ClientHandle client = xlm_create_client(&config);
     assert(client != nullptr);
 
-    HexLM_Balance balance{};
-    HexLM_Result result = HexLM_RechargeCard(client, "", &balance);
-    assert(result == HEXLM_ERROR_INVALID_ARGUMENT);
+    XLM_Balance balance{};
+    XLM_Result result = xlm_recharge_card(client, "", &balance);
+    assert(result == XLM_ERROR_INVALID_ARGUMENT);
 
-    HexLM_ErrorInfo info{};
-    assert(HexLM_GetLastErrorInfo(client, &info) == HEXLM_OK);
-    assert(info.result == HEXLM_ERROR_INVALID_ARGUMENT);
+    XLM_ErrorInfo info{};
+    assert(xlm_get_last_errorInfo(client, &info) == XLM_OK);
+    assert(info.result == XLM_ERROR_INVALID_ARGUMENT);
     assert(std::string(info.category) == "argument");
     assert(std::string(info.message).find("card_code") != std::string::npos);
 
-    HexLM_DestroyClient(client);
+    xlm_destroy_client(client);
 }
 
 void test_parse_balance_response_accepts_recharge_result() {
     std::string error;
-    HexLM_ErrorInfo info{};
-    HexLM_Balance balance{};
+    XLM_ErrorInfo info{};
+    XLM_Balance balance{};
 
-    HexLM_Result result = hexmlm::parse_balance_response(
+    XLM_Result result = xlm::parse_balance_response(
         R"({"code":100,"message":"ok","data":{"added_time":30,"added_points":5,"balance_time":90,"balance_points":12}})",
         &balance,
         &error,
         &info);
 
-    assert(result == HEXLM_OK);
+    assert(result == XLM_OK);
     assert(error.empty());
     assert(balance.balance_time == 90);
     assert(balance.balance_points == 12);
@@ -261,103 +261,103 @@ void test_parse_balance_response_accepts_recharge_result() {
 
 void test_parse_error_info_preserves_api_code() {
     std::string error;
-    HexLM_ErrorInfo info{};
-    HexLM_Result result = hexmlm::parse_login_response(
+    XLM_ErrorInfo info{};
+    XLM_Result result = xlm::parse_login_response(
         R"({"code":401,"message":"balance exhausted","data":{}})",
         nullptr,
         nullptr,
         &error,
         &info);
 
-    assert(result == HEXLM_ERROR_API);
+    assert(result == XLM_ERROR_API);
     assert(error == "balance exhausted");
-    assert(info.result == HEXLM_ERROR_API);
+    assert(info.result == XLM_ERROR_API);
     assert(info.api_code == 401);
     assert(std::string(info.category) == "api");
     assert(std::string(info.message) == "balance exhausted");
 }
 
 void test_heartbeat_worker_lifecycle() {
-    HexLM_Config config{};
+    XLM_Config config{};
     config.base_url = "http://localhost:8000";
     config.app_id = "app-1";
     config.device_id = "device-1";
 
-    HexLM_ClientHandle client = HexLM_CreateClient(&config);
+    XLM_ClientHandle client = xlm_create_client(&config);
     assert(client != nullptr);
-    assert(HexLM_IsHeartbeatRunning(client) == 0);
+    assert(xlm_is_heartbeat_running(client) == 0);
 
-    HexLM_Result start = HexLM_StartHeartbeat(client, 1);
-    assert(start == HEXLM_OK);
-    assert(HexLM_IsHeartbeatRunning(client) == 1);
+    XLM_Result start = xlm_start_heartbeat(client, 1);
+    assert(start == XLM_OK);
+    assert(xlm_is_heartbeat_running(client) == 1);
 
-    HexLM_Result duplicate = HexLM_StartHeartbeat(client, 1);
-    assert(duplicate == HEXLM_ERROR_STATE);
+    XLM_Result duplicate = xlm_start_heartbeat(client, 1);
+    assert(duplicate == XLM_ERROR_STATE);
 
-    HexLM_StopHeartbeat(client);
-    assert(HexLM_IsHeartbeatRunning(client) == 0);
+    xlm_stop_heartbeat(client);
+    assert(xlm_is_heartbeat_running(client) == 0);
 
-    HexLM_DestroyClient(client);
+    xlm_destroy_client(client);
 }
 
 void test_heartbeat_callback_can_be_set_and_cleared() {
-    HexLM_Config config{};
+    XLM_Config config{};
     config.base_url = "http://localhost:8000";
     config.app_id = "app-1";
     config.device_id = "device-1";
 
-    HexLM_ClientHandle client = HexLM_CreateClient(&config);
+    XLM_ClientHandle client = xlm_create_client(&config);
     assert(client != nullptr);
 
     HeartbeatCallbackCapture capture{};
-    assert(HexLM_SetHeartbeatCallback(client, capture_heartbeat_callback, &capture) == HEXLM_OK);
+    assert(xlm_set_heartbeat_callback(client, capture_heartbeat_callback, &capture) == XLM_OK);
 
-    HexLM_Result result = HexLM_Heartbeat(client, nullptr);
-    assert(result == HEXLM_ERROR_STATE);
+    XLM_Result result = xlm_heartbeat(client, nullptr);
+    assert(result == XLM_ERROR_STATE);
     assert(capture.calls == 1);
-    assert(capture.result == HEXLM_ERROR_STATE);
+    assert(capture.result == XLM_ERROR_STATE);
     assert(std::string(capture.error.category) == "state");
 
-    assert(HexLM_SetHeartbeatCallback(client, nullptr, nullptr) == HEXLM_OK);
-    result = HexLM_Heartbeat(client, nullptr);
-    assert(result == HEXLM_ERROR_STATE);
+    assert(xlm_set_heartbeat_callback(client, nullptr, nullptr) == XLM_OK);
+    result = xlm_heartbeat(client, nullptr);
+    assert(result == XLM_ERROR_STATE);
     assert(capture.calls == 1);
 
-    HexLM_DestroyClient(client);
+    xlm_destroy_client(client);
 }
 
 void test_heartbeat_callback_can_stop_background_worker() {
-    HexLM_Config config{};
+    XLM_Config config{};
     config.base_url = "http://localhost:8000";
     config.app_id = "app-1";
     config.device_id = "device-1";
 
-    HexLM_ClientHandle client = HexLM_CreateClient(&config);
+    XLM_ClientHandle client = xlm_create_client(&config);
     assert(client != nullptr);
 
     StopHeartbeatFromCallbackCapture capture{};
     capture.client = client;
-    assert(HexLM_SetHeartbeatCallback(client, stop_heartbeat_from_callback, &capture) == HEXLM_OK);
-    assert(HexLM_StartHeartbeat(client, 1) == HEXLM_OK);
+    assert(xlm_set_heartbeat_callback(client, stop_heartbeat_from_callback, &capture) == XLM_OK);
+    assert(xlm_start_heartbeat(client, 1) == XLM_OK);
 
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
-    while (HexLM_IsHeartbeatRunning(client) && std::chrono::steady_clock::now() < deadline) {
+    while (xlm_is_heartbeat_running(client) && std::chrono::steady_clock::now() < deadline) {
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
 
     assert(capture.calls.load() == 1);
-    assert(HexLM_IsHeartbeatRunning(client) == 0);
+    assert(xlm_is_heartbeat_running(client) == 0);
 
-    HexLM_DestroyClient(client);
+    xlm_destroy_client(client);
 }
 
 void test_heartbeat_backoff_is_bounded_and_resets() {
-    assert(hexmlm::heartbeat_backoff_seconds(30, 0) == 30);
-    assert(hexmlm::heartbeat_backoff_seconds(30, 1) == 30);
-    assert(hexmlm::heartbeat_backoff_seconds(30, 2) == 60);
-    assert(hexmlm::heartbeat_backoff_seconds(30, 3) == 120);
-    assert(hexmlm::heartbeat_backoff_seconds(30, 8) == 120);
-    assert(hexmlm::heartbeat_backoff_seconds(0, 3) == 120);
+    assert(xlm::heartbeat_backoff_seconds(30, 0) == 30);
+    assert(xlm::heartbeat_backoff_seconds(30, 1) == 30);
+    assert(xlm::heartbeat_backoff_seconds(30, 2) == 60);
+    assert(xlm::heartbeat_backoff_seconds(30, 3) == 120);
+    assert(xlm::heartbeat_backoff_seconds(30, 8) == 120);
+    assert(xlm::heartbeat_backoff_seconds(0, 3) == 120);
 }
 
 void test_lightweight_decrypt_matches_go_backend_vector() {
@@ -367,7 +367,7 @@ void test_lightweight_decrypt_matches_go_backend_vector() {
 
     std::string plaintext;
     std::string error;
-    const bool ok = hexmlm::lightweight_decrypt_base64(encrypted, version_key, &plaintext, &error);
+    const bool ok = xlm::lightweight_decrypt_base64(encrypted, version_key, &plaintext, &error);
 
     assert(ok);
     assert(error.empty());
@@ -382,8 +382,8 @@ void test_lightweight_encrypt_uses_supplied_nonce_and_round_trips() {
     std::string encrypted;
     std::string decrypted;
     std::string error;
-    assert(hexmlm::lightweight_encrypt_base64_with_nonce(plaintext, version_key, nonce, &encrypted, &error));
-    assert(hexmlm::lightweight_decrypt_base64(encrypted, version_key, &decrypted, &error));
+    assert(xlm::lightweight_encrypt_base64_with_nonce(plaintext, version_key, nonce, &encrypted, &error));
+    assert(xlm::lightweight_decrypt_base64(encrypted, version_key, &decrypted, &error));
     assert(decrypted == plaintext);
 }
 
@@ -391,11 +391,11 @@ void test_lightweight_rejects_bad_inputs() {
     std::string output;
     std::string error;
 
-    assert(!hexmlm::lightweight_decrypt_base64("AQID", "short-key", &output, &error));
+    assert(!xlm::lightweight_decrypt_base64("AQID", "short-key", &output, &error));
     assert(error.find("version key") != std::string::npos);
 
     error.clear();
-    assert(!hexmlm::lightweight_decrypt_base64("AQID", "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=", &output, &error));
+    assert(!xlm::lightweight_decrypt_base64("AQID", "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=", &output, &error));
     assert(error.find("ciphertext") != std::string::npos);
 }
 
@@ -417,7 +417,7 @@ void test_static_encrypt_matches_go_backend_vector() {
 
     std::string encrypted;
     std::string error;
-    assert(hexmlm::static_encrypt_base64_with_private_key_and_nonce(
+    assert(xlm::static_encrypt_base64_with_private_key_and_nonce(
         plaintext,
         server_public_key,
         client_private_key,
@@ -439,7 +439,7 @@ void test_static_public_key_matches_go_backend_vector() {
     };
     std::string public_key;
     std::string error;
-    assert(hexmlm::static_public_key_base64_from_private_key_for_test(client_private_key, &public_key, &error));
+    assert(xlm::static_public_key_base64_from_private_key_for_test(client_private_key, &public_key, &error));
     assert(error.empty());
     assert(public_key == "eaYx7t4b+cmPEgMs3q3Q56B5OY/HhriMyEbsia+FpRo=");
 }
@@ -457,7 +457,7 @@ void test_static_decrypt_matches_go_backend_vector() {
 
     std::string plaintext;
     std::string error;
-    assert(hexmlm::static_decrypt_base64_with_private_key(
+    assert(xlm::static_decrypt_base64_with_private_key(
         encrypted,
         client_private_key,
         "app-static-001",
@@ -492,12 +492,12 @@ void test_dynamic_encrypt_and_decrypt_round_trips_with_fixed_nonce() {
     std::string error;
     std::string server_public_key;
     std::string client_public_key;
-    assert(hexmlm::static_public_key_base64_from_private_key_for_test(server_private_key, &server_public_key, &error));
+    assert(xlm::static_public_key_base64_from_private_key_for_test(server_private_key, &server_public_key, &error));
     assert(error.empty());
-    assert(hexmlm::static_public_key_base64_from_private_key_for_test(client_private_key, &client_public_key, &error));
+    assert(xlm::static_public_key_base64_from_private_key_for_test(client_private_key, &client_public_key, &error));
     assert(error.empty());
 
-    assert(hexmlm::dynamic_encrypt_base64_with_private_key_and_nonce(
+    assert(xlm::dynamic_encrypt_base64_with_private_key_and_nonce(
         plaintext,
         server_public_key,
         client_private_key,
@@ -507,7 +507,7 @@ void test_dynamic_encrypt_and_decrypt_round_trips_with_fixed_nonce() {
         &encrypted,
         &error));
     assert(error.empty());
-    assert(hexmlm::dynamic_decrypt_base64_with_private_key(
+    assert(xlm::dynamic_decrypt_base64_with_private_key(
         encrypted,
         server_private_key,
         "app-dynamic-001",
@@ -517,7 +517,7 @@ void test_dynamic_encrypt_and_decrypt_round_trips_with_fixed_nonce() {
     assert(error.empty());
     assert(decrypted == plaintext);
 
-    assert(hexmlm::dynamic_encrypt_base64_with_private_key_and_nonce(
+    assert(xlm::dynamic_encrypt_base64_with_private_key_and_nonce(
         plaintext,
         client_public_key,
         server_private_key,
@@ -527,7 +527,7 @@ void test_dynamic_encrypt_and_decrypt_round_trips_with_fixed_nonce() {
         &encrypted,
         &error));
     assert(error.empty());
-    assert(hexmlm::dynamic_decrypt_base64_with_private_key(
+    assert(xlm::dynamic_decrypt_base64_with_private_key(
         encrypted,
         client_private_key,
         "app-dynamic-001",
@@ -538,9 +538,9 @@ void test_dynamic_encrypt_and_decrypt_round_trips_with_fixed_nonce() {
     assert(decrypted == plaintext);
 
     std::vector<uint8_t> shared_secret;
-    assert(hexmlm::dynamic_shared_secret_from_private_key_and_peer_key(client_private_key, server_public_key, &shared_secret, &error));
+    assert(xlm::dynamic_shared_secret_from_private_key_and_peer_key(client_private_key, server_public_key, &shared_secret, &error));
     assert(error.empty());
-    assert(hexmlm::dynamic_encrypt_reuse_base64(
+    assert(xlm::dynamic_encrypt_reuse_base64(
         plaintext,
         shared_secret,
         "app-dynamic-001",
@@ -548,7 +548,7 @@ void test_dynamic_encrypt_and_decrypt_round_trips_with_fixed_nonce() {
         &encrypted,
         &error));
     assert(error.empty());
-    assert(hexmlm::dynamic_decrypt_reuse_base64_with_shared_secret(
+    assert(xlm::dynamic_decrypt_reuse_base64_with_shared_secret(
         encrypted,
         shared_secret,
         "app-dynamic-001",
@@ -560,7 +560,7 @@ void test_dynamic_encrypt_and_decrypt_round_trips_with_fixed_nonce() {
 }
 
 void test_dynamic_mode_uses_configured_session_lifecycle() {
-    HexLM_Config config{};
+    XLM_Config config{};
     config.base_url = "http://localhost:8000";
     config.app_id = "app-1";
     config.device_id = "device-1";
@@ -568,172 +568,172 @@ void test_dynamic_mode_uses_configured_session_lifecycle() {
     config.encryption_mode = "dynamic";
     config.consult_key = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=";
 
-    HexLM_ClientHandle client = HexLM_CreateClient(&config);
+    XLM_ClientHandle client = xlm_create_client(&config);
     assert(client != nullptr);
-    assert(HexLM_SetKeyLifecycle(client, "session") == HEXLM_OK);
-    HexLM_DestroyClient(client);
+    assert(xlm_set_key_lifecycle(client, "session") == XLM_OK);
+    xlm_destroy_client(client);
 }
 
 } // namespace
 
 
 void test_create_accepts_config_without_encryption_params() {
-    HexLM_Config config{};
+    XLM_Config config{};
     config.base_url = "http://localhost:8000";
     config.app_id = "app-1";
     config.device_id = "device-1";
-    HexLM_ClientHandle client = HexLM_CreateClient(&config);
+    XLM_ClientHandle client = xlm_create_client(&config);
     assert(client != nullptr);
-    HexLM_DestroyClient(client);
+    xlm_destroy_client(client);
 }
 
 void test_get_config_parses_crypto_params() {
     const std::string body =
         R"({"code":100,"message":"ok","data":{"encryption_mode":"lightweight","consult_key":"","sign_key":"test-sign-key","version_key":"MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=","billing_mode":"time","heartbeat_interval":30}})";
-    assert(hexmlm::json_get_string(body, "data.encryption_mode") == "lightweight");
-    assert(hexmlm::json_get_string(body, "data.sign_key") == "test-sign-key");
-    assert(hexmlm::json_get_string(body, "data.version_key") == "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=");
+    assert(xlm::json_get_string(body, "data.encryption_mode") == "lightweight");
+    assert(xlm::json_get_string(body, "data.sign_key") == "test-sign-key");
+    assert(xlm::json_get_string(body, "data.version_key") == "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=");
 }
 
 void test_authorize_rejects_invalid_action() {
-    HexLM_Config config{};
+    XLM_Config config{};
     config.base_url = "http://localhost:8000";
     config.app_id = "app-1";
     config.device_id = "device-1";
-    HexLM_ClientHandle client = HexLM_CreateClient(&config);
+    XLM_ClientHandle client = xlm_create_client(&config);
     assert(client != nullptr);
-    HexLM_AuthorizeRequest req{};
+    xlm_authorizeRequest req{};
     req.action = "invalid";
-    HexLM_AccessDecision decision{};
-    assert(HexLM_Authorize(client, &req, &decision) == HEXLM_ERROR_INVALID_ARGUMENT);
-    HexLM_DestroyClient(client);
+    XLM_AccessDecision decision{};
+    assert(xlm_authorize(client, &req, &decision) == XLM_ERROR_INVALID_ARGUMENT);
+    xlm_destroy_client(client);
 }
 
 void test_authorize_feature_requires_feature_code() {
-    HexLM_Config config{};
+    XLM_Config config{};
     config.base_url = "http://localhost:8000";
     config.app_id = "app-1";
     config.device_id = "device-1";
-    HexLM_ClientHandle client = HexLM_CreateClient(&config);
+    XLM_ClientHandle client = xlm_create_client(&config);
     assert(client != nullptr);
-    HexLM_AuthorizeRequest req{};
+    xlm_authorizeRequest req{};
     req.action = "feature";
-    assert(HexLM_Authorize(client, &req, nullptr) == HEXLM_ERROR_INVALID_ARGUMENT);
-    HexLM_DestroyClient(client);
+    assert(xlm_authorize(client, &req, nullptr) == XLM_ERROR_INVALID_ARGUMENT);
+    xlm_destroy_client(client);
 }
 
 void test_ping_rejects_null_client() {
-    assert(HexLM_Ping(nullptr) == HEXLM_ERROR_INVALID_ARGUMENT);
+    assert(xlm_ping(nullptr) == XLM_ERROR_INVALID_ARGUMENT);
 }
 
 void test_unbind_rejects_null_client() {
-    assert(HexLM_UnbindDevice(nullptr) == HEXLM_ERROR_INVALID_ARGUMENT);
+    assert(xlm_unbind_device(nullptr) == XLM_ERROR_INVALID_ARGUMENT);
 }
 
 void test_cloud_save_rejects_empty_key() {
-    HexLM_Config config{};
+    XLM_Config config{};
     config.base_url = "http://localhost:8000";
     config.app_id = "app-1";
     config.device_id = "device-1";
-    HexLM_ClientHandle client = HexLM_CreateClient(&config);
+    XLM_ClientHandle client = xlm_create_client(&config);
     assert(client != nullptr);
-    assert(HexLM_CloudSave(client, "", "value") == HEXLM_ERROR_INVALID_ARGUMENT);
-    assert(HexLM_CloudSave(client, "key", "") == HEXLM_ERROR_INVALID_ARGUMENT);
-    HexLM_DestroyClient(client);
+    assert(xlm_cloud_save(client, "", "value") == XLM_ERROR_INVALID_ARGUMENT);
+    assert(xlm_cloud_save(client, "key", "") == XLM_ERROR_INVALID_ARGUMENT);
+    xlm_destroy_client(client);
 }
 
 void test_cloud_read_rejects_empty_key() {
-    HexLM_Config config{};
+    XLM_Config config{};
     config.base_url = "http://localhost:8000";
     config.app_id = "app-1";
     config.device_id = "device-1";
-    HexLM_ClientHandle client = HexLM_CreateClient(&config);
+    XLM_ClientHandle client = xlm_create_client(&config);
     assert(client != nullptr);
     char buf[64]{};
-    assert(HexLM_CloudRead(client, "", buf, sizeof(buf)) == HEXLM_ERROR_INVALID_ARGUMENT);
-    HexLM_DestroyClient(client);
+    assert(xlm_cloud_read(client, "", buf, sizeof(buf)) == XLM_ERROR_INVALID_ARGUMENT);
+    xlm_destroy_client(client);
 }
 
 void test_cloud_list_rejects_null_count() {
-    HexLM_Config config{};
+    XLM_Config config{};
     config.base_url = "http://localhost:8000";
     config.app_id = "app-1";
     config.device_id = "device-1";
-    HexLM_ClientHandle client = HexLM_CreateClient(&config);
+    XLM_ClientHandle client = xlm_create_client(&config);
     assert(client != nullptr);
-    HexLM_CloudEntry entries[4]{};
-    assert(HexLM_CloudList(client, entries, nullptr, 4) == HEXLM_ERROR_INVALID_ARGUMENT);
-    HexLM_DestroyClient(client);
+    XLM_CloudEntry entries[4]{};
+    assert(xlm_cloud_list(client, entries, nullptr, 4) == XLM_ERROR_INVALID_ARGUMENT);
+    xlm_destroy_client(client);
 }
 
 void test_register_rejects_empty_username() {
-    HexLM_Config config{};
+    XLM_Config config{};
     config.base_url = "http://localhost:8000";
     config.app_id = "app-1";
     config.device_id = "device-1";
-    HexLM_ClientHandle client = HexLM_CreateClient(&config);
+    XLM_ClientHandle client = xlm_create_client(&config);
     assert(client != nullptr);
-    HexLM_RegisterRequest req{};
+    xlm_registerRequest req{};
     req.username = "";
     req.password = "secret";
-    assert(HexLM_Register(client, &req) == HEXLM_ERROR_INVALID_ARGUMENT);
+    assert(xlm_register(client, &req) == XLM_ERROR_INVALID_ARGUMENT);
     req.username = "user";
     req.password = "";
-    assert(HexLM_Register(client, &req) == HEXLM_ERROR_INVALID_ARGUMENT);
-    HexLM_DestroyClient(client);
+    assert(xlm_register(client, &req) == XLM_ERROR_INVALID_ARGUMENT);
+    xlm_destroy_client(client);
 }
 
 void test_change_password_rejects_empty_fields() {
-    HexLM_Config config{};
+    XLM_Config config{};
     config.base_url = "http://localhost:8000";
     config.app_id = "app-1";
     config.device_id = "device-1";
-    HexLM_ClientHandle client = HexLM_CreateClient(&config);
+    XLM_ClientHandle client = xlm_create_client(&config);
     assert(client != nullptr);
-    HexLM_ChangePasswordRequest req{};
-    assert(HexLM_ChangePassword(client, &req) == HEXLM_ERROR_INVALID_ARGUMENT);
+    xlm_change_passwordRequest req{};
+    assert(xlm_change_password(client, &req) == XLM_ERROR_INVALID_ARGUMENT);
     req.username = "user";
     req.old_password = "old";
     req.new_password = "";
-    assert(HexLM_ChangePassword(client, &req) == HEXLM_ERROR_INVALID_ARGUMENT);
-    HexLM_DestroyClient(client);
+    assert(xlm_change_password(client, &req) == XLM_ERROR_INVALID_ARGUMENT);
+    xlm_destroy_client(client);
 }
 
 void test_reset_request_rejects_empty_username() {
-    HexLM_Config config{};
+    XLM_Config config{};
     config.base_url = "http://localhost:8000";
     config.app_id = "app-1";
     config.device_id = "device-1";
-    HexLM_ClientHandle client = HexLM_CreateClient(&config);
+    XLM_ClientHandle client = xlm_create_client(&config);
     assert(client != nullptr);
-    HexLM_ResetRequestInput input{};
-    assert(HexLM_ResetRequest(client, &input) == HEXLM_ERROR_INVALID_ARGUMENT);
-    HexLM_DestroyClient(client);
+    xlm_reset_requestInput input{};
+    assert(xlm_reset_request(client, &input) == XLM_ERROR_INVALID_ARGUMENT);
+    xlm_destroy_client(client);
 }
 
 
 void test_cloud_del_rejects_empty_key() {
-    HexLM_Config config{};
+    XLM_Config config{};
     config.base_url = "http://localhost:8000";
     config.app_id = "app-1";
     config.device_id = "device-1";
-    HexLM_ClientHandle client = HexLM_CreateClient(&config);
+    XLM_ClientHandle client = xlm_create_client(&config);
     assert(client != nullptr);
-    assert(HexLM_CloudDel(client, "") == HEXLM_ERROR_INVALID_ARGUMENT);
-    HexLM_DestroyClient(client);
+    assert(xlm_cloud_del(client, "") == XLM_ERROR_INVALID_ARGUMENT);
+    xlm_destroy_client(client);
 }
 
 
 void test_hmac_sha256_matches_go_backend() {
     const std::string key = "test-key-001";
     const std::string msg = "lightweight|||time";
-    const std::string result = hexmlm::hmac_sha256_hex(key, msg);
+    const std::string result = xlm::hmac_sha256_hex(key, msg);
     assert(result == "a1cf10f473859c45db6faf714e99c3caffd5bd092dce112adf439e07f1ea4c5a");
 }
 
 void test_hmac_sha256_empty_key_returns_hash() {
     // BCrypt HMAC-SHA256 with empty key still produces a hash
-    assert(hexmlm::hmac_sha256_hex("", "test") != "");
+    assert(xlm::hmac_sha256_hex("", "test") != "");
 }
 
 int main() {
@@ -779,6 +779,6 @@ int main() {
     test_dynamic_encrypt_and_decrypt_round_trips_with_fixed_nonce();
     test_dynamic_mode_uses_configured_session_lifecycle();
 
-    std::cout << "hexmlm_sdk_tests passed\n";
+    std::cout << "xlm_runtime_tests passed\n";
     return 0;
 }

@@ -8,7 +8,7 @@
 #include <string>
 #include <vector>
 
-namespace hexmlm {
+namespace xlm {
 
 namespace {
 
@@ -193,4 +193,4 @@ bool lightweight_decrypt_base64(const std::string& encrypted_base64, const std::
     return true;
 }
 
-} // namespace hexmlm
+} // namespace xlm
