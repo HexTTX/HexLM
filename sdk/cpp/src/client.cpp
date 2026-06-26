@@ -798,6 +798,16 @@ XLM_Result Client::post_json(const std::string& path, const std::string& body, b
             *response_body = response.body;
         }
     }
+    if (response_body && !response_body->empty()) {
+        auto it = response.headers.find("x-response-sign");
+        if (it == response.headers.end()) it = response.headers.find("X-Response-Sign");
+        if (it != response.headers.end() && !it->second.empty() && !sign_key_store_.empty()) {
+            if (hmac_sha256_hex(sign_key_store_.get(), *response_body) != it->second) {
+                set_last_error_info(XLM_ERROR_JSON, "crypto", "response signature mismatch");
+                return XLM_ERROR_JSON;
+            }
+        }
+    }
     return XLM_OK;
 }
 
@@ -830,6 +840,26 @@ XLM_Result Client::get_request(const std::string& path, bool requires_session, s
             }
         } else {
             *response_body = response.body;
+        }
+    }
+    if (response_body && !response_body->empty()) {
+        auto it = response.headers.find("x-response-sign");
+        if (it == response.headers.end()) it = response.headers.find("X-Response-Sign");
+        if (it != response.headers.end() && !it->second.empty() && !sign_key_store_.empty()) {
+            if (hmac_sha256_hex(sign_key_store_.get(), *response_body) != it->second) {
+                set_last_error_info(XLM_ERROR_JSON, "crypto", "response signature mismatch");
+                return XLM_ERROR_JSON;
+            }
+        }
+        if (!response_body->empty()) {
+            auto it = response.headers.find("x-response-sign");
+            if (it == response.headers.end()) it = response.headers.find("X-Response-Sign");
+            if (it != response.headers.end() && !it->second.empty() && !sign_key_store_.empty()) {
+                if (hmac_sha256_hex(sign_key_store_.get(), *response_body) != it->second) {
+                    set_last_error_info(XLM_ERROR_JSON, "crypto", "response signature mismatch");
+                    return XLM_ERROR_JSON;
+                }
+            }
         }
     }
     return XLM_OK;
