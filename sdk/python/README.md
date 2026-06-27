@@ -1,80 +1,87 @@
 # XLM Python Runtime
 
-HexLM ¿Í»§¶Ë SDK µÄ Python ÊµÏÖ¡£
+è¿™æ˜¯ HexLM å®¢æˆ·ç«¯ SDK çš„ Python å®ç°ï¼Œæ”¯æŒ Python 3.11+ã€‚
 
-## 16 ¸öºËĞÄÒµÎñ·½·¨
+## 16 ä¸ªæ ¸å¿ƒä¸šåŠ¡æ–¹æ³•
 
-| # | ·½·¨ | ºó¶Ë¶Ëµã | ĞèÒª Session |
-|---|---|---|---|
-| 1 | `get_config` | `GET /public/client/config` | ·ñ |
-| 2 | `register` | `POST /client/register` | ·ñ |
-| 3 | `change_password` | `POST /client/change-password` | ·ñ |
-| 4 | `reset_password` | `POST /client/reset/*` | ·ñ |
-| 5 | `login_account` | `POST /client/login` | ·ñ |
-| 6 | `authorize` | `POST /client/access/decision` | ÊÇ |
-| 7 | `ping` | `GET /ping` | ·ñ |
-| 8 | `heartbeat` / `start_heartbeat` | `POST /client/heartbeat` | ÊÇ |
-| 9 | `recharge_card` | `POST /client/recharge` | ÊÇ |
-| 10 | `unbind_device` | `POST /client/unbind` | ÊÇ |
-| 11 | `logout` | `POST /client/logout` | ÊÇ |
-| 12 | `deduct_points` | `POST /client/deduct` | ÊÇ |
-| 13 | `cloud_read` | `GET /client/storage/:key` | ÊÇ |
-| 14 | `cloud_save` | `POST /client/storage` | ÊÇ |
-| 15 | `cloud_list` | `GET /client/storage` | ÊÇ |
+| # | æ–¹æ³• | å‡½æ•° | åç«¯ç«¯ç‚¹ | éœ€è¦ Session |
+|---|---|---|---|---|
+| 1 | è·å–é…ç½® | get_config | GET /public/client/config | å¦ |
+| 2 | ç”¨æˆ·æ³¨å†Œ | register | POST /client/register | å¦ |
+| 3 | å¯†ç ä¿®æ”¹ | change_password | POST /client/change-password | å¦ |
+| 4 | å¯†ç é‡ç½® | reset_password | POST /client/reset/* | å¦ |
+| 5 | ç”¨æˆ·ç™»å½• | login_account | POST /client/login | å¦ |
+| 6 | æˆæƒéªŒè¯ | authorize | POST /client/access/decision | æ˜¯ |
+| 7 | Ping æµ‹è¯• | ping | GET /ping | å¦ |
+| 8 | å¿ƒè·³å®ˆæŠ¤ | heartbeat / start_heartbeat | POST /client/heartbeat | æ˜¯ |
+| 9 | ç”¨æˆ·å……å€¼ | recharge_card | POST /client/recharge | æ˜¯ |
+| 10 | è§£ç»‘å½“å‰ | unbind_device | POST /client/unbind | æ˜¯ |
+| 11 | é€€å‡ºç™»å½• | logout | POST /client/logout | æ˜¯ |
+| 12 | æ‰£å‡ç‚¹æ•° | deduct_points | POST /client/deduct | æ˜¯ |
+| 13 | äº‘ç«¯è¯»å– | cloud_read | GET /client/storage/:key | æ˜¯ |
+| 14 | äº‘ç«¯ä¿å­˜ | cloud_save | POST /client/storage | æ˜¯ |
+| 15 | äº‘ç«¯åˆ—è¡¨ | cloud_list | GET /client/storage | æ˜¯ |
 
-### ¸¨Öú·½·¨
+### è¾…åŠ©æ–¹æ³•
 
-| ·½·¨ | ËµÃ÷ |
+| æ–¹æ³• | è¯´æ˜ |
 |---|---|
-| `set_heartbeat_callback` / `start_heartbeat` / `stop_heartbeat` | ºóÌ¨ĞÄÌø |
-| `is_heartbeat_running` / `is_logged_in` | ×´Ì¬²éÑ¯ |
-| `clear_session` / `cloud_del` | »á»°ÇåÀí / ÔÆ¶ËÉ¾³ı |
+| XlmClient() / del | SDK ç”Ÿå‘½å‘¨æœŸ |
+| set_heartbeat_callback / start_heartbeat / stop_heartbeat | åå°å¿ƒè·³çº¿ç¨‹ç®¡ç† |
+| is_heartbeat_running / is_logged_in | çŠ¶æ€æŸ¥è¯¢ |
+| clear_session | æ¸…é™¤æœ¬åœ°ä¼šè¯ |
+| cloud_del | äº‘ç«¯åˆ é™¤ |
 
-## Éè¼ÆÀíÄî
+## è®¾è®¡ç†å¿µï¼šé…ç½®å‘ç°ä¼˜å…ˆ
 
 ```python
 from xlm_runtime.models import XlmConfig
 from xlm_runtime.client import XlmClient
-
 config = XlmConfig(base_url="http://localhost:8000", app_id="your-app", device_id="demo-001")
 client = XlmClient(config)
-client.get_config()  # ×Ô¶¯»ñÈ¡¼ÓÃÜ²ÎÊı
-
-# µÇÂ¼
+client.get_config()  # è‡ªåŠ¨è·å–åŠ å¯†å‚æ•°
 result, balance = client.login_account(LoginRequest(username="user", password="pass"))
-
-# ÊÚÈ¨
 result, decision = client.authorize(AuthorizeRequest(action="run"))
 ```
 
-## °²×°ÒÀÀµ
+## å½“å‰æ”¯æŒçš„åŠ å¯†æ¨¡å¼
 
-```bash
-pip install cryptography  # Static/Dynamic ¼ÓÃÜËùĞè
-```
+| æ¨¡å¼ | åŠ å¯†ç®—æ³• | å¯†é’¥æ¥æº |
+|---|---|---|
+| plain / stone | æ— åŠ å¯† | - |
+| lightweight | Blake3 derive-key + XOR | GetConfig æˆ–æœ¬åœ°é…ç½® version_key |
+| static | X25519 + AES-128-GCM | GetConfig è·å– consult_key |
+| dynamic | X25519 + AES-128-GCM | GetConfig è·å– consult_key |
 
-## ÔËĞĞ²âÊÔ
-
-```bash
-cd sdk/python
-python -c "import sys; sys.path.insert(0,'.'); exec(open('tests/test_client.py').read())"
-```
-
-## ÏîÄ¿½á¹¹
+## ç›®å½•ç»“æ„
 
 ```
 sdk/python/
-©À©¤©¤ xlm_runtime/
-©¦   ©À©¤©¤ client.py          # Ö÷ÊµÏÖ
-©¦   ©À©¤©¤ models.py          # Êı¾İÄ£ĞÍ
-©¦   ©À©¤©¤ keystore.py        # XOR ÃÜÔ¿±£»¤
-©¦   ©À©¤©¤ sign.py            # HMAC-SHA256 Ç©Ãû
-©¦   ©À©¤©¤ transport.py       # HTTP ´«Êä
-©¦   ©À©¤©¤ json_helper.py     # JSON Â·¾¶ÌáÈ¡
-©¦   ©¸©¤©¤ crypto/
-©¦       ©À©¤©¤ lightweight.py # Blake3 XOR ¼ÓÃÜ
-©¦       ©À©¤©¤ static_crypto.py   # X25519 + AES-GCM
-©¦       ©¸©¤©¤ dynamic_crypto.py  # X25519 + AES-GCM
-©À©¤©¤ tests/
-©¸©¤©¤ examples/
+  xlm_runtime/
+    client.py        # ä¸»å®ç°
+    models.py        # æ•°æ®æ¨¡å‹
+    keystore.py      # å¯†é’¥ä¿æŠ¤
+    sign.py          # HMAC ç­¾å
+    transport.py     # HTTP ä¼ è¾“
+    json_helper.py   # JSON å·¥å…·
+    crypto/          # åŠ å¯†æ¨¡å—
+  tests/test_client.py
+  examples/console_client.py
+```
+
+## æ„å»ºä¸æµ‹è¯•
+
+```bash
+pip install cryptography
+cd sdk/python && python tests/test_client.py
+```
+
+## ç¤ºä¾‹
+
+```bash
+export XLM_BASE_URL=http://localhost:8000
+export XLM_APP_ID=your-app
+export XLM_USERNAME=user
+export XLM_PASSWORD=pass
+python examples/console_client.py
 ```
