@@ -12,6 +12,7 @@ public class XlmClient : IXlmClient
     private readonly KeyStore _consultKey = new();
     private readonly KeyStore _sessionToken = new();
     private readonly KeyStore _resetToken = new();
+    private byte[]? _reqPrivateKey;
     private string _encMode = "plain";
     private string _lastErr = "";
     private ErrorInfo _lastErrInfo = new();
@@ -275,6 +276,13 @@ public class XlmClient : IXlmClient
               Size = JsonHelper.GetInt64(resp, $"data.items[{i}].size"),
               UpdatedAt = JsonHelper.GetInt64(resp, $"data.items[{i}].updated_at") };
         return XlmResult.Ok;
+    }
+
+    public XlmResult CloudDel(string key)
+    {
+        if (string.IsNullOrEmpty(key))
+        { SetError(XlmResult.ErrorInvalidArgument, "argument", "key required"); return XlmResult.ErrorInvalidArgument; }
+        return Send("DELETE", $"/client/storage/{key}", "{}", true, out _);
     }
 
     public XlmResult ClearSession() { _sessionToken.Clear(); return XlmResult.Ok; }

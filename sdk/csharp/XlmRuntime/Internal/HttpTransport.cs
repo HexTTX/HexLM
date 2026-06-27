@@ -33,6 +33,14 @@ internal class HttpTransport : IDisposable
         return _client.Send(request);
     }
 
+    public HttpResponseMessage DeleteJson(string path, Dictionary<string, string> headers)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Delete, _baseUrl + path);
+        foreach (var h in headers)
+            request.Headers.TryAddWithoutValidation(h.Key, h.Value);
+        return _client.Send(request);
+    }
+
     public void Dispose()
     {
         if (!_disposed)

@@ -43,6 +43,7 @@ public interface IXlmClient : IDisposable
     XlmResult CloudSave(string key, string value);
     XlmResult CloudRead(string key, out string value);
     XlmResult CloudList(out CloudEntry[] entries, out int count);
+    XlmResult CloudDel(string key);
 
     // 辅助
     XlmResult ClearSession();
