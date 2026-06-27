@@ -7,6 +7,8 @@ from . import sign
 from .keystore import KeyStore
 from .transport import post_json, get_json, delete_json
 from .crypto.lightweight import is_lightweight, encrypt as lw_encrypt, decrypt as lw_decrypt
+from .crypto.static_crypto import is_static, encrypt as st_encrypt, decrypt_with_private_key as st_decrypt
+from .crypto.dynamic_crypto import encrypt as dy_encrypt, decrypt_with_private_key as dy_decrypt
 
 
 class XlmClient:
@@ -26,6 +28,7 @@ class XlmClient:
         self._hb_thread = None
         self._hb_callback = None
         self._hb_failures = 0
+        self._last_privkey = b""
 
     def _set_err(self, r, cat, msg, hs=0, ac=0):
         self._last_err = {'result':r,'category':cat,'message':msg,'http_status':hs,'api_code':ac}
