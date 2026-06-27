@@ -1,0 +1,247 @@
+import json, uuid, time, threading
+from typing import Optional
+
+from .models import *
+from . import json_helper as jh
+from . import sign
+from .keystore import KeyStore
+from .transport import post_json, get_json, delete_json
+from .crypto.lightweight import is_lightweight, encrypt as lw_encrypt, decrypt as lw_decrypt
+
+
+class XlmClient:
+    def __init__(self, config):
+        self._cfg = config
+        self._sign_key = KeyStore()
+        self._version_key = KeyStore()
+        self._consult_key = KeyStore()
+        self._session_token = KeyStore()
+        self._reset_token = KeyStore()
+        self._enc_mode = config.encryption_mode or 'plain'
+        self._last_err = {}
+        self._sign_key.set(config.sign_key)
+        self._version_key.set(config.version_key)
+        self._consult_key.set(config.consult_key)
+        self._hb_stop = threading.Event()
+        self._hb_thread = None
+        self._hb_callback = None
+        self._hb_failures = 0
+
+    def _set_err(self, r, cat, msg, hs=0, ac=0):
+        self._last_err = {'result':r,'category':cat,'message':msg,'http_status':hs,'api_code':ac}
+    @property
+    def last_error(self): return self._last_err.get('message','')
+    @property
+    def is_logged_in(self): return not self._session_token.empty
+    @staticmethod
+    def _ts(): return str(int(time.time()))
+    @staticmethod
+    def _nonce(): return uuid.uuid4().hex[:16]
+
+    def _hdrs(self, path, body, ns, ts, nonce):
+        h = {"Content-Type":"application/json","X-App-ID":self._cfg.app_id,
+             "X-Timestamp":ts,"X-Nonce":nonce,"X-Encryption-Mode":self._enc_mode}
+        if self._cfg.device_id: h["X-Device-ID"] = self._cfg.device_id
+        if sign.mode_requires_sign(self._enc_mode) and not self._sign_key.empty:
+            h["X-Sign"] = sign.calc_sign(path,body,ts,nonce,self._sign_key.get())
+        if self._enc_mode == "dynamic": h["X-Key-Lifecycle"] = "request"
+        if ns and not self._session_token.empty:
+            h["X-Session-Token"] = self._session_token.get()
+        return h
+
+    def _send(self, method, path, body, ns):
+        if ns and self._session_token.empty:
+            self._set_err(5,"state","no session"); return 5,""
+        ts = self._ts(); nonce = self._nonce()
+        req_body = body
+        if body and body != "{}" and self._enc_mode == "lightweight":
+            vk = self._version_key.get()
+            if not vk: self._set_err(1,"crypto","vk required"); return 1,""
+            ok,enc,err = lw_encrypt(body,vk)
+            if not ok: self._set_err(1,"crypto",err); return 1,""
+            req_body = enc
+        hdrs = self._hdrs(path,body,ns,ts,nonce)
+        if method == "GET": resp = get_json(self._cfg.base_url,path,hdrs,self._cfg.timeout_ms)
+        elif method == "DELETE": resp = delete_json(self._cfg.base_url,path,hdrs,self._cfg.timeout_ms)
+        else: resp = post_json(self._cfg.base_url,path,req_body,hdrs,self._cfg.timeout_ms)
+        if resp.status_code == 0: self._set_err(2,"network",resp.body); return 2,""
+        if resp.status_code < 200 or resp.status_code >= 300:
+            self._set_err(2,"http",f"http {resp.status_code}",resp.status_code); return 2,""
+        rbody = resp.body
+        if rbody and self._enc_mode == "lightweight":
+            vk = self._version_key.get()
+            if vk: ok,dec,err = lw_decrypt(rbody,vk); rbody = dec if ok else rbody
+        sig = resp.headers.get("X-Response-Sign","")
+        if sig and not self._sign_key.empty:
+            if sign.hmac_sha256_hex(self._sign_key.get(),rbody) != sig:
+                self._set_err(3,"crypto","response sig mismatch"); return 3,""
+        return 0,rbody
+
+    def _check(self, resp):
+        c = jh.get_int(resp,"code",-1)
+        if c != 100: self._set_err(4,"api",jh.get_string(resp,"message")); return 4
+        return 0
+
+    def get_config(self):
+        ts = self._ts(); nonce = self._nonce()
+        h = {"X-App-ID":self._cfg.app_id,"X-Timestamp":ts,"X-Nonce":nonce}
+        if self._cfg.device_id: h["X-Device-ID"] = self._cfg.device_id
+        resp = post_json(self._cfg.base_url,"/public/client/config","",h,self._cfg.timeout_ms)
+        if resp.status_code < 200 or resp.status_code >= 300:
+            self._set_err(2,"http",f"status {resp.status_code}",resp.status_code); return 2
+        r = self._check(resp.body)
+        if r: return r
+        e = jh.get_string(resp.body,"data.encryption_mode")
+        if e: self._enc_mode = e
+        ck = jh.get_string(resp.body,"data.consult_key")
+        if ck: self._consult_key.set(ck)
+        sk = jh.get_string(resp.body,"data.sign_key")
+        if sk: self._sign_key.set(sk)
+        vk = jh.get_string(resp.body,"data.version_key")
+        if vk: self._version_key.set(vk)
+        return 0
+
+    def register(self, r):
+        if not r.username or not r.password:
+            self._set_err(1,"argument","required"); return 1
+        return self._send("POST","/client/register",json.dumps({"username":r.username,"password":r.password}),False)[0]
+
+    def change_password(self, r):
+        if not r.username or not r.old_password or not r.new_password:
+            self._set_err(1,"argument","required"); return 1
+        return self._send("POST","/client/change-password",
+            json.dumps({"username":r.username,"old_password":r.old_password,"new_password":r.new_password}),False)[0]
+
+    def reset_request(self, r):
+        if not r.username: self._set_err(1,"argument","required"); return 1
+        return self._send("POST","/client/reset/request",json.dumps({"username":r.username}),False)[0]
+
+    def verify_reset(self, r):
+        if not r.username or not r.method: self._set_err(1,"argument","required"); return 1
+        result,resp = self._send("POST","/client/reset/verify",json.dumps({"username":r.username,"method":r.method}),False)
+        if result == 0:
+            t = jh.get_string(resp,"data.reset_token")
+            if t: self._reset_token.set(t)
+        return result
+
+    def set_password(self, r):
+        if not r.username or not r.reset_token or not r.new_password:
+            self._set_err(1,"argument","required"); return 1
+        return self._send("POST","/client/reset/password",
+            json.dumps({"username":r.username,"reset_token":r.reset_token,"new_password":r.new_password}),False)[0]
+
+    def reset_password(self, username):
+        if not username: self._set_err(1,"argument","required"); return 1
+        return self.reset_request(ResetRequestInput(username=username))
+
+    def login_account(self, r):
+        if not r.username or not r.password:
+            self._set_err(1,"argument","required"); return 1,Balance()
+        body = json.dumps({"authCode":r.username,"password":r.password,"device_id":self._cfg.device_id})
+        result,resp = self._send("POST","/client/login",body,False)
+        if result: return result,Balance()
+        t = jh.get_string(resp,"data.token")
+        if not t: self._set_err(3,"json","no token"); return 3,Balance()
+        self._session_token.set(t)
+        return 0,Balance(
+            balance_time=jh.get_int(resp,"data.balance_time"),
+            balance_points=jh.get_int(resp,"data.balance_points"),
+            heartbeat_interval=jh.get_int(resp,"data.heartbeat_interval"))
+
+    def authorize(self, r):
+        d = AccessDecision()
+        if r.action not in ("run","feature"):
+            self._set_err(1,"argument","invalid action"); return 1,d
+        body = {"action":r.action}
+        if r.action == "feature":
+            if not r.feature_code: self._set_err(1,"argument","feature_code required"); return 1,d
+            body["feature_code"] = r.feature_code; body["quantity"] = max(1,r.quantity)
+        result,resp = self._send("POST","/client/access/decision",json.dumps(body),True)
+        if result: return result,d
+        if self._check(resp): return 4,d
+        d.allowed = jh.get_bool(resp,"data.allowed")
+        d.reason = jh.get_string(resp,"data.reason")
+        d.action = jh.get_string(resp,"data.action")
+        d.balance_time = jh.get_int(resp,"data.balance_time")
+        d.balance_points = jh.get_int(resp,"data.balance_points")
+        d.quantity = jh.get_int(resp,"data.quantity",1)
+        d.server_time = jh.get_int64(resp,"data.server_time")
+        return 0,d
+
+    def ping(self):
+        ts = self._ts(); nonce = self._nonce()
+        h = {"X-App-ID":self._cfg.app_id,"X-Timestamp":ts,"X-Nonce":nonce}
+        resp = get_json(self._cfg.base_url,"/ping",h,self._cfg.timeout_ms)
+        if resp.status_code != 200: self._set_err(2,"http","ping failed",resp.status_code); return 2
+        return 0
+
+    def heartbeat(self):
+        result,resp = self._send("POST","/client/heartbeat","{}",True)
+        if result: return result,Balance()
+        if self._check(resp): return 4,Balance()
+        return 0,Balance(balance_time=jh.get_int(resp,"data.balance_time"),balance_points=jh.get_int(resp,"data.balance_points"))
+
+    def set_heartbeat_callback(self,cb): self._hb_callback = cb; return 0
+
+    def start_heartbeat(self,interval=30):
+        if interval <= 0: interval = 30
+        if self._hb_thread and self._hb_thread.is_alive():
+            self._set_err(5,"state","heartbeat running"); return 5
+        self._hb_stop.clear(); self._hb_failures = 0
+        def worker():
+            while not self._hb_stop.is_set():
+                d = interval * (1 if self._hb_failures <= 1 else 2 if self._hb_failures == 2 else 4)
+                if self._hb_stop.wait(d): break
+                result,bal = self.heartbeat()
+                if result == 0: self._hb_failures = 0
+                else: self._hb_failures += 1
+                if self._hb_callback:
+                    self._hb_callback(result,bal if result == 0 else None,None if result == 0 else self._last_err)
+        self._hb_thread = threading.Thread(target=worker,daemon=True)
+        self._hb_thread.start()
+        return 0
+
+    def stop_heartbeat(self): self._hb_stop.set()
+    @property
+    def is_heartbeat_running(self):
+        return self._hb_thread is not None and self._hb_thread.is_alive()
+
+    def recharge_card(self, code):
+        if not code: self._set_err(1,"argument","required"); return 1,Balance()
+        return self._send("POST","/client/recharge",json.dumps({"cardCode":code}),True)[0],Balance()
+
+    def unbind_device(self): return self._send("POST","/client/unbind","{}",True)[0]
+
+    def logout(self):
+        self.stop_heartbeat()
+        r = self._send("POST","/client/logout","{}",True)[0]
+        if r == 0: self._session_token.clear()
+        return r
+
+    def deduct_points(self,pts,reason):
+        if pts <= 0: self._set_err(1,"argument","positive"); return 1,Balance()
+        return self._send("POST","/client/deduct",json.dumps({"points":pts,"reason":reason}),True)[0],Balance()
+
+    def cloud_save(self,key,value):
+        if not key or not value: self._set_err(1,"argument","required"); return 1
+        return self._send("POST","/client/storage",json.dumps({"key":key,"value":value}),True)[0]
+
+    def cloud_read(self,key):
+        if not key: self._set_err(1,"argument","required"); return 1,""
+        result,resp = self._send("GET",f"/client/storage/{key}","{}",True)
+        if result: return result,""
+        return 0,jh.get_string(resp,"data.value")
+
+    def cloud_list(self):
+        result,resp = self._send("GET","/client/storage","{}",True)
+        if result: return result,[],0
+        count = jh.get_int(resp,"data.total",0)
+        items = [{"key":jh.get_string(resp,f"data.items[{i}].key"),
+                  "size":jh.get_int64(resp,f"data.items[{i}].size")} for i in range(count)]
+        return 0,items,count
+
+    def cloud_del(self,key):
+        if not key: self._set_err(1,"argument","required"); return 1
+        return self._send("DELETE",f"/client/storage/{key}","{}",True)[0]
+
+    def clear_session(self): self._session_token.clear(); return 0

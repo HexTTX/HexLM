@@ -1,0 +1,12 @@
+[project]
+name = "xlm-runtime"
+version = "0.1.0"
+description = "HexLM XLM Runtime SDK"
+requires-python = ">=3.11"
+
+[build-system]
+requires = ["setuptools"]
+build-backend = "setuptools.backends._legacy:_Backend"
+
+[tool.setuptools.packages.find]
+include = ["xlm_runtime*"]
