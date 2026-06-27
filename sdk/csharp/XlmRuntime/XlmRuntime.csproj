@@ -4,6 +4,13 @@
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <Version>0.1.0</Version>
+    <FileVersion>0.1.0.0</FileVersion>
+    <AssemblyVersion>0.1.0.0</AssemblyVersion>
+    <Description>XLM Runtime SDK</Description>
+    <Product>XLM Runtime</Product>
+    <Company>HexLM</Company>
+    <Copyright>Copyright (C) 2026 HexLM. All rights reserved.</Copyright>
   </PropertyGroup>
 
   <ItemGroup>

@@ -65,6 +65,17 @@ public class XlmClient : IXlmClient
         resp = httpResp.Content.ReadAsStringAsync().Result;
         if (status < 200 || status >= 300)
         { SetError(XlmResult.ErrorHttp, "http", $"http {status}", status); return XlmResult.ErrorHttp; }
+        // Response signature verification
+        if (!_signKey.Empty && httpResp.Headers.TryGetValues("X-Response-Sign", out var sigVals))
+        {
+            var sig = sigVals.FirstOrDefault();
+            if (!string.IsNullOrEmpty(sig))
+            {
+                var exp = SignHelper.HmacSha256Hex(_signKey.Get(), resp);
+                if (exp != sig)
+                { SetError(XlmResult.ErrorJson, "crypto", "response signature mismatch"); return XlmResult.ErrorJson; }
+            }
+        }
         return XlmResult.Ok;
     }
 
@@ -91,6 +102,15 @@ public class XlmClient : IXlmClient
         var ck = JsonHelper.GetString(raw, "data.consult_key"); if (!string.IsNullOrEmpty(ck)) _consultKey.Set(ck);
         var sk = JsonHelper.GetString(raw, "data.sign_key"); if (!string.IsNullOrEmpty(sk)) _signKey.Set(sk);
         var vk = JsonHelper.GetString(raw, "data.version_key"); if (!string.IsNullOrEmpty(vk)) _versionKey.Set(vk);
+        var cfgSig = JsonHelper.GetString(raw, "data.config_signature");
+        if (!string.IsNullOrEmpty(cfgSig) && !_versionKey.Empty)
+        {
+            var bill = JsonHelper.GetString(raw, "data.billing_mode");
+            var msg = $"{e}|{ck}|{sk}|{bill}";
+            var exp = SignHelper.HmacSha256Hex(_versionKey.Get(), msg);
+            if (exp != cfgSig)
+            { SetError(XlmResult.ErrorInvalidArgument, "crypto", "config signature mismatch"); return XlmResult.ErrorInvalidArgument; }
+        }
         return XlmResult.Ok;
     }
 
