@@ -1,35 +1,261 @@
+using System.Text.Json;
 using System.Text;
 using XlmRuntime.Internal;
 using XlmRuntime.Models;
-
 namespace XlmRuntime;
-
 public class XlmClient : IXlmClient
 {
+    private readonly XlmConfig _cfg;
+    private readonly HttpTransport _http;
+    private readonly KeyStore _signKey = new();
+    private readonly KeyStore _versionKey = new();
+    private readonly KeyStore _consultKey = new();
+    private readonly KeyStore _sessionToken = new();
+    private readonly KeyStore _resetToken = new();
+    private string _encMode = "plain";
     private string _lastErr = "";
+    private ErrorInfo _lastErrInfo = new();
     public string LastError => _lastErr;
-    public ErrorInfo LastErrorInfo => new ErrorInfo();
-    public bool IsLoggedIn => false;
+    public ErrorInfo LastErrorInfo => _lastErrInfo;
+    public bool IsLoggedIn => !_sessionToken.Empty;
 
-    public XlmClient(XlmConfig c) { }
-    public void Dispose() { }
-    public XlmResult GetConfig() => XlmResult.Ok;
-    public XlmResult Register(RegisterRequest r) => XlmResult.Ok;
-    public XlmResult ChangePassword(ChangePasswordRequest r) => XlmResult.Ok;
-    public XlmResult ResetRequest(ResetRequestInput r) => XlmResult.Ok;
-    public XlmResult VerifyReset(VerifyResetInput r) => XlmResult.Ok;
-    public XlmResult SetPassword(SetPasswordInput r) => XlmResult.Ok;
-    public XlmResult ResetPassword(string u) => XlmResult.Ok;
-    public XlmResult LoginAccount(LoginRequest r, out Balance b) { b = new Balance(); return XlmResult.Ok; }
-    public XlmResult Authorize(AuthorizeRequest r, out AccessDecision d) { d = new AccessDecision(); return XlmResult.Ok; }
-    public XlmResult Ping() => XlmResult.Ok;
-    public XlmResult Heartbeat(out Balance b) { b = new Balance(); return XlmResult.Ok; }
-    public XlmResult RechargeCard(string c, out Balance b) { b = new Balance(); return XlmResult.Ok; }
-    public XlmResult UnbindDevice() => XlmResult.Ok;
-    public XlmResult Logout() => XlmResult.Ok;
-    public XlmResult DeductPoints(int p, string r, out Balance b) { b = new Balance(); return XlmResult.Ok; }
-    public XlmResult CloudSave(string k, string v) => XlmResult.Ok;
-    public XlmResult CloudRead(string k, out string v) { v = ""; return XlmResult.Ok; }
-    public XlmResult CloudList(out CloudEntry[] e, out int c) { e = []; c = 0; return XlmResult.Ok; }
-    public XlmResult ClearSession() => XlmResult.Ok;
+    public XlmClient(XlmConfig c)
+    {
+        _cfg = c; _http = new HttpTransport(c.BaseUrl, c.TimeoutMs);
+        if (!string.IsNullOrEmpty(c.EncryptionMode)) _encMode = c.EncryptionMode;
+        _signKey.Set(c.SignKey); _versionKey.Set(c.VersionKey); _consultKey.Set(c.ConsultKey);
+    }
+    public void Dispose()
+    {
+        _http.Dispose(); _signKey.Dispose(); _versionKey.Dispose();
+        _consultKey.Dispose(); _sessionToken.Dispose(); _resetToken.Dispose();
+    }
+
+    private void SetError(XlmResult r, string cat, string msg, int hs = 0, int ac = 0)
+    { _lastErr = msg; _lastErrInfo = new ErrorInfo { Result=r, HttpStatus=hs, ApiCode=ac, Category=cat, Message=msg }; }
+    private long Unix() => DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+    private string Nonce() => Guid.NewGuid().ToString("N")[..16];
+    private static string J(object o) => JsonSerializer.Serialize(o);
+
+    private Dictionary<string, string> Hdrs(string path, string body, bool ns, string ts, string nonce)
+    {
+        var h = new Dictionary<string, string>
+        {
+            ["Content-Type"] = "application/json",
+            ["X-App-ID"] = _cfg.AppId, ["X-Timestamp"] = ts,
+            ["X-Nonce"] = nonce, ["X-Encryption-Mode"] = _encMode,
+        };
+        if (!string.IsNullOrEmpty(_cfg.DeviceId)) h["X-Device-ID"] = _cfg.DeviceId;
+        if (SignHelper.ModeRequiresSign(_encMode) && !_signKey.Empty)
+            h["X-Sign"] = SignHelper.CalculateRequestSign(path, body, ts, nonce, _signKey.Get());
+        if (_encMode == "dynamic") h["X-Key-Lifecycle"] = "request";
+        if (ns && !_sessionToken.Empty) h["X-Session-Token"] = _sessionToken.Get();
+        return h;
+    }
+
+    private XlmResult Send(string method, string path, string body, bool ns, out string resp)
+    {
+        resp = "";
+        if (ns && _sessionToken.Empty)
+        { SetError(XlmResult.ErrorState, "state", "no session"); return XlmResult.ErrorState; }
+        var ts = Unix().ToString(); var nonce = Nonce();
+        var hdrs = Hdrs(path, body, ns, ts, nonce);
+        var httpResp = method == "GET" ? _http.GetJson(path, hdrs) : _http.PostJson(path, body, hdrs);
+        var status = (int)httpResp.StatusCode;
+        resp = httpResp.Content.ReadAsStringAsync().Result;
+        if (status < 200 || status >= 300)
+        { SetError(XlmResult.ErrorHttp, "http", $"http {status}", status); return XlmResult.ErrorHttp; }
+        return XlmResult.Ok;
+    }
+
+    private XlmResult ParseCode(string json)
+    {
+        var c = JsonHelper.GetInt(json, "code", -1);
+        if (c != 100) { SetError(XlmResult.ErrorApi, "api", JsonHelper.GetString(json, "message")); return XlmResult.ErrorApi; }
+        return XlmResult.Ok;
+    }
+
+    public XlmResult GetConfig()
+    {
+        var ts = Unix().ToString(); var nonce = Nonce();
+        var h = new Dictionary<string, string>
+        { ["X-App-ID"] = _cfg.AppId, ["X-Timestamp"] = ts, ["X-Nonce"] = nonce };
+        if (!string.IsNullOrEmpty(_cfg.DeviceId)) h["X-Device-ID"] = _cfg.DeviceId;
+        var resp = _http.PostJson("/public/client/config", "", h);
+        var raw = resp.Content.ReadAsStringAsync().Result;
+        var status = (int)resp.StatusCode;
+        if (status < 200 || status >= 300)
+        { SetError(XlmResult.ErrorHttp, "http", $"http {status}", status); return XlmResult.ErrorHttp; }
+        var r = ParseCode(raw); if (r != XlmResult.Ok) return r;
+        var e = JsonHelper.GetString(raw, "data.encryption_mode"); if (!string.IsNullOrEmpty(e)) _encMode = e;
+        var ck = JsonHelper.GetString(raw, "data.consult_key"); if (!string.IsNullOrEmpty(ck)) _consultKey.Set(ck);
+        var sk = JsonHelper.GetString(raw, "data.sign_key"); if (!string.IsNullOrEmpty(sk)) _signKey.Set(sk);
+        var vk = JsonHelper.GetString(raw, "data.version_key"); if (!string.IsNullOrEmpty(vk)) _versionKey.Set(vk);
+        return XlmResult.Ok;
+    }
+
+    public XlmResult Register(RegisterRequest r)
+    {
+        if (string.IsNullOrEmpty(r.Username) || string.IsNullOrEmpty(r.Password))
+        { SetError(XlmResult.ErrorInvalidArgument, "argument", "required"); return XlmResult.ErrorInvalidArgument; }
+        return Send("POST", "/client/register", J(new { username = r.Username, password = r.Password }), false, out _);
+    }
+
+    public XlmResult ChangePassword(ChangePasswordRequest r)
+    {
+        if (string.IsNullOrEmpty(r.Username) || string.IsNullOrEmpty(r.OldPassword) || string.IsNullOrEmpty(r.NewPassword))
+        { SetError(XlmResult.ErrorInvalidArgument, "argument", "required"); return XlmResult.ErrorInvalidArgument; }
+        return Send("POST", "/client/change-password", J(new { username = r.Username, old_password = r.OldPassword, new_password = r.NewPassword }), false, out _);
+    }
+
+    public XlmResult ResetRequest(ResetRequestInput r)
+    {
+        if (string.IsNullOrEmpty(r.Username)) { SetError(XlmResult.ErrorInvalidArgument, "argument", "username required"); return XlmResult.ErrorInvalidArgument; }
+        return Send("POST", "/client/reset/request", J(new { username = r.Username }), false, out _);
+    }
+
+    public XlmResult VerifyReset(VerifyResetInput r)
+    {
+        if (string.IsNullOrEmpty(r.Username) || string.IsNullOrEmpty(r.Method))
+        { SetError(XlmResult.ErrorInvalidArgument, "argument", "required"); return XlmResult.ErrorInvalidArgument; }
+        var result = Send("POST", "/client/reset/verify", J(new { username = r.Username, method = r.Method }), false, out var resp);
+        if (result == XlmResult.Ok)
+        { var t = JsonHelper.GetString(resp, "data.reset_token"); if (!string.IsNullOrEmpty(t)) _resetToken.Set(t); }
+        return result;
+    }
+
+    public XlmResult SetPassword(SetPasswordInput r)
+    {
+        if (string.IsNullOrEmpty(r.Username) || string.IsNullOrEmpty(r.ResetToken) || string.IsNullOrEmpty(r.NewPassword))
+        { SetError(XlmResult.ErrorInvalidArgument, "argument", "required"); return XlmResult.ErrorInvalidArgument; }
+        return Send("POST", "/client/reset/password", J(new { username = r.Username, reset_token = r.ResetToken, new_password = r.NewPassword }), false, out _);
+    }
+
+    public XlmResult ResetPassword(string username)
+    {
+        if (string.IsNullOrEmpty(username)) { SetError(XlmResult.ErrorInvalidArgument, "argument", "username required"); return XlmResult.ErrorInvalidArgument; }
+        return ResetRequest(new ResetRequestInput { Username = username });
+    }
+
+    public XlmResult LoginAccount(LoginRequest r, out Balance b)
+    {
+        b = new Balance();
+        if (string.IsNullOrEmpty(r.Username) || string.IsNullOrEmpty(r.Password))
+        { SetError(XlmResult.ErrorInvalidArgument, "argument", "required"); return XlmResult.ErrorInvalidArgument; }
+        var body = J(new { authCode = r.Username, password = r.Password, device_id = _cfg.DeviceId, device_info = _cfg.DeviceInfo });
+        var result = Send("POST", "/client/login", body, false, out var resp);
+        if (result != XlmResult.Ok) return result;
+        var r2 = ParseCode(resp); if (r2 != XlmResult.Ok) return r2;
+        var t = JsonHelper.GetString(resp, "data.token");
+        if (string.IsNullOrEmpty(t)) { SetError(XlmResult.ErrorJson, "json", "no token"); return XlmResult.ErrorJson; }
+        _sessionToken.Set(t);
+        b.BalanceTime = JsonHelper.GetInt(resp, "data.balance_time");
+        b.BalancePoints = JsonHelper.GetInt(resp, "data.balance_points");
+        b.HeartbeatInterval = JsonHelper.GetInt(resp, "data.heartbeat_interval");
+        return XlmResult.Ok;
+    }
+
+    public XlmResult Authorize(AuthorizeRequest r, out AccessDecision d)
+    {
+        d = new AccessDecision();
+        if (r.Action != "run" && r.Action != "feature")
+        { SetError(XlmResult.ErrorInvalidArgument, "argument", "action must be run or feature"); return XlmResult.ErrorInvalidArgument; }
+        var body = r.Action == "feature"
+            ? J(new { action = r.Action, feature_code = r.FeatureCode, quantity = r.Quantity > 0 ? r.Quantity : 1 })
+            : J(new { action = r.Action });
+        var result = Send("POST", "/client/access/decision", body, true, out var resp);
+        if (result != XlmResult.Ok) return result;
+        var r2 = ParseCode(resp); if (r2 != XlmResult.Ok) return r2;
+        d.Allowed = JsonHelper.GetBool(resp, "data.allowed");
+        d.Reason = JsonHelper.GetString(resp, "data.reason");
+        d.Message = JsonHelper.GetString(resp, "data.message");
+        d.Action = JsonHelper.GetString(resp, "data.action");
+        d.BillingMode = JsonHelper.GetString(resp, "data.billing_mode");
+        d.BalanceTime = JsonHelper.GetInt(resp, "data.balance_time");
+        d.BalancePoints = JsonHelper.GetInt(resp, "data.balance_points");
+        d.SessionStatus = JsonHelper.GetString(resp, "data.session_status");
+        d.FeatureCode = JsonHelper.GetString(resp, "data.feature_code");
+        d.Quantity = JsonHelper.GetInt(resp, "data.quantity", 1);
+        d.ServerTime = JsonHelper.GetInt64(resp, "data.server_time");
+        return XlmResult.Ok;
+    }
+
+    public XlmResult Ping()
+    {
+        var ts = Unix().ToString(); var nonce = Nonce();
+        var h = new Dictionary<string, string> { ["X-App-ID"] = _cfg.AppId, ["X-Timestamp"] = ts, ["X-Nonce"] = nonce };
+        if (!string.IsNullOrEmpty(_cfg.DeviceId)) h["X-Device-ID"] = _cfg.DeviceId;
+        return (int)_http.GetJson("/ping", h).StatusCode == 200 ? XlmResult.Ok : XlmResult.ErrorHttp;
+    }
+
+    public XlmResult Heartbeat(out Balance b)
+    {
+        b = new Balance();
+        var result = Send("POST", "/client/heartbeat", "{}", true, out var resp);
+        if (result != XlmResult.Ok) return result;
+        var r2 = ParseCode(resp); if (r2 != XlmResult.Ok) return r2;
+        b.BalanceTime = JsonHelper.GetInt(resp, "data.balance_time");
+        b.BalancePoints = JsonHelper.GetInt(resp, "data.balance_points");
+        return XlmResult.Ok;
+    }
+
+    public XlmResult RechargeCard(string cardCode, out Balance b)
+    {
+        b = new Balance();
+        if (string.IsNullOrEmpty(cardCode))
+        { SetError(XlmResult.ErrorInvalidArgument, "argument", "card_code required"); return XlmResult.ErrorInvalidArgument; }
+        return Send("POST", "/client/recharge", J(new { cardCode }), true, out _);
+    }
+
+    public XlmResult UnbindDevice() => Send("POST", "/client/unbind", "{}", true, out _);
+
+    public XlmResult Logout()
+    {
+        var r = Send("POST", "/client/logout", "{}", true, out _);
+        if (r == XlmResult.Ok) _sessionToken.Clear();
+        return r;
+    }
+
+    public XlmResult DeductPoints(int points, string reason, out Balance b)
+    {
+        b = new Balance();
+        if (points <= 0)
+        { SetError(XlmResult.ErrorInvalidArgument, "argument", "points must be positive"); return XlmResult.ErrorInvalidArgument; }
+        return Send("POST", "/client/deduct", J(new { points, reason }), true, out _);
+    }
+
+    public XlmResult CloudSave(string key, string value)
+    {
+        if (string.IsNullOrEmpty(key) || string.IsNullOrEmpty(value))
+        { SetError(XlmResult.ErrorInvalidArgument, "argument", "required"); return XlmResult.ErrorInvalidArgument; }
+        return Send("POST", "/client/storage", J(new { key, value }), true, out _);
+    }
+
+    public XlmResult CloudRead(string key, out string value)
+    {
+        value = "";
+        if (string.IsNullOrEmpty(key))
+        { SetError(XlmResult.ErrorInvalidArgument, "argument", "key required"); return XlmResult.ErrorInvalidArgument; }
+        var result = Send("GET", $"/client/storage/{key}", "{}", true, out var resp);
+        if (result != XlmResult.Ok) return result;
+        value = JsonHelper.GetString(resp, "data.value");
+        return XlmResult.Ok;
+    }
+
+    public XlmResult CloudList(out CloudEntry[] entries, out int count)
+    {
+        entries = []; count = 0;
+        var result = Send("GET", "/client/storage", "{}", true, out var resp);
+        if (result != XlmResult.Ok) return result;
+        count = JsonHelper.GetInt(resp, "data.total", 0);
+        entries = new CloudEntry[count];
+        for (int i = 0; i < count; i++)
+            entries[i] = new CloudEntry
+            { Key = JsonHelper.GetString(resp, $"data.items[{i}].key"),
+              Size = JsonHelper.GetInt64(resp, $"data.items[{i}].size"),
+              UpdatedAt = JsonHelper.GetInt64(resp, $"data.items[{i}].updated_at") };
+        return XlmResult.Ok;
+    }
+
+    public XlmResult ClearSession() { _sessionToken.Clear(); return XlmResult.Ok; }
 }
