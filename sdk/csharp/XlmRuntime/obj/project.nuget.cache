@@ -1,0 +1,24 @@
+{
+  "version": 2,
+  "dgSpecHash": "Ssq2e+Qixgg=",
+  "success": true,
+  "projectFilePath": "D:\\Develop\\HexLM\\sdk\\csharp\\XlmRuntime\\XlmRuntime.csproj",
+  "expectedPackageFiles": [
+    "C:\\Users\\Hexon\\.nuget\\packages\\blake3\\2.0.0\\blake3.2.0.0.nupkg.sha512",
+    "C:\\Users\\Hexon\\.nuget\\packages\\system.security.cryptography.protecteddata\\10.0.9\\system.security.cryptography.protecteddata.10.0.9.nupkg.sha512"
+  ],
+  "logs": [
+    {
+      "code": "NU1603",
+      "level": "Warning",
+      "message": "XlmRuntime 依赖于 Blake3 (>= 1.2.0)，但没有找到 Blake3 1.2.0。已改为解析 Blake3 2.0.0。",
+      "projectPath": "D:\\Develop\\HexLM\\sdk\\csharp\\XlmRuntime\\XlmRuntime.csproj",
+      "warningLevel": 1,
+      "filePath": "D:\\Develop\\HexLM\\sdk\\csharp\\XlmRuntime\\XlmRuntime.csproj",
+      "libraryId": "Blake3",
+      "targetGraphs": [
+        "net10.0"
+      ]
+    }
+  ]
+}

@@ -107,3 +107,7 @@ temp/
 sdk/cpp/build/
 sdk/cpp/build-x86/
 build-x86/
+
+# C# SDK build outputs
+sdk/csharp/**/bin/
+sdk/csharp/**/obj/

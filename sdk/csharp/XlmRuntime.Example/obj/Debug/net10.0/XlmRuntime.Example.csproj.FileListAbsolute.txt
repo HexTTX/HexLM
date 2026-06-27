@@ -1,0 +1,15 @@
+D:\Develop\HexLM\sdk\csharp\XlmRuntime.Example\bin\Debug\net10.0\XlmRuntime.Example.exe
+D:\Develop\HexLM\sdk\csharp\XlmRuntime.Example\bin\Debug\net10.0\XlmRuntime.Example.deps.json
+D:\Develop\HexLM\sdk\csharp\XlmRuntime.Example\bin\Debug\net10.0\XlmRuntime.Example.runtimeconfig.json
+D:\Develop\HexLM\sdk\csharp\XlmRuntime.Example\bin\Debug\net10.0\XlmRuntime.Example.dll
+D:\Develop\HexLM\sdk\csharp\XlmRuntime.Example\bin\Debug\net10.0\XlmRuntime.Example.pdb
+D:\Develop\HexLM\sdk\csharp\XlmRuntime.Example\obj\Debug\net10.0\XlmRuntime.Example.GeneratedMSBuildEditorConfig.editorconfig
+D:\Develop\HexLM\sdk\csharp\XlmRuntime.Example\obj\Debug\net10.0\XlmRuntime.Example.AssemblyInfoInputs.cache
+D:\Develop\HexLM\sdk\csharp\XlmRuntime.Example\obj\Debug\net10.0\XlmRuntime.Example.AssemblyInfo.cs
+D:\Develop\HexLM\sdk\csharp\XlmRuntime.Example\obj\Debug\net10.0\XlmRuntime.Example.csproj.CoreCompileInputs.cache
+D:\Develop\HexLM\sdk\csharp\XlmRuntime.Example\obj\Debug\net10.0\XlmRuntime.Example.sourcelink.json
+D:\Develop\HexLM\sdk\csharp\XlmRuntime.Example\obj\Debug\net10.0\XlmRuntime.Example.dll
+D:\Develop\HexLM\sdk\csharp\XlmRuntime.Example\obj\Debug\net10.0\refint\XlmRuntime.Example.dll
+D:\Develop\HexLM\sdk\csharp\XlmRuntime.Example\obj\Debug\net10.0\XlmRuntime.Example.pdb
+D:\Develop\HexLM\sdk\csharp\XlmRuntime.Example\obj\Debug\net10.0\XlmRuntime.Example.genruntimeconfig.cache
+D:\Develop\HexLM\sdk\csharp\XlmRuntime.Example\obj\Debug\net10.0\ref\XlmRuntime.Example.dll

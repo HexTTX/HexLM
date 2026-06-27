@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="XlmRuntime.Example/XlmRuntime.Example.csproj" />
+  <Project Path="XlmRuntime.Tests/XlmRuntime.Tests.csproj" />
+  <Project Path="XlmRuntime/XlmRuntime.csproj" />
+</Solution>
