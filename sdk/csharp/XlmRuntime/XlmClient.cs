@@ -13,6 +13,10 @@ public class XlmClient : IXlmClient
     private readonly KeyStore _sessionToken = new();
     private readonly KeyStore _resetToken = new();
     private byte[]? _reqPrivateKey;
+    private CancellationTokenSource? _hbCts;
+    private int _hbFailCount;
+    private Action<XlmResult, Balance?, ErrorInfo?>? _hbCallback;
+    private readonly object _hbLock = new();
     private string _encMode = "plain";
     private string _lastErr = "";
     private ErrorInfo _lastErrInfo = new();
@@ -28,7 +32,7 @@ public class XlmClient : IXlmClient
     }
     public void Dispose()
     {
-        _http.Dispose(); _signKey.Dispose(); _versionKey.Dispose();
+        StopHeartbeat(); _http.Dispose(); _signKey.Dispose(); _versionKey.Dispose();
         _consultKey.Dispose(); _sessionToken.Dispose(); _resetToken.Dispose();
     }
 
@@ -233,7 +237,7 @@ public class XlmClient : IXlmClient
     public XlmResult Logout()
     {
         var r = Send("POST", "/client/logout", "{}", true, out _);
-        if (r == XlmResult.Ok) _sessionToken.Clear();
+        if (r == XlmResult.Ok) _sessionToken.Clear(); StopHeartbeat();
         return r;
     }
 
@@ -284,6 +288,44 @@ public class XlmClient : IXlmClient
         { SetError(XlmResult.ErrorInvalidArgument, "argument", "key required"); return XlmResult.ErrorInvalidArgument; }
         return Send("DELETE", $"/client/storage/{key}", "{}", true, out _);
     }
+
+    public XlmResult SetHeartbeatCallback(Action<XlmResult, Balance?, ErrorInfo?>? callback)
+    { lock (_hbLock) { _hbCallback = callback; } return XlmResult.Ok; }
+
+    public XlmResult StartHeartbeat(int intervalSeconds)
+    {
+        if (intervalSeconds <= 0) intervalSeconds = 30;
+        lock (_hbLock) { if (_hbCts != null) { SetError(XlmResult.ErrorState, "state", "heartbeat already running"); return XlmResult.ErrorState; } _hbCts = new CancellationTokenSource(); }
+        _hbFailCount = 0;
+        var ct = _hbCts.Token;
+        Task.Run(async () =>
+        {
+            try
+            {
+                while (!ct.IsCancellationRequested)
+                {
+                    var delay = intervalSeconds * (_hbFailCount switch { 0 or 1 => 1, 2 => 2, _ => 4 });
+                    await Task.Delay(delay * 1000, ct).ConfigureAwait(false);
+                    var result = Heartbeat(out var balance);
+                    if (result == XlmResult.Ok) _hbFailCount = 0; else _hbFailCount++;
+                    Action<XlmResult, Balance?, ErrorInfo?>? cb;
+                    lock (_hbLock) { cb = _hbCallback; }
+                    if (cb != null) cb(result, result == XlmResult.Ok ? balance : null, result == XlmResult.Ok ? null : LastErrorInfo);
+                }
+            }
+            catch (OperationCanceledException) { }
+        });
+        return XlmResult.Ok;
+    }
+
+    public void StopHeartbeat()
+    {
+        CancellationTokenSource? cts;
+        lock (_hbLock) { cts = _hbCts; _hbCts = null; }
+        cts?.Cancel(); cts?.Dispose();
+    }
+
+    public bool IsHeartbeatRunning { get { lock (_hbLock) { return _hbCts != null; } } }
 
     public XlmResult ClearSession() { _sessionToken.Clear(); return XlmResult.Ok; }
 }

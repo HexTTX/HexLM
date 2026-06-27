@@ -45,6 +45,12 @@ public interface IXlmClient : IDisposable
     XlmResult CloudList(out CloudEntry[] entries, out int count);
     XlmResult CloudDel(string key);
 
+    XlmResult SetHeartbeatCallback(Action<XlmResult, Balance?, ErrorInfo?> callback);
+    XlmResult StartHeartbeat(int intervalSeconds);
+    void StopHeartbeat();
+    bool IsHeartbeatRunning { get; }
+
+
     // 辅助
     XlmResult ClearSession();
     string LastError { get; }
