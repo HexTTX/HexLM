@@ -10,7 +10,8 @@ import { Input } from '@/components/ui/input';
 import { Hexagon, Loader2, User, Lock, Sparkles, Shield, Sun, Moon } from 'lucide-vue-next';
 import { getApiBaseUrl } from '@/config/api';
 import { usePublicEntryTheme } from '@/composables/usePublicEntryTheme';
-import { version as appVersion } from '../../package.json';
+
+const appVersion = __APP_VERSION__;
 
 interface LoginCaptchaConfig {
   enabled: boolean;
