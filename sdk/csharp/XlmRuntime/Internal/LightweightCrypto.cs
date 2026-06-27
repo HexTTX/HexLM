@@ -8,7 +8,7 @@ public static class LightweightCrypto
 {
     private const string Context = "HEXLM-LIGHTWEIGHT-XOR";
     private const int NonceSize = 16;
-    private const int BlockSize = 64;
+    private const int BlockSize = 32;
 
     public static bool IsLightweight(string mode) => mode == "lightweight";
 
