@@ -110,3 +110,156 @@ func TestX25519RoundTrip(t *testing.T) {
 		t.Fatal("decrypt roundtrip failed")
 	}
 }
+
+func TestJsonMissingField(t *testing.T) {
+	if s := jsonGetString("{}", "x"); s != "" {
+		t.Fatal("should return empty")
+	}
+}
+
+func TestJsonInvalid(t *testing.T) {
+	if s := jsonGetString("{bad", "x"); s != "" {
+		t.Fatal("should handle invalid json")
+	}
+}
+
+func TestHmacDiffKeys(t *testing.T) {
+	h1 := hmacSha256Hex("a", "m")
+	h2 := hmacSha256Hex("b", "m")
+	if h1 == h2 {
+		t.Fatal("different keys should give different hashes")
+	}
+}
+
+func TestKeyStoreEmptyAfterSetEmpty(t *testing.T) {
+	var ks KeyStore
+	ks.Set("")
+	if !ks.Empty() {
+		t.Fatal("should be empty after setting empty string")
+	}
+}
+
+func TestKeyStoreClear(t *testing.T) {
+	var ks KeyStore
+	ks.Set("secret")
+	ks.Clear()
+	if !ks.Empty() {
+		t.Fatal("should be empty after clear")
+	}
+}
+
+func TestLightweightEncryptRejectsBadKey(t *testing.T) {
+	ok, _, _ := lightweightEncrypt("data", "bad-base64!!!")
+	if ok {
+		t.Fatal("should reject invalid base64 key")
+	}
+}
+
+func TestLightweightDecryptRejectsShortCiphertext(t *testing.T) {
+	ok, _, _ := lightweightDecrypt("AAAA", "MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDE=")
+	if ok {
+		t.Fatal("should reject short ciphertext")
+	}
+}
+
+func TestRechargeCardEmpty(t *testing.T) {
+	c := NewClient(XlmConfig{BaseUrl: "http://x", AppId: "a", DeviceId: "d"})
+	r, _ := c.RechargeCard("")
+	if r != ResultErrorInvalidArgument {
+		t.Fatal("should reject empty card code")
+	}
+}
+
+func TestDeductPointsNonPositive(t *testing.T) {
+	c := NewClient(XlmConfig{BaseUrl: "http://x", AppId: "a", DeviceId: "d"})
+	r, _ := c.DeductPoints(0, "test")
+	if r != ResultErrorInvalidArgument {
+		t.Fatal("should reject zero points")
+	}
+	r, _ = c.DeductPoints(-1, "test")
+	if r != ResultErrorInvalidArgument {
+		t.Fatal("should reject negative points")
+	}
+}
+
+func TestChangePasswordEmpty(t *testing.T) {
+	c := NewClient(XlmConfig{BaseUrl: "http://x", AppId: "a", DeviceId: "d"})
+	r := c.ChangePassword(ChangePasswordRequest{Username: "", OldPassword: "o", NewPassword: "n"})
+	if r != ResultErrorInvalidArgument {
+		t.Fatal("should reject empty username")
+	}
+}
+
+func TestResetRequestEmpty(t *testing.T) {
+	c := NewClient(XlmConfig{BaseUrl: "http://x", AppId: "a", DeviceId: "d"})
+	r := c.ResetRequest(ResetRequestInput{Username: ""})
+	if r != ResultErrorInvalidArgument {
+		t.Fatal("should reject empty username")
+	}
+}
+
+func TestCloudSaveEmpty(t *testing.T) {
+	c := NewClient(XlmConfig{BaseUrl: "http://x", AppId: "a", DeviceId: "d"})
+	if r := c.CloudSave("", "v"); r != ResultErrorInvalidArgument {
+		t.Fatal("should reject empty key")
+	}
+	if r := c.CloudSave("k", ""); r != ResultErrorInvalidArgument {
+		t.Fatal("should reject empty value")
+	}
+}
+
+func TestCloudDelEmpty(t *testing.T) {
+	c := NewClient(XlmConfig{BaseUrl: "http://x", AppId: "a", DeviceId: "d"})
+	if r := c.CloudDel(""); r != ResultErrorInvalidArgument {
+		t.Fatal("should reject empty key")
+	}
+}
+
+func TestIsLoggedIn(t *testing.T) {
+	c := NewClient(XlmConfig{BaseUrl: "http://x", AppId: "a", DeviceId: "d"})
+	if c.IsLoggedIn() {
+		t.Fatal("should not be logged in initially")
+	}
+}
+
+func TestClearSession(t *testing.T) {
+	c := NewClient(XlmConfig{BaseUrl: "http://x", AppId: "a", DeviceId: "d"})
+	if r := c.ClearSession(); r != ResultOk {
+		t.Fatal("clear session should succeed")
+	}
+}
+
+func TestUnbindDeviceNoSession(t *testing.T) {
+	c := NewClient(XlmConfig{BaseUrl: "http://x", AppId: "a", DeviceId: "d"})
+	if r := c.UnbindDevice(); r != ResultErrorState {
+		t.Fatal("should require session")
+	}
+}
+
+func TestHeartbeatNoSession(t *testing.T) {
+	c := NewClient(XlmConfig{BaseUrl: "http://x", AppId: "a", DeviceId: "d"})
+	r, _ := c.Heartbeat()
+	if r != ResultErrorState {
+		t.Fatal("should require session")
+	}
+}
+
+func TestCloudListNoSession(t *testing.T) {
+	c := NewClient(XlmConfig{BaseUrl: "http://x", AppId: "a", DeviceId: "d"})
+	r, _ := c.CloudList()
+	if r != ResultErrorState {
+		t.Fatal("should require session")
+	}
+}
+
+func TestValidateConsultKey(t *testing.T) {
+	if !validateConsultKey("MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDE=") {
+		t.Fatal("valid consult key rejected")
+	}
+	if validateConsultKey("") {
+		t.Fatal("empty consult key accepted")
+	}
+	if validateConsultKey("AAAA") {
+		t.Fatal("short consult key accepted")
+	}
+}
