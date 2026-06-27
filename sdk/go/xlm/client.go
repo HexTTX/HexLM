@@ -1,0 +1,527 @@
+package xlm
+
+import (
+	"math/rand"
+	"fmt"
+	"sync"
+	"time"
+)
+
+type HeartbeatCallback func(result int, balance *Balance, errInfo *ErrorInfo)
+
+type XlmClient struct {
+	cfg        XlmConfig
+	signKey    KeyStore
+	versionKey KeyStore
+	consultKey KeyStore
+	sessionTok KeyStore
+	resetTok   KeyStore
+	encMode    string
+	lastErr    ErrorInfo
+	lastPriv   []byte
+
+	hbStop    chan struct{}
+	hbThread  *sync.WaitGroup
+	hbCb      HeartbeatCallback
+	hbFails   int
+	hbMu      sync.Mutex
+}
+
+func NewClient(cfg XlmConfig) *XlmClient {
+	enc := cfg.EncryptionMode
+	if enc == "" {
+		enc = "plain"
+	}
+	c := &XlmClient{
+		cfg:     cfg,
+		encMode: enc,
+		hbStop:  make(chan struct{}),
+	}
+	c.signKey.Set(cfg.SignKey)
+	c.versionKey.Set(cfg.VersionKey)
+	c.consultKey.Set(cfg.ConsultKey)
+	return c
+}
+
+func (c *XlmClient) setErr(r int, cat, msg string, hs, ac int) {
+	c.lastErr = ErrorInfo{Result: r, Category: cat, Message: msg, HttpStatus: hs, ApiCode: ac}
+}
+
+func (c *XlmClient) LastError() string      { return c.lastErr.Message }
+func (c *XlmClient) IsLoggedIn() bool        { return !c.sessionTok.Empty() }
+func (c *XlmClient) ts() string              { return fmt.Sprintf("%d", time.Now().Unix()) }
+func (c *XlmClient) nonce() string           { return uuid4() }
+
+func (c *XlmClient) hdrs(path, body string, ns bool, ts, nonce string) map[string]string {
+	h := map[string]string{
+		"Content-Type":      "application/json",
+		"X-App-ID":          c.cfg.AppId,
+		"X-Timestamp":       ts,
+		"X-Nonce":           nonce,
+		"X-Encryption-Mode": c.encMode,
+	}
+	if c.cfg.DeviceId != "" {
+		h["X-Device-ID"] = c.cfg.DeviceId
+	}
+	if modeRequiresSign(c.encMode) && !c.signKey.Empty() {
+		h["X-Sign"] = calcSign(path, body, ts, nonce, c.signKey.Get())
+	}
+	if c.encMode == "dynamic" {
+		h["X-Key-Lifecycle"] = "request"
+	}
+	if ns && !c.sessionTok.Empty() {
+		h["X-Session-Token"] = c.sessionTok.Get()
+	}
+	return h
+}
+
+func (c *XlmClient) send(method, path, body string, ns bool) (int, string) {
+	if ns && c.sessionTok.Empty() {
+		c.setErr(ResultErrorState, "state", "no session", 0, 0)
+		return ResultErrorState, ""
+	}
+	ts := c.ts()
+	nonce := c.nonce()
+	reqBody := body
+	c.lastPriv = nil
+
+	if body != "" && body != "{}" {
+		switch c.encMode {
+		case "lightweight":
+			if vk := c.versionKey.Get(); vk == "" {
+				c.setErr(ResultErrorInvalidArgument, "crypto", "vk required", 0, 0)
+				return ResultErrorInvalidArgument, ""
+			} else if ok, enc, err := lightweightEncrypt(body, vk); ok {
+				reqBody = enc
+			} else {
+				c.setErr(ResultErrorInvalidArgument, "crypto", err, 0, 0)
+				return ResultErrorInvalidArgument, ""
+			}
+		case "static", "dynamic":
+			ck := c.consultKey.Get()
+			if ck == "" {
+				c.setErr(ResultErrorInvalidArgument, "crypto", "ck required", 0, 0)
+				return ResultErrorInvalidArgument, ""
+			}
+			ctx := staticContext
+			if c.encMode == "dynamic" {
+				ctx = dynamicContext
+			}
+			if ok, enc, pk, err := x25519Encrypt(body, ck, c.cfg.AppId, ts, ctx); ok {
+				reqBody = enc
+				c.lastPriv = pk
+			} else {
+				c.setErr(ResultErrorInvalidArgument, "crypto", err, 0, 0)
+				return ResultErrorInvalidArgument, ""
+			}
+		}
+	}
+
+	hdrs := c.hdrs(path, body, ns, ts, nonce)
+	var resp httpResponse
+	switch method {
+	case "GET":
+		resp = getJson(c.cfg.BaseUrl, path, hdrs, c.cfg.TimeoutMs)
+	case "DELETE":
+		resp = deleteJson(c.cfg.BaseUrl, path, hdrs, c.cfg.TimeoutMs)
+	default:
+		resp = postJson(c.cfg.BaseUrl, path, reqBody, hdrs, c.cfg.TimeoutMs)
+	}
+	if resp.StatusCode == 0 {
+		c.setErr(ResultErrorHttp, "network", resp.Body, 0, 0)
+		return ResultErrorHttp, ""
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		c.setErr(ResultErrorHttp, "http", resp.Body, resp.StatusCode, 0)
+		return ResultErrorHttp, ""
+	}
+	rbody := resp.Body
+
+	if rbody != "" && c.lastPriv != nil {
+		ctx := staticContext
+		if c.encMode == "dynamic" {
+			ctx = dynamicContext
+		}
+		if c.encMode == "lightweight" {
+			if vk := c.versionKey.Get(); vk != "" {
+				if ok, dec, _ := lightweightDecrypt(rbody, vk); ok {
+					rbody = dec
+				}
+			}
+		} else if c.encMode == "static" || c.encMode == "dynamic" {
+			if ok, dec, _ := x25519Decrypt(rbody, c.lastPriv, c.consultKey.Get(), c.cfg.AppId, ts, ctx); ok {
+				rbody = dec
+			}
+		}
+	}
+
+	if sig := resp.Headers["X-Response-Sign"]; sig != "" && !c.signKey.Empty() {
+		if hmacSha256Hex(c.signKey.Get(), rbody) != sig {
+			c.setErr(ResultErrorJson, "crypto", "response signature mismatch", 0, 0)
+			return ResultErrorJson, ""
+		}
+	}
+	return ResultOk, rbody
+}
+
+func (c *XlmClient) checkCode(resp string) int {
+	code := jsonGetInt(resp, "code", -1)
+	if code != 100 {
+		c.setErr(ResultErrorApi, "api", jsonGetString(resp, "message"), 0, code)
+		return ResultErrorApi
+	}
+	return ResultOk
+}
+
+func (c *XlmClient) GetConfig() int {
+	ts, nonce := c.ts(), c.nonce()
+	h := map[string]string{"X-App-ID": c.cfg.AppId, "X-Timestamp": ts, "X-Nonce": nonce}
+	if c.cfg.DeviceId != "" {
+		h["X-Device-ID"] = c.cfg.DeviceId
+	}
+	resp := postJson(c.cfg.BaseUrl, "/public/client/config", "", h, c.cfg.TimeoutMs)
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		c.setErr(ResultErrorHttp, "http", resp.Body, resp.StatusCode, 0); return ResultErrorHttp
+	}
+	if r := c.checkCode(resp.Body); r != ResultOk {
+		return r
+	}
+	if e := jsonGetString(resp.Body, "data.encryption_mode"); e != "" {
+		c.encMode = e
+	}
+	if ck := jsonGetString(resp.Body, "data.consult_key"); ck != "" {
+		c.consultKey.Set(ck)
+	}
+	if sk := jsonGetString(resp.Body, "data.sign_key"); sk != "" {
+		c.signKey.Set(sk)
+	}
+	if vk := jsonGetString(resp.Body, "data.version_key"); vk != "" {
+		c.versionKey.Set(vk)
+	}
+	return ResultOk
+}
+
+func (c *XlmClient) Register(r RegisterRequest) int {
+	if r.Username == "" || r.Password == "" {
+		c.setErr(ResultErrorInvalidArgument, "argument", "required", 0, 0); return ResultErrorInvalidArgument
+	}
+	body := fmt.Sprintf(`{"username":"%s","password":"%s"}`, r.Username, r.Password)
+	r2, _ := c.send("POST", "/client/register", body, false)
+	return r2
+}
+
+func (c *XlmClient) ChangePassword(r ChangePasswordRequest) int {
+	if r.Username == "" || r.OldPassword == "" || r.NewPassword == "" {
+		c.setErr(ResultErrorInvalidArgument, "argument", "required", 0, 0); return ResultErrorInvalidArgument
+	}
+	body := fmt.Sprintf(`{"username":"%s","old_password":"%s","new_password":"%s"}`, r.Username, r.OldPassword, r.NewPassword)
+	r2, _ := c.send("POST", "/client/change-password", body, false)
+	return r2
+}
+
+func (c *XlmClient) ResetRequest(r ResetRequestInput) int {
+	if r.Username == "" {
+		c.setErr(ResultErrorInvalidArgument, "argument", "required", 0, 0); return ResultErrorInvalidArgument
+	}
+	r2, _ := c.send("POST", "/client/reset/request", fmt.Sprintf(`{"username":"%s"}`, r.Username), false)
+	return r2
+}
+
+func (c *XlmClient) VerifyReset(r VerifyResetInput) int {
+	if r.Username == "" || r.Method == "" {
+		c.setErr(ResultErrorInvalidArgument, "argument", "required", 0, 0); return ResultErrorInvalidArgument
+	}
+	r2, resp := c.send("POST", "/client/reset/verify", fmt.Sprintf(`{"username":"%s","method":"%s"}`, r.Username, r.Method), false)
+	if r2 == ResultOk {
+		if t := jsonGetString(resp, "data.reset_token"); t != "" {
+			c.resetTok.Set(t)
+		}
+	}
+	return r2
+}
+
+func (c *XlmClient) SetPassword(r SetPasswordInput) int {
+	if r.Username == "" || r.ResetToken == "" || r.NewPassword == "" {
+		c.setErr(ResultErrorInvalidArgument, "argument", "required", 0, 0); return ResultErrorInvalidArgument
+	}
+	body := fmt.Sprintf(`{"username":"%s","reset_token":"%s","new_password":"%s"}`, r.Username, r.ResetToken, r.NewPassword)
+	r2, _ := c.send("POST", "/client/reset/password", body, false)
+	return r2
+}
+
+func (c *XlmClient) ResetPassword(username string) int {
+	if username == "" {
+		c.setErr(ResultErrorInvalidArgument, "argument", "required", 0, 0); return ResultErrorInvalidArgument
+	}
+	return c.ResetRequest(ResetRequestInput{Username: username})
+}
+
+func (c *XlmClient) LoginAccount(r LoginRequest) (int, Balance) {
+	if r.Username == "" || r.Password == "" {
+		c.setErr(ResultErrorInvalidArgument, "argument", "required", 0, 0)
+		return ResultErrorInvalidArgument, Balance{}
+	}
+	body := fmt.Sprintf(`{"authCode":"%s","password":"%s","device_id":"%s"}`,
+		r.Username, r.Password, c.cfg.DeviceId)
+	r2, resp := c.send("POST", "/client/login", body, false)
+	if r2 != ResultOk {
+		return r2, Balance{}
+	}
+	if r2 = c.checkCode(resp); r2 != ResultOk {
+		return r2, Balance{}
+	}
+	t := jsonGetString(resp, "data.token")
+	if t == "" {
+		c.setErr(ResultErrorJson, "json", "no token", 0, 0); return ResultErrorJson, Balance{}
+	}
+	c.sessionTok.Set(t)
+	return ResultOk, Balance{
+		BalanceTime:      jsonGetInt(resp, "data.balance_time"),
+		BalancePoints:    jsonGetInt(resp, "data.balance_points"),
+		HeartbeatInterval: jsonGetInt(resp, "data.heartbeat_interval", jsonGetInt(resp, "data.next_heartbeat")),
+	}
+}
+
+func (c *XlmClient) Authorize(r AuthorizeRequest) (int, AccessDecision) {
+	d := AccessDecision{}
+	if r.Action != "run" && r.Action != "feature" {
+		c.setErr(ResultErrorInvalidArgument, "argument", "invalid action", 0, 0)
+		return ResultErrorInvalidArgument, d
+	}
+	body := fmt.Sprintf(`{"action":"%s"`, r.Action)
+	if r.Action == "feature" {
+		if r.FeatureCode == "" {
+			c.setErr(ResultErrorInvalidArgument, "argument", "feature_code required", 0, 0)
+			return ResultErrorInvalidArgument, d
+		}
+		q := r.Quantity
+		if q <= 0 {
+			q = 1
+		}
+		body += fmt.Sprintf(`,"feature_code":"%s","quantity":%d`, r.FeatureCode, q)
+	}
+	if r.Reason != "" {
+		body += fmt.Sprintf(`,"reason":"%s"`, r.Reason)
+	}
+	body += "}"
+	r2, resp := c.send("POST", "/client/access/decision", body, true)
+	if r2 != ResultOk {
+		return r2, d
+	}
+	if r2 = c.checkCode(resp); r2 != ResultOk {
+		return r2, d
+	}
+	d.Allowed = jsonGetBool(resp, "data.allowed")
+	d.Reason = jsonGetString(resp, "data.reason")
+	d.Message = jsonGetString(resp, "data.message")
+	d.Action = jsonGetString(resp, "data.action")
+	d.BillingMode = jsonGetString(resp, "data.billing_mode")
+	d.BalanceTime = jsonGetInt(resp, "data.balance_time")
+	d.BalancePoints = jsonGetInt(resp, "data.balance_points")
+	d.SessionStatus = jsonGetString(resp, "data.session_status")
+	d.FeatureCode = jsonGetString(resp, "data.feature_code")
+	d.Quantity = jsonGetInt(resp, "data.quantity", 1)
+	d.ServerTime = jsonGetInt64(resp, "data.server_time")
+	return ResultOk, d
+}
+
+func (c *XlmClient) Ping() int {
+	ts, nonce := c.ts(), c.nonce()
+	h := map[string]string{"X-App-ID": c.cfg.AppId, "X-Timestamp": ts, "X-Nonce": nonce}
+	resp := getJson(c.cfg.BaseUrl, "/ping", h, c.cfg.TimeoutMs)
+	if resp.StatusCode != 200 {
+		c.setErr(ResultErrorHttp, "http", "ping failed", resp.StatusCode, 0)
+		return ResultErrorHttp
+	}
+	return ResultOk
+}
+
+func (c *XlmClient) Heartbeat() (int, Balance) {
+	r2, resp := c.send("POST", "/client/heartbeat", "{}", true)
+	if r2 != ResultOk {
+		return r2, Balance{}
+	}
+	if r2 = c.checkCode(resp); r2 != ResultOk {
+		return r2, Balance{}
+	}
+	return ResultOk, Balance{
+		BalanceTime:   jsonGetInt(resp, "data.balance_time"),
+		BalancePoints: jsonGetInt(resp, "data.balance_points"),
+	}
+}
+
+func (c *XlmClient) SetHeartbeatCallback(cb HeartbeatCallback) int {
+	c.hbMu.Lock()
+	c.hbCb = cb
+	c.hbMu.Unlock()
+	return ResultOk
+}
+
+func (c *XlmClient) StartHeartbeat(interval int) int {
+	if interval <= 0 {
+		interval = 30
+	}
+	c.hbMu.Lock()
+	if c.hbThread != nil {
+		c.hbMu.Unlock()
+		c.setErr(ResultErrorState, "state", "heartbeat running", 0, 0)
+		return ResultErrorState
+	}
+	c.hbStop = make(chan struct{})
+	c.hbFails = 0
+	c.hbThread = &sync.WaitGroup{}
+	c.hbThread.Add(1)
+	c.hbMu.Unlock()
+
+	go func() {
+		defer c.hbThread.Done()
+		for {
+			c.hbMu.Lock()
+			delay := interval
+			if c.hbFails >= 3 {
+				delay *= 4
+			} else if c.hbFails >= 2 {
+				delay *= 2
+			}
+			c.hbMu.Unlock()
+			select {
+			case <-time.After(time.Duration(delay) * time.Second):
+			case <-c.hbStop:
+				return
+			}
+			r2, bal := c.Heartbeat()
+			c.hbMu.Lock()
+			if r2 == ResultOk {
+				c.hbFails = 0
+			} else {
+				c.hbFails++
+			}
+			cb := c.hbCb
+			c.hbMu.Unlock()
+			if cb != nil {
+				var b *Balance
+				if r2 == ResultOk {
+					b = &bal
+				}
+				var ei *ErrorInfo
+				if r2 != ResultOk {
+					ei = &c.lastErr
+				}
+				cb(r2, b, ei)
+			}
+		}
+	}()
+	return ResultOk
+}
+
+func (c *XlmClient) StopHeartbeat() {
+	c.hbMu.Lock()
+	select {
+	case <-c.hbStop:
+	default:
+		close(c.hbStop)
+	}
+	if c.hbThread != nil {
+		c.hbThread.Wait()
+		c.hbThread = nil
+	}
+	c.hbMu.Unlock()
+}
+
+func (c *XlmClient) IsHeartbeatRunning() bool {
+	c.hbMu.Lock()
+	defer c.hbMu.Unlock()
+	return c.hbThread != nil
+}
+
+func (c *XlmClient) RechargeCard(cardCode string) (int, Balance) {
+	if cardCode == "" {
+		c.setErr(ResultErrorInvalidArgument, "argument", "required", 0, 0)
+		return ResultErrorInvalidArgument, Balance{}
+	}
+	r2, _ := c.send("POST", "/client/recharge", fmt.Sprintf(`{"cardCode":"%s"}`, cardCode), true)
+	return r2, Balance{}
+}
+
+func (c *XlmClient) UnbindDevice() int {
+	r2, _ := c.send("POST", "/client/unbind", "{}", true)
+	return r2
+}
+
+func (c *XlmClient) Logout() int {
+	c.StopHeartbeat()
+	r2, _ := c.send("POST", "/client/logout", "{}", true)
+	if r2 == ResultOk {
+		c.sessionTok.Clear()
+	}
+	return r2
+}
+
+func (c *XlmClient) DeductPoints(points int, reason string) (int, Balance) {
+	if points <= 0 {
+		c.setErr(ResultErrorInvalidArgument, "argument", "positive", 0, 0)
+		return ResultErrorInvalidArgument, Balance{}
+	}
+	r2, _ := c.send("POST", "/client/deduct",
+		fmt.Sprintf(`{"points":%d,"reason":"%s"}`, points, reason), true)
+	return r2, Balance{}
+}
+
+func (c *XlmClient) CloudSave(key, value string) int {
+	if key == "" || value == "" {
+		c.setErr(ResultErrorInvalidArgument, "argument", "required", 0, 0)
+		return ResultErrorInvalidArgument
+	}
+	r2, _ := c.send("POST", "/client/storage",
+		fmt.Sprintf(`{"key":"%s","value":"%s"}`, key, value), true)
+	return r2
+}
+
+func (c *XlmClient) CloudRead(key string) (int, string) {
+	if key == "" {
+		c.setErr(ResultErrorInvalidArgument, "argument", "required", 0, 0)
+		return ResultErrorInvalidArgument, ""
+	}
+	r2, resp := c.send("GET", "/client/storage/"+key, "{}", true)
+	if r2 != ResultOk {
+		return r2, ""
+	}
+	return ResultOk, jsonGetString(resp, "data.value")
+}
+
+func (c *XlmClient) CloudList() (int, []CloudEntry) {
+	r2, resp := c.send("GET", "/client/storage", "{}", true)
+	if r2 != ResultOk {
+		return r2, nil
+	}
+	count := jsonGetInt(resp, "data.total", 0)
+	items := make([]CloudEntry, count)
+	for i := 0; i < count; i++ {
+		items[i] = CloudEntry{
+			Key:       jsonGetString(resp, fmt.Sprintf("data.items[%d].key", i)),
+			Size:      jsonGetInt64(resp, fmt.Sprintf("data.items[%d].size", i)),
+			UpdatedAt: jsonGetInt64(resp, fmt.Sprintf("data.items[%d].updated_at", i)),
+		}
+	}
+	return ResultOk, items
+}
+
+func (c *XlmClient) CloudDel(key string) int {
+	if key == "" {
+		c.setErr(ResultErrorInvalidArgument, "argument", "required", 0, 0)
+		return ResultErrorInvalidArgument
+	}
+	r2, _ := c.send("DELETE", "/client/storage/"+key, "{}", true)
+	return r2
+}
+
+func (c *XlmClient) ClearSession() int {
+	c.sessionTok.Clear()
+	return ResultOk
+}
+
+func uuid4() string {
+	b := make([]byte, 16)
+	rand.Read(b)
+	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:])
+}

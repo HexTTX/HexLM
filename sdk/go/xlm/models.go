@@ -1,0 +1,112 @@
+package xlm
+
+type XlmConfig struct {
+	BaseUrl        string
+	AppId          string
+	DeviceId       string
+	DeviceInfo     string
+	TimeoutMs      int
+	EncryptionMode string
+	ClientVersion  string
+	SignKey        string
+	VersionKey     string
+	ConsultKey     string
+}
+
+const (
+	ResultOk                 = 0
+	ResultErrorInvalidArgument = 1
+	ResultErrorHttp          = 2
+	ResultErrorJson          = 3
+	ResultErrorApi           = 4
+	ResultErrorState         = 5
+	ResultErrorInternal      = 100
+)
+
+type LoginRequest struct {
+	Username string
+	Password string
+}
+
+type Balance struct {
+	BalanceTime      int
+	BalancePoints    int
+	HeartbeatInterval int
+}
+
+type AuthorizeRequest struct {
+	Action      string
+	FeatureCode string
+	Quantity    int
+	Reason      string
+}
+
+type AccessDecision struct {
+	Allowed       bool
+	Reason        string
+	Message       string
+	Action        string
+	BillingMode   string
+	BalanceTime   int
+	BalancePoints int
+	SessionStatus string
+	FeatureCode   string
+	Quantity      int
+	ServerTime    int64
+}
+
+type RegisterRequest struct {
+	Username         string
+	Password         string
+	Email            string
+	Phone            string
+	VerificationCode string
+	DeviceId         string
+	DeviceInfo       string
+	ClientVersion    string
+}
+
+type ChangePasswordRequest struct {
+	Username         string
+	OldPassword      string
+	NewPassword      string
+	EmailOrPhone     string
+	VerificationCode string
+	DeviceId         string
+	DeviceInfo       string
+	ClientVersion    string
+}
+
+type ResetRequestInput struct {
+	Username string
+}
+
+type VerifyResetInput struct {
+	Username string
+	Method   string
+	Code     string
+	Answer1  string
+	Answer2  string
+	DeviceId string
+	CardCode string
+}
+
+type SetPasswordInput struct {
+	Username    string
+	ResetToken  string
+	NewPassword string
+}
+
+type ErrorInfo struct {
+	Result     int
+	HttpStatus int
+	ApiCode    int
+	Category   string
+	Message    string
+}
+
+type CloudEntry struct {
+	Key       string
+	Size      int64
+	UpdatedAt int64
+}

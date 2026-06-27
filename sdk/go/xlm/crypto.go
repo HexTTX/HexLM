@@ -1,0 +1,154 @@
+package xlm
+
+import (
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"golang.org/x/crypto/curve25519"
+)
+
+// ── Lightweight (HMAC-SHA256 based KDF) ──
+
+const (
+	lwContext   = "HEXLM-LIGHTWEIGHT-XOR"
+	lwNonceSize = 16
+	lwBlockSize = 32
+)
+
+func isLightweight(mode string) bool { return mode == "lightweight" }
+
+func lightweightEncrypt(plaintext, versionKey string) (bool, string, string) {
+	key, err := base64.StdEncoding.DecodeString(versionKey)
+	if err != nil || len(key) < 16 {
+		return false, "", "invalid version key"
+	}
+	key16 := key[:16]
+	nonce := make([]byte, lwNonceSize)
+	rand.Read(nonce)
+	plain := []byte(plaintext)
+	stream := deriveKeyStream(key16, nonce, len(plain))
+	cipher := make([]byte, len(plain))
+	for i := range plain {
+		cipher[i] = plain[i] ^ stream[lwNonceSize+i]
+	}
+	payload := append(nonce, cipher...)
+	return true, base64.StdEncoding.EncodeToString(payload), ""
+}
+
+func lightweightDecrypt(encrypted, versionKey string) (bool, string, string) {
+	key, err := base64.StdEncoding.DecodeString(versionKey)
+	if err != nil || len(key) < 16 {
+		return false, "", "invalid version key"
+	}
+	data, err := base64.StdEncoding.DecodeString(encrypted)
+	if err != nil || len(data) < lwNonceSize+1 {
+		return false, "", "invalid ciphertext"
+	}
+	key16 := key[:16]
+	nonce := data[:lwNonceSize]
+	cipher := data[lwNonceSize:]
+	stream := deriveKeyStream(key16, nonce, len(cipher))
+	plain := make([]byte, len(cipher))
+	for i := range cipher {
+		plain[i] = cipher[i] ^ stream[lwNonceSize+i]
+	}
+	return true, string(plain), ""
+}
+
+func deriveKeyStream(key16, nonce []byte, needed int) []byte {
+	total := lwNonceSize + needed
+	blocks := (total + lwBlockSize - 1) / lwBlockSize
+	result := make([]byte, blocks*lwBlockSize)
+	for counter := uint32(0); counter < uint32(blocks); counter++ {
+		input := append(key16, nonce...)
+		input = append(input, byte(counter), byte(counter>>8), byte(counter>>16), byte(counter>>24))
+		mac := hmac.New(sha256.New, key16)
+		mac.Write(input)
+		h := mac.Sum(nil)
+		copy(result[counter*lwBlockSize:], h)
+	}
+	return result
+}
+
+// ── Static / Dynamic (X25519 + AES-128-GCM) ──
+
+const (
+	staticContext = "HEXLM-STATIC-AES-128-GCM"
+	dynamicContext = "HEXLM-DYNAMIC-AES-128-GCM"
+	pubKeySize    = 32
+	gcmNonceSize  = 12
+	gcmTagSize    = 16
+)
+
+func isStatic(mode string) bool  { return mode == "static" }
+func isDynamic(mode string) bool { return mode == "dynamic" }
+
+func validateConsultKey(ck string) bool {
+	if ck == "" {
+		return false
+	}
+	b, err := base64.StdEncoding.DecodeString(ck)
+	return err == nil && len(b) == pubKeySize
+}
+
+func x25519Encrypt(plaintext, consultKey, appId, timestamp, ctx string) (bool, string, []byte, string) {
+	serverPub, err := base64.StdEncoding.DecodeString(consultKey)
+	if err != nil || len(serverPub) != pubKeySize {
+		return false, "", nil, "invalid consult key"
+	}
+	ephPriv := make([]byte, pubKeySize)
+	rand.Read(ephPriv)
+	ephPriv[0] &= 248
+	ephPriv[31] &= 127
+	ephPriv[31] |= 64
+	ephPub, err := curve25519.X25519(ephPriv, curve25519.Basepoint)
+	if err != nil {
+		return false, "", nil, "x25519 failed"
+	}
+	shared, err := curve25519.X25519(ephPriv, serverPub)
+	if err != nil {
+		return false, "", nil, "x25519 failed"
+	}
+	aesKey := deriveAesKey(shared, ctx)
+	nonce := make([]byte, gcmNonceSize)
+	rand.Read(nonce)
+	block, _ := aes.NewCipher(aesKey)
+	gcm, _ := cipher.NewGCM(block)
+	aad := []byte(appId + timestamp)
+	ciphertext := gcm.Seal(nil, nonce, []byte(plaintext), aad)
+	payload := append(ephPub, nonce...)
+	payload = append(payload, ciphertext...)
+	return true, base64.StdEncoding.EncodeToString(payload), ephPriv, ""
+}
+
+func x25519Decrypt(encrypted string, privKey []byte, consultKey, appId, timestamp, ctx string) (bool, string, string) {
+	data, err := base64.StdEncoding.DecodeString(encrypted)
+	if err != nil || len(data) < pubKeySize+gcmNonceSize+gcmTagSize {
+		return false, "", "invalid ciphertext"
+	}
+	consPub, _ := base64.StdEncoding.DecodeString(consultKey)
+	nonce := data[pubKeySize : pubKeySize+gcmNonceSize]
+	ciphertext := data[pubKeySize+gcmNonceSize:]
+	shared, err := curve25519.X25519(privKey, consPub)
+	if err != nil {
+		return false, "", "x25519 failed"
+	}
+	aesKey := deriveAesKey(shared, ctx)
+	block, _ := aes.NewCipher(aesKey)
+	gcm, _ := cipher.NewGCM(block)
+	aad := []byte(appId + timestamp)
+	plain, err := gcm.Open(nil, nonce, ciphertext, aad)
+	if err != nil {
+		return false, "", "aes-gcm decrypt failed"
+	}
+	return true, string(plain), ""
+}
+
+func deriveAesKey(shared []byte, ctx string) []byte {
+	mac := hmac.New(sha256.New, shared)
+	mac.Write([]byte(ctx))
+	return mac.Sum(nil)[:16]
+}
