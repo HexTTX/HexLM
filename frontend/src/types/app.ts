@@ -9,6 +9,7 @@ export type AppStatus = 'active' | 'inactive' | 'maintenance';
 export interface App {
     name: string;
     app_id: string;
+    shop_key?: string;
     status: AppStatus;
     description?: string;
     version?: string;

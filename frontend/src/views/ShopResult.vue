@@ -18,7 +18,7 @@ interface ShopOrderResult {
 
 const route = useRoute();
 const router = useRouter();
-const shopSurface: ThemeSurface = route.query.from === 'agent' ? 'agent-shop' : 'admin-shop';
+const shopSurface: ThemeSurface = 'admin-shop';
 useThemePalette(shopSurface);
 
 // 浮动图形
@@ -40,7 +40,7 @@ const loadOrder = async () => {
     }
 
     try {
-        const res = await publicApi.get<ShopOrderResult>(`/shop/orders/${orderNo}`);
+        const res = await publicApi.get<ShopOrderResult>(`/api/shop/orders/${orderNo}`);
         orderInfo.value = res.data;
     } catch (error) {
         console.error('获取订单信息失败', error);
@@ -51,12 +51,7 @@ const loadOrder = async () => {
 
 // 继续购买
 const continueShopping = () => {
-    const appId = route.query.app_id as string;
-    const from = route.query.from as string | undefined;
-    const query: Record<string, string> = {};
-    if (appId) query.app_id = appId;
-    if (from) query.from = from;
-    router.push({ path: '/shop', query });
+    router.push('/shop');
 };
 
 // 返回首页

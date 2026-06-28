@@ -55,17 +55,23 @@ describe('ShopResult', () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined)
     vi.clearAllMocks()
     route.query = { order_no: 'ORDER-1', app_id: 'shop-app' }
+    vi.stubGlobal('localStorage', {
+      getItem: vi.fn(() => null),
+      setItem: vi.fn(),
+      removeItem: vi.fn()
+    })
     mockOrder('paid')
   })
 
   afterEach(() => {
+    vi.unstubAllGlobals()
     vi.restoreAllMocks()
   })
 
   it('loads paid order and renders success result with order details', async () => {
     const wrapper = await mountShopResult()
 
-    expect(mockedPublicGet).toHaveBeenCalledWith('/shop/orders/ORDER-1')
+    expect(mockedPublicGet).toHaveBeenCalledWith('/api/shop/orders/ORDER-1')
     expect(wrapper.text()).toContain('支付成功')
     expect(wrapper.text()).toContain('您的订单已支付成功，商品已自动发放')
     expect(wrapper.text()).toContain('商品名称')
@@ -92,7 +98,7 @@ describe('ShopResult', () => {
 
     const wrapper = await mountShopResult()
 
-    expect(mockedPublicGet).toHaveBeenCalledWith('/shop/orders/ORDER-1')
+    expect(mockedPublicGet).toHaveBeenCalledWith('/api/shop/orders/ORDER-1')
     expect(console.error).toHaveBeenCalledWith('获取订单信息失败', expect.any(Error))
     expect(wrapper.text()).toContain('支付成功')
     expect(wrapper.text()).toContain('您的订单已支付成功，商品已自动发放')
@@ -101,10 +107,10 @@ describe('ShopResult', () => {
 
     await buttonByText(wrapper, '继续购买').trigger('click')
 
-    expect(push).toHaveBeenCalledWith({ path: '/shop', query: { app_id: 'shop-app' } })
+    expect(push).toHaveBeenCalledWith('/shop')
   })
 
-  it('renders pending result and returns to shop with app id', async () => {
+  it('renders pending result and returns to shop', async () => {
     mockOrder('pending')
     const wrapper = await mountShopResult()
 
@@ -114,7 +120,7 @@ describe('ShopResult', () => {
 
     await buttonByText(wrapper, '重新购买').trigger('click')
 
-    expect(push).toHaveBeenCalledWith({ path: '/shop', query: { app_id: 'shop-app' } })
+    expect(push).toHaveBeenCalledWith('/shop')
   })
 
   it('renders failed result for cancelled order and supports navigation buttons', async () => {
@@ -128,7 +134,7 @@ describe('ShopResult', () => {
     expect(push).toHaveBeenCalledWith('/')
 
     await buttonByText(wrapper, '重新购买').trigger('click')
-    expect(push).toHaveBeenCalledWith({ path: '/shop', query: { app_id: 'shop-app' } })
+    expect(push).toHaveBeenCalledWith('/shop')
   })
 
   it('does not request order without order number and falls back to failed state', async () => {
@@ -140,7 +146,7 @@ describe('ShopResult', () => {
     expect(wrapper.text()).toContain('支付失败')
 
     await buttonByText(wrapper, '重新购买').trigger('click')
-    expect(push).toHaveBeenCalledWith({ path: '/shop', query: {} })
+    expect(push).toHaveBeenCalledWith('/shop')
   })
 
   it('falls back to failed state when order request fails', async () => {
@@ -148,7 +154,7 @@ describe('ShopResult', () => {
 
     const wrapper = await mountShopResult()
 
-    expect(mockedPublicGet).toHaveBeenCalledWith('/shop/orders/ORDER-1')
+    expect(mockedPublicGet).toHaveBeenCalledWith('/api/shop/orders/ORDER-1')
     expect(wrapper.text()).toContain('支付失败')
     expect(wrapper.text()).toContain('支付遇到问题，请重新尝试')
   })

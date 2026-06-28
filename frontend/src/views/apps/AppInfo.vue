@@ -45,7 +45,7 @@ interface AppConfig {
     mlkem_public_key: string; ed_public_key: string; login_mode: string; billing_mode: string;
     heartbeat_interval: number; bind_device: boolean; max_unbinds_daily: number; unbind_cost: number; unbind_cost_time: number;
     log_cost: boolean; allow_expired_login: boolean; captcha_scenes: string; trial_time: number;
-    trial_points: number; trial_card_type: string; market_enabled: boolean; app_id: string; updated_at: string;
+    trial_points: number; trial_card_type: string; market_enabled: boolean; app_id: string; shop_key?: string; updated_at: string;
     min_version: string; force_update: boolean; trial_limit_enabled: boolean; trial_limit: number;
     // 注册与试用配置
     allow_register: boolean;      // 允许注册
@@ -107,6 +107,8 @@ const saving = ref(false);
 const showSecret = ref(false); // 默认隐藏，加载完成后再显示
 const stoneTextEncrypted = ref(true); // 石器模式文字初始加密状态
 const shopLinkEncrypted = ref(false);
+const shopAliasDraft = ref('');
+const shopAliasSaving = ref(false);
 let secretAutoHideTimer: ReturnType<typeof setTimeout> | null = null;
 let shopLinkAnimationTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -916,6 +918,7 @@ const fetchAppInfo = async () => {
     try {
         const res = await api.get(`/apps/${id}`);
         app.value = res.data;
+        shopAliasDraft.value = res.data.shop_key || '';
         Object.assign(form, res.data);
         // 确保布尔值正确
         form.force_update = form.force_update === true;
@@ -1134,13 +1137,16 @@ const toggleMarket = (v: boolean) => {
 
 // 销售链接
 const shopUrl = computed(() => {
-    if (!app.value?.app_id) return '';
-    return `${window.location.origin}/shop?app_id=${app.value.app_id}&from=admin`;
+    if (!app.value?.shop_key) return '';
+    return `${window.location.origin}/shop/${app.value.shop_key}`;
 });
 
 const shopLinkText = computed(() => {
     if (!marketEnabledChecked.value) {
         return '当前未启用商城，销售页面已移除~';
+    }
+    if (!shopUrl.value) {
+        return '销售链接生成中，请刷新后重试';
     }
     return shopUrl.value;
 });
@@ -1163,6 +1169,30 @@ const copyShopUrl = () => {
 const openShop = () => {
     if (!shopUrl.value) return;
     window.open(shopUrl.value, '_blank');
+};
+
+const applyShopAliasUpdate = (nextApp: AppConfig) => {
+    app.value = { ...(app.value || nextApp), ...nextApp };
+    shopAliasDraft.value = nextApp.shop_key || '';
+    shopLinkEncrypted.value = true;
+    if (shopLinkAnimationTimer) clearTimeout(shopLinkAnimationTimer);
+    shopLinkAnimationTimer = setTimeout(() => {
+        shopLinkEncrypted.value = false;
+    }, 120);
+};
+
+const regenerateShopKey = async () => {
+    if (!app.value || shopAliasSaving.value) return;
+    shopAliasSaving.value = true;
+    try {
+        const res = await api.post(`/apps/${app.value.app_id}/shop-key/regenerate`);
+        applyShopAliasUpdate(res.data.app);
+        toast.success('销售链接已重新生成');
+    } catch (error: unknown) {
+        toast.error(getErrorMessage(error, '销售链接生成失败'));
+    } finally {
+        shopAliasSaving.value = false;
+    }
 };
 
 const toggleCaptcha = (item: string) => {
@@ -1457,6 +1487,7 @@ onUnmounted(() => {
                         :market-enabled="marketEnabledChecked"
                         :shop-link-text="shopLinkText"
                         :shop-link-encrypted="shopLinkEncrypted"
+                        :shop-alias-saving="shopAliasSaving"
                         :market-stock-alert="form.market_stock_alert"
                         :promotion-enabled="promotionChecked"
                         :allow-refund-enabled="allowRefundChecked"
@@ -1473,6 +1504,7 @@ onUnmounted(() => {
                         @toggle-market="toggleMarket"
                         @copy-shop-url="copyShopUrl"
                         @open-shop="openShop"
+                        @regenerate-shop-key="regenerateShopKey"
                         @update:market-stock-alert="form.market_stock_alert = $event"
                         @toggle-promotion="togglePromotion"
                         @toggle-refund="toggleAllowRefund"

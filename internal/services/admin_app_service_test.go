@@ -18,6 +18,7 @@ func setupAdminAppServiceTestDB(t *testing.T) *gorm.DB {
 	require.NoError(t, err)
 	require.NoError(t, db.AutoMigrate(
 		&models.App{},
+		&models.ShopLink{},
 		&models.LicenseUser{},
 		&models.Session{},
 		&models.Card{},
@@ -95,6 +96,76 @@ func TestAdminAppServiceCreateAndRead(t *testing.T) {
 	exists, err := service.AppExists("admin-app-create")
 	require.NoError(t, err)
 	require.True(t, exists)
+}
+
+func TestAdminAppServiceBackfillsMissingShopKeyOnRead(t *testing.T) {
+	db := setupAdminAppServiceTestDB(t)
+	service := NewAdminAppService(db)
+	app := &models.App{
+		AppID:  "admin-app-missing-shop-key",
+		UserID: "admin-shop-key",
+		Name:   "Missing Shop Key",
+		Status: "active",
+	}
+	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(app).Error)
+
+	owned, err := service.GetAppForUser("admin-app-missing-shop-key", "admin-shop-key")
+	require.NoError(t, err)
+	require.NotNil(t, owned.ShopKey)
+	require.NotEmpty(t, *owned.ShopKey)
+
+	var reloaded models.App
+	require.NoError(t, db.Where("app_id = ?", "admin-app-missing-shop-key").First(&reloaded).Error)
+	require.NotNil(t, reloaded.ShopKey)
+	require.Equal(t, *owned.ShopKey, *reloaded.ShopKey)
+	require.Regexp(t, `^[a-z0-9]{4}-[a-z0-9]{4}$`, *owned.ShopKey)
+	require.Nil(t, owned.LegacyShopKey)
+}
+
+func TestAdminAppServiceMigratesLegacyLongShopKeyOnRead(t *testing.T) {
+	db := setupAdminAppServiceTestDB(t)
+	service := NewAdminAppService(db)
+	legacyKey := "d35448d1835a416896187076a71bbeff"
+	app := &models.App{
+		AppID:     "admin-app-long-shop-key",
+		UserID:    "admin-long-shop-key",
+		Name:      "Long Shop Key",
+		Status:    "active",
+		ShopKey:   &legacyKey,
+		CreatedAt: time.Now(),
+	}
+	require.NoError(t, db.Create(app).Error)
+
+	owned, err := service.GetAppForUser("admin-app-long-shop-key", "admin-long-shop-key")
+	require.NoError(t, err)
+	require.NotNil(t, owned.ShopKey)
+	require.Regexp(t, `^[a-z0-9]{4}-[a-z0-9]{4}$`, *owned.ShopKey)
+	require.NotEqual(t, legacyKey, *owned.ShopKey)
+	require.NotNil(t, owned.LegacyShopKey)
+	require.Equal(t, legacyKey, *owned.LegacyShopKey)
+}
+
+func TestAdminAppServiceRegenerateShopKeyKeepsLegacyLongKey(t *testing.T) {
+	db := setupAdminAppServiceTestDB(t)
+	service := NewAdminAppService(db)
+	legacyKey := "d35448d1835a416896187076a71bbeff"
+	customAlias := "demo"
+	require.NoError(t, db.Create(&models.App{
+		AppID:         "alias-regenerate",
+		UserID:        "alias-regenerate-owner",
+		Name:          "Alias Regenerate",
+		Status:        "active",
+		ShopKey:       &customAlias,
+		LegacyShopKey: &legacyKey,
+	}).Error)
+
+	updated, err := service.RegenerateShopKey("alias-regenerate", "alias-regenerate-owner")
+	require.NoError(t, err)
+	require.NotNil(t, updated.ShopKey)
+	require.Regexp(t, `^[a-z0-9]{4}-[a-z0-9]{4}$`, *updated.ShopKey)
+	require.NotEqual(t, customAlias, *updated.ShopKey)
+	require.NotNil(t, updated.LegacyShopKey)
+	require.Equal(t, legacyKey, *updated.LegacyShopKey)
 }
 
 func TestAdminAppServiceListAndStats(t *testing.T) {

@@ -19,9 +19,9 @@ import (
 )
 
 type CreateAppRequest struct {
-	Name            string  `json:"name" binding:"required"`
-	Description     string  `json:"description"`
-	EncryptionMode  string  `json:"encryption_mode"`
+	Name           string `json:"name" binding:"required"`
+	Description    string `json:"description"`
+	EncryptionMode string `json:"encryption_mode"`
 }
 
 // AppWithStats 带统计数据的应用响应
@@ -34,6 +34,7 @@ type AppWithStats struct {
 // AppResponse 应用响应DTO（不包含敏感密钥信息）
 type AppResponse struct {
 	AppID       string `json:"app_id"`
+	ShopKey     string `json:"shop_key"`
 	UserID      string `json:"user_id"`
 	CreatedAt   string `json:"created_at"`
 	UpdatedAt   string `json:"updated_at"`
@@ -114,8 +115,13 @@ type AppResponseWithStats struct {
 
 // toAppResponse 将 App 模型转换为 AppResponse DTO
 func toAppResponse(app models.App) AppResponse {
+	shopKey := ""
+	if app.ShopKey != nil {
+		shopKey = *app.ShopKey
+	}
 	return AppResponse{
 		AppID:       app.AppID,
+		ShopKey:     shopKey,
 		UserID:      app.UserID,
 		CreatedAt:   app.CreatedAt.Format("2006-01-02 15:04:05"),
 		UpdatedAt:   app.UpdatedAt.Format("2006-01-02 15:04:05"),
@@ -276,16 +282,16 @@ func CreateApp(c *gin.Context) {
 		X25519PrivateKey: x25519Priv,     // 高效/混淆模式 - X25519 私钥
 		UserID:           userID,
 		// 从配置文件读取默认值
-				EncryptionMode: func() string {
+		EncryptionMode: func() string {
 			if req.EncryptionMode != "" {
 				return req.EncryptionMode
 			}
 			return config.GetAppDefaultEncryptionMode()
 		}(),
-		Status:         config.GetAppDefaultStatus(),
-		Version:        config.GetAppDefaultVersion(),
-		LoginMode:      config.GetAppDefaultLoginMode(),
-		BillingMode:    config.GetAppDefaultBillingMode(),
+		Status:      config.GetAppDefaultStatus(),
+		Version:     config.GetAppDefaultVersion(),
+		LoginMode:   config.GetAppDefaultLoginMode(),
+		BillingMode: config.GetAppDefaultBillingMode(),
 		// 默认启用扩展功能（从配置文件读取）
 		MarketEnabled:     config.GetAppDefaultMarketEnabled(),
 		PromotionEnabled:  config.GetAppDefaultPromotionEnabled(),
@@ -460,7 +466,7 @@ func UpdateAppInfo(c *gin.Context) {
 			}
 			updates["x25519_public_key"] = x25519Pub
 			updates["x25519_private_key"] = x25519Priv
-							core.InvalidateClientConfig(app.AppID)
+			core.InvalidateClientConfig(app.AppID)
 		}
 	}
 	if req.LoginMode != nil {
@@ -622,6 +628,42 @@ func UpdateAppInfo(c *gin.Context) {
 	core.InvalidateClientConfig(app.AppID)
 
 	c.JSON(http.StatusOK, gin.H{"message": "更新成功", "app": app})
+}
+
+func UpdateAppShopAlias(c *gin.Context) {
+	var req struct {
+		Alias string `json:"alias" binding:"required"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "销售链接由系统生成，请使用重新生成销售链接"})
+		return
+	}
+
+	c.JSON(http.StatusBadRequest, gin.H{"error": "销售链接由系统生成，请使用重新生成销售链接"})
+}
+
+func RegenerateShopKey(c *gin.Context) {
+	appID := c.Param("id")
+	userID, _ := getUserID(c)
+
+	app, err := serviceProvider().AdminApp().RegenerateShopKey(appID, userID)
+	if err != nil {
+		switch {
+		case errors.Is(err, services.ErrShopAliasTaken):
+			c.JSON(http.StatusConflict, gin.H{"error": "生成商城短码冲突，请重试"})
+		case errors.Is(err, gorm.ErrRecordNotFound):
+			c.JSON(http.StatusNotFound, gin.H{"error": "应用不存在或无权访问"})
+		default:
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "生成商城短码失败，请稍后再试"})
+		}
+		return
+	}
+
+	core.CacheDelete(fmt.Sprintf("apps:%s", userID))
+	core.InvalidateAppConfig(app.AppID)
+	core.InvalidateClientConfig(app.AppID)
+
+	c.JSON(http.StatusOK, gin.H{"message": "商城短码已重新生成", "app": app})
 }
 
 func RegenerateSecrets(c *gin.Context) {

@@ -2,6 +2,7 @@ package models
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -17,9 +18,11 @@ type App struct {
 	UpdatedAt time.Time      `gorm:"column:updated_at" json:"updated_at"`
 	DeletedAt gorm.DeletedAt `gorm:"index;column:deleted_at" json:"-"`
 
-	Name        string `gorm:"index:idx_app_name;size:100;not null;column:name" json:"name"`
-	Description string `gorm:"size:255;column:description" json:"description"`
-	Icon        string `gorm:"type:text;column:icon" json:"icon"`
+	Name        string  `gorm:"index:idx_app_name;size:100;not null;column:name" json:"name"`
+	Description string  `gorm:"size:255;column:description" json:"description"`
+	Icon        string  `gorm:"type:text;column:icon" json:"icon"`
+	ShopKey       *string `gorm:"uniqueIndex;size:32;column:shop_key" json:"shop_key"`
+	LegacyShopKey *string `gorm:"uniqueIndex;size:32;column:legacy_shop_key" json:"legacy_shop_key,omitempty"`
 
 	// 加密模式与凭证: plain(明文), lightweight(轻量), static(静态), dynamic(动态)
 	EncryptionMode string `gorm:"default:'dynamic';size:20;column:encryption_mode" json:"encryption_mode"`
@@ -120,7 +123,44 @@ func (app *App) BeforeCreate(tx *gorm.DB) (err error) {
 	if app.AppID == "" {
 		app.AppID = uuid.New().String()
 	}
+	if app.ShopKey == nil || *app.ShopKey == "" {
+		shopKey := GenerateShopKey()
+		app.ShopKey = &shopKey
+	}
 	return nil
+}
+
+// GenerateShopKey 生成公开商城入口标识。
+func GenerateShopKey() string {
+	return GenerateShortShopKey()
+}
+
+// GenerateLegacyShopKey 生成旧版 32 位公开商城入口标识。
+func GenerateLegacyShopKey() string {
+	return strings.ReplaceAll(uuid.New().String(), "-", "")
+}
+
+// GenerateShortShopKey 生成适合公开传播的短商城入口标识。
+func GenerateShortShopKey() string {
+	const alphabet = "23456789abcdefghijkmnpqrstuvwxyz"
+	id := strings.ReplaceAll(uuid.New().String(), "-", "")
+	var builder strings.Builder
+	builder.Grow(8)
+	for i := 0; i < 8; i++ {
+		pair := id[i*2 : i*2+2]
+		var value byte
+		for _, ch := range pair {
+			value <<= 4
+			switch {
+			case ch >= '0' && ch <= '9':
+				value += byte(ch - '0')
+			case ch >= 'a' && ch <= 'f':
+				value += byte(ch-'a') + 10
+			}
+		}
+		builder.WriteByte(alphabet[int(value)%len(alphabet)])
+	}
+	return builder.String()
 }
 
 // BeforeSave 保存前的钩子：加密密钥

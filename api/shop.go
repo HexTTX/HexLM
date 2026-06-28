@@ -69,7 +69,8 @@ type ShopPromotionResponse struct {
 
 // CreateShopOrderRequest 创建销售订单请求
 type CreateShopOrderRequest struct {
-	AppID       string `json:"app_id" binding:"required"`
+	AppID       string `json:"app_id"`
+	ShopKey     string `json:"shop_key"`
 	ProductID   string `json:"product_id" binding:"required"`
 	PaymentCode string `json:"payment_code" binding:"required"`
 	Username    string `json:"username"`     // 用户名（可选）
@@ -95,12 +96,22 @@ type ShopPrecheckResponse struct {
 }
 
 func getShopAccessibleApp(appID string) (*models.App, int, gin.H) {
-	if appID == "" {
-		return nil, http.StatusBadRequest, gin.H{"error": "缺少 app_id 参数"}
+	return getShopAccessibleAppByRef("", appID)
+}
+
+func getShopAccessibleAppByRef(shopKey, appID string) (*models.App, int, gin.H) {
+	if shopKey == "" && appID == "" {
+		return nil, http.StatusBadRequest, gin.H{"error": "缺少商城参数"}
 	}
 
 	shopService := serviceProvider().Shop()
-	app, err := shopService.GetApp(appID)
+	var app *models.App
+	var err error
+	if shopKey != "" {
+		app, err = shopService.GetAppByShopKey(shopKey)
+	} else {
+		app, err = shopService.GetApp(appID)
+	}
 	if err != nil {
 		return nil, http.StatusNotFound, gin.H{"error": "页面不存在"}
 	}
@@ -117,8 +128,7 @@ func getShopAccessibleApp(appID string) (*models.App, int, gin.H) {
 }
 
 func GetShopPrecheck(c *gin.Context) {
-	appID := c.Query("app_id")
-	app, status, errBody := getShopAccessibleApp(appID)
+	app, status, errBody := getShopAccessibleAppByRef(c.Query("shop_key"), c.Query("app_id"))
 	if errBody != nil {
 		c.JSON(status, errBody)
 		return
@@ -133,8 +143,7 @@ func GetShopPrecheck(c *gin.Context) {
 
 // GetShopProducts 获取销售页面商品列表
 func GetShopProducts(c *gin.Context) {
-	appID := c.Query("app_id")
-	app, status, errBody := getShopAccessibleApp(appID)
+	app, status, errBody := getShopAccessibleAppByRef(c.Query("shop_key"), c.Query("app_id"))
 	if errBody != nil {
 		c.JSON(status, errBody)
 		return
@@ -142,7 +151,7 @@ func GetShopProducts(c *gin.Context) {
 
 	// 获取商品列表（只返回上架商品）
 	shopService := serviceProvider().Shop()
-	products, err := shopService.ListActiveProducts(appID)
+	products, err := shopService.ListActiveProducts(app.AppID)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "获取商品失败"})
 		return
@@ -150,7 +159,7 @@ func GetShopProducts(c *gin.Context) {
 
 	// 获取优惠活动
 	now := time.Now()
-	promotions, _ := shopService.ListActivePromotions(appID, now)
+	promotions, _ := shopService.ListActivePromotions(app.AppID, now)
 
 	// 构建优惠映射
 	promotionMap := make(map[string]models.Promotion)
@@ -215,8 +224,7 @@ func GetShopProducts(c *gin.Context) {
 
 // GetShopChannels 获取销售页面支付渠道
 func GetShopChannels(c *gin.Context) {
-	appID := c.Query("app_id")
-	app, status, errBody := getShopAccessibleApp(appID)
+	app, status, errBody := getShopAccessibleAppByRef(c.Query("shop_key"), c.Query("app_id"))
 	if errBody != nil {
 		c.JSON(status, errBody)
 		return
@@ -260,8 +268,7 @@ func GetShopChannels(c *gin.Context) {
 
 // GetShopPromotions 获取销售页面优惠活动
 func GetShopPromotions(c *gin.Context) {
-	appID := c.Query("app_id")
-	_, status, errBody := getShopAccessibleApp(appID)
+	app, status, errBody := getShopAccessibleAppByRef(c.Query("shop_key"), c.Query("app_id"))
 	if errBody != nil {
 		c.JSON(status, errBody)
 		return
@@ -269,7 +276,7 @@ func GetShopPromotions(c *gin.Context) {
 
 	now := time.Now()
 	shopService := serviceProvider().Shop()
-	promotions, err := shopService.ListActivePromotions(appID, now)
+	promotions, err := shopService.ListActivePromotions(app.AppID, now)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "获取优惠活动失败"})
 		return
@@ -304,7 +311,7 @@ func CreateShopOrder(c *gin.Context) {
 		return
 	}
 
-	app, status, errBody := getShopAccessibleApp(req.AppID)
+	app, status, errBody := getShopAccessibleAppByRef(req.ShopKey, req.AppID)
 	if errBody != nil {
 		c.JSON(status, errBody)
 		return
@@ -312,7 +319,7 @@ func CreateShopOrder(c *gin.Context) {
 
 	// 验证商品
 	shopService := serviceProvider().Shop()
-	product, err := shopService.GetActiveProduct(req.ProductID, req.AppID)
+	product, err := shopService.GetActiveProduct(req.ProductID, app.AppID)
 	if err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "商品不存在或已下架"})
 		return
@@ -330,7 +337,7 @@ func CreateShopOrder(c *gin.Context) {
 
 	// 应用优惠
 	if req.PromotionID != "" {
-		promo, err := shopService.GetActivePromotion(req.PromotionID, req.AppID)
+		promo, err := shopService.GetActivePromotion(req.PromotionID, app.AppID)
 		if err == nil {
 			// 验证时间
 			now := time.Now()
@@ -376,7 +383,7 @@ func CreateShopOrder(c *gin.Context) {
 
 	// 创建订单
 	order := models.Order{
-		AppID:          req.AppID,
+		AppID:          app.AppID,
 		UserID:         "",
 		Username:       req.Username,
 		ProductID:      product.ProductID,
@@ -414,7 +421,7 @@ func CreateShopOrder(c *gin.Context) {
 	payURL, qrCode, err := initiatePayment(&order, channel, notifyURLBase, req.ReturnURL)
 	if err != nil {
 		fields := append(kit.LogRequestFields(c, order.OrderNo),
-			zap.String(kit.LogFieldAppID, req.AppID),
+			zap.String(kit.LogFieldAppID, app.AppID),
 			zap.String(kit.LogFieldProductID, product.ProductID),
 			zap.String(kit.LogFieldOrderNo, order.OrderNo),
 			zap.String(kit.LogFieldPaymentChannelID, channel.ID),

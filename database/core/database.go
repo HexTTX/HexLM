@@ -202,6 +202,7 @@ func InitDatabase() error {
 		err = DB.AutoMigrate(
 			&models.User{},
 			&models.App{},
+			&models.ShopLink{},
 			&models.LicenseUser{},
 			&models.Session{},
 			&models.Card{},
@@ -257,6 +258,9 @@ func InitDatabase() error {
 			return fmt.Errorf("failed to migrate database: %w", err)
 		}
 		ensureAppKeyColumns()
+		if err := backfillMissingShopKeys(); err != nil {
+			return fmt.Errorf("failed to backfill shop keys: %w", err)
+		}
 	} else {
 		kit.Logger.Info("auto_migrate disabled, skipping schema migration")
 	}
@@ -267,6 +271,25 @@ func InitDatabase() error {
 		seedAdminUser()
 	} else {
 		kit.Logger.Info("auto_seed disabled, skipping bootstrap data")
+	}
+	return nil
+}
+
+func backfillMissingShopKeys() error {
+	var apps []models.App
+	if err := DB.Where("shop_key = '' OR shop_key IS NULL OR (length(shop_key) = 32 AND legacy_shop_key IS NULL)").Find(&apps).Error; err != nil {
+		return err
+	}
+	for i := range apps {
+		updates := map[string]interface{}{"shop_key": models.GenerateShopKey()}
+		if apps[i].ShopKey != nil && len(*apps[i].ShopKey) == 32 && apps[i].LegacyShopKey == nil {
+			updates["legacy_shop_key"] = *apps[i].ShopKey
+		}
+		if err := DB.Model(&models.App{}).
+			Where("app_id = ?", apps[i].AppID).
+			Updates(updates).Error; err != nil {
+			return err
+		}
 	}
 	return nil
 }

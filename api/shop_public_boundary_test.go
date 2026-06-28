@@ -28,7 +28,7 @@ func setupShopPublicBoundaryAPITestEnv(t *testing.T) *gorm.DB {
 
 	db, err := gorm.Open(sqlite.Open("file:"+strings.NewReplacer("/", "_", " ", "_").Replace(t.Name())+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&models.App{}, &models.Product{}, &models.PaymentChannel{}, &models.Promotion{}, &models.Order{}))
+	require.NoError(t, db.AutoMigrate(&models.App{}, &models.ShopLink{}, &models.Product{}, &models.PaymentChannel{}, &models.Promotion{}, &models.Order{}))
 	core.DB = db
 
 	t.Cleanup(func() {
@@ -48,6 +48,10 @@ func TestShopPublicReadsRequireActiveMarketEnabledAppAndActiveRecords(t *testing
 		{AppID: "shop-active", UserID: "owner-shop", Name: "Shop Active", Status: "active", MarketEnabled: true},
 		{AppID: "shop-disabled", UserID: "owner-shop", Name: "Shop Disabled", Status: "active", MarketEnabled: false},
 	}).Error)
+	require.NoError(t, db.Create(&[]models.ShopLink{
+		{AppID: "shop-active", OwnerType: models.ShopLinkOwnerAdmin, OwnerID: "owner-shop", Sequence: 1, RawKey: "shop-active-ad01", PublicCode: "shop-a001", Status: models.ShopLinkStatusActive},
+		{AppID: "shop-disabled", OwnerType: models.ShopLinkOwnerAdmin, OwnerID: "owner-shop", Sequence: 1, RawKey: "shop-disabled-ad01", PublicCode: "shop-d001", Status: models.ShopLinkStatusActive},
+	}).Error)
 	require.NoError(t, db.Model(&models.App{}).Where("app_id = ?", "shop-disabled").Update("market_enabled", false).Error)
 	require.NoError(t, db.Create(&[]models.Product{
 		{ProductID: "product-visible", AppID: "shop-active", Name: "Visible", Type: models.ProductTypeTime, Price: 10, Status: models.ProductStatusActive},
@@ -61,22 +65,113 @@ func TestShopPublicReadsRequireActiveMarketEnabledAppAndActiveRecords(t *testing
 	router := gin.New()
 	RegisterShopRoutes(router)
 
-	disabledResp := performJSONRequest(t, router, http.MethodGet, "/api/shop/products?app_id=shop-disabled", nil, nil)
+	disabledResp := performJSONRequest(t, router, http.MethodGet, "/api/shop/products?shop_key=shop-d001", nil, nil)
 	require.Equal(t, http.StatusNotFound, disabledResp.Code)
 
-	productsResp := performJSONRequest(t, router, http.MethodGet, "/api/shop/products?app_id=shop-active", nil, nil)
+	productsResp := performJSONRequest(t, router, http.MethodGet, "/api/shop/products?shop_key=shop-a001", nil, nil)
 	require.Equal(t, http.StatusOK, productsResp.Code)
 	productsBody := decodeJSONBody(t, productsResp)
 	products := productsBody["products"].([]any)
 	require.Len(t, products, 1)
 	require.Equal(t, "product-visible", products[0].(map[string]any)["id"])
 
-	channelsResp := performJSONRequest(t, router, http.MethodGet, "/api/shop/channels?app_id=shop-active", nil, nil)
+	channelsResp := performJSONRequest(t, router, http.MethodGet, "/api/shop/channels?shop_key=shop-a001", nil, nil)
 	require.Equal(t, http.StatusOK, channelsResp.Code)
 	channelsBody := decodeJSONBody(t, channelsResp)
 	channels := channelsBody["channels"].([]any)
 	require.Len(t, channels, 1)
 	require.Equal(t, "channel-visible", channels[0].(map[string]any)["id"])
+}
+
+func TestShopPublicReadsResolveLegacyLongShopKey(t *testing.T) {
+	db := setupShopPublicBoundaryAPITestEnv(t)
+	shortKey := "demo-1234"
+	legacyKey := "d35448d1835a416896187076a71bbeff"
+	require.NoError(t, db.Create(&models.App{
+		AppID:         "shop-legacy",
+		UserID:        "owner-legacy",
+		Name:          "Shop Legacy",
+		Status:        "active",
+		MarketEnabled: true,
+		ShopKey:       &shortKey,
+		LegacyShopKey: &legacyKey,
+	}).Error)
+	require.NoError(t, db.Create(&models.ShopLink{
+		AppID:      "shop-legacy",
+		OwnerType:  models.ShopLinkOwnerAdmin,
+		OwnerID:    "owner-legacy",
+		Sequence:   1,
+		RawKey:     "shop-legacy-ad01",
+		PublicCode: shortKey,
+		LegacyCode: &legacyKey,
+		Status:     models.ShopLinkStatusActive,
+	}).Error)
+	require.NoError(t, db.Create(&models.Product{
+		ProductID: "product-legacy",
+		AppID:     "shop-legacy",
+		Name:      "Legacy Visible",
+		Type:      models.ProductTypeTime,
+		Price:     10,
+		Status:    models.ProductStatusActive,
+	}).Error)
+
+	router := gin.New()
+	RegisterShopRoutes(router)
+
+	resp := performJSONRequest(t, router, http.MethodGet, "/api/shop/products?shop_key="+legacyKey, nil, nil)
+	require.Equal(t, http.StatusOK, resp.Code)
+	body := decodeJSONBody(t, resp)
+	products := body["products"].([]any)
+	require.Len(t, products, 1)
+	require.Equal(t, "product-legacy", products[0].(map[string]any)["id"])
+}
+
+func TestCreateShopOrderUsesShopKeyWithoutPublicAppID(t *testing.T) {
+	db := setupShopPublicBoundaryAPITestEnv(t)
+	require.NoError(t, db.Create(&models.App{
+		AppID:         "shop-order-app",
+		UserID:        "owner-shop-order",
+		Name:          "Shop Order App",
+		Status:        "active",
+		MarketEnabled: true,
+	}).Error)
+	require.NoError(t, db.Create(&models.ShopLink{
+		AppID:      "shop-order-app",
+		OwnerType:  models.ShopLinkOwnerAdmin,
+		OwnerID:    "owner-shop-order",
+		Sequence:   1,
+		RawKey:     "shop-order-ad01",
+		PublicCode: "ordr-k001",
+		Status:     models.ShopLinkStatusActive,
+	}).Error)
+	require.NoError(t, db.Create(&models.Product{
+		ProductID: "product-shop-key",
+		AppID:     "shop-order-app",
+		Name:      "Shop Key Product",
+		Type:      models.ProductTypeTime,
+		Price:     10,
+		Status:    models.ProductStatusActive,
+	}).Error)
+	require.NoError(t, db.Create(&models.PaymentChannel{
+		ID:           "channel-shop-key",
+		UserID:       "owner-shop-order",
+		Name:         "Shop Key Channel",
+		Code:         "manual",
+		Type:         "offline",
+		Status:       models.PaymentChannelStatusActive,
+		HealthStatus: "healthy",
+	}).Error)
+
+	resp := invokeJSONHandler(t, CreateShopOrder, http.MethodPost, "/api/shop/orders", map[string]any{
+		"shop_key":     "ordr-k001",
+		"product_id":   "product-shop-key",
+		"payment_code": "channel-shop-key",
+	}, nil)
+
+	require.Equal(t, http.StatusInternalServerError, resp.Code)
+	var order models.Order
+	require.NoError(t, db.Where("product_id = ?", "product-shop-key").First(&order).Error)
+	require.Equal(t, "shop-order-app", order.AppID)
 }
 
 func TestShopOrderStatusResponseStaysMinimal(t *testing.T) {

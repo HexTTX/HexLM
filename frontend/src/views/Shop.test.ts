@@ -8,8 +8,8 @@ const route = reactive<{
   query: Record<string, string>
   params: Record<string, string>
 }>({
-  query: { app_id: 'shop-app' },
-  params: {}
+  query: {},
+  params: { shopKey: 'shop-key' }
 })
 const push = vi.fn()
 
@@ -79,16 +79,16 @@ const promotions = [
 
 function mockShopResponses() {
   mockedPublicGet.mockImplementation((url: string) => {
-    if (url === '/shop/products?app_id=shop-app') {
+    if (url === '/api/shop/products?shop_key=shop-key') {
       return Promise.resolve({ data: { app_name: 'HexLM 商城', products: structuredClone(products) } })
     }
-    if (url === '/shop/channels?app_id=shop-app') {
+    if (url === '/api/shop/channels?shop_key=shop-key') {
       return Promise.resolve({ data: { channels: structuredClone(channels) } })
     }
-    if (url === '/shop/promotions?app_id=shop-app') {
+    if (url === '/api/shop/promotions?shop_key=shop-key') {
       return Promise.resolve({ data: { promotions: structuredClone(promotions) } })
     }
-    if (url === '/shop/orders/ORDER-1') {
+    if (url === '/api/shop/orders/ORDER-1') {
       return Promise.resolve({ data: { order_no: 'ORDER-1', status: 'paid', total_amount: 58 } })
     }
     return Promise.resolve({ data: {} })
@@ -138,8 +138,8 @@ describe('Shop', () => {
     vi.spyOn(Math, 'random').mockReturnValue(0.5)
     vi.spyOn(console, 'error').mockImplementation(() => undefined)
     vi.clearAllMocks()
-    route.query = { app_id: 'shop-app' }
-    route.params = {}
+    route.query = {}
+    route.params = { shopKey: 'shop-key' }
     locationHref = ''
     Object.defineProperty(window, 'location', {
       configurable: true,
@@ -152,6 +152,11 @@ describe('Shop', () => {
           locationHref = value
         }
       }
+    })
+    vi.stubGlobal('localStorage', {
+      getItem: vi.fn(() => null),
+      setItem: vi.fn(),
+      removeItem: vi.fn()
     })
     alertSpy = vi.fn()
     vi.stubGlobal('alert', alertSpy)
@@ -169,9 +174,9 @@ describe('Shop', () => {
   it('loads products channels promotions and selects defaults', async () => {
     const wrapper = await mountShop()
 
-    expect(mockedPublicGet).toHaveBeenCalledWith('/shop/products?app_id=shop-app', { timeout: 15000 })
-    expect(mockedPublicGet).toHaveBeenCalledWith('/shop/channels?app_id=shop-app', { timeout: 15000 })
-    expect(mockedPublicGet).toHaveBeenCalledWith('/shop/promotions?app_id=shop-app', { timeout: 15000 })
+    expect(mockedPublicGet).toHaveBeenCalledWith('/api/shop/products?shop_key=shop-key', { timeout: 15000 })
+    expect(mockedPublicGet).toHaveBeenCalledWith('/api/shop/channels?shop_key=shop-key', { timeout: 15000 })
+    expect(mockedPublicGet).toHaveBeenCalledWith('/api/shop/promotions?shop_key=shop-key', { timeout: 15000 })
     expect(wrapper.text()).toContain('HexLM 商城')
     expect(wrapper.text()).toContain('月卡套餐')
     expect(wrapper.text()).toContain('30 天授权')
@@ -194,6 +199,28 @@ describe('Shop', () => {
     await flushPromises()
 
     expect(wrapper.text()).toContain('剩余 1时29分59秒')
+  })
+
+  it('renders products returned for a newly created shop key', async () => {
+    route.params = { shopKey: 'new-shop-key' }
+    mockedPublicGet.mockImplementation((url: string) => {
+      if (url === '/api/shop/products?shop_key=new-shop-key') {
+        return Promise.resolve({ data: { app_name: 'Demo', products: [{ ...products[0], id: 'prod-new', name: 'xxxx' }] } })
+      }
+      if (url === '/api/shop/channels?shop_key=new-shop-key') {
+        return Promise.resolve({ data: { channels: [] } })
+      }
+      if (url === '/api/shop/promotions?shop_key=new-shop-key') {
+        return Promise.resolve({ data: { promotions: [] } })
+      }
+      return Promise.resolve({ data: {} })
+    })
+
+    const wrapper = await mountShop()
+
+    expect(wrapper.text()).toContain('xxxx')
+    expect(wrapper.text()).not.toContain('暂无可购买的商品')
+    expect(wrapper.text()).toContain('暂无可用支付方式')
   })
 
   it('clears countdown timer when unmounted', async () => {
@@ -225,21 +252,43 @@ describe('Shop', () => {
     missingWrapper.unmount()
     mockShopResponses()
     mockedPublicGet.mockImplementation((url: string) => {
-      if (url === '/shop/products?app_id=shop-app') {
+      if (url === '/api/shop/products?shop_key=shop-key') {
         return Promise.resolve({ data: { app_name: 'HexLM 商城', products: [] } })
       }
-      if (url === '/shop/channels?app_id=shop-app') {
+      if (url === '/api/shop/channels?shop_key=shop-key') {
         return Promise.resolve({ data: { channels: [] } })
       }
-      if (url === '/shop/promotions?app_id=shop-app') {
+      if (url === '/api/shop/promotions?shop_key=shop-key') {
         return Promise.resolve({ data: { promotions: [] } })
       }
       return Promise.resolve({ data: {} })
     })
-    route.query = { app_id: 'shop-app' }
+    route.params = { shopKey: 'shop-key' }
     const emptyWrapper = await mountShop()
 
     expect(emptyWrapper.text()).toContain('暂无可购买的商品')
+  })
+
+  it('keeps products visible and disables purchase when no payment channel is available', async () => {
+    mockedPublicGet.mockImplementation((url: string) => {
+      if (url === '/api/shop/products?shop_key=shop-key') {
+        return Promise.resolve({ data: { app_name: 'HexLM 商城', products: structuredClone(products) } })
+      }
+      if (url === '/api/shop/channels?shop_key=shop-key') {
+        return Promise.resolve({ data: { channels: [] } })
+      }
+      if (url === '/api/shop/promotions?shop_key=shop-key') {
+        return Promise.resolve({ data: { promotions: [] } })
+      }
+      return Promise.resolve({ data: {} })
+    })
+
+    const wrapper = await mountShop()
+
+    expect(wrapper.text()).toContain('月卡套餐')
+    expect(wrapper.text()).toContain('暂无可用支付方式')
+    expect(wrapper.text()).toContain('请联系管理员启用支付渠道后再购买。')
+    expect(buttonByText(wrapper, '暂无可用支付方式').attributes('disabled')).toBeDefined()
   })
 
   it('shows not found state when shop data request fails', async () => {
@@ -257,8 +306,8 @@ describe('Shop', () => {
     await buttonByText(wrapper, '立即购买').trigger('click')
     await flushPromises()
 
-    expect(mockedPublicPost).toHaveBeenCalledWith('/shop/orders', {
-      app_id: 'shop-app',
+    expect(mockedPublicPost).toHaveBeenCalledWith('/api/shop/orders', {
+      shop_key: 'shop-key',
       product_id: 'prod-month',
       payment_code: 'pay-alipay',
       promotion_id: 'promo-1',
@@ -271,7 +320,7 @@ describe('Shop', () => {
     await vi.advanceTimersByTimeAsync(3000)
     await flushPromises()
 
-    expect(mockedPublicGet).toHaveBeenCalledWith('/shop/orders/ORDER-1', { timeout: 15000 })
+    expect(mockedPublicGet).toHaveBeenCalledWith('/api/shop/orders/ORDER-1', { timeout: 15000 })
     expect(push).toHaveBeenCalledWith({
       path: '/shop/result',
       query: { order_no: 'ORDER-1', status: 'success' }
@@ -280,16 +329,16 @@ describe('Shop', () => {
 
   it('closes payment dialog and stops polling when order is cancelled', async () => {
     mockedPublicGet.mockImplementation((url: string) => {
-      if (url === '/shop/products?app_id=shop-app') {
+      if (url === '/api/shop/products?shop_key=shop-key') {
         return Promise.resolve({ data: { app_name: 'HexLM 商城', products: structuredClone(products) } })
       }
-      if (url === '/shop/channels?app_id=shop-app') {
+      if (url === '/api/shop/channels?shop_key=shop-key') {
         return Promise.resolve({ data: { channels: structuredClone(channels) } })
       }
-      if (url === '/shop/promotions?app_id=shop-app') {
+      if (url === '/api/shop/promotions?shop_key=shop-key') {
         return Promise.resolve({ data: { promotions: structuredClone(promotions) } })
       }
-      if (url === '/shop/orders/ORDER-1') {
+      if (url === '/api/shop/orders/ORDER-1') {
         return Promise.resolve({ data: { order_no: 'ORDER-1', status: 'cancelled', total_amount: 58 } })
       }
       return Promise.resolve({ data: {} })
@@ -304,7 +353,7 @@ describe('Shop', () => {
     await vi.advanceTimersByTimeAsync(3000)
     await flushPromises()
 
-    expect(mockedPublicGet).toHaveBeenCalledWith('/shop/orders/ORDER-1', { timeout: 15000 })
+    expect(mockedPublicGet).toHaveBeenCalledWith('/api/shop/orders/ORDER-1', { timeout: 15000 })
     expect(wrapper.text()).not.toContain('扫码支付')
     expect(push).not.toHaveBeenCalled()
 
@@ -312,22 +361,22 @@ describe('Shop', () => {
     await vi.advanceTimersByTimeAsync(3000)
     await flushPromises()
 
-    expect(mockedPublicGet).not.toHaveBeenCalledWith('/shop/orders/ORDER-1', expect.anything())
+    expect(mockedPublicGet).not.toHaveBeenCalledWith('/api/shop/orders/ORDER-1', expect.anything())
   })
 
   it('keeps payment dialog open and continues polling when status query fails once', async () => {
     let orderPolls = 0
     mockedPublicGet.mockImplementation((url: string) => {
-      if (url === '/shop/products?app_id=shop-app') {
+      if (url === '/api/shop/products?shop_key=shop-key') {
         return Promise.resolve({ data: { app_name: 'HexLM 商城', products: structuredClone(products) } })
       }
-      if (url === '/shop/channels?app_id=shop-app') {
+      if (url === '/api/shop/channels?shop_key=shop-key') {
         return Promise.resolve({ data: { channels: structuredClone(channels) } })
       }
-      if (url === '/shop/promotions?app_id=shop-app') {
+      if (url === '/api/shop/promotions?shop_key=shop-key') {
         return Promise.resolve({ data: { promotions: structuredClone(promotions) } })
       }
-      if (url === '/shop/orders/ORDER-1') {
+      if (url === '/api/shop/orders/ORDER-1') {
         orderPolls += 1
         if (orderPolls === 1) {
           return Promise.reject(new Error('poll failed'))

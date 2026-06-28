@@ -1,11 +1,17 @@
 package services
 
 import (
+	"errors"
 	"time"
 
 	"hexlm/database/models"
 
 	"gorm.io/gorm"
+)
+
+var (
+	ErrInvalidShopAlias = errors.New("invalid shop alias")
+	ErrShopAliasTaken   = errors.New("shop alias already taken")
 )
 
 // AdminAppStats 描述应用列表统计数据。
@@ -44,13 +50,24 @@ func NewAdminAppService(db ...*gorm.DB) *AdminAppService {
 
 // CreateApp 创建应用。
 func (s *AdminAppService) CreateApp(app *models.App) error {
-	return s.db.Create(app).Error
+	if err := s.db.Create(app).Error; err != nil {
+		return err
+	}
+	link, err := NewShopLinkService(s.db).EnsureDefaultAdminLink(app.AppID, app.UserID)
+	if err != nil {
+		return err
+	}
+	app.ShopKey = &link.PublicCode
+	return nil
 }
 
 // GetAppByID 按应用 ID 读取应用。
 func (s *AdminAppService) GetAppByID(appID string) (*models.App, error) {
 	var app models.App
 	if err := s.db.Where("app_id = ?", appID).First(&app).Error; err != nil {
+		return nil, err
+	}
+	if err := s.ensureShopKey(&app); err != nil {
 		return nil, err
 	}
 	return &app, nil
@@ -60,6 +77,9 @@ func (s *AdminAppService) GetAppByID(appID string) (*models.App, error) {
 func (s *AdminAppService) GetAppForUser(appID, userID string) (*models.App, error) {
 	var app models.App
 	if err := s.db.Where("app_id = ? AND user_id = ?", appID, userID).First(&app).Error; err != nil {
+		return nil, err
+	}
+	if err := s.ensureShopKey(&app); err != nil {
 		return nil, err
 	}
 	return &app, nil
@@ -81,7 +101,47 @@ func (s *AdminAppService) ListAppsForUser(userID string) ([]models.App, error) {
 	if err := s.db.Where("user_id = ?", userID).Order("created_at desc").Find(&apps).Error; err != nil {
 		return nil, err
 	}
+	for i := range apps {
+		if err := s.ensureShopKey(&apps[i]); err != nil {
+			return nil, err
+		}
+	}
 	return apps, nil
+}
+
+func (s *AdminAppService) ensureShopKey(app *models.App) error {
+	link, err := NewShopLinkService(s.db).EnsureDefaultAdminLink(app.AppID, app.UserID)
+	if err != nil {
+		return err
+	}
+	app.ShopKey = &link.PublicCode
+	if link.LegacyCode != nil && *link.LegacyCode != "" {
+		app.LegacyShopKey = link.LegacyCode
+	}
+	return nil
+}
+
+func (s *AdminAppService) RegenerateShopKey(appID, userID string) (*models.App, error) {
+	var app models.App
+	if err := s.db.Where("app_id = ? AND user_id = ?", appID, userID).First(&app).Error; err != nil {
+		return nil, gorm.ErrRecordNotFound
+	}
+	if _, err := NewShopLinkService(s.db).RegenerateDefaultAdminLink(appID, userID); err != nil {
+		return nil, err
+	}
+	return s.GetAppForUser(appID, userID)
+}
+
+func isLegacyShopKey(shopKey string) bool {
+	if len(shopKey) != 32 {
+		return false
+	}
+	for _, ch := range shopKey {
+		if !((ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f')) {
+			return false
+		}
+	}
+	return true
 }
 
 // GetAppStats 批量统计应用授权用户数和在线会话数。

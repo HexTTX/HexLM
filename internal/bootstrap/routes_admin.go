@@ -21,6 +21,8 @@ func registerAdminRoutes(r *gin.Engine) {
 		appGroup.POST("", middleware.GlobalRateLimitMiddleware(1*time.Second, 100), api.CreateApp)
 		appGroup.GET("/:id", api.GetAppInfo)
 		appGroup.PUT("/:id", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.UpdateAppInfo)
+		appGroup.PUT("/:id/shop-alias", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.UpdateAppShopAlias)
+		appGroup.POST("/:id/shop-key/regenerate", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.RegenerateShopKey)
 		appGroup.PUT("/:id/status", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.UpdateAppStatus)
 		appGroup.POST("/:id/regenerate", middleware.GlobalRateLimitMiddleware(10*time.Second, 5), api.RegenerateSecrets)
 		appGroup.POST("/:id/secrets", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.GetAppSecrets) // 获取应用密钥（需要验证）

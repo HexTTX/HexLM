@@ -6,6 +6,7 @@ import { useUserStore } from '@/stores/user';
 export interface App {
     name: string;
     app_id: string;
+    shop_key?: string;
     status: 'active' | 'inactive' | 'maintenance';
 }
 

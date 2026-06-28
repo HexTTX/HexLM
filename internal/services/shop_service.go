@@ -28,6 +28,26 @@ func (s *ShopService) GetApp(appID string) (*models.App, error) {
 	return &app, nil
 }
 
+// GetAppByShopKey 获取公开商城入口对应的应用。
+func (s *ShopService) GetAppByShopKey(shopKey string) (*models.App, error) {
+	if shopKey == "" {
+		return nil, gorm.ErrRecordNotFound
+	}
+	app, _, err := NewShopLinkService(s.db).Resolve(shopKey)
+	if err == nil {
+		return app, nil
+	}
+	if err != nil && err != gorm.ErrRecordNotFound {
+		return nil, err
+	}
+
+	var legacyApp models.App
+	if err := s.db.Where("shop_key = ? OR legacy_shop_key = ?", shopKey, shopKey).First(&legacyApp).Error; err != nil {
+		return nil, err
+	}
+	return &legacyApp, nil
+}
+
 // ListActiveProducts 获取上架商品列表。
 func (s *ShopService) ListActiveProducts(appID string) ([]models.Product, error) {
 	var products []models.Product

@@ -56,6 +56,7 @@ func setupAppForceDeleteTestEnv(t *testing.T) *appForceDeleteTestEnv {
 	require.NoError(t, err)
 	require.NoError(t, db.AutoMigrate(
 		&models.App{},
+		&models.ShopLink{},
 		&models.LicenseUser{},
 		&models.UserStorage{},
 		&models.AppVersion{},

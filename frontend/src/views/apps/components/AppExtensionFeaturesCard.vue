@@ -13,6 +13,7 @@ interface Props {
     marketEnabled: boolean;
     shopLinkText: string;
     shopLinkEncrypted: boolean;
+    shopAliasSaving: boolean;
     marketStockAlert?: number;
     promotionEnabled: boolean;
     allowRefundEnabled: boolean;
@@ -32,6 +33,7 @@ interface Emits {
     (e: 'toggle-market', value: boolean): void;
     (e: 'copy-shop-url'): void;
     (e: 'open-shop'): void;
+    (e: 'regenerate-shop-key'): void;
     (e: 'update:marketStockAlert', value: number): void;
     (e: 'toggle-promotion', value: boolean): void;
     (e: 'toggle-refund', value: boolean): void;
@@ -91,6 +93,18 @@ const emit = defineEmits<Emits>();
                             </Button>
                         </div>
                     </div>
+                </div>
+
+                <div class="flex justify-end mb-2">
+                    <Button
+                        size="sm"
+                        variant="outline"
+                        class="h-8 px-3 text-xs"
+                        :disabled="!props.marketEnabled || props.shopAliasSaving"
+                        @click="emit('regenerate-shop-key')"
+                    >
+                        重新生成销售链接
+                    </Button>
                 </div>
 
                 <div class="grid grid-cols-4 gap-2">

@@ -71,7 +71,7 @@ interface ShopPromotionsResponse {
 
 const route = useRoute();
 const router = useRouter();
-const shopSurface: ThemeSurface = route.query.from === 'agent' ? 'agent-shop' : 'admin-shop';
+const shopSurface: ThemeSurface = 'admin-shop';
 useThemePalette(shopSurface);
 const { setSafeInterval, clearSafeInterval } = useSafeTimers();
 
@@ -101,15 +101,20 @@ const qrCodeUrl = ref('');
 let pollingTimer: SafeIntervalHandle | null = null;
 let countdownTimer: SafeIntervalHandle | null = null;
 
-// 从 URL 获取 app_id
-const appId = computed(() => route.query.app_id as string || route.params.appId as string);
+const shopKey = computed(() => route.params.shopKey as string || route.query.shop_key as string || '');
+const legacyAppId = computed(() => route.query.app_id as string || route.params.appId as string || '');
+const shopQuery = computed(() => {
+    if (shopKey.value) return `shop_key=${encodeURIComponent(shopKey.value)}`;
+    if (legacyAppId.value) return `app_id=${encodeURIComponent(legacyAppId.value)}`;
+    return '';
+});
 
 // 是否可以购买
 const canPurchase = computed(() => Boolean(selectedProduct.value && selectedChannel.value));
 
 // 加载数据
 const loadData = async () => {
-    if (!appId.value) {
+    if (!shopQuery.value) {
         error.value = '缺少应用参数';
         loading.value = false;
         return;
@@ -118,9 +123,9 @@ const loadData = async () => {
     try {
         // 并行加载商品、支付渠道、优惠活动
         const [productsRes, channelsRes, promotionsRes] = await Promise.all([
-            publicApi.get<ShopProductsResponse>(`/shop/products?app_id=${appId.value}`, { timeout: 15000 }),
-            publicApi.get<ShopChannelsResponse>(`/shop/channels?app_id=${appId.value}`, { timeout: 15000 }),
-            publicApi.get<ShopPromotionsResponse>(`/shop/promotions?app_id=${appId.value}`, { timeout: 15000 }),
+            publicApi.get<ShopProductsResponse>(`/api/shop/products?${shopQuery.value}`, { timeout: 15000 }),
+            publicApi.get<ShopChannelsResponse>(`/api/shop/channels?${shopQuery.value}`, { timeout: 15000 }),
+            publicApi.get<ShopPromotionsResponse>(`/api/shop/promotions?${shopQuery.value}`, { timeout: 15000 }),
         ]);
 
         appInfo.value = { name: productsRes.data.app_name || '商品购买' };
@@ -180,12 +185,12 @@ const createOrder = async () => {
 
     creating.value = true;
     try {
-        const res = await publicApi.post<ShopOrderInfo>('/shop/orders', {
-            app_id: appId.value,
+        const res = await publicApi.post<ShopOrderInfo>('/api/shop/orders', {
+            ...(shopKey.value ? { shop_key: shopKey.value } : { app_id: legacyAppId.value }),
             product_id: product.id,
             payment_code: channel.id,
             promotion_id: selectedPromotion.value?.id || '',
-            return_url: window.location.origin + '/shop/result' + (route.query.from ? `?from=${route.query.from}` : ''),
+            return_url: window.location.origin + '/shop/result',
         }, { timeout: 15000 });
 
         orderInfo.value = res.data;
@@ -211,13 +216,13 @@ const startPolling = (orderNo: string) => {
     stopPolling();
     pollingTimer = setSafeInterval(async () => {
         try {
-            const res = await publicApi.get<ShopOrderInfo>(`/shop/orders/${orderNo}`, { timeout: 15000 });
+            const res = await publicApi.get<ShopOrderInfo>(`/api/shop/orders/${orderNo}`, { timeout: 15000 });
             if (res.data.status === 'paid' || res.data.status === 'completed') {
                 stopPolling();
                 orderDialogOpen.value = false;
                 router.push({
                     path: '/shop/result',
-                    query: { order_no: orderNo, status: 'success', from: route.query.from as string || undefined }
+                    query: { order_no: orderNo, status: 'success' }
                 });
             } else if (res.data.status === 'cancelled') {
                 stopPolling();
@@ -471,6 +476,12 @@ onMounted(() => {
                         </Card>
                     </div>
                 </div>
+                <Card v-else class="mb-6 bg-amber-500/10 backdrop-blur-md border-amber-400/30">
+                    <CardContent class="p-4">
+                        <p class="text-sm font-medium text-amber-100">暂无可用支付方式</p>
+                        <p class="mt-1 text-xs text-amber-100/70">请联系管理员启用支付渠道后再购买。</p>
+                    </CardContent>
+                </Card>
 
                 <!-- 购买按钮 -->
                 <div class="flex flex-col items-center gap-4">
@@ -482,7 +493,7 @@ onMounted(() => {
                     >
                         <Loader2 v-if="creating" class="w-5 h-5 mr-2 animate-spin" />
                         <Shield v-else class="w-5 h-5 mr-2" />
-                        {{ creating ? '创建订单中...' : '立即购买' }}
+                        {{ creating ? '创建订单中...' : channels.length === 0 ? '暂无可用支付方式' : '立即购买' }}
                     </Button>
 
                     <div class="flex items-center gap-4 text-xs text-white/40">

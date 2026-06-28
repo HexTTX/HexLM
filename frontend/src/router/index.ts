@@ -7,13 +7,15 @@ import { useUserStore } from '@/stores/user';
 import { useAppStore } from '@/stores/app';
 import { publicApi } from '@/lib/axios';
 
-async function canEnterShop(appId: string | null): Promise<boolean> {
-  if (!appId) {
+async function canEnterShop(shopKey: string | null, appId?: string | null): Promise<boolean> {
+  if (!shopKey && !appId) {
     return false;
   }
 
   try {
-    await publicApi.get('/api/shop/precheck', { params: { app_id: appId } });
+    await publicApi.get('/api/shop/precheck', {
+      params: shopKey ? { shop_key: shopKey } : { app_id: appId },
+    });
     return true;
   } catch {
     return false;
@@ -205,14 +207,28 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@/views/Shop.vue'),
     meta: { public: true },
     beforeEnter: async (to) => {
+      const shopKey = typeof to.query.shop_key === 'string' ? to.query.shop_key : null;
       const appId = typeof to.query.app_id === 'string' ? to.query.app_id : null;
-      if (await canEnterShop(appId)) {
+      if (await canEnterShop(shopKey, appId)) {
+        if (shopKey) return { path: `/shop/${shopKey}` };
         return true;
       }
       return '/404';
     },
   },
   { path: '/shop/result', component: () => import('@/views/ShopResult.vue'), meta: { public: true } },
+  {
+    path: '/shop/:shopKey',
+    component: () => import('@/views/Shop.vue'),
+    meta: { public: true },
+    beforeEnter: async (to) => {
+      const shopKey = typeof to.params.shopKey === 'string' ? to.params.shopKey : null;
+      if (await canEnterShop(shopKey)) {
+        return true;
+      }
+      return '/404';
+    },
+  },
   rootRoute,
   agentRootRoute,
   { path: '/:pathMatch(.*)*', redirect: '/404', meta: { public: true } },

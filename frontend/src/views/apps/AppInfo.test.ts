@@ -125,6 +125,7 @@ const appInfo = {
   trial_points: 10,
   trial_card_type: 'none',
   market_enabled: true,
+  shop_key: 'shop-public-key',
   app_id: 'app-1',
   updated_at: '2026-05-17T00:00:00Z',
   min_version: '1.0.0',
@@ -228,6 +229,9 @@ function mockAppInfoResponses() {
   mockedApiPost.mockImplementation((url: string) => {
     if (url === '/apps/app-1/secrets') {
       return Promise.resolve({ data: secrets })
+    }
+    if (url === '/apps/app-1/shop-key/regenerate') {
+      return Promise.resolve({ data: { app: { ...appInfo, shop_key: 'short123' } } })
     }
     return Promise.resolve({ data: {} })
   })
@@ -478,6 +482,49 @@ describe('AppInfo', () => {
       cloud_enabled: false,
       agent_enabled: false
     }))
+  })
+
+  it('copies public shop link without exposing app id or role source', async () => {
+    Object.defineProperty(window, 'location', {
+      configurable: true,
+      value: { origin: 'https://HexLM.test' }
+    })
+    const wrapper = await mountAppInfo()
+
+    await firstTitleButton(wrapper, '复制链接').trigger('click')
+
+    expect(copy).toHaveBeenCalledWith('https://HexLM.test/shop/shop-public-key')
+    const copiedUrl = copy.mock.calls[copy.mock.calls.length - 1]?.[0] as string
+    expect(copiedUrl).not.toContain('app_id=')
+    expect(copiedUrl).not.toContain('from=admin')
+    expect(copiedUrl).not.toContain('from=agent')
+  })
+
+  it('shows pending shop link text when shop key is missing', async () => {
+    mockedApiGet.mockImplementation((url: string) => {
+      if (url === '/apps/app-1') {
+        return Promise.resolve({ data: { ...appInfo, shop_key: '' } })
+      }
+      if (url === '/apps/app-1/versions') {
+        return Promise.resolve({ data: { items: createVersions() } })
+      }
+      return Promise.resolve({ data: {} })
+    })
+
+    const wrapper = await mountAppInfo()
+
+    expect(wrapper.text()).toContain('销售链接生成中，请刷新后重试')
+  })
+
+  it('regenerates public sales link code', async () => {
+    const wrapper = await mountAppInfo()
+
+    await exactButtonByText(wrapper, '重新生成销售链接').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPost).toHaveBeenCalledWith('/apps/app-1/shop-key/regenerate')
+    expect(wrapper.text()).toContain('https://HexLM.test/shop/short123')
+    expect(toast.success).toHaveBeenCalledWith('销售链接已重新生成')
   })
 
   it('switches to versions tab and requests version list', async () => {
