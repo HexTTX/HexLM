@@ -251,8 +251,19 @@ func RateLimitMiddleware(r rate.Limit, b int) gin.HandlerFunc {
 // 优先复用 kit.GlobalRateLimiter，以便统一使用 Redis/内存双模式
 func GlobalRateLimitMiddleware(interval time.Duration, burst int) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		if kit.GlobalRateLimiter == nil || interval <= 0 || burst <= 0 {
+		// 路由显式声明不限流（参数无效）时放行
+		if interval <= 0 || burst <= 0 {
 			c.Next()
+			return
+		}
+
+		// 限流器未初始化属于异常状态，fail-closed 拒绝，避免限流被绕过
+		if kit.GlobalRateLimiter == nil {
+			kit.Logger.Error("全局限流器未初始化，拒绝请求",
+				zap.String("path", c.FullPath()),
+				zap.String("ip", c.ClientIP()))
+			kit.RateLimitedWithMessage(c, "限流服务未就绪")
+			c.Abort()
 			return
 		}
 

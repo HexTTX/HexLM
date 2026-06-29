@@ -62,7 +62,7 @@ func setupManualResetTestEnv(t *testing.T) *manualResetTestEnv {
 	config.ConfigData.JWT.Secret = "0123456789abcdef0123456789abcdef"
 	config.ConfigData.JWT.Version = 1
 	kit.SecretKey = []byte(config.ConfigData.JWT.Secret)
-	kit.GlobalRateLimiter = nil
+	kit.GlobalRateLimiter = kit.NewDisabledRateLimiter()
 	core.SetRuntimeInstalled(true)
 
 	dsn := fmt.Sprintf("file:%s?mode=memory&cache=shared", t.Name())

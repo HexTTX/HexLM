@@ -710,3 +710,11 @@ func InitRateLimiter(enabled bool, algorithm string, capacity int64, rate float6
 	}
 	GlobalRateLimiter = NewRateLimitManager(config)
 }
+
+// NewDisabledRateLimiter 返回一个显式关闭限流的 RateLimitManager。
+// 限流检查（AllowWithLimit/AllowByIP）对它一律放行。
+// 用于测试或显式声明“本路由/本部署不限流”的场景；
+// 与 GlobalRateLimiter==nil（未初始化，应 fail-closed）区分开。
+func NewDisabledRateLimiter() *RateLimitManager {
+	return NewRateLimitManager(RateLimitConfig{Enabled: false})
+}

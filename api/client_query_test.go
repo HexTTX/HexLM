@@ -34,7 +34,7 @@ func setupClientQueryTestEnv(t *testing.T) (*gorm.DB, models.App, models.License
 
 	gin.SetMode(gin.TestMode)
 	kit.GlobalCache = nil
-	kit.GlobalRateLimiter = nil
+	kit.GlobalRateLimiter = kit.NewDisabledRateLimiter()
 
 	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)

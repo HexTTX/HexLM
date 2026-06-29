@@ -36,7 +36,7 @@ func setupShopPaymentLimitTestEnv(t *testing.T) *gorm.DB {
 		config.ConfigData = oldConfig
 	})
 
-	kit.GlobalRateLimiter = nil
+	kit.GlobalRateLimiter = kit.NewDisabledRateLimiter()
 	config.ConfigData = config.DefaultConfig()
 
 	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})

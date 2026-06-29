@@ -1,0 +1,20 @@
+package api
+
+import (
+	"os"
+	"testing"
+
+	"hexlm/internal/kit"
+)
+
+// TestMain 为 api 包测试提供与生产一致的不变量：全局限流器始终已初始化。
+// 生产环境由 bootstrap.InitRateLimiter 完成；测试默认使用禁用限流器（一律放行），
+// 与历史上 nil==放行 的测试行为保持兼容。
+// 需要验证限流语义的测试应显式覆盖 kit.GlobalRateLimiter
+// （例如设为 nil 验证 fail-closed，或设为真实限流器验证拒绝）。
+func TestMain(m *testing.M) {
+	if kit.GlobalRateLimiter == nil {
+		kit.GlobalRateLimiter = kit.NewDisabledRateLimiter()
+	}
+	os.Exit(m.Run())
+}
