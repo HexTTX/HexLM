@@ -1,6 +1,8 @@
 package bootstrap
 
 import (
+	"time"
+
 	"hexlm/api"
 	"hexlm/internal/middleware"
 
@@ -16,6 +18,9 @@ import (
 func registerClientRoutes(r *gin.Engine) {
 	// 公开接口（只需应用认证）
 	clientPublic := r.Group("/client")
+	// 组级 IP 限流作为纵深防御：在应用认证之前拦截批量滥用，
+	// 敏感端点（登录/注册/查询等）仍保留各自更严格的 per-endpoint 限流。
+	clientPublic.Use(middleware.GlobalRateLimitMiddleware(1*time.Second, 60))
 	clientPublic.Use(middleware.LocaleMiddleware())
 	clientPublic.Use(middleware.ClientAuth(), middleware.ResponseEncryption())
 	{
