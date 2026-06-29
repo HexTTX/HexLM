@@ -877,7 +877,7 @@ func returnSecrets(c *gin.Context, appID, userID string, sessionToken string, ex
 		return
 	}
 
-	var secretKey, obfuscationKey string
+	var secretKey, obfuscationKey, signKey string
 
 	// 从加密密钥恢复（apps 表的密钥已被 BeforeSave 清空，但加密版本还在）
 	if app.SecretKeyEncrypted != "" && app.EncryptedSessionKey != "" {
@@ -894,11 +894,19 @@ func returnSecrets(c *gin.Context, appID, userID string, sessionToken string, ex
 				obfuscationKey = ""
 			}
 		}
+		// 尝试恢复 signKey（联调工具需要用它对客户端请求签名）
+		if app.SignKeyEncrypted != "" {
+			signKey, err = kit.DecryptAppKey(app.EncryptedSessionKey, app.SignKeyEncrypted)
+			if err != nil {
+				signKey = ""
+			}
+		}
 	}
 
 	response := gin.H{
 		"secret_key":        secretKey,
 		"obfuscation_key":   obfuscationKey,
+		"sign_key":          signKey,
 		"x25519_public_key": app.X25519PublicKey,
 		"mlkem_public_key":  app.MLKEMPublicKey,
 		"ed_public_key":     app.EdPublicKey,

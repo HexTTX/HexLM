@@ -1,14 +1,17 @@
 import { describe, expect, it } from 'vitest'
+import { blake3 } from '@noble/hashes/blake3.js'
 import { x25519 } from '@noble/curves/ed25519.js'
 import {
   base64ToBytes,
   bytesToBase64,
+  bytesToHex,
   concatBytes,
   decryptLightweightBody,
   decryptX25519Body,
   decryptX25519BodyWithSharedSecret,
   encryptLightweightBody,
-  encryptX25519Body
+  encryptX25519Body,
+  signRequest
 } from './clientCrypto'
 
 const versionKey = bytesToBase64(new Uint8Array(Array.from({ length: 32 }, (_, index) => index + 1)))
@@ -30,6 +33,11 @@ describe('clientCrypto byte helpers', () => {
       new Uint8Array([]),
       new Uint8Array([3, 4])
     )).toEqual(new Uint8Array([1, 2, 3, 4]))
+  })
+
+  it('encodes bytes to lowercase hex with leading zeros', () => {
+    expect(bytesToHex(new Uint8Array([]))).toBe('')
+    expect(bytesToHex(new Uint8Array([0, 15, 16, 255]))).toBe('000f10ff')
   })
 })
 
@@ -106,5 +114,35 @@ describe('clientCrypto X25519 mode', () => {
 
     await expect(decryptX25519BodyWithSharedSecret(bytesToBase64(new Uint8Array([1, 2, 3])), new Uint8Array(32), appId, timestamp, 'dynamic'))
       .rejects.toThrow('会话级响应密文长度不足')
+  })
+})
+
+describe('clientCrypto request signing', () => {
+  const path = '/client/login'
+  const body = '{"app_id":"app_001","device_id":"dev-1"}'
+  const timestamp = '1234567890'
+  const nonce = 'nonce-abc'
+  const signKey = 'super-secret-sign-key'
+
+  it('produces a deterministic 64-char hex signature over path+body+timestamp+nonce+signKey', () => {
+    const signature = signRequest(path, body, timestamp, nonce, signKey)
+
+    // 与后端 VerifyRequestSign 对齐：sign = hex(blake3(path + body + timestamp + nonce + signKey))
+    const expected = bytesToHex(blake3(new TextEncoder().encode(`${path}${body}${timestamp}${nonce}${signKey}`)))
+
+    expect(signature).toBe(expected)
+    expect(signature).toHaveLength(64)
+    expect(signature).toMatch(/^[0-9a-f]{64}$/)
+    expect(signRequest(path, body, timestamp, nonce, signKey)).toBe(signature)
+  })
+
+  it('changes when any signed component changes', () => {
+    const baseline = signRequest(path, body, timestamp, nonce, signKey)
+
+    expect(signRequest('/client/heartbeat', body, timestamp, nonce, signKey)).not.toBe(baseline)
+    expect(signRequest(path, '{}', timestamp, nonce, signKey)).not.toBe(baseline)
+    expect(signRequest(path, body, '1', nonce, signKey)).not.toBe(baseline)
+    expect(signRequest(path, body, timestamp, 'other-nonce', signKey)).not.toBe(baseline)
+    expect(signRequest(path, body, timestamp, nonce, 'other-key')).not.toBe(baseline)
   })
 })

@@ -48,6 +48,18 @@ export const concatBytes = (...chunks: Uint8Array[]) => {
     return output;
 };
 
+export const bytesToHex = (bytes: Uint8Array) =>
+    Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+
+/**
+ * 计算客户端请求签名，与后端 middleware.VerifyRequestSign 对齐
+ * sign = hex(blake3(path + body + timestamp + nonce + signKey))
+ */
+export const signRequest = (path: string, body: string, timestamp: string, nonce: string, signKey: string) => {
+    const data = textEncoder.encode(`${path}${body}${timestamp}${nonce}${signKey}`);
+    return bytesToHex(blake3(data));
+};
+
 const toUint8Array = (value: Uint8Array | ArrayBuffer) =>
     value instanceof Uint8Array ? value : new Uint8Array(value);
 
