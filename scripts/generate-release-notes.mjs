@@ -1,0 +1,241 @@
+import fs from 'node:fs';
+import path from 'node:path';
+
+const repo = process.env.GITHUB_REPOSITORY || 'HexTTX/HexLM';
+const version = normalizeVersion(process.argv[2] || process.env.VERSION || process.env.GITHUB_REF_NAME || '');
+const tag = process.env.RELEASE_TAG || `v${version}`;
+const outputPath = process.env.RELEASE_NOTES_OUTPUT || path.join('dist', 'RELEASE_NOTES.md');
+
+if (!version) {
+  fail('Usage: node scripts/generate-release-notes.mjs <X.Y.Z>');
+}
+
+const release = findRelease(version);
+const curated = readCuratedReleaseNotes(version);
+if (!curated) {
+  console.warn(`Warning: docs/releases/v${version}.md not found. Falling back to assets/changelogs.json; official releases should include an English release draft.`);
+}
+const body = [
+  `# HexLM v${version}`,
+  '',
+  buildSummary(release),
+  '',
+  buildDownloadSection(version, tag),
+  '',
+  buildHighlights(curated, release),
+  '',
+  buildWhatsChanged(curated, release),
+  '',
+  buildUpgradeNotes(curated),
+  '',
+  buildVerifySection(version),
+  '',
+].join('\n');
+
+fs.mkdirSync(path.dirname(outputPath), { recursive: true });
+fs.writeFileSync(outputPath, body, 'utf8');
+console.log(`Generated ${outputPath}`);
+
+function normalizeVersion(value) {
+  return String(value || '').trim().replace(/^refs\/tags\//, '').replace(/^v/, '');
+}
+
+function fail(message) {
+  console.error(message);
+  process.exit(1);
+}
+
+function findRelease(targetVersion) {
+  const changelogPath = 'assets/changelogs.json';
+  if (!fs.existsSync(changelogPath)) {
+    return null;
+  }
+  const entries = JSON.parse(fs.readFileSync(changelogPath, 'utf8'));
+  return entries.find((entry) => entry.version === targetVersion || entry.id === targetVersion) || null;
+}
+
+function readCuratedReleaseNotes(targetVersion) {
+  const filePath = path.join('docs', 'releases', `v${targetVersion}.md`);
+  if (!fs.existsSync(filePath)) {
+    return null;
+  }
+  return fs.readFileSync(filePath, 'utf8').trim();
+}
+
+function buildSummary(release) {
+  if (!release?.changes?.length) {
+    return 'HexLM release package with server binaries, default configuration template, bundled assets, and checksum verification.';
+  }
+
+  const types = new Set(release.changes.map((item) => item.type));
+  const focus = [];
+  if (types.has('feature')) focus.push('new user-facing capabilities');
+  if (types.has('security')) focus.push('security hardening');
+  if (types.has('fix')) focus.push('reliability fixes');
+  if (types.has('improve')) focus.push('operational polish');
+  if (types.has('breaking')) focus.push('upgrade-sensitive changes');
+
+  return `This release focuses on ${joinEnglishList(focus.slice(0, 4)) || 'HexLM stability and deployment readiness'}.`;
+}
+
+function buildDownloadSection(targetVersion, releaseTag) {
+  const baseUrl = `https://github.com/${repo}/releases/download/${releaseTag}`;
+  const assets = {
+    windows: `hexlm_${targetVersion}_windows_amd64.zip`,
+    linuxAmd64: `hexlm_${targetVersion}_linux_amd64.tar.gz`,
+    linuxArm64: `hexlm_${targetVersion}_linux_arm64.tar.gz`,
+    macAmd64: `hexlm_${targetVersion}_darwin_amd64.tar.gz`,
+    macArm64: `hexlm_${targetVersion}_darwin_arm64.tar.gz`,
+    sums: 'SHA256SUMS.txt',
+  };
+
+  return [
+    '## Download based on your OS',
+    '',
+    '| OS | Download |',
+    '| :--- | :--- |',
+    `| **Windows** | ${badge('ZIP x64', '0078D6', 'windows', `${baseUrl}/${assets.windows}`)} |`,
+    `| **Linux** | ${badge('tar.gz x64', 'FCC624', 'linux', `${baseUrl}/${assets.linuxAmd64}`)} ${badge('tar.gz arm64', 'FCC624', 'linux', `${baseUrl}/${assets.linuxArm64}`)} |`,
+    `| **macOS** | ${badge('tar.gz Intel', '000000', 'apple', `${baseUrl}/${assets.macAmd64}`)} ${badge('tar.gz Apple Silicon', '000000', 'apple', `${baseUrl}/${assets.macArm64}`)} |`,
+    `| **Checksums** | [SHA256SUMS.txt](${baseUrl}/${assets.sums}) |`,
+  ].join('\n');
+}
+
+function badge(label, color, logo, href) {
+  const encodedLabel = encodeURIComponent(label).replaceAll('%20', '_');
+  return `[![${label}](https://img.shields.io/badge/${encodedLabel}-${color}?style=flat-square&logo=${logo})](${href})`;
+}
+
+function buildHighlights(curated, release) {
+  const curatedHighlights = extractSection(curated, 'Release Highlights');
+  if (curatedHighlights) {
+    return `## Release Highlights\n\n${curatedHighlights}`;
+  }
+
+  const changes = release?.changes || [];
+  const highlights = changes.slice(0, 6).map((item) => {
+    const title = highlightTitle(item);
+    return `### ${title}\n\n${item.desc}`;
+  });
+
+  if (highlights.length === 0) {
+    return [
+      '## Release Highlights',
+      '',
+      '### Release package refresh',
+      '',
+      'This release publishes updated HexLM server packages for supported platforms.',
+    ].join('\n');
+  }
+
+  return ['## Release Highlights', '', highlights.join('\n\n')].join('\n');
+}
+
+function highlightTitle(item) {
+  return {
+    feature: 'New capability',
+    fix: 'Reliability fix',
+    improve: 'Operational improvement',
+    security: 'Security hardening',
+    breaking: 'Breaking change',
+  }[item.type] || 'Release update';
+}
+
+function buildWhatsChanged(curated, release) {
+  const curatedChanges = extractSection(curated, 'What\'s Changed');
+  if (curatedChanges) {
+    return `## What's Changed\n\n${curatedChanges}`;
+  }
+
+  const groups = [
+    ['feature', 'Features'],
+    ['fix', 'Fixes'],
+    ['improve', 'Improvements'],
+    ['security', 'Security'],
+    ['breaking', 'Breaking Changes'],
+  ];
+
+  const changes = release?.changes || [];
+  const sections = groups
+    .map(([type, title]) => {
+      const items = changes.filter((item) => item.type === type);
+      if (items.length === 0) {
+        return '';
+      }
+      return [`### ${title}`, '', ...items.map((item) => `- ${item.desc}`)].join('\n');
+    })
+    .filter(Boolean);
+
+  if (sections.length === 0) {
+    return '## What\'s Changed\n\n- See the automatically generated changelog below for commit-level changes.';
+  }
+
+  return ['## What\'s Changed', '', sections.join('\n\n')].join('\n');
+}
+
+function buildUpgradeNotes(curated) {
+  const curatedUpgradeNotes = extractSection(curated, 'Upgrade Notes');
+  if (curatedUpgradeNotes) {
+    return `## Upgrade Notes\n\n${curatedUpgradeNotes}`;
+  }
+
+  return [
+    '## Upgrade Notes',
+    '',
+    '- Back up your database before upgrading.',
+    '- Review `config.example.yaml` for new configuration keys before replacing your existing config.',
+    '- Replace the HexLM binary with the archive matching your platform, then restart the service.',
+    '- Existing data should be migrated by the server startup path unless this release notes otherwise.',
+  ].join('\n');
+}
+
+function buildVerifySection(targetVersion) {
+  return [
+    '## Verify Downloads',
+    '',
+    'Linux and macOS:',
+    '',
+    '```bash',
+    'sha256sum -c SHA256SUMS.txt',
+    '```',
+    '',
+    'Windows PowerShell:',
+    '',
+    '```powershell',
+    `Get-FileHash -Algorithm SHA256 .\\hexlm_${targetVersion}_windows_amd64.zip`,
+    '```',
+  ].join('\n');
+}
+
+function extractSection(markdown, heading) {
+  if (!markdown) {
+    return '';
+  }
+  const pattern = new RegExp(`^## ${escapeRegExp(heading)}\\s*$`, 'm');
+  const match = markdown.match(pattern);
+  if (!match || match.index === undefined) {
+    return '';
+  }
+  const start = match.index + match[0].length;
+  const rest = markdown.slice(start);
+  const next = rest.search(/^## /m);
+  return (next === -1 ? rest : rest.slice(0, next)).trim();
+}
+
+function escapeRegExp(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function trimSentence(value) {
+  return String(value || '').trim().replace(/[。.!！]+$/, '');
+}
+
+function joinEnglishList(items) {
+  if (items.length <= 1) {
+    return items[0] || '';
+  }
+  if (items.length === 2) {
+    return `${items[0]} and ${items[1]}`;
+  }
+  return `${items.slice(0, -1).join(', ')}, and ${items.at(-1)}`;
+}
