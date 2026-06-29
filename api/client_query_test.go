@@ -97,6 +97,10 @@ func TestClientAccountCheckReportsDeviceMismatchAction(t *testing.T) {
 	require.Equal(t, "device_switch", data["next_action"])
 	device := data["device"].(map[string]any)
 	require.Equal(t, true, device["needs_switch"])
+	// 公开 check 不应泄漏余额与等级字段
+	require.NotContains(t, data, "balance_time")
+	require.NotContains(t, data, "balance_points")
+	require.NotContains(t, data, "vip_level")
 }
 
 func TestClientQueryAccountReturnsAccountAndWritesSuccessLog(t *testing.T) {
@@ -119,8 +123,10 @@ func TestClientQueryAccountReturnsAccountAndWritesSuccessLog(t *testing.T) {
 	data := body["data"].(map[string]any)
 	require.Equal(t, user.UserID, data["user_id"])
 	require.Equal(t, user.Username, data["username"])
-	require.Equal(t, float64(120), data["balance_time"])
-	require.Equal(t, float64(30), data["balance_points"])
+	// 公开查询不应泄漏余额与等级字段，需登录后获取
+	require.NotContains(t, data, "balance_time")
+	require.NotContains(t, data, "balance_points")
+	require.NotContains(t, data, "vip_level")
 
 	var log models.AuthQueryLog
 	require.NoError(t, db.Where("query_type = ? AND target = ?", "account", user.Username).First(&log).Error)
@@ -147,6 +153,9 @@ func TestClientCardCheckReportsRechargeAction(t *testing.T) {
 	require.Equal(t, true, data["can_recharge"])
 	require.Equal(t, false, data["can_login"])
 	require.Equal(t, "recharge", data["next_action"])
+	// 公开 check 不应泄漏卡密面值
+	require.NotContains(t, data, "balance_time")
+	require.NotContains(t, data, "balance_points")
 }
 
 func TestClientQueryCardMasksCodeAndWritesSuccessLog(t *testing.T) {
@@ -168,8 +177,9 @@ func TestClientQueryCardMasksCodeAndWritesSuccessLog(t *testing.T) {
 	require.Equal(t, "查询成功", body["message"])
 	data := body["data"].(map[string]any)
 	require.Equal(t, "QUER****1234", data["code"])
-	require.Equal(t, float64(60), data["balance_time"])
-	require.Equal(t, float64(7), data["balance_points"])
+	// 公开查询不应泄漏卡密面值，需登录后获取
+	require.NotContains(t, data, "balance_time")
+	require.NotContains(t, data, "balance_points")
 
 	var log models.AuthQueryLog
 	require.NoError(t, db.Where("query_type = ? AND target = ?", "card", card.Code).First(&log).Error)

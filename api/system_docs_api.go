@@ -553,12 +553,12 @@ func BuildApiDocs() gin.H {
 			"name": "授权查询与账户操作",
 			"desc": "授权查询、卡密充值、解绑和点数扣减等业务接口",
 			"endpoints": []gin.H{
-				endpointWithSchema("POST", "/client/account/check", "账号状态预检", "登录前检查账号是否存在、是否可登录、是否需要验证码或设备换绑", false, []gin.H{
+				endpointWithSchema("POST", "/client/account/check", "账号状态预检", "登录前检查账号是否存在、是否可登录、是否需要验证码或设备换绑；余额与等级需登录后获取", false, []gin.H{
 					{"name": "username", "type": "string", "required": true, "desc": "用户名"},
 					{"name": "device_id", "type": "string", "required": false, "desc": "当前设备唯一标识"},
 					{"name": "device_info", "type": "string", "required": false, "desc": "设备描述信息"},
 					{"name": "client_version", "type": "string", "required": false, "desc": "客户端版本号"},
-				}, `{"code":100,"data":{"exists":true,"can_login":false,"reason":"device_mismatch","message":"当前设备未绑定","next_action":"device_switch","user_id":"U10001","username":"test","status":"active","vip_level":1,"balance_time":30,"balance_points":100,"expired":false,"locked":false,"locked_seconds":0,"verification_required":true,"verification_available":true,"device":{"bind_enabled":true,"bound":true,"matched":false,"needs_switch":true,"switch_check_api":"/client/device/switch/check","switch_api":"/client/device/switch"}}}`, []gin.H{
+				}, `{"code":100,"data":{"exists":true,"can_login":false,"reason":"device_mismatch","message":"当前设备未绑定","next_action":"device_switch","user_id":"U10001","username":"test","status":"active","expired":false,"locked":false,"locked_seconds":0,"verification_required":true,"verification_available":true,"device":{"bind_enabled":true,"bound":true,"matched":false,"needs_switch":true,"switch_check_api":"/client/device/switch/check","switch_api":"/client/device/switch"}}}`, []gin.H{
 					schemaField("code", "number", true),
 					schemaField("data", "object", true,
 						schemaField("exists", "boolean", true),
@@ -569,9 +569,6 @@ func BuildApiDocs() gin.H {
 						schemaField("user_id", "string", false),
 						schemaField("username", "string", false),
 						schemaField("status", "string", false),
-						schemaField("vip_level", "number", false),
-						schemaField("balance_time", "number", false),
-						schemaField("balance_points", "number", false),
 						schemaField("expired", "boolean", false),
 						schemaField("locked", "boolean", false),
 						schemaField("locked_seconds", "number", false),
@@ -587,30 +584,27 @@ func BuildApiDocs() gin.H {
 						),
 					),
 				}),
-				endpointWithSchema("POST", "/client/query/account", "账号授权查询", "按账号信息查询授权状态和余额", false, []gin.H{
+				endpointWithSchema("POST", "/client/query/account", "账号授权查询", "按账号信息查询授权状态；余额与等级需登录后获取", false, []gin.H{
 					{"name": "username", "type": "string", "required": true, "desc": "用户名"},
 					{"name": "device_id", "type": "string", "required": false, "desc": "设备唯一标识"},
 					{"name": "device_info", "type": "string", "required": false, "desc": "设备描述信息"},
 					{"name": "client_version", "type": "string", "required": false, "desc": "客户端版本号"},
-				}, `{"code":100,"message":"查询成功","data":{"user_id":"U10001","username":"test","vip_level":1,"balance_time":30,"balance_points":100,"status":"active","created_at":"2026-01-01T08:00:00Z"}}`, []gin.H{
+				}, `{"code":100,"message":"查询成功","data":{"user_id":"U10001","username":"test","status":"active","created_at":"2026-01-01T08:00:00Z"}}`, []gin.H{
 					schemaField("code", "number", true),
 					schemaField("message", "string", true),
 					schemaField("data", "object", true,
 						schemaField("user_id", "string", true),
 						schemaField("username", "string", true),
-						schemaField("vip_level", "number", true),
-						schemaField("balance_time", "number", true),
-						schemaField("balance_points", "number", true),
 						schemaField("status", "string", true),
 						schemaField("created_at", "string", true),
 					),
 				}),
-				endpointWithSchema("POST", "/client/card/check", "卡密状态预检", "登录、充值或换绑前检查卡密用途、状态和下一步动作", false, []gin.H{
+				endpointWithSchema("POST", "/client/card/check", "卡密状态预检", "登录、充值或换绑前检查卡密用途、状态和下一步动作；卡密面值需登录后获取", false, []gin.H{
 					{"name": "card_code", "type": "string", "required": true, "desc": "卡密"},
 					{"name": "device_id", "type": "string", "required": false, "desc": "当前设备唯一标识"},
 					{"name": "device_info", "type": "string", "required": false, "desc": "设备描述信息"},
 					{"name": "client_version", "type": "string", "required": false, "desc": "客户端版本号"},
-				}, `{"code":100,"data":{"exists":true,"usable":true,"reason":"","status_text":"充值卡可用","next_action":"recharge","card_id":"CARD001","code":"ABCD****1234","type":"time","usage_type":"recharge","status":"unused","can_login":false,"can_recharge":true,"can_unbind":false,"bound_user":false,"user_id":"","balance_time":43200,"balance_points":0,"unbind_quota":0,"expires_at":"2026-05-01T08:00:00Z"}}`, []gin.H{
+				}, `{"code":100,"data":{"exists":true,"usable":true,"reason":"","status_text":"充值卡可用","next_action":"recharge","card_id":"CARD001","code":"ABCD****1234","type":"time","usage_type":"recharge","status":"unused","can_login":false,"can_recharge":true,"can_unbind":false,"bound_user":false,"user_id":"","unbind_quota":0,"expires_at":"2026-05-01T08:00:00Z"}}`, []gin.H{
 					schemaField("code", "number", true),
 					schemaField("data", "object", true,
 						schemaField("exists", "boolean", true),
@@ -628,26 +622,22 @@ func BuildApiDocs() gin.H {
 						schemaField("can_unbind", "boolean", false),
 						schemaField("bound_user", "boolean", false),
 						schemaField("user_id", "string", false),
-						schemaField("balance_time", "number", false),
-						schemaField("balance_points", "number", false),
 						schemaField("unbind_quota", "number", false),
 						schemaField("expires_at", "string", false),
 					),
 				}),
-				endpointWithSchema("POST", "/client/query/card", "卡密授权查询", "按卡密查询可充值内容和状态", false, []gin.H{
+				endpointWithSchema("POST", "/client/query/card", "卡密授权查询", "按卡密查询可充值状态；卡密面值需登录后获取", false, []gin.H{
 					{"name": "card_code", "type": "string", "required": true, "desc": "卡密"},
 					{"name": "device_id", "type": "string", "required": false, "desc": "设备唯一标识"},
 					{"name": "device_info", "type": "string", "required": false, "desc": "设备描述信息"},
 					{"name": "client_version", "type": "string", "required": false, "desc": "客户端版本号"},
-				}, `{"code":100,"message":"查询成功","data":{"card_id":"CARD001","code":"ABCD****1234","type":"month","balance_time":30,"balance_points":0,"status":"unused","created_at":"2026-04-01T08:00:00Z","expires_at":"2026-05-01T08:00:00Z","user_id":""}}`, []gin.H{
+				}, `{"code":100,"message":"查询成功","data":{"card_id":"CARD001","code":"ABCD****1234","type":"month","status":"unused","created_at":"2026-04-01T08:00:00Z","expires_at":"2026-05-01T08:00:00Z","user_id":""}}`, []gin.H{
 					schemaField("code", "number", true),
 					schemaField("message", "string", true),
 					schemaField("data", "object", true,
 						schemaField("card_id", "string", true),
 						schemaField("code", "string", true),
 						schemaField("type", "string", true),
-						schemaField("balance_time", "number", true),
-						schemaField("balance_points", "number", true),
 						schemaField("status", "string", true),
 						schemaField("created_at", "string", true),
 						schemaField("expires_at", "string", true),
