@@ -21,6 +21,11 @@ type AdminAppStats struct {
 	OnlineCount int64
 }
 
+type adminAppLatestVersion struct {
+	AppID   string
+	Version string
+}
+
 // AdminAppDeleteBlockers 描述阻止删除应用的关联数据计数。
 type AdminAppDeleteBlockers struct {
 	UserCount  int64
@@ -101,12 +106,50 @@ func (s *AdminAppService) ListAppsForUser(userID string) ([]models.App, error) {
 	if err := s.db.Where("user_id = ?", userID).Order("created_at desc").Find(&apps).Error; err != nil {
 		return nil, err
 	}
+	if err := s.applyLatestVersions(apps); err != nil {
+		return nil, err
+	}
 	for i := range apps {
 		if err := s.ensureShopKey(&apps[i]); err != nil {
 			return nil, err
 		}
 	}
 	return apps, nil
+}
+
+func (s *AdminAppService) applyLatestVersions(apps []models.App) error {
+	if len(apps) == 0 {
+		return nil
+	}
+
+	appIDs := make([]string, 0, len(apps))
+	for _, app := range apps {
+		appIDs = append(appIDs, app.AppID)
+	}
+
+	var latestVersions []adminAppLatestVersion
+	if err := s.db.Model(&models.AppVersion{}).
+		Select("app_id, version").
+		Where("app_id IN ? AND status = ?", appIDs, models.AppVersionStatusActive).
+		Order("app_id ASC, version_code DESC, sort_order DESC, created_at DESC").
+		Find(&latestVersions).Error; err != nil {
+		return err
+	}
+
+	versionByAppID := make(map[string]string, len(latestVersions))
+	for _, item := range latestVersions {
+		if _, exists := versionByAppID[item.AppID]; !exists {
+			versionByAppID[item.AppID] = item.Version
+		}
+	}
+
+	for i := range apps {
+		if version, ok := versionByAppID[apps[i].AppID]; ok && version != "" {
+			apps[i].Version = version
+		}
+	}
+
+	return nil
 }
 
 func (s *AdminAppService) ensureShopKey(app *models.App) error {

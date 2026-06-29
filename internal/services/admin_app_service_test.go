@@ -205,6 +205,49 @@ func TestAdminAppServiceListAndStats(t *testing.T) {
 	require.Equal(t, int64(1), online)
 }
 
+func TestAdminAppServiceListAppsUsesLatestReleasedVersion(t *testing.T) {
+	db := setupAdminAppServiceTestDB(t)
+	service := NewAdminAppService(db)
+	now := time.Now()
+	require.NoError(t, db.Create(&models.App{
+		AppID:     "app-latest-version",
+		UserID:    "admin-latest-version",
+		Name:      "Latest Version",
+		Status:    "active",
+		Version:   "1.0.0",
+		CreatedAt: now,
+	}).Error)
+	require.NoError(t, db.Create(&[]models.AppVersion{
+		{
+			ID:          "version-old",
+			AppID:       "app-latest-version",
+			UserID:      "admin-latest-version",
+			Version:     "1.0.0",
+			VersionCode: 10000,
+			VersionKey:  "version-key-old",
+			Status:      models.AppVersionStatusActive,
+			SortOrder:   1,
+			CreatedAt:   now.Add(-time.Hour),
+		},
+		{
+			ID:          "version-new",
+			AppID:       "app-latest-version",
+			UserID:      "admin-latest-version",
+			Version:     "2.3.0",
+			VersionCode: 20300,
+			VersionKey:  "version-key-new",
+			Status:      models.AppVersionStatusActive,
+			SortOrder:   2,
+			CreatedAt:   now,
+		},
+	}).Error)
+
+	apps, err := service.ListAppsForUser("admin-latest-version")
+	require.NoError(t, err)
+	require.Len(t, apps, 1)
+	require.Equal(t, "2.3.0", apps[0].Version)
+}
+
 func TestAdminAppServiceUpdateSaveAndStatus(t *testing.T) {
 	db := setupAdminAppServiceTestDB(t)
 	service := NewAdminAppService(db)

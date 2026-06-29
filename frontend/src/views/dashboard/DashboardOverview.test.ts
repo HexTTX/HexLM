@@ -238,6 +238,7 @@ describe('DashboardOverview', () => {
     expect(wrapper.text()).toContain('请求趋势')
     expect(wrapper.text()).toContain('应用列表')
     expect(wrapper.text()).toContain('Active App')
+    expect(wrapper.text()).toContain('app-active · v2.0.0')
     expect(wrapper.text()).toContain('Inactive App')
   })
 

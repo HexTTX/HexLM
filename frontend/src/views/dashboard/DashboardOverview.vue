@@ -1223,7 +1223,9 @@ const handleDeleteApp = async () => {
                             <div class="flex-1 min-w-0 flex items-center justify-between gap-2">
                                 <div class="min-w-0">
                                     <span class="text-sm font-medium truncate block leading-5" :title="app.name">{{ app.name }}</span>
-                                    <span class="text-xs text-muted-foreground leading-4">{{ app.version || '-' }}</span>
+                                    <span class="block truncate text-[11px] font-mono text-muted-foreground leading-4" :title="`${app.app_id} · ${app.version || '-'}`">
+                                        {{ app.app_id }} · {{ app.version || '-' }}
+                                    </span>
                                 </div>
                                 <div class="flex shrink-0 items-center justify-end gap-1">
                                     <template v-if="!manageMode">
