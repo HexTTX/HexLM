@@ -255,6 +255,17 @@ func (s *AdminCardService) CreateCard(card *models.Card) error {
 	return s.db.Create(card).Error
 }
 
+// UpdateCard 更新卡密字段并重新读取。
+func (s *AdminCardService) UpdateCard(card *models.Card, updates map[string]interface{}) error {
+	if len(updates) == 0 {
+		return nil
+	}
+	if err := s.db.Model(card).Updates(updates).Error; err != nil {
+		return err
+	}
+	return s.db.Where("card_id = ?", card.CardID).First(card).Error
+}
+
 // GetCardsByIDs 读取卡密集合。
 func (s *AdminCardService) GetCardsByIDs(cardIDs []string) ([]models.Card, error) {
 	var cards []models.Card

@@ -110,6 +110,42 @@ func TestAdminCardServiceCreateExportAndDelete(t *testing.T) {
 	require.Equal(t, int64(1), deleted)
 }
 
+func TestAdminCardServiceUpdateCardEditableFields(t *testing.T) {
+	db := setupAdminCardServiceTestDB(t)
+	service := NewAdminCardService(db)
+	expiresAt := time.Date(2026, 7, 1, 23, 59, 59, 0, time.UTC)
+	require.NoError(t, service.CreateCards([]models.Card{
+		{CardID: "card-edit", AppID: "app-1", Code: "EDIT-OLD", Type: "month", UsageType: models.CardUsageLogin, TimeValue: 43200, PointsValue: 0, UnbindQuota: 1, Status: models.CardStatusUnused},
+		{CardID: "card-disabled", AppID: "app-1", Code: "DISABLED-OLD", Type: "month", Status: models.CardStatusDisabled},
+		{CardID: "card-used", AppID: "app-1", Code: "USED-OLD", Type: "month", Status: models.CardStatusBound},
+	}))
+
+	card, err := service.GetCardByID("card-edit")
+	require.NoError(t, err)
+	require.NoError(t, service.UpdateCard(card, map[string]interface{}{
+		"code":         "EDIT-NEW",
+		"type":         "points_100",
+		"usage_type":   models.CardUsageRecharge,
+		"time_value":   0,
+		"points_value": 100,
+		"unbind_quota": 3,
+		"expires_at":   &expiresAt,
+		"remark":       "updated remark",
+	}))
+
+	updated, err := service.GetCardByID("card-edit")
+	require.NoError(t, err)
+	require.Equal(t, "EDIT-NEW", updated.Code)
+	require.Equal(t, "points_100", updated.Type)
+	require.Equal(t, models.CardUsageRecharge, updated.UsageType)
+	require.Equal(t, 0, updated.TimeValue)
+	require.Equal(t, 100, updated.PointsValue)
+	require.Equal(t, 3, updated.UnbindQuota)
+	require.Equal(t, "updated remark", updated.Remark)
+	require.NotNil(t, updated.ExpiresAt)
+	require.True(t, updated.ExpiresAt.Equal(expiresAt))
+}
+
 func TestAdminCardServiceBatchStatusOperations(t *testing.T) {
 	db := setupAdminCardServiceTestDB(t)
 	service := NewAdminCardService(db)

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -90,6 +91,7 @@ func GetCards(c *gin.Context) {
 			"app_id":       card.AppID,
 			"code":         card.Code,
 			"type":         card.Type,
+			"usage_type":   card.UsageType,
 			"time_value":   card.TimeValue,
 			"points_value": card.PointsValue,
 			"unbind_quota": card.UnbindQuota,
@@ -523,6 +525,18 @@ type CreateCardRequest struct {
 	ExpiresAt   string `json:"expires_at"` // 格式 "2025-12-31"
 }
 
+// UpdateCardRequest 更新卡密请求。
+type UpdateCardRequest struct {
+	Code        *string `json:"code"`
+	Type        *string `json:"type"`
+	UsageType   *string `json:"usage_type"`
+	TimeValue   *int    `json:"time_value"`
+	PointsValue *int    `json:"points_value"`
+	UnbindQuota *int    `json:"unbind_quota"`
+	ExpiresAt   *string `json:"expires_at"`
+	Remark      *string `json:"remark"`
+}
+
 // CreateCard 创建单张卡密
 func CreateCard(c *gin.Context) {
 	var req CreateCardRequest
@@ -614,6 +628,124 @@ func CreateCard(c *gin.Context) {
 		"message": "创建成功",
 		"card":    card,
 	})
+}
+
+// UpdateCard 更新单张卡密。
+func UpdateCard(c *gin.Context) {
+	id := c.Param("id")
+	var req UpdateCardRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "参数错误: " + err.Error()})
+		return
+	}
+
+	cardService := serviceProvider().AdminCard()
+	card, err := cardService.GetCardByID(id)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "卡密不存在或无权访问"})
+		return
+	}
+	if !verifyAppOwnershipByAppID(c, card.AppID) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "无权操作此卡密"})
+		return
+	}
+	if card.Status != models.CardStatusUnused && card.Status != models.CardStatusDisabled {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "该卡密已使用或已过期，不能编辑"})
+		return
+	}
+
+	updates := make(map[string]interface{})
+	if req.Code != nil {
+		code := strings.TrimSpace(*req.Code)
+		if code == "" {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "卡密码不能为空"})
+			return
+		}
+		if code != card.Code {
+			exists, err := cardService.CardCodeExists(code)
+			if err != nil {
+				c.JSON(http.StatusInternalServerError, gin.H{"error": "检查卡密失败"})
+				return
+			}
+			if exists {
+				c.JSON(http.StatusBadRequest, gin.H{"error": "卡密已存在，请重新生成"})
+				return
+			}
+		}
+		updates["code"] = code
+	}
+	if req.Type != nil {
+		cardType := strings.TrimSpace(*req.Type)
+		if cardType == "" {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "卡密类型不能为空"})
+			return
+		}
+		updates["type"] = cardType
+	}
+	if req.UsageType != nil {
+		usageType := strings.TrimSpace(*req.UsageType)
+		if usageType != models.CardUsageLogin && usageType != models.CardUsageRecharge && usageType != models.CardUsageUnbind {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "用途类型无效，只能是 login、recharge 或 unbind"})
+			return
+		}
+		updates["usage_type"] = usageType
+	}
+	if req.TimeValue != nil {
+		if *req.TimeValue < 0 {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "时长不能小于 0"})
+			return
+		}
+		updates["time_value"] = *req.TimeValue
+	}
+	if req.PointsValue != nil {
+		if *req.PointsValue < 0 {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "点数不能小于 0"})
+			return
+		}
+		updates["points_value"] = *req.PointsValue
+	}
+	if req.UnbindQuota != nil {
+		if *req.UnbindQuota < 0 {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "解绑配额不能小于 0"})
+			return
+		}
+		updates["unbind_quota"] = *req.UnbindQuota
+	}
+	if req.ExpiresAt != nil {
+		expiresAtText := strings.TrimSpace(*req.ExpiresAt)
+		if expiresAtText == "" {
+			updates["expires_at"] = nil
+		} else {
+			t, err := time.Parse("2006-01-02", expiresAtText)
+			if err != nil {
+				c.JSON(http.StatusBadRequest, gin.H{"error": "有效期格式错误，请使用 YYYY-MM-DD"})
+				return
+			}
+			t = t.Add(23*time.Hour + 59*time.Minute + 59*time.Second)
+			updates["expires_at"] = &t
+		}
+	}
+	if req.Remark != nil {
+		remark := strings.TrimSpace(*req.Remark)
+		if len([]rune(remark)) > 255 {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "备注不能超过 255 个字符"})
+			return
+		}
+		updates["remark"] = remark
+	}
+
+	if len(updates) > 0 {
+		if err := cardService.UpdateCard(card, updates); err != nil {
+			kit.Logger.Error("更新卡密失败",
+				zap.String("card_id", card.CardID),
+				zap.String("app_id", card.AppID),
+				zap.Error(err))
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "更新卡密失败，请稍后再试"})
+			return
+		}
+	}
+
+	c.JSON(http.StatusOK, gin.H{"message": "保存成功", "card": card})
 }
 
 // BatchUpdateCardsRequest 批量操作卡密请求

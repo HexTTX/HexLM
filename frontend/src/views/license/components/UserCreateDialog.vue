@@ -90,7 +90,6 @@ const balancePointsModel = computed({
                             <div class="space-y-1.5">
                                 <div class="flex items-center justify-between">
                                     <Label class="block text-xs font-bold opacity-70 uppercase">邮箱</Label>
-                                    <span class="text-[10px] text-muted-foreground">{{ email.length }}/128</span>
                                 </div>
                                 <Input v-model="emailModel" type="email" placeholder="可选" maxlength="128" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
                             </div>
@@ -98,7 +97,6 @@ const balancePointsModel = computed({
                         <div class="space-y-1.5">
                             <div class="flex items-center justify-between">
                                 <Label class="block text-xs font-bold opacity-70 uppercase">密码 *</Label>
-                                <span class="text-[10px] text-muted-foreground">{{ password.length }}/128</span>
                             </div>
                             <div class="flex gap-2">
                                 <Input v-model="passwordModel" placeholder="6-128位字符" maxlength="128" :class="['h-9 w-full min-w-0 rounded-md font-mono flex-1', dialogInputClass]" />

@@ -1,0 +1,118 @@
+package api
+
+import (
+	"encoding/json"
+	"net/http"
+	"strings"
+	"testing"
+
+	"hexlm/config"
+	"hexlm/database/core"
+	"hexlm/database/models"
+	"hexlm/internal/kit"
+
+	"github.com/gin-gonic/gin"
+	"github.com/glebarez/sqlite"
+	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
+)
+
+func setupCardAPITestEnv(t *testing.T) *gorm.DB {
+	t.Helper()
+
+	gin.SetMode(gin.TestMode)
+	oldDB := core.DB
+	oldCache := core.Cache
+	oldConfig := config.ConfigData
+
+	config.ConfigData = config.DefaultConfig()
+	core.Cache = nil
+	require.NoError(t, kit.InitLogger("", "error", false))
+
+	db, err := gorm.Open(sqlite.Open("file:"+strings.NewReplacer("/", "_", " ", "_").Replace(t.Name())+"?mode=memory&cache=shared"), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(&models.App{}, &models.Card{}))
+	core.DB = db
+
+	t.Cleanup(func() {
+		if sqlDB, err := db.DB(); err == nil {
+			_ = sqlDB.Close()
+		}
+		core.DB = oldDB
+		core.Cache = oldCache
+		config.ConfigData = oldConfig
+	})
+
+	return db
+}
+
+func withCardAPIUser(userID string, params ...gin.Param) func(*gin.Context, *http.Request) {
+	return func(c *gin.Context, _ *http.Request) {
+		c.Set("user_id", userID)
+		c.Params = params
+	}
+}
+
+func TestUpdateCardAPIUpdatesUnusedCard(t *testing.T) {
+	db := setupCardAPITestEnv(t)
+	require.NoError(t, db.Create(&models.App{AppID: "app-card-owned", UserID: "owner-card", Name: "Owned App"}).Error)
+	require.NoError(t, db.Create(&models.Card{
+		CardID:      "card-editable",
+		AppID:       "app-card-owned",
+		Code:        "CARD-OLD",
+		Type:        "month",
+		UsageType:   models.CardUsageLogin,
+		TimeValue:   43200,
+		PointsValue: 0,
+		UnbindQuota: 1,
+		Status:      models.CardStatusUnused,
+	}).Error)
+
+	resp := invokeJSONHandler(t, UpdateCard, http.MethodPut, "/api/v1/license/cards/card-editable", map[string]any{
+		"code":         "CARD-NEW",
+		"type":         "points_100",
+		"usage_type":   models.CardUsageRecharge,
+		"time_value":   0,
+		"points_value": 100,
+		"unbind_quota": 2,
+		"expires_at":   "2026-08-01",
+		"remark":       "manual update",
+	}, withCardAPIUser("owner-card", gin.Param{Key: "id", Value: "card-editable"}))
+	require.Equal(t, http.StatusOK, resp.Code)
+
+	var body struct {
+		Card models.Card `json:"card"`
+	}
+	require.NoError(t, json.Unmarshal(resp.Body.Bytes(), &body))
+	require.Equal(t, "CARD-NEW", body.Card.Code)
+	require.Equal(t, models.CardUsageRecharge, body.Card.UsageType)
+
+	var stored models.Card
+	require.NoError(t, db.Where("card_id = ?", "card-editable").First(&stored).Error)
+	require.Equal(t, "CARD-NEW", stored.Code)
+	require.Equal(t, "points_100", stored.Type)
+	require.Equal(t, 100, stored.PointsValue)
+	require.Equal(t, 2, stored.UnbindQuota)
+	require.Equal(t, "manual update", stored.Remark)
+	require.NotNil(t, stored.ExpiresAt)
+}
+
+func TestUpdateCardAPIRejectsUsedAndDuplicateCards(t *testing.T) {
+	db := setupCardAPITestEnv(t)
+	require.NoError(t, db.Create(&models.App{AppID: "app-card-owned", UserID: "owner-card", Name: "Owned App"}).Error)
+	require.NoError(t, db.Create(&[]models.Card{
+		{CardID: "card-used", AppID: "app-card-owned", Code: "USED-CARD", Type: "month", Status: models.CardStatusBound},
+		{CardID: "card-unused", AppID: "app-card-owned", Code: "UNUSED-CARD", Type: "month", Status: models.CardStatusUnused},
+		{CardID: "card-other", AppID: "app-card-owned", Code: "DUPLICATE-CODE", Type: "month", Status: models.CardStatusUnused},
+	}).Error)
+
+	usedResp := invokeJSONHandler(t, UpdateCard, http.MethodPut, "/api/v1/license/cards/card-used", map[string]any{
+		"remark": "should fail",
+	}, withCardAPIUser("owner-card", gin.Param{Key: "id", Value: "card-used"}))
+	require.Equal(t, http.StatusBadRequest, usedResp.Code)
+
+	duplicateResp := invokeJSONHandler(t, UpdateCard, http.MethodPut, "/api/v1/license/cards/card-unused", map[string]any{
+		"code": "DUPLICATE-CODE",
+	}, withCardAPIUser("owner-card", gin.Param{Key: "id", Value: "card-unused"}))
+	require.Equal(t, http.StatusBadRequest, duplicateResp.Code)
+}

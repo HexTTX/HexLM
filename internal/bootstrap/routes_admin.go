@@ -85,6 +85,7 @@ func registerAdminRoutes(r *gin.Engine) {
 		cards.POST("/generate", middleware.GlobalRateLimitMiddleware(20*time.Second, 5), api.GenerateCards)
 		cards.POST("/batch", middleware.GlobalRateLimitMiddleware(12*time.Second, 10), api.BatchUpdateCards)
 		cards.GET("/export", api.ExportCards)
+		cards.PUT("/:id", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.UpdateCard)
 		cards.DELETE("/:id", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.DeleteCard)
 		cards.POST("/batch-delete", middleware.GlobalRateLimitMiddleware(12*time.Second, 10), api.BatchDeleteCards)
 		cards.POST("/batch-delete-by-batch", middleware.GlobalRateLimitMiddleware(12*time.Second, 10), api.BatchDeleteByBatch)

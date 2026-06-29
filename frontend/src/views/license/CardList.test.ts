@@ -71,8 +71,16 @@ vi.mock('@/components/ui/select', () => ({
   SelectValue: { template: '<span><slot /></span>' }
 }))
 
+vi.mock('@/components/ui/dropdown-menu', () => ({
+  DropdownMenu: { template: '<div><slot /></div>' },
+  DropdownMenuContent: { template: '<div><slot /></div>' },
+  DropdownMenuItem: { template: '<button type="button"><slot /></button>' },
+  DropdownMenuTrigger: { template: '<button type="button"><slot /></button>' }
+}))
+
 const mockedApiGet = vi.mocked(api.get)
 const mockedApiPost = vi.mocked(api.post)
+const mockedApiPut = vi.mocked(api.put)
 const mockedApiDelete = vi.mocked(api.delete)
 
 const cards: Card[] = [
@@ -124,7 +132,7 @@ function setupStores(role: 'admin' | 'agent', currentAppId: string | null) {
 }
 
 function mockCardsResponse(items = cards, total = items.length) {
-  mockedApiGet.mockResolvedValue({ data: { items, total } })
+  mockedApiGet.mockResolvedValue({ data: { items: items.map(item => ({ ...item })), total } })
   mockedApiPost.mockResolvedValue({ data: {} })
 }
 
@@ -196,7 +204,11 @@ describe('CardList', () => {
         app_id: 'app-1'
       }
     })
-    expect(wrapper.text()).toContain('HEXLM-****-****-CCCC')
+    expect(wrapper.text()).toContain('HEXLM-AAAA-BBBB-CCCC')
+    expect(wrapper.text()).not.toContain('HEXLM-****-****-CCCC')
+    expect(wrapper.text()).not.toContain('batch-1')
+    expect(wrapper.find('button[title="显示卡密"]').exists()).toBe(false)
+    expect(wrapper.find('button[title="复制卡密"]').exists()).toBe(false)
     expect(wrapper.text()).toContain('月卡')
     expect(wrapper.text()).toContain('1月')
     expect(wrapper.text()).toContain('未使用')
@@ -204,6 +216,20 @@ describe('CardList', () => {
     expect(wrapper.text()).toContain('100 点')
     expect(wrapper.text()).toContain('已充值')
     expect(wrapper.text()).toContain('alpha')
+
+    const rows = wrapper.findAll('[data-testid="license-card-row"]')
+    expect(rows).toHaveLength(2)
+    expect(rows[0]!.find('[data-testid="card-code-cell"]').text()).toContain('HEXLM-AAAA-BBBB-CCCC')
+    expect(rows[0]!.find('[data-testid="card-type-cell"]').text()).toContain('月卡')
+    expect(rows[0]!.find('[data-testid="card-usage-cell"]').text()).toContain('登录卡')
+    expect(rows[0]!.find('[data-testid="card-status-cell"]').text()).toContain('未使用')
+    expect(rows[0]!.find('[data-testid="card-time-cell"]').text()).toContain('1月')
+    expect(rows[0]!.find('[data-testid="card-points-cell"]').text()).toContain('-')
+    expect(rows[0]!.find('[data-testid="card-target-cell"]').text()).toContain('有效期至')
+    expect(rows[0]!.find('[data-testid="card-actions-cell"]').exists()).toBe(true)
+    expect(rows[0]!.find('[data-testid="card-actions-cell"]').text()).toContain('查看详情')
+    expect(rows[0]!.find('[data-testid="card-actions-cell"]').text()).toContain('禁用卡密')
+    expect(rows[0]!.find('[data-testid="card-actions-cell"]').text()).toContain('删除卡密')
   })
 
   it('reloads cards with keyword and status filters', async () => {
@@ -248,7 +274,7 @@ describe('CardList', () => {
         app_id: 'app-1'
       }
     })
-    expect(wrapper.text()).toContain('HEXLM-****-****-CCCC')
+    expect(wrapper.text()).toContain('HEXLM-AAAA-BBBB-CCCC')
   })
 
   it('hides direct card creation actions for agents', async () => {
@@ -366,6 +392,75 @@ describe('CardList', () => {
     expect(toast.disabled).toHaveBeenCalledWith('已禁用 2 张卡密')
   })
 
+  it('runs single card status actions from the row menu', async () => {
+    setupStores('admin', 'app-1')
+    const wrapper = await mountCardList()
+
+    await buttonByText(wrapper, '禁用卡密').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPost).toHaveBeenCalledWith('/license/cards/batch', {
+      action: 'disable',
+      card_ids: ['card-1']
+    })
+    expect(toast.disabled).toHaveBeenCalledWith('已禁用 1 张卡密')
+  })
+
+  it('opens card detail from the row menu', async () => {
+    setupStores('admin', 'app-1')
+    const wrapper = await mountCardList()
+
+    await buttonByText(wrapper, '查看详情').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('卡密详情')
+    expect(wrapper.text()).toContain('HEXLM-AAAA-BBBB-CCCC')
+    expect(wrapper.text()).toContain('月卡')
+    expect(wrapper.text()).toContain('登录卡')
+    expect(wrapper.text()).toContain('未使用')
+    expect(wrapper.text()).toContain('有效期')
+  })
+
+  it('edits an unused card from the detail dialog', async () => {
+    setupStores('admin', 'app-1')
+    mockedApiPut.mockResolvedValueOnce({
+      data: {
+        card: {
+          ...cards[0],
+          code: 'HEXLM-ZZZZ-BBBB-CCCC',
+          points_value: 25,
+          remark: 'edited card'
+        }
+      }
+    })
+    const wrapper = await mountCardList()
+
+    await buttonByText(wrapper, '查看详情').trigger('click')
+    await flushPromises()
+    await exactButtonByText(wrapper, '编辑').trigger('click')
+    await flushPromises()
+
+    await wrapper.get<HTMLInputElement>('input[placeholder="请输入卡密码"]').setValue('HEXLM-ZZZZ-BBBB-CCCC')
+    await wrapper.get<HTMLInputElement>('input[placeholder="0 点"]').setValue('25')
+    await wrapper.get<HTMLTextAreaElement>('textarea[placeholder="备注"]').setValue('edited card')
+    await exactButtonByText(wrapper, '保存').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPut).toHaveBeenCalledWith('/license/cards/card-1', {
+      code: 'HEXLM-ZZZZ-BBBB-CCCC',
+      type: '月卡',
+      usage_type: 'login',
+      time_value: 43200,
+      points_value: 25,
+      unbind_quota: 1,
+      expires_at: '2026-02-01',
+      remark: 'edited card'
+    })
+    expect(toast.success).toHaveBeenCalledWith('卡密信息已更新')
+    expect(wrapper.text()).toContain('HEXLM-ZZZZ-BBBB-CCCC')
+    expect(wrapper.text()).toContain('25 点')
+  })
+
   it('confirms single card deletion and disables confirm while deleting', async () => {
     setupStores('admin', 'app-1')
     let resolveDelete: (value: unknown) => void = () => undefined
@@ -374,7 +469,7 @@ describe('CardList', () => {
     }))
     const wrapper = await mountCardList()
 
-    await wrapper.get('button[title="删除卡密"]').trigger('click')
+    await buttonByText(wrapper, '删除卡密').trigger('click')
     await flushPromises()
 
     expect(mockedApiDelete).not.toHaveBeenCalled()
@@ -425,7 +520,7 @@ describe('CardList', () => {
     expect(createObjectURL).toHaveBeenCalled()
     expect(revokeObjectURL).toHaveBeenCalledWith('blob:cards')
     expect(toast.success).toHaveBeenCalledWith('已导出 2 条卡密数据')
-    expect(wrapper.text()).toContain('HEXLM-****-****-CCCC')
+    expect(wrapper.text()).toContain('HEXLM-AAAA-BBBB-CCCC')
   })
 
   it('shows export error when backend export fails', async () => {
@@ -460,7 +555,7 @@ describe('CardList', () => {
     await flushPromises()
 
     expect(wrapper.text()).toContain('当前显示的是上次成功加载的卡密列表')
-    expect(wrapper.text()).toContain('HEXLM-****-****-CCCC')
+    expect(wrapper.text()).toContain('HEXLM-AAAA-BBBB-CCCC')
     expect(toast.error).toHaveBeenCalledWith('刷新卡密失败')
   })
 })

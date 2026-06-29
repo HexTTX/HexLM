@@ -219,6 +219,18 @@ describe('UserList', () => {
     expect(wrapper.text()).toContain('30 点')
     expect(wrapper.text()).toContain('card_demo')
     expect(wrapper.text()).toContain('已封禁')
+
+    const rows = wrapper.findAll('[data-testid="license-user-row"]')
+    expect(rows).toHaveLength(2)
+    expect(rows[0]!.find('[data-testid="user-avatar-cell"]').exists()).toBe(true)
+    expect(rows[0]!.find('[data-testid="user-name-cell"]').text()).toContain('alpha')
+    expect(rows[0]!.find('[data-testid="user-email-cell"]').text()).toContain('alpha@example.com')
+    expect(rows[0]!.find('[data-testid="user-badge-cell"]').text()).toContain('高级会员')
+    expect(rows[0]!.find('[data-testid="user-status-cell"]').text()).toContain('正常')
+    expect(rows[0]!.find('[data-testid="user-time-cell"]').text()).toContain('1天')
+    expect(rows[0]!.find('[data-testid="user-points-cell"]').text()).toContain('30 点')
+    expect(rows[0]!.find('[data-testid="user-last-login-cell"]').text()).toContain('2026')
+    expect(rows[0]!.find('[data-testid="user-actions-cell"]').exists()).toBe(true)
   })
 
   it('reloads users with keyword and status filters', async () => {
@@ -653,7 +665,9 @@ describe('UserList', () => {
     expect(wrapper.text()).toContain('device-a')
     expect(wrapper.text()).toContain('1天')
     expect(wrapper.text()).toContain('30 点')
-    expect(wrapper.findComponent(UserIdentity).props('seed')).toBe(rowUser.id)
+    expect(wrapper.find('[data-testid="license-user-row"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="user-avatar-cell"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="user-actions-cell"]').exists()).toBe(true)
 
     await buttonByText(wrapper, '查看详情').trigger('click')
     await buttonByText(wrapper, '重置密码').trigger('click')
