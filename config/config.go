@@ -22,6 +22,7 @@ type Config struct {
 	MemoryCache MemoryCacheConfig `yaml:"memory_cache"`
 	JWT         JWTConfig         `yaml:"jwt"`
 	RateLimit   RateLimitConfig   `yaml:"rate_limit"`
+	Session     SessionConfig     `yaml:"session"`
 	Logging     LoggingConfig     `yaml:"logging"`
 	CORS        CORSConfig        `yaml:"cors"`
 	CSRF        CSRFConfig        `yaml:"csrf"`
@@ -113,6 +114,16 @@ type RateLimitConfig struct {
 	Login   RateLimitItem `yaml:"login"`
 	API     RateLimitItem `yaml:"api"`
 }
+
+// SessionConfig 客户端会话安全配置
+type SessionConfig struct {
+	// MaxLifetime 会话绝对寿命上限（秒）。会话创建超过此时长后，即使心跳活跃
+	// 也必须重新登录，防止泄露的会话令牌被无限期维持。<=0 表示使用默认值。
+	MaxLifetime int `yaml:"max_lifetime"`
+}
+
+// DefaultSessionMaxLifetime 默认会话绝对寿命上限（7 天，单位：秒）
+const DefaultSessionMaxLifetime = 7 * 24 * 3600
 
 // RateLimitItem 限流项
 type RateLimitItem struct {
@@ -572,6 +583,7 @@ func DefaultConfig() *Config {
 		MemoryCache: MemoryCacheConfig{MaxSize: 10000, CleanupInterval: 60},
 		JWT:         JWTConfig{Secret: "", Version: 0, AccessTokenExpire: 7200, RefreshTokenExpire: 604800},
 		RateLimit:   RateLimitConfig{Enabled: true, Login: RateLimitItem{Requests: 5, Burst: 10}, API: RateLimitItem{Requests: 100, Burst: 200}},
+		Session:     SessionConfig{MaxLifetime: DefaultSessionMaxLifetime},
 		Logging:     LoggingConfig{Enabled: true, Level: "info", SlowRequestThreshold: 1000, MaxSize: 100, MaxBackups: 10, MaxAge: 30, Compress: true, Dir: "logs"},
 		CORS:        CORSConfig{Enabled: true, Origins: []string{"http://localhost:5173", "http://127.0.0.1:5173", "http://localhost:5174", "http://127.0.0.1:5174"}},
 		CSRF:        CSRFConfig{Enabled: false},
@@ -720,6 +732,16 @@ func GetDatabaseConnMaxIdleTime() time.Duration {
 		return time.Duration(ConfigData.Database.ConnMaxIdleTime) * time.Second
 	}
 	return 10 * time.Minute
+}
+
+// GetSessionMaxLifetime 获取客户端会话绝对寿命上限。
+// 未配置或 <=0 时使用默认值（7 天），确保即使配置缺失也强制周期性重新登录。
+func GetSessionMaxLifetime() time.Duration {
+	seconds := DefaultSessionMaxLifetime
+	if ConfigData != nil && ConfigData.Session.MaxLifetime > 0 {
+		seconds = ConfigData.Session.MaxLifetime
+	}
+	return time.Duration(seconds) * time.Second
 }
 
 // GetDatabaseSlowQueryThreshold 获取慢查询阈值（毫秒）

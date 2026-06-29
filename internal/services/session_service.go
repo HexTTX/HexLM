@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"hexlm/config"
 	"hexlm/database/core"
 	"hexlm/database/models"
 	"hexlm/internal/kit"
@@ -29,6 +30,7 @@ const (
 	SessionAuthFailureExpiredSession SessionAuthFailure = "expired_session"
 	SessionAuthFailureMissingApp     SessionAuthFailure = "missing_app"
 	SessionAuthFailureTimeout        SessionAuthFailure = "timeout"
+	SessionAuthFailureMaxLifetime    SessionAuthFailure = "max_lifetime"
 	SessionAuthFailureMissingUser    SessionAuthFailure = "missing_user"
 	SessionAuthFailureBannedUser     SessionAuthFailure = "banned_user"
 )
@@ -156,6 +158,22 @@ func (s *SessionService) BuildSessionAuthContext(token string) (*SessionAuthCont
 		session.Status = models.SessionStatusOffline
 		core.DeleteSessionCache(token)
 		return &SessionAuthContext{App: app, Session: session, Failure: SessionAuthFailureTimeout}, nil
+	}
+
+	// 绝对寿命上限：会话创建超过此时长后，即使心跳活跃也必须重新登录，
+	// 防止泄露的会话令牌被无限期维持。
+	if maxLifetime := config.GetSessionMaxLifetime(); maxLifetime > 0 && time.Since(session.CreatedAt) > maxLifetime {
+		if err := s.db.Model(session).Update("status", models.SessionStatusOffline).Error; err != nil {
+			return nil, err
+		}
+		session.Status = models.SessionStatusOffline
+		core.DeleteSessionCache(token)
+		kit.Logger.Info("会话超过绝对寿命上限，强制下线",
+			zap.String("session_id", session.SessionID),
+			zap.String("app_id", session.AppID),
+			zap.Time("created_at", session.CreatedAt),
+			zap.Duration("max_lifetime", maxLifetime))
+		return &SessionAuthContext{App: app, Session: session, Failure: SessionAuthFailureMaxLifetime}, nil
 	}
 
 	var user models.LicenseUser

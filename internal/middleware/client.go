@@ -1289,6 +1289,9 @@ func SessionAuth() gin.HandlerFunc {
 		case services.SessionAuthFailureTimeout:
 			respondError(c, http.StatusUnauthorized, "会话已超时，请重新登录")
 			return
+		case services.SessionAuthFailureMaxLifetime:
+			respondError(c, http.StatusUnauthorized, "会话已超过最大有效时长，请重新登录")
+			return
 		case services.SessionAuthFailureMissingUser:
 			respondError(c, http.StatusUnauthorized, "用户不存在")
 			return

@@ -54,6 +54,11 @@ rate_limit:
     api:
         requests: 100
         burst: 200
+session:
+    # 会话绝对寿命上限（秒）。会话创建超过此时长后，即使心跳活跃也必须重新登录，
+    # 防止泄露的会话令牌被无限期维持。<=0 或缺省时使用默认值 7 天（604800）。
+    # 如需更长的有效期，可调大此值（例如 30 天: 2592000）。
+    max_lifetime: 604800
 logging:
     enabled: true
     level: info

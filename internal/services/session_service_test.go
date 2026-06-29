@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"hexlm/config"
 	"hexlm/database/core"
 	"hexlm/database/models"
 	"hexlm/internal/kit"
@@ -946,4 +947,83 @@ func TestSessionServiceSwitchUserDeviceUsesUnbindCard(t *testing.T) {
 	require.Equal(t, models.CardStatusRecharged, storedCard.Status)
 	require.NotNil(t, storedCard.UsedBy)
 	require.Equal(t, user.UserID, *storedCard.UsedBy)
+}
+
+// withSessionMaxLifetime 临时覆盖全局会话绝对寿命配置，并在测试结束后还原。
+func withSessionMaxLifetime(t *testing.T, seconds int) {
+	t.Helper()
+	old := config.ConfigData
+	config.ConfigData = &config.Config{Session: config.SessionConfig{MaxLifetime: seconds}}
+	t.Cleanup(func() { config.ConfigData = old })
+}
+
+func TestSessionServiceBuildSessionAuthContextEnforcesMaxLifetime(t *testing.T) {
+	db := setupSessionServiceTestDB(t)
+	// 寿命上限设为 2 秒，会话创建于 10 秒前 -> 超过绝对寿命
+	withSessionMaxLifetime(t, 2)
+
+	service := NewSessionService(db)
+	app := models.App{AppID: "app-session-maxlife", Name: "Session MaxLife", HeartbeatInterval: 60}
+	user := models.LicenseUser{
+		UserID:   "user-session-maxlife",
+		AppID:    app.AppID,
+		Username: "session_maxlife",
+		Status:   models.UserStatusActive,
+	}
+	session := models.Session{
+		SessionID:       "session-maxlife",
+		AppID:           app.AppID,
+		UserID:          user.UserID,
+		SessionToken:    "token-session-maxlife",
+		Status:          models.SessionStatusOnline,
+		LastHeartbeatAt: time.Now(),
+	}
+	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&app).Error)
+	require.NoError(t, db.Create(&user).Error)
+	require.NoError(t, db.Create(&session).Error)
+
+	// 将 created_at 改为 10 秒前，模拟会话已超过绝对寿命（心跳仍活跃）
+	require.NoError(t, db.Exec("UPDATE sessions SET created_at = ? WHERE session_id = ?",
+		time.Now().Add(-10*time.Second), session.SessionID).Error)
+
+	result, err := service.BuildSessionAuthContext(session.SessionToken)
+	require.NoError(t, err)
+	require.Equal(t, SessionAuthFailureMaxLifetime, result.Failure, "超过绝对寿命的会话必须强制下线")
+	require.Equal(t, models.SessionStatusOffline, result.Session.Status)
+
+	// DB 中会话状态应被标记为离线
+	var storedSession models.Session
+	require.NoError(t, db.Where("session_id = ?", session.SessionID).First(&storedSession).Error)
+	require.Equal(t, models.SessionStatusOffline, storedSession.Status)
+}
+
+func TestSessionServiceBuildSessionAuthContextAllowsSessionWithinMaxLifetime(t *testing.T) {
+	db := setupSessionServiceTestDB(t)
+	// 寿命上限 1 小时，会话刚创建 -> 在寿命内，应正常通过
+	withSessionMaxLifetime(t, 3600)
+
+	service := NewSessionService(db)
+	app := models.App{AppID: "app-session-within", Name: "Session Within", HeartbeatInterval: 60}
+	user := models.LicenseUser{
+		UserID:   "user-session-within",
+		AppID:    app.AppID,
+		Username: "session_within",
+		Status:   models.UserStatusActive,
+	}
+	session := models.Session{
+		SessionID:       "session-within",
+		AppID:           app.AppID,
+		UserID:          user.UserID,
+		SessionToken:    "token-session-within",
+		Status:          models.SessionStatusOnline,
+		LastHeartbeatAt: time.Now(),
+	}
+	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&app).Error)
+	require.NoError(t, db.Create(&user).Error)
+	require.NoError(t, db.Create(&session).Error)
+
+	result, err := service.BuildSessionAuthContext(session.SessionToken)
+	require.NoError(t, err)
+	require.Empty(t, result.Failure, "寿命内的活跃会话不应被拒绝")
+	require.Equal(t, session.SessionID, result.Session.SessionID)
 }
