@@ -1,6 +1,7 @@
 package services
 
 import (
+	"sync"
 	"testing"
 	"time"
 
@@ -215,6 +216,72 @@ func TestPaymentCallbackServiceHandlePaymentSuccessAutoDeliver(t *testing.T) {
 
 	var auditCount int64
 	require.NoError(t, db.Model(&models.OrderAuditLog{}).Where("order_no = ?", "ORD-PAYMENT-DELIVER").Count(&auditCount).Error)
+	require.Equal(t, int64(2), auditCount)
+}
+
+func TestPaymentCallbackServiceConcurrentSuccessOnlyDeliversOnce(t *testing.T) {
+	db := setupPaymentCallbackServiceTestDB(t)
+	service := NewPaymentCallbackService(db)
+	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&models.App{
+		AppID:             "app-payment-concurrent",
+		UserID:            "owner-payment",
+		Name:              "Concurrent Deliver App",
+		MarketAutoDeliver: true,
+	}).Error)
+	require.NoError(t, db.Create(&models.LicenseUser{
+		UserID:        "user-payment-concurrent",
+		AppID:         "app-payment-concurrent",
+		Username:      "concurrent_user",
+		BalanceTime:   10,
+		BalancePoints: 20,
+	}).Error)
+	require.NoError(t, db.Create(&models.Order{
+		OrderID:     "order-payment-concurrent",
+		OrderNo:     "ORD-PAYMENT-CONCURRENT",
+		AppID:       "app-payment-concurrent",
+		UserID:      "user-payment-concurrent",
+		Username:    "concurrent_user",
+		Status:      models.OrderStatusPending,
+		TotalAmount: 100,
+		TimeValue:   30,
+		PointsValue: 40,
+	}).Error)
+
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	errs := make(chan error, 8)
+	for i := 0; i < 8; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			errs <- service.HandlePaymentSuccess(&payment.PaymentNotification{
+				OrderNo: "ORD-PAYMENT-CONCURRENT",
+				TradeNo: "TRADE-CONCURRENT",
+				Amount:  100,
+				Status:  payment.PaymentStatusPaid,
+			})
+		}()
+	}
+	close(start)
+	wg.Wait()
+	close(errs)
+
+	for err := range errs {
+		require.NoError(t, err)
+	}
+
+	var user models.LicenseUser
+	require.NoError(t, db.Where("user_id = ?", "user-payment-concurrent").First(&user).Error)
+	require.Equal(t, 40, user.BalanceTime)
+	require.Equal(t, 60, user.BalancePoints)
+
+	var balanceLogCount int64
+	require.NoError(t, db.Model(&models.BalanceLog{}).Where("related_id = ?", "order-payment-concurrent").Count(&balanceLogCount).Error)
+	require.Equal(t, int64(1), balanceLogCount)
+
+	var auditCount int64
+	require.NoError(t, db.Model(&models.OrderAuditLog{}).Where("order_no = ?", "ORD-PAYMENT-CONCURRENT").Count(&auditCount).Error)
 	require.Equal(t, int64(2), auditCount)
 }
 

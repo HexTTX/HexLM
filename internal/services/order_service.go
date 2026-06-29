@@ -377,7 +377,7 @@ func (s *OrderService) FindLicenseUser(userID string) (*models.LicenseUser, erro
 
 // CreateOrder 创建订单。
 func (s *OrderService) CreateOrder(order *models.Order) error {
-	return s.db.Create(order).Error
+	return createOrderWithRetry(s.db, order)
 }
 
 // FindApp 按应用 ID 查询应用。

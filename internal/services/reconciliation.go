@@ -322,12 +322,6 @@ func (s *ReconciliationService) getProvider(channel *models.PaymentChannel) (pay
 // markOrderPaid 标记订单已支付
 func (s *ReconciliationService) markOrderPaid(order *models.Order, queryResp *payment.QueryOrderResponse) error {
 	return s.db.Transaction(func(tx *gorm.DB) error {
-		// 再次检查状态，避免重复处理
-		if err := tx.Where("order_no = ? AND status = ?", order.OrderNo, models.OrderStatusPending).
-			First(&models.Order{}).Error; err != nil {
-			return nil // 已被其他进程处理
-		}
-
 		var paidAt time.Time
 		if queryResp.PaidAt != nil {
 			paidAt = *queryResp.PaidAt
@@ -341,8 +335,14 @@ func (s *ReconciliationService) markOrderPaid(order *models.Order, queryResp *pa
 			"paid_at":    paidAt,
 		}
 
-		if err := tx.Model(order).Updates(updates).Error; err != nil {
-			return err
+		result := tx.Model(&models.Order{}).
+			Where("order_no = ? AND status = ?", order.OrderNo, models.OrderStatusPending).
+			Updates(updates)
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected == 0 {
+			return nil
 		}
 
 		// 记录审计日志
@@ -354,18 +354,18 @@ func (s *ReconciliationService) markOrderPaid(order *models.Order, queryResp *pa
 // markOrderClosed 标记订单已关闭
 func (s *ReconciliationService) markOrderClosed(order *models.Order, reason string) error {
 	return s.db.Transaction(func(tx *gorm.DB) error {
-		// 再次检查状态，避免重复处理
-		if err := tx.Where("order_no = ? AND status = ?", order.OrderNo, models.OrderStatusPending).
-			First(&models.Order{}).Error; err != nil {
-			return nil // 已被其他进程处理
-		}
-
 		updates := map[string]interface{}{
 			"status": models.OrderStatusCancelled,
 		}
 
-		if err := tx.Model(order).Updates(updates).Error; err != nil {
-			return err
+		result := tx.Model(&models.Order{}).
+			Where("order_no = ? AND status = ?", order.OrderNo, models.OrderStatusPending).
+			Updates(updates)
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected == 0 {
+			return nil
 		}
 
 		// 记录审计日志

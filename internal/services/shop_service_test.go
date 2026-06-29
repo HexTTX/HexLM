@@ -161,6 +161,40 @@ func TestShopServiceCreateOrderAndIncrementSold(t *testing.T) {
 	require.Equal(t, 4, updatedProduct.Sold)
 }
 
+func TestShopServiceCreateOrderRetriesDuplicateOrderNo(t *testing.T) {
+	db := setupShopServiceTestDB(t)
+	service := NewShopService(db)
+	require.NoError(t, db.Create(&models.Order{
+		OrderID: "existing-order",
+		OrderNo: "ORD-DUPLICATE",
+		AppID:   "shop-app",
+		Status:  models.OrderStatusPending,
+	}).Error)
+
+	previous := generateOrderNo
+	attempt := 0
+	generateOrderNo = func() string {
+		attempt++
+		if attempt == 1 {
+			return "ORD-DUPLICATE"
+		}
+		return "ORD-UNIQUE"
+	}
+	t.Cleanup(func() {
+		generateOrderNo = previous
+	})
+
+	order := &models.Order{
+		AppID:       "shop-app",
+		ProductID:   "product-retry",
+		ProductName: "Retry Product",
+		Status:      models.OrderStatusPending,
+	}
+	require.NoError(t, service.CreateOrder(order))
+	require.Equal(t, "ORD-UNIQUE", order.OrderNo)
+	require.Equal(t, 2, attempt)
+}
+
 func TestShopServiceGetOrderByNo(t *testing.T) {
 	db := setupShopServiceTestDB(t)
 	service := NewShopService(db)

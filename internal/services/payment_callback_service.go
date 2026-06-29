@@ -114,9 +114,16 @@ func (s *PaymentCallbackService) HandlePaymentSuccess(notification *payment.Paym
 		updates["delivered_at"] = now
 	}
 
-	if err := tx.Model(&order).Updates(updates).Error; err != nil {
+	result := tx.Model(&models.Order{}).
+		Where("order_no = ? AND status = ?", order.OrderNo, models.OrderStatusPending).
+		Updates(updates)
+	if result.Error != nil {
 		tx.Rollback()
-		return err
+		return result.Error
+	}
+	if result.RowsAffected == 0 {
+		tx.Rollback()
+		return nil
 	}
 
 	beforeStatus := order.Status
@@ -190,11 +197,10 @@ func (s *PaymentCallbackService) rechargeUserFromOrder(tx *gorm.DB, order *model
 	afterTime := beforeTime + order.TimeValue
 	afterPoints := beforePoints + order.PointsValue
 
-	updates := map[string]interface{}{
-		"balance_time":   afterTime,
-		"balance_points": afterPoints,
-	}
-	if err := tx.Model(&user).Updates(updates).Error; err != nil {
+	if err := tx.Model(&user).Updates(map[string]interface{}{
+		"balance_time":   gorm.Expr("balance_time + ?", order.TimeValue),
+		"balance_points": gorm.Expr("balance_points + ?", order.PointsValue),
+	}).Error; err != nil {
 		return err
 	}
 

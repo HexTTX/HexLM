@@ -1,12 +1,18 @@
 package services
 
 import (
+	"errors"
+	"strings"
 	"time"
 
 	"hexlm/database/models"
 
 	"gorm.io/gorm"
 )
+
+const createOrderMaxAttempts = 5
+
+var generateOrderNo = models.GenerateOrderNo
 
 // ShopService 管理公开商城 DB 访问。
 type ShopService struct {
@@ -114,7 +120,7 @@ func (s *ShopService) GetActivePaymentChannel(channelID, userID string) (*models
 
 // CreateOrder 创建商城订单。
 func (s *ShopService) CreateOrder(order *models.Order) error {
-	return s.db.Create(order).Error
+	return createOrderWithRetry(s.db, order)
 }
 
 // IncrementProductSold 递增商品销量。
@@ -129,4 +135,37 @@ func (s *ShopService) GetOrderByNo(orderNo string) (*models.Order, error) {
 		return nil, err
 	}
 	return &order, nil
+}
+
+func createOrderWithRetry(db *gorm.DB, order *models.Order) error {
+	for attempt := 0; attempt < createOrderMaxAttempts; attempt++ {
+		if order.OrderNo == "" {
+			order.OrderNo = generateOrderNo()
+		}
+		err := db.Create(order).Error
+		if err == nil {
+			return nil
+		}
+		if !isDuplicateOrderNoError(err) {
+			return err
+		}
+		order.OrderID = ""
+		order.OrderNo = ""
+	}
+	return gorm.ErrDuplicatedKey
+}
+
+func isDuplicateOrderNoError(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, gorm.ErrDuplicatedKey) {
+		return true
+	}
+	errText := strings.ToLower(err.Error())
+	return strings.Contains(errText, "orders.order_no") ||
+		strings.Contains(errText, "idx_orders_order_no") ||
+		strings.Contains(errText, "unique constraint failed") ||
+		strings.Contains(errText, "duplicate") ||
+		strings.Contains(errText, "duplicated")
 }

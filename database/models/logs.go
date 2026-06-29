@@ -2,6 +2,9 @@ package models
 
 import (
 	"time"
+
+	"github.com/google/uuid"
+	"gorm.io/gorm"
 )
 
 // OperationLog 操作日志
@@ -115,6 +118,13 @@ type BalanceLog struct {
 // TableName 指定表名
 func (BalanceLog) TableName() string {
 	return "balance_logs"
+}
+
+func (l *BalanceLog) BeforeCreate(tx *gorm.DB) error {
+	if l.LogID == "" {
+		l.LogID = uuid.New().String()
+	}
+	return nil
 }
 
 // BalanceLogType 余额变动类型枚举
