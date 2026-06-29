@@ -29,6 +29,18 @@
     --chart-3: 197 37% 24%;
     --chart-4: 43 74% 66%;
     --chart-5: 27 87% 67%;
+    --shell-bg-start: var(--background);
+    --shell-bg-mid: var(--background);
+    --shell-bg-end: var(--background);
+    --shell-surface: var(--card);
+    --shell-border: var(--border);
+    --shell-accent: var(--primary);
+    --shell-bg-start-color: hsl(var(--shell-bg-start));
+    --shell-bg-mid-color: hsl(var(--shell-bg-mid));
+    --shell-bg-end-color: hsl(var(--shell-bg-end));
+    --shell-surface-color: hsl(var(--shell-surface));
+    --shell-border-color: hsl(var(--shell-border));
+    --shell-accent-color: hsl(var(--shell-accent));
   }
 
   .dark {
@@ -56,6 +68,18 @@
     --chart-3: 30 80% 55%;
     --chart-4: 280 65% 60%;
     --chart-5: 340 75% 55%;
+    --shell-bg-start: 222 47% 6%;
+    --shell-bg-mid: 222 36% 10%;
+    --shell-bg-end: 222 42% 6%;
+    --shell-surface: 222 28% 13%;
+    --shell-border: 222 18% 24%;
+    --shell-accent: 160 84% 39%;
+    --shell-bg-start-color: hsl(var(--shell-bg-start));
+    --shell-bg-mid-color: hsl(var(--shell-bg-mid));
+    --shell-bg-end-color: hsl(var(--shell-bg-end));
+    --shell-surface-color: hsl(var(--shell-surface));
+    --shell-border-color: hsl(var(--shell-border));
+    --shell-accent-color: hsl(var(--shell-accent));
   }
 }
 
@@ -125,6 +149,36 @@
 
   .dark [class*="shadow-"] {
     --tw-shadow-color: hsl(0 0% 0% / 0.22) !important;
+  }
+}
+
+@layer components {
+  .app-shell {
+    background: hsl(var(--background));
+  }
+
+  .dark .app-shell {
+    background:
+      radial-gradient(circle at 88% 4%, color-mix(in oklab, var(--shell-accent-color) 14%, transparent), transparent 24rem),
+      radial-gradient(circle at 18% 92%, color-mix(in oklab, var(--shell-accent-color) 8%, transparent), transparent 22rem),
+      linear-gradient(135deg, var(--shell-bg-start-color), var(--shell-bg-mid-color) 48%, var(--shell-bg-end-color));
+  }
+
+  .dark .app-shell-panel {
+    background-color: color-mix(in oklab, var(--shell-surface-color) 72%, transparent);
+    border-color: color-mix(in oklab, var(--shell-border-color) 58%, transparent);
+  }
+
+  .app-shell-glow {
+    background-color: color-mix(in oklab, var(--shell-accent-color) 12%, transparent);
+  }
+
+  .app-shell-glow-secondary {
+    background-color: color-mix(in oklab, var(--shell-accent-color) 7%, transparent);
+  }
+
+  .app-shell-mark {
+    color: var(--shell-accent-color);
   }
 }
 

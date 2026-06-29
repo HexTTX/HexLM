@@ -30,12 +30,14 @@ describe('useThemePalette', () => {
     const adminShop = useThemePalette('admin-shop')
     expect(adminShop.activePalette.value.id).toBe('ember')
     expect(document.documentElement.classList.contains('theme-ember')).toBe(true)
+    expect(document.documentElement.dataset.theme).toBe('ember')
   })
 
   it('applies default theme without adding a class', () => {
     const admin = useThemePalette('admin')
     expect(admin.activePalette.value.id).toBe('default')
     expect(document.documentElement.classList.contains('theme-default')).toBe(false)
+    expect(document.documentElement.dataset.theme).toBe('default')
   })
 
   it('exposes HexLM as the first palette', () => {

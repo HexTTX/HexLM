@@ -18,7 +18,7 @@ const emit = defineEmits<Emits>();
 </script>
 
 <template>
-    <div class="h-14 border-t border-border dark:border-white/10 bg-card dark:bg-slate-900/30 backdrop-blur flex items-center justify-between px-6 shadow-[0_-4px_12px_rgba(0,0,0,0.03)] flex-shrink-0 relative">
+    <div class="app-shell-panel h-14 border-t border-border bg-card backdrop-blur flex items-center justify-between px-6 shadow-[0_-4px_12px_rgba(0,0,0,0.03)] flex-shrink-0 relative">
         <Button variant="ghost" size="sm" @click="emit('back')" class="h-9 text-xs font-bold text-muted-foreground hover:text-primary hover:bg-primary/5 px-3 transition-colors">
             <ArrowLeft class="w-3.5 h-3.5 mr-1.5" />返回概况
         </Button>

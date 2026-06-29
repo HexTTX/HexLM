@@ -1,5 +1,14 @@
 /* Theme palette overrides — intentionally NOT inside @layer so Tailwind cannot purge them */
 
+html.dark[data-theme]:not([data-theme="default"]) {
+  --shell-bg-start-color: color-mix(in oklab, hsl(var(--background)) 82%, black 18%);
+  --shell-bg-mid-color: color-mix(in oklab, hsl(var(--background)) 72%, hsl(var(--primary)) 28%);
+  --shell-bg-end-color: color-mix(in oklab, hsl(var(--background)) 88%, black 12%);
+  --shell-surface-color: color-mix(in oklab, hsl(var(--card)) 88%, hsl(var(--primary)) 12%);
+  --shell-border-color: color-mix(in oklab, hsl(var(--border)) 72%, hsl(var(--primary)) 28%);
+  --shell-accent-color: hsl(var(--primary));
+}
+
 html.theme-ember {
   --background: 30 20% 97%;
   --card: 30 17% 95%;

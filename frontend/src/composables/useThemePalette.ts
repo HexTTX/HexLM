@@ -77,6 +77,7 @@ function applyThemeClass(id: ThemePaletteId) {
   THEME_PALETTES.forEach(p => {
     if (p.id !== 'default') el.classList.remove(`theme-${p.id}`)
   })
+  el.dataset.theme = id
   if (id !== 'default') {
     el.classList.add(`theme-${id}`)
   }

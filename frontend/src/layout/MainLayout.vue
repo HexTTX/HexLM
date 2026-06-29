@@ -160,11 +160,11 @@ const breadcrumbChain = computed(() => {
 
 <template>
   <TooltipProvider>
-    <div class="flex h-screen bg-background dark:bg-gradient-to-br dark:from-slate-950 dark:via-slate-900 dark:to-slate-950 text-foreground font-sans overflow-hidden relative isolate" @error="(e) => console.error('Layout error:', e)">
+    <div class="app-shell flex h-screen bg-background text-foreground font-sans overflow-hidden relative isolate" @error="(e) => console.error('Layout error:', e)">
       <!-- 背景装饰 (仅深色模式) -->
       <div aria-hidden="true" class="layout-background fixed inset-0 overflow-hidden pointer-events-none hidden dark:block">
-        <div class="layout-glow absolute top-0 right-0 w-96 h-96 bg-emerald-500/10 rounded-full blur-3xl"></div>
-        <div class="layout-glow absolute bottom-0 left-1/4 w-80 h-80 bg-emerald-500/5 rounded-full blur-3xl"></div>
+        <div class="layout-glow app-shell-glow absolute top-0 right-0 w-96 h-96 rounded-full blur-3xl"></div>
+        <div class="layout-glow app-shell-glow-secondary absolute bottom-0 left-1/4 w-80 h-80 rounded-full blur-3xl"></div>
       </div>
       
       <!-- 浮动六边形 -->
@@ -172,7 +172,7 @@ const breadcrumbChain = computed(() => {
         <div
           v-for="i in 6"
           :key="i"
-          class="floating-hexagon absolute opacity-[0.04] dark:opacity-[0.03]"
+          class="floating-hexagon app-shell-mark absolute opacity-[0.04] dark:opacity-[0.08]"
           :style="{
             left: (i * 15) % 100 + '%',
             top: (i * 18) % 100 + '%',
@@ -182,12 +182,12 @@ const breadcrumbChain = computed(() => {
             animationDelay: i * 0.8 + 's',
           }"
         >
-          <Hexagon class="w-full h-full text-slate-500 dark:text-white" />
+          <Hexagon class="w-full h-full" />
         </div>
       </div>
       
       <!-- Desktop Sidebar -->
-      <aside :class="cn('hidden md:flex border-r border-border dark:border-white/10 bg-card dark:bg-slate-900/50 backdrop-blur-sm flex-col transition-all duration-300 ease-in-out z-20', isCollapsed ? 'w-12' : 'w-48')">
+      <aside :class="cn('app-shell-panel hidden md:flex border-r border-border bg-card backdrop-blur-sm flex-col transition-all duration-300 ease-in-out z-20', isCollapsed ? 'w-12' : 'w-48')">
         <div class="h-12 flex items-center justify-center border-b overflow-hidden relative flex-shrink-0">
           <!-- 展开状态：Logo + 文字 居中 + 折叠按钮 -->
           <div v-if="!isCollapsed" class="flex items-center justify-center w-full relative">
@@ -252,7 +252,7 @@ const breadcrumbChain = computed(() => {
 
       <!-- Main Content Container -->
       <main class="flex-1 flex flex-col h-screen overflow-hidden bg-transparent">
-        <header class="h-12 bg-card dark:bg-slate-900/30 backdrop-blur border-b border-border dark:border-white/10 z-10 flex-shrink-0">
+        <header class="app-shell-panel h-12 bg-card backdrop-blur border-b border-border z-10 flex-shrink-0">
           <div class="h-full flex items-center justify-between px-6">
             <div class="flex items-center space-x-2">
                 <DropdownMenu>
@@ -341,7 +341,7 @@ const breadcrumbChain = computed(() => {
         </div>
 
         <!-- 全局底栏 -->
-        <div v-if="!isAppDetailMode" class="h-14 border-t border-border dark:border-white/10 bg-card dark:bg-slate-900/30 backdrop-blur flex items-center flex-shrink-0 relative px-6">
+        <div v-if="!isAppDetailMode" class="app-shell-panel h-14 border-t border-border bg-card backdrop-blur flex items-center flex-shrink-0 relative px-6">
           <!-- 中间标识（绝对定位居中） -->
           <div class="absolute left-1/2 -translate-x-1/2 flex items-center text-[10px] text-muted-foreground uppercase tracking-widest font-black pointer-events-none">
             <ShieldCheck class="w-4 h-4 mr-2 text-green-600 animate-pulse" /> Security Sync Active
