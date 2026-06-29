@@ -32,6 +32,8 @@ func writeTransferError(c *gin.Context, err error) {
 		kit.InsufficientBalance(c)
 	case errors.Is(err, services.ErrTransferCardNotExist):
 		kit.CardNotExist(c)
+	case errors.Is(err, services.ErrTransferCardForbidden):
+		kit.BusinessError(c, kit.CodeForbidden, "无权操作此卡密")
 	case errors.Is(err, services.ErrTransferCardAlreadyUsed):
 		kit.CardAlreadyUsed(c)
 	case errors.Is(err, services.ErrTransferCardExpired):
@@ -193,7 +195,7 @@ func ClientTransferCard(c *gin.Context) {
 		return
 	}
 
-	result, err := transferService.TransferCard(app, req.CardCode, req.ToCardCode, transferContext(c, req.DeviceID, req.DeviceInfo, req.ClientVersion), time.Now())
+	result, err := transferService.TransferCard(app, user, req.CardCode, req.ToCardCode, transferContext(c, req.DeviceID, req.DeviceInfo, req.ClientVersion), time.Now())
 	if err != nil {
 		writeTransferError(c, err)
 		return

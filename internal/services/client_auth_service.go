@@ -1161,10 +1161,28 @@ func (s *ClientAuthService) RegisterLicenseUser(input RegisterLicenseUserInput) 
 	}
 
 	if err := s.db.Create(&user).Error; err != nil {
+		if isRegisterDuplicateError(err) {
+			return nil, ErrRegisterUsernameExists
+		}
 		return nil, err
 	}
 
 	return &RegisterLicenseUserResult{User: &user}, nil
+}
+
+func isRegisterDuplicateError(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, gorm.ErrDuplicatedKey) {
+		return true
+	}
+	errText := strings.ToLower(err.Error())
+	return strings.Contains(errText, "idx_license_user_app_username_unique") ||
+		strings.Contains(errText, "license_users.app_id, license_users.username") ||
+		strings.Contains(errText, "unique constraint failed") ||
+		strings.Contains(errText, "duplicate") ||
+		strings.Contains(errText, "duplicated")
 }
 
 // CheckRegisterIdentityAvailable 检查客户端注册身份字段是否可用。

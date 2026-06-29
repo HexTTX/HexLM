@@ -14,6 +14,7 @@ var (
 	ErrTransferTargetBanned    = errors.New("transfer target banned")
 	ErrTransferInsufficient    = errors.New("transfer insufficient balance")
 	ErrTransferCardNotExist    = errors.New("transfer card not exist")
+	ErrTransferCardForbidden   = errors.New("transfer card forbidden")
 	ErrTransferCardAlreadyUsed = errors.New("transfer card already used")
 	ErrTransferCardExpired     = errors.New("transfer card expired")
 )
@@ -177,9 +178,12 @@ func (s *TransferService) TransferAccount(app *models.App, user *models.LicenseU
 }
 
 // TransferCard 执行卡密余额转赠。
-func (s *TransferService) TransferCard(app *models.App, fromCode, toCode string, ctx TransferRequestContext, now time.Time) (*CardTransferResult, error) {
+func (s *TransferService) TransferCard(app *models.App, user *models.LicenseUser, fromCode, toCode string, ctx TransferRequestContext, now time.Time) (*CardTransferResult, error) {
 	if now.IsZero() {
 		now = time.Now()
+	}
+	if user == nil {
+		return nil, ErrTransferCardForbidden
 	}
 
 	tx := s.db.Begin()
@@ -203,6 +207,11 @@ func (s *TransferService) TransferCard(app *models.App, fromCode, toCode string,
 		tx.Rollback()
 		s.CreateTransferLog(app.AppID, "card", fromCode, toCode, fromCode, ctx, "failed", "源卡密已使用或已过期", "", "", "", "", 0, 0, 0, 0, 0, 0, 0, 0)
 		return nil, ErrTransferCardAlreadyUsed
+	}
+	if fromCard.UsedBy == nil || *fromCard.UsedBy != user.UserID {
+		tx.Rollback()
+		s.CreateTransferLog(app.AppID, "card", fromCode, toCode, fromCode, ctx, "failed", "无权操作源卡密", user.UserID, user.Username, "", "", 0, 0, 0, 0, 0, 0, 0, 0)
+		return nil, ErrTransferCardForbidden
 	}
 	if fromCard.ExpiresAt != nil && fromCard.ExpiresAt.Before(now) {
 		tx.Model(&fromCard).Update("status", models.CardStatusExpired)
@@ -235,7 +244,7 @@ func (s *TransferService) TransferCard(app *models.App, fromCode, toCode string,
 	toAfterPoints := toCard.PointsValue + fromCard.PointsValue
 
 	fromResult := tx.Model(&models.Card{}).
-		Where("card_id = ? AND status = ?", fromCard.CardID, models.CardStatusUnused).
+		Where("card_id = ? AND status = ? AND used_by = ?", fromCard.CardID, models.CardStatusUnused, user.UserID).
 		Updates(map[string]interface{}{
 			"time_value":   0,
 			"points_value": 0,

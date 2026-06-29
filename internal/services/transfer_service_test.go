@@ -89,12 +89,15 @@ func TestTransferServiceTransferCardSuccess(t *testing.T) {
 	db := setupTransferServiceTestDB(t)
 	service := NewTransferService(db)
 	app := &models.App{AppID: "app-transfer-card"}
-	fromCard := &models.Card{AppID: app.AppID, Code: "FROM-CARD", Type: "month", UsageType: models.CardUsageRecharge, Status: models.CardStatusUnused, TimeValue: 10, PointsValue: 5}
+	ownerID := "user-transfer-card-owner"
+	owner := &models.LicenseUser{UserID: ownerID, AppID: app.AppID, Username: "card_owner", Status: models.UserStatusActive}
+	fromCard := &models.Card{AppID: app.AppID, Code: "FROM-CARD", Type: "month", UsageType: models.CardUsageRecharge, Status: models.CardStatusUnused, UsedBy: &ownerID, TimeValue: 10, PointsValue: 5}
 	toCard := &models.Card{AppID: app.AppID, Code: "TO-CARD", Type: "month", UsageType: models.CardUsageRecharge, Status: models.CardStatusUnused, TimeValue: 20, PointsValue: 7}
+	require.NoError(t, db.Create(owner).Error)
 	require.NoError(t, db.Create(fromCard).Error)
 	require.NoError(t, db.Create(toCard).Error)
 
-	result, err := service.TransferCard(app, fromCard.Code, toCard.Code, TransferRequestContext{DeviceID: "device-card"}, time.Now())
+	result, err := service.TransferCard(app, owner, fromCard.Code, toCard.Code, TransferRequestContext{DeviceID: "device-card"}, time.Now())
 	require.NoError(t, err)
 	require.Equal(t, "FROM-CARD", result.FromCardCode)
 	require.Equal(t, "TO-CARD", result.ToCardCode)
@@ -121,21 +124,24 @@ func TestTransferServiceTransferCardErrors(t *testing.T) {
 	service := NewTransferService(db)
 	now := time.Date(2026, 5, 6, 10, 0, 0, 0, time.UTC)
 	app := &models.App{AppID: "app-transfer-card-errors"}
+	ownerID := "user-transfer-card-errors"
+	owner := &models.LicenseUser{UserID: ownerID, AppID: app.AppID, Username: "card_error_owner"}
 	usedCard := &models.Card{AppID: app.AppID, Code: "USED-CARD", Type: "month", UsageType: models.CardUsageRecharge, Status: models.CardStatusRecharged}
 	expiredAt := now.Add(-time.Hour)
-	expiredCard := &models.Card{AppID: app.AppID, Code: "EXPIRED-CARD", Type: "month", UsageType: models.CardUsageRecharge, Status: models.CardStatusUnused, ExpiresAt: &expiredAt}
+	expiredCard := &models.Card{AppID: app.AppID, Code: "EXPIRED-CARD", Type: "month", UsageType: models.CardUsageRecharge, Status: models.CardStatusUnused, UsedBy: &ownerID, ExpiresAt: &expiredAt}
 	targetCard := &models.Card{AppID: app.AppID, Code: "TARGET-CARD", Type: "month", UsageType: models.CardUsageRecharge, Status: models.CardStatusUnused}
+	require.NoError(t, db.Create(owner).Error)
 	require.NoError(t, db.Create(usedCard).Error)
 	require.NoError(t, db.Create(expiredCard).Error)
 	require.NoError(t, db.Create(targetCard).Error)
 
-	_, err := service.TransferCard(app, "MISSING-CARD", targetCard.Code, TransferRequestContext{}, now)
+	_, err := service.TransferCard(app, owner, "MISSING-CARD", targetCard.Code, TransferRequestContext{}, now)
 	require.ErrorIs(t, err, ErrTransferCardNotExist)
 
-	_, err = service.TransferCard(app, usedCard.Code, targetCard.Code, TransferRequestContext{}, now)
+	_, err = service.TransferCard(app, owner, usedCard.Code, targetCard.Code, TransferRequestContext{}, now)
 	require.ErrorIs(t, err, ErrTransferCardAlreadyUsed)
 
-	_, err = service.TransferCard(app, expiredCard.Code, targetCard.Code, TransferRequestContext{}, now)
+	_, err = service.TransferCard(app, owner, expiredCard.Code, targetCard.Code, TransferRequestContext{}, now)
 	require.ErrorIs(t, err, ErrTransferCardExpired)
 
 	var logs []models.TransferLog
@@ -144,4 +150,19 @@ func TestTransferServiceTransferCardErrors(t *testing.T) {
 	require.Equal(t, "源卡密不存在", logs[0].ErrorMsg)
 	require.Equal(t, "源卡密已使用或已过期", logs[1].ErrorMsg)
 	require.Equal(t, "源卡密已过期", logs[2].ErrorMsg)
+}
+
+func TestTransferServiceTransferCardRejectsUnownedSourceCard(t *testing.T) {
+	db := setupTransferServiceTestDB(t)
+	service := NewTransferService(db)
+	app := &models.App{AppID: "app-transfer-card-owner"}
+	ownerID := "owner-user"
+	otherID := "other-user"
+	fromCard := &models.Card{AppID: app.AppID, Code: "OWNER-FROM-CARD", Type: "month", UsageType: models.CardUsageRecharge, Status: models.CardStatusUnused, UsedBy: &otherID, TimeValue: 10}
+	toCard := &models.Card{AppID: app.AppID, Code: "OWNER-TO-CARD", Type: "month", UsageType: models.CardUsageRecharge, Status: models.CardStatusUnused, UsedBy: &ownerID}
+	require.NoError(t, db.Create(fromCard).Error)
+	require.NoError(t, db.Create(toCard).Error)
+
+	_, err := service.TransferCard(app, &models.LicenseUser{UserID: ownerID}, fromCard.Code, toCard.Code, TransferRequestContext{}, time.Now())
+	require.ErrorIs(t, err, ErrTransferCardForbidden)
 }

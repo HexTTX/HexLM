@@ -205,7 +205,8 @@ func TestClientTransferAccountUsesTransferServiceAndKeepsResponseShape(t *testin
 
 func TestClientTransferCardUsesTransferServiceAndKeepsResponseShape(t *testing.T) {
 	db, app, user, _ := setupClientRechargeTestEnv(t)
-	fromCard := models.Card{AppID: app.AppID, Code: "FROM-CARD", Type: "month", UsageType: models.CardUsageRecharge, Status: models.CardStatusUnused, TimeValue: 10, PointsValue: 5}
+	userID := user.UserID
+	fromCard := models.Card{AppID: app.AppID, Code: "FROM-CARD", Type: "month", UsageType: models.CardUsageRecharge, Status: models.CardStatusUnused, UsedBy: &userID, TimeValue: 10, PointsValue: 5}
 	toCard := models.Card{AppID: app.AppID, Code: "TO-CARD", Type: "month", UsageType: models.CardUsageRecharge, Status: models.CardStatusUnused, TimeValue: 20, PointsValue: 7}
 	require.NoError(t, db.Create(&fromCard).Error)
 	require.NoError(t, db.Create(&toCard).Error)

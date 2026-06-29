@@ -88,6 +88,38 @@ func TestClientAuthServiceRegisterLicenseUserRejectsDuplicateUsername(t *testing
 	require.True(t, errors.Is(err, ErrRegisterUsernameExists))
 }
 
+func TestClientAuthServiceRegisterLicenseUserMapsCreateDuplicateUsername(t *testing.T) {
+	db := setupClientAuthServiceTestDB(t)
+	service := NewClientAuthService(db)
+	app := &models.App{AppID: "app-register-create-duplicate"}
+
+	callbackName := "test:insert_duplicate_license_user"
+	insertedDuplicate := false
+	require.NoError(t, db.Callback().Create().Before("gorm:create").Register(callbackName, func(tx *gorm.DB) {
+		user, ok := tx.Statement.Dest.(*models.LicenseUser)
+		if insertedDuplicate || !ok || user.AppID != app.AppID || user.Username != "race_user" {
+			return
+		}
+		insertedDuplicate = true
+		require.NoError(t, tx.Session(&gorm.Session{SkipHooks: true}).Create(&models.LicenseUser{
+			AppID:        app.AppID,
+			Username:     "race_user",
+			PasswordHash: "other-hash",
+			Status:       models.UserStatusActive,
+		}).Error)
+	}))
+	t.Cleanup(func() {
+		require.NoError(t, db.Callback().Create().Remove(callbackName))
+	})
+
+	_, err := service.RegisterLicenseUser(RegisterLicenseUserInput{
+		App:      app,
+		Username: "race_user",
+		Password: "Secret123",
+	})
+	require.ErrorIs(t, err, ErrRegisterUsernameExists)
+}
+
 func TestClientAuthServiceRegisterLicenseUserRejectsDuplicateEmail(t *testing.T) {
 	db := setupClientAuthServiceTestDB(t)
 	service := NewClientAuthService(db)
