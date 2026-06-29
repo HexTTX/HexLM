@@ -10,6 +10,7 @@ import AppInfoFooterBar from './components/AppInfoFooterBar.vue';
 import AppExtensionFeaturesCard from './components/AppExtensionFeaturesCard.vue';
 import AppInfoHelpDialog from './components/AppInfoHelpDialog.vue';
 import AppSecuritySettingsCard from './components/AppSecuritySettingsCard.vue';
+import AppShopLinkDialog from './components/AppShopLinkDialog.vue';
 import AppTrialConfigCard from './components/AppTrialConfigCard.vue';
 import AppVersionManagementPanel from './components/AppVersionManagementPanel.vue';
 import AppVersionKeyDialog from './components/AppVersionKeyDialog.vue';
@@ -108,7 +109,9 @@ const showSecret = ref(false); // 默认隐藏，加载完成后再显示
 const stoneTextEncrypted = ref(true); // 石器模式文字初始加密状态
 const shopLinkEncrypted = ref(false);
 const shopAliasDraft = ref('');
+const shopAliasDialogDraft = ref('');
 const shopAliasSaving = ref(false);
+const shopAliasDialogOpen = ref(false);
 let secretAutoHideTimer: ReturnType<typeof setTimeout> | null = null;
 let shopLinkAnimationTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -964,6 +967,10 @@ const handleUpdate = async () => {
     saving.value = true;
     try {
         await api.put(`/apps/${app.value.app_id}`, form);
+        if (shopAliasDraft.value.trim() && shopAliasDraft.value.trim() !== (app.value.shop_key || '')) {
+            const res = await api.put(`/apps/${app.value.app_id}/shop-alias`, { alias: shopAliasDraft.value.trim() });
+            applyShopAliasUpdate(res.data.app);
+        }
         toast.success('配置已成功保存');
     } catch (error: unknown) {
         const errorMsg = getErrorMessage(error, '保存失败');
@@ -1000,6 +1007,10 @@ const hasChanges = () => {
         if (appValue !== formValue) {
             return true;
         }
+    }
+
+    if (shopAliasDraft.value.trim() !== (app.value.shop_key || '')) {
+        return true;
     }
 
     return false;
@@ -1137,9 +1148,12 @@ const toggleMarket = (v: boolean) => {
 
 // 销售链接
 const shopUrl = computed(() => {
-    if (!app.value?.shop_key) return '';
-    return `${window.location.origin}/shop/${app.value.shop_key}`;
+    const publicCode = shopAliasDraft.value || app.value?.shop_key || '';
+    if (!publicCode) return '';
+    return `${window.location.origin}/shop/${publicCode}`;
 });
+
+const shopUrlPrefix = computed(() => `${window.location.origin}/shop/`);
 
 const shopLinkText = computed(() => {
     if (!marketEnabledChecked.value) {
@@ -1174,11 +1188,38 @@ const openShop = () => {
 const applyShopAliasUpdate = (nextApp: AppConfig) => {
     app.value = { ...(app.value || nextApp), ...nextApp };
     shopAliasDraft.value = nextApp.shop_key || '';
+    shopAliasDialogDraft.value = nextApp.shop_key || '';
     shopLinkEncrypted.value = true;
     if (shopLinkAnimationTimer) clearTimeout(shopLinkAnimationTimer);
     shopLinkAnimationTimer = setTimeout(() => {
         shopLinkEncrypted.value = false;
     }, 120);
+};
+
+const editShopUrl = () => {
+    if (!app.value || shopAliasSaving.value) return;
+    shopAliasDialogDraft.value = shopAliasDraft.value || app.value.shop_key || '';
+    shopAliasDialogOpen.value = true;
+};
+
+const confirmShopUrl = () => {
+    const nextCode = shopAliasDialogDraft.value.trim();
+    if (!nextCode) return;
+    shopAliasDraft.value = nextCode;
+    shopAliasDialogOpen.value = false;
+    shopLinkEncrypted.value = true;
+    if (shopLinkAnimationTimer) clearTimeout(shopLinkAnimationTimer);
+    shopLinkAnimationTimer = setTimeout(() => {
+        shopLinkEncrypted.value = false;
+    }, 120);
+};
+
+const randomizeShopAliasDraft = () => {
+    const consonants = 'bcdfghjkmnpqrstvwxyz';
+    const vowels = 'aeiou';
+    const pick = (source: string) => source[Math.floor(Math.random() * source.length)] || source[0];
+    const digits = Array.from({ length: 4 }, () => Math.floor(Math.random() * 10).toString()).join('');
+    shopAliasDialogDraft.value = `${pick(consonants)}${pick(vowels)}${pick(consonants)}${pick(vowels)}-${digits}`;
 };
 
 const regenerateShopKey = async () => {
@@ -1502,6 +1543,7 @@ onUnmounted(() => {
                         :agent-animation="agentAnimation"
                         @show-help="showHelp('market')"
                         @toggle-market="toggleMarket"
+                        @edit-shop-url="editShopUrl"
                         @copy-shop-url="copyShopUrl"
                         @open-shop="openShop"
                         @regenerate-shop-key="regenerateShopKey"
@@ -1584,8 +1626,21 @@ onUnmounted(() => {
         :input-class="dialogInputClass"
         @update:open="v => !v && (editingVersionKey = null)"
         @update:model-value="versionKeyInput = $event"
+        @randomize="versionKeyInput = generateVersionKey()"
         @copy="copyToClipboard($event, '版本密钥')"
         @save="saveVersionKey"
+    />
+
+    <AppShopLinkDialog
+        :open="shopAliasDialogOpen"
+        :prefix="shopUrlPrefix"
+        :model-value="shopAliasDialogDraft"
+        :input-class="dialogInputClass"
+        :saving="shopAliasSaving"
+        @update:open="shopAliasDialogOpen = $event"
+        @update:model-value="shopAliasDialogDraft = $event"
+        @randomize="randomizeShopAliasDraft"
+        @save="confirmShopUrl"
     />
 </template>
 

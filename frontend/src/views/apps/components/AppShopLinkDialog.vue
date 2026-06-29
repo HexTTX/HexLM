@@ -1,0 +1,82 @@
+<script setup lang="ts">
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Link2, Shuffle } from 'lucide-vue-next';
+
+interface Props {
+    open: boolean;
+    prefix: string;
+    modelValue: string;
+    inputClass: string;
+    saving: boolean;
+}
+
+interface Emits {
+    (e: 'update:open', value: boolean): void;
+    (e: 'update:model-value', value: string): void;
+    (e: 'randomize'): void;
+    (e: 'save'): void;
+}
+
+const props = defineProps<Props>();
+const emit = defineEmits<Emits>();
+</script>
+
+<template>
+    <Dialog :open="props.open" @update:open="emit('update:open', $event)">
+        <DialogContent class="max-w-[520px]">
+            <DialogHeader>
+                <DialogTitle class="flex items-center">
+                    <Link2 class="w-5 h-5 mr-2 text-primary" />
+                    编辑销售链接
+                </DialogTitle>
+            </DialogHeader>
+            <div class="max-h-[72vh] space-y-3 overflow-y-auto pr-1">
+                <div class="rounded-lg border border-border/60 bg-muted/10 p-3 text-sm text-muted-foreground">
+                    <div class="flex items-start justify-between gap-3">
+                        <span>销售链接由固定访问地址和公开短码组成。</span>
+                        <span class="inline-flex shrink-0 items-center rounded-md bg-cyan-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-cyan-600 dark:text-cyan-400">
+                            使用说明
+                        </span>
+                    </div>
+                    <p class="mt-1.5">固定地址：<span class="break-all font-mono text-foreground" aria-label="销售链接固定前缀">{{ props.prefix }}</span></p>
+                </div>
+                <div class="relative rounded-lg border border-border/60 bg-muted/10 p-3">
+                    <div class="w-full space-y-1.5">
+                        <Label class="block text-xs font-bold text-muted-foreground uppercase">公开短码</Label>
+                        <div class="flex items-center gap-2">
+                            <Input
+                                :model-value="props.modelValue"
+                                placeholder="mora-8567"
+                                maxlength="9"
+                                :class="['h-9 min-w-0 flex-1 rounded-md font-mono text-sm', props.inputClass]"
+                                aria-label="销售链接短码"
+                                @update:model-value="emit('update:model-value', String($event))"
+                            />
+                            <Button
+                                variant="outline"
+                                size="icon"
+                                class="h-9 w-9 shrink-0"
+                                title="随机生成"
+                                aria-label="随机生成"
+                                tooltip="随机生成"
+                                :disabled="props.saving"
+                                @click="emit('randomize')"
+                            >
+                                <Shuffle class="h-4 w-4" />
+                            </Button>
+                        </div>
+                    </div>
+                </div>
+                <div class="flex justify-end gap-2 pt-1">
+                    <Button variant="outline" size="sm" :disabled="props.saving" @click="emit('update:open', false)">取消</Button>
+                    <Button size="sm" :disabled="props.saving || !props.modelValue.trim()" @click="emit('save')">
+                        确认
+                    </Button>
+                </div>
+            </div>
+        </DialogContent>
+    </Dialog>
+</template>

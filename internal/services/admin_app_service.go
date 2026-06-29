@@ -132,6 +132,13 @@ func (s *AdminAppService) RegenerateShopKey(appID, userID string) (*models.App, 
 	return s.GetAppForUser(appID, userID)
 }
 
+func (s *AdminAppService) UpdateShopPublicCode(appID, userID, publicCode string) (*models.App, error) {
+	if _, err := NewShopLinkService(s.db).UpdateDefaultAdminPublicCode(appID, userID, publicCode); err != nil {
+		return nil, err
+	}
+	return s.GetAppForUser(appID, userID)
+}
+
 func isLegacyShopKey(shopKey string) bool {
 	if len(shopKey) != 32 {
 		return false

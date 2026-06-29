@@ -3,7 +3,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Copy, Key } from 'lucide-vue-next';
+import { Copy, Key, Shuffle } from 'lucide-vue-next';
 
 interface Props {
     open: boolean;
@@ -14,6 +14,7 @@ interface Props {
 interface Emits {
     (e: 'update:open', value: boolean): void;
     (e: 'update:model-value', value: string): void;
+    (e: 'randomize'): void;
     (e: 'copy', value: string): void;
     (e: 'save'): void;
 }
@@ -55,7 +56,20 @@ const emit = defineEmits<Emits>();
                                 variant="outline"
                                 size="icon"
                                 class="h-9 w-9 shrink-0"
-                                tooltip="复制版本密钥"
+                                title="随机生成"
+                                aria-label="随机生成"
+                                tooltip="随机生成"
+                                @click="emit('randomize')"
+                            >
+                                <Shuffle class="h-4 w-4" />
+                            </Button>
+                            <Button
+                                variant="outline"
+                                size="icon"
+                                class="h-9 w-9 shrink-0"
+                                title="复制密钥"
+                                aria-label="复制密钥"
+                                tooltip="复制密钥"
                                 :disabled="!props.modelValue"
                                 @click="emit('copy', props.modelValue)"
                             >
@@ -66,7 +80,7 @@ const emit = defineEmits<Emits>();
                 </div>
                 <div class="flex justify-end gap-2 pt-1">
                     <Button variant="outline" size="sm" @click="emit('update:open', false)">取消</Button>
-                    <Button size="sm" @click="emit('save')">保存</Button>
+                    <Button size="sm" @click="emit('save')">确认</Button>
                 </div>
             </div>
         </DialogContent>

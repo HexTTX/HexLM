@@ -5,7 +5,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { cn } from '@/lib/utils';
-import { Cloud, Copy, ExternalLink, Lightbulb, Rocket, Store, Users, Tag, Undo2, Send } from 'lucide-vue-next';
+import { Cloud, Copy, ExternalLink, Lightbulb, Pencil, RefreshCw, Rocket, Store, Users, Tag, Undo2, Send } from 'lucide-vue-next';
 
 type SweepAnimation = 'none' | 'enabled' | 'disabled';
 
@@ -31,6 +31,7 @@ interface Props {
 interface Emits {
     (e: 'show-help'): void;
     (e: 'toggle-market', value: boolean): void;
+    (e: 'edit-shop-url'): void;
     (e: 'copy-shop-url'): void;
     (e: 'open-shop'): void;
     (e: 'regenerate-shop-key'): void;
@@ -85,26 +86,20 @@ const emit = defineEmits<Emits>();
                             />
                         </span>
                         <div class="flex items-center gap-1 shrink-0">
-                            <Button variant="ghost" size="sm" class="h-5 px-1.5 text-[10px]" tooltip="复制链接" @click="emit('copy-shop-url')" :disabled="!props.marketEnabled">
+                            <Button variant="ghost" size="sm" class="h-5 px-1.5 text-[10px]" title="编辑链接" aria-label="编辑链接" tooltip="编辑链接" @click="emit('edit-shop-url')" :disabled="!props.marketEnabled || props.shopAliasSaving">
+                                <Pencil class="w-3 h-3" />
+                            </Button>
+                            <Button variant="ghost" size="sm" class="h-5 px-1.5 text-[10px]" title="重置链接" aria-label="重置链接" tooltip="重置链接" @click="emit('regenerate-shop-key')" :disabled="!props.marketEnabled || props.shopAliasSaving">
+                                <RefreshCw class="w-3 h-3" />
+                            </Button>
+                            <Button variant="ghost" size="sm" class="h-5 px-1.5 text-[10px]" title="复制链接" aria-label="复制链接" tooltip="复制链接" @click="emit('copy-shop-url')" :disabled="!props.marketEnabled">
                                 <Copy class="w-3 h-3" />
                             </Button>
-                            <Button variant="ghost" size="sm" class="h-5 px-1.5 text-[10px]" tooltip="打开商城" @click="emit('open-shop')" :disabled="!props.marketEnabled">
+                            <Button variant="ghost" size="sm" class="h-5 px-1.5 text-[10px]" title="打开链接" aria-label="打开链接" tooltip="打开链接" @click="emit('open-shop')" :disabled="!props.marketEnabled">
                                 <ExternalLink class="w-3 h-3" />
                             </Button>
                         </div>
                     </div>
-                </div>
-
-                <div class="flex justify-end mb-2">
-                    <Button
-                        size="sm"
-                        variant="outline"
-                        class="h-8 px-3 text-xs"
-                        :disabled="!props.marketEnabled || props.shopAliasSaving"
-                        @click="emit('regenerate-shop-key')"
-                    >
-                        重新生成销售链接
-                    </Button>
                 </div>
 
                 <div class="grid grid-cols-4 gap-2">

@@ -93,7 +93,6 @@ const emit = defineEmits<Emits>();
                         <Input type="number" :model-value="props.maxUnbindsDaily" class="h-8 text-sm font-mono" :disabled="props.unbindDisabled" @update:model-value="emit('update:maxUnbindsDaily', Number($event))" />
                     </div>
                 </div>
-                <p class="mt-2 text-[10px] text-muted-foreground">免费配额优先使用，用完后再扣费；付费转绑不占用配额</p>
             </div>
 
             <div class="p-3 rounded-lg border">

@@ -231,7 +231,7 @@ function mockAppInfoResponses() {
       return Promise.resolve({ data: secrets })
     }
     if (url === '/apps/app-1/shop-key/regenerate') {
-      return Promise.resolve({ data: { app: { ...appInfo, shop_key: 'short123' } } })
+      return Promise.resolve({ data: { app: { ...appInfo, shop_key: 'mora-8567' } } })
     }
     return Promise.resolve({ data: {} })
   })
@@ -265,6 +265,18 @@ function inputByPlaceholder(wrapper: ReturnType<typeof mount>, placeholder: stri
   const input = wrapper.find(`input[placeholder="${placeholder}"]`)
   if (!input.exists()) throw new Error(`Input not found: ${placeholder}`)
   return input
+}
+
+function inputByAriaLabel(wrapper: ReturnType<typeof mount>, label: string) {
+  const input = wrapper.find(`input[aria-label="${label}"]`)
+  if (!input.exists()) throw new Error(`Input not found: ${label}`)
+  return input
+}
+
+function elementByAriaLabel(wrapper: ReturnType<typeof mount>, label: string) {
+  const element = wrapper.find(`[aria-label="${label}"]`)
+  if (!element.exists()) throw new Error(`Element not found: ${label}`)
+  return element
 }
 
 function versionCardByText(wrapper: ReturnType<typeof mount>, text: string) {
@@ -516,14 +528,49 @@ describe('AppInfo', () => {
     expect(wrapper.text()).toContain('销售链接生成中，请刷新后重试')
   })
 
+  it('edits public sales link code', async () => {
+    mockedApiPut.mockImplementation((url: string, payload: unknown) => {
+      if (url === '/apps/app-1/shop-alias') {
+        expect(payload).toEqual({ alias: 'nuka-2048' })
+        return Promise.resolve({ data: { app: { ...appInfo, shop_key: 'nuka-2048' } } })
+      }
+      return Promise.resolve({ data: {} })
+    })
+    const wrapper = await mountAppInfo()
+
+    await firstTitleButton(wrapper, '编辑链接').trigger('click')
+    await flushPromises()
+
+    const prefixText = elementByAriaLabel(wrapper, '销售链接固定前缀')
+    const codeInput = inputByAriaLabel(wrapper, '销售链接短码')
+    expect(prefixText.text()).toBe('https://HexLM.test/shop/')
+    expect((codeInput.element as HTMLInputElement).value).toBe('shop-public-key')
+
+    await codeInput.setValue('nuka-2048')
+    await exactButtonByText(wrapper, '确认').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPut).not.toHaveBeenCalledWith('/apps/app-1/shop-alias', { alias: 'nuka-2048' })
+    expect(wrapper.text()).toContain('https://HexLM.test/shop/nuka-2048')
+    expect(wrapper.text()).not.toContain('https://HexLM.test/shop/shop-public-key')
+
+    await exactButtonByText(wrapper, '保存配置').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPut).toHaveBeenCalledWith('/apps/app-1/shop-alias', { alias: 'nuka-2048' })
+    expect(wrapper.text()).toContain('https://HexLM.test/shop/nuka-2048')
+    expect(wrapper.text()).not.toContain('https://HexLM.test/shop/shop-public-key')
+    expect(toast.success).toHaveBeenCalledWith('配置已成功保存')
+  })
+
   it('regenerates public sales link code', async () => {
     const wrapper = await mountAppInfo()
 
-    await exactButtonByText(wrapper, '重新生成销售链接').trigger('click')
+    await firstTitleButton(wrapper, '重置链接').trigger('click')
     await flushPromises()
 
     expect(mockedApiPost).toHaveBeenCalledWith('/apps/app-1/shop-key/regenerate')
-    expect(wrapper.text()).toContain('https://HexLM.test/shop/short123')
+    expect(wrapper.text()).toContain('https://HexLM.test/shop/mora-8567')
     expect(toast.success).toHaveBeenCalledWith('销售链接已重新生成')
   })
 
@@ -562,18 +609,24 @@ describe('AppInfo', () => {
     const versionsArea = versionSection(wrapper)
 
     await firstTitleButton(wrapper, '编辑密钥', versionsArea).trigger('click')
-    await firstTitleButton(wrapper, '复制版本密钥').trigger('click')
-    await inputByPlaceholder(wrapper, '输入版本密钥').setValue('manual-version-key')
-    await exactButtonByText(wrapper, '保存').trigger('click')
+    await firstTitleButton(wrapper, '复制密钥').trigger('click')
+    const randomValues = Array.from({ length: 32 }, (_, index) => (index % 10) / 10)
+    const randomSpy = vi.spyOn(Math, 'random').mockImplementation(() => randomValues.shift() ?? 0)
+
+    await firstTitleButton(wrapper, '随机生成').trigger('click')
+    const generatedKey = (inputByPlaceholder(wrapper, '输入版本密钥').element as HTMLInputElement).value
+    randomSpy.mockRestore()
+    await exactButtonByText(wrapper, '确认').trigger('click')
     await flushPromises()
 
     expect(copy).toHaveBeenCalledWith('version-key-1')
     expect(toast.success).toHaveBeenCalledWith('已复制版本密钥')
     expect(mockedApiPut).toHaveBeenCalledWith('/apps/versions/version-1', {
-      version_key: 'manual-version-key'
+      version_key: generatedKey
     })
     expect(toast.success).toHaveBeenCalledWith('版本密钥已更新')
-    expect(wrapper.text()).toContain('manual-version-key')
+    expect(generatedKey).toHaveLength(44)
+    expect(wrapper.text()).toContain(generatedKey)
   })
 
   it('resets copies and deletes a version key flow item', async () => {

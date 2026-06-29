@@ -631,15 +631,37 @@ func UpdateAppInfo(c *gin.Context) {
 }
 
 func UpdateAppShopAlias(c *gin.Context) {
+	appID := c.Param("id")
+	userID, _ := getUserID(c)
+
 	var req struct {
 		Alias string `json:"alias" binding:"required"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "销售链接由系统生成，请使用重新生成销售链接"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": "请填写销售链接码"})
 		return
 	}
 
-	c.JSON(http.StatusBadRequest, gin.H{"error": "销售链接由系统生成，请使用重新生成销售链接"})
+	app, err := serviceProvider().AdminApp().UpdateShopPublicCode(appID, userID, req.Alias)
+	if err != nil {
+		switch {
+		case errors.Is(err, services.ErrInvalidShopAlias):
+			c.JSON(http.StatusBadRequest, gin.H{"error": "销售链接码格式应为 mora-8567 这种 4 个字母加 4 位数字"})
+		case errors.Is(err, services.ErrShopAliasTaken):
+			c.JSON(http.StatusConflict, gin.H{"error": "销售链接码已被占用"})
+		case errors.Is(err, gorm.ErrRecordNotFound):
+			c.JSON(http.StatusNotFound, gin.H{"error": "应用不存在或无权访问"})
+		default:
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "更新销售链接失败，请稍后再试"})
+		}
+		return
+	}
+
+	core.CacheDelete(fmt.Sprintf("apps:%s", userID))
+	core.InvalidateAppConfig(app.AppID)
+	core.InvalidateClientConfig(app.AppID)
+
+	c.JSON(http.StatusOK, gin.H{"message": "销售链接已更新", "app": app})
 }
 
 func RegenerateShopKey(c *gin.Context) {

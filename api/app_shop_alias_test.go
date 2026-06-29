@@ -58,11 +58,30 @@ func appShopAliasTestRouter(handler gin.HandlerFunc) *gin.Engine {
 	return router
 }
 
-func TestUpdateAppShopAliasAPIRejectsManualAlias(t *testing.T) {
+func TestUpdateAppShopAliasAPIUpdatesReadablePublicCode(t *testing.T) {
 	db := setupAppShopAliasAPITest(t)
 	require.NoError(t, db.Create(&models.App{AppID: "alias-app", UserID: "alias-owner", Name: "Alias", Status: "active"}).Error)
 
-	resp := invokeAppShopAliasHandler(t, "alias-app", map[string]any{"alias": " Demo-Shop "})
+	resp := invokeAppShopAliasHandler(t, "alias-app", map[string]any{"alias": " Mora-8567 "})
+	require.Equal(t, http.StatusOK, resp.Code)
+
+	var body struct {
+		App models.App `json:"app"`
+	}
+	require.NoError(t, json.Unmarshal(resp.Body.Bytes(), &body))
+	require.NotNil(t, body.App.ShopKey)
+	require.Equal(t, "mora-8567", *body.App.ShopKey)
+
+	var link models.ShopLink
+	require.NoError(t, db.Where("app_id = ?", "alias-app").First(&link).Error)
+	require.Equal(t, "mora-8567", link.PublicCode)
+}
+
+func TestUpdateAppShopAliasAPIRejectsUnsafePublicCode(t *testing.T) {
+	db := setupAppShopAliasAPITest(t)
+	require.NoError(t, db.Create(&models.App{AppID: "alias-app", UserID: "alias-owner", Name: "Alias", Status: "active"}).Error)
+
+	resp := invokeAppShopAliasHandler(t, "alias-app", map[string]any{"alias": "demo-shop"})
 	require.Equal(t, http.StatusBadRequest, resp.Code)
 }
 
@@ -79,6 +98,6 @@ func TestRegenerateShopKeyAPI(t *testing.T) {
 	}
 	require.NoError(t, json.Unmarshal(resp.Body.Bytes(), &body))
 	require.NotNil(t, body.App.ShopKey)
-	require.Regexp(t, `^[a-z0-9]{4}-[a-z0-9]{4}$`, *body.App.ShopKey)
+	require.Regexp(t, `^[bcdfghjkmnpqrstvwxyz][aeiou][bcdfghjkmnpqrstvwxyz][aeiou]-[0-9]{4}$`, *body.App.ShopKey)
 	require.NotEqual(t, customAlias, *body.App.ShopKey)
 }

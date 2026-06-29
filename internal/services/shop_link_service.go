@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"regexp"
 	"strings"
 
 	"hexlm/database/models"
@@ -11,7 +12,7 @@ import (
 	"gorm.io/gorm"
 )
 
-const shopLinkAlphabet = "23456789abcdefghijkmnpqrstuvwxyz"
+var shopPublicCodePattern = regexp.MustCompile(`^[bcdfghjkmnpqrstvwxyz][aeiou][bcdfghjkmnpqrstvwxyz][aeiou]-[0-9]{4}$`)
 
 // ShopLinkService 管理公开商城销售链接。
 type ShopLinkService struct {
@@ -107,6 +108,34 @@ func (s *ShopLinkService) RegenerateDefaultAdminLink(appID, ownerID string) (*mo
 	return link, nil
 }
 
+func (s *ShopLinkService) UpdateDefaultAdminPublicCode(appID, ownerID, publicCode string) (*models.ShopLink, error) {
+	normalized, err := NormalizeShopPublicCode(publicCode)
+	if err != nil {
+		return nil, err
+	}
+	link, err := s.EnsureDefaultAdminLink(appID, ownerID)
+	if err != nil {
+		return nil, err
+	}
+	var count int64
+	if err := s.db.Model(&models.ShopLink{}).
+		Where("id <> ? AND public_code = ?", link.ID, normalized).
+		Count(&count).Error; err != nil {
+		return nil, err
+	}
+	if count > 0 {
+		return nil, ErrShopAliasTaken
+	}
+	if err := s.db.Model(&models.ShopLink{}).Where("id = ?", link.ID).Update("public_code", normalized).Error; err != nil {
+		return nil, err
+	}
+	link.PublicCode = normalized
+	if err := s.syncAppShopKey(appID, normalized); err != nil {
+		return nil, err
+	}
+	return link, nil
+}
+
 func (s *ShopLinkService) Resolve(code string) (*models.App, *models.ShopLink, error) {
 	if code == "" {
 		return nil, nil, gorm.ErrRecordNotFound
@@ -183,16 +212,43 @@ func fallbackAppIDSegments(appID string) []string {
 func buildPublicCode(seed string, attempt int) string {
 	sum := sha256.Sum256([]byte(fmt.Sprintf("hexmlm-shop-link:%s:%d", seed, attempt)))
 	hexValue := hex.EncodeToString(sum[:])
-	chars := make([]byte, 8)
-	for i := range chars {
-		index := int(sum[i]) % len(shopLinkAlphabet)
-		chars[i] = shopLinkAlphabet[index]
-	}
-	code := string(chars[:4]) + "-" + string(chars[4:])
+	code := string([]byte{
+		consonantFromByte(sum[0]),
+		vowelFromByte(sum[1]),
+		consonantFromByte(sum[2]),
+		vowelFromByte(sum[3]),
+		'-',
+		'0' + sum[4]%10,
+		'0' + sum[5]%10,
+		'0' + sum[6]%10,
+		'0' + sum[7]%10,
+	})
 	if strings.Contains(code, "ad") || strings.Contains(code, "ag") {
 		return buildPublicCode(hexValue, attempt+1)
 	}
 	return code
+}
+
+func NormalizeShopPublicCode(publicCode string) (string, error) {
+	normalized := strings.ToLower(strings.TrimSpace(publicCode))
+	if !shopPublicCodePattern.MatchString(normalized) {
+		return "", ErrInvalidShopAlias
+	}
+	if strings.Contains(normalized, "ad") || strings.Contains(normalized, "ag") ||
+		strings.Contains(normalized, "admin") || strings.Contains(normalized, "agent") {
+		return "", ErrInvalidShopAlias
+	}
+	return normalized, nil
+}
+
+func consonantFromByte(value byte) byte {
+	const consonants = "bcdfghjkmnpqrstvwxyz"
+	return consonants[int(value)%len(consonants)]
+}
+
+func vowelFromByte(value byte) byte {
+	const vowels = "aeiou"
+	return vowels[int(value)%len(vowels)]
 }
 
 func stringPtrOrNil(value string) *string {
