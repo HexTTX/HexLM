@@ -28,6 +28,13 @@ function headerButtonByText(text: string) {
   return button
 }
 
+function appHeaderButtonByText(text: string) {
+  const button = Array.from(document.querySelectorAll<HTMLButtonElement>('#app-header-actions button'))
+    .find(item => item.textContent?.includes(text))
+  if (!button) throw new Error(`App header button not found: ${text}`)
+  return button
+}
+
 function footerButtonByText(text: string) {
   const button = Array.from(document.querySelectorAll<HTMLButtonElement>('#page-footer-actions button'))
     .find(item => item.textContent?.trim() === text)
@@ -43,7 +50,7 @@ function buttonByText(wrapper: ReturnType<typeof mount>, text: string) {
 
 describe('UserListToolbar', () => {
   beforeEach(() => {
-    document.body.innerHTML = '<div id="page-header-actions"></div><div id="page-footer-actions"></div>'
+    document.body.innerHTML = '<div id="app-header-actions"></div><div id="page-header-actions"></div><div id="page-footer-actions"></div>'
   })
 
   afterEach(() => {
@@ -59,9 +66,7 @@ describe('UserListToolbar', () => {
     headerButtonByText('导出').click()
     headerButtonByText('刷新').click()
     await buttonByText(wrapper, '管理').trigger('click')
-    const helpIcon = document.querySelector('#page-header-actions svg.text-amber-400\\/60')
-    if (!helpIcon) throw new Error('Help icon not found')
-    helpIcon.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    appHeaderButtonByText('授权体系说明').click()
 
     expect(document.querySelector('#page-footer-actions')?.textContent).toContain('全部')
     expect(document.querySelector('#page-footer-actions')?.textContent).toContain('10')
