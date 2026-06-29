@@ -9,6 +9,7 @@ import (
 	"hexlm/database/core"
 	"hexlm/database/models"
 	"hexlm/internal/kit"
+	"hexlm/internal/services"
 
 	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"
@@ -141,5 +142,65 @@ func TestCreateShopOrderRejectsChannelDailyLimitBeforePayment(t *testing.T) {
 
 	var count int64
 	require.NoError(t, db.Model(&models.Order{}).Where("order_no <> ?", "ORDER-PAID-LIMIT").Count(&count).Error)
+	require.Equal(t, int64(0), count)
+}
+
+func TestCreateShopOrderRejectsBuyerDailyLimitByUsername(t *testing.T) {
+	db := setupShopPaymentLimitTestEnv(t)
+	now := time.Now()
+	previousConfig := services.DefaultPaymentLimitConfig
+	services.DefaultPaymentLimitConfig.UserDailyLimit = 100
+	t.Cleanup(func() {
+		services.DefaultPaymentLimitConfig = previousConfig
+	})
+
+	require.NoError(t, db.Create(&models.Product{
+		ProductID: "product-user-limit",
+		AppID:     "shop-limit-app",
+		Name:      "User Limit Product",
+		Type:      models.ProductTypeTime,
+		Price:     40,
+		Status:    models.ProductStatusActive,
+	}).Error)
+	require.NoError(t, db.Create(&models.PaymentChannel{
+		ID:        "channel-user-limit",
+		UserID:    "admin-shop-limit",
+		Name:      "User Limited Alipay",
+		Code:      "alipay",
+		Type:      "online",
+		Status:    models.PaymentChannelStatusActive,
+		MinAmount: 1,
+		MaxAmount: 100,
+		Config:    `{"channel_daily_limit":1000}`,
+	}).Error)
+	require.NoError(t, db.Create(&models.Order{
+		OrderID:       "order-username-paid",
+		OrderNo:       "ORDER-USERNAME-PAID",
+		AppID:         "shop-limit-app",
+		Username:      "buyer-name",
+		ProductID:     "old-product",
+		ProductName:   "Old Product",
+		Quantity:      1,
+		UnitPrice:     70,
+		TotalAmount:   70,
+		PaymentMethod: "alipay",
+		Status:        models.OrderStatusPaid,
+		Source:        "shop",
+		PaidAt:        &now,
+	}).Error)
+
+	resp := invokeJSONHandler(t, CreateShopOrder, http.MethodPost, "/api/shop/orders", map[string]any{
+		"app_id":       "shop-limit-app",
+		"product_id":   "product-user-limit",
+		"payment_code": "channel-user-limit",
+		"username":     "buyer-name",
+	}, nil)
+
+	require.Equal(t, http.StatusBadRequest, resp.Code)
+	body := decodeJSONBody(t, resp)
+	require.Equal(t, "已超过用户每日支付限额", body["error"])
+
+	var count int64
+	require.NoError(t, db.Model(&models.Order{}).Where("order_no <> ?", "ORDER-USERNAME-PAID").Count(&count).Error)
 	require.Equal(t, int64(0), count)
 }

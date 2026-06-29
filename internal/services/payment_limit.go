@@ -71,6 +71,11 @@ func (s *PaymentLimitService) CheckLimit(userID, channelCode string, amount floa
 
 // CheckLimitForChannel 按指定渠道检查支付限额。
 func (s *PaymentLimitService) CheckLimitForChannel(userID string, channel *models.PaymentChannel, amount float64) error {
+	return s.CheckLimitForChannelAndBuyer(userID, "", channel, amount)
+}
+
+// CheckLimitForChannelAndBuyer 按指定渠道检查支付限额，buyerUsername 用于公开商城无 user_id 的订单。
+func (s *PaymentLimitService) CheckLimitForChannelAndBuyer(userID, buyerUsername string, channel *models.PaymentChannel, amount float64) error {
 	if channel == nil || channel.Status != models.PaymentChannelStatusActive {
 		return ErrPaymentChannelMissing
 	}
@@ -86,8 +91,8 @@ func (s *PaymentLimitService) CheckLimitForChannel(userID string, channel *model
 	}
 
 	// 2. 检查用户每日限额
-	if userID != "" && s.config.UserDailyLimit > 0 {
-		userDaily, err := s.getUserDailyAmount(userID)
+	if (userID != "" || buyerUsername != "") && s.config.UserDailyLimit > 0 {
+		userDaily, err := s.getBuyerDailyAmount(userID, buyerUsername)
 		if err != nil {
 			return err
 		}
@@ -194,16 +199,30 @@ func (s *PaymentLimitService) parseChannelDailyLimit(channel *models.PaymentChan
 
 // getUserDailyAmount 获取用户当日已支付金额
 func (s *PaymentLimitService) getUserDailyAmount(userID string) (float64, error) {
+	return s.getBuyerDailyAmount(userID, "")
+}
+
+func (s *PaymentLimitService) getBuyerDailyAmount(userID, username string) (float64, error) {
 	var total float64
 	today := time.Now().Format("2006-01-02")
 	startTime, _ := time.Parse("2006-01-02", today)
 	endTime := startTime.Add(24 * time.Hour)
 
-	err := s.db.Model(&models.Order{}).
-		Where("user_id = ? AND status IN ? AND paid_at BETWEEN ? AND ?",
-			userID,
+	query := s.db.Model(&models.Order{}).
+		Where("status IN ? AND paid_at BETWEEN ? AND ?",
 			[]string{models.OrderStatusPaid, models.OrderStatusDelivered, models.OrderStatusCompleted},
-			startTime, endTime).
+			startTime, endTime)
+	if userID != "" && username != "" {
+		query = query.Where("(user_id = ? OR username = ?)", userID, username)
+	} else if userID != "" {
+		query = query.Where("user_id = ?", userID)
+	} else if username != "" {
+		query = query.Where("username = ?", username)
+	} else {
+		return 0, nil
+	}
+
+	err := query.
 		Select("COALESCE(SUM(total_amount), 0)").
 		Scan(&total).Error
 

@@ -376,7 +376,7 @@ func CreateShopOrder(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "支付渠道不可用"})
 		return
 	}
-	if err := services.NewPaymentLimitService(services.DefaultPaymentLimitConfig).CheckLimitForChannel(req.Username, channel, finalAmount); err != nil {
+	if err := services.NewPaymentLimitService(services.DefaultPaymentLimitConfig).CheckLimitForChannelAndBuyer("", req.Username, channel, finalAmount); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": paymentLimitErrorMessage(err)})
 		return
 	}
@@ -401,13 +401,14 @@ func CreateShopOrder(c *gin.Context) {
 		IP:             c.ClientIP(),
 	}
 
-	if err := shopService.CreateOrder(&order); err != nil {
+	if err := shopService.CreateOrderAndReserveProduct(&order, product); err != nil {
+		if errors.Is(err, services.ErrShopProductSoldOut) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "商品已售罄"})
+			return
+		}
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "创建订单失败"})
 		return
 	}
-
-	// 更新商品销量
-	shopService.IncrementProductSold(product)
 
 	// 构建 notify URL（使用请求的 host）
 	scheme := "http"

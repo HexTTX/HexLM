@@ -36,6 +36,22 @@ func seedPaymentLimitOrder(t *testing.T, db *gorm.DB, orderID, userID, method, s
 	}).Error)
 }
 
+func seedPaymentLimitShopOrder(t *testing.T, db *gorm.DB, orderID, username, method, status string, amount float64, paidAt *time.Time) {
+	t.Helper()
+
+	require.NoError(t, db.Create(&models.Order{
+		OrderID:       orderID,
+		OrderNo:       orderID,
+		AppID:         "app-payment-limit",
+		Username:      username,
+		PaymentMethod: method,
+		Status:        status,
+		TotalAmount:   amount,
+		PaidAt:        paidAt,
+		Source:        "shop",
+	}).Error)
+}
+
 func seedPaymentLimitChannel(t *testing.T, db *gorm.DB, code string, minAmount, maxAmount float64, config string) {
 	t.Helper()
 
@@ -94,6 +110,25 @@ func TestPaymentLimitServiceCheckLimitUsesChannelSingleLimits(t *testing.T) {
 	require.True(t, errors.Is(service.CheckLimit("user-1", "alipay", 4), ErrAmountTooSmall))
 	require.True(t, errors.Is(service.CheckLimit("user-1", "alipay", 21), ErrAmountTooLarge))
 	require.NoError(t, service.CheckLimit("user-1", "wechat", 80))
+}
+
+func TestPaymentLimitServiceCheckLimitForChannelAndBuyerUsesUsername(t *testing.T) {
+	db := setupPaymentLimitTestDB(t)
+	now := time.Now()
+	seedPaymentLimitChannel(t, db, "alipay", 1, 100, `{"channel_daily_limit":1000}`)
+	seedPaymentLimitShopOrder(t, db, "order-shop-buyer", "buyer-name", "alipay", models.OrderStatusPaid, 70, &now)
+
+	var channel models.PaymentChannel
+	require.NoError(t, db.Where("code = ?", "alipay").First(&channel).Error)
+
+	service := NewPaymentLimitService(PaymentLimitConfig{
+		MinAmount:      1,
+		MaxAmount:      100,
+		UserDailyLimit: 100,
+	}, db)
+
+	require.ErrorIs(t, service.CheckLimitForChannelAndBuyer("", "buyer-name", &channel, 40), ErrDailyLimitExceeded)
+	require.NoError(t, service.CheckLimitForChannelAndBuyer("", "other-buyer", &channel, 40))
 }
 
 func TestPaymentLimitServiceStatsAndLimitInfo(t *testing.T) {

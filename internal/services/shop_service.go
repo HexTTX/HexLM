@@ -2,6 +2,7 @@ package services
 
 import (
 	"errors"
+	"math"
 	"strings"
 	"time"
 
@@ -13,6 +14,8 @@ import (
 const createOrderMaxAttempts = 5
 
 var generateOrderNo = models.GenerateOrderNo
+
+var ErrShopProductSoldOut = errors.New("shop product sold out")
 
 // ShopService 管理公开商城 DB 访问。
 type ShopService struct {
@@ -123,9 +126,55 @@ func (s *ShopService) CreateOrder(order *models.Order) error {
 	return createOrderWithRetry(s.db, order)
 }
 
+// CreateOrderAndReserveProduct 在同一事务内预占商品库存并创建商城订单。
+func (s *ShopService) CreateOrderAndReserveProduct(order *models.Order, product *models.Product) error {
+	if product == nil {
+		return gorm.ErrRecordNotFound
+	}
+	quantity := normalizeOrderQuantity(order.Quantity)
+
+	return s.db.Transaction(func(tx *gorm.DB) error {
+		if err := reserveProductStock(tx, product, quantity); err != nil {
+			return err
+		}
+		if err := createOrderWithRetry(tx, order); err != nil {
+			return err
+		}
+		return nil
+	})
+}
+
 // IncrementProductSold 递增商品销量。
 func (s *ShopService) IncrementProductSold(product *models.Product) error {
-	return s.db.Model(product).Update("sold", product.Sold+1).Error
+	return reserveProductStock(s.db, product, 1)
+}
+
+func reserveProductStock(db *gorm.DB, product *models.Product, quantity int) error {
+	if product == nil {
+		return gorm.ErrRecordNotFound
+	}
+	if quantity <= 0 {
+		quantity = 1
+	}
+	result := db.Model(&models.Product{}).
+		Where("product_id = ? AND app_id = ? AND status = ? AND (stock <= 0 OR sold + ? <= stock)",
+			product.ProductID, product.AppID, models.ProductStatusActive, quantity).
+		UpdateColumn("sold", gorm.Expr("sold + ?", quantity))
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 0 {
+		return ErrShopProductSoldOut
+	}
+	product.Sold += quantity
+	return nil
+}
+
+func normalizeOrderQuantity(quantity float64) int {
+	if quantity <= 0 {
+		return 1
+	}
+	return int(math.Ceil(quantity))
 }
 
 // GetOrderByNo 按订单号读取订单。

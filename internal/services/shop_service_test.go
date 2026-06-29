@@ -161,6 +161,60 @@ func TestShopServiceCreateOrderAndIncrementSold(t *testing.T) {
 	require.Equal(t, 4, updatedProduct.Sold)
 }
 
+func TestShopServiceCreateOrderAndReserveProductRejectsSoldOut(t *testing.T) {
+	db := setupShopServiceTestDB(t)
+	service := NewShopService(db)
+	require.NoError(t, db.Create(&models.Product{
+		ProductID: "product-stock",
+		AppID:     "shop-app",
+		Name:      "Stock",
+		Type:      models.ProductTypeTime,
+		Price:     10,
+		Status:    models.ProductStatusActive,
+		Stock:     1,
+		Sold:      0,
+	}).Error)
+
+	product, err := service.GetActiveProduct("product-stock", "shop-app")
+	require.NoError(t, err)
+
+	firstOrder := &models.Order{
+		AppID:         "shop-app",
+		ProductID:     product.ProductID,
+		ProductName:   product.Name,
+		ProductType:   product.Type,
+		Quantity:      1,
+		UnitPrice:     product.Price,
+		TotalAmount:   product.Price,
+		PaymentMethod: models.PaymentMethodAlipay,
+		Status:        models.OrderStatusPending,
+		Source:        "shop",
+	}
+	require.NoError(t, service.CreateOrderAndReserveProduct(firstOrder, product))
+
+	secondOrder := &models.Order{
+		AppID:         "shop-app",
+		ProductID:     product.ProductID,
+		ProductName:   product.Name,
+		ProductType:   product.Type,
+		Quantity:      1,
+		UnitPrice:     product.Price,
+		TotalAmount:   product.Price,
+		PaymentMethod: models.PaymentMethodAlipay,
+		Status:        models.OrderStatusPending,
+		Source:        "shop",
+	}
+	require.ErrorIs(t, service.CreateOrderAndReserveProduct(secondOrder, product), ErrShopProductSoldOut)
+
+	var orderCount int64
+	require.NoError(t, db.Model(&models.Order{}).Where("product_id = ?", product.ProductID).Count(&orderCount).Error)
+	require.Equal(t, int64(1), orderCount)
+
+	updatedProduct, err := service.GetActiveProduct("product-stock", "shop-app")
+	require.NoError(t, err)
+	require.Equal(t, 1, updatedProduct.Sold)
+}
+
 func TestShopServiceCreateOrderRetriesDuplicateOrderNo(t *testing.T) {
 	db := setupShopServiceTestDB(t)
 	service := NewShopService(db)
