@@ -1236,10 +1236,9 @@ func ResponseEncryption() gin.HandlerFunc {
 // SessionAuth 会话认证中间件（验证 session token）
 func SessionAuth() gin.HandlerFunc {
 	return func(c *gin.Context) {
+		// 会话令牌仅接受 X-Session-Token 头，不接受 URL query：
+		// query 参数会泄漏到访问日志、Referer、浏览器历史与代理日志。
 		token := c.GetHeader("X-Session-Token")
-		if token == "" {
-			token = c.Query("token")
-		}
 
 		if token == "" {
 			respondError(c, http.StatusUnauthorized, "未登录")
