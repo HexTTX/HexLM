@@ -1765,7 +1765,7 @@ func BuildApiDocs() gin.H {
 		{"name": "X-App-ID", "required": true, "desc": "应用 ID，除后台管理接口外的客户端请求都需要提供"},
 		{"name": "X-Timestamp", "required": true, "desc": "Unix 时间戳（秒），用于时效校验"},
 		{"name": "X-Nonce", "required": true, "desc": "随机数，用于防重放；建议所有客户端请求都传"},
-		{"name": "X-Sign", "required": false, "desc": "请求签名，应用启用 SignKey 后参与验签"},
+		{"name": "X-Sign", "required": "conditional", "desc": "请求签名；应用启用 SignKey 后必须提供"},
 		{"name": "X-Pre-Sign", "required": false, "desc": "预签名，部分加密模式下用于快速拒绝非法请求"},
 		{"name": "X-Session-Token", "required": false, "desc": "会话令牌；需要登录态的接口必须提供"},
 		{"name": "X-Key-Lifecycle", "required": false, "desc": "动态加密模式下可选，request 或 session"},

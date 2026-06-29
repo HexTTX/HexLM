@@ -1,9 +1,9 @@
 package api
 
 import (
+	cryptoRand "crypto/rand"
 	"encoding/hex"
 	"fmt"
-	"math/rand"
 	"strings"
 	"time"
 
@@ -18,14 +18,18 @@ import (
 // generateSessionToken 生成会话令牌
 func generateSessionToken() string {
 	bytes := make([]byte, 32)
-	rand.Read(bytes)
+	if _, err := cryptoRand.Read(bytes); err != nil {
+		return ""
+	}
 	return hex.EncodeToString(bytes)
 }
 
 // generateVerifyCode 生成6位数字验证码
 func generateVerifyCode() string {
 	bytes := make([]byte, 3)
-	rand.Read(bytes)
+	if _, err := cryptoRand.Read(bytes); err != nil {
+		return ""
+	}
 	num := int(bytes[0])<<16 | int(bytes[1])<<8 | int(bytes[2])
 	return fmt.Sprintf("%06d", num%1000000)
 }
@@ -33,7 +37,9 @@ func generateVerifyCode() string {
 // generateResetToken 生成重置令牌
 func generateResetToken() string {
 	bytes := make([]byte, 16)
-	rand.Read(bytes)
+	if _, err := cryptoRand.Read(bytes); err != nil {
+		return ""
+	}
 	return hex.EncodeToString(bytes)
 }
 

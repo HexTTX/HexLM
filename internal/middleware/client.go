@@ -926,7 +926,11 @@ func ClientAuth() gin.HandlerFunc {
 			c.Request.Body = io.NopCloser(bytes.NewBuffer(bodyBytes))
 
 			// 验证签名（如果有配置签名密钥）
-			if app.SignKey != "" && signHeader != "" {
+			if app.SignKey != "" {
+				if signHeader == "" {
+					respondError(c, http.StatusUnauthorized, "缺少请求签名")
+					return
+				}
 				if !VerifyRequestSign(requestPath, bodyBytes, timestamp, nonceHeader, app.SignKey, signHeader, app.EncryptionMode, nil) {
 					respondError(c, http.StatusUnauthorized, "签名验证失败")
 					return
@@ -1041,7 +1045,11 @@ func ClientAuth() gin.HandlerFunc {
 		}
 
 		// 验证签名（解密后验证）
-		if app.SignKey != "" && signHeader != "" {
+		if app.SignKey != "" {
+			if signHeader == "" {
+				respondError(c, http.StatusUnauthorized, "缺少请求签名")
+				return
+			}
 			if !VerifyRequestSign(requestPath, decryptedBody, timestamp, nonceHeader, app.SignKey, signHeader, app.EncryptionMode, nil) {
 				respondError(c, http.StatusUnauthorized, "签名验证失败")
 				return

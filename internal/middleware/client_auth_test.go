@@ -98,6 +98,29 @@ func TestClientAuthAllowsActivePlainApp(t *testing.T) {
 	require.Equal(t, "app-active", body["app_db_id"])
 }
 
+func TestClientAuthRejectsMissingSignWhenSignKeyConfigured(t *testing.T) {
+	db := setupClientAuthMiddlewareTest(t)
+	require.NoError(t, db.Create(&models.App{
+		AppID:          "app-sign-required",
+		UserID:         "owner-1",
+		Name:           "Sign Required App",
+		Status:         "active",
+		EncryptionMode: "dynamic",
+		SignKey:        "sign-secret",
+	}).Error)
+
+	req := httptest.NewRequest(http.MethodPost, "/client", strings.NewReader(""))
+	req.Header.Set("X-App-ID", "app-sign-required")
+	req.Header.Set("X-Timestamp", strconv.FormatInt(time.Now().Unix(), 10))
+	req.Header.Set("X-Nonce", "nonce-sign-required")
+	rec := httptest.NewRecorder()
+
+	clientAuthTestRouter().ServeHTTP(rec, req)
+
+	require.Equal(t, http.StatusUnauthorized, rec.Code)
+	require.Contains(t, rec.Body.String(), "缺少请求签名")
+}
+
 func TestClientAuthRejectsMissingAppID(t *testing.T) {
 	_ = setupClientAuthMiddlewareTest(t)
 
