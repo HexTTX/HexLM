@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/smtp"
+	"regexp"
 	"strconv"
 	"testing"
 	"time"
@@ -249,6 +250,18 @@ type capturedSMTPMail struct {
 	from string
 	to   []string
 	msg  string
+}
+
+// emailVerifyCodeRe 提取邮件正文中的 6 位验证码（"您的验证码是：123456"）。
+var emailVerifyCodeRe = regexp.MustCompile(`您的验证码是：(\d{6})`)
+
+// extractEmailVerifyCode 从邮件正文中提取明文验证码。验证码不再以明文落库，
+// 集成测试需从实际下发的邮件内容中取回明文以驱动后续校验流程。
+func extractEmailVerifyCode(t *testing.T, msg string) string {
+	t.Helper()
+	m := emailVerifyCodeRe.FindStringSubmatch(msg)
+	require.Len(t, m, 2, "expected a 6-digit verification code in email body")
+	return m[1]
 }
 
 func configureEmailResetTest(t *testing.T, env *manualResetTestEnv, sendErr error) *capturedSMTPMail {
@@ -566,15 +579,21 @@ func TestClientEmailResetFlowSendsSMTPAndResetsPassword(t *testing.T) {
 	require.NotNil(t, emailLog.VerifyCodeExpiresAt)
 	require.NotNil(t, emailLog.SentAt)
 	require.NotEmpty(t, emailLog.VerifyCode)
+	// verify_code 不得为明文：应为 64 字符 SHA-256 哈希
+	assert.Len(t, emailLog.VerifyCode, 64)
+	assert.NotEmpty(t, emailLog.VerifyCodeSalt)
+	// 明文验证码需从下发的邮件正文中取回
+	plaintextCode := extractEmailVerifyCode(t, captured.msg)
+	assert.Equal(t, models.HashAnswer(plaintextCode, emailLog.VerifyCodeSalt), emailLog.VerifyCode)
 	assert.Equal(t, "smtp.example.com:587", captured.addr)
 	assert.Equal(t, "noreply@example.com", captured.from)
 	assert.Equal(t, []string{env.user.Email}, captured.to)
-	assert.Contains(t, captured.msg, emailLog.VerifyCode)
+	assert.Contains(t, captured.msg, plaintextCode)
 
 	verifyResp := invokeJSONHandler(t, ClientVerifyReset, http.MethodPost, "/client/reset/verify", map[string]any{
 		"username": env.user.Username,
 		"method":   "email",
-		"code":     emailLog.VerifyCode,
+		"code":     plaintextCode,
 	}, func(c *gin.Context, req *http.Request) {
 		c.Set("app", &env.app)
 	})
@@ -681,17 +700,21 @@ func TestClientSMSResetFlowSendsAliyunAndResetsPassword(t *testing.T) {
 	require.NotNil(t, smsLog.VerifyCodeExpiresAt)
 	require.NotNil(t, smsLog.SentAt)
 	require.NotEmpty(t, smsLog.VerifyCode)
+	// verify_code 不得为明文：应为 64 字符 SHA-256 哈希，且与下发的明文验证码对应
+	assert.Len(t, smsLog.VerifyCode, 64)
+	assert.NotEmpty(t, smsLog.VerifyCodeSalt)
+	assert.Equal(t, models.HashAnswer(captured.code, smsLog.VerifyCodeSalt), smsLog.VerifyCode)
+	assert.NotEqual(t, captured.code, smsLog.VerifyCode)
 	assert.Equal(t, "aliyun-access-key", captured.accessKey)
 	assert.Equal(t, "aliyun-secret-key", captured.secretKey)
 	assert.Equal(t, "HexLM", captured.signName)
 	assert.Equal(t, "SMS_123456789", captured.templateID)
 	assert.Equal(t, env.user.Phone, captured.phone)
-	assert.Equal(t, smsLog.VerifyCode, captured.code)
 
 	verifyResp := invokeJSONHandler(t, ClientVerifyReset, http.MethodPost, "/client/reset/verify", map[string]any{
 		"username": env.user.Username,
 		"method":   "sms",
-		"code":     smsLog.VerifyCode,
+		"code":     captured.code,
 	}, func(c *gin.Context, req *http.Request) {
 		c.Set("app", &env.app)
 	})
@@ -801,7 +824,11 @@ func TestClientSMSResetTencentAndJuheProvidersRecordMessageID(t *testing.T) {
 			assert.Equal(t, tt.provider, smsLog.Provider)
 			assert.Equal(t, tt.messageID, smsLog.MessageID)
 			assert.Equal(t, env.user.Phone, captured.phone)
-			assert.Equal(t, smsLog.VerifyCode, captured.code)
+			// verify_code 为加盐哈希，与下发明文验证码对应但不相等
+			assert.Len(t, smsLog.VerifyCode, 64)
+			assert.NotEmpty(t, smsLog.VerifyCodeSalt)
+			assert.Equal(t, models.HashAnswer(captured.code, smsLog.VerifyCodeSalt), smsLog.VerifyCode)
+			assert.NotEqual(t, captured.code, smsLog.VerifyCode)
 			if tt.provider == models.SMSProviderTencent {
 				assert.Equal(t, "1400000000", captured.appID)
 				assert.Equal(t, "ap-guangzhou", captured.region)

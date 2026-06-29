@@ -251,6 +251,10 @@ func InitDatabase() error {
 			&models.TransferLog{},
 			&models.ChangePasswordLog{},
 			&models.ForgetPasswordLog{},
+			// 通知与验证码发送记录（verify_code 已改为加盐哈希存储）
+			&models.Notification{},
+			&models.EmailLog{},
+			&models.SMSLog{},
 			// 状态码映射
 			&models.ErrorCodeMapping{},
 		)

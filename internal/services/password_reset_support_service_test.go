@@ -117,12 +117,15 @@ func TestPasswordResetSupportServiceVerifyCodeMarksUsed(t *testing.T) {
 	service := NewPasswordResetSupportService(db)
 	now := time.Date(2026, 5, 15, 10, 0, 0, 0, time.UTC)
 	expiresAt := now.Add(10 * time.Minute)
+	emailSalt := models.GenerateSalt()
+	smsSalt := models.GenerateSalt()
 	emailLog := models.EmailLog{
 		AppID:               "app-verify",
 		ToUserID:            "user-verify",
 		ToEmail:             "user@example.com",
 		Subject:             "subject",
-		VerifyCode:          "111111",
+		VerifyCode:          models.HashAnswer("111111", emailSalt),
+		VerifyCodeSalt:      emailSalt,
 		VerifyCodeExpiresAt: &expiresAt,
 		Status:              models.EmailStatusSuccess,
 		CreatedAt:           now,
@@ -132,7 +135,8 @@ func TestPasswordResetSupportServiceVerifyCodeMarksUsed(t *testing.T) {
 		ToUserID:            "user-verify",
 		ToPhone:             "13800138000",
 		Content:             "content",
-		VerifyCode:          "222222",
+		VerifyCode:          models.HashAnswer("222222", smsSalt),
+		VerifyCodeSalt:      smsSalt,
 		VerifyCodeExpiresAt: &expiresAt,
 		Status:              models.SMSStatusSuccess,
 		CreatedAt:           now,
@@ -145,13 +149,71 @@ func TestPasswordResetSupportServiceVerifyCodeMarksUsed(t *testing.T) {
 	require.True(t, ok)
 	require.NoError(t, db.Where("log_id = ?", emailLog.LogID).First(&emailLog).Error)
 	require.Empty(t, emailLog.VerifyCode)
+	require.Empty(t, emailLog.VerifyCodeSalt)
 
 	ok, err = service.VerifySMSCode("user-verify", "13800138000", "222222", now)
 	require.NoError(t, err)
 	require.True(t, ok)
 	require.NoError(t, db.Where("log_id = ?", smsLog.LogID).First(&smsLog).Error)
 	require.Empty(t, smsLog.VerifyCode)
+	require.Empty(t, smsLog.VerifyCodeSalt)
 }
+
+// TestPasswordResetSupportServiceStoresVerifyCodeHashed 验证验证码不得以明文存储：
+// 入库后 verify_code 字段应为加盐哈希，且通过服务层创建的记录可被正确校验、
+// 错误验证码应被拒绝。
+func TestPasswordResetSupportServiceStoresVerifyCodeHashed(t *testing.T) {
+	db := setupPasswordResetSupportServiceTestDB(t)
+	service := NewPasswordResetSupportService(db)
+	now := time.Date(2026, 5, 15, 10, 0, 0, 0, time.UTC)
+	expiresAt := now.Add(10 * time.Minute)
+	app := &models.App{AppID: "app-hash", Name: "Hash App"}
+
+	t.Run("email code stored hashed and verifiable", func(t *testing.T) {
+		user := &models.LicenseUser{UserID: "user-email-hash", Username: "u", Email: "hash@example.com"}
+		emailLog, err := service.CreateEmailCodeLog(app, user, "987654", expiresAt)
+		require.NoError(t, err)
+		require.NoError(t, service.MarkEmailCodeLogSent(emailLog, now))
+
+		var stored models.EmailLog
+		require.NoError(t, db.Where("log_id = ?", emailLog.LogID).First(&stored).Error)
+		require.NotEqual(t, "987654", stored.VerifyCode, "verify_code must not be stored as plaintext")
+		require.Len(t, stored.VerifyCode, 64, "verify_code should be a 64-char SHA-256 hex")
+		require.NotEmpty(t, stored.VerifyCodeSalt)
+
+		ok, err := service.VerifyEmailCode("user-email-hash", "hash@example.com", "987654", now)
+		require.NoError(t, err)
+		require.True(t, ok)
+
+		// 校验成功后应清空哈希与盐
+		require.NoError(t, db.Where("log_id = ?", emailLog.LogID).First(&stored).Error)
+		require.Empty(t, stored.VerifyCode)
+		require.Empty(t, stored.VerifyCodeSalt)
+	})
+
+	t.Run("sms code stored hashed and wrong code rejected", func(t *testing.T) {
+		user := &models.LicenseUser{UserID: "user-sms-hash", Username: "u", Phone: "13800138888"}
+		smsLog, err := service.CreateSMSCodeLog(app, user, "444555", models.SMSProviderAliyun, expiresAt)
+		require.NoError(t, err)
+		require.NoError(t, service.MarkSMSCodeLogSent(smsLog, now, "msg-id"))
+
+		var stored models.SMSLog
+		require.NoError(t, db.Where("log_id = ?", smsLog.LogID).First(&stored).Error)
+		require.NotEqual(t, "444555", stored.VerifyCode)
+		require.Len(t, stored.VerifyCode, 64)
+		require.NotEmpty(t, stored.VerifyCodeSalt)
+
+		ok, err := service.VerifySMSCode("user-sms-hash", "13800138888", "000000", now)
+		require.NoError(t, err)
+		require.False(t, ok, "wrong code must be rejected")
+
+		// 错误码不应清空记录，正确的码仍可用
+		ok, err = service.VerifySMSCode("user-sms-hash", "13800138888", "444555", now)
+		require.NoError(t, err)
+		require.True(t, ok)
+	})
+}
+
 
 func TestPasswordResetSupportServiceCooldownAndDailyLimit(t *testing.T) {
 	db := setupPasswordResetSupportServiceTestDB(t)

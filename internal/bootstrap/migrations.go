@@ -23,6 +23,7 @@ func RunStartupMigrations() {
 	clearPlaintextAppKeys()
 	migrateAppX25519Keys()
 	migrateAppVersionKeys()
+	scrubPlaintextVerifyCodes()
 }
 
 // checkPlaintextAppKeys 检查数据库中的明文密钥状态
@@ -140,4 +141,39 @@ func migrateAppVersionKeys() {
 	}
 
 	kit.SugaredLogger.Debug("[迁移] 版本密钥迁移完成")
+}
+
+// scrubPlaintextVerifyCodes 清空历史明文验证码。
+// 旧版本将验证码以明文写入 email_logs/sms_logs.verify_code；新版本改为加盐哈希后，
+// 这些遗留记录既无法被新校验逻辑识别（缺少 salt），又会在数据库泄露时暴露验证码。
+// 该迁移幂等：仅清空 verify_code_salt 为空且 verify_code 非空的遗留行。
+func scrubPlaintextVerifyCodes() {
+	type tableSpec struct {
+		name   string
+		column string
+	}
+	tables := []tableSpec{
+		{name: "email_logs", column: "verify_code"},
+		{name: "sms_logs", column: "verify_code"},
+	}
+
+	for _, tbl := range tables {
+		var count int64
+		// 表可能尚未创建（auto_migrate 关闭且从未写入），查询失败时跳过
+		core.DB.Raw(
+			"SELECT COUNT(*) FROM "+tbl.name+" WHERE "+tbl.column+" IS NOT NULL AND "+tbl.column+" != '' AND (verify_code_salt IS NULL OR verify_code_salt = '')",
+		).Scan(&count)
+		if count == 0 {
+			continue
+		}
+
+		result := core.DB.Exec(
+			"UPDATE " + tbl.name + " SET " + tbl.column + " = '' WHERE " + tbl.column + " IS NOT NULL AND " + tbl.column + " != '' AND (verify_code_salt IS NULL OR verify_code_salt = '')",
+		)
+		if result.Error != nil {
+			kit.SugaredLogger.Warnf("[安全] 清空 %s 明文验证码失败: %v", tbl.name, result.Error)
+		} else if result.RowsAffected > 0 {
+			kit.SugaredLogger.Infof("[安全] 已清空 %d 条 %s 明文验证码遗留记录", result.RowsAffected, tbl.name)
+		}
+	}
 }

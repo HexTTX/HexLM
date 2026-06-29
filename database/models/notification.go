@@ -21,17 +21,18 @@ type EmailLog struct {
 	Content  string `gorm:"type:text;column:content" json:"content"`
 	Template string `gorm:"size:50;column:template" json:"template"`
 
-	// 验证码信息
-	VerifyCode          string     `gorm:"size:10;column:verify_code" json:"verify_code"`
+	// 验证码信息（verify_code 仅存储加盐 SHA-256 哈希，不存明文）
+	VerifyCode          string     `gorm:"size:64;column:verify_code" json:"verify_code"`
+	VerifyCodeSalt      string     `gorm:"size:32;column:verify_code_salt" json:"-"`
 	VerifyCodeExpiresAt *time.Time `gorm:"column:verify_code_expires_at" json:"verify_code_expires_at"`
 
 	// 发送状态
-	Status       string `gorm:"size:20;default:'pending';column:status;index" json:"status"`
-	ErrorMessage string `gorm:"size:500;column:error_message" json:"error_message"`
+	Status       string     `gorm:"size:20;default:'pending';column:status;index" json:"status"`
+	ErrorMessage string     `gorm:"size:500;column:error_message" json:"error_message"`
 
 	// 第三方信息
-	Provider  string `gorm:"size:50;column:provider" json:"provider"`
-	MessageID string `gorm:"size:100;column:message_id" json:"message_id"`
+	Provider  string     `gorm:"size:50;column:provider" json:"provider"`
+	MessageID string     `gorm:"size:100;column:message_id" json:"message_id"`
 
 	// 重试信息
 	RetryCount  int        `gorm:"default:0;column:retry_count" json:"retry_count"`
@@ -78,8 +79,9 @@ type SMSLog struct {
 	Template     string `gorm:"size:50;column:template" json:"template"`
 	TemplateCode string `gorm:"size:50;column:template_code" json:"template_code"`
 
-	// 验证码信息
-	VerifyCode          string     `gorm:"size:10;column:verify_code" json:"verify_code"`
+	// 验证码信息（verify_code 仅存储加盐 SHA-256 哈希，不存明文）
+	VerifyCode          string     `gorm:"size:64;column:verify_code" json:"verify_code"`
+	VerifyCodeSalt      string     `gorm:"size:32;column:verify_code_salt" json:"-"`
 	VerifyCodeExpiresAt *time.Time `gorm:"column:verify_code_expires_at" json:"verify_code_expires_at"`
 
 	// 发送状态
