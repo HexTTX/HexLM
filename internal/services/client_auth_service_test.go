@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"hexlm/database/core"
 	"hexlm/database/models"
 	"hexlm/internal/biztime"
 
@@ -1125,6 +1126,12 @@ func TestClientAuthServiceCheckResetPasswordAllowsValidToken(t *testing.T) {
 
 func TestClientAuthServiceCommitResetPasswordUpdatesUserAndSessions(t *testing.T) {
 	db := setupClientAuthServiceTestDB(t)
+	oldCache := core.Cache
+	cache := &recordingCache{}
+	core.Cache = cache
+	t.Cleanup(func() {
+		core.Cache = oldCache
+	})
 	service := NewClientAuthService(db)
 	now := time.Date(2026, 5, 12, 11, 0, 0, 0, time.UTC)
 	app := &models.App{AppID: "app-reset-password-commit"}
@@ -1196,10 +1203,12 @@ func TestClientAuthServiceCommitResetPasswordUpdatesUserAndSessions(t *testing.T
 	var sameAppSession models.Session
 	require.NoError(t, db.Where("session_id = ?", "session-reset-password-same-app").First(&sameAppSession).Error)
 	require.Equal(t, models.SessionStatusOffline, sameAppSession.Status)
+	require.Contains(t, cache.deleted, core.SessionCachePrefix+"token-reset-password-same-app")
 
 	var otherAppSession models.Session
 	require.NoError(t, db.Where("session_id = ?", "session-reset-password-other-app").First(&otherAppSession).Error)
 	require.Equal(t, models.SessionStatusOnline, otherAppSession.Status)
+	require.NotContains(t, cache.deleted, core.SessionCachePrefix+"token-reset-password-other-app")
 
 	var otherUserSession models.Session
 	require.NoError(t, db.Where("session_id = ?", "session-reset-password-other-user").First(&otherUserSession).Error)

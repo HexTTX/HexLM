@@ -15,6 +15,23 @@ import (
 	"gorm.io/gorm"
 )
 
+type recordingCache struct {
+	deleted []string
+}
+
+func (c *recordingCache) Get(string) (string, error) {
+	return "", nil
+}
+
+func (c *recordingCache) Set(string, string, time.Duration) error {
+	return nil
+}
+
+func (c *recordingCache) Delete(key string) error {
+	c.deleted = append(c.deleted, key)
+	return nil
+}
+
 func setupSessionServiceTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
 
@@ -384,6 +401,44 @@ func TestSessionServiceLogoutSessionMarksOffline(t *testing.T) {
 	var storedSession models.Session
 	require.NoError(t, db.Where("session_id = ?", session.SessionID).First(&storedSession).Error)
 	require.Equal(t, models.SessionStatusOffline, storedSession.Status)
+}
+
+func TestSessionServiceLogoutSessionDeletesSessionCache(t *testing.T) {
+	db := setupSessionServiceTestDB(t)
+	cache := &recordingCache{}
+	core.Cache = cache
+	service := NewSessionService(db)
+	session := &models.Session{
+		SessionID:    "session-logout-cache",
+		AppID:        "app-logout-cache",
+		UserID:       "user-logout-cache",
+		SessionToken: "token-logout-cache",
+		Status:       models.SessionStatusOnline,
+	}
+	require.NoError(t, db.Create(session).Error)
+
+	require.NoError(t, service.LogoutSession(session))
+
+	require.Contains(t, cache.deleted, core.SessionCachePrefix+"token-logout-cache")
+}
+
+func TestSessionServiceKickSessionDeletesSessionCache(t *testing.T) {
+	db := setupSessionServiceTestDB(t)
+	cache := &recordingCache{}
+	core.Cache = cache
+	service := NewSessionService(db)
+	session := &models.Session{
+		SessionID:    "session-kick-cache",
+		AppID:        "app-kick-cache",
+		UserID:       "user-kick-cache",
+		SessionToken: "token-kick-cache",
+		Status:       models.SessionStatusOnline,
+	}
+	require.NoError(t, db.Create(session).Error)
+
+	require.NoError(t, service.KickSession(session.SessionID))
+
+	require.Contains(t, cache.deleted, core.SessionCachePrefix+"token-kick-cache")
 }
 
 func TestSessionServiceListAdminSessionsFiltersAndPaginates(t *testing.T) {

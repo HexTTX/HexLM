@@ -957,6 +957,7 @@ func (s *ClientAuthService) CommitResetPassword(input ResetPasswordCommitInput) 
 		return fmt.Errorf("%w: %v", ErrResetPasswordHashFailed, err)
 	}
 
+	var sessionTokens []string
 	if err := s.db.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Model(input.User).Updates(map[string]interface{}{
 			"password_hash":          string(hashedPassword),
@@ -969,6 +970,12 @@ func (s *ClientAuthService) CommitResetPassword(input ResetPasswordCommitInput) 
 			return err
 		}
 
+		if err := tx.Model(&models.Session{}).
+			Where("app_id = ? AND user_id = ?", input.App.AppID, input.User.UserID).
+			Pluck("session_token", &sessionTokens).Error; err != nil {
+			return err
+		}
+
 		return tx.Model(&models.Session{}).
 			Where("app_id = ? AND user_id = ?", input.App.AppID, input.User.UserID).
 			Update("status", models.SessionStatusOffline).Error
@@ -976,6 +983,7 @@ func (s *ClientAuthService) CommitResetPassword(input ResetPasswordCommitInput) 
 		return err
 	}
 
+	deleteSessionTokenCaches(sessionTokens)
 	input.User.PasswordHash = string(hashedPassword)
 	input.User.PendingVerifyCode = ""
 	input.User.PendingVerifyExpires = nil

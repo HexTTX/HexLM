@@ -287,9 +287,17 @@ func (s *SessionService) generateSessionToken() string {
 
 // KickSession 踢出会话
 func (s *SessionService) KickSession(sessionID string) error {
-	return s.db.Model(&models.Session{}).
+	var session models.Session
+	if err := s.db.Where("session_id = ?", sessionID).First(&session).Error; err != nil {
+		return err
+	}
+	if err := s.db.Model(&models.Session{}).
 		Where("session_id = ?", sessionID).
-		Update("status", models.SessionStatusOffline).Error
+		Update("status", models.SessionStatusOffline).Error; err != nil {
+		return err
+	}
+	deleteSessionTokenCache(session.SessionToken)
+	return nil
 }
 
 // LogoutSession 将当前客户端会话标记为离线。
@@ -301,7 +309,21 @@ func (s *SessionService) LogoutSession(session *models.Session) error {
 		return err
 	}
 	session.Status = models.SessionStatusOffline
+	deleteSessionTokenCache(session.SessionToken)
 	return nil
+}
+
+func deleteSessionTokenCache(token string) {
+	if token == "" {
+		return
+	}
+	core.DeleteSessionCache(token)
+}
+
+func deleteSessionTokenCaches(tokens []string) {
+	for _, token := range tokens {
+		deleteSessionTokenCache(token)
+	}
 }
 
 // KickUserSessions 踢出用户所有会话

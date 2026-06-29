@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"hexlm/database/core"
 	"hexlm/database/models"
 
 	"github.com/glebarez/sqlite"
@@ -257,6 +258,12 @@ func TestLicenseUserManagementServiceBatchOperations(t *testing.T) {
 
 func TestLicenseUserManagementServiceAdminActions(t *testing.T) {
 	db := setupLicenseUserManagementServiceTestDB(t)
+	oldCache := core.Cache
+	cache := &recordingCache{}
+	core.Cache = cache
+	t.Cleanup(func() {
+		core.Cache = oldCache
+	})
 	service := NewLicenseUserManagementService(db)
 	now := time.Date(2026, 5, 15, 10, 0, 0, 0, time.UTC)
 	expiresAt := now.Add(24 * time.Hour)
@@ -298,6 +305,7 @@ func TestLicenseUserManagementServiceAdminActions(t *testing.T) {
 	var session models.Session
 	require.NoError(t, db.Where("session_id = ?", "session-1").First(&session).Error)
 	require.Equal(t, models.SessionStatusOffline, session.Status)
+	require.Contains(t, cache.deleted, core.SessionCachePrefix+"token-1")
 
 	require.NoError(t, service.SaveManualResetCode(&user, "abcd1234", expiresAt))
 	require.NoError(t, db.Where("user_id = ?", "user-1").First(&user).Error)

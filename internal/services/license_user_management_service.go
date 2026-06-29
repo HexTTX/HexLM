@@ -338,7 +338,8 @@ func (s *LicenseUserManagementService) AdminUnbindDevice(user *models.LicenseUse
 
 // AdminResetPassword 管理员重置终端用户密码并下线会话。
 func (s *LicenseUserManagementService) AdminResetPassword(user *models.LicenseUser, passwordHash string) error {
-	return s.db.Transaction(func(tx *gorm.DB) error {
+	var sessionTokens []string
+	if err := s.db.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Model(user).Updates(map[string]interface{}{
 			"password_hash":          passwordHash,
 			"pending_verify_code":    "",
@@ -348,10 +349,19 @@ func (s *LicenseUserManagementService) AdminResetPassword(user *models.LicenseUs
 		}).Error; err != nil {
 			return err
 		}
+		if err := tx.Model(&models.Session{}).
+			Where("app_id = ? AND user_id = ?", user.AppID, user.UserID).
+			Pluck("session_token", &sessionTokens).Error; err != nil {
+			return err
+		}
 		return tx.Model(&models.Session{}).
 			Where("app_id = ? AND user_id = ?", user.AppID, user.UserID).
 			Update("status", models.SessionStatusOffline).Error
-	})
+	}); err != nil {
+		return err
+	}
+	deleteSessionTokenCaches(sessionTokens)
+	return nil
 }
 
 // SaveManualResetCode 保存人工重置码。
