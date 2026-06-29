@@ -75,76 +75,104 @@ func (s *TransferService) TransferAccount(app *models.App, user *models.LicenseU
 		}
 	}()
 
+	var sourceUser models.LicenseUser
+	if err := tx.Where("user_id = ? AND app_id = ?", user.UserID, app.AppID).First(&sourceUser).Error; err != nil {
+		tx.Rollback()
+		s.CreateTransferLog(app.AppID, "account", user.Username, toUsername, "", ctx, "failed", "转赠用户不存在", user.UserID, user.Username, "", "", 0, 0, 0, 0, 0, 0, 0, 0)
+		return nil, err
+	}
+
 	var targetUser models.LicenseUser
 	if err := tx.Where("app_id = ? AND username = ?", app.AppID, toUsername).First(&targetUser).Error; err != nil {
 		tx.Rollback()
-		s.CreateTransferLog(app.AppID, "account", user.Username, toUsername, "", ctx, "failed", "转赠对象不存在", user.UserID, user.Username, "", "", 0, 0, 0, 0, 0, 0, 0, 0)
+		s.CreateTransferLog(app.AppID, "account", sourceUser.Username, toUsername, "", ctx, "failed", "转赠对象不存在", sourceUser.UserID, sourceUser.Username, "", "", 0, 0, 0, 0, 0, 0, 0, 0)
 		return nil, ErrTransferTargetNotExist
 	}
 
 	if targetUser.Status == models.UserStatusBanned {
 		tx.Rollback()
-		s.CreateTransferLog(app.AppID, "account", user.Username, toUsername, "", ctx, "failed", "对象已被封禁，禁止转赠", user.UserID, user.Username, "", "", 0, 0, 0, 0, 0, 0, 0, 0)
+		s.CreateTransferLog(app.AppID, "account", sourceUser.Username, toUsername, "", ctx, "failed", "对象已被封禁，禁止转赠", sourceUser.UserID, sourceUser.Username, "", "", 0, 0, 0, 0, 0, 0, 0, 0)
 		return nil, ErrTransferTargetBanned
 	}
 
 	hasBalance := false
 	switch app.BillingMode {
 	case "points":
-		hasBalance = user.BalancePoints > 0
+		hasBalance = sourceUser.BalancePoints > 0
 	default:
-		hasBalance = user.BalanceTime > 0
+		hasBalance = sourceUser.BalanceTime > 0
 	}
 	if !hasBalance {
 		tx.Rollback()
-		s.CreateTransferLog(app.AppID, "account", user.Username, toUsername, "", ctx, "failed", "余额不足，无法转赠", user.UserID, user.Username, "", "", 0, 0, 0, 0, 0, 0, 0, 0)
+		s.CreateTransferLog(app.AppID, "account", sourceUser.Username, toUsername, "", ctx, "failed", "余额不足，无法转赠", sourceUser.UserID, sourceUser.Username, "", "", 0, 0, 0, 0, 0, 0, 0, 0)
 		return nil, ErrTransferInsufficient
 	}
 
-	fromBeforeTime := user.BalanceTime
-	fromBeforePoints := user.BalancePoints
+	fromBeforeTime := sourceUser.BalanceTime
+	fromBeforePoints := sourceUser.BalancePoints
 	toBeforeTime := targetUser.BalanceTime
 	toBeforePoints := targetUser.BalancePoints
-	toAfterTime := targetUser.BalanceTime + user.BalanceTime
-	toAfterPoints := targetUser.BalancePoints + user.BalancePoints
+	toAfterTime := targetUser.BalanceTime + sourceUser.BalanceTime
+	toAfterPoints := targetUser.BalancePoints + sourceUser.BalancePoints
 
-	if err := tx.Model(user).Updates(map[string]interface{}{
+	sourceUpdate := tx.Model(&models.LicenseUser{}).
+		Where("user_id = ? AND app_id = ?", sourceUser.UserID, app.AppID)
+	if app.BillingMode == "points" {
+		sourceUpdate = sourceUpdate.Where("balance_points = ?", fromBeforePoints)
+	} else {
+		sourceUpdate = sourceUpdate.Where("balance_time = ?", fromBeforeTime)
+	}
+	sourceResult := sourceUpdate.Updates(map[string]interface{}{
 		"balance_time":   0,
 		"balance_points": 0,
-	}).Error; err != nil {
+	})
+	if sourceResult.Error != nil {
 		tx.Rollback()
-		s.CreateTransferLog(app.AppID, "account", user.Username, toUsername, "", ctx, "failed", "扣除转赠用户余额失败", user.UserID, user.Username, "", "", 0, 0, 0, 0, 0, 0, 0, 0)
-		return nil, err
+		s.CreateTransferLog(app.AppID, "account", sourceUser.Username, toUsername, "", ctx, "failed", "扣除转赠用户余额失败", sourceUser.UserID, sourceUser.Username, "", "", 0, 0, 0, 0, 0, 0, 0, 0)
+		return nil, sourceResult.Error
+	}
+	if sourceResult.RowsAffected == 0 {
+		tx.Rollback()
+		s.CreateTransferLog(app.AppID, "account", sourceUser.Username, toUsername, "", ctx, "failed", "余额已变化，请重试", sourceUser.UserID, sourceUser.Username, "", "", 0, 0, 0, 0, 0, 0, 0, 0)
+		return nil, ErrTransferInsufficient
 	}
 
-	if err := tx.Model(targetUser).Updates(map[string]interface{}{
-		"balance_time":   toAfterTime,
-		"balance_points": toAfterPoints,
-	}).Error; err != nil {
+	targetResult := tx.Model(&models.LicenseUser{}).
+		Where("user_id = ? AND app_id = ? AND status <> ?", targetUser.UserID, app.AppID, models.UserStatusBanned).
+		Updates(map[string]interface{}{
+			"balance_time":   gorm.Expr("balance_time + ?", fromBeforeTime),
+			"balance_points": gorm.Expr("balance_points + ?", fromBeforePoints),
+		})
+	if targetResult.Error != nil {
 		tx.Rollback()
-		s.CreateTransferLog(app.AppID, "account", user.Username, toUsername, "", ctx, "failed", "增加目标用户余额失败", user.UserID, user.Username, "", "", 0, 0, 0, 0, 0, 0, 0, 0)
-		return nil, err
+		s.CreateTransferLog(app.AppID, "account", sourceUser.Username, toUsername, "", ctx, "failed", "增加目标用户余额失败", sourceUser.UserID, sourceUser.Username, "", "", 0, 0, 0, 0, 0, 0, 0, 0)
+		return nil, targetResult.Error
+	}
+	if targetResult.RowsAffected == 0 {
+		tx.Rollback()
+		s.CreateTransferLog(app.AppID, "account", sourceUser.Username, toUsername, "", ctx, "failed", "转赠对象状态已变化，请重试", sourceUser.UserID, sourceUser.Username, "", "", 0, 0, 0, 0, 0, 0, 0, 0)
+		return nil, ErrTransferTargetBanned
 	}
 
 	if err := tx.Commit().Error; err != nil {
-		s.CreateTransferLog(app.AppID, "account", user.Username, toUsername, "", ctx, "failed", "事务提交失败", user.UserID, user.Username, "", "", 0, 0, 0, 0, 0, 0, 0, 0)
+		s.CreateTransferLog(app.AppID, "account", sourceUser.Username, toUsername, "", ctx, "failed", "事务提交失败", sourceUser.UserID, sourceUser.Username, "", "", 0, 0, 0, 0, 0, 0, 0, 0)
 		return nil, err
 	}
 
 	user.BalanceTime = 0
 	user.BalancePoints = 0
 
-	s.CreateTransferLog(app.AppID, "account", user.Username, toUsername, "", ctx, "success", "", user.UserID, user.Username, targetUser.UserID, targetUser.Username, fromBeforeTime, fromBeforePoints, toBeforeTime, toBeforePoints, 0, 0, targetUser.BalanceTime, targetUser.BalancePoints)
+	s.CreateTransferLog(app.AppID, "account", sourceUser.Username, toUsername, "", ctx, "success", "", sourceUser.UserID, sourceUser.Username, targetUser.UserID, targetUser.Username, fromBeforeTime, fromBeforePoints, toBeforeTime, toBeforePoints, 0, 0, toAfterTime, toAfterPoints)
 
 	return &AccountTransferResult{
-		FromUsername:      user.Username,
+		FromUsername:      sourceUser.Username,
 		ToUsername:        targetUser.Username,
 		TransferredTime:   fromBeforeTime,
 		TransferredPoints: fromBeforePoints,
 		FromBalanceTime:   0,
 		FromBalancePoints: 0,
-		ToBalanceTime:     targetUser.BalanceTime,
-		ToBalancePoints:   targetUser.BalancePoints,
+		ToBalanceTime:     toAfterTime,
+		ToBalancePoints:   toAfterPoints,
 	}, nil
 }
 
@@ -206,22 +234,38 @@ func (s *TransferService) TransferCard(app *models.App, fromCode, toCode string,
 	toAfterTime := toCard.TimeValue + fromCard.TimeValue
 	toAfterPoints := toCard.PointsValue + fromCard.PointsValue
 
-	if err := tx.Model(fromCard).Updates(map[string]interface{}{
-		"time_value":   0,
-		"points_value": 0,
-	}).Error; err != nil {
+	fromResult := tx.Model(&models.Card{}).
+		Where("card_id = ? AND status = ?", fromCard.CardID, models.CardStatusUnused).
+		Updates(map[string]interface{}{
+			"time_value":   0,
+			"points_value": 0,
+		})
+	if fromResult.Error != nil {
 		tx.Rollback()
 		s.CreateTransferLog(app.AppID, "card", fromCode, toCode, fromCode, ctx, "failed", "扣除源卡密余额失败", "", "", "", "", 0, 0, 0, 0, 0, 0, 0, 0)
-		return nil, err
+		return nil, fromResult.Error
+	}
+	if fromResult.RowsAffected == 0 {
+		tx.Rollback()
+		s.CreateTransferLog(app.AppID, "card", fromCode, toCode, fromCode, ctx, "failed", "源卡密已使用或已过期", "", "", "", "", 0, 0, 0, 0, 0, 0, 0, 0)
+		return nil, ErrTransferCardAlreadyUsed
 	}
 
-	if err := tx.Model(toCard).Updates(map[string]interface{}{
-		"time_value":   toAfterTime,
-		"points_value": toAfterPoints,
-	}).Error; err != nil {
+	toResult := tx.Model(&models.Card{}).
+		Where("card_id = ? AND status = ?", toCard.CardID, models.CardStatusUnused).
+		Updates(map[string]interface{}{
+			"time_value":   gorm.Expr("time_value + ?", fromCard.TimeValue),
+			"points_value": gorm.Expr("points_value + ?", fromCard.PointsValue),
+		})
+	if toResult.Error != nil {
 		tx.Rollback()
 		s.CreateTransferLog(app.AppID, "card", fromCode, toCode, fromCode, ctx, "failed", "增加目标卡密余额失败", "", "", "", "", 0, 0, 0, 0, 0, 0, 0, 0)
-		return nil, err
+		return nil, toResult.Error
+	}
+	if toResult.RowsAffected == 0 {
+		tx.Rollback()
+		s.CreateTransferLog(app.AppID, "card", fromCode, toCode, fromCode, ctx, "failed", "目标卡密已使用或已过期", "", "", "", "", 0, 0, 0, 0, 0, 0, 0, 0)
+		return nil, ErrTransferCardAlreadyUsed
 	}
 
 	if err := tx.Commit().Error; err != nil {
@@ -229,7 +273,7 @@ func (s *TransferService) TransferCard(app *models.App, fromCode, toCode string,
 		return nil, err
 	}
 
-	s.CreateTransferLog(app.AppID, "card", fromCode, toCode, fromCode, ctx, "success", "", "", "", "", "", fromBeforeTime, fromBeforePoints, fromBeforeTime, fromBeforePoints, toCard.TimeValue, toCard.PointsValue, 0, 0)
+	s.CreateTransferLog(app.AppID, "card", fromCode, toCode, fromCode, ctx, "success", "", "", "", "", "", fromBeforeTime, fromBeforePoints, fromBeforeTime, fromBeforePoints, toCard.TimeValue, toCard.PointsValue, toAfterTime, toAfterPoints)
 
 	return &CardTransferResult{
 		FromCardCode:      fromCard.Code,
@@ -238,8 +282,8 @@ func (s *TransferService) TransferCard(app *models.App, fromCode, toCode string,
 		TransferredPoints: fromBeforePoints,
 		FromBalanceTime:   0,
 		FromBalancePoints: 0,
-		ToBalanceTime:     toCard.TimeValue,
-		ToBalancePoints:   toCard.PointsValue,
+		ToBalanceTime:     toAfterTime,
+		ToBalancePoints:   toAfterPoints,
 	}, nil
 }
 

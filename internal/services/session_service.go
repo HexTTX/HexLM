@@ -862,6 +862,9 @@ func (s *SessionService) SwitchUserDevice(app *models.App, user *models.LicenseU
 	oldDeviceID := lockedUser.DeviceID
 	method := ""
 	cost := 0
+	var freeQuotaValue interface{}
+	var balanceTimeValue interface{}
+	var balancePointsValue interface{}
 	updates := map[string]interface{}{
 		"device_id":          newDeviceID,
 		"unbind_count_today": lockedUser.UnbindCountToday + 1,
@@ -870,15 +873,18 @@ func (s *SessionService) SwitchUserDevice(app *models.App, user *models.LicenseU
 
 	if lockedUser.UnbindQuota > 0 && !dailyLimited {
 		method = "free_quota"
-		updates["unbind_quota"] = lockedUser.UnbindQuota - 1
+		updates["unbind_quota"] = gorm.Expr("unbind_quota - ?", 1)
+		freeQuotaValue = lockedUser.UnbindQuota - 1
 	} else if s.deviceSwitchBalanceEnough(app, &lockedUser) && !dailyLimited {
 		method = "balance"
 		if app.UnbindCostTime > 0 {
-			updates["balance_time"] = lockedUser.BalanceTime - app.UnbindCostTime
+			updates["balance_time"] = gorm.Expr("balance_time - ?", app.UnbindCostTime)
+			balanceTimeValue = lockedUser.BalanceTime - app.UnbindCostTime
 			cost += app.UnbindCostTime
 		}
 		if app.UnbindCost > 0 {
-			updates["balance_points"] = lockedUser.BalancePoints - app.UnbindCost
+			updates["balance_points"] = gorm.Expr("balance_points - ?", app.UnbindCost)
+			balancePointsValue = lockedUser.BalancePoints - app.UnbindCost
 			cost += app.UnbindCost
 		}
 	} else {
@@ -904,20 +910,44 @@ func (s *SessionService) SwitchUserDevice(app *models.App, user *models.LicenseU
 			tx.Rollback()
 			return nil, fmt.Errorf("解绑卡已过期")
 		}
-		if err := tx.Model(&card).Updates(map[string]interface{}{
-			"status":  models.CardStatusRecharged,
-			"used_by": lockedUser.UserID,
-			"used_at": now,
-		}).Error; err != nil {
+		claim := tx.Model(&models.Card{}).
+			Where("card_id = ? AND status = ?", card.CardID, models.CardStatusUnused).
+			Updates(map[string]interface{}{
+				"status":  models.CardStatusRecharged,
+				"used_by": lockedUser.UserID,
+				"used_at": now,
+			})
+		if claim.Error != nil {
 			tx.Rollback()
-			return nil, err
+			return nil, claim.Error
+		}
+		if claim.RowsAffected == 0 {
+			tx.Rollback()
+			return nil, fmt.Errorf("解绑卡已使用或不可用")
 		}
 		method = "unbind_card"
 	}
 
-	if err := tx.Model(&lockedUser).Updates(updates).Error; err != nil {
+	userUpdate := tx.Model(&models.LicenseUser{}).Where("user_id = ?", lockedUser.UserID)
+	if method == "free_quota" {
+		userUpdate = userUpdate.Where("unbind_quota > 0")
+	}
+	if method == "balance" {
+		if app.UnbindCostTime > 0 {
+			userUpdate = userUpdate.Where("balance_time >= ?", app.UnbindCostTime)
+		}
+		if app.UnbindCost > 0 {
+			userUpdate = userUpdate.Where("balance_points >= ?", app.UnbindCost)
+		}
+	}
+	result := userUpdate.Updates(updates)
+	if result.Error != nil {
 		tx.Rollback()
-		return nil, err
+		return nil, result.Error
+	}
+	if result.RowsAffected == 0 {
+		tx.Rollback()
+		return nil, fmt.Errorf("设备换绑条件已变化，请重试")
 	}
 	if err := tx.Model(&models.Session{}).
 		Where("app_id = ? AND user_id = ?", app.AppID, lockedUser.UserID).
@@ -951,22 +981,22 @@ func (s *SessionService) SwitchUserDevice(app *models.App, user *models.LicenseU
 	user.DeviceID = newDeviceID
 	user.UnbindCountToday = lockedUser.UnbindCountToday + 1
 	user.LastUnbindAt = &now
-	if freeQuota, ok := updates["unbind_quota"].(int); ok {
+	if freeQuota, ok := freeQuotaValue.(int); ok {
 		user.UnbindQuota = freeQuota
 	}
-	if balanceTime, ok := updates["balance_time"].(int); ok {
+	if balanceTime, ok := balanceTimeValue.(int); ok {
 		user.BalanceTime = balanceTime
 	}
-	if balancePoints, ok := updates["balance_points"].(int); ok {
+	if balancePoints, ok := balancePointsValue.(int); ok {
 		user.BalancePoints = balancePoints
 	}
 
 	return &DeviceSwitchResult{
 		Method:          method,
 		DeviceID:        newDeviceID,
-		FreeQuota:       updates["unbind_quota"],
-		BalanceTime:     updates["balance_time"],
-		BalancePoints:   updates["balance_points"],
+		FreeQuota:       freeQuotaValue,
+		BalanceTime:     balanceTimeValue,
+		BalancePoints:   balancePointsValue,
 		IncludeBalances: true,
 	}, nil
 }

@@ -184,8 +184,8 @@ func TestClientTransferAccountUsesTransferServiceAndKeepsResponseShape(t *testin
 	require.Equal(t, float64(5), data["transferred_points"])
 	require.Equal(t, float64(0), data["from_balance_time"])
 	require.Equal(t, float64(0), data["from_balance_points"])
-	require.Equal(t, float64(20), data["to_balance_time"])
-	require.Equal(t, float64(7), data["to_balance_points"])
+	require.Equal(t, float64(30), data["to_balance_time"])
+	require.Equal(t, float64(12), data["to_balance_points"])
 
 	var storedUser models.LicenseUser
 	require.NoError(t, db.Where("user_id = ?", user.UserID).First(&storedUser).Error)
@@ -236,8 +236,8 @@ func TestClientTransferCardUsesTransferServiceAndKeepsResponseShape(t *testing.T
 	require.Equal(t, float64(5), data["transferred_points"])
 	require.Equal(t, float64(0), data["from_balance_time"])
 	require.Equal(t, float64(0), data["from_balance_points"])
-	require.Equal(t, float64(20), data["to_balance_time"])
-	require.Equal(t, float64(7), data["to_balance_points"])
+	require.Equal(t, float64(30), data["to_balance_time"])
+	require.Equal(t, float64(12), data["to_balance_points"])
 
 	var storedFrom models.Card
 	require.NoError(t, db.Where("code = ?", fromCard.Code).First(&storedFrom).Error)

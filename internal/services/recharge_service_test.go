@@ -1,6 +1,8 @@
 package services
 
 import (
+	"errors"
+	"sync"
 	"testing"
 	"time"
 
@@ -113,6 +115,58 @@ func TestRechargeServiceRechargeSuccessUpdatesBalancesCardAndLog(t *testing.T) {
 	require.Equal(t, 60, log.AddedTime)
 	require.Equal(t, 10, log.BeforeTime)
 	require.Equal(t, 70, log.AfterTime)
+}
+
+func TestRechargeServiceConcurrentRechargeUsesCardOnce(t *testing.T) {
+	db := setupRechargeServiceTestDB(t)
+	service := NewRechargeService(db)
+	now := time.Date(2026, 5, 6, 10, 0, 0, 0, time.UTC)
+	app := &models.App{AppID: "app-recharge-concurrent"}
+	user := &models.LicenseUser{UserID: "user-recharge-concurrent", AppID: app.AppID, Username: "concurrent_recharge_user", Status: models.UserStatusActive, BalanceTime: 10, BalancePoints: 5}
+	card := &models.Card{AppID: app.AppID, Code: "RECHARGE-CONCURRENT", Type: "month", UsageType: models.CardUsageRecharge, Status: models.CardStatusUnused, TimeValue: 60, PointsValue: 7}
+	require.NoError(t, db.Create(user).Error)
+	require.NoError(t, db.Create(card).Error)
+
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	errs := make(chan error, 8)
+	for i := 0; i < 8; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			_, err := service.Recharge(app, user, card.Code, RechargeRequestContext{}, now)
+			errs <- err
+		}()
+	}
+	close(start)
+	wg.Wait()
+	close(errs)
+
+	successes := 0
+	used := 0
+	for err := range errs {
+		if err == nil {
+			successes++
+			continue
+		}
+		if errors.Is(err, ErrRechargeCardAlreadyUsed) {
+			used++
+		}
+	}
+	require.Equal(t, 1, successes)
+	require.Equal(t, 7, used)
+
+	var storedUser models.LicenseUser
+	require.NoError(t, db.Where("user_id = ?", user.UserID).First(&storedUser).Error)
+	require.Equal(t, 70, storedUser.BalanceTime)
+	require.Equal(t, 12, storedUser.BalancePoints)
+
+	var storedCard models.Card
+	require.NoError(t, db.Where("code = ?", card.Code).First(&storedCard).Error)
+	require.Equal(t, models.CardStatusRecharged, storedCard.Status)
+	require.NotNil(t, storedCard.UsedBy)
+	require.Equal(t, user.UserID, *storedCard.UsedBy)
 }
 
 func TestRechargeServiceRechargeErrorsWriteFailureLog(t *testing.T) {

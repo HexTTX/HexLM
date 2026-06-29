@@ -37,8 +37,8 @@ func TestTransferServiceTransferAccountSuccess(t *testing.T) {
 	require.Equal(t, 5, result.TransferredPoints)
 	require.Equal(t, 0, result.FromBalanceTime)
 	require.Equal(t, 0, result.FromBalancePoints)
-	require.Equal(t, 20, result.ToBalanceTime)
-	require.Equal(t, 7, result.ToBalancePoints)
+	require.Equal(t, 30, result.ToBalanceTime)
+	require.Equal(t, 12, result.ToBalancePoints)
 
 	var storedFrom models.LicenseUser
 	require.NoError(t, db.Where("user_id = ?", fromUser.UserID).First(&storedFrom).Error)
@@ -102,8 +102,8 @@ func TestTransferServiceTransferCardSuccess(t *testing.T) {
 	require.Equal(t, 5, result.TransferredPoints)
 	require.Equal(t, 0, result.FromBalanceTime)
 	require.Equal(t, 0, result.FromBalancePoints)
-	require.Equal(t, 20, result.ToBalanceTime)
-	require.Equal(t, 7, result.ToBalancePoints)
+	require.Equal(t, 30, result.ToBalanceTime)
+	require.Equal(t, 12, result.ToBalancePoints)
 
 	var storedFrom models.Card
 	require.NoError(t, db.Where("code = ?", fromCard.Code).First(&storedFrom).Error)

@@ -3,6 +3,7 @@ package services
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"hexlm/database/models"
@@ -160,28 +161,46 @@ func (s *RechargeService) Recharge(app *models.App, user *models.LicenseUser, ca
 		return nil, ErrRechargeAccountDisabled
 	}
 
-	beforeTime := user.BalanceTime
-	beforePoints := user.BalancePoints
-	newBalanceTime := user.BalanceTime + card.TimeValue
-	newBalancePoints := user.BalancePoints + card.PointsValue
+	claim := tx.Model(&models.Card{}).
+		Where("card_id = ? AND status = ?", card.CardID, models.CardStatusUnused).
+		Updates(map[string]interface{}{
+			"status":  models.CardStatusRecharged,
+			"used_by": user.UserID,
+			"used_at": now,
+		})
+	if claim.Error != nil {
+		tx.Rollback()
+		if isRechargeSQLiteLockError(claim.Error) {
+			s.createRechargeLog(app.AppID, "recharge", user.Username, cardCode, ctx, "failed", "卡密已使用或已过期", "", "", 0, 0, 0, 0, 0, 0)
+			return nil, ErrRechargeCardAlreadyUsed
+		}
+		s.createRechargeLog(app.AppID, "recharge", user.Username, cardCode, ctx, "failed", "标记卡密失败", user.UserID, user.Username, card.TimeValue, card.PointsValue, user.BalanceTime, user.BalancePoints, user.BalanceTime+card.TimeValue, user.BalancePoints+card.PointsValue)
+		return nil, claim.Error
+	}
+	if claim.RowsAffected == 0 {
+		tx.Rollback()
+		s.createRechargeLog(app.AppID, "recharge", user.Username, cardCode, ctx, "failed", "卡密已使用或已过期", "", "", 0, 0, 0, 0, 0, 0)
+		return nil, ErrRechargeCardAlreadyUsed
+	}
 
-	if err := tx.Model(user).Updates(map[string]interface{}{
-		"balance_time":   newBalanceTime,
-		"balance_points": newBalancePoints,
+	var lockedUser models.LicenseUser
+	if err := tx.Where("user_id = ?", user.UserID).First(&lockedUser).Error; err != nil {
+		tx.Rollback()
+		s.createRechargeLog(app.AppID, "recharge", user.Username, cardCode, ctx, "failed", "充值失败", user.UserID, user.Username, card.TimeValue, card.PointsValue, user.BalanceTime, user.BalancePoints, user.BalanceTime+card.TimeValue, user.BalancePoints+card.PointsValue)
+		return nil, err
+	}
+	beforeTime := lockedUser.BalanceTime
+	beforePoints := lockedUser.BalancePoints
+	newBalanceTime := beforeTime + card.TimeValue
+	newBalancePoints := beforePoints + card.PointsValue
+
+	if err := tx.Model(&lockedUser).Updates(map[string]interface{}{
+		"balance_time":   gorm.Expr("balance_time + ?", card.TimeValue),
+		"balance_points": gorm.Expr("balance_points + ?", card.PointsValue),
 		"status":         models.UserStatusActive,
 	}).Error; err != nil {
 		tx.Rollback()
 		s.createRechargeLog(app.AppID, "recharge", user.Username, cardCode, ctx, "failed", "充值失败", user.UserID, user.Username, card.TimeValue, card.PointsValue, beforeTime, beforePoints, newBalanceTime, newBalancePoints)
-		return nil, err
-	}
-
-	if err := tx.Model(&card).Updates(map[string]interface{}{
-		"status":  models.CardStatusRecharged,
-		"used_by": user.UserID,
-		"used_at": now,
-	}).Error; err != nil {
-		tx.Rollback()
-		s.createRechargeLog(app.AppID, "recharge", user.Username, cardCode, ctx, "failed", "标记卡密失败", user.UserID, user.Username, card.TimeValue, card.PointsValue, beforeTime, beforePoints, newBalanceTime, newBalancePoints)
 		return nil, err
 	}
 
@@ -233,4 +252,12 @@ func (s *RechargeService) CreateRechargeLog(appID, rechargeType, target, cardCod
 
 func (s *RechargeService) createRechargeLog(appID, rechargeType, target, cardCode string, ctx RechargeRequestContext, status, errorMsg, userID, username string, addedTime, addedPoints, beforeTime, beforePoints, afterTime, afterPoints int) error {
 	return s.CreateRechargeLog(appID, rechargeType, target, cardCode, ctx, status, errorMsg, userID, username, addedTime, addedPoints, beforeTime, beforePoints, afterTime, afterPoints)
+}
+
+func isRechargeSQLiteLockError(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := err.Error()
+	return strings.Contains(msg, "database table is locked") || strings.Contains(msg, "database is deadlocked")
 }
