@@ -5,6 +5,7 @@ import (
 	"crypto/cipher"
 	"crypto/rand"
 	"encoding/base64"
+	"encoding/hex"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -90,4 +91,42 @@ func TestDynamicResponseEncryptionSessionLifecycleShape(t *testing.T) {
 	require.GreaterOrEqual(t, len(encrypted), AESNonceSize+16)
 	require.Len(t, encrypted[:12], AESNonceSize)
 	require.Less(t, len(encrypted), 32+AESNonceSize+len(`{"code":100}`)+32)
+}
+
+// computeTestRequestSign 复刻 VerifyRequestSign 的签名算法，用于构造合法/非法签名用例。
+func computeTestRequestSign(path, body, timestamp, nonce, signKey string) string {
+	signData := []byte(path + body + timestamp + nonce + signKey)
+	return hex.EncodeToString(blake3Hash(signData))
+}
+
+func TestVerifyRequestSignValidatesSignatures(t *testing.T) {
+	const (
+		path       = "/client/heartbeat"
+		body       = `{"action":"beat"}`
+		timestamp  = "1776736900"
+		nonce      = "nonce-abc"
+		signKey    = "sign-secret"
+		mode       = "dynamic"
+	)
+	validSign := computeTestRequestSign(path, body, timestamp, nonce, signKey)
+
+	// 合法签名应通过
+	require.True(t, VerifyRequestSign(path, []byte(body), timestamp, nonce, signKey, validSign, mode, nil))
+
+	// 篡改任意一个字段后，原签名应失败
+	require.False(t, VerifyRequestSign(path, []byte(`{"action":"tampered"}`), timestamp, nonce, signKey, validSign, mode, nil))
+	require.False(t, VerifyRequestSign(path, []byte(body), "1776736901", nonce, signKey, validSign, mode, nil))
+	require.False(t, VerifyRequestSign(path, []byte(body), timestamp, "nonce-x", signKey, validSign, mode, nil))
+	require.False(t, VerifyRequestSign(path, []byte(body), timestamp, nonce, "wrong-key", validSign, mode, nil))
+
+	// 错误的签名应失败（长度相同与不同均需安全比较）
+	require.False(t, VerifyRequestSign(path, []byte(body), timestamp, nonce, signKey, "deadbeef", mode, nil))
+	require.False(t, VerifyRequestSign(path, []byte(body), timestamp, nonce, signKey, "", mode, nil))
+
+	// 明文/石器模式不校验签名
+	require.True(t, VerifyRequestSign(path, []byte(body), timestamp, nonce, signKey, validSign, "plain", nil))
+	require.True(t, VerifyRequestSign(path, []byte(body), timestamp, nonce, signKey, validSign, "stone", nil))
+
+	// 缺少 signKey 时拒绝
+	require.False(t, VerifyRequestSign(path, []byte(body), timestamp, nonce, "", validSign, mode, nil))
 }

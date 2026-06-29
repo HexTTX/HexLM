@@ -1452,7 +1452,10 @@ func (s *ClientAuthService) CreateCardLoginSession(input CreateCardLoginSessionI
 
 	s.controlLoginSessions(input.App, input.User, input.DeviceID)
 
-	sessionToken := generateAccountSessionToken()
+	sessionToken, err := generateAccountSessionToken()
+	if err != nil {
+		return nil, err
+	}
 	session := &models.Session{
 		SessionID:       kit.GenerateSessionID(),
 		SessionToken:    sessionToken,
@@ -1605,7 +1608,10 @@ func (s *ClientAuthService) CreateTrialLoginSession(input CreateTrialLoginSessio
 		user.UnbindQuota = input.App.DefaultUnbindQuota
 	}
 
-	sessionToken := generateAccountSessionToken()
+	sessionToken, err := generateAccountSessionToken()
+	if err != nil {
+		return nil, err
+	}
 	session := &models.Session{
 		AppID:           input.App.AppID,
 		SessionToken:    sessionToken,
@@ -1934,7 +1940,10 @@ func (s *ClientAuthService) FinalizeAccountLogin(input AccountLoginFinalizeInput
 
 	s.controlLoginSessions(input.App, input.User, input.DeviceID)
 
-	sessionToken := generateAccountSessionToken()
+	sessionToken, err := generateAccountSessionToken()
+	if err != nil {
+		return nil, err
+	}
 	session := &models.Session{
 		AppID:           input.App.AppID,
 		UserID:          input.User.UserID,
@@ -2039,8 +2048,11 @@ func (s *ClientAuthService) controlLoginSessions(app *models.App, user *models.L
 	}
 }
 
-func generateAccountSessionToken() string {
+func generateAccountSessionToken() (string, error) {
 	bytes := make([]byte, 32)
-	rand.Read(bytes)
-	return hex.EncodeToString(bytes)
+	// 必须检查 rand.Read 错误：失败时 buffer 全 0 → 可预测 token
+	if _, err := rand.Read(bytes); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(bytes), nil
 }

@@ -7,6 +7,7 @@ import (
 	"crypto/cipher"
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/subtle"
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
@@ -848,7 +849,8 @@ func VerifyRequestSign(path string, body []byte, timestamp, nonce, signKey, prov
 	signData := []byte(path + string(body) + timestamp + nonce + signKey)
 	expectedHash := blake3Hash(signData)
 	expectedSign := hex.EncodeToString(expectedHash)
-	return expectedSign == providedSign
+	// 常量时间比较，防止时序侧信道泄露签名正确前缀
+	return subtle.ConstantTimeCompare([]byte(expectedSign), []byte(providedSign)) == 1
 }
 
 // CalculateResponseSign 计算响应签名

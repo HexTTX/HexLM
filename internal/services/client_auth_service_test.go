@@ -2558,3 +2558,19 @@ func TestClientAuthServiceCreateCardLoginSessionLimitsMultiDevice(t *testing.T) 
 		Count(&onlineCount).Error)
 	require.Equal(t, int64(2), onlineCount)
 }
+
+func TestGenerateAccountSessionTokenProducesUniqueTokens(t *testing.T) {
+	const iterations = 64
+	seen := make(map[string]struct{}, iterations)
+
+	for i := 0; i < iterations; i++ {
+		token, err := generateAccountSessionToken()
+		require.NoError(t, err, "CSPRNG 读取失败必须向上返回错误，不能静默生成可预测令牌")
+		require.Len(t, token, 64, "32 字节随机数应编码为 64 位十六进制")
+		// 全零令牌是 rand.Read 失败的典型后果，必须杜绝
+		require.NotEqual(t, "0000000000000000000000000000000000000000000000000000000000000000", token)
+		_, dup := seen[token]
+		require.False(t, dup, "会话令牌不可重复")
+		seen[token] = struct{}{}
+	}
+}
