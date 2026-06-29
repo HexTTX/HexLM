@@ -597,17 +597,28 @@ func (s *SessionService) deductHeartbeatTime(app *models.App, user *models.Licen
 	}
 
 	newBalance := lockedUser.BalanceTime - actualDeductedTime
-	if err := tx.Model(&lockedUser).Update("balance_time", newBalance).Error; err != nil {
-		tx.Rollback()
-		kit.Logger.Error("心跳扣费失败：更新余额失败",
-			zap.String("user_id", user.UserID),
-			zap.String("app_id", app.AppID),
-			zap.Error(err))
-		return 0, user.BalanceTime, err
+	if actualDeductedTime > 0 {
+		result := tx.Model(&models.LicenseUser{}).
+			Where("user_id = ? AND app_id = ? AND balance_time >= ?", lockedUser.UserID, app.AppID, actualDeductedTime).
+			UpdateColumn("balance_time", gorm.Expr("balance_time - ?", actualDeductedTime))
+		if result.Error != nil {
+			tx.Rollback()
+			kit.Logger.Error("心跳扣费失败：更新余额失败",
+				zap.String("user_id", user.UserID),
+				zap.String("app_id", app.AppID),
+				zap.Error(result.Error))
+			return 0, user.BalanceTime, result.Error
+		}
+		if result.RowsAffected == 0 {
+			tx.Rollback()
+			return 0, user.BalanceTime, ErrSessionInsufficientBalance
+		}
 	}
 
 	if newBalance <= 0 {
-		if err := tx.Model(&lockedUser).Update("status", models.UserStatusExpired).Error; err != nil {
+		if err := tx.Model(&models.LicenseUser{}).
+			Where("user_id = ? AND app_id = ?", lockedUser.UserID, app.AppID).
+			Update("status", models.UserStatusExpired).Error; err != nil {
 			tx.Rollback()
 			kit.Logger.Error("心跳扣费失败：更新用户状态失败",
 				zap.String("user_id", user.UserID),
@@ -636,19 +647,26 @@ func (s *SessionService) DeductPoints(user *models.LicenseUser, points int) (*De
 	if points <= 0 {
 		return nil, fmt.Errorf("扣点数量必须大于 0")
 	}
-	if user.BalancePoints < points {
+
+	result := s.db.Model(&models.LicenseUser{}).
+		Where("user_id = ? AND app_id = ? AND balance_points >= ?", user.UserID, user.AppID, points).
+		UpdateColumn("balance_points", gorm.Expr("balance_points - ?", points))
+	if result.Error != nil {
+		return nil, result.Error
+	}
+	if result.RowsAffected == 0 {
 		return nil, ErrSessionInsufficientBalance
 	}
 
-	newBalance := user.BalancePoints - points
-	if err := s.db.Model(user).Update("balance_points", newBalance).Error; err != nil {
+	var currentUser models.LicenseUser
+	if err := s.db.Where("user_id = ? AND app_id = ?", user.UserID, user.AppID).First(&currentUser).Error; err != nil {
 		return nil, err
 	}
-	user.BalancePoints = newBalance
+	user.BalancePoints = currentUser.BalancePoints
 
 	return &DeductPointsResult{
 		Deducted:      points,
-		BalancePoints: newBalance,
+		BalancePoints: currentUser.BalancePoints,
 	}, nil
 }
 

@@ -306,6 +306,30 @@ func TestSessionServiceDeductPoints(t *testing.T) {
 	require.Equal(t, 6, storedUser.BalancePoints)
 }
 
+func TestSessionServiceDeductPointsUsesCurrentDatabaseBalance(t *testing.T) {
+	db := setupSessionServiceTestDB(t)
+	service := NewSessionService(db)
+	user := &models.LicenseUser{
+		UserID:        "user-deduct-current-balance",
+		AppID:         "app-deduct-current-balance",
+		Username:      "deduct_current_balance",
+		Status:        models.UserStatusActive,
+		BalancePoints: 10,
+	}
+	require.NoError(t, db.Create(user).Error)
+	require.NoError(t, db.Model(&models.LicenseUser{}).
+		Where("user_id = ?", user.UserID).
+		Update("balance_points", 2).Error)
+
+	result, err := service.DeductPoints(user, 4)
+	require.ErrorIs(t, err, ErrSessionInsufficientBalance)
+	require.Nil(t, result)
+
+	var storedUser models.LicenseUser
+	require.NoError(t, db.Where("user_id = ?", user.UserID).First(&storedUser).Error)
+	require.Equal(t, 2, storedUser.BalancePoints)
+}
+
 func TestSessionServiceDeductPointsInsufficientBalance(t *testing.T) {
 	db := setupSessionServiceTestDB(t)
 	service := NewSessionService(db)
