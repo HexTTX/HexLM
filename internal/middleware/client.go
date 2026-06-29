@@ -2,6 +2,7 @@ package middleware
 
 import (
 	"bytes"
+	"context"
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/ed25519"
@@ -112,6 +113,30 @@ func StartNonceCleanupTask() {
 	globalNonceCache.startCleanupTask()
 }
 
+// nonceCacheKeyPrefix 共享缓存中 nonce 记录的 key 前缀，避免与其他业务缓存冲突。
+const nonceCacheKeyPrefix = "nonce:"
+
+// checkAndSetNonce 记录 nonce 用于防重放。
+// 优先使用全局共享缓存 kit.GlobalCache（多实例部署接入 Redis 后可跨实例防重放），
+// 共享缓存未初始化或调用出错时回退到进程内 nonceCache（单实例兜底，与既有行为一致）。
+// 返回 true 表示 nonce 未被使用过（新请求），false 表示重放。
+func checkAndSetNonce(ctx context.Context, appID, nonce string) bool {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	cacheKey := nonceCacheKeyPrefix + appID + ":" + nonce
+	ttl := time.Duration(NonceCacheExpiry) * time.Second
+
+	if kit.GlobalCache != nil {
+		if ok, err := kit.GlobalCache.SetNX(ctx, cacheKey, "1", ttl); err == nil {
+			return ok
+		}
+		// 共享缓存出错，回退到进程内缓存（降级，仍提供单实例防重放）
+	}
+
+	return globalNonceCache.CheckAndSet(appID+":"+nonce, time.Now().Unix()+NonceCacheExpiry)
+}
+
 // ========== 快速拒绝验证（预签名）==========
 
 // VerifyPreSign 快速预签名验证（不解密）
@@ -162,9 +187,7 @@ func QuickRejectCheck(appID, timestamp, nonceHeader, preSign string, bodyLen int
 		return false, "缺少随机数"
 	}
 
-	nonceKey := appID + ":" + nonceHeader
-	expireAt := now + NonceCacheExpiry
-	if !globalNonceCache.CheckAndSet(nonceKey, expireAt) {
+	if !checkAndSetNonce(context.Background(), appID, nonceHeader) {
 		return false, "请求已处理过"
 	}
 
@@ -903,9 +926,7 @@ func ClientAuth() gin.HandlerFunc {
 				return
 			}
 
-			nonceKey := appID + ":" + nonceHeader
-			expireAt := now + NonceCacheExpiry
-			if !globalNonceCache.CheckAndSet(nonceKey, expireAt) {
+			if !checkAndSetNonce(c.Request.Context(), appID, nonceHeader) {
 				respondError(c, http.StatusUnauthorized, "请求已处理过")
 				return
 			}

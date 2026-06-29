@@ -18,6 +18,9 @@ type Cache interface {
 	Delete(ctx context.Context, key string) error
 	// Exists 检查缓存是否存在
 	Exists(ctx context.Context, key string) (bool, error)
+	// SetNX 仅当 key 不存在时设置（原子操作，用于防重放等场景）
+	// 返回 true 表示写入成功（key 之前不存在），false 表示 key 已存在（未写入）。
+	SetNX(ctx context.Context, key string, value interface{}, expiration time.Duration) (bool, error)
 	// Clear 清空所有缓存
 	Clear(ctx context.Context) error
 	// Close 关闭缓存连接
@@ -189,6 +192,37 @@ func (m *MemoryCache) Exists(ctx context.Context, key string) (bool, error) {
 	return true, nil
 }
 
+// SetNX 仅当 key 不存在（或已过期）时设置，原子操作。
+// 用于防重放：并发/重复请求同一 key 时只有第一次写入成功。
+func (m *MemoryCache) SetNX(ctx context.Context, key string, value interface{}, expiration time.Duration) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	// key 存在且未过期 -> 拒绝（重放）
+	if item, ok := m.data[key]; ok {
+		if item.expiration == 0 || time.Now().UnixNano() <= item.expiration {
+			return false, nil
+		}
+		// 已过期，允许覆盖
+	}
+
+	// 容量保护
+	if len(m.data) >= m.maxSize {
+		m.evictLRU()
+	}
+
+	var exp int64
+	if expiration > 0 {
+		exp = time.Now().Add(expiration).UnixNano()
+	}
+	m.data[key] = &cacheItem{
+		value:      value,
+		expiration: exp,
+		accessedAt: time.Now().UnixNano(),
+	}
+	return true, nil
+}
+
 // Clear 清空所有缓存
 func (m *MemoryCache) Clear(ctx context.Context) error {
 	m.mu.Lock()
@@ -312,6 +346,30 @@ func (cm *CacheManager) Exists(ctx context.Context, key string) (bool, error) {
 	// 主缓存失败，降级到二级缓存
 	if cm.secondary != nil {
 		return cm.secondary.Exists(ctx, key)
+	}
+
+	return false, errors.New("no cache available")
+}
+
+// SetNX 仅当 key 不存在时设置（原子操作）。
+// 主缓存命中即决定结果：主缓存返回 false（key 已存在）则直接判定为重放，
+// 不再尝试二级缓存。主缓存写入成功时，尽力同步到二级缓存（忽略错误），
+// 以保证主缓存不可用时二级缓存仍能承接后续请求。
+func (cm *CacheManager) SetNX(ctx context.Context, key string, value interface{}, expiration time.Duration) (bool, error) {
+	if cm.primary != nil {
+		ok, err := cm.primary.SetNX(ctx, key, value, expiration)
+		if err == nil {
+			if ok && cm.secondary != nil {
+				// 主缓存写入成功，尽力同步到二级缓存（非原子，降级兜底用）
+				_ = cm.secondary.Set(ctx, key, value, expiration)
+			}
+			return ok, nil
+		}
+	}
+
+	// 主缓存不可用，降级到二级缓存的原子 SetNX
+	if cm.secondary != nil {
+		return cm.secondary.SetNX(ctx, key, value, expiration)
 	}
 
 	return false, errors.New("no cache available")
