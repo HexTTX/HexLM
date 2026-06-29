@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const styleSource = readFileSync(join(__dirname, '..', 'style.css'), 'utf8');
+const paletteSource = readFileSync(join(__dirname, '..', 'theme-palettes.css'), 'utf8');
 
 const expectedLightTokens = {
   background: '220 20% 97%',
@@ -127,6 +128,42 @@ function requiredToken(tokens: Record<string, string>, name: string): string {
   return token;
 }
 
+function cssBlock(source: string, selector: string): string {
+  const escapedSelector = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const match = source.match(new RegExp(`${escapedSelector}\\s*\\{([\\s\\S]*?)\\n\\s*\\}`));
+  expect(match, `${selector} block should exist`).not.toBeNull();
+  return match?.[1] ?? '';
+}
+
+function cssVarNames(block: string): string[] {
+  return Array.from(block.matchAll(/--([a-z0-9-]+):\s*([^;]+);/g))
+    .map(match => match[1])
+    .filter((name): name is string => Boolean(name));
+}
+
+function cssVars(block: string): Record<string, string> {
+  const tokens: Record<string, string> = {};
+  for (const match of block.matchAll(/--([a-z0-9-]+):\s*([^;]+);/g)) {
+    const name = match[1];
+    const value = match[2];
+    if (name && value) {
+      tokens[name] = value.trim();
+    }
+  }
+  return tokens;
+}
+
+function hslHue(token: string): number {
+  const match = token.match(/^([\d.]+)\s+[\d.]+%\s+[\d.]+%$/);
+  expect(match, `invalid hsl token: ${token}`).not.toBeNull();
+  return Number(match?.[1] ?? 0);
+}
+
+function hueDistance(a: number, b: number): number {
+  const diff = Math.abs(a - b) % 360;
+  return Math.min(diff, 360 - diff);
+}
+
 describe('theme color tokens', () => {
   it('uses the approved light theme color hierarchy', () => {
     expect(blockTokens(':root')).toMatchObject(expectedLightTokens);
@@ -156,5 +193,54 @@ describe('theme color tokens', () => {
     expect(contrastRatio(requiredToken(tokens, 'primary'), requiredToken(tokens, 'primary-foreground'))).toBeGreaterThanOrEqual(4.5);
     expect(contrastRatio(requiredToken(tokens, 'background'), requiredToken(tokens, 'foreground'))).toBeGreaterThanOrEqual(4.5);
     expect(contrastRatio(requiredToken(tokens, 'accent'), requiredToken(tokens, 'accent-foreground'))).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it('gives every non-default dark palette its own layered shell background tokens', () => {
+    const darkPaletteSelectors = Array.from(
+      paletteSource.matchAll(/html\.dark\.theme-([a-z0-9-]+)\s*\{/g),
+      match => match[1],
+    ).filter(Boolean);
+
+    expect(darkPaletteSelectors.length).toBeGreaterThan(0);
+
+    for (const themeId of darkPaletteSelectors) {
+      const vars = cssVarNames(cssBlock(paletteSource, `html.dark.theme-${themeId}`));
+      expect(vars).toEqual(expect.arrayContaining([
+        'shell-bg-start',
+        'shell-bg-mid',
+        'shell-bg-end',
+        'shell-surface',
+        'shell-border',
+        'shell-accent',
+      ]));
+    }
+  });
+
+  it('keeps dark palette shell backgrounds separate from the glow hue', () => {
+    const darkPaletteSelectors = Array.from(
+      paletteSource.matchAll(/html\.dark\.theme-([a-z0-9-]+)\s*\{/g),
+      match => match[1],
+    ).filter((themeId): themeId is string => Boolean(themeId));
+
+    const sameHueAllowed = new Set(['cobalt', 'graphite', 'one-dark-pro', 'github-dimmed', 'tokyo-night', 'dracula', 'nord', 'mono']);
+
+    for (const themeId of darkPaletteSelectors) {
+      if (sameHueAllowed.has(themeId)) {
+        continue;
+      }
+
+      const vars = cssVars(cssBlock(paletteSource, `html.dark.theme-${themeId}`));
+      const accentHue = hslHue(requiredToken(vars, 'shell-accent'));
+      const backgroundHues = [
+        hslHue(requiredToken(vars, 'shell-bg-start')),
+        hslHue(requiredToken(vars, 'shell-bg-mid')),
+        hslHue(requiredToken(vars, 'shell-bg-end')),
+      ];
+
+      expect(
+        backgroundHues.some(hue => hueDistance(hue, accentHue) >= 35),
+        `${themeId} should use a distinct dark base hue instead of only tinting the glow color`,
+      ).toBe(true);
+    }
   });
 });

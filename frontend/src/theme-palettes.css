@@ -1,12 +1,12 @@
 /* Theme palette overrides — intentionally NOT inside @layer so Tailwind cannot purge them */
 
 html.dark[data-theme]:not([data-theme="default"]) {
-  --shell-bg-start-color: color-mix(in oklab, hsl(var(--background)) 82%, black 18%);
-  --shell-bg-mid-color: color-mix(in oklab, hsl(var(--background)) 72%, hsl(var(--primary)) 28%);
-  --shell-bg-end-color: color-mix(in oklab, hsl(var(--background)) 88%, black 12%);
-  --shell-surface-color: color-mix(in oklab, hsl(var(--card)) 88%, hsl(var(--primary)) 12%);
-  --shell-border-color: color-mix(in oklab, hsl(var(--border)) 72%, hsl(var(--primary)) 28%);
-  --shell-accent-color: hsl(var(--primary));
+  --shell-bg-start-color: hsl(var(--shell-bg-start));
+  --shell-bg-mid-color: hsl(var(--shell-bg-mid));
+  --shell-bg-end-color: hsl(var(--shell-bg-end));
+  --shell-surface-color: hsl(var(--shell-surface));
+  --shell-border-color: hsl(var(--shell-border));
+  --shell-accent-color: hsl(var(--shell-accent));
 }
 
 html.theme-ember {
@@ -34,6 +34,12 @@ html.dark.theme-ember {
   --border: 30 8% 22%;
   --input: 30 8% 22%;
   --ring: 16 80% 55%;
+  --shell-bg-start: 225 22% 6%;
+  --shell-bg-mid: 28 22% 9%;
+  --shell-bg-end: 215 18% 6%;
+  --shell-surface: 25 16% 12%;
+  --shell-border: 24 18% 23%;
+  --shell-accent: 16 84% 55%;
 }
 
 html.theme-sage {
@@ -61,6 +67,12 @@ html.dark.theme-sage {
   --border: 0 0% 22%;
   --input: 0 0% 22%;
   --ring: 160 84% 35%;
+  --shell-bg-start: 222 32% 6%;
+  --shell-bg-mid: 205 22% 9%;
+  --shell-bg-end: 228 24% 6%;
+  --shell-surface: 204 14% 11%;
+  --shell-border: 160 18% 22%;
+  --shell-accent: 160 84% 35%;
 }
 
 html.theme-cobalt {
@@ -88,6 +100,12 @@ html.dark.theme-cobalt {
   --border: 222 20% 25%;
   --input: 222 20% 25%;
   --ring: 217 91% 60%;
+  --shell-bg-start: 238 34% 6%;
+  --shell-bg-mid: 224 36% 10%;
+  --shell-bg-end: 250 28% 7%;
+  --shell-surface: 222 34% 13%;
+  --shell-border: 220 28% 26%;
+  --shell-accent: 217 91% 60%;
 }
 
 html.theme-graphite {
@@ -127,6 +145,12 @@ html.dark.theme-graphite {
   --border: 220 9% 26%;
   --input: 220 9% 26%;
   --ring: 190 72% 48%;
+  --shell-bg-start: 218 18% 6%;
+  --shell-bg-mid: 205 18% 10%;
+  --shell-bg-end: 225 14% 7%;
+  --shell-surface: 218 12% 13%;
+  --shell-border: 205 12% 25%;
+  --shell-accent: 190 72% 48%;
 }
 
 html.theme-aurora {
@@ -166,6 +190,12 @@ html.dark.theme-aurora {
   --border: 198 22% 25%;
   --input: 198 22% 25%;
   --ring: 168 78% 46%;
+  --shell-bg-start: 229 30% 6%;
+  --shell-bg-mid: 202 28% 10%;
+  --shell-bg-end: 238 24% 7%;
+  --shell-surface: 196 32% 12%;
+  --shell-border: 180 25% 24%;
+  --shell-accent: 168 78% 46%;
 }
 
 html.theme-rose {
@@ -205,6 +235,12 @@ html.dark.theme-rose {
   --border: 345 13% 25%;
   --input: 345 13% 25%;
   --ring: 346 74% 61%;
+  --shell-bg-start: 236 24% 6%;
+  --shell-bg-mid: 284 20% 10%;
+  --shell-bg-end: 245 20% 7%;
+  --shell-surface: 330 16% 13%;
+  --shell-border: 342 18% 25%;
+  --shell-accent: 346 74% 61%;
 }
 
 html.theme-mono {
@@ -244,6 +280,12 @@ html.dark.theme-mono {
   --border: 0 0% 25%;
   --input: 0 0% 25%;
   --ring: 0 0% 92%;
+  --shell-bg-start: 220 7% 5%;
+  --shell-bg-mid: 210 5% 9%;
+  --shell-bg-end: 0 0% 6%;
+  --shell-surface: 0 0% 12%;
+  --shell-border: 0 0% 25%;
+  --shell-accent: 210 12% 78%;
 }
 
 html.theme-one-dark-pro {
@@ -283,6 +325,12 @@ html.dark.theme-one-dark-pro {
   --border: 220 13% 28%;
   --input: 220 13% 28%;
   --ring: 207 82% 66%;
+  --shell-bg-start: 220 20% 10%;
+  --shell-bg-mid: 224 17% 15%;
+  --shell-bg-end: 215 19% 11%;
+  --shell-surface: 220 13% 17%;
+  --shell-border: 220 14% 29%;
+  --shell-accent: 207 82% 66%;
 }
 
 html.theme-github-dimmed {
@@ -322,6 +370,12 @@ html.dark.theme-github-dimmed {
   --border: 213 12% 30%;
   --input: 213 12% 30%;
   --ring: 212 89% 64%;
+  --shell-bg-start: 214 18% 10%;
+  --shell-bg-mid: 212 15% 15%;
+  --shell-bg-end: 218 15% 11%;
+  --shell-surface: 214 13% 19%;
+  --shell-border: 213 14% 30%;
+  --shell-accent: 212 89% 64%;
 }
 
 html.theme-tokyo-night {
@@ -361,6 +415,12 @@ html.dark.theme-tokyo-night {
   --border: 226 23% 30%;
   --input: 226 23% 30%;
   --ring: 217 92% 73%;
+  --shell-bg-start: 235 38% 10%;
+  --shell-bg-mid: 229 32% 16%;
+  --shell-bg-end: 247 30% 11%;
+  --shell-surface: 232 26% 17%;
+  --shell-border: 226 24% 31%;
+  --shell-accent: 217 92% 73%;
 }
 
 html.theme-dracula {
@@ -400,6 +460,12 @@ html.dark.theme-dracula {
   --border: 232 14% 31%;
   --input: 232 14% 31%;
   --ring: 265 89% 78%;
+  --shell-bg-start: 231 22% 10%;
+  --shell-bg-mid: 258 18% 16%;
+  --shell-bg-end: 232 18% 11%;
+  --shell-surface: 232 16% 17%;
+  --shell-border: 260 18% 31%;
+  --shell-accent: 265 89% 78%;
 }
 
 html.theme-monokai-pro {
@@ -439,6 +505,12 @@ html.dark.theme-monokai-pro {
   --border: 285 3% 32%;
   --input: 285 3% 32%;
   --ring: 349 100% 70%;
+  --shell-bg-start: 285 8% 9%;
+  --shell-bg-mid: 330 10% 14%;
+  --shell-bg-end: 55 8% 10%;
+  --shell-surface: 285 5% 14%;
+  --shell-border: 330 9% 31%;
+  --shell-accent: 349 100% 70%;
 }
 
 html.theme-nord {
@@ -478,6 +550,12 @@ html.dark.theme-nord {
   --border: 220 16% 36%;
   --input: 220 16% 36%;
   --ring: 193 43% 67%;
+  --shell-bg-start: 220 22% 13%;
+  --shell-bg-mid: 214 20% 19%;
+  --shell-bg-end: 226 18% 14%;
+  --shell-surface: 222 16% 25%;
+  --shell-border: 214 18% 36%;
+  --shell-accent: 193 43% 67%;
 }
 
 html.theme-catppuccin {
@@ -517,6 +595,12 @@ html.dark.theme-catppuccin {
   --border: 234 13% 31%;
   --input: 234 13% 31%;
   --ring: 267 84% 81%;
+  --shell-bg-start: 232 24% 8%;
+  --shell-bg-mid: 248 20% 13%;
+  --shell-bg-end: 220 20% 9%;
+  --shell-surface: 240 22% 13%;
+  --shell-border: 260 18% 31%;
+  --shell-accent: 267 84% 81%;
 }
 
 html.theme-gruvbox {
@@ -556,6 +640,12 @@ html.dark.theme-gruvbox {
   --border: 28 10% 36%;
   --input: 28 10% 36%;
   --ring: 40 78% 50%;
+  --shell-bg-start: 218 16% 7%;
+  --shell-bg-mid: 30 14% 13%;
+  --shell-bg-end: 215 12% 8%;
+  --shell-surface: 20 7% 20%;
+  --shell-border: 32 14% 35%;
+  --shell-accent: 40 78% 50%;
 }
 
 html.theme-solarized-light {
@@ -595,6 +685,12 @@ html.dark.theme-solarized-light {
   --border: 194 14% 30%;
   --input: 194 14% 30%;
   --ring: 205 69% 55%;
+  --shell-bg-start: 45 20% 7%;
+  --shell-bg-mid: 192 48% 10%;
+  --shell-bg-end: 228 22% 8%;
+  --shell-surface: 192 72% 13%;
+  --shell-border: 194 24% 29%;
+  --shell-accent: 205 69% 55%;
 }
 
 html.theme-quiet-light {
@@ -634,6 +730,12 @@ html.dark.theme-quiet-light {
   --border: 220 10% 28%;
   --input: 220 10% 28%;
   --ring: 283 45% 65%;
+  --shell-bg-start: 220 18% 8%;
+  --shell-bg-mid: 250 13% 12%;
+  --shell-bg-end: 220 12% 9%;
+  --shell-surface: 220 12% 16%;
+  --shell-border: 250 12% 27%;
+  --shell-accent: 283 45% 65%;
 }
 
 html.theme-ayu-light {
@@ -673,6 +775,12 @@ html.dark.theme-ayu-light {
   --border: 220 13% 30%;
   --input: 220 13% 30%;
   --ring: 28 100% 63%;
+  --shell-bg-start: 223 26% 9%;
+  --shell-bg-mid: 218 22% 14%;
+  --shell-bg-end: 30 18% 10%;
+  --shell-surface: 220 19% 17%;
+  --shell-border: 28 18% 30%;
+  --shell-accent: 28 100% 63%;
 }
 
 html.theme-noctis-lux {
@@ -712,4 +820,10 @@ html.dark.theme-noctis-lux {
   --border: 190 40% 24%;
   --input: 190 40% 24%;
   --ring: 34 92% 54%;
+  --shell-bg-start: 220 26% 6%;
+  --shell-bg-mid: 190 46% 9%;
+  --shell-bg-end: 232 22% 7%;
+  --shell-surface: 190 80% 11%;
+  --shell-border: 188 42% 23%;
+  --shell-accent: 34 92% 54%;
 }

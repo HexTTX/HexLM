@@ -253,7 +253,7 @@ const breadcrumbChain = computed(() => {
       <!-- Main Content Container -->
       <main class="flex-1 flex flex-col h-screen overflow-hidden bg-transparent">
         <header class="app-shell-panel h-12 bg-card backdrop-blur border-b border-border z-10 flex-shrink-0">
-          <div class="h-full flex items-center justify-between px-6">
+          <div class="h-full flex items-center justify-between pl-6 pr-4">
             <div class="flex items-center space-x-2">
                 <DropdownMenu>
                   <DropdownMenuTrigger as-child>
