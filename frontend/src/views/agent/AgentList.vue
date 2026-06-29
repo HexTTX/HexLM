@@ -33,6 +33,7 @@ import { getErrorMessage } from '@/utils/errors';
 
 const toast = useToast();
 const appStore = useAppStore();
+const hasAppHeaderActions = typeof document !== 'undefined' && document.getElementById('app-header-actions') !== null;
 
 const { moduleDisabled, moduleLoading, checkModuleStatus, goToAppConfig } = useModuleGate({
     disabledWhen: app => !app.agent_enabled,
@@ -296,17 +297,23 @@ const showHelp = () => {
                 <Button v-if="filteredAgents.length > 0" size="sm" class="h-8 text-xs" @click="openEditDialog()">
                     <Plus class="w-3.5 h-3.5 mr-1.5" /> 添加代理
                 </Button>
-                <Lightbulb @click="showHelp" class="w-4 h-4 text-amber-400/60 hover:text-amber-400 cursor-pointer transition-colors" />
             </div>
         </Teleport>
 
+        <Teleport v-if="hasAppHeaderActions" to="#app-header-actions" defer>
+            <Button variant="ghost" size="icon" class="h-9 w-9 text-amber-400/70 hover:text-amber-400" tooltip="代理管理说明" @click="showHelp">
+                <Lightbulb class="w-4 h-4" />
+                <span class="sr-only">代理管理说明</span>
+            </Button>
+        </Teleport>
+
         <!-- 搜索和筛选 -->
-        <div class="flex items-center space-x-3" :class="{ 'opacity-50 pointer-events-none': !appStore.currentAppId }">
+        <div class="flex items-center gap-2" :class="{ 'opacity-50 pointer-events-none': !appStore.currentAppId }">
             <div class="relative flex-1">
                 <Search class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
                 <Input id="agent-search" aria-label="搜索代理商" v-model="searchQuery" placeholder="搜索代理商名称或联系人..." class="h-9 pl-9" :disabled="!appStore.currentAppId" />
             </div>
-            <div class="flex items-center space-x-1 border rounded-lg p-1">
+            <div class="flex items-center gap-2 border rounded-lg p-1">
                 <button v-for="opt in statusOptions"
                     :key="opt.v" @click="statusFilter = opt.v"
                     :class="cn('px-3 py-1 text-xs font-medium rounded transition-colors', statusFilter === opt.v ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')">

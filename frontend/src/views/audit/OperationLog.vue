@@ -7,11 +7,16 @@
       <Button variant="outline" size="sm" class="h-8 text-xs" @click="refreshLogs" :disabled="!appStore.currentAppId || isRefreshing">
         <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': isRefreshing }" /> 刷新
       </Button>
-      <Lightbulb @click="showHelp" class="w-4 h-4 text-amber-400/60 hover:text-amber-400 cursor-pointer transition-colors" />
     </Teleport>
 
+    <Teleport v-if="hasAppHeaderActions" to="#app-header-actions" defer>
+      <Button variant="ghost" size="icon" class="h-9 w-9 text-amber-400/70 hover:text-amber-400" tooltip="操作日志说明" @click="showHelp">
+        <Lightbulb class="w-4 h-4" />
+        <span class="sr-only">操作日志说明</span>
+      </Button>
+    </Teleport>
 
-    <div class="flex items-center space-x-3" :class="{ 'opacity-50 pointer-events-none': !appStore.currentAppId }">
+    <div class="flex items-center gap-2" :class="{ 'opacity-50 pointer-events-none': !appStore.currentAppId }">
       <div class="relative flex-1">
         <Search class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
         <Input id="operation-search" aria-label="搜索操作日志" v-model="searchQuery" placeholder="搜索详情、目标 ID、IP..." class="h-9 pl-9" :disabled="!appStore.currentAppId" />
@@ -24,7 +29,7 @@
         <option value="system">系统设置</option>
         <option value="audit">审计管理</option>
       </select>
-      <div class="flex items-center space-x-1 border rounded-lg p-1">
+      <div class="flex items-center gap-2 border rounded-lg p-1">
         <button
           v-for="opt in levelOptions"
           :key="opt.v"
@@ -34,7 +39,7 @@
           {{ opt.l }}
         </button>
       </div>
-      <div class="flex items-center space-x-1 border rounded-lg p-1">
+      <div class="flex items-center gap-2 border rounded-lg p-1">
         <button
           v-for="opt in dateOptions"
           :key="opt.v"
@@ -344,6 +349,7 @@ interface OperationLogQueryParams {
 
 const appStore = useAppStore();
 const toast = useToast();
+const hasAppHeaderActions = typeof document !== 'undefined' && document.getElementById('app-header-actions') !== null;
 
 const logs = ref<OperationLog[]>([]);
 const loading = ref(false);

@@ -278,7 +278,10 @@ const breadcrumbChain = computed(() => {
                   <span v-else class="text-lg font-bold tracking-tight text-foreground/80">{{ crumb.title }}</span>
                 </template>
             </div>
-            <ThemeToggle surface="admin" />
+            <div class="flex items-center gap-1.5">
+              <div id="app-header-actions" class="flex items-center gap-1.5"></div>
+              <ThemeToggle surface="admin" />
+            </div>
           </div>
 
         </header>

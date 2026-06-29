@@ -32,6 +32,7 @@ import type { Component } from 'vue';
 
 const toast = useToast();
 const appStore = useAppStore();
+const hasAppHeaderActions = typeof document !== 'undefined' && document.getElementById('app-header-actions') !== null;
 
 const { moduleDisabled, moduleLoading, checkModuleStatus, goToAppConfig } = useModuleGate({
     disabledWhen: app => !app.cloud_enabled,
@@ -345,8 +346,20 @@ onMounted(() => {
                 <Button size="sm" variant="outline" class="h-8 text-xs" @click="refreshFiles" :disabled="!appStore.currentAppId || isRefreshing || syncing">
                     <RefreshCw :class="cn('w-3.5 h-3.5 mr-1.5', isRefreshing && 'animate-spin')" /> 刷新
                 </Button>
-                <Lightbulb @click="showHelp" class="w-4 h-4 text-amber-400/60 hover:text-amber-400 cursor-pointer transition-colors" />
             </div>
+        </Teleport>
+
+        <Teleport v-if="hasAppHeaderActions" to="#app-header-actions" defer>
+            <Button
+                variant="ghost"
+                size="icon"
+                class="h-9 w-9 text-amber-400/70 hover:text-amber-400"
+                tooltip="云端存档说明"
+                @click="showHelp"
+            >
+                <Lightbulb class="w-4 h-4" />
+                <span class="sr-only">云端存档说明</span>
+            </Button>
         </Teleport>
 
 

@@ -32,6 +32,7 @@ import api from '@/lib/axios';
 
 const appStore = useAppStore();
 const toast = useToast();
+const hasAppHeaderActions = typeof document !== 'undefined' && document.getElementById('app-header-actions') !== null;
 const { moduleDisabled, moduleLoading, checkModuleStatus, goToAppConfig } = useModuleGate({
     disabledWhen: app => !app.agent_enabled,
     configTab: 'trial',
@@ -221,15 +222,21 @@ onMounted(async () => {
             <Button size="sm" variant="outline" class="h-8 text-xs" @click="refreshRecords" :disabled="isRefreshing || !appStore.currentAppId">
                 <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': isRefreshing }" /> 刷新
             </Button>
-            <Lightbulb @click="showHelp" class="w-4 h-4 text-amber-400/60 hover:text-amber-400 cursor-pointer transition-colors" />
         </Teleport>
 
-        <div class="flex flex-wrap items-center gap-3" :class="{ 'opacity-50 pointer-events-none': !appStore.currentAppId }">
+        <Teleport v-if="hasAppHeaderActions" to="#app-header-actions" defer>
+            <Button variant="ghost" size="icon" class="h-9 w-9 text-amber-400/70 hover:text-amber-400" tooltip="代理流水说明" @click="showHelp">
+                <Lightbulb class="w-4 h-4" />
+                <span class="sr-only">代理流水说明</span>
+            </Button>
+        </Teleport>
+
+        <div class="flex flex-wrap items-center gap-2" :class="{ 'opacity-50 pointer-events-none': !appStore.currentAppId }">
             <div class="relative min-w-[240px] flex-1">
                 <Search class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
                 <Input id="agent-ledger-search" aria-label="搜索代理流水" v-model="searchQuery" placeholder="搜索代理商、流水号、备注..." class="h-9 pl-9" :disabled="!appStore.currentAppId" />
             </div>
-            <div class="flex items-center space-x-1 border rounded-lg p-1">
+            <div class="flex items-center gap-2 border rounded-lg p-1">
                 <button
                     v-for="opt in typeOptions"
                     :key="opt.v"

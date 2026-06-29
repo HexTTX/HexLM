@@ -33,6 +33,7 @@ import type { Component } from 'vue';
 
 const toast = useToast();
 const appStore = useAppStore();
+const hasAppHeaderActions = typeof document !== 'undefined' && document.getElementById('app-header-actions') !== null;
 
 const { moduleDisabled, moduleLoading, checkModuleStatus, goToAppConfig } = useModuleGate({
     disabledWhen: app => !app.cloud_enabled,
@@ -412,7 +413,7 @@ onMounted(() => {
     <!-- 正常内容 -->
     <div v-else class="flex-1 overflow-y-auto p-4 space-y-4 animate-in fade-in duration-300">
 
-        <!-- Teleport 按钮和帮助到 Tabs 右侧 -->
+        <!-- Teleport 按钮到 Tabs 右侧 -->
         <Teleport to="#page-header-actions">
             <div class="flex items-center gap-2">
                 <Button size="sm" variant="outline" class="h-8 text-xs" :disabled="isRefreshing || !appStore.currentAppId" @click="refreshMessages">
@@ -421,8 +422,20 @@ onMounted(() => {
                 <Button v-if="filteredMessages.length > 0" size="sm" class="h-8 text-xs" @click="openCreateDialog">
                     <Plus class="w-3.5 h-3.5 mr-1.5" /> 新建推送
                 </Button>
-                <Lightbulb @click="showHelp" class="w-4 h-4 text-amber-400/60 hover:text-amber-400 cursor-pointer transition-colors" />
             </div>
+        </Teleport>
+
+        <Teleport v-if="hasAppHeaderActions" to="#app-header-actions" defer>
+            <Button
+                variant="ghost"
+                size="icon"
+                class="h-9 w-9 text-amber-400/70 hover:text-amber-400"
+                tooltip="消息推送说明"
+                @click="showHelp"
+            >
+                <Lightbulb class="w-4 h-4" />
+                <span class="sr-only">消息推送说明</span>
+            </Button>
         </Teleport>
 
 

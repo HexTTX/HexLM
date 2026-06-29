@@ -25,6 +25,7 @@ import { getErrorMessage } from '@/utils/errors';
 
 const toast = useToast();
 const appStore = useAppStore();
+const hasAppHeaderActions = typeof document !== 'undefined' && document.getElementById('app-header-actions') !== null;
 
 const { moduleDisabled, moduleLoading, checkModuleStatus, goToAppConfig } = useModuleGate({
     disabledWhen: app => !app.agent_enabled,
@@ -234,16 +235,22 @@ const showHelp = () => {
                 <Button size="sm" variant="outline" class="h-8 text-xs" @click="refreshRecords" :disabled="isRefreshing || !appStore.currentAppId">
                     <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': isRefreshing }" /> 刷新
                 </Button>
-                <Lightbulb @click="showHelp" class="w-4 h-4 text-amber-400/60 hover:text-amber-400 cursor-pointer transition-colors" />
             </div>
         </Teleport>
 
-        <div class="flex items-center space-x-3" :class="{ 'opacity-50 pointer-events-none': !appStore.currentAppId }">
+        <Teleport v-if="hasAppHeaderActions" to="#app-header-actions" defer>
+            <Button variant="ghost" size="icon" class="h-9 w-9 text-amber-400/70 hover:text-amber-400" tooltip="提卡审计说明" @click="showHelp">
+                <Lightbulb class="w-4 h-4" />
+                <span class="sr-only">提卡审计说明</span>
+            </Button>
+        </Teleport>
+
+        <div class="flex items-center gap-2" :class="{ 'opacity-50 pointer-events-none': !appStore.currentAppId }">
             <div class="relative flex-1">
                 <Search class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
                 <Input id="audit-search" aria-label="搜索审计记录" v-model="searchQuery" placeholder="搜索卡密、代理商或订单号..." class="h-9 pl-9" :disabled="!appStore.currentAppId" />
             </div>
-            <div class="flex items-center space-x-1 border rounded-lg p-1">
+            <div class="flex items-center gap-2 border rounded-lg p-1">
                 <button v-for="opt in statusOptions"
                     :key="opt.v" @click="statusFilter = opt.v"
                     :class="cn('px-3 py-1 text-xs font-medium rounded transition-colors', statusFilter === opt.v ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')">

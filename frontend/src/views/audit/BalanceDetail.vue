@@ -23,6 +23,7 @@ import api from '@/lib/axios';
 const toast = useToast();
 const appStore = useAppStore();
 const userStore = useUserStore();
+const hasAppHeaderActions = typeof document !== 'undefined' && document.getElementById('app-header-actions') !== null;
 
 // 判断是否为代理商
 const isAgent = computed(() => userStore.user?.role === 'agent');
@@ -238,16 +239,21 @@ onMounted(() => {
             <Button size="sm" variant="outline" class="h-8 text-xs" @click="refreshRecords" :disabled="isRefreshing || !appStore.currentAppId">
                 <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': isRefreshing }" /> 刷新
             </Button>
-            <Lightbulb @click="showHelp" class="w-4 h-4 text-amber-400/60 hover:text-amber-400 cursor-pointer transition-colors" />
         </Teleport>
 
+        <Teleport v-if="hasAppHeaderActions" to="#app-header-actions" defer>
+            <Button variant="ghost" size="icon" class="h-9 w-9 text-amber-400/70 hover:text-amber-400" tooltip="余额明细说明" @click="showHelp">
+                <Lightbulb class="w-4 h-4" />
+                <span class="sr-only">余额明细说明</span>
+            </Button>
+        </Teleport>
 
-        <div class="flex items-center space-x-3" :class="{ 'opacity-50 pointer-events-none': !appStore.currentAppId }">
+        <div class="flex items-center gap-2" :class="{ 'opacity-50 pointer-events-none': !appStore.currentAppId }">
             <div class="relative flex-1">
                 <Search class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
                 <Input id="balance-search" aria-label="搜索余额明细" v-model="searchQuery" :placeholder="isAgent ? '搜索订单号或商品...' : '搜索描述或单号...'" class="h-9 pl-9" :disabled="!appStore.currentAppId" />
             </div>
-            <div class="flex items-center space-x-1 border rounded-lg p-1">
+            <div class="flex items-center gap-2 border rounded-lg p-1">
                 <button v-for="opt in typeOptions"
                     :key="opt.v" @click="typeFilter = opt.v"
                     :class="cn('px-3 py-1 text-xs font-medium rounded transition-colors', typeFilter === opt.v ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')">

@@ -336,6 +336,7 @@ const debouncedLoadRecords = useDebounceFn(() => {
 }, 300);
 
 watch([searchQuery, statusFilter], () => debouncedLoadRecords());
+const hasAppHeaderActions = typeof document !== 'undefined' && document.getElementById('app-header-actions') !== null;
 onMounted(() => {
     loadRecords();
 });
@@ -344,7 +345,7 @@ onMounted(() => {
 <template>
     <div class="flex-1 overflow-y-auto p-4 space-y-4 animate-in fade-in duration-300">
 
-        <!-- 页面头部：导出和灯泡 -->
+        <!-- 页面头部：导出和刷新 -->
         <Teleport to="#page-header-actions" defer>
             <Button size="sm" variant="outline" class="h-8 text-xs" @click="exportRecords" :disabled="records.length === 0">
                 <Download class="w-3.5 h-3.5 mr-1.5" /> 导出
@@ -355,16 +356,27 @@ onMounted(() => {
             <Button v-if="records.length > 0" size="sm" class="h-8 text-xs" @click="openCreateDialog">
                 <Plus class="w-3.5 h-3.5 mr-1.5" /> 新建补偿
             </Button>
-            <Lightbulb @click="showHelp" class="w-4 h-4 text-amber-400/60 hover:text-amber-400 cursor-pointer transition-colors" />
         </Teleport>
 
+        <Teleport v-if="hasAppHeaderActions" to="#app-header-actions" defer>
+            <Button
+                variant="ghost"
+                size="icon"
+                class="h-9 w-9 text-amber-400/70 hover:text-amber-400"
+                tooltip="补偿记录说明"
+                @click="showHelp"
+            >
+                <Lightbulb class="w-4 h-4" />
+                <span class="sr-only">补偿记录说明</span>
+            </Button>
+        </Teleport>
 
-        <div class="flex items-center space-x-3" :class="{ 'opacity-50 pointer-events-none': !appStore.currentAppId }">
+        <div class="flex items-center gap-2" :class="{ 'opacity-50 pointer-events-none': !appStore.currentAppId }">
             <div class="relative flex-1">
                 <Search class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
                 <Input id="compensation-search" aria-label="搜索补偿记录" v-model="searchQuery" placeholder="搜索用户..." class="h-9 pl-9" :disabled="!appStore.currentAppId" />
             </div>
-            <div class="flex items-center space-x-1 border rounded-lg p-1">
+            <div class="flex items-center gap-2 border rounded-lg p-1">
                 <button v-for="opt in statusOptions"
                     :key="opt.v" @click="statusFilter = opt.v"
                     :class="cn('px-3 py-1 text-xs font-medium rounded transition-colors', statusFilter === opt.v ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')">

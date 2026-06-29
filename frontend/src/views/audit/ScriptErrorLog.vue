@@ -64,6 +64,7 @@ const PAGE_SIZE = 20;
 
 const toast = useToast();
 const appStore = useAppStore();
+const hasAppHeaderActions = typeof document !== 'undefined' && document.getElementById('app-header-actions') !== null;
 
 const logs = ref<ScriptErrorLog[]>([]);
 const loading = ref(false);
@@ -278,17 +279,22 @@ onMounted(async () => {
       <Button variant="outline" size="sm" class="h-8 text-xs" @click="refreshLogs" :disabled="!hasActiveApp || isRefreshing">
         <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': isRefreshing }" /> 刷新
       </Button>
-      <Lightbulb @click="showHelp" class="w-4 h-4 text-amber-400/60 hover:text-amber-400 cursor-pointer transition-colors" />
     </Teleport>
 
+    <Teleport v-if="hasAppHeaderActions" to="#app-header-actions" defer>
+      <Button variant="ghost" size="icon" class="h-9 w-9 text-amber-400/70 hover:text-amber-400" tooltip="脚本错误说明" @click="showHelp">
+        <Lightbulb class="w-4 h-4" />
+        <span class="sr-only">脚本错误说明</span>
+      </Button>
+    </Teleport>
 
-    <div class="flex items-center space-x-3" :class="{ 'opacity-50 pointer-events-none': !hasActiveApp }">
+    <div class="flex items-center gap-2" :class="{ 'opacity-50 pointer-events-none': !hasActiveApp }">
       <div class="relative flex-1">
         <Search class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
         <Input v-model="searchQuery" aria-label="搜索脚本错误日志" placeholder="搜索错误信息、文件名、用户名或设备ID..." class="h-9 pl-9" :disabled="!hasActiveApp" />
       </div>
       <Input v-model="moduleFilter" aria-label="按模块筛选" placeholder="模块名" class="h-9 w-36" :disabled="!hasActiveApp" />
-      <div class="flex items-center space-x-1 border rounded-lg p-1">
+      <div class="flex items-center gap-2 border rounded-lg p-1">
         <button
           v-for="opt in [{ v: 'all', l: '全部' }, { v: 'warn', l: '警告' }, { v: 'error', l: '异常' }, { v: 'fatal', l: '致命' }]"
           :key="opt.v"

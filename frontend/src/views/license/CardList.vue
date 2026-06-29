@@ -83,6 +83,8 @@ const statusOptions: Array<{ v: CardStatusFilter; l: string }> = [
     { v: 'expired', l: '已过期' },
     { v: 'disabled', l: '已禁用' }
 ];
+
+const hasAppHeaderActions = typeof document !== 'undefined' && document.getElementById('app-header-actions') !== null;
 const generateDialogOpen = ref(false);
 const generating = ref(false);
 const generateForm = ref({
@@ -720,7 +722,7 @@ const exportCards = async () => {
     <!-- 正常内容 -->
     <div v-else class="flex-1 overflow-y-auto p-4 space-y-4 animate-in fade-in duration-300">
 
-        <!-- 页面头部：导出和灯泡 -->
+        <!-- 页面头部：导出和刷新 -->
         <Teleport to="#page-header-actions" defer>
             <Button variant="outline" size="sm" class="h-8 text-xs" @click="exportCards" :disabled="cards.length === 0">
                 <Download class="w-3.5 h-3.5 mr-1.5" /> 导出
@@ -728,7 +730,19 @@ const exportCards = async () => {
             <Button variant="outline" size="sm" class="h-8 text-xs" @click="refreshCards" :disabled="isRefreshing || !appStore.currentAppId">
                 <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': isRefreshing }" /> 刷新
             </Button>
-            <Lightbulb @click="showHelp" class="w-4 h-4 text-amber-400/60 hover:text-amber-400 cursor-pointer transition-colors" />
+        </Teleport>
+
+        <Teleport v-if="hasAppHeaderActions" to="#app-header-actions" defer>
+            <Button
+                variant="ghost"
+                size="icon"
+                class="h-9 w-9 text-amber-400/70 hover:text-amber-400"
+                tooltip="卡密管理说明"
+                @click="showHelp"
+            >
+                <Lightbulb class="w-4 h-4" />
+                <span class="sr-only">卡密管理说明</span>
+            </Button>
         </Teleport>
 
         <!-- 非管理模式：底栏显示列表计数 -->

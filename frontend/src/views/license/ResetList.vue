@@ -73,6 +73,7 @@ const statusOptions: Array<{ v: ResetStatusFilter; l: string }> = [
     { v: 'approved', l: '已通过' },
     { v: 'rejected', l: '已拒绝' }
 ];
+const hasAppHeaderActions = typeof document !== 'undefined' && document.getElementById('app-header-actions') !== null;
 const isRefreshing = ref(false);
 const showDetailDialog = ref(false);
 const selectedRequest = ref<ResetRequest | null>(null);
@@ -251,12 +252,24 @@ const showHelp = () => {
 <template>
     <div class="flex-1 overflow-y-auto p-4 space-y-4 animate-in fade-in duration-300">
 
-        <!-- 页面头部：灯泡 -->
+        <!-- 页面头部：刷新 -->
         <Teleport to="#page-header-actions" defer>
             <Button variant="outline" size="sm" class="h-8 text-xs" @click="refreshData" :disabled="!appStore.currentAppId">
                 <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': isRefreshing }" /> 刷新
             </Button>
-            <Lightbulb @click="showHelp" class="w-4 h-4 text-amber-400/60 hover:text-amber-400 cursor-pointer transition-colors" />
+        </Teleport>
+
+        <Teleport v-if="hasAppHeaderActions" to="#app-header-actions" defer>
+            <Button
+                variant="ghost"
+                size="icon"
+                class="h-9 w-9 text-amber-400/70 hover:text-amber-400"
+                tooltip="换机申请说明"
+                @click="showHelp"
+            >
+                <Lightbulb class="w-4 h-4" />
+                <span class="sr-only">换机申请说明</span>
+            </Button>
         </Teleport>
 
         <!-- 搜索和筛选 -->
