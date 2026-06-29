@@ -2,6 +2,7 @@ package services
 
 import (
 	"errors"
+	"strings"
 	"time"
 
 	"hexlm/database/models"
@@ -10,7 +11,10 @@ import (
 	"gorm.io/gorm"
 )
 
-var ErrLicenseUserManagementUnknownAction = errors.New("license user management unknown action")
+var (
+	ErrLicenseUserManagementUnknownAction  = errors.New("license user management unknown action")
+	ErrLicenseUserManagementUsernameExists = errors.New("license user management username exists")
+)
 
 // LicenseUserFilters 是管理后台终端用户列表过滤条件。
 type LicenseUserFilters struct {
@@ -230,7 +234,26 @@ func (s *LicenseUserManagementService) UsernameExists(appID, username string) (b
 
 // CreateLicenseUser 创建终端用户。
 func (s *LicenseUserManagementService) CreateLicenseUser(user *models.LicenseUser) error {
-	return s.db.Create(user).Error
+	if err := s.db.Create(user).Error; err != nil {
+		if isLicenseUserManagementDuplicateError(err) {
+			return ErrLicenseUserManagementUsernameExists
+		}
+		return err
+	}
+	return nil
+}
+
+func isLicenseUserManagementDuplicateError(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, gorm.ErrDuplicatedKey) {
+		return true
+	}
+	errText := strings.ToLower(err.Error())
+	return strings.Contains(errText, "unique constraint failed") ||
+		strings.Contains(errText, "duplicate") ||
+		strings.Contains(errText, "duplicated")
 }
 
 // UpdateLicenseUser 更新终端用户并重新加载。

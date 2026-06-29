@@ -179,6 +179,29 @@ func TestLicenseUserManagementServiceCRUD(t *testing.T) {
 	require.Equal(t, int64(0), storageCount)
 }
 
+func TestLicenseUserManagementServiceRejectsDuplicateUsernameInSameApp(t *testing.T) {
+	db := setupLicenseUserManagementServiceTestDB(t)
+	service := NewLicenseUserManagementService(db)
+	seedLicenseUserManagementApp(t, db, "app-unique", "owner-1", "time")
+	seedLicenseUserManagementApp(t, db, "app-other", "owner-1", "time")
+
+	require.NoError(t, service.CreateLicenseUser(&models.LicenseUser{
+		AppID:    "app-unique",
+		Username: "same-name",
+		Status:   models.UserStatusActive,
+	}))
+	require.ErrorIs(t, service.CreateLicenseUser(&models.LicenseUser{
+		AppID:    "app-unique",
+		Username: "same-name",
+		Status:   models.UserStatusActive,
+	}), ErrLicenseUserManagementUsernameExists)
+	require.NoError(t, service.CreateLicenseUser(&models.LicenseUser{
+		AppID:    "app-other",
+		Username: "same-name",
+		Status:   models.UserStatusActive,
+	}))
+}
+
 func TestLicenseUserManagementServiceBatchOperations(t *testing.T) {
 	db := setupLicenseUserManagementServiceTestDB(t)
 	service := NewLicenseUserManagementService(db)

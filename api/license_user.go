@@ -3,6 +3,7 @@ package api
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -287,6 +288,10 @@ func CreateLicenseUser(c *gin.Context) {
 	}
 
 	if err := service.CreateLicenseUser(&user); err != nil {
+		if errors.Is(err, services.ErrLicenseUserManagementUsernameExists) {
+			c.JSON(http.StatusConflict, gin.H{"error": "用户名已存在，请使用其他用户名"})
+			return
+		}
 		kit.Logger.Error("创建授权用户失败",
 			zap.String("app_id", req.AppID),
 			zap.String("username", req.Username),

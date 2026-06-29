@@ -14,13 +14,13 @@ type LicenseUser struct {
 	DeletedAt gorm.DeletedAt `gorm:"index;column:deleted_at" json:"-"`
 
 	// 归属应用
-	AppID string `gorm:"index:idx_user_app_username,priority:1;index:idx_user_device_app,priority:2;index:idx_license_user_app_agent,priority:1;not null;type:varchar(36);column:app_id" json:"app_id"`
+	AppID string `gorm:"uniqueIndex:idx_license_user_app_username_unique,priority:1;index:idx_user_app_username,priority:1;index:idx_user_device_app,priority:2;index:idx_license_user_app_agent,priority:1;not null;type:varchar(36);column:app_id" json:"app_id"`
 
 	// 归属代理（为空表示直属管理员创建）
 	AgentID string `gorm:"index;index:idx_license_user_app_agent,priority:2;type:varchar(36);column:agent_id" json:"agent_id"`
 
 	// 用户身份
-	Username     string `gorm:"index:idx_license_user_username;index:idx_user_app_username,priority:2;size:64;not null;column:username" json:"username"`
+	Username     string `gorm:"uniqueIndex:idx_license_user_app_username_unique,priority:2;index:idx_license_user_username;index:idx_user_app_username,priority:2;size:64;not null;column:username" json:"username"`
 	PasswordHash string `gorm:"size:255;column:password_hash" json:"-"`
 	Email        string `gorm:"index:idx_license_user_email;size:128;column:email" json:"email"`
 	Phone        string `gorm:"size:20;column:phone" json:"phone"`
