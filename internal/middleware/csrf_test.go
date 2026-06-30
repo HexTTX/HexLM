@@ -96,3 +96,24 @@ func TestCSRFMiddlewareAllowsValidToken(t *testing.T) {
 	require.Equal(t, http.StatusOK, rec.Code)
 	require.Equal(t, "same-token", rec.Header().Get(CSRFTokenHeaderName))
 }
+
+func TestCSRFMiddlewareRejectsCaseDifferingToken(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	router := gin.New()
+	router.Use(CSRFMiddleware())
+	router.PATCH("/resource", func(c *gin.Context) {
+		c.JSON(http.StatusOK, gin.H{"ok": true})
+	})
+
+	// CSRF token 为 base64URL 编码，大小写敏感：仅大小写不同的 token 必须按字节不等被拒，
+	// 避免strings.EqualFold 的时序与语义双重问题。
+	req := httptest.NewRequest(http.MethodPatch, "/resource", nil)
+	req.AddCookie(&http.Cookie{Name: CSRFTokenCookieName, Value: "Abc-123_xyz"})
+	req.Header.Set(CSRFTokenHeaderName, "abc-123_xyz")
+	rec := httptest.NewRecorder()
+
+	router.ServeHTTP(rec, req)
+
+	require.Equal(t, http.StatusForbidden, rec.Code)
+}

@@ -2,9 +2,9 @@ package middleware
 
 import (
 	"crypto/rand"
+	"crypto/subtle"
 	"encoding/base64"
 	"net/http"
-	"strings"
 
 	"github.com/gin-gonic/gin"
 )
@@ -119,8 +119,8 @@ func CSRFMiddleware() gin.HandlerFunc {
 			return
 		}
 
-		// 验证 CSRF token
-		if !strings.EqualFold(clientToken, csrfToken) {
+		// 验证 CSRF token：常量时间按字节比较，避免时序侧信道与大小写误匹配
+		if subtle.ConstantTimeCompare([]byte(clientToken), []byte(csrfToken)) != 1 {
 			// 验证失败，生成新的 CSRF token
 			csrfToken, err = GenerateCSRFToken()
 			if err != nil {
@@ -201,5 +201,5 @@ func ValidateCSRFToken(c *gin.Context) bool {
 		return false
 	}
 
-	return strings.EqualFold(clientToken, csrfToken)
+	return subtle.ConstantTimeCompare([]byte(clientToken), []byte(csrfToken)) == 1
 }

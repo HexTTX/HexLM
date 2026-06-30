@@ -1,0 +1,16 @@
+package services
+
+import (
+	"os"
+	"testing"
+
+	"hexlm/internal/kit"
+)
+
+// TestMain 初始化包级全局 kit.Logger。
+// 生产代码（如 user_service.go 的状态巡检）依赖 kit.Logger，单跑某个测试时
+// 若 logger 未初始化会 nil panic；此处统一初始化，保证包内任意子集可独立运行。
+func TestMain(m *testing.M) {
+	_ = kit.InitLogger("", "error", false)
+	os.Exit(m.Run())
+}
