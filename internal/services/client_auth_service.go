@@ -1336,8 +1336,12 @@ func (s *ClientAuthService) findOrCreateUserForCard(card *models.Card, deviceID 
 	cardUsername := "card_" + strings.ReplaceAll(card.Code, "-", "")[:8]
 	err := s.db.Where("app_id = ? AND username = ?", card.AppID, cardUsername).First(&user).Error
 	if err != nil {
+		userID, err := kit.GenerateUserID()
+		if err != nil {
+			return nil, false, err
+		}
 		user = models.LicenseUser{
-			UserID:        kit.GenerateUserID(),
+			UserID:        userID,
 			AppID:         card.AppID,
 			Username:      cardUsername,
 			Status:        models.UserStatusActive,
@@ -1456,8 +1460,12 @@ func (s *ClientAuthService) CreateCardLoginSession(input CreateCardLoginSessionI
 	if err != nil {
 		return nil, err
 	}
+	sessionID, err := kit.GenerateSessionID()
+	if err != nil {
+		return nil, err
+	}
 	session := &models.Session{
-		SessionID:       kit.GenerateSessionID(),
+		SessionID:       sessionID,
 		SessionToken:    sessionToken,
 		UserID:          input.User.UserID,
 		AppID:           input.User.AppID,

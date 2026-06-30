@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"hexlm/config"
+	"io"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -19,6 +20,7 @@ import (
 var (
 	appIDSeed    = randomUint32()
 	appIDCounter atomic.Uint32
+	randomReader io.Reader = rand.Reader
 )
 
 // GenerateAppID 生成格式为 {prefix}-XXXX-XXXX 的 ID
@@ -33,10 +35,18 @@ func GenerateAppID() string {
 
 func randomUint32() uint32 {
 	var b [4]byte
-	if _, err := rand.Read(b[:]); err == nil {
+	if _, err := io.ReadFull(randomReader, b[:]); err == nil {
 		return binary.BigEndian.Uint32(b[:])
 	}
 	return uint32(time.Now().UnixNano())
+}
+
+func randomBytes(length int) ([]byte, error) {
+	b := make([]byte, length)
+	if _, err := io.ReadFull(randomReader, b); err != nil {
+		return nil, err
+	}
+	return b, nil
 }
 
 func permuteAppIDValue(counter uint32) uint32 {
@@ -50,29 +60,35 @@ func permuteAppIDValue(counter uint32) uint32 {
 }
 
 // GenerateUserID 生成用户 ID（格式为 USR-XXXXXXXX-XXXX）
-func GenerateUserID() string {
-	b := make([]byte, 6)
-	rand.Read(b)
+func GenerateUserID() (string, error) {
+	b, err := randomBytes(6)
+	if err != nil {
+		return "", err
+	}
 	part1 := hex.EncodeToString(b[0:4])
 	part2 := hex.EncodeToString(b[4:6])
-	return fmt.Sprintf("USR-%s-%s", part1, part2)
+	return fmt.Sprintf("USR-%s-%s", part1, part2), nil
 }
 
 // GenerateSessionID 生成会话 ID（格式为 SES-XXXXXXXX-XXXX）
-func GenerateSessionID() string {
-	b := make([]byte, 6)
-	rand.Read(b)
+func GenerateSessionID() (string, error) {
+	b, err := randomBytes(6)
+	if err != nil {
+		return "", err
+	}
 	part1 := hex.EncodeToString(b[0:4])
 	part2 := hex.EncodeToString(b[4:6])
-	return fmt.Sprintf("SES-%s-%s", part1, part2)
+	return fmt.Sprintf("SES-%s-%s", part1, part2), nil
 }
 
 // GenerateSecretKey 生成 32 字节 (64 hex chars) 的随机密钥
 // 用于高效模式(AES-128-GCM)和混淆模式(XChaCha20-Poly1305)
-func GenerateSecretKey() string {
-	b := make([]byte, 32)
-	rand.Read(b)
-	return hex.EncodeToString(b)
+func GenerateSecretKey() (string, error) {
+	b, err := randomBytes(32)
+	if err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(b), nil
 }
 
 // GenerateMLKEM768Keys 生成 MLKEM-768 密钥对 (NIST FIPS 203 后量子密钥封装)
@@ -124,7 +140,7 @@ func GenerateEd25519Keys() (string, string, error) {
 func GenerateX25519Keys() (string, string, error) {
 	// 生成 X25519 私钥（32字节随机数）
 	privateKey := make([]byte, curve25519.ScalarSize)
-	if _, err := rand.Read(privateKey); err != nil {
+	if _, err := io.ReadFull(randomReader, privateKey); err != nil {
 		return "", "", fmt.Errorf("生成 X25519 私钥失败: %w", err)
 	}
 
@@ -158,26 +174,32 @@ func X25519ComputeSharedSecret(privateKey, publicKey []byte) ([]byte, error) {
 }
 
 // GenerateBatchNo 生成批次号
-func GenerateBatchNo() string {
+func GenerateBatchNo() (string, error) {
 	timestamp := time.Now().Format("20060102150405")
-	b := make([]byte, 4)
-	rand.Read(b)
+	b, err := randomBytes(4)
+	if err != nil {
+		return "", err
+	}
 	part := hex.EncodeToString(b)
-	return fmt.Sprintf("BATCH-%s-%s", timestamp, part)
+	return fmt.Sprintf("BATCH-%s-%s", timestamp, part), nil
 }
 
 // GenerateCardCode 生成卡密代码
-func GenerateCardCode() string {
-	b := make([]byte, 16)
-	rand.Read(b)
-	return hex.EncodeToString(b)
+func GenerateCardCode() (string, error) {
+	b, err := randomBytes(16)
+	if err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(b), nil
 }
 
 // GenerateSessionToken 生成会话令牌
-func GenerateSessionToken() string {
-	b := make([]byte, 32)
-	rand.Read(b)
-	return base64.URLEncoding.EncodeToString(b)
+func GenerateSessionToken() (string, error) {
+	b, err := randomBytes(32)
+	if err != nil {
+		return "", err
+	}
+	return base64.URLEncoding.EncodeToString(b), nil
 }
 
 // ============ 以下为旧函数，保留兼容性 ============

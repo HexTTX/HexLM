@@ -219,9 +219,13 @@ func (s *CardService) FindOrCreateUserForCard(card *models.Card, deviceID string
 	err := s.db.Where("app_id = ? AND username = ?", card.AppID, cardUsername).First(&user).Error
 
 	if err != nil {
+		userID, err := kit.GenerateUserID()
+		if err != nil {
+			return nil, false, err
+		}
 		// 新用户：直接创建并充值
 		user = models.LicenseUser{
-			UserID:        kit.GenerateUserID(),
+			UserID:        userID,
 			AppID:         card.AppID,
 			Username:      cardUsername,
 			Status:        models.UserStatusActive,

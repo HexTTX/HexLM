@@ -193,10 +193,19 @@ func (s *SessionService) CreateSession(user *models.LicenseUser, app *models.App
 	// 并发会话控制
 	s.controlConcurrentSessions(user, app, deviceID)
 
+	sessionID, err := kit.GenerateSessionID()
+	if err != nil {
+		return nil, err
+	}
+	sessionToken, err := s.generateSessionToken()
+	if err != nil {
+		return nil, err
+	}
+
 	// 创建新会话
 	session := &models.Session{
-		SessionID:       kit.GenerateSessionID(),
-		SessionToken:    s.generateSessionToken(),
+		SessionID:       sessionID,
+		SessionToken:    sessionToken,
 		UserID:          user.UserID,
 		AppID:           user.AppID,
 		Status:          models.SessionStatusOnline,
@@ -299,7 +308,7 @@ func (s *SessionService) kickOldestDevice(appID, userID, currentDeviceID string)
 }
 
 // generateSessionToken 生成会话令牌
-func (s *SessionService) generateSessionToken() string {
+func (s *SessionService) generateSessionToken() (string, error) {
 	return kit.GenerateSessionToken()
 }
 
@@ -1018,8 +1027,13 @@ func (s *SessionService) SwitchUserDevice(app *models.App, user *models.LicenseU
 		tx.Rollback()
 		return nil, err
 	}
+	unbindLogID, err := kit.GenerateSessionID()
+	if err != nil {
+		tx.Rollback()
+		return nil, err
+	}
 	log := models.UnbindLog{
-		UnbindLogID:   kit.GenerateSessionID(),
+		UnbindLogID:   unbindLogID,
 		AppID:         app.AppID,
 		LicenseUserID: lockedUser.UserID,
 		Username:      lockedUser.Username,

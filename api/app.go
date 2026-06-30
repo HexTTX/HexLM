@@ -258,15 +258,35 @@ func CreateApp(c *gin.Context) {
 	}
 
 	// 生成后量子密钥对
-	mlkemPub, mlkemPriv, _ := kit.GenerateMLKEM768Keys()
-	edPub, edPriv, _ := kit.GenerateEd25519Keys()
+	mlkemPub, mlkemPriv, err := kit.GenerateMLKEM768Keys()
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "生成应用密钥失败，请稍后再试"})
+		return
+	}
+	edPub, edPriv, err := kit.GenerateEd25519Keys()
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "生成应用密钥失败，请稍后再试"})
+		return
+	}
 
 	// 生成 X25519 密钥对（用于高效模式和混淆模式的密钥协商）
-	x25519Pub, x25519Priv, _ := kit.GenerateX25519Keys()
+	x25519Pub, x25519Priv, err := kit.GenerateX25519Keys()
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "生成应用密钥失败，请稍后再试"})
+		return
+	}
 
 	// 生成对称密钥（向后兼容，可选）
-	secretKey := kit.GenerateSecretKey()      // 高效模式密钥
-	obfuscationKey := kit.GenerateSecretKey() // 混淆模式密钥
+	secretKey, err := kit.GenerateSecretKey() // 高效模式密钥
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "生成应用密钥失败，请稍后再试"})
+		return
+	}
+	obfuscationKey, err := kit.GenerateSecretKey() // 混淆模式密钥
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "生成应用密钥失败，请稍后再试"})
+		return
+	}
 
 	app := models.App{
 		Name:             req.Name,
@@ -712,7 +732,11 @@ func RegenerateSecrets(c *gin.Context) {
 	switch req.Type {
 	case "lightweight":
 		// 生成新的轻量模式密钥（版本密钥）
-		newKey := kit.GenerateSecretKey()
+		newKey, err := kit.GenerateSecretKey()
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "生成版本密钥失败，请稍后再试"})
+			return
+		}
 		app.SecretKey = newKey
 		updates["secret_key"] = newKey
 

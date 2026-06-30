@@ -68,7 +68,8 @@ func TestConcurrentGenerateSecretKey(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			for j := 0; j < iterations; j++ {
-				key := GenerateSecretKey()
+				key, err := GenerateSecretKey()
+				assert.NoError(t, err)
 				keys <- key
 
 				mu.Lock()
@@ -376,7 +377,11 @@ func TestConcurrentStress(t *testing.T) {
 			for j := 0; j < operationsPerGoroutine; j++ {
 				// 执行多种操作
 				appID := GenerateAppID()
-				secretKey := GenerateSecretKey()
+				secretKey, err := GenerateSecretKey()
+				if err != nil {
+					atomic.AddInt64(&errors, 1)
+					continue
+				}
 
 				// 加密解密
 				encrypted, err := EncryptKey(fmt.Sprintf("data-%d-%d", id, j))
@@ -452,7 +457,7 @@ func BenchmarkGenerateAppID(b *testing.B) {
 // BenchmarkGenerateSecretKey 基准测试：生成密钥
 func BenchmarkGenerateSecretKey(b *testing.B) {
 	for i := 0; i < b.N; i++ {
-		GenerateSecretKey()
+		_, _ = GenerateSecretKey()
 	}
 }
 

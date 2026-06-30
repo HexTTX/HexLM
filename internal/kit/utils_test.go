@@ -1,12 +1,28 @@
 package kit
 
 import (
+	"io"
 	"regexp"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+type failingRandomReader struct{}
+
+func (failingRandomReader) Read(_ []byte) (int, error) {
+	return 0, io.ErrUnexpectedEOF
+}
+
+func withFailingRandomReader(t *testing.T) {
+	t.Helper()
+	oldReader := randomReader
+	randomReader = failingRandomReader{}
+	t.Cleanup(func() {
+		randomReader = oldReader
+	})
+}
 
 // TestGenerateAppID 测试生成应用 ID
 func TestGenerateAppID(t *testing.T) {
@@ -18,23 +34,34 @@ func TestGenerateAppID(t *testing.T) {
 
 // TestGenerateUserID 测试生成用户 ID
 func TestGenerateUserID(t *testing.T) {
-	userID := GenerateUserID()
+	userID, err := GenerateUserID()
+	require.NoError(t, err)
 	assert.NotEmpty(t, userID)
 	assert.Contains(t, userID, "USR-")
 }
 
 // TestGenerateSessionID 测试生成会话 ID
 func TestGenerateSessionID(t *testing.T) {
-	sessionID := GenerateSessionID()
+	sessionID, err := GenerateSessionID()
+	require.NoError(t, err)
 	assert.NotEmpty(t, sessionID)
 	assert.Contains(t, sessionID, "SES-")
 }
 
 // TestGenerateSecretKey 测试生成密钥
 func TestGenerateSecretKey(t *testing.T) {
-	secretKey := GenerateSecretKey()
+	secretKey, err := GenerateSecretKey()
+	require.NoError(t, err)
 	assert.NotEmpty(t, secretKey)
 	assert.Len(t, secretKey, 64) // 32 bytes = 64 hex chars
+}
+
+func TestGenerateSecretKeyReturnsErrorWhenRandomSourceFails(t *testing.T) {
+	withFailingRandomReader(t)
+
+	secretKey, err := GenerateSecretKey()
+	require.Error(t, err)
+	assert.Empty(t, secretKey)
 }
 
 // TestGenerateMLKEM768Keys 测试生成 MLKEM-768 密钥对
@@ -57,9 +84,18 @@ func TestGenerateEd25519Keys(t *testing.T) {
 
 // TestGenerateBatchNo 测试生成批次号
 func TestGenerateBatchNo(t *testing.T) {
-	batchNo := GenerateBatchNo()
+	batchNo, err := GenerateBatchNo()
+	require.NoError(t, err)
 	assert.NotEmpty(t, batchNo)
 	assert.Contains(t, batchNo, "-")
+}
+
+func TestGenerateSessionTokenReturnsErrorWhenRandomSourceFails(t *testing.T) {
+	withFailingRandomReader(t)
+
+	token, err := GenerateSessionToken()
+	require.Error(t, err)
+	assert.Empty(t, token)
 }
 
 // TestGenerateAppIDUniqueness 测试生成的应用 ID 是否唯一
@@ -76,7 +112,8 @@ func TestGenerateAppIDUniqueness(t *testing.T) {
 func TestGenerateSecretKeyUniqueness(t *testing.T) {
 	keys := make(map[string]bool)
 	for i := 0; i < 100; i++ {
-		key := GenerateSecretKey()
+		key, err := GenerateSecretKey()
+		require.NoError(t, err)
 		assert.False(t, keys[key], "Generated duplicate secret key")
 		keys[key] = true
 	}
