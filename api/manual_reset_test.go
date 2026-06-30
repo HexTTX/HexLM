@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/smtp"
@@ -39,6 +40,7 @@ func setupManualResetTestEnv(t *testing.T) *manualResetTestEnv {
 	t.Helper()
 
 	gin.SetMode(gin.TestMode)
+	require.NoError(t, kit.InitLogger("", "error", false))
 
 	oldDB := core.DB
 	oldConfig := config.ConfigData
@@ -456,6 +458,35 @@ func TestGenerateResetCodeStoresManualCode(t *testing.T) {
 	assert.WithinDuration(t, time.Now().Add(2*time.Hour), *user.PendingVerifyExpires, 2*time.Minute)
 	assert.Zero(t, user.ResetFailCount)
 	assert.Nil(t, user.ResetLockedUntil)
+}
+
+type failingReader struct{}
+
+func (failingReader) Read(_ []byte) (int, error) {
+	return 0, io.ErrUnexpectedEOF
+}
+
+func TestGenerateResetCodeFailsWhenRandomSourceFails(t *testing.T) {
+	env := setupManualResetTestEnv(t)
+
+	oldReader := randomReader
+	randomReader = failingReader{}
+	t.Cleanup(func() {
+		randomReader = oldReader
+	})
+
+	w := invokeJSONHandler(t, GenerateResetCode, http.MethodPost, "/api/v1/license/users/"+env.user.UserID+"/generate-reset-code", nil, func(c *gin.Context, req *http.Request) {
+		c.Params = gin.Params{{Key: "id", Value: env.user.UserID}}
+		req.Header.Set("Authorization", "Bearer "+env.token)
+	})
+
+	require.Equal(t, http.StatusInternalServerError, w.Code)
+	body := decodeJSONBody(t, w)
+	assert.Equal(t, "生成重置码失败", body["error"])
+
+	user := reloadLicenseUser(t, env.db, env.user.UserID)
+	assert.Empty(t, user.PendingVerifyCode)
+	assert.Nil(t, user.PendingVerifyExpires)
 }
 
 func TestClientManualResetFlow(t *testing.T) {

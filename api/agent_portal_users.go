@@ -1,8 +1,6 @@
 package api
 
 import (
-	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"net/http"
 	"strconv"
@@ -421,9 +419,15 @@ func GenerateAgentLicenseUserResetCode(c *gin.Context) {
 	userID := c.Param("id")
 
 	// 生成8位随机重置码
-	bytes := make([]byte, 4)
-	rand.Read(bytes)
-	resetCode := hex.EncodeToString(bytes)
+	resetCode, err := generateRandomHex(4)
+	if err != nil {
+		kit.Logger.Error("生成代理重置码随机源失败",
+			zap.String("agent_id", agent.AgentID),
+			zap.String("user_id", userID),
+			zap.Error(err))
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "生成重置码失败"})
+		return
+	}
 
 	expiry := time.Now().Add(24 * time.Hour)
 

@@ -1,8 +1,6 @@
 package api
 
 import (
-	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"net/http"
 	"regexp"
@@ -661,9 +659,15 @@ func GenerateResetCode(c *gin.Context) {
 	}
 
 	// 生成8位随机重置码
-	bytes := make([]byte, 4)
-	rand.Read(bytes)
-	resetCode := hex.EncodeToString(bytes)
+	resetCode, err := generateRandomHex(4)
+	if err != nil {
+		kit.Logger.Error("生成重置码随机源失败",
+			zap.String("user_id", user.UserID),
+			zap.String("username", user.Username),
+			zap.Error(err))
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "生成重置码失败"})
+		return
+	}
 
 	expireAt := time.Now().Add(time.Duration(expireHours) * time.Hour)
 
