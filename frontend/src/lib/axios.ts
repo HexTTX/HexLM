@@ -78,6 +78,24 @@ async function redirectToLogin() {
   window.location.assign('/login');
 }
 
+function getResponseMessage(error: AxiosError<{ error?: string; message?: string }>): string {
+  return error.response?.data?.error || error.response?.data?.message || '';
+}
+
+function isInactiveAgentAuthError(error: AxiosError<{ error?: string; message?: string }>): boolean {
+  if (error.response?.status !== 403) return false;
+  const message = getResponseMessage(error);
+  return message.includes('账户未激活') || message.includes('代理账号尚未启用');
+}
+
+async function logoutForInactiveAgent(error: AxiosError<{ error?: string; message?: string }>) {
+  if (!isInactiveAgentAuthError(error)) return false;
+  const userStore = useUserStore();
+  userStore.logout();
+  await redirectToLogin();
+  return true;
+}
+
 // ==================== Token 过期判断 ====================
 
 // 检查 Token 是否即将过期（使用存储的时间戳，比解析 JWT 更高效）
@@ -147,6 +165,14 @@ authApi.interceptors.request.use((config) => {
   return config;
 });
 
+authApi.interceptors.response.use(
+  (response) => response,
+  async (error: AxiosError<{ error?: string; message?: string }>) => {
+    await logoutForInactiveAgent(error);
+    return Promise.reject(createApiErrorFromAxios(error));
+  },
+);
+
 // ==================== 请求拦截器 ====================
 
 api.interceptors.request.use(async (config) => {
@@ -205,6 +231,10 @@ api.interceptors.response.use(
   },
   async (error: AxiosError<{ error?: string; message?: string; csrf_token?: string }>) => {
     const originalRequest = error.config;
+
+    if (await logoutForInactiveAgent(error)) {
+      return Promise.reject(createApiErrorFromAxios(error));
+    }
     
     // 处理 401 未授权错误
     if (error.response?.status === 401 && originalRequest) {

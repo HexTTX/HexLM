@@ -95,6 +95,21 @@ func getRefreshToken(c *gin.Context, fallback string) string {
 	return strings.TrimSpace(fallback)
 }
 
+func ensureActiveAgentClaims(claims *kit.Claims) (bool, int, string) {
+	if claims.Role != models.UserRoleAgent {
+		return true, http.StatusOK, ""
+	}
+
+	agent, err := serviceProvider().Auth().GetAgentProfile(claims.UserID)
+	if err != nil {
+		return false, http.StatusUnauthorized, "代理商不存在，请检查后重试"
+	}
+	if agent.Status != models.AgentStatusActive {
+		return false, http.StatusForbidden, "您的账户未激活，请联系管理员"
+	}
+	return true, http.StatusOK, ""
+}
+
 func Login(c *gin.Context) {
 	var req LoginRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -198,6 +213,10 @@ func GetProfile(c *gin.Context) {
 		agent, err := authService.GetAgentProfile(claims.UserID)
 		if err != nil {
 			c.JSON(http.StatusNotFound, gin.H{"error": "代理商不存在，请检查后重试"})
+			return
+		}
+		if agent.Status != models.AgentStatusActive {
+			c.JSON(http.StatusForbidden, gin.H{"error": "您的账户未激活，请联系管理员"})
 			return
 		}
 		c.JSON(http.StatusOK, gin.H{
@@ -358,6 +377,10 @@ func UpdateProfile(c *gin.Context) {
 			c.JSON(http.StatusNotFound, gin.H{"error": "代理商不存在，请检查后重试"})
 			return
 		}
+		if agent.Status != models.AgentStatusActive {
+			c.JSON(http.StatusForbidden, gin.H{"error": "您的账户未激活，请联系管理员"})
+			return
+		}
 
 		if req.Username != "" {
 			agent.Username = req.Username
@@ -479,6 +502,23 @@ func RefreshToken(c *gin.Context) {
 	refreshToken := getRefreshToken(c, req.RefreshToken)
 	if refreshToken == "" {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "refresh_token 不能为空"})
+		return
+	}
+
+	claims, err := kit.ParseToken(refreshToken)
+	if err != nil || claims.TokenType != "refresh" {
+		kit.Logger.Warn("刷新Token失败：无效的Refresh Token",
+			zap.String("ip", c.ClientIP()),
+			zap.Error(err))
+		clearRefreshTokenCookie(c)
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "登录已过期，请重新登录"})
+		return
+	}
+
+	if ok, statusCode, message := ensureActiveAgentClaims(claims); !ok {
+		kit.AddTokenToBlacklist(refreshToken, claims.ExpiresAt.Time)
+		clearRefreshTokenCookie(c)
+		c.JSON(statusCode, gin.H{"error": message})
 		return
 	}
 

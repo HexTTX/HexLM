@@ -141,6 +141,29 @@ func TestAuthServiceValidateLoginUsesInjectedDB(t *testing.T) {
 	require.True(t, agentResult.IsAgent)
 }
 
+func TestAuthServiceValidateLoginChecksAgentPasswordBeforeStatus(t *testing.T) {
+	db := setupAuthServiceTestDB(t)
+	service := NewAuthService(db)
+	require.NoError(t, db.Create(&models.Agent{
+		AgentID:      "agent-inactive-login",
+		UserID:       "owner-inactive-login",
+		Name:         "Inactive Login",
+		Username:     "agent_inactive_login",
+		Status:       models.AgentStatusInactive,
+		PasswordHash: hashAuthTestPassword(t, "correct-password"),
+	}).Error)
+
+	_, loginErr := service.ValidateLogin("agent_inactive_login", "wrong-password")
+	require.NotNil(t, loginErr)
+	require.Equal(t, 401, loginErr.Code)
+	require.Contains(t, loginErr.Message, "账号或密码错误")
+
+	_, loginErr = service.ValidateLogin("agent_inactive_login", "correct-password")
+	require.NotNil(t, loginErr)
+	require.Equal(t, 403, loginErr.Code)
+	require.Contains(t, loginErr.Message, "代理账号尚未启用")
+}
+
 func TestAuthServiceUpdateLastLoginTimeUsesInjectedDB(t *testing.T) {
 	db := setupAuthServiceTestDB(t)
 	service := NewAuthService(db)

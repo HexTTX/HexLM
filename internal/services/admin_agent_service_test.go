@@ -2,7 +2,9 @@ package services
 
 import (
 	"testing"
+	"time"
 
+	"hexlm/database/core"
 	"hexlm/database/models"
 
 	"github.com/glebarez/sqlite"
@@ -139,6 +141,43 @@ func TestAdminAgentServiceDeleteCascadeAndStatus(t *testing.T) {
 	var logCount int64
 	require.NoError(t, db.Model(&models.OperationLog{}).Where("target_id = ?", "agent-delete").Count(&logCount).Error)
 	require.Equal(t, int64(0), logCount)
+}
+
+func TestAdminAgentServiceUpdateStatusClearsAgentInfoCache(t *testing.T) {
+	db := setupAdminAgentServiceTestDB(t)
+	service := NewAdminAgentService(db)
+	oldDB := core.DB
+	oldCache := core.Cache
+	oldRedisEnabled := core.RedisEnabled
+	oldRedisClient := core.RedisClient
+	t.Cleanup(func() {
+		core.DB = oldDB
+		core.Cache = oldCache
+		core.RedisEnabled = oldRedisEnabled
+		core.RedisClient = oldRedisClient
+	})
+	core.DB = db
+	core.RedisEnabled = false
+	core.RedisClient = nil
+	core.InitMemoryCache()
+	core.Cache = &core.MemoryCacheInterface{}
+
+	agent := &models.Agent{
+		AgentID:      "agent-status-cache",
+		UserID:       "admin-agent",
+		Name:         "Status Cache",
+		Username:     "agent_status_cache",
+		PasswordHash: "hash",
+		Status:       models.AgentStatusActive,
+	}
+	require.NoError(t, db.Create(agent).Error)
+	require.NoError(t, core.CacheSet(core.AgentCachePrefix+agent.AgentID, *agent, time.Minute))
+
+	require.NoError(t, service.UpdateAgentStatus(agent, models.AgentStatusInactive))
+
+	cachedAgent, err := core.GetAgentInfo(agent.AgentID)
+	require.NoError(t, err)
+	require.Equal(t, models.AgentStatusInactive, cachedAgent.Status)
 }
 
 func TestAdminAgentServiceRechargeAndOperationLog(t *testing.T) {

@@ -345,6 +345,59 @@ func TestRefreshToken(t *testing.T) {
 	assert.NotEmpty(t, refreshResp["access_token"])
 }
 
+func TestRefreshTokenRejectsInactiveAgent(t *testing.T) {
+	env := setupAuthTestEnv(t)
+	passwordHash, err := bcrypt.GenerateFromPassword([]byte("Agent123"), bcrypt.DefaultCost)
+	require.NoError(t, err)
+	require.NoError(t, env.db.Create(&models.Agent{
+		AgentID:      "agent-refresh-inactive",
+		UserID:       env.admin.UserID,
+		Name:         "Refresh Inactive",
+		Username:     "agent_refresh_inactive",
+		PasswordHash: string(passwordHash),
+		Status:       models.AgentStatusInactive,
+	}).Error)
+
+	refreshToken, err := kit.GenerateRefreshToken("agent-refresh-inactive", "agent_refresh_inactive", models.UserRoleAgent)
+	require.NoError(t, err)
+
+	r := gin.New()
+	r.POST("/auth/refresh", RefreshToken)
+	body := map[string]any{"refresh_token": refreshToken}
+	jsonBody, _ := json.Marshal(body)
+	req := httptest.NewRequest(http.MethodPost, "/auth/refresh", bytes.NewReader(jsonBody))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	require.Equal(t, http.StatusForbidden, w.Code)
+	require.Contains(t, w.Body.String(), "账户未激活")
+}
+
+func TestGetProfileRejectsInactiveAgent(t *testing.T) {
+	env := setupAuthTestEnv(t)
+	require.NoError(t, env.db.Create(&models.Agent{
+		AgentID:      "agent-profile-inactive",
+		UserID:       env.admin.UserID,
+		Name:         "Profile Inactive",
+		Username:     "agent_profile_inactive",
+		PasswordHash: "hash",
+		Status:       models.AgentStatusInactive,
+	}).Error)
+	token, err := kit.GenerateToken("agent-profile-inactive", "agent_profile_inactive", models.UserRoleAgent)
+	require.NoError(t, err)
+
+	r := gin.New()
+	r.GET("/auth/profile", GetProfile)
+	req := httptest.NewRequest(http.MethodGet, "/auth/profile", nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	require.Equal(t, http.StatusForbidden, w.Code)
+	require.Contains(t, w.Body.String(), "您的账户未激活")
+}
+
 // ========== 中间件测试 ==========
 
 func TestInstallGuard(t *testing.T) {

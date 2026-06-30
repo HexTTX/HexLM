@@ -88,21 +88,20 @@ func (s *AuthService) ValidateLogin(username, password string) (*LoginResult, *L
 		return nil, &LoginError{Code: 401, Message: "账号或密码错误，请检查后重试"}
 	}
 
-	// 检查代理商状态
+	// 先验证密码，再暴露代理状态，避免停用账号被用户名枚举。
+	if err := bcrypt.CompareHashAndPassword([]byte(agent.PasswordHash), []byte(password)); err != nil {
+		kit.Logger.Warn("登录失败：密码错误（代理商）",
+			zap.String("username", username),
+			zap.String("agent_id", agent.AgentID))
+		return nil, &LoginError{Code: 401, Message: "账号或密码错误，请检查后重试"}
+	}
+
 	if agent.Status != models.AgentStatusActive {
 		kit.Logger.Warn("登录失败：代理商未激活",
 			zap.String("username", username),
 			zap.String("agent_id", agent.AgentID),
 			zap.String("status", agent.Status))
 		return nil, &LoginError{Code: 403, Message: "代理账号尚未启用，请联系管理员激活后再登录"}
-	}
-
-	// 验证密码
-	if err := bcrypt.CompareHashAndPassword([]byte(agent.PasswordHash), []byte(password)); err != nil {
-		kit.Logger.Warn("登录失败：密码错误（代理商）",
-			zap.String("username", username),
-			zap.String("agent_id", agent.AgentID))
-		return nil, &LoginError{Code: 401, Message: "账号或密码错误，请检查后重试"}
 	}
 
 	return &LoginResult{

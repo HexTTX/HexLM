@@ -1,6 +1,7 @@
 package services
 
 import (
+	"hexlm/database/core"
 	"hexlm/database/models"
 
 	"gorm.io/gorm"
@@ -132,17 +133,25 @@ func (s *AdminAgentService) CreateAgent(agent *models.Agent) error {
 
 // SaveAgent 保存代理商。
 func (s *AdminAgentService) SaveAgent(agent *models.Agent) error {
-	return s.db.Save(agent).Error
+	if err := s.db.Save(agent).Error; err != nil {
+		return err
+	}
+	core.RefreshAgentCache(agent.AgentID)
+	return nil
 }
 
 // UpdateAgent 更新代理商字段。
 func (s *AdminAgentService) UpdateAgent(agent *models.Agent, updates map[string]interface{}) error {
-	return s.db.Model(agent).Updates(updates).Error
+	if err := s.db.Model(agent).Updates(updates).Error; err != nil {
+		return err
+	}
+	core.RefreshAgentCache(agent.AgentID)
+	return nil
 }
 
 // DeleteAgentCascade 级联删除代理商及其关联数据。
 func (s *AdminAgentService) DeleteAgentCascade(agent *models.Agent) error {
-	return s.db.Transaction(func(tx *gorm.DB) error {
+	if err := s.db.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Where("agent_id = ?", agent.AgentID).Delete(&models.AgentAuditRecord{}).Error; err != nil {
 			return err
 		}
@@ -165,12 +174,20 @@ func (s *AdminAgentService) DeleteAgentCascade(agent *models.Agent) error {
 			return err
 		}
 		return tx.Delete(agent).Error
-	})
+	}); err != nil {
+		return err
+	}
+	core.RefreshAgentCache(agent.AgentID)
+	return nil
 }
 
 // UpdateAgentStatus 更新代理商状态。
 func (s *AdminAgentService) UpdateAgentStatus(agent *models.Agent, status string) error {
-	return s.db.Model(agent).Update("status", status).Error
+	if err := s.db.Model(agent).Update("status", status).Error; err != nil {
+		return err
+	}
+	core.RefreshAgentCache(agent.AgentID)
+	return nil
 }
 
 // RechargeAgent 给代理商充值并写入余额日志。
