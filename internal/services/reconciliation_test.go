@@ -1,11 +1,13 @@
 package services
 
 import (
+	"sync"
 	"testing"
 	"time"
 
 	"hexlm/database/models"
 	"hexlm/internal/kit"
+	"hexlm/internal/kit/alert"
 	"hexlm/payment"
 
 	"github.com/glebarez/sqlite"
@@ -13,6 +15,47 @@ import (
 	"go.uber.org/zap"
 	"gorm.io/gorm"
 )
+
+type reconciliationAlertCapture struct {
+	mu       sync.Mutex
+	payloads []alert.Payload
+}
+
+func (c *reconciliationAlertCapture) Send(payload alert.Payload) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.payloads = append(c.payloads, payload)
+	return nil
+}
+
+func (c *reconciliationAlertCapture) waitFor(t *testing.T, want int) []alert.Payload {
+	t.Helper()
+	deadline := time.Now().Add(time.Second)
+	for time.Now().Before(deadline) {
+		c.mu.Lock()
+		got := len(c.payloads)
+		payloads := append([]alert.Payload(nil), c.payloads...)
+		c.mu.Unlock()
+		if got >= want {
+			return payloads
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return append([]alert.Payload(nil), c.payloads...)
+}
+
+func setupReconciliationAlertCapture(t *testing.T) *reconciliationAlertCapture {
+	t.Helper()
+	capture := &reconciliationAlertCapture{}
+	restore := alert.SetSenderForTest(capture)
+	t.Cleanup(func() {
+		restore()
+		alert.ResetForTest()
+	})
+	return capture
+}
 
 func setupReconciliationTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
@@ -126,6 +169,7 @@ func TestReconciliationServiceGetReconciliationStatsReturnsLastState(t *testing.
 
 func TestReconciliationServiceRecordsErrorSummary(t *testing.T) {
 	db := setupReconciliationTestDB(t)
+	capture := setupReconciliationAlertCapture(t)
 	service := NewReconciliationService(db)
 	require.NoError(t, db.Create(&models.Order{
 		OrderID:       "order-missing-channel",
@@ -149,6 +193,15 @@ func TestReconciliationServiceRecordsErrorSummary(t *testing.T) {
 	require.Contains(t, state.ErrorSummary, "ORD-MISSING-CHANNEL")
 	require.Contains(t, state.ErrorSummary, "channel not found")
 	require.NotNil(t, state.FinishedAt)
+
+	payloads := capture.waitFor(t, 1)
+	require.Len(t, payloads, 1)
+	require.Equal(t, alert.LevelWarning, payloads[0].Level)
+	require.Equal(t, "支付对账出现错误", payloads[0].Title)
+	require.Contains(t, payloads[0].Message, "对账任务发现 1 个错误")
+	require.Contains(t, payloads[0].Fields, alert.Field{Key: "task_name", Value: models.PaymentReconciliationTaskOrders})
+	require.Contains(t, payloads[0].Fields, alert.Field{Key: "error_count", Value: "1"})
+	require.Contains(t, payloads[0].Fields, alert.Field{Key: "error_summary", Value: state.ErrorSummary})
 }
 
 func TestReconciliationServiceMarkOrderPaid(t *testing.T) {

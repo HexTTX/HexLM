@@ -171,9 +171,15 @@ func (s *ReconciliationService) recordReconciliationFinish(report *Reconciliatio
 		"error_summary": errorSummary,
 	}
 
-	return s.db.Model(&models.PaymentReconciliationState{}).
+	if err := s.db.Model(&models.PaymentReconciliationState{}).
 		Where("task_name = ?", models.PaymentReconciliationTaskOrders).
-		Updates(updates).Error
+		Updates(updates).Error; err != nil {
+		return err
+	}
+	if status == models.PaymentReconciliationStatusFailed {
+		alertReconciliationErrors(report, runErr, errorSummary)
+	}
+	return nil
 }
 
 func reconciliationErrorSummary(report *ReconciliationReport, runErr error) string {
@@ -204,6 +210,28 @@ func truncateReconciliationSummary(message string) string {
 		return message
 	}
 	return message[:maxLen]
+}
+
+func alertReconciliationErrors(report *ReconciliationReport, runErr error, errorSummary string) {
+	errorCount := 0
+	totalChecked := 0
+	if report != nil {
+		errorCount = report.ErrorCount
+		totalChecked = report.TotalChecked
+	}
+	if runErr != nil && errorCount == 0 {
+		errorCount = 1
+	}
+
+	alert.Send(alert.LevelWarning,
+		fmt.Sprintf("payment_reconciliation_errors:%s", models.PaymentReconciliationTaskOrders),
+		"支付对账出现错误",
+		fmt.Sprintf("对账任务发现 %d 个错误，需检查支付渠道或订单状态同步", errorCount),
+		alert.Field{Key: "task_name", Value: models.PaymentReconciliationTaskOrders},
+		alert.Field{Key: "total_checked", Value: fmt.Sprintf("%d", totalChecked)},
+		alert.Field{Key: "error_count", Value: fmt.Sprintf("%d", errorCount)},
+		alert.Field{Key: "error_summary", Value: errorSummary},
+	)
 }
 
 // reconcileOrder 对账单个订单
