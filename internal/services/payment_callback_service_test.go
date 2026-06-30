@@ -161,6 +161,39 @@ func TestPaymentCallbackServiceHandlePaymentSuccessAmountMismatchDoesNotUpdate(t
 	require.Empty(t, order.PaymentNo)
 }
 
+func TestPaymentCallbackServiceRejectsTradeNoAlreadyUsedByAnotherOrder(t *testing.T) {
+	db := setupPaymentCallbackServiceTestDB(t)
+	service := NewPaymentCallbackService(db)
+	require.NoError(t, db.Create(&models.Order{
+		OrderID:     "order-payment-existing-trade",
+		OrderNo:     "ORD-PAYMENT-EXISTING-TRADE",
+		AppID:       "app-payment-trade",
+		Status:      models.OrderStatusPaid,
+		PaymentNo:   "TRADE-REUSED",
+		TotalAmount: 100,
+	}).Error)
+	require.NoError(t, db.Create(&models.Order{
+		OrderID:     "order-payment-reused-trade",
+		OrderNo:     "ORD-PAYMENT-REUSED-TRADE",
+		AppID:       "app-payment-trade",
+		Status:      models.OrderStatusPending,
+		TotalAmount: 100,
+	}).Error)
+
+	err := service.HandlePaymentSuccess(&payment.PaymentNotification{
+		OrderNo: "ORD-PAYMENT-REUSED-TRADE",
+		TradeNo: "TRADE-REUSED",
+		Amount:  100,
+		Status:  payment.PaymentStatusPaid,
+	})
+	require.NoError(t, err)
+
+	var order models.Order
+	require.NoError(t, db.Where("order_no = ?", "ORD-PAYMENT-REUSED-TRADE").First(&order).Error)
+	require.Equal(t, models.OrderStatusPending, order.Status)
+	require.Empty(t, order.PaymentNo)
+}
+
 func TestPaymentCallbackServiceHandlePaymentSuccessAutoDeliver(t *testing.T) {
 	db := setupPaymentCallbackServiceTestDB(t)
 	service := NewPaymentCallbackService(db)

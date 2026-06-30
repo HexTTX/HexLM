@@ -80,6 +80,20 @@ func (s *PaymentCallbackService) HandlePaymentSuccess(notification *payment.Paym
 		return nil
 	}
 
+	if notification.TradeNo != "" {
+		var existingCount int64
+		if err := s.db.Model(&models.Order{}).
+			Where("payment_no = ? AND order_no <> ? AND status <> ?", notification.TradeNo, order.OrderNo, models.OrderStatusCancelled).
+			Count(&existingCount).Error; err != nil {
+			return err
+		}
+		if existingCount > 0 {
+			logPaymentCallbackWarn("payment trade number already used: order=%s, trade_no=%s",
+				order.OrderNo, notification.TradeNo)
+			return nil
+		}
+	}
+
 	paidAt := notification.PaidAt
 	if paidAt == nil {
 		now := time.Now()
