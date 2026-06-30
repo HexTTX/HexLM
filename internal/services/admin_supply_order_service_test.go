@@ -228,6 +228,53 @@ func TestAdminSupplyOrderServiceProcessSupplyOrderMarksFailedOnCardCreateError(t
 	require.Equal(t, "生成卡密失败", reloaded.AdminRemark)
 }
 
+func TestAdminSupplyOrderServiceProcessSupplyOrderRollsBackCardsOnAuditCreateError(t *testing.T) {
+	db := setupAdminSupplyOrderServiceTestDB(t)
+	serviceDB := db.Session(&gorm.Session{SkipDefaultTransaction: true})
+	service := NewAdminSupplyOrderService(serviceDB)
+	now := time.Date(2026, 5, 15, 12, 0, 0, 0, time.UTC)
+	require.NoError(t, db.Create(&models.Agent{AgentID: "agent-1", UserID: "owner-1", Name: "Agent One", Status: models.AgentStatusActive}).Error)
+	order := &models.SupplyOrder{OrderNo: "SUP-AUDIT-FAIL", UserID: "owner-1", AppID: "app-1", AgentID: "agent-1", AgentName: "Agent One", ProductName: "Month", ProductType: models.ProductTypeTime, Quantity: 1, TotalPrice: 80, Status: models.SupplyOrderStatusPending}
+	require.NoError(t, db.Create(order).Error)
+
+	auditErr := errors.New("audit insert failed")
+	callbackName := "test:fail_supply_audit_create"
+	require.NoError(t, serviceDB.Callback().Create().Before("gorm:create").Register(callbackName, func(tx *gorm.DB) {
+		switch tx.Statement.Dest.(type) {
+		case []models.AgentAuditRecord, *[]models.AgentAuditRecord:
+			tx.AddError(auditErr)
+		}
+	}))
+	t.Cleanup(func() {
+		require.NoError(t, serviceDB.Callback().Create().Remove(callbackName))
+	})
+
+	cards, err := service.ProcessSupplyOrder(order, []string{"CARD-AUDIT-FAIL"}, now)
+	require.ErrorIs(t, err, auditErr)
+	require.Nil(t, cards)
+
+	var cardCount int64
+	require.NoError(t, db.Model(&models.Card{}).Where("code = ?", "CARD-AUDIT-FAIL").Count(&cardCount).Error)
+	require.Zero(t, cardCount)
+
+	var auditCount int64
+	require.NoError(t, db.Model(&models.AgentAuditRecord{}).Where("supply_order = ?", "SUP-AUDIT-FAIL").Count(&auditCount).Error)
+	require.Zero(t, auditCount)
+
+	reloaded, err := service.GetSupplyOrderByOrderNo("owner-1", "SUP-AUDIT-FAIL")
+	require.NoError(t, err)
+	require.Equal(t, models.SupplyOrderStatusFailed, reloaded.Status)
+	require.Equal(t, "生成卡密失败", reloaded.AdminRemark)
+	require.Empty(t, reloaded.Cards)
+	require.Nil(t, reloaded.CompletedAt)
+
+	var agent models.Agent
+	require.NoError(t, db.Where("agent_id = ?", "agent-1").First(&agent).Error)
+	require.Zero(t, agent.TotalSales)
+	require.Equal(t, 0, agent.TotalOrders)
+	require.Nil(t, agent.LastActive)
+}
+
 func TestAdminSupplyOrderServiceCancelDeleteAndRetry(t *testing.T) {
 	db := setupAdminSupplyOrderServiceTestDB(t)
 	service := NewAdminSupplyOrderService(db)

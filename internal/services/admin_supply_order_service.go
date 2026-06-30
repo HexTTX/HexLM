@@ -239,89 +239,102 @@ func (s *AdminSupplyOrderService) CreateSupplyOrder(userID string, input AdminCr
 
 // ProcessSupplyOrder 处理供货订单，生成卡密和审计记录。
 func (s *AdminSupplyOrderService) ProcessSupplyOrder(order *models.SupplyOrder, cardCodes []string, now time.Time) ([]string, error) {
-	claim := s.db.Model(&models.SupplyOrder{}).
-		Where("supply_order_id = ? AND order_id = ? AND status = ?", order.ID, order.OrderNo, models.SupplyOrderStatusPending).
-		Update("status", models.SupplyOrderStatusProcessing)
-	if claim.Error != nil {
-		return nil, claim.Error
-	}
-	if claim.RowsAffected == 0 {
-		return nil, ErrSupplyOrderNotPending
-	}
-	order.Status = models.SupplyOrderStatusProcessing
-
-	var timeValue, pointsValue int
-	if order.ProductID != "" {
-		var product models.Product
-		if err := s.db.Where("product_id = ?", order.ProductID).First(&product).Error; err == nil {
-			timeValue = product.TimeValue
-			pointsValue = product.PointsValue
-		}
-	}
-
 	cards := make([]string, order.Quantity)
-	cardModels := make([]models.Card, order.Quantity)
-	for i := 0; i < order.Quantity; i++ {
-		code := cardCodes[i]
-		cards[i] = code
-		cardModels[i] = models.Card{
-			AppID:       order.AppID,
-			AgentID:     order.AgentID,
-			Code:        code,
-			Type:        order.ProductType,
-			TimeValue:   timeValue,
-			PointsValue: pointsValue,
-			Status:      models.CardStatusUnused,
-			BatchNo:     order.OrderNo,
-			Remark:      fmt.Sprintf("代理商供货: %s", order.AgentName),
+	var processErr error
+
+	processErr = s.db.Transaction(func(tx *gorm.DB) error {
+		claim := tx.Model(&models.SupplyOrder{}).
+			Where("supply_order_id = ? AND order_id = ? AND status = ?", order.ID, order.OrderNo, models.SupplyOrderStatusPending).
+			Update("status", models.SupplyOrderStatusProcessing)
+		if claim.Error != nil {
+			return claim.Error
 		}
-	}
-
-	if err := s.db.CreateInBatches(cardModels, 100).Error; err != nil {
-		_ = s.db.Model(order).Updates(map[string]interface{}{
-			"status":       models.SupplyOrderStatusFailed,
-			"admin_remark": "生成卡密失败",
-		}).Error
-		return nil, err
-	}
-
-	auditRecords := make([]models.AgentAuditRecord, order.Quantity)
-	for i, card := range cardModels {
-		auditRecords[i] = models.AgentAuditRecord{
-			RecordID:      uuid.New().String(),
-			UserID:        order.UserID,
-			CardID:        card.CardID,
-			CardCode:      card.Code,
-			AppID:         order.AppID,
-			AgentID:       order.AgentID,
-			AgentName:     order.AgentName,
-			ProductName:   order.ProductName,
-			SupplyOrderID: fmt.Sprintf("%d", order.ID),
-			SupplyOrder:   order.OrderNo,
-			FetchTime:     now,
-			Status:        models.AuditRecordStatusUnused,
+		if claim.RowsAffected == 0 {
+			return ErrSupplyOrderNotPending
 		}
-	}
-	if err := s.db.CreateInBatches(auditRecords, 100).Error; err != nil {
-		return nil, err
+
+		var timeValue, pointsValue int
+		if order.ProductID != "" {
+			var product models.Product
+			if err := tx.Where("product_id = ?", order.ProductID).First(&product).Error; err == nil {
+				timeValue = product.TimeValue
+				pointsValue = product.PointsValue
+			}
+		}
+
+		cardModels := make([]models.Card, order.Quantity)
+		for i := 0; i < order.Quantity; i++ {
+			code := cardCodes[i]
+			cards[i] = code
+			cardModels[i] = models.Card{
+				AppID:       order.AppID,
+				AgentID:     order.AgentID,
+				Code:        code,
+				Type:        order.ProductType,
+				TimeValue:   timeValue,
+				PointsValue: pointsValue,
+				Status:      models.CardStatusUnused,
+				BatchNo:     order.OrderNo,
+				Remark:      fmt.Sprintf("代理商供货: %s", order.AgentName),
+			}
+		}
+
+		if err := tx.CreateInBatches(cardModels, 100).Error; err != nil {
+			return err
+		}
+
+		auditRecords := make([]models.AgentAuditRecord, order.Quantity)
+		for i, card := range cardModels {
+			auditRecords[i] = models.AgentAuditRecord{
+				RecordID:      uuid.New().String(),
+				UserID:        order.UserID,
+				CardID:        card.CardID,
+				CardCode:      card.Code,
+				AppID:         order.AppID,
+				AgentID:       order.AgentID,
+				AgentName:     order.AgentName,
+				ProductName:   order.ProductName,
+				SupplyOrderID: fmt.Sprintf("%d", order.ID),
+				SupplyOrder:   order.OrderNo,
+				FetchTime:     now,
+				Status:        models.AuditRecordStatusUnused,
+			}
+		}
+		if err := tx.CreateInBatches(auditRecords, 100).Error; err != nil {
+			return err
+		}
+
+		if err := tx.Model(order).Updates(map[string]interface{}{
+			"status":       models.SupplyOrderStatusCompleted,
+			"cards":        models.StringArray(cards),
+			"completed_at": now,
+		}).Error; err != nil {
+			return err
+		}
+
+		if err := tx.Model(&models.Agent{}).Where("agent_id = ?", order.AgentID).Updates(map[string]interface{}{
+			"total_sales":  gorm.Expr("total_sales + ?", order.TotalPrice),
+			"total_orders": gorm.Expr("total_orders + 1"),
+			"last_active":  now,
+		}).Error; err != nil {
+			return err
+		}
+
+		return nil
+	})
+	if processErr != nil {
+		if !errors.Is(processErr, ErrSupplyOrderNotPending) {
+			_ = s.db.Model(order).Updates(map[string]interface{}{
+				"status":       models.SupplyOrderStatusFailed,
+				"admin_remark": "生成卡密失败",
+			}).Error
+		}
+		return nil, processErr
 	}
 
-	if err := s.db.Model(order).Updates(map[string]interface{}{
-		"status":       models.SupplyOrderStatusCompleted,
-		"cards":        models.StringArray(cards),
-		"completed_at": now,
-	}).Error; err != nil {
-		return nil, err
-	}
-
-	if err := s.db.Model(&models.Agent{}).Where("agent_id = ?", order.AgentID).Updates(map[string]interface{}{
-		"total_sales":  gorm.Expr("total_sales + ?", order.TotalPrice),
-		"total_orders": gorm.Expr("total_orders + 1"),
-		"last_active":  now,
-	}).Error; err != nil {
-		return nil, err
-	}
-
+	order.Status = models.SupplyOrderStatusCompleted
+	order.Cards = models.StringArray(cards)
+	order.CompletedAt = &now
 	return cards, nil
 }
 
