@@ -34,6 +34,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
 
       - name: Resolve release version
         id: version
@@ -159,7 +161,27 @@ jobs:
             sha256sum * > SHA256SUMS.txt
           )
 
+      - name: Resolve previous release tag
+        id: previous_release
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          release_commit="$(git rev-list -n 1 "${RELEASE_TAG}" 2>/dev/null || git rev-parse HEAD)"
+          previous_tag="$(git describe --tags --abbrev=0 "${RELEASE_TAG}^" 2>/dev/null || true)"
+          echo "release_commit=${release_commit}" >> "$GITHUB_OUTPUT"
+          echo "previous_tag=${previous_tag}" >> "$GITHUB_OUTPUT"
+          echo "Resolved release commit: ${release_commit}"
+          if [[ -n "$previous_tag" ]]; then
+            echo "Resolved previous release tag: ${previous_tag}"
+          else
+            echo "No previous release tag found."
+          fi
+
       - name: Generate release notes
+        env:
+          RELEASE_COMMIT: ${{ steps.previous_release.outputs.release_commit }}
+          RELEASE_PREVIOUS_TAG: ${{ steps.previous_release.outputs.previous_tag }}
         run: node scripts/generate-release-notes.mjs "$VERSION"
 
       - name: Create release

@@ -12,13 +12,30 @@ GitHub Release notes SHOULD be written in English. The in-app changelog may stay
 
 Every GitHub Release body SHOULD use this structure:
 
-1. `## Download based on your OS`
-2. `## Release Highlights`
-3. `## What's Changed`
-4. `## Upgrade Notes`
-5. `## Verify Downloads`
+1. `## Release Metadata`
+2. `## Download based on your OS`
+3. `## Release Highlights`
+4. `## What's Changed`
+5. `## Upgrade Notes`
+6. `## Verify Downloads`
 
 The release workflow may let GitHub append additional generated notes after the generated body. The HexLM-generated sections must still stand on their own.
+
+## Release Metadata
+
+Generate a compact table before the download section:
+
+| Item | Value |
+| --- | --- |
+| Release tag | Link to `https://github.com/HexTTX/HexLM/releases/tag/vX.Y.Z` |
+| Release commit | Link to the exact commit SHA used by the release workflow |
+| Full changelog | Link to `vPrevious...vCurrent` |
+| Checksums | Link to `SHA256SUMS.txt` |
+| Windows package | Link to the primary Windows archive |
+
+This metadata makes the release page auditable even before GitHub appends its
+generated commit notes. It should reference the exact release commit rather
+than a branch name alone.
 
 ## Download Section
 

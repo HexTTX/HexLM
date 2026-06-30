@@ -1,9 +1,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 
 const repo = process.env.GITHUB_REPOSITORY || 'HexTTX/HexLM';
 const version = normalizeVersion(process.argv[2] || process.env.VERSION || process.env.GITHUB_REF_NAME || '');
 const tag = process.env.RELEASE_TAG || `v${version}`;
+const releaseCommit = process.env.RELEASE_COMMIT || process.env.GITHUB_SHA || resolveGitSha();
+const previousTag = process.env.RELEASE_PREVIOUS_TAG || resolvePreviousTag(tag);
 const outputPath = process.env.RELEASE_NOTES_OUTPUT || path.join('dist', 'RELEASE_NOTES.md');
 
 if (!version) {
@@ -19,6 +22,8 @@ const body = [
   `# HexLM v${version}`,
   '',
   buildSummary(release),
+  '',
+  buildReleaseMetadata(version, tag, releaseCommit, previousTag),
   '',
   buildDownloadSection(version, tag),
   '',
@@ -43,6 +48,25 @@ function normalizeVersion(value) {
 function fail(message) {
   console.error(message);
   process.exit(1);
+}
+
+function resolveGitSha() {
+  try {
+    return execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+  } catch {
+    return '';
+  }
+}
+
+function resolvePreviousTag(releaseTag) {
+  try {
+    return execFileSync('git', ['describe', '--tags', '--abbrev=0', `${releaseTag}^`], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    }).trim();
+  } catch {
+    return '';
+  }
 }
 
 function findRelease(targetVersion) {
@@ -76,6 +100,35 @@ function buildSummary(release) {
   if (types.has('breaking')) focus.push('upgrade-sensitive changes');
 
   return `This release focuses on ${joinEnglishList(focus.slice(0, 4)) || 'HexLM stability and deployment readiness'}.`;
+}
+
+function buildReleaseMetadata(targetVersion, releaseTag, commitSha, previousReleaseTag) {
+  const baseReleaseUrl = `https://github.com/${repo}/releases/download/${releaseTag}`;
+  const normalizedSha = normalizeCommitSha(commitSha);
+  const shortSha = normalizedSha ? normalizedSha.slice(0, 7) : '';
+  const commitValue = normalizedSha
+    ? `[\`${shortSha}\`](https://github.com/${repo}/commit/${normalizedSha})`
+    : 'Provided by the GitHub release target';
+  const changelogValue = previousReleaseTag
+    ? `[${previousReleaseTag}...${releaseTag}](https://github.com/${repo}/compare/${previousReleaseTag}...${releaseTag})`
+    : 'GitHub appends generated commit notes below when available';
+
+  return [
+    '## Release Metadata',
+    '',
+    '| Item | Link |',
+    '| :--- | :--- |',
+    `| Release tag | [${releaseTag}](https://github.com/${repo}/releases/tag/${releaseTag}) |`,
+    `| Release commit | ${commitValue} |`,
+    `| Full changelog | ${changelogValue} |`,
+    `| Checksums | [SHA256SUMS.txt](${baseReleaseUrl}/SHA256SUMS.txt) |`,
+    `| Windows package | [hexlm_${targetVersion}_windows_amd64.zip](${baseReleaseUrl}/hexlm_${targetVersion}_windows_amd64.zip) |`,
+  ].join('\n');
+}
+
+function normalizeCommitSha(value) {
+  const trimmed = String(value || '').trim();
+  return /^[0-9a-f]{7,40}$/i.test(trimmed) ? trimmed : '';
 }
 
 function buildDownloadSection(targetVersion, releaseTag) {

@@ -44,9 +44,15 @@ Keep these files synchronized before release owner review:
 3. Update release facts and changelog files.
 4. Run `make release-preflight`.
 5. Commit the release changes.
-6. Create the explicit tag with `git tag vX.Y.Z`.
+6. Create the explicit annotated tag with `git tag -a vX.Y.Z -m "HexLM X.Y.Z"`.
 7. Push the commit and tag.
 8. Confirm the GitHub release workflow completes and publishes assets.
+
+Use annotated tags for official releases so the tag has a stable tagger,
+message, and release audit trail. If the repository owner wants GitHub to show
+`Verified` on release tags, configure GPG or SSH signing locally and create the
+tag with `git tag -s` or Git's SSH signing mode. Avoid moving a published tag
+after release assets have been generated.
 
 ## Manual Gates
 
