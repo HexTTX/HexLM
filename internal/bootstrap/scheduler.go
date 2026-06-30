@@ -2,15 +2,33 @@
 package bootstrap
 
 import (
+	"fmt"
 	"hexlm/api"
 	"hexlm/config"
 	"hexlm/database/core"
 	"hexlm/internal/kit"
+	"hexlm/internal/kit/alert"
 	"hexlm/internal/middleware"
 	"hexlm/internal/services"
 	"hexlm/payment/wxpay"
 	"time"
 )
+
+type appScheduler struct {
+	name  string
+	start func()
+}
+
+var appSchedulers = []appScheduler{
+	{name: "load_monitor", start: core.StartLoadMonitorTask},
+	{name: "session_count", start: core.StartSessionCountTask},
+	{name: "order_timeout", start: services.StartOrderTimeoutScheduler},
+	{name: "refund_retry", start: services.StartRefundRetryScheduler},
+	{name: "cloud_push", start: services.StartCloudPushScheduler},
+	{name: "health_check", start: services.StartHealthCheckScheduler},
+	{name: "reconciliation", start: services.StartReconciliationScheduler},
+	{name: "wxpay_platform_cert", start: func() { wxpay.StartPlatformCertScheduler() }},
+}
 
 // StartBackgroundTasks 启动所有后台定时任务
 func StartBackgroundTasks() {
@@ -30,18 +48,35 @@ func StartBackgroundTasks() {
 
 // StartAppSchedulers 启动应用相关的定时任务（依赖数据库）
 func StartAppSchedulers() {
-	core.StartLoadMonitorTask()             // 负载监控
-	core.StartSessionCountTask()            // 会话计数
-	services.StartOrderTimeoutScheduler()   // 订单超时处理
-	services.StartRefundRetryScheduler()    // 退款重试处理
-	services.StartCloudPushScheduler()      // 云推送定时发送
-	services.StartHealthCheckScheduler()    // 渠道健康检查
-	services.StartReconciliationScheduler() // 订单对账
-	wxpay.StartPlatformCertScheduler()      // 微信平台证书自动更新
+	startAppSchedulers(appSchedulers)
 
 	if config.GetLoggingLevel() == "debug" {
 		kit.SugaredLogger.Debug("[任务] 应用调度器已启动")
 	}
+}
+
+func startAppSchedulers(schedulers []appScheduler) {
+	for _, scheduler := range schedulers {
+		startAppScheduler(scheduler)
+	}
+}
+
+func startAppScheduler(scheduler appScheduler) {
+	defer func() {
+		if r := recover(); r != nil {
+			if kit.SugaredLogger != nil {
+				kit.SugaredLogger.Errorf("[任务] 应用调度器启动失败: %s: %v", scheduler.name, r)
+			}
+			alert.Send(alert.LevelCritical,
+				"scheduler_startup_panic:"+scheduler.name,
+				"应用调度器启动失败",
+				fmt.Sprintf("应用调度器 %s 启动时 panic，已跳过该调度器并继续启动其它调度器: %v", scheduler.name, r),
+				alert.Field{Key: "scheduler_name", Value: scheduler.name},
+				alert.Field{Key: "panic", Value: fmt.Sprint(r)},
+			)
+		}
+	}()
+	scheduler.start()
 }
 
 // startJWTCleanupTask JWT 黑名单清理任务
