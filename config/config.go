@@ -36,11 +36,11 @@ type Config struct {
 
 // AlertConfig 运维告警配置（webhook 通知，默认关闭）
 type AlertConfig struct {
-	Enabled     bool   `yaml:"enabled"`       // 总开关
-	WebhookURL  string `yaml:"webhook_url"`   // 目标 webhook（钉钉/飞书/企业微信/自建端点）
-	Source      string `yaml:"source"`        // 告警来源标识，默认 "hexlm"
-	DedupWindow int    `yaml:"dedup_window"`  // 防抖窗口（秒），同 key 内只发一次，默认 900（15min）
-	SendTimeout int    `yaml:"send_timeout"`  // 单次 HTTP 发送超时（秒），默认 5
+	Enabled     bool   `yaml:"enabled"`      // 总开关
+	WebhookURL  string `yaml:"webhook_url"`  // 目标 webhook（钉钉/飞书/企业微信/自建端点）
+	Source      string `yaml:"source"`       // 告警来源标识，默认 "hexlm"
+	DedupWindow int    `yaml:"dedup_window"` // 防抖窗口（秒），同 key 内只发一次，默认 900（15min）
+	SendTimeout int    `yaml:"send_timeout"` // 单次 HTTP 发送超时（秒），默认 5
 }
 
 // ServerConfig 服务器配置
@@ -184,11 +184,12 @@ type HSTSConfig struct {
 
 // AppConfig 应用配置
 type AppConfig struct {
-	Name        string      `yaml:"name"`
-	Version     string      `yaml:"version"`
-	Environment string      `yaml:"environment"`
-	IDPrefix    string      `yaml:"id_prefix"` // 应用 ID 前缀
-	Defaults    AppDefaults `yaml:"defaults"`  // 新建应用默认配置
+	Name          string      `yaml:"name"`
+	Version       string      `yaml:"version"`
+	Environment   string      `yaml:"environment"`
+	PublicBaseURL string      `yaml:"public_base_url"` // 外部公开访问地址，用于支付回调等服务端生成 URL
+	IDPrefix      string      `yaml:"id_prefix"`       // 应用 ID 前缀
+	Defaults      AppDefaults `yaml:"defaults"`        // 新建应用默认配置
 }
 
 // AppDefaults 新建应用默认配置
@@ -472,6 +473,9 @@ func applyEnvOverrides() {
 	if v := os.Getenv("APP_ENV"); v != "" {
 		ConfigData.App.Environment = v
 	}
+	if v := strings.TrimSpace(os.Getenv("APP_PUBLIC_BASE_URL")); v != "" {
+		ConfigData.App.PublicBaseURL = strings.TrimRight(v, "/")
+	}
 
 	// 生产安全预检
 	if v := os.Getenv("SECURITY_PREFLIGHT_BYPASS"); v != "" {
@@ -602,7 +606,7 @@ func DefaultConfig() *Config {
 			},
 		},
 		Preflight: PreflightConfig{Bypass: false, BypassReason: ""},
-		App:       AppConfig{Name: "HexLM", Version: "3.2.0", Environment: "production", IDPrefix: "Hex", Defaults: AppDefaults{EncryptionMode: "lightweight", LoginMode: "account,card", BillingMode: "time", Version: "1.0.0", Status: "active", MarketEnabled: true, MarketAutoDeliver: true, MarketStockAlert: 10, MarketAllowRefund: false, PromotionEnabled: true, AgentEnabled: true, CloudEnabled: true}},
+		App:       AppConfig{Name: "HexLM", Version: "3.2.0", Environment: "production", PublicBaseURL: "", IDPrefix: "Hex", Defaults: AppDefaults{EncryptionMode: "lightweight", LoginMode: "account,card", BillingMode: "time", Version: "1.0.0", Status: "active", MarketEnabled: true, MarketAutoDeliver: true, MarketStockAlert: 10, MarketAllowRefund: false, PromotionEnabled: true, AgentEnabled: true, CloudEnabled: true}},
 		Password:  PasswordConfig{MinLength: 8, RequireUpper: true, RequireLower: true, RequireDigit: true, RequireSpecial: false},
 		Admin:     AdminConfig{},
 		Alert:     AlertConfig{Enabled: false, WebhookURL: "", Source: "hexlm", DedupWindow: 900, SendTimeout: 5},
@@ -1118,6 +1122,14 @@ func GetAppEnvironment() string {
 		return ConfigData.App.Environment
 	}
 	return "production"
+}
+
+// GetAppPublicBaseURL 获取应用外部公开访问地址。
+func GetAppPublicBaseURL() string {
+	if ConfigData != nil {
+		return strings.TrimRight(strings.TrimSpace(ConfigData.App.PublicBaseURL), "/")
+	}
+	return ""
 }
 
 // GetAppIDPrefix 获取应用 ID 前缀

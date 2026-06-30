@@ -38,6 +38,7 @@ func setupShopPaymentLimitTestEnv(t *testing.T) *gorm.DB {
 
 	kit.GlobalRateLimiter = kit.NewDisabledRateLimiter()
 	config.ConfigData = config.DefaultConfig()
+	config.ConfigData.App.PublicBaseURL = "http://localhost:5173"
 
 	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
@@ -239,5 +240,49 @@ func TestCreateShopOrderReleasesReservedStockWhenPaymentInitiationFails(t *testi
 
 	var product models.Product
 	require.NoError(t, db.Where("product_id = ?", "product-payment-fails").First(&product).Error)
+	require.Equal(t, 2, product.Sold)
+}
+
+func TestCreateShopOrderRejectsUntrustedHostBeforeCreatingOrder(t *testing.T) {
+	db := setupShopPaymentLimitTestEnv(t)
+	config.ConfigData.App.PublicBaseURL = ""
+	require.NoError(t, db.Create(&models.Product{
+		ProductID: "product-untrusted-host",
+		AppID:     "shop-limit-app",
+		Name:      "Untrusted Host Product",
+		Type:      models.ProductTypeTime,
+		Price:     20,
+		Status:    models.ProductStatusActive,
+		Stock:     5,
+		Sold:      2,
+	}).Error)
+	require.NoError(t, db.Create(&models.PaymentChannel{
+		ID:     "channel-untrusted-host",
+		UserID: "admin-shop-limit",
+		Name:   "Host Poisoning Alipay",
+		Code:   "alipay",
+		Type:   "online",
+		Status: models.PaymentChannelStatusActive,
+		Config: `{"app_id":"fake"}`,
+	}).Error)
+
+	resp := invokeJSONHandler(t, CreateShopOrder, http.MethodPost, "/api/shop/orders", map[string]any{
+		"app_id":       "shop-limit-app",
+		"product_id":   "product-untrusted-host",
+		"payment_code": "channel-untrusted-host",
+	}, func(c *gin.Context, req *http.Request) {
+		req.Host = "evil.example"
+	})
+
+	require.Equal(t, http.StatusBadRequest, resp.Code)
+	body := decodeJSONBody(t, resp)
+	require.Equal(t, "支付回调地址未配置", body["error"])
+
+	var orderCount int64
+	require.NoError(t, db.Model(&models.Order{}).Count(&orderCount).Error)
+	require.Equal(t, int64(0), orderCount)
+
+	var product models.Product
+	require.NoError(t, db.Where("product_id = ?", "product-untrusted-host").First(&product).Error)
 	require.Equal(t, 2, product.Sold)
 }

@@ -112,6 +112,7 @@ func TestDefaultFallbackGettersReturnStableValues(t *testing.T) {
 
 	require.Equal(t, 8080, GetServerPort())
 	require.Equal(t, "0.0.0.0", GetServerHost())
+	require.Equal(t, "", GetAppPublicBaseURL())
 	require.Equal(t, "sqlite", GetDatabaseType())
 	require.Equal(t, "utf8mb4", GetDatabaseCharset())
 	require.Equal(t, 10, GetDatabaseMaxIdleConns())
@@ -123,4 +124,13 @@ func TestDefaultFallbackGettersReturnStableValues(t *testing.T) {
 	require.True(t, IsRateLimitEnabled())
 	require.Equal(t, 24*time.Hour, GetJWTAccessTokenExpire())
 	require.Equal(t, 7*24*time.Hour, GetJWTRefreshTokenExpire())
+}
+
+func TestAppPublicBaseURLCanBeLoadedFromEnv(t *testing.T) {
+	preserveConfigGlobals(t)
+	t.Setenv("APP_PUBLIC_BASE_URL", " https://hexmlm.example.com/ ")
+
+	require.NoError(t, LoadConfig(filepath.Join(t.TempDir(), "missing.yaml")))
+
+	require.Equal(t, "https://hexmlm.example.com", GetAppPublicBaseURL())
 }

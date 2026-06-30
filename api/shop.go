@@ -4,10 +4,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
+	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
+	"hexlm/config"
 	"hexlm/database/models"
 	"hexlm/internal/kit"
 	"hexlm/internal/middleware"
@@ -381,6 +385,12 @@ func CreateShopOrder(c *gin.Context) {
 		return
 	}
 
+	notifyURLBase, err := shopPaymentNotifyURLBase(c)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "支付回调地址未配置"})
+		return
+	}
+
 	// 创建订单
 	order := models.Order{
 		AppID:          app.AppID,
@@ -409,14 +419,6 @@ func CreateShopOrder(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "创建订单失败"})
 		return
 	}
-
-	// 构建 notify URL（使用请求的 host）
-	scheme := "http"
-	if c.Request.TLS != nil {
-		scheme = "https"
-	}
-	host := c.Request.Host
-	notifyURLBase := fmt.Sprintf("%s://%s/payment/callback", scheme, host)
 
 	// 发起支付
 	payURL, qrCode, err := initiatePayment(&order, channel, notifyURLBase, req.ReturnURL)
@@ -453,6 +455,44 @@ func CreateShopOrder(c *gin.Context) {
 		QRCode:      qrCode,
 		ExpireAt:    expireAt.Format("2006-01-02 15:04:05"),
 	})
+}
+
+var errShopNotifyURLUntrustedHost = errors.New("untrusted shop payment notify host")
+
+func shopPaymentNotifyURLBase(c *gin.Context) (string, error) {
+	if publicBaseURL := config.GetAppPublicBaseURL(); publicBaseURL != "" {
+		parsed, err := url.Parse(publicBaseURL)
+		if err != nil || parsed.Scheme == "" || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
+			return "", errShopNotifyURLUntrustedHost
+		}
+		return strings.TrimRight(publicBaseURL, "/") + "/payment/callback", nil
+	}
+
+	host := c.Request.Host
+	if !isTrustedFallbackNotifyHost(host) {
+		return "", errShopNotifyURLUntrustedHost
+	}
+
+	scheme := "http"
+	if c.Request.TLS != nil {
+		scheme = "https"
+	}
+	return fmt.Sprintf("%s://%s/payment/callback", scheme, host), nil
+}
+
+func isTrustedFallbackNotifyHost(host string) bool {
+	if host == "" {
+		return false
+	}
+	hostname := host
+	if parsedHost, _, err := net.SplitHostPort(host); err == nil {
+		hostname = parsedHost
+	} else if strings.Count(host, ":") == 1 {
+		parsedHost, _, _ := strings.Cut(host, ":")
+		hostname = parsedHost
+	}
+	hostname = strings.Trim(hostname, "[]")
+	return hostname == "localhost" || hostname == "127.0.0.1" || hostname == "::1"
 }
 
 // GetShopOrderStatus 查询订单状态

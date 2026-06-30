@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"testing"
 
+	"hexlm/config"
 	"hexlm/database/models"
 	"hexlm/internal/kit"
 	"hexlm/internal/middleware"
@@ -64,6 +65,7 @@ func TestClientLogoutLogsCorrelationFieldsWhenSessionUpdateFails(t *testing.T) {
 
 func TestCreateShopOrderLogsCorrelationFieldsWhenPaymentStartFails(t *testing.T) {
 	db := setupShopPaymentLimitTestEnv(t)
+	config.ConfigData.App.PublicBaseURL = "http://localhost:5173"
 	logs := withObservedAPILogger(t, zapcore.ErrorLevel)
 
 	require.NoError(t, db.Create(&models.Product{

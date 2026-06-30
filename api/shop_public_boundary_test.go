@@ -131,6 +131,7 @@ func TestShopPublicReadsResolveLegacyLongShopKey(t *testing.T) {
 
 func TestCreateShopOrderUsesShopKeyWithoutPublicAppID(t *testing.T) {
 	db := setupShopPublicBoundaryAPITestEnv(t)
+	config.ConfigData.App.PublicBaseURL = "http://localhost:5173"
 	require.NoError(t, db.Create(&models.App{
 		AppID:         "shop-order-app",
 		UserID:        "owner-shop-order",
