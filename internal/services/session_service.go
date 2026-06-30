@@ -752,26 +752,35 @@ func (s *SessionService) UnbindDevice(app *models.App, user *models.LicenseUser,
 		"unbind_count_today": unbindCount,
 		"last_unbind_at":     now,
 	}
+	balancePoints := lockedUser.BalancePoints
+	balanceTime := lockedUser.BalanceTime
+
+	userUpdate := tx.Model(&models.LicenseUser{}).
+		Where("user_id = ? AND app_id = ?", user.UserID, app.AppID)
+	if app.MaxUnbindsDaily > 0 {
+		userUpdate = userUpdate.Where("unbind_count_today < ?", app.MaxUnbindsDaily)
+	}
 
 	if app.UnbindCost > 0 {
 		if app.BillingMode == "points" {
-			if lockedUser.BalancePoints < app.UnbindCost {
-				tx.Rollback()
-				return ErrSessionInsufficientBalance
-			}
-			updates["balance_points"] = lockedUser.BalancePoints - app.UnbindCost
+			updates["balance_points"] = gorm.Expr("balance_points - ?", app.UnbindCost)
+			userUpdate = userUpdate.Where("balance_points >= ?", app.UnbindCost)
+			balancePoints = lockedUser.BalancePoints - app.UnbindCost
 		} else {
-			if lockedUser.BalanceTime < app.UnbindCost {
-				tx.Rollback()
-				return ErrSessionInsufficientBalance
-			}
-			updates["balance_time"] = lockedUser.BalanceTime - app.UnbindCost
+			updates["balance_time"] = gorm.Expr("balance_time - ?", app.UnbindCost)
+			userUpdate = userUpdate.Where("balance_time >= ?", app.UnbindCost)
+			balanceTime = lockedUser.BalanceTime - app.UnbindCost
 		}
 	}
 
-	if err := tx.Model(&lockedUser).Updates(updates).Error; err != nil {
+	result := userUpdate.Updates(updates)
+	if result.Error != nil {
 		tx.Rollback()
-		return err
+		return result.Error
+	}
+	if result.RowsAffected == 0 {
+		tx.Rollback()
+		return ErrSessionInsufficientBalance
 	}
 
 	if err := tx.Model(&models.Session{}).
@@ -788,12 +797,8 @@ func (s *SessionService) UnbindDevice(app *models.App, user *models.LicenseUser,
 	user.DeviceID = ""
 	user.UnbindCountToday = unbindCount
 	user.LastUnbindAt = &now
-	if balancePoints, ok := updates["balance_points"].(int); ok {
-		user.BalancePoints = balancePoints
-	}
-	if balanceTime, ok := updates["balance_time"].(int); ok {
-		user.BalanceTime = balanceTime
-	}
+	user.BalancePoints = balancePoints
+	user.BalanceTime = balanceTime
 
 	return nil
 }

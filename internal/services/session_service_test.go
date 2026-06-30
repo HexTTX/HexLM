@@ -724,6 +724,56 @@ func TestSessionServiceUnbindDeviceInsufficientBalance(t *testing.T) {
 	require.ErrorIs(t, err, ErrSessionInsufficientBalance)
 }
 
+func TestSessionServiceUnbindDeviceRejectsConcurrentBalanceChange(t *testing.T) {
+	db := setupSessionServiceTestDB(t)
+	service := NewSessionService(db)
+	now := time.Date(2026, 5, 6, 10, 0, 0, 0, time.UTC)
+	app := &models.App{
+		AppID:           "app-unbind-stale-balance",
+		BillingMode:     "points",
+		MaxUnbindsDaily: 3,
+		UnbindCost:      5,
+	}
+	user := &models.LicenseUser{
+		UserID:           "user-unbind-stale-balance",
+		AppID:            app.AppID,
+		Username:         "unbind_stale_balance_user",
+		Status:           models.UserStatusActive,
+		DeviceID:         "device-old",
+		UnbindCountToday: 0,
+		BalancePoints:    10,
+	}
+	require.NoError(t, db.Create(user).Error)
+
+	injected := false
+	callbackName := "test:unbind_concurrent_balance_change"
+	require.NoError(t, db.Callback().Update().Before("gorm:update").Register(callbackName, func(tx *gorm.DB) {
+		if injected || tx.Statement.Schema == nil || tx.Statement.Schema.Name != "LicenseUser" {
+			return
+		}
+		if _, ok := tx.Statement.Dest.(map[string]interface{}); !ok {
+			return
+		}
+		injected = true
+		require.NoError(t, tx.Session(&gorm.Session{SkipHooks: true}).
+			Model(&models.LicenseUser{}).
+			Where("user_id = ?", user.UserID).
+			UpdateColumn("balance_points", 3).Error)
+	}))
+	t.Cleanup(func() {
+		require.NoError(t, db.Callback().Update().Remove(callbackName))
+	})
+
+	err := service.UnbindDevice(app, user, now)
+	require.ErrorIs(t, err, ErrSessionInsufficientBalance)
+
+	var storedUser models.LicenseUser
+	require.NoError(t, db.Where("user_id = ?", user.UserID).First(&storedUser).Error)
+	require.Equal(t, "device-old", storedUser.DeviceID)
+	require.Equal(t, 10, storedUser.BalancePoints)
+	require.Equal(t, 0, storedUser.UnbindCountToday)
+}
+
 func TestSessionServiceFindDeviceSwitchUser(t *testing.T) {
 	db := setupSessionServiceTestDB(t)
 	service := NewSessionService(db)
