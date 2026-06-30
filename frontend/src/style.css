@@ -169,6 +169,14 @@
     border-color: color-mix(in oklab, var(--shell-border-color) 58%, transparent);
   }
 
+  .app-shell-divider {
+    border-color: var(--shell-border-color);
+  }
+
+  .dark .app-shell-divider {
+    border-color: color-mix(in oklab, var(--shell-border-color) 58%, transparent);
+  }
+
   .app-shell-glow {
     background-color: color-mix(in oklab, var(--shell-accent-color) 12%, transparent);
   }

@@ -188,7 +188,7 @@ const breadcrumbChain = computed(() => {
       
       <!-- Desktop Sidebar -->
       <aside :class="cn('app-shell-panel hidden md:flex border-r border-border bg-card backdrop-blur-sm flex-col transition-all duration-300 ease-in-out z-20', isCollapsed ? 'w-12' : 'w-48')">
-        <div class="h-12 flex items-center justify-center border-b overflow-hidden relative flex-shrink-0">
+        <div class="app-shell-divider h-12 flex items-center justify-center border-b overflow-hidden relative flex-shrink-0">
           <!-- 展开状态：Logo + 文字 居中 + 折叠按钮 -->
           <div v-if="!isCollapsed" class="flex items-center justify-center w-full relative">
             <div class="flex items-center space-x-2">
@@ -226,7 +226,7 @@ const breadcrumbChain = computed(() => {
         </div>
 
         <!-- Admin Profile (h-14) -->
-        <div class="h-14 border-t overflow-hidden flex-shrink-0 flex items-center px-2">
+        <div class="app-shell-divider h-14 border-t overflow-hidden flex-shrink-0 flex items-center px-2">
           <DropdownMenu>
             <DropdownMenuTrigger as-child>
                <div :class="cn('w-full flex items-center transition-all cursor-pointer hover:opacity-80 rounded-md p-1 hover:bg-secondary/50', isCollapsed ? 'justify-center' : '')">
