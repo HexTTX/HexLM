@@ -5,6 +5,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alicebob/miniredis/v2"
+	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/require"
 )
 
@@ -62,4 +64,91 @@ func TestCacheManagerSetNXDelegatesToPrimary(t *testing.T) {
 	ok, err = cm.SetNX(ctx, "nonce:cm:n1", "1", time.Minute)
 	require.NoError(t, err)
 	require.False(t, ok, "CacheManager 应转发原子语义，拒绝重放")
+}
+
+func TestInitCacheUsesRedisWhenAvailable(t *testing.T) {
+	server := miniredis.RunT(t)
+	oldCache := GlobalCache
+	t.Cleanup(func() {
+		if GlobalCache != nil {
+			_ = GlobalCache.Close()
+		}
+		GlobalCache = oldCache
+	})
+
+	require.NoError(t, InitCache(server.Addr(), "", 0))
+	require.NotNil(t, GlobalCache)
+
+	ctx := context.Background()
+	ok, err := GlobalCache.SetNX(ctx, "nonce:redis:n1", "1", time.Minute)
+	require.NoError(t, err)
+	require.True(t, ok)
+	require.True(t, server.Exists(redisCacheKey("nonce:redis:n1")), "SetNX 应写入 Redis 一级缓存")
+
+	ok, err = GlobalCache.SetNX(ctx, "nonce:redis:n1", "1", time.Minute)
+	require.NoError(t, err)
+	require.False(t, ok, "Redis SetNX 应跨进程拒绝重复 nonce")
+}
+
+func TestInitCacheFallsBackToMemoryWhenRedisUnavailable(t *testing.T) {
+	oldCache := GlobalCache
+	t.Cleanup(func() {
+		if GlobalCache != nil {
+			_ = GlobalCache.Close()
+		}
+		GlobalCache = oldCache
+	})
+
+	require.NoError(t, InitCache("127.0.0.1:1", "", 0))
+	require.NotNil(t, GlobalCache)
+
+	ctx := context.Background()
+	ok, err := GlobalCache.SetNX(ctx, "nonce:fallback:n1", "1", time.Minute)
+	require.NoError(t, err)
+	require.True(t, ok)
+
+	ok, err = GlobalCache.SetNX(ctx, "nonce:fallback:n1", "1", time.Minute)
+	require.NoError(t, err)
+	require.False(t, ok)
+}
+
+func TestInitCacheWithRedisClientUsesSharedClient(t *testing.T) {
+	server := miniredis.RunT(t)
+	client := redis.NewClient(&redis.Options{Addr: server.Addr()})
+	t.Cleanup(func() { _ = client.Close() })
+
+	oldCache := GlobalCache
+	t.Cleanup(func() {
+		if GlobalCache != nil {
+			_ = GlobalCache.Close()
+		}
+		GlobalCache = oldCache
+	})
+
+	require.NoError(t, InitCacheWithRedisClient(client, true))
+	require.NotNil(t, GlobalCache)
+
+	ctx := context.Background()
+	require.NoError(t, GlobalCache.Set(ctx, "shared:key", map[string]string{"source": "redis"}, time.Minute))
+	require.True(t, server.Exists(redisCacheKey("shared:key")))
+
+	var cached map[string]string
+	require.NoError(t, GlobalCache.Get(ctx, "shared:key", &cached))
+	require.Equal(t, "redis", cached["source"])
+}
+
+func TestRedisCacheClearOnlyDeletesKitKeys(t *testing.T) {
+	server := miniredis.RunT(t)
+	client := redis.NewClient(&redis.Options{Addr: server.Addr()})
+	t.Cleanup(func() { _ = client.Close() })
+
+	cache := newRedisCache(client, false)
+	ctx := context.Background()
+	require.NoError(t, client.Set(ctx, "ratelimit:keep", "1", time.Minute).Err())
+	require.NoError(t, cache.Set(ctx, "nonce:clear", "1", time.Minute))
+
+	require.NoError(t, cache.Clear(ctx))
+
+	require.False(t, server.Exists(redisCacheKey("nonce:clear")))
+	require.True(t, server.Exists("ratelimit:keep"))
 }

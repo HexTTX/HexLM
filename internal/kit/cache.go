@@ -6,6 +6,8 @@ import (
 	"errors"
 	"sync"
 	"time"
+
+	"github.com/redis/go-redis/v9"
 )
 
 // Cache 缓存接口
@@ -41,6 +43,12 @@ type cacheItem struct {
 	value      interface{}
 	expiration int64 // 过期时间戳（纳秒）
 	accessedAt int64 // 最后访问时间戳（纳秒），用于LRU淘汰
+}
+
+const redisCachePrefix = "hexmlm:kit:"
+
+func redisCacheKey(key string) string {
+	return redisCachePrefix + key
 }
 
 // NewMemoryCache 创建内存缓存
@@ -258,11 +266,74 @@ func (m *MemoryCache) cleanupExpired() {
 	}
 }
 
+type RedisCache struct {
+	client *redis.Client
+	owned  bool
+}
+
+func newRedisCache(client *redis.Client, owned bool) *RedisCache {
+	return &RedisCache{client: client, owned: owned}
+}
+
+func (r *RedisCache) Set(ctx context.Context, key string, value interface{}, expiration time.Duration) error {
+	data, err := json.Marshal(value)
+	if err != nil {
+		return err
+	}
+	return r.client.Set(ctx, redisCacheKey(key), data, expiration).Err()
+}
+
+func (r *RedisCache) Get(ctx context.Context, key string, dest interface{}) error {
+	data, err := r.client.Get(ctx, redisCacheKey(key)).Bytes()
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(data, dest)
+}
+
+func (r *RedisCache) Delete(ctx context.Context, key string) error {
+	return r.client.Del(ctx, redisCacheKey(key)).Err()
+}
+
+func (r *RedisCache) Exists(ctx context.Context, key string) (bool, error) {
+	count, err := r.client.Exists(ctx, redisCacheKey(key)).Result()
+	if err != nil {
+		return false, err
+	}
+	return count > 0, nil
+}
+
+func (r *RedisCache) SetNX(ctx context.Context, key string, value interface{}, expiration time.Duration) (bool, error) {
+	data, err := json.Marshal(value)
+	if err != nil {
+		return false, err
+	}
+	return r.client.SetNX(ctx, redisCacheKey(key), data, expiration).Result()
+}
+
+func (r *RedisCache) Clear(ctx context.Context) error {
+	iter := r.client.Scan(ctx, 0, redisCachePrefix+"*", 100).Iterator()
+	var keys []string
+	for iter.Next(ctx) {
+		keys = append(keys, iter.Val())
+	}
+	if err := iter.Err(); err != nil {
+		return err
+	}
+	if len(keys) == 0 {
+		return nil
+	}
+	return r.client.Del(ctx, keys...).Err()
+}
+
+func (r *RedisCache) Close() error {
+	if !r.owned || r.client == nil {
+		return nil
+	}
+	return r.client.Close()
+}
+
 // CacheManager 缓存管理器（支持降级）
-//
-// 当前 GlobalCache 仅由 MemoryCache 单层支撑；如果未来需要 Redis 一级缓存，
-// 应在 database/core/cache.go 既有 Redis 客户端基础上扩展，避免在本包内
-// 重复维护 Redis 连接配置。
 type CacheManager struct {
 	primary   Cache
 	secondary Cache
@@ -424,17 +495,47 @@ func (cm *CacheManager) Close() error {
 // 全局缓存管理器实例
 var GlobalCache *CacheManager
 
-// InitCache 初始化全局缓存。
-//
-// 当前实现仅使用 MemoryCache。Redis 路径之前在本包内为占位实现，从未真正连接，
-// 真实的 Redis 缓存由 database/core/cache.go 维护。保留 redis* 形参是为了与
-// 既有调用方（bootstrap.InitCache）保持签名兼容，参数当前未被使用。
+// InitCache 初始化全局缓存。Redis 可用时使用 Redis 一级缓存，失败时降级到内存缓存。
 func InitCache(redisAddr, redisPassword string, redisDB int) error {
-	_ = redisAddr
-	_ = redisPassword
-	_ = redisDB
-
 	memoryCache := NewMemoryCache()
-	GlobalCache = NewCacheManager(memoryCache, nil)
+	if redisAddr == "" {
+		GlobalCache = NewCacheManager(memoryCache, nil)
+		return nil
+	}
+
+	client := redis.NewClient(&redis.Options{
+		Addr:     redisAddr,
+		Password: redisPassword,
+		DB:       redisDB,
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if err := client.Ping(ctx).Err(); err != nil {
+		_ = client.Close()
+		GlobalCache = NewCacheManager(memoryCache, nil)
+		return nil
+	}
+
+	GlobalCache = NewCacheManager(newRedisCache(client, true), memoryCache)
+	return nil
+}
+
+// InitCacheWithRedisClient 使用外部已初始化 Redis 客户端初始化全局缓存。
+// enabled=false、client=nil 或 Ping 失败时自动降级到内存缓存。
+func InitCacheWithRedisClient(client *redis.Client, enabled bool) error {
+	memoryCache := NewMemoryCache()
+	if !enabled || client == nil {
+		GlobalCache = NewCacheManager(memoryCache, nil)
+		return nil
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if err := client.Ping(ctx).Err(); err != nil {
+		GlobalCache = NewCacheManager(memoryCache, nil)
+		return nil
+	}
+
+	GlobalCache = NewCacheManager(newRedisCache(client, false), memoryCache)
 	return nil
 }

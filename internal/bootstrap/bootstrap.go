@@ -92,14 +92,8 @@ func InitCache() {
 	core.InitCache()
 	kit.SetRateLimiterRedisClient(core.RedisClient, core.RedisEnabled)
 
-	// 初始化全局缓存管理器
-	redisAddr := os.Getenv("REDIS_ADDR")
-	redisPassword := os.Getenv("REDIS_PASSWORD")
-	redisDB := 0
-	if redisAddr == "" {
-		redisAddr = "localhost:6379"
-	}
-	if err := kit.InitCache(redisAddr, redisPassword, redisDB); err != nil {
+	// 初始化全局缓存管理器；Redis 可用时复用 core.RedisClient，不可用时降级内存。
+	if err := kit.InitCacheWithRedisClient(core.RedisClient, core.RedisEnabled); err != nil {
 		kit.SugaredLogger.Warnf("[缓存] 初始化失败，使用内存缓存: %v", err)
 	}
 }
