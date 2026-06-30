@@ -68,6 +68,71 @@ func TestShopLinkServiceCreatesAgentLinksWithSeparateSequence(t *testing.T) {
 	require.False(t, strings.Contains(second.PublicCode, "ag"))
 }
 
+func TestShopLinkServiceCreateLinkRetriesPublicCodeRace(t *testing.T) {
+	db := setupShopLinkServiceTestDB(t)
+	serviceDB := db.Session(&gorm.Session{SkipDefaultTransaction: true})
+	service := NewShopLinkService(serviceDB)
+
+	callbackName := "test:insert_conflicting_shop_public_code"
+	injectedConflict := false
+	require.NoError(t, serviceDB.Callback().Create().Before("gorm:create").Register(callbackName, func(tx *gorm.DB) {
+		link, ok := tx.Statement.Dest.(*models.ShopLink)
+		if !ok || injectedConflict || link.OwnerID != "race-agent" {
+			return
+		}
+		injectedConflict = true
+		require.NoError(t, tx.Exec(`
+			INSERT INTO shop_links (id, app_id, owner_type, owner_id, sequence, raw_key, public_code, status, created_at, updated_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+		`, "race-conflict-id", "Hex-conflict-0001", models.ShopLinkOwnerAgent, "other-agent", 1, "race-conflict-raw", link.PublicCode, models.ShopLinkStatusActive).Error)
+	}))
+	t.Cleanup(func() {
+		require.NoError(t, serviceDB.Callback().Create().Remove(callbackName))
+	})
+
+	link, err := service.CreateLink("Hex-e678-4225", models.ShopLinkOwnerAgent, "race-agent", "")
+	require.NoError(t, err)
+	require.True(t, injectedConflict)
+	require.NotEqual(t, "race-conflict-id", link.ID)
+
+	var codes []string
+	require.NoError(t, db.Model(&models.ShopLink{}).Order("public_code").Pluck("public_code", &codes).Error)
+	require.Len(t, codes, 2)
+	require.NotEqual(t, codes[0], codes[1])
+}
+
+func TestShopLinkServiceCreateLinkReturnsTakenAfterPublicCodeRetryExhausted(t *testing.T) {
+	db := setupShopLinkServiceTestDB(t)
+	serviceDB := db.Session(&gorm.Session{SkipDefaultTransaction: true})
+	service := NewShopLinkService(serviceDB)
+
+	callbackName := "test:exhaust_conflicting_shop_public_code"
+	injectedConflicts := 0
+	require.NoError(t, serviceDB.Callback().Create().Before("gorm:create").Register(callbackName, func(tx *gorm.DB) {
+		link, ok := tx.Statement.Dest.(*models.ShopLink)
+		if !ok || link.OwnerID != "always-conflict-agent" {
+			return
+		}
+		injectedConflicts++
+		require.NoError(t, tx.Exec(`
+			INSERT INTO shop_links (id, app_id, owner_type, owner_id, sequence, raw_key, public_code, status, created_at, updated_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+		`, "exhaust-conflict-id-"+link.PublicCode, "Hex-conflict-0002", models.ShopLinkOwnerAgent, "other-agent", injectedConflicts, "exhaust-conflict-raw-"+link.PublicCode, link.PublicCode, models.ShopLinkStatusActive).Error)
+	}))
+	t.Cleanup(func() {
+		require.NoError(t, serviceDB.Callback().Create().Remove(callbackName))
+	})
+
+	link, err := service.CreateLink("Hex-e678-4225", models.ShopLinkOwnerAgent, "always-conflict-agent", "")
+	require.ErrorIs(t, err, ErrShopAliasTaken)
+	require.Nil(t, link)
+	require.Equal(t, createShopLinkMaxAttempts, injectedConflicts)
+
+	var count int64
+	require.NoError(t, db.Model(&models.ShopLink{}).Where("owner_id = ?", "always-conflict-agent").Count(&count).Error)
+	require.Zero(t, count)
+}
+
 func TestShopLinkServiceResolveRejectsOldAppIDAfterReset(t *testing.T) {
 	db := setupShopLinkServiceTestDB(t)
 	service := NewShopLinkService(db)
