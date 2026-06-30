@@ -78,10 +78,33 @@ moving a live database from an old schema to a new one without losing data.
 3. **Review schema changes** in the target version's changelog. If a versioned
    SQL migration is required, apply it with `go run ./internal/tools/dbmigrate`
    against the target database **before** starting the new binary.
+   Use `go run ./internal/tools/dbmigrate -check` to confirm the target
+   database is already up to date.
 4. **Start the new binary.** On startup it will:
    - run `AutoMigrate` (additive schema changes only),
    - run startup data migrations (idempotent),
    - check versioned migration status and warn if any are pending.
+
+### Payment number uniqueness migration
+
+`000002_unique_order_payment_no.sql` adds a uniqueness guard for non-empty
+`orders.payment_no` values. This prevents one provider trade number from being
+attached to multiple HexLM orders.
+
+Before applying this migration, check for historical duplicates:
+
+```sql
+SELECT payment_no, COUNT(*)
+FROM orders
+WHERE payment_no IS NOT NULL AND payment_no != ''
+GROUP BY payment_no
+HAVING COUNT(*) > 1;
+```
+
+If the query returns rows, resolve the duplicated provider trade numbers before
+running `go run ./internal/tools/dbmigrate`; otherwise the migration should fail
+rather than silently choose a winner. Empty `payment_no` values for pending
+orders remain allowed.
 
 ### If the upgrade fails
 
