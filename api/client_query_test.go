@@ -162,6 +162,8 @@ func TestClientCardCheckReportsRechargeAction(t *testing.T) {
 	require.NotContains(t, data, "balance_points")
 	require.NotContains(t, data, "card_id")
 	require.NotContains(t, data, "user_id")
+	require.NotContains(t, data, "expires_at")
+	require.NotContains(t, data, "unbind_quota")
 }
 
 func TestClientQueryCardMasksCodeAndWritesSuccessLog(t *testing.T) {

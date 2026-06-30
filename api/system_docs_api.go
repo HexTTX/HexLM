@@ -602,7 +602,7 @@ func BuildApiDocs() gin.H {
 					{"name": "device_id", "type": "string", "required": false, "desc": "当前设备唯一标识"},
 					{"name": "device_info", "type": "string", "required": false, "desc": "设备描述信息"},
 					{"name": "client_version", "type": "string", "required": false, "desc": "客户端版本号"},
-				}, `{"code":100,"data":{"exists":true,"usable":true,"reason":"","status_text":"充值卡可用","next_action":"recharge","code":"ABCD****1234","type":"time","usage_type":"recharge","status":"unused","can_login":false,"can_recharge":true,"can_unbind":false,"bound_user":false,"unbind_quota":0,"expires_at":"2026-05-01T08:00:00Z"}}`, []gin.H{
+				}, `{"code":100,"data":{"exists":true,"usable":true,"reason":"","status_text":"充值卡可用","next_action":"recharge","code":"ABCD****1234","type":"time","usage_type":"recharge","status":"unused","can_login":false,"can_recharge":true,"can_unbind":false,"bound_user":false}}`, []gin.H{
 					schemaField("code", "number", true),
 					schemaField("data", "object", true,
 						schemaField("exists", "boolean", true),
@@ -618,8 +618,6 @@ func BuildApiDocs() gin.H {
 						schemaField("can_recharge", "boolean", false),
 						schemaField("can_unbind", "boolean", false),
 						schemaField("bound_user", "boolean", false),
-						schemaField("unbind_quota", "number", false),
-						schemaField("expires_at", "string", false),
 					),
 				}),
 				endpointWithSchema("POST", "/client/query/card", "卡密授权查询", "按卡密查询可充值状态；卡密面值需登录后获取", false, []gin.H{
@@ -1746,7 +1744,7 @@ func BuildApiDocs() gin.H {
 		{"name": "Authorization", "required": false, "desc": "管理后台接口使用 Bearer Token，例如 Authorization: Bearer <token>"},
 		{"name": "X-App-ID", "required": true, "desc": "应用 ID，除后台管理接口外的客户端请求都需要提供"},
 		{"name": "X-Timestamp", "required": true, "desc": "Unix 时间戳（秒），用于时效校验"},
-		{"name": "X-Nonce", "required": true, "desc": "随机数，用于防重放；建议所有客户端请求都传"},
+		{"name": "X-Nonce", "required": true, "desc": "随机数，用于防重放；多实例生产环境必须配置共享缓存/Redis 才能跨实例拒绝重放，未配置时仅提供单实例内存兜底"},
 		{"name": "X-Sign", "required": "conditional", "desc": "请求签名；应用启用 SignKey 后必须提供"},
 		{"name": "X-Pre-Sign", "required": false, "desc": "预签名，部分加密模式下用于快速拒绝非法请求"},
 		{"name": "X-Session-Token", "required": false, "desc": "会话令牌；需要登录态的接口必须提供"},

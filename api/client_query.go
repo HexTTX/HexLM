@@ -386,8 +386,6 @@ func ClientCardCheck(c *gin.Context) {
 			"can_recharge": canRecharge,
 			"can_unbind":   canUnbind,
 			"bound_user":   card.UsedBy != nil && *card.UsedBy != "",
-			"unbind_quota": card.UnbindQuota,
-			"expires_at":   card.ExpiresAt,
 		},
 	})
 }
