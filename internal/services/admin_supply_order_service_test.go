@@ -2,6 +2,7 @@ package services
 
 import (
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -95,6 +96,46 @@ func TestAdminSupplyOrderServiceCreateSupplyOrderDeductsBalanceAndWritesLog(t *t
 	require.Equal(t, "supply_order", balanceLog.RelatedType)
 	require.Equal(t, "agent-1", balanceLog.RelatedID)
 	require.Equal(t, "创建供货订单: manual", balanceLog.Remark)
+}
+
+func TestAdminSupplyOrderServiceCreateSupplyOrderRetriesDuplicateOrderNo(t *testing.T) {
+	db := setupAdminSupplyOrderServiceTestDB(t)
+	service := NewAdminSupplyOrderService(db)
+	require.NoError(t, db.Create(&models.Agent{AgentID: "agent-1", UserID: "owner-1", Name: "Agent One", Status: models.AgentStatusActive, DiscountRate: 100, Balance: 500}).Error)
+	require.NoError(t, db.Create(&models.SupplyOrder{OrderNo: "SUP-DUPLICATE", UserID: "owner-1", AppID: "app-1", AgentID: "agent-1", AgentName: "Agent One", ProductName: "Existing", Quantity: 1, Status: models.SupplyOrderStatusPending}).Error)
+
+	oldGenerate := generateSupplyOrderNo
+	attempt := 0
+	generateSupplyOrderNo = func() string {
+		attempt++
+		return fmt.Sprintf("SUP-DUPLICATE-%02d", attempt)
+	}
+	t.Cleanup(func() {
+		generateSupplyOrderNo = oldGenerate
+	})
+
+	require.NoError(t, db.Create(&models.SupplyOrder{OrderNo: "SUP-DUPLICATE-01", UserID: "owner-1", AppID: "app-1", AgentID: "agent-1", AgentName: "Agent One", ProductName: "Existing", Quantity: 1, Status: models.SupplyOrderStatusPending}).Error)
+
+	order, err := service.CreateSupplyOrder("owner-1", AdminCreateSupplyOrderInput{
+		AppID:       "app-1",
+		AgentID:     "agent-1",
+		ProductName: "Manual",
+		ProductType: models.ProductTypeTime,
+		Quantity:    1,
+		UnitPrice:   50,
+		Remark:      "retry duplicate",
+	})
+	require.NoError(t, err)
+	require.Equal(t, "SUP-DUPLICATE-02", order.OrderNo)
+	require.Equal(t, 2, attempt)
+
+	var agent models.Agent
+	require.NoError(t, db.Where("agent_id = ?", "agent-1").First(&agent).Error)
+	require.Equal(t, 450.0, agent.Balance)
+
+	var balanceLogCount int64
+	require.NoError(t, db.Model(&models.BalanceLog{}).Where("license_user_id = ?", "agent-1").Count(&balanceLogCount).Error)
+	require.Equal(t, int64(1), balanceLogCount)
 }
 
 func TestAdminSupplyOrderServiceProcessSupplyOrderCreatesCardsAuditAndStats(t *testing.T) {

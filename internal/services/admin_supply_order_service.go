@@ -3,6 +3,7 @@ package services
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"hexlm/database/models"
@@ -13,6 +14,10 @@ import (
 )
 
 var ErrSupplyOrderNotPending = errors.New("supply order not pending")
+
+const createSupplyOrderMaxAttempts = 5
+
+var generateSupplyOrderNo = models.GenerateSupplyOrderNo
 
 // AdminSupplyOrderFilters 管理后台供货订单筛选条件。
 type AdminSupplyOrderFilters struct {
@@ -178,51 +183,58 @@ func (s *AdminSupplyOrderService) CreateSupplyOrder(userID string, input AdminCr
 	newBalance := beforeBalance - totalPrice
 
 	var order models.SupplyOrder
-	err = s.db.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Model(agent).Update("balance", newBalance).Error; err != nil {
-			return err
-		}
+	for attempt := 0; attempt < createSupplyOrderMaxAttempts; attempt++ {
+		order = models.SupplyOrder{}
+		err = s.db.Transaction(func(tx *gorm.DB) error {
+			if err := tx.Model(agent).Update("balance", newBalance).Error; err != nil {
+				return err
+			}
 
-		balanceLog := models.BalanceLog{
-			UserID:        userID,
-			AppID:         input.AppID,
-			LicenseUserID: agent.AgentID,
-			Username:      agent.Name,
-			Type:          models.BalanceLogTypeConsume,
-			TimeChange:    0,
-			PointsChange:  0,
-			MoneyChange:   -totalPrice,
-			BeforeMoney:   beforeBalance,
-			AfterMoney:    newBalance,
-			RelatedType:   "supply_order",
-			RelatedID:     input.AgentID,
-			Remark:        fmt.Sprintf("创建供货订单: %s", input.Remark),
-		}
-		if err := tx.Create(&balanceLog).Error; err != nil {
-			return err
-		}
+			balanceLog := models.BalanceLog{
+				UserID:        userID,
+				AppID:         input.AppID,
+				LicenseUserID: agent.AgentID,
+				Username:      agent.Name,
+				Type:          models.BalanceLogTypeConsume,
+				TimeChange:    0,
+				PointsChange:  0,
+				MoneyChange:   -totalPrice,
+				BeforeMoney:   beforeBalance,
+				AfterMoney:    newBalance,
+				RelatedType:   "supply_order",
+				RelatedID:     input.AgentID,
+				Remark:        fmt.Sprintf("创建供货订单: %s", input.Remark),
+			}
+			if err := tx.Create(&balanceLog).Error; err != nil {
+				return err
+			}
 
-		order = models.SupplyOrder{
-			UserID:      userID,
-			AppID:       input.AppID,
-			AgentID:     input.AgentID,
-			AgentName:   agent.Name,
-			ProductID:   input.ProductID,
-			ProductName: productName,
-			ProductType: productType,
-			Quantity:    input.Quantity,
-			UnitPrice:   unitPrice,
-			TotalPrice:  totalPrice,
-			Status:      models.SupplyOrderStatusPending,
-			Remark:      input.Remark,
+			order = models.SupplyOrder{
+				OrderNo:     generateSupplyOrderNo(),
+				UserID:      userID,
+				AppID:       input.AppID,
+				AgentID:     input.AgentID,
+				AgentName:   agent.Name,
+				ProductID:   input.ProductID,
+				ProductName: productName,
+				ProductType: productType,
+				Quantity:    input.Quantity,
+				UnitPrice:   unitPrice,
+				TotalPrice:  totalPrice,
+				Status:      models.SupplyOrderStatusPending,
+				Remark:      input.Remark,
+			}
+			return tx.Create(&order).Error
+		})
+		if err == nil {
+			return &order, nil
 		}
-		return tx.Create(&order).Error
-	})
-	if err != nil {
-		return nil, err
+		if !isDuplicateSupplyOrderNoError(err) {
+			return nil, err
+		}
 	}
 
-	return &order, nil
+	return nil, gorm.ErrDuplicatedKey
 }
 
 // ProcessSupplyOrder 处理供货订单，生成卡密和审计记录。
@@ -311,6 +323,20 @@ func (s *AdminSupplyOrderService) ProcessSupplyOrder(order *models.SupplyOrder, 
 	}
 
 	return cards, nil
+}
+
+func isDuplicateSupplyOrderNoError(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, gorm.ErrDuplicatedKey) {
+		return true
+	}
+	errText := err.Error()
+	return strings.Contains(errText, "supply_orders.order_id") ||
+		strings.Contains(errText, "idx_supply_orders_order_no") ||
+		strings.Contains(errText, "unique constraint failed: supply_orders.order_id") ||
+		strings.Contains(strings.ToLower(errText), "duplicate")
 }
 
 // CancelSupplyOrder 取消供货订单并退还代理商余额。
