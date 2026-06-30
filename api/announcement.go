@@ -233,20 +233,10 @@ func ClientGetAnnouncements(c *gin.Context) {
 	}
 	appID := appIDValue.(string)
 
-	// IP 限流检查（每秒 50 次，突发 100 次）
-	if kit.GlobalRateLimiter != nil {
-		allowed, err := kit.GlobalRateLimiter.AllowByIP(c.Request.Context(), c.ClientIP())
-		if err != nil {
-			kit.Logger.Error("限流检查失败",
-				zap.String("ip", c.ClientIP()),
-				zap.Error(err))
-			kit.SystemError(c)
-			return
-		}
-		if !allowed {
-			kit.RateLimited(c)
-			return
-		}
+	allowed, errMsg := checkRateLimit(c, 20*time.Millisecond, 100)
+	if !allowed {
+		kit.RateLimitedWithMessage(c, errMsg)
+		return
 	}
 
 	now := time.Now()

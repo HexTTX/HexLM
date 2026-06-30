@@ -1,15 +1,22 @@
 package api
 
 import (
+	"fmt"
+	"net/http"
 	"net/http/httptest"
 	"testing"
 	"time"
 
+	"hexlm/database/core"
+	"hexlm/database/models"
 	"hexlm/internal/kit"
 	"hexlm/internal/middleware"
 
 	"github.com/gin-gonic/gin"
+	"github.com/glebarez/sqlite"
+	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
+	"gorm.io/gorm"
 )
 
 // checkRateLimit 在限流器未初始化时应 fail-closed（拒绝），
@@ -62,6 +69,38 @@ func TestGlobalRateLimitMiddlewareFailClosedWhenUninitialized(t *testing.T) {
 	if !c.IsAborted() {
 		t.Fatalf("期望限流器未初始化时中止请求，实际继续放行")
 	}
+}
+
+func TestClientGetAnnouncementsFailClosedWhenRateLimiterUninitialized(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	oldDB := core.DB
+	oldLogger := kit.Logger
+	oldLimiter := kit.GlobalRateLimiter
+	t.Cleanup(func() {
+		if core.DB != nil {
+			if sqlDB, err := core.DB.DB(); err == nil {
+				sqlDB.Close()
+			}
+		}
+		core.DB = oldDB
+		kit.Logger = oldLogger
+		kit.GlobalRateLimiter = oldLimiter
+	})
+
+	db, err := gorm.Open(sqlite.Open(fmt.Sprintf("file:%s?mode=memory&cache=shared", t.Name())), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(&models.Announcement{}))
+	core.DB = db
+
+	kit.Logger = zap.NewNop()
+	kit.GlobalRateLimiter = nil
+
+	w := invokeJSONHandler(t, ClientGetAnnouncements, http.MethodGet, "/client/announcements", nil, func(c *gin.Context, _ *http.Request) {
+		c.Set("app_db_id", "app-announcements")
+	})
+
+	assertBusinessError(t, w, kit.CodeRateLimited, "限流服务未就绪，请稍后再试")
 }
 
 // 显式禁用限流器（NewDisabledRateLimiter）时应放行，
