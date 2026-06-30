@@ -152,6 +152,10 @@ describe('AgentLayout', () => {
     const wrapper = await mountAgentLayout()
     const appStore = useAppStore()
 
+    expect(wrapper.find('.app-shell').exists()).toBe(true)
+    expect(wrapper.find('.layout-background').exists()).toBe(true)
+    expect(wrapper.find('.floating-hexagon').exists()).toBe(true)
+    expect(wrapper.find('.app-shell-panel').exists()).toBe(true)
     expect(mockedApiGet).toHaveBeenCalledWith('/agent/apps')
     expect(wrapper.text()).toContain('授权体系')
     expect(wrapper.text()).toContain('用户档案')

@@ -9,7 +9,8 @@ import {
   User as UserIcon,
   ChevronDown,
   Package,
-  ShieldCheck
+  ShieldCheck,
+  Hexagon
 } from 'lucide-vue-next';
 import { Button } from '@/components/ui/button';
 import IdenticonAvatar from '@/components/IdenticonAvatar.vue';
@@ -146,10 +147,34 @@ onErrorCaptured((error, _instance, info) => {
 
 <template>
   <TooltipProvider>
-    <div class="flex h-screen bg-background text-foreground font-sans overflow-hidden" @error="(e) => console.error('Layout error:', e)">
+    <div class="app-shell flex h-screen bg-background text-foreground font-sans overflow-hidden relative isolate" @error="(e) => console.error('Layout error:', e)">
+      <!-- 背景装饰 (仅深色模式) -->
+      <div aria-hidden="true" class="layout-background fixed inset-0 overflow-hidden pointer-events-none hidden dark:block">
+        <div class="layout-glow app-shell-glow absolute top-0 right-0 w-96 h-96 rounded-full blur-3xl"></div>
+        <div class="layout-glow app-shell-glow-secondary absolute bottom-0 left-1/4 w-80 h-80 rounded-full blur-3xl"></div>
+      </div>
+
+      <!-- 浮动六边形 -->
+      <div aria-hidden="true" class="layout-background fixed inset-0 overflow-hidden pointer-events-none z-0">
+        <div
+          v-for="i in 6"
+          :key="i"
+          class="floating-hexagon app-shell-mark absolute opacity-[0.04] dark:opacity-[0.08]"
+          :style="{
+            left: (i * 15) % 100 + '%',
+            top: (i * 18) % 100 + '%',
+            width: 50 + (i * 25) + 'px',
+            height: 50 + (i * 25) + 'px',
+            animation: `float ${10 + i}s ease-in-out infinite`,
+            animationDelay: i * 0.8 + 's',
+          }"
+        >
+          <Hexagon class="w-full h-full" />
+        </div>
+      </div>
       
       <!-- Desktop Sidebar -->
-      <aside :class="cn('hidden md:flex border-r bg-card flex-col transition-all duration-300 ease-in-out z-20', isCollapsed ? 'w-12' : 'w-48')">
+      <aside :class="cn('app-shell-panel hidden md:flex border-r border-border bg-card backdrop-blur-sm flex-col transition-all duration-300 ease-in-out z-20', isCollapsed ? 'w-12' : 'w-48')">
         <div class="h-12 flex items-center justify-center border-b overflow-hidden relative flex-shrink-0">
           <!-- 展开状态：Logo + 文字 居中 + 折叠按钮 -->
           <div v-if="!isCollapsed" class="flex items-center justify-center w-full relative">
@@ -213,9 +238,9 @@ onErrorCaptured((error, _instance, info) => {
       </aside>
 
       <!-- Main Content Container -->
-      <main class="flex-1 flex flex-col h-screen overflow-hidden bg-background">
-        <header class="h-12 bg-background border-b z-10 flex-shrink-0">
-          <div class="h-full flex items-center justify-between px-6">
+      <main class="flex-1 flex flex-col h-screen overflow-hidden bg-transparent">
+        <header class="app-shell-panel h-12 bg-card backdrop-blur border-b border-border z-10 flex-shrink-0">
+          <div class="h-full flex items-center justify-between pl-6 pr-4">
             <div class="flex items-center space-x-2">
                 <DropdownMenu>
                   <DropdownMenuTrigger as-child>
@@ -239,7 +264,7 @@ onErrorCaptured((error, _instance, info) => {
         </header>
         
         <!-- Content Area -->
-        <div class="flex-1 overflow-hidden bg-background flex flex-col">
+        <div class="flex-1 overflow-hidden bg-transparent flex flex-col">
           <!-- 子页面导航栏 -->
           <div v-if="activeParentMenu?.children?.length && activeParentMenu.children.length > 1" class="px-4 pt-4 pb-0 flex-shrink-0">
             <div class="flex flex-wrap items-start justify-between gap-3">
@@ -295,7 +320,7 @@ onErrorCaptured((error, _instance, info) => {
         </div>
 
         <!-- 全局底栏 -->
-        <div class="h-14 border-t bg-background/95 backdrop-blur flex items-center flex-shrink-0 relative px-6">
+        <div class="app-shell-panel h-14 border-t border-border bg-card backdrop-blur flex items-center flex-shrink-0 relative px-6">
           <!-- 中间标识（绝对定位居中） -->
           <div class="absolute left-1/2 -translate-x-1/2 flex items-center text-[10px] text-muted-foreground uppercase tracking-widest font-black pointer-events-none">
             <ShieldCheck class="w-4 h-4 mr-2 text-green-600 animate-pulse" /> Agent Portal Active
@@ -319,9 +344,31 @@ onErrorCaptured((error, _instance, info) => {
 .custom-scrollbar::-webkit-scrollbar-track { background: transparent; }
 .custom-scrollbar::-webkit-scrollbar-thumb { background: rgba(156, 163, 175, 0.2); border-radius: 2px; }
 
+.layout-background {
+  contain: paint;
+  transform: translateZ(0);
+}
+
+.layout-glow,
+.floating-hexagon {
+  transform: translateZ(0);
+  backface-visibility: hidden;
+  will-change: transform;
+}
+
 /* 心跳动画 */
 .animate-heartbeat {
   animation: heartbeat 2s ease-in-out infinite;
+}
+
+/* 浮动动画 */
+@keyframes float {
+  0%, 100% {
+    transform: translateY(0) rotate(0deg);
+  }
+  50% {
+    transform: translateY(-20px) rotate(5deg);
+  }
 }
 
 @keyframes heartbeat {
