@@ -101,6 +101,41 @@ func TestShopLinkServiceCreateLinkRetriesPublicCodeRace(t *testing.T) {
 	require.NotEqual(t, codes[0], codes[1])
 }
 
+func TestShopLinkServiceCreateLinkRetriesRawKeyRace(t *testing.T) {
+	db := setupShopLinkServiceTestDB(t)
+	serviceDB := db.Session(&gorm.Session{SkipDefaultTransaction: true})
+	service := NewShopLinkService(serviceDB)
+
+	callbackName := "test:insert_conflicting_shop_raw_key"
+	injectedConflict := false
+	require.NoError(t, serviceDB.Callback().Create().Before("gorm:create").Register(callbackName, func(tx *gorm.DB) {
+		link, ok := tx.Statement.Dest.(*models.ShopLink)
+		if !ok || injectedConflict || link.OwnerID != "raw-key-agent" {
+			return
+		}
+		injectedConflict = true
+		require.NoError(t, tx.Exec(`
+			INSERT INTO shop_links (id, app_id, owner_type, owner_id, sequence, raw_key, public_code, status, created_at, updated_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+		`, "raw-key-conflict-id", link.AppID, link.OwnerType, link.OwnerID, link.Sequence, link.RawKey, "mora-8567", models.ShopLinkStatusActive).Error)
+	}))
+	t.Cleanup(func() {
+		require.NoError(t, serviceDB.Callback().Create().Remove(callbackName))
+	})
+
+	link, err := service.CreateLink("Hex-e678-4225", models.ShopLinkOwnerAgent, "raw-key-agent", "")
+	require.NoError(t, err)
+	require.True(t, injectedConflict)
+	require.Equal(t, 2, link.Sequence)
+	require.Equal(t, "e678-4225-ag02", link.RawKey)
+
+	var links []models.ShopLink
+	require.NoError(t, db.Where("app_id = ? AND owner_type = ? AND owner_id = ?", "Hex-e678-4225", models.ShopLinkOwnerAgent, "raw-key-agent").Order("sequence ASC").Find(&links).Error)
+	require.Len(t, links, 2)
+	require.Equal(t, "e678-4225-ag01", links[0].RawKey)
+	require.Equal(t, "e678-4225-ag02", links[1].RawKey)
+}
+
 func TestShopLinkServiceCreateLinkReturnsTakenAfterPublicCodeRetryExhausted(t *testing.T) {
 	db := setupShopLinkServiceTestDB(t)
 	serviceDB := db.Session(&gorm.Session{SkipDefaultTransaction: true})

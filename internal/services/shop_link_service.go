@@ -51,49 +51,55 @@ func (s *ShopLinkService) EnsureDefaultAdminLink(appID, ownerID string) (*models
 }
 
 func (s *ShopLinkService) CreateLink(appID, ownerType, ownerID, legacyCode string) (*models.ShopLink, error) {
-	sequence, err := s.nextSequence(appID, ownerType, ownerID)
-	if err != nil {
-		return nil, err
-	}
-	rawKey, err := BuildShopLinkRawKey(appID, ownerType, sequence)
-	if err != nil {
-		return nil, err
-	}
-	var createdLink *models.ShopLink
-	for attempt := 0; attempt < createShopLinkMaxAttempts; attempt++ {
-		publicCode, err := s.generateUniquePublicCode(rawKey, appID, ownerType, ownerID, sequence, attempt)
+	for sequenceAttempt := 0; sequenceAttempt < createShopLinkMaxAttempts; sequenceAttempt++ {
+		sequence, err := s.nextSequence(appID, ownerType, ownerID)
+		if err != nil {
+			return nil, err
+		}
+		rawKey, err := BuildShopLinkRawKey(appID, ownerType, sequence)
 		if err != nil {
 			return nil, err
 		}
 
-		link := &models.ShopLink{
-			AppID:      appID,
-			OwnerType:  ownerType,
-			OwnerID:    ownerID,
-			Sequence:   sequence,
-			RawKey:     rawKey,
-			PublicCode: publicCode,
-			LegacyCode: stringPtrOrNil(legacyCode),
-			Status:     models.ShopLinkStatusActive,
-		}
-		if err := s.db.Create(link).Error; err != nil {
-			if isShopLinkPublicCodeDuplicateError(err) {
-				continue
+		rawKeyConflict := false
+		for publicCodeAttempt := 0; publicCodeAttempt < createShopLinkMaxAttempts; publicCodeAttempt++ {
+			publicCode, err := s.generateUniquePublicCode(rawKey, appID, ownerType, ownerID, sequence, publicCodeAttempt)
+			if err != nil {
+				return nil, err
 			}
-			return nil, err
+
+			link := &models.ShopLink{
+				AppID:      appID,
+				OwnerType:  ownerType,
+				OwnerID:    ownerID,
+				Sequence:   sequence,
+				RawKey:     rawKey,
+				PublicCode: publicCode,
+				LegacyCode: stringPtrOrNil(legacyCode),
+				Status:     models.ShopLinkStatusActive,
+			}
+			if err := s.db.Create(link).Error; err != nil {
+				if isShopLinkRawKeyDuplicateError(err) {
+					rawKeyConflict = true
+					break
+				}
+				if isShopLinkPublicCodeDuplicateError(err) {
+					continue
+				}
+				return nil, err
+			}
+			if ownerType == models.ShopLinkOwnerAdmin && sequence == 1 {
+				if err := s.syncAppShopKey(appID, link.PublicCode); err != nil {
+					return nil, err
+				}
+			}
+			return link, nil
 		}
-		createdLink = link
-		break
-	}
-	if createdLink == nil {
-		return nil, ErrShopAliasTaken
-	}
-	if ownerType == models.ShopLinkOwnerAdmin && sequence == 1 {
-		if err := s.syncAppShopKey(appID, createdLink.PublicCode); err != nil {
-			return nil, err
+		if !rawKeyConflict {
+			return nil, ErrShopAliasTaken
 		}
 	}
-	return createdLink, nil
+	return nil, ErrShopAliasTaken
 }
 
 func (s *ShopLinkService) RegenerateDefaultAdminLink(appID, ownerID string) (*models.ShopLink, error) {
@@ -204,6 +210,15 @@ func isShopLinkPublicCodeDuplicateError(err error) bool {
 	errText := strings.ToLower(err.Error())
 	return strings.Contains(errText, "shop_links.public_code") ||
 		strings.Contains(errText, "idx_shop_links_public_code")
+}
+
+func isShopLinkRawKeyDuplicateError(err error) bool {
+	if err == nil {
+		return false
+	}
+	errText := strings.ToLower(err.Error())
+	return strings.Contains(errText, "shop_links.raw_key") ||
+		strings.Contains(errText, "idx_shop_links_raw_key")
 }
 
 func BuildShopLinkRawKey(appID, ownerType string, sequence int) (string, error) {
