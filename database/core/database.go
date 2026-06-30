@@ -5,6 +5,7 @@ import (
 	"hexlm/config"
 	"hexlm/database/models"
 	"hexlm/internal/kit"
+	"hexlm/internal/kit/alert"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -80,6 +81,16 @@ func (m *SlowQueryMonitor) checkAndTriggerAlert() {
 			zap.Float64("slow_rate", slowRate),
 			zap.Int64("threshold", m.alertThreshold),
 			zap.String("message", "请检查数据库性能，考虑添加索引或优化SQL语句"),
+		)
+		alert.Send(alert.LevelWarning,
+			"database_slow_query_threshold",
+			"数据库慢查询超过阈值",
+			fmt.Sprintf("检测到 %d 条慢查询，慢查询比例 %.2f%%，请检查数据库性能和索引", slowCount, slowRate),
+			alert.Field{Key: "slow_queries", Value: fmt.Sprintf("%d", slowCount)},
+			alert.Field{Key: "total_queries", Value: fmt.Sprintf("%d", totalCount)},
+			alert.Field{Key: "slow_rate", Value: fmt.Sprintf("%.2f", slowRate)},
+			alert.Field{Key: "threshold", Value: fmt.Sprintf("%d", m.alertThreshold)},
+			alert.Field{Key: "window_duration", Value: m.windowDuration.String()},
 		)
 
 		m.lastAlertTime = now

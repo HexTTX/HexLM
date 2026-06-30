@@ -3,16 +3,64 @@ package core
 import (
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
 	"hexlm/config"
 	"hexlm/database/models"
+	"hexlm/internal/kit"
+	"hexlm/internal/kit/alert"
 
 	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
 	"gorm.io/gorm"
 )
+
+type slowQueryAlertCapture struct {
+	mu       sync.Mutex
+	payloads []alert.Payload
+}
+
+func (c *slowQueryAlertCapture) Send(payload alert.Payload) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.payloads = append(c.payloads, payload)
+	return nil
+}
+
+func (c *slowQueryAlertCapture) waitFor(t *testing.T, want int) []alert.Payload {
+	t.Helper()
+	deadline := time.Now().Add(time.Second)
+	for time.Now().Before(deadline) {
+		c.mu.Lock()
+		got := len(c.payloads)
+		payloads := append([]alert.Payload(nil), c.payloads...)
+		c.mu.Unlock()
+		if got >= want {
+			return payloads
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return append([]alert.Payload(nil), c.payloads...)
+}
+
+func setupSlowQueryAlertCapture(t *testing.T) *slowQueryAlertCapture {
+	t.Helper()
+	oldLogger := kit.Logger
+	kit.Logger = zap.NewNop()
+	capture := &slowQueryAlertCapture{}
+	restore := alert.SetSenderForTest(capture)
+	t.Cleanup(func() {
+		restore()
+		alert.ResetForTest()
+		kit.Logger = oldLogger
+	})
+	return capture
+}
 
 func TestOpenDatabaseWithConfigRejectsUnsupportedType(t *testing.T) {
 	_, err := OpenDatabaseWithConfig(config.DatabaseConfig{Type: "postgres"})
@@ -94,4 +142,21 @@ func TestSlowQueryMonitorStats(t *testing.T) {
 	require.Equal(t, int64(1), stats["slow_queries"])
 	require.Equal(t, float64(50), stats["slow_rate"])
 	require.Equal(t, int64(2), stats["alert_threshold"])
+}
+
+func TestSlowQueryMonitorSendsAlertWhenThresholdReached(t *testing.T) {
+	capture := setupSlowQueryAlertCapture(t)
+	InitSlowQueryMonitor(2, time.Minute)
+
+	slowQueryMonitor.RecordSlowQuery()
+	slowQueryMonitor.RecordSlowQuery()
+
+	payloads := capture.waitFor(t, 1)
+	require.Len(t, payloads, 1)
+	require.Equal(t, alert.LevelWarning, payloads[0].Level)
+	require.Equal(t, "数据库慢查询超过阈值", payloads[0].Title)
+	require.Contains(t, payloads[0].Message, "检测到 2 条慢查询")
+	require.Contains(t, payloads[0].Fields, alert.Field{Key: "slow_queries", Value: "2"})
+	require.Contains(t, payloads[0].Fields, alert.Field{Key: "threshold", Value: "2"})
+	require.Contains(t, payloads[0].Fields, alert.Field{Key: "slow_rate", Value: "100.00"})
 }
