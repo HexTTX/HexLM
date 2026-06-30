@@ -39,6 +39,8 @@ func setupClientQueryTestEnv(t *testing.T) (*gorm.DB, models.App, models.License
 	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
 	require.NoError(t, db.AutoMigrate(&models.App{}, &models.LicenseUser{}, &models.Card{}, &models.AuthQueryLog{}, &models.DeviceBlacklist{}))
+	require.NoError(t, db.Exec("ALTER TABLE license_users ADD COLUMN last_query_at datetime").Error)
+	require.NoError(t, db.Exec("ALTER TABLE cards ADD COLUMN last_query_at datetime").Error)
 	core.DB = db
 
 	app := models.App{
@@ -101,6 +103,7 @@ func TestClientAccountCheckReportsDeviceMismatchAction(t *testing.T) {
 	require.NotContains(t, data, "balance_time")
 	require.NotContains(t, data, "balance_points")
 	require.NotContains(t, data, "vip_level")
+	require.NotContains(t, data, "user_id")
 }
 
 func TestClientQueryAccountReturnsAccountAndWritesSuccessLog(t *testing.T) {
@@ -121,12 +124,12 @@ func TestClientQueryAccountReturnsAccountAndWritesSuccessLog(t *testing.T) {
 	body := decodeJSONBody(t, resp)
 	require.Equal(t, "查询成功", body["message"])
 	data := body["data"].(map[string]any)
-	require.Equal(t, user.UserID, data["user_id"])
 	require.Equal(t, user.Username, data["username"])
 	// 公开查询不应泄漏余额与等级字段，需登录后获取
 	require.NotContains(t, data, "balance_time")
 	require.NotContains(t, data, "balance_points")
 	require.NotContains(t, data, "vip_level")
+	require.NotContains(t, data, "user_id")
 
 	var log models.AuthQueryLog
 	require.NoError(t, db.Where("query_type = ? AND target = ?", "account", user.Username).First(&log).Error)
@@ -156,6 +159,8 @@ func TestClientCardCheckReportsRechargeAction(t *testing.T) {
 	// 公开 check 不应泄漏卡密面值
 	require.NotContains(t, data, "balance_time")
 	require.NotContains(t, data, "balance_points")
+	require.NotContains(t, data, "card_id")
+	require.NotContains(t, data, "user_id")
 }
 
 func TestClientQueryCardMasksCodeAndWritesSuccessLog(t *testing.T) {
@@ -180,10 +185,51 @@ func TestClientQueryCardMasksCodeAndWritesSuccessLog(t *testing.T) {
 	// 公开查询不应泄漏卡密面值，需登录后获取
 	require.NotContains(t, data, "balance_time")
 	require.NotContains(t, data, "balance_points")
+	require.NotContains(t, data, "card_id")
+	require.NotContains(t, data, "user_id")
 
 	var log models.AuthQueryLog
 	require.NoError(t, db.Where("query_type = ? AND target = ?", "card", card.Code).First(&log).Error)
 	require.Equal(t, "success", log.Status)
 	require.Equal(t, "device-card-query", log.DeviceID)
 	require.Equal(t, "query-card-test", log.UserAgent)
+}
+
+func TestClientQueryAccountCachedResponseDoesNotExposeInternalID(t *testing.T) {
+	_, app, user, _ := setupClientQueryTestEnv(t)
+	kit.GlobalCache = kit.NewCacheManager(kit.NewMemoryCache(), nil)
+
+	for i := 0; i < 2; i++ {
+		resp := invokeJSONHandler(t, ClientQueryAccount, http.MethodPost, "/client/query/account", map[string]any{
+			"username": user.Username,
+		}, func(c *gin.Context, _ *http.Request) {
+			c.Set("app", &app)
+		})
+
+		require.Equal(t, http.StatusOK, resp.Code)
+		body := decodeJSONBody(t, resp)
+		data := body["data"].(map[string]any)
+		require.NotContains(t, data, "user_id")
+		require.Equal(t, user.Username, data["username"])
+	}
+}
+
+func TestClientQueryCardCachedResponseDoesNotExposeInternalID(t *testing.T) {
+	_, app, _, card := setupClientQueryTestEnv(t)
+	kit.GlobalCache = kit.NewCacheManager(kit.NewMemoryCache(), nil)
+
+	for i := 0; i < 2; i++ {
+		resp := invokeJSONHandler(t, ClientQueryCard, http.MethodPost, "/client/query/card", map[string]any{
+			"card_code": card.Code,
+		}, func(c *gin.Context, _ *http.Request) {
+			c.Set("app", &app)
+		})
+
+		require.Equal(t, http.StatusOK, resp.Code)
+		body := decodeJSONBody(t, resp)
+		data := body["data"].(map[string]any)
+		require.NotContains(t, data, "card_id")
+		require.NotContains(t, data, "user_id")
+		require.Equal(t, "QUER****1234", data["code"])
+	}
 }
