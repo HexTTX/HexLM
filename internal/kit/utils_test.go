@@ -1,6 +1,7 @@
 package kit
 
 import (
+	"regexp"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -12,6 +13,7 @@ func TestGenerateAppID(t *testing.T) {
 	appID := GenerateAppID()
 	assert.NotEmpty(t, appID)
 	assert.Contains(t, appID, "-")
+	assert.Regexp(t, regexp.MustCompile(`^[A-Za-z0-9]+-[0-9a-f]{4}-[0-9a-f]{4}$`), appID)
 }
 
 // TestGenerateUserID 测试生成用户 ID
@@ -63,7 +65,7 @@ func TestGenerateBatchNo(t *testing.T) {
 // TestGenerateAppIDUniqueness 测试生成的应用 ID 是否唯一
 func TestGenerateAppIDUniqueness(t *testing.T) {
 	ids := make(map[string]bool)
-	for i := 0; i < 100; i++ {
+	for i := 0; i < 100000; i++ {
 		appID := GenerateAppID()
 		assert.False(t, ids[appID], "Generated duplicate app ID: %s", appID)
 		ids[appID] = true

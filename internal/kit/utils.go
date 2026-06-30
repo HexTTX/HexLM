@@ -4,25 +4,49 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/hex"
 	"fmt"
 	"hexlm/config"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/cloudflare/circl/kem/mlkem/mlkem768"
 	"golang.org/x/crypto/curve25519"
 )
 
+var (
+	appIDSeed    = randomUint32()
+	appIDCounter atomic.Uint32
+)
+
 // GenerateAppID 生成格式为 {prefix}-XXXX-XXXX 的 ID
 // 前缀由配置文件的 app.id_prefix 配置项决定
 func GenerateAppID() string {
-	b := make([]byte, 4)
-	rand.Read(b)
-	part1 := hex.EncodeToString(b[0:2])
-	part2 := hex.EncodeToString(b[2:4])
+	value := permuteAppIDValue(appIDCounter.Add(1))
+	part1 := fmt.Sprintf("%04x", value>>16)
+	part2 := fmt.Sprintf("%04x", value&0xffff)
 	prefix := GetAppIDPrefix()
 	return fmt.Sprintf("%s-%s-%s", prefix, part1, part2)
+}
+
+func randomUint32() uint32 {
+	var b [4]byte
+	if _, err := rand.Read(b[:]); err == nil {
+		return binary.BigEndian.Uint32(b[:])
+	}
+	return uint32(time.Now().UnixNano())
+}
+
+func permuteAppIDValue(counter uint32) uint32 {
+	x := counter + appIDSeed
+	x ^= x >> 16
+	x *= 0x7feb352d
+	x ^= x >> 15
+	x *= 0x846ca68b
+	x ^= x >> 16
+	return x
 }
 
 // GenerateUserID 生成用户 ID（格式为 USR-XXXXXXXX-XXXX）
