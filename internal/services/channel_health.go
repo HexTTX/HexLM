@@ -2,8 +2,11 @@ package services
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"net"
 	"net/http"
+	"net/url"
 	"sync"
 	"time"
 
@@ -252,6 +255,9 @@ func (s *ChannelHealthService) testChannelConnection(code string, config map[str
 	default:
 		apiURL, ok := config["api_url"].(string)
 		if ok && apiURL != "" {
+			if err := ValidateExternalAPIURL(apiURL); err != nil {
+				return false, fmt.Sprintf("API 地址不允许访问: %v", err)
+			}
 			resp, err := s.client.Get(apiURL)
 			if err != nil {
 				return false, fmt.Sprintf("API 连接失败: %v", err)
@@ -264,6 +270,40 @@ func (s *ChannelHealthService) testChannelConnection(code string, config map[str
 		}
 		return true, "配置已保存"
 	}
+}
+
+func ValidateExternalAPIURL(rawURL string) error {
+	parsed, err := url.Parse(rawURL)
+	if err != nil {
+		return err
+	}
+	if parsed.Scheme != "http" && parsed.Scheme != "https" {
+		return errors.New("仅允许 http/https")
+	}
+	if parsed.Hostname() == "" {
+		return errors.New("缺少 host")
+	}
+
+	host := parsed.Hostname()
+	if isBlockedExternalAPIHost(host) {
+		return errors.New("禁止访问本地或内网地址")
+	}
+	return nil
+}
+
+func isBlockedExternalAPIHost(host string) bool {
+	if host == "localhost" || host == "localhost.localdomain" {
+		return true
+	}
+	ip := net.ParseIP(host)
+	if ip == nil {
+		return false
+	}
+	return ip.IsLoopback() ||
+		ip.IsPrivate() ||
+		ip.IsLinkLocalUnicast() ||
+		ip.IsLinkLocalMulticast() ||
+		ip.IsUnspecified()
 }
 
 // StartHealthCheckScheduler 启动定时健康检查（每5分钟）

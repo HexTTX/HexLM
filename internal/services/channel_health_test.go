@@ -1,6 +1,8 @@
 package services
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"hexlm/database/models"
@@ -25,6 +27,54 @@ func setupChannelHealthServiceTestDB(t *testing.T) *gorm.DB {
 	require.NoError(t, err)
 	require.NoError(t, db.AutoMigrate(&models.PaymentChannel{}))
 	return db
+}
+
+func TestChannelHealthServiceRejectsUnsafeCustomAPIURL(t *testing.T) {
+	db := setupChannelHealthServiceTestDB(t)
+	service := NewChannelHealthService(db)
+	called := false
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		called = true
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(server.Close)
+
+	channel := models.PaymentChannel{
+		ID:     "channel-unsafe-api-url",
+		UserID: "owner-health",
+		Name:   "Unsafe API URL",
+		Code:   "custom",
+		Type:   "online",
+		Status: models.PaymentChannelStatusActive,
+		Config: `{"api_url":"` + server.URL + `"}`,
+	}
+	require.NoError(t, db.Create(&channel).Error)
+
+	info := service.CheckChannelHealth(&channel)
+
+	require.Equal(t, HealthStatusUnhealthy, info.Status)
+	require.Contains(t, info.Message, "API 地址不允许访问")
+	require.False(t, called, "unsafe local API URL must be rejected before outbound request")
+}
+
+func TestValidateExternalAPIURLRejectsPrivateAndMetadataAddresses(t *testing.T) {
+	for _, rawURL := range []string{
+		"http://127.0.0.1:8080/health",
+		"http://localhost:8080/health",
+		"http://10.0.0.10/health",
+		"http://172.16.0.10/health",
+		"http://192.168.1.10/health",
+		"http://169.254.169.254/latest/meta-data",
+		"file:///etc/passwd",
+	} {
+		t.Run(rawURL, func(t *testing.T) {
+			require.Error(t, ValidateExternalAPIURL(rawURL))
+		})
+	}
+}
+
+func TestValidateExternalAPIURLAllowsPublicHTTPSHostnames(t *testing.T) {
+	require.NoError(t, ValidateExternalAPIURL("https://api.example.com/health"))
 }
 
 func TestChannelHealthServiceCheckChannelHealthWritesStatus(t *testing.T) {

@@ -288,6 +288,9 @@ func testPaymentChannelConnection(code string, config map[string]interface{}) (b
 		// 未知渠道，检查是否有通用 API 端点配置
 		apiURL, ok := config["api_url"].(string)
 		if ok && apiURL != "" {
+			if err := services.ValidateExternalAPIURL(apiURL); err != nil {
+				return false, fmt.Sprintf("API 地址不允许访问: %v", err)
+			}
 			resp, err := client.Get(apiURL)
 			if err != nil {
 				return false, fmt.Sprintf("API 连接失败: %v", err)

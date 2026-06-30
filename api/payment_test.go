@@ -2,6 +2,7 @@ package api
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 
@@ -166,9 +167,16 @@ func TestSortPaymentChannelsDoesNotMoveOtherUsersChannels(t *testing.T) {
 
 func TestTestPaymentChannelHandlesLocalAndInvalidConfigurations(t *testing.T) {
 	db := setupPaymentAPITestEnv(t)
+	called := false
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		called = true
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(server.Close)
 	require.NoError(t, db.Create(&[]models.PaymentChannel{
 		{ID: "channel-card", UserID: "owner-payment", Name: "Card", Code: "card", Type: "card", Status: models.PaymentChannelStatusActive, Config: `{}`},
 		{ID: "channel-invalid", UserID: "owner-payment", Name: "Invalid", Code: "manual", Type: "offline", Status: models.PaymentChannelStatusActive, Config: `{bad-json`},
+		{ID: "channel-unsafe-api", UserID: "owner-payment", Name: "Unsafe API", Code: "custom", Type: "online", Status: models.PaymentChannelStatusActive, Config: `{"api_url":"` + server.URL + `"}`},
 	}).Error)
 
 	cardResp := invokeJSONHandler(t, TestPaymentChannel, http.MethodPost, "/api/v1/payment/channels/channel-card/test", nil, withPaymentAPIUser("owner-payment", gin.Param{Key: "id", Value: "channel-card"}))
@@ -182,6 +190,13 @@ func TestTestPaymentChannelHandlesLocalAndInvalidConfigurations(t *testing.T) {
 	invalidBody := decodeJSONBody(t, invalidResp)
 	require.Equal(t, false, invalidBody["success"])
 	require.Equal(t, "配置格式错误", invalidBody["message"])
+
+	unsafeResp := invokeJSONHandler(t, TestPaymentChannel, http.MethodPost, "/api/v1/payment/channels/channel-unsafe-api/test", nil, withPaymentAPIUser("owner-payment", gin.Param{Key: "id", Value: "channel-unsafe-api"}))
+	require.Equal(t, http.StatusOK, unsafeResp.Code)
+	unsafeBody := decodeJSONBody(t, unsafeResp)
+	require.Equal(t, false, unsafeBody["success"])
+	require.Contains(t, unsafeBody["message"], "API 地址不允许访问")
+	require.False(t, called, "unsafe local API URL must be rejected before outbound request")
 }
 
 func TestPromotionAPICreateUpdateStatusAndDelete(t *testing.T) {
