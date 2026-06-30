@@ -139,6 +139,38 @@ func TestAdminSupplyOrderServiceProcessSupplyOrderCreatesCardsAuditAndStats(t *t
 	require.NotNil(t, agent.LastActive)
 }
 
+func TestAdminSupplyOrderServiceProcessSupplyOrderRejectsAlreadyClaimedOrder(t *testing.T) {
+	db := setupAdminSupplyOrderServiceTestDB(t)
+	service := NewAdminSupplyOrderService(db)
+	now := time.Date(2026, 5, 15, 12, 0, 0, 0, time.UTC)
+	require.NoError(t, db.Create(&models.Agent{AgentID: "agent-1", UserID: "owner-1", Name: "Agent One", Status: models.AgentStatusActive}).Error)
+	order := &models.SupplyOrder{OrderNo: "SUP-CLAIM", UserID: "owner-1", AppID: "app-1", AgentID: "agent-1", AgentName: "Agent One", ProductName: "Month", ProductType: models.ProductTypeTime, Quantity: 1, TotalPrice: 80, Status: models.SupplyOrderStatusPending}
+	require.NoError(t, db.Create(order).Error)
+
+	cards, err := service.ProcessSupplyOrder(order, []string{"CARD-CLAIM-0001"}, now)
+	require.NoError(t, err)
+	require.Equal(t, []string{"CARD-CLAIM-0001"}, cards)
+
+	staleOrder := *order
+	staleOrder.Status = models.SupplyOrderStatusPending
+	_, err = service.ProcessSupplyOrder(&staleOrder, []string{"CARD-CLAIM-0002"}, now.Add(time.Minute))
+	require.ErrorIs(t, err, ErrSupplyOrderNotPending)
+
+	var storedCards []models.Card
+	require.NoError(t, db.Order("code ASC").Find(&storedCards).Error)
+	require.Len(t, storedCards, 1)
+	require.Equal(t, "CARD-CLAIM-0001", storedCards[0].Code)
+
+	var auditCount int64
+	require.NoError(t, db.Model(&models.AgentAuditRecord{}).Where("supply_order = ?", "SUP-CLAIM").Count(&auditCount).Error)
+	require.Equal(t, int64(1), auditCount)
+
+	var agent models.Agent
+	require.NoError(t, db.Where("agent_id = ?", "agent-1").First(&agent).Error)
+	require.Equal(t, 80.0, agent.TotalSales)
+	require.Equal(t, 1, agent.TotalOrders)
+}
+
 func TestAdminSupplyOrderServiceProcessSupplyOrderMarksFailedOnCardCreateError(t *testing.T) {
 	db := setupAdminSupplyOrderServiceTestDB(t)
 	service := NewAdminSupplyOrderService(db)

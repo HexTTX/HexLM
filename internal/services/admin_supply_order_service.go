@@ -1,6 +1,7 @@
 package services
 
 import (
+	"errors"
 	"fmt"
 	"time"
 
@@ -10,6 +11,8 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
+
+var ErrSupplyOrderNotPending = errors.New("supply order not pending")
 
 // AdminSupplyOrderFilters 管理后台供货订单筛选条件。
 type AdminSupplyOrderFilters struct {
@@ -224,9 +227,16 @@ func (s *AdminSupplyOrderService) CreateSupplyOrder(userID string, input AdminCr
 
 // ProcessSupplyOrder 处理供货订单，生成卡密和审计记录。
 func (s *AdminSupplyOrderService) ProcessSupplyOrder(order *models.SupplyOrder, cardCodes []string, now time.Time) ([]string, error) {
-	if err := s.db.Model(order).Update("status", models.SupplyOrderStatusProcessing).Error; err != nil {
-		return nil, err
+	claim := s.db.Model(&models.SupplyOrder{}).
+		Where("supply_order_id = ? AND order_id = ? AND status = ?", order.ID, order.OrderNo, models.SupplyOrderStatusPending).
+		Update("status", models.SupplyOrderStatusProcessing)
+	if claim.Error != nil {
+		return nil, claim.Error
 	}
+	if claim.RowsAffected == 0 {
+		return nil, ErrSupplyOrderNotPending
+	}
+	order.Status = models.SupplyOrderStatusProcessing
 
 	var timeValue, pointsValue int
 	if order.ProductID != "" {

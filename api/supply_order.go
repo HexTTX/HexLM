@@ -1,6 +1,7 @@
 package api
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -203,6 +204,10 @@ func ProcessSupplyOrder(c *gin.Context) {
 
 	cards, err = supplyOrderService.ProcessSupplyOrder(order, cards, time.Now())
 	if err != nil {
+		if errors.Is(err, services.ErrSupplyOrderNotPending) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "订单状态不允许处理"})
+			return
+		}
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "生成卡密失败"})
 		return
 	}
