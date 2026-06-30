@@ -168,6 +168,10 @@ func CreateSupplyOrder(c *gin.Context) {
 		Remark:      req.Remark,
 	})
 	if err != nil {
+		if services.IsDuplicateSupplyOrderNoError(err) {
+			c.JSON(http.StatusConflict, gin.H{"error": "订单号冲突，请重试"})
+			return
+		}
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "创建失败"})
 		return
 	}

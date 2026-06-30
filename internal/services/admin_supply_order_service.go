@@ -17,7 +17,7 @@ var ErrSupplyOrderNotPending = errors.New("supply order not pending")
 
 const createSupplyOrderMaxAttempts = 5
 
-var generateSupplyOrderNo = models.GenerateSupplyOrderNo
+var GenerateSupplyOrderNoForService = models.GenerateSupplyOrderNo
 
 // AdminSupplyOrderFilters 管理后台供货订单筛选条件。
 type AdminSupplyOrderFilters struct {
@@ -210,7 +210,7 @@ func (s *AdminSupplyOrderService) CreateSupplyOrder(userID string, input AdminCr
 			}
 
 			order = models.SupplyOrder{
-				OrderNo:     generateSupplyOrderNo(),
+				OrderNo:     GenerateSupplyOrderNoForService(),
 				UserID:      userID,
 				AppID:       input.AppID,
 				AgentID:     input.AgentID,
@@ -229,7 +229,7 @@ func (s *AdminSupplyOrderService) CreateSupplyOrder(userID string, input AdminCr
 		if err == nil {
 			return &order, nil
 		}
-		if !isDuplicateSupplyOrderNoError(err) {
+		if !IsDuplicateSupplyOrderNoError(err) {
 			return nil, err
 		}
 	}
@@ -338,7 +338,7 @@ func (s *AdminSupplyOrderService) ProcessSupplyOrder(order *models.SupplyOrder, 
 	return cards, nil
 }
 
-func isDuplicateSupplyOrderNoError(err error) bool {
+func IsDuplicateSupplyOrderNoError(err error) bool {
 	if err == nil {
 		return false
 	}

@@ -104,14 +104,14 @@ func TestAdminSupplyOrderServiceCreateSupplyOrderRetriesDuplicateOrderNo(t *test
 	require.NoError(t, db.Create(&models.Agent{AgentID: "agent-1", UserID: "owner-1", Name: "Agent One", Status: models.AgentStatusActive, DiscountRate: 100, Balance: 500}).Error)
 	require.NoError(t, db.Create(&models.SupplyOrder{OrderNo: "SUP-DUPLICATE", UserID: "owner-1", AppID: "app-1", AgentID: "agent-1", AgentName: "Agent One", ProductName: "Existing", Quantity: 1, Status: models.SupplyOrderStatusPending}).Error)
 
-	oldGenerate := generateSupplyOrderNo
+	oldGenerate := GenerateSupplyOrderNoForService
 	attempt := 0
-	generateSupplyOrderNo = func() string {
+	GenerateSupplyOrderNoForService = func() string {
 		attempt++
 		return fmt.Sprintf("SUP-DUPLICATE-%02d", attempt)
 	}
 	t.Cleanup(func() {
-		generateSupplyOrderNo = oldGenerate
+		GenerateSupplyOrderNoForService = oldGenerate
 	})
 
 	require.NoError(t, db.Create(&models.SupplyOrder{OrderNo: "SUP-DUPLICATE-01", UserID: "owner-1", AppID: "app-1", AgentID: "agent-1", AgentName: "Agent One", ProductName: "Existing", Quantity: 1, Status: models.SupplyOrderStatusPending}).Error)

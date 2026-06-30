@@ -159,60 +159,67 @@ func (s *AgentPortalOrderService) CreateSupplyOrder(agent *models.Agent, req Age
 	}
 
 	var order models.SupplyOrder
-	if err := s.db.Transaction(func(tx *gorm.DB) error {
-		result := tx.Model(&models.Agent{}).
-			Where("agent_id = ? AND balance >= ?", agent.AgentID, totalPrice).
-			Update("balance", gorm.Expr("balance - ?", totalPrice))
-		if result.Error != nil {
-			return result.Error
-		}
-		if result.RowsAffected == 0 {
-			return ErrAgentPortalOrderConcurrentBalanceChange
-		}
+	for attempt := 0; attempt < createSupplyOrderMaxAttempts; attempt++ {
+		err := s.db.Transaction(func(tx *gorm.DB) error {
+			result := tx.Model(&models.Agent{}).
+				Where("agent_id = ? AND balance >= ?", agent.AgentID, totalPrice).
+				Update("balance", gorm.Expr("balance - ?", totalPrice))
+			if result.Error != nil {
+				return result.Error
+			}
+			if result.RowsAffected == 0 {
+				return ErrAgentPortalOrderConcurrentBalanceChange
+			}
 
-		var updatedAgent models.Agent
-		if err := tx.Where("agent_id = ?", agent.AgentID).First(&updatedAgent).Error; err != nil {
-			return err
-		}
+			var updatedAgent models.Agent
+			if err := tx.Where("agent_id = ?", agent.AgentID).First(&updatedAgent).Error; err != nil {
+				return err
+			}
 
-		order = models.SupplyOrder{
-			UserID:      agent.UserID,
-			AppID:       req.AppID,
-			AgentID:     agent.AgentID,
-			AgentName:   agent.Name,
-			ProductID:   product.ProductID,
-			ProductName: product.Name,
-			ProductType: product.Type,
-			Quantity:    req.Quantity,
-			UnitPrice:   unitPrice,
-			TotalPrice:  totalPrice,
-			Status:      models.SupplyOrderStatusPending,
-			Remark:      req.Remark,
-		}
-		if err := tx.Create(&order).Error; err != nil {
-			return err
-		}
+			order = models.SupplyOrder{
+				OrderNo:     GenerateSupplyOrderNoForService(),
+				UserID:      agent.UserID,
+				AppID:       req.AppID,
+				AgentID:     agent.AgentID,
+				AgentName:   agent.Name,
+				ProductID:   product.ProductID,
+				ProductName: product.Name,
+				ProductType: product.Type,
+				Quantity:    req.Quantity,
+				UnitPrice:   unitPrice,
+				TotalPrice:  totalPrice,
+				Status:      models.SupplyOrderStatusPending,
+				Remark:      req.Remark,
+			}
+			if err := tx.Create(&order).Error; err != nil {
+				return err
+			}
 
-		balanceLog := models.BalanceLog{
-			LogID:         uuid.New().String(),
-			UserID:        agent.UserID,
-			AppID:         req.AppID,
-			LicenseUserID: agent.AgentID,
-			Username:      agent.Name,
-			Type:          models.BalanceLogTypeConsume,
-			MoneyChange:   -totalPrice,
-			BeforeMoney:   agent.Balance,
-			AfterMoney:    updatedAgent.Balance,
-			RelatedType:   "agent_supply_order",
-			RelatedID:     order.OrderNo,
-			Remark:        "代理自助创建供货订单",
+			balanceLog := models.BalanceLog{
+				LogID:         uuid.New().String(),
+				UserID:        agent.UserID,
+				AppID:         req.AppID,
+				LicenseUserID: agent.AgentID,
+				Username:      agent.Name,
+				Type:          models.BalanceLogTypeConsume,
+				MoneyChange:   -totalPrice,
+				BeforeMoney:   agent.Balance,
+				AfterMoney:    updatedAgent.Balance,
+				RelatedType:   "agent_supply_order",
+				RelatedID:     order.OrderNo,
+				Remark:        "代理自助创建供货订单",
+			}
+			return tx.Create(&balanceLog).Error
+		})
+		if err == nil {
+			return &order, nil
 		}
-		return tx.Create(&balanceLog).Error
-	}); err != nil {
-		return nil, err
+		if !IsDuplicateSupplyOrderNoError(err) {
+			return nil, err
+		}
 	}
 
-	return &order, nil
+	return nil, gorm.ErrDuplicatedKey
 }
 
 func (s *AgentPortalOrderService) supplyOrderBaseQuery(userID, agentID string, appIDs []string) *gorm.DB {
