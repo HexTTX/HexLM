@@ -58,7 +58,9 @@
       @retry="refreshLogs"
     />
 
-    <div class="bg-card border border-border rounded-xl overflow-hidden">
+    <ListEmptyState v-if="!appStore.currentAppId" :icon="Activity" message="暂无操作日志，请先创建应用" compact />
+
+    <div v-else class="bg-card border border-border rounded-xl overflow-hidden">
       <div class="overflow-x-auto">
         <table class="w-full">
           <thead class="bg-muted/50">
@@ -75,14 +77,6 @@
           </thead>
           <tbody class="divide-y divide-border">
             <TableStatusRow v-if="loading" :col-span="8" loading />
-            <TableStatusRow
-              v-else-if="!appStore.currentAppId"
-              :col-span="8"
-              :icon="Activity"
-              title="暂无操作日志，请先创建应用"
-              message="当前未选择应用，暂时无法查询操作日志"
-              padded
-            />
             <TableStatusRow
               v-else-if="loadError && logs.length === 0"
               :col-span="8"
@@ -283,6 +277,7 @@ import { useDebounceFn } from '@vueuse/core';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
+import ListEmptyState from '@/components/ListEmptyState.vue';
 import StaleDataAlert from '@/components/StaleDataAlert.vue';
 import TableStatusRow from '@/components/TableStatusRow.vue';
 import UserIdentity from '@/components/UserIdentity.vue';

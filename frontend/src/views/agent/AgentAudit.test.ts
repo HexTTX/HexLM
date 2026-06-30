@@ -192,6 +192,7 @@ describe('AgentAudit', () => {
 
     expect(mockedApiGet).not.toHaveBeenCalledWith('agents/audit', expect.anything())
     expect(wrapper.text()).toContain('暂无提卡审计，请先创建应用')
+    expect(wrapper.find('.shadow-none.border-muted').exists()).toBe(false)
   })
 
   it('loads audit records when module is enabled', async () => {

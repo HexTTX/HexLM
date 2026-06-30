@@ -185,6 +185,7 @@ describe('ActivationLog', () => {
 
     expect(mockedApiGet).not.toHaveBeenCalled()
     expect(wrapper.text()).toContain('暂无数据，请先创建应用')
+    expect(wrapper.find('.shadow-none.border-muted').exists()).toBe(false)
     expect(searchInput(wrapper).attributes('disabled')).toBeDefined()
     expect(teleportedButtonByText('刷新').hasAttribute('disabled')).toBe(true)
   })

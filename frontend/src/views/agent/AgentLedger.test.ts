@@ -173,6 +173,16 @@ describe('AgentLedger', () => {
     expect(wrapper.text()).toContain('后台充值')
   })
 
+  it('skips ledger request and shows unframed empty state without current app', async () => {
+    setupApp(null)
+    const wrapper = await mountAgentLedger()
+
+    expect(mockedApiGet).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('暂无代理流水，请先创建应用')
+    expect(wrapper.find('.bg-card.border.border-border').exists()).toBe(false)
+    expect(searchInput(wrapper).attributes('disabled')).toBeDefined()
+  })
+
   it('filters ledger by keyword and type within current app', async () => {
     const wrapper = await mountAgentLedger()
     mockedApiGet.mockClear()

@@ -826,11 +826,7 @@ const exportUsers = async () => {
         <ListLoadingState v-if="loading" />
 
         <!-- 无应用时的空状态 -->
-        <Card v-else-if="!appStore.currentAppId" class="shadow-none border-muted">
-            <CardContent class="p-0">
-                <ListEmptyState :icon="AlertTriangle" message="未找到匹配的用户，请先创建应用" compact />
-            </CardContent>
-        </Card>
+        <ListEmptyState v-else-if="!appStore.currentAppId" :icon="AlertTriangle" message="未找到匹配的用户，请先创建应用" compact />
 
         <ListErrorState
             v-else-if="loadError && users.length === 0"

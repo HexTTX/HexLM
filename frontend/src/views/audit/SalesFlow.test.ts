@@ -248,6 +248,7 @@ describe('SalesFlow', () => {
 
     expect(mockedApiGet).not.toHaveBeenCalled()
     expect(wrapper.text()).toContain('暂无销售记录，请先创建应用')
+    expect(wrapper.find('.bg-card.border.border-border').exists()).toBe(false)
     expect(searchInput(wrapper).attributes('disabled')).toBeDefined()
     expect(buttonByText(wrapper, '刷新').attributes('disabled')).toBeDefined()
   })

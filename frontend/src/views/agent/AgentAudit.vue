@@ -6,6 +6,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import ListEmptyState from '@/components/ListEmptyState.vue';
 import TableStatusRow from '@/components/TableStatusRow.vue';
 import StaleDataAlert from '@/components/StaleDataAlert.vue';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
@@ -266,7 +267,9 @@ const showHelp = () => {
             @retry="refreshRecords"
         />
 
-        <Card class="shadow-none border-muted">
+        <ListEmptyState v-if="!appStore.currentAppId" :icon="CreditCard" message="暂无提卡审计，请先创建应用" compact />
+
+        <Card v-else class="shadow-none border-muted">
             <CardContent class="p-0">
                 <table class="w-full">
                     <thead class="bg-muted/30">
@@ -282,14 +285,6 @@ const showHelp = () => {
                     </thead>
                     <tbody class="divide-y">
                         <TableStatusRow v-if="loading" :col-span="7" loading />
-                        <TableStatusRow
-                            v-else-if="!appStore.currentAppId"
-                            :col-span="7"
-                            :icon="CreditCard"
-                            title="暂无提卡审计，请先创建应用"
-                            message="当前未选择应用，暂时无法查询提卡审计记录"
-                            padded
-                        />
                         <TableStatusRow
                             v-else-if="loadError && filteredRecords.length === 0"
                             :col-span="7"

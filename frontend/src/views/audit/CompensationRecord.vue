@@ -6,6 +6,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import ListEmptyState from '@/components/ListEmptyState.vue';
 import TableStatusRow from '@/components/TableStatusRow.vue';
 import StaleDataAlert from '@/components/StaleDataAlert.vue';
 import UserIdentity from '@/components/UserIdentity.vue';
@@ -392,7 +393,13 @@ onMounted(() => {
             @retry="refreshRecords"
         />
 
-        <Card class="shadow-none border-muted">
+        <ListEmptyState v-if="!appStore.currentAppId" :icon="Gift" message="暂无补偿记录，请先创建应用" compact>
+            <Button @click="openCreateDialog" disabled>
+                <Plus class="w-4 h-4 mr-2" /> 创建第一条补偿记录
+            </Button>
+        </ListEmptyState>
+
+        <Card v-else class="shadow-none border-muted">
             <CardContent class="p-0">
                 <table class="w-full">
                     <thead class="bg-muted/30">
@@ -408,18 +415,6 @@ onMounted(() => {
                     </thead>
                     <tbody class="divide-y">
                         <TableStatusRow v-if="loading" :col-span="7" loading />
-                        <TableStatusRow
-                            v-else-if="!appStore.currentAppId"
-                            :col-span="7"
-                            :icon="Gift"
-                            title="暂无补偿记录，请先创建应用"
-                            message="还没有创建任何补偿记录，请先创建应用"
-                            padded
-                        >
-                            <Button @click="openCreateDialog" disabled>
-                                <Plus class="w-4 h-4 mr-2" /> 创建第一条补偿记录
-                            </Button>
-                        </TableStatusRow>
                         <TableStatusRow
                             v-else-if="loadError && records.length === 0"
                             :col-span="7"

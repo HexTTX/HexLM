@@ -6,6 +6,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import ListEmptyState from '@/components/ListEmptyState.vue';
 import StaleDataAlert from '@/components/StaleDataAlert.vue';
 import TableStatusRow from '@/components/TableStatusRow.vue';
 import UserIdentity from '@/components/UserIdentity.vue';
@@ -313,7 +314,9 @@ onMounted(async () => {
       @retry="refreshLogs"
     />
 
-    <Card class="shadow-none border-muted">
+    <ListEmptyState v-if="!hasActiveApp" :icon="AlertTriangle" message="暂无数据，请先创建应用" compact />
+
+    <Card v-else class="shadow-none border-muted">
       <CardContent class="p-0">
         <table class="w-full">
           <thead class="bg-muted/30">
@@ -329,7 +332,6 @@ onMounted(async () => {
           </thead>
           <tbody class="divide-y">
             <TableStatusRow v-if="loading" :col-span="7" loading />
-            <TableStatusRow v-else-if="!hasActiveApp" :col-span="7" message="暂无数据，请先创建应用" />
             <TableStatusRow
               v-else-if="loadError && logs.length === 0"
               :col-span="7"

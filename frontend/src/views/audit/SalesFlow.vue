@@ -57,7 +57,9 @@
       @retry="refreshData"
     />
 
-    <div class="bg-card border border-border rounded-xl overflow-hidden">
+    <ListEmptyState v-if="!appStore.currentAppId" :icon="Wallet" message="暂无销售记录，请先创建应用" compact />
+
+    <div v-else class="bg-card border border-border rounded-xl overflow-hidden">
       <div class="overflow-x-auto">
         <table class="w-full">
           <thead class="bg-muted/50">
@@ -83,14 +85,6 @@
           </thead>
           <tbody class="divide-y divide-border">
             <TableStatusRow v-if="loading" :col-span="isAgent ? 7 : 8" loading />
-            <TableStatusRow
-              v-else-if="!appStore.currentAppId"
-              :col-span="isAgent ? 7 : 8"
-              :icon="Wallet"
-              title="暂无销售记录，请先创建应用"
-              message="当前未选择应用，暂时无法查询销售记录"
-              padded
-            />
             <TableStatusRow
               v-else-if="loadError && records.length === 0"
               :col-span="isAgent ? 7 : 8"
@@ -384,6 +378,7 @@ import { useDebounceFn } from '@vueuse/core';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
+import ListEmptyState from '@/components/ListEmptyState.vue';
 import StaleDataAlert from '@/components/StaleDataAlert.vue';
 import TableStatusRow from '@/components/TableStatusRow.vue';
 import { cn } from '@/lib/utils';

@@ -3,6 +3,7 @@ import { onMounted, ref, watch, type Component } from 'vue';
 import { useDebounceFn } from '@vueuse/core';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import ListEmptyState from '@/components/ListEmptyState.vue';
 import ModuleDisabledState from '@/components/ModuleDisabledState.vue';
 import TableStatusRow from '@/components/TableStatusRow.vue';
 import StaleDataAlert from '@/components/StaleDataAlert.vue';
@@ -254,7 +255,9 @@ onMounted(async () => {
             @retry="refreshRecords"
         />
 
-        <div class="bg-card border border-border rounded-lg overflow-hidden">
+        <ListEmptyState v-if="!appStore.currentAppId" :icon="Wallet" message="暂无代理流水，请先创建应用" compact />
+
+        <div v-else class="bg-card border border-border rounded-lg overflow-hidden">
             <div class="overflow-x-auto">
                 <table class="w-full">
                     <thead class="bg-muted/40">
@@ -271,7 +274,6 @@ onMounted(async () => {
                     </thead>
                     <tbody class="divide-y">
                         <TableStatusRow v-if="loading" :col-span="8" loading />
-                        <TableStatusRow v-else-if="!appStore.currentAppId" :col-span="8" :icon="Wallet" title="暂无代理流水，请先创建应用" message="当前未选择应用，暂时无法查询代理流水" />
                         <TableStatusRow v-else-if="loadError && records.length === 0" :col-span="8" :icon="XCircle" title="代理流水暂时不可用" :message="loadError">
                             <Button variant="outline" size="sm" @click="refreshRecords">
                                 <RefreshCw class="w-3.5 h-3.5 mr-1.5" />
