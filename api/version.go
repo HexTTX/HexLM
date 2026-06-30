@@ -441,6 +441,11 @@ func UploadVersion(c *gin.Context) {
 func DownloadVersion(c *gin.Context) {
 	appID := c.Param("app_id")
 	filename := c.Param("filename")
+	userID, err := getUserID(c)
+	if err != nil || userID == "" {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "未授权"})
+		return
+	}
 
 	// 安全检查：防止路径遍历攻击
 	// 1. 检查是否包含路径遍历字符
@@ -453,6 +458,16 @@ func DownloadVersion(c *gin.Context) {
 	safeFilename := filepath.Base(filename)
 	if safeFilename != filename {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "无效的文件名"})
+		return
+	}
+
+	if !verifyAppOwnership(c, appID) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "无权访问此应用"})
+		return
+	}
+	downloadURL := fmt.Sprintf("/api/admin/versions/download/%s/%s", appID, safeFilename)
+	if _, err := serviceProvider().AppVersion().FindLocalDownloadForUser(userID, appID, downloadURL); err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "文件不存在"})
 		return
 	}
 

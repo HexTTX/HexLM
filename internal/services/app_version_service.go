@@ -74,6 +74,15 @@ func (s *AppVersionService) GetVersionForUser(versionID, userID string) (*models
 	return &version, nil
 }
 
+// FindLocalDownloadForUser 获取当前管理员名下指定本地下载地址对应的版本记录。
+func (s *AppVersionService) FindLocalDownloadForUser(userID, appID, downloadURL string) (*models.AppVersion, error) {
+	var version models.AppVersion
+	if err := s.db.Where("user_id = ? AND app_id = ? AND download_url = ?", userID, appID, downloadURL).First(&version).Error; err != nil {
+		return nil, err
+	}
+	return &version, nil
+}
+
 // VersionExists 检查应用下版本号是否已存在。
 func (s *AppVersionService) VersionExists(appID, version string) (bool, error) {
 	var count int64
