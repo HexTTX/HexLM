@@ -149,6 +149,11 @@ func (s *ShopService) IncrementProductSold(product *models.Product) error {
 	return reserveProductStock(s.db, product, 1)
 }
 
+// ReleaseReservedProductStock 释放已预占但未完成支付的商品库存。
+func (s *ShopService) ReleaseReservedProductStock(product *models.Product, quantity int) error {
+	return releaseReservedProductStock(s.db, product, quantity)
+}
+
 func reserveProductStock(db *gorm.DB, product *models.Product, quantity int) error {
 	if product == nil {
 		return gorm.ErrRecordNotFound
@@ -167,6 +172,26 @@ func reserveProductStock(db *gorm.DB, product *models.Product, quantity int) err
 		return ErrShopProductSoldOut
 	}
 	product.Sold += quantity
+	return nil
+}
+
+func releaseReservedProductStock(db *gorm.DB, product *models.Product, quantity int) error {
+	if product == nil {
+		return gorm.ErrRecordNotFound
+	}
+	if quantity <= 0 {
+		quantity = 1
+	}
+	result := db.Model(&models.Product{}).
+		Where("product_id = ? AND app_id = ? AND sold >= ?", product.ProductID, product.AppID, quantity).
+		UpdateColumn("sold", gorm.Expr("sold - ?", quantity))
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 0 {
+		return ErrShopProductSoldOut
+	}
+	product.Sold -= quantity
 	return nil
 }
 

@@ -215,6 +215,29 @@ func TestShopServiceCreateOrderAndReserveProductRejectsSoldOut(t *testing.T) {
 	require.Equal(t, 1, updatedProduct.Sold)
 }
 
+func TestShopServiceReleaseReservedProductStock(t *testing.T) {
+	db := setupShopServiceTestDB(t)
+	service := NewShopService(db)
+	require.NoError(t, db.Create(&models.Product{
+		ProductID: "product-release-stock",
+		AppID:     "shop-app",
+		Name:      "Release Stock",
+		Type:      models.ProductTypeTime,
+		Price:     10,
+		Status:    models.ProductStatusActive,
+		Stock:     10,
+		Sold:      4,
+	}).Error)
+
+	product, err := service.GetActiveProduct("product-release-stock", "shop-app")
+	require.NoError(t, err)
+	require.NoError(t, service.ReleaseReservedProductStock(product, 3))
+
+	updatedProduct, err := service.GetActiveProduct("product-release-stock", "shop-app")
+	require.NoError(t, err)
+	require.Equal(t, 1, updatedProduct.Sold)
+}
+
 func TestShopServiceCreateOrderRetriesDuplicateOrderNo(t *testing.T) {
 	db := setupShopServiceTestDB(t)
 	service := NewShopService(db)

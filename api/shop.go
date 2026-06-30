@@ -432,6 +432,13 @@ func CreateShopOrder(c *gin.Context) {
 		if kit.Logger != nil {
 			kit.Logger.Error("shop order payment initiation failed", fields...)
 		}
+		if releaseErr := shopService.ReleaseReservedProductStock(product, int(order.Quantity)); releaseErr != nil && kit.Logger != nil {
+			kit.Logger.Warn("shop order reserved stock release failed",
+				zap.String(kit.LogFieldAppID, app.AppID),
+				zap.String(kit.LogFieldProductID, product.ProductID),
+				zap.String(kit.LogFieldOrderNo, order.OrderNo),
+				zap.Error(releaseErr))
+		}
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "发起支付失败"})
 		return
 	}

@@ -204,3 +204,40 @@ func TestCreateShopOrderRejectsBuyerDailyLimitByUsername(t *testing.T) {
 	require.NoError(t, db.Model(&models.Order{}).Where("order_no <> ?", "ORDER-USERNAME-PAID").Count(&count).Error)
 	require.Equal(t, int64(0), count)
 }
+
+func TestCreateShopOrderReleasesReservedStockWhenPaymentInitiationFails(t *testing.T) {
+	db := setupShopPaymentLimitTestEnv(t)
+	require.NoError(t, db.Create(&models.Product{
+		ProductID: "product-payment-fails",
+		AppID:     "shop-limit-app",
+		Name:      "Payment Fails Product",
+		Type:      models.ProductTypeTime,
+		Price:     20,
+		Status:    models.ProductStatusActive,
+		Stock:     5,
+		Sold:      2,
+	}).Error)
+	require.NoError(t, db.Create(&models.PaymentChannel{
+		ID:     "channel-payment-fails",
+		UserID: "admin-shop-limit",
+		Name:   "Broken Alipay",
+		Code:   "alipay",
+		Type:   "online",
+		Status: models.PaymentChannelStatusActive,
+		Config: `{"app_id":""}`,
+	}).Error)
+
+	resp := invokeJSONHandler(t, CreateShopOrder, http.MethodPost, "/api/shop/orders", map[string]any{
+		"app_id":       "shop-limit-app",
+		"product_id":   "product-payment-fails",
+		"payment_code": "channel-payment-fails",
+	}, nil)
+
+	require.Equal(t, http.StatusInternalServerError, resp.Code)
+	body := decodeJSONBody(t, resp)
+	require.Equal(t, "发起支付失败", body["error"])
+
+	var product models.Product
+	require.NoError(t, db.Where("product_id = ?", "product-payment-fails").First(&product).Error)
+	require.Equal(t, 2, product.Sold)
+}

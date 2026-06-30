@@ -30,6 +30,7 @@ func setupReconciliationTestDB(t *testing.T) *gorm.DB {
 	require.NoError(t, db.AutoMigrate(
 		&models.Order{},
 		&models.OrderAuditLog{},
+		&models.Product{},
 		&models.PaymentChannel{},
 		&models.PaymentReconciliationState{},
 	))
@@ -183,11 +184,22 @@ func TestReconciliationServiceMarkOrderPaid(t *testing.T) {
 func TestReconciliationServiceMarkOrderClosed(t *testing.T) {
 	db := setupReconciliationTestDB(t)
 	service := NewReconciliationService(db)
+	require.NoError(t, db.Create(&models.Product{
+		ProductID: "product-closed",
+		AppID:     "app-reconciliation",
+		Name:      "Closed Product",
+		Type:      models.ProductTypeTime,
+		Status:    models.ProductStatusActive,
+		Stock:     10,
+		Sold:      3,
+	}).Error)
 	order := models.Order{
-		OrderID: "order-closed",
-		OrderNo: "ORD-CLOSED",
-		AppID:   "app-reconciliation",
-		Status:  models.OrderStatusPending,
+		OrderID:   "order-closed",
+		OrderNo:   "ORD-CLOSED",
+		AppID:     "app-reconciliation",
+		ProductID: "product-closed",
+		Quantity:  2,
+		Status:    models.OrderStatusPending,
 	}
 	require.NoError(t, db.Create(&order).Error)
 
@@ -202,6 +214,10 @@ func TestReconciliationServiceMarkOrderClosed(t *testing.T) {
 	require.NoError(t, db.Where("order_id = ? AND action = ?", order.OrderID, models.OrderAuditExpired).First(&audit).Error)
 	require.Equal(t, "渠道订单已关闭", audit.Detail)
 	require.Equal(t, "system", audit.OperatorType)
+
+	var product models.Product
+	require.NoError(t, db.Where("product_id = ?", "product-closed").First(&product).Error)
+	require.Equal(t, 1, product.Sold)
 }
 
 func TestReconciliationServiceMarkOrderPaidSkipsNonPending(t *testing.T) {

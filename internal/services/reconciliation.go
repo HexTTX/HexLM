@@ -368,6 +368,18 @@ func (s *ReconciliationService) markOrderClosed(order *models.Order, reason stri
 			return nil
 		}
 
+		if order.ProductID != "" {
+			quantity := int(order.Quantity)
+			if quantity <= 0 {
+				quantity = 1
+			}
+			if err := tx.Model(&models.Product{}).
+				Where("product_id = ? AND app_id = ? AND sold >= ?", order.ProductID, order.AppID, quantity).
+				UpdateColumn("sold", gorm.Expr("sold - ?", quantity)).Error; err != nil {
+				return err
+			}
+		}
+
 		// 记录审计日志
 		return models.CreateOrderAuditLog(tx, order, models.OrderAuditExpired,
 			reason, "system", "reconciliation", "system", "reconciliation", "127.0.0.1")
