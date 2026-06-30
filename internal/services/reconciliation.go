@@ -329,6 +329,19 @@ func (s *ReconciliationService) markOrderPaid(order *models.Order, queryResp *pa
 			paidAt = time.Now()
 		}
 
+		if queryResp.TradeNo != "" {
+			var existingCount int64
+			if err := tx.Model(&models.Order{}).
+				Where("payment_no = ? AND order_no <> ? AND status <> ?", queryResp.TradeNo, order.OrderNo, models.OrderStatusCancelled).
+				Count(&existingCount).Error; err != nil {
+				return err
+			}
+			if existingCount > 0 {
+				kit.SugaredLogger.Warnf("reconciliation: trade number already used, skip order=%s trade_no=%s", order.OrderNo, queryResp.TradeNo)
+				return nil
+			}
+		}
+
 		updates := map[string]interface{}{
 			"status":     models.OrderStatusPaid,
 			"payment_no": queryResp.TradeNo,

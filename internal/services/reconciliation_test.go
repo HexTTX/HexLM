@@ -181,6 +181,37 @@ func TestReconciliationServiceMarkOrderPaid(t *testing.T) {
 	require.Equal(t, "system", audit.OperatorType)
 }
 
+func TestReconciliationServiceMarkOrderPaidRejectsTradeNoAlreadyUsedByAnotherOrder(t *testing.T) {
+	db := setupReconciliationTestDB(t)
+	service := NewReconciliationService(db)
+	require.NoError(t, db.Create(&models.Order{
+		OrderID:   "order-reconciliation-existing-trade",
+		OrderNo:   "ORD-RECONCILIATION-EXISTING-TRADE",
+		AppID:     "app-reconciliation",
+		Status:    models.OrderStatusPaid,
+		PaymentNo: "trade-reused",
+	}).Error)
+	order := models.Order{
+		OrderID: "order-reconciliation-reused-trade",
+		OrderNo: "ORD-RECONCILIATION-REUSED-TRADE",
+		AppID:   "app-reconciliation",
+		Status:  models.OrderStatusPending,
+	}
+	require.NoError(t, db.Create(&order).Error)
+
+	err := service.markOrderPaid(&order, &payment.QueryOrderResponse{TradeNo: "trade-reused"})
+	require.NoError(t, err)
+
+	var stored models.Order
+	require.NoError(t, db.Where("order_id = ?", order.OrderID).First(&stored).Error)
+	require.Equal(t, models.OrderStatusPending, stored.Status)
+	require.Empty(t, stored.PaymentNo)
+
+	var count int64
+	require.NoError(t, db.Model(&models.OrderAuditLog{}).Where("order_id = ?", order.OrderID).Count(&count).Error)
+	require.EqualValues(t, 0, count)
+}
+
 func TestReconciliationServiceMarkOrderClosed(t *testing.T) {
 	db := setupReconciliationTestDB(t)
 	service := NewReconciliationService(db)
