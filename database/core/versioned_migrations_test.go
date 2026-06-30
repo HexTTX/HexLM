@@ -1,7 +1,10 @@
 package core
 
 import (
+	"strings"
 	"testing"
+
+	"hexlm/database/models"
 
 	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/require"
@@ -18,20 +21,26 @@ func setupVersionedMigrationTestDB(t *testing.T) *gorm.DB {
 
 func TestApplyVersionedMigrationsCreatesBaseline(t *testing.T) {
 	db := setupVersionedMigrationTestDB(t)
+	require.NoError(t, db.AutoMigrate(&models.Order{}))
 
 	require.NoError(t, ApplyVersionedMigrations(db, "sqlite"))
 
 	var records []SchemaMigration
 	require.NoError(t, db.Order("version ASC").Find(&records).Error)
-	require.Len(t, records, 1)
+	require.Len(t, records, 2)
 	require.EqualValues(t, 1, records[0].Version)
 	require.Equal(t, "baseline", records[0].Name)
 	require.NotEmpty(t, records[0].Checksum)
 	require.False(t, records[0].AppliedAt.IsZero())
+	require.EqualValues(t, 2, records[1].Version)
+	require.Equal(t, "unique_order_payment_no", records[1].Name)
+	require.NotEmpty(t, records[1].Checksum)
+	require.False(t, records[1].AppliedAt.IsZero())
 }
 
 func TestApplyVersionedMigrationsIsIdempotent(t *testing.T) {
 	db := setupVersionedMigrationTestDB(t)
+	require.NoError(t, db.AutoMigrate(&models.Order{}))
 
 	require.NoError(t, ApplyVersionedMigrations(db, "sqlite"))
 	require.NoError(t, ApplyVersionedMigrations(db, "sqlite"))
@@ -39,6 +48,49 @@ func TestApplyVersionedMigrationsIsIdempotent(t *testing.T) {
 	var count int64
 	require.NoError(t, db.Model(&SchemaMigration{}).Where("version = ?", 1).Count(&count).Error)
 	require.EqualValues(t, 1, count)
+	require.NoError(t, db.Model(&SchemaMigration{}).Where("version = ?", 2).Count(&count).Error)
+	require.EqualValues(t, 1, count)
+}
+
+func TestApplyVersionedMigrationsAddsUniqueOrderPaymentNoIndex(t *testing.T) {
+	db := setupVersionedMigrationTestDB(t)
+	require.NoError(t, db.AutoMigrate(&models.Order{}))
+
+	require.NoError(t, ApplyVersionedMigrations(db, "sqlite"))
+
+	require.NoError(t, db.Create(&models.Order{
+		OrderID:     "order-payment-no-a",
+		OrderNo:     "ORD-PAYMENT-NO-A",
+		AppID:       "app-payment-no",
+		Status:      models.OrderStatusPaid,
+		PaymentNo:   "TRADE-UNIQUE",
+		TotalAmount: 100,
+	}).Error)
+	require.NoError(t, db.Create(&models.Order{
+		OrderID:   "order-payment-no-empty-a",
+		OrderNo:   "ORD-PAYMENT-NO-EMPTY-A",
+		AppID:     "app-payment-no",
+		Status:    models.OrderStatusPending,
+		PaymentNo: "",
+	}).Error)
+	require.NoError(t, db.Create(&models.Order{
+		OrderID:   "order-payment-no-empty-b",
+		OrderNo:   "ORD-PAYMENT-NO-EMPTY-B",
+		AppID:     "app-payment-no",
+		Status:    models.OrderStatusPending,
+		PaymentNo: "",
+	}).Error)
+
+	err := db.Create(&models.Order{
+		OrderID:     "order-payment-no-b",
+		OrderNo:     "ORD-PAYMENT-NO-B",
+		AppID:       "app-payment-no",
+		Status:      models.OrderStatusPaid,
+		PaymentNo:   "TRADE-UNIQUE",
+		TotalAmount: 100,
+	}).Error
+	require.Error(t, err)
+	require.Contains(t, strings.ToLower(err.Error()), "unique")
 }
 
 func TestCheckVersionedMigrationStatusRequiresBaseline(t *testing.T) {
@@ -66,10 +118,13 @@ func TestCheckVersionedMigrationStatusDetectsChecksumMismatch(t *testing.T) {
 func TestLoadVersionedMigrationsSupportsMySQLBaseline(t *testing.T) {
 	migrations, err := LoadVersionedMigrations("mysql")
 	require.NoError(t, err)
-	require.Len(t, migrations, 1)
+	require.Len(t, migrations, 2)
 	require.EqualValues(t, 1, migrations[0].Version)
 	require.Equal(t, "baseline", migrations[0].Name)
 	require.Equal(t, "mysql", migrations[0].Driver)
+	require.EqualValues(t, 2, migrations[1].Version)
+	require.Equal(t, "unique_order_payment_no", migrations[1].Name)
+	require.Equal(t, "mysql", migrations[1].Driver)
 }
 
 func TestSplitMigrationStatementsIgnoresLineComments(t *testing.T) {
