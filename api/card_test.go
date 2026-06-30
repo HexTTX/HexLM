@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
 	"strings"
 	"testing"
@@ -115,4 +116,52 @@ func TestUpdateCardAPIRejectsUsedAndDuplicateCards(t *testing.T) {
 		"code": "DUPLICATE-CODE",
 	}, withCardAPIUser("owner-card", gin.Param{Key: "id", Value: "card-unused"}))
 	require.Equal(t, http.StatusBadRequest, duplicateResp.Code)
+}
+
+type failingAPICardRandomReader struct{}
+
+func (failingAPICardRandomReader) Read(_ []byte) (int, error) {
+	return 0, io.ErrUnexpectedEOF
+}
+
+func TestGenerateCardsAPIFailsWhenRandomSourceFails(t *testing.T) {
+	db := setupCardAPITestEnv(t)
+	require.NoError(t, db.Create(&models.App{AppID: "app-card-owned", UserID: "owner-card", Name: "Owned App"}).Error)
+
+	oldGenerate := generateAdminCardCode
+	generateAdminCardCode = func(string) (string, error) {
+		_, err := failingAPICardRandomReader{}.Read(nil)
+		return "", err
+	}
+	t.Cleanup(func() {
+		generateAdminCardCode = oldGenerate
+	})
+
+	resp := invokeJSONHandler(t, GenerateCards, http.MethodPost, "/api/v1/license/cards/generate", map[string]any{
+		"app_id": "app-card-owned",
+		"type":   "month",
+		"count":  2,
+	}, withCardAPIUser("owner-card"))
+
+	require.Equal(t, http.StatusInternalServerError, resp.Code)
+
+	var body map[string]string
+	require.NoError(t, json.Unmarshal(resp.Body.Bytes(), &body))
+	require.Equal(t, "生成卡密失败，请稍后再试", body["error"])
+
+	var count int64
+	require.NoError(t, db.Model(&models.Card{}).Count(&count).Error)
+	require.Zero(t, count)
+}
+
+func TestGenerateSupplyCardCodeFailsWhenRandomSourceFails(t *testing.T) {
+	oldReader := randomReader
+	randomReader = failingAPICardRandomReader{}
+	t.Cleanup(func() {
+		randomReader = oldReader
+	})
+
+	code, err := generateSupplyCardCode()
+	require.Error(t, err)
+	require.Empty(t, code)
 }

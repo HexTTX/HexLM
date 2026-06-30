@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"io"
 	"strings"
 	"time"
 
@@ -13,6 +14,8 @@ import (
 	"go.uber.org/zap"
 	"gorm.io/gorm"
 )
+
+var cardRandomReader io.Reader = rand.Reader
 
 // CardService 卡密服务
 type CardService struct {
@@ -26,17 +29,19 @@ func NewCardService(db ...*gorm.DB) *CardService {
 
 // GenerateCardCode 生成卡密码
 // prefix: 卡密码前缀，可为空
-func (s *CardService) GenerateCardCode(prefix string) string {
+func (s *CardService) GenerateCardCode(prefix string) (string, error) {
 	bytes := make([]byte, 8)
-	rand.Read(bytes)
+	if _, err := io.ReadFull(cardRandomReader, bytes); err != nil {
+		return "", err
+	}
 	hexCode := strings.ToUpper(hex.EncodeToString(bytes))
 
 	if prefix != "" {
-		return fmt.Sprintf("%s-%s", prefix, hexCode)
+		return fmt.Sprintf("%s-%s", prefix, hexCode), nil
 	}
 
 	// 默认格式: XXXX-XXXX-XXXX-XXXX
-	return fmt.Sprintf("%s-%s-%s-%s", hexCode[0:4], hexCode[4:8], hexCode[8:12], hexCode[12:16])
+	return fmt.Sprintf("%s-%s-%s-%s", hexCode[0:4], hexCode[4:8], hexCode[8:12], hexCode[12:16]), nil
 }
 
 // MaskCardCode 脱敏显示卡密码

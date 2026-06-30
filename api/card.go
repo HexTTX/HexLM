@@ -173,6 +173,10 @@ type GenerateCardsRequest struct {
 	Remark      string `json:"remark"`
 }
 
+var generateAdminCardCode = func(prefix string) (string, error) {
+	return serviceProvider().Card().GenerateCardCode(prefix)
+}
+
 // GenerateCards 批量生成卡密
 func GenerateCards(c *gin.Context) {
 	var req GenerateCardsRequest
@@ -234,6 +238,7 @@ func GenerateCards(c *gin.Context) {
 	var mu sync.Mutex
 	cards := make([]models.Card, req.Count)
 	generatedCodes := make(map[string]bool) // 用于防止并发时生成重复卡密
+	var generateErr error
 
 	for i := 0; i < req.Count; i++ {
 		wg.Add(1)
@@ -245,10 +250,17 @@ func GenerateCards(c *gin.Context) {
 			var code string
 			var exists bool
 
-			// 生成唯一的卡密（防止并发时生成重复）
-			cardService := serviceProvider().Card()
 			for {
-				code = cardService.GenerateCardCode(req.Prefix)
+				generatedCode, err := generateAdminCardCode(req.Prefix)
+				if err != nil {
+					mu.Lock()
+					if generateErr == nil {
+						generateErr = err
+					}
+					mu.Unlock()
+					return
+				}
+				code = generatedCode
 
 				mu.Lock()
 				exists = generatedCodes[code]
@@ -283,6 +295,14 @@ func GenerateCards(c *gin.Context) {
 	}
 
 	wg.Wait() // 等待所有 goroutine 完成
+	if generateErr != nil {
+		kit.Logger.Error("生成卡密随机源失败",
+			zap.String("app_id", req.AppID),
+			zap.Int("count", req.Count),
+			zap.Error(generateErr))
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "生成卡密失败，请稍后再试"})
+		return
+	}
 
 	// 批量插入（数据库有唯一约束，会自动处理重复）
 	adminCardService := serviceProvider().AdminCard()

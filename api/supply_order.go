@@ -1,8 +1,6 @@
 package api
 
 import (
-	"crypto/rand"
-	"encoding/hex"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -195,7 +193,12 @@ func ProcessSupplyOrder(c *gin.Context) {
 
 	cards := make([]string, order.Quantity)
 	for i := 0; i < order.Quantity; i++ {
-		cards[i] = generateSupplyCardCode()
+		cardCode, err := generateSupplyCardCode()
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "生成卡密失败"})
+			return
+		}
+		cards[i] = cardCode
 	}
 
 	cards, err = supplyOrderService.ProcessSupplyOrder(order, cards, time.Now())
@@ -282,9 +285,11 @@ func RetrySupplyOrder(c *gin.Context) {
 }
 
 // generateSupplyCardCode 生成供货卡密码
-func generateSupplyCardCode() string {
-	bytes := make([]byte, 8)
-	rand.Read(bytes)
-	code := strings.ToUpper(hex.EncodeToString(bytes))
-	return fmt.Sprintf("%s-%s-%s-%s", code[0:4], code[4:8], code[8:12], code[12:16])
+func generateSupplyCardCode() (string, error) {
+	hexCode, err := generateRandomHex(8)
+	if err != nil {
+		return "", err
+	}
+	code := strings.ToUpper(hexCode)
+	return fmt.Sprintf("%s-%s-%s-%s", code[0:4], code[4:8], code[8:12], code[12:16]), nil
 }

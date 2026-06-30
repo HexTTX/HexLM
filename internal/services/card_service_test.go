@@ -1,6 +1,7 @@
 package services
 
 import (
+	"io"
 	"strings"
 	"testing"
 	"time"
@@ -28,6 +29,26 @@ func setupCardServiceTestDB(t *testing.T) *gorm.DB {
 	require.NoError(t, db.AutoMigrate(&models.Card{}, &models.LicenseUser{}))
 	require.NoError(t, db.Exec("ALTER TABLE cards ADD COLUMN bound_at datetime").Error)
 	return db
+}
+
+type failingCardRandomReader struct{}
+
+func (failingCardRandomReader) Read(_ []byte) (int, error) {
+	return 0, io.ErrUnexpectedEOF
+}
+
+func TestCardServiceGenerateCardCodeReturnsErrorWhenRandomSourceFails(t *testing.T) {
+	service := NewCardService(setupCardServiceTestDB(t))
+
+	oldReader := cardRandomReader
+	cardRandomReader = failingCardRandomReader{}
+	t.Cleanup(func() {
+		cardRandomReader = oldReader
+	})
+
+	code, err := service.GenerateCardCode("")
+	require.Error(t, err)
+	require.Empty(t, code)
 }
 
 func TestCardServiceValidateCardForLogin(t *testing.T) {
