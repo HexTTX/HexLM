@@ -237,9 +237,8 @@ func ClientQueryAccount(c *gin.Context) {
 				"code":    100,
 				"message": "查询成功",
 				"data": gin.H{
-					"username":   cachedUser.Username,
-					"status":     cachedUser.Status,
-					"created_at": cachedUser.CreatedAt,
+					"username": cachedUser.Username,
+					"status":   cachedUser.Status,
 				},
 			})
 			return
@@ -282,9 +281,8 @@ func ClientQueryAccount(c *gin.Context) {
 		"code":    100,
 		"message": "查询成功",
 		"data": gin.H{
-			"username":   user.Username,
-			"status":     user.Status,
-			"created_at": user.CreatedAt,
+			"username": user.Username,
+			"status":   user.Status,
 		},
 	})
 }
@@ -473,11 +471,9 @@ func ClientQueryCard(c *gin.Context) {
 				"code":    100,
 				"message": "查询成功",
 				"data": gin.H{
-					"code":       maskCardCode(cachedCard.Code),
-					"type":       cachedCard.Type,
-					"status":     cachedCard.Status,
-					"created_at": cachedCard.CreatedAt,
-					"expires_at": cachedCard.ExpiresAt,
+					"code":   maskCardCode(cachedCard.Code),
+					"type":   cachedCard.Type,
+					"status": cachedCard.Status,
 				},
 			})
 			return
@@ -520,11 +516,9 @@ func ClientQueryCard(c *gin.Context) {
 		"code":    100,
 		"message": "查询成功",
 		"data": gin.H{
-			"code":       maskCardCode(card.Code),
-			"type":       card.Type,
-			"status":     card.Status,
-			"created_at": card.CreatedAt,
-			"expires_at": card.ExpiresAt,
+			"code":   maskCardCode(card.Code),
+			"type":   card.Type,
+			"status": card.Status,
 		},
 	})
 }

@@ -589,14 +589,12 @@ func BuildApiDocs() gin.H {
 					{"name": "device_id", "type": "string", "required": false, "desc": "设备唯一标识"},
 					{"name": "device_info", "type": "string", "required": false, "desc": "设备描述信息"},
 					{"name": "client_version", "type": "string", "required": false, "desc": "客户端版本号"},
-				}, `{"code":100,"message":"查询成功","data":{"user_id":"U10001","username":"test","status":"active","created_at":"2026-01-01T08:00:00Z"}}`, []gin.H{
+				}, `{"code":100,"message":"查询成功","data":{"username":"test","status":"active"}}`, []gin.H{
 					schemaField("code", "number", true),
 					schemaField("message", "string", true),
 					schemaField("data", "object", true,
-						schemaField("user_id", "string", true),
 						schemaField("username", "string", true),
 						schemaField("status", "string", true),
-						schemaField("created_at", "string", true),
 					),
 				}),
 				endpointWithSchema("POST", "/client/card/check", "卡密状态预检", "登录、充值或换绑前检查卡密用途、状态和下一步动作；卡密面值需登录后获取", false, []gin.H{
@@ -604,7 +602,7 @@ func BuildApiDocs() gin.H {
 					{"name": "device_id", "type": "string", "required": false, "desc": "当前设备唯一标识"},
 					{"name": "device_info", "type": "string", "required": false, "desc": "设备描述信息"},
 					{"name": "client_version", "type": "string", "required": false, "desc": "客户端版本号"},
-				}, `{"code":100,"data":{"exists":true,"usable":true,"reason":"","status_text":"充值卡可用","next_action":"recharge","card_id":"CARD001","code":"ABCD****1234","type":"time","usage_type":"recharge","status":"unused","can_login":false,"can_recharge":true,"can_unbind":false,"bound_user":false,"user_id":"","unbind_quota":0,"expires_at":"2026-05-01T08:00:00Z"}}`, []gin.H{
+				}, `{"code":100,"data":{"exists":true,"usable":true,"reason":"","status_text":"充值卡可用","next_action":"recharge","code":"ABCD****1234","type":"time","usage_type":"recharge","status":"unused","can_login":false,"can_recharge":true,"can_unbind":false,"bound_user":false,"unbind_quota":0,"expires_at":"2026-05-01T08:00:00Z"}}`, []gin.H{
 					schemaField("code", "number", true),
 					schemaField("data", "object", true,
 						schemaField("exists", "boolean", true),
@@ -612,7 +610,6 @@ func BuildApiDocs() gin.H {
 						schemaField("reason", "string", true),
 						schemaField("status_text", "string", true),
 						schemaField("next_action", "string", false),
-						schemaField("card_id", "string", false),
 						schemaField("code", "string", false),
 						schemaField("type", "string", false),
 						schemaField("usage_type", "string", false),
@@ -621,7 +618,6 @@ func BuildApiDocs() gin.H {
 						schemaField("can_recharge", "boolean", false),
 						schemaField("can_unbind", "boolean", false),
 						schemaField("bound_user", "boolean", false),
-						schemaField("user_id", "string", false),
 						schemaField("unbind_quota", "number", false),
 						schemaField("expires_at", "string", false),
 					),
@@ -631,17 +627,13 @@ func BuildApiDocs() gin.H {
 					{"name": "device_id", "type": "string", "required": false, "desc": "设备唯一标识"},
 					{"name": "device_info", "type": "string", "required": false, "desc": "设备描述信息"},
 					{"name": "client_version", "type": "string", "required": false, "desc": "客户端版本号"},
-				}, `{"code":100,"message":"查询成功","data":{"card_id":"CARD001","code":"ABCD****1234","type":"month","status":"unused","created_at":"2026-04-01T08:00:00Z","expires_at":"2026-05-01T08:00:00Z","user_id":""}}`, []gin.H{
+				}, `{"code":100,"message":"查询成功","data":{"code":"ABCD****1234","type":"month","status":"unused"}}`, []gin.H{
 					schemaField("code", "number", true),
 					schemaField("message", "string", true),
 					schemaField("data", "object", true,
-						schemaField("card_id", "string", true),
 						schemaField("code", "string", true),
 						schemaField("type", "string", true),
 						schemaField("status", "string", true),
-						schemaField("created_at", "string", true),
-						schemaField("expires_at", "string", true),
-						schemaField("user_id", "string", true),
 					),
 				}),
 				endpointWithSchema("POST", "/client/device/switch/check", "设备换绑检查", "登录前检查当前账号或已绑定卡密是否可以切换到新设备", false, []gin.H{

@@ -130,6 +130,7 @@ func TestClientQueryAccountReturnsAccountAndWritesSuccessLog(t *testing.T) {
 	require.NotContains(t, data, "balance_points")
 	require.NotContains(t, data, "vip_level")
 	require.NotContains(t, data, "user_id")
+	require.NotContains(t, data, "created_at")
 
 	var log models.AuthQueryLog
 	require.NoError(t, db.Where("query_type = ? AND target = ?", "account", user.Username).First(&log).Error)
@@ -187,6 +188,8 @@ func TestClientQueryCardMasksCodeAndWritesSuccessLog(t *testing.T) {
 	require.NotContains(t, data, "balance_points")
 	require.NotContains(t, data, "card_id")
 	require.NotContains(t, data, "user_id")
+	require.NotContains(t, data, "created_at")
+	require.NotContains(t, data, "expires_at")
 
 	var log models.AuthQueryLog
 	require.NoError(t, db.Where("query_type = ? AND target = ?", "card", card.Code).First(&log).Error)
@@ -210,6 +213,7 @@ func TestClientQueryAccountCachedResponseDoesNotExposeInternalID(t *testing.T) {
 		body := decodeJSONBody(t, resp)
 		data := body["data"].(map[string]any)
 		require.NotContains(t, data, "user_id")
+		require.NotContains(t, data, "created_at")
 		require.Equal(t, user.Username, data["username"])
 	}
 }
@@ -230,6 +234,8 @@ func TestClientQueryCardCachedResponseDoesNotExposeInternalID(t *testing.T) {
 		data := body["data"].(map[string]any)
 		require.NotContains(t, data, "card_id")
 		require.NotContains(t, data, "user_id")
+		require.NotContains(t, data, "created_at")
+		require.NotContains(t, data, "expires_at")
 		require.Equal(t, "QUER****1234", data["code"])
 	}
 }
