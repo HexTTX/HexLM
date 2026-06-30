@@ -56,6 +56,7 @@ func AlipayCallback(c *gin.Context) {
 		if kit.Logger != nil {
 			kit.Logger.Error("payment callback provider creation failed", fields...)
 		}
+		alertPaymentCallbackProviderCreationFailed(channelCode, "alipay", err)
 		c.String(http.StatusBadRequest, "fail")
 		return
 	}
@@ -74,6 +75,7 @@ func AlipayCallback(c *gin.Context) {
 		if kit.Logger != nil {
 			kit.Logger.Error("payment callback verification failed", fields...)
 		}
+		alertPaymentCallbackVerificationFailed(channelCode, "alipay", err)
 		c.String(http.StatusBadRequest, "fail")
 		return
 	}
@@ -143,6 +145,7 @@ func WxpayCallback(c *gin.Context) {
 		if kit.Logger != nil {
 			kit.Logger.Error("payment callback provider creation failed", fields...)
 		}
+		alertPaymentCallbackProviderCreationFailed(channelCode, "wxpay", err)
 		c.JSON(http.StatusOK, gin.H{"code": "FAIL", "message": "provider error"})
 		return
 	}
@@ -162,6 +165,7 @@ func WxpayCallback(c *gin.Context) {
 		if kit.Logger != nil {
 			kit.Logger.Error("payment callback verification failed", fields...)
 		}
+		alertPaymentCallbackVerificationFailed(channelCode, "wxpay", err)
 		c.JSON(http.StatusOK, gin.H{"code": "FAIL", "message": "verification failed"})
 		return
 	}
@@ -234,6 +238,28 @@ func paymentCallbackLogFields(c *gin.Context, channelCode string, notification *
 	}
 	fields = append(fields, kit.LogErrorCode(code))
 	return fields
+}
+
+func alertPaymentCallbackProviderCreationFailed(channelCode, provider string, err error) {
+	alert.Send(alert.LevelCritical,
+		"payment_callback_provider_creation_failed:"+provider+":"+channelCode,
+		"支付回调提供商创建失败",
+		"支付渠道配置可能损坏，支付回调无法完成验签和发货处理",
+		alert.Field{Key: "channel_code", Value: channelCode},
+		alert.Field{Key: "provider", Value: provider},
+		alert.Field{Key: "error", Value: err.Error()},
+	)
+}
+
+func alertPaymentCallbackVerificationFailed(channelCode, provider string, err error) {
+	alert.Send(alert.LevelWarning,
+		"payment_callback_verification_failed:"+provider+":"+channelCode,
+		"支付回调验签失败",
+		"支付回调验签失败，可能是渠道密钥不匹配或异常回调",
+		alert.Field{Key: "channel_code", Value: channelCode},
+		alert.Field{Key: "provider", Value: provider},
+		alert.Field{Key: "error", Value: err.Error()},
+	)
 }
 
 // RegisterPaymentCallbackRoutes 注册支付回调路由
