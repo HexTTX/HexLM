@@ -9,6 +9,7 @@ import {
     MoreHorizontal,
     GitBranch,
     Hash,
+    Loader2,
     MessageCircle,
     MessagesSquare,
     Network,
@@ -23,6 +24,7 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import api from '@/lib/axios';
 import { cn } from '@/lib/utils';
 
@@ -119,6 +121,9 @@ const webhookDeliveries = ref<WebhookDeliveryDTO[]>([]);
 const selectedWebhookDeliveryId = ref('');
 const isAlertItemsExpanded = ref(false);
 const isTestingWebhookChannel = ref(false);
+const deleteDialogOpen = ref(false);
+const deletingWebhookChannel = ref<SavedWebhookChannel | null>(null);
+const deletingWebhookChannelId = ref('');
 const webhookTestError = ref('');
 const webhookConfigForm = ref<Record<string, string | boolean>>({
     name: '',
@@ -434,14 +439,38 @@ const moveSavedWebhookChannel = async (channel: SavedWebhookChannel, direction: 
     }
 };
 
-const deleteSavedWebhookChannel = async (channel: SavedWebhookChannel) => {
-    const confirmed = window.confirm('确认删除该网络钩子渠道？删除后相关告警将不再投递到该渠道。');
-    if (!confirmed) return;
+const openDeleteSavedWebhookChannelDialog = (channel: SavedWebhookChannel) => {
+    deletingWebhookChannel.value = channel;
+    deleteDialogOpen.value = true;
+};
 
+const closeDeleteSavedWebhookChannelDialog = () => {
+    if (deletingWebhookChannelId.value) return;
+
+    deleteDialogOpen.value = false;
+    deletingWebhookChannel.value = null;
+};
+
+const updateDeleteDialogOpen = (open: boolean) => {
+    if (open) {
+        deleteDialogOpen.value = true;
+        return;
+    }
+
+    closeDeleteSavedWebhookChannelDialog();
+};
+
+const confirmDeleteSavedWebhookChannel = async () => {
+    const channel = deletingWebhookChannel.value;
+    if (!channel || deletingWebhookChannelId.value) return;
+
+    deletingWebhookChannelId.value = channel.id;
     try {
         await api.delete(`system/webhooks/${channel.id}`);
         const remaining = savedWebhookChannels.value.filter(item => item.id !== channel.id);
         savedWebhookChannels.value = remaining;
+        deleteDialogOpen.value = false;
+        deletingWebhookChannel.value = null;
         const nextSelected = remaining[0];
         if (nextSelected) {
             applyWebhookChannelToForm(nextSelected);
@@ -450,6 +479,8 @@ const deleteSavedWebhookChannel = async (channel: SavedWebhookChannel) => {
         }
     } catch {
         return;
+    } finally {
+        deletingWebhookChannelId.value = '';
     }
 };
 
@@ -644,7 +675,7 @@ onBeforeUnmount(() => {
                                     :key="channel.id"
                                     :data-testid="`webhook-saved-channel-card-${channel.id}`"
                                     :class="cn(
-                                        'flex min-h-9 w-full min-w-0 items-center gap-1 overflow-hidden rounded-md border px-2 text-left text-[11px] leading-4 transition-colors',
+                                        'flex min-h-9 w-full min-w-0 items-center gap-1 overflow-hidden rounded-md border p-1 text-[11px] leading-4 transition-colors',
                                         selectedSavedWebhookChannelId === channel.id
                                             ? 'border-primary/40 bg-primary/10 text-primary shadow-[inset_0_0_0_1px_hsl(var(--primary)/0.08)]'
                                             : 'border-border/60 bg-background/80 text-muted-foreground hover:bg-muted/60 hover:text-foreground'
@@ -652,7 +683,7 @@ onBeforeUnmount(() => {
                                 >
                                     <button
                                         type="button"
-                                        class="flex min-w-0 flex-1 items-center gap-2 text-left"
+                                        class="flex min-w-0 flex-1 items-center gap-2 rounded px-1 py-1 text-left outline-none transition-colors hover:bg-muted/40 focus-visible:ring-1 focus-visible:ring-ring"
                                         :data-testid="`webhook-saved-channel-item-${channel.id}`"
                                         :aria-pressed="selectedSavedWebhookChannelId === channel.id"
                                         @click="applyWebhookChannelToForm(channel)"
@@ -676,30 +707,32 @@ onBeforeUnmount(() => {
                                                 size="icon"
                                                 class="h-6 w-6 shrink-0 text-muted-foreground hover:text-foreground"
                                                 :data-testid="`webhook-saved-channel-actions-${channel.id}`"
-                                                @click.stop
+                                                @click.stop.prevent
                                             >
                                                 <MoreHorizontal class="h-3.5 w-3.5" />
                                             </Button>
                                         </DropdownMenuTrigger>
-                                        <DropdownMenuContent align="end">
+                                        <DropdownMenuContent align="end" class="min-w-[72px]">
                                             <DropdownMenuItem
+                                                class="justify-center text-center text-xs"
                                                 :disabled="savedWebhookChannels[0]?.id === channel.id"
                                                 :data-testid="`webhook-saved-channel-move-up-${channel.id}`"
-                                                @click.stop="moveSavedWebhookChannel(channel, 'up')"
+                                                @select="moveSavedWebhookChannel(channel, 'up')"
                                             >
                                                 上移
                                             </DropdownMenuItem>
                                             <DropdownMenuItem
+                                                class="justify-center text-center text-xs"
                                                 :disabled="savedWebhookChannels[savedWebhookChannels.length - 1]?.id === channel.id"
                                                 :data-testid="`webhook-saved-channel-move-down-${channel.id}`"
-                                                @click.stop="moveSavedWebhookChannel(channel, 'down')"
+                                                @select="moveSavedWebhookChannel(channel, 'down')"
                                             >
                                                 下移
                                             </DropdownMenuItem>
                                             <DropdownMenuItem
-                                                class="text-destructive"
+                                                class="justify-center text-center text-xs text-destructive"
                                                 :data-testid="`webhook-saved-channel-delete-${channel.id}`"
-                                                @click.stop="deleteSavedWebhookChannel(channel)"
+                                                @select="openDeleteSavedWebhookChannelDialog(channel)"
                                             >
                                                 删除
                                             </DropdownMenuItem>
@@ -903,5 +936,42 @@ onBeforeUnmount(() => {
                 </div>
             </section>
         </div>
+        <Dialog :open="deleteDialogOpen" @update:open="updateDeleteDialogOpen">
+            <DialogContent class="max-w-md" data-testid="webhook-delete-dialog">
+                <DialogHeader>
+                    <DialogTitle>确认删除网络钩子渠道</DialogTitle>
+                    <DialogDescription>
+                        删除后该渠道将不再接收告警投递，相关配置会立即失效。
+                    </DialogDescription>
+                </DialogHeader>
+                <div class="rounded-md border border-destructive/25 bg-destructive/10 px-3 py-2 text-sm">
+                    <div class="text-xs font-medium text-muted-foreground">即将删除</div>
+                    <div class="mt-1 truncate font-semibold text-foreground">
+                        {{ deletingWebhookChannel?.name || '未命名渠道' }}
+                    </div>
+                </div>
+                <DialogFooter>
+                    <Button
+                        variant="outline"
+                        class="h-9"
+                        :disabled="deletingWebhookChannelId !== ''"
+                        data-testid="webhook-delete-cancel-button"
+                        @click="closeDeleteSavedWebhookChannelDialog"
+                    >
+                        取消
+                    </Button>
+                    <Button
+                        variant="destructive"
+                        class="h-9"
+                        :disabled="deletingWebhookChannelId !== ''"
+                        data-testid="webhook-delete-confirm-button"
+                        @click="confirmDeleteSavedWebhookChannel"
+                    >
+                        <Loader2 v-if="deletingWebhookChannelId !== ''" class="mr-2 h-4 w-4 animate-spin" />
+                        删除
+                    </Button>
+                </DialogFooter>
+            </DialogContent>
+        </Dialog>
     </div>
 </template>

@@ -38,9 +38,23 @@ vi.mock('@/components/ui/dropdown-menu', () => ({
   DropdownMenuContent: { template: '<div><slot /></div>' },
   DropdownMenuItem: {
     props: ['disabled'],
-    template: '<button type="button" :disabled="disabled"><slot /></button>'
+    emits: ['select'],
+    template: '<button type="button" :disabled="disabled" @click="$emit(\'select\', $event)"><slot /></button>'
   },
   DropdownMenuTrigger: { template: '<div><slot /></div>' }
+}))
+
+vi.mock('@/components/ui/dialog', () => ({
+  Dialog: {
+    props: ['open'],
+    emits: ['update:open'],
+    template: '<div v-if="open" data-testid="dialog-root"><slot /></div>'
+  },
+  DialogContent: { template: '<div><slot /></div>' },
+  DialogDescription: { template: '<p><slot /></p>' },
+  DialogFooter: { template: '<div><slot /></div>' },
+  DialogHeader: { template: '<div><slot /></div>' },
+  DialogTitle: { template: '<h2><slot /></h2>' }
 }))
 
 const mockedApiGet = vi.mocked(api.get)
@@ -292,7 +306,7 @@ describe('SystemWebhooks', () => {
     expect(items[1]?.text()).toContain('第一渠道')
   })
 
-  it('confirms and deletes a saved webhook channel from the left list', async () => {
+  it('opens a delete dialog and deletes a saved webhook channel after confirmation', async () => {
     mockedApiGet.mockImplementation((url: string) => {
       if (url === 'system/webhook-deliveries') return Promise.resolve({ data: { total: 0, items: [] } })
       return Promise.resolve({ data: structuredClone(multiChannelPayload) })
@@ -303,7 +317,22 @@ describe('SystemWebhooks', () => {
     await wrapper.get('[data-testid="webhook-saved-channel-delete-wh_first"]').trigger('click')
     await flushPromises()
 
-    expect(window.confirm).toHaveBeenCalledWith('确认删除该网络钩子渠道？删除后相关告警将不再投递到该渠道。')
+    expect(window.confirm).not.toHaveBeenCalled()
+    expect(wrapper.get('[data-testid="webhook-delete-dialog"]').text()).toContain('确认删除网络钩子渠道')
+    expect(wrapper.get('[data-testid="webhook-delete-dialog"]').text()).toContain('第一渠道')
+    expect(mockedApiDelete).not.toHaveBeenCalled()
+
+    await wrapper.get('[data-testid="webhook-delete-cancel-button"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="webhook-delete-dialog"]').exists()).toBe(false)
+    expect(mockedApiDelete).not.toHaveBeenCalled()
+
+    await wrapper.get('[data-testid="webhook-saved-channel-delete-wh_first"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-testid="webhook-delete-confirm-button"]').trigger('click')
+    await flushPromises()
+
     expect(mockedApiDelete).toHaveBeenCalledWith('system/webhooks/wh_first')
     expect(wrapper.find('[data-testid="webhook-saved-channel-item-wh_first"]').exists()).toBe(false)
     expect(wrapper.get('[data-testid="webhook-saved-channel-item-wh_second"]').attributes('aria-pressed')).toBe('true')
