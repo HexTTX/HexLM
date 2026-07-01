@@ -229,8 +229,18 @@ describe('SystemWebhooks', () => {
   })
 
   it('tests the selected saved webhook channel through the backend endpoint', async () => {
+    const testDeliveryPayload = {
+      total: 1,
+      items: [
+        {
+          ...structuredClone(deliveryPayload.items[0]),
+          delivery_id: 'del_after_test',
+          response_status: 204
+        }
+      ]
+    }
     mockedApiGet.mockImplementation((url: string) => {
-      if (url === 'system/webhook-deliveries') return Promise.resolve({ data: structuredClone(deliveryPayload) })
+      if (url === 'system/webhook-deliveries') return Promise.resolve({ data: structuredClone(testDeliveryPayload) })
       return Promise.resolve({ data: structuredClone(listPayload) })
     })
     mockedApiPost.mockResolvedValueOnce({ data: { success: true, status_code: 200 } })
@@ -241,6 +251,10 @@ describe('SystemWebhooks', () => {
     await flushPromises()
 
     expect(mockedApiPost).toHaveBeenCalledWith('system/webhooks/wh_existing/test')
+    expect(mockedApiGet).toHaveBeenCalledWith('system/webhook-deliveries', {
+      params: { page: 1, page_size: 20, channel_id: 'wh_existing' }
+    })
+    expect(wrapper.get('[data-testid="webhook-delivery-item-del_after_test"]').attributes('aria-pressed')).toBe('true')
   })
 
   it('renders webhook delivery logs and opens request response details', async () => {
@@ -251,7 +265,9 @@ describe('SystemWebhooks', () => {
     const wrapper = mount(SystemWebhooks)
     await flushPromises()
 
-    expect(mockedApiGet).toHaveBeenCalledWith('system/webhook-deliveries', { params: { page: 1, page_size: 20 } })
+    expect(mockedApiGet).toHaveBeenCalledWith('system/webhook-deliveries', {
+      params: { page: 1, page_size: 20, channel_id: 'wh_existing' }
+    })
     expect(wrapper.find('[data-testid="webhook-log-empty"]').exists()).toBe(false)
     expect(wrapper.get('[data-testid="webhook-delivery-item-del_001"]').text()).toContain('system.webhook_test')
     expect(wrapper.get('[data-testid="webhook-delivery-item-del_001"]').text()).toContain('success')
@@ -262,6 +278,21 @@ describe('SystemWebhooks', () => {
     expect(wrapper.get('[data-testid="webhook-delivery-detail"]').text()).toContain('POST https://api.day.app/test-key')
     expect(wrapper.get('[data-testid="webhook-delivery-detail"]').text()).toContain('响应')
     expect(wrapper.get('[data-testid="webhook-delivery-detail"]').text()).toContain('{"ok":true}')
+  })
+
+  it('shows a clear webhook test failure message', async () => {
+    mockedApiGet.mockImplementation((url: string) => {
+      if (url === 'system/webhook-deliveries') return Promise.resolve({ data: { total: 0, items: [] } })
+      return Promise.resolve({ data: structuredClone(listPayload) })
+    })
+    mockedApiPost.mockRejectedValueOnce({ response: { data: { error: '签名校验失败' } } })
+    const wrapper = mount(SystemWebhooks)
+    await flushPromises()
+
+    await wrapper.get('[data-testid="webhook-config-test-button"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="webhook-test-error"]').text()).toContain('签名校验失败')
   })
 
   it('switches webhook channel configuration fields by selected channel', async () => {

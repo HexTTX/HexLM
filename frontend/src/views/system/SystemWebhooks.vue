@@ -114,6 +114,8 @@ const savedWebhookChannels = ref<SavedWebhookChannel[]>([]);
 const webhookDeliveries = ref<WebhookDeliveryDTO[]>([]);
 const selectedWebhookDeliveryId = ref('');
 const isAlertItemsExpanded = ref(false);
+const isTestingWebhookChannel = ref(false);
+const webhookTestError = ref('');
 const webhookConfigForm = ref<Record<string, string | boolean>>({
     name: '',
     enabled: true
@@ -319,6 +321,8 @@ const mapWebhookChannelDTO = (channel: SystemWebhookChannelDTO): SavedWebhookCha
 const applyWebhookChannelToForm = (channel: SavedWebhookChannel) => {
     selectedSavedWebhookChannelId.value = channel.id;
     selectedWebhookChannel.value = channel.provider;
+    selectedWebhookDeliveryId.value = '';
+    webhookTestError.value = '';
     webhookConfigForm.value = {
         name: channel.name,
         enabled: channel.enabled
@@ -327,11 +331,15 @@ const applyWebhookChannelToForm = (channel: SavedWebhookChannel) => {
         webhookConfigForm.value[field.key] = channel.config[configFieldKey(field)] ?? '';
     });
     selectedWebhookAlertKeys.value = channel.eventTypes.length > 0 ? [...channel.eventTypes] : [];
+    void loadWebhookDeliveries({ selectFirst: true });
 };
 
 const startNewWebhookChannel = (provider: WebhookChannelKey) => {
     selectedWebhookChannel.value = provider;
     selectedSavedWebhookChannelId.value = '';
+    selectedWebhookDeliveryId.value = '';
+    webhookDeliveries.value = [];
+    webhookTestError.value = '';
     resetWebhookForm(provider);
 };
 
@@ -401,30 +409,54 @@ const testSelectedWebhookChannel = async () => {
     if (!selectedSavedWebhookChannelId.value) return;
 
     try {
+        isTestingWebhookChannel.value = true;
+        webhookTestError.value = '';
         await api.post(`system/webhooks/${selectedSavedWebhookChannelId.value}/test`);
-        await loadWebhookDeliveries();
-    } catch {
+        await loadWebhookDeliveries({ selectFirst: true });
+    } catch (error) {
+        webhookTestError.value = resolveWebhookTestError(error);
+    } finally {
+        isTestingWebhookChannel.value = false;
+    }
+};
+
+const resolveWebhookTestError = (error: unknown) => {
+    const maybeResponse = error as { response?: { data?: { error?: string; message?: string } }; message?: string };
+    return maybeResponse.response?.data?.error
+        || maybeResponse.response?.data?.message
+        || maybeResponse.message
+        || '测试失败，请检查渠道配置后重试';
+};
+
+interface LoadWebhookDeliveriesOptions {
+    selectFirst?: boolean;
+}
+
+const loadWebhookDeliveries = async (options: LoadWebhookDeliveriesOptions = {}) => {
+    const channelID = selectedSavedWebhookChannelId.value;
+    if (!channelID) {
+        webhookDeliveries.value = [];
+        selectedWebhookDeliveryId.value = '';
         return;
+    }
+
+    try {
+        const response = await api.get<SystemWebhookDeliveryListResponse>('system/webhook-deliveries', {
+            params: { page: 1, page_size: 20, channel_id: channelID }
+        });
+        webhookDeliveries.value = response.data.items;
+        if (options.selectFirst || !selectedWebhookDeliveryId.value || !response.data.items.some(item => item.delivery_id === selectedWebhookDeliveryId.value)) {
+            selectedWebhookDeliveryId.value = response.data.items[0]?.delivery_id || '';
+        }
+    } catch {
+        webhookDeliveries.value = [];
+        selectedWebhookDeliveryId.value = '';
     }
 };
 
 const selectedWebhookDelivery = computed(() =>
     webhookDeliveries.value.find(delivery => delivery.delivery_id === selectedWebhookDeliveryId.value) || null
 );
-
-const loadWebhookDeliveries = async () => {
-    try {
-        const response = await api.get<SystemWebhookDeliveryListResponse>('system/webhook-deliveries', {
-            params: { page: 1, page_size: 20 }
-        });
-        webhookDeliveries.value = response.data.items;
-        if (!selectedWebhookDeliveryId.value && response.data.items[0]) {
-            selectedWebhookDeliveryId.value = response.data.items[0].delivery_id;
-        }
-    } catch {
-        webhookDeliveries.value = [];
-    }
-};
 
 const selectWebhookDelivery = (delivery: WebhookDeliveryDTO) => {
     selectedWebhookDeliveryId.value = delivery.delivery_id;
@@ -690,10 +722,11 @@ onBeforeUnmount(() => {
                                         variant="outline"
                                         size="sm"
                                         class="h-8 px-3 text-xs"
+                                        :disabled="!selectedSavedWebhookChannelId || isTestingWebhookChannel"
                                         data-testid="webhook-config-test-button"
                                         @click="testSelectedWebhookChannel"
                                     >
-                                        测试
+                                        {{ isTestingWebhookChannel ? '测试中' : '测试' }}
                                     </Button>
                                     <Button
                                         type="button"
@@ -715,6 +748,13 @@ onBeforeUnmount(() => {
                                 class="flex min-h-0 flex-1 flex-col rounded-md border border-border/60 bg-background/60 p-2"
                                 data-testid="webhook-log-card"
                             >
+                                <div
+                                    v-if="webhookTestError"
+                                    class="mb-2 rounded-md border border-destructive/30 bg-destructive/10 px-2 py-1.5 text-[11px] leading-4 text-destructive"
+                                    data-testid="webhook-test-error"
+                                >
+                                    {{ webhookTestError }}
+                                </div>
                                 <div
                                     v-if="webhookDeliveries.length === 0"
                                     class="flex min-h-0 flex-1 items-center justify-center rounded-md border border-dashed border-border/60 px-2 py-4 text-center text-[11px] leading-4 text-muted-foreground"
