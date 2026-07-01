@@ -1,0 +1,160 @@
+package services
+
+import (
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"hexlm/database/models"
+
+	"github.com/stretchr/testify/require"
+)
+
+func TestSystemWebhookDispatcherSendsGenericPayload(t *testing.T) {
+	var receivedPath string
+	var receivedBody map[string]interface{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		receivedPath = r.URL.Path
+		require.Equal(t, "application/json", r.Header.Get("Content-Type"))
+		require.NoError(t, json.NewDecoder(r.Body).Decode(&receivedBody))
+		w.WriteHeader(http.StatusAccepted)
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}))
+	defer server.Close()
+
+	dispatcher := NewSystemWebhookDispatcher(&http.Client{})
+	result, err := dispatcher.Dispatch(models.WebhookChannel{
+		Provider:   models.WebhookProviderGeneric,
+		ConfigJSON: `{"url":"` + server.URL + `/notify","headers":{"X-Hex":"yes"}}`,
+	}, SystemWebhookEvent{
+		Type:    "system.alert",
+		Level:   models.WebhookLevelCritical,
+		Title:   "CPU High",
+		Message: "CPU usage exceeded threshold",
+		Fields:  map[string]string{"host": "node-1"},
+	})
+
+	require.NoError(t, err)
+	require.True(t, result.Success)
+	require.Equal(t, http.StatusAccepted, result.StatusCode)
+	require.Equal(t, "/notify", receivedPath)
+	require.Equal(t, "system.alert", receivedBody["event_type"])
+	require.Equal(t, "critical", receivedBody["level"])
+	require.Equal(t, "CPU High", receivedBody["title"])
+	require.Contains(t, result.ResponseBodyExcerpt, "ok")
+}
+
+func TestSystemWebhookDispatcherBuildsProviderPayloads(t *testing.T) {
+	tests := []struct {
+		name         string
+		provider     string
+		config       string
+		wantPath     string
+		wantContains []string
+	}{
+		{
+			name:         "telegram",
+			provider:     models.WebhookProviderTelegram,
+			config:       `{"api_base":"{server}","bot_token":"bot-token","chat_id":"10086"}`,
+			wantPath:     "/botbot-token/sendMessage",
+			wantContains: []string{`"chat_id":"10086"`, `"parse_mode":"Markdown"`},
+		},
+		{
+			name:         "dingtalk",
+			provider:     models.WebhookProviderDingTalk,
+			config:       `{"webhook_url":"{server}/dingtalk"}`,
+			wantPath:     "/dingtalk",
+			wantContains: []string{`"msgtype":"markdown"`, `"title":"Disk Full"`},
+		},
+		{
+			name:         "wecom",
+			provider:     models.WebhookProviderWeCom,
+			config:       `{"webhook_url":"{server}/wecom"}`,
+			wantPath:     "/wecom",
+			wantContains: []string{`"msgtype":"markdown"`},
+		},
+		{
+			name:         "feishu",
+			provider:     models.WebhookProviderFeishu,
+			config:       `{"webhook_url":"{server}/feishu"}`,
+			wantPath:     "/feishu",
+			wantContains: []string{`"msg_type":"text"`},
+		},
+		{
+			name:         "discord",
+			provider:     models.WebhookProviderDiscord,
+			config:       `{"webhook_url":"{server}/discord","username":"HexLM"}`,
+			wantPath:     "/discord",
+			wantContains: []string{`"username":"HexLM"`, `"embeds"`},
+		},
+		{
+			name:         "bark",
+			provider:     models.WebhookProviderBark,
+			config:       `{"server_url":"{server}","device_key":"device-key"}`,
+			wantPath:     "/device-key",
+			wantContains: []string{`"title":"Disk Full"`, `"body":"Disk usage exceeded threshold"`},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var receivedPath string
+			var receivedBody string
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				receivedPath = r.URL.Path
+				body, err := io.ReadAll(r.Body)
+				require.NoError(t, err)
+				receivedBody = string(body)
+				w.WriteHeader(http.StatusOK)
+				_, _ = w.Write([]byte(`ok`))
+			}))
+			defer server.Close()
+
+			dispatcher := NewSystemWebhookDispatcher(&http.Client{})
+			result, err := dispatcher.Dispatch(models.WebhookChannel{
+				Provider:   tt.provider,
+				ConfigJSON: strings.ReplaceAll(tt.config, "{server}", server.URL),
+			}, SystemWebhookEvent{
+				Type:    "storage.warning",
+				Level:   models.WebhookLevelWarning,
+				Title:   "Disk Full",
+				Message: "Disk usage exceeded threshold",
+			})
+
+			require.NoError(t, err)
+			require.True(t, result.Success)
+			require.Equal(t, tt.wantPath, receivedPath)
+			for _, fragment := range tt.wantContains {
+				require.Contains(t, receivedBody, fragment)
+			}
+		})
+	}
+}
+
+func TestSystemWebhookDispatcherReportsErrors(t *testing.T) {
+	dispatcher := NewSystemWebhookDispatcher(&http.Client{})
+
+	_, err := dispatcher.Dispatch(models.WebhookChannel{
+		Provider:   models.WebhookProviderGeneric,
+		ConfigJSON: `{}`,
+	}, SystemWebhookEvent{Title: "Missing URL"})
+	require.ErrorIs(t, err, ErrWebhookDispatchConfig)
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = w.Write([]byte(strings.Repeat("x", 600)))
+	}))
+	defer server.Close()
+
+	result, err := dispatcher.Dispatch(models.WebhookChannel{
+		Provider:   models.WebhookProviderGeneric,
+		ConfigJSON: `{"url":"` + server.URL + `"}`,
+	}, SystemWebhookEvent{Title: "Server Error"})
+	require.ErrorIs(t, err, ErrWebhookDispatchFailed)
+	require.False(t, result.Success)
+	require.Equal(t, http.StatusInternalServerError, result.StatusCode)
+	require.Len(t, result.ResponseBodyExcerpt, webhookResponseExcerptLimit)
+}
