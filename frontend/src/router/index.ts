@@ -110,7 +110,8 @@ const rootRoute: RouteRecordRaw = {
   redirect: '/dashboard/overview',
   children: [
     { path: '/profile', component: EmptyRouteView, meta: { title: '个人资料' } },
-    { path: '/system/notify', component: () => import('@/views/system/SystemNotify.vue'), meta: { title: '通知配置' } }
+    { path: '/system/notify', component: () => import('@/views/system/SystemNotify.vue'), meta: { title: '通知配置' } },
+    { path: '/cloud/push/settings', component: () => import('@/views/system/SystemNotify.vue'), meta: { title: '消息推送配置' } }
   ]
 };
 

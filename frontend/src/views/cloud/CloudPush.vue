@@ -13,7 +13,7 @@ import {
     Bell, Plus, Send, Clock, Users, User, CheckCircle, XCircle,
     Eye, Trash2, MessageSquare,
     Lightbulb, HelpCircle, ChevronLeft, ChevronRight, MoreHorizontal,
-    Megaphone, Filter, Calendar, Mail, Smartphone, Terminal, RefreshCw, Settings
+    Megaphone, Filter, Calendar, Mail, Smartphone, Terminal, RefreshCw, Settings2
 } from 'lucide-vue-next';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { cn } from '@/lib/utils';
@@ -101,7 +101,7 @@ const loadError = ref('');
 const isRefreshing = ref(false);
 const searchQuery = ref('');
 const router = useRouter();
-const goNotifyConfig = () => router.push('/system/notify');
+const goNotifyConfig = () => router.push('/cloud/push/settings');
 const isManageMode = ref(false);
 const selectedPushIds = ref<Set<string>>(new Set());
 const statusFilter = ref<PushStatusFilter>('all');
@@ -473,7 +473,7 @@ onMounted(() => {
                 </button>
             </template>
             <template #actions>
-                <Button variant="outline" size="sm" class="h-8 text-xs" @click="goNotifyConfig"><Settings class="w-3.5 h-3.5 mr-1.5" /> 管理
+                <Button variant="outline" size="sm" class="h-8 text-xs" @click="goNotifyConfig"><Settings2 class="w-3.5 h-3.5 mr-1.5" /> 配置
                 </Button>
             </template>
         </ListSearchToolbar>

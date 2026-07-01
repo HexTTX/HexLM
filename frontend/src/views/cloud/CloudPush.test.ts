@@ -6,6 +6,8 @@ import CloudPush from './CloudPush.vue'
 import api from '@/lib/axios'
 import { useAppStore } from '@/stores/app'
 
+const mockRouterPush = vi.hoisted(() => vi.fn())
+
 const toast = {
   success: vi.fn(),
   error: vi.fn(),
@@ -38,6 +40,10 @@ vi.mock('@/composables/useModuleGate', () => ({
     checkModuleStatus,
     goToAppConfig
   })
+}))
+
+vi.mock('vue-router', () => ({
+  useRouter: () => ({ push: mockRouterPush })
 }))
 
 vi.mock('@/components/ui/dialog', () => ({
@@ -324,6 +330,15 @@ describe('CloudPush', () => {
 
     expect(wrapper.find('.animate-spin').exists()).toBe(true)
     expect(checkModuleStatus).toHaveBeenCalled()
+  })
+
+  it('opens push settings inside cloud service section', async () => {
+    setupCurrentApp()
+    const wrapper = await mountCloudPush()
+
+    await buttonByText(wrapper, '配置').trigger('click')
+
+    expect(mockRouterPush).toHaveBeenCalledWith('/cloud/push/settings')
   })
 
   it('loads cloud pushes with current app and renders messages', async () => {
