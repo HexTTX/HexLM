@@ -1,0 +1,128 @@
+package api
+
+import (
+	"net/http"
+	"testing"
+
+	"hexlm/database/core"
+	"hexlm/database/models"
+
+	"github.com/gin-gonic/gin"
+	"github.com/glebarez/sqlite"
+	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
+)
+
+func setupSystemWebhookAPITestEnv(t *testing.T) *gorm.DB {
+	t.Helper()
+
+	gin.SetMode(gin.TestMode)
+	oldDB := core.DB
+	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(&models.WebhookChannel{}, &models.WebhookDelivery{}))
+	core.DB = db
+
+	t.Cleanup(func() {
+		if sqlDB, err := db.DB(); err == nil {
+			_ = sqlDB.Close()
+		}
+		core.DB = oldDB
+	})
+
+	return db
+}
+
+func withSystemWebhookAPIUser(userID string, params ...gin.Param) func(*gin.Context, *http.Request) {
+	return func(c *gin.Context, _ *http.Request) {
+		c.Set("user_id", userID)
+		c.Params = params
+	}
+}
+
+func TestSystemWebhookAPICreateListUpdateAndDeleteChannel(t *testing.T) {
+	db := setupSystemWebhookAPITestEnv(t)
+
+	createResp := invokeJSONHandler(t, CreateSystemWebhookChannel, http.MethodPost, "/api/v1/system/webhooks", map[string]any{
+		"name":        "Ops Telegram",
+		"provider":    models.WebhookProviderTelegram,
+		"enabled":     true,
+		"min_level":   models.WebhookLevelWarning,
+		"event_types": []string{"payment.callback_failed", "refund.exhausted"},
+		"config": map[string]any{
+			"bot_token": "telegram-token",
+			"chat_id":   "123456",
+		},
+	}, withSystemWebhookAPIUser("admin-webhook"))
+	require.Equal(t, http.StatusOK, createResp.Code)
+
+	created := decodeJSONBody(t, createResp)
+	channelID := created["channel_id"].(string)
+	require.NotEmpty(t, channelID)
+	require.Equal(t, "Ops Telegram", created["name"])
+	require.Equal(t, models.WebhookProviderTelegram, created["provider"])
+	require.NotContains(t, created["config"], "telegram-token")
+
+	var raw models.WebhookChannel
+	require.NoError(t, db.Where("channel_id = ?", channelID).First(&raw).Error)
+	require.Contains(t, raw.ConfigJSON, "telegram-token")
+	require.Equal(t, "admin-webhook", raw.CreatedBy)
+
+	listResp := invokeJSONHandler(t, GetSystemWebhookChannels, http.MethodGet, "/api/v1/system/webhooks?provider=telegram", nil, withSystemWebhookAPIUser("admin-webhook"))
+	require.Equal(t, http.StatusOK, listResp.Code)
+	list := decodeJSONBody(t, listResp)
+	require.Equal(t, float64(1), list["total"])
+	items := list["items"].([]any)
+	require.Len(t, items, 1)
+	require.Equal(t, channelID, items[0].(map[string]any)["channel_id"])
+
+	updateResp := invokeJSONHandler(t, UpdateSystemWebhookChannel, http.MethodPut, "/api/v1/system/webhooks/"+channelID, map[string]any{
+		"name":    "Ops Telegram Updated",
+		"enabled": false,
+		"config": map[string]any{
+			"bot_token": "te****en",
+			"chat_id":   "654321",
+		},
+	}, withSystemWebhookAPIUser("admin-webhook", gin.Param{Key: "id", Value: channelID}))
+	require.Equal(t, http.StatusOK, updateResp.Code)
+	updated := decodeJSONBody(t, updateResp)
+	require.Equal(t, "Ops Telegram Updated", updated["name"])
+	require.Equal(t, false, updated["enabled"])
+
+	require.NoError(t, db.Where("channel_id = ?", channelID).First(&raw).Error)
+	require.Contains(t, raw.ConfigJSON, "telegram-token")
+	require.Contains(t, raw.ConfigJSON, "654321")
+
+	deleteResp := invokeJSONHandler(t, DeleteSystemWebhookChannel, http.MethodDelete, "/api/v1/system/webhooks/"+channelID, nil, withSystemWebhookAPIUser("admin-webhook", gin.Param{Key: "id", Value: channelID}))
+	require.Equal(t, http.StatusOK, deleteResp.Code)
+
+	getResp := invokeJSONHandler(t, GetSystemWebhookChannel, http.MethodGet, "/api/v1/system/webhooks/"+channelID, nil, withSystemWebhookAPIUser("admin-webhook", gin.Param{Key: "id", Value: channelID}))
+	require.Equal(t, http.StatusNotFound, getResp.Code)
+}
+
+func TestSystemWebhookAPIListsDeliveryLogs(t *testing.T) {
+	db := setupSystemWebhookAPITestEnv(t)
+	channel := models.WebhookChannel{
+		ChannelID:  "webhook-api-channel",
+		Name:       "Generic",
+		Provider:   models.WebhookProviderGeneric,
+		MinLevel:   models.WebhookLevelInfo,
+		ConfigJSON: `{"url":"https://example.test/webhook"}`,
+	}
+	require.NoError(t, db.Create(&channel).Error)
+	require.NoError(t, db.Create(&models.WebhookDelivery{
+		DeliveryID: "webhook-api-delivery",
+		ChannelID:  channel.ChannelID,
+		EventType:  "payment.callback_failed",
+		Level:      models.WebhookLevelCritical,
+		Status:     models.WebhookDeliveryStatusFailed,
+		Attempts:   2,
+	}).Error)
+
+	resp := invokeJSONHandler(t, GetSystemWebhookDeliveries, http.MethodGet, "/api/v1/system/webhook-deliveries?channel_id=webhook-api-channel&status=failed", nil, withSystemWebhookAPIUser("admin-webhook"))
+	require.Equal(t, http.StatusOK, resp.Code)
+	body := decodeJSONBody(t, resp)
+	require.Equal(t, float64(1), body["total"])
+	items := body["items"].([]any)
+	require.Equal(t, "webhook-api-delivery", items[0].(map[string]any)["delivery_id"])
+}

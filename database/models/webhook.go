@@ -1,0 +1,112 @@
+package models
+
+import (
+	"time"
+
+	"github.com/google/uuid"
+	"gorm.io/gorm"
+)
+
+const (
+	WebhookProviderGeneric  = "generic"
+	WebhookProviderTelegram = "telegram"
+	WebhookProviderDingTalk = "dingtalk"
+	WebhookProviderWeCom    = "wecom"
+	WebhookProviderFeishu   = "feishu"
+	WebhookProviderDiscord  = "discord"
+	WebhookProviderBark     = "bark"
+)
+
+const (
+	WebhookLevelInfo     = "info"
+	WebhookLevelWarning  = "warning"
+	WebhookLevelCritical = "critical"
+)
+
+const (
+	WebhookChannelStatusActive   = "active"
+	WebhookChannelStatusInactive = "inactive"
+)
+
+const (
+	WebhookDeliveryStatusPending  = "pending"
+	WebhookDeliveryStatusSuccess  = "success"
+	WebhookDeliveryStatusFailed   = "failed"
+	WebhookDeliveryStatusRetrying = "retrying"
+)
+
+// WebhookChannel stores a system-level outbound notification channel.
+type WebhookChannel struct {
+	ChannelID string         `gorm:"primaryKey;type:varchar(36);column:channel_id" json:"channel_id"`
+	CreatedAt time.Time      `json:"created_at"`
+	UpdatedAt time.Time      `json:"updated_at"`
+	DeletedAt gorm.DeletedAt `gorm:"index" json:"-"`
+
+	Name        string `gorm:"size:80;not null" json:"name"`
+	Provider    string `gorm:"size:32;not null;index" json:"provider"`
+	Enabled     bool   `gorm:"default:true;index" json:"enabled"`
+	Status      string `gorm:"size:20;default:'active';index" json:"status"`
+	MinLevel    string `gorm:"size:20;default:'warning';index" json:"min_level"`
+	EventTypes  string `gorm:"type:text" json:"event_types"`
+	ConfigJSON  string `gorm:"type:text;column:config_json" json:"config"`
+	Description string `gorm:"size:255" json:"description"`
+
+	CreatedBy string `gorm:"size:36;index" json:"created_by"`
+	UpdatedBy string `gorm:"size:36;index" json:"updated_by"`
+
+	LastTestAt *time.Time `json:"last_test_at"`
+	LastError  string     `gorm:"type:text" json:"last_error"`
+}
+
+func (WebhookChannel) TableName() string {
+	return "webhook_channels"
+}
+
+func (w *WebhookChannel) BeforeCreate(tx *gorm.DB) error {
+	if w.ChannelID == "" {
+		w.ChannelID = uuid.New().String()
+	}
+	if w.Status == "" {
+		w.Status = WebhookChannelStatusActive
+	}
+	if w.MinLevel == "" {
+		w.MinLevel = WebhookLevelWarning
+	}
+	return nil
+}
+
+// WebhookDelivery records one outbound webhook delivery task/result.
+type WebhookDelivery struct {
+	DeliveryID string         `gorm:"primaryKey;type:varchar(36);column:delivery_id" json:"delivery_id"`
+	CreatedAt  time.Time      `json:"created_at"`
+	UpdatedAt  time.Time      `json:"updated_at"`
+	DeletedAt  gorm.DeletedAt `gorm:"index" json:"-"`
+
+	ChannelID string `gorm:"size:36;index;not null" json:"channel_id"`
+	EventType string `gorm:"size:80;index;not null" json:"event_type"`
+	Level     string `gorm:"size:20;index;not null" json:"level"`
+	Status    string `gorm:"size:20;index;default:'pending'" json:"status"`
+
+	Attempts    int        `gorm:"default:0" json:"attempts"`
+	NextRetryAt *time.Time `json:"next_retry_at"`
+	SentAt      *time.Time `json:"sent_at"`
+
+	RequestSummary      string `gorm:"type:text" json:"request_summary"`
+	ResponseStatus      int    `gorm:"default:0" json:"response_status"`
+	ResponseBodyExcerpt string `gorm:"type:text" json:"response_body_excerpt"`
+	ErrorMessage        string `gorm:"type:text" json:"error_message"`
+}
+
+func (WebhookDelivery) TableName() string {
+	return "webhook_deliveries"
+}
+
+func (w *WebhookDelivery) BeforeCreate(tx *gorm.DB) error {
+	if w.DeliveryID == "" {
+		w.DeliveryID = uuid.New().String()
+	}
+	if w.Status == "" {
+		w.Status = WebhookDeliveryStatusPending
+	}
+	return nil
+}

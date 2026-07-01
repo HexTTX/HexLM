@@ -330,6 +330,13 @@ func registerAdminRoutes(r *gin.Engine) {
 		system.PUT("/configs/:category", middleware.GlobalRateLimitMiddleware(5*time.Second, 5), api.UpdateSystemConfigs)
 		system.POST("/configs/test-email", middleware.GlobalRateLimitMiddleware(20*time.Second, 3), api.TestEmail)
 		system.POST("/configs/test-sms", middleware.GlobalRateLimitMiddleware(20*time.Second, 3), api.TestSMS)
+		// 系统网络钩子
+		system.GET("/webhooks", api.GetSystemWebhookChannels)
+		system.POST("/webhooks", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.CreateSystemWebhookChannel)
+		system.GET("/webhooks/:id", api.GetSystemWebhookChannel)
+		system.PUT("/webhooks/:id", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.UpdateSystemWebhookChannel)
+		system.DELETE("/webhooks/:id", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.DeleteSystemWebhookChannel)
+		system.GET("/webhook-deliveries", api.GetSystemWebhookDeliveries)
 		// 状态码映射
 		system.GET("/error-code-mappings", api.GetErrorCodeMappings)
 		system.POST("/error-code-mappings", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.SaveErrorCodeMapping)

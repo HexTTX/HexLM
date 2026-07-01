@@ -1,0 +1,221 @@
+package api
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strconv"
+
+	"hexlm/database/models"
+	"hexlm/internal/services"
+
+	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
+)
+
+type SystemWebhookChannelListResponse struct {
+	Total int64                   `json:"total"`
+	Items []models.WebhookChannel `json:"items"`
+}
+
+type SystemWebhookDeliveryListResponse struct {
+	Total int64                    `json:"total"`
+	Items []models.WebhookDelivery `json:"items"`
+}
+
+type systemWebhookChannelRequest struct {
+	Name        string                 `json:"name"`
+	Provider    string                 `json:"provider"`
+	Enabled     *bool                  `json:"enabled"`
+	Status      string                 `json:"status"`
+	MinLevel    string                 `json:"min_level"`
+	EventTypes  *[]string              `json:"event_types"`
+	Config      map[string]interface{} `json:"config"`
+	Description string                 `json:"description"`
+}
+
+func GetSystemWebhookChannels(c *gin.Context) {
+	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
+	pageSize, _ := strconv.Atoi(c.DefaultQuery("page_size", "20"))
+	var enabled *bool
+	if raw := c.Query("enabled"); raw != "" {
+		parsed, err := strconv.ParseBool(raw)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "启用状态参数错误"})
+			return
+		}
+		enabled = &parsed
+	}
+
+	result, err := serviceProvider().SystemWebhook().ListChannels(services.SystemWebhookChannelFilters{
+		Provider: c.Query("provider"),
+		Status:   c.Query("status"),
+		Enabled:  enabled,
+	}, page, pageSize)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "获取网络钩子列表失败"})
+		return
+	}
+	c.JSON(http.StatusOK, SystemWebhookChannelListResponse{Total: result.Total, Items: result.Items})
+}
+
+func GetSystemWebhookChannel(c *gin.Context) {
+	channel, err := serviceProvider().SystemWebhook().GetChannel(c.Param("id"))
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "网络钩子不存在"})
+		return
+	}
+	c.JSON(http.StatusOK, *channel)
+}
+
+func CreateSystemWebhookChannel(c *gin.Context) {
+	var req systemWebhookChannelRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "参数错误"})
+		return
+	}
+	if req.Name == "" || req.Provider == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "名称和类型不能为空"})
+		return
+	}
+	configJSON, ok := encodeSystemWebhookConfigJSON(c, req.Config)
+	if !ok {
+		return
+	}
+	eventTypesJSON, ok := encodeSystemWebhookEventTypesJSON(c, req.EventTypes)
+	if !ok {
+		return
+	}
+	userID, _ := getUserID(c)
+	enabled := true
+	if req.Enabled != nil {
+		enabled = *req.Enabled
+	}
+	channel := models.WebhookChannel{
+		Name:        req.Name,
+		Provider:    req.Provider,
+		Enabled:     enabled,
+		Status:      req.Status,
+		MinLevel:    req.MinLevel,
+		EventTypes:  eventTypesJSON,
+		ConfigJSON:  configJSON,
+		Description: req.Description,
+		CreatedBy:   userID,
+		UpdatedBy:   userID,
+	}
+	if err := serviceProvider().SystemWebhook().CreateChannel(&channel); err != nil {
+		if errors.Is(err, services.ErrInvalidWebhookProvider) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "不支持的网络钩子类型"})
+			return
+		}
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "创建网络钩子失败"})
+		return
+	}
+	masked, err := serviceProvider().SystemWebhook().GetChannel(channel.ChannelID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "读取网络钩子失败"})
+		return
+	}
+	c.JSON(http.StatusOK, *masked)
+}
+
+func UpdateSystemWebhookChannel(c *gin.Context) {
+	var req systemWebhookChannelRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "参数错误"})
+		return
+	}
+	configJSON, ok := encodeSystemWebhookConfigJSON(c, req.Config)
+	if !ok {
+		return
+	}
+	eventTypesJSON, ok := encodeSystemWebhookEventTypesJSON(c, req.EventTypes)
+	if !ok {
+		return
+	}
+	userID, _ := getUserID(c)
+	updates := services.WebhookChannelUpdates{
+		Name:        optionalString(req.Name),
+		Provider:    optionalString(req.Provider),
+		Enabled:     req.Enabled,
+		Status:      optionalString(req.Status),
+		MinLevel:    optionalString(req.MinLevel),
+		EventTypes:  optionalString(eventTypesJSON),
+		ConfigJSON:  configJSON,
+		Description: optionalString(req.Description),
+		UpdatedBy:   userID,
+	}
+	channel, err := serviceProvider().SystemWebhook().UpdateChannel(c.Param("id"), updates)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			c.JSON(http.StatusNotFound, gin.H{"error": "网络钩子不存在"})
+			return
+		}
+		if errors.Is(err, services.ErrInvalidWebhookProvider) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "不支持的网络钩子类型"})
+			return
+		}
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "更新网络钩子失败"})
+		return
+	}
+	c.JSON(http.StatusOK, *channel)
+}
+
+func DeleteSystemWebhookChannel(c *gin.Context) {
+	if err := serviceProvider().SystemWebhook().DeleteChannel(c.Param("id")); err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			c.JSON(http.StatusNotFound, gin.H{"error": "网络钩子不存在"})
+			return
+		}
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "删除网络钩子失败"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"message": "删除成功"})
+}
+
+func GetSystemWebhookDeliveries(c *gin.Context) {
+	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
+	pageSize, _ := strconv.Atoi(c.DefaultQuery("page_size", "20"))
+	result, err := serviceProvider().SystemWebhook().ListDeliveries(services.SystemWebhookDeliveryFilters{
+		ChannelID: c.Query("channel_id"),
+		Status:    c.Query("status"),
+		EventType: c.Query("event_type"),
+		Level:     c.Query("level"),
+	}, page, pageSize)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "获取网络钩子投递日志失败"})
+		return
+	}
+	c.JSON(http.StatusOK, SystemWebhookDeliveryListResponse{Total: result.Total, Items: result.Items})
+}
+
+func encodeSystemWebhookConfigJSON(c *gin.Context, config map[string]interface{}) (string, bool) {
+	if config == nil {
+		config = map[string]interface{}{}
+	}
+	configBytes, err := json.Marshal(config)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "配置格式错误"})
+		return "", false
+	}
+	return string(configBytes), true
+}
+
+func encodeSystemWebhookEventTypesJSON(c *gin.Context, eventTypes *[]string) (string, bool) {
+	if eventTypes == nil {
+		return "", true
+	}
+	eventBytes, err := json.Marshal(*eventTypes)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "事件订阅格式错误"})
+		return "", false
+	}
+	return string(eventBytes), true
+}
+
+func optionalString(value string) *string {
+	if value == "" {
+		return nil
+	}
+	return &value
+}

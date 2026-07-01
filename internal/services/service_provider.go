@@ -135,6 +135,11 @@ func (p Provider) SystemConfig() *SystemConfigService {
 	return NewSystemConfigService(p.DB())
 }
 
+// SystemWebhook creates a system webhook service with the provider DB.
+func (p Provider) SystemWebhook() *SystemWebhookService {
+	return NewSystemWebhookService(p.DB())
+}
+
 // AgentPortalFinance creates an agent portal finance service with the provider DB.
 func (p Provider) AgentPortalFinance() *AgentPortalFinanceService {
 	return NewAgentPortalFinanceService(p.DB())

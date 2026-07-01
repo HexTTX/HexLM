@@ -252,6 +252,8 @@ func InitDatabase() error {
 			// 系统
 			&models.Changelog{},
 			&models.SystemConfig{},
+			&models.WebhookChannel{},
+			&models.WebhookDelivery{},
 			// 验证与日志
 			&models.VerificationCode{},
 			&models.TrialRecord{},

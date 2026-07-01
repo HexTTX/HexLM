@@ -1,0 +1,117 @@
+package services
+
+import (
+	"testing"
+	"time"
+
+	"hexlm/database/models"
+
+	"github.com/glebarez/sqlite"
+	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
+)
+
+func setupSystemWebhookServiceTestDB(t *testing.T) *gorm.DB {
+	t.Helper()
+
+	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(&models.WebhookChannel{}, &models.WebhookDelivery{}))
+	return db
+}
+
+func TestSystemWebhookServiceChannelCRUDMasksSecrets(t *testing.T) {
+	db := setupSystemWebhookServiceTestDB(t)
+	service := NewSystemWebhookService(db)
+
+	channel := &models.WebhookChannel{
+		Name:        "Ops DingTalk",
+		Provider:    models.WebhookProviderDingTalk,
+		Enabled:     true,
+		MinLevel:    models.WebhookLevelWarning,
+		EventTypes:  `["payment.callback_failed"]`,
+		ConfigJSON:  `{"webhook_url":"https://oapi.dingtalk.com/robot/send?access_token=secret-token","secret":"sign-secret"}`,
+		Description: "ops group",
+		CreatedBy:   "admin-1",
+		UpdatedBy:   "admin-1",
+	}
+
+	require.NoError(t, service.CreateChannel(channel))
+	require.NotEmpty(t, channel.ChannelID)
+
+	list, err := service.ListChannels(SystemWebhookChannelFilters{Provider: models.WebhookProviderDingTalk}, 1, 20)
+	require.NoError(t, err)
+	require.Equal(t, int64(1), list.Total)
+	require.Len(t, list.Items, 1)
+	require.Equal(t, "Ops DingTalk", list.Items[0].Name)
+	require.NotContains(t, list.Items[0].ConfigJSON, "secret-token")
+	require.NotContains(t, list.Items[0].ConfigJSON, "sign-secret")
+	require.Contains(t, list.Items[0].ConfigJSON, "****")
+
+	stored, err := service.GetChannel(channel.ChannelID)
+	require.NoError(t, err)
+	require.NotContains(t, stored.ConfigJSON, "secret-token")
+	require.NotContains(t, stored.ConfigJSON, "sign-secret")
+
+	updated, err := service.UpdateChannel(channel.ChannelID, WebhookChannelUpdates{
+		Name:       stringPtr("Ops DingTalk Updated"),
+		ConfigJSON: `{"webhook_url":"https://****","secret":"si****et"}`,
+		UpdatedBy:  "admin-2",
+	})
+	require.NoError(t, err)
+	require.Equal(t, "Ops DingTalk Updated", updated.Name)
+	require.NotContains(t, updated.ConfigJSON, "secret-token")
+
+	var raw models.WebhookChannel
+	require.NoError(t, db.Where("channel_id = ?", channel.ChannelID).First(&raw).Error)
+	require.Contains(t, raw.ConfigJSON, "secret-token")
+	require.Contains(t, raw.ConfigJSON, "sign-secret")
+	require.Equal(t, "admin-2", raw.UpdatedBy)
+
+	require.NoError(t, service.DeleteChannel(channel.ChannelID))
+	_, err = service.GetChannel(channel.ChannelID)
+	require.Error(t, err)
+}
+
+func TestSystemWebhookServiceDeliveryLogs(t *testing.T) {
+	db := setupSystemWebhookServiceTestDB(t)
+	service := NewSystemWebhookService(db)
+
+	channel := &models.WebhookChannel{
+		ChannelID:  "webhook-channel-logs",
+		Name:       "Generic",
+		Provider:   models.WebhookProviderGeneric,
+		Enabled:    true,
+		MinLevel:   models.WebhookLevelInfo,
+		ConfigJSON: `{"url":"https://example.test/webhook"}`,
+	}
+	require.NoError(t, db.Create(channel).Error)
+
+	now := time.Date(2026, 7, 1, 10, 0, 0, 0, time.UTC)
+	require.NoError(t, db.Create(&[]models.WebhookDelivery{
+		{DeliveryID: "delivery-new", ChannelID: channel.ChannelID, EventType: "payment.failed", Level: models.WebhookLevelCritical, Status: models.WebhookDeliveryStatusSuccess, Attempts: 1, SentAt: &now, CreatedAt: now.Add(time.Hour)},
+		{DeliveryID: "delivery-old", ChannelID: channel.ChannelID, EventType: "system.slow_query", Level: models.WebhookLevelWarning, Status: models.WebhookDeliveryStatusFailed, Attempts: 3, ErrorMessage: "timeout", CreatedAt: now},
+		{DeliveryID: "delivery-other", ChannelID: "other-channel", EventType: "payment.failed", Level: models.WebhookLevelCritical, Status: models.WebhookDeliveryStatusSuccess, Attempts: 1, CreatedAt: now.Add(2 * time.Hour)},
+	}).Error)
+
+	result, err := service.ListDeliveries(SystemWebhookDeliveryFilters{
+		ChannelID: channel.ChannelID,
+		Status:    models.WebhookDeliveryStatusFailed,
+	}, 1, 10)
+	require.NoError(t, err)
+	require.Equal(t, int64(1), result.Total)
+	require.Len(t, result.Items, 1)
+	require.Equal(t, "delivery-old", result.Items[0].DeliveryID)
+	require.Equal(t, "timeout", result.Items[0].ErrorMessage)
+
+	all, err := service.ListDeliveries(SystemWebhookDeliveryFilters{ChannelID: channel.ChannelID}, 1, 10)
+	require.NoError(t, err)
+	require.Equal(t, int64(2), all.Total)
+	require.Len(t, all.Items, 2)
+	require.Equal(t, "delivery-new", all.Items[0].DeliveryID)
+	require.Equal(t, "delivery-old", all.Items[1].DeliveryID)
+}
+
+func stringPtr(value string) *string {
+	return &value
+}
