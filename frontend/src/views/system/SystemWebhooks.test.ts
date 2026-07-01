@@ -141,12 +141,17 @@ describe('SystemWebhooks', () => {
     await flushPromises()
 
     expect(wrapper.find('[data-testid="webhook-saved-channel-empty"]').exists()).toBe(false)
+    const trigger = wrapper.get('[data-testid="webhook-channel-select-trigger"]')
+    expect(trigger.classes()).toEqual(expect.arrayContaining(['w-full', 'border-border/60']))
     const list = wrapper.get('[data-testid="webhook-saved-channel-list"]')
-    expect(list.classes()).toEqual(expect.arrayContaining(['min-h-0', 'overflow-y-auto']))
+    expect(list.classes()).toEqual(expect.arrayContaining(['min-h-0', 'w-full', 'overflow-y-auto', 'overflow-x-hidden']))
     expect(list.classes()).not.toContain('overflow-y-scroll')
-    expect(wrapper.get('[data-testid="webhook-saved-channel-item-wh_existing"]').text()).toContain('已有 Bark')
-    expect(wrapper.get('[data-testid="webhook-saved-channel-item-wh_existing"]').text()).toContain('Bark')
-    expect(wrapper.get('[data-testid="webhook-saved-channel-item-wh_existing"]').attributes('aria-pressed')).toBe('true')
+    expect(list.classes()).not.toContain('pr-1')
+    const savedItem = wrapper.get('[data-testid="webhook-saved-channel-item-wh_existing"]')
+    expect(savedItem.classes()).toEqual(expect.arrayContaining(['w-full', 'overflow-hidden', 'border-primary/40']))
+    expect(savedItem.text()).toContain('已有 Bark')
+    expect(savedItem.text()).toContain('Bark')
+    expect(savedItem.attributes('aria-pressed')).toBe('true')
   })
 
   it('persists the selected webhook channel and displays the returned item', async () => {

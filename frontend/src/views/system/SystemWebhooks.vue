@@ -517,7 +517,7 @@ onBeforeUnmount(() => {
                             <div class="flex shrink-0 items-center">
                                 <Select :model-value="selectedWebhookChannel" @update:model-value="startNewWebhookChannel($event as WebhookChannelKey)">
                                     <SelectTrigger
-                                        class="h-8 w-full min-w-0 bg-background/80 text-xs"
+                                        class="h-8 w-full min-w-0 border-border/60 bg-background/80 text-xs shadow-none"
                                         data-testid="webhook-channel-select-trigger"
                                     >
                                         <span class="flex min-w-0 flex-1 items-center gap-2">
@@ -556,7 +556,7 @@ onBeforeUnmount(() => {
                             </div>
                             <div
                                 v-else
-                                class="min-h-0 flex-1 space-y-1 overflow-y-auto pr-1"
+                                class="min-h-0 w-full flex-1 space-y-1 overflow-x-hidden overflow-y-auto"
                                 data-testid="webhook-saved-channel-list"
                             >
                                 <button
@@ -566,10 +566,10 @@ onBeforeUnmount(() => {
                                     :data-testid="`webhook-saved-channel-item-${channel.id}`"
                                     :aria-pressed="selectedSavedWebhookChannelId === channel.id"
                                     :class="cn(
-                                        'flex min-h-9 w-full min-w-0 items-center gap-2 rounded-md border px-2 text-left text-[11px] leading-4 transition-colors',
+                                        'flex min-h-9 w-full min-w-0 overflow-hidden rounded-md border px-2 text-left text-[11px] leading-4 transition-colors',
                                         selectedSavedWebhookChannelId === channel.id
-                                            ? 'border-primary/30 bg-primary/10 text-primary'
-                                            : 'border-border/50 bg-card/40 text-muted-foreground hover:bg-muted/60 hover:text-foreground'
+                                            ? 'border-primary/40 bg-primary/10 text-primary shadow-[inset_0_0_0_1px_hsl(var(--primary)/0.08)]'
+                                            : 'border-border/60 bg-background/80 text-muted-foreground hover:bg-muted/60 hover:text-foreground'
                                     )"
                                     @click="applyWebhookChannelToForm(channel)"
                                 >
