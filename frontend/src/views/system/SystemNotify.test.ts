@@ -151,9 +151,6 @@ describe('SystemNotify', () => {
     const wrapper = await mountSystemNotify()
 
     expect(mockedApiGet).toHaveBeenCalledWith('system/configs')
-    expect(wrapper.text()).toContain('通知配置')
-    expect(wrapper.text()).toContain('配置邮箱和短信服务，用于密码重置验证码发送')
-    expect(wrapper.text()).toContain('已启用')
     expect(wrapper.text()).toContain('SMTP 邮箱配置')
     expect(inputByPlaceholder(wrapper, 'smtp.example.com').element.value).toBe('smtp.example.com')
     expect(inputByPlaceholder(wrapper, '587').element.value).toBe('465')
@@ -229,11 +226,10 @@ describe('SystemNotify', () => {
     setupUser('admin')
     const wrapper = await mountSystemNotify()
 
-    buttonByText('短信服务').click()
+    buttonByText('短信').click()
     await flushPromises()
 
     expect(wrapper.text()).toContain('短信服务配置')
-    expect(wrapper.text()).toContain('未启用')
     const options = wrapper.findAll('option')
     expect(options.find(option => option.text().includes('腾讯云'))?.text()).toContain('腾讯云')
     expect(options.find(option => option.text().includes('聚合数据'))?.text()).toContain('聚合数据')
@@ -276,7 +272,7 @@ describe('SystemNotify', () => {
     const wrapper = await mountSystemNotify()
     mockedApiPut.mockRejectedValueOnce({ response: { data: { message: '短信保存失败' } } })
 
-    buttonByText('短信服务').click()
+    buttonByText('短信').click()
     await flushPromises()
 
     await wrapper.get('select').setValue('tencent')
@@ -313,7 +309,7 @@ describe('SystemNotify', () => {
     setupUser('admin')
     const wrapper = await mountSystemNotify()
 
-    buttonByText('短信服务').click()
+    buttonByText('短信').click()
     await flushPromises()
 
     await wrapper.get('select').setValue('juhe')
@@ -355,7 +351,7 @@ describe('SystemNotify', () => {
     })
     expect(toast.success).toHaveBeenCalledWith('测试邮件已发送，请检查收件箱')
 
-    buttonByText('短信服务').click()
+    buttonByText('短信').click()
     await flushPromises()
     buttonByText('发送测试').click()
     await flushPromises()
@@ -397,7 +393,7 @@ describe('SystemNotify', () => {
     const wrapper = await mountSystemNotify()
     mockedApiPost.mockRejectedValueOnce({ response: { data: { message: '测试短信发送失败' } } })
 
-    buttonByText('短信服务').click()
+    buttonByText('短信').click()
     await flushPromises()
     buttonByText('发送测试').click()
     await flushPromises()

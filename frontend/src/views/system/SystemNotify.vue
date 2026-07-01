@@ -1,11 +1,10 @@
-﻿<script setup lang="ts">
+<script setup lang="ts">
 import { ref, onMounted, computed } from 'vue';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
-import { Badge } from '@/components/ui/badge';
 import {
     Select,
     SelectContent,
@@ -254,14 +253,6 @@ const smsConfigured = computed(() => {
            smsConfig.value.sms_template_id;
 });
 
-// 当前 Tab 的启用状态
-const currentEnabled = computed(() => {
-    if (activeTab.value === 'email') {
-        return emailConfig.value.email_enabled === 'true';
-    }
-    return smsConfig.value.sms_enabled === 'true';
-});
-
 // 邮箱启用状态的布尔值（用于Switch组件）
 const emailEnabledBool = computed({
     get: () => emailConfig.value.email_enabled === 'true',
@@ -276,12 +267,6 @@ const smsEnabledBool = computed({
     set: (val) => {
         smsConfig.value.sms_enabled = val ? 'true' : 'false';
     }
-});
-
-// 是否有未保存的更改
-const hasUnsavedChanges = computed(() => {
-    // 这里可以添加逻辑来检查是否有未保存的更改
-    return false;
 });
 
 // 当前 Tab 是否已配置
@@ -309,21 +294,6 @@ onMounted(() => {
 <template>
     <!-- Teleport 操作按钮到 MainLayout 底栏 -->
     <Teleport to="#page-footer-actions" defer>
-        <!-- 左侧：Tab 切换 -->
-        <div class="flex items-center space-x-1 rounded-lg border border-border/50 bg-background/70 p-1">
-            <button @click="activeTab = 'email'"
-                :class="cn('flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors',
-                    activeTab === 'email' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')">
-                <Mail class="w-3.5 h-3.5" />
-                邮箱服务
-            </button>
-            <button @click="activeTab = 'sms'"
-                :class="cn('flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors',
-                    activeTab === 'sms' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')">
-                <MessageSquare class="w-3.5 h-3.5" />
-                短信服务
-            </button>
-        </div>
 
         <!-- 右侧：操作按钮 -->
         <div class="flex items-center space-x-2 ml-auto">
@@ -367,21 +337,7 @@ onMounted(() => {
         <p class="text-sm mt-2">请联系管理员获取相关权限</p>
     </div>
 
-    <div v-else class="flex-1 overflow-y-auto p-4 space-y-4 animate-in fade-in duration-300">
-        <!-- 页面标题 -->
-        <div class="flex items-center justify-between">
-            <div>
-                <h1 class="text-xl font-semibold">通知配置</h1>
-                <p class="text-sm text-muted-foreground mt-1">配置邮箱和短信服务，用于密码重置验证码发送</p>
-            </div>
-            <div class="flex items-center gap-2">
-                <Badge :variant="currentEnabled ? 'default' : 'secondary'">
-                {{ currentEnabled ? '已启用' : '未启用' }}
-                </Badge>
-                <Badge v-if="hasUnsavedChanges" variant="destructive" class="text-[10px]">未保存</Badge>
-            </div>
-        </div>
-
+    <div v-else class="flex-1 overflow-y-auto p-4 animate-in fade-in duration-300">
         <ListErrorState
             v-if="loadError && !hasLoadedConfig"
             title="通知配置暂时不可用"
@@ -399,13 +355,31 @@ onMounted(() => {
         <!-- 邮箱配置 -->
         <Card v-show="activeTab === 'email'" class="shadow-none border-muted">
             <CardHeader class="pb-3">
-                <CardTitle class="flex items-center gap-2 text-lg">
-                    <Mail class="w-5 h-5 text-primary" />
-                    SMTP 邮箱配置
-                </CardTitle>
-                <CardDescription>
-                    配置 SMTP 服务器用于发送验证码邮件
-                </CardDescription>
+                <div class="flex items-start justify-between gap-4">
+                    <div>
+                        <CardTitle class="flex items-center gap-2 text-lg">
+                            <Mail class="w-5 h-5 text-primary" />
+                            SMTP 邮箱配置
+                        </CardTitle>
+                        <CardDescription>
+                            配置 SMTP 服务器用于发送验证码邮件
+                        </CardDescription>
+                    </div>
+                    <div class="flex items-center space-x-1 rounded-lg border border-border/50 bg-background/70 p-1 shrink-0">
+                        <button @click="activeTab = 'email'"
+                            :class="cn('flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-md transition-colors',
+                                activeTab === 'email' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')">
+                            <Mail class="w-3.5 h-3.5" />
+                            邮箱
+                        </button>
+                        <button @click="activeTab = 'sms'"
+                            :class="cn('flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-md transition-colors',
+                                activeTab === 'sms' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')">
+                            <MessageSquare class="w-3.5 h-3.5" />
+                            短信
+                        </button>
+                    </div>
+                </div>
             </CardHeader>
             <CardContent class="space-y-4">
                 <!-- 启用开关 -->
@@ -484,13 +458,31 @@ onMounted(() => {
         <!-- 短信配置 -->
         <Card v-show="activeTab === 'sms'" class="shadow-none border-muted">
             <CardHeader class="pb-3">
-                <CardTitle class="flex items-center gap-2 text-lg">
-                    <MessageSquare class="w-5 h-5 text-primary" />
-                    短信服务配置
-                </CardTitle>
-                <CardDescription>
-                    配置短信服务商 API 用于发送验证码短信
-                </CardDescription>
+                <div class="flex items-start justify-between gap-4">
+                    <div>
+                        <CardTitle class="flex items-center gap-2 text-lg">
+                            <MessageSquare class="w-5 h-5 text-primary" />
+                            短信服务配置
+                        </CardTitle>
+                        <CardDescription>
+                            配置短信服务商 API 用于发送验证码短信
+                        </CardDescription>
+                    </div>
+                    <div class="flex items-center space-x-1 rounded-lg border border-border/50 bg-background/70 p-1 shrink-0">
+                        <button @click="activeTab = 'email'"
+                            :class="cn('flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-md transition-colors',
+                                activeTab === 'email' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')">
+                            <Mail class="w-3.5 h-3.5" />
+                            邮箱
+                        </button>
+                        <button @click="activeTab = 'sms'"
+                            :class="cn('flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-md transition-colors',
+                                activeTab === 'sms' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')">
+                            <MessageSquare class="w-3.5 h-3.5" />
+                            短信
+                        </button>
+                    </div>
+                </div>
             </CardHeader>
             <CardContent class="space-y-4">
                 <!-- 启用开关 -->

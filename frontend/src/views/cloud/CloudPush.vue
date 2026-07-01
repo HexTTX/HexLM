@@ -102,8 +102,6 @@ const isRefreshing = ref(false);
 const searchQuery = ref('');
 const router = useRouter();
 const goNotifyConfig = () => router.push('/cloud/push/settings');
-const isManageMode = ref(false);
-const selectedPushIds = ref<Set<string>>(new Set());
 const statusFilter = ref<PushStatusFilter>('all');
 
 const statusOptions: Array<{ v: PushStatusFilter; l: string }> = [
@@ -216,19 +214,6 @@ const messageTypeConfig: Record<PushMessageType, { label: string; icon: Componen
 
 const getTargetMeta = (target: PushTargetType) => targetConfig[target] || targetConfig.all;
 const getStatusMeta = (status: PushStatusType) => statusConfig[status] || statusConfig.pending;
-const enterManageMode = () => {
-    isManageMode.value = true;
-    selectedPushIds.value.clear();
-};
-const exitManageMode = () => {
-    isManageMode.value = false;
-    selectedPushIds.value.clear();
-};
-const toggleSelectPush = (id: string) => {
-    const s = selectedPushIds.value;
-    if (s.has(id)) s.delete(id); else s.add(id);
-};
-
 const getMessageTypeMeta = (type: PushMessageType) => messageTypeConfig[type] || messageTypeConfig.notification;
 
 const filteredMessages = computed(() => {
