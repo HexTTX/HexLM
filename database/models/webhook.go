@@ -44,7 +44,7 @@ type WebhookChannel struct {
 
 	Name        string `gorm:"size:80;not null" json:"name"`
 	Provider    string `gorm:"size:32;not null;index" json:"provider"`
-	Enabled     bool   `gorm:"default:true;index" json:"enabled"`
+	Enabled     bool   `gorm:"index" json:"enabled"`
 	Status      string `gorm:"size:20;default:'active';index" json:"status"`
 	MinLevel    string `gorm:"size:20;default:'warning';index" json:"min_level"`
 	EventTypes  string `gorm:"type:text" json:"event_types"`
@@ -86,6 +86,8 @@ type WebhookDelivery struct {
 	EventType string `gorm:"size:80;index;not null" json:"event_type"`
 	Level     string `gorm:"size:20;index;not null" json:"level"`
 	Status    string `gorm:"size:20;index;default:'pending'" json:"status"`
+
+	PayloadJSON string `gorm:"type:text;column:payload_json" json:"payload"`
 
 	Attempts    int        `gorm:"default:0" json:"attempts"`
 	NextRetryAt *time.Time `json:"next_retry_at"`

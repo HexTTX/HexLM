@@ -73,6 +73,23 @@ func TestSystemWebhookServiceChannelCRUDMasksSecrets(t *testing.T) {
 	require.Error(t, err)
 }
 
+func TestSystemWebhookServiceCreateChannelPreservesDisabledFlag(t *testing.T) {
+	db := setupSystemWebhookServiceTestDB(t)
+	service := NewSystemWebhookService(db)
+
+	channel := &models.WebhookChannel{
+		Name:       "Disabled",
+		Provider:   models.WebhookProviderGeneric,
+		Enabled:    false,
+		ConfigJSON: `{"url":"https://example.test/webhook"}`,
+	}
+	require.NoError(t, service.CreateChannel(channel))
+
+	var raw models.WebhookChannel
+	require.NoError(t, db.Where("channel_id = ?", channel.ChannelID).First(&raw).Error)
+	require.False(t, raw.Enabled)
+}
+
 func TestSystemWebhookServiceDeliveryLogs(t *testing.T) {
 	db := setupSystemWebhookServiceTestDB(t)
 	service := NewSystemWebhookService(db)

@@ -1,0 +1,139 @@
+package services
+
+import (
+	"errors"
+	"testing"
+
+	"hexlm/database/models"
+
+	"github.com/stretchr/testify/require"
+)
+
+type stubWebhookDispatcher struct {
+	results []stubWebhookDispatchResult
+	events  []SystemWebhookEvent
+}
+
+type stubWebhookDispatchResult struct {
+	result SystemWebhookDispatchResult
+	err    error
+}
+
+func (s *stubWebhookDispatcher) Dispatch(channel models.WebhookChannel, event SystemWebhookEvent) (SystemWebhookDispatchResult, error) {
+	s.events = append(s.events, event)
+	if len(s.results) == 0 {
+		return SystemWebhookDispatchResult{Success: true, StatusCode: 200}, nil
+	}
+	next := s.results[0]
+	s.results = s.results[1:]
+	return next.result, next.err
+}
+
+func TestSystemWebhookServiceEnqueueEventFiltersChannels(t *testing.T) {
+	db := setupSystemWebhookServiceTestDB(t)
+	service := NewSystemWebhookService(db)
+
+	channels := []models.WebhookChannel{
+		{ChannelID: "webhook-match", Name: "Match", Provider: models.WebhookProviderGeneric, Enabled: true, Status: models.WebhookChannelStatusActive, MinLevel: models.WebhookLevelWarning, EventTypes: `["payment.failed"]`, ConfigJSON: `{}`},
+		{ChannelID: "webhook-low-level", Name: "Low", Provider: models.WebhookProviderGeneric, Enabled: true, Status: models.WebhookChannelStatusActive, MinLevel: models.WebhookLevelCritical, EventTypes: `["payment.failed"]`, ConfigJSON: `{}`},
+		{ChannelID: "webhook-disabled", Name: "Disabled", Provider: models.WebhookProviderGeneric, Enabled: false, Status: models.WebhookChannelStatusActive, MinLevel: models.WebhookLevelWarning, EventTypes: `["payment.failed"]`, ConfigJSON: `{}`},
+		{ChannelID: "webhook-inactive", Name: "Inactive", Provider: models.WebhookProviderGeneric, Enabled: true, Status: models.WebhookChannelStatusInactive, MinLevel: models.WebhookLevelWarning, EventTypes: `["payment.failed"]`, ConfigJSON: `{}`},
+		{ChannelID: "webhook-event-mismatch", Name: "Mismatch", Provider: models.WebhookProviderGeneric, Enabled: true, Status: models.WebhookChannelStatusActive, MinLevel: models.WebhookLevelWarning, EventTypes: `["order.paid"]`, ConfigJSON: `{}`},
+	}
+	require.NoError(t, db.Create(&channels).Error)
+
+	deliveries, err := service.EnqueueEvent(SystemWebhookEvent{
+		Type:    "payment.failed",
+		Level:   models.WebhookLevelWarning,
+		Title:   "Payment Failed",
+		Message: "payment callback failed",
+		Fields:  map[string]string{"order_no": "ORD-1"},
+		Source:  "test",
+	})
+
+	require.NoError(t, err)
+	require.Len(t, deliveries, 1)
+	require.Equal(t, "webhook-match", deliveries[0].ChannelID)
+	require.Equal(t, models.WebhookDeliveryStatusPending, deliveries[0].Status)
+	require.Contains(t, deliveries[0].PayloadJSON, "Payment Failed")
+
+	var total int64
+	require.NoError(t, db.Model(&models.WebhookDelivery{}).Count(&total).Error)
+	require.Equal(t, int64(1), total)
+}
+
+func TestSystemWebhookServiceProcessPendingDeliveriesUpdatesResults(t *testing.T) {
+	db := setupSystemWebhookServiceTestDB(t)
+	stub := &stubWebhookDispatcher{
+		results: []stubWebhookDispatchResult{
+			{
+				result: SystemWebhookDispatchResult{Success: true, StatusCode: 202, RequestSummary: "POST https://example.test/success", ResponseBodyExcerpt: "accepted"},
+			},
+			{
+				result: SystemWebhookDispatchResult{Success: false, StatusCode: 500, RequestSummary: "POST https://example.test/fail", ResponseBodyExcerpt: "failed"},
+				err:    ErrWebhookDispatchFailed,
+			},
+		},
+	}
+	service := NewSystemWebhookService(db)
+	service.SetDispatcher(stub)
+
+	channel := models.WebhookChannel{ChannelID: "webhook-process", Name: "Process", Provider: models.WebhookProviderGeneric, Enabled: true, Status: models.WebhookChannelStatusActive, MinLevel: models.WebhookLevelInfo, ConfigJSON: `{"url":"https://example.test"}`}
+	require.NoError(t, db.Create(&channel).Error)
+
+	success := models.WebhookDelivery{DeliveryID: "delivery-success", ChannelID: channel.ChannelID, EventType: "system.ok", Level: models.WebhookLevelInfo, Status: models.WebhookDeliveryStatusPending, PayloadJSON: `{"event_type":"system.ok","level":"info","title":"OK","message":"done"}`}
+	failure := models.WebhookDelivery{DeliveryID: "delivery-failure", ChannelID: channel.ChannelID, EventType: "system.fail", Level: models.WebhookLevelCritical, Status: models.WebhookDeliveryStatusPending, PayloadJSON: `{"event_type":"system.fail","level":"critical","title":"Fail","message":"failed"}`}
+	require.NoError(t, db.Create(&[]models.WebhookDelivery{success, failure}).Error)
+
+	results, err := service.ProcessPendingDeliveries(10)
+	require.NoError(t, err)
+	require.Len(t, results, 2)
+	require.Len(t, stub.events, 2)
+
+	var storedSuccess models.WebhookDelivery
+	require.NoError(t, db.Where("delivery_id = ?", success.DeliveryID).First(&storedSuccess).Error)
+	require.Equal(t, models.WebhookDeliveryStatusSuccess, storedSuccess.Status)
+	require.Equal(t, 1, storedSuccess.Attempts)
+	require.Equal(t, 202, storedSuccess.ResponseStatus)
+	require.Equal(t, "accepted", storedSuccess.ResponseBodyExcerpt)
+	require.NotNil(t, storedSuccess.SentAt)
+	require.Nil(t, storedSuccess.NextRetryAt)
+
+	var storedFailure models.WebhookDelivery
+	require.NoError(t, db.Where("delivery_id = ?", failure.DeliveryID).First(&storedFailure).Error)
+	require.Equal(t, models.WebhookDeliveryStatusRetrying, storedFailure.Status)
+	require.Equal(t, 1, storedFailure.Attempts)
+	require.Equal(t, 500, storedFailure.ResponseStatus)
+	require.Equal(t, "failed", storedFailure.ResponseBodyExcerpt)
+	require.NotNil(t, storedFailure.NextRetryAt)
+	require.Contains(t, storedFailure.ErrorMessage, ErrWebhookDispatchFailed.Error())
+}
+
+func TestSystemWebhookServiceProcessPendingDeliveriesMarksFailedAfterMaxAttempts(t *testing.T) {
+	db := setupSystemWebhookServiceTestDB(t)
+	stub := &stubWebhookDispatcher{
+		results: []stubWebhookDispatchResult{
+			{
+				result: SystemWebhookDispatchResult{Success: false, StatusCode: 500},
+				err:    errors.New("still failing"),
+			},
+		},
+	}
+	service := NewSystemWebhookService(db)
+	service.SetDispatcher(stub)
+
+	channel := models.WebhookChannel{ChannelID: "webhook-max", Name: "Max", Provider: models.WebhookProviderGeneric, Enabled: true, Status: models.WebhookChannelStatusActive, MinLevel: models.WebhookLevelInfo, ConfigJSON: `{"url":"https://example.test"}`}
+	require.NoError(t, db.Create(&channel).Error)
+	delivery := models.WebhookDelivery{DeliveryID: "delivery-max", ChannelID: channel.ChannelID, EventType: "system.fail", Level: models.WebhookLevelCritical, Status: models.WebhookDeliveryStatusPending, Attempts: MaxWebhookDeliveryAttempts - 1, PayloadJSON: `{"event_type":"system.fail","level":"critical","title":"Fail","message":"failed"}`}
+	require.NoError(t, db.Create(&delivery).Error)
+
+	_, err := service.ProcessPendingDeliveries(10)
+	require.NoError(t, err)
+
+	var stored models.WebhookDelivery
+	require.NoError(t, db.Where("delivery_id = ?", delivery.DeliveryID).First(&stored).Error)
+	require.Equal(t, models.WebhookDeliveryStatusFailed, stored.Status)
+	require.Equal(t, MaxWebhookDeliveryAttempts, stored.Attempts)
+	require.Nil(t, stored.NextRetryAt)
+	require.Contains(t, stored.ErrorMessage, "still failing")
+}

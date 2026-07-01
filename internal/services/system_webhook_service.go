@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+	"time"
 
 	"hexlm/database/models"
 
@@ -11,6 +12,8 @@ import (
 )
 
 var ErrInvalidWebhookProvider = errors.New("invalid webhook provider")
+
+const MaxWebhookDeliveryAttempts = 3
 
 type SystemWebhookChannelFilters struct {
 	Provider string
@@ -47,12 +50,26 @@ type WebhookChannelUpdates struct {
 	UpdatedBy   string
 }
 
+type WebhookDispatcher interface {
+	Dispatch(channel models.WebhookChannel, event SystemWebhookEvent) (SystemWebhookDispatchResult, error)
+}
+
 type SystemWebhookService struct {
-	db *gorm.DB
+	db         *gorm.DB
+	dispatcher WebhookDispatcher
 }
 
 func NewSystemWebhookService(db ...*gorm.DB) *SystemWebhookService {
-	return &SystemWebhookService{db: selectServiceDB(db...)}
+	return &SystemWebhookService{
+		db:         selectServiceDB(db...),
+		dispatcher: NewSystemWebhookDispatcher(nil),
+	}
+}
+
+func (s *SystemWebhookService) SetDispatcher(dispatcher WebhookDispatcher) {
+	if dispatcher != nil {
+		s.dispatcher = dispatcher
+	}
 }
 
 func (s *SystemWebhookService) ListChannels(filters SystemWebhookChannelFilters, page, pageSize int) (*SystemWebhookChannelListResult, error) {
@@ -172,6 +189,110 @@ func (s *SystemWebhookService) ListDeliveries(filters SystemWebhookDeliveryFilte
 	return &SystemWebhookDeliveryListResult{Total: total, Items: items}, nil
 }
 
+func (s *SystemWebhookService) EnqueueEvent(event SystemWebhookEvent) ([]models.WebhookDelivery, error) {
+	if event.Timestamp.IsZero() {
+		event.Timestamp = time.Now()
+	}
+	var channels []models.WebhookChannel
+	if err := s.db.Where("enabled = ? AND status = ?", true, models.WebhookChannelStatusActive).
+		Find(&channels).Error; err != nil {
+		return nil, err
+	}
+
+	payload, err := json.Marshal(event)
+	if err != nil {
+		return nil, err
+	}
+	deliveries := make([]models.WebhookDelivery, 0, len(channels))
+	for _, channel := range channels {
+		if !webhookChannelMatchesEvent(channel, event) {
+			continue
+		}
+		deliveries = append(deliveries, models.WebhookDelivery{
+			ChannelID:   channel.ChannelID,
+			EventType:   event.Type,
+			Level:       event.Level,
+			Status:      models.WebhookDeliveryStatusPending,
+			PayloadJSON: string(payload),
+		})
+	}
+	if len(deliveries) == 0 {
+		return deliveries, nil
+	}
+	if err := s.db.Create(&deliveries).Error; err != nil {
+		return nil, err
+	}
+	return deliveries, nil
+}
+
+func (s *SystemWebhookService) ProcessPendingDeliveries(limit int) ([]models.WebhookDelivery, error) {
+	if limit <= 0 || limit > 100 {
+		limit = 20
+	}
+	now := time.Now()
+	var deliveries []models.WebhookDelivery
+	if err := s.db.Where(
+		"status = ? OR (status = ? AND (next_retry_at IS NULL OR next_retry_at <= ?))",
+		models.WebhookDeliveryStatusPending,
+		models.WebhookDeliveryStatusRetrying,
+		now,
+	).Order("created_at ASC").Limit(limit).Find(&deliveries).Error; err != nil {
+		return nil, err
+	}
+
+	for i := range deliveries {
+		processed, err := s.processDelivery(deliveries[i], now)
+		if err != nil {
+			return nil, err
+		}
+		deliveries[i] = processed
+	}
+	return deliveries, nil
+}
+
+func (s *SystemWebhookService) processDelivery(delivery models.WebhookDelivery, now time.Time) (models.WebhookDelivery, error) {
+	var channel models.WebhookChannel
+	if err := s.db.Where("channel_id = ?", delivery.ChannelID).First(&channel).Error; err != nil {
+		return delivery, err
+	}
+	event, err := parseWebhookDeliveryEvent(delivery.PayloadJSON)
+	if err != nil {
+		return delivery, err
+	}
+	result, dispatchErr := s.dispatcher.Dispatch(channel, event)
+	attempts := delivery.Attempts + 1
+
+	values := map[string]interface{}{
+		"attempts":              attempts,
+		"request_summary":       result.RequestSummary,
+		"response_status":       result.StatusCode,
+		"response_body_excerpt": result.ResponseBodyExcerpt,
+	}
+	if dispatchErr == nil && result.Success {
+		values["status"] = models.WebhookDeliveryStatusSuccess
+		values["sent_at"] = now
+		values["next_retry_at"] = nil
+		values["error_message"] = ""
+	} else {
+		values["error_message"] = webhookDispatchErrorMessage(dispatchErr)
+		if attempts >= MaxWebhookDeliveryAttempts {
+			values["status"] = models.WebhookDeliveryStatusFailed
+			values["next_retry_at"] = nil
+		} else {
+			nextRetry := now.Add(webhookRetryDelay(attempts))
+			values["status"] = models.WebhookDeliveryStatusRetrying
+			values["next_retry_at"] = &nextRetry
+		}
+	}
+	if err := s.db.Model(&delivery).Updates(values).Error; err != nil {
+		return delivery, err
+	}
+	if err := s.db.Where("delivery_id = ?", delivery.DeliveryID).First(&delivery).Error; err != nil {
+		return delivery, err
+	}
+	return delivery, nil
+}
+
 func (s *SystemWebhookService) applyChannelFilters(query *gorm.DB, filters SystemWebhookChannelFilters) *gorm.DB {
 	if filters.Provider != "" && filters.Provider != "all" {
 		query = query.Where("provider = ?", filters.Provider)
@@ -209,6 +330,68 @@ func IsSupportedWebhookProvider(provider string) bool {
 	default:
 		return false
 	}
+}
+
+func webhookChannelMatchesEvent(channel models.WebhookChannel, event SystemWebhookEvent) bool {
+	return webhookLevelAllowed(channel.MinLevel, event.Level) && webhookEventTypeAllowed(channel.EventTypes, event.Type)
+}
+
+func webhookLevelAllowed(minLevel, eventLevel string) bool {
+	return webhookLevelRank(eventLevel) >= webhookLevelRank(minLevel)
+}
+
+func webhookLevelRank(level string) int {
+	switch level {
+	case models.WebhookLevelCritical:
+		return 3
+	case models.WebhookLevelWarning:
+		return 2
+	case models.WebhookLevelInfo, "":
+		return 1
+	default:
+		return 0
+	}
+}
+
+func webhookEventTypeAllowed(raw, eventType string) bool {
+	if raw == "" || raw == "[]" || raw == "null" {
+		return true
+	}
+	var eventTypes []string
+	if err := json.Unmarshal([]byte(raw), &eventTypes); err != nil {
+		return false
+	}
+	if len(eventTypes) == 0 {
+		return true
+	}
+	for _, allowed := range eventTypes {
+		if allowed == eventType || allowed == "*" {
+			return true
+		}
+	}
+	return false
+}
+
+func parseWebhookDeliveryEvent(raw string) (SystemWebhookEvent, error) {
+	var event SystemWebhookEvent
+	if err := json.Unmarshal([]byte(raw), &event); err != nil {
+		return event, err
+	}
+	return event, nil
+}
+
+func webhookRetryDelay(attempt int) time.Duration {
+	if attempt < 1 {
+		attempt = 1
+	}
+	return time.Duration(attempt*attempt) * time.Minute
+}
+
+func webhookDispatchErrorMessage(err error) string {
+	if err == nil {
+		return ""
+	}
+	return err.Error()
 }
 
 func normalizePage(page, pageSize int) (int, int) {
