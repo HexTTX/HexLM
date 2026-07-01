@@ -142,6 +142,18 @@ describe('SystemWebhooks', () => {
     expect(wrapper.get('[data-testid="webhook-saved-channel-item-wh_created"]').attributes('aria-pressed')).toBe('true')
   })
 
+  it('tests the selected saved webhook channel through the backend endpoint', async () => {
+    mockedApiGet.mockResolvedValueOnce({ data: structuredClone(listPayload) })
+    mockedApiPost.mockResolvedValueOnce({ data: { success: true, status_code: 200 } })
+    const wrapper = mount(SystemWebhooks)
+    await flushPromises()
+
+    await wrapper.get('[data-testid="webhook-config-test-button"]').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPost).toHaveBeenCalledWith('system/webhooks/wh_existing/test')
+  })
+
   it('switches webhook channel configuration fields by selected channel', async () => {
     const wrapper = mount(SystemWebhooks)
     await flushPromises()

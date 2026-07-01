@@ -8,13 +8,18 @@ import (
 )
 
 const (
-	WebhookProviderGeneric  = "generic"
-	WebhookProviderTelegram = "telegram"
-	WebhookProviderDingTalk = "dingtalk"
-	WebhookProviderWeCom    = "wecom"
-	WebhookProviderFeishu   = "feishu"
-	WebhookProviderDiscord  = "discord"
-	WebhookProviderBark     = "bark"
+	WebhookProviderGeneric   = "generic"
+	WebhookProviderTelegram  = "telegram"
+	WebhookProviderDingTalk  = "dingtalk"
+	WebhookProviderWeCom     = "wecom"
+	WebhookProviderFeishu    = "feishu"
+	WebhookProviderDiscord   = "discord"
+	WebhookProviderBark      = "bark"
+	WebhookProviderGogs      = "gogs"
+	WebhookProviderSlack     = "slack"
+	WebhookProviderTeams     = "teams"
+	WebhookProviderMatrix    = "matrix"
+	WebhookProviderPackagist = "packagist"
 )
 
 const (

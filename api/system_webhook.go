@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"time"
 
 	"hexlm/database/models"
 	"hexlm/internal/services"
@@ -171,6 +172,30 @@ func DeleteSystemWebhookChannel(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"message": "删除成功"})
+}
+
+func TestSystemWebhookChannel(c *gin.Context) {
+	result, err := serviceProvider().SystemWebhook().TestChannel(c.Param("id"), time.Now())
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			c.JSON(http.StatusNotFound, gin.H{"error": "网络钩子不存在"})
+			return
+		}
+		c.JSON(http.StatusBadGateway, gin.H{
+			"success":       false,
+			"status_code":   result.StatusCode,
+			"request":       result.RequestSummary,
+			"response_body": result.ResponseBodyExcerpt,
+			"error":         err.Error(),
+		})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"success":       result.Success,
+		"status_code":   result.StatusCode,
+		"request":       result.RequestSummary,
+		"response_body": result.ResponseBodyExcerpt,
+	})
 }
 
 func GetSystemWebhookDeliveries(c *gin.Context) {

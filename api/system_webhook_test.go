@@ -2,7 +2,9 @@ package api
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"testing"
+	"time"
 
 	"hexlm/database/core"
 	"hexlm/database/models"
@@ -125,4 +127,40 @@ func TestSystemWebhookAPIListsDeliveryLogs(t *testing.T) {
 	require.Equal(t, float64(1), body["total"])
 	items := body["items"].([]any)
 	require.Equal(t, "webhook-api-delivery", items[0].(map[string]any)["delivery_id"])
+}
+
+func TestSystemWebhookAPITestsChannel(t *testing.T) {
+	db := setupSystemWebhookAPITestEnv(t)
+	var receivedPath string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		receivedPath = r.URL.Path
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}))
+	defer server.Close()
+
+	channel := models.WebhookChannel{
+		ChannelID:  "webhook-test-channel",
+		Name:       "Ops Bark",
+		Provider:   models.WebhookProviderBark,
+		Enabled:    true,
+		Status:     models.WebhookChannelStatusActive,
+		MinLevel:   models.WebhookLevelWarning,
+		ConfigJSON: `{"server_url":"` + server.URL + `","device_key":"test-key"}`,
+	}
+	require.NoError(t, db.Create(&channel).Error)
+
+	resp := invokeJSONHandler(t, TestSystemWebhookChannel, http.MethodPost, "/api/v1/system/webhooks/webhook-test-channel/test", nil, withSystemWebhookAPIUser("admin-webhook", gin.Param{Key: "id", Value: channel.ChannelID}))
+	require.Equal(t, http.StatusOK, resp.Code)
+
+	body := decodeJSONBody(t, resp)
+	require.Equal(t, true, body["success"])
+	require.Equal(t, float64(http.StatusOK), body["status_code"])
+	require.Equal(t, "/test-key", receivedPath)
+
+	var stored models.WebhookChannel
+	require.NoError(t, db.Where("channel_id = ?", channel.ChannelID).First(&stored).Error)
+	require.NotNil(t, stored.LastTestAt)
+	require.WithinDuration(t, time.Now(), *stored.LastTestAt, time.Second)
+	require.Empty(t, stored.LastError)
 }

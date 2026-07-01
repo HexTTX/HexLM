@@ -25,7 +25,7 @@ import api from '@/lib/axios';
 import { cn } from '@/lib/utils';
 
 type SettingsSectionKey = 'webhooks' | 'security';
-type WebhookChannelKey = 'gogs' | 'slack' | 'discord' | 'dingtalk' | 'telegram' | 'bark' | 'teams' | 'lark' | 'matrix' | 'wecom' | 'packagist';
+type WebhookChannelKey = 'gogs' | 'slack' | 'discord' | 'dingtalk' | 'telegram' | 'bark' | 'teams' | 'feishu' | 'matrix' | 'wecom' | 'packagist';
 type WebhookConfigFieldKind = 'text' | 'password' | 'url' | 'switch' | 'alertItems';
 
 interface SettingsSection {
@@ -105,7 +105,7 @@ const webhookChannels: WebhookChannel[] = [
     { key: 'gogs', label: 'Gogs', icon: GitBranch, iconClass: 'text-[#8d6e63]' },
     { key: 'slack', label: 'Slack', icon: Hash, iconClass: 'text-[#4a154b]' },
     { key: 'teams', label: 'Microsoft Teams', icon: Building2, iconClass: 'text-[#6264a7]' },
-    { key: 'lark', label: '飞书/Lark Suite', icon: MessagesSquare, iconClass: 'text-[#00b8d9]' },
+    { key: 'feishu', label: '飞书/Lark Suite', icon: MessagesSquare, iconClass: 'text-[#00b8d9]' },
     { key: 'matrix', label: 'Matrix', icon: Network, iconClass: 'text-[#0dbd8b]' },
     { key: 'packagist', label: 'Packagist', icon: Package, iconClass: 'text-[#f28d1a]' }
 ];
@@ -214,7 +214,7 @@ const channelConfigFields: Record<WebhookChannelKey, WebhookConfigField[]> = {
     teams: [
         { key: 'webhookUrl', label: 'Webhook URL', kind: 'url', placeholder: 'https://*.webhook.office.com/...' }
     ],
-    lark: [
+    feishu: [
         { key: 'webhookUrl', label: 'Webhook URL', kind: 'url', placeholder: 'https://open.feishu.cn/open-apis/bot/v2/hook/...' },
         { key: 'secret', label: '签名密钥 Secret', kind: 'password', placeholder: '可选，启用签名校验时填写' }
     ],
@@ -296,6 +296,16 @@ const saveDraftWebhookChannel = async () => {
             ...savedWebhookChannels.value.filter(channel => channel.id !== savedChannel.id)
         ];
         selectedSavedWebhookChannelId.value = savedChannel.id;
+    } catch {
+        return;
+    }
+};
+
+const testSelectedWebhookChannel = async () => {
+    if (!selectedSavedWebhookChannelId.value) return;
+
+    try {
+        await api.post(`system/webhooks/${selectedSavedWebhookChannelId.value}/test`);
     } catch {
         return;
     }
@@ -558,6 +568,7 @@ onBeforeUnmount(() => {
                                         size="sm"
                                         class="h-8 px-3 text-xs"
                                         data-testid="webhook-config-test-button"
+                                        @click="testSelectedWebhookChannel"
                                     >
                                         测试
                                     </Button>

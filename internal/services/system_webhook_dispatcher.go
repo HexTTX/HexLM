@@ -110,6 +110,16 @@ func buildSystemWebhookRequest(provider, configJSON string, event SystemWebhookE
 		return buildDiscordWebhookRequest(config, event)
 	case models.WebhookProviderBark:
 		return buildBarkWebhookRequest(config, event)
+	case models.WebhookProviderSlack:
+		return buildSlackWebhookRequest(config, event)
+	case models.WebhookProviderTeams:
+		return buildTeamsWebhookRequest(config, event)
+	case models.WebhookProviderMatrix:
+		return buildMatrixWebhookRequest(config, event)
+	case models.WebhookProviderPackagist:
+		return buildPackagistWebhookRequest(config, event)
+	case models.WebhookProviderGogs:
+		return buildGogsWebhookRequest(config, event)
 	default:
 		return "", nil, nil, ErrInvalidWebhookProvider
 	}
@@ -204,11 +214,107 @@ func buildBarkWebhookRequest(config map[string]interface{}, event SystemWebhookE
 		return "", nil, nil, fmt.Errorf("%w: bark server_url and device_key are required", ErrWebhookDispatchConfig)
 	}
 	targetURL := strings.TrimRight(serverURL, "/") + "/" + url.PathEscape(deviceKey)
+	group := firstConfigString(config, "group")
+	if group == "" {
+		group = "HexLM"
+	}
 	return targetURL, map[string]interface{}{
 		"title": event.Title,
 		"body":  event.Message,
-		"group": "HexLM",
+		"group": group,
 	}, nil, nil
+}
+
+func buildSlackWebhookRequest(config map[string]interface{}, event SystemWebhookEvent) (string, map[string]interface{}, map[string]string, error) {
+	targetURL := firstConfigString(config, "webhook_url", "url")
+	if targetURL == "" {
+		return "", nil, nil, fmt.Errorf("%w: slack webhook_url is required", ErrWebhookDispatchConfig)
+	}
+	payload := map[string]interface{}{
+		"text": renderWebhookPlainText(event),
+		"attachments": []map[string]interface{}{
+			{
+				"color":  webhookLevelColor(event.Level),
+				"title":  event.Title,
+				"text":   event.Message,
+				"fields": slackWebhookFields(event.Fields),
+			},
+		},
+	}
+	if channel := firstConfigString(config, "channel"); channel != "" {
+		payload["channel"] = channel
+	}
+	if username := firstConfigString(config, "username"); username != "" {
+		payload["username"] = username
+	}
+	return targetURL, payload, nil, nil
+}
+
+func buildTeamsWebhookRequest(config map[string]interface{}, event SystemWebhookEvent) (string, map[string]interface{}, map[string]string, error) {
+	targetURL := firstConfigString(config, "webhook_url", "url")
+	if targetURL == "" {
+		return "", nil, nil, fmt.Errorf("%w: teams webhook_url is required", ErrWebhookDispatchConfig)
+	}
+	return targetURL, map[string]interface{}{
+		"@type":      "MessageCard",
+		"@context":   "https://schema.org/extensions",
+		"themeColor": strings.TrimPrefix(webhookLevelColor(event.Level), "#"),
+		"summary":    event.Title,
+		"title":      event.Title,
+		"text":       renderWebhookMarkdown(event),
+	}, nil, nil
+}
+
+func buildMatrixWebhookRequest(config map[string]interface{}, event SystemWebhookEvent) (string, map[string]interface{}, map[string]string, error) {
+	homeserverURL := firstConfigString(config, "homeserver_url", "server_url")
+	roomID := firstConfigString(config, "room_id")
+	accessToken := firstConfigString(config, "access_token", "token")
+	if homeserverURL == "" || roomID == "" || accessToken == "" {
+		return "", nil, nil, fmt.Errorf("%w: matrix homeserver_url, room_id and access_token are required", ErrWebhookDispatchConfig)
+	}
+	targetURL := strings.TrimRight(homeserverURL, "/") + "/_matrix/client/v3/rooms/" + roomID + "/send/m.room.message"
+	return targetURL, map[string]interface{}{
+		"msgtype":        "m.notice",
+		"body":           renderWebhookPlainText(event),
+		"format":         "org.matrix.custom.html",
+		"formatted_body": renderWebhookMarkdown(event),
+	}, map[string]string{"Authorization": "Bearer " + accessToken}, nil
+}
+
+func buildPackagistWebhookRequest(config map[string]interface{}, event SystemWebhookEvent) (string, map[string]interface{}, map[string]string, error) {
+	targetURL := firstConfigString(config, "webhook_url", "url")
+	if targetURL == "" {
+		return "", nil, nil, fmt.Errorf("%w: packagist webhook_url is required", ErrWebhookDispatchConfig)
+	}
+	return targetURL, map[string]interface{}{
+		"event_type": event.Type,
+		"title":      event.Title,
+		"message":    event.Message,
+		"repository": map[string]interface{}{
+			"name": firstNonEmpty(event.Fields["repository"], "HexLM"),
+			"url":  firstNonEmpty(event.Fields["repository_url"], ""),
+		},
+	}, nil, nil
+}
+
+func buildGogsWebhookRequest(config map[string]interface{}, event SystemWebhookEvent) (string, map[string]interface{}, map[string]string, error) {
+	targetURL := firstConfigString(config, "webhook_url", "url")
+	if targetURL == "" {
+		return "", nil, nil, fmt.Errorf("%w: gogs webhook_url is required", ErrWebhookDispatchConfig)
+	}
+	headers := map[string]string{}
+	if secret := firstConfigString(config, "secret"); secret != "" {
+		headers["X-Gogs-Signature"] = secret
+	}
+	return targetURL, map[string]interface{}{
+		"ref": "refs/heads/main",
+		"repository": map[string]interface{}{
+			"name":        firstNonEmpty(event.Fields["repository"], "HexLM"),
+			"description": event.Title,
+		},
+		"sender":  map[string]interface{}{"username": "HexLM"},
+		"message": renderWebhookPlainText(event),
+	}, headers, nil
 }
 
 func parseWebhookConfig(raw string) (map[string]interface{}, error) {
@@ -281,6 +387,38 @@ func discordWebhookFields(fields map[string]string) []map[string]interface{} {
 		})
 	}
 	return out
+}
+
+func slackWebhookFields(fields map[string]string) []map[string]interface{} {
+	out := make([]map[string]interface{}, 0, len(fields))
+	for key, value := range fields {
+		out = append(out, map[string]interface{}{
+			"title": key,
+			"value": value,
+			"short": true,
+		})
+	}
+	return out
+}
+
+func webhookLevelColor(level string) string {
+	switch level {
+	case models.WebhookLevelCritical:
+		return "#ef4444"
+	case models.WebhookLevelWarning:
+		return "#f59e0b"
+	default:
+		return "#22c55e"
+	}
+}
+
+func firstNonEmpty(values ...string) string {
+	for _, value := range values {
+		if value != "" {
+			return value
+		}
+	}
+	return ""
 }
 
 func readWebhookResponseExcerpt(body io.Reader) string {

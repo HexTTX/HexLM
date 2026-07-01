@@ -170,6 +170,38 @@ func (s *SystemWebhookService) DeleteChannel(channelID string) error {
 	return nil
 }
 
+func (s *SystemWebhookService) TestChannel(channelID string, now time.Time) (SystemWebhookDispatchResult, error) {
+	var channel models.WebhookChannel
+	if err := s.db.Where("channel_id = ?", channelID).First(&channel).Error; err != nil {
+		return SystemWebhookDispatchResult{}, err
+	}
+	event := SystemWebhookEvent{
+		Type:      "system.webhook_test",
+		Level:     models.WebhookLevelInfo,
+		Title:     "HexLM Webhook Test",
+		Message:   "This is a test notification from " + channel.Name + ".",
+		Source:    "HexLM",
+		Timestamp: now,
+		Fields: map[string]string{
+			"channel":  channel.Name,
+			"provider": channel.Provider,
+		},
+	}
+	result, dispatchErr := s.dispatcher.Dispatch(channel, event)
+	values := map[string]interface{}{
+		"last_test_at": now,
+	}
+	if dispatchErr != nil {
+		values["last_error"] = webhookDispatchErrorMessage(dispatchErr)
+	} else {
+		values["last_error"] = ""
+	}
+	if err := s.db.Model(&channel).Updates(values).Error; err != nil {
+		return result, err
+	}
+	return result, dispatchErr
+}
+
 func (s *SystemWebhookService) ListDeliveries(filters SystemWebhookDeliveryFilters, page, pageSize int) (*SystemWebhookDeliveryListResult, error) {
 	page, pageSize = normalizePage(page, pageSize)
 	query := s.applyDeliveryFilters(s.db.Model(&models.WebhookDelivery{}), filters)
@@ -325,7 +357,9 @@ func (s *SystemWebhookService) applyDeliveryFilters(query *gorm.DB, filters Syst
 func IsSupportedWebhookProvider(provider string) bool {
 	switch provider {
 	case models.WebhookProviderGeneric, models.WebhookProviderTelegram, models.WebhookProviderDingTalk,
-		models.WebhookProviderWeCom, models.WebhookProviderFeishu, models.WebhookProviderDiscord, models.WebhookProviderBark:
+		models.WebhookProviderWeCom, models.WebhookProviderFeishu, models.WebhookProviderDiscord, models.WebhookProviderBark,
+		models.WebhookProviderGogs, models.WebhookProviderSlack, models.WebhookProviderTeams, models.WebhookProviderMatrix,
+		models.WebhookProviderPackagist:
 		return true
 	default:
 		return false
