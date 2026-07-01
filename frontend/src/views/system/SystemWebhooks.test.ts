@@ -49,7 +49,12 @@ describe('SystemWebhooks', () => {
     expect(wrapper.get('[data-testid="webhook-channel-title"]').text()).toBe('钩子渠道')
     expect(wrapper.find('[data-testid="system-settings-inner-card"]').exists()).toBe(true)
     expect(wrapper.get('[data-testid="webhook-channel-select-trigger"]').text()).toContain('Telegram')
-    expect(wrapper.findAll('[data-testid^="webhook-channel-option-"]')).toHaveLength(10)
+    const providerOptions = wrapper.findAll('[data-testid^="webhook-channel-option-"]')
+    expect(providerOptions).toHaveLength(11)
+    expect(providerOptions.slice(0, 4).map((item) => item.text())).toEqual(['Telegram', 'Bark', 'Discord', '钉钉'])
+    expect(wrapper.find('[data-testid="webhook-saved-channel-empty"]').exists()).toBe(true)
+    expect(wrapper.get('[data-testid="webhook-saved-channel-empty"]').text()).toContain('保存配置后显示在这里')
+    expect(wrapper.find('[data-testid="webhook-saved-channel-list"]').exists()).toBe(false)
     expect(wrapper.get('[data-testid="webhook-config-panel"]').text()).toContain('渠道配置')
     expect(wrapper.find('[data-testid="webhook-config-card"]').exists()).toBe(true)
     expect(wrapper.get('[data-testid="webhook-log-panel"]').text()).toContain('钩子日志')
@@ -71,6 +76,20 @@ describe('SystemWebhooks', () => {
     expect(wrapper.text()).not.toContain('渠道列表')
     expect(mockedApiGet).not.toHaveBeenCalled()
     expect(mockedApiPost).not.toHaveBeenCalled()
+  })
+
+  it('renders saved webhook channels in a bounded scroll area when present', async () => {
+    const wrapper = mount(SystemWebhooks)
+
+    await wrapper.get('[data-testid="webhook-config-save-button"]').trigger('click')
+
+    expect(wrapper.find('[data-testid="webhook-saved-channel-empty"]').exists()).toBe(false)
+    const list = wrapper.get('[data-testid="webhook-saved-channel-list"]')
+    expect(list.classes()).toEqual(expect.arrayContaining(['min-h-0', 'overflow-y-auto']))
+    expect(list.classes()).not.toContain('overflow-y-scroll')
+    expect(wrapper.get('[data-testid="webhook-saved-channel-item-telegram-1"]').text()).toContain('Telegram 通道 1')
+    expect(wrapper.get('[data-testid="webhook-saved-channel-item-telegram-1"]').text()).toContain('Telegram')
+    expect(wrapper.get('[data-testid="webhook-saved-channel-item-telegram-1"]').attributes('aria-pressed')).toBe('true')
   })
 
   it('switches webhook channel configuration fields by selected channel', async () => {

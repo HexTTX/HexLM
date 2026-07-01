@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
 import type { Component } from 'vue';
 import {
+    Bell,
     Bot,
     Building2,
     ChevronDown,
@@ -23,7 +24,7 @@ import { Switch } from '@/components/ui/switch';
 import { cn } from '@/lib/utils';
 
 type SettingsSectionKey = 'webhooks' | 'security';
-type WebhookChannelKey = 'gogs' | 'slack' | 'discord' | 'dingtalk' | 'telegram' | 'teams' | 'lark' | 'matrix' | 'wecom' | 'packagist';
+type WebhookChannelKey = 'gogs' | 'slack' | 'discord' | 'dingtalk' | 'telegram' | 'bark' | 'teams' | 'lark' | 'matrix' | 'wecom' | 'packagist';
 type WebhookConfigFieldKind = 'text' | 'password' | 'url' | 'switch' | 'alertItems';
 
 interface SettingsSection {
@@ -58,8 +59,17 @@ interface WebhookAlertGroup {
     items: WebhookAlertItem[];
 }
 
+interface SavedWebhookChannel {
+    id: string;
+    provider: WebhookChannelKey;
+    name: string;
+    enabled: boolean;
+}
+
 const activeSection = ref<SettingsSectionKey>('webhooks');
 const selectedWebhookChannel = ref<WebhookChannelKey>('telegram');
+const selectedSavedWebhookChannelId = ref('');
+const savedWebhookChannels = ref<SavedWebhookChannel[]>([]);
 const isAlertItemsExpanded = ref(false);
 
 const settingsSections: SettingsSection[] = [
@@ -71,6 +81,7 @@ const defaultWebhookChannel: WebhookChannel = { key: 'telegram', label: 'Telegra
 
 const webhookChannels: WebhookChannel[] = [
     defaultWebhookChannel,
+    { key: 'bark', label: 'Bark', icon: Bell, iconClass: 'text-[#ff6b35]' },
     { key: 'discord', label: 'Discord', icon: MessageCircle, iconClass: 'text-[#5865f2]' },
     { key: 'dingtalk', label: '钉钉', icon: Bot, iconClass: 'text-[#1683ff]' },
     { key: 'wecom', label: '企业微信', icon: MessageCircle, iconClass: 'text-[#2f7dff]' },
@@ -85,6 +96,9 @@ const webhookChannels: WebhookChannel[] = [
 const selectedWebhookChannelMeta = computed<WebhookChannel>(() =>
     webhookChannels.find(channel => channel.key === selectedWebhookChannel.value) ?? defaultWebhookChannel
 );
+
+const webhookChannelMetaByKey = (key: WebhookChannelKey) =>
+    webhookChannels.find(channel => channel.key === key) ?? defaultWebhookChannel;
 
 const commonWebhookConfigFields: WebhookConfigField[] = [
     { key: 'name', label: '渠道名称', kind: 'text', placeholder: '用于区分这条通知渠道' },
@@ -150,6 +164,11 @@ const channelConfigFields: Record<WebhookChannelKey, WebhookConfigField[]> = {
         { key: 'chatId', label: 'Chat ID', kind: 'text', placeholder: '-1001234567890' },
         { key: 'topicId', label: 'Topic ID', kind: 'text', placeholder: '可选，论坛话题 ID' }
     ],
+    bark: [
+        { key: 'serverUrl', label: 'Server URL', kind: 'url', placeholder: 'https://api.day.app' },
+        { key: 'deviceKey', label: 'Device Key', kind: 'password', placeholder: 'Bark 设备密钥' },
+        { key: 'group', label: '分组', kind: 'text', placeholder: '可选，例如 HexLM' }
+    ],
     discord: [
         { key: 'webhookUrl', label: 'Webhook URL', kind: 'url', placeholder: 'https://discord.com/api/webhooks/...' },
         { key: 'username', label: '用户名', kind: 'text', placeholder: '可选，覆盖机器人名称' },
@@ -200,6 +219,21 @@ const webhookFieldDomId = (fieldIndex: number) => `webhook-config-control-${sele
 const webhookFieldDomName = (fieldIndex: number) => `hexlm-webhook-config-${selectedWebhookChannel.value}-${fieldIndex}`;
 const webhookFieldAutocomplete = (field: WebhookConfigField) => field.autocomplete ?? (field.kind === 'password' ? 'new-password' : 'off');
 const isSensitiveWebhookField = (field: WebhookConfigField) => field.kind === 'password';
+
+const saveDraftWebhookChannel = () => {
+    const channelMeta = selectedWebhookChannelMeta.value;
+    const sameProviderCount = savedWebhookChannels.value.filter(channel => channel.provider === channelMeta.key).length;
+    const nextIndex = sameProviderCount + 1;
+    const savedChannel: SavedWebhookChannel = {
+        id: `${channelMeta.key}-${nextIndex}`,
+        provider: channelMeta.key,
+        name: `${channelMeta.label} 通道 ${nextIndex}`,
+        enabled: true
+    };
+
+    savedWebhookChannels.value = [...savedWebhookChannels.value, savedChannel];
+    selectedSavedWebhookChannelId.value = savedChannel.id;
+};
 
 const tabsWidth = ref(0);
 let tabsResizeObserver: ResizeObserver | null = null;
@@ -280,10 +314,10 @@ onBeforeUnmount(() => {
                             钩子渠道
                         </div>
                         <div
-                            class="min-h-0 flex-1 rounded-md border border-border/60 bg-background/60 p-2"
+                            class="flex min-h-0 flex-1 flex-col gap-2 rounded-md border border-border/60 bg-background/60 p-2"
                             data-testid="system-settings-inner-card"
                         >
-                            <div class="flex items-center">
+                            <div class="flex shrink-0 items-center">
                                 <Select v-model="selectedWebhookChannel">
                                     <SelectTrigger
                                         class="h-8 w-full min-w-0 bg-background/80 text-xs"
@@ -315,6 +349,44 @@ onBeforeUnmount(() => {
                                         </SelectItem>
                                     </SelectContent>
                                 </Select>
+                            </div>
+                            <div
+                                v-if="savedWebhookChannels.length === 0"
+                                class="flex min-h-0 flex-1 items-center justify-center rounded-md border border-dashed border-border/60 px-2 py-4 text-center text-[11px] leading-4 text-muted-foreground"
+                                data-testid="webhook-saved-channel-empty"
+                            >
+                                保存配置后显示在这里
+                            </div>
+                            <div
+                                v-else
+                                class="min-h-0 flex-1 space-y-1 overflow-y-auto pr-1"
+                                data-testid="webhook-saved-channel-list"
+                            >
+                                <button
+                                    v-for="channel in savedWebhookChannels"
+                                    :key="channel.id"
+                                    type="button"
+                                    :data-testid="`webhook-saved-channel-item-${channel.id}`"
+                                    :aria-pressed="selectedSavedWebhookChannelId === channel.id"
+                                    :class="cn(
+                                        'flex min-h-9 w-full min-w-0 items-center gap-2 rounded-md border px-2 text-left text-[11px] leading-4 transition-colors',
+                                        selectedSavedWebhookChannelId === channel.id
+                                            ? 'border-primary/30 bg-primary/10 text-primary'
+                                            : 'border-border/50 bg-card/40 text-muted-foreground hover:bg-muted/60 hover:text-foreground'
+                                    )"
+                                    @click="selectedSavedWebhookChannelId = channel.id; selectedWebhookChannel = channel.provider"
+                                >
+                                    <component
+                                        :is="webhookChannelMetaByKey(channel.provider).icon"
+                                        :class="cn('h-3.5 w-3.5 shrink-0', webhookChannelMetaByKey(channel.provider).iconClass)"
+                                    />
+                                    <span class="min-w-0 flex-1">
+                                        <span class="block truncate font-medium">{{ channel.name }}</span>
+                                        <span class="block truncate text-[10px] opacity-75">
+                                            {{ webhookChannelMetaByKey(channel.provider).label }}
+                                        </span>
+                                    </span>
+                                </button>
                             </div>
                         </div>
                     </div>
@@ -427,6 +499,7 @@ onBeforeUnmount(() => {
                                         size="sm"
                                         class="h-8 px-3 text-xs"
                                         data-testid="webhook-config-save-button"
+                                        @click="saveDraftWebhookChannel"
                                     >
                                         保存
                                     </Button>
