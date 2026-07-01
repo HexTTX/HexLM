@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import SystemWebhooks from './SystemWebhooks.vue'
 import api from '@/lib/axios'
 
@@ -33,14 +33,44 @@ vi.mock('@/components/ui/select', () => ({
 const mockedApiGet = vi.mocked(api.get)
 const mockedApiPost = vi.mocked(api.post)
 
+const listPayload = {
+  total: 1,
+  items: [
+    {
+      channel_id: 'wh_existing',
+      name: '已有 Bark',
+      provider: 'bark',
+      enabled: true,
+      status: 'active',
+      min_level: 'warning',
+      event_types: '["system.alert"]',
+      config: '{"device_key":"****"}'
+    }
+  ]
+}
+
+const createdTelegramPayload = {
+  channel_id: 'wh_created',
+  name: 'Telegram 通道 1',
+  provider: 'telegram',
+  enabled: true,
+  status: 'active',
+  min_level: 'warning',
+  event_types: '["auth.admin_login_failed","system.alert"]',
+  config: '{"bot_token":"****","chat_id":""}'
+}
+
 describe('SystemWebhooks', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     document.body.innerHTML = '<div id="page-header-actions"></div>'
+    mockedApiGet.mockResolvedValue({ data: { total: 0, items: [] } })
+    mockedApiPost.mockResolvedValue({ data: structuredClone(createdTelegramPayload) })
   })
 
   it('renders the system settings section card without restored webhook management actions', async () => {
     const wrapper = mount(SystemWebhooks)
+    await flushPromises()
 
     expect(wrapper.find('[data-testid="system-webhooks-page"]').exists()).toBe(true)
     expect(wrapper.get('[data-testid="system-settings-card"]').text()).not.toContain('系统设置')
@@ -74,26 +104,47 @@ describe('SystemWebhooks', () => {
     expect(wrapper.text()).not.toContain('新建')
     expect(wrapper.text()).not.toContain('刷新')
     expect(wrapper.text()).not.toContain('渠道列表')
-    expect(mockedApiGet).not.toHaveBeenCalled()
+    expect(mockedApiGet).toHaveBeenCalledWith('system/webhooks', { params: { page: 1, page_size: 100 } })
     expect(mockedApiPost).not.toHaveBeenCalled()
   })
 
-  it('renders saved webhook channels in a bounded scroll area when present', async () => {
+  it('loads saved webhook channels in a bounded scroll area when present', async () => {
+    mockedApiGet.mockResolvedValueOnce({ data: structuredClone(listPayload) })
     const wrapper = mount(SystemWebhooks)
-
-    await wrapper.get('[data-testid="webhook-config-save-button"]').trigger('click')
+    await flushPromises()
 
     expect(wrapper.find('[data-testid="webhook-saved-channel-empty"]').exists()).toBe(false)
     const list = wrapper.get('[data-testid="webhook-saved-channel-list"]')
     expect(list.classes()).toEqual(expect.arrayContaining(['min-h-0', 'overflow-y-auto']))
     expect(list.classes()).not.toContain('overflow-y-scroll')
-    expect(wrapper.get('[data-testid="webhook-saved-channel-item-telegram-1"]').text()).toContain('Telegram 通道 1')
-    expect(wrapper.get('[data-testid="webhook-saved-channel-item-telegram-1"]').text()).toContain('Telegram')
-    expect(wrapper.get('[data-testid="webhook-saved-channel-item-telegram-1"]').attributes('aria-pressed')).toBe('true')
+    expect(wrapper.get('[data-testid="webhook-saved-channel-item-wh_existing"]').text()).toContain('已有 Bark')
+    expect(wrapper.get('[data-testid="webhook-saved-channel-item-wh_existing"]').text()).toContain('Bark')
+    expect(wrapper.get('[data-testid="webhook-saved-channel-item-wh_existing"]').attributes('aria-pressed')).toBe('true')
+  })
+
+  it('persists the selected webhook channel and displays the returned item', async () => {
+    const wrapper = mount(SystemWebhooks)
+    await flushPromises()
+
+    await wrapper.get('[data-testid="webhook-config-save-button"]').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPost).toHaveBeenCalledWith('system/webhooks', {
+      name: 'Telegram 通道 1',
+      provider: 'telegram',
+      enabled: true,
+      status: 'active',
+      min_level: 'warning',
+      event_types: expect.arrayContaining(['auth.admin_login_failed', 'system.alert']),
+      config: {}
+    })
+    expect(wrapper.get('[data-testid="webhook-saved-channel-item-wh_created"]').text()).toContain('Telegram 通道 1')
+    expect(wrapper.get('[data-testid="webhook-saved-channel-item-wh_created"]').attributes('aria-pressed')).toBe('true')
   })
 
   it('switches webhook channel configuration fields by selected channel', async () => {
     const wrapper = mount(SystemWebhooks)
+    await flushPromises()
 
     const configCard = wrapper.get('[data-testid="webhook-config-card"]')
     expect(configCard.text()).toContain('Bot Token')
@@ -147,6 +198,7 @@ describe('SystemWebhooks', () => {
 
   it('marks webhook configuration inputs to avoid browser password autofill', async () => {
     const wrapper = mount(SystemWebhooks)
+    await flushPromises()
 
     const channelName = wrapper.get('[data-testid="webhook-config-field-name"]')
     const botToken = wrapper.get('[data-testid="webhook-config-field-botToken"]')

@@ -21,6 +21,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
+import api from '@/lib/axios';
 import { cn } from '@/lib/utils';
 
 type SettingsSectionKey = 'webhooks' | 'security';
@@ -66,6 +67,22 @@ interface SavedWebhookChannel {
     enabled: boolean;
 }
 
+interface SystemWebhookChannelDTO {
+    channel_id: string;
+    name: string;
+    provider: string;
+    enabled: boolean;
+    status?: string;
+    min_level?: string;
+    event_types?: string;
+    config?: string;
+}
+
+interface SystemWebhookChannelListResponse {
+    total: number;
+    items: SystemWebhookChannelDTO[];
+}
+
 const activeSection = ref<SettingsSectionKey>('webhooks');
 const selectedWebhookChannel = ref<WebhookChannelKey>('telegram');
 const selectedSavedWebhookChannelId = ref('');
@@ -99,6 +116,9 @@ const selectedWebhookChannelMeta = computed<WebhookChannel>(() =>
 
 const webhookChannelMetaByKey = (key: WebhookChannelKey) =>
     webhookChannels.find(channel => channel.key === key) ?? defaultWebhookChannel;
+
+const isWebhookChannelKey = (value: string): value is WebhookChannelKey =>
+    webhookChannels.some(channel => channel.key === value);
 
 const commonWebhookConfigFields: WebhookConfigField[] = [
     { key: 'name', label: '渠道名称', kind: 'text', placeholder: '用于区分这条通知渠道' },
@@ -220,19 +240,65 @@ const webhookFieldDomName = (fieldIndex: number) => `hexlm-webhook-config-${sele
 const webhookFieldAutocomplete = (field: WebhookConfigField) => field.autocomplete ?? (field.kind === 'password' ? 'new-password' : 'off');
 const isSensitiveWebhookField = (field: WebhookConfigField) => field.kind === 'password';
 
-const saveDraftWebhookChannel = () => {
+const mapWebhookChannelDTO = (channel: SystemWebhookChannelDTO): SavedWebhookChannel | null => {
+    if (!channel.channel_id || !isWebhookChannelKey(channel.provider)) return null;
+
+    return {
+        id: channel.channel_id,
+        provider: channel.provider,
+        name: channel.name || `${webhookChannelMetaByKey(channel.provider).label} 通道`,
+        enabled: channel.enabled
+    };
+};
+
+const loadSavedWebhookChannels = async () => {
+    try {
+        const response = await api.get<SystemWebhookChannelListResponse>('system/webhooks', {
+            params: { page: 1, page_size: 100 }
+        });
+        const channels = response.data.items
+            .map(mapWebhookChannelDTO)
+            .filter((channel): channel is SavedWebhookChannel => channel !== null);
+
+        savedWebhookChannels.value = channels;
+        const selected = channels[0];
+        if (selected) {
+            selectedSavedWebhookChannelId.value = selected.id;
+            selectedWebhookChannel.value = selected.provider;
+        }
+    } catch {
+        savedWebhookChannels.value = [];
+    }
+};
+
+const nextWebhookChannelName = () => {
     const channelMeta = selectedWebhookChannelMeta.value;
     const sameProviderCount = savedWebhookChannels.value.filter(channel => channel.provider === channelMeta.key).length;
-    const nextIndex = sameProviderCount + 1;
-    const savedChannel: SavedWebhookChannel = {
-        id: `${channelMeta.key}-${nextIndex}`,
-        provider: channelMeta.key,
-        name: `${channelMeta.label} 通道 ${nextIndex}`,
-        enabled: true
-    };
+    return `${channelMeta.label} 通道 ${sameProviderCount + 1}`;
+};
 
-    savedWebhookChannels.value = [...savedWebhookChannels.value, savedChannel];
-    selectedSavedWebhookChannelId.value = savedChannel.id;
+const saveDraftWebhookChannel = async () => {
+    try {
+        const response = await api.post<SystemWebhookChannelDTO>('system/webhooks', {
+            name: nextWebhookChannelName(),
+            provider: selectedWebhookChannel.value,
+            enabled: true,
+            status: 'active',
+            min_level: 'warning',
+            event_types: selectedWebhookAlertKeys.value,
+            config: {}
+        });
+        const savedChannel = mapWebhookChannelDTO(response.data);
+        if (!savedChannel) return;
+
+        savedWebhookChannels.value = [
+            savedChannel,
+            ...savedWebhookChannels.value.filter(channel => channel.id !== savedChannel.id)
+        ];
+        selectedSavedWebhookChannelId.value = savedChannel.id;
+    } catch {
+        return;
+    }
 };
 
 const tabsWidth = ref(0);
@@ -261,6 +327,7 @@ const syncTabsWidth = () => {
 
 onMounted(() => {
     nextTick(syncTabsWidth);
+    void loadSavedWebhookChannels();
 });
 
 onBeforeUnmount(() => {
