@@ -1,9 +1,14 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
+import ListEmptyState from '@/components/ListEmptyState.vue';
+import ListLoadingState from '@/components/ListLoadingState.vue';
+import StaleDataAlert from '@/components/StaleDataAlert.vue';
 import { cn } from '@/lib/utils';
+import api from '@/lib/axios';
+import { getErrorMessage } from '@/utils/errors';
 import {
     Activity,
     BellRing,
@@ -38,6 +43,7 @@ interface WebhookChannel {
     minLevel: 'info' | 'warning' | 'critical';
     eventTypes: string[];
     endpointLabel: string;
+    configSummary: string[];
     successRate: number;
     lastDelivery: string;
     pending: number;
@@ -53,112 +59,34 @@ interface DeliveryLog {
     time: string;
 }
 
-const channels = ref<WebhookChannel[]>([
-    {
-        id: 'ops-dingtalk',
-        name: '运维群告警',
-        provider: 'dingtalk',
-        providerLabel: '钉钉',
-        icon: MessageCircle,
-        status: 'active',
-        minLevel: 'warning',
-        eventTypes: ['system.alert', 'payment.failed'],
-        endpointLabel: 'oapi.dingtalk.com/robot/send',
-        successRate: 99.2,
-        lastDelivery: '2 分钟前',
-        pending: 0,
-    },
-    {
-        id: 'telegram-admin',
-        name: 'Telegram',
-        provider: 'telegram',
-        providerLabel: 'Telegram',
-        icon: Bot,
-        status: 'active',
-        minLevel: 'critical',
-        eventTypes: ['system.alert'],
-        endpointLabel: 'api.telegram.org/bot***/sendMessage',
-        successRate: 97.8,
-        lastDelivery: '12 分钟前',
-        pending: 1,
-    },
-    {
-        id: 'wecom-duty',
-        name: '企业微信',
-        provider: 'wecom',
-        providerLabel: '企业微信',
-        icon: MessageSquare,
-        status: 'inactive',
-        minLevel: 'warning',
-        eventTypes: ['order.deliver_failed'],
-        endpointLabel: 'qyapi.weixin.qq.com/cgi-bin/webhook',
-        successRate: 0,
-        lastDelivery: '未启用',
-        pending: 0,
-    },
-    {
-        id: 'feishu-team',
-        name: '飞书',
-        provider: 'feishu',
-        providerLabel: '飞书',
-        icon: Send,
-        status: 'active',
-        minLevel: 'info',
-        eventTypes: ['release.published', 'system.alert'],
-        endpointLabel: 'open.feishu.cn/open-apis/bot',
-        successRate: 100,
-        lastDelivery: '28 分钟前',
-        pending: 0,
-    },
-    {
-        id: 'discord-build',
-        name: 'Discord',
-        provider: 'discord',
-        providerLabel: 'Discord',
-        icon: Radio,
-        status: 'active',
-        minLevel: 'warning',
-        eventTypes: ['ci.failed'],
-        endpointLabel: 'discord.com/api/webhooks',
-        successRate: 96.4,
-        lastDelivery: '1 小时前',
-        pending: 2,
-    },
-    {
-        id: 'bark-mobile',
-        name: '移动端提醒',
-        provider: 'bark',
-        providerLabel: 'Bark',
-        icon: Smartphone,
-        status: 'active',
-        minLevel: 'critical',
-        eventTypes: ['payment.failed', 'system.alert'],
-        endpointLabel: 'Bark 服务器 / device key',
-        successRate: 98.5,
-        lastDelivery: '4 分钟前',
-        pending: 0,
-    },
-    {
-        id: 'generic-audit',
-        name: '通用 Webhook',
-        provider: 'generic',
-        providerLabel: '通用 Webhook',
-        icon: Webhook,
-        status: 'active',
-        minLevel: 'info',
-        eventTypes: ['*'],
-        endpointLabel: 'https://hooks.internal.example',
-        successRate: 99.9,
-        lastDelivery: '刚刚',
-        pending: 0,
-    },
-]);
+interface RawWebhookChannel {
+    channel_id: string;
+    name: string;
+    provider: WebhookProvider;
+    enabled: boolean;
+    status: WebhookStatus;
+    min_level: 'info' | 'warning' | 'critical';
+    event_types?: string;
+    config?: string;
+    updated_at?: string;
+    last_test_at?: string;
+}
 
-const deliveryLogs = ref<DeliveryLog[]>([
-    { id: 'del-1', channel: '运维群告警', eventType: 'payment.failed', level: 'critical', status: 'success', attempts: 1, time: '15:06' },
-    { id: 'del-2', channel: 'Discord', eventType: 'ci.failed', level: 'warning', status: 'retrying', attempts: 2, time: '14:58' },
-    { id: 'del-3', channel: 'Telegram', eventType: 'system.alert', level: 'critical', status: 'failed', attempts: 3, time: '14:41' },
-]);
+interface RawWebhookDelivery {
+    delivery_id: string;
+    channel_id: string;
+    event_type: string;
+    level: 'info' | 'warning' | 'critical';
+    status: DeliveryStatus;
+    attempts: number;
+    created_at?: string;
+}
+
+const channels = ref<WebhookChannel[]>([]);
+const deliveryLogs = ref<DeliveryLog[]>([]);
+const loading = ref(false);
+const loadError = ref('');
+const hasLoaded = ref(false);
 
 const selectedChannelId = ref(channels.value[0]?.id ?? '');
 const selectedChannel = computed(() => channels.value.find(channel => channel.id === selectedChannelId.value) ?? channels.value[0]);
@@ -171,6 +99,8 @@ const avgSuccessRate = computed(() => {
     return active.reduce((total, channel) => total + channel.successRate, 0) / active.length;
 });
 
+const hasStaleData = computed(() => Boolean(loadError.value && hasLoaded.value && channels.value.length > 0));
+
 const providerPalette: Record<WebhookProvider, string> = {
     telegram: 'border-sky-500/30 bg-sky-500/10 text-sky-600 dark:text-sky-300',
     dingtalk: 'border-blue-500/30 bg-blue-500/10 text-blue-600 dark:text-blue-300',
@@ -179,6 +109,16 @@ const providerPalette: Record<WebhookProvider, string> = {
     discord: 'border-indigo-500/30 bg-indigo-500/10 text-indigo-600 dark:text-indigo-300',
     bark: 'border-rose-500/30 bg-rose-500/10 text-rose-600 dark:text-rose-300',
     generic: 'border-zinc-500/30 bg-zinc-500/10 text-zinc-600 dark:text-zinc-300',
+};
+
+const providerMeta: Record<WebhookProvider, { label: string; icon: Component; fallbackEndpoint: string }> = {
+    telegram: { label: 'Telegram', icon: Bot, fallbackEndpoint: 'api.telegram.org/bot***/sendMessage' },
+    dingtalk: { label: '钉钉', icon: MessageCircle, fallbackEndpoint: 'oapi.dingtalk.com/robot/send' },
+    wecom: { label: '企业微信', icon: MessageSquare, fallbackEndpoint: 'qyapi.weixin.qq.com/cgi-bin/webhook' },
+    feishu: { label: '飞书', icon: Send, fallbackEndpoint: 'open.feishu.cn/open-apis/bot' },
+    discord: { label: 'Discord', icon: Radio, fallbackEndpoint: 'discord.com/api/webhooks' },
+    bark: { label: 'Bark', icon: Smartphone, fallbackEndpoint: 'Bark 服务器 / device key' },
+    generic: { label: '通用 Webhook', icon: Webhook, fallbackEndpoint: 'https://hooks.example' },
 };
 
 const statusText: Record<WebhookStatus, string> = {
@@ -195,6 +135,93 @@ const deliveryStatusText: Record<DeliveryStatus, string> = {
 function selectChannel(channel: WebhookChannel) {
     selectedChannelId.value = channel.id;
 }
+
+async function loadWebhooks() {
+    loading.value = true;
+    loadError.value = '';
+    try {
+        const [channelRes, deliveryRes] = await Promise.all([
+            api.get('/system/webhooks'),
+            api.get('/system/webhook-deliveries'),
+        ]);
+        channels.value = normalizeWebhookChannels(channelRes.data?.items ?? []);
+        deliveryLogs.value = normalizeWebhookDeliveries(deliveryRes.data?.items ?? [], channels.value);
+        if (!channels.value.some(channel => channel.id === selectedChannelId.value)) {
+            selectedChannelId.value = channels.value[0]?.id ?? '';
+        }
+        hasLoaded.value = true;
+    } catch (error) {
+        loadError.value = getErrorMessage(error, '网络钩子暂时不可用');
+    } finally {
+        loading.value = false;
+    }
+}
+
+function normalizeWebhookChannels(items: RawWebhookChannel[]): WebhookChannel[] {
+    return items.map((item) => {
+        const provider = providerMeta[item.provider] ? item.provider : 'generic';
+        const configSummary = summarizeWebhookConfig(item.config ?? '');
+        return {
+            id: item.channel_id,
+            name: item.name,
+            provider,
+            providerLabel: providerMeta[provider].label,
+            icon: providerMeta[provider].icon,
+            status: item.enabled && item.status === 'active' ? 'active' : 'inactive',
+            minLevel: item.min_level || 'warning',
+            eventTypes: parseEventTypes(item.event_types),
+            endpointLabel: configSummary[0] ?? providerMeta[provider].fallbackEndpoint,
+            configSummary,
+            successRate: 0,
+            lastDelivery: formatShortTime(item.last_test_at || item.updated_at),
+            pending: 0,
+        };
+    });
+}
+
+function normalizeWebhookDeliveries(items: RawWebhookDelivery[], channelItems: WebhookChannel[]): DeliveryLog[] {
+    const nameByChannel = new Map(channelItems.map(channel => [channel.id, channel.name]));
+    return items.slice(0, 6).map((item) => ({
+        id: item.delivery_id,
+        channel: nameByChannel.get(item.channel_id) ?? item.channel_id,
+        eventType: item.event_type,
+        level: item.level,
+        status: item.status,
+        attempts: item.attempts,
+        time: formatShortTime(item.created_at),
+    }));
+}
+
+function parseEventTypes(raw?: string): string[] {
+    if (!raw || raw === 'null') return ['*'];
+    try {
+        const parsed = JSON.parse(raw);
+        return Array.isArray(parsed) && parsed.length > 0 ? parsed : ['*'];
+    } catch {
+        return ['*'];
+    }
+}
+
+function summarizeWebhookConfig(raw: string): string[] {
+    if (!raw) return [];
+    try {
+        const data = JSON.parse(raw) as Record<string, unknown>;
+        return Object.entries(data)
+            .filter(([, value]) => typeof value === 'string' && value !== '')
+            .map(([key, value]) => `${key}: ${value}`);
+    } catch {
+        return [];
+    }
+}
+
+function formatShortTime(raw?: string) {
+    if (!raw) return '-';
+    const date = new Date(raw);
+    if (Number.isNaN(date.getTime())) return raw;
+    return date.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false });
+}
+
+onMounted(loadWebhooks);
 </script>
 
 <template>
@@ -205,8 +232,8 @@ function selectChannel(channel: WebhookChannel) {
                 <p class="mt-1 text-sm text-muted-foreground">统一管理系统级外部通知，覆盖告警、支付异常、发版和审计事件。</p>
             </div>
             <div class="flex items-center gap-2">
-                <Button variant="outline" size="sm" class="h-8 text-xs">
-                    <RefreshCw class="mr-1.5 h-3.5 w-3.5" />
+                <Button data-testid="webhook-refresh" variant="outline" size="sm" class="h-8 text-xs" :disabled="loading" @click="loadWebhooks">
+                    <RefreshCw :class="cn('mr-1.5 h-3.5 w-3.5', loading && 'animate-spin')" />
                     刷新
                 </Button>
                 <Button size="sm" class="h-8 text-xs">
@@ -216,6 +243,28 @@ function selectChannel(channel: WebhookChannel) {
             </div>
         </div>
 
+        <ListLoadingState v-if="loading && !hasLoaded" message="正在加载网络钩子..." />
+
+        <ListEmptyState
+            v-else-if="loadError && !hasLoaded"
+            :icon="Webhook"
+            :message="`网络钩子暂时不可用：${loadError}`"
+        />
+
+        <ListEmptyState
+            v-else-if="!loading && channels.length === 0"
+            :icon="Webhook"
+            message="暂无网络钩子渠道"
+            compact
+        />
+
+        <template v-else>
+        <StaleDataAlert
+            v-if="hasStaleData"
+            title="当前显示的是上次成功加载的网络钩子"
+            :message="loadError"
+        />
+
         <div class="grid gap-3 md:grid-cols-4">
             <Card class="shadow-none border-muted">
                 <CardContent class="p-4">
@@ -224,7 +273,7 @@ function selectChannel(channel: WebhookChannel) {
                         <BellRing class="h-4 w-4 text-primary" />
                     </div>
                     <div class="mt-3 text-2xl font-semibold">{{ activeChannels }}</div>
-                    <p class="mt-1 text-xs text-muted-foreground">共 {{ channels.length }} 个渠道模板</p>
+                    <p class="mt-1 text-xs text-muted-foreground">共 {{ channels.length }} 个渠道</p>
                 </CardContent>
             </Card>
             <Card class="shadow-none border-muted">
@@ -337,8 +386,9 @@ function selectChannel(channel: WebhookChannel) {
                                     </Badge>
                                 </div>
                             </div>
-                            <div class="rounded-md border border-dashed border-border/70 bg-muted/30 p-3 text-xs text-muted-foreground">
-                                {{ selectedChannel?.endpointLabel }}
+                            <div class="space-y-1 rounded-md border border-dashed border-border/70 bg-muted/30 p-3 text-xs text-muted-foreground">
+                                <div v-for="item in selectedChannel?.configSummary" :key="item">{{ item }}</div>
+                                <div v-if="!selectedChannel?.configSummary.length">{{ selectedChannel?.endpointLabel }}</div>
                             </div>
                         </div>
                     </CardContent>
@@ -354,7 +404,9 @@ function selectChannel(channel: WebhookChannel) {
                             <Badge variant="outline" class="text-[10px]">最近 3 条</Badge>
                         </div>
                         <div class="space-y-2">
+                            <ListEmptyState v-if="deliveryLogs.length === 0" :icon="ClipboardList" message="暂无投递日志" compact />
                             <div
+                                v-else
                                 v-for="log in deliveryLogs"
                                 :key="log.id"
                                 class="rounded-md border border-border/60 p-3"
@@ -382,5 +434,6 @@ function selectChannel(channel: WebhookChannel) {
                 </Card>
             </div>
         </div>
+        </template>
     </div>
 </template>
