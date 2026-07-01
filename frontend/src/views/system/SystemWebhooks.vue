@@ -47,6 +47,7 @@ interface WebhookConfigField {
     kind: WebhookConfigFieldKind;
     placeholder?: string;
     autocomplete?: string;
+    configKey?: string;
 }
 
 interface WebhookAlertItem {
@@ -65,6 +66,10 @@ interface SavedWebhookChannel {
     provider: WebhookChannelKey;
     name: string;
     enabled: boolean;
+    status: string;
+    minLevel: string;
+    eventTypes: string[];
+    config: Record<string, string>;
 }
 
 interface SystemWebhookChannelDTO {
@@ -109,6 +114,10 @@ const savedWebhookChannels = ref<SavedWebhookChannel[]>([]);
 const webhookDeliveries = ref<WebhookDeliveryDTO[]>([]);
 const selectedWebhookDeliveryId = ref('');
 const isAlertItemsExpanded = ref(false);
+const webhookConfigForm = ref<Record<string, string | boolean>>({
+    name: '',
+    enabled: true
+});
 
 const settingsSections: SettingsSection[] = [
     { key: 'webhooks', label: '网络钩子', icon: Webhook },
@@ -201,51 +210,51 @@ const selectedWebhookAlertKeys = ref<string[]>([
 
 const channelConfigFields: Record<WebhookChannelKey, WebhookConfigField[]> = {
     telegram: [
-        { key: 'botToken', label: 'Bot Token', kind: 'password', placeholder: '123456:ABC-DEF...' },
-        { key: 'chatId', label: 'Chat ID', kind: 'text', placeholder: '-1001234567890' },
-        { key: 'topicId', label: 'Topic ID', kind: 'text', placeholder: '可选，论坛话题 ID' }
+        { key: 'botToken', label: 'Bot Token', kind: 'password', placeholder: '123456:ABC-DEF...', configKey: 'bot_token' },
+        { key: 'chatId', label: 'Chat ID', kind: 'text', placeholder: '-1001234567890', configKey: 'chat_id' },
+        { key: 'topicId', label: 'Topic ID', kind: 'text', placeholder: '可选，论坛话题 ID', configKey: 'topic_id' }
     ],
     bark: [
-        { key: 'serverUrl', label: 'Server URL', kind: 'url', placeholder: 'https://api.day.app' },
-        { key: 'deviceKey', label: 'Device Key', kind: 'password', placeholder: 'Bark 设备密钥' },
+        { key: 'serverUrl', label: 'Server URL', kind: 'url', placeholder: 'https://api.day.app', configKey: 'server_url' },
+        { key: 'deviceKey', label: 'Device Key', kind: 'password', placeholder: 'Bark 设备密钥', configKey: 'device_key' },
         { key: 'group', label: '分组', kind: 'text', placeholder: '可选，例如 HexLM' }
     ],
     discord: [
-        { key: 'webhookUrl', label: 'Webhook URL', kind: 'url', placeholder: 'https://discord.com/api/webhooks/...' },
+        { key: 'webhookUrl', label: 'Webhook URL', kind: 'url', placeholder: 'https://discord.com/api/webhooks/...', configKey: 'webhook_url' },
         { key: 'username', label: '用户名', kind: 'text', placeholder: '可选，覆盖机器人名称' },
-        { key: 'avatarUrl', label: '头像 URL', kind: 'url', placeholder: '可选，覆盖机器人头像' }
+        { key: 'avatarUrl', label: '头像 URL', kind: 'url', placeholder: '可选，覆盖机器人头像', configKey: 'avatar_url' }
     ],
     dingtalk: [
-        { key: 'webhookUrl', label: 'Webhook URL', kind: 'url', placeholder: 'https://oapi.dingtalk.com/robot/send?...' },
+        { key: 'webhookUrl', label: 'Webhook URL', kind: 'url', placeholder: 'https://oapi.dingtalk.com/robot/send?...', configKey: 'webhook_url' },
         { key: 'secret', label: '加签密钥 Secret', kind: 'password', placeholder: 'SEC...' },
         { key: 'keyword', label: '关键词', kind: 'text', placeholder: '可选，安全设置关键词' }
     ],
     wecom: [
-        { key: 'webhookUrl', label: 'Webhook URL', kind: 'url', placeholder: 'https://qyapi.weixin.qq.com/cgi-bin/webhook/send?...' }
+        { key: 'webhookUrl', label: 'Webhook URL', kind: 'url', placeholder: 'https://qyapi.weixin.qq.com/cgi-bin/webhook/send?...', configKey: 'webhook_url' }
     ],
     gogs: [
-        { key: 'webhookUrl', label: 'Webhook URL', kind: 'url', placeholder: 'https://gogs.example.com/webhook' },
+        { key: 'webhookUrl', label: 'Webhook URL', kind: 'url', placeholder: 'https://gogs.example.com/webhook', configKey: 'webhook_url' },
         { key: 'secret', label: 'Secret', kind: 'password', placeholder: '可选，用于请求签名' }
     ],
     slack: [
-        { key: 'webhookUrl', label: 'Webhook URL', kind: 'url', placeholder: 'https://hooks.slack.com/services/...' },
+        { key: 'webhookUrl', label: 'Webhook URL', kind: 'url', placeholder: 'https://hooks.slack.com/services/...', configKey: 'webhook_url' },
         { key: 'channel', label: '频道', kind: 'text', placeholder: '可选，例如 #alerts' },
         { key: 'username', label: '用户名', kind: 'text', placeholder: '可选，覆盖机器人名称' }
     ],
     teams: [
-        { key: 'webhookUrl', label: 'Webhook URL', kind: 'url', placeholder: 'https://*.webhook.office.com/...' }
+        { key: 'webhookUrl', label: 'Webhook URL', kind: 'url', placeholder: 'https://*.webhook.office.com/...', configKey: 'webhook_url' }
     ],
     feishu: [
-        { key: 'webhookUrl', label: 'Webhook URL', kind: 'url', placeholder: 'https://open.feishu.cn/open-apis/bot/v2/hook/...' },
+        { key: 'webhookUrl', label: 'Webhook URL', kind: 'url', placeholder: 'https://open.feishu.cn/open-apis/bot/v2/hook/...', configKey: 'webhook_url' },
         { key: 'secret', label: '签名密钥 Secret', kind: 'password', placeholder: '可选，启用签名校验时填写' }
     ],
     matrix: [
-        { key: 'homeserverUrl', label: 'Homeserver URL', kind: 'url', placeholder: 'https://matrix.example.com' },
-        { key: 'roomId', label: 'Room ID', kind: 'text', placeholder: '!roomid:matrix.example.com' },
-        { key: 'accessToken', label: 'Access Token', kind: 'password', placeholder: 'syt_...' }
+        { key: 'homeserverUrl', label: 'Homeserver URL', kind: 'url', placeholder: 'https://matrix.example.com', configKey: 'homeserver_url' },
+        { key: 'roomId', label: 'Room ID', kind: 'text', placeholder: '!roomid:matrix.example.com', configKey: 'room_id' },
+        { key: 'accessToken', label: 'Access Token', kind: 'password', placeholder: 'syt_...', configKey: 'access_token' }
     ],
     packagist: [
-        { key: 'webhookUrl', label: 'Webhook URL', kind: 'url', placeholder: 'https://packagist.org/api/update-package?...' },
+        { key: 'webhookUrl', label: 'Webhook URL', kind: 'url', placeholder: 'https://packagist.org/api/update-package?...', configKey: 'webhook_url' },
         { key: 'token', label: 'Token', kind: 'password', placeholder: '可选，私有包或受限接口使用' }
     ]
 };
@@ -261,6 +270,37 @@ const webhookFieldDomName = (fieldIndex: number) => `hexlm-webhook-config-${sele
 const webhookFieldAutocomplete = (field: WebhookConfigField) => field.autocomplete ?? (field.kind === 'password' ? 'new-password' : 'off');
 const isSensitiveWebhookField = (field: WebhookConfigField) => field.kind === 'password';
 
+const configFieldKey = (field: WebhookConfigField) => field.configKey ?? field.key;
+
+const parseWebhookConfig = (raw?: string): Record<string, string> => {
+    if (!raw) return {};
+    try {
+        const parsed = JSON.parse(raw) as Record<string, unknown>;
+        return Object.fromEntries(
+            Object.entries(parsed).map(([key, value]) => [key, typeof value === 'string' ? value : String(value ?? '')])
+        );
+    } catch {
+        return {};
+    }
+};
+
+const parseWebhookEventTypes = (raw?: string): string[] => {
+    if (!raw) return [];
+    try {
+        const parsed = JSON.parse(raw) as unknown;
+        return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === 'string') : [];
+    } catch {
+        return [];
+    }
+};
+
+const resetWebhookForm = (provider: WebhookChannelKey = selectedWebhookChannel.value) => {
+    webhookConfigForm.value = { name: '', enabled: true };
+    channelConfigFields[provider].forEach(field => {
+        webhookConfigForm.value[field.key] = '';
+    });
+};
+
 const mapWebhookChannelDTO = (channel: SystemWebhookChannelDTO): SavedWebhookChannel | null => {
     if (!channel.channel_id || !isWebhookChannelKey(channel.provider)) return null;
 
@@ -268,8 +308,31 @@ const mapWebhookChannelDTO = (channel: SystemWebhookChannelDTO): SavedWebhookCha
         id: channel.channel_id,
         provider: channel.provider,
         name: channel.name || `${webhookChannelMetaByKey(channel.provider).label} 通道`,
+        enabled: channel.enabled,
+        status: channel.status || 'active',
+        minLevel: channel.min_level || 'warning',
+        eventTypes: parseWebhookEventTypes(channel.event_types),
+        config: parseWebhookConfig(channel.config)
+    };
+};
+
+const applyWebhookChannelToForm = (channel: SavedWebhookChannel) => {
+    selectedSavedWebhookChannelId.value = channel.id;
+    selectedWebhookChannel.value = channel.provider;
+    webhookConfigForm.value = {
+        name: channel.name,
         enabled: channel.enabled
     };
+    channelConfigFields[channel.provider].forEach(field => {
+        webhookConfigForm.value[field.key] = channel.config[configFieldKey(field)] ?? '';
+    });
+    selectedWebhookAlertKeys.value = channel.eventTypes.length > 0 ? [...channel.eventTypes] : [];
+};
+
+const startNewWebhookChannel = (provider: WebhookChannelKey) => {
+    selectedWebhookChannel.value = provider;
+    selectedSavedWebhookChannelId.value = '';
+    resetWebhookForm(provider);
 };
 
 const loadSavedWebhookChannels = async () => {
@@ -284,8 +347,7 @@ const loadSavedWebhookChannels = async () => {
         savedWebhookChannels.value = channels;
         const selected = channels[0];
         if (selected) {
-            selectedSavedWebhookChannelId.value = selected.id;
-            selectedWebhookChannel.value = selected.provider;
+            applyWebhookChannelToForm(selected);
         }
     } catch {
         savedWebhookChannels.value = [];
@@ -298,17 +360,30 @@ const nextWebhookChannelName = () => {
     return `${channelMeta.label} 通道 ${sameProviderCount + 1}`;
 };
 
+const buildWebhookConfigPayload = () => {
+    const config: Record<string, string> = {};
+    channelConfigFields[selectedWebhookChannel.value].forEach(field => {
+        config[configFieldKey(field)] = String(webhookConfigForm.value[field.key] ?? '');
+    });
+    return config;
+};
+
+const buildWebhookPayload = () => ({
+    name: String(webhookConfigForm.value.name || '').trim() || nextWebhookChannelName(),
+    provider: selectedWebhookChannel.value,
+    enabled: Boolean(webhookConfigForm.value.enabled),
+    status: 'active',
+    min_level: 'warning',
+    event_types: selectedWebhookAlertKeys.value,
+    config: buildWebhookConfigPayload()
+});
+
 const saveDraftWebhookChannel = async () => {
     try {
-        const response = await api.post<SystemWebhookChannelDTO>('system/webhooks', {
-            name: nextWebhookChannelName(),
-            provider: selectedWebhookChannel.value,
-            enabled: true,
-            status: 'active',
-            min_level: 'warning',
-            event_types: selectedWebhookAlertKeys.value,
-            config: {}
-        });
+        const payload = buildWebhookPayload();
+        const response = selectedSavedWebhookChannelId.value
+            ? await api.put<SystemWebhookChannelDTO>(`system/webhooks/${selectedSavedWebhookChannelId.value}`, payload)
+            : await api.post<SystemWebhookChannelDTO>('system/webhooks', payload);
         const savedChannel = mapWebhookChannelDTO(response.data);
         if (!savedChannel) return;
 
@@ -316,7 +391,7 @@ const saveDraftWebhookChannel = async () => {
             savedChannel,
             ...savedWebhookChannels.value.filter(channel => channel.id !== savedChannel.id)
         ];
-        selectedSavedWebhookChannelId.value = savedChannel.id;
+        applyWebhookChannelToForm(savedChannel);
     } catch {
         return;
     }
@@ -440,7 +515,7 @@ onBeforeUnmount(() => {
                             data-testid="system-settings-inner-card"
                         >
                             <div class="flex shrink-0 items-center">
-                                <Select v-model="selectedWebhookChannel">
+                                <Select :model-value="selectedWebhookChannel" @update:model-value="startNewWebhookChannel($event as WebhookChannelKey)">
                                     <SelectTrigger
                                         class="h-8 w-full min-w-0 bg-background/80 text-xs"
                                         data-testid="webhook-channel-select-trigger"
@@ -496,7 +571,7 @@ onBeforeUnmount(() => {
                                             ? 'border-primary/30 bg-primary/10 text-primary'
                                             : 'border-border/50 bg-card/40 text-muted-foreground hover:bg-muted/60 hover:text-foreground'
                                     )"
-                                    @click="selectedSavedWebhookChannelId = channel.id; selectedWebhookChannel = channel.provider"
+                                    @click="applyWebhookChannelToForm(channel)"
                                 >
                                     <component
                                         :is="webhookChannelMetaByKey(channel.provider).icon"
@@ -536,6 +611,7 @@ onBeforeUnmount(() => {
                                             </Label>
                                             <div class="flex h-8 items-center rounded-md border border-input bg-card/50 px-3">
                                                 <Switch
+                                                    v-model="webhookConfigForm[field.key] as boolean"
                                                     :id="webhookFieldDomId(fieldIndex)"
                                                     :data-testid="`webhook-config-field-${field.key}`"
                                                 />
@@ -593,6 +669,7 @@ onBeforeUnmount(() => {
                                                 {{ field.label }}
                                             </Label>
                                             <Input
+                                                :model-value="String(webhookConfigForm[field.key] ?? '')"
                                                 :id="webhookFieldDomId(fieldIndex)"
                                                 :name="webhookFieldDomName(fieldIndex)"
                                                 class="h-8 min-w-0 bg-card/50 pl-3.5 text-xs"
@@ -602,6 +679,7 @@ onBeforeUnmount(() => {
                                                 :data-1p-ignore="isSensitiveWebhookField(field) ? 'true' : undefined"
                                                 :placeholder="field.placeholder"
                                                 :data-testid="`webhook-config-field-${field.key}`"
+                                                @update:model-value="webhookConfigForm[field.key] = String($event)"
                                             />
                                         </template>
                                     </div>

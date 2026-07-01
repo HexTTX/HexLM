@@ -1,17 +1,19 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
+import { defineComponent } from 'vue'
 import SystemWebhooks from './SystemWebhooks.vue'
 import api from '@/lib/axios'
 
 vi.mock('@/lib/axios', () => ({
   default: {
     get: vi.fn(),
-    post: vi.fn()
+    post: vi.fn(),
+    put: vi.fn()
   }
 }))
 
 vi.mock('@/components/ui/select', () => ({
-  Select: {
+  Select: defineComponent({
     props: ['modelValue'],
     emits: ['update:modelValue'],
     provide() {
@@ -20,7 +22,7 @@ vi.mock('@/components/ui/select', () => ({
       }
     },
     template: '<div data-testid="select-root"><slot /></div>'
-  },
+  }),
   SelectTrigger: { template: '<button type="button"><slot /></button>' },
   SelectContent: { template: '<div data-testid="select-content"><slot /></div>' },
   SelectItem: {
@@ -32,6 +34,7 @@ vi.mock('@/components/ui/select', () => ({
 
 const mockedApiGet = vi.mocked(api.get)
 const mockedApiPost = vi.mocked(api.post)
+const mockedApiPut = vi.mocked(api.put)
 
 const listPayload = {
   total: 1,
@@ -44,7 +47,7 @@ const listPayload = {
       status: 'active',
       min_level: 'warning',
       event_types: '["system.alert"]',
-      config: '{"device_key":"****"}'
+      config: '{"server_url":"https://api.day.app","device_key":"****","group":"HexLM"}'
     }
   ]
 }
@@ -70,13 +73,13 @@ const deliveryPayload = {
 
 const createdTelegramPayload = {
   channel_id: 'wh_created',
-  name: 'Telegram 通道 1',
+  name: '运维通知',
   provider: 'telegram',
   enabled: true,
   status: 'active',
   min_level: 'warning',
   event_types: '["auth.admin_login_failed","system.alert"]',
-  config: '{"bot_token":"****","chat_id":""}'
+  config: '{"bot_token":"****","chat_id":"-1001234567890"}'
 }
 
 describe('SystemWebhooks', () => {
@@ -88,6 +91,7 @@ describe('SystemWebhooks', () => {
       return Promise.resolve({ data: { total: 0, items: [] } })
     })
     mockedApiPost.mockResolvedValue({ data: structuredClone(createdTelegramPayload) })
+    mockedApiPut.mockResolvedValue({ data: structuredClone(createdTelegramPayload) })
   })
 
   it('renders the system settings section card without restored webhook management actions', async () => {
@@ -149,20 +153,74 @@ describe('SystemWebhooks', () => {
     const wrapper = mount(SystemWebhooks)
     await flushPromises()
 
+    await wrapper.get('[data-testid="webhook-config-field-name"]').setValue('运维通知')
+    await wrapper.get('[data-testid="webhook-config-field-botToken"]').setValue('telegram-token')
+    await wrapper.get('[data-testid="webhook-config-field-chatId"]').setValue('-1001234567890')
     await wrapper.get('[data-testid="webhook-config-save-button"]').trigger('click')
     await flushPromises()
 
     expect(mockedApiPost).toHaveBeenCalledWith('system/webhooks', {
-      name: 'Telegram 通道 1',
+      name: '运维通知',
       provider: 'telegram',
       enabled: true,
       status: 'active',
       min_level: 'warning',
       event_types: expect.arrayContaining(['auth.admin_login_failed', 'system.alert']),
-      config: {}
+      config: {
+        bot_token: 'telegram-token',
+        chat_id: '-1001234567890',
+        topic_id: ''
+      }
     })
-    expect(wrapper.get('[data-testid="webhook-saved-channel-item-wh_created"]').text()).toContain('Telegram 通道 1')
+    expect(wrapper.get('[data-testid="webhook-saved-channel-item-wh_created"]').text()).toContain('运维通知')
+    expect(wrapper.get('[data-testid="webhook-saved-channel-item-wh_created"]').text()).not.toContain('Telegram 通道 1')
     expect(wrapper.get('[data-testid="webhook-saved-channel-item-wh_created"]').attributes('aria-pressed')).toBe('true')
+  })
+
+  it('selects a saved channel, restores its config, and updates it on save', async () => {
+    mockedApiGet.mockImplementation((url: string) => {
+      if (url === 'system/webhook-deliveries') return Promise.resolve({ data: { total: 0, items: [] } })
+      return Promise.resolve({ data: structuredClone(listPayload) })
+    })
+    mockedApiPut.mockResolvedValueOnce({
+      data: {
+        ...structuredClone(listPayload.items[0]),
+        name: 'Bark 生产告警',
+        config: '{"server_url":"https://api.day.app","device_key":"****","group":"Prod"}'
+      }
+    })
+    const wrapper = mount(SystemWebhooks)
+    await flushPromises()
+
+    await wrapper.get('[data-testid="webhook-saved-channel-item-wh_existing"]').trigger('click')
+
+    expect(wrapper.get('[data-testid="webhook-channel-select-trigger"]').text()).toContain('Bark')
+    expect((wrapper.get('[data-testid="webhook-config-field-name"]').element as HTMLInputElement).value).toBe('已有 Bark')
+    expect((wrapper.get('[data-testid="webhook-config-field-serverUrl"]').element as HTMLInputElement).value).toBe('https://api.day.app')
+    expect((wrapper.get('[data-testid="webhook-config-field-deviceKey"]').element as HTMLInputElement).value).toBe('****')
+    await wrapper.get('[data-testid="webhook-alert-items-toggle"]').trigger('click')
+    expect((wrapper.get('[data-testid="webhook-alert-item-system.alert"]').element as HTMLInputElement).checked).toBe(true)
+
+    await wrapper.get('[data-testid="webhook-config-field-name"]').setValue('Bark 生产告警')
+    await wrapper.get('[data-testid="webhook-config-field-group"]').setValue('Prod')
+    await wrapper.get('[data-testid="webhook-config-save-button"]').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPut).toHaveBeenCalledWith('system/webhooks/wh_existing', {
+      name: 'Bark 生产告警',
+      provider: 'bark',
+      enabled: true,
+      status: 'active',
+      min_level: 'warning',
+      event_types: ['system.alert'],
+      config: {
+        server_url: 'https://api.day.app',
+        device_key: '****',
+        group: 'Prod'
+      }
+    })
+    expect(mockedApiPost).not.toHaveBeenCalledWith('system/webhooks', expect.anything())
+    expect(wrapper.get('[data-testid="webhook-saved-channel-item-wh_existing"]').text()).toContain('Bark 生产告警')
   })
 
   it('tests the selected saved webhook channel through the backend endpoint', async () => {
