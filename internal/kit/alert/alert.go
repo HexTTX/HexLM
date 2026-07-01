@@ -37,21 +37,35 @@ type Field struct {
 // Payload 发送到 webhook 的 JSON 结构。
 // 采用通用扁平结构，兼容钉钉/飞书/企业微信的自定义机器人（按 text/json 解析）。
 type Payload struct {
-	Level     Level    `json:"level"`
-	Title     string   `json:"title"`
-	Message   string   `json:"message"`
-	Fields    []Field  `json:"fields,omitempty"`
-	Timestamp string   `json:"timestamp"`
-	Source    string   `json:"source"`
+	Level     Level   `json:"level"`
+	Title     string  `json:"title"`
+	Message   string  `json:"message"`
+	Fields    []Field `json:"fields,omitempty"`
+	Timestamp string  `json:"timestamp"`
+	Source    string  `json:"source"`
+}
+
+type OutboxEvent struct {
+	Type      string            `json:"type"`
+	Level     string            `json:"level"`
+	Title     string            `json:"title"`
+	Message   string            `json:"message"`
+	Fields    map[string]string `json:"fields,omitempty"`
+	Timestamp time.Time         `json:"timestamp"`
+	Source    string            `json:"source"`
+}
+
+type Outbox interface {
+	Enqueue(event OutboxEvent) error
 }
 
 // Config 告警通道配置，由 bootstrap 从 config 注入。
 type Config struct {
-	Enabled      bool          // 总开关，false 时 Send 只记日志
-	WebhookURL   string        // 目标 webhook，空时同 Enabled=false
-	Source       string        // 告警来源标识（如服务名/主机名）
-	DedupWindow  time.Duration // 防抖窗口，同 key 内只发一次
-	SendTimeout  time.Duration // 单次 HTTP 发送超时
+	Enabled     bool          // 总开关，false 时 Send 只记日志
+	WebhookURL  string        // 目标 webhook，空时同 Enabled=false
+	Source      string        // 告警来源标识（如服务名/主机名）
+	DedupWindow time.Duration // 防抖窗口，同 key 内只发一次
+	SendTimeout time.Duration // 单次 HTTP 发送超时
 }
 
 // Sender 抽象发送动作，便于测试注入 mock。
@@ -61,9 +75,9 @@ type Sender interface {
 
 // webhookSender 生产实现：HTTP POST JSON。
 type webhookSender struct {
-	url     string
-	source  string
-	client  *http.Client
+	url    string
+	source string
+	client *http.Client
 }
 
 func (w *webhookSender) Send(payload Payload) error {
@@ -93,11 +107,12 @@ type noopSender struct{}
 func (noopSender) Send(Payload) error { return nil }
 
 var (
-	mu          sync.Mutex
-	current     Sender = noopSender{}
-	cfg         Config
-	dedup       = map[string]time.Time{} // key -> 上次发送时间
-	configured  bool
+	mu         sync.Mutex
+	current    Sender = noopSender{}
+	cfg        Config
+	dedup      = map[string]time.Time{} // key -> 上次发送时间
+	configured bool
+	outbox     Outbox
 )
 
 // Configure 初始化告警通道。由 bootstrap 在启动期调用一次。
@@ -143,6 +158,12 @@ func IsEnabled() bool {
 	return cfg.Enabled && cfg.WebhookURL != ""
 }
 
+func ConfigureOutbox(next Outbox) {
+	mu.Lock()
+	defer mu.Unlock()
+	outbox = next
+}
+
 // Send 发送一条告警。绝不阻塞业务主路径：
 //   - 异步 goroutine 执行实际 HTTP 发送
 //   - 同 key 在 DedupWindow 内只发一次（防抖）
@@ -153,11 +174,19 @@ func IsEnabled() bool {
 func Send(level Level, alertKey, title, message string, fields ...Field) {
 	mu.Lock()
 	sender := current
+	outboxSender := outbox
 	c := cfg
+	if c.DedupWindow <= 0 {
+		c.DedupWindow = 15 * time.Minute
+	}
+	if c.Source == "" {
+		c.Source = "hexlm"
+	}
 	enabled := configured && c.Enabled && c.WebhookURL != ""
+	outboxEnabled := outboxSender != nil
 
 	// 防抖检查：窗口内同 key 只发一次
-	if enabled {
+	if enabled || outboxEnabled {
 		if last, ok := dedup[alertKey]; ok {
 			if time.Since(last) < c.DedupWindow {
 				mu.Unlock()
@@ -177,24 +206,55 @@ func Send(level Level, alertKey, title, message string, fields ...Field) {
 		Timestamp: time.Now().Format(time.RFC3339),
 		Source:    c.Source,
 	}
+	outboxEvent := OutboxEvent{
+		Type:      "system.alert",
+		Level:     string(level),
+		Title:     title,
+		Message:   message,
+		Fields:    alertFieldsToMap(fields),
+		Timestamp: time.Now(),
+		Source:    c.Source,
+	}
 
 	if !enabled {
 		// 降级：未配置 webhook，只记日志
 		logFallback(level, title, message, fields)
-		return
+	} else {
+		// 异步发送，绝不阻塞调用方
+		go func() {
+			if err := sender.Send(payload); err != nil {
+				// 发送失败只记日志，不影响业务，也不重试（避免雪崩）
+				logError("alert send failed",
+					zap.String("alert_key", alertKey),
+					zap.String("title", title),
+					zap.String("error", err.Error()),
+				)
+			}
+		}()
 	}
 
-	// 异步发送，绝不阻塞调用方
-	go func() {
-		if err := sender.Send(payload); err != nil {
-			// 发送失败只记日志，不影响业务，也不重试（避免雪崩）
-			kit.Logger.Error("alert send failed",
-				zap.String("alert_key", alertKey),
-				zap.String("title", title),
-				zap.String("error", err.Error()),
-			)
-		}
-	}()
+	if outboxEnabled {
+		go func() {
+			if err := outboxSender.Enqueue(outboxEvent); err != nil {
+				logError("alert outbox enqueue failed",
+					zap.String("alert_key", alertKey),
+					zap.String("title", title),
+					zap.String("error", err.Error()),
+				)
+			}
+		}()
+	}
+}
+
+func alertFieldsToMap(fields []Field) map[string]string {
+	if len(fields) == 0 {
+		return nil
+	}
+	out := make(map[string]string, len(fields))
+	for _, field := range fields {
+		out[field.Key] = field.Value
+	}
+	return out
 }
 
 // ResetForTest 重置内部状态，仅供测试用。
@@ -205,6 +265,7 @@ func ResetForTest() {
 	cfg = Config{}
 	dedup = map[string]time.Time{}
 	configured = false
+	outbox = nil
 }
 
 // SetSenderForTest 注入 mock sender，仅供测试用。返回还原函数。
@@ -226,11 +287,30 @@ func SetSenderForTest(s Sender) func() {
 	}
 }
 
+func SetOutboxForTest(next Outbox) func() {
+	mu.Lock()
+	old := outbox
+	outbox = next
+	mu.Unlock()
+	return func() {
+		mu.Lock()
+		outbox = old
+		mu.Unlock()
+	}
+}
+
 func logInfo(msg string, fields ...zap.Field) {
 	if kit.Logger == nil {
 		return
 	}
 	kit.Logger.Info(msg, fields...)
+}
+
+func logError(msg string, fields ...zap.Field) {
+	if kit.Logger == nil {
+		return
+	}
+	kit.Logger.Error(msg, fields...)
 }
 
 func logFallback(level Level, title, message string, fields []Field) {

@@ -179,3 +179,73 @@ func (s *slowSender) Send(Payload) error {
 	s.onSend()
 	return nil
 }
+
+type captureOutbox struct {
+	mu      sync.Mutex
+	events  []OutboxEvent
+	failErr error
+}
+
+func (c *captureOutbox) Enqueue(event OutboxEvent) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.failErr != nil {
+		return c.failErr
+	}
+	c.events = append(c.events, event)
+	return nil
+}
+
+func (c *captureOutbox) count() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return len(c.events)
+}
+
+func waitOutbox(c *captureOutbox, want int, timeout time.Duration) bool {
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		if c.count() >= want {
+			return true
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	return c.count() >= want
+}
+
+func TestSend_EnqueuesSystemWebhookOutbox(t *testing.T) {
+	c, restore := setup(t)
+	defer restore()
+	outbox := &captureOutbox{}
+	restoreOutbox := SetOutboxForTest(outbox)
+	defer restoreOutbox()
+
+	Send(LevelCritical, "outbox-key", "payment failed", "callback failed",
+		Field{Key: "order_no", Value: "ORD-1"})
+
+	require.True(t, waitSend(c, 1, time.Second), "legacy sender should still receive alerts")
+	require.True(t, waitOutbox(outbox, 1, time.Second), "system webhook outbox should receive alerts")
+	outbox.mu.Lock()
+	defer outbox.mu.Unlock()
+	require.Equal(t, "system.alert", outbox.events[0].Type)
+	require.Equal(t, string(LevelCritical), outbox.events[0].Level)
+	require.Equal(t, "payment failed", outbox.events[0].Title)
+	require.Equal(t, "ORD-1", outbox.events[0].Fields["order_no"])
+}
+
+func TestSend_DedupSuppressesOutboxWithinWindow(t *testing.T) {
+	c, restore := setup(t)
+	defer restore()
+	outbox := &captureOutbox{}
+	restoreOutbox := SetOutboxForTest(outbox)
+	defer restoreOutbox()
+
+	Send(LevelWarning, "same-outbox-key", "dup", "msg")
+	Send(LevelWarning, "same-outbox-key", "dup", "msg")
+
+	require.True(t, waitSend(c, 1, time.Second))
+	require.True(t, waitOutbox(outbox, 1, time.Second))
+	time.Sleep(50 * time.Millisecond)
+	require.Equal(t, 1, c.count())
+	require.Equal(t, 1, outbox.count())
+}

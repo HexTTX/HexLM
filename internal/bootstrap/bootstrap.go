@@ -118,6 +118,11 @@ func InitAlert() {
 		DedupWindow: time.Duration(config.GetAlertDedupWindow()) * time.Second,
 		SendTimeout: time.Duration(config.GetAlertSendTimeout()) * time.Second,
 	})
+	if core.DB != nil {
+		alert.ConfigureOutbox(systemWebhookAlertOutbox{
+			service: services.NewSystemWebhookService(core.DB),
+		})
+	}
 }
 
 // InitIPRegion 初始化 IP 地区解析服务
