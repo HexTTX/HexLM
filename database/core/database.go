@@ -226,6 +226,8 @@ func InitDatabase() error {
 			&models.Announcement{},
 			&models.AnnouncementReceipt{},
 			&models.AnnouncementTask{},
+			// async outbox queue
+			&models.OutboxTask{},
 			// 日志
 			&models.OperationLog{},
 			&models.ActivationLog{},
