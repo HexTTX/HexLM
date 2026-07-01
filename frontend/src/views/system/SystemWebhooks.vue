@@ -83,10 +83,31 @@ interface SystemWebhookChannelListResponse {
     items: SystemWebhookChannelDTO[];
 }
 
+interface WebhookDeliveryDTO {
+    delivery_id: string;
+    channel_id: string;
+    event_type: string;
+    level: string;
+    status: string;
+    attempts: number;
+    request_summary?: string;
+    response_status?: number;
+    response_body_excerpt?: string;
+    error_message?: string;
+    created_at?: string;
+}
+
+interface SystemWebhookDeliveryListResponse {
+    total: number;
+    items: WebhookDeliveryDTO[];
+}
+
 const activeSection = ref<SettingsSectionKey>('webhooks');
 const selectedWebhookChannel = ref<WebhookChannelKey>('telegram');
 const selectedSavedWebhookChannelId = ref('');
 const savedWebhookChannels = ref<SavedWebhookChannel[]>([]);
+const webhookDeliveries = ref<WebhookDeliveryDTO[]>([]);
+const selectedWebhookDeliveryId = ref('');
 const isAlertItemsExpanded = ref(false);
 
 const settingsSections: SettingsSection[] = [
@@ -306,9 +327,32 @@ const testSelectedWebhookChannel = async () => {
 
     try {
         await api.post(`system/webhooks/${selectedSavedWebhookChannelId.value}/test`);
+        await loadWebhookDeliveries();
     } catch {
         return;
     }
+};
+
+const selectedWebhookDelivery = computed(() =>
+    webhookDeliveries.value.find(delivery => delivery.delivery_id === selectedWebhookDeliveryId.value) || null
+);
+
+const loadWebhookDeliveries = async () => {
+    try {
+        const response = await api.get<SystemWebhookDeliveryListResponse>('system/webhook-deliveries', {
+            params: { page: 1, page_size: 20 }
+        });
+        webhookDeliveries.value = response.data.items;
+        if (!selectedWebhookDeliveryId.value && response.data.items[0]) {
+            selectedWebhookDeliveryId.value = response.data.items[0].delivery_id;
+        }
+    } catch {
+        webhookDeliveries.value = [];
+    }
+};
+
+const selectWebhookDelivery = (delivery: WebhookDeliveryDTO) => {
+    selectedWebhookDeliveryId.value = delivery.delivery_id;
 };
 
 const tabsWidth = ref(0);
@@ -338,6 +382,7 @@ const syncTabsWidth = () => {
 onMounted(() => {
     nextTick(syncTabsWidth);
     void loadSavedWebhookChannels();
+    void loadWebhookDeliveries();
 });
 
 onBeforeUnmount(() => {
@@ -589,9 +634,62 @@ onBeforeUnmount(() => {
                                 钩子日志
                             </div>
                             <div
-                                class="min-h-0 flex-1 rounded-md border border-border/60 bg-background/60"
+                                class="flex min-h-0 flex-1 flex-col rounded-md border border-border/60 bg-background/60 p-2"
                                 data-testid="webhook-log-card"
-                            />
+                            >
+                                <div
+                                    v-if="webhookDeliveries.length === 0"
+                                    class="flex min-h-0 flex-1 items-center justify-center rounded-md border border-dashed border-border/60 px-2 py-4 text-center text-[11px] leading-4 text-muted-foreground"
+                                    data-testid="webhook-log-empty"
+                                >
+                                    暂无投递日志
+                                </div>
+                                <div v-else class="flex min-h-0 flex-1 flex-col gap-2">
+                                    <div class="min-h-0 flex-1 space-y-1 overflow-y-auto pr-1" data-testid="webhook-delivery-list">
+                                        <button
+                                            v-for="delivery in webhookDeliveries"
+                                            :key="delivery.delivery_id"
+                                            type="button"
+                                            :data-testid="`webhook-delivery-item-${delivery.delivery_id}`"
+                                            :aria-pressed="selectedWebhookDeliveryId === delivery.delivery_id"
+                                            :class="cn(
+                                                'w-full rounded-md border px-2 py-1.5 text-left text-[11px] transition-colors',
+                                                selectedWebhookDeliveryId === delivery.delivery_id
+                                                    ? 'border-primary/30 bg-primary/10 text-primary'
+                                                    : 'border-border/50 bg-card/40 text-muted-foreground hover:bg-muted/60 hover:text-foreground'
+                                            )"
+                                            @click="selectWebhookDelivery(delivery)"
+                                        >
+                                            <div class="flex items-center justify-between gap-2">
+                                                <span class="truncate font-medium">{{ delivery.event_type }}</span>
+                                                <span class="shrink-0 rounded bg-muted px-1 py-0.5 text-[10px]">
+                                                    {{ delivery.status }}
+                                                </span>
+                                            </div>
+                                            <div class="mt-1 flex items-center justify-between gap-2 text-[10px] opacity-75">
+                                                <span class="truncate">{{ delivery.level }}</span>
+                                                <span class="shrink-0">{{ delivery.response_status || 0 }} / {{ delivery.attempts }}次</span>
+                                            </div>
+                                        </button>
+                                    </div>
+                                    <div
+                                        v-if="selectedWebhookDelivery"
+                                        class="shrink-0 rounded-md border border-border/60 bg-card/50 p-2 text-[11px]"
+                                        data-testid="webhook-delivery-detail"
+                                    >
+                                        <div class="space-y-1.5">
+                                            <div>
+                                                <div class="text-[10px] font-semibold text-muted-foreground">请求</div>
+                                                <pre class="mt-1 max-h-16 overflow-auto whitespace-pre-wrap break-all rounded bg-background/80 p-1.5 font-mono text-[10px]">{{ selectedWebhookDelivery.request_summary || '无请求摘要' }}</pre>
+                                            </div>
+                                            <div>
+                                                <div class="text-[10px] font-semibold text-muted-foreground">响应</div>
+                                                <pre class="mt-1 max-h-16 overflow-auto whitespace-pre-wrap break-all rounded bg-background/80 p-1.5 font-mono text-[10px]">{{ selectedWebhookDelivery.response_body_excerpt || selectedWebhookDelivery.error_message || '无响应内容' }}</pre>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
                         </div>
                     </div>
                 </div>
