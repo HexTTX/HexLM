@@ -1,3 +1,450 @@
+<script setup lang="ts">
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
+import type { Component } from 'vue';
+import {
+    Bot,
+    Building2,
+    ChevronDown,
+    GitBranch,
+    Hash,
+    MessageCircle,
+    MessagesSquare,
+    Network,
+    Package,
+    Send,
+    ShieldCheck,
+    Webhook
+} from 'lucide-vue-next';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/ui/select';
+import { Switch } from '@/components/ui/switch';
+import { cn } from '@/lib/utils';
+
+type SettingsSectionKey = 'webhooks' | 'security';
+type WebhookChannelKey = 'gogs' | 'slack' | 'discord' | 'dingtalk' | 'telegram' | 'teams' | 'lark' | 'matrix' | 'wecom' | 'packagist';
+type WebhookConfigFieldKind = 'text' | 'password' | 'url' | 'switch' | 'alertItems';
+
+interface SettingsSection {
+    key: SettingsSectionKey;
+    label: string;
+    icon: Component;
+}
+
+interface WebhookChannel {
+    key: WebhookChannelKey;
+    label: string;
+    icon: Component;
+    iconClass: string;
+}
+
+interface WebhookConfigField {
+    key: string;
+    label: string;
+    kind: WebhookConfigFieldKind;
+    placeholder?: string;
+    autocomplete?: string;
+}
+
+interface WebhookAlertItem {
+    key: string;
+    label: string;
+}
+
+interface WebhookAlertGroup {
+    key: string;
+    label: string;
+    items: WebhookAlertItem[];
+}
+
+const activeSection = ref<SettingsSectionKey>('webhooks');
+const selectedWebhookChannel = ref<WebhookChannelKey>('telegram');
+const isAlertItemsExpanded = ref(false);
+
+const settingsSections: SettingsSection[] = [
+    { key: 'webhooks', label: '网络钩子', icon: Webhook },
+    { key: 'security', label: '安全配置', icon: ShieldCheck }
+];
+
+const defaultWebhookChannel: WebhookChannel = { key: 'telegram', label: 'Telegram', icon: Send, iconClass: 'text-[#2aabee]' };
+
+const webhookChannels: WebhookChannel[] = [
+    defaultWebhookChannel,
+    { key: 'discord', label: 'Discord', icon: MessageCircle, iconClass: 'text-[#5865f2]' },
+    { key: 'dingtalk', label: '钉钉', icon: Bot, iconClass: 'text-[#1683ff]' },
+    { key: 'wecom', label: '企业微信', icon: MessageCircle, iconClass: 'text-[#2f7dff]' },
+    { key: 'gogs', label: 'Gogs', icon: GitBranch, iconClass: 'text-[#8d6e63]' },
+    { key: 'slack', label: 'Slack', icon: Hash, iconClass: 'text-[#4a154b]' },
+    { key: 'teams', label: 'Microsoft Teams', icon: Building2, iconClass: 'text-[#6264a7]' },
+    { key: 'lark', label: '飞书/Lark Suite', icon: MessagesSquare, iconClass: 'text-[#00b8d9]' },
+    { key: 'matrix', label: 'Matrix', icon: Network, iconClass: 'text-[#0dbd8b]' },
+    { key: 'packagist', label: 'Packagist', icon: Package, iconClass: 'text-[#f28d1a]' }
+];
+
+const selectedWebhookChannelMeta = computed<WebhookChannel>(() =>
+    webhookChannels.find(channel => channel.key === selectedWebhookChannel.value) ?? defaultWebhookChannel
+);
+
+const commonWebhookConfigFields: WebhookConfigField[] = [
+    { key: 'name', label: '渠道名称', kind: 'text', placeholder: '用于区分这条通知渠道' },
+    { key: 'enabled', label: '启用状态', kind: 'switch' }
+];
+
+const webhookAlertItemsField: WebhookConfigField = { key: 'alertItems', label: '告警条目', kind: 'alertItems' };
+
+const webhookAlertGroups: WebhookAlertGroup[] = [
+    {
+        key: 'security',
+        label: '核心安全',
+        items: [
+            { key: 'auth.admin_login_failed', label: '管理员登录失败过多' },
+            { key: 'auth.agent_login_failed', label: '代理登录失败过多' },
+            { key: 'auth.token_abuse', label: 'Token 异常请求' },
+            { key: 'auth.disabled_account_login', label: '停用账号尝试登录' },
+            { key: 'auth.client_login_locked', label: '客户端用户被锁定' }
+        ]
+    },
+    {
+        key: 'payment',
+        label: '资金链路',
+        items: [
+            { key: 'payment.callback_failed', label: '支付回调处理失败' },
+            { key: 'payment.verify_failed', label: '支付验签失败' },
+            { key: 'order.delivery_failed', label: '订单发货失败' },
+            { key: 'refund.exhausted', label: '退款重试耗尽' },
+            { key: 'reconciliation.mismatch', label: '支付对账异常' }
+        ]
+    },
+    {
+        key: 'system',
+        label: '系统运行',
+        items: [
+            { key: 'system.alert', label: '系统通用告警' },
+            { key: 'system.scheduler_panic', label: '定时任务异常' },
+            { key: 'system.slow_query', label: '慢查询' },
+            { key: 'system.rate_limited', label: '触发限流阈值' },
+            { key: 'system.script_error', label: '脚本错误上报' }
+        ]
+    }
+];
+
+const selectedWebhookAlertKeys = ref<string[]>([
+    'auth.admin_login_failed',
+    'auth.agent_login_failed',
+    'auth.token_abuse',
+    'auth.disabled_account_login',
+    'auth.client_login_locked',
+    'payment.callback_failed',
+    'payment.verify_failed',
+    'order.delivery_failed',
+    'refund.exhausted',
+    'reconciliation.mismatch',
+    'system.alert',
+    'system.scheduler_panic'
+]);
+
+const channelConfigFields: Record<WebhookChannelKey, WebhookConfigField[]> = {
+    telegram: [
+        { key: 'botToken', label: 'Bot Token', kind: 'password', placeholder: '123456:ABC-DEF...' },
+        { key: 'chatId', label: 'Chat ID', kind: 'text', placeholder: '-1001234567890' },
+        { key: 'topicId', label: 'Topic ID', kind: 'text', placeholder: '可选，论坛话题 ID' }
+    ],
+    discord: [
+        { key: 'webhookUrl', label: 'Webhook URL', kind: 'url', placeholder: 'https://discord.com/api/webhooks/...' },
+        { key: 'username', label: '用户名', kind: 'text', placeholder: '可选，覆盖机器人名称' },
+        { key: 'avatarUrl', label: '头像 URL', kind: 'url', placeholder: '可选，覆盖机器人头像' }
+    ],
+    dingtalk: [
+        { key: 'webhookUrl', label: 'Webhook URL', kind: 'url', placeholder: 'https://oapi.dingtalk.com/robot/send?...' },
+        { key: 'secret', label: '加签密钥 Secret', kind: 'password', placeholder: 'SEC...' },
+        { key: 'keyword', label: '关键词', kind: 'text', placeholder: '可选，安全设置关键词' }
+    ],
+    wecom: [
+        { key: 'webhookUrl', label: 'Webhook URL', kind: 'url', placeholder: 'https://qyapi.weixin.qq.com/cgi-bin/webhook/send?...' }
+    ],
+    gogs: [
+        { key: 'webhookUrl', label: 'Webhook URL', kind: 'url', placeholder: 'https://gogs.example.com/webhook' },
+        { key: 'secret', label: 'Secret', kind: 'password', placeholder: '可选，用于请求签名' }
+    ],
+    slack: [
+        { key: 'webhookUrl', label: 'Webhook URL', kind: 'url', placeholder: 'https://hooks.slack.com/services/...' },
+        { key: 'channel', label: '频道', kind: 'text', placeholder: '可选，例如 #alerts' },
+        { key: 'username', label: '用户名', kind: 'text', placeholder: '可选，覆盖机器人名称' }
+    ],
+    teams: [
+        { key: 'webhookUrl', label: 'Webhook URL', kind: 'url', placeholder: 'https://*.webhook.office.com/...' }
+    ],
+    lark: [
+        { key: 'webhookUrl', label: 'Webhook URL', kind: 'url', placeholder: 'https://open.feishu.cn/open-apis/bot/v2/hook/...' },
+        { key: 'secret', label: '签名密钥 Secret', kind: 'password', placeholder: '可选，启用签名校验时填写' }
+    ],
+    matrix: [
+        { key: 'homeserverUrl', label: 'Homeserver URL', kind: 'url', placeholder: 'https://matrix.example.com' },
+        { key: 'roomId', label: 'Room ID', kind: 'text', placeholder: '!roomid:matrix.example.com' },
+        { key: 'accessToken', label: 'Access Token', kind: 'password', placeholder: 'syt_...' }
+    ],
+    packagist: [
+        { key: 'webhookUrl', label: 'Webhook URL', kind: 'url', placeholder: 'https://packagist.org/api/update-package?...' },
+        { key: 'token', label: 'Token', kind: 'password', placeholder: '可选，私有包或受限接口使用' }
+    ]
+};
+
+const selectedWebhookConfigFields = computed<WebhookConfigField[]>(() => [
+    ...commonWebhookConfigFields,
+    ...channelConfigFields[selectedWebhookChannel.value],
+    webhookAlertItemsField
+]);
+
+const webhookFieldDomId = (fieldIndex: number) => `webhook-config-control-${selectedWebhookChannel.value}-${fieldIndex}`;
+const webhookFieldDomName = (fieldIndex: number) => `hexlm-webhook-config-${selectedWebhookChannel.value}-${fieldIndex}`;
+const webhookFieldAutocomplete = (field: WebhookConfigField) => field.autocomplete ?? (field.kind === 'password' ? 'new-password' : 'off');
+const isSensitiveWebhookField = (field: WebhookConfigField) => field.kind === 'password';
+
+const tabsWidth = ref(0);
+let tabsResizeObserver: ResizeObserver | null = null;
+
+const settingsCardWidthStyle = computed<Record<string, string>>(() => ({
+    '--system-settings-nav-width': tabsWidth.value > 0 ? `${Math.ceil(tabsWidth.value * 0.75)}px` : '8.25rem',
+    '--system-settings-inner-width': tabsWidth.value > 0 ? `${Math.ceil(tabsWidth.value * 0.5)}px` : '5.5rem'
+}));
+
+const syncTabsWidth = () => {
+    const tabsList = document.querySelector<HTMLElement>('[data-page-tabs-list]');
+    if (!tabsList) return;
+
+    tabsWidth.value = tabsList.getBoundingClientRect().width;
+    if (typeof ResizeObserver === 'undefined') return;
+
+    tabsResizeObserver?.disconnect();
+    tabsResizeObserver = new ResizeObserver(([entry]) => {
+        if (!entry) return;
+
+        tabsWidth.value = entry.contentRect.width;
+    });
+    tabsResizeObserver.observe(tabsList);
+};
+
+onMounted(() => {
+    nextTick(syncTabsWidth);
+});
+
+onBeforeUnmount(() => {
+    tabsResizeObserver?.disconnect();
+    tabsResizeObserver = null;
+});
+</script>
+
 <template>
-    <div class="flex-1 overflow-y-auto p-4" data-testid="system-webhooks-page" />
+    <div class="flex flex-1 overflow-y-auto p-4" data-testid="system-webhooks-page">
+        <div class="flex flex-1 items-stretch gap-4" :style="settingsCardWidthStyle">
+            <aside
+                class="flex w-full shrink-0 md:w-[var(--system-settings-nav-width,11rem)]"
+                data-testid="system-settings-card"
+            >
+                <div class="flex flex-1 flex-col rounded-lg border border-border/70 bg-card text-card-foreground shadow-sm">
+                    <div class="space-y-1 p-2">
+                        <button
+                            v-for="section in settingsSections"
+                            :key="section.key"
+                            type="button"
+                            :data-testid="`system-settings-item-${section.key}`"
+                            :aria-pressed="activeSection === section.key"
+                            :class="cn(
+                                'flex h-9 w-full items-center justify-center gap-2 rounded-md px-2.5 text-center text-sm font-medium transition-colors',
+                                activeSection === section.key
+                                    ? 'bg-primary/10 text-primary'
+                                    : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground'
+                            )"
+                            @click="activeSection = section.key"
+                        >
+                            <component :is="section.icon" class="h-4 w-4 shrink-0" />
+                            <span class="truncate">{{ section.label }}</span>
+                        </button>
+                    </div>
+                </div>
+            </aside>
+            <section
+                class="flex min-w-0 flex-1 rounded-lg border border-border/70 bg-card p-2 text-card-foreground shadow-sm"
+                data-testid="system-settings-content-card"
+            >
+                <div class="flex h-full w-full flex-col gap-3 lg:flex-row">
+                    <div
+                        class="flex h-full w-full shrink-0 flex-col md:w-[var(--system-settings-inner-width,5.5rem)]"
+                        data-testid="webhook-channel-panel"
+                    >
+                        <div
+                            class="mb-2 text-center text-[13px] font-semibold leading-[18px] text-muted-foreground"
+                            data-testid="webhook-channel-title"
+                        >
+                            钩子渠道
+                        </div>
+                        <div
+                            class="min-h-0 flex-1 rounded-md border border-border/60 bg-background/60 p-2"
+                            data-testid="system-settings-inner-card"
+                        >
+                            <div class="flex items-center">
+                                <Select v-model="selectedWebhookChannel">
+                                    <SelectTrigger
+                                        class="h-8 w-full min-w-0 bg-background/80 text-xs"
+                                        data-testid="webhook-channel-select-trigger"
+                                    >
+                                        <span class="flex min-w-0 flex-1 items-center gap-2">
+                                            <component
+                                                :is="selectedWebhookChannelMeta.icon"
+                                                :class="cn('h-3.5 w-3.5 shrink-0', selectedWebhookChannelMeta.iconClass)"
+                                            />
+                                            <span class="truncate">{{ selectedWebhookChannelMeta.label }}</span>
+                                        </span>
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem
+                                            v-for="channel in webhookChannels"
+                                            :key="channel.key"
+                                            :value="channel.key"
+                                            class="text-xs"
+                                            :data-testid="`webhook-channel-option-${channel.key}`"
+                                        >
+                                            <span class="flex min-w-0 items-center gap-2">
+                                                <component
+                                                    :is="channel.icon"
+                                                    :class="cn('h-3.5 w-3.5 shrink-0', channel.iconClass)"
+                                                />
+                                                <span class="truncate">{{ channel.label }}</span>
+                                            </span>
+                                        </SelectItem>
+                                    </SelectContent>
+                                </Select>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="flex min-w-0 flex-1 flex-col gap-3 md:flex-row">
+                        <div class="flex h-full min-w-0 basis-[70%] flex-col" data-testid="webhook-config-panel">
+                            <div class="mb-2 text-center text-[13px] font-semibold leading-[18px] text-muted-foreground">
+                                渠道配置
+                            </div>
+                            <div
+                                class="flex min-h-0 flex-1 flex-col rounded-md border border-border/60 bg-background/60 p-3"
+                                data-testid="webhook-config-card"
+                            >
+                                <div
+                                    class="grid min-h-0 flex-1 content-start gap-3 overflow-y-auto p-1 xl:grid-cols-2"
+                                    data-testid="webhook-config-fields"
+                                >
+                                    <div
+                                        v-for="(field, fieldIndex) in selectedWebhookConfigFields"
+                                        :key="`${selectedWebhookChannel}-${field.key}`"
+                                        :class="cn('min-w-0 space-y-1.5', field.kind === 'alertItems' ? 'xl:col-span-2' : '')"
+                                    >
+                                        <div v-if="field.kind === 'switch'" class="space-y-1.5">
+                                            <Label :for="webhookFieldDomId(fieldIndex)" class="text-xs text-muted-foreground">
+                                                {{ field.label }}
+                                            </Label>
+                                            <div class="flex h-8 items-center rounded-md border border-input bg-card/50 px-3">
+                                                <Switch
+                                                    :id="webhookFieldDomId(fieldIndex)"
+                                                    :data-testid="`webhook-config-field-${field.key}`"
+                                                />
+                                            </div>
+                                        </div>
+                                        <div v-else-if="field.kind === 'alertItems'" class="space-y-2">
+                                            <button
+                                                type="button"
+                                                class="flex h-8 w-full items-center justify-between rounded-md border border-border/60 bg-card/50 px-3 text-xs font-medium text-muted-foreground transition-colors hover:bg-background/70 hover:text-foreground"
+                                                :aria-expanded="isAlertItemsExpanded"
+                                                :aria-controls="webhookFieldDomId(fieldIndex)"
+                                                data-testid="webhook-alert-items-toggle"
+                                                @click="isAlertItemsExpanded = !isAlertItemsExpanded"
+                                            >
+                                                <span>{{ field.label }}</span>
+                                                <ChevronDown
+                                                    :class="cn(
+                                                        'h-3.5 w-3.5 transition-transform',
+                                                        isAlertItemsExpanded ? 'rotate-180' : ''
+                                                    )"
+                                                />
+                                            </button>
+                                            <div
+                                                v-if="isAlertItemsExpanded"
+                                                :id="webhookFieldDomId(fieldIndex)"
+                                                class="grid gap-2 rounded-md border border-border/60 bg-card/50 p-2 lg:grid-cols-3"
+                                                data-testid="webhook-alert-items"
+                                            >
+                                                <div
+                                                    v-for="group in webhookAlertGroups"
+                                                    :key="group.key"
+                                                    class="space-y-2"
+                                                    :data-testid="`webhook-alert-group-${group.key}`"
+                                                >
+                                                    <div class="text-xs font-medium text-foreground">{{ group.label }}</div>
+                                                    <label
+                                                        v-for="item in group.items"
+                                                        :key="item.key"
+                                                        class="flex min-h-7 items-center gap-2 rounded border border-transparent px-1.5 text-xs text-muted-foreground transition-colors hover:border-border/60 hover:bg-background/70 hover:text-foreground"
+                                                    >
+                                                        <input
+                                                            v-model="selectedWebhookAlertKeys"
+                                                            type="checkbox"
+                                                            class="h-3.5 w-3.5 rounded border-border accent-primary"
+                                                            :value="item.key"
+                                                            :data-testid="`webhook-alert-item-${item.key}`"
+                                                        >
+                                                        <span class="truncate">{{ item.label }}</span>
+                                                    </label>
+                                                </div>
+                                            </div>
+                                        </div>
+                                        <template v-else>
+                                            <Label :for="webhookFieldDomId(fieldIndex)" class="text-xs text-muted-foreground">
+                                                {{ field.label }}
+                                            </Label>
+                                            <Input
+                                                :id="webhookFieldDomId(fieldIndex)"
+                                                :name="webhookFieldDomName(fieldIndex)"
+                                                class="h-8 min-w-0 bg-card/50 pl-3.5 text-xs"
+                                                :type="field.kind === 'password' ? 'password' : field.kind === 'url' ? 'url' : 'text'"
+                                                :autocomplete="webhookFieldAutocomplete(field)"
+                                                :data-lpignore="isSensitiveWebhookField(field) ? 'true' : undefined"
+                                                :data-1p-ignore="isSensitiveWebhookField(field) ? 'true' : undefined"
+                                                :placeholder="field.placeholder"
+                                                :data-testid="`webhook-config-field-${field.key}`"
+                                            />
+                                        </template>
+                                    </div>
+                                </div>
+                                <div class="mt-3 flex shrink-0 justify-end gap-2">
+                                    <Button
+                                        type="button"
+                                        variant="outline"
+                                        size="sm"
+                                        class="h-8 px-3 text-xs"
+                                        data-testid="webhook-config-test-button"
+                                    >
+                                        测试
+                                    </Button>
+                                    <Button
+                                        type="button"
+                                        size="sm"
+                                        class="h-8 px-3 text-xs"
+                                        data-testid="webhook-config-save-button"
+                                    >
+                                        保存
+                                    </Button>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="flex h-full min-w-0 basis-[30%] flex-col" data-testid="webhook-log-panel">
+                            <div class="mb-2 text-center text-[13px] font-semibold leading-[18px] text-muted-foreground">
+                                钩子日志
+                            </div>
+                            <div
+                                class="min-h-0 flex-1 rounded-md border border-border/60 bg-background/60"
+                                data-testid="webhook-log-card"
+                            />
+                        </div>
+                    </div>
+                </div>
+            </section>
+        </div>
+    </div>
 </template>

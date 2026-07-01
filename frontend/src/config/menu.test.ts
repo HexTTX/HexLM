@@ -43,6 +43,13 @@ describe('admin menu config', () => {
       ['提卡审计', '/agent/audit'],
       ['代理流水', '/agent/ledger']
     ])
+
+    expect(menuItems.find(item => item.path === '/system')?.children?.map(item => [item.title, item.path])).toEqual([
+      ['系统状态', '/system/status'],
+      ['系统设置', '/system/webhooks'],
+      ['更新日志', '/system/changelog'],
+      ['关于系统', '/system/about']
+    ])
   })
 
   it('keeps menu paths unique and suitable for direct router navigation', () => {

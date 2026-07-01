@@ -292,7 +292,7 @@ const breadcrumbChain = computed(() => {
           <div v-if="!hideBuiltInTabs && activeParentMenu?.children?.length" class="px-4 pt-4 pb-0 flex-shrink-0">
             <div class="flex flex-wrap items-start justify-between gap-3">
               <Tabs :model-value="activeChildMenuPath" class="min-w-0 max-w-full overflow-x-auto">
-                <TabsList class="h-10 w-max min-w-0 inline-flex">
+                <TabsList data-page-tabs-list class="h-10 w-max min-w-0 inline-flex">
                   <TabsTrigger
                     v-for="sub in activeParentMenu.children"
                     :key="sub.path"

@@ -10,6 +10,26 @@ vi.mock('@/lib/axios', () => ({
   }
 }))
 
+vi.mock('@/components/ui/select', () => ({
+  Select: {
+    props: ['modelValue'],
+    emits: ['update:modelValue'],
+    provide() {
+      return {
+        updateSelectValue: (value: string) => this.$emit('update:modelValue', value)
+      }
+    },
+    template: '<div data-testid="select-root"><slot /></div>'
+  },
+  SelectTrigger: { template: '<button type="button"><slot /></button>' },
+  SelectContent: { template: '<div data-testid="select-content"><slot /></div>' },
+  SelectItem: {
+    props: ['value'],
+    inject: ['updateSelectValue'],
+    template: '<button type="button" @click="updateSelectValue(value)"><slot /></button>'
+  }
+}))
+
 const mockedApiGet = vi.mocked(api.get)
 const mockedApiPost = vi.mocked(api.post)
 
@@ -19,16 +39,111 @@ describe('SystemWebhooks', () => {
     document.body.innerHTML = '<div id="page-header-actions"></div>'
   })
 
-  it('does not render the removed webhook management UI', () => {
+  it('renders the system settings section card without restored webhook management actions', async () => {
     const wrapper = mount(SystemWebhooks)
 
     expect(wrapper.find('[data-testid="system-webhooks-page"]').exists()).toBe(true)
+    expect(wrapper.get('[data-testid="system-settings-card"]').text()).not.toContain('系统设置')
+    expect(wrapper.find('[data-testid="system-settings-content-card"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="webhook-channel-panel"]').exists()).toBe(true)
+    expect(wrapper.get('[data-testid="webhook-channel-title"]').text()).toBe('钩子渠道')
+    expect(wrapper.find('[data-testid="system-settings-inner-card"]').exists()).toBe(true)
+    expect(wrapper.get('[data-testid="webhook-channel-select-trigger"]').text()).toContain('Telegram')
+    expect(wrapper.findAll('[data-testid^="webhook-channel-option-"]')).toHaveLength(10)
+    expect(wrapper.get('[data-testid="webhook-config-panel"]').text()).toContain('渠道配置')
+    expect(wrapper.find('[data-testid="webhook-config-card"]').exists()).toBe(true)
+    expect(wrapper.get('[data-testid="webhook-log-panel"]').text()).toContain('钩子日志')
+    expect(wrapper.find('[data-testid="webhook-log-card"]').exists()).toBe(true)
+
+    const sectionItems = wrapper.findAll('[data-testid^="system-settings-item-"]')
+    expect(sectionItems).toHaveLength(2)
+    expect(sectionItems.map((item) => item.text())).toEqual(['网络钩子', '安全配置'])
+    expect(wrapper.get('[data-testid="system-settings-item-webhooks"]').attributes('aria-pressed')).toBe('true')
+    expect(wrapper.get('[data-testid="system-settings-item-security"]').attributes('aria-pressed')).toBe('false')
+
+    await wrapper.get('[data-testid="system-settings-item-security"]').trigger('click')
+    expect(wrapper.get('[data-testid="system-settings-item-webhooks"]').attributes('aria-pressed')).toBe('false')
+    expect(wrapper.get('[data-testid="system-settings-item-security"]').attributes('aria-pressed')).toBe('true')
+
     expect(document.querySelector('#page-header-actions')?.textContent).toBe('')
-    expect(wrapper.text()).not.toContain('网络钩子')
     expect(wrapper.text()).not.toContain('新建')
     expect(wrapper.text()).not.toContain('刷新')
     expect(wrapper.text()).not.toContain('渠道列表')
     expect(mockedApiGet).not.toHaveBeenCalled()
     expect(mockedApiPost).not.toHaveBeenCalled()
+  })
+
+  it('switches webhook channel configuration fields by selected channel', async () => {
+    const wrapper = mount(SystemWebhooks)
+
+    const configCard = wrapper.get('[data-testid="webhook-config-card"]')
+    expect(configCard.text()).toContain('Bot Token')
+    expect(configCard.text()).toContain('Chat ID')
+    expect(configCard.text()).toContain('Topic ID')
+    expect(configCard.text()).toContain('告警条目')
+    expect(configCard.text().indexOf('告警条目')).toBeGreaterThan(configCard.text().indexOf('Topic ID'))
+    expect(wrapper.get('[data-testid="webhook-alert-items-toggle"]').attributes('aria-expanded')).toBe('false')
+    expect(configCard.text()).not.toContain('核心安全')
+    expect(configCard.text()).not.toContain('资金链路')
+    expect(configCard.text()).not.toContain('系统运行')
+    expect(wrapper.find('[data-testid="webhook-alert-items"]').exists()).toBe(false)
+
+    await wrapper.get('[data-testid="webhook-alert-items-toggle"]').trigger('click')
+
+    expect(wrapper.get('[data-testid="webhook-alert-items-toggle"]').attributes('aria-expanded')).toBe('true')
+    expect(configCard.text()).toContain('核心安全')
+    expect(configCard.text()).toContain('资金链路')
+    expect(configCard.text()).toContain('系统运行')
+    expect(configCard.text()).toContain('管理员登录失败过多')
+    expect(configCard.text()).toContain('支付回调处理失败')
+    expect(configCard.text()).toContain('定时任务异常')
+    expect(configCard.text()).toContain('系统通用告警')
+    expect(configCard.text()).not.toContain('Webhook 投递失败')
+    expect(wrapper.find('[data-testid="webhook-alert-item-auth.admin_login_failed"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="webhook-alert-item-payment.callback_failed"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="webhook-alert-item-system.alert"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="webhook-alert-item-system.webhook_failed"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="webhook-alert-items-textarea"]').exists()).toBe(false)
+    expect((wrapper.get('[data-testid="webhook-alert-item-auth.admin_login_failed"]').element as HTMLInputElement).checked).toBe(true)
+    expect((wrapper.get('[data-testid="webhook-alert-item-payment.callback_failed"]').element as HTMLInputElement).checked).toBe(true)
+    expect((wrapper.get('[data-testid="webhook-alert-item-system.alert"]').element as HTMLInputElement).checked).toBe(true)
+    expect((wrapper.get('[data-testid="webhook-alert-item-system.slow_query"]').element as HTMLInputElement).checked).toBe(false)
+    expect((wrapper.get('[data-testid="webhook-alert-item-system.rate_limited"]').element as HTMLInputElement).checked).toBe(false)
+    expect((wrapper.get('[data-testid="webhook-alert-item-system.script_error"]').element as HTMLInputElement).checked).toBe(false)
+    expect(configCard.text()).not.toContain('备注')
+    expect(wrapper.find('[data-testid="webhook-config-field-remark"]').exists()).toBe(false)
+    expect(configCard.text()).not.toContain('测试消息')
+    expect(wrapper.get('[data-testid="webhook-config-test-button"]').text()).toBe('测试')
+    expect(wrapper.get('[data-testid="webhook-config-save-button"]').text()).toBe('保存')
+    expect(configCard.find('input[type="password"]').exists()).toBe(true)
+
+    await wrapper.get('[data-testid="webhook-channel-option-discord"]').trigger('click')
+
+    expect(wrapper.get('[data-testid="webhook-channel-select-trigger"]').text()).toContain('Discord')
+    expect(configCard.text()).toContain('Webhook URL')
+    expect(configCard.text()).toContain('用户名')
+    expect(configCard.text()).toContain('头像 URL')
+    expect(configCard.text()).not.toContain('Chat ID')
+  })
+
+  it('marks webhook configuration inputs to avoid browser password autofill', async () => {
+    const wrapper = mount(SystemWebhooks)
+
+    const channelName = wrapper.get('[data-testid="webhook-config-field-name"]')
+    const botToken = wrapper.get('[data-testid="webhook-config-field-botToken"]')
+    const chatId = wrapper.get('[data-testid="webhook-config-field-chatId"]')
+
+    expect(channelName.attributes('autocomplete')).toBe('off')
+    expect(chatId.attributes('autocomplete')).toBe('off')
+    expect(botToken.attributes('autocomplete')).toBe('new-password')
+    expect(botToken.attributes('data-lpignore')).toBe('true')
+    expect(botToken.attributes('data-1p-ignore')).toBe('true')
+
+    await wrapper.get('[data-testid="webhook-channel-option-discord"]').trigger('click')
+
+    const webhookUrl = wrapper.get('[data-testid="webhook-config-field-webhookUrl"]')
+    const username = wrapper.get('[data-testid="webhook-config-field-username"]')
+    expect(webhookUrl.attributes('autocomplete')).toBe('off')
+    expect(username.attributes('autocomplete')).toBe('off')
   })
 })
