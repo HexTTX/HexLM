@@ -418,6 +418,9 @@ onMounted(() => {
                         <Input
                             v-model="emailConfig.email_username"
                             placeholder="noreply@example.com"
+                            autocomplete="off"
+                            data-lpignore="true"
+                            data-1p-ignore="true"
                             class="h-9"
                         />
                     </div>
@@ -428,6 +431,9 @@ onMounted(() => {
                                 v-model="emailConfig.email_password"
                                 :type="showEmailPassword ? 'text' : 'password'"
                                 placeholder="SMTP 授权密码"
+                                autocomplete="new-password"
+                                data-lpignore="true"
+                                data-1p-ignore="true"
                                 class="h-9 pr-10"
                             />
                             <button
@@ -530,6 +536,9 @@ onMounted(() => {
                                 v-model="smsConfig.sms_secret_key"
                                 :type="showSmsSecretKey ? 'text' : 'password'"
                                 :placeholder="smsConfig.sms_provider === 'tencent' ? 'SecretKey' : (smsConfig.sms_provider === 'juhe' ? '聚合数据可留空' : 'AccessKeySecret')"
+                                autocomplete="new-password"
+                                data-lpignore="true"
+                                data-1p-ignore="true"
                                 class="h-9 pr-10"
                             />
                             <button
