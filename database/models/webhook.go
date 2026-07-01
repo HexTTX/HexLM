@@ -55,6 +55,7 @@ type WebhookChannel struct {
 	EventTypes  string `gorm:"type:text" json:"event_types"`
 	ConfigJSON  string `gorm:"type:text;column:config_json" json:"config"`
 	Description string `gorm:"size:255" json:"description"`
+	SortOrder   int    `gorm:"default:0;column:sort_order" json:"sort_order"`
 
 	CreatedBy string `gorm:"size:36;index" json:"created_by"`
 	UpdatedBy string `gorm:"size:36;index" json:"updated_by"`

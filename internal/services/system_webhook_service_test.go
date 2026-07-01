@@ -90,6 +90,40 @@ func TestSystemWebhookServiceCreateChannelPreservesDisabledFlag(t *testing.T) {
 	require.False(t, raw.Enabled)
 }
 
+func TestSystemWebhookServiceOrdersAndSortsChannels(t *testing.T) {
+	db := setupSystemWebhookServiceTestDB(t)
+	service := NewSystemWebhookService(db)
+
+	now := time.Date(2026, 7, 2, 10, 0, 0, 0, time.UTC)
+	require.NoError(t, db.Create(&[]models.WebhookChannel{
+		{ChannelID: "webhook-third", Name: "Third", Provider: models.WebhookProviderTelegram, SortOrder: 2, CreatedAt: now.Add(2 * time.Minute)},
+		{ChannelID: "webhook-first", Name: "First", Provider: models.WebhookProviderBark, SortOrder: 0, CreatedAt: now},
+		{ChannelID: "webhook-second", Name: "Second", Provider: models.WebhookProviderDiscord, SortOrder: 1, CreatedAt: now.Add(time.Minute)},
+	}).Error)
+
+	list, err := service.ListChannels(SystemWebhookChannelFilters{}, 1, 20)
+	require.NoError(t, err)
+	require.Equal(t, []string{"webhook-first", "webhook-second", "webhook-third"}, []string{
+		list.Items[0].ChannelID,
+		list.Items[1].ChannelID,
+		list.Items[2].ChannelID,
+	})
+
+	require.NoError(t, service.SortChannels([]WebhookChannelSortOrder{
+		{ID: "webhook-third", SortOrder: 0},
+		{ID: "webhook-first", SortOrder: 1},
+		{ID: "webhook-second", SortOrder: 2},
+	}))
+
+	sorted, err := service.ListChannels(SystemWebhookChannelFilters{}, 1, 20)
+	require.NoError(t, err)
+	require.Equal(t, []string{"webhook-third", "webhook-first", "webhook-second"}, []string{
+		sorted.Items[0].ChannelID,
+		sorted.Items[1].ChannelID,
+		sorted.Items[2].ChannelID,
+	})
+}
+
 func TestSystemWebhookServiceDeliveryLogs(t *testing.T) {
 	db := setupSystemWebhookServiceTestDB(t)
 	service := NewSystemWebhookService(db)

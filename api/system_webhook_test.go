@@ -102,6 +102,31 @@ func TestSystemWebhookAPICreateListUpdateAndDeleteChannel(t *testing.T) {
 	require.Equal(t, http.StatusNotFound, getResp.Code)
 }
 
+func TestSystemWebhookAPISortsChannels(t *testing.T) {
+	db := setupSystemWebhookAPITestEnv(t)
+	require.NoError(t, db.Create(&[]models.WebhookChannel{
+		{ChannelID: "webhook-a", Name: "A", Provider: models.WebhookProviderTelegram, SortOrder: 0},
+		{ChannelID: "webhook-b", Name: "B", Provider: models.WebhookProviderBark, SortOrder: 1},
+	}).Error)
+
+	resp := invokeJSONHandler(t, SortSystemWebhookChannels, http.MethodPost, "/api/v1/system/webhooks/sort", map[string]any{
+		"orders": []map[string]any{
+			{"id": "webhook-b", "sort_order": 0},
+			{"id": "webhook-a", "sort_order": 1},
+		},
+	}, withSystemWebhookAPIUser("admin-webhook"))
+	require.Equal(t, http.StatusOK, resp.Code)
+
+	listResp := invokeJSONHandler(t, GetSystemWebhookChannels, http.MethodGet, "/api/v1/system/webhooks", nil, withSystemWebhookAPIUser("admin-webhook"))
+	require.Equal(t, http.StatusOK, listResp.Code)
+	list := decodeJSONBody(t, listResp)
+	items := list["items"].([]any)
+	require.Equal(t, "webhook-b", items[0].(map[string]any)["channel_id"])
+	require.Equal(t, float64(0), items[0].(map[string]any)["sort_order"])
+	require.Equal(t, "webhook-a", items[1].(map[string]any)["channel_id"])
+	require.Equal(t, float64(1), items[1].(map[string]any)["sort_order"])
+}
+
 func TestSystemWebhookAPIListsDeliveryLogs(t *testing.T) {
 	db := setupSystemWebhookAPITestEnv(t)
 	channel := models.WebhookChannel{

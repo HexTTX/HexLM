@@ -6,6 +6,7 @@ import {
     Bot,
     Building2,
     ChevronDown,
+    MoreHorizontal,
     GitBranch,
     Hash,
     MessageCircle,
@@ -21,6 +22,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import api from '@/lib/axios';
 import { cn } from '@/lib/utils';
 
@@ -70,6 +72,7 @@ interface SavedWebhookChannel {
     minLevel: string;
     eventTypes: string[];
     config: Record<string, string>;
+    sortOrder: number;
 }
 
 interface SystemWebhookChannelDTO {
@@ -81,6 +84,7 @@ interface SystemWebhookChannelDTO {
     min_level?: string;
     event_types?: string;
     config?: string;
+    sort_order?: number;
 }
 
 interface SystemWebhookChannelListResponse {
@@ -314,7 +318,8 @@ const mapWebhookChannelDTO = (channel: SystemWebhookChannelDTO): SavedWebhookCha
         status: channel.status || 'active',
         minLevel: channel.min_level || 'warning',
         eventTypes: parseWebhookEventTypes(channel.event_types),
-        config: parseWebhookConfig(channel.config)
+        config: parseWebhookConfig(channel.config),
+        sortOrder: Number(channel.sort_order ?? 0)
     };
 };
 
@@ -400,6 +405,49 @@ const saveDraftWebhookChannel = async () => {
             ...savedWebhookChannels.value.filter(channel => channel.id !== savedChannel.id)
         ];
         applyWebhookChannelToForm(savedChannel);
+    } catch {
+        return;
+    }
+};
+
+const persistSavedWebhookChannelOrder = async (channels: SavedWebhookChannel[]) => {
+    await api.post('system/webhooks/sort', {
+        orders: channels.map((channel, index) => ({ id: channel.id, sort_order: index }))
+    });
+};
+
+const moveSavedWebhookChannel = async (channel: SavedWebhookChannel, direction: 'up' | 'down') => {
+    const currentIndex = savedWebhookChannels.value.findIndex(item => item.id === channel.id);
+    const targetIndex = direction === 'up' ? currentIndex - 1 : currentIndex + 1;
+    if (currentIndex < 0 || targetIndex < 0 || targetIndex >= savedWebhookChannels.value.length) return;
+
+    const nextChannels = [...savedWebhookChannels.value];
+    const current = nextChannels[currentIndex]!;
+    nextChannels[currentIndex] = nextChannels[targetIndex]!;
+    nextChannels[targetIndex] = current;
+    savedWebhookChannels.value = nextChannels;
+
+    try {
+        await persistSavedWebhookChannelOrder(nextChannels);
+    } catch {
+        await loadSavedWebhookChannels();
+    }
+};
+
+const deleteSavedWebhookChannel = async (channel: SavedWebhookChannel) => {
+    const confirmed = window.confirm('确认删除该网络钩子渠道？删除后相关告警将不再投递到该渠道。');
+    if (!confirmed) return;
+
+    try {
+        await api.delete(`system/webhooks/${channel.id}`);
+        const remaining = savedWebhookChannels.value.filter(item => item.id !== channel.id);
+        savedWebhookChannels.value = remaining;
+        const nextSelected = remaining[0];
+        if (nextSelected) {
+            applyWebhookChannelToForm(nextSelected);
+        } else {
+            startNewWebhookChannel(selectedWebhookChannel.value);
+        }
     } catch {
         return;
     }
@@ -591,31 +639,73 @@ onBeforeUnmount(() => {
                                 class="min-h-0 w-full flex-1 space-y-1 overflow-x-hidden overflow-y-auto"
                                 data-testid="webhook-saved-channel-list"
                             >
-                                <button
+                                <div
                                     v-for="channel in savedWebhookChannels"
                                     :key="channel.id"
-                                    type="button"
-                                    :data-testid="`webhook-saved-channel-item-${channel.id}`"
-                                    :aria-pressed="selectedSavedWebhookChannelId === channel.id"
+                                    :data-testid="`webhook-saved-channel-card-${channel.id}`"
                                     :class="cn(
-                                        'flex min-h-9 w-full min-w-0 items-center gap-2 overflow-hidden rounded-md border px-2 text-left text-[11px] leading-4 transition-colors',
+                                        'flex min-h-9 w-full min-w-0 items-center gap-1 overflow-hidden rounded-md border px-2 text-left text-[11px] leading-4 transition-colors',
                                         selectedSavedWebhookChannelId === channel.id
                                             ? 'border-primary/40 bg-primary/10 text-primary shadow-[inset_0_0_0_1px_hsl(var(--primary)/0.08)]'
                                             : 'border-border/60 bg-background/80 text-muted-foreground hover:bg-muted/60 hover:text-foreground'
                                     )"
-                                    @click="applyWebhookChannelToForm(channel)"
                                 >
-                                    <component
-                                        :is="webhookChannelMetaByKey(channel.provider).icon"
-                                        :class="cn('h-3.5 w-3.5 shrink-0', webhookChannelMetaByKey(channel.provider).iconClass)"
-                                    />
-                                    <span class="min-w-0 flex-1">
-                                        <span class="block truncate font-medium">{{ channel.name }}</span>
-                                        <span class="block truncate text-[10px] opacity-75">
-                                            {{ webhookChannelMetaByKey(channel.provider).label }}
+                                    <button
+                                        type="button"
+                                        class="flex min-w-0 flex-1 items-center gap-2 text-left"
+                                        :data-testid="`webhook-saved-channel-item-${channel.id}`"
+                                        :aria-pressed="selectedSavedWebhookChannelId === channel.id"
+                                        @click="applyWebhookChannelToForm(channel)"
+                                    >
+                                        <component
+                                            :is="webhookChannelMetaByKey(channel.provider).icon"
+                                            :class="cn('h-3.5 w-3.5 shrink-0', webhookChannelMetaByKey(channel.provider).iconClass)"
+                                        />
+                                        <span class="min-w-0 flex-1">
+                                            <span class="block truncate font-medium">{{ channel.name }}</span>
+                                            <span class="block truncate text-[10px] opacity-75">
+                                                {{ webhookChannelMetaByKey(channel.provider).label }}
+                                            </span>
                                         </span>
-                                    </span>
-                                </button>
+                                    </button>
+                                    <DropdownMenu>
+                                        <DropdownMenuTrigger as-child>
+                                            <Button
+                                                type="button"
+                                                variant="ghost"
+                                                size="icon"
+                                                class="h-6 w-6 shrink-0 text-muted-foreground hover:text-foreground"
+                                                :data-testid="`webhook-saved-channel-actions-${channel.id}`"
+                                                @click.stop
+                                            >
+                                                <MoreHorizontal class="h-3.5 w-3.5" />
+                                            </Button>
+                                        </DropdownMenuTrigger>
+                                        <DropdownMenuContent align="end">
+                                            <DropdownMenuItem
+                                                :disabled="savedWebhookChannels[0]?.id === channel.id"
+                                                :data-testid="`webhook-saved-channel-move-up-${channel.id}`"
+                                                @click.stop="moveSavedWebhookChannel(channel, 'up')"
+                                            >
+                                                上移
+                                            </DropdownMenuItem>
+                                            <DropdownMenuItem
+                                                :disabled="savedWebhookChannels[savedWebhookChannels.length - 1]?.id === channel.id"
+                                                :data-testid="`webhook-saved-channel-move-down-${channel.id}`"
+                                                @click.stop="moveSavedWebhookChannel(channel, 'down')"
+                                            >
+                                                下移
+                                            </DropdownMenuItem>
+                                            <DropdownMenuItem
+                                                class="text-destructive"
+                                                :data-testid="`webhook-saved-channel-delete-${channel.id}`"
+                                                @click.stop="deleteSavedWebhookChannel(channel)"
+                                            >
+                                                删除
+                                            </DropdownMenuItem>
+                                        </DropdownMenuContent>
+                                    </DropdownMenu>
+                                </div>
                             </div>
                         </div>
                     </div>

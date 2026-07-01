@@ -8,7 +8,8 @@ vi.mock('@/lib/axios', () => ({
   default: {
     get: vi.fn(),
     post: vi.fn(),
-    put: vi.fn()
+    put: vi.fn(),
+    delete: vi.fn()
   }
 }))
 
@@ -32,9 +33,20 @@ vi.mock('@/components/ui/select', () => ({
   }
 }))
 
+vi.mock('@/components/ui/dropdown-menu', () => ({
+  DropdownMenu: { template: '<div><slot /></div>' },
+  DropdownMenuContent: { template: '<div><slot /></div>' },
+  DropdownMenuItem: {
+    props: ['disabled'],
+    template: '<button type="button" :disabled="disabled"><slot /></button>'
+  },
+  DropdownMenuTrigger: { template: '<div><slot /></div>' }
+}))
+
 const mockedApiGet = vi.mocked(api.get)
 const mockedApiPost = vi.mocked(api.post)
 const mockedApiPut = vi.mocked(api.put)
+const mockedApiDelete = vi.mocked(api.delete)
 
 const listPayload = {
   total: 1,
@@ -48,6 +60,29 @@ const listPayload = {
       min_level: 'warning',
       event_types: '["system.alert"]',
       config: '{"server_url":"https://api.day.app","device_key":"****","group":"HexLM"}'
+    }
+  ]
+}
+
+const multiChannelPayload = {
+  total: 2,
+  items: [
+    {
+      ...structuredClone(listPayload.items[0]),
+      channel_id: 'wh_first',
+      name: '第一渠道',
+      sort_order: 0
+    },
+    {
+      channel_id: 'wh_second',
+      name: '第二渠道',
+      provider: 'telegram',
+      enabled: true,
+      status: 'active',
+      min_level: 'warning',
+      event_types: '["system.alert"]',
+      config: '{"bot_token":"****","chat_id":"-1001234567890"}',
+      sort_order: 1
     }
   ]
 }
@@ -92,6 +127,8 @@ describe('SystemWebhooks', () => {
     })
     mockedApiPost.mockResolvedValue({ data: structuredClone(createdTelegramPayload) })
     mockedApiPut.mockResolvedValue({ data: structuredClone(createdTelegramPayload) })
+    mockedApiDelete.mockResolvedValue({ data: {} })
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
   })
 
   it('renders the system settings section card without restored webhook management actions', async () => {
@@ -147,8 +184,10 @@ describe('SystemWebhooks', () => {
     expect(list.classes()).toEqual(expect.arrayContaining(['min-h-0', 'w-full', 'overflow-y-auto', 'overflow-x-hidden']))
     expect(list.classes()).not.toContain('overflow-y-scroll')
     expect(list.classes()).not.toContain('pr-1')
+    const savedCard = wrapper.get('[data-testid="webhook-saved-channel-card-wh_existing"]')
+    expect(savedCard.classes()).toEqual(expect.arrayContaining(['w-full', 'items-center', 'gap-1', 'overflow-hidden', 'border-primary/40']))
     const savedItem = wrapper.get('[data-testid="webhook-saved-channel-item-wh_existing"]')
-    expect(savedItem.classes()).toEqual(expect.arrayContaining(['w-full', 'items-center', 'gap-2', 'overflow-hidden', 'border-primary/40']))
+    expect(savedItem.classes()).toEqual(expect.arrayContaining(['items-center', 'gap-2']))
     expect(savedItem.text()).toContain('已有 Bark')
     expect(savedItem.text()).toContain('Bark')
     expect(savedItem.attributes('aria-pressed')).toBe('true')
@@ -226,6 +265,48 @@ describe('SystemWebhooks', () => {
     })
     expect(mockedApiPost).not.toHaveBeenCalledWith('system/webhooks', expect.anything())
     expect(wrapper.get('[data-testid="webhook-saved-channel-item-wh_existing"]').text()).toContain('Bark 生产告警')
+  })
+
+  it('moves saved webhook channels with boundary actions and persists order', async () => {
+    mockedApiGet.mockImplementation((url: string) => {
+      if (url === 'system/webhook-deliveries') return Promise.resolve({ data: { total: 0, items: [] } })
+      return Promise.resolve({ data: structuredClone(multiChannelPayload) })
+    })
+    const wrapper = mount(SystemWebhooks)
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="webhook-saved-channel-move-up-wh_first"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.get('[data-testid="webhook-saved-channel-move-down-wh_second"]').attributes('disabled')).toBeDefined()
+
+    await wrapper.get('[data-testid="webhook-saved-channel-move-up-wh_second"]').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPost).toHaveBeenCalledWith('system/webhooks/sort', {
+      orders: [
+        { id: 'wh_second', sort_order: 0 },
+        { id: 'wh_first', sort_order: 1 }
+      ]
+    })
+    const items = wrapper.findAll('[data-testid^="webhook-saved-channel-item-"]')
+    expect(items[0]?.text()).toContain('第二渠道')
+    expect(items[1]?.text()).toContain('第一渠道')
+  })
+
+  it('confirms and deletes a saved webhook channel from the left list', async () => {
+    mockedApiGet.mockImplementation((url: string) => {
+      if (url === 'system/webhook-deliveries') return Promise.resolve({ data: { total: 0, items: [] } })
+      return Promise.resolve({ data: structuredClone(multiChannelPayload) })
+    })
+    const wrapper = mount(SystemWebhooks)
+    await flushPromises()
+
+    await wrapper.get('[data-testid="webhook-saved-channel-delete-wh_first"]').trigger('click')
+    await flushPromises()
+
+    expect(window.confirm).toHaveBeenCalledWith('确认删除该网络钩子渠道？删除后相关告警将不再投递到该渠道。')
+    expect(mockedApiDelete).toHaveBeenCalledWith('system/webhooks/wh_first')
+    expect(wrapper.find('[data-testid="webhook-saved-channel-item-wh_first"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="webhook-saved-channel-item-wh_second"]').attributes('aria-pressed')).toBe('true')
   })
 
   it('tests the selected saved webhook channel through the backend endpoint', async () => {

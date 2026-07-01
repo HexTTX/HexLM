@@ -333,6 +333,7 @@ func registerAdminRoutes(r *gin.Engine) {
 		// 系统网络钩子
 		system.GET("/webhooks", api.GetSystemWebhookChannels)
 		system.POST("/webhooks", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.CreateSystemWebhookChannel)
+		system.POST("/webhooks/sort", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.SortSystemWebhookChannels)
 		system.GET("/webhooks/:id", api.GetSystemWebhookChannel)
 		system.PUT("/webhooks/:id", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.UpdateSystemWebhookChannel)
 		system.POST("/webhooks/:id/test", middleware.GlobalRateLimitMiddleware(10*time.Second, 3), api.TestSystemWebhookChannel)

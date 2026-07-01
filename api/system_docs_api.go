@@ -1501,7 +1501,7 @@ func BuildApiDocs() gin.H {
 					{"name": "provider", "type": "query", "required": false, "desc": "渠道类型，如 telegram/dingtalk/wecom/feishu/discord/bark/generic"},
 					{"name": "status", "type": "query", "required": false, "desc": "渠道状态，如 active/inactive"},
 					{"name": "enabled", "type": "query", "required": false, "desc": "是否启用"},
-				}), `{"total":1,"items":[{"channel_id":"wh_001","name":"运维告警","provider":"dingtalk","enabled":true,"status":"active","min_level":"warning","event_types":"[\"system.alert\"]","config":"{\"webhook_url\":\"https://****\"}"}]}`),
+				}), `{"total":1,"items":[{"channel_id":"wh_001","name":"运维告警","provider":"dingtalk","enabled":true,"status":"active","min_level":"warning","event_types":"[\"system.alert\"]","config":"{\"webhook_url\":\"https://****\"}","sort_order":0}]}`),
 				endpoint("POST", "/api/v1/system/webhooks", "创建网络钩子渠道", "创建系统级网络钩子渠道，支持 Telegram、钉钉、企业微信、飞书、Discord、Bark 和通用 Webhook", true, mergeParams(adminAuthHeader, []gin.H{
 					{"name": "name", "type": "string", "required": true, "desc": "渠道名称"},
 					{"name": "provider", "type": "string", "required": true, "desc": "渠道类型"},
@@ -1523,6 +1523,10 @@ func BuildApiDocs() gin.H {
 					{"name": "config", "type": "object", "required": false, "desc": "渠道配置"},
 					{"name": "description", "type": "string", "required": false, "desc": "备注说明"},
 				}), `{"channel_id":"wh_001","name":"运维告警","provider":"dingtalk","enabled":false,"status":"active","min_level":"warning"}`),
+				endpoint("POST", "/api/v1/system/webhooks/sort", "更新网络钩子渠道排序", "批量保存系统级网络钩子渠道在左侧列表中的显示顺序", true, mergeParams(adminAuthHeader, []gin.H{
+					{"name": "orders", "type": "array", "required": true, "desc": "排序数组，元素含 id 和 sort_order"},
+				}), `{"message":"排序更新成功"}`),
+				endpoint("POST", "/api/v1/system/webhooks/:id/test", "测试网络钩子渠道", "向指定网络钩子渠道发送一条测试消息并记录投递结果", true, mergeParams(adminAuthHeader, idPathParam), `{"success":true,"status_code":200,"request":"POST https://example.test/webhook","response_body":"{\"ok\":true}"}`),
 				endpoint("DELETE", "/api/v1/system/webhooks/:id", "删除网络钩子渠道", "删除指定系统级网络钩子渠道", true, mergeParams(adminAuthHeader, idPathParam), `{"message":"删除成功"}`),
 				endpoint("GET", "/api/v1/system/webhook-deliveries", "获取网络钩子投递日志", "分页获取系统级网络钩子投递日志", true, mergeParams(adminAuthHeader, pagingQueryParams, []gin.H{
 					{"name": "channel_id", "type": "query", "required": false, "desc": "渠道 ID"},

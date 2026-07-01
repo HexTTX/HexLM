@@ -162,6 +162,30 @@ func UpdateSystemWebhookChannel(c *gin.Context) {
 	c.JSON(http.StatusOK, *channel)
 }
 
+func SortSystemWebhookChannels(c *gin.Context) {
+	var req struct {
+		Orders []struct {
+			ID        string `json:"id"`
+			SortOrder int    `json:"sort_order"`
+		} `json:"orders"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "参数错误"})
+		return
+	}
+
+	orders := make([]services.WebhookChannelSortOrder, 0, len(req.Orders))
+	for _, order := range req.Orders {
+		orders = append(orders, services.WebhookChannelSortOrder{ID: order.ID, SortOrder: order.SortOrder})
+	}
+	if err := serviceProvider().SystemWebhook().SortChannels(orders); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "排序更新失败"})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"message": "排序更新成功"})
+}
+
 func DeleteSystemWebhookChannel(c *gin.Context) {
 	if err := serviceProvider().SystemWebhook().DeleteChannel(c.Param("id")); err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {

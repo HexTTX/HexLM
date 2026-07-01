@@ -50,6 +50,11 @@ type WebhookChannelUpdates struct {
 	UpdatedBy   string
 }
 
+type WebhookChannelSortOrder struct {
+	ID        string
+	SortOrder int
+}
+
 type WebhookDispatcher interface {
 	Dispatch(channel models.WebhookChannel, event SystemWebhookEvent) (SystemWebhookDispatchResult, error)
 }
@@ -82,7 +87,7 @@ func (s *SystemWebhookService) ListChannels(filters SystemWebhookChannelFilters,
 	}
 
 	var items []models.WebhookChannel
-	if err := query.Order("created_at DESC").
+	if err := query.Order("sort_order ASC, created_at DESC").
 		Offset((page - 1) * pageSize).
 		Limit(pageSize).
 		Find(&items).Error; err != nil {
@@ -168,6 +173,22 @@ func (s *SystemWebhookService) DeleteChannel(channelID string) error {
 		return gorm.ErrRecordNotFound
 	}
 	return nil
+}
+
+func (s *SystemWebhookService) SortChannels(orders []WebhookChannelSortOrder) error {
+	return s.db.Transaction(func(tx *gorm.DB) error {
+		for _, order := range orders {
+			if order.ID == "" {
+				continue
+			}
+			if err := tx.Model(&models.WebhookChannel{}).
+				Where("channel_id = ?", order.ID).
+				Update("sort_order", order.SortOrder).Error; err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 func (s *SystemWebhookService) TestChannel(channelID string, now time.Time) (SystemWebhookDispatchResult, error) {
