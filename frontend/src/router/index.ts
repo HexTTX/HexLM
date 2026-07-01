@@ -87,7 +87,7 @@ const componentMap: Record<string, LazyComponent> = {
   '/docs/sdk': () => import('@/views/docs/DocsSdk.vue'),
   '/docs/tools': () => import('@/views/docs/DocsTools.vue'),
   '/system/status': () => import('@/views/system/SystemStatus.vue'),
-  '/system/notify': () => import('@/views/system/SystemNotify.vue'),
+  '/system/webhooks': () => import('@/views/system/SystemWebhooks.vue'),
   '/system/changelog': () => import('@/views/system/SystemChangelog.vue'),
   '/system/about': () => import('@/views/system/SystemAbout.vue'),
 };
@@ -109,7 +109,8 @@ const rootRoute: RouteRecordRaw = {
   component: () => import('@/layout/MainLayout.vue'),
   redirect: '/dashboard/overview',
   children: [
-    { path: '/profile', component: EmptyRouteView, meta: { title: '个人资料' } }
+    { path: '/profile', component: EmptyRouteView, meta: { title: '个人资料' } },
+    { path: '/system/notify', component: () => import('@/views/system/SystemNotify.vue'), meta: { title: '通知配置' } }
   ]
 };
 

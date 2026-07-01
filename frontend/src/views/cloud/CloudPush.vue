@@ -1,4 +1,5 @@
 ﻿<script setup lang="ts">
+import { useRouter } from 'vue-router';
 import { ref, computed, watch, onMounted } from 'vue';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -12,7 +13,7 @@ import {
     Bell, Plus, Send, Clock, Users, User, CheckCircle, XCircle,
     Eye, Trash2, MessageSquare,
     Lightbulb, HelpCircle, ChevronLeft, ChevronRight, MoreHorizontal,
-    Megaphone, Filter, Calendar, Mail, Smartphone, Terminal, RefreshCw
+    Megaphone, Filter, Calendar, Mail, Smartphone, Terminal, RefreshCw, Settings
 } from 'lucide-vue-next';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { cn } from '@/lib/utils';
@@ -99,6 +100,10 @@ const loading = ref(false);
 const loadError = ref('');
 const isRefreshing = ref(false);
 const searchQuery = ref('');
+const router = useRouter();
+const goNotifyConfig = () => router.push('/system/notify');
+const isManageMode = ref(false);
+const selectedPushIds = ref<Set<string>>(new Set());
 const statusFilter = ref<PushStatusFilter>('all');
 
 const statusOptions: Array<{ v: PushStatusFilter; l: string }> = [
@@ -211,6 +216,19 @@ const messageTypeConfig: Record<PushMessageType, { label: string; icon: Componen
 
 const getTargetMeta = (target: PushTargetType) => targetConfig[target] || targetConfig.all;
 const getStatusMeta = (status: PushStatusType) => statusConfig[status] || statusConfig.pending;
+const enterManageMode = () => {
+    isManageMode.value = true;
+    selectedPushIds.value.clear();
+};
+const exitManageMode = () => {
+    isManageMode.value = false;
+    selectedPushIds.value.clear();
+};
+const toggleSelectPush = (id: string) => {
+    const s = selectedPushIds.value;
+    if (s.has(id)) s.delete(id); else s.add(id);
+};
+
 const getMessageTypeMeta = (type: PushMessageType) => messageTypeConfig[type] || messageTypeConfig.notification;
 
 const filteredMessages = computed(() => {
@@ -453,6 +471,10 @@ onMounted(() => {
                     :class="cn('px-3 py-1 text-xs font-medium rounded transition-colors', statusFilter === opt.v ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')">
                     {{ opt.l }}
                 </button>
+            </template>
+            <template #actions>
+                <Button variant="outline" size="sm" class="h-8 text-xs" @click="goNotifyConfig"><Settings class="w-3.5 h-3.5 mr-1.5" /> 管理
+                </Button>
             </template>
         </ListSearchToolbar>
 

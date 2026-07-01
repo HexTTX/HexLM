@@ -15,7 +15,7 @@ import {
   MonitorPlay,
   Sliders,
   Code2,
-  Bell,
+  Webhook,
   Database,
   Package,
   ShoppingCart,
@@ -76,7 +76,7 @@ export const menuItems: MenuItem[] = [
     children: [
       { title: '动态配置', path: '/cloud/config', icon: Sliders },
       { title: '云端函数', path: '/cloud/functions', icon: Code2 },
-      { title: '消息推送', path: '/cloud/push', icon: Bell },
+      { title: '消息推送', path: '/cloud/push', icon: Webhook },
       { title: '云端存档', path: '/cloud/storage', icon: Database }
     ]
   },
@@ -130,7 +130,7 @@ export const menuItems: MenuItem[] = [
     path: '/system',
     children: [
       { title: '系统状态', path: '/system/status', icon: Server },
-      { title: '通知配置', path: '/system/notify', icon: Bell },
+      { title: '网络钩子', path: '/system/webhooks', icon: Webhook },
       { title: '更新日志', path: '/system/changelog', icon: History },
       { title: '关于系统', path: '/system/about', icon: Info }
     ]
