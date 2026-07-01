@@ -148,7 +148,7 @@ describe('SystemWebhooks', () => {
     expect(list.classes()).not.toContain('overflow-y-scroll')
     expect(list.classes()).not.toContain('pr-1')
     const savedItem = wrapper.get('[data-testid="webhook-saved-channel-item-wh_existing"]')
-    expect(savedItem.classes()).toEqual(expect.arrayContaining(['w-full', 'overflow-hidden', 'border-primary/40']))
+    expect(savedItem.classes()).toEqual(expect.arrayContaining(['w-full', 'items-center', 'gap-2', 'overflow-hidden', 'border-primary/40']))
     expect(savedItem.text()).toContain('已有 Bark')
     expect(savedItem.text()).toContain('Bark')
     expect(savedItem.attributes('aria-pressed')).toBe('true')

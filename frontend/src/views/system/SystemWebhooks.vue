@@ -598,7 +598,7 @@ onBeforeUnmount(() => {
                                     :data-testid="`webhook-saved-channel-item-${channel.id}`"
                                     :aria-pressed="selectedSavedWebhookChannelId === channel.id"
                                     :class="cn(
-                                        'flex min-h-9 w-full min-w-0 overflow-hidden rounded-md border px-2 text-left text-[11px] leading-4 transition-colors',
+                                        'flex min-h-9 w-full min-w-0 items-center gap-2 overflow-hidden rounded-md border px-2 text-left text-[11px] leading-4 transition-colors',
                                         selectedSavedWebhookChannelId === channel.id
                                             ? 'border-primary/40 bg-primary/10 text-primary shadow-[inset_0_0_0_1px_hsl(var(--primary)/0.08)]'
                                             : 'border-border/60 bg-background/80 text-muted-foreground hover:bg-muted/60 hover:text-foreground'
