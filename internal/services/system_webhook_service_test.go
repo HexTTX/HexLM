@@ -91,19 +91,19 @@ func TestSystemWebhookServiceCreateChannelPreservesDisabledFlag(t *testing.T) {
 }
 
 func TestSystemWebhookServiceRejectsNonNotificationProviders(t *testing.T) {
-	require.False(t, IsSupportedWebhookProvider(models.WebhookProviderGogs))
-	require.False(t, IsSupportedWebhookProvider(models.WebhookProviderPackagist))
+		require.False(t, IsSupportedWebhookProvider("gogs"))
+		require.False(t, IsSupportedWebhookProvider("packagist"))
 
-	db := setupSystemWebhookServiceTestDB(t)
-	service := NewSystemWebhookService(db)
-	err := service.CreateChannel(&models.WebhookChannel{
-		Name:       "Packagist",
-		Provider:   models.WebhookProviderPackagist,
-		Enabled:    true,
-		ConfigJSON: `{"webhook_url":"https://packagist.org/api/update-package"}`,
-	})
-	require.ErrorIs(t, err, ErrInvalidWebhookProvider)
-}
+		db := setupSystemWebhookServiceTestDB(t)
+		service := NewSystemWebhookService(db)
+		err := service.CreateChannel(&models.WebhookChannel{
+			Name:       "Packagist",
+			Provider:   "packagist",
+			Enabled:    true,
+			ConfigJSON: `{"url":"https://packagist.org/api/update-package"}`,
+		})
+		require.ErrorIs(t, err, ErrInvalidWebhookProvider)
+	}
 
 func TestSystemWebhookServiceOrdersAndSortsChannels(t *testing.T) {
 	db := setupSystemWebhookServiceTestDB(t)

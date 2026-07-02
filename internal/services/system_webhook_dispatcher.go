@@ -134,12 +134,8 @@ func buildSystemWebhookRequest(provider, configJSON string, event SystemWebhookE
 	case models.WebhookProviderTeams:
 		return buildTeamsWebhookRequest(config, event)
 	case models.WebhookProviderMatrix:
-		return buildMatrixWebhookRequest(config, event)
-	case models.WebhookProviderPackagist:
-		return buildPackagistWebhookRequest(config, event)
-	case models.WebhookProviderGogs:
-		return buildGogsWebhookRequest(config, event)
-	default:
+			return buildMatrixWebhookRequest(config, event)
+		default:
 		return "", nil, nil, ErrInvalidWebhookProvider
 	}
 }
@@ -528,41 +524,6 @@ func buildMatrixWebhookRequest(config map[string]interface{}, event SystemWebhoo
 	}, map[string]string{"Authorization": "Bearer " + accessToken}, nil
 }
 
-func buildPackagistWebhookRequest(config map[string]interface{}, event SystemWebhookEvent) (string, map[string]interface{}, map[string]string, error) {
-	targetURL := firstConfigString(config, "webhook_url", "url")
-	if targetURL == "" {
-		return "", nil, nil, fmt.Errorf("%w: packagist webhook_url is required", ErrWebhookDispatchConfig)
-	}
-	return targetURL, map[string]interface{}{
-		"event_type": event.Type,
-		"title":      event.Title,
-		"message":    event.Message,
-		"repository": map[string]interface{}{
-			"name": firstNonEmpty(event.Fields["repository"], "HexLM"),
-			"url":  firstNonEmpty(event.Fields["repository_url"], ""),
-		},
-	}, nil, nil
-}
-
-func buildGogsWebhookRequest(config map[string]interface{}, event SystemWebhookEvent) (string, map[string]interface{}, map[string]string, error) {
-	targetURL := firstConfigString(config, "webhook_url", "url")
-	if targetURL == "" {
-		return "", nil, nil, fmt.Errorf("%w: gogs webhook_url is required", ErrWebhookDispatchConfig)
-	}
-	headers := map[string]string{}
-	if secret := firstConfigString(config, "secret"); secret != "" {
-		headers["X-Gogs-Signature"] = secret
-	}
-	return targetURL, map[string]interface{}{
-		"ref": "refs/heads/main",
-		"repository": map[string]interface{}{
-			"name":        firstNonEmpty(event.Fields["repository"], "HexLM"),
-			"description": event.Title,
-		},
-		"sender":  map[string]interface{}{"username": "HexLM"},
-		"message": renderWebhookPlainText(event),
-	}, headers, nil
-}
 
 func parseWebhookConfig(raw string) (map[string]interface{}, error) {
 	var config map[string]interface{}

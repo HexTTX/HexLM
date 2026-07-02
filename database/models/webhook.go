@@ -15,11 +15,9 @@ const (
 	WebhookProviderFeishu    = "feishu"
 	WebhookProviderDiscord   = "discord"
 	WebhookProviderBark      = "bark"
-	WebhookProviderGogs      = "gogs"
 	WebhookProviderSlack     = "slack"
 	WebhookProviderTeams     = "teams"
 	WebhookProviderMatrix    = "matrix"
-	WebhookProviderPackagist = "packagist"
 )
 
 const (

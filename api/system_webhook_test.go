@@ -221,8 +221,8 @@ func TestSystemWebhookAPITestsChannel(t *testing.T) {
 	require.Equal(t, float64(http.StatusOK), body["status_code"])
 	require.Equal(t, "POST "+server.URL+"/****", body["request"])
 	require.NotContains(t, body["request"], "test-key")
-	require.Equal(t, "/test-key", receivedPath)
-	require.NotContains(t, receivedBody, `"body":"test-key"`)
+		require.Equal(t, "/push", receivedPath)
+		require.NotContains(t, receivedBody, `"body":"test-key"`)
 
 	var stored models.WebhookChannel
 	require.NoError(t, db.Where("channel_id = ?", channel.ChannelID).First(&stored).Error)

@@ -186,22 +186,8 @@ func TestSystemWebhookDispatcherBuildsProviderPayloads(t *testing.T) {
 				"/send/m.room.message/hexlm-",
 			},
 			wantContains: []string{`"msgtype":"m.notice"`, `"body"`},
-		},
-		{
-			name:         "packagist",
-			provider:     models.WebhookProviderPackagist,
-			config:       `{"webhook_url":"{server}/packagist"}`,
-			wantPath:     "/packagist",
-			wantContains: []string{`"repository"`, `"event_type":"storage.warning"`},
-		},
-		{
-			name:         "gogs",
-			provider:     models.WebhookProviderGogs,
-			config:       `{"webhook_url":"{server}/gogs","secret":"sign-secret"}`,
-			wantPath:     "/gogs",
-			wantContains: []string{`"ref":"refs/heads/main"`, `"repository"`},
-		},
-		{
+			},
+			{
 			name:                   "bark",
 			provider:               models.WebhookProviderBark,
 			config:                 `{"server_url":"{server}","device_key":"device-key"}`,
