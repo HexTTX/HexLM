@@ -111,7 +111,7 @@ const deliveryPayload = {
       level: 'info',
       status: 'success',
       attempts: 1,
-      request_summary: 'POST https://api.day.app/test-key',
+      request_summary: 'POST https://api.day.app/****',
       response_status: 200,
       response_body_excerpt: '{"ok":true}',
       error_message: '',
@@ -430,7 +430,8 @@ describe('SystemWebhooks', () => {
 
     expect(wrapper.get('[data-testid="webhook-delivery-detail-dialog"]').text()).toContain('system.webhook_test')
     expect(wrapper.get('[data-testid="webhook-delivery-detail-dialog"]').text()).toContain('发送时间')
-    expect(wrapper.get('[data-testid="webhook-delivery-detail-dialog"]').text()).toContain('POST https://api.day.app/test-key')
+    expect(wrapper.get('[data-testid="webhook-delivery-detail-dialog"]').text()).toContain('POST https://api.day.app/****')
+    expect(wrapper.get('[data-testid="webhook-delivery-detail-dialog"]').text()).not.toContain('test-key')
 
     await wrapper.get('[data-testid="webhook-delivery-detail-response-tab"]').trigger('click')
     expect(wrapper.get('[data-testid="webhook-delivery-detail-dialog"]').text()).toContain('{"ok":true}')

@@ -49,18 +49,22 @@ func TestSystemWebhookDispatcherSendsGenericPayload(t *testing.T) {
 
 func TestSystemWebhookDispatcherBuildsProviderPayloads(t *testing.T) {
 	tests := []struct {
-		name         string
-		provider     string
-		config       string
-		wantPath     string
-		wantContains []string
+		name                   string
+		provider               string
+		config                 string
+		wantPath               string
+		wantContains           []string
+		wantSummaryContains    string
+		wantSummaryNotContains []string
 	}{
 		{
-			name:         "telegram",
-			provider:     models.WebhookProviderTelegram,
-			config:       `{"api_base":"{server}","bot_token":"bot-token","chat_id":"10086"}`,
-			wantPath:     "/botbot-token/sendMessage",
-			wantContains: []string{`"chat_id":"10086"`, `"parse_mode":"Markdown"`},
+			name:                   "telegram",
+			provider:               models.WebhookProviderTelegram,
+			config:                 `{"api_base":"{server}","bot_token":"bot-token","chat_id":"10086"}`,
+			wantPath:               "/botbot-token/sendMessage",
+			wantContains:           []string{`"chat_id":"10086"`, `"parse_mode":"Markdown"`},
+			wantSummaryContains:    "/bot****/sendMessage",
+			wantSummaryNotContains: []string{"bot-token"},
 		},
 		{
 			name:         "dingtalk",
@@ -126,11 +130,13 @@ func TestSystemWebhookDispatcherBuildsProviderPayloads(t *testing.T) {
 			wantContains: []string{`"ref":"refs/heads/main"`, `"repository"`},
 		},
 		{
-			name:         "bark",
-			provider:     models.WebhookProviderBark,
-			config:       `{"server_url":"{server}","device_key":"device-key"}`,
-			wantPath:     "/device-key",
-			wantContains: []string{`"title":"Disk Full"`, `"body":"Disk usage exceeded threshold"`},
+			name:                   "bark",
+			provider:               models.WebhookProviderBark,
+			config:                 `{"server_url":"{server}","device_key":"device-key"}`,
+			wantPath:               "/device-key",
+			wantContains:           []string{`"title":"Disk Full"`, `"body":"Disk usage exceeded threshold"`},
+			wantSummaryContains:    "/****",
+			wantSummaryNotContains: []string{"device-key"},
 		},
 	}
 
@@ -165,8 +171,46 @@ func TestSystemWebhookDispatcherBuildsProviderPayloads(t *testing.T) {
 			for _, fragment := range tt.wantContains {
 				require.Contains(t, receivedBody, fragment)
 			}
+			if tt.wantSummaryContains != "" {
+				require.Contains(t, result.RequestSummary, tt.wantSummaryContains)
+			}
+			for _, fragment := range tt.wantSummaryNotContains {
+				require.NotContains(t, result.RequestSummary, fragment)
+			}
 		})
 	}
+}
+
+func TestSystemWebhookDispatcherNormalizesBarkCopiedDeviceURL(t *testing.T) {
+	var receivedPath string
+	var receivedBody string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		receivedPath = r.URL.Path
+		body, err := io.ReadAll(r.Body)
+		require.NoError(t, err)
+		receivedBody = string(body)
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`ok`))
+	}))
+	defer server.Close()
+
+	dispatcher := NewSystemWebhookDispatcher(&http.Client{})
+	result, err := dispatcher.Dispatch(models.WebhookChannel{
+		Provider:   models.WebhookProviderBark,
+		ConfigJSON: `{"server_url":"` + server.URL + `/device-key","device_key":"device-key"}`,
+	}, SystemWebhookEvent{
+		Type:    "system.webhook_test",
+		Level:   models.WebhookLevelInfo,
+		Title:   "HexLM Webhook Test",
+		Message: "This is a test notification from HexLM.",
+	})
+
+	require.NoError(t, err)
+	require.True(t, result.Success)
+	require.Equal(t, "/device-key", receivedPath)
+	require.Contains(t, receivedBody, `"body":"This is a test notification from HexLM."`)
+	require.NotContains(t, receivedBody, `"body":"device-key"`)
+	require.NotContains(t, result.RequestSummary, "device-key")
 }
 
 func TestSystemWebhookDispatcherReportsErrors(t *testing.T) {

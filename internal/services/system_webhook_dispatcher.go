@@ -73,7 +73,7 @@ func (d *SystemWebhookDispatcher) Dispatch(channel models.WebhookChannel, event 
 
 	resp, err := d.client.Do(req)
 	if err != nil {
-		return SystemWebhookDispatchResult{RequestSummary: requestSummary(req)}, fmt.Errorf("%w: %v", ErrWebhookDispatchFailed, err)
+		return SystemWebhookDispatchResult{RequestSummary: requestSummary(req, channel.Provider)}, fmt.Errorf("%w: %v", ErrWebhookDispatchFailed, err)
 	}
 	defer resp.Body.Close()
 
@@ -81,7 +81,7 @@ func (d *SystemWebhookDispatcher) Dispatch(channel models.WebhookChannel, event 
 	result := SystemWebhookDispatchResult{
 		Success:             resp.StatusCode < http.StatusBadRequest,
 		StatusCode:          resp.StatusCode,
-		RequestSummary:      requestSummary(req),
+		RequestSummary:      requestSummary(req, channel.Provider),
 		ResponseBodyExcerpt: excerpt,
 	}
 	if !result.Success {
@@ -213,7 +213,10 @@ func buildBarkWebhookRequest(config map[string]interface{}, event SystemWebhookE
 	if serverURL == "" || deviceKey == "" {
 		return "", nil, nil, fmt.Errorf("%w: bark server_url and device_key are required", ErrWebhookDispatchConfig)
 	}
-	targetURL := strings.TrimRight(serverURL, "/") + "/" + url.PathEscape(deviceKey)
+	targetURL, err := barkDeviceEndpoint(serverURL, deviceKey)
+	if err != nil {
+		return "", nil, nil, err
+	}
 	group := firstConfigString(config, "group")
 	if group == "" {
 		group = "HexLM"
@@ -223,6 +226,22 @@ func buildBarkWebhookRequest(config map[string]interface{}, event SystemWebhookE
 		"body":  event.Message,
 		"group": group,
 	}, nil, nil
+}
+
+func barkDeviceEndpoint(serverURL string, deviceKey string) (string, error) {
+	parsedURL, err := url.Parse(strings.TrimSpace(serverURL))
+	if err != nil || parsedURL.Scheme == "" || parsedURL.Host == "" {
+		return "", fmt.Errorf("%w: invalid bark server_url", ErrWebhookDispatchConfig)
+	}
+	path := strings.TrimRight(parsedURL.Path, "/")
+	devicePath := "/" + strings.Trim(url.PathEscape(deviceKey), "/")
+	if path == devicePath || strings.HasSuffix(path, devicePath) {
+		parsedURL.Path = strings.TrimSuffix(path, devicePath)
+	}
+	parsedURL.Path = strings.TrimRight(parsedURL.Path, "/") + devicePath
+	parsedURL.RawQuery = ""
+	parsedURL.Fragment = ""
+	return parsedURL.String(), nil
 }
 
 func buildSlackWebhookRequest(config map[string]interface{}, event SystemWebhookEvent) (string, map[string]interface{}, map[string]string, error) {
@@ -426,9 +445,44 @@ func readWebhookResponseExcerpt(body io.Reader) string {
 	return string(data)
 }
 
-func requestSummary(req *http.Request) string {
+func requestSummary(req *http.Request, provider string) string {
 	if req == nil || req.URL == nil {
 		return ""
 	}
-	return req.Method + " " + req.URL.Scheme + "://" + req.URL.Host + req.URL.Path
+	return req.Method + " " + req.URL.Scheme + "://" + req.URL.Host + sanitizedWebhookSummaryPath(req.URL, provider)
+}
+
+func sanitizeWebhookRequestSummary(summary string) string {
+	method, rawURL, ok := strings.Cut(summary, " ")
+	if !ok || method == "" || rawURL == "" {
+		return summary
+	}
+	parsedURL, err := url.Parse(rawURL)
+	if err != nil || parsedURL.Scheme == "" || parsedURL.Host == "" {
+		return summary
+	}
+	provider := ""
+	if strings.HasPrefix(parsedURL.Path, "/bot") && strings.HasSuffix(parsedURL.Path, "/sendMessage") {
+		provider = models.WebhookProviderTelegram
+	}
+	return method + " " + parsedURL.Scheme + "://" + parsedURL.Host + sanitizedWebhookSummaryPath(parsedURL, provider)
+}
+
+func sanitizedWebhookSummaryPath(rawURL *url.URL, provider string) string {
+	if rawURL == nil {
+		return ""
+	}
+	if rawURL.Path == "" || rawURL.Path == "/" {
+		return rawURL.Path
+	}
+	if provider == models.WebhookProviderTelegram {
+		segments := strings.Split(rawURL.EscapedPath(), "/")
+		for index, segment := range segments {
+			if strings.HasPrefix(segment, "bot") && len(segment) > len("bot") {
+				segments[index] = "bot****"
+			}
+		}
+		return strings.Join(segments, "/")
+	}
+	return "/****"
 }

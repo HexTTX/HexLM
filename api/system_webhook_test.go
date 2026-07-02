@@ -1,6 +1,7 @@
 package api
 
 import (
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -190,8 +191,12 @@ func TestSystemWebhookAPIDeletesDeliveryLogsForChannel(t *testing.T) {
 func TestSystemWebhookAPITestsChannel(t *testing.T) {
 	db := setupSystemWebhookAPITestEnv(t)
 	var receivedPath string
+	var receivedBody string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		receivedPath = r.URL.Path
+		body, err := io.ReadAll(r.Body)
+		require.NoError(t, err)
+		receivedBody = string(body)
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte(`{"ok":true}`))
 	}))
@@ -199,7 +204,7 @@ func TestSystemWebhookAPITestsChannel(t *testing.T) {
 
 	channel := models.WebhookChannel{
 		ChannelID:  "webhook-test-channel",
-		Name:       "Ops Bark",
+		Name:       "test-key",
 		Provider:   models.WebhookProviderBark,
 		Enabled:    true,
 		Status:     models.WebhookChannelStatusActive,
@@ -214,7 +219,10 @@ func TestSystemWebhookAPITestsChannel(t *testing.T) {
 	body := decodeJSONBody(t, resp)
 	require.Equal(t, true, body["success"])
 	require.Equal(t, float64(http.StatusOK), body["status_code"])
+	require.Equal(t, "POST "+server.URL+"/****", body["request"])
+	require.NotContains(t, body["request"], "test-key")
 	require.Equal(t, "/test-key", receivedPath)
+	require.NotContains(t, receivedBody, `"body":"test-key"`)
 
 	var stored models.WebhookChannel
 	require.NoError(t, db.Where("channel_id = ?", channel.ChannelID).First(&stored).Error)

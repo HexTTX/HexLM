@@ -229,8 +229,8 @@ const channelConfigFields: Record<WebhookChannelKey, WebhookConfigField[]> = {
         { key: 'topicId', label: 'Topic ID', kind: 'text', placeholder: '可选，论坛话题 ID', configKey: 'topic_id' }
     ],
     bark: [
-        { key: 'serverUrl', label: 'Server URL', kind: 'url', placeholder: 'https://api.day.app', configKey: 'server_url' },
-        { key: 'deviceKey', label: 'Device Key', kind: 'password', placeholder: 'Bark 设备密钥', configKey: 'device_key' },
+        { key: 'serverUrl', label: 'Server URL', kind: 'url', placeholder: '仅填 https://api.day.app，不要带 Device Key', configKey: 'server_url' },
+        { key: 'deviceKey', label: 'Device Key', kind: 'password', placeholder: '只填 Bark App 显示的设备密钥', configKey: 'device_key' },
         { key: 'group', label: '分组', kind: 'text', placeholder: '可选，例如 HexLM' }
     ],
     discord: [

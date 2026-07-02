@@ -183,7 +183,7 @@ func TestSystemWebhookServiceDeliveryLogs(t *testing.T) {
 
 	now := time.Date(2026, 7, 1, 10, 0, 0, 0, time.UTC)
 	require.NoError(t, db.Create(&[]models.WebhookDelivery{
-		{DeliveryID: "delivery-new", ChannelID: channel.ChannelID, EventType: "payment.failed", Level: models.WebhookLevelCritical, Status: models.WebhookDeliveryStatusSuccess, Attempts: 1, SentAt: &now, CreatedAt: now.Add(time.Hour)},
+		{DeliveryID: "delivery-new", ChannelID: channel.ChannelID, EventType: "payment.failed", Level: models.WebhookLevelCritical, Status: models.WebhookDeliveryStatusSuccess, Attempts: 1, SentAt: &now, CreatedAt: now.Add(time.Hour), RequestSummary: "POST https://api.day.app/device-key"},
 		{DeliveryID: "delivery-old", ChannelID: channel.ChannelID, EventType: "system.slow_query", Level: models.WebhookLevelWarning, Status: models.WebhookDeliveryStatusFailed, Attempts: 3, ErrorMessage: "timeout", CreatedAt: now},
 		{DeliveryID: "delivery-other", ChannelID: "other-channel", EventType: "payment.failed", Level: models.WebhookLevelCritical, Status: models.WebhookDeliveryStatusSuccess, Attempts: 1, CreatedAt: now.Add(2 * time.Hour)},
 	}).Error)
@@ -203,6 +203,8 @@ func TestSystemWebhookServiceDeliveryLogs(t *testing.T) {
 	require.Equal(t, int64(2), all.Total)
 	require.Len(t, all.Items, 2)
 	require.Equal(t, "delivery-new", all.Items[0].DeliveryID)
+	require.Equal(t, "POST https://api.day.app/****", all.Items[0].RequestSummary)
+	require.NotContains(t, all.Items[0].RequestSummary, "device-key")
 	require.Equal(t, "delivery-old", all.Items[1].DeliveryID)
 }
 

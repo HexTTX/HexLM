@@ -200,11 +200,10 @@ func (s *SystemWebhookService) TestChannel(channelID string, now time.Time) (Sys
 		Type:      "system.webhook_test",
 		Level:     models.WebhookLevelInfo,
 		Title:     "HexLM Webhook Test",
-		Message:   "This is a test notification from " + channel.Name + ".",
+		Message:   "This is a test notification from HexLM.",
 		Source:    "HexLM",
 		Timestamp: now,
 		Fields: map[string]string{
-			"channel":  channel.Name,
 			"provider": channel.Provider,
 		},
 	}
@@ -222,17 +221,17 @@ func (s *SystemWebhookService) TestChannel(channelID string, now time.Time) (Sys
 		errorMessage = webhookDispatchErrorMessage(dispatchErr)
 	}
 	if err := s.db.Create(&models.WebhookDelivery{
-		ChannelID:            channel.ChannelID,
-		EventType:            event.Type,
-		Level:                event.Level,
-		Status:               deliveryStatus,
-		PayloadJSON:          string(payload),
-		Attempts:             1,
-		SentAt:               sentAt,
-		RequestSummary:       result.RequestSummary,
-		ResponseStatus:       result.StatusCode,
-		ResponseBodyExcerpt:  result.ResponseBodyExcerpt,
-		ErrorMessage:         errorMessage,
+		ChannelID:           channel.ChannelID,
+		EventType:           event.Type,
+		Level:               event.Level,
+		Status:              deliveryStatus,
+		PayloadJSON:         string(payload),
+		Attempts:            1,
+		SentAt:              sentAt,
+		RequestSummary:      result.RequestSummary,
+		ResponseStatus:      result.StatusCode,
+		ResponseBodyExcerpt: result.ResponseBodyExcerpt,
+		ErrorMessage:        errorMessage,
 	}).Error; err != nil {
 		return result, err
 	}
@@ -266,6 +265,7 @@ func (s *SystemWebhookService) ListDeliveries(filters SystemWebhookDeliveryFilte
 		Find(&items).Error; err != nil {
 		return nil, err
 	}
+	maskWebhookDeliveries(items)
 	return &SystemWebhookDeliveryListResult{Total: total, Items: items}, nil
 }
 
@@ -503,6 +503,12 @@ func maskWebhookChannels(items []models.WebhookChannel) {
 
 func maskWebhookChannel(channel *models.WebhookChannel) {
 	channel.ConfigJSON = maskWebhookConfig(channel.ConfigJSON)
+}
+
+func maskWebhookDeliveries(items []models.WebhookDelivery) {
+	for index := range items {
+		items[index].RequestSummary = sanitizeWebhookRequestSummary(items[index].RequestSummary)
+	}
 }
 
 func maskWebhookConfig(config string) string {
