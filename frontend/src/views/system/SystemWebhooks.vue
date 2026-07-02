@@ -85,6 +85,7 @@ interface WebhookConfigField {
     placeholder?: string;
     autocomplete?: string;
     configKey?: string;
+    required?: boolean;
 }
 
 interface WebhookAlertItem {
@@ -377,6 +378,7 @@ const channelConfigFields: Record<WebhookChannelKey, WebhookConfigField[]> = {
             kind: "password",
             placeholder: "123456:ABC-DEF...",
             configKey: "bot_token",
+            required: true,
         },
         {
             key: "chatId",
@@ -384,6 +386,7 @@ const channelConfigFields: Record<WebhookChannelKey, WebhookConfigField[]> = {
             kind: "text",
             placeholder: "-1001234567890",
             configKey: "chat_id",
+            required: true,
         },
         {
             key: "topicId",
@@ -400,6 +403,7 @@ const channelConfigFields: Record<WebhookChannelKey, WebhookConfigField[]> = {
             kind: "url",
             placeholder: "https://api.day.app/xxxx",
             configKey: "bark_url",
+            required: true,
         },
     ],
     discord: [
@@ -409,6 +413,7 @@ const channelConfigFields: Record<WebhookChannelKey, WebhookConfigField[]> = {
             kind: "url",
             placeholder: "https://discord.com/api/webhooks/...",
             configKey: "webhook_url",
+            required: true,
         },
         {
             key: "username",
@@ -431,6 +436,7 @@ const channelConfigFields: Record<WebhookChannelKey, WebhookConfigField[]> = {
             kind: "url",
             placeholder: "https://oapi.dingtalk.com/robot/send?...",
             configKey: "webhook_url",
+            required: true,
         },
         {
             key: "secret",
@@ -452,6 +458,7 @@ const channelConfigFields: Record<WebhookChannelKey, WebhookConfigField[]> = {
             kind: "url",
             placeholder: "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?...",
             configKey: "webhook_url",
+            required: true,
         },
     ],
     slack: [
@@ -461,6 +468,7 @@ const channelConfigFields: Record<WebhookChannelKey, WebhookConfigField[]> = {
             kind: "url",
             placeholder: "https://hooks.slack.com/services/...",
             configKey: "webhook_url",
+            required: true,
         },
         {
             key: "channel",
@@ -482,6 +490,7 @@ const channelConfigFields: Record<WebhookChannelKey, WebhookConfigField[]> = {
             kind: "url",
             placeholder: "https://*.webhook.office.com/...",
             configKey: "webhook_url",
+            required: true,
         },
     ],
     feishu: [
@@ -491,6 +500,7 @@ const channelConfigFields: Record<WebhookChannelKey, WebhookConfigField[]> = {
             kind: "url",
             placeholder: "https://open.feishu.cn/open-apis/bot/v2/hook/...",
             configKey: "webhook_url",
+            required: true,
         },
         {
             key: "secret",
@@ -506,6 +516,7 @@ const channelConfigFields: Record<WebhookChannelKey, WebhookConfigField[]> = {
             kind: "url",
             placeholder: "https://matrix.example.com",
             configKey: "homeserver_url",
+            required: true,
         },
         {
             key: "roomId",
@@ -513,6 +524,7 @@ const channelConfigFields: Record<WebhookChannelKey, WebhookConfigField[]> = {
             kind: "text",
             placeholder: "!roomid:matrix.example.com",
             configKey: "room_id",
+            required: true,
         },
         {
             key: "accessToken",
@@ -520,6 +532,7 @@ const channelConfigFields: Record<WebhookChannelKey, WebhookConfigField[]> = {
             kind: "password",
             placeholder: "syt_...",
             configKey: "access_token",
+            required: true,
         },
     ],
 };
@@ -669,6 +682,30 @@ const webhookFieldAutocomplete = (field: WebhookConfigField) =>
 const isSensitiveWebhookField = (field: WebhookConfigField) =>
     field.kind === "password";
 
+const webhookFieldErrors = ref<Record<string, string>>({});
+
+const clearWebhookFieldError = (key: string) => {
+    delete webhookFieldErrors.value[key];
+};
+
+const validateWebhookConfigFields = (): boolean => {
+    const errors: Record<string, string> = {};
+    const fields = [
+        ...commonWebhookConfigFields,
+        ...channelConfigFields[selectedWebhookChannel.value],
+    ];
+    for (const field of fields) {
+        if (field.required) {
+            const value = String(webhookConfigForm.value[field.key] ?? "").trim();
+            if (!value) {
+                errors[field.key] = `${field.label} 不能为空`;
+            }
+        }
+    }
+    webhookFieldErrors.value = errors;
+    return Object.keys(errors).length === 0;
+};
+
 const configFieldKey = (field: WebhookConfigField) =>
     field.configKey ?? field.key;
 const webhookConfigFieldsForProvider = (provider: WebhookChannelKey) => [
@@ -797,6 +834,7 @@ const applyWebhookChannelToForm = (channel: SavedWebhookChannel) => {
     selectedWebhookDeliveryId.value = "";
     webhookDeliveryDetailOpen.value = false;
     webhookTestError.value = "";
+    webhookFieldErrors.value = {};
     webhookConfigForm.value = {
         name: channel.name,
         enabled: channel.enabled,
@@ -821,6 +859,7 @@ const startNewWebhookChannel = (provider: WebhookChannelKey) => {
     webhookDeliveryDetailOpen.value = false;
     webhookDeliveries.value = [];
     webhookTestError.value = "";
+    webhookFieldErrors.value = {};
     resetWebhookForm(provider);
 };
 
@@ -882,6 +921,10 @@ const buildWebhookPayload = () => ({
 });
 
 const saveDraftWebhookChannel = async () => {
+    if (!validateWebhookConfigFields()) {
+        toast.warning('请填写必填字段');
+        return;
+    }
     try {
         const payload = buildWebhookPayload();
         const response = selectedSavedWebhookChannelId.value
@@ -1608,6 +1651,10 @@ onBeforeUnmount(() => {
                                                 class="text-xs text-muted-foreground"
                                             >
                                                 {{ field.label }}
+                                                <span
+                                                    v-if="field.required"
+                                                    class="text-destructive"
+                                                >*</span>
                                             </Label>
                                             <Input
                                                 :model-value="
@@ -1628,6 +1675,11 @@ onBeforeUnmount(() => {
                                                     )
                                                 "
                                                 class="h-8 min-w-0 bg-card/50 pl-3.5 text-xs"
+                                                :class="
+                                                    webhookFieldErrors[field.key]
+                                                        ? 'border-destructive'
+                                                        : ''
+                                                "
                                                 :type="
                                                     field.kind === 'password'
                                                         ? 'password'
@@ -1659,9 +1711,17 @@ onBeforeUnmount(() => {
                                                 @update:model-value="
                                                     webhookConfigForm[
                                                         field.key
-                                                    ] = String($event)
+                                                    ] = String($event);
+                                                    clearWebhookFieldError(field.key)
                                                 "
                                             />
+                                            <p
+                                                v-if="webhookFieldErrors[field.key]"
+                                                class="text-[11px] leading-4 text-destructive"
+                                                :data-testid="`webhook-config-error-${field.key}`"
+                                            >
+                                                {{ webhookFieldErrors[field.key] }}
+                                            </p>
                                         </template>
                                     </div>
                                     <div
