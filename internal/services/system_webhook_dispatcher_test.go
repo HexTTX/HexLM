@@ -48,6 +48,39 @@ func TestSystemWebhookDispatcherSendsGenericPayload(t *testing.T) {
 	require.Contains(t, result.ResponseBodyExcerpt, "ok")
 }
 
+func TestSystemWebhookDispatcherAppliesCustomMessageTemplate(t *testing.T) {
+	var receivedBody map[string]interface{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		require.NoError(t, json.NewDecoder(r.Body).Decode(&receivedBody))
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`ok`))
+	}))
+	defer server.Close()
+
+	dispatcher := NewSystemWebhookDispatcher(&http.Client{})
+	result, err := dispatcher.Dispatch(models.WebhookChannel{
+		Provider: models.WebhookProviderGeneric,
+		ConfigJSON: `{
+			"url":"` + server.URL + `/notify",
+			"template_enabled":"true",
+			"template_general":"General {{title}}",
+			"template_security":"安全 {{title}}\n事件：{{event_type}}\n级别：{{level}}\n账号：{{fields.username}}\n时间：{{time}}"
+		}`,
+	}, SystemWebhookEvent{
+		Type:      "auth.admin_login_failed",
+		Level:     models.WebhookLevelWarning,
+		Title:     "Admin Login Failed",
+		Message:   "Too many failed admin login attempts.",
+		Fields:    map[string]string{"username": "root"},
+		Timestamp: time.Date(2026, 7, 3, 8, 30, 0, 0, time.UTC),
+	})
+
+	require.NoError(t, err)
+	require.True(t, result.Success)
+	require.Equal(t, "安全 Admin Login Failed", receivedBody["title"])
+	require.Equal(t, "事件：auth.admin_login_failed\n级别：warning\n账号：root\n时间：2026-07-03T08:30:00Z", receivedBody["message"])
+}
+
 func TestSystemWebhookDispatcherBuildsProviderPayloads(t *testing.T) {
 	tests := []struct {
 		name                   string

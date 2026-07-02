@@ -25,6 +25,16 @@ var (
 
 const webhookResponseExcerptLimit = 512
 
+const (
+	webhookTemplateEnabledKey  = "template_enabled"
+	webhookTemplateGeneralKey  = "template_general"
+	webhookTemplateTestKey     = "template_test"
+	webhookTemplateSecurityKey = "template_security"
+	webhookTemplatePaymentKey  = "template_payment"
+	webhookTemplateSystemKey   = "template_system"
+	webhookTemplateAuditKey    = "template_audit"
+)
+
 type SystemWebhookEvent struct {
 	Type      string            `json:"event_type"`
 	Level     string            `json:"level"`
@@ -103,6 +113,7 @@ func buildSystemWebhookRequest(provider, configJSON string, event SystemWebhookE
 	if err != nil {
 		return "", nil, nil, err
 	}
+	event = applyWebhookMessageTemplate(config, event)
 	switch provider {
 	case models.WebhookProviderGeneric:
 		return buildGenericWebhookRequest(config, event)
@@ -328,6 +339,81 @@ func barkConfigBool(config map[string]interface{}, keys ...string) bool {
 		}
 	}
 	return false
+}
+
+func applyWebhookMessageTemplate(config map[string]interface{}, event SystemWebhookEvent) SystemWebhookEvent {
+	if !barkConfigBool(config, webhookTemplateEnabledKey, "templateEnabled") {
+		return event
+	}
+
+	template := firstConfigString(config, webhookTemplateKeyForEvent(event.Type), webhookTemplateGeneralKey)
+	if strings.TrimSpace(template) == "" {
+		return event
+	}
+
+	rendered := renderWebhookMessageTemplate(template, event)
+	rendered = strings.TrimSpace(strings.ReplaceAll(rendered, "\r\n", "\n"))
+	if rendered == "" {
+		return event
+	}
+
+	lines := strings.Split(rendered, "\n")
+	nextEvent := event
+	if title := strings.TrimSpace(lines[0]); title != "" {
+		nextEvent.Title = title
+	}
+	if len(lines) > 1 {
+		if message := strings.TrimSpace(strings.Join(lines[1:], "\n")); message != "" {
+			nextEvent.Message = message
+		}
+	}
+	return nextEvent
+}
+
+func webhookTemplateKeyForEvent(eventType string) string {
+	if eventType == "system.webhook_test" {
+		return webhookTemplateTestKey
+	}
+	switch {
+	case strings.HasPrefix(eventType, "auth."), strings.HasPrefix(eventType, "session."):
+		return webhookTemplateSecurityKey
+	case strings.HasPrefix(eventType, "payment."), strings.HasPrefix(eventType, "order."),
+		strings.HasPrefix(eventType, "payout."), strings.HasPrefix(eventType, "refund."),
+		strings.HasPrefix(eventType, "reconciliation."):
+		return webhookTemplatePaymentKey
+	case strings.HasPrefix(eventType, "system."), strings.HasPrefix(eventType, "storage."),
+		strings.HasPrefix(eventType, "version."):
+		return webhookTemplateSystemKey
+	case strings.HasPrefix(eventType, "audit."):
+		return webhookTemplateAuditKey
+	default:
+		return webhookTemplateGeneralKey
+	}
+}
+
+func renderWebhookMessageTemplate(template string, event SystemWebhookEvent) string {
+	timestamp := ""
+	if !event.Timestamp.IsZero() {
+		timestamp = event.Timestamp.UTC().Format(time.RFC3339)
+	}
+	replacer := strings.NewReplacer(
+		"{{title}}", event.Title,
+		"{{message}}", event.Message,
+		"{{level}}", event.Level,
+		"{{event_type}}", event.Type,
+		"{{time}}", timestamp,
+		"{{source}}", event.Source,
+		"{{app_name}}", event.Fields["app_name"],
+		"{{user_name}}", event.Fields["user_name"],
+		"{{order_no}}", event.Fields["order_no"],
+		"{{amount}}", event.Fields["amount"],
+		"{{ip}}", event.Fields["ip"],
+	)
+	rendered := replacer.Replace(template)
+	for key, value := range event.Fields {
+		rendered = strings.ReplaceAll(rendered, "{{fields."+key+"}}", value)
+	}
+	return rendered
 }
 
 func barkDeviceEndpoint(serverURL string, deviceKey string) (string, error) {

@@ -219,19 +219,19 @@ describe('SystemWebhooks', () => {
     await wrapper.get('[data-testid="webhook-config-save-button"]').trigger('click')
     await flushPromises()
 
-    expect(mockedApiPost).toHaveBeenCalledWith('system/webhooks', {
+    expect(mockedApiPost).toHaveBeenCalledWith('system/webhooks', expect.objectContaining({
       name: '运维通知',
       provider: 'telegram',
       enabled: true,
       status: 'active',
       min_level: 'warning',
       event_types: expect.arrayContaining(['auth.admin_login_failed', 'system.alert']),
-      config: {
+      config: expect.objectContaining({
         bot_token: 'telegram-token',
         chat_id: '-1001234567890',
         topic_id: ''
-      }
-    })
+      })
+    }))
     expect(wrapper.get('[data-testid="webhook-saved-channel-item-wh_created"]').text()).toContain('运维通知')
     expect(wrapper.get('[data-testid="webhook-saved-channel-item-wh_created"]').text()).not.toContain('Telegram 通道 1')
     expect(wrapper.get('[data-testid="webhook-saved-channel-item-wh_created"]').attributes('aria-pressed')).toBe('true')
@@ -252,6 +252,33 @@ describe('SystemWebhooks', () => {
       provider: 'bark',
       config: expect.objectContaining({
         level: 'timeSensitive'
+      })
+    }))
+  })
+
+  it('persists custom webhook message templates', async () => {
+    const wrapper = mount(SystemWebhooks)
+    await flushPromises()
+
+    await wrapper.get('[data-testid="webhook-config-field-name"]').setValue('运维通知')
+    await wrapper.get('[data-testid="webhook-config-field-botToken"]').setValue('telegram-token')
+    await wrapper.get('[data-testid="webhook-config-field-chatId"]').setValue('-1001234567890')
+    await wrapper.get('[data-testid="webhook-template-settings-toggle"]').trigger('click')
+    await wrapper.get('[data-testid="webhook-template-enabled-switch"]').trigger('click')
+    await wrapper.get('[data-testid="webhook-template-kind-select"]').setValue('security')
+    await wrapper.get('[data-testid="webhook-template-textarea"]').setValue('安全 {{title}}\n事件：{{event_type}}')
+    await wrapper.get('[data-testid="webhook-template-kind-select"]').setValue('test')
+    await wrapper.get('[data-testid="webhook-template-textarea"]').setValue('测试 {{title}}\n{{message}}')
+    await wrapper.get('[data-testid="webhook-template-confirm-button"]').trigger('click')
+    await wrapper.get('[data-testid="webhook-config-save-button"]').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPost).toHaveBeenCalledWith('system/webhooks', expect.objectContaining({
+      provider: 'telegram',
+      config: expect.objectContaining({
+        template_enabled: 'true',
+        template_security: '安全 {{title}}\n事件：{{event_type}}',
+        template_test: '测试 {{title}}\n{{message}}'
       })
     }))
   })
@@ -300,14 +327,14 @@ describe('SystemWebhooks', () => {
     await wrapper.get('[data-testid="webhook-config-save-button"]').trigger('click')
     await flushPromises()
 
-    expect(mockedApiPut).toHaveBeenCalledWith('system/webhooks/wh_existing', {
+    expect(mockedApiPut).toHaveBeenCalledWith('system/webhooks/wh_existing', expect.objectContaining({
       name: 'Bark 生产告警',
       provider: 'bark',
       enabled: true,
       status: 'active',
       min_level: 'warning',
       event_types: ['system.alert'],
-      config: {
+      config: expect.objectContaining({
         server_url: 'https://api.day.app',
         device_key: '****',
         group: 'Prod',
@@ -323,8 +350,8 @@ describe('SystemWebhooks', () => {
         group_map_security: 'HexLM Security',
         group_map_payment: '',
         group_map_system: ''
-      }
-    })
+      })
+    }))
     expect(mockedApiPost).not.toHaveBeenCalledWith('system/webhooks', expect.anything())
     expect(wrapper.get('[data-testid="webhook-saved-channel-item-wh_existing"]').text()).toContain('Bark 生产告警')
   })

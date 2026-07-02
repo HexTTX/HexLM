@@ -96,6 +96,22 @@ interface WebhookAlertGroup {
     items: WebhookAlertItem[];
 }
 
+type WebhookTemplateKind =
+    | "general"
+    | "security"
+    | "payment"
+    | "system"
+    | "audit"
+    | "test";
+
+interface WebhookTemplateOption {
+    key: WebhookTemplateKind;
+    label: string;
+    formKey: string;
+    configKey: string;
+    defaultTemplate: string;
+}
+
 interface SavedWebhookChannel {
     id: string;
     provider: WebhookChannelKey;
@@ -151,6 +167,8 @@ const savedWebhookChannels = ref<SavedWebhookChannel[]>([]);
 const webhookDeliveries = ref<WebhookDeliveryDTO[]>([]);
 const selectedWebhookDeliveryId = ref("");
 const isAlertItemsExpanded = ref(false);
+const isWebhookTemplateSettingsExpanded = ref(false);
+const selectedWebhookTemplateKind = ref<WebhookTemplateKind>("general");
 const isTestingWebhookChannel = ref(false);
 const barkAdvancedDialogOpen = ref(false);
 const barkGroupSettingsOpen = ref(false);
@@ -295,6 +313,57 @@ const selectedWebhookAlertKeys = ref<string[]>([
     "system.alert",
     "system.scheduler_panic",
 ]);
+
+const webhookTemplateOptions: WebhookTemplateOption[] = [
+    {
+        key: "general",
+        label: "通用模板",
+        formKey: "templateGeneral",
+        configKey: "template_general",
+        defaultTemplate:
+            "{{title}}\n级别：{{level}}\n事件：{{event_type}}\n内容：{{message}}\n时间：{{time}}",
+    },
+    {
+        key: "security",
+        label: "安全告警模板",
+        formKey: "templateSecurity",
+        configKey: "template_security",
+        defaultTemplate:
+            "安全告警：{{title}}\n级别：{{level}}\n事件：{{event_type}}\n账号：{{fields.username}}\nIP：{{ip}}\n内容：{{message}}\n时间：{{time}}",
+    },
+    {
+        key: "payment",
+        label: "支付订单模板",
+        formKey: "templatePayment",
+        configKey: "template_payment",
+        defaultTemplate:
+            "支付订单：{{title}}\n级别：{{level}}\n订单：{{order_no}}\n金额：{{amount}}\n内容：{{message}}\n时间：{{time}}",
+    },
+    {
+        key: "system",
+        label: "系统运行模板",
+        formKey: "templateSystem",
+        configKey: "template_system",
+        defaultTemplate:
+            "系统运行：{{title}}\n级别：{{level}}\n事件：{{event_type}}\n内容：{{message}}\n时间：{{time}}",
+    },
+    {
+        key: "audit",
+        label: "审计操作模板",
+        formKey: "templateAudit",
+        configKey: "template_audit",
+        defaultTemplate:
+            "审计操作：{{title}}\n级别：{{level}}\n事件：{{event_type}}\n操作人：{{user_name}}\n内容：{{message}}\n时间：{{time}}",
+    },
+    {
+        key: "test",
+        label: "测试模板",
+        formKey: "templateTest",
+        configKey: "template_test",
+        defaultTemplate:
+            "HexLM Webhook Test\n渠道：{{app_name}}\n内容：{{message}}\n时间：{{time}}",
+    },
+];
 
 const channelConfigFields: Record<WebhookChannelKey, WebhookConfigField[]> = {
     telegram: [
@@ -575,6 +644,25 @@ const selectedWebhookConfigFields = computed<WebhookConfigField[]>(() => [
     ...channelConfigFields[selectedWebhookChannel.value],
     webhookAlertItemsField,
 ]);
+const selectedWebhookTemplateOption = computed(
+    () =>
+        webhookTemplateOptions.find(
+            (option) => option.key === selectedWebhookTemplateKind.value,
+        ) ?? webhookTemplateOptions[0],
+);
+const selectedWebhookTemplateText = computed({
+    get: () =>
+        String(
+            webhookConfigForm.value[
+                selectedWebhookTemplateOption.value.formKey
+            ] ?? "",
+        ),
+    set: (value: string) => {
+        webhookConfigForm.value[
+            selectedWebhookTemplateOption.value.formKey
+        ] = value;
+    },
+});
 
 const webhookFieldDomId = (fieldIndex: number) =>
     `webhook-config-control-${selectedWebhookChannel.value}-${fieldIndex}`;
@@ -593,6 +681,36 @@ const webhookConfigFieldsForProvider = (provider: WebhookChannelKey) => [
 ];
 const isTruthyConfigValue = (value: string | boolean | undefined) =>
     value === true || value === "true" || value === "1";
+const resetWebhookTemplateConfig = () => {
+    webhookConfigForm.value.templateEnabled = false;
+    webhookTemplateOptions.forEach((option) => {
+        webhookConfigForm.value[option.formKey] = "";
+    });
+};
+const applyWebhookTemplateConfig = (config: Record<string, string>) => {
+    webhookConfigForm.value.templateEnabled = isTruthyConfigValue(
+        config.template_enabled,
+    );
+    webhookTemplateOptions.forEach((option) => {
+        webhookConfigForm.value[option.formKey] = config[option.configKey] ?? "";
+    });
+};
+const appendWebhookTemplateConfig = (config: Record<string, string>) => {
+    config.template_enabled = isTruthyConfigValue(
+        webhookConfigForm.value.templateEnabled,
+    )
+        ? "true"
+        : "";
+    webhookTemplateOptions.forEach((option) => {
+        config[option.configKey] = String(
+            webhookConfigForm.value[option.formKey] ?? "",
+        );
+    });
+};
+const applyDefaultWebhookTemplate = () => {
+    selectedWebhookTemplateText.value =
+        selectedWebhookTemplateOption.value.defaultTemplate;
+};
 const applyBarkDefaultConfig = () => {
     if (!String(webhookConfigForm.value.level ?? "").trim()) {
         webhookConfigForm.value.level = defaultBarkNotificationLevel;
@@ -649,6 +767,7 @@ const resetWebhookForm = (
     webhookConfigFieldsForProvider(provider).forEach((field) => {
         webhookConfigForm.value[field.key] = "";
     });
+    resetWebhookTemplateConfig();
     if (provider === "bark") {
         applyBarkDefaultConfig();
     }
@@ -689,6 +808,7 @@ const applyWebhookChannelToForm = (channel: SavedWebhookChannel) => {
         webhookConfigForm.value[field.key] =
             channel.config[configFieldKey(field)] ?? "";
     });
+    applyWebhookTemplateConfig(channel.config);
     if (channel.provider === "bark") {
         applyBarkDefaultConfig();
     }
@@ -748,6 +868,7 @@ const buildWebhookConfigPayload = () => {
             );
         },
     );
+    appendWebhookTemplateConfig(config);
     return config;
 };
 
@@ -1537,6 +1658,134 @@ onBeforeUnmount(() => {
                                                 "
                                             />
                                         </template>
+                                    </div>
+                                    <div class="min-w-0 space-y-2 xl:col-span-2">
+                                        <button
+                                            type="button"
+                                            class="flex h-8 w-full items-center justify-between rounded-md border border-border/60 bg-card/50 px-3 text-xs font-medium text-muted-foreground transition-colors hover:bg-background/70 hover:text-foreground"
+                                            :aria-expanded="
+                                                isWebhookTemplateSettingsExpanded
+                                            "
+                                            data-testid="webhook-template-settings-toggle"
+                                            @click="
+                                                isWebhookTemplateSettingsExpanded =
+                                                    !isWebhookTemplateSettingsExpanded
+                                            "
+                                        >
+                                            <span>推送模板</span>
+                                            <ChevronDown
+                                                :class="
+                                                    cn(
+                                                        'h-3.5 w-3.5 transition-transform',
+                                                        isWebhookTemplateSettingsExpanded
+                                                            ? 'rotate-180'
+                                                            : '',
+                                                    )
+                                                "
+                                            />
+                                        </button>
+                                        <div
+                                            v-if="
+                                                isWebhookTemplateSettingsExpanded
+                                            "
+                                            class="space-y-3 rounded-md border border-border/60 bg-card/50 p-3"
+                                            data-testid="webhook-template-settings"
+                                        >
+                                            <div
+                                                class="flex flex-col gap-3 md:flex-row md:items-end"
+                                            >
+                                                <div
+                                                    class="min-w-0 flex-1 space-y-1.5"
+                                                >
+                                                    <Label
+                                                        class="text-xs text-muted-foreground"
+                                                    >
+                                                        启用状态
+                                                    </Label>
+                                                    <div
+                                                        class="flex h-8 items-center justify-between rounded-md border border-input bg-background/70 px-3"
+                                                    >
+                                                        <span
+                                                            class="text-xs text-muted-foreground"
+                                                            >启用状态</span
+                                                        >
+                                                        <Switch
+                                                            :model-value="
+                                                                isTruthyConfigValue(
+                                                                    webhookConfigForm.templateEnabled,
+                                                                )
+                                                            "
+                                                            data-testid="webhook-template-enabled-switch"
+                                                            @update:model-value="
+                                                                webhookConfigForm.templateEnabled =
+                                                                    $event
+                                                            "
+                                                        />
+                                                    </div>
+                                                </div>
+                                                <div
+                                                    class="min-w-0 flex-1 space-y-1.5"
+                                                >
+                                                    <Label
+                                                        for="webhook-template-kind"
+                                                        class="text-xs text-muted-foreground"
+                                                    >
+                                                        模板
+                                                    </Label>
+                                                    <select
+                                                        id="webhook-template-kind"
+                                                        v-model="
+                                                            selectedWebhookTemplateKind
+                                                        "
+                                                        class="h-8 w-full min-w-0 rounded-md border border-input bg-background/70 px-3 text-xs text-foreground shadow-sm outline-none transition-colors focus-visible:ring-1 focus-visible:ring-ring"
+                                                        data-testid="webhook-template-kind-select"
+                                                    >
+                                                        <option
+                                                            v-for="option in webhookTemplateOptions"
+                                                            :key="option.key"
+                                                            :value="option.key"
+                                                        >
+                                                            {{ option.label }}
+                                                        </option>
+                                                    </select>
+                                                </div>
+                                            </div>
+                                            <textarea
+                                                v-model="
+                                                    selectedWebhookTemplateText
+                                                "
+                                                class="h-32 w-full resize-none rounded-md border border-input bg-background/70 px-3 py-2 text-xs leading-5 text-foreground shadow-sm outline-none transition-colors placeholder:text-muted-foreground focus-visible:ring-1 focus-visible:ring-ring"
+                                                placeholder="第一行作为标题，其余内容作为正文。可用变量：{{title}} {{message}} {{level}} {{event_type}} {{time}} {{app_name}} {{fields.xxx}}"
+                                                data-testid="webhook-template-textarea"
+                                            />
+                                            <div
+                                                class="flex justify-end gap-2"
+                                            >
+                                                <Button
+                                                    type="button"
+                                                    variant="outline"
+                                                    size="sm"
+                                                    class="h-8 px-3 text-xs"
+                                                    data-testid="webhook-template-default-button"
+                                                    @click="
+                                                        applyDefaultWebhookTemplate
+                                                    "
+                                                >
+                                                    缺省
+                                                </Button>
+                                                <Button
+                                                    type="button"
+                                                    size="sm"
+                                                    class="h-8 px-3 text-xs"
+                                                    data-testid="webhook-template-confirm-button"
+                                                    @click="
+                                                        isWebhookTemplateSettingsExpanded = false
+                                                    "
+                                                >
+                                                    确认
+                                                </Button>
+                                            </div>
+                                        </div>
                                     </div>
                                 </div>
                                 <div
