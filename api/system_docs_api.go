@@ -1498,11 +1498,11 @@ func BuildApiDocs() gin.H {
 					{"name": "confirm", "type": "boolean", "required": false, "desc": "执行写回时必须为 true"},
 				}), `{"dry_run":true,"total_apps":2,"checked_apps":2,"reencrypted_apps":0,"skipped_apps":0,"total_fields":12,"checked_fields":12,"reencrypted_fields":0,"failed_fields":0,"failures":[]}`),
 				endpoint("GET", "/api/v1/system/webhooks", "获取网络钩子渠道", "分页获取系统级网络钩子渠道列表，敏感配置会脱敏返回", true, mergeParams(adminAuthHeader, pagingQueryParams, []gin.H{
-					{"name": "provider", "type": "query", "required": false, "desc": "渠道类型，如 telegram/dingtalk/wecom/feishu/discord/bark/generic"},
+					{"name": "provider", "type": "query", "required": false, "desc": "渠道类型，如 telegram/dingtalk/wecom/feishu/discord/bark/slack/teams/matrix/generic"},
 					{"name": "status", "type": "query", "required": false, "desc": "渠道状态，如 active/inactive"},
 					{"name": "enabled", "type": "query", "required": false, "desc": "是否启用"},
 				}), `{"total":1,"items":[{"channel_id":"wh_001","name":"运维告警","provider":"dingtalk","enabled":true,"status":"active","min_level":"warning","event_types":"[\"system.alert\"]","config":"{\"webhook_url\":\"https://****\"}","sort_order":0}]}`),
-				endpoint("POST", "/api/v1/system/webhooks", "创建网络钩子渠道", "创建系统级网络钩子渠道，支持 Telegram、钉钉、企业微信、飞书、Discord、Bark 和通用 Webhook", true, mergeParams(adminAuthHeader, []gin.H{
+				endpoint("POST", "/api/v1/system/webhooks", "创建网络钩子渠道", "创建系统级网络钩子渠道，支持通用 Webhook、Telegram、Bark、Discord、钉钉、企业微信、飞书、Slack、Microsoft Teams 和 Matrix", true, mergeParams(adminAuthHeader, []gin.H{
 					{"name": "name", "type": "string", "required": true, "desc": "渠道名称"},
 					{"name": "provider", "type": "string", "required": true, "desc": "渠道类型"},
 					{"name": "enabled", "type": "boolean", "required": false, "desc": "是否启用，默认 true"},

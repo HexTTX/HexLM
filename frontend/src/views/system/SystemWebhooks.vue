@@ -7,13 +7,11 @@ import {
     Building2,
     ChevronDown,
     MoreHorizontal,
-    GitBranch,
     Hash,
     Loader2,
     MessageCircle,
     MessagesSquare,
     Network,
-    Package,
     Send,
     ShieldCheck,
     Trash2,
@@ -30,7 +28,7 @@ import api from '@/lib/axios';
 import { cn } from '@/lib/utils';
 
 type SettingsSectionKey = 'webhooks' | 'security';
-type WebhookChannelKey = 'gogs' | 'slack' | 'discord' | 'dingtalk' | 'telegram' | 'bark' | 'teams' | 'feishu' | 'matrix' | 'wecom' | 'packagist';
+type WebhookChannelKey = 'slack' | 'discord' | 'dingtalk' | 'telegram' | 'bark' | 'teams' | 'feishu' | 'matrix' | 'wecom';
 type WebhookConfigFieldKind = 'text' | 'password' | 'url' | 'switch' | 'alertItems';
 
 interface SettingsSection {
@@ -146,12 +144,10 @@ const webhookChannels: WebhookChannel[] = [
     { key: 'discord', label: 'Discord', icon: MessageCircle, iconClass: 'text-[#5865f2]' },
     { key: 'dingtalk', label: '钉钉', icon: Bot, iconClass: 'text-[#1683ff]' },
     { key: 'wecom', label: '企业微信', icon: MessageCircle, iconClass: 'text-[#2f7dff]' },
-    { key: 'gogs', label: 'Gogs', icon: GitBranch, iconClass: 'text-[#8d6e63]' },
     { key: 'slack', label: 'Slack', icon: Hash, iconClass: 'text-[#4a154b]' },
     { key: 'teams', label: 'Microsoft Teams', icon: Building2, iconClass: 'text-[#6264a7]' },
     { key: 'feishu', label: '飞书/Lark Suite', icon: MessagesSquare, iconClass: 'text-[#00b8d9]' },
-    { key: 'matrix', label: 'Matrix', icon: Network, iconClass: 'text-[#0dbd8b]' },
-    { key: 'packagist', label: 'Packagist', icon: Package, iconClass: 'text-[#f28d1a]' }
+    { key: 'matrix', label: 'Matrix', icon: Network, iconClass: 'text-[#0dbd8b]' }
 ];
 
 const selectedWebhookChannelMeta = computed<WebhookChannel>(() =>
@@ -246,10 +242,6 @@ const channelConfigFields: Record<WebhookChannelKey, WebhookConfigField[]> = {
     wecom: [
         { key: 'webhookUrl', label: 'Webhook URL', kind: 'url', placeholder: 'https://qyapi.weixin.qq.com/cgi-bin/webhook/send?...', configKey: 'webhook_url' }
     ],
-    gogs: [
-        { key: 'webhookUrl', label: 'Webhook URL', kind: 'url', placeholder: 'https://gogs.example.com/webhook', configKey: 'webhook_url' },
-        { key: 'secret', label: 'Secret', kind: 'password', placeholder: '可选，用于请求签名' }
-    ],
     slack: [
         { key: 'webhookUrl', label: 'Webhook URL', kind: 'url', placeholder: 'https://hooks.slack.com/services/...', configKey: 'webhook_url' },
         { key: 'channel', label: '频道', kind: 'text', placeholder: '可选，例如 #alerts' },
@@ -266,10 +258,6 @@ const channelConfigFields: Record<WebhookChannelKey, WebhookConfigField[]> = {
         { key: 'homeserverUrl', label: 'Homeserver URL', kind: 'url', placeholder: 'https://matrix.example.com', configKey: 'homeserver_url' },
         { key: 'roomId', label: 'Room ID', kind: 'text', placeholder: '!roomid:matrix.example.com', configKey: 'room_id' },
         { key: 'accessToken', label: 'Access Token', kind: 'password', placeholder: 'syt_...', configKey: 'access_token' }
-    ],
-    packagist: [
-        { key: 'webhookUrl', label: 'Webhook URL', kind: 'url', placeholder: 'https://packagist.org/api/update-package?...', configKey: 'webhook_url' },
-        { key: 'token', label: 'Token', kind: 'password', placeholder: '可选，私有包或受限接口使用' }
     ]
 };
 

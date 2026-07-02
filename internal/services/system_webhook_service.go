@@ -415,8 +415,7 @@ func IsSupportedWebhookProvider(provider string) bool {
 	switch provider {
 	case models.WebhookProviderGeneric, models.WebhookProviderTelegram, models.WebhookProviderDingTalk,
 		models.WebhookProviderWeCom, models.WebhookProviderFeishu, models.WebhookProviderDiscord, models.WebhookProviderBark,
-		models.WebhookProviderGogs, models.WebhookProviderSlack, models.WebhookProviderTeams, models.WebhookProviderMatrix,
-		models.WebhookProviderPackagist:
+		models.WebhookProviderSlack, models.WebhookProviderTeams, models.WebhookProviderMatrix:
 		return true
 	default:
 		return false
