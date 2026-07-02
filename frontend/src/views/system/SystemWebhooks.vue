@@ -42,6 +42,8 @@ import {
     DialogHeader,
     DialogTitle,
 } from "@/components/ui/dialog";
+import WebhookBarkAdvancedDialog from "./WebhookBarkAdvancedDialog.vue";
+import WebhookDeliveryDetailDialog from "./WebhookDeliveryDetailDialog.vue";
 import api from "@/lib/axios";
 import { cn } from "@/lib/utils";
 import { useToast } from "@/composables/useToast";
@@ -537,152 +539,6 @@ const channelConfigFields: Record<WebhookChannelKey, WebhookConfigField[]> = {
     ],
 };
 
-const barkAdvancedConfigFields: WebhookConfigField[] = [
-    {
-        key: "group",
-        label: "默认分组",
-        kind: "text",
-        placeholder: "例如 HexLM",
-        configKey: "group",
-    },
-    {
-        key: "subtitle",
-        label: "副标题",
-        kind: "text",
-        placeholder: "可选，显示在标题下方",
-    },
-    {
-        key: "sound",
-        label: "提示音",
-        kind: "text",
-        placeholder: "例如 alarm、bell、minuet",
-    },
-    {
-        key: "level",
-        label: "通知等级",
-        kind: "text",
-        placeholder: "active / timeSensitive / passive / critical",
-    },
-    {
-        key: "icon",
-        label: "图标 URL",
-        kind: "url",
-        placeholder: "https://example.com/icon.png",
-    },
-    {
-        key: "url",
-        label: "跳转 URL",
-        kind: "url",
-        placeholder: "点击通知打开的地址",
-    },
-    {
-        key: "copy",
-        label: "复制内容",
-        kind: "text",
-        placeholder: "点击复制的内容",
-    },
-    { key: "badge", label: "角标", kind: "text", placeholder: "可选数字" },
-    {
-        key: "autoCopy",
-        label: "自动复制",
-        kind: "checkbox",
-        configKey: "auto_copy",
-    },
-    {
-        key: "isArchive",
-        label: "保存到历史",
-        kind: "checkbox",
-        configKey: "is_archive",
-    },
-    {
-        key: "groupMapSecurity",
-        label: "核心安全分组",
-        kind: "text",
-        placeholder: "例如 HexLM Security",
-        configKey: "group_map_security",
-    },
-    {
-        key: "groupMapPayment",
-        label: "资金链路分组",
-        kind: "text",
-        placeholder: "例如 HexLM Payment",
-        configKey: "group_map_payment",
-    },
-    {
-        key: "groupMapSystem",
-        label: "系统运行分组",
-        kind: "text",
-        placeholder: "例如 HexLM Ops",
-        configKey: "group_map_system",
-    },
-];
-
-const barkAdvancedFieldByKey = (key: string) =>
-    barkAdvancedConfigFields.find((field) => field.key === key)!;
-
-const barkAlertGroupConfigFields = [
-    barkAdvancedFieldByKey("groupMapSecurity"),
-    barkAdvancedFieldByKey("groupMapPayment"),
-    barkAdvancedFieldByKey("groupMapSystem"),
-];
-
-const barkExpertConfigFields = [
-    barkAdvancedFieldByKey("subtitle"),
-    barkAdvancedFieldByKey("copy"),
-    barkAdvancedFieldByKey("badge"),
-    barkAdvancedFieldByKey("autoCopy"),
-    barkAdvancedFieldByKey("isArchive"),
-];
-
-const barkLevelOptions = [
-    { value: "active", label: "普通", hint: "正常显示通知" },
-    { value: "timeSensitive", label: "重要", hint: "更适合告警" },
-    { value: "passive", label: "静默", hint: "减少打扰" },
-    { value: "critical", label: "紧急", hint: "高优先级提醒" },
-];
-
-const barkSoundOptions = [
-    { value: "", label: "系统默认" },
-    { value: "alarm", label: "alarm" },
-    { value: "anticipate", label: "anticipate" },
-    { value: "bell", label: "bell" },
-    { value: "birdsong", label: "birdsong" },
-    { value: "bloom", label: "bloom" },
-    { value: "calypso", label: "calypso" },
-    { value: "chime", label: "chime" },
-    { value: "choo", label: "choo" },
-    { value: "descent", label: "descent" },
-    { value: "electronic", label: "electronic" },
-    { value: "fanfare", label: "fanfare" },
-    { value: "glass", label: "glass" },
-    { value: "gotosleep", label: "gotosleep" },
-    { value: "healthnotification", label: "healthnotification" },
-    { value: "horn", label: "horn" },
-    { value: "jazz", label: "jazz" },
-    { value: "ladders", label: "ladders" },
-    { value: "magnetic", label: "magnetic" },
-    { value: "minuet", label: "minuet" },
-    { value: "moneyshot", label: "moneyshot" },
-    { value: "multiwayinvitation", label: "multiwayinvitation" },
-    { value: "newflash", label: "newflash" },
-    { value: "news", label: "news" },
-    { value: "noir", label: "noir" },
-    { value: "paymentsuccessfull", label: "paymentsuccessfull" },
-    { value: "ring", label: "ring" },
-    { value: "sentinel", label: "sentinel" },
-    { value: "shake", label: "shake" },
-    { value: "silence", label: "silence" },
-    { value: "spell", label: "spell" },
-    { value: "suspense", label: "suspense" },
-    { value: "swift", label: "swift" },
-    { value: "swoosh", label: "swoosh" },
-    { value: "telegraph", label: "telegraph" },
-    { value: "tiptoes", label: "tiptoes" },
-    { value: "typewriters", label: "typewriters" },
-    { value: "update", label: "update" },
-];
-const defaultBarkNotificationLevel = "timeSensitive";
-
 const selectedWebhookConfigFields = computed<WebhookConfigField[]>(() => [
     ...commonWebhookConfigFields,
     ...channelConfigFields[selectedWebhookChannel.value],
@@ -742,10 +598,25 @@ const validateWebhookConfigFields = (): boolean => {
 
 const configFieldKey = (field: WebhookConfigField) =>
     field.configKey ?? field.key;
+const barkAdvancedFieldMappings: { key: string; configKey?: string }[] = [
+    { key: "group", configKey: "group" },
+    { key: "subtitle" },
+    { key: "sound" },
+    { key: "level" },
+    { key: "icon" },
+    { key: "url" },
+    { key: "copy" },
+    { key: "badge" },
+    { key: "autoCopy", configKey: "auto_copy" },
+    { key: "isArchive", configKey: "is_archive" },
+    { key: "groupMapSecurity", configKey: "group_map_security" },
+    { key: "groupMapPayment", configKey: "group_map_payment" },
+    { key: "groupMapSystem", configKey: "group_map_system" },
+];
 const webhookConfigFieldsForProvider = (provider: WebhookChannelKey) => [
     ...channelConfigFields[provider],
-    ...(provider === "bark" ? barkAdvancedConfigFields : []),
-];
+    ...(provider === "bark" ? barkAdvancedFieldMappings : []),
+] as WebhookConfigField[];
 const isTruthyConfigValue = (value: string | boolean | undefined) =>
     value === true || value === "true" || value === "1";
 const resetWebhookTemplateConfig = () => {
@@ -778,27 +649,6 @@ const appendWebhookTemplateConfig = (config: Record<string, string>) => {
 const applyDefaultWebhookTemplate = () => {
     selectedWebhookTemplateText.value =
         selectedWebhookTemplateOption.value.defaultTemplate;
-};
-const applyBarkDefaultConfig = () => {
-    if (!String(webhookConfigForm.value.level ?? "").trim()) {
-        webhookConfigForm.value.level = defaultBarkNotificationLevel;
-    }
-};
-
-const applyRecommendedBarkConfig = () => {
-    webhookConfigForm.value.group = "HexLM";
-    webhookConfigForm.value.level = defaultBarkNotificationLevel;
-    webhookConfigForm.value.sound = "";
-    webhookConfigForm.value.url = "";
-    webhookConfigForm.value.subtitle = "";
-    webhookConfigForm.value.icon = "";
-    webhookConfigForm.value.copy = "";
-    webhookConfigForm.value.badge = "";
-    webhookConfigForm.value.autoCopy = "";
-    webhookConfigForm.value.isArchive = "";
-    webhookConfigForm.value.groupMapSecurity = "";
-    webhookConfigForm.value.groupMapPayment = "";
-    webhookConfigForm.value.groupMapSystem = "";
 };
 
 const parseWebhookConfig = (raw?: string): Record<string, string> => {
@@ -837,7 +687,7 @@ const resetWebhookForm = (
     });
     resetWebhookTemplateConfig();
     if (provider === "bark") {
-        applyBarkDefaultConfig();
+        webhookConfigForm.value.level = "timeSensitive";
     }
 };
 
@@ -878,8 +728,8 @@ const applyWebhookChannelToForm = (channel: SavedWebhookChannel) => {
             channel.config[configFieldKey(field)] ?? "";
     });
     applyWebhookTemplateConfig(channel.config);
-    if (channel.provider === "bark") {
-        applyBarkDefaultConfig();
+    if (channel.provider === "bark" && !String(webhookConfigForm.value.level ?? "").trim()) {
+        webhookConfigForm.value.level = "timeSensitive";
     }
     selectedWebhookAlertKeys.value =
         channel.eventTypes.length > 0 ? [...channel.eventTypes] : [];
@@ -2008,511 +1858,14 @@ onBeforeUnmount(() => {
                 </div>
             </section>
         </div>
-        <Dialog
-            :open="barkAdvancedDialogOpen"
-            @update:open="barkAdvancedDialogOpen = $event"
-        >
-            <DialogContent
-                class="max-w-2xl"
-                data-testid="webhook-bark-advanced-dialog"
-            >
-                <DialogHeader>
-                    <DialogTitle>Bark 通知设置</DialogTitle>
-                    <DialogDescription>
-                        先设置常用通知效果；高级参数保持默认也可以正常使用。
-                    </DialogDescription>
-                </DialogHeader>
-                <div class="max-h-[66vh] space-y-3 overflow-y-auto pr-1">
-                    <div
-                        class="rounded-md border border-primary/20 bg-primary/5 px-3 py-2"
-                    >
-                        <div class="text-xs font-medium text-foreground">
-                            推荐配置已启用
-                        </div>
-                        <div
-                            class="mt-1 text-[11px] leading-4 text-muted-foreground"
-                        >
-                            常用项够用时，只需要设置分组、等级、提示音和点击跳转。
-                        </div>
-                    </div>
-
-                    <section
-                        class="space-y-3 rounded-md border border-border/60 bg-background/60 p-3"
-                    >
-                        <div>
-                            <div class="text-sm font-semibold text-foreground">
-                                常用设置
-                            </div>
-                            <div
-                                class="mt-1 text-[11px] leading-4 text-muted-foreground"
-                            >
-                                手机上最容易感知的通知效果，建议优先设置这里。
-                            </div>
-                        </div>
-                        <div class="grid gap-3 md:grid-cols-2">
-                            <div class="min-w-0 space-y-1.5">
-                                <Label
-                                    for="webhook-bark-advanced-icon"
-                                    class="text-xs text-muted-foreground"
-                                >
-                                    通知图标
-                                </Label>
-                                <Input
-                                    :model-value="
-                                        String(webhookConfigForm.icon ?? '')
-                                    "
-                                    id="webhook-bark-advanced-icon"
-                                    name="hexlm-bark-advanced-icon"
-                                    class="h-8 min-w-0 bg-card/50 pl-3.5 text-xs"
-                                    type="url"
-                                    autocomplete="off"
-                                    placeholder="https://example.com/icon.png"
-                                    data-testid="webhook-bark-advanced-field-icon"
-                                    @update:model-value="
-                                        webhookConfigForm.icon = String($event)
-                                    "
-                                />
-                            </div>
-
-                            <div class="grid min-w-0 gap-3 md:grid-cols-2">
-                                <div class="min-w-0 space-y-1.5">
-                                    <Label
-                                        for="webhook-bark-advanced-level"
-                                        class="text-xs text-muted-foreground"
-                                    >
-                                        通知等级
-                                    </Label>
-                                    <select
-                                        id="webhook-bark-advanced-level"
-                                        class="h-8 w-full min-w-0 rounded-md border border-input bg-card/50 px-3 text-xs text-foreground shadow-sm outline-none transition-colors focus-visible:ring-1 focus-visible:ring-ring"
-                                        :value="
-                                            String(
-                                                webhookConfigForm.level ??
-                                                    'timeSensitive',
-                                            )
-                                        "
-                                        data-testid="webhook-bark-advanced-field-level"
-                                        @change="
-                                            webhookConfigForm.level = (
-                                                $event.target as HTMLSelectElement
-                                            ).value
-                                        "
-                                    >
-                                        <option
-                                            v-for="option in barkLevelOptions"
-                                            :key="option.value"
-                                            :value="option.value"
-                                        >
-                                            {{ option.label }}
-                                        </option>
-                                    </select>
-                                </div>
-                                <div class="min-w-0 space-y-1.5">
-                                    <Label
-                                        for="webhook-bark-advanced-sound"
-                                        class="text-xs text-muted-foreground"
-                                    >
-                                        提示音
-                                    </Label>
-                                    <select
-                                        id="webhook-bark-advanced-sound"
-                                        class="h-8 w-full min-w-0 rounded-md border border-input bg-card/50 px-3 text-xs text-foreground shadow-sm outline-none transition-colors focus-visible:ring-1 focus-visible:ring-ring"
-                                        :value="
-                                            String(
-                                                webhookConfigForm.sound ?? '',
-                                            )
-                                        "
-                                        data-testid="webhook-bark-advanced-field-sound"
-                                        @change="
-                                            webhookConfigForm.sound = (
-                                                $event.target as HTMLSelectElement
-                                            ).value
-                                        "
-                                    >
-                                        <option
-                                            v-for="option in barkSoundOptions"
-                                            :key="option.label"
-                                            :value="option.value"
-                                        >
-                                            {{ option.label }}
-                                        </option>
-                                    </select>
-                                </div>
-                            </div>
-
-                            <div class="min-w-0 space-y-1.5">
-                                <Label
-                                    for="webhook-bark-advanced-url"
-                                    class="text-xs text-muted-foreground"
-                                >
-                                    链接跳转
-                                </Label>
-                                <Input
-                                    :model-value="
-                                        String(webhookConfigForm.url ?? '')
-                                    "
-                                    id="webhook-bark-advanced-url"
-                                    name="hexlm-bark-advanced-url"
-                                    class="h-8 min-w-0 bg-card/50 pl-3.5 text-xs"
-                                    type="url"
-                                    autocomplete="off"
-                                    placeholder="https://..."
-                                    data-testid="webhook-bark-advanced-field-url"
-                                    @update:model-value="
-                                        webhookConfigForm.url = String($event)
-                                    "
-                                />
-                            </div>
-
-                            <div class="min-w-0 space-y-1.5">
-                                <Label
-                                    for="webhook-bark-advanced-group"
-                                    class="text-xs text-muted-foreground"
-                                >
-                                    通知分组
-                                </Label>
-                                <Input
-                                    :model-value="
-                                        String(webhookConfigForm.group ?? '')
-                                    "
-                                    id="webhook-bark-advanced-group"
-                                    name="hexlm-bark-advanced-group"
-                                    class="h-8 min-w-0 bg-card/50 pl-3.5 text-xs"
-                                    autocomplete="off"
-                                    placeholder="例如 HexLM、订单告警"
-                                    data-testid="webhook-bark-advanced-field-group"
-                                    @update:model-value="
-                                        webhookConfigForm.group = String($event)
-                                    "
-                                />
-                            </div>
-                        </div>
-                    </section>
-
-                    <section
-                        class="rounded-md border border-border/60 bg-background/60"
-                    >
-                        <button
-                            type="button"
-                            class="flex h-10 w-full items-center justify-between px-3 text-left text-xs font-medium text-foreground"
-                            :aria-expanded="barkGroupSettingsOpen"
-                            data-testid="webhook-bark-group-settings-toggle"
-                            @click="
-                                barkGroupSettingsOpen = !barkGroupSettingsOpen
-                            "
-                        >
-                            <span>类型分组</span>
-                            <ChevronDown
-                                :class="
-                                    cn(
-                                        'h-3.5 w-3.5 text-muted-foreground transition-transform',
-                                        barkGroupSettingsOpen
-                                            ? 'rotate-180'
-                                            : '',
-                                    )
-                                "
-                            />
-                        </button>
-                        <div
-                            v-if="barkGroupSettingsOpen"
-                            class="grid gap-3 border-t border-border/60 p-3 md:grid-cols-3"
-                            data-testid="webhook-bark-group-settings"
-                        >
-                            <div
-                                class="md:col-span-3 text-[11px] leading-4 text-muted-foreground"
-                            >
-                                不填写时，安全、支付、系统告警都会使用上面的通知分组。
-                            </div>
-                            <div
-                                v-for="(
-                                    field, fieldIndex
-                                ) in barkAlertGroupConfigFields"
-                                :key="field.key"
-                                class="min-w-0 space-y-1.5"
-                            >
-                                <Label
-                                    :for="`webhook-bark-group-${fieldIndex}`"
-                                    class="text-xs text-muted-foreground"
-                                >
-                                    {{ field.label }}
-                                </Label>
-                                <Input
-                                    :model-value="
-                                        String(
-                                            webhookConfigForm[field.key] ?? '',
-                                        )
-                                    "
-                                    :id="`webhook-bark-group-${fieldIndex}`"
-                                    :name="`hexlm-bark-group-${fieldIndex}`"
-                                    class="h-8 min-w-0 bg-card/50 pl-3.5 text-xs"
-                                    autocomplete="off"
-                                    :placeholder="field.placeholder"
-                                    :data-testid="`webhook-bark-advanced-field-${field.key}`"
-                                    @update:model-value="
-                                        webhookConfigForm[field.key] =
-                                            String($event)
-                                    "
-                                />
-                            </div>
-                        </div>
-                    </section>
-
-                    <section
-                        class="rounded-md border border-border/60 bg-background/60"
-                    >
-                        <button
-                            type="button"
-                            class="flex h-10 w-full items-center justify-between px-3 text-left text-xs font-medium text-foreground"
-                            :aria-expanded="barkExpertSettingsOpen"
-                            data-testid="webhook-bark-expert-settings-toggle"
-                            @click="
-                                barkExpertSettingsOpen = !barkExpertSettingsOpen
-                            "
-                        >
-                            <span>高级选项</span>
-                            <ChevronDown
-                                :class="
-                                    cn(
-                                        'h-3.5 w-3.5 text-muted-foreground transition-transform',
-                                        barkExpertSettingsOpen
-                                            ? 'rotate-180'
-                                            : '',
-                                    )
-                                "
-                            />
-                        </button>
-                        <div
-                            v-if="barkExpertSettingsOpen"
-                            class="grid gap-3 border-t border-border/60 p-3 md:grid-cols-2"
-                            data-testid="webhook-bark-expert-settings"
-                        >
-                            <div
-                                v-for="(
-                                    field, fieldIndex
-                                ) in barkExpertConfigFields"
-                                :key="field.key"
-                                class="min-w-0 space-y-1.5"
-                            >
-                                <template v-if="field.kind === 'checkbox'">
-                                    <Label
-                                        class="text-xs text-muted-foreground"
-                                    >
-                                        {{ field.label }}
-                                    </Label>
-                                    <label
-                                        class="flex h-8 items-center gap-2 rounded-md border border-input bg-card/50 px-3 text-xs text-muted-foreground"
-                                    >
-                                        <input
-                                            type="checkbox"
-                                            class="h-3.5 w-3.5 rounded border-border accent-primary"
-                                            :checked="
-                                                isTruthyConfigValue(
-                                                    webhookConfigForm[
-                                                        field.key
-                                                    ],
-                                                )
-                                            "
-                                            :data-testid="`webhook-bark-advanced-field-${field.key}`"
-                                            @change="
-                                                webhookConfigForm[field.key] = (
-                                                    $event.target as HTMLInputElement
-                                                ).checked
-                                            "
-                                        />
-                                        <span>{{
-                                            field.placeholder || "启用"
-                                        }}</span>
-                                    </label>
-                                </template>
-                                <template v-else>
-                                    <Label
-                                        :for="`webhook-bark-expert-${fieldIndex}`"
-                                        class="text-xs text-muted-foreground"
-                                    >
-                                        {{ field.label }}
-                                    </Label>
-                                    <Input
-                                        :model-value="
-                                            String(
-                                                webhookConfigForm[field.key] ??
-                                                    '',
-                                            )
-                                        "
-                                        :id="`webhook-bark-expert-${fieldIndex}`"
-                                        :name="`hexlm-bark-expert-${fieldIndex}`"
-                                        class="h-8 min-w-0 bg-card/50 pl-3.5 text-xs"
-                                        :type="
-                                            field.kind === 'url'
-                                                ? 'url'
-                                                : 'text'
-                                        "
-                                        autocomplete="off"
-                                        :placeholder="field.placeholder"
-                                        :data-testid="`webhook-bark-advanced-field-${field.key}`"
-                                        @update:model-value="
-                                            webhookConfigForm[field.key] =
-                                                String($event)
-                                        "
-                                    />
-                                </template>
-                            </div>
-                        </div>
-                    </section>
-                </div>
-                <DialogFooter>
-                    <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        class="h-8 px-3 text-xs"
-                        data-testid="webhook-bark-recommended-button"
-                        @click="applyRecommendedBarkConfig"
-                    >
-                        缺省
-                    </Button>
-                    <Button
-                        type="button"
-                        size="sm"
-                        class="h-8 px-3 text-xs"
-                        data-testid="webhook-bark-advanced-confirm-button"
-                        @click="barkAdvancedDialogOpen = false"
-                    >
-                        确认
-                    </Button>
-                </DialogFooter>
-            </DialogContent>
-        </Dialog>
-        <Dialog
-            :open="webhookDeliveryDetailOpen"
-            @update:open="webhookDeliveryDetailOpen = $event"
-        >
-            <DialogContent
-                class="max-w-2xl"
-                data-testid="webhook-delivery-detail-dialog"
-            >
-                <DialogHeader>
-                    <DialogTitle>{{
-                        selectedWebhookDelivery?.event_type || "钩子日志详情"
-                    }}</DialogTitle>
-                    <DialogDescription>
-                        查看本次钩子投递的请求摘要、发送时间、响应状态和响应内容。
-                    </DialogDescription>
-                </DialogHeader>
-                <div v-if="selectedWebhookDelivery" class="space-y-3">
-                    <div class="grid grid-cols-2 gap-2 md:grid-cols-4">
-                        <div
-                            class="flex h-8 items-center justify-between gap-2 rounded-md border border-border/60 bg-muted/30 px-2.5"
-                        >
-                            <span class="text-[10px] text-muted-foreground"
-                                >状态</span
-                            >
-                            <span class="text-xs font-medium">{{
-                                selectedWebhookDelivery.status
-                            }}</span>
-                        </div>
-                        <div
-                            class="flex h-8 items-center justify-between gap-2 rounded-md border border-border/60 bg-muted/30 px-2.5"
-                        >
-                            <span class="text-[10px] text-muted-foreground"
-                                >响应</span
-                            >
-                            <span class="text-xs font-medium">{{
-                                selectedWebhookDelivery.response_status || 0
-                            }}</span>
-                        </div>
-                        <div
-                            class="flex h-8 items-center justify-between gap-2 rounded-md border border-border/60 bg-muted/30 px-2.5"
-                        >
-                            <span class="text-[10px] text-muted-foreground"
-                                >尝试</span
-                            >
-                            <span class="text-xs font-medium"
-                                >{{ selectedWebhookDelivery.attempts }}次</span
-                            >
-                        </div>
-                        <div
-                            class="flex h-8 items-center justify-between gap-2 rounded-md border border-border/60 bg-muted/30 px-2.5"
-                        >
-                            <span class="text-[10px] text-muted-foreground"
-                                >等级</span
-                            >
-                            <span class="text-xs font-medium">{{
-                                selectedWebhookDelivery.level
-                            }}</span>
-                        </div>
-                    </div>
-                    <div
-                        class="rounded-md border border-border/60 bg-muted/30 px-2.5 py-2 text-xs"
-                    >
-                        <span class="text-muted-foreground">发送时间</span>
-                        <span class="ml-2">{{
-                            selectedWebhookDelivery.created_at || "未知"
-                        }}</span>
-                    </div>
-                    <div
-                        class="grid h-8 grid-cols-2 rounded-md border border-primary/20 bg-primary/5 p-0.5"
-                    >
-                        <button
-                            type="button"
-                            :class="
-                                cn(
-                                    'rounded text-[11px] font-medium leading-6 transition-colors',
-                                    webhookDeliveryDetailTab === 'request'
-                                        ? 'bg-primary text-primary-foreground shadow-sm'
-                                        : 'text-muted-foreground hover:bg-primary/10 hover:text-primary',
-                                )
-                            "
-                            data-testid="webhook-delivery-detail-request-tab"
-                            @click="webhookDeliveryDetailTab = 'request'"
-                        >
-                            请求
-                        </button>
-                        <button
-                            type="button"
-                            :class="
-                                cn(
-                                    'rounded text-[11px] font-medium leading-6 transition-colors',
-                                    webhookDeliveryDetailTab === 'response'
-                                        ? 'bg-primary text-primary-foreground shadow-sm'
-                                        : 'text-muted-foreground hover:bg-primary/10 hover:text-primary',
-                                )
-                            "
-                            data-testid="webhook-delivery-detail-response-tab"
-                            @click="webhookDeliveryDetailTab = 'response'"
-                        >
-                            响应
-                        </button>
-                    </div>
-                    <div
-                        v-if="webhookDeliveryDetailTab === 'request'"
-                        class="space-y-2"
-                    >
-                        <Label class="text-xs text-muted-foreground"
-                            >请求摘要</Label
-                        >
-                        <pre
-                            class="max-h-56 overflow-auto whitespace-pre-wrap break-all rounded-lg bg-zinc-950 p-3 text-xs text-zinc-100"
-                        ><code>{{ selectedWebhookDelivery.request_summary || '无请求摘要' }}</code></pre>
-                        <div
-                            class="rounded-md border border-border/60 bg-muted/30 px-2.5 py-2 text-xs"
-                        >
-                            <span class="text-muted-foreground">渠道 ID</span>
-                            <span class="ml-2 font-mono">{{
-                                selectedWebhookDelivery.channel_id
-                            }}</span>
-                        </div>
-                    </div>
-                    <div v-else class="space-y-2">
-                        <Label class="text-xs text-muted-foreground"
-                            >响应内容</Label
-                        >
-                        <pre
-                            class="max-h-72 overflow-auto whitespace-pre-wrap break-all rounded-lg bg-zinc-950 p-3 text-xs text-zinc-100"
-                        ><code>{{ selectedWebhookDelivery.response_body_excerpt || selectedWebhookDelivery.error_message || '无响应内容' }}</code></pre>
-                    </div>
-                </div>
-            </DialogContent>
-        </Dialog>
+        <WebhookBarkAdvancedDialog
+            v-model:open="barkAdvancedDialogOpen"
+            :config="webhookConfigForm"
+        />
+        <WebhookDeliveryDetailDialog
+            v-model:open="webhookDeliveryDetailOpen"
+            :delivery="selectedWebhookDelivery"
+        />
         <Dialog :open="deleteDialogOpen" @update:open="updateDeleteDialogOpen">
             <DialogContent class="max-w-md" data-testid="webhook-delete-dialog">
                 <DialogHeader>
