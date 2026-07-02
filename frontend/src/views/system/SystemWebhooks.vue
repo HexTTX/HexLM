@@ -29,7 +29,7 @@ import { cn } from '@/lib/utils';
 
 type SettingsSectionKey = 'webhooks' | 'security';
 type WebhookChannelKey = 'slack' | 'discord' | 'dingtalk' | 'telegram' | 'bark' | 'teams' | 'feishu' | 'matrix' | 'wecom';
-type WebhookConfigFieldKind = 'text' | 'password' | 'url' | 'switch' | 'alertItems';
+type WebhookConfigFieldKind = 'text' | 'password' | 'url' | 'switch' | 'alertItems' | 'checkbox';
 
 interface SettingsSection {
     key: SettingsSectionKey;
@@ -120,6 +120,7 @@ const webhookDeliveries = ref<WebhookDeliveryDTO[]>([]);
 const selectedWebhookDeliveryId = ref('');
 const isAlertItemsExpanded = ref(false);
 const isTestingWebhookChannel = ref(false);
+const barkAdvancedDialogOpen = ref(false);
 const deleteDialogOpen = ref(false);
 const deletingWebhookChannel = ref<SavedWebhookChannel | null>(null);
 const deletingWebhookChannelId = ref('');
@@ -226,8 +227,7 @@ const channelConfigFields: Record<WebhookChannelKey, WebhookConfigField[]> = {
     ],
     bark: [
         { key: 'serverUrl', label: 'Server URL', kind: 'url', placeholder: '仅填 https://api.day.app，不要带 Device Key', configKey: 'server_url' },
-        { key: 'deviceKey', label: 'Device Key', kind: 'password', placeholder: '只填 Bark App 显示的设备密钥', configKey: 'device_key' },
-        { key: 'group', label: '分组', kind: 'text', placeholder: '可选，例如 HexLM' }
+        { key: 'deviceKey', label: 'Device Key', kind: 'password', placeholder: '只填 Bark App 显示的设备密钥', configKey: 'device_key' }
     ],
     discord: [
         { key: 'webhookUrl', label: 'Webhook URL', kind: 'url', placeholder: 'https://discord.com/api/webhooks/...', configKey: 'webhook_url' },
@@ -261,6 +261,22 @@ const channelConfigFields: Record<WebhookChannelKey, WebhookConfigField[]> = {
     ]
 };
 
+const barkAdvancedConfigFields: WebhookConfigField[] = [
+    { key: 'group', label: '默认分组', kind: 'text', placeholder: '例如 HexLM', configKey: 'group' },
+    { key: 'subtitle', label: '副标题', kind: 'text', placeholder: '可选，显示在标题下方' },
+    { key: 'sound', label: '提示音', kind: 'text', placeholder: '例如 alarm、bell、minuet' },
+    { key: 'level', label: '通知等级', kind: 'text', placeholder: 'active / timeSensitive / passive / critical' },
+    { key: 'icon', label: '图标 URL', kind: 'url', placeholder: 'https://example.com/icon.png' },
+    { key: 'url', label: '跳转 URL', kind: 'url', placeholder: '点击通知打开的地址' },
+    { key: 'copy', label: '复制内容', kind: 'text', placeholder: '点击复制的内容' },
+    { key: 'badge', label: '角标', kind: 'text', placeholder: '可选数字' },
+    { key: 'autoCopy', label: '自动复制', kind: 'checkbox', configKey: 'auto_copy' },
+    { key: 'isArchive', label: '保存到历史', kind: 'checkbox', configKey: 'is_archive' },
+    { key: 'groupMapSecurity', label: '核心安全分组', kind: 'text', placeholder: '例如 HexLM Security', configKey: 'group_map_security' },
+    { key: 'groupMapPayment', label: '资金链路分组', kind: 'text', placeholder: '例如 HexLM Payment', configKey: 'group_map_payment' },
+    { key: 'groupMapSystem', label: '系统运行分组', kind: 'text', placeholder: '例如 HexLM Ops', configKey: 'group_map_system' }
+];
+
 const selectedWebhookConfigFields = computed<WebhookConfigField[]>(() => [
     ...commonWebhookConfigFields,
     ...channelConfigFields[selectedWebhookChannel.value],
@@ -273,6 +289,11 @@ const webhookFieldAutocomplete = (field: WebhookConfigField) => field.autocomple
 const isSensitiveWebhookField = (field: WebhookConfigField) => field.kind === 'password';
 
 const configFieldKey = (field: WebhookConfigField) => field.configKey ?? field.key;
+const webhookConfigFieldsForProvider = (provider: WebhookChannelKey) => [
+    ...channelConfigFields[provider],
+    ...(provider === 'bark' ? barkAdvancedConfigFields : [])
+];
+const isTruthyConfigValue = (value: string | boolean | undefined) => value === true || value === 'true' || value === '1';
 
 const parseWebhookConfig = (raw?: string): Record<string, string> => {
     if (!raw) return {};
@@ -298,7 +319,7 @@ const parseWebhookEventTypes = (raw?: string): string[] => {
 
 const resetWebhookForm = (provider: WebhookChannelKey = selectedWebhookChannel.value) => {
     webhookConfigForm.value = { name: '', enabled: true };
-    channelConfigFields[provider].forEach(field => {
+    webhookConfigFieldsForProvider(provider).forEach(field => {
         webhookConfigForm.value[field.key] = '';
     });
 };
@@ -329,7 +350,7 @@ const applyWebhookChannelToForm = (channel: SavedWebhookChannel) => {
         name: channel.name,
         enabled: channel.enabled
     };
-    channelConfigFields[channel.provider].forEach(field => {
+    webhookConfigFieldsForProvider(channel.provider).forEach(field => {
         webhookConfigForm.value[field.key] = channel.config[configFieldKey(field)] ?? '';
     });
     selectedWebhookAlertKeys.value = channel.eventTypes.length > 0 ? [...channel.eventTypes] : [];
@@ -373,7 +394,7 @@ const nextWebhookChannelName = () => {
 
 const buildWebhookConfigPayload = () => {
     const config: Record<string, string> = {};
-    channelConfigFields[selectedWebhookChannel.value].forEach(field => {
+    webhookConfigFieldsForProvider(selectedWebhookChannel.value).forEach(field => {
         config[configFieldKey(field)] = String(webhookConfigForm.value[field.key] ?? '');
     });
     return config;
@@ -779,15 +800,34 @@ onBeforeUnmount(() => {
                                         :class="cn('min-w-0 space-y-1.5', field.kind === 'alertItems' ? 'xl:col-span-2' : '')"
                                     >
                                         <div v-if="field.kind === 'switch'" class="space-y-1.5">
-                                            <Label :for="webhookFieldDomId(fieldIndex)" class="text-xs text-muted-foreground">
-                                                {{ field.label }}
-                                            </Label>
-                                            <div class="flex h-8 items-center rounded-md border border-input bg-card/50 px-3">
-                                                <Switch
-                                                    v-model="webhookConfigForm[field.key] as boolean"
-                                                    :id="webhookFieldDomId(fieldIndex)"
-                                                    :data-testid="`webhook-config-field-${field.key}`"
-                                                />
+                                            <div class="flex items-center justify-between gap-3">
+                                                <div v-if="selectedWebhookChannel === 'bark'" class="min-w-0 flex-1 space-y-1.5">
+                                                    <Label class="text-xs text-muted-foreground">
+                                                        更多配置
+                                                    </Label>
+                                                    <Button
+                                                        type="button"
+                                                        variant="outline"
+                                                        size="sm"
+                                                        class="h-8 w-full justify-center px-3 text-xs"
+                                                        data-testid="webhook-bark-advanced-button"
+                                                        @click="barkAdvancedDialogOpen = true"
+                                                    >
+                                                        更多配置
+                                                    </Button>
+                                                </div>
+                                                <div class="min-w-0 flex-1 space-y-1.5">
+                                                    <Label :for="webhookFieldDomId(fieldIndex)" class="text-xs text-muted-foreground">
+                                                        {{ field.label }}
+                                                    </Label>
+                                                    <div class="flex h-8 items-center rounded-md border border-input bg-card/50 px-3">
+                                                        <Switch
+                                                            v-model="webhookConfigForm[field.key] as boolean"
+                                                            :id="webhookFieldDomId(fieldIndex)"
+                                                            :data-testid="`webhook-config-field-${field.key}`"
+                                                        />
+                                                    </div>
+                                                </div>
                                             </div>
                                         </div>
                                         <div v-else-if="field.kind === 'alertItems'" class="space-y-2">
@@ -948,6 +988,66 @@ onBeforeUnmount(() => {
                 </div>
             </section>
         </div>
+        <Dialog :open="barkAdvancedDialogOpen" @update:open="barkAdvancedDialogOpen = $event">
+            <DialogContent class="max-w-2xl" data-testid="webhook-bark-advanced-dialog">
+                <DialogHeader>
+                    <DialogTitle>Bark 更多配置</DialogTitle>
+                    <DialogDescription>
+                        配置 Bark 通知展示、点击行为和告警分组映射。
+                    </DialogDescription>
+                </DialogHeader>
+                <div class="grid max-h-[62vh] gap-3 overflow-y-auto p-1 md:grid-cols-2">
+                    <div
+                        v-for="(field, fieldIndex) in barkAdvancedConfigFields"
+                        :key="field.key"
+                        class="min-w-0 space-y-1.5"
+                    >
+                        <template v-if="field.kind === 'checkbox'">
+                            <Label class="text-xs text-muted-foreground">
+                                {{ field.label }}
+                            </Label>
+                            <label class="flex h-8 items-center gap-2 rounded-md border border-input bg-card/50 px-3 text-xs text-muted-foreground">
+                                <input
+                                    type="checkbox"
+                                    class="h-3.5 w-3.5 rounded border-border accent-primary"
+                                    :checked="isTruthyConfigValue(webhookConfigForm[field.key])"
+                                    :data-testid="`webhook-bark-advanced-field-${field.key}`"
+                                    @change="webhookConfigForm[field.key] = ($event.target as HTMLInputElement).checked"
+                                >
+                                <span>{{ field.placeholder || '启用' }}</span>
+                            </label>
+                        </template>
+                        <template v-else>
+                            <Label :for="`webhook-bark-advanced-${fieldIndex}`" class="text-xs text-muted-foreground">
+                                {{ field.label }}
+                            </Label>
+                            <Input
+                                :model-value="String(webhookConfigForm[field.key] ?? '')"
+                                :id="`webhook-bark-advanced-${fieldIndex}`"
+                                :name="`hexlm-bark-advanced-${fieldIndex}`"
+                                class="h-8 min-w-0 bg-card/50 pl-3.5 text-xs"
+                                :type="field.kind === 'url' ? 'url' : 'text'"
+                                autocomplete="off"
+                                :placeholder="field.placeholder"
+                                :data-testid="`webhook-bark-advanced-field-${field.key}`"
+                                @update:model-value="webhookConfigForm[field.key] = String($event)"
+                            />
+                        </template>
+                    </div>
+                </div>
+                <DialogFooter>
+                    <Button
+                        type="button"
+                        size="sm"
+                        class="h-8 px-3 text-xs"
+                        data-testid="webhook-bark-advanced-confirm-button"
+                        @click="barkAdvancedDialogOpen = false"
+                    >
+                        确认
+                    </Button>
+                </DialogFooter>
+            </DialogContent>
+        </Dialog>
         <Dialog :open="webhookDeliveryDetailOpen" @update:open="webhookDeliveryDetailOpen = $event">
             <DialogContent class="max-w-2xl" data-testid="webhook-delivery-detail-dialog">
                 <DialogHeader>

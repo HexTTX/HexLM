@@ -73,7 +73,7 @@ const listPayload = {
       status: 'active',
       min_level: 'warning',
       event_types: '["system.alert"]',
-      config: '{"server_url":"https://api.day.app","device_key":"****","group":"HexLM"}'
+      config: '{"server_url":"https://api.day.app","device_key":"****","group":"HexLM","subtitle":"运维告警","sound":"bell","level":"timeSensitive","url":"https://console.example.test","group_map_security":"HexLM Auth"}'
     }
   ]
 }
@@ -246,7 +246,7 @@ describe('SystemWebhooks', () => {
       data: {
         ...structuredClone(listPayload.items[0]),
         name: 'Bark 生产告警',
-        config: '{"server_url":"https://api.day.app","device_key":"****","group":"Prod"}'
+        config: '{"server_url":"https://api.day.app","device_key":"****","group":"Prod","subtitle":"运维告警","sound":"bell","level":"timeSensitive","url":"https://console.example.test","group_map_security":"HexLM Auth"}'
       }
     })
     const wrapper = mount(SystemWebhooks)
@@ -258,11 +258,21 @@ describe('SystemWebhooks', () => {
     expect((wrapper.get('[data-testid="webhook-config-field-name"]').element as HTMLInputElement).value).toBe('已有 Bark')
     expect((wrapper.get('[data-testid="webhook-config-field-serverUrl"]').element as HTMLInputElement).value).toBe('https://api.day.app')
     expect((wrapper.get('[data-testid="webhook-config-field-deviceKey"]').element as HTMLInputElement).value).toBe('****')
+    expect(wrapper.find('[data-testid="webhook-config-field-group"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="webhook-bark-advanced-button"]').text()).toContain('更多配置')
+    await wrapper.get('[data-testid="webhook-bark-advanced-button"]').trigger('click')
+    expect(wrapper.get('[data-testid="webhook-bark-advanced-dialog"]').text()).toContain('Bark 更多配置')
+    expect((wrapper.get('[data-testid="webhook-bark-advanced-field-subtitle"]').element as HTMLInputElement).value).toBe('运维告警')
+    await wrapper.get('[data-testid="webhook-bark-advanced-field-group"]').setValue('Prod')
+    await wrapper.get('[data-testid="webhook-bark-advanced-field-subtitle"]').setValue('生产告警')
+    await wrapper.get('[data-testid="webhook-bark-advanced-field-sound"]').setValue('alarm')
+    await wrapper.get('[data-testid="webhook-bark-advanced-field-url"]').setValue('https://console.example.test/alerts')
+    await wrapper.get('[data-testid="webhook-bark-advanced-field-groupMapSecurity"]').setValue('HexLM Security')
+    await wrapper.get('[data-testid="webhook-bark-advanced-confirm-button"]').trigger('click')
     await wrapper.get('[data-testid="webhook-alert-items-toggle"]').trigger('click')
     expect((wrapper.get('[data-testid="webhook-alert-item-system.alert"]').element as HTMLInputElement).checked).toBe(true)
 
     await wrapper.get('[data-testid="webhook-config-field-name"]').setValue('Bark 生产告警')
-    await wrapper.get('[data-testid="webhook-config-field-group"]').setValue('Prod')
     await wrapper.get('[data-testid="webhook-config-save-button"]').trigger('click')
     await flushPromises()
 
@@ -276,7 +286,19 @@ describe('SystemWebhooks', () => {
       config: {
         server_url: 'https://api.day.app',
         device_key: '****',
-        group: 'Prod'
+        group: 'Prod',
+        subtitle: '生产告警',
+        sound: 'alarm',
+        level: 'timeSensitive',
+        url: 'https://console.example.test/alerts',
+        icon: '',
+        badge: '',
+        copy: '',
+        auto_copy: '',
+        is_archive: '',
+        group_map_security: 'HexLM Security',
+        group_map_payment: '',
+        group_map_system: ''
       }
     })
     expect(mockedApiPost).not.toHaveBeenCalledWith('system/webhooks', expect.anything())
