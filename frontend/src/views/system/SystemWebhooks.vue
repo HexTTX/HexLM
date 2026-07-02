@@ -644,8 +644,42 @@ const barkLevelOptions = [
 const barkSoundOptions = [
     { value: "", label: "系统默认" },
     { value: "alarm", label: "alarm" },
+    { value: "anticipate", label: "anticipate" },
     { value: "bell", label: "bell" },
+    { value: "birdsong", label: "birdsong" },
+    { value: "bloom", label: "bloom" },
+    { value: "calypso", label: "calypso" },
+    { value: "chime", label: "chime" },
+    { value: "choo", label: "choo" },
+    { value: "descent", label: "descent" },
+    { value: "electronic", label: "electronic" },
+    { value: "fanfare", label: "fanfare" },
+    { value: "glass", label: "glass" },
+    { value: "gotosleep", label: "gotosleep" },
+    { value: "healthnotification", label: "healthnotification" },
+    { value: "horn", label: "horn" },
+    { value: "jazz", label: "jazz" },
+    { value: "ladders", label: "ladders" },
+    { value: "magnetic", label: "magnetic" },
     { value: "minuet", label: "minuet" },
+    { value: "moneyshot", label: "moneyshot" },
+    { value: "multiwayinvitation", label: "multiwayinvitation" },
+    { value: "newflash", label: "newflash" },
+    { value: "news", label: "news" },
+    { value: "noir", label: "noir" },
+    { value: "paymentsuccessfull", label: "paymentsuccessfull" },
+    { value: "ring", label: "ring" },
+    { value: "sentinel", label: "sentinel" },
+    { value: "shake", label: "shake" },
+    { value: "silence", label: "silence" },
+    { value: "spell", label: "spell" },
+    { value: "suspense", label: "suspense" },
+    { value: "swift", label: "swift" },
+    { value: "swoosh", label: "swoosh" },
+    { value: "telegraph", label: "telegraph" },
+    { value: "tiptoes", label: "tiptoes" },
+    { value: "typewriters", label: "typewriters" },
+    { value: "update", label: "update" },
 ];
 const defaultBarkNotificationLevel = "timeSensitive";
 
@@ -1008,10 +1042,10 @@ const closeDeleteSavedWebhookChannelDialog = () => {
 const updateDeleteDialogOpen = (open: boolean) => {
     if (open) {
         deleteDialogOpen.value = true;
-        return;
+    } else if (!deletingWebhookChannelId.value) {
+        deleteDialogOpen.value = false;
+        deletingWebhookChannel.value = null;
     }
-
-    closeDeleteSavedWebhookChannelDialog();
 };
 
 const confirmDeleteSavedWebhookChannel = async () => {
@@ -1132,8 +1166,11 @@ const selectedWebhookDelivery = computed(
 );
 
 const selectWebhookDelivery = (delivery: WebhookDeliveryDTO) => {
+    const wasClosed = !webhookDeliveryDetailOpen.value;
     selectedWebhookDeliveryId.value = delivery.delivery_id;
-    webhookDeliveryDetailTab.value = "request";
+    if (wasClosed) {
+        webhookDeliveryDetailTab.value = "request";
+    }
     webhookDeliveryDetailOpen.value = true;
 };
 
