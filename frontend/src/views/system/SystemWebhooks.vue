@@ -13,7 +13,6 @@ import {
     MessagesSquare,
     Network,
     RotateCcw,
-    Save,
     Send,
     ShieldCheck,
     Trash2,
@@ -45,6 +44,7 @@ import {
 } from "@/components/ui/dialog";
 import api from "@/lib/axios";
 import { cn } from "@/lib/utils";
+import { useToast } from "@/composables/useToast";
 
 type SettingsSectionKey = "webhooks" | "security";
 type WebhookChannelKey =
@@ -161,6 +161,8 @@ interface SystemWebhookDeliveryListResponse {
     total: number;
     items: WebhookDeliveryDTO[];
 }
+
+const toast = useToast();
 
 const activeSection = ref<SettingsSectionKey>("webhooks");
 const selectedWebhookChannel = ref<WebhookChannelKey>("telegram");
@@ -901,7 +903,9 @@ const saveDraftWebhookChannel = async () => {
             ),
         ];
         applyWebhookChannelToForm(savedChannel);
+        toast.success(selectedSavedWebhookChannelId.value ? '渠道配置已更新' : '渠道配置已保存');
     } catch {
+        toast.error('保存失败，请检查配置后重试');
         return;
     }
 };
@@ -1754,18 +1758,6 @@ onBeforeUnmount(() => {
                                                             class="h-3.5 w-3.5"
                                                         />
                                                     </Button>
-                                                    <Button
-                                                        type="button"
-                                                        size="icon"
-                                                        class="h-8 w-8 shrink-0"
-                                                        title="保存模版"
-                                                        aria-label="保存模版"
-                                                        data-testid="webhook-template-confirm-button"
-                                                    >
-                                                        <Save
-                                                            class="h-3.5 w-3.5"
-                                                        />
-                                                    </Button>
                                                 </div>
                                             </div>
                                             <textarea
@@ -1776,6 +1768,9 @@ onBeforeUnmount(() => {
                                                 placeholder="第一行作为标题，其余内容作为正文。可用变量：{{title}} {{message}} {{level}} {{event_type}} {{time}} {{app_name}} {{fields.xxx}}"
                                                 data-testid="webhook-template-textarea"
                                             />
+                                            <div class="text-[11px] leading-4 text-muted-foreground">
+                                                模板内容随渠道配置一并保存
+                                            </div>
                                         </div>
                                     </div>
                                 </div>

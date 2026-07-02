@@ -268,7 +268,7 @@ describe('SystemWebhooks', () => {
     await wrapper.get('[data-testid="webhook-template-textarea"]').setValue('安全 {{title}}\n事件：{{event_type}}')
     await wrapper.get('[data-testid="webhook-template-kind-select"]').setValue('test')
     await wrapper.get('[data-testid="webhook-template-textarea"]').setValue('测试 {{title}}\n{{message}}')
-    await wrapper.get('[data-testid="webhook-template-confirm-button"]').trigger('click')
+    // 模板内容随渠道配置一并保存
     await wrapper.get('[data-testid="webhook-config-save-button"]').trigger('click')
     await flushPromises()
 
