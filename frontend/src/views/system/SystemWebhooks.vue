@@ -12,6 +12,8 @@ import {
     MessageCircle,
     MessagesSquare,
     Network,
+    RotateCcw,
+    Save,
     Send,
     ShieldCheck,
     Trash2,
@@ -325,7 +327,7 @@ const webhookTemplateOptions: WebhookTemplateOption[] = [
     },
     {
         key: "security",
-        label: "安全告警模板",
+        label: "安全告警",
         formKey: "templateSecurity",
         configKey: "template_security",
         defaultTemplate:
@@ -333,7 +335,7 @@ const webhookTemplateOptions: WebhookTemplateOption[] = [
     },
     {
         key: "payment",
-        label: "支付订单模板",
+        label: "支付订单",
         formKey: "templatePayment",
         configKey: "template_payment",
         defaultTemplate:
@@ -341,7 +343,7 @@ const webhookTemplateOptions: WebhookTemplateOption[] = [
     },
     {
         key: "system",
-        label: "系统运行模板",
+        label: "系统运行",
         formKey: "templateSystem",
         configKey: "template_system",
         defaultTemplate:
@@ -349,7 +351,7 @@ const webhookTemplateOptions: WebhookTemplateOption[] = [
     },
     {
         key: "audit",
-        label: "审计操作模板",
+        label: "审计操作",
         formKey: "templateAudit",
         configKey: "template_audit",
         defaultTemplate:
@@ -357,7 +359,7 @@ const webhookTemplateOptions: WebhookTemplateOption[] = [
     },
     {
         key: "test",
-        label: "测试模板",
+        label: "测试模版",
         formKey: "templateTest",
         configKey: "template_test",
         defaultTemplate:
@@ -655,12 +657,11 @@ const selectedWebhookTemplateText = computed({
         String(
             webhookConfigForm.value[
                 selectedWebhookTemplateOption.value.formKey
-            ] ?? "",
+            ] || selectedWebhookTemplateOption.value.defaultTemplate,
         ),
     set: (value: string) => {
-        webhookConfigForm.value[
-            selectedWebhookTemplateOption.value.formKey
-        ] = value;
+        webhookConfigForm.value[selectedWebhookTemplateOption.value.formKey] =
+            value;
     },
 });
 
@@ -684,7 +685,7 @@ const isTruthyConfigValue = (value: string | boolean | undefined) =>
 const resetWebhookTemplateConfig = () => {
     webhookConfigForm.value.templateEnabled = false;
     webhookTemplateOptions.forEach((option) => {
-        webhookConfigForm.value[option.formKey] = "";
+        webhookConfigForm.value[option.formKey] = option.defaultTemplate;
     });
 };
 const applyWebhookTemplateConfig = (config: Record<string, string>) => {
@@ -692,7 +693,8 @@ const applyWebhookTemplateConfig = (config: Record<string, string>) => {
         config.template_enabled,
     );
     webhookTemplateOptions.forEach((option) => {
-        webhookConfigForm.value[option.formKey] = config[option.configKey] ?? "";
+        webhookConfigForm.value[option.formKey] =
+            config[option.configKey] || option.defaultTemplate;
     });
 };
 const appendWebhookTemplateConfig = (config: Record<string, string>) => {
@@ -703,7 +705,7 @@ const appendWebhookTemplateConfig = (config: Record<string, string>) => {
         : "";
     webhookTemplateOptions.forEach((option) => {
         config[option.configKey] = String(
-            webhookConfigForm.value[option.formKey] ?? "",
+            webhookConfigForm.value[option.formKey] || option.defaultTemplate,
         );
     });
 };
@@ -1659,7 +1661,9 @@ onBeforeUnmount(() => {
                                             />
                                         </template>
                                     </div>
-                                    <div class="min-w-0 space-y-2 xl:col-span-2">
+                                    <div
+                                        class="min-w-0 space-y-2 xl:col-span-2"
+                                    >
                                         <button
                                             type="button"
                                             class="flex h-8 w-full items-center justify-between rounded-md border border-border/60 bg-card/50 px-3 text-xs font-medium text-muted-foreground transition-colors hover:bg-background/70 hover:text-foreground"
@@ -1692,16 +1696,9 @@ onBeforeUnmount(() => {
                                             data-testid="webhook-template-settings"
                                         >
                                             <div
-                                                class="flex flex-col gap-3 md:flex-row md:items-end"
+                                                class="flex flex-col gap-3 md:flex-row md:items-center"
                                             >
-                                                <div
-                                                    class="min-w-0 flex-1 space-y-1.5"
-                                                >
-                                                    <Label
-                                                        class="text-xs text-muted-foreground"
-                                                    >
-                                                        启用状态
-                                                    </Label>
+                                                <div class="min-w-0 flex-1">
                                                     <div
                                                         class="flex h-8 items-center justify-between rounded-md border border-input bg-background/70 px-3"
                                                     >
@@ -1724,14 +1721,8 @@ onBeforeUnmount(() => {
                                                     </div>
                                                 </div>
                                                 <div
-                                                    class="min-w-0 flex-1 space-y-1.5"
+                                                    class="flex min-w-0 flex-1 items-center gap-2"
                                                 >
-                                                    <Label
-                                                        for="webhook-template-kind"
-                                                        class="text-xs text-muted-foreground"
-                                                    >
-                                                        模板
-                                                    </Label>
                                                     <select
                                                         id="webhook-template-kind"
                                                         v-model="
@@ -1748,6 +1739,37 @@ onBeforeUnmount(() => {
                                                             {{ option.label }}
                                                         </option>
                                                     </select>
+                                                    <Button
+                                                        type="button"
+                                                        variant="outline"
+                                                        size="icon"
+                                                        class="h-8 w-8 shrink-0"
+                                                        title="缺省模版"
+                                                        aria-label="缺省模版"
+                                                        data-testid="webhook-template-default-button"
+                                                        @click="
+                                                            applyDefaultWebhookTemplate
+                                                        "
+                                                    >
+                                                        <RotateCcw
+                                                            class="h-3.5 w-3.5"
+                                                        />
+                                                    </Button>
+                                                    <Button
+                                                        type="button"
+                                                        size="icon"
+                                                        class="h-8 w-8 shrink-0"
+                                                        title="保存模版"
+                                                        aria-label="保存模版"
+                                                        data-testid="webhook-template-confirm-button"
+                                                        @click="
+                                                            isWebhookTemplateSettingsExpanded = false
+                                                        "
+                                                    >
+                                                        <Save
+                                                            class="h-3.5 w-3.5"
+                                                        />
+                                                    </Button>
                                                 </div>
                                             </div>
                                             <textarea
@@ -1758,33 +1780,6 @@ onBeforeUnmount(() => {
                                                 placeholder="第一行作为标题，其余内容作为正文。可用变量：{{title}} {{message}} {{level}} {{event_type}} {{time}} {{app_name}} {{fields.xxx}}"
                                                 data-testid="webhook-template-textarea"
                                             />
-                                            <div
-                                                class="flex justify-end gap-2"
-                                            >
-                                                <Button
-                                                    type="button"
-                                                    variant="outline"
-                                                    size="sm"
-                                                    class="h-8 px-3 text-xs"
-                                                    data-testid="webhook-template-default-button"
-                                                    @click="
-                                                        applyDefaultWebhookTemplate
-                                                    "
-                                                >
-                                                    缺省
-                                                </Button>
-                                                <Button
-                                                    type="button"
-                                                    size="sm"
-                                                    class="h-8 px-3 text-xs"
-                                                    data-testid="webhook-template-confirm-button"
-                                                    @click="
-                                                        isWebhookTemplateSettingsExpanded = false
-                                                    "
-                                                >
-                                                    确认
-                                                </Button>
-                                            </div>
                                         </div>
                                     </div>
                                 </div>

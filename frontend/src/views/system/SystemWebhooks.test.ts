@@ -283,6 +283,19 @@ describe('SystemWebhooks', () => {
     }))
   })
 
+  it('shows default content for each webhook message template', async () => {
+    const wrapper = mount(SystemWebhooks)
+    await flushPromises()
+
+    await wrapper.get('[data-testid="webhook-template-settings-toggle"]').trigger('click')
+
+    expect((wrapper.get('[data-testid="webhook-template-textarea"]').element as HTMLTextAreaElement).value).toContain('{{title}}')
+    await wrapper.get('[data-testid="webhook-template-kind-select"]').setValue('security')
+    expect((wrapper.get('[data-testid="webhook-template-textarea"]').element as HTMLTextAreaElement).value).toContain('安全告警')
+    await wrapper.get('[data-testid="webhook-template-kind-select"]').setValue('test')
+    expect((wrapper.get('[data-testid="webhook-template-textarea"]').element as HTMLTextAreaElement).value).toContain('HexLM Webhook Test')
+  })
+
   it('selects a saved channel, restores its config, and updates it on save', async () => {
     mockedApiGet.mockImplementation((url: string) => {
       if (url === 'system/webhook-deliveries') return Promise.resolve({ data: { total: 0, items: [] } })

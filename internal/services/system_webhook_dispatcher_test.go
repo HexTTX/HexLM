@@ -81,6 +81,36 @@ func TestSystemWebhookDispatcherAppliesCustomMessageTemplate(t *testing.T) {
 	require.Equal(t, "事件：auth.admin_login_failed\n级别：warning\n账号：root\n时间：2026-07-03T08:30:00Z", receivedBody["message"])
 }
 
+func TestSystemWebhookDispatcherIgnoresCustomMessageTemplateWhenDisabled(t *testing.T) {
+	var receivedBody map[string]interface{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		require.NoError(t, json.NewDecoder(r.Body).Decode(&receivedBody))
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`ok`))
+	}))
+	defer server.Close()
+
+	dispatcher := NewSystemWebhookDispatcher(&http.Client{})
+	result, err := dispatcher.Dispatch(models.WebhookChannel{
+		Provider: models.WebhookProviderGeneric,
+		ConfigJSON: `{
+			"url":"` + server.URL + `/notify",
+			"template_enabled":"",
+			"template_general":"Custom {{title}}"
+		}`,
+	}, SystemWebhookEvent{
+		Type:    "system.alert",
+		Level:   models.WebhookLevelWarning,
+		Title:   "Default Title",
+		Message: "Default Message",
+	})
+
+	require.NoError(t, err)
+	require.True(t, result.Success)
+	require.Equal(t, "Default Title", receivedBody["title"])
+	require.Equal(t, "Default Message", receivedBody["message"])
+}
+
 func TestSystemWebhookDispatcherBuildsProviderPayloads(t *testing.T) {
 	tests := []struct {
 		name                   string
