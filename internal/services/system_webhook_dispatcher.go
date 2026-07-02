@@ -265,15 +265,69 @@ func buildBarkWebhookRequest(config map[string]interface{}, event SystemWebhookE
 	if err != nil {
 		return "", nil, nil, err
 	}
-	group := firstConfigString(config, "group")
-	if group == "" {
-		group = "HexLM"
-	}
-	return targetURL, map[string]interface{}{
+	payload := map[string]interface{}{
 		"title": event.Title,
 		"body":  event.Message,
-		"group": group,
-	}, nil, nil
+		"group": barkNotificationGroup(config, event.Type),
+	}
+	for _, key := range []string{"subtitle", "sound", "level", "icon", "url", "copy"} {
+		if value := firstConfigString(config, key); value != "" {
+			payload[key] = value
+		}
+	}
+	if badge := firstConfigString(config, "badge"); badge != "" {
+		if value, err := strconv.Atoi(badge); err == nil {
+			payload["badge"] = value
+		} else {
+			payload["badge"] = badge
+		}
+	}
+	if barkConfigBool(config, "auto_copy", "autoCopy") {
+		payload["autoCopy"] = true
+	}
+	if barkConfigBool(config, "is_archive", "isArchive") {
+		payload["isArchive"] = true
+	}
+	return targetURL, payload, nil, nil
+}
+
+func barkNotificationGroup(config map[string]interface{}, eventType string) string {
+	group := ""
+	switch {
+	case strings.HasPrefix(eventType, "auth."), strings.HasPrefix(eventType, "session."):
+		group = firstConfigString(config, "group_map_security")
+	case strings.HasPrefix(eventType, "payment."), strings.HasPrefix(eventType, "order."),
+		strings.HasPrefix(eventType, "payout."), strings.HasPrefix(eventType, "refund."),
+		strings.HasPrefix(eventType, "reconciliation."):
+		group = firstConfigString(config, "group_map_payment")
+	case strings.HasPrefix(eventType, "system."), strings.HasPrefix(eventType, "audit."),
+		strings.HasPrefix(eventType, "storage."), strings.HasPrefix(eventType, "version."):
+		group = firstConfigString(config, "group_map_system")
+	}
+	if group != "" {
+		return group
+	}
+	if defaultGroup := firstConfigString(config, "group"); defaultGroup != "" {
+		return defaultGroup
+	}
+	return "HexLM"
+}
+
+func barkConfigBool(config map[string]interface{}, keys ...string) bool {
+	for _, key := range keys {
+		switch value := config[key].(type) {
+		case bool:
+			if value {
+				return true
+			}
+		case string:
+			switch strings.ToLower(strings.TrimSpace(value)) {
+			case "1", "true", "yes", "on":
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func barkDeviceEndpoint(serverURL string, deviceKey string) (string, error) {

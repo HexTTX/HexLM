@@ -235,6 +235,63 @@ func TestSystemWebhookDispatcherNormalizesBarkCopiedDeviceURL(t *testing.T) {
 	require.NotContains(t, result.RequestSummary, "device-key")
 }
 
+func TestSystemWebhookDispatcherAppliesBarkNotificationOptions(t *testing.T) {
+	var receivedPath string
+	var receivedBody map[string]interface{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		receivedPath = r.URL.Path
+		require.NoError(t, json.NewDecoder(r.Body).Decode(&receivedBody))
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`ok`))
+	}))
+	defer server.Close()
+
+	dispatcher := NewSystemWebhookDispatcher(&http.Client{})
+	result, err := dispatcher.Dispatch(models.WebhookChannel{
+		Provider: models.WebhookProviderBark,
+		ConfigJSON: `{
+			"server_url":"` + server.URL + `",
+			"device_key":"device-key",
+			"group":"HexLM",
+			"subtitle":"Security Alert",
+			"sound":"alarm",
+			"level":"timeSensitive",
+			"icon":"https://example.test/icon.png",
+			"url":"https://console.example.test/security",
+			"copy":"incident-10086",
+			"badge":"7",
+			"auto_copy":"true",
+			"is_archive":"true",
+			"group_map_security":"HexLM Security",
+			"group_map_payment":"HexLM Payment",
+			"group_map_system":"HexLM Ops"
+		}`,
+	}, SystemWebhookEvent{
+		Type:    "auth.admin_login_failed",
+		Level:   models.WebhookLevelWarning,
+		Title:   "Admin Login Failed",
+		Message: "Too many failed admin login attempts.",
+	})
+
+	require.NoError(t, err)
+	require.True(t, result.Success)
+	require.Equal(t, "/device-key", receivedPath)
+	require.Equal(t, "Admin Login Failed", receivedBody["title"])
+	require.Equal(t, "Too many failed admin login attempts.", receivedBody["body"])
+	require.Equal(t, "Security Alert", receivedBody["subtitle"])
+	require.Equal(t, "HexLM Security", receivedBody["group"])
+	require.Equal(t, "alarm", receivedBody["sound"])
+	require.Equal(t, "timeSensitive", receivedBody["level"])
+	require.Equal(t, "https://example.test/icon.png", receivedBody["icon"])
+	require.Equal(t, "https://console.example.test/security", receivedBody["url"])
+	require.Equal(t, "incident-10086", receivedBody["copy"])
+	require.Equal(t, float64(7), receivedBody["badge"])
+	require.Equal(t, true, receivedBody["autoCopy"])
+	require.Equal(t, true, receivedBody["isArchive"])
+	require.NotContains(t, receivedBody, "device_key")
+	require.NotContains(t, receivedBody, "deviceKey")
+}
+
 func TestSystemWebhookDispatcherSendsMatrixWithPutAndTransactionID(t *testing.T) {
 	var receivedMethod string
 	var receivedPath string
