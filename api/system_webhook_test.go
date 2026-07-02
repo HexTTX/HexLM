@@ -154,6 +154,39 @@ func TestSystemWebhookAPIListsDeliveryLogs(t *testing.T) {
 	require.Equal(t, "webhook-api-delivery", items[0].(map[string]any)["delivery_id"])
 }
 
+func TestSystemWebhookAPIDeletesDeliveryLogsForChannel(t *testing.T) {
+	db := setupSystemWebhookAPITestEnv(t)
+	require.NoError(t, db.Create(&[]models.WebhookDelivery{
+		{
+			DeliveryID: "webhook-delete-owned",
+			ChannelID:  "webhook-delete-channel",
+			EventType:  "system.webhook_test",
+			Level:      models.WebhookLevelInfo,
+			Status:     models.WebhookDeliveryStatusFailed,
+		},
+		{
+			DeliveryID: "webhook-delete-other",
+			ChannelID:  "webhook-other-channel",
+			EventType:  "system.webhook_test",
+			Level:      models.WebhookLevelInfo,
+			Status:     models.WebhookDeliveryStatusFailed,
+		},
+	}).Error)
+
+	resp := invokeJSONHandler(t, DeleteSystemWebhookDeliveries, http.MethodDelete, "/api/v1/system/webhook-deliveries?channel_id=webhook-delete-channel", nil, withSystemWebhookAPIUser("admin-webhook"))
+	require.Equal(t, http.StatusOK, resp.Code)
+	body := decodeJSONBody(t, resp)
+	require.Equal(t, float64(1), body["deleted"])
+
+	var ownedCount int64
+	require.NoError(t, db.Model(&models.WebhookDelivery{}).Where("channel_id = ?", "webhook-delete-channel").Count(&ownedCount).Error)
+	require.Equal(t, int64(0), ownedCount)
+
+	var otherCount int64
+	require.NoError(t, db.Model(&models.WebhookDelivery{}).Where("channel_id = ?", "webhook-other-channel").Count(&otherCount).Error)
+	require.Equal(t, int64(1), otherCount)
+}
+
 func TestSystemWebhookAPITestsChannel(t *testing.T) {
 	db := setupSystemWebhookAPITestEnv(t)
 	var receivedPath string

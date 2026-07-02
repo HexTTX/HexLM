@@ -406,9 +406,13 @@ describe('SystemWebhooks', () => {
     expect(wrapper.get('[data-testid="webhook-delivery-item-del_failed_test"]').attributes('aria-pressed')).toBe('true')
   })
 
-  it('renders webhook delivery logs and opens request response details', async () => {
+  it('opens webhook delivery details in a dialog and clears current channel logs', async () => {
+    let deliveryRequestCount = 0
     mockedApiGet.mockImplementation((url: string) => {
-      if (url === 'system/webhook-deliveries') return Promise.resolve({ data: structuredClone(deliveryPayload) })
+      if (url === 'system/webhook-deliveries') {
+        deliveryRequestCount += 1
+        return Promise.resolve({ data: deliveryRequestCount > 1 ? { total: 0, items: [] } : structuredClone(deliveryPayload) })
+      }
       return Promise.resolve({ data: structuredClone(listPayload) })
     })
     const wrapper = mount(SystemWebhooks)
@@ -420,13 +424,24 @@ describe('SystemWebhooks', () => {
     expect(wrapper.find('[data-testid="webhook-log-empty"]').exists()).toBe(false)
     expect(wrapper.get('[data-testid="webhook-delivery-item-del_001"]').text()).toContain('system.webhook_test')
     expect(wrapper.get('[data-testid="webhook-delivery-item-del_001"]').text()).toContain('success')
+    expect(wrapper.find('[data-testid="webhook-delivery-detail"]').exists()).toBe(false)
 
     await wrapper.get('[data-testid="webhook-delivery-item-del_001"]').trigger('click')
 
-    expect(wrapper.get('[data-testid="webhook-delivery-detail"]').text()).toContain('请求')
-    expect(wrapper.get('[data-testid="webhook-delivery-detail"]').text()).toContain('POST https://api.day.app/test-key')
-    expect(wrapper.get('[data-testid="webhook-delivery-detail"]').text()).toContain('响应')
-    expect(wrapper.get('[data-testid="webhook-delivery-detail"]').text()).toContain('{"ok":true}')
+    expect(wrapper.get('[data-testid="webhook-delivery-detail-dialog"]').text()).toContain('system.webhook_test')
+    expect(wrapper.get('[data-testid="webhook-delivery-detail-dialog"]').text()).toContain('发送时间')
+    expect(wrapper.get('[data-testid="webhook-delivery-detail-dialog"]').text()).toContain('POST https://api.day.app/test-key')
+
+    await wrapper.get('[data-testid="webhook-delivery-detail-response-tab"]').trigger('click')
+    expect(wrapper.get('[data-testid="webhook-delivery-detail-dialog"]').text()).toContain('{"ok":true}')
+
+    await wrapper.get('[data-testid="webhook-log-clear-button"]').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiDelete).toHaveBeenCalledWith('system/webhook-deliveries', {
+      params: { channel_id: 'wh_existing' }
+    })
+    expect(wrapper.get('[data-testid="webhook-log-empty"]').text()).toContain('暂无投递日志')
   })
 
   it('shows a clear webhook test failure message', async () => {

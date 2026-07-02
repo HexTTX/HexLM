@@ -269,6 +269,15 @@ func (s *SystemWebhookService) ListDeliveries(filters SystemWebhookDeliveryFilte
 	return &SystemWebhookDeliveryListResult{Total: total, Items: items}, nil
 }
 
+func (s *SystemWebhookService) DeleteDeliveries(filters SystemWebhookDeliveryFilters) (int64, error) {
+	query := s.applyDeliveryFilters(s.db.Model(&models.WebhookDelivery{}), filters)
+	result := query.Delete(&models.WebhookDelivery{})
+	if result.Error != nil {
+		return 0, result.Error
+	}
+	return result.RowsAffected, nil
+}
+
 func (s *SystemWebhookService) EnqueueEvent(event SystemWebhookEvent) ([]models.WebhookDelivery, error) {
 	if event.Timestamp.IsZero() {
 		event.Timestamp = time.Now()

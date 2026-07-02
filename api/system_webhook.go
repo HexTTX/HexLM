@@ -238,6 +238,26 @@ func GetSystemWebhookDeliveries(c *gin.Context) {
 	c.JSON(http.StatusOK, SystemWebhookDeliveryListResponse{Total: result.Total, Items: result.Items})
 }
 
+func DeleteSystemWebhookDeliveries(c *gin.Context) {
+	channelID := c.Query("channel_id")
+	if channelID == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "渠道 ID 不能为空"})
+		return
+	}
+
+	deleted, err := serviceProvider().SystemWebhook().DeleteDeliveries(services.SystemWebhookDeliveryFilters{
+		ChannelID: channelID,
+		Status:    c.Query("status"),
+		EventType: c.Query("event_type"),
+		Level:     c.Query("level"),
+	})
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "删除网络钩子投递日志失败"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"message": "删除成功", "deleted": deleted})
+}
+
 func encodeSystemWebhookConfigJSON(c *gin.Context, config map[string]interface{}) (string, bool) {
 	if config == nil {
 		config = map[string]interface{}{}

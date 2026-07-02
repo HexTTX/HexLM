@@ -1534,6 +1534,9 @@ func BuildApiDocs() gin.H {
 					{"name": "level", "type": "query", "required": false, "desc": "通知级别"},
 					{"name": "event_type", "type": "query", "required": false, "desc": "事件类型"},
 				}), `{"total":1,"items":[{"delivery_id":"del_001","channel_id":"wh_001","event_type":"system.alert","level":"critical","status":"failed","attempts":3,"error_message":"timeout"}]}`),
+				endpoint("DELETE", "/api/v1/system/webhook-deliveries", "删除网络钩子投递日志", "按渠道清空系统级网络钩子投递日志", true, mergeParams(adminAuthHeader, []gin.H{
+					{"name": "channel_id", "type": "query", "required": true, "desc": "渠道 ID"},
+				}), `{"message":"删除成功","deleted":1}`),
 				endpoint("GET", "/api/v1/system/changelog", "获取系统更新日志", "分页获取系统更新日志列表", true, mergeParams(adminAuthHeader, pagingQueryParams), `{"items":[{"id":"chg_001","version":"3.2.0","date":"2026-04-21","tag":"stable","changes":[{"type":"added","content":"补充接口文档"}]}],"total":12,"page":1,"page_size":10}`),
 				endpoint("POST", "/api/v1/system/changelog", "创建系统更新日志", "在启用 changelog.manage 时创建一条更新日志", true, mergeParams(adminAuthHeader, []gin.H{
 					{"name": "version", "type": "string", "required": true, "desc": "版本号"},
