@@ -53,6 +53,8 @@ func TestSystemWebhookDispatcherBuildsProviderPayloads(t *testing.T) {
 		provider               string
 		config                 string
 		wantPath               string
+		wantQueryContains      []string
+		wantQueryNotContains   []string
 		wantContains           []string
 		wantSummaryContains    string
 		wantSummaryNotContains []string
@@ -60,18 +62,20 @@ func TestSystemWebhookDispatcherBuildsProviderPayloads(t *testing.T) {
 		{
 			name:                   "telegram",
 			provider:               models.WebhookProviderTelegram,
-			config:                 `{"api_base":"{server}","bot_token":"bot-token","chat_id":"10086"}`,
+			config:                 `{"api_base":"{server}","bot_token":"bot-token","chat_id":"10086","topic_id":"12345"}`,
 			wantPath:               "/botbot-token/sendMessage",
-			wantContains:           []string{`"chat_id":"10086"`, `"parse_mode":"Markdown"`},
+			wantContains:           []string{`"chat_id":"10086"`, `"message_thread_id":12345`, `"parse_mode":"Markdown"`},
 			wantSummaryContains:    "/bot****/sendMessage",
 			wantSummaryNotContains: []string{"bot-token"},
 		},
 		{
-			name:         "dingtalk",
-			provider:     models.WebhookProviderDingTalk,
-			config:       `{"webhook_url":"{server}/dingtalk"}`,
-			wantPath:     "/dingtalk",
-			wantContains: []string{`"msgtype":"markdown"`, `"title":"Disk Full"`},
+			name:                 "dingtalk",
+			provider:             models.WebhookProviderDingTalk,
+			config:               `{"webhook_url":"{server}/dingtalk","secret":"sign-secret","keyword":"HexLM"}`,
+			wantPath:             "/dingtalk",
+			wantQueryContains:    []string{"timestamp=", "sign="},
+			wantQueryNotContains: []string{"sign-secret"},
+			wantContains:         []string{`"msgtype":"markdown"`, `"markdown"`, `"title":"Disk Full"`, `"text":"`, "HexLM"},
 		},
 		{
 			name:         "wecom",
@@ -83,16 +87,16 @@ func TestSystemWebhookDispatcherBuildsProviderPayloads(t *testing.T) {
 		{
 			name:         "feishu",
 			provider:     models.WebhookProviderFeishu,
-			config:       `{"webhook_url":"{server}/feishu"}`,
+			config:       `{"webhook_url":"{server}/feishu","secret":"sign-secret"}`,
 			wantPath:     "/feishu",
-			wantContains: []string{`"msg_type":"text"`},
+			wantContains: []string{`"msg_type":"text"`, `"timestamp":"`, `"sign":"`},
 		},
 		{
 			name:         "discord",
 			provider:     models.WebhookProviderDiscord,
-			config:       `{"webhook_url":"{server}/discord","username":"HexLM"}`,
+			config:       `{"webhook_url":"{server}/discord","username":"HexLM","avatar_url":"https://example.test/avatar.png"}`,
 			wantPath:     "/discord",
-			wantContains: []string{`"username":"HexLM"`, `"embeds"`},
+			wantContains: []string{`"username":"HexLM"`, `"avatar_url":"https://example.test/avatar.png"`, `"embeds"`},
 		},
 		{
 			name:         "slack",
@@ -143,9 +147,11 @@ func TestSystemWebhookDispatcherBuildsProviderPayloads(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var receivedPath string
+			var receivedQuery string
 			var receivedBody string
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				receivedPath = r.URL.Path
+				receivedQuery = r.URL.RawQuery
 				body, err := io.ReadAll(r.Body)
 				require.NoError(t, err)
 				receivedBody = string(body)
@@ -168,6 +174,12 @@ func TestSystemWebhookDispatcherBuildsProviderPayloads(t *testing.T) {
 			require.NoError(t, err)
 			require.True(t, result.Success)
 			require.Equal(t, tt.wantPath, receivedPath)
+			for _, fragment := range tt.wantQueryContains {
+				require.Contains(t, receivedQuery, fragment)
+			}
+			for _, fragment := range tt.wantQueryNotContains {
+				require.NotContains(t, receivedQuery, fragment)
+			}
 			for _, fragment := range tt.wantContains {
 				require.Contains(t, receivedBody, fragment)
 			}

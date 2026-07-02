@@ -2,12 +2,16 @@ package services
 
 import (
 	"bytes"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -101,7 +105,7 @@ func buildSystemWebhookRequest(provider, configJSON string, event SystemWebhookE
 	case models.WebhookProviderTelegram:
 		return buildTelegramWebhookRequest(config, event)
 	case models.WebhookProviderDingTalk:
-		return buildMarkdownRobotRequest(config, event, "markdown")
+		return buildDingTalkWebhookRequest(config, event)
 	case models.WebhookProviderWeCom:
 		return buildMarkdownRobotRequest(config, event, "markdown")
 	case models.WebhookProviderFeishu:
@@ -152,11 +156,17 @@ func buildTelegramWebhookRequest(config map[string]interface{}, event SystemWebh
 		return "", nil, nil, fmt.Errorf("%w: telegram bot_token and chat_id are required", ErrWebhookDispatchConfig)
 	}
 	targetURL := strings.TrimRight(apiBase, "/") + "/bot" + botToken + "/sendMessage"
-	return targetURL, map[string]interface{}{
+	payload := map[string]interface{}{
 		"chat_id":    chatID,
 		"text":       renderWebhookMarkdown(event),
 		"parse_mode": "Markdown",
-	}, nil, nil
+	}
+	if topicID := firstConfigString(config, "topic_id", "message_thread_id"); topicID != "" {
+		if parsedTopicID, err := strconv.Atoi(topicID); err == nil {
+			payload["message_thread_id"] = parsedTopicID
+		}
+	}
+	return targetURL, payload, nil, nil
 }
 
 func buildMarkdownRobotRequest(config map[string]interface{}, event SystemWebhookEvent, messageType string) (string, map[string]interface{}, map[string]string, error) {
@@ -173,17 +183,48 @@ func buildMarkdownRobotRequest(config map[string]interface{}, event SystemWebhoo
 	}, nil, nil
 }
 
+func buildDingTalkWebhookRequest(config map[string]interface{}, event SystemWebhookEvent) (string, map[string]interface{}, map[string]string, error) {
+	targetURL := firstConfigString(config, "webhook_url", "url")
+	if targetURL == "" {
+		return "", nil, nil, fmt.Errorf("%w: dingtalk webhook_url is required", ErrWebhookDispatchConfig)
+	}
+	if secret := firstConfigString(config, "secret"); secret != "" {
+		signedURL, err := signDingTalkWebhookURL(targetURL, secret, event.Timestamp)
+		if err != nil {
+			return "", nil, nil, err
+		}
+		targetURL = signedURL
+	}
+	content := renderWebhookMarkdown(event)
+	if keyword := firstConfigString(config, "keyword"); keyword != "" && !strings.Contains(content, keyword) {
+		content += "\n" + keyword
+	}
+	return targetURL, map[string]interface{}{
+		"msgtype": "markdown",
+		"markdown": map[string]interface{}{
+			"title": event.Title,
+			"text":  content,
+		},
+	}, nil, nil
+}
+
 func buildFeishuWebhookRequest(config map[string]interface{}, event SystemWebhookEvent) (string, map[string]interface{}, map[string]string, error) {
 	targetURL := firstConfigString(config, "webhook_url", "url")
 	if targetURL == "" {
 		return "", nil, nil, fmt.Errorf("%w: feishu webhook_url is required", ErrWebhookDispatchConfig)
 	}
-	return targetURL, map[string]interface{}{
+	payload := map[string]interface{}{
 		"msg_type": "text",
 		"content": map[string]interface{}{
 			"text": renderWebhookPlainText(event),
 		},
-	}, nil, nil
+	}
+	if secret := firstConfigString(config, "secret"); secret != "" {
+		timestamp := strconv.FormatInt(event.Timestamp.Unix(), 10)
+		payload["timestamp"] = timestamp
+		payload["sign"] = signFeishuWebhook(timestamp, secret)
+	}
+	return targetURL, payload, nil, nil
 }
 
 func buildDiscordWebhookRequest(config map[string]interface{}, event SystemWebhookEvent) (string, map[string]interface{}, map[string]string, error) {
@@ -203,6 +244,9 @@ func buildDiscordWebhookRequest(config map[string]interface{}, event SystemWebho
 	}
 	if username := firstConfigString(config, "username"); username != "" {
 		payload["username"] = username
+	}
+	if avatarURL := firstConfigString(config, "avatar_url", "avatarUrl"); avatarURL != "" {
+		payload["avatar_url"] = avatarURL
 	}
 	return targetURL, payload, nil, nil
 }
@@ -368,6 +412,29 @@ func readWebhookHeaders(config map[string]interface{}) map[string]string {
 		}
 	}
 	return headers
+}
+
+func signDingTalkWebhookURL(targetURL, secret string, timestamp time.Time) (string, error) {
+	parsedURL, err := url.Parse(targetURL)
+	if err != nil {
+		return "", fmt.Errorf("%w: invalid dingtalk webhook_url", ErrWebhookDispatchConfig)
+	}
+	timestampMillis := strconv.FormatInt(timestamp.UnixMilli(), 10)
+	message := timestampMillis + "\n" + secret
+	mac := hmac.New(sha256.New, []byte(secret))
+	_, _ = mac.Write([]byte(message))
+	signature := base64.StdEncoding.EncodeToString(mac.Sum(nil))
+	query := parsedURL.Query()
+	query.Set("timestamp", timestampMillis)
+	query.Set("sign", signature)
+	parsedURL.RawQuery = query.Encode()
+	return parsedURL.String(), nil
+}
+
+func signFeishuWebhook(timestamp, secret string) string {
+	message := timestamp + "\n" + secret
+	mac := hmac.New(sha256.New, []byte(message))
+	return base64.StdEncoding.EncodeToString(mac.Sum(nil))
 }
 
 func renderWebhookMarkdown(event SystemWebhookEvent) string {
