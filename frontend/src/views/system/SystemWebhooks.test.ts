@@ -367,6 +367,45 @@ describe('SystemWebhooks', () => {
     expect(wrapper.get('[data-testid="webhook-delivery-item-del_after_test"]').attributes('aria-pressed')).toBe('true')
   })
 
+  it('refreshes logs and shows a helpful message when webhook test returns external 404', async () => {
+    const failedDeliveryPayload = {
+      total: 1,
+      items: [
+        {
+          ...structuredClone(deliveryPayload.items[0]),
+          delivery_id: 'del_failed_test',
+          status: 'failed',
+          response_status: 404,
+          error_message: 'webhook dispatch failed: status 404'
+        }
+      ]
+    }
+    mockedApiGet.mockImplementation((url: string) => {
+      if (url === 'system/webhook-deliveries') return Promise.resolve({ data: structuredClone(failedDeliveryPayload) })
+      return Promise.resolve({ data: structuredClone(listPayload) })
+    })
+    mockedApiPost.mockRejectedValueOnce({
+      response: {
+        status: 502,
+        data: {
+          error: 'webhook dispatch failed: status 404',
+          status_code: 404
+        }
+      }
+    })
+    const wrapper = mount(SystemWebhooks)
+    await flushPromises()
+
+    await wrapper.get('[data-testid="webhook-config-test-button"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="webhook-test-error"]').text()).toContain('外部渠道返回 404，请检查 Webhook 地址、Bot Token 或设备 Key。')
+    expect(mockedApiGet).toHaveBeenCalledWith('system/webhook-deliveries', {
+      params: { page: 1, page_size: 20, channel_id: 'wh_existing' }
+    })
+    expect(wrapper.get('[data-testid="webhook-delivery-item-del_failed_test"]').attributes('aria-pressed')).toBe('true')
+  })
+
   it('renders webhook delivery logs and opens request response details', async () => {
     mockedApiGet.mockImplementation((url: string) => {
       if (url === 'system/webhook-deliveries') return Promise.resolve({ data: structuredClone(deliveryPayload) })

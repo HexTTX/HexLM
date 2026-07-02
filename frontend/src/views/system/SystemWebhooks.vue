@@ -491,16 +491,21 @@ const testSelectedWebhookChannel = async () => {
         isTestingWebhookChannel.value = true;
         webhookTestError.value = '';
         await api.post(`system/webhooks/${selectedSavedWebhookChannelId.value}/test`);
-        await loadWebhookDeliveries({ selectFirst: true });
     } catch (error) {
         webhookTestError.value = resolveWebhookTestError(error);
     } finally {
+        await loadWebhookDeliveries({ selectFirst: true }).catch(() => undefined);
         isTestingWebhookChannel.value = false;
     }
 };
 
 const resolveWebhookTestError = (error: unknown) => {
-    const maybeResponse = error as { response?: { data?: { error?: string; message?: string } }; message?: string };
+    const maybeResponse = error as { response?: { data?: { error?: string; message?: string; status_code?: number } }; message?: string };
+    const responseStatus = maybeResponse.response?.data?.status_code;
+    const responseMessage = maybeResponse.response?.data?.error || maybeResponse.response?.data?.message || maybeResponse.message || '';
+    if (responseStatus === 404 || responseMessage.includes('status 404')) {
+        return '外部渠道返回 404，请检查 Webhook 地址、Bot Token 或设备 Key。';
+    }
     return maybeResponse.response?.data?.error
         || maybeResponse.response?.data?.message
         || maybeResponse.message
@@ -712,7 +717,7 @@ onBeforeUnmount(() => {
                                                 <MoreHorizontal class="h-3.5 w-3.5" />
                                             </Button>
                                         </DropdownMenuTrigger>
-                                        <DropdownMenuContent align="end" class="min-w-[72px]">
+                                        <DropdownMenuContent align="end" class="relative left-[5px] min-w-[72px]">
                                             <DropdownMenuItem
                                                 class="justify-center text-center text-xs"
                                                 :disabled="savedWebhookChannels[0]?.id === channel.id"

@@ -124,6 +124,49 @@ func TestSystemWebhookServiceOrdersAndSortsChannels(t *testing.T) {
 	})
 }
 
+func TestSystemWebhookServiceTestChannelRecordsDeliveryLog(t *testing.T) {
+	db := setupSystemWebhookServiceTestDB(t)
+	service := NewSystemWebhookService(db)
+
+	channel := models.WebhookChannel{
+		ChannelID:  "webhook-test-log",
+		Name:       "Test Log",
+		Provider:   models.WebhookProviderGeneric,
+		Enabled:    true,
+		Status:     models.WebhookChannelStatusActive,
+		MinLevel:   models.WebhookLevelInfo,
+		ConfigJSON: `{"url":"https://example.test/webhook"}`,
+	}
+	require.NoError(t, db.Create(&channel).Error)
+	service.SetDispatcher(&stubWebhookDispatcher{
+		results: []stubWebhookDispatchResult{
+			{
+				result: SystemWebhookDispatchResult{
+					Success:             false,
+					StatusCode:          404,
+					RequestSummary:      "POST https://example.test/webhook",
+					ResponseBodyExcerpt: "not found",
+				},
+				err: ErrWebhookDispatchFailed,
+			},
+		},
+	})
+
+	_, err := service.TestChannel(channel.ChannelID, time.Date(2026, 7, 2, 12, 0, 0, 0, time.UTC))
+	require.ErrorIs(t, err, ErrWebhookDispatchFailed)
+
+	var delivery models.WebhookDelivery
+	require.NoError(t, db.Where("channel_id = ?", channel.ChannelID).First(&delivery).Error)
+	require.Equal(t, "system.webhook_test", delivery.EventType)
+	require.Equal(t, models.WebhookLevelInfo, delivery.Level)
+	require.Equal(t, models.WebhookDeliveryStatusFailed, delivery.Status)
+	require.Equal(t, 1, delivery.Attempts)
+	require.Equal(t, 404, delivery.ResponseStatus)
+	require.Equal(t, "POST https://example.test/webhook", delivery.RequestSummary)
+	require.Equal(t, "not found", delivery.ResponseBodyExcerpt)
+	require.Contains(t, delivery.ErrorMessage, "webhook dispatch failed")
+}
+
 func TestSystemWebhookServiceDeliveryLogs(t *testing.T) {
 	db := setupSystemWebhookServiceTestDB(t)
 	service := NewSystemWebhookService(db)

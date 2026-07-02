@@ -209,6 +209,33 @@ func (s *SystemWebhookService) TestChannel(channelID string, now time.Time) (Sys
 		},
 	}
 	result, dispatchErr := s.dispatcher.Dispatch(channel, event)
+	payload, payloadErr := json.Marshal(event)
+	if payloadErr != nil {
+		return result, payloadErr
+	}
+	deliveryStatus := models.WebhookDeliveryStatusSuccess
+	sentAt := &now
+	errorMessage := ""
+	if dispatchErr != nil || !result.Success {
+		deliveryStatus = models.WebhookDeliveryStatusFailed
+		sentAt = nil
+		errorMessage = webhookDispatchErrorMessage(dispatchErr)
+	}
+	if err := s.db.Create(&models.WebhookDelivery{
+		ChannelID:            channel.ChannelID,
+		EventType:            event.Type,
+		Level:                event.Level,
+		Status:               deliveryStatus,
+		PayloadJSON:          string(payload),
+		Attempts:             1,
+		SentAt:               sentAt,
+		RequestSummary:       result.RequestSummary,
+		ResponseStatus:       result.StatusCode,
+		ResponseBodyExcerpt:  result.ResponseBodyExcerpt,
+		ErrorMessage:         errorMessage,
+	}).Error; err != nil {
+		return result, err
+	}
 	values := map[string]interface{}{
 		"last_test_at": now,
 	}
