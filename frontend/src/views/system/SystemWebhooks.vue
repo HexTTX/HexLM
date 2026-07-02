@@ -363,7 +363,7 @@ const webhookTemplateOptions: WebhookTemplateOption[] = [
         formKey: "templateTest",
         configKey: "template_test",
         defaultTemplate:
-            "HexLM Webhook Test\n渠道：{{app_name}}\n内容：{{message}}\n时间：{{time}}",
+            "HexLM Webhook Test\n渠道：{{provider}}\n内容：{{message}}\n时间：{{time}}",
     },
 ];
 
@@ -393,18 +393,11 @@ const channelConfigFields: Record<WebhookChannelKey, WebhookConfigField[]> = {
     ],
     bark: [
         {
-            key: "serverUrl",
-            label: "Server URL",
+            key: "barkUrl",
+            label: "Bark URL",
             kind: "url",
-            placeholder: "仅填 https://api.day.app，不要带 Device Key",
-            configKey: "server_url",
-        },
-        {
-            key: "deviceKey",
-            label: "Device Key",
-            kind: "password",
-            placeholder: "只填 Bark App 显示的设备密钥",
-            configKey: "device_key",
+            placeholder: "https://api.day.app/xxxx",
+            configKey: "bark_url",
         },
     ],
     discord: [
@@ -1432,7 +1425,7 @@ onBeforeUnmount(() => {
                                 data-testid="webhook-config-card"
                             >
                                 <div
-                                    class="grid min-h-0 flex-1 content-start gap-3 overflow-y-auto p-1 xl:grid-cols-2"
+                                    class="grid min-h-0 flex-1 content-start gap-2.5 overflow-y-auto px-0.5 xl:grid-cols-2"
                                     data-testid="webhook-config-fields"
                                 >
                                     <div
@@ -1443,7 +1436,7 @@ onBeforeUnmount(() => {
                                         :class="
                                             cn(
                                                 'min-w-0 space-y-1.5',
-                                                field.kind === 'alertItems'
+                                                field.kind === 'alertItems' || field.key === 'barkUrl'
                                                     ? 'xl:col-span-2'
                                                     : '',
                                             )
@@ -1456,37 +1449,6 @@ onBeforeUnmount(() => {
                                             <div
                                                 class="flex items-center justify-between gap-3"
                                             >
-                                                <div
-                                                    class="min-w-0 flex-1 space-y-1.5"
-                                                >
-                                                    <Label
-                                                        :for="
-                                                            webhookFieldDomId(
-                                                                fieldIndex,
-                                                            )
-                                                        "
-                                                        class="text-xs text-muted-foreground"
-                                                    >
-                                                        {{ field.label }}
-                                                    </Label>
-                                                    <div
-                                                        class="flex h-8 items-center rounded-md border border-input bg-card/50 px-3"
-                                                    >
-                                                        <Switch
-                                                            v-model="
-                                                                webhookConfigForm[
-                                                                    field.key
-                                                                ] as boolean
-                                                            "
-                                                            :id="
-                                                                webhookFieldDomId(
-                                                                    fieldIndex,
-                                                                )
-                                                            "
-                                                            :data-testid="`webhook-config-field-${field.key}`"
-                                                        />
-                                                    </div>
-                                                </div>
                                                 <div
                                                     v-if="
                                                         selectedWebhookChannel ===
@@ -1512,6 +1474,43 @@ onBeforeUnmount(() => {
                                                     >
                                                         更多配置
                                                     </Button>
+                                                </div>
+                                                <div
+                                                    class="min-w-0 flex-1 space-y-1.5"
+                                                >
+                                                    <Label
+                                                        aria-hidden="true"
+                                                        class="invisible text-xs text-muted-foreground"
+                                                    >
+                                                        {{ field.label }}
+                                                    </Label>
+                                                    <div
+                                                        class="flex h-8 items-center justify-between rounded-md border border-input bg-card/50 px-3"
+                                                    >
+                                                        <Label
+                                                            :for="
+                                                                webhookFieldDomId(
+                                                                    fieldIndex,
+                                                                )
+                                                            "
+                                                            class="text-xs text-muted-foreground"
+                                                        >
+                                                            {{ field.label }}
+                                                        </Label>
+                                                        <Switch
+                                                            v-model="
+                                                                webhookConfigForm[
+                                                                    field.key
+                                                                ] as boolean
+                                                            "
+                                                            :id="
+                                                                webhookFieldDomId(
+                                                                    fieldIndex,
+                                                                )
+                                                            "
+                                                            :data-testid="`webhook-config-field-${field.key}`"
+                                                        />
+                                                    </div>
                                                 </div>
                                             </div>
                                         </div>
@@ -1762,9 +1761,6 @@ onBeforeUnmount(() => {
                                                         title="保存模版"
                                                         aria-label="保存模版"
                                                         data-testid="webhook-template-confirm-button"
-                                                        @click="
-                                                            isWebhookTemplateSettingsExpanded = false
-                                                        "
                                                     >
                                                         <Save
                                                             class="h-3.5 w-3.5"

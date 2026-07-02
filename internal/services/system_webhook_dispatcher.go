@@ -84,7 +84,7 @@ func (d *SystemWebhookDispatcher) Dispatch(channel models.WebhookChannel, event 
 	if err != nil {
 		return SystemWebhookDispatchResult{}, fmt.Errorf("%w: build request: %v", ErrWebhookDispatchConfig, err)
 	}
-	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Content-Type", "application/json; charset=utf-8")
 	for key, value := range headers {
 		req.Header.Set(key, value)
 	}
@@ -267,19 +267,19 @@ func buildDiscordWebhookRequest(config map[string]interface{}, event SystemWebho
 }
 
 func buildBarkWebhookRequest(config map[string]interface{}, event SystemWebhookEvent) (string, map[string]interface{}, map[string]string, error) {
-	serverURL := firstConfigString(config, "server_url", "url")
-	deviceKey := firstConfigString(config, "device_key", "key")
+	serverURL, deviceKey, err := parseBarkWebhookTarget(config)
 	if serverURL == "" || deviceKey == "" {
 		return "", nil, nil, fmt.Errorf("%w: bark server_url and device_key are required", ErrWebhookDispatchConfig)
 	}
-	targetURL, err := barkDeviceEndpoint(serverURL, deviceKey)
+	targetURL, err := barkPushEndpoint(serverURL, deviceKey)
 	if err != nil {
 		return "", nil, nil, err
 	}
 	payload := map[string]interface{}{
-		"title": event.Title,
-		"body":  event.Message,
-		"group": barkNotificationGroup(config, event.Type),
+		"device_key": deviceKey,
+		"title":      event.Title,
+		"body":       event.Message,
+		"group":      barkNotificationGroup(config, event.Type),
 	}
 	for _, key := range []string{"subtitle", "sound", "level", "icon", "url", "copy"} {
 		if value := firstConfigString(config, key); value != "" {
@@ -403,6 +403,7 @@ func renderWebhookMessageTemplate(template string, event SystemWebhookEvent) str
 		"{{event_type}}", event.Type,
 		"{{time}}", timestamp,
 		"{{source}}", event.Source,
+		"{{provider}}", event.Fields["provider"],
 		"{{app_name}}", event.Fields["app_name"],
 		"{{user_name}}", event.Fields["user_name"],
 		"{{order_no}}", event.Fields["order_no"],
@@ -416,17 +417,50 @@ func renderWebhookMessageTemplate(template string, event SystemWebhookEvent) str
 	return rendered
 }
 
-func barkDeviceEndpoint(serverURL string, deviceKey string) (string, error) {
+func parseBarkWebhookTarget(config map[string]interface{}) (string, string, error) {
+	if barkURL := firstConfigString(config, "bark_url", "barkUrl"); barkURL != "" {
+		serverURL, deviceKey, err := splitBarkURL(barkURL)
+		if err != nil {
+			return "", "", err
+		}
+		return serverURL, deviceKey, nil
+	}
+	return firstConfigString(config, "server_url", "url"), firstConfigString(config, "device_key", "key"), nil
+}
+
+func splitBarkURL(rawURL string) (string, string, error) {
+	parsedURL, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil || parsedURL.Scheme == "" || parsedURL.Host == "" {
+		return "", "", fmt.Errorf("%w: invalid bark url", ErrWebhookDispatchConfig)
+	}
+	segments := strings.Split(strings.Trim(parsedURL.EscapedPath(), "/"), "/")
+	if len(segments) == 0 || segments[0] == "" {
+		return parsedURL.Scheme + "://" + parsedURL.Host, "", nil
+	}
+	deviceKey, err := url.PathUnescape(segments[0])
+	if err != nil || strings.TrimSpace(deviceKey) == "" || strings.EqualFold(deviceKey, "push") {
+		return "", "", fmt.Errorf("%w: invalid bark device key", ErrWebhookDispatchConfig)
+	}
+	parsedURL.Path = ""
+	parsedURL.RawPath = ""
+	parsedURL.RawQuery = ""
+	parsedURL.Fragment = ""
+	return parsedURL.String(), deviceKey, nil
+}
+
+func barkPushEndpoint(serverURL string, deviceKey string) (string, error) {
 	parsedURL, err := url.Parse(strings.TrimSpace(serverURL))
 	if err != nil || parsedURL.Scheme == "" || parsedURL.Host == "" {
 		return "", fmt.Errorf("%w: invalid bark server_url", ErrWebhookDispatchConfig)
 	}
 	path := strings.TrimRight(parsedURL.Path, "/")
 	devicePath := "/" + strings.Trim(url.PathEscape(deviceKey), "/")
-	if path == devicePath || strings.HasSuffix(path, devicePath) {
-		parsedURL.Path = strings.TrimSuffix(path, devicePath)
+	if deviceIndex := strings.Index(path+"/", devicePath+"/"); deviceIndex >= 0 {
+		parsedURL.Path = path[:deviceIndex]
+	} else if strings.HasSuffix(path, "/push") {
+		parsedURL.Path = strings.TrimSuffix(path, "/push")
 	}
-	parsedURL.Path = strings.TrimRight(parsedURL.Path, "/") + devicePath
+	parsedURL.Path = strings.TrimRight(parsedURL.Path, "/") + "/push"
 	parsedURL.RawQuery = ""
 	parsedURL.Fragment = ""
 	return parsedURL.String(), nil

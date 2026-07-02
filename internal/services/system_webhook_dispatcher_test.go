@@ -19,7 +19,7 @@ func TestSystemWebhookDispatcherSendsGenericPayload(t *testing.T) {
 	var receivedBody map[string]interface{}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		receivedPath = r.URL.Path
-		require.Equal(t, "application/json", r.Header.Get("Content-Type"))
+		require.Contains(t, r.Header.Get("Content-Type"), "application/json")
 		require.NoError(t, json.NewDecoder(r.Body).Decode(&receivedBody))
 		w.WriteHeader(http.StatusAccepted)
 		_, _ = w.Write([]byte(`{"ok":true}`))
@@ -205,8 +205,8 @@ func TestSystemWebhookDispatcherBuildsProviderPayloads(t *testing.T) {
 			name:                   "bark",
 			provider:               models.WebhookProviderBark,
 			config:                 `{"server_url":"{server}","device_key":"device-key"}`,
-			wantPath:               "/device-key",
-			wantContains:           []string{`"title":"Disk Full"`, `"body":"Disk usage exceeded threshold"`},
+			wantPath:               "/push",
+			wantContains:           []string{`"device_key":"device-key"`, `"title":"Disk Full"`, `"body":"Disk usage exceeded threshold"`},
 			wantSummaryContains:    "/****",
 			wantSummaryNotContains: []string{"device-key"},
 		},
@@ -271,6 +271,7 @@ func TestSystemWebhookDispatcherNormalizesBarkCopiedDeviceURL(t *testing.T) {
 	var receivedBody string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		receivedPath = r.URL.Path
+		require.Contains(t, r.Header.Get("Content-Type"), "application/json")
 		body, err := io.ReadAll(r.Body)
 		require.NoError(t, err)
 		receivedBody = string(body)
@@ -292,10 +293,111 @@ func TestSystemWebhookDispatcherNormalizesBarkCopiedDeviceURL(t *testing.T) {
 
 	require.NoError(t, err)
 	require.True(t, result.Success)
-	require.Equal(t, "/device-key", receivedPath)
+	require.Equal(t, "/push", receivedPath)
+	require.Contains(t, receivedBody, `"device_key":"device-key"`)
 	require.Contains(t, receivedBody, `"body":"This is a test notification from HexLM."`)
 	require.NotContains(t, receivedBody, `"body":"device-key"`)
 	require.NotContains(t, result.RequestSummary, "device-key")
+}
+
+func TestSystemWebhookDispatcherParsesBarkURL(t *testing.T) {
+	var receivedPath string
+	var receivedBody map[string]interface{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		receivedPath = r.URL.Path
+		require.NoError(t, json.NewDecoder(r.Body).Decode(&receivedBody))
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`ok`))
+	}))
+	defer server.Close()
+
+	dispatcher := NewSystemWebhookDispatcher(&http.Client{})
+	result, err := dispatcher.Dispatch(models.WebhookChannel{
+		Provider:   models.WebhookProviderBark,
+		ConfigJSON: `{"bark_url":"` + server.URL + `/device-key/这里改成你自己的推送内容"}`,
+	}, SystemWebhookEvent{
+		Type:    "system.webhook_test",
+		Level:   models.WebhookLevelInfo,
+		Title:   "HexLM Webhook Test",
+		Message: "This is a test notification from HexLM.",
+	})
+
+	require.NoError(t, err)
+	require.True(t, result.Success)
+	require.Equal(t, "/push", receivedPath)
+	require.Equal(t, "device-key", receivedBody["device_key"])
+	require.Equal(t, "HexLM Webhook Test", receivedBody["title"])
+	require.Equal(t, "This is a test notification from HexLM.", receivedBody["body"])
+}
+
+func TestSystemWebhookDispatcherNormalizesBarkCopiedMessageURL(t *testing.T) {
+	var receivedPath string
+	var receivedBody string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		receivedPath = r.URL.EscapedPath()
+		body, err := io.ReadAll(r.Body)
+		require.NoError(t, err)
+		receivedBody = string(body)
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`ok`))
+	}))
+	defer server.Close()
+
+	dispatcher := NewSystemWebhookDispatcher(&http.Client{})
+	result, err := dispatcher.Dispatch(models.WebhookChannel{
+		Provider:   models.WebhookProviderBark,
+		ConfigJSON: `{"server_url":"` + server.URL + `/device-key/HexLM%20Webhook%20Test","device_key":"device-key"}`,
+	}, SystemWebhookEvent{
+		Type:    "system.webhook_test",
+		Level:   models.WebhookLevelInfo,
+		Title:   "HexLM Webhook Test",
+		Message: "This is a test notification from HexLM.",
+	})
+
+	require.NoError(t, err)
+	require.True(t, result.Success)
+	require.Equal(t, "/push", receivedPath)
+	require.Contains(t, receivedBody, `"device_key":"device-key"`)
+	require.Contains(t, receivedBody, `"title":"HexLM Webhook Test"`)
+	require.Contains(t, receivedBody, `"body":"This is a test notification from HexLM."`)
+	require.NotContains(t, receivedBody, `"body":"device-key"`)
+	require.NotContains(t, receivedBody, `"body":"HexLM Webhook Test"`)
+}
+
+func TestSystemWebhookDispatcherBarkTestTemplateDoesNotExposeDeviceKey(t *testing.T) {
+	var receivedBody map[string]interface{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		require.Contains(t, r.Header.Get("Content-Type"), "application/json")
+		require.NoError(t, json.NewDecoder(r.Body).Decode(&receivedBody))
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`ok`))
+	}))
+	defer server.Close()
+
+	dispatcher := NewSystemWebhookDispatcher(&http.Client{})
+	result, err := dispatcher.Dispatch(models.WebhookChannel{
+		Provider: models.WebhookProviderBark,
+		ConfigJSON: `{
+			"server_url":"` + server.URL + `",
+			"device_key":"device-key",
+			"template_enabled":"true",
+			"template_test":"HexLM Webhook Test\n渠道：{{provider}}\n内容：{{message}}"
+		}`,
+	}, SystemWebhookEvent{
+		Type:    "system.webhook_test",
+		Level:   models.WebhookLevelInfo,
+		Title:   "HexLM Webhook Test",
+		Message: "This is a test notification from HexLM.",
+		Fields:  map[string]string{"provider": "Bark"},
+	})
+
+	require.NoError(t, err)
+	require.True(t, result.Success)
+	require.Equal(t, "device-key", receivedBody["device_key"])
+	require.Equal(t, "HexLM Webhook Test", receivedBody["title"])
+	require.Equal(t, "渠道：Bark\n内容：This is a test notification from HexLM.", receivedBody["body"])
+	require.NotContains(t, receivedBody["body"], "device-key")
+	require.NotContains(t, receivedBody["body"], "Device Key")
 }
 
 func TestSystemWebhookDispatcherAppliesBarkNotificationOptions(t *testing.T) {
@@ -303,6 +405,7 @@ func TestSystemWebhookDispatcherAppliesBarkNotificationOptions(t *testing.T) {
 	var receivedBody map[string]interface{}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		receivedPath = r.URL.Path
+		require.Contains(t, r.Header.Get("Content-Type"), "application/json")
 		require.NoError(t, json.NewDecoder(r.Body).Decode(&receivedBody))
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte(`ok`))
@@ -338,7 +441,8 @@ func TestSystemWebhookDispatcherAppliesBarkNotificationOptions(t *testing.T) {
 
 	require.NoError(t, err)
 	require.True(t, result.Success)
-	require.Equal(t, "/device-key", receivedPath)
+	require.Equal(t, "/push", receivedPath)
+	require.Equal(t, "device-key", receivedBody["device_key"])
 	require.Equal(t, "Admin Login Failed", receivedBody["title"])
 	require.Equal(t, "Too many failed admin login attempts.", receivedBody["body"])
 	require.Equal(t, "Security Alert", receivedBody["subtitle"])
@@ -351,7 +455,7 @@ func TestSystemWebhookDispatcherAppliesBarkNotificationOptions(t *testing.T) {
 	require.Equal(t, float64(7), receivedBody["badge"])
 	require.Equal(t, "1", receivedBody["autoCopy"])
 	require.Equal(t, "1", receivedBody["isArchive"])
-	require.NotContains(t, receivedBody, "device_key")
+	require.Equal(t, "device-key", receivedBody["device_key"])
 	require.NotContains(t, receivedBody, "deviceKey")
 }
 
