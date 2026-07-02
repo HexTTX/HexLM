@@ -539,7 +539,7 @@ const barkAdvancedConfigFields: WebhookConfigField[] = [
 ];
 
 const barkAdvancedFieldByKey = (key: string) =>
-    barkAdvancedConfigFields.find(field => field.key === key)!;
+    barkAdvancedConfigFields.find((field) => field.key === key)!;
 
 const barkAlertGroupConfigFields = [
     barkAdvancedFieldByKey("groupMapSecurity"),
@@ -568,6 +568,7 @@ const barkSoundOptions = [
     { value: "bell", label: "bell" },
     { value: "minuet", label: "minuet" },
 ];
+const defaultBarkNotificationLevel = "timeSensitive";
 
 const selectedWebhookConfigFields = computed<WebhookConfigField[]>(() => [
     ...commonWebhookConfigFields,
@@ -592,10 +593,15 @@ const webhookConfigFieldsForProvider = (provider: WebhookChannelKey) => [
 ];
 const isTruthyConfigValue = (value: string | boolean | undefined) =>
     value === true || value === "true" || value === "1";
+const applyBarkDefaultConfig = () => {
+    if (!String(webhookConfigForm.value.level ?? "").trim()) {
+        webhookConfigForm.value.level = defaultBarkNotificationLevel;
+    }
+};
 
 const applyRecommendedBarkConfig = () => {
     webhookConfigForm.value.group = "HexLM";
-    webhookConfigForm.value.level = "timeSensitive";
+    webhookConfigForm.value.level = defaultBarkNotificationLevel;
     webhookConfigForm.value.sound = "";
     webhookConfigForm.value.url = "";
     webhookConfigForm.value.subtitle = "";
@@ -644,7 +650,7 @@ const resetWebhookForm = (
         webhookConfigForm.value[field.key] = "";
     });
     if (provider === "bark") {
-        webhookConfigForm.value.level = "timeSensitive";
+        applyBarkDefaultConfig();
     }
 };
 
@@ -683,6 +689,9 @@ const applyWebhookChannelToForm = (channel: SavedWebhookChannel) => {
         webhookConfigForm.value[field.key] =
             channel.config[configFieldKey(field)] ?? "";
     });
+    if (channel.provider === "bark") {
+        applyBarkDefaultConfig();
+    }
     selectedWebhookAlertKeys.value =
         channel.eventTypes.length > 0 ? [...channel.eventTypes] : [];
     void loadWebhookDeliveries({ selectFirst: true });
@@ -1031,11 +1040,11 @@ onBeforeUnmount(() => {
         data-testid="system-webhooks-page"
     >
         <div
-            class="flex flex-1 items-stretch gap-4"
+            class="flex flex-1 flex-col items-stretch gap-4 xl:flex-row"
             :style="settingsCardWidthStyle"
         >
             <aside
-                class="flex w-full shrink-0 md:w-[var(--system-settings-nav-width,11rem)]"
+                class="flex w-full shrink-0 xl:w-[var(--system-settings-nav-width,11rem)]"
                 data-testid="system-settings-card"
             >
                 <div
@@ -1071,9 +1080,9 @@ onBeforeUnmount(() => {
                 class="flex min-w-0 flex-1 rounded-lg border border-border/70 bg-card p-2 text-card-foreground shadow-sm"
                 data-testid="system-settings-content-card"
             >
-                <div class="flex h-full w-full flex-col gap-3 lg:flex-row">
+                <div class="flex h-full w-full flex-col gap-3 2xl:flex-row">
                     <div
-                        class="flex h-full w-full shrink-0 flex-col md:w-[var(--system-settings-inner-width,5.5rem)]"
+                        class="flex w-full shrink-0 flex-col 2xl:h-full 2xl:w-[var(--system-settings-inner-width,5.5rem)]"
                         data-testid="webhook-channel-panel"
                     >
                         <div
@@ -1285,9 +1294,9 @@ onBeforeUnmount(() => {
                             </div>
                         </div>
                     </div>
-                    <div class="flex min-w-0 flex-1 flex-col gap-3 md:flex-row">
+                    <div class="flex min-w-0 flex-1 flex-col gap-3 xl:flex-row">
                         <div
-                            class="flex h-full min-w-0 basis-[70%] flex-col"
+                            class="flex min-h-[24rem] min-w-0 flex-col xl:h-full xl:basis-[70%]"
                             data-testid="webhook-config-panel"
                         >
                             <div
@@ -1564,7 +1573,7 @@ onBeforeUnmount(() => {
                             </div>
                         </div>
                         <div
-                            class="flex h-full min-w-0 basis-[30%] flex-col"
+                            class="flex min-h-[18rem] min-w-0 flex-col xl:h-full xl:basis-[30%]"
                             data-testid="webhook-log-panel"
                         >
                             <div
@@ -1688,7 +1697,9 @@ onBeforeUnmount(() => {
                         <div class="text-xs font-medium text-foreground">
                             推荐配置已启用
                         </div>
-                        <div class="mt-1 text-[11px] leading-4 text-muted-foreground">
+                        <div
+                            class="mt-1 text-[11px] leading-4 text-muted-foreground"
+                        >
                             常用项够用时，只需要设置分组、等级、提示音和点击跳转。
                         </div>
                     </div>
@@ -1700,7 +1711,9 @@ onBeforeUnmount(() => {
                             <div class="text-sm font-semibold text-foreground">
                                 常用设置
                             </div>
-                            <div class="mt-1 text-[11px] leading-4 text-muted-foreground">
+                            <div
+                                class="mt-1 text-[11px] leading-4 text-muted-foreground"
+                            >
                                 手机上最容易感知的通知效果，建议优先设置这里。
                             </div>
                         </div>
@@ -1773,7 +1786,9 @@ onBeforeUnmount(() => {
                                         id="webhook-bark-advanced-sound"
                                         class="h-8 w-full min-w-0 rounded-md border border-input bg-card/50 px-3 text-xs text-foreground shadow-sm outline-none transition-colors focus-visible:ring-1 focus-visible:ring-ring"
                                         :value="
-                                            String(webhookConfigForm.sound ?? '')
+                                            String(
+                                                webhookConfigForm.sound ?? '',
+                                            )
                                         "
                                         data-testid="webhook-bark-advanced-field-sound"
                                         @change="
@@ -1854,12 +1869,14 @@ onBeforeUnmount(() => {
                                 barkGroupSettingsOpen = !barkGroupSettingsOpen
                             "
                         >
-                            <span>按告警类型分组</span>
+                            <span>类型分组</span>
                             <ChevronDown
                                 :class="
                                     cn(
                                         'h-3.5 w-3.5 text-muted-foreground transition-transform',
-                                        barkGroupSettingsOpen ? 'rotate-180' : '',
+                                        barkGroupSettingsOpen
+                                            ? 'rotate-180'
+                                            : '',
                                     )
                                 "
                             />
@@ -1869,11 +1886,15 @@ onBeforeUnmount(() => {
                             class="grid gap-3 border-t border-border/60 p-3 md:grid-cols-3"
                             data-testid="webhook-bark-group-settings"
                         >
-                            <div class="md:col-span-3 text-[11px] leading-4 text-muted-foreground">
+                            <div
+                                class="md:col-span-3 text-[11px] leading-4 text-muted-foreground"
+                            >
                                 不填写时，安全、支付、系统告警都会使用上面的通知分组。
                             </div>
                             <div
-                                v-for="(field, fieldIndex) in barkAlertGroupConfigFields"
+                                v-for="(
+                                    field, fieldIndex
+                                ) in barkAlertGroupConfigFields"
                                 :key="field.key"
                                 class="min-w-0 space-y-1.5"
                             >
@@ -1885,7 +1906,9 @@ onBeforeUnmount(() => {
                                 </Label>
                                 <Input
                                     :model-value="
-                                        String(webhookConfigForm[field.key] ?? '')
+                                        String(
+                                            webhookConfigForm[field.key] ?? '',
+                                        )
                                     "
                                     :id="`webhook-bark-group-${fieldIndex}`"
                                     :name="`hexlm-bark-group-${fieldIndex}`"
@@ -1919,7 +1942,9 @@ onBeforeUnmount(() => {
                                 :class="
                                     cn(
                                         'h-3.5 w-3.5 text-muted-foreground transition-transform',
-                                        barkExpertSettingsOpen ? 'rotate-180' : '',
+                                        barkExpertSettingsOpen
+                                            ? 'rotate-180'
+                                            : '',
                                     )
                                 "
                             />
@@ -1930,7 +1955,9 @@ onBeforeUnmount(() => {
                             data-testid="webhook-bark-expert-settings"
                         >
                             <div
-                                v-for="(field, fieldIndex) in barkExpertConfigFields"
+                                v-for="(
+                                    field, fieldIndex
+                                ) in barkExpertConfigFields"
                                 :key="field.key"
                                 class="min-w-0 space-y-1.5"
                             >
