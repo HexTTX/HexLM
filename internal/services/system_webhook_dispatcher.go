@@ -66,7 +66,11 @@ func (d *SystemWebhookDispatcher) Dispatch(channel models.WebhookChannel, event 
 	if err != nil {
 		return SystemWebhookDispatchResult{}, fmt.Errorf("%w: marshal payload: %v", ErrWebhookDispatchConfig, err)
 	}
-	req, err := http.NewRequest(http.MethodPost, targetURL, bytes.NewReader(body))
+	method := http.MethodPost
+	if channel.Provider == models.WebhookProviderMatrix {
+		method = http.MethodPut
+	}
+	req, err := http.NewRequest(method, targetURL, bytes.NewReader(body))
 	if err != nil {
 		return SystemWebhookDispatchResult{}, fmt.Errorf("%w: build request: %v", ErrWebhookDispatchConfig, err)
 	}
@@ -335,7 +339,13 @@ func buildMatrixWebhookRequest(config map[string]interface{}, event SystemWebhoo
 	if homeserverURL == "" || roomID == "" || accessToken == "" {
 		return "", nil, nil, fmt.Errorf("%w: matrix homeserver_url, room_id and access_token are required", ErrWebhookDispatchConfig)
 	}
-	targetURL := strings.TrimRight(homeserverURL, "/") + "/_matrix/client/v3/rooms/" + roomID + "/send/m.room.message"
+	txnID := firstConfigString(config, "txn_id", "transaction_id")
+	if txnID == "" {
+		txnID = "hexlm-" + strconv.FormatInt(event.Timestamp.UnixNano(), 10)
+	}
+	targetURL := strings.TrimRight(homeserverURL, "/") +
+		"/_matrix/client/v3/rooms/" + url.PathEscape(roomID) +
+		"/send/m.room.message/" + url.PathEscape(txnID)
 	return targetURL, map[string]interface{}{
 		"msgtype":        "m.notice",
 		"body":           renderWebhookPlainText(event),

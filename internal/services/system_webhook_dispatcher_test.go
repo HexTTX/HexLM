@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"hexlm/database/models"
 
@@ -53,6 +54,7 @@ func TestSystemWebhookDispatcherBuildsProviderPayloads(t *testing.T) {
 		provider               string
 		config                 string
 		wantPath               string
+		wantPathContains       []string
 		wantQueryContains      []string
 		wantQueryNotContains   []string
 		wantContains           []string
@@ -113,10 +115,13 @@ func TestSystemWebhookDispatcherBuildsProviderPayloads(t *testing.T) {
 			wantContains: []string{`"@type":"MessageCard"`, `"themeColor"`},
 		},
 		{
-			name:         "matrix",
-			provider:     models.WebhookProviderMatrix,
-			config:       `{"homeserver_url":"{server}","room_id":"!room:example","access_token":"token"}`,
-			wantPath:     "/_matrix/client/v3/rooms/!room:example/send/m.room.message",
+			name:     "matrix",
+			provider: models.WebhookProviderMatrix,
+			config:   `{"homeserver_url":"{server}","room_id":"!room:example","access_token":"token"}`,
+			wantPathContains: []string{
+				"/_matrix/client/v3/rooms/",
+				"/send/m.room.message/hexlm-",
+			},
 			wantContains: []string{`"msgtype":"m.notice"`, `"body"`},
 		},
 		{
@@ -173,7 +178,12 @@ func TestSystemWebhookDispatcherBuildsProviderPayloads(t *testing.T) {
 
 			require.NoError(t, err)
 			require.True(t, result.Success)
-			require.Equal(t, tt.wantPath, receivedPath)
+			if tt.wantPath != "" {
+				require.Equal(t, tt.wantPath, receivedPath)
+			}
+			for _, fragment := range tt.wantPathContains {
+				require.Contains(t, receivedPath, fragment)
+			}
 			for _, fragment := range tt.wantQueryContains {
 				require.Contains(t, receivedQuery, fragment)
 			}
@@ -223,6 +233,39 @@ func TestSystemWebhookDispatcherNormalizesBarkCopiedDeviceURL(t *testing.T) {
 	require.Contains(t, receivedBody, `"body":"This is a test notification from HexLM."`)
 	require.NotContains(t, receivedBody, `"body":"device-key"`)
 	require.NotContains(t, result.RequestSummary, "device-key")
+}
+
+func TestSystemWebhookDispatcherSendsMatrixWithPutAndTransactionID(t *testing.T) {
+	var receivedMethod string
+	var receivedPath string
+	var receivedAuth string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		receivedMethod = r.Method
+		receivedPath = r.URL.EscapedPath()
+		receivedAuth = r.Header.Get("Authorization")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`ok`))
+	}))
+	defer server.Close()
+
+	dispatcher := NewSystemWebhookDispatcher(&http.Client{})
+	result, err := dispatcher.Dispatch(models.WebhookChannel{
+		Provider:   models.WebhookProviderMatrix,
+		ConfigJSON: `{"homeserver_url":"` + server.URL + `","room_id":"!room:example","access_token":"matrix-token"}`,
+	}, SystemWebhookEvent{
+		Type:      "system.webhook_test",
+		Level:     models.WebhookLevelInfo,
+		Title:     "HexLM Webhook Test",
+		Message:   "This is a test notification from HexLM.",
+		Timestamp: time.Date(2026, 7, 2, 12, 0, 0, 0, time.UTC),
+	})
+
+	require.NoError(t, err)
+	require.True(t, result.Success)
+	require.Equal(t, http.MethodPut, receivedMethod)
+	require.Contains(t, receivedPath, "/_matrix/client/v3/rooms/")
+	require.Contains(t, receivedPath, "/send/m.room.message/hexlm-")
+	require.Equal(t, "Bearer matrix-token", receivedAuth)
 }
 
 func TestSystemWebhookDispatcherReportsErrors(t *testing.T) {
