@@ -286,8 +286,8 @@ func TestSystemWebhookDispatcherAppliesBarkNotificationOptions(t *testing.T) {
 	require.Equal(t, "https://console.example.test/security", receivedBody["url"])
 	require.Equal(t, "incident-10086", receivedBody["copy"])
 	require.Equal(t, float64(7), receivedBody["badge"])
-	require.Equal(t, true, receivedBody["autoCopy"])
-	require.Equal(t, true, receivedBody["isArchive"])
+	require.Equal(t, "1", receivedBody["autoCopy"])
+	require.Equal(t, "1", receivedBody["isArchive"])
 	require.NotContains(t, receivedBody, "device_key")
 	require.NotContains(t, receivedBody, "deviceKey")
 }

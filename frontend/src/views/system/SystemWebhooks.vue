@@ -549,7 +549,6 @@ const barkAlertGroupConfigFields = [
 
 const barkExpertConfigFields = [
     barkAdvancedFieldByKey("subtitle"),
-    barkAdvancedFieldByKey("icon"),
     barkAdvancedFieldByKey("copy"),
     barkAdvancedFieldByKey("badge"),
     barkAdvancedFieldByKey("autoCopy"),
@@ -644,6 +643,9 @@ const resetWebhookForm = (
     webhookConfigFieldsForProvider(provider).forEach((field) => {
         webhookConfigForm.value[field.key] = "";
     });
+    if (provider === "bark") {
+        webhookConfigForm.value.level = "timeSensitive";
+    }
 };
 
 const mapWebhookChannelDTO = (
@@ -1705,6 +1707,118 @@ onBeforeUnmount(() => {
                         <div class="grid gap-3 md:grid-cols-2">
                             <div class="min-w-0 space-y-1.5">
                                 <Label
+                                    for="webhook-bark-advanced-icon"
+                                    class="text-xs text-muted-foreground"
+                                >
+                                    通知图标
+                                </Label>
+                                <Input
+                                    :model-value="
+                                        String(webhookConfigForm.icon ?? '')
+                                    "
+                                    id="webhook-bark-advanced-icon"
+                                    name="hexlm-bark-advanced-icon"
+                                    class="h-8 min-w-0 bg-card/50 pl-3.5 text-xs"
+                                    type="url"
+                                    autocomplete="off"
+                                    placeholder="https://example.com/icon.png"
+                                    data-testid="webhook-bark-advanced-field-icon"
+                                    @update:model-value="
+                                        webhookConfigForm.icon = String($event)
+                                    "
+                                />
+                            </div>
+
+                            <div class="grid min-w-0 gap-3 md:grid-cols-2">
+                                <div class="min-w-0 space-y-1.5">
+                                    <Label
+                                        for="webhook-bark-advanced-level"
+                                        class="text-xs text-muted-foreground"
+                                    >
+                                        通知等级
+                                    </Label>
+                                    <select
+                                        id="webhook-bark-advanced-level"
+                                        class="h-8 w-full min-w-0 rounded-md border border-input bg-card/50 px-3 text-xs text-foreground shadow-sm outline-none transition-colors focus-visible:ring-1 focus-visible:ring-ring"
+                                        :value="
+                                            String(
+                                                webhookConfigForm.level ??
+                                                    'timeSensitive',
+                                            )
+                                        "
+                                        data-testid="webhook-bark-advanced-field-level"
+                                        @change="
+                                            webhookConfigForm.level = (
+                                                $event.target as HTMLSelectElement
+                                            ).value
+                                        "
+                                    >
+                                        <option
+                                            v-for="option in barkLevelOptions"
+                                            :key="option.value"
+                                            :value="option.value"
+                                        >
+                                            {{ option.label }}
+                                        </option>
+                                    </select>
+                                </div>
+                                <div class="min-w-0 space-y-1.5">
+                                    <Label
+                                        for="webhook-bark-advanced-sound"
+                                        class="text-xs text-muted-foreground"
+                                    >
+                                        提示音
+                                    </Label>
+                                    <select
+                                        id="webhook-bark-advanced-sound"
+                                        class="h-8 w-full min-w-0 rounded-md border border-input bg-card/50 px-3 text-xs text-foreground shadow-sm outline-none transition-colors focus-visible:ring-1 focus-visible:ring-ring"
+                                        :value="
+                                            String(webhookConfigForm.sound ?? '')
+                                        "
+                                        data-testid="webhook-bark-advanced-field-sound"
+                                        @change="
+                                            webhookConfigForm.sound = (
+                                                $event.target as HTMLSelectElement
+                                            ).value
+                                        "
+                                    >
+                                        <option
+                                            v-for="option in barkSoundOptions"
+                                            :key="option.label"
+                                            :value="option.value"
+                                        >
+                                            {{ option.label }}
+                                        </option>
+                                    </select>
+                                </div>
+                            </div>
+
+                            <div class="min-w-0 space-y-1.5">
+                                <Label
+                                    for="webhook-bark-advanced-url"
+                                    class="text-xs text-muted-foreground"
+                                >
+                                    链接跳转
+                                </Label>
+                                <Input
+                                    :model-value="
+                                        String(webhookConfigForm.url ?? '')
+                                    "
+                                    id="webhook-bark-advanced-url"
+                                    name="hexlm-bark-advanced-url"
+                                    class="h-8 min-w-0 bg-card/50 pl-3.5 text-xs"
+                                    type="url"
+                                    autocomplete="off"
+                                    placeholder="https://..."
+                                    data-testid="webhook-bark-advanced-field-url"
+                                    @update:model-value="
+                                        webhookConfigForm.url = String($event)
+                                    "
+                                />
+                            </div>
+
+                            <div class="min-w-0 space-y-1.5">
+                                <Label
                                     for="webhook-bark-advanced-group"
                                     class="text-xs text-muted-foreground"
                                 >
@@ -1724,112 +1838,6 @@ onBeforeUnmount(() => {
                                         webhookConfigForm.group = String($event)
                                     "
                                 />
-                                <div class="text-[10px] leading-4 text-muted-foreground">
-                                    用于在 Bark 通知列表里归类。
-                                </div>
-                            </div>
-
-                            <div class="min-w-0 space-y-1.5">
-                                <Label class="text-xs text-muted-foreground">
-                                    通知等级
-                                </Label>
-                                <div class="grid grid-cols-2 gap-1.5">
-                                    <button
-                                        v-for="option in barkLevelOptions"
-                                        :key="option.value"
-                                        type="button"
-                                        :class="
-                                            cn(
-                                                'h-8 rounded-md border px-2 text-xs transition-colors',
-                                                webhookConfigForm.level ===
-                                                    option.value
-                                                    ? 'border-primary/50 bg-primary/10 text-primary'
-                                                    : 'border-border/60 bg-card/50 text-muted-foreground hover:bg-background/70 hover:text-foreground',
-                                            )
-                                        "
-                                        :data-testid="`webhook-bark-level-${option.value}`"
-                                        @click="
-                                            webhookConfigForm.level =
-                                                option.value
-                                        "
-                                    >
-                                        {{ option.label }}
-                                    </button>
-                                </div>
-                                <div class="text-[10px] leading-4 text-muted-foreground">
-                                    推荐选择“重要”，更适合告警通知。
-                                </div>
-                            </div>
-
-                            <div class="min-w-0 space-y-1.5">
-                                <Label class="text-xs text-muted-foreground">
-                                    提示音
-                                </Label>
-                                <div class="grid grid-cols-2 gap-1.5">
-                                    <button
-                                        v-for="option in barkSoundOptions"
-                                        :key="option.label"
-                                        type="button"
-                                        :class="
-                                            cn(
-                                                'h-8 rounded-md border px-2 text-xs transition-colors',
-                                                String(
-                                                    webhookConfigForm.sound ??
-                                                        '',
-                                                ) === option.value
-                                                    ? 'border-primary/50 bg-primary/10 text-primary'
-                                                    : 'border-border/60 bg-card/50 text-muted-foreground hover:bg-background/70 hover:text-foreground',
-                                            )
-                                        "
-                                        :data-testid="`webhook-bark-sound-${option.label}`"
-                                        @click="
-                                            webhookConfigForm.sound =
-                                                option.value
-                                        "
-                                    >
-                                        {{ option.label }}
-                                    </button>
-                                </div>
-                                <Input
-                                    :model-value="
-                                        String(webhookConfigForm.sound ?? '')
-                                    "
-                                    class="h-8 min-w-0 bg-card/50 pl-3.5 text-xs"
-                                    autocomplete="off"
-                                    placeholder="自定义提示音名称，可留空"
-                                    data-testid="webhook-bark-advanced-field-sound"
-                                    @update:model-value="
-                                        webhookConfigForm.sound =
-                                            String($event)
-                                    "
-                                />
-                            </div>
-
-                            <div class="min-w-0 space-y-1.5">
-                                <Label
-                                    for="webhook-bark-advanced-url"
-                                    class="text-xs text-muted-foreground"
-                                >
-                                    点击通知后打开
-                                </Label>
-                                <Input
-                                    :model-value="
-                                        String(webhookConfigForm.url ?? '')
-                                    "
-                                    id="webhook-bark-advanced-url"
-                                    name="hexlm-bark-advanced-url"
-                                    class="h-8 min-w-0 bg-card/50 pl-3.5 text-xs"
-                                    type="url"
-                                    autocomplete="off"
-                                    placeholder="https://..."
-                                    data-testid="webhook-bark-advanced-field-url"
-                                    @update:model-value="
-                                        webhookConfigForm.url = String($event)
-                                    "
-                                />
-                                <div class="text-[10px] leading-4 text-muted-foreground">
-                                    可选，点击手机通知后跳转到这个地址。
-                                </div>
                             </div>
                         </div>
                     </section>
@@ -2001,7 +2009,7 @@ onBeforeUnmount(() => {
                         data-testid="webhook-bark-recommended-button"
                         @click="applyRecommendedBarkConfig"
                     >
-                        恢复推荐配置
+                        缺省
                     </Button>
                     <Button
                         type="button"

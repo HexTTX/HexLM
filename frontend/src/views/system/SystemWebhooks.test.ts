@@ -237,6 +237,25 @@ describe('SystemWebhooks', () => {
     expect(wrapper.get('[data-testid="webhook-saved-channel-item-wh_created"]').attributes('aria-pressed')).toBe('true')
   })
 
+  it('applies the recommended Bark notification level to new channels', async () => {
+    const wrapper = mount(SystemWebhooks)
+    await flushPromises()
+
+    await wrapper.get('[data-testid="webhook-channel-option-bark"]').trigger('click')
+    await wrapper.get('[data-testid="webhook-config-field-name"]').setValue('Bark 告警')
+    await wrapper.get('[data-testid="webhook-config-field-serverUrl"]').setValue('https://api.day.app')
+    await wrapper.get('[data-testid="webhook-config-field-deviceKey"]').setValue('device-key')
+    await wrapper.get('[data-testid="webhook-config-save-button"]').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPost).toHaveBeenCalledWith('system/webhooks', expect.objectContaining({
+      provider: 'bark',
+      config: expect.objectContaining({
+        level: 'timeSensitive'
+      })
+    }))
+  })
+
   it('selects a saved channel, restores its config, and updates it on save', async () => {
     mockedApiGet.mockImplementation((url: string) => {
       if (url === 'system/webhook-deliveries') return Promise.resolve({ data: { total: 0, items: [] } })

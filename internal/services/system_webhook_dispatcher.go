@@ -283,10 +283,10 @@ func buildBarkWebhookRequest(config map[string]interface{}, event SystemWebhookE
 		}
 	}
 	if barkConfigBool(config, "auto_copy", "autoCopy") {
-		payload["autoCopy"] = true
+		payload["autoCopy"] = "1"
 	}
 	if barkConfigBool(config, "is_archive", "isArchive") {
-		payload["isArchive"] = true
+		payload["isArchive"] = "1"
 	}
 	return targetURL, payload, nil, nil
 }
