@@ -13,6 +13,7 @@ import {
     MessagesSquare,
     Network,
     RotateCcw,
+    Save,
     Send,
     ShieldCheck,
     Trash2,
@@ -42,7 +43,14 @@ import {
     DialogHeader,
     DialogTitle,
 } from "@/components/ui/dialog";
+import {
+    Tooltip,
+    TooltipContent,
+    TooltipProvider,
+    TooltipTrigger,
+} from "@/components/ui/tooltip";
 import WebhookBarkAdvancedDialog from "./WebhookBarkAdvancedDialog.vue";
+import WebhookDiscordAdvancedDialog from "./WebhookDiscordAdvancedDialog.vue";
 import WebhookTelegramAdvancedDialog from "./WebhookTelegramAdvancedDialog.vue";
 import WebhookDeliveryDetailDialog from "./WebhookDeliveryDetailDialog.vue";
 import api from "@/lib/axios";
@@ -180,6 +188,7 @@ const isWebhookTemplateSettingsExpanded = ref(false);
 const selectedWebhookTemplateKind = ref<WebhookTemplateKind>("general");
 const isTestingWebhookChannel = ref(false);
 const barkAdvancedDialogOpen = ref(false);
+const discordAdvancedDialogOpen = ref(false);
 const telegramAdvancedDialogOpen = ref(false);
 const deleteDialogOpen = ref(false);
 const deletingWebhookChannel = ref<SavedWebhookChannel | null>(null);
@@ -429,32 +438,6 @@ const channelConfigFields: Record<WebhookChannelKey, WebhookConfigField[]> = {
             configKey: "webhook_url",
             required: true,
         },
-        {
-            key: "username",
-            label: "用户名",
-            kind: "text",
-            placeholder: "可选，覆盖机器人名称",
-        },
-        {
-            key: "avatarUrl",
-            label: "头像 URL",
-            kind: "url",
-            placeholder: "可选，覆盖机器人头像",
-            configKey: "avatar_url",
-        },
-        {
-            key: "apiBase",
-            label: "API Base / 代理地址",
-            kind: "url",
-            placeholder: "可选，例如 https://discord-proxy.example.com",
-            configKey: "api_base",
-        },
-        {
-            key: "color",
-            label: "Embed 颜色",
-            kind: "text",
-            placeholder: "可选，例如 #ff6b35",
-        },
     ],
     dingtalk: [
         {
@@ -667,19 +650,40 @@ const telegramAdvancedFieldMappings: { key: string; configKey?: string }[] = [
     },
     { key: "disableNotification", configKey: "disable_notification" },
 ];
+const discordAdvancedFieldMappings: { key: string; configKey?: string }[] = [
+    { key: "username" },
+    { key: "avatarUrl", configKey: "avatar_url" },
+    { key: "apiBase", configKey: "api_base" },
+    { key: "color" },
+];
 const webhookConfigFieldsForProvider = (provider: WebhookChannelKey) => [
     ...channelConfigFields[provider],
     ...(provider === "bark" ? barkAdvancedFieldMappings : []),
     ...(provider === "telegram" ? telegramAdvancedFieldMappings : []),
+    ...(provider === "discord" ? discordAdvancedFieldMappings : []),
 ] as WebhookConfigField[];
 const hasWebhookAdvancedConfig = computed(
     () =>
         selectedWebhookChannel.value === "bark" ||
+        selectedWebhookChannel.value === "discord" ||
         selectedWebhookChannel.value === "telegram",
 );
+const webhookAdvancedButtonTestId = computed(() => {
+    if (selectedWebhookChannel.value === "telegram") {
+        return "webhook-telegram-advanced-button";
+    }
+    if (selectedWebhookChannel.value === "discord") {
+        return "webhook-discord-advanced-button";
+    }
+    return "webhook-bark-advanced-button";
+});
 const openWebhookAdvancedConfigDialog = () => {
     if (selectedWebhookChannel.value === "bark") {
         barkAdvancedDialogOpen.value = true;
+        return;
+    }
+    if (selectedWebhookChannel.value === "discord") {
+        discordAdvancedDialogOpen.value = true;
         return;
     }
     if (selectedWebhookChannel.value === "telegram") {
@@ -1436,10 +1440,22 @@ onBeforeUnmount(() => {
                                             field, fieldIndex
                                         ) in selectedWebhookConfigFields"
                                         :key="`${selectedWebhookChannel}-${field.key}`"
+                                        :data-testid="
+                                            field.key === 'name'
+                                                ? 'webhook-channel-name-field'
+                                                : `webhook-config-field-wrapper-${field.key}`
+                                        "
                                         :class="
                                             cn(
-                                                'min-w-0 space-y-1.5',
-                                                field.key === 'barkUrl'
+                                                'min-w-0',
+                                                field.key === 'name'
+                                                    ? ''
+                                                    : 'space-y-1.5',
+                                                field.key === 'barkUrl' ||
+                                                    (selectedWebhookChannel ===
+                                                        'discord' &&
+                                                        field.key ===
+                                                            'webhookUrl')
                                                     ? 'xl:col-span-2'
                                                     : '',
                                             )
@@ -1450,38 +1466,9 @@ onBeforeUnmount(() => {
                                             class="space-y-1.5"
                                         >
                                             <div
-                                                class="flex items-center justify-between gap-3"
+                                                class="flex min-w-0 items-end gap-2"
+                                                data-testid="webhook-status-actions-field"
                                             >
-                                                <div
-                                                    v-if="
-                                                        hasWebhookAdvancedConfig
-                                                    "
-                                                    class="min-w-0 flex-1 space-y-1.5"
-                                                >
-                                                    <Label
-                                                        aria-hidden="true"
-                                                        class="invisible text-xs text-muted-foreground"
-                                                    >
-                                                        更多配置
-                                                    </Label>
-                                                    <Button
-                                                        type="button"
-                                                        variant="outline"
-                                                        size="sm"
-                                                        class="h-8 w-full justify-center border-input bg-card/50 px-3 text-xs text-muted-foreground shadow-none hover:bg-background/70 hover:text-foreground"
-                                                        :data-testid="
-                                                            selectedWebhookChannel ===
-                                                            'telegram'
-                                                                ? 'webhook-telegram-advanced-button'
-                                                                : 'webhook-bark-advanced-button'
-                                                        "
-                                                        @click="
-                                                            openWebhookAdvancedConfigDialog
-                                                        "
-                                                    >
-                                                        更多配置
-                                                    </Button>
-                                                </div>
                                                 <div
                                                     class="min-w-0 flex-1 space-y-1.5"
                                                 >
@@ -1519,82 +1506,207 @@ onBeforeUnmount(() => {
                                                         />
                                                     </div>
                                                 </div>
+                                                    <TooltipProvider>
+                                                        <div class="shrink-0 space-y-1.5">
+                                                            <Label
+                                                                aria-hidden="true"
+                                                                class="invisible text-xs text-muted-foreground"
+                                                                data-testid="webhook-config-actions-label"
+                                                            >
+                                                                快捷操作
+                                                            </Label>
+                                                            <div
+                                                                class="flex h-8 items-center gap-1.5"
+                                                                data-testid="webhook-config-actions"
+                                                            >
+                                                        <Tooltip>
+                                                            <TooltipTrigger
+                                                                as-child
+                                                            >
+                                                                <Button
+                                                                    type="button"
+                                                                    variant="outline"
+                                                                    size="icon"
+                                                                    class="h-8 w-8 border-input bg-card/50 text-muted-foreground shadow-none hover:bg-background/70 hover:text-foreground"
+                                                                    :disabled="
+                                                                        !selectedSavedWebhookChannelId ||
+                                                                        isTestingWebhookChannel
+                                                                    "
+                                                                    aria-label="测试渠道"
+                                                                    data-testid="webhook-config-inline-test-button"
+                                                                    @click="
+                                                                        testSelectedWebhookChannel
+                                                                    "
+                                                                >
+                                                                    <Loader2
+                                                                        v-if="
+                                                                            isTestingWebhookChannel
+                                                                        "
+                                                                        class="h-3.5 w-3.5 animate-spin"
+                                                                    />
+                                                                    <Send
+                                                                        v-else
+                                                                        class="h-3.5 w-3.5"
+                                                                    />
+                                                                </Button>
+                                                            </TooltipTrigger>
+                                                            <TooltipContent
+                                                                side="top"
+                                                            >
+                                                                测试渠道
+                                                            </TooltipContent>
+                                                        </Tooltip>
+                                                        <Tooltip>
+                                                            <TooltipTrigger
+                                                                as-child
+                                                            >
+                                                                <Button
+                                                                    type="button"
+                                                                    size="icon"
+                                                                    class="h-8 w-8"
+                                                                    aria-label="保存渠道"
+                                                                    data-testid="webhook-config-inline-save-button"
+                                                                    @click="
+                                                                        saveDraftWebhookChannel
+                                                                    "
+                                                                >
+                                                                    <Save
+                                                                        class="h-3.5 w-3.5"
+                                                                    />
+                                                                </Button>
+                                                            </TooltipTrigger>
+                                                            <TooltipContent
+                                                                side="top"
+                                                            >
+                                                                保存渠道
+                                                            </TooltipContent>
+                                                        </Tooltip>
+                                                            </div>
+                                                        </div>
+                                                    </TooltipProvider>
                                             </div>
                                         </div>
                                         <template v-else>
-                                            <Label
-                                                :for="
-                                                    webhookFieldDomId(
-                                                        fieldIndex,
-                                                    )
+                                            <div
+                                                class="flex min-w-0 items-end gap-2"
+                                                :data-testid="
+                                                    field.key === 'name'
+                                                        ? 'webhook-channel-name-advanced-row'
+                                                        : undefined
                                                 "
-                                                class="text-xs text-muted-foreground"
                                             >
-                                                {{ field.label }}
-                                                <span
-                                                    v-if="field.required"
-                                                    class="text-destructive"
-                                                >*</span>
-                                            </Label>
-                                            <Input
-                                                :model-value="
-                                                    String(
-                                                        webhookConfigForm[
-                                                            field.key
-                                                        ] ?? '',
-                                                    )
-                                                "
-                                                :id="
-                                                    webhookFieldDomId(
-                                                        fieldIndex,
-                                                    )
-                                                "
-                                                :name="
-                                                    webhookFieldDomName(
-                                                        fieldIndex,
-                                                    )
-                                                "
-                                                class="h-8 min-w-0 bg-card/50 pl-3.5 text-xs"
-                                                :class="
-                                                    webhookFieldErrors[field.key]
-                                                        ? 'border-destructive'
-                                                        : ''
-                                                "
-                                                :type="
-                                                    field.kind === 'password'
-                                                        ? 'password'
-                                                        : field.kind === 'url'
-                                                          ? 'url'
-                                                          : 'text'
-                                                "
-                                                :autocomplete="
-                                                    webhookFieldAutocomplete(
-                                                        field,
-                                                    )
-                                                "
-                                                :data-lpignore="
-                                                    isSensitiveWebhookField(
-                                                        field,
-                                                    )
-                                                        ? 'true'
-                                                        : undefined
-                                                "
-                                                :data-1p-ignore="
-                                                    isSensitiveWebhookField(
-                                                        field,
-                                                    )
-                                                        ? 'true'
-                                                        : undefined
-                                                "
-                                                :placeholder="field.placeholder"
-                                                :data-testid="`webhook-config-field-${field.key}`"
-                                                @update:model-value="
-                                                    webhookConfigForm[
-                                                        field.key
-                                                    ] = String($event);
-                                                    clearWebhookFieldError(field.key)
-                                                "
-                                            />
+                                                <div class="min-w-0 flex-1 space-y-1.5">
+                                                    <Label
+                                                        :for="
+                                                            webhookFieldDomId(
+                                                                fieldIndex,
+                                                            )
+                                                        "
+                                                        class="text-xs text-muted-foreground"
+                                                    >
+                                                        {{ field.label }}
+                                                        <span
+                                                            v-if="field.required"
+                                                            class="text-destructive"
+                                                        >*</span>
+                                                    </Label>
+                                                    <Input
+                                                        :model-value="
+                                                            String(
+                                                                webhookConfigForm[
+                                                                    field.key
+                                                                ] ?? '',
+                                                            )
+                                                        "
+                                                        :id="
+                                                            webhookFieldDomId(
+                                                                fieldIndex,
+                                                            )
+                                                        "
+                                                        :name="
+                                                            webhookFieldDomName(
+                                                                fieldIndex,
+                                                            )
+                                                        "
+                                                        class="h-8 min-w-0 bg-card/50 pl-3.5 text-xs"
+                                                        :class="
+                                                            webhookFieldErrors[
+                                                                field.key
+                                                            ]
+                                                                ? 'border-destructive'
+                                                                : ''
+                                                        "
+                                                        :type="
+                                                            field.kind ===
+                                                            'password'
+                                                                ? 'password'
+                                                                : field.kind ===
+                                                                    'url'
+                                                                  ? 'url'
+                                                                  : 'text'
+                                                        "
+                                                        :autocomplete="
+                                                            webhookFieldAutocomplete(
+                                                                field,
+                                                            )
+                                                        "
+                                                        :data-lpignore="
+                                                            isSensitiveWebhookField(
+                                                                field,
+                                                            )
+                                                                ? 'true'
+                                                                : undefined
+                                                        "
+                                                        :data-1p-ignore="
+                                                            isSensitiveWebhookField(
+                                                                field,
+                                                            )
+                                                                ? 'true'
+                                                                : undefined
+                                                        "
+                                                        :placeholder="
+                                                            field.placeholder
+                                                        "
+                                                        :data-testid="`webhook-config-field-${field.key}`"
+                                                        @update:model-value="
+                                                            webhookConfigForm[
+                                                                field.key
+                                                            ] = String($event);
+                                                            clearWebhookFieldError(
+                                                                field.key,
+                                                            )
+                                                        "
+                                                    />
+                                                </div>
+                                                <div
+                                                    v-if="
+                                                        field.key === 'name' &&
+                                                        hasWebhookAdvancedConfig
+                                                    "
+                                                    class="w-24 shrink-0 space-y-1.5"
+                                                >
+                                                    <Label
+                                                        aria-hidden="true"
+                                                        class="invisible text-xs text-muted-foreground"
+                                                    >
+                                                        更多配置
+                                                    </Label>
+                                                    <Button
+                                                        type="button"
+                                                        variant="outline"
+                                                        size="sm"
+                                                        class="h-8 w-full justify-center border-input bg-card/50 px-3 text-xs text-muted-foreground shadow-none hover:bg-background/70 hover:text-foreground"
+                                                        :data-testid="
+                                                            webhookAdvancedButtonTestId
+                                                        "
+                                                        @click="
+                                                            openWebhookAdvancedConfigDialog
+                                                        "
+                                                    >
+                                                        更多配置
+                                                    </Button>
+                                                </div>
+                                            </div>
                                             <p
                                                 v-if="webhookFieldErrors[field.key]"
                                                 class="text-[11px] leading-4 text-destructive"
@@ -1781,37 +1893,6 @@ onBeforeUnmount(() => {
                                         </div>
                                     </div>
                                 </div>
-                                <div
-                                    class="mt-3 flex shrink-0 justify-end gap-2"
-                                >
-                                    <Button
-                                        type="button"
-                                        variant="outline"
-                                        size="sm"
-                                        class="h-8 px-3 text-xs"
-                                        :disabled="
-                                            !selectedSavedWebhookChannelId ||
-                                            isTestingWebhookChannel
-                                        "
-                                        data-testid="webhook-config-test-button"
-                                        @click="testSelectedWebhookChannel"
-                                    >
-                                        {{
-                                            isTestingWebhookChannel
-                                                ? "测试中"
-                                                : "测试"
-                                        }}
-                                    </Button>
-                                    <Button
-                                        type="button"
-                                        size="sm"
-                                        class="h-8 px-3 text-xs"
-                                        data-testid="webhook-config-save-button"
-                                        @click="saveDraftWebhookChannel"
-                                    >
-                                        保存
-                                    </Button>
-                                </div>
                             </div>
                         </div>
                         <div
@@ -1920,6 +2001,10 @@ onBeforeUnmount(() => {
         </div>
         <WebhookBarkAdvancedDialog
             v-model:open="barkAdvancedDialogOpen"
+            :config="webhookConfigForm"
+        />
+        <WebhookDiscordAdvancedDialog
+            v-model:open="discordAdvancedDialogOpen"
             :config="webhookConfigForm"
         />
         <WebhookTelegramAdvancedDialog
