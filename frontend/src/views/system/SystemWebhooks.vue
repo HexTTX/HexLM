@@ -50,6 +50,7 @@ import { useToast } from "@/composables/useToast";
 
 type SettingsSectionKey = "webhooks" | "security";
 type WebhookChannelKey =
+    | "generic"
     | "slack"
     | "discord"
     | "dingtalk"
@@ -178,8 +179,6 @@ const isWebhookTemplateSettingsExpanded = ref(false);
 const selectedWebhookTemplateKind = ref<WebhookTemplateKind>("general");
 const isTestingWebhookChannel = ref(false);
 const barkAdvancedDialogOpen = ref(false);
-const barkGroupSettingsOpen = ref(false);
-const barkExpertSettingsOpen = ref(false);
 const deleteDialogOpen = ref(false);
 const deletingWebhookChannel = ref<SavedWebhookChannel | null>(null);
 const deletingWebhookChannelId = ref("");
@@ -237,6 +236,12 @@ const webhookChannels: WebhookChannel[] = [
         label: "Matrix",
         icon: Network,
         iconClass: "text-[#0dbd8b]",
+    },
+    {
+        key: "generic",
+        label: "通用钩子",
+        icon: Webhook,
+        iconClass: "text-primary",
     },
 ];
 
@@ -367,6 +372,16 @@ const webhookTemplateOptions: WebhookTemplateOption[] = [
 ];
 
 const channelConfigFields: Record<WebhookChannelKey, WebhookConfigField[]> = {
+    generic: [
+        {
+            key: "webhookUrl",
+            label: "Webhook URL",
+            kind: "url",
+            placeholder: "https://example.com/webhook",
+            configKey: "url",
+            required: true,
+        },
+    ],
     telegram: [
         {
             key: "botToken",
@@ -530,11 +545,11 @@ const selectedWebhookConfigFields = computed<WebhookConfigField[]>(() => [
     ...commonWebhookConfigFields,
     ...channelConfigFields[selectedWebhookChannel.value],
 ]);
-const selectedWebhookTemplateOption = computed(
+const selectedWebhookTemplateOption = computed<WebhookTemplateOption>(
     () =>
         webhookTemplateOptions.find(
             (option) => option.key === selectedWebhookTemplateKind.value,
-        ) ?? webhookTemplateOptions[0],
+        ) ?? webhookTemplateOptions[0]!,
 );
 const selectedWebhookTemplateText = computed({
     get: () =>

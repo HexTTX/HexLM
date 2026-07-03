@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from "vue";
+import { ref, toRef } from "vue";
 import { cn } from "@/lib/utils";
 import {
     Dialog,
@@ -22,6 +22,8 @@ const props = defineProps<{
 const emit = defineEmits<{
     (e: "update:open", value: boolean): void;
 }>();
+
+const config = toRef(props, "config");
 
 const barkGroupSettingsOpen = ref(false);
 const barkExpertSettingsOpen = ref(false);
@@ -182,26 +184,20 @@ const defaultBarkNotificationLevel = "timeSensitive";
 const isTruthyConfigValue = (value: string | boolean | undefined) =>
     value === true || value === "true" || value === "1";
 
-const applyBarkDefaultConfig = () => {
-    if (!String(config.level ?? "").trim()) {
-        config.level = defaultBarkNotificationLevel;
-    }
-};
-
 const applyRecommendedBarkConfig = () => {
-    config.group = "HexLM";
-    config.level = defaultBarkNotificationLevel;
-    config.sound = "";
-    config.url = "";
-    config.subtitle = "";
-    config.icon = "";
-    config.copy = "";
-    config.badge = "";
-    config.autoCopy = "";
-    config.isArchive = "";
-    config.groupMapSecurity = "";
-    config.groupMapPayment = "";
-    config.groupMapSystem = "";
+    config.value.group = "HexLM";
+    config.value.level = defaultBarkNotificationLevel;
+    config.value.sound = "";
+    config.value.url = "";
+    config.value.subtitle = "";
+    config.value.icon = "";
+    config.value.copy = "";
+    config.value.badge = "";
+    config.value.autoCopy = "";
+    config.value.isArchive = "";
+    config.value.groupMapSecurity = "";
+    config.value.groupMapPayment = "";
+    config.value.groupMapSystem = "";
 };
 </script>
 

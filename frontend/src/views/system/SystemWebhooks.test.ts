@@ -157,8 +157,9 @@ describe('SystemWebhooks', () => {
     expect(wrapper.find('[data-testid="system-settings-inner-card"]').exists()).toBe(true)
     expect(wrapper.get('[data-testid="webhook-channel-select-trigger"]').text()).toContain('Telegram')
     const providerOptions = wrapper.findAll('[data-testid^="webhook-channel-option-"]')
-    expect(providerOptions).toHaveLength(9)
+    expect(providerOptions).toHaveLength(10)
     expect(providerOptions.slice(0, 4).map((item) => item.text())).toEqual(['Telegram', 'Bark', 'Discord', '钉钉'])
+    expect(providerOptions.map((item) => item.text())).toContain('通用钩子')
     expect(providerOptions.map((item) => item.text())).not.toContain('Gogs')
     expect(providerOptions.map((item) => item.text())).not.toContain('Packagist')
     expect(wrapper.find('[data-testid="webhook-saved-channel-empty"]').exists()).toBe(true)
@@ -541,6 +542,31 @@ describe('SystemWebhooks', () => {
     await flushPromises()
 
     expect(wrapper.get('[data-testid="webhook-test-error"]').text()).toContain('签名校验失败')
+  })
+
+  it('persists a generic webhook channel with a required URL', async () => {
+    const wrapper = mount(SystemWebhooks)
+    await flushPromises()
+
+    await wrapper.get('[data-testid="webhook-channel-option-generic"]').trigger('click')
+    await wrapper.get('[data-testid="webhook-config-field-name"]').setValue('通用告警')
+    await wrapper.get('[data-testid="webhook-config-save-button"]').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPost).not.toHaveBeenCalledWith('system/webhooks', expect.anything())
+    expect(wrapper.get('[data-testid="webhook-config-error-webhookUrl"]').text()).toContain('Webhook URL 不能为空')
+
+    await wrapper.get('[data-testid="webhook-config-field-webhookUrl"]').setValue('https://example.test/webhook')
+    await wrapper.get('[data-testid="webhook-config-save-button"]').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPost).toHaveBeenCalledWith('system/webhooks', expect.objectContaining({
+      name: '通用告警',
+      provider: 'generic',
+      config: expect.objectContaining({
+        url: 'https://example.test/webhook'
+      })
+    }))
   })
 
   it('switches webhook channel configuration fields by selected channel', async () => {
