@@ -290,17 +290,6 @@ const commonWebhookConfigFields: WebhookConfigField[] = [
 
 const webhookAlertGroups: WebhookAlertGroup[] = [
     {
-        key: "security",
-        label: "核心安全",
-        items: [
-            { key: "auth.admin_login_failed", label: "管理员登录失败过多" },
-            { key: "auth.agent_login_failed", label: "代理登录失败过多" },
-            { key: "auth.token_abuse", label: "Token 异常请求" },
-            { key: "auth.disabled_account_login", label: "停用账号尝试登录" },
-            { key: "auth.client_login_locked", label: "客户端用户被锁定" },
-        ],
-    },
-    {
         key: "payment",
         label: "资金链路",
         items: [
@@ -315,28 +304,20 @@ const webhookAlertGroups: WebhookAlertGroup[] = [
         key: "system",
         label: "系统运行",
         items: [
-            { key: "system.alert", label: "系统通用告警" },
             { key: "system.scheduler_panic", label: "定时任务异常" },
             { key: "system.slow_query", label: "慢查询" },
-            { key: "system.rate_limited", label: "触发限流阈值" },
-            { key: "system.script_error", label: "脚本错误上报" },
         ],
     },
 ];
 
 const selectedWebhookAlertKeys = ref<string[]>([
-    "auth.admin_login_failed",
-    "auth.agent_login_failed",
-    "auth.token_abuse",
-    "auth.disabled_account_login",
-    "auth.client_login_locked",
     "payment.callback_failed",
     "payment.verify_failed",
     "order.delivery_failed",
     "refund.exhausted",
     "reconciliation.mismatch",
-    "system.alert",
     "system.scheduler_panic",
+    "system.slow_query",
 ]);
 
 const webhookTemplateOptions: WebhookTemplateOption[] = [

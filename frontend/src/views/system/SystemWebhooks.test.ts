@@ -89,7 +89,7 @@ const listPayload = {
       enabled: true,
       status: 'active',
       min_level: 'warning',
-      event_types: '["system.alert"]',
+      event_types: '["system.scheduler_panic"]',
       config: '{"bark_url":"https://api.day.app/device-key","group":"HexLM","subtitle":"运维告警","sound":"bell","level":"timeSensitive","url":"https://console.example.test","group_map_security":"HexLM Auth"}'
     }
   ]
@@ -111,7 +111,7 @@ const multiChannelPayload = {
       enabled: true,
       status: 'active',
       min_level: 'warning',
-      event_types: '["system.alert"]',
+      event_types: '["payment.callback_failed","payment.verify_failed","order.delivery_failed","refund.exhausted","reconciliation.mismatch","system.scheduler_panic","system.slow_query"]',
       config: '{"bot_token":"****","chat_id":"-1001234567890"}',
       sort_order: 1
     }
@@ -144,7 +144,7 @@ const createdTelegramPayload = {
   enabled: true,
   status: 'active',
   min_level: 'warning',
-  event_types: '["auth.admin_login_failed","system.alert"]',
+  event_types: '["payment.callback_failed","payment.verify_failed","order.delivery_failed","refund.exhausted","reconciliation.mismatch","system.scheduler_panic","system.slow_query"]',
   config: '{"bot_token":"****","chat_id":"-1001234567890"}'
 }
 
@@ -243,7 +243,7 @@ describe('SystemWebhooks', () => {
       enabled: true,
       status: 'active',
       min_level: 'warning',
-      event_types: expect.arrayContaining(['auth.admin_login_failed', 'system.alert']),
+      event_types: expect.arrayContaining(['payment.callback_failed', 'system.slow_query']),
       config: expect.objectContaining({
         bot_token: 'telegram-token',
         chat_id: '-1001234567890'
@@ -349,7 +349,7 @@ describe('SystemWebhooks', () => {
     expect((wrapper.get('[data-testid="webhook-bark-advanced-field-subtitle"]').element as HTMLInputElement).value).toBe('运维告警')
     await wrapper.get('[data-testid="webhook-bark-advanced-field-subtitle"]').setValue('生产告警')
     await wrapper.get('[data-testid="webhook-bark-advanced-confirm-button"]').trigger('click')
-    expect((wrapper.get('[data-testid="webhook-alert-item-system.alert"]').element as HTMLInputElement).checked).toBe(true)
+    expect((wrapper.get('[data-testid="webhook-alert-item-system.scheduler_panic"]').element as HTMLInputElement).checked).toBe(true)
 
     await wrapper.get('[data-testid="webhook-config-field-name"]').setValue('Bark 生产告警')
     await wrapper.get('[data-testid="webhook-config-inline-save-button"]').trigger('click')
@@ -361,7 +361,7 @@ describe('SystemWebhooks', () => {
       enabled: true,
       status: 'active',
       min_level: 'warning',
-      event_types: ['system.alert'],
+      event_types: ['system.scheduler_panic'],
       config: expect.objectContaining({
         bark_url: 'https://api.day.app/device-key',
         group: 'Prod',
@@ -768,27 +768,41 @@ describe('SystemWebhooks', () => {
     expect(configCard.text()).toContain('告警条目')
     expect(configCard.text().indexOf('告警条目')).toBeGreaterThan(configCard.text().indexOf('Chat ID'))
     expect(wrapper.get('[data-testid="webhook-alert-items-toggle"]').attributes('aria-expanded')).toBe('true')
-    expect(configCard.text()).toContain('核心安全')
     expect(configCard.text()).toContain('资金链路')
     expect(configCard.text()).toContain('系统运行')
     expect(wrapper.find('[data-testid="webhook-alert-items"]').exists()).toBe(true)
 
-    expect(configCard.text()).toContain('管理员登录失败过多')
     expect(configCard.text()).toContain('支付回调处理失败')
+    expect(configCard.text()).toContain('支付验签失败')
+    expect(configCard.text()).toContain('订单发货失败')
+    expect(configCard.text()).toContain('退款重试耗尽')
+    expect(configCard.text()).toContain('支付对账异常')
     expect(configCard.text()).toContain('定时任务异常')
-    expect(configCard.text()).toContain('系统通用告警')
+    expect(configCard.text()).toContain('慢查询')
+    expect(configCard.text()).not.toContain('核心安全')
+    expect(configCard.text()).not.toContain('管理员登录失败过多')
+    expect(configCard.text()).not.toContain('系统通用告警')
+    expect(configCard.text()).not.toContain('触发限流阈值')
+    expect(configCard.text()).not.toContain('脚本错误上报')
     expect(configCard.text()).not.toContain('Webhook 投递失败')
-    expect(wrapper.find('[data-testid="webhook-alert-item-auth.admin_login_failed"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="webhook-alert-item-auth.admin_login_failed"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="webhook-alert-item-payment.callback_failed"]').exists()).toBe(true)
-    expect(wrapper.find('[data-testid="webhook-alert-item-system.alert"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="webhook-alert-item-payment.verify_failed"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="webhook-alert-item-order.delivery_failed"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="webhook-alert-item-refund.exhausted"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="webhook-alert-item-reconciliation.mismatch"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="webhook-alert-item-system.scheduler_panic"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="webhook-alert-item-system.slow_query"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="webhook-alert-item-system.alert"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="webhook-alert-item-system.webhook_failed"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="webhook-alert-items-textarea"]').exists()).toBe(false)
-    expect((wrapper.get('[data-testid="webhook-alert-item-auth.admin_login_failed"]').element as HTMLInputElement).checked).toBe(true)
     expect((wrapper.get('[data-testid="webhook-alert-item-payment.callback_failed"]').element as HTMLInputElement).checked).toBe(true)
-    expect((wrapper.get('[data-testid="webhook-alert-item-system.alert"]').element as HTMLInputElement).checked).toBe(true)
-    expect((wrapper.get('[data-testid="webhook-alert-item-system.slow_query"]').element as HTMLInputElement).checked).toBe(false)
-    expect((wrapper.get('[data-testid="webhook-alert-item-system.rate_limited"]').element as HTMLInputElement).checked).toBe(false)
-    expect((wrapper.get('[data-testid="webhook-alert-item-system.script_error"]').element as HTMLInputElement).checked).toBe(false)
+    expect((wrapper.get('[data-testid="webhook-alert-item-payment.verify_failed"]').element as HTMLInputElement).checked).toBe(true)
+    expect((wrapper.get('[data-testid="webhook-alert-item-order.delivery_failed"]').element as HTMLInputElement).checked).toBe(true)
+    expect((wrapper.get('[data-testid="webhook-alert-item-refund.exhausted"]').element as HTMLInputElement).checked).toBe(true)
+    expect((wrapper.get('[data-testid="webhook-alert-item-reconciliation.mismatch"]').element as HTMLInputElement).checked).toBe(true)
+    expect((wrapper.get('[data-testid="webhook-alert-item-system.scheduler_panic"]').element as HTMLInputElement).checked).toBe(true)
+    expect((wrapper.get('[data-testid="webhook-alert-item-system.slow_query"]').element as HTMLInputElement).checked).toBe(true)
     expect(configCard.text()).not.toContain('备注')
     expect(wrapper.find('[data-testid="webhook-config-field-remark"]').exists()).toBe(false)
     expect(configCard.text()).not.toContain('测试消息')
