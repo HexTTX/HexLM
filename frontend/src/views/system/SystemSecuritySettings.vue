@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue';
-import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
@@ -13,8 +12,6 @@ import {
     SelectValue,
 } from '@/components/ui/select';
 import {
-    ChevronDown,
-    ChevronUp,
     Clock,
     KeyRound,
     Loader2,
@@ -44,9 +41,8 @@ interface AppKeyReencryptionResult {
     failures: AppKeyReencryptionFailure[];
 }
 
-const toast = useToast();
-const jwtCollapsed = ref(false);
-const jwtActing = ref<'rotate' | 'invalidate' | ''>('');
+    const toast = useToast();
+    const jwtActing = ref<'rotate' | 'invalidate' | ''>('');
 const appKeyActing = ref<'dry-run' | 'execute' | ''>('');
 const appKeyConfirmText = ref('');
 const appKeyReencryptResult = ref<AppKeyReencryptionResult | null>(null);
@@ -172,222 +168,201 @@ defineExpose({
 </script>
 
 <template>
-    <div class="w-full space-y-4" data-testid="system-security-settings">
-        <Card class="shadow-none border-muted overflow-hidden">
-            <CardContent class="p-0">
-                <div class="p-4 cursor-pointer hover:bg-background/70 transition-colors" @click="jwtCollapsed = !jwtCollapsed">
-                    <div class="flex items-center justify-between gap-3">
-                        <div>
-                            <h3 class="font-bold flex items-center">
-                                <ShieldCheck class="w-4 h-4 mr-2 text-primary" /> 安全配置
-                            </h3>
-                            <p class="text-xs text-muted-foreground mt-1">管理后台登录验证码配置，并保留 JWT 状态与安全操作</p>
-                        </div>
-                        <div class="flex items-center space-x-3 text-xs text-muted-foreground">
-                            <Badge variant="secondary">v{{ jwtState.version }}</Badge>
-                            <component
-                                :is="jwtCollapsed ? ChevronDown : ChevronUp"
-                                class="w-4 h-4 text-muted-foreground transition-transform duration-300"
-                            />
-                        </div>
+    <div class="flex h-full flex-col gap-3" data-testid="system-security-settings">
+        <!-- Header -->
+        <div class="flex items-start justify-between gap-3">
+            <div>
+                <h3 class="font-bold flex items-center">
+                    <ShieldCheck class="w-4 h-4 mr-2 text-primary" /> 安全配置
+                </h3>
+                <p class="text-xs text-muted-foreground mt-0.5">管理后台登录验证码配置，并保留 JWT 状态与安全操作</p>
+            </div>
+            <Badge variant="secondary" class="shrink-0 mt-0.5">v{{ jwtState.version }}</Badge>
+        </div>
+
+        <!-- 1. Captcha settings -->
+        <div class="rounded-lg border border-border/50 bg-background/70 p-3 space-y-3">
+            <!-- Captcha enabled + complexity -->
+            <div class="flex flex-col gap-3 sm:flex-row sm:items-center">
+                <div class="flex flex-1 items-center justify-between gap-3">
+                    <div>
+                        <div class="text-sm font-medium">图形验证码</div>
+                        <p class="text-xs text-muted-foreground mt-0.5">控制后台登录是否展示验证码，以及验证码复杂度档位。</p>
+                    </div>
+                    <Switch v-model="captchaState.enabled" />
+                </div>
+                <div class="flex items-center gap-2 shrink-0">
+                    <span class="text-xs text-muted-foreground whitespace-nowrap">复杂度</span>
+                    <Select v-model="captchaState.complexity">
+                        <SelectTrigger class="w-32 h-8 text-xs">
+                            <SelectValue placeholder="选择复杂度" />
+                        </SelectTrigger>
+                        <SelectContent>
+                            <SelectItem v-for="level in captchaLevels" :key="level.value" :value="level.value">
+                                {{ level.label }}
+                            </SelectItem>
+                        </SelectContent>
+                    </Select>
+                </div>
+            </div>
+
+            <!-- Failure lock -->
+            <div class="flex items-center justify-between gap-3 border-t border-border/40 pt-3">
+                <div>
+                    <div class="text-sm font-medium">验证码失败锁定</div>
+                    <p class="text-xs text-muted-foreground mt-0.5">按 用户名+IP 与纯 IP 双层统计错误次数，达到阈值后临时锁定登录。</p>
+                </div>
+                <Switch v-model="captchaState.lock_enabled" />
+            </div>
+
+            <!-- Lock params grid -->
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-3">
+                <div class="rounded-lg border bg-background/40 p-3 space-y-2">
+                    <div class="text-xs font-medium">用户名 + IP</div>
+                    <div class="grid grid-cols-3 gap-2">
+                        <label class="space-y-1 text-[11px] text-muted-foreground">
+                            <span>窗口秒数</span>
+                            <input v-model.number="captchaState.userip_window_seconds" type="number" min="1" class="w-full rounded-md border bg-background px-2 py-1.5 text-xs text-foreground" />
+                        </label>
+                        <label class="space-y-1 text-[11px] text-muted-foreground">
+                            <span>最大失败</span>
+                            <input v-model.number="captchaState.userip_max_fails" type="number" min="1" class="w-full rounded-md border bg-background px-2 py-1.5 text-xs text-foreground" />
+                        </label>
+                        <label class="space-y-1 text-[11px] text-muted-foreground">
+                            <span>锁定秒数</span>
+                            <input v-model.number="captchaState.userip_lock_seconds" type="number" min="1" class="w-full rounded-md border bg-background px-2 py-1.5 text-xs text-foreground" />
+                        </label>
+                    </div>
+                </div>
+                <div class="rounded-lg border bg-background/40 p-3 space-y-2">
+                    <div class="text-xs font-medium">纯 IP 兜底</div>
+                    <div class="grid grid-cols-3 gap-2">
+                        <label class="space-y-1 text-[11px] text-muted-foreground">
+                            <span>窗口秒数</span>
+                            <input v-model.number="captchaState.ip_window_seconds" type="number" min="1" class="w-full rounded-md border bg-background px-2 py-1.5 text-xs text-foreground" />
+                        </label>
+                        <label class="space-y-1 text-[11px] text-muted-foreground">
+                            <span>最大失败</span>
+                            <input v-model.number="captchaState.ip_max_fails" type="number" min="1" class="w-full rounded-md border bg-background px-2 py-1.5 text-xs text-foreground" />
+                        </label>
+                        <label class="space-y-1 text-[11px] text-muted-foreground">
+                            <span>锁定秒数</span>
+                            <input v-model.number="captchaState.ip_lock_seconds" type="number" min="1" class="w-full rounded-md border bg-background px-2 py-1.5 text-xs text-foreground" />
+                        </label>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Save -->
+            <div class="flex justify-end">
+                <Button size="sm" @click="saveCaptchaSettings" :disabled="savingSecurity">
+                    <Loader2 v-if="savingSecurity" class="w-4 h-4 mr-2 animate-spin" />
+                    保存配置
+                </Button>
+            </div>
+        </div>
+
+        <!-- 2. JWT status stats -->
+        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+            <div class="rounded-lg border border-border/50 bg-background/70 p-3">
+                <div class="flex items-center gap-2 text-xs text-muted-foreground">
+                    <Clock class="w-3.5 h-3.5" />
+                    Access Token
+                </div>
+                <div class="text-lg font-bold mt-1">{{ jwtState.access_token_expire }} 秒</div>
+            </div>
+            <div class="rounded-lg border border-border/50 bg-background/70 p-3">
+                <div class="flex items-center gap-2 text-xs text-muted-foreground">
+                    <Clock class="w-3.5 h-3.5" />
+                    Refresh Token
+                </div>
+                <div class="text-lg font-bold mt-1">{{ jwtState.refresh_token_expire }} 秒</div>
+            </div>
+            <div class="flex flex-col rounded-lg border border-border/50 bg-background/70 p-3">
+                <div>
+                    <div class="flex items-center gap-2 text-xs text-muted-foreground">
+                        <KeyRound class="w-3.5 h-3.5" />
+                        密钥预览
+                    </div>
+                    <div class="font-mono text-xs mt-1.5 break-all leading-5">{{ jwtState.secret_preview }}</div>
+                </div>
+                <div class="mt-auto flex justify-end gap-2 pt-2">
+                    <Button size="sm" @click="doJWTAction('rotate')" :disabled="jwtActing !== ''">
+                        <Loader2 v-if="jwtActing === 'rotate'" class="w-4 h-4 mr-2 animate-spin" />
+                        轮换 JWT
+                    </Button>
+                    <Button size="sm" variant="destructive" @click="doJWTAction('invalidate')" :disabled="jwtActing !== ''">
+                        <Loader2 v-if="jwtActing === 'invalidate'" class="w-4 h-4 mr-2 animate-spin" />
+                        现有令牌全部失效
+                    </Button>
+                </div>
+            </div>
+        </div>
+
+        <!-- 3. App key reencryption -->
+        <div class="rounded-lg border border-border/50 bg-background/70 p-3 space-y-3">
+            <div class="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+                <div class="space-y-1">
+                    <div class="text-sm font-medium">应用密钥重加密</div>
+                    <p class="text-xs text-muted-foreground">重新封装应用通信密钥、签名密钥和动态模式私钥密文。</p>
+                </div>
+                <div class="flex flex-col gap-2 sm:flex-row sm:items-center">
+                    <Button size="sm" variant="outline" @click="runAppKeyReencryption(true)" :disabled="appKeyActing !== ''">
+                        <Loader2 v-if="appKeyActing === 'dry-run'" class="w-4 h-4 mr-2 animate-spin" />
+                        Dry-run
+                    </Button>
+                    <Button
+                        size="sm"
+                        variant="destructive"
+                        @click="runAppKeyReencryption(false)"
+                        :disabled="appKeyActing !== '' || appKeyConfirmText.trim() !== 'REENCRYPT'"
+                    >
+                        <Loader2 v-if="appKeyActing === 'execute'" class="w-4 h-4 mr-2 animate-spin" />
+                        执行重加密
+                    </Button>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_200px] gap-3">
+                <div class="grid grid-cols-2 md:grid-cols-4 gap-2">
+                    <div class="rounded-md border bg-background/40 px-2.5 py-2">
+                        <div class="text-[11px] text-muted-foreground">应用</div>
+                        <div class="text-sm font-semibold mt-0.5">{{ appKeyReencryptResult?.checked_apps ?? 0 }}/{{ appKeyReencryptResult?.total_apps ?? 0 }}</div>
+                    </div>
+                    <div class="rounded-md border bg-background/40 px-2.5 py-2">
+                        <div class="text-[11px] text-muted-foreground">字段</div>
+                        <div class="text-sm font-semibold mt-0.5">{{ appKeyReencryptResult?.checked_fields ?? 0 }}/{{ appKeyReencryptResult?.total_fields ?? 0 }}</div>
+                    </div>
+                    <div class="rounded-md border bg-background/40 px-2.5 py-2">
+                        <div class="text-[11px] text-muted-foreground">已写回</div>
+                        <div class="text-sm font-semibold mt-0.5">{{ appKeyReencryptResult?.reencrypted_fields ?? 0 }}</div>
+                    </div>
+                    <div class="rounded-md border bg-background/40 px-2.5 py-2">
+                        <div class="text-[11px] text-muted-foreground">失败</div>
+                        <div class="text-sm font-semibold mt-0.5">{{ appKeyReencryptResult?.failed_fields ?? 0 }}</div>
                     </div>
                 </div>
 
-                <div v-show="!jwtCollapsed" class="p-4 pt-0 space-y-4">
-                    <div class="rounded-lg border border-border/50 bg-background/70 p-4 space-y-4">
-                        <div class="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-                            <div>
-                                <div class="text-sm font-medium">图形验证码</div>
-                                <p class="text-xs text-muted-foreground mt-1">控制后台登录是否展示验证码，以及验证码复杂度档位。</p>
-                            </div>
-                            <div class="flex items-center gap-3">
-                                <span class="text-sm text-muted-foreground">启用</span>
-                                <Switch v-model="captchaState.enabled" @click.stop />
-                            </div>
-                        </div>
+                <label class="space-y-1 text-xs text-muted-foreground">
+                    <span>确认执行</span>
+                    <input
+                        v-model="appKeyConfirmText"
+                        type="text"
+                        autocomplete="off"
+                        class="w-full rounded-md border bg-background px-2.5 py-1.5 text-xs text-foreground"
+                        placeholder="REENCRYPT"
+                    />
+                </label>
+            </div>
 
-                        <div class="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-                            <div class="space-y-1">
-                                <div class="text-sm font-medium">验证码复杂度</div>
-                                <p class="text-xs text-muted-foreground">低 / 中 / 高 三档会影响字符长度与干扰程度。</p>
-                            </div>
-                            <div class="flex items-center gap-3">
-                                <Select v-model="captchaState.complexity">
-                                    <SelectTrigger class="w-40" @click.stop>
-                                        <SelectValue placeholder="选择复杂度" />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        <SelectItem v-for="level in captchaLevels" :key="level.value" :value="level.value">
-                                            {{ level.label }}
-                                        </SelectItem>
-                                    </SelectContent>
-                                </Select>
-                            </div>
-                        </div>
-
-                        <div class="flex flex-col gap-3 md:flex-row md:items-center md:justify-between border-t pt-4">
-                            <div>
-                                <div class="text-sm font-medium">验证码失败锁定</div>
-                                <p class="text-xs text-muted-foreground mt-1">按 用户名+IP 与纯 IP 双层统计错误次数，达到阈值后临时锁定登录。</p>
-                            </div>
-                            <div class="flex items-center gap-3">
-                                <span class="text-sm text-muted-foreground">启用</span>
-                                <Switch v-model="captchaState.lock_enabled" @click.stop />
-                            </div>
-                        </div>
-
-                        <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                            <div class="rounded-lg border bg-background/40 p-4 space-y-3">
-                                <div class="text-sm font-medium">用户名 + IP</div>
-                                <div class="grid grid-cols-3 gap-3">
-                                    <label class="space-y-1 text-xs text-muted-foreground">
-                                        <span>窗口秒数</span>
-                                        <input v-model.number="captchaState.userip_window_seconds" type="number" min="1" class="w-full rounded-md border bg-background px-3 py-2 text-sm text-foreground" @click.stop />
-                                    </label>
-                                    <label class="space-y-1 text-xs text-muted-foreground">
-                                        <span>最大失败</span>
-                                        <input v-model.number="captchaState.userip_max_fails" type="number" min="1" class="w-full rounded-md border bg-background px-3 py-2 text-sm text-foreground" @click.stop />
-                                    </label>
-                                    <label class="space-y-1 text-xs text-muted-foreground">
-                                        <span>锁定秒数</span>
-                                        <input v-model.number="captchaState.userip_lock_seconds" type="number" min="1" class="w-full rounded-md border bg-background px-3 py-2 text-sm text-foreground" @click.stop />
-                                    </label>
-                                </div>
-                            </div>
-
-                            <div class="rounded-lg border bg-background/40 p-4 space-y-3">
-                                <div class="text-sm font-medium">纯 IP 兜底</div>
-                                <div class="grid grid-cols-3 gap-3">
-                                    <label class="space-y-1 text-xs text-muted-foreground">
-                                        <span>窗口秒数</span>
-                                        <input v-model.number="captchaState.ip_window_seconds" type="number" min="1" class="w-full rounded-md border bg-background px-3 py-2 text-sm text-foreground" @click.stop />
-                                    </label>
-                                    <label class="space-y-1 text-xs text-muted-foreground">
-                                        <span>最大失败</span>
-                                        <input v-model.number="captchaState.ip_max_fails" type="number" min="1" class="w-full rounded-md border bg-background px-3 py-2 text-sm text-foreground" @click.stop />
-                                    </label>
-                                    <label class="space-y-1 text-xs text-muted-foreground">
-                                        <span>锁定秒数</span>
-                                        <input v-model.number="captchaState.ip_lock_seconds" type="number" min="1" class="w-full rounded-md border bg-background px-3 py-2 text-sm text-foreground" @click.stop />
-                                    </label>
-                                </div>
-                            </div>
-                        </div>
-
-                        <div class="flex justify-end">
-                            <Button size="sm" @click.stop="saveCaptchaSettings" :disabled="savingSecurity">
-                                <Loader2 v-if="savingSecurity" class="w-4 h-4 mr-2 animate-spin" />
-                                保存配置
-                            </Button>
-                        </div>
-                    </div>
-
-                    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-                        <div class="min-h-[88px] rounded-lg border border-border/50 bg-background/70 px-3 py-2.5">
-                            <div class="flex items-center gap-2 text-xs text-muted-foreground">
-                                <Clock class="w-3.5 h-3.5" />
-                                Access Token
-                            </div>
-                            <div class="text-base font-bold mt-1.5">{{ jwtState.access_token_expire }} 秒</div>
-                        </div>
-
-                        <div class="min-h-[88px] rounded-lg border border-border/50 bg-background/70 px-3 py-2.5">
-                            <div class="flex items-center gap-2 text-xs text-muted-foreground">
-                                <Clock class="w-3.5 h-3.5" />
-                                Refresh Token
-                            </div>
-                            <div class="text-base font-bold mt-1.5">{{ jwtState.refresh_token_expire }} 秒</div>
-                        </div>
-
-                        <div class="flex min-h-[88px] flex-col rounded-lg border border-border/50 bg-background/70 px-3 py-2.5">
-                            <div>
-                                <div class="flex items-center gap-2 text-xs text-muted-foreground">
-                                    <KeyRound class="w-3.5 h-3.5" />
-                                    密钥预览
-                                </div>
-                                <div class="font-mono text-xs mt-1.5 break-all leading-5">{{ jwtState.secret_preview }}</div>
-                            </div>
-
-                            <div class="mt-auto flex justify-end gap-2 pt-2">
-                                <Button size="sm" @click.stop="doJWTAction('rotate')" :disabled="jwtActing !== ''">
-                                    <Loader2 v-if="jwtActing === 'rotate'" class="w-4 h-4 mr-2 animate-spin" />
-                                    轮换 JWT
-                                </Button>
-                                <Button size="sm" variant="destructive" @click.stop="doJWTAction('invalidate')" :disabled="jwtActing !== ''">
-                                    <Loader2 v-if="jwtActing === 'invalidate'" class="w-4 h-4 mr-2 animate-spin" />
-                                    现有令牌全部失效
-                                </Button>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div class="rounded-lg border border-border/50 bg-background/70 p-4 space-y-4">
-                        <div class="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
-                            <div class="space-y-1">
-                                <div class="text-sm font-medium">应用密钥重加密</div>
-                                <p class="text-xs text-muted-foreground">重新封装应用通信密钥、签名密钥和动态模式私钥密文。</p>
-                            </div>
-                            <div class="flex flex-col gap-2 sm:flex-row sm:items-center">
-                                <Button size="sm" variant="outline" @click.stop="runAppKeyReencryption(true)" :disabled="appKeyActing !== ''">
-                                    <Loader2 v-if="appKeyActing === 'dry-run'" class="w-4 h-4 mr-2 animate-spin" />
-                                    Dry-run
-                                </Button>
-                                <Button
-                                    size="sm"
-                                    variant="destructive"
-                                    @click.stop="runAppKeyReencryption(false)"
-                                    :disabled="appKeyActing !== '' || appKeyConfirmText.trim() !== 'REENCRYPT'"
-                                >
-                                    <Loader2 v-if="appKeyActing === 'execute'" class="w-4 h-4 mr-2 animate-spin" />
-                                    执行重加密
-                                </Button>
-                            </div>
-                        </div>
-
-                        <div class="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_240px] gap-3">
-                            <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
-                                <div class="rounded-md border bg-background/40 px-3 py-2">
-                                    <div class="text-xs text-muted-foreground">应用</div>
-                                    <div class="text-base font-semibold mt-1">{{ appKeyReencryptResult?.checked_apps ?? 0 }}/{{ appKeyReencryptResult?.total_apps ?? 0 }}</div>
-                                </div>
-                                <div class="rounded-md border bg-background/40 px-3 py-2">
-                                    <div class="text-xs text-muted-foreground">字段</div>
-                                    <div class="text-base font-semibold mt-1">{{ appKeyReencryptResult?.checked_fields ?? 0 }}/{{ appKeyReencryptResult?.total_fields ?? 0 }}</div>
-                                </div>
-                                <div class="rounded-md border bg-background/40 px-3 py-2">
-                                    <div class="text-xs text-muted-foreground">已写回</div>
-                                    <div class="text-base font-semibold mt-1">{{ appKeyReencryptResult?.reencrypted_fields ?? 0 }}</div>
-                                </div>
-                                <div class="rounded-md border bg-background/40 px-3 py-2">
-                                    <div class="text-xs text-muted-foreground">失败</div>
-                                    <div class="text-base font-semibold mt-1">{{ appKeyReencryptResult?.failed_fields ?? 0 }}</div>
-                                </div>
-                            </div>
-
-                            <label class="space-y-1 text-xs text-muted-foreground">
-                                <span>确认执行</span>
-                                <input
-                                    v-model="appKeyConfirmText"
-                                    type="text"
-                                    autocomplete="off"
-                                    class="w-full rounded-md border bg-background px-3 py-2 text-sm text-foreground"
-                                    placeholder="REENCRYPT"
-                                    @click.stop
-                                />
-                            </label>
-                        </div>
-
-                        <div v-if="appKeyReencryptResult?.failures.length" class="space-y-2">
-                            <div class="text-xs font-medium text-destructive">失败明细</div>
-                            <Textarea
-                                readonly
-                                class="min-h-[96px] font-mono text-xs"
-                                :model-value="appKeyReencryptResult.failures.map(item => `${item.app_id} ${item.field}: ${item.error}`).join('\n')"
-                            />
-                        </div>
-                    </div>
-                </div>
-            </CardContent>
-        </Card>
+            <div v-if="appKeyReencryptResult?.failures.length" class="space-y-2">
+                <div class="text-xs font-medium text-destructive">失败明细</div>
+                <Textarea
+                    readonly
+                    class="min-h-[80px] font-mono text-xs"
+                    :model-value="appKeyReencryptResult.failures.map(item => `${item.app_id} ${item.field}: ${item.error}`).join('\n')"
+                />
+            </div>
+        </div>
     </div>
 </template>
