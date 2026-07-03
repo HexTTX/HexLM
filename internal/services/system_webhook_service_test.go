@@ -1,6 +1,7 @@
 package services
 
 import (
+	"encoding/json"
 	"testing"
 	"time"
 
@@ -73,6 +74,28 @@ func TestSystemWebhookServiceChannelCRUDMasksSecrets(t *testing.T) {
 	require.Error(t, err)
 }
 
+func TestSystemWebhookServiceMasksBarkURLWithVisibleOrigin(t *testing.T) {
+	db := setupSystemWebhookServiceTestDB(t)
+	service := NewSystemWebhookService(db)
+
+	channel := &models.WebhookChannel{
+		Name:       "Bark",
+		Provider:   models.WebhookProviderBark,
+		Enabled:    true,
+		ConfigJSON: `{"bark_url":"https://api.day.app/uTLJsa0cT6vzhUUyGeEW"}`,
+	}
+	require.NoError(t, service.CreateChannel(channel))
+
+	list, err := service.ListChannels(SystemWebhookChannelFilters{Provider: models.WebhookProviderBark}, 1, 20)
+	require.NoError(t, err)
+	require.Len(t, list.Items, 1)
+
+	config := map[string]string{}
+	require.NoError(t, json.Unmarshal([]byte(list.Items[0].ConfigJSON), &config))
+	require.Equal(t, "https://api.day.app/********************", config["bark_url"])
+	require.NotContains(t, list.Items[0].ConfigJSON, "uTLJsa0cT6vzhUUyGeEW")
+}
+
 func TestSystemWebhookServiceCreateChannelPreservesDisabledFlag(t *testing.T) {
 	db := setupSystemWebhookServiceTestDB(t)
 	service := NewSystemWebhookService(db)
@@ -91,19 +114,19 @@ func TestSystemWebhookServiceCreateChannelPreservesDisabledFlag(t *testing.T) {
 }
 
 func TestSystemWebhookServiceRejectsNonNotificationProviders(t *testing.T) {
-		require.False(t, IsSupportedWebhookProvider("gogs"))
-		require.False(t, IsSupportedWebhookProvider("packagist"))
+	require.False(t, IsSupportedWebhookProvider("gogs"))
+	require.False(t, IsSupportedWebhookProvider("packagist"))
 
-		db := setupSystemWebhookServiceTestDB(t)
-		service := NewSystemWebhookService(db)
-		err := service.CreateChannel(&models.WebhookChannel{
-			Name:       "Packagist",
-			Provider:   "packagist",
-			Enabled:    true,
-			ConfigJSON: `{"url":"https://packagist.org/api/update-package"}`,
-		})
-		require.ErrorIs(t, err, ErrInvalidWebhookProvider)
-	}
+	db := setupSystemWebhookServiceTestDB(t)
+	service := NewSystemWebhookService(db)
+	err := service.CreateChannel(&models.WebhookChannel{
+		Name:       "Packagist",
+		Provider:   "packagist",
+		Enabled:    true,
+		ConfigJSON: `{"url":"https://packagist.org/api/update-package"}`,
+	})
+	require.ErrorIs(t, err, ErrInvalidWebhookProvider)
+}
 
 func TestSystemWebhookServiceOrdersAndSortsChannels(t *testing.T) {
 	db := setupSystemWebhookServiceTestDB(t)

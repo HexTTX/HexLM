@@ -3,6 +3,7 @@ package services
 import (
 	"encoding/json"
 	"errors"
+	"net/url"
 	"strings"
 	"time"
 
@@ -518,7 +519,11 @@ func maskWebhookConfig(config string) string {
 	for key, value := range data {
 		if isWebhookSecretKey(key) {
 			if text, ok := value.(string); ok {
-				data[key] = maskSecretValue(text)
+				if isWebhookURLKey(key) {
+					data[key] = maskWebhookURLValue(text)
+				} else {
+					data[key] = maskSecretValue(text)
+				}
 			}
 		}
 	}
@@ -559,14 +564,38 @@ func isWebhookSecretKey(key string) bool {
 		strings.Contains(normalized, "url")
 }
 
+func isWebhookURLKey(key string) bool {
+	return strings.Contains(strings.ToLower(key), "url")
+}
+
+func maskWebhookURLValue(value string) string {
+	if value == "" {
+		return ""
+	}
+	parsed, err := url.Parse(value)
+	if err != nil || parsed.Scheme == "" || parsed.Host == "" {
+		return maskSecretValue(value)
+	}
+	origin := parsed.Scheme + "://" + parsed.Host
+	if parsed.Path == "" && parsed.RawQuery == "" && parsed.Fragment == "" {
+		return origin
+	}
+	secretPart := strings.TrimPrefix(value, origin+"/")
+	if secretPart == value {
+		secretPart = strings.TrimPrefix(value, origin)
+	}
+	return origin + "/" + strings.Repeat("*", len([]rune(secretPart)))
+}
+
 func maskSecretValue(value string) string {
 	if value == "" {
 		return ""
 	}
-	if len(value) <= 4 {
+	runes := []rune(value)
+	if len(runes) <= 4 {
 		return "****"
 	}
-	return value[:2] + "****" + value[len(value)-2:]
+	return string(runes[:2]) + "****" + string(runes[len(runes)-2:])
 }
 
 func isMaskedSecretValue(value string) bool {
