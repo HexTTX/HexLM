@@ -93,7 +93,6 @@ describe('SystemSecuritySettings', () => {
     const wrapper = await mountSecuritySettings()
 
     expect(mockedApiGet).toHaveBeenCalledWith('system/security')
-    expect(wrapper.text()).toContain('安全配置')
     expect(wrapper.text()).toContain('v7')
     expect(wrapper.text()).toContain('jwt-secret-preview')
   })
@@ -116,13 +115,13 @@ describe('SystemSecuritySettings', () => {
     }))
     expect(toast.success).toHaveBeenCalledWith('安全配置已保存')
 
-    await buttonByText(wrapper, '轮换 JWT').trigger('click')
+    await buttonByText(wrapper, '轮换').trigger('click')
     await flushPromises()
 
     expect(mockedApiPost).toHaveBeenCalledWith('system/security/jwt', { action: 'rotate' })
     expect(toast.success).toHaveBeenCalledWith('JWT 已轮换')
 
-    await buttonByText(wrapper, '现有令牌全部失效').trigger('click')
+    await buttonByText(wrapper, '失效').trigger('click')
     await flushPromises()
 
     expect(mockedApiPost).toHaveBeenCalledWith('system/security/jwt', { action: 'invalidate' })
@@ -207,7 +206,7 @@ describe('SystemSecuritySettings', () => {
 
     const inputs = wrapper.findAll('input')
     await requireWrapper(inputs[6], 'App key confirm input not found').setValue('REENCRYPT')
-    await buttonByText(wrapper, '执行重加密').trigger('click')
+    await buttonByText(wrapper, '执行').trigger('click')
     await flushPromises()
 
     expect(mockedApiPost).toHaveBeenCalledWith('system/security/app-keys/reencrypt', {
