@@ -50,7 +50,9 @@ import {
     TooltipTrigger,
 } from "@/components/ui/tooltip";
 import WebhookBarkAdvancedDialog from "./WebhookBarkAdvancedDialog.vue";
+import WebhookDingtalkAdvancedDialog from "./WebhookDingtalkAdvancedDialog.vue";
 import WebhookDiscordAdvancedDialog from "./WebhookDiscordAdvancedDialog.vue";
+import WebhookFeishuAdvancedDialog from "./WebhookFeishuAdvancedDialog.vue";
 import WebhookGenericAdvancedDialog from "./WebhookGenericAdvancedDialog.vue";
 import WebhookSlackAdvancedDialog from "./WebhookSlackAdvancedDialog.vue";
 import WebhookTelegramAdvancedDialog from "./WebhookTelegramAdvancedDialog.vue";
@@ -190,7 +192,9 @@ const isWebhookTemplateSettingsExpanded = ref(false);
 const selectedWebhookTemplateKind = ref<WebhookTemplateKind>("general");
 const isTestingWebhookChannel = ref(false);
 const barkAdvancedDialogOpen = ref(false);
+const dingtalkAdvancedDialogOpen = ref(false);
 const discordAdvancedDialogOpen = ref(false);
+const feishuAdvancedDialogOpen = ref(false);
 const genericAdvancedDialogOpen = ref(false);
 const slackAdvancedDialogOpen = ref(false);
 const telegramAdvancedDialogOpen = ref(false);
@@ -444,18 +448,6 @@ const channelConfigFields: Record<WebhookChannelKey, WebhookConfigField[]> = {
             configKey: "webhook_url",
             required: true,
         },
-        {
-            key: "secret",
-            label: "加签密钥 Secret",
-            kind: "password",
-            placeholder: "SEC...",
-        },
-        {
-            key: "keyword",
-            label: "关键词",
-            kind: "text",
-            placeholder: "可选，安全设置关键词",
-        },
     ],
     wecom: [
         {
@@ -495,12 +487,6 @@ const channelConfigFields: Record<WebhookChannelKey, WebhookConfigField[]> = {
             placeholder: "https://open.feishu.cn/open-apis/bot/v2/hook/...",
             configKey: "webhook_url",
             required: true,
-        },
-        {
-            key: "secret",
-            label: "签名密钥 Secret",
-            kind: "password",
-            placeholder: "可选，启用签名校验时填写",
         },
     ],
     matrix: [
@@ -620,6 +606,13 @@ const discordAdvancedFieldMappings: { key: string; configKey?: string }[] = [
     { key: "apiBase", configKey: "api_base" },
     { key: "color" },
 ];
+const dingtalkAdvancedFieldMappings: { key: string; configKey?: string }[] = [
+    { key: "secret" },
+    { key: "keyword" },
+];
+const feishuAdvancedFieldMappings: { key: string; configKey?: string }[] = [
+    { key: "secret" },
+];
 const genericAdvancedFieldMappings: { key: string; configKey?: string }[] = [
     { key: "headersJson", configKey: "headers_json" },
 ];
@@ -634,14 +627,18 @@ const webhookConfigFieldsForProvider = (provider: WebhookChannelKey) => [
     ...channelConfigFields[provider],
     ...(provider === "bark" ? barkAdvancedFieldMappings : []),
     ...(provider === "telegram" ? telegramAdvancedFieldMappings : []),
+    ...(provider === "dingtalk" ? dingtalkAdvancedFieldMappings : []),
     ...(provider === "discord" ? discordAdvancedFieldMappings : []),
+    ...(provider === "feishu" ? feishuAdvancedFieldMappings : []),
     ...(provider === "generic" ? genericAdvancedFieldMappings : []),
     ...(provider === "slack" ? slackAdvancedFieldMappings : []),
 ] as WebhookConfigField[];
 const hasWebhookAdvancedConfig = computed(
     () =>
         selectedWebhookChannel.value === "bark" ||
+        selectedWebhookChannel.value === "dingtalk" ||
         selectedWebhookChannel.value === "discord" ||
+        selectedWebhookChannel.value === "feishu" ||
         selectedWebhookChannel.value === "generic" ||
         selectedWebhookChannel.value === "slack" ||
         selectedWebhookChannel.value === "telegram",
@@ -652,6 +649,12 @@ const webhookAdvancedButtonTestId = computed(() => {
     }
     if (selectedWebhookChannel.value === "discord") {
         return "webhook-discord-advanced-button";
+    }
+    if (selectedWebhookChannel.value === "dingtalk") {
+        return "webhook-dingtalk-advanced-button";
+    }
+    if (selectedWebhookChannel.value === "feishu") {
+        return "webhook-feishu-advanced-button";
     }
     if (selectedWebhookChannel.value === "generic") {
         return "webhook-generic-advanced-button";
@@ -668,6 +671,14 @@ const openWebhookAdvancedConfigDialog = () => {
     }
     if (selectedWebhookChannel.value === "discord") {
         discordAdvancedDialogOpen.value = true;
+        return;
+    }
+    if (selectedWebhookChannel.value === "dingtalk") {
+        dingtalkAdvancedDialogOpen.value = true;
+        return;
+    }
+    if (selectedWebhookChannel.value === "feishu") {
+        feishuAdvancedDialogOpen.value = true;
         return;
     }
     if (selectedWebhookChannel.value === "generic") {
@@ -1992,8 +2003,16 @@ onBeforeUnmount(() => {
             v-model:open="barkAdvancedDialogOpen"
             :config="webhookConfigForm"
         />
+        <WebhookDingtalkAdvancedDialog
+            v-model:open="dingtalkAdvancedDialogOpen"
+            :config="webhookConfigForm"
+        />
         <WebhookDiscordAdvancedDialog
             v-model:open="discordAdvancedDialogOpen"
+            :config="webhookConfigForm"
+        />
+        <WebhookFeishuAdvancedDialog
+            v-model:open="feishuAdvancedDialogOpen"
             :config="webhookConfigForm"
         />
         <WebhookGenericAdvancedDialog

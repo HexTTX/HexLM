@@ -680,6 +680,45 @@ describe('SystemWebhooks', () => {
         color: '#ff6b35'
       })
     }))
+
+    await wrapper.get('[data-testid="webhook-channel-option-dingtalk"]').trigger('click')
+    await wrapper.get('[data-testid="webhook-config-field-name"]').setValue('钉钉告警')
+    await wrapper.get('[data-testid="webhook-config-field-webhookUrl"]').setValue('https://oapi.dingtalk.com/robot/send?access_token=test')
+    expect(wrapper.get('[data-testid="webhook-config-field-wrapper-webhookUrl"]').classes()).toContain('xl:col-span-2')
+    expect(wrapper.find('[data-testid="webhook-config-field-secret"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="webhook-config-field-keyword"]').exists()).toBe(false)
+    await wrapper.get('[data-testid="webhook-dingtalk-advanced-button"]').trigger('click')
+    expect(wrapper.get('[data-testid="webhook-dingtalk-advanced-dialog"]').text()).toContain('钉钉更多配置')
+    await wrapper.get('[data-testid="webhook-dingtalk-advanced-field-secret"]').setValue('SEC_test')
+    await wrapper.get('[data-testid="webhook-dingtalk-advanced-field-keyword"]').setValue('HexLM')
+    await wrapper.get('[data-testid="webhook-dingtalk-advanced-confirm-button"]').trigger('click')
+    await wrapper.get('[data-testid="webhook-config-inline-save-button"]').trigger('click')
+    await flushPromises()
+    expect(mockedApiPost).toHaveBeenLastCalledWith('system/webhooks', expect.objectContaining({
+      provider: 'dingtalk',
+      config: expect.objectContaining({
+        secret: 'SEC_test',
+        keyword: 'HexLM'
+      })
+    }))
+
+    await wrapper.get('[data-testid="webhook-channel-option-feishu"]').trigger('click')
+    await wrapper.get('[data-testid="webhook-config-field-name"]').setValue('飞书告警')
+    await wrapper.get('[data-testid="webhook-config-field-webhookUrl"]').setValue('https://open.feishu.cn/open-apis/bot/v2/hook/test')
+    expect(wrapper.get('[data-testid="webhook-config-field-wrapper-webhookUrl"]').classes()).toContain('xl:col-span-2')
+    expect(wrapper.find('[data-testid="webhook-config-field-secret"]').exists()).toBe(false)
+    await wrapper.get('[data-testid="webhook-feishu-advanced-button"]').trigger('click')
+    expect(wrapper.get('[data-testid="webhook-feishu-advanced-dialog"]').text()).toContain('飞书更多配置')
+    await wrapper.get('[data-testid="webhook-feishu-advanced-field-secret"]').setValue('feishu-secret')
+    await wrapper.get('[data-testid="webhook-feishu-advanced-confirm-button"]').trigger('click')
+    await wrapper.get('[data-testid="webhook-config-inline-save-button"]').trigger('click')
+    await flushPromises()
+    expect(mockedApiPost).toHaveBeenLastCalledWith('system/webhooks', expect.objectContaining({
+      provider: 'feishu',
+      config: expect.objectContaining({
+        secret: 'feishu-secret'
+      })
+    }))
   })
 
   it('switches webhook channel configuration fields by selected channel', async () => {
