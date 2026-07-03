@@ -583,7 +583,12 @@ describe('SystemWebhooks', () => {
     await wrapper.get('[data-testid="webhook-channel-option-generic"]').trigger('click')
     await wrapper.get('[data-testid="webhook-config-field-name"]').setValue('通用告警')
     await wrapper.get('[data-testid="webhook-config-field-webhookUrl"]').setValue('https://example.test/webhook')
-    await wrapper.get('[data-testid="webhook-config-field-headersJson"]').setValue('{"Authorization":"Bearer token"}')
+    expect(wrapper.get('[data-testid="webhook-config-field-wrapper-webhookUrl"]').classes()).toContain('xl:col-span-2')
+    expect(wrapper.find('[data-testid="webhook-config-field-headersJson"]').exists()).toBe(false)
+    await wrapper.get('[data-testid="webhook-generic-advanced-button"]').trigger('click')
+    expect(wrapper.get('[data-testid="webhook-generic-advanced-dialog"]').text()).toContain('通用钩子更多配置')
+    await wrapper.get('[data-testid="webhook-generic-advanced-field-headersJson"]').setValue('{"Authorization":"Bearer token"}')
+    await wrapper.get('[data-testid="webhook-generic-advanced-confirm-button"]').trigger('click')
     await wrapper.get('[data-testid="webhook-config-inline-save-button"]').trigger('click')
     await flushPromises()
     expect(mockedApiPost).toHaveBeenLastCalledWith('system/webhooks', expect.objectContaining({
@@ -649,14 +654,27 @@ describe('SystemWebhooks', () => {
     await wrapper.get('[data-testid="webhook-channel-option-slack"]').trigger('click')
     await wrapper.get('[data-testid="webhook-config-field-name"]').setValue('Slack 告警')
     await wrapper.get('[data-testid="webhook-config-field-webhookUrl"]').setValue('https://hooks.slack.com/services/test')
-    await wrapper.get('[data-testid="webhook-config-field-iconEmoji"]').setValue(':rotating_light:')
-    await wrapper.get('[data-testid="webhook-config-field-iconUrl"]').setValue('https://example.test/icon.png')
-    await wrapper.get('[data-testid="webhook-config-field-color"]').setValue('#ff6b35')
+    expect(wrapper.get('[data-testid="webhook-config-field-wrapper-webhookUrl"]').classes()).toContain('xl:col-span-2')
+    expect(wrapper.find('[data-testid="webhook-config-field-channel"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="webhook-config-field-username"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="webhook-config-field-iconEmoji"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="webhook-config-field-iconUrl"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="webhook-config-field-color"]').exists()).toBe(false)
+    await wrapper.get('[data-testid="webhook-slack-advanced-button"]').trigger('click')
+    expect(wrapper.get('[data-testid="webhook-slack-advanced-dialog"]').text()).toContain('Slack 更多配置')
+    await wrapper.get('[data-testid="webhook-slack-advanced-field-channel"]').setValue('#alerts')
+    await wrapper.get('[data-testid="webhook-slack-advanced-field-username"]').setValue('HexLM')
+    await wrapper.get('[data-testid="webhook-slack-advanced-field-iconEmoji"]').setValue(':rotating_light:')
+    await wrapper.get('[data-testid="webhook-slack-advanced-field-iconUrl"]').setValue('https://example.test/icon.png')
+    await wrapper.get('[data-testid="webhook-slack-advanced-field-color"]').setValue('#ff6b35')
+    await wrapper.get('[data-testid="webhook-slack-advanced-confirm-button"]').trigger('click')
     await wrapper.get('[data-testid="webhook-config-inline-save-button"]').trigger('click')
     await flushPromises()
     expect(mockedApiPost).toHaveBeenLastCalledWith('system/webhooks', expect.objectContaining({
       provider: 'slack',
       config: expect.objectContaining({
+        channel: '#alerts',
+        username: 'HexLM',
         icon_emoji: ':rotating_light:',
         icon_url: 'https://example.test/icon.png',
         color: '#ff6b35'

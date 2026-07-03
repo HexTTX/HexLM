@@ -51,6 +51,8 @@ import {
 } from "@/components/ui/tooltip";
 import WebhookBarkAdvancedDialog from "./WebhookBarkAdvancedDialog.vue";
 import WebhookDiscordAdvancedDialog from "./WebhookDiscordAdvancedDialog.vue";
+import WebhookGenericAdvancedDialog from "./WebhookGenericAdvancedDialog.vue";
+import WebhookSlackAdvancedDialog from "./WebhookSlackAdvancedDialog.vue";
 import WebhookTelegramAdvancedDialog from "./WebhookTelegramAdvancedDialog.vue";
 import WebhookDeliveryDetailDialog from "./WebhookDeliveryDetailDialog.vue";
 import api from "@/lib/axios";
@@ -189,6 +191,8 @@ const selectedWebhookTemplateKind = ref<WebhookTemplateKind>("general");
 const isTestingWebhookChannel = ref(false);
 const barkAdvancedDialogOpen = ref(false);
 const discordAdvancedDialogOpen = ref(false);
+const genericAdvancedDialogOpen = ref(false);
+const slackAdvancedDialogOpen = ref(false);
 const telegramAdvancedDialogOpen = ref(false);
 const deleteDialogOpen = ref(false);
 const deletingWebhookChannel = ref<SavedWebhookChannel | null>(null);
@@ -392,14 +396,6 @@ const channelConfigFields: Record<WebhookChannelKey, WebhookConfigField[]> = {
             configKey: "url",
             required: true,
         },
-        {
-            key: "headersJson",
-            label: "请求 Headers JSON",
-            kind: "text",
-            placeholder: '{"Authorization":"Bearer ..."}',
-            configKey: "headers_json",
-            autocomplete: "off",
-        },
     ],
     telegram: [
         {
@@ -479,38 +475,6 @@ const channelConfigFields: Record<WebhookChannelKey, WebhookConfigField[]> = {
             placeholder: "https://hooks.slack.com/services/...",
             configKey: "webhook_url",
             required: true,
-        },
-        {
-            key: "channel",
-            label: "频道",
-            kind: "text",
-            placeholder: "可选，例如 #alerts",
-        },
-        {
-            key: "username",
-            label: "用户名",
-            kind: "text",
-            placeholder: "可选，覆盖机器人名称",
-        },
-        {
-            key: "iconEmoji",
-            label: "图标 Emoji",
-            kind: "text",
-            placeholder: "可选，例如 :rotating_light:",
-            configKey: "icon_emoji",
-        },
-        {
-            key: "iconUrl",
-            label: "图标 URL",
-            kind: "url",
-            placeholder: "可选，例如 https://example.com/icon.png",
-            configKey: "icon_url",
-        },
-        {
-            key: "color",
-            label: "附件颜色",
-            kind: "text",
-            placeholder: "可选，例如 #ff6b35",
         },
     ],
     teams: [
@@ -656,16 +620,30 @@ const discordAdvancedFieldMappings: { key: string; configKey?: string }[] = [
     { key: "apiBase", configKey: "api_base" },
     { key: "color" },
 ];
+const genericAdvancedFieldMappings: { key: string; configKey?: string }[] = [
+    { key: "headersJson", configKey: "headers_json" },
+];
+const slackAdvancedFieldMappings: { key: string; configKey?: string }[] = [
+    { key: "channel" },
+    { key: "username" },
+    { key: "iconEmoji", configKey: "icon_emoji" },
+    { key: "iconUrl", configKey: "icon_url" },
+    { key: "color" },
+];
 const webhookConfigFieldsForProvider = (provider: WebhookChannelKey) => [
     ...channelConfigFields[provider],
     ...(provider === "bark" ? barkAdvancedFieldMappings : []),
     ...(provider === "telegram" ? telegramAdvancedFieldMappings : []),
     ...(provider === "discord" ? discordAdvancedFieldMappings : []),
+    ...(provider === "generic" ? genericAdvancedFieldMappings : []),
+    ...(provider === "slack" ? slackAdvancedFieldMappings : []),
 ] as WebhookConfigField[];
 const hasWebhookAdvancedConfig = computed(
     () =>
         selectedWebhookChannel.value === "bark" ||
         selectedWebhookChannel.value === "discord" ||
+        selectedWebhookChannel.value === "generic" ||
+        selectedWebhookChannel.value === "slack" ||
         selectedWebhookChannel.value === "telegram",
 );
 const webhookAdvancedButtonTestId = computed(() => {
@@ -674,6 +652,12 @@ const webhookAdvancedButtonTestId = computed(() => {
     }
     if (selectedWebhookChannel.value === "discord") {
         return "webhook-discord-advanced-button";
+    }
+    if (selectedWebhookChannel.value === "generic") {
+        return "webhook-generic-advanced-button";
+    }
+    if (selectedWebhookChannel.value === "slack") {
+        return "webhook-slack-advanced-button";
     }
     return "webhook-bark-advanced-button";
 });
@@ -684,6 +668,14 @@ const openWebhookAdvancedConfigDialog = () => {
     }
     if (selectedWebhookChannel.value === "discord") {
         discordAdvancedDialogOpen.value = true;
+        return;
+    }
+    if (selectedWebhookChannel.value === "generic") {
+        genericAdvancedDialogOpen.value = true;
+        return;
+    }
+    if (selectedWebhookChannel.value === "slack") {
+        slackAdvancedDialogOpen.value = true;
         return;
     }
     if (selectedWebhookChannel.value === "telegram") {
@@ -1452,10 +1444,7 @@ onBeforeUnmount(() => {
                                                     ? ''
                                                     : 'space-y-1.5',
                                                 field.key === 'barkUrl' ||
-                                                    (selectedWebhookChannel ===
-                                                        'discord' &&
-                                                        field.key ===
-                                                            'webhookUrl')
+                                                    field.key === 'webhookUrl'
                                                     ? 'xl:col-span-2'
                                                     : '',
                                             )
@@ -2005,6 +1994,14 @@ onBeforeUnmount(() => {
         />
         <WebhookDiscordAdvancedDialog
             v-model:open="discordAdvancedDialogOpen"
+            :config="webhookConfigForm"
+        />
+        <WebhookGenericAdvancedDialog
+            v-model:open="genericAdvancedDialogOpen"
+            :config="webhookConfigForm"
+        />
+        <WebhookSlackAdvancedDialog
+            v-model:open="slackAdvancedDialogOpen"
             :config="webhookConfigForm"
         />
         <WebhookTelegramAdvancedDialog
