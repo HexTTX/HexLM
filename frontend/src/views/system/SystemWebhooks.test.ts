@@ -4,6 +4,12 @@ import { defineComponent } from 'vue'
 import SystemWebhooks from './SystemWebhooks.vue'
 import api from '@/lib/axios'
 
+const toast = {
+  success: vi.fn(),
+  warning: vi.fn(),
+  error: vi.fn()
+}
+
 vi.mock('@/lib/axios', () => ({
   default: {
     get: vi.fn(),
@@ -11,6 +17,10 @@ vi.mock('@/lib/axios', () => ({
     put: vi.fn(),
     delete: vi.fn()
   }
+}))
+
+vi.mock('@/composables/useToast', () => ({
+  useToast: () => toast
 }))
 
 vi.mock('@/components/ui/select', () => ({
@@ -242,6 +252,7 @@ describe('SystemWebhooks', () => {
     expect(wrapper.get('[data-testid="webhook-saved-channel-item-wh_created"]').text()).toContain('运维通知')
     expect(wrapper.get('[data-testid="webhook-saved-channel-item-wh_created"]').text()).not.toContain('Telegram 通道 1')
     expect(wrapper.get('[data-testid="webhook-saved-channel-item-wh_created"]').attributes('aria-pressed')).toBe('true')
+    expect(toast.success).toHaveBeenCalledWith('渠道配置已保存')
   })
 
   it('applies the recommended Bark notification level to new channels', async () => {
@@ -370,6 +381,32 @@ describe('SystemWebhooks', () => {
     }))
     expect(mockedApiPost).not.toHaveBeenCalledWith('system/webhooks', expect.anything())
     expect(wrapper.get('[data-testid="webhook-saved-channel-item-wh_existing"]').text()).toContain('Bark 生产告警')
+  })
+
+  it('updates a saved webhook channel without changing the list order', async () => {
+    mockedApiGet.mockImplementation((url: string) => {
+      if (url === 'system/webhook-deliveries') return Promise.resolve({ data: { total: 0, items: [] } })
+      return Promise.resolve({ data: structuredClone(multiChannelPayload) })
+    })
+    mockedApiPut.mockResolvedValueOnce({
+      data: {
+        ...structuredClone(multiChannelPayload.items[1]),
+        name: '第二渠道更新',
+        config: '{"bot_token":"****","chat_id":"-1001234567890"}'
+      }
+    })
+    const wrapper = mount(SystemWebhooks)
+    await flushPromises()
+
+    await wrapper.get('[data-testid="webhook-saved-channel-item-wh_second"]').trigger('click')
+    await wrapper.get('[data-testid="webhook-config-field-name"]').setValue('第二渠道更新')
+    await wrapper.get('[data-testid="webhook-config-inline-save-button"]').trigger('click')
+    await flushPromises()
+
+    const items = wrapper.findAll('[data-testid^="webhook-saved-channel-item-"]')
+    expect(items[0]?.text()).toContain('第一渠道')
+    expect(items[1]?.text()).toContain('第二渠道更新')
+    expect(toast.success).toHaveBeenCalledWith('渠道配置已更新')
   })
 
   it('moves saved webhook channels with boundary actions and persists order', async () => {

@@ -96,6 +96,55 @@ func TestSystemWebhookServiceMasksBarkURLWithVisibleOrigin(t *testing.T) {
 	require.NotContains(t, list.Items[0].ConfigJSON, "uTLJsa0cT6vzhUUyGeEW")
 }
 
+func TestSystemWebhookServiceMasksGenericHeadersAndPreservesMaskedUpdates(t *testing.T) {
+	db := setupSystemWebhookServiceTestDB(t)
+	service := NewSystemWebhookService(db)
+
+	channel := &models.WebhookChannel{
+		Name:       "Generic",
+		Provider:   models.WebhookProviderGeneric,
+		Enabled:    true,
+		ConfigJSON: `{"url":"https://example.test/webhook","headers_json":"{\"Authorization\":\"Bearer secret-token\",\"X-Api-Key\":\"api-secret\",\"X-Trace\":\"trace-1\"}","headers":{"X-Webhook-Token":"header-secret","X-Plain":"plain"}}`,
+	}
+	require.NoError(t, service.CreateChannel(channel))
+
+	stored, err := service.GetChannel(channel.ChannelID)
+	require.NoError(t, err)
+	require.NotContains(t, stored.ConfigJSON, "secret-token")
+	require.NotContains(t, stored.ConfigJSON, "api-secret")
+	require.NotContains(t, stored.ConfigJSON, "header-secret")
+	require.Contains(t, stored.ConfigJSON, "trace-1")
+	require.Contains(t, stored.ConfigJSON, "plain")
+	require.Contains(t, stored.ConfigJSON, "****")
+
+	updated, err := service.UpdateChannel(channel.ChannelID, WebhookChannelUpdates{
+		ConfigJSON: stored.ConfigJSON,
+		UpdatedBy:  "admin-1",
+	})
+	require.NoError(t, err)
+	require.NotContains(t, updated.ConfigJSON, "secret-token")
+
+	maskedConfig := map[string]interface{}{}
+	require.NoError(t, json.Unmarshal([]byte(stored.ConfigJSON), &maskedConfig))
+	maskedConfig["headers_json"] = `{"Authorization":"Be****en","X-Api-Key":"ap****et","X-Trace":"trace-2"}`
+	maskedConfig["headers"] = map[string]interface{}{"X-Webhook-Token": "he****et", "X-Plain": "plain-2"}
+	incoming, err := json.Marshal(maskedConfig)
+	require.NoError(t, err)
+	_, err = service.UpdateChannel(channel.ChannelID, WebhookChannelUpdates{
+		ConfigJSON: string(incoming),
+		UpdatedBy:  "admin-2",
+	})
+	require.NoError(t, err)
+
+	var raw models.WebhookChannel
+	require.NoError(t, db.Where("channel_id = ?", channel.ChannelID).First(&raw).Error)
+	require.Contains(t, raw.ConfigJSON, "secret-token")
+	require.Contains(t, raw.ConfigJSON, "api-secret")
+	require.Contains(t, raw.ConfigJSON, "header-secret")
+	require.Contains(t, raw.ConfigJSON, "trace-2")
+	require.Contains(t, raw.ConfigJSON, "plain-2")
+}
+
 func TestSystemWebhookServiceCreateChannelPreservesDisabledFlag(t *testing.T) {
 	db := setupSystemWebhookServiceTestDB(t)
 	service := NewSystemWebhookService(db)

@@ -887,9 +887,11 @@ const saveDraftWebhookChannel = async () => {
     }
     try {
         const payload = buildWebhookPayload();
-        const response = selectedSavedWebhookChannelId.value
+        const savedChannelId = selectedSavedWebhookChannelId.value;
+        const isUpdate = Boolean(savedChannelId);
+        const response = isUpdate
             ? await api.put<SystemWebhookChannelDTO>(
-                  `system/webhooks/${selectedSavedWebhookChannelId.value}`,
+                  `system/webhooks/${savedChannelId}`,
                   payload,
               )
             : await api.post<SystemWebhookChannelDTO>(
@@ -899,14 +901,16 @@ const saveDraftWebhookChannel = async () => {
         const savedChannel = mapWebhookChannelDTO(response.data);
         if (!savedChannel) return;
 
-        savedWebhookChannels.value = [
-            savedChannel,
-            ...savedWebhookChannels.value.filter(
-                (channel) => channel.id !== savedChannel.id,
-            ),
-        ];
+        const existingIndex = savedWebhookChannels.value.findIndex(
+            (channel) => channel.id === savedChannel.id,
+        );
+        if (existingIndex >= 0) {
+            savedWebhookChannels.value.splice(existingIndex, 1, savedChannel);
+        } else {
+            savedWebhookChannels.value = [savedChannel, ...savedWebhookChannels.value];
+        }
         applyWebhookChannelToForm(savedChannel);
-        toast.success(selectedSavedWebhookChannelId.value ? '渠道配置已更新' : '渠道配置已保存');
+        toast.success(isUpdate ? '渠道配置已更新' : '渠道配置已保存');
     } catch {
         toast.error('保存失败，请检查配置后重试');
         return;

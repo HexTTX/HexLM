@@ -517,6 +517,10 @@ func maskWebhookConfig(config string) string {
 		return config
 	}
 	for key, value := range data {
+		if isWebhookHeadersKey(key) {
+			data[key] = maskWebhookHeaderConfigValue(value)
+			continue
+		}
 		if isWebhookSecretKey(key) {
 			if text, ok := value.(string); ok {
 				if isWebhookURLKey(key) {
@@ -544,6 +548,10 @@ func mergeWebhookConfig(current, incoming string) string {
 		return incoming
 	}
 	for key, value := range incomingData {
+		if isWebhookHeadersKey(key) {
+			currentData[key] = mergeWebhookHeaderConfigValue(currentData[key], value)
+			continue
+		}
 		if text, ok := value.(string); ok && isWebhookSecretKey(key) && isMaskedSecretValue(text) {
 			continue
 		}
@@ -554,6 +562,96 @@ func mergeWebhookConfig(current, incoming string) string {
 		return incoming
 	}
 	return string(out)
+}
+
+func isWebhookHeadersKey(key string) bool {
+	normalized := strings.ToLower(key)
+	return normalized == "headers" || normalized == "headers_json" || normalized == "headersjson"
+}
+
+func maskWebhookHeaderConfigValue(value interface{}) interface{} {
+	switch typed := value.(type) {
+	case string:
+		var headers map[string]interface{}
+		if err := json.Unmarshal([]byte(typed), &headers); err != nil {
+			return typed
+		}
+		for key, headerValue := range headers {
+			if isWebhookSecretHeaderKey(key) {
+				if text, ok := headerValue.(string); ok {
+					headers[key] = maskSecretValue(text)
+				}
+			}
+		}
+		out, err := json.Marshal(headers)
+		if err != nil {
+			return typed
+		}
+		return string(out)
+	case map[string]interface{}:
+		headers := map[string]interface{}{}
+		for key, headerValue := range typed {
+			if isWebhookSecretHeaderKey(key) {
+				if text, ok := headerValue.(string); ok {
+					headers[key] = maskSecretValue(text)
+					continue
+				}
+			}
+			headers[key] = headerValue
+		}
+		return headers
+	default:
+		return value
+	}
+}
+
+func mergeWebhookHeaderConfigValue(current, incoming interface{}) interface{} {
+	currentHeaders, currentOK := parseWebhookHeaderConfigValue(current)
+	incomingHeaders, incomingOK := parseWebhookHeaderConfigValue(incoming)
+	if !incomingOK {
+		return incoming
+	}
+	if !currentOK {
+		currentHeaders = map[string]interface{}{}
+	}
+	for key, value := range incomingHeaders {
+		if text, ok := value.(string); ok && isWebhookSecretHeaderKey(key) && isMaskedSecretValue(text) {
+			continue
+		}
+		currentHeaders[key] = value
+	}
+	if _, ok := incoming.(string); ok {
+		out, err := json.Marshal(currentHeaders)
+		if err != nil {
+			return incoming
+		}
+		return string(out)
+	}
+	return currentHeaders
+}
+
+func parseWebhookHeaderConfigValue(value interface{}) (map[string]interface{}, bool) {
+	switch typed := value.(type) {
+	case string:
+		var headers map[string]interface{}
+		if err := json.Unmarshal([]byte(typed), &headers); err != nil {
+			return nil, false
+		}
+		return headers, true
+	case map[string]interface{}:
+		return typed, true
+	}
+	return nil, false
+}
+
+func isWebhookSecretHeaderKey(key string) bool {
+	normalized := strings.ToLower(key)
+	return normalized == "authorization" ||
+		normalized == "proxy-authorization" ||
+		strings.Contains(normalized, "token") ||
+		strings.Contains(normalized, "secret") ||
+		strings.Contains(normalized, "api-key") ||
+		strings.Contains(normalized, "apikey")
 }
 
 func isWebhookSecretKey(key string) bool {
