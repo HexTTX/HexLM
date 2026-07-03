@@ -43,6 +43,7 @@ import {
     DialogTitle,
 } from "@/components/ui/dialog";
 import WebhookBarkAdvancedDialog from "./WebhookBarkAdvancedDialog.vue";
+import WebhookTelegramAdvancedDialog from "./WebhookTelegramAdvancedDialog.vue";
 import WebhookDeliveryDetailDialog from "./WebhookDeliveryDetailDialog.vue";
 import api from "@/lib/axios";
 import { cn } from "@/lib/utils";
@@ -179,6 +180,7 @@ const isWebhookTemplateSettingsExpanded = ref(false);
 const selectedWebhookTemplateKind = ref<WebhookTemplateKind>("general");
 const isTestingWebhookChannel = ref(false);
 const barkAdvancedDialogOpen = ref(false);
+const telegramAdvancedDialogOpen = ref(false);
 const deleteDialogOpen = ref(false);
 const deletingWebhookChannel = ref<SavedWebhookChannel | null>(null);
 const deletingWebhookChannelId = ref("");
@@ -406,41 +408,6 @@ const channelConfigFields: Record<WebhookChannelKey, WebhookConfigField[]> = {
             placeholder: "-1001234567890",
             configKey: "chat_id",
             required: true,
-        },
-        {
-            key: "apiBase",
-            label: "API Base / 代理地址",
-            kind: "url",
-            placeholder: "可选，例如 https://telegram-proxy.example.com",
-            configKey: "api_base",
-        },
-        {
-            key: "messageThreadId",
-            label: "话题 ID",
-            kind: "text",
-            placeholder: "可选，群组话题 message_thread_id",
-            configKey: "message_thread_id",
-        },
-        {
-            key: "parseMode",
-            label: "Parse Mode",
-            kind: "text",
-            placeholder: "可选，Markdown / HTML",
-            configKey: "parse_mode",
-        },
-        {
-            key: "disableWebPagePreview",
-            label: "禁用链接预览",
-            kind: "text",
-            placeholder: "可选，true / false",
-            configKey: "disable_web_page_preview",
-        },
-        {
-            key: "disableNotification",
-            label: "静默通知",
-            kind: "text",
-            placeholder: "可选，true / false",
-            configKey: "disable_notification",
         },
     ],
     bark: [
@@ -690,10 +657,35 @@ const barkAdvancedFieldMappings: { key: string; configKey?: string }[] = [
     { key: "groupMapPayment", configKey: "group_map_payment" },
     { key: "groupMapSystem", configKey: "group_map_system" },
 ];
+const telegramAdvancedFieldMappings: { key: string; configKey?: string }[] = [
+    { key: "apiBase", configKey: "api_base" },
+    { key: "messageThreadId", configKey: "message_thread_id" },
+    { key: "parseMode", configKey: "parse_mode" },
+    {
+        key: "disableWebPagePreview",
+        configKey: "disable_web_page_preview",
+    },
+    { key: "disableNotification", configKey: "disable_notification" },
+];
 const webhookConfigFieldsForProvider = (provider: WebhookChannelKey) => [
     ...channelConfigFields[provider],
     ...(provider === "bark" ? barkAdvancedFieldMappings : []),
+    ...(provider === "telegram" ? telegramAdvancedFieldMappings : []),
 ] as WebhookConfigField[];
+const hasWebhookAdvancedConfig = computed(
+    () =>
+        selectedWebhookChannel.value === "bark" ||
+        selectedWebhookChannel.value === "telegram",
+);
+const openWebhookAdvancedConfigDialog = () => {
+    if (selectedWebhookChannel.value === "bark") {
+        barkAdvancedDialogOpen.value = true;
+        return;
+    }
+    if (selectedWebhookChannel.value === "telegram") {
+        telegramAdvancedDialogOpen.value = true;
+    }
+};
 const isTruthyConfigValue = (value: string | boolean | undefined) =>
     value === true || value === "true" || value === "1";
 const resetWebhookTemplateConfig = () => {
@@ -1462,8 +1454,7 @@ onBeforeUnmount(() => {
                                             >
                                                 <div
                                                     v-if="
-                                                        selectedWebhookChannel ===
-                                                        'bark'
+                                                        hasWebhookAdvancedConfig
                                                     "
                                                     class="min-w-0 flex-1 space-y-1.5"
                                                 >
@@ -1478,9 +1469,14 @@ onBeforeUnmount(() => {
                                                         variant="outline"
                                                         size="sm"
                                                         class="h-8 w-full justify-center border-input bg-card/50 px-3 text-xs text-muted-foreground shadow-none hover:bg-background/70 hover:text-foreground"
-                                                        data-testid="webhook-bark-advanced-button"
+                                                        :data-testid="
+                                                            selectedWebhookChannel ===
+                                                            'telegram'
+                                                                ? 'webhook-telegram-advanced-button'
+                                                                : 'webhook-bark-advanced-button'
+                                                        "
                                                         @click="
-                                                            barkAdvancedDialogOpen = true
+                                                            openWebhookAdvancedConfigDialog
                                                         "
                                                     >
                                                         更多配置
@@ -1924,6 +1920,10 @@ onBeforeUnmount(() => {
         </div>
         <WebhookBarkAdvancedDialog
             v-model:open="barkAdvancedDialogOpen"
+            :config="webhookConfigForm"
+        />
+        <WebhookTelegramAdvancedDialog
+            v-model:open="telegramAdvancedDialogOpen"
             :config="webhookConfigForm"
         />
         <WebhookDeliveryDetailDialog
