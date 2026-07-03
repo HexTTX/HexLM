@@ -223,7 +223,7 @@ func alertReconciliationErrors(report *ReconciliationReport, runErr error, error
 		errorCount = 1
 	}
 
-	alert.Send(alert.LevelWarning,
+	alert.SendEvent("reconciliation.mismatch", alert.LevelWarning,
 		fmt.Sprintf("payment_reconciliation_errors:%s", models.PaymentReconciliationTaskOrders),
 		"支付对账出现错误",
 		fmt.Sprintf("对账任务发现 %d 个错误，需检查支付渠道或订单状态同步", errorCount),
@@ -440,7 +440,7 @@ func StartReconciliationScheduler() {
 		defer func() {
 			if r := recover(); r != nil {
 				kit.SugaredLogger.Error("reconciliation scheduler panicked: %v", r)
-				alert.Send(alert.LevelCritical,
+				alert.SendEvent("system.scheduler_panic", alert.LevelCritical,
 					"scheduler_panic:reconciliation",
 					"对账调度器崩溃",
 					fmt.Sprintf("对账调度器 goroutine panic，已停止，依赖对账补单的丢单将无法恢复，需运维介入: %v", r),

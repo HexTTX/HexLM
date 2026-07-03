@@ -89,7 +89,7 @@ func AlipayCallback(c *gin.Context) {
 				kit.Logger.Error("payment callback success handling failed", fields...)
 			}
 			// 用户已付款但本地发货失败 —— 资金类静默故障，必须告警运维
-			alert.Send(alert.LevelCritical,
+			alert.SendEvent("order.delivery_failed", alert.LevelCritical,
 				"payment_success_handler_failed:"+notification.OrderNo,
 				"支付成功但发货处理失败",
 				"用户已付款，但本地订单/发货事务失败，支付方将重试；若持续失败需运维介入",
@@ -179,7 +179,7 @@ func WxpayCallback(c *gin.Context) {
 				kit.Logger.Error("payment callback success handling failed", fields...)
 			}
 			// 用户已付款但本地发货失败 —— 资金类静默故障，必须告警运维
-			alert.Send(alert.LevelCritical,
+			alert.SendEvent("order.delivery_failed", alert.LevelCritical,
 				"payment_success_handler_failed:"+notification.OrderNo,
 				"支付成功但发货处理失败",
 				"用户已付款，但本地订单/发货事务失败，支付方将重试；若持续失败需运维介入",
@@ -241,7 +241,7 @@ func paymentCallbackLogFields(c *gin.Context, channelCode string, notification *
 }
 
 func alertPaymentCallbackProviderCreationFailed(channelCode, provider string, err error) {
-	alert.Send(alert.LevelCritical,
+	alert.SendEvent("payment.callback_failed", alert.LevelCritical,
 		"payment_callback_provider_creation_failed:"+provider+":"+channelCode,
 		"支付回调提供商创建失败",
 		"支付渠道配置可能损坏，支付回调无法完成验签和发货处理",
@@ -252,7 +252,7 @@ func alertPaymentCallbackProviderCreationFailed(channelCode, provider string, er
 }
 
 func alertPaymentCallbackVerificationFailed(channelCode, provider string, err error) {
-	alert.Send(alert.LevelWarning,
+	alert.SendEvent("payment.verify_failed", alert.LevelWarning,
 		"payment_callback_verification_failed:"+provider+":"+channelCode,
 		"支付回调验签失败",
 		"支付回调验签失败，可能是渠道密钥不匹配或异常回调",

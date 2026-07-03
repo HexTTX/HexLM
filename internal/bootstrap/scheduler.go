@@ -67,7 +67,7 @@ func startAppScheduler(scheduler appScheduler) {
 			if kit.SugaredLogger != nil {
 				kit.SugaredLogger.Errorf("[任务] 应用调度器启动失败: %s: %v", scheduler.name, r)
 			}
-			alert.Send(alert.LevelCritical,
+			alert.SendEvent("system.scheduler_panic", alert.LevelCritical,
 				"scheduler_startup_panic:"+scheduler.name,
 				"应用调度器启动失败",
 				fmt.Sprintf("应用调度器 %s 启动时 panic，已跳过该调度器并继续启动其它调度器: %v", scheduler.name, r),

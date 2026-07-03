@@ -233,6 +233,26 @@ func TestSend_EnqueuesSystemWebhookOutbox(t *testing.T) {
 	require.Equal(t, "ORD-1", outbox.events[0].Fields["order_no"])
 }
 
+func TestSendEvent_EnqueuesTypedSystemWebhookOutbox(t *testing.T) {
+	c, restore := setup(t)
+	defer restore()
+	outbox := &captureOutbox{}
+	restoreOutbox := SetOutboxForTest(outbox)
+	defer restoreOutbox()
+
+	SendEvent("payment.verify_failed", LevelWarning, "payment-verify:ORD-1", "payment verify failed", "signature mismatch",
+		Field{Key: "order_no", Value: "ORD-1"})
+
+	require.True(t, waitSend(c, 1, time.Second), "legacy sender should still receive typed alerts")
+	require.True(t, waitOutbox(outbox, 1, time.Second), "system webhook outbox should receive typed alerts")
+	outbox.mu.Lock()
+	defer outbox.mu.Unlock()
+	require.Equal(t, "payment.verify_failed", outbox.events[0].Type)
+	require.Equal(t, string(LevelWarning), outbox.events[0].Level)
+	require.Equal(t, "payment verify failed", outbox.events[0].Title)
+	require.Equal(t, "ORD-1", outbox.events[0].Fields["order_no"])
+}
+
 func TestSend_DedupSuppressesOutboxWithinWindow(t *testing.T) {
 	c, restore := setup(t)
 	defer restore()

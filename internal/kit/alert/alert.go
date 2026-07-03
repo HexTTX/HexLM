@@ -172,6 +172,14 @@ func ConfigureOutbox(next Outbox) {
 //
 // alertKey 是防抖键，应为"故障类型 + 业务标识"，如 "refund_exhausted:RF-123"。
 func Send(level Level, alertKey, title, message string, fields ...Field) {
+	SendEvent("system.alert", level, alertKey, title, message, fields...)
+}
+
+// SendEvent 发送指定事件类型的告警。eventType 为空时降级为 system.alert。
+func SendEvent(eventType string, level Level, alertKey, title, message string, fields ...Field) {
+	if eventType == "" {
+		eventType = "system.alert"
+	}
 	mu.Lock()
 	sender := current
 	outboxSender := outbox
@@ -207,7 +215,7 @@ func Send(level Level, alertKey, title, message string, fields ...Field) {
 		Source:    c.Source,
 	}
 	outboxEvent := OutboxEvent{
-		Type:      "system.alert",
+		Type:      eventType,
 		Level:     string(level),
 		Title:     title,
 		Message:   message,

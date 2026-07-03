@@ -75,7 +75,7 @@ func (s *RefundRetryScheduler) run() {
 		// recover 防止 panic 让退款重试永久停摆且无人察觉
 		if r := recover(); r != nil {
 			kit.SugaredLogger.Error("refund retry scheduler panicked: %v", r)
-			alert.Send(alert.LevelCritical,
+			alert.SendEvent("system.scheduler_panic", alert.LevelCritical,
 				"scheduler_panic:refund_retry",
 				"退款重试调度器崩溃",
 				fmt.Sprintf("退款重试调度器 goroutine panic，已停止，需运维介入: %v", r),
@@ -198,7 +198,7 @@ func (s *RefundRetryService) handleRefundFailure(refund *models.Refund, err erro
 		// 已达最大重试次数，不再重试 —— 这是资金类静默故障，必须告警运维
 		refund.NextRetryAt = nil
 		kit.SugaredLogger.Warn("refund reached max retry count: %s", refund.RefundNo)
-		alert.Send(alert.LevelCritical,
+		alert.SendEvent("refund.exhausted", alert.LevelCritical,
 			"refund_exhausted:"+refund.RefundNo,
 			"退款重试耗尽，用户资金未退回",
 			fmt.Sprintf("退款单 %s 已达最大重试次数（%d 次），不再自动重试，需运维介入处理", refund.RefundNo, refund.RetryCount),

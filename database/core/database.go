@@ -82,7 +82,7 @@ func (m *SlowQueryMonitor) checkAndTriggerAlert() {
 			zap.Int64("threshold", m.alertThreshold),
 			zap.String("message", "请检查数据库性能，考虑添加索引或优化SQL语句"),
 		)
-		alert.Send(alert.LevelWarning,
+		alert.SendEvent("system.slow_query", alert.LevelWarning,
 			"database_slow_query_threshold",
 			"数据库慢查询超过阈值",
 			fmt.Sprintf("检测到 %d 条慢查询，慢查询比例 %.2f%%，请检查数据库性能和索引", slowCount, slowRate),
