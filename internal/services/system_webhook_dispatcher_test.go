@@ -20,6 +20,7 @@ func TestSystemWebhookDispatcherSendsGenericPayload(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		receivedPath = r.URL.Path
 		require.Contains(t, r.Header.Get("Content-Type"), "application/json")
+		require.Equal(t, "yes", r.Header.Get("X-Hex"))
 		require.NoError(t, json.NewDecoder(r.Body).Decode(&receivedBody))
 		w.WriteHeader(http.StatusAccepted)
 		_, _ = w.Write([]byte(`{"ok":true}`))
@@ -29,7 +30,7 @@ func TestSystemWebhookDispatcherSendsGenericPayload(t *testing.T) {
 	dispatcher := NewSystemWebhookDispatcher(&http.Client{})
 	result, err := dispatcher.Dispatch(models.WebhookChannel{
 		Provider:   models.WebhookProviderGeneric,
-		ConfigJSON: `{"url":"` + server.URL + `/notify","headers":{"X-Hex":"yes"}}`,
+		ConfigJSON: `{"url":"` + server.URL + `/notify","headers_json":"{\"X-Hex\":\"yes\"}"}`,
 	}, SystemWebhookEvent{
 		Type:    "system.alert",
 		Level:   models.WebhookLevelCritical,
@@ -127,9 +128,9 @@ func TestSystemWebhookDispatcherBuildsProviderPayloads(t *testing.T) {
 		{
 			name:                   "telegram",
 			provider:               models.WebhookProviderTelegram,
-			config:                 `{"api_base":"{server}","bot_token":"bot-token","chat_id":"10086","topic_id":"12345"}`,
+			config:                 `{"api_base":"{server}","bot_token":"bot-token","chat_id":"10086","topic_id":"12345","parse_mode":"HTML","disable_web_page_preview":"true","disable_notification":"true"}`,
 			wantPath:               "/botbot-token/sendMessage",
-			wantContains:           []string{`"chat_id":"10086"`, `"message_thread_id":12345`, `"parse_mode":"Markdown"`},
+			wantContains:           []string{`"chat_id":"10086"`, `"message_thread_id":12345`, `"parse_mode":"HTML"`, `"disable_notification":true`, `"disable_web_page_preview":true`},
 			wantSummaryContains:    "/bot****/sendMessage",
 			wantSummaryNotContains: []string{"bot-token"},
 		},
@@ -159,16 +160,16 @@ func TestSystemWebhookDispatcherBuildsProviderPayloads(t *testing.T) {
 		{
 			name:         "discord",
 			provider:     models.WebhookProviderDiscord,
-			config:       `{"webhook_url":"{server}/discord","username":"HexLM","avatar_url":"https://example.test/avatar.png"}`,
-			wantPath:     "/discord",
-			wantContains: []string{`"username":"HexLM"`, `"avatar_url":"https://example.test/avatar.png"`, `"embeds"`},
+			config:       `{"webhook_url":"https://discord.com/api/webhooks/123/token","api_base":"{server}","username":"HexLM","avatar_url":"https://example.test/avatar.png","color":"#ff6b35"}`,
+			wantPath:     "/api/webhooks/123/token",
+			wantContains: []string{`"username":"HexLM"`, `"avatar_url":"https://example.test/avatar.png"`, `"embeds"`, `"color":16739125`},
 		},
 		{
 			name:         "slack",
 			provider:     models.WebhookProviderSlack,
-			config:       `{"webhook_url":"{server}/slack","channel":"#ops","username":"HexLM"}`,
+			config:       `{"webhook_url":"{server}/slack","channel":"#ops","username":"HexLM","icon_emoji":":rotating_light:","icon_url":"https://example.test/icon.png","color":"#ff6b35"}`,
 			wantPath:     "/slack",
-			wantContains: []string{`"channel":"#ops"`, `"username":"HexLM"`, `"attachments"`},
+			wantContains: []string{`"channel":"#ops"`, `"username":"HexLM"`, `"icon_emoji":":rotating_light:"`, `"icon_url":"https://example.test/icon.png"`, `"color":"#ff6b35"`, `"attachments"`},
 		},
 		{
 			name:         "teams",
@@ -186,8 +187,8 @@ func TestSystemWebhookDispatcherBuildsProviderPayloads(t *testing.T) {
 				"/send/m.room.message/hexlm-",
 			},
 			wantContains: []string{`"msgtype":"m.notice"`, `"body"`},
-			},
-			{
+		},
+		{
 			name:                   "bark",
 			provider:               models.WebhookProviderBark,
 			config:                 `{"server_url":"{server}","device_key":"device-key"}`,

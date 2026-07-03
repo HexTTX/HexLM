@@ -134,8 +134,8 @@ func buildSystemWebhookRequest(provider, configJSON string, event SystemWebhookE
 	case models.WebhookProviderTeams:
 		return buildTeamsWebhookRequest(config, event)
 	case models.WebhookProviderMatrix:
-			return buildMatrixWebhookRequest(config, event)
-		default:
+		return buildMatrixWebhookRequest(config, event)
+	default:
 		return "", nil, nil, ErrInvalidWebhookProvider
 	}
 }
@@ -167,15 +167,25 @@ func buildTelegramWebhookRequest(config map[string]interface{}, event SystemWebh
 		return "", nil, nil, fmt.Errorf("%w: telegram bot_token and chat_id are required", ErrWebhookDispatchConfig)
 	}
 	targetURL := strings.TrimRight(apiBase, "/") + "/bot" + botToken + "/sendMessage"
+	parseMode := firstConfigString(config, "parse_mode", "parseMode")
+	if parseMode == "" {
+		parseMode = "Markdown"
+	}
 	payload := map[string]interface{}{
 		"chat_id":    chatID,
 		"text":       renderWebhookMarkdown(event),
-		"parse_mode": "Markdown",
+		"parse_mode": parseMode,
 	}
 	if topicID := firstConfigString(config, "topic_id", "message_thread_id"); topicID != "" {
 		if parsedTopicID, err := strconv.Atoi(topicID); err == nil {
 			payload["message_thread_id"] = parsedTopicID
 		}
+	}
+	if configBool(config, "disable_web_page_preview", "disableWebPagePreview") {
+		payload["disable_web_page_preview"] = true
+	}
+	if configBool(config, "disable_notification", "disableNotification") {
+		payload["disable_notification"] = true
 	}
 	return targetURL, payload, nil, nil
 }
@@ -243,15 +253,26 @@ func buildDiscordWebhookRequest(config map[string]interface{}, event SystemWebho
 	if targetURL == "" {
 		return "", nil, nil, fmt.Errorf("%w: discord webhook_url is required", ErrWebhookDispatchConfig)
 	}
+	if apiBase := firstConfigString(config, "api_base", "apiBase"); apiBase != "" {
+		rewrittenURL, err := rewriteWebhookURLBase(targetURL, apiBase)
+		if err != nil {
+			return "", nil, nil, fmt.Errorf("%w: invalid discord api_base", ErrWebhookDispatchConfig)
+		}
+		targetURL = rewrittenURL
+	}
+	embed := map[string]interface{}{
+		"title":       event.Title,
+		"description": event.Message,
+		"timestamp":   event.Timestamp.Format(time.RFC3339),
+		"fields":      discordWebhookFields(event.Fields),
+	}
+	if color := firstConfigString(config, "color", "embed_color", "embedColor"); color != "" {
+		if value, ok := parseWebhookColor(color); ok {
+			embed["color"] = value
+		}
+	}
 	payload := map[string]interface{}{
-		"embeds": []map[string]interface{}{
-			{
-				"title":       event.Title,
-				"description": event.Message,
-				"timestamp":   event.Timestamp.Format(time.RFC3339),
-				"fields":      discordWebhookFields(event.Fields),
-			},
-		},
+		"embeds": []map[string]interface{}{embed},
 	}
 	if username := firstConfigString(config, "username"); username != "" {
 		payload["username"] = username
@@ -321,6 +342,10 @@ func barkNotificationGroup(config map[string]interface{}, eventType string) stri
 }
 
 func barkConfigBool(config map[string]interface{}, keys ...string) bool {
+	return configBool(config, keys...)
+}
+
+func configBool(config map[string]interface{}, keys ...string) bool {
 	for _, key := range keys {
 		switch value := config[key].(type) {
 		case bool:
@@ -471,7 +496,7 @@ func buildSlackWebhookRequest(config map[string]interface{}, event SystemWebhook
 		"text": renderWebhookPlainText(event),
 		"attachments": []map[string]interface{}{
 			{
-				"color":  webhookLevelColor(event.Level),
+				"color":  firstNonEmptyConfigString(config, webhookLevelColor(event.Level), "color", "attachment_color", "attachmentColor"),
 				"title":  event.Title,
 				"text":   event.Message,
 				"fields": slackWebhookFields(event.Fields),
@@ -483,6 +508,12 @@ func buildSlackWebhookRequest(config map[string]interface{}, event SystemWebhook
 	}
 	if username := firstConfigString(config, "username"); username != "" {
 		payload["username"] = username
+	}
+	if iconEmoji := firstConfigString(config, "icon_emoji", "iconEmoji"); iconEmoji != "" {
+		payload["icon_emoji"] = iconEmoji
+	}
+	if iconURL := firstConfigString(config, "icon_url", "iconUrl"); iconURL != "" {
+		payload["icon_url"] = iconURL
 	}
 	return targetURL, payload, nil, nil
 }
@@ -524,7 +555,6 @@ func buildMatrixWebhookRequest(config map[string]interface{}, event SystemWebhoo
 	}, map[string]string{"Authorization": "Bearer " + accessToken}, nil
 }
 
-
 func parseWebhookConfig(raw string) (map[string]interface{}, error) {
 	var config map[string]interface{}
 	if err := json.Unmarshal([]byte(raw), &config); err != nil {
@@ -546,17 +576,66 @@ func firstConfigString(config map[string]interface{}, keys ...string) string {
 }
 
 func readWebhookHeaders(config map[string]interface{}) map[string]string {
-	raw, ok := config["headers"].(map[string]interface{})
-	if !ok {
-		return nil
-	}
 	headers := map[string]string{}
-	for key, value := range raw {
-		if text, ok := value.(string); ok && key != "" {
-			headers[key] = text
+	raw, ok := config["headers"].(map[string]interface{})
+	if ok {
+		for key, value := range raw {
+			if text, ok := value.(string); ok && key != "" {
+				headers[key] = text
+			}
 		}
 	}
+	if rawText := firstConfigString(config, "headers_json", "headersJson"); rawText != "" {
+		var textHeaders map[string]string
+		if err := json.Unmarshal([]byte(rawText), &textHeaders); err == nil {
+			for key, value := range textHeaders {
+				if key != "" {
+					headers[key] = value
+				}
+			}
+		}
+	}
+	if len(headers) == 0 {
+		return nil
+	}
 	return headers
+}
+
+func firstNonEmptyConfigString(config map[string]interface{}, fallback string, keys ...string) string {
+	if value := firstConfigString(config, keys...); value != "" {
+		return value
+	}
+	return fallback
+}
+
+func rewriteWebhookURLBase(rawURL string, rawBase string) (string, error) {
+	parsedURL, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil || parsedURL.Scheme == "" || parsedURL.Host == "" {
+		return "", err
+	}
+	parsedBase, err := url.Parse(strings.TrimSpace(rawBase))
+	if err != nil || parsedBase.Scheme == "" || parsedBase.Host == "" {
+		return "", err
+	}
+	basePath := strings.TrimRight(parsedBase.EscapedPath(), "/")
+	targetPath := parsedURL.EscapedPath()
+	parsedURL.Scheme = parsedBase.Scheme
+	parsedURL.Host = parsedBase.Host
+	if basePath != "" {
+		parsedURL.Path = basePath + "/" + strings.TrimLeft(targetPath, "/")
+		parsedURL.RawPath = ""
+	}
+	return parsedURL.String(), nil
+}
+
+func parseWebhookColor(raw string) (int64, bool) {
+	color := strings.TrimSpace(raw)
+	color = strings.TrimPrefix(color, "#")
+	if len(color) != 6 {
+		return 0, false
+	}
+	value, err := strconv.ParseInt(color, 16, 64)
+	return value, err == nil
 }
 
 func signDingTalkWebhookURL(targetURL, secret string, timestamp time.Time) (string, error) {
