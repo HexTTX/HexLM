@@ -57,6 +57,7 @@ import WebhookGenericAdvancedDialog from "./WebhookGenericAdvancedDialog.vue";
 import WebhookSlackAdvancedDialog from "./WebhookSlackAdvancedDialog.vue";
 import WebhookTelegramAdvancedDialog from "./WebhookTelegramAdvancedDialog.vue";
 import WebhookDeliveryDetailDialog from "./WebhookDeliveryDetailDialog.vue";
+import SystemSecuritySettings from "./SystemSecuritySettings.vue";
 import api from "@/lib/axios";
 import { cn } from "@/lib/utils";
 import { useToast } from "@/composables/useToast";
@@ -1191,7 +1192,7 @@ onBeforeUnmount(() => {
                 class="flex min-w-0 flex-1 rounded-lg border border-border/70 bg-card p-2 text-card-foreground shadow-sm"
                 data-testid="system-settings-content-card"
             >
-                <div class="flex h-full w-full flex-col gap-3 2xl:flex-row">
+                <div v-if="activeSection === 'webhooks'" class="flex h-full w-full flex-col gap-3 2xl:flex-row">
                     <div
                         class="flex w-full shrink-0 flex-col 2xl:h-full 2xl:w-[var(--system-settings-inner-width,5.5rem)]"
                         data-testid="webhook-channel-panel"
@@ -1982,6 +1983,7 @@ onBeforeUnmount(() => {
                         </div>
                     </div>
                 </div>
+                <SystemSecuritySettings v-else />
             </section>
         </div>
         <WebhookBarkAdvancedDialog
