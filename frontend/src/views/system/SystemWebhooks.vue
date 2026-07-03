@@ -1648,28 +1648,6 @@ onBeforeUnmount(() => {
                                             <div
                                                 class="flex flex-col gap-3 md:flex-row md:items-center"
                                             >
-                                                <div class="min-w-0 flex-1">
-                                                    <div
-                                                        class="flex h-8 items-center justify-between rounded-md border border-input bg-background/70 px-3"
-                                                    >
-                                                        <span
-                                                            class="text-xs text-muted-foreground"
-                                                            >启用状态</span
-                                                        >
-                                                        <Switch
-                                                            :model-value="
-                                                                isTruthyConfigValue(
-                                                                    webhookConfigForm.templateEnabled,
-                                                                )
-                                                            "
-                                                            data-testid="webhook-template-enabled-switch"
-                                                            @update:model-value="
-                                                                webhookConfigForm.templateEnabled =
-                                                                    $event
-                                                            "
-                                                        />
-                                                    </div>
-                                                </div>
                                                 <div
                                                     class="flex min-w-0 flex-1 items-center gap-2"
                                                 >
@@ -1705,6 +1683,28 @@ onBeforeUnmount(() => {
                                                             class="h-3.5 w-3.5"
                                                         />
                                                     </Button>
+                                                </div>
+                                                <div class="min-w-0 flex-1">
+                                                    <div
+                                                        class="flex h-8 items-center justify-between rounded-md border border-input bg-background/70 px-3"
+                                                    >
+                                                        <span
+                                                            class="text-xs text-muted-foreground"
+                                                            >启用状态</span
+                                                        >
+                                                        <Switch
+                                                            :model-value="
+                                                                isTruthyConfigValue(
+                                                                    webhookConfigForm.templateEnabled,
+                                                                )
+                                                            "
+                                                            data-testid="webhook-template-enabled-switch"
+                                                            @update:model-value="
+                                                                webhookConfigForm.templateEnabled =
+                                                                    $event
+                                                            "
+                                                        />
+                                                    </div>
                                                 </div>
                                             </div>
                                             <textarea
