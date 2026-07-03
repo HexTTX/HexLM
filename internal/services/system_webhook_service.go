@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"hexlm/database/models"
+	"hexlm/internal/kit"
 
 	"gorm.io/gorm"
 )
@@ -15,6 +16,18 @@ import (
 var ErrInvalidWebhookProvider = errors.New("invalid webhook provider")
 
 const MaxWebhookDeliveryAttempts = 3
+
+const (
+	SystemWebhookDeliveryCheckInterval = 5 * time.Second
+	SystemWebhookDeliveryBatchSize     = 20
+)
+
+type SystemWebhookDeliveryScheduler struct {
+	service   *SystemWebhookService
+	interval  time.Duration
+	stopChan  chan struct{}
+	isRunning bool
+}
 
 type SystemWebhookChannelFilters struct {
 	Provider string
@@ -38,6 +51,8 @@ type SystemWebhookDeliveryListResult struct {
 	Total int64
 	Items []models.WebhookDelivery
 }
+
+var globalSystemWebhookDeliveryScheduler *SystemWebhookDeliveryScheduler
 
 type WebhookChannelUpdates struct {
 	Name        *string
@@ -69,6 +84,68 @@ func NewSystemWebhookService(db ...*gorm.DB) *SystemWebhookService {
 	return &SystemWebhookService{
 		db:         selectServiceDB(db...),
 		dispatcher: NewSystemWebhookDispatcher(nil),
+	}
+}
+
+func NewSystemWebhookDeliveryScheduler(service *SystemWebhookService, interval time.Duration) *SystemWebhookDeliveryScheduler {
+	if interval <= 0 {
+		interval = SystemWebhookDeliveryCheckInterval
+	}
+	return &SystemWebhookDeliveryScheduler{
+		service:  service,
+		interval: interval,
+		stopChan: make(chan struct{}),
+	}
+}
+
+func StartSystemWebhookDeliveryScheduler(db *gorm.DB) {
+	if globalSystemWebhookDeliveryScheduler != nil && globalSystemWebhookDeliveryScheduler.isRunning {
+		kit.SugaredLogger.Warn("system webhook delivery scheduler already running")
+		return
+	}
+	globalSystemWebhookDeliveryScheduler = NewSystemWebhookDeliveryScheduler(
+		NewSystemWebhookService(db),
+		SystemWebhookDeliveryCheckInterval,
+	)
+	globalSystemWebhookDeliveryScheduler.Start()
+}
+
+func StopSystemWebhookDeliveryScheduler() {
+	if globalSystemWebhookDeliveryScheduler != nil && globalSystemWebhookDeliveryScheduler.isRunning {
+		globalSystemWebhookDeliveryScheduler.Stop()
+		kit.SugaredLogger.Info("system webhook delivery scheduler stopped")
+	}
+}
+
+func (s *SystemWebhookDeliveryScheduler) Start() {
+	if s == nil || s.service == nil || s.isRunning {
+		return
+	}
+	s.isRunning = true
+	go s.run()
+	kit.SugaredLogger.Info("system webhook delivery scheduler started, interval: %v", s.interval)
+}
+
+func (s *SystemWebhookDeliveryScheduler) Stop() {
+	if s == nil || !s.isRunning {
+		return
+	}
+	close(s.stopChan)
+	s.isRunning = false
+}
+
+func (s *SystemWebhookDeliveryScheduler) run() {
+	ticker := time.NewTicker(s.interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ticker.C:
+			if _, err := s.service.ProcessPendingDeliveries(SystemWebhookDeliveryBatchSize); err != nil {
+				kit.SugaredLogger.Error("failed to process system webhook deliveries: %v", err)
+			}
+		case <-s.stopChan:
+			return
+		}
 	}
 }
 

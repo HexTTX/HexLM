@@ -3,6 +3,7 @@ package services
 import (
 	"errors"
 	"testing"
+	"time"
 
 	"hexlm/database/models"
 
@@ -27,6 +28,41 @@ func (s *stubWebhookDispatcher) Dispatch(channel models.WebhookChannel, event Sy
 	next := s.results[0]
 	s.results = s.results[1:]
 	return next.result, next.err
+}
+
+func TestSystemWebhookDeliverySchedulerProcessesPendingDeliveries(t *testing.T) {
+	db := setupSystemWebhookServiceTestDB(t)
+	service := NewSystemWebhookService(db)
+	stub := &stubWebhookDispatcher{}
+	service.SetDispatcher(stub)
+
+	channel := models.WebhookChannel{
+		ChannelID:  "webhook-scheduler",
+		Name:       "Scheduler",
+		Provider:   models.WebhookProviderGeneric,
+		Enabled:    true,
+		Status:     models.WebhookChannelStatusActive,
+		MinLevel:   models.WebhookLevelInfo,
+		ConfigJSON: `{"url":"https://example.test"}`,
+	}
+	require.NoError(t, db.Create(&channel).Error)
+	_, err := service.EnqueueEvent(SystemWebhookEvent{
+		Type:    "system.scheduler_panic",
+		Level:   models.WebhookLevelCritical,
+		Title:   "Scheduler Panic",
+		Message: "scheduler panicked",
+	})
+	require.NoError(t, err)
+
+	scheduler := NewSystemWebhookDeliveryScheduler(service, time.Millisecond)
+	scheduler.Start()
+	t.Cleanup(scheduler.Stop)
+
+	require.Eventually(t, func() bool {
+		var delivery models.WebhookDelivery
+		require.NoError(t, db.First(&delivery, "channel_id = ?", channel.ChannelID).Error)
+		return delivery.Status == models.WebhookDeliveryStatusSuccess && delivery.Attempts == 1
+	}, time.Second, 10*time.Millisecond)
 }
 
 func TestSystemWebhookServiceEnqueueEventFiltersChannels(t *testing.T) {
