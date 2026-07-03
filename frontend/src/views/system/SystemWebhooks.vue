@@ -173,7 +173,7 @@ const selectedSavedWebhookChannelId = ref("");
 const savedWebhookChannels = ref<SavedWebhookChannel[]>([]);
 const webhookDeliveries = ref<WebhookDeliveryDTO[]>([]);
 const selectedWebhookDeliveryId = ref("");
-const isAlertItemsExpanded = ref(false);
+const isAlertItemsExpanded = ref(true);
 const isWebhookTemplateSettingsExpanded = ref(false);
 const selectedWebhookTemplateKind = ref<WebhookTemplateKind>("general");
 const isTestingWebhookChannel = ref(false);
@@ -263,12 +263,6 @@ const commonWebhookConfigFields: WebhookConfigField[] = [
     },
     { key: "enabled", label: "启用状态", kind: "switch" },
 ];
-
-const webhookAlertItemsField: WebhookConfigField = {
-    key: "alertItems",
-    label: "告警条目",
-    kind: "alertItems",
-};
 
 const webhookAlertGroups: WebhookAlertGroup[] = [
     {
@@ -535,7 +529,6 @@ const channelConfigFields: Record<WebhookChannelKey, WebhookConfigField[]> = {
 const selectedWebhookConfigFields = computed<WebhookConfigField[]>(() => [
     ...commonWebhookConfigFields,
     ...channelConfigFields[selectedWebhookChannel.value],
-    webhookAlertItemsField,
 ]);
 const selectedWebhookTemplateOption = computed(
     () =>
@@ -1363,7 +1356,7 @@ onBeforeUnmount(() => {
                                         :class="
                                             cn(
                                                 'min-w-0 space-y-1.5',
-                                                field.kind === 'alertItems' || field.key === 'barkUrl'
+                                                field.key === 'barkUrl'
                                                     ? 'xl:col-span-2'
                                                     : '',
                                             )
@@ -1438,86 +1431,6 @@ onBeforeUnmount(() => {
                                                             :data-testid="`webhook-config-field-${field.key}`"
                                                         />
                                                     </div>
-                                                </div>
-                                            </div>
-                                        </div>
-                                        <div
-                                            v-else-if="
-                                                field.kind === 'alertItems'
-                                            "
-                                            class="space-y-2"
-                                        >
-                                            <button
-                                                type="button"
-                                                class="flex h-8 w-full items-center justify-between rounded-md border border-border/60 bg-card/50 px-3 text-xs font-medium text-muted-foreground transition-colors hover:bg-background/70 hover:text-foreground"
-                                                :aria-expanded="
-                                                    isAlertItemsExpanded
-                                                "
-                                                :aria-controls="
-                                                    webhookFieldDomId(
-                                                        fieldIndex,
-                                                    )
-                                                "
-                                                data-testid="webhook-alert-items-toggle"
-                                                @click="
-                                                    isAlertItemsExpanded =
-                                                        !isAlertItemsExpanded
-                                                "
-                                            >
-                                                <span>{{ field.label }}</span>
-                                                <ChevronDown
-                                                    :class="
-                                                        cn(
-                                                            'h-3.5 w-3.5 transition-transform',
-                                                            isAlertItemsExpanded
-                                                                ? 'rotate-180'
-                                                                : '',
-                                                        )
-                                                    "
-                                                />
-                                            </button>
-                                            <div
-                                                v-if="isAlertItemsExpanded"
-                                                :id="
-                                                    webhookFieldDomId(
-                                                        fieldIndex,
-                                                    )
-                                                "
-                                                class="grid gap-2 rounded-md border border-border/60 bg-card/50 p-2 lg:grid-cols-3"
-                                                data-testid="webhook-alert-items"
-                                            >
-                                                <div
-                                                    v-for="group in webhookAlertGroups"
-                                                    :key="group.key"
-                                                    class="space-y-2"
-                                                    :data-testid="`webhook-alert-group-${group.key}`"
-                                                >
-                                                    <div
-                                                        class="text-xs font-medium text-foreground"
-                                                    >
-                                                        {{ group.label }}
-                                                    </div>
-                                                    <label
-                                                        v-for="item in group.items"
-                                                        :key="item.key"
-                                                        class="flex min-h-7 items-center gap-2 rounded border border-transparent px-1.5 text-xs text-muted-foreground transition-colors hover:border-border/60 hover:bg-background/70 hover:text-foreground"
-                                                    >
-                                                        <input
-                                                            v-model="
-                                                                selectedWebhookAlertKeys
-                                                            "
-                                                            type="checkbox"
-                                                            class="h-3.5 w-3.5 rounded border-border accent-primary"
-                                                            :value="item.key"
-                                                            :data-testid="`webhook-alert-item-${item.key}`"
-                                                        />
-                                                        <span
-                                                            class="truncate"
-                                                            >{{
-                                                                item.label
-                                                            }}</span
-                                                        >
-                                                    </label>
                                                 </div>
                                             </div>
                                         </div>
@@ -1710,6 +1623,73 @@ onBeforeUnmount(() => {
                                             />
                                             <div class="text-[11px] leading-4 text-muted-foreground">
                                                 模板内容随渠道配置一并保存
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <div
+                                        class="min-w-0 space-y-2 xl:col-span-2"
+                                    >
+                                        <button
+                                            type="button"
+                                            class="flex h-8 w-full items-center justify-between rounded-md border border-border/60 bg-card/50 px-3 text-xs font-medium text-muted-foreground transition-colors hover:bg-background/70 hover:text-foreground"
+                                            :aria-expanded="
+                                                isAlertItemsExpanded
+                                            "
+                                            aria-controls="webhook-alert-items-content"
+                                            data-testid="webhook-alert-items-toggle"
+                                            @click="
+                                                isAlertItemsExpanded =
+                                                    !isAlertItemsExpanded
+                                            "
+                                        >
+                                            <span>告警条目</span>
+                                            <ChevronDown
+                                                :class="
+                                                    cn(
+                                                        'h-3.5 w-3.5 transition-transform',
+                                                        isAlertItemsExpanded
+                                                            ? 'rotate-180'
+                                                            : '',
+                                                    )
+                                                "
+                                            />
+                                        </button>
+                                        <div
+                                            v-if="isAlertItemsExpanded"
+                                            id="webhook-alert-items-content"
+                                            class="grid gap-2 rounded-md border border-border/60 bg-card/50 p-2 lg:grid-cols-3"
+                                            data-testid="webhook-alert-items"
+                                        >
+                                            <div
+                                                v-for="group in webhookAlertGroups"
+                                                :key="group.key"
+                                                class="space-y-2"
+                                                :data-testid="`webhook-alert-group-${group.key}`"
+                                            >
+                                                <div
+                                                    class="text-xs font-medium text-foreground"
+                                                >
+                                                    {{ group.label }}
+                                                </div>
+                                                <label
+                                                    v-for="item in group.items"
+                                                    :key="item.key"
+                                                    class="flex min-h-7 items-center gap-2 rounded border border-transparent px-1.5 text-xs text-muted-foreground transition-colors hover:border-border/60 hover:bg-background/70 hover:text-foreground"
+                                                >
+                                                    <input
+                                                        v-model="selectedWebhookAlertKeys"
+                                                        type="checkbox"
+                                                        class="h-3.5 w-3.5 rounded border-border accent-primary"
+                                                        :value="item.key"
+                                                        :data-testid="`webhook-alert-item-${item.key}`"
+                                                    />
+                                                    <span
+                                                        class="truncate"
+                                                        >{{
+                                                            item.label
+                                                        }}</span
+                                                    >
+                                                </label>
                                             </div>
                                         </div>
                                     </div>

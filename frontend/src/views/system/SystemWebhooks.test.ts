@@ -330,7 +330,6 @@ describe('SystemWebhooks', () => {
     expect((wrapper.get('[data-testid="webhook-bark-advanced-field-subtitle"]').element as HTMLInputElement).value).toBe('运维告警')
     await wrapper.get('[data-testid="webhook-bark-advanced-field-subtitle"]').setValue('生产告警')
     await wrapper.get('[data-testid="webhook-bark-advanced-confirm-button"]').trigger('click')
-    await wrapper.get('[data-testid="webhook-alert-items-toggle"]').trigger('click')
     expect((wrapper.get('[data-testid="webhook-alert-item-system.alert"]').element as HTMLInputElement).checked).toBe(true)
 
     await wrapper.get('[data-testid="webhook-config-field-name"]').setValue('Bark 生产告警')
@@ -553,18 +552,12 @@ describe('SystemWebhooks', () => {
     expect(configCard.text()).toContain('Chat ID')
     expect(configCard.text()).toContain('告警条目')
     expect(configCard.text().indexOf('告警条目')).toBeGreaterThan(configCard.text().indexOf('Chat ID'))
-    expect(wrapper.get('[data-testid="webhook-alert-items-toggle"]').attributes('aria-expanded')).toBe('false')
-    expect(configCard.text()).not.toContain('核心安全')
-    expect(configCard.text()).not.toContain('资金链路')
-    expect(configCard.text()).not.toContain('系统运行')
-    expect(wrapper.find('[data-testid="webhook-alert-items"]').exists()).toBe(false)
-
-    await wrapper.get('[data-testid="webhook-alert-items-toggle"]').trigger('click')
-
     expect(wrapper.get('[data-testid="webhook-alert-items-toggle"]').attributes('aria-expanded')).toBe('true')
     expect(configCard.text()).toContain('核心安全')
     expect(configCard.text()).toContain('资金链路')
     expect(configCard.text()).toContain('系统运行')
+    expect(wrapper.find('[data-testid="webhook-alert-items"]').exists()).toBe(true)
+
     expect(configCard.text()).toContain('管理员登录失败过多')
     expect(configCard.text()).toContain('支付回调处理失败')
     expect(configCard.text()).toContain('定时任务异常')
