@@ -569,6 +569,78 @@ describe('SystemWebhooks', () => {
     }))
   })
 
+  it('persists provider advanced webhook options', async () => {
+    const wrapper = mount(SystemWebhooks)
+    await flushPromises()
+
+    await wrapper.get('[data-testid="webhook-channel-option-generic"]').trigger('click')
+    await wrapper.get('[data-testid="webhook-config-field-name"]').setValue('通用告警')
+    await wrapper.get('[data-testid="webhook-config-field-webhookUrl"]').setValue('https://example.test/webhook')
+    await wrapper.get('[data-testid="webhook-config-field-headersJson"]').setValue('{"Authorization":"Bearer token"}')
+    await wrapper.get('[data-testid="webhook-config-save-button"]').trigger('click')
+    await flushPromises()
+    expect(mockedApiPost).toHaveBeenLastCalledWith('system/webhooks', expect.objectContaining({
+      provider: 'generic',
+      config: expect.objectContaining({
+        headers_json: '{"Authorization":"Bearer token"}'
+      })
+    }))
+
+    await wrapper.get('[data-testid="webhook-channel-option-telegram"]').trigger('click')
+    await wrapper.get('[data-testid="webhook-config-field-name"]').setValue('Telegram 告警')
+    await wrapper.get('[data-testid="webhook-config-field-botToken"]').setValue('telegram-token')
+    await wrapper.get('[data-testid="webhook-config-field-chatId"]').setValue('-1001234567890')
+    await wrapper.get('[data-testid="webhook-config-field-apiBase"]').setValue('https://telegram-proxy.example.test')
+    await wrapper.get('[data-testid="webhook-config-field-messageThreadId"]').setValue('12345')
+    await wrapper.get('[data-testid="webhook-config-field-parseMode"]').setValue('HTML')
+    await wrapper.get('[data-testid="webhook-config-field-disableWebPagePreview"]').setValue('true')
+    await wrapper.get('[data-testid="webhook-config-field-disableNotification"]').setValue('true')
+    await wrapper.get('[data-testid="webhook-config-save-button"]').trigger('click')
+    await flushPromises()
+    expect(mockedApiPost).toHaveBeenLastCalledWith('system/webhooks', expect.objectContaining({
+      provider: 'telegram',
+      config: expect.objectContaining({
+        api_base: 'https://telegram-proxy.example.test',
+        message_thread_id: '12345',
+        parse_mode: 'HTML',
+        disable_web_page_preview: 'true',
+        disable_notification: 'true'
+      })
+    }))
+
+    await wrapper.get('[data-testid="webhook-channel-option-discord"]').trigger('click')
+    await wrapper.get('[data-testid="webhook-config-field-name"]').setValue('Discord 告警')
+    await wrapper.get('[data-testid="webhook-config-field-webhookUrl"]').setValue('https://discord.com/api/webhooks/123/token')
+    await wrapper.get('[data-testid="webhook-config-field-apiBase"]').setValue('https://discord-proxy.example.test')
+    await wrapper.get('[data-testid="webhook-config-field-color"]').setValue('#ff6b35')
+    await wrapper.get('[data-testid="webhook-config-save-button"]').trigger('click')
+    await flushPromises()
+    expect(mockedApiPost).toHaveBeenLastCalledWith('system/webhooks', expect.objectContaining({
+      provider: 'discord',
+      config: expect.objectContaining({
+        api_base: 'https://discord-proxy.example.test',
+        color: '#ff6b35'
+      })
+    }))
+
+    await wrapper.get('[data-testid="webhook-channel-option-slack"]').trigger('click')
+    await wrapper.get('[data-testid="webhook-config-field-name"]').setValue('Slack 告警')
+    await wrapper.get('[data-testid="webhook-config-field-webhookUrl"]').setValue('https://hooks.slack.com/services/test')
+    await wrapper.get('[data-testid="webhook-config-field-iconEmoji"]').setValue(':rotating_light:')
+    await wrapper.get('[data-testid="webhook-config-field-iconUrl"]').setValue('https://example.test/icon.png')
+    await wrapper.get('[data-testid="webhook-config-field-color"]').setValue('#ff6b35')
+    await wrapper.get('[data-testid="webhook-config-save-button"]').trigger('click')
+    await flushPromises()
+    expect(mockedApiPost).toHaveBeenLastCalledWith('system/webhooks', expect.objectContaining({
+      provider: 'slack',
+      config: expect.objectContaining({
+        icon_emoji: ':rotating_light:',
+        icon_url: 'https://example.test/icon.png',
+        color: '#ff6b35'
+      })
+    }))
+  })
+
   it('switches webhook channel configuration fields by selected channel', async () => {
     const wrapper = mount(SystemWebhooks)
     await flushPromises()

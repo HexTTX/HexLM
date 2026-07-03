@@ -381,6 +381,14 @@ const channelConfigFields: Record<WebhookChannelKey, WebhookConfigField[]> = {
             configKey: "url",
             required: true,
         },
+        {
+            key: "headersJson",
+            label: "请求 Headers JSON",
+            kind: "text",
+            placeholder: '{"Authorization":"Bearer ..."}',
+            configKey: "headers_json",
+            autocomplete: "off",
+        },
     ],
     telegram: [
         {
@@ -398,6 +406,41 @@ const channelConfigFields: Record<WebhookChannelKey, WebhookConfigField[]> = {
             placeholder: "-1001234567890",
             configKey: "chat_id",
             required: true,
+        },
+        {
+            key: "apiBase",
+            label: "API Base / 代理地址",
+            kind: "url",
+            placeholder: "可选，例如 https://telegram-proxy.example.com",
+            configKey: "api_base",
+        },
+        {
+            key: "messageThreadId",
+            label: "话题 ID",
+            kind: "text",
+            placeholder: "可选，群组话题 message_thread_id",
+            configKey: "message_thread_id",
+        },
+        {
+            key: "parseMode",
+            label: "Parse Mode",
+            kind: "text",
+            placeholder: "可选，Markdown / HTML",
+            configKey: "parse_mode",
+        },
+        {
+            key: "disableWebPagePreview",
+            label: "禁用链接预览",
+            kind: "text",
+            placeholder: "可选，true / false",
+            configKey: "disable_web_page_preview",
+        },
+        {
+            key: "disableNotification",
+            label: "静默通知",
+            kind: "text",
+            placeholder: "可选，true / false",
+            configKey: "disable_notification",
         },
     ],
     bark: [
@@ -431,6 +474,19 @@ const channelConfigFields: Record<WebhookChannelKey, WebhookConfigField[]> = {
             kind: "url",
             placeholder: "可选，覆盖机器人头像",
             configKey: "avatar_url",
+        },
+        {
+            key: "apiBase",
+            label: "API Base / 代理地址",
+            kind: "url",
+            placeholder: "可选，例如 https://discord-proxy.example.com",
+            configKey: "api_base",
+        },
+        {
+            key: "color",
+            label: "Embed 颜色",
+            kind: "text",
+            placeholder: "可选，例如 #ff6b35",
         },
     ],
     dingtalk: [
@@ -485,6 +541,26 @@ const channelConfigFields: Record<WebhookChannelKey, WebhookConfigField[]> = {
             label: "用户名",
             kind: "text",
             placeholder: "可选，覆盖机器人名称",
+        },
+        {
+            key: "iconEmoji",
+            label: "图标 Emoji",
+            kind: "text",
+            placeholder: "可选，例如 :rotating_light:",
+            configKey: "icon_emoji",
+        },
+        {
+            key: "iconUrl",
+            label: "图标 URL",
+            kind: "url",
+            placeholder: "可选，例如 https://example.com/icon.png",
+            configKey: "icon_url",
+        },
+        {
+            key: "color",
+            label: "附件颜色",
+            kind: "text",
+            placeholder: "可选，例如 #ff6b35",
         },
     ],
     teams: [
