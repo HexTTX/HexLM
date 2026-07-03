@@ -252,7 +252,7 @@ describe('SystemWebhooks', () => {
 
     const inputs = wrapper.findAll('input')
     await inputs[0]?.setValue('600')
-    await buttonByText(wrapper, '保存配置').trigger('click')
+    await wrapper.get('[data-testid="system-security-save-button"]').trigger('click')
     await flushPromises()
 
     expect(mockedApiPut).toHaveBeenCalledWith('system/security', expect.objectContaining({

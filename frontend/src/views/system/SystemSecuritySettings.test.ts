@@ -103,7 +103,7 @@ describe('SystemSecuritySettings', () => {
     const inputs = wrapper.findAll('input')
     await requireWrapper(inputs[0], 'User IP window input not found').setValue('600')
     await requireWrapper(inputs[1], 'User IP max fails input not found').setValue('7')
-    await buttonByText(wrapper, '保存配置').trigger('click')
+    await wrapper.get('[data-testid="system-security-save-button"]').trigger('click')
     await flushPromises()
 
     expect(mockedApiPut).toHaveBeenCalledWith('system/security', expect.objectContaining({
@@ -137,7 +137,7 @@ describe('SystemSecuritySettings', () => {
     await requireWrapper(inputs[1], 'User IP max fails input not found').setValue('8')
     mockedApiGet.mockClear()
 
-    await buttonByText(wrapper, '保存配置').trigger('click')
+    await wrapper.get('[data-testid="system-security-save-button"]').trigger('click')
     await flushPromises()
 
     expect(mockedApiPut).toHaveBeenCalledWith('system/security', expect.objectContaining({
@@ -164,12 +164,12 @@ describe('SystemSecuritySettings', () => {
     await flushPromises()
 
     expect(mockedApiPut).toHaveBeenCalledTimes(1)
-    expect(buttonByText(wrapper, '保存配置').attributes('disabled')).toBeDefined()
+    expect(wrapper.get('[data-testid="system-security-save-button"]').attributes('disabled')).toBeDefined()
 
     resolveSave({ data: {} })
     await flushPromises()
 
-    expect(buttonByText(wrapper, '保存配置').attributes('disabled')).toBeUndefined()
+    expect(wrapper.get('[data-testid="system-security-save-button"]').attributes('disabled')).toBeUndefined()
   })
 
   it('runs app key dry-run before confirmed re-encryption', async () => {

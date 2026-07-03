@@ -14,6 +14,7 @@ import {
     Clock,
     KeyRound,
     Loader2,
+    Save,
 } from 'lucide-vue-next';
 import api from '@/lib/axios';
 import { useToast } from '@/composables/useToast';
@@ -169,15 +170,19 @@ defineExpose({
     <div class="grid md:grid-cols-2 gap-3 h-full" data-testid="system-security-settings">
 
         <!-- ===== Left: Captcha Settings ===== -->
-        <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 space-y-3">
-            <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary">
-                v{{ jwtState.version }}
-            </span>
+        <div class="rounded-lg border border-border/60 bg-muted/10 p-3 space-y-3">
 
-            <!-- Captcha enabled + complexity -->
+            <!-- Captcha enabled + version badge + save -->
             <div class="flex items-center justify-between gap-2">
                 <div class="text-xs font-bold text-muted-foreground uppercase tracking-wider">图形验证码</div>
-                <Switch v-model="captchaState.enabled" />
+                <div class="flex items-center gap-2">
+                    <span class="inline-flex items-center rounded-md bg-primary/10 px-2 py-0.5 text-[11px] font-bold tracking-wide text-primary">v{{ jwtState.version }}</span>
+                    <Switch v-model="captchaState.enabled" />
+                    <Button size="sm" variant="ghost" class="h-7 w-7 p-0 text-muted-foreground hover:text-foreground" data-testid="system-security-save-button" @click="saveCaptchaSettings" :disabled="savingSecurity">
+                        <Loader2 v-if="savingSecurity" class="w-3.5 h-3.5 animate-spin" />
+                        <Save v-else class="w-3.5 h-3.5" />
+                    </Button>
+                </div>
             </div>
 
             <div class="flex items-center justify-between gap-2">
@@ -239,13 +244,6 @@ defineExpose({
                         </label>
                     </div>
                 </div>
-            </div>
-
-            <div class="flex justify-end">
-                <Button size="sm" class="h-7 text-[11px] px-2.5" @click="saveCaptchaSettings" :disabled="savingSecurity">
-                    <Loader2 v-if="savingSecurity" class="w-3 h-3 mr-1 animate-spin" />
-                    保存配置
-                </Button>
             </div>
         </div>
 
