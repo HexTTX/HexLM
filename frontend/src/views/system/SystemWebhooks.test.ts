@@ -228,8 +228,7 @@ describe('SystemWebhooks', () => {
       event_types: expect.arrayContaining(['auth.admin_login_failed', 'system.alert']),
       config: expect.objectContaining({
         bot_token: 'telegram-token',
-        chat_id: '-1001234567890',
-        topic_id: ''
+        chat_id: '-1001234567890'
       })
     }))
     expect(wrapper.get('[data-testid="webhook-saved-channel-item-wh_created"]').text()).toContain('运维通知')
@@ -552,9 +551,8 @@ describe('SystemWebhooks', () => {
     const configCard = wrapper.get('[data-testid="webhook-config-card"]')
     expect(configCard.text()).toContain('Bot Token')
     expect(configCard.text()).toContain('Chat ID')
-    expect(configCard.text()).toContain('Topic ID')
     expect(configCard.text()).toContain('告警条目')
-    expect(configCard.text().indexOf('告警条目')).toBeGreaterThan(configCard.text().indexOf('Topic ID'))
+    expect(configCard.text().indexOf('告警条目')).toBeGreaterThan(configCard.text().indexOf('Chat ID'))
     expect(wrapper.get('[data-testid="webhook-alert-items-toggle"]').attributes('aria-expanded')).toBe('false')
     expect(configCard.text()).not.toContain('核心安全')
     expect(configCard.text()).not.toContain('资金链路')

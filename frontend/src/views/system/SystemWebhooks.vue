@@ -390,13 +390,6 @@ const channelConfigFields: Record<WebhookChannelKey, WebhookConfigField[]> = {
             configKey: "chat_id",
             required: true,
         },
-        {
-            key: "topicId",
-            label: "Topic ID",
-            kind: "text",
-            placeholder: "可选，论坛话题 ID",
-            configKey: "topic_id",
-        },
     ],
     bark: [
         {
