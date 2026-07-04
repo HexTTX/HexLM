@@ -130,7 +130,7 @@ export const menuItems: MenuItem[] = [
     path: '/system',
     children: [
       { title: '系统状态', path: '/system/status', icon: Server },
-      { title: '系统设置', path: '/system/webhooks', icon: Webhook },
+      { title: '系统设置', path: '/system/settings', icon: Settings },
       { title: '更新日志', path: '/system/changelog', icon: History },
       { title: '关于系统', path: '/system/about', icon: Info }
     ]

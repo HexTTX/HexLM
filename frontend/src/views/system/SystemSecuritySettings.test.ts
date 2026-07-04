@@ -97,23 +97,48 @@ describe('SystemSecuritySettings', () => {
     expect(wrapper.text()).toContain('jwt-secret-preview')
   })
 
-  it('saves captcha settings and runs jwt actions', async () => {
+  it('auto-saves captcha settings on toggle switch', async () => {
     const wrapper = await mountSecuritySettings()
+    mockedApiPut.mockClear()
 
-    const inputs = wrapper.findAll('input')
-    await requireWrapper(inputs[0], 'User IP window input not found').setValue('600')
-    await requireWrapper(inputs[1], 'User IP max fails input not found').setValue('7')
-    await wrapper.get('[data-testid="system-security-save-button"]').trigger('click')
+    const switches = wrapper.findAll('button')
+    const enabledSwitch = switches.find(s => s.text() === '')  // Switch has no text via mock
+    await requireWrapper(enabledSwitch, 'Enabled switch not found').trigger('click')
     await flushPromises()
 
     expect(mockedApiPut).toHaveBeenCalledWith('system/security', expect.objectContaining({
-      captcha_enabled: true,
-      captcha_complexity: 'high',
-      captcha_lock_enabled: true,
-      captcha_lock_userip_window_seconds: 600,
-      captcha_lock_userip_max_fails: 7
+      captcha_enabled: false,
     }))
-    expect(toast.success).toHaveBeenCalledWith('安全配置已保存')
+  })
+
+  it('auto-saves captcha settings on complexity change', async () => {
+    const wrapper = await mountSecuritySettings()
+    mockedApiPut.mockClear()
+
+    // Access the Select mock's internal select element and change its value
+    const select = wrapper.find('select')
+    await select.setValue('low')
+    await flushPromises()
+
+    expect(mockedApiPut).toHaveBeenCalledWith('system/security', expect.objectContaining({
+      captcha_complexity: 'low',
+    }))
+  })
+
+  it('shows error toast when auto-save fails', async () => {
+    mockedApiPut.mockRejectedValueOnce({ response: { data: { message: '保存失败' } } })
+    const wrapper = await mountSecuritySettings()
+    mockedApiPut.mockClear()
+
+    const select = wrapper.find('select')
+    await select.setValue('low')
+    await flushPromises()
+
+    expect(toast.error).toHaveBeenCalledWith('保存失败')
+  })
+
+  it('runs jwt actions', async () => {
+    const wrapper = await mountSecuritySettings()
 
     await buttonByText(wrapper, '轮换').trigger('click')
     await flushPromises()
@@ -126,50 +151,6 @@ describe('SystemSecuritySettings', () => {
 
     expect(mockedApiPost).toHaveBeenCalledWith('system/security/jwt', { action: 'invalidate' })
     expect(toast.success).toHaveBeenCalledWith('现有令牌已失效')
-  })
-
-  it('shows security save error and keeps edited captcha settings when update fails', async () => {
-    const wrapper = await mountSecuritySettings()
-    mockedApiPut.mockRejectedValueOnce({ response: { data: { message: '安全配置保存失败' } } })
-
-    const inputs = wrapper.findAll('input')
-    await requireWrapper(inputs[0], 'User IP window input not found').setValue('601')
-    await requireWrapper(inputs[1], 'User IP max fails input not found').setValue('8')
-    mockedApiGet.mockClear()
-
-    await wrapper.get('[data-testid="system-security-save-button"]').trigger('click')
-    await flushPromises()
-
-    expect(mockedApiPut).toHaveBeenCalledWith('system/security', expect.objectContaining({
-      captcha_lock_userip_window_seconds: 601,
-      captcha_lock_userip_max_fails: 8
-    }))
-    expect(toast.error).toHaveBeenCalledWith('安全配置保存失败')
-    expect(mockedApiGet).not.toHaveBeenCalled()
-    expect(requireWrapper(inputs[0], 'User IP window input not found').element.value).toBe('601')
-    expect(requireWrapper(inputs[1], 'User IP max fails input not found').element.value).toBe('8')
-  })
-
-  it('prevents duplicate security saves while request is pending', async () => {
-    let resolveSave: (value: { data: Record<string, never> }) => void = () => undefined
-    mockedApiPut.mockReturnValue(new Promise(resolve => {
-      resolveSave = resolve
-    }))
-    const wrapper = await mountSecuritySettings()
-    mockedApiGet.mockClear()
-
-    const vm = wrapper.vm as unknown as { saveCaptchaSettings: () => Promise<void> }
-    void vm.saveCaptchaSettings()
-    void vm.saveCaptchaSettings()
-    await flushPromises()
-
-    expect(mockedApiPut).toHaveBeenCalledTimes(1)
-    expect(wrapper.get('[data-testid="system-security-save-button"]').attributes('disabled')).toBeDefined()
-
-    resolveSave({ data: {} })
-    await flushPromises()
-
-    expect(wrapper.get('[data-testid="system-security-save-button"]').attributes('disabled')).toBeUndefined()
   })
 
   it('runs app key dry-run before confirmed re-encryption', async () => {

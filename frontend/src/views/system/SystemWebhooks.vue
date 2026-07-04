@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, onMounted, ref } from "vue";
 import type { Component } from "vue";
 import {
     Bell,
@@ -15,7 +15,6 @@ import {
     RotateCcw,
     Save,
     Send,
-    ShieldCheck,
     Trash2,
     Webhook,
 } from "lucide-vue-next";
@@ -57,12 +56,10 @@ import WebhookGenericAdvancedDialog from "./WebhookGenericAdvancedDialog.vue";
 import WebhookSlackAdvancedDialog from "./WebhookSlackAdvancedDialog.vue";
 import WebhookTelegramAdvancedDialog from "./WebhookTelegramAdvancedDialog.vue";
 import WebhookDeliveryDetailDialog from "./WebhookDeliveryDetailDialog.vue";
-import SystemSecuritySettings from "./SystemSecuritySettings.vue";
 import api from "@/lib/axios";
 import { cn } from "@/lib/utils";
 import { useToast } from "@/composables/useToast";
 
-type SettingsSectionKey = "webhooks" | "security";
 type WebhookChannelKey =
     | "generic"
     | "slack"
@@ -81,12 +78,6 @@ type WebhookConfigFieldKind =
     | "switch"
     | "alertItems"
     | "checkbox";
-
-interface SettingsSection {
-    key: SettingsSectionKey;
-    label: string;
-    icon: Component;
-}
 
 interface WebhookChannel {
     key: WebhookChannelKey;
@@ -182,7 +173,6 @@ interface SystemWebhookDeliveryListResponse {
 
 const toast = useToast();
 
-const activeSection = ref<SettingsSectionKey>("webhooks");
 const selectedWebhookChannel = ref<WebhookChannelKey>("telegram");
 const selectedSavedWebhookChannelId = ref("");
 const savedWebhookChannels = ref<SavedWebhookChannel[]>([]);
@@ -209,11 +199,6 @@ const webhookConfigForm = ref<Record<string, string | boolean>>({
     name: "",
     enabled: true,
 });
-
-const settingsSections: SettingsSection[] = [
-    { key: "webhooks", label: "网络钩子", icon: Webhook },
-    { key: "security", label: "安全配置", icon: ShieldCheck },
-];
 
 const defaultWebhookChannel: WebhookChannel = {
     key: "telegram",
@@ -299,6 +284,18 @@ const webhookAlertGroups: WebhookAlertGroup[] = [
             { key: "order.delivery_failed", label: "订单发货失败" },
             { key: "refund.exhausted", label: "退款重试耗尽" },
             { key: "reconciliation.mismatch", label: "支付对账异常" },
+            { key: "payment.channel_unavailable", label: "支付通道不可用" },
+        ],
+    },
+    {
+        key: "security",
+        label: "安全告警",
+        items: [
+            { key: "security.login_failed", label: "登录失败" },
+            { key: "security.suspicious_login", label: "可疑登录" },
+            { key: "security.unauthorized_access", label: "未授权访问" },
+            { key: "security.api_abuse", label: "API 滥用" },
+            { key: "security.token_compromised", label: "令牌疑似泄露" },
         ],
     },
     {
@@ -307,6 +304,19 @@ const webhookAlertGroups: WebhookAlertGroup[] = [
         items: [
             { key: "system.scheduler_panic", label: "定时任务异常" },
             { key: "system.slow_query", label: "慢查询" },
+            { key: "system.cpu_high_load", label: "CPU 高负载" },
+            { key: "system.memory_pressure", label: "内存压力" },
+            { key: "system.disk_space_low", label: "磁盘空间不足" },
+        ],
+    },
+    {
+        key: "audit",
+        label: "审计操作",
+        items: [
+            { key: "audit.admin_action", label: "管理员操作" },
+            { key: "audit.sensitive_config_change", label: "敏感配置变更" },
+            { key: "audit.role_permission_change", label: "角色权限变动" },
+            { key: "audit.data_export", label: "数据导出" },
         ],
     },
 ];
@@ -317,8 +327,17 @@ const selectedWebhookAlertKeys = ref<string[]>([
     "order.delivery_failed",
     "refund.exhausted",
     "reconciliation.mismatch",
+    "payment.channel_unavailable",
+    "security.login_failed",
+    "security.suspicious_login",
+    "security.unauthorized_access",
     "system.scheduler_panic",
     "system.slow_query",
+    "system.cpu_high_load",
+    "system.memory_pressure",
+    "system.disk_space_low",
+    "audit.admin_action",
+    "audit.sensitive_config_change",
 ]);
 
 const webhookTemplateOptions: WebhookTemplateOption[] = [
@@ -1102,47 +1121,9 @@ const clearSelectedWebhookDeliveries = async () => {
     }
 };
 
-const tabsWidth = ref(0);
-let tabsResizeObserver: ResizeObserver | null = null;
-
-const settingsCardWidthStyle = computed<Record<string, string>>(() => ({
-    "--system-settings-nav-width":
-        tabsWidth.value > 0
-            ? `${Math.ceil(tabsWidth.value * 0.75)}px`
-            : "8.25rem",
-    "--system-settings-inner-width":
-        tabsWidth.value > 0
-            ? `${Math.ceil(tabsWidth.value * 0.5)}px`
-            : "5.5rem",
-}));
-
-const syncTabsWidth = () => {
-    const tabsList = document.querySelector<HTMLElement>(
-        "[data-page-tabs-list]",
-    );
-    if (!tabsList) return;
-
-    tabsWidth.value = tabsList.getBoundingClientRect().width;
-    if (typeof ResizeObserver === "undefined") return;
-
-    tabsResizeObserver?.disconnect();
-    tabsResizeObserver = new ResizeObserver(([entry]) => {
-        if (!entry) return;
-
-        tabsWidth.value = entry.contentRect.width;
-    });
-    tabsResizeObserver.observe(tabsList);
-};
-
 onMounted(() => {
-    nextTick(syncTabsWidth);
     void loadSavedWebhookChannels();
     void loadWebhookDeliveries();
-});
-
-onBeforeUnmount(() => {
-    tabsResizeObserver?.disconnect();
-    tabsResizeObserver = null;
 });
 </script>
 
@@ -1153,48 +1134,14 @@ onBeforeUnmount(() => {
     >
         <div
             class="flex flex-1 flex-col items-stretch gap-4 xl:flex-row"
-            :style="settingsCardWidthStyle"
         >
-            <aside
-                class="flex w-full shrink-0 xl:w-[var(--system-settings-nav-width,11rem)]"
-                data-testid="system-settings-card"
-            >
-                <div
-                    class="flex flex-1 flex-col rounded-lg border border-border/70 bg-card text-card-foreground shadow-sm"
-                >
-                    <div class="space-y-1 p-2">
-                        <button
-                            v-for="section in settingsSections"
-                            :key="section.key"
-                            type="button"
-                            :data-testid="`system-settings-item-${section.key}`"
-                            :aria-pressed="activeSection === section.key"
-                            :class="
-                                cn(
-                                    'flex h-9 w-full items-center justify-center gap-2 rounded-md px-2.5 text-center text-sm font-medium transition-colors',
-                                    activeSection === section.key
-                                        ? 'bg-primary/10 text-primary'
-                                        : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground',
-                                )
-                            "
-                            @click="activeSection = section.key"
-                        >
-                            <component
-                                :is="section.icon"
-                                class="h-4 w-4 shrink-0"
-                            />
-                            <span class="truncate">{{ section.label }}</span>
-                        </button>
-                    </div>
-                </div>
-            </aside>
             <section
                 class="flex min-w-0 flex-1 rounded-lg border border-border/70 bg-card p-2 text-card-foreground shadow-sm"
                 data-testid="system-settings-content-card"
             >
-                <div v-if="activeSection === 'webhooks'" class="flex h-full w-full flex-col gap-3 2xl:flex-row">
+                <div class="flex h-full w-full flex-col gap-3 2xl:flex-row">
                     <div
-                        class="flex w-full shrink-0 flex-col 2xl:h-full 2xl:w-[var(--system-settings-inner-width,5.5rem)]"
+                        class="flex w-full shrink-0 flex-col 2xl:h-full 2xl:w-48"
                         data-testid="webhook-channel-panel"
                     >
                         <div
@@ -1982,10 +1929,9 @@ onBeforeUnmount(() => {
                             </div>
                         </div>
                     </div>
-                </div>
-                <SystemSecuritySettings v-else />
-            </section>
-        </div>
+	                </div>
+	            </section>
+	        </div>
         <WebhookBarkAdvancedDialog
             v-model:open="barkAdvancedDialogOpen"
             :config="webhookConfigForm"

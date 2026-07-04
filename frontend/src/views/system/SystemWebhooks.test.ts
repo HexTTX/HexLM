@@ -149,25 +149,6 @@ const createdTelegramPayload = {
   config: '{"bot_token":"****","chat_id":"-1001234567890"}'
 }
 
-const securityPayload = {
-  jwt: {
-    version: 7,
-    secret_preview: 'jwt-secret-preview',
-    access_token_expire: 3600,
-    refresh_token_expire: 604800
-  },
-  captcha: {
-    enabled: true,
-    complexity: 'high',
-    lock_enabled: true,
-    userip_window_seconds: 300,
-    userip_max_fails: 5,
-    userip_lock_seconds: 900,
-    ip_window_seconds: 300,
-    ip_max_fails: 20,
-    ip_lock_seconds: 900
-  }
-}
 
 function buttonByText(wrapper: ReturnType<typeof mount>, text: string) {
   const button = wrapper.findAll('button').find(item => item.text().includes(text))
@@ -181,7 +162,6 @@ describe('SystemWebhooks', () => {
     document.body.innerHTML = '<div id="page-header-actions"></div>'
     mockedApiGet.mockImplementation((url: string) => {
       if (url === 'system/webhook-deliveries') return Promise.resolve({ data: { total: 0, items: [] } })
-      if (url === 'system/security') return Promise.resolve({ data: structuredClone(securityPayload) })
       return Promise.resolve({ data: { total: 0, items: [] } })
     })
     mockedApiPost.mockResolvedValue({ data: structuredClone(createdTelegramPayload) })
@@ -195,7 +175,6 @@ describe('SystemWebhooks', () => {
     await flushPromises()
 
     expect(wrapper.find('[data-testid="system-webhooks-page"]').exists()).toBe(true)
-    expect(wrapper.get('[data-testid="system-settings-card"]').text()).not.toContain('系统设置')
     expect(wrapper.find('[data-testid="system-settings-content-card"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="webhook-channel-panel"]').exists()).toBe(true)
     expect(wrapper.get('[data-testid="webhook-channel-title"]').text()).toBe('钩子渠道')
@@ -216,49 +195,12 @@ describe('SystemWebhooks', () => {
     expect(wrapper.find('[data-testid="webhook-log-card"]').exists()).toBe(true)
     expect(wrapper.get('[data-testid="webhook-log-empty"]').text()).toContain('暂无投递日志')
 
-    const sectionItems = wrapper.findAll('[data-testid^="system-settings-item-"]')
-    expect(sectionItems).toHaveLength(2)
-    expect(sectionItems.map((item) => item.text())).toEqual(['网络钩子', '安全配置'])
-    expect(wrapper.get('[data-testid="system-settings-item-webhooks"]').attributes('aria-pressed')).toBe('true')
-    expect(wrapper.get('[data-testid="system-settings-item-security"]').attributes('aria-pressed')).toBe('false')
-
-    await wrapper.get('[data-testid="system-settings-item-security"]').trigger('click')
-    expect(wrapper.get('[data-testid="system-settings-item-webhooks"]').attributes('aria-pressed')).toBe('false')
-    expect(wrapper.get('[data-testid="system-settings-item-security"]').attributes('aria-pressed')).toBe('true')
-
     expect(document.querySelector('#page-header-actions')?.textContent).toBe('')
     expect(wrapper.text()).not.toContain('新建')
     expect(wrapper.text()).not.toContain('刷新')
     expect(wrapper.text()).not.toContain('渠道列表')
     expect(mockedApiGet).toHaveBeenCalledWith('system/webhooks', { params: { page: 1, page_size: 100 } })
     expect(mockedApiPost).not.toHaveBeenCalled()
-  })
-
-  it('shows migrated security settings when the security section is selected', async () => {
-    const wrapper = mount(SystemWebhooks)
-    await flushPromises()
-    mockedApiGet.mockClear()
-
-    await wrapper.get('[data-testid="system-settings-item-security"]').trigger('click')
-    await flushPromises()
-
-    expect(wrapper.get('[data-testid="system-settings-item-security"]').attributes('aria-pressed')).toBe('true')
-    expect(wrapper.find('[data-testid="webhook-channel-panel"]').exists()).toBe(false)
-    expect(wrapper.find('[data-testid="webhook-config-panel"]').exists()).toBe(false)
-    expect(wrapper.find('[data-testid="system-security-settings"]').exists()).toBe(true)
-    expect(wrapper.text()).toContain('安全配置')
-    expect(wrapper.text()).toContain('jwt-secret-preview')
-    expect(mockedApiGet).toHaveBeenCalledWith('system/security')
-
-    const inputs = wrapper.findAll('input')
-    await inputs[0]?.setValue('600')
-    await wrapper.get('[data-testid="system-security-save-button"]').trigger('click')
-    await flushPromises()
-
-    expect(mockedApiPut).toHaveBeenCalledWith('system/security', expect.objectContaining({
-      captcha_lock_userip_window_seconds: 600
-    }))
-    expect(toast.success).toHaveBeenCalledWith('安全配置已保存')
   })
 
   it('loads saved webhook channels in a bounded scroll area when present', async () => {

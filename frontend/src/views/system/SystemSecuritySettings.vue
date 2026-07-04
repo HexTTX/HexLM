@@ -14,7 +14,6 @@ import {
     Clock,
     KeyRound,
     Loader2,
-    Save,
 } from 'lucide-vue-next';
 import api from '@/lib/axios';
 import { useToast } from '@/composables/useToast';
@@ -45,7 +44,6 @@ interface AppKeyReencryptionResult {
 const appKeyActing = ref<'dry-run' | 'execute' | ''>('');
 const appKeyConfirmText = ref('');
 const appKeyReencryptResult = ref<AppKeyReencryptionResult | null>(null);
-const savingSecurity = ref(false);
 const jwtState = ref({
     version: 1,
     secret_preview: '',
@@ -91,9 +89,7 @@ const loadJWTState = async (): Promise<boolean> => {
     }
 };
 
-const saveCaptchaSettings = async () => {
-    if (savingSecurity.value) return;
-    savingSecurity.value = true;
+const updateCaptchaSetting = async () => {
     try {
         await api.put('system/security', {
             captcha_enabled: captchaState.value.enabled,
@@ -106,12 +102,8 @@ const saveCaptchaSettings = async () => {
             captcha_lock_ip_max_fails: captchaState.value.ip_max_fails,
             captcha_lock_ip_lock_seconds: captchaState.value.ip_lock_seconds,
         });
-        toast.success('安全配置已保存');
-        await loadJWTState();
     } catch (error: unknown) {
         toast.error(getErrorMessage(error, '保存失败'));
-    } finally {
-        savingSecurity.value = false;
     }
 };
 
@@ -160,7 +152,7 @@ onMounted(() => {
 });
 
 defineExpose({
-    saveCaptchaSettings,
+    updateCaptchaSetting,
     doJWTAction,
     runAppKeyReencryption,
 });
@@ -172,26 +164,22 @@ defineExpose({
         <!-- ===== Left: Captcha Settings ===== -->
         <div class="rounded-lg border border-border/60 bg-muted/10 p-3 space-y-3">
 
-            <!-- Captcha enabled + version badge + save -->
+            <!-- Captcha enabled + version badge -->
             <div class="flex items-center justify-between gap-2">
                 <div class="text-xs font-bold text-muted-foreground uppercase tracking-wider">图形验证码</div>
                 <div class="flex items-center gap-2">
                     <span class="inline-flex items-center rounded-md bg-primary/10 px-2 py-0.5 text-[11px] font-bold tracking-wide text-primary">v{{ jwtState.version }}</span>
-                    <Switch v-model="captchaState.enabled" />
-                    <Button size="sm" variant="ghost" class="h-7 w-7 p-0 text-muted-foreground hover:text-foreground" data-testid="system-security-save-button" @click="saveCaptchaSettings" :disabled="savingSecurity">
-                        <Loader2 v-if="savingSecurity" class="w-3.5 h-3.5 animate-spin" />
-                        <Save v-else class="w-3.5 h-3.5" />
-                    </Button>
+                    <Switch v-model="captchaState.enabled" @update:model-value="updateCaptchaSetting" />
                 </div>
             </div>
 
             <div class="flex items-center justify-between gap-2">
                 <span class="text-[11px] text-muted-foreground">复杂度</span>
-                <Select v-model="captchaState.complexity">
+                <Select v-model="captchaState.complexity" @update:model-value="updateCaptchaSetting">
                     <SelectTrigger class="w-28 h-7 text-[11px]">
                         <SelectValue placeholder="选择复杂度" />
                     </SelectTrigger>
-                    <SelectContent>
+                    <SelectContent class="w-28 min-w-0">
                         <SelectItem v-for="level in captchaLevels" :key="level.value" :value="level.value">
                             {{ level.label }}
                         </SelectItem>
@@ -251,33 +239,35 @@ defineExpose({
         <div class="flex flex-col gap-3 min-h-0">
 
             <!-- JWT stats -->
-            <div class="grid grid-cols-3 gap-2">
-                <div class="rounded-lg border border-border/50 bg-background/70 p-2.5">
-                    <div class="flex items-center gap-1.5 text-[10px] text-muted-foreground">
-                        <Clock class="w-3 h-3" />
-                        Access Token
+            <div class="grid grid-cols-2 gap-2">
+                <div class="grid grid-rows-2 gap-[3px] min-h-0">
+                    <div class="rounded-lg border border-border/50 bg-background/70 px-2.5 py-[5px] flex items-center justify-between gap-2">
+                        <div class="flex items-center gap-1.5 text-[10px] text-muted-foreground">
+                            <Clock class="w-3 h-3" />
+                            Access Token
+                        </div>
+                        <div class="text-xs font-bold whitespace-nowrap">{{ jwtState.access_token_expire }} 秒</div>
                     </div>
-                    <div class="text-sm font-bold mt-0.5">{{ jwtState.access_token_expire }} 秒</div>
-                </div>
-                <div class="rounded-lg border border-border/50 bg-background/70 p-2.5">
-                    <div class="flex items-center gap-1.5 text-[10px] text-muted-foreground">
-                        <Clock class="w-3 h-3" />
-                        Refresh Token
+                    <div class="rounded-lg border border-border/50 bg-background/70 px-2.5 py-[5px] flex items-center justify-between gap-2">
+                        <div class="flex items-center gap-1.5 text-[10px] text-muted-foreground">
+                            <Clock class="w-3 h-3" />
+                            Refresh Token
+                        </div>
+                        <div class="text-xs font-bold whitespace-nowrap">{{ jwtState.refresh_token_expire }} 秒</div>
                     </div>
-                    <div class="text-sm font-bold mt-0.5">{{ jwtState.refresh_token_expire }} 秒</div>
                 </div>
-                <div class="rounded-lg border border-border/50 bg-background/70 p-2.5">
+                <div class="rounded-lg border border-border/50 bg-background/70 p-2 flex flex-col justify-between gap-1.5">
                     <div class="flex items-center gap-1.5 text-[10px] text-muted-foreground">
                         <KeyRound class="w-3 h-3" />
                         密钥预览
                     </div>
-                    <div class="font-mono text-[10px] mt-1 break-all leading-4">{{ jwtState.secret_preview }}</div>
-                    <div class="flex gap-1.5 mt-2">
-                        <Button size="sm" class="h-6 text-[10px] px-2 flex-1" @click="doJWTAction('rotate')" :disabled="jwtActing !== ''">
+                    <div class="font-mono text-[10px] break-all leading-3">{{ jwtState.secret_preview }}</div>
+                    <div class="flex gap-1.5">
+                        <Button size="sm" class="h-5 text-[10px] px-2 flex-1" @click="doJWTAction('rotate')" :disabled="jwtActing !== ''">
                             <Loader2 v-if="jwtActing === 'rotate'" class="w-3 h-3 mr-1 animate-spin" />
                             轮换
                         </Button>
-                        <Button size="sm" variant="destructive" class="h-6 text-[10px] px-2 flex-1" @click="doJWTAction('invalidate')" :disabled="jwtActing !== ''">
+                        <Button size="sm" variant="destructive" class="h-5 text-[10px] px-2 flex-1" @click="doJWTAction('invalidate')" :disabled="jwtActing !== ''">
                             <Loader2 v-if="jwtActing === 'invalidate'" class="w-3 h-3 mr-1 animate-spin" />
                             失效
                         </Button>
@@ -286,10 +276,7 @@ defineExpose({
             </div>
 
             <!-- App key reencryption -->
-            <div class="relative flex-1 rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 space-y-2.5">
-                <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary">
-                    应用密钥重加密
-                </span>
+            <div class="flex-1 rounded-lg border border-border/60 bg-muted/10 p-3 space-y-2.5">
 
                 <div class="flex items-center justify-between gap-2">
                     <p class="text-[11px] text-muted-foreground leading-relaxed">重新封装应用通信密钥、签名密钥和动态模式私钥密文</p>

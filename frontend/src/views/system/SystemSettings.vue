@@ -1,0 +1,54 @@
+<script setup lang="ts">
+import { ref } from 'vue';
+import type { Component } from 'vue';
+import { ShieldCheck, Webhook } from 'lucide-vue-next';
+import SystemWebhooks from './SystemWebhooks.vue';
+import SystemSecuritySettings from './SystemSecuritySettings.vue';
+
+type SettingsTabKey = 'webhooks' | 'security';
+
+interface SettingsTab {
+    key: SettingsTabKey;
+    label: string;
+    icon: Component;
+}
+
+const activeTab = ref<SettingsTabKey>('webhooks');
+
+const settingsTabs: SettingsTab[] = [
+    { key: 'webhooks', label: '网络钩子', icon: Webhook },
+    { key: 'security', label: '安全配置', icon: ShieldCheck },
+];
+</script>
+
+<template>
+    <div class="flex flex-1 overflow-y-auto p-4" data-testid="system-settings-page">
+        <div class="flex flex-1 flex-col items-stretch gap-4 xl:flex-row">
+            <aside class="flex w-full shrink-0 xl:w-44" data-testid="system-settings-nav">
+                <div class="flex flex-1 flex-col rounded-lg border border-border/70 bg-card text-card-foreground shadow-sm">
+                    <div class="space-y-1 p-2">
+                        <button
+                            v-for="tab in settingsTabs"
+                            :key="tab.key"
+                            type="button"
+                            :data-testid="`system-settings-tab-${tab.key}`"
+                            :aria-pressed="activeTab === tab.key"
+                            class="flex h-9 w-full items-center justify-center gap-2 rounded-md px-2.5 text-center text-sm font-medium transition-colors"
+                            :class="activeTab === tab.key
+                                ? 'bg-primary/10 text-primary'
+                                : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground'"
+                            @click="activeTab = tab.key"
+                        >
+                            <component :is="tab.icon" class="h-4 w-4 shrink-0" />
+                            <span class="truncate">{{ tab.label }}</span>
+                        </button>
+                    </div>
+                </div>
+            </aside>
+            <section class="flex min-w-0 flex-1 rounded-lg border border-border/70 bg-card p-2 text-card-foreground shadow-sm" data-testid="system-settings-content">
+                <SystemWebhooks v-if="activeTab === 'webhooks'" />
+                <SystemSecuritySettings v-else />
+            </section>
+        </div>
+    </div>
+</template>

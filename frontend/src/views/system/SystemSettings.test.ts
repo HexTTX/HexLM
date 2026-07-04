@@ -1,0 +1,145 @@
+import { flushPromises, mount } from '@vue/test-utils'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import SystemSettings from './SystemSettings.vue'
+import api from '@/lib/axios'
+
+const toast = {
+  success: vi.fn(),
+  warning: vi.fn(),
+  error: vi.fn()
+}
+
+vi.mock('@/lib/axios', () => ({
+  default: {
+    get: vi.fn(),
+    post: vi.fn(),
+    put: vi.fn(),
+    delete: vi.fn()
+  }
+}))
+
+vi.mock('@/composables/useToast', () => ({
+  useToast: () => toast
+}))
+
+vi.mock('@/components/ui/select', () => ({
+  Select: { props: ['modelValue'], emits: ['update:modelValue'], template: '<select :value="modelValue" @change="$emit(\'update:modelValue\', $event.target.value)"><slot /></select>' },
+  SelectContent: { template: '<slot />' },
+  SelectItem: { props: ['value'], template: '<option :value="value"><slot /></option>' },
+  SelectTrigger: { template: '<div><slot /></div>' },
+  SelectValue: { template: '<span><slot /></span>' }
+}))
+
+vi.mock('@/components/ui/switch', () => ({
+  Switch: { props: ['modelValue'], emits: ['update:modelValue'], template: '<button type="button" @click="$emit(\'update:modelValue\', !modelValue)"><slot /></button>' }
+}))
+
+vi.mock('@/components/ui/dropdown-menu', () => ({
+  DropdownMenu: { template: '<div><slot /></div>' },
+  DropdownMenuContent: { template: '<div><slot /></div>' },
+  DropdownMenuItem: {
+    props: ['disabled'],
+    emits: ['select'],
+    template: '<button type="button" :disabled="disabled" @click="$emit(\'select\', $event)"><slot /></button>'
+  },
+  DropdownMenuTrigger: { template: '<div><slot /></div>' }
+}))
+
+vi.mock('@/components/ui/dialog', () => ({
+  Dialog: {
+    props: ['open'],
+    emits: ['update:open'],
+    template: '<div v-if="open" data-testid="dialog-root"><slot /></div>'
+  },
+  DialogContent: { template: '<div><slot /></div>' },
+  DialogDescription: { template: '<p><slot /></p>' },
+  DialogFooter: { template: '<div><slot /></div>' },
+  DialogHeader: { template: '<div><slot /></div>' },
+  DialogTitle: { template: '<h2><slot /></h2>' }
+}))
+
+vi.mock('@/components/ui/tooltip', () => ({
+  Tooltip: { template: '<div data-testid="tooltip-root"><slot /></div>' },
+  TooltipContent: { template: '<div data-testid="tooltip-content"><slot /></div>' },
+  TooltipProvider: { template: '<div><slot /></div>' },
+  TooltipTrigger: { template: '<div><slot /></div>' }
+}))
+
+const mockedApiGet = vi.mocked(api.get)
+const mockedApiPut = vi.mocked(api.put)
+const mockedApiPost = vi.mocked(api.post)
+const mockedApiDelete = vi.mocked(api.delete)
+
+const securityPayload = {
+  jwt: {
+    version: 7,
+    secret_preview: 'jwt-secret-preview',
+    access_token_expire: 3600,
+    refresh_token_expire: 604800
+  },
+  captcha: {
+    enabled: true,
+    complexity: 'high',
+    lock_enabled: true,
+    userip_window_seconds: 300,
+    userip_max_fails: 5,
+    userip_lock_seconds: 900,
+    ip_window_seconds: 300,
+    ip_max_fails: 20,
+    ip_lock_seconds: 900
+  }
+}
+
+describe('SystemSettings', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    document.body.innerHTML = '<div id="page-header-actions"></div>'
+    mockedApiGet.mockImplementation((url: string) => {
+      if (url === 'system/webhooks') return Promise.resolve({ data: { total: 0, items: [] } })
+      if (url === 'system/webhook-deliveries') return Promise.resolve({ data: { total: 0, items: [] } })
+      if (url === 'system/security') return Promise.resolve({ data: structuredClone(securityPayload) })
+      return Promise.resolve({ data: {} })
+    })
+    mockedApiPost.mockResolvedValue({ data: { channel_id: 'new-channel', name: 'New', provider: 'telegram', enabled: true, config: '{}' } })
+    mockedApiPut.mockResolvedValue({ data: {} })
+    mockedApiDelete.mockResolvedValue({ data: {} })
+  })
+
+  it('renders tab navigation with webhooks and security', async () => {
+    const wrapper = mount(SystemSettings)
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="system-settings-page"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="system-settings-nav"]').exists()).toBe(true)
+
+    const tabs = wrapper.findAll('[data-testid^="system-settings-tab-"]')
+    expect(tabs).toHaveLength(2)
+    expect(tabs[0]?.text()).toContain('网络钩子')
+    expect(tabs[1]?.text()).toContain('安全配置')
+  })
+
+  it('defaults to webhooks tab and renders webhook content', async () => {
+    const wrapper = mount(SystemSettings)
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="system-settings-tab-webhooks"]').attributes('aria-pressed')).toBe('true')
+    expect(wrapper.get('[data-testid="system-settings-tab-security"]').attributes('aria-pressed')).toBe('false')
+    expect(wrapper.find('[data-testid="webhook-channel-panel"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="system-security-settings"]').exists()).toBe(false)
+  })
+
+  it('switches to security tab and renders security content', async () => {
+    const wrapper = mount(SystemSettings)
+    await flushPromises()
+    mockedApiGet.mockClear()
+
+    await wrapper.get('[data-testid="system-settings-tab-security"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="system-settings-tab-webhooks"]').attributes('aria-pressed')).toBe('false')
+    expect(wrapper.get('[data-testid="system-settings-tab-security"]').attributes('aria-pressed')).toBe('true')
+    expect(wrapper.find('[data-testid="webhook-channel-panel"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="system-security-settings"]').exists()).toBe(true)
+    expect(wrapper.text()).toContain('jwt-secret-preview')
+  })
+})
