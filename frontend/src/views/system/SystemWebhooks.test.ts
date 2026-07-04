@@ -149,13 +149,6 @@ const createdTelegramPayload = {
   config: '{"bot_token":"****","chat_id":"-1001234567890"}'
 }
 
-
-function buttonByText(wrapper: ReturnType<typeof mount>, text: string) {
-  const button = wrapper.findAll('button').find(item => item.text().includes(text))
-  if (!button) throw new Error(`Button not found: ${text}`)
-  return button
-}
-
 describe('SystemWebhooks', () => {
   beforeEach(() => {
     vi.clearAllMocks()

@@ -35,17 +35,34 @@ function appHeaderButtonByText(text: string) {
   return button
 }
 
-function footerButtonByText(text: string) {
-  const button = Array.from(document.querySelectorAll<HTMLButtonElement>('#page-footer-actions button'))
-    .find(item => item.textContent?.trim() === text)
-  if (!button) throw new Error(`Footer button not found: ${text}`)
-  return button
-}
-
 function buttonByText(wrapper: ReturnType<typeof mount>, text: string) {
   const button = wrapper.findAll('button').find(item => item.text().includes(text))
   if (!button) throw new Error(`Button not found: ${text}`)
   return button
+}
+
+function manageActionRail() {
+  const rail = document.querySelector<HTMLElement>('[data-testid="user-manage-action-rail"]')
+  if (!rail) throw new Error('Manage action rail not found')
+  return rail
+}
+
+function manageActionButtonByText(text: string) {
+  const button = Array.from(manageActionRail().querySelectorAll<HTMLButtonElement>('button'))
+    .find(item => item.textContent?.trim() === text)
+  if (!button) throw new Error(`Manage action button not found: ${text}`)
+  return button
+}
+
+function expectManagementButtonStyle(button: ReturnType<typeof buttonByText> | HTMLButtonElement) {
+  const classes = 'classes' in button ? button.classes() : Array.from(button.classList)
+  expect(classes).toEqual(expect.arrayContaining([
+    'w-20',
+    'border-primary/30',
+    'bg-primary/5',
+    'text-primary',
+    'hover:bg-primary/10'
+  ]))
 }
 
 describe('UserListToolbar', () => {
@@ -65,7 +82,9 @@ describe('UserListToolbar', () => {
     await buttonByText(wrapper, '封禁').trigger('click')
     headerButtonByText('导出').click()
     headerButtonByText('刷新').click()
-    await buttonByText(wrapper, '管理').trigger('click')
+    const manageButton = buttonByText(wrapper, '管理')
+    expectManagementButtonStyle(manageButton)
+    await manageButton.trigger('click')
     appHeaderButtonByText('授权体系说明').click()
 
     expect(document.querySelector('#page-footer-actions')?.textContent).toContain('全部')
@@ -87,24 +106,36 @@ describe('UserListToolbar', () => {
     expect((document.querySelector('#user-search') as HTMLInputElement).disabled).toBe(true)
   })
 
-  it('emits manage footer actions with selected users', async () => {
+  it('emits manage actions from the right-side vertical rail with selected users', async () => {
     const wrapper = mountToolbar({
       isManageMode: true,
       selectedCount: 2,
-      statusFilter: 'frozen'
+      statusFilter: 'all'
     })
     await nextTick()
 
-    footerButtonByText('新建').click()
-    footerButtonByText('删除').click()
-    footerButtonByText('扣除').click()
-    footerButtonByText('增加').click()
-    footerButtonByText('正常').click()
-    footerButtonByText('过期').click()
-    footerButtonByText('解冻').click()
-    footerButtonByText('封禁').click()
-    footerButtonByText('隐藏').click()
-    footerButtonByText('退出').click()
+    const rail = manageActionRail()
+    expect(wrapper.find('[data-testid="user-manage-action-rail"]').exists()).toBe(false)
+    const railButtons = Array.from(rail.querySelectorAll('button')).map(button => button.textContent?.trim())
+    expect(railButtons).toEqual(['新建', '增加', '扣除', '正常', '过期', '冻结', '封禁', '隐藏', '删除'])
+    expect(rail.querySelectorAll('[data-testid="user-manage-action-separator"]')).toHaveLength(2)
+
+    manageActionButtonByText('新建').click()
+    manageActionButtonByText('增加').click()
+    manageActionButtonByText('扣除').click()
+    manageActionButtonByText('正常').click()
+    manageActionButtonByText('过期').click()
+    manageActionButtonByText('冻结').click()
+    manageActionButtonByText('封禁').click()
+    manageActionButtonByText('隐藏').click()
+    manageActionButtonByText('删除').click()
+    const footerText = document.querySelector('#page-footer-actions')?.textContent || ''
+    expect(footerText).not.toContain('退出')
+    expect(footerText).not.toContain('新建')
+    expect(footerText).not.toContain('隐藏')
+    const exitButton = buttonByText(wrapper, '退出')
+    expectManagementButtonStyle(exitButton)
+    await exitButton.trigger('click')
 
     expect(document.querySelector('#page-footer-actions')?.textContent).toContain('已选 2 人')
     expect(wrapper.emitted('open-create-dialog')).toHaveLength(1)
@@ -112,12 +143,12 @@ describe('UserListToolbar', () => {
     expect(wrapper.emitted('open-add-dialog')).toHaveLength(1)
     expect(wrapper.emitted('exit-manage-mode')).toHaveLength(1)
     expect(wrapper.emitted('show-confirm')).toEqual([
-      ['delete'],
       ['active'],
       ['expired'],
-      ['unfreeze'],
+      ['frozen'],
       ['banned'],
-      ['hide']
+      ['hide'],
+      ['delete']
     ])
   })
 })

@@ -169,10 +169,10 @@ function headerButtonByText(text: string) {
   return button
 }
 
-function footerButtonByText(text: string) {
-  const buttons = Array.from(document.querySelectorAll<HTMLButtonElement>('#page-footer-actions button'))
+function manageActionButtonByText(text: string) {
+  const buttons = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-testid="user-manage-action-rail"] button'))
   const button = buttons.find(item => item.textContent?.trim() === text)
-  if (!button) throw new Error(`Footer button not found: ${text}`)
+  if (!button) throw new Error(`Manage action button not found: ${text}`)
   return button
 }
 
@@ -303,7 +303,7 @@ describe('UserList', () => {
 
     await buttonByText(wrapper, '管理').trigger('click')
     await flushPromises()
-    footerButtonByText('新建').click()
+    manageActionButtonByText('新建').click()
     await flushPromises()
 
     await wrapper.get<HTMLInputElement>('input[placeholder="3-50位字符"]').setValue('new_user')
@@ -522,7 +522,7 @@ describe('UserList', () => {
     await flushPromises()
     await buttonByText(wrapper, '全选当前页').trigger('click')
     await flushPromises()
-    footerButtonByText('封禁').click()
+    manageActionButtonByText('封禁').click()
     await flushPromises()
     await exactButtonByText(wrapper, '确认设为封禁').trigger('click')
     await flushPromises()

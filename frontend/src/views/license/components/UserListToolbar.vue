@@ -57,7 +57,18 @@ const statusOptions: Array<{ value: UserStatusFilter; label: string }> = [
     { value: 'hidden', label: '隐藏' },
 ];
 
+const managementButtonClass = 'h-8 w-20 shrink-0 border-primary/30 bg-primary/5 text-xs text-primary shadow-sm hover:bg-primary/10 hover:text-primary';
+const manageActionButtonClass = 'h-8 w-full justify-start text-xs';
+
 const hasAppHeaderActions = typeof document !== 'undefined' && document.getElementById('app-header-actions') !== null;
+
+function toggleManageMode() {
+    if (props.isManageMode) {
+        emit('exit-manage-mode');
+        return;
+    }
+    emit('enter-manage-mode');
+}
 </script>
 
 <template>
@@ -114,48 +125,48 @@ const hasAppHeaderActions = typeof document !== 'undefined' && document.getEleme
             <span class="text-xs text-muted-foreground">
                 已选 <span class="font-bold text-foreground">{{ selectedCount }}</span> 人
             </span>
+        </div>
+    </Teleport>
+
+    <Teleport to="body">
+        <div
+            v-if="isManageMode"
+            class="fixed bottom-20 right-4 z-40 flex w-24 flex-col gap-1.5 rounded-lg border border-border/70 bg-background/95 p-2 shadow-lg backdrop-blur"
+            data-testid="user-manage-action-rail"
+        >
             <Button
                 size="sm"
                 variant="outline"
-                class="h-8 text-xs text-primary hover:text-primary hover:bg-primary/10 border-primary/30"
+                :class="cn(manageActionButtonClass, 'text-primary hover:text-primary hover:bg-primary/10 border-primary/30')"
                 @click="emit('open-create-dialog')"
             >
                 <Plus class="w-3.5 h-3.5 mr-1" /> 新建
             </Button>
             <Button
                 size="sm"
-                variant="destructive"
-                class="h-8 text-xs"
-                :disabled="selectedCount === 0 || isProcessing"
-                @click="emit('show-confirm', 'delete')"
-            >
-                <Trash2 class="w-3.5 h-3.5 mr-1" /> 删除
-            </Button>
-            <Button
-                size="sm"
                 variant="outline"
-                class="h-8 text-xs text-orange-600 hover:text-orange-700 hover:bg-orange-50 border-orange-200"
-                :disabled="selectedCount === 0 || isProcessing"
-                @click="emit('open-deduct-dialog')"
-            >
-                <Minus class="w-3.5 h-3.5 mr-1" /> 扣除
-            </Button>
-            <Button
-                size="sm"
-                variant="outline"
-                class="h-8 text-xs text-green-600 hover:text-green-700 hover:bg-green-50 border-green-200"
+                :class="cn(manageActionButtonClass, 'text-green-600 hover:text-green-700 hover:bg-green-50 border-green-200')"
                 :disabled="selectedCount === 0 || isProcessing"
                 @click="emit('open-add-dialog')"
             >
                 <Plus class="w-3.5 h-3.5 mr-1" /> 增加
             </Button>
-        </div>
-
-        <div class="flex items-center gap-2 ml-auto">
             <Button
                 size="sm"
                 variant="outline"
-                class="h-8 text-xs text-green-600 hover:text-green-700 hover:bg-green-50 border-green-200"
+                :class="cn(manageActionButtonClass, 'text-orange-600 hover:text-orange-700 hover:bg-orange-50 border-orange-200')"
+                :disabled="selectedCount === 0 || isProcessing"
+                @click="emit('open-deduct-dialog')"
+            >
+                <Minus class="w-3.5 h-3.5 mr-1" /> 扣除
+            </Button>
+
+            <div class="my-1 h-px bg-border/70" data-testid="user-manage-action-separator" />
+
+            <Button
+                size="sm"
+                variant="outline"
+                :class="cn(manageActionButtonClass, 'text-green-600 hover:text-green-700 hover:bg-green-50 border-green-200')"
                 :disabled="selectedCount === 0 || isProcessing"
                 @click="emit('show-confirm', 'active')"
             >
@@ -164,7 +175,7 @@ const hasAppHeaderActions = typeof document !== 'undefined' && document.getEleme
             <Button
                 size="sm"
                 variant="outline"
-                class="h-8 text-xs text-amber-600 hover:text-amber-700 hover:bg-amber-50 border-amber-200"
+                :class="cn(manageActionButtonClass, 'text-amber-600 hover:text-amber-700 hover:bg-amber-50 border-amber-200')"
                 :disabled="selectedCount === 0 || isProcessing"
                 @click="emit('show-confirm', 'expired')"
             >
@@ -174,7 +185,7 @@ const hasAppHeaderActions = typeof document !== 'undefined' && document.getEleme
                 v-if="statusFilter !== 'frozen'"
                 size="sm"
                 variant="outline"
-                class="h-8 text-xs text-blue-600 hover:text-blue-700 hover:bg-blue-50 border-blue-200"
+                :class="cn(manageActionButtonClass, 'text-blue-600 hover:text-blue-700 hover:bg-blue-50 border-blue-200')"
                 :disabled="selectedCount === 0 || isProcessing"
                 @click="emit('show-confirm', 'frozen')"
             >
@@ -184,16 +195,19 @@ const hasAppHeaderActions = typeof document !== 'undefined' && document.getEleme
                 v-else
                 size="sm"
                 variant="outline"
-                class="h-8 text-xs text-blue-600 hover:text-blue-700 hover:bg-blue-50 border-blue-200"
+                :class="cn(manageActionButtonClass, 'text-blue-600 hover:text-blue-700 hover:bg-blue-50 border-blue-200')"
                 :disabled="selectedCount === 0 || isProcessing"
                 @click="emit('show-confirm', 'unfreeze')"
             >
                 <Snowflake class="w-3.5 h-3.5 mr-1" /> 解冻
             </Button>
+
+            <div class="my-1 h-px bg-border/70" data-testid="user-manage-action-separator" />
+
             <Button
                 size="sm"
                 variant="outline"
-                class="h-8 text-xs text-red-600 hover:text-red-700 hover:bg-red-50 border-red-200"
+                :class="cn(manageActionButtonClass, 'text-red-600 hover:text-red-700 hover:bg-red-50 border-red-200')"
                 :disabled="selectedCount === 0 || isProcessing"
                 @click="emit('show-confirm', 'banned')"
             >
@@ -203,7 +217,7 @@ const hasAppHeaderActions = typeof document !== 'undefined' && document.getEleme
                 v-if="statusFilter !== 'hidden'"
                 size="sm"
                 variant="outline"
-                class="h-8 text-xs text-zinc-600 hover:text-zinc-700 hover:bg-zinc-50 border-zinc-200"
+                :class="cn(manageActionButtonClass, 'text-zinc-600 hover:text-zinc-700 hover:bg-zinc-50 border-zinc-200')"
                 :disabled="selectedCount === 0 || isProcessing"
                 @click="emit('show-confirm', 'hide')"
             >
@@ -213,7 +227,7 @@ const hasAppHeaderActions = typeof document !== 'undefined' && document.getEleme
                 v-else
                 size="sm"
                 variant="outline"
-                class="h-8 text-xs text-zinc-600 hover:text-zinc-700 hover:bg-zinc-50 border-zinc-200"
+                :class="cn(manageActionButtonClass, 'text-zinc-600 hover:text-zinc-700 hover:bg-zinc-50 border-zinc-200')"
                 :disabled="selectedCount === 0 || isProcessing"
                 @click="emit('show-confirm', 'unhide')"
             >
@@ -221,10 +235,12 @@ const hasAppHeaderActions = typeof document !== 'undefined' && document.getEleme
             </Button>
             <Button
                 size="sm"
-                class="h-8 text-xs px-4 font-bold shadow-md bg-primary hover:bg-primary/90"
-                @click="emit('exit-manage-mode')"
+                variant="destructive"
+                :class="manageActionButtonClass"
+                :disabled="selectedCount === 0 || isProcessing"
+                @click="emit('show-confirm', 'delete')"
             >
-                <XCircle class="w-3.5 h-3.5 mr-1" /> 退出
+                <Trash2 class="w-3.5 h-3.5 mr-1" /> 删除
             </Button>
         </div>
     </Teleport>
@@ -254,14 +270,15 @@ const hasAppHeaderActions = typeof document !== 'undefined' && document.getEleme
         </template>
         <template #actions>
             <Button
-                v-if="!isManageMode"
                 variant="outline"
                 size="sm"
-                class="h-8 text-xs"
+                :class="managementButtonClass"
                 :disabled="!currentAppId"
-                @click="emit('enter-manage-mode')"
+                @click="toggleManageMode"
             >
-                <Settings class="w-3.5 h-3.5 mr-1.5" /> 管理
+                <XCircle v-if="isManageMode" class="w-3.5 h-3.5 mr-1.5" />
+                <Settings v-else class="w-3.5 h-3.5 mr-1.5" />
+                {{ isManageMode ? '退出' : '管理' }}
             </Button>
         </template>
     </ListSearchToolbar>
