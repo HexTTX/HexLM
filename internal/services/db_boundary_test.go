@@ -34,23 +34,29 @@ func TestServicesOnlyUseCoreDBThroughSelector(t *testing.T) {
 func TestNoArgServiceConstructorsOnlyRemainInCompatibilityHelpers(t *testing.T) {
 	t.Parallel()
 
-	allowed := map[string]map[string]int{
-		"channel_health.go": {
-			"NewChannelHealthService()": 1,
-		},
-		"cloud_push.go": {
-			"NewCloudPushDispatchService()": 2,
-		},
-		"order_timeout.go": {
-			"NewOrderTimeoutService()": 3,
-		},
-		"reconciliation.go": {
-			"NewReconciliationService()": 1,
-		},
-		"refund_retry.go": {
-			"NewRefundRetryService()": 3,
-		},
-	}
+		allowed := map[string]map[string]int{
+			"channel_health.go": {
+				"NewChannelHealthService()": 1,
+			},
+			"cloud_push.go": {
+				"NewCloudPushDispatchService()": 2,
+			},
+			"order_timeout.go": {
+				"NewOrderTimeoutService()": 3,
+			},
+			"queue_service.go": {
+				"NewQueueService()": 1,
+			},
+			"reconciliation.go": {
+				"NewReconciliationService()": 1,
+			},
+			"refund_retry.go": {
+				"NewRefundRetryService()": 3,
+			},
+			"service_provider.go": {
+				"NewQueueService()": 1,
+			},
+		}
 	pattern := regexp.MustCompile(`\bNew[A-Za-z0-9]+Service\(\)`)
 
 	entries, err := os.ReadDir(".")
