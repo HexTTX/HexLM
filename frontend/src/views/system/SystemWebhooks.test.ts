@@ -767,6 +767,8 @@ describe('SystemWebhooks', () => {
     expect(configCard.text()).toContain('资金链路')
     expect(configCard.text()).toContain('系统运行')
     expect(wrapper.find('[data-testid="webhook-alert-items"]').exists()).toBe(true)
+    expect(wrapper.get('[data-testid="webhook-alert-items"]').classes()).toContain('grid-cols-3')
+    expect(wrapper.get('[data-testid="webhook-alert-items"]').classes()).not.toContain('lg:grid-cols-3')
 
     expect(configCard.text()).toContain('支付回调处理失败')
     expect(configCard.text()).toContain('支付验签失败')
