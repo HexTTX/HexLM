@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"hexlm/internal/kit"
+	"hexlm/internal/kit/queue"
 
 	"go.uber.org/zap"
 )
@@ -225,21 +226,41 @@ func SendEvent(eventType string, level Level, alertKey, title, message string, f
 	}
 
 	if !enabled {
-		// 降级：未配置 webhook，只记日志
-		logFallback(level, title, message, fields)
-	} else {
-		// 异步发送，绝不阻塞调用方
-		go func() {
-			if err := sender.Send(payload); err != nil {
-				// 发送失败只记日志，不影响业务，也不重试（避免雪崩）
-				logError("alert send failed",
-					zap.String("alert_key", alertKey),
-					zap.String("title", title),
-					zap.String("error", err.Error()),
-				)
+			// 降级：未配置 webhook，只记日志
+			logFallback(level, title, message, fields)
+		} else if queue.IsInitialized() {
+			// 队列可用时走队列异步派发
+			payloadBytes, _ := json.Marshal(payload)
+			qTask := queue.Task{
+				Type:     eventType,
+				Payload:  payloadBytes,
+				MaxRetry: 2,
 			}
-		}()
-	}
+			if err := queue.Global.Enqueue(qTask); err != nil {
+				// 入队失败时降级为裸 goroutine
+				go func() {
+					if err := sender.Send(payload); err != nil {
+						logError("alert send failed",
+							zap.String("alert_key", alertKey),
+							zap.String("title", title),
+							zap.String("error", err.Error()),
+						)
+					}
+				}()
+			}
+		} else {
+			// 异步发送，绝不阻塞调用方
+			go func() {
+				if err := sender.Send(payload); err != nil {
+					// 发送失败只记日志，不影响业务，也不重试（避免雪崩）
+					logError("alert send failed",
+						zap.String("alert_key", alertKey),
+						zap.String("title", title),
+						zap.String("error", err.Error()),
+					)
+				}
+			}()
+		}
 
 	if outboxEnabled {
 		go func() {
@@ -351,4 +372,21 @@ func maskedURL(raw string) string {
 		}
 	}
 	return raw
+}
+
+// RegisterQueueHandler 注册队列处理器，使 alert 通过全局队列派发。
+// 由 bootstrap.InitQueue 在全局队列初始化后调用。
+func RegisterQueueHandler() {
+	queue.RegisterHandler("system.alert", func(task queue.Task) error {
+		var payload Payload
+		if len(task.Payload) > 0 {
+			if err := json.Unmarshal(task.Payload, &payload); err != nil {
+				return fmt.Errorf("unmarshal alert payload: %w", err)
+			}
+		}
+		mu.Lock()
+		sender := current
+		mu.Unlock()
+		return sender.Send(payload)
+	})
 }

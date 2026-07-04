@@ -10,6 +10,7 @@ import (
 	"hexlm/database/core"
 	"hexlm/internal/bootstrap"
 	"hexlm/internal/kit"
+	"hexlm/internal/kit/queue"
 	"hexlm/internal/maintenance"
 	"hexlm/internal/services"
 	"io/fs"
@@ -159,6 +160,7 @@ func main() {
 	bootstrap.InitCache()
 	bootstrap.InitRateLimiter()
 	bootstrap.InitAlert()
+	bootstrap.InitQueue()
 	bootstrap.UpdateJWTSecret()
 
 	// 启动后台任务（JWT 清理、状态检查、Nonce 清理）
@@ -262,6 +264,9 @@ func main() {
 
 	// 停止订单超时调度器
 	services.StopOrderTimeoutScheduler()
+
+	// 关闭全局任务队列
+	queue.Shutdown()
 
 	// 设置关闭超时时间
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
