@@ -1386,7 +1386,7 @@ onUnmounted(() => {
                     </TabsTrigger>
                 </TabsList>
 
-                <TabsContent value="basic" class="grid md:grid-cols-2 gap-4 items-start mt-0">
+                <TabsContent value="basic" class="grid lg:grid-cols-2 gap-4 items-start mt-0">
                     <div class="space-y-4 flex flex-col">
                         <AppBusinessConfigCard
                             :name="form.name"
@@ -1432,7 +1432,7 @@ onUnmounted(() => {
                 </TabsContent>
 
                 <!-- Security Tab -->
-                <TabsContent value="security" class="grid md:grid-cols-2 gap-4 mt-0">
+                <TabsContent value="security" class="grid lg:grid-cols-2 gap-4 mt-0">
                     <AppDeviceSecurityCard
                         :captcha-options="captchaOptions"
                         :captcha-scenes="captchaScenesList"
@@ -1504,7 +1504,7 @@ onUnmounted(() => {
                 </TabsContent>
 
                 <!-- Trial Tab -->
-                <TabsContent value="trial" class="grid md:grid-cols-2 gap-4 mt-0">
+                <TabsContent value="trial" class="grid lg:grid-cols-2 gap-4 mt-0">
                     <AppTrialConfigCard
                         :allow-trial="allowTrialChecked"
                         :trial-time="form.trial_time"
