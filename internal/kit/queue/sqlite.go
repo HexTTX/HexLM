@@ -1,0 +1,216 @@
+package queue
+
+import (
+	"encoding/json"
+	"errors"
+	"log"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"hexlm/database/models"
+
+	"gorm.io/gorm"
+)
+
+// defaultPollInterval 是 SQLite 驱动轮询 pending 任务的间隔。
+const defaultPollInterval = 500 * time.Millisecond
+
+// errNoHandler 表示未设置任务处理函数。
+var errNoHandler = errors.New("queue: handler not set, call Start first")
+
+// SQLiteQueue 是基于 GORM 的持久化队列驱动。
+//   - 任务持久化在 queue_tasks 表中，进程重启后自动恢复
+//   - 支持失败重试（根据 Task.MaxRetry）
+//   - worker 通过轮询 pending 任务来消费
+type SQLiteQueue struct {
+	db           *gorm.DB
+	pollInterval time.Duration
+	handler      atomic.Value // stores func(Task) error
+	stopped      int32
+	stopCh       chan struct{}
+	wg           sync.WaitGroup
+	mu           sync.Mutex
+}
+
+// NewSQLiteQueue 创建一个基于 GORM 的持久化队列。
+func NewSQLiteQueue(db *gorm.DB, pollInterval time.Duration) *SQLiteQueue {
+	if pollInterval <= 0 {
+		pollInterval = defaultPollInterval
+	}
+	return &SQLiteQueue{
+		db:           db,
+		pollInterval: pollInterval,
+		stopCh:       make(chan struct{}),
+	}
+}
+
+// Enqueue 将任务持久化写入数据库。
+func (q *SQLiteQueue) Enqueue(task Task) error {
+	if atomic.LoadInt32(&q.stopped) == 1 {
+		return errQueueStopped
+	}
+	payloadStr := ""
+	if len(task.Payload) > 0 {
+		payloadStr = string(task.Payload)
+	}
+	createdAt := task.CreatedAt
+	if createdAt.IsZero() {
+		createdAt = time.Now()
+	}
+	record := models.QueueTask{
+		ID:         task.ID,
+		Type:       task.Type,
+		Payload:    payloadStr,
+		MaxRetry:   task.MaxRetry,
+		RetryCount: 0,
+		Status:     string(TaskStatusPending),
+		CreatedAt:  createdAt,
+		UpdatedAt:  createdAt,
+	}
+	return q.db.Create(&record).Error
+}
+
+// Start 启动 n 个 worker goroutine。
+func (q *SQLiteQueue) Start(n int, handler func(Task) error) error {
+	if handler == nil {
+		return errNoHandler
+	}
+	q.handler.Store(handler)
+	if n <= 0 {
+		n = 1
+	}
+	q.recoverProcessing()
+	for i := 0; i < n; i++ {
+		q.wg.Add(1)
+		go q.worker()
+	}
+	return nil
+}
+
+// recoverProcessing 恢复启动前遗留的 processing 任务为 pending。
+func (q *SQLiteQueue) recoverProcessing() {
+	_ = q.db.Model(&models.QueueTask{}).
+		Where("status = ?", string(TaskStatusProcessing)).
+		Updates(map[string]interface{}{
+			"status":     string(TaskStatusPending),
+			"updated_at": time.Now(),
+		}).Error
+}
+
+func (q *SQLiteQueue) worker() {
+	defer q.wg.Done()
+	handler := q.handler.Load().(func(Task) error)
+	ticker := time.NewTicker(q.pollInterval)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-q.stopCh:
+			return
+		case <-ticker.C:
+			q.processBatch(handler)
+		}
+	}
+}
+
+func (q *SQLiteQueue) processBatch(handler func(Task) error) {
+	if atomic.LoadInt32(&q.stopped) == 1 {
+		return
+	}
+	tasks, err := q.fetchPending()
+	if err != nil {
+		log.Printf("[queue] fetch pending tasks: %v", err)
+		return
+	}
+	for _, record := range tasks {
+		if atomic.LoadInt32(&q.stopped) == 1 {
+			return
+		}
+		q.processOne(record, handler)
+	}
+}
+
+func (q *SQLiteQueue) fetchPending() ([]models.QueueTask, error) {
+	var tasks []models.QueueTask
+	err := q.db.Model(&models.QueueTask{}).
+		Where("status = ?", string(TaskStatusPending)).
+		Order("created_at ASC").
+		Limit(10).
+		Find(&tasks).Error
+	if err != nil {
+		return nil, err
+	}
+	return tasks, nil
+}
+
+func (q *SQLiteQueue) processOne(record models.QueueTask, handler func(Task) error) {
+	task := Task{
+		ID:        record.ID,
+		Type:      record.Type,
+		MaxRetry:  record.MaxRetry,
+		CreatedAt: record.CreatedAt,
+	}
+	if record.Payload != "" {
+		task.Payload = json.RawMessage(record.Payload)
+	}
+	now := time.Now()
+
+	// 标记 processing
+	if err := q.db.Model(&record).Updates(map[string]interface{}{
+		"status":     string(TaskStatusProcessing),
+		"updated_at": now,
+	}).Error; err != nil {
+		log.Printf("[queue] mark processing %s: %v", record.ID, err)
+		return
+	}
+
+	err := handler(task)
+
+	q.mu.Lock()
+	defer q.mu.Unlock()
+
+	updates := map[string]interface{}{
+		"updated_at": now,
+	}
+	if err == nil {
+		updates["status"] = string(TaskStatusDone)
+		updates["completed_at"] = now
+	} else {
+		newRetryCount := record.RetryCount + 1
+		updates["retry_count"] = newRetryCount
+		updates["last_error"] = err.Error()
+		if newRetryCount <= record.MaxRetry {
+			updates["status"] = string(TaskStatusPending)
+		} else {
+			updates["status"] = string(TaskStatusFailed)
+			updates["completed_at"] = now
+		}
+	}
+	_ = q.db.Model(&record).Updates(updates).Error
+}
+
+// Shutdown 优雅关闭。
+func (q *SQLiteQueue) Shutdown() error {
+	atomic.StoreInt32(&q.stopped, 1)
+	close(q.stopCh)
+	q.wg.Wait()
+	return nil
+}
+
+// Len 返回 pending 任务数量。
+func (q *SQLiteQueue) Len() int {
+	var count int64
+	err := q.db.Model(&models.QueueTask{}).
+		Where("status = ?", string(TaskStatusPending)).
+		Count(&count).Error
+	if err != nil {
+		log.Printf("[queue] Len: %v", err)
+		return 0
+	}
+	return int(count)
+}
+
+// compile-time 接口检查
+var _ Queue = (*MemoryQueue)(nil)
+var _ Queue = (*SQLiteQueue)(nil)

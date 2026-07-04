@@ -31,7 +31,15 @@ type Config struct {
 	App         AppConfig         `yaml:"app"`
 	Password    PasswordConfig    `yaml:"password"`
 	Admin       AdminConfig       `yaml:"admin"` // 管理员初始配置
-	Alert       AlertConfig       `yaml:"alert"` // 运维告警通道
+		Alert       AlertConfig       `yaml:"alert"` // 运维告警通道
+		Queue       QueueConfig       `yaml:"queue"` // 任务队列配置
+}
+
+// QueueConfig 任务队列配置
+type QueueConfig struct {
+	Driver  string `yaml:"driver"`  // "memory"（默认）或 "sqlite"
+	Workers int    `yaml:"workers"` // worker 数量，默认 5
+	Size    int    `yaml:"size"`    // 内存队列缓冲区大小，默认 100
 }
 
 // AlertConfig 运维告警配置（webhook 通知，默认关闭）
@@ -448,13 +456,28 @@ func applyEnvOverrides() {
 			ConfigData.Alert.DedupWindow = w
 		}
 	}
-	if v := os.Getenv("ALERT_SEND_TIMEOUT"); v != "" {
-		if t, err := parseInt(v); err == nil {
-			ConfigData.Alert.SendTimeout = t
+		if v := os.Getenv("ALERT_SEND_TIMEOUT"); v != "" {
+			if t, err := parseInt(v); err == nil {
+				ConfigData.Alert.SendTimeout = t
+			}
 		}
-	}
 
-	// 服务器配置
+		// 队列配置
+		if v := os.Getenv("QUEUE_DRIVER"); v != "" {
+			ConfigData.Queue.Driver = v
+		}
+		if v := os.Getenv("QUEUE_WORKERS"); v != "" {
+			if w, err := parseInt(v); err == nil {
+				ConfigData.Queue.Workers = w
+			}
+		}
+		if v := os.Getenv("QUEUE_SIZE"); v != "" {
+			if s, err := parseInt(v); err == nil {
+				ConfigData.Queue.Size = s
+			}
+		}
+
+		// 服务器配置
 	if v := os.Getenv("SERVER_PORT"); v != "" {
 		if port, err := parsePort(v); err == nil {
 			ConfigData.Server.Port = port
@@ -609,8 +632,9 @@ func DefaultConfig() *Config {
 		App:       AppConfig{Name: "HexLM", Version: "3.2.0", Environment: "production", PublicBaseURL: "", IDPrefix: "Hex", Defaults: AppDefaults{EncryptionMode: "lightweight", LoginMode: "account,card", BillingMode: "time", Version: "1.0.0", Status: "active", MarketEnabled: true, MarketAutoDeliver: true, MarketStockAlert: 10, MarketAllowRefund: false, PromotionEnabled: true, AgentEnabled: true, CloudEnabled: true}},
 		Password:  PasswordConfig{MinLength: 8, RequireUpper: true, RequireLower: true, RequireDigit: true, RequireSpecial: false},
 		Admin:     AdminConfig{},
-		Alert:     AlertConfig{Enabled: false, WebhookURL: "", Source: "hexlm", DedupWindow: 900, SendTimeout: 5},
-	}
+			Alert:     AlertConfig{Enabled: false, WebhookURL: "", Source: "hexlm", DedupWindow: 900, SendTimeout: 5},
+			Queue: QueueConfig{Driver: "memory", Workers: 5, Size: 100},
+		}
 }
 
 // GetServerPort 获取服务器端口
@@ -1510,4 +1534,28 @@ func GetAlertSendTimeout() int {
 		return ConfigData.Alert.SendTimeout
 	}
 	return 5
+}
+
+// GetQueueDriver 获取队列驱动类型。
+func GetQueueDriver() string {
+	if ConfigData != nil && ConfigData.Queue.Driver != "" {
+		return ConfigData.Queue.Driver
+	}
+	return "memory"
+}
+
+// GetQueueWorkers 获取队列 worker 数量。
+func GetQueueWorkers() int {
+	if ConfigData != nil && ConfigData.Queue.Workers > 0 {
+		return ConfigData.Queue.Workers
+	}
+	return 5
+}
+
+// GetQueueSize 获取内存队列缓冲区大小。
+func GetQueueSize() int {
+	if ConfigData != nil && ConfigData.Queue.Size > 0 {
+		return ConfigData.Queue.Size
+	}
+	return 100
 }
