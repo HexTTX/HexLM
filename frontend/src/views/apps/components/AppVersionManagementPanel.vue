@@ -330,7 +330,7 @@ const handleVersionFileSelect = (event: Event) => {
                                 </Label>
                                 <p class="ml-auto text-right text-[10px] leading-tight text-muted-foreground">选择上传安装包或使用外部下载链接</p>
                             </div>
-                            <div class="grid grid-cols-3 gap-3">
+                            <div class="grid grid-cols-2 md:grid-cols-3 gap-3">
                                 <div class="space-y-1">
                                     <Label class="block text-[9px] font-bold text-muted-foreground uppercase">版本号 *</Label>
                                     <Input :model-value="props.newVersion.version" placeholder="1.0.0" :class="['h-9 text-sm', props.dialogInputClass]" @update:model-value="emit('update:new-version-field', 'version', String($event))" />

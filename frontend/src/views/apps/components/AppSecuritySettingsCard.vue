@@ -75,7 +75,7 @@ const emit = defineEmits<Emits>();
                         <p class="text-[10px] text-muted-foreground mt-1">用户可同时多设备在线，无需转绑</p>
                     </div>
                 </div>
-                <div class="grid grid-cols-4 gap-2">
+                <div class="grid grid-cols-2 md:grid-cols-4 gap-2">
                     <div class="space-y-1">
                         <Label class="text-[9px] font-bold text-muted-foreground uppercase">免费配额</Label>
                         <Input type="number" :model-value="props.defaultUnbindQuota" class="h-8 text-sm font-mono" min="0" :disabled="props.unbindDisabled" @update:model-value="emit('update:defaultUnbindQuota', Number($event))" />
@@ -102,7 +102,7 @@ const emit = defineEmits<Emits>();
                     </Label>
                     <span class="text-[9px] text-muted-foreground">用户鉴权验证方式</span>
                 </div>
-                <div class="grid grid-cols-3 gap-2 mb-3">
+                <div class="grid grid-cols-2 md:grid-cols-3 gap-2 mb-3">
                     <div
                         v-for="opt in props.authMethodOptions"
                         :key="opt.value"
@@ -120,7 +120,7 @@ const emit = defineEmits<Emits>();
                         )">{{ opt.label }}</span>
                     </div>
                 </div>
-                <div class="grid grid-cols-3 gap-2">
+                <div class="grid grid-cols-2 md:grid-cols-3 gap-2">
                     <div class="space-y-1">
                         <Label class="text-[9px] font-bold text-muted-foreground uppercase">失败锁定(分)</Label>
                         <Input type="number" :model-value="props.resetFailLockMinutes" class="h-8 text-sm font-mono" min="5" @update:model-value="emit('update:resetFailLockMinutes', Number($event))" />
@@ -134,7 +134,7 @@ const emit = defineEmits<Emits>();
                         <Input type="number" :model-value="props.resetDailyLimit" class="h-8 text-sm font-mono" min="1" @update:model-value="emit('update:resetDailyLimit', Number($event))" />
                     </div>
                 </div>
-                <div class="grid grid-cols-3 gap-2 mt-2">
+                <div class="grid grid-cols-2 md:grid-cols-3 gap-2 mt-2">
                     <div class="space-y-1">
                         <Label class="text-[9px] font-bold text-muted-foreground uppercase">验证码冷却(秒)</Label>
                         <div :class="['rounded-md', props.codeAuthAnimation === 'enabled' ? 'border-sweep-green' : '', props.codeAuthAnimation === 'disabled' ? 'border-sweep-red' : '']">

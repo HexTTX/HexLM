@@ -75,7 +75,7 @@ const emit = defineEmits<Emits>();
                     </Label>
                     <span class="text-[9px] text-muted-foreground">开启后需发送验证码</span>
                 </div>
-                <div class="grid grid-cols-4 gap-2">
+                <div class="grid grid-cols-2 md:grid-cols-4 gap-2">
                     <div
                         v-for="opt in props.captchaOptions"
                         :key="opt.value"
@@ -110,7 +110,7 @@ const emit = defineEmits<Emits>();
                         <Lock class="w-3 h-3 mr-1.5" /> 登录控制
                     </Label>
                 </div>
-                <div class="grid grid-cols-3 gap-2">
+                <div class="grid grid-cols-2 md:grid-cols-3 gap-2">
                     <div
                         @click="emit('toggle-bind-device', !props.bindDeviceChecked)"
                         :class="cn(

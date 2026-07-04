@@ -102,7 +102,7 @@ const emit = defineEmits<Emits>();
                     </div>
                 </div>
 
-                <div class="grid grid-cols-4 gap-2">
+                <div class="grid grid-cols-2 md:grid-cols-4 gap-2">
                     <div :class="['space-y-1', !props.marketEnabled ? 'opacity-50' : '']">
                         <Label class="text-[9px] font-bold text-muted-foreground uppercase">库存预警</Label>
                         <div :class="['rounded-md', props.marketAnimation === 'enabled' ? 'border-sweep-green' : '', props.marketAnimation === 'disabled' ? 'border-sweep-red' : '']">
