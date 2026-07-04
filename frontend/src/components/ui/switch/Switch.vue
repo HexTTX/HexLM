@@ -36,7 +36,7 @@ const checkedModel = computed({
     :class="switchClass"
   >
     <SwitchThumb
-      :class="cn('pointer-events-none block h-4 w-4 rounded-full border border-border bg-white shadow-lg ring-0 transition-transform dark:bg-slate-950 data-[state=checked]:translate-x-4 data-[state=unchecked]:translate-x-0')"
+      :class="cn('pointer-events-none block h-4 w-4 rounded-full border border-border bg-background shadow-lg ring-0 transition-transform data-[state=checked]:translate-x-4 data-[state=unchecked]:translate-x-0')"
     >
       <slot name="thumb" />
     </SwitchThumb>

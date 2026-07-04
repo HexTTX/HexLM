@@ -28,7 +28,7 @@ const forwarded = useForwardPropsEmits(delegatedProps, emits)
       <DialogContent
         :class="
           cn(
-            'relative z-50 my-8 grid w-full max-w-lg gap-4 border border-border/80 bg-popover/95 p-6 text-popover-foreground shadow-2xl shadow-black/10 backdrop-blur-md duration-200 dark:border-white/10 dark:bg-slate-950/95 dark:shadow-black/40 sm:rounded-lg md:w-full',
+            'relative z-50 my-8 grid w-full max-w-lg gap-4 border border-border/80 bg-popover/95 p-6 text-popover-foreground shadow-2xl shadow-black/10 backdrop-blur-md duration-200 sm:rounded-lg md:w-full',
             props.class,
           )
         "
