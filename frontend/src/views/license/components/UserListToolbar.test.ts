@@ -116,8 +116,13 @@ describe('UserListToolbar', () => {
 
     const rail = manageActionRail()
     expect(wrapper.find('[data-testid="user-manage-action-rail"]').exists()).toBe(false)
+    for (const cardClass of ['rounded-lg', 'border', 'bg-background/95', 'p-2', 'shadow-lg', 'backdrop-blur']) {
+      expect(rail.classList.contains(cardClass)).toBe(false)
+    }
     const railButtons = Array.from(rail.querySelectorAll('button')).map(button => button.textContent?.trim())
     expect(railButtons).toEqual(['新建', '增加', '扣除', '正常', '过期', '冻结', '封禁', '隐藏', '删除'])
+    expect(rail.querySelectorAll('.manage-action-button-shell--peek')).toHaveLength(9)
+    expect(rail.querySelectorAll('.manage-action-button-label')).toHaveLength(9)
     expect(rail.querySelectorAll('[data-testid="user-manage-action-separator"]')).toHaveLength(2)
 
     manageActionButtonByText('新建').click()

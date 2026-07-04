@@ -780,68 +780,84 @@ const exportCards = async () => {
         <Teleport to="body">
             <div
                 v-if="isManageMode"
-                class="fixed bottom-20 right-4 z-40 flex w-24 flex-col gap-1.5 rounded-lg border border-border/70 bg-background/95 p-2 shadow-lg backdrop-blur"
+                class="manage-action-rail--peek fixed bottom-20 right-0 z-40 flex w-24 flex-col gap-1.5"
                 data-testid="card-manage-action-rail"
             >
                 <template v-if="!isAgent">
-                    <Button
-                        size="sm"
-                        variant="outline"
-                        :class="cn(manageActionButtonClass, 'text-primary hover:text-primary hover:bg-primary/10 border-primary/30')"
-                        @click="openCreateDialog"
-                    >
-                        <Plus class="w-3.5 h-3.5 mr-1" /> 新建
-                    </Button>
-                    <Button
-                        size="sm"
-                        variant="outline"
-                        :class="cn(manageActionButtonClass, 'text-primary hover:text-primary hover:bg-primary/10 border-primary/30')"
-                        @click="generateDialogOpen = true"
-                    >
-                        <Layers class="w-3.5 h-3.5 mr-1" /> 批建
-                    </Button>
+                    <div class="manage-action-button-shell--peek">
+                        <Button
+                            size="sm"
+                            variant="outline"
+                            :class="cn(manageActionButtonClass, 'text-primary hover:text-primary hover:bg-primary/10 border-primary/30')"
+                            @click="openCreateDialog"
+                        >
+                            <Plus class="w-3.5 h-3.5 mr-1 shrink-0" />
+                            <span class="manage-action-button-label">新建</span>
+                        </Button>
+                    </div>
+                    <div class="manage-action-button-shell--peek">
+                        <Button
+                            size="sm"
+                            variant="outline"
+                            :class="cn(manageActionButtonClass, 'text-primary hover:text-primary hover:bg-primary/10 border-primary/30')"
+                            @click="generateDialogOpen = true"
+                        >
+                            <Layers class="w-3.5 h-3.5 mr-1 shrink-0" />
+                            <span class="manage-action-button-label">批建</span>
+                        </Button>
+                    </div>
 
                     <div class="my-1 h-px bg-border/70" data-testid="card-manage-action-separator" />
                 </template>
 
-                <Button
-                    size="sm"
-                    variant="outline"
-                    :class="cn(manageActionButtonClass, 'text-amber-600 hover:text-amber-700 hover:bg-amber-50 border-amber-200')"
-                    :disabled="selectedCount === 0 || isProcessing"
-                    @click="showConfirm('expired')"
-                >
-                    <Clock class="w-3.5 h-3.5 mr-1" /> 过期
-                </Button>
-                <Button
-                    v-if="statusFilter !== 'disabled'"
-                    size="sm"
-                    variant="outline"
-                    :class="cn(manageActionButtonClass, 'text-red-600 hover:text-red-700 hover:bg-red-50 border-red-200')"
-                    :disabled="selectedCount === 0 || isProcessing"
-                    @click="showConfirm('disabled')"
-                >
-                    <Ban class="w-3.5 h-3.5 mr-1" /> 禁用
-                </Button>
-                <Button
-                    v-else
-                    size="sm"
-                    variant="outline"
-                    :class="cn(manageActionButtonClass, 'text-green-600 hover:text-green-700 hover:bg-green-50 border-green-200')"
-                    :disabled="selectedCount === 0 || isProcessing"
-                    @click="showConfirm('enable')"
-                >
-                    <Check class="w-3.5 h-3.5 mr-1" /> 启用
-                </Button>
-                <Button
-                    size="sm"
-                    variant="destructive"
-                    :class="manageActionButtonClass"
-                    :disabled="selectedCount === 0 || isProcessing"
-                    @click="showConfirm('delete')"
-                >
-                    <Trash2 class="w-3.5 h-3.5 mr-1" /> 删除
-                </Button>
+                <div class="manage-action-button-shell--peek">
+                    <Button
+                        size="sm"
+                        variant="outline"
+                        :class="cn(manageActionButtonClass, 'text-amber-600 hover:text-amber-700 hover:bg-amber-50 border-amber-200')"
+                        :disabled="selectedCount === 0 || isProcessing"
+                        @click="showConfirm('expired')"
+                    >
+                        <Clock class="w-3.5 h-3.5 mr-1 shrink-0" />
+                        <span class="manage-action-button-label">过期</span>
+                    </Button>
+                </div>
+                <div v-if="statusFilter !== 'disabled'" class="manage-action-button-shell--peek">
+                    <Button
+                        size="sm"
+                        variant="outline"
+                        :class="cn(manageActionButtonClass, 'text-red-600 hover:text-red-700 hover:bg-red-50 border-red-200')"
+                        :disabled="selectedCount === 0 || isProcessing"
+                        @click="showConfirm('disabled')"
+                    >
+                        <Ban class="w-3.5 h-3.5 mr-1 shrink-0" />
+                        <span class="manage-action-button-label">禁用</span>
+                    </Button>
+                </div>
+                <div v-else class="manage-action-button-shell--peek">
+                    <Button
+                        size="sm"
+                        variant="outline"
+                        :class="cn(manageActionButtonClass, 'text-green-600 hover:text-green-700 hover:bg-green-50 border-green-200')"
+                        :disabled="selectedCount === 0 || isProcessing"
+                        @click="showConfirm('enable')"
+                    >
+                        <Check class="w-3.5 h-3.5 mr-1 shrink-0" />
+                        <span class="manage-action-button-label">启用</span>
+                    </Button>
+                </div>
+                <div class="manage-action-button-shell--peek">
+                    <Button
+                        size="sm"
+                        variant="destructive"
+                        :class="manageActionButtonClass"
+                        :disabled="selectedCount === 0 || isProcessing"
+                        @click="showConfirm('delete')"
+                    >
+                        <Trash2 class="w-3.5 h-3.5 mr-1 shrink-0" />
+                        <span class="manage-action-button-label">删除</span>
+                    </Button>
+                </div>
             </div>
         </Teleport>
 

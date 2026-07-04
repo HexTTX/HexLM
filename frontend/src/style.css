@@ -2,6 +2,50 @@
 @tailwind components;
 @tailwind utilities;
 
+@layer components {
+  .manage-action-rail--peek {
+    --manage-action-button-peek: 2.75rem;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .manage-action-rail--peek {
+      border-color: transparent;
+      background: transparent;
+      box-shadow: none;
+      backdrop-filter: none;
+      padding: 0;
+      pointer-events: none;
+    }
+
+    .manage-action-rail--peek > .manage-action-button-shell--peek {
+      transform: translateX(calc(100% - var(--manage-action-button-peek)));
+      transition: transform 160ms ease, box-shadow 160ms ease;
+      will-change: transform;
+      pointer-events: auto;
+    }
+
+    .manage-action-rail--peek > .manage-action-button-shell--peek:hover,
+    .manage-action-rail--peek > .manage-action-button-shell--peek:focus-within {
+      transform: translateX(0);
+    }
+
+    .manage-action-rail--peek .manage-action-button-label {
+      opacity: 0;
+      transition: opacity 120ms ease;
+    }
+
+    .manage-action-rail--peek > .manage-action-button-shell--peek:hover .manage-action-button-label,
+    .manage-action-rail--peek > .manage-action-button-shell--peek:focus-within .manage-action-button-label {
+      opacity: 1;
+    }
+
+    .manage-action-rail--peek > [data-testid$='-manage-action-separator'] {
+      opacity: 0;
+      pointer-events: none;
+    }
+  }
+}
+
 @layer base {
   :root {
     --background: 220 20% 97%;

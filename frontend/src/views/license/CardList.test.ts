@@ -390,8 +390,14 @@ describe('CardList', () => {
     await flushPromises()
     const rail = manageActionRail()
     expect(wrapper.find('[data-testid="card-manage-action-rail"]').exists()).toBe(false)
-    expect(Array.from(rail.querySelectorAll('button')).map(button => button.textContent?.trim()))
+    for (const cardClass of ['rounded-lg', 'border', 'bg-background/95', 'p-2', 'shadow-lg', 'backdrop-blur']) {
+      expect(rail.classList.contains(cardClass)).toBe(false)
+    }
+    const railButtons = Array.from(rail.querySelectorAll('button'))
+    expect(railButtons.map(button => button.textContent?.trim()))
       .toEqual(['新建', '批建', '过期', '禁用', '删除'])
+    expect(rail.querySelectorAll('.manage-action-button-shell--peek')).toHaveLength(5)
+    expect(rail.querySelectorAll('.manage-action-button-label')).toHaveLength(5)
     expect(rail.querySelectorAll('[data-testid="card-manage-action-separator"]')).toHaveLength(1)
     const footerText = document.querySelector('#page-footer-actions')?.textContent || ''
     expect(footerText).not.toContain('新建')

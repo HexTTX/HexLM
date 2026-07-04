@@ -131,117 +131,146 @@ function toggleManageMode() {
     <Teleport to="body">
         <div
             v-if="isManageMode"
-            class="fixed bottom-20 right-4 z-40 flex w-24 flex-col gap-1.5 rounded-lg border border-border/70 bg-background/95 p-2 shadow-lg backdrop-blur"
+            class="manage-action-rail--peek fixed bottom-20 right-0 z-40 flex w-24 flex-col gap-1.5"
             data-testid="user-manage-action-rail"
         >
-            <Button
-                size="sm"
-                variant="outline"
-                :class="cn(manageActionButtonClass, 'text-primary hover:text-primary hover:bg-primary/10 border-primary/30')"
-                @click="emit('open-create-dialog')"
-            >
-                <Plus class="w-3.5 h-3.5 mr-1" /> 新建
-            </Button>
-            <Button
-                size="sm"
-                variant="outline"
-                :class="cn(manageActionButtonClass, 'text-green-600 hover:text-green-700 hover:bg-green-50 border-green-200')"
-                :disabled="selectedCount === 0 || isProcessing"
-                @click="emit('open-add-dialog')"
-            >
-                <Plus class="w-3.5 h-3.5 mr-1" /> 增加
-            </Button>
-            <Button
-                size="sm"
-                variant="outline"
-                :class="cn(manageActionButtonClass, 'text-orange-600 hover:text-orange-700 hover:bg-orange-50 border-orange-200')"
-                :disabled="selectedCount === 0 || isProcessing"
-                @click="emit('open-deduct-dialog')"
-            >
-                <Minus class="w-3.5 h-3.5 mr-1" /> 扣除
-            </Button>
+            <div class="manage-action-button-shell--peek">
+                <Button
+                    size="sm"
+                    variant="outline"
+                    :class="cn(manageActionButtonClass, 'text-primary hover:text-primary hover:bg-primary/10 border-primary/30')"
+                    @click="emit('open-create-dialog')"
+                >
+                    <Plus class="w-3.5 h-3.5 mr-1 shrink-0" />
+                    <span class="manage-action-button-label">新建</span>
+                </Button>
+            </div>
+            <div class="manage-action-button-shell--peek">
+                <Button
+                    size="sm"
+                    variant="outline"
+                    :class="cn(manageActionButtonClass, 'text-green-600 hover:text-green-700 hover:bg-green-50 border-green-200')"
+                    :disabled="selectedCount === 0 || isProcessing"
+                    @click="emit('open-add-dialog')"
+                >
+                    <Plus class="w-3.5 h-3.5 mr-1 shrink-0" />
+                    <span class="manage-action-button-label">增加</span>
+                </Button>
+            </div>
+            <div class="manage-action-button-shell--peek">
+                <Button
+                    size="sm"
+                    variant="outline"
+                    :class="cn(manageActionButtonClass, 'text-orange-600 hover:text-orange-700 hover:bg-orange-50 border-orange-200')"
+                    :disabled="selectedCount === 0 || isProcessing"
+                    @click="emit('open-deduct-dialog')"
+                >
+                    <Minus class="w-3.5 h-3.5 mr-1 shrink-0" />
+                    <span class="manage-action-button-label">扣除</span>
+                </Button>
+            </div>
 
             <div class="my-1 h-px bg-border/70" data-testid="user-manage-action-separator" />
 
-            <Button
-                size="sm"
-                variant="outline"
-                :class="cn(manageActionButtonClass, 'text-green-600 hover:text-green-700 hover:bg-green-50 border-green-200')"
-                :disabled="selectedCount === 0 || isProcessing"
-                @click="emit('show-confirm', 'active')"
-            >
-                <Check class="w-3.5 h-3.5 mr-1" /> 正常
-            </Button>
-            <Button
-                size="sm"
-                variant="outline"
-                :class="cn(manageActionButtonClass, 'text-amber-600 hover:text-amber-700 hover:bg-amber-50 border-amber-200')"
-                :disabled="selectedCount === 0 || isProcessing"
-                @click="emit('show-confirm', 'expired')"
-            >
-                <Clock class="w-3.5 h-3.5 mr-1" /> 过期
-            </Button>
-            <Button
-                v-if="statusFilter !== 'frozen'"
-                size="sm"
-                variant="outline"
-                :class="cn(manageActionButtonClass, 'text-blue-600 hover:text-blue-700 hover:bg-blue-50 border-blue-200')"
-                :disabled="selectedCount === 0 || isProcessing"
-                @click="emit('show-confirm', 'frozen')"
-            >
-                <Snowflake class="w-3.5 h-3.5 mr-1" /> 冻结
-            </Button>
-            <Button
-                v-else
-                size="sm"
-                variant="outline"
-                :class="cn(manageActionButtonClass, 'text-blue-600 hover:text-blue-700 hover:bg-blue-50 border-blue-200')"
-                :disabled="selectedCount === 0 || isProcessing"
-                @click="emit('show-confirm', 'unfreeze')"
-            >
-                <Snowflake class="w-3.5 h-3.5 mr-1" /> 解冻
-            </Button>
+            <div class="manage-action-button-shell--peek">
+                <Button
+                    size="sm"
+                    variant="outline"
+                    :class="cn(manageActionButtonClass, 'text-green-600 hover:text-green-700 hover:bg-green-50 border-green-200')"
+                    :disabled="selectedCount === 0 || isProcessing"
+                    @click="emit('show-confirm', 'active')"
+                >
+                    <Check class="w-3.5 h-3.5 mr-1 shrink-0" />
+                    <span class="manage-action-button-label">正常</span>
+                </Button>
+            </div>
+            <div class="manage-action-button-shell--peek">
+                <Button
+                    size="sm"
+                    variant="outline"
+                    :class="cn(manageActionButtonClass, 'text-amber-600 hover:text-amber-700 hover:bg-amber-50 border-amber-200')"
+                    :disabled="selectedCount === 0 || isProcessing"
+                    @click="emit('show-confirm', 'expired')"
+                >
+                    <Clock class="w-3.5 h-3.5 mr-1 shrink-0" />
+                    <span class="manage-action-button-label">过期</span>
+                </Button>
+            </div>
+            <div v-if="statusFilter !== 'frozen'" class="manage-action-button-shell--peek">
+                <Button
+                    size="sm"
+                    variant="outline"
+                    :class="cn(manageActionButtonClass, 'text-blue-600 hover:text-blue-700 hover:bg-blue-50 border-blue-200')"
+                    :disabled="selectedCount === 0 || isProcessing"
+                    @click="emit('show-confirm', 'frozen')"
+                >
+                    <Snowflake class="w-3.5 h-3.5 mr-1 shrink-0" />
+                    <span class="manage-action-button-label">冻结</span>
+                </Button>
+            </div>
+            <div v-else class="manage-action-button-shell--peek">
+                <Button
+                    size="sm"
+                    variant="outline"
+                    :class="cn(manageActionButtonClass, 'text-blue-600 hover:text-blue-700 hover:bg-blue-50 border-blue-200')"
+                    :disabled="selectedCount === 0 || isProcessing"
+                    @click="emit('show-confirm', 'unfreeze')"
+                >
+                    <Snowflake class="w-3.5 h-3.5 mr-1 shrink-0" />
+                    <span class="manage-action-button-label">解冻</span>
+                </Button>
+            </div>
 
             <div class="my-1 h-px bg-border/70" data-testid="user-manage-action-separator" />
 
-            <Button
-                size="sm"
-                variant="outline"
-                :class="cn(manageActionButtonClass, 'text-red-600 hover:text-red-700 hover:bg-red-50 border-red-200')"
-                :disabled="selectedCount === 0 || isProcessing"
-                @click="emit('show-confirm', 'banned')"
-            >
-                <Ban class="w-3.5 h-3.5 mr-1" /> 封禁
-            </Button>
-            <Button
-                v-if="statusFilter !== 'hidden'"
-                size="sm"
-                variant="outline"
-                :class="cn(manageActionButtonClass, 'text-zinc-600 hover:text-zinc-700 hover:bg-zinc-50 border-zinc-200')"
-                :disabled="selectedCount === 0 || isProcessing"
-                @click="emit('show-confirm', 'hide')"
-            >
-                <EyeOff class="w-3.5 h-3.5 mr-1" /> 隐藏
-            </Button>
-            <Button
-                v-else
-                size="sm"
-                variant="outline"
-                :class="cn(manageActionButtonClass, 'text-zinc-600 hover:text-zinc-700 hover:bg-zinc-50 border-zinc-200')"
-                :disabled="selectedCount === 0 || isProcessing"
-                @click="emit('show-confirm', 'unhide')"
-            >
-                <Eye class="w-3.5 h-3.5 mr-1" /> 恢复
-            </Button>
-            <Button
-                size="sm"
-                variant="destructive"
-                :class="manageActionButtonClass"
-                :disabled="selectedCount === 0 || isProcessing"
-                @click="emit('show-confirm', 'delete')"
-            >
-                <Trash2 class="w-3.5 h-3.5 mr-1" /> 删除
-            </Button>
+            <div class="manage-action-button-shell--peek">
+                <Button
+                    size="sm"
+                    variant="outline"
+                    :class="cn(manageActionButtonClass, 'text-red-600 hover:text-red-700 hover:bg-red-50 border-red-200')"
+                    :disabled="selectedCount === 0 || isProcessing"
+                    @click="emit('show-confirm', 'banned')"
+                >
+                    <Ban class="w-3.5 h-3.5 mr-1 shrink-0" />
+                    <span class="manage-action-button-label">封禁</span>
+                </Button>
+            </div>
+            <div v-if="statusFilter !== 'hidden'" class="manage-action-button-shell--peek">
+                <Button
+                    size="sm"
+                    variant="outline"
+                    :class="cn(manageActionButtonClass, 'text-zinc-600 hover:text-zinc-700 hover:bg-zinc-50 border-zinc-200')"
+                    :disabled="selectedCount === 0 || isProcessing"
+                    @click="emit('show-confirm', 'hide')"
+                >
+                    <EyeOff class="w-3.5 h-3.5 mr-1 shrink-0" />
+                    <span class="manage-action-button-label">隐藏</span>
+                </Button>
+            </div>
+            <div v-else class="manage-action-button-shell--peek">
+                <Button
+                    size="sm"
+                    variant="outline"
+                    :class="cn(manageActionButtonClass, 'text-zinc-600 hover:text-zinc-700 hover:bg-zinc-50 border-zinc-200')"
+                    :disabled="selectedCount === 0 || isProcessing"
+                    @click="emit('show-confirm', 'unhide')"
+                >
+                    <Eye class="w-3.5 h-3.5 mr-1 shrink-0" />
+                    <span class="manage-action-button-label">恢复</span>
+                </Button>
+            </div>
+            <div class="manage-action-button-shell--peek">
+                <Button
+                    size="sm"
+                    variant="destructive"
+                    :class="manageActionButtonClass"
+                    :disabled="selectedCount === 0 || isProcessing"
+                    @click="emit('show-confirm', 'delete')"
+                >
+                    <Trash2 class="w-3.5 h-3.5 mr-1 shrink-0" />
+                    <span class="manage-action-button-label">删除</span>
+                </Button>
+            </div>
         </div>
     </Teleport>
 
