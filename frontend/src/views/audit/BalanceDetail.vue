@@ -271,6 +271,7 @@ onMounted(() => {
 
         <Card class="shadow-none border-muted">
             <CardContent class="p-0">
+                <div class="overflow-x-auto">
                 <table class="w-full">
                     <thead class="bg-muted/30">
                         <tr v-if="isAgent" class="text-xs text-muted-foreground">
@@ -352,6 +353,7 @@ onMounted(() => {
                         </template>
                     </tbody>
                 </table>
+                </div>
             </CardContent>
         </Card>
 

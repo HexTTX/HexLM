@@ -318,6 +318,7 @@ onMounted(async () => {
 
     <Card v-else class="shadow-none border-muted">
       <CardContent class="p-0">
+        <div class="overflow-x-auto">
         <table class="w-full">
           <thead class="bg-muted/30">
             <tr class="text-xs text-muted-foreground">
@@ -391,6 +392,7 @@ onMounted(async () => {
             </tr>
           </tbody>
         </table>
+        </div>
       </CardContent>
       <div v-if="hasActiveApp && total > 0" class="px-4 py-3 border-t flex items-center justify-between">
         <p class="text-sm text-muted-foreground">

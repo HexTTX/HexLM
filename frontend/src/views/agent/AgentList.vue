@@ -382,7 +382,7 @@ const showHelp = () => {
                         </DropdownMenu>
                     </div>
 
-                    <div class="mb-3 grid grid-cols-3 gap-2 rounded-lg border border-border/50 bg-background/70 p-3">
+                    <div class="mb-3 grid grid-cols-1 sm:grid-cols-3 gap-2 rounded-lg border border-border/50 bg-background/70 p-3">
                         <div class="text-center">
                             <p class="text-sm font-bold">{{ agent.discount_rate }}%</p>
                             <p class="text-[10px] text-muted-foreground">拿货折扣</p>
@@ -581,7 +581,7 @@ const showHelp = () => {
                     </span>
                 </div>
                 <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-11">
-                    <div class="grid grid-cols-4 gap-3">
+                    <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
                         <div class="rounded-lg border border-border/50 bg-background/70 p-3 text-center">
                             <p class="text-xl font-bold">{{ viewingAgent.discount_rate }}%</p>
                             <p class="text-[10px] text-muted-foreground">拿货折扣</p>

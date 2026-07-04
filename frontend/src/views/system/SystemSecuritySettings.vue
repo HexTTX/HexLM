@@ -293,7 +293,7 @@ defineExpose({
                 </div>
 
                 <div class="grid grid-cols-1 gap-2.5">
-                    <div class="grid grid-cols-4 gap-2">
+                    <div class="grid grid-cols-2 lg:grid-cols-4 gap-2">
                         <div class="rounded border bg-background/40 px-2 py-1.5">
                             <div class="text-[10px] text-muted-foreground">应用</div>
                             <div class="text-xs font-semibold mt-0.5">{{ appKeyReencryptResult?.checked_apps ?? 0 }}/{{ appKeyReencryptResult?.total_apps ?? 0 }}</div>

@@ -529,7 +529,7 @@ onMounted(() => {
                     </div>
 
                     <!-- 统计 -->
-                    <div class="mb-3 grid grid-cols-4 gap-2 rounded-lg border border-border/50 bg-background/70 p-3">
+                    <div class="mb-3 grid grid-cols-2 lg:grid-cols-4 gap-2 rounded-lg border border-border/50 bg-background/70 p-3">
                         <div class="text-center">
                             <p class="text-sm font-bold">{{ formatCalls(func.stats.total_calls) }}</p>
                             <p class="text-[10px] text-muted-foreground">总调用</p>

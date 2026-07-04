@@ -528,7 +528,7 @@ onMounted(() => {
 
                         <!-- 统计数据 -->
                         <div class="flex items-center space-x-6" v-if="msg.status === 'sent'" @click.stop>
-                            <div class="grid grid-cols-4 gap-4 text-center">
+                            <div class="grid grid-cols-2 lg:grid-cols-4 gap-4 text-center">
                                 <div>
                                     <p class="text-sm font-bold">{{ msg.stats.total.toLocaleString() }}</p>
                                     <p class="text-[10px] text-muted-foreground">目标数</p>
