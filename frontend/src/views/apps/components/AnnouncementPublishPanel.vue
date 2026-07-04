@@ -87,7 +87,7 @@ const updateForm = <K extends keyof AnnouncementForm>(key: K, value: Announcemen
 </script>
 
 <template>
-    <div class="grid md:grid-cols-2 gap-4">
+    <div class="grid lg:grid-cols-2 gap-4">
         <Card class="shadow-none border-muted/50 bg-card/40 backdrop-blur-sm">
             <CardHeader class="pb-2">
                 <CardTitle class="text-base font-bold flex items-center justify-between">
