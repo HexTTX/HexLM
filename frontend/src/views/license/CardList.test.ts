@@ -159,10 +159,16 @@ function headerButtonByText(text: string) {
   return button
 }
 
-function footerButtonByText(text: string) {
-  const buttons = Array.from(document.querySelectorAll<HTMLButtonElement>('#page-footer-actions button'))
+function manageActionRail() {
+  const rail = document.querySelector<HTMLElement>('[data-testid="card-manage-action-rail"]')
+  if (!rail) throw new Error('Card manage action rail not found')
+  return rail
+}
+
+function manageActionButtonByText(text: string) {
+  const buttons = Array.from(manageActionRail().querySelectorAll<HTMLButtonElement>('button'))
   const button = buttons.find(item => item.textContent?.trim() === text)
-  if (!button) throw new Error(`Footer button not found: ${text}`)
+  if (!button) throw new Error(`Card manage action button not found: ${text}`)
   return button
 }
 
@@ -288,6 +294,9 @@ describe('CardList', () => {
     const footerText = document.querySelector('#page-footer-actions')?.textContent || ''
     expect(footerText).not.toContain('新建')
     expect(footerText).not.toContain('批建')
+    const railText = manageActionRail().textContent || ''
+    expect(railText).not.toContain('新建')
+    expect(railText).not.toContain('批建')
     expect(mockedApiPost).not.toHaveBeenCalledWith('/agent/cards/batch', expect.anything())
   })
 
@@ -327,7 +336,7 @@ describe('CardList', () => {
 
     await buttonByText(wrapper, '管理').trigger('click')
     await flushPromises()
-    footerButtonByText('新建').click()
+    manageActionButtonByText('新建').click()
     await flushPromises()
 
     await wrapper.get<HTMLInputElement>('input[placeholder="请输入卡密码"]').setValue('HEXLM-1111-2222-3333')
@@ -354,7 +363,7 @@ describe('CardList', () => {
 
     await buttonByText(wrapper, '管理').trigger('click')
     await flushPromises()
-    footerButtonByText('批建').click()
+    manageActionButtonByText('批建').click()
     await flushPromises()
     await exactButtonByText(wrapper, '生成').trigger('click')
     await flushPromises()
@@ -379,9 +388,17 @@ describe('CardList', () => {
 
     await buttonByText(wrapper, '管理').trigger('click')
     await flushPromises()
+    const rail = manageActionRail()
+    expect(wrapper.find('[data-testid="card-manage-action-rail"]').exists()).toBe(false)
+    expect(Array.from(rail.querySelectorAll('button')).map(button => button.textContent?.trim()))
+      .toEqual(['新建', '批建', '过期', '禁用', '删除'])
+    expect(rail.querySelectorAll('[data-testid="card-manage-action-separator"]')).toHaveLength(1)
+    const footerText = document.querySelector('#page-footer-actions')?.textContent || ''
+    expect(footerText).not.toContain('新建')
+    expect(footerText).not.toContain('禁用')
     await buttonByText(wrapper, '全选当前页').trigger('click')
     await flushPromises()
-    footerButtonByText('禁用').click()
+    manageActionButtonByText('禁用').click()
     await flushPromises()
     await exactButtonByText(wrapper, '确认禁用').trigger('click')
     await flushPromises()

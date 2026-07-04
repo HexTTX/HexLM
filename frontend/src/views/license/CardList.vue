@@ -85,6 +85,8 @@ const statusOptions: Array<{ v: CardStatusFilter; l: string }> = [
 ];
 
 const hasAppHeaderActions = typeof document !== 'undefined' && document.getElementById('app-header-actions') !== null;
+const managementButtonClass = 'h-8 w-20 shrink-0 border-primary/30 bg-primary/5 text-xs text-primary shadow-sm hover:bg-primary/10 hover:text-primary';
+const manageActionButtonClass = 'h-8 w-full justify-start text-xs';
 const generateDialogOpen = ref(false);
 const generating = ref(false);
 const generateForm = ref({
@@ -524,6 +526,14 @@ const exitManageMode = () => {
     selectedCount.value = 0;
 };
 
+const toggleManageMode = () => {
+    if (isManageMode.value) {
+        exitManageMode();
+        return;
+    }
+    enterManageMode();
+};
+
 const toggleSelectCard = (cardId: string) => {
     const set = selectedCardIds.value;
     if (set.has(cardId)) {
@@ -754,9 +764,8 @@ const exportCards = async () => {
             </div>
         </Teleport>
 
-        <!-- 管理模式：Teleport 到全局底栏 -->
+        <!-- 管理模式：底栏只保留列表计数和选择计数 -->
         <Teleport to="#page-footer-actions" defer v-if="isManageMode">
-            <!-- 左侧：列表计数、选择计数、新建、批建和删除 -->
             <div class="flex items-center gap-3 flex-shrink-0">
                 <span class="text-xs text-muted-foreground">
                     {{ statusFilter === 'all' ? '全部' : cardStatusConfig[statusFilter]?.label }} <span class="font-bold text-foreground">{{ total }}</span> 张
@@ -765,36 +774,73 @@ const exportCards = async () => {
                 <span class="text-xs text-muted-foreground">
                     已选 <span class="font-bold text-foreground">{{ selectedCount }}</span> 张
                 </span>
-                <Button v-if="!isAgent" size="sm" variant="outline" @click="openCreateDialog"
-                    class="h-8 text-xs text-primary hover:text-primary hover:bg-primary/10 border-primary/30">
-                    <Plus class="w-3.5 h-3.5 mr-1" /> 新建
-                </Button>
-                <Button v-if="!isAgent" size="sm" variant="outline" @click="generateDialogOpen = true"
-                    class="h-8 text-xs text-primary hover:text-primary hover:bg-primary/10 border-primary/30">
-                    <Layers class="w-3.5 h-3.5 mr-1" /> 批建
-                </Button>
-                <Button size="sm" variant="destructive" @click="showConfirm('delete')" :disabled="selectedCount === 0 || isProcessing"
-                    class="h-8 text-xs">
-                    <Trash2 class="w-3.5 h-3.5 mr-1" /> 删除
-                </Button>
             </div>
-            <!-- 右侧：操作按钮 -->
-            <div class="flex items-center gap-2 ml-auto">
-                <Button size="sm" variant="outline" @click="showConfirm('expired')" :disabled="selectedCount === 0 || isProcessing"
-                    class="h-8 text-xs text-amber-600 hover:text-amber-700 hover:bg-amber-50 border-amber-200">
+        </Teleport>
+
+        <Teleport to="body">
+            <div
+                v-if="isManageMode"
+                class="fixed bottom-20 right-4 z-40 flex w-24 flex-col gap-1.5 rounded-lg border border-border/70 bg-background/95 p-2 shadow-lg backdrop-blur"
+                data-testid="card-manage-action-rail"
+            >
+                <template v-if="!isAgent">
+                    <Button
+                        size="sm"
+                        variant="outline"
+                        :class="cn(manageActionButtonClass, 'text-primary hover:text-primary hover:bg-primary/10 border-primary/30')"
+                        @click="openCreateDialog"
+                    >
+                        <Plus class="w-3.5 h-3.5 mr-1" /> 新建
+                    </Button>
+                    <Button
+                        size="sm"
+                        variant="outline"
+                        :class="cn(manageActionButtonClass, 'text-primary hover:text-primary hover:bg-primary/10 border-primary/30')"
+                        @click="generateDialogOpen = true"
+                    >
+                        <Layers class="w-3.5 h-3.5 mr-1" /> 批建
+                    </Button>
+
+                    <div class="my-1 h-px bg-border/70" data-testid="card-manage-action-separator" />
+                </template>
+
+                <Button
+                    size="sm"
+                    variant="outline"
+                    :class="cn(manageActionButtonClass, 'text-amber-600 hover:text-amber-700 hover:bg-amber-50 border-amber-200')"
+                    :disabled="selectedCount === 0 || isProcessing"
+                    @click="showConfirm('expired')"
+                >
                     <Clock class="w-3.5 h-3.5 mr-1" /> 过期
                 </Button>
-                <Button v-if="statusFilter !== 'disabled'" size="sm" variant="outline" @click="showConfirm('disabled')" :disabled="selectedCount === 0 || isProcessing"
-                    class="h-8 text-xs text-red-600 hover:text-red-700 hover:bg-red-50 border-red-200">
+                <Button
+                    v-if="statusFilter !== 'disabled'"
+                    size="sm"
+                    variant="outline"
+                    :class="cn(manageActionButtonClass, 'text-red-600 hover:text-red-700 hover:bg-red-50 border-red-200')"
+                    :disabled="selectedCount === 0 || isProcessing"
+                    @click="showConfirm('disabled')"
+                >
                     <Ban class="w-3.5 h-3.5 mr-1" /> 禁用
                 </Button>
-                <Button v-else size="sm" variant="outline" @click="showConfirm('enable')" :disabled="selectedCount === 0 || isProcessing"
-                    class="h-8 text-xs text-green-600 hover:text-green-700 hover:bg-green-50 border-green-200">
+                <Button
+                    v-else
+                    size="sm"
+                    variant="outline"
+                    :class="cn(manageActionButtonClass, 'text-green-600 hover:text-green-700 hover:bg-green-50 border-green-200')"
+                    :disabled="selectedCount === 0 || isProcessing"
+                    @click="showConfirm('enable')"
+                >
                     <Check class="w-3.5 h-3.5 mr-1" /> 启用
                 </Button>
-                <Button size="sm" @click="exitManageMode"
-                    class="h-8 text-xs px-4 font-bold shadow-md bg-primary hover:bg-primary/90">
-                    <XCircle class="w-3.5 h-3.5 mr-1" /> 退出
+                <Button
+                    size="sm"
+                    variant="destructive"
+                    :class="manageActionButtonClass"
+                    :disabled="selectedCount === 0 || isProcessing"
+                    @click="showConfirm('delete')"
+                >
+                    <Trash2 class="w-3.5 h-3.5 mr-1" /> 删除
                 </Button>
             </div>
         </Teleport>
@@ -815,8 +861,16 @@ const exportCards = async () => {
                 </button>
             </template>
             <template #actions>
-                <Button v-if="!isManageMode" variant="outline" size="sm" class="h-8 text-xs" @click="enterManageMode" :disabled="!appStore.currentAppId">
-                    <Settings class="w-3.5 h-3.5 mr-1.5" /> 管理
+                <Button
+                    variant="outline"
+                    size="sm"
+                    :class="managementButtonClass"
+                    :disabled="!appStore.currentAppId"
+                    @click="toggleManageMode"
+                >
+                    <XCircle v-if="isManageMode" class="w-3.5 h-3.5 mr-1.5" />
+                    <Settings v-else class="w-3.5 h-3.5 mr-1.5" />
+                    {{ isManageMode ? '退出' : '管理' }}
                 </Button>
             </template>
         </ListSearchToolbar>
