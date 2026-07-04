@@ -109,6 +109,9 @@ onMounted(() => {
             attributeFilter: ['class', 'style']
         });
     }
+    narrowMql = window.matchMedia('(max-width: 1023px)');
+    onNarrowMqlChange(narrowMql);
+    narrowMql.addEventListener('change', onNarrowMqlChange);
 });
 
 onUnmounted(() => {
@@ -120,6 +123,8 @@ onUnmounted(() => {
     clearBaseMapRetry();
     themeObserver?.disconnect();
     themeObserver = null;
+    narrowMql?.removeEventListener('change', onNarrowMqlChange);
+    narrowMql = null;
 });
 
 // 时间选择器
@@ -505,6 +510,14 @@ let baseMapRetryTimer: SafeTimeoutHandle | null = null;
 let baseMapRetryKey = '';
 let baseMapRetryAttempts = 0;
 
+// Responsive map zoom for narrow viewports
+const isNarrowViewport = ref(false);
+let narrowMql: MediaQueryList | null = null;
+
+const onNarrowMqlChange = (e: MediaQueryListEvent | MediaQueryList) => {
+    isNarrowViewport.value = e.matches;
+};
+
 const provinceAdcodes: Record<string, number> = {
     '北京市': 110000, '天津市': 120000, '河北省': 130000, '山西省': 140000,
     '内蒙古自治区': 150000, '辽宁省': 210000, '吉林省': 220000, '黑龙江省': 230000,
@@ -687,7 +700,7 @@ const mapChartOption = computed(() => {
             type: 'map',
             map: currentMapName.value,
             roam: false,
-            ...(regionScope.value === 'domestic' && !selectedProvince.value ? { zoom: 1.6, center: [105, 36] } : {}),
+            ...(regionScope.value === 'domestic' && !selectedProvince.value ? { zoom: isNarrowViewport.value ? 1.2 : 1.6, center: [105, 36] } : {}),
             ...(regionScope.value === 'international' ? { nameMap: enToCnCountry } : {}),
             label: { show: false },
             emphasis: {
@@ -1003,9 +1016,9 @@ const handleDeleteApp = async () => {
                         <div v-if="regionLoading" class="flex items-center justify-center py-6 text-muted-foreground">
                             <Loader2 class="w-4 h-4 animate-spin" />
                         </div>
-                        <div v-else class="flex-1 min-h-0 flex gap-4">
+                        <div v-else class="flex-1 min-h-0 flex flex-col lg:flex-row gap-4">
                             <!-- 左侧：列表 -->
-                            <div class="w-[30%] min-h-0 overflow-y-auto overflow-x-hidden space-y-2">
+                            <div class="w-full lg:w-[30%] overflow-y-auto overflow-x-hidden space-y-2">
                                 <div v-if="displayRegions.length === 0" class="h-full flex items-center justify-center text-xs text-muted-foreground">
                                     暂无数据
                                 </div>
@@ -1024,7 +1037,7 @@ const handleDeleteApp = async () => {
                                 </template>
                             </div>
                             <!-- 右侧：地图 -->
-                            <div class="w-[70%] h-full min-h-[220px]">
+                            <div class="w-full lg:w-[70%] h-full min-h-[220px]">
                                 <div v-if="mapLoading" class="h-full flex items-center justify-center">
                                     <Loader2 class="w-4 h-4 animate-spin text-muted-foreground" />
                                 </div>
