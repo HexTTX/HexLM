@@ -3,6 +3,7 @@ package services
 import (
 	"hexlm/database/models"
 	"hexlm/internal/kit"
+	"hexlm/internal/kit/alert"
 	"time"
 
 	"go.uber.org/zap"
@@ -47,14 +48,21 @@ func (s *AuthService) ValidateLogin(username, password string) (*LoginResult, *L
 	var user models.User
 	userErr := s.db.Where("username = ?", username).First(&user).Error
 
-	if userErr == nil {
-		// 找到管理员用户
-		if err := bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(password)); err != nil {
-			kit.Logger.Warn("登录失败：密码错误（管理员）",
-				zap.String("username", username),
-				zap.String("user_id", user.UserID))
-			return nil, &LoginError{Code: 401, Message: "账号或密码错误，请检查后重试"}
-		}
+		if userErr == nil {
+			// 找到管理员用户
+			if err := bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(password)); err != nil {
+				kit.Logger.Warn("登录失败：密码错误（管理员）",
+					zap.String("username", username),
+					zap.String("user_id", user.UserID))
+				alert.SendEvent("auth.admin_login_failed", alert.LevelWarning,
+					"admin_login_failed:"+username,
+					"管理员登录失败",
+					"管理员密码错误，请检查登录凭证",
+					alert.Field{Key: "username", Value: username},
+					alert.Field{Key: "user_id", Value: user.UserID},
+				)
+				return nil, &LoginError{Code: 401, Message: "账号或密码错误，请检查后重试"}
+			}
 
 		return &LoginResult{
 			UserID:   user.UserID,
@@ -88,21 +96,36 @@ func (s *AuthService) ValidateLogin(username, password string) (*LoginResult, *L
 		return nil, &LoginError{Code: 401, Message: "账号或密码错误，请检查后重试"}
 	}
 
-	// 先验证密码，再暴露代理状态，避免停用账号被用户名枚举。
-	if err := bcrypt.CompareHashAndPassword([]byte(agent.PasswordHash), []byte(password)); err != nil {
-		kit.Logger.Warn("登录失败：密码错误（代理商）",
-			zap.String("username", username),
-			zap.String("agent_id", agent.AgentID))
-		return nil, &LoginError{Code: 401, Message: "账号或密码错误，请检查后重试"}
-	}
+		// 先验证密码，再暴露代理状态，避免停用账号被用户名枚举。
+		if err := bcrypt.CompareHashAndPassword([]byte(agent.PasswordHash), []byte(password)); err != nil {
+			kit.Logger.Warn("登录失败：密码错误（代理商）",
+				zap.String("username", username),
+				zap.String("agent_id", agent.AgentID))
+			alert.SendEvent("auth.agent_login_failed", alert.LevelWarning,
+				"agent_login_failed:"+username,
+				"代理登录失败",
+				"代理商密码错误，请检查登录凭证",
+				alert.Field{Key: "username", Value: username},
+				alert.Field{Key: "agent_id", Value: agent.AgentID},
+			)
+			return nil, &LoginError{Code: 401, Message: "账号或密码错误，请检查后重试"}
+		}
 
-	if agent.Status != models.AgentStatusActive {
-		kit.Logger.Warn("登录失败：代理商未激活",
-			zap.String("username", username),
-			zap.String("agent_id", agent.AgentID),
-			zap.String("status", agent.Status))
-		return nil, &LoginError{Code: 403, Message: "代理账号尚未启用，请联系管理员激活后再登录"}
-	}
+		if agent.Status != models.AgentStatusActive {
+			kit.Logger.Warn("登录失败：代理商未激活",
+				zap.String("username", username),
+				zap.String("agent_id", agent.AgentID),
+				zap.String("status", agent.Status))
+			alert.SendEvent("auth.disabled_account_login", alert.LevelWarning,
+				"disabled_agent_login:"+agent.AgentID,
+				"停用账号尝试登录",
+				"代理商账号未激活，仍尝试登录",
+				alert.Field{Key: "agent_id", Value: agent.AgentID},
+				alert.Field{Key: "username", Value: username},
+				alert.Field{Key: "status", Value: agent.Status},
+			)
+			return nil, &LoginError{Code: 403, Message: "代理账号尚未启用，请联系管理员激活后再登录"}
+		}
 
 	return &LoginResult{
 		UserID:    agent.AgentID,

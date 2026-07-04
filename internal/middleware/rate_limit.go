@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"hexlm/internal/kit"
+	"hexlm/internal/kit/alert"
 
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
@@ -172,17 +173,23 @@ func (mrl *MultiLevelRateLimiter) Allow(key string, isUser bool) bool {
 
 // logRateLimitAlert 记录限流告警
 func (mrl *MultiLevelRateLimiter) logRateLimitAlert(key string, isUser bool) {
+	label := "ip"
+	field := alert.Field{Key: "ip", Value: key}
 	if isUser {
-		kit.Logger.Warn("用户请求被限流",
-			zap.String("user_id", key),
-			zap.String("type", "user"),
-			zap.Time("time", time.Now()))
-	} else {
-		kit.Logger.Warn("IP请求被限流",
-			zap.String("ip", key),
-			zap.String("type", "ip"),
-			zap.Time("time", time.Now()))
+		label = "user"
+		field = alert.Field{Key: "user_id", Value: key}
 	}
+	alert.SendEvent("system.rate_limited", alert.LevelWarning,
+		"rate_limited:"+label+":"+key,
+		"触发限流阈值",
+		"请求被限流，请检查是否有异常流量",
+		field,
+		alert.Field{Key: "type", Value: label},
+	)
+	kit.Logger.Warn("请求被限流",
+		zap.String(label+"_id", key),
+		zap.String("type", label),
+		zap.Time("time", time.Now()))
 }
 
 // CleanupExpiredLimiters 清理过期的限流器
@@ -279,6 +286,20 @@ func GlobalRateLimitMiddleware(interval time.Duration, burst int) gin.HandlerFun
 		}
 
 		if !allowed {
+			ip := c.ClientIP()
+			alertKey := "rate_limited:global:" + ip
+			if userID, exists := c.Get("user_id"); exists {
+				if id, ok := userID.(string); ok {
+					alertKey = "rate_limited:global:user:" + id
+				}
+			}
+			alert.SendEvent("system.rate_limited", alert.LevelWarning,
+				alertKey,
+				"触发限流阈值",
+				"全局限流器触发，请求被拒绝",
+				alert.Field{Key: "ip", Value: ip},
+				alert.Field{Key: "path", Value: c.FullPath()},
+			)
 			kit.RateLimited(c)
 			c.Abort()
 			return

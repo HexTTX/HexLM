@@ -18,10 +18,11 @@ import (
 	"sync"
 	"time"
 
-	"hexlm/database/core"
-	"hexlm/database/models"
-	"hexlm/internal/kit"
-	"hexlm/internal/services"
+		"hexlm/database/core"
+		"hexlm/database/models"
+		"hexlm/internal/kit"
+		"hexlm/internal/kit/alert"
+		"hexlm/internal/services"
 
 	"github.com/cloudflare/circl/kem"
 	"github.com/cloudflare/circl/kem/schemes"
@@ -1298,6 +1299,14 @@ func SessionAuth() gin.HandlerFunc {
 			respondError(c, http.StatusUnauthorized, "用户不存在")
 			return
 		case services.SessionAuthFailureBannedUser:
+			alert.SendEvent("auth.disabled_account_login", alert.LevelWarning,
+				"session_banned_user:"+authContext.User.UserID,
+				"停用账号尝试登录",
+				"客户端会话检测到被禁用的用户",
+				alert.Field{Key: "user_id", Value: authContext.User.UserID},
+				alert.Field{Key: "app_id", Value: authContext.App.AppID},
+				alert.Field{Key: "username", Value: authContext.User.Username},
+			)
 			respondError(c, http.StatusForbidden, "账号已被禁用")
 			return
 		}

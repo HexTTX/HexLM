@@ -5,6 +5,7 @@ import (
 
 	"hexlm/database/models"
 	"hexlm/internal/kit"
+	"hexlm/internal/kit/alert"
 
 	"gorm.io/gorm"
 )
@@ -95,6 +96,21 @@ func (s *ScriptErrorService) CreateLog(input ScriptErrorLogInput) (*models.Scrip
 	if err := s.db.Create(&log).Error; err != nil {
 		return nil, err
 	}
+
+	// 仅 error/fatal 级别触发告警，避免 warn/info 刷屏
+	if log.Level == "error" || log.Level == "fatal" {
+		alert.SendEvent("system.script_error", alert.LevelWarning,
+			"script_error:"+log.AppID+":"+log.Level+":"+log.Module,
+			"脚本错误上报",
+			"客户端脚本上报了错误",
+			alert.Field{Key: "app_id", Value: log.AppID},
+			alert.Field{Key: "level", Value: log.Level},
+			alert.Field{Key: "module", Value: log.Module},
+			alert.Field{Key: "error_code", Value: log.ErrorCode},
+			alert.Field{Key: "message", Value: log.Message},
+		)
+	}
+
 	return &log, nil
 }
 

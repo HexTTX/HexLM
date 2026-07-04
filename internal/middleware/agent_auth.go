@@ -6,6 +6,7 @@ import (
 	"hexlm/database/core"
 	"hexlm/database/models"
 	"hexlm/internal/kit"
+	"hexlm/internal/kit/alert"
 
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
@@ -27,6 +28,13 @@ func AgentAuthMiddleware() gin.HandlerFunc {
 			kit.Logger.Warn("代理商认证失败：Token无效",
 				zap.String("ip", c.ClientIP()),
 				zap.Error(err))
+			alert.SendEvent("auth.token_abuse", alert.LevelWarning,
+				"agent_invalid_token:"+c.ClientIP(),
+				"Token 异常请求",
+				"代理商认证失败：无效 Token",
+				alert.Field{Key: "ip", Value: c.ClientIP()},
+				alert.Field{Key: "error", Value: err.Error()},
+			)
 			c.JSON(http.StatusUnauthorized, gin.H{"error": "登录已过期，请重新登录"})
 			c.Abort()
 			return
@@ -38,6 +46,14 @@ func AgentAuthMiddleware() gin.HandlerFunc {
 				zap.String("user_id", claims.UserID),
 				zap.String("role", claims.Role),
 				zap.String("ip", c.ClientIP()))
+			alert.SendEvent("auth.token_abuse", alert.LevelWarning,
+				"agent_role_mismatch:"+claims.UserID,
+				"Token 异常请求",
+				"代理商认证失败：角色不匹配",
+				alert.Field{Key: "user_id", Value: claims.UserID},
+				alert.Field{Key: "role", Value: claims.Role},
+				alert.Field{Key: "ip", Value: c.ClientIP()},
+			)
 			c.JSON(http.StatusForbidden, gin.H{"error": "无权访问此接口"})
 			c.Abort()
 			return
@@ -50,6 +66,13 @@ func AgentAuthMiddleware() gin.HandlerFunc {
 				zap.String("agent_id", claims.UserID),
 				zap.String("ip", c.ClientIP()),
 				zap.Error(err))
+			alert.SendEvent("auth.token_abuse", alert.LevelWarning,
+				"agent_not_found:"+claims.UserID,
+				"Token 异常请求",
+				"代理商认证失败：代理商不存在",
+				alert.Field{Key: "agent_id", Value: claims.UserID},
+				alert.Field{Key: "ip", Value: c.ClientIP()},
+			)
 			c.JSON(http.StatusUnauthorized, gin.H{"error": "代理商不存在，请检查后重试"})
 			c.Abort()
 			return
@@ -61,6 +84,14 @@ func AgentAuthMiddleware() gin.HandlerFunc {
 				zap.String("agent_id", claims.UserID),
 				zap.String("status", agent.Status),
 				zap.String("ip", c.ClientIP()))
+			alert.SendEvent("auth.disabled_account_login", alert.LevelWarning,
+				"disabled_agent_middleware:"+agent.AgentID,
+				"停用账号尝试登录",
+				"代理商账号未激活，中间件拦截",
+				alert.Field{Key: "agent_id", Value: agent.AgentID},
+				alert.Field{Key: "status", Value: agent.Status},
+				alert.Field{Key: "ip", Value: c.ClientIP()},
+			)
 			c.JSON(http.StatusForbidden, gin.H{"error": "您的账户未激活，请联系管理员"})
 			c.Abort()
 			return

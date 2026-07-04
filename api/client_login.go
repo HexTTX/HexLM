@@ -8,6 +8,7 @@ import (
 	"hexlm/database/core"
 	"hexlm/database/models"
 	"hexlm/internal/kit"
+	"hexlm/internal/kit/alert"
 	"hexlm/internal/middleware"
 	"hexlm/internal/services"
 
@@ -145,24 +146,48 @@ func clientAccountLogin(c *gin.Context, app *models.App, username, password, dev
 		writeClientLoginInvalidCredentials(c, username)
 		return
 	}
-	if accountCheck.Failure == services.AccountLoginCheckFailureLocked {
-		CreateLoginLog(app.AppID, accountCheck.User.UserID, username, deviceID, c.ClientIP(),
-			c.GetHeader("User-Agent"), deviceInfo, c.ClientIP(), clientVersion, "password", "failed", "账号已被锁定")
-		kit.AccountLocked(c)
-		return
-	}
-	if accountCheck.Failure == services.AccountLoginCheckFailureLockedByFailures {
-		CreateLoginLog(app.AppID, accountCheck.User.UserID, username, deviceID, c.ClientIP(),
-			c.GetHeader("User-Agent"), deviceInfo, c.ClientIP(), clientVersion, "password", "failed", "登录失败次数过多，账号已被锁定")
-		kit.AccountLocked(c)
-		return
-	}
-	if accountCheck.Failure == services.AccountLoginCheckFailureBanned {
-		CreateLoginLog(app.AppID, accountCheck.User.UserID, username, deviceID, c.ClientIP(),
-			c.GetHeader("User-Agent"), deviceInfo, c.ClientIP(), clientVersion, "password", "failed", "账号已被禁用")
-		kit.AccountDisabled(c)
-		return
-	}
+		if accountCheck.Failure == services.AccountLoginCheckFailureLocked {
+			CreateLoginLog(app.AppID, accountCheck.User.UserID, username, deviceID, c.ClientIP(),
+				c.GetHeader("User-Agent"), deviceInfo, c.ClientIP(), clientVersion, "password", "failed", "账号已被锁定")
+			alert.SendEvent("auth.client_login_locked", alert.LevelWarning,
+				"client_login_locked:"+accountCheck.User.UserID,
+				"客户端用户被锁定",
+				"客户端用户尝试登录被锁定的账号",
+				alert.Field{Key: "user_id", Value: accountCheck.User.UserID},
+				alert.Field{Key: "app_id", Value: app.AppID},
+				alert.Field{Key: "username", Value: username},
+			)
+			kit.AccountLocked(c)
+			return
+		}
+		if accountCheck.Failure == services.AccountLoginCheckFailureLockedByFailures {
+			CreateLoginLog(app.AppID, accountCheck.User.UserID, username, deviceID, c.ClientIP(),
+				c.GetHeader("User-Agent"), deviceInfo, c.ClientIP(), clientVersion, "password", "failed", "登录失败次数过多，账号已被锁定")
+			alert.SendEvent("auth.client_login_locked", alert.LevelWarning,
+				"client_login_locked_by_failures:"+accountCheck.User.UserID,
+				"客户端用户被锁定",
+				"客户端用户因登录失败次数过多被锁定",
+				alert.Field{Key: "user_id", Value: accountCheck.User.UserID},
+				alert.Field{Key: "app_id", Value: app.AppID},
+				alert.Field{Key: "username", Value: username},
+			)
+			kit.AccountLocked(c)
+			return
+		}
+		if accountCheck.Failure == services.AccountLoginCheckFailureBanned {
+			CreateLoginLog(app.AppID, accountCheck.User.UserID, username, deviceID, c.ClientIP(),
+				c.GetHeader("User-Agent"), deviceInfo, c.ClientIP(), clientVersion, "password", "failed", "账号已被禁用")
+			alert.SendEvent("auth.disabled_account_login", alert.LevelWarning,
+				"client_disabled_account:"+accountCheck.User.UserID,
+				"停用账号尝试登录",
+				"客户端被禁用的账号尝试登录",
+				alert.Field{Key: "user_id", Value: accountCheck.User.UserID},
+				alert.Field{Key: "app_id", Value: app.AppID},
+				alert.Field{Key: "username", Value: username},
+			)
+			kit.AccountDisabled(c)
+			return
+		}
 	if accountCheck.User == nil {
 		CreateLoginLog(app.AppID, "", username, deviceID, c.ClientIP(),
 			c.GetHeader("User-Agent"), deviceInfo, c.ClientIP(), clientVersion, "password", "failed", "用户名或密码错误")
@@ -341,13 +366,21 @@ func clientCardLogin(c *gin.Context, app *models.App, cardCode, deviceID, device
 	user := cardLoginResult.User
 	isCardUsedLogin := cardLoginResult.IsCardUsedLogin
 
-	// 检查用户状态
-	if user.Status == models.UserStatusBanned {
-		CreateLoginLog(app.AppID, user.UserID, user.Username, deviceID, c.ClientIP(),
-			c.GetHeader("User-Agent"), deviceInfo, c.ClientIP(), clientVersion, "card", "failed", "账号已被禁用")
-		kit.AccountDisabled(c)
-		return
-	}
+		// 检查用户状态
+		if user.Status == models.UserStatusBanned {
+			CreateLoginLog(app.AppID, user.UserID, user.Username, deviceID, c.ClientIP(),
+				c.GetHeader("User-Agent"), deviceInfo, c.ClientIP(), clientVersion, "card", "failed", "账号已被禁用")
+			alert.SendEvent("auth.disabled_account_login", alert.LevelWarning,
+				"card_login_disabled:"+user.UserID,
+				"停用账号尝试登录",
+				"客户端卡密登录被禁用的账号",
+				alert.Field{Key: "user_id", Value: user.UserID},
+				alert.Field{Key: "app_id", Value: app.AppID},
+				alert.Field{Key: "username", Value: user.Username},
+			)
+			kit.AccountDisabled(c)
+			return
+		}
 
 	// 设备绑定检查
 	if app.BindDevice && user.DeviceID != "" && deviceID != "" {
