@@ -346,7 +346,7 @@ const handleDelete = async (log: VersionLog) => {
 
     <div class="flex-1 overflow-y-auto p-4 space-y-4 animate-in fade-in duration-300">
         <!-- 统计 -->
-        <div class="grid grid-cols-4 gap-3">
+        <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
             <Card class="shadow-none border-muted">
                 <CardContent class="p-3 text-center">
                     <p class="text-2xl font-black text-primary">{{ changelog.length }}</p>

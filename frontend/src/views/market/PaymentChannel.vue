@@ -453,7 +453,7 @@ const showHelp = () => {
                     </div>
 
                     <!-- 统计数据 -->
-                    <div class="mb-4 grid grid-cols-4 gap-2 rounded-lg border border-border/50 bg-background/70 p-3">
+                    <div class="mb-4 grid grid-cols-2 md:grid-cols-4 gap-2 rounded-lg border border-border/50 bg-background/70 p-3">
                         <div class="text-center">
                             <p class="text-sm font-bold">{{ channel.stats?.today_count || 0 }}</p>
                             <p class="text-[10px] text-muted-foreground">今日笔数</p>
