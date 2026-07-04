@@ -271,6 +271,7 @@ const showHelp = () => {
 
         <Card v-else class="shadow-none border-muted">
             <CardContent class="p-0">
+                <div class="overflow-x-auto">
                 <table class="w-full">
                     <thead class="bg-muted/30">
                         <tr class="text-xs text-muted-foreground">
@@ -338,6 +339,7 @@ const showHelp = () => {
                         </tr>
                     </tbody>
                 </table>
+            </div>
             </CardContent>
         </Card>
     </div>
