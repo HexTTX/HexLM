@@ -3,6 +3,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import SystemSettings from './SystemSettings.vue'
 import api from '@/lib/axios'
 
+vi.mock('vue-router', () => ({
+  useRoute: () => ({ query: {} }),
+  useRouter: () => ({ replace: vi.fn() }),
+}))
+
 const toast = {
   success: vi.fn(),
   warning: vi.fn(),

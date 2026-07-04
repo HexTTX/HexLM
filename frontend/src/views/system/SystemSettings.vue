@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { ref } from 'vue';
+import { ref, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 import type { Component } from 'vue';
 import { ShieldCheck, Webhook } from 'lucide-vue-next';
 import SystemWebhooks from './SystemWebhooks.vue';
@@ -13,7 +14,16 @@ interface SettingsTab {
     icon: Component;
 }
 
-const activeTab = ref<SettingsTabKey>('webhooks');
+const route = useRoute();
+const router = useRouter();
+
+const activeTab = ref<SettingsTabKey>(
+    route.query.tab === 'security' ? 'security' : 'webhooks',
+);
+
+watch(activeTab, (tab) => {
+    router.replace({ query: { ...route.query, tab: tab === 'webhooks' ? undefined : tab } });
+});
 
 const settingsTabs: SettingsTab[] = [
     { key: 'webhooks', label: '网络钩子', icon: Webhook },
