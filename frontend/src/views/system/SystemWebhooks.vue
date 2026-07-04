@@ -276,6 +276,17 @@ const commonWebhookConfigFields: WebhookConfigField[] = [
 
 const webhookAlertGroups: WebhookAlertGroup[] = [
     {
+        key: "security",
+        label: "核心安全",
+        items: [
+            { key: "auth.admin_login_failed", label: "管理员登录失败过多" },
+            { key: "auth.agent_login_failed", label: "代理登录失败过多" },
+            { key: "auth.token_abuse", label: "Token 异常请求" },
+            { key: "auth.disabled_account_login", label: "停用账号尝试登录" },
+            { key: "auth.client_login_locked", label: "客户端用户被锁定" },
+        ],
+    },
+    {
         key: "payment",
         label: "资金链路",
         items: [
@@ -284,60 +295,34 @@ const webhookAlertGroups: WebhookAlertGroup[] = [
             { key: "order.delivery_failed", label: "订单发货失败" },
             { key: "refund.exhausted", label: "退款重试耗尽" },
             { key: "reconciliation.mismatch", label: "支付对账异常" },
-            { key: "payment.channel_unavailable", label: "支付通道不可用" },
-        ],
-    },
-    {
-        key: "security",
-        label: "安全告警",
-        items: [
-            { key: "security.login_failed", label: "登录失败" },
-            { key: "security.suspicious_login", label: "可疑登录" },
-            { key: "security.unauthorized_access", label: "未授权访问" },
-            { key: "security.api_abuse", label: "API 滥用" },
-            { key: "security.token_compromised", label: "令牌疑似泄露" },
         ],
     },
     {
         key: "system",
         label: "系统运行",
         items: [
+            { key: "system.alert", label: "系统通用告警" },
             { key: "system.scheduler_panic", label: "定时任务异常" },
             { key: "system.slow_query", label: "慢查询" },
-            { key: "system.cpu_high_load", label: "CPU 高负载" },
-            { key: "system.memory_pressure", label: "内存压力" },
-            { key: "system.disk_space_low", label: "磁盘空间不足" },
-        ],
-    },
-    {
-        key: "audit",
-        label: "审计操作",
-        items: [
-            { key: "audit.admin_action", label: "管理员操作" },
-            { key: "audit.sensitive_config_change", label: "敏感配置变更" },
-            { key: "audit.role_permission_change", label: "角色权限变动" },
-            { key: "audit.data_export", label: "数据导出" },
+            { key: "system.rate_limited", label: "触发限流阈值" },
+            { key: "system.script_error", label: "脚本错误上报" },
         ],
     },
 ];
 
 const selectedWebhookAlertKeys = ref<string[]>([
+    "auth.admin_login_failed",
+    "auth.agent_login_failed",
+    "auth.token_abuse",
+    "auth.disabled_account_login",
+    "auth.client_login_locked",
     "payment.callback_failed",
     "payment.verify_failed",
     "order.delivery_failed",
     "refund.exhausted",
     "reconciliation.mismatch",
-    "payment.channel_unavailable",
-    "security.login_failed",
-    "security.suspicious_login",
-    "security.unauthorized_access",
+    "system.alert",
     "system.scheduler_panic",
-    "system.slow_query",
-    "system.cpu_high_load",
-    "system.memory_pressure",
-    "system.disk_space_low",
-    "audit.admin_action",
-    "audit.sensitive_config_change",
 ]);
 
 const webhookTemplateOptions: WebhookTemplateOption[] = [
