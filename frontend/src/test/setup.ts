@@ -37,5 +37,27 @@ const installStorage = (name: 'localStorage' | 'sessionStorage', storage: Storag
   }
 }
 
+const createMatchMedia = (): typeof window.matchMedia => {
+  return (query: string) =>
+    ({
+      matches: false,
+      media: query,
+      onchange: null,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+      addListener: () => undefined,
+      removeListener: () => undefined,
+      dispatchEvent: () => false,
+    }) as MediaQueryList
+}
+
 installStorage('localStorage', createMemoryStorage())
 installStorage('sessionStorage', createMemoryStorage())
+
+if (typeof window !== 'undefined' && typeof window.matchMedia !== 'function') {
+  Object.defineProperty(window, 'matchMedia', {
+    configurable: true,
+    writable: true,
+    value: createMatchMedia(),
+  })
+}
