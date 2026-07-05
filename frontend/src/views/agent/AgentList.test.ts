@@ -308,18 +308,37 @@ describe('AgentList', () => {
 
     await wrapper.get<HTMLInputElement>('input[placeholder="代理商名称"]').setValue('New Agent')
     await wrapper.get<HTMLInputElement>('input[placeholder="代理登录账号"]').setValue('new_agent')
-    await wrapper.get<HTMLInputElement>('input[placeholder="请输入登录密码"]').setValue('secret123')
+    expect(wrapper.text()).toContain('8-16 位，需包含大写字母、小写字母和数字')
+    await wrapper.get<HTMLInputElement>('input[placeholder="8-16 位，需包含大写字母、小写字母和数字"]').setValue('Agent123')
     await exactButtonByText(wrapper, '保存').trigger('click')
     await flushPromises()
 
     expect(mockedApiPost).toHaveBeenCalledWith('agents', expect.objectContaining({
       name: 'New Agent',
       username: 'new_agent',
-      password: 'secret123',
+      password: 'Agent123',
       status: 'active',
       level: 'bronze'
     }))
     expect(toast.success).toHaveBeenCalledWith('代理商已创建')
+  })
+
+  it('rejects weak new agent password before submitting', async () => {
+    setupAppStore()
+    mockAgentResponses([])
+    const wrapper = await mountAgentList()
+
+    await buttonByText(wrapper, '添加代理').trigger('click')
+    await flushPromises()
+
+    await wrapper.get<HTMLInputElement>('input[placeholder="代理商名称"]').setValue('New Agent')
+    await wrapper.get<HTMLInputElement>('input[placeholder="代理登录账号"]').setValue('new_agent')
+    await wrapper.get<HTMLInputElement>('input[placeholder="8-16 位，需包含大写字母、小写字母和数字"]').setValue('secret123')
+    await exactButtonByText(wrapper, '保存').trigger('click')
+    await flushPromises()
+
+    expect(toast.warning).toHaveBeenCalledWith('密码需为 8-16 位，且同时包含大写字母、小写字母和数字')
+    expect(mockedApiPost).not.toHaveBeenCalled()
   })
 
   it('toggles status and deletes an agent', async () => {
@@ -467,6 +486,21 @@ describe('AgentList', () => {
     }))
     expect(toast.success).toHaveBeenCalledWith('代理商已更新')
     expect(mockedApiGet).toHaveBeenCalledWith('agents', { params: {} })
+  })
+
+  it('rejects weak edited agent password before submitting', async () => {
+    setupAppStore()
+    const wrapper = await mountAgentList()
+
+    await exactButtonByText(wrapper, '编辑').trigger('click')
+    await flushPromises()
+
+    await wrapper.get<HTMLInputElement>('input[placeholder="留空则不修改"]').setValue('secret123')
+    await exactButtonByText(wrapper, '保存').trigger('click')
+    await flushPromises()
+
+    expect(toast.warning).toHaveBeenCalledWith('密码需为 8-16 位，且同时包含大写字母、小写字母和数字')
+    expect(mockedApiPut).not.toHaveBeenCalled()
   })
 
   it('shows save error and keeps edit dialog state when agent update fails', async () => {

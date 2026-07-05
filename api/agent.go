@@ -167,6 +167,10 @@ func CreateAgent(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "请输入代理登录密码"})
 		return
 	}
+	if err := kit.ValidateAccountPassword(password); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
 
 	conflicted, err := hasConflictingLoginUsername(username, "")
 	if err != nil {
@@ -352,7 +356,12 @@ func UpdateAgent(c *gin.Context) {
 		updates["username"] = username
 	}
 	if req.Password != nil && strings.TrimSpace(*req.Password) != "" {
-		hashedPassword, err := bcrypt.GenerateFromPassword([]byte(strings.TrimSpace(*req.Password)), bcrypt.DefaultCost)
+		password := strings.TrimSpace(*req.Password)
+		if err := kit.ValidateAccountPassword(password); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
+		hashedPassword, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
 		if err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "密码处理失败"})
 			return

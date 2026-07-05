@@ -337,6 +337,47 @@ func TestUpdateProfileRejectsAdminPasswordOutsidePolicy(t *testing.T) {
 	require.NoError(t, bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte("Admin123")))
 }
 
+func TestUpdateProfileRejectsAgentPasswordOutsidePolicy(t *testing.T) {
+	env := setupAuthTestEnv(t)
+	passwordHash, err := bcrypt.GenerateFromPassword([]byte("Agent123"), bcrypt.DefaultCost)
+	require.NoError(t, err)
+	require.NoError(t, env.db.Create(&models.Agent{
+		AgentID:      "agent-profile-weak-password",
+		UserID:       env.admin.UserID,
+		Name:         "Profile Weak Password",
+		Username:     "agent_profile_weak_password",
+		PasswordHash: string(passwordHash),
+		Status:       models.AgentStatusActive,
+	}).Error)
+	token, err := kit.GenerateToken("agent-profile-weak-password", "agent_profile_weak_password", models.UserRoleAgent)
+	require.NoError(t, err)
+
+	r := gin.New()
+	r.PUT("/auth/me", UpdateProfile)
+
+	body := map[string]any{
+		"old_password": "Agent123",
+		"new_password": "secret123",
+	}
+	jsonBody, _ := json.Marshal(body)
+	req := httptest.NewRequest(http.MethodPut, "/auth/me", bytes.NewReader(jsonBody))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+token)
+
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	require.Equal(t, http.StatusBadRequest, w.Code)
+
+	var resp map[string]any
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+	require.Contains(t, resp["error"], "8-16 位")
+
+	var agent models.Agent
+	require.NoError(t, env.db.Where("agent_id = ?", "agent-profile-weak-password").First(&agent).Error)
+	require.NoError(t, bcrypt.CompareHashAndPassword([]byte(agent.PasswordHash), []byte("Agent123")))
+}
+
 // ========== 应用隔离测试 ==========
 
 func TestAppIsolation(t *testing.T) {

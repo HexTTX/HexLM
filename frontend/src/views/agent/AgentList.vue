@@ -30,6 +30,7 @@ import StaleDataAlert from '@/components/StaleDataAlert.vue';
 import { useModuleGate } from '@/composables/useModuleGate';
 import api from '@/lib/axios';
 import { getErrorMessage } from '@/utils/errors';
+import { accountPasswordMaxLength, accountPasswordPolicyHint, validateAccountPassword } from '@/utils/passwordPolicy';
 
 const toast = useToast();
 const appStore = useAppStore();
@@ -203,6 +204,14 @@ const saveAgent = async () => {
         toast.warning('请输入代理登录密码');
         return;
     }
+    const password = editingAgent.value.password?.trim() || '';
+    if (password) {
+        const passwordError = validateAccountPassword(password);
+        if (passwordError) {
+            toast.warning(passwordError);
+            return;
+        }
+    }
 
     const payload = {
         ...editingAgent.value,
@@ -211,7 +220,7 @@ const saveAgent = async () => {
         phone: editingAgent.value.phone?.trim() || '',
         email: editingAgent.value.email?.trim() || '',
         username: editingAgent.value.username?.trim(),
-        password: editingAgent.value.password || '',
+        password,
         authorized_apps: [...(editingAgent.value.authorized_apps || [])],
     };
 
@@ -465,8 +474,11 @@ const showHelp = () => {
                                 <p class="text-[11px] text-muted-foreground">必须全局唯一，不能与管理员账号重名</p>
                             </div>
                             <div class="space-y-1.5">
-                                <Label class="block text-xs font-bold opacity-70 uppercase">登录密码</Label>
-                                <Input v-model="editingAgent.password" type="password" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" :placeholder="isNewAgent ? '请输入登录密码' : '留空则不修改'" />
+                                <div class="flex items-center justify-between gap-2">
+                                    <Label class="block text-xs font-bold opacity-70 uppercase">登录密码</Label>
+                                    <span class="text-[11px] text-muted-foreground">{{ accountPasswordPolicyHint }}</span>
+                                </div>
+                                <Input v-model="editingAgent.password" type="password" :maxlength="accountPasswordMaxLength" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" :placeholder="isNewAgent ? accountPasswordPolicyHint : '留空则不修改'" />
                                 <p class="text-[11px] text-muted-foreground">新建后默认可登录，如需审核可改成待审核</p>
                             </div>
                         </div>

@@ -1284,7 +1284,7 @@ func BuildApiDocs() gin.H {
 					{"name": "commission_rate", "type": "number", "required": false, "desc": "佣金率 0-100"},
 					{"name": "authorized_apps", "type": "array", "required": false, "desc": "授权应用 ID 列表"},
 					{"name": "username", "type": "string", "required": true, "desc": "代理登录账号"},
-					{"name": "password", "type": "string", "required": true, "desc": "代理登录密码"},
+					{"name": "password", "type": "string", "required": true, "desc": "代理登录密码，需满足账户密码规则"},
 					{"name": "remark", "type": "string", "required": false, "desc": "备注"},
 				}), `{"id":"agent_001","name":"华东总代","contact":"张三","phone":"13800000000","email":"agent@example.com","level":"gold","status":"pending","discount_rate":85,"balance":0,"total_sales":0,"total_orders":0,"commission_rate":12,"authorized_apps":["app_001"],"last_active_at":null,"user_id":"admin_001","username":"east-agent","remark":"主渠道代理","created_at":"2026-04-21T10:00:00Z","updated_at":"2026-04-21T10:00:00Z"}`),
 				endpoint("PUT", "/api/v1/agents/:id", "更新代理商", "局部更新代理商资料、授权应用和登录信息", true, mergeParams(adminAuthHeader, idPathParam, []gin.H{
@@ -1298,7 +1298,7 @@ func BuildApiDocs() gin.H {
 					{"name": "commission_rate", "type": "number", "required": false, "desc": "新的佣金率 0-100"},
 					{"name": "authorized_apps", "type": "array", "required": false, "desc": "新的授权应用 ID 列表"},
 					{"name": "username", "type": "string", "required": false, "desc": "新的登录账号"},
-					{"name": "password", "type": "string", "required": false, "desc": "新的登录密码"},
+					{"name": "password", "type": "string", "required": false, "desc": "新的登录密码，需满足账户密码规则"},
 					{"name": "remark", "type": "string", "required": false, "desc": "新的备注"},
 				}), `{"id":"agent_001","name":"华东总代","contact":"李四","phone":"13800000000","email":"agent@example.com","level":"gold","status":"active","discount_rate":82,"balance":5200,"total_sales":18800,"total_orders":36,"commission_rate":12,"authorized_apps":["app_001","app_002"],"last_active_at":"2026-04-21T10:00:00Z","user_id":"admin_001","username":"east-agent","remark":"核心代理","created_at":"2026-04-21T09:00:00Z","updated_at":"2026-04-21T10:15:00Z"}`),
 				endpoint("PUT", "/api/v1/agents/:id/status", "更新代理商状态", "仅更新代理商状态", true, mergeParams(adminAuthHeader, idPathParam, []gin.H{
