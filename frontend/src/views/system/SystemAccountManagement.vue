@@ -24,6 +24,7 @@ import IdenticonAvatar from '@/components/IdenticonAvatar.vue';
 import api from '@/lib/axios';
 import { cn } from '@/lib/utils';
 import { useUserStore } from '@/stores/user';
+import { accountPasswordMaxLength, accountPasswordPolicyHint, validateAccountPassword } from '@/utils/passwordPolicy';
 
 type AccountRole = 'super_admin' | 'admin' | 'auditor' | 'readonly_ops';
 type AccountStatus = 'enabled' | 'disabled' | 'locked' | 'pending';
@@ -379,6 +380,11 @@ const refreshSelectedAccount = async () => {
 const createAccount = async () => {
     actionError.value = '';
     actionMessage.value = '';
+    const passwordError = validateAccountPassword(createForm.value.password);
+    if (passwordError) {
+        actionError.value = passwordError;
+        return;
+    }
     savingAccount.value = true;
     try {
         const response = await api.post<SystemAccountResponse>('system/accounts', {
@@ -458,6 +464,11 @@ const submitResetPassword = async () => {
     const confirmPassword = resetPasswordConfirm.value.trim();
     if (!newPassword) {
         resetPasswordError.value = '请输入新密码';
+        return;
+    }
+    const passwordError = validateAccountPassword(newPassword);
+    if (passwordError) {
+        resetPasswordError.value = passwordError;
         return;
     }
     if (newPassword !== confirmPassword) {
@@ -697,8 +708,11 @@ onMounted(loadAccounts);
                             <Input v-model="createForm.username" data-testid="account-create-username" placeholder="login_name" />
                         </label>
                         <label class="space-y-1.5 text-sm font-medium md:col-span-2">
-                            <span>初始密码</span>
-                            <Input v-model="createForm.password" type="password" data-testid="account-create-password" placeholder="至少 6 位" />
+                            <span class="flex items-center justify-between gap-3">
+                                <span>初始密码</span>
+                                <span class="text-xs font-normal text-muted-foreground">{{ accountPasswordPolicyHint }}</span>
+                            </span>
+                            <Input v-model="createForm.password" type="password" data-testid="account-create-password" :maxlength="accountPasswordMaxLength" :placeholder="accountPasswordPolicyHint" />
                         </label>
                         <label class="space-y-1.5 text-sm font-medium md:col-span-2">
                             <span>邮箱</span>
@@ -1017,12 +1031,17 @@ onMounted(loadAccounts);
                     </DialogHeader>
                     <div class="mt-4 space-y-3">
                         <div class="space-y-2">
-                            <label class="text-sm font-medium" for="account-reset-password-input">新密码</label>
+                            <div class="flex items-center justify-between gap-3">
+                                <label class="text-sm font-medium" for="account-reset-password-input">新密码</label>
+                                <span class="text-xs text-muted-foreground">{{ accountPasswordPolicyHint }}</span>
+                            </div>
                             <Input
                                 id="account-reset-password-input"
                                 v-model="resetPasswordValue"
                                 type="password"
                                 autocomplete="new-password"
+                                :maxlength="accountPasswordMaxLength"
+                                :placeholder="accountPasswordPolicyHint"
                                 data-testid="account-reset-password-input"
                             />
                         </div>
@@ -1033,6 +1052,7 @@ onMounted(loadAccounts);
                                 v-model="resetPasswordConfirm"
                                 type="password"
                                 autocomplete="new-password"
+                                :maxlength="accountPasswordMaxLength"
                                 data-testid="account-reset-password-confirm"
                             />
                         </div>

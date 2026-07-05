@@ -104,7 +104,7 @@ describe('Install', () => {
     expect(inputValue(wrapper, 'data/hexlm-dev.db')).toBe('data/hexlm-dev.db')
     expect(inputValue(wrapper, 'admin')).toBe('admin')
     expect(inputValue(wrapper, 'admin@example.com')).toBe('')
-    expect(inputValue(wrapper, '请输入密码')).toBe('')
+    expect(inputValue(wrapper, '8-16 位，需包含大写字母、小写字母和数字')).toBe('')
     expect(wrapper.text()).toContain('未启用时使用内存缓存，适合中小规模部署')
   })
 
@@ -141,7 +141,7 @@ describe('Install', () => {
     await inputByPlaceholder(wrapper, 'data/hexlm-dev.db').setValue('data/test.db')
     await inputByPlaceholder(wrapper, 'admin').setValue('root')
     await inputByPlaceholder(wrapper, 'admin@example.com').setValue('root@example.com')
-    await inputByPlaceholder(wrapper, '请输入密码').setValue('secret123')
+    await inputByPlaceholder(wrapper, '8-16 位，需包含大写字母、小写字母和数字').setValue('Secret123')
     await installButton(wrapper).trigger('click')
     await flushPromises()
 
@@ -149,7 +149,7 @@ describe('Install', () => {
       database_type: 'sqlite',
       sqlite_path: 'data/test.db',
       admin_username: 'root',
-      admin_password: 'secret123',
+      admin_password: 'Secret123',
       admin_email: 'root@example.com',
       server_port: 9090,
       redis_enabled: false
@@ -172,6 +172,7 @@ describe('Install', () => {
     await inputByPlaceholder(wrapper, 'root').setValue('dragon')
     await inputByPlaceholder(wrapper, '密码').setValue('db-secret')
     await inputByPlaceholder(wrapper, 'HEXLM').setValue('HEXLM_prod')
+    await inputByPlaceholder(wrapper, '8-16 位，需包含大写字母、小写字母和数字').setValue('Secret123')
     await wrapper.get('.switch-stub').trigger('click')
     await inputByPlaceholder(wrapper, 'localhost:6379').setValue('redis.local:6379')
     await inputByPlaceholder(wrapper, '无密码留空').setValue('redis-secret')
@@ -198,6 +199,7 @@ describe('Install', () => {
     const wrapper = mountInstall()
     await flushPromises()
 
+    await inputByPlaceholder(wrapper, '8-16 位，需包含大写字母、小写字母和数字').setValue('Secret123')
     await installButton(wrapper).trigger('click')
     await flushPromises()
 
@@ -213,13 +215,14 @@ describe('Install', () => {
     const wrapper = mountInstall()
     await flushPromises()
 
+    await inputByPlaceholder(wrapper, '8-16 位，需包含大写字母、小写字母和数字').setValue('Secret123')
     await installButton(wrapper).trigger('click')
     await flushPromises()
 
     expect(wrapper.text()).toContain('安装失败')
     expect(wrapper.text()).toContain('数据库连接失败')
 
-    await inputByPlaceholder(wrapper, '请输入密码').setValue('secret123')
+    await inputByPlaceholder(wrapper, '8-16 位，需包含大写字母、小写字母和数字').setValue('Secret123')
     await installButton(wrapper).trigger('click')
     await flushPromises()
 
@@ -231,6 +234,18 @@ describe('Install', () => {
     await vi.advanceTimersByTimeAsync(1200)
 
     expect(locationHref).toBe('/login')
+  })
+
+  it('rejects weak admin password before installing', async () => {
+    const wrapper = mountInstall()
+    await flushPromises()
+
+    await inputByPlaceholder(wrapper, '8-16 位，需包含大写字母、小写字母和数字').setValue('secret123')
+    await installButton(wrapper).trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('密码需为 8-16 位，且同时包含大写字母、小写字母和数字')
+    expect(mockedPublicPost).not.toHaveBeenCalled()
   })
 
   it('switches theme mode and clears transition class', async () => {

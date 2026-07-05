@@ -1,10 +1,31 @@
 package kit
 
 import (
+	"errors"
 	"hexlm/config"
+	"regexp"
 )
 
 // ========== 密码安全配置读取函数 ==========
+
+const AccountPasswordPolicyHint = "8-16 位，需包含大写字母、小写字母和数字"
+const AccountPasswordPolicyDescription = "密码需为 8-16 位，且同时包含大写字母、小写字母和数字"
+
+func ValidateAccountPassword(password string) error {
+	if len([]rune(password)) < 8 || len([]rune(password)) > 16 {
+		return errors.New(AccountPasswordPolicyDescription)
+	}
+	if !regexp.MustCompile(`[A-Z]`).MatchString(password) {
+		return errors.New(AccountPasswordPolicyDescription)
+	}
+	if !regexp.MustCompile(`[a-z]`).MatchString(password) {
+		return errors.New(AccountPasswordPolicyDescription)
+	}
+	if !regexp.MustCompile(`[0-9]`).MatchString(password) {
+		return errors.New(AccountPasswordPolicyDescription)
+	}
+	return nil
+}
 
 // GetPasswordMinLength 获取密码最小长度
 // ⚠️ 安全提示：密码长度越长，暴力破解难度越大

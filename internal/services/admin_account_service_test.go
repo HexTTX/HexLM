@@ -224,6 +224,32 @@ func TestAdminAccountServiceCreateUpdateDeleteWritesOperationLogs(t *testing.T) 
 	require.Equal(t, int64(3), logCount)
 }
 
+func TestAdminAccountServiceRejectsWeakAccountPasswords(t *testing.T) {
+	db := setupAdminAccountServiceTestDB(t)
+	service := NewAdminAccountService(db)
+
+	_, err := service.CreateAccount(AdminAccountCreateInput{
+		Username: "weak-operator",
+		Password: "secret123",
+		Role:     models.UserRoleAdmin,
+		Status:   models.AdminAccountStatusEnabled,
+	}, AdminAccountOperationContext{UserID: "admin-root"})
+	require.ErrorIs(t, err, ErrAdminAccountInvalidInput)
+	require.Contains(t, err.Error(), "8-16 位")
+
+	require.NoError(t, db.Create(&models.User{
+		UserID:       "admin-weak-reset",
+		Username:     "weak-reset",
+		PasswordHash: hashAuthTestPassword(t, "OldSecret123"),
+		Role:         models.UserRoleAdmin,
+		Status:       models.AdminAccountStatusEnabled,
+	}).Error)
+
+	err = service.ResetPassword("admin-weak-reset", "Secret12345678901", AdminAccountOperationContext{UserID: "admin-root"})
+	require.ErrorIs(t, err, ErrAdminAccountInvalidInput)
+	require.Contains(t, err.Error(), "8-16 位")
+}
+
 func TestAdminAccountServiceDeleteAccountProtections(t *testing.T) {
 	db := setupAdminAccountServiceTestDB(t)
 	service := NewAdminAccountService(db)

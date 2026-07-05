@@ -226,6 +226,7 @@ describe('Login', () => {
 
     expect(push).not.toHaveBeenCalled()
     expect(getBodyElement('[data-testid="force-password-change-dialog"]').textContent).toContain('必须修改密码')
+    expect(getBodyElement('[data-testid="force-password-change-dialog"]').textContent).toContain('8-16 位，需包含大写字母、小写字母和数字')
 
     await setBodyInput('[data-testid="force-password-change-new"]', 'NewSecret123')
     await setBodyInput('[data-testid="force-password-change-confirm"]', 'NewSecret123')
@@ -303,6 +304,34 @@ describe('Login', () => {
     await flushPromises()
 
     expect(getBodyElement('[data-testid="force-password-change-dialog"]').textContent).toContain('新密码不能与当前密码相同')
+    expect(mockedAuthPut).not.toHaveBeenCalled()
+  })
+
+  it('rejects weak forced password change before submitting', async () => {
+    mockedAuthPost.mockResolvedValueOnce({
+      data: {
+        access_token: 'access-token',
+        user: { username: 'admin', role: 'admin', force_password_change: true },
+        expires_in: 3600
+      }
+    })
+    mockedAuthGet
+      .mockResolvedValueOnce({ data: { enabled: true } })
+      .mockResolvedValueOnce({ data: { csrf_token: 'csrf-token' } })
+    const wrapper = await mountLogin()
+
+    await inputByPlaceholder(wrapper, '请输入用户名').setValue('root')
+    await inputByPlaceholder(wrapper, '请输入密码').setValue('old-secret')
+    await inputByPlaceholder(wrapper, '请输入验证码').setValue('abcd')
+    await loginButton(wrapper).trigger('click')
+    await flushPromises()
+
+    await setBodyInput('[data-testid="force-password-change-new"]', 'new-password')
+    await setBodyInput('[data-testid="force-password-change-confirm"]', 'new-password')
+    getBodyElement('[data-testid="force-password-change-submit"]').click()
+    await flushPromises()
+
+    expect(getBodyElement('[data-testid="force-password-change-dialog"]').textContent).toContain('密码需为 8-16 位，且同时包含大写字母、小写字母和数字')
     expect(mockedAuthPut).not.toHaveBeenCalled()
   })
 

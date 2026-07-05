@@ -208,11 +208,8 @@ func validateAdminAccountLoginState(user models.User) *LoginError {
 
 // ValidatePassword 验证密码强度
 func (s *AuthService) ValidatePassword(password string) (valid bool, message string) {
-	if len(password) < 6 {
-		return false, "密码长度至少6位"
-	}
-	if len(password) > 72 {
-		return false, "密码长度不能超过72位"
+	if err := kit.ValidateAccountPassword(password); err != nil {
+		return false, err.Error()
 	}
 	return true, ""
 }

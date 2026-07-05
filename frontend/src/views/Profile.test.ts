@@ -86,6 +86,7 @@ describe('Profile', () => {
     expect(wrapper.text()).toContain('管理您的账号设置和偏好。')
     expect(wrapper.text()).toContain('基本信息')
     expect(wrapper.text()).toContain('安全设置')
+    expect(wrapper.text()).toContain('8-16 位，需包含大写字母、小写字母和数字')
     expect(value(wrapper, '#username')).toBe('admin')
     expect(value(wrapper, '#email')).toBe('admin@example.com')
     expect(mockedAuthGet).toHaveBeenCalledWith('/auth/me', { timeout: 5000 })
@@ -154,6 +155,18 @@ describe('Profile', () => {
     expect(mockedAuthPut).not.toHaveBeenCalled()
   })
 
+  it('validates password policy before changing password', async () => {
+    const wrapper = await mountProfile()
+
+    await input(wrapper, '#old').setValue('OldPass123')
+    await input(wrapper, '#new').setValue('new-password')
+    await input(wrapper, '#confirm').setValue('new-password')
+    await buttonByText(wrapper, '修改密码').trigger('click')
+
+    expect(wrapper.text()).toContain('密码需为 8-16 位，且同时包含大写字母、小写字母和数字')
+    expect(mockedAuthPut).not.toHaveBeenCalled()
+  })
+
   it('changes password and logs out after delay', async () => {
     mockedAuthPut.mockResolvedValueOnce({ data: {} })
     const wrapper = await mountProfile()
@@ -161,15 +174,15 @@ describe('Profile', () => {
     userStore.setLogin('token', { username: 'admin', role: 'admin' })
     const logoutSpy = vi.spyOn(userStore, 'logout')
 
-    await input(wrapper, '#old').setValue('old-password')
-    await input(wrapper, '#new').setValue('new-password')
-    await input(wrapper, '#confirm').setValue('new-password')
+    await input(wrapper, '#old').setValue('OldPass123')
+    await input(wrapper, '#new').setValue('NewPass123')
+    await input(wrapper, '#confirm').setValue('NewPass123')
     await buttonByText(wrapper, '修改密码').trigger('click')
     await flushPromises()
 
     expect(mockedAuthPut).toHaveBeenCalledWith('/auth/me', {
-      old_password: 'old-password',
-      new_password: 'new-password'
+      old_password: 'OldPass123',
+      new_password: 'NewPass123'
     }, { timeout: 5000 })
     expect(wrapper.text()).toContain('密码修改成功，请重新登录')
 
@@ -186,19 +199,19 @@ describe('Profile', () => {
     userStore.setLogin('token', { username: 'admin', role: 'admin' })
     const logoutSpy = vi.spyOn(userStore, 'logout')
 
-    await input(wrapper, '#old').setValue('wrong-password')
-    await input(wrapper, '#new').setValue('new-password')
-    await input(wrapper, '#confirm').setValue('new-password')
+    await input(wrapper, '#old').setValue('WrongPass123')
+    await input(wrapper, '#new').setValue('NewPass123')
+    await input(wrapper, '#confirm').setValue('NewPass123')
     await buttonByText(wrapper, '修改密码').trigger('click')
     await flushPromises()
 
     expect(mockedAuthPut).toHaveBeenCalledWith('/auth/me', {
-      old_password: 'wrong-password',
-      new_password: 'new-password'
+      old_password: 'WrongPass123',
+      new_password: 'NewPass123'
     }, { timeout: 5000 })
     expect(wrapper.text()).toContain('当前密码错误')
-    expect(value(wrapper, '#old')).toBe('wrong-password')
-    expect(value(wrapper, '#new')).toBe('new-password')
+    expect(value(wrapper, '#old')).toBe('WrongPass123')
+    expect(value(wrapper, '#new')).toBe('NewPass123')
 
     await vi.advanceTimersByTimeAsync(1500)
 

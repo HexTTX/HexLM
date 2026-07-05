@@ -472,7 +472,7 @@ func UpdateProfile(c *gin.Context) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "新密码不能与当前密码相同"})
 			return
 		}
-		if err := validatePasswordStrength(req.NewPassword); err != nil {
+		if err := kit.ValidateAccountPassword(req.NewPassword); err != nil {
 			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 			return
 		}

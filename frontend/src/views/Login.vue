@@ -5,6 +5,7 @@ import { useUserStore } from '@/stores/user';
 import { useAppStore } from '@/stores/app';
 import { authApi } from '@/lib/axios';
 import { getErrorMessage } from '@/utils/errors';
+import { accountPasswordMaxLength, accountPasswordPolicyHint, validateAccountPassword } from '@/utils/passwordPolicy';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -171,6 +172,11 @@ const submitForcePasswordChange = async () => {
   }
   if (newPassword === oldPassword) {
     forcePasswordError.value = '新密码不能与当前密码相同';
+    return;
+  }
+  const passwordError = validateAccountPassword(newPassword);
+  if (passwordError) {
+    forcePasswordError.value = passwordError;
     return;
   }
   if (newPassword !== confirmPassword) {
@@ -396,13 +402,17 @@ const submitForcePasswordChange = async () => {
               />
             </div>
             <div class="space-y-2">
-              <label class="text-sm font-medium text-slate-700 dark:text-slate-200" for="force-password-change-new">新密码</label>
+              <div class="flex items-center justify-between gap-3">
+                <label class="text-sm font-medium text-slate-700 dark:text-slate-200" for="force-password-change-new">新密码</label>
+                <span class="text-xs text-muted-foreground">{{ accountPasswordPolicyHint }}</span>
+              </div>
               <Input
                 id="force-password-change-new"
                 v-model="forcePasswordNew"
                 type="password"
                 autocomplete="new-password"
-                placeholder="请输入新密码"
+                :placeholder="accountPasswordPolicyHint"
+                :maxlength="accountPasswordMaxLength"
                 data-testid="force-password-change-new"
               />
             </div>
@@ -413,6 +423,7 @@ const submitForcePasswordChange = async () => {
                 v-model="forcePasswordConfirm"
                 type="password"
                 autocomplete="new-password"
+                :maxlength="accountPasswordMaxLength"
                 placeholder="请再次输入新密码"
                 data-testid="force-password-change-confirm"
               />

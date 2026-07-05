@@ -542,6 +542,7 @@ describe('SystemAccountManagement', () => {
     await flushPromises()
 
     await wrapper.get('[data-testid="account-management-create-button"]').trigger('click')
+    expect(getBodyElement('[data-testid="account-management-drawer-panel"]').textContent).toContain('8-16 位，需包含大写字母、小写字母和数字')
     await setBodyInput('[data-testid="account-create-username"]', 'operator')
     await setBodyInput('[data-testid="account-create-password"]', 'Secret123')
     await setBodyInput('[data-testid="account-create-email"]', 'operator@example.test')
@@ -558,6 +559,20 @@ describe('SystemAccountManagement', () => {
     }))
     expect(mockedApiPost).toHaveBeenCalledWith('system/accounts/operator/force-password-change', { force: true })
     expect(mockedApiGet).toHaveBeenCalledWith('system/accounts', expect.anything())
+  })
+
+  it('rejects weak account create password before submitting', async () => {
+    const wrapper = mount(SystemAccountManagement)
+    await flushPromises()
+
+    await wrapper.get('[data-testid="account-management-create-button"]').trigger('click')
+    await setBodyInput('[data-testid="account-create-username"]', 'operator')
+    await setBodyInput('[data-testid="account-create-password"]', 'secret123')
+    getBodyElement('[data-testid="account-create-submit"]').click()
+    await flushPromises()
+
+    expect(getBodyElement('[data-testid="account-management-drawer-panel"]').textContent).toContain('密码需为 8-16 位，且同时包含大写字母、小写字母和数字')
+    expect(mockedApiPost).not.toHaveBeenCalledWith('system/accounts', expect.anything())
   })
 
   it('saves account profile changes through the update API', async () => {
@@ -608,6 +623,7 @@ describe('SystemAccountManagement', () => {
     await flushPromises()
     expect(window.prompt).not.toHaveBeenCalled()
     expect(getBodyElement('[data-testid="account-reset-password-dialog"]').textContent).toContain('重置密码')
+    expect(getBodyElement('[data-testid="account-reset-password-dialog"]').textContent).toContain('8-16 位，需包含大写字母、小写字母和数字')
     await setBodyInput('[data-testid="account-reset-password-input"]', 'NewSecret123')
     await setBodyInput('[data-testid="account-reset-password-confirm"]', 'NewSecret123')
     getBodyElement('[data-testid="account-reset-password-submit"]').click()
@@ -636,6 +652,25 @@ describe('SystemAccountManagement', () => {
     getBodyElement('[data-testid="account-sessions-revoke"]').click()
     await flushPromises()
     expect(mockedApiPost).toHaveBeenCalledWith('system/accounts/admin/sessions/revoke')
+  })
+
+  it('rejects weak reset password before submitting', async () => {
+    const wrapper = mount(SystemAccountManagement)
+    await flushPromises()
+
+    await wrapper.get('[data-testid="account-row-action-admin-detail"]').trigger('click')
+    await flushPromises()
+    getBodyElement('[data-testid="account-detail-tab-security"]').click()
+    await flushPromises()
+    getBodyElement('[data-testid="account-security-reset-password"]').click()
+    await flushPromises()
+    await setBodyInput('[data-testid="account-reset-password-input"]', 'secret123')
+    await setBodyInput('[data-testid="account-reset-password-confirm"]', 'secret123')
+    getBodyElement('[data-testid="account-reset-password-submit"]').click()
+    await flushPromises()
+
+    expect(getBodyElement('[data-testid="account-reset-password-dialog"]').textContent).toContain('密码需为 8-16 位，且同时包含大写字母、小写字母和数字')
+    expect(mockedApiPost).not.toHaveBeenCalledWith('system/accounts/admin/reset-password', { new_password: 'secret123' })
   })
 
   it('syncs local user state when forcing password change for the current account', async () => {

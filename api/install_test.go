@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bytes"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -41,4 +42,41 @@ func TestGetInstallStatusReturnsConfiguredDatabasePath(t *testing.T) {
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &response))
 	require.Equal(t, "sqlite", response.DatabaseType)
 	require.Equal(t, "data/hexlm-dev.db", response.SQLitePath)
+}
+
+func TestSubmitInstallRejectsWeakAdminPassword(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	oldConfig := config.ConfigData
+	oldInstalled := core.IsRuntimeInstalled()
+	t.Cleanup(func() {
+		config.ConfigData = oldConfig
+		core.SetRuntimeInstalled(oldInstalled)
+	})
+
+	config.ConfigData = config.DefaultConfig()
+	core.SetRuntimeInstalled(false)
+
+	router := gin.New()
+	router.POST("/api/install/setup", SubmitInstall)
+
+	body := map[string]any{
+		"database_type":  "sqlite",
+		"sqlite_path":    "data/test-install.db",
+		"admin_username": "admin",
+		"admin_password": "secret123",
+	}
+	jsonBody, err := json.Marshal(body)
+	require.NoError(t, err)
+
+	req := httptest.NewRequest(http.MethodPost, "/api/install/setup", bytes.NewReader(jsonBody))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+
+	require.Equal(t, http.StatusBadRequest, rec.Code)
+
+	var response map[string]any
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &response))
+	require.Contains(t, response["error"], "8-16 位")
 }

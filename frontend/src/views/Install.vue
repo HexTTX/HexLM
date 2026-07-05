@@ -2,6 +2,7 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { publicApi } from '@/lib/axios'
 import { getErrorMessage } from '@/utils/errors'
+import { accountPasswordPolicyHint, validateAccountPassword } from '@/utils/passwordPolicy'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -63,6 +64,12 @@ const loadInstallDefaults = async () => {
 }
 
 const handleInstall = async () => {
+  const passwordError = validateAccountPassword(form.admin_password)
+  if (passwordError) {
+    error.value = passwordError
+    success.value = ''
+    return
+  }
   loading.value = true
   error.value = ''
   success.value = ''
@@ -265,7 +272,7 @@ onMounted(() => {
             </div>
             <div class="col-span-2 space-y-1.5">
               <Label class="text-xs text-slate-600 dark:text-white/70">密码</Label>
-              <Input v-model="form.admin_password" type="password" placeholder="请输入密码" :class="installInputClass" />
+              <Input v-model="form.admin_password" type="password" :placeholder="accountPasswordPolicyHint" maxlength="16" :class="installInputClass" />
             </div>
           </div>
         </CardContent>

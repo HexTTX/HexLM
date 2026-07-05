@@ -95,6 +95,10 @@ func SubmitInstall(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "管理员账号和密码不能为空"})
 		return
 	}
+	if err := kit.ValidateAccountPassword(cfg.Admin.Password); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
 
 	if req.DatabaseType == "sqlite" {
 		path := strings.TrimSpace(req.SQLitePath)

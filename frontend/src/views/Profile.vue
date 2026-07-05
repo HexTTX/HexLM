@@ -10,6 +10,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Loader2, User as UserIcon } from 'lucide-vue-next';
 import { validateEmail, validateUsername } from '@/utils/validators';
+import { accountPasswordMaxLength, accountPasswordPolicyHint, validateAccountPassword } from '@/utils/passwordPolicy';
 
 const userStore = useUserStore();
 
@@ -79,6 +80,11 @@ const handleUpdateProfile = async () => {
 const handleChangePassword = async () => {
   if (form.value.newPassword !== form.value.confirmPassword) {
     message.value = '两次输入的密码不一致';
+    return;
+  }
+  const passwordError = validateAccountPassword(form.value.newPassword);
+  if (passwordError) {
+    message.value = passwordError;
     return;
   }
   
@@ -166,16 +172,16 @@ const handleChangePassword = async () => {
             <div class="space-y-2">
               <div class="flex items-center justify-between">
                 <Label for="new">新密码</Label>
-                <span class="text-xs text-muted-foreground">{{ form.newPassword.length }}/128</span>
+                <span class="text-xs text-muted-foreground">{{ accountPasswordPolicyHint }}</span>
               </div>
-              <Input id="new" type="password" v-model="form.newPassword" maxlength="128" placeholder="6-128位字符" />
+              <Input id="new" type="password" v-model="form.newPassword" :maxlength="accountPasswordMaxLength" :placeholder="accountPasswordPolicyHint" />
             </div>
             <div class="space-y-2">
               <div class="flex items-center justify-between">
                 <Label for="confirm">确认新密码</Label>
-                <span class="text-xs text-muted-foreground">{{ form.confirmPassword.length }}/128</span>
+                <span class="text-xs text-muted-foreground">{{ form.confirmPassword.length }}/{{ accountPasswordMaxLength }}</span>
               </div>
-              <Input id="confirm" type="password" v-model="form.confirmPassword" maxlength="128" placeholder="请再次输入新密码" />
+              <Input id="confirm" type="password" v-model="form.confirmPassword" :maxlength="accountPasswordMaxLength" placeholder="请再次输入新密码" />
             </div>
              <div class="flex items-center justify-end mt-4">
                  <p class="text-sm text-green-600 font-medium mr-auto" v-if="message && !message.includes('失败') && !message.includes('不一致')">{{ message }}</p>
