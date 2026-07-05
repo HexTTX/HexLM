@@ -2,11 +2,12 @@
 import { ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import type { Component } from 'vue';
-import { ShieldCheck, Webhook } from 'lucide-vue-next';
+import { ShieldCheck, UserCog, Webhook } from 'lucide-vue-next';
+import SystemAccountManagement from './SystemAccountManagement.vue';
 import SystemWebhooks from './SystemWebhooks.vue';
 import SystemSecuritySettings from './SystemSecuritySettings.vue';
 
-type SettingsTabKey = 'webhooks' | 'security';
+type SettingsTabKey = 'account' | 'webhooks' | 'security';
 
 interface SettingsTab {
     key: SettingsTabKey;
@@ -17,8 +18,11 @@ interface SettingsTab {
 const route = useRoute();
 const router = useRouter();
 
+const isSettingsTabKey = (value: unknown): value is SettingsTabKey =>
+    value === 'account' || value === 'webhooks' || value === 'security';
+
 const activeTab = ref<SettingsTabKey>(
-    route.query.tab === 'security' ? 'security' : 'webhooks',
+    isSettingsTabKey(route.query.tab) ? route.query.tab : 'webhooks',
 );
 
 watch(activeTab, (tab) => {
@@ -26,6 +30,7 @@ watch(activeTab, (tab) => {
 });
 
 const settingsTabs: SettingsTab[] = [
+    { key: 'account', label: '账户管理', icon: UserCog },
     { key: 'webhooks', label: '网络钩子', icon: Webhook },
     { key: 'security', label: '安全配置', icon: ShieldCheck },
 ];
@@ -56,7 +61,8 @@ const settingsTabs: SettingsTab[] = [
                 </div>
             </aside>
             <section class="flex min-w-0 flex-1 rounded-lg border border-border/70 bg-card p-2 text-card-foreground shadow-sm" data-testid="system-settings-content">
-                <SystemWebhooks v-if="activeTab === 'webhooks'" />
+                <SystemAccountManagement v-if="activeTab === 'account'" />
+                <SystemWebhooks v-else-if="activeTab === 'webhooks'" />
                 <SystemSecuritySettings v-else />
             </section>
         </div>

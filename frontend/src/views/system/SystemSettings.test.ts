@@ -110,7 +110,7 @@ describe('SystemSettings', () => {
     mockedApiDelete.mockResolvedValue({ data: {} })
   })
 
-  it('renders tab navigation with webhooks and security', async () => {
+  it('renders tab navigation with account management webhooks and security', async () => {
     const wrapper = mount(SystemSettings)
     await flushPromises()
 
@@ -118,19 +118,36 @@ describe('SystemSettings', () => {
     expect(wrapper.find('[data-testid="system-settings-nav"]').exists()).toBe(true)
 
     const tabs = wrapper.findAll('[data-testid^="system-settings-tab-"]')
-    expect(tabs).toHaveLength(2)
-    expect(tabs[0]?.text()).toContain('网络钩子')
-    expect(tabs[1]?.text()).toContain('安全配置')
+    expect(tabs).toHaveLength(3)
+    expect(tabs[0]?.text()).toContain('账户管理')
+    expect(tabs[1]?.text()).toContain('网络钩子')
+    expect(tabs[2]?.text()).toContain('安全配置')
   })
 
   it('defaults to webhooks tab and renders webhook content', async () => {
     const wrapper = mount(SystemSettings)
     await flushPromises()
 
+    expect(wrapper.get('[data-testid="system-settings-tab-account"]').attributes('aria-pressed')).toBe('false')
     expect(wrapper.get('[data-testid="system-settings-tab-webhooks"]').attributes('aria-pressed')).toBe('true')
     expect(wrapper.get('[data-testid="system-settings-tab-security"]').attributes('aria-pressed')).toBe('false')
     expect(wrapper.find('[data-testid="webhook-channel-panel"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="system-security-settings"]').exists()).toBe(false)
+  })
+
+  it('switches to account management tab and renders account workspace', async () => {
+    const wrapper = mount(SystemSettings)
+    await flushPromises()
+
+    await wrapper.get('[data-testid="system-settings-tab-account"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="system-settings-tab-account"]').attributes('aria-pressed')).toBe('true')
+    expect(wrapper.get('[data-testid="system-settings-tab-webhooks"]').attributes('aria-pressed')).toBe('false')
+    expect(wrapper.find('[data-testid="webhook-channel-panel"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="system-security-settings"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="account-management-page"]').text()).toContain('账户管理')
+    expect(wrapper.get('[data-testid="account-management-table"]').text()).toContain('系统管理员')
   })
 
   it('switches to security tab and renders security content', async () => {
