@@ -459,11 +459,12 @@ func applyAdminAccountFilters(query *gorm.DB, filters AdminAccountListFilters) *
 		query = query.Where("username LIKE ? OR display_name LIKE ? OR email LIKE ?", like, like, like)
 	}
 
-	if status := normalizeAdminAccountStatus(filters.Status); status != "" && status != "all" {
-		query = query.Where("status = ?", status)
+	if status := strings.TrimSpace(filters.Status); status != "" && status != "all" {
+		query = query.Where("status = ?", normalizeAdminAccountStatus(status))
 	}
 
-	if role := normalizeStoredAdminAccountRole(filters.Role); role != "" && role != "all" {
+	if role := strings.TrimSpace(filters.Role); role != "" && role != "all" {
+		role = normalizeStoredAdminAccountRole(role)
 		if role == models.UserRoleSuperAdmin {
 			query = query.Where("role = ? OR (role = ? AND username = ?)", models.UserRoleSuperAdmin, models.UserRoleAdmin, "admin")
 		} else {

@@ -99,6 +99,47 @@ func TestAdminAccountServiceListAccountsFilters(t *testing.T) {
 	require.Equal(t, models.AdminAccountStatusLocked, result.Items[0].Status)
 }
 
+func TestAdminAccountServiceListAccountsWithoutFiltersReturnsAllRolesAndStatuses(t *testing.T) {
+	db := setupAdminAccountServiceTestDB(t)
+	service := NewAdminAccountService(db)
+
+	require.NoError(t, db.Create(&[]models.User{
+		{
+			UserID:       "account-super-admin",
+			Username:     "HexTTX",
+			Email:        "hexttx@example.test",
+			PasswordHash: "hash",
+			Role:         models.UserRoleSuperAdmin,
+			Status:       models.AdminAccountStatusEnabled,
+		},
+		{
+			UserID:       "account-admin",
+			Username:     "alice",
+			Email:        "alice@example.test",
+			PasswordHash: "hash",
+			Role:         models.UserRoleAdmin,
+			Status:       models.AdminAccountStatusDisabled,
+		},
+		{
+			UserID:       "account-auditor",
+			Username:     "bob",
+			Email:        "bob@example.test",
+			PasswordHash: "hash",
+			Role:         models.UserRoleAuditor,
+			Status:       models.AdminAccountStatusLocked,
+		},
+	}).Error)
+
+	result, err := service.ListAccounts(AdminAccountListFilters{})
+	require.NoError(t, err)
+	require.Equal(t, int64(3), result.Total)
+	require.ElementsMatch(t, []string{"account-super-admin", "account-admin", "account-auditor"}, []string{
+		result.Items[0].ID,
+		result.Items[1].ID,
+		result.Items[2].ID,
+	})
+}
+
 func TestAdminAccountServiceGetAccountReturnsStoredMetadata(t *testing.T) {
 	db := setupAdminAccountServiceTestDB(t)
 	service := NewAdminAccountService(db)
