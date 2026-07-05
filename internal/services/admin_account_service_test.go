@@ -207,6 +207,98 @@ func TestAdminAccountServiceDeleteAccountProtections(t *testing.T) {
 	require.True(t, errors.Is(err, ErrAdminAccountNotFound))
 }
 
+func TestAdminAccountServiceSecurityActions(t *testing.T) {
+	db := setupAdminAccountServiceTestDB(t)
+	service := NewAdminAccountService(db)
+
+	require.NoError(t, db.Create(&models.User{
+		UserID:              "admin-security",
+		Username:            "security",
+		Email:               "security@example.test",
+		PasswordHash:        hashAuthTestPassword(t, "OldSecret123"),
+		Role:                models.UserRoleAdmin,
+		Status:              models.AdminAccountStatusLocked,
+		ForcePasswordChange: false,
+		FailedLoginCount:    5,
+		LockedReason:        "too many failures",
+		LastFailedLoginIP:   "10.0.0.9",
+	}).Error)
+
+	require.NoError(t, service.SetForcePasswordChange("admin-security", true, AdminAccountOperationContext{UserID: "admin-root"}))
+	require.NoError(t, service.ResetPassword("admin-security", "NewSecret123", AdminAccountOperationContext{UserID: "admin-root"}))
+	require.NoError(t, service.UnlockAccount("admin-security", AdminAccountOperationContext{UserID: "admin-root"}))
+
+	var user models.User
+	require.NoError(t, db.Where("user_id = ?", "admin-security").First(&user).Error)
+	require.Equal(t, models.AdminAccountStatusEnabled, user.Status)
+	require.False(t, user.ForcePasswordChange)
+	require.Zero(t, user.FailedLoginCount)
+	require.Equal(t, "无", user.LockedReason)
+	require.NotNil(t, user.PasswordChangedAt)
+	require.True(t, NewAuthService(db).CheckPassword(user.PasswordHash, "NewSecret123"))
+
+	var logCount int64
+	require.NoError(t, db.Model(&models.OperationLog{}).Where("module = ? AND target_id = ?", "account", "admin-security").Count(&logCount).Error)
+	require.Equal(t, int64(3), logCount)
+}
+
+func TestAdminAccountServiceSendVerificationEmailReturnsExplicitStatus(t *testing.T) {
+	db := setupAdminAccountServiceTestDB(t)
+	service := NewAdminAccountService(db)
+
+	require.NoError(t, db.Create(&models.User{
+		UserID:       "admin-no-email",
+		Username:     "no_email",
+		PasswordHash: "hash",
+		Role:         models.UserRoleAdmin,
+		Status:       models.AdminAccountStatusEnabled,
+	}).Error)
+	require.ErrorIs(t, service.SendVerificationEmail("admin-no-email", AdminAccountOperationContext{UserID: "admin-root"}), ErrAdminAccountEmailMissing)
+
+	require.NoError(t, db.Create(&models.User{
+		UserID:       "admin-email",
+		Username:     "has_email",
+		Email:        "has@example.test",
+		PasswordHash: "hash",
+		Role:         models.UserRoleAdmin,
+		Status:       models.AdminAccountStatusEnabled,
+	}).Error)
+	require.ErrorIs(t, service.SendVerificationEmail("admin-email", AdminAccountOperationContext{UserID: "admin-root"}), ErrAdminAccountEmailVerificationUnavailable)
+}
+
+func TestAdminAccountServiceAccountSessions(t *testing.T) {
+	db := setupAdminAccountServiceTestDB(t)
+	service := NewAdminAccountService(db)
+	now := time.Date(2026, 7, 6, 2, 0, 0, 0, time.UTC)
+
+	require.NoError(t, db.Create(&models.User{
+		UserID:       "admin-sessions",
+		Username:     "sessions",
+		PasswordHash: "hash",
+		Role:         models.UserRoleAdmin,
+		Status:       models.AdminAccountStatusEnabled,
+	}).Error)
+	require.NoError(t, db.Create(&[]models.Session{
+		{SessionID: "session-account-a", AppID: "admin", UserID: "admin-sessions", SessionToken: "account-token-a", DeviceID: "device-a", IP: "10.0.0.1", Status: models.SessionStatusOnline, LastHeartbeatAt: now},
+		{SessionID: "session-account-b", AppID: "admin", UserID: "admin-sessions", SessionToken: "account-token-b", DeviceID: "device-b", IP: "10.0.0.2", Status: models.SessionStatusOffline, LastHeartbeatAt: now.Add(-time.Hour)},
+		{SessionID: "session-other", AppID: "admin", UserID: "other", SessionToken: "account-token-other", Status: models.SessionStatusOnline, LastHeartbeatAt: now},
+	}).Error)
+
+	sessions, err := service.ListAccountSessions("admin-sessions")
+	require.NoError(t, err)
+	require.Len(t, sessions, 2)
+	require.Equal(t, "session-account-a", sessions[0].ID)
+	require.Equal(t, "device-a", sessions[0].DeviceID)
+
+	revoked, err := service.RevokeAllAccountSessions("admin-sessions", AdminAccountOperationContext{UserID: "admin-root"})
+	require.NoError(t, err)
+	require.Equal(t, int64(1), revoked)
+
+	var onlineCount int64
+	require.NoError(t, db.Model(&models.Session{}).Where("user_id = ? AND status = ?", "admin-sessions", models.SessionStatusOnline).Count(&onlineCount).Error)
+	require.Zero(t, onlineCount)
+}
+
 func TestProviderCreatesAdminAccountServiceWithInjectedDB(t *testing.T) {
 	db := &gorm.DB{}
 	require.Same(t, db, NewProvider(db).AdminAccount().db)

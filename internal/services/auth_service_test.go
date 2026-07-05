@@ -164,14 +164,43 @@ func TestAuthServiceValidateLoginChecksAgentPasswordBeforeStatus(t *testing.T) {
 	require.Contains(t, loginErr.Message, "代理账号尚未启用")
 }
 
+func TestAuthServiceValidateLoginTracksAdminFailuresAndStatus(t *testing.T) {
+	db := setupAuthServiceTestDB(t)
+	service := NewAuthService(db)
+	require.NoError(t, db.Create(&models.User{
+		UserID:       "admin-locked-login",
+		Username:     "admin_locked",
+		PasswordHash: hashAuthTestPassword(t, "correct-password"),
+		Role:         models.UserRoleAdmin,
+		Status:       models.AdminAccountStatusLocked,
+	}).Error)
+
+	_, loginErr := service.ValidateLoginWithContext("admin_locked", "wrong-password", "10.0.0.9")
+	require.NotNil(t, loginErr)
+	require.Equal(t, 401, loginErr.Code)
+
+	var user models.User
+	require.NoError(t, db.Where("user_id = ?", "admin-locked-login").First(&user).Error)
+	require.Equal(t, 1, user.FailedLoginCount)
+	require.NotNil(t, user.LastFailedLoginAt)
+	require.Equal(t, "10.0.0.9", user.LastFailedLoginIP)
+
+	_, loginErr = service.ValidateLoginWithContext("admin_locked", "correct-password", "10.0.0.9")
+	require.NotNil(t, loginErr)
+	require.Equal(t, 403, loginErr.Code)
+	require.Contains(t, loginErr.Message, "账户已锁定")
+}
+
 func TestAuthServiceUpdateLastLoginTimeUsesInjectedDB(t *testing.T) {
 	db := setupAuthServiceTestDB(t)
 	service := NewAuthService(db)
 	require.NoError(t, db.Create(&models.User{
-		UserID:       "admin-login-time",
-		Username:     "admin_time",
-		PasswordHash: hashAuthTestPassword(t, "password"),
-		Role:         models.UserRoleAdmin,
+		UserID:            "admin-login-time",
+		Username:          "admin_time",
+		PasswordHash:      hashAuthTestPassword(t, "password"),
+		Role:              models.UserRoleAdmin,
+		FailedLoginCount:  3,
+		LastFailedLoginIP: "10.0.0.8",
 	}).Error)
 	require.NoError(t, db.Create(&models.Agent{
 		AgentID:      "agent-login-time",
@@ -182,12 +211,14 @@ func TestAuthServiceUpdateLastLoginTimeUsesInjectedDB(t *testing.T) {
 		PasswordHash: hashAuthTestPassword(t, "password"),
 	}).Error)
 
-	service.UpdateLastLoginTime("admin-login-time", false)
+	service.UpdateLastLoginTime("admin-login-time", false, "127.0.0.1")
 	service.UpdateLastLoginTime("agent-login-time", true)
 
 	var user models.User
 	require.NoError(t, db.Where("user_id = ?", "admin-login-time").First(&user).Error)
 	require.NotNil(t, user.LastLoginAt)
+	require.Equal(t, "127.0.0.1", user.LastLoginIP)
+	require.Zero(t, user.FailedLoginCount)
 
 	var agent models.Agent
 	require.NoError(t, db.Where("agent_id = ?", "agent-login-time").First(&agent).Error)

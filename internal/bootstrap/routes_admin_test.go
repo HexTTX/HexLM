@@ -39,4 +39,10 @@ func TestAdminSystemAccountRouteRegistered(t *testing.T) {
 	require.True(t, routes[http.MethodGet+" /api/v1/system/accounts/:id"], "/system/accounts/:id detail route must be registered")
 	require.True(t, routes[http.MethodPut+" /api/v1/system/accounts/:id"], "/system/accounts/:id update route must be registered")
 	require.True(t, routes[http.MethodDelete+" /api/v1/system/accounts/:id"], "/system/accounts/:id delete route must be registered")
+	require.True(t, routes[http.MethodPost+" /api/v1/system/accounts/:id/reset-password"], "/system/accounts/:id/reset-password route must be registered")
+	require.True(t, routes[http.MethodPost+" /api/v1/system/accounts/:id/force-password-change"], "/system/accounts/:id/force-password-change route must be registered")
+	require.True(t, routes[http.MethodPost+" /api/v1/system/accounts/:id/unlock"], "/system/accounts/:id/unlock route must be registered")
+	require.True(t, routes[http.MethodPost+" /api/v1/system/accounts/:id/send-verification-email"], "/system/accounts/:id/send-verification-email route must be registered")
+	require.True(t, routes[http.MethodGet+" /api/v1/system/accounts/:id/sessions"], "/system/accounts/:id/sessions route must be registered")
+	require.True(t, routes[http.MethodPost+" /api/v1/system/accounts/:id/sessions/revoke"], "/system/accounts/:id/sessions/revoke route must be registered")
 }

@@ -153,7 +153,7 @@ func Login(c *gin.Context) {
 
 	// 使用 AuthService 进行登录验证
 	authService := serviceProvider().Auth()
-	loginResult, loginErr := authService.ValidateLogin(loginUsername, req.Password)
+	loginResult, loginErr := authService.ValidateLoginWithContext(loginUsername, req.Password, loginIP)
 	if loginErr != nil {
 		c.JSON(loginErr.Code, gin.H{"error": loginErr.Message})
 		return
@@ -172,7 +172,7 @@ func Login(c *gin.Context) {
 	}
 
 	// 更新最后登录时间
-	authService.UpdateLastLoginTime(loginResult.UserID, loginResult.IsAgent)
+	authService.UpdateLastLoginTime(loginResult.UserID, loginResult.IsAgent, loginIP)
 
 	clearLoginCaptchaFailureState(loginUsername, loginIP)
 

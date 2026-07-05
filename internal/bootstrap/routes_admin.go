@@ -330,6 +330,12 @@ func registerAdminRoutes(r *gin.Engine) {
 		system.GET("/accounts/:id", api.GetSystemAccount)
 		system.PUT("/accounts/:id", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.UpdateSystemAccount)
 		system.DELETE("/accounts/:id", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.DeleteSystemAccount)
+		system.POST("/accounts/:id/reset-password", middleware.GlobalRateLimitMiddleware(10*time.Second, 3), api.ResetSystemAccountPassword)
+		system.POST("/accounts/:id/force-password-change", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.SetSystemAccountForcePasswordChange)
+		system.POST("/accounts/:id/unlock", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.UnlockSystemAccount)
+		system.POST("/accounts/:id/send-verification-email", middleware.GlobalRateLimitMiddleware(20*time.Second, 3), api.SendSystemAccountVerificationEmail)
+		system.GET("/accounts/:id/sessions", api.GetSystemAccountSessions)
+		system.POST("/accounts/:id/sessions/revoke", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.RevokeSystemAccountSessions)
 		// 系统配置（邮箱/短信）
 		system.GET("/configs", api.GetSystemConfigs)
 		system.PUT("/configs/:category", middleware.GlobalRateLimitMiddleware(5*time.Second, 5), api.UpdateSystemConfigs)

@@ -44,25 +44,35 @@ func NewAuthService(db ...*gorm.DB) *AuthService {
 // ValidateLogin 验证登录凭证
 // 返回登录结果或错误
 func (s *AuthService) ValidateLogin(username, password string) (*LoginResult, *LoginError) {
+	return s.ValidateLoginWithContext(username, password, "")
+}
+
+// ValidateLoginWithContext 验证登录凭证并记录管理员登录安全元数据。
+func (s *AuthService) ValidateLoginWithContext(username, password, ip string) (*LoginResult, *LoginError) {
 	// 1. 先尝试作为管理员查询
 	var user models.User
 	userErr := s.db.Where("username = ?", username).First(&user).Error
 
-		if userErr == nil {
-			// 找到管理员用户
-			if err := bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(password)); err != nil {
-				kit.Logger.Warn("登录失败：密码错误（管理员）",
-					zap.String("username", username),
-					zap.String("user_id", user.UserID))
-				alert.SendEvent("auth.admin_login_failed", alert.LevelWarning,
-					"admin_login_failed:"+username,
-					"管理员登录失败",
-					"管理员密码错误，请检查登录凭证",
-					alert.Field{Key: "username", Value: username},
-					alert.Field{Key: "user_id", Value: user.UserID},
-				)
-				return nil, &LoginError{Code: 401, Message: "账号或密码错误，请检查后重试"}
-			}
+	if userErr == nil {
+		// 找到管理员用户
+		if err := bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(password)); err != nil {
+			s.recordAdminLoginFailure(user.UserID, ip)
+			kit.Logger.Warn("登录失败：密码错误（管理员）",
+				zap.String("username", username),
+				zap.String("user_id", user.UserID))
+			alert.SendEvent("auth.admin_login_failed", alert.LevelWarning,
+				"admin_login_failed:"+username,
+				"管理员登录失败",
+				"管理员密码错误，请检查登录凭证",
+				alert.Field{Key: "username", Value: username},
+				alert.Field{Key: "user_id", Value: user.UserID},
+			)
+			return nil, &LoginError{Code: 401, Message: "账号或密码错误，请检查后重试"}
+		}
+
+		if loginErr := validateAdminAccountLoginState(user); loginErr != nil {
+			return nil, loginErr
+		}
 
 		return &LoginResult{
 			UserID:   user.UserID,
@@ -96,36 +106,36 @@ func (s *AuthService) ValidateLogin(username, password string) (*LoginResult, *L
 		return nil, &LoginError{Code: 401, Message: "账号或密码错误，请检查后重试"}
 	}
 
-		// 先验证密码，再暴露代理状态，避免停用账号被用户名枚举。
-		if err := bcrypt.CompareHashAndPassword([]byte(agent.PasswordHash), []byte(password)); err != nil {
-			kit.Logger.Warn("登录失败：密码错误（代理商）",
-				zap.String("username", username),
-				zap.String("agent_id", agent.AgentID))
-			alert.SendEvent("auth.agent_login_failed", alert.LevelWarning,
-				"agent_login_failed:"+username,
-				"代理登录失败",
-				"代理商密码错误，请检查登录凭证",
-				alert.Field{Key: "username", Value: username},
-				alert.Field{Key: "agent_id", Value: agent.AgentID},
-			)
-			return nil, &LoginError{Code: 401, Message: "账号或密码错误，请检查后重试"}
-		}
+	// 先验证密码，再暴露代理状态，避免停用账号被用户名枚举。
+	if err := bcrypt.CompareHashAndPassword([]byte(agent.PasswordHash), []byte(password)); err != nil {
+		kit.Logger.Warn("登录失败：密码错误（代理商）",
+			zap.String("username", username),
+			zap.String("agent_id", agent.AgentID))
+		alert.SendEvent("auth.agent_login_failed", alert.LevelWarning,
+			"agent_login_failed:"+username,
+			"代理登录失败",
+			"代理商密码错误，请检查登录凭证",
+			alert.Field{Key: "username", Value: username},
+			alert.Field{Key: "agent_id", Value: agent.AgentID},
+		)
+		return nil, &LoginError{Code: 401, Message: "账号或密码错误，请检查后重试"}
+	}
 
-		if agent.Status != models.AgentStatusActive {
-			kit.Logger.Warn("登录失败：代理商未激活",
-				zap.String("username", username),
-				zap.String("agent_id", agent.AgentID),
-				zap.String("status", agent.Status))
-			alert.SendEvent("auth.disabled_account_login", alert.LevelWarning,
-				"disabled_agent_login:"+agent.AgentID,
-				"停用账号尝试登录",
-				"代理商账号未激活，仍尝试登录",
-				alert.Field{Key: "agent_id", Value: agent.AgentID},
-				alert.Field{Key: "username", Value: username},
-				alert.Field{Key: "status", Value: agent.Status},
-			)
-			return nil, &LoginError{Code: 403, Message: "代理账号尚未启用，请联系管理员激活后再登录"}
-		}
+	if agent.Status != models.AgentStatusActive {
+		kit.Logger.Warn("登录失败：代理商未激活",
+			zap.String("username", username),
+			zap.String("agent_id", agent.AgentID),
+			zap.String("status", agent.Status))
+		alert.SendEvent("auth.disabled_account_login", alert.LevelWarning,
+			"disabled_agent_login:"+agent.AgentID,
+			"停用账号尝试登录",
+			"代理商账号未激活，仍尝试登录",
+			alert.Field{Key: "agent_id", Value: agent.AgentID},
+			alert.Field{Key: "username", Value: username},
+			alert.Field{Key: "status", Value: agent.Status},
+		)
+		return nil, &LoginError{Code: 403, Message: "代理账号尚未启用，请联系管理员激活后再登录"}
+	}
 
 	return &LoginResult{
 		UserID:    agent.AgentID,
@@ -137,7 +147,7 @@ func (s *AuthService) ValidateLogin(username, password string) (*LoginResult, *L
 }
 
 // UpdateLastLoginTime 更新最后登录时间
-func (s *AuthService) UpdateLastLoginTime(userID string, isAgent bool) {
+func (s *AuthService) UpdateLastLoginTime(userID string, isAgent bool, ips ...string) {
 	now := time.Now()
 	if isAgent {
 		if err := s.db.Model(&models.Agent{}).Where("agent_id = ?", userID).Update("last_active", &now).Error; err != nil {
@@ -146,11 +156,51 @@ func (s *AuthService) UpdateLastLoginTime(userID string, isAgent bool) {
 				zap.Error(err))
 		}
 	} else {
-		if err := s.db.Model(&models.User{}).Where("user_id = ?", userID).Update("last_login_at", &now).Error; err != nil {
+		updates := map[string]interface{}{
+			"last_login_at":      &now,
+			"failed_login_count": 0,
+		}
+		if len(ips) > 0 {
+			updates["last_login_ip"] = ips[0]
+		}
+		if err := s.db.Model(&models.User{}).Where("user_id = ?", userID).Updates(updates).Error; err != nil {
 			kit.Logger.Error("登录成功但更新最后登录时间失败（管理员）",
 				zap.String("user_id", userID),
 				zap.Error(err))
 		}
+	}
+}
+
+func (s *AuthService) recordAdminLoginFailure(userID, ip string) {
+	now := time.Now()
+	if err := s.db.Model(&models.User{}).
+		Where("user_id = ?", userID).
+		Updates(map[string]interface{}{
+			"failed_login_count":   gorm.Expr("failed_login_count + ?", 1),
+			"last_failed_login_at": &now,
+			"last_failed_login_ip": ip,
+		}).Error; err != nil {
+		kit.Logger.Warn("登录失败但记录管理员失败次数失败",
+			zap.String("user_id", userID),
+			zap.Error(err))
+	}
+}
+
+func validateAdminAccountLoginState(user models.User) *LoginError {
+	if !models.IsLoginCapableAdminRole(user.Role) {
+		return &LoginError{Code: 403, Message: "账户角色暂不允许登录后台"}
+	}
+	switch user.Status {
+	case "", models.AdminAccountStatusEnabled:
+		return nil
+	case models.AdminAccountStatusLocked:
+		return &LoginError{Code: 403, Message: "账户已锁定，请联系管理员解锁"}
+	case models.AdminAccountStatusDisabled:
+		return &LoginError{Code: 403, Message: "账户已停用，请联系管理员"}
+	case models.AdminAccountStatusPending:
+		return &LoginError{Code: 403, Message: "账户待启用，请联系管理员"}
+	default:
+		return &LoginError{Code: 403, Message: "账户状态异常，请联系管理员"}
 	}
 }
 

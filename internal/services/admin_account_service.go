@@ -13,10 +13,12 @@ import (
 )
 
 var (
-	ErrAdminAccountNotFound              = errors.New("admin account not found")
-	ErrAdminAccountInvalidInput          = errors.New("invalid admin account input")
-	ErrAdminAccountCannotDeleteSelf      = errors.New("cannot delete current admin account")
-	ErrAdminAccountCannotDeleteLastAdmin = errors.New("cannot delete last login-capable admin account")
+	ErrAdminAccountNotFound                     = errors.New("admin account not found")
+	ErrAdminAccountInvalidInput                 = errors.New("invalid admin account input")
+	ErrAdminAccountCannotDeleteSelf             = errors.New("cannot delete current admin account")
+	ErrAdminAccountCannotDeleteLastAdmin        = errors.New("cannot delete last login-capable admin account")
+	ErrAdminAccountEmailMissing                 = errors.New("admin account email is missing")
+	ErrAdminAccountEmailVerificationUnavailable = errors.New("admin account email verification is unavailable")
 )
 
 type AdminAccountAvatar struct {
@@ -85,6 +87,19 @@ type AdminAccountOperationContext struct {
 	UserID    string
 	IP        string
 	UserAgent string
+}
+
+type AdminAccountSessionDTO struct {
+	ID              string    `json:"id"`
+	AppID           string    `json:"app_id"`
+	DeviceID        string    `json:"device_id"`
+	DeviceInfo      string    `json:"device_info"`
+	IP              string    `json:"ip"`
+	UserAgent       string    `json:"user_agent"`
+	Status          string    `json:"status"`
+	CreatedAt       time.Time `json:"created_at"`
+	UpdatedAt       time.Time `json:"updated_at"`
+	LastHeartbeatAt time.Time `json:"last_heartbeat_at"`
 }
 
 type AdminAccountService struct {
@@ -274,6 +289,126 @@ func (s *AdminAccountService) DeleteAccount(id, currentUserID string, ctx AdminA
 	})
 }
 
+func (s *AdminAccountService) ResetPassword(id, newPassword string, ctx AdminAccountOperationContext) error {
+	authService := NewAuthService(s.db)
+	if ok, message := authService.ValidatePassword(newPassword); !ok {
+		return fmt.Errorf("%w: %s", ErrAdminAccountInvalidInput, message)
+	}
+
+	passwordHash, err := authService.HashPassword(newPassword)
+	if err != nil {
+		return err
+	}
+
+	return s.db.Transaction(func(tx *gorm.DB) error {
+		var user models.User
+		if err := tx.Where("user_id = ?", id).First(&user).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return ErrAdminAccountNotFound
+			}
+			return err
+		}
+
+		now := time.Now()
+		if err := tx.Model(&user).Updates(map[string]interface{}{
+			"password_hash":         passwordHash,
+			"password_changed_at":   &now,
+			"force_password_change": false,
+			"failed_login_count":    0,
+		}).Error; err != nil {
+			return err
+		}
+		return createAdminAccountOperationLog(tx, ctx, "reset_password", user.UserID, fmt.Sprintf("重置账户密码: %s", user.Username))
+	})
+}
+
+func (s *AdminAccountService) SetForcePasswordChange(id string, force bool, ctx AdminAccountOperationContext) error {
+	return s.db.Transaction(func(tx *gorm.DB) error {
+		var user models.User
+		if err := tx.Where("user_id = ?", id).First(&user).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return ErrAdminAccountNotFound
+			}
+			return err
+		}
+
+		if err := tx.Model(&user).Update("force_password_change", force).Error; err != nil {
+			return err
+		}
+		return createAdminAccountOperationLog(tx, ctx, "force_password_change", user.UserID, fmt.Sprintf("设置强制改密: %s", user.Username))
+	})
+}
+
+func (s *AdminAccountService) UnlockAccount(id string, ctx AdminAccountOperationContext) error {
+	return s.db.Transaction(func(tx *gorm.DB) error {
+		var user models.User
+		if err := tx.Where("user_id = ?", id).First(&user).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return ErrAdminAccountNotFound
+			}
+			return err
+		}
+
+		if err := tx.Model(&user).Updates(map[string]interface{}{
+			"status":             models.AdminAccountStatusEnabled,
+			"locked_at":          nil,
+			"locked_reason":      "无",
+			"failed_login_count": 0,
+		}).Error; err != nil {
+			return err
+		}
+		return createAdminAccountOperationLog(tx, ctx, "unlock", user.UserID, fmt.Sprintf("解锁账户: %s", user.Username))
+	})
+}
+
+func (s *AdminAccountService) SendVerificationEmail(id string, ctx AdminAccountOperationContext) error {
+	user, err := s.findAccount(id)
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(user.Email) == "" {
+		return ErrAdminAccountEmailMissing
+	}
+	return ErrAdminAccountEmailVerificationUnavailable
+}
+
+func (s *AdminAccountService) ListAccountSessions(id string) ([]AdminAccountSessionDTO, error) {
+	if _, err := s.findAccount(id); err != nil {
+		return nil, err
+	}
+
+	var sessions []models.Session
+	if err := s.db.Where("user_id = ?", id).Order("created_at DESC, session_id ASC").Find(&sessions).Error; err != nil {
+		return nil, err
+	}
+
+	items := make([]AdminAccountSessionDTO, 0, len(sessions))
+	for _, session := range sessions {
+		items = append(items, newAdminAccountSessionDTO(session))
+	}
+	return items, nil
+}
+
+func (s *AdminAccountService) RevokeAllAccountSessions(id string, ctx AdminAccountOperationContext) (int64, error) {
+	returning := int64(0)
+	err := s.db.Transaction(func(tx *gorm.DB) error {
+		user, err := findAdminAccountByID(tx, id)
+		if err != nil {
+			return err
+		}
+
+		result := tx.Model(&models.Session{}).
+			Where("user_id = ? AND status = ?", id, models.SessionStatusOnline).
+			Update("status", models.SessionStatusOffline)
+		if result.Error != nil {
+			return result.Error
+		}
+		returning = result.RowsAffected
+		return createAdminAccountOperationLog(tx, ctx, "revoke_sessions", user.UserID, fmt.Sprintf("撤销账户会话: %s", user.Username))
+	})
+	return returning, err
+}
+
 func (s *AdminAccountService) CreateOperationLog(log *models.OperationLog) error {
 	if log.LogID == "" {
 		log.LogID = uuid.New().String()
@@ -282,8 +417,12 @@ func (s *AdminAccountService) CreateOperationLog(log *models.OperationLog) error
 }
 
 func (s *AdminAccountService) findAccount(id string) (models.User, error) {
+	return findAdminAccountByID(s.db, id)
+}
+
+func findAdminAccountByID(db *gorm.DB, id string) (models.User, error) {
 	var user models.User
-	if err := s.db.Where("user_id = ?", id).First(&user).Error; err != nil {
+	if err := db.Where("user_id = ?", id).First(&user).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return models.User{}, ErrAdminAccountNotFound
 		}
@@ -383,6 +522,21 @@ func newAdminAccountDTO(user models.User, activeSessions int64) AdminAccountDTO 
 			Color:    user.AvatarColor,
 			Initials: user.AvatarInitials,
 		},
+	}
+}
+
+func newAdminAccountSessionDTO(session models.Session) AdminAccountSessionDTO {
+	return AdminAccountSessionDTO{
+		ID:              session.SessionID,
+		AppID:           session.AppID,
+		DeviceID:        session.DeviceID,
+		DeviceInfo:      session.DeviceInfo,
+		IP:              session.IP,
+		UserAgent:       session.UserAgent,
+		Status:          session.Status,
+		CreatedAt:       session.CreatedAt,
+		UpdatedAt:       session.UpdatedAt,
+		LastHeartbeatAt: session.LastHeartbeatAt,
 	}
 }
 

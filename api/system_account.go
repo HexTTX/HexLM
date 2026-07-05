@@ -27,6 +27,14 @@ type systemAccountUpdateRequest struct {
 	Note        *string `json:"note"`
 }
 
+type systemAccountResetPasswordRequest struct {
+	NewPassword string `json:"new_password"`
+}
+
+type systemAccountForcePasswordChangeRequest struct {
+	Force bool `json:"force"`
+}
+
 func GetSystemAccounts(c *gin.Context) {
 	result, err := serviceProvider().AdminAccount().ListAccounts(services.AdminAccountListFilters{
 		Keyword: c.Query("keyword"),
@@ -112,6 +120,74 @@ func DeleteSystemAccount(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true})
 }
 
+func ResetSystemAccountPassword(c *gin.Context) {
+	var req systemAccountResetPasswordRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "请求参数无效"})
+		return
+	}
+
+	if err := serviceProvider().AdminAccount().ResetPassword(c.Param("id"), req.NewPassword, systemAccountOperationContext(c)); err != nil {
+		writeSystemAccountError(c, err, "重置密码失败")
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"success": true})
+}
+
+func SetSystemAccountForcePasswordChange(c *gin.Context) {
+	var req systemAccountForcePasswordChangeRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "请求参数无效"})
+		return
+	}
+
+	if err := serviceProvider().AdminAccount().SetForcePasswordChange(c.Param("id"), req.Force, systemAccountOperationContext(c)); err != nil {
+		writeSystemAccountError(c, err, "设置强制改密失败")
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"success": true})
+}
+
+func UnlockSystemAccount(c *gin.Context) {
+	if err := serviceProvider().AdminAccount().UnlockAccount(c.Param("id"), systemAccountOperationContext(c)); err != nil {
+		writeSystemAccountError(c, err, "解锁账户失败")
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"success": true})
+}
+
+func SendSystemAccountVerificationEmail(c *gin.Context) {
+	if err := serviceProvider().AdminAccount().SendVerificationEmail(c.Param("id"), systemAccountOperationContext(c)); err != nil {
+		writeSystemAccountError(c, err, "发送验证邮件失败")
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"success": true})
+}
+
+func GetSystemAccountSessions(c *gin.Context) {
+	sessions, err := serviceProvider().AdminAccount().ListAccountSessions(c.Param("id"))
+	if err != nil {
+		writeSystemAccountError(c, err, "获取账户会话失败")
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"items": sessions, "total": len(sessions)})
+}
+
+func RevokeSystemAccountSessions(c *gin.Context) {
+	revoked, err := serviceProvider().AdminAccount().RevokeAllAccountSessions(c.Param("id"), systemAccountOperationContext(c))
+	if err != nil {
+		writeSystemAccountError(c, err, "撤销账户会话失败")
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"success": true, "revoked": revoked})
+}
+
 func systemAccountOperationContext(c *gin.Context) services.AdminAccountOperationContext {
 	userID, _ := getUserID(c)
 	return services.AdminAccountOperationContext{
@@ -131,6 +207,10 @@ func writeSystemAccountError(c *gin.Context, err error, fallback string) {
 		c.JSON(http.StatusConflict, gin.H{"error": "不能删除当前登录账户"})
 	case errors.Is(err, services.ErrAdminAccountCannotDeleteLastAdmin):
 		c.JSON(http.StatusConflict, gin.H{"error": "不能删除最后一个可登录管理员账户"})
+	case errors.Is(err, services.ErrAdminAccountEmailMissing):
+		c.JSON(http.StatusBadRequest, gin.H{"error": "账户邮箱未配置"})
+	case errors.Is(err, services.ErrAdminAccountEmailVerificationUnavailable):
+		c.JSON(http.StatusNotImplemented, gin.H{"error": "账户邮箱验证发送暂未接入"})
 	default:
 		c.JSON(http.StatusInternalServerError, gin.H{"error": fallback})
 	}

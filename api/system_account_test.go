@@ -11,6 +11,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
 )
 
@@ -128,4 +129,63 @@ func TestSystemAccountAPIDeleteSelfReturnsConflict(t *testing.T) {
 
 	resp := invokeJSONHandler(t, DeleteSystemAccount, http.MethodDelete, "/api/v1/system/accounts/admin-root", nil, withSystemWebhookAPIUser("admin-root", gin.Param{Key: "id", Value: "admin-root"}))
 	require.Equal(t, http.StatusConflict, resp.Code)
+}
+
+func TestSystemAccountAPISecurityAndSessionActions(t *testing.T) {
+	db := setupSystemAccountAPITestEnv(t)
+	oldHash, err := bcrypt.GenerateFromPassword([]byte("OldSecret123"), bcrypt.DefaultCost)
+	require.NoError(t, err)
+	require.NoError(t, db.Create(&models.User{
+		UserID:              "admin-action",
+		Username:            "action",
+		Email:               "action@example.test",
+		PasswordHash:        string(oldHash),
+		Role:                models.UserRoleAdmin,
+		Status:              models.AdminAccountStatusLocked,
+		ForcePasswordChange: true,
+		FailedLoginCount:    3,
+		LockedReason:        "manual",
+	}).Error)
+	require.NoError(t, db.Create(&models.Session{
+		SessionID:       "session-action",
+		AppID:           "admin",
+		UserID:          "admin-action",
+		SessionToken:    "session-action-token",
+		DeviceID:        "device-action",
+		Status:          models.SessionStatusOnline,
+		LastHeartbeatAt: time.Now(),
+	}).Error)
+
+	resetResp := invokeJSONHandler(t, ResetSystemAccountPassword, http.MethodPost, "/api/v1/system/accounts/admin-action/reset-password", map[string]any{
+		"new_password": "NewSecret123",
+	}, withSystemWebhookAPIUser("admin-root", gin.Param{Key: "id", Value: "admin-action"}))
+	require.Equal(t, http.StatusOK, resetResp.Code)
+
+	forceResp := invokeJSONHandler(t, SetSystemAccountForcePasswordChange, http.MethodPost, "/api/v1/system/accounts/admin-action/force-password-change", map[string]any{
+		"force": true,
+	}, withSystemWebhookAPIUser("admin-root", gin.Param{Key: "id", Value: "admin-action"}))
+	require.Equal(t, http.StatusOK, forceResp.Code)
+
+	unlockResp := invokeJSONHandler(t, UnlockSystemAccount, http.MethodPost, "/api/v1/system/accounts/admin-action/unlock", nil, withSystemWebhookAPIUser("admin-root", gin.Param{Key: "id", Value: "admin-action"}))
+	require.Equal(t, http.StatusOK, unlockResp.Code)
+
+	sessionResp := invokeJSONHandler(t, GetSystemAccountSessions, http.MethodGet, "/api/v1/system/accounts/admin-action/sessions", nil, withSystemWebhookAPIUser("admin-root", gin.Param{Key: "id", Value: "admin-action"}))
+	require.Equal(t, http.StatusOK, sessionResp.Code)
+	sessions := decodeJSONBody(t, sessionResp)
+	require.Equal(t, float64(1), sessions["total"])
+
+	revokeResp := invokeJSONHandler(t, RevokeSystemAccountSessions, http.MethodPost, "/api/v1/system/accounts/admin-action/sessions/revoke", nil, withSystemWebhookAPIUser("admin-root", gin.Param{Key: "id", Value: "admin-action"}))
+	require.Equal(t, http.StatusOK, revokeResp.Code)
+	revoked := decodeJSONBody(t, revokeResp)
+	require.Equal(t, float64(1), revoked["revoked"])
+
+	verifyResp := invokeJSONHandler(t, SendSystemAccountVerificationEmail, http.MethodPost, "/api/v1/system/accounts/admin-action/send-verification-email", nil, withSystemWebhookAPIUser("admin-root", gin.Param{Key: "id", Value: "admin-action"}))
+	require.Equal(t, http.StatusNotImplemented, verifyResp.Code)
+
+	var user models.User
+	require.NoError(t, db.Where("user_id = ?", "admin-action").First(&user).Error)
+	require.Equal(t, models.AdminAccountStatusEnabled, user.Status)
+	require.Zero(t, user.FailedLoginCount)
+	require.True(t, user.ForcePasswordChange)
+	require.NoError(t, bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte("NewSecret123")))
 }
