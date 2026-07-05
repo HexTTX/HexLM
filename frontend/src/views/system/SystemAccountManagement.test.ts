@@ -17,10 +17,15 @@ describe('SystemAccountManagement', () => {
     const wrapper = mount(SystemAccountManagement)
 
     wrapper.get('[data-testid="account-management-page"]')
-    wrapper.get('[data-testid="account-management-search"]')
-    wrapper.get('[data-testid="account-management-status-filter"]')
-    wrapper.get('[data-testid="account-management-role-filter"]')
+    expect(wrapper.get('[data-testid="account-management-search"]').classes()).toContain('h-8')
+    expect(wrapper.get('[data-testid="account-management-search"]').classes()).not.toContain('h-9')
+    expect(wrapper.get('[data-testid="account-management-status-filter"]').classes()).toContain('h-8')
+    expect(wrapper.get('[data-testid="account-management-status-filter"]').classes()).not.toContain('h-9')
+    expect(wrapper.get('[data-testid="account-management-role-filter"]').classes()).toContain('h-8')
+    expect(wrapper.get('[data-testid="account-management-role-filter"]').classes()).not.toContain('h-9')
     expect(wrapper.find('[data-testid="account-management-email-filter"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="account-management-create-button"]').classes()).toContain('h-8')
+    expect(wrapper.get('[data-testid="account-management-create-button"]').classes()).not.toContain('h-9')
     expect(wrapper.get('[data-testid="account-management-create-button"]').text()).toContain('新建账户')
 
     expect(wrapper.get('[data-testid="account-management-table"]').text()).toContain('账户')

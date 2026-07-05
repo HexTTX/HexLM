@@ -201,7 +201,7 @@ const closeDrawer = () => {
                 <p class="text-xs text-muted-foreground">管理后台账户、权限、安全状态、会话和审计入口</p>
             </div>
             <Button
-                class="h-9 gap-2"
+                class="h-8 gap-2"
                 data-testid="account-management-create-button"
                 @click="openCreateDrawer"
             >
@@ -214,11 +214,12 @@ const closeDrawer = () => {
             <Input
                 v-model="searchKeyword"
                 placeholder="搜索用户名、显示名、邮箱"
+                class="h-8"
                 data-testid="account-management-search"
             />
             <select
                 v-model="statusFilter"
-                class="h-9 rounded-md border border-input bg-background px-3 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                class="h-8 rounded-md border border-input bg-background px-3 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
                 data-testid="account-management-status-filter"
             >
                 <option value="all">全部状态</option>
@@ -229,7 +230,7 @@ const closeDrawer = () => {
             </select>
             <select
                 v-model="roleFilter"
-                class="h-9 rounded-md border border-input bg-background px-3 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                class="h-8 rounded-md border border-input bg-background px-3 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
                 data-testid="account-management-role-filter"
             >
                 <option value="all">全部角色</option>
