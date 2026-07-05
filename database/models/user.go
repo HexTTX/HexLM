@@ -1,7 +1,11 @@
 package models
 
 import (
+	"hash/fnv"
+	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -9,15 +13,18 @@ import (
 
 // User 管理员用户模型
 type User struct {
-	UserID       string         `gorm:"primaryKey;type:varchar(36);column:user_id" json:"id"`
-	Username     string         `gorm:"uniqueIndex;size:50;not null;column:username" json:"username"`
-	Email        string         `gorm:"size:100;column:email" json:"email"`
-	PasswordHash string         `gorm:"not null;size:255;column:password_hash" json:"-"`
-	Role         string         `gorm:"size:20;default:'admin';column:role" json:"role"`
-	LastLoginAt  *time.Time     `gorm:"column:last_login_at" json:"last_login_at"`
-	CreatedAt    time.Time      `gorm:"column:created_at" json:"created_at"`
-	UpdatedAt    time.Time      `gorm:"column:updated_at" json:"updated_at"`
-	DeletedAt    gorm.DeletedAt `gorm:"index;column:deleted_at" json:"-"`
+	UserID         string         `gorm:"primaryKey;type:varchar(36);column:user_id" json:"id"`
+	Username       string         `gorm:"uniqueIndex;size:50;not null;column:username" json:"username"`
+	Email          string         `gorm:"size:100;column:email" json:"email"`
+	PasswordHash   string         `gorm:"not null;size:255;column:password_hash" json:"-"`
+	Role           string         `gorm:"size:20;default:'admin';column:role" json:"role"`
+	AvatarSeed     string         `gorm:"size:80;column:avatar_seed" json:"avatar_seed"`
+	AvatarColor    string         `gorm:"size:20;column:avatar_color" json:"avatar_color"`
+	AvatarInitials string         `gorm:"size:8;column:avatar_initials" json:"avatar_initials"`
+	LastLoginAt    *time.Time     `gorm:"column:last_login_at" json:"last_login_at"`
+	CreatedAt      time.Time      `gorm:"column:created_at" json:"created_at"`
+	UpdatedAt      time.Time      `gorm:"column:updated_at" json:"updated_at"`
+	DeletedAt      gorm.DeletedAt `gorm:"index;column:deleted_at" json:"-"`
 }
 
 // TableName 指定表名
@@ -30,7 +37,66 @@ func (u *User) BeforeCreate(tx *gorm.DB) (err error) {
 	if u.UserID == "" {
 		u.UserID = uuid.New().String()
 	}
+	u.EnsureAvatarMetadata()
 	return
+}
+
+// EnsureAvatarMetadata fills missing stable avatar metadata without overwriting existing values.
+func (u *User) EnsureAvatarMetadata() {
+	seed := strings.TrimSpace(u.AvatarSeed)
+	if seed == "" {
+		seed = strings.TrimSpace(u.UserID)
+	}
+	if seed == "" {
+		seed = strings.TrimSpace(u.Username)
+	}
+	if seed == "" {
+		seed = "admin-account"
+	}
+
+	if strings.TrimSpace(u.AvatarSeed) == "" {
+		u.AvatarSeed = seed
+	}
+	if strings.TrimSpace(u.AvatarColor) == "" {
+		u.AvatarColor = GenerateUserAvatarColor(seed)
+	}
+	if strings.TrimSpace(u.AvatarInitials) == "" {
+		u.AvatarInitials = GenerateUserAvatarInitials(u.Username)
+	}
+}
+
+// GenerateUserAvatarColor maps a stable seed to a curated multi-hue palette.
+func GenerateUserAvatarColor(seed string) string {
+	palette := []string{
+		"#2563eb",
+		"#059669",
+		"#dc2626",
+		"#7c3aed",
+		"#0891b2",
+		"#ca8a04",
+		"#db2777",
+		"#4f46e5",
+	}
+	normalized := strings.TrimSpace(seed)
+	if normalized == "" {
+		normalized = "admin-account"
+	}
+	hash := fnv.New32a()
+	_, _ = hash.Write([]byte(normalized))
+	return palette[int(hash.Sum32())%len(palette)]
+}
+
+// GenerateUserAvatarInitials returns the first visible username rune in uppercase.
+func GenerateUserAvatarInitials(username string) string {
+	trimmed := strings.TrimSpace(username)
+	if trimmed == "" {
+		return "?"
+	}
+	r, _ := utf8.DecodeRuneInString(trimmed)
+	if r == utf8.RuneError {
+		return "?"
+	}
+	return string(unicode.ToUpper(r))
 }
 
 // UserRole 用户角色枚举

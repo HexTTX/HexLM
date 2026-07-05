@@ -21,9 +21,47 @@ import (
 func RunStartupMigrations() {
 	checkPlaintextAppKeys()
 	clearPlaintextAppKeys()
+	backfillAdminAccountAvatars()
 	migrateAppX25519Keys()
 	migrateAppVersionKeys()
 	scrubPlaintextVerifyCodes()
+}
+
+// backfillAdminAccountAvatars 为旧后台账户补齐稳定头像元数据。
+func backfillAdminAccountAvatars() {
+	var users []models.User
+	if err := core.DB.
+		Where("avatar_seed IS NULL OR avatar_seed = '' OR avatar_color IS NULL OR avatar_color = '' OR avatar_initials IS NULL OR avatar_initials = ''").
+		Find(&users).Error; err != nil {
+		kit.SugaredLogger.Warnf("[迁移] 查询需要补齐头像的后台账户失败: %v", err)
+		return
+	}
+	if len(users) == 0 {
+		return
+	}
+
+	for _, user := range users {
+		before := user
+		user.EnsureAvatarMetadata()
+
+		updates := map[string]interface{}{}
+		if before.AvatarSeed != user.AvatarSeed {
+			updates["avatar_seed"] = user.AvatarSeed
+		}
+		if before.AvatarColor != user.AvatarColor {
+			updates["avatar_color"] = user.AvatarColor
+		}
+		if before.AvatarInitials != user.AvatarInitials {
+			updates["avatar_initials"] = user.AvatarInitials
+		}
+		if len(updates) == 0 {
+			continue
+		}
+
+		if err := core.DB.Model(&models.User{}).Where("user_id = ?", user.UserID).Updates(updates).Error; err != nil {
+			kit.SugaredLogger.Warnf("[迁移] 后台账户 %s 补齐头像失败: %v", user.UserID, err)
+		}
+	}
 }
 
 // checkPlaintextAppKeys 检查数据库中的明文密钥状态
@@ -161,7 +199,7 @@ func scrubPlaintextVerifyCodes() {
 		var count int64
 		// 表可能尚未创建（auto_migrate 关闭且从未写入），查询失败时跳过
 		core.DB.Raw(
-			"SELECT COUNT(*) FROM "+tbl.name+" WHERE "+tbl.column+" IS NOT NULL AND "+tbl.column+" != '' AND (verify_code_salt IS NULL OR verify_code_salt = '')",
+			"SELECT COUNT(*) FROM " + tbl.name + " WHERE " + tbl.column + " IS NOT NULL AND " + tbl.column + " != '' AND (verify_code_salt IS NULL OR verify_code_salt = '')",
 		).Scan(&count)
 		if count == 0 {
 			continue

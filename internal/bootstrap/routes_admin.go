@@ -325,6 +325,7 @@ func registerAdminRoutes(r *gin.Engine) {
 		system.DELETE("/changelog/:id", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.DeleteChangelog)
 		system.GET("/debug", api.GetSystemDebug)
 		system.GET("/debug-mode", api.GetDebugMode)
+		system.GET("/accounts", api.GetSystemAccounts)
 		// 系统配置（邮箱/短信）
 		system.GET("/configs", api.GetSystemConfigs)
 		system.PUT("/configs/:category", middleware.GlobalRateLimitMiddleware(5*time.Second, 5), api.UpdateSystemConfigs)

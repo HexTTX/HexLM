@@ -140,6 +140,11 @@ func (p Provider) SystemWebhook() *SystemWebhookService {
 	return NewSystemWebhookService(p.DB())
 }
 
+// AdminAccount creates an admin account service with the provider DB.
+func (p Provider) AdminAccount() *AdminAccountService {
+	return NewAdminAccountService(p.DB())
+}
+
 // AgentPortalFinance creates an agent portal finance service with the provider DB.
 func (p Provider) AgentPortalFinance() *AgentPortalFinanceService {
 	return NewAgentPortalFinanceService(p.DB())
@@ -230,12 +235,12 @@ func (p Provider) SystemChangelog() *SystemChangelogService {
 	return NewSystemChangelogService(p.DB())
 }
 
-	// User creates a user service with the provider DB.
-	func (p Provider) User() *UserService {
-		return NewUserService(p.DB())
-	}
+// User creates a user service with the provider DB.
+func (p Provider) User() *UserService {
+	return NewUserService(p.DB())
+}
 
-	// Queue creates a queue service.
-	func (p Provider) Queue() *QueueService {
-		return NewQueueService()
-	}
+// Queue creates a queue service.
+func (p Provider) Queue() *QueueService {
+	return NewQueueService()
+}

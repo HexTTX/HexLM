@@ -1,10 +1,24 @@
-import { mount } from '@vue/test-utils'
-import { afterEach, describe, expect, it } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import api from '@/lib/axios'
 import SystemAccountManagement from './SystemAccountManagement.vue'
 
+vi.mock('@/lib/axios', () => ({
+  default: {
+    get: vi.fn(),
+  },
+}))
+
+const mockedApiGet = vi.mocked(api.get)
+
 describe('SystemAccountManagement', () => {
+  beforeEach(() => {
+    mockedApiGet.mockRejectedValue(new Error('system accounts api unavailable'))
+  })
+
   afterEach(() => {
     document.body.innerHTML = ''
+    vi.clearAllMocks()
   })
 
   function getBodyElement(selector: string): HTMLElement {
@@ -32,8 +46,79 @@ describe('SystemAccountManagement', () => {
     expect(wrapper.get('[data-testid="account-row-admin"]').text()).toContain('系统管理员')
     expect(wrapper.get('[data-testid="account-row-auditor"]').text()).toContain('审计员')
     expect(wrapper.get('[data-testid="account-row-ops"]').text()).toContain('只读运维')
+    expect(wrapper.get('[data-testid="account-avatar-admin"]').text()).toBe('系')
     expect(wrapper.get('[data-testid="account-row-admin"]').text()).not.toContain('已验证')
     expect(wrapper.get('[data-testid="account-row-auditor"]').text()).not.toContain('待验证')
+  })
+
+  it('loads account avatars from the system accounts API', async () => {
+    mockedApiGet.mockResolvedValueOnce({
+      data: {
+        total: 1,
+        items: [
+          {
+            id: 'admin-api',
+            username: 'admin',
+            display_name: '系统管理员',
+            email: 'admin@hexlm.local',
+            role: 'super_admin',
+            status: 'enabled',
+            email_state: 'verified',
+            active_sessions: 1,
+            created_at: '2026-07-01T10:18:00Z',
+            last_login_at: '2026-07-05T01:48:00Z',
+            last_changed_at: '2026-07-04T23:16:00Z',
+            two_factor_enabled: false,
+            password_state: '正常',
+            failed_login_count: 0,
+            locked_reason: '无',
+            avatar: {
+              seed: 'admin-api',
+              color: '#2563eb',
+              initials: 'A',
+            },
+          },
+        ],
+      },
+    })
+
+    const wrapper = mount(SystemAccountManagement)
+    await flushPromises()
+
+    expect(mockedApiGet).toHaveBeenCalledWith('system/accounts')
+    expect(wrapper.find('[data-testid="account-row-admin"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="account-row-admin-api"]').text()).toContain('系统管理员')
+    const avatar = wrapper.get('[data-testid="account-avatar-admin-api"]')
+    expect(avatar.text()).toBe('A')
+    expect(avatar.attributes('style')).toContain('background-color')
+  })
+
+  it('keeps the account list usable when API avatar fields are missing', async () => {
+    mockedApiGet.mockResolvedValueOnce({
+      data: {
+        total: 1,
+        items: [
+          {
+            id: 'no-avatar',
+            username: 'no-avatar',
+            display_name: '无头像账户',
+            email: '',
+            role: 'admin',
+            status: 'enabled',
+            created_at: '2026-07-01T10:18:00Z',
+            last_changed_at: '2026-07-04T23:16:00Z',
+          },
+        ],
+      },
+    })
+
+    const wrapper = mount(SystemAccountManagement)
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="account-row-no-avatar"]').text()).toContain('无头像账户')
+    const avatar = wrapper.get('[data-testid="account-avatar-no-avatar"]')
+    expect(avatar.text()).toBe('N')
+    expect(avatar.attributes('style')).toContain('background-color')
   })
 
   it('filters accounts by keyword status and role', async () => {

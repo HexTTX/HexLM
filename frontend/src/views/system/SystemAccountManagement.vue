@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 import {
     Activity,
     Ban,
@@ -19,12 +19,19 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Separator } from '@/components/ui/separator';
+import api from '@/lib/axios';
 import { cn } from '@/lib/utils';
 
 type AccountRole = 'super_admin' | 'admin' | 'auditor' | 'readonly_ops';
 type AccountStatus = 'enabled' | 'disabled' | 'locked' | 'pending';
 type EmailState = 'verified' | 'pending' | 'missing';
 type DetailTab = 'profile' | 'security' | 'sessions' | 'audit';
+
+interface AccountAvatar {
+    seed: string;
+    color: string;
+    initials: string;
+}
 
 interface AdminAccount {
     id: string;
@@ -45,6 +52,34 @@ interface AdminAccount {
     lastSuccessLogin: string;
     lastFailedLogin: string;
     note: string;
+    avatar?: AccountAvatar;
+}
+
+interface SystemAccountResponse {
+    id?: string;
+    username?: string;
+    display_name?: string;
+    email?: string;
+    role?: string;
+    status?: string;
+    email_state?: string;
+    active_sessions?: number;
+    created_at?: string;
+    last_login_at?: string | null;
+    last_changed_at?: string;
+    two_factor_enabled?: boolean;
+    password_state?: string;
+    failed_login_count?: number;
+    locked_reason?: string;
+    last_success_login?: string;
+    last_failed_login?: string;
+    note?: string;
+    avatar?: Partial<AccountAvatar>;
+}
+
+interface SystemAccountListResponse {
+    total: number;
+    items: SystemAccountResponse[];
 }
 
 interface RoleMeta {
@@ -91,7 +126,7 @@ const statusMeta: Record<AccountStatus, StateMeta> = {
     pending: { label: '待初始化', class: 'bg-sky-500/10 text-sky-700 border-sky-500/20' },
 };
 
-const accounts = ref<AdminAccount[]>([
+const fallbackAccounts: AdminAccount[] = [
     {
         id: 'admin',
         username: 'admin',
@@ -111,6 +146,7 @@ const accounts = ref<AdminAccount[]>([
         lastSuccessLogin: '2026-07-05 01:48 / 127.0.0.1',
         lastFailedLogin: '2026-07-03 21:10 / 10.0.0.8',
         note: '系统主控账户，仅用于核心配置变更。',
+        avatar: { seed: 'admin', color: '#2563eb', initials: '系' },
     },
     {
         id: 'auditor',
@@ -131,6 +167,7 @@ const accounts = ref<AdminAccount[]>([
         lastSuccessLogin: '2026-07-04 20:24 / 10.0.0.21',
         lastFailedLogin: '2026-07-02 08:41 / 10.0.0.21',
         note: '只读审计账户，用于检查操作日志和资金变动。',
+        avatar: { seed: 'auditor', color: '#059669', initials: '审' },
     },
     {
         id: 'ops',
@@ -151,8 +188,11 @@ const accounts = ref<AdminAccount[]>([
         lastSuccessLogin: '无',
         lastFailedLogin: '2026-07-05 00:12 / 10.0.0.32',
         note: '临时运维观察账户，当前因失败登录被锁定。',
+        avatar: { seed: 'ops', color: '#ca8a04', initials: '只' },
     },
-]);
+];
+
+const accounts = ref<AdminAccount[]>([...fallbackAccounts]);
 
 const detailTabs: Array<{ key: DetailTab; label: string; icon: typeof UserCog }> = [
     { key: 'profile', label: '信息', icon: UserCog },
@@ -174,6 +214,81 @@ const filteredAccounts = computed(() => {
     });
 });
 
+const normalizeRole = (role: string | undefined, username: string): AccountRole => {
+    if (role === 'super_admin' || role === 'auditor' || role === 'readonly_ops') return role;
+    if (role === 'admin' && username === 'admin') return 'super_admin';
+    return 'admin';
+};
+
+const normalizeStatus = (status: string | undefined): AccountStatus => {
+    if (status === 'disabled' || status === 'locked' || status === 'pending') return status;
+    return 'enabled';
+};
+
+const normalizeEmailState = (state: string | undefined, email: string): EmailState => {
+    if (state === 'pending') return 'pending';
+    if (state === 'missing' || email.trim() === '') return 'missing';
+    return 'verified';
+};
+
+const formatDateTime = (value: string | null | undefined, fallback = '从未登录') => {
+    if (!value) return fallback;
+    if (!value.includes('T')) return value;
+
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return value;
+
+    const pad = (num: number) => String(num).padStart(2, '0');
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+};
+
+const normalizeAvatar = (avatar: Partial<AccountAvatar> | undefined, username: string): AccountAvatar => {
+    const initials = avatar?.initials?.trim() || username.trim().slice(0, 1).toUpperCase() || '?';
+    return {
+        seed: avatar?.seed?.trim() || username || 'admin-account',
+        color: avatar?.color?.trim() || '#64748b',
+        initials,
+    };
+};
+
+const normalizeAccount = (account: SystemAccountResponse): AdminAccount => {
+    const username = account.username ?? '';
+    const email = account.email ?? '';
+    const createdAt = formatDateTime(account.created_at, '');
+    return {
+        id: account.id ?? username,
+        username,
+        displayName: account.display_name ?? username,
+        email,
+        role: normalizeRole(account.role, username),
+        status: normalizeStatus(account.status),
+        emailState: normalizeEmailState(account.email_state, email),
+        activeSessions: account.active_sessions ?? 0,
+        createdAt,
+        lastLoginAt: formatDateTime(account.last_login_at),
+        lastChangedAt: formatDateTime(account.last_changed_at, createdAt),
+        twoFactorEnabled: account.two_factor_enabled ?? false,
+        passwordState: account.password_state ?? '正常',
+        failedLoginCount: account.failed_login_count ?? 0,
+        lockedReason: account.locked_reason ?? '无',
+        lastSuccessLogin: account.last_success_login ?? '无',
+        lastFailedLogin: account.last_failed_login ?? '无',
+        note: account.note ?? '',
+        avatar: normalizeAvatar(account.avatar, username),
+    };
+};
+
+const loadAccounts = async () => {
+    try {
+        const response = await api.get<SystemAccountListResponse>('system/accounts');
+        if (Array.isArray(response.data.items)) {
+            accounts.value = response.data.items.map(normalizeAccount);
+        }
+    } catch {
+        accounts.value = [...fallbackAccounts];
+    }
+};
+
 const openCreateDrawer = () => {
     drawerMode.value = 'create';
     selectedAccount.value = null;
@@ -191,6 +306,8 @@ const closeDrawer = () => {
     drawerMode.value = null;
     selectedAccount.value = null;
 };
+
+onMounted(loadAccounts);
 </script>
 
 <template>
@@ -267,8 +384,12 @@ const closeDrawer = () => {
                     class="flex min-w-0 items-center gap-3 text-left"
                     @click="openDetailDrawer(account)"
                 >
-                    <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-border/70 bg-muted/40 text-xs font-semibold text-foreground">
-                        {{ account.displayName.slice(0, 1) }}
+                    <span
+                        class="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-border/70 text-xs font-semibold text-white shadow-sm"
+                        :style="{ backgroundColor: account.avatar?.color ?? '#64748b' }"
+                        :data-testid="`account-avatar-${account.id}`"
+                    >
+                        {{ account.avatar?.initials || account.displayName.slice(0, 1) }}
                     </span>
                     <span class="min-w-0">
                         <span class="block truncate text-sm font-medium">{{ account.displayName }}</span>

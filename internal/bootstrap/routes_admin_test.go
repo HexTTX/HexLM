@@ -25,3 +25,14 @@ func TestAdminAgentRoutesCoexistStaticAndParam(t *testing.T) {
 	require.True(t, routes[http.MethodGet+" /api/v1/agents/audit"], "/agents/audit static route must be registered")
 	require.True(t, routes[http.MethodGet+" /api/v1/agents/audit/:id"], "/agents/audit/:id param route must be registered")
 }
+
+func TestAdminSystemAccountRouteRegistered(t *testing.T) {
+	t.Parallel()
+	gin.SetMode(gin.TestMode)
+
+	router := gin.New()
+	registerAdminRoutes(router)
+
+	routes := registeredRouteSet(router)
+	require.True(t, routes[http.MethodGet+" /api/v1/system/accounts"], "/system/accounts route must be registered")
+}

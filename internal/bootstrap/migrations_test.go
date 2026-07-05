@@ -69,3 +69,53 @@ func TestScrubPlaintextVerifyCodesIsIdempotentAndSkipsHashedRows(t *testing.T) {
 	scrubPlaintextVerifyCodes()
 	require.Equal(t, models.HashAnswer("333333", salt), gotHashed.VerifyCode)
 }
+
+func TestBackfillAdminAccountAvatarsIsIdempotentAndPreservesExistingValues(t *testing.T) {
+	require.NoError(t, kit.InitLogger("", "error", false))
+	prevDB := core.DB
+	defer func() { core.DB = prevDB }()
+
+	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(&models.User{}))
+	core.DB = db
+
+	require.NoError(t, db.Create(&models.User{
+		UserID:       "admin-missing-avatar",
+		Username:     "admin",
+		PasswordHash: "hash",
+		Role:         models.UserRoleAdmin,
+	}).Error)
+	require.NoError(t, db.Model(&models.User{}).
+		Where("user_id = ?", "admin-missing-avatar").
+		Updates(map[string]interface{}{
+			"avatar_seed":     "",
+			"avatar_color":    "",
+			"avatar_initials": "",
+		}).Error)
+
+	require.NoError(t, db.Create(&models.User{
+		UserID:         "admin-custom-avatar",
+		Username:       "custom",
+		PasswordHash:   "hash",
+		Role:           models.UserRoleAdmin,
+		AvatarSeed:     "custom-seed",
+		AvatarColor:    "#111111",
+		AvatarInitials: "HZ",
+	}).Error)
+
+	backfillAdminAccountAvatars()
+	backfillAdminAccountAvatars()
+
+	var missing models.User
+	require.NoError(t, db.Where("user_id = ?", "admin-missing-avatar").First(&missing).Error)
+	require.Equal(t, "admin-missing-avatar", missing.AvatarSeed)
+	require.NotEmpty(t, missing.AvatarColor)
+	require.Equal(t, "A", missing.AvatarInitials)
+
+	var custom models.User
+	require.NoError(t, db.Where("user_id = ?", "admin-custom-avatar").First(&custom).Error)
+	require.Equal(t, "custom-seed", custom.AvatarSeed)
+	require.Equal(t, "#111111", custom.AvatarColor)
+	require.Equal(t, "HZ", custom.AvatarInitials)
+}
