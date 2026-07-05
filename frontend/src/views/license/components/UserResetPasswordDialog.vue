@@ -101,7 +101,7 @@ const passwordModel = computed({
                                 <span class="text-[10px] text-muted-foreground">{{ accountPasswordPolicyHint }}</span>
                             </div>
                             <div class="mt-1.5 flex gap-2">
-                                <Input v-model="passwordModel" :placeholder="accountPasswordPolicyHint" :maxlength="accountPasswordMaxLength" :class="['h-9 w-full min-w-0 rounded-md font-mono flex-1', dialogInputClass]" />
+                                <Input v-model="passwordModel" data-testid="license-user-reset-password" :maxlength="accountPasswordMaxLength" :class="['h-9 w-full min-w-0 rounded-md font-mono flex-1', dialogInputClass]" />
                                 <Button variant="outline" size="sm" class="h-9 px-3" aria-label="生成随机密码" @click="emit('generate-password')">
                                     <RefreshCw class="w-3.5 h-3.5" />
                                 </Button>

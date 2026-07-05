@@ -712,7 +712,7 @@ onMounted(loadAccounts);
                                 <span>初始密码</span>
                                 <span class="text-xs font-normal text-muted-foreground">{{ accountPasswordPolicyHint }}</span>
                             </span>
-                            <Input v-model="createForm.password" type="password" data-testid="account-create-password" :maxlength="accountPasswordMaxLength" :placeholder="accountPasswordPolicyHint" />
+                            <Input v-model="createForm.password" type="password" data-testid="account-create-password" :maxlength="accountPasswordMaxLength" />
                         </label>
                         <label class="space-y-1.5 text-sm font-medium md:col-span-2">
                             <span>邮箱</span>
@@ -1041,7 +1041,6 @@ onMounted(loadAccounts);
                                 type="password"
                                 autocomplete="new-password"
                                 :maxlength="accountPasswordMaxLength"
-                                :placeholder="accountPasswordPolicyHint"
                                 data-testid="account-reset-password-input"
                             />
                         </div>

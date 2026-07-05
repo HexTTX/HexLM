@@ -41,6 +41,14 @@ function inputValue(wrapper: ReturnType<typeof mount>, placeholder: string) {
   return inputByPlaceholder(wrapper, placeholder).element.value
 }
 
+function adminPasswordInput(wrapper: ReturnType<typeof mount>) {
+  const input = wrapper.find<HTMLInputElement>('[data-testid="install-admin-password"]')
+  if (!input.exists()) {
+    throw new Error('Admin password input not found')
+  }
+  return input
+}
+
 function buttonByText(wrapper: ReturnType<typeof mount>, text: string) {
   const button = wrapper.findAll('button').find(item => item.text().includes(text))
   if (!button) {
@@ -104,7 +112,8 @@ describe('Install', () => {
     expect(inputValue(wrapper, 'data/hexlm-dev.db')).toBe('data/hexlm-dev.db')
     expect(inputValue(wrapper, 'admin')).toBe('admin')
     expect(inputValue(wrapper, 'admin@example.com')).toBe('')
-    expect(inputValue(wrapper, '8-16 位，需包含大写字母、小写字母和数字')).toBe('')
+    expect(adminPasswordInput(wrapper).element.value).toBe('')
+    expect(adminPasswordInput(wrapper).attributes('placeholder')).not.toBe('8-16 位，需包含大写字母、小写字母和数字')
     expect(wrapper.text()).toContain('未启用时使用内存缓存，适合中小规模部署')
   })
 
@@ -141,7 +150,7 @@ describe('Install', () => {
     await inputByPlaceholder(wrapper, 'data/hexlm-dev.db').setValue('data/test.db')
     await inputByPlaceholder(wrapper, 'admin').setValue('root')
     await inputByPlaceholder(wrapper, 'admin@example.com').setValue('root@example.com')
-    await inputByPlaceholder(wrapper, '8-16 位，需包含大写字母、小写字母和数字').setValue('Secret123')
+    await adminPasswordInput(wrapper).setValue('Secret123')
     await installButton(wrapper).trigger('click')
     await flushPromises()
 
@@ -172,7 +181,7 @@ describe('Install', () => {
     await inputByPlaceholder(wrapper, 'root').setValue('dragon')
     await inputByPlaceholder(wrapper, '密码').setValue('db-secret')
     await inputByPlaceholder(wrapper, 'HEXLM').setValue('HEXLM_prod')
-    await inputByPlaceholder(wrapper, '8-16 位，需包含大写字母、小写字母和数字').setValue('Secret123')
+    await adminPasswordInput(wrapper).setValue('Secret123')
     await wrapper.get('.switch-stub').trigger('click')
     await inputByPlaceholder(wrapper, 'localhost:6379').setValue('redis.local:6379')
     await inputByPlaceholder(wrapper, '无密码留空').setValue('redis-secret')
@@ -199,7 +208,7 @@ describe('Install', () => {
     const wrapper = mountInstall()
     await flushPromises()
 
-    await inputByPlaceholder(wrapper, '8-16 位，需包含大写字母、小写字母和数字').setValue('Secret123')
+    await adminPasswordInput(wrapper).setValue('Secret123')
     await installButton(wrapper).trigger('click')
     await flushPromises()
 
@@ -215,14 +224,14 @@ describe('Install', () => {
     const wrapper = mountInstall()
     await flushPromises()
 
-    await inputByPlaceholder(wrapper, '8-16 位，需包含大写字母、小写字母和数字').setValue('Secret123')
+    await adminPasswordInput(wrapper).setValue('Secret123')
     await installButton(wrapper).trigger('click')
     await flushPromises()
 
     expect(wrapper.text()).toContain('安装失败')
     expect(wrapper.text()).toContain('数据库连接失败')
 
-    await inputByPlaceholder(wrapper, '8-16 位，需包含大写字母、小写字母和数字').setValue('Secret123')
+    await adminPasswordInput(wrapper).setValue('Secret123')
     await installButton(wrapper).trigger('click')
     await flushPromises()
 
@@ -240,7 +249,7 @@ describe('Install', () => {
     const wrapper = mountInstall()
     await flushPromises()
 
-    await inputByPlaceholder(wrapper, '8-16 位，需包含大写字母、小写字母和数字').setValue('secret123')
+    await adminPasswordInput(wrapper).setValue('secret123')
     await installButton(wrapper).trigger('click')
     await flushPromises()
 

@@ -182,6 +182,10 @@ function exactButtonsByText(wrapper: ReturnType<typeof mount>, text: string) {
   return wrapper.findAll('button').filter(item => item.text().trim() === text)
 }
 
+function agentPasswordInput(wrapper: ReturnType<typeof mount>) {
+  return wrapper.get<HTMLInputElement>('[data-testid="agent-password-input"]')
+}
+
 function headerButtonByText(text: string) {
   const button = Array.from(document.querySelectorAll<HTMLButtonElement>('#page-header-actions button'))
     .find(item => item.textContent?.includes(text))
@@ -309,7 +313,8 @@ describe('AgentList', () => {
     await wrapper.get<HTMLInputElement>('input[placeholder="代理商名称"]').setValue('New Agent')
     await wrapper.get<HTMLInputElement>('input[placeholder="代理登录账号"]').setValue('new_agent')
     expect(wrapper.text()).toContain('8-16 位，需包含大写字母、小写字母和数字')
-    await wrapper.get<HTMLInputElement>('input[placeholder="8-16 位，需包含大写字母、小写字母和数字"]').setValue('Agent123')
+    expect(agentPasswordInput(wrapper).attributes('placeholder')).not.toBe('8-16 位，需包含大写字母、小写字母和数字')
+    await agentPasswordInput(wrapper).setValue('Agent123')
     await exactButtonByText(wrapper, '保存').trigger('click')
     await flushPromises()
 
@@ -333,7 +338,7 @@ describe('AgentList', () => {
 
     await wrapper.get<HTMLInputElement>('input[placeholder="代理商名称"]').setValue('New Agent')
     await wrapper.get<HTMLInputElement>('input[placeholder="代理登录账号"]').setValue('new_agent')
-    await wrapper.get<HTMLInputElement>('input[placeholder="8-16 位，需包含大写字母、小写字母和数字"]').setValue('secret123')
+    await agentPasswordInput(wrapper).setValue('secret123')
     await exactButtonByText(wrapper, '保存').trigger('click')
     await flushPromises()
 

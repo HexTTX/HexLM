@@ -52,7 +52,9 @@ describe('UserCreateDialog', () => {
 
     await wrapper.get('input[placeholder="3-50位字符"]').setValue('alpha')
     await wrapper.get('input[placeholder="可选"]').setValue('alpha@example.com')
-    await wrapper.get('input[placeholder="8-16 位，需包含大写字母、小写字母和数字"]').setValue('Pass123456')
+    const passwordInput = wrapper.get('[data-testid="license-user-create-password"]')
+    expect(passwordInput.attributes('placeholder')).not.toBe('8-16 位，需包含大写字母、小写字母和数字')
+    await passwordInput.setValue('Pass123456')
     await inputs[3]!.setValue('2')
     await inputs[4]!.setValue('1440')
     await inputs[5]!.setValue('30')

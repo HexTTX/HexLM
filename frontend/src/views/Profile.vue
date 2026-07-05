@@ -174,7 +174,7 @@ const handleChangePassword = async () => {
                 <Label for="new">新密码</Label>
                 <span class="text-xs text-muted-foreground">{{ accountPasswordPolicyHint }}</span>
               </div>
-              <Input id="new" type="password" v-model="form.newPassword" :maxlength="accountPasswordMaxLength" :placeholder="accountPasswordPolicyHint" />
+              <Input id="new" type="password" v-model="form.newPassword" :maxlength="accountPasswordMaxLength" />
             </div>
             <div class="space-y-2">
               <div class="flex items-center justify-between">

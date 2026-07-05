@@ -411,7 +411,6 @@ const submitForcePasswordChange = async () => {
                 v-model="forcePasswordNew"
                 type="password"
                 autocomplete="new-password"
-                :placeholder="accountPasswordPolicyHint"
                 :maxlength="accountPasswordMaxLength"
                 data-testid="force-password-change-new"
               />

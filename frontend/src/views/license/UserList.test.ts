@@ -162,6 +162,14 @@ function lastExactButtonByText(wrapper: ReturnType<typeof mount>, text: string) 
   return button
 }
 
+function licenseUserCreatePasswordInput(wrapper: ReturnType<typeof mount>) {
+  return wrapper.get<HTMLInputElement>('[data-testid="license-user-create-password"]')
+}
+
+function licenseUserResetPasswordInput(wrapper: ReturnType<typeof mount>) {
+  return wrapper.get<HTMLInputElement>('[data-testid="license-user-reset-password"]')
+}
+
 function headerButtonByText(text: string) {
   const buttons = Array.from(document.querySelectorAll<HTMLButtonElement>('#page-header-actions button'))
   const button = buttons.find(item => item.textContent?.trim().includes(text))
@@ -309,7 +317,8 @@ describe('UserList', () => {
     await wrapper.get<HTMLInputElement>('input[placeholder="3-50位字符"]').setValue('new_user')
     await wrapper.get<HTMLInputElement>('input[placeholder="可选"]').setValue('new@example.com')
     expect(wrapper.text()).toContain('8-16 位，需包含大写字母、小写字母和数字')
-    await wrapper.get<HTMLInputElement>('input[placeholder="8-16 位，需包含大写字母、小写字母和数字"]').setValue('Secret123')
+    expect(licenseUserCreatePasswordInput(wrapper).attributes('placeholder')).not.toBe('8-16 位，需包含大写字母、小写字母和数字')
+    await licenseUserCreatePasswordInput(wrapper).setValue('Secret123')
     await exactButtonByText(wrapper, '创建').trigger('click')
     await flushPromises()
 
@@ -338,7 +347,7 @@ describe('UserList', () => {
     await flushPromises()
 
     await wrapper.get<HTMLInputElement>('input[placeholder="3-50位字符"]').setValue('weak_user')
-    await wrapper.get<HTMLInputElement>('input[placeholder="8-16 位，需包含大写字母、小写字母和数字"]').setValue('secret123')
+    await licenseUserCreatePasswordInput(wrapper).setValue('secret123')
     await exactButtonByText(wrapper, '创建').trigger('click')
     await flushPromises()
 
@@ -497,7 +506,8 @@ describe('UserList', () => {
     await buttonByText(wrapper, '重置密码').trigger('click')
     await flushPromises()
 
-    const passwordInput = wrapper.get<HTMLInputElement>('input[placeholder="8-16 位，需包含大写字母、小写字母和数字"]')
+    const passwordInput = licenseUserResetPasswordInput(wrapper)
+    expect(passwordInput.attributes('placeholder')).not.toBe('8-16 位，需包含大写字母、小写字母和数字')
     await passwordInput.setValue('')
     await exactButtonByText(wrapper, '确认重置').trigger('click')
     await flushPromises()
@@ -523,7 +533,7 @@ describe('UserList', () => {
     await buttonByText(wrapper, '重置密码').trigger('click')
     await flushPromises()
 
-    await wrapper.get<HTMLInputElement>('input[placeholder="8-16 位，需包含大写字母、小写字母和数字"]').setValue('secret123')
+    await licenseUserResetPasswordInput(wrapper).setValue('secret123')
     await exactButtonByText(wrapper, '确认重置').trigger('click')
     await flushPromises()
 

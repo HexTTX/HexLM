@@ -271,8 +271,11 @@ onMounted(() => {
               <Input v-model="form.admin_email" placeholder="admin@example.com" :class="installInputClass" />
             </div>
             <div class="col-span-2 space-y-1.5">
-              <Label class="text-xs text-slate-600 dark:text-white/70">密码</Label>
-              <Input v-model="form.admin_password" type="password" :placeholder="accountPasswordPolicyHint" maxlength="16" :class="installInputClass" />
+              <div class="flex items-center justify-between gap-2">
+                <Label class="text-xs text-slate-600 dark:text-white/70">密码</Label>
+                <span class="text-[11px] text-slate-500 dark:text-white/50">{{ accountPasswordPolicyHint }}</span>
+              </div>
+              <Input v-model="form.admin_password" type="password" data-testid="install-admin-password" maxlength="16" :class="installInputClass" />
             </div>
           </div>
         </CardContent>

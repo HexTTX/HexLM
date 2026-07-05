@@ -478,7 +478,7 @@ const showHelp = () => {
                                     <Label class="block text-xs font-bold opacity-70 uppercase">登录密码</Label>
                                     <span class="text-[11px] text-muted-foreground">{{ accountPasswordPolicyHint }}</span>
                                 </div>
-                                <Input v-model="editingAgent.password" type="password" :maxlength="accountPasswordMaxLength" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" :placeholder="isNewAgent ? accountPasswordPolicyHint : '留空则不修改'" />
+                                <Input v-model="editingAgent.password" type="password" data-testid="agent-password-input" :maxlength="accountPasswordMaxLength" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" :placeholder="isNewAgent ? '' : '留空则不修改'" />
                                 <p class="text-[11px] text-muted-foreground">新建后默认可登录，如需审核可改成待审核</p>
                             </div>
                         </div>
