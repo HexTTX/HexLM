@@ -10,6 +10,7 @@ import {
     Mail,
     MonitorUp,
     Plus,
+    Save,
     Trash2,
     UserCog,
     X,
@@ -19,6 +20,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Separator } from '@/components/ui/separator';
+import IdenticonAvatar from '@/components/IdenticonAvatar.vue';
 import api from '@/lib/axios';
 import { cn } from '@/lib/utils';
 
@@ -26,12 +28,6 @@ type AccountRole = 'super_admin' | 'admin' | 'auditor' | 'readonly_ops';
 type AccountStatus = 'enabled' | 'disabled' | 'locked' | 'pending';
 type EmailState = 'verified' | 'pending' | 'missing';
 type DetailTab = 'profile' | 'security' | 'sessions' | 'audit';
-
-interface AccountAvatar {
-    seed: string;
-    color: string;
-    initials: string;
-}
 
 interface AdminAccount {
     id: string;
@@ -52,7 +48,6 @@ interface AdminAccount {
     lastSuccessLogin: string;
     lastFailedLogin: string;
     note: string;
-    avatar?: AccountAvatar;
 }
 
 interface AccountSession {
@@ -86,7 +81,6 @@ interface SystemAccountResponse {
     last_failed_login?: string;
     note?: string;
     force_password_change?: boolean;
-    avatar?: Partial<AccountAvatar>;
 }
 
 interface SystemAccountListResponse {
@@ -227,15 +221,6 @@ const formatDateTime = (value: string | null | undefined, fallback = '从未登�
     return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
 };
 
-const normalizeAvatar = (avatar: Partial<AccountAvatar> | undefined, username: string): AccountAvatar => {
-    const initials = avatar?.initials?.trim() || username.trim().slice(0, 1).toUpperCase() || '?';
-    return {
-        seed: avatar?.seed?.trim() || username || 'admin-account',
-        color: avatar?.color?.trim() || '#64748b',
-        initials,
-    };
-};
-
 const normalizeAccount = (account: SystemAccountResponse): AdminAccount => {
     const username = account.username ?? '';
     const email = account.email ?? '';
@@ -259,7 +244,6 @@ const normalizeAccount = (account: SystemAccountResponse): AdminAccount => {
         lastSuccessLogin: account.last_success_login ?? '无',
         lastFailedLogin: account.last_failed_login ?? '无',
         note: account.note ?? '',
-        avatar: normalizeAvatar(account.avatar, username),
     };
 };
 
@@ -595,13 +579,13 @@ onMounted(loadAccounts);
                     class="flex min-w-0 items-center gap-3 text-left"
                     @click="openDetailDrawer(account)"
                 >
-                    <span
-                        class="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-border/70 text-xs font-semibold text-white shadow-sm"
-                        :style="{ backgroundColor: account.avatar?.color ?? '#64748b' }"
+                    <IdenticonAvatar
+                        :seed="account.id || account.username"
+                        size="sm"
+                        :label="`${account.username || '账户'}头像`"
+                        class="rounded-md shadow-sm"
                         :data-testid="`account-avatar-${account.id}`"
-                    >
-                        {{ account.avatar?.initials || account.username.slice(0, 1).toUpperCase() }}
-                    </span>
+                    />
                     <span class="min-w-0">
                         <span class="block truncate text-sm font-medium">{{ account.username }}</span>
                         <span class="block truncate text-xs text-muted-foreground">{{ account.email || '未设置邮箱' }}</span>
@@ -756,21 +740,15 @@ onMounted(loadAccounts);
                                     <span>用户名</span>
                                     <div class="flex items-center gap-2">
                                         <div class="flex h-8 min-w-0 flex-1 items-center rounded-md border border-border/70 px-3">
+                                            <IdenticonAvatar
+                                                :seed="selectedAccount.id || selectedAccount.username"
+                                                size="xs"
+                                                :label="`${selectedAccount.username || '账户'}头像`"
+                                                class="mr-2 rounded-md"
+                                                data-testid="account-profile-avatar"
+                                            />
                                             <p class="truncate text-left text-sm font-medium">{{ selectedAccount.username }}</p>
                                         </div>
-                                        <Button
-                                            type="button"
-                                            variant="ghost"
-                                            size="icon"
-                                            tooltip="删除账户"
-                                            title="删除账户"
-                                            aria-label="删除账户"
-                                            class="h-8 w-8 shrink-0 text-destructive hover:bg-destructive/10 hover:text-destructive"
-                                            data-testid="account-profile-delete-button"
-                                            @click="deleteAccount"
-                                        >
-                                            <Trash2 class="h-4 w-4" />
-                                        </Button>
                                     </div>
                                 </div>
                                 <label class="space-y-1.5 text-sm font-medium" data-testid="account-profile-status">
@@ -924,25 +902,60 @@ onMounted(loadAccounts);
                             class="flex h-14 shrink-0 items-center justify-between gap-3 border-t border-border px-4"
                             data-testid="account-management-drawer-footer"
                         >
-                            <div class="min-w-0 text-xs text-muted-foreground">
+                            <div class="flex min-w-0 items-center" data-testid="account-drawer-delete-area">
                                 <template v-if="drawerMode === 'create'">
-                                    创建后需首次登录初始化
+                                    <span class="text-xs text-muted-foreground">创建后需首次登录初始化</span>
                                 </template>
-                                <template v-else-if="selectedAccount">
-                                    <span class="font-medium text-foreground">{{ roleMeta[selectedAccount.role].label }}</span>
-                                    <span class="mx-1">·</span>
-                                    {{ statusMeta[selectedAccount.status].label }}
-                                </template>
+                                <Button
+                                    v-else-if="selectedAccount"
+                                    type="button"
+                                    variant="outline"
+                                    size="icon"
+                                    tooltip="删除账户"
+                                    title="删除账户"
+                                    aria-label="删除账户"
+                                    class="shrink-0 border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                                    data-testid="account-profile-delete-button"
+                                    @click="deleteAccount"
+                                >
+                                    <Trash2 class="h-4 w-4" />
+                                </Button>
                             </div>
                             <div class="flex shrink-0 items-center gap-2">
-                                <Button variant="outline" @click="closeDrawer">
-                                    取消
+                                <Button
+                                    variant="outline"
+                                    size="icon"
+                                    tooltip="取消"
+                                    title="取消"
+                                    aria-label="取消"
+                                    data-testid="account-drawer-cancel"
+                                    @click="closeDrawer"
+                                >
+                                    <X class="h-4 w-4" />
                                 </Button>
-                                <Button v-if="drawerMode === 'create'" :disabled="savingAccount" data-testid="account-create-submit" @click="createAccount">
-                                    创建账户
+                                <Button
+                                    v-if="drawerMode === 'create'"
+                                    :disabled="savingAccount"
+                                    size="icon"
+                                    tooltip="创建账户"
+                                    title="创建账户"
+                                    aria-label="创建账户"
+                                    data-testid="account-create-submit"
+                                    @click="createAccount"
+                                >
+                                    <Plus class="h-4 w-4" />
                                 </Button>
-                                <Button v-else :disabled="savingAccount" data-testid="account-save-submit" @click="saveAccount">
-                                    保存更改
+                                <Button
+                                    v-else
+                                    :disabled="savingAccount"
+                                    size="icon"
+                                    tooltip="保存更改"
+                                    title="保存更改"
+                                    aria-label="保存更改"
+                                    data-testid="account-save-submit"
+                                    @click="saveAccount"
+                                >
+                                    <Save class="h-4 w-4" />
                                 </Button>
                             </div>
                         </div>

@@ -175,12 +175,12 @@ describe('SystemAccountManagement', () => {
     expect(wrapper.get('[data-testid="account-row-admin"]').text()).toContain('admin')
     expect(wrapper.get('[data-testid="account-row-auditor"]').text()).toContain('audit')
     expect(wrapper.get('[data-testid="account-row-ops"]').text()).toContain('ops-readonly')
-    expect(wrapper.get('[data-testid="account-avatar-admin"]').text()).toBe('系')
+    expect(wrapper.get('[data-testid="account-avatar-admin"] svg').attributes('aria-label')).toBe('admin头像')
     expect(wrapper.get('[data-testid="account-row-admin"]').text()).not.toContain('已验证')
     expect(wrapper.get('[data-testid="account-row-auditor"]').text()).not.toContain('待验证')
   })
 
-  it('loads account avatars from the system accounts API', async () => {
+  it('renders account avatars with the shared identicon rule', async () => {
     mockedApiGet.mockResolvedValueOnce({
       data: {
         total: 1,
@@ -218,11 +218,11 @@ describe('SystemAccountManagement', () => {
     expect(wrapper.find('[data-testid="account-row-admin"]').exists()).toBe(false)
     expect(wrapper.get('[data-testid="account-row-admin-api"]').text()).toContain('admin')
     const avatar = wrapper.get('[data-testid="account-avatar-admin-api"]')
-    expect(avatar.text()).toBe('A')
-    expect(avatar.attributes('style')).toContain('background-color')
+    expect(avatar.find('svg').attributes('aria-label')).toBe('admin头像')
+    expect(avatar.find('[data-identicon-cell="on"]').exists()).toBe(true)
   })
 
-  it('keeps the account list usable when API avatar fields are missing', async () => {
+  it('keeps the account list usable when legacy API avatar fields are missing', async () => {
     mockedApiGet.mockResolvedValueOnce({
       data: {
         total: 1,
@@ -246,8 +246,8 @@ describe('SystemAccountManagement', () => {
 
     expect(wrapper.get('[data-testid="account-row-no-avatar"]').text()).toContain('no-avatar')
     const avatar = wrapper.get('[data-testid="account-avatar-no-avatar"]')
-    expect(avatar.text()).toBe('N')
-    expect(avatar.attributes('style')).toContain('background-color')
+    expect(avatar.find('svg').attributes('aria-label')).toBe('no-avatar头像')
+    expect(avatar.find('[data-identicon-cell="on"]').exists()).toBe(true)
   })
 
   it('shows an error state when account loading fails', async () => {
@@ -309,7 +309,14 @@ describe('SystemAccountManagement', () => {
     expect(getBodyElement('[data-testid="account-management-drawer-panel"]').className).toContain('w-[460px]')
     expect(document.body.querySelector('[data-testid="account-management-drawer-header"]')?.textContent).toContain('新建账户')
     expect(document.body.querySelector('[data-testid="account-management-drawer-content"]')).not.toBeNull()
-    expect(document.body.querySelector('[data-testid="account-management-drawer-footer"]')?.textContent).toContain('创建账户')
+    expect(document.body.querySelector('[data-testid="account-management-drawer-footer"]')?.textContent).toContain('创建后需首次登录初始化')
+
+    const cancelButton = getBodyElement('[data-testid="account-drawer-cancel"]')
+    const createButton = getBodyElement('[data-testid="account-create-submit"]')
+    expect(cancelButton.getAttribute('aria-label')).toBe('取消')
+    expect(createButton.getAttribute('aria-label')).toBe('创建账户')
+    expect(cancelButton.textContent?.trim()).toBe('')
+    expect(createButton.textContent?.trim()).toBe('')
   })
 
   it('opens account detail drawer with profile security sessions and audit panels', async () => {
@@ -323,6 +330,21 @@ describe('SystemAccountManagement', () => {
     expect(getBodyElement('[data-testid="account-detail-profile"]').textContent).toContain('admin')
     expect((getBodyElement('[data-testid="account-profile-email"]').querySelector('input') as HTMLInputElement).value).toBe('admin@hexlm.local')
     expect(document.body.querySelector('[data-testid="account-detail-tab-permissions"]')).toBeNull()
+    const saveButton = getBodyElement('[data-testid="account-save-submit"]')
+    expect(saveButton.getAttribute('aria-label')).toBe('保存更改')
+    expect(saveButton.textContent?.trim()).toBe('')
+    const footer = getBodyElement('[data-testid="account-management-drawer-footer"]')
+    expect(footer.textContent).not.toContain('超级管理员')
+    expect(footer.textContent).not.toContain('启用')
+    const footerDeleteArea = getBodyElement('[data-testid="account-drawer-delete-area"]')
+    const footerDeleteButton = getBodyElement('[data-testid="account-profile-delete-button"]')
+    expect(footerDeleteArea.contains(footerDeleteButton)).toBe(true)
+    expect(footerDeleteButton.getAttribute('aria-label')).toBe('删除账户')
+    expect(footerDeleteButton.className).toContain('h-9')
+    expect(footerDeleteButton.className).toContain('w-9')
+    expect(footerDeleteButton.className).not.toContain('h-8')
+    expect(footerDeleteButton.className).not.toContain('w-8')
+    expect(footerDeleteButton.className).toContain('border')
 
     const detailTabs = getBodyElement('[data-testid="account-detail-tabs"]')
     expect(detailTabs.className).toContain('grid-cols-4')
@@ -406,7 +428,11 @@ describe('SystemAccountManagement', () => {
     expect(usernameBlock.textContent).toContain('用户名')
     expect(usernameBlock.textContent).toContain('admin')
     expect(usernameBlock.textContent).not.toContain('登录名')
-    expect(usernameBlock.querySelector('[data-testid="account-profile-delete-button"]')).not.toBeNull()
+    const profileAvatar = usernameBlock.querySelector('[data-testid="account-profile-avatar"]') as HTMLElement
+    expect(profileAvatar).not.toBeNull()
+    expect(profileAvatar.querySelector('svg')?.getAttribute('aria-label')).toBe('admin头像')
+    expect(profileAvatar.querySelector('[data-identicon-cell="on"]')).not.toBeNull()
+    expect(usernameBlock.querySelector('[data-testid="account-profile-delete-button"]')).toBeNull()
     expect(document.body.querySelector('[data-testid="account-profile-summary-email"]')).toBeNull()
     expect(usernameBlock.textContent).not.toContain('admin@hexlm.local')
     expect(document.body.querySelector('[data-testid="account-profile-summary-timeline"]')).toBeNull()
@@ -428,6 +454,7 @@ describe('SystemAccountManagement', () => {
     expect(getBodyElement('[data-testid="account-profile-created"]').textContent).toContain('2026-05-31 10:18')
     expect(getBodyElement('[data-testid="account-profile-last-changed"]').textContent).toContain('最后修改')
     expect(getBodyElement('[data-testid="account-profile-last-changed"]').textContent).toContain('2026-07-04 23:16')
+    expect(getBodyElement('[data-testid="account-profile-last-changed"]').querySelector('[data-testid="account-profile-delete-button"]')).toBeNull()
     expect(getBodyElement('[data-testid="account-profile-created"]').compareDocumentPosition(getBodyElement('[data-testid="account-profile-last-changed"]')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
