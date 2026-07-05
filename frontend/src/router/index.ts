@@ -268,6 +268,15 @@ router.beforeEach(async (to, _from, next) => {
     return;
   }
 
+  if (userStore.token && role !== 'agent' && userStore.user?.force_password_change) {
+    if (to.path === '/login') {
+      next();
+    } else {
+      next('/login');
+    }
+    return;
+  }
+
   if ((to.path === '/login' || to.path === '/') && userStore.token) {
     next(role === 'agent' ? '/agent-portal/dashboard' : '/dashboard/overview');
     return;

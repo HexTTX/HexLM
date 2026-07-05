@@ -7,6 +7,7 @@ import { authApi } from '@/lib/axios';
 import { getErrorMessage } from '@/utils/errors';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Hexagon, Loader2, User, Lock, Sparkles, Shield, Sun, Moon } from 'lucide-vue-next';
 import { getApiBaseUrl } from '@/config/api';
 import { usePublicEntryTheme } from '@/composables/usePublicEntryTheme';
@@ -35,6 +36,11 @@ const error = ref('');
 const usernameFocused = ref(false);
 const passwordFocused = ref(false);
 const captchaFocused = ref(false);
+const forcePasswordDialogOpen = ref(false);
+const forcePasswordNew = ref('');
+const forcePasswordConfirm = ref('');
+const forcePasswordError = ref('');
+const forcePasswordSaving = ref(false);
 
 const { isDark, setLight, setDark } = usePublicEntryTheme();
 
@@ -106,7 +112,14 @@ const handleLogin = async () => {
     } catch (csrfErr) {
       console.warn('获取 CSRF token 失败', csrfErr);
     }
-    
+    if (res.data.user?.force_password_change) {
+      forcePasswordNew.value = '';
+      forcePasswordConfirm.value = '';
+      forcePasswordError.value = '';
+      forcePasswordDialogOpen.value = true;
+      return;
+    }
+
     router.push('/');
   } catch (e: unknown) {
     console.error(e);
@@ -117,6 +130,41 @@ const handleLogin = async () => {
     }
   } finally {
     loading.value = false;
+  }
+};
+
+const updateForcePasswordDialogOpen = (open: boolean) => {
+  if (open) {
+    forcePasswordDialogOpen.value = true;
+  }
+};
+
+const submitForcePasswordChange = async () => {
+  const newPassword = forcePasswordNew.value.trim();
+  const confirmPassword = forcePasswordConfirm.value.trim();
+  if (!newPassword) {
+    forcePasswordError.value = '请输入新密码';
+    return;
+  }
+  if (newPassword !== confirmPassword) {
+    forcePasswordError.value = '两次输入的密码不一致';
+    return;
+  }
+
+  forcePasswordSaving.value = true;
+  forcePasswordError.value = '';
+  try {
+    await authApi.put('/auth/me', {
+      old_password: password.value,
+      new_password: newPassword,
+    }, { timeout: 5000 });
+    userStore.updateUser({ force_password_change: false });
+    forcePasswordDialogOpen.value = false;
+    router.push('/');
+  } catch (e: unknown) {
+    forcePasswordError.value = getErrorMessage(e, '修改密码失败');
+  } finally {
+    forcePasswordSaving.value = false;
   }
 };
 </script>
@@ -294,6 +342,55 @@ const handleLogin = async () => {
         <span>© 2025 HexLM</span>
       </div>
     </div>
+
+    <Dialog :open="forcePasswordDialogOpen" @update:open="updateForcePasswordDialogOpen">
+      <DialogContent class="max-w-md">
+        <div data-testid="force-password-change-dialog">
+          <DialogHeader>
+            <DialogTitle>必须修改密码</DialogTitle>
+            <DialogDescription>
+              管理员已要求此账户在继续使用前更新登录密码。
+            </DialogDescription>
+          </DialogHeader>
+          <div class="mt-4 space-y-3">
+            <div class="space-y-2">
+              <label class="text-sm font-medium text-slate-700 dark:text-slate-200" for="force-password-change-new">新密码</label>
+              <Input
+                id="force-password-change-new"
+                v-model="forcePasswordNew"
+                type="password"
+                autocomplete="new-password"
+                placeholder="请输入新密码"
+                data-testid="force-password-change-new"
+              />
+            </div>
+            <div class="space-y-2">
+              <label class="text-sm font-medium text-slate-700 dark:text-slate-200" for="force-password-change-confirm">确认密码</label>
+              <Input
+                id="force-password-change-confirm"
+                v-model="forcePasswordConfirm"
+                type="password"
+                autocomplete="new-password"
+                placeholder="请再次输入新密码"
+                data-testid="force-password-change-confirm"
+              />
+            </div>
+            <p v-if="forcePasswordError" class="text-sm text-destructive">{{ forcePasswordError }}</p>
+          </div>
+          <DialogFooter class="mt-5">
+            <Button
+              :disabled="forcePasswordSaving"
+              class="w-full"
+              data-testid="force-password-change-submit"
+              @click="submitForcePasswordChange"
+            >
+              <Loader2 v-if="forcePasswordSaving" class="mr-2 h-4 w-4 animate-spin" />
+              修改密码
+            </Button>
+          </DialogFooter>
+        </div>
+      </DialogContent>
+    </Dialog>
     
     <!-- 主题切换按钮 -->
     <button

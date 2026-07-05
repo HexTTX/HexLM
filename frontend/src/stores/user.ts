@@ -6,6 +6,7 @@ interface UserInfo {
   username: string;
   role: string;
   email?: string;
+  force_password_change?: boolean;
 }
 
 export const useUserStore = defineStore('user', () => {

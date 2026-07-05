@@ -2,6 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mockPublicGet = vi.fn()
 const mockCheckInstalled = vi.fn()
+const mockUserStore = vi.hoisted(() => ({
+  token: '',
+  user: null as null | { username: string; role: string; force_password_change?: boolean },
+}))
 
 vi.mock('@/lib/axios', () => ({
   publicApi: {
@@ -10,10 +14,7 @@ vi.mock('@/lib/axios', () => ({
 }))
 
 vi.mock('@/stores/user', () => ({
-  useUserStore: () => ({
-    token: '',
-    user: null,
-  }),
+  useUserStore: () => mockUserStore,
 }))
 
 vi.mock('@/stores/app', () => ({
@@ -27,6 +28,8 @@ describe('router public shop routes', () => {
     vi.resetModules()
     mockPublicGet.mockReset()
     mockCheckInstalled.mockReset()
+    mockUserStore.token = ''
+    mockUserStore.user = null
     mockPublicGet.mockResolvedValue({ data: { exists: true, active: true, market_enabled: true } })
     mockCheckInstalled.mockResolvedValue(true)
     window.history.pushState({}, '', '/')
@@ -45,5 +48,21 @@ describe('router public shop routes', () => {
     expect(mockPublicGet).toHaveBeenCalledWith('/api/shop/precheck', {
       params: { shop_key: 'shop-key' },
     })
+  })
+
+  it('keeps admin users that must change password on the login route', async () => {
+    mockUserStore.token = 'admin-token'
+    mockUserStore.user = { username: 'admin', role: 'admin', force_password_change: true }
+    const { default: router } = await import('./index')
+
+    await router.push('/dashboard/overview')
+    await router.isReady()
+
+    expect(router.currentRoute.value.path).toBe('/login')
+
+    await router.push('/login')
+    await router.isReady()
+
+    expect(router.currentRoute.value.path).toBe('/login')
   })
 })

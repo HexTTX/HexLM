@@ -19,12 +19,14 @@ vi.mock('@/config/api', () => ({
 vi.mock('@/lib/axios', () => ({
   authApi: {
     get: vi.fn(),
-    post: vi.fn()
+    post: vi.fn(),
+    put: vi.fn()
   }
 }))
 
 const mockedAuthGet = vi.mocked(authApi.get)
 const mockedAuthPost = vi.mocked(authApi.post)
+const mockedAuthPut = vi.mocked(authApi.put)
 
 function mountLogin() {
   const wrapper = mount(Login)
@@ -45,6 +47,22 @@ function loginButton(wrapper: ReturnType<typeof mount>) {
     throw new Error('Login button not found')
   }
   return button
+}
+
+function getBodyElement(selector: string): HTMLElement {
+  const element = document.body.querySelector(selector)
+  if (!element) {
+    throw new Error(`Unable to find ${selector} in document.body`)
+  }
+  return element as HTMLElement
+}
+
+async function setBodyInput(selector: string, value: string) {
+  const element = getBodyElement(selector) as HTMLInputElement
+  element.value = value
+  element.dispatchEvent(new Event('input', { bubbles: true }))
+  element.dispatchEvent(new Event('change', { bubbles: true }))
+  await flushPromises()
 }
 
 describe('Login', () => {
@@ -176,6 +194,42 @@ describe('Login', () => {
     expect(console.warn).toHaveBeenCalledWith('获取 CSRF token 失败', expect.any(Error))
     expect(push).toHaveBeenCalledWith('/')
     expect(wrapper.text()).not.toContain('登录失败')
+  })
+
+  it('requires password change before navigating when login response asks for it', async () => {
+    mockedAuthPost.mockResolvedValueOnce({
+      data: {
+        access_token: 'access-token',
+        user: { username: 'admin', role: 'admin', force_password_change: true },
+        expires_in: 3600
+      }
+    })
+    mockedAuthPut.mockResolvedValueOnce({ data: { message: '更新成功' } })
+    mockedAuthGet
+      .mockResolvedValueOnce({ data: { enabled: true } })
+      .mockResolvedValueOnce({ data: { csrf_token: 'csrf-token' } })
+    const wrapper = await mountLogin()
+
+    await inputByPlaceholder(wrapper, '请输入用户名').setValue('root')
+    await inputByPlaceholder(wrapper, '请输入密码').setValue('old-secret')
+    await inputByPlaceholder(wrapper, '请输入验证码').setValue('abcd')
+    await loginButton(wrapper).trigger('click')
+    await flushPromises()
+
+    expect(push).not.toHaveBeenCalled()
+    expect(getBodyElement('[data-testid="force-password-change-dialog"]').textContent).toContain('必须修改密码')
+
+    await setBodyInput('[data-testid="force-password-change-new"]', 'NewSecret123')
+    await setBodyInput('[data-testid="force-password-change-confirm"]', 'NewSecret123')
+    getBodyElement('[data-testid="force-password-change-submit"]').click()
+    await flushPromises()
+
+    expect(mockedAuthPut).toHaveBeenCalledWith('/auth/me', {
+      old_password: 'old-secret',
+      new_password: 'NewSecret123'
+    }, { timeout: 5000 })
+    expect(useUserStore().user).toEqual({ username: 'admin', role: 'admin', force_password_change: false })
+    expect(push).toHaveBeenCalledWith('/')
   })
 
   it('shows error, clears captcha and refreshes captcha image when login fails', async () => {

@@ -188,9 +188,10 @@ func Login(c *gin.Context) {
 		"access_token": accessToken,
 		"expires_in":   int(config.GetJWTAccessTokenExpire().Seconds()),
 		"user": gin.H{
-			"id":       loginResult.UserID,
-			"username": loginResult.Username,
-			"role":     loginResult.Role,
+			"id":                    loginResult.UserID,
+			"username":              loginResult.Username,
+			"role":                  loginResult.Role,
+			"force_password_change": loginResult.ForcePasswordChange,
 		},
 	})
 }
@@ -469,6 +470,7 @@ func UpdateProfile(c *gin.Context) {
 		}
 		hashedPassword, _ := bcrypt.GenerateFromPassword([]byte(req.NewPassword), bcrypt.DefaultCost)
 		user.PasswordHash = string(hashedPassword)
+		user.ForcePasswordChange = false
 	}
 
 	if err := authService.SaveAdminProfile(user); err != nil {

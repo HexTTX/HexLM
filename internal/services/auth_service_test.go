@@ -112,11 +112,12 @@ func TestAuthServiceValidateLoginUsesInjectedDB(t *testing.T) {
 	db := setupAuthServiceTestDB(t)
 	service := NewAuthService(db)
 	require.NoError(t, db.Create(&models.User{
-		UserID:       "admin-login-injected",
-		Username:     "admin_login",
-		Email:        "admin-login@example.com",
-		PasswordHash: hashAuthTestPassword(t, "password"),
-		Role:         models.UserRoleAdmin,
+		UserID:              "admin-login-injected",
+		Username:            "admin_login",
+		Email:               "admin-login@example.com",
+		PasswordHash:        hashAuthTestPassword(t, "password"),
+		Role:                models.UserRoleAdmin,
+		ForcePasswordChange: true,
 	}).Error)
 	require.NoError(t, db.Create(&models.Agent{
 		AgentID:      "agent-login-injected",
@@ -133,6 +134,7 @@ func TestAuthServiceValidateLoginUsesInjectedDB(t *testing.T) {
 	require.Equal(t, "admin-login-injected", adminResult.UserID)
 	require.Equal(t, models.UserRoleAdmin, adminResult.Role)
 	require.False(t, adminResult.IsAgent)
+	require.True(t, adminResult.ForcePasswordChange)
 
 	agentResult, loginErr := service.ValidateLogin("agent_login", "password")
 	require.Nil(t, loginErr)

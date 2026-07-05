@@ -19,6 +19,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Separator } from '@/components/ui/separator';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import IdenticonAvatar from '@/components/IdenticonAvatar.vue';
 import api from '@/lib/axios';
 import { cn } from '@/lib/utils';
@@ -129,6 +130,11 @@ const accountSessions = ref<AccountSession[]>([]);
 const sessionsLoading = ref(false);
 const sessionsError = ref('');
 const selectedAccountIsInstallSuperAdmin = computed(() => selectedAccount.value?.role === 'super_admin');
+const resetPasswordDialogOpen = ref(false);
+const resetPasswordValue = ref('');
+const resetPasswordConfirm = ref('');
+const resetPasswordError = ref('');
+const resettingPassword = ref(false);
 
 const createForm = ref({
     username: '',
@@ -436,18 +442,39 @@ const deleteAccount = async () => {
     }
 };
 
-const resetPassword = async () => {
+const resetPassword = () => {
     if (!selectedAccount.value) return;
-    const newPassword = window.prompt('请输入新密码');
-    if (!newPassword) return;
+    resetPasswordValue.value = '';
+    resetPasswordConfirm.value = '';
+    resetPasswordError.value = '';
+    resetPasswordDialogOpen.value = true;
+};
+
+const submitResetPassword = async () => {
+    if (!selectedAccount.value) return;
+    const newPassword = resetPasswordValue.value.trim();
+    const confirmPassword = resetPasswordConfirm.value.trim();
+    if (!newPassword) {
+        resetPasswordError.value = '请输入新密码';
+        return;
+    }
+    if (newPassword !== confirmPassword) {
+        resetPasswordError.value = '两次输入的密码不一致';
+        return;
+    }
     actionError.value = '';
+    resetPasswordError.value = '';
+    resettingPassword.value = true;
     try {
         await api.post(`system/accounts/${selectedAccount.value.id}/reset-password`, { new_password: newPassword });
         await refreshSelectedAccount();
         actionMessage.value = '密码已重置';
+        resetPasswordDialogOpen.value = false;
     } catch (error) {
-        actionError.value = '重置密码失败';
+        resetPasswordError.value = '重置密码失败';
         console.error(error);
+    } finally {
+        resettingPassword.value = false;
     }
 };
 
@@ -971,6 +998,52 @@ onMounted(loadAccounts);
                 </div>
             </Transition>
         </Teleport>
+
+        <Dialog :open="resetPasswordDialogOpen" @update:open="value => resetPasswordDialogOpen = value">
+            <DialogContent class="max-w-md">
+                <div data-testid="account-reset-password-dialog">
+                    <DialogHeader>
+                        <DialogTitle>重置密码</DialogTitle>
+                        <DialogDescription>
+                            为 {{ selectedAccount?.username }} 设置新的登录密码。
+                        </DialogDescription>
+                    </DialogHeader>
+                    <div class="mt-4 space-y-3">
+                        <div class="space-y-2">
+                            <label class="text-sm font-medium" for="account-reset-password-input">新密码</label>
+                            <Input
+                                id="account-reset-password-input"
+                                v-model="resetPasswordValue"
+                                type="password"
+                                autocomplete="new-password"
+                                data-testid="account-reset-password-input"
+                            />
+                        </div>
+                        <div class="space-y-2">
+                            <label class="text-sm font-medium" for="account-reset-password-confirm">确认密码</label>
+                            <Input
+                                id="account-reset-password-confirm"
+                                v-model="resetPasswordConfirm"
+                                type="password"
+                                autocomplete="new-password"
+                                data-testid="account-reset-password-confirm"
+                            />
+                        </div>
+                        <p v-if="resetPasswordError" class="text-sm text-destructive">{{ resetPasswordError }}</p>
+                    </div>
+                    <DialogFooter class="mt-5">
+                        <Button variant="outline" @click="resetPasswordDialogOpen = false">取消</Button>
+                        <Button
+                            :disabled="resettingPassword"
+                            data-testid="account-reset-password-submit"
+                            @click="submitResetPassword"
+                        >
+                            确认重置
+                        </Button>
+                    </DialogFooter>
+                </div>
+            </DialogContent>
+        </Dialog>
     </div>
 </template>
 

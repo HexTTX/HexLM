@@ -173,6 +173,35 @@ func TestLoginSuccess(t *testing.T) {
 	assert.True(t, hasRefreshToken, "refresh_token cookie should be set")
 }
 
+func TestLoginIncludesForcePasswordChangeFlag(t *testing.T) {
+	env := setupAuthTestEnv(t)
+	require.NoError(t, env.db.Model(&models.User{}).
+		Where("user_id = ?", env.admin.UserID).
+		Update("force_password_change", true).Error)
+
+	r := gin.New()
+	r.POST("/auth/login", Login)
+
+	body := map[string]any{
+		"username": "admin",
+		"password": "Admin123",
+	}
+	jsonBody, _ := json.Marshal(body)
+	req := httptest.NewRequest(http.MethodPost, "/auth/login", bytes.NewReader(jsonBody))
+	req.Header.Set("Content-Type", "application/json")
+
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	require.Equal(t, http.StatusOK, w.Code)
+
+	var resp map[string]any
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+	user, ok := resp["user"].(map[string]any)
+	require.True(t, ok)
+	require.Equal(t, true, user["force_password_change"])
+}
+
 func TestLoginWrongPassword(t *testing.T) {
 	_ = setupAuthTestEnv(t)
 
@@ -215,6 +244,35 @@ func TestLoginUserNotFound(t *testing.T) {
 	r.ServeHTTP(w, req)
 
 	assert.Equal(t, http.StatusUnauthorized, w.Code)
+}
+
+func TestUpdateProfileClearsForcePasswordChangeWhenPasswordChanges(t *testing.T) {
+	env := setupAuthTestEnv(t)
+	require.NoError(t, env.db.Model(&models.User{}).
+		Where("user_id = ?", env.admin.UserID).
+		Update("force_password_change", true).Error)
+
+	r := gin.New()
+	r.PUT("/auth/me", UpdateProfile)
+
+	body := map[string]any{
+		"old_password": "Admin123",
+		"new_password": "NewSecret123",
+	}
+	jsonBody, _ := json.Marshal(body)
+	req := httptest.NewRequest(http.MethodPut, "/auth/me", bytes.NewReader(jsonBody))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+env.adminToken)
+
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	require.Equal(t, http.StatusOK, w.Code)
+
+	var user models.User
+	require.NoError(t, env.db.Where("user_id = ?", env.admin.UserID).First(&user).Error)
+	require.False(t, user.ForcePasswordChange)
+	require.NoError(t, bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte("NewSecret123")))
 }
 
 // ========== 应用隔离测试 ==========

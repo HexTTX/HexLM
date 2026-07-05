@@ -13,11 +13,12 @@ import (
 
 // LoginResult 登录结果
 type LoginResult struct {
-	UserID    string
-	Username  string
-	Role      string
-	IsAgent   bool
-	AgentInfo *models.Agent // 如果是代理商登录，包含代理商信息
+	UserID              string
+	Username            string
+	Role                string
+	IsAgent             bool
+	ForcePasswordChange bool
+	AgentInfo           *models.Agent // 如果是代理商登录，包含代理商信息
 }
 
 // LoginError 登录错误类型
@@ -75,10 +76,11 @@ func (s *AuthService) ValidateLoginWithContext(username, password, ip string) (*
 		}
 
 		return &LoginResult{
-			UserID:   user.UserID,
-			Username: user.Username,
-			Role:     user.Role,
-			IsAgent:  false,
+			UserID:              user.UserID,
+			Username:            user.Username,
+			Role:                user.Role,
+			IsAgent:             false,
+			ForcePasswordChange: user.ForcePasswordChange,
 		}, nil
 	}
 
