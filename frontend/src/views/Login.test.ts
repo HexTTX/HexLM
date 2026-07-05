@@ -57,6 +57,14 @@ function getBodyElement(selector: string): HTMLElement {
   return element as HTMLElement
 }
 
+function getBodyButtonByText(text: string): HTMLButtonElement {
+  const button = Array.from(document.body.querySelectorAll('button')).find(item => item.textContent?.includes(text))
+  if (!button) {
+    throw new Error(`Unable to find body button with text ${text}`)
+  }
+  return button as HTMLButtonElement
+}
+
 async function setBodyInput(selector: string, value: string) {
   const element = getBodyElement(selector) as HTMLInputElement
   element.value = value
@@ -230,6 +238,72 @@ describe('Login', () => {
     }, { timeout: 5000 })
     expect(useUserStore().user).toEqual({ username: 'admin', role: 'admin', force_password_change: false })
     expect(push).toHaveBeenCalledWith('/')
+  })
+
+  it('opens forced password change dialog for an existing forced session', async () => {
+    const userStore = useUserStore()
+    userStore.setLogin('access-token', { username: 'admin', role: 'admin', force_password_change: true })
+    mockedAuthPut.mockResolvedValueOnce({ data: { message: '更新成功' } })
+
+    await mountLogin()
+
+    expect(getBodyElement('[data-testid="force-password-change-dialog"]').textContent).toContain('必须修改密码')
+
+    await setBodyInput('[data-testid="force-password-change-old"]', 'OldSecret123')
+    await setBodyInput('[data-testid="force-password-change-new"]', 'NewSecret123')
+    await setBodyInput('[data-testid="force-password-change-confirm"]', 'NewSecret123')
+    getBodyElement('[data-testid="force-password-change-submit"]').click()
+    await flushPromises()
+
+    expect(mockedAuthPut).toHaveBeenCalledWith('/auth/me', {
+      old_password: 'OldSecret123',
+      new_password: 'NewSecret123'
+    }, { timeout: 5000 })
+    expect(userStore.user).toEqual({ username: 'admin', role: 'admin', force_password_change: false })
+    expect(push).toHaveBeenCalledWith('/')
+  })
+
+  it('logs out forced session when password change dialog is closed', async () => {
+    const userStore = useUserStore()
+    userStore.setLogin('access-token', { username: 'admin', role: 'admin', force_password_change: true })
+
+    await mountLogin()
+
+    expect(getBodyElement('[data-testid="force-password-change-dialog"]').textContent).toContain('必须修改密码')
+    getBodyButtonByText('Close').click()
+    await flushPromises()
+
+    expect(document.body.querySelector('[data-testid="force-password-change-dialog"]')).toBeNull()
+    expect(userStore.token).toBe('')
+    expect(userStore.user).toBeNull()
+  })
+
+  it('rejects unchanged password before submitting forced password change', async () => {
+    mockedAuthPost.mockResolvedValueOnce({
+      data: {
+        access_token: 'access-token',
+        user: { username: 'admin', role: 'admin', force_password_change: true },
+        expires_in: 3600
+      }
+    })
+    mockedAuthGet
+      .mockResolvedValueOnce({ data: { enabled: true } })
+      .mockResolvedValueOnce({ data: { csrf_token: 'csrf-token' } })
+    const wrapper = await mountLogin()
+
+    await inputByPlaceholder(wrapper, '请输入用户名').setValue('root')
+    await inputByPlaceholder(wrapper, '请输入密码').setValue('old-secret')
+    await inputByPlaceholder(wrapper, '请输入验证码').setValue('abcd')
+    await loginButton(wrapper).trigger('click')
+    await flushPromises()
+
+    await setBodyInput('[data-testid="force-password-change-new"]', 'old-secret')
+    await setBodyInput('[data-testid="force-password-change-confirm"]', 'old-secret')
+    getBodyElement('[data-testid="force-password-change-submit"]').click()
+    await flushPromises()
+
+    expect(getBodyElement('[data-testid="force-password-change-dialog"]').textContent).toContain('新密码不能与当前密码相同')
+    expect(mockedAuthPut).not.toHaveBeenCalled()
   })
 
   it('shows error, clears captcha and refreshes captcha image when login fails', async () => {

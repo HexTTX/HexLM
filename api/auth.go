@@ -399,6 +399,10 @@ func UpdateProfile(c *gin.Context) {
 				c.JSON(http.StatusBadRequest, gin.H{"error": "旧密码错误，请检查后重试"})
 				return
 			}
+			if req.NewPassword == req.OldPassword {
+				c.JSON(http.StatusBadRequest, gin.H{"error": "新密码不能与当前密码相同"})
+				return
+			}
 			if err := validatePasswordStrength(req.NewPassword); err != nil {
 				c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 				return
@@ -462,6 +466,10 @@ func UpdateProfile(c *gin.Context) {
 		}
 		if err := bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(req.OldPassword)); err != nil {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "旧密码错误，请检查后重试"})
+			return
+		}
+		if req.NewPassword == req.OldPassword {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "新密码不能与当前密码相同"})
 			return
 		}
 		if err := validatePasswordStrength(req.NewPassword); err != nil {

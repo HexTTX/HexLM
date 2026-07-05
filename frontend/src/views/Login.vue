@@ -37,6 +37,7 @@ const usernameFocused = ref(false);
 const passwordFocused = ref(false);
 const captchaFocused = ref(false);
 const forcePasswordDialogOpen = ref(false);
+const forcePasswordOld = ref('');
 const forcePasswordNew = ref('');
 const forcePasswordConfirm = ref('');
 const forcePasswordError = ref('');
@@ -74,6 +75,14 @@ const loadCaptchaConfig = async () => {
   refreshCaptcha();
 };
 
+const openForcePasswordDialog = (oldPassword = '') => {
+  forcePasswordOld.value = oldPassword;
+  forcePasswordNew.value = '';
+  forcePasswordConfirm.value = '';
+  forcePasswordError.value = '';
+  forcePasswordDialogOpen.value = true;
+};
+
 onMounted(async () => {
   // 生成随机浮动图形
   for (let i = 0; i < 15; i++) {
@@ -89,6 +98,10 @@ onMounted(async () => {
   }
 
   await loadCaptchaConfig();
+
+  if (userStore.token && userStore.user?.force_password_change) {
+    openForcePasswordDialog();
+  }
 });
 
 const handleLogin = async () => {
@@ -113,10 +126,7 @@ const handleLogin = async () => {
       console.warn('获取 CSRF token 失败', csrfErr);
     }
     if (res.data.user?.force_password_change) {
-      forcePasswordNew.value = '';
-      forcePasswordConfirm.value = '';
-      forcePasswordError.value = '';
-      forcePasswordDialogOpen.value = true;
+      openForcePasswordDialog(password.value);
       return;
     }
 
@@ -136,14 +146,31 @@ const handleLogin = async () => {
 const updateForcePasswordDialogOpen = (open: boolean) => {
   if (open) {
     forcePasswordDialogOpen.value = true;
+    return;
   }
+  forcePasswordDialogOpen.value = false;
+  forcePasswordOld.value = '';
+  forcePasswordNew.value = '';
+  forcePasswordConfirm.value = '';
+  forcePasswordError.value = '';
+  password.value = '';
+  userStore.logout();
 };
 
 const submitForcePasswordChange = async () => {
+  const oldPassword = forcePasswordOld.value.trim();
   const newPassword = forcePasswordNew.value.trim();
   const confirmPassword = forcePasswordConfirm.value.trim();
+  if (!oldPassword) {
+    forcePasswordError.value = '请输入当前密码';
+    return;
+  }
   if (!newPassword) {
     forcePasswordError.value = '请输入新密码';
+    return;
+  }
+  if (newPassword === oldPassword) {
+    forcePasswordError.value = '新密码不能与当前密码相同';
     return;
   }
   if (newPassword !== confirmPassword) {
@@ -155,11 +182,15 @@ const submitForcePasswordChange = async () => {
   forcePasswordError.value = '';
   try {
     await authApi.put('/auth/me', {
-      old_password: password.value,
+      old_password: oldPassword,
       new_password: newPassword,
     }, { timeout: 5000 });
     userStore.updateUser({ force_password_change: false });
     forcePasswordDialogOpen.value = false;
+    forcePasswordOld.value = '';
+    forcePasswordNew.value = '';
+    forcePasswordConfirm.value = '';
+    password.value = '';
     router.push('/');
   } catch (e: unknown) {
     forcePasswordError.value = getErrorMessage(e, '修改密码失败');
@@ -353,6 +384,17 @@ const submitForcePasswordChange = async () => {
             </DialogDescription>
           </DialogHeader>
           <div class="mt-4 space-y-3">
+            <div class="space-y-2">
+              <label class="text-sm font-medium text-slate-700 dark:text-slate-200" for="force-password-change-old">当前密码</label>
+              <Input
+                id="force-password-change-old"
+                v-model="forcePasswordOld"
+                type="password"
+                autocomplete="current-password"
+                placeholder="请输入当前密码"
+                data-testid="force-password-change-old"
+              />
+            </div>
             <div class="space-y-2">
               <label class="text-sm font-medium text-slate-700 dark:text-slate-200" for="force-password-change-new">新密码</label>
               <Input

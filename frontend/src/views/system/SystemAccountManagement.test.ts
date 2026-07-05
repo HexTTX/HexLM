@@ -1,6 +1,8 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createPinia, setActivePinia } from 'pinia'
 import api from '@/lib/axios'
+import { useUserStore } from '@/stores/user'
 import SystemAccountManagement from './SystemAccountManagement.vue'
 
 vi.mock('@/lib/axios', () => ({
@@ -114,6 +116,8 @@ const mockDefaultAccountApi = () => {
 
 describe('SystemAccountManagement', () => {
   beforeEach(() => {
+    setActivePinia(createPinia())
+    localStorage.clear()
     mockDefaultAccountApi()
     mockedApiPost.mockResolvedValue({ data: { success: true } })
     const adminAccount = apiAccounts[0]!
@@ -137,6 +141,7 @@ describe('SystemAccountManagement', () => {
 
   afterEach(() => {
     document.body.innerHTML = ''
+    localStorage.clear()
     vi.clearAllMocks()
     vi.restoreAllMocks()
   })
@@ -631,5 +636,21 @@ describe('SystemAccountManagement', () => {
     getBodyElement('[data-testid="account-sessions-revoke"]').click()
     await flushPromises()
     expect(mockedApiPost).toHaveBeenCalledWith('system/accounts/admin/sessions/revoke')
+  })
+
+  it('syncs local user state when forcing password change for the current account', async () => {
+    const userStore = useUserStore()
+    userStore.setLogin('admin-token', { id: 'admin', username: 'admin', role: 'super_admin' })
+    const wrapper = mount(SystemAccountManagement)
+    await flushPromises()
+
+    await wrapper.get('[data-testid="account-row-action-admin-detail"]').trigger('click')
+    await flushPromises()
+    getBodyElement('[data-testid="account-detail-tab-security"]').click()
+    await flushPromises()
+    getBodyElement('[data-testid="account-security-force-password-change"]').click()
+    await flushPromises()
+
+    expect(userStore.user?.force_password_change).toBe(true)
   })
 })

@@ -23,6 +23,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import IdenticonAvatar from '@/components/IdenticonAvatar.vue';
 import api from '@/lib/axios';
 import { cn } from '@/lib/utils';
+import { useUserStore } from '@/stores/user';
 
 type AccountRole = 'super_admin' | 'admin' | 'auditor' | 'readonly_ops';
 type AccountStatus = 'enabled' | 'disabled' | 'locked' | 'pending';
@@ -118,6 +119,7 @@ const searchKeyword = ref('');
 const statusFilter = ref<AccountStatus | 'all'>('all');
 const roleFilter = ref<AccountRole | 'all'>('all');
 const selectedAccount = ref<AdminAccount | null>(null);
+const userStore = useUserStore();
 const drawerMode = ref<'create' | 'detail' | null>(null);
 const activeDetailTab = ref<DetailTab>('profile');
 const forcePasswordChange = ref(true);
@@ -481,9 +483,14 @@ const submitResetPassword = async () => {
 const setForcePasswordChangeAction = async () => {
     if (!selectedAccount.value) return;
     actionError.value = '';
+    const targetAccount = selectedAccount.value;
+    const isCurrentAccount = userStore.user?.id === targetAccount.id || userStore.user?.username === targetAccount.username;
     try {
-        await api.post(`system/accounts/${selectedAccount.value.id}/force-password-change`, { force: true });
+        await api.post(`system/accounts/${targetAccount.id}/force-password-change`, { force: true });
         await refreshSelectedAccount();
+        if (isCurrentAccount) {
+            userStore.updateUser({ force_password_change: true });
+        }
         actionMessage.value = '已设置强制改密';
     } catch (error) {
         actionError.value = '设置强制改密失败';

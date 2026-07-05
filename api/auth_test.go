@@ -275,6 +275,39 @@ func TestUpdateProfileClearsForcePasswordChangeWhenPasswordChanges(t *testing.T)
 	require.NoError(t, bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte("NewSecret123")))
 }
 
+func TestUpdateProfileRejectsUnchangedAdminPassword(t *testing.T) {
+	env := setupAuthTestEnv(t)
+	require.NoError(t, env.db.Model(&models.User{}).
+		Where("user_id = ?", env.admin.UserID).
+		Update("force_password_change", true).Error)
+
+	r := gin.New()
+	r.PUT("/auth/me", UpdateProfile)
+
+	body := map[string]any{
+		"old_password": "Admin123",
+		"new_password": "Admin123",
+	}
+	jsonBody, _ := json.Marshal(body)
+	req := httptest.NewRequest(http.MethodPut, "/auth/me", bytes.NewReader(jsonBody))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+env.adminToken)
+
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	require.Equal(t, http.StatusBadRequest, w.Code)
+
+	var resp map[string]any
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+	require.Contains(t, resp["error"], "新密码不能与当前密码相同")
+
+	var user models.User
+	require.NoError(t, env.db.Where("user_id = ?", env.admin.UserID).First(&user).Error)
+	require.True(t, user.ForcePasswordChange)
+	require.NoError(t, bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte("Admin123")))
+}
+
 // ========== 应用隔离测试 ==========
 
 func TestAppIsolation(t *testing.T) {
