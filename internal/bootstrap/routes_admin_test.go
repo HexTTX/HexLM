@@ -35,4 +35,8 @@ func TestAdminSystemAccountRouteRegistered(t *testing.T) {
 
 	routes := registeredRouteSet(router)
 	require.True(t, routes[http.MethodGet+" /api/v1/system/accounts"], "/system/accounts route must be registered")
+	require.True(t, routes[http.MethodPost+" /api/v1/system/accounts"], "/system/accounts create route must be registered")
+	require.True(t, routes[http.MethodGet+" /api/v1/system/accounts/:id"], "/system/accounts/:id detail route must be registered")
+	require.True(t, routes[http.MethodPut+" /api/v1/system/accounts/:id"], "/system/accounts/:id update route must be registered")
+	require.True(t, routes[http.MethodDelete+" /api/v1/system/accounts/:id"], "/system/accounts/:id delete route must be registered")
 }

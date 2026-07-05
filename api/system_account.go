@@ -1,17 +1,137 @@
 package api
 
 import (
+	"errors"
 	"net/http"
+
+	"hexlm/internal/services"
 
 	"github.com/gin-gonic/gin"
 )
 
+type systemAccountCreateRequest struct {
+	Username    string `json:"username"`
+	Password    string `json:"password"`
+	DisplayName string `json:"display_name"`
+	Email       string `json:"email"`
+	Role        string `json:"role"`
+	Status      string `json:"status"`
+	Note        string `json:"note"`
+}
+
+type systemAccountUpdateRequest struct {
+	DisplayName *string `json:"display_name"`
+	Email       *string `json:"email"`
+	Role        *string `json:"role"`
+	Status      *string `json:"status"`
+	Note        *string `json:"note"`
+}
+
 func GetSystemAccounts(c *gin.Context) {
-	result, err := serviceProvider().AdminAccount().ListAccounts()
+	result, err := serviceProvider().AdminAccount().ListAccounts(services.AdminAccountListFilters{
+		Keyword: c.Query("keyword"),
+		Role:    c.Query("role"),
+		Status:  c.Query("status"),
+	})
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "获取账户列表失败"})
 		return
 	}
 
 	c.JSON(http.StatusOK, result)
+}
+
+func GetSystemAccount(c *gin.Context) {
+	account, err := serviceProvider().AdminAccount().GetAccount(c.Param("id"))
+	if err != nil {
+		writeSystemAccountError(c, err, "获取账户详情失败")
+		return
+	}
+
+	c.JSON(http.StatusOK, account)
+}
+
+func CreateSystemAccount(c *gin.Context) {
+	var req systemAccountCreateRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "请求参数无效"})
+		return
+	}
+
+	account, err := serviceProvider().AdminAccount().CreateAccount(services.AdminAccountCreateInput{
+		Username:    req.Username,
+		Password:    req.Password,
+		DisplayName: req.DisplayName,
+		Email:       req.Email,
+		Role:        req.Role,
+		Status:      req.Status,
+		Note:        req.Note,
+	}, systemAccountOperationContext(c))
+	if err != nil {
+		writeSystemAccountError(c, err, "创建账户失败")
+		return
+	}
+
+	c.JSON(http.StatusOK, account)
+}
+
+func UpdateSystemAccount(c *gin.Context) {
+	var req systemAccountUpdateRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "请求参数无效"})
+		return
+	}
+
+	account, err := serviceProvider().AdminAccount().UpdateAccount(c.Param("id"), services.AdminAccountUpdateInput{
+		DisplayName: req.DisplayName,
+		Email:       req.Email,
+		Role:        req.Role,
+		Status:      req.Status,
+		Note:        req.Note,
+	}, systemAccountOperationContext(c))
+	if err != nil {
+		writeSystemAccountError(c, err, "更新账户失败")
+		return
+	}
+
+	c.JSON(http.StatusOK, account)
+}
+
+func DeleteSystemAccount(c *gin.Context) {
+	currentUserID, err := getUserID(c)
+	if err != nil {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "登录已过期，请重新登录"})
+		return
+	}
+
+	if err := serviceProvider().AdminAccount().DeleteAccount(c.Param("id"), currentUserID, systemAccountOperationContext(c)); err != nil {
+		writeSystemAccountError(c, err, "删除账户失败")
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"success": true})
+}
+
+func systemAccountOperationContext(c *gin.Context) services.AdminAccountOperationContext {
+	userID, _ := getUserID(c)
+	return services.AdminAccountOperationContext{
+		UserID:    userID,
+		IP:        c.ClientIP(),
+		UserAgent: c.GetHeader("User-Agent"),
+	}
+}
+
+func writeSystemAccountError(c *gin.Context, err error, fallback string) {
+	switch {
+	case errors.Is(err, services.ErrAdminAccountNotFound):
+		c.JSON(http.StatusNotFound, gin.H{"error": "账户不存在"})
+	case errors.Is(err, services.ErrAdminAccountInvalidInput):
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+	case errors.Is(err, services.ErrAdminAccountCannotDeleteSelf):
+		c.JSON(http.StatusConflict, gin.H{"error": "不能删除当前登录账户"})
+	case errors.Is(err, services.ErrAdminAccountCannotDeleteLastAdmin):
+		c.JSON(http.StatusConflict, gin.H{"error": "不能删除最后一个可登录管理员账户"})
+	default:
+		c.JSON(http.StatusInternalServerError, gin.H{"error": fallback})
+	}
 }
