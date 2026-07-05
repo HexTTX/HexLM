@@ -290,7 +290,8 @@ describe('SystemAccountManagement', () => {
     expect(document.body.querySelector('[data-testid="account-create-display-name"]')).toBeNull()
     getBodyElement('[data-testid="account-create-password"]')
     getBodyElement('[data-testid="account-create-email"]')
-    getBodyElement('[data-testid="account-create-role"]')
+    const createRole = getBodyElement('[data-testid="account-create-role"]')
+    expect(createRole.textContent).not.toContain('超级管理员')
     getBodyElement('[data-testid="account-create-status"]')
     getBodyElement('[data-testid="account-create-force-password-change"]')
     getBodyElement('[data-testid="account-create-note"]')
@@ -345,6 +346,12 @@ describe('SystemAccountManagement', () => {
     expect(footerDeleteButton.className).not.toContain('h-8')
     expect(footerDeleteButton.className).not.toContain('w-8')
     expect(footerDeleteButton.className).toContain('border')
+    const statusSelect = getBodyElement('[data-testid="account-profile-status"]').querySelector('select') as HTMLSelectElement
+    const roleSelect = getBodyElement('[data-testid="account-profile-role"]').querySelector('select') as HTMLSelectElement
+    expect(statusSelect.disabled).toBe(true)
+    expect(roleSelect.disabled).toBe(true)
+    expect(statusSelect.title).toContain('安装时创建')
+    expect(roleSelect.title).toContain('安装时创建')
 
     const detailTabs = getBodyElement('[data-testid="account-detail-tabs"]')
     expect(detailTabs.className).toContain('grid-cols-4')
@@ -356,7 +363,8 @@ describe('SystemAccountManagement', () => {
     getBodyElement('[data-testid="account-detail-tab-security"]').click()
     await flushPromises()
     expect(getBodyElement('[data-testid="account-detail-security"]').textContent).toContain('二次验证')
-    expect(getBodyElement('[data-testid="account-detail-security"]').textContent).toContain('强制下次登录改密')
+    expect(getBodyElement('[data-testid="account-detail-security"]').textContent).toContain('必须改密')
+    expect(getBodyElement('[data-testid="account-detail-security"]').textContent).not.toContain('发送验证邮件')
 
     getBodyElement('[data-testid="account-detail-tab-sessions"]').click()
     await flushPromises()
@@ -458,7 +466,7 @@ describe('SystemAccountManagement', () => {
     expect(getBodyElement('[data-testid="account-profile-created"]').compareDocumentPosition(getBodyElement('[data-testid="account-profile-last-changed"]')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
-  it('places account status before email settings and replaces email state with role selection', async () => {
+  it('shows install-created super admin status and role controls as disabled in the drawer', async () => {
     const wrapper = mount(SystemAccountManagement)
     await flushPromises()
 
@@ -469,6 +477,32 @@ describe('SystemAccountManagement', () => {
     expect(profile.textContent).not.toContain('邮箱状态')
     expect(document.body.querySelector('[data-testid="account-profile-email-state"]')).toBeNull()
     expect(document.body.querySelector('[data-testid="account-row-action-admin-permissions"]')).toBeNull()
+    const statusField = getBodyElement('[data-testid="account-profile-status"]')
+    const roleField = getBodyElement('[data-testid="account-profile-role"]')
+    const statusSelect = statusField.querySelector('select') as HTMLSelectElement
+    const roleSelect = roleField.querySelector('select') as HTMLSelectElement
+
+    expect(statusField.textContent).toContain('账户状态')
+    expect(roleField.textContent).toContain('权限角色')
+    expect(statusSelect.value).toBe('enabled')
+    expect(roleSelect.value).toBe('super_admin')
+    expect(statusSelect.disabled).toBe(true)
+    expect(roleSelect.disabled).toBe(true)
+    expect(statusSelect.title).toContain('安装时创建')
+    expect(roleSelect.title).toContain('安装时创建')
+  })
+
+  it('keeps account status before email settings and role selection for regular accounts', async () => {
+    const wrapper = mount(SystemAccountManagement)
+    await flushPromises()
+
+    await wrapper.get('[data-testid="account-row-action-auditor-detail"]').trigger('click')
+    await flushPromises()
+
+    const profile = getBodyElement('[data-testid="account-detail-profile"]')
+    expect(profile.textContent).not.toContain('邮箱状态')
+    expect(document.body.querySelector('[data-testid="account-profile-email-state"]')).toBeNull()
+    expect(document.body.querySelector('[data-testid="account-row-action-auditor-permissions"]')).toBeNull()
 
     const statusField = getBodyElement('[data-testid="account-profile-status"]')
     const emailField = getBodyElement('[data-testid="account-profile-email"]')
@@ -477,7 +511,7 @@ describe('SystemAccountManagement', () => {
     expect(statusField.textContent).toContain('账户状态')
     expect(emailField.textContent).toContain('邮箱设置')
     expect(roleField.textContent).toContain('权限角色')
-    expect((roleField.querySelector('select') as HTMLSelectElement).value).toBe('super_admin')
+    expect((roleField.querySelector('select') as HTMLSelectElement).value).toBe('auditor')
     expect(statusField.compareDocumentPosition(emailField) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(emailField.compareDocumentPosition(roleField) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
@@ -538,6 +572,10 @@ describe('SystemAccountManagement', () => {
     expect(mockedApiPut).toHaveBeenCalledWith('system/accounts/admin', expect.not.objectContaining({
       display_name: expect.anything(),
     }))
+    expect(mockedApiPut).toHaveBeenCalledWith('system/accounts/admin', expect.not.objectContaining({
+      role: expect.anything(),
+      status: expect.anything(),
+    }))
   })
 
   it('deletes an account through the delete API after confirmation', async () => {
@@ -567,13 +605,18 @@ describe('SystemAccountManagement', () => {
     await flushPromises()
     getBodyElement('[data-testid="account-security-unlock"]').click()
     await flushPromises()
-    getBodyElement('[data-testid="account-security-send-email"]').click()
-    await flushPromises()
+
+    const securityActions = getBodyElement('[data-testid="account-security-actions"]')
+    expect(securityActions.className).toContain('grid-cols-3')
+    expect(getBodyElement('[data-testid="account-security-reset-password"]').textContent).toContain('重置密码')
+    expect(getBodyElement('[data-testid="account-security-force-password-change"]').textContent).toContain('必须改密')
+    expect(getBodyElement('[data-testid="account-security-unlock"]').textContent).toContain('解除锁定')
+    expect(document.body.querySelector('[data-testid="account-security-send-email"]')).toBeNull()
 
     expect(mockedApiPost).toHaveBeenCalledWith('system/accounts/admin/reset-password', { new_password: 'NewSecret123' })
     expect(mockedApiPost).toHaveBeenCalledWith('system/accounts/admin/force-password-change', { force: true })
     expect(mockedApiPost).toHaveBeenCalledWith('system/accounts/admin/unlock')
-    expect(mockedApiPost).toHaveBeenCalledWith('system/accounts/admin/send-verification-email')
+    expect(mockedApiPost).not.toHaveBeenCalledWith('system/accounts/admin/send-verification-email')
 
     getBodyElement('[data-testid="account-detail-tab-sessions"]').click()
     await flushPromises()

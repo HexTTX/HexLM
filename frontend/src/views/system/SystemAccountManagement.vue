@@ -7,7 +7,6 @@ import {
     FileClock,
     KeyRound,
     LockKeyhole,
-    Mail,
     MonitorUp,
     Plus,
     Save,
@@ -129,6 +128,7 @@ const savingAccount = ref(false);
 const accountSessions = ref<AccountSession[]>([]);
 const sessionsLoading = ref(false);
 const sessionsError = ref('');
+const selectedAccountIsInstallSuperAdmin = computed(() => selectedAccount.value?.role === 'super_admin');
 
 const createForm = ref({
     username: '',
@@ -401,12 +401,15 @@ const saveAccount = async () => {
     actionMessage.value = '';
     savingAccount.value = true;
     try {
-        const response = await api.put<SystemAccountResponse>(`system/accounts/${selectedAccount.value.id}`, {
+        const payload: Partial<Pick<SystemAccountResponse, 'email' | 'role' | 'status' | 'note'>> = {
             email: editForm.value.email,
-            role: editForm.value.role,
-            status: editForm.value.status,
             note: editForm.value.note,
-        });
+        };
+        if (!selectedAccountIsInstallSuperAdmin.value) {
+            payload.role = editForm.value.role;
+            payload.status = editForm.value.status;
+        }
+        const response = await api.put<SystemAccountResponse>(`system/accounts/${selectedAccount.value.id}`, payload);
         selectedAccount.value = normalizeAccount(response.data);
         syncEditForm(selectedAccount.value);
         await loadAccounts();
@@ -470,18 +473,6 @@ const unlockAccount = async () => {
         actionMessage.value = '账户已解锁';
     } catch (error) {
         actionError.value = '解锁账户失败';
-        console.error(error);
-    }
-};
-
-const sendVerificationEmail = async () => {
-    if (!selectedAccount.value) return;
-    actionError.value = '';
-    try {
-        await api.post(`system/accounts/${selectedAccount.value.id}/send-verification-email`);
-        actionMessage.value = '验证邮件已发送';
-    } catch (error) {
-        actionError.value = '验证邮件发送失败';
         console.error(error);
     }
 };
@@ -751,9 +742,18 @@ onMounted(loadAccounts);
                                         </div>
                                     </div>
                                 </div>
-                                <label class="space-y-1.5 text-sm font-medium" data-testid="account-profile-status">
+                                <label
+                                    class="space-y-1.5 text-sm font-medium"
+                                    :title="selectedAccountIsInstallSuperAdmin ? '安装时创建的超级管理员账户状态不允许在此处修改' : undefined"
+                                    data-testid="account-profile-status"
+                                >
                                     <span>账户状态</span>
-                                    <select v-model="editForm.status" class="h-8 w-full rounded-md border border-input bg-background px-3 text-sm shadow-sm">
+                                    <select
+                                        v-model="editForm.status"
+                                        class="h-8 w-full rounded-md border border-input bg-background px-3 text-sm shadow-sm disabled:cursor-not-allowed disabled:opacity-60"
+                                        :disabled="selectedAccountIsInstallSuperAdmin"
+                                        :title="selectedAccountIsInstallSuperAdmin ? '安装时创建的超级管理员账户状态不允许在此处修改' : undefined"
+                                    >
                                         <option value="enabled">启用</option>
                                         <option value="disabled">禁用</option>
                                         <option value="locked">锁定</option>
@@ -764,9 +764,18 @@ onMounted(loadAccounts);
                                     <span>邮箱设置</span>
                                     <Input v-model="editForm.email" placeholder="未设置邮箱" class="h-8" />
                                 </label>
-                                <label class="space-y-1.5 text-sm font-medium" data-testid="account-profile-role">
+                                <label
+                                    class="space-y-1.5 text-sm font-medium"
+                                    :title="selectedAccountIsInstallSuperAdmin ? '安装时创建的超级管理员权限角色不允许在此处修改' : undefined"
+                                    data-testid="account-profile-role"
+                                >
                                     <span>权限角色</span>
-                                    <select v-model="editForm.role" class="h-8 w-full rounded-md border border-input bg-background px-3 text-sm shadow-sm">
+                                    <select
+                                        v-model="editForm.role"
+                                        class="h-8 w-full rounded-md border border-input bg-background px-3 text-sm shadow-sm disabled:cursor-not-allowed disabled:opacity-60"
+                                        :disabled="selectedAccountIsInstallSuperAdmin"
+                                        :title="selectedAccountIsInstallSuperAdmin ? '安装时创建的超级管理员权限角色不允许在此处修改' : undefined"
+                                    >
                                         <option value="super_admin">超级管理员</option>
                                         <option value="admin">管理员</option>
                                         <option value="auditor">审计员</option>
@@ -833,11 +842,10 @@ onMounted(loadAccounts);
                                 </div>
                             </div>
                             <Separator />
-                            <div class="grid gap-2 sm:grid-cols-2">
-                                <Button variant="outline" class="h-8 justify-start gap-2" data-testid="account-security-reset-password" @click="resetPassword"><KeyRound class="h-4 w-4" />重置密码</Button>
-                                <Button variant="outline" class="h-8 justify-start gap-2" data-testid="account-security-force-password-change" @click="setForcePasswordChangeAction"><LockKeyhole class="h-4 w-4" />强制下次登录改密</Button>
-                                <Button variant="outline" class="h-8 justify-start gap-2" data-testid="account-security-unlock" @click="unlockAccount"><Activity class="h-4 w-4" />解除安全锁定</Button>
-                                <Button variant="outline" class="h-8 justify-start gap-2" data-testid="account-security-send-email" @click="sendVerificationEmail"><Mail class="h-4 w-4" />发送验证邮件</Button>
+                            <div class="grid grid-cols-3 gap-2" data-testid="account-security-actions">
+                                <Button variant="outline" class="h-8 justify-center gap-2 px-2" data-testid="account-security-reset-password" @click="resetPassword"><KeyRound class="h-4 w-4" />重置密码</Button>
+                                <Button variant="outline" class="h-8 justify-center gap-2 px-2" data-testid="account-security-force-password-change" @click="setForcePasswordChangeAction"><LockKeyhole class="h-4 w-4" />必须改密</Button>
+                                <Button variant="outline" class="h-8 justify-center gap-2 px-2" data-testid="account-security-unlock" @click="unlockAccount"><Activity class="h-4 w-4" />解除锁定</Button>
                             </div>
                             <div v-if="actionMessage" class="rounded-md border border-emerald-500/20 bg-emerald-500/10 p-3 text-xs text-emerald-700">{{ actionMessage }}</div>
                             <div v-if="actionError" class="rounded-md border border-destructive/20 bg-destructive/10 p-3 text-xs text-destructive">{{ actionError }}</div>
