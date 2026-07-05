@@ -55,6 +55,17 @@ interface AdminAccount {
     avatar?: AccountAvatar;
 }
 
+interface AccountSession {
+    id: string;
+    appId: string;
+    deviceId: string;
+    deviceInfo: string;
+    ip: string;
+    userAgent: string;
+    status: string;
+    lastHeartbeatAt: string;
+}
+
 interface SystemAccountResponse {
     id?: string;
     username?: string;
@@ -74,12 +85,29 @@ interface SystemAccountResponse {
     last_success_login?: string;
     last_failed_login?: string;
     note?: string;
+    force_password_change?: boolean;
     avatar?: Partial<AccountAvatar>;
 }
 
 interface SystemAccountListResponse {
     total: number;
     items: SystemAccountResponse[];
+}
+
+interface SystemAccountSessionResponse {
+    id?: string;
+    app_id?: string;
+    device_id?: string;
+    device_info?: string;
+    ip?: string;
+    user_agent?: string;
+    status?: string;
+    last_heartbeat_at?: string;
+}
+
+interface SystemAccountSessionListResponse {
+    total: number;
+    items: SystemAccountSessionResponse[];
 }
 
 interface RoleMeta {
@@ -99,6 +127,32 @@ const selectedAccount = ref<AdminAccount | null>(null);
 const drawerMode = ref<'create' | 'detail' | null>(null);
 const activeDetailTab = ref<DetailTab>('profile');
 const forcePasswordChange = ref(true);
+const accountsLoading = ref(false);
+const accountsError = ref('');
+const actionError = ref('');
+const actionMessage = ref('');
+const savingAccount = ref(false);
+const accountSessions = ref<AccountSession[]>([]);
+const sessionsLoading = ref(false);
+const sessionsError = ref('');
+
+const createForm = ref({
+    username: '',
+    password: '',
+    displayName: '',
+    email: '',
+    role: 'admin' as AccountRole,
+    status: 'enabled' as AccountStatus,
+    note: '',
+});
+
+const editForm = ref({
+    displayName: '',
+    email: '',
+    role: 'admin' as AccountRole,
+    status: 'enabled' as AccountStatus,
+    note: '',
+});
 
 const roleMeta: Record<AccountRole, RoleMeta> = {
     super_admin: {
@@ -126,73 +180,7 @@ const statusMeta: Record<AccountStatus, StateMeta> = {
     pending: { label: '待初始化', class: 'bg-sky-500/10 text-sky-700 border-sky-500/20' },
 };
 
-const fallbackAccounts: AdminAccount[] = [
-    {
-        id: 'admin',
-        username: 'admin',
-        displayName: '系统管理员',
-        email: 'admin@hexlm.local',
-        role: 'super_admin',
-        status: 'enabled',
-        emailState: 'verified',
-        activeSessions: 2,
-        createdAt: '2026-05-31 10:18',
-        lastLoginAt: '2026-07-05 01:48',
-        lastChangedAt: '2026-07-04 23:16',
-        twoFactorEnabled: true,
-        passwordState: '正常',
-        failedLoginCount: 0,
-        lockedReason: '无',
-        lastSuccessLogin: '2026-07-05 01:48 / 127.0.0.1',
-        lastFailedLogin: '2026-07-03 21:10 / 10.0.0.8',
-        note: '系统主控账户，仅用于核心配置变更。',
-        avatar: { seed: 'admin', color: '#2563eb', initials: '系' },
-    },
-    {
-        id: 'auditor',
-        username: 'audit',
-        displayName: '审计员',
-        email: 'audit@hexlm.local',
-        role: 'auditor',
-        status: 'enabled',
-        emailState: 'pending',
-        activeSessions: 1,
-        createdAt: '2026-06-12 14:05',
-        lastLoginAt: '2026-07-04 20:24',
-        lastChangedAt: '2026-07-01 09:30',
-        twoFactorEnabled: false,
-        passwordState: '首次登录后已修改',
-        failedLoginCount: 1,
-        lockedReason: '无',
-        lastSuccessLogin: '2026-07-04 20:24 / 10.0.0.21',
-        lastFailedLogin: '2026-07-02 08:41 / 10.0.0.21',
-        note: '只读审计账户，用于检查操作日志和资金变动。',
-        avatar: { seed: 'auditor', color: '#059669', initials: '审' },
-    },
-    {
-        id: 'ops',
-        username: 'ops-readonly',
-        displayName: '只读运维',
-        email: '',
-        role: 'readonly_ops',
-        status: 'locked',
-        emailState: 'missing',
-        activeSessions: 0,
-        createdAt: '2026-06-20 09:42',
-        lastLoginAt: '从未登录',
-        lastChangedAt: '2026-07-05 00:12',
-        twoFactorEnabled: false,
-        passwordState: '需要重置',
-        failedLoginCount: 5,
-        lockedReason: '连续登录失败触发安全锁定',
-        lastSuccessLogin: '无',
-        lastFailedLogin: '2026-07-05 00:12 / 10.0.0.32',
-        note: '临时运维观察账户，当前因失败登录被锁定。',
-        avatar: { seed: 'ops', color: '#ca8a04', initials: '只' },
-    },
-];
-
-const accounts = ref<AdminAccount[]>([...fallbackAccounts]);
+const accounts = ref<AdminAccount[]>([]);
 
 const detailTabs: Array<{ key: DetailTab; label: string; icon: typeof UserCog }> = [
     { key: 'profile', label: '信息', icon: UserCog },
@@ -279,13 +267,25 @@ const normalizeAccount = (account: SystemAccountResponse): AdminAccount => {
 };
 
 const loadAccounts = async () => {
+    accountsLoading.value = true;
+    accountsError.value = '';
     try {
-        const response = await api.get<SystemAccountListResponse>('system/accounts');
+        const response = await api.get<SystemAccountListResponse>('system/accounts', {
+            params: {
+                keyword: searchKeyword.value.trim() || undefined,
+                status: statusFilter.value === 'all' ? undefined : statusFilter.value,
+                role: roleFilter.value === 'all' ? undefined : roleFilter.value,
+            },
+        });
         if (Array.isArray(response.data.items)) {
             accounts.value = response.data.items.map(normalizeAccount);
         }
-    } catch {
-        accounts.value = [...fallbackAccounts];
+    } catch (error) {
+        accounts.value = [];
+        accountsError.value = '账户列表加载失败';
+        console.error(error);
+    } finally {
+        accountsLoading.value = false;
     }
 };
 
@@ -294,17 +294,233 @@ const openCreateDrawer = () => {
     selectedAccount.value = null;
     activeDetailTab.value = 'profile';
     forcePasswordChange.value = true;
+    actionError.value = '';
+    actionMessage.value = '';
+    createForm.value = {
+        username: '',
+        password: '',
+        displayName: '',
+        email: '',
+        role: 'admin',
+        status: 'enabled',
+        note: '',
+    };
 };
 
-const openDetailDrawer = (account: AdminAccount, tab: DetailTab = 'profile') => {
+const syncEditForm = (account: AdminAccount) => {
+    editForm.value = {
+        displayName: account.displayName,
+        email: account.email,
+        role: account.role,
+        status: account.status,
+        note: account.note,
+    };
+};
+
+const openDetailDrawer = async (account: AdminAccount, tab: DetailTab = 'profile') => {
     selectedAccount.value = account;
+    syncEditForm(account);
     drawerMode.value = 'detail';
-    activeDetailTab.value = tab;
+    actionError.value = '';
+    actionMessage.value = '';
+    await loadAccountDetail(account.id);
+    await setActiveDetailTab(tab);
 };
 
 const closeDrawer = () => {
     drawerMode.value = null;
     selectedAccount.value = null;
+    accountSessions.value = [];
+    actionError.value = '';
+    actionMessage.value = '';
+};
+
+const loadAccountDetail = async (id: string) => {
+    try {
+        const response = await api.get<SystemAccountResponse>(`system/accounts/${id}`);
+        const account = normalizeAccount(response.data);
+        selectedAccount.value = account;
+        syncEditForm(account);
+    } catch (error) {
+        actionError.value = '账户详情加载失败';
+        console.error(error);
+    }
+};
+
+const normalizeSession = (session: SystemAccountSessionResponse): AccountSession => ({
+    id: session.id ?? '',
+    appId: session.app_id ?? '',
+    deviceId: session.device_id ?? '',
+    deviceInfo: session.device_info ?? '',
+    ip: session.ip ?? '',
+    userAgent: session.user_agent ?? '',
+    status: session.status ?? 'offline',
+    lastHeartbeatAt: formatDateTime(session.last_heartbeat_at, '无'),
+});
+
+const loadAccountSessions = async () => {
+    if (!selectedAccount.value) return;
+    sessionsLoading.value = true;
+    sessionsError.value = '';
+    try {
+        const response = await api.get<SystemAccountSessionListResponse>(`system/accounts/${selectedAccount.value.id}/sessions`);
+        accountSessions.value = Array.isArray(response.data.items)
+            ? response.data.items.map(normalizeSession)
+            : [];
+    } catch (error) {
+        accountSessions.value = [];
+        sessionsError.value = '账户会话加载失败';
+        console.error(error);
+    } finally {
+        sessionsLoading.value = false;
+    }
+};
+
+const setActiveDetailTab = async (tab: DetailTab) => {
+    activeDetailTab.value = tab;
+    if (tab === 'sessions') {
+        await loadAccountSessions();
+    }
+};
+
+const refreshSelectedAccount = async () => {
+    if (!selectedAccount.value) return;
+    await loadAccountDetail(selectedAccount.value.id);
+    await loadAccounts();
+};
+
+const createAccount = async () => {
+    actionError.value = '';
+    actionMessage.value = '';
+    savingAccount.value = true;
+    try {
+        const response = await api.post<SystemAccountResponse>('system/accounts', {
+            username: createForm.value.username,
+            password: createForm.value.password,
+            display_name: createForm.value.displayName,
+            email: createForm.value.email,
+            role: createForm.value.role,
+            status: createForm.value.status,
+            note: createForm.value.note,
+        });
+        const created = normalizeAccount(response.data);
+        if (forcePasswordChange.value) {
+            await api.post(`system/accounts/${created.id}/force-password-change`, { force: true });
+        }
+        await loadAccounts();
+        closeDrawer();
+    } catch (error) {
+        actionError.value = '创建账户失败';
+        console.error(error);
+    } finally {
+        savingAccount.value = false;
+    }
+};
+
+const saveAccount = async () => {
+    if (!selectedAccount.value) return;
+    actionError.value = '';
+    actionMessage.value = '';
+    savingAccount.value = true;
+    try {
+        const response = await api.put<SystemAccountResponse>(`system/accounts/${selectedAccount.value.id}`, {
+            display_name: editForm.value.displayName,
+            email: editForm.value.email,
+            role: editForm.value.role,
+            status: editForm.value.status,
+            note: editForm.value.note,
+        });
+        selectedAccount.value = normalizeAccount(response.data);
+        syncEditForm(selectedAccount.value);
+        await loadAccounts();
+        actionMessage.value = '账户已保存';
+    } catch (error) {
+        actionError.value = '保存账户失败';
+        console.error(error);
+    } finally {
+        savingAccount.value = false;
+    }
+};
+
+const deleteAccount = async () => {
+    if (!selectedAccount.value) return;
+    if (!window.confirm(`删除账户 ${selectedAccount.value.displayName}？`)) return;
+    actionError.value = '';
+    try {
+        await api.delete(`system/accounts/${selectedAccount.value.id}`);
+        await loadAccounts();
+        closeDrawer();
+    } catch (error) {
+        actionError.value = '删除账户失败';
+        console.error(error);
+    }
+};
+
+const resetPassword = async () => {
+    if (!selectedAccount.value) return;
+    const newPassword = window.prompt('请输入新密码');
+    if (!newPassword) return;
+    actionError.value = '';
+    try {
+        await api.post(`system/accounts/${selectedAccount.value.id}/reset-password`, { new_password: newPassword });
+        await refreshSelectedAccount();
+        actionMessage.value = '密码已重置';
+    } catch (error) {
+        actionError.value = '重置密码失败';
+        console.error(error);
+    }
+};
+
+const setForcePasswordChangeAction = async () => {
+    if (!selectedAccount.value) return;
+    actionError.value = '';
+    try {
+        await api.post(`system/accounts/${selectedAccount.value.id}/force-password-change`, { force: true });
+        await refreshSelectedAccount();
+        actionMessage.value = '已设置强制改密';
+    } catch (error) {
+        actionError.value = '设置强制改密失败';
+        console.error(error);
+    }
+};
+
+const unlockAccount = async () => {
+    if (!selectedAccount.value) return;
+    actionError.value = '';
+    try {
+        await api.post(`system/accounts/${selectedAccount.value.id}/unlock`);
+        await refreshSelectedAccount();
+        actionMessage.value = '账户已解锁';
+    } catch (error) {
+        actionError.value = '解锁账户失败';
+        console.error(error);
+    }
+};
+
+const sendVerificationEmail = async () => {
+    if (!selectedAccount.value) return;
+    actionError.value = '';
+    try {
+        await api.post(`system/accounts/${selectedAccount.value.id}/send-verification-email`);
+        actionMessage.value = '验证邮件已发送';
+    } catch (error) {
+        actionError.value = '验证邮件发送失败';
+        console.error(error);
+    }
+};
+
+const revokeSessions = async () => {
+    if (!selectedAccount.value) return;
+    actionError.value = '';
+    try {
+        await api.post(`system/accounts/${selectedAccount.value.id}/sessions/revoke`);
+        await loadAccountSessions();
+        await refreshSelectedAccount();
+        actionMessage.value = '会话已注销';
+    } catch (error) {
+        actionError.value = '注销会话失败';
+        console.error(error);
+    }
 };
 
 onMounted(loadAccounts);
@@ -370,7 +586,9 @@ onMounted(loadAccounts);
             </div>
 
             <div v-if="filteredAccounts.length === 0" class="flex min-h-[180px] items-center justify-center px-4 py-10 text-sm text-muted-foreground">
-                没有匹配的后台账户
+                <span v-if="accountsLoading">正在加载账户...</span>
+                <span v-else-if="accountsError">{{ accountsError }}</span>
+                <span v-else>没有匹配的后台账户</span>
             </div>
 
             <div
@@ -474,19 +692,23 @@ onMounted(loadAccounts);
                     <div class="grid gap-4 md:grid-cols-2">
                         <label class="space-y-1.5 text-sm font-medium">
                             <span>用户名</span>
-                            <Input data-testid="account-create-username" placeholder="login_name" />
+                            <Input v-model="createForm.username" data-testid="account-create-username" placeholder="login_name" />
                         </label>
                         <label class="space-y-1.5 text-sm font-medium">
                             <span>显示名</span>
-                            <Input data-testid="account-create-display-name" placeholder="例如：财务管理员" />
+                            <Input v-model="createForm.displayName" data-testid="account-create-display-name" placeholder="例如：财务管理员" />
+                        </label>
+                        <label class="space-y-1.5 text-sm font-medium md:col-span-2">
+                            <span>初始密码</span>
+                            <Input v-model="createForm.password" type="password" data-testid="account-create-password" placeholder="至少 6 位" />
                         </label>
                         <label class="space-y-1.5 text-sm font-medium md:col-span-2">
                             <span>邮箱</span>
-                            <Input data-testid="account-create-email" placeholder="name@example.com" />
+                            <Input v-model="createForm.email" data-testid="account-create-email" placeholder="name@example.com" />
                         </label>
                         <label class="space-y-1.5 text-sm font-medium">
                             <span>初始角色</span>
-                            <select data-testid="account-create-role" class="h-9 w-full rounded-md border border-input bg-background px-3 text-sm shadow-sm">
+                            <select v-model="createForm.role" data-testid="account-create-role" class="h-9 w-full rounded-md border border-input bg-background px-3 text-sm shadow-sm">
                                 <option value="admin">管理员</option>
                                 <option value="auditor">审计员</option>
                                 <option value="readonly_ops">只读运维</option>
@@ -494,7 +716,7 @@ onMounted(loadAccounts);
                         </label>
                         <label class="space-y-1.5 text-sm font-medium">
                             <span>初始状态</span>
-                            <select data-testid="account-create-status" class="h-9 w-full rounded-md border border-input bg-background px-3 text-sm shadow-sm">
+                            <select v-model="createForm.status" data-testid="account-create-status" class="h-9 w-full rounded-md border border-input bg-background px-3 text-sm shadow-sm">
                                 <option value="enabled">启用</option>
                                 <option value="disabled">禁用</option>
                                 <option value="pending">待初始化</option>
@@ -510,12 +732,15 @@ onMounted(loadAccounts);
                         </label>
                         <label class="space-y-1.5 text-sm font-medium md:col-span-2">
                             <span>备注</span>
-                            <Textarea data-testid="account-create-note" placeholder="内部维护说明，例如：临时运维账号，到期禁用" />
+                            <Textarea v-model="createForm.note" data-testid="account-create-note" placeholder="内部维护说明，例如：临时运维账号，到期禁用" />
                         </label>
                     </div>
 
-                    <div class="mt-5 rounded-md border border-amber-500/20 bg-amber-500/10 p-3 text-xs text-amber-700">
-                        创建账户、修改角色和启禁状态属于敏感操作，后续接入后需要二次确认并写入审计日志。
+                    <div v-if="actionError" class="mt-5 rounded-md border border-destructive/20 bg-destructive/10 p-3 text-xs text-destructive">
+                        {{ actionError }}
+                    </div>
+                    <div v-else class="mt-5 rounded-md border border-amber-500/20 bg-amber-500/10 p-3 text-xs text-amber-700">
+                        创建账户、修改角色和启禁状态属于敏感操作，系统会写入操作日志。
                     </div>
                 </div>
 
@@ -528,7 +753,7 @@ onMounted(loadAccounts);
                             :data-testid="`account-detail-tab-${tab.key}`"
                             class="flex h-8 w-full items-center justify-center gap-1.5 rounded-md px-2 text-sm font-medium transition-colors"
                             :class="activeDetailTab === tab.key ? 'bg-primary/10 text-primary' : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground'"
-                            @click="activeDetailTab = tab.key"
+                            @click.prevent="setActiveDetailTab(tab.key)"
                         >
                             <component :is="tab.icon" class="h-3.5 w-3.5" />
                             {{ tab.label }}
@@ -555,6 +780,7 @@ onMounted(loadAccounts);
                                         aria-label="删除账户"
                                         class="h-8 w-8 shrink-0 text-destructive hover:bg-destructive/10 hover:text-destructive"
                                         data-testid="account-profile-delete-button"
+                                        @click="deleteAccount"
                                     >
                                         <Trash2 class="h-4 w-4" />
                                     </Button>
@@ -563,11 +789,11 @@ onMounted(loadAccounts);
                             <div class="grid gap-4 md:grid-cols-2">
                                 <label class="space-y-1.5 text-sm font-medium">
                                     <span>显示名</span>
-                                    <Input :model-value="selectedAccount.displayName" class="h-8" />
+                                    <Input v-model="editForm.displayName" class="h-8" data-testid="account-profile-display-name-input" />
                                 </label>
                                 <label class="space-y-1.5 text-sm font-medium" data-testid="account-profile-status">
                                     <span>账户状态</span>
-                                    <select class="h-8 w-full rounded-md border border-input bg-background px-3 text-sm shadow-sm" :value="selectedAccount.status">
+                                    <select v-model="editForm.status" class="h-8 w-full rounded-md border border-input bg-background px-3 text-sm shadow-sm">
                                         <option value="enabled">启用</option>
                                         <option value="disabled">禁用</option>
                                         <option value="locked">锁定</option>
@@ -576,11 +802,11 @@ onMounted(loadAccounts);
                                 </label>
                                 <label class="space-y-1.5 text-sm font-medium" data-testid="account-profile-email">
                                     <span>邮箱设置</span>
-                                    <Input :model-value="selectedAccount.email" placeholder="未设置邮箱" class="h-8" />
+                                    <Input v-model="editForm.email" placeholder="未设置邮箱" class="h-8" />
                                 </label>
                                 <label class="space-y-1.5 text-sm font-medium" data-testid="account-profile-role">
                                     <span>权限角色</span>
-                                    <select class="h-8 w-full rounded-md border border-input bg-background px-3 text-sm shadow-sm" :value="selectedAccount.role">
+                                    <select v-model="editForm.role" class="h-8 w-full rounded-md border border-input bg-background px-3 text-sm shadow-sm">
                                         <option value="super_admin">超级管理员</option>
                                         <option value="admin">管理员</option>
                                         <option value="auditor">审计员</option>
@@ -589,7 +815,7 @@ onMounted(loadAccounts);
                                 </label>
                                 <label class="space-y-1.5 text-sm font-medium md:col-span-2" data-testid="account-profile-note">
                                     <span>备注</span>
-                                    <Textarea :model-value="selectedAccount.note" />
+                                    <Textarea v-model="editForm.note" />
                                 </label>
                                 <div class="space-y-2 md:col-span-2" data-testid="account-profile-timeline">
                                     <div
@@ -648,11 +874,13 @@ onMounted(loadAccounts);
                             </div>
                             <Separator />
                             <div class="grid gap-2 sm:grid-cols-2">
-                                <Button variant="outline" class="h-8 justify-start gap-2"><KeyRound class="h-4 w-4" />重置密码</Button>
-                                <Button variant="outline" class="h-8 justify-start gap-2"><LockKeyhole class="h-4 w-4" />强制下次登录改密</Button>
-                                <Button variant="outline" class="h-8 justify-start gap-2"><Activity class="h-4 w-4" />解除安全锁定</Button>
-                                <Button variant="outline" class="h-8 justify-start gap-2"><Mail class="h-4 w-4" />发送验证邮件</Button>
+                                <Button variant="outline" class="h-8 justify-start gap-2" data-testid="account-security-reset-password" @click="resetPassword"><KeyRound class="h-4 w-4" />重置密码</Button>
+                                <Button variant="outline" class="h-8 justify-start gap-2" data-testid="account-security-force-password-change" @click="setForcePasswordChangeAction"><LockKeyhole class="h-4 w-4" />强制下次登录改密</Button>
+                                <Button variant="outline" class="h-8 justify-start gap-2" data-testid="account-security-unlock" @click="unlockAccount"><Activity class="h-4 w-4" />解除安全锁定</Button>
+                                <Button variant="outline" class="h-8 justify-start gap-2" data-testid="account-security-send-email" @click="sendVerificationEmail"><Mail class="h-4 w-4" />发送验证邮件</Button>
                             </div>
+                            <div v-if="actionMessage" class="rounded-md border border-emerald-500/20 bg-emerald-500/10 p-3 text-xs text-emerald-700">{{ actionMessage }}</div>
+                            <div v-if="actionError" class="rounded-md border border-destructive/20 bg-destructive/10 p-3 text-xs text-destructive">{{ actionError }}</div>
                             <div class="rounded-md border border-border/70 p-3 text-xs text-muted-foreground">
                                 最近成功登录：{{ selectedAccount.lastSuccessLogin }}<br>
                                 最近失败登录：{{ selectedAccount.lastFailedLogin }}
@@ -665,7 +893,7 @@ onMounted(loadAccounts);
                                     <p class="text-sm font-medium">活跃会话</p>
                                     <p class="text-xs text-muted-foreground">当前 {{ selectedAccount.activeSessions }} 个会话在线</p>
                                 </div>
-                                <Button variant="outline" class="gap-2"><Ban class="h-4 w-4" />注销全部会话</Button>
+                                <Button variant="outline" class="gap-2" data-testid="account-sessions-revoke" @click="revokeSessions"><Ban class="h-4 w-4" />注销全部会话</Button>
                             </div>
                             <div class="rounded-md border border-border/70">
                                 <div class="grid grid-cols-[1fr_120px_120px] gap-2 border-b border-border/70 px-3 py-2 text-xs text-muted-foreground">
@@ -673,10 +901,24 @@ onMounted(loadAccounts);
                                     <span>最近活跃</span>
                                     <span>来源 IP</span>
                                 </div>
-                                <div class="grid grid-cols-[1fr_120px_120px] gap-2 px-3 py-3 text-sm">
-                                    <span>Chrome / Windows</span>
-                                    <span>2 分钟前</span>
-                                    <span>127.0.0.1</span>
+                                <div v-if="sessionsLoading" class="px-3 py-3 text-sm text-muted-foreground">
+                                    正在加载会话...
+                                </div>
+                                <div v-else-if="sessionsError" class="px-3 py-3 text-sm text-destructive">
+                                    {{ sessionsError }}
+                                </div>
+                                <div v-else-if="accountSessions.length === 0" class="px-3 py-3 text-sm text-muted-foreground">
+                                    暂无会话
+                                </div>
+                                <div
+                                    v-for="session in accountSessions"
+                                    :key="session.id"
+                                    class="grid grid-cols-[1fr_120px_120px] gap-2 px-3 py-3 text-sm"
+                                    :data-testid="`account-session-${session.id}`"
+                                >
+                                    <span>{{ session.deviceInfo || session.deviceId || session.userAgent || '未知设备' }}</span>
+                                    <span>{{ session.lastHeartbeatAt }}</span>
+                                    <span>{{ session.ip || '无' }}</span>
                                 </div>
                             </div>
                         </div>
@@ -714,10 +956,10 @@ onMounted(loadAccounts);
                                 <Button variant="outline" @click="closeDrawer">
                                     取消
                                 </Button>
-                                <Button v-if="drawerMode === 'create'">
+                                <Button v-if="drawerMode === 'create'" :disabled="savingAccount" data-testid="account-create-submit" @click="createAccount">
                                     创建账户
                                 </Button>
-                                <Button v-else>
+                                <Button v-else :disabled="savingAccount" data-testid="account-save-submit" @click="saveAccount">
                                     保存更改
                                 </Button>
                             </div>

@@ -6,19 +6,139 @@ import SystemAccountManagement from './SystemAccountManagement.vue'
 vi.mock('@/lib/axios', () => ({
   default: {
     get: vi.fn(),
+    post: vi.fn(),
+    put: vi.fn(),
+    delete: vi.fn(),
   },
 }))
 
 const mockedApiGet = vi.mocked(api.get)
+const mockedApiPost = vi.mocked(api.post)
+const mockedApiPut = vi.mocked(api.put)
+const mockedApiDelete = vi.mocked(api.delete)
+
+const apiAccounts = [
+  {
+    id: 'admin',
+    username: 'admin',
+    display_name: '系统管理员',
+    email: 'admin@hexlm.local',
+    role: 'super_admin',
+    status: 'enabled',
+    email_state: 'verified',
+    active_sessions: 2,
+    created_at: '2026-05-31 10:18',
+    last_login_at: '2026-07-05 01:48',
+    last_changed_at: '2026-07-04 23:16',
+    two_factor_enabled: true,
+    password_state: '正常',
+    failed_login_count: 0,
+    locked_reason: '无',
+    last_success_login: '2026-07-05 01:48 / 127.0.0.1',
+    last_failed_login: '2026-07-03 21:10 / 10.0.0.8',
+    note: '系统主控账户，仅用于核心配置变更。',
+    avatar: { seed: 'admin', color: '#2563eb', initials: '系' },
+  },
+  {
+    id: 'auditor',
+    username: 'audit',
+    display_name: '审计员',
+    email: 'audit@hexlm.local',
+    role: 'auditor',
+    status: 'enabled',
+    email_state: 'pending',
+    active_sessions: 1,
+    created_at: '2026-06-12 14:05',
+    last_login_at: '2026-07-04 20:24',
+    last_changed_at: '2026-07-01 09:30',
+    two_factor_enabled: false,
+    password_state: '首次登录后已修改',
+    failed_login_count: 1,
+    locked_reason: '无',
+    last_success_login: '2026-07-04 20:24 / 10.0.0.21',
+    last_failed_login: '2026-07-02 08:41 / 10.0.0.21',
+    note: '只读审计账户，用于检查操作日志和资金变动。',
+    avatar: { seed: 'auditor', color: '#059669', initials: '审' },
+  },
+  {
+    id: 'ops',
+    username: 'ops-readonly',
+    display_name: '只读运维',
+    email: '',
+    role: 'readonly_ops',
+    status: 'locked',
+    email_state: 'missing',
+    active_sessions: 0,
+    created_at: '2026-06-20 09:42',
+    last_login_at: null,
+    last_changed_at: '2026-07-05 00:12',
+    two_factor_enabled: false,
+    password_state: '需要重置',
+    failed_login_count: 5,
+    locked_reason: '连续登录失败触发安全锁定',
+    last_success_login: '无',
+    last_failed_login: '2026-07-05 00:12 / 10.0.0.32',
+    note: '临时运维观察账户，当前因失败登录被锁定。',
+    avatar: { seed: 'ops', color: '#ca8a04', initials: '只' },
+  },
+]
+
+const mockDefaultAccountApi = () => {
+  mockedApiGet.mockImplementation((url: string) => {
+    if (url === 'system/accounts') {
+      return Promise.resolve({ data: { total: apiAccounts.length, items: apiAccounts } })
+    }
+    if (url.endsWith('/sessions')) {
+      return Promise.resolve({
+        data: {
+          total: 1,
+          items: [
+            {
+              id: 'session-admin',
+              app_id: 'admin',
+              device_id: 'device-admin',
+              device_info: 'Chrome / Windows',
+              ip: '127.0.0.1',
+              status: 'online',
+              last_heartbeat_at: '2026-07-05T01:48:00Z',
+            },
+          ],
+        },
+      })
+    }
+    const id = url.split('/').pop()
+    const account = apiAccounts.find(item => item.id === id)
+    return Promise.resolve({ data: account ?? apiAccounts[0] })
+  })
+}
 
 describe('SystemAccountManagement', () => {
   beforeEach(() => {
-    mockedApiGet.mockRejectedValue(new Error('system accounts api unavailable'))
+    mockDefaultAccountApi()
+    mockedApiPost.mockResolvedValue({ data: { success: true } })
+    const adminAccount = apiAccounts[0]!
+    mockedApiPut.mockImplementation((_url: string, payload: unknown) => {
+      const body = payload as Record<string, unknown>
+      return Promise.resolve({
+      data: {
+        ...adminAccount,
+        display_name: body.display_name ?? adminAccount.display_name,
+        email: body.email ?? adminAccount.email,
+        role: body.role ?? adminAccount.role,
+        status: body.status ?? adminAccount.status,
+        note: body.note ?? adminAccount.note,
+      },
+    })
+    })
+    mockedApiDelete.mockResolvedValue({ data: { success: true } })
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    vi.spyOn(window, 'prompt').mockReturnValue('NewSecret123')
   })
 
   afterEach(() => {
     document.body.innerHTML = ''
     vi.clearAllMocks()
+    vi.restoreAllMocks()
   })
 
   function getBodyElement(selector: string): HTMLElement {
@@ -27,8 +147,17 @@ describe('SystemAccountManagement', () => {
     return element as HTMLElement
   }
 
-  it('renders account governance toolbar and account table', () => {
+  async function setBodyInput(selector: string, value: string) {
+    const element = getBodyElement(selector) as HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement
+    element.value = value
+    element.dispatchEvent(new Event('input', { bubbles: true }))
+    element.dispatchEvent(new Event('change', { bubbles: true }))
+    await flushPromises()
+  }
+
+  it('renders account governance toolbar and account table', async () => {
     const wrapper = mount(SystemAccountManagement)
+    await flushPromises()
 
     wrapper.get('[data-testid="account-management-page"]')
     expect(wrapper.get('[data-testid="account-management-search"]').classes()).toContain('h-8')
@@ -85,7 +214,7 @@ describe('SystemAccountManagement', () => {
     const wrapper = mount(SystemAccountManagement)
     await flushPromises()
 
-    expect(mockedApiGet).toHaveBeenCalledWith('system/accounts')
+    expect(mockedApiGet).toHaveBeenCalledWith('system/accounts', expect.anything())
     expect(wrapper.find('[data-testid="account-row-admin"]').exists()).toBe(false)
     expect(wrapper.get('[data-testid="account-row-admin-api"]').text()).toContain('系统管理员')
     const avatar = wrapper.get('[data-testid="account-avatar-admin-api"]')
@@ -121,8 +250,19 @@ describe('SystemAccountManagement', () => {
     expect(avatar.attributes('style')).toContain('background-color')
   })
 
+  it('shows an error state when account loading fails', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    mockedApiGet.mockRejectedValueOnce(new Error('system accounts api unavailable'))
+
+    const wrapper = mount(SystemAccountManagement)
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="account-management-table"]').text()).toContain('账户列表加载失败')
+  })
+
   it('filters accounts by keyword status and role', async () => {
     const wrapper = mount(SystemAccountManagement)
+    await flushPromises()
 
     await wrapper.get('[data-testid="account-management-search"]').setValue('审计')
     expect(wrapper.find('[data-testid="account-row-auditor"]').exists()).toBe(true)
@@ -141,12 +281,14 @@ describe('SystemAccountManagement', () => {
 
   it('opens the create account drawer with first-version fields', async () => {
     const wrapper = mount(SystemAccountManagement)
+    await flushPromises()
 
     await wrapper.get('[data-testid="account-management-create-button"]').trigger('click')
 
     expect(getBodyElement('[data-testid="account-management-drawer"]').textContent).toContain('新建账户')
     getBodyElement('[data-testid="account-create-username"]')
     getBodyElement('[data-testid="account-create-display-name"]')
+    getBodyElement('[data-testid="account-create-password"]')
     getBodyElement('[data-testid="account-create-email"]')
     getBodyElement('[data-testid="account-create-role"]')
     getBodyElement('[data-testid="account-create-status"]')
@@ -156,6 +298,7 @@ describe('SystemAccountManagement', () => {
 
   it('uses a theme-style account drawer with fixed header content and footer areas', async () => {
     const wrapper = mount(SystemAccountManagement)
+    await flushPromises()
 
     await wrapper.get('[data-testid="account-management-create-button"]').trigger('click')
 
@@ -171,8 +314,10 @@ describe('SystemAccountManagement', () => {
 
   it('opens account detail drawer with profile security sessions and audit panels', async () => {
     const wrapper = mount(SystemAccountManagement)
+    await flushPromises()
 
     await wrapper.get('[data-testid="account-row-action-admin-detail"]').trigger('click')
+    await flushPromises()
 
     expect(getBodyElement('[data-testid="account-management-drawer"]').textContent).toContain('账户详情')
     expect(getBodyElement('[data-testid="account-detail-profile"]').textContent).toContain('admin')
@@ -187,25 +332,27 @@ describe('SystemAccountManagement', () => {
     expect(getBodyElement('[data-testid="account-detail-tab-security"]').textContent).toContain('安全')
 
     getBodyElement('[data-testid="account-detail-tab-security"]').click()
-    await wrapper.vm.$nextTick()
+    await flushPromises()
     expect(getBodyElement('[data-testid="account-detail-security"]').textContent).toContain('二次验证')
     expect(getBodyElement('[data-testid="account-detail-security"]').textContent).toContain('强制下次登录改密')
 
     getBodyElement('[data-testid="account-detail-tab-sessions"]').click()
-    await wrapper.vm.$nextTick()
+    await flushPromises()
     expect(getBodyElement('[data-testid="account-detail-sessions"]').textContent).toContain('注销全部会话')
 
     getBodyElement('[data-testid="account-detail-tab-audit"]').click()
-    await wrapper.vm.$nextTick()
+    await flushPromises()
     expect(getBodyElement('[data-testid="account-detail-audit"]').textContent).toContain('查看完整操作日志')
   })
 
   it('shows security status summary as field value rows', async () => {
     const wrapper = mount(SystemAccountManagement)
+    await flushPromises()
 
     await wrapper.get('[data-testid="account-row-action-admin-detail"]').trigger('click')
+    await flushPromises()
     getBodyElement('[data-testid="account-detail-tab-security"]').click()
-    await wrapper.vm.$nextTick()
+    await flushPromises()
 
     const summary = getBodyElement('[data-testid="account-security-summary"]')
     expect(summary.className).toContain('space-y-2')
@@ -238,18 +385,22 @@ describe('SystemAccountManagement', () => {
 
   it('shows disabled two factor status as closed', async () => {
     const wrapper = mount(SystemAccountManagement)
+    await flushPromises()
 
     await wrapper.get('[data-testid="account-row-action-auditor-detail"]').trigger('click')
+    await flushPromises()
     getBodyElement('[data-testid="account-detail-tab-security"]').click()
-    await wrapper.vm.$nextTick()
+    await flushPromises()
 
     expect(getBodyElement('[data-testid="account-security-two-factor"]').children[1]?.textContent).toBe('关闭')
   })
 
   it('shows username without the redundant email in the profile summary', async () => {
     const wrapper = mount(SystemAccountManagement)
+    await flushPromises()
 
     await wrapper.get('[data-testid="account-row-action-admin-detail"]').trigger('click')
+    await flushPromises()
 
     const summary = getBodyElement('[data-testid="account-profile-summary"]')
     expect(summary.className).toContain('space-y-2')
@@ -262,8 +413,10 @@ describe('SystemAccountManagement', () => {
 
   it('places created and last changed metadata below the note editor', async () => {
     const wrapper = mount(SystemAccountManagement)
+    await flushPromises()
 
     await wrapper.get('[data-testid="account-row-action-admin-detail"]').trigger('click')
+    await flushPromises()
 
     const noteField = getBodyElement('[data-testid="account-profile-note"]')
     const timeline = getBodyElement('[data-testid="account-profile-timeline"]')
@@ -279,8 +432,10 @@ describe('SystemAccountManagement', () => {
 
   it('places account status before email settings and replaces email state with role selection', async () => {
     const wrapper = mount(SystemAccountManagement)
+    await flushPromises()
 
     await wrapper.get('[data-testid="account-row-action-admin-detail"]').trigger('click')
+    await flushPromises()
 
     const profile = getBodyElement('[data-testid="account-detail-profile"]')
     expect(profile.textContent).not.toContain('邮箱状态')
@@ -294,8 +449,105 @@ describe('SystemAccountManagement', () => {
     expect(statusField.textContent).toContain('账户状态')
     expect(emailField.textContent).toContain('邮箱设置')
     expect(roleField.textContent).toContain('权限角色')
-    expect(roleField.querySelector('select')?.getAttribute('value')).toBe('super_admin')
+    expect((roleField.querySelector('select') as HTMLSelectElement).value).toBe('super_admin')
     expect(statusField.compareDocumentPosition(emailField) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(emailField.compareDocumentPosition(roleField) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('creates an account through the system accounts API', async () => {
+    mockedApiPost.mockResolvedValueOnce({
+      data: {
+        id: 'operator',
+        username: 'operator',
+        display_name: 'Operator',
+        email: 'operator@example.test',
+        role: 'admin',
+        status: 'enabled',
+        email_state: 'verified',
+        active_sessions: 0,
+        created_at: '2026-07-06T01:00:00Z',
+        last_changed_at: '2026-07-06T01:00:00Z',
+        avatar: { seed: 'operator', color: '#0891b2', initials: 'O' },
+      },
+    })
+    mockedApiPost.mockResolvedValueOnce({ data: { success: true } })
+    const wrapper = mount(SystemAccountManagement)
+    await flushPromises()
+
+    await wrapper.get('[data-testid="account-management-create-button"]').trigger('click')
+    await setBodyInput('[data-testid="account-create-username"]', 'operator')
+    await setBodyInput('[data-testid="account-create-password"]', 'Secret123')
+    await setBodyInput('[data-testid="account-create-display-name"]', 'Operator')
+    await setBodyInput('[data-testid="account-create-email"]', 'operator@example.test')
+    getBodyElement('[data-testid="account-create-submit"]').click()
+    await flushPromises()
+
+    expect(mockedApiPost).toHaveBeenCalledWith('system/accounts', expect.objectContaining({
+      username: 'operator',
+      password: 'Secret123',
+      display_name: 'Operator',
+      email: 'operator@example.test',
+    }))
+    expect(mockedApiPost).toHaveBeenCalledWith('system/accounts/operator/force-password-change', { force: true })
+    expect(mockedApiGet).toHaveBeenCalledWith('system/accounts', expect.anything())
+  })
+
+  it('saves account profile changes through the update API', async () => {
+    const wrapper = mount(SystemAccountManagement)
+    await flushPromises()
+
+    await wrapper.get('[data-testid="account-row-action-admin-detail"]').trigger('click')
+    await flushPromises()
+    await setBodyInput('[data-testid="account-profile-display-name-input"]', '系统管理员更新')
+    getBodyElement('[data-testid="account-save-submit"]').click()
+    await flushPromises()
+
+    expect(mockedApiPut).toHaveBeenCalledWith('system/accounts/admin', expect.objectContaining({
+      display_name: '系统管理员更新',
+    }))
+  })
+
+  it('deletes an account through the delete API after confirmation', async () => {
+    const wrapper = mount(SystemAccountManagement)
+    await flushPromises()
+
+    await wrapper.get('[data-testid="account-row-action-admin-detail"]').trigger('click')
+    await flushPromises()
+    getBodyElement('[data-testid="account-profile-delete-button"]').click()
+    await flushPromises()
+
+    expect(window.confirm).toHaveBeenCalled()
+    expect(mockedApiDelete).toHaveBeenCalledWith('system/accounts/admin')
+  })
+
+  it('calls security and session action APIs from the drawer', async () => {
+    const wrapper = mount(SystemAccountManagement)
+    await flushPromises()
+
+    await wrapper.get('[data-testid="account-row-action-admin-detail"]').trigger('click')
+    await flushPromises()
+    getBodyElement('[data-testid="account-detail-tab-security"]').click()
+    await flushPromises()
+    getBodyElement('[data-testid="account-security-reset-password"]').click()
+    await flushPromises()
+    getBodyElement('[data-testid="account-security-force-password-change"]').click()
+    await flushPromises()
+    getBodyElement('[data-testid="account-security-unlock"]').click()
+    await flushPromises()
+    getBodyElement('[data-testid="account-security-send-email"]').click()
+    await flushPromises()
+
+    expect(mockedApiPost).toHaveBeenCalledWith('system/accounts/admin/reset-password', { new_password: 'NewSecret123' })
+    expect(mockedApiPost).toHaveBeenCalledWith('system/accounts/admin/force-password-change', { force: true })
+    expect(mockedApiPost).toHaveBeenCalledWith('system/accounts/admin/unlock')
+    expect(mockedApiPost).toHaveBeenCalledWith('system/accounts/admin/send-verification-email')
+
+    getBodyElement('[data-testid="account-detail-tab-sessions"]').click()
+    await flushPromises()
+    expect(mockedApiGet).toHaveBeenCalledWith('system/accounts/admin/sessions')
+    expect(getBodyElement('[data-testid="account-session-session-admin"]').textContent).toContain('Chrome / Windows')
+    getBodyElement('[data-testid="account-sessions-revoke"]').click()
+    await flushPromises()
+    expect(mockedApiPost).toHaveBeenCalledWith('system/accounts/admin/sessions/revoke')
   })
 })
