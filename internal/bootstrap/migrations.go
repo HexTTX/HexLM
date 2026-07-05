@@ -22,6 +22,7 @@ func RunStartupMigrations() {
 	checkPlaintextAppKeys()
 	clearPlaintextAppKeys()
 	backfillAdminAccountAvatars()
+	backfillAdminAccountMetadata()
 	migrateAppX25519Keys()
 	migrateAppVersionKeys()
 	scrubPlaintextVerifyCodes()
@@ -60,6 +61,46 @@ func backfillAdminAccountAvatars() {
 
 		if err := core.DB.Model(&models.User{}).Where("user_id = ?", user.UserID).Updates(updates).Error; err != nil {
 			kit.SugaredLogger.Warnf("[迁移] 后台账户 %s 补齐头像失败: %v", user.UserID, err)
+		}
+	}
+}
+
+// backfillAdminAccountMetadata 为旧后台账户补齐账户管理所需元数据。
+func backfillAdminAccountMetadata() {
+	var users []models.User
+	if err := core.DB.
+		Where("display_name IS NULL OR display_name = '' OR status IS NULL OR status = '' OR email_state IS NULL OR email_state = '' OR locked_reason IS NULL OR locked_reason = ''").
+		Find(&users).Error; err != nil {
+		kit.SugaredLogger.Warnf("[迁移] 查询需要补齐账户管理元数据的后台账户失败: %v", err)
+		return
+	}
+	if len(users) == 0 {
+		return
+	}
+
+	for _, user := range users {
+		before := user
+		user.EnsureAccountManagementMetadata()
+
+		updates := map[string]interface{}{}
+		if before.DisplayName != user.DisplayName {
+			updates["display_name"] = user.DisplayName
+		}
+		if before.Status != user.Status {
+			updates["status"] = user.Status
+		}
+		if before.EmailState != user.EmailState {
+			updates["email_state"] = user.EmailState
+		}
+		if before.LockedReason != user.LockedReason {
+			updates["locked_reason"] = user.LockedReason
+		}
+		if len(updates) == 0 {
+			continue
+		}
+
+		if err := core.DB.Model(&models.User{}).Where("user_id = ?", user.UserID).Updates(updates).Error; err != nil {
+			kit.SugaredLogger.Warnf("[迁移] 后台账户 %s 补齐账户管理元数据失败: %v", user.UserID, err)
 		}
 	}
 }

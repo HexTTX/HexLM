@@ -119,3 +119,76 @@ func TestBackfillAdminAccountAvatarsIsIdempotentAndPreservesExistingValues(t *te
 	require.Equal(t, "#111111", custom.AvatarColor)
 	require.Equal(t, "HZ", custom.AvatarInitials)
 }
+
+func TestBackfillAdminAccountMetadataIsIdempotentAndPreservesExistingValues(t *testing.T) {
+	require.NoError(t, kit.InitLogger("", "error", false))
+	prevDB := core.DB
+	defer func() { core.DB = prevDB }()
+
+	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(&models.User{}))
+	core.DB = db
+
+	require.NoError(t, db.Create(&models.User{
+		UserID:       "admin-missing-metadata",
+		Username:     "admin",
+		Email:        "admin@example.test",
+		PasswordHash: "hash",
+		Role:         models.UserRoleAdmin,
+	}).Error)
+	require.NoError(t, db.Model(&models.User{}).
+		Where("user_id = ?", "admin-missing-metadata").
+		Updates(map[string]interface{}{
+			"display_name":          "",
+			"status":                "",
+			"email_state":           "",
+			"note":                  "",
+			"force_password_change": false,
+			"failed_login_count":    0,
+			"locked_reason":         "",
+			"last_login_ip":         "",
+			"last_failed_login_ip":  "",
+		}).Error)
+
+	require.NoError(t, db.Create(&models.User{
+		UserID:              "admin-custom-metadata",
+		Username:            "custom",
+		Email:               "",
+		PasswordHash:        "hash",
+		Role:                models.UserRoleAdmin,
+		DisplayName:         "Custom Display",
+		Status:              models.AdminAccountStatusLocked,
+		EmailState:          models.AdminAccountEmailStatePending,
+		Note:                "keep note",
+		ForcePasswordChange: true,
+		FailedLoginCount:    4,
+		LockedReason:        "manual lock",
+		LastLoginIP:         "127.0.0.1",
+		LastFailedLoginIP:   "10.0.0.1",
+	}).Error)
+
+	backfillAdminAccountMetadata()
+	backfillAdminAccountMetadata()
+
+	var missing models.User
+	require.NoError(t, db.Where("user_id = ?", "admin-missing-metadata").First(&missing).Error)
+	require.Equal(t, "系统管理员", missing.DisplayName)
+	require.Equal(t, models.AdminAccountStatusEnabled, missing.Status)
+	require.Equal(t, models.AdminAccountEmailStateVerified, missing.EmailState)
+	require.Equal(t, "无", missing.LockedReason)
+	require.False(t, missing.ForcePasswordChange)
+	require.Zero(t, missing.FailedLoginCount)
+
+	var custom models.User
+	require.NoError(t, db.Where("user_id = ?", "admin-custom-metadata").First(&custom).Error)
+	require.Equal(t, "Custom Display", custom.DisplayName)
+	require.Equal(t, models.AdminAccountStatusLocked, custom.Status)
+	require.Equal(t, models.AdminAccountEmailStatePending, custom.EmailState)
+	require.Equal(t, "keep note", custom.Note)
+	require.True(t, custom.ForcePasswordChange)
+	require.Equal(t, 4, custom.FailedLoginCount)
+	require.Equal(t, "manual lock", custom.LockedReason)
+	require.Equal(t, "127.0.0.1", custom.LastLoginIP)
+	require.Equal(t, "10.0.0.1", custom.LastFailedLoginIP)
+}
