@@ -139,7 +139,6 @@ const sessionsError = ref('');
 const createForm = ref({
     username: '',
     password: '',
-    displayName: '',
     email: '',
     role: 'admin' as AccountRole,
     status: 'enabled' as AccountStatus,
@@ -147,7 +146,6 @@ const createForm = ref({
 });
 
 const editForm = ref({
-    displayName: '',
     email: '',
     role: 'admin' as AccountRole,
     status: 'enabled' as AccountStatus,
@@ -194,7 +192,6 @@ const filteredAccounts = computed(() => {
     return accounts.value.filter((account) => {
         const matchesKeyword = keyword.length === 0
             || account.username.toLowerCase().includes(keyword)
-            || account.displayName.toLowerCase().includes(keyword)
             || account.email.toLowerCase().includes(keyword);
         const matchesStatus = statusFilter.value === 'all' || account.status === statusFilter.value;
         const matchesRole = roleFilter.value === 'all' || account.role === roleFilter.value;
@@ -299,7 +296,6 @@ const openCreateDrawer = () => {
     createForm.value = {
         username: '',
         password: '',
-        displayName: '',
         email: '',
         role: 'admin',
         status: 'enabled',
@@ -309,7 +305,6 @@ const openCreateDrawer = () => {
 
 const syncEditForm = (account: AdminAccount) => {
     editForm.value = {
-        displayName: account.displayName,
         email: account.email,
         role: account.role,
         status: account.status,
@@ -397,7 +392,6 @@ const createAccount = async () => {
         const response = await api.post<SystemAccountResponse>('system/accounts', {
             username: createForm.value.username,
             password: createForm.value.password,
-            display_name: createForm.value.displayName,
             email: createForm.value.email,
             role: createForm.value.role,
             status: createForm.value.status,
@@ -424,7 +418,6 @@ const saveAccount = async () => {
     savingAccount.value = true;
     try {
         const response = await api.put<SystemAccountResponse>(`system/accounts/${selectedAccount.value.id}`, {
-            display_name: editForm.value.displayName,
             email: editForm.value.email,
             role: editForm.value.role,
             status: editForm.value.status,
@@ -444,7 +437,7 @@ const saveAccount = async () => {
 
 const deleteAccount = async () => {
     if (!selectedAccount.value) return;
-    if (!window.confirm(`删除账户 ${selectedAccount.value.displayName}？`)) return;
+    if (!window.confirm(`删除账户 ${selectedAccount.value.username}？`)) return;
     actionError.value = '';
     try {
         await api.delete(`system/accounts/${selectedAccount.value.id}`);
@@ -546,7 +539,7 @@ onMounted(loadAccounts);
         <div class="grid gap-2 md:grid-cols-[minmax(180px,1fr)_140px_150px]">
             <Input
                 v-model="searchKeyword"
-                placeholder="搜索用户名、显示名、邮箱"
+                placeholder="搜索用户名、邮箱"
                 class="h-8"
                 data-testid="account-management-search"
             />
@@ -607,11 +600,11 @@ onMounted(loadAccounts);
                         :style="{ backgroundColor: account.avatar?.color ?? '#64748b' }"
                         :data-testid="`account-avatar-${account.id}`"
                     >
-                        {{ account.avatar?.initials || account.displayName.slice(0, 1) }}
+                        {{ account.avatar?.initials || account.username.slice(0, 1).toUpperCase() }}
                     </span>
                     <span class="min-w-0">
-                        <span class="block truncate text-sm font-medium">{{ account.displayName }}</span>
-                        <span class="block truncate text-xs text-muted-foreground">{{ account.username }} · {{ account.email || '未设置邮箱' }}</span>
+                        <span class="block truncate text-sm font-medium">{{ account.username }}</span>
+                        <span class="block truncate text-xs text-muted-foreground">{{ account.email || '未设置邮箱' }}</span>
                     </span>
                 </button>
 
@@ -679,7 +672,7 @@ onMounted(loadAccounts);
                             <div class="flex min-w-0 items-center gap-2 text-sm font-semibold text-foreground">
                                 <UserCog class="h-4 w-4 text-primary" />
                                 <span class="truncate">
-                                    {{ drawerMode === 'create' ? '新建账户' : `账户详情 · ${selectedAccount?.displayName ?? ''}` }}
+                                    {{ drawerMode === 'create' ? '新建账户' : `账户详情 · ${selectedAccount?.username ?? ''}` }}
                                 </span>
                             </div>
                             <Button variant="ghost" size="icon" tooltip="关闭" @click="closeDrawer">
@@ -693,10 +686,6 @@ onMounted(loadAccounts);
                         <label class="space-y-1.5 text-sm font-medium">
                             <span>用户名</span>
                             <Input v-model="createForm.username" data-testid="account-create-username" placeholder="login_name" />
-                        </label>
-                        <label class="space-y-1.5 text-sm font-medium">
-                            <span>显示名</span>
-                            <Input v-model="createForm.displayName" data-testid="account-create-display-name" placeholder="例如：财务管理员" />
                         </label>
                         <label class="space-y-1.5 text-sm font-medium md:col-span-2">
                             <span>初始密码</span>
@@ -762,35 +751,28 @@ onMounted(loadAccounts);
 
                     <div class="flex-1 overflow-y-auto p-5">
                         <div v-if="activeDetailTab === 'profile'" class="space-y-4" data-testid="account-detail-profile">
-                            <div class="space-y-2" data-testid="account-profile-summary">
-                                <div class="flex items-center gap-2">
-                                    <div
-                                        class="grid h-8 min-w-0 flex-1 grid-cols-[88px_minmax(0,1fr)] items-center gap-3 rounded-md border border-border/70 px-3"
-                                        data-testid="account-profile-summary-username"
-                                    >
-                                        <p class="text-xs text-muted-foreground">用户名</p>
-                                        <p class="truncate text-right text-sm font-medium">{{ selectedAccount.username }}</p>
-                                    </div>
-                                    <Button
-                                        type="button"
-                                        variant="ghost"
-                                        size="icon"
-                                        tooltip="删除账户"
-                                        title="删除账户"
-                                        aria-label="删除账户"
-                                        class="h-8 w-8 shrink-0 text-destructive hover:bg-destructive/10 hover:text-destructive"
-                                        data-testid="account-profile-delete-button"
-                                        @click="deleteAccount"
-                                    >
-                                        <Trash2 class="h-4 w-4" />
-                                    </Button>
-                                </div>
-                            </div>
                             <div class="grid gap-4 md:grid-cols-2">
-                                <label class="space-y-1.5 text-sm font-medium">
-                                    <span>显示名</span>
-                                    <Input v-model="editForm.displayName" class="h-8" data-testid="account-profile-display-name-input" />
-                                </label>
+                                <div class="space-y-1.5 text-sm font-medium" data-testid="account-profile-summary-username">
+                                    <span>用户名</span>
+                                    <div class="flex items-center gap-2">
+                                        <div class="flex h-8 min-w-0 flex-1 items-center rounded-md border border-border/70 px-3">
+                                            <p class="truncate text-left text-sm font-medium">{{ selectedAccount.username }}</p>
+                                        </div>
+                                        <Button
+                                            type="button"
+                                            variant="ghost"
+                                            size="icon"
+                                            tooltip="删除账户"
+                                            title="删除账户"
+                                            aria-label="删除账户"
+                                            class="h-8 w-8 shrink-0 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                                            data-testid="account-profile-delete-button"
+                                            @click="deleteAccount"
+                                        >
+                                            <Trash2 class="h-4 w-4" />
+                                        </Button>
+                                    </div>
+                                </div>
                                 <label class="space-y-1.5 text-sm font-medium" data-testid="account-profile-status">
                                     <span>账户状态</span>
                                     <select v-model="editForm.status" class="h-8 w-full rounded-md border border-input bg-background px-3 text-sm shadow-sm">

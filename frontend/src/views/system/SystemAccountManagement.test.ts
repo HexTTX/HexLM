@@ -172,9 +172,9 @@ describe('SystemAccountManagement', () => {
     expect(wrapper.get('[data-testid="account-management-create-button"]').text()).toContain('新建账户')
 
     expect(wrapper.get('[data-testid="account-management-table"]').text()).toContain('账户')
-    expect(wrapper.get('[data-testid="account-row-admin"]').text()).toContain('系统管理员')
-    expect(wrapper.get('[data-testid="account-row-auditor"]').text()).toContain('审计员')
-    expect(wrapper.get('[data-testid="account-row-ops"]').text()).toContain('只读运维')
+    expect(wrapper.get('[data-testid="account-row-admin"]').text()).toContain('admin')
+    expect(wrapper.get('[data-testid="account-row-auditor"]').text()).toContain('audit')
+    expect(wrapper.get('[data-testid="account-row-ops"]').text()).toContain('ops-readonly')
     expect(wrapper.get('[data-testid="account-avatar-admin"]').text()).toBe('系')
     expect(wrapper.get('[data-testid="account-row-admin"]').text()).not.toContain('已验证')
     expect(wrapper.get('[data-testid="account-row-auditor"]').text()).not.toContain('待验证')
@@ -216,7 +216,7 @@ describe('SystemAccountManagement', () => {
 
     expect(mockedApiGet).toHaveBeenCalledWith('system/accounts', expect.anything())
     expect(wrapper.find('[data-testid="account-row-admin"]').exists()).toBe(false)
-    expect(wrapper.get('[data-testid="account-row-admin-api"]').text()).toContain('系统管理员')
+    expect(wrapper.get('[data-testid="account-row-admin-api"]').text()).toContain('admin')
     const avatar = wrapper.get('[data-testid="account-avatar-admin-api"]')
     expect(avatar.text()).toBe('A')
     expect(avatar.attributes('style')).toContain('background-color')
@@ -244,7 +244,7 @@ describe('SystemAccountManagement', () => {
     const wrapper = mount(SystemAccountManagement)
     await flushPromises()
 
-    expect(wrapper.get('[data-testid="account-row-no-avatar"]').text()).toContain('无头像账户')
+    expect(wrapper.get('[data-testid="account-row-no-avatar"]').text()).toContain('no-avatar')
     const avatar = wrapper.get('[data-testid="account-avatar-no-avatar"]')
     expect(avatar.text()).toBe('N')
     expect(avatar.attributes('style')).toContain('background-color')
@@ -260,11 +260,11 @@ describe('SystemAccountManagement', () => {
     expect(wrapper.get('[data-testid="account-management-table"]').text()).toContain('账户列表加载失败')
   })
 
-  it('filters accounts by keyword status and role', async () => {
+  it('filters accounts by username, status and role', async () => {
     const wrapper = mount(SystemAccountManagement)
     await flushPromises()
 
-    await wrapper.get('[data-testid="account-management-search"]').setValue('审计')
+    await wrapper.get('[data-testid="account-management-search"]').setValue('audit')
     expect(wrapper.find('[data-testid="account-row-auditor"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="account-row-admin"]').exists()).toBe(false)
 
@@ -287,7 +287,7 @@ describe('SystemAccountManagement', () => {
 
     expect(getBodyElement('[data-testid="account-management-drawer"]').textContent).toContain('新建账户')
     getBodyElement('[data-testid="account-create-username"]')
-    getBodyElement('[data-testid="account-create-display-name"]')
+    expect(document.body.querySelector('[data-testid="account-create-display-name"]')).toBeNull()
     getBodyElement('[data-testid="account-create-password"]')
     getBodyElement('[data-testid="account-create-email"]')
     getBodyElement('[data-testid="account-create-role"]')
@@ -402,12 +402,13 @@ describe('SystemAccountManagement', () => {
     await wrapper.get('[data-testid="account-row-action-admin-detail"]').trigger('click')
     await flushPromises()
 
-    const summary = getBodyElement('[data-testid="account-profile-summary"]')
-    expect(summary.className).toContain('space-y-2')
-    expect(getBodyElement('[data-testid="account-profile-summary-username"]').textContent).toContain('用户名')
-    expect(getBodyElement('[data-testid="account-profile-summary-username"]').textContent).toContain('admin')
+    const usernameBlock = getBodyElement('[data-testid="account-profile-summary-username"]')
+    expect(usernameBlock.textContent).toContain('用户名')
+    expect(usernameBlock.textContent).toContain('admin')
+    expect(usernameBlock.textContent).not.toContain('登录名')
+    expect(usernameBlock.querySelector('[data-testid="account-profile-delete-button"]')).not.toBeNull()
     expect(document.body.querySelector('[data-testid="account-profile-summary-email"]')).toBeNull()
-    expect(summary.textContent).not.toContain('admin@hexlm.local')
+    expect(usernameBlock.textContent).not.toContain('admin@hexlm.local')
     expect(document.body.querySelector('[data-testid="account-profile-summary-timeline"]')).toBeNull()
   })
 
@@ -477,7 +478,6 @@ describe('SystemAccountManagement', () => {
     await wrapper.get('[data-testid="account-management-create-button"]').trigger('click')
     await setBodyInput('[data-testid="account-create-username"]', 'operator')
     await setBodyInput('[data-testid="account-create-password"]', 'Secret123')
-    await setBodyInput('[data-testid="account-create-display-name"]', 'Operator')
     await setBodyInput('[data-testid="account-create-email"]', 'operator@example.test')
     getBodyElement('[data-testid="account-create-submit"]').click()
     await flushPromises()
@@ -485,8 +485,10 @@ describe('SystemAccountManagement', () => {
     expect(mockedApiPost).toHaveBeenCalledWith('system/accounts', expect.objectContaining({
       username: 'operator',
       password: 'Secret123',
-      display_name: 'Operator',
       email: 'operator@example.test',
+    }))
+    expect(mockedApiPost).toHaveBeenCalledWith('system/accounts', expect.not.objectContaining({
+      display_name: expect.anything(),
     }))
     expect(mockedApiPost).toHaveBeenCalledWith('system/accounts/operator/force-password-change', { force: true })
     expect(mockedApiGet).toHaveBeenCalledWith('system/accounts', expect.anything())
@@ -498,12 +500,16 @@ describe('SystemAccountManagement', () => {
 
     await wrapper.get('[data-testid="account-row-action-admin-detail"]').trigger('click')
     await flushPromises()
-    await setBodyInput('[data-testid="account-profile-display-name-input"]', '系统管理员更新')
+    expect(document.body.querySelector('[data-testid="account-profile-display-name-input"]')).toBeNull()
+    await setBodyInput('[data-testid="account-profile-email"] input', 'admin-updated@hexlm.local')
     getBodyElement('[data-testid="account-save-submit"]').click()
     await flushPromises()
 
     expect(mockedApiPut).toHaveBeenCalledWith('system/accounts/admin', expect.objectContaining({
-      display_name: '系统管理员更新',
+      email: 'admin-updated@hexlm.local',
+    }))
+    expect(mockedApiPut).toHaveBeenCalledWith('system/accounts/admin', expect.not.objectContaining({
+      display_name: expect.anything(),
     }))
   })
 
