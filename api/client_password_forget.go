@@ -69,6 +69,12 @@ func ClientForgetPassword(c *gin.Context) {
 		kit.SystemInitFailed(c)
 		return
 	}
+	if err := kit.ValidateAccountPassword(req.NewPassword); err != nil {
+		CreateForgetPasswordLog(app.AppID, req.Username, req.EmailOrPhone, req.DeviceID, c.ClientIP(),
+			c.GetHeader("User-Agent"), req.DeviceInfo, req.ClientVersion, false, err.Error())
+		kit.ParamErrorWithMessage(c, err.Error())
+		return
+	}
 
 	authService := serviceProvider().ClientAuth()
 	checkResult, err := authService.CheckForgetPassword(services.ForgetPasswordCheckInput{

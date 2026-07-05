@@ -52,6 +52,10 @@ func ClientRegister(c *gin.Context) {
 		kit.BusinessError(c, kit.CodeParamError, "参数错误: "+err.Error())
 		return
 	}
+	if err := kit.ValidateAccountPassword(req.Password); err != nil {
+		kit.ParamErrorWithMessage(c, err.Error())
+		return
+	}
 
 	// 限流检查（每5秒1次，突发5次）
 	allowed, errMsg := checkRateLimit(c, 5*time.Second, 5)

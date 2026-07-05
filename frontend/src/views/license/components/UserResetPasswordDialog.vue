@@ -7,6 +7,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { cn } from '@/lib/utils';
 import { dialogInputClass } from '@/lib/dialogFormStyles';
+import { accountPasswordMaxLength, accountPasswordPolicyHint } from '@/utils/passwordPolicy';
 import type { LicenseUser } from '@/types';
 
 type ResetMode = 'direct' | 'code';
@@ -97,10 +98,10 @@ const passwordModel = computed({
                         <div class="rounded-lg border border-border/50 bg-background/70 p-3">
                             <div class="flex items-center justify-between">
                                 <Label class="block text-xs font-bold opacity-70 uppercase">新密码</Label>
-                                <span class="text-[10px] text-muted-foreground">{{ newPassword.length }}/64</span>
+                                <span class="text-[10px] text-muted-foreground">{{ accountPasswordPolicyHint }}</span>
                             </div>
                             <div class="mt-1.5 flex gap-2">
-                                <Input v-model="passwordModel" placeholder="6-64位字符" maxlength="64" :class="['h-9 w-full min-w-0 rounded-md font-mono flex-1', dialogInputClass]" />
+                                <Input v-model="passwordModel" :placeholder="accountPasswordPolicyHint" :maxlength="accountPasswordMaxLength" :class="['h-9 w-full min-w-0 rounded-md font-mono flex-1', dialogInputClass]" />
                                 <Button variant="outline" size="sm" class="h-9 px-3" aria-label="生成随机密码" @click="emit('generate-password')">
                                     <RefreshCw class="w-3.5 h-3.5" />
                                 </Button>

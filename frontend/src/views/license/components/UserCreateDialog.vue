@@ -6,6 +6,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { dialogInputClass } from '@/lib/dialogFormStyles';
+import { accountPasswordMaxLength, accountPasswordPolicyHint } from '@/utils/passwordPolicy';
 
 const props = defineProps<{
     createOpen: boolean;
@@ -97,9 +98,10 @@ const balancePointsModel = computed({
                         <div class="space-y-1.5">
                             <div class="flex items-center justify-between">
                                 <Label class="block text-xs font-bold opacity-70 uppercase">密码 *</Label>
+                                <span class="text-[10px] text-muted-foreground">{{ accountPasswordPolicyHint }}</span>
                             </div>
                             <div class="flex gap-2">
-                                <Input v-model="passwordModel" placeholder="6-128位字符" maxlength="128" :class="['h-9 w-full min-w-0 rounded-md font-mono flex-1', dialogInputClass]" />
+                                <Input v-model="passwordModel" :placeholder="accountPasswordPolicyHint" :maxlength="accountPasswordMaxLength" :class="['h-9 w-full min-w-0 rounded-md font-mono flex-1', dialogInputClass]" />
                                 <Button variant="outline" size="sm" class="h-9 px-3" @click="emit('generate-password')">
                                     <RefreshCw class="w-3.5 h-3.5" />
                                 </Button>

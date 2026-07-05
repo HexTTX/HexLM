@@ -308,7 +308,8 @@ describe('UserList', () => {
 
     await wrapper.get<HTMLInputElement>('input[placeholder="3-50位字符"]').setValue('new_user')
     await wrapper.get<HTMLInputElement>('input[placeholder="可选"]').setValue('new@example.com')
-    await wrapper.get<HTMLInputElement>('input[placeholder="6-128位字符"]').setValue('Secret123')
+    expect(wrapper.text()).toContain('8-16 位，需包含大写字母、小写字母和数字')
+    await wrapper.get<HTMLInputElement>('input[placeholder="8-16 位，需包含大写字母、小写字母和数字"]').setValue('Secret123')
     await exactButtonByText(wrapper, '创建').trigger('click')
     await flushPromises()
 
@@ -325,6 +326,24 @@ describe('UserList', () => {
     expect(wrapper.text()).toContain('new_user')
     expect(wrapper.text()).toContain('Secret123')
     expect(mockedApiGet).toHaveBeenCalledTimes(2)
+  })
+
+  it('rejects weak account user password before creating', async () => {
+    setupStores('admin', 'app-1')
+    const wrapper = await mountUserList()
+
+    await buttonByText(wrapper, '管理').trigger('click')
+    await flushPromises()
+    manageActionButtonByText('新建').click()
+    await flushPromises()
+
+    await wrapper.get<HTMLInputElement>('input[placeholder="3-50位字符"]').setValue('weak_user')
+    await wrapper.get<HTMLInputElement>('input[placeholder="8-16 位，需包含大写字母、小写字母和数字"]').setValue('secret123')
+    await exactButtonByText(wrapper, '创建').trigger('click')
+    await flushPromises()
+
+    expect(toast.warning).toHaveBeenCalledWith('密码需为 8-16 位，且同时包含大写字母、小写字母和数字')
+    expect(mockedApiPost).not.toHaveBeenCalled()
   })
 
   it('loads detail and saves editable user fields', async () => {
@@ -478,7 +497,7 @@ describe('UserList', () => {
     await buttonByText(wrapper, '重置密码').trigger('click')
     await flushPromises()
 
-    const passwordInput = wrapper.get<HTMLInputElement>('input[placeholder="6-64位字符"]')
+    const passwordInput = wrapper.get<HTMLInputElement>('input[placeholder="8-16 位，需包含大写字母、小写字母和数字"]')
     await passwordInput.setValue('')
     await exactButtonByText(wrapper, '确认重置').trigger('click')
     await flushPromises()
@@ -495,6 +514,21 @@ describe('UserList', () => {
     })
     expect(wrapper.text()).toContain('密码已重置')
     expect(wrapper.text()).toContain('NewPass123')
+  })
+
+  it('rejects weak direct reset password before submitting', async () => {
+    setupStores('admin', 'app-1')
+    const wrapper = await mountUserList()
+
+    await buttonByText(wrapper, '重置密码').trigger('click')
+    await flushPromises()
+
+    await wrapper.get<HTMLInputElement>('input[placeholder="8-16 位，需包含大写字母、小写字母和数字"]').setValue('secret123')
+    await exactButtonByText(wrapper, '确认重置').trigger('click')
+    await flushPromises()
+
+    expect(toast.warning).toHaveBeenCalledWith('密码需为 8-16 位，且同时包含大写字母、小写字母和数字')
+    expect(mockedApiPost).not.toHaveBeenCalled()
   })
 
   it('generates reset code and shows reset result', async () => {

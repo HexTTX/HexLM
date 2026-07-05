@@ -48,10 +48,11 @@ describe('UserCreateDialog', () => {
     expect(wrapper.text()).toContain('新建用户')
     expect(wrapper.text()).toContain('账户信息')
     expect(wrapper.text()).toContain('初始权益')
+    expect(wrapper.text()).toContain('8-16 位，需包含大写字母、小写字母和数字')
 
     await wrapper.get('input[placeholder="3-50位字符"]').setValue('alpha')
     await wrapper.get('input[placeholder="可选"]').setValue('alpha@example.com')
-    await wrapper.get('input[placeholder="6-128位字符"]').setValue('Pass123456')
+    await wrapper.get('input[placeholder="8-16 位，需包含大写字母、小写字母和数字"]').setValue('Pass123456')
     await inputs[3]!.setValue('2')
     await inputs[4]!.setValue('1440')
     await inputs[5]!.setValue('30')

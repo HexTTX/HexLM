@@ -1,0 +1,112 @@
+package api
+
+import (
+	"net/http"
+	"testing"
+
+	"hexlm/database/models"
+
+	"github.com/gin-gonic/gin"
+	"github.com/stretchr/testify/require"
+	"golang.org/x/crypto/bcrypt"
+)
+
+func TestCreateLicenseUserRejectsWeakPassword(t *testing.T) {
+	env := setupManualResetTestEnv(t)
+
+	resp := invokeJSONHandler(t, CreateLicenseUser, http.MethodPost, "/api/v1/license/users", map[string]any{
+		"app_id":   env.app.AppID,
+		"username": "weak_license_user",
+		"password": "secret123",
+	}, func(c *gin.Context, req *http.Request) {
+		req.Header.Set("Authorization", "Bearer "+env.token)
+	})
+
+	require.Equal(t, http.StatusBadRequest, resp.Code)
+	require.Contains(t, resp.Body.String(), "8-16 位")
+
+	var count int64
+	require.NoError(t, env.db.Model(&models.LicenseUser{}).Where("username = ?", "weak_license_user").Count(&count).Error)
+	require.Zero(t, count)
+}
+
+func TestUpdateLicenseUserRejectsWeakPassword(t *testing.T) {
+	env := setupManualResetTestEnv(t)
+
+	resp := invokeJSONHandler(t, UpdateLicenseUser, http.MethodPut, "/api/v1/license/users/"+env.user.UserID, map[string]any{
+		"password": "secret123",
+	}, func(c *gin.Context, req *http.Request) {
+		c.Params = gin.Params{{Key: "id", Value: env.user.UserID}}
+		req.Header.Set("Authorization", "Bearer "+env.token)
+	})
+
+	require.Equal(t, http.StatusBadRequest, resp.Code)
+	require.Contains(t, resp.Body.String(), "8-16 位")
+
+	user := reloadLicenseUser(t, env.db, env.user.UserID)
+	require.NoError(t, bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte("OldPass123")))
+}
+
+func TestAdminResetPasswordRejectsWeakLicenseUserPassword(t *testing.T) {
+	env := setupManualResetTestEnv(t)
+
+	resp := invokeJSONHandler(t, AdminResetPassword, http.MethodPost, "/api/v1/license/users/"+env.user.UserID+"/reset-password", map[string]any{
+		"new_password": "secret123",
+	}, func(c *gin.Context, req *http.Request) {
+		c.Params = gin.Params{{Key: "id", Value: env.user.UserID}}
+		req.Header.Set("Authorization", "Bearer "+env.token)
+	})
+
+	require.Equal(t, http.StatusBadRequest, resp.Code)
+	require.Contains(t, resp.Body.String(), "8-16 位")
+
+	user := reloadLicenseUser(t, env.db, env.user.UserID)
+	require.NoError(t, bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte("OldPass123")))
+}
+
+func TestCreateAgentLicenseUserRejectsWeakPassword(t *testing.T) {
+	env := setupAgentPortalCardsTestEnv(t)
+
+	resp := invokeJSONHandler(t, CreateAgentLicenseUser, http.MethodPost, "/api/v1/agent/license/users", map[string]any{
+		"app_id":   env.app.AppID,
+		"username": "weak_agent_license_user",
+		"password": "secret123",
+	}, func(c *gin.Context, _ *http.Request) {
+		c.Set("agent", &env.agent)
+	})
+
+	require.Equal(t, http.StatusBadRequest, resp.Code)
+	require.Contains(t, resp.Body.String(), "8-16 位")
+
+	var count int64
+	require.NoError(t, env.db.Model(&models.LicenseUser{}).Where("username = ?", "weak_agent_license_user").Count(&count).Error)
+	require.Zero(t, count)
+}
+
+func TestResetAgentLicenseUserPasswordRejectsWeakPassword(t *testing.T) {
+	env := setupAgentPortalCardsTestEnv(t)
+	passwordHash, err := bcrypt.GenerateFromPassword([]byte("OldPass123"), bcrypt.DefaultCost)
+	require.NoError(t, err)
+	require.NoError(t, env.db.Create(&models.LicenseUser{
+		UserID:       "agent-license-user-reset",
+		AppID:        env.app.AppID,
+		AgentID:      env.agent.AgentID,
+		Username:     "agent_license_reset",
+		PasswordHash: string(passwordHash),
+		Status:       models.UserStatusActive,
+	}).Error)
+
+	resp := invokeJSONHandler(t, ResetAgentLicenseUserPassword, http.MethodPost, "/api/v1/agent/license/users/agent-license-user-reset/reset-password", map[string]any{
+		"new_password": "secret123",
+	}, func(c *gin.Context, _ *http.Request) {
+		c.Set("agent", &env.agent)
+		c.Params = gin.Params{{Key: "id", Value: "agent-license-user-reset"}}
+	})
+
+	require.Equal(t, http.StatusBadRequest, resp.Code)
+	require.Contains(t, resp.Body.String(), "8-16 位")
+
+	var user models.LicenseUser
+	require.NoError(t, env.db.Where("user_id = ?", "agent-license-user-reset").First(&user).Error)
+	require.NoError(t, bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte("OldPass123")))
+}

@@ -189,6 +189,34 @@ func TestClientRegisterUsesServiceAndKeepsResponseShape(t *testing.T) {
 	require.Equal(t, "13700000000", trialRecord.Phone)
 }
 
+func TestClientRegisterRejectsWeakPassword(t *testing.T) {
+	db, _, _, _ := setupClientAuthTestEnv(t)
+	app := models.App{
+		AppID:         "app-client-register-weak-password",
+		UserID:        "owner",
+		Name:          "Client Register Weak Password App",
+		Status:        "active",
+		LoginMode:     "account",
+		BindDevice:    true,
+		AllowRegister: true,
+	}
+
+	resp := invokeJSONHandler(t, ClientRegister, http.MethodPost, "/client/register", map[string]any{
+		"username":       "weak_register_user",
+		"password":       "secret123",
+		"device_id":      "device-register-weak",
+		"client_version": "1.0.0",
+	}, func(c *gin.Context, req *http.Request) {
+		c.Set("app", &app)
+	})
+
+	require.Contains(t, resp.Body.String(), "8-16 位")
+
+	var count int64
+	require.NoError(t, db.Model(&models.LicenseUser{}).Where("app_id = ? AND username = ?", app.AppID, "weak_register_user").Count(&count).Error)
+	require.Zero(t, count)
+}
+
 func TestClientAccountLoginUsesServiceAndKeepsResponseShape(t *testing.T) {
 	db, app, user, oldSession := setupClientAuthTestEnv(t)
 

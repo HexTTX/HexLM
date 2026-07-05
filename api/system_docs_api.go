@@ -346,7 +346,7 @@ func BuildApiDocs() gin.H {
 			"endpoints": []gin.H{
 				endpointWithSchema("POST", "/client/register", "用户注册", "注册新用户账号，支持邮箱/手机验证码场景校验", false, []gin.H{
 					{"name": "username", "type": "string", "required": true, "desc": "用户名"},
-					{"name": "password", "type": "string", "required": true, "desc": "登录密码"},
+					{"name": "password", "type": "string", "required": true, "desc": "登录密码，需满足账户密码规则"},
 					{"name": "email", "type": "string", "required": false, "desc": "邮箱"},
 					{"name": "phone", "type": "string", "required": false, "desc": "手机号"},
 					{"name": "verification_code", "type": "string", "required": false, "desc": "验证码"},
@@ -853,7 +853,7 @@ func BuildApiDocs() gin.H {
 				endpointWithSchema("POST", "/client/reset/password", "使用令牌重置密码", "通过 reset_token 设置新密码", false, []gin.H{
 					{"name": "username", "type": "string", "required": true, "desc": "用户名"},
 					{"name": "reset_token", "type": "string", "required": true, "desc": "重置令牌"},
-					{"name": "new_password", "type": "string", "required": true, "desc": "新密码"},
+					{"name": "new_password", "type": "string", "required": true, "desc": "新密码，需满足账户密码规则"},
 				}, `{"code":100,"message":"密码重置成功，请重新登录"}`, []gin.H{
 					schemaField("code", "number", true),
 					schemaField("message", "string", true),
@@ -862,7 +862,7 @@ func BuildApiDocs() gin.H {
 					{"name": "username", "type": "string", "required": true, "desc": "用户名"},
 					{"name": "email_or_phone", "type": "string", "required": true, "desc": "邮箱或手机号"},
 					{"name": "old_password", "type": "string", "required": true, "desc": "旧密码"},
-					{"name": "new_password", "type": "string", "required": true, "desc": "新密码"},
+					{"name": "new_password", "type": "string", "required": true, "desc": "新密码，需满足账户密码规则"},
 					{"name": "verification_code", "type": "string", "required": false, "desc": "验证码"},
 					{"name": "device_id", "type": "string", "required": false, "desc": "设备唯一标识"},
 					{"name": "device_info", "type": "string", "required": false, "desc": "设备描述信息"},
@@ -874,7 +874,7 @@ func BuildApiDocs() gin.H {
 				endpointWithSchema("POST", "/client/forget-password", "账号忘密", "验证身份后直接重设新密码", false, []gin.H{
 					{"name": "username", "type": "string", "required": true, "desc": "用户名"},
 					{"name": "email_or_phone", "type": "string", "required": true, "desc": "邮箱或手机号"},
-					{"name": "new_password", "type": "string", "required": true, "desc": "新密码"},
+					{"name": "new_password", "type": "string", "required": true, "desc": "新密码，需满足账户密码规则"},
 					{"name": "verification_code", "type": "string", "required": false, "desc": "验证码"},
 					{"name": "device_id", "type": "string", "required": false, "desc": "设备唯一标识"},
 					{"name": "device_info", "type": "string", "required": false, "desc": "设备描述信息"},
@@ -1508,7 +1508,7 @@ func BuildApiDocs() gin.H {
 				endpoint("GET", "/api/v1/system/accounts/:id", "获取后台账户详情", "根据账户 ID 返回账户管理抽屉使用的账户详情", true, mergeParams(adminAuthHeader, idPathParam), `{"id":"admin","username":"admin","display_name":"系统管理员","email":"admin@hexlm.local","role":"super_admin","status":"enabled","email_state":"verified","active_sessions":1,"created_at":"2026-07-01T10:18:00Z","last_login_at":"2026-07-05T01:48:00Z","last_changed_at":"2026-07-04T23:16:00Z","two_factor_enabled":false,"password_state":"正常","failed_login_count":0,"locked_reason":"无","last_success_login":"2026-07-05 01:48","last_failed_login":"无","note":"","force_password_change":false,"last_login_ip":"127.0.0.1","last_failed_login_ip":"","locked_at":null,"password_changed_at":"2026-07-01T10:18:00Z","avatar":{"seed":"admin","color":"#2563eb","initials":"A"}}`),
 				endpoint("POST", "/api/v1/system/accounts", "创建后台账户", "创建账户管理中的后台账户，并写入账户操作日志", true, mergeParams(adminAuthHeader, []gin.H{
 					{"name": "username", "type": "string", "required": true, "desc": "登录用户名"},
-					{"name": "password", "type": "string", "required": true, "desc": "初始密码，需满足后台密码强度规则"},
+					{"name": "password", "type": "string", "required": true, "desc": "初始密码，需满足账户密码规则"},
 					{"name": "display_name", "type": "string", "required": false, "desc": "显示名，留空时按用户名生成"},
 					{"name": "email", "type": "string", "required": false, "desc": "账户邮箱"},
 					{"name": "role", "type": "string", "required": false, "desc": "权限角色，支持 super_admin/admin/auditor/readonly_ops"},
@@ -1524,7 +1524,7 @@ func BuildApiDocs() gin.H {
 				}), `{"id":"admin_002","username":"operator","display_name":"运维账户","email":"ops@example.test","role":"admin","status":"locked","email_state":"verified","active_sessions":0,"created_at":"2026-07-06T01:00:00Z","last_login_at":null,"last_changed_at":"2026-07-06T01:10:00Z","two_factor_enabled":false,"password_state":"正常","failed_login_count":0,"locked_reason":"无","last_success_login":"无","last_failed_login":"无","note":"临时锁定","avatar":{"seed":"admin_002","color":"#0891b2","initials":"O"}}`),
 				endpoint("DELETE", "/api/v1/system/accounts/:id", "删除后台账户", "软删除指定后台账户；不能删除当前账户或最后一个可登录管理员账户", true, mergeParams(adminAuthHeader, idPathParam), `{"success":true}`),
 				endpoint("POST", "/api/v1/system/accounts/:id/reset-password", "重置后台账户密码", "管理员为指定后台账户设置新密码，并清除失败登录计数", true, mergeParams(adminAuthHeader, idPathParam, []gin.H{
-					{"name": "new_password", "type": "string", "required": true, "desc": "新密码"},
+					{"name": "new_password", "type": "string", "required": true, "desc": "新密码，需满足账户密码规则"},
 				}), `{"success":true}`),
 				endpoint("POST", "/api/v1/system/accounts/:id/force-password-change", "设置强制改密", "开启或关闭指定后台账户下次登录后的强制改密标记", true, mergeParams(adminAuthHeader, idPathParam, []gin.H{
 					{"name": "force", "type": "boolean", "required": true, "desc": "是否强制改密"},

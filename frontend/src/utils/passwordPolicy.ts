@@ -1,6 +1,11 @@
 export const accountPasswordPolicyHint = '8-16 位，需包含大写字母、小写字母和数字'
 export const accountPasswordPolicyMessage = '密码需为 8-16 位，且同时包含大写字母、小写字母和数字'
 export const accountPasswordMaxLength = 16
+const accountPasswordMinLength = 8
+const upperChars = 'ABCDEFGHJKLMNPQRSTUVWXYZ'
+const lowerChars = 'abcdefghjkmnpqrstuvwxyz'
+const digitChars = '23456789'
+const allPasswordChars = upperChars + lowerChars + digitChars
 
 export function validateAccountPassword(password: string): string {
   if (!/^.{8,16}$/.test(password)) {
@@ -10,4 +15,30 @@ export function validateAccountPassword(password: string): string {
     return accountPasswordPolicyMessage
   }
   return ''
+}
+
+function pickRandomChar(chars: string): string {
+  return chars.charAt(Math.floor(Math.random() * chars.length))
+}
+
+export function generateAccountPassword(length = 12): string {
+  const safeLength = Math.min(Math.max(length, accountPasswordMinLength), accountPasswordMaxLength)
+  const chars = [
+    pickRandomChar(upperChars),
+    pickRandomChar(lowerChars),
+    pickRandomChar(digitChars),
+  ]
+
+  while (chars.length < safeLength) {
+    chars.push(pickRandomChar(allPasswordChars))
+  }
+
+  for (let i = chars.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1))
+    const current = chars[i]!
+    chars[i] = chars[j]!
+    chars[j] = current
+  }
+
+  return chars.join('')
 }

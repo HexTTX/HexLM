@@ -88,6 +88,24 @@ func TestClientChangePasswordUsesServiceAndKeepsResponseShape(t *testing.T) {
 	require.Empty(t, changeLog.FailReason)
 }
 
+func TestClientChangePasswordRejectsWeakNewPassword(t *testing.T) {
+	db, app, user, _ := setupClientAuthTestEnv(t)
+
+	resp := invokeJSONHandler(t, ClientChangePassword, http.MethodPost, "/client/change-password", map[string]any{
+		"username":     user.Username,
+		"old_password": "secret",
+		"new_password": "secret123",
+	}, func(c *gin.Context, req *http.Request) {
+		c.Set("app", &app)
+	})
+
+	require.Contains(t, resp.Body.String(), "8-16 位")
+
+	var storedUser models.LicenseUser
+	require.NoError(t, db.Where("user_id = ?", user.UserID).First(&storedUser).Error)
+	require.NoError(t, bcrypt.CompareHashAndPassword([]byte(storedUser.PasswordHash), []byte("secret")))
+}
+
 func TestClientChangePasswordWrongOldPasswordKeepsResponseShape(t *testing.T) {
 	db, app, user, _ := setupClientAuthTestEnv(t)
 
@@ -173,6 +191,24 @@ func TestClientForgetPasswordUsesServiceAndKeepsResponseShape(t *testing.T) {
 	require.Equal(t, "HexLM-Test", forgetLog.UserAgent)
 	require.Equal(t, "1.0.0", forgetLog.ClientVersion)
 	require.Empty(t, forgetLog.FailReason)
+}
+
+func TestClientForgetPasswordRejectsWeakNewPassword(t *testing.T) {
+	db, app, user, _ := setupClientAuthTestEnv(t)
+
+	resp := invokeJSONHandler(t, ClientForgetPassword, http.MethodPost, "/client/forget-password", map[string]any{
+		"username":       user.Username,
+		"email_or_phone": user.Email,
+		"new_password":   "secret123",
+	}, func(c *gin.Context, req *http.Request) {
+		c.Set("app", &app)
+	})
+
+	require.Contains(t, resp.Body.String(), "8-16 位")
+
+	var storedUser models.LicenseUser
+	require.NoError(t, db.Where("user_id = ?", user.UserID).First(&storedUser).Error)
+	require.NoError(t, bcrypt.CompareHashAndPassword([]byte(storedUser.PasswordHash), []byte("secret")))
 }
 
 func TestClientForgetPasswordWrongContactKeepsResponseShape(t *testing.T) {
@@ -507,6 +543,28 @@ func TestClientResetPasswordUsesServiceAndKeepsResponseShape(t *testing.T) {
 	require.Equal(t, models.SessionStatusOffline, sessionAfterReset.Status)
 }
 
+func TestClientResetPasswordRejectsWeakNewPassword(t *testing.T) {
+	env := setupManualResetTestEnv(t)
+	expiresAt := time.Now().Add(15 * time.Minute)
+	require.NoError(t, env.db.Model(&env.user).Updates(map[string]any{
+		"pending_verify_code":    "RESET:valid-token",
+		"pending_verify_expires": expiresAt,
+	}).Error)
+
+	resp := invokeJSONHandler(t, ClientResetPassword, http.MethodPost, "/client/reset/password", map[string]any{
+		"username":     env.user.Username,
+		"reset_token":  "valid-token",
+		"new_password": "secret123",
+	}, func(c *gin.Context, req *http.Request) {
+		c.Set("app", &env.app)
+	})
+
+	require.Contains(t, resp.Body.String(), "8-16 位")
+
+	user := reloadLicenseUser(t, env.db, env.user.UserID)
+	require.NoError(t, bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte("OldPass123")))
+}
+
 func TestClientResetPasswordInvalidTokenKeepsResponseShape(t *testing.T) {
 	env := setupManualResetTestEnv(t)
 	expiresAt := time.Now().Add(15 * time.Minute)
@@ -533,7 +591,7 @@ func TestClientResetPasswordDoesNotDirectlyUseCoreDBForServiceWork(t *testing.T)
 	body := clientPasswordFunctionBody(t, "ClientResetPassword")
 	require.Contains(t, body, "CheckResetPassword")
 	require.Contains(t, body, "CommitResetPassword")
-	require.Contains(t, body, "validatePasswordStrength")
+	require.Contains(t, body, "ValidateAccountPassword")
 	require.NotContains(t, body, `core.DB.Where("app_id = ? AND username = ?"`)
 	require.NotContains(t, body, `"password_hash":`)
 	require.NotContains(t, body, `"pending_verify_code":`)

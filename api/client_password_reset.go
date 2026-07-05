@@ -422,7 +422,7 @@ func ClientVerifyReset(c *gin.Context) {
 type ResetPasswordRequest struct {
 	Username    string `json:"username" binding:"required"`
 	ResetToken  string `json:"reset_token" binding:"required"`
-	NewPassword string `json:"new_password" binding:"required,min=6,max=64"`
+	NewPassword string `json:"new_password" binding:"required"`
 }
 
 // ClientResetPassword 重置密码
@@ -469,8 +469,7 @@ func ClientResetPassword(c *gin.Context) {
 	}
 	user := checkResult.User
 
-	// 验证密码强度
-	if err := validatePasswordStrength(req.NewPassword); err != nil {
+	if err := kit.ValidateAccountPassword(req.NewPassword); err != nil {
 		kit.ParamErrorWithMessage(c, err.Error())
 		return
 	}

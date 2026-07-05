@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"regexp"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -280,8 +281,13 @@ func CreateLicenseUser(c *gin.Context) {
 	}
 
 	// 加密密码
-	if req.Password != "" {
-		hashedPassword, _ := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)
+	password := strings.TrimSpace(req.Password)
+	if password != "" {
+		if err := kit.ValidateAccountPassword(password); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
+		hashedPassword, _ := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
 		user.PasswordHash = string(hashedPassword)
 	}
 
@@ -353,8 +359,13 @@ func UpdateLicenseUser(c *gin.Context) {
 		updates["email"] = *req.Email
 	}
 	if req.Password != nil {
-		hashedPassword, _ := bcrypt.GenerateFromPassword([]byte(*req.Password), bcrypt.DefaultCost)
-		updates["password"] = string(hashedPassword)
+		password := strings.TrimSpace(*req.Password)
+		if err := kit.ValidateAccountPassword(password); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
+		hashedPassword, _ := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+		updates["password_hash"] = string(hashedPassword)
 	}
 	if req.Status != nil {
 		updates["status"] = *req.Status
@@ -586,7 +597,7 @@ func UnbindDevice(c *gin.Context) {
 
 // AdminResetPasswordRequest 管理员直接重置密码请求
 type AdminResetPasswordRequest struct {
-	NewPassword string `json:"new_password" binding:"required,min=6,max=64"`
+	NewPassword string `json:"new_password" binding:"required"`
 }
 
 // AdminResetPassword 管理员直接重置用户密码
@@ -608,7 +619,11 @@ func AdminResetPassword(c *gin.Context) {
 
 	var req AdminResetPasswordRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "参数错误，密码长度需6-64位"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": "参数错误，请输入新密码"})
+		return
+	}
+	if err := kit.ValidateAccountPassword(req.NewPassword); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
 

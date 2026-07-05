@@ -70,8 +70,9 @@ describe('UserResetPasswordDialog', () => {
     expect(wrapper.text()).toContain('重置密码')
     expect(wrapper.text()).toContain('alpha')
     expect(wrapper.text()).toContain('直接重置')
+    expect(wrapper.text()).toContain('8-16 位，需包含大写字母、小写字母和数字')
 
-    await wrapper.get('input[placeholder="6-64位字符"]').setValue('NewPass123')
+    await wrapper.get('input[placeholder="8-16 位，需包含大写字母、小写字母和数字"]').setValue('NewPass123')
     await wrapper.get('button[aria-label="生成随机密码"]').trigger('click')
     await exactButtonByText(wrapper, '生成重置码').trigger('click')
     await exactButtonByText(wrapper, '取消').trigger('click')

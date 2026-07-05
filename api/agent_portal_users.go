@@ -127,8 +127,13 @@ func CreateAgentLicenseUser(c *gin.Context) {
 		Status:        models.UserStatusActive,
 	}
 
-	if req.Password != "" {
-		hashedPassword, _ := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)
+	password := strings.TrimSpace(req.Password)
+	if password != "" {
+		if err := kit.ValidateAccountPassword(password); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
+		hashedPassword, _ := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
 		user.PasswordHash = string(hashedPassword)
 	}
 
@@ -384,10 +389,14 @@ func ResetAgentLicenseUserPassword(c *gin.Context) {
 	userID := c.Param("id")
 
 	var req struct {
-		NewPassword string `json:"new_password" binding:"required,min=6,max=64"`
+		NewPassword string `json:"new_password" binding:"required"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "密码长度需在6-64位之间"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": "请输入新密码"})
+		return
+	}
+	if err := kit.ValidateAccountPassword(req.NewPassword); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
 

@@ -14,6 +14,7 @@ import {
 import { useToast } from '@/composables/useToast';
 import { useClipboard } from '@vueuse/core';
 import { validateEmail } from '@/utils/validators';
+import { generateAccountPassword, validateAccountPassword } from '@/utils/passwordPolicy';
 import ListLoadingState from '@/components/ListLoadingState.vue';
 import ListEmptyState from '@/components/ListEmptyState.vue';
 import ListErrorState from '@/components/ListErrorState.vue';
@@ -135,12 +136,7 @@ const isAdding = ref(false);
 
 // 生成随机密码
 const generatePassword = () => {
-    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
-    let password = '';
-    for (let i = 0; i < 12; i++) {
-        password += chars.charAt(Math.floor(Math.random() * chars.length));
-    }
-    createForm.value.password = password;
+    createForm.value.password = generateAccountPassword();
 };
 
 // 验证邮箱格式（已移至 utils/validators.ts）
@@ -169,6 +165,11 @@ const handleCreateUser = async () => {
         toast.warning('请输入密码');
         return;
     }
+    const passwordError = validateAccountPassword(createForm.value.password.trim());
+    if (passwordError) {
+        toast.warning(passwordError);
+        return;
+    }
     if (createForm.value.email) {
         const emailError = validateEmail(createForm.value.email);
         if (emailError) {
@@ -186,7 +187,7 @@ const handleCreateUser = async () => {
         await api.post(apiBase.value, {
             app_id: appStore.currentAppId,
             username: createForm.value.username.trim(),
-            password: createForm.value.password,
+            password: createForm.value.password.trim(),
             email: createForm.value.email.trim(),
             vip_level: createForm.value.vip_level,
             balance_time: createForm.value.balance_time,
@@ -194,7 +195,7 @@ const handleCreateUser = async () => {
         });
 
         // 保存密码用于显示
-        createdPassword.value = createForm.value.password;
+        createdPassword.value = createForm.value.password.trim();
         createdUsername.value = createForm.value.username;
 
         createDialogOpen.value = false;
@@ -434,12 +435,7 @@ const openResetDialog = (user: LicenseUser) => {
 
 // 生成重置密码
 const generateResetPassword = () => {
-    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
-    let password = '';
-    for (let i = 0; i < 12; i++) {
-        password += chars.charAt(Math.floor(Math.random() * chars.length));
-    }
-    resetNewPassword.value = password;
+    resetNewPassword.value = generateAccountPassword();
 };
 
 // 直接重置密码
@@ -449,21 +445,18 @@ const handleDirectReset = async () => {
         toast.warning('请输入新密码');
         return;
     }
-    if (resetNewPassword.value.length < 6) {
-        toast.warning('密码长度不能少于6位');
-        return;
-    }
-    if (resetNewPassword.value.length > 64) {
-        toast.warning('密码长度不能超过64位');
+    const passwordError = validateAccountPassword(resetNewPassword.value.trim());
+    if (passwordError) {
+        toast.warning(passwordError);
         return;
     }
 
     isResetting.value = true;
     try {
         await api.post(`${apiBase.value}/${resetTargetUser.value.id}/reset-password`, {
-            new_password: resetNewPassword.value
+            new_password: resetNewPassword.value.trim()
         });
-        resetResult.value = { type: 'password', value: resetNewPassword.value };
+        resetResult.value = { type: 'password', value: resetNewPassword.value.trim() };
         resetDialogOpen.value = false;
         showResetResultDialog.value = true;
     } catch (err: unknown) {
