@@ -10,6 +10,7 @@ import {
     Mail,
     MonitorUp,
     Plus,
+    Trash2,
     UserCog,
     X,
 } from 'lucide-vue-next';
@@ -403,7 +404,7 @@ const closeDrawer = () => {
                             :key="tab.key"
                             type="button"
                             :data-testid="`account-detail-tab-${tab.key}`"
-                            class="flex h-8 w-full items-center justify-center gap-1.5 rounded-md px-2 text-xs font-medium transition-colors"
+                            class="flex h-8 w-full items-center justify-center gap-1.5 rounded-md px-2 text-sm font-medium transition-colors"
                             :class="activeDetailTab === tab.key ? 'bg-primary/10 text-primary' : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground'"
                             @click="activeDetailTab = tab.key"
                         >
@@ -415,22 +416,36 @@ const closeDrawer = () => {
                     <div class="flex-1 overflow-y-auto p-5">
                         <div v-if="activeDetailTab === 'profile'" class="space-y-4" data-testid="account-detail-profile">
                             <div class="space-y-2" data-testid="account-profile-summary">
-                                <div
-                                    class="grid grid-cols-[88px_minmax(0,1fr)] items-center gap-3 rounded-md border border-border/70 px-3 py-2.5"
-                                    data-testid="account-profile-summary-username"
-                                >
-                                    <p class="text-xs text-muted-foreground">用户名</p>
-                                    <p class="truncate text-right text-sm font-medium">{{ selectedAccount.username }}</p>
+                                <div class="flex items-center gap-2">
+                                    <div
+                                        class="grid h-8 min-w-0 flex-1 grid-cols-[88px_minmax(0,1fr)] items-center gap-3 rounded-md border border-border/70 px-3"
+                                        data-testid="account-profile-summary-username"
+                                    >
+                                        <p class="text-xs text-muted-foreground">用户名</p>
+                                        <p class="truncate text-right text-sm font-medium">{{ selectedAccount.username }}</p>
+                                    </div>
+                                    <Button
+                                        type="button"
+                                        variant="ghost"
+                                        size="icon"
+                                        tooltip="删除账户"
+                                        title="删除账户"
+                                        aria-label="删除账户"
+                                        class="h-8 w-8 shrink-0 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                                        data-testid="account-profile-delete-button"
+                                    >
+                                        <Trash2 class="h-4 w-4" />
+                                    </Button>
                                 </div>
                             </div>
                             <div class="grid gap-4 md:grid-cols-2">
                                 <label class="space-y-1.5 text-sm font-medium">
                                     <span>显示名</span>
-                                    <Input :model-value="selectedAccount.displayName" />
+                                    <Input :model-value="selectedAccount.displayName" class="h-8" />
                                 </label>
                                 <label class="space-y-1.5 text-sm font-medium" data-testid="account-profile-status">
                                     <span>账户状态</span>
-                                    <select class="h-9 w-full rounded-md border border-input bg-background px-3 text-sm shadow-sm" :value="selectedAccount.status">
+                                    <select class="h-8 w-full rounded-md border border-input bg-background px-3 text-sm shadow-sm" :value="selectedAccount.status">
                                         <option value="enabled">启用</option>
                                         <option value="disabled">禁用</option>
                                         <option value="locked">锁定</option>
@@ -439,11 +454,11 @@ const closeDrawer = () => {
                                 </label>
                                 <label class="space-y-1.5 text-sm font-medium" data-testid="account-profile-email">
                                     <span>邮箱设置</span>
-                                    <Input :model-value="selectedAccount.email" placeholder="未设置邮箱" />
+                                    <Input :model-value="selectedAccount.email" placeholder="未设置邮箱" class="h-8" />
                                 </label>
                                 <label class="space-y-1.5 text-sm font-medium" data-testid="account-profile-role">
                                     <span>权限角色</span>
-                                    <select class="h-9 w-full rounded-md border border-input bg-background px-3 text-sm shadow-sm" :value="selectedAccount.role">
+                                    <select class="h-8 w-full rounded-md border border-input bg-background px-3 text-sm shadow-sm" :value="selectedAccount.role">
                                         <option value="super_admin">超级管理员</option>
                                         <option value="admin">管理员</option>
                                         <option value="auditor">审计员</option>
@@ -456,14 +471,14 @@ const closeDrawer = () => {
                                 </label>
                                 <div class="space-y-2 md:col-span-2" data-testid="account-profile-timeline">
                                     <div
-                                        class="grid grid-cols-[88px_minmax(0,1fr)] items-center gap-3 rounded-md border border-border/70 px-3 py-2.5"
+                                        class="grid h-8 grid-cols-[88px_minmax(0,1fr)] items-center gap-3 rounded-md border border-border/70 px-3"
                                         data-testid="account-profile-created"
                                     >
                                         <p class="text-xs text-muted-foreground">创建时间</p>
                                         <p class="truncate text-right text-sm font-medium">{{ selectedAccount.createdAt }}</p>
                                     </div>
                                     <div
-                                        class="grid grid-cols-[88px_minmax(0,1fr)] items-center gap-3 rounded-md border border-border/70 px-3 py-2.5"
+                                        class="grid h-8 grid-cols-[88px_minmax(0,1fr)] items-center gap-3 rounded-md border border-border/70 px-3"
                                         data-testid="account-profile-last-changed"
                                     >
                                         <p class="text-xs text-muted-foreground">最后修改</p>
@@ -480,14 +495,14 @@ const closeDrawer = () => {
                                     data-testid="account-security-primary-row"
                                 >
                                     <div
-                                        class="grid grid-cols-[72px_minmax(0,1fr)] items-center gap-2 rounded-md border border-border/70 px-3 py-2.5"
+                                        class="grid h-8 grid-cols-[72px_minmax(0,1fr)] items-center gap-2 rounded-md border border-border/70 px-3"
                                         data-testid="account-security-password-state"
                                     >
                                         <p class="text-xs text-muted-foreground">密码状态</p>
                                         <p class="truncate text-right text-sm font-medium">{{ selectedAccount.passwordState }}</p>
                                     </div>
                                     <div
-                                        class="grid grid-cols-[72px_minmax(0,1fr)] items-center gap-2 rounded-md border border-border/70 px-3 py-2.5"
+                                        class="grid h-8 grid-cols-[72px_minmax(0,1fr)] items-center gap-2 rounded-md border border-border/70 px-3"
                                         data-testid="account-security-two-factor"
                                     >
                                         <p class="text-xs text-muted-foreground">二次验证</p>
@@ -495,14 +510,14 @@ const closeDrawer = () => {
                                     </div>
                                 </div>
                                 <div
-                                    class="grid grid-cols-[88px_minmax(0,1fr)] items-center gap-3 rounded-md border border-border/70 px-3 py-2.5"
+                                    class="grid h-8 grid-cols-[88px_minmax(0,1fr)] items-center gap-3 rounded-md border border-border/70 px-3"
                                     data-testid="account-security-failed-login-count"
                                 >
                                     <p class="text-xs text-muted-foreground">失败登录次数</p>
                                     <p class="truncate text-right text-sm font-medium">{{ selectedAccount.failedLoginCount }}</p>
                                 </div>
                                 <div
-                                    class="grid grid-cols-[88px_minmax(0,1fr)] items-center gap-3 rounded-md border border-border/70 px-3 py-2.5"
+                                    class="grid h-8 grid-cols-[88px_minmax(0,1fr)] items-center gap-3 rounded-md border border-border/70 px-3"
                                     data-testid="account-security-locked-reason"
                                 >
                                     <p class="text-xs text-muted-foreground">锁定状态</p>
@@ -511,10 +526,10 @@ const closeDrawer = () => {
                             </div>
                             <Separator />
                             <div class="grid gap-2 sm:grid-cols-2">
-                                <Button variant="outline" class="justify-start gap-2"><KeyRound class="h-4 w-4" />重置密码</Button>
-                                <Button variant="outline" class="justify-start gap-2"><LockKeyhole class="h-4 w-4" />强制下次登录改密</Button>
-                                <Button variant="outline" class="justify-start gap-2"><Activity class="h-4 w-4" />解除安全锁定</Button>
-                                <Button variant="outline" class="justify-start gap-2"><Mail class="h-4 w-4" />发送验证邮件</Button>
+                                <Button variant="outline" class="h-8 justify-start gap-2"><KeyRound class="h-4 w-4" />重置密码</Button>
+                                <Button variant="outline" class="h-8 justify-start gap-2"><LockKeyhole class="h-4 w-4" />强制下次登录改密</Button>
+                                <Button variant="outline" class="h-8 justify-start gap-2"><Activity class="h-4 w-4" />解除安全锁定</Button>
+                                <Button variant="outline" class="h-8 justify-start gap-2"><Mail class="h-4 w-4" />发送验证邮件</Button>
                             </div>
                             <div class="rounded-md border border-border/70 p-3 text-xs text-muted-foreground">
                                 最近成功登录：{{ selectedAccount.lastSuccessLogin }}<br>

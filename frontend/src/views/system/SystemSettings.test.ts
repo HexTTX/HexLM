@@ -124,14 +124,15 @@ describe('SystemSettings', () => {
     expect(tabs[2]?.text()).toContain('安全配置')
   })
 
-  it('defaults to webhooks tab and renders webhook content', async () => {
+  it('defaults to account management tab and renders account workspace', async () => {
     const wrapper = mount(SystemSettings)
     await flushPromises()
 
-    expect(wrapper.get('[data-testid="system-settings-tab-account"]').attributes('aria-pressed')).toBe('false')
-    expect(wrapper.get('[data-testid="system-settings-tab-webhooks"]').attributes('aria-pressed')).toBe('true')
+    expect(wrapper.get('[data-testid="system-settings-tab-account"]').attributes('aria-pressed')).toBe('true')
+    expect(wrapper.get('[data-testid="system-settings-tab-webhooks"]').attributes('aria-pressed')).toBe('false')
     expect(wrapper.get('[data-testid="system-settings-tab-security"]').attributes('aria-pressed')).toBe('false')
-    expect(wrapper.find('[data-testid="webhook-channel-panel"]').exists()).toBe(true)
+    expect(wrapper.get('[data-testid="account-management-page"]').text()).toContain('账户管理')
+    expect(wrapper.find('[data-testid="webhook-channel-panel"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="system-security-settings"]').exists()).toBe(false)
   })
 

@@ -22,11 +22,11 @@ const isSettingsTabKey = (value: unknown): value is SettingsTabKey =>
     value === 'account' || value === 'webhooks' || value === 'security';
 
 const activeTab = ref<SettingsTabKey>(
-    isSettingsTabKey(route.query.tab) ? route.query.tab : 'webhooks',
+    isSettingsTabKey(route.query.tab) ? route.query.tab : 'account',
 );
 
 watch(activeTab, (tab) => {
-    router.replace({ query: { ...route.query, tab: tab === 'webhooks' ? undefined : tab } });
+    router.replace({ query: { ...route.query, tab: tab === 'account' ? undefined : tab } });
 });
 
 const settingsTabs: SettingsTab[] = [
