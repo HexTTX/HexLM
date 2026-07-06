@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useColorMode } from '@vueuse/core'
-import { Button } from '@/components/ui/button'
+import { TooltipButton } from '@/components/ui/button'
 import { Check, Moon, Palette, Sun, X } from 'lucide-vue-next'
 import { onMounted, onUnmounted, ref } from 'vue'
 import { type ThemeSurface, useThemePalette } from '@/composables/useThemePalette'
@@ -56,19 +56,19 @@ onUnmounted(() => window.removeEventListener('keydown', handleKeydown))
 
 <template>
   <div class="flex items-center gap-1">
-    <Button variant="ghost" size="icon" tooltip="切换主题" @click="isOpen = true">
+    <TooltipButton label="切换主题" variant="ghost" size="icon" @click="isOpen = true">
       <Palette class="h-[1.2rem] w-[1.2rem]" />
       <span class="sr-only">切换主题</span>
-    </Button>
+    </TooltipButton>
 
-    <Button v-if="mode === 'light'" variant="ghost" size="icon" tooltip="切换到暗色模式" @click="setDark">
+    <TooltipButton v-if="mode === 'light'" label="切换到暗色模式" variant="ghost" size="icon" @click="setDark">
       <Moon class="h-[1.2rem] w-[1.2rem]" />
       <span class="sr-only">切换到暗色模式</span>
-    </Button>
-    <Button v-else variant="ghost" size="icon" tooltip="切换到亮色模式" @click="setLight">
+    </TooltipButton>
+    <TooltipButton v-else label="切换到亮色模式" variant="ghost" size="icon" @click="setLight">
       <Sun class="h-[1.2rem] w-[1.2rem]" />
       <span class="sr-only">切换到亮色模式</span>
-    </Button>
+    </TooltipButton>
   </div>
 
   <Teleport to="body">
@@ -82,9 +82,9 @@ onUnmounted(() => window.removeEventListener('keydown', handleKeydown))
               <Palette class="h-4 w-4 text-primary" />
               主题风格
             </div>
-            <Button variant="ghost" size="icon" tooltip="关闭" @click="isOpen = false">
+            <TooltipButton label="关闭" variant="ghost" size="icon" @click="isOpen = false">
               <X class="h-4 w-4" />
-            </Button>
+            </TooltipButton>
           </div>
 
           <!-- Sync targets -->

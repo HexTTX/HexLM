@@ -12,7 +12,7 @@ import {
   ShieldCheck,
   Hexagon
 } from 'lucide-vue-next';
-import { Button } from '@/components/ui/button';
+import { TooltipButton } from '@/components/ui/button';
 import IdenticonAvatar from '@/components/IdenticonAvatar.vue';
 import {
   Tooltip, TooltipContent, TooltipProvider, TooltipTrigger
@@ -198,9 +198,9 @@ const breadcrumbChain = computed(() => {
               </svg>
               <span class="text-base font-black tracking-tight">Hex<span class="text-emerald-500 dark:text-emerald-400">LM</span></span>
             </div>
-            <Button variant="ghost" size="icon" tooltip="折叠侧边栏" @click="toggleCollapse" class="h-7 w-7 absolute right-2">
+            <TooltipButton label="折叠侧边栏" variant="ghost" size="icon" @click="toggleCollapse" class="h-7 w-7 absolute right-2">
               <PanelLeftClose class="w-4 h-4" />
-            </Button>
+            </TooltipButton>
           </div>
           <!-- 折叠状态：仅 Logo -->
           <svg v-else class="w-9 h-9 animate-heartbeat cursor-pointer hover:opacity-80 transition-opacity" viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg" @click="toggleCollapse">
