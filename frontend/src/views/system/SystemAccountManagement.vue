@@ -15,7 +15,7 @@ import {
     X,
 } from 'lucide-vue-next';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
+import { Button, TooltipButton } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Separator } from '@/components/ui/separator';
@@ -791,9 +791,9 @@ onMounted(loadAccounts);
                                     {{ drawerMode === 'create' ? '新建账户' : `账户详情 · ${selectedAccount?.username ?? ''}` }}
                                 </span>
                             </div>
-                            <Button variant="ghost" size="icon" tooltip="关闭" @click="closeDrawer">
+                            <TooltipButton label="关闭" variant="ghost" size="icon" @click="closeDrawer">
                                 <X class="h-4 w-4" />
-                            </Button>
+                            </TooltipButton>
                         </div>
 
                         <div class="flex-1 overflow-y-auto" data-testid="account-management-drawer-content">
@@ -1027,35 +1027,42 @@ onMounted(loadAccounts);
                                     </span>
                                     <span class="truncate text-foreground">{{ session.lastHeartbeatAt }}</span>
                                     <span class="truncate text-right text-muted-foreground">{{ session.ip || '无' }}</span>
-                                    <Button
+                                    <TooltipButton
                                         variant="ghost"
                                         size="icon"
+                                        label="会话详情"
                                         class="h-8 w-8"
-                                        tooltip="会话详情"
                                         :data-testid="`account-session-${session.id}-detail`"
                                         @click="openSessionDetail(session)"
                                     >
                                         <Eye class="h-4 w-4" />
-                                    </Button>
-                                    <span
-                                        class="flex h-8 w-8 items-center justify-center"
-                                        :class="isOnlineSession(session) ? '' : 'cursor-not-allowed'"
-                                        :title="isOnlineSession(session) ? '注销会话' : '不可注销'"
-                                    >
-                                        <Button
-                                            variant="ghost"
-                                            size="icon"
-                                            class="h-8 w-8"
-                                            :class="isOnlineSession(session) ? 'text-destructive hover:text-destructive' : 'text-muted-foreground/60'"
-                                            :disabled="!isOnlineSession(session)"
-                                            :tooltip="isOnlineSession(session) ? '注销会话' : '不可注销'"
-                                            :title="isOnlineSession(session) ? '注销会话' : '不可注销'"
-                                            :data-testid="`account-session-${session.id}-revoke`"
-                                            @click="revokeSession(session)"
-                                        >
-                                            <Ban class="h-4 w-4" />
-                                        </Button>
-                                    </span>
+                                    </TooltipButton>
+                                    <TooltipProvider>
+                                        <Tooltip>
+                                            <TooltipTrigger as-child>
+                                                <span
+                                                    class="flex h-8 w-8 items-center justify-center"
+                                                    :class="isOnlineSession(session) ? '' : 'cursor-not-allowed'"
+                                                >
+                                                    <Button
+                                                        variant="ghost"
+                                                        size="icon"
+                                                        class="h-8 w-8"
+                                                        :class="isOnlineSession(session) ? 'text-destructive hover:text-destructive' : 'text-muted-foreground/60'"
+                                                        :disabled="!isOnlineSession(session)"
+                                                        :aria-label="isOnlineSession(session) ? '注销会话' : '不可注销'"
+                                                        :data-testid="`account-session-${session.id}-revoke`"
+                                                        @click="revokeSession(session)"
+                                                    >
+                                                        <Ban class="h-4 w-4" />
+                                                    </Button>
+                                                </span>
+                                            </TooltipTrigger>
+                                            <TooltipContent class="text-xs">
+                                                {{ isOnlineSession(session) ? '注销会话' : '不可注销' }}
+                                            </TooltipContent>
+                                        </Tooltip>
+                                    </TooltipProvider>
                                 </div>
                             </div>
                         </div>
@@ -1097,58 +1104,63 @@ onMounted(loadAccounts);
                                 <template v-if="drawerMode === 'create'">
                                     <span class="text-xs text-muted-foreground">创建后需首次登录初始化</span>
                                 </template>
-                                <Button
-                                    v-else-if="selectedAccount"
-                                    type="button"
-                                    variant="outline"
-                                    size="icon"
-                                    :disabled="deleteAccountDisabled"
-                                    :tooltip="deleteAccountTooltip"
-                                    :title="deleteAccountTooltip"
-                                    aria-label="删除账户"
-                                    class="shrink-0 border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive"
-                                    data-testid="account-profile-delete-button"
-                                    @click="deleteAccount"
-                                >
-                                    <Trash2 class="h-4 w-4" />
-                                </Button>
+                                <TooltipProvider v-else-if="selectedAccount">
+                                    <Tooltip>
+                                        <TooltipTrigger as-child>
+                                            <span
+                                                class="shrink-0"
+                                                :class="deleteAccountDisabled ? 'cursor-not-allowed' : ''"
+                                            >
+                                                <Button
+                                                    type="button"
+                                                    variant="outline"
+                                                    size="icon"
+                                                    :disabled="deleteAccountDisabled"
+                                                    aria-label="删除账户"
+                                                    class="shrink-0 border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                                                    data-testid="account-profile-delete-button"
+                                                    @click="deleteAccount"
+                                                >
+                                                    <Trash2 class="h-4 w-4" />
+                                                </Button>
+                                            </span>
+                                        </TooltipTrigger>
+                                        <TooltipContent class="text-xs">
+                                            {{ deleteAccountTooltip }}
+                                        </TooltipContent>
+                                    </Tooltip>
+                                </TooltipProvider>
                             </div>
                             <div class="flex shrink-0 items-center gap-2">
-                                <Button
+                                <TooltipButton
                                     variant="outline"
                                     size="icon"
-                                    tooltip="取消"
-                                    title="取消"
-                                    aria-label="取消"
+                                    label="取消"
                                     data-testid="account-drawer-cancel"
                                     @click="closeDrawer"
                                 >
                                     <X class="h-4 w-4" />
-                                </Button>
-                                <Button
+                                </TooltipButton>
+                                <TooltipButton
                                     v-if="drawerMode === 'create'"
                                     :disabled="savingAccount"
                                     size="icon"
-                                    tooltip="创建账户"
-                                    title="创建账户"
-                                    aria-label="创建账户"
+                                    label="创建账户"
                                     data-testid="account-create-submit"
                                     @click="createAccount"
                                 >
                                     <Plus class="h-4 w-4" />
-                                </Button>
-                                <Button
+                                </TooltipButton>
+                                <TooltipButton
                                     v-else
                                     :disabled="savingAccount"
                                     size="icon"
-                                    tooltip="保存更改"
-                                    title="保存更改"
-                                    aria-label="保存更改"
+                                    label="保存更改"
                                     data-testid="account-save-submit"
                                     @click="saveAccount"
                                 >
                                     <Save class="h-4 w-4" />
-                                </Button>
+                                </TooltipButton>
                             </div>
                         </div>
                     </aside>

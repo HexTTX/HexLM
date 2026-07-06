@@ -439,7 +439,7 @@ describe('SystemAccountManagement', () => {
     expect(roleSelect.title).toContain('安装时创建')
     const deleteButton = getBodyElement('[data-testid="account-profile-delete-button"]') as HTMLButtonElement
     expect(deleteButton.disabled).toBe(true)
-    expect(deleteButton.title).toContain('安装时创建')
+    expect(deleteButton.getAttribute('aria-label')).toBe('删除账户')
     deleteButton.click()
     expect(window.confirm).not.toHaveBeenCalled()
     expect(mockedApiDelete).not.toHaveBeenCalled()
@@ -749,7 +749,7 @@ describe('SystemAccountManagement', () => {
     expect(getBodyElement('[data-testid="account-session-session-admin"]').textContent).not.toContain('Chrome / Windows')
 
     const detailButton = getBodyElement('[data-testid="account-session-session-admin-detail"]')
-    expect(detailButton.getAttribute('title')).toBe('会话详情')
+    expect(detailButton.getAttribute('aria-label')).toBe('会话详情')
     detailButton.click()
     await flushPromises()
     expect(getBodyElement('[data-testid="account-session-detail-dialog"]').textContent).toContain('会话详情')
@@ -757,14 +757,14 @@ describe('SystemAccountManagement', () => {
     expect(getBodyElement('[data-testid="account-session-detail-dialog"]').textContent).not.toContain('创建时间')
 
     const revokeButton = getBodyElement('[data-testid="account-session-session-admin-revoke"]') as HTMLButtonElement
-    expect(revokeButton.getAttribute('title')).toBe('注销会话')
+    expect(revokeButton.getAttribute('aria-label')).toBe('注销会话')
     expect(revokeButton.disabled).toBe(false)
     revokeButton.click()
     await flushPromises()
     expect(mockedApiPost).toHaveBeenCalledWith('system/accounts/admin/sessions/session-admin/revoke')
 
     const offlineRevokeButton = getBodyElement('[data-testid="account-session-session-offline-revoke"]') as HTMLButtonElement
-    expect(offlineRevokeButton.getAttribute('title')).toBe('不可注销')
+    expect(offlineRevokeButton.getAttribute('aria-label')).toBe('不可注销')
     expect(offlineRevokeButton.disabled).toBe(true)
   })
 
