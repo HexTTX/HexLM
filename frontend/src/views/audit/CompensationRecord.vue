@@ -3,7 +3,7 @@ import { computed, ref, watch, onMounted, type Component } from 'vue';
 import { useDebounceFn } from '@vueuse/core';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
+import { Button, TooltipButton } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import ListEmptyState from '@/components/ListEmptyState.vue';
@@ -360,16 +360,16 @@ onMounted(() => {
         </Teleport>
 
         <Teleport v-if="hasAppHeaderActions" to="#app-header-actions" defer>
-            <Button
+            <TooltipButton
+                label="补偿记录说明"
                 variant="ghost"
                 size="icon"
                 class="h-9 w-9 text-amber-400/70 hover:text-amber-400"
-                tooltip="补偿记录说明"
                 @click="showHelp"
             >
                 <Lightbulb class="w-4 h-4" />
                 <span class="sr-only">补偿记录说明</span>
-            </Button>
+            </TooltipButton>
         </Teleport>
 
         <div class="flex items-center gap-2" :class="{ 'opacity-50 pointer-events-none': !appStore.currentAppId }">

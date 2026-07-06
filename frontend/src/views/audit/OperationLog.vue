@@ -10,10 +10,10 @@
     </Teleport>
 
     <Teleport v-if="hasAppHeaderActions" to="#app-header-actions" defer>
-      <Button variant="ghost" size="icon" class="h-9 w-9 text-amber-400/70 hover:text-amber-400" tooltip="操作日志说明" @click="showHelp">
+      <TooltipButton label="操作日志说明" variant="ghost" size="icon" class="h-9 w-9 text-amber-400/70 hover:text-amber-400" @click="showHelp">
         <Lightbulb class="w-4 h-4" />
         <span class="sr-only">操作日志说明</span>
-      </Button>
+      </TooltipButton>
     </Teleport>
 
     <div class="flex items-center gap-2">
@@ -162,9 +162,9 @@
                 </div>
               </td>
               <td class="px-4 py-3 text-right">
-                <Button variant="ghost" size="icon" tooltip="查看详情" class="h-8 w-8" @click="viewDetail(log)">
+                <TooltipButton label="查看详情" variant="ghost" size="icon" class="h-8 w-8" @click="viewDetail(log)">
                   <Eye class="w-4 h-4" />
-                </Button>
+                </TooltipButton>
               </td>
             </tr>
           </tbody>
@@ -298,7 +298,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch, type Component } from 'vue';
 import { useDebounceFn } from '@vueuse/core';
-import { Button } from '@/components/ui/button';
+import { Button, TooltipButton } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import StaleDataAlert from '@/components/StaleDataAlert.vue';

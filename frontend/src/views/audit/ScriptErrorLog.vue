@@ -3,7 +3,7 @@ import { computed, onMounted, ref, watch } from 'vue';
 import { useDebounceFn } from '@vueuse/core';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
+import { Button, TooltipButton } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import ListEmptyState from '@/components/ListEmptyState.vue';
@@ -283,10 +283,10 @@ onMounted(async () => {
     </Teleport>
 
     <Teleport v-if="hasAppHeaderActions" to="#app-header-actions" defer>
-      <Button variant="ghost" size="icon" class="h-9 w-9 text-amber-400/70 hover:text-amber-400" tooltip="脚本错误说明" @click="showHelp">
+      <TooltipButton label="脚本错误说明" variant="ghost" size="icon" class="h-9 w-9 text-amber-400/70 hover:text-amber-400" @click="showHelp">
         <Lightbulb class="w-4 h-4" />
         <span class="sr-only">脚本错误说明</span>
-      </Button>
+      </TooltipButton>
     </Teleport>
 
     <div class="flex items-center gap-2" :class="{ 'opacity-50 pointer-events-none': !hasActiveApp }">
@@ -385,9 +385,9 @@ onMounted(async () => {
                 </p>
               </td>
               <td class="p-3 text-right align-top">
-                                <Button variant="ghost" size="icon" tooltip="查看详情" class="h-7 w-7" @click="viewDetail(log)">
+                                <TooltipButton label="查看详情" variant="ghost" size="icon" class="h-7 w-7" @click="viewDetail(log)">
                   <Eye class="w-4 h-4" />
-                </Button>
+                </TooltipButton>
               </td>
             </tr>
           </tbody>
