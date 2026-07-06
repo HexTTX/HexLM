@@ -673,7 +673,7 @@ describe('DashboardOverview', () => {
     expect((inputByPlaceholder(wrapper, '输入应用名称...').element as HTMLInputElement).value).toBe('Active App')
 
     const confirmDeleteButton = wrapper.findAll('button').find(item =>
-      item.text().trim() === '删除' && item.attributes('title') !== '删除应用'
+      item.text().trim() === '删除' && item.attributes('aria-label') !== '删除应用'
     )
     if (!confirmDeleteButton) throw new Error('Confirm delete button not found')
     await confirmDeleteButton.trigger('click')
@@ -830,7 +830,7 @@ describe('DashboardOverview', () => {
     await flushPromises()
     expect(JSON.parse(localStorage.getItem('dashboard_checked_apps')!)).toContain('app-active')
 
-    const trendButton = firstRow.findAll('button').find(b => b.attributes('title') === '移出统计')
+    const trendButton = firstRow.findAll('button').find(b => b.attributes('aria-label') === '移出统计')
     if (!trendButton) throw new Error('Statistics button not found')
 
     await trendButton.trigger('click')

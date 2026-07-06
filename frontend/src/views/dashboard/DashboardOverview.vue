@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import {
     Package, AppWindow, Loader2, Plus, Megaphone, ChevronRight,
     AlertTriangle, ArrowUp, ArrowDown, TrendingUp, Trash2, Settings, Upload, Power,
@@ -1241,62 +1242,103 @@ const handleDeleteApp = async () => {
                                     </span>
                                 </div>
                                 <div class="flex shrink-0 items-center justify-end gap-1">
+                                    <TooltipProvider>
                                     <template v-if="!manageMode">
-                                    <Button v-if="!isAgent" variant="ghost" size="sm"
-                                        :class="cn('h-7 px-1.5 gap-1 text-[11px] flex-shrink-0', app.status === 'active' ? 'text-green-500 hover:text-green-600' : 'text-muted-foreground hover:text-foreground')"
-                                        :title="app.status === 'active' ? '禁用应用' : '启用应用'"
-                                        @click="toggleAppStatus(app)">
-                                        <Power class="w-3 h-3" />
-                                        {{ app.status === 'active' ? '禁用' : '启用' }}
-                                    </Button>
-                                    <Button variant="ghost" size="sm"
-                                        :class="cn('h-7 px-1.5 gap-1 text-[11px] flex-shrink-0', checkedAppIds.has(app.app_id) ? 'text-primary hover:text-primary' : 'text-muted-foreground hover:text-foreground')"
-                                        :title="checkedAppIds.has(app.app_id) ? '移出统计' : '加入统计'"
-                                        @click="toggleCheck(app.app_id)">
-                                        <BarChart3 class="w-3 h-3" />
-                                        {{ checkedAppIds.has(app.app_id) ? '移出' : '加入' }}
-                                    </Button>
+                                    <Tooltip v-if="!isAgent">
+                                        <TooltipTrigger as-child>
+                                            <Button variant="ghost" size="sm"
+                                                :class="cn('h-7 px-1.5 gap-1 text-[11px] flex-shrink-0', app.status === 'active' ? 'text-green-500 hover:text-green-600' : 'text-muted-foreground hover:text-foreground')"
+                                                :aria-label="app.status === 'active' ? '禁用应用' : '启用应用'"
+                                                @click="toggleAppStatus(app)">
+                                                <Power class="w-3 h-3" />
+                                                {{ app.status === 'active' ? '禁用' : '启用' }}
+                                            </Button>
+                                        </TooltipTrigger>
+                                        <TooltipContent side="bottom" class="text-xs">
+                                            {{ app.status === 'active' ? '禁用应用' : '启用应用' }}
+                                        </TooltipContent>
+                                    </Tooltip>
+                                    <Tooltip>
+                                        <TooltipTrigger as-child>
+                                            <Button variant="ghost" size="sm"
+                                                :class="cn('h-7 px-1.5 gap-1 text-[11px] flex-shrink-0', checkedAppIds.has(app.app_id) ? 'text-primary hover:text-primary' : 'text-muted-foreground hover:text-foreground')"
+                                                :aria-label="checkedAppIds.has(app.app_id) ? '移出统计' : '加入统计'"
+                                                @click="toggleCheck(app.app_id)">
+                                                <BarChart3 class="w-3 h-3" />
+                                                {{ checkedAppIds.has(app.app_id) ? '移出' : '加入' }}
+                                            </Button>
+                                        </TooltipTrigger>
+                                        <TooltipContent side="bottom" class="text-xs">
+                                            {{ checkedAppIds.has(app.app_id) ? '移出统计' : '加入统计' }}
+                                        </TooltipContent>
+                                    </Tooltip>
 
                                     <!-- 配置 -->
-                                    <Button variant="ghost" size="sm" class="h-7 px-1.5 gap-1 text-[11px]"
-                                        title="应用配置"
-                                        @click="router.push('/apps/info?id=' + app.app_id)"
-                                        :disabled="app.status !== 'active'">
-                                        <ChevronRight class="w-3 h-3" />
-                                        配置
-                                    </Button>
+                                    <Tooltip>
+                                        <TooltipTrigger as-child>
+                                            <Button variant="ghost" size="sm" class="h-7 px-1.5 gap-1 text-[11px]"
+                                                aria-label="应用配置"
+                                                @click="router.push('/apps/info?id=' + app.app_id)"
+                                                :disabled="app.status !== 'active'">
+                                                <ChevronRight class="w-3 h-3" />
+                                                配置
+                                            </Button>
+                                        </TooltipTrigger>
+                                        <TooltipContent side="bottom" class="text-xs">应用配置</TooltipContent>
+                                    </Tooltip>
                                     </template>
 
                                     <template v-else-if="!isAgent">
-                                    <Button variant="ghost" size="sm"
-                                        class="h-7 px-1.5 gap-1 text-[11px] text-destructive hover:text-destructive hover:bg-destructive/10"
-                                        title="删除应用"
-                                        @click="confirmDeleteApp(app)">
-                                        <Trash2 class="w-3 h-3" />
-                                        删除
-                                    </Button>
-                                    <Button variant="ghost" size="sm" class="h-7 px-1.5 gap-1 text-[11px]"
-                                        title="上移"
-                                        :disabled="index === 0"
-                                        @click="moveApp(index, 'up')">
-                                        <ArrowUp class="w-3 h-3" />
-                                        上移
-                                    </Button>
-                                    <Button variant="ghost" size="sm" class="h-7 px-1.5 gap-1 text-[11px]"
-                                        title="下移"
-                                        :disabled="index === apps.length - 1"
-                                        @click="moveApp(index, 'down')">
-                                        <ArrowDown class="w-3 h-3" />
-                                        下移
-                                    </Button>
-                                    <Button variant="ghost" size="sm" class="h-7 px-1.5 gap-1 text-[11px]"
-                                        title="公告管理"
-                                        @click="router.push('/apps/announcement?id=' + app.app_id)"
-                                        :disabled="app.status !== 'active'">
-                                        <Megaphone class="w-3 h-3" />
-                                        公告
-                                    </Button>
+                                    <Tooltip>
+                                        <TooltipTrigger as-child>
+                                            <Button variant="ghost" size="sm"
+                                                class="h-7 px-1.5 gap-1 text-[11px] text-destructive hover:text-destructive hover:bg-destructive/10"
+                                                aria-label="删除应用"
+                                                @click="confirmDeleteApp(app)">
+                                                <Trash2 class="w-3 h-3" />
+                                                删除
+                                            </Button>
+                                        </TooltipTrigger>
+                                        <TooltipContent side="bottom" class="text-xs">删除应用</TooltipContent>
+                                    </Tooltip>
+                                    <Tooltip>
+                                        <TooltipTrigger as-child>
+                                            <Button variant="ghost" size="sm" class="h-7 px-1.5 gap-1 text-[11px]"
+                                                aria-label="上移"
+                                                :disabled="index === 0"
+                                                @click="moveApp(index, 'up')">
+                                                <ArrowUp class="w-3 h-3" />
+                                                上移
+                                            </Button>
+                                        </TooltipTrigger>
+                                        <TooltipContent side="bottom" class="text-xs">上移</TooltipContent>
+                                    </Tooltip>
+                                    <Tooltip>
+                                        <TooltipTrigger as-child>
+                                            <Button variant="ghost" size="sm" class="h-7 px-1.5 gap-1 text-[11px]"
+                                                aria-label="下移"
+                                                :disabled="index === apps.length - 1"
+                                                @click="moveApp(index, 'down')">
+                                                <ArrowDown class="w-3 h-3" />
+                                                下移
+                                            </Button>
+                                        </TooltipTrigger>
+                                        <TooltipContent side="bottom" class="text-xs">下移</TooltipContent>
+                                    </Tooltip>
+                                    <Tooltip>
+                                        <TooltipTrigger as-child>
+                                            <Button variant="ghost" size="sm" class="h-7 px-1.5 gap-1 text-[11px]"
+                                                aria-label="公告管理"
+                                                @click="router.push('/apps/announcement?id=' + app.app_id)"
+                                                :disabled="app.status !== 'active'">
+                                                <Megaphone class="w-3 h-3" />
+                                                公告
+                                            </Button>
+                                        </TooltipTrigger>
+                                        <TooltipContent side="bottom" class="text-xs">公告管理</TooltipContent>
+                                    </Tooltip>
                                     </template>
+                                    </TooltipProvider>
                                 </div>
                             </div>
                         </div>
