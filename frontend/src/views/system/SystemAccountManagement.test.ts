@@ -143,7 +143,7 @@ const mockDefaultAccountApi = () => {
               created_at: '2026-07-04T23:16:00Z',
               user_id: 'admin-root',
               module: 'account',
-              action: 'revoke_session',
+              action: 'revoke_sessions',
               target_id: 'admin',
               detail: '撤销账户会话: admin',
               ip: '127.0.0.2',
@@ -429,6 +429,7 @@ describe('SystemAccountManagement', () => {
     expect(getBodyElement('[data-testid="account-detail-audit"]').textContent).toContain('更新账户: admin')
     expect(getBodyElement('[data-testid="account-detail-audit"]').textContent).toContain('撤销账户会话: admin')
     expect(getBodyElement('[data-testid="account-detail-audit"]').textContent).toContain('127.0.0.1')
+    expect(getBodyElement('[data-testid="account-detail-audit"]').textContent).not.toContain('revoke_sessions')
     expect(getBodyElement('[data-testid="account-detail-audit"]').textContent).not.toContain('2026-07-05 01:48 登录成功')
     expect(getBodyElement('[data-testid="account-detail-audit"]').textContent).not.toContain('最近操作摘要')
     expect(getBodyElement('[data-testid="account-detail-audit"]').textContent).not.toContain('角色更新、登录成功、邮箱状态变更、会话注销等敏感动作会写入操作日志。')

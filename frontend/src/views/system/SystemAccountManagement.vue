@@ -1050,8 +1050,7 @@ onMounted(loadAccounts);
                                 >
                                     <span class="truncate text-muted-foreground">{{ log.createdAt }}</span>
                                     <span class="min-w-0 truncate">
-                                        <span class="text-xs text-muted-foreground">{{ log.action }}</span>
-                                        <span class="ml-2">{{ log.detail }}</span>
+                                        {{ log.detail }}
                                     </span>
                                     <span class="truncate text-right text-muted-foreground">{{ log.ip }}</span>
                                 </div>
