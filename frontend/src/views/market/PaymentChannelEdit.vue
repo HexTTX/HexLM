@@ -4,7 +4,7 @@ import { useRouter, useRoute } from 'vue-router';
 import api from '@/lib/axios';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
+import { Button, StableTooltipButton } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Separator } from '@/components/ui/separator';
@@ -411,9 +411,9 @@ watch(() => route.params.id, (newId) => {
                             <div v-for="(value, key) in form.config" :key="key" class="rounded-md border border-border/50 bg-background/70 p-3 space-y-2">
                                 <Label class="text-xs font-bold opacity-70 uppercase flex items-center justify-between gap-2">
                                     <span class="truncate">{{ configLabels[key] || key }}</span>
-                                    <Button variant="ghost" size="icon" tooltip="复制配置值" class="h-5 w-5 shrink-0" @click="copyText(String(value))">
+                                    <StableTooltipButton label="复制配置值" variant="ghost" size="icon" class="h-5 w-5 shrink-0" @click="copyText(String(value))">
                                         <Copy class="w-3 h-3" />
-                                    </Button>
+                                    </StableTooltipButton>
                                 </Label>
                                 <div class="flex items-center gap-2">
                                     <Input
@@ -429,9 +429,9 @@ watch(() => route.params.id, (newId) => {
                                         type="password"
                                         :class="['h-9 w-full min-w-0 rounded-md font-mono text-xs', dialogInputClass]"
                                     />
-                                    <Button v-if="isSensitiveField(key)" variant="ghost" size="icon" :tooltip="showSecrets[key] ? '隐藏密钥' : '显示密钥'" class="h-9 w-9 shrink-0" @click="toggleSecret(key)">
+                                    <StableTooltipButton v-if="isSensitiveField(key)" :label="showSecrets[key] ? '隐藏密钥' : '显示密钥'" variant="ghost" size="icon" class="h-9 w-9 shrink-0" @click="toggleSecret(key)">
                                         <component :is="showSecrets[key] ? Eye : EyeOff" class="w-4 h-4" />
-                                    </Button>
+                                    </StableTooltipButton>
                                 </div>
                             </div>
                             <div v-if="Object.keys(form.config).length === 0" class="text-center py-8 text-muted-foreground text-sm">

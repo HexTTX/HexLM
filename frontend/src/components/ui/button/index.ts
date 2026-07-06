@@ -2,6 +2,7 @@ import type { VariantProps } from "class-variance-authority"
 import { cva } from "class-variance-authority"
 
 export { default as Button } from "./Button.vue"
+export { default as StableTooltipButton } from "./StableTooltipButton.vue"
 export { default as TooltipButton } from "./TooltipButton.vue"
 
 export const buttonVariants = cva(
