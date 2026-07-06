@@ -23,7 +23,7 @@ func setupSystemWebhookAPITestEnv(t *testing.T) *gorm.DB {
 	oldDB := core.DB
 	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&models.WebhookChannel{}, &models.WebhookDelivery{}))
+	require.NoError(t, db.AutoMigrate(&models.WebhookChannel{}, &models.WebhookDelivery{}, &models.OperationLog{}))
 	core.DB = db
 
 	t.Cleanup(func() {
@@ -34,6 +34,28 @@ func setupSystemWebhookAPITestEnv(t *testing.T) *gorm.DB {
 	})
 
 	return db
+}
+
+func TestCreateSystemWebhookChannelWritesOperationLog(t *testing.T) {
+	db := setupSystemWebhookAPITestEnv(t)
+
+	resp := invokeJSONHandler(t, CreateSystemWebhookChannel, http.MethodPost, "/api/v1/system/webhooks", map[string]any{
+		"name":        "Audit Telegram",
+		"provider":    models.WebhookProviderTelegram,
+		"enabled":     true,
+		"min_level":   models.WebhookLevelWarning,
+		"event_types": []string{"payment.callback_failed"},
+		"config": map[string]any{
+			"bot_token": "telegram-token",
+			"chat_id":   "123456",
+		},
+	}, withSystemWebhookAPIUser("admin-webhook"))
+	require.Equal(t, http.StatusOK, resp.Code)
+
+	var log models.OperationLog
+	require.NoError(t, db.Where("user_id = ? AND module = ? AND action = ?", "admin-webhook", "webhook", "create").First(&log).Error)
+	require.Contains(t, log.Detail, "Audit Telegram")
+	require.True(t, log.Success)
 }
 
 func withSystemWebhookAPIUser(userID string, params ...gin.Param) func(*gin.Context, *http.Request) {
@@ -221,8 +243,8 @@ func TestSystemWebhookAPITestsChannel(t *testing.T) {
 	require.Equal(t, float64(http.StatusOK), body["status_code"])
 	require.Equal(t, "POST "+server.URL+"/****", body["request"])
 	require.NotContains(t, body["request"], "test-key")
-		require.Equal(t, "/push", receivedPath)
-		require.NotContains(t, receivedBody, `"body":"test-key"`)
+	require.Equal(t, "/push", receivedPath)
+	require.NotContains(t, receivedBody, `"body":"test-key"`)
 
 	var stored models.WebhookChannel
 	require.NoError(t, db.Where("channel_id = ?", channel.ChannelID).First(&stored).Error)

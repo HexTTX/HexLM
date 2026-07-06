@@ -110,6 +110,12 @@ func CreatePaymentChannel(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "创建失败"})
 		return
 	}
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		Module:   "payment_channel",
+		Action:   "create",
+		TargetID: item.ID,
+		Detail:   "创建支付渠道: " + item.Name,
+	})
 
 	c.JSON(http.StatusOK, item)
 }
@@ -137,6 +143,12 @@ func UpdatePaymentChannel(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "更新失败"})
 		return
 	}
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		Module:   "payment_channel",
+		Action:   "update",
+		TargetID: item.ID,
+		Detail:   "更新支付渠道: " + item.Name,
+	})
 
 	c.JSON(http.StatusOK, *item)
 }
@@ -157,6 +169,12 @@ func DeletePaymentChannel(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "删除失败"})
 		return
 	}
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		Module:   "payment_channel",
+		Action:   "delete",
+		TargetID: item.ID,
+		Detail:   "删除支付渠道: " + item.Name,
+	})
 	c.JSON(http.StatusOK, gin.H{"message": "删除成功"})
 }
 
@@ -173,6 +191,14 @@ func TestPaymentChannel(c *gin.Context) {
 
 	// 检查配置
 	if item.Config == "" {
+		recordAdminOperation(c, adminOperationAuditInput{
+			Module:   "payment_channel",
+			Action:   "test",
+			TargetID: item.ID,
+			Detail:   "测试支付渠道: " + item.Name,
+			Success:  false,
+			Error:    "未配置渠道参数",
+		})
 		c.JSON(http.StatusOK, gin.H{
 			"success":      false,
 			"channel_name": item.Name,
@@ -185,6 +211,14 @@ func TestPaymentChannel(c *gin.Context) {
 	// 解析配置
 	var config map[string]interface{}
 	if err := json.Unmarshal([]byte(item.Config), &config); err != nil {
+		recordAdminOperation(c, adminOperationAuditInput{
+			Module:   "payment_channel",
+			Action:   "test",
+			TargetID: item.ID,
+			Detail:   "测试支付渠道: " + item.Name,
+			Success:  false,
+			Error:    "配置格式错误",
+		})
 		c.JSON(http.StatusOK, gin.H{
 			"success":      false,
 			"channel_name": item.Name,
@@ -198,6 +232,19 @@ func TestPaymentChannel(c *gin.Context) {
 	startTime := time.Now()
 	success, message := testPaymentChannelConnection(item.Code, config)
 	latency := time.Since(startTime).Milliseconds()
+	recordAdminOperation(c, adminOperationAuditInput{
+		Module:   "payment_channel",
+		Action:   "test",
+		TargetID: item.ID,
+		Detail:   "测试支付渠道: " + item.Name,
+		Success:  success,
+		Error: func() string {
+			if success {
+				return ""
+			}
+			return message
+		}(),
+	})
 
 	c.JSON(http.StatusOK, gin.H{
 		"success":      success,

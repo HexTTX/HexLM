@@ -148,6 +148,13 @@ func CreateProduct(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "创建失败"})
 		return
 	}
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		AppID:    product.AppID,
+		Module:   "product",
+		Action:   "create",
+		TargetID: product.ProductID,
+		Detail:   "创建商品: " + product.Name,
+	})
 
 	c.JSON(http.StatusOK, product)
 }
@@ -206,6 +213,13 @@ func UpdateProduct(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "更新失败"})
 		return
 	}
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		AppID:    updatedProduct.AppID,
+		Module:   "product",
+		Action:   "update",
+		TargetID: updatedProduct.ProductID,
+		Detail:   "更新商品: " + updatedProduct.Name,
+	})
 
 	c.JSON(http.StatusOK, updatedProduct)
 }
@@ -230,6 +244,13 @@ func DeleteProduct(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "删除失败"})
 		return
 	}
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		AppID:    product.AppID,
+		Module:   "product",
+		Action:   "delete",
+		TargetID: product.ProductID,
+		Detail:   "删除商品: " + product.Name,
+	})
 
 	c.JSON(http.StatusOK, gin.H{"message": "删除成功"})
 }
@@ -273,5 +294,12 @@ func UpdateProductStatus(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "状态更新失败"})
 		return
 	}
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		AppID:    product.AppID,
+		Module:   "product",
+		Action:   "status_change",
+		TargetID: product.ProductID,
+		Detail:   "更新商品状态: " + product.Name,
+	})
 	c.JSON(http.StatusOK, gin.H{"message": "状态更新成功"})
 }

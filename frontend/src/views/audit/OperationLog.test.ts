@@ -43,12 +43,12 @@ const logs = [
   {
     log_id: 'log-1',
     created_at: '2026-05-18T08:30:00Z',
-    app_id: 'app-1',
+    app_id: '',
     user_id: 'admin-1',
-    module: 'market',
-    action: 'delete',
-    target_id: 'product-1',
-    detail: '删除商品月卡套餐',
+    module: 'account',
+    action: 'reset_password',
+    target_id: 'admin-1',
+    detail: '重置账户密码',
     ip: '127.0.0.1',
     user_agent: 'Mozilla/5.0 HexLM',
     success: true,
@@ -59,10 +59,10 @@ const logs = [
     created_at: '2026-05-18T09:00:00Z',
     app_id: 'app-1',
     user_id: 'admin-2',
-    module: 'system',
-    action: 'config',
-    target_id: 'security',
-    detail: '修改安全配置',
+    module: 'card',
+    action: 'generate',
+    target_id: 'batch-1',
+    detail: '生成卡密 10 张',
     ip: '10.0.0.2',
     user_agent: 'Mozilla/5.0 Hexon',
     success: false,
@@ -110,6 +110,10 @@ function searchInput(wrapper: ReturnType<typeof mount>) {
 
 function moduleSelect(wrapper: ReturnType<typeof mount>) {
   return wrapper.get<HTMLSelectElement>('#module-filter')
+}
+
+function scopeSelect(wrapper: ReturnType<typeof mount>) {
+  return wrapper.get<HTMLSelectElement>('#scope-filter')
 }
 
 function buttonByText(wrapper: ReturnType<typeof mount>, text: string) {
@@ -164,15 +168,24 @@ describe('OperationLog', () => {
     vi.restoreAllMocks()
   })
 
-  it('skips log request without current app', async () => {
+  it('loads all operation logs without current app', async () => {
     setupCurrentApp(null)
     const wrapper = await mountOperationLog()
 
-    expect(mockedApiGet).not.toHaveBeenCalled()
-    expect(wrapper.text()).toContain('暂无操作日志，请先创建应用')
-    expect(wrapper.find('.bg-card.border.border-border').exists()).toBe(false)
-    expect(searchInput(wrapper).attributes('disabled')).toBeDefined()
-    expect(moduleSelect(wrapper).attributes('disabled')).toBeDefined()
+    expect(mockedApiGet).toHaveBeenCalledWith('logs/operation', {
+      params: {
+        page: 1,
+        page_size: 15,
+        start_date: todayStartDate,
+        end_date: todayEndDate,
+        scope: 'all'
+      }
+    })
+    expect(wrapper.text()).toContain('账户管理')
+    expect(wrapper.text()).toContain('重置密码')
+    expect(searchInput(wrapper).attributes('disabled')).toBeUndefined()
+    expect(moduleSelect(wrapper).attributes('disabled')).toBeUndefined()
+    expect(scopeSelect(wrapper).attributes('disabled')).toBeUndefined()
   })
 
   it('loads operation logs and renders rows', async () => {
@@ -185,15 +198,15 @@ describe('OperationLog', () => {
         page_size: 15,
         start_date: todayStartDate,
         end_date: todayEndDate,
-        app_id: 'app-1'
+        scope: 'all'
       }
     })
-    expect(wrapper.text()).toContain('商城管理')
-    expect(wrapper.text()).toContain('系统设置')
-    expect(wrapper.text()).toContain('删除')
-    expect(wrapper.text()).toContain('配置')
-    expect(wrapper.text()).toContain('删除商品月卡套餐')
-    expect(wrapper.text()).toContain('目标ID: product-1')
+    expect(wrapper.text()).toContain('账户管理')
+    expect(wrapper.text()).toContain('卡密管理')
+    expect(wrapper.text()).toContain('重置密码')
+    expect(wrapper.text()).toContain('生成')
+    expect(wrapper.text()).toContain('重置账户密码')
+    expect(wrapper.text()).toContain('目标ID: admin-1')
     expect(wrapper.text()).toContain('127.0.0.1')
     expect(wrapper.text()).toContain('成功')
     expect(wrapper.text()).toContain('失败')
@@ -215,18 +228,18 @@ describe('OperationLog', () => {
         page_size: 15,
         start_date: todayStartDate,
         end_date: todayEndDate,
-        app_id: 'app-1',
+        scope: 'all',
         keyword: '商品'
       }
     })
 
-    await moduleSelect(wrapper).setValue('market')
+    await moduleSelect(wrapper).setValue('card')
     await flushPromises()
 
     expect(mockedApiGet).toHaveBeenLastCalledWith('logs/operation', {
       params: expect.objectContaining({
-        app_id: 'app-1',
-        module: 'market',
+        scope: 'all',
+        module: 'card',
         keyword: '商品'
       })
     })
@@ -236,8 +249,8 @@ describe('OperationLog', () => {
 
     expect(mockedApiGet).toHaveBeenLastCalledWith('logs/operation', {
       params: expect.objectContaining({
-        app_id: 'app-1',
-        module: 'market',
+        scope: 'all',
+        module: 'card',
         level: 'error',
         keyword: '商品'
       })
@@ -250,8 +263,8 @@ describe('OperationLog', () => {
       params: expect.objectContaining({
         start_date: todayStartDate,
         end_date: todayEndDate,
-        app_id: 'app-1',
-        module: 'market',
+        scope: 'all',
+        module: 'card',
         level: 'error',
         keyword: '商品'
       })
@@ -275,8 +288,38 @@ describe('OperationLog', () => {
         page_size: 15,
         start_date: todayStartDate,
         end_date: todayEndDate,
-        app_id: 'app-1'
+        scope: 'all'
       }
+    })
+  })
+
+  it('loads current app and global log scopes', async () => {
+    setupCurrentApp()
+    const wrapper = await mountOperationLog()
+    mockedApiGet.mockClear()
+
+    await scopeSelect(wrapper).setValue('app')
+    await flushPromises()
+
+    expect(mockedApiGet).toHaveBeenLastCalledWith('logs/operation', {
+      params: expect.objectContaining({
+        scope: 'app',
+        app_id: 'app-1'
+      })
+    })
+
+    await scopeSelect(wrapper).setValue('global')
+    await flushPromises()
+
+    expect(mockedApiGet).toHaveBeenLastCalledWith('logs/operation', {
+      params: expect.not.objectContaining({
+        app_id: expect.any(String)
+      })
+    })
+    expect(mockedApiGet).toHaveBeenLastCalledWith('logs/operation', {
+      params: expect.objectContaining({
+        scope: 'global'
+      })
     })
   })
 
@@ -290,7 +333,7 @@ describe('OperationLog', () => {
 
     expect(mockedApiGet).toHaveBeenCalledWith('logs/operation', {
       params: expect.objectContaining({
-        app_id: 'app-1',
+        scope: 'all',
         page: 1,
         page_size: 15
       })
@@ -302,7 +345,7 @@ describe('OperationLog', () => {
     setupCurrentApp()
     const wrapper = await mountOperationLog()
 
-    await logRow(wrapper, '删除商品月卡套餐').find('button').trigger('click')
+    await logRow(wrapper, '重置账户密码').find('button').trigger('click')
     await flushPromises()
 
     expect(wrapper.text()).toContain('操作详情')
@@ -310,14 +353,14 @@ describe('OperationLog', () => {
     expect(wrapper.text()).toContain('操作人')
     expect(wrapper.text()).toContain('管理员 #admin-1')
     expect(wrapper.text()).toContain('所属模块')
-    expect(wrapper.text()).toContain('商城管理')
+    expect(wrapper.text()).toContain('账户管理')
     expect(wrapper.text()).toContain('操作类型')
-    expect(wrapper.text()).toContain('删除')
+    expect(wrapper.text()).toContain('重置密码')
     expect(wrapper.text()).toContain('IP地址')
     expect(wrapper.text()).toContain('127.0.0.1')
     expect(wrapper.text()).toContain('执行结果')
-    expect(wrapper.text()).toContain('删除商品月卡套餐')
-    expect(wrapper.text()).toContain('product-1')
+    expect(wrapper.text()).toContain('重置账户密码')
+    expect(wrapper.text()).toContain('admin-1')
     expect(wrapper.text()).toContain('Mozilla/5.0 HexLM')
   })
 
@@ -334,7 +377,7 @@ describe('OperationLog', () => {
         page_size: 10000,
         start_date: todayStartDate,
         end_date: todayEndDate,
-        app_id: 'app-1'
+        scope: 'all'
       }
     })
     expect(createObjectURL).toHaveBeenCalledWith(expect.any(Blob))
@@ -364,7 +407,7 @@ describe('OperationLog', () => {
 
     expect(cachedWrapper.text()).toContain('当前显示的是上次成功加载的操作日志')
     expect(cachedWrapper.text()).toContain('刷新失败')
-    expect(cachedWrapper.text()).toContain('删除商品月卡套餐')
+    expect(cachedWrapper.text()).toContain('重置账户密码')
   })
 
   it('reloads operation logs when current app changes', async () => {
@@ -383,15 +426,15 @@ describe('OperationLog', () => {
         page_size: 15,
         start_date: todayStartDate,
         end_date: todayEndDate,
-        app_id: 'app-2'
+        scope: 'all'
       }
     })
   })
 
-  it('clears cached operation logs when current app is cleared', async () => {
+  it('keeps loading all operation logs when current app is cleared', async () => {
     setupCurrentApp()
     const wrapper = await mountOperationLog()
-    expect(wrapper.text()).toContain('删除商品月卡套餐')
+    expect(wrapper.text()).toContain('重置账户密码')
     mockedApiGet.mockClear()
 
     const appStore = useAppStore()
@@ -399,10 +442,17 @@ describe('OperationLog', () => {
     await flushPromises()
     await flushPromises()
 
-    expect(mockedApiGet).not.toHaveBeenCalled()
-    expect(wrapper.text()).toContain('暂无操作日志，请先创建应用')
-    expect(wrapper.text()).not.toContain('删除商品月卡套餐')
-    expect(teleportedButtonByText('刷新').hasAttribute('disabled')).toBe(true)
-    expect(teleportedButtonByText('导出').hasAttribute('disabled')).toBe(true)
+    expect(mockedApiGet).toHaveBeenCalledWith('logs/operation', {
+      params: {
+        page: 1,
+        page_size: 15,
+        start_date: todayStartDate,
+        end_date: todayEndDate,
+        scope: 'all'
+      }
+    })
+    expect(wrapper.text()).toContain('重置账户密码')
+    expect(teleportedButtonByText('刷新').hasAttribute('disabled')).toBe(false)
+    expect(teleportedButtonByText('导出').hasAttribute('disabled')).toBe(false)
   })
 })

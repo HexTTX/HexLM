@@ -117,6 +117,12 @@ func CreateSystemWebhookChannel(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "读取网络钩子失败"})
 		return
 	}
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		Module:   "webhook",
+		Action:   "create",
+		TargetID: channel.ChannelID,
+		Detail:   "创建网络钩子: " + channel.Name,
+	})
 	c.JSON(http.StatusOK, *masked)
 }
 
@@ -159,6 +165,12 @@ func UpdateSystemWebhookChannel(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "更新网络钩子失败"})
 		return
 	}
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		Module:   "webhook",
+		Action:   "update",
+		TargetID: channel.ChannelID,
+		Detail:   "更新网络钩子: " + channel.Name,
+	})
 	c.JSON(http.StatusOK, *channel)
 }
 
@@ -182,12 +194,19 @@ func SortSystemWebhookChannels(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "排序更新失败"})
 		return
 	}
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		Module: "webhook",
+		Action: "sort",
+		Detail: "更新网络钩子排序",
+	})
 
 	c.JSON(http.StatusOK, gin.H{"message": "排序更新成功"})
 }
 
 func DeleteSystemWebhookChannel(c *gin.Context) {
-	if err := serviceProvider().SystemWebhook().DeleteChannel(c.Param("id")); err != nil {
+	channelID := c.Param("id")
+	channel, _ := serviceProvider().SystemWebhook().GetChannel(channelID)
+	if err := serviceProvider().SystemWebhook().DeleteChannel(channelID); err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			c.JSON(http.StatusNotFound, gin.H{"error": "网络钩子不存在"})
 			return
@@ -195,6 +214,16 @@ func DeleteSystemWebhookChannel(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "删除网络钩子失败"})
 		return
 	}
+	detail := "删除网络钩子"
+	if channel != nil && channel.Name != "" {
+		detail += ": " + channel.Name
+	}
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		Module:   "webhook",
+		Action:   "delete",
+		TargetID: channelID,
+		Detail:   detail,
+	})
 	c.JSON(http.StatusOK, gin.H{"message": "删除成功"})
 }
 

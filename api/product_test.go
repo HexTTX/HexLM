@@ -30,7 +30,7 @@ func setupProductAPITestEnv(t *testing.T) *gorm.DB {
 
 	db, err := gorm.Open(sqlite.Open("file:"+strings.NewReplacer("/", "_", " ", "_").Replace(t.Name())+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&models.App{}, &models.Product{}))
+	require.NoError(t, db.AutoMigrate(&models.App{}, &models.Product{}, &models.OperationLog{}))
 	core.DB = db
 
 	t.Cleanup(func() {
@@ -43,6 +43,24 @@ func setupProductAPITestEnv(t *testing.T) *gorm.DB {
 	})
 
 	return db
+}
+
+func TestCreateProductWritesOperationLog(t *testing.T) {
+	db := setupProductAPITestEnv(t)
+	require.NoError(t, db.Create(&models.App{AppID: "app-product-audit", UserID: "owner-product", Name: "Owned App"}).Error)
+
+	resp := invokeJSONHandler(t, CreateProduct, http.MethodPost, "/api/v1/market/products", map[string]any{
+		"app_id": "app-product-audit",
+		"name":   "Audit Product",
+		"type":   models.ProductTypeTime,
+		"price":  10,
+	}, withProductAPIUser("owner-product"))
+	require.Equal(t, http.StatusOK, resp.Code)
+
+	var log models.OperationLog
+	require.NoError(t, db.Where("user_id = ? AND app_id = ? AND module = ? AND action = ?", "owner-product", "app-product-audit", "product", "create").First(&log).Error)
+	require.Contains(t, log.Detail, "Audit Product")
+	require.True(t, log.Success)
 }
 
 func withProductAPIUser(userID string, params ...gin.Param) func(*gin.Context, *http.Request) {

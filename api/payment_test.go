@@ -29,7 +29,7 @@ func setupPaymentAPITestEnv(t *testing.T) *gorm.DB {
 
 	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&models.PaymentChannel{}, &models.Promotion{}))
+	require.NoError(t, db.AutoMigrate(&models.PaymentChannel{}, &models.Promotion{}, &models.OperationLog{}))
 	core.DB = db
 
 	t.Cleanup(func() {

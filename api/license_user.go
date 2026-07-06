@@ -311,6 +311,13 @@ func CreateLicenseUser(c *gin.Context) {
 		zap.Int("vip_level", user.VipLevel),
 		zap.Int("balance_time", user.BalanceTime),
 		zap.Int("balance_points", user.BalancePoints))
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		AppID:    user.AppID,
+		Module:   "license_user",
+		Action:   "create",
+		TargetID: user.UserID,
+		Detail:   "创建授权用户: " + user.Username,
+	})
 
 	c.JSON(http.StatusOK, licenseUserToDTO(user))
 }
@@ -399,6 +406,13 @@ func UpdateLicenseUser(c *gin.Context) {
 		zap.String("app_id", updatedUser.AppID),
 		zap.String("status", updatedUser.Status),
 		zap.Int("vip_level", updatedUser.VipLevel))
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		AppID:    updatedUser.AppID,
+		Module:   "license_user",
+		Action:   "update",
+		TargetID: updatedUser.UserID,
+		Detail:   "更新授权用户: " + updatedUser.Username,
+	})
 
 	c.JSON(http.StatusOK, licenseUserToDTO(*updatedUser))
 }
@@ -434,6 +448,13 @@ func DeleteLicenseUser(c *gin.Context) {
 		zap.String("username", user.Username),
 		zap.String("app_id", user.AppID),
 		zap.String("ip", c.ClientIP()))
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		AppID:    user.AppID,
+		Module:   "license_user",
+		Action:   "delete",
+		TargetID: user.UserID,
+		Detail:   "删除授权用户: " + user.Username,
+	})
 
 	c.JSON(http.StatusOK, gin.H{"message": "删除成功"})
 }

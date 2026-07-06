@@ -4,7 +4,7 @@
       <Button variant="outline" size="sm" class="h-8 text-xs" @click="exportLogs" :disabled="logs.length === 0">
         <Download class="w-3.5 h-3.5 mr-1.5" /> 导出
       </Button>
-      <Button variant="outline" size="sm" class="h-8 text-xs" @click="refreshLogs" :disabled="!appStore.currentAppId || isRefreshing">
+      <Button variant="outline" size="sm" class="h-8 text-xs" @click="refreshLogs" :disabled="isRefreshing">
         <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': isRefreshing }" /> 刷新
       </Button>
     </Teleport>
@@ -16,18 +16,28 @@
       </Button>
     </Teleport>
 
-    <div class="flex items-center gap-2" :class="{ 'opacity-50 pointer-events-none': !appStore.currentAppId }">
+    <div class="flex items-center gap-2">
       <div class="relative flex-1">
         <Search class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-        <Input id="operation-search" aria-label="搜索操作日志" v-model="searchQuery" placeholder="搜索详情、目标 ID、IP..." class="h-9 pl-9" :disabled="!appStore.currentAppId" />
+        <Input id="operation-search" aria-label="搜索操作日志" v-model="searchQuery" placeholder="搜索详情、目标 ID、IP..." class="h-9 pl-9" />
       </div>
-      <select id="module-filter" aria-label="筛选模块" v-model="moduleFilter" class="h-9 px-3 bg-background border border-input rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-ring" :disabled="!appStore.currentAppId">
+      <select id="scope-filter" aria-label="筛选日志范围" v-model="scopeFilter" class="h-9 px-3 bg-background border border-input rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-ring">
+        <option value="all">全部日志</option>
+        <option value="app" :disabled="!appStore.currentAppId">当前应用</option>
+        <option value="global">全局操作</option>
+      </select>
+      <select id="module-filter" aria-label="筛选模块" v-model="moduleFilter" class="h-9 px-3 bg-background border border-input rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-ring">
         <option value="all">全部模块</option>
-        <option value="user">用户管理</option>
-        <option value="license">授权管理</option>
-        <option value="market">商城管理</option>
-        <option value="system">系统设置</option>
-        <option value="audit">审计管理</option>
+        <option value="account">账户管理</option>
+        <option value="app">应用管理</option>
+        <option value="agent">代理管理</option>
+        <option value="agent_audit">提卡审计</option>
+        <option value="card">卡密管理</option>
+        <option value="license_user">授权用户</option>
+        <option value="payment_channel">支付渠道</option>
+        <option value="product">商品管理</option>
+        <option value="security_center">安全中心</option>
+        <option value="webhook">网络钩子</option>
       </select>
       <div class="flex items-center gap-2 border rounded-lg p-1">
         <button
@@ -58,9 +68,7 @@
       @retry="refreshLogs"
     />
 
-    <ListEmptyState v-if="!appStore.currentAppId" :icon="Activity" message="暂无操作日志，请先创建应用" compact />
-
-    <div v-else class="bg-card border border-border rounded-xl overflow-hidden">
+    <div class="bg-card border border-border rounded-xl overflow-hidden">
       <div class="overflow-x-auto">
         <table class="w-full">
           <thead class="bg-muted/50">
@@ -277,7 +285,6 @@ import { useDebounceFn } from '@vueuse/core';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
-import ListEmptyState from '@/components/ListEmptyState.vue';
 import StaleDataAlert from '@/components/StaleDataAlert.vue';
 import TableStatusRow from '@/components/TableStatusRow.vue';
 import UserIdentity from '@/components/UserIdentity.vue';
@@ -337,6 +344,7 @@ interface OperationLogQueryParams {
   start_date?: string;
   end_date?: string;
   app_id?: string | null;
+  scope?: string;
   module?: string;
   level?: string;
   keyword?: string;
@@ -352,6 +360,7 @@ const loadError = ref('');
 const total = ref(0);
 
 const searchQuery = ref('');
+const scopeFilter = ref('all');
 const moduleFilter = ref('all');
 const levelFilter = ref('all');
 const dateRange = ref('today');
@@ -406,16 +415,24 @@ const getDateRangeParams = (range: string) => {
   };
 };
 
-const loadLogs = async (refresh = false) => {
-  if (!appStore.currentAppId) {
-    logs.value = [];
-    total.value = 0;
-    loadError.value = '';
-    loading.value = false;
-    isRefreshing.value = false;
-    return false;
+const applyOperationLogFilters = (params: OperationLogQueryParams) => {
+  params.scope = scopeFilter.value;
+  if (scopeFilter.value === 'app' && appStore.currentAppId) {
+    params.app_id = appStore.currentAppId;
   }
+  if (moduleFilter.value !== 'all') {
+    params.module = moduleFilter.value;
+  }
+  if (levelFilter.value !== 'all') {
+    params.level = levelFilter.value;
+  }
+  if (searchQuery.value.trim()) {
+    params.keyword = searchQuery.value.trim();
+  }
+  return params;
+};
 
+const loadLogs = async (refresh = false) => {
   const hadCachedItems = logs.value.length > 0;
   if (refresh && hadCachedItems) {
     isRefreshing.value = true;
@@ -426,24 +443,11 @@ const loadLogs = async (refresh = false) => {
   }
   loadError.value = '';
   try {
-    const params: OperationLogQueryParams = {
+    const params = applyOperationLogFilters({
       page: currentPage.value,
       page_size: pageSize,
       ...getDateRangeParams(dateRange.value),
-    };
-
-    if (appStore.currentAppId) {
-      params.app_id = appStore.currentAppId;
-    }
-    if (moduleFilter.value !== 'all') {
-      params.module = moduleFilter.value;
-    }
-    if (levelFilter.value !== 'all') {
-      params.level = levelFilter.value;
-    }
-    if (searchQuery.value.trim()) {
-      params.keyword = searchQuery.value.trim();
-    }
+    });
 
     const res = await api.get('logs/operation', { params });
     logs.value = res.data.items || [];
@@ -464,6 +468,16 @@ const totalPages = computed(() => Math.max(1, Math.ceil(total.value / pageSize))
 
 const getModuleLabel = (module: string) => {
   const labels: Record<string, string> = {
+    account: '账户管理',
+    app: '应用管理',
+    agent: '代理管理',
+    agent_audit: '提卡审计',
+    card: '卡密管理',
+    license_user: '授权用户',
+    payment_channel: '支付渠道',
+    product: '商品管理',
+    security_center: '安全中心',
+    webhook: '网络钩子',
     user: '用户管理',
     license: '授权管理',
     market: '商城管理',
@@ -475,6 +489,16 @@ const getModuleLabel = (module: string) => {
 
 const getModuleStyle = (module: string) => {
   const styles: Record<string, string> = {
+    account: 'border-blue-500/50 text-blue-500',
+    app: 'border-cyan-500/50 text-cyan-500',
+    agent: 'border-violet-500/50 text-violet-500',
+    agent_audit: 'border-indigo-500/50 text-indigo-500',
+    card: 'border-green-500/50 text-green-500',
+    license_user: 'border-emerald-500/50 text-emerald-500',
+    payment_channel: 'border-purple-500/50 text-purple-500',
+    product: 'border-fuchsia-500/50 text-fuchsia-500',
+    security_center: 'border-amber-500/50 text-amber-500',
+    webhook: 'border-orange-500/50 text-orange-500',
     user: 'border-blue-500/50 text-blue-500',
     license: 'border-green-500/50 text-green-500',
     market: 'border-purple-500/50 text-purple-500',
@@ -494,6 +518,20 @@ const getActionIcon = (action: string) => {
     config: Settings,
     export: Download,
     batch: Database,
+    generate: Plus,
+    reset_password: Settings,
+    force_password_change: Settings,
+    revoke_session: LogOut,
+    revoke_sessions: LogOut,
+    unlock: Settings,
+    regenerate_secrets: Settings,
+    get_secrets: Eye,
+    status_change: Pencil,
+    recharge: Plus,
+    app_key_reencrypt: Settings,
+    sort: Database,
+    test: Activity,
+    update_shop_alias: Settings,
   };
   return icons[action] || Activity;
 };
@@ -508,6 +546,20 @@ const getActionLabel = (action: string) => {
     config: '配置',
     export: '导出',
     batch: '批量操作',
+    generate: '生成',
+    reset_password: '重置密码',
+    force_password_change: '必须改密',
+    revoke_session: '注销会话',
+    revoke_sessions: '注销全部会话',
+    unlock: '解除锁定',
+    regenerate_secrets: '重置密钥',
+    get_secrets: '查看密钥',
+    status_change: '状态变更',
+    recharge: '充值',
+    app_key_reencrypt: '密钥重加密',
+    sort: '排序',
+    test: '测试',
+    update_shop_alias: '更新销售链接',
   };
   return labels[action] || action;
 };
@@ -526,22 +578,10 @@ const viewDetail = (log: OperationLog) => {
 
 const exportLogs = async () => {
   try {
-    const params: OperationLogQueryParams = {
+    const params = applyOperationLogFilters({
       page_size: 10000,
       ...getDateRangeParams(dateRange.value),
-    };
-    if (appStore.currentAppId) {
-      params.app_id = appStore.currentAppId;
-    }
-    if (moduleFilter.value !== 'all') {
-      params.module = moduleFilter.value;
-    }
-    if (levelFilter.value !== 'all') {
-      params.level = levelFilter.value;
-    }
-    if (searchQuery.value.trim()) {
-      params.keyword = searchQuery.value.trim();
-    }
+    });
 
     const res = await api.get('logs/operation', { params });
     const exportData = res.data.items || [];
@@ -587,7 +627,7 @@ const showHelp = () => {
     title: '操作日志说明',
     content: [
       '【日志级别】正常对应成功操作，警告对应敏感操作，异常对应失败操作。',
-      '【模块分类】日志按功能模块分类，包括用户管理、授权管理、商城管理、系统设置、审计管理等。',
+      '【模块分类】日志按真实写入模块分类，包括账户管理、应用管理、代理管理、卡密管理、安全中心等。',
       '【时间筛选】支持按今日、本周、本月换算成真实日期范围查询。',
       '【安全审计】所有操作都会记录 IP 地址和 User Agent，用于安全审计和问题追踪。',
       '【数据导出】可将当前筛选结果导出为 CSV，方便合规审计和问题排查。',
@@ -598,6 +638,10 @@ const showHelp = () => {
 };
 
 watch(() => appStore.currentAppId, () => {
+  if (!appStore.currentAppId && scopeFilter.value === 'app') {
+    scopeFilter.value = 'all';
+    return;
+  }
   currentPage.value = 1;
   loadLogs();
 });
@@ -606,7 +650,7 @@ const debouncedLoadLogs = useDebounceFn(() => {
   loadLogs();
 }, 300);
 
-watch([moduleFilter, levelFilter, dateRange, searchQuery], () => {
+watch([scopeFilter, moduleFilter, levelFilter, dateRange, searchQuery], () => {
   if (currentPage.value !== 1) {
     currentPage.value = 1;
     return;

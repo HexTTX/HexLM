@@ -61,6 +61,34 @@ func TestLogManagementServiceOperationLogFiltersLevelKeywordDateAndPagination(t 
 	require.Equal(t, "op-error", page.Items[0].LogID)
 }
 
+func TestLogManagementServiceOperationLogScopeFilters(t *testing.T) {
+	db := setupLogManagementServiceTestDB(t)
+	service := NewLogManagementService(db)
+	base := time.Date(2026, 5, 15, 10, 0, 0, 0, time.UTC)
+	logs := []models.OperationLog{
+		{LogID: "op-global", UserID: "owner", AppID: "", Module: "account", Action: "reset_password", Detail: "global account action", Success: true, CreatedAt: base.Add(2 * time.Hour)},
+		{LogID: "op-app", UserID: "owner", AppID: "app-1", Module: "card", Action: "generate", Detail: "app card action", Success: true, CreatedAt: base.Add(time.Hour)},
+		{LogID: "op-other-app", UserID: "owner", AppID: "app-2", Module: "agent", Action: "recharge", Detail: "other app action", Success: true, CreatedAt: base},
+		{LogID: "op-other-owner", UserID: "other", AppID: "", Module: "account", Action: "reset_password", Detail: "other owner action", Success: true, CreatedAt: base},
+	}
+	require.NoError(t, db.Create(&logs).Error)
+
+	all, err := service.ListOperationLogs("owner", OperationLogFilters{Scope: "all"}, 1, 10)
+	require.NoError(t, err)
+	require.Equal(t, int64(3), all.Total)
+	require.Equal(t, []string{"op-global", "op-app", "op-other-app"}, []string{all.Items[0].LogID, all.Items[1].LogID, all.Items[2].LogID})
+
+	global, err := service.ListOperationLogs("owner", OperationLogFilters{Scope: "global"}, 1, 10)
+	require.NoError(t, err)
+	require.Equal(t, int64(1), global.Total)
+	require.Equal(t, "op-global", global.Items[0].LogID)
+
+	appOnly, err := service.ListOperationLogs("owner", OperationLogFilters{Scope: "app", AppID: "app-1"}, 1, 10)
+	require.NoError(t, err)
+	require.Equal(t, int64(1), appOnly.Total)
+	require.Equal(t, "op-app", appOnly.Items[0].LogID)
+}
+
 func TestLogManagementServiceActivationLogsListAndStats(t *testing.T) {
 	db := setupLogManagementServiceTestDB(t)
 	service := NewLogManagementService(db)

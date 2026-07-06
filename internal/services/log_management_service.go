@@ -19,6 +19,7 @@ type LogDateFilters struct {
 
 type OperationLogFilters struct {
 	AppID     string
+	Scope     string
 	Module    string
 	Action    string
 	Level     string
@@ -167,11 +168,28 @@ func NewLogManagementService(db ...*gorm.DB) *LogManagementService {
 	return &LogManagementService{db: selectedDB}
 }
 
+func (s *LogManagementService) CreateOperationLog(log *models.OperationLog) error {
+	return s.db.Create(log).Error
+}
+
 func (s *LogManagementService) ListOperationLogs(userID string, filters OperationLogFilters, page, pageSize int) (*OperationLogListResult, error) {
 	page, pageSize = normalizeLogPage(page, pageSize)
 	query := s.db.Model(&models.OperationLog{}).Where("user_id = ?", userID)
-	if filters.AppID != "" {
-		query = query.Where("app_id = ?", filters.AppID)
+	switch filters.Scope {
+	case "global":
+		query = query.Where("app_id = ?", "")
+	case "app":
+		if filters.AppID != "" {
+			query = query.Where("app_id = ?", filters.AppID)
+		} else {
+			query = query.Where("app_id <> ?", "")
+		}
+	case "all":
+		// Explicit all-scope keeps only the owner constraint above.
+	default:
+		if filters.AppID != "" {
+			query = query.Where("app_id = ?", filters.AppID)
+		}
 	}
 	if filters.Module != "" {
 		query = query.Where("module = ?", filters.Module)

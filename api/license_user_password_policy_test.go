@@ -30,6 +30,25 @@ func TestCreateLicenseUserRejectsWeakPassword(t *testing.T) {
 	require.Zero(t, count)
 }
 
+func TestCreateLicenseUserWritesOperationLog(t *testing.T) {
+	env := setupManualResetTestEnv(t)
+
+	resp := invokeJSONHandler(t, CreateLicenseUser, http.MethodPost, "/api/v1/license/users", map[string]any{
+		"app_id":   env.app.AppID,
+		"username": "audit_license_user",
+		"password": "Strong123",
+	}, func(c *gin.Context, req *http.Request) {
+		req.Header.Set("Authorization", "Bearer "+env.token)
+	})
+
+	require.Equal(t, http.StatusOK, resp.Code)
+
+	var log models.OperationLog
+	require.NoError(t, env.db.Where("user_id = ? AND app_id = ? AND module = ? AND action = ?", env.ownerID, env.app.AppID, "license_user", "create").First(&log).Error)
+	require.Contains(t, log.Detail, "audit_license_user")
+	require.True(t, log.Success)
+}
+
 func TestUpdateLicenseUserRejectsWeakPassword(t *testing.T) {
 	env := setupManualResetTestEnv(t)
 

@@ -25,6 +25,7 @@ type OperationLogListResponse struct {
 // GetOperationLogs 获取操作日志
 func GetOperationLogs(c *gin.Context) {
 	appID := c.Query("app_id")
+	scope := c.Query("scope")
 	module := c.Query("module")
 	action := c.Query("action")
 	level := c.Query("level")
@@ -44,6 +45,7 @@ func GetOperationLogs(c *gin.Context) {
 	userID, _ := getUserID(c)
 	result, err := serviceProvider().LogManagement().ListOperationLogs(userID, services.OperationLogFilters{
 		AppID:     appID,
+		Scope:     scope,
 		Module:    module,
 		Action:    action,
 		Level:     level,

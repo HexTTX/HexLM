@@ -350,6 +350,13 @@ func CreateApp(c *gin.Context) {
 		zap.String("app_id", app.AppID),
 		zap.String("app_name", app.Name),
 		zap.String("encryption_mode", app.EncryptionMode))
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		AppID:    app.AppID,
+		Module:   "app",
+		Action:   "create",
+		TargetID: app.AppID,
+		Detail:   "创建应用: " + app.Name,
+	})
 
 	// 清除应用列表缓存
 	core.CacheDelete(fmt.Sprintf("apps:%s", userID))
@@ -642,6 +649,13 @@ func UpdateAppInfo(c *gin.Context) {
 		zap.String("user_id", userID),
 		zap.String("app_id", appID),
 		zap.String("app_name", app.Name))
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		AppID:    app.AppID,
+		Module:   "app",
+		Action:   "update",
+		TargetID: app.AppID,
+		Detail:   "更新应用信息: " + app.Name,
+	})
 
 	core.CacheDelete(fmt.Sprintf("apps:%s", userID))
 	core.InvalidateAppConfig(app.AppID)
@@ -680,6 +694,13 @@ func UpdateAppShopAlias(c *gin.Context) {
 	core.CacheDelete(fmt.Sprintf("apps:%s", userID))
 	core.InvalidateAppConfig(app.AppID)
 	core.InvalidateClientConfig(app.AppID)
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		AppID:    app.AppID,
+		Module:   "app",
+		Action:   "update_shop_alias",
+		TargetID: app.AppID,
+		Detail:   "更新销售链接: " + app.Name,
+	})
 
 	c.JSON(http.StatusOK, gin.H{"message": "销售链接已更新", "app": app})
 }
@@ -831,6 +852,13 @@ func UpdateAppStatus(c *gin.Context) {
 
 	// 清除应用列表缓存
 	core.CacheDelete(fmt.Sprintf("apps:%s", userID))
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		AppID:    appID,
+		Module:   "app",
+		Action:   "status_change",
+		TargetID: appID,
+		Detail:   "更新应用状态: " + req.Status,
+	})
 
 	c.JSON(http.StatusOK, gin.H{"message": "成功"})
 }
@@ -865,6 +893,13 @@ func DeleteApp(c *gin.Context) {
 
 	// 清除应用列表缓存
 	core.CacheDelete(fmt.Sprintf("apps:%s", userID))
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		AppID:    appID,
+		Module:   "app",
+		Action:   "delete",
+		TargetID: appID,
+		Detail:   "删除应用: " + app.Name,
+	})
 
 	c.JSON(http.StatusOK, gin.H{"message": "已删除"})
 }
