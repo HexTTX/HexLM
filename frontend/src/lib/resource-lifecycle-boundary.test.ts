@@ -119,6 +119,26 @@ describe('resource lifecycle boundary', () => {
     }
   });
 
+  it('keeps full-size frontend loads limited to audited export paths', () => {
+    expect(matchingFiles(/page_size:\s*10000/)).toEqual([
+      'views/audit/ActivationLog.vue',
+      'views/audit/BalanceDetail.vue',
+      'views/audit/CompensationRecord.vue',
+      'views/audit/OperationLog.vue',
+      'views/license/UserList.vue',
+      'views/market/OrderList.vue',
+    ]);
+  });
+
+  it('keeps large page sizes limited to audited configuration paths', () => {
+    expect(matchingFiles(/page_size:\s*500/)).toEqual([
+      'views/cloud/CloudConfig.vue',
+      'views/cloud/CloudFunctions.vue',
+      'views/cloud/CloudPush.vue',
+      'views/cloud/CloudStorage.vue',
+    ]);
+  });
+
   it('keeps debounced functions outside watcher bodies', () => {
     for (const file of sourceFiles(srcRoot)) {
       const source = readFileSync(file, 'utf8');
