@@ -43,6 +43,7 @@ vi.mock('@/components/ui/textarea', () => ({
 vi.mock('@/components/ui/tooltip', () => ({
   Tooltip: { template: '<div><slot /></div>' },
   TooltipContent: { template: '<div><slot /></div>' },
+  TooltipProvider: { template: '<div><slot /></div>' },
   TooltipTrigger: { template: '<div><slot /></div>' }
 }))
 

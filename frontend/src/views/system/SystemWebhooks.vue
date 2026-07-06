@@ -18,7 +18,7 @@ import {
     Trash2,
     Webhook,
 } from "lucide-vue-next";
-import { Button } from "@/components/ui/button";
+import { Button, TooltipButton } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -1821,11 +1821,11 @@ onMounted(() => {
                                 class="mb-2 flex items-center justify-between gap-2 text-[13px] font-semibold leading-[18px] text-muted-foreground"
                             >
                                 <span>钩子日志</span>
-                                <Button
+                                <TooltipButton
+                                    label="清空日志"
                                     type="button"
                                     variant="ghost"
                                     size="icon"
-                                    tooltip="清空日志"
                                     class="h-6 w-6"
                                     :disabled="
                                         !selectedSavedWebhookChannelId ||
@@ -1835,7 +1835,7 @@ onMounted(() => {
                                     @click="clearSelectedWebhookDeliveries"
                                 >
                                     <Trash2 class="h-3.5 w-3.5" />
-                                </Button>
+                                </TooltipButton>
                             </div>
                             <div
                                 class="flex min-h-0 flex-1 flex-col rounded-md border border-border/60 bg-background/60 p-2"

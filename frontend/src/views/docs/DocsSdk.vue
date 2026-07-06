@@ -6,7 +6,7 @@ import ListErrorState from '@/components/ListErrorState.vue';
 import StaleDataAlert from '@/components/StaleDataAlert.vue';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
+import { Button, TooltipButton } from '@/components/ui/button';
 import {
     Package, Download, Github, FileCode, CheckCircle, ExternalLink,
     Code2, Terminal, Braces, Hash, Gem, Loader2, Copy, AlertCircle, RefreshCw
@@ -264,12 +264,12 @@ onMounted(() => {
                             <Button class="flex-1 h-8 text-xs" :disabled="!hasDownload(sdk)" @click="downloadSdk(sdk)">
                                 <Download class="w-3.5 h-3.5 mr-1.5" /> 下载 SDK
                             </Button>
-                            <Button v-if="sdk.github_url" variant="outline" size="icon" tooltip="打开 GitHub" class="h-8 w-8" as="a" :href="sdk.github_url" target="_blank">
+                            <TooltipButton v-if="sdk.github_url" variant="outline" size="icon" label="打开 GitHub" class="h-8 w-8" as="a" :href="sdk.github_url" target="_blank">
                                 <Github class="w-4 h-4" />
-                            </Button>
-                            <Button variant="outline" size="icon" tooltip="查看文档" class="h-8 w-8" @click="openSdkDocs(sdk)">
+                            </TooltipButton>
+                            <TooltipButton variant="outline" size="icon" label="查看文档" class="h-8 w-8" @click="openSdkDocs(sdk)">
                                 <ExternalLink class="w-4 h-4" />
-                            </Button>
+                            </TooltipButton>
                         </div>
                     </CardContent>
                 </Card>
@@ -285,9 +285,9 @@ onMounted(() => {
                             <p class="text-xs font-bold text-muted-foreground">{{ cmd.language }}</p>
                             <div class="flex items-center space-x-2">
                                 <pre class="flex-1 p-3 bg-zinc-950 text-zinc-100 rounded-lg text-sm font-mono overflow-x-auto">{{ cmd.command }}</pre>
-                                <Button variant="ghost" size="icon" tooltip="复制命令" class="h-8 w-8 shrink-0" @click="copyCommand(cmd.command)">
+                                <TooltipButton variant="ghost" size="icon" label="复制命令" class="h-8 w-8 shrink-0" @click="copyCommand(cmd.command)">
                                     <Copy class="w-4 h-4" />
-                                </Button>
+                                </TooltipButton>
                             </div>
                         </div>
                     </div>

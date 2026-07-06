@@ -2,7 +2,7 @@
 import { ref, onMounted, computed } from 'vue';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
+import { Button, TooltipButton } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from '@/components/ui/dialog';
@@ -415,10 +415,10 @@ const handleDelete = async (log: VersionLog) => {
                                 <span>{{ log.date }}</span>
                             </div>
                             <!-- Debug 模式：删除按钮 -->
-                            <Button v-if="isDebugMode && log.id" variant="ghost" size="icon" tooltip="删除日志" class="h-7 w-7 text-destructive"
+                            <TooltipButton v-if="isDebugMode && log.id" label="删除日志" variant="ghost" size="icon" class="h-7 w-7 text-destructive"
                                 @click.stop="handleDelete(log)">
                                 <Trash2 class="w-3.5 h-3.5" />
-                            </Button>
+                            </TooltipButton>
                             <component :is="expandedVersions.includes(log.version) ? ChevronUp : ChevronDown"
                                 class="w-4 h-4 text-muted-foreground" />
                         </div>

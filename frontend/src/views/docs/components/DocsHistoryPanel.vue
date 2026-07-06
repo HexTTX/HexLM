@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { CheckCircle, History, Trash2, XCircle } from 'lucide-vue-next';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
+import { TooltipButton } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
 interface RequestHistory {
@@ -44,15 +44,15 @@ const methodColors: Record<string, { text: string; bg: string }> = {
                 <History class="w-4 h-4 text-muted-foreground" />
                 <span class="text-xs font-bold opacity-70">请求历史</span>
             </div>
-            <Button
+            <TooltipButton
                 variant="ghost"
                 size="icon"
-                tooltip="清空历史"
+                label="清空历史"
                 class="h-6 w-6"
                 @click="emit('clear-history')"
             >
                 <Trash2 class="w-3.5 h-3.5" />
-            </Button>
+            </TooltipButton>
         </div>
 
         <div class="flex-1 overflow-y-auto p-2">
@@ -85,15 +85,15 @@ const methodColors: Record<string, { text: string; bg: string }> = {
                                 :class="cn('w-3 h-3', item.status === 'success' ? 'text-green-500' : 'text-red-500')"
                             />
                             <span class="text-[10px] text-muted-foreground">{{ item.statusCode }} / {{ item.time }}ms</span>
-                            <Button
-                                tooltip="删除历史"
+                            <TooltipButton
+                                label="删除历史"
                                 variant="ghost"
                                 size="icon"
                                 class="h-5 w-5 opacity-0 transition-opacity group-hover:opacity-100"
                                 @click.stop="emit('remove-history-item', item.id)"
                             >
                                 <Trash2 class="w-3 h-3" />
-                            </Button>
+                            </TooltipButton>
                         </div>
                     </div>
                     <p class="text-xs font-mono truncate">{{ item.path }}</p>

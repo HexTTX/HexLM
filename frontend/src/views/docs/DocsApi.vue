@@ -5,7 +5,7 @@ import ListErrorState from '@/components/ListErrorState.vue';
 import StaleDataAlert from '@/components/StaleDataAlert.vue';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
+import { Button, TooltipButton } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
     Select,
@@ -678,9 +678,9 @@ onMounted(() => {
                             <p class="text-muted-foreground mb-4">{{ selectedEndpoint.desc }}</p>
                             <div class="flex items-center space-x-2 rounded-lg border border-border/50 bg-background/70 p-3">
                                 <code class="flex-1 font-mono text-sm">{{ selectedEndpoint.path }}</code>
-                                <Button variant="ghost" size="icon" tooltip="复制路径" class="h-7 w-7" @click="copyText(selectedEndpoint.path)">
+                                <TooltipButton label="复制路径" variant="ghost" size="icon" class="h-7 w-7" @click="copyText(selectedEndpoint.path)">
                                     <Copy class="w-4 h-4" />
-                                </Button>
+                                </TooltipButton>
                             </div>
                         </CardContent>
                     </Card>
@@ -939,16 +939,16 @@ onMounted(() => {
                                          <span class="text-sm text-muted-foreground">{{ err.message }}</span>
                                          
                                          <!-- 编辑按钮（仅选中应用时显示） -->
-                                         <Button 
+                                         <TooltipButton
                                              v-if="selectedAppId !== '__global__'"
                                              variant="ghost" 
                                              size="icon" 
-                                             tooltip="编辑映射"
+                                             label="编辑映射"
                                              class="h-6 w-6 opacity-0 group-hover:opacity-100 transition-opacity"
                                              @click="openEditDialog(err)"
                                          >
                                              <Edit2 class="w-3 h-3" />
-                                         </Button>
+                                         </TooltipButton>
                                      </div>
                                  </div>
                              </div>

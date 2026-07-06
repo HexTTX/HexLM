@@ -2,7 +2,7 @@
 import { ref, onMounted, onUnmounted, computed, watch } from 'vue';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
+import { Button, TooltipButton } from '@/components/ui/button';
 import StaleDataAlert from '@/components/StaleDataAlert.vue';
 import ListEmptyState from '@/components/ListEmptyState.vue';
 import ListLoadingState from '@/components/ListLoadingState.vue';
@@ -430,10 +430,10 @@ onUnmounted(() => {
                     </p>
                 </div>
             </div>
-            <Button variant="ghost" size="icon" tooltip="关闭提示" class="h-7 w-7 hover:bg-transparent"
+            <TooltipButton label="关闭提示" variant="ghost" size="icon" class="h-7 w-7 hover:bg-transparent"
                 @click="dismissStatusBanner">
                 <XCircle class="w-4 h-4 text-muted-foreground hover:text-foreground" />
-            </Button>
+            </TooltipButton>
         </div>
 
         <StaleDataAlert
