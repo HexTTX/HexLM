@@ -1,10 +1,13 @@
 import { nextTick, ref } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount, type VueWrapper } from '@vue/test-utils'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import ThemeToggle from './ThemeToggle.vue'
 
 const mode = ref<'light' | 'dark'>('light')
 const wrappers: VueWrapper[] = []
+const componentPath = resolve(process.cwd(), 'src/components/ThemeToggle.vue')
 
 vi.mock('@vueuse/core', () => ({
   useColorMode: () => mode
@@ -48,6 +51,14 @@ describe('ThemeToggle', () => {
     expect(document.body.textContent).toContain('主题风格')
     expect(document.body.textContent).toContain('HexLM')
     expect(document.body.querySelector('[data-testid="theme-card-default"]')).not.toBeNull()
+  })
+
+  it('keeps the drawer root mounted during close transitions', () => {
+    const source = readFileSync(componentPath, 'utf8')
+
+    expect(source).toContain('.drawer-enter-active,')
+    expect(source).toContain('.drawer-leave-active {')
+    expect(source).toContain('transition: opacity 0.25s ease;')
   })
 
   it('shows admin sync targets in admin surface', async () => {

@@ -173,6 +173,14 @@ onUnmounted(() => window.removeEventListener('keydown', handleKeydown))
 </template>
 
 <style scoped>
+.drawer-enter-active,
+.drawer-leave-active {
+  transition: opacity 0.25s ease;
+}
+.drawer-enter-from,
+.drawer-leave-to {
+  opacity: 0;
+}
 .drawer-enter-active aside,
 .drawer-leave-active aside {
   transition: transform 0.25s cubic-bezier(0.4, 0, 0.2, 1);
