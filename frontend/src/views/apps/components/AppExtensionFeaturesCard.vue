@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import DecryptedText from '@/components/DecryptedText.vue';
-import { Button } from '@/components/ui/button';
+import { TooltipButton } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -86,18 +86,18 @@ const emit = defineEmits<Emits>();
                             />
                         </span>
                         <div class="flex items-center gap-1 shrink-0">
-                            <Button variant="ghost" size="sm" class="h-5 px-1.5 text-[10px]" title="编辑链接" aria-label="编辑链接" tooltip="编辑链接" @click="emit('edit-shop-url')" :disabled="!props.marketEnabled || props.shopAliasSaving">
+                            <TooltipButton label="编辑链接" variant="ghost" size="sm" class="h-5 px-1.5 text-[10px]" @click="emit('edit-shop-url')" :disabled="!props.marketEnabled || props.shopAliasSaving">
                                 <Pencil class="w-3 h-3" />
-                            </Button>
-                            <Button variant="ghost" size="sm" class="h-5 px-1.5 text-[10px]" title="重置链接" aria-label="重置链接" tooltip="重置链接" @click="emit('regenerate-shop-key')" :disabled="!props.marketEnabled || props.shopAliasSaving">
+                            </TooltipButton>
+                            <TooltipButton label="重置链接" variant="ghost" size="sm" class="h-5 px-1.5 text-[10px]" @click="emit('regenerate-shop-key')" :disabled="!props.marketEnabled || props.shopAliasSaving">
                                 <RefreshCw class="w-3 h-3" />
-                            </Button>
-                            <Button variant="ghost" size="sm" class="h-5 px-1.5 text-[10px]" title="复制链接" aria-label="复制链接" tooltip="复制链接" @click="emit('copy-shop-url')" :disabled="!props.marketEnabled">
+                            </TooltipButton>
+                            <TooltipButton label="复制链接" variant="ghost" size="sm" class="h-5 px-1.5 text-[10px]" @click="emit('copy-shop-url')" :disabled="!props.marketEnabled">
                                 <Copy class="w-3 h-3" />
-                            </Button>
-                            <Button variant="ghost" size="sm" class="h-5 px-1.5 text-[10px]" title="打开链接" aria-label="打开链接" tooltip="打开链接" @click="emit('open-shop')" :disabled="!props.marketEnabled">
+                            </TooltipButton>
+                            <TooltipButton label="打开链接" variant="ghost" size="sm" class="h-5 px-1.5 text-[10px]" @click="emit('open-shop')" :disabled="!props.marketEnabled">
                                 <ExternalLink class="w-3 h-3" />
-                            </Button>
+                            </TooltipButton>
                         </div>
                     </div>
                 </div>

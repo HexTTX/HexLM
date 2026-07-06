@@ -252,7 +252,8 @@ function exactButtonByText(wrapper: ReturnType<typeof mount>, text: string) {
 }
 
 function titleButtons(wrapper: ReturnType<typeof mount>, title: string, scope: Pick<ReturnType<typeof mount>, 'findAll'> = wrapper) {
-  return scope.findAll(`button[title="${title}"]`)
+  return scope.findAll('button')
+    .filter(button => button.attributes('aria-label') === title || button.attributes('title') === title)
 }
 
 function firstTitleButton(wrapper: ReturnType<typeof mount>, title: string, scope: Pick<ReturnType<typeof mount>, 'findAll'> = wrapper) {

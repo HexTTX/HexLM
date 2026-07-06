@@ -2,7 +2,7 @@
 import type { Component } from 'vue';
 import DecryptedText from '@/components/DecryptedText.vue';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
+import { TooltipButton } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -136,9 +136,9 @@ const emit = defineEmits<Emits>();
                                 <Ticket class="w-3 h-3 mr-1.5" /> 版本密钥
                                 <span class="text-[9px] font-mono text-green-600/60 ml-1.5">32B</span>
                             </Label>
-                            <Button variant="ghost" size="icon" class="h-5 w-5" @click="emit('show-secret')" :title="props.showSecret ? '隐藏' : '显示'">
+                            <TooltipButton :label="props.showSecret ? '隐藏' : '显示'" variant="ghost" size="icon" class="h-5 w-5" @click="emit('show-secret')">
                                 <component :is="props.showSecret ? EyeOff : Eye" class="h-3 w-3 text-muted-foreground" />
-                            </Button>
+                            </TooltipButton>
                         </div>
                         <div class="flex items-center gap-1.5">
                             <div :class="cn(
@@ -165,18 +165,18 @@ const emit = defineEmits<Emits>();
                                     </SelectContent>
                                 </Select>
                             </div>
-                            <Button variant="outline" size="icon" class="h-7 w-7 shrink-0 border-green-500/30 hover:bg-green-500/10"
-                                @click="emit('edit-version-key')" title="编辑" :disabled="!props.selectedVersionId">
+                            <TooltipButton label="编辑" variant="outline" size="icon" class="h-7 w-7 shrink-0 border-green-500/30 hover:bg-green-500/10"
+                                @click="emit('edit-version-key')" :disabled="!props.selectedVersionId">
                                 <Pencil class="h-3 w-3" />
-                            </Button>
-                            <Button variant="outline" size="icon" class="h-7 w-7 shrink-0 border-green-500/30 hover:bg-green-500/10"
-                                @click="emit('reset-version-key')" title="重置" :disabled="!props.selectedVersionId || props.versionKeyResetting">
+                            </TooltipButton>
+                            <TooltipButton label="重置" variant="outline" size="icon" class="h-7 w-7 shrink-0 border-green-500/30 hover:bg-green-500/10"
+                                @click="emit('reset-version-key')" :disabled="!props.selectedVersionId || props.versionKeyResetting">
                                 <RotateCw class="h-3 w-3" />
-                            </Button>
-                            <Button variant="outline" size="icon" class="h-7 w-7 shrink-0 border-green-500/30 hover:bg-green-500/10"
-                                @click="emit('copy-version-key')" title="复制" :disabled="!props.selectedVersionKey">
+                            </TooltipButton>
+                            <TooltipButton label="复制" variant="outline" size="icon" class="h-7 w-7 shrink-0 border-green-500/30 hover:bg-green-500/10"
+                                @click="emit('copy-version-key')" :disabled="!props.selectedVersionKey">
                                 <Copy class="h-3 w-3" />
-                            </Button>
+                            </TooltipButton>
                         </div>
                     </div>
                     <p class="text-[10px] text-muted-foreground text-center leading-relaxed mt-3">
@@ -207,9 +207,9 @@ const emit = defineEmits<Emits>();
                                     props.encryptionMode === 'static' ? 'text-violet-600/60' : 'text-blue-600/60'
                                 )">32B</span>
                             </Label>
-                            <Button variant="ghost" size="icon" class="h-5 w-5" @click="emit('show-secret')" :title="props.showSecret ? '隐藏' : '显示'">
+                            <TooltipButton :label="props.showSecret ? '隐藏' : '显示'" variant="ghost" size="icon" class="h-5 w-5" @click="emit('show-secret')">
                                 <component :is="props.showSecret ? EyeOff : Eye" class="h-3 w-3 text-muted-foreground" />
-                            </Button>
+                            </TooltipButton>
                         </div>
                         <div class="flex items-center space-x-1.5">
                             <div :class="cn(
@@ -225,16 +225,16 @@ const emit = defineEmits<Emits>();
                                 />
                                 <span v-else>未生成</span>
                             </div>
-                            <Button variant="outline" size="icon" class="h-7 w-7 shrink-0"
+                            <TooltipButton label="重置密钥" variant="outline" size="icon" class="h-7 w-7 shrink-0"
                                 :class="props.encryptionMode === 'static' ? 'border-violet-500/30 hover:bg-violet-500/10' : 'border-blue-500/30 hover:bg-blue-500/10'"
-                                @click="emit('regenerate-key', props.encryptionMode)" title="重置密钥" :disabled="props.regeneratingKeyType === props.encryptionMode">
+                                @click="emit('regenerate-key', props.encryptionMode)" :disabled="props.regeneratingKeyType === props.encryptionMode">
                                 <RotateCw class="h-3 w-3" />
-                            </Button>
-                            <Button variant="outline" size="icon" class="h-7 w-7 shrink-0"
+                            </TooltipButton>
+                            <TooltipButton label="复制" variant="outline" size="icon" class="h-7 w-7 shrink-0"
                                 :class="props.encryptionMode === 'static' ? 'border-violet-500/30 hover:bg-violet-500/10' : 'border-blue-500/30 hover:bg-blue-500/10'"
-                                @click="emit('copy-key')" title="复制">
+                                @click="emit('copy-key')">
                                 <Copy class="h-3 w-3" />
-                            </Button>
+                            </TooltipButton>
                         </div>
                     </div>
 
@@ -280,21 +280,21 @@ const emit = defineEmits<Emits>();
                                     </SelectContent>
                                 </Select>
                             </div>
-                            <Button variant="outline" size="icon" class="h-7 w-7 shrink-0"
+                            <TooltipButton label="编辑" variant="outline" size="icon" class="h-7 w-7 shrink-0"
                                 :class="props.encryptionMode === 'static' ? 'border-violet-500/30 hover:bg-violet-500/10' : 'border-blue-500/30 hover:bg-blue-500/10'"
-                                @click="emit('edit-version-key')" title="编辑" :disabled="!props.selectedVersionId">
+                                @click="emit('edit-version-key')" :disabled="!props.selectedVersionId">
                                 <Pencil class="h-3 w-3" />
-                            </Button>
-                            <Button variant="outline" size="icon" class="h-7 w-7 shrink-0"
+                            </TooltipButton>
+                            <TooltipButton label="重置" variant="outline" size="icon" class="h-7 w-7 shrink-0"
                                 :class="props.encryptionMode === 'static' ? 'border-violet-500/30 hover:bg-violet-500/10' : 'border-blue-500/30 hover:bg-blue-500/10'"
-                                @click="emit('reset-version-key')" title="重置" :disabled="!props.selectedVersionId || props.versionKeyResetting">
+                                @click="emit('reset-version-key')" :disabled="!props.selectedVersionId || props.versionKeyResetting">
                                 <RotateCw class="h-3 w-3" />
-                            </Button>
-                            <Button variant="outline" size="icon" class="h-7 w-7 shrink-0"
+                            </TooltipButton>
+                            <TooltipButton label="复制" variant="outline" size="icon" class="h-7 w-7 shrink-0"
                                 :class="props.encryptionMode === 'static' ? 'border-violet-500/30 hover:bg-violet-500/10' : 'border-blue-500/30 hover:bg-blue-500/10'"
-                                @click="emit('copy-version-key')" title="复制" :disabled="!props.selectedVersionKey">
+                                @click="emit('copy-version-key')" :disabled="!props.selectedVersionKey">
                                 <Copy class="h-3 w-3" />
-                            </Button>
+                            </TooltipButton>
                         </div>
                     </div>
                     <p class="text-[10px] text-muted-foreground text-center leading-relaxed">

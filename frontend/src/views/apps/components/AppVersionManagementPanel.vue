@@ -6,7 +6,7 @@ import ListEmptyState from '@/components/ListEmptyState.vue';
 import ListErrorState from '@/components/ListErrorState.vue';
 import StaleDataAlert from '@/components/StaleDataAlert.vue';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
+import { Button, TooltipButton } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -251,30 +251,29 @@ const handleVersionFileSelect = (event: Event) => {
                                         <span v-if="version.file_size" class="text-[10px] text-muted-foreground">{{ formatFileSize(version.file_size) }}</span>
                                     </div>
 
-                                    <Button v-if="props.versionDragMode" variant="ghost" size="icon"
-                                        tooltip="删除版本"
+                                    <TooltipButton v-if="props.versionDragMode" label="删除版本" variant="ghost" size="icon"
                                         class="h-7 w-7 text-destructive hover:text-destructive hover:bg-destructive/10 shrink-0"
                                         :disabled="props.versionDeletingId === version.id"
                                         @click.stop="emit('delete-version', version)"
                                         @mousedown.stop @mouseup.stop>
                                         <Trash2 class="w-3.5 h-3.5" />
-                                    </Button>
+                                    </TooltipButton>
 
                                     <div v-else class="flex items-center gap-0.5 shrink-0 pr-2">
-                                        <Button variant="ghost" size="sm"
+                                        <TooltipButton variant="ghost" size="sm"
                                             class="h-6 w-6 p-0 rounded"
                                             :class="version.status === 'active' ? 'text-green-600 hover:text-green-600 hover:bg-green-500/10' : 'text-muted-foreground hover:text-foreground'"
-                                            :tooltip="version.status === 'active' ? '禁用版本' : '启用版本'"
+                                            :label="version.status === 'active' ? '禁用版本' : '启用版本'"
                                             @click.stop="emit('toggle-version-status', version)">
                                             <Power class="w-3 h-3" />
-                                        </Button>
-                                        <Button variant="ghost" size="sm"
+                                        </TooltipButton>
+                                        <TooltipButton variant="ghost" size="sm"
                                             class="h-6 w-6 p-0 rounded"
                                             :class="version.force_update ? 'text-destructive hover:text-destructive hover:bg-destructive/10' : 'text-muted-foreground hover:text-foreground'"
-                                            :tooltip="version.force_update ? '关闭强制更新' : '开启强制更新'"
+                                            :label="version.force_update ? '关闭强制更新' : '开启强制更新'"
                                             @click.stop="emit('toggle-version-force-update', version)">
                                             <AlertTriangle class="w-3 h-3" />
-                                        </Button>
+                                        </TooltipButton>
                                     </div>
                                 </div>
 
@@ -299,18 +298,18 @@ const handleVersionFileSelect = (event: Event) => {
                                             <span v-else>-</span>
                                         </div>
                                         <div class="flex items-center gap-1.5 shrink-0">
-                                            <Button variant="ghost" size="sm" class="h-5 w-5 p-0" :tooltip="props.showSecret ? '隐藏密钥' : '显示密钥'" @click.stop="emit('reveal-version-key')">
+                                            <TooltipButton variant="ghost" size="sm" class="h-5 w-5 p-0" :label="props.showSecret ? '隐藏密钥' : '显示密钥'" @click.stop="emit('reveal-version-key')">
                                                 <component :is="props.showSecret ? EyeOff : Eye" class="w-3 h-3" />
-                                            </Button>
-                                            <Button variant="ghost" size="sm" class="h-5 w-5 p-0" tooltip="重置密钥" :disabled="props.versionKeyResettingId === version.id" @click.stop="emit('reset-version-key', version)">
+                                            </TooltipButton>
+                                            <TooltipButton variant="ghost" size="sm" class="h-5 w-5 p-0" label="重置密钥" :disabled="props.versionKeyResettingId === version.id" @click.stop="emit('reset-version-key', version)">
                                                 <RotateCw class="w-3 h-3" />
-                                            </Button>
-                                            <Button variant="ghost" size="sm" class="h-5 w-5 p-0" tooltip="编辑密钥" @click.stop="emit('edit-version-key', version)">
+                                            </TooltipButton>
+                                            <TooltipButton variant="ghost" size="sm" class="h-5 w-5 p-0" label="编辑密钥" @click.stop="emit('edit-version-key', version)">
                                                 <Pencil class="w-3 h-3" />
-                                            </Button>
-                                            <Button v-if="version.version_key" variant="ghost" size="sm" class="h-5 w-5 p-0" tooltip="复制密钥" @click.stop="emit('copy-version-key', version.version_key)">
+                                            </TooltipButton>
+                                            <TooltipButton v-if="version.version_key" variant="ghost" size="sm" class="h-5 w-5 p-0" label="复制密钥" @click.stop="emit('copy-version-key', version.version_key)">
                                                 <Copy class="w-3 h-3" />
-                                            </Button>
+                                            </TooltipButton>
                                         </div>
                                     </div>
                                 </div>

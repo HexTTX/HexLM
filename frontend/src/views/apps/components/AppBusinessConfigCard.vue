@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Button } from '@/components/ui/button';
+import { TooltipButton } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -59,12 +59,12 @@ const emit = defineEmits<Emits>();
                     </div>
                     <div class="flex gap-1">
                         <Input :model-value="props.appId" readonly class="h-9 font-mono text-[10px] tracking-tight flex-1 bg-muted/10" />
-                        <Button variant="outline" size="icon" class="h-9 w-9 shrink-0 border-border/50 bg-background/70 hover:border-primary/20 hover:bg-background/90" title="重置" :disabled="props.regeneratingAppId" @click="emit('regenerate-app-id')">
+                        <TooltipButton label="重置" variant="outline" size="icon" class="h-9 w-9 shrink-0 border-border/50 bg-background/70 hover:border-primary/20 hover:bg-background/90" :disabled="props.regeneratingAppId" @click="emit('regenerate-app-id')">
                             <RotateCw class="w-3.5 h-3.5" />
-                        </Button>
-                        <Button variant="outline" size="icon" class="h-9 w-9 shrink-0 border-border/50 bg-background/70 hover:border-primary/20 hover:bg-background/90" title="复制" @click="emit('copy-app-id')">
+                        </TooltipButton>
+                        <TooltipButton label="复制" variant="outline" size="icon" class="h-9 w-9 shrink-0 border-border/50 bg-background/70 hover:border-primary/20 hover:bg-background/90" @click="emit('copy-app-id')">
                             <Copy class="w-3.5 h-3.5" />
-                        </Button>
+                        </TooltipButton>
                     </div>
                 </div>
             </div>

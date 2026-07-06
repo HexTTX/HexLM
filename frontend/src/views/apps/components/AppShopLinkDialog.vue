@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Button } from '@/components/ui/button';
+import { Button, TooltipButton } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -55,18 +55,16 @@ const emit = defineEmits<Emits>();
                                 aria-label="销售链接短码"
                                 @update:model-value="emit('update:model-value', String($event))"
                             />
-                            <Button
+                            <TooltipButton
+                                label="随机生成"
                                 variant="outline"
                                 size="icon"
                                 class="h-9 w-9 shrink-0"
-                                title="随机生成"
-                                aria-label="随机生成"
-                                tooltip="随机生成"
                                 :disabled="props.saving"
                                 @click="emit('randomize')"
                             >
                                 <Shuffle class="h-4 w-4" />
-                            </Button>
+                            </TooltipButton>
                         </div>
                     </div>
                 </div>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Button } from '@/components/ui/button';
+import { Button, TooltipButton } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -52,29 +52,25 @@ const emit = defineEmits<Emits>();
                                 :class="['h-9 min-w-0 flex-1 rounded-md font-mono', props.inputClass]"
                                 @update:model-value="emit('update:model-value', String($event))"
                             />
-                            <Button
+                            <TooltipButton
+                                label="随机生成"
                                 variant="outline"
                                 size="icon"
                                 class="h-9 w-9 shrink-0"
-                                title="随机生成"
-                                aria-label="随机生成"
-                                tooltip="随机生成"
                                 @click="emit('randomize')"
                             >
                                 <Shuffle class="h-4 w-4" />
-                            </Button>
-                            <Button
+                            </TooltipButton>
+                            <TooltipButton
+                                label="复制密钥"
                                 variant="outline"
                                 size="icon"
                                 class="h-9 w-9 shrink-0"
-                                title="复制密钥"
-                                aria-label="复制密钥"
-                                tooltip="复制密钥"
                                 :disabled="!props.modelValue"
                                 @click="emit('copy', props.modelValue)"
                             >
                                 <Copy class="h-4 w-4" />
-                            </Button>
+                            </TooltipButton>
                         </div>
                     </div>
                 </div>

@@ -87,7 +87,8 @@ function buttonByText(wrapper: ReturnType<typeof mount>, text: string) {
 }
 
 function firstTitleButton(wrapper: ReturnType<typeof mount>, title: string) {
-  const button = wrapper.findAll(`button[title="${title}"]`)[0]
+  const button = wrapper.findAll('button')
+    .find(item => item.attributes('aria-label') === title || item.attributes('title') === title)
   if (!button) throw new Error(`Button not found: ${title}`)
   return button
 }
