@@ -75,7 +75,8 @@ vi.mock('@/components/ui/dropdown-menu', () => ({
   DropdownMenu: { template: '<div><slot /></div>' },
   DropdownMenuContent: { template: '<div><slot /></div>' },
   DropdownMenuItem: { template: '<button type="button"><slot /></button>' },
-  DropdownMenuTrigger: { template: '<button type="button"><slot /></button>' }
+  DropdownMenuTrigger: { template: '<button type="button"><slot /></button>' },
+  TooltipDropdownMenuTriggerButton: { template: '<button type="button"><slot /></button>' }
 }))
 
 const mockedApiGet = vi.mocked(api.get)

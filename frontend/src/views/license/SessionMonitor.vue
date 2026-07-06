@@ -25,7 +25,7 @@ import {
     DropdownMenuContent,
     DropdownMenuItem,
     DropdownMenuSeparator,
-    DropdownMenuTrigger,
+    TooltipDropdownMenuTriggerButton,
 } from '@/components/ui/dropdown-menu';
 import {
     MonitorPlay, RefreshCw,
@@ -488,11 +488,9 @@ const showHelp = () => {
                                     </p>
                                 </div>
                                 <DropdownMenu>
-                                    <DropdownMenuTrigger asChild>
-                                        <Button variant="ghost" size="icon" tooltip="更多操作" class="h-8 w-8 opacity-0 transition-opacity group-hover:opacity-100">
-                                            <MoreHorizontal class="w-4 h-4" />
-                                        </Button>
-                                    </DropdownMenuTrigger>
+                                    <TooltipDropdownMenuTriggerButton label="更多操作" class="h-8 w-8 opacity-0 transition-opacity group-hover:opacity-100">
+                                        <MoreHorizontal class="w-4 h-4" />
+                                    </TooltipDropdownMenuTriggerButton>
                                     <DropdownMenuContent align="end">
                                         <DropdownMenuItem @click="viewDetail(session)">
                                             <Eye class="w-4 h-4 mr-2" /> 查看详情

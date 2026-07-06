@@ -134,11 +134,9 @@
                 </td>
                 <td class="px-4 py-4 text-right">
                   <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                      <Button variant="ghost" size="icon" tooltip="更多操作" class="h-8 w-8">
-                        <MoreHorizontal class="w-4 h-4" />
-                      </Button>
-                    </DropdownMenuTrigger>
+                    <TooltipDropdownMenuTriggerButton label="更多操作" class="h-8 w-8">
+                      <MoreHorizontal class="w-4 h-4" />
+                    </TooltipDropdownMenuTriggerButton>
                     <DropdownMenuContent align="end">
                       <DropdownMenuItem @click="viewDetail(record)">
                         <Eye class="w-4 h-4 mr-2" />
@@ -198,11 +196,9 @@
                 </td>
                 <td class="px-4 py-4 text-right">
                   <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                      <Button variant="ghost" size="icon" tooltip="更多操作" class="h-8 w-8">
-                        <MoreHorizontal class="w-4 h-4" />
-                      </Button>
-                    </DropdownMenuTrigger>
+                    <TooltipDropdownMenuTriggerButton label="更多操作" class="h-8 w-8">
+                      <MoreHorizontal class="w-4 h-4" />
+                    </TooltipDropdownMenuTriggerButton>
                     <DropdownMenuContent align="end">
                       <DropdownMenuItem @click="viewDetail(record)">
                         <Eye class="w-4 h-4 mr-2" />
@@ -401,7 +397,7 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
-  DropdownMenuTrigger,
+  TooltipDropdownMenuTriggerButton,
 } from '@/components/ui/dropdown-menu';
 import {
   Wallet,

@@ -17,7 +17,7 @@ import {
     DropdownMenu,
     DropdownMenuContent,
     DropdownMenuItem,
-    DropdownMenuTrigger,
+    TooltipDropdownMenuTriggerButton,
 } from '@/components/ui/dropdown-menu';
 import {
     RefreshCw, CheckCircle, XCircle, Clock,
@@ -357,11 +357,9 @@ const showHelp = () => {
                                 </Button>
                             </template>
                             <DropdownMenu>
-                                <DropdownMenuTrigger asChild>
-                                    <Button variant="ghost" size="icon" tooltip="更多操作" class="h-8 w-8">
-                                        <MoreHorizontal class="w-4 h-4" />
-                                    </Button>
-                                </DropdownMenuTrigger>
+                                <TooltipDropdownMenuTriggerButton label="更多操作" class="h-8 w-8">
+                                    <MoreHorizontal class="w-4 h-4" />
+                                </TooltipDropdownMenuTriggerButton>
                                 <DropdownMenuContent align="end">
                                     <DropdownMenuItem @click="viewDetail(request)">
                                         <Eye class="w-4 h-4 mr-2" /> 查看详情

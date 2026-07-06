@@ -63,7 +63,8 @@ vi.mock('@/components/ui/dropdown-menu', () => ({
   DropdownMenu: { template: '<div><slot /></div>' },
   DropdownMenuContent: { template: '<div><slot /></div>' },
   DropdownMenuItem: { template: '<button type="button"><slot /></button>' },
-  DropdownMenuTrigger: { template: '<div><slot /></div>' }
+  DropdownMenuTrigger: { template: '<div><slot /></div>' },
+  TooltipDropdownMenuTriggerButton: { template: '<button type="button"><slot /></button>' }
 }))
 
 vi.mock('@/components/ui/select', () => ({

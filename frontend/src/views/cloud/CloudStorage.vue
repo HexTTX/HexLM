@@ -13,7 +13,7 @@ import {
     Image as ImageIcon, FileText, Film, Music,
     Pencil, ExternalLink
 } from 'lucide-vue-next';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, TooltipDropdownMenuTriggerButton } from '@/components/ui/dropdown-menu';
 import { cn } from '@/lib/utils';
 import { dialogInputClass, dialogSelectTriggerClass } from '@/lib/dialogFormStyles';
 import { useToast } from '@/composables/useToast';
@@ -443,11 +443,9 @@ onMounted(() => {
                             <td class="p-3 text-center text-xs text-muted-foreground">{{ formatDateTime(file.updated_at || file.created_at) }}</td>
                             <td class="p-3 text-right">
                                 <DropdownMenu>
-                                    <DropdownMenuTrigger as-child>
-                                <Button variant="ghost" size="icon" tooltip="更多操作" class="h-8 w-8">
-                                            <MoreHorizontal class="w-4 h-4" />
-                                        </Button>
-                                    </DropdownMenuTrigger>
+                                    <TooltipDropdownMenuTriggerButton label="更多操作" class="h-8 w-8">
+                                        <MoreHorizontal class="w-4 h-4" />
+                                    </TooltipDropdownMenuTriggerButton>
                                     <DropdownMenuContent align="end">
                                         <DropdownMenuItem @click="viewDetail(file)">
                                             <Eye class="w-4 h-4 mr-2" /> 查看详情

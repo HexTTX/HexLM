@@ -1,8 +1,7 @@
 <script setup lang="ts">
 import { Ban, CheckSquare, Clock, Eye, KeyRound, Mail, Monitor, MoreHorizontal, RefreshCw, Square, Zap } from 'lucide-vue-next';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, TooltipDropdownMenuTriggerButton } from '@/components/ui/dropdown-menu';
 import IdenticonAvatar from '@/components/IdenticonAvatar.vue';
 import { cn } from '@/lib/utils';
 import { formatDateTime, formatTime } from '@/utils/formatters';
@@ -97,11 +96,9 @@ const handleRowClick = () => {
 
             <div data-testid="user-actions-cell" class="flex justify-end">
                 <DropdownMenu v-if="!isManageMode">
-                    <DropdownMenuTrigger as-child>
-                        <Button variant="ghost" size="icon" tooltip="更多操作" class="h-8 w-8">
-                            <MoreHorizontal class="w-4 h-4" />
-                        </Button>
-                    </DropdownMenuTrigger>
+                    <TooltipDropdownMenuTriggerButton label="更多操作" class="h-8 w-8">
+                        <MoreHorizontal class="w-4 h-4" />
+                    </TooltipDropdownMenuTriggerButton>
                     <DropdownMenuContent align="end">
                         <DropdownMenuItem @click="emit('view-detail', user)">
                             <Eye class="w-4 h-4 mr-2" /> 查看详情

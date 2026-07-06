@@ -17,7 +17,7 @@ import {
     Lightbulb, HelpCircle, ChevronLeft, ChevronRight, Package,
     RefreshCw, Loader2
 } from 'lucide-vue-next';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, TooltipDropdownMenuTriggerButton } from '@/components/ui/dropdown-menu';
 import { cn } from '@/lib/utils';
 import { dialogInputClass, dialogSelectTriggerClass, dialogTextareaClass } from '@/lib/dialogFormStyles';
 import { useToast } from '@/composables/useToast';
@@ -590,11 +590,9 @@ const showHelp = () => {
                                 </div>
                             </div>
                             <DropdownMenu>
-                                <DropdownMenuTrigger as-child>
-                                    <Button variant="ghost" size="icon" tooltip="更多操作" class="h-8 w-8">
-                                        <MoreHorizontal class="w-4 h-4" />
-                                    </Button>
-                                </DropdownMenuTrigger>
+                                <TooltipDropdownMenuTriggerButton label="更多操作" class="h-8 w-8">
+                                    <MoreHorizontal class="w-4 h-4" />
+                                </TooltipDropdownMenuTriggerButton>
                                 <DropdownMenuContent align="end">
                                     <DropdownMenuItem @click="openEditDialog(promotion)">
                                         <Edit class="w-4 h-4 mr-2" /> 编辑

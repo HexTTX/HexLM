@@ -48,7 +48,8 @@ vi.mock('@/components/ui/dropdown-menu', () => ({
     emits: ['select'],
     template: '<button type="button" :disabled="disabled" @click="$emit(\'select\', $event)"><slot /></button>'
   },
-  DropdownMenuTrigger: { template: '<div><slot /></div>' }
+  DropdownMenuTrigger: { template: '<div><slot /></div>' },
+  TooltipDropdownMenuTriggerButton: { template: '<button type="button"><slot /></button>' }
 }))
 
 vi.mock('@/components/ui/dialog', () => ({

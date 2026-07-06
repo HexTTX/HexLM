@@ -121,11 +121,9 @@
               </td>
               <td class="px-4 py-4 text-right">
                 <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <Button variant="ghost" size="icon" tooltip="更多操作" class="h-8 w-8">
-                      <MoreHorizontal class="w-4 h-4" />
-                    </Button>
-                  </DropdownMenuTrigger>
+                  <TooltipDropdownMenuTriggerButton label="更多操作" class="h-8 w-8">
+                    <MoreHorizontal class="w-4 h-4" />
+                  </TooltipDropdownMenuTriggerButton>
                   <DropdownMenuContent align="end">
                     <DropdownMenuItem @click="viewOrderDetail(order)">
                       <Eye class="w-4 h-4 mr-2" /> 查看详情
@@ -231,7 +229,7 @@ import { Button, TooltipButton } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, TooltipDropdownMenuTriggerButton } from '@/components/ui/dropdown-menu';
 import {
   ShoppingCart, RefreshCw, MoreHorizontal,
   Eye, Send, Copy, ChevronLeft, ChevronRight, CreditCard, Wallet, Smartphone, Timer, Coins, Package,

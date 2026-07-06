@@ -14,7 +14,7 @@ import {
     Clock, Zap, ShoppingCart, Lightbulb, HelpCircle,
     ChevronLeft, ChevronRight, MoreHorizontal, Loader2, RefreshCw
 } from 'lucide-vue-next';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, TooltipDropdownMenuTriggerButton } from '@/components/ui/dropdown-menu';
 import { cn } from '@/lib/utils';
 import { dialogInputClass, dialogSelectTriggerClass, dialogTextareaClass } from '@/lib/dialogFormStyles';
 import { useToast } from '@/composables/useToast';
@@ -490,11 +490,9 @@ const showHelp = () => {
                             </div>
                         </div>
                         <DropdownMenu v-if="!isAgent">
-                            <DropdownMenuTrigger as-child>
-                                <Button variant="ghost" size="icon" tooltip="更多操作" class="h-7 w-7 opacity-0 group-hover:opacity-100 transition-opacity">
-                                    <MoreHorizontal class="w-4 h-4" />
-                                </Button>
-                            </DropdownMenuTrigger>
+                            <TooltipDropdownMenuTriggerButton label="更多操作" class="h-7 w-7 opacity-0 group-hover:opacity-100 transition-opacity">
+                                <MoreHorizontal class="w-4 h-4" />
+                            </TooltipDropdownMenuTriggerButton>
                             <DropdownMenuContent align="end">
                                 <DropdownMenuItem @click="openEditDialog(product)">
                                     <Edit class="w-4 h-4 mr-2" /> 编辑

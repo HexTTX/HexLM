@@ -9,7 +9,7 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, TooltipDropdownMenuTriggerButton } from '@/components/ui/dropdown-menu';
 import {
     CreditCard, Plus, Copy, Download, Eye,
     Clock, Zap, Lightbulb, HelpCircle, ChevronLeft, ChevronRight,
@@ -987,11 +987,9 @@ const exportCards = async () => {
 
                             <div data-testid="card-actions-cell" class="flex justify-end">
                                 <DropdownMenu v-if="!isManageMode">
-                                    <DropdownMenuTrigger as-child>
-                                        <Button variant="ghost" size="icon" tooltip="更多操作" class="h-8 w-8">
-                                            <MoreHorizontal class="w-4 h-4" />
-                                        </Button>
-                                    </DropdownMenuTrigger>
+                                    <TooltipDropdownMenuTriggerButton label="更多操作" class="h-8 w-8">
+                                        <MoreHorizontal class="w-4 h-4" />
+                                    </TooltipDropdownMenuTriggerButton>
                                     <DropdownMenuContent align="end">
                                         <DropdownMenuItem @click="openCardDetail(card)">
                                             <Eye class="w-4 h-4 mr-2" /> 查看详情
