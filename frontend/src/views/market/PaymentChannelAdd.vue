@@ -3,7 +3,7 @@ import { ref, computed } from 'vue';
 import { useRouter } from 'vue-router';
 import api from '@/lib/axios';
 import { Card, CardContent } from '@/components/ui/card';
-import { Button } from '@/components/ui/button';
+import { Button, TooltipButton } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
@@ -282,18 +282,18 @@ const showTips = () => { if (currentTips.value.length) { tipsDialog.value = { op
                     <div class="space-y-1.5">
                         <Label class="text-xs flex items-center justify-between">
                             API密钥 (APIKey)
-                            <Button variant="ghost" size="icon" :tooltip="showSecrets.wechat_api_key ? '隐藏 API 密钥' : '显示 API 密钥'" class="h-5 w-5" @click="toggleSecret('wechat_api_key')">
+                            <TooltipButton variant="ghost" size="icon" :label="showSecrets.wechat_api_key ? '隐藏 API 密钥' : '显示 API 密钥'" class="h-5 w-5" @click="toggleSecret('wechat_api_key')">
                                 <component :is="showSecrets.wechat_api_key ? Eye : EyeOff" class="w-3 h-3" />
-                            </Button>
+                            </TooltipButton>
                         </Label>
                         <Input v-model="form.config.wechat_api_key" :type="showSecrets.wechat_api_key ? 'text' : 'password'" placeholder="32位API密钥" :class="['h-9 font-mono text-xs', dialogInputClass]" />
                     </div>
                     <div class="space-y-1.5">
                         <Label class="text-xs flex items-center justify-between">
                             APIv3密钥
-                            <Button variant="ghost" size="icon" :tooltip="showSecrets.wechat_api_v3_key ? '隐藏 APIv3 密钥' : '显示 APIv3 密钥'" class="h-5 w-5" @click="toggleSecret('wechat_api_v3_key')">
+                            <TooltipButton variant="ghost" size="icon" :label="showSecrets.wechat_api_v3_key ? '隐藏 APIv3 密钥' : '显示 APIv3 密钥'" class="h-5 w-5" @click="toggleSecret('wechat_api_v3_key')">
                                 <component :is="showSecrets.wechat_api_v3_key ? Eye : EyeOff" class="w-3 h-3" />
-                            </Button>
+                            </TooltipButton>
                         </Label>
                         <Input v-model="form.config.wechat_api_v3_key" :type="showSecrets.wechat_api_v3_key ? 'text' : 'password'" placeholder="32位APIv3密钥" :class="['h-9 font-mono text-xs', dialogInputClass]" />
                     </div>
@@ -304,18 +304,18 @@ const showTips = () => { if (currentTips.value.length) { tipsDialog.value = { op
                     <div class="space-y-1.5">
                         <Label class="text-xs flex items-center justify-between">
                             商户私钥
-                            <Button variant="ghost" size="icon" :tooltip="showSecrets.wechat_private_key ? '隐藏商户私钥' : '显示商户私钥'" class="h-5 w-5" @click="toggleSecret('wechat_private_key')">
+                            <TooltipButton variant="ghost" size="icon" :label="showSecrets.wechat_private_key ? '隐藏商户私钥' : '显示商户私钥'" class="h-5 w-5" @click="toggleSecret('wechat_private_key')">
                                 <component :is="showSecrets.wechat_private_key ? Eye : EyeOff" class="w-3 h-3" />
-                            </Button>
+                            </TooltipButton>
                         </Label>
                         <textarea v-model="form.config.wechat_private_key" :class="cn('w-full h-20 resize-none font-mono text-xs', dialogTextareaClass, showSecrets.wechat_private_key ? '' : 'text-security-disc')" placeholder="-----BEGIN PRIVATE KEY-----&#10;...&#10;-----END PRIVATE KEY-----" />
                     </div>
                     <div class="space-y-1.5">
                         <Label class="text-xs flex items-center justify-between">
                             支付回调地址
-                            <Button variant="ghost" size="icon" tooltip="复制回调地址" class="h-5 w-5" @click="copyText(form.config.wechat_notify_url)">
+                            <TooltipButton variant="ghost" size="icon" label="复制回调地址" class="h-5 w-5" @click="copyText(form.config.wechat_notify_url)">
                                 <Copy class="w-3 h-3" />
-                            </Button>
+                            </TooltipButton>
                         </Label>
                         <Input v-model="form.config.wechat_notify_url" placeholder="https://yourdomain.com/payment/callback/wxpay" :class="['h-9 font-mono text-xs', dialogInputClass]" />
                     </div>
@@ -336,18 +336,18 @@ const showTips = () => { if (currentTips.value.length) { tipsDialog.value = { op
                     <div class="space-y-1.5">
                         <Label class="text-xs flex items-center justify-between">
                             支付宝公钥
-                            <Button variant="ghost" size="icon" :tooltip="showSecrets.alipay_public_key ? '隐藏支付宝公钥' : '显示支付宝公钥'" class="h-5 w-5" @click="toggleSecret('alipay_public_key')">
+                            <TooltipButton variant="ghost" size="icon" :label="showSecrets.alipay_public_key ? '隐藏支付宝公钥' : '显示支付宝公钥'" class="h-5 w-5" @click="toggleSecret('alipay_public_key')">
                                 <component :is="showSecrets.alipay_public_key ? Eye : EyeOff" class="w-3 h-3" />
-                            </Button>
+                            </TooltipButton>
                         </Label>
                         <textarea v-model="form.config.alipay_public_key" :class="cn('w-full h-20 resize-none font-mono text-xs', dialogTextareaClass, showSecrets.alipay_public_key ? '' : 'text-security-disc')" placeholder="MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8A..." />
                     </div>
                     <div class="space-y-1.5">
                         <Label class="text-xs flex items-center justify-between">
                             应用私钥
-                            <Button variant="ghost" size="icon" :tooltip="showSecrets.alipay_private_key ? '隐藏应用私钥' : '显示应用私钥'" class="h-5 w-5" @click="toggleSecret('alipay_private_key')">
+                            <TooltipButton variant="ghost" size="icon" :label="showSecrets.alipay_private_key ? '隐藏应用私钥' : '显示应用私钥'" class="h-5 w-5" @click="toggleSecret('alipay_private_key')">
                                 <component :is="showSecrets.alipay_private_key ? Eye : EyeOff" class="w-3 h-3" />
-                            </Button>
+                            </TooltipButton>
                         </Label>
                         <textarea v-model="form.config.alipay_private_key" :class="cn('w-full h-20 resize-none font-mono text-xs', dialogTextareaClass, showSecrets.alipay_private_key ? '' : 'text-security-disc')" placeholder="MIIEvgIBADANBgkqhkiG9w0BAQEFAASC..." />
                     </div>
@@ -378,9 +378,9 @@ const showTips = () => { if (currentTips.value.length) { tipsDialog.value = { op
                     <div class="space-y-1.5">
                         <Label class="text-xs flex items-center justify-between">
                             MD5密钥
-                            <Button variant="ghost" size="icon" :tooltip="showSecrets.unionpay_md5_key ? '隐藏 MD5 密钥' : '显示 MD5 密钥'" class="h-5 w-5" @click="toggleSecret('unionpay_md5_key')">
+                            <TooltipButton variant="ghost" size="icon" :label="showSecrets.unionpay_md5_key ? '隐藏 MD5 密钥' : '显示 MD5 密钥'" class="h-5 w-5" @click="toggleSecret('unionpay_md5_key')">
                                 <component :is="showSecrets.unionpay_md5_key ? Eye : EyeOff" class="w-3 h-3" />
-                            </Button>
+                            </TooltipButton>
                         </Label>
                         <Input v-model="form.config.unionpay_md5_key" :type="showSecrets.unionpay_md5_key ? 'text' : 'password'" placeholder="MD5签名密钥" :class="['h-9 font-mono text-xs', dialogInputClass]" />
                     </div>

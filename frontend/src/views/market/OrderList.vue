@@ -24,10 +24,10 @@
     </Teleport>
 
     <Teleport v-if="hasAppHeaderActions" to="#app-header-actions" defer>
-      <Button variant="ghost" size="icon" class="h-9 w-9 text-amber-400/70 hover:text-amber-400" tooltip="交易订单说明" @click="showHelp">
+      <TooltipButton label="交易订单说明" variant="ghost" size="icon" class="h-9 w-9 text-amber-400/70 hover:text-amber-400" @click="showHelp">
         <Lightbulb class="w-4 h-4" />
         <span class="sr-only">交易订单说明</span>
-      </Button>
+      </TooltipButton>
     </Teleport>
 
     <!-- 筛选和搜索 -->
@@ -227,7 +227,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, watch, type Component } from 'vue';
 import { useDebounceFn } from '@vueuse/core';
-import { Button } from '@/components/ui/button';
+import { Button, TooltipButton } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
