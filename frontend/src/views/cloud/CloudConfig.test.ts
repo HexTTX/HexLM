@@ -210,7 +210,7 @@ describe('CloudConfig', () => {
 
     expect(mockedApiGet).toHaveBeenCalledWith('cloud/configs', {
       params: {
-        page_size: 500,
+        page_size: 100,
         app_id: 'app-1'
       }
     })
@@ -241,7 +241,7 @@ describe('CloudConfig', () => {
 
     expect(mockedApiGet).toHaveBeenLastCalledWith('cloud/configs', {
       params: {
-        page_size: 500,
+        page_size: 100,
         app_id: 'app-1',
         status: 'active',
         keyword: 'welcome'
@@ -259,7 +259,7 @@ describe('CloudConfig', () => {
 
     expect(mockedApiGet).toHaveBeenCalledWith('cloud/configs', {
       params: {
-        page_size: 500,
+        page_size: 100,
         app_id: 'app-1'
       }
     })

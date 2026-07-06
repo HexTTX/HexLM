@@ -348,7 +348,7 @@ describe('CloudPush', () => {
 
     expect(mockedApiGet).toHaveBeenCalledWith('cloud/pushes', {
       params: {
-        page_size: 500,
+        page_size: 100,
         app_id: 'app-1'
       }
     })
@@ -389,7 +389,7 @@ describe('CloudPush', () => {
 
     expect(mockedApiGet).toHaveBeenCalledWith('cloud/pushes', {
       params: {
-        page_size: 500,
+        page_size: 100,
         app_id: 'app-1'
       }
     })

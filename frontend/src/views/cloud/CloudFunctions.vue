@@ -127,7 +127,7 @@ const loadFunctions = async (refresh = false) => {
     }
     loadError.value = '';
     try {
-        const params: CloudFunctionParams = { page_size: 500 };
+        const params: CloudFunctionParams = { page_size: 100 };
         if (appStore.currentAppId) params.app_id = appStore.currentAppId;
         if (statusFilter.value !== 'all') params.status = statusFilter.value;
 

@@ -252,7 +252,7 @@ describe('CloudStorage', () => {
 
     expect(mockedApiGet).toHaveBeenCalledWith('cloud/storage', {
       params: {
-        page_size: 500,
+        page_size: 100,
         app_id: 'app-1'
       }
     })
@@ -292,7 +292,7 @@ describe('CloudStorage', () => {
 
     expect(mockedApiGet).toHaveBeenCalledWith('cloud/storage', {
       params: {
-        page_size: 500,
+        page_size: 100,
         app_id: 'app-1'
       }
     })
@@ -313,7 +313,7 @@ describe('CloudStorage', () => {
     })
     expect(mockedApiGet).toHaveBeenCalledWith('cloud/storage', {
       params: {
-        page_size: 500,
+        page_size: 100,
         app_id: 'app-1'
       }
     })

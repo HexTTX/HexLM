@@ -130,7 +130,7 @@ const loadFiles = async (refresh = false) => {
     }
     loadError.value = '';
     try {
-        const params: CloudStorageParams = { page_size: 500 };
+        const params: CloudStorageParams = { page_size: 100 };
         if (appStore.currentAppId) params.app_id = appStore.currentAppId;
 
         const res = await api.get<CloudStorageResponse>('cloud/storage', { params });

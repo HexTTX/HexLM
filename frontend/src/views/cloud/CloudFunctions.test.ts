@@ -228,7 +228,7 @@ describe('CloudFunctions', () => {
 
     expect(mockedApiGet).toHaveBeenCalledWith('cloud/functions', {
       params: {
-        page_size: 500,
+        page_size: 100,
         app_id: 'app-1'
       }
     })
@@ -263,7 +263,7 @@ describe('CloudFunctions', () => {
 
     expect(mockedApiGet).toHaveBeenLastCalledWith('cloud/functions', {
       params: {
-        page_size: 500,
+        page_size: 100,
         app_id: 'app-1',
         status: 'active'
       }
@@ -280,7 +280,7 @@ describe('CloudFunctions', () => {
 
     expect(mockedApiGet).toHaveBeenCalledWith('cloud/functions', {
       params: {
-        page_size: 500,
+        page_size: 100,
         app_id: 'app-1'
       }
     })

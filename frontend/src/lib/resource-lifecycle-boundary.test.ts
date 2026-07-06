@@ -124,12 +124,7 @@ describe('resource lifecycle boundary', () => {
   });
 
   it('keeps large page sizes limited to audited configuration paths', () => {
-    expect(matchingFiles(/page_size:\s*500/)).toEqual([
-      'views/cloud/CloudConfig.vue',
-      'views/cloud/CloudFunctions.vue',
-      'views/cloud/CloudPush.vue',
-      'views/cloud/CloudStorage.vue',
-    ]);
+    expect(matchingFiles(/page_size:\s*500/)).toEqual([]);
   });
 
   it('keeps debounced functions outside watcher bodies', () => {

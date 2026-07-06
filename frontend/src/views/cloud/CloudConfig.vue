@@ -98,7 +98,7 @@ const loadConfigs = async (refresh = false) => {
     }
     loadError.value = '';
     try {
-        const params: CloudConfigParams = { page_size: 500 };
+        const params: CloudConfigParams = { page_size: 100 };
         if (appStore.currentAppId) params.app_id = appStore.currentAppId;
         if (statusFilter.value !== 'all') params.status = statusFilter.value;
         if (searchQuery.value.trim()) params.keyword = searchQuery.value.trim();

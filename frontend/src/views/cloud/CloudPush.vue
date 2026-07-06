@@ -150,7 +150,7 @@ const loadMessages = async (refresh = false) => {
     }
     loadError.value = '';
     try {
-        const params: CloudPushParams = { page_size: 500 };
+        const params: CloudPushParams = { page_size: 100 };
         if (appStore.currentAppId) params.app_id = appStore.currentAppId;
 
         const res = await api.get<CloudPushResponse>('cloud/pushes', { params });
