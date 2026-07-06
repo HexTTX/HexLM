@@ -165,6 +165,14 @@ function refreshDocsButton(wrapper: ReturnType<typeof mount>) {
   return button
 }
 
+function statusCodeButton(wrapper: ReturnType<typeof mount>) {
+  const button = wrapper.find('button[aria-label="状态码"]')
+  if (!button.exists()) {
+    throw new Error('Status code button not found')
+  }
+  return button
+}
+
 describe('DocsApi', () => {
   beforeEach(() => {
     document.body.innerHTML = '<div id="page-header-actions"></div>'
@@ -269,7 +277,9 @@ describe('DocsApi', () => {
   it('loads apps and applies status code mappings in error tab', async () => {
     const wrapper = await mountDocsApi()
 
-    await wrapper.find('button[title="状态码"]').trigger('click')
+    const button = statusCodeButton(wrapper)
+    expect(button.attributes('title')).toBeUndefined()
+    await button.trigger('click')
     await flushPromises()
 
     expect(mockedApiGet).toHaveBeenCalledWith('/apps')
@@ -291,7 +301,7 @@ describe('DocsApi', () => {
   it('generates saves and deletes status code mappings', async () => {
     const wrapper = await mountDocsApi()
 
-    await wrapper.find('button[title="状态码"]').trigger('click')
+    await statusCodeButton(wrapper).trigger('click')
     await flushPromises()
     await wrapper.find('select').setValue('app-1')
     await flushPromises()

@@ -589,16 +589,16 @@ onMounted(() => {
                                 {{ endpointCountLabel }}
                             </span>
                         </div>
-                        <Button
+                        <TooltipButton
                             variant="outline"
                             size="sm"
                             class="h-9 w-9 shrink-0 px-0"
                             :class="activeTab === 'errors' ? 'border-primary bg-primary/10 text-primary' : ''"
                             @click="activeTab = 'errors'"
-                            title="状态码"
+                            label="状态码"
                         >
                             <AlertCircle class="w-3.5 h-3.5" />
-                        </Button>
+                        </TooltipButton>
                         <Button variant="outline" size="sm" class="h-9 text-xs shrink-0" @click="refreshDocs" :disabled="isRefreshing">
                             <RefreshCw class="w-3.5 h-3.5" :class="{ 'animate-spin': isRefreshing }" />
                         </Button>

@@ -340,6 +340,19 @@ describe('SystemChangelog', () => {
     expect(mockedApiGet).toHaveBeenCalledWith('system/changelog', { params: { page: 1 } })
   })
 
+  it('uses themed hover text for the changelog type switcher', async () => {
+    mockChangelogResponses(true)
+    await mountSystemChangelog()
+
+    buttonByText('发布日志').click()
+    await flushPromises()
+
+    const typeButton = document.body.querySelector('[data-testid="changelog-change-type-button"]') as HTMLButtonElement | null
+    if (!typeButton) throw new Error('Changelog type button not found')
+    expect(typeButton.getAttribute('title')).toBeNull()
+    expect(typeButton.getAttribute('aria-label')).toBe('点击切换类型')
+  })
+
   it('shows publish error and keeps dialog state when changelog publish fails', async () => {
     mockChangelogResponses(true)
     const wrapper = await mountSystemChangelog()

@@ -886,46 +886,60 @@ onMounted(loadAccounts);
                                         </div>
                                     </div>
                                 </div>
-                                <label
-                                    class="space-y-1.5 text-sm font-medium"
-                                    :title="selectedAccountIsInstallSuperAdmin ? '安装时创建的超级管理账户状态不允许在此处修改' : undefined"
-                                    data-testid="account-profile-status"
-                                >
-                                    <span>账户状态</span>
-                                    <select
-                                        v-model="editForm.status"
-                                        class="h-8 w-full rounded-md border border-input bg-background px-3 text-sm shadow-sm disabled:cursor-not-allowed disabled:opacity-60"
-                                        :disabled="selectedAccountIsInstallSuperAdmin"
-                                        :title="selectedAccountIsInstallSuperAdmin ? '安装时创建的超级管理账户状态不允许在此处修改' : undefined"
-                                    >
-                                        <option value="enabled">启用</option>
-                                        <option value="disabled">禁用</option>
-                                        <option value="locked">锁定</option>
-                                        <option value="pending">待初始化</option>
-                                    </select>
-                                </label>
+                                <TooltipProvider>
+                                    <Tooltip>
+                                        <TooltipTrigger as-child>
+                                            <label
+                                                class="space-y-1.5 text-sm font-medium"
+                                                data-testid="account-profile-status"
+                                            >
+                                                <span>账户状态</span>
+                                                <select
+                                                    v-model="editForm.status"
+                                                    class="h-8 w-full rounded-md border border-input bg-background px-3 text-sm shadow-sm disabled:cursor-not-allowed disabled:opacity-60"
+                                                    :disabled="selectedAccountIsInstallSuperAdmin"
+                                                >
+                                                    <option value="enabled">启用</option>
+                                                    <option value="disabled">禁用</option>
+                                                    <option value="locked">锁定</option>
+                                                    <option value="pending">待初始化</option>
+                                                </select>
+                                            </label>
+                                        </TooltipTrigger>
+                                        <TooltipContent v-if="selectedAccountIsInstallSuperAdmin" side="bottom" class="text-xs">
+                                            安装时创建的超级管理账户状态不允许在此处修改
+                                        </TooltipContent>
+                                    </Tooltip>
+                                </TooltipProvider>
                                 <label class="space-y-1.5 text-sm font-medium" data-testid="account-profile-email">
                                     <span>邮箱设置</span>
                                     <Input v-model="editForm.email" placeholder="未设置邮箱" class="h-8" />
                                 </label>
-                                <label
-                                    class="space-y-1.5 text-sm font-medium"
-                                    :title="selectedAccountIsInstallSuperAdmin ? '安装时创建的超级管理权限角色不允许在此处修改' : undefined"
-                                    data-testid="account-profile-role"
-                                >
-                                    <span>权限角色</span>
-                                    <select
-                                        v-model="editForm.role"
-                                        class="h-8 w-full rounded-md border border-input bg-background px-3 text-sm shadow-sm disabled:cursor-not-allowed disabled:opacity-60"
-                                        :disabled="selectedAccountIsInstallSuperAdmin"
-                                        :title="selectedAccountIsInstallSuperAdmin ? '安装时创建的超级管理权限角色不允许在此处修改' : undefined"
-                                    >
-                                        <option value="super_admin">超级管理</option>
-                                        <option value="admin">普通管理</option>
-                                        <option value="auditor">系统审计</option>
-                                        <option value="readonly_ops">只读运维</option>
-                                    </select>
-                                </label>
+                                <TooltipProvider>
+                                    <Tooltip>
+                                        <TooltipTrigger as-child>
+                                            <label
+                                                class="space-y-1.5 text-sm font-medium"
+                                                data-testid="account-profile-role"
+                                            >
+                                                <span>权限角色</span>
+                                                <select
+                                                    v-model="editForm.role"
+                                                    class="h-8 w-full rounded-md border border-input bg-background px-3 text-sm shadow-sm disabled:cursor-not-allowed disabled:opacity-60"
+                                                    :disabled="selectedAccountIsInstallSuperAdmin"
+                                                >
+                                                    <option value="super_admin">超级管理</option>
+                                                    <option value="admin">普通管理</option>
+                                                    <option value="auditor">系统审计</option>
+                                                    <option value="readonly_ops">只读运维</option>
+                                                </select>
+                                            </label>
+                                        </TooltipTrigger>
+                                        <TooltipContent v-if="selectedAccountIsInstallSuperAdmin" side="bottom" class="text-xs">
+                                            安装时创建的超级管理权限角色不允许在此处修改
+                                        </TooltipContent>
+                                    </Tooltip>
+                                </TooltipProvider>
                                 <label class="space-y-1.5 text-sm font-medium md:col-span-2" data-testid="account-profile-note">
                                     <span>备注</span>
                                     <Textarea v-model="editForm.note" />
@@ -1016,15 +1030,23 @@ onMounted(loadAccounts);
                                     class="grid grid-cols-[32px_minmax(0,1fr)_112px_32px_32px] items-center gap-2 rounded-md border border-border/70 px-3 py-2 text-sm"
                                     :data-testid="`account-session-${session.id}`"
                                 >
-                                    <span
-                                        class="flex h-8 w-8 items-center justify-center rounded-md border"
-                                        :class="isOnlineSession(session) ? 'border-emerald-500/20 bg-emerald-500/10 text-emerald-600' : 'border-border bg-muted/40 text-muted-foreground'"
-                                        :title="isOnlineSession(session) ? '在线状态' : '离线状态'"
-                                        :aria-label="isOnlineSession(session) ? '在线状态' : '离线状态'"
-                                    >
-                                        <Activity v-if="isOnlineSession(session)" class="h-4 w-4" />
-                                        <X v-else class="h-4 w-4" />
-                                    </span>
+                                    <TooltipProvider>
+                                        <Tooltip>
+                                            <TooltipTrigger as-child>
+                                                <span
+                                                    class="flex h-8 w-8 items-center justify-center rounded-md border"
+                                                    :class="isOnlineSession(session) ? 'border-emerald-500/20 bg-emerald-500/10 text-emerald-600' : 'border-border bg-muted/40 text-muted-foreground'"
+                                                    :aria-label="isOnlineSession(session) ? '在线状态' : '离线状态'"
+                                                >
+                                                    <Activity v-if="isOnlineSession(session)" class="h-4 w-4" />
+                                                    <X v-else class="h-4 w-4" />
+                                                </span>
+                                            </TooltipTrigger>
+                                            <TooltipContent side="bottom" class="text-xs">
+                                                {{ isOnlineSession(session) ? '在线状态' : '离线状态' }}
+                                            </TooltipContent>
+                                        </Tooltip>
+                                    </TooltipProvider>
                                     <span class="truncate text-foreground">{{ session.lastHeartbeatAt }}</span>
                                     <span class="truncate text-right text-muted-foreground">{{ session.ip || '无' }}</span>
                                     <TooltipButton

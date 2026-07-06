@@ -563,7 +563,7 @@ describe('DashboardOverview', () => {
     await new Promise(resolve => setTimeout(resolve, 300))
     await flushPromises()
 
-    await wrapper.get('button[title="查看在线会话"]').trigger('click')
+    await wrapper.get('button[aria-label="查看在线会话"]').trigger('click')
 
     expect(appStore.currentAppId).toBe('app-active')
     expect(push).toHaveBeenCalledWith({ path: '/license/monitor', query: { status: 'online' } })
@@ -652,6 +652,70 @@ describe('DashboardOverview', () => {
     expect(mockedApiPost).not.toHaveBeenCalledWith('/apps/app-new/versions', expect.anything())
   })
 
+  it('uses themed hover text for the prerelease version option', async () => {
+    setUser('admin')
+    const wrapper = await mountDashboard()
+
+    await buttonByText(wrapper, '添加应用').trigger('click')
+    const prereleaseButton = buttonByText(wrapper, '预发版本')
+
+    expect(prereleaseButton.attributes('title')).toBeUndefined()
+    expect(prereleaseButton.attributes('aria-label')).toBe('自动生成0.0.1的版本密钥')
+
+    await prereleaseButton.trigger('click')
+
+    expect(prereleaseButton.attributes('aria-label')).toBe('不自动生成0.0.1的版本密钥')
+  })
+
+  it('uses themed hover text for user session shortcuts and delete autofill', async () => {
+    setUser('admin')
+    mockedApiGet.mockImplementation((url: string) => {
+      if (typeof url === 'string' && url.includes('/dashboard/trends')) {
+        return Promise.resolve({ data: trendData })
+      }
+      if (typeof url === 'string' && url.includes('/dashboard/region-distribution')) {
+        return Promise.resolve({ data: { regions: [], total: 0 } })
+      }
+      if (typeof url === 'string' && url.includes('/dashboard/user-stats')) {
+        return Promise.resolve({
+          data: {
+            total_users: 10,
+            active_users: 8,
+            new_users: 2,
+            online_users: 3
+          }
+        })
+      }
+      return Promise.resolve({ data: adminApps })
+    })
+    const wrapper = await mountDashboard()
+    await new Promise(resolve => setTimeout(resolve, 300))
+    await flushPromises()
+
+    const onlineButton = wrapper.find('button[aria-label="查看在线会话"]')
+    const offlineButton = wrapper.find('button[aria-label="查看离线会话"]')
+
+    expect(onlineButton.exists()).toBe(true)
+    expect(onlineButton.attributes('title')).toBeUndefined()
+    expect(offlineButton.exists()).toBe(true)
+    expect(offlineButton.attributes('title')).toBeUndefined()
+
+    const onlineSegment = wrapper.find('[aria-label="在线: 3"]')
+    const offlineSegment = wrapper.find('[aria-label="离线: 7"]')
+    expect(onlineSegment.exists()).toBe(true)
+    expect(onlineSegment.attributes('title')).toBeUndefined()
+    expect(offlineSegment.exists()).toBe(true)
+    expect(offlineSegment.attributes('title')).toBeUndefined()
+
+    await buttonByText(wrapper, '管理').trigger('click')
+    await buttonByText(wrapper, '删除').trigger('click')
+    await flushPromises()
+
+    const autofillButton = wrapper.find('button[aria-label="填入应用名称"]')
+    expect(autofillButton.exists()).toBe(true)
+    expect(autofillButton.attributes('title')).toBeUndefined()
+  })
+
   it('fills delete confirmation name from the icon button before deleting an app', async () => {
     setUser('admin')
     const wrapper = await mountDashboard()
@@ -666,7 +730,7 @@ describe('DashboardOverview', () => {
     expect(normalizedText).toContain('风险提示')
     expect(normalizedText).not.toContain('请确认删除范围并完成下方校验。')
 
-    const fillButton = wrapper.get('button[title="填入应用名称"]')
+    const fillButton = wrapper.get('button[aria-label="填入应用名称"]')
     await fillButton.trigger('click')
     await flushPromises()
 

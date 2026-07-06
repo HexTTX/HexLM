@@ -3,7 +3,7 @@ import { defineAsyncComponent, ref, computed, onMounted, onUnmounted, watch } fr
 import { useRouter } from 'vue-router';
 import api from '@/lib/axios';
 import { Card, CardContent } from '@/components/ui/card';
-import { Button } from '@/components/ui/button';
+import { Button, TooltipButton } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
@@ -874,6 +874,9 @@ const creating = ref(false);
 const createSuccess = ref(false);
 const newAppForm = ref({ name: '', description: '' });
 const createPrereleaseVersion = ref(true);
+const createPrereleaseVersionTooltip = computed(() =>
+    createPrereleaseVersion.value ? '自动生成0.0.1的版本密钥' : '不自动生成0.0.1的版本密钥'
+);
 const nameInputShake = ref(false);
 
 const handleCreateApp = async () => {
@@ -1080,41 +1083,73 @@ const handleDeleteApp = async () => {
                                     <div class="flex items-center justify-between text-xs">
                                         <span class="text-muted-foreground">在线 / 离线</span>
                                         <span class="tabular-nums">
-                                            <button
-                                                type="button"
-                                                class="rounded px-1 text-green-600 transition-colors hover:bg-green-500/10 hover:text-green-700"
-                                                title="查看在线会话"
-                                                @click="openSessionMonitor('online')">
-                                                {{ userStats.online_users.toLocaleString() }}
-                                            </button>
+                                            <TooltipProvider>
+                                                <Tooltip>
+                                                    <TooltipTrigger as-child>
+                                                        <button
+                                                            type="button"
+                                                            class="rounded px-1 text-green-600 transition-colors hover:bg-green-500/10 hover:text-green-700"
+                                                            aria-label="查看在线会话"
+                                                            @click="openSessionMonitor('online')">
+                                                            {{ userStats.online_users.toLocaleString() }}
+                                                        </button>
+                                                    </TooltipTrigger>
+                                                    <TooltipContent side="bottom" class="text-xs">查看在线会话</TooltipContent>
+                                                </Tooltip>
+                                            </TooltipProvider>
                                             <span class="text-muted-foreground"> / </span>
-                                            <button
-                                                type="button"
-                                                class="rounded px-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                                                title="查看离线会话"
-                                                @click="openSessionMonitor('offline')">
-                                                {{ (userStats.total_users - userStats.online_users).toLocaleString() }}
-                                            </button>
+                                            <TooltipProvider>
+                                                <Tooltip>
+                                                    <TooltipTrigger as-child>
+                                                        <button
+                                                            type="button"
+                                                            class="rounded px-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                                                            aria-label="查看离线会话"
+                                                            @click="openSessionMonitor('offline')">
+                                                            {{ (userStats.total_users - userStats.online_users).toLocaleString() }}
+                                                        </button>
+                                                    </TooltipTrigger>
+                                                    <TooltipContent side="bottom" class="text-xs">查看离线会话</TooltipContent>
+                                                </Tooltip>
+                                            </TooltipProvider>
                                         </span>
                                     </div>
                                     <div class="w-full h-4 rounded-md bg-muted overflow-hidden flex">
-                                        <div class="h-full cursor-pointer bg-green-500 transition-all duration-500"
-                                            :title="`在线: ${userStats.online_users.toLocaleString()}`"
-                                            role="button"
-                                            tabindex="0"
-                                            @click="openSessionMonitor('online')"
-                                            @keydown.enter="openSessionMonitor('online')"
-                                            @keydown.space.prevent="openSessionMonitor('online')"
-                                            :style="{ width: (userStats.online_users / userStats.total_users * 100) + '%' }">
-                                        </div>
-                                        <div class="h-full flex-1 cursor-pointer"
-                                            role="button"
-                                            tabindex="0"
-                                            @click="openSessionMonitor('offline')"
-                                            @keydown.enter="openSessionMonitor('offline')"
-                                            @keydown.space.prevent="openSessionMonitor('offline')"
-                                            :title="`离线: ${(userStats.total_users - userStats.online_users).toLocaleString()}`">
-                                        </div>
+                                        <TooltipProvider>
+                                            <Tooltip>
+                                                <TooltipTrigger as-child>
+                                                    <div class="h-full cursor-pointer bg-green-500 transition-all duration-500"
+                                                        :aria-label="`在线: ${userStats.online_users.toLocaleString()}`"
+                                                        role="button"
+                                                        tabindex="0"
+                                                        @click="openSessionMonitor('online')"
+                                                        @keydown.enter="openSessionMonitor('online')"
+                                                        @keydown.space.prevent="openSessionMonitor('online')"
+                                                        :style="{ width: (userStats.online_users / userStats.total_users * 100) + '%' }">
+                                                    </div>
+                                                </TooltipTrigger>
+                                                <TooltipContent side="bottom" class="text-xs">
+                                                    在线: {{ userStats.online_users.toLocaleString() }}
+                                                </TooltipContent>
+                                            </Tooltip>
+                                        </TooltipProvider>
+                                        <TooltipProvider>
+                                            <Tooltip>
+                                                <TooltipTrigger as-child>
+                                                    <div class="h-full flex-1 cursor-pointer"
+                                                        role="button"
+                                                        tabindex="0"
+                                                        @click="openSessionMonitor('offline')"
+                                                        @keydown.enter="openSessionMonitor('offline')"
+                                                        @keydown.space.prevent="openSessionMonitor('offline')"
+                                                        :aria-label="`离线: ${(userStats.total_users - userStats.online_users).toLocaleString()}`">
+                                                    </div>
+                                                </TooltipTrigger>
+                                                <TooltipContent side="bottom" class="text-xs">
+                                                    离线: {{ (userStats.total_users - userStats.online_users).toLocaleString() }}
+                                                </TooltipContent>
+                                            </Tooltip>
+                                        </TooltipProvider>
                                     </div>
                                 </div>
                                 <!-- 活跃/不活跃 -->
@@ -1377,19 +1412,28 @@ const handleDeleteApp = async () => {
                         <div class="flex items-center gap-2">
                             <Input v-model="newAppForm.name" placeholder="例如：我的应用"
                                 :class="cn(dialogInputClass, 'h-9 min-w-0 flex-1', nameInputShake && 'shake-warning border-yellow-500 ring-2 ring-yellow-500/30')" />
-                            <button
-                                type="button"
-                                :title="createPrereleaseVersion ? '自动生成0.0.1的版本密钥' : '不自动生成0.0.1的版本密钥'"
-                                :class="cn(
-                                    'inline-flex h-9 shrink-0 items-center gap-2 rounded-md border px-2.5 text-[11px] font-bold uppercase tracking-wide transition-colors',
-                                    createPrereleaseVersion
-                                        ? 'border-primary/30 bg-primary/10 text-primary hover:bg-primary/15'
-                                        : 'border-border/60 bg-background/70 text-muted-foreground hover:bg-muted/50'
-                                )"
-                                @click="createPrereleaseVersion = !createPrereleaseVersion">
-                                <KeyRound class="h-3 w-3" />
-                                <span>预发版本</span>
-                            </button>
+                            <TooltipProvider>
+                                <Tooltip>
+                                    <TooltipTrigger as-child>
+                                        <button
+                                            type="button"
+                                            :aria-label="createPrereleaseVersionTooltip"
+                                            :class="cn(
+                                                'inline-flex h-9 shrink-0 items-center gap-2 rounded-md border px-2.5 text-[11px] font-bold uppercase tracking-wide transition-colors',
+                                                createPrereleaseVersion
+                                                    ? 'border-primary/30 bg-primary/10 text-primary hover:bg-primary/15'
+                                                    : 'border-border/60 bg-background/70 text-muted-foreground hover:bg-muted/50'
+                                            )"
+                                            @click="createPrereleaseVersion = !createPrereleaseVersion">
+                                            <KeyRound class="h-3 w-3" />
+                                            <span>预发版本</span>
+                                        </button>
+                                    </TooltipTrigger>
+                                    <TooltipContent side="bottom" class="text-xs">
+                                        {{ createPrereleaseVersionTooltip }}
+                                    </TooltipContent>
+                                </Tooltip>
+                            </TooltipProvider>
                         </div>
                     </div>
                     <div class="space-y-1.5">
@@ -1444,15 +1488,15 @@ const handleDeleteApp = async () => {
                 </Label>
                 <div class="mt-2 flex items-center gap-2">
                     <Input v-model="deleteConfirmInput" placeholder="输入应用名称..." :class="[dialogInputClass, 'h-9 min-w-0 flex-1 focus-visible:ring-destructive']" />
-                    <Button
+                    <TooltipButton
                         variant="outline"
                         size="icon"
                         class="h-9 w-9 shrink-0"
-                        title="填入应用名称"
+                        label="填入应用名称"
                         :disabled="!appToDelete?.name"
                         @click="deleteConfirmInput = appToDelete?.name || ''">
                         <ClipboardPaste class="h-4 w-4" />
-                    </Button>
+                    </TooltipButton>
                 </div>
             </div>
             <DialogFooter>

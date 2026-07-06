@@ -7,6 +7,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import ListEmptyState from '@/components/ListEmptyState.vue';
 import ListErrorState from '@/components/ListErrorState.vue';
 import ListLoadingState from '@/components/ListLoadingState.vue';
@@ -558,18 +559,26 @@ const handleDelete = async (log: VersionLog) => {
                             <GripVertical class="w-4 h-4 text-muted-foreground/50 cursor-grab active:cursor-grabbing flex-shrink-0" />
 
                             <!-- 类型选择器 -->
-                            <button
-                                @click="item.type = ({ feature: 'fix', fix: 'improve', improve: 'perf', perf: 'security', security: 'refactor', refactor: 'breaking', breaking: 'feature' } as const)[item.type]"
-                                :class="cn(
-                                    'flex items-center gap-1 px-2 py-1 rounded text-[10px] font-medium transition-all flex-shrink-0',
-                                    'border hover:scale-105',
-                                    getTypeConfig(item.type).bg, getTypeConfig(item.type).color, getTypeConfig(item.type).border
-                                )"
-                                title="点击切换类型"
-                            >
-                                <component :is="getTypeConfig(item.type).icon" class="w-3 h-3" />
-                                {{ getTypeConfig(item.type).label || item.type }}
-                            </button>
+                            <TooltipProvider>
+                                <Tooltip>
+                                    <TooltipTrigger as-child>
+                                        <button
+                                            @click="item.type = ({ feature: 'fix', fix: 'improve', improve: 'perf', perf: 'security', security: 'refactor', refactor: 'breaking', breaking: 'feature' } as const)[item.type]"
+                                            :class="cn(
+                                                'flex items-center gap-1 px-2 py-1 rounded text-[10px] font-medium transition-all flex-shrink-0',
+                                                'border hover:scale-105',
+                                                getTypeConfig(item.type).bg, getTypeConfig(item.type).color, getTypeConfig(item.type).border
+                                            )"
+                                            aria-label="点击切换类型"
+                                            data-testid="changelog-change-type-button"
+                                        >
+                                            <component :is="getTypeConfig(item.type).icon" class="w-3 h-3" />
+                                            {{ getTypeConfig(item.type).label || item.type }}
+                                        </button>
+                                    </TooltipTrigger>
+                                    <TooltipContent side="bottom" class="text-xs">点击切换类型</TooltipContent>
+                                </Tooltip>
+                            </TooltipProvider>
 
                             <!-- 内容输入 -->
                             <Input

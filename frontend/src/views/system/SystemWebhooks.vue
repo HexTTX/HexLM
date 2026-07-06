@@ -1686,13 +1686,12 @@ onMounted(() => {
                                                             {{ option.label }}
                                                         </option>
                                                     </select>
-                                                    <Button
+                                                    <TooltipButton
                                                         type="button"
                                                         variant="outline"
                                                         size="icon"
                                                         class="h-8 w-8 shrink-0"
-                                                        title="缺省模版"
-                                                        aria-label="缺省模版"
+                                                        label="缺省模版"
                                                         data-testid="webhook-template-default-button"
                                                         @click="
                                                             applyDefaultWebhookTemplate
@@ -1701,7 +1700,7 @@ onMounted(() => {
                                                         <RotateCcw
                                                             class="h-3.5 w-3.5"
                                                         />
-                                                    </Button>
+                                                    </TooltipButton>
                                                 </div>
                                                 <div class="min-w-0 flex-1">
                                                     <div

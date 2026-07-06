@@ -435,8 +435,8 @@ describe('SystemAccountManagement', () => {
     const roleSelect = getBodyElement('[data-testid="account-profile-role"]').querySelector('select') as HTMLSelectElement
     expect(statusSelect.disabled).toBe(true)
     expect(roleSelect.disabled).toBe(true)
-    expect(statusSelect.title).toContain('安装时创建')
-    expect(roleSelect.title).toContain('安装时创建')
+    expect(statusSelect.title).toBe('')
+    expect(roleSelect.title).toBe('')
     const deleteButton = getBodyElement('[data-testid="account-profile-delete-button"]') as HTMLButtonElement
     expect(deleteButton.disabled).toBe(true)
     expect(deleteButton.getAttribute('aria-label')).toBe('删除账户')
@@ -482,6 +482,10 @@ describe('SystemAccountManagement', () => {
 
     await wrapper.get('[data-testid="account-row-action-admin-detail"]').trigger('click')
     await flushPromises()
+    expect(getBodyElement('[data-testid="account-profile-status"]').getAttribute('title')).toBeNull()
+    expect(getBodyElement('[data-testid="account-profile-status"] select').getAttribute('title')).toBeNull()
+    expect(getBodyElement('[data-testid="account-profile-role"]').getAttribute('title')).toBeNull()
+    expect(getBodyElement('[data-testid="account-profile-role"] select').getAttribute('title')).toBeNull()
     getBodyElement('[data-testid="account-detail-tab-security"]').click()
     await flushPromises()
 
@@ -589,8 +593,8 @@ describe('SystemAccountManagement', () => {
     expect(roleSelect.value).toBe('super_admin')
     expect(statusSelect.disabled).toBe(true)
     expect(roleSelect.disabled).toBe(true)
-    expect(statusSelect.title).toContain('安装时创建')
-    expect(roleSelect.title).toContain('安装时创建')
+    expect(statusSelect.title).toBe('')
+    expect(roleSelect.title).toBe('')
   })
 
   it('keeps account status before email settings and role selection for regular accounts', async () => {
@@ -747,6 +751,8 @@ describe('SystemAccountManagement', () => {
     expect(getBodyElement('[data-testid="account-session-session-admin"]').textContent).toContain(formatExpectedLocalMinute(sessionAdminLastHeartbeatAt))
     expect(getBodyElement('[data-testid="account-session-session-admin"]').textContent).toContain('127.0.0.1')
     expect(getBodyElement('[data-testid="account-session-session-admin"]').textContent).not.toContain('Chrome / Windows')
+    const onlineStatusIcon = getBodyElement('[data-testid="account-session-session-admin"] [aria-label="在线状态"]')
+    expect(onlineStatusIcon.getAttribute('title')).toBeNull()
 
     const detailButton = getBodyElement('[data-testid="account-session-session-admin-detail"]')
     expect(detailButton.getAttribute('aria-label')).toBe('会话详情')

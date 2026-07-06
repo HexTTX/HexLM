@@ -303,6 +303,10 @@ describe('SystemWebhooks', () => {
 
     await wrapper.get('[data-testid="webhook-template-settings-toggle"]').trigger('click')
 
+    const defaultTemplateButton = wrapper.get('[data-testid="webhook-template-default-button"]')
+    expect(defaultTemplateButton.attributes('title')).toBeUndefined()
+    expect(defaultTemplateButton.attributes('aria-label')).toBe('缺省模版')
+
     expect((wrapper.get('[data-testid="webhook-template-textarea"]').element as HTMLTextAreaElement).value).toContain('{{title}}')
     await wrapper.get('[data-testid="webhook-template-kind-select"]').setValue('security')
     expect((wrapper.get('[data-testid="webhook-template-textarea"]').element as HTMLTextAreaElement).value).toContain('安全告警')
