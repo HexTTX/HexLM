@@ -117,6 +117,53 @@ func TestSystemAccountAPICreateGetUpdateAndDelete(t *testing.T) {
 	require.Equal(t, int64(3), logCount)
 }
 
+func TestGetSystemAccountAuditLogsReturnsTargetAccountLogs(t *testing.T) {
+	db := setupSystemAccountAPITestEnv(t)
+	now := time.Date(2026, 7, 5, 1, 48, 0, 0, time.UTC)
+	require.NoError(t, db.Create(&models.User{
+		UserID:       "admin-action",
+		Username:     "action",
+		PasswordHash: "hash",
+		Role:         models.UserRoleAdmin,
+		Status:       models.AdminAccountStatusEnabled,
+	}).Error)
+	require.NoError(t, db.Create(&[]models.OperationLog{
+		{
+			LogID:     "account-audit-new",
+			CreatedAt: now,
+			UserID:    "admin-root",
+			Module:    "account",
+			Action:    "update",
+			TargetID:  "admin-action",
+			Detail:    "更新账户: action",
+			IP:        "127.0.0.1",
+			Success:   true,
+		},
+		{
+			LogID:     "account-audit-other",
+			CreatedAt: now.Add(-time.Hour),
+			UserID:    "admin-root",
+			Module:    "account",
+			Action:    "update",
+			TargetID:  "other-account",
+			Detail:    "更新账户: other",
+			Success:   true,
+		},
+	}).Error)
+
+	resp := invokeJSONHandler(t, GetSystemAccountAuditLogs, http.MethodGet, "/api/v1/system/accounts/admin-action/audit", nil, withSystemWebhookAPIUser("admin-root", gin.Param{Key: "id", Value: "admin-action"}))
+	require.Equal(t, http.StatusOK, resp.Code)
+	body := decodeJSONBody(t, resp)
+	require.Equal(t, float64(1), body["total"])
+	items := body["items"].([]any)
+	require.Len(t, items, 1)
+	item := items[0].(map[string]any)
+	require.Equal(t, "account-audit-new", item["log_id"])
+	require.Equal(t, "account", item["module"])
+	require.Equal(t, "admin-action", item["target_id"])
+	require.Equal(t, "更新账户: action", item["detail"])
+}
+
 func TestSystemAccountAPIDeleteSelfReturnsConflict(t *testing.T) {
 	db := setupSystemAccountAPITestEnv(t)
 	require.NoError(t, db.Create(&models.User{

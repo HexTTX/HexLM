@@ -63,6 +63,16 @@ interface AccountSession {
     lastHeartbeatAt: string;
 }
 
+interface AccountAuditLog {
+    id: string;
+    createdAt: string;
+    action: string;
+    detail: string;
+    ip: string;
+    success: boolean;
+    operatorId: string;
+}
+
 interface SystemAccountResponse {
     id?: string;
     username?: string;
@@ -106,6 +116,21 @@ interface SystemAccountSessionListResponse {
     items: SystemAccountSessionResponse[];
 }
 
+interface SystemAccountAuditLogResponse {
+    log_id?: string;
+    created_at?: string;
+    user_id?: string;
+    action?: string;
+    detail?: string;
+    ip?: string;
+    success?: boolean;
+}
+
+interface SystemAccountAuditLogListResponse {
+    total: number;
+    items: SystemAccountAuditLogResponse[];
+}
+
 interface RoleMeta {
     label: string;
     description: string;
@@ -132,6 +157,9 @@ const savingAccount = ref(false);
 const accountSessions = ref<AccountSession[]>([]);
 const sessionsLoading = ref(false);
 const sessionsError = ref('');
+const accountAuditLogs = ref<AccountAuditLog[]>([]);
+const auditLoading = ref(false);
+const auditError = ref('');
 const selectedAccountIsInstallSuperAdmin = computed(() => selectedAccount.value?.role === 'super_admin');
 const sessionDetailOpen = ref(false);
 const selectedSession = ref<AccountSession | null>(null);
@@ -348,6 +376,16 @@ const normalizeSession = (session: SystemAccountSessionResponse): AccountSession
     lastHeartbeatAt: formatDateTime(session.last_heartbeat_at, '无'),
 });
 
+const normalizeAuditLog = (log: SystemAccountAuditLogResponse): AccountAuditLog => ({
+    id: log.log_id ?? '',
+    createdAt: formatDateTime(log.created_at, '无'),
+    action: log.action ?? 'unknown',
+    detail: log.detail ?? '无详情',
+    ip: log.ip ?? '无',
+    success: log.success ?? true,
+    operatorId: log.user_id ?? 'system',
+});
+
 const loadAccountSessions = async () => {
     if (!selectedAccount.value) return;
     sessionsLoading.value = true;
@@ -366,10 +404,30 @@ const loadAccountSessions = async () => {
     }
 };
 
+const loadAccountAuditLogs = async () => {
+    if (!selectedAccount.value) return;
+    auditLoading.value = true;
+    auditError.value = '';
+    try {
+        const response = await api.get<SystemAccountAuditLogListResponse>(`system/accounts/${selectedAccount.value.id}/audit`);
+        accountAuditLogs.value = Array.isArray(response.data.items)
+            ? response.data.items.map(normalizeAuditLog)
+            : [];
+    } catch (error) {
+        accountAuditLogs.value = [];
+        auditError.value = '审计记录加载失败';
+        console.error(error);
+    } finally {
+        auditLoading.value = false;
+    }
+};
+
 const setActiveDetailTab = async (tab: DetailTab) => {
     activeDetailTab.value = tab;
     if (tab === 'sessions') {
         await loadAccountSessions();
+    } else if (tab === 'audit') {
+        await loadAccountAuditLogs();
     }
 };
 
@@ -974,15 +1032,30 @@ onMounted(loadAccounts);
                         </div>
 
                         <div v-else class="space-y-4" data-testid="account-detail-audit">
-                            <div class="rounded-md border border-border/70 p-3">
-                                <p class="text-sm font-medium">最近操作摘要</p>
-                                <p class="mt-1 text-xs text-muted-foreground">角色更新、登录成功、邮箱状态变更、会话注销等敏感动作会写入操作日志。</p>
+                            <div v-if="auditLoading" class="px-3 py-3 text-sm text-muted-foreground">
+                                正在加载审计记录...
                             </div>
-                            <div class="space-y-2 text-sm">
-                                <div class="rounded-md bg-muted/30 px-3 py-2">2026-07-05 01:48 登录成功</div>
-                                <div class="rounded-md bg-muted/30 px-3 py-2">2026-07-04 23:16 更新账户备注</div>
+                            <div v-else-if="auditError" class="px-3 py-3 text-sm text-destructive">
+                                {{ auditError }}
                             </div>
-                            <Button variant="outline" class="gap-2"><FileClock class="h-4 w-4" />查看完整操作日志</Button>
+                            <div v-else-if="accountAuditLogs.length === 0" class="px-3 py-3 text-sm text-muted-foreground">
+                                暂无审计记录
+                            </div>
+                            <div v-else class="space-y-2 text-sm">
+                                <div
+                                    v-for="log in accountAuditLogs"
+                                    :key="log.id"
+                                    class="grid grid-cols-[120px_minmax(0,1fr)_88px] items-center gap-2 rounded-md bg-muted/30 px-3 py-2"
+                                    :data-testid="`account-audit-${log.id}`"
+                                >
+                                    <span class="truncate text-muted-foreground">{{ log.createdAt }}</span>
+                                    <span class="min-w-0 truncate">
+                                        <span class="text-xs text-muted-foreground">{{ log.action }}</span>
+                                        <span class="ml-2">{{ log.detail }}</span>
+                                    </span>
+                                    <span class="truncate text-right text-muted-foreground">{{ log.ip }}</span>
+                                </div>
+                            </div>
                         </div>
                     </div>
                 </div>

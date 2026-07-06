@@ -327,6 +327,7 @@ func registerAdminRoutes(r *gin.Engine) {
 		system.GET("/debug-mode", api.GetDebugMode)
 		system.GET("/accounts", api.GetSystemAccounts)
 		system.POST("/accounts", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.CreateSystemAccount)
+		system.GET("/accounts/:id/audit", api.GetSystemAccountAuditLogs)
 		system.GET("/accounts/:id", api.GetSystemAccount)
 		system.PUT("/accounts/:id", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.UpdateSystemAccount)
 		system.DELETE("/accounts/:id", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.DeleteSystemAccount)

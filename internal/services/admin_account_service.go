@@ -102,6 +102,11 @@ type AdminAccountSessionDTO struct {
 	LastHeartbeatAt time.Time `json:"last_heartbeat_at"`
 }
 
+type AdminAccountAuditLogListResult struct {
+	Total int64                 `json:"total"`
+	Items []models.OperationLog `json:"items"`
+}
+
 type AdminAccountService struct {
 	db *gorm.DB
 }
@@ -387,6 +392,27 @@ func (s *AdminAccountService) ListAccountSessions(id string) ([]AdminAccountSess
 		items = append(items, newAdminAccountSessionDTO(session))
 	}
 	return items, nil
+}
+
+func (s *AdminAccountService) ListAccountAuditLogs(id string, limit int) (AdminAccountAuditLogListResult, error) {
+	if _, err := s.findAccount(id); err != nil {
+		return AdminAccountAuditLogListResult{}, err
+	}
+	if limit < 1 || limit > 50 {
+		limit = 10
+	}
+
+	query := s.db.Model(&models.OperationLog{}).Where("module = ? AND target_id = ?", "account", id)
+	var total int64
+	if err := query.Count(&total).Error; err != nil {
+		return AdminAccountAuditLogListResult{}, err
+	}
+
+	var items []models.OperationLog
+	if err := query.Order("created_at DESC, log_id ASC").Limit(limit).Find(&items).Error; err != nil {
+		return AdminAccountAuditLogListResult{}, err
+	}
+	return AdminAccountAuditLogListResult{Total: total, Items: items}, nil
 }
 
 func (s *AdminAccountService) RevokeAllAccountSessions(id string, ctx AdminAccountOperationContext) (int64, error) {

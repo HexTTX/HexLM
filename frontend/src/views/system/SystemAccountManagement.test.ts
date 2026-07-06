@@ -121,6 +121,39 @@ const mockDefaultAccountApi = () => {
         },
       })
     }
+    if (url.endsWith('/audit')) {
+      return Promise.resolve({
+        data: {
+          total: 2,
+          items: [
+            {
+              log_id: 'account-audit-update',
+              created_at: '2026-07-05T01:48:00Z',
+              user_id: 'admin-root',
+              module: 'account',
+              action: 'update',
+              target_id: 'admin',
+              detail: '更新账户: admin',
+              ip: '127.0.0.1',
+              user_agent: 'Mozilla/5.0',
+              success: true,
+            },
+            {
+              log_id: 'account-audit-revoke',
+              created_at: '2026-07-04T23:16:00Z',
+              user_id: 'admin-root',
+              module: 'account',
+              action: 'revoke_session',
+              target_id: 'admin',
+              detail: '撤销账户会话: admin',
+              ip: '127.0.0.2',
+              user_agent: 'Mozilla/5.0',
+              success: true,
+            },
+          ],
+        },
+      })
+    }
     const id = url.split('/').pop()
     const account = apiAccounts.find(item => item.id === id)
     return Promise.resolve({ data: account ?? apiAccounts[0] })
@@ -392,7 +425,14 @@ describe('SystemAccountManagement', () => {
 
     getBodyElement('[data-testid="account-detail-tab-audit"]').click()
     await flushPromises()
-    expect(getBodyElement('[data-testid="account-detail-audit"]').textContent).toContain('查看完整操作日志')
+    expect(mockedApiGet).toHaveBeenCalledWith('system/accounts/admin/audit')
+    expect(getBodyElement('[data-testid="account-detail-audit"]').textContent).toContain('更新账户: admin')
+    expect(getBodyElement('[data-testid="account-detail-audit"]').textContent).toContain('撤销账户会话: admin')
+    expect(getBodyElement('[data-testid="account-detail-audit"]').textContent).toContain('127.0.0.1')
+    expect(getBodyElement('[data-testid="account-detail-audit"]').textContent).not.toContain('2026-07-05 01:48 登录成功')
+    expect(getBodyElement('[data-testid="account-detail-audit"]').textContent).not.toContain('最近操作摘要')
+    expect(getBodyElement('[data-testid="account-detail-audit"]').textContent).not.toContain('角色更新、登录成功、邮箱状态变更、会话注销等敏感动作会写入操作日志。')
+    expect(getBodyElement('[data-testid="account-detail-audit"]').textContent).not.toContain('查看完整操作日志')
   })
 
   it('shows security status summary as field value rows', async () => {

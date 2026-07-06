@@ -225,6 +225,71 @@ func TestAdminAccountServiceCreateUpdateDeleteWritesOperationLogs(t *testing.T) 
 	require.Equal(t, int64(3), logCount)
 }
 
+func TestAdminAccountServiceListAccountAuditLogsFiltersTargetAccount(t *testing.T) {
+	db := setupAdminAccountServiceTestDB(t)
+	service := NewAdminAccountService(db)
+	now := time.Date(2026, 7, 5, 1, 48, 0, 0, time.UTC)
+	require.NoError(t, db.Create(&models.User{
+		UserID:       "account-target",
+		Username:     "target",
+		PasswordHash: "hash",
+		Role:         models.UserRoleAdmin,
+		Status:       models.AdminAccountStatusEnabled,
+	}).Error)
+	require.NoError(t, db.Create(&[]models.OperationLog{
+		{
+			LogID:     "account-log-new",
+			CreatedAt: now,
+			UserID:    "operator-admin",
+			Module:    "account",
+			Action:    "update",
+			TargetID:  "account-target",
+			Detail:    "更新账户: target",
+			IP:        "127.0.0.1",
+			UserAgent: "Mozilla/5.0",
+			Success:   true,
+		},
+		{
+			LogID:     "account-log-old",
+			CreatedAt: now.Add(-time.Hour),
+			UserID:    "operator-admin",
+			Module:    "account",
+			Action:    "reset_password",
+			TargetID:  "account-target",
+			Detail:    "重置账户密码: target",
+			IP:        "127.0.0.2",
+			Success:   true,
+		},
+		{
+			LogID:     "account-log-other-target",
+			CreatedAt: now.Add(-2 * time.Hour),
+			UserID:    "operator-admin",
+			Module:    "account",
+			Action:    "update",
+			TargetID:  "other-account",
+			Detail:    "更新账户: other",
+			Success:   true,
+		},
+		{
+			LogID:     "agent-log-same-target",
+			CreatedAt: now.Add(-3 * time.Hour),
+			UserID:    "operator-admin",
+			Module:    "agent",
+			Action:    "update",
+			TargetID:  "account-target",
+			Detail:    "更新代理",
+			Success:   true,
+		},
+	}).Error)
+
+	result, err := service.ListAccountAuditLogs("account-target", 10)
+	require.NoError(t, err)
+	require.Equal(t, int64(2), result.Total)
+	require.Len(t, result.Items, 2)
+	require.Equal(t, "account-log-new", result.Items[0].LogID)
+	require.Equal(t, "account-log-old", result.Items[1].LogID)
+}
+
 func TestAdminAccountServiceRejectsWeakAccountPasswords(t *testing.T) {
 	db := setupAdminAccountServiceTestDB(t)
 	service := NewAdminAccountService(db)

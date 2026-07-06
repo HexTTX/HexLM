@@ -3,6 +3,7 @@ package api
 import (
 	"errors"
 	"net/http"
+	"strconv"
 
 	"hexlm/internal/services"
 
@@ -57,6 +58,17 @@ func GetSystemAccount(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, account)
+}
+
+func GetSystemAccountAuditLogs(c *gin.Context) {
+	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "10"))
+	result, err := serviceProvider().AdminAccount().ListAccountAuditLogs(c.Param("id"), limit)
+	if err != nil {
+		writeSystemAccountError(c, err, "获取账户审计记录失败")
+		return
+	}
+
+	c.JSON(http.StatusOK, result)
 }
 
 func CreateSystemAccount(c *gin.Context) {
