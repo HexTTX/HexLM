@@ -1,4 +1,5 @@
 import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import SystemSettings from './SystemSettings.vue'
 import api from '@/lib/axios'
@@ -95,11 +96,29 @@ const securityPayload = {
   }
 }
 
+const accountsPayload = {
+  total: 1,
+  items: [
+    {
+      id: 'admin-1',
+      username: '系统管理员',
+      role: 'super_admin',
+      status: 'enabled',
+      active_sessions: 1,
+      created_at: '2026-07-06T08:00:00Z',
+      last_login_at: '2026-07-06T09:00:00Z',
+      last_changed_at: '2026-07-06T10:00:00Z'
+    }
+  ]
+}
+
 describe('SystemSettings', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    setActivePinia(createPinia())
     document.body.innerHTML = '<div id="page-header-actions"></div>'
     mockedApiGet.mockImplementation((url: string) => {
+      if (url === 'system/accounts') return Promise.resolve({ data: structuredClone(accountsPayload) })
       if (url === 'system/webhooks') return Promise.resolve({ data: { total: 0, items: [] } })
       if (url === 'system/webhook-deliveries') return Promise.resolve({ data: { total: 0, items: [] } })
       if (url === 'system/security') return Promise.resolve({ data: structuredClone(securityPayload) })
