@@ -1228,6 +1228,16 @@ onMounted(loadAccounts);
 </template>
 
 <style scoped>
+.account-drawer-enter-active,
+.account-drawer-leave-active {
+    transition: opacity 0.25s ease;
+}
+
+.account-drawer-enter-from,
+.account-drawer-leave-to {
+    opacity: 0;
+}
+
 .account-drawer-enter-active aside,
 .account-drawer-leave-active aside {
     transition: transform 0.25s cubic-bezier(0.4, 0, 0.2, 1);

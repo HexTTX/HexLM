@@ -1,6 +1,8 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import api from '@/lib/axios'
 import { useUserStore } from '@/stores/user'
 import SystemAccountManagement from './SystemAccountManagement.vue'
@@ -18,6 +20,7 @@ const mockedApiGet = vi.mocked(api.get)
 const mockedApiPost = vi.mocked(api.post)
 const mockedApiPut = vi.mocked(api.put)
 const mockedApiDelete = vi.mocked(api.delete)
+const componentPath = resolve(process.cwd(), 'src/views/system/SystemAccountManagement.vue')
 
 const apiAccounts = [
   {
@@ -369,6 +372,14 @@ describe('SystemAccountManagement', () => {
     expect(createButton.getAttribute('aria-label')).toBe('创建账户')
     expect(cancelButton.textContent?.trim()).toBe('')
     expect(createButton.textContent?.trim()).toBe('')
+  })
+
+  it('keeps the drawer root mounted during close transitions', () => {
+    const source = readFileSync(componentPath, 'utf8')
+
+    expect(source).toContain('.account-drawer-enter-active,')
+    expect(source).toContain('.account-drawer-leave-active {')
+    expect(source).toContain('transition: opacity 0.25s ease;')
   })
 
   it('opens account detail drawer with profile security sessions and audit panels', async () => {
