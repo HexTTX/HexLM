@@ -2,7 +2,7 @@
 import { ref, computed, watch, onMounted } from 'vue';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
+import { Button, TooltipButton } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
@@ -350,16 +350,16 @@ onMounted(() => {
         </Teleport>
 
         <Teleport v-if="hasAppHeaderActions" to="#app-header-actions" defer>
-            <Button
+            <TooltipButton
+                label="云端存档说明"
                 variant="ghost"
                 size="icon"
                 class="h-9 w-9 text-amber-400/70 hover:text-amber-400"
-                tooltip="云端存档说明"
                 @click="showHelp"
             >
                 <Lightbulb class="w-4 h-4" />
                 <span class="sr-only">云端存档说明</span>
-            </Button>
+            </TooltipButton>
         </Teleport>
 
 

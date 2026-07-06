@@ -3,7 +3,7 @@ import { useRouter } from 'vue-router';
 import { ref, computed, watch, onMounted } from 'vue';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
+import { Button, TooltipButton } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
@@ -429,16 +429,16 @@ onMounted(() => {
         </Teleport>
 
         <Teleport v-if="hasAppHeaderActions" to="#app-header-actions" defer>
-            <Button
+            <TooltipButton
+                label="消息推送说明"
                 variant="ghost"
                 size="icon"
                 class="h-9 w-9 text-amber-400/70 hover:text-amber-400"
-                tooltip="消息推送说明"
                 @click="showHelp"
             >
                 <Lightbulb class="w-4 h-4" />
                 <span class="sr-only">消息推送说明</span>
-            </Button>
+            </TooltipButton>
         </Teleport>
 
 
@@ -576,9 +576,9 @@ onMounted(() => {
                             <Button size="sm" class="h-8 text-xs" @click="sendNow(msg)">
                                 立即发送
                             </Button>
-                            <Button size="sm" variant="ghost" tooltip="删除推送" class="h-8 w-8 text-destructive" @click="deletePush(msg)">
+                            <TooltipButton label="删除推送" size="sm" variant="ghost" class="h-8 w-8 text-destructive" @click="deletePush(msg)">
                                 <Trash2 class="w-4 h-4" />
-                            </Button>
+                            </TooltipButton>
                         </div>
 
                         <!-- 失败的操作 -->
@@ -586,9 +586,9 @@ onMounted(() => {
                             <Button size="sm" variant="outline" class="h-8 text-xs" @click="retryPush(msg)">
                                 重试
                             </Button>
-                            <Button size="sm" variant="ghost" tooltip="删除推送" class="h-8 w-8 text-destructive" @click="deletePush(msg)">
+                            <TooltipButton label="删除推送" size="sm" variant="ghost" class="h-8 w-8 text-destructive" @click="deletePush(msg)">
                                 <Trash2 class="w-4 h-4" />
-                            </Button>
+                            </TooltipButton>
                         </div>
 
                         <div v-else-if="msg.status === 'cancelled'" class="flex items-center space-x-2" @click.stop>

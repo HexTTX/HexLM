@@ -2,7 +2,7 @@
 import { ref, computed, watch, onMounted } from 'vue';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
+import { Button, TooltipButton } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
@@ -304,16 +304,16 @@ onMounted(() => {
         </Teleport>
 
         <Teleport v-if="hasAppHeaderActions" to="#app-header-actions" defer>
-            <Button
+            <TooltipButton
+                label="动态配置说明"
                 variant="ghost"
                 size="icon"
                 class="h-9 w-9 text-amber-400/70 hover:text-amber-400"
-                tooltip="动态配置说明"
                 @click="showHelp"
             >
                 <Lightbulb class="w-4 h-4" />
                 <span class="sr-only">动态配置说明</span>
-            </Button>
+            </TooltipButton>
         </Teleport>
 
         <!-- 搜索和筛选 -->
@@ -371,9 +371,9 @@ onMounted(() => {
                         <div class="flex items-center space-x-4 flex-1 min-w-0">
                             <div class="flex items-center space-x-2 min-w-[200px]">
                                 <code class="text-sm font-mono font-medium">{{ config.key }}</code>
-                                <Button variant="ghost" size="icon" tooltip="复制键名" class="h-6 w-6 opacity-0 group-hover:opacity-100" @click="copyKey(config.key)">
+                                <TooltipButton label="复制键名" variant="ghost" size="icon" class="h-6 w-6 opacity-0 group-hover:opacity-100" @click="copyKey(config.key)">
                                     <Copy class="w-3 h-3" />
-                                </Button>
+                                </TooltipButton>
                             </div>
                             <Badge :class="cn('text-[10px] h-5', typeConfig[config.type]?.bg || 'bg-muted', typeConfig[config.type]?.color || 'text-muted-foreground')">
                                 {{ typeConfig[config.type]?.label || config.type }}
@@ -389,12 +389,12 @@ onMounted(() => {
                                 <p class="text-[10px] text-muted-foreground">v{{ config.version }} · {{ formatDateTime(config.updated_at) }}</p>
                             </div>
                             <div class="flex items-center space-x-1">
-                                <Button variant="ghost" size="icon" tooltip="编辑配置" class="h-8 w-8" @click="openEditDialog(config)">
+                                <TooltipButton label="编辑配置" variant="ghost" size="icon" class="h-8 w-8" @click="openEditDialog(config)">
                                     <Edit class="w-4 h-4" />
-                                </Button>
-                                <Button variant="ghost" size="icon" tooltip="删除配置" class="h-8 w-8 text-destructive" @click="deleteConfig(config)">
+                                </TooltipButton>
+                                <TooltipButton label="删除配置" variant="ghost" size="icon" class="h-8 w-8 text-destructive" @click="deleteConfig(config)">
                                     <Trash2 class="w-4 h-4" />
-                                </Button>
+                                </TooltipButton>
                             </div>
                         </div>
                     </div>
