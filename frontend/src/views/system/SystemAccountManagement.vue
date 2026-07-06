@@ -20,6 +20,7 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Separator } from '@/components/ui/separator';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import IdenticonAvatar from '@/components/IdenticonAvatar.vue';
 import api from '@/lib/axios';
 import { cn } from '@/lib/utils';
@@ -670,7 +671,7 @@ onMounted(loadAccounts);
                 <span class="text-center">会话</span>
                 <span>创建日期</span>
                 <span>最后登录</span>
-                <span class="sticky right-0 bg-muted/40 pl-2 text-right">操作</span>
+                <span class="text-right">操作</span>
             </div>
 
             <div v-if="filteredAccounts.length === 0" class="flex min-h-[180px] items-center justify-center px-4 py-10 text-sm text-muted-foreground">
@@ -712,32 +713,52 @@ onMounted(loadAccounts);
                 <div class="text-center text-sm text-foreground">{{ account.activeSessions }}</div>
                 <div class="truncate text-xs text-muted-foreground">{{ account.createdAt }}</div>
                 <div class="truncate text-xs text-muted-foreground">{{ account.lastLoginAt }}</div>
-                <div class="sticky right-0 flex items-center justify-end gap-1 border-l border-border/60 bg-background/95 pl-2">
-                    <Button
-                        variant="ghost"
-                        size="icon"
-                        tooltip="查看账户详情"
-                        :data-testid="`account-row-action-${account.id}-detail`"
-                        @click="openDetailDrawer(account)"
-                    >
-                        <Eye class="h-4 w-4" />
-                    </Button>
-                    <Button
-                        variant="ghost"
-                        size="icon"
-                        tooltip="安全状态"
-                        :data-testid="`account-row-action-${account.id}-security`"
-                        @click="openDetailDrawer(account, 'security')"
-                    >
-                        <LockKeyhole class="h-4 w-4" />
-                    </Button>
-                    <Button
-                        variant="ghost"
-                        size="icon"
-                        :tooltip="account.status === 'enabled' ? '禁用账户' : '启用账户'"
-                    >
-                        <Ban class="h-4 w-4" />
-                    </Button>
+                <div class="flex items-center justify-end gap-1">
+                    <TooltipProvider>
+                        <Tooltip>
+                            <TooltipTrigger as-child>
+                                <Button
+                                    variant="ghost"
+                                    size="icon"
+                                    aria-label="查看详情"
+                                    :data-testid="`account-row-action-${account.id}-detail`"
+                                    @click="openDetailDrawer(account)"
+                                >
+                                    <Eye class="h-4 w-4" />
+                                </Button>
+                            </TooltipTrigger>
+                            <TooltipContent side="bottom" class="text-xs">查看详情</TooltipContent>
+                        </Tooltip>
+                        <Tooltip>
+                            <TooltipTrigger as-child>
+                                <Button
+                                    variant="ghost"
+                                    size="icon"
+                                    aria-label="安全状态"
+                                    :data-testid="`account-row-action-${account.id}-security`"
+                                    @click="openDetailDrawer(account, 'security')"
+                                >
+                                    <LockKeyhole class="h-4 w-4" />
+                                </Button>
+                            </TooltipTrigger>
+                            <TooltipContent side="bottom" class="text-xs">安全状态</TooltipContent>
+                        </Tooltip>
+                        <Tooltip>
+                            <TooltipTrigger as-child>
+                                <Button
+                                    variant="ghost"
+                                    size="icon"
+                                    :aria-label="account.status === 'enabled' ? '禁用账户' : '启用账户'"
+                                    :data-testid="`account-row-action-${account.id}-status`"
+                                >
+                                    <Ban class="h-4 w-4" />
+                                </Button>
+                            </TooltipTrigger>
+                            <TooltipContent side="bottom" class="text-xs">
+                                {{ account.status === 'enabled' ? '禁用账户' : '启用账户' }}
+                            </TooltipContent>
+                        </Tooltip>
+                    </TooltipProvider>
                 </div>
             </div>
         </div>

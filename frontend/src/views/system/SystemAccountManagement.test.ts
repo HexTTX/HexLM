@@ -241,6 +241,22 @@ describe('SystemAccountManagement', () => {
     expect(wrapper.get('[data-testid="account-row-auditor"]').text()).not.toContain('待验证')
   })
 
+  it('keeps account row action labels accessible without native title tooltips', async () => {
+    const wrapper = mount(SystemAccountManagement)
+    await flushPromises()
+
+    const detailButton = wrapper.get('[data-testid="account-row-action-admin-detail"]')
+    const securityButton = wrapper.get('[data-testid="account-row-action-admin-security"]')
+    const statusButton = wrapper.get('[data-testid="account-row-action-admin-status"]')
+
+    expect(detailButton.attributes('aria-label')).toBe('查看详情')
+    expect(securityButton.attributes('aria-label')).toBe('安全状态')
+    expect(statusButton.attributes('aria-label')).toBe('禁用账户')
+    expect(detailButton.attributes('title')).toBeUndefined()
+    expect(securityButton.attributes('title')).toBeUndefined()
+    expect(statusButton.attributes('title')).toBeUndefined()
+  })
+
   it('renders account avatars with the shared identicon rule', async () => {
     mockedApiGet.mockResolvedValueOnce({
       data: {
