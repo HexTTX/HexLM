@@ -4,7 +4,7 @@ import ListErrorState from '@/components/ListErrorState.vue';
 import ListLoadingState from '@/components/ListLoadingState.vue';
 import StaleDataAlert from '@/components/StaleDataAlert.vue';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
+import { Button, TooltipButton } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
@@ -168,16 +168,16 @@ const getTargetLabel = (target: string) => {
                                 取消
                             </Button>
                         </div>
-                        <Button
+                        <TooltipButton
                             v-else
+                            label="删除公告"
                             variant="ghost"
                             size="icon"
-                            tooltip="删除公告"
                             class="h-8 w-8 text-muted-foreground hover:text-destructive"
                             @click="emit('update:delete-confirm-id', ann.id)"
                         >
                             <Trash2 class="w-4 h-4" />
-                        </Button>
+                        </TooltipButton>
                     </div>
                 </div>
             </div>

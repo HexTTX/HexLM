@@ -4,7 +4,7 @@ import ListErrorState from '@/components/ListErrorState.vue';
 import ListLoadingState from '@/components/ListLoadingState.vue';
 import StaleDataAlert from '@/components/StaleDataAlert.vue';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
+import { Button, TooltipButton } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { cn } from '@/lib/utils';
 import { formatDateTime } from '@/utils/formatters';
@@ -201,20 +201,20 @@ const getCategoryLabel = (category: string) => {
                         </div>
 
                         <div class="flex items-center space-x-1 ml-4">
-                            <Button
+                            <TooltipButton
                                 v-if="task.status === 'pending' || task.status === 'paused'"
-                                tooltip="立即发送"
+                                label="立即发送"
                                 variant="ghost"
                                 size="icon"
                                 class="h-8 w-8 text-primary hover:text-primary"
                                 @click="emit('send-now', task)"
                             >
                                 <Play class="w-4 h-4" />
-                            </Button>
+                            </TooltipButton>
 
-                            <Button
+                            <TooltipButton
                                 v-if="task.status === 'pending' || task.status === 'paused'"
-                                :tooltip="task.status === 'pending' ? '暂停任务' : '恢复任务'"
+                                :label="task.status === 'pending' ? '暂停任务' : '恢复任务'"
                                 variant="ghost"
                                 size="icon"
                                 class="h-8 w-8 text-muted-foreground"
@@ -222,29 +222,29 @@ const getCategoryLabel = (category: string) => {
                             >
                                 <Pause v-if="task.status === 'pending'" class="w-4 h-4" />
                                 <Play v-else class="w-4 h-4" />
-                            </Button>
+                            </TooltipButton>
 
-                            <Button
+                            <TooltipButton
                                 v-if="task.status === 'failed'"
-                                tooltip="重试任务"
+                                label="重试任务"
                                 variant="ghost"
                                 size="icon"
                                 class="h-8 w-8 text-amber-500 hover:text-amber-600"
                                 @click="emit('retry-task', task)"
                             >
                                 <RefreshCw class="w-4 h-4" />
-                            </Button>
+                            </TooltipButton>
 
-                            <Button
+                            <TooltipButton
                                 v-if="task.status !== 'sending'"
-                                tooltip="取消任务"
+                                label="取消任务"
                                 variant="ghost"
                                 size="icon"
                                 class="h-8 w-8 text-muted-foreground hover:text-destructive"
                                 @click="emit('cancel-task', task)"
                             >
                                 <X class="w-4 h-4" />
-                            </Button>
+                            </TooltipButton>
                         </div>
                     </div>
                 </div>

@@ -53,6 +53,12 @@ function cardByText(wrapper: ReturnType<typeof mount>, text: string) {
   return card
 }
 
+function buttonByLabel(scope: ReturnType<typeof mount> | ReturnType<typeof cardByText>, label: string) {
+  const button = scope.findAll('button').find(item => item.attributes('aria-label') === label)
+  if (!button) throw new Error(`Button not found: ${label}`)
+  return button
+}
+
 describe('AnnouncementQueuePanel', () => {
   it('renders task stats and emits refresh/help actions', async () => {
     const wrapper = mountQueuePanel()
@@ -74,14 +80,12 @@ describe('AnnouncementQueuePanel', () => {
     const wrapper = mountQueuePanel()
     const pendingCard = cardByText(wrapper, '定时维护')
     const failedCard = cardByText(wrapper, '失败公告')
-    const pendingButtons = pendingCard.findAll('button').filter(item => item.text().trim() === '')
-    const failedButtons = failedCard.findAll('button').filter(item => item.text().trim() === '')
 
-    await pendingButtons[0]!.trigger('click')
-    await pendingButtons[1]!.trigger('click')
-    await pendingButtons[2]!.trigger('click')
-    await failedButtons[0]!.trigger('click')
-    await failedButtons[1]!.trigger('click')
+    await buttonByLabel(pendingCard, '立即发送').trigger('click')
+    await buttonByLabel(pendingCard, '暂停任务').trigger('click')
+    await buttonByLabel(pendingCard, '取消任务').trigger('click')
+    await buttonByLabel(failedCard, '重试任务').trigger('click')
+    await buttonByLabel(failedCard, '取消任务').trigger('click')
 
     expect(wrapper.emitted('send-now')?.[0]).toEqual([pendingTask])
     expect(wrapper.emitted('pause-task')?.[0]).toEqual([pendingTask])
