@@ -127,6 +127,26 @@ describe('resource lifecycle boundary', () => {
     expect(matchingFiles(/page_size:\s*500/)).toEqual([]);
   });
 
+  it('keeps webhook advanced dialogs behind async open-state boundaries', () => {
+    const source = readFileSync(join(srcRoot, 'views/system/SystemWebhooks.vue'), 'utf8');
+    const advancedDialogs = [
+      ['WebhookBarkAdvancedDialog', 'barkAdvancedDialogOpen'],
+      ['WebhookDingtalkAdvancedDialog', 'dingtalkAdvancedDialogOpen'],
+      ['WebhookDiscordAdvancedDialog', 'discordAdvancedDialogOpen'],
+      ['WebhookFeishuAdvancedDialog', 'feishuAdvancedDialogOpen'],
+      ['WebhookGenericAdvancedDialog', 'genericAdvancedDialogOpen'],
+      ['WebhookSlackAdvancedDialog', 'slackAdvancedDialogOpen'],
+      ['WebhookTelegramAdvancedDialog', 'telegramAdvancedDialogOpen'],
+      ['WebhookDeliveryDetailDialog', 'webhookDeliveryDetailOpen'],
+    ];
+
+    for (const [componentName, openState] of advancedDialogs) {
+      expect(source).not.toContain(`import ${componentName} from`);
+      expect(source).toContain(`const ${componentName} = defineAsyncComponent(() => import("./${componentName}.vue"))`);
+      expect(source).toContain(`<${componentName}\n            v-if="${openState}"`);
+    }
+  });
+
   it('keeps debounced functions outside watcher bodies', () => {
     for (const file of sourceFiles(srcRoot)) {
       const source = readFileSync(file, 'utf8');

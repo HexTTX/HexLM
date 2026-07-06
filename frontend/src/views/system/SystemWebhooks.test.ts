@@ -81,6 +81,11 @@ const mockedApiPost = vi.mocked(api.post)
 const mockedApiPut = vi.mocked(api.put)
 const mockedApiDelete = vi.mocked(api.delete)
 
+const flushAsyncComponents = async () => {
+  await vi.dynamicImportSettled()
+  await flushPromises()
+}
+
 const listPayload = {
   total: 1,
   items: [
@@ -337,6 +342,7 @@ describe('SystemWebhooks', () => {
     expect(wrapper.find('[data-testid="webhook-config-field-group"]').exists()).toBe(false)
     expect(wrapper.get('[data-testid="webhook-bark-advanced-button"]').text()).toContain('更多配置')
     await wrapper.get('[data-testid="webhook-bark-advanced-button"]').trigger('click')
+    await flushAsyncComponents()
     expect(wrapper.get('[data-testid="webhook-bark-advanced-dialog"]').text()).toContain('Bark 通知设置')
     expect(wrapper.get('[data-testid="webhook-bark-advanced-dialog"]').text()).toContain('常用设置')
     expect(wrapper.find('[data-testid="webhook-bark-group-settings"]').exists()).toBe(false)
@@ -560,6 +566,7 @@ describe('SystemWebhooks', () => {
     expect(wrapper.find('[data-testid="webhook-delivery-detail"]').exists()).toBe(false)
 
     await wrapper.get('[data-testid="webhook-delivery-item-del_001"]').trigger('click')
+    await flushAsyncComponents()
 
     const deliveryDialogText = wrapper.get('[data-testid="webhook-delivery-detail-dialog"]').text()
     expect(deliveryDialogText).toContain('管理员登录失败过多')
@@ -632,6 +639,7 @@ describe('SystemWebhooks', () => {
     expect(wrapper.get('[data-testid="webhook-config-field-wrapper-webhookUrl"]').classes()).toContain('xl:col-span-2')
     expect(wrapper.find('[data-testid="webhook-config-field-headersJson"]').exists()).toBe(false)
     await wrapper.get('[data-testid="webhook-generic-advanced-button"]').trigger('click')
+    await flushAsyncComponents()
     expect(wrapper.get('[data-testid="webhook-generic-advanced-dialog"]').text()).toContain('通用钩子更多配置')
     await wrapper.get('[data-testid="webhook-generic-advanced-field-headersJson"]').setValue('{"Authorization":"Bearer token"}')
     await wrapper.get('[data-testid="webhook-generic-advanced-confirm-button"]').trigger('click')
@@ -650,6 +658,7 @@ describe('SystemWebhooks', () => {
     await wrapper.get('[data-testid="webhook-config-field-chatId"]').setValue('-1001234567890')
     expect(wrapper.find('[data-testid="webhook-config-field-apiBase"]').exists()).toBe(false)
     await wrapper.get('[data-testid="webhook-telegram-advanced-button"]').trigger('click')
+    await flushAsyncComponents()
     expect(wrapper.get('[data-testid="webhook-telegram-advanced-dialog"]').text()).toContain('Telegram 更多配置')
     await wrapper.get('[data-testid="webhook-telegram-advanced-field-apiBase"]').setValue('https://telegram-proxy.example.test')
     await wrapper.get('[data-testid="webhook-telegram-advanced-field-messageThreadId"]').setValue('12345')
@@ -679,6 +688,7 @@ describe('SystemWebhooks', () => {
     expect(wrapper.find('[data-testid="webhook-config-field-apiBase"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="webhook-config-field-color"]').exists()).toBe(false)
     await wrapper.get('[data-testid="webhook-discord-advanced-button"]').trigger('click')
+    await flushAsyncComponents()
     expect(wrapper.get('[data-testid="webhook-discord-advanced-dialog"]').text()).toContain('Discord 更多配置')
     await wrapper.get('[data-testid="webhook-discord-advanced-field-username"]').setValue('HexLM')
     await wrapper.get('[data-testid="webhook-discord-advanced-field-avatarUrl"]').setValue('https://example.test/avatar.png')
@@ -707,6 +717,7 @@ describe('SystemWebhooks', () => {
     expect(wrapper.find('[data-testid="webhook-config-field-iconUrl"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="webhook-config-field-color"]').exists()).toBe(false)
     await wrapper.get('[data-testid="webhook-slack-advanced-button"]').trigger('click')
+    await flushAsyncComponents()
     expect(wrapper.get('[data-testid="webhook-slack-advanced-dialog"]').text()).toContain('Slack 更多配置')
     await wrapper.get('[data-testid="webhook-slack-advanced-field-channel"]').setValue('#alerts')
     await wrapper.get('[data-testid="webhook-slack-advanced-field-username"]').setValue('HexLM')
@@ -734,6 +745,7 @@ describe('SystemWebhooks', () => {
     expect(wrapper.find('[data-testid="webhook-config-field-secret"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="webhook-config-field-keyword"]').exists()).toBe(false)
     await wrapper.get('[data-testid="webhook-dingtalk-advanced-button"]').trigger('click')
+    await flushAsyncComponents()
     expect(wrapper.get('[data-testid="webhook-dingtalk-advanced-dialog"]').text()).toContain('钉钉更多配置')
     await wrapper.get('[data-testid="webhook-dingtalk-advanced-field-secret"]').setValue('SEC_test')
     await wrapper.get('[data-testid="webhook-dingtalk-advanced-field-keyword"]').setValue('HexLM')
@@ -754,6 +766,7 @@ describe('SystemWebhooks', () => {
     expect(wrapper.get('[data-testid="webhook-config-field-wrapper-webhookUrl"]').classes()).toContain('xl:col-span-2')
     expect(wrapper.find('[data-testid="webhook-config-field-secret"]').exists()).toBe(false)
     await wrapper.get('[data-testid="webhook-feishu-advanced-button"]').trigger('click')
+    await flushAsyncComponents()
     expect(wrapper.get('[data-testid="webhook-feishu-advanced-dialog"]').text()).toContain('飞书更多配置')
     await wrapper.get('[data-testid="webhook-feishu-advanced-field-secret"]').setValue('feishu-secret')
     await wrapper.get('[data-testid="webhook-feishu-advanced-confirm-button"]').trigger('click')
@@ -853,6 +866,7 @@ describe('SystemWebhooks', () => {
     expect(configCard.text()).not.toContain('Chat ID')
 
     await wrapper.get('[data-testid="webhook-discord-advanced-button"]').trigger('click')
+    await flushAsyncComponents()
     expect(wrapper.get('[data-testid="webhook-discord-advanced-dialog"]').text()).toContain('用户名')
     expect(wrapper.get('[data-testid="webhook-discord-advanced-dialog"]').text()).toContain('头像 URL')
   })
@@ -878,6 +892,7 @@ describe('SystemWebhooks', () => {
     expect(wrapper.find('[data-testid="webhook-config-field-username"]').exists()).toBe(false)
 
     await wrapper.get('[data-testid="webhook-discord-advanced-button"]').trigger('click')
+    await flushAsyncComponents()
     const username = wrapper.get('[data-testid="webhook-discord-advanced-field-username"]')
     const avatarUrl = wrapper.get('[data-testid="webhook-discord-advanced-field-avatarUrl"]')
     expect(username.attributes('autocomplete')).toBe('off')

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
+import { computed, defineAsyncComponent, onMounted, ref } from "vue";
 import type { Component } from "vue";
 import {
     Bell,
@@ -48,19 +48,20 @@ import {
     TooltipProvider,
     TooltipTrigger,
 } from "@/components/ui/tooltip";
-import WebhookBarkAdvancedDialog from "./WebhookBarkAdvancedDialog.vue";
-import WebhookDingtalkAdvancedDialog from "./WebhookDingtalkAdvancedDialog.vue";
-import WebhookDiscordAdvancedDialog from "./WebhookDiscordAdvancedDialog.vue";
-import WebhookFeishuAdvancedDialog from "./WebhookFeishuAdvancedDialog.vue";
-import WebhookGenericAdvancedDialog from "./WebhookGenericAdvancedDialog.vue";
-import WebhookSlackAdvancedDialog from "./WebhookSlackAdvancedDialog.vue";
-import WebhookTelegramAdvancedDialog from "./WebhookTelegramAdvancedDialog.vue";
-import WebhookDeliveryDetailDialog from "./WebhookDeliveryDetailDialog.vue";
 import api from "@/lib/axios";
 import { cn } from "@/lib/utils";
 import { useToast } from "@/composables/useToast";
 import { formatDateTime } from "@/utils/formatters";
 import { formatWebhookEventType } from "./webhookEventLabels";
+
+const WebhookBarkAdvancedDialog = defineAsyncComponent(() => import("./WebhookBarkAdvancedDialog.vue"));
+const WebhookDingtalkAdvancedDialog = defineAsyncComponent(() => import("./WebhookDingtalkAdvancedDialog.vue"));
+const WebhookDiscordAdvancedDialog = defineAsyncComponent(() => import("./WebhookDiscordAdvancedDialog.vue"));
+const WebhookFeishuAdvancedDialog = defineAsyncComponent(() => import("./WebhookFeishuAdvancedDialog.vue"));
+const WebhookGenericAdvancedDialog = defineAsyncComponent(() => import("./WebhookGenericAdvancedDialog.vue"));
+const WebhookSlackAdvancedDialog = defineAsyncComponent(() => import("./WebhookSlackAdvancedDialog.vue"));
+const WebhookTelegramAdvancedDialog = defineAsyncComponent(() => import("./WebhookTelegramAdvancedDialog.vue"));
+const WebhookDeliveryDetailDialog = defineAsyncComponent(() => import("./WebhookDeliveryDetailDialog.vue"));
 
 type WebhookChannelKey =
     | "generic"
@@ -1925,34 +1926,42 @@ onMounted(() => {
 	            </section>
 	        </div>
         <WebhookBarkAdvancedDialog
+            v-if="barkAdvancedDialogOpen"
             v-model:open="barkAdvancedDialogOpen"
             :config="webhookConfigForm"
         />
         <WebhookDingtalkAdvancedDialog
+            v-if="dingtalkAdvancedDialogOpen"
             v-model:open="dingtalkAdvancedDialogOpen"
             :config="webhookConfigForm"
         />
         <WebhookDiscordAdvancedDialog
+            v-if="discordAdvancedDialogOpen"
             v-model:open="discordAdvancedDialogOpen"
             :config="webhookConfigForm"
         />
         <WebhookFeishuAdvancedDialog
+            v-if="feishuAdvancedDialogOpen"
             v-model:open="feishuAdvancedDialogOpen"
             :config="webhookConfigForm"
         />
         <WebhookGenericAdvancedDialog
+            v-if="genericAdvancedDialogOpen"
             v-model:open="genericAdvancedDialogOpen"
             :config="webhookConfigForm"
         />
         <WebhookSlackAdvancedDialog
+            v-if="slackAdvancedDialogOpen"
             v-model:open="slackAdvancedDialogOpen"
             :config="webhookConfigForm"
         />
         <WebhookTelegramAdvancedDialog
+            v-if="telegramAdvancedDialogOpen"
             v-model:open="telegramAdvancedDialogOpen"
             :config="webhookConfigForm"
         />
         <WebhookDeliveryDetailDialog
+            v-if="webhookDeliveryDetailOpen"
             v-model:open="webhookDeliveryDetailOpen"
             :delivery="selectedWebhookDelivery"
         />
