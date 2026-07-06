@@ -21,6 +21,13 @@ const mockedApiPost = vi.mocked(api.post)
 const mockedApiPut = vi.mocked(api.put)
 const mockedApiDelete = vi.mocked(api.delete)
 const componentPath = resolve(process.cwd(), 'src/views/system/SystemAccountManagement.vue')
+const sessionAdminLastHeartbeatAt = '2026-07-05T01:48:00Z'
+
+const formatExpectedLocalMinute = (value: string) => {
+  const date = new Date(value)
+  const pad = (num: number) => String(num).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
 
 const apiAccounts = [
   {
@@ -107,7 +114,7 @@ const mockDefaultAccountApi = () => {
               status: 'online',
               user_agent: 'Mozilla/5.0 Chrome',
               created_at: '2026-07-05T01:40:00Z',
-              last_heartbeat_at: '2026-07-05T01:48:00Z',
+              last_heartbeat_at: sessionAdminLastHeartbeatAt,
             },
             {
               id: 'session-offline',
@@ -721,7 +728,7 @@ describe('SystemAccountManagement', () => {
     getBodyElement('[data-testid="account-detail-tab-sessions"]').click()
     await flushPromises()
     expect(mockedApiGet).toHaveBeenCalledWith('system/accounts/admin/sessions')
-    expect(getBodyElement('[data-testid="account-session-session-admin"]').textContent).toContain('2026-07-05 09:48')
+    expect(getBodyElement('[data-testid="account-session-session-admin"]').textContent).toContain(formatExpectedLocalMinute(sessionAdminLastHeartbeatAt))
     expect(getBodyElement('[data-testid="account-session-session-admin"]').textContent).toContain('127.0.0.1')
     expect(getBodyElement('[data-testid="account-session-session-admin"]').textContent).not.toContain('Chrome / Windows')
 
