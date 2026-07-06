@@ -4,7 +4,7 @@ import { useDebounceFn } from '@vueuse/core';
 import { useAppStore } from '@/stores/app';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
+import { Button, TooltipButton } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
@@ -306,10 +306,10 @@ const showHelp = () => {
         </Teleport>
 
         <Teleport v-if="hasAppHeaderActions" to="#app-header-actions" defer>
-            <Button variant="ghost" size="icon" class="h-9 w-9 text-amber-400/70 hover:text-amber-400" tooltip="供货管理说明" @click="showHelp">
+            <TooltipButton label="供货管理说明" variant="ghost" size="icon" class="h-9 w-9 text-amber-400/70 hover:text-amber-400" @click="showHelp">
                 <Lightbulb class="w-4 h-4" />
                 <span class="sr-only">供货管理说明</span>
-            </Button>
+            </TooltipButton>
         </Teleport>
 
         <!-- 搜索和筛选 -->
@@ -403,9 +403,9 @@ const showHelp = () => {
                                     <Button v-if="order.status === 'failed'" size="sm" variant="outline" class="h-7 text-xs" @click="retryOrder(order)">
                                         重试
                                     </Button>
-                                    <Button variant="ghost" size="icon" tooltip="查看详情" class="h-7 w-7" @click="viewDetail(order)">
+                                    <TooltipButton label="查看详情" variant="ghost" size="icon" class="h-7 w-7" @click="viewDetail(order)">
                                         <Eye class="w-4 h-4" />
-                                    </Button>
+                                    </TooltipButton>
                                 </div>
                             </td>
                         </tr>
