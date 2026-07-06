@@ -60,7 +60,6 @@ interface AccountSession {
     ip: string;
     userAgent: string;
     status: string;
-    createdAt: string;
     lastHeartbeatAt: string;
 }
 
@@ -99,7 +98,6 @@ interface SystemAccountSessionResponse {
     ip?: string;
     user_agent?: string;
     status?: string;
-    created_at?: string;
     last_heartbeat_at?: string;
 }
 
@@ -347,7 +345,6 @@ const normalizeSession = (session: SystemAccountSessionResponse): AccountSession
     ip: session.ip ?? '',
     userAgent: session.user_agent ?? '',
     status: session.status ?? 'offline',
-    createdAt: formatDateTime(session.created_at, '无'),
     lastHeartbeatAt: formatDateTime(session.last_heartbeat_at, '无'),
 });
 
@@ -1086,10 +1083,6 @@ onMounted(loadAccounts);
                         <div class="grid min-h-8 grid-cols-[88px_minmax(0,1fr)] items-center gap-3 rounded-md border border-border/70 px-3 py-2">
                             <span class="text-muted-foreground">浏览器</span>
                             <span class="truncate text-right">{{ selectedSession.userAgent || '无' }}</span>
-                        </div>
-                        <div class="grid min-h-8 grid-cols-[88px_minmax(0,1fr)] items-center gap-3 rounded-md border border-border/70 px-3 py-2">
-                            <span class="text-muted-foreground">创建时间</span>
-                            <span class="truncate text-right">{{ selectedSession.createdAt }}</span>
                         </div>
                         <div class="grid min-h-8 grid-cols-[88px_minmax(0,1fr)] items-center gap-3 rounded-md border border-border/70 px-3 py-2">
                             <span class="text-muted-foreground">会话 ID</span>
