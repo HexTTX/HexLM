@@ -15,7 +15,7 @@ import {
     Trash2,
     XCircle,
 } from 'lucide-vue-next';
-import { Button } from '@/components/ui/button';
+import { Button, TooltipButton } from '@/components/ui/button';
 import ListSearchToolbar from '@/components/ListSearchToolbar.vue';
 import { cn } from '@/lib/utils';
 import { userStatusConfig } from '@/types';
@@ -94,16 +94,16 @@ function toggleManageMode() {
     </Teleport>
 
     <Teleport v-if="hasAppHeaderActions" to="#app-header-actions" defer>
-        <Button
+        <TooltipButton
+            label="授权体系说明"
             variant="ghost"
             size="icon"
             class="h-9 w-9 text-amber-400/70 hover:text-amber-400"
-            tooltip="授权体系说明"
             @click="emit('show-help')"
         >
             <Lightbulb class="w-4 h-4" />
             <span class="sr-only">授权体系说明</span>
-        </Button>
+        </TooltipButton>
     </Teleport>
 
     <Teleport v-if="!isManageMode" to="#page-footer-actions" defer>

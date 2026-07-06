@@ -6,7 +6,7 @@ import api from '@/lib/axios';
 import { formatDateTime } from '@/utils/formatters';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
+import { Button, TooltipButton } from '@/components/ui/button';
 import ListSearchToolbar from '@/components/ListSearchToolbar.vue';
 import ListLoadingState from '@/components/ListLoadingState.vue';
 import ListEmptyState from '@/components/ListEmptyState.vue';
@@ -364,16 +364,16 @@ const showHelp = () => {
         </Teleport>
 
         <Teleport v-if="hasAppHeaderActions" to="#app-header-actions" defer>
-            <Button
+            <TooltipButton
+                label="会话监控说明"
                 variant="ghost"
                 size="icon"
                 class="h-9 w-9 text-amber-400/70 hover:text-amber-400"
-                tooltip="会话监控说明"
                 @click="showHelp"
             >
                 <Lightbulb class="w-4 h-4" />
                 <span class="sr-only">会话监控说明</span>
-            </Button>
+            </TooltipButton>
         </Teleport>
 
         <!-- 设备绑定未启用提示横幅 -->
@@ -390,9 +390,9 @@ const showHelp = () => {
                 <Button variant="outline" size="sm" class="h-7 text-xs border-amber-500/30 text-amber-700 hover:bg-amber-500/10" @click="goToAppConfig">
                     <Settings class="w-3 h-3 mr-1" /> 前往配置
                 </Button>
-                <Button variant="ghost" size="icon" tooltip="关闭提示" class="h-7 w-7 text-amber-600 hover:text-amber-700 hover:bg-amber-500/10" @click="dismissWarning">
+                <TooltipButton label="关闭提示" variant="ghost" size="icon" class="h-7 w-7 text-amber-600 hover:text-amber-700 hover:bg-amber-500/10" @click="dismissWarning">
                     <XCircle class="w-4 h-4" />
-                </Button>
+                </TooltipButton>
             </div>
         </div>
 

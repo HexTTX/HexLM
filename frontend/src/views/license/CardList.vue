@@ -3,7 +3,7 @@ import { ref, computed, onMounted, watch, shallowRef, type Component } from 'vue
 import { useDebounceFn } from '@vueuse/core';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
+import { Button, TooltipButton } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
@@ -743,16 +743,16 @@ const exportCards = async () => {
         </Teleport>
 
         <Teleport v-if="hasAppHeaderActions" to="#app-header-actions" defer>
-            <Button
+            <TooltipButton
+                label="卡密管理说明"
                 variant="ghost"
                 size="icon"
                 class="h-9 w-9 text-amber-400/70 hover:text-amber-400"
-                tooltip="卡密管理说明"
                 @click="showHelp"
             >
                 <Lightbulb class="w-4 h-4" />
                 <span class="sr-only">卡密管理说明</span>
-            </Button>
+            </TooltipButton>
         </Teleport>
 
         <!-- 非管理模式：底栏显示列表计数 -->

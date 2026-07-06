@@ -5,7 +5,7 @@ import api from '@/lib/axios';
 import { formatDateTime } from '@/utils/formatters';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
+import { Button, TooltipButton } from '@/components/ui/button';
 import {
     Dialog,
     DialogContent,
@@ -260,16 +260,16 @@ const showHelp = () => {
         </Teleport>
 
         <Teleport v-if="hasAppHeaderActions" to="#app-header-actions" defer>
-            <Button
+            <TooltipButton
+                label="换机申请说明"
                 variant="ghost"
                 size="icon"
                 class="h-9 w-9 text-amber-400/70 hover:text-amber-400"
-                tooltip="换机申请说明"
                 @click="showHelp"
             >
                 <Lightbulb class="w-4 h-4" />
                 <span class="sr-only">换机申请说明</span>
-            </Button>
+            </TooltipButton>
         </Teleport>
 
         <!-- 搜索和筛选 -->
