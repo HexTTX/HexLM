@@ -161,12 +161,17 @@ func TestSystemWebhookAPIListsDeliveryLogs(t *testing.T) {
 	}
 	require.NoError(t, db.Create(&channel).Error)
 	require.NoError(t, db.Create(&models.WebhookDelivery{
-		DeliveryID: "webhook-api-delivery",
-		ChannelID:  channel.ChannelID,
-		EventType:  "payment.callback_failed",
-		Level:      models.WebhookLevelCritical,
-		Status:     models.WebhookDeliveryStatusFailed,
-		Attempts:   2,
+		DeliveryID:          "webhook-api-delivery",
+		ChannelID:           channel.ChannelID,
+		EventType:           "payment.callback_failed",
+		Level:               models.WebhookLevelCritical,
+		Status:              models.WebhookDeliveryStatusFailed,
+		Attempts:            2,
+		PayloadJSON:         `{"event_type":"payment.callback_failed","message":"large payload should stay server-side"}`,
+		RequestSummary:      "POST https://api.day.app/device-key",
+		ResponseBodyExcerpt: "timeout",
+		ErrorMessage:        "delivery failed",
+		ResponseStatus:      504,
 	}).Error)
 
 	resp := invokeJSONHandler(t, GetSystemWebhookDeliveries, http.MethodGet, "/api/v1/system/webhook-deliveries?channel_id=webhook-api-channel&status=failed", nil, withSystemWebhookAPIUser("admin-webhook"))
@@ -174,7 +179,12 @@ func TestSystemWebhookAPIListsDeliveryLogs(t *testing.T) {
 	body := decodeJSONBody(t, resp)
 	require.Equal(t, float64(1), body["total"])
 	items := body["items"].([]any)
-	require.Equal(t, "webhook-api-delivery", items[0].(map[string]any)["delivery_id"])
+	item := items[0].(map[string]any)
+	require.Equal(t, "webhook-api-delivery", item["delivery_id"])
+	require.Equal(t, "POST https://api.day.app/****", item["request_summary"])
+	require.Equal(t, "timeout", item["response_body_excerpt"])
+	_, hasPayload := item["payload"]
+	require.False(t, hasPayload)
 }
 
 func TestSystemWebhookAPIDeletesDeliveryLogsForChannel(t *testing.T) {

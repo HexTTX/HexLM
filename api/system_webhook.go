@@ -21,8 +21,25 @@ type SystemWebhookChannelListResponse struct {
 }
 
 type SystemWebhookDeliveryListResponse struct {
-	Total int64                    `json:"total"`
-	Items []models.WebhookDelivery `json:"items"`
+	Total int64                              `json:"total"`
+	Items []SystemWebhookDeliveryListItemDTO `json:"items"`
+}
+
+type SystemWebhookDeliveryListItemDTO struct {
+	DeliveryID          string     `json:"delivery_id"`
+	CreatedAt           time.Time  `json:"created_at"`
+	UpdatedAt           time.Time  `json:"updated_at"`
+	ChannelID           string     `json:"channel_id"`
+	EventType           string     `json:"event_type"`
+	Level               string     `json:"level"`
+	Status              string     `json:"status"`
+	Attempts            int        `json:"attempts"`
+	NextRetryAt         *time.Time `json:"next_retry_at"`
+	SentAt              *time.Time `json:"sent_at"`
+	RequestSummary      string     `json:"request_summary"`
+	ResponseStatus      int        `json:"response_status"`
+	ResponseBodyExcerpt string     `json:"response_body_excerpt"`
+	ErrorMessage        string     `json:"error_message"`
 }
 
 type systemWebhookChannelRequest struct {
@@ -280,7 +297,30 @@ func GetSystemWebhookDeliveries(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "获取网络钩子投递日志失败"})
 		return
 	}
-	c.JSON(http.StatusOK, SystemWebhookDeliveryListResponse{Total: result.Total, Items: result.Items})
+	c.JSON(http.StatusOK, SystemWebhookDeliveryListResponse{Total: result.Total, Items: mapSystemWebhookDeliveryListItems(result.Items)})
+}
+
+func mapSystemWebhookDeliveryListItems(items []models.WebhookDelivery) []SystemWebhookDeliveryListItemDTO {
+	mapped := make([]SystemWebhookDeliveryListItemDTO, 0, len(items))
+	for _, item := range items {
+		mapped = append(mapped, SystemWebhookDeliveryListItemDTO{
+			DeliveryID:          item.DeliveryID,
+			CreatedAt:           item.CreatedAt,
+			UpdatedAt:           item.UpdatedAt,
+			ChannelID:           item.ChannelID,
+			EventType:           item.EventType,
+			Level:               item.Level,
+			Status:              item.Status,
+			Attempts:            item.Attempts,
+			NextRetryAt:         item.NextRetryAt,
+			SentAt:              item.SentAt,
+			RequestSummary:      item.RequestSummary,
+			ResponseStatus:      item.ResponseStatus,
+			ResponseBodyExcerpt: item.ResponseBodyExcerpt,
+			ErrorMessage:        item.ErrorMessage,
+		})
+	}
+	return mapped
 }
 
 func DeleteSystemWebhookDeliveries(c *gin.Context) {
