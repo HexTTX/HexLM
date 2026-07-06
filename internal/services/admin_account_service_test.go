@@ -39,8 +39,9 @@ func TestAdminAccountServiceListAccountsIncludesAvatarMetadata(t *testing.T) {
 	}
 	require.NoError(t, db.Create(&user).Error)
 	require.NoError(t, db.Create(&[]models.Session{
-		{AppID: "app-1", UserID: user.UserID, SessionToken: "token-1", Status: models.SessionStatusOnline, LastHeartbeatAt: time.Now()},
-		{AppID: "app-1", UserID: user.UserID, SessionToken: "token-2", Status: models.SessionStatusOffline, LastHeartbeatAt: time.Now()},
+		{AppID: models.AdminConsoleAppID, UserID: user.UserID, SessionToken: "token-1", Status: models.SessionStatusOnline, LastHeartbeatAt: time.Now()},
+		{AppID: models.AdminConsoleAppID, UserID: user.UserID, SessionToken: "token-2", Status: models.SessionStatusOffline, LastHeartbeatAt: time.Now()},
+		{AppID: "app-1", UserID: user.UserID, SessionToken: "client-token", Status: models.SessionStatusOnline, LastHeartbeatAt: time.Now()},
 	}).Error)
 
 	result, err := service.ListAccounts(AdminAccountListFilters{})
@@ -346,9 +347,10 @@ func TestAdminAccountServiceAccountSessions(t *testing.T) {
 		Status:       models.AdminAccountStatusEnabled,
 	}).Error)
 	require.NoError(t, db.Create(&[]models.Session{
-		{SessionID: "session-account-a", AppID: "admin", UserID: "admin-sessions", SessionToken: "account-token-a", DeviceID: "device-a", IP: "10.0.0.1", Status: models.SessionStatusOnline, LastHeartbeatAt: now},
-		{SessionID: "session-account-b", AppID: "admin", UserID: "admin-sessions", SessionToken: "account-token-b", DeviceID: "device-b", IP: "10.0.0.2", Status: models.SessionStatusOffline, LastHeartbeatAt: now.Add(-time.Hour)},
-		{SessionID: "session-other", AppID: "admin", UserID: "other", SessionToken: "account-token-other", Status: models.SessionStatusOnline, LastHeartbeatAt: now},
+		{SessionID: "session-account-a", AppID: models.AdminConsoleAppID, UserID: "admin-sessions", SessionToken: "account-token-a", DeviceID: "device-a", IP: "10.0.0.1", Status: models.SessionStatusOnline, LastHeartbeatAt: now},
+		{SessionID: "session-account-b", AppID: models.AdminConsoleAppID, UserID: "admin-sessions", SessionToken: "account-token-b", DeviceID: "device-b", IP: "10.0.0.2", Status: models.SessionStatusOffline, LastHeartbeatAt: now.Add(-time.Hour)},
+		{SessionID: "session-client", AppID: "app-1", UserID: "admin-sessions", SessionToken: "client-token", DeviceID: "client-device", IP: "10.0.0.3", Status: models.SessionStatusOnline, LastHeartbeatAt: now},
+		{SessionID: "session-other", AppID: models.AdminConsoleAppID, UserID: "other", SessionToken: "account-token-other", Status: models.SessionStatusOnline, LastHeartbeatAt: now},
 	}).Error)
 
 	sessions, err := service.ListAccountSessions("admin-sessions")
@@ -362,8 +364,12 @@ func TestAdminAccountServiceAccountSessions(t *testing.T) {
 	require.Equal(t, int64(1), revoked)
 
 	var onlineCount int64
-	require.NoError(t, db.Model(&models.Session{}).Where("user_id = ? AND status = ?", "admin-sessions", models.SessionStatusOnline).Count(&onlineCount).Error)
+	require.NoError(t, db.Model(&models.Session{}).Where("app_id = ? AND user_id = ? AND status = ?", models.AdminConsoleAppID, "admin-sessions", models.SessionStatusOnline).Count(&onlineCount).Error)
 	require.Zero(t, onlineCount)
+
+	var clientOnlineCount int64
+	require.NoError(t, db.Model(&models.Session{}).Where("app_id = ? AND user_id = ? AND status = ?", "app-1", "admin-sessions", models.SessionStatusOnline).Count(&clientOnlineCount).Error)
+	require.Equal(t, int64(1), clientOnlineCount)
 }
 
 func TestProviderCreatesAdminAccountServiceWithInjectedDB(t *testing.T) {

@@ -378,7 +378,7 @@ func (s *AdminAccountService) ListAccountSessions(id string) ([]AdminAccountSess
 	}
 
 	var sessions []models.Session
-	if err := s.db.Where("user_id = ?", id).Order("created_at DESC, session_id ASC").Find(&sessions).Error; err != nil {
+	if err := s.db.Where("app_id = ? AND user_id = ?", models.AdminConsoleAppID, id).Order("created_at DESC, session_id ASC").Find(&sessions).Error; err != nil {
 		return nil, err
 	}
 
@@ -398,7 +398,7 @@ func (s *AdminAccountService) RevokeAllAccountSessions(id string, ctx AdminAccou
 		}
 
 		result := tx.Model(&models.Session{}).
-			Where("user_id = ? AND status = ?", id, models.SessionStatusOnline).
+			Where("app_id = ? AND user_id = ? AND status = ?", models.AdminConsoleAppID, id, models.SessionStatusOnline).
 			Update("status", models.SessionStatusOffline)
 		if result.Error != nil {
 			return result.Error
@@ -440,7 +440,7 @@ func (s *AdminAccountService) countActiveSessionsByUser() (map[string]int64, err
 	var rows []sessionCount
 	if err := s.db.Model(&models.Session{}).
 		Select("user_id, COUNT(*) AS count").
-		Where("status = ?", models.SessionStatusOnline).
+		Where("app_id = ? AND status = ?", models.AdminConsoleAppID, models.SessionStatusOnline).
 		Group("user_id").
 		Scan(&rows).Error; err != nil {
 		return nil, err

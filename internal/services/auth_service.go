@@ -4,6 +4,7 @@ import (
 	"hexlm/database/models"
 	"hexlm/internal/kit"
 	"hexlm/internal/kit/alert"
+	"strings"
 	"time"
 
 	"go.uber.org/zap"
@@ -171,6 +172,63 @@ func (s *AuthService) UpdateLastLoginTime(userID string, isAgent bool, ips ...st
 				zap.Error(err))
 		}
 	}
+}
+
+// CreateAdminSession records a login session for the admin console.
+func (s *AuthService) CreateAdminSession(userID, tokenID, ip, userAgent string) error {
+	sessionID, err := kit.GenerateSessionID()
+	if err != nil {
+		return err
+	}
+	session := models.Session{
+		SessionID:       sessionID,
+		AppID:           models.AdminConsoleAppID,
+		UserID:          userID,
+		SessionToken:    tokenID,
+		Status:          models.SessionStatusOnline,
+		LastHeartbeatAt: time.Now(),
+		IP:              strings.TrimSpace(ip),
+		UserAgent:       strings.TrimSpace(userAgent),
+	}
+	return s.db.Create(&session).Error
+}
+
+// RotateAdminSessionToken keeps the admin console session aligned with refresh token rotation.
+func (s *AuthService) RotateAdminSessionToken(userID, oldTokenID, newTokenID, ip, userAgent string) (bool, error) {
+	result := s.db.Model(&models.Session{}).
+		Where("app_id = ? AND session_token = ? AND status = ?", models.AdminConsoleAppID, oldTokenID, models.SessionStatusOnline).
+		Updates(map[string]interface{}{
+			"session_token":     newTokenID,
+			"status":            models.SessionStatusOnline,
+			"last_heartbeat_at": time.Now(),
+			"ip":                strings.TrimSpace(ip),
+			"user_agent":        strings.TrimSpace(userAgent),
+		})
+	if result.Error != nil {
+		return false, result.Error
+	}
+	if result.RowsAffected > 0 {
+		return true, nil
+	}
+
+	var existing int64
+	if err := s.db.Model(&models.Session{}).
+		Where("app_id = ? AND session_token = ?", models.AdminConsoleAppID, oldTokenID).
+		Count(&existing).Error; err != nil {
+		return false, err
+	}
+	if existing > 0 {
+		return false, nil
+	}
+
+	return true, s.CreateAdminSession(userID, newTokenID, ip, userAgent)
+}
+
+// LogoutAdminSessionToken marks an admin console session offline.
+func (s *AuthService) LogoutAdminSessionToken(tokenID string) error {
+	return s.db.Model(&models.Session{}).
+		Where("app_id = ? AND session_token = ?", models.AdminConsoleAppID, tokenID).
+		Update("status", models.SessionStatusOffline).Error
 }
 
 func (s *AuthService) recordAdminLoginFailure(userID, ip string) {

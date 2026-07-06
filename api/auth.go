@@ -171,6 +171,26 @@ func Login(c *gin.Context) {
 		return
 	}
 
+	if !loginResult.IsAgent {
+		refreshClaims, parseErr := kit.ParseToken(refreshToken)
+		if parseErr != nil || refreshClaims.ID == "" {
+			kit.Logger.Error("登录失败：后台会话标识生成失败",
+				zap.String("username", req.Username),
+				zap.String("user_id", loginResult.UserID),
+				zap.Error(parseErr))
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "系统繁忙，请稍后再试"})
+			return
+		}
+		if err := authService.CreateAdminSession(loginResult.UserID, refreshClaims.ID, loginIP, c.Request.UserAgent()); err != nil {
+			kit.Logger.Error("登录失败：创建后台会话失败",
+				zap.String("username", req.Username),
+				zap.String("user_id", loginResult.UserID),
+				zap.Error(err))
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "系统繁忙，请稍后再试"})
+			return
+		}
+	}
+
 	// 更新最后登录时间
 	authService.UpdateLastLoginTime(loginResult.UserID, loginResult.IsAgent, loginIP)
 
@@ -542,6 +562,35 @@ func RefreshToken(c *gin.Context) {
 		return
 	}
 
+	if claims.Role != models.UserRoleAgent {
+		newRefreshClaims, parseErr := kit.ParseToken(newRefreshToken)
+		if parseErr != nil || newRefreshClaims.ID == "" {
+			kit.Logger.Error("刷新Token失败：后台会话标识生成失败",
+				zap.String("user_id", claims.UserID),
+				zap.Error(parseErr))
+			clearRefreshTokenCookie(c)
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "系统繁忙，请稍后再试"})
+			return
+		}
+		activeSession, err := serviceProvider().Auth().RotateAdminSessionToken(claims.UserID, claims.ID, newRefreshClaims.ID, c.ClientIP(), c.Request.UserAgent())
+		if err != nil {
+			kit.Logger.Error("刷新Token失败：更新后台会话失败",
+				zap.String("user_id", claims.UserID),
+				zap.Error(err))
+			clearRefreshTokenCookie(c)
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "系统繁忙，请稍后再试"})
+			return
+		}
+		if !activeSession {
+			kit.Logger.Warn("刷新Token失败：后台会话已失效",
+				zap.String("user_id", claims.UserID))
+			kit.AddTokenToBlacklist(refreshToken, claims.ExpiresAt.Time)
+			clearRefreshTokenCookie(c)
+			c.JSON(http.StatusUnauthorized, gin.H{"error": "登录已过期，请重新登录"})
+			return
+		}
+	}
+
 	setRefreshTokenCookie(c, newRefreshToken)
 
 	kit.Logger.Info("用户刷新Token成功",
@@ -576,6 +625,13 @@ func Logout(c *gin.Context) {
 		return
 	}
 
+	var refreshClaims *kit.Claims
+	if refreshToken != "" {
+		if claims, err := kit.ParseToken(refreshToken); err == nil && claims.TokenType == "refresh" {
+			refreshClaims = claims
+		}
+	}
+
 	if strings.TrimSpace(tokenString) != "" {
 		if err := kit.Logout(tokenString, refreshToken); err != nil {
 			kit.Logger.Warn("登出失败：Token无效",
@@ -590,8 +646,16 @@ func Logout(c *gin.Context) {
 			return
 		}
 	} else if refreshToken != "" {
-		if refreshClaims, err := kit.ParseToken(refreshToken); err == nil && refreshClaims.TokenType == "refresh" {
+		if refreshClaims != nil {
 			kit.AddTokenToBlacklist(refreshToken, refreshClaims.ExpiresAt.Time)
+		}
+	}
+
+	if refreshClaims != nil && refreshClaims.Role != models.UserRoleAgent {
+		if err := serviceProvider().Auth().LogoutAdminSessionToken(refreshClaims.ID); err != nil {
+			kit.Logger.Warn("登出成功但更新后台会话失败",
+				zap.String("user_id", refreshClaims.UserID),
+				zap.Error(err))
 		}
 	}
 

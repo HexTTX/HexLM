@@ -136,7 +136,7 @@ func setupAuthTestEnv(t *testing.T) *authTestEnv {
 // ========== 登录测试 ==========
 
 func TestLoginSuccess(t *testing.T) {
-	_ = setupAuthTestEnv(t)
+	env := setupAuthTestEnv(t)
 
 	// 创建登录路由
 	r := gin.New()
@@ -171,6 +171,12 @@ func TestLoginSuccess(t *testing.T) {
 		}
 	}
 	assert.True(t, hasRefreshToken, "refresh_token cookie should be set")
+
+	var sessionCount int64
+	require.NoError(t, env.db.Model(&models.Session{}).
+		Where("app_id = ? AND user_id = ? AND status = ?", "admin", env.admin.UserID, models.SessionStatusOnline).
+		Count(&sessionCount).Error)
+	require.Equal(t, int64(1), sessionCount)
 }
 
 func TestLoginIncludesForcePasswordChangeFlag(t *testing.T) {
@@ -459,7 +465,7 @@ func TestJWTTokenValidation(t *testing.T) {
 // ========== 刷新 Token 测试 ==========
 
 func TestRefreshToken(t *testing.T) {
-	_ = setupAuthTestEnv(t)
+	env := setupAuthTestEnv(t)
 
 	// 先登录获取 refresh token
 	r := gin.New()
@@ -480,15 +486,12 @@ func TestRefreshToken(t *testing.T) {
 	require.Equal(t, http.StatusOK, w.Code)
 
 	// refresh_token 通过 cookie 设置
-	cookies := w.Result().Cookies()
-	var refreshToken string
-	for _, c := range cookies {
-		if c.Name == "refresh_token" {
-			refreshToken = c.Value
-			break
-		}
-	}
-	require.NotEmpty(t, refreshToken, "refresh_token cookie should be set")
+	refreshToken := requireRefreshTokenCookie(t, w.Result())
+	oldRefreshClaims, err := kit.ParseToken(refreshToken)
+	require.NoError(t, err)
+
+	var sessionBefore models.Session
+	require.NoError(t, env.db.Where("app_id = ? AND user_id = ? AND session_token = ?", "admin", env.admin.UserID, oldRefreshClaims.ID).First(&sessionBefore).Error)
 
 	// 刷新 token
 	refreshBody := map[string]any{
@@ -504,6 +507,16 @@ func TestRefreshToken(t *testing.T) {
 	var refreshResp map[string]any
 	json.Unmarshal(w.Body.Bytes(), &refreshResp)
 	assert.NotEmpty(t, refreshResp["access_token"])
+
+	newRefreshToken := requireRefreshTokenCookie(t, w.Result())
+	newRefreshClaims, err := kit.ParseToken(newRefreshToken)
+	require.NoError(t, err)
+	require.NotEqual(t, oldRefreshClaims.ID, newRefreshClaims.ID)
+
+	var sessionAfter models.Session
+	require.NoError(t, env.db.Where("session_id = ?", sessionBefore.SessionID).First(&sessionAfter).Error)
+	require.Equal(t, newRefreshClaims.ID, sessionAfter.SessionToken)
+	require.Equal(t, models.SessionStatusOnline, sessionAfter.Status)
 }
 
 func TestRefreshTokenRejectsInactiveAgent(t *testing.T) {
@@ -533,6 +546,86 @@ func TestRefreshTokenRejectsInactiveAgent(t *testing.T) {
 
 	require.Equal(t, http.StatusForbidden, w.Code)
 	require.Contains(t, w.Body.String(), "账户未激活")
+}
+
+func TestRefreshTokenRejectsRevokedAdminSession(t *testing.T) {
+	env := setupAuthTestEnv(t)
+
+	r := gin.New()
+	r.POST("/auth/login", Login)
+	r.POST("/auth/refresh", RefreshToken)
+
+	body := map[string]any{
+		"username": "admin",
+		"password": "Admin123",
+	}
+	jsonBody, _ := json.Marshal(body)
+	req := httptest.NewRequest(http.MethodPost, "/auth/login", bytes.NewReader(jsonBody))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	require.Equal(t, http.StatusOK, w.Code)
+
+	refreshToken := requireRefreshTokenCookie(t, w.Result())
+	refreshClaims, err := kit.ParseToken(refreshToken)
+	require.NoError(t, err)
+	require.NoError(t, env.db.Model(&models.Session{}).
+		Where("app_id = ? AND user_id = ? AND session_token = ?", "admin", env.admin.UserID, refreshClaims.ID).
+		Update("status", models.SessionStatusOffline).Error)
+
+	refreshBody := map[string]any{"refresh_token": refreshToken}
+	jsonRefreshBody, _ := json.Marshal(refreshBody)
+	req = httptest.NewRequest(http.MethodPost, "/auth/refresh", bytes.NewReader(jsonRefreshBody))
+	req.Header.Set("Content-Type", "application/json")
+	w = httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	require.Equal(t, http.StatusUnauthorized, w.Code)
+	var session models.Session
+	require.NoError(t, env.db.Where("app_id = ? AND user_id = ? AND session_token = ?", "admin", env.admin.UserID, refreshClaims.ID).First(&session).Error)
+	require.Equal(t, models.SessionStatusOffline, session.Status)
+}
+
+func TestLogoutMarksAdminSessionOffline(t *testing.T) {
+	env := setupAuthTestEnv(t)
+
+	r := gin.New()
+	r.POST("/auth/login", Login)
+	r.POST("/auth/logout", Logout)
+
+	body := map[string]any{
+		"username": "admin",
+		"password": "Admin123",
+	}
+	jsonBody, _ := json.Marshal(body)
+	req := httptest.NewRequest(http.MethodPost, "/auth/login", bytes.NewReader(jsonBody))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	require.Equal(t, http.StatusOK, w.Code)
+
+	var loginResp map[string]any
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &loginResp))
+	accessToken, ok := loginResp["access_token"].(string)
+	require.True(t, ok)
+	require.NotEmpty(t, accessToken)
+
+	refreshToken := requireRefreshTokenCookie(t, w.Result())
+	refreshClaims, err := kit.ParseToken(refreshToken)
+	require.NoError(t, err)
+
+	logoutBody := map[string]any{"refresh_token": refreshToken}
+	jsonLogoutBody, _ := json.Marshal(logoutBody)
+	req = httptest.NewRequest(http.MethodPost, "/auth/logout", bytes.NewReader(jsonLogoutBody))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+accessToken)
+	w = httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	require.Equal(t, http.StatusOK, w.Code)
+
+	var session models.Session
+	require.NoError(t, env.db.Where("app_id = ? AND user_id = ? AND session_token = ?", "admin", env.admin.UserID, refreshClaims.ID).First(&session).Error)
+	require.Equal(t, models.SessionStatusOffline, session.Status)
 }
 
 func TestGetProfileRejectsInactiveAgent(t *testing.T) {
@@ -597,4 +690,16 @@ func createTestSession(t *testing.T, db *gorm.DB, appID, userID string) models.S
 	}
 	require.NoError(t, db.Create(&session).Error)
 	return session
+}
+
+func requireRefreshTokenCookie(t *testing.T, response *http.Response) string {
+	t.Helper()
+	for _, c := range response.Cookies() {
+		if c.Name == refreshTokenCookieName {
+			require.NotEmpty(t, c.Value, "refresh_token cookie should be set")
+			return c.Value
+		}
+	}
+	require.FailNow(t, "refresh_token cookie should be set")
+	return ""
 }

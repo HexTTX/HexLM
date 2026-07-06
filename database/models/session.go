@@ -53,6 +53,9 @@ const (
 	SessionStatusOffline = "offline"
 )
 
+// AdminConsoleAppID is the synthetic app id used for admin console sessions.
+const AdminConsoleAppID = "admin"
+
 // IsOnline 检查会话是否在线（心跳间隔内）
 func (s *Session) IsOnline(heartbeatInterval int) bool {
 	if heartbeatInterval <= 0 {
