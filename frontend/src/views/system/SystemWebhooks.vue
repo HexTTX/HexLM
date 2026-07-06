@@ -1273,7 +1273,6 @@ onMounted(() => {
                                             label="更多操作"
                                             class="h-6 w-6 shrink-0 text-muted-foreground hover:text-foreground"
                                             :data-testid="`webhook-saved-channel-actions-${channel.id}`"
-                                            @click.stop.prevent
                                         >
                                             <MoreHorizontal
                                                 class="h-3.5 w-3.5"

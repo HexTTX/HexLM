@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import type { HTMLAttributes } from 'vue';
+import type { CSSProperties, HTMLAttributes } from 'vue';
+import { ref } from 'vue';
 import type { ButtonVariants } from '@/components/ui/button';
 import Button from '@/components/ui/button/Button.vue';
 import DropdownMenuTrigger from './DropdownMenuTrigger.vue';
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 
 type ButtonType = 'button' | 'submit' | 'reset';
 
@@ -24,30 +24,94 @@ const props = withDefaults(defineProps<Props>(), {
   side: 'bottom',
 });
 
+const triggerRef = ref<HTMLElement | null>(null);
+const tooltipOpen = ref(false);
+const tooltipStyle = ref<CSSProperties>({});
+
+function updateTooltipPosition() {
+  const trigger = triggerRef.value;
+  if (!trigger) return;
+
+  const rect = trigger.getBoundingClientRect();
+  const offset = 6;
+
+  if (props.side === 'top') {
+    tooltipStyle.value = {
+      left: `${rect.left + rect.width / 2}px`,
+      top: `${rect.top - offset}px`,
+      transform: 'translate(-50%, -100%)',
+    };
+    return;
+  }
+
+  if (props.side === 'left') {
+    tooltipStyle.value = {
+      left: `${rect.left - offset}px`,
+      top: `${rect.top + rect.height / 2}px`,
+      transform: 'translate(-100%, -50%)',
+    };
+    return;
+  }
+
+  if (props.side === 'right') {
+    tooltipStyle.value = {
+      left: `${rect.right + offset}px`,
+      top: `${rect.top + rect.height / 2}px`,
+      transform: 'translateY(-50%)',
+    };
+    return;
+  }
+
+  tooltipStyle.value = {
+    left: `${rect.left + rect.width / 2}px`,
+    top: `${rect.bottom + offset}px`,
+    transform: 'translateX(-50%)',
+  };
+}
+
+function showTooltip(event?: PointerEvent | FocusEvent) {
+  if (event instanceof PointerEvent && event.pointerType === 'touch') return;
+  updateTooltipPosition();
+  tooltipOpen.value = true;
+}
+
+function hideTooltip() {
+  tooltipOpen.value = false;
+}
+
 defineOptions({ inheritAttrs: false });
 </script>
 
 <template>
-  <TooltipProvider>
-    <Tooltip>
-      <TooltipTrigger as-child>
-        <DropdownMenuTrigger as-child>
-          <Button
-            v-bind="$attrs"
-            :variant="variant"
-            :size="size"
-            :class="props.class"
-            :type="type"
-            :disabled="disabled"
-            :aria-label="label"
-          >
-            <slot />
-          </Button>
-        </DropdownMenuTrigger>
-      </TooltipTrigger>
-      <TooltipContent :side="side" class="text-xs">
-        {{ label }}
-      </TooltipContent>
-    </Tooltip>
-  </TooltipProvider>
+  <span
+    ref="triggerRef"
+    class="inline-flex"
+    @pointerenter="showTooltip"
+    @pointerleave="hideTooltip"
+    @focusin="showTooltip"
+    @focusout="hideTooltip"
+  >
+    <DropdownMenuTrigger as-child>
+      <Button
+        v-bind="$attrs"
+        :variant="variant"
+        :size="size"
+        :class="props.class"
+        :type="type"
+        :disabled="disabled"
+        :aria-label="label"
+      >
+        <slot />
+      </Button>
+    </DropdownMenuTrigger>
+  </span>
+  <Teleport to="body">
+    <span
+      v-if="tooltipOpen"
+      class="pointer-events-none fixed z-[1000] whitespace-nowrap rounded-md bg-primary px-3 py-1.5 text-xs text-primary-foreground shadow-sm"
+      :style="tooltipStyle"
+    >
+      {{ label }}
+    </span>
+  </Teleport>
 </template>
