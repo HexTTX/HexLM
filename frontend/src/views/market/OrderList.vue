@@ -238,6 +238,7 @@ import {
 import { useAppStore } from '@/stores/app';
 import { useUserStore } from '@/stores/user';
 import { formatDateTime } from '@/utils/formatters';
+import { collectPagedCsvRows, downloadCsv } from '@/utils/pagedCsvExport';
 import { useToast } from '@/composables/useToast';
 import ModuleDisabledState from '@/components/ModuleDisabledState.vue';
 import ListSearchToolbar from '@/components/ListSearchToolbar.vue';
@@ -412,39 +413,34 @@ const copyOrderNo = async (orderNo: string) => {
 // 导出订单列表
 const exportOrders = async () => {
   try {
-    const params: QueryParams = { page_size: 10000 };
+    const params: QueryParams = {};
     if (appStore.currentAppId) params.app_id = appStore.currentAppId;
     if (statusFilter.value !== 'all') params.status = statusFilter.value;
     if (searchQuery.value.trim()) params.keyword = searchQuery.value;
 
     const endpoint = isAgent.value ? '/agent/supply/orders' : '/market/orders';
-    const res = await api.get(endpoint, { params });
-    const exportData = res.data.items || [];
-
-    // 生成 CSV 内容
     const headers = ['订单号', '用户名', '商品名称', '数量', '金额', '优惠', '支付方式', '状态', '来源', '创建时间'];
-    const rows = exportData.map((order: Order) => [
-      order.order_no,
-      order.username || '',
-      order.product_name || '',
-      order.quantity || 0,
-      (order.amount ?? order.total_amount ?? 0).toFixed(2),
-      (order.discount ?? order.discount_amount ?? 0).toFixed(2),
-      getPaymentLabel(order.payment_method),
-      getStatusLabel(order.status),
-      order.source || '官方商城',
-      order.created_at || ''
-    ]);
+    const { rows, count } = await collectPagedCsvRows<Order>(
+      async (page, pageSize) => {
+        const res = await api.get(endpoint, { params: { ...params, page, page_size: pageSize } });
+        return { items: res.data.items || [], total: res.data.total };
+      },
+      (order) => [
+        order.order_no,
+        order.username || '',
+        order.product_name || '',
+        order.quantity || 0,
+        (order.amount ?? order.total_amount ?? 0).toFixed(2),
+        (order.discount ?? order.discount_amount ?? 0).toFixed(2),
+        getPaymentLabel(order.payment_method),
+        getStatusLabel(order.status),
+        order.source || '官方商城',
+        order.created_at || ''
+      ],
+    );
 
-    const csv = [headers, ...rows].map(row => row.map((cell: string | number) => `"${cell}"`).join(',')).join('\n');
-    const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' });
-    const link = document.createElement('a');
-    link.href = URL.createObjectURL(blob);
-    link.download = `订单列表_${new Date().toISOString().slice(0, 10)}.csv`;
-    link.click();
-    URL.revokeObjectURL(link.href);
-
-    toast.success(`已导出 ${exportData.length} 条订单数据`);
+    downloadCsv(`订单列表_${new Date().toISOString().slice(0, 10)}.csv`, headers, rows);
+    toast.success(`已导出 ${count} 条订单数据`);
   } catch (err: unknown) {
     toast.error(getErrorMessage(err, '导出失败'));
   }

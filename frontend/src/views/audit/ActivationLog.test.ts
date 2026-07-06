@@ -280,7 +280,8 @@ describe('ActivationLog', () => {
     expect(mockedApiGet).toHaveBeenCalledWith('logs/activation', {
       params: {
         app_id: 'app-1',
-        page_size: 10000
+        page: 1,
+        page_size: 100
       }
     })
     expect(createObjectURL).toHaveBeenCalledWith(expect.any(Blob))
@@ -308,7 +309,8 @@ describe('ActivationLog', () => {
     expect(mockedApiGet).toHaveBeenCalledWith('logs/activation', {
       params: {
         app_id: 'app-1',
-        page_size: 10000
+        page: 1,
+        page_size: 100
       }
     })
     expect(toast.error).toHaveBeenCalledWith('导出激活日志失败')

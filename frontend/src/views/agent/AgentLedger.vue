@@ -29,6 +29,7 @@ import { useModuleGate } from '@/composables/useModuleGate';
 import { useToast } from '@/composables/useToast';
 import { formatDateTime } from '@/utils/formatters';
 import { getErrorMessage } from '@/utils/errors';
+import { collectPagedCsvRows, downloadCsv } from '@/utils/pagedCsvExport';
 import api from '@/lib/axios';
 
 const appStore = useAppStore();
@@ -85,9 +86,8 @@ const typeConfig: Record<string, { label: string; icon: Component; color: string
     admin: { label: '调整', icon: Wallet, color: 'text-amber-600', bg: 'bg-amber-500/10' },
 };
 
-const buildParams = (includeExport = false): AgentLedgerQueryParams => {
+const buildParams = (): AgentLedgerQueryParams => {
     const params: AgentLedgerQueryParams = {};
-    if (includeExport) params.page_size = 10000;
     if (appStore.currentAppId) params.app_id = appStore.currentAppId;
     if (typeFilter.value !== 'all') params.type = typeFilter.value;
     if (searchQuery.value.trim()) params.keyword = searchQuery.value.trim();
@@ -146,30 +146,28 @@ const relatedLabel = (record: AgentLedgerRecord) => {
 
 const exportRecords = async () => {
     try {
-        const res = await api.get('/agents/ledger', { params: buildParams(true) });
-        const exportData: AgentLedgerRecord[] = res.data.items || [];
+        const params = buildParams();
         const headers = ['类型', '代理商', '代理商ID', '金额变化', '变动前余额', '变动后余额', '关联对象', '备注', '时间'];
-        const rows = exportData.map(record => [
-            typeConfig[record.type]?.label || record.type,
-            record.username || '',
-            record.license_user_id || '',
-            record.money_change || 0,
-            record.before_money || 0,
-            record.after_money || 0,
-            relatedLabel(record),
-            record.remark || '',
-            record.created_at || '',
-        ]);
+        const { rows, count } = await collectPagedCsvRows<AgentLedgerRecord>(
+            async (page, pageSize) => {
+                const res = await api.get('/agents/ledger', { params: { ...params, page, page_size: pageSize } });
+                return { items: res.data.items || [], total: res.data.total };
+            },
+            (record) => [
+                typeConfig[record.type]?.label || record.type,
+                record.username || '',
+                record.license_user_id || '',
+                record.money_change || 0,
+                record.before_money || 0,
+                record.after_money || 0,
+                relatedLabel(record),
+                record.remark || '',
+                record.created_at || '',
+            ],
+        );
 
-        const csv = [headers, ...rows].map(row => row.map(cell => `"${String(cell).replace(/"/g, '""')}"`).join(',')).join('\n');
-        const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' });
-        const link = document.createElement('a');
-        link.href = URL.createObjectURL(blob);
-        link.download = `代理流水_${new Date().toISOString().slice(0, 10)}.csv`;
-        link.click();
-        URL.revokeObjectURL(link.href);
-
-        toast.success(`已导出 ${exportData.length} 条代理流水`);
+        downloadCsv(`代理流水_${new Date().toISOString().slice(0, 10)}.csv`, headers, rows);
+        toast.success(`已导出 ${count} 条代理流水`);
     } catch (err: unknown) {
         toast.error(getErrorMessage(err, '导出代理流水失败'));
     }

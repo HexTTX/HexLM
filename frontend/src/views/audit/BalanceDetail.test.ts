@@ -321,7 +321,8 @@ describe('BalanceDetail', () => {
 
     expect(mockedApiGet).toHaveBeenCalledWith('/logs/balance', {
       params: {
-        page_size: 10000,
+        page: 1,
+        page_size: 100,
         app_id: 'app-1'
       }
     })
@@ -350,7 +351,8 @@ describe('BalanceDetail', () => {
 
     expect(mockedApiGet).toHaveBeenCalledWith('/logs/balance', {
       params: {
-        page_size: 10000,
+        page: 1,
+        page_size: 100,
         app_id: 'app-1'
       }
     })

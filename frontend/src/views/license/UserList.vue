@@ -31,6 +31,7 @@ import { useAppStore } from '@/stores/app';
 import { useUserStore } from '@/stores/user';
 import { formatDateTime } from '@/utils/formatters';
 import { getErrorMessage } from '@/utils/errors';
+import { collectPagedCsvRows, downloadCsv } from '@/utils/pagedCsvExport';
 import type { LicenseUser } from '@/types';
 import { userStatusConfig } from '@/types';
 import api from '@/lib/axios';
@@ -743,37 +744,32 @@ const executeAdd = async () => {
 // 导出用户列表
 const exportUsers = async () => {
     try {
-        const params: UserListQueryParams = { app_id: appStore.currentAppId, page_size: 10000 };
+        const params: UserListQueryParams = { app_id: appStore.currentAppId };
         if (statusFilter.value !== 'all') params.status = statusFilter.value;
         if (searchQuery.value.trim()) params.keyword = searchQuery.value;
 
-        const res = await api.get(apiBase.value, { params });
-        const exportData = res.data.items || [];
-
-        // 生成 CSV 内容
         const headers = ['用户名', '邮箱', 'VIP等级', '剩余时长(分钟)', '剩余点数', '状态', '设备ID', '登录次数', '注册时间', '最后登录'];
-        const rows = exportData.map((user: LicenseUser) => [
-            user.username,
-            user.email || '',
-            user.vip_level || 0,
-            user.balance_time || 0,
-            user.balance_points || 0,
-            userStatusConfig[user.status]?.label || user.status,
-            user.device_id || '',
-            user.login_count || 0,
-            user.created_at ? formatDateTime(user.created_at) : '',
-            user.last_login_at ? formatDateTime(user.last_login_at) : ''
-        ]);
+        const { rows, count } = await collectPagedCsvRows<LicenseUser>(
+            async (page, pageSize) => {
+                const res = await api.get(apiBase.value, { params: { ...params, page, page_size: pageSize } });
+                return { items: res.data.items || [], total: res.data.total };
+            },
+            (user) => [
+                user.username,
+                user.email || '',
+                user.vip_level || 0,
+                user.balance_time || 0,
+                user.balance_points || 0,
+                userStatusConfig[user.status]?.label || user.status,
+                user.device_id || '',
+                user.login_count || 0,
+                user.created_at ? formatDateTime(user.created_at) : '',
+                user.last_login_at ? formatDateTime(user.last_login_at) : ''
+            ],
+        );
 
-        const csv = [headers, ...rows].map(row => row.map((cell: string | number) => `"${cell}"`).join(',')).join('\n');
-        const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' });
-        const link = document.createElement('a');
-        link.href = URL.createObjectURL(blob);
-        link.download = `用户列表_${new Date().toISOString().slice(0, 10)}.csv`;
-        link.click();
-        URL.revokeObjectURL(link.href);
-
-        toast.success(`已导出 ${exportData.length} 条用户数据`);
+        downloadCsv(`用户列表_${new Date().toISOString().slice(0, 10)}.csv`, headers, rows);
+        toast.success(`已导出 ${count} 条用户数据`);
     } catch (err: unknown) {
         toast.error(getErrorMessage(err, '导出失败'));
     }

@@ -18,6 +18,7 @@ import { useAppStore } from '@/stores/app';
 import { useUserStore } from '@/stores/user';
 import { formatDateTime } from '@/utils/formatters';
 import { getErrorMessage } from '@/utils/errors';
+import { collectPagedCsvRows, downloadCsv } from '@/utils/pagedCsvExport';
 import api from '@/lib/axios';
 
 const toast = useToast();
@@ -137,49 +138,44 @@ const loadRecords = async (refresh = false) => {
 // 导出余额明细
 const exportRecords = async () => {
     try {
-        const params: BalanceQueryParams = { page_size: 10000 };
+        const params: BalanceQueryParams = {};
         if (appStore.currentAppId) params.app_id = appStore.currentAppId;
         if (typeFilter.value !== 'all') params.type = typeFilter.value;
         if (searchQuery.value.trim()) params.keyword = searchQuery.value;
 
-        const res = await api.get(balanceApiPath.value, { params });
-        const exportData = res.data.items || [];
-
-        // 生成 CSV 内容
         const headers = isAgent.value
             ? ['类型', '金额', '余额', '说明', '时间']
             : ['类型', '用户名', '用户ID', '时长变化(分钟)', '点数变化', '变化前时长', '变化前点数', '变化后时长', '变化后点数', '备注', '时间'];
-        const rows = exportData.map((record: BalanceRecord) => isAgent.value
-            ? [
-                typeConfig[record.type]?.label || record.type,
-                record.type === 'expense' ? -(record.amount || 0) : (record.amount || 0),
-                record.balance_after || 0,
-                record.description || '',
-                record.created_at || ''
-            ]
-            : [
-                typeConfig[record.type]?.label || record.type,
-                record.username || '',
-                record.license_user_id || '',
-                record.time_change || 0,
-                record.points_change || 0,
-                record.before_time || 0,
-                record.before_points || 0,
-                record.after_time || 0,
-                record.after_points || 0,
-                record.remark || '',
-                record.created_at || ''
-            ]);
+        const { rows, count } = await collectPagedCsvRows<BalanceRecord>(
+            async (page, pageSize) => {
+                const res = await api.get(balanceApiPath.value, { params: { ...params, page, page_size: pageSize } });
+                return { items: res.data.items || [], total: res.data.total };
+            },
+            (record) => isAgent.value
+                ? [
+                    typeConfig[record.type]?.label || record.type,
+                    record.type === 'expense' ? -(record.amount || 0) : (record.amount || 0),
+                    record.balance_after || 0,
+                    record.description || '',
+                    record.created_at || ''
+                ]
+                : [
+                    typeConfig[record.type]?.label || record.type,
+                    record.username || '',
+                    record.license_user_id || '',
+                    record.time_change || 0,
+                    record.points_change || 0,
+                    record.before_time || 0,
+                    record.before_points || 0,
+                    record.after_time || 0,
+                    record.after_points || 0,
+                    record.remark || '',
+                    record.created_at || ''
+                ],
+        );
 
-        const csv = [headers, ...rows].map(row => row.map((cell: string) => `"${cell}"`).join(',')).join('\n');
-        const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' });
-        const link = document.createElement('a');
-        link.href = URL.createObjectURL(blob);
-        link.download = `余额明细_${new Date().toISOString().slice(0, 10)}.csv`;
-        link.click();
-        URL.revokeObjectURL(link.href);
-
-        toast.success(`已导出 ${exportData.length} 条余额明细`);
+        downloadCsv(`余额明细_${new Date().toISOString().slice(0, 10)}.csv`, headers, rows);
+        toast.success(`已导出 ${count} 条余额明细`);
     } catch (err: unknown) {
         toast.error(getErrorMessage(err, '导出失败'));
     }

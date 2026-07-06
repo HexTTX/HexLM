@@ -310,6 +310,7 @@ import { useToast } from '@/composables/useToast';
 import api from '@/lib/axios';
 import { formatDateTime } from '@/utils/formatters';
 import { getErrorMessage } from '@/utils/errors';
+import { collectPagedCsvRows, downloadCsv } from '@/utils/pagedCsvExport';
 import {
   Dialog,
   DialogContent,
@@ -700,35 +701,30 @@ const viewDetail = (log: OperationLog) => {
 const exportLogs = async () => {
   try {
     const params = applyOperationLogFilters({
-      page_size: 10000,
       ...getDateRangeParams(dateRange.value),
     });
 
-    const res = await api.get('logs/operation', { params });
-    const exportData = res.data.items || [];
-
     const headers = ['时间', '模块', '操作', '目标ID', '详情', 'IP地址', 'User Agent', '成功', '错误信息'];
-    const rows = exportData.map((log: OperationLog) => [
-      log.created_at || '',
-      log.module || '',
-      log.action || '',
-      log.target_id || '',
-      log.detail || '',
-      log.ip || '',
-      log.user_agent || '',
-      log.success ? '是' : '否',
-      log.error || '',
-    ]);
+    const { rows, count } = await collectPagedCsvRows<OperationLog>(
+      async (page, pageSize) => {
+        const res = await api.get('logs/operation', { params: { ...params, page, page_size: pageSize } });
+        return { items: res.data.items || [], total: res.data.total };
+      },
+      (log) => [
+        log.created_at || '',
+        log.module || '',
+        log.action || '',
+        log.target_id || '',
+        log.detail || '',
+        log.ip || '',
+        log.user_agent || '',
+        log.success ? '是' : '否',
+        log.error || '',
+      ],
+    );
 
-    const csv = [headers, ...rows].map((row) => row.map((cell: string) => `"${cell}"`).join(',')).join('\n');
-    const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' });
-    const link = document.createElement('a');
-    link.href = URL.createObjectURL(blob);
-    link.download = `操作日志_${new Date().toISOString().slice(0, 10)}.csv`;
-    link.click();
-    URL.revokeObjectURL(link.href);
-
-    toast.success(`已导出 ${exportData.length} 条操作日志`);
+    downloadCsv(`操作日志_${new Date().toISOString().slice(0, 10)}.csv`, headers, rows);
+    toast.success(`已导出 ${count} 条操作日志`);
   } catch (err: unknown) {
     toast.error(getErrorMessage(err, '导出失败'));
   }

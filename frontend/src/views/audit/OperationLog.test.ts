@@ -374,7 +374,8 @@ describe('OperationLog', () => {
 
     expect(mockedApiGet).toHaveBeenCalledWith('logs/operation', {
       params: {
-        page_size: 10000,
+        page: 1,
+        page_size: 100,
         start_date: todayStartDate,
         end_date: todayEndDate,
         scope: 'all'

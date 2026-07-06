@@ -120,14 +120,7 @@ describe('resource lifecycle boundary', () => {
   });
 
   it('keeps full-size frontend loads limited to audited export paths', () => {
-    expect(matchingFiles(/page_size:\s*10000/)).toEqual([
-      'views/audit/ActivationLog.vue',
-      'views/audit/BalanceDetail.vue',
-      'views/audit/CompensationRecord.vue',
-      'views/audit/OperationLog.vue',
-      'views/license/UserList.vue',
-      'views/market/OrderList.vue',
-    ]);
+    expect(matchingFiles(/page_size(?:\s*:|\s*=)\s*10000/)).toEqual([]);
   });
 
   it('keeps large page sizes limited to audited configuration paths', () => {

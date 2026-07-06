@@ -768,7 +768,8 @@ describe('UserList', () => {
     expect(mockedApiGet).toHaveBeenCalledWith('/license/users', {
       params: {
         app_id: 'app-1',
-        page_size: 10000
+        page: 1,
+        page_size: 100
       }
     })
     expect(toast.error).toHaveBeenCalledWith('用户导出失败')

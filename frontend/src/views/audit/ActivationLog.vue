@@ -20,6 +20,7 @@ import { useToast } from '@/composables/useToast';
 import { useAppStore } from '@/stores/app';
 import { formatDateTime } from '@/utils/formatters';
 import { getErrorMessage } from '@/utils/errors';
+import { collectPagedCsvRows, downloadCsv } from '@/utils/pagedCsvExport';
 import api from '@/lib/axios';
 
 const toast = useToast();
@@ -131,40 +132,35 @@ const viewDetail = (record: ActivationRecord) => {
 // 导出激活记录
 const exportRecords = async () => {
     try {
-        const params: ActivationLogParams = { app_id: appStore.currentAppId, page_size: 10000 };
+        const params: ActivationLogParams = { app_id: appStore.currentAppId };
         if (searchQuery.value.trim()) params.keyword = searchQuery.value;
         if (sourceFilter.value !== 'all') params.source = sourceFilter.value;
 
-        const res = await api.get('logs/activation', { params });
-        const exportData = res.data.items || [];
-
-        // 生成 CSV 内容
         const headers = ['卡密码', '卡密类型', '用户名', '用户ID', '充值时长(分钟)', '充值点数', '变化前时长', '变化前点数', '变化后时长', '变化后点数', '来源', 'IP地址', '激活时间'];
-        const rows = exportData.map((record: ActivationRecord) => [
-            record.card_code || '',
-            record.card_type || '',
-            record.username || '',
-            record.license_user_id || '',
-            record.time_value || 0,
-            record.points_value || 0,
-            record.before_time || 0,
-            record.before_points || 0,
-            record.after_time || 0,
-            record.after_points || 0,
-            record.source || '',
-            record.ip || '',
-            record.created_at || ''
-        ]);
+        const { rows, count } = await collectPagedCsvRows<ActivationRecord>(
+            async (page, pageSize) => {
+                const res = await api.get('logs/activation', { params: { ...params, page, page_size: pageSize } });
+                return { items: res.data.items || [], total: res.data.total };
+            },
+            (record) => [
+                record.card_code || '',
+                record.card_type || '',
+                record.username || '',
+                record.license_user_id || '',
+                record.time_value || 0,
+                record.points_value || 0,
+                record.before_time || 0,
+                record.before_points || 0,
+                record.after_time || 0,
+                record.after_points || 0,
+                record.source || '',
+                record.ip || '',
+                record.created_at || ''
+            ],
+        );
 
-        const csv = [headers, ...rows].map(row => row.map((cell: string) => `"${cell}"`).join(',')).join('\n');
-        const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' });
-        const link = document.createElement('a');
-        link.href = URL.createObjectURL(blob);
-        link.download = `激活日志_${new Date().toISOString().slice(0, 10)}.csv`;
-        link.click();
-        URL.revokeObjectURL(link.href);
-
-        toast.success(`已导出 ${exportData.length} 条激活记录`);
+        downloadCsv(`激活日志_${new Date().toISOString().slice(0, 10)}.csv`, headers, rows);
+        toast.success(`已导出 ${count} 条激活记录`);
     } catch (err: unknown) {
         toast.error(getErrorMessage(err, '导出失败'));
     }

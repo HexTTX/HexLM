@@ -431,7 +431,8 @@ describe('OrderList', () => {
 
     expect(mockedApiGet).toHaveBeenCalledWith('/market/orders', {
       params: {
-        page_size: 10000,
+        page: 1,
+        page_size: 100,
         app_id: 'app-1'
       }
     })
@@ -452,7 +453,8 @@ describe('OrderList', () => {
 
     expect(mockedApiGet).toHaveBeenCalledWith('/market/orders', {
       params: {
-        page_size: 10000,
+        page: 1,
+        page_size: 100,
         app_id: 'app-1'
       }
     })

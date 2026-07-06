@@ -23,6 +23,7 @@ import { useToast } from '@/composables/useToast';
 import { useAppStore } from '@/stores/app';
 import { formatDateTime } from '@/utils/formatters';
 import { getErrorMessage } from '@/utils/errors';
+import { collectPagedCsvRows, downloadCsv } from '@/utils/pagedCsvExport';
 import type { LicenseUser } from '@/types';
 import api from '@/lib/axios';
 
@@ -270,37 +271,32 @@ const rejectRecord = async (record: CompensationRecord) => {
 // 导出补偿记录
 const exportRecords = async () => {
     try {
-        const params: CompensationQueryParams = { app_id: appStore.currentAppId, page_size: 10000 };
+        const params: CompensationQueryParams = { app_id: appStore.currentAppId };
         if (statusFilter.value !== 'all') params.status = statusFilter.value;
         if (searchQuery.value.trim()) params.keyword = searchQuery.value;
 
-        const res = await api.get('compensations', { params });
-        const exportData = res.data.items || [];
-
-        // 生成 CSV 内容
         const headers = ['用户名', '用户ID', '补偿类型', '时长(分钟)', '点数', '原因', '状态', '审批人', '申请时间', '处理时间'];
-        const rows = exportData.map((record: CompensationRecord) => [
-            record.username || '',
-            record.license_user_id || '',
-            typeConfig[record.type as CompType]?.label || record.type,
-            record.time_value || 0,
-            record.points_value || 0,
-            record.reason || '',
-            statusConfig[record.status as StatusType]?.label || record.status,
-            record.operator_name || '',
-            record.created_at || '',
-            record.processed_at || ''
-        ]);
+        const { rows, count } = await collectPagedCsvRows<CompensationRecord>(
+            async (page, pageSize) => {
+                const res = await api.get('compensations', { params: { ...params, page, page_size: pageSize } });
+                return { items: res.data.items || [], total: res.data.total };
+            },
+            (record) => [
+                record.username || '',
+                record.license_user_id || '',
+                typeConfig[record.type as CompType]?.label || record.type,
+                record.time_value || 0,
+                record.points_value || 0,
+                record.reason || '',
+                statusConfig[record.status as StatusType]?.label || record.status,
+                record.operator_name || '',
+                record.created_at || '',
+                record.processed_at || ''
+            ],
+        );
 
-        const csv = [headers, ...rows].map(row => row.map((cell: string) => `"${cell}"`).join(',')).join('\n');
-        const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' });
-        const link = document.createElement('a');
-        link.href = URL.createObjectURL(blob);
-        link.download = `补偿记录_${new Date().toISOString().slice(0, 10)}.csv`;
-        link.click();
-        URL.revokeObjectURL(link.href);
-
-        toast.success(`已导出 ${exportData.length} 条补偿记录`);
+        downloadCsv(`补偿记录_${new Date().toISOString().slice(0, 10)}.csv`, headers, rows);
+        toast.success(`已导出 ${count} 条补偿记录`);
     } catch (err: unknown) {
         toast.error(getErrorMessage(err, '导出失败'));
     }

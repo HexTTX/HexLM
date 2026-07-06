@@ -226,7 +226,8 @@ describe('AgentLedger', () => {
     expect(mockedApiGet).toHaveBeenCalledWith('/agents/ledger', {
       params: {
         app_id: 'app-1',
-        page_size: 10000,
+        page: 1,
+        page_size: 100,
       },
     })
     expect(createObjectURL).toHaveBeenCalledWith(expect.any(Blob))
