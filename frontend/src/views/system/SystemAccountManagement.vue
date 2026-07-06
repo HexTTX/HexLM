@@ -163,7 +163,7 @@ const auditError = ref('');
 const selectedAccountIsInstallSuperAdmin = computed(() => selectedAccount.value?.role === 'super_admin');
 const deleteAccountDisabled = computed(() => selectedAccountIsInstallSuperAdmin.value);
 const deleteAccountTooltip = computed(() =>
-    deleteAccountDisabled.value ? '安装时创建的超级管理员账户不允许删除' : '删除账户'
+    deleteAccountDisabled.value ? '安装时创建的超级管理账户不允许删除' : '删除账户'
 );
 const sessionDetailOpen = ref(false);
 const selectedSession = ref<AccountSession | null>(null);
@@ -191,15 +191,15 @@ const editForm = ref({
 
 const roleMeta: Record<AccountRole, RoleMeta> = {
     super_admin: {
-        label: '超级管理员',
+        label: '超级管理',
         description: '拥有系统设置、账户、支付、数据和安全配置的完整控制权。',
     },
     admin: {
-        label: '管理员',
-        description: '负责日常运营管理，可管理大多数业务配置但不能修改超级管理员。',
+        label: '普通管理',
+        description: '负责日常运营管理，可管理大多数业务配置但不能修改超级管理。',
     },
     auditor: {
-        label: '审计员',
+        label: '系统审计',
         description: '查看日志、配置和关键记录，不允许修改敏感设置。',
     },
     readonly_ops: {
@@ -503,7 +503,7 @@ const saveAccount = async () => {
 const deleteAccount = async () => {
     if (!selectedAccount.value) return;
     if (deleteAccountDisabled.value) {
-        actionError.value = '安装时创建的超级管理员账户不允许删除';
+        actionError.value = '安装时创建的超级管理账户不允许删除';
         return;
     }
     if (!window.confirm(`删除账户 ${selectedAccount.value.username}？`)) return;
@@ -655,9 +655,9 @@ onMounted(loadAccounts);
                 data-testid="account-management-role-filter"
             >
                 <option value="all">全部角色</option>
-                <option value="super_admin">超级管理员</option>
-                <option value="admin">管理员</option>
-                <option value="auditor">审计员</option>
+                <option value="super_admin">超级管理</option>
+                <option value="admin">普通管理</option>
+                <option value="auditor">系统审计</option>
                 <option value="readonly_ops">只读运维</option>
             </select>
         </div>
@@ -665,9 +665,9 @@ onMounted(loadAccounts);
         <div class="overflow-hidden rounded-lg border border-border/70 bg-background/60" data-testid="account-management-table">
             <div class="hidden grid-cols-[minmax(220px,1.35fr)_120px_92px_80px_110px_130px_170px] gap-3 border-b border-border/70 bg-muted/40 px-4 py-2 text-xs font-medium text-muted-foreground xl:grid">
                 <span>账户</span>
-                <span>角色</span>
-                <span>状态</span>
-                <span>会话</span>
+                <span class="text-center">角色</span>
+                <span class="text-center">状态</span>
+                <span class="text-center">会话</span>
                 <span>创建日期</span>
                 <span>最后登录</span>
                 <span class="text-right">操作</span>
@@ -703,13 +703,13 @@ onMounted(loadAccounts);
                     </span>
                 </button>
 
-                <div>
+                <div class="xl:flex xl:justify-center">
                     <Badge variant="outline" class="h-5 text-[10px]">{{ roleMeta[account.role].label }}</Badge>
                 </div>
-                <div>
+                <div class="xl:flex xl:justify-center">
                     <Badge :class="cn('h-5 text-[10px]', statusMeta[account.status].class)">{{ statusMeta[account.status].label }}</Badge>
                 </div>
-                <div class="text-sm text-foreground">{{ account.activeSessions }}</div>
+                <div class="text-sm text-foreground xl:text-center">{{ account.activeSessions }}</div>
                 <div class="text-xs text-muted-foreground">{{ account.createdAt }}</div>
                 <div class="text-xs text-muted-foreground">{{ account.lastLoginAt }}</div>
                 <div class="flex items-center gap-1 xl:justify-end">
@@ -796,8 +796,8 @@ onMounted(loadAccounts);
                         <label class="space-y-1.5 text-sm font-medium">
                             <span>初始角色</span>
                             <select v-model="createForm.role" data-testid="account-create-role" class="h-9 w-full rounded-md border border-input bg-background px-3 text-sm shadow-sm">
-                                <option value="admin">管理员</option>
-                                <option value="auditor">审计员</option>
+                                <option value="admin">普通管理</option>
+                                <option value="auditor">系统审计</option>
                                 <option value="readonly_ops">只读运维</option>
                             </select>
                         </label>
@@ -867,7 +867,7 @@ onMounted(loadAccounts);
                                 </div>
                                 <label
                                     class="space-y-1.5 text-sm font-medium"
-                                    :title="selectedAccountIsInstallSuperAdmin ? '安装时创建的超级管理员账户状态不允许在此处修改' : undefined"
+                                    :title="selectedAccountIsInstallSuperAdmin ? '安装时创建的超级管理账户状态不允许在此处修改' : undefined"
                                     data-testid="account-profile-status"
                                 >
                                     <span>账户状态</span>
@@ -875,7 +875,7 @@ onMounted(loadAccounts);
                                         v-model="editForm.status"
                                         class="h-8 w-full rounded-md border border-input bg-background px-3 text-sm shadow-sm disabled:cursor-not-allowed disabled:opacity-60"
                                         :disabled="selectedAccountIsInstallSuperAdmin"
-                                        :title="selectedAccountIsInstallSuperAdmin ? '安装时创建的超级管理员账户状态不允许在此处修改' : undefined"
+                                        :title="selectedAccountIsInstallSuperAdmin ? '安装时创建的超级管理账户状态不允许在此处修改' : undefined"
                                     >
                                         <option value="enabled">启用</option>
                                         <option value="disabled">禁用</option>
@@ -889,7 +889,7 @@ onMounted(loadAccounts);
                                 </label>
                                 <label
                                     class="space-y-1.5 text-sm font-medium"
-                                    :title="selectedAccountIsInstallSuperAdmin ? '安装时创建的超级管理员权限角色不允许在此处修改' : undefined"
+                                    :title="selectedAccountIsInstallSuperAdmin ? '安装时创建的超级管理权限角色不允许在此处修改' : undefined"
                                     data-testid="account-profile-role"
                                 >
                                     <span>权限角色</span>
@@ -897,11 +897,11 @@ onMounted(loadAccounts);
                                         v-model="editForm.role"
                                         class="h-8 w-full rounded-md border border-input bg-background px-3 text-sm shadow-sm disabled:cursor-not-allowed disabled:opacity-60"
                                         :disabled="selectedAccountIsInstallSuperAdmin"
-                                        :title="selectedAccountIsInstallSuperAdmin ? '安装时创建的超级管理员权限角色不允许在此处修改' : undefined"
+                                        :title="selectedAccountIsInstallSuperAdmin ? '安装时创建的超级管理权限角色不允许在此处修改' : undefined"
                                     >
-                                        <option value="super_admin">超级管理员</option>
-                                        <option value="admin">管理员</option>
-                                        <option value="auditor">审计员</option>
+                                        <option value="super_admin">超级管理</option>
+                                        <option value="admin">普通管理</option>
+                                        <option value="auditor">系统审计</option>
                                         <option value="readonly_ops">只读运维</option>
                                     </select>
                                 </label>
