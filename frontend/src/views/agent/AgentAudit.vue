@@ -23,6 +23,7 @@ import ModuleDisabledState from '@/components/ModuleDisabledState.vue';
 import { useModuleGate } from '@/composables/useModuleGate';
 import api from '@/lib/axios';
 import { getErrorMessage } from '@/utils/errors';
+import { formatDateTime } from '@/utils/formatters';
 
 const toast = useToast();
 const appStore = useAppStore();
@@ -318,11 +319,11 @@ const showHelp = () => {
                                 </div>
                             </td>
                             <td class="p-3 text-center text-sm">{{ record.product_name }}</td>
-                            <td class="p-3 text-center text-xs text-muted-foreground">{{ record.fetch_time }}</td>
+                            <td class="p-3 text-center text-xs text-muted-foreground">{{ formatDateTime(record.fetch_time) }}</td>
                             <td class="p-3 text-center">
                                 <div v-if="record.use_time" class="text-xs">
                                     <p>{{ record.use_user }}</p>
-                                    <p class="text-muted-foreground">{{ record.use_time }}</p>
+                                    <p class="text-muted-foreground">{{ formatDateTime(record.use_time) }}</p>
                                 </div>
                                 <span v-else class="text-xs text-muted-foreground">-</span>
                             </td>
@@ -368,7 +369,7 @@ const showHelp = () => {
                         <div><span class="text-muted-foreground">代理商:</span> {{ viewingRecord.agent_name }}</div>
                         <div><span class="text-muted-foreground">商品:</span> {{ viewingRecord.product_name }}</div>
                         <div><span class="text-muted-foreground">供货单:</span> {{ viewingRecord.supply_order }}</div>
-                        <div><span class="text-muted-foreground">提取时间:</span> {{ viewingRecord.fetch_time }}</div>
+                        <div><span class="text-muted-foreground">提取时间:</span> {{ formatDateTime(viewingRecord.fetch_time) }}</div>
                     </div>
                     <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-cyan-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-cyan-600 dark:text-cyan-400">
                         提取记录
@@ -378,7 +379,7 @@ const showHelp = () => {
                 <div v-if="viewingRecord.use_time" class="relative rounded-lg border border-green-500/20 bg-green-500/10 px-3 pb-3 pt-6">
                     <p class="mb-1 text-sm font-medium text-green-600">使用信息</p>
                     <p class="text-xs">用户: {{ viewingRecord.use_user }}</p>
-                    <p class="text-xs">时间: {{ viewingRecord.use_time }}</p>
+                    <p class="text-xs">时间: {{ formatDateTime(viewingRecord.use_time) }}</p>
                     <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-green-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-green-600 dark:text-green-400">
                         使用信息
                     </span>

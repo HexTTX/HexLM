@@ -551,16 +551,22 @@ describe('SystemWebhooks', () => {
       params: { page: 1, page_size: 20, channel_id: 'wh_existing' }
     })
     expect(wrapper.find('[data-testid="webhook-log-empty"]').exists()).toBe(false)
-    expect(wrapper.get('[data-testid="webhook-delivery-item-del_001"]').text()).toContain('system.webhook_test')
-    expect(wrapper.get('[data-testid="webhook-delivery-item-del_001"]').text()).toContain('success')
+    const deliveryItemText = wrapper.get('[data-testid="webhook-delivery-item-del_001"]').text()
+    expect(deliveryItemText).toContain('system.webhook_test')
+    expect(deliveryItemText).toContain('success')
+    expect(deliveryItemText).toMatch(/\d{4}-\d{2}-\d{2} \d{2}:\d{2}/)
+    expect(deliveryItemText).not.toContain('2026-07-01T15:30:00Z')
     expect(wrapper.find('[data-testid="webhook-delivery-detail"]').exists()).toBe(false)
 
     await wrapper.get('[data-testid="webhook-delivery-item-del_001"]').trigger('click')
 
-    expect(wrapper.get('[data-testid="webhook-delivery-detail-dialog"]').text()).toContain('system.webhook_test')
-    expect(wrapper.get('[data-testid="webhook-delivery-detail-dialog"]').text()).toContain('发送时间')
-    expect(wrapper.get('[data-testid="webhook-delivery-detail-dialog"]').text()).toContain('POST https://api.day.app/****')
-    expect(wrapper.get('[data-testid="webhook-delivery-detail-dialog"]').text()).not.toContain('test-key')
+    const deliveryDialogText = wrapper.get('[data-testid="webhook-delivery-detail-dialog"]').text()
+    expect(deliveryDialogText).toContain('system.webhook_test')
+    expect(deliveryDialogText).toContain('发送时间')
+    expect(deliveryDialogText).toMatch(/\d{4}-\d{2}-\d{2} \d{2}:\d{2}/)
+    expect(deliveryDialogText).not.toContain('2026-07-01T15:30:00Z')
+    expect(deliveryDialogText).toContain('POST https://api.day.app/****')
+    expect(deliveryDialogText).not.toContain('test-key')
 
     await wrapper.get('[data-testid="webhook-delivery-detail-response-tab"]').trigger('click')
     expect(wrapper.get('[data-testid="webhook-delivery-detail-dialog"]').text()).toContain('{"ok":true}')

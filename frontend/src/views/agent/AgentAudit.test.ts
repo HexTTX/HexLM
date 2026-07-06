@@ -68,8 +68,8 @@ const records: AgentAuditRecord[] = [
     agent_name: 'Gold Agent',
     product_name: '月度会员',
     supply_order: 'SUP-20260517-0001',
-    fetch_time: '2026-05-17 10:05:00',
-    use_time: '2026-05-17 10:20:00',
+    fetch_time: '2026-05-17T10:05:00Z',
+    use_time: '2026-05-17T10:20:00Z',
     use_user: 'alice',
     status: 'used'
   },
@@ -81,7 +81,7 @@ const records: AgentAuditRecord[] = [
     agent_name: 'Silver Agent',
     product_name: '季度会员',
     supply_order: 'SUP-20260517-0002',
-    fetch_time: '2026-05-17 11:05:00',
+    fetch_time: '2026-05-17T11:05:00Z',
     use_time: null,
     use_user: null,
     status: 'unused'
@@ -202,6 +202,9 @@ describe('AgentAudit', () => {
     expect(mockedApiGet).toHaveBeenCalledWith('agents/audit', { params: { app_id: 'app-1' } })
     expect(wrapper.text()).toContain('CARD-USED-001')
     expect(wrapper.text()).toContain('Gold Agent')
+    expect(wrapper.text()).toMatch(/\d{4}-\d{2}-\d{2} \d{2}:\d{2}/)
+    expect(wrapper.text()).not.toContain('2026-05-17T10:05:00Z')
+    expect(wrapper.text()).not.toContain('2026-05-17T10:20:00Z')
   })
 
   it('reloads audit records with keyword and status filters', async () => {
@@ -238,9 +241,10 @@ describe('AgentAudit', () => {
     expect(wrapper.text()).toContain('CARD-USED-001')
     expect(wrapper.text()).toContain('Gold Agent')
     expect(wrapper.text()).toContain('月度会员')
-    expect(wrapper.text()).toContain('2026-05-17 10:05:00')
+    expect(wrapper.text()).toMatch(/\d{4}-\d{2}-\d{2} \d{2}:\d{2}/)
+    expect(wrapper.text()).not.toContain('2026-05-17T10:05:00Z')
     expect(wrapper.text()).toContain('alice')
-    expect(wrapper.text()).toContain('2026-05-17 10:20:00')
+    expect(wrapper.text()).not.toContain('2026-05-17T10:20:00Z')
     expect(wrapper.text()).toContain('已使用')
     expect(wrapper.text()).toContain('CARD-UNUSED-002')
     expect(wrapper.text()).toContain('未使用')

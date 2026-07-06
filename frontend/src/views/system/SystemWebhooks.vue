@@ -59,6 +59,7 @@ import WebhookDeliveryDetailDialog from "./WebhookDeliveryDetailDialog.vue";
 import api from "@/lib/axios";
 import { cn } from "@/lib/utils";
 import { useToast } from "@/composables/useToast";
+import { formatDateTime } from "@/utils/formatters";
 
 type WebhookChannelKey =
     | "generic"
@@ -1090,6 +1091,11 @@ const selectWebhookDelivery = (delivery: WebhookDeliveryDTO) => {
     webhookDeliveryDetailOpen.value = true;
 };
 
+const formatWebhookDeliveryTime = (value?: string) => {
+    const formatted = formatDateTime(value);
+    return formatted === "-" ? "" : formatted;
+};
+
 const clearSelectedWebhookDeliveries = async () => {
     const channelID = selectedSavedWebhookChannelId.value;
     if (!channelID || webhookDeliveries.value.length === 0) return;
@@ -1891,7 +1897,9 @@ onMounted(() => {
                                             class="mt-1 flex items-center justify-between gap-2 text-[10px] opacity-75"
                                         >
                                             <span class="truncate">{{
-                                                delivery.created_at ||
+                                                formatWebhookDeliveryTime(
+                                                    delivery.created_at,
+                                                ) ||
                                                 delivery.level
                                             }}</span>
                                             <span class="shrink-0"

@@ -9,6 +9,7 @@ import {
 } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { Label } from "@/components/ui/label";
+import { formatDateTime } from "@/utils/formatters";
 
 interface WebhookDeliveryDTO {
     delivery_id: string;
@@ -34,6 +35,11 @@ defineEmits<{
 }>();
 
 const detailTab = ref<"request" | "response">("request");
+
+const formatDeliveryTime = (value?: string) => {
+    const formatted = formatDateTime(value);
+    return formatted === "-" ? "未知" : formatted;
+};
 </script>
 
 <template>
@@ -98,7 +104,7 @@ const detailTab = ref<"request" | "response">("request");
                 >
                     <span class="text-muted-foreground">发送时间</span>
                     <span class="ml-2">{{
-                        delivery.created_at || "未知"
+                        formatDeliveryTime(delivery.created_at)
                     }}</span>
                 </div>
                 <div

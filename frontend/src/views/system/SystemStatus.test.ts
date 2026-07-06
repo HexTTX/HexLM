@@ -162,6 +162,8 @@ describe('SystemStatus', () => {
     expect(wrapper.text()).toContain('(2 个服务)')
     expect(wrapper.text()).toContain('API 服务')
     expect(wrapper.text()).toContain('数据库')
+    expect(wrapper.text()).toMatch(/启动时间:\s*\d{4}-\d{2}-\d{2} \d{2}:\d{2}/)
+    expect(wrapper.text()).not.toContain('2026-05-18T08:00:00Z')
     expect(wrapper.text()).toContain('延迟 60ms')
     expect(wrapper.text()).toContain('CPU')
     expect(wrapper.text()).toContain('35%')

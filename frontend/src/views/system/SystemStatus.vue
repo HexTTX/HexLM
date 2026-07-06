@@ -27,6 +27,7 @@ import {
 } from 'lucide-vue-next';
 import { cn } from '@/lib/utils';
 import api from '@/lib/axios';
+import { formatDateTime } from '@/utils/formatters';
 import type { Component } from 'vue';
 
 type OverallStatusKey = 'operational' | 'degraded' | 'outage';
@@ -509,7 +510,7 @@ onUnmounted(() => {
                                     </div>
                                 </TooltipTrigger>
                                 <TooltipContent side="bottom" class="text-xs">
-                                    <p>启动时间: {{ service.start_time }}</p>
+                                    <p>启动时间: {{ formatDateTime(service.start_time) }}</p>
                                 </TooltipContent>
                             </Tooltip>
                         </div>
