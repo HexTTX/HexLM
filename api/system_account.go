@@ -188,6 +188,15 @@ func RevokeSystemAccountSessions(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "revoked": revoked})
 }
 
+func RevokeSystemAccountSession(c *gin.Context) {
+	if err := serviceProvider().AdminAccount().RevokeAccountSession(c.Param("id"), c.Param("session_id"), systemAccountOperationContext(c)); err != nil {
+		writeSystemAccountError(c, err, "撤销账户会话失败")
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"success": true})
+}
+
 func systemAccountOperationContext(c *gin.Context) services.AdminAccountOperationContext {
 	userID, _ := getUserID(c)
 	return services.AdminAccountOperationContext{

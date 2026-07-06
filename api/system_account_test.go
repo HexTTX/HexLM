@@ -179,6 +179,12 @@ func TestSystemAccountAPISecurityAndSessionActions(t *testing.T) {
 	revoked := decodeJSONBody(t, revokeResp)
 	require.Equal(t, float64(1), revoked["revoked"])
 
+	require.NoError(t, db.Model(&models.Session{}).Where("session_id = ?", "session-action").Update("status", models.SessionStatusOnline).Error)
+	revokeOneResp := invokeJSONHandler(t, RevokeSystemAccountSession, http.MethodPost, "/api/v1/system/accounts/admin-action/sessions/session-action/revoke", nil, withSystemWebhookAPIUser("admin-root", gin.Param{Key: "id", Value: "admin-action"}, gin.Param{Key: "session_id", Value: "session-action"}))
+	require.Equal(t, http.StatusOK, revokeOneResp.Code)
+	revokeOne := decodeJSONBody(t, revokeOneResp)
+	require.Equal(t, true, revokeOne["success"])
+
 	verifyResp := invokeJSONHandler(t, SendSystemAccountVerificationEmail, http.MethodPost, "/api/v1/system/accounts/admin-action/send-verification-email", nil, withSystemWebhookAPIUser("admin-root", gin.Param{Key: "id", Value: "admin-action"}))
 	require.Equal(t, http.StatusNotImplemented, verifyResp.Code)
 

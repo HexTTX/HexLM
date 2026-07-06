@@ -60,6 +60,7 @@ interface AccountSession {
     ip: string;
     userAgent: string;
     status: string;
+    createdAt: string;
     lastHeartbeatAt: string;
 }
 
@@ -98,6 +99,7 @@ interface SystemAccountSessionResponse {
     ip?: string;
     user_agent?: string;
     status?: string;
+    created_at?: string;
     last_heartbeat_at?: string;
 }
 
@@ -133,6 +135,8 @@ const accountSessions = ref<AccountSession[]>([]);
 const sessionsLoading = ref(false);
 const sessionsError = ref('');
 const selectedAccountIsInstallSuperAdmin = computed(() => selectedAccount.value?.role === 'super_admin');
+const sessionDetailOpen = ref(false);
+const selectedSession = ref<AccountSession | null>(null);
 const resetPasswordDialogOpen = ref(false);
 const resetPasswordValue = ref('');
 const resetPasswordConfirm = ref('');
@@ -343,6 +347,7 @@ const normalizeSession = (session: SystemAccountSessionResponse): AccountSession
     ip: session.ip ?? '',
     userAgent: session.user_agent ?? '',
     status: session.status ?? 'offline',
+    createdAt: formatDateTime(session.created_at, '无'),
     lastHeartbeatAt: formatDateTime(session.last_heartbeat_at, '无'),
 });
 
@@ -522,11 +527,18 @@ const unlockAccount = async () => {
     }
 };
 
-const revokeSessions = async () => {
-    if (!selectedAccount.value) return;
+const isOnlineSession = (session: AccountSession) => session.status === 'online';
+
+const openSessionDetail = (session: AccountSession) => {
+    selectedSession.value = session;
+    sessionDetailOpen.value = true;
+};
+
+const revokeSession = async (session: AccountSession) => {
+    if (!selectedAccount.value || !isOnlineSession(session)) return;
     actionError.value = '';
     try {
-        await api.post(`system/accounts/${selectedAccount.value.id}/sessions/revoke`);
+        await api.post(`system/accounts/${selectedAccount.value.id}/sessions/${session.id}/revoke`);
         await loadAccountSessions();
         await refreshSelectedAccount();
         actionMessage.value = '会话已注销';
@@ -903,20 +915,8 @@ onMounted(loadAccounts);
                             </div>
                         </div>
 
-                        <div v-else-if="activeDetailTab === 'sessions'" class="space-y-4" data-testid="account-detail-sessions">
-                            <div class="flex items-center justify-between gap-3">
-                                <div>
-                                    <p class="text-sm font-medium">活跃会话</p>
-                                    <p class="text-xs text-muted-foreground">当前 {{ selectedAccount.activeSessions }} 个会话在线</p>
-                                </div>
-                                <Button variant="outline" class="gap-2" data-testid="account-sessions-revoke" @click="revokeSessions"><Ban class="h-4 w-4" />注销全部会话</Button>
-                            </div>
-                            <div class="rounded-md border border-border/70">
-                                <div class="grid grid-cols-[1fr_120px_120px] gap-2 border-b border-border/70 px-3 py-2 text-xs text-muted-foreground">
-                                    <span>设备 / 浏览器</span>
-                                    <span>最近活跃</span>
-                                    <span>来源 IP</span>
-                                </div>
+                        <div v-else-if="activeDetailTab === 'sessions'" class="space-y-2" data-testid="account-detail-sessions">
+                            <div class="space-y-2">
                                 <div v-if="sessionsLoading" class="px-3 py-3 text-sm text-muted-foreground">
                                     正在加载会话...
                                 </div>
@@ -929,12 +929,49 @@ onMounted(loadAccounts);
                                 <div
                                     v-for="session in accountSessions"
                                     :key="session.id"
-                                    class="grid grid-cols-[1fr_120px_120px] gap-2 px-3 py-3 text-sm"
+                                    class="grid grid-cols-[32px_minmax(0,1fr)_112px_32px_32px] items-center gap-2 rounded-md border border-border/70 px-3 py-2 text-sm"
                                     :data-testid="`account-session-${session.id}`"
                                 >
-                                    <span>{{ session.deviceInfo || session.deviceId || session.userAgent || '未知设备' }}</span>
-                                    <span>{{ session.lastHeartbeatAt }}</span>
-                                    <span>{{ session.ip || '无' }}</span>
+                                    <span
+                                        class="flex h-8 w-8 items-center justify-center rounded-md border"
+                                        :class="isOnlineSession(session) ? 'border-emerald-500/20 bg-emerald-500/10 text-emerald-600' : 'border-border bg-muted/40 text-muted-foreground'"
+                                        :title="isOnlineSession(session) ? '在线状态' : '离线状态'"
+                                        :aria-label="isOnlineSession(session) ? '在线状态' : '离线状态'"
+                                    >
+                                        <Activity v-if="isOnlineSession(session)" class="h-4 w-4" />
+                                        <X v-else class="h-4 w-4" />
+                                    </span>
+                                    <span class="truncate text-foreground">{{ session.lastHeartbeatAt }}</span>
+                                    <span class="truncate text-right text-muted-foreground">{{ session.ip || '无' }}</span>
+                                    <Button
+                                        variant="ghost"
+                                        size="icon"
+                                        class="h-8 w-8"
+                                        tooltip="会话详情"
+                                        :data-testid="`account-session-${session.id}-detail`"
+                                        @click="openSessionDetail(session)"
+                                    >
+                                        <Eye class="h-4 w-4" />
+                                    </Button>
+                                    <span
+                                        class="flex h-8 w-8 items-center justify-center"
+                                        :class="isOnlineSession(session) ? '' : 'cursor-not-allowed'"
+                                        :title="isOnlineSession(session) ? '注销会话' : '不可注销'"
+                                    >
+                                        <Button
+                                            variant="ghost"
+                                            size="icon"
+                                            class="h-8 w-8"
+                                            :class="isOnlineSession(session) ? 'text-destructive hover:text-destructive' : 'text-muted-foreground/60'"
+                                            :disabled="!isOnlineSession(session)"
+                                            :tooltip="isOnlineSession(session) ? '注销会话' : '不可注销'"
+                                            :title="isOnlineSession(session) ? '注销会话' : '不可注销'"
+                                            :data-testid="`account-session-${session.id}-revoke`"
+                                            @click="revokeSession(session)"
+                                        >
+                                            <Ban class="h-4 w-4" />
+                                        </Button>
+                                    </span>
                                 </div>
                             </div>
                         </div>
@@ -1019,6 +1056,49 @@ onMounted(loadAccounts);
                 </div>
             </Transition>
         </Teleport>
+
+        <Dialog :open="sessionDetailOpen" @update:open="value => sessionDetailOpen = value">
+            <DialogContent class="max-w-md">
+                <div v-if="selectedSession" data-testid="account-session-detail-dialog">
+                    <DialogHeader>
+                        <DialogTitle>会话详情</DialogTitle>
+                        <DialogDescription>
+                            查看该后台账户会话的设备、网络和状态信息。
+                        </DialogDescription>
+                    </DialogHeader>
+                    <div class="mt-4 space-y-2 text-sm">
+                        <div class="grid min-h-8 grid-cols-[88px_minmax(0,1fr)] items-center gap-3 rounded-md border border-border/70 px-3 py-2">
+                            <span class="text-muted-foreground">会话状态</span>
+                            <span class="truncate text-right">{{ isOnlineSession(selectedSession) ? '在线' : '离线' }}</span>
+                        </div>
+                        <div class="grid min-h-8 grid-cols-[88px_minmax(0,1fr)] items-center gap-3 rounded-md border border-border/70 px-3 py-2">
+                            <span class="text-muted-foreground">最近活跃</span>
+                            <span class="truncate text-right">{{ selectedSession.lastHeartbeatAt }}</span>
+                        </div>
+                        <div class="grid min-h-8 grid-cols-[88px_minmax(0,1fr)] items-center gap-3 rounded-md border border-border/70 px-3 py-2">
+                            <span class="text-muted-foreground">来源 IP</span>
+                            <span class="truncate text-right">{{ selectedSession.ip || '无' }}</span>
+                        </div>
+                        <div class="grid min-h-8 grid-cols-[88px_minmax(0,1fr)] items-center gap-3 rounded-md border border-border/70 px-3 py-2">
+                            <span class="text-muted-foreground">设备信息</span>
+                            <span class="truncate text-right">{{ selectedSession.deviceInfo || selectedSession.deviceId || '未知设备' }}</span>
+                        </div>
+                        <div class="grid min-h-8 grid-cols-[88px_minmax(0,1fr)] items-center gap-3 rounded-md border border-border/70 px-3 py-2">
+                            <span class="text-muted-foreground">浏览器</span>
+                            <span class="truncate text-right">{{ selectedSession.userAgent || '无' }}</span>
+                        </div>
+                        <div class="grid min-h-8 grid-cols-[88px_minmax(0,1fr)] items-center gap-3 rounded-md border border-border/70 px-3 py-2">
+                            <span class="text-muted-foreground">创建时间</span>
+                            <span class="truncate text-right">{{ selectedSession.createdAt }}</span>
+                        </div>
+                        <div class="grid min-h-8 grid-cols-[88px_minmax(0,1fr)] items-center gap-3 rounded-md border border-border/70 px-3 py-2">
+                            <span class="text-muted-foreground">会话 ID</span>
+                            <span class="truncate text-right font-mono text-xs">{{ selectedSession.id }}</span>
+                        </div>
+                    </div>
+                </div>
+            </DialogContent>
+        </Dialog>
 
         <Dialog :open="resetPasswordDialogOpen" @update:open="value => resetPasswordDialogOpen = value">
             <DialogContent class="max-w-md">

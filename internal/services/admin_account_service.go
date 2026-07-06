@@ -409,6 +409,26 @@ func (s *AdminAccountService) RevokeAllAccountSessions(id string, ctx AdminAccou
 	return returning, err
 }
 
+func (s *AdminAccountService) RevokeAccountSession(id, sessionID string, ctx AdminAccountOperationContext) error {
+	return s.db.Transaction(func(tx *gorm.DB) error {
+		user, err := findAdminAccountByID(tx, id)
+		if err != nil {
+			return err
+		}
+
+		result := tx.Model(&models.Session{}).
+			Where("app_id = ? AND user_id = ? AND session_id = ?", models.AdminConsoleAppID, id, sessionID).
+			Update("status", models.SessionStatusOffline)
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected == 0 {
+			return ErrAdminAccountNotFound
+		}
+		return createAdminAccountOperationLog(tx, ctx, "revoke_session", user.UserID, fmt.Sprintf("撤销账户会话: %s", user.Username))
+	})
+}
+
 func (s *AdminAccountService) CreateOperationLog(log *models.OperationLog) error {
 	if log.LogID == "" {
 		log.LogID = uuid.New().String()

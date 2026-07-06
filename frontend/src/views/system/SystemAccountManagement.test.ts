@@ -102,7 +102,20 @@ const mockDefaultAccountApi = () => {
               device_info: 'Chrome / Windows',
               ip: '127.0.0.1',
               status: 'online',
+              user_agent: 'Mozilla/5.0 Chrome',
+              created_at: '2026-07-05T01:40:00Z',
               last_heartbeat_at: '2026-07-05T01:48:00Z',
+            },
+            {
+              id: 'session-offline',
+              app_id: 'admin',
+              device_id: 'device-offline',
+              device_info: 'Edge / Windows',
+              ip: '127.0.0.2',
+              status: 'offline',
+              user_agent: 'Mozilla/5.0 Edge',
+              created_at: '2026-07-05T00:40:00Z',
+              last_heartbeat_at: '2026-07-05T00:48:00Z',
             },
           ],
         },
@@ -373,7 +386,9 @@ describe('SystemAccountManagement', () => {
 
     getBodyElement('[data-testid="account-detail-tab-sessions"]').click()
     await flushPromises()
-    expect(getBodyElement('[data-testid="account-detail-sessions"]').textContent).toContain('注销全部会话')
+    expect(getBodyElement('[data-testid="account-detail-sessions"]').textContent).not.toContain('活跃会话')
+    expect(getBodyElement('[data-testid="account-detail-sessions"]').textContent).not.toContain('注销全部会话')
+    expect(getBodyElement('[data-testid="account-detail-sessions"]').textContent).not.toContain('设备 / 浏览器')
 
     getBodyElement('[data-testid="account-detail-tab-audit"]').click()
     await flushPromises()
@@ -648,10 +663,27 @@ describe('SystemAccountManagement', () => {
     getBodyElement('[data-testid="account-detail-tab-sessions"]').click()
     await flushPromises()
     expect(mockedApiGet).toHaveBeenCalledWith('system/accounts/admin/sessions')
-    expect(getBodyElement('[data-testid="account-session-session-admin"]').textContent).toContain('Chrome / Windows')
-    getBodyElement('[data-testid="account-sessions-revoke"]').click()
+    expect(getBodyElement('[data-testid="account-session-session-admin"]').textContent).toContain('2026-07-05 09:48')
+    expect(getBodyElement('[data-testid="account-session-session-admin"]').textContent).toContain('127.0.0.1')
+    expect(getBodyElement('[data-testid="account-session-session-admin"]').textContent).not.toContain('Chrome / Windows')
+
+    const detailButton = getBodyElement('[data-testid="account-session-session-admin-detail"]')
+    expect(detailButton.getAttribute('title')).toBe('会话详情')
+    detailButton.click()
     await flushPromises()
-    expect(mockedApiPost).toHaveBeenCalledWith('system/accounts/admin/sessions/revoke')
+    expect(getBodyElement('[data-testid="account-session-detail-dialog"]').textContent).toContain('会话详情')
+    expect(getBodyElement('[data-testid="account-session-detail-dialog"]').textContent).toContain('Chrome / Windows')
+
+    const revokeButton = getBodyElement('[data-testid="account-session-session-admin-revoke"]') as HTMLButtonElement
+    expect(revokeButton.getAttribute('title')).toBe('注销会话')
+    expect(revokeButton.disabled).toBe(false)
+    revokeButton.click()
+    await flushPromises()
+    expect(mockedApiPost).toHaveBeenCalledWith('system/accounts/admin/sessions/session-admin/revoke')
+
+    const offlineRevokeButton = getBodyElement('[data-testid="account-session-session-offline-revoke"]') as HTMLButtonElement
+    expect(offlineRevokeButton.getAttribute('title')).toBe('不可注销')
+    expect(offlineRevokeButton.disabled).toBe(true)
   })
 
   it('rejects weak reset password before submitting', async () => {
