@@ -376,6 +376,12 @@ func SortPaymentChannels(c *gin.Context) {
 		return
 	}
 
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		Module: "payment_channel",
+		Action: "sort",
+		Detail: fmt.Sprintf("更新支付渠道排序: %d 项", len(orders)),
+	})
+
 	c.JSON(http.StatusOK, gin.H{"message": "排序更新成功"})
 }
 
@@ -411,6 +417,13 @@ func CheckChannelHealth(c *gin.Context) {
 	// 执行健康检查
 	info := services.GetChannelHealthService().CheckChannelHealth(channel)
 
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		Module:   "payment_channel",
+		Action:   "health_check",
+		TargetID: channel.ID,
+		Detail:   "检查支付渠道健康状态: " + channel.Name,
+	})
+
 	c.JSON(http.StatusOK, info)
 }
 
@@ -429,6 +442,12 @@ func CheckAllChannelsHealth(c *gin.Context) {
 		info := services.GetChannelHealthService().CheckChannelHealth(&channels[i])
 		results = append(results, *info)
 	}
+
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		Module: "payment_channel",
+		Action: "health_check_all",
+		Detail: fmt.Sprintf("检查全部支付渠道健康状态: %d 个", len(results)),
+	})
 
 	c.JSON(http.StatusOK, gin.H{
 		"channels": results,
@@ -604,6 +623,14 @@ func CreatePromotion(c *gin.Context) {
 		return
 	}
 
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		AppID:    item.AppID,
+		Module:   "promotion",
+		Action:   "create",
+		TargetID: item.ChannelID,
+		Detail:   "创建促销活动: " + item.Name,
+	})
+
 	c.JSON(http.StatusOK, item)
 }
 
@@ -657,6 +684,14 @@ func UpdatePromotion(c *gin.Context) {
 		return
 	}
 
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		AppID:    item.AppID,
+		Module:   "promotion",
+		Action:   "update",
+		TargetID: item.ChannelID,
+		Detail:   "更新促销活动: " + item.Name,
+	})
+
 	c.JSON(http.StatusOK, *item)
 }
 
@@ -676,6 +711,13 @@ func DeletePromotion(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "删除失败"})
 		return
 	}
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		AppID:    item.AppID,
+		Module:   "promotion",
+		Action:   "delete",
+		TargetID: item.ChannelID,
+		Detail:   "删除促销活动: " + item.Name,
+	})
 	c.JSON(http.StatusOK, gin.H{"message": "删除成功"})
 }
 
@@ -703,6 +745,13 @@ func UpdatePromotionStatus(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "状态更新失败"})
 		return
 	}
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		AppID:    item.AppID,
+		Module:   "promotion",
+		Action:   "status_change",
+		TargetID: item.ChannelID,
+		Detail:   "更新促销活动状态: " + item.Name + " -> " + req.Status,
+	})
 	c.JSON(http.StatusOK, gin.H{"message": "状态更新成功"})
 }
 
@@ -819,6 +868,12 @@ func RefreshPaymentChannelCert(c *gin.Context) {
 
 	// 调用证书刷新服务
 	// 这里简化处理，实际需要实现完整的刷新逻辑
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		Module:   "payment_channel",
+		Action:   "refresh_cert",
+		TargetID: channel.ID,
+		Detail:   "刷新支付渠道证书: " + channel.Name,
+	})
 	c.JSON(http.StatusOK, gin.H{
 		"message": "证书刷新已提交，请稍后查看状态",
 	})

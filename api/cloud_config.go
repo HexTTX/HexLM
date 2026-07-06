@@ -134,6 +134,14 @@ func CreateCloudConfig(c *gin.Context) {
 		return
 	}
 
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		AppID:    item.AppID,
+		Module:   "cloud_config",
+		Action:   "create",
+		TargetID: item.ID,
+		Detail:   "创建云配置: " + item.Key,
+	})
+
 	c.JSON(http.StatusOK, item)
 }
 
@@ -164,6 +172,14 @@ func UpdateCloudConfig(c *gin.Context) {
 		return
 	}
 
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		AppID:    updated.AppID,
+		Module:   "cloud_config",
+		Action:   "update",
+		TargetID: updated.ID,
+		Detail:   "更新云配置: " + updated.Key,
+	})
+
 	c.JSON(http.StatusOK, updated)
 }
 
@@ -180,6 +196,13 @@ func DeleteCloudConfig(c *gin.Context) {
 	}
 
 	_ = cloudService.DeleteCloudConfig(item)
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		AppID:    item.AppID,
+		Module:   "cloud_config",
+		Action:   "delete",
+		TargetID: item.ID,
+		Detail:   "删除云配置: " + item.Key,
+	})
 	c.JSON(http.StatusOK, gin.H{"message": "删除成功"})
 }
 

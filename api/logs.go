@@ -309,6 +309,14 @@ func ApproveUnbindLog(c *gin.Context) {
 	now := time.Now()
 	_ = logService.ApproveUnbindLog(item, adminName, now)
 
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		AppID:    item.AppID,
+		Module:   "unbind_log",
+		Action:   "approve",
+		TargetID: item.UnbindLogID,
+		Detail:   "批准换机申请: " + item.Username,
+	})
+
 	c.JSON(http.StatusOK, gin.H{"message": "已批准"})
 }
 
@@ -333,6 +341,14 @@ func RejectUnbindLog(c *gin.Context) {
 
 	now := time.Now()
 	_ = logService.RejectUnbindLog(item, adminName, now)
+
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		AppID:    item.AppID,
+		Module:   "unbind_log",
+		Action:   "reject",
+		TargetID: item.UnbindLogID,
+		Detail:   "拒绝换机申请: " + item.Username,
+	})
 
 	c.JSON(http.StatusOK, gin.H{"message": "已拒绝"})
 }
@@ -454,6 +470,14 @@ func ApproveCompensation(c *gin.Context) {
 		zap.String("operator_id", userID),
 		zap.String("ip", c.ClientIP()))
 
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		AppID:    record.AppID,
+		Module:   "compensation",
+		Action:   "approve",
+		TargetID: record.RecordID,
+		Detail:   "批准补偿: " + record.Username,
+	})
+
 	c.JSON(http.StatusOK, gin.H{"message": "已批准"})
 }
 
@@ -485,6 +509,14 @@ func RejectCompensation(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "更新补偿状态失败"})
 		return
 	}
+
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		AppID:    record.AppID,
+		Module:   "compensation",
+		Action:   "reject",
+		TargetID: record.RecordID,
+		Detail:   "拒绝补偿: " + record.Username,
+	})
 
 	c.JSON(http.StatusOK, gin.H{"message": "已拒绝"})
 }
@@ -555,6 +587,14 @@ func CreateCompensation(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "创建补偿记录失败"})
 		return
 	}
+
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		AppID:    record.AppID,
+		Module:   "compensation",
+		Action:   "create",
+		TargetID: record.RecordID,
+		Detail:   "创建补偿: " + record.Username,
+	})
 
 	c.JSON(http.StatusOK, record)
 }

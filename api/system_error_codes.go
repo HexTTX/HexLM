@@ -80,6 +80,14 @@ func SaveErrorCodeMapping(c *gin.Context) {
 		"mapping": mapping,
 	})
 
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		AppID:    req.AppID,
+		Module:   "error_code_mapping",
+		Action:   "update",
+		TargetID: strconv.Itoa(req.OriginalCode),
+		Detail:   fmt.Sprintf("保存错误码映射: %d -> %d", req.OriginalCode, req.MappedCode),
+	})
+
 	// 刷新缓存
 	middleware.RefreshMappingCache(req.AppID)
 }
@@ -119,6 +127,13 @@ func BatchSaveErrorCodeMappings(c *gin.Context) {
 
 	c.JSON(http.StatusOK, gin.H{"message": "批量保存成功"})
 
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		AppID:  req.AppID,
+		Module: "error_code_mapping",
+		Action: "batch_update",
+		Detail: fmt.Sprintf("批量保存错误码映射: %d 项", len(req.Mappings)),
+	})
+
 	// 刷新缓存
 	middleware.RefreshMappingCache(req.AppID)
 }
@@ -146,6 +161,13 @@ func GenerateRandomMappings(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{
 		"message":  "生成成功",
 		"mappings": mappings,
+	})
+
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		AppID:  appID,
+		Module: "error_code_mapping",
+		Action: "generate",
+		Detail: fmt.Sprintf("生成随机错误码映射: %d 项", len(mappings)),
 	})
 
 	// 刷新缓存
@@ -176,6 +198,14 @@ func DeleteErrorCodeMapping(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, gin.H{"message": "删除成功"})
+
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		AppID:    appID,
+		Module:   "error_code_mapping",
+		Action:   "delete",
+		TargetID: originalCode,
+		Detail:   "删除错误码映射: " + originalCode,
+	})
 
 	// 刷新缓存
 	middleware.RefreshMappingCache(appID)

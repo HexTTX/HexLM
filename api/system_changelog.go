@@ -206,6 +206,13 @@ func CreateChangelog(c *gin.Context) {
 		return
 	}
 
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		Module:   "system_changelog",
+		Action:   "create",
+		TargetID: newItem.ID,
+		Detail:   "创建更新日志: " + newItem.Version,
+	})
+
 	c.JSON(http.StatusOK, gin.H{
 		"message": "发布成功",
 		"id":      newItem.ID,
@@ -227,9 +234,12 @@ func DeleteChangelog(c *gin.Context) {
 	}
 
 	filtered := make([]changelogFileItem, 0, len(items))
+	deletedVersion := ""
 	for _, item := range items {
 		if item.ID != id {
 			filtered = append(filtered, item)
+		} else {
+			deletedVersion = item.Version
 		}
 	}
 
@@ -237,6 +247,13 @@ func DeleteChangelog(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "删除失败: 写入更新日志文件失败"})
 		return
 	}
+
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		Module:   "system_changelog",
+		Action:   "delete",
+		TargetID: id,
+		Detail:   "删除更新日志: " + deletedVersion,
+	})
 
 	c.JSON(http.StatusOK, gin.H{"message": "删除成功"})
 }

@@ -4,6 +4,7 @@ import (
 	"crypto/md5"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -103,6 +104,13 @@ func DeleteCloudStorageFile(c *gin.Context) {
 				)
 			}
 			_ = cloudService.DeleteCloudStorageFile(item)
+			recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+				AppID:    item.AppID,
+				Module:   "cloud_storage",
+				Action:   "delete",
+				TargetID: item.ID,
+				Detail:   "删除云存储: " + item.Name,
+			})
 			c.JSON(http.StatusOK, gin.H{"message": "删除成功"})
 			return
 		}
@@ -118,6 +126,13 @@ func DeleteCloudStorageFile(c *gin.Context) {
 	}
 
 	_ = cloudService.DeleteCloudStorageFile(item)
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		AppID:    item.AppID,
+		Module:   "cloud_storage",
+		Action:   "delete",
+		TargetID: item.ID,
+		Detail:   "删除云存储: " + item.Name,
+	})
 	c.JSON(http.StatusOK, gin.H{"message": "删除成功"})
 }
 
@@ -232,6 +247,14 @@ func UpdateCloudStorage(c *gin.Context) {
 		return
 	}
 
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		AppID:    updated.AppID,
+		Module:   "cloud_storage",
+		Action:   "update",
+		TargetID: updated.ID,
+		Detail:   "更新云存储: " + updated.Name,
+	})
+
 	c.JSON(http.StatusOK, updated)
 }
 
@@ -265,6 +288,12 @@ func SyncCloudStorage(c *gin.Context) {
 
 	// 确保目录存在
 	if _, err := os.Stat(scanDir); os.IsNotExist(err) {
+		recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+			AppID:  appID,
+			Module: "cloud_storage",
+			Action: "sync",
+			Detail: "同步云存储: 目录不存在",
+		})
 		c.JSON(http.StatusOK, gin.H{
 			"success":       true,
 			"message":       "同步完成（目录不存在）",
@@ -331,6 +360,13 @@ func SyncCloudStorage(c *gin.Context) {
 			filesRemoved++
 		}
 	}
+
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		AppID:  appID,
+		Module: "cloud_storage",
+		Action: "sync",
+		Detail: fmt.Sprintf("同步云存储: 新增 %d 个，移除 %d 个", filesAdded, filesRemoved),
+	})
 
 	c.JSON(http.StatusOK, gin.H{
 		"success":       true,

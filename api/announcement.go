@@ -2,6 +2,7 @@ package api
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"time"
@@ -148,6 +149,14 @@ func CreateAnnouncement(c *gin.Context) {
 		return
 	}
 
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		AppID:    item.AppID,
+		Module:   "announcement",
+		Action:   "create",
+		TargetID: item.AnnouncementID,
+		Detail:   "创建公告: " + item.Title,
+	})
+
 	c.JSON(http.StatusOK, item)
 }
 
@@ -181,6 +190,14 @@ func UpdateAnnouncement(c *gin.Context) {
 		return
 	}
 
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		AppID:    item.AppID,
+		Module:   "announcement",
+		Action:   "update",
+		TargetID: item.AnnouncementID,
+		Detail:   "更新公告: " + item.Title,
+	})
+
 	c.JSON(http.StatusOK, *item)
 }
 
@@ -200,6 +217,13 @@ func DeleteAnnouncement(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "删除失败"})
 		return
 	}
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		AppID:    item.AppID,
+		Module:   "announcement",
+		Action:   "delete",
+		TargetID: item.AnnouncementID,
+		Detail:   "删除公告: " + item.Title,
+	})
 	c.JSON(http.StatusOK, gin.H{"message": "删除成功"})
 }
 
@@ -220,6 +244,14 @@ func PublishAnnouncement(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "发布失败"})
 		return
 	}
+
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		AppID:    item.AppID,
+		Module:   "announcement",
+		Action:   "publish",
+		TargetID: item.AnnouncementID,
+		Detail:   "发布公告: " + item.Title,
+	})
 
 	c.JSON(http.StatusOK, gin.H{"message": "发布成功"})
 }
@@ -391,6 +423,13 @@ func CreateAnnouncementTask(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "创建失败"})
 		return
 	}
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		AppID:    task.AppID,
+		Module:   "announcement_task",
+		Action:   "create",
+		TargetID: task.TaskID,
+		Detail:   "创建公告任务: " + task.Title,
+	})
 	c.JSON(http.StatusOK, task)
 }
 
@@ -417,6 +456,13 @@ func UpdateAnnouncementTaskStatus(c *gin.Context) {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "暂停失败"})
 			return
 		}
+		recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+			AppID:    task.AppID,
+			Module:   "announcement_task",
+			Action:   "pause",
+			TargetID: task.TaskID,
+			Detail:   "暂停公告任务: " + task.Title,
+		})
 		c.JSON(http.StatusOK, gin.H{"message": "已暂停"})
 
 	case "resume":
@@ -428,6 +474,13 @@ func UpdateAnnouncementTaskStatus(c *gin.Context) {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "恢复失败"})
 			return
 		}
+		recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+			AppID:    task.AppID,
+			Module:   "announcement_task",
+			Action:   "resume",
+			TargetID: task.TaskID,
+			Detail:   "恢复公告任务: " + task.Title,
+		})
 		c.JSON(http.StatusOK, gin.H{"message": "已恢复"})
 
 	default:
@@ -456,6 +509,14 @@ func RetryAnnouncementTask(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "重试失败"})
 		return
 	}
+
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		AppID:    task.AppID,
+		Module:   "announcement_task",
+		Action:   "retry",
+		TargetID: task.TaskID,
+		Detail:   "重试公告任务: " + task.Title,
+	})
 
 	c.JSON(http.StatusOK, gin.H{"message": "已重新加入队列"})
 }
@@ -497,6 +558,14 @@ func SendAnnouncementTask(c *gin.Context) {
 		return
 	}
 
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		AppID:    task.AppID,
+		Module:   "announcement_task",
+		Action:   "send",
+		TargetID: task.TaskID,
+		Detail:   fmt.Sprintf("发送公告任务: %s，目标 %d 个", task.Title, targetCount),
+	})
+
 	c.JSON(http.StatusOK, gin.H{
 		"message":      "发送成功",
 		"target_count": targetCount,
@@ -525,5 +594,12 @@ func DeleteAnnouncementTask(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "删除失败"})
 		return
 	}
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		AppID:    task.AppID,
+		Module:   "announcement_task",
+		Action:   "delete",
+		TargetID: task.TaskID,
+		Detail:   "删除公告任务: " + task.Title,
+	})
 	c.JSON(http.StatusOK, gin.H{"message": "删除成功"})
 }

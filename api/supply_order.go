@@ -176,6 +176,14 @@ func CreateSupplyOrder(c *gin.Context) {
 		return
 	}
 
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		AppID:    order.AppID,
+		Module:   "supply_order",
+		Action:   "create",
+		TargetID: order.OrderNo,
+		Detail:   "创建供货订单: " + order.OrderNo,
+	})
+
 	c.JSON(http.StatusOK, *order)
 }
 
@@ -216,6 +224,14 @@ func ProcessSupplyOrder(c *gin.Context) {
 		return
 	}
 
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		AppID:    order.AppID,
+		Module:   "supply_order",
+		Action:   "process",
+		TargetID: order.OrderNo,
+		Detail:   fmt.Sprintf("处理供货订单: %s，共生成 %d 张卡密", order.OrderNo, len(cards)),
+	})
+
 	c.JSON(http.StatusOK, gin.H{
 		"message": "处理成功",
 		"cards":   cards,
@@ -245,6 +261,14 @@ func CancelSupplyOrder(c *gin.Context) {
 		return
 	}
 
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		AppID:    order.AppID,
+		Module:   "supply_order",
+		Action:   "cancel",
+		TargetID: order.OrderNo,
+		Detail:   "取消供货订单: " + order.OrderNo,
+	})
+
 	c.JSON(http.StatusOK, gin.H{"message": "订单已取消，余额已退还"})
 }
 
@@ -267,6 +291,13 @@ func DeleteSupplyOrder(c *gin.Context) {
 	}
 
 	supplyOrderService.DeleteSupplyOrder(order)
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		AppID:    order.AppID,
+		Module:   "supply_order",
+		Action:   "delete",
+		TargetID: order.OrderNo,
+		Detail:   "删除供货订单: " + order.OrderNo,
+	})
 	c.JSON(http.StatusOK, gin.H{"message": "删除成功"})
 }
 
@@ -290,6 +321,13 @@ func RetrySupplyOrder(c *gin.Context) {
 
 	// 重置状态为待处理
 	supplyOrderService.RetrySupplyOrder(order)
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		AppID:    order.AppID,
+		Module:   "supply_order",
+		Action:   "retry",
+		TargetID: order.OrderNo,
+		Detail:   "重试供货订单: " + order.OrderNo,
+	})
 	c.JSON(http.StatusOK, gin.H{"message": "已重新加入处理队列"})
 }
 

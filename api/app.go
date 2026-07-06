@@ -726,6 +726,14 @@ func RegenerateShopKey(c *gin.Context) {
 	core.InvalidateAppConfig(app.AppID)
 	core.InvalidateClientConfig(app.AppID)
 
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		AppID:    app.AppID,
+		Module:   "app",
+		Action:   "regenerate_shop_key",
+		TargetID: app.AppID,
+		Detail:   "重置商城短码: " + app.Name,
+	})
+
 	c.JSON(http.StatusOK, gin.H{"message": "商城短码已重新生成", "app": app})
 }
 

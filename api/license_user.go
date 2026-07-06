@@ -2,6 +2,7 @@ package api
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -581,6 +582,11 @@ func BatchUpdateLicenseUsers(c *gin.Context) {
 		kit.Logger.Info("批量操作用户成功：解冻",
 			zap.Int("count", len(stringIDs)))
 	}
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		Module: "license_user",
+		Action: "batch_" + req.Action,
+		Detail: fmt.Sprintf("批量操作授权用户: %s，共 %d 个", req.Action, len(stringIDs)),
+	})
 	c.JSON(http.StatusOK, gin.H{"message": "操作成功", "count": len(stringIDs)})
 }
 
@@ -610,6 +616,14 @@ func UnbindDevice(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "解绑设备失败"})
 		return
 	}
+
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		AppID:    user.AppID,
+		Module:   "license_user",
+		Action:   "unbind_device",
+		TargetID: user.UserID,
+		Detail:   "解绑授权用户设备: " + user.Username,
+	})
 
 	c.JSON(http.StatusOK, gin.H{"message": "设备已解绑"})
 }
@@ -659,6 +673,14 @@ func AdminResetPassword(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "重置密码失败"})
 		return
 	}
+
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		AppID:    user.AppID,
+		Module:   "license_user",
+		Action:   "reset_password",
+		TargetID: user.UserID,
+		Detail:   "重置授权用户密码: " + user.Username,
+	})
 
 	c.JSON(http.StatusOK, gin.H{"message": "密码已重置"})
 }
@@ -717,6 +739,14 @@ func GenerateResetCode(c *gin.Context) {
 		return
 	}
 
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		AppID:    user.AppID,
+		Module:   "license_user",
+		Action:   "generate_reset_code",
+		TargetID: user.UserID,
+		Detail:   "生成授权用户重置码: " + user.Username,
+	})
+
 	c.JSON(http.StatusOK, gin.H{
 		"reset_code": resetCode,
 		"expires_at": expireAt,
@@ -755,6 +785,14 @@ func FreezeUser(c *gin.Context) {
 		return
 	}
 
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		AppID:    user.AppID,
+		Module:   "license_user",
+		Action:   "freeze",
+		TargetID: user.UserID,
+		Detail:   "冻结授权用户: " + user.Username,
+	})
+
 	c.JSON(http.StatusOK, gin.H{"message": "用户已冻结"})
 }
 
@@ -789,6 +827,14 @@ func UnfreezeUser(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "解冻用户失败"})
 		return
 	}
+
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		AppID:    user.AppID,
+		Module:   "license_user",
+		Action:   "unfreeze",
+		TargetID: user.UserID,
+		Detail:   "解冻授权用户: " + user.Username,
+	})
 
 	c.JSON(http.StatusOK, gin.H{"message": "用户已解冻", "status": newStatus})
 }
@@ -827,6 +873,14 @@ func AddUnbindQuota(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "增加换绑配额失败"})
 		return
 	}
+
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		AppID:    user.AppID,
+		Module:   "license_user",
+		Action:   "add_unbind_quota",
+		TargetID: user.UserID,
+		Detail:   fmt.Sprintf("增加授权用户解绑次数: %s +%d", user.Username, req.Quota),
+	})
 
 	c.JSON(http.StatusOK, gin.H{
 		"message":      "换绑配额已增加",

@@ -102,6 +102,13 @@ func UpdateSystemConfigs(c *gin.Context) {
 		return
 	}
 
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		Module:   "system_config",
+		Action:   "update",
+		TargetID: category,
+		Detail:   "更新系统配置: " + category,
+	})
+
 	c.JSON(http.StatusOK, gin.H{"message": "配置已保存"})
 }
 
@@ -129,6 +136,12 @@ func TestEmail(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("发送失败: %v", err)})
 		return
 	}
+
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		Module: "system_config",
+		Action: "test_email",
+		Detail: "测试邮件发送",
+	})
 
 	c.JSON(http.StatusOK, gin.H{"message": "测试邮件已发送"})
 }
@@ -161,6 +174,12 @@ func TestSMS(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("发送失败: %v", err)})
 		return
 	}
+
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		Module: "system_config",
+		Action: "test_sms",
+		Detail: "测试短信发送",
+	})
 
 	c.JSON(http.StatusOK, gin.H{"message": "测试短信已发送"})
 }

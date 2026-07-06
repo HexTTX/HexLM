@@ -300,6 +300,14 @@ func CreateOrder(c *gin.Context) {
 	// 清除订单统计缓存
 	core.CacheDelete(fmt.Sprintf("order_stats:%s", order.AppID))
 
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		AppID:    order.AppID,
+		Module:   "order",
+		Action:   "create",
+		TargetID: order.OrderID,
+		Detail:   "创建订单: " + order.OrderID,
+	})
+
 	c.JSON(http.StatusOK, order)
 }
 
@@ -439,6 +447,14 @@ func UpdateOrderStatus(c *gin.Context) {
 	// 清除订单统计缓存
 	core.CacheDelete(fmt.Sprintf("order_stats:%s", order.AppID))
 
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		AppID:    order.AppID,
+		Module:   "order",
+		Action:   "status_change",
+		TargetID: order.OrderID,
+		Detail:   fmt.Sprintf("更新订单状态: %s -> %s", order.OrderID, updates["status"].(string)),
+	})
+
 	c.JSON(http.StatusOK, gin.H{"message": "状态更新成功"})
 }
 
@@ -467,6 +483,13 @@ func UpdateOrderRemark(c *gin.Context) {
 	}
 
 	orderService.UpdateOrderRemark(order, req.AdminRemark)
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		AppID:    order.AppID,
+		Module:   "order",
+		Action:   "update_remark",
+		TargetID: order.OrderID,
+		Detail:   "更新订单备注: " + order.OrderID,
+	})
 	c.JSON(http.StatusOK, gin.H{"message": "备注更新成功"})
 }
 
@@ -508,6 +531,14 @@ func DeleteOrder(c *gin.Context) {
 		zap.String("status", order.Status),
 		zap.String("ip", c.ClientIP()))
 
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		AppID:    order.AppID,
+		Module:   "order",
+		Action:   "delete",
+		TargetID: order.OrderID,
+		Detail:   "删除订单: " + order.OrderID,
+	})
+
 	c.JSON(http.StatusOK, gin.H{"message": "删除成功"})
 }
 
@@ -538,6 +569,14 @@ func DeliverOrder(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "订单发货失败，请稍后再试"})
 		return
 	}
+
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		AppID:    order.AppID,
+		Module:   "order",
+		Action:   "deliver",
+		TargetID: order.OrderID,
+		Detail:   "订单发货: " + order.OrderID,
+	})
 
 	c.JSON(http.StatusOK, gin.H{"message": "发货成功"})
 }

@@ -30,13 +30,29 @@
         <option value="all">全部模块</option>
         <option value="account">账户管理</option>
         <option value="app">应用管理</option>
+        <option value="app_version">应用版本</option>
         <option value="agent">代理管理</option>
         <option value="agent_audit">提卡审计</option>
+        <option value="announcement">公告管理</option>
+        <option value="announcement_task">公告任务</option>
         <option value="card">卡密管理</option>
+        <option value="cloud_config">云配置</option>
+        <option value="cloud_function">云函数</option>
+        <option value="cloud_push">云推送</option>
+        <option value="cloud_storage">云存储</option>
+        <option value="compensation">补偿记录</option>
+        <option value="error_code_mapping">错误码映射</option>
         <option value="license_user">授权用户</option>
+        <option value="order">订单管理</option>
         <option value="payment_channel">支付渠道</option>
         <option value="product">商品管理</option>
+        <option value="promotion">促销管理</option>
         <option value="security_center">安全中心</option>
+        <option value="session">会话管理</option>
+        <option value="supply_order">供货订单</option>
+        <option value="system_changelog">更新日志</option>
+        <option value="system_config">系统配置</option>
+        <option value="unbind_log">解绑审核</option>
         <option value="webhook">网络钩子</option>
       </select>
       <div class="flex items-center gap-2 border rounded-lg p-1">
@@ -470,13 +486,29 @@ const getModuleLabel = (module: string) => {
   const labels: Record<string, string> = {
     account: '账户管理',
     app: '应用管理',
+    app_version: '应用版本',
     agent: '代理管理',
     agent_audit: '提卡审计',
+    announcement: '公告管理',
+    announcement_task: '公告任务',
     card: '卡密管理',
+    cloud_config: '云配置',
+    cloud_function: '云函数',
+    cloud_push: '云推送',
+    cloud_storage: '云存储',
+    compensation: '补偿记录',
+    error_code_mapping: '错误码映射',
     license_user: '授权用户',
+    order: '订单管理',
     payment_channel: '支付渠道',
     product: '商品管理',
+    promotion: '促销管理',
     security_center: '安全中心',
+    session: '会话管理',
+    supply_order: '供货订单',
+    system_changelog: '更新日志',
+    system_config: '系统配置',
+    unbind_log: '解绑审核',
     webhook: '网络钩子',
     user: '用户管理',
     license: '授权管理',
@@ -491,13 +523,29 @@ const getModuleStyle = (module: string) => {
   const styles: Record<string, string> = {
     account: 'border-blue-500/50 text-blue-500',
     app: 'border-cyan-500/50 text-cyan-500',
+    app_version: 'border-sky-500/50 text-sky-500',
     agent: 'border-violet-500/50 text-violet-500',
     agent_audit: 'border-indigo-500/50 text-indigo-500',
+    announcement: 'border-lime-500/50 text-lime-600',
+    announcement_task: 'border-lime-500/50 text-lime-600',
     card: 'border-green-500/50 text-green-500',
+    cloud_config: 'border-teal-500/50 text-teal-500',
+    cloud_function: 'border-teal-500/50 text-teal-500',
+    cloud_push: 'border-teal-500/50 text-teal-500',
+    cloud_storage: 'border-teal-500/50 text-teal-500',
+    compensation: 'border-rose-500/50 text-rose-500',
+    error_code_mapping: 'border-slate-500/50 text-slate-500',
     license_user: 'border-emerald-500/50 text-emerald-500',
+    order: 'border-pink-500/50 text-pink-500',
     payment_channel: 'border-purple-500/50 text-purple-500',
     product: 'border-fuchsia-500/50 text-fuchsia-500',
+    promotion: 'border-fuchsia-500/50 text-fuchsia-500',
     security_center: 'border-amber-500/50 text-amber-500',
+    session: 'border-gray-500/50 text-gray-500',
+    supply_order: 'border-pink-500/50 text-pink-500',
+    system_changelog: 'border-amber-500/50 text-amber-500',
+    system_config: 'border-amber-500/50 text-amber-500',
+    unbind_log: 'border-rose-500/50 text-rose-500',
     webhook: 'border-orange-500/50 text-orange-500',
     user: 'border-blue-500/50 text-blue-500',
     license: 'border-green-500/50 text-green-500',
@@ -517,7 +565,10 @@ const getActionIcon = (action: string) => {
     logout: LogOut,
     config: Settings,
     export: Download,
+    upload: Download,
     batch: Database,
+    batch_update: Database,
+    batch_delete: Trash2,
     generate: Plus,
     reset_password: Settings,
     force_password_change: Settings,
@@ -525,13 +576,40 @@ const getActionIcon = (action: string) => {
     revoke_sessions: LogOut,
     unlock: Settings,
     regenerate_secrets: Settings,
+    regenerate_shop_key: Settings,
     get_secrets: Eye,
     status_change: Pencil,
     recharge: Plus,
     app_key_reencrypt: Settings,
     sort: Database,
     test: Activity,
+    test_email: Activity,
+    test_sms: Activity,
     update_shop_alias: Settings,
+    unbind_device: Settings,
+    generate_reset_code: Settings,
+    freeze: Settings,
+    unfreeze: Settings,
+    add_unbind_quota: Plus,
+    update_remark: Pencil,
+    deliver: CheckCircle,
+    process: Activity,
+    cancel: XCircle,
+    retry: RefreshCw,
+    publish: CheckCircle,
+    pause: XCircle,
+    resume: CheckCircle,
+    send: Activity,
+    kick: LogOut,
+    kick_user: LogOut,
+    clean: Trash2,
+    approve: CheckCircle,
+    reject: XCircle,
+    run: Activity,
+    health_check: Activity,
+    health_check_all: Activity,
+    refresh_cert: RefreshCw,
+    delete_deliveries: Trash2,
   };
   return icons[action] || Activity;
 };
@@ -545,7 +623,10 @@ const getActionLabel = (action: string) => {
     logout: '登出',
     config: '配置',
     export: '导出',
+    upload: '上传',
     batch: '批量操作',
+    batch_update: '批量修改',
+    batch_delete: '批量删除',
     generate: '生成',
     reset_password: '重置密码',
     force_password_change: '必须改密',
@@ -553,13 +634,53 @@ const getActionLabel = (action: string) => {
     revoke_sessions: '注销全部会话',
     unlock: '解除锁定',
     regenerate_secrets: '重置密钥',
+    regenerate_shop_key: '重置商城短码',
     get_secrets: '查看密钥',
     status_change: '状态变更',
     recharge: '充值',
     app_key_reencrypt: '密钥重加密',
     sort: '排序',
     test: '测试',
+    test_email: '测试邮件',
+    test_sms: '测试短信',
     update_shop_alias: '更新销售链接',
+    unbind_device: '解绑设备',
+    generate_reset_code: '生成重置码',
+    freeze: '冻结',
+    unfreeze: '解冻',
+    add_unbind_quota: '增加解绑次数',
+    update_remark: '更新备注',
+    deliver: '发货',
+    process: '处理',
+    cancel: '取消',
+    retry: '重试',
+    publish: '发布',
+    pause: '暂停',
+    resume: '恢复',
+    send: '发送',
+    kick: '踢出会话',
+    kick_user: '踢出用户',
+    clean: '清理',
+    approve: '批准',
+    reject: '拒绝',
+    run: '运行',
+    health_check: '健康检查',
+    health_check_all: '全部健康检查',
+    refresh_cert: '刷新证书',
+    delete_deliveries: '删除投递日志',
+    batch_ban: '批量封禁',
+    batch_unban: '批量解封',
+    batch_set_expired: '批量过期',
+    batch_hide: '批量隐藏',
+    batch_unhide: '批量恢复显示',
+    batch_add_time: '批量增加时长',
+    batch_add_points: '批量增加点数',
+    batch_deduct_time: '批量扣除时长',
+    batch_deduct_points: '批量扣除点数',
+    batch_freeze: '批量冻结',
+    batch_unfreeze: '批量解冻',
+    batch_disable: '批量禁用',
+    batch_enable: '批量启用',
   };
   return labels[action] || action;
 };

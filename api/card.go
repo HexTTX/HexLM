@@ -438,6 +438,14 @@ func DeleteCard(c *gin.Context) {
 		zap.String("batch_no", card.BatchNo),
 		zap.String("ip", c.ClientIP()))
 
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		AppID:    card.AppID,
+		Module:   "card",
+		Action:   "delete",
+		TargetID: card.CardID,
+		Detail:   "删除卡密: " + card.Code,
+	})
+
 	c.JSON(http.StatusOK, gin.H{"message": "删除成功"})
 }
 
@@ -482,6 +490,12 @@ func BatchDeleteCards(c *gin.Context) {
 	kit.Logger.Warn("批量删除卡密成功",
 		zap.Int("count", len(req.IDs)),
 		zap.String("ip", c.ClientIP()))
+
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		Module: "card",
+		Action: "batch_delete",
+		Detail: fmt.Sprintf("批量删除卡密: %d 个", len(req.IDs)),
+	})
 
 	c.JSON(http.StatusOK, gin.H{"message": "删除成功", "count": len(req.IDs)})
 }
@@ -530,6 +544,14 @@ func BatchDeleteByBatch(c *gin.Context) {
 		zap.Int64("count", deletedCount),
 
 		zap.String("ip", c.ClientIP()))
+
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		AppID:    req.AppID,
+		Module:   "card",
+		Action:   "batch_delete",
+		TargetID: req.BatchNo,
+		Detail:   fmt.Sprintf("按批次删除卡密: %s，共 %d 个", req.BatchNo, deletedCount),
+	})
 
 	c.JSON(http.StatusOK, gin.H{"message": "删除成功", "count": deletedCount})
 }
@@ -643,6 +665,14 @@ func CreateCard(c *gin.Context) {
 		zap.Int("time_value", card.TimeValue),
 		zap.Int("points_value", card.PointsValue),
 		zap.String("batch_no", card.BatchNo))
+
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		AppID:    card.AppID,
+		Module:   "card",
+		Action:   "create",
+		TargetID: card.CardID,
+		Detail:   "创建卡密: " + card.Code,
+	})
 
 	c.JSON(http.StatusOK, gin.H{
 		"message": "创建成功",
@@ -764,6 +794,14 @@ func UpdateCard(c *gin.Context) {
 			return
 		}
 	}
+
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		AppID:    card.AppID,
+		Module:   "card",
+		Action:   "update",
+		TargetID: card.CardID,
+		Detail:   "更新卡密: " + card.Code,
+	})
 
 	c.JSON(http.StatusOK, gin.H{"message": "保存成功", "card": card})
 }
@@ -961,6 +999,12 @@ func BatchUpdateCards(c *gin.Context) {
 		"message": message,
 		"count":   len(req.CardIDs),
 	}
+
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		Module: "card",
+		Action: "batch_" + req.Action,
+		Detail: fmt.Sprintf("批量操作卡密: %s，共 %d 个", req.Action, len(req.CardIDs)),
+	})
 
 	// 如果是禁用操作且有已使用的卡密，添加提示信息
 

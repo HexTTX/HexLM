@@ -2,6 +2,7 @@ package api
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -125,6 +126,14 @@ func CreateCloudPush(c *gin.Context) {
 		return
 	}
 
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		AppID:    item.AppID,
+		Module:   "cloud_push",
+		Action:   "create",
+		TargetID: item.ID,
+		Detail:   "创建云推送: " + item.Title,
+	})
+
 	c.JSON(http.StatusOK, item)
 }
 
@@ -153,6 +162,14 @@ func SendCloudPush(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "推送失败"})
 		return
 	}
+
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		AppID:    item.AppID,
+		Module:   "cloud_push",
+		Action:   "send",
+		TargetID: item.ID,
+		Detail:   fmt.Sprintf("发送云推送: %s，目标 %d 个", item.Title, targetCount),
+	})
 
 	c.JSON(http.StatusOK, gin.H{
 		"message":      "推送成功",
@@ -194,6 +211,13 @@ func CancelCloudPush(c *gin.Context) {
 	}
 
 	_ = cloudService.CancelCloudPush(item)
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		AppID:    item.AppID,
+		Module:   "cloud_push",
+		Action:   "cancel",
+		TargetID: item.ID,
+		Detail:   "取消云推送: " + item.Title,
+	})
 	c.JSON(http.StatusOK, gin.H{"message": "已取消"})
 }
 
@@ -210,6 +234,13 @@ func DeleteCloudPush(c *gin.Context) {
 	}
 
 	_ = cloudService.DeleteCloudPush(item)
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		AppID:    item.AppID,
+		Module:   "cloud_push",
+		Action:   "delete",
+		TargetID: item.ID,
+		Detail:   "删除云推送: " + item.Title,
+	})
 	c.JSON(http.StatusOK, gin.H{"message": "删除成功"})
 }
 
@@ -233,6 +264,14 @@ func RetryCloudPush(c *gin.Context) {
 
 	// 重置状态为待发送
 	_ = cloudService.RetryCloudPush(item)
+
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		AppID:    item.AppID,
+		Module:   "cloud_push",
+		Action:   "retry",
+		TargetID: item.ID,
+		Detail:   "重试云推送: " + item.Title,
+	})
 
 	c.JSON(http.StatusOK, gin.H{"message": "已重新加入发送队列"})
 }

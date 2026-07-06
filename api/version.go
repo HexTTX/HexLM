@@ -265,6 +265,14 @@ func CreateVersion(c *gin.Context) {
 		zap.String("app_id", appID),
 		zap.String("version", req.Version))
 
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		AppID:    appID,
+		Module:   "app_version",
+		Action:   "create",
+		TargetID: version.ID,
+		Detail:   "创建版本: " + req.Version,
+	})
+
 	c.JSON(http.StatusOK, version)
 }
 
@@ -434,6 +442,14 @@ func UploadVersion(c *gin.Context) {
 		zap.String("version", versionNum),
 		zap.Int64("file_size", fileSize))
 
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		AppID:    appID,
+		Module:   "app_version",
+		Action:   "upload",
+		TargetID: version.ID,
+		Detail:   "上传版本: " + versionNum,
+	})
+
 	c.JSON(http.StatusOK, version)
 }
 
@@ -570,6 +586,13 @@ func UpdateVersion(c *gin.Context) {
 	if err == nil {
 		version = reloadedVersion
 	}
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		AppID:    version.AppID,
+		Module:   "app_version",
+		Action:   "update",
+		TargetID: version.ID,
+		Detail:   "更新版本: " + version.Version,
+	})
 	c.JSON(http.StatusOK, version)
 }
 
@@ -607,6 +630,13 @@ func ToggleVersionStatus(c *gin.Context) {
 	core.InvalidateVersionIDCache(version.AppID, version.Version)
 
 	version.Status = newStatus
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		AppID:    version.AppID,
+		Module:   "app_version",
+		Action:   "status_change",
+		TargetID: version.ID,
+		Detail:   "更新版本状态: " + version.Version + " -> " + newStatus,
+	})
 	c.JSON(http.StatusOK, version)
 }
 
@@ -638,6 +668,14 @@ func DeleteVersion(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "删除失败"})
 		return
 	}
+
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		AppID:    version.AppID,
+		Module:   "app_version",
+		Action:   "delete",
+		TargetID: version.ID,
+		Detail:   "删除版本: " + version.Version,
+	})
 
 	c.JSON(http.StatusOK, gin.H{"message": "删除成功"})
 }
@@ -681,6 +719,12 @@ func SortVersions(c *gin.Context) {
 			return
 		}
 	}
+
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		Module: "app_version",
+		Action: "sort",
+		Detail: fmt.Sprintf("更新版本排序: %d 项", len(orders)),
+	})
 
 	c.JSON(http.StatusOK, gin.H{"message": "排序更新成功"})
 }

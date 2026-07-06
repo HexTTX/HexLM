@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"time"
@@ -228,12 +229,21 @@ func DeleteSystemWebhookChannel(c *gin.Context) {
 }
 
 func TestSystemWebhookChannel(c *gin.Context) {
-	result, err := serviceProvider().SystemWebhook().TestChannel(c.Param("id"), time.Now())
+	channelID := c.Param("id")
+	result, err := serviceProvider().SystemWebhook().TestChannel(channelID, time.Now())
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			c.JSON(http.StatusNotFound, gin.H{"error": "网络钩子不存在"})
 			return
 		}
+		recordAdminOperation(c, adminOperationAuditInput{
+			Module:   "webhook",
+			Action:   "test",
+			TargetID: channelID,
+			Detail:   "测试网络钩子失败: " + channelID,
+			Success:  false,
+			Error:    err.Error(),
+		})
 		c.JSON(http.StatusBadGateway, gin.H{
 			"success":       false,
 			"status_code":   result.StatusCode,
@@ -243,6 +253,12 @@ func TestSystemWebhookChannel(c *gin.Context) {
 		})
 		return
 	}
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		Module:   "webhook",
+		Action:   "test",
+		TargetID: channelID,
+		Detail:   "测试网络钩子: " + channelID,
+	})
 	c.JSON(http.StatusOK, gin.H{
 		"success":       result.Success,
 		"status_code":   result.StatusCode,
@@ -284,6 +300,12 @@ func DeleteSystemWebhookDeliveries(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "删除网络钩子投递日志失败"})
 		return
 	}
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		Module:   "webhook",
+		Action:   "delete_deliveries",
+		TargetID: channelID,
+		Detail:   fmt.Sprintf("删除网络钩子投递日志: %d 条", deleted),
+	})
 	c.JSON(http.StatusOK, gin.H{"message": "删除成功", "deleted": deleted})
 }
 

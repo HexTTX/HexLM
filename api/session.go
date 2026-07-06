@@ -1,6 +1,7 @@
 package api
 
 import (
+	"fmt"
 	"net/http"
 	"strconv"
 	"time"
@@ -99,6 +100,14 @@ func KickSession(c *gin.Context) {
 		return
 	}
 
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		AppID:    session.AppID,
+		Module:   "session",
+		Action:   "kick",
+		TargetID: session.SessionID,
+		Detail:   "踢出会话: " + session.UserID,
+	})
+
 	c.JSON(http.StatusOK, gin.H{"message": "已踢出"})
 }
 
@@ -132,6 +141,14 @@ func KickUserSessions(c *gin.Context) {
 		return
 	}
 
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		AppID:    user.AppID,
+		Module:   "session",
+		Action:   "kick_user",
+		TargetID: user.UserID,
+		Detail:   fmt.Sprintf("踢出用户全部会话: %s，共 %d 个", user.Username, count),
+	})
+
 	c.JSON(http.StatusOK, gin.H{
 		"message": "已踢出",
 		"count":   count,
@@ -161,6 +178,13 @@ func CleanOfflineSessions(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"message": "无数据", "deleted": 0})
 		return
 	}
+
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		AppID:  appID,
+		Module: "session",
+		Action: "clean",
+		Detail: fmt.Sprintf("清理离线会话: %d 个", result.Deleted),
+	})
 
 	c.JSON(http.StatusOK, gin.H{
 		"message": "清理完成",

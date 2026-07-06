@@ -230,6 +230,14 @@ func CreateCloudFunction(c *gin.Context) {
 		return
 	}
 
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		AppID:    item.AppID,
+		Module:   "cloud_function",
+		Action:   "create",
+		TargetID: item.ID,
+		Detail:   "创建云函数: " + item.Name,
+	})
+
 	c.JSON(http.StatusOK, item)
 }
 
@@ -277,6 +285,14 @@ func UpdateCloudFunction(c *gin.Context) {
 		return
 	}
 
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		AppID:    updated.AppID,
+		Module:   "cloud_function",
+		Action:   "update",
+		TargetID: updated.ID,
+		Detail:   "更新云函数: " + updated.Name,
+	})
+
 	c.JSON(http.StatusOK, updated)
 }
 
@@ -293,6 +309,13 @@ func DeleteCloudFunction(c *gin.Context) {
 	}
 
 	_ = cloudService.DeleteCloudFunction(item)
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		AppID:    item.AppID,
+		Module:   "cloud_function",
+		Action:   "delete",
+		TargetID: item.ID,
+		Detail:   "删除云函数: " + item.Name,
+	})
 	c.JSON(http.StatusOK, gin.H{"message": "删除成功"})
 }
 
@@ -324,6 +347,15 @@ func RunCloudFunction(c *gin.Context) {
 	release, err := cloudFunctionRuns.acquire(item.AppID, item.ID)
 	if err != nil {
 		logCloudFunctionResourceRejection(c, item, err)
+		recordAdminOperation(c, adminOperationAuditInput{
+			AppID:    item.AppID,
+			Module:   "cloud_function",
+			Action:   "run",
+			TargetID: item.ID,
+			Detail:   "运行云函数失败: " + item.Name,
+			Success:  false,
+			Error:    err.Error(),
+		})
 		payload := cloudFunctionErrorPayload(err)
 		payload["success"] = false
 		payload["duration"] = "0ms"
@@ -351,6 +383,14 @@ func RunCloudFunction(c *gin.Context) {
 		c.JSON(http.StatusOK, payload)
 		return
 	}
+
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		AppID:    item.AppID,
+		Module:   "cloud_function",
+		Action:   "run",
+		TargetID: item.ID,
+		Detail:   "运行云函数: " + item.Name,
+	})
 
 	c.JSON(http.StatusOK, gin.H{
 		"success":   true,
@@ -474,5 +514,12 @@ func UpdateCloudFunctionStatus(c *gin.Context) {
 	}
 
 	_ = cloudService.UpdateCloudFunctionStatus(item, req.Status)
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		AppID:    item.AppID,
+		Module:   "cloud_function",
+		Action:   "status_change",
+		TargetID: item.ID,
+		Detail:   "更新云函数状态: " + item.Name + " -> " + req.Status,
+	})
 	c.JSON(http.StatusOK, gin.H{"message": "状态更新成功"})
 }
