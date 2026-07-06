@@ -126,7 +126,7 @@ const deliveryPayload = {
     {
       delivery_id: 'del_001',
       channel_id: 'wh_existing',
-      event_type: 'system.webhook_test',
+      event_type: 'auth.admin_login_failed',
       level: 'info',
       status: 'success',
       attempts: 1,
@@ -552,7 +552,8 @@ describe('SystemWebhooks', () => {
     })
     expect(wrapper.find('[data-testid="webhook-log-empty"]').exists()).toBe(false)
     const deliveryItemText = wrapper.get('[data-testid="webhook-delivery-item-del_001"]').text()
-    expect(deliveryItemText).toContain('system.webhook_test')
+    expect(deliveryItemText).toContain('管理员登录失败过多')
+    expect(deliveryItemText).not.toContain('auth.admin_login_failed')
     expect(deliveryItemText).toContain('success')
     expect(deliveryItemText).toMatch(/\d{4}-\d{2}-\d{2} \d{2}:\d{2}/)
     expect(deliveryItemText).not.toContain('2026-07-01T15:30:00Z')
@@ -561,7 +562,8 @@ describe('SystemWebhooks', () => {
     await wrapper.get('[data-testid="webhook-delivery-item-del_001"]').trigger('click')
 
     const deliveryDialogText = wrapper.get('[data-testid="webhook-delivery-detail-dialog"]').text()
-    expect(deliveryDialogText).toContain('system.webhook_test')
+    expect(deliveryDialogText).toContain('管理员登录失败过多')
+    expect(deliveryDialogText).not.toContain('auth.admin_login_failed')
     expect(deliveryDialogText).toContain('发送时间')
     expect(deliveryDialogText).toMatch(/\d{4}-\d{2}-\d{2} \d{2}:\d{2}/)
     expect(deliveryDialogText).not.toContain('2026-07-01T15:30:00Z')

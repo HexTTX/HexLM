@@ -10,6 +10,7 @@ import {
 import { cn } from "@/lib/utils";
 import { Label } from "@/components/ui/label";
 import { formatDateTime } from "@/utils/formatters";
+import { formatWebhookEventType } from "./webhookEventLabels";
 
 interface WebhookDeliveryDTO {
     delivery_id: string;
@@ -50,7 +51,9 @@ const formatDeliveryTime = (value?: string) => {
         >
             <DialogHeader>
                 <DialogTitle>{{
-                    delivery?.event_type || "钩子日志详情"
+                    delivery
+                        ? formatWebhookEventType(delivery.event_type)
+                        : "钩子日志详情"
                 }}</DialogTitle>
                 <DialogDescription>
                     查看本次钩子投递的请求摘要、发送时间、响应状态和响应内容。

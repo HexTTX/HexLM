@@ -60,6 +60,7 @@ import api from "@/lib/axios";
 import { cn } from "@/lib/utils";
 import { useToast } from "@/composables/useToast";
 import { formatDateTime } from "@/utils/formatters";
+import { formatWebhookEventType } from "./webhookEventLabels";
 
 type WebhookChannelKey =
     | "generic"
@@ -1885,7 +1886,11 @@ onMounted(() => {
                                         >
                                             <span
                                                 class="truncate font-medium"
-                                                >{{ delivery.event_type }}</span
+                                                >{{
+                                                    formatWebhookEventType(
+                                                        delivery.event_type,
+                                                    )
+                                                }}</span
                                             >
                                             <span
                                                 class="shrink-0 rounded bg-muted px-1 py-0.5 text-[10px]"
