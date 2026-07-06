@@ -403,6 +403,12 @@ describe('SystemAccountManagement', () => {
     expect(roleSelect.disabled).toBe(true)
     expect(statusSelect.title).toContain('安装时创建')
     expect(roleSelect.title).toContain('安装时创建')
+    const deleteButton = getBodyElement('[data-testid="account-profile-delete-button"]') as HTMLButtonElement
+    expect(deleteButton.disabled).toBe(true)
+    expect(deleteButton.title).toContain('安装时创建')
+    deleteButton.click()
+    expect(window.confirm).not.toHaveBeenCalled()
+    expect(mockedApiDelete).not.toHaveBeenCalled()
 
     const detailTabs = getBodyElement('[data-testid="account-detail-tabs"]')
     expect(detailTabs.className).toContain('grid-cols-4')
@@ -658,13 +664,13 @@ describe('SystemAccountManagement', () => {
     const wrapper = mount(SystemAccountManagement)
     await flushPromises()
 
-    await wrapper.get('[data-testid="account-row-action-admin-detail"]').trigger('click')
+    await wrapper.get('[data-testid="account-row-action-auditor-detail"]').trigger('click')
     await flushPromises()
     getBodyElement('[data-testid="account-profile-delete-button"]').click()
     await flushPromises()
 
     expect(window.confirm).toHaveBeenCalled()
-    expect(mockedApiDelete).toHaveBeenCalledWith('system/accounts/admin')
+    expect(mockedApiDelete).toHaveBeenCalledWith('system/accounts/auditor')
   })
 
   it('calls security and session action APIs from the drawer', async () => {

@@ -161,6 +161,10 @@ const accountAuditLogs = ref<AccountAuditLog[]>([]);
 const auditLoading = ref(false);
 const auditError = ref('');
 const selectedAccountIsInstallSuperAdmin = computed(() => selectedAccount.value?.role === 'super_admin');
+const deleteAccountDisabled = computed(() => selectedAccountIsInstallSuperAdmin.value);
+const deleteAccountTooltip = computed(() =>
+    deleteAccountDisabled.value ? '安装时创建的超级管理员账户不允许删除' : '删除账户'
+);
 const sessionDetailOpen = ref(false);
 const selectedSession = ref<AccountSession | null>(null);
 const resetPasswordDialogOpen = ref(false);
@@ -498,6 +502,10 @@ const saveAccount = async () => {
 
 const deleteAccount = async () => {
     if (!selectedAccount.value) return;
+    if (deleteAccountDisabled.value) {
+        actionError.value = '安装时创建的超级管理员账户不允许删除';
+        return;
+    }
     if (!window.confirm(`删除账户 ${selectedAccount.value.username}？`)) return;
     actionError.value = '';
     try {
@@ -1073,8 +1081,9 @@ onMounted(loadAccounts);
                                     type="button"
                                     variant="outline"
                                     size="icon"
-                                    tooltip="删除账户"
-                                    title="删除账户"
+                                    :disabled="deleteAccountDisabled"
+                                    :tooltip="deleteAccountTooltip"
+                                    :title="deleteAccountTooltip"
                                     aria-label="删除账户"
                                     class="shrink-0 border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive"
                                     data-testid="account-profile-delete-button"
