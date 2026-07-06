@@ -19,16 +19,21 @@ const props = defineProps<Props>();
                 <span class="text-[10px] text-muted-foreground/60">{{ props.currentIndex + 1 }}/{{ props.tips.length }}</span>
             </div>
             <div class="relative h-10 overflow-hidden">
-                <TransitionGroup name="tip-slide">
+                <Transition name="tip-slide" mode="out-in">
                     <p
-                        v-for="(tip, index) in props.tips"
-                        :key="index"
-                        v-show="index === props.currentIndex"
+                        :key="props.currentIndex"
                         class="text-xs text-muted-foreground leading-relaxed absolute inset-0">
-                        {{ tip }}
+                        {{ props.tips[props.currentIndex] ?? '' }}
                     </p>
-                </TransitionGroup>
+                </Transition>
             </div>
         </div>
     </Card>
 </template>
+
+<style scoped>
+.tip-slide-enter-active { animation: tip-in 0.4s ease-out; }
+.tip-slide-leave-active { animation: tip-out 0.3s ease-in forwards; position: absolute; }
+@keyframes tip-in { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes tip-out { from { opacity: 1; transform: translateY(0); } to { opacity: 0; transform: translateY(-10px); } }
+</style>

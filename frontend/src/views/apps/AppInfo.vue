@@ -1645,11 +1645,6 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
-.tip-slide-enter-active { animation: tip-in 0.4s ease-out; }
-.tip-slide-leave-active { animation: tip-out 0.3s ease-in forwards; position: absolute; }
-@keyframes tip-in { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
-@keyframes tip-out { from { opacity: 1; transform: translateY(0); } to { opacity: 0; transform: translateY(-10px); } }
-
 /* 边框扫描动画 */
 .border-sweep-green,
 .border-sweep-red {

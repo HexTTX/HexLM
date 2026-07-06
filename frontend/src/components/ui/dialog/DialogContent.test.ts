@@ -1,7 +1,11 @@
 import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 import { DialogDescription, DialogRoot, DialogTitle } from 'reka-ui'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import DialogContent from './DialogContent.vue'
+
+const scrollContentPath = resolve(process.cwd(), 'src/components/ui/dialog/DialogScrollContent.vue')
 
 describe('DialogContent', () => {
   it('forwards non-prop attributes to the inner dialog content element', async () => {
@@ -28,5 +32,16 @@ describe('DialogContent', () => {
     expect(content?.textContent).toContain('Probe')
 
     wrapper.unmount()
+  })
+
+  it('animates the scrollable dialog panel on open and close', () => {
+    const source = readFileSync(scrollContentPath, 'utf8')
+
+    expect(source).toContain('data-[state=open]:animate-in')
+    expect(source).toContain('data-[state=closed]:animate-out')
+    expect(source).toContain('data-[state=closed]:zoom-out-95')
+    expect(source).toContain('data-[state=open]:zoom-in-95')
+    expect(source).toContain('data-[state=closed]:slide-out-to-top-[2%]')
+    expect(source).toContain('data-[state=open]:slide-in-from-top-[2%]')
   })
 })
