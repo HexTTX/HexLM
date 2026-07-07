@@ -12,6 +12,8 @@ const (
 	SessionCacheTTL    = 2 * time.Minute // 心跳间隔的2倍
 )
 
+const sessionRuntimeSelectColumns = "session_id, created_at, app_id, user_id, session_token, device_id, device_info, ip, last_heartbeat_at, last_settled_at, status"
+
 // GetSessionByToken 通过令牌获取会话（带缓存）
 func GetSessionByToken(token string) (*models.Session, error) {
 	cacheKey := SessionCachePrefix + token
@@ -29,7 +31,10 @@ func GetSessionByToken(token string) (*models.Session, error) {
 
 	// 2. 缓存未命中，从数据库查询
 	var session models.Session
-	if err := DB.Where("session_token = ?", token).First(&session).Error; err != nil {
+	if err := DB.
+		Select(sessionRuntimeSelectColumns).
+		Where("session_token = ?", token).
+		First(&session).Error; err != nil {
 		return nil, err
 	}
 

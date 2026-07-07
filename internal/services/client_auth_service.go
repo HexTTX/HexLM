@@ -156,6 +156,8 @@ type loginSessionCleanupTarget struct {
 	SessionToken string `gorm:"column:session_token"`
 }
 
+const accountLoginUserSelectColumns = "user_id, created_at, updated_at, app_id, username, password_hash, email, phone, status, vip_level, balance_time, balance_points, device_id, unbind_quota, unbind_count_today, last_unbind_at, admin_unbind_count, login_count, login_fail_count, locked_until, last_login_at, last_login_ip"
+
 // RegisterLicenseUserInput 客户端注册用户创建上下文。
 type RegisterLicenseUserInput struct {
 	App      *models.App
@@ -569,7 +571,10 @@ func (s *ClientAuthService) CheckAccountLogin(input AccountLoginCheckInput) (*Ac
 	}
 
 	var user models.LicenseUser
-	if err := s.db.Where("app_id = ? AND username = ?", input.App.AppID, input.Username).First(&user).Error; err != nil {
+	if err := s.db.
+		Select(accountLoginUserSelectColumns).
+		Where("app_id = ? AND username = ?", input.App.AppID, input.Username).
+		First(&user).Error; err != nil {
 		return &AccountLoginCheckResult{Failure: AccountLoginCheckFailureInvalidCredentials}, nil
 	}
 
@@ -1893,7 +1898,16 @@ func (s *ClientAuthService) UnbindDeviceInternal(input DeviceUnbindInput) error 
 		}
 	}
 
-	return s.db.Save(input.User).Error
+	return s.db.Model(&models.LicenseUser{}).
+		Where("user_id = ? AND app_id = ?", input.User.UserID, input.User.AppID).
+		Updates(map[string]interface{}{
+			"device_id":          input.User.DeviceID,
+			"unbind_count_today": input.User.UnbindCountToday,
+			"last_unbind_at":     input.User.LastUnbindAt,
+			"unbind_quota":       input.User.UnbindQuota,
+			"balance_time":       input.User.BalanceTime,
+			"balance_points":     input.User.BalancePoints,
+		}).Error
 }
 
 // CheckDeviceUnbindLimit 检查客户端设备转绑当日次数限制。
@@ -2054,6 +2068,7 @@ func (s *ClientAuthService) findReusableAccountLoginSession(app *models.App, use
 	cutoff := sessionOnlineCutoff(app.HeartbeatInterval, now)
 	var session models.Session
 	err := s.db.
+		Select("session_id, created_at, app_id, user_id, session_token, device_id, device_info, ip, last_heartbeat_at, last_settled_at, status").
 		Where("app_id = ? AND user_id = ? AND device_id = ? AND status = ? AND last_heartbeat_at > ?",
 			app.AppID, user.UserID, deviceID, models.SessionStatusOnline, cutoff).
 		Order("last_heartbeat_at DESC").

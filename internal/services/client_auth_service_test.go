@@ -394,6 +394,129 @@ func TestClientAuthServiceCheckAccountLoginStatusAndSuccess(t *testing.T) {
 	require.Equal(t, activeUser.UserID, activeResult.User.UserID)
 }
 
+func TestClientAuthServiceCheckAccountLoginLoadsOnlyLoginFields(t *testing.T) {
+	db := setupClientAuthServiceTestDB(t)
+	service := NewClientAuthService(db)
+	app := &models.App{
+		AppID:       "app-account-check-slim-user",
+		BillingMode: "points",
+	}
+	passwordHash, err := bcrypt.GenerateFromPassword([]byte("Secret123"), bcrypt.DefaultCost)
+	require.NoError(t, err)
+	pendingExpires := time.Date(2026, 5, 6, 11, 0, 0, 0, time.UTC)
+	resetLockedUntil := time.Date(2026, 5, 6, 12, 0, 0, 0, time.UTC)
+	lastResetAt := time.Date(2026, 5, 6, 10, 30, 0, 0, time.UTC)
+	lastLoginAt := time.Date(2026, 5, 6, 9, 30, 0, 0, time.UTC)
+	user := models.LicenseUser{
+		UserID:               "user-account-check-slim",
+		AppID:                app.AppID,
+		AgentID:              "agent-cold-field",
+		Username:             "slim_user",
+		PasswordHash:         string(passwordHash),
+		Email:                "slim@example.test",
+		Phone:                "13800138000",
+		Status:               models.UserStatusActive,
+		VipLevel:             2,
+		BalancePoints:        88,
+		DeviceID:             "device-slim",
+		UnbindQuota:          1,
+		UnbindCountToday:     2,
+		LastUnbindAt:         &lastResetAt,
+		AdminUnbindCount:     3,
+		LoginCount:           4,
+		LoginFailCount:       1,
+		LastLoginAt:          &lastLoginAt,
+		LastLoginIP:          "10.0.0.8",
+		PendingVerifyCode:    "cold-code",
+		PendingVerifyExpires: &pendingExpires,
+		ResetFailCount:       7,
+		ResetLockedUntil:     &resetLockedUntil,
+		LastResetAt:          &lastResetAt,
+		TrialUsed:            true,
+	}
+	require.NoError(t, db.Create(&user).Error)
+
+	result, err := service.CheckAccountLogin(AccountLoginCheckInput{
+		App:      app,
+		Username: user.Username,
+		Password: "Secret123",
+	})
+	require.NoError(t, err)
+	require.Empty(t, result.Failure)
+	require.NotNil(t, result.User)
+	require.Equal(t, user.UserID, result.User.UserID)
+	require.Equal(t, user.AppID, result.User.AppID)
+	require.Equal(t, user.Username, result.User.Username)
+	require.Equal(t, user.Email, result.User.Email)
+	require.Equal(t, user.Phone, result.User.Phone)
+	require.Equal(t, user.VipLevel, result.User.VipLevel)
+	require.Equal(t, user.BalancePoints, result.User.BalancePoints)
+	require.Equal(t, user.DeviceID, result.User.DeviceID)
+	require.Equal(t, user.UnbindQuota, result.User.UnbindQuota)
+	require.Equal(t, user.UnbindCountToday, result.User.UnbindCountToday)
+	require.NotNil(t, result.User.LastUnbindAt)
+	require.Equal(t, user.AdminUnbindCount, result.User.AdminUnbindCount)
+	require.Equal(t, user.LoginCount, result.User.LoginCount)
+	require.Equal(t, user.LoginFailCount, result.User.LoginFailCount)
+	require.NotNil(t, result.User.LastLoginAt)
+	require.Equal(t, user.LastLoginIP, result.User.LastLoginIP)
+	require.Empty(t, result.User.AgentID)
+	require.Empty(t, result.User.PendingVerifyCode)
+	require.Nil(t, result.User.PendingVerifyExpires)
+	require.Zero(t, result.User.ResetFailCount)
+	require.Nil(t, result.User.ResetLockedUntil)
+	require.Nil(t, result.User.LastResetAt)
+	require.False(t, result.User.TrialUsed)
+}
+
+func TestClientAuthServiceUnbindDeviceInternalPreservesColdFieldsWithSlimUser(t *testing.T) {
+	db := setupClientAuthServiceTestDB(t)
+	service := NewClientAuthService(db)
+	lastResetAt := time.Date(2026, 5, 6, 8, 30, 0, 0, time.UTC)
+	pendingExpires := time.Date(2026, 5, 6, 9, 30, 0, 0, time.UTC)
+	user := models.LicenseUser{
+		UserID:               "user-unbind-slim-preserve",
+		AppID:                "app-unbind-slim-preserve",
+		Username:             "unbind_slim_preserve",
+		Status:               models.UserStatusActive,
+		BalanceTime:          120,
+		BalancePoints:        20,
+		DeviceID:             "old-device",
+		PendingVerifyCode:    "keep-code",
+		PendingVerifyExpires: &pendingExpires,
+		ResetFailCount:       5,
+		LastResetAt:          &lastResetAt,
+		TrialUsed:            true,
+	}
+	require.NoError(t, db.Create(&user).Error)
+
+	slimUser := models.LicenseUser{
+		UserID:        user.UserID,
+		AppID:         user.AppID,
+		Username:      user.Username,
+		Status:        user.Status,
+		BalanceTime:   user.BalanceTime,
+		BalancePoints: user.BalancePoints,
+		DeviceID:      user.DeviceID,
+	}
+	err := service.UnbindDeviceInternal(DeviceUnbindInput{
+		App:         &models.App{AppID: user.AppID},
+		User:        &slimUser,
+		NewDeviceID: "new-device",
+		Now:         time.Date(2026, 5, 6, 10, 0, 0, 0, time.UTC),
+	})
+	require.NoError(t, err)
+
+	var stored models.LicenseUser
+	require.NoError(t, db.Where("user_id = ?", user.UserID).First(&stored).Error)
+	require.Equal(t, "new-device", stored.DeviceID)
+	require.Equal(t, "keep-code", stored.PendingVerifyCode)
+	require.NotNil(t, stored.PendingVerifyExpires)
+	require.Equal(t, 5, stored.ResetFailCount)
+	require.NotNil(t, stored.LastResetAt)
+	require.True(t, stored.TrialUsed)
+}
+
 func TestClientAuthServiceCheckChangePasswordRejectsMissingAndOldPassword(t *testing.T) {
 	db := setupClientAuthServiceTestDB(t)
 	service := NewClientAuthService(db)
