@@ -665,13 +665,100 @@ func (s *SessionService) ProcessHeartbeat(app *models.App, session *models.Sessi
 
 // DeductPoints 扣除用户点数。
 func (s *SessionService) DeductPoints(user *models.LicenseUser, points int) (*DeductPointsResult, error) {
+	return s.DeductPointsIdempotent(user, points, "")
+}
+
+// DeductPointsIdempotent 扣除用户点数；idempotencyKey 非空时同一键重复请求返回原结果。
+func (s *SessionService) DeductPointsIdempotent(user *models.LicenseUser, points int, idempotencyKey string) (*DeductPointsResult, error) {
 	if user == nil {
 		return nil, fmt.Errorf("缺少用户上下文")
 	}
 	if points <= 0 {
 		return nil, fmt.Errorf("扣点数量必须大于 0")
 	}
+	idempotencyKey = strings.TrimSpace(idempotencyKey)
+	if idempotencyKey == "" {
+		return s.deductPointsOnce(user, points)
+	}
 
+	existing, err := s.findBillingOperation(user, idempotencyKey, models.BillingOperationTypeDeductPoints)
+	if err == nil {
+		return billingOperationDeductPointsResult(existing)
+	}
+	if !errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, err
+	}
+
+	tx := s.db.Begin()
+	if tx.Error != nil {
+		return nil, tx.Error
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			tx.Rollback()
+			panic(r)
+		}
+	}()
+
+	operation := models.BillingOperation{
+		AppID:          user.AppID,
+		UserID:         user.UserID,
+		IdempotencyKey: idempotencyKey,
+		Type:           models.BillingOperationTypeDeductPoints,
+		Amount:         points,
+		Status:         models.BillingOperationStatusFailed,
+	}
+	if err := tx.Create(&operation).Error; err != nil {
+		tx.Rollback()
+		if existing, findErr := s.findBillingOperation(user, idempotencyKey, models.BillingOperationTypeDeductPoints); findErr == nil {
+			return billingOperationDeductPointsResult(existing)
+		}
+		return nil, err
+	}
+
+	result := tx.Model(&models.LicenseUser{}).
+		Where("user_id = ? AND app_id = ? AND balance_points >= ?", user.UserID, user.AppID, points).
+		UpdateColumn("balance_points", gorm.Expr("balance_points - ?", points))
+	if result.Error != nil {
+		tx.Rollback()
+		return nil, result.Error
+	}
+	if result.RowsAffected == 0 {
+		operation.ErrorMessage = ErrSessionInsufficientBalance.Error()
+		if err := tx.Save(&operation).Error; err != nil {
+			tx.Rollback()
+			return nil, err
+		}
+		if err := tx.Commit().Error; err != nil {
+			return nil, err
+		}
+		return nil, ErrSessionInsufficientBalance
+	}
+
+	var currentUser models.LicenseUser
+	if err := tx.Where("user_id = ? AND app_id = ?", user.UserID, user.AppID).First(&currentUser).Error; err != nil {
+		tx.Rollback()
+		return nil, err
+	}
+	operation.Status = models.BillingOperationStatusSuccess
+	operation.BalanceTime = currentUser.BalanceTime
+	operation.BalancePoints = currentUser.BalancePoints
+	if err := tx.Save(&operation).Error; err != nil {
+		tx.Rollback()
+		return nil, err
+	}
+	if err := tx.Commit().Error; err != nil {
+		return nil, err
+	}
+
+	user.BalancePoints = currentUser.BalancePoints
+	return &DeductPointsResult{
+		Deducted:      points,
+		BalancePoints: currentUser.BalancePoints,
+	}, nil
+}
+
+func (s *SessionService) deductPointsOnce(user *models.LicenseUser, points int) (*DeductPointsResult, error) {
 	result := s.db.Model(&models.LicenseUser{}).
 		Where("user_id = ? AND app_id = ? AND balance_points >= ?", user.UserID, user.AppID, points).
 		UpdateColumn("balance_points", gorm.Expr("balance_points - ?", points))
@@ -691,6 +778,25 @@ func (s *SessionService) DeductPoints(user *models.LicenseUser, points int) (*De
 	return &DeductPointsResult{
 		Deducted:      points,
 		BalancePoints: currentUser.BalancePoints,
+	}, nil
+}
+
+func (s *SessionService) findBillingOperation(user *models.LicenseUser, idempotencyKey, operationType string) (*models.BillingOperation, error) {
+	var operation models.BillingOperation
+	if err := s.db.Where("app_id = ? AND user_id = ? AND idempotency_key = ? AND type = ?",
+		user.AppID, user.UserID, idempotencyKey, operationType).First(&operation).Error; err != nil {
+		return nil, err
+	}
+	return &operation, nil
+}
+
+func billingOperationDeductPointsResult(operation *models.BillingOperation) (*DeductPointsResult, error) {
+	if operation.Status != models.BillingOperationStatusSuccess {
+		return nil, ErrSessionInsufficientBalance
+	}
+	return &DeductPointsResult{
+		Deducted:      operation.Amount,
+		BalancePoints: operation.BalancePoints,
 	}, nil
 }
 

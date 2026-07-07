@@ -226,14 +226,15 @@ func InitDatabase() error {
 			&models.Announcement{},
 			&models.AnnouncementReceipt{},
 			&models.AnnouncementTask{},
-				// async outbox queue
-				&models.OutboxTask{},
-				// task queue
-				&models.QueueTask{},
+			// async outbox queue
+			&models.OutboxTask{},
+			// task queue
+			&models.QueueTask{},
 			// 日志
 			&models.OperationLog{},
 			&models.ActivationLog{},
 			&models.BalanceLog{},
+			&models.BillingOperation{},
 			&models.UnbindLog{},
 			&models.CompensationRecord{},
 			&models.SalesRecord{},

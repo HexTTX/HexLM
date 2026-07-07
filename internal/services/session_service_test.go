@@ -54,7 +54,7 @@ func setupSessionServiceTestDB(t *testing.T) *gorm.DB {
 
 	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&models.App{}, &models.LicenseUser{}, &models.Session{}, &models.Card{}, &models.UnbindLog{}, &models.BalanceLog{}))
+	require.NoError(t, db.AutoMigrate(&models.App{}, &models.LicenseUser{}, &models.Session{}, &models.Card{}, &models.UnbindLog{}, &models.BalanceLog{}, &models.BillingOperation{}))
 	core.DB = db
 	core.Cache = nil
 	kit.Logger = zap.NewNop()
@@ -537,6 +537,32 @@ func TestSessionServiceDeductPoints(t *testing.T) {
 	require.Equal(t, 4, result.Deducted)
 	require.Equal(t, 6, result.BalancePoints)
 	require.Equal(t, 6, user.BalancePoints)
+
+	var storedUser models.LicenseUser
+	require.NoError(t, db.Where("user_id = ?", user.UserID).First(&storedUser).Error)
+	require.Equal(t, 6, storedUser.BalancePoints)
+}
+
+func TestSessionServiceDeductPointsIdempotentReturnsOriginalResult(t *testing.T) {
+	db := setupSessionServiceTestDB(t)
+	service := NewSessionService(db)
+	user := &models.LicenseUser{
+		UserID:        "user-deduct-idempotent",
+		AppID:         "app-deduct-idempotent",
+		Username:      "deduct_idempotent",
+		Status:        models.UserStatusActive,
+		BalancePoints: 10,
+	}
+	require.NoError(t, db.Create(user).Error)
+
+	first, err := service.DeductPointsIdempotent(user, 4, "op-deduct-points")
+	require.NoError(t, err)
+	require.Equal(t, 6, first.BalancePoints)
+
+	second, err := service.DeductPointsIdempotent(user, 4, "op-deduct-points")
+	require.NoError(t, err)
+	require.Equal(t, 4, second.Deducted)
+	require.Equal(t, 6, second.BalancePoints)
 
 	var storedUser models.LicenseUser
 	require.NoError(t, db.Where("user_id = ?", user.UserID).First(&storedUser).Error)

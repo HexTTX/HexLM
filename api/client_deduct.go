@@ -14,8 +14,9 @@ import (
 )
 
 type DeductPointsRequest struct {
-	Points int    `json:"points" binding:"required,min=1"`
-	Reason string `json:"reason"`
+	Points         int    `json:"points" binding:"required,min=1"`
+	Reason         string `json:"reason"`
+	IdempotencyKey string `json:"idempotency_key"`
 }
 
 // ClientDeductPoints 扣除点数
@@ -41,7 +42,7 @@ func ClientDeductPoints(c *gin.Context) {
 		return
 	}
 
-	result, err := serviceProvider().Session().DeductPoints(user, req.Points)
+	result, err := serviceProvider().Session().DeductPointsIdempotent(user, req.Points, req.IdempotencyKey)
 	if err != nil {
 		fields := append(kit.LogRequestFields(c, session.SessionID),
 			zap.String(kit.LogFieldAppID, app.AppID),
