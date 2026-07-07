@@ -27,6 +27,12 @@ func ClientHeartbeat(c *gin.Context) {
 		return
 	}
 
+	allowed, errMsg := checkRateLimit(c, 500*time.Millisecond, 5)
+	if !allowed {
+		kit.RateLimitedWithMessage(c, errMsg)
+		return
+	}
+
 	heartbeat, err := serviceProvider().Session().ProcessHeartbeat(app, session, user, c.ClientIP(), time.Now())
 	if err != nil {
 		kit.SystemError(c)
@@ -52,6 +58,12 @@ func ClientVerify(c *gin.Context) {
 	user := middleware.GetUserFromContext(c)
 	if app == nil || user == nil {
 		kit.UserNotLogin(c)
+		return
+	}
+
+	allowed, errMsg := checkRateLimit(c, 200*time.Millisecond, 20)
+	if !allowed {
+		kit.RateLimitedWithMessage(c, errMsg)
 		return
 	}
 

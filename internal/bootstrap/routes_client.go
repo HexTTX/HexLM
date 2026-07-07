@@ -63,6 +63,7 @@ func registerClientRoutes(r *gin.Engine) {
 	// 需要会话认证的接口
 	clientAuth := r.Group("/client")
 	clientAuth.Use(middleware.LocaleMiddleware())
+	clientAuth.Use(middleware.GlobalRateLimitMiddleware(500*time.Millisecond, 20))
 	clientAuth.Use(middleware.ClientAuth(), middleware.SessionAuth(), middleware.ResponseEncryption())
 	{
 		clientAuth.POST("/logout", api.ClientLogout)

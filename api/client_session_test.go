@@ -11,6 +11,7 @@ import (
 
 	"hexlm/database/core"
 	"hexlm/database/models"
+	"hexlm/internal/kit"
 
 	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"
@@ -23,6 +24,7 @@ func setupClientSessionTestEnv(t *testing.T) (*gorm.DB, models.App, models.Licen
 	t.Helper()
 
 	oldDB := core.DB
+	oldLimiter := kit.GlobalRateLimiter
 	t.Cleanup(func() {
 		if core.DB != nil {
 			if sqlDB, err := core.DB.DB(); err == nil {
@@ -30,7 +32,9 @@ func setupClientSessionTestEnv(t *testing.T) (*gorm.DB, models.App, models.Licen
 			}
 		}
 		core.DB = oldDB
+		kit.GlobalRateLimiter = oldLimiter
 	})
+	kit.InitRateLimiter(true, "token_bucket", 1000, 1000, time.Minute)
 
 	gin.SetMode(gin.TestMode)
 	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
@@ -113,6 +117,12 @@ func TestClientHeartbeatDoesNotDirectlyUseCoreDB(t *testing.T) {
 
 func TestClientHeartbeatDoesNotUseDeductErrorCode(t *testing.T) {
 	assertHandlerDoesNotCall(t, "ClientHeartbeat", "DeductFailed")
+}
+
+func TestHighFrequencySessionHandlersCallRateLimit(t *testing.T) {
+	assertHandlerCallsRateLimit(t, "ClientHeartbeat")
+	assertHandlerCallsRateLimit(t, "ClientVerify")
+	assertHandlerCallsRateLimit(t, "ClientAccessDecision")
 }
 
 func TestClientDeductPointsUsesSessionServiceAndKeepsResponseShape(t *testing.T) {
@@ -408,6 +418,43 @@ func assertHandlerDoesNotCall(t *testing.T, handlerName, forbiddenCall string) {
 				return true
 			})
 			require.False(t, found, "%s must not call %s", handlerName, forbiddenCall)
+			return
+		}
+	}
+
+	require.Failf(t, "handler not found", "%s was not found", handlerName)
+}
+
+func assertHandlerCallsRateLimit(t *testing.T, handlerName string) {
+	t.Helper()
+
+	for _, path := range []string{
+		"client_access_decision.go",
+		"client_session.go",
+	} {
+		fileSet := token.NewFileSet()
+		file, err := parser.ParseFile(fileSet, path, nil, 0)
+		require.NoError(t, err)
+
+		for _, decl := range file.Decls {
+			fn, ok := decl.(*ast.FuncDecl)
+			if !ok || fn.Name.Name != handlerName {
+				continue
+			}
+
+			found := false
+			ast.Inspect(fn.Body, func(node ast.Node) bool {
+				call, ok := node.(*ast.CallExpr)
+				if !ok {
+					return true
+				}
+				if ident, ok := call.Fun.(*ast.Ident); ok && ident.Name == "checkRateLimit" {
+					found = true
+					return false
+				}
+				return true
+			})
+			require.True(t, found, "%s must call checkRateLimit", handlerName)
 			return
 		}
 	}

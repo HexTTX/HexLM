@@ -27,6 +27,12 @@ func ClientAccessDecision(c *gin.Context) {
 		return
 	}
 
+	allowed, errMsg := checkRateLimit(c, 100*time.Millisecond, 20)
+	if !allowed {
+		kit.RateLimitedWithMessage(c, errMsg)
+		return
+	}
+
 	var req ClientAccessDecisionRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		kit.ParamError(c)

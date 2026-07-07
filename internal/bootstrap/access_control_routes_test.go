@@ -25,6 +25,7 @@ func setupAccessBoundaryRouteTest(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	oldConfig := config.ConfigData
 	oldSecret := kit.SecretKey
+	oldLimiter := kit.GlobalRateLimiter
 
 	config.ConfigData = config.DefaultConfig()
 	config.ConfigData.JWT.Secret = "test-access-boundary-secret-32-bytes"
@@ -36,7 +37,9 @@ func setupAccessBoundaryRouteTest(t *testing.T) {
 	t.Cleanup(func() {
 		config.ConfigData = oldConfig
 		kit.SecretKey = oldSecret
+		kit.GlobalRateLimiter = oldLimiter
 	})
+	kit.InitRateLimiter(true, "token_bucket", 1000, 1000, time.Minute)
 }
 
 func performRouteBoundaryRequest(router http.Handler, method, path, token string) *httptest.ResponseRecorder {
