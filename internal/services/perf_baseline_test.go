@@ -89,6 +89,10 @@ func runBenchByName(t *testing.T, name string) testing.BenchmarkResult {
 				BenchmarkSessionServiceBuildSessionAuthContextSQLite(b)
 			case "BenchmarkClientAuthServiceCheckAccountLoginSQLite":
 				BenchmarkClientAuthServiceCheckAccountLoginSQLite(b)
+			case "BenchmarkClientAuthServiceFinalizeAccountLoginReuseSQLite":
+				BenchmarkClientAuthServiceFinalizeAccountLoginReuseSQLite(b)
+			case "BenchmarkUsageSettlementCursorBatching":
+				BenchmarkUsageSettlementCursorBatching(b)
 			default:
 				b.Fatalf("unknown bench: %s", name)
 			}
@@ -126,9 +130,9 @@ type perfBenchDef struct {
 }
 
 type perfBaselineV struct {
-	BytesPerOp   int64 `json:"bytes_per_op"`
-	AllocsPerOp  int64 `json:"allocs_per_op"`
-	NsPerOpRef   int64 `json:"ns_per_op_ref"`
+	BytesPerOp  int64 `json:"bytes_per_op"`
+	AllocsPerOp int64 `json:"allocs_per_op"`
+	NsPerOpRef  int64 `json:"ns_per_op_ref"`
 }
 
 func loadPerfBaseline(t *testing.T) perfBaseline {

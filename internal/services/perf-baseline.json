@@ -10,6 +10,24 @@
   },
   "benchmarks": [
     {
+      "name": "BenchmarkClientAuthServiceFinalizeAccountLoginReuseSQLite",
+      "what": "account login finalize reuses recent same-device session",
+      "baseline": {
+        "bytes_per_op": 8848,
+        "allocs_per_op": 162,
+        "ns_per_op_ref": 31584
+      }
+    },
+    {
+      "name": "BenchmarkUsageSettlementCursorBatching",
+      "what": "group identical settlement cursor updates into batches",
+      "baseline": {
+        "bytes_per_op": 60473,
+        "allocs_per_op": 800,
+        "ns_per_op_ref": 47205
+      }
+    },
+    {
       "name": "BenchmarkSessionServiceProcessHeartbeatSQLite",
       "what": "client heartbeat: update session + deduct time balance",
       "baseline": {

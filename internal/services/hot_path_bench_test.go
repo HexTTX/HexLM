@@ -207,3 +207,86 @@ func BenchmarkClientAuthServiceCheckAccountLoginSQLite(b *testing.B) {
 		}
 	}
 }
+
+func BenchmarkClientAuthServiceFinalizeAccountLoginReuseSQLite(b *testing.B) {
+	db := setupHotPathBenchDB(b, &models.LicenseUser{}, &models.Session{})
+	service := NewClientAuthService(db)
+	base := time.Now()
+	app := &models.App{
+		AppID:              "bench-login-reuse-app",
+		HeartbeatInterval:  60,
+		BindDevice:         true,
+		AllowMultiInstance: false,
+		AllowMultiDevice:   false,
+	}
+	user := &models.LicenseUser{
+		UserID:         "bench-login-reuse-user",
+		AppID:          app.AppID,
+		Username:       "bench-login-reuse-user",
+		Status:         models.UserStatusActive,
+		DeviceID:       "bench-device",
+		LoginCount:     1,
+		LoginFailCount: 1,
+	}
+	session := &models.Session{
+		SessionID:       "bench-login-reuse-session",
+		SessionToken:    "bench-login-reuse-token",
+		AppID:           app.AppID,
+		UserID:          user.UserID,
+		DeviceID:        user.DeviceID,
+		Status:          models.SessionStatusOnline,
+		LastHeartbeatAt: base,
+		LastSettledAt:   base,
+	}
+	if err := db.Create(user).Error; err != nil {
+		b.Fatal(err)
+	}
+	if err := db.Create(session).Error; err != nil {
+		b.Fatal(err)
+	}
+
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		result, err := service.FinalizeAccountLogin(AccountLoginFinalizeInput{
+			App:        app,
+			User:       user,
+			DeviceID:   user.DeviceID,
+			DeviceInfo: "Windows 11",
+			IP:         "127.0.0.1",
+			UserAgent:  "HexLM-Bench",
+			Now:        base.Add(time.Duration(i%30) * time.Second),
+		})
+		if err != nil {
+			b.Fatal(err)
+		}
+		if result.SessionToken != session.SessionToken {
+			b.Fatalf("expected reused session token %s, got %s", session.SessionToken, result.SessionToken)
+		}
+	}
+}
+
+func BenchmarkUsageSettlementCursorBatching(b *testing.B) {
+	cursorBase := time.Date(2026, 5, 6, 10, 0, 0, 0, time.UTC)
+	updates := make([]settlementCursorUpdate, 256)
+	for i := range updates {
+		group := i % 4
+		cursor := cursorBase.Add(time.Duration(group) * time.Minute)
+		elapsed := group + 1
+		updates[i] = settlementCursorUpdate{
+			SessionID:    fmt.Sprintf("bench-settlement-session-%03d", i),
+			Cursor:       cursor,
+			SettledUntil: cursor.Add(time.Duration(elapsed) * time.Minute),
+			Elapsed:      elapsed,
+		}
+	}
+
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		batches := groupSettlementCursorUpdates(updates)
+		if len(batches) != 4 {
+			b.Fatalf("expected 4 batches, got %d", len(batches))
+		}
+	}
+}
