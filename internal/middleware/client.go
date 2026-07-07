@@ -896,6 +896,10 @@ func ClientAuth() gin.HandlerFunc {
 			respondError(c, http.StatusUnauthorized, "应用不存在或已禁用")
 			return
 		}
+		if requiresSignedClientRequest(app.EncryptionMode) && app.SignKey == "" {
+			respondError(c, http.StatusUnauthorized, "应用未配置签名密钥")
+			return
+		}
 
 		// 获取请求路径（用于签名验证）
 		requestPath := c.Request.URL.Path
@@ -1113,6 +1117,10 @@ func resolveLightweightKey(appID, versionID string, app *models.App) (string, er
 		return "", errors.New("版本未配置版本密钥")
 	}
 	return versionInfo.ConfigSignKey, nil
+}
+
+func requiresSignedClientRequest(encryptionMode string) bool {
+	return encryptionMode != "stone" && encryptionMode != "plain"
 }
 
 // ========== 响应加密中间件 ==========

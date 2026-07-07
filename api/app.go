@@ -287,6 +287,11 @@ func CreateApp(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "生成应用密钥失败，请稍后再试"})
 		return
 	}
+	signKey, err := kit.GenerateSecretKey() // 请求/响应签名密钥
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "生成应用密钥失败，请稍后再试"})
+		return
+	}
 
 	app := models.App{
 		Name:             req.Name,
@@ -294,12 +299,13 @@ func CreateApp(c *gin.Context) {
 		AppID:            kit.GenerateAppID(),
 		SecretKey:        secretKey,      // 向后兼容
 		ObfuscationKey:   obfuscationKey, // 向后兼容
-		MLKEMPublicKey:   mlkemPub,       // 超前模式 - MLKEM 公钥
-		MLKEMPrivateKey:  mlkemPriv,      // 超前模式 - MLKEM 私钥
-		EdPublicKey:      edPub,          // 所有模式 - Ed25519 公钥
-		EdPrivateKey:     edPriv,         // 所有模式 - Ed25519 私钥
-		X25519PublicKey:  x25519Pub,      // 高效/混淆模式 - X25519 公钥
-		X25519PrivateKey: x25519Priv,     // 高效/混淆模式 - X25519 私钥
+		SignKey:          signKey,
+		MLKEMPublicKey:   mlkemPub,   // 超前模式 - MLKEM 公钥
+		MLKEMPrivateKey:  mlkemPriv,  // 超前模式 - MLKEM 私钥
+		EdPublicKey:      edPub,      // 所有模式 - Ed25519 公钥
+		EdPrivateKey:     edPriv,     // 所有模式 - Ed25519 私钥
+		X25519PublicKey:  x25519Pub,  // 高效/混淆模式 - X25519 公钥
+		X25519PrivateKey: x25519Priv, // 高效/混淆模式 - X25519 私钥
 		UserID:           userID,
 		// 从配置文件读取默认值
 		EncryptionMode: func() string {

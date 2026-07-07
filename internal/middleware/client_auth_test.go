@@ -121,6 +121,28 @@ func TestClientAuthRejectsMissingSignWhenSignKeyConfigured(t *testing.T) {
 	require.Contains(t, rec.Body.String(), "缺少请求签名")
 }
 
+func TestClientAuthRejectsEncryptedAppWithoutSignKey(t *testing.T) {
+	db := setupClientAuthMiddlewareTest(t)
+	require.NoError(t, db.Create(&models.App{
+		AppID:          "app-missing-sign-key",
+		UserID:         "owner-1",
+		Name:           "Missing Sign Key",
+		Status:         "active",
+		EncryptionMode: "dynamic",
+	}).Error)
+
+	req := httptest.NewRequest(http.MethodPost, "/client", strings.NewReader(""))
+	req.Header.Set("X-App-ID", "app-missing-sign-key")
+	req.Header.Set("X-Timestamp", strconv.FormatInt(time.Now().Unix(), 10))
+	req.Header.Set("X-Nonce", "nonce-missing-sign-key")
+	rec := httptest.NewRecorder()
+
+	clientAuthTestRouter().ServeHTTP(rec, req)
+
+	require.Equal(t, http.StatusUnauthorized, rec.Code)
+	require.Contains(t, rec.Body.String(), "应用未配置签名密钥")
+}
+
 func TestClientAuthRejectsMissingAppID(t *testing.T) {
 	_ = setupClientAuthMiddlewareTest(t)
 
