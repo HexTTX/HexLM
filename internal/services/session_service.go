@@ -177,7 +177,10 @@ func (s *SessionService) BuildSessionAuthContext(token string) (*SessionAuthCont
 	}
 
 	var user models.LicenseUser
-	if err := s.db.Where("user_id = ?", session.UserID).First(&user).Error; err != nil {
+	if err := s.db.
+		Select("user_id", "app_id", "username", "status", "balance_time", "balance_points").
+		Where("user_id = ? AND app_id = ?", session.UserID, session.AppID).
+		First(&user).Error; err != nil {
 		return &SessionAuthContext{App: app, Session: session, Failure: SessionAuthFailureMissingUser}, nil
 	}
 

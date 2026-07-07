@@ -173,6 +173,46 @@ func TestSessionServiceBuildSessionAuthContextBannedUser(t *testing.T) {
 	require.Equal(t, user.UserID, result.User.UserID)
 }
 
+func TestSessionServiceBuildSessionAuthContextLoadsOnlyRuntimeUserFields(t *testing.T) {
+	db := setupSessionServiceTestDB(t)
+	service := NewSessionService(db)
+	app := models.App{AppID: "app-session-auth-slim-user", Name: "Session Auth Slim User", HeartbeatInterval: 60}
+	user := models.LicenseUser{
+		UserID:        "user-session-auth-slim-user",
+		AppID:         app.AppID,
+		Username:      "session_auth_slim_user",
+		PasswordHash:  "sensitive-password-hash",
+		Email:         "sensitive@example.test",
+		Phone:         "13800138000",
+		Status:        models.UserStatusActive,
+		BalanceTime:   123,
+		BalancePoints: 456,
+	}
+	session := models.Session{
+		SessionID:       "session-auth-slim-user",
+		AppID:           app.AppID,
+		UserID:          user.UserID,
+		SessionToken:    "token-session-auth-slim-user",
+		Status:          models.SessionStatusOnline,
+		LastHeartbeatAt: time.Now(),
+	}
+	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&app).Error)
+	require.NoError(t, db.Create(&user).Error)
+	require.NoError(t, db.Create(&session).Error)
+
+	result, err := service.BuildSessionAuthContext(session.SessionToken)
+	require.NoError(t, err)
+	require.Empty(t, result.Failure)
+	require.Equal(t, user.UserID, result.User.UserID)
+	require.Equal(t, user.AppID, result.User.AppID)
+	require.Equal(t, user.Status, result.User.Status)
+	require.Equal(t, user.BalanceTime, result.User.BalanceTime)
+	require.Equal(t, user.BalancePoints, result.User.BalancePoints)
+	require.Empty(t, result.User.PasswordHash)
+	require.Empty(t, result.User.Email)
+	require.Empty(t, result.User.Phone)
+}
+
 func TestSessionServiceProcessHeartbeatDeductsTimeAndRefreshesSession(t *testing.T) {
 	db := setupSessionServiceTestDB(t)
 	service := NewSessionService(db)
