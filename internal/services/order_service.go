@@ -221,12 +221,36 @@ func (s *OrderService) FinishRecharging(orderID string, success bool) error {
 // DeliverOrder 发货订单
 // 如果订单关联用户，为用户充值余额
 func (s *OrderService) DeliverOrder(order *models.Order) error {
-	// 更新订单状态
+	if canDeliver, msg := s.CanDeliver(order); !canDeliver {
+		return fmt.Errorf("%s", msg)
+	}
+
 	now := time.Now()
-	if err := s.db.Model(order).Updates(map[string]interface{}{
-		"status":       models.OrderStatusDelivered,
-		"delivered_at": now,
-	}).Error; err != nil {
+	if err := s.db.Transaction(func(tx *gorm.DB) error {
+		if order.UserID != "" {
+			if err := s.rechargeUserFromOrderTx(tx, order, "订单充值"); err != nil {
+				kit.Logger.Error("订单发货：用户充值失败",
+					zap.String("order_no", order.OrderID),
+					zap.String("user_id", order.UserID),
+					zap.Error(err))
+				return err
+			}
+		}
+
+		result := tx.Model(&models.Order{}).
+			Where("order_id = ? AND status = ?", order.OrderID, models.OrderStatusPaid).
+			Updates(map[string]interface{}{
+				"status":       models.OrderStatusDelivered,
+				"delivered_at": now,
+			})
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected == 0 {
+			return fmt.Errorf("订单状态已变化，无法发货")
+		}
+		return nil
+	}); err != nil {
 		kit.Logger.Error("订单发货失败",
 			zap.String("order_no", order.OrderID),
 			zap.String("app_id", order.AppID),
@@ -234,31 +258,36 @@ func (s *OrderService) DeliverOrder(order *models.Order) error {
 		return err
 	}
 
-	// 如果订单关联了用户，为用户充值
-	if order.UserID != "" {
-		s.rechargeUserFromOrder(order)
-	}
-
 	// 清除订单统计缓存
 	core.CacheDelete(fmt.Sprintf("order_stats:%s", order.AppID))
+	order.Status = models.OrderStatusDelivered
+	order.DeliveredAt = &now
 
-	kit.Logger.Info("订单发货成功",
-		zap.String("order_no", order.OrderID),
-		zap.String("app_id", order.AppID),
-		zap.String("username", order.Username),
-		zap.Int("time_value", order.TimeValue),
-		zap.Int("points_value", order.PointsValue))
+	if order.UserID == "" {
+		kit.Logger.Info("匿名订单发货成功",
+			zap.String("order_no", order.OrderID),
+			zap.String("app_id", order.AppID))
+	} else {
+		kit.Logger.Info("订单发货成功",
+			zap.String("order_no", order.OrderID),
+			zap.String("app_id", order.AppID),
+			zap.String("user_id", order.UserID),
+			zap.String("username", order.Username),
+			zap.Int("time_value", order.TimeValue),
+			zap.Int("points_value", order.PointsValue))
+	}
 
 	return nil
 }
 
 // rechargeUserFromOrder 为用户充值订单对应的余额
-func (s *OrderService) rechargeUserFromOrder(order *models.Order) {
+func (s *OrderService) rechargeUserFromOrder(order *models.Order) error {
 	if err := s.RechargeUserFromOrder(order, "订单充值"); err != nil {
-		kit.Logger.Warn("订单发货：关联用户不存在",
+		kit.Logger.Warn("订单发货：用户充值失败",
 			zap.String("order_no", order.OrderID),
-			zap.String("user_id", order.UserID))
-		return
+			zap.String("user_id", order.UserID),
+			zap.Error(err))
+		return err
 	}
 
 	kit.Logger.Info("订单发货：用户余额已充值",
@@ -267,6 +296,7 @@ func (s *OrderService) rechargeUserFromOrder(order *models.Order) {
 		zap.String("username", order.Username),
 		zap.Int("time_value", order.TimeValue),
 		zap.Int("points_value", order.PointsValue))
+	return nil
 }
 
 // RechargeUserFromOrder 为用户充值订单对应的余额并写入余额日志。
@@ -276,41 +306,45 @@ func (s *OrderService) RechargeUserFromOrder(order *models.Order, remark string)
 	}
 
 	return s.db.Transaction(func(tx *gorm.DB) error {
-		var user models.LicenseUser
-		if err := tx.Where("user_id = ?", order.UserID).First(&user).Error; err != nil {
-			return err
-		}
-
-		beforeTime := user.BalanceTime
-		beforePoints := user.BalancePoints
-		afterTime := beforeTime + order.TimeValue
-		afterPoints := beforePoints + order.PointsValue
-		updates := map[string]interface{}{
-			"balance_time":   afterTime,
-			"balance_points": afterPoints,
-		}
-		if err := tx.Model(&user).Updates(updates).Error; err != nil {
-			return err
-		}
-
-		balanceLog := models.BalanceLog{
-			UserID:        user.UserID,
-			AppID:         order.AppID,
-			LicenseUserID: user.UserID,
-			Username:      user.Username,
-			Type:          models.BalanceLogTypeRecharge,
-			TimeChange:    order.TimeValue,
-			PointsChange:  order.PointsValue,
-			BeforeTime:    beforeTime,
-			BeforePoints:  beforePoints,
-			AfterTime:     afterTime,
-			AfterPoints:   afterPoints,
-			RelatedType:   "order",
-			RelatedID:     order.OrderID,
-			Remark:        remark,
-		}
-		return tx.Create(&balanceLog).Error
+		return s.rechargeUserFromOrderTx(tx, order, remark)
 	})
+}
+
+func (s *OrderService) rechargeUserFromOrderTx(tx *gorm.DB, order *models.Order, remark string) error {
+	var user models.LicenseUser
+	if err := tx.Where("user_id = ?", order.UserID).First(&user).Error; err != nil {
+		return err
+	}
+
+	beforeTime := user.BalanceTime
+	beforePoints := user.BalancePoints
+	afterTime := beforeTime + order.TimeValue
+	afterPoints := beforePoints + order.PointsValue
+	updates := map[string]interface{}{
+		"balance_time":   afterTime,
+		"balance_points": afterPoints,
+	}
+	if err := tx.Model(&user).Updates(updates).Error; err != nil {
+		return err
+	}
+
+	balanceLog := models.BalanceLog{
+		UserID:        user.UserID,
+		AppID:         order.AppID,
+		LicenseUserID: user.UserID,
+		Username:      user.Username,
+		Type:          models.BalanceLogTypeRecharge,
+		TimeChange:    order.TimeValue,
+		PointsChange:  order.PointsValue,
+		BeforeTime:    beforeTime,
+		BeforePoints:  beforePoints,
+		AfterTime:     afterTime,
+		AfterPoints:   afterPoints,
+		RelatedType:   "order",
+		RelatedID:     order.OrderID,
+		Remark:        remark,
+	}
+	return tx.Create(&balanceLog).Error
 }
 
 // UpdateOrderStatus 更新订单状态

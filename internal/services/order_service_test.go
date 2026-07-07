@@ -185,6 +185,41 @@ func TestOrderServiceDeliverOrderAndRechargeUser(t *testing.T) {
 	require.NotNil(t, delivered.DeliveredAt)
 }
 
+func TestOrderServiceDeliverOrderRollsBackWhenRechargeFails(t *testing.T) {
+	db := setupOrderServiceTestDB(t)
+	service := NewOrderService(db)
+	order := &models.Order{OrderID: "order-missing-user", OrderNo: "ORD-MISSING", AppID: "app-1", UserID: "missing-user", Username: "ghost", Status: models.OrderStatusPaid, TimeValue: 10, PointsValue: 3}
+	require.NoError(t, db.Create(order).Error)
+
+	err := service.DeliverOrder(order)
+	require.Error(t, err)
+
+	stored, err := service.GetOrderByID("order-missing-user")
+	require.NoError(t, err)
+	require.Equal(t, models.OrderStatusPaid, stored.Status)
+	require.Nil(t, stored.DeliveredAt)
+
+	var balanceLogCount int64
+	require.NoError(t, db.Model(&models.BalanceLog{}).Where("related_id = ?", "order-missing-user").Count(&balanceLogCount).Error)
+	require.Zero(t, balanceLogCount)
+}
+
+func TestOrderServiceDeliverOrderRejectsNonPaidOrder(t *testing.T) {
+	db := setupOrderServiceTestDB(t)
+	service := NewOrderService(db)
+	order := &models.Order{OrderID: "order-pending-deliver", OrderNo: "ORD-PENDING-DELIVER", AppID: "app-1", Status: models.OrderStatusPending}
+	require.NoError(t, db.Create(order).Error)
+
+	err := service.DeliverOrder(order)
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "只能发货已支付的订单")
+
+	stored, err := service.GetOrderByID("order-pending-deliver")
+	require.NoError(t, err)
+	require.Equal(t, models.OrderStatusPending, stored.Status)
+	require.Nil(t, stored.DeliveredAt)
+}
+
 func TestOrderServiceRechargeUserFromOrderManualRemark(t *testing.T) {
 	db := setupOrderServiceTestDB(t)
 	service := NewOrderService(db)
