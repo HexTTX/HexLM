@@ -540,7 +540,7 @@ func BuildApiDocs() gin.H {
 						schemaField("server_time", "number", true),
 					),
 				}),
-				endpointWithSchema("POST", "/client/logout", "退出登录", "注销当前会话令牌", true, []gin.H{}, `{"code":100,"message":"登出成功"}`, []gin.H{
+				endpointWithSchema("POST", "/client/logout", "退出登录", "补结算当前计时会话并注销会话令牌", true, []gin.H{}, `{"code":100,"message":"登出成功"}`, []gin.H{
 					schemaField("code", "number", true),
 					schemaField("message", "string", true),
 				}),

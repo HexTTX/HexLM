@@ -110,12 +110,18 @@ withAuthorizedFeature(feature_code, quantity, context, callback)
 
 ## 计时扣费策略
 
-当前计时从 heartbeat handler 中拆出，改由 UsageSettlement / BillingSettlement 边界处理 `balance_time`。SDK 应配合后端提高准确性：
+当前计时从 heartbeat handler 中拆出，改由 UsageSettlement / BillingSettlement 边界处理 `balance_time`。当前后端落地口径如下：
+
+- 定时任务每分钟扫描 `online` 且 `last_heartbeat_at > last_settled_at` 的计时会话，按服务端记录的活跃区间扣减 `balance_time`。
+- 客户端主动 `logout` 时，后端会先把当前会话活跃时间推进到登出时间并补结算，再将会话置为离线。
+- 结算把余额扣到 0 时，用户状态更新为 `expired`；如果应用未开启 `allow_expired_login`，该用户在线会话同步置为 `offline` 并清理会话缓存。
+- 如果应用开启 `allow_expired_login`，余额耗尽后会话可保持在线，但授权决策应进入受限状态。
+
+SDK 应配合后端提高准确性：
 
 - SDK 按后端返回 `next_heartbeat` 发送心跳，但心跳本身不触发余额扣减语义。
 - SDK 不允许客户端自行上报“本次扣几分钟”。
 - 后端以服务端时间、session `last_heartbeat_at` 和 `last_settled_at` 结算游标计算可扣减区间。
-- 单次结算应有最大上限，避免长时间断线后一次性异常扣费。
 - SDK 异常退出后，后端通过心跳超时确定最后可结算活跃区间。
 
 建议 usage settlement 策略字段：
@@ -128,7 +134,7 @@ withAuthorizedFeature(feature_code, quantity, context, callback)
 | `idle_policy` | 空闲是否计费 |
 | `multi_instance_policy` | 多实例是否分别计费 |
 
-当前后端已经具备独立 usage settlement 服务边界。后续 SDK 如需上报运行状态，应通过策略/风险接口扩展，而不是重新塞回 heartbeat。
+当前后端已经具备独立 usage settlement 服务边界和 logout 补结算触发点。后续 SDK 如需上报运行状态，应通过策略/风险接口扩展，而不是重新塞回 heartbeat。
 
 ## 幂等与重试
 
@@ -195,6 +201,8 @@ app_id:user_id:session_id:feature_code:client_operation_uuid
 | 不允许多开 | 同设备只保留一个活跃实例 |
 | 允许多开 | 每个实例有 `instance_id`，可按策略分别计费 |
 | 心跳超时 | 标记离线，停止继续扩展可结算活跃区间 |
+| 主动登出 | 补结算到登出时间，然后标记离线 |
+| 余额耗尽 | 用户过期；未开启过期登录时同步踢下线 |
 | 异常退出 | 下次启动上报 `last_shutdown_type` |
 
 计时扣费建议优先保守，避免异常情况下明显多扣；但对于恶意断网逃避扣费，应通过离线策略和风险分处理。
