@@ -58,6 +58,8 @@ var (
 	ErrTrialRecordCreate = errors.New("trial record create failed")
 )
 
+const AccountLoginStatsPersistInterval = 5 * time.Minute
+
 // ClientAuthService 客户端认证服务
 type ClientAuthService struct {
 	db          *gorm.DB
@@ -1967,28 +1969,47 @@ func (s *ClientAuthService) FinalizeAccountLogin(input AccountLoginFinalizeInput
 		return nil, err
 	}
 
-	nextLoginCount := input.User.LoginCount + 1
-	if err := s.db.Model(input.User).Updates(map[string]interface{}{
-		"login_count":      nextLoginCount,
-		"login_fail_count": 0,
-		"last_login_at":    now,
-		"last_login_ip":    input.IP,
-	}).Error; err != nil {
-		kit.Logger.Error("账密登录更新登录信息失败",
-			zap.String("app_id", input.App.AppID),
-			zap.String("user_id", input.User.UserID),
-			zap.Error(err))
-	} else {
-		input.User.LoginCount = nextLoginCount
-		input.User.LoginFailCount = 0
-		input.User.LastLoginAt = &now
-		input.User.LastLoginIP = input.IP
+	if shouldPersistAccountLoginStats(input.User, input.IP, now) {
+		nextLoginCount := input.User.LoginCount + 1
+		if err := s.db.Model(input.User).Updates(map[string]interface{}{
+			"login_count":      nextLoginCount,
+			"login_fail_count": 0,
+			"last_login_at":    now,
+			"last_login_ip":    input.IP,
+		}).Error; err != nil {
+			kit.Logger.Error("账密登录更新登录信息失败",
+				zap.String("app_id", input.App.AppID),
+				zap.String("user_id", input.User.UserID),
+				zap.Error(err))
+		} else {
+			input.User.LoginCount = nextLoginCount
+			input.User.LoginFailCount = 0
+			input.User.LastLoginAt = &now
+			input.User.LastLoginIP = input.IP
+		}
 	}
 
 	return &AccountLoginFinalizeResult{
 		Session:      session,
 		SessionToken: sessionToken,
 	}, nil
+}
+
+func shouldPersistAccountLoginStats(user *models.LicenseUser, ip string, now time.Time) bool {
+	if user == nil || user.LastLoginAt == nil || user.LastLoginAt.IsZero() {
+		return true
+	}
+	if user.LoginFailCount > 0 {
+		return true
+	}
+	if user.LastLoginIP != ip {
+		return true
+	}
+	elapsed := now.Sub(*user.LastLoginAt)
+	if elapsed < 0 {
+		return true
+	}
+	return elapsed >= AccountLoginStatsPersistInterval
 }
 
 func (s *ClientAuthService) controlLoginSessions(app *models.App, user *models.LicenseUser, deviceID string) {

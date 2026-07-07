@@ -2137,6 +2137,55 @@ func TestClientAuthServiceFinalizeAccountLoginCreatesSessionAndUpdatesUser(t *te
 	require.Equal(t, "127.0.0.10", storedUser.LastLoginIP)
 }
 
+func TestClientAuthServiceFinalizeAccountLoginSkipsRecentLoginStatsUpdate(t *testing.T) {
+	db := setupClientAuthServiceTestDB(t)
+	service := NewClientAuthService(db)
+	now := time.Date(2026, 5, 6, 12, 0, 0, 0, time.UTC)
+	lastLoginAt := now.Add(-2 * time.Minute)
+	app := &models.App{
+		AppID:              "app-account-login-stats-throttle",
+		AllowMultiInstance: true,
+		AllowMultiDevice:   true,
+	}
+	user := &models.LicenseUser{
+		UserID:         "user-account-login-stats-throttle",
+		AppID:          app.AppID,
+		Username:       "stats_throttle_user",
+		Status:         models.UserStatusActive,
+		LoginCount:     7,
+		LastLoginAt:    &lastLoginAt,
+		LastLoginIP:    "127.0.0.20",
+		LoginFailCount: 0,
+	}
+	require.NoError(t, db.Create(user).Error)
+
+	result, err := service.FinalizeAccountLogin(AccountLoginFinalizeInput{
+		App:       app,
+		User:      user,
+		DeviceID:  "device-stats-throttle",
+		IP:        "127.0.0.20",
+		UserAgent: "HexLM-Test",
+		Now:       now,
+	})
+	require.NoError(t, err)
+	require.NotNil(t, result.Session)
+	require.Equal(t, 7, user.LoginCount)
+	require.NotNil(t, user.LastLoginAt)
+	require.True(t, user.LastLoginAt.Equal(lastLoginAt))
+
+	var storedNewSession models.Session
+	require.NoError(t, db.Where("session_token = ?", result.SessionToken).First(&storedNewSession).Error)
+	require.Equal(t, models.SessionStatusOnline, storedNewSession.Status)
+	require.Equal(t, user.UserID, storedNewSession.UserID)
+
+	var storedUser models.LicenseUser
+	require.NoError(t, db.Where("user_id = ?", user.UserID).First(&storedUser).Error)
+	require.Equal(t, 7, storedUser.LoginCount)
+	require.NotNil(t, storedUser.LastLoginAt)
+	require.True(t, storedUser.LastLoginAt.Equal(lastLoginAt))
+	require.Equal(t, "127.0.0.20", storedUser.LastLoginIP)
+}
+
 func TestClientAuthServicePrepareCardLoginRejectsInvalidCards(t *testing.T) {
 	db := setupClientAuthServiceTestDB(t)
 	service := NewClientAuthService(db)
