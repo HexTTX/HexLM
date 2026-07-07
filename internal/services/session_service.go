@@ -234,10 +234,8 @@ func (s *SessionService) CreateSession(user *models.LicenseUser, app *models.App
 func (s *SessionService) controlConcurrentSessions(user *models.LicenseUser, app *models.App, deviceID string) {
 	// 1. 如果不允许多开，踢掉该设备的旧会话
 	if !app.AllowMultiInstance && deviceID != "" {
-		s.db.Model(&models.Session{}).
-			Where("app_id = ? AND user_id = ? AND device_id = ? AND status = ?",
-				app.AppID, user.UserID, deviceID, models.SessionStatusOnline).
-			Update("status", models.SessionStatusOffline)
+		s.markSessionsOffline("app_id = ? AND user_id = ? AND device_id = ? AND status = ?",
+			app.AppID, user.UserID, deviceID, models.SessionStatusOnline)
 	}
 
 	// 2. 检查并限制实例数（允许多开时）
@@ -269,10 +267,8 @@ func (s *SessionService) controlConcurrentSessions(user *models.LicenseUser, app
 
 	// 4. 都不允许多开/多机时，踢掉所有其他会话（单点登录）
 	if !app.AllowMultiInstance && !app.AllowMultiDevice {
-		s.db.Model(&models.Session{}).
-			Where("app_id = ? AND user_id = ? AND status = ?",
-				app.AppID, user.UserID, models.SessionStatusOnline).
-			Update("status", models.SessionStatusOffline)
+		s.markSessionsOffline("app_id = ? AND user_id = ? AND status = ?",
+			app.AppID, user.UserID, models.SessionStatusOnline)
 	}
 }
 
@@ -286,9 +282,7 @@ func (s *SessionService) kickOldestSessions(appID, userID string, count int) {
 		Pluck("session_id", &oldSessionIDs)
 
 	if len(oldSessionIDs) > 0 {
-		s.db.Model(&models.Session{}).
-			Where("session_id IN ?", oldSessionIDs).
-			Update("status", models.SessionStatusOffline)
+		s.markSessionsOffline("session_id IN ?", oldSessionIDs)
 	}
 }
 
@@ -303,10 +297,8 @@ func (s *SessionService) kickOldestDevice(appID, userID, currentDeviceID string)
 		First(&oldestDeviceID)
 
 	if oldestDeviceID != "" {
-		s.db.Model(&models.Session{}).
-			Where("app_id = ? AND user_id = ? AND device_id = ? AND status = ?",
-				appID, userID, oldestDeviceID, models.SessionStatusOnline).
-			Update("status", models.SessionStatusOffline)
+		s.markSessionsOffline("app_id = ? AND user_id = ? AND device_id = ? AND status = ?",
+			appID, userID, oldestDeviceID, models.SessionStatusOnline)
 	}
 }
 
@@ -390,12 +382,26 @@ func deleteSessionTokenCaches(tokens []string) {
 	}
 }
 
+func (s *SessionService) markSessionsOffline(where string, args ...interface{}) (int64, error) {
+	var tokens []string
+	if err := s.db.Model(&models.Session{}).
+		Where(where, args...).
+		Pluck("session_token", &tokens).Error; err != nil {
+		return 0, err
+	}
+	result := s.db.Model(&models.Session{}).
+		Where(where, args...).
+		Update("status", models.SessionStatusOffline)
+	if result.Error != nil {
+		return result.RowsAffected, result.Error
+	}
+	deleteSessionTokenCaches(tokens)
+	return result.RowsAffected, nil
+}
+
 // KickUserSessions 踢出用户所有会话
 func (s *SessionService) KickUserSessions(userID string) (int64, error) {
-	result := s.db.Model(&models.Session{}).
-		Where("user_id = ? AND status = ?", userID, models.SessionStatusOnline).
-		Update("status", models.SessionStatusOffline)
-	return result.RowsAffected, result.Error
+	return s.markSessionsOffline("user_id = ? AND status = ?", userID, models.SessionStatusOnline)
 }
 
 // CleanOfflineSessions 清理离线会话
@@ -856,6 +862,13 @@ func (s *SessionService) UnbindDevice(app *models.App, user *models.LicenseUser,
 		return ErrSessionInsufficientBalance
 	}
 
+	var offlineTokens []string
+	if err := tx.Model(&models.Session{}).
+		Where("app_id = ? AND user_id = ?", app.AppID, user.UserID).
+		Pluck("session_token", &offlineTokens).Error; err != nil {
+		tx.Rollback()
+		return err
+	}
 	if err := tx.Model(&models.Session{}).
 		Where("app_id = ? AND user_id = ?", app.AppID, user.UserID).
 		Update("status", models.SessionStatusOffline).Error; err != nil {
@@ -866,6 +879,7 @@ func (s *SessionService) UnbindDevice(app *models.App, user *models.LicenseUser,
 	if err := tx.Commit().Error; err != nil {
 		return err
 	}
+	deleteSessionTokenCaches(offlineTokens)
 
 	user.DeviceID = ""
 	user.UnbindCountToday = unbindCount
@@ -1085,6 +1099,13 @@ func (s *SessionService) SwitchUserDevice(app *models.App, user *models.LicenseU
 		tx.Rollback()
 		return nil, fmt.Errorf("设备换绑条件已变化，请重试")
 	}
+	var offlineTokens []string
+	if err := tx.Model(&models.Session{}).
+		Where("app_id = ? AND user_id = ?", app.AppID, lockedUser.UserID).
+		Pluck("session_token", &offlineTokens).Error; err != nil {
+		tx.Rollback()
+		return nil, err
+	}
 	if err := tx.Model(&models.Session{}).
 		Where("app_id = ? AND user_id = ?", app.AppID, lockedUser.UserID).
 		Update("status", models.SessionStatusOffline).Error; err != nil {
@@ -1118,6 +1139,7 @@ func (s *SessionService) SwitchUserDevice(app *models.App, user *models.LicenseU
 	if err := tx.Commit().Error; err != nil {
 		return nil, err
 	}
+	deleteSessionTokenCaches(offlineTokens)
 
 	user.DeviceID = newDeviceID
 	user.UnbindCountToday = lockedUser.UnbindCountToday + 1

@@ -2,6 +2,8 @@ package services
 
 import (
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"testing"
 	"time"
@@ -11,6 +13,7 @@ import (
 	"hexlm/database/models"
 	"hexlm/internal/kit"
 
+	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
@@ -730,6 +733,49 @@ func TestSessionServiceKickSessionDeletesSessionCache(t *testing.T) {
 	require.NoError(t, service.KickSession(session.SessionID))
 
 	require.Contains(t, cache.deleted, core.SessionCachePrefix+"token-kick-cache")
+}
+
+func TestSessionServiceKickUserSessionsDeletesSessionCaches(t *testing.T) {
+	db := setupSessionServiceTestDB(t)
+	cache := &recordingCache{}
+	core.Cache = cache
+	service := NewSessionService(db)
+	sessions := []models.Session{
+		{SessionID: "session-kick-user-a", AppID: "app-kick-user", UserID: "user-kick-user", SessionToken: "token-kick-user-a", Status: models.SessionStatusOnline},
+		{SessionID: "session-kick-user-b", AppID: "app-kick-user", UserID: "user-kick-user", SessionToken: "token-kick-user-b", Status: models.SessionStatusOnline},
+	}
+	require.NoError(t, db.Create(&sessions).Error)
+
+	count, err := service.KickUserSessions("user-kick-user")
+	require.NoError(t, err)
+	require.Equal(t, int64(2), count)
+	require.Contains(t, cache.deleted, core.SessionCachePrefix+"token-kick-user-a")
+	require.Contains(t, cache.deleted, core.SessionCachePrefix+"token-kick-user-b")
+}
+
+func TestSessionServiceCreateSessionDeletesCacheForConcurrentKickedSessions(t *testing.T) {
+	db := setupSessionServiceTestDB(t)
+	cache := &recordingCache{}
+	core.Cache = cache
+	service := NewSessionService(db)
+	app := &models.App{AppID: "app-create-kick-cache", AllowMultiInstance: false, AllowMultiDevice: true}
+	user := &models.LicenseUser{UserID: "user-create-kick-cache", AppID: app.AppID, Username: "create_kick_cache"}
+	require.NoError(t, db.Create(app).Error)
+	require.NoError(t, db.Create(user).Error)
+	require.NoError(t, db.Create(&models.Session{
+		SessionID:    "session-create-kick-cache-old",
+		AppID:        app.AppID,
+		UserID:       user.UserID,
+		SessionToken: "token-create-kick-cache-old",
+		Status:       models.SessionStatusOnline,
+		DeviceID:     "device-create-kick-cache",
+	}).Error)
+	ctx := gin.CreateTestContextOnly(httptest.NewRecorder(), gin.New())
+	ctx.Request = httptest.NewRequest(http.MethodPost, "/client/login", nil)
+
+	_, err := service.CreateSession(user, app, ctx, "device-create-kick-cache", "Windows")
+	require.NoError(t, err)
+	require.Contains(t, cache.deleted, core.SessionCachePrefix+"token-create-kick-cache-old")
 }
 
 func TestSessionServiceListAdminSessionsFiltersAndPaginates(t *testing.T) {
