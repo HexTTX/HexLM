@@ -192,7 +192,7 @@ authorizeFeature(feature_code, quantity, context)
 | `message` | 用户可见文案 |
 | `decision_id` | 决策 ID，便于审计 |
 | `feature_code` | 功能码 |
-| `deducted_time` | 本次扣时 |
+| `settled_time` | 本次结算时长（由 usage settlement 返回，不由 heartbeat 返回） |
 | `deducted_points` | 本次扣点 |
 | `balance_time` | 最新时长余额 |
 | `balance_points` | 最新点数余额 |

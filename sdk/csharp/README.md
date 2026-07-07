@@ -127,27 +127,28 @@ dotnet run --project sdk/csharp/XlmRuntime.Example
 1. 调用 `GetConfig` 获取服务端配置。
 2. 账号登录。
 3. 调用 `Authorize`（action=run）。
-4. 登出并销毁 client。
+4. 发送一次心跳并读取 `HeartbeatStatus`。
+5. 登出并销毁 client。
 
 ## 心跳
 
-SDK 同时提供手动心跳和后台心跳两种用法：
+SDK 同时提供手动心跳和后台心跳两种用法。心跳接口只返回 `server_time`、`session_status` 和 `next_heartbeat`，不返回余额也不扣费：
 
 ```csharp
 // 手动心跳
-client.Heartbeat(out var balance);
+client.Heartbeat(out var status);
 
 // 注册回调
-client.SetHeartbeatCallback((result, balance, error) =>
+client.SetHeartbeatCallback((result, status, error) =>
 {
-    if (result == XlmResult.Ok && balance != null)
+    if (result == XlmResult.Ok && status != null)
     {
-        // 使用 balance.BalanceTime / balance.BalancePoints 更新状态
+        // 使用 status.SessionStatus / status.NextHeartbeat 更新状态
     }
 });
 
 // 启动后台心跳线程
-client.StartHeartbeat(intervalSeconds: 30);
+client.StartHeartbeat();
 // ... 宿主业务逻辑 ...
 client.StopHeartbeat();
 ```

@@ -29,6 +29,9 @@
 | XlmClient() / del | SDK 生命周期 |
 | set_heartbeat_callback / start_heartbeat / stop_heartbeat | 后台心跳线程管理 |
 | is_heartbeat_running / is_logged_in | 状态查询 |
+
+> 心跳接口只返回 `server_time`、`session_status` 和 `next_heartbeat`。余额刷新请使用登录、授权决策、充值或扣点相关接口。
+
 | clear_session | 清除本地会话 |
 | cloud_del | 云端删除 |
 

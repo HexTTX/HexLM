@@ -29,6 +29,9 @@ HexLM 客户端 SDK 的 Go 实现。
 | NewClient / Close | SDK 生命周期 |
 | SetHeartbeatCallback / StartHeartbeat / StopHeartbeat | 后台心跳线程管理 |
 | IsHeartbeatRunning / IsLoggedIn | 状态查询 |
+
+> 心跳接口只返回 `server_time`、`session_status` 和 `next_heartbeat`。余额刷新请使用登录、授权决策、充值或扣点相关接口。
+
 | ClearSession | 清除本地会话 |
 | CloudDel | 云端删除 |
 

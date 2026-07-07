@@ -8,7 +8,7 @@
 
 - 用户余额有两种：时长余额 `balance_time`、点数余额 `balance_points`。
 - 应用配置有计费模式：`billing_mode = time` 或 `points`。
-- 计时模式主要通过心跳扣减时长。
+- 计时模式通过独立 usage settlement 边界扣减时长，心跳只提供在线活跃事实。
 - 计点模式通过 `/client/deduct` 扣减点数。
 - 商品、订单、卡密可以同时增加时长和点数。
 - 用户有效状态按应用计费模式判断：计点看点数，其他模式看时长。
@@ -21,7 +21,7 @@ SDK 计费闭环应满足：
 
 - 业务功能执行前先完成授权判断。
 - 扣费请求具备幂等性，避免重试重复扣费。
-- 在线计时尽量准确，异常退出可由心跳超时兜底。
+- 在线计时尽量准确，异常退出可由心跳超时确定最后可结算活跃区间。
 - 点数扣减与功能码绑定，减少客户端自由传点数导致的绕过。
 - 离线使用可回传、可核算、可拒绝。
 - 后端日志能还原每次余额变化的来源和原因。
@@ -110,26 +110,25 @@ withAuthorizedFeature(feature_code, quantity, context, callback)
 
 ## 计时扣费策略
 
-当前计时主要在心跳中扣 `balance_time`。SDK 应配合后端提高准确性：
+当前计时从 heartbeat handler 中拆出，改由 UsageSettlement / BillingSettlement 边界处理 `balance_time`。SDK 应配合后端提高准确性：
 
-- SDK 按后端返回心跳间隔发送心跳。
-- SDK 上报前台/后台、活跃/空闲、实例 ID 和本地时间。
-- 后端以服务端时间和上次心跳时间为准计算扣减。
-- SDK 不自行减少服务端余额，只展示后端返回余额。
-- SDK 异常退出后，后端通过心跳超时判断离线。
+- SDK 按后端返回 `next_heartbeat` 发送心跳，但心跳本身不触发余额扣减语义。
+- SDK 不允许客户端自行上报“本次扣几分钟”。
+- 后端以服务端时间、session `last_heartbeat_at` 和 `last_settled_at` 结算游标计算可扣减区间。
+- 单次结算应有最大上限，避免长时间断线后一次性异常扣费。
+- SDK 异常退出后，后端通过心跳超时确定最后可结算活跃区间。
 
-建议心跳扣费策略字段：
+建议 usage settlement 策略字段：
 
 | 字段 | 说明 |
 |---|---|
-| `charge_mode` | `server_elapsed`、`foreground_elapsed`、`fixed_interval` |
-| `min_deduct_minutes` | 最小扣减分钟 |
-| `max_deduct_minutes_per_heartbeat` | 单次最大扣减 |
+| `min_settle_minutes` | 最小结算分钟 |
+| `max_settle_minutes_per_run` | 单次最大结算 |
 | `sleep_policy` | 系统睡眠是否计费 |
 | `idle_policy` | 空闲是否计费 |
 | `multi_instance_policy` | 多实例是否分别计费 |
 
-当前后端更接近按服务端计算的 elapsed 扣费。SDK 实现后，应把运行状态上报给后端，为后续更细策略留出空间。
+当前后端已经具备独立 usage settlement 服务边界。后续 SDK 如需上报运行状态，应通过策略/风险接口扩展，而不是重新塞回 heartbeat。
 
 ## 幂等与重试
 
@@ -195,7 +194,7 @@ app_id:user_id:session_id:feature_code:client_operation_uuid
 | 允许多设备 | 每个设备独立 session，后端聚合在线数 |
 | 不允许多开 | 同设备只保留一个活跃实例 |
 | 允许多开 | 每个实例有 `instance_id`，可按策略分别计费 |
-| 心跳超时 | 标记离线，停止继续扣费 |
+| 心跳超时 | 标记离线，停止继续扩展可结算活跃区间 |
 | 异常退出 | 下次启动上报 `last_shutdown_type` |
 
 计时扣费建议优先保守，避免异常情况下明显多扣；但对于恶意断网逃避扣费，应通过离线策略和风险分处理。

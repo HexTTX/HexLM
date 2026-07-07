@@ -146,11 +146,11 @@ CTest 里包含三条真实后端 smoke（默认跳过，需设置 `HEXLM_SMOKE_RUN=1`）：
 
 ## 心跳
 
-SDK 同时提供手动心跳和后台心跳两种用法：
+SDK 同时提供手动心跳和后台心跳两种用法。心跳不返回余额，也不表示扣费；余额请通过登录、授权决策、充值或扣点接口获取：
 
-- `xlm_heartbeat(client, &balance)` — 由宿主程序自行定时调用。
+- `xlm_heartbeat(client, &status)` — 由宿主程序自行调用，返回 `server_time`、`session_status` 和 `next_heartbeat`。
 - `xlm_set_heartbeat_callback(client, callback, user_data)` — 注册心跳结果回调。
-- `xlm_start_heartbeat(client, interval_seconds)` — 启动后台心跳线程。
+- `xlm_start_heartbeat(client)` — 启动后台心跳线程，SDK 使用服务端返回的 `next_heartbeat` 调度后续心跳。
 - `xlm_stop_heartbeat(client)` — 停止后台线程。
 
 后台 worker 对连续失败使用有界退避：第 1 次失败后按原间隔重试，第 2 次后使用 `interval * 2`，第 3 次及以后最多使用 `interval * 4`。

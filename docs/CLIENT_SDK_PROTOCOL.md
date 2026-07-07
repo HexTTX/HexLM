@@ -15,7 +15,7 @@ SDK 不是简单的 HTTP 调用封装。它应当承担以下职责：
 
 - 保存应用、用户、会话、余额、商品、卡密和风控策略的权威状态。
 - 校验 SDK 请求签名、时间窗口、nonce、设备信息和 session token。
-- 计算并返回当前授权状态、心跳间隔、扣费结果、离线票据和风险处置。
+- 计算并返回当前授权状态、心跳间隔、计费结算结果、离线票据和风险处置。
 - 记录授权、心跳、扣费、离线回传、设备切换和风险事件的审计日志。
 
 ## 当前基础能力
@@ -25,7 +25,7 @@ SDK 不是简单的 HTTP 调用封装。它应当承担以下职责：
 - 应用级客户端认证：`ClientAuth` 校验应用上下文、请求协议和响应加密路径。
 - 会话级认证：`SessionAuth` 校验 `session_token`、会话状态、用户状态和超时。
 - 登录接口：`/client/login` 创建客户端会话并返回用户余额、心跳间隔等数据。
-- 心跳接口：`/client/heartbeat` 维持在线会话；计时模式下可扣减 `balance_time`。
+- 心跳接口：`/client/heartbeat` 仅维持在线会话并返回心跳状态；计时扣费由独立 usage settlement 边界处理。
 - 授权决策接口：`/client/access/decision` 在已登录会话下返回当前 `run` 或 `feature` 动作是否允许，首期只读，不扣减余额。
 - 扣点接口：`/client/deduct` 扣减 `balance_points`。
 - 充值接口：`/client/recharge` 通过卡密增加 `balance_time` 和 `balance_points`。
@@ -91,25 +91,20 @@ SDK 不应把账号密码长期保存。需要自动登录时，应依赖短期 
 
 ### 4. 心跳
 
-SDK 应在登录成功后启动心跳调度：
+SDK 应在登录成功后启动心跳调度。心跳是 liveness-only 接口：只证明 session 仍然在线、刷新服务端在线状态，并接收下一次心跳间隔。
 
-- 心跳请求必须携带 `session_token`、`device_id`、`client_version`、本地时间、运行状态和可选风险摘要。
-- SDK 应避免多个实例重复心跳。多开允许时，每个实例必须有稳定 `instance_id`。
+- 心跳请求必须携带 `session_token`；其他设备、版本、风险等上下文应通过登录、授权决策或后续风险接口承载，避免把业务状态塞入 heartbeat。
+- SDK 应避免多个实例重复心跳。多开允许时，每个实例必须有稳定 `instance_id`，并由后续策略接口表达。
 - SDK 应处理应用休眠、系统睡眠、网络断开和恢复后的补偿逻辑。
-- 后端返回新的余额、会话状态、下一次心跳建议和风险处置。
+- 后端返回服务端时间、会话状态和下一次心跳建议；不返回余额，也不在 heartbeat handler 中扣费。
 
-建议心跳响应字段：
+当前心跳响应字段：
 
 | 字段 | 说明 |
 |---|---|
-| `session_status` | `online`、`offline`、`kicked`、`expired` |
-| `balance_time` | 当前时长余额 |
-| `balance_points` | 当前点数余额 |
-| `deducted_time` | 本次扣减时长 |
-| `next_heartbeat` | 当前后端已返回的下一次心跳间隔字段 |
-| `server_time` | 后端时间 |
-| `risk_action` | `allow`、`warn`、`challenge`、`deny` |
-| `offline_ticket` | 可选，刷新后的离线票据 |
+| `server_time` | 服务端时间 |
+| `session_status` | 当前会话状态 |
+| `next_heartbeat` | 服务端建议的下一次心跳间隔 |
 
 ### 5. 功能授权与扣点
 
@@ -211,7 +206,7 @@ SDK 不应把所有失败都简化为“网络错误”。建议分层处理：
 1. 应用认证和响应解密。
 2. 账号/卡密登录。
 3. `session_token` 保存和会话接口调用。
-4. 心跳调度和余额刷新。
+4. 心跳调度和独立余额/授权刷新。
 5. 点数扣减 API 封装。
 6. 设备切换和充值接口封装。
 

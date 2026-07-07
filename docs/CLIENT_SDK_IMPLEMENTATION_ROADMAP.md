@@ -26,7 +26,7 @@
 | `ConfigClient` | 拉取客户端配置 |
 | `AuthClient` | 账号、卡密、试用登录 |
 | `SessionManager` | 保存 session、刷新状态、登出 |
-| `HeartbeatWorker` | 定时心跳、余额刷新 |
+| `HeartbeatWorker` | 定时心跳、会话保活、服务端 `next_heartbeat` 调度 |
 | `BillingClient` | 封装扣点、充值、转赠 |
 | `DeviceManager` | 设备 ID、换绑状态 |
 | `ErrorMapper` | 后端错误码到 SDK 错误 |
@@ -35,14 +35,14 @@
 
 - 梳理现有 `/client/*` 响应字段，补齐 SDK 必需字段。
 - 确认 `session_token` 生命周期和会话超时行为。
-- 确认心跳返回 `balance_time`、`balance_points`、`next_heartbeat`。
+- 确认心跳返回 `server_time`、`session_status`、`next_heartbeat`，且不返回余额字段。
 - 给扣点请求增加可选 `operation_id`、`idempotency_key`、`feature_code` 兼容字段。
 
 ### 验证
 
 - 账号登录成功并持续心跳。
 - 卡密登录成功并绑定设备。
-- 计时模式心跳扣减余额。
+- 计时模式通过 usage settlement 服务结算余额，heartbeat 不直接扣费。
 - 计点模式功能扣点成功和余额不足失败。
 - session 超时后 SDK 要求重新登录。
 - 设备不匹配时 SDK 引导换绑。
@@ -187,7 +187,7 @@ SDK 应独立版本化：
 |---|---|
 | 正常在线登录 | 账号、卡密、试用 |
 | 会话超时 | SDK 清理本地 session |
-| 计时心跳 | 正常扣时、睡眠恢复、异常退出 |
+| 计时结算 | 正常结算、睡眠恢复、异常退出、重复结算防护 |
 | 点数扣费 | 成功、余额不足、重复请求 |
 | 网络中断 | 短重试、进入离线、恢复同步 |
 | 签名异常 | 请求篡改、响应篡改、nonce 重放 |

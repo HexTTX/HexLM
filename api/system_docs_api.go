@@ -510,14 +510,12 @@ func BuildApiDocs() gin.H {
 						schemaField("server_time", "number", true),
 					),
 				}),
-				endpointWithSchema("POST", "/client/heartbeat", "心跳保活", "刷新在线状态并返回服务端时间、余额和下次心跳间隔", true, []gin.H{}, `{"code":100,"message":"ok","data":{"server_time":1776736800,"balance_time":30,"balance_points":100,"deducted_time":1,"next_heartbeat":30}}`, []gin.H{
+				endpointWithSchema("POST", "/client/heartbeat", "心跳保活", "刷新在线状态并返回服务端时间、会话状态和下次心跳间隔", true, []gin.H{}, `{"code":100,"message":"ok","data":{"server_time":1776736800,"session_status":"online","next_heartbeat":30}}`, []gin.H{
 					schemaField("code", "number", true),
 					schemaField("message", "string", true),
 					schemaField("data", "object", true,
 						schemaField("server_time", "number", true),
-						schemaField("balance_time", "number", true),
-						schemaField("balance_points", "number", true),
-						schemaField("deducted_time", "number", true),
+						schemaField("session_status", "string", true),
 						schemaField("next_heartbeat", "number", true),
 					),
 				}),
