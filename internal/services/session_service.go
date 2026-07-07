@@ -906,15 +906,14 @@ func (s *SessionService) UnbindDevice(app *models.App, user *models.LicenseUser,
 		lockedUser.UnbindCountToday = 0
 	}
 
-	if lockedUser.UnbindCountToday >= app.MaxUnbindsDaily {
+	if app.MaxUnbindsDaily > 0 && lockedUser.UnbindCountToday >= app.MaxUnbindsDaily {
 		tx.Rollback()
 		return ErrSessionUnbindQuotaExhausted
 	}
 
-	unbindCount := lockedUser.UnbindCountToday + 1
 	updates := map[string]interface{}{
 		"device_id":          "",
-		"unbind_count_today": unbindCount,
+		"unbind_count_today": gorm.Expr("CASE WHEN last_unbind_at IS NULL OR last_unbind_at <= ? THEN ? ELSE unbind_count_today + ? END", today, 1, 1),
 		"last_unbind_at":     now,
 	}
 	balancePoints := lockedUser.BalancePoints
@@ -923,7 +922,7 @@ func (s *SessionService) UnbindDevice(app *models.App, user *models.LicenseUser,
 	userUpdate := tx.Model(&models.LicenseUser{}).
 		Where("user_id = ? AND app_id = ?", user.UserID, app.AppID)
 	if app.MaxUnbindsDaily > 0 {
-		userUpdate = userUpdate.Where("unbind_count_today < ?", app.MaxUnbindsDaily)
+		userUpdate = userUpdate.Where("last_unbind_at IS NULL OR last_unbind_at <= ? OR unbind_count_today < ?", today, app.MaxUnbindsDaily)
 	}
 
 	if app.UnbindCost > 0 {
@@ -944,9 +943,32 @@ func (s *SessionService) UnbindDevice(app *models.App, user *models.LicenseUser,
 		return result.Error
 	}
 	if result.RowsAffected == 0 {
+		if app.MaxUnbindsDaily > 0 {
+			var currentUser models.LicenseUser
+			if err := tx.Select("unbind_count_today", "last_unbind_at").
+				Where("user_id = ? AND app_id = ?", user.UserID, app.AppID).
+				First(&currentUser).Error; err == nil &&
+				currentUser.LastUnbindAt != nil &&
+				currentUser.LastUnbindAt.After(today) &&
+				currentUser.UnbindCountToday >= app.MaxUnbindsDaily {
+				tx.Rollback()
+				return ErrSessionUnbindQuotaExhausted
+			}
+		}
 		tx.Rollback()
 		return ErrSessionInsufficientBalance
 	}
+
+	var updatedUser models.LicenseUser
+	if err := tx.Select("unbind_count_today", "balance_points", "balance_time").
+		Where("user_id = ? AND app_id = ?", user.UserID, app.AppID).
+		First(&updatedUser).Error; err != nil {
+		tx.Rollback()
+		return err
+	}
+	balancePoints = updatedUser.BalancePoints
+	balanceTime = updatedUser.BalanceTime
+	unbindCount := updatedUser.UnbindCountToday
 
 	var offlineTokens []string
 	if err := tx.Model(&models.Session{}).

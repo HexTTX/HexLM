@@ -1288,6 +1288,57 @@ func TestSessionServiceUnbindDeviceRejectsConcurrentBalanceChange(t *testing.T) 
 	require.Equal(t, 0, storedUser.UnbindCountToday)
 }
 
+func TestSessionServiceUnbindDeviceUsesCurrentQuotaCount(t *testing.T) {
+	db := setupSessionServiceTestDB(t)
+	service := NewSessionService(db)
+	now := time.Date(2026, 5, 6, 10, 0, 0, 0, time.UTC)
+	app := &models.App{
+		AppID:           "app-unbind-stale-quota",
+		BillingMode:     "time",
+		MaxUnbindsDaily: 3,
+	}
+	lastUnbindAt := now.Add(-time.Hour)
+	user := &models.LicenseUser{
+		UserID:           "user-unbind-stale-quota",
+		AppID:            app.AppID,
+		Username:         "unbind_stale_quota_user",
+		Status:           models.UserStatusActive,
+		DeviceID:         "device-old",
+		UnbindCountToday: 0,
+		LastUnbindAt:     &lastUnbindAt,
+		BalanceTime:      10,
+	}
+	require.NoError(t, db.Create(user).Error)
+
+	injected := false
+	callbackName := "test:unbind_concurrent_quota_change"
+	require.NoError(t, db.Callback().Update().Before("gorm:update").Register(callbackName, func(tx *gorm.DB) {
+		if injected || tx.Statement.Schema == nil || tx.Statement.Schema.Name != "LicenseUser" {
+			return
+		}
+		if _, ok := tx.Statement.Dest.(map[string]interface{}); !ok {
+			return
+		}
+		injected = true
+		require.NoError(t, tx.Session(&gorm.Session{SkipHooks: true}).
+			Model(&models.LicenseUser{}).
+			Where("user_id = ?", user.UserID).
+			UpdateColumn("unbind_count_today", 2).Error)
+	}))
+	t.Cleanup(func() {
+		require.NoError(t, db.Callback().Update().Remove(callbackName))
+	})
+
+	err := service.UnbindDevice(app, user, now)
+	require.NoError(t, err)
+
+	var storedUser models.LicenseUser
+	require.NoError(t, db.Where("user_id = ?", user.UserID).First(&storedUser).Error)
+	require.Empty(t, storedUser.DeviceID)
+	require.Equal(t, 3, storedUser.UnbindCountToday)
+	require.Equal(t, 3, user.UnbindCountToday)
+}
+
 func TestSessionServiceFindDeviceSwitchUser(t *testing.T) {
 	db := setupSessionServiceTestDB(t)
 	service := NewSessionService(db)
