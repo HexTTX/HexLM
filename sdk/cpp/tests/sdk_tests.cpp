@@ -259,6 +259,24 @@ void test_parse_balance_response_accepts_recharge_result() {
     assert(balance.heartbeat_interval == 0);
 }
 
+void test_parse_heartbeat_response_extracts_status() {
+    std::string error;
+    XLM_ErrorInfo info{};
+    XLM_HeartbeatStatus status{};
+
+    XLM_Result result = xlm::parse_heartbeat_response(
+        R"({"code":100,"message":"ok","data":{"server_time":1778061600,"session_status":"online","next_heartbeat":75}})",
+        &status,
+        &error,
+        &info);
+
+    assert(result == XLM_OK);
+    assert(error.empty());
+    assert(status.server_time == 1778061600);
+    assert(std::string(status.session_status) == "online");
+    assert(status.next_heartbeat == 75);
+}
+
 void test_parse_error_info_preserves_api_code() {
     std::string error;
     XLM_ErrorInfo info{};
@@ -765,6 +783,7 @@ int main() {
     test_session_state_can_be_checked_and_cleared();
     test_recharge_card_rejects_empty_card_code();
     test_parse_balance_response_accepts_recharge_result();
+    test_parse_heartbeat_response_extracts_status();
     test_parse_error_info_preserves_api_code();
     test_heartbeat_worker_lifecycle();
     test_heartbeat_callback_can_be_set_and_cleared();

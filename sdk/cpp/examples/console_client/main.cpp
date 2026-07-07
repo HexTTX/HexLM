@@ -110,6 +110,17 @@ int main() {
               << ": allowed=" << decision.allowed
               << ", reason=" << decision.reason << "\n";
 
+    XLM_HeartbeatStatus heartbeat{};
+    result = xlm_heartbeat(client, &heartbeat);
+    if (result != XLM_OK) {
+        print_last_error(client);
+        xlm_destroy_client(client);
+        return 1;
+    }
+    std::cout << (smoke_mode ? "smoke heartbeat" : "heartbeat")
+              << ": status=" << heartbeat.session_status
+              << ", next=" << heartbeat.next_heartbeat << "s\n";
+
     result = xlm_logout(client);
     if (result != XLM_OK) {
         print_last_error(client);

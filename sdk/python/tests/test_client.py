@@ -77,6 +77,9 @@ def test_client_ping_fail():
     assert XlmClient(XlmConfig(base_url="http://localhost:1",app_id="a",device_id="d")).ping()==2
 def test_hb_callback():
     c=XlmClient(XlmConfig(base_url="http://x",app_id="a",device_id="d")); assert c.set_heartbeat_callback(lambda *a:None)==0
+def test_heartbeat_status_model():
+    status = HeartbeatStatus(server_time=1778061600, session_status="online", next_heartbeat=75)
+    assert status.server_time == 1778061600 and status.session_status == "online" and status.next_heartbeat == 75
 
 if __name__ == "__main__":
     tests = [(k,v) for k,v in list(globals().items()) if k.startswith("test_")]

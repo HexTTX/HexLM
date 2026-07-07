@@ -65,6 +65,8 @@ public class XlmClientTests
     { var j = "{\"code\":100,\"data\":{\"allowed\":true,\"action\":\"run\",\"balance_time\":29}}"; Assert.True(JsonHelper.GetBool(j,"data.allowed")); Assert.Equal(29, JsonHelper.GetInt(j,"data.balance_time")); }
     [Fact] public void ParseBalanceResponse_ExtractsBalance()
     { var j = "{\"code\":100,\"data\":{\"balance_time\":90,\"balance_points\":12}}"; Assert.Equal(90, JsonHelper.GetInt(j,"data.balance_time")); Assert.Equal(12, JsonHelper.GetInt(j,"data.balance_points")); }
+    [Fact] public void ParseHeartbeatStatus_ExtractsStatus()
+    { var j = "{\"code\":100,\"data\":{\"server_time\":1778061600,\"session_status\":\"online\",\"next_heartbeat\":75}}"; Assert.Equal(1778061600L, JsonHelper.GetInt64(j,"data.server_time")); Assert.Equal("online", JsonHelper.GetString(j,"data.session_status")); Assert.Equal(75, JsonHelper.GetInt(j,"data.next_heartbeat")); }
     [Fact] public void HeartbeatCallback_CanBeSet()
     { using var c = new XlmClient(new XlmConfig{BaseUrl="x",AppId="a",DeviceId="d"}); Assert.Equal(XlmResult.Ok, c.SetHeartbeatCallback((r,b,e)=>{})); }
     [Fact] public void Json_GetInt64_Works()

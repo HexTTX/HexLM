@@ -23,5 +23,9 @@ if r == 0: print(f"  time={bal.balance_time}, pts={bal.balance_points}")
 r,dec = client.authorize(AuthorizeRequest(action="run"))
 print("Authorize:", "OK" if r == 0 else f"FAIL" if r else f"allowed={dec.allowed}")
 
+r,status = client.heartbeat()
+print("Heartbeat:", "OK" if r == 0 else f"FAIL ({client.last_error})")
+if r == 0: print(f"  status={status.session_status}, next={status.next_heartbeat}s")
+
 client.logout()
 print("Logout: OK")
