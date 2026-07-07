@@ -136,7 +136,9 @@ func TestClientDeductPointsUsesSessionServiceAndKeepsResponseShape(t *testing.T)
 	data, ok := body["data"].(map[string]any)
 	require.True(t, ok)
 	require.Equal(t, float64(4), data["deducted"])
+	require.Equal(t, float64(10), data["balance_time"])
 	require.Equal(t, float64(6), data["balance_points"])
+	require.Equal(t, float64(60), data["heartbeat_interval"])
 
 	var storedUser models.LicenseUser
 	require.NoError(t, db.Where("user_id = ?", user.UserID).First(&storedUser).Error)

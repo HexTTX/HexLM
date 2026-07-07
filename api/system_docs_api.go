@@ -720,12 +720,14 @@ func BuildApiDocs() gin.H {
 				endpointWithSchema("POST", "/client/deduct", "扣减点数", "扣减当前用户点数，适用于计次授权", true, []gin.H{
 					{"name": "points", "type": "number", "required": true, "desc": "扣减点数"},
 					{"name": "reason", "type": "string", "required": false, "desc": "扣点原因"},
-				}, `{"code":100,"message":"扣点成功","data":{"deducted":10,"balance_points":90}}`, []gin.H{
+				}, `{"code":100,"message":"扣点成功","data":{"deducted":10,"balance_time":30,"balance_points":90,"heartbeat_interval":60}}`, []gin.H{
 					schemaField("code", "number", true),
 					schemaField("message", "string", true),
 					schemaField("data", "object", true,
 						schemaField("deducted", "number", true),
+						schemaField("balance_time", "number", true),
 						schemaField("balance_points", "number", true),
+						schemaField("heartbeat_interval", "number", true),
 					),
 				}),
 			},
