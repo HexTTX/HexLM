@@ -759,6 +759,11 @@ func (s *SessionService) DeductPointsIdempotent(user *models.LicenseUser, points
 		tx.Rollback()
 		return nil, err
 	}
+	if err := s.createDeductPointsBalanceLog(tx, user, mutation, points, operation.OperationID); err != nil {
+		tx.Rollback()
+		return nil, err
+	}
+
 	operation.Status = models.BillingOperationStatusSuccess
 	operation.BalanceTime = mutation.AfterTime
 	operation.BalancePoints = mutation.AfterPoints
@@ -778,8 +783,27 @@ func (s *SessionService) DeductPointsIdempotent(user *models.LicenseUser, points
 }
 
 func (s *SessionService) deductPointsOnce(user *models.LicenseUser, points int) (*DeductPointsResult, error) {
-	mutation, err := NewBalanceMutationService(s.db).DeductPointsInTx(s.db, user.UserID, user.AppID, points)
+	tx := s.db.Begin()
+	if tx.Error != nil {
+		return nil, tx.Error
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			tx.Rollback()
+			panic(r)
+		}
+	}()
+
+	mutation, err := NewBalanceMutationService(s.db).DeductPointsInTx(tx, user.UserID, user.AppID, points)
 	if err != nil {
+		tx.Rollback()
+		return nil, err
+	}
+	if err := s.createDeductPointsBalanceLog(tx, user, mutation, points, ""); err != nil {
+		tx.Rollback()
+		return nil, err
+	}
+	if err := tx.Commit().Error; err != nil {
 		return nil, err
 	}
 	user.BalancePoints = mutation.AfterPoints
@@ -797,6 +821,31 @@ func (s *SessionService) findBillingOperation(user *models.LicenseUser, idempote
 		return nil, err
 	}
 	return &operation, nil
+}
+
+func (s *SessionService) createDeductPointsBalanceLog(tx *gorm.DB, user *models.LicenseUser, mutation *BalanceMutationResult, points int, relatedID string) error {
+	if tx == nil {
+		tx = s.db
+	}
+	var app models.App
+	if err := tx.Select("app_id", "user_id").Where("app_id = ?", user.AppID).First(&app).Error; err != nil {
+		return err
+	}
+	balanceLog := models.BalanceLog{
+		UserID:        app.UserID,
+		AppID:         user.AppID,
+		LicenseUserID: user.UserID,
+		Username:      user.Username,
+		Type:          models.BalanceLogTypeDeduct,
+		PointsChange:  -points,
+		BeforeTime:    mutation.BeforeTime,
+		BeforePoints:  mutation.BeforePoints,
+		AfterTime:     mutation.AfterTime,
+		AfterPoints:   mutation.AfterPoints,
+		RelatedType:   "client_deduct",
+		RelatedID:     relatedID,
+	}
+	return tx.Create(&balanceLog).Error
 }
 
 func billingOperationErrorMessage(err error) string {

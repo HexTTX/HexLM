@@ -585,13 +585,15 @@ func TestBillingOperationErrorMessagePreservesUnexpectedErrors(t *testing.T) {
 func TestSessionServiceDeductPoints(t *testing.T) {
 	db := setupSessionServiceTestDB(t)
 	service := NewSessionService(db)
+	app := &models.App{AppID: "app-deduct-points", UserID: "owner-deduct-points"}
 	user := &models.LicenseUser{
 		UserID:        "user-deduct-points",
-		AppID:         "app-deduct-points",
+		AppID:         app.AppID,
 		Username:      "deduct_user",
 		Status:        models.UserStatusActive,
 		BalancePoints: 10,
 	}
+	require.NoError(t, db.Create(app).Error)
 	require.NoError(t, db.Create(user).Error)
 
 	result, err := service.DeductPoints(user, 4)
@@ -603,18 +605,30 @@ func TestSessionServiceDeductPoints(t *testing.T) {
 	var storedUser models.LicenseUser
 	require.NoError(t, db.Where("user_id = ?", user.UserID).First(&storedUser).Error)
 	require.Equal(t, 6, storedUser.BalancePoints)
+
+	var balanceLog models.BalanceLog
+	require.NoError(t, db.Where("license_user_id = ?", user.UserID).First(&balanceLog).Error)
+	require.Equal(t, "owner-deduct-points", balanceLog.UserID)
+	require.Equal(t, app.AppID, balanceLog.AppID)
+	require.Equal(t, models.BalanceLogTypeDeduct, balanceLog.Type)
+	require.Equal(t, -4, balanceLog.PointsChange)
+	require.Equal(t, 10, balanceLog.BeforePoints)
+	require.Equal(t, 6, balanceLog.AfterPoints)
+	require.Equal(t, "client_deduct", balanceLog.RelatedType)
 }
 
 func TestSessionServiceDeductPointsIdempotentReturnsOriginalResult(t *testing.T) {
 	db := setupSessionServiceTestDB(t)
 	service := NewSessionService(db)
+	app := &models.App{AppID: "app-deduct-idempotent", UserID: "owner-deduct-idempotent"}
 	user := &models.LicenseUser{
 		UserID:        "user-deduct-idempotent",
-		AppID:         "app-deduct-idempotent",
+		AppID:         app.AppID,
 		Username:      "deduct_idempotent",
 		Status:        models.UserStatusActive,
 		BalancePoints: 10,
 	}
+	require.NoError(t, db.Create(app).Error)
 	require.NoError(t, db.Create(user).Error)
 
 	first, err := service.DeductPointsIdempotent(user, 4, "op-deduct-points")
@@ -629,6 +643,17 @@ func TestSessionServiceDeductPointsIdempotentReturnsOriginalResult(t *testing.T)
 	var storedUser models.LicenseUser
 	require.NoError(t, db.Where("user_id = ?", user.UserID).First(&storedUser).Error)
 	require.Equal(t, 6, storedUser.BalancePoints)
+
+	var balanceLogs []models.BalanceLog
+	require.NoError(t, db.Where("license_user_id = ?", user.UserID).Find(&balanceLogs).Error)
+	require.Len(t, balanceLogs, 1)
+	require.Equal(t, "owner-deduct-idempotent", balanceLogs[0].UserID)
+	require.Equal(t, models.BalanceLogTypeDeduct, balanceLogs[0].Type)
+	require.Equal(t, -4, balanceLogs[0].PointsChange)
+	require.Equal(t, 10, balanceLogs[0].BeforePoints)
+	require.Equal(t, 6, balanceLogs[0].AfterPoints)
+	require.Equal(t, "client_deduct", balanceLogs[0].RelatedType)
+	require.NotEmpty(t, balanceLogs[0].RelatedID)
 }
 
 func TestSessionServiceDeductPointsUsesCurrentDatabaseBalance(t *testing.T) {
