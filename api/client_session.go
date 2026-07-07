@@ -38,9 +38,7 @@ func ClientHeartbeat(c *gin.Context) {
 		"message": "ok",
 		"data": gin.H{
 			"server_time":    heartbeat.ServerTime,
-			"balance_time":   heartbeat.BalanceTime,
-			"balance_points": heartbeat.BalancePoints,
-			"deducted_time":  heartbeat.DeductedTime,
+			"session_status": heartbeat.SessionStatus,
 			"next_heartbeat": heartbeat.NextHeartbeat,
 		},
 	})

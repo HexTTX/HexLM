@@ -61,6 +61,7 @@ type HeartbeatResult struct {
 	BalancePoints int
 	DeductedTime  int
 	NextHeartbeat int
+	SessionStatus string
 }
 
 // DeductPointsResult 扣点结果
@@ -588,6 +589,7 @@ func (s *SessionService) ProcessHeartbeat(app *models.App, session *models.Sessi
 		ServerTime:    now.Unix(),
 		BalanceTime:   user.BalanceTime,
 		BalancePoints: user.BalancePoints,
+		SessionStatus: string(session.Status),
 		NextHeartbeat: core.GetHeartbeatManager().GetDynamicIntervalWithConfig(
 			app.HeartbeatInterval,
 			app.AdaptiveHeartbeat,
