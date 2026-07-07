@@ -121,3 +121,33 @@ func TestDisabledRateLimiterAllowsAll(t *testing.T) {
 		t.Fatalf("期望禁用限流器时放行，实际拒绝；msg=%q", msg)
 	}
 }
+
+func TestCheckRateLimitWithKeySeparatesLoginAccounts(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	oldLimiter := kit.GlobalRateLimiter
+	t.Cleanup(func() {
+		kit.GlobalRateLimiter = oldLimiter
+	})
+
+	kit.GlobalRateLimiter = kit.NewRateLimitManager(kit.RateLimitConfig{
+		Enabled:   true,
+		Algorithm: "token_bucket",
+		Capacity:  1,
+		Rate:      0.001,
+	})
+
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	c.Request = httptest.NewRequest(http.MethodPost, "/client/login", nil)
+
+	firstKey := clientAccountLoginRateLimitKey("app-rate", "Alice")
+	allowed, msg := checkRateLimitWithKey(c, firstKey, time.Hour, 1)
+	require.True(t, allowed, msg)
+
+	allowed, msg = checkRateLimitWithKey(c, firstKey, time.Hour, 1)
+	require.False(t, allowed, msg)
+
+	secondKey := clientAccountLoginRateLimitKey("app-rate", "Bob")
+	allowed, msg = checkRateLimitWithKey(c, secondKey, time.Hour, 1)
+	require.True(t, allowed, msg)
+}

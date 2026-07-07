@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -31,8 +32,8 @@ type Config struct {
 	App         AppConfig         `yaml:"app"`
 	Password    PasswordConfig    `yaml:"password"`
 	Admin       AdminConfig       `yaml:"admin"` // 管理员初始配置
-		Alert       AlertConfig       `yaml:"alert"` // 运维告警通道
-		Queue       QueueConfig       `yaml:"queue"` // 任务队列配置
+	Alert       AlertConfig       `yaml:"alert"` // 运维告警通道
+	Queue       QueueConfig       `yaml:"queue"` // 任务队列配置
 }
 
 // QueueConfig 任务队列配置
@@ -159,7 +160,9 @@ type CORSConfig struct {
 
 // CSRFConfig CSRF配置
 type CSRFConfig struct {
-	Enabled bool `yaml:"enabled"`
+	Enabled      bool   `yaml:"enabled"`
+	SameSite     string `yaml:"same_site"`
+	CookieSecure bool   `yaml:"cookie_secure"`
 }
 
 // SecurityConfig 安全响应头配置
@@ -233,9 +236,10 @@ type AdminConfig struct {
 }
 
 var (
-	ConfigData       *Config
-	ConfigPath       string
-	ConfigFileExists bool
+	ConfigData         *Config
+	ConfigPath         string
+	ConfigFileExists   bool
+	randomSecretReader io.Reader = rand.Reader
 )
 
 func normalizeConfigPath(configPath string) string {
@@ -438,6 +442,14 @@ func applyEnvOverrides() {
 			ConfigData.JWT.RefreshTokenExpire = expire
 		}
 	}
+	if v := os.Getenv("CSRF_SAME_SITE"); v != "" {
+		ConfigData.CSRF.SameSite = strings.ToLower(strings.TrimSpace(v))
+	}
+	if v := os.Getenv("CSRF_COOKIE_SECURE"); v != "" {
+		if enabled, err := parseBool(v); err == nil {
+			ConfigData.CSRF.CookieSecure = enabled
+		}
+	}
 
 	// 告警通道配置
 	if v := os.Getenv("ALERT_ENABLED"); v != "" {
@@ -456,28 +468,28 @@ func applyEnvOverrides() {
 			ConfigData.Alert.DedupWindow = w
 		}
 	}
-		if v := os.Getenv("ALERT_SEND_TIMEOUT"); v != "" {
-			if t, err := parseInt(v); err == nil {
-				ConfigData.Alert.SendTimeout = t
-			}
+	if v := os.Getenv("ALERT_SEND_TIMEOUT"); v != "" {
+		if t, err := parseInt(v); err == nil {
+			ConfigData.Alert.SendTimeout = t
 		}
+	}
 
-		// 队列配置
-		if v := os.Getenv("QUEUE_DRIVER"); v != "" {
-			ConfigData.Queue.Driver = v
+	// 队列配置
+	if v := os.Getenv("QUEUE_DRIVER"); v != "" {
+		ConfigData.Queue.Driver = v
+	}
+	if v := os.Getenv("QUEUE_WORKERS"); v != "" {
+		if w, err := parseInt(v); err == nil {
+			ConfigData.Queue.Workers = w
 		}
-		if v := os.Getenv("QUEUE_WORKERS"); v != "" {
-			if w, err := parseInt(v); err == nil {
-				ConfigData.Queue.Workers = w
-			}
+	}
+	if v := os.Getenv("QUEUE_SIZE"); v != "" {
+		if s, err := parseInt(v); err == nil {
+			ConfigData.Queue.Size = s
 		}
-		if v := os.Getenv("QUEUE_SIZE"); v != "" {
-			if s, err := parseInt(v); err == nil {
-				ConfigData.Queue.Size = s
-			}
-		}
+	}
 
-		// 服务器配置
+	// 服务器配置
 	if v := os.Getenv("SERVER_PORT"); v != "" {
 		if port, err := parsePort(v); err == nil {
 			ConfigData.Server.Port = port
@@ -546,9 +558,8 @@ func parseBool(s string) (bool, error) {
 // generateRandomSecret 生成 32 字节的随机密钥（Base64 编码）
 func generateRandomSecret() string {
 	b := make([]byte, 32)
-	if _, err := rand.Read(b); err != nil {
-		// 如果随机数生成失败，返回一个基于时间的备用密钥
-		return fmt.Sprintf("HexLM-%d", time.Now().UnixNano())
+	if _, err := io.ReadFull(randomSecretReader, b); err != nil {
+		panic(fmt.Sprintf("generate JWT secret: secure random source failed: %v", err))
 	}
 	return base64.StdEncoding.EncodeToString(b)
 }
@@ -613,7 +624,7 @@ func DefaultConfig() *Config {
 		Session:     SessionConfig{MaxLifetime: DefaultSessionMaxLifetime},
 		Logging:     LoggingConfig{Enabled: true, Level: "info", SlowRequestThreshold: 1000, MaxSize: 100, MaxBackups: 10, MaxAge: 30, Compress: true, Dir: "logs"},
 		CORS:        CORSConfig{Enabled: true, Origins: []string{"http://localhost:5173", "http://127.0.0.1:5173", "http://localhost:5174", "http://127.0.0.1:5174"}},
-		CSRF:        CSRFConfig{Enabled: false},
+		CSRF:        CSRFConfig{Enabled: false, SameSite: "lax", CookieSecure: false},
 		Security: SecurityConfig{
 			CSP: CSPConfig{
 				Enabled:           false,
@@ -632,9 +643,9 @@ func DefaultConfig() *Config {
 		App:       AppConfig{Name: "HexLM", Version: "3.2.0", Environment: "production", PublicBaseURL: "", IDPrefix: "Hex", Defaults: AppDefaults{EncryptionMode: "lightweight", LoginMode: "account,card", BillingMode: "time", Version: "1.0.0", Status: "active", MarketEnabled: true, MarketAutoDeliver: true, MarketStockAlert: 10, MarketAllowRefund: false, PromotionEnabled: true, AgentEnabled: true, CloudEnabled: true}},
 		Password:  PasswordConfig{MinLength: 8, RequireUpper: true, RequireLower: true, RequireDigit: true, RequireSpecial: false},
 		Admin:     AdminConfig{},
-			Alert:     AlertConfig{Enabled: false, WebhookURL: "", Source: "hexlm", DedupWindow: 900, SendTimeout: 5},
-			Queue: QueueConfig{Driver: "memory", Workers: 5, Size: 100},
-		}
+		Alert:     AlertConfig{Enabled: false, WebhookURL: "", Source: "hexlm", DedupWindow: 900, SendTimeout: 5},
+		Queue:     QueueConfig{Driver: "memory", Workers: 5, Size: 100},
+	}
 }
 
 // GetServerPort 获取服务器端口
@@ -1122,6 +1133,22 @@ func IsCSRFEnabled() bool {
 		return ConfigData.CSRF.Enabled
 	}
 	return false // 默认禁用（前后端分离架构）
+}
+
+// GetCSRFSameSite 获取 CSRF Cookie SameSite 策略。
+func GetCSRFSameSite() string {
+	if ConfigData != nil && ConfigData.CSRF.SameSite != "" {
+		return strings.ToLower(ConfigData.CSRF.SameSite)
+	}
+	return "lax"
+}
+
+// GetCSRFCookieSecure 获取 CSRF Cookie Secure 设置。
+func GetCSRFCookieSecure() bool {
+	if ConfigData != nil {
+		return ConfigData.CSRF.CookieSecure
+	}
+	return false
 }
 
 // GetAppName 获取应用名称

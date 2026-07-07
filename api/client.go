@@ -23,20 +23,26 @@ import (
 // burst: 突发容量
 // 返回: 是否允许通过，错误信息
 func checkRateLimit(c *gin.Context, rate time.Duration, burst int) (bool, string) {
+	return checkRateLimitWithKey(c, c.ClientIP(), rate, burst)
+}
+
+func checkRateLimitWithKey(c *gin.Context, key string, rate time.Duration, burst int) (bool, string) {
 	if kit.GlobalRateLimiter == nil {
 		// 限流器未初始化属于异常状态（启动应在 bootstrap.InitRateLimiter 完成），
 		// fail-closed：拒绝请求，避免限流被绕过。
 		kit.Logger.Error("全局限流器未初始化，拒绝请求",
 			zap.String("ip", c.ClientIP()),
+			zap.String("rate_limit_key", key),
 			zap.String("path", c.FullPath()))
 		return false, "限流服务未就绪，请稍后再试"
 	}
 
 	// 使用自定义限流参数
-	allowed, err := kit.GlobalRateLimiter.AllowWithLimit(c.Request.Context(), c.ClientIP(), rate, burst)
+	allowed, err := kit.GlobalRateLimiter.AllowWithLimit(c.Request.Context(), key, rate, burst)
 	if err != nil {
 		kit.Logger.Error("限流检查失败",
 			zap.String("ip", c.ClientIP()),
+			zap.String("rate_limit_key", key),
 			zap.Error(err))
 		return false, "限流检查失败"
 	}

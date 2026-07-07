@@ -6,6 +6,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"hexlm/config"
+
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 )
@@ -116,4 +118,31 @@ func TestCSRFMiddlewareRejectsCaseDifferingToken(t *testing.T) {
 	router.ServeHTTP(rec, req)
 
 	require.Equal(t, http.StatusForbidden, rec.Code)
+}
+
+func TestCSRFMiddlewareUsesConfiguredSameSiteNoneSecureCookie(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	oldConfig := config.ConfigData
+	config.ConfigData = config.DefaultConfig()
+	config.ConfigData.CSRF.SameSite = "none"
+	config.ConfigData.CSRF.CookieSecure = false
+	t.Cleanup(func() {
+		config.ConfigData = oldConfig
+	})
+
+	router := gin.New()
+	router.Use(CSRFMiddleware())
+	router.POST("/resource", func(c *gin.Context) {
+		c.JSON(http.StatusOK, gin.H{"ok": true})
+	})
+
+	req := httptest.NewRequest(http.MethodPost, "/resource", nil)
+	rec := httptest.NewRecorder()
+
+	router.ServeHTTP(rec, req)
+
+	require.Equal(t, http.StatusForbidden, rec.Code)
+	require.Contains(t, rec.Header().Values("Set-Cookie")[0], "SameSite=None")
+	require.Contains(t, rec.Header().Values("Set-Cookie")[0], "Secure")
 }

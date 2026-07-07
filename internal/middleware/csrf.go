@@ -5,6 +5,9 @@ import (
 	"crypto/subtle"
 	"encoding/base64"
 	"net/http"
+	"strings"
+
+	"hexlm/config"
 
 	"github.com/gin-gonic/gin"
 )
@@ -63,17 +66,7 @@ func CSRFMiddleware() gin.HandlerFunc {
 				return
 			}
 
-			// 设置 cookie
-			c.SetSameSite(http.SameSiteLaxMode) // 开发环境使用 Lax，跨域场景使用 None
-			c.SetCookie(
-				CSRFTokenCookieName,
-				csrfToken,
-				86400, // 24 小时过期
-				"/",
-				"",
-				false, // Secure（开发环境设为 false）
-				true,  // HttpOnly（防止 XSS）
-			)
+			setCSRFCookie(c, csrfToken)
 		}
 
 		// 将 CSRF token 添加到响应头
@@ -95,17 +88,7 @@ func CSRFMiddleware() gin.HandlerFunc {
 				return
 			}
 
-			// 设置 cookie
-			c.SetSameSite(http.SameSiteLaxMode)
-			c.SetCookie(
-				CSRFTokenCookieName,
-				csrfToken,
-				86400,
-				"/",
-				"",
-				false,
-				true,
-			)
+			setCSRFCookie(c, csrfToken)
 
 			// 在响应头中返回新的 CSRF token
 			c.Header("X-CSRF-Token", csrfToken)
@@ -129,17 +112,7 @@ func CSRFMiddleware() gin.HandlerFunc {
 				return
 			}
 
-			// 设置 cookie
-			c.SetSameSite(http.SameSiteLaxMode)
-			c.SetCookie(
-				CSRFTokenCookieName,
-				csrfToken,
-				86400,
-				"/",
-				"",
-				false,
-				true,
-			)
+			setCSRFCookie(c, csrfToken)
 
 			// 在响应头中返回新的 CSRF token
 			c.Header("X-CSRF-Token", csrfToken)
@@ -157,6 +130,32 @@ func CSRFMiddleware() gin.HandlerFunc {
 	}
 }
 
+func setCSRFCookie(c *gin.Context, csrfToken string) {
+	sameSite, secure := csrfCookieOptions()
+	c.SetSameSite(sameSite)
+	c.SetCookie(
+		CSRFTokenCookieName,
+		csrfToken,
+		86400,
+		"/",
+		"",
+		secure,
+		true,
+	)
+}
+
+func csrfCookieOptions() (http.SameSite, bool) {
+	secure := config.GetCSRFCookieSecure()
+	switch strings.ToLower(strings.TrimSpace(config.GetCSRFSameSite())) {
+	case "strict":
+		return http.SameSiteStrictMode, secure
+	case "none":
+		return http.SameSiteNoneMode, true
+	default:
+		return http.SameSiteLaxMode, secure
+	}
+}
+
 // CSRFTokenPair 返回 CSRF token 对（用于前端）
 func CSRFTokenPair(c *gin.Context) gin.H {
 	csrfToken, err := c.Cookie(CSRFTokenCookieName)
@@ -166,16 +165,7 @@ func CSRFTokenPair(c *gin.Context) gin.H {
 			return gin.H{"error": "生成 CSRF token 失败"}
 		}
 
-		c.SetSameSite(http.SameSiteLaxMode)
-		c.SetCookie(
-			CSRFTokenCookieName,
-			csrfToken,
-			86400,
-			"/",
-			"",
-			false, // Secure（开发环境）
-			true,  // HttpOnly
-		)
+		setCSRFCookie(c, csrfToken)
 	}
 
 	return gin.H{

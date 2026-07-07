@@ -1,10 +1,17 @@
 package config
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
 )
+
+type failingRandomReader struct{}
+
+func (failingRandomReader) Read(_ []byte) (int, error) {
+	return 0, errors.New("entropy unavailable")
+}
 
 func TestLoadConfigAppliesEnvOverridesWhenConfigFileIsMissing(t *testing.T) {
 	previousConfigData := ConfigData
@@ -126,4 +133,19 @@ func TestLoadConfigAppliesSecurityPreflightEnvOverrides(t *testing.T) {
 	if GetSecurityPreflightBypassReason() != "release-owner-approved" {
 		t.Fatalf("GetSecurityPreflightBypassReason() = %q", GetSecurityPreflightBypassReason())
 	}
+}
+
+func TestGenerateRandomSecretPanicsWhenSecureRandomFails(t *testing.T) {
+	previousReader := randomSecretReader
+	randomSecretReader = failingRandomReader{}
+	t.Cleanup(func() {
+		randomSecretReader = previousReader
+	})
+
+	defer func() {
+		if recover() == nil {
+			t.Fatal("generateRandomSecret() did not panic when secure random failed")
+		}
+	}()
+	_ = generateRandomSecret()
 }
