@@ -89,3 +89,62 @@ go run ./internal/tools/dbmigrate
 ```
 
 `000002_unique_order_payment_no.sql` 会为非空 `orders.payment_no` 增加唯一约束；若历史库存在重复支付流水号，需要先清理重复数据后再迁移。
+
+## SQLite 到服务端数据库迁移
+
+当 `docs/SINGLE_NODE_CAPACITY.md` 中的升级触发条件持续出现时，应从 SQLite 轻量模式迁移到服务端数据库。当前运行时代码支持 MySQL；PostgreSQL 可按同一流程规划，但需要先确认对应 driver、迁移脚本和部署配置已经接入目标版本。
+
+### 迁移前置条件
+
+- 选择维护窗口，提前通知用户，迁移期间停止写入。
+- 确认目标版本、当前版本、数据库 schema 版本和回滚版本。
+- 准备目标 MySQL/PostgreSQL 实例、独立账号、备份策略和监控。
+- 多实例或跨机器部署同时启用 Redis，并设置 `redis.required: true`。
+- 在预生产环境用最近一次 SQLite 备份完整演练迁移、启动、登录、充值/扣点和回滚。
+
+### 备份
+
+停应用后做冷备份最稳妥：
+
+```bash
+docker compose --env-file .env -f deploy/compose/docker-compose.sqlite.yml stop hexlm
+cp data/hexlm.db data/backups/hexlm-before-db-migration.db
+cp .env data/backups/env-before-db-migration
+```
+
+如果不能直接停止容器，应使用 SQLite backup API 或 `sqlite3` 的 `.backup` 命令生成一致性备份，不要只复制正在写入的 `.db` 文件：
+
+```bash
+sqlite3 data/hexlm.db ".backup 'data/backups/hexlm-before-db-migration.db'"
+```
+
+备份完成后记录文件大小、校验和、生成时间和保存位置。若存在 WAL/SHM 文件，冷备份时一并保留原始数据目录，便于完整回滚排查。
+
+### 迁移执行
+
+1. 停止 HexLM 应用进程，确认没有后台任务继续写 SQLite。
+2. 在目标数据库上创建库和应用账号，限制为应用所需权限。
+3. 切换配置到目标数据库，例如 `DB_TYPE=mysql`、`DB_HOST`、`DB_PORT`、`DB_USERNAME`、`DB_PASSWORD`、`DB_NAME`。
+4. 对目标数据库执行版本化迁移检查和迁移：
+
+```bash
+go run ./internal/tools/dbmigrate -check
+go run ./internal/tools/dbmigrate
+```
+
+5. 使用经过人工审查的数据导出/导入方案迁移业务数据。不要在生产库上直接运行未演练的自动转换脚本。
+6. 对关键表做行数、金额/余额汇总、订单状态、用户状态和最近登录记录抽样校验。
+7. 只启动一个 HexLM 实例，观察启动安全预检、慢查询、Redis 必需模式和关键 API。
+8. 验证管理后台、客户端登录、心跳、授权决策、充值、扣点、订单和退款路径后，再恢复对外流量。
+
+### 回滚
+
+回滚必须回到同一个写入来源，不能让 SQLite 和目标数据库同时承担读写：
+
+1. 立即停止新数据库上的 HexLM 应用实例。
+2. 恢复迁移前 `.env` 和 SQLite 备份。
+3. 启动原 SQLite 部署，验证 `/health`、管理后台登录和客户端登录。
+4. 如果切换后已经产生新写入，必须先决定是否丢弃、冻结或人工补录；没有明确补录方案时不要混合两边数据。
+5. 保留失败迁移的目标数据库快照和日志，用于复盘，不要直接覆盖或手工修补半迁移状态。
+
+迁移完成后，保留 SQLite 备份至少一个完整账务周期，并把新数据库备份恢复演练加入发布检查清单。
