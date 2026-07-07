@@ -24,6 +24,8 @@ bash deploy/deploy.sh
 
 ## Docker 镜像部署
 
+MySQL Compose 默认启动 Redis，并通过 `REDIS_REQUIRED=true` 让生产预检在 Redis 不可用时阻止启动。Redis 承担跨实例 nonce、防重放、限流和 session 热状态缓存；不要把这套部署当作内存缓存兜底模式运行。
+
 ```bash
 cp deploy/env/.env.example .env
 docker compose --env-file .env -f deploy/compose/docker-compose.yml up -d
@@ -32,6 +34,8 @@ docker compose --env-file .env -f deploy/compose/docker-compose.yml logs -f hexl
 
 ## 本地源码容器构建
 
+本地 MySQL Compose 与镜像部署一致，也会启动 Redis，便于在接近生产的缓存拓扑下验证登录、心跳和限流链路。
+
 ```bash
 cp deploy/env/.env.example .env
 docker compose --env-file .env -f deploy/compose/docker-compose.local.yml up -d --build
@@ -39,6 +43,8 @@ docker compose --env-file .env -f deploy/compose/docker-compose.local.yml logs -
 ```
 
 ## SQLite 轻量部署
+
+SQLite 轻量部署仍默认使用进程内缓存，`.env.sqlite.example` 显式设置 `REDIS_REQUIRED=false`。这适合单实例低并发场景；当需要多实例、跨机器一致性或持续高在线时，应迁移到 MySQL Compose 并启用 Redis 必需模式。
 
 ```bash
 cp deploy/env/.env.sqlite.example .env

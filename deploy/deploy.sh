@@ -103,6 +103,7 @@ write_env_mysql() {
   set_env DB_PASSWORD "$mysql_password"
   set_env HEXLM_MYSQL_ROOT_PASSWORD "$mysql_root_password"
   set_env HEXLM_MYSQL_PASSWORD "$mysql_password"
+  set_env REDIS_PASSWORD "$redis_password"
 }
 
 write_env_sqlite() {
@@ -160,6 +161,7 @@ main() {
   if [[ "$env_kind" == "mysql" ]]; then
     ask "MySQL root password" "$(gen_secret)" mysql_root_password
     ask "MySQL app password" "$(gen_secret)" mysql_password
+    ask "Redis password" "$(gen_secret)" redis_password
     write_env_mysql
   else
     write_env_sqlite

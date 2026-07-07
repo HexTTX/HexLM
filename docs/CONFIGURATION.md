@@ -38,6 +38,20 @@ HexLM 常见配置来源包括：
 | `LOG_LEVEL` | 日志级别 |
 | `TZ` | 时区 |
 
+## Redis 配置
+
+| 变量 | 说明 |
+| --- | --- |
+| `REDIS_ENABLED` | 是否启用 Redis 缓存驱动 |
+| `REDIS_REQUIRED` | 是否将 Redis 作为生产启动必需依赖 |
+| `REDIS_ADDR` | Redis 地址，Docker Compose 内通常为 `redis:6379` |
+| `REDIS_PASSWORD` | Redis 密码 |
+| `REDIS_DB` | Redis DB 编号 |
+| `REDIS_MAX_MEMORY` | Redis 容器内 `maxmemory` |
+| `REDIS_MEM_LIMIT` | Redis 容器内存限制 |
+
+MySQL Docker Compose 默认启动 Redis，并设置 `REDIS_ENABLED=true`、`REDIS_REQUIRED=true`、`REDIS_ADDR=redis:6379`。SQLite 轻量部署默认 `REDIS_ENABLED=false`、`REDIS_REQUIRED=false`，保留单实例进程内缓存兜底。
+
 ## 数据库配置
 
 | 变量 | 说明 |

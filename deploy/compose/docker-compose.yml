@@ -27,10 +27,17 @@ services:
       LOG_LEVEL: ${LOG_LEVEL:-info}
       JWT_SECRET: ${JWT_SECRET:-}
       HEXLM_MASTER_SALT: ${HEXLM_MASTER_SALT:-}
+      REDIS_ENABLED: ${REDIS_ENABLED:-true}
+      REDIS_REQUIRED: ${REDIS_REQUIRED:-true}
+      REDIS_ADDR: ${REDIS_ADDR:-redis:6379}
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-hexlm-redis-change-me}
+      REDIS_DB: ${REDIS_DB:-0}
     volumes:
       - hexlm-runtime:/app/runtime
     depends_on:
       mysql:
+        condition: service_healthy
+      redis:
         condition: service_healthy
     networks:
       - hexlm-net
@@ -59,6 +66,30 @@ services:
     networks:
       - hexlm-net
 
+  redis:
+    image: redis:7.4-alpine
+    container_name: hexlm-redis
+    restart: unless-stopped
+    mem_limit: ${REDIS_MEM_LIMIT:-384m}
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-hexlm-redis-change-me}
+      REDIS_MAX_MEMORY: ${REDIS_MAX_MEMORY:-256mb}
+      TZ: ${TZ:-Asia/Shanghai}
+    command:
+      - sh
+      - -c
+      - redis-server --appendonly yes --requirepass "$${REDIS_PASSWORD}" --maxmemory "$${REDIS_MAX_MEMORY}" --maxmemory-policy allkeys-lru
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$${REDIS_PASSWORD}\" ping | grep PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    volumes:
+      - hexlm-redis-data:/data
+    networks:
+      - hexlm-net
+
 networks:
   hexlm-net:
     driver: bridge
@@ -68,3 +99,5 @@ volumes:
     name: hexlm_runtime
   hexlm-mysql-data:
     name: hexlm_mysql_data
+  hexlm-redis-data:
+    name: hexlm_redis_data
