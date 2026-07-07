@@ -23,6 +23,8 @@ var (
 	ErrSessionUnbindQuotaExhausted = errors.New("unbind quota exhausted")
 )
 
+const maxHeartbeatPersistInterval = 5 * time.Minute
+
 type SessionAuthFailure string
 
 const (
@@ -507,6 +509,22 @@ func (s *SessionService) UpdateHeartbeat(sessionID string) error {
 		}).Error
 }
 
+func heartbeatPersistInterval(app *models.App) time.Duration {
+	heartbeatInterval := 60
+	if app != nil && app.HeartbeatInterval > 0 {
+		heartbeatInterval = app.HeartbeatInterval
+	}
+
+	interval := time.Duration(heartbeatInterval*2) * time.Second
+	if interval < time.Minute {
+		interval = time.Minute
+	}
+	if interval > maxHeartbeatPersistInterval {
+		interval = maxHeartbeatPersistInterval
+	}
+	return interval
+}
+
 // GetOnlineCount 获取在线会话数
 func (s *SessionService) GetOnlineCount(appID string, timeoutSeconds int) int64 {
 	timeout := time.Now().Add(-time.Duration(timeoutSeconds) * time.Second)
@@ -611,19 +629,25 @@ func (s *SessionService) ProcessHeartbeat(app *models.App, session *models.Sessi
 		}
 	}
 
-	if updateErr := s.db.Model(session).Updates(map[string]interface{}{
-		"last_heartbeat_at": now,
-		"ip":                clientIP,
-	}).Error; updateErr != nil {
-		kit.Logger.Error("心跳会话刷新失败",
-			zap.String("session_id", session.SessionID),
-			zap.String("user_id", user.UserID),
-			zap.String("app_id", app.AppID),
-			zap.Error(updateErr))
-	} else {
-		session.LastHeartbeatAt = now
-		session.IP = clientIP
-		core.UpdateSessionCache(session)
+	previousHeartbeat := session.LastHeartbeatAt
+	session.LastHeartbeatAt = now
+	session.IP = clientIP
+	core.UpdateSessionCache(session)
+
+	shouldPersistHeartbeat := core.Cache == nil ||
+		previousHeartbeat.IsZero() ||
+		now.Sub(previousHeartbeat) >= heartbeatPersistInterval(app)
+	if shouldPersistHeartbeat {
+		if updateErr := s.db.Model(session).Updates(map[string]interface{}{
+			"last_heartbeat_at": now,
+			"ip":                clientIP,
+		}).Error; updateErr != nil {
+			kit.Logger.Error("心跳会话刷新失败",
+				zap.String("session_id", session.SessionID),
+				zap.String("user_id", user.UserID),
+				zap.String("app_id", app.AppID),
+				zap.Error(updateErr))
+		}
 	}
 
 	return result, nil

@@ -291,6 +291,49 @@ func TestSessionServiceProcessHeartbeatRefreshesSessionCache(t *testing.T) {
 	require.True(t, cachedSession.LastHeartbeatAt.Equal(now))
 }
 
+func TestSessionServiceProcessHeartbeatThrottlesDatabaseRefreshWhenCacheAvailable(t *testing.T) {
+	db := setupSessionServiceTestDB(t)
+	service := NewSessionService(db)
+	cache := &recordingCache{}
+	core.Cache = cache
+
+	now := time.Date(2026, 5, 6, 10, 0, 0, 0, time.UTC)
+	previousHeartbeat := now.Add(-30 * time.Second)
+	app := &models.App{AppID: "app-heartbeat-throttle", BillingMode: "points", HeartbeatInterval: 60}
+	user := &models.LicenseUser{
+		UserID:        "user-heartbeat-throttle",
+		AppID:         app.AppID,
+		Username:      "heartbeat_throttle_user",
+		Status:        models.UserStatusActive,
+		BalancePoints: 10,
+	}
+	session := &models.Session{
+		SessionID:       "session-heartbeat-throttle",
+		AppID:           app.AppID,
+		UserID:          user.UserID,
+		SessionToken:    "token-heartbeat-throttle",
+		Status:          models.SessionStatusOnline,
+		LastHeartbeatAt: previousHeartbeat,
+	}
+	require.NoError(t, db.Create(user).Error)
+	require.NoError(t, db.Create(session).Error)
+
+	_, err := service.ProcessHeartbeat(app, session, user, "10.0.0.9", now)
+	require.NoError(t, err)
+
+	var storedSession models.Session
+	require.NoError(t, db.Where("session_id = ?", session.SessionID).First(&storedSession).Error)
+	require.True(t, storedSession.LastHeartbeatAt.Equal(previousHeartbeat), "recent heartbeat should not force a database write")
+	require.Empty(t, storedSession.IP)
+
+	cachedJSON, ok := cache.set[core.SessionCachePrefix+session.SessionToken]
+	require.True(t, ok, "heartbeat should still refresh cache even when database write is throttled")
+	var cachedSession models.Session
+	require.NoError(t, json.Unmarshal([]byte(cachedJSON), &cachedSession))
+	require.True(t, cachedSession.LastHeartbeatAt.Equal(now))
+	require.Equal(t, "10.0.0.9", cachedSession.IP)
+}
+
 func TestSessionServiceProcessHeartbeatReturnsAdaptiveNextHeartbeat(t *testing.T) {
 	db := setupSessionServiceTestDB(t)
 	service := NewSessionService(db)
