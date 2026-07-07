@@ -30,6 +30,17 @@ type MemoryCache struct {
 
 var memoryCache *MemoryCache
 
+// MemoryCachePressureStats 描述内存缓存当前压力和指定前缀占用。
+type MemoryCachePressureStats struct {
+	Enabled      bool
+	TotalItems   int
+	ExpiredItems int
+	ActiveItems  int
+	MaxSize      int
+	UsagePercent float64
+	PrefixCounts map[string]int
+}
+
 // InitMemoryCache 初始化内存缓存
 func InitMemoryCache() {
 	maxSize := config.GetMemoryCacheMaxSize()
@@ -251,10 +262,27 @@ func (mc *MemoryCache) cleanupExpiredItems(interval time.Duration) {
 
 // GetMemoryCacheStats 获取内存缓存统计信息
 func GetMemoryCacheStats() map[string]interface{} {
-	if memoryCache == nil {
+	stats := GetMemoryCachePressureStats()
+	if !stats.Enabled {
 		return map[string]interface{}{
 			"enabled": false,
 		}
+	}
+
+	return map[string]interface{}{
+		"enabled":       true,
+		"total_items":   stats.TotalItems,
+		"expired_items": stats.ExpiredItems,
+		"active_items":  stats.ActiveItems,
+		"max_size":      stats.MaxSize,
+		"usage_percent": stats.UsagePercent,
+	}
+}
+
+// GetMemoryCachePressureStats 获取内存缓存容量压力，并按指定 key 前缀统计活跃项数量。
+func GetMemoryCachePressureStats(prefixes ...string) MemoryCachePressureStats {
+	if memoryCache == nil {
+		return MemoryCachePressureStats{Enabled: false, PrefixCounts: map[string]int{}}
 	}
 
 	memoryCache.mu.RLock()
@@ -263,19 +291,35 @@ func GetMemoryCacheStats() map[string]interface{} {
 	now := time.Now()
 	total := len(memoryCache.items)
 	expired := 0
+	prefixCounts := make(map[string]int, len(prefixes))
+	for _, prefix := range prefixes {
+		prefixCounts[prefix] = 0
+	}
 	for _, element := range memoryCache.items {
 		item := element.Value.(*MemoryCacheItem)
 		if now.After(item.Expiration) {
 			expired++
+			continue
+		}
+		for _, prefix := range prefixes {
+			if strings.HasPrefix(item.Key, prefix) {
+				prefixCounts[prefix]++
+			}
 		}
 	}
 
-	return map[string]interface{}{
-		"enabled":       true,
-		"total_items":   total,
-		"expired_items": expired,
-		"active_items":  total - expired,
-		"max_size":      memoryCache.maxSize,
-		"usage_percent": float64(total) / float64(memoryCache.maxSize) * 100,
+	usagePercent := 0.0
+	if memoryCache.maxSize > 0 {
+		usagePercent = float64(total) / float64(memoryCache.maxSize) * 100
+	}
+
+	return MemoryCachePressureStats{
+		Enabled:      true,
+		TotalItems:   total,
+		ExpiredItems: expired,
+		ActiveItems:  total - expired,
+		MaxSize:      memoryCache.maxSize,
+		UsagePercent: usagePercent,
+		PrefixCounts: prefixCounts,
 	}
 }

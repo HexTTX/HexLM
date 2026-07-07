@@ -72,6 +72,14 @@ type nonceCache struct {
 	maxSize int
 }
 
+type NonceStoreStats struct {
+	TotalItems   int
+	Active       int
+	Expired      int
+	MaxSize      int
+	UsagePercent float64
+}
+
 var globalNonceCache = newNonceCache(DefaultNonceStoreMaxEntries)
 
 func newNonceCache(maxSize int) *nonceCache {
@@ -120,6 +128,37 @@ func (nc *nonceCache) evictEarliestLocked() {
 	if earliestKey != "" {
 		delete(nc.nonces, earliestKey)
 	}
+}
+
+func (nc *nonceCache) Stats() NonceStoreStats {
+	nc.mu.RLock()
+	defer nc.mu.RUnlock()
+
+	now := time.Now().Unix()
+	total := len(nc.nonces)
+	expired := 0
+	for _, expireAt := range nc.nonces {
+		if expireAt < now {
+			expired++
+		}
+	}
+
+	usagePercent := 0.0
+	if nc.maxSize > 0 {
+		usagePercent = float64(total) / float64(nc.maxSize) * 100
+	}
+
+	return NonceStoreStats{
+		TotalItems:   total,
+		Active:       total - expired,
+		Expired:      expired,
+		MaxSize:      nc.maxSize,
+		UsagePercent: usagePercent,
+	}
+}
+
+func GetNonceStoreStats() NonceStoreStats {
+	return globalNonceCache.Stats()
 }
 
 // CheckAndSet 检查并记录 nonce，返回 true 表示有效（未使用过）

@@ -63,3 +63,31 @@ func TestMemoryCacheEvictsLeastRecentlyUsedItemWhenFull(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, exists)
 }
+
+func TestMemoryCachePressureStatsCountsRuntimePrefixes(t *testing.T) {
+	memoryCache = &MemoryCache{
+		items:   make(map[string]*list.Element),
+		lruList: list.New(),
+		maxSize: 10,
+	}
+
+	require.NoError(t, MemoryCacheSet(SessionCachePrefix+"token-a", "session-a", time.Minute))
+	require.NoError(t, MemoryCacheSet(SessionCachePrefix+"token-b", "session-b", time.Minute))
+	require.NoError(t, MemoryCacheSet(SessionAuthUserCachePrefix+"app:user", "user", time.Minute))
+	require.NoError(t, MemoryCacheSet(AppCachePrefix+"app", "app", time.Minute))
+	require.NoError(t, MemoryCacheSet("other:key", "other", time.Minute))
+
+	stats := GetMemoryCachePressureStats(
+		SessionCachePrefix,
+		SessionAuthUserCachePrefix,
+		AppCachePrefix,
+	)
+
+	require.True(t, stats.Enabled)
+	require.Equal(t, 5, stats.TotalItems)
+	require.Equal(t, 5, stats.ActiveItems)
+	require.Equal(t, 10, stats.MaxSize)
+	require.Equal(t, 2, stats.PrefixCounts[SessionCachePrefix])
+	require.Equal(t, 1, stats.PrefixCounts[SessionAuthUserCachePrefix])
+	require.Equal(t, 1, stats.PrefixCounts[AppCachePrefix])
+}

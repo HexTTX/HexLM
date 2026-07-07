@@ -118,3 +118,28 @@ func TestCheckAndSetNonceSharedCacheExpiryAllowsReentry(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, ok, "过期后应可重新记录")
 }
+
+func TestNonceCacheStatsReportsUsageAndCapacity(t *testing.T) {
+	cache := newNonceCache(3)
+	now := time.Now().Unix()
+
+	require.True(t, cache.CheckAndSet("app:n1", now+60))
+	require.True(t, cache.CheckAndSet("app:n2", now+60))
+
+	stats := cache.Stats()
+	require.Equal(t, 2, stats.Active)
+	require.Equal(t, 3, stats.MaxSize)
+	require.InDelta(t, 66.6, stats.UsagePercent, 1.0)
+}
+
+func TestGetNonceStoreStatsReportsGlobalStore(t *testing.T) {
+	oldStore := globalNonceCache
+	globalNonceCache = newNonceCache(5)
+	t.Cleanup(func() { globalNonceCache = oldStore })
+
+	require.True(t, globalNonceCache.CheckAndSet("app:n1", time.Now().Unix()+60))
+
+	stats := GetNonceStoreStats()
+	require.Equal(t, 1, stats.Active)
+	require.Equal(t, 5, stats.MaxSize)
+}
