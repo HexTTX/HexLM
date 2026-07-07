@@ -62,6 +62,23 @@ func TestReleaseFactsStayInSync(t *testing.T) {
 		t.Fatalf("docs/CHANGELOG.md must contain exactly one latest heading, got %d: %v", len(matches), matches)
 	}
 
+	agentsMD := readReleaseText(t, filepath.Join(root, "OpenSpec", "AGENTS.md"))
+	anchorVersion := regexp.MustCompile(`(?m)^- version: ` + "`" + `([^` + "`" + `]+)` + "`" + `$`).FindStringSubmatch(agentsMD)
+	if anchorVersion == nil || len(anchorVersion) < 2 {
+		t.Fatal("OpenSpec/AGENTS.md must contain anchor version field: `- version: `X.Y.Z``")
+	}
+	if anchorVersion[1] != Version {
+		t.Fatalf("OpenSpec/AGENTS.md anchor version = %q, want api Version %q", anchorVersion[1], Version)
+	}
+
+	anchorDate := regexp.MustCompile(`(?m)^- date: ` + "`" + `([^` + "`" + `]+)` + "`" + `$`).FindStringSubmatch(agentsMD)
+	if anchorDate == nil || len(anchorDate) < 2 {
+		t.Fatal("OpenSpec/AGENTS.md must contain anchor date field: `- date: `YYYY-MM-DD``")
+	}
+	if anchorDate[1] != BuildDate {
+		t.Fatalf("OpenSpec/AGENTS.md anchor date = %q, want api BuildDate %q", anchorDate[1], BuildDate)
+	}
+
 	assetsReadme := readReleaseText(t, filepath.Join(root, "assets", "README.md"))
 	if !strings.Contains(assetsReadme, "deploy/deploy.sh") {
 		t.Fatal("assets/README.md must reference deploy/deploy.sh")

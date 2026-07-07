@@ -35,7 +35,7 @@ Keep these files synchronized before release owner review:
 | Release tag | `vX.Y.Z` |
 | Release workflow | `.github/workflows/release.yml` |
 
-`TestReleaseFactsStayInSync` verifies the runtime version, frontend version, bundled changelog, public changelog, and single `latest` tag invariant.
+`TestReleaseFactsStayInSync` verifies the runtime version, frontend version, bundled changelog, public changelog, OpenSpec anchor, and single `latest` tag invariant.
 
 ## Recommended Release Order
 
