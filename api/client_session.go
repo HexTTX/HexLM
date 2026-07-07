@@ -228,13 +228,15 @@ func ClientLicenseStatus(c *gin.Context) {
 
 // ClientLogout 客户端登出
 func ClientLogout(c *gin.Context) {
+	app := middleware.GetAppFromContext(c)
 	session := middleware.GetSessionFromContext(c)
+	user := middleware.GetUserFromContext(c)
 	if session == nil {
 		c.JSON(http.StatusOK, gin.H{"code": kit.CodeSuccess, "message": "已登出"})
 		return
 	}
 
-	if err := serviceProvider().Session().LogoutSession(session); err != nil {
+	if _, err := serviceProvider().Session().LogoutSessionWithSettlement(app, session, user, time.Now()); err != nil {
 		fields := append(kit.LogRequestFields(c, session.SessionID),
 			kit.LogErrorCode(kit.CodeSystemError),
 		)

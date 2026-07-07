@@ -322,7 +322,7 @@ func TestMigratedClientSessionHandlersDoNotDirectlyUseCoreDB(t *testing.T) {
 	assertHandlerUsesService(t, "ClientDeviceSwitchCheck", "BuildDeviceSwitchState")
 	assertHandlerUsesService(t, "ClientDeviceSwitch", "SwitchUserDevice")
 	assertHandlerUsesService(t, "ClientLicenseStatus", "CountUserOnlineSessions")
-	assertHandlerUsesService(t, "ClientLogout", "LogoutSession")
+	assertHandlerUsesService(t, "ClientLogout", "LogoutSessionWithSettlement")
 }
 
 func assertHandlerUsesService(t *testing.T, handlerName, serviceCall string) {

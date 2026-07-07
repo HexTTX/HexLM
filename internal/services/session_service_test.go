@@ -614,6 +614,48 @@ func TestSessionServiceLogoutSessionMarksOffline(t *testing.T) {
 	require.Equal(t, models.SessionStatusOffline, storedSession.Status)
 }
 
+func TestSessionServiceLogoutSessionWithSettlementChargesThroughLogoutTime(t *testing.T) {
+	db := setupSessionServiceTestDB(t)
+	service := NewSessionService(db)
+	now := time.Date(2026, 7, 7, 12, 0, 0, 0, time.UTC)
+	app := models.App{AppID: "app-logout-settlement", BillingMode: "time"}
+	user := &models.LicenseUser{
+		UserID:      "user-logout-settlement",
+		AppID:       app.AppID,
+		Username:    "logout_settlement",
+		Status:      models.UserStatusActive,
+		BalanceTime: 10,
+	}
+	session := &models.Session{
+		SessionID:       "session-logout-settlement",
+		AppID:           app.AppID,
+		UserID:          user.UserID,
+		SessionToken:    "token-logout-settlement",
+		Status:          models.SessionStatusOnline,
+		LastHeartbeatAt: now.Add(-4 * time.Minute),
+		LastSettledAt:   now.Add(-4 * time.Minute),
+	}
+	require.NoError(t, db.Create(&app).Error)
+	require.NoError(t, db.Create(user).Error)
+	require.NoError(t, db.Create(session).Error)
+
+	result, err := service.LogoutSessionWithSettlement(&app, session, user, now)
+	require.NoError(t, err)
+	require.Equal(t, 4, result.DeductedTime)
+	require.Equal(t, 6, result.BalanceTime)
+	require.Equal(t, models.SessionStatusOffline, session.Status)
+
+	var storedUser models.LicenseUser
+	require.NoError(t, db.Where("user_id = ? AND app_id = ?", user.UserID, app.AppID).First(&storedUser).Error)
+	require.Equal(t, 6, storedUser.BalanceTime)
+
+	var storedSession models.Session
+	require.NoError(t, db.Where("session_id = ?", session.SessionID).First(&storedSession).Error)
+	require.Equal(t, models.SessionStatusOffline, storedSession.Status)
+	require.True(t, storedSession.LastHeartbeatAt.Equal(now))
+	require.True(t, storedSession.LastSettledAt.Equal(now))
+}
+
 func TestSessionServiceLogoutSessionDeletesSessionCache(t *testing.T) {
 	db := setupSessionServiceTestDB(t)
 	cache := &recordingCache{}

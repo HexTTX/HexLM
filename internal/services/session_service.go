@@ -343,6 +343,40 @@ func (s *SessionService) LogoutSession(session *models.Session) error {
 	return nil
 }
 
+// LogoutSessionWithSettlement settles billable time through the logout instant,
+// then marks the current client session offline.
+func (s *SessionService) LogoutSessionWithSettlement(app *models.App, session *models.Session, user *models.LicenseUser, now time.Time) (*UsageSettlementResult, error) {
+	result := &UsageSettlementResult{}
+	if session == nil {
+		return result, nil
+	}
+	if now.IsZero() {
+		now = time.Now()
+	}
+
+	var settlementErr error
+	if app != nil && user != nil {
+		session.LastHeartbeatAt = now
+		if err := s.db.Model(&models.Session{}).
+			Where("session_id = ?", session.SessionID).
+			Update("last_heartbeat_at", now).Error; err != nil {
+			settlementErr = err
+		} else if settlement, err := NewUsageSettlementService(s.db).SettleTimeUsage(app, session, user, now); err != nil {
+			settlementErr = err
+		} else {
+			result = settlement
+		}
+	}
+
+	if err := s.LogoutSession(session); err != nil {
+		return result, err
+	}
+	if settlementErr != nil {
+		return result, settlementErr
+	}
+	return result, nil
+}
+
 func deleteSessionTokenCache(token string) {
 	if token == "" {
 		return
