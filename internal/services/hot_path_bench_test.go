@@ -83,8 +83,8 @@ func BenchmarkSessionServiceProcessHeartbeatSQLite(b *testing.B) {
 		if err != nil {
 			b.Fatal(err)
 		}
-		if result.DeductedTime != 1 {
-			b.Fatalf("expected deducted time 1, got %d", result.DeductedTime)
+		if result.NextHeartbeat != app.HeartbeatInterval {
+			b.Fatalf("expected next heartbeat %d, got %d", app.HeartbeatInterval, result.NextHeartbeat)
 		}
 	}
 }
@@ -128,8 +128,8 @@ func BenchmarkSessionServiceProcessHeartbeatPointsModeSQLite(b *testing.B) {
 		if err != nil {
 			b.Fatal(err)
 		}
-		if result.DeductedTime != 0 {
-			b.Fatalf("expected no time deduction in points mode, got %d", result.DeductedTime)
+		if result.NextHeartbeat != app.HeartbeatInterval {
+			b.Fatalf("expected next heartbeat %d, got %d", app.HeartbeatInterval, result.NextHeartbeat)
 		}
 	}
 }

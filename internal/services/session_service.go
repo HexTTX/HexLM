@@ -57,9 +57,6 @@ type CreateSessionResult struct {
 // HeartbeatResult 心跳处理结果
 type HeartbeatResult struct {
 	ServerTime    int64
-	BalanceTime   int
-	BalancePoints int
-	DeductedTime  int
 	NextHeartbeat int
 	SessionStatus string
 }
@@ -587,8 +584,6 @@ func (s *SessionService) ProcessHeartbeat(app *models.App, session *models.Sessi
 
 	result = &HeartbeatResult{
 		ServerTime:    now.Unix(),
-		BalanceTime:   user.BalanceTime,
-		BalancePoints: user.BalancePoints,
 		SessionStatus: string(session.Status),
 		NextHeartbeat: core.GetHeartbeatManager().GetDynamicIntervalWithConfig(
 			app.HeartbeatInterval,
@@ -596,39 +591,6 @@ func (s *SessionService) ProcessHeartbeat(app *models.App, session *models.Sessi
 			app.MinHeartbeat,
 			app.MaxHeartbeat,
 		),
-	}
-
-	defer func() {
-		if r := recover(); r != nil {
-			kit.Logger.Error("心跳扣费失败：panic",
-				zap.String("user_id", user.UserID),
-				zap.String("app_id", app.AppID),
-				zap.Any("error", r))
-			result = nil
-			err = fmt.Errorf("心跳扣费失败")
-		}
-	}()
-
-	lastHeartbeat := session.LastHeartbeatAt
-	if app.BillingMode == "time" && user.BalanceTime > 0 {
-		elapsed := int(now.Sub(lastHeartbeat).Minutes())
-		if elapsed < 0 {
-			elapsed = 0
-		} else if elapsed < 1 {
-			elapsed = 1
-		}
-
-		actualDeductedTime, newBalance, deductErr := s.deductHeartbeatTime(app, user, elapsed)
-		if deductErr != nil {
-			return nil, deductErr
-		}
-
-		result.DeductedTime = actualDeductedTime
-		result.BalanceTime = newBalance
-		user.BalanceTime = newBalance
-		if newBalance <= 0 {
-			user.Status = models.UserStatusExpired
-		}
 	}
 
 	previousHeartbeat := session.LastHeartbeatAt

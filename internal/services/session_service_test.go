@@ -213,7 +213,7 @@ func TestSessionServiceBuildSessionAuthContextLoadsOnlyRuntimeUserFields(t *test
 	require.Empty(t, result.User.Phone)
 }
 
-func TestSessionServiceProcessHeartbeatDeductsTimeAndRefreshesSession(t *testing.T) {
+func TestSessionServiceProcessHeartbeatDoesNotDeductTimeAndRefreshesSession(t *testing.T) {
 	db := setupSessionServiceTestDB(t)
 	service := NewSessionService(db)
 	now := time.Date(2026, 5, 6, 10, 0, 0, 0, time.UTC)
@@ -238,13 +238,14 @@ func TestSessionServiceProcessHeartbeatDeductsTimeAndRefreshesSession(t *testing
 
 	result, err := service.ProcessHeartbeat(app, session, user, "127.0.0.1", now)
 	require.NoError(t, err)
-	require.Equal(t, 3, result.DeductedTime)
-	require.Equal(t, 7, result.BalanceTime)
 	require.Equal(t, int64(1778061600), result.ServerTime)
+	require.Equal(t, string(models.SessionStatusOnline), result.SessionStatus)
+	require.Equal(t, 10, user.BalanceTime)
+	require.Equal(t, models.UserStatusActive, user.Status)
 
 	var storedUser models.LicenseUser
 	require.NoError(t, db.Where("user_id = ?", user.UserID).First(&storedUser).Error)
-	require.Equal(t, 7, storedUser.BalanceTime)
+	require.Equal(t, 10, storedUser.BalanceTime)
 	require.Equal(t, models.UserStatusActive, storedUser.Status)
 
 	var storedSession models.Session
@@ -377,7 +378,7 @@ func TestSessionServiceProcessHeartbeatReturnsAdaptiveNextHeartbeat(t *testing.T
 	require.Equal(t, 120, result.NextHeartbeat)
 }
 
-func TestSessionServiceProcessHeartbeatExpiresUserWhenBalanceDrained(t *testing.T) {
+func TestSessionServiceProcessHeartbeatDoesNotExpireUserWhenBalanceWouldDrain(t *testing.T) {
 	db := setupSessionServiceTestDB(t)
 	service := NewSessionService(db)
 	now := time.Date(2026, 5, 6, 10, 0, 0, 0, time.UTC)
@@ -402,16 +403,18 @@ func TestSessionServiceProcessHeartbeatExpiresUserWhenBalanceDrained(t *testing.
 
 	result, err := service.ProcessHeartbeat(app, session, user, "127.0.0.1", now)
 	require.NoError(t, err)
-	require.Equal(t, 2, result.DeductedTime)
-	require.Equal(t, 0, result.BalanceTime)
+	require.Equal(t, int64(1778061600), result.ServerTime)
+	require.Equal(t, string(models.SessionStatusOnline), result.SessionStatus)
+	require.Equal(t, 2, user.BalanceTime)
+	require.Equal(t, models.UserStatusActive, user.Status)
 
 	var storedUser models.LicenseUser
 	require.NoError(t, db.Where("user_id = ?", user.UserID).First(&storedUser).Error)
-	require.Equal(t, 0, storedUser.BalanceTime)
-	require.Equal(t, models.UserStatusExpired, storedUser.Status)
+	require.Equal(t, 2, storedUser.BalanceTime)
+	require.Equal(t, models.UserStatusActive, storedUser.Status)
 }
 
-func TestSessionServiceProcessHeartbeatSyncsExpiredUserState(t *testing.T) {
+func TestSessionServiceProcessHeartbeatDoesNotMutateInMemoryUserWhenBalanceWouldDrain(t *testing.T) {
 	db := setupSessionServiceTestDB(t)
 	service := NewSessionService(db)
 	now := time.Date(2026, 5, 6, 10, 0, 0, 0, time.UTC)
@@ -436,10 +439,10 @@ func TestSessionServiceProcessHeartbeatSyncsExpiredUserState(t *testing.T) {
 
 	result, err := service.ProcessHeartbeat(app, session, user, "127.0.0.1", now)
 	require.NoError(t, err)
-	require.Equal(t, 1, result.DeductedTime)
-	require.Equal(t, 0, result.BalanceTime)
-	require.Equal(t, 0, user.BalanceTime)
-	require.Equal(t, models.UserStatusExpired, user.Status)
+	require.Equal(t, int64(1778061600), result.ServerTime)
+	require.Equal(t, string(models.SessionStatusOnline), result.SessionStatus)
+	require.Equal(t, 1, user.BalanceTime)
+	require.Equal(t, models.UserStatusActive, user.Status)
 }
 
 func TestSessionServiceProcessHeartbeatSkipsDeductOnClockRollback(t *testing.T) {
@@ -467,15 +470,15 @@ func TestSessionServiceProcessHeartbeatSkipsDeductOnClockRollback(t *testing.T) 
 
 	result, err := service.ProcessHeartbeat(app, session, user, "127.0.0.1", now)
 	require.NoError(t, err)
-	require.Equal(t, 0, result.DeductedTime)
-	require.Equal(t, 10, result.BalanceTime)
+	require.Equal(t, int64(1778061600), result.ServerTime)
+	require.Equal(t, string(models.SessionStatusOnline), result.SessionStatus)
 
 	var storedUser models.LicenseUser
 	require.NoError(t, db.Where("user_id = ?", user.UserID).First(&storedUser).Error)
 	require.Equal(t, 10, storedUser.BalanceTime)
 }
 
-func TestSessionServiceProcessHeartbeatReturnsErrorWhenUserMissing(t *testing.T) {
+func TestSessionServiceProcessHeartbeatDoesNotRequirePersistedUser(t *testing.T) {
 	db := setupSessionServiceTestDB(t)
 	service := NewSessionService(db)
 	now := time.Date(2026, 5, 6, 10, 0, 0, 0, time.UTC)
@@ -498,8 +501,14 @@ func TestSessionServiceProcessHeartbeatReturnsErrorWhenUserMissing(t *testing.T)
 	require.NoError(t, db.Create(session).Error)
 
 	result, err := service.ProcessHeartbeat(app, session, user, "127.0.0.1", now)
-	require.Error(t, err)
-	require.Nil(t, result)
+	require.NoError(t, err)
+	require.Equal(t, int64(1778061600), result.ServerTime)
+	require.Equal(t, string(models.SessionStatusOnline), result.SessionStatus)
+
+	var storedSession models.Session
+	require.NoError(t, db.Where("session_id = ?", session.SessionID).First(&storedSession).Error)
+	require.Equal(t, "127.0.0.1", storedSession.IP)
+	require.True(t, storedSession.LastHeartbeatAt.Equal(now))
 }
 
 func TestSessionServiceDeductPoints(t *testing.T) {
