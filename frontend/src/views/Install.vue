@@ -261,21 +261,19 @@ onMounted(() => {
           </CardTitle>
         </CardHeader>
         <CardContent>
-          <div class="grid grid-cols-6 gap-3">
-            <div class="col-span-2 space-y-1.5">
+          <div data-testid="install-admin-fields" class="grid grid-cols-1 gap-3 md:grid-cols-6">
+            <div class="space-y-1.5 md:col-span-2">
               <Label class="text-xs text-slate-600 dark:text-white/70">用户名</Label>
               <Input v-model="form.admin_username" placeholder="admin" :class="installInputClass" />
             </div>
-            <div class="col-span-2 space-y-1.5">
+            <div class="space-y-1.5 md:col-span-2">
               <Label class="text-xs text-slate-600 dark:text-white/70">邮箱</Label>
               <Input v-model="form.admin_email" placeholder="admin@example.com" :class="installInputClass" />
             </div>
-            <div class="col-span-2 space-y-1.5">
-              <div class="flex items-center justify-between gap-2">
-                <Label class="text-xs text-slate-600 dark:text-white/70">密码</Label>
-                <span class="text-[11px] text-slate-500 dark:text-white/50">{{ accountPasswordPolicyHint }}</span>
-              </div>
+            <div data-testid="install-admin-password-field" class="space-y-1.5 md:col-span-2">
+              <Label data-testid="install-admin-password-label" class="text-xs text-slate-600 dark:text-white/70">密码</Label>
               <Input v-model="form.admin_password" type="password" data-testid="install-admin-password" maxlength="16" :class="installInputClass" />
+              <p data-testid="install-admin-password-hint" class="text-[11px] leading-snug text-slate-500 dark:text-white/50">{{ accountPasswordPolicyHint }}</p>
             </div>
           </div>
         </CardContent>

@@ -117,6 +117,26 @@ describe('Install', () => {
     expect(wrapper.text()).toContain('未启用时使用内存缓存，适合中小规模部署')
   })
 
+  it('keeps admin account inputs aligned with password hint below the field', async () => {
+    const wrapper = mountInstall()
+    await flushPromises()
+
+    const fields = wrapper.get('[data-testid="install-admin-fields"]')
+    expect(fields.classes()).toEqual(expect.arrayContaining(['grid-cols-1', 'md:grid-cols-6']))
+
+    const passwordField = wrapper.get('[data-testid="install-admin-password-field"]')
+    expect(passwordField.classes()).toContain('md:col-span-2')
+
+    const hint = wrapper.get('[data-testid="install-admin-password-hint"]')
+    expect(hint.text()).toBe('8-16 位，需包含大写字母、小写字母和数字')
+    expect(passwordField.find('[data-testid="install-admin-password-label-row"] [data-testid="install-admin-password-hint"]').exists()).toBe(false)
+
+    const children = passwordField.element.children
+    expect(children[0]).toBe(passwordField.get('[data-testid="install-admin-password-label"]').element)
+    expect(children[1]).toBe(adminPasswordInput(wrapper).element)
+    expect(children[2]).toBe(hint.element)
+  })
+
   it('switches database type to mysql and shows mysql fields', async () => {
     const wrapper = mountInstall()
     await flushPromises()
