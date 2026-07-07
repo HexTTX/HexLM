@@ -2,6 +2,7 @@ package services
 
 import (
 	"fmt"
+	"sync"
 	"time"
 
 	"hexlm/database/models"
@@ -16,13 +17,19 @@ const (
 	UsageSettlementCheckInterval = time.Minute
 	// UsageSettlementBatchSize limits one scheduled pass to keep the task bounded.
 	UsageSettlementBatchSize = 500
+	// UsageSettlementRestartBackoff controls how long the scheduler waits before restarting after panic.
+	UsageSettlementRestartBackoff = 5 * time.Second
 )
 
 // UsageSettlementScheduler runs time-usage settlement outside the heartbeat hot path.
 type UsageSettlementScheduler struct {
-	ticker    *time.Ticker
-	stopChan  chan struct{}
-	isRunning bool
+	ticker         *time.Ticker
+	stopChan       chan struct{}
+	stopOnce       sync.Once
+	isRunning      bool
+	interval       time.Duration
+	restartBackoff time.Duration
+	runOnce        func(time.Time) error
 }
 
 // UsageSettlementRunResult describes one scheduled settlement pass.
@@ -35,6 +42,28 @@ type UsageSettlementRunResult struct {
 
 var globalUsageSettlementScheduler *UsageSettlementScheduler
 
+func newUsageSettlementScheduler(interval, restartBackoff time.Duration, runOnce func(time.Time) error) *UsageSettlementScheduler {
+	if interval <= 0 {
+		interval = UsageSettlementCheckInterval
+	}
+	if restartBackoff <= 0 {
+		restartBackoff = UsageSettlementRestartBackoff
+	}
+	if runOnce == nil {
+		runOnce = func(now time.Time) error {
+			_, err := RunUsageSettlementOnce(nil, now)
+			return err
+		}
+	}
+	return &UsageSettlementScheduler{
+		ticker:         time.NewTicker(interval),
+		stopChan:       make(chan struct{}),
+		interval:       interval,
+		restartBackoff: restartBackoff,
+		runOnce:        runOnce,
+	}
+}
+
 // StartUsageSettlementScheduler starts the background usage settlement task.
 func StartUsageSettlementScheduler() {
 	if globalUsageSettlementScheduler != nil && globalUsageSettlementScheduler.isRunning {
@@ -42,10 +71,7 @@ func StartUsageSettlementScheduler() {
 		return
 	}
 
-	globalUsageSettlementScheduler = &UsageSettlementScheduler{
-		ticker:   time.NewTicker(UsageSettlementCheckInterval),
-		stopChan: make(chan struct{}),
-	}
+	globalUsageSettlementScheduler = newUsageSettlementScheduler(UsageSettlementCheckInterval, UsageSettlementRestartBackoff, nil)
 
 	go globalUsageSettlementScheduler.run()
 	kit.SugaredLogger.Infof("usage settlement scheduler started, interval: %v", UsageSettlementCheckInterval)
@@ -53,23 +79,27 @@ func StartUsageSettlementScheduler() {
 
 // StopUsageSettlementScheduler stops the background usage settlement task.
 func StopUsageSettlementScheduler() {
-	if globalUsageSettlementScheduler != nil && globalUsageSettlementScheduler.isRunning {
-		close(globalUsageSettlementScheduler.stopChan)
-		globalUsageSettlementScheduler.isRunning = false
-		kit.SugaredLogger.Info("usage settlement scheduler stopped")
+	if globalUsageSettlementScheduler != nil {
+		globalUsageSettlementScheduler.stop()
 	}
+}
+
+func (s *UsageSettlementScheduler) stop() {
+	if s == nil {
+		return
+	}
+	s.stopOnce.Do(func() {
+		close(s.stopChan)
+		s.isRunning = false
+		kit.SugaredLogger.Info("usage settlement scheduler stopped")
+	})
 }
 
 func (s *UsageSettlementScheduler) run() {
 	s.isRunning = true
 	defer func() {
 		if r := recover(); r != nil {
-			kit.SugaredLogger.Errorf("usage settlement scheduler panicked: %v", r)
-			alert.SendEvent("system.scheduler_panic", alert.LevelCritical,
-				"scheduler_panic:usage_settlement",
-				"计时结算调度器崩溃",
-				fmt.Sprintf("计时结算调度器 goroutine panic，已停止，在线计时用户将不会自动扣费，需运维介入: %v", r),
-			)
+			s.handlePanic(r)
 		}
 		s.isRunning = false
 		s.ticker.Stop()
@@ -78,12 +108,31 @@ func (s *UsageSettlementScheduler) run() {
 	for {
 		select {
 		case <-s.ticker.C:
-			if _, err := RunUsageSettlementOnce(nil, time.Now()); err != nil {
+			if err := s.runOnce(time.Now()); err != nil {
 				kit.SugaredLogger.Errorf("failed to run usage settlement: %v", err)
 			}
 		case <-s.stopChan:
 			return
 		}
+	}
+}
+
+func (s *UsageSettlementScheduler) handlePanic(r interface{}) {
+	kit.SugaredLogger.Errorf("usage settlement scheduler panicked: %v", r)
+	alert.SendEvent("system.scheduler_panic", alert.LevelCritical,
+		"scheduler_panic:usage_settlement",
+		"计时结算调度器崩溃",
+		fmt.Sprintf("计时结算调度器 goroutine panic，将在 %s 后自动重启，在线计时用户可能短暂延迟扣费: %v", s.restartBackoff, r),
+	)
+	go s.restartAfterPanic()
+}
+
+func (s *UsageSettlementScheduler) restartAfterPanic() {
+	select {
+	case <-time.After(s.restartBackoff):
+		s.ticker = time.NewTicker(s.interval)
+		go s.run()
+	case <-s.stopChan:
 	}
 }
 

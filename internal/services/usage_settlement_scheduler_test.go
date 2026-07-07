@@ -1,6 +1,7 @@
 package services
 
 import (
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -17,6 +18,71 @@ func setupUsageSettlementSchedulerTestDB(t *testing.T) *gorm.DB {
 	require.NoError(t, err)
 	require.NoError(t, db.AutoMigrate(&models.App{}, &models.LicenseUser{}, &models.Session{}, &models.BalanceLog{}))
 	return db
+}
+
+func TestUsageSettlementSchedulerRestartsAfterPanic(t *testing.T) {
+	restarted := make(chan struct{}, 1)
+	var attempts int32
+	scheduler := newUsageSettlementScheduler(time.Millisecond, time.Millisecond, func(time.Time) error {
+		if atomic.AddInt32(&attempts, 1) == 1 {
+			panic("settlement panic")
+		}
+		restarted <- struct{}{}
+		return nil
+	})
+
+	go scheduler.run()
+	defer scheduler.stop()
+
+	select {
+	case <-restarted:
+		require.GreaterOrEqual(t, atomic.LoadInt32(&attempts), int32(2))
+	case <-time.After(250 * time.Millisecond):
+		t.Fatalf("usage settlement scheduler did not restart after panic")
+	}
+}
+
+func TestUsageSettlementSchedulerStopDuringPanicBackoffPreventsRestart(t *testing.T) {
+	panicked := make(chan struct{}, 1)
+	restarted := make(chan struct{}, 1)
+	var attempts int32
+	scheduler := newUsageSettlementScheduler(time.Millisecond, 30*time.Millisecond, func(time.Time) error {
+		if atomic.AddInt32(&attempts, 1) == 1 {
+			panicked <- struct{}{}
+			panic("settlement panic")
+		}
+		restarted <- struct{}{}
+		return nil
+	})
+
+	go scheduler.run()
+
+	select {
+	case <-panicked:
+	case <-time.After(100 * time.Millisecond):
+		t.Fatalf("usage settlement scheduler did not panic during test setup")
+	}
+	time.Sleep(5 * time.Millisecond)
+	scheduler.stop()
+
+	select {
+	case <-restarted:
+		t.Fatalf("usage settlement scheduler restarted after it was stopped")
+	case <-time.After(80 * time.Millisecond):
+	}
+}
+
+func TestUsageSettlementSchedulerStopClosesStopChannelWhenNotRunning(t *testing.T) {
+	scheduler := newUsageSettlementScheduler(time.Minute, time.Millisecond, nil)
+	scheduler.isRunning = false
+
+	scheduler.stop()
+
+	select {
+	case <-scheduler.stopChan:
+	default:
+		t.Fatalf("usage settlement scheduler stop channel was not closed")
+	}
 }
 
 func TestRunUsageSettlementOnceSettlesOnlineTimeSessions(t *testing.T) {
