@@ -291,6 +291,49 @@ func TestSessionServiceProcessHeartbeatRefreshesSessionCache(t *testing.T) {
 	require.True(t, cachedSession.LastHeartbeatAt.Equal(now))
 }
 
+func TestSessionServiceProcessHeartbeatReturnsAdaptiveNextHeartbeat(t *testing.T) {
+	db := setupSessionServiceTestDB(t)
+	service := NewSessionService(db)
+	monitor := core.GetLoadMonitor()
+	monitor.SetOnlineSessions(5000)
+	monitor.Calculate()
+	t.Cleanup(func() {
+		monitor.SetOnlineSessions(0)
+		monitor.Calculate()
+	})
+
+	now := time.Date(2026, 5, 6, 10, 0, 0, 0, time.UTC)
+	app := &models.App{
+		AppID:             "app-heartbeat-adaptive",
+		BillingMode:       "points",
+		HeartbeatInterval: 60,
+		AdaptiveHeartbeat: true,
+		MinHeartbeat:      30,
+		MaxHeartbeat:      300,
+	}
+	user := &models.LicenseUser{
+		UserID:        "user-heartbeat-adaptive",
+		AppID:         app.AppID,
+		Username:      "heartbeat_adaptive_user",
+		Status:        models.UserStatusActive,
+		BalancePoints: 10,
+	}
+	session := &models.Session{
+		SessionID:       "session-heartbeat-adaptive",
+		AppID:           app.AppID,
+		UserID:          user.UserID,
+		SessionToken:    "token-heartbeat-adaptive",
+		Status:          models.SessionStatusOnline,
+		LastHeartbeatAt: now.Add(-1 * time.Minute),
+	}
+	require.NoError(t, db.Create(user).Error)
+	require.NoError(t, db.Create(session).Error)
+
+	result, err := service.ProcessHeartbeat(app, session, user, "127.0.0.1", now)
+	require.NoError(t, err)
+	require.Equal(t, 120, result.NextHeartbeat)
+}
+
 func TestSessionServiceProcessHeartbeatExpiresUserWhenBalanceDrained(t *testing.T) {
 	db := setupSessionServiceTestDB(t)
 	service := NewSessionService(db)

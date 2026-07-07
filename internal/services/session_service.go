@@ -570,7 +570,12 @@ func (s *SessionService) ProcessHeartbeat(app *models.App, session *models.Sessi
 		ServerTime:    now.Unix(),
 		BalanceTime:   user.BalanceTime,
 		BalancePoints: user.BalancePoints,
-		NextHeartbeat: app.HeartbeatInterval,
+		NextHeartbeat: core.GetHeartbeatManager().GetDynamicIntervalWithConfig(
+			app.HeartbeatInterval,
+			app.AdaptiveHeartbeat,
+			app.MinHeartbeat,
+			app.MaxHeartbeat,
+		),
 	}
 
 	defer func() {
