@@ -21,6 +21,10 @@ database:
     charset: utf8mb4
     max_idle_conns: 10
     max_open_conns: 50
+    sqlite_max_open_conns: 4
+    sqlite_journal_mode: WAL
+    sqlite_busy_timeout_ms: 5000
+    sqlite_cache_size: -20000
     conn_max_lifetime: 7200
     conn_max_idle_time: 600
     slow_query_threshold: 500

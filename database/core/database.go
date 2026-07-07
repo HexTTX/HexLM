@@ -1,11 +1,13 @@
 package core
 
 import (
+	"database/sql"
 	"fmt"
 	"hexlm/config"
 	"hexlm/database/models"
 	"hexlm/internal/kit"
 	"hexlm/internal/kit/alert"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -134,7 +136,8 @@ func GetSlowQueryStats() map[string]interface{} {
 
 func InitDatabase() error {
 	var err error
-	DB, err = openDatabase()
+	dbCfg := config.GetDatabaseConfig()
+	DB, err = OpenDatabaseWithConfig(dbCfg)
 	if err != nil {
 		return fmt.Errorf("failed to connect to database: %w", err)
 	}
@@ -145,18 +148,18 @@ func InitDatabase() error {
 		return fmt.Errorf("failed to get database instance: %w", err)
 	}
 
-	// 配置连接池（从配置文件读取）
-	sqlDB.SetMaxIdleConns(config.GetDatabaseMaxIdleConns())
-	sqlDB.SetMaxOpenConns(config.GetDatabaseMaxOpenConns())
-	sqlDB.SetConnMaxLifetime(config.GetDatabaseConnMaxLifetime())
-	sqlDB.SetConnMaxIdleTime(config.GetDatabaseConnMaxIdleTime())
+	configureDatabasePool(sqlDB, dbCfg)
+	if err := applySQLiteRuntimeSettings(DB, dbCfg); err != nil {
+		return fmt.Errorf("failed to apply sqlite runtime settings: %w", err)
+	}
 
 	if config.GetLoggingLevel() == "debug" {
+		poolSettings := databasePoolSettings(dbCfg)
 		kit.Logger.Info("database connection pool configured",
-			zap.Int("max_idle_conns", config.GetDatabaseMaxIdleConns()),
-			zap.Int("max_open_conns", config.GetDatabaseMaxOpenConns()),
-			zap.Duration("conn_max_lifetime", config.GetDatabaseConnMaxLifetime()),
-			zap.Duration("conn_max_idle_time", config.GetDatabaseConnMaxIdleTime()),
+			zap.Int("max_idle_conns", poolSettings.maxIdleConns),
+			zap.Int("max_open_conns", poolSettings.maxOpenConns),
+			zap.Duration("conn_max_lifetime", time.Duration(dbCfg.ConnMaxLifetime)*time.Second),
+			zap.Duration("conn_max_idle_time", time.Duration(dbCfg.ConnMaxIdleTime)*time.Second),
 		)
 	}
 
@@ -323,6 +326,87 @@ func backfillMissingShopKeys() error {
 
 func openDatabase() (*gorm.DB, error) {
 	return OpenDatabaseWithConfig(config.GetDatabaseConfig())
+}
+
+type databasePoolConfig struct {
+	maxIdleConns int
+	maxOpenConns int
+}
+
+func databasePoolSettings(dbCfg config.DatabaseConfig) databasePoolConfig {
+	maxIdleConns := dbCfg.MaxIdleConns
+	if maxIdleConns <= 0 {
+		maxIdleConns = 10
+	}
+	maxOpenConns := dbCfg.MaxOpenConns
+	if maxOpenConns <= 0 {
+		maxOpenConns = 50
+	}
+
+	if isSQLiteDatabase(dbCfg.Type) {
+		maxOpenConns = dbCfg.SQLiteMaxOpenConns
+		if maxOpenConns <= 0 {
+			maxOpenConns = 4
+		}
+		if maxIdleConns > maxOpenConns {
+			maxIdleConns = maxOpenConns
+		}
+	}
+
+	return databasePoolConfig{
+		maxIdleConns: maxIdleConns,
+		maxOpenConns: maxOpenConns,
+	}
+}
+
+func configureDatabasePool(sqlDB *sql.DB, dbCfg config.DatabaseConfig) {
+	poolSettings := databasePoolSettings(dbCfg)
+	sqlDB.SetMaxIdleConns(poolSettings.maxIdleConns)
+	sqlDB.SetMaxOpenConns(poolSettings.maxOpenConns)
+	sqlDB.SetConnMaxLifetime(time.Duration(dbCfg.ConnMaxLifetime) * time.Second)
+	sqlDB.SetConnMaxIdleTime(time.Duration(dbCfg.ConnMaxIdleTime) * time.Second)
+}
+
+func applySQLiteRuntimeSettings(db *gorm.DB, dbCfg config.DatabaseConfig) error {
+	if db == nil || !isSQLiteDatabase(dbCfg.Type) {
+		return nil
+	}
+
+	journalMode := sqliteJournalMode(dbCfg.SQLiteJournalMode)
+	if err := db.Exec("PRAGMA journal_mode = " + journalMode).Error; err != nil {
+		return err
+	}
+
+	busyTimeoutMS := dbCfg.SQLiteBusyTimeoutMS
+	if busyTimeoutMS <= 0 {
+		busyTimeoutMS = 5000
+	}
+	if err := db.Exec(fmt.Sprintf("PRAGMA busy_timeout = %d", busyTimeoutMS)).Error; err != nil {
+		return err
+	}
+
+	cacheSize := dbCfg.SQLiteCacheSize
+	if cacheSize == 0 {
+		cacheSize = -20000
+	}
+	if err := db.Exec(fmt.Sprintf("PRAGMA cache_size = %d", cacheSize)).Error; err != nil {
+		return err
+	}
+
+	return nil
+}
+
+func isSQLiteDatabase(dbType string) bool {
+	return dbType == "" || strings.EqualFold(dbType, "sqlite")
+}
+
+func sqliteJournalMode(mode string) string {
+	switch strings.ToUpper(strings.TrimSpace(mode)) {
+	case "DELETE", "TRUNCATE", "PERSIST", "MEMORY", "WAL", "OFF":
+		return strings.ToUpper(strings.TrimSpace(mode))
+	default:
+		return "WAL"
+	}
 }
 
 func OpenDatabaseWithConfig(dbCfg config.DatabaseConfig) (*gorm.DB, error) {

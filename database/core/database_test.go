@@ -3,6 +3,7 @@ package core
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -95,6 +96,59 @@ func TestOpenDatabaseWithConfigOpensSQLiteRelativeToConfigDir(t *testing.T) {
 func TestTestDatabaseConnectionPingsSQLite(t *testing.T) {
 	err := TestDatabaseConnection(config.DatabaseConfig{Type: "sqlite", Path: filepath.Join(t.TempDir(), "ping.db")})
 	require.NoError(t, err)
+}
+
+func TestConfigureDatabasePoolUsesSQLiteDefaults(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
+	require.NoError(t, err)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	defer sqlDB.Close()
+
+	configureDatabasePool(sqlDB, config.DatabaseConfig{Type: "sqlite", MaxIdleConns: 10, MaxOpenConns: 50})
+
+	stats := sqlDB.Stats()
+	require.Equal(t, 4, stats.MaxOpenConnections)
+}
+
+func TestConfigureDatabasePoolAllowsSQLiteOverride(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
+	require.NoError(t, err)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	defer sqlDB.Close()
+
+	configureDatabasePool(sqlDB, config.DatabaseConfig{Type: "sqlite", SQLiteMaxOpenConns: 2})
+
+	stats := sqlDB.Stats()
+	require.Equal(t, 2, stats.MaxOpenConnections)
+}
+
+func TestApplySQLiteRuntimeSettingsAppliesPragmas(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), "pragma.db")), &gorm.Config{})
+	require.NoError(t, err)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	defer sqlDB.Close()
+
+	require.NoError(t, applySQLiteRuntimeSettings(db, config.DatabaseConfig{
+		Type:                "sqlite",
+		SQLiteJournalMode:   "WAL",
+		SQLiteBusyTimeoutMS: 3000,
+		SQLiteCacheSize:     -20000,
+	}))
+
+	var journalMode string
+	require.NoError(t, db.Raw("PRAGMA journal_mode").Scan(&journalMode).Error)
+	require.Equal(t, "wal", strings.ToLower(journalMode))
+
+	var busyTimeout int
+	require.NoError(t, db.Raw("PRAGMA busy_timeout").Scan(&busyTimeout).Error)
+	require.Equal(t, 3000, busyTimeout)
+
+	var cacheSize int
+	require.NoError(t, db.Raw("PRAGMA cache_size").Scan(&cacheSize).Error)
+	require.Equal(t, -20000, cacheSize)
 }
 
 func TestHasAdminUserAndCreateAdminUser(t *testing.T) {

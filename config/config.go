@@ -73,21 +73,25 @@ type TLSConfig struct {
 
 // DatabaseConfig 数据库配置
 type DatabaseConfig struct {
-	Type               string `yaml:"type"`
-	Path               string `yaml:"path"`
-	Host               string `yaml:"host"`
-	Port               int    `yaml:"port"`
-	Username           string `yaml:"username"`
-	Password           string `yaml:"password"`
-	Name               string `yaml:"name"`
-	Charset            string `yaml:"charset"`
-	MaxIdleConns       int    `yaml:"max_idle_conns"`
-	MaxOpenConns       int    `yaml:"max_open_conns"`
-	ConnMaxLifetime    int    `yaml:"conn_max_lifetime"`
-	ConnMaxIdleTime    int    `yaml:"conn_max_idle_time"`
-	SlowQueryThreshold int    `yaml:"slow_query_threshold"` // 慢查询阈值（毫秒）
-	SlowQueryAlert     int    `yaml:"slow_query_alert"`     // 慢查询告警阈值（数量）
-	SlowQueryWindow    int    `yaml:"slow_query_window"`    // 慢查询告警窗口期（秒）
+	Type                string `yaml:"type"`
+	Path                string `yaml:"path"`
+	Host                string `yaml:"host"`
+	Port                int    `yaml:"port"`
+	Username            string `yaml:"username"`
+	Password            string `yaml:"password"`
+	Name                string `yaml:"name"`
+	Charset             string `yaml:"charset"`
+	MaxIdleConns        int    `yaml:"max_idle_conns"`
+	MaxOpenConns        int    `yaml:"max_open_conns"`
+	SQLiteMaxOpenConns  int    `yaml:"sqlite_max_open_conns"`
+	SQLiteJournalMode   string `yaml:"sqlite_journal_mode"`
+	SQLiteBusyTimeoutMS int    `yaml:"sqlite_busy_timeout_ms"`
+	SQLiteCacheSize     int    `yaml:"sqlite_cache_size"`
+	ConnMaxLifetime     int    `yaml:"conn_max_lifetime"`
+	ConnMaxIdleTime     int    `yaml:"conn_max_idle_time"`
+	SlowQueryThreshold  int    `yaml:"slow_query_threshold"` // 慢查询阈值（毫秒）
+	SlowQueryAlert      int    `yaml:"slow_query_alert"`     // 慢查询告警阈值（数量）
+	SlowQueryWindow     int    `yaml:"slow_query_window"`    // 慢查询告警窗口期（秒）
 	// 迁移控制
 	AutoMigrate bool `yaml:"auto_migrate"` // 是否自动迁移（生产建议关闭）
 	AutoSeed    bool `yaml:"auto_seed"`    // 是否自动种子数据（生产建议关闭）
@@ -616,7 +620,7 @@ func SaveFullConfig(configPath string) error {
 func DefaultConfig() *Config {
 	return &Config{
 		Server:      ServerConfig{Port: 8080, Host: "0.0.0.0", TLS: TLSConfig{Enabled: false, MinVersion: "1.2", HTTPPort: 80}},
-		Database:    DatabaseConfig{Type: "sqlite", Path: "data/hexlm.db", Host: "127.0.0.1", Port: 3306, Charset: "utf8mb4", MaxIdleConns: 10, MaxOpenConns: 50, ConnMaxLifetime: 7200, ConnMaxIdleTime: 600, SlowQueryThreshold: 500, SlowQueryAlert: 10, SlowQueryWindow: 300, AutoMigrate: true, AutoSeed: true},
+		Database:    DatabaseConfig{Type: "sqlite", Path: "data/hexlm.db", Host: "127.0.0.1", Port: 3306, Charset: "utf8mb4", MaxIdleConns: 10, MaxOpenConns: 50, SQLiteMaxOpenConns: 4, SQLiteJournalMode: "WAL", SQLiteBusyTimeoutMS: 5000, SQLiteCacheSize: -20000, ConnMaxLifetime: 7200, ConnMaxIdleTime: 600, SlowQueryThreshold: 500, SlowQueryAlert: 10, SlowQueryWindow: 300, AutoMigrate: true, AutoSeed: true},
 		Redis:       RedisConfig{Enabled: false, Addr: "localhost:6379", Password: "", DB: 0, DefaultExpiration: 3600, PeakExpiration: 172800},
 		MemoryCache: MemoryCacheConfig{MaxSize: 10000, CleanupInterval: 60},
 		JWT:         JWTConfig{Secret: "", Version: 0, AccessTokenExpire: 7200, RefreshTokenExpire: 604800},
