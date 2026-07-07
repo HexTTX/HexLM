@@ -1,6 +1,7 @@
 package services
 
 import (
+	"errors"
 	"fmt"
 	"time"
 
@@ -66,6 +67,8 @@ var validOrderTransitions = map[string][]string{
 	models.OrderStatusRefundFailed: {models.OrderStatusRefunding}, // 退款失败可重试
 	models.OrderStatusCancelled:    {},                            // 已取消不能变更
 }
+
+var ErrOrderStatusChanged = errors.New("order status changed")
 
 // ValidateStatusTransition 验证订单状态转换是否合法
 func (s *OrderService) ValidateStatusTransition(currentStatus, newStatus string) *StatusTransitionResult {
@@ -362,7 +365,7 @@ func (s *OrderService) UpdateOrderStatus(order *models.Order, newStatus, adminRe
 		updates[k] = v
 	}
 
-	if err := s.db.Model(order).Updates(updates).Error; err != nil {
+	if err := s.UpdateOrderWithExpectedStatus(order, order.Status, updates); err != nil {
 		kit.Logger.Error("更新订单状态失败",
 			zap.String("order_no", order.OrderID),
 			zap.String("old_status", order.Status),
@@ -426,6 +429,20 @@ func (s *OrderService) FindApp(appID string) (*models.App, error) {
 // UpdateOrder 更新订单字段。
 func (s *OrderService) UpdateOrder(order *models.Order, updates map[string]interface{}) error {
 	return s.db.Model(order).Updates(updates).Error
+}
+
+// UpdateOrderWithExpectedStatus updates an order only if its current status matches expectedStatus.
+func (s *OrderService) UpdateOrderWithExpectedStatus(order *models.Order, expectedStatus string, updates map[string]interface{}) error {
+	result := s.db.Model(&models.Order{}).
+		Where("order_id = ? AND status = ?", order.OrderID, expectedStatus).
+		Updates(updates)
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 0 {
+		return ErrOrderStatusChanged
+	}
+	return nil
 }
 
 // UpdateOrderRemark 更新订单管理备注。

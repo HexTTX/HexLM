@@ -1,6 +1,7 @@
 package api
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -408,12 +409,16 @@ func UpdateOrderStatus(c *gin.Context) {
 		updates["delivered_at"] = now
 	}
 
-	if err := orderService.UpdateOrder(order, updates); err != nil {
+	if err := orderService.UpdateOrderWithExpectedStatus(order, order.Status, updates); err != nil {
 		kit.Logger.Error("更新订单状态失败",
 			zap.String("order_no", order.OrderID),
 			zap.String("old_status", order.Status),
 			zap.String("new_status", req.Status),
 			zap.Error(err))
+		if errors.Is(err, services.ErrOrderStatusChanged) {
+			c.JSON(http.StatusConflict, gin.H{"error": "订单状态已变化，请刷新后重试"})
+			return
+		}
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "更新订单状态失败，请稍后再试"})
 		return
 	}
@@ -426,7 +431,7 @@ func UpdateOrderStatus(c *gin.Context) {
 				zap.String("user_id", order.UserID),
 				zap.Error(err))
 			// 发货失败，回退状态为已支付
-			orderService.UpdateOrder(order, map[string]interface{}{"status": models.OrderStatusPaid})
+			orderService.UpdateOrderWithExpectedStatus(order, models.OrderStatusDelivered, map[string]interface{}{"status": models.OrderStatusPaid})
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "自动发货失败，请手动发货"})
 			return
 		}

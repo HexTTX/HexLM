@@ -1,6 +1,7 @@
 package services
 
 import (
+	"errors"
 	"testing"
 	"time"
 
@@ -156,6 +157,24 @@ func TestOrderServiceUpdateAndDeleteOrder(t *testing.T) {
 	require.NoError(t, service.DeleteOrder(updated))
 	_, err = service.GetOrderByID("order-1")
 	require.Error(t, err)
+}
+
+func TestOrderServiceUpdateOrderWithExpectedStatusRejectsStaleStatus(t *testing.T) {
+	db := setupOrderServiceTestDB(t)
+	service := NewOrderService(db)
+	order := &models.Order{OrderID: "order-stale", OrderNo: "ORD-STALE", AppID: "app-1", Status: models.OrderStatusPaid}
+	require.NoError(t, db.Create(order).Error)
+
+	loaded, err := service.GetOrderByID("order-stale")
+	require.NoError(t, err)
+	require.NoError(t, db.Model(&models.Order{}).Where("order_id = ?", "order-stale").Update("status", models.OrderStatusDelivered).Error)
+
+	err = service.UpdateOrderWithExpectedStatus(loaded, models.OrderStatusPaid, map[string]interface{}{"status": models.OrderStatusCancelled})
+	require.True(t, errors.Is(err, ErrOrderStatusChanged))
+
+	stored, err := service.GetOrderByID("order-stale")
+	require.NoError(t, err)
+	require.Equal(t, models.OrderStatusDelivered, stored.Status)
 }
 
 func TestOrderServiceDeliverOrderAndRechargeUser(t *testing.T) {
