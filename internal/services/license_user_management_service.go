@@ -376,14 +376,24 @@ func (s *LicenseUserManagementService) SaveManualResetCode(user *models.LicenseU
 
 // FreezeLicenseUser 冻结终端用户并下线会话。
 func (s *LicenseUserManagementService) FreezeLicenseUser(user *models.LicenseUser) error {
-	return s.db.Transaction(func(tx *gorm.DB) error {
+	var sessionTokens []string
+	if err := s.db.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Model(user).Update("status", models.UserStatusFrozen).Error; err != nil {
+			return err
+		}
+		if err := tx.Model(&models.Session{}).
+			Where("app_id = ? AND user_id = ?", user.AppID, user.UserID).
+			Pluck("session_token", &sessionTokens).Error; err != nil {
 			return err
 		}
 		return tx.Model(&models.Session{}).
 			Where("app_id = ? AND user_id = ?", user.AppID, user.UserID).
 			Update("status", models.SessionStatusOffline).Error
-	})
+	}); err != nil {
+		return err
+	}
+	deleteSessionTokenCaches(sessionTokens)
+	return nil
 }
 
 // UnfreezeLicenseUser 解冻终端用户，并按余额决定 active / expired。

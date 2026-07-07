@@ -81,6 +81,35 @@ func TestLicenseUserManagementServiceAppIDsSyncAndEffectiveStatuses(t *testing.T
 	require.Equal(t, models.UserStatusExpired, status)
 }
 
+func TestLicenseUserManagementServiceFreezeDeletesSessionCaches(t *testing.T) {
+	db := setupLicenseUserManagementServiceTestDB(t)
+	oldCache := core.Cache
+	cache := &recordingCache{}
+	core.Cache = cache
+	t.Cleanup(func() { core.Cache = oldCache })
+
+	service := NewLicenseUserManagementService(db)
+	user := &models.LicenseUser{
+		UserID:   "user-freeze-cache",
+		AppID:    "app-freeze-cache",
+		Username: "freeze-cache",
+		Status:   models.UserStatusActive,
+	}
+	require.NoError(t, db.Create(user).Error)
+	now := time.Now()
+	require.NoError(t, db.Create(&[]models.Session{
+		{SessionID: "session-freeze-cache-1", AppID: user.AppID, UserID: user.UserID, SessionToken: "token-freeze-cache-1", Status: models.SessionStatusOnline, LastHeartbeatAt: now},
+		{SessionID: "session-freeze-cache-2", AppID: user.AppID, UserID: user.UserID, SessionToken: "token-freeze-cache-2", Status: models.SessionStatusOnline, LastHeartbeatAt: now},
+	}).Error)
+
+	require.NoError(t, service.FreezeLicenseUser(user))
+
+	require.ElementsMatch(t, []string{
+		core.SessionCachePrefix + "token-freeze-cache-1",
+		core.SessionCachePrefix + "token-freeze-cache-2",
+	}, cache.deleted)
+}
+
 func TestLicenseUserManagementServiceListUsersFiltersAndPaginates(t *testing.T) {
 	db := setupLicenseUserManagementServiceTestDB(t)
 	service := NewLicenseUserManagementService(db)

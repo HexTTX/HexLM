@@ -69,6 +69,35 @@ func TestClientAuthServiceRegisterLicenseUserCreatesUser(t *testing.T) {
 	require.NoError(t, bcrypt.CompareHashAndPassword([]byte(storedUser.PasswordHash), []byte("Secret123")))
 }
 
+func TestClientAuthServiceControlLoginSessionsDeletesKickedSessionCaches(t *testing.T) {
+	db := setupClientAuthServiceTestDB(t)
+	oldCache := core.Cache
+	cache := &recordingCache{}
+	core.Cache = cache
+	t.Cleanup(func() { core.Cache = oldCache })
+
+	service := NewClientAuthService(db)
+	app := &models.App{
+		AppID:              "app-login-session-cache",
+		AllowMultiInstance: false,
+		AllowMultiDevice:   false,
+	}
+	user := &models.LicenseUser{UserID: "user-login-session-cache", AppID: app.AppID}
+	now := time.Now()
+	sessions := []models.Session{
+		{SessionID: "session-login-cache-1", AppID: app.AppID, UserID: user.UserID, SessionToken: "token-login-cache-1", DeviceID: "device-a", Status: models.SessionStatusOnline, LastHeartbeatAt: now},
+		{SessionID: "session-login-cache-2", AppID: app.AppID, UserID: user.UserID, SessionToken: "token-login-cache-2", DeviceID: "device-b", Status: models.SessionStatusOnline, LastHeartbeatAt: now},
+	}
+	require.NoError(t, db.Create(&sessions).Error)
+
+	service.controlLoginSessions(app, user, "device-c")
+
+	require.ElementsMatch(t, []string{
+		core.SessionCachePrefix + "token-login-cache-1",
+		core.SessionCachePrefix + "token-login-cache-2",
+	}, cache.deleted)
+}
+
 func TestClientAuthServiceRegisterLicenseUserRejectsDuplicateUsername(t *testing.T) {
 	db := setupClientAuthServiceTestDB(t)
 	service := NewClientAuthService(db)

@@ -1993,10 +1993,8 @@ func (s *ClientAuthService) FinalizeAccountLogin(input AccountLoginFinalizeInput
 
 func (s *ClientAuthService) controlLoginSessions(app *models.App, user *models.LicenseUser, deviceID string) {
 	if !app.AllowMultiInstance && deviceID != "" {
-		s.db.Model(&models.Session{}).
-			Where("app_id = ? AND user_id = ? AND device_id = ? AND status = ?",
-				app.AppID, user.UserID, deviceID, models.SessionStatusOnline).
-			Update("status", models.SessionStatusOffline)
+		s.markLoginSessionsOffline("app_id = ? AND user_id = ? AND device_id = ? AND status = ?",
+			app.AppID, user.UserID, deviceID, models.SessionStatusOnline)
 	}
 
 	if app.AllowMultiInstance && app.MaxInstances > 0 {
@@ -2015,9 +2013,7 @@ func (s *ClientAuthService) controlLoginSessions(app *models.App, user *models.L
 				Pluck("session_id", &oldSessionIDs)
 
 			if len(oldSessionIDs) > 0 {
-				s.db.Model(&models.Session{}).
-					Where("session_id IN ?", oldSessionIDs).
-					Update("status", models.SessionStatusOffline)
+				s.markLoginSessionsOffline("session_id IN ?", oldSessionIDs)
 			}
 		}
 	}
@@ -2040,20 +2036,28 @@ func (s *ClientAuthService) controlLoginSessions(app *models.App, user *models.L
 				Pluck("device_id", &oldestDeviceIDs)
 
 			if len(oldestDeviceIDs) > 0 && oldestDeviceIDs[0] != "" {
-				s.db.Model(&models.Session{}).
-					Where("app_id = ? AND user_id = ? AND device_id = ? AND status = ?",
-						app.AppID, user.UserID, oldestDeviceIDs[0], models.SessionStatusOnline).
-					Update("status", models.SessionStatusOffline)
+				s.markLoginSessionsOffline("app_id = ? AND user_id = ? AND device_id = ? AND status = ?",
+					app.AppID, user.UserID, oldestDeviceIDs[0], models.SessionStatusOnline)
 			}
 		}
 	}
 
 	if !app.AllowMultiInstance && !app.AllowMultiDevice {
-		s.db.Model(&models.Session{}).
-			Where("app_id = ? AND user_id = ? AND status = ?",
-				app.AppID, user.UserID, models.SessionStatusOnline).
-			Update("status", models.SessionStatusOffline)
+		s.markLoginSessionsOffline("app_id = ? AND user_id = ? AND status = ?",
+			app.AppID, user.UserID, models.SessionStatusOnline)
 	}
+}
+
+func (s *ClientAuthService) markLoginSessionsOffline(where string, args ...interface{}) {
+	var sessionTokens []string
+	query := s.db.Model(&models.Session{}).Where(where, args...)
+	if err := query.Pluck("session_token", &sessionTokens).Error; err != nil {
+		return
+	}
+	if err := s.db.Model(&models.Session{}).Where(where, args...).Update("status", models.SessionStatusOffline).Error; err != nil {
+		return
+	}
+	deleteSessionTokenCaches(sessionTokens)
 }
 
 func generateAccountSessionToken() (string, error) {
