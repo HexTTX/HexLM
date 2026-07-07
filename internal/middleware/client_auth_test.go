@@ -121,6 +121,45 @@ func TestClientAuthRejectsMissingSignWhenSignKeyConfigured(t *testing.T) {
 	require.Contains(t, rec.Body.String(), "缺少请求签名")
 }
 
+func TestClientAuthDoesNotConsumeNonceWhenEncryptedSignatureMissing(t *testing.T) {
+	db := setupClientAuthMiddlewareTest(t)
+	oldGlobalCache := kit.GlobalCache
+	kit.GlobalCache = nil
+	t.Cleanup(func() { kit.GlobalCache = oldGlobalCache })
+	globalNonceCache.mu.Lock()
+	globalNonceCache.nonces = make(map[string]int64)
+	globalNonceCache.mu.Unlock()
+
+	require.NoError(t, db.Create(&models.App{
+		AppID:          "app-sign-missing-nonce",
+		UserID:         "owner-1",
+		Name:           "Sign Missing Nonce",
+		Status:         "active",
+		EncryptionMode: "dynamic",
+		SignKey:        "sign-secret",
+		X25519PrivateKey: func() string {
+			privateKey, _ := testX25519KeyPair(t)
+			return privateKey
+		}(),
+	}).Error)
+
+	req := httptest.NewRequest(http.MethodPost, "/client", strings.NewReader(""))
+	req.Header.Set("X-App-ID", "app-sign-missing-nonce")
+	req.Header.Set("X-Timestamp", strconv.FormatInt(time.Now().Unix(), 10))
+	req.Header.Set("X-Nonce", "nonce-sign-missing")
+	rec := httptest.NewRecorder()
+
+	clientAuthTestRouter().ServeHTTP(rec, req)
+
+	require.Equal(t, http.StatusUnauthorized, rec.Code)
+	require.Contains(t, rec.Body.String(), "缺少请求签名")
+
+	globalNonceCache.mu.RLock()
+	_, consumed := globalNonceCache.nonces["app-sign-missing-nonce:nonce-sign-missing"]
+	globalNonceCache.mu.RUnlock()
+	require.False(t, consumed, "签名未通过的加密请求不应消耗 nonce")
+}
+
 func TestClientAuthRejectsEncryptedAppWithoutSignKey(t *testing.T) {
 	db := setupClientAuthMiddlewareTest(t)
 	require.NoError(t, db.Create(&models.App{

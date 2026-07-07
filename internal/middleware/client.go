@@ -190,10 +190,6 @@ func QuickRejectCheck(appID, timestamp, nonceHeader, preSign string, bodyLen int
 		return false, "缺少随机数"
 	}
 
-	if !checkAndSetNonce(context.Background(), appID, nonceHeader) {
-		return false, "请求已处理过"
-	}
-
 	// 3. 预签名验证（如果有客户端公钥且提供了预签名）
 	if preSign != "" && app.EdPublicKey != "" {
 		edPubKey, err := hex.DecodeString(app.EdPublicKey)
@@ -934,11 +930,6 @@ func ClientAuth() gin.HandlerFunc {
 				return
 			}
 
-			if !checkAndSetNonce(c.Request.Context(), appID, nonceHeader) {
-				respondError(c, http.StatusUnauthorized, "请求已处理过")
-				return
-			}
-
 			// 石器模式：读取请求体验证签名（限制最大 10MB）
 			bodyBytes, err := io.ReadAll(io.LimitReader(c.Request.Body, MaxRequestBodySize))
 			if err != nil {
@@ -964,6 +955,11 @@ func ClientAuth() gin.HandlerFunc {
 					respondError(c, http.StatusUnauthorized, "签名验证失败")
 					return
 				}
+			}
+
+			if !checkAndSetNonce(c.Request.Context(), appID, nonceHeader) {
+				respondError(c, http.StatusUnauthorized, "请求已处理过")
+				return
 			}
 
 			// 石器模式不解密，直接放行
@@ -1083,6 +1079,11 @@ func ClientAuth() gin.HandlerFunc {
 				respondError(c, http.StatusUnauthorized, "签名验证失败")
 				return
 			}
+		}
+
+		if !checkAndSetNonce(c.Request.Context(), appID, nonceHeader) {
+			respondError(c, http.StatusUnauthorized, "请求已处理过")
+			return
 		}
 
 		// 用解密后的数据替换请求体
