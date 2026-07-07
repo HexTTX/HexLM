@@ -498,7 +498,6 @@ watch(regionScope, () => {
 });
 
 // === 地图 ===
-const DATAV_BASE = 'https://geo.datav.aliyun.com/areas_v3/bound';
 const registeredMapNames = new Set<string>();
 const provinceCityNameCache = new Map<string, string[]>();
 const mapLoading = ref(false);
@@ -531,14 +530,20 @@ const provinceAdcodes: Record<string, number> = {
     '台湾省': 710000, '香港特别行政区': 810000, '澳门特别行政区': 820000,
 };
 
-const fetchGeoJSON = async (url: string, retries = 2): Promise<GeoJsonData | null> => {
+interface GeoMapParams {
+    adcode?: number;
+    full?: boolean;
+    world?: boolean;
+}
+
+const fetchGeoJSON = async (params: GeoMapParams, retries = 2): Promise<GeoJsonData | null> => {
     for (let i = 0; i <= retries; i++) {
         try {
-            const res = await fetch(url);
-            if (res.status === 404) return null;
-            if (!res.ok) { if (i < retries) { await new Promise(r => setTimeout(r, 500)); continue; } return null; }
-            return await res.json() as GeoJsonData;
-        } catch {
+            const res = await api.get(`${apiBase.value}/dashboard/geo-map`, { params });
+            return res.data as GeoJsonData;
+        } catch (error) {
+            const status = (error as { status?: number })?.status;
+            if (status === 404) return null;
             if (i < retries) { await new Promise(r => setTimeout(r, 500)); continue; }
             return null;
         }
@@ -553,8 +558,7 @@ const featureNames = (data: GeoJsonData): string[] =>
 
 const loadMap = async (name: string, adcode: number, full = false) => {
     if (registeredMapNames.has(name)) return true;
-    const suffix = full ? '_full' : '';
-    const data = await fetchGeoJSON(`${DATAV_BASE}/${adcode}${suffix}.json`);
+    const data = await fetchGeoJSON({ adcode, full });
     if (!data) return false;
     const registerMap = await getRegisterMap();
     registerMap(name, data as unknown as Parameters<EChartsRegisterMap>[1]);
@@ -568,7 +572,6 @@ const loadMap = async (name: string, adcode: number, full = false) => {
     return true;
 };
 
-const WORLD_MAP_CDN = 'https://cdn.jsdelivr.net/npm/echarts@6.1.0/map/json/world.json';
 const worldMapReady = ref(false);
 
 const cnToEnCountry: Record<string, string> = {
@@ -639,7 +642,7 @@ const loadWorldMap = async () => {
     }
     mapLoading.value = true;
     try {
-        const data = await fetchGeoJSON(WORLD_MAP_CDN);
+        const data = await fetchGeoJSON({ world: true });
         if (!data) return false;
         const registerMap = await getRegisterMap();
         registerMap('world', data as unknown as Parameters<EChartsRegisterMap>[1]);
@@ -774,7 +777,7 @@ const initChinaMap = async () => {
     if (chinaMapLoadPromise) return chinaMapLoadPromise;
     mapLoading.value = true;
     chinaMapLoadPromise = (async () => {
-        const data = await fetchGeoJSON(`${DATAV_BASE}/100000_full.json`);
+        const data = await fetchGeoJSON({ adcode: 100000, full: true });
         if (!data) { mapReady.value = false; return false; }
         if (data.features) {
             data.features = data.features.filter(f =>

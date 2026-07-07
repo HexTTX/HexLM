@@ -1,0 +1,57 @@
+package api
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	"github.com/gin-gonic/gin"
+	"github.com/stretchr/testify/require"
+)
+
+func TestGetDashboardGeoMapProxiesWhitelistedAdcode(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		require.Equal(t, "/areas_v3/bound/100000_full.json", r.URL.Path)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"features":[{"properties":{"name":"广东省"}}]}`))
+	}))
+	defer upstream.Close()
+
+	oldBaseURL := geoMapDataVBaseURL
+	oldClient := geoMapHTTPClient
+	geoMapDataVBaseURL = upstream.URL + "/areas_v3/bound"
+	geoMapHTTPClient = upstream.Client()
+	t.Cleanup(func() {
+		geoMapDataVBaseURL = oldBaseURL
+		geoMapHTTPClient = oldClient
+	})
+
+	recorder := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(recorder)
+	c.Request = httptest.NewRequest(http.MethodGet, "/api/v1/dashboard/geo-map?adcode=100000&full=true", nil)
+
+	GetDashboardGeoMap(c)
+
+	require.Equal(t, http.StatusOK, recorder.Code)
+	require.JSONEq(t, `{"features":[{"properties":{"name":"广东省"}}]}`, recorder.Body.String())
+	require.Equal(t, "application/json; charset=utf-8", recorder.Header().Get("Content-Type"))
+}
+
+func TestGetDashboardGeoMapRejectsUnknownAdcode(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	recorder := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(recorder)
+	c.Request = httptest.NewRequest(http.MethodGet, "/api/v1/dashboard/geo-map?adcode=999999", nil)
+
+	GetDashboardGeoMap(c)
+
+	require.Equal(t, http.StatusBadRequest, recorder.Code)
+	require.Contains(t, recorder.Body.String(), "unsupported map adcode")
+}
+
+func TestGetDashboardGeoMapUsesTimeoutClient(t *testing.T) {
+	require.LessOrEqual(t, geoMapHTTPClient.Timeout, 5*time.Second)
+}

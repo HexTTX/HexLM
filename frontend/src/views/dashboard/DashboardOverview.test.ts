@@ -104,6 +104,19 @@ const trendData = {
   ]
 }
 
+const chinaGeoData = {
+  features: [
+    { properties: { name: '广东省' } }
+  ]
+}
+
+const provinceGeoData = {
+  features: [
+    { properties: { name: '广州市' } },
+    { properties: { name: '深圳市' } }
+  ]
+}
+
 function mountDashboard() {
   const wrapper = mount(DashboardOverview, {
     attachTo: document.body,
@@ -245,17 +258,12 @@ describe('DashboardOverview', () => {
   it('loads base map even when region distribution is empty', async () => {
     vi.useFakeTimers()
     setUser('admin')
-    const fetchMock = vi.fn().mockResolvedValue({
-      ok: true,
-      status: 200,
-      json: () => Promise.resolve({
-        features: [
-          { properties: { name: '广东省' } }
-        ]
-      })
-    })
+    const fetchMock = vi.fn()
     vi.stubGlobal('fetch', fetchMock)
     mockedApiGet.mockImplementation((url: string) => {
+      if (typeof url === 'string' && url.includes('/dashboard/geo-map')) {
+        return Promise.resolve({ data: chinaGeoData })
+      }
       if (typeof url === 'string' && url.includes('/dashboard/trends')) {
         return Promise.resolve({ data: trendData })
       }
@@ -272,10 +280,57 @@ describe('DashboardOverview', () => {
     await vi.advanceTimersByTimeAsync(300)
     await flushPromises()
 
-    expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining('/100000_full.json'))
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(mockedApiGet).toHaveBeenCalledWith('/dashboard/geo-map', {
+      params: {
+        adcode: 100000,
+        full: true
+      }
+    })
     expect(wrapper.text()).toContain('暂无数据')
     await waitForMapChart(wrapper)
     expect(hasMapChart(wrapper)).toBe(true)
+    vi.useRealTimers()
+  })
+
+  it('loads dashboard geo maps through the authenticated same-origin api', async () => {
+    vi.useFakeTimers()
+    setUser('admin')
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    mockedApiGet.mockImplementation((url: string) => {
+      if (typeof url === 'string' && url.includes('/dashboard/geo-map')) {
+        return Promise.resolve({
+          data: {
+            features: [
+              { properties: { name: '广东省' } }
+            ]
+          }
+        })
+      }
+      if (typeof url === 'string' && url.includes('/dashboard/trends')) {
+        return Promise.resolve({ data: trendData })
+      }
+      if (typeof url === 'string' && url.includes('/dashboard/region-distribution')) {
+        return Promise.resolve({ data: { regions: [], total: 0 } })
+      }
+      if (typeof url === 'string' && url.includes('/dashboard/user-stats')) {
+        return Promise.resolve({ data: { total_users: 0, active_users: 0, new_users: 0, online_users: 0 } })
+      }
+      return Promise.resolve({ data: adminApps })
+    })
+
+    await mountDashboard()
+    await vi.advanceTimersByTimeAsync(300)
+    await flushPromises()
+
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(mockedApiGet).toHaveBeenCalledWith('/dashboard/geo-map', {
+      params: {
+        adcode: 100000,
+        full: true
+      }
+    })
     vi.useRealTimers()
   })
 
@@ -307,17 +362,12 @@ describe('DashboardOverview', () => {
   it('loads china map json after region distribution has data', async () => {
     vi.useFakeTimers()
     setUser('admin')
-    const fetchMock = vi.fn().mockResolvedValue({
-      ok: true,
-      status: 200,
-      json: () => Promise.resolve({
-        features: [
-          { properties: { name: '广东省' } }
-        ]
-      })
-    })
+    const fetchMock = vi.fn()
     vi.stubGlobal('fetch', fetchMock)
     mockedApiGet.mockImplementation((url: string) => {
+      if (typeof url === 'string' && url.includes('/dashboard/geo-map')) {
+        return Promise.resolve({ data: chinaGeoData })
+      }
       if (typeof url === 'string' && url.includes('/dashboard/trends')) {
         return Promise.resolve({ data: trendData })
       }
@@ -339,7 +389,13 @@ describe('DashboardOverview', () => {
     await vi.advanceTimersByTimeAsync(300)
     await flushPromises()
 
-    expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining('/100000_full.json'))
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(mockedApiGet).toHaveBeenCalledWith('/dashboard/geo-map', {
+      params: {
+        adcode: 100000,
+        full: true
+      }
+    })
     vi.useRealTimers()
   })
 
@@ -347,27 +403,15 @@ describe('DashboardOverview', () => {
     vi.useFakeTimers()
     setUser('admin')
     const fetchMock = vi.fn()
-      .mockResolvedValueOnce({
-        ok: false,
-        status: 404,
-        json: () => Promise.resolve({})
-      })
-      .mockResolvedValueOnce({
-        ok: false,
-        status: 404,
-        json: () => Promise.resolve({})
-      })
-      .mockResolvedValue({
-        ok: true,
-        status: 200,
-        json: () => Promise.resolve({
-          features: [
-            { properties: { name: '广东省' } }
-          ]
-        })
-      })
     vi.stubGlobal('fetch', fetchMock)
-    mockedApiGet.mockImplementation((url: string) => {
+    const geoMapMock = vi.fn()
+      .mockRejectedValueOnce({ status: 404 })
+      .mockRejectedValueOnce({ status: 404 })
+      .mockResolvedValue({ data: chinaGeoData })
+    mockedApiGet.mockImplementation((url: string, config?: unknown) => {
+      if (typeof url === 'string' && url.includes('/dashboard/geo-map')) {
+        return geoMapMock(url, config)
+      }
       if (typeof url === 'string' && url.includes('/dashboard/trends')) {
         return Promise.resolve({ data: trendData })
       }
@@ -389,7 +433,8 @@ describe('DashboardOverview', () => {
     await vi.advanceTimersByTimeAsync(300)
     await flushPromises()
 
-    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(geoMapMock).toHaveBeenCalledTimes(2)
     expect(hasMapChart(wrapper)).toBe(false)
     expect(wrapper.text()).toContain('暂无地图')
 
@@ -397,7 +442,8 @@ describe('DashboardOverview', () => {
     await vi.advanceTimersByTimeAsync(300)
     await flushPromises()
 
-    expect(fetchMock).toHaveBeenCalledTimes(3)
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(geoMapMock).toHaveBeenCalledTimes(3)
     await flushPromises()
     expect(hasMapChart(wrapper)).toBe(true)
     vi.useRealTimers()
@@ -407,27 +453,15 @@ describe('DashboardOverview', () => {
     vi.useFakeTimers()
     setUser('admin')
     const fetchMock = vi.fn()
-      .mockResolvedValueOnce({
-        ok: false,
-        status: 404,
-        json: () => Promise.resolve({})
-      })
-      .mockResolvedValueOnce({
-        ok: false,
-        status: 404,
-        json: () => Promise.resolve({})
-      })
-      .mockResolvedValue({
-        ok: true,
-        status: 200,
-        json: () => Promise.resolve({
-          features: [
-            { properties: { name: '广东省' } }
-          ]
-        })
-      })
     vi.stubGlobal('fetch', fetchMock)
-    mockedApiGet.mockImplementation((url: string) => {
+    const geoMapMock = vi.fn()
+      .mockRejectedValueOnce({ status: 404 })
+      .mockRejectedValueOnce({ status: 404 })
+      .mockResolvedValue({ data: chinaGeoData })
+    mockedApiGet.mockImplementation((url: string, config?: unknown) => {
+      if (typeof url === 'string' && url.includes('/dashboard/geo-map')) {
+        return geoMapMock(url, config)
+      }
       if (typeof url === 'string' && url.includes('/dashboard/trends')) {
         return Promise.resolve({ data: trendData })
       }
@@ -455,13 +489,15 @@ describe('DashboardOverview', () => {
     await vi.advanceTimersByTimeAsync(1000)
     await flushPromises()
 
-    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(geoMapMock).toHaveBeenCalledTimes(2)
     expect(hasMapChart(wrapper)).toBe(false)
 
     await vi.advanceTimersByTimeAsync(2000)
     await flushPromises()
 
-    expect(fetchMock).toHaveBeenCalledTimes(3)
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(geoMapMock).toHaveBeenCalledTimes(3)
     await waitForMapChart(wrapper)
     expect(hasMapChart(wrapper)).toBe(true)
     vi.useRealTimers()
@@ -470,28 +506,13 @@ describe('DashboardOverview', () => {
   it('renders province city names after map drilldown', async () => {
     vi.useFakeTimers()
     setUser('admin')
-    const fetchMock = vi.fn((url: string) => {
-      const data = url.includes('/440000')
-        ? {
-            features: [
-              { properties: { name: '广州市' } },
-              { properties: { name: '深圳市' } }
-            ]
-          }
-        : {
-            features: [
-              { properties: { name: '广东省' } },
-              { properties: { name: '南海诸岛' } }
-            ]
-          }
-      return Promise.resolve({
-        ok: true,
-        status: 200,
-        json: () => Promise.resolve(data)
-      })
-    })
+    const fetchMock = vi.fn()
     vi.stubGlobal('fetch', fetchMock)
-    mockedApiGet.mockImplementation((url: string) => {
+    mockedApiGet.mockImplementation((url: string, config?: unknown) => {
+      if (typeof url === 'string' && url.includes('/dashboard/geo-map')) {
+        const params = (config as { params?: { adcode?: number } } | undefined)?.params
+        return Promise.resolve({ data: params?.adcode === 440000 ? provinceGeoData : chinaGeoData })
+      }
       if (typeof url === 'string' && url.includes('/dashboard/trends')) {
         return Promise.resolve({ data: trendData })
       }
@@ -518,7 +539,13 @@ describe('DashboardOverview', () => {
     await guangdong!.trigger('click')
     await flushPromises()
 
-    expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining('/440000_full.json'))
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(mockedApiGet).toHaveBeenCalledWith('/dashboard/geo-map', {
+      params: {
+        adcode: 440000,
+        full: true
+      }
+    })
     expect(wrapper.text()).toContain('广州市')
     expect(wrapper.text()).toContain('深圳市')
     vi.useRealTimers()
@@ -670,6 +697,9 @@ describe('DashboardOverview', () => {
   it('uses themed hover text for user session shortcuts and delete autofill', async () => {
     setUser('admin')
     mockedApiGet.mockImplementation((url: string) => {
+      if (typeof url === 'string' && url.includes('/dashboard/geo-map')) {
+        return Promise.resolve({ data: chinaGeoData })
+      }
       if (typeof url === 'string' && url.includes('/dashboard/trends')) {
         return Promise.resolve({ data: trendData })
       }

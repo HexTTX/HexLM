@@ -52,6 +52,7 @@ func registerAdminRoutes(r *gin.Engine) {
 		dashboard.GET("/trends", api.GetStatsTrends)
 		dashboard.GET("/region-distribution", api.GetRegionDistribution)
 		dashboard.GET("/user-stats", api.GetUserStats)
+		dashboard.GET("/geo-map", api.GetDashboardGeoMap)
 		dashboard.GET("/finance-stats", api.GetFinanceStats)
 		dashboard.GET("/finance-trends", api.GetFinanceTrends)
 	}

@@ -18,6 +18,7 @@ func registerAgentRoutes(r *gin.Engine) {
 	agentAPI.GET("/dashboard/trends", api.GetAgentStatsTrends)
 	agentAPI.GET("/dashboard/region-distribution", api.GetAgentRegionDistribution)
 	agentAPI.GET("/dashboard/user-stats", api.GetAgentUserStats)
+	agentAPI.GET("/dashboard/geo-map", api.GetDashboardGeoMap)
 
 	// 用户管理
 	agentAPI.GET("/license/users", api.GetAgentLicenseUsers)
