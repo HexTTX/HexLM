@@ -107,7 +107,7 @@ func (c *XlmClient) send(method, path, body string, ns bool) (int, string) {
 	reqBody := body
 	c.lastPriv = nil
 
-	if body != "" && body != "{}" {
+	if body != "" {
 		switch c.encMode {
 		case "lightweight":
 			if vk := c.versionKey.Get(); vk == "" {

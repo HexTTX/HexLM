@@ -6,8 +6,9 @@ from xlm_runtime import json_helper as jh
 from xlm_runtime import sign
 from xlm_runtime.keystore import KeyStore
 from xlm_runtime.client import XlmClient
+from xlm_runtime.crypto.dynamic_crypto import encrypt as dy_enc, decrypt_with_private_key as dy_dec
 from xlm_runtime.crypto.lightweight import encrypt as lw_enc, decrypt as lw_dec
-from xlm_runtime.crypto.static_crypto import is_static, encrypt as st_enc, validate_consult_key as st_valid
+from xlm_runtime.crypto.static_crypto import is_static, encrypt as st_enc, decrypt_with_private_key as st_dec, validate_consult_key as st_valid
 
 VK = "MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDE="
 
@@ -114,6 +115,32 @@ def test_request_sign_matches_backend_blake3_contract():
     body = '{"authCode":"alice","password":"secret"}'
     got = sign.calc_sign("/client/login", body, "1778061600", "nonce123", "sign-secret")
     assert got == "69e23922b6af5322b02d975f613112d02de20d07cdeda8f0b9e4921cda1faa74"
+
+
+def _x25519_peer_public_key():
+    from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
+    from cryptography.hazmat.primitives import serialization
+    import base64
+    priv = X25519PrivateKey.generate()
+    pub = priv.public_key().public_bytes(
+        encoding=serialization.Encoding.Raw,
+        format=serialization.PublicFormat.Raw,
+    )
+    return priv.private_bytes_raw(), base64.b64encode(pub).decode()
+
+def test_static_crypto_roundtrip_matches_response_shape():
+    priv, pub = _x25519_peer_public_key()
+    ok, enc, _, err = st_enc('{"code":100}', pub, 'app-static', '1778061888')
+    assert ok, err
+    ok, dec, err = st_dec(enc, priv, 'app-static', '1778061888')
+    assert ok and dec == '{"code":100}', err
+
+def test_dynamic_crypto_roundtrip_matches_response_shape():
+    priv, pub = _x25519_peer_public_key()
+    ok, enc, _, err = dy_enc('{"code":100}', pub, 'app-dynamic', '1778061888')
+    assert ok, err
+    ok, dec, err = dy_dec(enc, priv, 'app-dynamic', '1778061888')
+    assert ok and dec == '{"code":100}', err
 
 if __name__ == "__main__":
     tests = [(k,v) for k,v in list(globals().items()) if k.startswith("test_")]

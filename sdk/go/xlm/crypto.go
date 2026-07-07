@@ -7,10 +7,12 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
+
+	"github.com/zeebo/blake3"
 	"golang.org/x/crypto/curve25519"
 )
 
-// ── Lightweight (HMAC-SHA256 based KDF) ──
+// ── Lightweight (Blake3 derive-key based KDF) ──
 
 const (
 	lwContext   = "HEXLM-LIGHTWEIGHT-XOR"
@@ -32,7 +34,7 @@ func lightweightEncrypt(plaintext, versionKey string) (bool, string, string) {
 	stream := deriveKeyStream(key16, nonce, len(plain))
 	cipher := make([]byte, len(plain))
 	for i := range plain {
-		cipher[i] = plain[i] ^ stream[lwNonceSize+i]
+		cipher[i] = plain[i] ^ stream[i]
 	}
 	payload := append(nonce, cipher...)
 	return true, base64.StdEncoding.EncodeToString(payload), ""
@@ -53,23 +55,17 @@ func lightweightDecrypt(encrypted, versionKey string) (bool, string, string) {
 	stream := deriveKeyStream(key16, nonce, len(cipher))
 	plain := make([]byte, len(cipher))
 	for i := range cipher {
-		plain[i] = cipher[i] ^ stream[lwNonceSize+i]
+		plain[i] = cipher[i] ^ stream[i]
 	}
 	return true, string(plain), ""
 }
 
 func deriveKeyStream(key16, nonce []byte, needed int) []byte {
-	total := lwNonceSize + needed
-	blocks := (total + lwBlockSize - 1) / lwBlockSize
-	result := make([]byte, blocks*lwBlockSize)
-	for counter := uint32(0); counter < uint32(blocks); counter++ {
-		input := append(key16, nonce...)
-		input = append(input, byte(counter), byte(counter>>8), byte(counter>>16), byte(counter>>24))
-		mac := hmac.New(sha256.New, key16)
-		mac.Write(input)
-		h := mac.Sum(nil)
-		copy(result[counter*lwBlockSize:], h)
-	}
+	material := append(append([]byte{}, key16...), nonce...)
+	hasher := blake3.NewDeriveKey(lwContext)
+	_, _ = hasher.Write(material)
+	result := make([]byte, needed)
+	_, _ = hasher.Digest().Read(result)
 	return result
 }
 

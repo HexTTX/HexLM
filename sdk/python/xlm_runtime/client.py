@@ -1,4 +1,4 @@
-import json, uuid, time, threading
+import json, uuid, time, threading, base64
 from typing import Optional
 
 from .models import *
@@ -42,12 +42,14 @@ class XlmClient:
     @staticmethod
     def _nonce(): return uuid.uuid4().hex[:16]
 
-    def _hdrs(self, path, body, ns, ts, nonce):
+    def _hdrs(self, path, body, ns, ts, nonce, response_pub_key=""):
         h = {"Content-Type":"application/json","X-App-ID":self._cfg.app_id,
              "X-Timestamp":ts,"X-Nonce":nonce,"X-Encryption-Mode":self._enc_mode}
         if self._cfg.device_id: h["X-Device-ID"] = self._cfg.device_id
+        if response_pub_key: h["X-Response-Pub-Key"] = response_pub_key
         if sign.mode_requires_sign(self._enc_mode) and not self._sign_key.empty:
-            h["X-Sign"] = sign.calc_sign(path,body,ts,nonce,self._sign_key.get())
+            sign_body = response_pub_key or body
+            h["X-Sign"] = sign.calc_sign(path,sign_body,ts,nonce,self._sign_key.get())
         if self._enc_mode == "dynamic": h["X-Key-Lifecycle"] = "request"
         if ns and not self._session_token.empty:
             h["X-Session-Token"] = self._session_token.get()
@@ -58,13 +60,28 @@ class XlmClient:
             self._set_err(5,"state","no session"); return 5,""
         ts = self._ts(); nonce = self._nonce()
         req_body = body
-        if body and body != "{}" and self._enc_mode == "lightweight":
+        self._last_privkey = b""
+        response_pub_key = ""
+        if body and self._enc_mode == "lightweight":
             vk = self._version_key.get()
             if not vk: self._set_err(1,"crypto","vk required"); return 1,""
             ok,enc,err = lw_encrypt(body,vk)
             if not ok: self._set_err(1,"crypto",err); return 1,""
             req_body = enc
-        hdrs = self._hdrs(path,body,ns,ts,nonce)
+        elif body and self._enc_mode == "static":
+            ok,enc,priv,err = st_encrypt(body,self._consult_key.get(),self._cfg.app_id,ts)
+            if not ok: self._set_err(1,"crypto",err); return 1,""
+            req_body = enc; self._last_privkey = priv
+        elif body and self._enc_mode == "dynamic":
+            ok,enc,priv,err = dy_encrypt(body,self._consult_key.get(),self._cfg.app_id,ts)
+            if not ok: self._set_err(1,"crypto",err); return 1,""
+            req_body = enc; self._last_privkey = priv
+        if method in ("GET","DELETE") and self._enc_mode in ("static","dynamic"):
+            ok,enc,priv,err = st_encrypt("",self._consult_key.get(),self._cfg.app_id,ts)
+            if not ok: self._set_err(1,"crypto",err); return 1,""
+            response_pub_key = base64.b64encode(base64.b64decode(enc)[:32]).decode()
+            self._last_privkey = priv
+        hdrs = self._hdrs(path,body,ns,ts,nonce,response_pub_key)
         if method == "GET": resp = get_json(self._cfg.base_url,path,hdrs,self._cfg.timeout_ms)
         elif method == "DELETE": resp = delete_json(self._cfg.base_url,path,hdrs,self._cfg.timeout_ms)
         else: resp = post_json(self._cfg.base_url,path,req_body,hdrs,self._cfg.timeout_ms)
@@ -72,9 +89,18 @@ class XlmClient:
         if resp.status_code < 200 or resp.status_code >= 300:
             self._set_err(2,"http",f"http {resp.status_code}",resp.status_code); return 2,""
         rbody = resp.body
+        response_ts = resp.headers.get("X-Timestamp") or resp.headers.get("x-timestamp") or ts
         if rbody and self._enc_mode == "lightweight":
             vk = self._version_key.get()
             if vk: ok,dec,err = lw_decrypt(rbody,vk); rbody = dec if ok else rbody
+        elif rbody and self._enc_mode == "static" and self._last_privkey:
+            ok,dec,err = st_decrypt(rbody,self._last_privkey,self._cfg.app_id,response_ts)
+            if not ok: self._set_err(3,"crypto",err); return 3,""
+            rbody = dec
+        elif rbody and self._enc_mode == "dynamic" and self._last_privkey:
+            ok,dec,err = dy_decrypt(rbody,self._last_privkey,self._cfg.app_id,response_ts)
+            if not ok: self._set_err(3,"crypto",err); return 3,""
+            rbody = dec
         sig = resp.headers.get("X-Response-Sign","")
         if sig and not self._sign_key.empty:
             if sign.hmac_sha256_hex(self._sign_key.get(),rbody) != sig:

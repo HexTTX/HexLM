@@ -43,7 +43,7 @@ public class XlmClient : IXlmClient
     private string Nonce() => Guid.NewGuid().ToString("N")[..16];
     private static string J(object o) => JsonSerializer.Serialize(o);
 
-    private Dictionary<string, string> Hdrs(string path, string body, bool ns, string ts, string nonce)
+    private Dictionary<string, string> Hdrs(string path, string body, bool ns, string ts, string nonce, string responsePubKey = "")
     {
         var h = new Dictionary<string, string>
         {
@@ -52,8 +52,12 @@ public class XlmClient : IXlmClient
             ["X-Nonce"] = nonce, ["X-Encryption-Mode"] = _encMode,
         };
         if (!string.IsNullOrEmpty(_cfg.DeviceId)) h["X-Device-ID"] = _cfg.DeviceId;
+        if (!string.IsNullOrEmpty(responsePubKey)) h["X-Response-Pub-Key"] = responsePubKey;
         if (SignHelper.ModeRequiresSign(_encMode) && !_signKey.Empty)
-            h["X-Sign"] = SignHelper.CalculateRequestSign(path, body, ts, nonce, _signKey.Get());
+        {
+            var signBody = string.IsNullOrEmpty(responsePubKey) ? body : responsePubKey;
+            h["X-Sign"] = SignHelper.CalculateRequestSign(path, signBody, ts, nonce, _signKey.Get());
+        }
         if (_encMode == "dynamic") h["X-Key-Lifecycle"] = "request";
         if (ns && !_sessionToken.Empty) h["X-Session-Token"] = _sessionToken.Get();
         return h;
@@ -65,12 +69,62 @@ public class XlmClient : IXlmClient
         if (ns && _sessionToken.Empty)
         { SetError(XlmResult.ErrorState, "state", "no session"); return XlmResult.ErrorState; }
         var ts = Unix().ToString(); var nonce = Nonce();
-        var hdrs = Hdrs(path, body, ns, ts, nonce);
-        var httpResp = method == "GET" ? _http.GetJson(path, hdrs) : _http.PostJson(path, body, hdrs);
+        var requestBody = body;
+        byte[]? responsePrivateKey = null;
+        var responsePubKey = "";
+
+        if (!string.IsNullOrEmpty(body) && _encMode == "lightweight")
+        {
+            if (_versionKey.Empty) { SetError(XlmResult.ErrorInvalidArgument, "crypto", "version key required"); return XlmResult.ErrorInvalidArgument; }
+            if (!LightweightCrypto.EncryptBase64(body, _versionKey.Get(), out requestBody, out var cryptoError))
+            { SetError(XlmResult.ErrorInvalidArgument, "crypto", cryptoError); return XlmResult.ErrorInvalidArgument; }
+        }
+        else if (!string.IsNullOrEmpty(body) && _encMode == "static")
+        {
+            if (!StaticCrypto.EncryptBase64(body, _consultKey.Get(), _cfg.AppId, ts, out requestBody, out responsePrivateKey, out var cryptoError))
+            { SetError(XlmResult.ErrorInvalidArgument, "crypto", cryptoError); return XlmResult.ErrorInvalidArgument; }
+        }
+        else if (!string.IsNullOrEmpty(body) && _encMode == "dynamic")
+        {
+            if (!DynamicCrypto.EncryptBase64(body, _consultKey.Get(), _cfg.AppId, ts, out requestBody, out responsePrivateKey, out var cryptoError))
+            { SetError(XlmResult.ErrorInvalidArgument, "crypto", cryptoError); return XlmResult.ErrorInvalidArgument; }
+        }
+
+        if ((method == "GET" || method == "DELETE") && (_encMode == "static" || _encMode == "dynamic"))
+        {
+            if (!StaticCrypto.EncryptBase64("", _consultKey.Get(), _cfg.AppId, ts, out _, out responsePrivateKey, out var cryptoError))
+            { SetError(XlmResult.ErrorInvalidArgument, "crypto", cryptoError); return XlmResult.ErrorInvalidArgument; }
+            responsePubKey = StaticCrypto.PublicKeyBase64FromPrivateKeyForTest(responsePrivateKey!);
+        }
+
+        var hdrs = Hdrs(path, body, ns, ts, nonce, responsePubKey);
+        var httpResp = method switch
+        {
+            "GET" => _http.GetJson(path, hdrs),
+            "DELETE" => _http.DeleteJson(path, hdrs),
+            _ => _http.PostJson(path, requestBody, hdrs),
+        };
         var status = (int)httpResp.StatusCode;
         resp = httpResp.Content.ReadAsStringAsync().Result;
         if (status < 200 || status >= 300)
         { SetError(XlmResult.ErrorHttp, "http", $"http {status}", status); return XlmResult.ErrorHttp; }
+
+        var responseTs = httpResp.Headers.TryGetValues("X-Timestamp", out var tsVals) ? tsVals.FirstOrDefault() ?? ts : ts;
+        if (!string.IsNullOrEmpty(resp) && _encMode == "lightweight")
+        {
+            if (!LightweightCrypto.DecryptBase64(resp, _versionKey.Get(), out resp, out var cryptoError))
+            { SetError(XlmResult.ErrorJson, "crypto", cryptoError); return XlmResult.ErrorJson; }
+        }
+        else if (!string.IsNullOrEmpty(resp) && _encMode == "static" && responsePrivateKey != null)
+        {
+            if (!StaticCrypto.DecryptBase64WithPrivateKey(resp, responsePrivateKey, _cfg.AppId, responseTs, out resp, out var cryptoError))
+            { SetError(XlmResult.ErrorJson, "crypto", cryptoError); return XlmResult.ErrorJson; }
+        }
+        else if (!string.IsNullOrEmpty(resp) && _encMode == "dynamic" && responsePrivateKey != null)
+        {
+            if (!DynamicCrypto.DecryptBase64WithPrivateKey(resp, responsePrivateKey, _cfg.AppId, responseTs, out resp, out var cryptoError))
+            { SetError(XlmResult.ErrorJson, "crypto", cryptoError); return XlmResult.ErrorJson; }
+        }
         // Response signature verification
         if (!_signKey.Empty && httpResp.Headers.TryGetValues("X-Response-Sign", out var sigVals))
         {

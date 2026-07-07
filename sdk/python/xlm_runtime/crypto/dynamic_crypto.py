@@ -1,8 +1,7 @@
 import os, base64
 from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey, X25519PublicKey
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-from cryptography.hazmat.primitives.kdf.hkdf import HKDF
-from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives import serialization
 
 CONTEXT = b"HEXLM-DYNAMIC-AES-128-GCM"
 KEY_SIZE = 16
@@ -24,12 +23,13 @@ def encrypt(plaintext, consult_key_b64, app_id, timestamp):
         server_pub_bytes = base64.b64decode(consult_key_b64)
         server_pub = X25519PublicKey.from_public_bytes(server_pub_bytes)
         eph_priv = X25519PrivateKey.generate()
-        eph_pub = eph_priv.public_key().public_key_bytes()
+        eph_pub = eph_priv.public_key().public_bytes(
+            encoding=serialization.Encoding.Raw,
+            format=serialization.PublicFormat.Raw,
+        )
         shared = eph_priv.exchange(server_pub)
-        aes_key = HKDF(
-            algorithm=hashes.SHA256(), length=KEY_SIZE, salt=None,
-            info=CONTEXT,
-        ).derive(shared)
+        import blake3
+        aes_key = blake3.blake3(shared, derive_key_context=CONTEXT.decode("utf-8")).digest(length=KEY_SIZE)
 
         aes = AESGCM(aes_key)
         nonce = os.urandom(NONCE_SIZE)
@@ -48,19 +48,15 @@ def decrypt_with_private_key(encrypted_b64, private_key, app_id, timestamp):
         if len(data) < PUBLIC_KEY_SIZE + NONCE_SIZE + TAG_SIZE:
             return False, "", "too short"
         server_pub_bytes = data[:PUBLIC_KEY_SIZE]
-        cipher_len = len(data) - PUBLIC_KEY_SIZE - NONCE_SIZE - TAG_SIZE - TAG_SIZE
-        # Actually: data = server_pub + nonce + ciphertext + tag
-        # The AESGCM output includes tag at the end
+        # data = server_pub + nonce + ciphertext + tag; AESGCM output includes tag.
         nonce = data[PUBLIC_KEY_SIZE:PUBLIC_KEY_SIZE + NONCE_SIZE]
         ciphertext = data[PUBLIC_KEY_SIZE + NONCE_SIZE:]
 
         eph_priv = X25519PrivateKey.from_private_bytes(private_key)
         server_pub = X25519PublicKey.from_public_bytes(server_pub_bytes)
         shared = eph_priv.exchange(server_pub)
-        aes_key = HKDF(
-            algorithm=hashes.SHA256(), length=KEY_SIZE, salt=None,
-            info=CONTEXT,
-        ).derive(shared)
+        import blake3
+        aes_key = blake3.blake3(shared, derive_key_context=CONTEXT.decode("utf-8")).digest(length=KEY_SIZE)
 
         aes = AESGCM(aes_key)
         aad = (app_id + timestamp).encode("utf-8")
