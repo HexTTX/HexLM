@@ -368,3 +368,49 @@ func TestDynamicResponseUsesResponseTimestamp(t *testing.T) {
 		t.Fatalf("expected decrypted response %s, got %s", plaintext, body)
 	}
 }
+
+func TestDynamicGETSendsSignedResponsePubKey(t *testing.T) {
+	serverPriv := make([]byte, 32)
+	if _, err := rand.Read(serverPriv); err != nil {
+		t.Fatalf("rand: %v", err)
+	}
+	serverPriv[0] &= 248
+	serverPriv[31] &= 127
+	serverPriv[31] |= 64
+	serverPub, err := curve25519.X25519(serverPriv, curve25519.Basepoint)
+	if err != nil {
+		t.Fatalf("server pub: %v", err)
+	}
+	serverPubB64 := base64.StdEncoding.EncodeToString(serverPub)
+	responseTimestamp := "1778061777"
+	plaintext := `{"code":100,"data":{"value":"secret"}}`
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		responsePub := r.Header.Get("X-Response-Pub-Key")
+		if responsePub == "" {
+			t.Fatalf("missing X-Response-Pub-Key")
+		}
+		wantSign := calcSign(r.URL.Path, responsePub, r.Header.Get("X-Timestamp"), r.Header.Get("X-Nonce"), "sign-secret")
+		if got := r.Header.Get("X-Sign"); got != wantSign {
+			t.Fatalf("X-Sign not bound to response key: got %s want %s", got, wantSign)
+		}
+		ok, encrypted, _, encErr := x25519Encrypt(plaintext, responsePub, "app-dynamic-get", responseTimestamp, dynamicContext)
+		if !ok {
+			t.Fatalf("response encrypt failed: %s", encErr)
+		}
+		w.Header().Set("X-Timestamp", responseTimestamp)
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(encrypted))
+	}))
+	defer server.Close()
+
+	c := NewClient(XlmConfig{BaseUrl: server.URL, AppId: "app-dynamic-get", DeviceId: "d", EncryptionMode: "dynamic", ConsultKey: serverPubB64, SignKey: "sign-secret"})
+	c.sessionTok.Set("session-token")
+	result, body := c.send("GET", "/client/configs", "{}", true)
+	if result != ResultOk {
+		t.Fatalf("send failed: %d %s", result, c.LastError())
+	}
+	if body != plaintext {
+		t.Fatalf("expected decrypted response %s, got %s", plaintext, body)
+	}
+}

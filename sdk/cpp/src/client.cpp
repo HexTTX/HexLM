@@ -706,7 +706,8 @@ std::map<std::string, std::string> Client::base_headers(const std::string& path,
                                                         const std::string& body,
                                                         bool requires_session,
                                                         const std::string& timestamp,
-                                                        const std::string& nonce) const {
+                                                        const std::string& nonce,
+                                                        const std::string& response_pub_key) const {
     std::map<std::string, std::string> headers;
     std::string session_token;
     if (requires_session) {
@@ -725,8 +726,12 @@ std::map<std::string, std::string> Client::base_headers(const std::string& path,
     if (!device_id_.empty()) {
         headers["X-Device-ID"] = device_id_;
     }
+    if (!response_pub_key.empty()) {
+        headers["X-Response-Pub-Key"] = response_pub_key;
+    }
     if (mode_requires_sign(encryption_mode_) && !sign_key_store_.empty()) {
-        headers["X-Sign"] = calculate_request_sign(path, body, timestamp, nonce, sign_key_store_.get());
+        const std::string sign_body = response_pub_key.empty() ? body : response_pub_key;
+        headers["X-Sign"] = calculate_request_sign(path, sign_body, timestamp, nonce, sign_key_store_.get());
     }
     if (is_dynamic_mode(encryption_mode_)) {
         headers["X-Key-Lifecycle"] = is_dynamic_session_mode() ? "session" : "request";
@@ -864,8 +869,29 @@ XLM_Result Client::get_request(const std::string& path, bool requires_session, s
     }
     const std::string timestamp = std::to_string(unix_seconds());
     const std::string nonce = generate_nonce();
+    std::vector<uint8_t> response_private_key;
+    std::string response_pub_key;
+    if (is_static_mode(encryption_mode_) || is_dynamic_mode(encryption_mode_)) {
+        std::string crypto_error;
+        std::string unused_payload;
+        if (is_static_mode(encryption_mode_)) {
+            if (!static_encrypt_base64("", consult_key_store_.get(), app_id_, timestamp, &unused_payload, &response_private_key, &crypto_error)) {
+                set_last_error_info(XLM_ERROR_INVALID_ARGUMENT, "crypto", crypto_error);
+                return XLM_ERROR_INVALID_ARGUMENT;
+            }
+        } else {
+            if (!dynamic_encrypt_base64("", consult_key_store_.get(), app_id_, timestamp, &unused_payload, &response_private_key, &crypto_error)) {
+                set_last_error_info(XLM_ERROR_INVALID_ARGUMENT, "crypto", crypto_error);
+                return XLM_ERROR_INVALID_ARGUMENT;
+            }
+        }
+        if (!static_public_key_base64_from_private_key_for_test(response_private_key, &response_pub_key, &crypto_error)) {
+            set_last_error_info(XLM_ERROR_INVALID_ARGUMENT, "crypto", crypto_error);
+            return XLM_ERROR_INVALID_ARGUMENT;
+        }
+    }
     std::string http_error;
-    const HttpResponse response = http_get_json(base_url_, path, base_headers(path, "", requires_session, timestamp, nonce), timeout_ms_, &http_error);
+    const HttpResponse response = http_get_json(base_url_, path, base_headers(path, "", requires_session, timestamp, nonce, response_pub_key), timeout_ms_, &http_error);
     if (!http_error.empty()) {
         set_last_error_info(XLM_ERROR_HTTP, "network", http_error);
         return XLM_ERROR_HTTP;
@@ -886,6 +912,18 @@ XLM_Result Client::get_request(const std::string& path, bool requires_session, s
         if (is_lightweight_mode(encryption_mode_)) {
             std::string crypto_error;
             if (!lightweight_decrypt_base64(response.body, version_key_store_.get(), response_body, &crypto_error)) {
+                set_last_error_info(XLM_ERROR_JSON, "crypto", crypto_error);
+                return XLM_ERROR_JSON;
+            }
+        } else if (is_static_mode(encryption_mode_)) {
+            std::string crypto_error;
+            if (!static_decrypt_base64_with_private_key(response.body, response_private_key, app_id_, response_timestamp, response_body, &crypto_error)) {
+                set_last_error_info(XLM_ERROR_JSON, "crypto", crypto_error);
+                return XLM_ERROR_JSON;
+            }
+        } else if (is_dynamic_mode(encryption_mode_)) {
+            std::string crypto_error;
+            if (!dynamic_decrypt_base64_with_private_key(response.body, response_private_key, app_id_, response_timestamp, response_body, &crypto_error)) {
                 set_last_error_info(XLM_ERROR_JSON, "crypto", crypto_error);
                 return XLM_ERROR_JSON;
             }

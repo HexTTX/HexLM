@@ -67,7 +67,7 @@ func responseHeader(headers map[string]string, name string) string {
 	return ""
 }
 
-func (c *XlmClient) hdrs(path, body string, ns bool, ts, nonce string) map[string]string {
+func (c *XlmClient) hdrs(path, body string, ns bool, ts, nonce, responsePubKey string) map[string]string {
 	h := map[string]string{
 		"Content-Type":      "application/json",
 		"X-App-ID":          c.cfg.AppId,
@@ -78,8 +78,15 @@ func (c *XlmClient) hdrs(path, body string, ns bool, ts, nonce string) map[strin
 	if c.cfg.DeviceId != "" {
 		h["X-Device-ID"] = c.cfg.DeviceId
 	}
+	if responsePubKey != "" {
+		h["X-Response-Pub-Key"] = responsePubKey
+	}
 	if modeRequiresSign(c.encMode) && !c.signKey.Empty() {
-		h["X-Sign"] = calcSign(path, body, ts, nonce, c.signKey.Get())
+		signBody := body
+		if responsePubKey != "" {
+			signBody = responsePubKey
+		}
+		h["X-Sign"] = calcSign(path, signBody, ts, nonce, c.signKey.Get())
 	}
 	if c.encMode == "dynamic" {
 		h["X-Key-Lifecycle"] = "request"
@@ -132,7 +139,18 @@ func (c *XlmClient) send(method, path, body string, ns bool) (int, string) {
 		}
 	}
 
-	hdrs := c.hdrs(path, body, ns, ts, nonce)
+	responsePubKey := ""
+	if (method == "GET" || method == "DELETE") && (c.encMode == "static" || c.encMode == "dynamic") {
+		priv, pub, err := x25519KeyPair()
+		if err != "" {
+			c.setErr(ResultErrorInvalidArgument, "crypto", err, 0, 0)
+			return ResultErrorInvalidArgument, ""
+		}
+		c.lastPriv = priv
+		responsePubKey = pub
+	}
+
+	hdrs := c.hdrs(path, body, ns, ts, nonce, responsePubKey)
 	var resp httpResponse
 	switch method {
 	case "GET":

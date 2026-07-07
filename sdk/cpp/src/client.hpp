@@ -121,7 +121,8 @@ private:
                                                     const std::string& body,
                                                     bool requires_session,
                                                     const std::string& timestamp,
-                                                    const std::string& nonce) const;
+                                                    const std::string& nonce,
+                                                    const std::string& response_pub_key = "") const;
     void notify_heartbeat_result(XLM_Result result, const XLM_HeartbeatStatus* status);
 };
 

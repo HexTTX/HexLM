@@ -875,10 +875,11 @@ func ClientAuth() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		appID := c.GetHeader("X-App-ID")
 		timestamp := c.GetHeader("X-Timestamp")
-		nonceHeader := c.GetHeader("X-Nonce")      // 用于防重放，非加密 nonce
-		signHeader := c.GetHeader("X-Sign")        // 请求签名
-		preSignHeader := c.GetHeader("X-Pre-Sign") // 预签名（快速拒绝）
-		versionID := c.GetHeader("X-Version-ID")   // 客户端版本号，用于轻量模式选择版本密钥
+		nonceHeader := c.GetHeader("X-Nonce")                     // 用于防重放，非加密 nonce
+		signHeader := c.GetHeader("X-Sign")                       // 请求签名
+		preSignHeader := c.GetHeader("X-Pre-Sign")                // 预签名（快速拒绝）
+		versionID := c.GetHeader("X-Version-ID")                  // 客户端版本号，用于轻量模式选择版本密钥
+		responsePubKeyHeader := c.GetHeader("X-Response-Pub-Key") // 无请求体接口的响应加密公钥
 
 		// 1. 验证必要参数
 		if appID == "" {
@@ -1000,6 +1001,14 @@ func ClientAuth() gin.HandlerFunc {
 			c.Set("lightweight_key", lightweightKey)
 		}
 
+		if len(bodyBytes) == 0 && responsePubKeyHeader != "" && responsePubKeyMode(app.EncryptionMode) {
+			if !isBase64X25519PublicKey(responsePubKeyHeader) {
+				respondError(c, http.StatusBadRequest, "响应加密密钥格式错误")
+				return
+			}
+			c.Set("client_ephemeral_pub_key", responsePubKeyHeader)
+		}
+
 		// ========== 解密阶段 ==========
 		var decryptedBody []byte
 		var decryptErr error
@@ -1075,7 +1084,8 @@ func ClientAuth() gin.HandlerFunc {
 				respondError(c, http.StatusUnauthorized, "缺少请求签名")
 				return
 			}
-			if !VerifyRequestSign(requestPath, decryptedBody, timestamp, nonceHeader, app.SignKey, signHeader, app.EncryptionMode, nil) {
+			signBody := requestSignBody(decryptedBody, responsePubKeyHeader)
+			if !VerifyRequestSign(requestPath, signBody, timestamp, nonceHeader, app.SignKey, signHeader, app.EncryptionMode, nil) {
 				respondError(c, http.StatusUnauthorized, "签名验证失败")
 				return
 			}
@@ -1257,6 +1267,22 @@ func ResponseEncryption() gin.HandlerFunc {
 		// 写入加密数据（Base64 编码，便于客户端处理）
 		encodedResponse := base64.StdEncoding.EncodeToString(encrypted)
 		encWriter.ResponseWriter.Write([]byte(encodedResponse))
+	}
+}
+
+func requestSignBody(body []byte, responsePubKey string) []byte {
+	if len(body) == 0 && responsePubKey != "" {
+		return []byte(responsePubKey)
+	}
+	return body
+}
+
+func responsePubKeyMode(mode string) bool {
+	switch mode {
+	case "static", "dynamic":
+		return true
+	default:
+		return mode != "" && mode != "plain" && mode != "stone" && mode != "lightweight"
 	}
 }
 

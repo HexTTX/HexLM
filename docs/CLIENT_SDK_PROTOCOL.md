@@ -162,6 +162,7 @@ SDK 每个请求应携带协议版本，例如：
 | `X-Sign` | 当前客户端请求签名头 |
 | `X-Pre-Sign` | 可选预签名，用于部分加密模式快速拒绝非法请求 |
 | `X-Key-Lifecycle` | `dynamic` 模式可选，`request` 或 `session`；缺省按 `request` 处理 |
+| `X-Response-Pub-Key` | static/dynamic 的 GET/DELETE 等无请求体接口使用；值为客户端本次响应用 X25519 临时公钥 |
 
 后端应允许一段时间内多个协议版本并存，并在响应里返回 `min_supported_protocol` 和 `latest_protocol`，方便 SDK 提示升级。
 
@@ -217,3 +218,8 @@ SDK 不应把所有失败都简化为“网络错误”。建议分层处理：
 ## 客户端秘密预置
 
 `SignKey` / `VersionKey` 不属于公共配置自动下发内容。SDK 宿主必须在创建客户端时预置：`SignKey` 用于非 `plain`/`stone` 模式的 `X-Sign`，`VersionKey` 用于 `lightweight` 模式和配置签名校验。`/public/client/config` 只提供公开配置和 `static` / `dynamic` 所需的 `consult_key`。
+
+
+## 无请求体接口的响应密钥
+
+`static` / `dynamic` 模式下，GET/DELETE 等无请求体接口仍需要响应加密密钥。SDK 必须为这类请求生成本次响应用 X25519 临时密钥对，把公钥放入 `X-Response-Pub-Key`。当该头存在时，`X-Sign` 的 body 部分使用 `X-Response-Pub-Key` 的原始字符串替代空请求体，以防止响应公钥被中间人替换。服务端验证签名后才把该公钥写入响应加密上下文。

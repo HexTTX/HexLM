@@ -267,3 +267,37 @@ func TestClientAuthRejectsReusedNonce(t *testing.T) {
 	require.Equal(t, http.StatusUnauthorized, secondRec.Code)
 	require.Contains(t, secondRec.Body.String(), "请求已处理过")
 }
+
+func TestClientAuthAcceptsSignedResponsePubKeyForEncryptedGET(t *testing.T) {
+	db := setupClientAuthMiddlewareTest(t)
+	require.NoError(t, db.Create(&models.App{
+		AppID:          "app-get-response-key",
+		UserID:         "owner-1",
+		Name:           "Encrypted GET App",
+		Status:         "active",
+		EncryptionMode: "dynamic",
+		SignKey:        "sign-secret",
+	}).Error)
+	_, clientPublicKey := testX25519KeyPair(t)
+
+	router := gin.New()
+	router.GET("/client/configs", ClientAuth(), func(c *gin.Context) {
+		responseKey, _ := c.Get("client_ephemeral_pub_key")
+		c.JSON(http.StatusOK, gin.H{"response_key": responseKey})
+	})
+
+	timestamp := strconv.FormatInt(time.Now().Unix(), 10)
+	nonce := "nonce-get-response-key"
+	req := httptest.NewRequest(http.MethodGet, "/client/configs", nil)
+	req.Header.Set("X-App-ID", "app-get-response-key")
+	req.Header.Set("X-Timestamp", timestamp)
+	req.Header.Set("X-Nonce", nonce)
+	req.Header.Set("X-Response-Pub-Key", clientPublicKey)
+	req.Header.Set("X-Sign", computeTestRequestSign("/client/configs", clientPublicKey, timestamp, nonce, "sign-secret"))
+
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.Contains(t, rec.Body.String(), clientPublicKey)
+}

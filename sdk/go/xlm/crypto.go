@@ -94,6 +94,21 @@ func validateConsultKey(ck string) bool {
 	return err == nil && len(b) == pubKeySize
 }
 
+func x25519KeyPair() ([]byte, string, string) {
+	priv := make([]byte, pubKeySize)
+	if _, err := rand.Read(priv); err != nil {
+		return nil, "", "x25519 random failed"
+	}
+	priv[0] &= 248
+	priv[31] &= 127
+	priv[31] |= 64
+	pub, err := curve25519.X25519(priv, curve25519.Basepoint)
+	if err != nil {
+		return nil, "", "x25519 failed"
+	}
+	return priv, base64.StdEncoding.EncodeToString(pub), ""
+}
+
 func x25519Encrypt(plaintext, consultKey, appId, timestamp, ctx string) (bool, string, []byte, string) {
 	serverPub, err := base64.StdEncoding.DecodeString(consultKey)
 	if err != nil || len(serverPub) != pubKeySize {
