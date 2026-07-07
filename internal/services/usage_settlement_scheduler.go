@@ -46,6 +46,12 @@ type dueUsageSettlementBatch struct {
 	users    map[string]models.LicenseUser
 }
 
+type dueUsageSettlementGroup struct {
+	app      models.App
+	user     models.LicenseUser
+	sessions []*models.Session
+}
+
 var globalUsageSettlementScheduler *UsageSettlementScheduler
 
 func newUsageSettlementScheduler(interval, restartBackoff time.Duration, runOnce func(time.Time) error) *UsageSettlementScheduler {
@@ -156,32 +162,25 @@ func RunUsageSettlementOnce(db *gorm.DB, now time.Time) (*UsageSettlementRunResu
 	}
 
 	settlementService := NewUsageSettlementService(selectedDB)
-	for i := range batch.sessions {
-		session := &batch.sessions[i]
+	groups, failedSessions := groupDueUsageSettlementBatch(batch)
+	for i := range failedSessions {
+		session := failedSessions[i]
 		result.Scanned++
+		result.Failed++
+		kit.SugaredLogger.Errorf("usage settlement skipped session %s: missing app/user for %s/%s", session.SessionID, session.AppID, session.UserID)
+	}
 
-		app, ok := batch.apps[session.AppID]
-		if !ok {
-			result.Failed++
-			kit.SugaredLogger.Errorf("usage settlement skipped session %s: app %s not loaded", session.SessionID, session.AppID)
-			continue
-		}
-
-		user, ok := batch.users[usageSettlementUserKey(session.AppID, session.UserID)]
-		if !ok {
-			result.Failed++
-			kit.SugaredLogger.Errorf("usage settlement skipped session %s: user %s/%s not loaded", session.SessionID, session.AppID, session.UserID)
-			continue
-		}
-
-		settlement, err := settlementService.SettleTimeUsageWithTrigger(&app, session, &user, now, "scheduler")
+	for i := range groups {
+		group := groups[i]
+		result.Scanned += len(group.sessions)
+		settlement, err := settlementService.SettleTimeUsageGroupWithTrigger(&group.app, group.sessions, &group.user, now, "scheduler")
 		if err != nil {
-			result.Failed++
-			kit.SugaredLogger.Errorf("usage settlement failed for session %s: %v", session.SessionID, err)
+			result.Failed += len(group.sessions)
+			kit.SugaredLogger.Errorf("usage settlement failed for app/user %s/%s: %v", group.app.AppID, group.user.UserID, err)
 			continue
 		}
 		if settlement.DeductedTime > 0 {
-			result.Settled++
+			result.Settled += settlement.SettledSessions
 			result.DeductedTime += settlement.DeductedTime
 		}
 	}
@@ -262,4 +261,38 @@ func loadDueUsageSettlementBatch(db *gorm.DB, now time.Time, limit int) (*dueUsa
 
 func usageSettlementUserKey(appID, userID string) string {
 	return appID + ":" + userID
+}
+
+func groupDueUsageSettlementBatch(batch *dueUsageSettlementBatch) ([]dueUsageSettlementGroup, []models.Session) {
+	if batch == nil || len(batch.sessions) == 0 {
+		return nil, nil
+	}
+
+	groups := make([]dueUsageSettlementGroup, 0)
+	groupIndexByKey := make(map[string]int, len(batch.sessions))
+	failedSessions := make([]models.Session, 0)
+	for i := range batch.sessions {
+		session := &batch.sessions[i]
+		app, appOK := batch.apps[session.AppID]
+		user, userOK := batch.users[usageSettlementUserKey(session.AppID, session.UserID)]
+		if !appOK || !userOK {
+			failedSessions = append(failedSessions, *session)
+			continue
+		}
+
+		key := usageSettlementUserKey(session.AppID, session.UserID)
+		groupIndex, ok := groupIndexByKey[key]
+		if !ok {
+			groupIndex = len(groups)
+			groupIndexByKey[key] = groupIndex
+			groups = append(groups, dueUsageSettlementGroup{
+				app:      app,
+				user:     user,
+				sessions: make([]*models.Session, 0, 1),
+			})
+		}
+		groups[groupIndex].sessions = append(groups[groupIndex].sessions, session)
+	}
+
+	return groups, failedSessions
 }

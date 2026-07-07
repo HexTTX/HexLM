@@ -21,14 +21,188 @@ func NewUsageSettlementService(db ...*gorm.DB) *UsageSettlementService {
 
 // UsageSettlementResult describes the outcome of a time-usage settlement.
 type UsageSettlementResult struct {
-	DeductedTime int
-	BalanceTime  int
-	SettledUntil time.Time
+	DeductedTime    int
+	BalanceTime     int
+	SettledUntil    time.Time
+	SettledSessions int
 }
 
 // SettleTimeUsage deducts unsettled time usage for a time-billed session.
 func (s *UsageSettlementService) SettleTimeUsage(app *models.App, session *models.Session, user *models.LicenseUser, now time.Time) (*UsageSettlementResult, error) {
 	return s.SettleTimeUsageWithTrigger(app, session, user, now, "usage_settlement")
+}
+
+// SettleTimeUsageGroupWithTrigger deducts unsettled time usage for multiple sessions
+// owned by the same app/user pair in one transaction.
+func (s *UsageSettlementService) SettleTimeUsageGroupWithTrigger(app *models.App, sessions []*models.Session, user *models.LicenseUser, now time.Time, trigger string) (*UsageSettlementResult, error) {
+	if app == nil || user == nil {
+		return nil, fmt.Errorf("缺少计时结算上下文")
+	}
+	if now.IsZero() {
+		now = time.Now()
+	}
+	if trigger == "" {
+		trigger = "usage_settlement"
+	}
+
+	result := &UsageSettlementResult{
+		BalanceTime: user.BalanceTime,
+	}
+	if app.BillingMode != "time" || len(sessions) == 0 {
+		return result, nil
+	}
+
+	settledUser := *user
+	settledSessions := make(map[string]models.Session, len(sessions))
+	var offlineTokens []string
+	if err := s.db.Transaction(func(tx *gorm.DB) error {
+		var lockedUser models.LicenseUser
+		if err := tx.Where("user_id = ? AND app_id = ?", user.UserID, app.AppID).First(&lockedUser).Error; err != nil {
+			return err
+		}
+
+		totalElapsed := 0
+		for _, session := range sessions {
+			if session == nil || session.AppID != app.AppID || session.UserID != user.UserID {
+				continue
+			}
+
+			var storedSession models.Session
+			if err := tx.Where("session_id = ?", session.SessionID).First(&storedSession).Error; err != nil {
+				return err
+			}
+
+			settledUntil := billableSessionTime(&storedSession, now)
+			if result.SettledUntil.IsZero() || settledUntil.After(result.SettledUntil) {
+				result.SettledUntil = settledUntil
+			}
+
+			cursor := storedSession.LastSettledAt
+			if cursor.IsZero() {
+				if err := tx.Model(&models.Session{}).
+					Where("session_id = ?", storedSession.SessionID).
+					Update("last_settled_at", settledUntil).Error; err != nil {
+					return err
+				}
+				storedSession.LastSettledAt = settledUntil
+				settledSessions[storedSession.SessionID] = storedSession
+				continue
+			}
+			if !settledUntil.After(cursor) {
+				settledSessions[storedSession.SessionID] = storedSession
+				continue
+			}
+
+			elapsed := int(settledUntil.Sub(cursor).Minutes())
+			if elapsed <= 0 {
+				settledSessions[storedSession.SessionID] = storedSession
+				continue
+			}
+
+			cursorUpdate := tx.Model(&models.Session{}).
+				Where("session_id = ? AND last_settled_at = ?", storedSession.SessionID, cursor).
+				Update("last_settled_at", settledUntil)
+			if cursorUpdate.Error != nil {
+				return cursorUpdate.Error
+			}
+			if cursorUpdate.RowsAffected == 0 {
+				continue
+			}
+
+			storedSession.LastSettledAt = settledUntil
+			settledSessions[storedSession.SessionID] = storedSession
+			totalElapsed += elapsed
+			result.SettledSessions++
+		}
+
+		if totalElapsed <= 0 {
+			settledUser = lockedUser
+			result.BalanceTime = lockedUser.BalanceTime
+			return nil
+		}
+
+		actualDeduction := totalElapsed
+		if actualDeduction > lockedUser.BalanceTime {
+			actualDeduction = lockedUser.BalanceTime
+		}
+		if actualDeduction < 0 {
+			actualDeduction = 0
+		}
+
+		newBalance := lockedUser.BalanceTime - actualDeduction
+		updates := map[string]interface{}{"balance_time": newBalance}
+		if newBalance <= 0 && actualDeduction > 0 {
+			updates["status"] = models.UserStatusExpired
+			lockedUser.Status = models.UserStatusExpired
+		}
+		if newBalance <= 0 && actualDeduction > 0 && !app.AllowExpiredLogin {
+			if err := tx.Model(&models.Session{}).
+				Where("app_id = ? AND user_id = ? AND status = ?", app.AppID, lockedUser.UserID, models.SessionStatusOnline).
+				Pluck("session_token", &offlineTokens).Error; err != nil {
+				return err
+			}
+			if err := tx.Model(&models.Session{}).
+				Where("app_id = ? AND user_id = ? AND status = ?", app.AppID, lockedUser.UserID, models.SessionStatusOnline).
+				Update("status", models.SessionStatusOffline).Error; err != nil {
+				return err
+			}
+		}
+		if err := tx.Model(&models.LicenseUser{}).
+			Where("user_id = ? AND app_id = ?", lockedUser.UserID, lockedUser.AppID).
+			Updates(updates).Error; err != nil {
+			return err
+		}
+		if actualDeduction > 0 {
+			balanceLog := models.BalanceLog{
+				UserID:        app.UserID,
+				AppID:         app.AppID,
+				LicenseUserID: lockedUser.UserID,
+				Username:      lockedUser.Username,
+				Type:          models.BalanceLogTypeDeduct,
+				TimeChange:    -actualDeduction,
+				BeforeTime:    lockedUser.BalanceTime,
+				BeforePoints:  lockedUser.BalancePoints,
+				AfterTime:     newBalance,
+				AfterPoints:   lockedUser.BalancePoints,
+				RelatedType:   "usage_settlement_group",
+				RelatedID:     lockedUser.UserID,
+				Remark:        fmt.Sprintf("trigger=%s; sessions=%d; settled_at=%s", trigger, result.SettledSessions, result.SettledUntil.Format(time.RFC3339)),
+			}
+			if err := tx.Create(&balanceLog).Error; err != nil {
+				return err
+			}
+		}
+
+		lockedUser.BalanceTime = newBalance
+		settledUser = lockedUser
+		result.DeductedTime = actualDeduction
+		result.BalanceTime = newBalance
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+
+	user.BalanceTime = settledUser.BalanceTime
+	user.Status = settledUser.Status
+	if cachedUser := refreshSessionAuthUserCache(s.db, app.AppID, user.UserID); cachedUser != nil {
+		user.BalanceTime = cachedUser.BalanceTime
+		user.BalancePoints = cachedUser.BalancePoints
+		user.Status = cachedUser.Status
+	}
+	for _, session := range sessions {
+		if session == nil {
+			continue
+		}
+		if settledSession, ok := settledSessions[session.SessionID]; ok {
+			session.LastSettledAt = settledSession.LastSettledAt
+			session.LastHeartbeatAt = settledSession.LastHeartbeatAt
+			if settledSession.Status != "" {
+				session.Status = settledSession.Status
+			}
+		}
+	}
+	deleteSessionTokenCaches(offlineTokens)
+	return result, nil
 }
 
 // SettleTimeUsageWithTrigger deducts unsettled time usage and records its trigger in the balance ledger.

@@ -118,6 +118,49 @@ func TestRunUsageSettlementOnceSettlesOnlineTimeSessions(t *testing.T) {
 	require.True(t, storedSession.LastSettledAt.Equal(now))
 }
 
+func TestRunUsageSettlementOnceAggregatesSameUserSessions(t *testing.T) {
+	db := setupUsageSettlementSchedulerTestDB(t)
+	now := time.Date(2026, 7, 7, 12, 0, 0, 0, time.UTC)
+	app := models.App{AppID: "app-scheduled-group", BillingMode: "time"}
+	user := models.LicenseUser{UserID: "user-scheduled-group", AppID: app.AppID, Username: "scheduled_group", Status: models.UserStatusActive, BalanceTime: 10}
+	sessionA := models.Session{
+		SessionID:       "session-scheduled-group-a",
+		AppID:           app.AppID,
+		UserID:          user.UserID,
+		SessionToken:    "token-scheduled-group-a",
+		Status:          models.SessionStatusOnline,
+		LastHeartbeatAt: now,
+		LastSettledAt:   now.Add(-3 * time.Minute),
+	}
+	sessionB := models.Session{
+		SessionID:       "session-scheduled-group-b",
+		AppID:           app.AppID,
+		UserID:          user.UserID,
+		SessionToken:    "token-scheduled-group-b",
+		Status:          models.SessionStatusOffline,
+		LastHeartbeatAt: now,
+		LastSettledAt:   now.Add(-2 * time.Minute),
+	}
+	require.NoError(t, db.Create(&app).Error)
+	require.NoError(t, db.Create(&user).Error)
+	require.NoError(t, db.Create(&[]models.Session{sessionA, sessionB}).Error)
+
+	result, err := RunUsageSettlementOnce(db, now)
+	require.NoError(t, err)
+	require.Equal(t, 2, result.Scanned)
+	require.Equal(t, 2, result.Settled)
+	require.Equal(t, 5, result.DeductedTime)
+
+	var storedUser models.LicenseUser
+	require.NoError(t, db.Where("user_id = ?", user.UserID).First(&storedUser).Error)
+	require.Equal(t, 5, storedUser.BalanceTime)
+
+	var balanceLogs []models.BalanceLog
+	require.NoError(t, db.Where("related_type = ? AND related_id = ?", "usage_settlement_group", user.UserID).Find(&balanceLogs).Error)
+	require.Len(t, balanceLogs, 1)
+	require.Equal(t, -5, balanceLogs[0].TimeChange)
+}
+
 func TestLoadDueUsageSettlementBatchLoadsRelatedAppsAndUsers(t *testing.T) {
 	db := setupUsageSettlementSchedulerTestDB(t)
 	now := time.Date(2026, 7, 7, 12, 0, 0, 0, time.UTC)

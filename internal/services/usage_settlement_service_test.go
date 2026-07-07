@@ -65,6 +65,60 @@ func TestUsageSettlementServiceSettlesUnsettledTimeUsage(t *testing.T) {
 	require.Equal(t, user.UserID, balanceLog.LicenseUserID)
 }
 
+func TestUsageSettlementServiceAggregatesSameUserSessions(t *testing.T) {
+	db := setupUsageSettlementTestDB(t)
+	service := NewUsageSettlementService(db)
+	now := time.Date(2026, 5, 6, 10, 0, 0, 0, time.UTC)
+	app := &models.App{AppID: "app-usage-group", BillingMode: "time"}
+	user := &models.LicenseUser{UserID: "user-usage-group", AppID: app.AppID, Username: "group_user", Status: models.UserStatusActive, BalanceTime: 10}
+	sessionA := &models.Session{
+		SessionID:       "session-usage-group-a",
+		AppID:           app.AppID,
+		UserID:          user.UserID,
+		SessionToken:    "token-usage-group-a",
+		Status:          models.SessionStatusOnline,
+		LastHeartbeatAt: now,
+		LastSettledAt:   now.Add(-3 * time.Minute),
+	}
+	sessionB := &models.Session{
+		SessionID:       "session-usage-group-b",
+		AppID:           app.AppID,
+		UserID:          user.UserID,
+		SessionToken:    "token-usage-group-b",
+		Status:          models.SessionStatusOnline,
+		LastHeartbeatAt: now,
+		LastSettledAt:   now.Add(-2 * time.Minute),
+	}
+	require.NoError(t, db.Create(user).Error)
+	require.NoError(t, db.Create(&[]models.Session{*sessionA, *sessionB}).Error)
+
+	result, err := service.SettleTimeUsageGroupWithTrigger(app, []*models.Session{sessionA, sessionB}, user, now, "scheduler")
+	require.NoError(t, err)
+	require.Equal(t, 5, result.DeductedTime)
+	require.Equal(t, 5, result.BalanceTime)
+	require.Equal(t, 2, result.SettledSessions)
+	require.Equal(t, 5, user.BalanceTime)
+	require.True(t, sessionA.LastSettledAt.Equal(now))
+	require.True(t, sessionB.LastSettledAt.Equal(now))
+
+	var storedUser models.LicenseUser
+	require.NoError(t, db.Where("user_id = ?", user.UserID).First(&storedUser).Error)
+	require.Equal(t, 5, storedUser.BalanceTime)
+
+	var settledCount int64
+	require.NoError(t, db.Model(&models.Session{}).
+		Where("user_id = ? AND last_settled_at = ?", user.UserID, now).
+		Count(&settledCount).Error)
+	require.Equal(t, int64(2), settledCount)
+
+	var balanceLogs []models.BalanceLog
+	require.NoError(t, db.Where("related_type = ? AND related_id = ?", "usage_settlement_group", user.UserID).Find(&balanceLogs).Error)
+	require.Len(t, balanceLogs, 1)
+	require.Equal(t, -5, balanceLogs[0].TimeChange)
+	require.Equal(t, 10, balanceLogs[0].BeforeTime)
+	require.Equal(t, 5, balanceLogs[0].AfterTime)
+}
+
 func TestUsageSettlementServiceExpiresUserWhenBalanceDrained(t *testing.T) {
 	db := setupUsageSettlementTestDB(t)
 	service := NewUsageSettlementService(db)
