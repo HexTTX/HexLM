@@ -332,13 +332,13 @@ const submitForcePasswordChange = async () => {
                 type="button"
                 aria-label="刷新图形验证码"
                 data-testid="login-captcha-refresh"
-                class="flex h-12 w-full items-center justify-center overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-white/10 dark:bg-slate-950/40 hover:bg-slate-50 dark:hover:bg-white/10 transition-colors sm:w-[160px]"
+                class="flex h-12 w-full items-center justify-center overflow-hidden rounded-xl border-0 bg-transparent p-0 transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/50 sm:w-[160px]"
                 @click="refreshCaptcha"
               >
                 <img
                   :src="captchaUrl"
                   alt="图形验证码"
-                  class="block h-full w-full object-contain"
+                  class="block h-full w-full"
                 />
               </button>
             </div>

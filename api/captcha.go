@@ -1,11 +1,9 @@
 package api
 
 import (
-	"crypto/rand"
 	"encoding/base64"
 	"hexlm/database/models"
 	"hexlm/internal/kit"
-	"math/big"
 	"net/http"
 	"strings"
 
@@ -20,14 +18,6 @@ const (
 )
 
 var loginCaptchaStore = base64Captcha.DefaultMemStore
-
-func secureRandomInt(max int) (int, error) {
-	n, err := rand.Int(rand.Reader, big.NewInt(int64(max)))
-	if err != nil {
-		return 0, err
-	}
-	return int(n.Int64()), nil
-}
 
 func setLoginCaptchaCookie(c *gin.Context, captchaID string) {
 	c.SetSameSite(http.SameSiteLaxMode)
@@ -62,7 +52,7 @@ func getLoginCaptchaComplexity() string {
 
 func buildLoginCaptchaDriver() (*base64Captcha.DriverString, error) {
 	driver := &base64Captcha.DriverString{
-		Height:          52,
+		Height:          48,
 		Width:           160,
 		NoiseCount:      0,
 		ShowLineOptions: 2 | 4,
@@ -75,14 +65,10 @@ func buildLoginCaptchaDriver() (*base64Captcha.DriverString, error) {
 		driver.Length = 4
 		driver.ShowLineOptions = 2
 	case "medium":
-		randomNum, err := secureRandomInt(3)
-		if err != nil {
-			return nil, err
-		}
-		driver.Length = 4 + randomNum
+		driver.Length = 4
 		driver.ShowLineOptions = 2 | 4
 	case "high":
-		driver.Length = 6
+		driver.Length = 5
 		driver.NoiseCount = 2
 		driver.ShowLineOptions = 2 | 4
 	}

@@ -129,7 +129,13 @@ describe('Login', () => {
 
     const captchaImageButton = wrapper.get('[data-testid="login-captcha-refresh"]')
     expect(captchaImageButton.classes()).toContain('h-12')
+    expect(captchaImageButton.classes()).toContain('border-0')
     expect(captchaImageButton.classes()).not.toContain('h-[52px]')
+
+    const captchaImage = wrapper.get('img[alt="图形验证码"]')
+    expect(captchaImage.classes()).toContain('h-full')
+    expect(captchaImage.classes()).toContain('w-full')
+    expect(captchaImage.classes()).not.toContain('object-contain')
   })
 
   it('hides captcha field when captcha config is disabled', async () => {
