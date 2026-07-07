@@ -570,11 +570,23 @@ func (s *SessionService) GetOnlineCount(appID string, timeoutSeconds int) int64 
 
 // CountUserOnlineSessions 统计指定应用用户当前在线会话数。
 func (s *SessionService) CountUserOnlineSessions(appID, userID string) (int64, error) {
+	timeout := s.onlineSessionCutoff(appID, time.Now())
 	var count int64
 	err := s.db.Model(&models.Session{}).
-		Where("app_id = ? AND user_id = ? AND status = ?", appID, userID, models.SessionStatusOnline).
+		Where("app_id = ? AND user_id = ? AND status = ? AND last_heartbeat_at > ?", appID, userID, models.SessionStatusOnline, timeout).
 		Count(&count).Error
 	return count, err
+}
+
+func (s *SessionService) onlineSessionCutoff(appID string, now time.Time) time.Time {
+	heartbeatInterval := 60
+	var app models.App
+	if err := s.db.Select("heartbeat_interval").
+		Where("app_id = ?", appID).
+		First(&app).Error; err == nil && app.HeartbeatInterval > 0 {
+		heartbeatInterval = app.HeartbeatInterval
+	}
+	return now.Add(-time.Duration(heartbeatInterval*2) * time.Second)
 }
 
 // GetSessionByID 根据ID获取会话

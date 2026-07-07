@@ -580,12 +580,15 @@ func TestSessionServiceCountUserOnlineSessions(t *testing.T) {
 	service := NewSessionService(db)
 	appID := "app-online-count"
 	userID := "user-online-count"
+	now := time.Now()
+	require.NoError(t, db.Create(&models.App{AppID: appID, HeartbeatInterval: 60}).Error)
 	sessions := []models.Session{
-		{SessionID: "session-online-1", AppID: appID, UserID: userID, SessionToken: "token-online-1", Status: models.SessionStatusOnline},
-		{SessionID: "session-online-2", AppID: appID, UserID: userID, SessionToken: "token-online-2", Status: models.SessionStatusOnline},
-		{SessionID: "session-offline", AppID: appID, UserID: userID, SessionToken: "token-offline", Status: models.SessionStatusOffline},
-		{SessionID: "session-other-user", AppID: appID, UserID: "other-user", SessionToken: "token-other-user", Status: models.SessionStatusOnline},
-		{SessionID: "session-other-app", AppID: "other-app", UserID: userID, SessionToken: "token-other-app", Status: models.SessionStatusOnline},
+		{SessionID: "session-online-1", AppID: appID, UserID: userID, SessionToken: "token-online-1", Status: models.SessionStatusOnline, LastHeartbeatAt: now.Add(-30 * time.Second)},
+		{SessionID: "session-online-2", AppID: appID, UserID: userID, SessionToken: "token-online-2", Status: models.SessionStatusOnline, LastHeartbeatAt: now.Add(-90 * time.Second)},
+		{SessionID: "session-stale", AppID: appID, UserID: userID, SessionToken: "token-stale", Status: models.SessionStatusOnline, LastHeartbeatAt: now.Add(-5 * time.Minute)},
+		{SessionID: "session-offline", AppID: appID, UserID: userID, SessionToken: "token-offline", Status: models.SessionStatusOffline, LastHeartbeatAt: now},
+		{SessionID: "session-other-user", AppID: appID, UserID: "other-user", SessionToken: "token-other-user", Status: models.SessionStatusOnline, LastHeartbeatAt: now},
+		{SessionID: "session-other-app", AppID: "other-app", UserID: userID, SessionToken: "token-other-app", Status: models.SessionStatusOnline, LastHeartbeatAt: now},
 	}
 	require.NoError(t, db.Create(&sessions).Error)
 

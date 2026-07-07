@@ -242,21 +242,28 @@ func TestClientDeviceSwitchUsesSessionServiceAndKeepsResponseShape(t *testing.T)
 
 func TestClientLicenseStatusUsesSessionServiceAndKeepsResponseShape(t *testing.T) {
 	db, app, user, session := setupClientSessionTestEnv(t)
+	now := time.Now()
+	require.NoError(t, db.Model(&models.Session{}).
+		Where("session_id = ?", session.SessionID).
+		Update("last_heartbeat_at", now).Error)
+	session.LastHeartbeatAt = now
 	otherOnlineSession := models.Session{
-		SessionID:    "session-client-license-status-extra",
-		AppID:        app.AppID,
-		UserID:       user.UserID,
-		SessionToken: "token-client-license-status-extra",
-		Status:       models.SessionStatusOnline,
-		DeviceID:     "device-client-extra",
+		SessionID:       "session-client-license-status-extra",
+		AppID:           app.AppID,
+		UserID:          user.UserID,
+		SessionToken:    "token-client-license-status-extra",
+		Status:          models.SessionStatusOnline,
+		DeviceID:        "device-client-extra",
+		LastHeartbeatAt: now,
 	}
 	offlineSession := models.Session{
-		SessionID:    "session-client-license-status-offline",
-		AppID:        app.AppID,
-		UserID:       user.UserID,
-		SessionToken: "token-client-license-status-offline",
-		Status:       models.SessionStatusOffline,
-		DeviceID:     "device-client-offline",
+		SessionID:       "session-client-license-status-offline",
+		AppID:           app.AppID,
+		UserID:          user.UserID,
+		SessionToken:    "token-client-license-status-offline",
+		Status:          models.SessionStatusOffline,
+		DeviceID:        "device-client-offline",
+		LastHeartbeatAt: now,
 	}
 	require.NoError(t, db.Create(&otherOnlineSession).Error)
 	require.NoError(t, db.Create(&offlineSession).Error)
