@@ -151,6 +151,11 @@ type AccountLoginFinalizeResult struct {
 	SessionToken string
 }
 
+type loginSessionCleanupTarget struct {
+	SessionID    string `gorm:"column:session_id"`
+	SessionToken string `gorm:"column:session_token"`
+}
+
 // RegisterLicenseUserInput 客户端注册用户创建上下文。
 type RegisterLicenseUserInput struct {
 	App      *models.App
@@ -2103,8 +2108,12 @@ func shouldPersistAccountLoginStats(user *models.LicenseUser, ip string, now tim
 
 func (s *ClientAuthService) controlLoginSessions(app *models.App, user *models.LicenseUser, deviceID string) {
 	if !app.AllowMultiInstance && deviceID != "" {
-		s.markLoginSessionsOffline("app_id = ? AND user_id = ? AND device_id = ? AND status = ?",
-			app.AppID, user.UserID, deviceID, models.SessionStatusOnline)
+		targets, err := s.collectLoginSessionCleanupTargets(
+			s.db.Model(&models.Session{}).Where("app_id = ? AND user_id = ? AND device_id = ? AND status = ?",
+				app.AppID, user.UserID, deviceID, models.SessionStatusOnline))
+		if err == nil {
+			s.markLoginSessionTargetsOffline(targets)
+		}
 	}
 
 	if app.AllowMultiInstance && app.MaxInstances > 0 {
@@ -2115,15 +2124,12 @@ func (s *ClientAuthService) controlLoginSessions(app *models.App, user *models.L
 
 		sessionsToKick := int(currentOnlineCount) - (app.MaxInstances - 1)
 		if sessionsToKick > 0 {
-			var oldSessionIDs []string
-			s.db.Model(&models.Session{}).
+			targets, err := s.collectLoginSessionCleanupTargets(s.db.Model(&models.Session{}).
 				Where("app_id = ? AND user_id = ? AND status = ?", app.AppID, user.UserID, models.SessionStatusOnline).
 				Order("last_heartbeat_at ASC").
-				Limit(sessionsToKick).
-				Pluck("session_id", &oldSessionIDs)
-
-			if len(oldSessionIDs) > 0 {
-				s.markLoginSessionsOffline("session_id IN ?", oldSessionIDs)
+				Limit(sessionsToKick))
+			if err == nil {
+				s.markLoginSessionTargetsOffline(targets)
 			}
 		}
 	}
@@ -2146,25 +2152,60 @@ func (s *ClientAuthService) controlLoginSessions(app *models.App, user *models.L
 				Pluck("device_id", &oldestDeviceIDs)
 
 			if len(oldestDeviceIDs) > 0 && oldestDeviceIDs[0] != "" {
-				s.markLoginSessionsOffline("app_id = ? AND user_id = ? AND device_id = ? AND status = ?",
-					app.AppID, user.UserID, oldestDeviceIDs[0], models.SessionStatusOnline)
+				targets, err := s.collectLoginSessionCleanupTargets(
+					s.db.Model(&models.Session{}).Where("app_id = ? AND user_id = ? AND device_id = ? AND status = ?",
+						app.AppID, user.UserID, oldestDeviceIDs[0], models.SessionStatusOnline))
+				if err == nil {
+					s.markLoginSessionTargetsOffline(targets)
+				}
 			}
 		}
 	}
 
 	if !app.AllowMultiInstance && !app.AllowMultiDevice {
-		s.markLoginSessionsOffline("app_id = ? AND user_id = ? AND status = ?",
-			app.AppID, user.UserID, models.SessionStatusOnline)
+		targets, err := s.collectLoginSessionCleanupTargets(
+			s.db.Model(&models.Session{}).Where("app_id = ? AND user_id = ? AND status = ?",
+				app.AppID, user.UserID, models.SessionStatusOnline))
+		if err == nil {
+			s.markLoginSessionTargetsOffline(targets)
+		}
 	}
 }
 
 func (s *ClientAuthService) markLoginSessionsOffline(where string, args ...interface{}) {
-	var sessionTokens []string
-	query := s.db.Model(&models.Session{}).Where(where, args...)
-	if err := query.Pluck("session_token", &sessionTokens).Error; err != nil {
+	targets, err := s.collectLoginSessionCleanupTargets(s.db.Model(&models.Session{}).Where(where, args...))
+	if err != nil {
 		return
 	}
-	if err := s.db.Model(&models.Session{}).Where(where, args...).Update("status", models.SessionStatusOffline).Error; err != nil {
+	s.markLoginSessionTargetsOffline(targets)
+}
+
+func (s *ClientAuthService) collectLoginSessionCleanupTargets(query *gorm.DB) ([]loginSessionCleanupTarget, error) {
+	var targets []loginSessionCleanupTarget
+	if err := query.Select("session_id, session_token").Scan(&targets).Error; err != nil {
+		return nil, err
+	}
+	return targets, nil
+}
+
+func (s *ClientAuthService) markLoginSessionTargetsOffline(targets []loginSessionCleanupTarget) {
+	if len(targets) == 0 {
+		return
+	}
+	sessionIDs := make([]string, 0, len(targets))
+	sessionTokens := make([]string, 0, len(targets))
+	for _, target := range targets {
+		if target.SessionID != "" {
+			sessionIDs = append(sessionIDs, target.SessionID)
+		}
+		if target.SessionToken != "" {
+			sessionTokens = append(sessionTokens, target.SessionToken)
+		}
+	}
+	if len(sessionIDs) == 0 {
+		return
+	}
+	if err := s.db.Model(&models.Session{}).Where("session_id IN ?", sessionIDs).Update("status", models.SessionStatusOffline).Error; err != nil {
 		return
 	}
 	deleteSessionTokenCaches(sessionTokens)

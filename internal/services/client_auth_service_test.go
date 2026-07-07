@@ -98,6 +98,36 @@ func TestClientAuthServiceControlLoginSessionsDeletesKickedSessionCaches(t *test
 	}, cache.deleted)
 }
 
+func TestClientAuthServiceMarkLoginSessionTargetsOfflineDeletesKnownCaches(t *testing.T) {
+	db := setupClientAuthServiceTestDB(t)
+	oldCache := core.Cache
+	cache := &recordingCache{}
+	core.Cache = cache
+	t.Cleanup(func() { core.Cache = oldCache })
+
+	service := NewClientAuthService(db)
+	sessions := []models.Session{
+		{SessionID: "session-target-a", AppID: "app-target", UserID: "user-target", SessionToken: "token-target-a", Status: models.SessionStatusOnline},
+		{SessionID: "session-target-b", AppID: "app-target", UserID: "user-target", SessionToken: "token-target-b", Status: models.SessionStatusOnline},
+	}
+	require.NoError(t, db.Create(&sessions).Error)
+
+	service.markLoginSessionTargetsOffline([]loginSessionCleanupTarget{
+		{SessionID: "session-target-a", SessionToken: "token-target-a"},
+		{SessionID: "session-target-b", SessionToken: "token-target-b"},
+	})
+
+	var offlineCount int64
+	require.NoError(t, db.Model(&models.Session{}).
+		Where("app_id = ? AND status = ?", "app-target", models.SessionStatusOffline).
+		Count(&offlineCount).Error)
+	require.Equal(t, int64(2), offlineCount)
+	require.ElementsMatch(t, []string{
+		core.SessionCachePrefix + "token-target-a",
+		core.SessionCachePrefix + "token-target-b",
+	}, cache.deleted)
+}
+
 func TestClientAuthServiceRegisterLicenseUserRejectsDuplicateUsername(t *testing.T) {
 	db := setupClientAuthServiceTestDB(t)
 	service := NewClientAuthService(db)
