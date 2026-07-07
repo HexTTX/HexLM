@@ -35,6 +35,9 @@ const (
 	SessionAuthFailureMaxLifetime    SessionAuthFailure = "max_lifetime"
 	SessionAuthFailureMissingUser    SessionAuthFailure = "missing_user"
 	SessionAuthFailureBannedUser     SessionAuthFailure = "banned_user"
+	SessionAuthFailureFrozenUser     SessionAuthFailure = "frozen_user"
+	SessionAuthFailureExpiredUser    SessionAuthFailure = "expired_user"
+	SessionAuthFailureHiddenUser     SessionAuthFailure = "hidden_user"
 )
 
 // SessionService 会话服务
@@ -186,6 +189,15 @@ func (s *SessionService) BuildSessionAuthContext(token string) (*SessionAuthCont
 
 	if user.Status == models.UserStatusBanned {
 		return &SessionAuthContext{App: app, Session: session, User: &user, Failure: SessionAuthFailureBannedUser}, nil
+	}
+	if user.Status == models.UserStatusFrozen {
+		return &SessionAuthContext{App: app, Session: session, User: &user, Failure: SessionAuthFailureFrozenUser}, nil
+	}
+	if user.Status == models.UserStatusHidden {
+		return &SessionAuthContext{App: app, Session: session, User: &user, Failure: SessionAuthFailureHiddenUser}, nil
+	}
+	if user.Status == models.UserStatusExpired && !app.AllowExpiredLogin {
+		return &SessionAuthContext{App: app, Session: session, User: &user, Failure: SessionAuthFailureExpiredUser}, nil
 	}
 
 	return &SessionAuthContext{App: app, Session: session, User: &user}, nil

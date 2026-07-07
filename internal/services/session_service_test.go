@@ -177,6 +177,48 @@ func TestSessionServiceBuildSessionAuthContextBannedUser(t *testing.T) {
 	require.Equal(t, user.UserID, result.User.UserID)
 }
 
+func TestSessionServiceBuildSessionAuthContextRejectsInactiveUserStatuses(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		status    string
+		allow     bool
+		wantError SessionAuthFailure
+	}{
+		{name: "frozen", status: models.UserStatusFrozen, wantError: SessionAuthFailureFrozenUser},
+		{name: "hidden", status: models.UserStatusHidden, wantError: SessionAuthFailureHiddenUser},
+		{name: "expired blocked", status: models.UserStatusExpired, wantError: SessionAuthFailureExpiredUser},
+		{name: "expired allowed", status: models.UserStatusExpired, allow: true, wantError: ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db := setupSessionServiceTestDB(t)
+			service := NewSessionService(db)
+			app := models.App{AppID: "app-session-auth-" + tc.name, Name: "Session Auth " + tc.name, HeartbeatInterval: 60, AllowExpiredLogin: tc.allow}
+			user := models.LicenseUser{
+				UserID:   "user-session-auth-" + tc.name,
+				AppID:    app.AppID,
+				Username: "session_auth_" + tc.name,
+				Status:   tc.status,
+			}
+			session := models.Session{
+				SessionID:       "session-auth-" + tc.name,
+				AppID:           app.AppID,
+				UserID:          user.UserID,
+				SessionToken:    "token-session-auth-" + tc.name,
+				Status:          models.SessionStatusOnline,
+				LastHeartbeatAt: time.Now(),
+			}
+			require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&app).Error)
+			require.NoError(t, db.Create(&user).Error)
+			require.NoError(t, db.Create(&session).Error)
+
+			result, err := service.BuildSessionAuthContext(session.SessionToken)
+			require.NoError(t, err)
+			require.Equal(t, tc.wantError, result.Failure)
+			require.Equal(t, user.UserID, result.User.UserID)
+		})
+	}
+}
+
 func TestSessionServiceBuildSessionAuthContextLoadsOnlyRuntimeUserFields(t *testing.T) {
 	db := setupSessionServiceTestDB(t)
 	service := NewSessionService(db)

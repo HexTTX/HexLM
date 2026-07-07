@@ -1345,6 +1345,15 @@ func SessionAuth() gin.HandlerFunc {
 			)
 			respondError(c, http.StatusForbidden, "账号已被禁用")
 			return
+		case services.SessionAuthFailureFrozenUser:
+			respondError(c, http.StatusForbidden, "账号已被冻结")
+			return
+		case services.SessionAuthFailureExpiredUser:
+			respondError(c, http.StatusForbidden, "授权已过期")
+			return
+		case services.SessionAuthFailureHiddenUser:
+			respondError(c, http.StatusForbidden, "账号不可用")
+			return
 		}
 
 		clientAppID, _ := c.Get("app_db_id")
