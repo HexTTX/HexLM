@@ -368,8 +368,14 @@ func (cm *CacheManager) Set(ctx context.Context, key string, value interface{}, 
 func (cm *CacheManager) Get(ctx context.Context, key string, dest interface{}) error {
 	// 优先使用主缓存
 	if cm.primary != nil {
-		if err := cm.primary.Get(ctx, key, dest); err == nil {
+		err := cm.primary.Get(ctx, key, dest)
+		if err == nil {
 			return nil
+		}
+		// Redis 明确返回 key 不存在时，不读取本机二级缓存，避免其他实例
+		// 已删除主缓存后，本实例仍从内存二级缓存返回陈旧值。
+		if errors.Is(err, redis.Nil) {
+			return err
 		}
 	}
 

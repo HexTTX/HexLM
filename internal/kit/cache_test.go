@@ -137,6 +137,22 @@ func TestInitCacheWithRedisClientUsesSharedClient(t *testing.T) {
 	require.Equal(t, "redis", cached["source"])
 }
 
+func TestCacheManagerGetDoesNotReturnSecondaryValueWhenRedisMisses(t *testing.T) {
+	server := miniredis.RunT(t)
+	client := redis.NewClient(&redis.Options{Addr: server.Addr()})
+	t.Cleanup(func() { _ = client.Close() })
+
+	ctx := context.Background()
+	secondary := NewMemoryCache()
+	require.NoError(t, secondary.Set(ctx, "shared:deleted", map[string]string{"source": "stale-memory"}, time.Minute))
+	manager := NewCacheManager(newRedisCache(client, false), secondary)
+
+	var cached map[string]string
+	err := manager.Get(ctx, "shared:deleted", &cached)
+	require.Error(t, err)
+	require.Empty(t, cached)
+}
+
 func TestRedisCacheClearOnlyDeletesKitKeys(t *testing.T) {
 	server := miniredis.RunT(t)
 	client := redis.NewClient(&redis.Options{Addr: server.Addr()})
