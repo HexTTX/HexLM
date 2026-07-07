@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net"
 	"strings"
+	"sync"
 	"time"
 
 	"hexlm/config"
@@ -42,7 +43,8 @@ const (
 
 // SessionService 会话服务
 type SessionService struct {
-	db *gorm.DB
+	db                        *gorm.DB
+	heartbeatPersistedAtByKey sync.Map
 }
 
 // NewSessionService 创建会话服务实例。允许注入 DB，便于测试和后续迁移；无参时使用默认 DB。
@@ -674,9 +676,7 @@ func (s *SessionService) ProcessHeartbeat(app *models.App, session *models.Sessi
 	session.IP = clientIP
 	core.UpdateSessionCache(session)
 
-	shouldPersistHeartbeat := core.Cache == nil ||
-		previousHeartbeat.IsZero() ||
-		now.Sub(previousHeartbeat) >= heartbeatPersistInterval(app)
+	shouldPersistHeartbeat := s.shouldPersistHeartbeat(app, session, previousHeartbeat, now)
 	if shouldPersistHeartbeat {
 		if updateErr := s.db.Model(session).Updates(map[string]interface{}{
 			"last_heartbeat_at": now,
@@ -687,10 +687,55 @@ func (s *SessionService) ProcessHeartbeat(app *models.App, session *models.Sessi
 				zap.String("user_id", user.UserID),
 				zap.String("app_id", app.AppID),
 				zap.Error(updateErr))
+		} else {
+			s.recordHeartbeatPersisted(session, now)
 		}
 	}
 
 	return result, nil
+}
+
+func (s *SessionService) shouldPersistHeartbeat(app *models.App, session *models.Session, previousHeartbeat, now time.Time) bool {
+	if core.Cache == nil || previousHeartbeat.IsZero() {
+		return true
+	}
+
+	key := heartbeatPersistKey(session)
+	if key == "" {
+		return now.Sub(previousHeartbeat) >= heartbeatPersistInterval(app)
+	}
+
+	lastPersisted, ok := s.heartbeatPersistedAtByKey.Load(key)
+	if !ok {
+		s.heartbeatPersistedAtByKey.Store(key, previousHeartbeat)
+		return now.Sub(previousHeartbeat) >= heartbeatPersistInterval(app)
+	}
+
+	lastPersistedAt, ok := lastPersisted.(time.Time)
+	if !ok || lastPersistedAt.IsZero() {
+		s.heartbeatPersistedAtByKey.Store(key, previousHeartbeat)
+		return now.Sub(previousHeartbeat) >= heartbeatPersistInterval(app)
+	}
+
+	return now.Sub(lastPersistedAt) >= heartbeatPersistInterval(app)
+}
+
+func (s *SessionService) recordHeartbeatPersisted(session *models.Session, persistedAt time.Time) {
+	key := heartbeatPersistKey(session)
+	if key == "" || persistedAt.IsZero() {
+		return
+	}
+	s.heartbeatPersistedAtByKey.Store(key, persistedAt)
+}
+
+func heartbeatPersistKey(session *models.Session) string {
+	if session == nil {
+		return ""
+	}
+	if session.SessionID != "" {
+		return session.SessionID
+	}
+	return session.SessionToken
 }
 
 // DeductPoints 扣除用户点数。

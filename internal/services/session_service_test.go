@@ -485,6 +485,42 @@ func TestSessionServiceProcessHeartbeatThrottlesDatabaseRefreshWhenCacheAvailabl
 	require.Equal(t, "10.0.0.9", cachedSession.IP)
 }
 
+func TestSessionServiceProcessHeartbeatPersistsAfterThrottleWindowDespiteCacheRefresh(t *testing.T) {
+	db := setupSessionServiceTestDB(t)
+	service := NewSessionService(db)
+	core.Cache = &recordingCache{}
+
+	initialHeartbeat := time.Date(2026, 5, 6, 10, 0, 0, 0, time.UTC)
+	app := &models.App{AppID: "app-heartbeat-periodic", BillingMode: "points", HeartbeatInterval: 60}
+	user := &models.LicenseUser{
+		UserID:        "user-heartbeat-periodic",
+		AppID:         app.AppID,
+		Username:      "heartbeat_periodic_user",
+		Status:        models.UserStatusActive,
+		BalancePoints: 10,
+	}
+	session := &models.Session{
+		SessionID:       "session-heartbeat-periodic",
+		AppID:           app.AppID,
+		UserID:          user.UserID,
+		SessionToken:    "token-heartbeat-periodic",
+		Status:          models.SessionStatusOnline,
+		LastHeartbeatAt: initialHeartbeat,
+	}
+	require.NoError(t, db.Create(user).Error)
+	require.NoError(t, db.Create(session).Error)
+
+	_, err := service.ProcessHeartbeat(app, session, user, "10.0.0.10", initialHeartbeat.Add(time.Minute))
+	require.NoError(t, err)
+	_, err = service.ProcessHeartbeat(app, session, user, "10.0.0.11", initialHeartbeat.Add(2*time.Minute))
+	require.NoError(t, err)
+
+	var storedSession models.Session
+	require.NoError(t, db.Where("session_id = ?", session.SessionID).First(&storedSession).Error)
+	require.True(t, storedSession.LastHeartbeatAt.Equal(initialHeartbeat.Add(2*time.Minute)))
+	require.Equal(t, "10.0.0.11", storedSession.IP)
+}
+
 func TestSessionServiceProcessHeartbeatReturnsAdaptiveNextHeartbeat(t *testing.T) {
 	db := setupSessionServiceTestDB(t)
 	service := NewSessionService(db)
