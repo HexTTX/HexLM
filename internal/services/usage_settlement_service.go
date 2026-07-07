@@ -27,6 +27,20 @@ type UsageSettlementResult struct {
 	SettledSessions int
 }
 
+type settlementCursorUpdate struct {
+	SessionID    string
+	Cursor       time.Time
+	SettledUntil time.Time
+	Elapsed      int
+}
+
+type settlementCursorUpdateBatch struct {
+	SessionIDs   []string
+	Cursor       time.Time
+	SettledUntil time.Time
+	Elapsed      int
+}
+
 // SettleTimeUsage deducts unsettled time usage for a time-billed session.
 func (s *UsageSettlementService) SettleTimeUsage(app *models.App, session *models.Session, user *models.LicenseUser, now time.Time) (*UsageSettlementResult, error) {
 	return s.SettleTimeUsageWithTrigger(app, session, user, now, "usage_settlement")
@@ -61,17 +75,37 @@ func (s *UsageSettlementService) SettleTimeUsageGroupWithTrigger(app *models.App
 			return err
 		}
 
-		totalElapsed := 0
+		sessionIDs := make([]string, 0, len(sessions))
 		for _, session := range sessions {
 			if session == nil || session.AppID != app.AppID || session.UserID != user.UserID {
 				continue
 			}
+			sessionIDs = append(sessionIDs, session.SessionID)
+		}
+		if len(sessionIDs) == 0 {
+			settledUser = lockedUser
+			result.BalanceTime = lockedUser.BalanceTime
+			return nil
+		}
 
-			var storedSession models.Session
-			if err := tx.Where("session_id = ?", session.SessionID).First(&storedSession).Error; err != nil {
-				return err
+		var storedSessionRows []models.Session
+		if err := tx.Where("session_id IN ?", sessionIDs).Find(&storedSessionRows).Error; err != nil {
+			return err
+		}
+		storedByID := make(map[string]models.Session, len(storedSessionRows))
+		for i := range storedSessionRows {
+			storedByID[storedSessionRows[i].SessionID] = storedSessionRows[i]
+		}
+
+		cursorUpdates := make([]settlementCursorUpdate, 0, len(storedSessionRows))
+		for _, session := range sessions {
+			if session == nil || session.AppID != app.AppID || session.UserID != user.UserID {
+				continue
 			}
-
+			storedSession, ok := storedByID[session.SessionID]
+			if !ok {
+				continue
+			}
 			settledUntil := billableSessionTime(&storedSession, now)
 			if result.SettledUntil.IsZero() || settledUntil.After(result.SettledUntil) {
 				result.SettledUntil = settledUntil
@@ -79,13 +113,12 @@ func (s *UsageSettlementService) SettleTimeUsageGroupWithTrigger(app *models.App
 
 			cursor := storedSession.LastSettledAt
 			if cursor.IsZero() {
-				if err := tx.Model(&models.Session{}).
-					Where("session_id = ?", storedSession.SessionID).
-					Update("last_settled_at", settledUntil).Error; err != nil {
-					return err
-				}
-				storedSession.LastSettledAt = settledUntil
-				settledSessions[storedSession.SessionID] = storedSession
+				cursorUpdates = append(cursorUpdates, settlementCursorUpdate{
+					SessionID:    storedSession.SessionID,
+					Cursor:       cursor,
+					SettledUntil: settledUntil,
+					Elapsed:      0,
+				})
 				continue
 			}
 			if !settledUntil.After(cursor) {
@@ -99,20 +132,39 @@ func (s *UsageSettlementService) SettleTimeUsageGroupWithTrigger(app *models.App
 				continue
 			}
 
-			cursorUpdate := tx.Model(&models.Session{}).
-				Where("session_id = ? AND last_settled_at = ?", storedSession.SessionID, cursor).
-				Update("last_settled_at", settledUntil)
+			cursorUpdates = append(cursorUpdates, settlementCursorUpdate{
+				SessionID:    storedSession.SessionID,
+				Cursor:       cursor,
+				SettledUntil: settledUntil,
+				Elapsed:      elapsed,
+			})
+		}
+
+		totalElapsed := 0
+		for _, batch := range groupSettlementCursorUpdates(cursorUpdates) {
+			query := tx.Model(&models.Session{}).Where("session_id IN ?", batch.SessionIDs)
+			if batch.Cursor.IsZero() {
+				query = query.Where("last_settled_at = ? OR last_settled_at IS NULL", batch.Cursor)
+			} else {
+				query = query.Where("last_settled_at = ?", batch.Cursor)
+			}
+			cursorUpdate := query.Update("last_settled_at", batch.SettledUntil)
 			if cursorUpdate.Error != nil {
 				return cursorUpdate.Error
 			}
 			if cursorUpdate.RowsAffected == 0 {
 				continue
 			}
-
-			storedSession.LastSettledAt = settledUntil
-			settledSessions[storedSession.SessionID] = storedSession
-			totalElapsed += elapsed
-			result.SettledSessions++
+			updatedCount := int(cursorUpdate.RowsAffected)
+			if batch.Elapsed > 0 {
+				totalElapsed += batch.Elapsed * updatedCount
+				result.SettledSessions += updatedCount
+			}
+			for _, sessionID := range batch.SessionIDs {
+				storedSession := storedByID[sessionID]
+				storedSession.LastSettledAt = batch.SettledUntil
+				settledSessions[sessionID] = storedSession
+			}
 		}
 
 		if totalElapsed <= 0 {
@@ -203,6 +255,29 @@ func (s *UsageSettlementService) SettleTimeUsageGroupWithTrigger(app *models.App
 	}
 	deleteSessionTokenCaches(offlineTokens)
 	return result, nil
+}
+
+func groupSettlementCursorUpdates(updates []settlementCursorUpdate) []settlementCursorUpdateBatch {
+	batches := make([]settlementCursorUpdateBatch, 0, len(updates))
+	indexByKey := make(map[string]int, len(updates))
+	for _, update := range updates {
+		if update.SessionID == "" {
+			continue
+		}
+		key := fmt.Sprintf("%d:%d:%d", update.Cursor.UnixNano(), update.SettledUntil.UnixNano(), update.Elapsed)
+		if index, ok := indexByKey[key]; ok {
+			batches[index].SessionIDs = append(batches[index].SessionIDs, update.SessionID)
+			continue
+		}
+		indexByKey[key] = len(batches)
+		batches = append(batches, settlementCursorUpdateBatch{
+			SessionIDs:   []string{update.SessionID},
+			Cursor:       update.Cursor,
+			SettledUntil: update.SettledUntil,
+			Elapsed:      update.Elapsed,
+		})
+	}
+	return batches
 }
 
 // SettleTimeUsageWithTrigger deducts unsettled time usage and records its trigger in the balance ledger.

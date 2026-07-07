@@ -119,6 +119,25 @@ func TestUsageSettlementServiceAggregatesSameUserSessions(t *testing.T) {
 	require.Equal(t, 5, balanceLogs[0].AfterTime)
 }
 
+func TestGroupSettlementCursorUpdatesBatchesSameCursorAndTarget(t *testing.T) {
+	cursor := time.Date(2026, 5, 6, 9, 57, 0, 0, time.UTC)
+	settledUntil := time.Date(2026, 5, 6, 10, 0, 0, 0, time.UTC)
+
+	batches := groupSettlementCursorUpdates([]settlementCursorUpdate{
+		{SessionID: "session-a", Cursor: cursor, SettledUntil: settledUntil, Elapsed: 3},
+		{SessionID: "session-b", Cursor: cursor, SettledUntil: settledUntil, Elapsed: 3},
+		{SessionID: "session-c", Cursor: cursor.Add(time.Minute), SettledUntil: settledUntil, Elapsed: 2},
+	})
+
+	require.Len(t, batches, 2)
+	require.ElementsMatch(t, []string{"session-a", "session-b"}, batches[0].SessionIDs)
+	require.Equal(t, cursor, batches[0].Cursor)
+	require.Equal(t, settledUntil, batches[0].SettledUntil)
+	require.Equal(t, 3, batches[0].Elapsed)
+	require.ElementsMatch(t, []string{"session-c"}, batches[1].SessionIDs)
+	require.Equal(t, 2, batches[1].Elapsed)
+}
+
 func TestUsageSettlementServiceExpiresUserWhenBalanceDrained(t *testing.T) {
 	db := setupUsageSettlementTestDB(t)
 	service := NewUsageSettlementService(db)
