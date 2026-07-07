@@ -66,6 +66,31 @@ def test_client_cloudsave_empty():
     assert XlmClient(XlmConfig(base_url="http://x",app_id="a",device_id="d")).cloud_save("","v")==1
 def test_client_deduct_nonpos():
     assert XlmClient(XlmConfig(base_url="http://x",app_id="a",device_id="d")).deduct_points(0,"r")[0]==1
+
+def test_client_deduct_points_parses_balance_response():
+    import xlm_runtime.client as client_mod
+    calls = []
+    class Resp:
+        status_code = 200
+        body = '{"code":100,"message":"ok","data":{"deducted":4,"balance_time":30,"balance_points":6,"heartbeat_interval":60}}'
+        headers = {}
+    old_post = client_mod.post_json
+    def fake_post(base_url, path, body, headers, timeout_ms):
+        calls.append((path, body, headers))
+        return Resp()
+    client_mod.post_json = fake_post
+    try:
+        c = XlmClient(XlmConfig(base_url="http://x",app_id="a",device_id="d"))
+        c._session_token.set("session-token")
+        result, balance = c.deduct_points(4,"unit-test")
+        assert result == 0
+        assert calls[0][0] == "/client/deduct"
+        assert balance.balance_time == 30
+        assert balance.balance_points == 6
+        assert balance.heartbeat_interval == 60
+    finally:
+        client_mod.post_json = old_post
+
 def test_client_changepw_empty():
     assert XlmClient(XlmConfig(base_url="http://x",app_id="a",device_id="d")).change_password(ChangePasswordRequest(username="",old_password="o",new_password="n"))==1
 def test_client_resetreq_empty():

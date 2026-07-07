@@ -524,9 +524,19 @@ func (c *XlmClient) DeductPoints(points int, reason string) (int, Balance) {
 		c.setErr(ResultErrorInvalidArgument, "argument", "positive", 0, 0)
 		return ResultErrorInvalidArgument, Balance{}
 	}
-	r2, _ := c.send("POST", "/client/deduct",
+	r2, resp := c.send("POST", "/client/deduct",
 		fmt.Sprintf(`{"points":%d,"reason":"%s"}`, points, reason), true)
-	return r2, Balance{}
+	if r2 != ResultOk {
+		return r2, Balance{}
+	}
+	if r2 = c.checkCode(resp); r2 != ResultOk {
+		return r2, Balance{}
+	}
+	return ResultOk, Balance{
+		BalanceTime:       jsonGetInt(resp, "data.balance_time"),
+		BalancePoints:     jsonGetInt(resp, "data.balance_points"),
+		HeartbeatInterval: jsonGetInt(resp, "data.heartbeat_interval", jsonGetInt(resp, "data.next_heartbeat")),
+	}
 }
 
 func (c *XlmClient) CloudSave(key, value string) int {

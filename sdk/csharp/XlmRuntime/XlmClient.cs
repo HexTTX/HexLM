@@ -305,7 +305,13 @@ public class XlmClient : IXlmClient
         b = new Balance();
         if (points <= 0)
         { SetError(XlmResult.ErrorInvalidArgument, "argument", "points must be positive"); return XlmResult.ErrorInvalidArgument; }
-        return Send("POST", "/client/deduct", J(new { points, reason }), true, out _);
+        var result = Send("POST", "/client/deduct", J(new { points, reason }), true, out var resp);
+        if (result != XlmResult.Ok) return result;
+        var r2 = ParseCode(resp); if (r2 != XlmResult.Ok) return r2;
+        b.BalanceTime = JsonHelper.GetInt(resp, "data.balance_time");
+        b.BalancePoints = JsonHelper.GetInt(resp, "data.balance_points");
+        b.HeartbeatInterval = JsonHelper.GetInt(resp, "data.heartbeat_interval", JsonHelper.GetInt(resp, "data.next_heartbeat"));
+        return XlmResult.Ok;
     }
 
     public XlmResult CloudSave(string key, string value)

@@ -3,6 +3,7 @@ using XlmRuntime.Models;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
+using System.Reflection;
 namespace XlmRuntime.Tests;
 public class XlmClientTests
 {
@@ -36,6 +37,37 @@ public class XlmClientTests
     { using var c = new XlmClient(new XlmConfig{BaseUrl="x",AppId="a",DeviceId="d"}); Assert.Equal(XlmResult.ErrorInvalidArgument, c.RechargeCard("", out var _)); }
     [Fact] public void Client_DeductPoints_NonPositive()
     { using var c = new XlmClient(new XlmConfig{BaseUrl="x",AppId="a",DeviceId="d"}); Assert.Equal(XlmResult.ErrorInvalidArgument, c.DeductPoints(0,"r",out var _)); }
+
+    [Fact] public async Task DeductPoints_ParsesBalanceResponse()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        var serverTask = Task.Run(() =>
+        {
+            using var client = listener.AcceptTcpClient();
+            using var stream = client.GetStream();
+            var buffer = new byte[4096];
+            _ = stream.Read(buffer, 0, buffer.Length);
+            var body = "{\"code\":100,\"message\":\"ok\",\"data\":{\"deducted\":4,\"balance_time\":30,\"balance_points\":6,\"heartbeat_interval\":60}}";
+            var response = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: " + Encoding.UTF8.GetByteCount(body) + "\r\nConnection: close\r\n\r\n" + body;
+            var bytes = Encoding.UTF8.GetBytes(response);
+            stream.Write(bytes, 0, bytes.Length);
+        });
+
+        using var c = new XlmClient(new XlmConfig{BaseUrl=$"http://127.0.0.1:{port}",AppId="a",DeviceId="d"});
+        var field = typeof(XlmClient).GetField("_sessionToken", BindingFlags.NonPublic | BindingFlags.Instance);
+        var store = Assert.IsType<KeyStore>(field!.GetValue(c));
+        store.Set("session-token");
+
+        var result = c.DeductPoints(4, "unit-test", out var balance);
+        Assert.Equal(XlmResult.Ok, result);
+        Assert.Equal(30, balance.BalanceTime);
+        Assert.Equal(6, balance.BalancePoints);
+        Assert.Equal(60, balance.HeartbeatInterval);
+        await serverTask.WaitAsync(TimeSpan.FromSeconds(2));
+    }
+
     [Fact] public void Client_Unbind_NoSession()
     { using var c = new XlmClient(new XlmConfig{BaseUrl="x",AppId="a",DeviceId="d"}); Assert.Equal(XlmResult.ErrorState, c.UnbindDevice()); }
     [Fact] public void Client_Heartbeat_NoSession()

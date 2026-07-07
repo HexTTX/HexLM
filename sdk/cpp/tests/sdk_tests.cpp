@@ -259,6 +259,25 @@ void test_parse_balance_response_accepts_recharge_result() {
     assert(balance.heartbeat_interval == 0);
 }
 
+
+void test_parse_balance_response_accepts_deduct_result() {
+    std::string error;
+    XLM_ErrorInfo info{};
+    XLM_Balance balance{};
+
+    XLM_Result result = xlm::parse_balance_response(
+        R"({"code":100,"message":"ok","data":{"deducted":4,"balance_time":30,"balance_points":6,"heartbeat_interval":60}})",
+        &balance,
+        &error,
+        &info);
+
+    assert(result == XLM_OK);
+    assert(error.empty());
+    assert(balance.balance_time == 30);
+    assert(balance.balance_points == 6);
+    assert(balance.heartbeat_interval == 60);
+}
+
 void test_parse_heartbeat_response_extracts_status() {
     std::string error;
     XLM_ErrorInfo info{};
@@ -783,6 +802,7 @@ int main() {
     test_session_state_can_be_checked_and_cleared();
     test_recharge_card_rejects_empty_card_code();
     test_parse_balance_response_accepts_recharge_result();
+    test_parse_balance_response_accepts_deduct_result();
     test_parse_heartbeat_response_extracts_status();
     test_parse_error_info_preserves_api_code();
     test_heartbeat_worker_lifecycle();

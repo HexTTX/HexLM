@@ -260,7 +260,15 @@ class XlmClient:
 
     def deduct_points(self,pts,reason):
         if pts <= 0: self._set_err(1,"argument","positive"); return 1,Balance()
-        return self._send("POST","/client/deduct",json.dumps({"points":pts,"reason":reason}),True)[0],Balance()
+        result,resp = self._send("POST","/client/deduct",json.dumps({"points":pts,"reason":reason}),True)
+        if result: return result,Balance()
+        result = self._check(resp)
+        if result: return result,Balance()
+        return 0,Balance(
+            balance_time=jh.get_int(resp,"data.balance_time"),
+            balance_points=jh.get_int(resp,"data.balance_points"),
+            heartbeat_interval=jh.get_int(resp,"data.heartbeat_interval",jh.get_int(resp,"data.next_heartbeat")),
+        )
 
     def cloud_save(self,key,value):
         if not key or not value: self._set_err(1,"argument","required"); return 1

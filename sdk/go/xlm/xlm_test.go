@@ -185,6 +185,28 @@ func TestDeductPointsNonPositive(t *testing.T) {
 	}
 }
 
+func TestDeductPointsParsesBalanceResponse(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/client/deduct" {
+			t.Fatalf("unexpected path: %s", r.URL.Path)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"code":100,"message":"ok","data":{"deducted":4,"balance_time":30,"balance_points":6,"heartbeat_interval":60}}`))
+	}))
+	defer server.Close()
+
+	c := NewClient(XlmConfig{BaseUrl: server.URL, AppId: "app-1", DeviceId: "device-1"})
+	c.sessionTok.Set("session-token")
+
+	result, balance := c.DeductPoints(4, "unit-test")
+	if result != ResultOk {
+		t.Fatalf("expected ok, got %d: %s", result, c.LastError())
+	}
+	if balance.BalanceTime != 30 || balance.BalancePoints != 6 || balance.HeartbeatInterval != 60 {
+		t.Fatalf("unexpected balance: %+v", balance)
+	}
+}
+
 func TestChangePasswordEmpty(t *testing.T) {
 	c := NewClient(XlmConfig{BaseUrl: "http://x", AppId: "a", DeviceId: "d"})
 	r := c.ChangePassword(ChangePasswordRequest{Username: "", OldPassword: "o", NewPassword: "n"})
