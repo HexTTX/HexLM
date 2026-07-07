@@ -35,6 +35,11 @@ func (p Provider) Session() *SessionService {
 	return NewSessionService(p.DB())
 }
 
+// UsageSettlement creates a usage settlement service with the provider DB.
+func (p Provider) UsageSettlement() *UsageSettlementService {
+	return NewUsageSettlementService(p.DB())
+}
+
 // AccessDecision creates a client access decision service with the provider DB.
 func (p Provider) AccessDecision() *AccessDecisionService {
 	return NewAccessDecisionService(p.DB())

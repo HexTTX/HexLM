@@ -1,0 +1,168 @@
+package services
+
+import (
+	"testing"
+	"time"
+
+	"hexlm/database/models"
+
+	"github.com/glebarez/sqlite"
+	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
+)
+
+func setupUsageSettlementTestDB(t *testing.T) *gorm.DB {
+	t.Helper()
+
+	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(&models.App{}, &models.LicenseUser{}, &models.Session{}))
+	return db
+}
+
+func TestUsageSettlementServiceSettlesUnsettledTimeUsage(t *testing.T) {
+	db := setupUsageSettlementTestDB(t)
+	service := NewUsageSettlementService(db)
+	now := time.Date(2026, 5, 6, 10, 0, 0, 0, time.UTC)
+	app := &models.App{AppID: "app-usage-settle", BillingMode: "time"}
+	user := &models.LicenseUser{UserID: "user-usage-settle", AppID: app.AppID, Username: "settle_user", Status: models.UserStatusActive, BalanceTime: 10}
+	session := &models.Session{
+		SessionID:       "session-usage-settle",
+		AppID:           app.AppID,
+		UserID:          user.UserID,
+		SessionToken:    "token-usage-settle",
+		Status:          models.SessionStatusOnline,
+		LastHeartbeatAt: now,
+		LastSettledAt:   now.Add(-3 * time.Minute),
+	}
+	require.NoError(t, db.Create(user).Error)
+	require.NoError(t, db.Create(session).Error)
+
+	result, err := service.SettleTimeUsage(app, session, user, now)
+	require.NoError(t, err)
+	require.Equal(t, 3, result.DeductedTime)
+	require.Equal(t, 7, result.BalanceTime)
+	require.True(t, result.SettledUntil.Equal(now))
+	require.Equal(t, 7, user.BalanceTime)
+	require.Equal(t, models.UserStatusActive, user.Status)
+	require.True(t, session.LastSettledAt.Equal(now))
+
+	var storedUser models.LicenseUser
+	require.NoError(t, db.Where("user_id = ?", user.UserID).First(&storedUser).Error)
+	require.Equal(t, 7, storedUser.BalanceTime)
+	require.Equal(t, models.UserStatusActive, storedUser.Status)
+
+	var storedSession models.Session
+	require.NoError(t, db.Where("session_id = ?", session.SessionID).First(&storedSession).Error)
+	require.True(t, storedSession.LastSettledAt.Equal(now))
+}
+
+func TestUsageSettlementServiceExpiresUserWhenBalanceDrained(t *testing.T) {
+	db := setupUsageSettlementTestDB(t)
+	service := NewUsageSettlementService(db)
+	now := time.Date(2026, 5, 6, 10, 0, 0, 0, time.UTC)
+	app := &models.App{AppID: "app-usage-expire", BillingMode: "time"}
+	user := &models.LicenseUser{UserID: "user-usage-expire", AppID: app.AppID, Username: "expire_user", Status: models.UserStatusActive, BalanceTime: 2}
+	session := &models.Session{
+		SessionID:       "session-usage-expire",
+		AppID:           app.AppID,
+		UserID:          user.UserID,
+		SessionToken:    "token-usage-expire",
+		Status:          models.SessionStatusOnline,
+		LastHeartbeatAt: now,
+		LastSettledAt:   now.Add(-5 * time.Minute),
+	}
+	require.NoError(t, db.Create(user).Error)
+	require.NoError(t, db.Create(session).Error)
+
+	result, err := service.SettleTimeUsage(app, session, user, now)
+	require.NoError(t, err)
+	require.Equal(t, 2, result.DeductedTime)
+	require.Equal(t, 0, result.BalanceTime)
+	require.Equal(t, models.UserStatusExpired, user.Status)
+
+	var storedUser models.LicenseUser
+	require.NoError(t, db.Where("user_id = ?", user.UserID).First(&storedUser).Error)
+	require.Equal(t, 0, storedUser.BalanceTime)
+	require.Equal(t, models.UserStatusExpired, storedUser.Status)
+}
+
+func TestUsageSettlementServiceDoesNotDoubleSettleSameInterval(t *testing.T) {
+	db := setupUsageSettlementTestDB(t)
+	service := NewUsageSettlementService(db)
+	now := time.Date(2026, 5, 6, 10, 0, 0, 0, time.UTC)
+	app := &models.App{AppID: "app-usage-idempotent", BillingMode: "time"}
+	user := &models.LicenseUser{UserID: "user-usage-idempotent", AppID: app.AppID, Username: "idempotent_user", Status: models.UserStatusActive, BalanceTime: 10}
+	session := &models.Session{
+		SessionID:       "session-usage-idempotent",
+		AppID:           app.AppID,
+		UserID:          user.UserID,
+		SessionToken:    "token-usage-idempotent",
+		Status:          models.SessionStatusOnline,
+		LastHeartbeatAt: now,
+		LastSettledAt:   now.Add(-4 * time.Minute),
+	}
+	require.NoError(t, db.Create(user).Error)
+	require.NoError(t, db.Create(session).Error)
+
+	first, err := service.SettleTimeUsage(app, session, user, now)
+	require.NoError(t, err)
+	require.Equal(t, 4, first.DeductedTime)
+
+	second, err := service.SettleTimeUsage(app, session, user, now)
+	require.NoError(t, err)
+	require.Equal(t, 0, second.DeductedTime)
+	require.Equal(t, 6, second.BalanceTime)
+
+	var storedUser models.LicenseUser
+	require.NoError(t, db.Where("user_id = ?", user.UserID).First(&storedUser).Error)
+	require.Equal(t, 6, storedUser.BalanceTime)
+}
+
+func TestUsageSettlementServiceSkipsWhenNoBillableElapsedTime(t *testing.T) {
+	db := setupUsageSettlementTestDB(t)
+	service := NewUsageSettlementService(db)
+	now := time.Date(2026, 5, 6, 10, 0, 0, 0, time.UTC)
+	app := &models.App{AppID: "app-usage-zero", BillingMode: "time"}
+	user := &models.LicenseUser{UserID: "user-usage-zero", AppID: app.AppID, Username: "zero_user", Status: models.UserStatusActive, BalanceTime: 10}
+	session := &models.Session{
+		SessionID:       "session-usage-zero",
+		AppID:           app.AppID,
+		UserID:          user.UserID,
+		SessionToken:    "token-usage-zero",
+		Status:          models.SessionStatusOnline,
+		LastHeartbeatAt: now,
+		LastSettledAt:   now,
+	}
+	require.NoError(t, db.Create(user).Error)
+	require.NoError(t, db.Create(session).Error)
+
+	result, err := service.SettleTimeUsage(app, session, user, now)
+	require.NoError(t, err)
+	require.Equal(t, 0, result.DeductedTime)
+	require.Equal(t, 10, result.BalanceTime)
+}
+
+func TestUsageSettlementServiceSkipsClockRollback(t *testing.T) {
+	db := setupUsageSettlementTestDB(t)
+	service := NewUsageSettlementService(db)
+	now := time.Date(2026, 5, 6, 10, 0, 0, 0, time.UTC)
+	app := &models.App{AppID: "app-usage-clock", BillingMode: "time"}
+	user := &models.LicenseUser{UserID: "user-usage-clock", AppID: app.AppID, Username: "clock_user", Status: models.UserStatusActive, BalanceTime: 10}
+	session := &models.Session{
+		SessionID:       "session-usage-clock",
+		AppID:           app.AppID,
+		UserID:          user.UserID,
+		SessionToken:    "token-usage-clock",
+		Status:          models.SessionStatusOnline,
+		LastHeartbeatAt: now.Add(-2 * time.Minute),
+		LastSettledAt:   now,
+	}
+	require.NoError(t, db.Create(user).Error)
+	require.NoError(t, db.Create(session).Error)
+
+	result, err := service.SettleTimeUsage(app, session, user, now)
+	require.NoError(t, err)
+	require.Equal(t, 0, result.DeductedTime)
+	require.Equal(t, 10, result.BalanceTime)
+}
