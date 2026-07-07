@@ -609,6 +609,10 @@ func (s *SessionService) ProcessHeartbeat(app *models.App, session *models.Sessi
 			zap.String("user_id", user.UserID),
 			zap.String("app_id", app.AppID),
 			zap.Error(updateErr))
+	} else {
+		session.LastHeartbeatAt = now
+		session.IP = clientIP
+		core.UpdateSessionCache(session)
 	}
 
 	return result, nil

@@ -1,6 +1,7 @@
 package services
 
 import (
+	"encoding/json"
 	"testing"
 	"time"
 
@@ -18,13 +19,18 @@ import (
 
 type recordingCache struct {
 	deleted []string
+	set     map[string]string
 }
 
 func (c *recordingCache) Get(string) (string, error) {
 	return "", nil
 }
 
-func (c *recordingCache) Set(string, string, time.Duration) error {
+func (c *recordingCache) Set(key string, value string, _ time.Duration) error {
+	if c.set == nil {
+		c.set = make(map[string]string)
+	}
+	c.set[key] = value
 	return nil
 }
 
@@ -205,6 +211,44 @@ func TestSessionServiceProcessHeartbeatDeductsTimeAndRefreshesSession(t *testing
 	require.NoError(t, db.Where("session_id = ?", session.SessionID).First(&storedSession).Error)
 	require.Equal(t, "127.0.0.1", storedSession.IP)
 	require.True(t, storedSession.LastHeartbeatAt.Equal(now))
+}
+
+func TestSessionServiceProcessHeartbeatRefreshesSessionCache(t *testing.T) {
+	db := setupSessionServiceTestDB(t)
+	service := NewSessionService(db)
+	cache := &recordingCache{}
+	core.Cache = cache
+
+	now := time.Date(2026, 5, 6, 10, 0, 0, 0, time.UTC)
+	app := &models.App{AppID: "app-heartbeat-cache", BillingMode: "points", HeartbeatInterval: 60}
+	user := &models.LicenseUser{
+		UserID:        "user-heartbeat-cache",
+		AppID:         app.AppID,
+		Username:      "heartbeat_cache_user",
+		Status:        models.UserStatusActive,
+		BalancePoints: 10,
+	}
+	session := &models.Session{
+		SessionID:       "session-heartbeat-cache",
+		AppID:           app.AppID,
+		UserID:          user.UserID,
+		SessionToken:    "token-heartbeat-cache",
+		Status:          models.SessionStatusOnline,
+		LastHeartbeatAt: now.Add(-1 * time.Minute),
+	}
+	require.NoError(t, db.Create(user).Error)
+	require.NoError(t, db.Create(session).Error)
+
+	_, err := service.ProcessHeartbeat(app, session, user, "10.0.0.8", now)
+	require.NoError(t, err)
+
+	cachedJSON, ok := cache.set[core.SessionCachePrefix+session.SessionToken]
+	require.True(t, ok, "heartbeat should refresh the cached session token entry")
+
+	var cachedSession models.Session
+	require.NoError(t, json.Unmarshal([]byte(cachedJSON), &cachedSession))
+	require.Equal(t, "10.0.0.8", cachedSession.IP)
+	require.True(t, cachedSession.LastHeartbeatAt.Equal(now))
 }
 
 func TestSessionServiceProcessHeartbeatExpiresUserWhenBalanceDrained(t *testing.T) {
