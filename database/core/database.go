@@ -158,8 +158,8 @@ func InitDatabase() error {
 		kit.Logger.Info("database connection pool configured",
 			zap.Int("max_idle_conns", poolSettings.maxIdleConns),
 			zap.Int("max_open_conns", poolSettings.maxOpenConns),
-			zap.Duration("conn_max_lifetime", time.Duration(dbCfg.ConnMaxLifetime)*time.Second),
-			zap.Duration("conn_max_idle_time", time.Duration(dbCfg.ConnMaxIdleTime)*time.Second),
+			zap.Duration("conn_max_lifetime", poolSettings.connMaxLifetime),
+			zap.Duration("conn_max_idle_time", poolSettings.connMaxIdleTime),
 		)
 	}
 
@@ -329,33 +329,74 @@ func openDatabase() (*gorm.DB, error) {
 }
 
 type databasePoolConfig struct {
-	maxIdleConns int
-	maxOpenConns int
+	maxIdleConns    int
+	maxOpenConns    int
+	connMaxLifetime time.Duration
+	connMaxIdleTime time.Duration
 }
 
 func databasePoolSettings(dbCfg config.DatabaseConfig) databasePoolConfig {
+	profile := databasePoolProfile(dbCfg.Type)
 	maxIdleConns := dbCfg.MaxIdleConns
 	if maxIdleConns <= 0 {
-		maxIdleConns = 10
+		maxIdleConns = profile.maxIdleConns
 	}
 	maxOpenConns := dbCfg.MaxOpenConns
 	if maxOpenConns <= 0 {
-		maxOpenConns = 50
+		maxOpenConns = profile.maxOpenConns
 	}
 
 	if isSQLiteDatabase(dbCfg.Type) {
 		maxOpenConns = dbCfg.SQLiteMaxOpenConns
 		if maxOpenConns <= 0 {
-			maxOpenConns = 4
+			maxOpenConns = profile.maxOpenConns
 		}
 		if maxIdleConns > maxOpenConns {
 			maxIdleConns = maxOpenConns
 		}
 	}
 
+	connMaxLifetime := time.Duration(dbCfg.ConnMaxLifetime) * time.Second
+	if connMaxLifetime <= 0 {
+		connMaxLifetime = profile.connMaxLifetime
+	}
+	connMaxIdleTime := time.Duration(dbCfg.ConnMaxIdleTime) * time.Second
+	if connMaxIdleTime <= 0 {
+		connMaxIdleTime = profile.connMaxIdleTime
+	}
+
 	return databasePoolConfig{
-		maxIdleConns: maxIdleConns,
-		maxOpenConns: maxOpenConns,
+		maxIdleConns:    maxIdleConns,
+		maxOpenConns:    maxOpenConns,
+		connMaxLifetime: connMaxLifetime,
+		connMaxIdleTime: connMaxIdleTime,
+	}
+}
+
+func databasePoolProfile(dbType string) databasePoolConfig {
+	if isSQLiteDatabase(dbType) {
+		return databasePoolConfig{
+			maxIdleConns:    4,
+			maxOpenConns:    4,
+			connMaxLifetime: 2 * time.Hour,
+			connMaxIdleTime: 10 * time.Minute,
+		}
+	}
+	switch strings.ToLower(strings.TrimSpace(dbType)) {
+	case "mysql", "postgres", "postgresql":
+		return databasePoolConfig{
+			maxIdleConns:    10,
+			maxOpenConns:    25,
+			connMaxLifetime: 30 * time.Minute,
+			connMaxIdleTime: 5 * time.Minute,
+		}
+	default:
+		return databasePoolConfig{
+			maxIdleConns:    10,
+			maxOpenConns:    25,
+			connMaxLifetime: 30 * time.Minute,
+			connMaxIdleTime: 5 * time.Minute,
+		}
 	}
 }
 
@@ -363,8 +404,8 @@ func configureDatabasePool(sqlDB *sql.DB, dbCfg config.DatabaseConfig) {
 	poolSettings := databasePoolSettings(dbCfg)
 	sqlDB.SetMaxIdleConns(poolSettings.maxIdleConns)
 	sqlDB.SetMaxOpenConns(poolSettings.maxOpenConns)
-	sqlDB.SetConnMaxLifetime(time.Duration(dbCfg.ConnMaxLifetime) * time.Second)
-	sqlDB.SetConnMaxIdleTime(time.Duration(dbCfg.ConnMaxIdleTime) * time.Second)
+	sqlDB.SetConnMaxLifetime(poolSettings.connMaxLifetime)
+	sqlDB.SetConnMaxIdleTime(poolSettings.connMaxIdleTime)
 }
 
 func applySQLiteRuntimeSettings(db *gorm.DB, dbCfg config.DatabaseConfig) error {

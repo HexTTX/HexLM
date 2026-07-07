@@ -111,6 +111,41 @@ func TestConfigureDatabasePoolUsesSQLiteDefaults(t *testing.T) {
 	require.Equal(t, 4, stats.MaxOpenConnections)
 }
 
+func TestDatabasePoolSettingsUsesServerProfileWhenUnset(t *testing.T) {
+	settings := databasePoolSettings(config.DatabaseConfig{Type: "mysql"})
+
+	require.Equal(t, 10, settings.maxIdleConns)
+	require.Equal(t, 25, settings.maxOpenConns)
+	require.Equal(t, 30*time.Minute, settings.connMaxLifetime)
+	require.Equal(t, 5*time.Minute, settings.connMaxIdleTime)
+}
+
+func TestDatabasePoolSettingsKeepsExplicitServerValues(t *testing.T) {
+	settings := databasePoolSettings(config.DatabaseConfig{
+		Type:            "mysql",
+		MaxIdleConns:    16,
+		MaxOpenConns:    64,
+		ConnMaxLifetime: 7200,
+		ConnMaxIdleTime: 600,
+	})
+
+	require.Equal(t, 16, settings.maxIdleConns)
+	require.Equal(t, 64, settings.maxOpenConns)
+	require.Equal(t, 2*time.Hour, settings.connMaxLifetime)
+	require.Equal(t, 10*time.Minute, settings.connMaxIdleTime)
+}
+
+func TestDatabasePoolSettingsUsesPostgresServerProfileWithoutChangingDriverSupport(t *testing.T) {
+	settings := databasePoolSettings(config.DatabaseConfig{Type: "postgres"})
+
+	require.Equal(t, 25, settings.maxOpenConns)
+	require.Equal(t, 30*time.Minute, settings.connMaxLifetime)
+
+	_, err := OpenDatabaseWithConfig(config.DatabaseConfig{Type: "postgres"})
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "unsupported database type")
+}
+
 func TestConfigureDatabasePoolAllowsSQLiteOverride(t *testing.T) {
 	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)

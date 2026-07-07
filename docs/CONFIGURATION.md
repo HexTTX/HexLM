@@ -52,6 +52,8 @@ HexLM 常见配置来源包括：
 | `DB_AUTO_MIGRATE` | 启动时是否自动迁移表结构 |
 | `DB_AUTO_SEED` | 启动时是否自动写入种子数据 |
 
+连接池配置支持 profile 默认值。`max_idle_conns`、`max_open_conns`、`conn_max_lifetime`、`conn_max_idle_time` 为 0 或缺省时，SQLite 轻量模式使用 `4/4/2h/10m`，MySQL/PostgreSQL 服务端数据库使用 `10/25/30m/5m`。只要配置文件显式写入正数，程序会保留用户配置，不用 profile 覆盖。SQLite 还支持 `sqlite_max_open_conns`，用于单独限制 SQLite 写者并发。
+
 ## 密钥配置
 
 | 变量 | 说明 |
