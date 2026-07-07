@@ -60,6 +60,12 @@
 - 敏感操作审计清单
 - 公开入口约束和回归测试期望
 
+### 9. 单机容量边界 ([SINGLE_NODE_CAPACITY.md](SINGLE_NODE_CAPACITY.md))
+
+- 1C1G + SQLite + 内存缓存的适用范围
+- 注册量、峰值在线和请求并发的区别
+- 需要升级 Redis、MySQL/PostgreSQL 或更高规格机器的触发条件
+
 ## 快速开始
 
 1. 新用户先阅读根目录 [README.md](../README.md) 或 [README.zh-CN.md](../README.zh-CN.md)。

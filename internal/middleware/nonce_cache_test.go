@@ -132,6 +132,10 @@ func TestNonceCacheStatsReportsUsageAndCapacity(t *testing.T) {
 	require.InDelta(t, 66.6, stats.UsagePercent, 1.0)
 }
 
+func TestDefaultNonceStoreCapacityGuardrail(t *testing.T) {
+	require.GreaterOrEqual(t, DefaultNonceStoreMaxEntries, 100000)
+}
+
 func TestGetNonceStoreStatsReportsGlobalStore(t *testing.T) {
 	oldStore := globalNonceCache
 	globalNonceCache = newNonceCache(5)

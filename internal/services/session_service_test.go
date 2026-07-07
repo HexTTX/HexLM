@@ -564,6 +564,13 @@ func TestSessionServiceProcessHeartbeatReturnsAdaptiveNextHeartbeat(t *testing.T
 	require.Equal(t, 120, result.NextHeartbeat)
 }
 
+func TestRecommendedVerifyIntervalGuardrails(t *testing.T) {
+	require.Equal(t, 300, recommendedVerifyInterval(0))
+	require.Equal(t, 300, recommendedVerifyInterval(60))
+	require.Equal(t, 600, recommendedVerifyInterval(120))
+	require.Equal(t, 900, recommendedVerifyInterval(300))
+}
+
 func TestSessionServiceProcessHeartbeatDoesNotExpireUserWhenBalanceWouldDrain(t *testing.T) {
 	db := setupSessionServiceTestDB(t)
 	service := NewSessionService(db)

@@ -126,6 +126,16 @@ func TestDefaultFallbackGettersReturnStableValues(t *testing.T) {
 	require.Equal(t, 7*24*time.Hour, GetJWTRefreshTokenExpire())
 }
 
+func TestDefaultConfigSQLiteRuntimeGuardrails(t *testing.T) {
+	cfg := DefaultConfig()
+
+	require.Equal(t, "sqlite", cfg.Database.Type)
+	require.Equal(t, 4, cfg.Database.SQLiteMaxOpenConns, "SQLite 单机部署不应回退到无限写并发")
+	require.Equal(t, "WAL", cfg.Database.SQLiteJournalMode)
+	require.GreaterOrEqual(t, cfg.Database.SQLiteBusyTimeoutMS, 5000)
+	require.LessOrEqual(t, cfg.Database.SQLiteCacheSize, -20000, "SQLite cache_size 负数表示 KiB")
+}
+
 func TestAppPublicBaseURLCanBeLoadedFromEnv(t *testing.T) {
 	preserveConfigGlobals(t)
 	t.Setenv("APP_PUBLIC_BASE_URL", " https://hexmlm.example.com/ ")
