@@ -17,6 +17,7 @@ import (
 type MemoryCacheItem struct {
 	Value      interface{}
 	Expiration time.Time
+	Key        string
 }
 
 // MemoryCache 内存缓存（带 LRU 淘汰策略）
@@ -64,8 +65,10 @@ func (mc *MemoryCache) evict() {
 	// 获取最久未使用的元素（链表头部）
 	element := mc.lruList.Front()
 	if element != nil {
-		// 从 map 中删除
-		delete(mc.items, element.Value.(string))
+		if item, ok := element.Value.(*MemoryCacheItem); ok {
+			// 从 map 中删除
+			delete(mc.items, item.Key)
+		}
 		// 从链表中删除
 		mc.lruList.Remove(element)
 	}
@@ -134,6 +137,7 @@ func MemoryCacheSet(key string, value interface{}, expiration time.Duration) err
 	item := &MemoryCacheItem{
 		Value:      value,
 		Expiration: time.Now().Add(expiration),
+		Key:        key,
 	}
 	element := memoryCache.lruList.PushBack(item)
 	memoryCache.items[key] = element

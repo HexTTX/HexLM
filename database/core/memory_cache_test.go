@@ -33,3 +33,33 @@ func TestMemoryCacheDeleteByPatternSupportsWildcardSuffix(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, exists)
 }
+
+func TestMemoryCacheEvictsLeastRecentlyUsedItemWhenFull(t *testing.T) {
+	memoryCache = &MemoryCache{
+		items:   make(map[string]*list.Element),
+		lruList: list.New(),
+		maxSize: 2,
+	}
+
+	require.NoError(t, MemoryCacheSet("cache:a", map[string]any{"value": "a"}, time.Minute))
+	require.NoError(t, MemoryCacheSet("cache:b", map[string]any{"value": "b"}, time.Minute))
+
+	var loaded map[string]any
+	require.NoError(t, MemoryCacheGet("cache:a", &loaded), "读取 cache:a 后它应成为最近使用项")
+
+	require.NotPanics(t, func() {
+		require.NoError(t, MemoryCacheSet("cache:c", map[string]any{"value": "c"}, time.Minute))
+	})
+
+	exists, err := MemoryCacheExists("cache:a")
+	require.NoError(t, err)
+	require.True(t, exists)
+
+	exists, err = MemoryCacheExists("cache:b")
+	require.NoError(t, err)
+	require.False(t, exists)
+
+	exists, err = MemoryCacheExists("cache:c")
+	require.NoError(t, err)
+	require.True(t, exists)
+}
