@@ -139,7 +139,7 @@ type SessionAuthContext struct {
 }
 
 // BuildSessionAuthContext 构建客户端会话认证上下文。
-func (s *SessionService) BuildSessionAuthContext(token string) (*SessionAuthContext, error) {
+func (s *SessionService) BuildSessionAuthContext(token string, providedApp ...*models.App) (*SessionAuthContext, error) {
 	session, err := core.GetSessionByToken(token)
 	if err != nil {
 		return &SessionAuthContext{Failure: SessionAuthFailureInvalidSession}, nil
@@ -149,7 +149,7 @@ func (s *SessionService) BuildSessionAuthContext(token string) (*SessionAuthCont
 		return &SessionAuthContext{Session: session, Failure: SessionAuthFailureExpiredSession}, nil
 	}
 
-	app, err := core.GetAppConfig(session.AppID)
+	app, err := appConfigForSession(session.AppID, providedApp...)
 	if err != nil {
 		return &SessionAuthContext{Session: session, Failure: SessionAuthFailureMissingApp}, nil
 	}
@@ -201,6 +201,13 @@ func (s *SessionService) BuildSessionAuthContext(token string) (*SessionAuthCont
 	}
 
 	return &SessionAuthContext{App: app, Session: session, User: &user}, nil
+}
+
+func appConfigForSession(sessionAppID string, providedApp ...*models.App) (*models.App, error) {
+	if len(providedApp) > 0 && providedApp[0] != nil && providedApp[0].AppID == sessionAppID {
+		return providedApp[0], nil
+	}
+	return core.GetAppConfig(sessionAppID)
 }
 
 // CreateSession 创建会话

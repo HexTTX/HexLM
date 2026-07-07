@@ -98,6 +98,37 @@ func TestSessionServiceBuildSessionAuthContextSuccess(t *testing.T) {
 	require.Equal(t, user.UserID, result.User.UserID)
 }
 
+func TestSessionServiceBuildSessionAuthContextReusesProvidedApp(t *testing.T) {
+	db := setupSessionServiceTestDB(t)
+	service := NewSessionService(db)
+	app := models.App{AppID: "app-session-auth-reuse", Name: "Session Reuse", HeartbeatInterval: 60}
+	user := models.LicenseUser{UserID: "user-session-auth-reuse", AppID: app.AppID, Username: "session_auth_reuse", Status: models.UserStatusActive}
+	session := models.Session{
+		SessionID:       "session-auth-reuse",
+		AppID:           app.AppID,
+		UserID:          user.UserID,
+		SessionToken:    "token-session-auth-reuse",
+		Status:          models.SessionStatusOnline,
+		LastHeartbeatAt: time.Now(),
+	}
+	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&app).Error)
+	require.NoError(t, db.Create(&user).Error)
+	require.NoError(t, db.Create(&session).Error)
+
+	appQueryErr := errors.New("unexpected app lookup")
+	require.NoError(t, db.Callback().Query().Before("gorm:query").Register("test:app_query_error", func(tx *gorm.DB) {
+		if tx.Statement != nil && tx.Statement.Table == "apps" {
+			tx.AddError(appQueryErr)
+		}
+	}))
+
+	result, err := service.BuildSessionAuthContext(session.SessionToken, &app)
+	require.NoError(t, err)
+	require.Empty(t, result.Failure)
+	require.Equal(t, app.AppID, result.App.AppID)
+	require.Equal(t, user.UserID, result.User.UserID)
+}
+
 func TestSessionServiceBuildSessionAuthContextMarksTimeoutOffline(t *testing.T) {
 	db := setupSessionServiceTestDB(t)
 	service := NewSessionService(db)

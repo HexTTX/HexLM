@@ -1331,7 +1331,7 @@ func SessionAuth() gin.HandlerFunc {
 			return
 		}
 
-		authContext, err := services.NewSessionService().BuildSessionAuthContext(token)
+		authContext, err := services.NewSessionService().BuildSessionAuthContext(token, GetAppFromContext(c))
 		if err != nil {
 			respondError(c, http.StatusUnauthorized, "会话无效或已过期")
 			return
