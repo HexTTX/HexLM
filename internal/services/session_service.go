@@ -606,6 +606,9 @@ func (s *SessionService) ProcessHeartbeat(app *models.App, session *models.Sessi
 		result.DeductedTime = actualDeductedTime
 		result.BalanceTime = newBalance
 		user.BalanceTime = newBalance
+		if newBalance <= 0 {
+			user.Status = models.UserStatusExpired
+		}
 	}
 
 	if updateErr := s.db.Model(session).Updates(map[string]interface{}{

@@ -368,6 +368,37 @@ func TestSessionServiceProcessHeartbeatExpiresUserWhenBalanceDrained(t *testing.
 	require.Equal(t, models.UserStatusExpired, storedUser.Status)
 }
 
+func TestSessionServiceProcessHeartbeatSyncsExpiredUserState(t *testing.T) {
+	db := setupSessionServiceTestDB(t)
+	service := NewSessionService(db)
+	now := time.Date(2026, 5, 6, 10, 0, 0, 0, time.UTC)
+	app := &models.App{AppID: "app-heartbeat-sync-expired", BillingMode: "time", HeartbeatInterval: 60}
+	user := &models.LicenseUser{
+		UserID:      "user-heartbeat-sync-expired",
+		AppID:       app.AppID,
+		Username:    "sync_expired_user",
+		Status:      models.UserStatusActive,
+		BalanceTime: 1,
+	}
+	session := &models.Session{
+		SessionID:       "session-heartbeat-sync-expired",
+		AppID:           app.AppID,
+		UserID:          user.UserID,
+		SessionToken:    "token-heartbeat-sync-expired",
+		Status:          models.SessionStatusOnline,
+		LastHeartbeatAt: now.Add(-2 * time.Minute),
+	}
+	require.NoError(t, db.Create(user).Error)
+	require.NoError(t, db.Create(session).Error)
+
+	result, err := service.ProcessHeartbeat(app, session, user, "127.0.0.1", now)
+	require.NoError(t, err)
+	require.Equal(t, 1, result.DeductedTime)
+	require.Equal(t, 0, result.BalanceTime)
+	require.Equal(t, 0, user.BalanceTime)
+	require.Equal(t, models.UserStatusExpired, user.Status)
+}
+
 func TestSessionServiceProcessHeartbeatSkipsDeductOnClockRollback(t *testing.T) {
 	db := setupSessionServiceTestDB(t)
 	service := NewSessionService(db)
