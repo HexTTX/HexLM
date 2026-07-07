@@ -22,6 +22,7 @@ type appScheduler struct {
 var appSchedulers = []appScheduler{
 	{name: "load_monitor", start: core.StartLoadMonitorTask},
 	{name: "session_count", start: core.StartSessionCountTask},
+	{name: "usage_settlement", start: services.StartUsageSettlementScheduler},
 	{name: "order_timeout", start: services.StartOrderTimeoutScheduler},
 	{name: "refund_retry", start: services.StartRefundRetryScheduler},
 	{name: "cloud_push", start: services.StartCloudPushScheduler},

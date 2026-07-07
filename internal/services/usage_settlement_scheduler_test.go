@@ -1,0 +1,78 @@
+package services
+
+import (
+	"testing"
+	"time"
+
+	"hexlm/database/models"
+
+	"github.com/glebarez/sqlite"
+	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
+)
+
+func setupUsageSettlementSchedulerTestDB(t *testing.T) *gorm.DB {
+	t.Helper()
+	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(&models.App{}, &models.LicenseUser{}, &models.Session{}))
+	return db
+}
+
+func TestRunUsageSettlementOnceSettlesOnlineTimeSessions(t *testing.T) {
+	db := setupUsageSettlementSchedulerTestDB(t)
+	now := time.Date(2026, 7, 7, 12, 0, 0, 0, time.UTC)
+	app := models.App{AppID: "app-scheduled-settle", BillingMode: "time"}
+	user := models.LicenseUser{UserID: "user-scheduled-settle", AppID: app.AppID, Username: "scheduled_user", Status: models.UserStatusActive, BalanceTime: 10}
+	session := models.Session{
+		SessionID:       "session-scheduled-settle",
+		AppID:           app.AppID,
+		UserID:          user.UserID,
+		SessionToken:    "token-scheduled-settle",
+		Status:          models.SessionStatusOnline,
+		LastHeartbeatAt: now,
+		LastSettledAt:   now.Add(-3 * time.Minute),
+	}
+	require.NoError(t, db.Create(&app).Error)
+	require.NoError(t, db.Create(&user).Error)
+	require.NoError(t, db.Create(&session).Error)
+
+	result, err := RunUsageSettlementOnce(db, now)
+	require.NoError(t, err)
+	require.Equal(t, 1, result.Scanned)
+	require.Equal(t, 1, result.Settled)
+	require.Equal(t, 3, result.DeductedTime)
+
+	var storedUser models.LicenseUser
+	require.NoError(t, db.Where("user_id = ?", user.UserID).First(&storedUser).Error)
+	require.Equal(t, 7, storedUser.BalanceTime)
+
+	var storedSession models.Session
+	require.NoError(t, db.Where("session_id = ?", session.SessionID).First(&storedSession).Error)
+	require.True(t, storedSession.LastSettledAt.Equal(now))
+}
+
+func TestRunUsageSettlementOnceSkipsAlreadySettledSessions(t *testing.T) {
+	db := setupUsageSettlementSchedulerTestDB(t)
+	now := time.Date(2026, 7, 7, 12, 0, 0, 0, time.UTC)
+	app := models.App{AppID: "app-scheduled-skip", BillingMode: "time"}
+	user := models.LicenseUser{UserID: "user-scheduled-skip", AppID: app.AppID, Username: "skip_user", Status: models.UserStatusActive, BalanceTime: 10}
+	session := models.Session{
+		SessionID:       "session-scheduled-skip",
+		AppID:           app.AppID,
+		UserID:          user.UserID,
+		SessionToken:    "token-scheduled-skip",
+		Status:          models.SessionStatusOnline,
+		LastHeartbeatAt: now,
+		LastSettledAt:   now,
+	}
+	require.NoError(t, db.Create(&app).Error)
+	require.NoError(t, db.Create(&user).Error)
+	require.NoError(t, db.Create(&session).Error)
+
+	result, err := RunUsageSettlementOnce(db, now)
+	require.NoError(t, err)
+	require.Equal(t, 0, result.Scanned)
+	require.Equal(t, 0, result.Settled)
+	require.Equal(t, 0, result.DeductedTime)
+}

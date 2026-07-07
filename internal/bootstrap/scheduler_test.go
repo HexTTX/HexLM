@@ -81,3 +81,12 @@ func TestStartAppSchedulersIsolatesStartupPanics(t *testing.T) {
 	require.Contains(t, payloads[0].Fields, alert.Field{Key: "scheduler_name", Value: "panic_scheduler"})
 	require.Contains(t, payloads[0].Fields, alert.Field{Key: "panic", Value: "startup boom"})
 }
+
+func TestAppSchedulersIncludesUsageSettlement(t *testing.T) {
+	names := make(map[string]bool, len(appSchedulers))
+	for _, scheduler := range appSchedulers {
+		names[scheduler.name] = true
+	}
+
+	require.True(t, names["usage_settlement"])
+}
