@@ -1,6 +1,7 @@
 package services
 
 import (
+	"os"
 	"sync"
 	"testing"
 	"time"
@@ -86,6 +87,28 @@ func TestEvaluateSQLiteCapacityWarningsOnlyAppliesToSQLite(t *testing.T) {
 
 	snapshot.DatabaseType = "mysql"
 	require.Empty(t, EvaluateSQLiteCapacityWarnings(snapshot, thresholds))
+}
+
+func TestDefaultSQLiteCapacityThresholdsMatchLightModeGuardrails(t *testing.T) {
+	thresholds := DefaultSQLiteCapacityThresholds()
+
+	require.Equal(t, int64(800), thresholds.OnlineSessionsWarning)
+	require.Equal(t, int64(500), thresholds.DueSettlementsWarning)
+	require.Equal(t, float64(80), thresholds.MemoryCacheUsageWarningPercentage)
+}
+
+func TestSQLiteCapacityGuardrailDocsDescribeThresholds(t *testing.T) {
+	doc, err := os.ReadFile("../../docs/SINGLE_NODE_CAPACITY.md")
+	require.NoError(t, err)
+	content := string(doc)
+
+	require.Contains(t, content, "SQLite light-mode guardrails")
+	require.Contains(t, content, "`online_sessions`")
+	require.Contains(t, content, "800")
+	require.Contains(t, content, "`due_settlements`")
+	require.Contains(t, content, "500")
+	require.Contains(t, content, "`memory_cache_usage`")
+	require.Contains(t, content, "80%")
 }
 
 func TestEmitSQLiteCapacityAlertsSendsWarningEvents(t *testing.T) {

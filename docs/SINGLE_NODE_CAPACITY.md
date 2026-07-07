@@ -66,4 +66,16 @@
 - 在线 session 数、每分钟心跳数、每分钟登录数。
 - CPU、RSS、磁盘 I/O 和可用内存。
 
+## SQLite light-mode guardrails
+
+SQLite 轻量模式启动后会定期采集 `runtime.sqlite_capacity` 指标并通过告警通道发送 warning。默认阈值面向 `1C1G + SQLite + 内存缓存` 的保守运行边界：
+
+| Guardrail | 默认阈值 | 含义 | 处理建议 |
+| --- | ---: | --- | --- |
+| `online_sessions` | 800 | `status = online` 的 session 行数接近轻量模式上限 | 检查 SDK 心跳间隔、登录峰值和陈旧 session 清理 |
+| `due_settlements` | 500 | 时间计费 session 的待结算行数开始积压 | 检查结算调度器、SQLite busy/locked 和写事务耗时 |
+| `memory_cache_usage` | 80% | 通用内存缓存接近 LRU 淘汰压力线 | 启用 Redis，或降低热点缓存/nonce/会话状态对内存的占用 |
+
+这些告警不是硬性熔断。它们表示轻量部署已经进入需要观察或升级的区间：短时触发可先确认业务峰值；持续触发应按“升级触发条件”规划 Redis、外部数据库或更高规格机器。
+
 本文档给的是工程边界，不是压测承诺。上线前仍应使用真实 SDK 行为、真实心跳间隔和真实业务写入比例做压测。
