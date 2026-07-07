@@ -89,4 +89,5 @@ func TestAppSchedulersIncludesUsageSettlement(t *testing.T) {
 	}
 
 	require.True(t, names["usage_settlement"])
+	require.True(t, names["sqlite_capacity_guardrail"])
 }
