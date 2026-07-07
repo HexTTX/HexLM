@@ -43,29 +43,40 @@ func (s *UsageSettlementService) SettleTimeUsage(app *models.App, session *model
 		return result, nil
 	}
 
-	settledUntil := billableSessionTime(session, now)
-	result.SettledUntil = settledUntil
-
-	cursor := session.LastSettledAt
-	if cursor.IsZero() {
-		cursor = settledUntil
-		if err := s.persistSessionSettlement(session, settledUntil); err != nil {
-			return nil, err
-		}
-		return result, nil
-	}
-	if !settledUntil.After(cursor) {
-		return result, nil
-	}
-
-	elapsed := int(settledUntil.Sub(cursor).Minutes())
-	if elapsed <= 0 {
-		return result, nil
-	}
-
-	var settledUser models.LicenseUser
+	settledUser := *user
+	var settledSession models.Session
 	var offlineTokens []string
 	if err := s.db.Transaction(func(tx *gorm.DB) error {
+		var storedSession models.Session
+		if err := tx.Where("session_id = ?", session.SessionID).First(&storedSession).Error; err != nil {
+			return err
+		}
+
+		settledUntil := billableSessionTime(&storedSession, now)
+		result.SettledUntil = settledUntil
+
+		cursor := storedSession.LastSettledAt
+		if cursor.IsZero() {
+			if err := tx.Model(&models.Session{}).
+				Where("session_id = ?", storedSession.SessionID).
+				Update("last_settled_at", settledUntil).Error; err != nil {
+				return err
+			}
+			storedSession.LastSettledAt = settledUntil
+			settledSession = storedSession
+			return nil
+		}
+		if !settledUntil.After(cursor) {
+			settledSession = storedSession
+			return nil
+		}
+
+		elapsed := int(settledUntil.Sub(cursor).Minutes())
+		if elapsed <= 0 {
+			settledSession = storedSession
+			return nil
+		}
+
 		var lockedUser models.LicenseUser
 		if err := tx.Where("user_id = ? AND app_id = ?", user.UserID, app.AppID).First(&lockedUser).Error; err != nil {
 			return err
@@ -84,33 +95,45 @@ func (s *UsageSettlementService) SettleTimeUsage(app *models.App, session *model
 		if newBalance <= 0 && actualDeduction > 0 {
 			updates["status"] = models.UserStatusExpired
 			lockedUser.Status = models.UserStatusExpired
-			if !app.AllowExpiredLogin {
-				if err := tx.Model(&models.Session{}).
-					Where("app_id = ? AND user_id = ? AND status = ?", app.AppID, lockedUser.UserID, models.SessionStatusOnline).
-					Pluck("session_token", &offlineTokens).Error; err != nil {
-					return err
-				}
-				if err := tx.Model(&models.Session{}).
-					Where("app_id = ? AND user_id = ? AND status = ?", app.AppID, lockedUser.UserID, models.SessionStatusOnline).
-					Update("status", models.SessionStatusOffline).Error; err != nil {
-					return err
-				}
-				session.Status = models.SessionStatusOffline
+		}
+		cursorUpdate := tx.Model(&models.Session{}).
+			Where("session_id = ? AND last_settled_at = ?", storedSession.SessionID, cursor).
+			Update("last_settled_at", settledUntil)
+		if cursorUpdate.Error != nil {
+			return cursorUpdate.Error
+		}
+		if cursorUpdate.RowsAffected == 0 {
+			result.DeductedTime = 0
+			result.BalanceTime = user.BalanceTime
+			result.SettledUntil = storedSession.LastSettledAt
+			settledSession = storedSession
+			return nil
+		}
+		if newBalance <= 0 && actualDeduction > 0 && !app.AllowExpiredLogin {
+			if err := tx.Model(&models.Session{}).
+				Where("app_id = ? AND user_id = ? AND status = ?", app.AppID, lockedUser.UserID, models.SessionStatusOnline).
+				Pluck("session_token", &offlineTokens).Error; err != nil {
+				return err
 			}
+			if err := tx.Model(&models.Session{}).
+				Where("app_id = ? AND user_id = ? AND status = ?", app.AppID, lockedUser.UserID, models.SessionStatusOnline).
+				Update("status", models.SessionStatusOffline).Error; err != nil {
+				return err
+			}
+			session.Status = models.SessionStatusOffline
 		}
 		if err := tx.Model(&models.LicenseUser{}).
 			Where("user_id = ? AND app_id = ?", lockedUser.UserID, lockedUser.AppID).
 			Updates(updates).Error; err != nil {
 			return err
 		}
-		if err := tx.Model(&models.Session{}).
-			Where("session_id = ?", session.SessionID).
-			Update("last_settled_at", settledUntil).Error; err != nil {
+		if err := tx.Where("session_id = ?", storedSession.SessionID).First(&storedSession).Error; err != nil {
 			return err
 		}
 
 		lockedUser.BalanceTime = newBalance
 		settledUser = lockedUser
+		settledSession = storedSession
 		result.DeductedTime = actualDeduction
 		result.BalanceTime = newBalance
 		result.SettledUntil = settledUntil
@@ -121,7 +144,15 @@ func (s *UsageSettlementService) SettleTimeUsage(app *models.App, session *model
 
 	user.BalanceTime = settledUser.BalanceTime
 	user.Status = settledUser.Status
-	session.LastSettledAt = settledUntil
+	if !settledSession.LastSettledAt.IsZero() {
+		session.LastSettledAt = settledSession.LastSettledAt
+	}
+	if !settledSession.LastHeartbeatAt.IsZero() {
+		session.LastHeartbeatAt = settledSession.LastHeartbeatAt
+	}
+	if settledSession.Status != "" {
+		session.Status = settledSession.Status
+	}
 	deleteSessionTokenCaches(offlineTokens)
 	return result, nil
 }
@@ -132,11 +163,4 @@ func billableSessionTime(session *models.Session, now time.Time) time.Time {
 		return now
 	}
 	return settledUntil
-}
-
-func (s *UsageSettlementService) persistSessionSettlement(session *models.Session, settledUntil time.Time) error {
-	session.LastSettledAt = settledUntil
-	return s.db.Model(&models.Session{}).
-		Where("session_id = ?", session.SessionID).
-		Update("last_settled_at", settledUntil).Error
 }

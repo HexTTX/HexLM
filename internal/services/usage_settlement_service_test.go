@@ -153,6 +153,40 @@ func TestUsageSettlementServiceDoesNotDoubleSettleSameInterval(t *testing.T) {
 	require.Equal(t, 6, storedUser.BalanceTime)
 }
 
+func TestUsageSettlementServiceUsesStoredSettlementCursor(t *testing.T) {
+	db := setupUsageSettlementTestDB(t)
+	service := NewUsageSettlementService(db)
+	now := time.Date(2026, 5, 6, 10, 0, 0, 0, time.UTC)
+	app := &models.App{AppID: "app-usage-stored-cursor", BillingMode: "time"}
+	user := &models.LicenseUser{UserID: "user-usage-stored-cursor", AppID: app.AppID, Username: "stored_cursor_user", Status: models.UserStatusActive, BalanceTime: 10}
+	storedSession := &models.Session{
+		SessionID:       "session-usage-stored-cursor",
+		AppID:           app.AppID,
+		UserID:          user.UserID,
+		SessionToken:    "token-usage-stored-cursor",
+		Status:          models.SessionStatusOnline,
+		LastHeartbeatAt: now,
+		LastSettledAt:   now.Add(-1 * time.Minute),
+	}
+	staleSession := *storedSession
+	staleSession.LastSettledAt = now.Add(-5 * time.Minute)
+	require.NoError(t, db.Create(user).Error)
+	require.NoError(t, db.Create(storedSession).Error)
+
+	result, err := service.SettleTimeUsage(app, &staleSession, user, now)
+	require.NoError(t, err)
+	require.Equal(t, 1, result.DeductedTime)
+	require.Equal(t, 9, result.BalanceTime)
+
+	var storedUser models.LicenseUser
+	require.NoError(t, db.Where("user_id = ?", user.UserID).First(&storedUser).Error)
+	require.Equal(t, 9, storedUser.BalanceTime)
+
+	var refreshedSession models.Session
+	require.NoError(t, db.Where("session_id = ?", storedSession.SessionID).First(&refreshedSession).Error)
+	require.True(t, refreshedSession.LastSettledAt.Equal(now))
+}
+
 func TestUsageSettlementServiceSkipsWhenNoBillableElapsedTime(t *testing.T) {
 	db := setupUsageSettlementTestDB(t)
 	service := NewUsageSettlementService(db)
