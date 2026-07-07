@@ -81,41 +81,9 @@ func getLinuxCPUUsage() (float64, error) {
 	return cpuPercent, nil
 }
 
-// readLinuxMemInfo 从 /proc/meminfo 读取内存信息
+// readLinuxMemInfo 从 /proc/meminfo 读取内存信息，并在容器内优先套用 cgroup 内存限额
 func readLinuxMemInfo() (*LinuxMemInfo, error) {
-	data, err := os.ReadFile("/proc/meminfo")
-	if err != nil {
-		return nil, err
-	}
-
-	info := &LinuxMemInfo{}
-	lines := strings.Split(string(data), "\n")
-
-	for _, line := range lines {
-		fields := strings.Fields(line)
-		if len(fields) < 2 {
-			continue
-		}
-
-		// 值通常以 kB 为单位
-		value, _ := strconv.ParseUint(fields[1], 10, 64)
-		valueBytes := value * 1024 // 转换为字节
-
-		switch fields[0] {
-		case "MemTotal:":
-			info.MemTotal = valueBytes
-		case "MemAvailable:":
-			info.MemAvailable = valueBytes
-		}
-	}
-
-	// 计算已用内存
-	info.MemUsed = info.MemTotal - info.MemAvailable
-	if info.MemTotal > 0 {
-		info.UsedPercent = float64(info.MemUsed) / float64(info.MemTotal) * 100
-	}
-
-	return info, nil
+	return readLinuxMemInfoFromPaths("/proc/meminfo", "/sys/fs/cgroup")
 }
 
 // getWindowsCPUUsage 占位函数（Linux 平台）
