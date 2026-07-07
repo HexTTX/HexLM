@@ -18,16 +18,17 @@ import (
 	"sync"
 	"time"
 
-		"hexlm/database/core"
-		"hexlm/database/models"
-		"hexlm/internal/kit"
-		"hexlm/internal/kit/alert"
-		"hexlm/internal/services"
+	"hexlm/database/core"
+	"hexlm/database/models"
+	"hexlm/internal/kit"
+	"hexlm/internal/kit/alert"
+	"hexlm/internal/services"
 
 	"github.com/cloudflare/circl/kem"
 	"github.com/cloudflare/circl/kem/schemes"
 	"github.com/gin-gonic/gin"
 	"github.com/zeebo/blake3"
+	"go.uber.org/zap"
 	"golang.org/x/crypto/chacha20poly1305"
 	"golang.org/x/crypto/curve25519"
 )
@@ -1146,15 +1147,34 @@ func ResponseEncryption() gin.HandlerFunc {
 			return
 		}
 
-		// 包装响应写入器
-		timestamp := c.GetHeader("X-Timestamp")
-		nonce := c.GetHeader("X-Nonce")
+		// 获取客户端请求的密钥生命周期级别
+		// request: 请求级（每次新密钥，最高安全）
+		// session: 会话级（复用 S1，最高性能）
+		keyLifecycle := c.GetHeader("X-Key-Lifecycle")
+		if keyLifecycle == "" {
+			keyLifecycle = "request" // 默认请求级
+		}
 
+		// 获取客户端临时公钥（用于响应加密）
+		clientEphemeralPubKey, _ := c.Get("client_ephemeral_pub_key")
+		clientPubKeyStr, _ := clientEphemeralPubKey.(string)
+
+		// 获取共享密钥（用于会话级响应加密）
+		sharedSecretInterface, _ := c.Get("shared_secret")
+		sharedSecret, _ := sharedSecretInterface.([]byte)
+
+		if reason := validateResponseEncryptionContext(app, keyLifecycle, clientPubKeyStr, sharedSecret); reason != "" {
+			respondError(c, http.StatusBadRequest, reason)
+			return
+		}
+
+		// 包装响应写入器
+		nonce := c.GetHeader("X-Nonce")
 		encWriter := &EncryptedResponseWriter{
 			ResponseWriter: c.Writer,
 			body:           bytes.NewBuffer(nil),
 			app:            app,
-			timestamp:      timestamp,
+			timestamp:      "",
 			nonce:          nonce,
 		}
 		c.Writer = encWriter
@@ -1171,21 +1191,7 @@ func ResponseEncryption() gin.HandlerFunc {
 		// 应用状态码映射
 		plaintext = ApplyMapping(app.AppID, plaintext)
 
-		// 获取客户端临时公钥（用于响应加密）
-		clientEphemeralPubKey, _ := c.Get("client_ephemeral_pub_key")
-		clientPubKeyStr, _ := clientEphemeralPubKey.(string)
-
-		// 获取共享密钥（用于会话级响应加密）
-		sharedSecretInterface, _ := c.Get("shared_secret")
-		sharedSecret, _ := sharedSecretInterface.([]byte)
-
-		// 获取客户端请求的密钥生命周期级别
-		// request: 请求级（每次新密钥，最高安全）
-		// session: 会话级（复用 S1，最高性能）
-		keyLifecycle := c.GetHeader("X-Key-Lifecycle")
-		if keyLifecycle == "" {
-			keyLifecycle = "request" // 默认请求级
-		}
+		responseTimestamp := fmt.Sprintf("%d", time.Now().Unix())
 
 		var encrypted []byte
 		var err error
@@ -1195,51 +1201,41 @@ func ResponseEncryption() gin.HandlerFunc {
 			// 轻量模式：XOR 混淆
 			lightweightKey, _ := c.Get("lightweight_key")
 			key, _ := lightweightKey.(string)
-			encrypted, err = LightweightEncrypt(plaintext, key, app.AppID, timestamp)
+			encrypted, err = LightweightEncrypt(plaintext, key, app.AppID, responseTimestamp)
 
 		case "static":
 			// 静态模式响应应加密给本次请求的客户端临时公钥。
 			// 请求体格式前 32 字节即客户端临时公钥，客户端用对应临时私钥解响应。
-			if clientPubKeyStr == "" {
-				encWriter.ResponseWriter.Write(plaintext)
-				return
-			}
-			encrypted, err = StaticEncrypt(plaintext, clientPubKeyStr, app.AppID, timestamp)
+			encrypted, err = StaticEncrypt(plaintext, clientPubKeyStr, app.AppID, responseTimestamp)
 
 		case "dynamic":
 			// 动态模式：支持请求级和会话级
-			if clientPubKeyStr == "" {
-				// 没有客户端公钥，无法加密，返回明文
-				encWriter.ResponseWriter.Write(plaintext)
-				return
-			}
-
 			// 根据客户端请求的生命周期级别选择加密方式
 			if keyLifecycle == "session" && len(sharedSecret) == 32 {
 				// 会话级：复用 S1，性能最高
-				encrypted, err = DynamicEncryptReuse(plaintext, sharedSecret, app.AppID, timestamp)
+				encrypted, err = DynamicEncryptReuse(plaintext, sharedSecret, app.AppID, responseTimestamp)
 				// 设置响应头标记使用会话级
 				encWriter.ResponseWriter.Header().Set("X-Key-Lifecycle", "session")
 			} else {
 				// 请求级：每次生成新临时密钥，PFS 最高
-				encrypted, err = DynamicEncrypt(plaintext, clientPubKeyStr, app.AppID, timestamp)
+				encrypted, err = DynamicEncrypt(plaintext, clientPubKeyStr, app.AppID, responseTimestamp)
 				encWriter.ResponseWriter.Header().Set("X-Key-Lifecycle", "request")
 			}
 
 		default:
 			// 默认使用动态模式
-			if clientPubKeyStr != "" {
-				if keyLifecycle == "session" && len(sharedSecret) == 32 {
-					encrypted, err = DynamicEncryptReuse(plaintext, sharedSecret, app.AppID, timestamp)
-				} else {
-					encrypted, err = DynamicEncrypt(plaintext, clientPubKeyStr, app.AppID, timestamp)
-				}
+			if keyLifecycle == "session" && len(sharedSecret) == 32 {
+				encrypted, err = DynamicEncryptReuse(plaintext, sharedSecret, app.AppID, responseTimestamp)
+			} else {
+				encrypted, err = DynamicEncrypt(plaintext, clientPubKeyStr, app.AppID, responseTimestamp)
 			}
 		}
 
 		if err != nil || encrypted == nil {
-			// 加密失败，返回原始数据
-			encWriter.ResponseWriter.Write(plaintext)
+			kit.Logger.Error("响应加密失败",
+				zap.String("app_id", app.AppID),
+				zap.String("encryption_mode", app.EncryptionMode),
+				zap.Error(err))
 			return
 		}
 
@@ -1247,12 +1243,43 @@ func ResponseEncryption() gin.HandlerFunc {
 		encWriter.ResponseWriter.Header().Set("Content-Type", "application/octet-stream")
 		encWriter.ResponseWriter.Header().Set("X-Encrypted", "true")
 		encWriter.ResponseWriter.Header().Set("X-Encryption-Mode", app.EncryptionMode)
-		encWriter.ResponseWriter.Header().Set("X-Timestamp", fmt.Sprintf("%d", time.Now().Unix()))
+		encWriter.ResponseWriter.Header().Set("X-Timestamp", responseTimestamp)
 
 		// 写入加密数据（Base64 编码，便于客户端处理）
 		encodedResponse := base64.StdEncoding.EncodeToString(encrypted)
 		encWriter.ResponseWriter.Write([]byte(encodedResponse))
 	}
+}
+
+func validateResponseEncryptionContext(app *models.App, keyLifecycle, clientPubKeyStr string, sharedSecret []byte) string {
+	switch app.EncryptionMode {
+	case "lightweight":
+		return ""
+	case "static":
+		if !isBase64X25519PublicKey(clientPubKeyStr) {
+			return "缺少响应加密密钥"
+		}
+	case "dynamic":
+		if keyLifecycle == "session" && len(sharedSecret) == 32 {
+			return ""
+		}
+		if !isBase64X25519PublicKey(clientPubKeyStr) {
+			return "缺少响应加密密钥"
+		}
+	default:
+		if keyLifecycle == "session" && len(sharedSecret) == 32 {
+			return ""
+		}
+		if !isBase64X25519PublicKey(clientPubKeyStr) {
+			return "缺少响应加密密钥"
+		}
+	}
+	return ""
+}
+
+func isBase64X25519PublicKey(value string) bool {
+	decoded, err := base64.StdEncoding.DecodeString(value)
+	return err == nil && len(decoded) == 32
 }
 
 // ========== 会话认证中间件 ==========

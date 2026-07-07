@@ -6,10 +6,18 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/hex"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
+	"hexlm/database/core"
+	"hexlm/database/models"
+
+	"github.com/gin-gonic/gin"
+	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/crypto/curve25519"
+	"gorm.io/gorm"
 )
 
 func testX25519KeyPair(t *testing.T) (string, string) {
@@ -50,6 +58,46 @@ func testDynamicEncryptForServer(t *testing.T, plaintext []byte, serverPublicKey
 	payload = append(payload, nonce...)
 	payload = append(payload, ciphertext...)
 	return payload, sharedSecret
+}
+
+func testDynamicDecryptFromServer(t *testing.T, encrypted []byte, clientPrivateKeyBase64, appID, timestamp string) []byte {
+	t.Helper()
+	require.GreaterOrEqual(t, len(encrypted), 32+AESNonceSize+16)
+
+	clientPrivateKey, err := base64.StdEncoding.DecodeString(clientPrivateKeyBase64)
+	require.NoError(t, err)
+	require.Len(t, clientPrivateKey, 32)
+
+	serverPub := encrypted[:32]
+	nonce := encrypted[32:44]
+	ciphertext := encrypted[44:]
+
+	sharedSecret, err := curve25519.X25519(clientPrivateKey, serverPub)
+	require.NoError(t, err)
+	key := deriveKeyFromBytes(sharedSecret, "HEXLM-DYNAMIC-AES-128-GCM", AESKeySize)
+	block, err := aes.NewCipher(key)
+	require.NoError(t, err)
+	gcm, err := cipher.NewGCM(block)
+	require.NoError(t, err)
+
+	plaintext, err := gcm.Open(nil, nonce, ciphertext, []byte(appID+timestamp))
+	require.NoError(t, err)
+	return plaintext
+}
+
+func setupResponseEncryptionTestDB(t *testing.T) {
+	t.Helper()
+	oldDB := core.DB
+	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(&models.ErrorCodeMapping{}))
+	core.DB = db
+	t.Cleanup(func() {
+		if sqlDB, err := db.DB(); err == nil {
+			_ = sqlDB.Close()
+		}
+		core.DB = oldDB
+	})
 }
 
 func TestDynamicDecryptAcceptsSDKPayloadShape(t *testing.T) {
@@ -93,6 +141,64 @@ func TestDynamicResponseEncryptionSessionLifecycleShape(t *testing.T) {
 	require.Less(t, len(encrypted), 32+AESNonceSize+len(`{"code":100}`)+32)
 }
 
+func TestResponseEncryptionUsesResponseTimestampForAAD(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	setupResponseEncryptionTestDB(t)
+	clientPrivateKey, clientPublicKey := testX25519KeyPair(t)
+	app := &models.App{AppID: "app-response-ts", EncryptionMode: "dynamic"}
+
+	router := gin.New()
+	router.Use(func(c *gin.Context) {
+		c.Set("app", app)
+		c.Set("client_ephemeral_pub_key", clientPublicKey)
+		c.Next()
+	})
+	router.Use(ResponseEncryption())
+	router.GET("/protected", func(c *gin.Context) {
+		c.JSON(http.StatusOK, gin.H{"code": 100})
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/protected", nil)
+	req.Header.Set("X-Timestamp", "1111111111")
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.Equal(t, "true", rec.Header().Get("X-Encrypted"))
+	responseTimestamp := rec.Header().Get("X-Timestamp")
+	require.NotEmpty(t, responseTimestamp)
+
+	encrypted, err := base64.StdEncoding.DecodeString(rec.Body.String())
+	require.NoError(t, err)
+	plaintext := testDynamicDecryptFromServer(t, encrypted, clientPrivateKey, app.AppID, responseTimestamp)
+	require.JSONEq(t, `{"code":100}`, string(plaintext))
+}
+
+func TestResponseEncryptionRejectsMissingDynamicResponseKey(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	setupResponseEncryptionTestDB(t)
+	app := &models.App{AppID: "app-response-key", EncryptionMode: "dynamic"}
+	called := false
+
+	router := gin.New()
+	router.Use(func(c *gin.Context) {
+		c.Set("app", app)
+		c.Next()
+	})
+	router.Use(ResponseEncryption())
+	router.GET("/protected", func(c *gin.Context) {
+		called = true
+		c.String(http.StatusOK, "secret")
+	})
+
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/protected", nil))
+
+	require.Equal(t, http.StatusBadRequest, rec.Code)
+	require.False(t, called, "缺少响应加密密钥时不应执行后续 handler")
+	require.NotContains(t, rec.Body.String(), "secret")
+}
+
 // computeTestRequestSign 复刻 VerifyRequestSign 的签名算法，用于构造合法/非法签名用例。
 func computeTestRequestSign(path, body, timestamp, nonce, signKey string) string {
 	signData := []byte(path + body + timestamp + nonce + signKey)
@@ -101,12 +207,12 @@ func computeTestRequestSign(path, body, timestamp, nonce, signKey string) string
 
 func TestVerifyRequestSignValidatesSignatures(t *testing.T) {
 	const (
-		path       = "/client/heartbeat"
-		body       = `{"action":"beat"}`
-		timestamp  = "1776736900"
-		nonce      = "nonce-abc"
-		signKey    = "sign-secret"
-		mode       = "dynamic"
+		path      = "/client/heartbeat"
+		body      = `{"action":"beat"}`
+		timestamp = "1776736900"
+		nonce     = "nonce-abc"
+		signKey   = "sign-secret"
+		mode      = "dynamic"
 	)
 	validSign := computeTestRequestSign(path, body, timestamp, nonce, signKey)
 
