@@ -1311,6 +1311,13 @@ func SessionAuth() gin.HandlerFunc {
 			return
 		}
 
+		clientAppID, _ := c.Get("app_db_id")
+		clientAppIDStr, _ := clientAppID.(string)
+		if clientAppIDStr == "" || authContext.Session == nil || authContext.Session.AppID != clientAppIDStr {
+			respondError(c, http.StatusUnauthorized, "会话应用不匹配")
+			return
+		}
+
 		// 存储到上下文
 		c.Set("app", authContext.App)
 		c.Set("app_db_id", authContext.App.AppID)
