@@ -716,33 +716,26 @@ func (s *SessionService) DeductPointsIdempotent(user *models.LicenseUser, points
 		return nil, err
 	}
 
-	result := tx.Model(&models.LicenseUser{}).
-		Where("user_id = ? AND app_id = ? AND balance_points >= ?", user.UserID, user.AppID, points).
-		UpdateColumn("balance_points", gorm.Expr("balance_points - ?", points))
-	if result.Error != nil {
-		tx.Rollback()
-		return nil, result.Error
-	}
-	if result.RowsAffected == 0 {
+	mutation, err := NewBalanceMutationService(s.db).DeductPointsInTx(tx, user.UserID, user.AppID, points)
+	if err != nil {
+		if errors.Is(err, ErrSessionInsufficientBalance) {
+			operation.ErrorMessage = ErrSessionInsufficientBalance.Error()
+			if saveErr := tx.Save(&operation).Error; saveErr != nil {
+				tx.Rollback()
+				return nil, saveErr
+			}
+			if commitErr := tx.Commit().Error; commitErr != nil {
+				return nil, commitErr
+			}
+			return nil, ErrSessionInsufficientBalance
+		}
 		operation.ErrorMessage = ErrSessionInsufficientBalance.Error()
-		if err := tx.Save(&operation).Error; err != nil {
-			tx.Rollback()
-			return nil, err
-		}
-		if err := tx.Commit().Error; err != nil {
-			return nil, err
-		}
-		return nil, ErrSessionInsufficientBalance
-	}
-
-	var currentUser models.LicenseUser
-	if err := tx.Where("user_id = ? AND app_id = ?", user.UserID, user.AppID).First(&currentUser).Error; err != nil {
 		tx.Rollback()
 		return nil, err
 	}
 	operation.Status = models.BillingOperationStatusSuccess
-	operation.BalanceTime = currentUser.BalanceTime
-	operation.BalancePoints = currentUser.BalancePoints
+	operation.BalanceTime = mutation.AfterTime
+	operation.BalancePoints = mutation.AfterPoints
 	if err := tx.Save(&operation).Error; err != nil {
 		tx.Rollback()
 		return nil, err
@@ -751,33 +744,23 @@ func (s *SessionService) DeductPointsIdempotent(user *models.LicenseUser, points
 		return nil, err
 	}
 
-	user.BalancePoints = currentUser.BalancePoints
+	user.BalancePoints = mutation.AfterPoints
 	return &DeductPointsResult{
 		Deducted:      points,
-		BalancePoints: currentUser.BalancePoints,
+		BalancePoints: mutation.AfterPoints,
 	}, nil
 }
 
 func (s *SessionService) deductPointsOnce(user *models.LicenseUser, points int) (*DeductPointsResult, error) {
-	result := s.db.Model(&models.LicenseUser{}).
-		Where("user_id = ? AND app_id = ? AND balance_points >= ?", user.UserID, user.AppID, points).
-		UpdateColumn("balance_points", gorm.Expr("balance_points - ?", points))
-	if result.Error != nil {
-		return nil, result.Error
-	}
-	if result.RowsAffected == 0 {
-		return nil, ErrSessionInsufficientBalance
-	}
-
-	var currentUser models.LicenseUser
-	if err := s.db.Where("user_id = ? AND app_id = ?", user.UserID, user.AppID).First(&currentUser).Error; err != nil {
+	mutation, err := NewBalanceMutationService(s.db).DeductPointsInTx(s.db, user.UserID, user.AppID, points)
+	if err != nil {
 		return nil, err
 	}
-	user.BalancePoints = currentUser.BalancePoints
+	user.BalancePoints = mutation.AfterPoints
 
 	return &DeductPointsResult{
 		Deducted:      points,
-		BalancePoints: currentUser.BalancePoints,
+		BalancePoints: mutation.AfterPoints,
 	}, nil
 }
 

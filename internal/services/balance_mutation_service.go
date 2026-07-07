@@ -1,0 +1,59 @@
+package services
+
+import (
+	"fmt"
+
+	"hexlm/database/models"
+
+	"gorm.io/gorm"
+)
+
+// BalanceMutationService centralizes low-level balance mutations.
+type BalanceMutationService struct {
+	db *gorm.DB
+}
+
+// NewBalanceMutationService creates a balance mutation service.
+func NewBalanceMutationService(db ...*gorm.DB) *BalanceMutationService {
+	return &BalanceMutationService{db: selectServiceDB(db...)}
+}
+
+// BalanceMutationResult describes a balance mutation outcome.
+type BalanceMutationResult struct {
+	BeforeTime   int
+	BeforePoints int
+	AfterTime    int
+	AfterPoints  int
+}
+
+// DeductPointsInTx deducts points with a database-side balance guard.
+func (s *BalanceMutationService) DeductPointsInTx(tx *gorm.DB, userID, appID string, points int) (*BalanceMutationResult, error) {
+	if tx == nil {
+		tx = s.db
+	}
+	if points <= 0 {
+		return nil, fmt.Errorf("扣点数量必须大于 0")
+	}
+
+	var lockedUser models.LicenseUser
+	if err := tx.Where("user_id = ? AND app_id = ?", userID, appID).First(&lockedUser).Error; err != nil {
+		return nil, err
+	}
+
+	update := tx.Model(&models.LicenseUser{}).
+		Where("user_id = ? AND app_id = ? AND balance_points >= ?", userID, appID, points).
+		UpdateColumn("balance_points", gorm.Expr("balance_points - ?", points))
+	if update.Error != nil {
+		return nil, update.Error
+	}
+	if update.RowsAffected == 0 {
+		return nil, ErrSessionInsufficientBalance
+	}
+
+	return &BalanceMutationResult{
+		BeforeTime:   lockedUser.BalanceTime,
+		BeforePoints: lockedUser.BalancePoints,
+		AfterTime:    lockedUser.BalanceTime,
+		AfterPoints:  lockedUser.BalancePoints - points,
+	}, nil
+}
