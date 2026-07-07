@@ -308,7 +308,7 @@ const submitForcePasswordChange = async () => {
           <!-- 图形验证码 -->
           <div v-if="captchaEnabled" class="relative group">
             <label for="login-captcha" class="block text-sm font-medium text-slate-600 dark:text-white/70 mb-2 ml-1">图形验证码</label>
-            <div class="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_160px] sm:items-stretch">
+            <div data-testid="login-captcha-row" class="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_160px] sm:items-center">
               <div
                 class="relative rounded-xl transition-all duration-300"
                 :class="captchaFocused ? 'ring-2 ring-emerald-500/50 shadow-lg shadow-emerald-500/10' : ''"
@@ -331,7 +331,8 @@ const submitForcePasswordChange = async () => {
               <button
                 type="button"
                 aria-label="刷新图形验证码"
-                class="flex h-[52px] w-full items-center justify-center overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-white/10 dark:bg-slate-950/40 hover:bg-slate-50 dark:hover:bg-white/10 transition-colors sm:w-[160px]"
+                data-testid="login-captcha-refresh"
+                class="flex h-12 w-full items-center justify-center overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-white/10 dark:bg-slate-950/40 hover:bg-slate-50 dark:hover:bg-white/10 transition-colors sm:w-[160px]"
                 @click="refreshCaptcha"
               >
                 <img

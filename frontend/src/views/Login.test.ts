@@ -118,6 +118,20 @@ describe('Login', () => {
     expect(mockedAuthGet).toHaveBeenCalledWith('/auth/captcha-config', { timeout: 5000 })
   })
 
+  it('keeps captcha input and image aligned', async () => {
+    const wrapper = await mountLogin()
+
+    const captchaRow = wrapper.get('[data-testid="login-captcha-row"]')
+    expect(captchaRow.classes()).toContain('sm:items-center')
+
+    const captchaInput = wrapper.get('input#login-captcha')
+    expect(captchaInput.classes()).toContain('h-12')
+
+    const captchaImageButton = wrapper.get('[data-testid="login-captcha-refresh"]')
+    expect(captchaImageButton.classes()).toContain('h-12')
+    expect(captchaImageButton.classes()).not.toContain('h-[52px]')
+  })
+
   it('hides captcha field when captcha config is disabled', async () => {
     mockedAuthGet.mockResolvedValueOnce({ data: { enabled: false } })
 
