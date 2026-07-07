@@ -89,6 +89,51 @@ func BenchmarkSessionServiceProcessHeartbeatSQLite(b *testing.B) {
 	}
 }
 
+func BenchmarkSessionServiceProcessHeartbeatPointsModeSQLite(b *testing.B) {
+	db := setupHotPathBenchDB(b, &models.App{}, &models.LicenseUser{}, &models.Session{})
+	service := NewSessionService(db)
+	app := &models.App{AppID: "bench-heartbeat-points-app", Name: "Bench", BillingMode: "points", HeartbeatInterval: 60}
+	user := &models.LicenseUser{
+		UserID:        "bench-heartbeat-points-user",
+		AppID:         app.AppID,
+		Username:      "bench-heartbeat-points-user",
+		Status:        models.UserStatusActive,
+		BalancePoints: b.N + 600,
+	}
+	session := &models.Session{
+		SessionID:       "bench-heartbeat-points-session",
+		SessionToken:    "bench-heartbeat-points-token",
+		AppID:           app.AppID,
+		UserID:          user.UserID,
+		Status:          models.SessionStatusOnline,
+		LastHeartbeatAt: time.Now().Add(-time.Minute),
+	}
+	if err := db.Create(app).Error; err != nil {
+		b.Fatal(err)
+	}
+	if err := db.Create(user).Error; err != nil {
+		b.Fatal(err)
+	}
+	if err := db.Create(session).Error; err != nil {
+		b.Fatal(err)
+	}
+
+	now := time.Now()
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		heartbeatAt := now.Add(time.Duration(i) * time.Minute)
+		session.LastHeartbeatAt = heartbeatAt.Add(-time.Minute)
+		result, err := service.ProcessHeartbeat(app, session, user, "127.0.0.1", heartbeatAt)
+		if err != nil {
+			b.Fatal(err)
+		}
+		if result.DeductedTime != 0 {
+			b.Fatalf("expected no time deduction in points mode, got %d", result.DeductedTime)
+		}
+	}
+}
+
 func BenchmarkSessionServiceBuildSessionAuthContextSQLite(b *testing.B) {
 	db := setupHotPathBenchDB(b, &models.App{}, &models.LicenseUser{}, &models.Session{})
 	service := NewSessionService(db)
