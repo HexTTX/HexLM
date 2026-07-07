@@ -43,9 +43,11 @@ func ClientHeartbeat(c *gin.Context) {
 		"code":    100,
 		"message": "ok",
 		"data": gin.H{
-			"server_time":    heartbeat.ServerTime,
-			"session_status": heartbeat.SessionStatus,
-			"next_heartbeat": heartbeat.NextHeartbeat,
+			"server_time":          heartbeat.ServerTime,
+			"session_status":       heartbeat.SessionStatus,
+			"next_heartbeat":       heartbeat.NextHeartbeat,
+			"verify_interval":      heartbeat.VerifyInterval,
+			"access_decision_mode": heartbeat.AccessDecisionMode,
 		},
 	})
 }

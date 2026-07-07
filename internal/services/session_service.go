@@ -61,9 +61,11 @@ type CreateSessionResult struct {
 
 // HeartbeatResult 心跳处理结果
 type HeartbeatResult struct {
-	ServerTime    int64
-	NextHeartbeat int
-	SessionStatus string
+	ServerTime         int64
+	NextHeartbeat      int
+	VerifyInterval     int
+	AccessDecisionMode string
+	SessionStatus      string
 }
 
 // DeductPointsResult 扣点结果
@@ -660,15 +662,18 @@ func (s *SessionService) ProcessHeartbeat(app *models.App, session *models.Sessi
 		now = time.Now()
 	}
 
+	nextHeartbeat := core.GetHeartbeatManager().GetDynamicIntervalWithConfig(
+		app.HeartbeatInterval,
+		app.AdaptiveHeartbeat,
+		app.MinHeartbeat,
+		app.MaxHeartbeat,
+	)
 	result = &HeartbeatResult{
-		ServerTime:    now.Unix(),
-		SessionStatus: string(session.Status),
-		NextHeartbeat: core.GetHeartbeatManager().GetDynamicIntervalWithConfig(
-			app.HeartbeatInterval,
-			app.AdaptiveHeartbeat,
-			app.MinHeartbeat,
-			app.MaxHeartbeat,
-		),
+		ServerTime:         now.Unix(),
+		SessionStatus:      string(session.Status),
+		NextHeartbeat:      nextHeartbeat,
+		VerifyInterval:     recommendedVerifyInterval(nextHeartbeat),
+		AccessDecisionMode: "event_driven",
 	}
 
 	previousHeartbeat := session.LastHeartbeatAt
@@ -736,6 +741,20 @@ func heartbeatPersistKey(session *models.Session) string {
 		return session.SessionID
 	}
 	return session.SessionToken
+}
+
+func recommendedVerifyInterval(nextHeartbeat int) int {
+	if nextHeartbeat <= 0 {
+		return 300
+	}
+	interval := nextHeartbeat * 5
+	if interval < 300 {
+		return 300
+	}
+	if interval > 900 {
+		return 900
+	}
+	return interval
 }
 
 // DeductPoints 扣除用户点数。

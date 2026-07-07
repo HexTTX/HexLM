@@ -102,6 +102,8 @@ func TestClientHeartbeatReturnsLivenessOnlyResponse(t *testing.T) {
 	require.NotZero(t, data["server_time"])
 	require.Equal(t, string(models.SessionStatusOnline), data["session_status"])
 	require.Equal(t, float64(60), data["next_heartbeat"])
+	require.Equal(t, float64(300), data["verify_interval"])
+	require.Equal(t, "event_driven", data["access_decision_mode"])
 	require.NotContains(t, data, "balance_time")
 	require.NotContains(t, data, "balance_points")
 	require.NotContains(t, data, "deducted_time")

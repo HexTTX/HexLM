@@ -91,12 +91,14 @@ SDK 不应把账号密码长期保存。需要自动登录时，应依赖短期 
 
 ### 4. 心跳
 
-SDK 应在登录成功后启动心跳调度。心跳是 liveness-only 接口：只证明 session 仍然在线、刷新服务端在线状态，并接收下一次心跳间隔。
+SDK 应在登录成功后启动心跳调度。心跳是 liveness-only 接口：只证明 session 仍然在线、刷新服务端在线状态，并接收下一次心跳间隔和低频校验建议。
 
 - 心跳请求必须携带 `session_token`；其他设备、版本、风险等上下文应通过登录、授权决策或后续风险接口承载，避免把业务状态塞入 heartbeat。
 - SDK 应避免多个实例重复心跳。多开允许时，每个实例必须有稳定 `instance_id`，并由后续策略接口表达。
 - SDK 应处理应用休眠、系统睡眠、网络断开和恢复后的补偿逻辑。
-- 后端返回服务端时间、会话状态和下一次心跳建议；不返回余额，也不在 heartbeat handler 中扣费。
+- 后端返回服务端时间、会话状态、下一次心跳建议和低频校验建议；不返回余额，也不在 heartbeat handler 中扣费。
+- SDK 不应固定 30 秒轮询 `/client/verify`；应按 `verify_interval` 或更低频率执行兜底校验。
+- SDK 不应固定轮询 `/client/access/decision`；当 `access_decision_mode=event_driven` 时，仅在启动校验、功能入口、付费动作或本地策略需要时调用。
 
 当前心跳响应字段：
 
@@ -105,6 +107,8 @@ SDK 应在登录成功后启动心跳调度。心跳是 liveness-only 接口：�
 | `server_time` | 服务端时间 |
 | `session_status` | 当前会话状态 |
 | `next_heartbeat` | 服务端建议的下一次心跳间隔 |
+| `verify_interval` | 服务端建议的低频授权校验间隔 |
+| `access_decision_mode` | 授权决策调用模式，`event_driven` 表示事件触发而非固定轮询 |
 
 ### 5. 功能授权与扣点
 

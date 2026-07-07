@@ -510,13 +510,15 @@ func BuildApiDocs() gin.H {
 						schemaField("server_time", "number", true),
 					),
 				}),
-				endpointWithSchema("POST", "/client/heartbeat", "心跳保活", "刷新在线状态并返回服务端时间、会话状态和下次心跳间隔", true, []gin.H{}, `{"code":100,"message":"ok","data":{"server_time":1776736800,"session_status":"online","next_heartbeat":30}}`, []gin.H{
+				endpointWithSchema("POST", "/client/heartbeat", "心跳保活", "刷新在线状态并返回服务端时间、会话状态、下次心跳间隔和低频校验建议", true, []gin.H{}, `{"code":100,"message":"ok","data":{"server_time":1776736800,"session_status":"online","next_heartbeat":60,"verify_interval":300,"access_decision_mode":"event_driven"}}`, []gin.H{
 					schemaField("code", "number", true),
 					schemaField("message", "string", true),
 					schemaField("data", "object", true,
 						schemaField("server_time", "number", true),
 						schemaField("session_status", "string", true),
 						schemaField("next_heartbeat", "number", true),
+						schemaField("verify_interval", "number", true),
+						schemaField("access_decision_mode", "string", true),
 					),
 				}),
 				endpointWithSchema("POST", "/client/access/decision", "获取授权决策", "返回当前会话对运行或功能调用的只读授权结论，不扣减余额", true, []gin.H{
