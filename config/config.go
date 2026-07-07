@@ -100,6 +100,7 @@ type DatabaseConfig struct {
 // RedisConfig Redis配置
 type RedisConfig struct {
 	Enabled           bool   `yaml:"enabled"`
+	Required          bool   `yaml:"required"` // 为 true 时生产预检要求 Redis 可连接，不允许内存回退
 	Addr              string `yaml:"addr"`
 	Password          string `yaml:"password"`
 	DB                int    `yaml:"db"`
@@ -425,6 +426,16 @@ func applyEnvOverrides() {
 	}
 
 	// Redis 配置
+	if v := os.Getenv("REDIS_ENABLED"); v != "" {
+		if enabled, err := parseBool(v); err == nil {
+			ConfigData.Redis.Enabled = enabled
+		}
+	}
+	if v := os.Getenv("REDIS_REQUIRED"); v != "" {
+		if required, err := parseBool(v); err == nil {
+			ConfigData.Redis.Required = required
+		}
+	}
 	if v := os.Getenv("REDIS_ADDR"); v != "" {
 		ConfigData.Redis.Addr = v
 	}
@@ -621,7 +632,7 @@ func DefaultConfig() *Config {
 	return &Config{
 		Server:      ServerConfig{Port: 8080, Host: "0.0.0.0", TLS: TLSConfig{Enabled: false, MinVersion: "1.2", HTTPPort: 80}},
 		Database:    DatabaseConfig{Type: "sqlite", Path: "data/hexlm.db", Host: "127.0.0.1", Port: 3306, Charset: "utf8mb4", MaxIdleConns: 10, MaxOpenConns: 50, SQLiteMaxOpenConns: 4, SQLiteJournalMode: "WAL", SQLiteBusyTimeoutMS: 5000, SQLiteCacheSize: -20000, ConnMaxLifetime: 7200, ConnMaxIdleTime: 600, SlowQueryThreshold: 500, SlowQueryAlert: 10, SlowQueryWindow: 300, AutoMigrate: true, AutoSeed: true},
-		Redis:       RedisConfig{Enabled: false, Addr: "localhost:6379", Password: "", DB: 0, DefaultExpiration: 3600, PeakExpiration: 172800},
+		Redis:       RedisConfig{Enabled: false, Required: false, Addr: "localhost:6379", Password: "", DB: 0, DefaultExpiration: 3600, PeakExpiration: 172800},
 		MemoryCache: MemoryCacheConfig{MaxSize: 10000, CleanupInterval: 60},
 		JWT:         JWTConfig{Secret: "", Version: 0, AccessTokenExpire: 7200, RefreshTokenExpire: 604800},
 		RateLimit:   RateLimitConfig{Enabled: true, Login: RateLimitItem{Requests: 5, Burst: 10}, API: RateLimitItem{Requests: 100, Burst: 200}},
@@ -867,6 +878,14 @@ func GetSecurityPreflightBypassReason() string {
 func IsRedisEnabled() bool {
 	if ConfigData != nil {
 		return ConfigData.Redis.Enabled
+	}
+	return false
+}
+
+// IsRedisRequired 检查当前部署是否要求 Redis 必须可用。
+func IsRedisRequired() bool {
+	if ConfigData != nil {
+		return ConfigData.Redis.Required
 	}
 	return false
 }

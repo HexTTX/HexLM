@@ -121,6 +121,7 @@ func TestDefaultFallbackGettersReturnStableValues(t *testing.T) {
 	require.Equal(t, 10*time.Minute, GetDatabaseConnMaxIdleTime())
 	require.Equal(t, "HexLm-Secret-Key-Change-Me", GetJWTSecret())
 	require.Equal(t, 1, GetJWTVersion())
+	require.False(t, IsRedisRequired())
 	require.True(t, IsRateLimitEnabled())
 	require.Equal(t, 24*time.Hour, GetJWTAccessTokenExpire())
 	require.Equal(t, 7*24*time.Hour, GetJWTRefreshTokenExpire())
@@ -130,6 +131,7 @@ func TestDefaultConfigSQLiteRuntimeGuardrails(t *testing.T) {
 	cfg := DefaultConfig()
 
 	require.Equal(t, "sqlite", cfg.Database.Type)
+	require.False(t, cfg.Redis.Required, "SQLite 轻量模式默认允许内存缓存回退")
 	require.Equal(t, 4, cfg.Database.SQLiteMaxOpenConns, "SQLite 单机部署不应回退到无限写并发")
 	require.Equal(t, "WAL", cfg.Database.SQLiteJournalMode)
 	require.GreaterOrEqual(t, cfg.Database.SQLiteBusyTimeoutMS, 5000)

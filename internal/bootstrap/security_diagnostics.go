@@ -1,6 +1,7 @@
 package bootstrap
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"hexlm/config"
@@ -8,7 +9,9 @@ import (
 	"hexlm/internal/kit"
 	"os"
 	"strings"
+	"time"
 
+	"github.com/redis/go-redis/v9"
 	"go.uber.org/zap"
 )
 
@@ -55,6 +58,8 @@ type startupSecurityDiagnosticInput struct {
 	HSTSEnabled     bool
 	AutoMigrate     bool
 	AutoSeed        bool
+	RedisRequired   bool
+	RedisReady      bool
 	AdminUser       func() (bool, error)
 	DatabasePing    func() error
 	FileExists      func(string) bool
@@ -63,6 +68,7 @@ type startupSecurityDiagnosticInput struct {
 func RunStartupSecurityDiagnostics(installed bool) (SecurityDiagnosticReport, error) {
 	_, _, tlsEnabled := config.GetTLSConfig()
 	security := config.GetSecurityConfig()
+	redisRequired := config.IsRedisRequired()
 
 	report := buildStartupSecurityDiagnosticReport(startupSecurityDiagnosticInput{
 		Installed:       installed,
@@ -78,6 +84,8 @@ func RunStartupSecurityDiagnostics(installed bool) (SecurityDiagnosticReport, er
 		HSTSEnabled:     security.HSTS.Enabled,
 		AutoMigrate:     config.GetDatabaseAutoMigrate(),
 		AutoSeed:        config.GetDatabaseAutoSeed(),
+		RedisRequired:   redisRequired,
+		RedisReady:      !redisRequired || configuredRedisReady(),
 		AdminUser:       core.HasAdminUser,
 		DatabasePing:    pingRuntimeDatabase,
 		FileExists:      pathExists,
@@ -108,6 +116,7 @@ func buildStartupSecurityDiagnosticReport(input startupSecurityDiagnosticInput) 
 	report.add(checkTLS(input.TLSEnabled))
 	report.add(checkHSTS(input.HSTSEnabled))
 	report.add(checkProductionMigration(input.AutoMigrate, input.AutoSeed))
+	report.add(checkRequiredRedis(input.RedisRequired, input.RedisReady))
 	if report.PreflightEnforced {
 		report.escalateProductionFatalChecks()
 	}
@@ -167,7 +176,7 @@ func isProductionEnvironment(environment string) bool {
 
 func isProductionFatalCheck(key string) bool {
 	switch key {
-	case "admin_user", "jwt_secret", "master_salt", "rsa_key_pair", "tls", "hsts", "production_migration":
+	case "admin_user", "jwt_secret", "master_salt", "rsa_key_pair", "tls", "hsts", "production_migration", "redis_required":
 		return true
 	default:
 		return false
@@ -276,6 +285,16 @@ func checkProductionMigration(autoMigrate, autoSeed bool) SecurityDiagnosticItem
 	return okItem("production_migration", "生产迁移策略", "生产启动自动迁移和自动种子数据已关闭")
 }
 
+func checkRequiredRedis(required, ready bool) SecurityDiagnosticItem {
+	if !required {
+		return okItem("redis_required", "Redis 必需模式", "Redis 未标记为必需，允许内存缓存回退")
+	}
+	if !ready {
+		return warningItem("redis_required", "Redis 必需模式", "Redis 标记为必需但当前不可用", "检查 redis.enabled、redis.addr、网络连通性和认证配置，或关闭 redis.required 使用轻量内存回退")
+	}
+	return okItem("redis_required", "Redis 必需模式", "Redis 必需模式已启用且连接可用")
+}
+
 func okItem(key, name, message string) SecurityDiagnosticItem {
 	return SecurityDiagnosticItem{Key: key, Name: name, Status: securityDiagnosticStatusOK, Message: message}
 }
@@ -343,6 +362,22 @@ func pingRuntimeDatabase() error {
 		return err
 	}
 	return sqlDB.Ping()
+}
+
+func configuredRedisReady() bool {
+	if !config.IsRedisEnabled() {
+		return false
+	}
+	client := redis.NewClient(&redis.Options{
+		Addr:     config.GetRedisAddr(),
+		Password: config.GetRedisPassword(),
+		DB:       config.GetRedisDB(),
+	})
+	defer client.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	return client.Ping(ctx).Err() == nil
 }
 
 func pathExists(path string) bool {

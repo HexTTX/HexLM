@@ -133,6 +133,60 @@ func TestStartupSecurityDiagnosticsEscalatesProductionRisksToFatal(t *testing.T)
 	require.NotContains(t, err.Error(), defaultMasterSalt)
 }
 
+func TestStartupSecurityDiagnosticsBlocksWhenRequiredRedisIsUnavailable(t *testing.T) {
+	masterSalt := base64.StdEncoding.EncodeToString([]byte("01234567890123456789012345678901"))
+	report := buildStartupSecurityDiagnosticReport(startupSecurityDiagnosticInput{
+		Installed:      true,
+		Environment:    "production",
+		DatabaseType:   "mysql",
+		JWTSecret:      "01234567890123456789012345678901",
+		MasterSalt:     masterSalt,
+		PublicKeyPath:  "public.pem",
+		PrivateKeyPath: "private.pem",
+		TLSEnabled:     true,
+		HSTSEnabled:    true,
+		RedisRequired:  true,
+		RedisReady:     false,
+		AdminUser:      func() (bool, error) { return true, nil },
+		DatabasePing:   func() error { return nil },
+		FileExists: func(path string) bool {
+			return path == "public.pem" || path == "private.pem"
+		},
+	})
+
+	items := diagnosticItemsByKey(report)
+	require.True(t, report.ShouldBlockStartup())
+	require.Equal(t, securityDiagnosticStatusFatal, items["redis_required"].Status)
+	require.Contains(t, report.FatalCheckKeys(), "redis_required")
+}
+
+func TestStartupSecurityDiagnosticsAllowsMemoryFallbackWhenRedisIsNotRequired(t *testing.T) {
+	masterSalt := base64.StdEncoding.EncodeToString([]byte("01234567890123456789012345678901"))
+	report := buildStartupSecurityDiagnosticReport(startupSecurityDiagnosticInput{
+		Installed:      true,
+		Environment:    "production",
+		DatabaseType:   "sqlite",
+		JWTSecret:      "01234567890123456789012345678901",
+		MasterSalt:     masterSalt,
+		PublicKeyPath:  "public.pem",
+		PrivateKeyPath: "private.pem",
+		TLSEnabled:     true,
+		HSTSEnabled:    true,
+		RedisRequired:  false,
+		RedisReady:     false,
+		AdminUser:      func() (bool, error) { return true, nil },
+		DatabasePing:   func() error { return nil },
+		FileExists: func(path string) bool {
+			return path == "public.pem" || path == "private.pem"
+		},
+	})
+
+	items := diagnosticItemsByKey(report)
+	require.False(t, report.ShouldBlockStartup())
+	require.Equal(t, securityDiagnosticStatusOK, items["redis_required"].Status)
+	require.Zero(t, report.FatalCount)
+}
+
 func TestStartupSecurityDiagnosticsBypassAllowsStartupButKeepsFatalEvidence(t *testing.T) {
 	report := buildStartupSecurityDiagnosticReport(startupSecurityDiagnosticInput{
 		Installed:       true,

@@ -135,6 +135,29 @@ func TestLoadConfigAppliesSecurityPreflightEnvOverrides(t *testing.T) {
 	}
 }
 
+func TestLoadConfigAppliesRedisRequiredEnvOverride(t *testing.T) {
+	previousConfigData := ConfigData
+	previousConfigPath := ConfigPath
+	previousConfigFileExists := ConfigFileExists
+	t.Cleanup(func() {
+		ConfigData = previousConfigData
+		ConfigPath = previousConfigPath
+		ConfigFileExists = previousConfigFileExists
+	})
+
+	configPath := filepath.Join(t.TempDir(), "config.yaml")
+	t.Setenv("CONFIG_PATH", configPath)
+	t.Setenv("REDIS_REQUIRED", "true")
+
+	if err := LoadConfig(GetDefaultConfigPath()); err != nil {
+		t.Fatalf("LoadConfig() error = %v", err)
+	}
+
+	if !IsRedisRequired() {
+		t.Fatal("IsRedisRequired() = false, want true")
+	}
+}
+
 func TestGenerateRandomSecretPanicsWhenSecureRandomFails(t *testing.T) {
 	previousReader := randomSecretReader
 	randomSecretReader = failingRandomReader{}
