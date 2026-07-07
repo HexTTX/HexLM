@@ -121,9 +121,9 @@ XLM_Result xlm_ping(XLM_ClientHandle client) {
 }
 
 /* 8. heartbeat */
-XLM_Result xlm_heartbeat(XLM_ClientHandle client, XLM_Balance* balance) {
+XLM_Result xlm_heartbeat(XLM_ClientHandle client, XLM_HeartbeatStatus* status) {
     if (client == nullptr) return XLM_ERROR_INVALID_ARGUMENT;
-    return client->impl.heartbeat(balance);
+    return client->impl.heartbeat(status);
 }
 
 XLM_Result xlm_set_heartbeat_callback(XLM_ClientHandle client, xlm_heartbeatCallback callback, void* user_data) {
@@ -131,9 +131,9 @@ XLM_Result xlm_set_heartbeat_callback(XLM_ClientHandle client, xlm_heartbeatCall
     return client->impl.set_heartbeat_callback(callback, user_data);
 }
 
-XLM_Result xlm_start_heartbeat(XLM_ClientHandle client, int interval_seconds) {
+XLM_Result xlm_start_heartbeat(XLM_ClientHandle client) {
     if (client == nullptr) return XLM_ERROR_INVALID_ARGUMENT;
-    return client->impl.start_heartbeat(interval_seconds);
+    return client->impl.start_heartbeat();
 }
 
 void xlm_stop_heartbeat(XLM_ClientHandle client) {

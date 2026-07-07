@@ -35,6 +35,15 @@ void fill_balance_from_data(const std::string& body, XLM_Balance* balance) {
     balance->heartbeat_interval = json_get_int(body, "data.heartbeat_interval", json_get_int(body, "data.next_heartbeat"));
 }
 
+void fill_heartbeat_status_from_data(const std::string& body, XLM_HeartbeatStatus* status) {
+    if (status == nullptr) {
+        return;
+    }
+    status->server_time = json_get_int64(body, "data.server_time");
+    copy_string(status->session_status, sizeof(status->session_status), json_get_string(body, "data.session_status"));
+    status->next_heartbeat = json_get_int(body, "data.next_heartbeat");
+}
+
 std::string api_error_message(const std::string& body) {
     std::string message = json_get_string(body, "message");
     if (message.empty()) {
@@ -305,6 +314,9 @@ XLM_Result Client::login_account(const XLM_LoginRequest& request, XLM_Balance* b
     } else {
         std::lock_guard<std::mutex> lock(session_mutex_);
         session_token_store_.set(parsed_token);
+        if (balance != nullptr && balance->heartbeat_interval > 0) {
+            heartbeat_interval_seconds_ = balance->heartbeat_interval;
+        }
     }
     return result;
 }
@@ -364,7 +376,7 @@ XLM_Result Client::ping() {
 }
 
 /* === 8. heartbeat === */
-XLM_Result Client::heartbeat(XLM_Balance* balance) {
+XLM_Result Client::heartbeat(XLM_HeartbeatStatus* status) {
     std::string response_body;
     XLM_Result result = post_json("/client/heartbeat", "{}", true, &response_body);
     if (result != XLM_OK) {
@@ -374,14 +386,17 @@ XLM_Result Client::heartbeat(XLM_Balance* balance) {
     }
     std::string parse_error;
     XLM_ErrorInfo parse_info{};
-    result = parse_balance_response(response_body, balance, &parse_error, &parse_info);
+    result = parse_heartbeat_response(response_body, status, &parse_error, &parse_info);
     if (result != XLM_OK) {
         set_last_error_info(parse_info.result, parse_info.category, parse_error, parse_info.http_status, parse_info.api_code);
         heartbeat_failure_count_ += 1;
         notify_heartbeat_result(result, nullptr);
     } else {
+        if (status != nullptr && status->next_heartbeat > 0) {
+            heartbeat_interval_seconds_ = status->next_heartbeat;
+        }
         heartbeat_failure_count_ = 0;
-        notify_heartbeat_result(XLM_OK, balance);
+        notify_heartbeat_result(XLM_OK, status);
     }
     return result;
 }
@@ -393,8 +408,7 @@ XLM_Result Client::set_heartbeat_callback(xlm_heartbeatCallback callback, void* 
     return XLM_OK;
 }
 
-XLM_Result Client::start_heartbeat(int interval_seconds) {
-    if (interval_seconds <= 0) interval_seconds = 30;
+XLM_Result Client::start_heartbeat() {
     std::lock_guard<std::mutex> lock(heartbeat_mutex_);
     if (!heartbeat_running_ && heartbeat_thread_.joinable()) heartbeat_thread_.join();
     if (heartbeat_running_) {
@@ -404,14 +418,17 @@ XLM_Result Client::start_heartbeat(int interval_seconds) {
     heartbeat_stop_requested_ = false;
     heartbeat_failure_count_ = 0;
     heartbeat_running_ = true;
-    heartbeat_thread_ = std::thread([this, interval_seconds]() {
+    heartbeat_thread_ = std::thread([this]() {
         std::unique_lock<std::mutex> lock(heartbeat_mutex_);
         while (!heartbeat_stop_requested_) {
-            const int b = heartbeat_backoff_seconds(interval_seconds, heartbeat_failure_count_.load());
-            if (heartbeat_cv_.wait_for(lock, std::chrono::seconds(b), [this]() { return heartbeat_stop_requested_; })) break;
             lock.unlock();
             (void)this->heartbeat(nullptr);
             lock.lock();
+            if (heartbeat_stop_requested_) break;
+            int interval_seconds = heartbeat_interval_seconds_.load();
+            if (interval_seconds <= 0) interval_seconds = 30;
+            const int b = heartbeat_backoff_seconds(interval_seconds, heartbeat_failure_count_.load());
+            if (heartbeat_cv_.wait_for(lock, std::chrono::seconds(b), [this]() { return heartbeat_stop_requested_; })) break;
         }
         heartbeat_running_ = false;
     });
@@ -568,7 +585,7 @@ XLM_Result Client::clear_session() {
     return XLM_OK;
 }
 
-void Client::notify_heartbeat_result(XLM_Result result, const XLM_Balance* balance) {
+void Client::notify_heartbeat_result(XLM_Result result, const XLM_HeartbeatStatus* status) {
     xlm_heartbeatCallback callback = nullptr;
     void* user_data = nullptr;
     {
@@ -583,7 +600,7 @@ void Client::notify_heartbeat_result(XLM_Result result, const XLM_Balance* balan
         error = last_error_info();
         error_ptr = &error;
     }
-    callback(result, balance, error_ptr, user_data);
+    callback(result, status, error_ptr, user_data);
 }
 
 
@@ -645,6 +662,24 @@ XLM_Result parse_access_decision_response(const std::string& body, XLM_AccessDec
     copy_string(decision->feature_code, sizeof(decision->feature_code), json_get_string(body, "data.feature_code"));
     decision->quantity = json_get_int(body, "data.quantity", 1);
     decision->server_time = json_get_int64(body, "data.server_time");
+    return XLM_OK;
+}
+
+XLM_Result parse_heartbeat_response(const std::string& body, XLM_HeartbeatStatus* status, std::string* error, XLM_ErrorInfo* info) {
+    const int code = json_get_int(body, "code", -1);
+    if (code != 100) {
+        const std::string message = api_error_message(body);
+        if (error != nullptr) *error = message;
+        if (info != nullptr) {
+            *info = {};
+            info->result = XLM_ERROR_API;
+            info->api_code = code;
+            copy_string(info->category, sizeof(info->category), "api");
+            copy_string(info->message, sizeof(info->message), message);
+        }
+        return XLM_ERROR_API;
+    }
+    fill_heartbeat_status_from_data(body, status);
     return XLM_OK;
 }
 

@@ -49,9 +49,9 @@ public:
     XLM_Result ping();
 
     /* 8. 心跳 */
-    XLM_Result heartbeat(XLM_Balance* balance);
+    XLM_Result heartbeat(XLM_HeartbeatStatus* status);
     XLM_Result set_heartbeat_callback(xlm_heartbeatCallback callback, void* user_data);
-    XLM_Result start_heartbeat(int interval_seconds);
+    XLM_Result start_heartbeat();
     void stop_heartbeat();
     bool is_heartbeat_running() const;
     bool is_logged_in() const;
@@ -108,6 +108,7 @@ private:
     std::thread heartbeat_thread_;
     std::atomic<bool> heartbeat_running_{false};
     std::atomic<int> heartbeat_failure_count_{0};
+    std::atomic<int> heartbeat_interval_seconds_{30};
     xlm_heartbeatCallback heartbeat_callback_ = nullptr;
     void* heartbeat_callback_user_data_ = nullptr;
     bool heartbeat_stop_requested_ = false;
@@ -121,7 +122,7 @@ private:
                                                     bool requires_session,
                                                     const std::string& timestamp,
                                                     const std::string& nonce) const;
-    void notify_heartbeat_result(XLM_Result result, const XLM_Balance* balance);
+    void notify_heartbeat_result(XLM_Result result, const XLM_HeartbeatStatus* status);
 };
 
 /* namespace-level helpers */
@@ -130,6 +131,7 @@ int heartbeat_backoff_seconds(int interval_seconds, int consecutive_failures);
 void copy_string(char* buffer, size_t buffer_size, const std::string& value);
 XLM_Result parse_login_response(const std::string& body, std::string* token, XLM_Balance* balance, std::string* error, XLM_ErrorInfo* info = nullptr);
 XLM_Result parse_access_decision_response(const std::string& body, XLM_AccessDecision* decision, std::string* error, XLM_ErrorInfo* info = nullptr);
+XLM_Result parse_heartbeat_response(const std::string& body, XLM_HeartbeatStatus* status, std::string* error, XLM_ErrorInfo* info = nullptr);
 XLM_Result parse_balance_response(const std::string& body, XLM_Balance* balance, std::string* error, XLM_ErrorInfo* info = nullptr);
 
 HttpResponse http_get_json(const std::string& base_url,

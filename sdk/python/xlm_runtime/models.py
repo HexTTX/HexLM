@@ -40,6 +40,13 @@ class Balance:
 
 
 @dataclass
+class HeartbeatStatus:
+    server_time: int = 0
+    session_status: str = ""
+    next_heartbeat: int = 0
+
+
+@dataclass
 class AuthorizeRequest:
     action: str = ""
     feature_code: str = ""

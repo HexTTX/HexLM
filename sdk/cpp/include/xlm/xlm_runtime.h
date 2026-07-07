@@ -60,6 +60,13 @@ typedef struct XLM_Balance {
     int heartbeat_interval;
 } XLM_Balance;
 
+/* heartbeat status */
+typedef struct XLM_HeartbeatStatus {
+    long long server_time;
+    char session_status[32];
+    int next_heartbeat;
+} XLM_HeartbeatStatus;
+
 /* authorize request */
 typedef struct xlm_authorizeRequest {
     const char* action;
@@ -145,7 +152,7 @@ typedef struct XLM_CloudEntry {
 } XLM_CloudEntry;
 
 /* heartbeat callback */
-typedef void (*xlm_heartbeatCallback)(XLM_Result result, const XLM_Balance* balance, const XLM_ErrorInfo* error, void* user_data);
+typedef void (*xlm_heartbeatCallback)(XLM_Result result, const XLM_HeartbeatStatus* status, const XLM_ErrorInfo* error, void* user_data);
 
 /* lifecycle */
 XLM_API XLM_ClientHandle xlm_create_client(const XLM_Config* config);
@@ -176,9 +183,9 @@ XLM_API XLM_Result xlm_authorize(XLM_ClientHandle client, const xlm_authorizeReq
 XLM_API XLM_Result xlm_ping(XLM_ClientHandle client);
 
 /* 8. heartbeat */
-XLM_API XLM_Result xlm_heartbeat(XLM_ClientHandle client, XLM_Balance* balance);
+XLM_API XLM_Result xlm_heartbeat(XLM_ClientHandle client, XLM_HeartbeatStatus* status);
 XLM_API XLM_Result xlm_set_heartbeat_callback(XLM_ClientHandle client, xlm_heartbeatCallback callback, void* user_data);
-XLM_API XLM_Result xlm_start_heartbeat(XLM_ClientHandle client, int interval_seconds);
+XLM_API XLM_Result xlm_start_heartbeat(XLM_ClientHandle client);
 XLM_API void xlm_stop_heartbeat(XLM_ClientHandle client);
 XLM_API int xlm_is_heartbeat_running(XLM_ClientHandle client);
 XLM_API int xlm_is_logged_in(XLM_ClientHandle client);

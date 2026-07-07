@@ -28,6 +28,7 @@ class XlmClient:
         self._hb_thread = None
         self._hb_callback = None
         self._hb_failures = 0
+        self._hb_interval = 30
         self._last_privkey = b""
 
     def _set_err(self, r, cat, msg, hs=0, ac=0):
@@ -146,10 +147,13 @@ class XlmClient:
         t = jh.get_string(resp,"data.token")
         if not t: self._set_err(3,"json","no token"); return 3,Balance()
         self._session_token.set(t)
-        return 0,Balance(
+        balance = Balance(
             balance_time=jh.get_int(resp,"data.balance_time"),
             balance_points=jh.get_int(resp,"data.balance_points"),
             heartbeat_interval=jh.get_int(resp,"data.heartbeat_interval"))
+        if balance.heartbeat_interval > 0:
+            self._hb_interval = balance.heartbeat_interval
+        return 0,balance
 
     def authorize(self, r):
         d = AccessDecision()
@@ -180,26 +184,32 @@ class XlmClient:
 
     def heartbeat(self):
         result,resp = self._send("POST","/client/heartbeat","{}",True)
-        if result: return result,Balance()
-        if self._check(resp): return 4,Balance()
-        return 0,Balance(balance_time=jh.get_int(resp,"data.balance_time"),balance_points=jh.get_int(resp,"data.balance_points"))
+        if result: return result,HeartbeatStatus()
+        if self._check(resp): return 4,HeartbeatStatus()
+        status = HeartbeatStatus(
+            server_time=jh.get_int(resp,"data.server_time"),
+            session_status=jh.get_string(resp,"data.session_status"),
+            next_heartbeat=jh.get_int(resp,"data.next_heartbeat"))
+        if status.next_heartbeat > 0:
+            self._hb_interval = status.next_heartbeat
+        return 0,status
 
     def set_heartbeat_callback(self,cb): self._hb_callback = cb; return 0
 
-    def start_heartbeat(self,interval=30):
-        if interval <= 0: interval = 30
+    def start_heartbeat(self):
         if self._hb_thread and self._hb_thread.is_alive():
             self._set_err(5,"state","heartbeat running"); return 5
         self._hb_stop.clear(); self._hb_failures = 0
         def worker():
             while not self._hb_stop.is_set():
-                d = interval * (1 if self._hb_failures <= 1 else 2 if self._hb_failures == 2 else 4)
-                if self._hb_stop.wait(d): break
-                result,bal = self.heartbeat()
+                result,status = self.heartbeat()
                 if result == 0: self._hb_failures = 0
                 else: self._hb_failures += 1
                 if self._hb_callback:
-                    self._hb_callback(result,bal if result == 0 else None,None if result == 0 else self._last_err)
+                    self._hb_callback(result,status if result == 0 else None,None if result == 0 else self._last_err)
+                interval = self._hb_interval if self._hb_interval > 0 else 30
+                d = interval * (1 if self._hb_failures <= 1 else 2 if self._hb_failures == 2 else 4)
+                if self._hb_stop.wait(d): break
         self._hb_thread = threading.Thread(target=worker,daemon=True)
         self._hb_thread.start()
         return 0

@@ -3,7 +3,10 @@ package xlm
 import (
 	"crypto/rand"
 	"encoding/base64"
+	"net/http"
+	"net/http/httptest"
 	"testing"
+
 	"golang.org/x/crypto/curve25519"
 )
 
@@ -241,6 +244,34 @@ func TestHeartbeatNoSession(t *testing.T) {
 	r, _ := c.Heartbeat()
 	if r != ResultErrorState {
 		t.Fatal("should require session")
+	}
+}
+
+func TestHeartbeatReturnsStatus(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/client/heartbeat" {
+			t.Fatalf("unexpected path %s", r.URL.Path)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"code":100,"message":"ok","data":{"server_time":1778061600,"session_status":"online","next_heartbeat":75}}`))
+	}))
+	defer server.Close()
+
+	c := NewClient(XlmConfig{BaseUrl: server.URL, AppId: "a", DeviceId: "d"})
+	c.sessionTok.Set("session-token")
+
+	r, status := c.Heartbeat()
+	if r != ResultOk {
+		t.Fatalf("heartbeat failed: %d", r)
+	}
+	if status.ServerTime != 1778061600 {
+		t.Fatalf("expected server time, got %d", status.ServerTime)
+	}
+	if status.SessionStatus != "online" {
+		t.Fatalf("expected online status, got %s", status.SessionStatus)
+	}
+	if status.NextHeartbeat != 75 {
+		t.Fatalf("expected next heartbeat 75, got %d", status.NextHeartbeat)
 	}
 }
 

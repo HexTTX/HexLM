@@ -25,7 +25,7 @@ public interface IXlmClient : IDisposable
     XlmResult Ping();
 
     // 8. 心跳
-    XlmResult Heartbeat(out Balance balance);
+    XlmResult Heartbeat(out HeartbeatStatus status);
 
     // 9. 充值
     XlmResult RechargeCard(string cardCode, out Balance balance);
@@ -45,8 +45,8 @@ public interface IXlmClient : IDisposable
     XlmResult CloudList(out CloudEntry[] entries, out int count);
     XlmResult CloudDel(string key);
 
-    XlmResult SetHeartbeatCallback(Action<XlmResult, Balance?, ErrorInfo?> callback);
-    XlmResult StartHeartbeat(int intervalSeconds);
+    XlmResult SetHeartbeatCallback(Action<XlmResult, HeartbeatStatus?, ErrorInfo?> callback);
+    XlmResult StartHeartbeat();
     void StopHeartbeat();
     bool IsHeartbeatRunning { get; }
 

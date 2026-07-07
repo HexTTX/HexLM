@@ -38,19 +38,19 @@ struct StopHeartbeatFromCallbackCapture {
     std::atomic<int> calls{0};
 };
 
-void capture_heartbeat_callback(XLM_Result result, const XLM_Balance* balance, const XLM_ErrorInfo* error, void* user_data) {
+void capture_heartbeat_callback(XLM_Result result, const XLM_HeartbeatStatus* status, const XLM_ErrorInfo* error, void* user_data) {
     auto* capture = static_cast<HeartbeatCallbackCapture*>(user_data);
     capture->calls += 1;
     capture->result = result;
-    if (balance != nullptr) {
-        assert(balance->balance_time >= 0);
+    if (status != nullptr) {
+        assert(status->next_heartbeat >= 0);
     }
     if (error != nullptr) {
         capture->error = *error;
     }
 }
 
-void stop_heartbeat_from_callback(XLM_Result, const XLM_Balance*, const XLM_ErrorInfo*, void* user_data) {
+void stop_heartbeat_from_callback(XLM_Result, const XLM_HeartbeatStatus*, const XLM_ErrorInfo*, void* user_data) {
     auto* capture = static_cast<StopHeartbeatFromCallbackCapture*>(user_data);
     capture->calls.fetch_add(1);
     xlm_stop_heartbeat(capture->client);
@@ -287,11 +287,11 @@ void test_heartbeat_worker_lifecycle() {
     assert(client != nullptr);
     assert(xlm_is_heartbeat_running(client) == 0);
 
-    XLM_Result start = xlm_start_heartbeat(client, 1);
+    XLM_Result start = xlm_start_heartbeat(client);
     assert(start == XLM_OK);
     assert(xlm_is_heartbeat_running(client) == 1);
 
-    XLM_Result duplicate = xlm_start_heartbeat(client, 1);
+    XLM_Result duplicate = xlm_start_heartbeat(client);
     assert(duplicate == XLM_ERROR_STATE);
 
     xlm_stop_heartbeat(client);
@@ -338,7 +338,7 @@ void test_heartbeat_callback_can_stop_background_worker() {
     StopHeartbeatFromCallbackCapture capture{};
     capture.client = client;
     assert(xlm_set_heartbeat_callback(client, stop_heartbeat_from_callback, &capture) == XLM_OK);
-    assert(xlm_start_heartbeat(client, 1) == XLM_OK);
+    assert(xlm_start_heartbeat(client) == XLM_OK);
 
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
     while (xlm_is_heartbeat_running(client) && std::chrono::steady_clock::now() < deadline) {

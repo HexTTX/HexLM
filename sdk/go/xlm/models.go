@@ -14,13 +14,13 @@ type XlmConfig struct {
 }
 
 const (
-	ResultOk                 = 0
+	ResultOk                   = 0
 	ResultErrorInvalidArgument = 1
-	ResultErrorHttp          = 2
-	ResultErrorJson          = 3
-	ResultErrorApi           = 4
-	ResultErrorState         = 5
-	ResultErrorInternal      = 100
+	ResultErrorHttp            = 2
+	ResultErrorJson            = 3
+	ResultErrorApi             = 4
+	ResultErrorState           = 5
+	ResultErrorInternal        = 100
 )
 
 type LoginRequest struct {
@@ -29,9 +29,15 @@ type LoginRequest struct {
 }
 
 type Balance struct {
-	BalanceTime      int
-	BalancePoints    int
+	BalanceTime       int
+	BalancePoints     int
 	HeartbeatInterval int
+}
+
+type HeartbeatStatus struct {
+	ServerTime    int64
+	SessionStatus string
+	NextHeartbeat int
 }
 
 type AuthorizeRequest struct {

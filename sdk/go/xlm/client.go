@@ -1,13 +1,13 @@
 package xlm
 
 import (
-	"math/rand"
 	"fmt"
+	"math/rand"
 	"sync"
 	"time"
 )
 
-type HeartbeatCallback func(result int, balance *Balance, errInfo *ErrorInfo)
+type HeartbeatCallback func(result int, status *HeartbeatStatus, errInfo *ErrorInfo)
 
 type XlmClient struct {
 	cfg        XlmConfig
@@ -20,11 +20,12 @@ type XlmClient struct {
 	lastErr    ErrorInfo
 	lastPriv   []byte
 
-	hbStop    chan struct{}
-	hbThread  *sync.WaitGroup
-	hbCb      HeartbeatCallback
-	hbFails   int
-	hbMu      sync.Mutex
+	hbStop     chan struct{}
+	hbThread   *sync.WaitGroup
+	hbCb       HeartbeatCallback
+	hbFails    int
+	hbInterval int
+	hbMu       sync.Mutex
 }
 
 func NewClient(cfg XlmConfig) *XlmClient {
@@ -33,9 +34,10 @@ func NewClient(cfg XlmConfig) *XlmClient {
 		enc = "plain"
 	}
 	c := &XlmClient{
-		cfg:     cfg,
-		encMode: enc,
-		hbStop:  make(chan struct{}),
+		cfg:        cfg,
+		encMode:    enc,
+		hbStop:     make(chan struct{}),
+		hbInterval: 30,
 	}
 	c.signKey.Set(cfg.SignKey)
 	c.versionKey.Set(cfg.VersionKey)
@@ -47,10 +49,10 @@ func (c *XlmClient) setErr(r int, cat, msg string, hs, ac int) {
 	c.lastErr = ErrorInfo{Result: r, Category: cat, Message: msg, HttpStatus: hs, ApiCode: ac}
 }
 
-func (c *XlmClient) LastError() string      { return c.lastErr.Message }
-func (c *XlmClient) IsLoggedIn() bool        { return !c.sessionTok.Empty() }
-func (c *XlmClient) ts() string              { return fmt.Sprintf("%d", time.Now().Unix()) }
-func (c *XlmClient) nonce() string           { return uuid4() }
+func (c *XlmClient) LastError() string { return c.lastErr.Message }
+func (c *XlmClient) IsLoggedIn() bool  { return !c.sessionTok.Empty() }
+func (c *XlmClient) ts() string        { return fmt.Sprintf("%d", time.Now().Unix()) }
+func (c *XlmClient) nonce() string     { return uuid4() }
 
 func (c *XlmClient) hdrs(path, body string, ns bool, ts, nonce string) map[string]string {
 	h := map[string]string{
@@ -181,7 +183,8 @@ func (c *XlmClient) GetConfig() int {
 	}
 	resp := postJson(c.cfg.BaseUrl, "/public/client/config", "", h, c.cfg.TimeoutMs)
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		c.setErr(ResultErrorHttp, "http", resp.Body, resp.StatusCode, 0); return ResultErrorHttp
+		c.setErr(ResultErrorHttp, "http", resp.Body, resp.StatusCode, 0)
+		return ResultErrorHttp
 	}
 	if r := c.checkCode(resp.Body); r != ResultOk {
 		return r
@@ -203,7 +206,8 @@ func (c *XlmClient) GetConfig() int {
 
 func (c *XlmClient) Register(r RegisterRequest) int {
 	if r.Username == "" || r.Password == "" {
-		c.setErr(ResultErrorInvalidArgument, "argument", "required", 0, 0); return ResultErrorInvalidArgument
+		c.setErr(ResultErrorInvalidArgument, "argument", "required", 0, 0)
+		return ResultErrorInvalidArgument
 	}
 	body := fmt.Sprintf(`{"username":"%s","password":"%s"}`, r.Username, r.Password)
 	r2, _ := c.send("POST", "/client/register", body, false)
@@ -212,7 +216,8 @@ func (c *XlmClient) Register(r RegisterRequest) int {
 
 func (c *XlmClient) ChangePassword(r ChangePasswordRequest) int {
 	if r.Username == "" || r.OldPassword == "" || r.NewPassword == "" {
-		c.setErr(ResultErrorInvalidArgument, "argument", "required", 0, 0); return ResultErrorInvalidArgument
+		c.setErr(ResultErrorInvalidArgument, "argument", "required", 0, 0)
+		return ResultErrorInvalidArgument
 	}
 	body := fmt.Sprintf(`{"username":"%s","old_password":"%s","new_password":"%s"}`, r.Username, r.OldPassword, r.NewPassword)
 	r2, _ := c.send("POST", "/client/change-password", body, false)
@@ -221,7 +226,8 @@ func (c *XlmClient) ChangePassword(r ChangePasswordRequest) int {
 
 func (c *XlmClient) ResetRequest(r ResetRequestInput) int {
 	if r.Username == "" {
-		c.setErr(ResultErrorInvalidArgument, "argument", "required", 0, 0); return ResultErrorInvalidArgument
+		c.setErr(ResultErrorInvalidArgument, "argument", "required", 0, 0)
+		return ResultErrorInvalidArgument
 	}
 	r2, _ := c.send("POST", "/client/reset/request", fmt.Sprintf(`{"username":"%s"}`, r.Username), false)
 	return r2
@@ -229,7 +235,8 @@ func (c *XlmClient) ResetRequest(r ResetRequestInput) int {
 
 func (c *XlmClient) VerifyReset(r VerifyResetInput) int {
 	if r.Username == "" || r.Method == "" {
-		c.setErr(ResultErrorInvalidArgument, "argument", "required", 0, 0); return ResultErrorInvalidArgument
+		c.setErr(ResultErrorInvalidArgument, "argument", "required", 0, 0)
+		return ResultErrorInvalidArgument
 	}
 	r2, resp := c.send("POST", "/client/reset/verify", fmt.Sprintf(`{"username":"%s","method":"%s"}`, r.Username, r.Method), false)
 	if r2 == ResultOk {
@@ -242,7 +249,8 @@ func (c *XlmClient) VerifyReset(r VerifyResetInput) int {
 
 func (c *XlmClient) SetPassword(r SetPasswordInput) int {
 	if r.Username == "" || r.ResetToken == "" || r.NewPassword == "" {
-		c.setErr(ResultErrorInvalidArgument, "argument", "required", 0, 0); return ResultErrorInvalidArgument
+		c.setErr(ResultErrorInvalidArgument, "argument", "required", 0, 0)
+		return ResultErrorInvalidArgument
 	}
 	body := fmt.Sprintf(`{"username":"%s","reset_token":"%s","new_password":"%s"}`, r.Username, r.ResetToken, r.NewPassword)
 	r2, _ := c.send("POST", "/client/reset/password", body, false)
@@ -251,7 +259,8 @@ func (c *XlmClient) SetPassword(r SetPasswordInput) int {
 
 func (c *XlmClient) ResetPassword(username string) int {
 	if username == "" {
-		c.setErr(ResultErrorInvalidArgument, "argument", "required", 0, 0); return ResultErrorInvalidArgument
+		c.setErr(ResultErrorInvalidArgument, "argument", "required", 0, 0)
+		return ResultErrorInvalidArgument
 	}
 	return c.ResetRequest(ResetRequestInput{Username: username})
 }
@@ -272,14 +281,21 @@ func (c *XlmClient) LoginAccount(r LoginRequest) (int, Balance) {
 	}
 	t := jsonGetString(resp, "data.token")
 	if t == "" {
-		c.setErr(ResultErrorJson, "json", "no token", 0, 0); return ResultErrorJson, Balance{}
+		c.setErr(ResultErrorJson, "json", "no token", 0, 0)
+		return ResultErrorJson, Balance{}
 	}
 	c.sessionTok.Set(t)
-	return ResultOk, Balance{
-		BalanceTime:      jsonGetInt(resp, "data.balance_time"),
-		BalancePoints:    jsonGetInt(resp, "data.balance_points"),
+	balance := Balance{
+		BalanceTime:       jsonGetInt(resp, "data.balance_time"),
+		BalancePoints:     jsonGetInt(resp, "data.balance_points"),
 		HeartbeatInterval: jsonGetInt(resp, "data.heartbeat_interval", jsonGetInt(resp, "data.next_heartbeat")),
 	}
+	if balance.HeartbeatInterval > 0 {
+		c.hbMu.Lock()
+		c.hbInterval = balance.HeartbeatInterval
+		c.hbMu.Unlock()
+	}
+	return ResultOk, balance
 }
 
 func (c *XlmClient) Authorize(r AuthorizeRequest) (int, AccessDecision) {
@@ -336,18 +352,25 @@ func (c *XlmClient) Ping() int {
 	return ResultOk
 }
 
-func (c *XlmClient) Heartbeat() (int, Balance) {
+func (c *XlmClient) Heartbeat() (int, HeartbeatStatus) {
 	r2, resp := c.send("POST", "/client/heartbeat", "{}", true)
 	if r2 != ResultOk {
-		return r2, Balance{}
+		return r2, HeartbeatStatus{}
 	}
 	if r2 = c.checkCode(resp); r2 != ResultOk {
-		return r2, Balance{}
+		return r2, HeartbeatStatus{}
 	}
-	return ResultOk, Balance{
-		BalanceTime:   jsonGetInt(resp, "data.balance_time"),
-		BalancePoints: jsonGetInt(resp, "data.balance_points"),
+	status := HeartbeatStatus{
+		ServerTime:    jsonGetInt64(resp, "data.server_time"),
+		SessionStatus: jsonGetString(resp, "data.session_status"),
+		NextHeartbeat: jsonGetInt(resp, "data.next_heartbeat"),
 	}
+	if status.NextHeartbeat > 0 {
+		c.hbMu.Lock()
+		c.hbInterval = status.NextHeartbeat
+		c.hbMu.Unlock()
+	}
+	return ResultOk, status
 }
 
 func (c *XlmClient) SetHeartbeatCallback(cb HeartbeatCallback) int {
@@ -357,10 +380,7 @@ func (c *XlmClient) SetHeartbeatCallback(cb HeartbeatCallback) int {
 	return ResultOk
 }
 
-func (c *XlmClient) StartHeartbeat(interval int) int {
-	if interval <= 0 {
-		interval = 30
-	}
+func (c *XlmClient) StartHeartbeat() int {
 	c.hbMu.Lock()
 	if c.hbThread != nil {
 		c.hbMu.Unlock()
@@ -376,8 +396,32 @@ func (c *XlmClient) StartHeartbeat(interval int) int {
 	go func() {
 		defer c.hbThread.Done()
 		for {
+			r2, status := c.Heartbeat()
 			c.hbMu.Lock()
-			delay := interval
+			if r2 == ResultOk {
+				c.hbFails = 0
+			} else {
+				c.hbFails++
+			}
+			cb := c.hbCb
+			c.hbMu.Unlock()
+			if cb != nil {
+				var heartbeatStatus *HeartbeatStatus
+				if r2 == ResultOk {
+					heartbeatStatus = &status
+				}
+				var ei *ErrorInfo
+				if r2 != ResultOk {
+					ei = &c.lastErr
+				}
+				cb(r2, heartbeatStatus, ei)
+			}
+
+			c.hbMu.Lock()
+			delay := c.hbInterval
+			if delay <= 0 {
+				delay = 30
+			}
 			if c.hbFails >= 3 {
 				delay *= 4
 			} else if c.hbFails >= 2 {
@@ -388,26 +432,6 @@ func (c *XlmClient) StartHeartbeat(interval int) int {
 			case <-time.After(time.Duration(delay) * time.Second):
 			case <-c.hbStop:
 				return
-			}
-			r2, bal := c.Heartbeat()
-			c.hbMu.Lock()
-			if r2 == ResultOk {
-				c.hbFails = 0
-			} else {
-				c.hbFails++
-			}
-			cb := c.hbCb
-			c.hbMu.Unlock()
-			if cb != nil {
-				var b *Balance
-				if r2 == ResultOk {
-					b = &bal
-				}
-				var ei *ErrorInfo
-				if r2 != ResultOk {
-					ei = &c.lastErr
-				}
-				cb(r2, b, ei)
 			}
 		}
 	}()

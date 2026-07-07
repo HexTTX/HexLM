@@ -15,8 +15,9 @@ public class XlmClient : IXlmClient
     private byte[]? _reqPrivateKey;
     private CancellationTokenSource? _hbCts;
     private int _hbFailCount;
-    private Action<XlmResult, Balance?, ErrorInfo?>? _hbCallback;
+    private Action<XlmResult, HeartbeatStatus?, ErrorInfo?>? _hbCallback;
     private readonly object _hbLock = new();
+    private int _hbIntervalSeconds = 30;
     private string _encMode = "plain";
     private string _lastErr = "";
     private ErrorInfo _lastErrInfo = new();
@@ -177,6 +178,7 @@ public class XlmClient : IXlmClient
         b.BalanceTime = JsonHelper.GetInt(resp, "data.balance_time");
         b.BalancePoints = JsonHelper.GetInt(resp, "data.balance_points");
         b.HeartbeatInterval = JsonHelper.GetInt(resp, "data.heartbeat_interval");
+        if (b.HeartbeatInterval > 0) _hbIntervalSeconds = b.HeartbeatInterval;
         return XlmResult.Ok;
     }
 
@@ -213,14 +215,16 @@ public class XlmClient : IXlmClient
         return (int)_http.GetJson("/ping", h).StatusCode == 200 ? XlmResult.Ok : XlmResult.ErrorHttp;
     }
 
-    public XlmResult Heartbeat(out Balance b)
+    public XlmResult Heartbeat(out HeartbeatStatus status)
     {
-        b = new Balance();
+        status = new HeartbeatStatus();
         var result = Send("POST", "/client/heartbeat", "{}", true, out var resp);
         if (result != XlmResult.Ok) return result;
         var r2 = ParseCode(resp); if (r2 != XlmResult.Ok) return r2;
-        b.BalanceTime = JsonHelper.GetInt(resp, "data.balance_time");
-        b.BalancePoints = JsonHelper.GetInt(resp, "data.balance_points");
+        status.ServerTime = JsonHelper.GetInt64(resp, "data.server_time");
+        status.SessionStatus = JsonHelper.GetString(resp, "data.session_status");
+        status.NextHeartbeat = JsonHelper.GetInt(resp, "data.next_heartbeat");
+        if (status.NextHeartbeat > 0) _hbIntervalSeconds = status.NextHeartbeat;
         return XlmResult.Ok;
     }
 
@@ -289,12 +293,11 @@ public class XlmClient : IXlmClient
         return Send("DELETE", $"/client/storage/{key}", "{}", true, out _);
     }
 
-    public XlmResult SetHeartbeatCallback(Action<XlmResult, Balance?, ErrorInfo?>? callback)
+    public XlmResult SetHeartbeatCallback(Action<XlmResult, HeartbeatStatus?, ErrorInfo?>? callback)
     { lock (_hbLock) { _hbCallback = callback; } return XlmResult.Ok; }
 
-    public XlmResult StartHeartbeat(int intervalSeconds)
+    public XlmResult StartHeartbeat()
     {
-        if (intervalSeconds <= 0) intervalSeconds = 30;
         lock (_hbLock) { if (_hbCts != null) { SetError(XlmResult.ErrorState, "state", "heartbeat already running"); return XlmResult.ErrorState; } _hbCts = new CancellationTokenSource(); }
         _hbFailCount = 0;
         var ct = _hbCts.Token;
@@ -304,13 +307,15 @@ public class XlmClient : IXlmClient
             {
                 while (!ct.IsCancellationRequested)
                 {
+                    var result = Heartbeat(out var status);
+                    if (result == XlmResult.Ok) _hbFailCount = 0; else _hbFailCount++;
+                    Action<XlmResult, HeartbeatStatus?, ErrorInfo?>? cb;
+                    lock (_hbLock) { cb = _hbCallback; }
+                    if (cb != null) cb(result, result == XlmResult.Ok ? status : null, result == XlmResult.Ok ? null : LastErrorInfo);
+
+                    var intervalSeconds = _hbIntervalSeconds > 0 ? _hbIntervalSeconds : 30;
                     var delay = intervalSeconds * (_hbFailCount switch { 0 or 1 => 1, 2 => 2, _ => 4 });
                     await Task.Delay(delay * 1000, ct).ConfigureAwait(false);
-                    var result = Heartbeat(out var balance);
-                    if (result == XlmResult.Ok) _hbFailCount = 0; else _hbFailCount++;
-                    Action<XlmResult, Balance?, ErrorInfo?>? cb;
-                    lock (_hbLock) { cb = _hbCallback; }
-                    if (cb != null) cb(result, result == XlmResult.Ok ? balance : null, result == XlmResult.Ok ? null : LastErrorInfo);
                 }
             }
             catch (OperationCanceledException) { }
