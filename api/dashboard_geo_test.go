@@ -52,6 +52,19 @@ func TestGetDashboardGeoMapRejectsUnknownAdcode(t *testing.T) {
 	require.Contains(t, recorder.Body.String(), "unsupported map adcode")
 }
 
+func TestDashboardGeoMapWorldURLUsesAvailableEChartsMapPackage(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	recorder := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(recorder)
+	c.Request = httptest.NewRequest(http.MethodGet, "/api/v1/dashboard/geo-map?world=true", nil)
+
+	targetURL, ok := dashboardGeoMapURL(c)
+
+	require.True(t, ok)
+	require.Equal(t, "https://cdn.jsdelivr.net/npm/echarts@4.9.0/map/json/world.json", targetURL)
+}
+
 func TestGetDashboardGeoMapUsesTimeoutClient(t *testing.T) {
 	require.LessOrEqual(t, geoMapHTTPClient.Timeout, 5*time.Second)
 }

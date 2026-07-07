@@ -13,7 +13,7 @@ import (
 
 var geoMapHTTPClient = &http.Client{Timeout: 5 * time.Second}
 var geoMapDataVBaseURL = "https://geo.datav.aliyun.com/areas_v3/bound"
-var geoMapWorldURL = "https://cdn.jsdelivr.net/npm/echarts@6.1.0/map/json/world.json"
+var geoMapWorldURL = "https://cdn.jsdelivr.net/npm/echarts@4.9.0/map/json/world.json"
 
 var allowedGeoMapAdcodes = map[int]struct{}{
 	100000: {},
