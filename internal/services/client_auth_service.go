@@ -3,6 +3,7 @@ package services
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -11,7 +12,9 @@ import (
 	"hexlm/database/models"
 	"hexlm/internal/biztime"
 	"hexlm/internal/kit"
+	"hexlm/internal/kit/queue"
 
+	"github.com/google/uuid"
 	"go.uber.org/zap"
 	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
@@ -59,6 +62,25 @@ var (
 )
 
 const AccountLoginStatsPersistInterval = 5 * time.Minute
+
+const ClientLoginLogTaskType = "client_login_log"
+
+var enqueueClientLoginLogTask = func(input LoginLogInput) (bool, error) {
+	if !queue.IsInitialized() || queue.Global == nil {
+		return false, nil
+	}
+	payload, err := json.Marshal(input)
+	if err != nil {
+		return true, err
+	}
+	return true, queue.Global.Enqueue(queue.Task{
+		ID:        uuid.New().String(),
+		Type:      ClientLoginLogTaskType,
+		Payload:   payload,
+		MaxRetry:  3,
+		CreatedAt: time.Now(),
+	})
+}
 
 // ClientAuthService 客户端认证服务
 type ClientAuthService struct {
@@ -1727,6 +1749,20 @@ func (s *ClientAuthService) CreateRegisterLog(input RegisterLogInput) error {
 
 // CreateLoginLog 创建客户端登录日志。
 func (s *ClientAuthService) CreateLoginLog(input LoginLogInput) error {
+	queued, err := enqueueClientLoginLogTask(input)
+	if queued && err == nil {
+		return nil
+	}
+	if err != nil {
+		kit.Logger.Warn("客户端登录日志入队失败，回退同步写入",
+			zap.String("app_id", input.AppID),
+			zap.String("user_id", input.UserID),
+			zap.Error(err))
+	}
+	return s.createLoginLog(input)
+}
+
+func (s *ClientAuthService) createLoginLog(input LoginLogInput) error {
 	loginLog := models.LoginLog{
 		AppID:         input.AppID,
 		UserID:        input.UserID,
@@ -1743,6 +1779,19 @@ func (s *ClientAuthService) CreateLoginLog(input LoginLogInput) error {
 	}
 
 	return s.db.Create(&loginLog).Error
+}
+
+// RegisterClientLoginLogQueueHandler registers the client login-log queue handler.
+func RegisterClientLoginLogQueueHandler() {
+	queue.RegisterHandler(ClientLoginLogTaskType, handleClientLoginLogTask)
+}
+
+func handleClientLoginLogTask(task queue.Task) error {
+	var input LoginLogInput
+	if err := json.Unmarshal(task.Payload, &input); err != nil {
+		return err
+	}
+	return NewClientAuthService(selectServiceDB()).createLoginLog(input)
 }
 
 // CreateAuthQueryLog 创建客户端授权查询日志。

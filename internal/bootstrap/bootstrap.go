@@ -119,26 +119,27 @@ func InitAlert() {
 		DedupWindow: time.Duration(config.GetAlertDedupWindow()) * time.Second,
 		SendTimeout: time.Duration(config.GetAlertSendTimeout()) * time.Second,
 	})
-		if core.DB != nil {
-			alert.ConfigureOutbox(systemWebhookAlertOutbox{
-				service: services.NewSystemWebhookService(core.DB),
-			})
-		}
+	if core.DB != nil {
+		alert.ConfigureOutbox(systemWebhookAlertOutbox{
+			service: services.NewSystemWebhookService(core.DB),
+		})
 	}
+}
 
-	// InitQueue 初始化全局任务队列。
-	// 根据配置选择驱动（memory / sqlite），注册告警处理器。
-	func InitQueue() {
-		driver := config.GetQueueDriver()
-		workers := config.GetQueueWorkers()
-		size := config.GetQueueSize()
-		if err := queue.Init(driver, core.DB, workers, size); err != nil {
-			kit.SugaredLogger.Warnf("[队列] 初始化失败: %v", err)
-			return
-		}
-		// 注册告警处理器，使 alert 发送走队列
-		alert.RegisterQueueHandler()
+// InitQueue 初始化全局任务队列。
+// 根据配置选择驱动（memory / sqlite），注册告警处理器。
+func InitQueue() {
+	driver := config.GetQueueDriver()
+	workers := config.GetQueueWorkers()
+	size := config.GetQueueSize()
+	if err := queue.Init(driver, core.DB, workers, size); err != nil {
+		kit.SugaredLogger.Warnf("[队列] 初始化失败: %v", err)
+		return
 	}
+	// 注册队列处理器，使告警与客户端登录日志发送走队列
+	alert.RegisterQueueHandler()
+	services.RegisterClientLoginLogQueueHandler()
+}
 
 // InitIPRegion 初始化 IP 地区解析服务
 func InitIPRegion() {

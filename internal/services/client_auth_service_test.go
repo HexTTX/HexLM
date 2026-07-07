@@ -1691,6 +1691,42 @@ func TestClientAuthServiceCreateRegisterAndLoginLog(t *testing.T) {
 	require.Equal(t, "bad credentials", loginLog.ErrorMsg)
 }
 
+func TestClientAuthServiceCreateLoginLogEnqueuesWhenQueueReady(t *testing.T) {
+	db := setupClientAuthServiceTestDB(t)
+	service := NewClientAuthService(db)
+	oldEnqueue := enqueueClientLoginLogTask
+	t.Cleanup(func() { enqueueClientLoginLogTask = oldEnqueue })
+
+	var queued LoginLogInput
+	enqueueClientLoginLogTask = func(input LoginLogInput) (bool, error) {
+		queued = input
+		return true, nil
+	}
+
+	require.NoError(t, service.CreateLoginLog(LoginLogInput{
+		AppID:         "app-login-log-queued",
+		UserID:        "user-login-log-queued",
+		Username:      "queued_login_user",
+		DeviceID:      "device-login-log-queued",
+		IP:            "127.0.0.15",
+		UserAgent:     "login-agent",
+		DeviceInfo:    "Windows",
+		ClientIP:      "127.0.0.16",
+		ClientVersion: "1.0.2",
+		LoginMethod:   "password",
+		Status:        "success",
+	}))
+
+	require.Equal(t, "app-login-log-queued", queued.AppID)
+	require.Equal(t, "user-login-log-queued", queued.UserID)
+
+	var count int64
+	require.NoError(t, db.Model(&models.LoginLog{}).
+		Where("app_id = ? AND user_id = ?", "app-login-log-queued", "user-login-log-queued").
+		Count(&count).Error)
+	require.Equal(t, int64(0), count)
+}
+
 func TestClientAuthServiceCreateAuthQueryLog(t *testing.T) {
 	db := setupClientAuthServiceTestDB(t)
 	service := NewClientAuthService(db)
