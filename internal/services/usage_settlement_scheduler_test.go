@@ -76,3 +76,37 @@ func TestRunUsageSettlementOnceSkipsAlreadySettledSessions(t *testing.T) {
 	require.Equal(t, 0, result.Settled)
 	require.Equal(t, 0, result.DeductedTime)
 }
+
+func TestRunUsageSettlementOnceSettlesUnclosedOfflineSessions(t *testing.T) {
+	db := setupUsageSettlementSchedulerTestDB(t)
+	now := time.Date(2026, 7, 7, 12, 0, 0, 0, time.UTC)
+	app := models.App{AppID: "app-offline-unclosed", BillingMode: "time"}
+	user := models.LicenseUser{UserID: "user-offline-unclosed", AppID: app.AppID, Username: "offline_unclosed_user", Status: models.UserStatusActive, BalanceTime: 10}
+	session := models.Session{
+		SessionID:       "session-offline-unclosed",
+		AppID:           app.AppID,
+		UserID:          user.UserID,
+		SessionToken:    "token-offline-unclosed",
+		Status:          models.SessionStatusOffline,
+		LastHeartbeatAt: now,
+		LastSettledAt:   now.Add(-2 * time.Minute),
+	}
+	require.NoError(t, db.Create(&app).Error)
+	require.NoError(t, db.Create(&user).Error)
+	require.NoError(t, db.Create(&session).Error)
+
+	result, err := RunUsageSettlementOnce(db, now)
+	require.NoError(t, err)
+	require.Equal(t, 1, result.Scanned)
+	require.Equal(t, 1, result.Settled)
+	require.Equal(t, 2, result.DeductedTime)
+
+	var storedUser models.LicenseUser
+	require.NoError(t, db.Where("user_id = ?", user.UserID).First(&storedUser).Error)
+	require.Equal(t, 8, storedUser.BalanceTime)
+
+	var storedSession models.Session
+	require.NoError(t, db.Where("session_id = ?", session.SessionID).First(&storedSession).Error)
+	require.Equal(t, models.SessionStatusOffline, storedSession.Status)
+	require.True(t, storedSession.LastSettledAt.Equal(now))
+}
