@@ -41,6 +41,8 @@ const (
 
 	// Nonce 缓存过期时间（秒）
 	NonceCacheExpiry = 600 // 10分钟
+	// DefaultNonceStoreMaxEntries 是单机内存 nonce store 的默认容量。
+	DefaultNonceStoreMaxEntries = 100000
 
 	// 请求体最大大小（10MB）
 	MaxRequestBodySize = 10 * 1024 * 1024
@@ -64,13 +66,19 @@ const (
 // ========== Nonce 缓存（防重放攻击）==========
 
 type nonceCache struct {
-	mu     sync.RWMutex
-	nonces map[string]int64 // nonce -> 过期时间戳
-	ticker *time.Ticker     // 定期清理任务
+	mu      sync.RWMutex
+	nonces  map[string]int64 // nonce -> 过期时间戳
+	ticker  *time.Ticker     // 定期清理任务
+	maxSize int
 }
 
-var globalNonceCache = &nonceCache{
-	nonces: make(map[string]int64),
+var globalNonceCache = newNonceCache(DefaultNonceStoreMaxEntries)
+
+func newNonceCache(maxSize int) *nonceCache {
+	return &nonceCache{
+		nonces:  make(map[string]int64),
+		maxSize: maxSize,
+	}
 }
 
 // startCleanupTask 启动定期清理任务
@@ -89,10 +97,28 @@ func (nc *nonceCache) cleanupExpired() {
 	defer nc.mu.Unlock()
 
 	now := time.Now().Unix()
+	nc.cleanupExpiredLocked(now)
+}
+
+func (nc *nonceCache) cleanupExpiredLocked(now int64) {
 	for k, v := range nc.nonces {
 		if v < now {
 			delete(nc.nonces, k)
 		}
+	}
+}
+
+func (nc *nonceCache) evictEarliestLocked() {
+	var earliestKey string
+	var earliestExpire int64
+	for k, v := range nc.nonces {
+		if earliestKey == "" || v < earliestExpire {
+			earliestKey = k
+			earliestExpire = v
+		}
+	}
+	if earliestKey != "" {
+		delete(nc.nonces, earliestKey)
 	}
 }
 
@@ -101,9 +127,21 @@ func (nc *nonceCache) CheckAndSet(nonce string, expireAt int64) bool {
 	nc.mu.Lock()
 	defer nc.mu.Unlock()
 
+	now := time.Now().Unix()
+
 	// 检查是否已存在
-	if _, exists := nc.nonces[nonce]; exists {
-		return false // 重放攻击
+	if existingExpireAt, exists := nc.nonces[nonce]; exists {
+		if existingExpireAt >= now {
+			return false // 重放攻击
+		}
+		delete(nc.nonces, nonce)
+	}
+
+	if nc.maxSize > 0 && len(nc.nonces) >= nc.maxSize {
+		nc.cleanupExpiredLocked(now)
+		if len(nc.nonces) >= nc.maxSize {
+			nc.evictEarliestLocked()
+		}
 	}
 
 	// 记录新 nonce
@@ -120,8 +158,8 @@ func StartNonceCleanupTask() {
 const nonceCacheKeyPrefix = "nonce:"
 
 // checkAndSetNonce 记录 nonce 用于防重放。
-// 优先使用全局共享缓存 kit.GlobalCache（多实例部署接入 Redis 后可跨实例防重放），
-// 共享缓存未初始化或调用出错时回退到进程内 nonceCache（单实例兜底，与既有行为一致）。
+// Redis 可用时使用全局共享缓存 kit.GlobalCache（多实例部署接入 Redis 后可跨实例防重放），
+// Redis 未启用或调用出错时回退到进程内专用 nonce store，避免挤占业务缓存容量。
 // 返回 true 表示 nonce 未被使用过（新请求），false 表示重放。
 func checkAndSetNonce(ctx context.Context, appID, nonce string) bool {
 	if ctx == nil {
@@ -130,11 +168,11 @@ func checkAndSetNonce(ctx context.Context, appID, nonce string) bool {
 	cacheKey := nonceCacheKeyPrefix + appID + ":" + nonce
 	ttl := time.Duration(NonceCacheExpiry) * time.Second
 
-	if kit.GlobalCache != nil {
+	if core.RedisEnabled && kit.GlobalCache != nil {
 		if ok, err := kit.GlobalCache.SetNX(ctx, cacheKey, "1", ttl); err == nil {
 			return ok
 		}
-		// 共享缓存出错，回退到进程内缓存（降级，仍提供单实例防重放）
+		// Redis 路径出错，回退到进程内专用 nonce store（降级，仍提供单实例防重放）
 	}
 
 	return globalNonceCache.CheckAndSet(appID+":"+nonce, time.Now().Unix()+NonceCacheExpiry)

@@ -5,20 +5,27 @@ import (
 	"testing"
 	"time"
 
+	"hexlm/database/core"
 	"hexlm/internal/kit"
 
 	"github.com/stretchr/testify/require"
 )
 
-// TestCheckAndSetNonceUsesSharedCache 验证 nonce 防重放接入共享缓存后的行为：
-//   - kit.GlobalCache 可用时，走 SetNX 原子路径（跨实例防重放的基础）；
+// TestCheckAndSetNonceUsesDedicatedStoreWhenRedisDisabled 验证 Redis 未启用时，
+// nonce 防重放不消耗 kit.GlobalCache 的通用内存容量：
+//   - kit.GlobalCache 可用但只是内存降级时，走专用 nonce store；
 //   - 同一 (appID, nonce) 第二次调用必须返回 false；
-//   - nonce 落在 kit.GlobalCache，而非进程内 globalNonceCache（证明走了共享路径）。
-func TestCheckAndSetNonceUsesSharedCache(t *testing.T) {
+//   - nonce 不落在 kit.GlobalCache，避免挤占 session/user/app cache。
+func TestCheckAndSetNonceUsesDedicatedStoreWhenRedisDisabled(t *testing.T) {
 	// 保存并替换全局缓存为全新内存实例
 	oldCache := kit.GlobalCache
+	oldRedisEnabled := core.RedisEnabled
 	kit.GlobalCache = kit.NewCacheManager(kit.NewMemoryCache(), nil)
-	t.Cleanup(func() { kit.GlobalCache = oldCache })
+	core.RedisEnabled = false
+	t.Cleanup(func() {
+		kit.GlobalCache = oldCache
+		core.RedisEnabled = oldRedisEnabled
+	})
 
 	// 清空进程内兜底缓存，确保它不会干扰断言
 	globalNonceCache.mu.Lock()
@@ -33,16 +40,14 @@ func TestCheckAndSetNonceUsesSharedCache(t *testing.T) {
 	ok := checkAndSetNonce(ctx, appID, nonce)
 	require.True(t, ok, "首次记录 nonce 应返回 true")
 
-	// 共享缓存中应存在该 nonce
 	exists, err := kit.GlobalCache.Exists(ctx, nonceCacheKeyPrefix+appID+":"+nonce)
 	require.NoError(t, err)
-	require.True(t, exists, "nonce 应已写入共享缓存")
+	require.False(t, exists, "nonce 不应写入通用内存缓存")
 
-	// 进程内兜底缓存不应包含该 nonce（证明走了共享路径而非回退）
 	globalNonceCache.mu.RLock()
-	_, inFallback := globalNonceCache.nonces[appID+":"+nonce]
+	_, inDedicatedStore := globalNonceCache.nonces[appID+":"+nonce]
 	globalNonceCache.mu.RUnlock()
-	require.False(t, inFallback, "不应回退到进程内缓存")
+	require.True(t, inDedicatedStore, "nonce 应写入专用 nonce store")
 
 	// 第二次：重放，应拒绝
 	ok = checkAndSetNonce(ctx, appID, nonce)
