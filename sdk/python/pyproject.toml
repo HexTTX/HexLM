@@ -3,6 +3,7 @@ name = "xlm-runtime"
 version = "0.1.0"
 description = "HexLM XLM Runtime SDK"
 requires-python = ">=3.11"
+dependencies = ["blake3>=1.0.0"]
 
 [build-system]
 requires = ["setuptools"]

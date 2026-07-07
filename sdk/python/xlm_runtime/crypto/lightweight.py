@@ -1,7 +1,5 @@
 import os
 import base64
-import hashlib
-import hmac
 
 CONTEXT = b"HEXLM-LIGHTWEIGHT-XOR"
 NONCE_SIZE = 16
@@ -13,26 +11,15 @@ def is_lightweight(mode: str) -> bool:
 
 
 def _derive_key_stream(key16: bytes, nonce: bytes, needed: int) -> bytes:
-    """Derive keystream using Blake3 KDF or HMAC-SHA256 fallback."""
-    total = NONCE_SIZE + needed
-    blocks = (total + BLOCK_SIZE - 1) // BLOCK_SIZE
-    result = b""
-
+    """Derive the HexLM lightweight stream with the backend Blake3 KDF."""
     try:
         import blake3
-        hasher = blake3.blake3(key=key16)
-        for counter in range(blocks):
-            input_data = key16 + nonce + counter.to_bytes(4, "little")
-            h = blake3.blake3(input_data).digest()
-            result += h[:BLOCK_SIZE]
-    except ImportError:
-        # Fallback: HMAC-SHA256-based KDF
-        for counter in range(blocks):
-            msg = key16 + nonce + counter.to_bytes(4, "little")
-            h = hmac.new(key16, msg, hashlib.sha256).digest()
-            result += h[:BLOCK_SIZE]
-
-    return result
+    except ImportError as exc:
+        raise RuntimeError("blake3 package is required for lightweight mode") from exc
+    return blake3.blake3(
+        key16 + nonce,
+        derive_key_context=CONTEXT.decode("utf-8"),
+    ).digest(length=needed)
 
 
 def encrypt(plaintext: str, version_key: str) -> tuple[bool, str, str]:
@@ -43,7 +30,7 @@ def encrypt(plaintext: str, version_key: str) -> tuple[bool, str, str]:
         plain = plaintext.encode("utf-8")
         stream = _derive_key_stream(key16, nonce, len(plain))
 
-        cipher = bytes(a ^ b for a, b in zip(plain, stream[NONCE_SIZE:]))
+        cipher = bytes(a ^ b for a, b in zip(plain, stream))
         payload = nonce + cipher
         return True, base64.b64encode(payload).decode(), ""
     except Exception as e:
@@ -62,7 +49,7 @@ def decrypt(encrypted: str, version_key: str) -> tuple[bool, str, str]:
         cipher = data[NONCE_SIZE:]
         stream = _derive_key_stream(key16, nonce, len(cipher))
 
-        plain = bytes(a ^ b for a, b in zip(cipher, stream[NONCE_SIZE:]))
+        plain = bytes(a ^ b for a, b in zip(cipher, stream))
         return True, plain.decode("utf-8"), ""
     except Exception as e:
         return False, "", str(e)

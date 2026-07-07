@@ -64,7 +64,7 @@ sdk/python/
     client.py        # 主实现
     models.py        # 数据模型
     keystore.py      # 密钥保护
-    sign.py          # HMAC 签名
+    sign.py          # Blake3 请求签名
     transport.py     # HTTP 传输
     json_helper.py   # JSON 工具
     crypto/          # 加密模块
@@ -75,7 +75,7 @@ sdk/python/
 ## 构建与测试
 
 ```bash
-pip install cryptography
+pip install cryptography blake3
 cd sdk/python && python tests/test_client.py
 ```
 
@@ -88,3 +88,4 @@ export XLM_USERNAME=user
 export XLM_PASSWORD=pass
 python examples/console_client.py
 ```
+

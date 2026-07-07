@@ -7,8 +7,13 @@ def hmac_sha256_hex(key: str, message: str) -> str:
     ).hexdigest()
 
 
+def blake3_hex(message: str) -> str:
+    import blake3
+    return blake3.blake3(message.encode("utf-8")).hexdigest()
+
+
 def calc_sign(path: str, body: str, ts: str, nonce: str, sign_key: str) -> str:
-    return hmac_sha256_hex(sign_key, path + body + ts + nonce)
+    return blake3_hex(path + body + ts + nonce + sign_key)
 
 
 def mode_requires_sign(enc_mode: str) -> bool:

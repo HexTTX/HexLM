@@ -4,6 +4,8 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
+
+	"github.com/zeebo/blake3"
 )
 
 func hmacSha256Hex(key, message string) string {
@@ -12,8 +14,13 @@ func hmacSha256Hex(key, message string) string {
 	return hex.EncodeToString(mac.Sum(nil))
 }
 
+func blake3Hex(message string) string {
+	sum := blake3.Sum256([]byte(message))
+	return hex.EncodeToString(sum[:])
+}
+
 func calcSign(path, body, ts, nonce, signKey string) string {
-	return hmacSha256Hex(signKey, path+body+ts+nonce)
+	return blake3Hex(path + body + ts + nonce + signKey)
 }
 
 func modeRequiresSign(encMode string) bool {

@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using Blake3NS = global::Blake3;
 
 namespace XlmRuntime.Internal;
 
@@ -12,10 +13,17 @@ public static class SignHelper
         return Convert.ToHexString(hash).ToLower();
     }
 
+    public static string Blake3Hex(string message)
+    {
+        using var hasher = Blake3NS.Hasher.New();
+        hasher.Update(Encoding.UTF8.GetBytes(message));
+        return Convert.ToHexString(hasher.Finalize().AsSpan()).ToLowerInvariant();
+    }
+
     public static string CalculateRequestSign(string path, string body,
         string timestamp, string nonce, string signKey)
     {
-        return HmacSha256Hex(signKey, path + body + timestamp + nonce);
+        return Blake3Hex(path + body + timestamp + nonce + signKey);
     }
 
     public static bool ModeRequiresSign(string encryptionMode)

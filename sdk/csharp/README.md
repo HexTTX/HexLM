@@ -230,7 +230,7 @@ if (result != XlmResult.Ok)
 当加密模式不是 `plain`/`stone` 且 `SignKey` 非空时，SDK 自动写入 `X-Sign`：
 
 ```
-HMAC-SHA256(path + body + X-Timestamp + X-Nonce + SignKey)
+Blake3(path + body + X-Timestamp + X-Nonce + SignKey)
 ```
 
 ## GetConfig 详细说明

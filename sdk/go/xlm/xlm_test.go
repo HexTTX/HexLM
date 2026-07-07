@@ -316,3 +316,12 @@ func TestGetConfigUsesGETAndVersionID(t *testing.T) {
 		t.Fatalf("GetConfig failed: %d %s", r, c.LastError())
 	}
 }
+
+func TestRequestSignMatchesBackendBlake3Contract(t *testing.T) {
+	body := `{"authCode":"alice","password":"secret"}`
+	got := calcSign("/client/login", body, "1778061600", "nonce123", "sign-secret")
+	want := "69e23922b6af5322b02d975f613112d02de20d07cdeda8f0b9e4921cda1faa74"
+	if got != want {
+		t.Fatalf("unexpected sign: got %s want %s", got, want)
+	}
+}

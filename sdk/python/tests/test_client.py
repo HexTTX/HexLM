@@ -109,6 +109,12 @@ def test_get_config_uses_get_and_version_id():
         client_mod.get_json = old_get
         client_mod.post_json = old_post
 
+
+def test_request_sign_matches_backend_blake3_contract():
+    body = '{"authCode":"alice","password":"secret"}'
+    got = sign.calc_sign("/client/login", body, "1778061600", "nonce123", "sign-secret")
+    assert got == "69e23922b6af5322b02d975f613112d02de20d07cdeda8f0b9e4921cda1faa74"
+
 if __name__ == "__main__":
     tests = [(k,v) for k,v in list(globals().items()) if k.startswith("test_")]
     ok = 0

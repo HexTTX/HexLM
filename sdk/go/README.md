@@ -68,7 +68,7 @@ sdk/go/
     client.go       # 主实现
     crypto.go       # Lightweight / Static / Dynamic 加密
     models.go       # 数据模型
-    sign.go         # HMAC-SHA256 签名
+    sign.go         # Blake3 请求签名
     transport.go    # HTTP 传输
     json_helper.go  # JSON 路径提取
     keystore.go     # XOR 密钥保护
@@ -112,4 +112,4 @@ if result != xlm.ResultOk {
 
 ## X-Sign
 
-HMAC-SHA256(path + body + X-Timestamp + X-Nonce + SignKey)
+Blake3(path + body + X-Timestamp + X-Nonce + SignKey)

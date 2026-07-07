@@ -104,4 +104,12 @@ public class XlmClientTests
         Assert.Contains("X-Version-ID: v1.2.3", seen[0]);
     }
 
+
+    [Fact] public void RequestSign_MatchesBackendBlake3Contract()
+    {
+        var body = "{\"authCode\":\"alice\",\"password\":\"secret\"}";
+        var got = SignHelper.CalculateRequestSign("/client/login", body, "1778061600", "nonce123", "sign-secret");
+        Assert.Equal("69e23922b6af5322b02d975f613112d02de20d07cdeda8f0b9e4921cda1faa74", got);
+    }
+
 }
