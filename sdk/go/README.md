@@ -55,7 +55,7 @@ client.Authorize(xlm.AuthorizeRequest{Action: "run"})
 | 模式 | 加密算法 | 密钥来源 |
 |---|---|---|
 | plain / stone | 无加密 | - |
-| lightweight | HMAC-SHA256 KDF + XOR | GetConfig 或本地配置 version_key |
+| lightweight | Blake3 derive-key + XOR | 宿主预置 VersionKey；GetConfig 不返回 version_key |
 | static | X25519 + AES-128-GCM | GetConfig 获取 consult_key |
 | dynamic | X25519 + AES-128-GCM | GetConfig 获取 consult_key |
 
@@ -68,7 +68,7 @@ sdk/go/
     client.go       # 主实现
     crypto.go       # Lightweight / Static / Dynamic 加密
     models.go       # 数据模型
-    sign.go         # Blake3 请求签名
+    sign.go         # Blake3 请求签名；SignKey 由宿主预置
     transport.go    # HTTP 传输
     json_helper.go  # JSON 路径提取
     keystore.go     # XOR 密钥保护
@@ -113,3 +113,8 @@ if result != xlm.ResultOk {
 ## X-Sign
 
 Blake3(path + body + X-Timestamp + X-Nonce + SignKey)
+
+
+## SignKey / VersionKey 分发
+
+`SignKey` 用于生成 `X-Sign`，`VersionKey` 用于 lightweight 加解密和配置签名校验。二者都属于客户端秘密，不从 `/public/client/config` 的公共响应中默认下发。宿主应通过安装包、环境变量或安全配置预置到 `XlmConfig`。`GetConfig` 只拉取 `encryption_mode`、`consult_key`、计费模式、心跳间隔等公开配置；如果兼容旧服务端返回了 `data.sign_key` / `data.version_key`，SDK 会读取，但新集成不应依赖该行为。

@@ -52,7 +52,7 @@ result, decision = client.authorize(AuthorizeRequest(action="run"))
 | 模式 | 加密算法 | 密钥来源 |
 |---|---|---|
 | plain / stone | 无加密 | - |
-| lightweight | Blake3 derive-key + XOR | GetConfig 或本地配置 version_key |
+| lightweight | Blake3 derive-key + XOR | 宿主预置 version_key；GetConfig 不返回 version_key |
 | static | X25519 + AES-128-GCM | GetConfig 获取 consult_key |
 | dynamic | X25519 + AES-128-GCM | GetConfig 获取 consult_key |
 
@@ -64,7 +64,7 @@ sdk/python/
     client.py        # 主实现
     models.py        # 数据模型
     keystore.py      # 密钥保护
-    sign.py          # Blake3 请求签名
+    sign.py          # Blake3 请求签名；sign_key 由宿主预置
     transport.py     # HTTP 传输
     json_helper.py   # JSON 工具
     crypto/          # 加密模块
@@ -89,3 +89,8 @@ export XLM_PASSWORD=pass
 python examples/console_client.py
 ```
 
+
+
+## sign_key / version_key 分发
+
+`sign_key` 用于生成 `X-Sign`，`version_key` 用于 lightweight 加解密和配置签名校验。二者都属于客户端秘密，不从 `/public/client/config` 的公共响应中默认下发。宿主应通过安装包、环境变量或安全配置预置到 `XlmConfig`。`get_config()` 只拉取 `encryption_mode`、`consult_key`、计费模式、心跳间隔等公开配置；如果兼容旧服务端返回了 `data.sign_key` / `data.version_key`，SDK 会读取，但新集成不应依赖该行为。

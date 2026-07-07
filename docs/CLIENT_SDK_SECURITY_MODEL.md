@@ -59,7 +59,7 @@ NONCE
 PROTOCOL_VERSION
 ```
 
-签名算法短期应沿用当前项目的客户端签名契约：请求头使用 `X-Sign`，签名内容按 `path + body + X-Timestamp + X-Nonce + SignKey` 组合后计算；部分加密模式还支持 `X-Pre-Sign` 快速拒绝。OpenSpec 中提到客户端 API 使用 HMAC-SHA256 属于项目原则口径，后续若要统一算法，应通过 OpenSpec L2 变更明确迁移路径，不能在 SDK 中单边切换。
+签名算法沿用当前后端 `ClientAuth` 契约：请求头使用 `X-Sign`，签名内容按 `path + body + X-Timestamp + X-Nonce + SignKey` 组合后计算 Blake3 十六进制摘要；部分加密模式还支持 `X-Pre-Sign` 快速拒绝。`SignKey` 是请求签名秘密，不属于公共客户端配置默认下发字段，应由宿主通过安装包、环境变量或安全配置预置。
 
 ## Nonce 与时间窗口
 
@@ -188,3 +188,8 @@ SDK 和后端日志都应遵守脱敏规则：
 4. nonce 存储与重放拒绝证据。
 5. 设备密钥注册和轮换。
 6. SDK 风险事件上报。
+
+
+### SignKey 与 VersionKey 分发
+
+`/public/client/config` 是公开配置入口，默认只返回 `encryption_mode`、`consult_key`、计费模式、心跳间隔、公告和升级信息等可公开字段。`SignKey` 用于请求签名，`VersionKey` 用于 lightweight 加解密和配置签名校验，二者都应按客户端秘密处理。SDK 可以保留读取旧响应中 `data.sign_key` / `data.version_key` 的兼容逻辑，但新文档和示例必须要求宿主预置这两个密钥，而不是从公共配置接口自动获取。

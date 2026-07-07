@@ -49,7 +49,7 @@ var config = new XlmConfig
 using var client = new XlmClient(config);
 
 // Step 1: 获取配置
-// 自动从服务端获取 encryption_mode、consult_key、version_key、sign_key
+// 自动从服务端获取 encryption_mode、consult_key；SignKey / VersionKey 由宿主预置
 // 后续所有请求自动使用配置中的加密参数
 client.GetConfig();
 
@@ -77,7 +77,7 @@ client.Logout();
 | 模式 | 加密算法 | 密钥来源 |
 |---|---|---|
 | `plain` / `stone` | 无加密 | — |
-| `lightweight` | Blake3 derive-key + XOR | GetConfig 自动获取或本地配置 version_key |
+| `lightweight` | Blake3 derive-key + XOR | 宿主预置 VersionKey；GetConfig 不返回 version_key |
 | `static` | X25519 + AES-128-GCM | GetConfig 自动获取 consult_key |
 | `dynamic` | X25519 + AES-128-GCM (request/session 生命周期) | GetConfig 自动获取 consult_key |
 
@@ -241,7 +241,7 @@ Blake3(path + body + X-Timestamp + X-Nonce + SignKey)
 |---|---|
 | `data.encryption_mode` | 设置 `EncryptionMode` |
 | `data.consult_key` | 设置 ConsultKey（用于 static/dynamic 模式） |
-| `data.sign_key` | 设置 SignKey（用于签名） |
-| `data.version_key` | 设置 VersionKey（用于 lightweight 模式） |
+| `data.sign_key` | 兼容旧响应；当前公共配置默认不返回请求签名密钥 |
+| `data.version_key` | 兼容旧响应；当前公共配置默认不返回版本密钥 |
 
-如果宿主在 `XlmConfig` 中预先设置了这些字段，`GetConfig` 不会覆盖它们。
+`SignKey` 和 `VersionKey` 属于客户端秘密，应由宿主通过安装包、环境变量或安全配置预置。`GetConfig` 只负责拉取公开配置和协商公钥；如果兼容旧服务端返回了 `data.sign_key` / `data.version_key`，SDK 会读取，但新集成不应依赖公共配置下发这些秘密。

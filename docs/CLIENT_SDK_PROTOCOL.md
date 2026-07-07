@@ -211,3 +211,8 @@ SDK 不应把所有失败都简化为“网络错误”。建议分层处理：
 6. 设备切换和充值接口封装。
 
 后续再补齐离线票据、功能策略表、风险事件表、SDK 策略配置接口和离线回传接口。
+
+
+## 客户端秘密预置
+
+`SignKey` / `VersionKey` 不属于公共配置自动下发内容。SDK 宿主必须在创建客户端时预置：`SignKey` 用于非 `plain`/`stone` 模式的 `X-Sign`，`VersionKey` 用于 `lightweight` 模式和配置签名校验。`/public/client/config` 只提供公开配置和 `static` / `dynamic` 所需的 `consult_key`。
