@@ -266,6 +266,13 @@ func TestSessionServiceDoesNotKeepLegacyHeartbeatBillingHelper(t *testing.T) {
 	require.NotContains(t, string(source), "心跳扣费")
 }
 
+func TestSessionServiceDoesNotExposeHeartbeatResurrectionHelper(t *testing.T) {
+	source, err := os.ReadFile("session_service.go")
+	require.NoError(t, err)
+
+	require.NotContains(t, string(source), "func (s *SessionService) UpdateHeartbeat")
+}
+
 func TestSessionServiceProcessHeartbeatRefreshesSessionCache(t *testing.T) {
 	db := setupSessionServiceTestDB(t)
 	service := NewSessionService(db)

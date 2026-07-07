@@ -538,16 +538,6 @@ func (s *SessionService) CleanAdminOfflineSessions(userID, appID string, now tim
 	return &CleanAdminOfflineSessionsResult{Deleted: result.RowsAffected, HasApps: true}, nil
 }
 
-// UpdateHeartbeat 更新会话心跳
-func (s *SessionService) UpdateHeartbeat(sessionID string) error {
-	return s.db.Model(&models.Session{}).
-		Where("session_id = ?", sessionID).
-		Updates(map[string]interface{}{
-			"last_heartbeat_at": time.Now(),
-			"status":            models.SessionStatusOnline,
-		}).Error
-}
-
 func heartbeatPersistInterval(app *models.App) time.Duration {
 	heartbeatInterval := 60
 	if app != nil && app.HeartbeatInterval > 0 {
