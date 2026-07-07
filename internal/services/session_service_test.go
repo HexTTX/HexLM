@@ -763,12 +763,13 @@ func TestSessionServiceCreateSessionDeletesCacheForConcurrentKickedSessions(t *t
 	require.NoError(t, db.Create(app).Error)
 	require.NoError(t, db.Create(user).Error)
 	require.NoError(t, db.Create(&models.Session{
-		SessionID:    "session-create-kick-cache-old",
-		AppID:        app.AppID,
-		UserID:       user.UserID,
-		SessionToken: "token-create-kick-cache-old",
-		Status:       models.SessionStatusOnline,
-		DeviceID:     "device-create-kick-cache",
+		SessionID:       "session-create-kick-cache-old",
+		AppID:           app.AppID,
+		UserID:          user.UserID,
+		SessionToken:    "token-create-kick-cache-old",
+		Status:          models.SessionStatusOnline,
+		DeviceID:        "device-create-kick-cache",
+		LastHeartbeatAt: time.Now(),
 	}).Error)
 	ctx := gin.CreateTestContextOnly(httptest.NewRecorder(), gin.New())
 	ctx.Request = httptest.NewRequest(http.MethodPost, "/client/login", nil)
@@ -776,6 +777,39 @@ func TestSessionServiceCreateSessionDeletesCacheForConcurrentKickedSessions(t *t
 	_, err := service.CreateSession(user, app, ctx, "device-create-kick-cache", "Windows")
 	require.NoError(t, err)
 	require.Contains(t, cache.deleted, core.SessionCachePrefix+"token-create-kick-cache-old")
+}
+
+func TestSessionServiceCreateSessionIgnoresStaleOnlineRowsForMaxInstances(t *testing.T) {
+	db := setupSessionServiceTestDB(t)
+	service := NewSessionService(db)
+	app := &models.App{
+		AppID:              "app-create-stale-max",
+		AllowMultiDevice:   true,
+		AllowMultiInstance: true,
+		MaxInstances:       1,
+		HeartbeatInterval:  60,
+	}
+	user := &models.LicenseUser{UserID: "user-create-stale-max", AppID: app.AppID, Username: "create_stale_max"}
+	require.NoError(t, db.Create(app).Error)
+	require.NoError(t, db.Create(user).Error)
+	staleSession := models.Session{
+		SessionID:       "session-create-stale-max-old",
+		AppID:           app.AppID,
+		UserID:          user.UserID,
+		SessionToken:    "token-create-stale-max-old",
+		Status:          models.SessionStatusOnline,
+		LastHeartbeatAt: time.Now().Add(-10 * time.Minute),
+	}
+	require.NoError(t, db.Create(&staleSession).Error)
+	ctx := gin.CreateTestContextOnly(httptest.NewRecorder(), gin.New())
+	ctx.Request = httptest.NewRequest(http.MethodPost, "/client/login", nil)
+
+	_, err := service.CreateSession(user, app, ctx, "device-create-stale-max-new", "Windows")
+	require.NoError(t, err)
+
+	var storedStale models.Session
+	require.NoError(t, db.Where("session_id = ?", staleSession.SessionID).First(&storedStale).Error)
+	require.Equal(t, models.SessionStatusOnline, storedStale.Status)
 }
 
 func TestSessionServiceListAdminSessionsFiltersAndPaginates(t *testing.T) {

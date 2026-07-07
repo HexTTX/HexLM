@@ -232,22 +232,23 @@ func (s *SessionService) CreateSession(user *models.LicenseUser, app *models.App
 
 // controlConcurrentSessions 控制并发会话
 func (s *SessionService) controlConcurrentSessions(user *models.LicenseUser, app *models.App, deviceID string) {
+	onlineCutoff := sessionOnlineCutoff(app.HeartbeatInterval, time.Now())
 	// 1. 如果不允许多开，踢掉该设备的旧会话
 	if !app.AllowMultiInstance && deviceID != "" {
-		s.markSessionsOffline("app_id = ? AND user_id = ? AND device_id = ? AND status = ?",
-			app.AppID, user.UserID, deviceID, models.SessionStatusOnline)
+		s.markSessionsOffline("app_id = ? AND user_id = ? AND device_id = ? AND status = ? AND last_heartbeat_at > ?",
+			app.AppID, user.UserID, deviceID, models.SessionStatusOnline, onlineCutoff)
 	}
 
 	// 2. 检查并限制实例数（允许多开时）
 	if app.AllowMultiInstance && app.MaxInstances > 0 {
 		var currentOnlineCount int64
 		s.db.Model(&models.Session{}).
-			Where("app_id = ? AND user_id = ? AND status = ?", app.AppID, user.UserID, models.SessionStatusOnline).
+			Where("app_id = ? AND user_id = ? AND status = ? AND last_heartbeat_at > ?", app.AppID, user.UserID, models.SessionStatusOnline, onlineCutoff).
 			Count(&currentOnlineCount)
 
 		sessionsToKick := int(currentOnlineCount) - (app.MaxInstances - 1)
 		if sessionsToKick > 0 {
-			s.kickOldestSessions(app.AppID, user.UserID, sessionsToKick)
+			s.kickOldestSessions(app.AppID, user.UserID, sessionsToKick, onlineCutoff)
 		}
 	}
 
@@ -255,28 +256,28 @@ func (s *SessionService) controlConcurrentSessions(user *models.LicenseUser, app
 	if app.AllowMultiDevice && app.MaxDevices > 0 && deviceID != "" {
 		var currentDeviceCount int64
 		s.db.Model(&models.Session{}).
-			Where("app_id = ? AND user_id = ? AND status = ? AND device_id != ?",
-				app.AppID, user.UserID, models.SessionStatusOnline, deviceID).
+			Where("app_id = ? AND user_id = ? AND status = ? AND device_id != ? AND last_heartbeat_at > ?",
+				app.AppID, user.UserID, models.SessionStatusOnline, deviceID, onlineCutoff).
 			Distinct("device_id").
 			Count(&currentDeviceCount)
 
 		if int(currentDeviceCount) >= app.MaxDevices {
-			s.kickOldestDevice(app.AppID, user.UserID, deviceID)
+			s.kickOldestDevice(app.AppID, user.UserID, deviceID, onlineCutoff)
 		}
 	}
 
 	// 4. 都不允许多开/多机时，踢掉所有其他会话（单点登录）
 	if !app.AllowMultiInstance && !app.AllowMultiDevice {
-		s.markSessionsOffline("app_id = ? AND user_id = ? AND status = ?",
-			app.AppID, user.UserID, models.SessionStatusOnline)
+		s.markSessionsOffline("app_id = ? AND user_id = ? AND status = ? AND last_heartbeat_at > ?",
+			app.AppID, user.UserID, models.SessionStatusOnline, onlineCutoff)
 	}
 }
 
 // kickOldestSessions 踢出最旧的会话
-func (s *SessionService) kickOldestSessions(appID, userID string, count int) {
+func (s *SessionService) kickOldestSessions(appID, userID string, count int, onlineCutoff time.Time) {
 	var oldSessionIDs []string
 	s.db.Model(&models.Session{}).
-		Where("app_id = ? AND user_id = ? AND status = ?", appID, userID, models.SessionStatusOnline).
+		Where("app_id = ? AND user_id = ? AND status = ? AND last_heartbeat_at > ?", appID, userID, models.SessionStatusOnline, onlineCutoff).
 		Order("last_heartbeat_at ASC").
 		Limit(count).
 		Pluck("session_id", &oldSessionIDs)
@@ -287,18 +288,18 @@ func (s *SessionService) kickOldestSessions(appID, userID string, count int) {
 }
 
 // kickOldestDevice 踢出最旧设备的会话
-func (s *SessionService) kickOldestDevice(appID, userID, currentDeviceID string) {
+func (s *SessionService) kickOldestDevice(appID, userID, currentDeviceID string, onlineCutoff time.Time) {
 	var oldestDeviceID string
 	s.db.Model(&models.Session{}).
 		Select("device_id").
-		Where("app_id = ? AND user_id = ? AND status = ? AND device_id != ?",
-			appID, userID, models.SessionStatusOnline, currentDeviceID).
+		Where("app_id = ? AND user_id = ? AND status = ? AND device_id != ? AND last_heartbeat_at > ?",
+			appID, userID, models.SessionStatusOnline, currentDeviceID, onlineCutoff).
 		Order("last_heartbeat_at ASC").
 		First(&oldestDeviceID)
 
 	if oldestDeviceID != "" {
-		s.markSessionsOffline("app_id = ? AND user_id = ? AND device_id = ? AND status = ?",
-			appID, userID, oldestDeviceID, models.SessionStatusOnline)
+		s.markSessionsOffline("app_id = ? AND user_id = ? AND device_id = ? AND status = ? AND last_heartbeat_at > ?",
+			appID, userID, oldestDeviceID, models.SessionStatusOnline, onlineCutoff)
 	}
 }
 
@@ -591,6 +592,13 @@ func (s *SessionService) onlineSessionCutoff(appID string, now time.Time) time.T
 		Where("app_id = ?", appID).
 		First(&app).Error; err == nil && app.HeartbeatInterval > 0 {
 		heartbeatInterval = app.HeartbeatInterval
+	}
+	return sessionOnlineCutoff(heartbeatInterval, now)
+}
+
+func sessionOnlineCutoff(heartbeatInterval int, now time.Time) time.Time {
+	if heartbeatInterval <= 0 {
+		heartbeatInterval = 60
 	}
 	return now.Add(-time.Duration(heartbeatInterval*2) * time.Second)
 }
