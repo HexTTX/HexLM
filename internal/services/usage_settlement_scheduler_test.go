@@ -118,6 +118,75 @@ func TestRunUsageSettlementOnceSettlesOnlineTimeSessions(t *testing.T) {
 	require.True(t, storedSession.LastSettledAt.Equal(now))
 }
 
+func TestLoadDueUsageSettlementBatchLoadsRelatedAppsAndUsers(t *testing.T) {
+	db := setupUsageSettlementSchedulerTestDB(t)
+	now := time.Date(2026, 7, 7, 12, 0, 0, 0, time.UTC)
+	timeApp := models.App{AppID: "app-batch-time", BillingMode: "time"}
+	pointsApp := models.App{AppID: "app-batch-points", BillingMode: "points"}
+	activeUser := models.LicenseUser{UserID: "user-batch-active", AppID: timeApp.AppID, Username: "batch_active", Status: models.UserStatusActive, BalanceTime: 10}
+	otherUser := models.LicenseUser{UserID: "user-batch-other", AppID: timeApp.AppID, Username: "batch_other", Status: models.UserStatusActive, BalanceTime: 10}
+	require.NoError(t, db.Create(&timeApp).Error)
+	require.NoError(t, db.Create(&pointsApp).Error)
+	require.NoError(t, db.Create(&activeUser).Error)
+	require.NoError(t, db.Create(&otherUser).Error)
+	require.NoError(t, db.Create(&[]models.Session{
+		{
+			SessionID:       "session-batch-due-a",
+			AppID:           timeApp.AppID,
+			UserID:          activeUser.UserID,
+			SessionToken:    "token-batch-due-a",
+			Status:          models.SessionStatusOnline,
+			LastHeartbeatAt: now,
+			LastSettledAt:   now.Add(-3 * time.Minute),
+		},
+		{
+			SessionID:       "session-batch-due-b",
+			AppID:           timeApp.AppID,
+			UserID:          activeUser.UserID,
+			SessionToken:    "token-batch-due-b",
+			Status:          models.SessionStatusOffline,
+			LastHeartbeatAt: now.Add(-time.Minute),
+			LastSettledAt:   now.Add(-4 * time.Minute),
+		},
+		{
+			SessionID:       "session-batch-missing-user",
+			AppID:           timeApp.AppID,
+			UserID:          "missing-batch-user",
+			SessionToken:    "token-batch-missing-user",
+			Status:          models.SessionStatusOnline,
+			LastHeartbeatAt: now,
+			LastSettledAt:   now.Add(-2 * time.Minute),
+		},
+		{
+			SessionID:       "session-batch-points",
+			AppID:           pointsApp.AppID,
+			UserID:          activeUser.UserID,
+			SessionToken:    "token-batch-points",
+			Status:          models.SessionStatusOnline,
+			LastHeartbeatAt: now,
+			LastSettledAt:   now.Add(-2 * time.Minute),
+		},
+		{
+			SessionID:       "session-batch-settled",
+			AppID:           timeApp.AppID,
+			UserID:          otherUser.UserID,
+			SessionToken:    "token-batch-settled",
+			Status:          models.SessionStatusOnline,
+			LastHeartbeatAt: now,
+			LastSettledAt:   now,
+		},
+	}).Error)
+
+	batch, err := loadDueUsageSettlementBatch(db, now, UsageSettlementBatchSize)
+	require.NoError(t, err)
+	require.Len(t, batch.sessions, 3)
+	require.Contains(t, batch.apps, timeApp.AppID)
+	require.NotContains(t, batch.apps, pointsApp.AppID)
+	require.Contains(t, batch.users, usageSettlementUserKey(timeApp.AppID, activeUser.UserID))
+	require.NotContains(t, batch.users, usageSettlementUserKey(timeApp.AppID, "missing-batch-user"))
+	require.NotContains(t, batch.users, usageSettlementUserKey(timeApp.AppID, otherUser.UserID))
+}
+
 func TestRunUsageSettlementOnceSkipsAlreadySettledSessions(t *testing.T) {
 	db := setupUsageSettlementSchedulerTestDB(t)
 	now := time.Date(2026, 7, 7, 12, 0, 0, 0, time.UTC)

@@ -40,6 +40,12 @@ type UsageSettlementRunResult struct {
 	Failed       int
 }
 
+type dueUsageSettlementBatch struct {
+	sessions []models.Session
+	apps     map[string]models.App
+	users    map[string]models.LicenseUser
+}
+
 var globalUsageSettlementScheduler *UsageSettlementScheduler
 
 func newUsageSettlementScheduler(interval, restartBackoff time.Duration, runOnce func(time.Time) error) *UsageSettlementScheduler {
@@ -144,36 +150,27 @@ func RunUsageSettlementOnce(db *gorm.DB, now time.Time) (*UsageSettlementRunResu
 	}
 
 	result := &UsageSettlementRunResult{}
-	var sessions []models.Session
-	if err := selectedDB.
-		Model(&models.Session{}).
-		Select("sessions.*").
-		Joins("INNER JOIN apps ON apps.app_id = sessions.app_id").
-		Where("sessions.status IN ?", []string{models.SessionStatusOnline, models.SessionStatusOffline}).
-		Where("apps.billing_mode = ?", "time").
-		Where("sessions.last_heartbeat_at > sessions.last_settled_at").
-		Order("sessions.last_heartbeat_at ASC").
-		Limit(UsageSettlementBatchSize).
-		Find(&sessions).Error; err != nil {
+	batch, err := loadDueUsageSettlementBatch(selectedDB, now, UsageSettlementBatchSize)
+	if err != nil {
 		return nil, err
 	}
 
 	settlementService := NewUsageSettlementService(selectedDB)
-	for i := range sessions {
-		session := &sessions[i]
+	for i := range batch.sessions {
+		session := &batch.sessions[i]
 		result.Scanned++
 
-		var app models.App
-		if err := selectedDB.Where("app_id = ?", session.AppID).First(&app).Error; err != nil {
+		app, ok := batch.apps[session.AppID]
+		if !ok {
 			result.Failed++
-			kit.SugaredLogger.Errorf("usage settlement skipped session %s: load app failed: %v", session.SessionID, err)
+			kit.SugaredLogger.Errorf("usage settlement skipped session %s: app %s not loaded", session.SessionID, session.AppID)
 			continue
 		}
 
-		var user models.LicenseUser
-		if err := selectedDB.Where("user_id = ? AND app_id = ?", session.UserID, session.AppID).First(&user).Error; err != nil {
+		user, ok := batch.users[usageSettlementUserKey(session.AppID, session.UserID)]
+		if !ok {
 			result.Failed++
-			kit.SugaredLogger.Errorf("usage settlement skipped session %s: load user failed: %v", session.SessionID, err)
+			kit.SugaredLogger.Errorf("usage settlement skipped session %s: user %s/%s not loaded", session.SessionID, session.AppID, session.UserID)
 			continue
 		}
 
@@ -190,4 +187,79 @@ func RunUsageSettlementOnce(db *gorm.DB, now time.Time) (*UsageSettlementRunResu
 	}
 
 	return result, nil
+}
+
+func loadDueUsageSettlementBatch(db *gorm.DB, now time.Time, limit int) (*dueUsageSettlementBatch, error) {
+	selectedDB := selectServiceDB(db)
+	if now.IsZero() {
+		now = time.Now()
+	}
+	if limit <= 0 {
+		limit = UsageSettlementBatchSize
+	}
+
+	batch := &dueUsageSettlementBatch{
+		apps:  make(map[string]models.App),
+		users: make(map[string]models.LicenseUser),
+	}
+	if err := selectedDB.
+		Model(&models.Session{}).
+		Select("sessions.*").
+		Joins("INNER JOIN apps ON apps.app_id = sessions.app_id").
+		Where("sessions.status IN ?", []string{models.SessionStatusOnline, models.SessionStatusOffline}).
+		Where("apps.billing_mode = ?", "time").
+		Where("sessions.last_heartbeat_at > sessions.last_settled_at").
+		Order("sessions.last_heartbeat_at ASC").
+		Limit(limit).
+		Find(&batch.sessions).Error; err != nil {
+		return nil, err
+	}
+	if len(batch.sessions) == 0 {
+		return batch, nil
+	}
+
+	appIDs := make([]string, 0, len(batch.sessions))
+	userIDs := make([]string, 0, len(batch.sessions))
+	seenApps := make(map[string]struct{}, len(batch.sessions))
+	seenUsers := make(map[string]struct{}, len(batch.sessions))
+	neededUsers := make(map[string]struct{}, len(batch.sessions))
+	for i := range batch.sessions {
+		session := batch.sessions[i]
+		if _, ok := seenApps[session.AppID]; !ok {
+			seenApps[session.AppID] = struct{}{}
+			appIDs = append(appIDs, session.AppID)
+		}
+		if _, ok := seenUsers[session.UserID]; !ok {
+			seenUsers[session.UserID] = struct{}{}
+			userIDs = append(userIDs, session.UserID)
+		}
+		neededUsers[usageSettlementUserKey(session.AppID, session.UserID)] = struct{}{}
+	}
+
+	var apps []models.App
+	if err := selectedDB.Where("app_id IN ?", appIDs).Find(&apps).Error; err != nil {
+		return nil, err
+	}
+	for i := range apps {
+		batch.apps[apps[i].AppID] = apps[i]
+	}
+
+	var users []models.LicenseUser
+	if err := selectedDB.
+		Where("app_id IN ? AND user_id IN ?", appIDs, userIDs).
+		Find(&users).Error; err != nil {
+		return nil, err
+	}
+	for i := range users {
+		key := usageSettlementUserKey(users[i].AppID, users[i].UserID)
+		if _, ok := neededUsers[key]; ok {
+			batch.users[key] = users[i]
+		}
+	}
+
+	return batch, nil
+}
+
+func usageSettlementUserKey(appID, userID string) string {
+	return appID + ":" + userID
 }
