@@ -614,27 +614,6 @@ func (s *SessionService) GetSessionByID(sessionID string) (*models.Session, erro
 	return &session, nil
 }
 
-// ValidateSession 验证会话是否有效
-func (s *SessionService) ValidateSession(sessionToken string, timeoutSeconds int) (*models.Session, bool) {
-	var session models.Session
-	if err := s.db.Where("session_token = ?", sessionToken).First(&session).Error; err != nil {
-		return nil, false
-	}
-
-	// 检查状态
-	if session.Status != models.SessionStatusOnline {
-		return nil, false
-	}
-
-	// 检查心跳超时
-	timeout := time.Now().Add(-time.Duration(timeoutSeconds) * time.Second)
-	if session.LastHeartbeatAt.Before(timeout) {
-		return nil, false
-	}
-
-	return &session, true
-}
-
 // ProcessHeartbeat 刷新客户端会话活跃状态。
 func (s *SessionService) ProcessHeartbeat(app *models.App, session *models.Session, user *models.LicenseUser, clientIP string, now time.Time) (result *HeartbeatResult, err error) {
 	if app == nil || session == nil || user == nil {

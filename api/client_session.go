@@ -29,7 +29,7 @@ func ClientHeartbeat(c *gin.Context) {
 
 	heartbeat, err := serviceProvider().Session().ProcessHeartbeat(app, session, user, c.ClientIP(), time.Now())
 	if err != nil {
-		kit.DeductFailed(c)
+		kit.SystemError(c)
 		return
 	}
 

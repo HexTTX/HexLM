@@ -111,6 +111,10 @@ func TestClientHeartbeatDoesNotDirectlyUseCoreDB(t *testing.T) {
 	assertHandlerUsesService(t, "ClientHeartbeat", "ProcessHeartbeat")
 }
 
+func TestClientHeartbeatDoesNotUseDeductErrorCode(t *testing.T) {
+	assertHandlerDoesNotCall(t, "ClientHeartbeat", "DeductFailed")
+}
+
 func TestClientDeductPointsUsesSessionServiceAndKeepsResponseShape(t *testing.T) {
 	db, app, user, session := setupClientSessionTestEnv(t)
 
@@ -365,4 +369,46 @@ func assertHandlerUsesService(t *testing.T, handlerName, serviceCall string) {
 	}
 
 	require.Failf(t, "handler function not found", "%s function not found", handlerName)
+}
+
+func assertHandlerDoesNotCall(t *testing.T, handlerName, forbiddenCall string) {
+	t.Helper()
+
+	for _, path := range []string{
+		"client_access_decision.go",
+		"client_session.go",
+		"client_device.go",
+	} {
+		fileSet := token.NewFileSet()
+		file, err := parser.ParseFile(fileSet, path, nil, 0)
+		require.NoError(t, err)
+
+		for _, decl := range file.Decls {
+			fn, ok := decl.(*ast.FuncDecl)
+			if !ok || fn.Name.Name != handlerName {
+				continue
+			}
+
+			found := false
+			ast.Inspect(fn.Body, func(node ast.Node) bool {
+				call, ok := node.(*ast.CallExpr)
+				if !ok {
+					return true
+				}
+				if selector, ok := call.Fun.(*ast.SelectorExpr); ok && selector.Sel.Name == forbiddenCall {
+					found = true
+					return false
+				}
+				if ident, ok := call.Fun.(*ast.Ident); ok && ident.Name == forbiddenCall {
+					found = true
+					return false
+				}
+				return true
+			})
+			require.False(t, found, "%s must not call %s", handlerName, forbiddenCall)
+			return
+		}
+	}
+
+	require.Failf(t, "handler not found", "%s was not found", handlerName)
 }

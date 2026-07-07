@@ -2,6 +2,9 @@ package services
 
 import (
 	"encoding/json"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -1495,4 +1498,20 @@ func TestSessionServiceBuildSessionAuthContextAllowsSessionWithinMaxLifetime(t *
 	require.NoError(t, err)
 	require.Empty(t, result.Failure, "寿命内的活跃会话不应被拒绝")
 	require.Equal(t, session.SessionID, result.Session.SessionID)
+}
+
+func TestSessionServiceDoesNotKeepDeadValidateSessionHelper(t *testing.T) {
+	fileSet := token.NewFileSet()
+	file, err := parser.ParseFile(fileSet, "session_service.go", nil, 0)
+	require.NoError(t, err)
+
+	found := false
+	for _, decl := range file.Decls {
+		fn, ok := decl.(*ast.FuncDecl)
+		if ok && fn.Name.Name == "ValidateSession" {
+			found = true
+			break
+		}
+	}
+	require.False(t, found, "dead ValidateSession helper should be removed")
 }
