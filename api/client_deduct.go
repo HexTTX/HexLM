@@ -36,7 +36,7 @@ func ClientDeductPoints(c *gin.Context) {
 	}
 
 	// 限流检查（每1秒1次，突发10次）
-	allowed, errMsg := checkRateLimit(c, 1*time.Second, 10)
+	allowed, errMsg := checkSessionRateLimit(c, "deduct", 1*time.Second, 10)
 	if !allowed {
 		kit.RateLimitedWithMessage(c, errMsg)
 		return

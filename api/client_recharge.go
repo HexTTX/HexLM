@@ -37,7 +37,7 @@ func ClientRechargePreview(c *gin.Context) {
 		return
 	}
 
-	allowed, errMsg := checkRateLimit(c, 200*time.Millisecond, 20)
+	allowed, errMsg := checkSessionRateLimit(c, "recharge_preview", 200*time.Millisecond, 20)
 	if !allowed {
 		kit.RateLimitedWithMessage(c, errMsg)
 		return
@@ -108,7 +108,7 @@ func ClientRecharge(c *gin.Context) {
 	}
 
 	// 限流检查
-	allowed, errMsg := checkRateLimit(c, 200*time.Millisecond, 10)
+	allowed, errMsg := checkSessionRateLimit(c, "recharge", 200*time.Millisecond, 10)
 	if !allowed {
 		kit.RateLimitedWithMessage(c, errMsg)
 		return

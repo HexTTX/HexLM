@@ -27,7 +27,7 @@ func ClientHeartbeat(c *gin.Context) {
 		return
 	}
 
-	allowed, errMsg := checkRateLimit(c, 500*time.Millisecond, 5)
+	allowed, errMsg := checkSessionRateLimit(c, "heartbeat", 500*time.Millisecond, 5)
 	if !allowed {
 		kit.RateLimitedWithMessage(c, errMsg)
 		return
@@ -61,7 +61,7 @@ func ClientVerify(c *gin.Context) {
 		return
 	}
 
-	allowed, errMsg := checkRateLimit(c, 200*time.Millisecond, 20)
+	allowed, errMsg := checkSessionRateLimit(c, "verify", 200*time.Millisecond, 20)
 	if !allowed {
 		kit.RateLimitedWithMessage(c, errMsg)
 		return

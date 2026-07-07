@@ -33,7 +33,7 @@ func ClientStorageSet(c *gin.Context) {
 	}
 
 	// 限流检查（每200ms 1次，突发20次）
-	allowed, errMsg := checkRateLimit(c, 200*time.Millisecond, 20)
+	allowed, errMsg := checkSessionRateLimit(c, "storage_set", 200*time.Millisecond, 20)
 	if !allowed {
 		kit.RateLimitedWithMessage(c, errMsg)
 		return

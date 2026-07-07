@@ -26,6 +26,25 @@ func checkRateLimit(c *gin.Context, rate time.Duration, burst int) (bool, string
 	return checkRateLimitWithKey(c, c.ClientIP(), rate, burst)
 }
 
+func checkSessionRateLimit(c *gin.Context, action string, rate time.Duration, burst int) (bool, string) {
+	return checkRateLimitWithKey(c, sessionRateLimitKey(c, action), rate, burst)
+}
+
+func sessionRateLimitKey(c *gin.Context, action string) string {
+	action = strings.ToLower(strings.TrimSpace(action))
+	if action == "" {
+		action = "session"
+	}
+
+	app := middleware.GetAppFromContext(c)
+	user := middleware.GetUserFromContext(c)
+	if app != nil && app.AppID != "" && user != nil && user.UserID != "" {
+		return fmt.Sprintf("app:%s:user:%s:action:%s", app.AppID, user.UserID, action)
+	}
+
+	return fmt.Sprintf("ip:%s:action:%s", c.ClientIP(), action)
+}
+
 func checkRateLimitWithKey(c *gin.Context, key string, rate time.Duration, burst int) (bool, string) {
 	if kit.GlobalRateLimiter == nil {
 		// 限流器未初始化属于异常状态（启动应在 bootstrap.InitRateLimiter 完成），

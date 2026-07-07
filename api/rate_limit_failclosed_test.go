@@ -151,3 +151,62 @@ func TestCheckRateLimitWithKeySeparatesLoginAccounts(t *testing.T) {
 	allowed, msg = checkRateLimitWithKey(c, secondKey, time.Hour, 1)
 	require.True(t, allowed, msg)
 }
+
+func TestSessionRateLimitKeyUsesAppUserAndAction(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	c.Request = httptest.NewRequest(http.MethodPost, "/client/heartbeat", nil)
+	c.Request.RemoteAddr = "203.0.113.9:12345"
+	c.Set("app", &models.App{AppID: "app-session-rate"})
+	c.Set("user", &models.LicenseUser{UserID: "user-session-rate"})
+
+	require.Equal(t, "app:app-session-rate:user:user-session-rate:action:heartbeat", sessionRateLimitKey(c, "heartbeat"))
+}
+
+func TestSessionRateLimitKeyFallsBackToIPWithoutUser(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	c.Request = httptest.NewRequest(http.MethodPost, "/client/heartbeat", nil)
+	c.Request.RemoteAddr = "203.0.113.9:12345"
+
+	require.Equal(t, "ip:203.0.113.9:action:heartbeat", sessionRateLimitKey(c, "heartbeat"))
+}
+
+func TestCheckSessionRateLimitSeparatesUsersBehindSameIP(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	oldLimiter := kit.GlobalRateLimiter
+	t.Cleanup(func() {
+		kit.GlobalRateLimiter = oldLimiter
+	})
+
+	kit.GlobalRateLimiter = kit.NewRateLimitManager(kit.RateLimitConfig{
+		Enabled:   true,
+		Algorithm: "token_bucket",
+		Capacity:  1,
+		Rate:      0.001,
+	})
+
+	first, _ := gin.CreateTestContext(httptest.NewRecorder())
+	first.Request = httptest.NewRequest(http.MethodPost, "/client/heartbeat", nil)
+	first.Request.RemoteAddr = "203.0.113.9:12345"
+	first.Set("app", &models.App{AppID: "app-session-rate"})
+	first.Set("user", &models.LicenseUser{UserID: "user-a"})
+
+	second, _ := gin.CreateTestContext(httptest.NewRecorder())
+	second.Request = httptest.NewRequest(http.MethodPost, "/client/heartbeat", nil)
+	second.Request.RemoteAddr = "203.0.113.9:12345"
+	second.Set("app", &models.App{AppID: "app-session-rate"})
+	second.Set("user", &models.LicenseUser{UserID: "user-b"})
+
+	allowed, msg := checkSessionRateLimit(first, "heartbeat", time.Hour, 1)
+	require.True(t, allowed, msg)
+
+	allowed, msg = checkSessionRateLimit(first, "heartbeat", time.Hour, 1)
+	require.False(t, allowed, msg)
+
+	allowed, msg = checkSessionRateLimit(second, "heartbeat", time.Hour, 1)
+	require.True(t, allowed, msg)
+}

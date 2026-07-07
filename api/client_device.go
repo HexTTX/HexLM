@@ -24,7 +24,7 @@ func ClientUnbindDevice(c *gin.Context) {
 	}
 
 	// 限流检查（每10秒1次，突发3次）
-	allowed, errMsg := checkRateLimit(c, 10*time.Second, 3)
+	allowed, errMsg := checkSessionRateLimit(c, "unbind", 10*time.Second, 3)
 	if !allowed {
 		kit.RateLimitedWithMessage(c, errMsg)
 		return

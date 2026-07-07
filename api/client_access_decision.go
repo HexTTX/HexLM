@@ -27,7 +27,7 @@ func ClientAccessDecision(c *gin.Context) {
 		return
 	}
 
-	allowed, errMsg := checkRateLimit(c, 100*time.Millisecond, 20)
+	allowed, errMsg := checkSessionRateLimit(c, "access_decision", 100*time.Millisecond, 20)
 	if !allowed {
 		kit.RateLimitedWithMessage(c, errMsg)
 		return

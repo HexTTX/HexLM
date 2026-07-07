@@ -448,13 +448,13 @@ func assertHandlerCallsRateLimit(t *testing.T, handlerName string) {
 				if !ok {
 					return true
 				}
-				if ident, ok := call.Fun.(*ast.Ident); ok && ident.Name == "checkRateLimit" {
+				if ident, ok := call.Fun.(*ast.Ident); ok && (ident.Name == "checkRateLimit" || ident.Name == "checkSessionRateLimit") {
 					found = true
 					return false
 				}
 				return true
 			})
-			require.True(t, found, "%s must call checkRateLimit", handlerName)
+			require.True(t, found, "%s must call rate limit helper", handlerName)
 			return
 		}
 	}
