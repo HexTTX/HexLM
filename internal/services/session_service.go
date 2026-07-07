@@ -755,7 +755,7 @@ func (s *SessionService) DeductPointsIdempotent(user *models.LicenseUser, points
 			}
 			return nil, ErrSessionInsufficientBalance
 		}
-		operation.ErrorMessage = ErrSessionInsufficientBalance.Error()
+		operation.ErrorMessage = billingOperationErrorMessage(err)
 		tx.Rollback()
 		return nil, err
 	}
@@ -797,6 +797,16 @@ func (s *SessionService) findBillingOperation(user *models.LicenseUser, idempote
 		return nil, err
 	}
 	return &operation, nil
+}
+
+func billingOperationErrorMessage(err error) string {
+	if err == nil {
+		return ""
+	}
+	if errors.Is(err, ErrSessionInsufficientBalance) {
+		return ErrSessionInsufficientBalance.Error()
+	}
+	return err.Error()
 }
 
 func billingOperationDeductPointsResult(operation *models.BillingOperation) (*DeductPointsResult, error) {

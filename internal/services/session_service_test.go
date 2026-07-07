@@ -576,6 +576,12 @@ func TestSessionServiceProcessHeartbeatDoesNotRequirePersistedUser(t *testing.T)
 	require.True(t, storedSession.LastHeartbeatAt.Equal(now))
 }
 
+func TestBillingOperationErrorMessagePreservesUnexpectedErrors(t *testing.T) {
+	err := errors.New("database deadlock")
+	require.Equal(t, "database deadlock", billingOperationErrorMessage(err))
+	require.Equal(t, ErrSessionInsufficientBalance.Error(), billingOperationErrorMessage(ErrSessionInsufficientBalance))
+}
+
 func TestSessionServiceDeductPoints(t *testing.T) {
 	db := setupSessionServiceTestDB(t)
 	service := NewSessionService(db)
