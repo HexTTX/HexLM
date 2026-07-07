@@ -3,6 +3,7 @@ package xlm
 import (
 	"fmt"
 	"math/rand"
+	"strings"
 	"sync"
 	"time"
 )
@@ -53,6 +54,18 @@ func (c *XlmClient) LastError() string { return c.lastErr.Message }
 func (c *XlmClient) IsLoggedIn() bool  { return !c.sessionTok.Empty() }
 func (c *XlmClient) ts() string        { return fmt.Sprintf("%d", time.Now().Unix()) }
 func (c *XlmClient) nonce() string     { return uuid4() }
+
+func responseHeader(headers map[string]string, name string) string {
+	if value := headers[name]; value != "" {
+		return value
+	}
+	for key, value := range headers {
+		if strings.EqualFold(key, name) {
+			return value
+		}
+	}
+	return ""
+}
 
 func (c *XlmClient) hdrs(path, body string, ns bool, ts, nonce string) map[string]string {
 	h := map[string]string{
@@ -138,6 +151,10 @@ func (c *XlmClient) send(method, path, body string, ns bool) (int, string) {
 		return ResultErrorHttp, ""
 	}
 	rbody := resp.Body
+	responseTs := responseHeader(resp.Headers, "X-Timestamp")
+	if responseTs == "" {
+		responseTs = ts
+	}
 
 	if rbody != "" && c.lastPriv != nil {
 		ctx := staticContext
@@ -151,7 +168,7 @@ func (c *XlmClient) send(method, path, body string, ns bool) (int, string) {
 				}
 			}
 		} else if c.encMode == "static" || c.encMode == "dynamic" {
-			if ok, dec, _ := x25519Decrypt(rbody, c.lastPriv, c.consultKey.Get(), c.cfg.AppId, ts, ctx); ok {
+			if ok, dec, _ := x25519Decrypt(rbody, c.lastPriv, c.consultKey.Get(), c.cfg.AppId, responseTs, ctx); ok {
 				rbody = dec
 			}
 		}

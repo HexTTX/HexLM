@@ -176,6 +176,7 @@ SDK 每个请求应携带协议版本，例如：
 3. 请求体格式为 `base64(client_ephemeral_public_key + nonce12 + ciphertext + tag16)`。
 4. SDK 发送 `X-Key-Lifecycle: request`。
 5. 后端响应体格式为 `base64(server_ephemeral_public_key + nonce12 + ciphertext + tag16)`。
+6. 响应解密必须使用响应头 `X-Timestamp` 作为 AAD 时间戳；如果旧服务端没有返回该头，SDK 才回退到请求时间戳。
 
 会话级生命周期必须由 SDK 宿主显式开启：
 

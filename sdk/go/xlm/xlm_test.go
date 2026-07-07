@@ -3,6 +3,7 @@ package xlm
 import (
 	"crypto/rand"
 	"encoding/base64"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -95,20 +96,19 @@ func TestModeRequiresSign(t *testing.T) {
 }
 
 func TestX25519RoundTrip(t *testing.T) {
-	priv := make([]byte, 32)
-	rand.Read(priv)
-	priv[0] &= 248
-	priv[31] &= 127
-	priv[31] |= 64
-	pub, _ := curve25519.X25519(priv, curve25519.Basepoint)
+	clientPriv := make([]byte, 32)
+	rand.Read(clientPriv)
+	clientPriv[0] &= 248
+	clientPriv[31] &= 127
+	clientPriv[31] |= 64
+	clientPub, _ := curve25519.X25519(clientPriv, curve25519.Basepoint)
 
-	// Use the generated public key as consult key
-	ck := base64.StdEncoding.EncodeToString(pub)
-	ok, enc, pk, err := x25519Encrypt("test-data", ck, "app", "ts", staticContext)
+	clientPubB64 := base64.StdEncoding.EncodeToString(clientPub)
+	ok, enc, _, err := x25519Encrypt("test-data", clientPubB64, "app", "ts", staticContext)
 	if !ok {
 		t.Fatalf("encrypt failed: %s", err)
 	}
-	ok, dec, _ := x25519Decrypt(enc, pk, ck, "app", "ts", staticContext)
+	ok, dec, _ := x25519Decrypt(enc, clientPriv, "", "app", "ts", staticContext)
 	if !ok || dec != "test-data" {
 		t.Fatal("decrypt roundtrip failed")
 	}
@@ -323,5 +323,48 @@ func TestRequestSignMatchesBackendBlake3Contract(t *testing.T) {
 	want := "69e23922b6af5322b02d975f613112d02de20d07cdeda8f0b9e4921cda1faa74"
 	if got != want {
 		t.Fatalf("unexpected sign: got %s want %s", got, want)
+	}
+}
+
+func TestDynamicResponseUsesResponseTimestamp(t *testing.T) {
+	serverPriv := make([]byte, 32)
+	if _, err := rand.Read(serverPriv); err != nil {
+		t.Fatalf("rand: %v", err)
+	}
+	serverPriv[0] &= 248
+	serverPriv[31] &= 127
+	serverPriv[31] |= 64
+	serverPub, err := curve25519.X25519(serverPriv, curve25519.Basepoint)
+	if err != nil {
+		t.Fatalf("server pub: %v", err)
+	}
+	serverPubB64 := base64.StdEncoding.EncodeToString(serverPub)
+	responseTimestamp := "1778061666"
+	plaintext := `{"code":100,"message":"ok"}`
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		bodyBytes, _ := io.ReadAll(r.Body)
+		payload, err := base64.StdEncoding.DecodeString(string(bodyBytes))
+		if err != nil || len(payload) < pubKeySize {
+			t.Fatalf("request did not include client ephemeral public key")
+		}
+		clientPubB64 := base64.StdEncoding.EncodeToString(payload[:pubKeySize])
+		ok, encrypted, _, encErr := x25519Encrypt(plaintext, clientPubB64, "app-dynamic", responseTimestamp, dynamicContext)
+		if !ok {
+			t.Fatalf("response encrypt failed: %s", encErr)
+		}
+		w.Header().Set("X-Timestamp", responseTimestamp)
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(encrypted))
+	}))
+	defer server.Close()
+
+	c := NewClient(XlmConfig{BaseUrl: server.URL, AppId: "app-dynamic", DeviceId: "d", EncryptionMode: "dynamic", ConsultKey: serverPubB64})
+	result, body := c.send("POST", "/client/login", `{"authCode":"alice"}`, false)
+	if result != ResultOk {
+		t.Fatalf("send failed: %d %s", result, c.LastError())
+	}
+	if body != plaintext {
+		t.Fatalf("expected decrypted response %s, got %s", plaintext, body)
 	}
 }

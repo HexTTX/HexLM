@@ -76,11 +76,11 @@ func deriveKeyStream(key16, nonce []byte, needed int) []byte {
 // ── Static / Dynamic (X25519 + AES-128-GCM) ──
 
 const (
-	staticContext = "HEXLM-STATIC-AES-128-GCM"
+	staticContext  = "HEXLM-STATIC-AES-128-GCM"
 	dynamicContext = "HEXLM-DYNAMIC-AES-128-GCM"
-	pubKeySize    = 32
-	gcmNonceSize  = 12
-	gcmTagSize    = 16
+	pubKeySize     = 32
+	gcmNonceSize   = 12
+	gcmTagSize     = 16
 )
 
 func isStatic(mode string) bool  { return mode == "static" }
@@ -129,10 +129,10 @@ func x25519Decrypt(encrypted string, privKey []byte, consultKey, appId, timestam
 	if err != nil || len(data) < pubKeySize+gcmNonceSize+gcmTagSize {
 		return false, "", "invalid ciphertext"
 	}
-	consPub, _ := base64.StdEncoding.DecodeString(consultKey)
+	peerPub := data[:pubKeySize]
 	nonce := data[pubKeySize : pubKeySize+gcmNonceSize]
 	ciphertext := data[pubKeySize+gcmNonceSize:]
-	shared, err := curve25519.X25519(privKey, consPub)
+	shared, err := curve25519.X25519(privKey, peerPub)
 	if err != nil {
 		return false, "", "x25519 failed"
 	}

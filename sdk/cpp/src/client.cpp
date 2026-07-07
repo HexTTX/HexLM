@@ -784,6 +784,14 @@ XLM_Result Client::post_json(const std::string& path, const std::string& body, b
         set_last_error_info(XLM_ERROR_HTTP, "http", "http status " + std::to_string(response.status_code) + ": " + response.body, response.status_code);
         return XLM_ERROR_HTTP;
     }
+    std::string response_timestamp = timestamp;
+    auto response_ts_it = response.headers.find("x-timestamp");
+    if (response_ts_it == response.headers.end()) {
+        response_ts_it = response.headers.find("X-Timestamp");
+    }
+    if (response_ts_it != response.headers.end() && !response_ts_it->second.empty()) {
+        response_timestamp = response_ts_it->second;
+    }
     if (response_body != nullptr) {
         if (is_lightweight_mode(encryption_mode_)) {
             std::string crypto_error;
@@ -793,7 +801,7 @@ XLM_Result Client::post_json(const std::string& path, const std::string& body, b
             }
         } else if (is_static_mode(encryption_mode_)) {
             std::string crypto_error;
-            if (!static_decrypt_base64_with_private_key(response.body, static_private_key, app_id_, timestamp, response_body, &crypto_error)) {
+            if (!static_decrypt_base64_with_private_key(response.body, static_private_key, app_id_, response_timestamp, response_body, &crypto_error)) {
                 set_last_error_info(XLM_ERROR_JSON, "crypto", crypto_error);
                 return XLM_ERROR_JSON;
             }
@@ -811,7 +819,7 @@ XLM_Result Client::post_json(const std::string& path, const std::string& body, b
                         set_last_error_info(XLM_ERROR_JSON, "crypto", crypto_error);
                         return XLM_ERROR_JSON;
                     }
-                    if (!dynamic_decrypt_reuse_base64_with_shared_secret(response.body, shared_secret, app_id_, timestamp, response_body, &crypto_error)) {
+                    if (!dynamic_decrypt_reuse_base64_with_shared_secret(response.body, shared_secret, app_id_, response_timestamp, response_body, &crypto_error)) {
                         set_last_error_info(XLM_ERROR_JSON, "crypto", crypto_error);
                         return XLM_ERROR_JSON;
                     }
@@ -824,7 +832,7 @@ XLM_Result Client::post_json(const std::string& path, const std::string& body, b
                     set_last_error_info(XLM_ERROR_JSON, "crypto", "request private key is missing");
                     return XLM_ERROR_JSON;
                 }
-                if (!dynamic_decrypt_base64_with_private_key(response.body, dynamic_private_key, app_id_, timestamp, response_body, &crypto_error)) {
+                if (!dynamic_decrypt_base64_with_private_key(response.body, dynamic_private_key, app_id_, response_timestamp, response_body, &crypto_error)) {
                     set_last_error_info(XLM_ERROR_JSON, "crypto", crypto_error);
                     return XLM_ERROR_JSON;
                 }
@@ -865,6 +873,14 @@ XLM_Result Client::get_request(const std::string& path, bool requires_session, s
     if (response.status_code < 200 || response.status_code >= 300) {
         set_last_error_info(XLM_ERROR_HTTP, "http", "http status " + std::to_string(response.status_code) + ": " + response.body, response.status_code);
         return XLM_ERROR_HTTP;
+    }
+    std::string response_timestamp = timestamp;
+    auto response_ts_it = response.headers.find("x-timestamp");
+    if (response_ts_it == response.headers.end()) {
+        response_ts_it = response.headers.find("X-Timestamp");
+    }
+    if (response_ts_it != response.headers.end() && !response_ts_it->second.empty()) {
+        response_timestamp = response_ts_it->second;
     }
     if (response_body != nullptr) {
         if (is_lightweight_mode(encryption_mode_)) {
