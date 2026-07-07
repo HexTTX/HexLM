@@ -54,7 +54,7 @@ func setupSessionServiceTestDB(t *testing.T) *gorm.DB {
 
 	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&models.App{}, &models.LicenseUser{}, &models.Session{}, &models.Card{}, &models.UnbindLog{}))
+	require.NoError(t, db.AutoMigrate(&models.App{}, &models.LicenseUser{}, &models.Session{}, &models.Card{}, &models.UnbindLog{}, &models.BalanceLog{}))
 	core.DB = db
 	core.Cache = nil
 	kit.Logger = zap.NewNop()

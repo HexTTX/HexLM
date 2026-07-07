@@ -16,7 +16,7 @@ func setupUsageSettlementTestDB(t *testing.T) *gorm.DB {
 
 	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&models.App{}, &models.LicenseUser{}, &models.Session{}))
+	require.NoError(t, db.AutoMigrate(&models.App{}, &models.LicenseUser{}, &models.Session{}, &models.BalanceLog{}))
 	return db
 }
 
@@ -55,6 +55,14 @@ func TestUsageSettlementServiceSettlesUnsettledTimeUsage(t *testing.T) {
 	var storedSession models.Session
 	require.NoError(t, db.Where("session_id = ?", session.SessionID).First(&storedSession).Error)
 	require.True(t, storedSession.LastSettledAt.Equal(now))
+
+	var balanceLog models.BalanceLog
+	require.NoError(t, db.Where("related_type = ? AND related_id = ?", "usage_settlement", session.SessionID).First(&balanceLog).Error)
+	require.Equal(t, models.BalanceLogTypeDeduct, balanceLog.Type)
+	require.Equal(t, -3, balanceLog.TimeChange)
+	require.Equal(t, 10, balanceLog.BeforeTime)
+	require.Equal(t, 7, balanceLog.AfterTime)
+	require.Equal(t, user.UserID, balanceLog.LicenseUserID)
 }
 
 func TestUsageSettlementServiceExpiresUserWhenBalanceDrained(t *testing.T) {

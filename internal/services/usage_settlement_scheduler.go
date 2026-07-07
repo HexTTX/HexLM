@@ -123,7 +123,7 @@ func RunUsageSettlementOnce(db *gorm.DB, now time.Time) (*UsageSettlementRunResu
 			return result, err
 		}
 
-		settlement, err := settlementService.SettleTimeUsage(&app, session, &user, now)
+		settlement, err := settlementService.SettleTimeUsageWithTrigger(&app, session, &user, now, "scheduler")
 		if err != nil {
 			return result, err
 		}

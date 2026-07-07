@@ -361,7 +361,7 @@ func (s *SessionService) LogoutSessionWithSettlement(app *models.App, session *m
 			Where("session_id = ?", session.SessionID).
 			Update("last_heartbeat_at", now).Error; err != nil {
 			settlementErr = err
-		} else if settlement, err := NewUsageSettlementService(s.db).SettleTimeUsage(app, session, user, now); err != nil {
+		} else if settlement, err := NewUsageSettlementService(s.db).SettleTimeUsageWithTrigger(app, session, user, now, "logout"); err != nil {
 			settlementErr = err
 		} else {
 			result = settlement

@@ -28,11 +28,19 @@ type UsageSettlementResult struct {
 
 // SettleTimeUsage deducts unsettled time usage for a time-billed session.
 func (s *UsageSettlementService) SettleTimeUsage(app *models.App, session *models.Session, user *models.LicenseUser, now time.Time) (*UsageSettlementResult, error) {
+	return s.SettleTimeUsageWithTrigger(app, session, user, now, "usage_settlement")
+}
+
+// SettleTimeUsageWithTrigger deducts unsettled time usage and records its trigger in the balance ledger.
+func (s *UsageSettlementService) SettleTimeUsageWithTrigger(app *models.App, session *models.Session, user *models.LicenseUser, now time.Time, trigger string) (*UsageSettlementResult, error) {
 	if app == nil || session == nil || user == nil {
 		return nil, fmt.Errorf("缺少计时结算上下文")
 	}
 	if now.IsZero() {
 		now = time.Now()
+	}
+	if trigger == "" {
+		trigger = "usage_settlement"
 	}
 
 	result := &UsageSettlementResult{
@@ -126,6 +134,26 @@ func (s *UsageSettlementService) SettleTimeUsage(app *models.App, session *model
 			Where("user_id = ? AND app_id = ?", lockedUser.UserID, lockedUser.AppID).
 			Updates(updates).Error; err != nil {
 			return err
+		}
+		if actualDeduction > 0 {
+			balanceLog := models.BalanceLog{
+				UserID:        app.UserID,
+				AppID:         app.AppID,
+				LicenseUserID: lockedUser.UserID,
+				Username:      lockedUser.Username,
+				Type:          models.BalanceLogTypeDeduct,
+				TimeChange:    -actualDeduction,
+				BeforeTime:    lockedUser.BalanceTime,
+				BeforePoints:  lockedUser.BalancePoints,
+				AfterTime:     newBalance,
+				AfterPoints:   lockedUser.BalancePoints,
+				RelatedType:   "usage_settlement",
+				RelatedID:     storedSession.SessionID,
+				Remark:        fmt.Sprintf("trigger=%s; settled_at=%s", trigger, settledUntil.Format(time.RFC3339)),
+			}
+			if err := tx.Create(&balanceLog).Error; err != nil {
+				return err
+			}
 		}
 		if err := tx.Where("session_id = ?", storedSession.SessionID).First(&storedSession).Error; err != nil {
 			return err
