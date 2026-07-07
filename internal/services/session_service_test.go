@@ -2,6 +2,7 @@ package services
 
 import (
 	"encoding/json"
+	"errors"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -862,6 +863,35 @@ func TestSessionServiceCreateSessionIgnoresStaleOnlineRowsForMaxInstances(t *tes
 	var storedStale models.Session
 	require.NoError(t, db.Where("session_id = ?", staleSession.SessionID).First(&storedStale).Error)
 	require.Equal(t, models.SessionStatusOnline, storedStale.Status)
+}
+
+func TestSessionServiceCreateSessionFailsClosedWhenInstanceCountFails(t *testing.T) {
+	db := setupSessionServiceTestDB(t)
+	service := NewSessionService(db)
+	app := &models.App{
+		AppID:              "app-create-count-error",
+		AllowMultiDevice:   true,
+		AllowMultiInstance: true,
+		MaxInstances:       1,
+		HeartbeatInterval:  60,
+	}
+	user := &models.LicenseUser{UserID: "user-create-count-error", AppID: app.AppID, Username: "create_count_error"}
+	require.NoError(t, db.Create(app).Error)
+	require.NoError(t, db.Create(user).Error)
+
+	countErr := errors.New("session count failed")
+	require.NoError(t, db.Callback().Query().Before("gorm:query").Register("test:session_count_error", func(tx *gorm.DB) {
+		if tx.Statement != nil && tx.Statement.Table == "sessions" {
+			tx.AddError(countErr)
+		}
+	}))
+
+	ctx := gin.CreateTestContextOnly(httptest.NewRecorder(), gin.New())
+	ctx.Request = httptest.NewRequest(http.MethodPost, "/client/login", nil)
+
+	session, err := service.CreateSession(user, app, ctx, "device-create-count-error", "Windows")
+	require.ErrorIs(t, err, countErr)
+	require.Nil(t, session)
 }
 
 func TestSessionServiceListAdminSessionsFiltersAndPaginates(t *testing.T) {

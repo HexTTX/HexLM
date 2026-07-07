@@ -206,7 +206,13 @@ func (s *SessionService) BuildSessionAuthContext(token string) (*SessionAuthCont
 // CreateSession 创建会话
 func (s *SessionService) CreateSession(user *models.LicenseUser, app *models.App, c *gin.Context, deviceID, deviceInfo string) (*models.Session, error) {
 	// 并发会话控制
-	s.controlConcurrentSessions(user, app, deviceID)
+	if err := s.controlConcurrentSessions(user, app, deviceID); err != nil {
+		kit.Logger.Error("控制并发会话失败",
+			zap.String("user_id", user.UserID),
+			zap.String("app_id", app.AppID),
+			zap.Error(err))
+		return nil, err
+	}
 
 	sessionID, err := kit.GenerateSessionID()
 	if err != nil {
@@ -243,76 +249,101 @@ func (s *SessionService) CreateSession(user *models.LicenseUser, app *models.App
 }
 
 // controlConcurrentSessions 控制并发会话
-func (s *SessionService) controlConcurrentSessions(user *models.LicenseUser, app *models.App, deviceID string) {
+func (s *SessionService) controlConcurrentSessions(user *models.LicenseUser, app *models.App, deviceID string) error {
 	onlineCutoff := sessionOnlineCutoff(app.HeartbeatInterval, time.Now())
 	// 1. 如果不允许多开，踢掉该设备的旧会话
 	if !app.AllowMultiInstance && deviceID != "" {
-		s.markSessionsOffline("app_id = ? AND user_id = ? AND device_id = ? AND status = ? AND last_heartbeat_at > ?",
-			app.AppID, user.UserID, deviceID, models.SessionStatusOnline, onlineCutoff)
+		if _, err := s.markSessionsOffline("app_id = ? AND user_id = ? AND device_id = ? AND status = ? AND last_heartbeat_at > ?",
+			app.AppID, user.UserID, deviceID, models.SessionStatusOnline, onlineCutoff); err != nil {
+			return fmt.Errorf("mark same-device sessions offline: %w", err)
+		}
 	}
 
 	// 2. 检查并限制实例数（允许多开时）
 	if app.AllowMultiInstance && app.MaxInstances > 0 {
 		var currentOnlineCount int64
-		s.db.Model(&models.Session{}).
+		if err := s.db.Model(&models.Session{}).
 			Where("app_id = ? AND user_id = ? AND status = ? AND last_heartbeat_at > ?", app.AppID, user.UserID, models.SessionStatusOnline, onlineCutoff).
-			Count(&currentOnlineCount)
+			Count(&currentOnlineCount).Error; err != nil {
+			return fmt.Errorf("count online sessions: %w", err)
+		}
 
 		sessionsToKick := int(currentOnlineCount) - (app.MaxInstances - 1)
 		if sessionsToKick > 0 {
-			s.kickOldestSessions(app.AppID, user.UserID, sessionsToKick, onlineCutoff)
+			if err := s.kickOldestSessions(app.AppID, user.UserID, sessionsToKick, onlineCutoff); err != nil {
+				return fmt.Errorf("kick oldest sessions: %w", err)
+			}
 		}
 	}
 
 	// 3. 检查并限制设备数（允许多机时）
 	if app.AllowMultiDevice && app.MaxDevices > 0 && deviceID != "" {
 		var currentDeviceCount int64
-		s.db.Model(&models.Session{}).
+		if err := s.db.Model(&models.Session{}).
 			Where("app_id = ? AND user_id = ? AND status = ? AND device_id != ? AND last_heartbeat_at > ?",
 				app.AppID, user.UserID, models.SessionStatusOnline, deviceID, onlineCutoff).
 			Distinct("device_id").
-			Count(&currentDeviceCount)
+			Count(&currentDeviceCount).Error; err != nil {
+			return fmt.Errorf("count online devices: %w", err)
+		}
 
 		if int(currentDeviceCount) >= app.MaxDevices {
-			s.kickOldestDevice(app.AppID, user.UserID, deviceID, onlineCutoff)
+			if err := s.kickOldestDevice(app.AppID, user.UserID, deviceID, onlineCutoff); err != nil {
+				return fmt.Errorf("kick oldest device: %w", err)
+			}
 		}
 	}
 
 	// 4. 都不允许多开/多机时，踢掉所有其他会话（单点登录）
 	if !app.AllowMultiInstance && !app.AllowMultiDevice {
-		s.markSessionsOffline("app_id = ? AND user_id = ? AND status = ? AND last_heartbeat_at > ?",
-			app.AppID, user.UserID, models.SessionStatusOnline, onlineCutoff)
+		if _, err := s.markSessionsOffline("app_id = ? AND user_id = ? AND status = ? AND last_heartbeat_at > ?",
+			app.AppID, user.UserID, models.SessionStatusOnline, onlineCutoff); err != nil {
+			return fmt.Errorf("mark other sessions offline: %w", err)
+		}
 	}
+
+	return nil
 }
 
 // kickOldestSessions 踢出最旧的会话
-func (s *SessionService) kickOldestSessions(appID, userID string, count int, onlineCutoff time.Time) {
+func (s *SessionService) kickOldestSessions(appID, userID string, count int, onlineCutoff time.Time) error {
 	var oldSessionIDs []string
-	s.db.Model(&models.Session{}).
+	if err := s.db.Model(&models.Session{}).
 		Where("app_id = ? AND user_id = ? AND status = ? AND last_heartbeat_at > ?", appID, userID, models.SessionStatusOnline, onlineCutoff).
 		Order("last_heartbeat_at ASC").
 		Limit(count).
-		Pluck("session_id", &oldSessionIDs)
+		Pluck("session_id", &oldSessionIDs).Error; err != nil {
+		return err
+	}
 
 	if len(oldSessionIDs) > 0 {
-		s.markSessionsOffline("session_id IN ?", oldSessionIDs)
+		_, err := s.markSessionsOffline("session_id IN ?", oldSessionIDs)
+		return err
 	}
+	return nil
 }
 
 // kickOldestDevice 踢出最旧设备的会话
-func (s *SessionService) kickOldestDevice(appID, userID, currentDeviceID string, onlineCutoff time.Time) {
+func (s *SessionService) kickOldestDevice(appID, userID, currentDeviceID string, onlineCutoff time.Time) error {
 	var oldestDeviceID string
-	s.db.Model(&models.Session{}).
+	if err := s.db.Model(&models.Session{}).
 		Select("device_id").
 		Where("app_id = ? AND user_id = ? AND status = ? AND device_id != ? AND last_heartbeat_at > ?",
 			appID, userID, models.SessionStatusOnline, currentDeviceID, onlineCutoff).
 		Order("last_heartbeat_at ASC").
-		First(&oldestDeviceID)
+		First(&oldestDeviceID).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil
+		}
+		return err
+	}
 
 	if oldestDeviceID != "" {
-		s.markSessionsOffline("app_id = ? AND user_id = ? AND device_id = ? AND status = ? AND last_heartbeat_at > ?",
+		_, err := s.markSessionsOffline("app_id = ? AND user_id = ? AND device_id = ? AND status = ? AND last_heartbeat_at > ?",
 			appID, userID, oldestDeviceID, models.SessionStatusOnline, onlineCutoff)
+		return err
 	}
+	return nil
 }
 
 // generateSessionToken 生成会话令牌
