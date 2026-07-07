@@ -331,14 +331,21 @@ func getSystemMetrics() []SystemMetric {
 	// 内存使用率（Total 四舍五入到整数 GB，与系统显示对齐）
 	if isLinux && linuxMem != nil {
 		// Linux: 使用 /proc/meminfo 的精确数据
-		if mem, ok := linuxMem.(LinuxMemInfo); ok {
+		var memInfo *LinuxMemInfo
+		switch mem := linuxMem.(type) {
+		case *LinuxMemInfo:
+			memInfo = mem
+		case LinuxMemInfo:
+			memInfo = &mem
+		}
+		if memInfo != nil {
 			metrics = append(metrics, SystemMetric{
 				ID:           "memory",
 				Name:         "内存",
-				Value:        round2(mem.UsedPercent),
+				Value:        round2(memInfo.UsedPercent),
 				ProcessValue: round2(procMemPercent),
-				Used:         formatBytes(mem.MemUsed),
-				Total:        formatBytesRound(mem.MemTotal),
+				Used:         formatBytes(memInfo.MemUsed),
+				Total:        formatBytesRound(memInfo.MemTotal),
 				Max:          100,
 				Unit:         "%",
 			})

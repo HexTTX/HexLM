@@ -61,3 +61,44 @@ func TestReadLinuxMemInfoFromPathsFallsBackWhenCgroupIsUnlimited(t *testing.T) {
 	require.Equal(t, uint64(1610612736), info.MemAvailable)
 	require.Equal(t, 25.0, info.UsedPercent)
 }
+
+func TestGetSystemMetricsUsesCachedLinuxMemInfoPointer(t *testing.T) {
+	oldIsLinux := isLinux
+	oldCachedCPU := cachedCPUPercent
+	var oldCachedMem interface{}
+	metricsMutex.RLock()
+	oldCachedMem = cachedMemInfo
+	metricsMutex.RUnlock()
+	t.Cleanup(func() {
+		isLinux = oldIsLinux
+		metricsMutex.Lock()
+		cachedCPUPercent = oldCachedCPU
+		cachedMemInfo = oldCachedMem
+		metricsMutex.Unlock()
+	})
+
+	isLinux = true
+	metricsMutex.Lock()
+	cachedCPUPercent = 12
+	cachedMemInfo = &LinuxMemInfo{
+		MemTotal:     1073741824,
+		MemUsed:      268435456,
+		MemAvailable: 805306368,
+		UsedPercent:  25,
+	}
+	metricsMutex.Unlock()
+
+	metrics := getSystemMetrics()
+
+	var memoryMetric *SystemMetric
+	for i := range metrics {
+		if metrics[i].ID == "memory" {
+			memoryMetric = &metrics[i]
+			break
+		}
+	}
+	require.NotNil(t, memoryMetric)
+	require.Equal(t, "1GB", memoryMetric.Total)
+	require.Equal(t, "256.0MB", memoryMetric.Used)
+	require.Equal(t, 25.0, memoryMetric.Value)
+}
