@@ -2222,6 +2222,70 @@ func TestClientAuthServiceFinalizeAccountLoginSkipsRecentLoginStatsUpdate(t *tes
 	require.Equal(t, "127.0.0.20", storedUser.LastLoginIP)
 }
 
+func TestClientAuthServiceFinalizeAccountLoginReusesRecentSameDeviceSession(t *testing.T) {
+	db := setupClientAuthServiceTestDB(t)
+	service := NewClientAuthService(db)
+	now := time.Date(2026, 5, 6, 12, 0, 0, 0, time.UTC)
+	lastLoginAt := now.Add(-2 * time.Minute)
+	app := &models.App{
+		AppID:              "app-account-login-reuse",
+		HeartbeatInterval:  60,
+		AllowMultiInstance: false,
+		AllowMultiDevice:   false,
+	}
+	user := &models.LicenseUser{
+		UserID:      "user-account-login-reuse",
+		AppID:       app.AppID,
+		Username:    "reuse_user",
+		Status:      models.UserStatusActive,
+		DeviceID:    "device-reuse",
+		LoginCount:  4,
+		LastLoginAt: &lastLoginAt,
+		LastLoginIP: "127.0.0.30",
+	}
+	existingSession := &models.Session{
+		SessionID:       "session-account-login-reuse",
+		AppID:           app.AppID,
+		UserID:          user.UserID,
+		SessionToken:    "token-account-login-reuse",
+		DeviceID:        "device-reuse",
+		DeviceInfo:      "Windows 10",
+		IP:              "127.0.0.30",
+		UserAgent:       "HexLM-Old",
+		Status:          models.SessionStatusOnline,
+		LastHeartbeatAt: now.Add(-30 * time.Second),
+	}
+	require.NoError(t, db.Create(user).Error)
+	require.NoError(t, db.Create(existingSession).Error)
+
+	result, err := service.FinalizeAccountLogin(AccountLoginFinalizeInput{
+		App:        app,
+		User:       user,
+		DeviceID:   "device-reuse",
+		DeviceInfo: "Windows 11",
+		IP:         "127.0.0.30",
+		UserAgent:  "HexLM-New",
+		Now:        now,
+	})
+
+	require.NoError(t, err)
+	require.Equal(t, existingSession.SessionToken, result.SessionToken)
+	require.Equal(t, existingSession.SessionID, result.Session.SessionID)
+	require.Equal(t, now, result.Session.LastHeartbeatAt)
+	require.Equal(t, "127.0.0.30", result.Session.IP)
+
+	var sessionCount int64
+	require.NoError(t, db.Model(&models.Session{}).
+		Where("app_id = ? AND user_id = ?", app.AppID, user.UserID).
+		Count(&sessionCount).Error)
+	require.Equal(t, int64(1), sessionCount)
+
+	var storedSession models.Session
+	require.NoError(t, db.Where("session_id = ?", existingSession.SessionID).First(&storedSession).Error)
+	require.Equal(t, models.SessionStatusOnline, storedSession.Status)
+	require.Equal(t, "token-account-login-reuse", storedSession.SessionToken)
+}
+
 func TestClientAuthServicePrepareCardLoginRejectsInvalidCards(t *testing.T) {
 	db := setupClientAuthServiceTestDB(t)
 	service := NewClientAuthService(db)

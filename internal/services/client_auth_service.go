@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"hexlm/database/core"
 	"hexlm/database/models"
 	"hexlm/internal/biztime"
 	"hexlm/internal/kit"
@@ -1997,6 +1998,21 @@ func (s *ClientAuthService) FinalizeAccountLogin(input AccountLoginFinalizeInput
 		}
 	}
 
+	if session, err := s.findReusableAccountLoginSession(input.App, input.User, input.DeviceID, now); err != nil {
+		return nil, err
+	} else if session != nil {
+		session.LastHeartbeatAt = now
+		session.IP = input.IP
+		session.UserAgent = input.UserAgent
+		session.DeviceInfo = input.DeviceInfo
+		core.UpdateSessionCache(session)
+		s.persistAccountLoginStats(input.App.AppID, input.User, input.IP, now)
+		return &AccountLoginFinalizeResult{
+			Session:      session,
+			SessionToken: session.SessionToken,
+		}, nil
+	}
+
 	s.controlLoginSessions(input.App, input.User, input.DeviceID)
 
 	sessionToken, err := generateAccountSessionToken()
@@ -2018,30 +2034,54 @@ func (s *ClientAuthService) FinalizeAccountLogin(input AccountLoginFinalizeInput
 		return nil, err
 	}
 
-	if shouldPersistAccountLoginStats(input.User, input.IP, now) {
-		nextLoginCount := input.User.LoginCount + 1
-		if err := s.db.Model(input.User).Updates(map[string]interface{}{
-			"login_count":      nextLoginCount,
-			"login_fail_count": 0,
-			"last_login_at":    now,
-			"last_login_ip":    input.IP,
-		}).Error; err != nil {
-			kit.Logger.Error("账密登录更新登录信息失败",
-				zap.String("app_id", input.App.AppID),
-				zap.String("user_id", input.User.UserID),
-				zap.Error(err))
-		} else {
-			input.User.LoginCount = nextLoginCount
-			input.User.LoginFailCount = 0
-			input.User.LastLoginAt = &now
-			input.User.LastLoginIP = input.IP
-		}
-	}
+	s.persistAccountLoginStats(input.App.AppID, input.User, input.IP, now)
 
 	return &AccountLoginFinalizeResult{
 		Session:      session,
 		SessionToken: sessionToken,
 	}, nil
+}
+
+func (s *ClientAuthService) findReusableAccountLoginSession(app *models.App, user *models.LicenseUser, deviceID string, now time.Time) (*models.Session, error) {
+	if app == nil || user == nil || deviceID == "" {
+		return nil, nil
+	}
+	cutoff := sessionOnlineCutoff(app.HeartbeatInterval, now)
+	var session models.Session
+	err := s.db.
+		Where("app_id = ? AND user_id = ? AND device_id = ? AND status = ? AND last_heartbeat_at > ?",
+			app.AppID, user.UserID, deviceID, models.SessionStatusOnline, cutoff).
+		Order("last_heartbeat_at DESC").
+		First(&session).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &session, nil
+}
+
+func (s *ClientAuthService) persistAccountLoginStats(appID string, user *models.LicenseUser, ip string, now time.Time) {
+	if shouldPersistAccountLoginStats(user, ip, now) {
+		nextLoginCount := user.LoginCount + 1
+		if err := s.db.Model(user).Updates(map[string]interface{}{
+			"login_count":      nextLoginCount,
+			"login_fail_count": 0,
+			"last_login_at":    now,
+			"last_login_ip":    ip,
+		}).Error; err != nil {
+			kit.Logger.Error("账密登录更新登录信息失败",
+				zap.String("app_id", appID),
+				zap.String("user_id", user.UserID),
+				zap.Error(err))
+		} else {
+			user.LoginCount = nextLoginCount
+			user.LoginFailCount = 0
+			user.LastLoginAt = &now
+			user.LastLoginIP = ip
+		}
+	}
 }
 
 func shouldPersistAccountLoginStats(user *models.LicenseUser, ip string, now time.Time) bool {
