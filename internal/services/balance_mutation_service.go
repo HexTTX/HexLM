@@ -40,9 +40,17 @@ func (s *BalanceMutationService) DeductPointsInTx(tx *gorm.DB, userID, appID str
 		return nil, err
 	}
 
+	afterPoints := lockedUser.BalancePoints - points
+	updates := map[string]interface{}{
+		"balance_points": gorm.Expr("balance_points - ?", points),
+	}
+	if afterPoints <= 0 {
+		updates["status"] = models.UserStatusExpired
+	}
+
 	update := tx.Model(&models.LicenseUser{}).
 		Where("user_id = ? AND app_id = ? AND balance_points >= ?", userID, appID, points).
-		UpdateColumn("balance_points", gorm.Expr("balance_points - ?", points))
+		Updates(updates)
 	if update.Error != nil {
 		return nil, update.Error
 	}
@@ -54,6 +62,6 @@ func (s *BalanceMutationService) DeductPointsInTx(tx *gorm.DB, userID, appID str
 		BeforeTime:   lockedUser.BalanceTime,
 		BeforePoints: lockedUser.BalancePoints,
 		AfterTime:    lockedUser.BalanceTime,
-		AfterPoints:  lockedUser.BalancePoints - points,
+		AfterPoints:  afterPoints,
 	}, nil
 }

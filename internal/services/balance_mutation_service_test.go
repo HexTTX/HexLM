@@ -48,3 +48,19 @@ func TestBalanceMutationServiceDeductPointsRejectsInsufficientBalance(t *testing
 	require.NoError(t, db.Where("user_id = ? AND app_id = ?", user.UserID, user.AppID).First(&storedUser).Error)
 	require.Equal(t, 3, storedUser.BalancePoints)
 }
+
+func TestBalanceMutationServiceDeductPointsExpiresUserWhenDrained(t *testing.T) {
+	db := setupBalanceMutationTestDB(t)
+	service := NewBalanceMutationService(db)
+	user := models.LicenseUser{UserID: "user-balance-expire", AppID: "app-balance-expire", Username: "balance_expire", Status: models.UserStatusActive, BalancePoints: 4}
+	require.NoError(t, db.Create(&user).Error)
+
+	result, err := service.DeductPointsInTx(db, user.UserID, user.AppID, 4)
+	require.NoError(t, err)
+	require.Equal(t, 0, result.AfterPoints)
+
+	var storedUser models.LicenseUser
+	require.NoError(t, db.Where("user_id = ? AND app_id = ?", user.UserID, user.AppID).First(&storedUser).Error)
+	require.Equal(t, 0, storedUser.BalancePoints)
+	require.Equal(t, models.UserStatusExpired, storedUser.Status)
+}

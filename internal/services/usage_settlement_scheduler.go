@@ -30,6 +30,7 @@ type UsageSettlementRunResult struct {
 	Scanned      int
 	Settled      int
 	DeductedTime int
+	Failed       int
 }
 
 var globalUsageSettlementScheduler *UsageSettlementScheduler
@@ -115,17 +116,23 @@ func RunUsageSettlementOnce(db *gorm.DB, now time.Time) (*UsageSettlementRunResu
 
 		var app models.App
 		if err := selectedDB.Where("app_id = ?", session.AppID).First(&app).Error; err != nil {
-			return result, err
+			result.Failed++
+			kit.SugaredLogger.Errorf("usage settlement skipped session %s: load app failed: %v", session.SessionID, err)
+			continue
 		}
 
 		var user models.LicenseUser
 		if err := selectedDB.Where("user_id = ? AND app_id = ?", session.UserID, session.AppID).First(&user).Error; err != nil {
-			return result, err
+			result.Failed++
+			kit.SugaredLogger.Errorf("usage settlement skipped session %s: load user failed: %v", session.SessionID, err)
+			continue
 		}
 
 		settlement, err := settlementService.SettleTimeUsageWithTrigger(&app, session, &user, now, "scheduler")
 		if err != nil {
-			return result, err
+			result.Failed++
+			kit.SugaredLogger.Errorf("usage settlement failed for session %s: %v", session.SessionID, err)
+			continue
 		}
 		if settlement.DeductedTime > 0 {
 			result.Settled++

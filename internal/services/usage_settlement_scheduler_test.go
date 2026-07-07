@@ -110,3 +110,39 @@ func TestRunUsageSettlementOnceSettlesUnclosedOfflineSessions(t *testing.T) {
 	require.Equal(t, models.SessionStatusOffline, storedSession.Status)
 	require.True(t, storedSession.LastSettledAt.Equal(now))
 }
+
+func TestRunUsageSettlementOnceContinuesAfterSessionFailure(t *testing.T) {
+	db := setupUsageSettlementSchedulerTestDB(t)
+	now := time.Date(2026, 7, 7, 12, 0, 0, 0, time.UTC)
+	app := models.App{AppID: "app-scheduler-continues", BillingMode: "time"}
+	validUser := models.LicenseUser{UserID: "user-scheduler-continues", AppID: app.AppID, Username: "scheduler_continues", Status: models.UserStatusActive, BalanceTime: 10}
+	badSession := models.Session{
+		SessionID:       "session-scheduler-missing-user",
+		AppID:           app.AppID,
+		UserID:          "missing-user",
+		SessionToken:    "token-scheduler-missing-user",
+		Status:          models.SessionStatusOnline,
+		LastHeartbeatAt: now,
+		LastSettledAt:   now.Add(-3 * time.Minute),
+	}
+	validSession := models.Session{
+		SessionID:       "session-scheduler-valid-after-failure",
+		AppID:           app.AppID,
+		UserID:          validUser.UserID,
+		SessionToken:    "token-scheduler-valid-after-failure",
+		Status:          models.SessionStatusOnline,
+		LastHeartbeatAt: now,
+		LastSettledAt:   now.Add(-2 * time.Minute),
+	}
+	require.NoError(t, db.Create(&app).Error)
+	require.NoError(t, db.Create(&validUser).Error)
+	require.NoError(t, db.Create(&badSession).Error)
+	require.NoError(t, db.Create(&validSession).Error)
+
+	result, err := RunUsageSettlementOnce(db, now)
+	require.NoError(t, err)
+	require.Equal(t, 2, result.Scanned)
+	require.Equal(t, 1, result.Failed)
+	require.Equal(t, 1, result.Settled)
+	require.Equal(t, 2, result.DeductedTime)
+}
