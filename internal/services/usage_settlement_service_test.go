@@ -85,6 +85,40 @@ func TestUsageSettlementServiceExpiresUserWhenBalanceDrained(t *testing.T) {
 	require.NoError(t, db.Where("user_id = ?", user.UserID).First(&storedUser).Error)
 	require.Equal(t, 0, storedUser.BalanceTime)
 	require.Equal(t, models.UserStatusExpired, storedUser.Status)
+
+	var storedSession models.Session
+	require.NoError(t, db.Where("session_id = ?", session.SessionID).First(&storedSession).Error)
+	require.Equal(t, models.SessionStatusOffline, storedSession.Status)
+	require.Equal(t, models.SessionStatusOffline, session.Status)
+}
+
+func TestUsageSettlementServiceKeepsSessionOnlineWhenExpiredLoginAllowed(t *testing.T) {
+	db := setupUsageSettlementTestDB(t)
+	service := NewUsageSettlementService(db)
+	now := time.Date(2026, 5, 6, 10, 0, 0, 0, time.UTC)
+	app := &models.App{AppID: "app-usage-expire-allowed", BillingMode: "time", AllowExpiredLogin: true}
+	user := &models.LicenseUser{UserID: "user-usage-expire-allowed", AppID: app.AppID, Username: "expire_allowed_user", Status: models.UserStatusActive, BalanceTime: 2}
+	session := &models.Session{
+		SessionID:       "session-usage-expire-allowed",
+		AppID:           app.AppID,
+		UserID:          user.UserID,
+		SessionToken:    "token-usage-expire-allowed",
+		Status:          models.SessionStatusOnline,
+		LastHeartbeatAt: now,
+		LastSettledAt:   now.Add(-5 * time.Minute),
+	}
+	require.NoError(t, db.Create(user).Error)
+	require.NoError(t, db.Create(session).Error)
+
+	result, err := service.SettleTimeUsage(app, session, user, now)
+	require.NoError(t, err)
+	require.Equal(t, 2, result.DeductedTime)
+	require.Equal(t, models.UserStatusExpired, user.Status)
+	require.Equal(t, models.SessionStatusOnline, session.Status)
+
+	var storedSession models.Session
+	require.NoError(t, db.Where("session_id = ?", session.SessionID).First(&storedSession).Error)
+	require.Equal(t, models.SessionStatusOnline, storedSession.Status)
 }
 
 func TestUsageSettlementServiceDoesNotDoubleSettleSameInterval(t *testing.T) {

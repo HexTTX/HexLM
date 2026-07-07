@@ -64,6 +64,7 @@ func (s *UsageSettlementService) SettleTimeUsage(app *models.App, session *model
 	}
 
 	var settledUser models.LicenseUser
+	var offlineTokens []string
 	if err := s.db.Transaction(func(tx *gorm.DB) error {
 		var lockedUser models.LicenseUser
 		if err := tx.Where("user_id = ? AND app_id = ?", user.UserID, app.AppID).First(&lockedUser).Error; err != nil {
@@ -83,6 +84,19 @@ func (s *UsageSettlementService) SettleTimeUsage(app *models.App, session *model
 		if newBalance <= 0 && actualDeduction > 0 {
 			updates["status"] = models.UserStatusExpired
 			lockedUser.Status = models.UserStatusExpired
+			if !app.AllowExpiredLogin {
+				if err := tx.Model(&models.Session{}).
+					Where("app_id = ? AND user_id = ? AND status = ?", app.AppID, lockedUser.UserID, models.SessionStatusOnline).
+					Pluck("session_token", &offlineTokens).Error; err != nil {
+					return err
+				}
+				if err := tx.Model(&models.Session{}).
+					Where("app_id = ? AND user_id = ? AND status = ?", app.AppID, lockedUser.UserID, models.SessionStatusOnline).
+					Update("status", models.SessionStatusOffline).Error; err != nil {
+					return err
+				}
+				session.Status = models.SessionStatusOffline
+			}
 		}
 		if err := tx.Model(&models.LicenseUser{}).
 			Where("user_id = ? AND app_id = ?", lockedUser.UserID, lockedUser.AppID).
@@ -108,6 +122,7 @@ func (s *UsageSettlementService) SettleTimeUsage(app *models.App, session *model
 	user.BalanceTime = settledUser.BalanceTime
 	user.Status = settledUser.Status
 	session.LastSettledAt = settledUntil
+	deleteSessionTokenCaches(offlineTokens)
 	return result, nil
 }
 
