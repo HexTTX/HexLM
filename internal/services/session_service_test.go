@@ -2,6 +2,7 @@ package services
 
 import (
 	"encoding/json"
+	"os"
 	"testing"
 	"time"
 
@@ -252,6 +253,14 @@ func TestSessionServiceProcessHeartbeatDoesNotDeductTimeAndRefreshesSession(t *t
 	require.NoError(t, db.Where("session_id = ?", session.SessionID).First(&storedSession).Error)
 	require.Equal(t, "127.0.0.1", storedSession.IP)
 	require.True(t, storedSession.LastHeartbeatAt.Equal(now))
+}
+
+func TestSessionServiceDoesNotKeepLegacyHeartbeatBillingHelper(t *testing.T) {
+	source, err := os.ReadFile("session_service.go")
+	require.NoError(t, err)
+
+	require.NotContains(t, string(source), "deductHeartbeatTime")
+	require.NotContains(t, string(source), "心跳扣费")
 }
 
 func TestSessionServiceProcessHeartbeatRefreshesSessionCache(t *testing.T) {

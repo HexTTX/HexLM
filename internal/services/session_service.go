@@ -619,7 +619,7 @@ func (s *SessionService) ValidateSession(sessionToken string, timeoutSeconds int
 	return &session, true
 }
 
-// ProcessHeartbeat 处理客户端心跳扣费与会话刷新。
+// ProcessHeartbeat 刷新客户端会话活跃状态。
 func (s *SessionService) ProcessHeartbeat(app *models.App, session *models.Session, user *models.LicenseUser, clientIP string, now time.Time) (result *HeartbeatResult, err error) {
 	if app == nil || session == nil || user == nil {
 		return nil, fmt.Errorf("缺少心跳上下文")
@@ -661,80 +661,6 @@ func (s *SessionService) ProcessHeartbeat(app *models.App, session *models.Sessi
 	}
 
 	return result, nil
-}
-
-func (s *SessionService) deductHeartbeatTime(app *models.App, user *models.LicenseUser, deductedTime int) (int, int, error) {
-	tx := s.db.Begin()
-	if tx.Error != nil {
-		return 0, user.BalanceTime, tx.Error
-	}
-	defer func() {
-		if r := recover(); r != nil {
-			tx.Rollback()
-			panic(r)
-		}
-	}()
-
-	var lockedUser models.LicenseUser
-	if err := tx.Where("user_id = ? AND app_id = ?", user.UserID, app.AppID).
-		First(&lockedUser).Error; err != nil {
-		tx.Rollback()
-		kit.Logger.Error("心跳扣费失败：查询用户失败",
-			zap.String("user_id", user.UserID),
-			zap.String("app_id", app.AppID),
-			zap.Error(err))
-		return 0, user.BalanceTime, err
-	}
-
-	actualDeductedTime := deductedTime
-	if actualDeductedTime < 0 {
-		actualDeductedTime = 0
-	}
-	if actualDeductedTime > lockedUser.BalanceTime {
-		actualDeductedTime = lockedUser.BalanceTime
-	}
-
-	newBalance := lockedUser.BalanceTime - actualDeductedTime
-	if actualDeductedTime > 0 {
-		result := tx.Model(&models.LicenseUser{}).
-			Where("user_id = ? AND app_id = ? AND balance_time >= ?", lockedUser.UserID, app.AppID, actualDeductedTime).
-			UpdateColumn("balance_time", gorm.Expr("balance_time - ?", actualDeductedTime))
-		if result.Error != nil {
-			tx.Rollback()
-			kit.Logger.Error("心跳扣费失败：更新余额失败",
-				zap.String("user_id", user.UserID),
-				zap.String("app_id", app.AppID),
-				zap.Error(result.Error))
-			return 0, user.BalanceTime, result.Error
-		}
-		if result.RowsAffected == 0 {
-			tx.Rollback()
-			return 0, user.BalanceTime, ErrSessionInsufficientBalance
-		}
-	}
-
-	if newBalance <= 0 {
-		if err := tx.Model(&models.LicenseUser{}).
-			Where("user_id = ? AND app_id = ?", lockedUser.UserID, app.AppID).
-			Update("status", models.UserStatusExpired).Error; err != nil {
-			tx.Rollback()
-			kit.Logger.Error("心跳扣费失败：更新用户状态失败",
-				zap.String("user_id", user.UserID),
-				zap.String("app_id", app.AppID),
-				zap.Error(err))
-			return 0, user.BalanceTime, err
-		}
-	}
-
-	if err := tx.Commit().Error; err != nil {
-		kit.Logger.Error("心跳扣费失败：事务提交失败",
-			zap.String("user_id", user.UserID),
-			zap.String("app_id", app.AppID),
-			zap.Error(err))
-		return 0, user.BalanceTime, err
-	}
-
-	return actualDeductedTime, newBalance, nil
 }
 
 // DeductPoints 扣除用户点数。
