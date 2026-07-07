@@ -112,10 +112,12 @@ withAuthorizedFeature(feature_code, quantity, context, callback)
 
 当前计时从 heartbeat handler 中拆出，改由 UsageSettlement / BillingSettlement 边界处理 `balance_time`。当前后端落地口径如下：
 
-- 定时任务每分钟扫描 `online` 且 `last_heartbeat_at > last_settled_at` 的计时会话，按服务端记录的活跃区间扣减 `balance_time`。
+- 定时任务每分钟扫描 `online` / `offline` 且 `last_heartbeat_at > last_settled_at` 的计时会话，按服务端记录的活跃区间扣减 `balance_time`。
 - 客户端主动 `logout` 时，后端会先把当前会话活跃时间推进到登出时间并补结算，再将会话置为离线。
 - 结算把余额扣到 0 时，用户状态更新为 `expired`；如果应用未开启 `allow_expired_login`，该用户在线会话同步置为 `offline` 并清理会话缓存。
 - 如果应用开启 `allow_expired_login`，余额耗尽后会话可保持在线，但授权决策应进入受限状态。
+- `last_settled_at` 是计时结算的幂等游标。后端结算时必须以数据库中的 session 游标重新计算，并在推进游标成功后才扣减余额，避免缓存旧值或并发触发导致重复扣费。
+- 定时任务也会扫描已经 `offline` 但仍满足 `last_heartbeat_at > last_settled_at` 的会话，用于兜底处理超时、踢下线、强制离线等路径留下的收尾区间。
 
 SDK 应配合后端提高准确性：
 
@@ -200,7 +202,7 @@ app_id:user_id:session_id:feature_code:client_operation_uuid
 | 允许多设备 | 每个设备独立 session，后端聚合在线数 |
 | 不允许多开 | 同设备只保留一个活跃实例 |
 | 允许多开 | 每个实例有 `instance_id`，可按策略分别计费 |
-| 心跳超时 | 标记离线，停止继续扩展可结算活跃区间 |
+| 心跳超时 | 标记离线，定时结算兜底处理最后未结算区间 |
 | 主动登出 | 补结算到登出时间，然后标记离线 |
 | 余额耗尽 | 用户过期；未开启过期登录时同步踢下线 |
 | 异常退出 | 下次启动上报 `last_shutdown_type` |
