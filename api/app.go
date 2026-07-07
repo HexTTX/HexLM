@@ -858,8 +858,10 @@ func UpdateAppStatus(c *gin.Context) {
 		return
 	}
 
-	// 清除应用列表缓存
+	// 清除应用列表缓存和客户端认证/配置缓存
 	core.CacheDelete(fmt.Sprintf("apps:%s", userID))
+	core.InvalidateAppConfig(appID)
+	core.InvalidateClientConfig(appID)
 	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
 		AppID:    appID,
 		Module:   "app",
@@ -899,8 +901,10 @@ func DeleteApp(c *gin.Context) {
 		zap.String("app_name", app.Name),
 		zap.String("ip", c.ClientIP()))
 
-	// 清除应用列表缓存
+	// 清除应用列表缓存和客户端认证/配置缓存
 	core.CacheDelete(fmt.Sprintf("apps:%s", userID))
+	core.InvalidateAppConfig(appID)
+	core.InvalidateClientConfig(appID)
 	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
 		AppID:    appID,
 		Module:   "app",

@@ -9,6 +9,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
+	"hexlm/database/core"
 	"hexlm/database/models"
 	"hexlm/internal/kit"
 	"hexlm/internal/middleware"
@@ -156,6 +157,7 @@ func CreateAnnouncement(c *gin.Context) {
 		TargetID: item.AnnouncementID,
 		Detail:   "创建公告: " + item.Title,
 	})
+	invalidateAnnouncementClientConfig(item.AppID)
 
 	c.JSON(http.StatusOK, item)
 }
@@ -197,6 +199,7 @@ func UpdateAnnouncement(c *gin.Context) {
 		TargetID: item.AnnouncementID,
 		Detail:   "更新公告: " + item.Title,
 	})
+	invalidateAnnouncementClientConfig(item.AppID)
 
 	c.JSON(http.StatusOK, *item)
 }
@@ -224,6 +227,7 @@ func DeleteAnnouncement(c *gin.Context) {
 		TargetID: item.AnnouncementID,
 		Detail:   "删除公告: " + item.Title,
 	})
+	invalidateAnnouncementClientConfig(item.AppID)
 	c.JSON(http.StatusOK, gin.H{"message": "删除成功"})
 }
 
@@ -252,8 +256,16 @@ func PublishAnnouncement(c *gin.Context) {
 		TargetID: item.AnnouncementID,
 		Detail:   "发布公告: " + item.Title,
 	})
+	invalidateAnnouncementClientConfig(item.AppID)
 
 	c.JSON(http.StatusOK, gin.H{"message": "发布成功"})
+}
+
+func invalidateAnnouncementClientConfig(appID string) {
+	if appID == "" {
+		return
+	}
+	core.InvalidateClientConfig(appID)
 }
 
 // ClientGetAnnouncements 客户端获取公告（需要应用认证）

@@ -669,6 +669,11 @@ func DeleteVersion(c *gin.Context) {
 		return
 	}
 
+	if version.VersionKey != "" {
+		core.InvalidateVersionKeyCache(version.AppID, version.VersionKey)
+	}
+	core.InvalidateVersionIDCache(version.AppID, version.Version)
+
 	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
 		AppID:    version.AppID,
 		Module:   "app_version",
