@@ -8,12 +8,14 @@ import (
 )
 
 const (
-	UserCachePrefix  = "user:info:"
-	UserCacheTTL     = 2 * time.Minute
-	AdminCachePrefix = "admin:info:"
-	AdminCacheTTL    = 5 * time.Minute
-	AgentCachePrefix = "agent:info:"
-	AgentCacheTTL    = 5 * time.Minute
+	UserCachePrefix            = "user:info:"
+	UserCacheTTL               = 2 * time.Minute
+	SessionAuthUserCachePrefix = "session:user:"
+	SessionAuthUserCacheTTL    = 2 * time.Minute
+	AdminCachePrefix           = "admin:info:"
+	AdminCacheTTL              = 5 * time.Minute
+	AgentCachePrefix           = "agent:info:"
+	AgentCacheTTL              = 5 * time.Minute
 )
 
 // GetUserInfoBatch 批量获取用户信息（带缓存）
@@ -61,6 +63,55 @@ func GetUserInfoBatch(userIDs []string) (map[string]*models.LicenseUser, error) 
 	}
 
 	return result, nil
+}
+
+// GetSessionAuthUser 获取会话认证所需的运行时用户字段（带缓存）。
+func GetSessionAuthUser(appID, userID string) (*models.LicenseUser, error) {
+	cacheKey := sessionAuthUserCacheKey(appID, userID)
+
+	if Cache != nil {
+		cached, err := Cache.Get(cacheKey)
+		if err == nil && cached != "" {
+			var user models.LicenseUser
+			if err := json.Unmarshal([]byte(cached), &user); err == nil {
+				return &user, nil
+			}
+			_ = Cache.Delete(cacheKey)
+		}
+	}
+
+	var user models.LicenseUser
+	if err := DB.
+		Select("user_id", "app_id", "username", "status", "balance_time", "balance_points").
+		Where("user_id = ? AND app_id = ?", userID, appID).
+		First(&user).Error; err != nil {
+		return nil, err
+	}
+
+	SetSessionAuthUserCache(&user)
+	return &user, nil
+}
+
+// SetSessionAuthUserCache 写入会话认证用户缓存。
+func SetSessionAuthUserCache(user *models.LicenseUser) {
+	if Cache == nil || user == nil || user.AppID == "" || user.UserID == "" {
+		return
+	}
+	if data, err := json.Marshal(user); err == nil {
+		_ = Cache.Set(sessionAuthUserCacheKey(user.AppID, user.UserID), string(data), SessionAuthUserCacheTTL)
+	}
+}
+
+// InvalidateSessionAuthUserCache 删除会话认证用户缓存。
+func InvalidateSessionAuthUserCache(appID, userID string) {
+	if Cache == nil || appID == "" || userID == "" {
+		return
+	}
+	_ = Cache.Delete(sessionAuthUserCacheKey(appID, userID))
+}
+
+func sessionAuthUserCacheKey(appID, userID string) string {
+	return SessionAuthUserCachePrefix + appID + ":" + userID
 }
 
 // GetAdminInfo 获取管理员信息（带缓存）

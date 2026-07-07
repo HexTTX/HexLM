@@ -84,6 +84,7 @@ func (s *UserService) checkExhaustedUsers() int {
 	kit.Logger.Info("已更新余额耗尽用户状态",
 		zap.Int("count", len(exhaustedUsers)),
 		zap.Int64("affected_rows", updateResult.RowsAffected))
+	invalidateSessionAuthUserCaches(exhaustedUsers)
 	return int(updateResult.RowsAffected)
 }
 
@@ -116,6 +117,7 @@ func (s *UserService) unlockExpiredFrozenUsers(now time.Time) int {
 				zap.String("user_id", user.UserID),
 				zap.Error(updateResult.Error))
 		} else {
+			refreshSessionAuthUserCache(s.db, user.AppID, user.UserID)
 			kit.Logger.Info("已解锁用户",
 				zap.String("user_id", user.UserID),
 				zap.String("username", user.Username),
@@ -275,12 +277,20 @@ func (s *UserService) logUserStatusCounts(totalUpdated int) {
 // FreezeUser 冻结用户
 func (s *UserService) FreezeUser(userID string, duration time.Duration, reason string) error {
 	lockedUntil := time.Now().Add(duration)
-	return s.db.Model(&models.LicenseUser{}).
+	var user models.LicenseUser
+	if err := s.db.Select("user_id", "app_id").Where("user_id = ?", userID).First(&user).Error; err != nil {
+		return err
+	}
+	if err := s.db.Model(&models.LicenseUser{}).
 		Where("user_id = ?", userID).
 		Updates(map[string]interface{}{
 			"status":       models.UserStatusFrozen,
 			"locked_until": &lockedUntil,
-		}).Error
+		}).Error; err != nil {
+		return err
+	}
+	refreshSessionAuthUserCache(s.db, user.AppID, user.UserID)
+	return nil
 }
 
 // UnfreezeUser 解冻用户
@@ -293,12 +303,16 @@ func (s *UserService) UnfreezeUser(userID string) error {
 
 	newStatus := s.effectiveUserStatus(user)
 
-	return s.db.Model(&user).
+	if err := s.db.Model(&user).
 		Updates(map[string]interface{}{
 			"status":           newStatus,
 			"locked_until":     nil,
 			"login_fail_count": 0,
-		}).Error
+		}).Error; err != nil {
+		return err
+	}
+	refreshSessionAuthUserCache(s.db, user.AppID, user.UserID)
+	return nil
 }
 
 func (s *UserService) effectiveUserStatus(user models.LicenseUser) string {
@@ -346,24 +360,48 @@ func (s *UserService) GetUserByUsername(appID, username string) (*models.License
 
 // UpdateUserBalance 更新用户余额
 func (s *UserService) UpdateUserBalance(userID string, timeDelta, pointsDelta int) error {
-	return s.db.Model(&models.LicenseUser{}).
+	var user models.LicenseUser
+	if err := s.db.Select("user_id", "app_id").Where("user_id = ?", userID).First(&user).Error; err != nil {
+		return err
+	}
+	if err := s.db.Model(&models.LicenseUser{}).
 		Where("user_id = ?", userID).
 		Updates(map[string]interface{}{
 			"balance_time":   gorm.Expr("balance_time + ?", timeDelta),
 			"balance_points": gorm.Expr("balance_points + ?", pointsDelta),
-		}).Error
+		}).Error; err != nil {
+		return err
+	}
+	refreshSessionAuthUserCache(s.db, user.AppID, user.UserID)
+	return nil
 }
 
 // DeductUserTime 扣减用户时间
 func (s *UserService) DeductUserTime(userID string, seconds int) error {
-	return s.db.Model(&models.LicenseUser{}).
+	var user models.LicenseUser
+	if err := s.db.Select("user_id", "app_id").Where("user_id = ?", userID).First(&user).Error; err != nil {
+		return err
+	}
+	if err := s.db.Model(&models.LicenseUser{}).
 		Where("user_id = ? AND balance_time >= ?", userID, seconds).
-		Update("balance_time", gorm.Expr("balance_time - ?", seconds)).Error
+		Update("balance_time", gorm.Expr("balance_time - ?", seconds)).Error; err != nil {
+		return err
+	}
+	refreshSessionAuthUserCache(s.db, user.AppID, user.UserID)
+	return nil
 }
 
 // DeductUserPoints 扣减用户点数
 func (s *UserService) DeductUserPoints(userID string, points int) error {
-	return s.db.Model(&models.LicenseUser{}).
+	var user models.LicenseUser
+	if err := s.db.Select("user_id", "app_id").Where("user_id = ?", userID).First(&user).Error; err != nil {
+		return err
+	}
+	if err := s.db.Model(&models.LicenseUser{}).
 		Where("user_id = ? AND balance_points >= ?", userID, points).
-		Update("balance_points", gorm.Expr("balance_points - ?", points)).Error
+		Update("balance_points", gorm.Expr("balance_points - ?", points)).Error; err != nil {
+		return err
+	}
+	refreshSessionAuthUserCache(s.db, user.AppID, user.UserID)
+	return nil
 }

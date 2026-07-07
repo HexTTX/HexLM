@@ -212,6 +212,11 @@ func (s *RechargeService) Recharge(app *models.App, user *models.LicenseUser, ca
 	user.BalanceTime = newBalanceTime
 	user.BalancePoints = newBalancePoints
 	user.Status = models.UserStatusActive
+	if cachedUser := refreshSessionAuthUserCache(s.db, app.AppID, user.UserID); cachedUser != nil {
+		user.BalanceTime = cachedUser.BalanceTime
+		user.BalancePoints = cachedUser.BalancePoints
+		user.Status = cachedUser.Status
+	}
 
 	s.createRechargeLog(app.AppID, "recharge", user.Username, cardCode, ctx, "success", "", user.UserID, user.Username, card.TimeValue, card.PointsValue, beforeTime, beforePoints, newBalanceTime, newBalancePoints)
 

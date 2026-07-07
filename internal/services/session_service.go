@@ -179,28 +179,25 @@ func (s *SessionService) BuildSessionAuthContext(token string, providedApp ...*m
 		return &SessionAuthContext{App: app, Session: session, Failure: SessionAuthFailureMaxLifetime}, nil
 	}
 
-	var user models.LicenseUser
-	if err := s.db.
-		Select("user_id", "app_id", "username", "status", "balance_time", "balance_points").
-		Where("user_id = ? AND app_id = ?", session.UserID, session.AppID).
-		First(&user).Error; err != nil {
+	user, err := core.GetSessionAuthUser(session.AppID, session.UserID)
+	if err != nil {
 		return &SessionAuthContext{App: app, Session: session, Failure: SessionAuthFailureMissingUser}, nil
 	}
 
 	if user.Status == models.UserStatusBanned {
-		return &SessionAuthContext{App: app, Session: session, User: &user, Failure: SessionAuthFailureBannedUser}, nil
+		return &SessionAuthContext{App: app, Session: session, User: user, Failure: SessionAuthFailureBannedUser}, nil
 	}
 	if user.Status == models.UserStatusFrozen {
-		return &SessionAuthContext{App: app, Session: session, User: &user, Failure: SessionAuthFailureFrozenUser}, nil
+		return &SessionAuthContext{App: app, Session: session, User: user, Failure: SessionAuthFailureFrozenUser}, nil
 	}
 	if user.Status == models.UserStatusHidden {
-		return &SessionAuthContext{App: app, Session: session, User: &user, Failure: SessionAuthFailureHiddenUser}, nil
+		return &SessionAuthContext{App: app, Session: session, User: user, Failure: SessionAuthFailureHiddenUser}, nil
 	}
 	if user.Status == models.UserStatusExpired && !app.AllowExpiredLogin {
-		return &SessionAuthContext{App: app, Session: session, User: &user, Failure: SessionAuthFailureExpiredUser}, nil
+		return &SessionAuthContext{App: app, Session: session, User: user, Failure: SessionAuthFailureExpiredUser}, nil
 	}
 
-	return &SessionAuthContext{App: app, Session: session, User: &user}, nil
+	return &SessionAuthContext{App: app, Session: session, User: user}, nil
 }
 
 func appConfigForSession(sessionAppID string, providedApp ...*models.App) (*models.App, error) {
@@ -783,6 +780,11 @@ func (s *SessionService) DeductPointsIdempotent(user *models.LicenseUser, points
 	}
 
 	user.BalancePoints = mutation.AfterPoints
+	if cachedUser := refreshSessionAuthUserCache(s.db, user.AppID, user.UserID); cachedUser != nil {
+		user.BalanceTime = cachedUser.BalanceTime
+		user.BalancePoints = cachedUser.BalancePoints
+		user.Status = cachedUser.Status
+	}
 	return &DeductPointsResult{
 		Deducted:      points,
 		BalancePoints: mutation.AfterPoints,
@@ -814,6 +816,11 @@ func (s *SessionService) deductPointsOnce(user *models.LicenseUser, points int) 
 		return nil, err
 	}
 	user.BalancePoints = mutation.AfterPoints
+	if cachedUser := refreshSessionAuthUserCache(s.db, user.AppID, user.UserID); cachedUser != nil {
+		user.BalanceTime = cachedUser.BalanceTime
+		user.BalancePoints = cachedUser.BalancePoints
+		user.Status = cachedUser.Status
+	}
 
 	return &DeductPointsResult{
 		Deducted:      points,
@@ -994,6 +1001,7 @@ func (s *SessionService) UnbindDevice(app *models.App, user *models.LicenseUser,
 	user.LastUnbindAt = &now
 	user.BalancePoints = balancePoints
 	user.BalanceTime = balanceTime
+	core.SetSessionAuthUserCache(user)
 
 	return nil
 }
@@ -1261,6 +1269,7 @@ func (s *SessionService) SwitchUserDevice(app *models.App, user *models.LicenseU
 	if balancePoints, ok := balancePointsValue.(int); ok {
 		user.BalancePoints = balancePoints
 	}
+	core.SetSessionAuthUserCache(user)
 
 	return &DeviceSwitchResult{
 		Method:          method,

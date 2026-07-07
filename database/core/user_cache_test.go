@@ -51,6 +51,35 @@ func TestGetUserInfoBatchMergesCacheHitsAndDatabaseMisses(t *testing.T) {
 	require.NotEmpty(t, cache.values[UserCachePrefix+"db-user"])
 }
 
+func TestGetSessionAuthUserCachesByAppAndUser(t *testing.T) {
+	cache := setupUserCacheTest(t)
+	require.NoError(t, DB.Create(&models.LicenseUser{
+		UserID:        "app-a-user",
+		AppID:         "app-session-cache-a",
+		Username:      "app_a_user",
+		Status:        models.UserStatusActive,
+		BalancePoints: 11,
+	}).Error)
+	require.NoError(t, DB.Create(&models.LicenseUser{
+		UserID:        "app-b-user",
+		AppID:         "app-session-cache-b",
+		Username:      "app_b_user",
+		Status:        models.UserStatusBanned,
+		BalancePoints: 22,
+	}).Error)
+
+	first, err := GetSessionAuthUser("app-session-cache-a", "app-a-user")
+	require.NoError(t, err)
+	require.Equal(t, "app_a_user", first.Username)
+
+	second, err := GetSessionAuthUser("app-session-cache-b", "app-b-user")
+	require.NoError(t, err)
+	require.Equal(t, "app_b_user", second.Username)
+	require.Equal(t, models.UserStatusBanned, second.Status)
+	require.NotEmpty(t, cache.values[SessionAuthUserCachePrefix+"app-session-cache-a:app-a-user"])
+	require.NotEmpty(t, cache.values[SessionAuthUserCachePrefix+"app-session-cache-b:app-b-user"])
+}
+
 func TestGetAdminInfoCachesAndRefreshDeletesEntry(t *testing.T) {
 	cache := setupUserCacheTest(t)
 	require.NoError(t, DB.Create(&models.User{

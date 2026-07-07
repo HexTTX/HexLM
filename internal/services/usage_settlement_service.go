@@ -172,6 +172,11 @@ func (s *UsageSettlementService) SettleTimeUsageWithTrigger(app *models.App, ses
 
 	user.BalanceTime = settledUser.BalanceTime
 	user.Status = settledUser.Status
+	if cachedUser := refreshSessionAuthUserCache(s.db, app.AppID, user.UserID); cachedUser != nil {
+		user.BalanceTime = cachedUser.BalanceTime
+		user.BalancePoints = cachedUser.BalancePoints
+		user.Status = cachedUser.Status
+	}
 	if !settledSession.LastSettledAt.IsZero() {
 		session.LastSettledAt = settledSession.LastSettledAt
 	}

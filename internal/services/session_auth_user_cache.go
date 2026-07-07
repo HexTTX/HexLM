@@ -1,0 +1,43 @@
+package services
+
+import (
+	"hexlm/database/core"
+	"hexlm/database/models"
+
+	"gorm.io/gorm"
+)
+
+func refreshSessionAuthUserCache(db *gorm.DB, appID, userID string) *models.LicenseUser {
+	if core.Cache == nil || appID == "" || userID == "" {
+		return nil
+	}
+	if db == nil {
+		db = selectServiceDB()
+	}
+	if db == nil {
+		core.InvalidateSessionAuthUserCache(appID, userID)
+		return nil
+	}
+
+	var user models.LicenseUser
+	if err := db.
+		Select("user_id", "app_id", "username", "status", "balance_time", "balance_points").
+		Where("user_id = ? AND app_id = ?", userID, appID).
+		First(&user).Error; err != nil {
+		core.InvalidateSessionAuthUserCache(appID, userID)
+		return nil
+	}
+
+	core.SetSessionAuthUserCache(&user)
+	return &user
+}
+
+func invalidateSessionAuthUserCache(appID, userID string) {
+	core.InvalidateSessionAuthUserCache(appID, userID)
+}
+
+func invalidateSessionAuthUserCaches(users []models.LicenseUser) {
+	for i := range users {
+		invalidateSessionAuthUserCache(users[i].AppID, users[i].UserID)
+	}
+}

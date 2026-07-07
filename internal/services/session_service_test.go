@@ -30,8 +30,13 @@ type recordingCache struct {
 	set     map[string]string
 }
 
-func (c *recordingCache) Get(string) (string, error) {
-	return "", nil
+func (c *recordingCache) Get(key string) (string, error) {
+	if c.set != nil {
+		if value, ok := c.set[key]; ok {
+			return value, nil
+		}
+	}
+	return "", errors.New("cache miss")
 }
 
 func (c *recordingCache) Set(key string, value string, _ time.Duration) error {
@@ -43,6 +48,9 @@ func (c *recordingCache) Set(key string, value string, _ time.Duration) error {
 }
 
 func (c *recordingCache) Delete(key string) error {
+	if c.set != nil {
+		delete(c.set, key)
+	}
 	c.deleted = append(c.deleted, key)
 	return nil
 }
@@ -127,6 +135,52 @@ func TestSessionServiceBuildSessionAuthContextReusesProvidedApp(t *testing.T) {
 	require.Empty(t, result.Failure)
 	require.Equal(t, app.AppID, result.App.AppID)
 	require.Equal(t, user.UserID, result.User.UserID)
+}
+
+func TestSessionServiceBuildSessionAuthContextCachesRuntimeUser(t *testing.T) {
+	db := setupSessionServiceTestDB(t)
+	service := NewSessionService(db)
+	cache := &recordingCache{}
+	core.Cache = cache
+
+	app := models.App{AppID: "app-session-auth-user-cache", Name: "Session User Cache", HeartbeatInterval: 60}
+	user := models.LicenseUser{
+		UserID:        "user-session-auth-user-cache",
+		AppID:         app.AppID,
+		Username:      "session_auth_user_cache",
+		Status:        models.UserStatusActive,
+		BalanceTime:   300,
+		BalancePoints: 20,
+	}
+	session := models.Session{
+		SessionID:       "session-auth-user-cache",
+		AppID:           app.AppID,
+		UserID:          user.UserID,
+		SessionToken:    "token-session-auth-user-cache",
+		Status:          models.SessionStatusOnline,
+		LastHeartbeatAt: time.Now(),
+	}
+	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&app).Error)
+	require.NoError(t, db.Create(&user).Error)
+	require.NoError(t, db.Create(&session).Error)
+
+	first, err := service.BuildSessionAuthContext(session.SessionToken, &app)
+	require.NoError(t, err)
+	require.Empty(t, first.Failure)
+	require.Equal(t, user.UserID, first.User.UserID)
+
+	userQueryErr := errors.New("unexpected license user lookup")
+	require.NoError(t, db.Callback().Query().Before("gorm:query").Register("test:user_query_error", func(tx *gorm.DB) {
+		if tx.Statement != nil && tx.Statement.Table == "license_users" {
+			tx.AddError(userQueryErr)
+		}
+	}))
+
+	second, err := service.BuildSessionAuthContext(session.SessionToken, &app)
+	require.NoError(t, err)
+	require.Empty(t, second.Failure)
+	require.Equal(t, user.UserID, second.User.UserID)
+	require.Equal(t, user.BalancePoints, second.User.BalancePoints)
 }
 
 func TestSessionServiceBuildSessionAuthContextMarksTimeoutOffline(t *testing.T) {
@@ -646,6 +700,34 @@ func TestSessionServiceDeductPoints(t *testing.T) {
 	require.Equal(t, 10, balanceLog.BeforePoints)
 	require.Equal(t, 6, balanceLog.AfterPoints)
 	require.Equal(t, "client_deduct", balanceLog.RelatedType)
+}
+
+func TestSessionServiceDeductPointsRefreshesSessionAuthUserCache(t *testing.T) {
+	db := setupSessionServiceTestDB(t)
+	service := NewSessionService(db)
+	cache := &recordingCache{}
+	core.Cache = cache
+
+	app := &models.App{AppID: "app-deduct-refresh-cache", UserID: "owner-deduct-refresh-cache"}
+	user := &models.LicenseUser{
+		UserID:        "user-deduct-refresh-cache",
+		AppID:         app.AppID,
+		Username:      "deduct_refresh_cache",
+		Status:        models.UserStatusActive,
+		BalancePoints: 4,
+	}
+	require.NoError(t, db.Create(app).Error)
+	require.NoError(t, db.Create(user).Error)
+	core.SetSessionAuthUserCache(user)
+
+	result, err := service.DeductPoints(user, 4)
+	require.NoError(t, err)
+	require.Equal(t, 0, result.BalancePoints)
+
+	cachedUser, err := core.GetSessionAuthUser(app.AppID, user.UserID)
+	require.NoError(t, err)
+	require.Equal(t, 0, cachedUser.BalancePoints)
+	require.Equal(t, models.UserStatusExpired, cachedUser.Status)
 }
 
 func TestSessionServiceDeductPointsIdempotentReturnsOriginalResult(t *testing.T) {

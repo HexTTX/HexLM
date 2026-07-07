@@ -73,9 +73,14 @@ func (s *LicenseUserManagementService) SyncExhaustedLicenseUsers(appIDs []string
 		return nil
 	}
 
-	return s.db.Model(&models.LicenseUser{}).
+	affectedUsers := s.sessionAuthCacheUsersByIDs(userIDs)
+	if err := s.db.Model(&models.LicenseUser{}).
 		Where("user_id IN ?", userIDs).
-		Update("status", models.UserStatusExpired).Error
+		Update("status", models.UserStatusExpired).Error; err != nil {
+		return err
+	}
+	invalidateSessionAuthUserCaches(affectedUsers)
+	return nil
 }
 
 // ApplyEffectiveStatuses 按应用计费模式把列表中的余额耗尽 active 用户映射为 expired。
@@ -263,12 +268,17 @@ func (s *LicenseUserManagementService) UpdateLicenseUser(user *models.LicenseUse
 			return nil, err
 		}
 	}
-	return s.GetLicenseUser(user.UserID)
+	updatedUser, err := s.GetLicenseUser(user.UserID)
+	if err != nil {
+		return nil, err
+	}
+	refreshSessionAuthUserCache(s.db, updatedUser.AppID, updatedUser.UserID)
+	return updatedUser, nil
 }
 
 // DeleteLicenseUser 删除终端用户及关联会话 / 云存储。
 func (s *LicenseUserManagementService) DeleteLicenseUser(user *models.LicenseUser) error {
-	return s.db.Transaction(func(tx *gorm.DB) error {
+	if err := s.db.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Where("user_id = ?", user.UserID).Delete(&models.Session{}).Error; err != nil {
 			return err
 		}
@@ -276,7 +286,11 @@ func (s *LicenseUserManagementService) DeleteLicenseUser(user *models.LicenseUse
 			return err
 		}
 		return tx.Delete(user).Error
-	})
+	}); err != nil {
+		return err
+	}
+	invalidateSessionAuthUserCache(user.AppID, user.UserID)
+	return nil
 }
 
 // CountOwnedLicenseUsers 统计指定用户 ID 中属于指定应用集合的数量。
@@ -293,47 +307,58 @@ func (s *LicenseUserManagementService) CountOwnedLicenseUsers(userIDs, appIDs []
 
 // BatchUpdateLicenseUsers 批量操作终端用户。
 func (s *LicenseUserManagementService) BatchUpdateLicenseUsers(userIDs []string, action string, value int) error {
+	affectedUsers := s.sessionAuthCacheUsersByIDs(userIDs)
+	var err error
 	switch action {
 	case "ban":
-		return s.batchUpdateStatus(userIDs, models.UserStatusBanned)
+		err = s.batchUpdateStatus(userIDs, models.UserStatusBanned)
 	case "unban":
-		return s.batchUpdateStatus(userIDs, models.UserStatusActive)
+		err = s.batchUpdateStatus(userIDs, models.UserStatusActive)
 	case "set_expired":
-		return s.batchUpdateStatus(userIDs, models.UserStatusExpired)
+		err = s.batchUpdateStatus(userIDs, models.UserStatusExpired)
 	case "hide":
-		return s.batchUpdateStatus(userIDs, models.UserStatusHidden)
+		err = s.batchUpdateStatus(userIDs, models.UserStatusHidden)
 	case "unhide":
-		return s.batchUpdateStatus(userIDs, models.UserStatusActive)
+		err = s.batchUpdateStatus(userIDs, models.UserStatusActive)
 	case "delete":
-		return s.batchDeleteUsers(userIDs)
+		err = s.batchDeleteUsers(userIDs)
 	case "add_time":
-		return s.db.Model(&models.LicenseUser{}).Where("user_id IN ?", userIDs).
+		err = s.db.Model(&models.LicenseUser{}).Where("user_id IN ?", userIDs).
 			Update("balance_time", gorm.Expr("balance_time + ?", value)).Error
 	case "add_points":
-		return s.db.Model(&models.LicenseUser{}).Where("user_id IN ?", userIDs).
+		err = s.db.Model(&models.LicenseUser{}).Where("user_id IN ?", userIDs).
 			Update("balance_points", gorm.Expr("balance_points + ?", value)).Error
 	case "deduct_time":
-		return s.db.Model(&models.LicenseUser{}).Where("user_id IN ?", userIDs).
+		err = s.db.Model(&models.LicenseUser{}).Where("user_id IN ?", userIDs).
 			Update("balance_time", gorm.Expr("CASE WHEN balance_time >= ? THEN balance_time - ? ELSE 0 END", value, value)).Error
 	case "deduct_points":
-		return s.db.Model(&models.LicenseUser{}).Where("user_id IN ?", userIDs).
+		err = s.db.Model(&models.LicenseUser{}).Where("user_id IN ?", userIDs).
 			Update("balance_points", gorm.Expr("CASE WHEN balance_points >= ? THEN balance_points - ? ELSE 0 END", value, value)).Error
 	case "freeze":
-		return s.batchUpdateStatus(userIDs, models.UserStatusFrozen)
+		err = s.batchUpdateStatus(userIDs, models.UserStatusFrozen)
 	case "unfreeze":
-		return s.batchUpdateStatus(userIDs, models.UserStatusActive)
+		err = s.batchUpdateStatus(userIDs, models.UserStatusActive)
 	default:
 		return ErrLicenseUserManagementUnknownAction
 	}
+	if err != nil {
+		return err
+	}
+	invalidateSessionAuthUserCaches(affectedUsers)
+	return nil
 }
 
 // AdminUnbindDevice 管理员解绑终端用户设备。
 func (s *LicenseUserManagementService) AdminUnbindDevice(user *models.LicenseUser, now time.Time) error {
-	return s.db.Model(user).Updates(map[string]interface{}{
+	if err := s.db.Model(user).Updates(map[string]interface{}{
 		"device_id":          "",
 		"admin_unbind_count": gorm.Expr("admin_unbind_count + 1"),
 		"last_unbind_at":     now,
-	}).Error
+	}).Error; err != nil {
+		return err
+	}
+	refreshSessionAuthUserCache(s.db, user.AppID, user.UserID)
+	return nil
 }
 
 // AdminResetPassword 管理员重置终端用户密码并下线会话。
@@ -361,6 +386,7 @@ func (s *LicenseUserManagementService) AdminResetPassword(user *models.LicenseUs
 		return err
 	}
 	deleteSessionTokenCaches(sessionTokens)
+	refreshSessionAuthUserCache(s.db, user.AppID, user.UserID)
 	return nil
 }
 
@@ -406,6 +432,7 @@ func (s *LicenseUserManagementService) UnfreezeLicenseUser(user *models.LicenseU
 	if err := s.db.Model(user).Update("status", newStatus).Error; err != nil {
 		return "", err
 	}
+	refreshSessionAuthUserCache(s.db, user.AppID, user.UserID)
 	return newStatus, nil
 }
 
@@ -432,6 +459,15 @@ func (s *LicenseUserManagementService) batchDeleteUsers(userIDs []string) error 
 		}
 		return tx.Where("user_id IN ?", userIDs).Delete(&models.LicenseUser{}).Error
 	})
+}
+
+func (s *LicenseUserManagementService) sessionAuthCacheUsersByIDs(userIDs []string) []models.LicenseUser {
+	if len(userIDs) == 0 {
+		return nil
+	}
+	var users []models.LicenseUser
+	_ = s.db.Select("user_id", "app_id").Where("user_id IN ?", userIDs).Find(&users).Error
+	return users
 }
 
 func licenseUserManagementExpiredByBillingMode(user models.LicenseUser, billingMode string) bool {
