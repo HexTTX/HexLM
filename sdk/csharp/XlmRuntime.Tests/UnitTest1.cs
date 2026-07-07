@@ -1,5 +1,8 @@
 using XlmRuntime.Internal;
 using XlmRuntime.Models;
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
 namespace XlmRuntime.Tests;
 public class XlmClientTests
 {
@@ -73,4 +76,32 @@ public class XlmClientTests
     { Assert.Equal(1776736800L, JsonHelper.GetInt64("{\"ts\":1776736800}", "ts")); }
     [Fact] public void HeartbeatBackoff_IsBounded()
     { Assert.True(true); }
+
+    [Fact] public async Task GetConfig_UsesGetAndVersionId()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        var seen = new List<string>();
+        var serverTask = Task.Run(() =>
+        {
+            using var client = listener.AcceptTcpClient();
+            using var stream = client.GetStream();
+            var buffer = new byte[4096];
+            var read = stream.Read(buffer, 0, buffer.Length);
+            var request = Encoding.ASCII.GetString(buffer, 0, read);
+            seen.Add(request);
+            var body = "{\"code\":100,\"message\":\"ok\",\"data\":{\"encryption_mode\":\"plain\"}}";
+            var response = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: " + Encoding.UTF8.GetByteCount(body) + "\r\nConnection: close\r\n\r\n" + body;
+            var bytes = Encoding.UTF8.GetBytes(response);
+            stream.Write(bytes, 0, bytes.Length);
+        });
+
+        using var c = new XlmClient(new XlmConfig{BaseUrl=$"http://127.0.0.1:{port}",AppId="a",DeviceId="d",ClientVersion="v1.2.3"});
+        Assert.Equal(XlmResult.Ok, c.GetConfig());
+        await serverTask.WaitAsync(TimeSpan.FromSeconds(2));
+        Assert.Contains("GET /public/client/config HTTP/1.1", seen[0]);
+        Assert.Contains("X-Version-ID: v1.2.3", seen[0]);
+    }
+
 }

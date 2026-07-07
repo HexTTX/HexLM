@@ -155,7 +155,7 @@ XLM_Result Client::get_config() {
     }
 
     std::string http_error;
-    const HttpResponse response = http_post_json(base_url_, "/public/client/config", "", headers, timeout_ms_, &http_error);
+    const HttpResponse response = http_get_json(base_url_, "/public/client/config", headers, timeout_ms_, &http_error);
     if (!http_error.empty()) {
         set_last_error_info(XLM_ERROR_HTTP, "network", http_error);
         return XLM_ERROR_HTTP;

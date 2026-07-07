@@ -181,7 +181,10 @@ func (c *XlmClient) GetConfig() int {
 	if c.cfg.DeviceId != "" {
 		h["X-Device-ID"] = c.cfg.DeviceId
 	}
-	resp := postJson(c.cfg.BaseUrl, "/public/client/config", "", h, c.cfg.TimeoutMs)
+	if c.cfg.ClientVersion != "" {
+		h["X-Version-ID"] = c.cfg.ClientVersion
+	}
+	resp := getJson(c.cfg.BaseUrl, "/public/client/config", h, c.cfg.TimeoutMs)
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		c.setErr(ResultErrorHttp, "http", resp.Body, resp.StatusCode, 0)
 		return ResultErrorHttp

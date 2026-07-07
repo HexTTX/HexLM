@@ -98,7 +98,8 @@ public class XlmClient : IXlmClient
         var h = new Dictionary<string, string>
         { ["X-App-ID"] = _cfg.AppId, ["X-Timestamp"] = ts, ["X-Nonce"] = nonce };
         if (!string.IsNullOrEmpty(_cfg.DeviceId)) h["X-Device-ID"] = _cfg.DeviceId;
-        var resp = _http.PostJson("/public/client/config", "", h);
+        if (!string.IsNullOrEmpty(_cfg.ClientVersion)) h["X-Version-ID"] = _cfg.ClientVersion;
+        var resp = _http.GetJson("/public/client/config", h);
         var raw = resp.Content.ReadAsStringAsync().Result;
         var status = (int)resp.StatusCode;
         if (status < 200 || status >= 300)

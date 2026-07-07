@@ -294,3 +294,25 @@ func TestValidateConsultKey(t *testing.T) {
 		t.Fatal("short consult key accepted")
 	}
 }
+
+func TestGetConfigUsesGETAndVersionID(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/public/client/config" {
+			t.Fatalf("unexpected path %s", r.URL.Path)
+		}
+		if r.Method != http.MethodGet {
+			t.Fatalf("expected GET, got %s", r.Method)
+		}
+		if got := r.Header.Get("X-Version-ID"); got != "v1.2.3" {
+			t.Fatalf("expected X-Version-ID v1.2.3, got %q", got)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"code":100,"message":"ok","data":{"encryption_mode":"plain"}}`))
+	}))
+	defer server.Close()
+
+	c := NewClient(XlmConfig{BaseUrl: server.URL, AppId: "a", DeviceId: "d", ClientVersion: "v1.2.3"})
+	if r := c.GetConfig(); r != ResultOk {
+		t.Fatalf("GetConfig failed: %d %s", r, c.LastError())
+	}
+}

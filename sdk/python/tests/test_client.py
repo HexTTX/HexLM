@@ -81,6 +81,34 @@ def test_heartbeat_status_model():
     status = HeartbeatStatus(server_time=1778061600, session_status="online", next_heartbeat=75)
     assert status.server_time == 1778061600 and status.session_status == "online" and status.next_heartbeat == 75
 
+
+def test_get_config_uses_get_and_version_id():
+    import xlm_runtime.client as client_mod
+    calls = []
+    class Resp:
+        status_code = 200
+        body = '{"code":100,"message":"ok","data":{"encryption_mode":"plain"}}'
+        headers = {}
+    old_get = client_mod.get_json
+    old_post = client_mod.post_json
+    def fake_get(base_url, path, headers, timeout_ms):
+        calls.append(("GET", path, dict(headers)))
+        return Resp()
+    def fake_post(*args, **kwargs):
+        calls.append(("POST", args[1] if len(args) > 1 else "", {}))
+        return Resp()
+    client_mod.get_json = fake_get
+    client_mod.post_json = fake_post
+    try:
+        c = XlmClient(XlmConfig(base_url="http://x", app_id="a", device_id="d", client_version="v1.2.3"))
+        assert c.get_config() == 0
+        assert calls and calls[0][0] == "GET"
+        assert calls[0][1] == "/public/client/config"
+        assert calls[0][2]["X-Version-ID"] == "v1.2.3"
+    finally:
+        client_mod.get_json = old_get
+        client_mod.post_json = old_post
+
 if __name__ == "__main__":
     tests = [(k,v) for k,v in list(globals().items()) if k.startswith("test_")]
     ok = 0

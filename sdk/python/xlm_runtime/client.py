@@ -90,7 +90,8 @@ class XlmClient:
         ts = self._ts(); nonce = self._nonce()
         h = {"X-App-ID":self._cfg.app_id,"X-Timestamp":ts,"X-Nonce":nonce}
         if self._cfg.device_id: h["X-Device-ID"] = self._cfg.device_id
-        resp = post_json(self._cfg.base_url,"/public/client/config","",h,self._cfg.timeout_ms)
+        if self._cfg.client_version: h["X-Version-ID"] = self._cfg.client_version
+        resp = get_json(self._cfg.base_url,"/public/client/config",h,self._cfg.timeout_ms)
         if resp.status_code < 200 or resp.status_code >= 300:
             self._set_err(2,"http",f"status {resp.status_code}",resp.status_code); return 2
         r = self._check(resp.body)
