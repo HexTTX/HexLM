@@ -16,6 +16,7 @@ import (
 
 	"hexlm/database/models"
 	"hexlm/internal/kit"
+	"hexlm/internal/kit/alert"
 	"hexlm/payment"
 
 	"gorm.io/gorm"
@@ -249,6 +250,9 @@ func StopPlatformCertScheduler() {
 func (s *PlatformCertScheduler) run() {
 	s.isRunning = true
 	defer func() {
+		if r := recover(); r != nil {
+			s.handlePanic(r)
+		}
 		s.isRunning = false
 		s.ticker.Stop()
 	}()
@@ -264,6 +268,19 @@ func (s *PlatformCertScheduler) run() {
 			return
 		}
 	}
+}
+
+func (s *PlatformCertScheduler) handlePanic(r interface{}) {
+	if kit.SugaredLogger != nil {
+		kit.SugaredLogger.Errorf("platform cert scheduler panicked: %v", r)
+	}
+	alert.SendEvent("system.scheduler_panic", alert.LevelCritical,
+		"scheduler_panic:platform_cert",
+		"platform cert scheduler panic",
+		fmt.Sprintf("微信支付平台证书刷新调度器 goroutine panic，已停止，证书可能无法自动续刷，需运维介入: %v", r),
+		alert.Field{Key: "scheduler", Value: "platform_cert"},
+		alert.Field{Key: "panic", Value: fmt.Sprintf("%v", r)},
+	)
 }
 
 // refreshAllCerts 刷新所有微信支付渠道的证书

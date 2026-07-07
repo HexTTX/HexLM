@@ -2,11 +2,13 @@ package services
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
 	"hexlm/database/models"
 	"hexlm/internal/kit"
+	"hexlm/internal/kit/alert"
 
 	"gorm.io/gorm"
 )
@@ -65,6 +67,9 @@ func StopCloudPushScheduler() {
 func (s *CloudPushScheduler) run() {
 	s.isRunning = true
 	defer func() {
+		if r := recover(); r != nil {
+			s.handlePanic(r)
+		}
 		s.isRunning = false
 		s.ticker.Stop()
 	}()
@@ -79,6 +84,19 @@ func (s *CloudPushScheduler) run() {
 			return
 		}
 	}
+}
+
+func (s *CloudPushScheduler) handlePanic(r interface{}) {
+	if kit.SugaredLogger != nil {
+		kit.SugaredLogger.Errorf("cloud push scheduler panicked: %v", r)
+	}
+	alert.SendEvent("system.scheduler_panic", alert.LevelCritical,
+		"scheduler_panic:cloud_push",
+		"cloud push scheduler panic",
+		fmt.Sprintf("云推送调度器 goroutine panic，已停止，到期推送将无法自动派发，需运维介入: %v", r),
+		alert.Field{Key: "scheduler", Value: "cloud_push"},
+		alert.Field{Key: "panic", Value: fmt.Sprintf("%v", r)},
+	)
 }
 
 func ProcessDueCloudPushes() error {

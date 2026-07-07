@@ -3,16 +3,31 @@ package services
 import (
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"testing"
+	"time"
 
 	"hexlm/database/models"
 	"hexlm/internal/kit"
+	"hexlm/internal/kit/alert"
 
 	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 	"gorm.io/gorm"
 )
+
+type channelHealthAlertCapture struct {
+	mu       sync.Mutex
+	payloads []alert.Payload
+}
+
+func (c *channelHealthAlertCapture) Send(payload alert.Payload) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.payloads = append(c.payloads, payload)
+	return nil
+}
 
 func setupChannelHealthServiceTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
@@ -203,4 +218,21 @@ func TestChannelHealthServiceGetChannelHealth(t *testing.T) {
 
 	_, err = service.GetChannelHealth("missing-channel")
 	require.EqualError(t, err, "channel not found")
+}
+
+func TestHandleHealthCheckSchedulerPanicSendsAlert(t *testing.T) {
+	capture := &channelHealthAlertCapture{}
+	restore := alert.SetSenderForTest(capture)
+	t.Cleanup(func() {
+		restore()
+		alert.ResetForTest()
+	})
+
+	handleHealthCheckSchedulerPanic("boom")
+
+	require.Eventually(t, func() bool {
+		capture.mu.Lock()
+		defer capture.mu.Unlock()
+		return len(capture.payloads) == 1 && capture.payloads[0].Title == "channel health scheduler panic"
+	}, time.Second, 2*time.Millisecond)
 }

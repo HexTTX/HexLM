@@ -12,6 +12,7 @@ import (
 
 	"hexlm/database/models"
 	"hexlm/internal/kit"
+	"hexlm/internal/kit/alert"
 
 	"gorm.io/gorm"
 )
@@ -310,6 +311,13 @@ func isBlockedExternalAPIHost(host string) bool {
 func StartHealthCheckScheduler() {
 	ticker := time.NewTicker(5 * time.Minute)
 	go func() {
+		defer func() {
+			ticker.Stop()
+			if r := recover(); r != nil {
+				handleHealthCheckSchedulerPanic(r)
+			}
+		}()
+
 		// 启动时先检查一次
 		GetChannelHealthService().CheckAllChannels()
 
@@ -330,4 +338,17 @@ func StartHealthCheckScheduler() {
 			kit.SugaredLogger.Infof("channel health check completed: %d healthy, %d unhealthy", healthy, unhealthy)
 		}
 	}()
+}
+
+func handleHealthCheckSchedulerPanic(r interface{}) {
+	if kit.SugaredLogger != nil {
+		kit.SugaredLogger.Errorf("channel health scheduler panicked: %v", r)
+	}
+	alert.SendEvent("system.scheduler_panic", alert.LevelCritical,
+		"scheduler_panic:channel_health",
+		"channel health scheduler panic",
+		fmt.Sprintf("支付渠道健康检查调度器 goroutine panic，已停止，渠道健康状态将不再自动刷新，需运维介入: %v", r),
+		alert.Field{Key: "scheduler", Value: "channel_health"},
+		alert.Field{Key: "panic", Value: fmt.Sprintf("%v", r)},
+	)
 }

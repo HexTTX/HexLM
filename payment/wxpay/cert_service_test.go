@@ -3,17 +3,31 @@ package wxpay
 import (
 	"encoding/json"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"hexlm/database/core"
 	"hexlm/database/models"
+	"hexlm/internal/kit/alert"
 	"hexlm/payment"
 
 	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 )
+
+type certSchedulerAlertCapture struct {
+	mu       sync.Mutex
+	payloads []alert.Payload
+}
+
+func (c *certSchedulerAlertCapture) Send(payload alert.Payload) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.payloads = append(c.payloads, payload)
+	return nil
+}
 
 func setupPlatformCertTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
@@ -120,4 +134,21 @@ func TestPlatformCertServiceRefreshChannelCertRejectsNonWxpayBeforeDownload(t *t
 	err := NewPlatformCertService(db).RefreshChannelCert("alipay-channel")
 	require.Error(t, err)
 	require.True(t, strings.Contains(err.Error(), "only wxpay channels support cert refresh"))
+}
+
+func TestPlatformCertSchedulerHandlePanicSendsAlert(t *testing.T) {
+	capture := &certSchedulerAlertCapture{}
+	restore := alert.SetSenderForTest(capture)
+	t.Cleanup(func() {
+		restore()
+		alert.ResetForTest()
+	})
+
+	(&PlatformCertScheduler{}).handlePanic("boom")
+
+	require.Eventually(t, func() bool {
+		capture.mu.Lock()
+		defer capture.mu.Unlock()
+		return len(capture.payloads) == 1 && capture.payloads[0].Title == "platform cert scheduler panic"
+	}, time.Second, 2*time.Millisecond)
 }
