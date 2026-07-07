@@ -31,6 +31,7 @@ type SlowQueryMonitor struct {
 }
 
 var slowQueryMonitor *SlowQueryMonitor
+var slowQueryBeforeResetHook func()
 
 // InitSlowQueryMonitor 初始化慢查询监控器
 func InitSlowQueryMonitor(threshold int64, windowDuration time.Duration) {
@@ -95,9 +96,13 @@ func (m *SlowQueryMonitor) checkAndTriggerAlert() {
 
 		m.lastAlertTime = now
 
-		// 重置计数器（可选：根据需求决定是否重置）
-		atomic.StoreInt64(&m.slowQueries, 0)
-		atomic.StoreInt64(&m.totalQueries, 0)
+		if slowQueryBeforeResetHook != nil {
+			slowQueryBeforeResetHook()
+		}
+
+		// 重置本次告警已经统计的快照，保留告警发送窗口内新增的查询计数。
+		atomic.AddInt64(&m.slowQueries, -slowCount)
+		atomic.AddInt64(&m.totalQueries, -totalCount)
 	}
 }
 

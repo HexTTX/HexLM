@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -159,4 +160,30 @@ func TestSlowQueryMonitorSendsAlertWhenThresholdReached(t *testing.T) {
 	require.Contains(t, payloads[0].Fields, alert.Field{Key: "slow_queries", Value: "2"})
 	require.Contains(t, payloads[0].Fields, alert.Field{Key: "threshold", Value: "2"})
 	require.Contains(t, payloads[0].Fields, alert.Field{Key: "slow_rate", Value: "100.00"})
+}
+
+func TestSlowQueryMonitorPreservesConcurrentIncrementsDuringReset(t *testing.T) {
+	setupSlowQueryAlertCapture(t)
+	InitSlowQueryMonitor(2, time.Minute)
+
+	hookCalled := false
+	slowQueryBeforeResetHook = func() {
+		if hookCalled {
+			return
+		}
+		hookCalled = true
+		atomic.AddInt64(&slowQueryMonitor.slowQueries, 1)
+		atomic.AddInt64(&slowQueryMonitor.totalQueries, 1)
+	}
+	t.Cleanup(func() {
+		slowQueryBeforeResetHook = nil
+	})
+
+	slowQueryMonitor.RecordSlowQuery()
+	slowQueryMonitor.RecordSlowQuery()
+
+	stats := GetSlowQueryStats()
+	require.True(t, hookCalled)
+	require.Equal(t, int64(1), stats["slow_queries"])
+	require.Equal(t, int64(1), stats["total_queries"])
 }
