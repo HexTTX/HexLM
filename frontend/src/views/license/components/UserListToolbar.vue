@@ -57,7 +57,7 @@ const statusOptions: Array<{ value: UserStatusFilter; label: string }> = [
     { value: 'hidden', label: '隐藏' },
 ];
 
-const managementButtonClass = 'h-8 w-20 shrink-0 border-primary/30 bg-primary/5 text-xs text-primary shadow-sm hover:bg-primary/10 hover:text-primary';
+const managementButtonClass = 'h-8 w-full sm:w-20 shrink-0 border-primary/30 bg-primary/5 text-xs text-primary shadow-sm hover:bg-primary/10 hover:text-primary';
 const manageActionButtonClass = 'h-8 w-full justify-start text-xs';
 
 const hasAppHeaderActions = typeof document !== 'undefined' && document.getElementById('app-header-actions') !== null;

@@ -748,8 +748,23 @@ describe('UserList', () => {
     expect(wrapper.text()).toContain('1天')
     expect(wrapper.text()).toContain('30 点')
     expect(wrapper.find('[data-testid="license-user-row"]').exists()).toBe(true)
+    expect(wrapper.get('[data-testid="user-row-grid"]').classes()).toEqual(expect.arrayContaining([
+      'max-sm:grid-cols-[auto_minmax(0,1fr)_auto]',
+      'max-sm:items-start',
+      'max-sm:gap-y-2'
+    ]))
     expect(wrapper.find('[data-testid="user-avatar-cell"]').exists()).toBe(true)
+    expect(wrapper.get('[data-testid="user-email-cell"]').classes()).toEqual(expect.arrayContaining([
+      'max-sm:col-span-3'
+    ]))
+    expect(wrapper.get('[data-testid="user-last-login-cell"]').classes()).toEqual(expect.arrayContaining([
+      'max-sm:col-span-3'
+    ]))
     expect(wrapper.find('[data-testid="user-actions-cell"]').exists()).toBe(true)
+    expect(wrapper.get('[data-testid="user-actions-cell"]').classes()).toEqual(expect.arrayContaining([
+      'max-sm:col-start-3',
+      'max-sm:row-start-1'
+    ]))
 
     await buttonByText(wrapper, '查看详情').trigger('click')
     await buttonByText(wrapper, '重置密码').trigger('click')

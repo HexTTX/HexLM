@@ -39,8 +39,8 @@ const handleRowClick = () => {
             isManageMode && isSelected && 'bg-primary/5 border-l-4 border-l-primary'
         )"
     >
-        <div class="grid grid-cols-[auto_minmax(120px,1.35fr)_minmax(120px,1.4fr)_86px_86px_104px_90px_minmax(116px,0.9fr)_44px] items-center gap-3 text-sm max-xl:grid-cols-[auto_minmax(140px,1fr)_minmax(160px,1fr)_auto] max-xl:gap-y-2">
-            <div data-testid="user-avatar-cell" class="flex items-center gap-2">
+        <div data-testid="user-row-grid" class="grid grid-cols-[auto_minmax(120px,1.35fr)_minmax(120px,1.4fr)_86px_86px_104px_90px_minmax(116px,0.9fr)_44px] items-center gap-3 text-sm max-xl:grid-cols-[auto_minmax(140px,1fr)_minmax(160px,1fr)_auto] max-xl:gap-y-2 max-sm:grid-cols-[auto_minmax(0,1fr)_auto] max-sm:items-start max-sm:gap-y-2">
+            <div data-testid="user-avatar-cell" class="flex items-center gap-2 max-sm:self-start">
                 <Transition name="list-row-select-fade">
                     <div
                         v-if="isManageMode"
@@ -68,7 +68,7 @@ const handleRowClick = () => {
                 </div>
             </div>
 
-            <div data-testid="user-email-cell" class="flex min-w-0 items-center text-muted-foreground max-xl:col-span-2">
+            <div data-testid="user-email-cell" class="flex min-w-0 items-center text-muted-foreground max-xl:col-span-2 max-sm:col-span-3">
                 <Mail class="mr-1.5 h-3.5 w-3.5 shrink-0" />
                 <span class="truncate">{{ user.email || '未设置' }}</span>
             </div>
@@ -96,11 +96,11 @@ const handleRowClick = () => {
                 <span class="truncate">{{ user.balance_points }} 点</span>
             </div>
 
-            <div data-testid="user-last-login-cell" class="truncate text-xs text-muted-foreground">
+            <div data-testid="user-last-login-cell" class="truncate text-xs text-muted-foreground max-sm:col-span-3">
                 {{ user.last_login_at ? formatDateTime(user.last_login_at) : '从未登录' }}
             </div>
 
-            <div data-testid="user-actions-cell" class="flex justify-end">
+            <div data-testid="user-actions-cell" class="flex justify-end max-sm:col-start-3 max-sm:row-start-1">
                 <Transition name="list-row-actions-fade" mode="out-in">
                     <div
                         v-if="isManageMode"

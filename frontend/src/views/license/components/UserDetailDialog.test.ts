@@ -89,6 +89,10 @@ describe('UserDetailDialog', () => {
     expect(wrapper.text()).toContain('广西玉林')
     expect(wrapper.text()).not.toContain('127.0.0.1 [广西玉林]')
     expect(wrapper.findComponent(UserIdentity).props('seed')).toBe(user.id)
+    expect(wrapper.get('[data-testid="user-detail-device-grid"]').classes()).toEqual(expect.arrayContaining([
+      'grid-cols-1',
+      'sm:grid-cols-2'
+    ]))
 
     await exactButtonByText(wrapper, '编辑').trigger('click')
     await exactButtonByText(wrapper, '关闭').trigger('click')
@@ -103,6 +107,10 @@ describe('UserDetailDialog', () => {
 
     expect(wrapper.text()).toContain('编辑用户')
     expect(wrapper.text()).toContain('编辑信息')
+    expect(wrapper.get('[data-testid="user-detail-edit-grid"]').classes()).toEqual(expect.arrayContaining([
+      'grid-cols-1',
+      'sm:grid-cols-2'
+    ]))
 
     await wrapper.get('input[placeholder="输入邮箱"]').setValue('updated@example.com')
     await inputs[1]!.setValue('2880')

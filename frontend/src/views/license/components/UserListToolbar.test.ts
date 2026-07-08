@@ -63,7 +63,8 @@ function manageActionButtonByText(text: string) {
 function expectManagementButtonStyle(button: ReturnType<typeof buttonByText> | HTMLButtonElement) {
   const classes = 'classes' in button ? button.classes() : Array.from(button.classList)
   expect(classes).toEqual(expect.arrayContaining([
-    'w-20',
+    'w-full',
+    'sm:w-20',
     'border-primary/30',
     'bg-primary/5',
     'text-primary',

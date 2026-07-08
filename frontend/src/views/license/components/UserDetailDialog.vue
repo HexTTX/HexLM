@@ -141,7 +141,7 @@ const unbindQuotaModel = computed({
 
                         <div class="space-y-3">
                             <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
-                                <div class="grid grid-cols-2 gap-4 text-sm">
+                                <div data-testid="user-detail-device-grid" class="grid grid-cols-1 gap-4 text-sm sm:grid-cols-2">
                                     <div class="space-y-1">
                                         <Label class="text-xs text-muted-foreground">绑定设备</Label>
                                         <p class="font-mono text-xs">{{ user.device_id || '未绑定' }}</p>
@@ -185,7 +185,7 @@ const unbindQuotaModel = computed({
                         class="detail-mode-transition detail-mode-fade relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6"
                         data-testid="user-detail-mode-transition"
                     >
-                        <div class="grid grid-cols-2 gap-4">
+                        <div data-testid="user-detail-edit-grid" class="grid grid-cols-1 gap-4 sm:grid-cols-2">
                             <div class="space-y-1.5">
                                 <Label class="text-xs font-bold opacity-70 uppercase">邮箱</Label>
                                 <Input v-model="emailModel" placeholder="输入邮箱" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
