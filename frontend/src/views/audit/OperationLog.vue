@@ -90,12 +90,12 @@
           <thead class="bg-muted/50">
             <tr>
               <th class="px-4 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">时间</th>
-              <th class="px-4 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">操作人</th>
-              <th class="px-4 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">模块</th>
-              <th class="px-4 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">操作类型</th>
+              <th class="px-4 py-3 text-center text-xs font-medium text-muted-foreground uppercase tracking-wider">操作人</th>
+              <th class="px-4 py-3 text-center text-xs font-medium text-muted-foreground uppercase tracking-wider">模块</th>
+              <th class="px-4 py-3 text-center text-xs font-medium text-muted-foreground uppercase tracking-wider">操作类型</th>
               <th class="px-4 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">操作内容</th>
-              <th class="px-4 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">IP地址</th>
-              <th class="px-4 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">结果</th>
+              <th class="px-4 py-3 text-center text-xs font-medium text-muted-foreground uppercase tracking-wider">IP地址</th>
+              <th class="px-4 py-3 text-center text-xs font-medium text-muted-foreground uppercase tracking-wider">结果</th>
               <th class="px-4 py-3 text-right text-xs font-medium text-muted-foreground uppercase tracking-wider">操作</th>
             </tr>
           </thead>
@@ -133,15 +133,15 @@
                 <p class="text-sm text-foreground">{{ formatDateTime(log.created_at) }}</p>
               </td>
               <td class="px-4 py-3">
-                <UserIdentity :seed="getOperatorSeed(log)" :name="getOperatorLabel(log)" :id-text="log.app_id || '全局'" />
+                <UserIdentity :seed="getOperatorSeed(log)" :name="getOperatorLabel(log)" :id-text="log.app_id || '全局'" class="justify-center" />
               </td>
-              <td class="px-4 py-3">
+              <td class="px-4 py-3 text-center">
                 <Badge variant="outline" :class="getModuleStyle(log.module)">
                   {{ getModuleLabel(log.module) }}
                 </Badge>
               </td>
               <td class="px-4 py-3">
-                <div class="flex items-center gap-2">
+                <div class="flex items-center justify-center gap-2">
                   <component :is="getActionIcon(log.action)" class="w-4 h-4 text-muted-foreground" />
                   <span class="text-sm text-foreground">{{ getActionLabel(log.action) }}</span>
                 </div>
@@ -150,11 +150,11 @@
                 <p class="text-sm text-foreground truncate" :title="log.detail">{{ log.detail || '-' }}</p>
                 <p v-if="log.target_id" class="text-xs text-muted-foreground">目标ID: {{ log.target_id }}</p>
               </td>
-              <td class="px-4 py-3">
+              <td class="px-4 py-3 text-center">
                 <IPLocationText :ip="log.ip" :location="log.location" :carrier="log.carrier" class="text-foreground" />
               </td>
               <td class="px-4 py-3">
-                <div class="flex items-center gap-1.5">
+                <div class="flex items-center justify-center gap-1.5">
                   <component :is="log.success ? CheckCircle : XCircle" class="w-4 h-4" :class="log.success ? 'text-green-500' : 'text-red-500'" />
                   <span class="text-sm" :class="log.success ? 'text-green-500' : 'text-red-500'">
                     {{ log.success ? '成功' : '失败' }}
