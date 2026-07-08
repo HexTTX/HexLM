@@ -157,13 +157,32 @@ onMounted(async () => {
 });
 
 const handleLogin = async () => {
+  if (loading.value) {
+    return;
+  }
+
+  const loginUsername = username.value.trim();
+  const loginCaptcha = captcha.value.trim();
+  if (!loginUsername) {
+    error.value = '请输入用户名';
+    return;
+  }
+  if (!password.value) {
+    error.value = '请输入密码';
+    return;
+  }
+  if (captchaEnabled.value && !loginCaptcha) {
+    error.value = '请输入图形验证码';
+    return;
+  }
+
   loading.value = true;
   error.value = '';
   try {
     const res = await authApi.post('/auth/login', {
-      username: username.value,
+      username: loginUsername,
       password: password.value,
-      captcha: captcha.value,
+      captcha: loginCaptcha,
     }, { timeout: 5000 });
     
     appStore.reset();

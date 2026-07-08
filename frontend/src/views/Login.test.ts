@@ -291,6 +291,43 @@ describe('Login', () => {
     expect(push).toHaveBeenCalledWith('/')
   })
 
+  it('rejects empty required login fields before submitting', async () => {
+    const wrapper = await mountLogin()
+
+    await inputByPlaceholder(wrapper, '请输入用户名').setValue(' ')
+    await inputByPlaceholder(wrapper, '请输入密码').setValue('')
+    await inputByPlaceholder(wrapper, '请输入验证码').setValue('')
+    await loginButton(wrapper).trigger('click')
+
+    expect(wrapper.text()).toContain('请输入用户名')
+    expect(mockedAuthPost).not.toHaveBeenCalled()
+  })
+
+  it('prevents duplicate login submissions while a request is pending', async () => {
+    let resolveLogin: (value: unknown) => void = () => undefined
+    mockedAuthPost.mockReturnValueOnce(new Promise(resolve => {
+      resolveLogin = resolve
+    }))
+    const wrapper = await mountLogin()
+
+    await inputByPlaceholder(wrapper, '请输入用户名').setValue('root')
+    await inputByPlaceholder(wrapper, '请输入密码').setValue('secret')
+    await inputByPlaceholder(wrapper, '请输入验证码').setValue('abcd')
+    await loginButton(wrapper).trigger('click')
+    await wrapper.get('form[aria-label="管理员登录"]').trigger('submit')
+
+    expect(mockedAuthPost).toHaveBeenCalledTimes(1)
+
+    resolveLogin({
+      data: {
+        access_token: 'access-token',
+        user: { username: 'admin', role: 'admin' },
+        expires_in: 3600,
+      },
+    })
+    await flushPromises()
+  })
+
   it('keeps login success flow when csrf token request fails', async () => {
     mockedAuthPost.mockResolvedValueOnce({
       data: {
@@ -474,6 +511,7 @@ describe('Login', () => {
     const wrapper = await mountLogin()
     const toast = useToast()
 
+    await inputByPlaceholder(wrapper, '请输入验证码').setValue('abcd')
     await loginButton(wrapper).trigger('click')
     await flushPromises()
 
