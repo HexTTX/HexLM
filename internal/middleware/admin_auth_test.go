@@ -98,6 +98,29 @@ func TestAdminAuthMiddlewareRejectsRevokedAdminSession(t *testing.T) {
 	require.Contains(t, rec.Body.String(), "会话已失效")
 }
 
+func TestAdminAuthMiddlewareRejectsAdminTokenWithoutSessionID(t *testing.T) {
+	db := setupAdminAuthMiddlewareTest(t)
+	require.NoError(t, db.Create(&models.User{
+		UserID:       "admin-no-session-id",
+		Username:     "no_session_id_admin",
+		PasswordHash: "hash",
+		Role:         models.UserRoleAdmin,
+		Status:       models.AdminAccountStatusEnabled,
+	}).Error)
+
+	accessToken, err := kit.GenerateToken("admin-no-session-id", "no_session_id_admin", models.UserRoleAdmin)
+	require.NoError(t, err)
+
+	req := httptest.NewRequest(http.MethodGet, "/admin", nil)
+	req.Header.Set("Authorization", "Bearer "+accessToken)
+	rec := httptest.NewRecorder()
+
+	adminAuthTestRouter().ServeHTTP(rec, req)
+
+	require.Equal(t, http.StatusUnauthorized, rec.Code)
+	require.Contains(t, rec.Body.String(), "会话已失效")
+}
+
 func TestAdminAuthMiddlewareRejectsDisabledAdminAccount(t *testing.T) {
 	db := setupAdminAuthMiddlewareTest(t)
 	require.NoError(t, db.Create(&models.User{

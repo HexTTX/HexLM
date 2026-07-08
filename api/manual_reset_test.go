@@ -108,8 +108,18 @@ func setupManualResetTestEnv(t *testing.T) *manualResetTestEnv {
 	}
 	require.NoError(t, db.Create(&user).Error)
 
-	token, err := kit.GenerateToken(ownerID, "admin", models.UserRoleAdmin)
+	token, refreshToken, err := kit.GenerateTokenPair(ownerID, "admin", models.UserRoleAdmin)
 	require.NoError(t, err)
+	refreshClaims, err := kit.ParseToken(refreshToken)
+	require.NoError(t, err)
+	require.NoError(t, db.Create(&models.Session{
+		SessionID:       "session-manual-admin",
+		AppID:           models.AdminConsoleAppID,
+		UserID:          ownerID,
+		SessionToken:    refreshClaims.ID,
+		Status:          models.SessionStatusOnline,
+		LastHeartbeatAt: time.Now(),
+	}).Error)
 
 	return &manualResetTestEnv{
 		app:     app,

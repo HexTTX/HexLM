@@ -158,15 +158,6 @@ func EnsureAdminSessionActive(userID, sessionID string) error {
 
 	sessionID = strings.TrimSpace(sessionID)
 	if sessionID == "" {
-		var sessionCount int64
-		if err := DB.Model(&models.Session{}).
-			Where("app_id = ? AND user_id = ?", models.AdminConsoleAppID, userID).
-			Count(&sessionCount).Error; err != nil {
-			return err
-		}
-		if sessionCount == 0 {
-			return nil
-		}
 		return ErrAdminSessionInvalid
 	}
 

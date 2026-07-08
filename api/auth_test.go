@@ -120,9 +120,19 @@ func setupAuthTestEnv(t *testing.T) *authTestEnv {
 	}
 	require.NoError(t, db.Create(&loginCaptchaDisabled).Error)
 
-	// 生成管理员 token
-	token, err := kit.GenerateToken(admin.UserID, admin.Username, admin.Role)
+	// 生成带后台会话绑定的管理员 token
+	token, refreshToken, err := kit.GenerateTokenPair(admin.UserID, admin.Username, admin.Role)
 	require.NoError(t, err)
+	refreshClaims, err := kit.ParseToken(refreshToken)
+	require.NoError(t, err)
+	require.NoError(t, db.Create(&models.Session{
+		SessionID:       "session-auth-env-admin",
+		AppID:           models.AdminConsoleAppID,
+		UserID:          admin.UserID,
+		SessionToken:    refreshClaims.ID,
+		Status:          models.SessionStatusOnline,
+		LastHeartbeatAt: time.Now(),
+	}).Error)
 
 	return &authTestEnv{
 		app1:       app1,
@@ -161,20 +171,13 @@ func TestLoginSuccess(t *testing.T) {
 	assert.NotEmpty(t, resp["access_token"])
 	assert.Equal(t, float64(3600), resp["expires_in"])
 
-	// refresh_token 通过 cookie 设置
-	cookies := w.Result().Cookies()
-	var hasRefreshToken bool
-	for _, c := range cookies {
-		if c.Name == "refresh_token" {
-			hasRefreshToken = true
-			break
-		}
-	}
-	assert.True(t, hasRefreshToken, "refresh_token cookie should be set")
+	refreshToken := requireRefreshTokenCookie(t, w.Result())
+	refreshClaims, err := kit.ParseToken(refreshToken)
+	require.NoError(t, err)
 
 	var sessionCount int64
 	require.NoError(t, env.db.Model(&models.Session{}).
-		Where("app_id = ? AND user_id = ? AND status = ?", "admin", env.admin.UserID, models.SessionStatusOnline).
+		Where("app_id = ? AND user_id = ? AND session_token = ? AND status = ?", "admin", env.admin.UserID, refreshClaims.ID, models.SessionStatusOnline).
 		Count(&sessionCount).Error)
 	require.Equal(t, int64(1), sessionCount)
 }
