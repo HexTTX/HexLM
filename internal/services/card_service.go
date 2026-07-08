@@ -113,18 +113,22 @@ func (s *CardService) ValidateCardForLogin(appID, code string) *ValidateCardResu
 // MarkCardBound 标记卡密为已绑定
 func (s *CardService) MarkCardBound(card *models.Card, userID string) error {
 	now := time.Now()
-	return s.db.Model(card).Updates(map[string]interface{}{
+	if err := s.db.Model(card).Updates(map[string]interface{}{
 		"status":     models.CardStatusBound,
 		"used_by":    userID,
 		"bound_at":   &now,
 		"used_at":    &now,
 		"updated_at": now,
-	}).Error
+	}).Error; err != nil {
+		return err
+	}
+	invalidateClientQueryCardCache(card.AppID, card.Code)
+	return nil
 }
 
 // RechargeCardToUser 将卡密充值到用户余额
 func (s *CardService) RechargeCardToUser(user *models.LicenseUser, card *models.Card) error {
-	return s.db.Transaction(func(tx *gorm.DB) error {
+	if err := s.db.Transaction(func(tx *gorm.DB) error {
 		// 更新用户余额
 		if err := tx.Model(user).Updates(map[string]interface{}{
 			"balance_time":   gorm.Expr("balance_time + ?", card.TimeValue),
@@ -145,7 +149,12 @@ func (s *CardService) RechargeCardToUser(user *models.LicenseUser, card *models.
 		}
 
 		return nil
-	})
+	}); err != nil {
+		return err
+	}
+	invalidateClientQueryAccountCache(user.AppID, user.Username)
+	invalidateClientQueryCardCache(card.AppID, card.Code)
+	return nil
 }
 
 // CheckCardStatus 检查并更新所有卡密状态
@@ -184,6 +193,7 @@ func (s *CardService) CheckCardStatus() int {
 				zap.Int("count", len(expiredUnusedCards)),
 				zap.Int64("affected_rows", updateResult.RowsAffected),
 				zap.Any("affected_apps", appIDs))
+			invalidateClientQueryCardCaches(expiredUnusedCards)
 			totalUpdated += int(updateResult.RowsAffected)
 		}
 	}

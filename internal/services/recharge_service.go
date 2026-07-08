@@ -217,6 +217,8 @@ func (s *RechargeService) Recharge(app *models.App, user *models.LicenseUser, ca
 		user.BalancePoints = cachedUser.BalancePoints
 		user.Status = cachedUser.Status
 	}
+	invalidateClientQueryAccountCache(app.AppID, user.Username)
+	invalidateClientQueryCardCache(app.AppID, card.Code)
 
 	s.createRechargeLog(app.AppID, "recharge", user.Username, cardCode, ctx, "success", "", user.UserID, user.Username, card.TimeValue, card.PointsValue, beforeTime, beforePoints, newBalanceTime, newBalancePoints)
 

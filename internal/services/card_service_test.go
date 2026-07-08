@@ -193,6 +193,7 @@ func TestCardServiceRechargeCardToUser(t *testing.T) {
 func TestCardServiceCheckCardStatusExpiresUnusedCards(t *testing.T) {
 	db := setupCardServiceTestDB(t)
 	service := NewCardService(db)
+	useClientQueryMemoryCache(t)
 	expiredAt := time.Now().Add(-time.Hour)
 	futureAt := time.Now().Add(time.Hour)
 	expiredCard := models.Card{
@@ -225,8 +226,10 @@ func TestCardServiceCheckCardStatusExpiresUnusedCards(t *testing.T) {
 	require.NoError(t, db.Create(&expiredCard).Error)
 	require.NoError(t, db.Create(&activeCard).Error)
 	require.NoError(t, db.Create(&boundCard).Error)
+	seedClientQueryCache(t, "card:app-card-status:EXPIRESTAT", expiredCard)
 
 	require.Equal(t, 1, service.CheckCardStatus())
+	requireClientQueryCacheMissing(t, "card:app-card-status:EXPIRESTAT")
 
 	var storedExpired models.Card
 	require.NoError(t, db.Where("card_id = ?", expiredCard.CardID).First(&storedExpired).Error)

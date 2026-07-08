@@ -79,15 +79,20 @@ func TestRechargeServicePreviewRejectsInvalidStates(t *testing.T) {
 func TestRechargeServiceRechargeSuccessUpdatesBalancesCardAndLog(t *testing.T) {
 	db := setupRechargeServiceTestDB(t)
 	service := NewRechargeService(db)
+	useClientQueryMemoryCache(t)
 	now := time.Date(2026, 5, 6, 10, 0, 0, 0, time.UTC)
 	app := &models.App{AppID: "app-recharge-success"}
 	user := &models.LicenseUser{UserID: "user-recharge-success", AppID: app.AppID, Username: "recharge_user", Status: models.UserStatusExpired, BalanceTime: 10, BalancePoints: 5}
 	card := &models.Card{AppID: app.AppID, Code: "RECHARGE-SUCCESS", Type: "month", UsageType: models.CardUsageRecharge, Status: models.CardStatusUnused, TimeValue: 60, PointsValue: 7}
 	require.NoError(t, db.Create(user).Error)
 	require.NoError(t, db.Create(card).Error)
+	seedClientQueryCache(t, "account:app-recharge-success:recharge_user", *user)
+	seedClientQueryCache(t, "card:app-recharge-success:RECHARGE-SUCCESS", *card)
 
 	result, err := service.Recharge(app, user, card.Code, RechargeRequestContext{DeviceID: "device", IP: "127.0.0.1", UserAgent: "agent", DeviceInfo: "Windows", ClientVersion: "1.0.0"}, now)
 	require.NoError(t, err)
+	requireClientQueryCacheMissing(t, "account:app-recharge-success:recharge_user")
+	requireClientQueryCacheMissing(t, "card:app-recharge-success:RECHARGE-SUCCESS")
 	require.Equal(t, 60, result.AddedTime)
 	require.Equal(t, 7, result.AddedPoints)
 	require.Equal(t, 70, result.BalanceTime)

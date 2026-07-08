@@ -85,6 +85,7 @@ func (s *UserService) checkExhaustedUsers() int {
 		zap.Int("count", len(exhaustedUsers)),
 		zap.Int64("affected_rows", updateResult.RowsAffected))
 	invalidateSessionAuthUserCaches(exhaustedUsers)
+	invalidateClientQueryAccountCaches(exhaustedUsers)
 	return int(updateResult.RowsAffected)
 }
 
@@ -118,6 +119,7 @@ func (s *UserService) unlockExpiredFrozenUsers(now time.Time) int {
 				zap.Error(updateResult.Error))
 		} else {
 			refreshSessionAuthUserCache(s.db, user.AppID, user.UserID)
+			invalidateClientQueryAccountCache(user.AppID, user.Username)
 			kit.Logger.Info("已解锁用户",
 				zap.String("user_id", user.UserID),
 				zap.String("username", user.Username),
@@ -278,7 +280,7 @@ func (s *UserService) logUserStatusCounts(totalUpdated int) {
 func (s *UserService) FreezeUser(userID string, duration time.Duration, reason string) error {
 	lockedUntil := time.Now().Add(duration)
 	var user models.LicenseUser
-	if err := s.db.Select("user_id", "app_id").Where("user_id = ?", userID).First(&user).Error; err != nil {
+	if err := s.db.Select("user_id", "app_id", "username").Where("user_id = ?", userID).First(&user).Error; err != nil {
 		return err
 	}
 	if err := s.db.Model(&models.LicenseUser{}).
@@ -290,6 +292,7 @@ func (s *UserService) FreezeUser(userID string, duration time.Duration, reason s
 		return err
 	}
 	refreshSessionAuthUserCache(s.db, user.AppID, user.UserID)
+	invalidateClientQueryAccountCache(user.AppID, user.Username)
 	return nil
 }
 
@@ -312,6 +315,7 @@ func (s *UserService) UnfreezeUser(userID string) error {
 		return err
 	}
 	refreshSessionAuthUserCache(s.db, user.AppID, user.UserID)
+	invalidateClientQueryAccountCache(user.AppID, user.Username)
 	return nil
 }
 
@@ -361,7 +365,7 @@ func (s *UserService) GetUserByUsername(appID, username string) (*models.License
 // UpdateUserBalance 更新用户余额
 func (s *UserService) UpdateUserBalance(userID string, timeDelta, pointsDelta int) error {
 	var user models.LicenseUser
-	if err := s.db.Select("user_id", "app_id").Where("user_id = ?", userID).First(&user).Error; err != nil {
+	if err := s.db.Select("user_id", "app_id", "username").Where("user_id = ?", userID).First(&user).Error; err != nil {
 		return err
 	}
 	if err := s.db.Model(&models.LicenseUser{}).
@@ -373,13 +377,14 @@ func (s *UserService) UpdateUserBalance(userID string, timeDelta, pointsDelta in
 		return err
 	}
 	refreshSessionAuthUserCache(s.db, user.AppID, user.UserID)
+	invalidateClientQueryAccountCache(user.AppID, user.Username)
 	return nil
 }
 
 // DeductUserTime 扣减用户时间
 func (s *UserService) DeductUserTime(userID string, seconds int) error {
 	var user models.LicenseUser
-	if err := s.db.Select("user_id", "app_id").Where("user_id = ?", userID).First(&user).Error; err != nil {
+	if err := s.db.Select("user_id", "app_id", "username").Where("user_id = ?", userID).First(&user).Error; err != nil {
 		return err
 	}
 	if err := s.db.Model(&models.LicenseUser{}).
@@ -388,13 +393,14 @@ func (s *UserService) DeductUserTime(userID string, seconds int) error {
 		return err
 	}
 	refreshSessionAuthUserCache(s.db, user.AppID, user.UserID)
+	invalidateClientQueryAccountCache(user.AppID, user.Username)
 	return nil
 }
 
 // DeductUserPoints 扣减用户点数
 func (s *UserService) DeductUserPoints(userID string, points int) error {
 	var user models.LicenseUser
-	if err := s.db.Select("user_id", "app_id").Where("user_id = ?", userID).First(&user).Error; err != nil {
+	if err := s.db.Select("user_id", "app_id", "username").Where("user_id = ?", userID).First(&user).Error; err != nil {
 		return err
 	}
 	if err := s.db.Model(&models.LicenseUser{}).
@@ -403,5 +409,6 @@ func (s *UserService) DeductUserPoints(userID string, points int) error {
 		return err
 	}
 	refreshSessionAuthUserCache(s.db, user.AppID, user.UserID)
+	invalidateClientQueryAccountCache(user.AppID, user.Username)
 	return nil
 }

@@ -1403,7 +1403,11 @@ func (s *ClientAuthService) rechargeCardToUser(user *models.LicenseUser, card *m
 	if err := s.db.Model(user).Updates(updates).Error; err != nil {
 		return err
 	}
-	return s.db.Where("user_id = ?", user.UserID).First(user).Error
+	if err := s.db.Where("user_id = ?", user.UserID).First(user).Error; err != nil {
+		return err
+	}
+	invalidateClientQueryAccountCache(user.AppID, user.Username)
+	return nil
 }
 
 func (s *ClientAuthService) markCardBound(card *models.Card, userID string, now time.Time) error {
@@ -1430,6 +1434,7 @@ func (s *ClientAuthService) markCardBound(card *models.Card, userID string, now 
 	card.Status = models.CardStatusBound
 	card.UsedBy = &userID
 	card.UsedAt = &now
+	invalidateClientQueryCardCache(card.AppID, card.Code)
 
 	if kit.Logger != nil {
 		kit.Logger.Info("卡密状态转换：已绑定",

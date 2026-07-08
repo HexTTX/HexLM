@@ -42,6 +42,7 @@ func loadUserServiceUser(t *testing.T, db *gorm.DB, userID string) models.Licens
 func TestUserServiceCheckUserStatusMaintainsUsers(t *testing.T) {
 	db := setupUserServiceTestDB(t)
 	service := NewUserService(db)
+	useClientQueryMemoryCache(t)
 	seedUserServiceApp(t, db, "app-time", "time")
 	seedUserServiceApp(t, db, "app-points", "points")
 
@@ -67,9 +68,17 @@ func TestUserServiceCheckUserStatusMaintainsUsers(t *testing.T) {
 	for _, user := range users {
 		require.NoError(t, db.Create(&user).Error)
 	}
+	seedClientQueryCache(t, "account:app-time:time-empty", users[0])
+	seedClientQueryCache(t, "account:app-points:points-empty", users[2])
+	seedClientQueryCache(t, "account:app-time:locked-active", users[3])
+	seedClientQueryCache(t, "account:app-points:locked-expired", users[4])
 
 	updated := service.CheckUserStatus()
 	require.Equal(t, 7, updated)
+	requireClientQueryCacheMissing(t, "account:app-time:time-empty")
+	requireClientQueryCacheMissing(t, "account:app-points:points-empty")
+	requireClientQueryCacheMissing(t, "account:app-time:locked-active")
+	requireClientQueryCacheMissing(t, "account:app-points:locked-expired")
 
 	user := loadUserServiceUser(t, db, "time-empty")
 	require.Equal(t, models.UserStatusExpired, user.Status)

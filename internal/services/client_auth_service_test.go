@@ -2660,6 +2660,7 @@ func TestClientAuthServiceCardLoginCreatesNewUserAndBindsCard(t *testing.T) {
 func TestClientAuthServiceCardLoginRechargesExistingUserAndBindsCard(t *testing.T) {
 	db := setupClientAuthServiceTestDB(t)
 	service := NewClientAuthService(db)
+	useClientQueryMemoryCache(t)
 	now := time.Date(2026, 5, 6, 15, 0, 0, 0, time.UTC)
 	card := models.Card{
 		CardID:      "card-existing-user",
@@ -2682,6 +2683,9 @@ func TestClientAuthServiceCardLoginRechargesExistingUserAndBindsCard(t *testing.
 	}
 	require.NoError(t, db.Create(&card).Error)
 	require.NoError(t, db.Create(&user).Error)
+	accountCacheKey := "account:app-card-existing-user:" + user.Username
+	seedClientQueryCache(t, accountCacheKey, user)
+	seedClientQueryCache(t, "card:app-card-existing-user:EXISTING01", card)
 
 	result, err := service.PrepareCardLogin(PrepareCardLoginInput{
 		AppID:    card.AppID,
@@ -2703,6 +2707,8 @@ func TestClientAuthServiceCardLoginRechargesExistingUserAndBindsCard(t *testing.
 		IsCardUsedLogin: result.IsCardUsedLogin,
 		Now:             now,
 	}))
+	requireClientQueryCacheMissing(t, accountCacheKey)
+	requireClientQueryCacheMissing(t, "card:app-card-existing-user:EXISTING01")
 
 	var storedUser models.LicenseUser
 	require.NoError(t, db.Where("user_id = ?", user.UserID).First(&storedUser).Error)
