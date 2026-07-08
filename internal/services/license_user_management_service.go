@@ -350,14 +350,28 @@ func (s *LicenseUserManagementService) BatchUpdateLicenseUsers(userIDs []string,
 
 // AdminUnbindDevice 管理员解绑终端用户设备。
 func (s *LicenseUserManagementService) AdminUnbindDevice(user *models.LicenseUser, now time.Time) error {
-	if err := s.db.Model(user).Updates(map[string]interface{}{
-		"device_id":          "",
-		"admin_unbind_count": gorm.Expr("admin_unbind_count + 1"),
-		"last_unbind_at":     now,
-	}).Error; err != nil {
+	var sessionTokens []string
+	if err := s.db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Model(user).Updates(map[string]interface{}{
+			"device_id":          "",
+			"admin_unbind_count": gorm.Expr("admin_unbind_count + 1"),
+			"last_unbind_at":     now,
+		}).Error; err != nil {
+			return err
+		}
+		if err := tx.Model(&models.Session{}).
+			Where("app_id = ? AND user_id = ? AND status = ?", user.AppID, user.UserID, models.SessionStatusOnline).
+			Pluck("session_token", &sessionTokens).Error; err != nil {
+			return err
+		}
+		return tx.Model(&models.Session{}).
+			Where("app_id = ? AND user_id = ? AND status = ?", user.AppID, user.UserID, models.SessionStatusOnline).
+			Update("status", models.SessionStatusOffline).Error
+	}); err != nil {
 		return err
 	}
-	refreshSessionAuthUserCache(s.db, user.AppID, user.UserID)
+	deleteSessionTokenCaches(sessionTokens)
+	invalidateSessionAuthUserCache(user.AppID, user.UserID)
 	return nil
 }
 

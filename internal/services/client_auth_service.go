@@ -1898,16 +1898,34 @@ func (s *ClientAuthService) UnbindDeviceInternal(input DeviceUnbindInput) error 
 		}
 	}
 
-	return s.db.Model(&models.LicenseUser{}).
-		Where("user_id = ? AND app_id = ?", input.User.UserID, input.User.AppID).
-		Updates(map[string]interface{}{
-			"device_id":          input.User.DeviceID,
-			"unbind_count_today": input.User.UnbindCountToday,
-			"last_unbind_at":     input.User.LastUnbindAt,
-			"unbind_quota":       input.User.UnbindQuota,
-			"balance_time":       input.User.BalanceTime,
-			"balance_points":     input.User.BalancePoints,
-		}).Error
+	var sessionTokens []string
+	if err := s.db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Model(&models.LicenseUser{}).
+			Where("user_id = ? AND app_id = ?", input.User.UserID, input.User.AppID).
+			Updates(map[string]interface{}{
+				"device_id":          input.User.DeviceID,
+				"unbind_count_today": input.User.UnbindCountToday,
+				"last_unbind_at":     input.User.LastUnbindAt,
+				"unbind_quota":       input.User.UnbindQuota,
+				"balance_time":       input.User.BalanceTime,
+				"balance_points":     input.User.BalancePoints,
+			}).Error; err != nil {
+			return err
+		}
+		if err := tx.Model(&models.Session{}).
+			Where("app_id = ? AND user_id = ? AND status = ?", input.User.AppID, input.User.UserID, models.SessionStatusOnline).
+			Pluck("session_token", &sessionTokens).Error; err != nil {
+			return err
+		}
+		return tx.Model(&models.Session{}).
+			Where("app_id = ? AND user_id = ? AND status = ?", input.User.AppID, input.User.UserID, models.SessionStatusOnline).
+			Update("status", models.SessionStatusOffline).Error
+	}); err != nil {
+		return err
+	}
+	deleteSessionTokenCaches(sessionTokens)
+	invalidateSessionAuthUserCache(input.User.AppID, input.User.UserID)
+	return nil
 }
 
 // CheckDeviceUnbindLimit 检查客户端设备转绑当日次数限制。
