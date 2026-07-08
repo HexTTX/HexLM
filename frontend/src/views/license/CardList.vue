@@ -896,15 +896,21 @@ const exportCards = async () => {
         </ListSearchToolbar>
 
         <!-- 管理模式下的全选操作 -->
-        <div v-if="isManageMode && cards.length > 0" class="flex items-center space-x-3 px-1">
-            <button @click="isAllSelected ? deselectAll() : selectAll()"
-                class="flex items-center space-x-2 text-xs text-muted-foreground hover:text-foreground transition-colors">
-                <component :is="isAllSelected ? CheckSquare : Square" class="w-4 h-4" />
-                <span>{{ isAllSelected ? '取消全选' : '全选当前页' }}</span>
-            </button>
-            <span class="text-xs text-muted-foreground">|</span>
-            <span class="text-xs text-muted-foreground">点击卡密行进行选择</span>
-        </div>
+        <Transition name="list-manage-fade">
+            <div
+                v-if="isManageMode && cards.length > 0"
+                class="list-manage-hint-transition list-manage-fade flex items-center space-x-3 px-1"
+                data-testid="card-manage-selection-hint-transition"
+            >
+                <button @click="isAllSelected ? deselectAll() : selectAll()"
+                    class="flex items-center space-x-2 text-xs text-muted-foreground hover:text-foreground transition-colors">
+                    <component :is="isAllSelected ? CheckSquare : Square" class="w-4 h-4" />
+                    <span>{{ isAllSelected ? '取消全选' : '全选当前页' }}</span>
+                </button>
+                <span class="text-xs text-muted-foreground">|</span>
+                <span class="text-xs text-muted-foreground">点击卡密行进行选择</span>
+            </div>
+        </Transition>
 
         <!-- 加载状态 -->
         <ListLoadingState v-if="loading" />
@@ -942,10 +948,16 @@ const exportCards = async () => {
                         )">
                         <div class="grid grid-cols-[minmax(220px,1.8fr)_88px_78px_86px_104px_80px_minmax(150px,1fr)_44px] items-center gap-3 text-sm max-xl:grid-cols-[minmax(220px,1fr)_auto_auto_auto] max-xl:gap-y-2">
                             <div data-testid="card-code-cell" class="flex min-w-0 items-center gap-2">
-                                <div v-if="isManageMode" class="flex h-8 w-6 items-center justify-center">
-                                    <component :is="isCardSelected(card.id) ? CheckSquare : Square"
-                                        :class="cn('w-5 h-5 transition-colors', isCardSelected(card.id) ? 'text-primary' : 'text-muted-foreground')" />
-                                </div>
+                                <Transition name="list-row-select-fade">
+                                    <div
+                                        v-if="isManageMode"
+                                        class="list-row-select-transition list-row-select-fade flex h-8 w-6 items-center justify-center"
+                                        :data-testid="`card-row-select-transition-${card.id}`"
+                                    >
+                                        <component :is="isCardSelected(card.id) ? CheckSquare : Square"
+                                            :class="cn('w-5 h-5 transition-colors', isCardSelected(card.id) ? 'text-primary' : 'text-muted-foreground')" />
+                                    </div>
+                                </Transition>
                                 <div :class="cn('flex h-8 w-8 shrink-0 items-center justify-center rounded-md', cardStatusConfig[card.status]?.bg || 'bg-muted')">
                                     <component :is="statusIcons[card.status] || CreditCard" :class="cn('w-4 h-4', cardStatusConfig[card.status]?.color || 'text-muted-foreground')" />
                                 </div>
@@ -990,22 +1002,38 @@ const exportCards = async () => {
                             </div>
 
                             <div data-testid="card-actions-cell" class="flex justify-end">
-                                <DropdownMenu v-if="!isManageMode">
-                                    <TooltipDropdownMenuTriggerButton label="更多操作" class="h-8 w-8">
-                                        <MoreHorizontal class="w-4 h-4" />
-                                    </TooltipDropdownMenuTriggerButton>
-                                    <DropdownMenuContent align="end">
-                                        <DropdownMenuItem @click="openCardDetail(card)">
-                                            <Eye class="w-4 h-4 mr-2" /> 查看详情
-                                        </DropdownMenuItem>
-                                        <DropdownMenuItem @click="updateSingleCardStatus(card)" :class="card.status === 'disabled' ? 'text-green-600' : 'text-destructive'">
-                                            <Ban class="w-4 h-4 mr-2" /> {{ card.status === 'disabled' ? '启用卡密' : '禁用卡密' }}
-                                        </DropdownMenuItem>
-                                        <DropdownMenuItem v-if="card.status === 'unused'" class="text-destructive" @click="confirmDeleteCard(card)">
-                                            <Trash2 class="w-4 h-4 mr-2" /> 删除卡密
-                                        </DropdownMenuItem>
-                                    </DropdownMenuContent>
-                                </DropdownMenu>
+                                <Transition name="list-row-actions-fade" mode="out-in">
+                                    <div
+                                        v-if="isManageMode"
+                                        key="manage-actions-placeholder"
+                                        class="list-row-actions-transition list-row-actions-fade h-8 w-8"
+                                        :data-testid="`card-row-actions-transition-${card.id}`"
+                                        aria-hidden="true"
+                                    />
+                                    <div
+                                        v-else
+                                        key="row-actions-menu"
+                                        class="list-row-actions-transition list-row-actions-fade"
+                                        :data-testid="`card-row-actions-transition-${card.id}`"
+                                    >
+                                        <DropdownMenu>
+                                            <TooltipDropdownMenuTriggerButton label="更多操作" class="h-8 w-8">
+                                                <MoreHorizontal class="w-4 h-4" />
+                                            </TooltipDropdownMenuTriggerButton>
+                                            <DropdownMenuContent align="end">
+                                                <DropdownMenuItem @click="openCardDetail(card)">
+                                                    <Eye class="w-4 h-4 mr-2" /> 查看详情
+                                                </DropdownMenuItem>
+                                                <DropdownMenuItem @click="updateSingleCardStatus(card)" :class="card.status === 'disabled' ? 'text-green-600' : 'text-destructive'">
+                                                    <Ban class="w-4 h-4 mr-2" /> {{ card.status === 'disabled' ? '启用卡密' : '禁用卡密' }}
+                                                </DropdownMenuItem>
+                                                <DropdownMenuItem v-if="card.status === 'unused'" class="text-destructive" @click="confirmDeleteCard(card)">
+                                                    <Trash2 class="w-4 h-4 mr-2" /> 删除卡密
+                                                </DropdownMenuItem>
+                                            </DropdownMenuContent>
+                                        </DropdownMenu>
+                                    </div>
+                                </Transition>
                             </div>
                         </div>
                     </div>
@@ -1444,5 +1472,35 @@ const exportCards = async () => {
 .manage-footer-fade-leave-to {
     opacity: 0;
     transform: translateY(4px);
+}
+
+.list-manage-fade-enter-active,
+.list-manage-fade-leave-active {
+    transition: opacity 180ms ease, transform 180ms ease;
+}
+
+.list-manage-fade-enter-from,
+.list-manage-fade-leave-to {
+    opacity: 0;
+    transform: translateY(-4px);
+}
+
+.list-row-select-fade-enter-active,
+.list-row-select-fade-leave-active,
+.list-row-actions-fade-enter-active,
+.list-row-actions-fade-leave-active {
+    transition: opacity 160ms ease, transform 160ms ease;
+}
+
+.list-row-select-fade-enter-from,
+.list-row-select-fade-leave-to {
+    opacity: 0;
+    transform: translateX(-6px);
+}
+
+.list-row-actions-fade-enter-from,
+.list-row-actions-fade-leave-to {
+    opacity: 0;
+    transform: translateX(6px);
 }
 </style>

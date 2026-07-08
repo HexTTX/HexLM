@@ -246,6 +246,30 @@ describe('CardList', () => {
     expect(rows[0]!.find('[data-testid="card-actions-cell"]').text()).toContain('删除卡密')
   })
 
+  it('wraps card list management inline controls in transitions', async () => {
+    setupStores('admin', 'app-1')
+    const wrapper = await mountCardList()
+
+    await buttonByText(wrapper, '管理').trigger('click')
+    await flushPromises()
+
+    const hintTransition = wrapper.find('[data-testid="card-manage-selection-hint-transition"]')
+    expect(hintTransition.exists()).toBe(true)
+    expect(hintTransition.classes()).toContain('list-manage-hint-transition')
+    expect(hintTransition.classes()).toContain('list-manage-fade')
+
+    const firstRow = wrapper.findAll('[data-testid="license-card-row"]')[0]!
+    const selectTransition = firstRow.find('[data-testid="card-row-select-transition-card-1"]')
+    expect(selectTransition.exists()).toBe(true)
+    expect(selectTransition.classes()).toContain('list-row-select-transition')
+    expect(selectTransition.classes()).toContain('list-row-select-fade')
+
+    const actionsTransition = firstRow.find('[data-testid="card-row-actions-transition-card-1"]')
+    expect(actionsTransition.exists()).toBe(true)
+    expect(actionsTransition.classes()).toContain('list-row-actions-transition')
+    expect(actionsTransition.classes()).toContain('list-row-actions-fade')
+  })
+
   it('reloads cards with keyword and status filters', async () => {
     setupStores('admin', 'app-1')
     const wrapper = await mountCardList()

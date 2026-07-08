@@ -243,6 +243,30 @@ describe('UserList', () => {
     expect(rows[0]!.find('[data-testid="user-actions-cell"]').exists()).toBe(true)
   })
 
+  it('wraps user list management inline controls in transitions', async () => {
+    setupStores('admin', 'app-1')
+    const wrapper = await mountUserList()
+
+    await buttonByText(wrapper, '管理').trigger('click')
+    await flushPromises()
+
+    const hintTransition = wrapper.find('[data-testid="user-manage-selection-hint-transition"]')
+    expect(hintTransition.exists()).toBe(true)
+    expect(hintTransition.classes()).toContain('list-manage-hint-transition')
+    expect(hintTransition.classes()).toContain('list-manage-fade')
+
+    const firstRow = wrapper.findAll('[data-testid="license-user-row"]')[0]!
+    const selectTransition = firstRow.find('[data-testid="user-row-select-transition-user-1"]')
+    expect(selectTransition.exists()).toBe(true)
+    expect(selectTransition.classes()).toContain('list-row-select-transition')
+    expect(selectTransition.classes()).toContain('list-row-select-fade')
+
+    const actionsTransition = firstRow.find('[data-testid="user-row-actions-transition-user-1"]')
+    expect(actionsTransition.exists()).toBe(true)
+    expect(actionsTransition.classes()).toContain('list-row-actions-transition')
+    expect(actionsTransition.classes()).toContain('list-row-actions-fade')
+  })
+
   it('reloads users with keyword and status filters', async () => {
     setupStores('admin', 'app-1')
     const wrapper = await mountUserList()

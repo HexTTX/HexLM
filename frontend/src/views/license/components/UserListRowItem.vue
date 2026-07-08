@@ -41,12 +41,18 @@ const handleRowClick = () => {
     >
         <div class="grid grid-cols-[auto_minmax(120px,1.35fr)_minmax(120px,1.4fr)_86px_86px_104px_90px_minmax(116px,0.9fr)_44px] items-center gap-3 text-sm max-xl:grid-cols-[auto_minmax(140px,1fr)_minmax(160px,1fr)_auto] max-xl:gap-y-2">
             <div data-testid="user-avatar-cell" class="flex items-center gap-2">
-                <div v-if="isManageMode" class="flex h-8 w-6 items-center justify-center">
-                    <component
-                        :is="isSelected ? CheckSquare : Square"
-                        :class="cn('w-5 h-5 transition-colors', isSelected ? 'text-primary' : 'text-muted-foreground')"
-                    />
-                </div>
+                <Transition name="list-row-select-fade">
+                    <div
+                        v-if="isManageMode"
+                        class="list-row-select-transition list-row-select-fade flex h-8 w-6 items-center justify-center"
+                        :data-testid="`user-row-select-transition-${user.id}`"
+                    >
+                        <component
+                            :is="isSelected ? CheckSquare : Square"
+                            :class="cn('w-5 h-5 transition-colors', isSelected ? 'text-primary' : 'text-muted-foreground')"
+                        />
+                    </div>
+                </Transition>
                 <IdenticonAvatar
                     :seed="user.id"
                     size="sm"
@@ -95,26 +101,63 @@ const handleRowClick = () => {
             </div>
 
             <div data-testid="user-actions-cell" class="flex justify-end">
-                <DropdownMenu v-if="!isManageMode">
-                    <TooltipDropdownMenuTriggerButton label="更多操作" class="h-8 w-8">
-                        <MoreHorizontal class="w-4 h-4" />
-                    </TooltipDropdownMenuTriggerButton>
-                    <DropdownMenuContent align="end">
-                        <DropdownMenuItem @click="emit('view-detail', user)">
-                            <Eye class="w-4 h-4 mr-2" /> 查看详情
-                        </DropdownMenuItem>
-                        <DropdownMenuItem @click="emit('reset-password', user)">
-                            <KeyRound class="w-4 h-4 mr-2" /> 重置密码
-                        </DropdownMenuItem>
-                        <DropdownMenuItem @click="emit('reset-device', user)">
-                            <RefreshCw class="w-4 h-4 mr-2" /> 解绑设备
-                        </DropdownMenuItem>
-                        <DropdownMenuItem @click="emit('toggle-ban', user)" :class="user.status === 'banned' ? 'text-green-600' : 'text-destructive'">
-                            <Ban class="w-4 h-4 mr-2" /> {{ user.status === 'banned' ? '解除封禁' : '封禁用户' }}
-                        </DropdownMenuItem>
-                    </DropdownMenuContent>
-                </DropdownMenu>
+                <Transition name="list-row-actions-fade" mode="out-in">
+                    <div
+                        v-if="isManageMode"
+                        key="manage-actions-placeholder"
+                        class="list-row-actions-transition list-row-actions-fade h-8 w-8"
+                        :data-testid="`user-row-actions-transition-${user.id}`"
+                        aria-hidden="true"
+                    />
+                    <div
+                        v-else
+                        key="row-actions-menu"
+                        class="list-row-actions-transition list-row-actions-fade"
+                        :data-testid="`user-row-actions-transition-${user.id}`"
+                    >
+                        <DropdownMenu>
+                            <TooltipDropdownMenuTriggerButton label="更多操作" class="h-8 w-8">
+                                <MoreHorizontal class="w-4 h-4" />
+                            </TooltipDropdownMenuTriggerButton>
+                            <DropdownMenuContent align="end">
+                                <DropdownMenuItem @click="emit('view-detail', user)">
+                                    <Eye class="w-4 h-4 mr-2" /> 查看详情
+                                </DropdownMenuItem>
+                                <DropdownMenuItem @click="emit('reset-password', user)">
+                                    <KeyRound class="w-4 h-4 mr-2" /> 重置密码
+                                </DropdownMenuItem>
+                                <DropdownMenuItem @click="emit('reset-device', user)">
+                                    <RefreshCw class="w-4 h-4 mr-2" /> 解绑设备
+                                </DropdownMenuItem>
+                                <DropdownMenuItem @click="emit('toggle-ban', user)" :class="user.status === 'banned' ? 'text-green-600' : 'text-destructive'">
+                                    <Ban class="w-4 h-4 mr-2" /> {{ user.status === 'banned' ? '解除封禁' : '封禁用户' }}
+                                </DropdownMenuItem>
+                            </DropdownMenuContent>
+                        </DropdownMenu>
+                    </div>
+                </Transition>
             </div>
         </div>
     </div>
 </template>
+
+<style scoped>
+.list-row-select-fade-enter-active,
+.list-row-select-fade-leave-active,
+.list-row-actions-fade-enter-active,
+.list-row-actions-fade-leave-active {
+    transition: opacity 160ms ease, transform 160ms ease;
+}
+
+.list-row-select-fade-enter-from,
+.list-row-select-fade-leave-to {
+    opacity: 0;
+    transform: translateX(-6px);
+}
+
+.list-row-actions-fade-enter-from,
+.list-row-actions-fade-leave-to {
+    opacity: 0;
+    transform: translateX(6px);
+}
+</style>

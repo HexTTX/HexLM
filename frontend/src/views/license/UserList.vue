@@ -801,15 +801,21 @@ const exportUsers = async () => {
         />
 
         <!-- 管理模式下的全选操作 -->
-        <div v-if="isManageMode && users.length > 0" class="flex items-center space-x-3 px-1">
-            <button @click="isAllSelected ? deselectAll() : selectAll()"
-                class="flex items-center space-x-2 text-xs text-muted-foreground hover:text-foreground transition-colors">
-                <component :is="isAllSelected ? CheckSquare : Square" class="w-4 h-4" />
-                <span>{{ isAllSelected ? '取消全选' : '全选当前页' }}</span>
-            </button>
-            <span class="text-xs text-muted-foreground">|</span>
-            <span class="text-xs text-muted-foreground">点击用户行进行选择</span>
-        </div>
+        <Transition name="list-manage-fade">
+            <div
+                v-if="isManageMode && users.length > 0"
+                class="list-manage-hint-transition list-manage-fade flex items-center space-x-3 px-1"
+                data-testid="user-manage-selection-hint-transition"
+            >
+                <button @click="isAllSelected ? deselectAll() : selectAll()"
+                    class="flex items-center space-x-2 text-xs text-muted-foreground hover:text-foreground transition-colors">
+                    <component :is="isAllSelected ? CheckSquare : Square" class="w-4 h-4" />
+                    <span>{{ isAllSelected ? '取消全选' : '全选当前页' }}</span>
+                </button>
+                <span class="text-xs text-muted-foreground">|</span>
+                <span class="text-xs text-muted-foreground">点击用户行进行选择</span>
+            </div>
+        </Transition>
 
         <!-- 加载状态 -->
         <ListLoadingState v-if="loading" />
@@ -1044,3 +1050,16 @@ const exportUsers = async () => {
         </DialogContent>
     </Dialog>
 </template>
+
+<style scoped>
+.list-manage-fade-enter-active,
+.list-manage-fade-leave-active {
+    transition: opacity 180ms ease, transform 180ms ease;
+}
+
+.list-manage-fade-enter-from,
+.list-manage-fade-leave-to {
+    opacity: 0;
+    transform: translateY(-4px);
+}
+</style>
