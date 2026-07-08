@@ -31,6 +31,7 @@ import api from '@/lib/axios';
 
 interface ScriptErrorLog {
   id: number;
+  is_sample?: boolean;
   created_at: string;
   app_id: string;
   license_user_id: string;
@@ -92,6 +93,62 @@ const infoDialog = ref({
 
 const hasActiveApp = computed(() => Boolean(appStore.currentAppId));
 const totalPages = computed(() => Math.max(1, Math.ceil(total.value / PAGE_SIZE)));
+
+const sampleScriptErrorLogs: ScriptErrorLog[] = [
+  {
+    is_sample: true,
+    id: 900001,
+    created_at: '2026-05-18T08:45:00Z',
+    app_id: 'sample-app',
+    license_user_id: 'sample-license-user-1',
+    username: '示例用户',
+    session_id: 'sample-session-1',
+    device_id: 'SAMPLE-DEVICE-1',
+    device_info: 'Windows 11',
+    client_version: '3.5.0',
+    ip: '127.0.0.1',
+    location: '广西玉林',
+    carrier: '中国电信',
+    user_agent: 'HexLM/3.5.0',
+    level: 'error',
+    module: 'payment',
+    error_code: 'SAMPLE-PAY',
+    message: '示例：支付回调签名异常',
+    stack: 'Error: invalid signature\n    at paymentCallback.js:128:16',
+    file_name: 'paymentCallback.js',
+    line_no: 128,
+    column_no: 16,
+    extra_data: '{"order_no":"SAMPLE-SALE-001"}',
+  },
+  {
+    is_sample: true,
+    id: 900002,
+    created_at: '2026-05-18T09:15:00Z',
+    app_id: 'sample-app',
+    license_user_id: 'sample-license-user-2',
+    username: '脚本示例用户',
+    session_id: 'sample-session-2',
+    device_id: 'SAMPLE-DEVICE-2',
+    device_info: 'Windows 10',
+    client_version: '3.5.0',
+    ip: '10.0.0.2',
+    location: '未知地区',
+    carrier: '',
+    user_agent: 'HexLM/3.5.0',
+    level: 'warn',
+    module: 'license',
+    error_code: 'SAMPLE-LIC',
+    message: '示例：授权脚本读取缓存超时',
+    stack: '',
+    file_name: 'licenseGuard.js',
+    line_no: 42,
+    column_no: 7,
+    extra_data: '',
+  },
+];
+
+const isShowingSampleData = computed(() => hasActiveApp.value && !loading.value && !loadError.value && logs.value.length === 0);
+const displayLogs = computed(() => (isShowingSampleData.value ? sampleScriptErrorLogs : logs.value));
 
 const levelMeta: Record<string, { label: string; dot: string; badge: string }> = {
   debug: { label: '调试', dot: 'bg-slate-400', badge: 'border-slate-500/30 text-slate-500' },
@@ -321,12 +378,16 @@ onMounted(async () => {
 
     <Card v-else class="shadow-none border-muted">
       <CardContent class="p-0">
+        <div v-if="isShowingSampleData" class="flex items-center gap-2 border-b border-border bg-muted/20 px-4 py-2 text-xs text-muted-foreground">
+          <Badge variant="secondary" class="text-[10px]">示例</Badge>
+          <span>当前暂无真实脚本错误日志，以下为示例数据</span>
+        </div>
         <div class="overflow-x-auto">
         <table class="w-full">
           <thead class="bg-muted/30">
             <tr class="text-xs text-muted-foreground">
               <th class="text-left p-3 font-medium">时间</th>
-              <th class="text-left p-3 font-medium">级别</th>
+              <th class="text-center p-3 font-medium">级别</th>
               <th class="text-left p-3 font-medium">模块 / 错误</th>
               <th class="text-left p-3 font-medium">关联用户</th>
               <th class="text-left p-3 font-medium">设备</th>
@@ -348,18 +409,21 @@ onMounted(async () => {
                 重新加载
               </Button>
             </TableStatusRow>
-            <TableStatusRow v-else-if="logs.length === 0" :col-span="7" message="暂无脚本错误日志" />
+            <TableStatusRow v-else-if="displayLogs.length === 0" :col-span="7" message="暂无脚本错误日志" />
             <tr
               v-else
-              v-for="log in logs"
+              v-for="log in displayLogs"
               :key="log.id"
               class="hover:bg-muted/30 transition-colors"
             >
               <td class="p-3 align-top">
                 <p class="text-sm">{{ formatDateTime(log.created_at) }}</p>
-                <p class="text-xs text-muted-foreground">ID: {{ log.id }}</p>
+                <div class="flex items-center gap-2 text-xs text-muted-foreground">
+                  <span>ID: {{ log.id }}</span>
+                  <Badge v-if="log.is_sample" variant="secondary" class="text-[10px]">示例</Badge>
+                </div>
               </td>
-              <td class="p-3 align-top">
+              <td class="p-3 align-top text-center">
                 <Badge variant="outline" :class="cn('text-[10px]', levelMeta[log.level]?.badge || 'border-muted text-muted-foreground')">
                   <span class="w-1.5 h-1.5 rounded-full mr-1.5" :class="levelMeta[log.level]?.dot || 'bg-muted-foreground'" />
                   {{ levelMeta[log.level]?.label || log.level || '-' }}
@@ -469,29 +533,29 @@ onMounted(async () => {
             </div>
           </div>
 
-          <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-9">
-            <pre class="text-sm whitespace-pre-wrap break-all">{{ viewingLog.message || '-' }}</pre>
+          <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 py-3">
+            <pre class="pr-24 text-sm whitespace-pre-wrap break-all">{{ viewingLog.message || '-' }}</pre>
             <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary">
               错误信息
             </span>
           </div>
 
-          <div v-if="viewingLog.stack" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-9">
-            <pre class="max-h-64 overflow-y-auto text-xs whitespace-pre-wrap break-all">{{ viewingLog.stack }}</pre>
+          <div v-if="viewingLog.stack" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 py-3">
+            <pre class="max-h-64 overflow-y-auto pr-24 text-xs whitespace-pre-wrap break-all">{{ viewingLog.stack }}</pre>
             <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-cyan-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-cyan-600 dark:text-cyan-400">
               错误堆栈
             </span>
           </div>
 
-          <div v-if="viewingLog.extra_data" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-9">
-            <pre class="max-h-48 overflow-y-auto text-xs whitespace-pre-wrap break-all">{{ viewingLog.extra_data }}</pre>
+          <div v-if="viewingLog.extra_data" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 py-3">
+            <pre class="max-h-48 overflow-y-auto pr-24 text-xs whitespace-pre-wrap break-all">{{ viewingLog.extra_data }}</pre>
             <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-blue-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-blue-600 dark:text-blue-400">
               附加数据
             </span>
           </div>
 
-          <div v-if="viewingLog.user_agent" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-9">
-            <pre class="max-h-32 overflow-y-auto text-xs whitespace-pre-wrap break-all">{{ viewingLog.user_agent }}</pre>
+          <div v-if="viewingLog.user_agent" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 py-3">
+            <pre class="max-h-32 overflow-y-auto pr-28 text-xs whitespace-pre-wrap break-all">{{ viewingLog.user_agent }}</pre>
             <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-slate-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-slate-600 dark:text-slate-400">
               User Agent
             </span>

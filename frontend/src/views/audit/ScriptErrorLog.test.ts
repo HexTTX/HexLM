@@ -240,6 +240,19 @@ describe('ScriptErrorLog', () => {
     expect(wrapper.text()).toContain('当前第 1 / 3 页')
   })
 
+  it('shows sample script error logs when the current app has no logs', async () => {
+    setupCurrentApp()
+    mockScriptErrorResponses([], 0)
+    const wrapper = await mountScriptErrorLog()
+
+    expect(wrapper.text()).toContain('当前暂无真实脚本错误日志，以下为示例数据')
+    expect(wrapper.text()).toContain('示例：支付回调签名异常')
+    expect(wrapper.text()).toContain('SAMPLE-PAY')
+    expect(wrapper.text()).toContain('示例')
+    expect(wrapper.text()).not.toContain('暂无脚本错误日志')
+    expect(teleportedButtonByText('导出').hasAttribute('disabled')).toBe(true)
+  })
+
   it('reloads logs with keyword module level and page filters', async () => {
     setupCurrentApp()
     const wrapper = await mountScriptErrorLog()

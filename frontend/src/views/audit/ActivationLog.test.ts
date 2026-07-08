@@ -215,6 +215,19 @@ describe('ActivationLog', () => {
     expect(wrapper.text()).toContain('shop')
   })
 
+  it('shows sample activation records when the current app has no records', async () => {
+    setupCurrentApp()
+    mockActivationResponses([], 0)
+    const wrapper = await mountActivationLog()
+
+    expect(wrapper.text()).toContain('当前暂无真实激活日志，以下为示例数据')
+    expect(wrapper.text()).toContain('DEMO-CARD-001')
+    expect(wrapper.text()).toContain('示例用户')
+    expect(wrapper.text()).toContain('示例')
+    expect(wrapper.text()).not.toContain('暂无数据')
+    expect(teleportedButtonByText('导出').hasAttribute('disabled')).toBe(true)
+  })
+
   it('reloads records with keyword and source filters', async () => {
     setupCurrentApp()
     const wrapper = await mountActivationLog()

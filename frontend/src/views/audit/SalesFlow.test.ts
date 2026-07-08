@@ -142,16 +142,16 @@ function setupUser(role: 'admin' | 'agent' = 'admin') {
   })
 }
 
-function mockSalesResponses() {
+function mockSalesResponses(adminItems = adminRecords, adminTotal = 42, agentItems = agentRecords, agentTotal = 1) {
   mockedApiGet.mockImplementation((url: string) => {
     if (url === '/sales') {
-      return Promise.resolve({ data: { items: adminRecords.map(item => ({ ...item })), total: 42 } })
+      return Promise.resolve({ data: { items: adminItems.map(item => ({ ...item })), total: adminTotal } })
     }
     if (url === '/sales/stats') {
       return Promise.resolve({ data: { ...adminStats } })
     }
     if (url === '/agent/sales/records') {
-      return Promise.resolve({ data: { items: agentRecords.map(item => ({ ...item })), total: 1 } })
+      return Promise.resolve({ data: { items: agentItems.map(item => ({ ...item })), total: agentTotal } })
     }
     if (url === '/agent/sales/stats') {
       return Promise.resolve({ data: { ...agentStats } })
@@ -276,6 +276,20 @@ describe('SalesFlow', () => {
     expect(wrapper.text()).toContain('wxpay')
     expect(wrapper.text()).toContain('成功')
     expect(wrapper.text()).toContain('共 42 条记录')
+  })
+
+  it('shows sample sales records when the current app has no records', async () => {
+    setupUser('admin')
+    setupCurrentApp()
+    mockSalesResponses([], 0)
+    const wrapper = await mountSalesFlow()
+
+    expect(wrapper.text()).toContain('当前暂无真实销售记录，以下为示例数据')
+    expect(wrapper.text()).toContain('SAMPLE-SALE-001')
+    expect(wrapper.text()).toContain('示例买家')
+    expect(wrapper.text()).toContain('示例')
+    expect(wrapper.text()).not.toContain('当前筛选条件下没有销售记录')
+    expect(teleportedButtonByText('导出').hasAttribute('disabled')).toBe(true)
   })
 
   it('reloads admin records with keyword type date and page filters', async () => {

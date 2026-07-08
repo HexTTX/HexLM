@@ -1,5 +1,5 @@
 ﻿<script setup lang="ts">
-import { ref, watch, onMounted } from 'vue';
+import { computed, ref, watch, onMounted } from 'vue';
 import { useDebounceFn } from '@vueuse/core';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -31,6 +31,7 @@ const hasAppHeaderActions = typeof document !== 'undefined' && document.getEleme
 // 接口定义（匹配后端 ActivationLog 模型）
 interface ActivationRecord {
     log_id: string;
+    is_sample?: boolean;
     created_at: string;
     app_id: string;
     card_id: string;
@@ -74,6 +75,56 @@ const sourceOptions = [
     { v: 'payment_callback', l: '支付回调' },
     { v: 'auto_deliver', l: '自动发货' },
 ];
+
+const sampleActivationRecords: ActivationRecord[] = [
+    {
+        is_sample: true,
+        log_id: 'sample-activation-1',
+        created_at: '2026-05-18T08:40:00Z',
+        app_id: 'sample-app',
+        card_id: 'sample-card-1',
+        card_code: 'DEMO-CARD-001',
+        card_type: 'time',
+        license_user_id: 'sample-license-user-1',
+        username: '示例用户',
+        time_value: 43200,
+        points_value: 0,
+        before_time: 0,
+        before_points: 20,
+        after_time: 43200,
+        after_points: 20,
+        source: 'client',
+        ip: '127.0.0.1',
+        location: '广西玉林',
+        carrier: '中国电信',
+        user_id: 'sample-admin-1',
+    },
+    {
+        is_sample: true,
+        log_id: 'sample-activation-2',
+        created_at: '2026-05-18T09:35:00Z',
+        app_id: 'sample-app',
+        card_id: 'sample-card-2',
+        card_code: 'DEMO-CARD-002',
+        card_type: 'points',
+        license_user_id: 'sample-license-user-2',
+        username: '点数示例用户',
+        time_value: 0,
+        points_value: 100,
+        before_time: 60,
+        before_points: 0,
+        after_time: 60,
+        after_points: 100,
+        source: 'shop',
+        ip: '10.0.0.2',
+        location: '未知地区',
+        carrier: '',
+        user_id: 'sample-admin-2',
+    },
+];
+
+const isShowingSampleData = computed(() => Boolean(appStore.currentAppId) && !loading.value && !loadError.value && records.value.length === 0);
+const displayRecords = computed(() => (isShowingSampleData.value ? sampleActivationRecords : records.value));
 
 
 // 加载数据
@@ -254,6 +305,10 @@ onMounted(() => {
 
         <Card v-else class="shadow-none border-muted">
             <CardContent class="p-0">
+                <div v-if="isShowingSampleData" class="flex items-center gap-2 border-b border-border bg-muted/20 px-4 py-2 text-xs text-muted-foreground">
+                    <Badge variant="secondary" class="text-[10px]">示例</Badge>
+                    <span>当前暂无真实激活日志，以下为示例数据</span>
+                </div>
                 <div class="overflow-x-auto">
                 <table class="w-full">
                     <thead class="bg-muted/30">
@@ -275,9 +330,14 @@ onMounted(() => {
                                 重新加载
                             </Button>
                         </TableStatusRow>
-                        <TableStatusRow v-else-if="records.length === 0" :col-span="7" message="暂无数据" />
-                        <tr v-else v-for="record in records" :key="record.log_id" class="hover:bg-muted/30 transition-colors">
-                            <td class="p-3"><code class="text-sm font-mono">{{ record.card_code }}</code></td>
+                        <TableStatusRow v-else-if="displayRecords.length === 0" :col-span="7" message="暂无数据" />
+                        <tr v-else v-for="record in displayRecords" :key="record.log_id" class="hover:bg-muted/30 transition-colors">
+                            <td class="p-3">
+                                <div class="flex items-center gap-2">
+                                    <code class="text-sm font-mono">{{ record.card_code }}</code>
+                                    <Badge v-if="record.is_sample" variant="secondary" class="text-[10px]">示例</Badge>
+                                </div>
+                            </td>
                             <td class="p-3">
                                 <UserIdentity :seed="record.license_user_id" :name="record.username" :id-text="record.license_user_id" id-prefix="ID:" />
                             </td>
@@ -334,9 +394,11 @@ onMounted(() => {
                     </span>
                 </div>
 
-                <div class="relative rounded-lg border border-blue-500/20 bg-blue-500/10 px-3 pb-3 pt-9 text-sm">
-                    <p v-if="viewingRecord.time_value">时长: +{{ viewingRecord.time_value }} 分钟 ({{ viewingRecord.before_time }} → {{ viewingRecord.after_time }})</p>
-                    <p v-if="viewingRecord.points_value">点数: +{{ viewingRecord.points_value }} ({{ viewingRecord.before_points }} → {{ viewingRecord.after_points }})</p>
+                <div class="relative rounded-lg border border-blue-500/20 bg-blue-500/10 px-3 py-3 text-sm">
+                    <div class="space-y-1 pr-24">
+                        <p v-if="viewingRecord.time_value">时长: +{{ viewingRecord.time_value }} 分钟 ({{ viewingRecord.before_time }} → {{ viewingRecord.after_time }})</p>
+                        <p v-if="viewingRecord.points_value">点数: +{{ viewingRecord.points_value }} ({{ viewingRecord.before_points }} → {{ viewingRecord.after_points }})</p>
+                    </div>
                     <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-blue-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-blue-600 dark:text-blue-400">
                         权益变化
                     </span>

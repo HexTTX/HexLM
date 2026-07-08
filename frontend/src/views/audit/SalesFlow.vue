@@ -60,6 +60,10 @@
     <ListEmptyState v-if="!appStore.currentAppId" :icon="Wallet" message="暂无销售记录，请先创建应用" compact />
 
     <div v-else class="bg-card border border-border rounded-xl overflow-hidden">
+      <div v-if="isShowingSampleData" class="flex items-center gap-2 border-b border-border bg-muted/20 px-4 py-2 text-xs text-muted-foreground">
+        <Badge variant="secondary" class="text-[10px]">示例</Badge>
+        <span>当前暂无真实销售记录，以下为示例数据</span>
+      </div>
       <div class="overflow-x-auto">
         <table class="w-full">
           <thead class="bg-muted/50">
@@ -67,7 +71,7 @@
               <th class="px-4 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">订单号</th>
               <th class="px-4 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">商品</th>
               <th class="px-4 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">数量金额</th>
-              <th class="px-4 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">状态</th>
+              <th class="px-4 py-3 text-center text-xs font-medium text-muted-foreground uppercase tracking-wider">状态</th>
               <th class="px-4 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">备注</th>
               <th class="px-4 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">时间</th>
               <th class="px-4 py-3 text-right text-xs font-medium text-muted-foreground uppercase tracking-wider">操作</th>
@@ -78,7 +82,7 @@
               <th class="px-4 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">买家</th>
               <th class="px-4 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">金额</th>
               <th class="px-4 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">支付</th>
-              <th class="px-4 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">状态</th>
+              <th class="px-4 py-3 text-center text-xs font-medium text-muted-foreground uppercase tracking-wider">状态</th>
               <th class="px-4 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">时间</th>
               <th class="px-4 py-3 text-right text-xs font-medium text-muted-foreground uppercase tracking-wider">操作</th>
             </tr>
@@ -99,7 +103,7 @@
               </Button>
             </TableStatusRow>
             <TableStatusRow
-              v-else-if="records.length === 0"
+              v-else-if="displayRecords.length === 0"
               :col-span="isAgent ? 7 : 8"
               :icon="Wallet"
               title="暂无销售记录"
@@ -108,9 +112,12 @@
             />
 
             <template v-else-if="isAgent">
-              <tr v-for="record in records" :key="record.id || record.order_no" class="hover:bg-muted/30 transition-colors">
+              <tr v-for="record in displayRecords" :key="record.id || record.order_no" class="hover:bg-muted/30 transition-colors">
                 <td class="px-4 py-4">
-                  <p class="text-sm font-medium text-foreground font-mono">{{ record.order_no }}</p>
+                  <div class="flex items-center gap-2">
+                    <p class="text-sm font-medium text-foreground font-mono">{{ record.order_no }}</p>
+                    <Badge v-if="record.is_sample" variant="secondary" class="text-[10px]">示例</Badge>
+                  </div>
                   <p class="text-xs text-muted-foreground">#{{ record.id }}</p>
                 </td>
                 <td class="px-4 py-4">
@@ -121,7 +128,7 @@
                   <p class="text-sm font-medium text-red-500">-¥{{ Number(record.total_price || 0).toFixed(2) }}</p>
                   <p class="text-xs text-muted-foreground">数量 {{ record.quantity || 0 }} / 单价 ¥{{ Number(record.unit_price || 0).toFixed(2) }}</p>
                 </td>
-                <td class="px-4 py-4">
+                <td class="px-4 py-4 text-center">
                   <Badge :class="getStatusStyle(record.status)">{{ getStatusLabel(record.status) }}</Badge>
                 </td>
                 <td class="px-4 py-4 max-w-xs">
@@ -146,8 +153,8 @@
                         <Copy class="w-4 h-4 mr-2" />
                         复制订单号
                       </DropdownMenuItem>
-                      <DropdownMenuSeparator />
-                      <DropdownMenuItem @click="exportSingle(record)">
+                      <DropdownMenuSeparator v-if="!record.is_sample" />
+                      <DropdownMenuItem v-if="!record.is_sample" @click="exportSingle(record)">
                         <FileText class="w-4 h-4 mr-2" />
                         导出凭证
                       </DropdownMenuItem>
@@ -158,14 +165,17 @@
             </template>
 
             <template v-else>
-              <tr v-for="record in records" :key="record.record_id || record.order_no" class="hover:bg-muted/30 transition-colors">
+              <tr v-for="record in displayRecords" :key="record.record_id || record.order_no" class="hover:bg-muted/30 transition-colors">
                 <td class="px-4 py-4">
                   <div class="flex items-center gap-3">
                     <div class="w-10 h-10 rounded-lg flex items-center justify-center" :class="getOrderTypeStyle(record.order_type).bg">
                       <component :is="getOrderTypeStyle(record.order_type).icon" class="w-5 h-5" :class="getOrderTypeStyle(record.order_type).text" />
                     </div>
                     <div>
-                      <p class="text-sm font-medium text-foreground font-mono">{{ record.record_id }}</p>
+                      <div class="flex items-center gap-2">
+                        <p class="text-sm font-medium text-foreground font-mono">{{ record.record_id }}</p>
+                        <Badge v-if="record.is_sample" variant="secondary" class="text-[10px]">示例</Badge>
+                      </div>
                       <p class="text-xs text-muted-foreground">{{ getOrderTypeLabel(record.order_type) }}</p>
                     </div>
                   </div>
@@ -188,7 +198,7 @@
                     <span class="text-sm text-foreground">{{ getPaymentLabel(record.payment_method, record.payment_channel) }}</span>
                   </div>
                 </td>
-                <td class="px-4 py-4">
+                <td class="px-4 py-4 text-center">
                   <Badge :class="getStatusStyle(record.status)">{{ getStatusLabel(record.status) }}</Badge>
                 </td>
                 <td class="px-4 py-4">
@@ -208,8 +218,8 @@
                         <Copy class="w-4 h-4 mr-2" />
                         复制订单号
                       </DropdownMenuItem>
-                      <DropdownMenuSeparator />
-                      <DropdownMenuItem @click="exportSingle(record)">
+                      <DropdownMenuSeparator v-if="!record.is_sample" />
+                      <DropdownMenuItem v-if="!record.is_sample" @click="exportSingle(record)">
                         <FileText class="w-4 h-4 mr-2" />
                         导出凭证
                       </DropdownMenuItem>
@@ -325,7 +335,7 @@
 
         <DialogFooter>
           <Button variant="outline" @click="showDetailDialog = false">关闭</Button>
-          <Button @click="exportSingle(selectedRecord!)">
+          <Button v-if="!selectedRecord?.is_sample" @click="exportSingle(selectedRecord!)">
             <Download class="w-4 h-4 mr-2" />
             导出凭证
           </Button>
@@ -423,6 +433,7 @@ import {
 interface SalesRecord {
   record_id?: string;
   id?: number;
+  is_sample?: boolean;
   created_at: string;
   app_id?: string | null;
   order_id?: string;
@@ -505,6 +516,68 @@ const dateOptions = [
   { v: 'month', l: '本月' },
   { v: 'all', l: '全部' },
 ];
+
+const adminSampleRecords: SalesRecord[] = [
+  {
+    is_sample: true,
+    record_id: 'sample-sale-1',
+    created_at: '2026-05-18T09:20:00Z',
+    app_id: 'sample-app',
+    order_id: 'sample-order-1',
+    order_no: 'SAMPLE-SALE-001',
+    order_type: 'product',
+    amount: 199,
+    profit: 88,
+    commission: 12,
+    payment_method: 'wechat',
+    payment_channel: '微信支付-示例',
+    paid_at: '2026-05-18T09:21:00Z',
+    buyer_id: 'sample-buyer-1',
+    buyer_name: '示例买家',
+    status: 'success',
+    product_name: '旗舰版月卡',
+  },
+  {
+    is_sample: true,
+    record_id: 'sample-sale-2',
+    created_at: '2026-05-18T10:05:00Z',
+    app_id: 'sample-app',
+    order_id: 'sample-order-2',
+    order_no: 'SAMPLE-SALE-002',
+    order_type: 'card',
+    amount: 59.9,
+    profit: 24,
+    commission: 6,
+    payment_method: 'alipay',
+    payment_channel: '支付宝-示例',
+    paid_at: '2026-05-18T10:06:00Z',
+    buyer_id: 'sample-buyer-2',
+    buyer_name: '卡密示例用户',
+    status: 'paid',
+    product_name: '点数卡包',
+  },
+];
+
+const agentSampleRecords: SalesRecord[] = [
+  {
+    is_sample: true,
+    id: 9001,
+    created_at: '2026-05-18T10:10:00Z',
+    order_no: 'SAMPLE-SUP-001',
+    product_name: '代理月卡包',
+    product_type: 'time',
+    quantity: 5,
+    unit_price: 32,
+    total_price: 160,
+    status: 'completed',
+    remark: '示例供货订单',
+    admin_remark: '示例后台备注',
+    completed_at: '2026-05-18T10:20:00Z',
+  },
+];
+
+const isShowingSampleData = computed(() => Boolean(appStore.currentAppId) && !loading.value && !loadError.value && records.value.length === 0);
+const displayRecords = computed(() => (isShowingSampleData.value ? (isAgent.value ? agentSampleRecords : adminSampleRecords) : records.value));
 
 const getDateRangeParams = (range: string) => {
   if (range === 'all') {
@@ -756,6 +829,10 @@ const exportData = () => {
 };
 
 const exportSingle = (record: SalesRecord) => {
+  if (record.is_sample) {
+    return;
+  }
+
   const content = isAgent.value
     ? `
 ================================
