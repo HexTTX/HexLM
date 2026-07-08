@@ -1040,7 +1040,7 @@ onMounted(loadAccounts);
                                 <div
                                     v-for="session in accountSessions"
                                     :key="session.id"
-                                    class="grid grid-cols-[32px_minmax(0,1fr)_112px_32px_32px] items-center gap-2 rounded-md border border-border/70 px-3 py-2 text-sm"
+                                    class="grid grid-cols-[32px_minmax(0,1fr)_auto_auto] items-center gap-1 rounded-md border border-border/70 px-3 py-2 text-sm"
                                     :data-testid="`account-session-${session.id}`"
                                 >
                                     <TooltipProvider>
@@ -1060,14 +1060,16 @@ onMounted(loadAccounts);
                                             </TooltipContent>
                                         </Tooltip>
                                     </TooltipProvider>
-                                    <span class="truncate text-foreground">{{ session.lastHeartbeatAt }}</span>
-                                    <IPLocationText
-                                        :ip="session.ip"
-                                        :location="session.location"
-                                        :carrier="session.carrier"
-                                        empty-text="无"
-                                        class="justify-self-end text-right"
-                                    />
+                                    <div class="flex min-w-0 items-center gap-0.5">
+                                        <span class="shrink-0 text-foreground">{{ session.lastHeartbeatAt }}</span>
+                                        <IPLocationText
+                                            :ip="session.ip"
+                                            :location="session.location"
+                                            :carrier="session.carrier"
+                                            empty-text="无"
+                                            class="shrink-0 text-right"
+                                        />
+                                    </div>
                                     <TooltipButton
                                         variant="ghost"
                                         size="icon"
@@ -1122,7 +1124,7 @@ onMounted(loadAccounts);
                                 <div
                                     v-for="log in accountAuditLogs"
                                     :key="log.id"
-                                    class="grid grid-cols-[120px_minmax(0,1fr)_88px] items-center gap-2 rounded-md bg-muted/30 px-3 py-2"
+                                    class="grid grid-cols-[120px_minmax(0,1fr)_88px] items-center gap-1 rounded-md bg-muted/30 px-3 py-2"
                                     :data-testid="`account-audit-${log.id}`"
                                 >
                                     <span class="truncate text-muted-foreground">{{ log.createdAt }}</span>

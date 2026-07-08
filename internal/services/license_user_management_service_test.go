@@ -323,7 +323,14 @@ func TestLicenseUserManagementServiceAdminActions(t *testing.T) {
 	require.Empty(t, user.DeviceID)
 	require.Equal(t, 2, user.AdminUnbindCount)
 	require.NotNil(t, user.LastUnbindAt)
+	var session models.Session
+	require.NoError(t, db.Where("session_id = ?", "session-1").First(&session).Error)
+	require.Equal(t, models.SessionStatusOffline, session.Status)
+	require.Contains(t, cache.deleted, core.SessionCachePrefix+"token-1")
+	require.Contains(t, cache.deleted, core.SessionAuthUserCachePrefix+"app-1:user-1")
 
+	require.NoError(t, db.Model(&session).Update("status", models.SessionStatusOnline).Error)
+	cache.deleted = nil
 	require.NoError(t, service.AdminResetPassword(&user, "hash-value"))
 	require.NoError(t, db.Where("user_id = ?", "user-1").First(&user).Error)
 	require.Equal(t, "hash-value", user.PasswordHash)
@@ -331,7 +338,7 @@ func TestLicenseUserManagementServiceAdminActions(t *testing.T) {
 	require.Nil(t, user.PendingVerifyExpires)
 	require.Equal(t, 0, user.ResetFailCount)
 	require.Nil(t, user.ResetLockedUntil)
-	var session models.Session
+	session = models.Session{}
 	require.NoError(t, db.Where("session_id = ?", "session-1").First(&session).Error)
 	require.Equal(t, models.SessionStatusOffline, session.Status)
 	require.Contains(t, cache.deleted, core.SessionCachePrefix+"token-1")
