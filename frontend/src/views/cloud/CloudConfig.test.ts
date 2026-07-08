@@ -208,6 +208,7 @@ describe('CloudConfig', () => {
     setupCurrentApp()
     const wrapper = await mountCloudConfig()
 
+    expect(wrapper.get('[data-testid="cloud-config-page"]').classes()).toEqual(expect.arrayContaining(['p-3', 'md:p-4']))
     expect(mockedApiGet).toHaveBeenCalledWith('cloud/configs', {
       params: {
         page_size: 100,

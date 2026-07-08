@@ -243,6 +243,7 @@ describe('ProductList', () => {
     setupCurrentApp()
     const wrapper = await mountProductList()
 
+    expect(wrapper.get('[data-testid="product-list-page"]').classes()).toEqual(expect.arrayContaining(['p-3', 'md:p-4']))
     expect(mockedApiGet).toHaveBeenCalledWith('/market/products', {
       params: { app_id: 'app-1' }
     })

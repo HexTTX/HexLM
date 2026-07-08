@@ -337,7 +337,7 @@ onMounted(() => {
         @configure="goToAppConfig"
     />
 
-    <div v-else class="flex-1 overflow-y-auto p-4 space-y-4 animate-in fade-in duration-300">
+    <div v-else data-testid="cloud-storage-page" class="flex-1 overflow-y-auto p-3 md:p-4 space-y-3 md:space-y-4 animate-in fade-in duration-300">
         <Teleport to="#page-header-actions" defer>
             <div class="flex items-center gap-2">
                 <Button size="sm" variant="outline" class="h-8 text-xs" @click="refreshAll" :disabled="!appStore.currentAppId || syncing">

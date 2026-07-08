@@ -226,6 +226,7 @@ describe('CloudFunctions', () => {
     setupCurrentApp()
     const wrapper = await mountCloudFunctions()
 
+    expect(wrapper.get('[data-testid="cloud-functions-page"]').classes()).toEqual(expect.arrayContaining(['p-3', 'md:p-4']))
     expect(mockedApiGet).toHaveBeenCalledWith('cloud/functions', {
       params: {
         page_size: 100,

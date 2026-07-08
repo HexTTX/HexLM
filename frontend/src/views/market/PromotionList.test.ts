@@ -246,6 +246,7 @@ describe('PromotionList', () => {
     setupCurrentApp()
     const wrapper = await mountPromotionList()
 
+    expect(wrapper.get('[data-testid="promotion-list-page"]').classes()).toEqual(expect.arrayContaining(['p-3', 'md:p-4']))
     expect(mockedApiGet).toHaveBeenCalledWith('promotions', {
       params: { app_id: 'app-1' }
     })

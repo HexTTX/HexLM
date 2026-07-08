@@ -397,7 +397,7 @@ onMounted(() => {
     />
 
     <!-- 正常内容 -->
-    <div v-else class="flex-1 overflow-y-auto p-4 space-y-4 animate-in fade-in duration-300">
+    <div v-else data-testid="cloud-functions-page" class="flex-1 overflow-y-auto p-3 md:p-4 space-y-3 md:space-y-4 animate-in fade-in duration-300">
 
         <!-- Teleport 按钮到 Tabs 右侧 -->
         <Teleport to="#page-header-actions">

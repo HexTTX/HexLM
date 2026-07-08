@@ -250,6 +250,7 @@ describe('CloudStorage', () => {
     setupCurrentApp()
     const wrapper = await mountCloudStorage()
 
+    expect(wrapper.get('[data-testid="cloud-storage-page"]').classes()).toEqual(expect.arrayContaining(['p-3', 'md:p-4']))
     expect(mockedApiGet).toHaveBeenCalledWith('cloud/storage', {
       params: {
         page_size: 100,

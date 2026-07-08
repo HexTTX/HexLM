@@ -346,6 +346,7 @@ describe('CloudPush', () => {
     setupCurrentApp()
     const wrapper = await mountCloudPush()
 
+    expect(wrapper.get('[data-testid="cloud-push-page"]').classes()).toEqual(expect.arrayContaining(['p-3', 'md:p-4']))
     expect(mockedApiGet).toHaveBeenCalledWith('cloud/pushes', {
       params: {
         page_size: 100,

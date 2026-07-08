@@ -279,9 +279,11 @@ describe('OrderList', () => {
     expect(wrapper.text()).toContain('微信')
     expect(wrapper.text()).toContain('已支付')
     expect(wrapper.text()).toContain('共 42 条记录')
+    expect(wrapper.get('[data-testid="order-list-page"]').classes()).toEqual(expect.arrayContaining(['p-3', 'md:p-4']))
     const paginationBar = wrapper.get('[data-testid="order-list-pagination-bar"]')
     expect(paginationBar.classes()).toContain('py-2')
     expect(paginationBar.classes()).not.toContain('py-3')
+    expect(paginationBar.classes()).toEqual(expect.arrayContaining(['flex-col', 'sm:flex-row']))
     const paginationButtons = wrapper.findAll('[data-testid="order-list-pagination-button"]')
     expect(paginationButtons).toHaveLength(2)
     paginationButtons.forEach((button) => {

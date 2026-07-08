@@ -205,6 +205,7 @@ describe('PaymentChannel', () => {
     setupCurrentApp()
     const wrapper = await mountPaymentChannel()
 
+    expect(wrapper.get('[data-testid="payment-channel-page"]').classes()).toEqual(expect.arrayContaining(['p-3', 'md:p-4']))
     expect(mockedApiGet).toHaveBeenCalledWith('payment/channels', {
       params: { app_id: 'app-1' }
     })

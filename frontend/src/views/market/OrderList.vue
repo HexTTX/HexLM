@@ -9,7 +9,7 @@
     />
 
     <!-- 正常内容 -->
-  <div v-else class="flex-1 overflow-y-auto p-4 space-y-4 animate-in fade-in duration-300">
+  <div v-else data-testid="order-list-page" class="flex-1 overflow-y-auto p-3 md:p-4 space-y-3 md:space-y-4 animate-in fade-in duration-300">
 
     <!-- Teleport 按钮和帮助到 Tabs 右侧 -->
     <Teleport to="#page-header-actions">
@@ -151,7 +151,7 @@
       <div
         v-if="orders.length > 0"
         data-testid="order-list-pagination-bar"
-        class="px-4 py-2 border-t border-border flex items-center justify-between"
+        class="px-3 md:px-4 py-2 border-t border-border flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between"
       >
         <p class="text-xs text-muted-foreground">共 {{ total }} 条记录</p>
         <div class="flex gap-1.5">
