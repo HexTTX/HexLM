@@ -40,75 +40,30 @@ func AdminAuthMiddleware() gin.HandlerFunc {
 			return
 		}
 
-		// 检查角色是否为管理员（支持 admin 和 super_admin）
-		if claims.Role != models.UserRoleAdmin && claims.Role != "super_admin" {
-			kit.Logger.Warn("管理员认证失败：角色不匹配",
-				zap.String("user_id", claims.UserID),
-				zap.String("role", claims.Role),
-				zap.String("ip", c.ClientIP()))
-			alert.SendEvent("auth.token_abuse", alert.LevelWarning,
-				"admin_role_mismatch:"+claims.UserID,
-				"Token 异常请求",
-				"管理员认证失败：角色不匹配",
-				alert.Field{Key: "user_id", Value: claims.UserID},
-				alert.Field{Key: "role", Value: claims.Role},
-				alert.Field{Key: "ip", Value: c.ClientIP()},
-			)
-			c.JSON(http.StatusForbidden, gin.H{"error": "无权访问此接口"})
-			c.Abort()
-			return
-		}
-
-		if err := core.EnsureAdminSessionActive(claims.UserID, claims.SessionID); err != nil {
-			kit.Logger.Warn("管理员认证失败：后台会话已失效",
+		user, statusCode, message, runtimeErr := ValidateAdminRuntimeAccess(claims, false)
+		if runtimeErr != nil {
+			kit.Logger.Warn("管理员认证失败：运行时状态无效",
 				zap.String("user_id", claims.UserID),
 				zap.String("session_id", claims.SessionID),
 				zap.String("ip", c.ClientIP()),
-				zap.Error(err))
-			c.JSON(http.StatusUnauthorized, gin.H{"error": "会话已失效，请重新登录"})
-			c.Abort()
-			return
+				zap.Error(runtimeErr))
 		}
-
-		// 查询用户信息（使用缓存）
-		user, err := core.GetAdminInfo(claims.UserID)
-		if err != nil {
-			kit.Logger.Warn("管理员认证失败：用户不存在",
-				zap.String("user_id", claims.UserID),
-				zap.String("ip", c.ClientIP()),
-				zap.Error(err))
-			alert.SendEvent("auth.token_abuse", alert.LevelWarning,
-				"admin_user_not_found:"+claims.UserID,
-				"Token 异常请求",
-				"管理员认证失败：用户不存在",
-				alert.Field{Key: "user_id", Value: claims.UserID},
-				alert.Field{Key: "ip", Value: c.ClientIP()},
-			)
-			c.JSON(http.StatusUnauthorized, gin.H{"error": "用户不存在，请检查后重试"})
-			c.Abort()
-			return
-		}
-		if !models.IsLoginCapableAdminRole(user.Role) {
-			c.JSON(http.StatusForbidden, gin.H{"error": "账户角色暂不允许登录后台"})
-			c.Abort()
-			return
-		}
-		switch user.Status {
-		case "", models.AdminAccountStatusEnabled:
-		case models.AdminAccountStatusLocked:
-			c.JSON(http.StatusForbidden, gin.H{"error": "账户已锁定，请联系管理员解锁"})
-			c.Abort()
-			return
-		case models.AdminAccountStatusDisabled:
-			c.JSON(http.StatusForbidden, gin.H{"error": "账户已停用，请联系管理员"})
-			c.Abort()
-			return
-		case models.AdminAccountStatusPending:
-			c.JSON(http.StatusForbidden, gin.H{"error": "账户待启用，请联系管理员"})
-			c.Abort()
-			return
-		default:
-			c.JSON(http.StatusForbidden, gin.H{"error": "账户状态异常，请联系管理员"})
+		if user == nil {
+			if statusCode == http.StatusForbidden && message == "无权访问此接口" {
+				kit.Logger.Warn("管理员认证失败：角色不匹配",
+					zap.String("user_id", claims.UserID),
+					zap.String("role", claims.Role),
+					zap.String("ip", c.ClientIP()))
+				alert.SendEvent("auth.token_abuse", alert.LevelWarning,
+					"admin_role_mismatch:"+claims.UserID,
+					"Token 异常请求",
+					"管理员认证失败：角色不匹配",
+					alert.Field{Key: "user_id", Value: claims.UserID},
+					alert.Field{Key: "role", Value: claims.Role},
+					alert.Field{Key: "ip", Value: c.ClientIP()},
+				)
+			}
+			c.JSON(statusCode, gin.H{"error": message})
 			c.Abort()
 			return
 		}
@@ -121,6 +76,44 @@ func AdminAuthMiddleware() gin.HandlerFunc {
 
 		c.Next()
 	}
+}
+
+// ValidateAdminRuntimeAccess 校验后台 token 对应账号的运行时访问状态。
+func ValidateAdminRuntimeAccess(claims *kit.Claims, allowForcePasswordChange bool) (*models.User, int, string, error) {
+	if claims == nil {
+		return nil, http.StatusUnauthorized, "登录已过期，请重新登录", nil
+	}
+
+	if claims.Role != models.UserRoleAdmin && claims.Role != "super_admin" {
+		return nil, http.StatusForbidden, "无权访问此接口", nil
+	}
+
+	if err := core.EnsureAdminSessionActive(claims.UserID, claims.SessionID); err != nil {
+		return nil, http.StatusUnauthorized, "会话已失效，请重新登录", err
+	}
+
+	user, err := core.GetAdminInfo(claims.UserID)
+	if err != nil {
+		return nil, http.StatusUnauthorized, "用户不存在，请检查后重试", err
+	}
+	if !models.IsLoginCapableAdminRole(user.Role) {
+		return nil, http.StatusForbidden, "账户角色暂不允许登录后台", nil
+	}
+	switch user.Status {
+	case "", models.AdminAccountStatusEnabled:
+	case models.AdminAccountStatusLocked:
+		return nil, http.StatusForbidden, "账户已锁定，请联系管理员解锁", nil
+	case models.AdminAccountStatusDisabled:
+		return nil, http.StatusForbidden, "账户已停用，请联系管理员", nil
+	case models.AdminAccountStatusPending:
+		return nil, http.StatusForbidden, "账户待启用，请联系管理员", nil
+	default:
+		return nil, http.StatusForbidden, "账户状态异常，请联系管理员", nil
+	}
+	if user.ForcePasswordChange && !allowForcePasswordChange {
+		return nil, http.StatusForbidden, "请先修改密码", nil
+	}
+	return user, http.StatusOK, "", nil
 }
 
 // GetAdminIDFromContext 从上下文中获取管理员 ID

@@ -130,3 +130,37 @@ func TestAdminAuthMiddlewareRejectsDisabledAdminAccount(t *testing.T) {
 	require.Equal(t, http.StatusForbidden, rec.Code)
 	require.Contains(t, rec.Body.String(), "账户已停用")
 }
+
+func TestAdminAuthMiddlewareRejectsForcedPasswordChange(t *testing.T) {
+	db := setupAdminAuthMiddlewareTest(t)
+	require.NoError(t, db.Create(&models.User{
+		UserID:              "admin-force-password",
+		Username:            "force_password_admin",
+		PasswordHash:        "hash",
+		Role:                models.UserRoleAdmin,
+		Status:              models.AdminAccountStatusEnabled,
+		ForcePasswordChange: true,
+	}).Error)
+
+	accessToken, refreshToken, err := kit.GenerateTokenPair("admin-force-password", "force_password_admin", models.UserRoleAdmin)
+	require.NoError(t, err)
+	refreshClaims, err := kit.ParseToken(refreshToken)
+	require.NoError(t, err)
+	require.NoError(t, db.Create(&models.Session{
+		SessionID:       "session-admin-force-password",
+		AppID:           models.AdminConsoleAppID,
+		UserID:          "admin-force-password",
+		SessionToken:    refreshClaims.ID,
+		Status:          models.SessionStatusOnline,
+		LastHeartbeatAt: time.Now(),
+	}).Error)
+
+	req := httptest.NewRequest(http.MethodGet, "/admin", nil)
+	req.Header.Set("Authorization", "Bearer "+accessToken)
+	rec := httptest.NewRecorder()
+
+	adminAuthTestRouter().ServeHTTP(rec, req)
+
+	require.Equal(t, http.StatusForbidden, rec.Code)
+	require.Contains(t, rec.Body.String(), "请先修改密码")
+}

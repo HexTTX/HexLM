@@ -255,22 +255,38 @@ func GetProfile(c *gin.Context) {
 		return
 	}
 
-	user, err := authService.GetAdminProfile(claims.UserID)
-	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "用户不存在，请检查后重试"})
+	user, ok := validateAdminRuntimeForAuthEndpoint(c, claims, false)
+	if !ok {
 		return
 	}
 
 	// 使用明确的 DTO 返回用户信息，防止敏感数据泄露
 	c.JSON(http.StatusOK, gin.H{
-		"id":         user.UserID,
-		"username":   user.Username,
-		"role":       user.Role,
-		"email":      user.Email,
-		"last_login": user.LastLoginAt,
-		"created_at": user.CreatedAt,
-		"updated_at": user.UpdatedAt,
+		"id":                    user.UserID,
+		"username":              user.Username,
+		"role":                  user.Role,
+		"email":                 user.Email,
+		"last_login":            user.LastLoginAt,
+		"created_at":            user.CreatedAt,
+		"updated_at":            user.UpdatedAt,
+		"force_password_change": user.ForcePasswordChange,
 	})
+}
+
+func validateAdminRuntimeForAuthEndpoint(c *gin.Context, claims *kit.Claims, allowForcePasswordChange bool) (*models.User, bool) {
+	user, statusCode, message, err := middleware.ValidateAdminRuntimeAccess(claims, allowForcePasswordChange)
+	if err != nil {
+		kit.Logger.Warn("后台认证接口运行时校验失败",
+			zap.String("user_id", claims.UserID),
+			zap.String("session_id", claims.SessionID),
+			zap.String("ip", c.ClientIP()),
+			zap.Error(err))
+	}
+	if user == nil {
+		c.JSON(statusCode, gin.H{"error": message})
+		return nil, false
+	}
+	return user, true
 }
 
 // validateEmail 验证邮箱格式
@@ -464,6 +480,11 @@ func UpdateProfile(c *gin.Context) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "该邮箱已被其他用户使用"})
 			return
 		}
+	}
+
+	allowForcePasswordChange := req.NewPassword != ""
+	if _, ok := validateAdminRuntimeForAuthEndpoint(c, claims, allowForcePasswordChange); !ok {
+		return
 	}
 
 	user, err := authService.GetAdminProfile(claims.UserID)

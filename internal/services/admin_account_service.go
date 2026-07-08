@@ -360,7 +360,7 @@ func (s *AdminAccountService) ResetPassword(id, newPassword string, ctx AdminAcc
 }
 
 func (s *AdminAccountService) SetForcePasswordChange(id string, force bool, ctx AdminAccountOperationContext) error {
-	return s.db.Transaction(func(tx *gorm.DB) error {
+	if err := s.db.Transaction(func(tx *gorm.DB) error {
 		var user models.User
 		if err := tx.Where("user_id = ?", id).First(&user).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -373,7 +373,11 @@ func (s *AdminAccountService) SetForcePasswordChange(id string, force bool, ctx 
 			return err
 		}
 		return createAdminAccountOperationLog(tx, ctx, "force_password_change", user.UserID, fmt.Sprintf("设置强制改密: %s", user.Username))
-	})
+	}); err != nil {
+		return err
+	}
+	core.RefreshAdminCache(id)
+	return nil
 }
 
 func (s *AdminAccountService) UnlockAccount(id string, ctx AdminAccountOperationContext) error {

@@ -216,6 +216,8 @@ func TestSystemAccountAPISecurityAndSessionActions(t *testing.T) {
 	unlockResp := invokeJSONHandler(t, UnlockSystemAccount, http.MethodPost, "/api/v1/system/accounts/admin-action/unlock", nil, withSystemWebhookAPIUser("admin-root", gin.Param{Key: "id", Value: "admin-action"}))
 	require.Equal(t, http.StatusOK, unlockResp.Code)
 
+	require.NoError(t, db.Model(&models.Session{}).Where("session_id = ?", "session-action").Update("status", models.SessionStatusOnline).Error)
+
 	sessionResp := invokeJSONHandler(t, GetSystemAccountSessions, http.MethodGet, "/api/v1/system/accounts/admin-action/sessions", nil, withSystemWebhookAPIUser("admin-root", gin.Param{Key: "id", Value: "admin-action"}))
 	require.Equal(t, http.StatusOK, sessionResp.Code)
 	sessions := decodeJSONBody(t, sessionResp)
@@ -226,7 +228,6 @@ func TestSystemAccountAPISecurityAndSessionActions(t *testing.T) {
 	revoked := decodeJSONBody(t, revokeResp)
 	require.Equal(t, float64(1), revoked["revoked"])
 
-	require.NoError(t, db.Model(&models.Session{}).Where("session_id = ?", "session-action").Update("status", models.SessionStatusOnline).Error)
 	revokeOneResp := invokeJSONHandler(t, RevokeSystemAccountSession, http.MethodPost, "/api/v1/system/accounts/admin-action/sessions/session-action/revoke", nil, withSystemWebhookAPIUser("admin-root", gin.Param{Key: "id", Value: "admin-action"}, gin.Param{Key: "session_id", Value: "session-action"}))
 	require.Equal(t, http.StatusOK, revokeOneResp.Code)
 	revokeOne := decodeJSONBody(t, revokeOneResp)

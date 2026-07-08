@@ -652,6 +652,89 @@ func TestGetProfileRejectsInactiveAgent(t *testing.T) {
 	require.Contains(t, w.Body.String(), "您的账户未激活")
 }
 
+func TestGetProfileRejectsRevokedAdminSession(t *testing.T) {
+	env := setupAuthTestEnv(t)
+
+	r := gin.New()
+	r.POST("/auth/login", Login)
+	r.GET("/auth/me", GetProfile)
+
+	body := map[string]any{
+		"username": "admin",
+		"password": "Admin123",
+	}
+	jsonBody, _ := json.Marshal(body)
+	req := httptest.NewRequest(http.MethodPost, "/auth/login", bytes.NewReader(jsonBody))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	require.Equal(t, http.StatusOK, w.Code)
+
+	var loginResp map[string]any
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &loginResp))
+	accessToken, ok := loginResp["access_token"].(string)
+	require.True(t, ok)
+
+	refreshToken := requireRefreshTokenCookie(t, w.Result())
+	refreshClaims, err := kit.ParseToken(refreshToken)
+	require.NoError(t, err)
+	require.NoError(t, env.db.Model(&models.Session{}).
+		Where("app_id = ? AND user_id = ? AND session_token = ?", models.AdminConsoleAppID, env.admin.UserID, refreshClaims.ID).
+		Update("status", models.SessionStatusOffline).Error)
+
+	req = httptest.NewRequest(http.MethodGet, "/auth/me", nil)
+	req.Header.Set("Authorization", "Bearer "+accessToken)
+	w = httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	require.Equal(t, http.StatusUnauthorized, w.Code)
+	require.Contains(t, w.Body.String(), "会话已失效")
+}
+
+func TestUpdateProfileAllowsForcedAdminPasswordChange(t *testing.T) {
+	env := setupAuthTestEnv(t)
+	require.NoError(t, env.db.Model(&models.User{}).
+		Where("user_id = ?", env.admin.UserID).
+		Update("force_password_change", true).Error)
+
+	r := gin.New()
+	r.POST("/auth/login", Login)
+	r.PUT("/auth/me", UpdateProfile)
+
+	loginBody := map[string]any{
+		"username": "admin",
+		"password": "Admin123",
+	}
+	jsonLoginBody, _ := json.Marshal(loginBody)
+	req := httptest.NewRequest(http.MethodPost, "/auth/login", bytes.NewReader(jsonLoginBody))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	require.Equal(t, http.StatusOK, w.Code)
+
+	var loginResp map[string]any
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &loginResp))
+	accessToken, ok := loginResp["access_token"].(string)
+	require.True(t, ok)
+
+	updateBody := map[string]any{
+		"old_password": "Admin123",
+		"new_password": "NewAdmin123",
+	}
+	jsonUpdateBody, _ := json.Marshal(updateBody)
+	req = httptest.NewRequest(http.MethodPut, "/auth/me", bytes.NewReader(jsonUpdateBody))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+accessToken)
+	w = httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	require.Equal(t, http.StatusOK, w.Code)
+	var user models.User
+	require.NoError(t, env.db.Where("user_id = ?", env.admin.UserID).First(&user).Error)
+	require.False(t, user.ForcePasswordChange)
+	require.NoError(t, bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte("NewAdmin123")))
+}
+
 // ========== 中间件测试 ==========
 
 func TestInstallGuard(t *testing.T) {

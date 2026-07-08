@@ -1,6 +1,7 @@
 package services
 
 import (
+	"hexlm/database/core"
 	"hexlm/database/models"
 	"hexlm/internal/kit"
 	"hexlm/internal/kit/alert"
@@ -326,7 +327,11 @@ func (s *AuthService) IsAgentEmailTaken(email, excludeAgentID string) (bool, err
 
 // SaveAdminProfile 保存管理员个人资料。
 func (s *AuthService) SaveAdminProfile(user *models.User) error {
-	return s.db.Save(user).Error
+	if err := s.db.Save(user).Error; err != nil {
+		return err
+	}
+	core.RefreshAdminCache(user.UserID)
+	return nil
 }
 
 // SaveAgentProfile 保存代理商个人资料。
