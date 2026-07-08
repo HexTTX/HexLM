@@ -272,13 +272,26 @@ func (s *LicenseUserManagementService) UpdateLicenseUser(user *models.LicenseUse
 	if err != nil {
 		return nil, err
 	}
-	refreshSessionAuthUserCache(s.db, updatedUser.AppID, updatedUser.UserID)
+	if licenseUserUpdatesAffectRuntimeAuth(updates) {
+		invalidateSessionAuthUserCache(updatedUser.AppID, updatedUser.UserID)
+	}
+	if status, ok := updates["status"].(string); ok && licenseUserStatusShouldRevokeSessions(status) {
+		if err := s.revokeUserSessions([]string{updatedUser.UserID}); err != nil {
+			return nil, err
+		}
+	}
 	return updatedUser, nil
 }
 
 // DeleteLicenseUser 删除终端用户及关联会话 / 云存储。
 func (s *LicenseUserManagementService) DeleteLicenseUser(user *models.LicenseUser) error {
+	var sessionTokens []string
 	if err := s.db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Model(&models.Session{}).
+			Where("user_id = ?", user.UserID).
+			Pluck("session_token", &sessionTokens).Error; err != nil {
+			return err
+		}
 		if err := tx.Where("user_id = ?", user.UserID).Delete(&models.Session{}).Error; err != nil {
 			return err
 		}
@@ -289,6 +302,7 @@ func (s *LicenseUserManagementService) DeleteLicenseUser(user *models.LicenseUse
 	}); err != nil {
 		return err
 	}
+	deleteSessionTokenCaches(sessionTokens)
 	invalidateSessionAuthUserCache(user.AppID, user.UserID)
 	return nil
 }
@@ -345,6 +359,9 @@ func (s *LicenseUserManagementService) BatchUpdateLicenseUsers(userIDs []string,
 		return err
 	}
 	invalidateSessionAuthUserCaches(affectedUsers)
+	if licenseUserBatchActionShouldRevokeSessions(action) {
+		return s.revokeUserSessions(userIDs)
+	}
 	return nil
 }
 
@@ -464,7 +481,13 @@ func (s *LicenseUserManagementService) batchUpdateStatus(userIDs []string, statu
 }
 
 func (s *LicenseUserManagementService) batchDeleteUsers(userIDs []string) error {
-	return s.db.Transaction(func(tx *gorm.DB) error {
+	var sessionTokens []string
+	err := s.db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Model(&models.Session{}).
+			Where("user_id IN ?", userIDs).
+			Pluck("session_token", &sessionTokens).Error; err != nil {
+			return err
+		}
 		if err := tx.Where("user_id IN ?", userIDs).Delete(&models.Session{}).Error; err != nil {
 			return err
 		}
@@ -473,6 +496,11 @@ func (s *LicenseUserManagementService) batchDeleteUsers(userIDs []string) error 
 		}
 		return tx.Where("user_id IN ?", userIDs).Delete(&models.LicenseUser{}).Error
 	})
+	if err != nil {
+		return err
+	}
+	deleteSessionTokenCaches(sessionTokens)
+	return nil
 }
 
 func (s *LicenseUserManagementService) sessionAuthCacheUsersByIDs(userIDs []string) []models.LicenseUser {
@@ -482,6 +510,54 @@ func (s *LicenseUserManagementService) sessionAuthCacheUsersByIDs(userIDs []stri
 	var users []models.LicenseUser
 	_ = s.db.Select("user_id", "app_id").Where("user_id IN ?", userIDs).Find(&users).Error
 	return users
+}
+
+func (s *LicenseUserManagementService) revokeUserSessions(userIDs []string) error {
+	if len(userIDs) == 0 {
+		return nil
+	}
+	var sessionTokens []string
+	if err := s.db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Model(&models.Session{}).
+			Where("user_id IN ? AND status = ?", userIDs, models.SessionStatusOnline).
+			Pluck("session_token", &sessionTokens).Error; err != nil {
+			return err
+		}
+		return tx.Model(&models.Session{}).
+			Where("user_id IN ? AND status = ?", userIDs, models.SessionStatusOnline).
+			Update("status", models.SessionStatusOffline).Error
+	}); err != nil {
+		return err
+	}
+	deleteSessionTokenCaches(sessionTokens)
+	return nil
+}
+
+func licenseUserUpdatesAffectRuntimeAuth(updates map[string]interface{}) bool {
+	for _, key := range []string{"status", "balance_time", "balance_points"} {
+		if _, ok := updates[key]; ok {
+			return true
+		}
+	}
+	return false
+}
+
+func licenseUserStatusShouldRevokeSessions(status string) bool {
+	switch status {
+	case models.UserStatusBanned, models.UserStatusFrozen, models.UserStatusHidden, models.UserStatusExpired:
+		return true
+	default:
+		return false
+	}
+}
+
+func licenseUserBatchActionShouldRevokeSessions(action string) bool {
+	switch action {
+	case "ban", "set_expired", "hide", "freeze":
+		return true
+	default:
+		return false
+	}
 }
 
 func licenseUserManagementExpiredByBillingMode(user models.LicenseUser, billingMode string) bool {

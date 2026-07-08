@@ -179,6 +179,11 @@ func TestLicenseUserManagementServiceStats(t *testing.T) {
 
 func TestLicenseUserManagementServiceCRUD(t *testing.T) {
 	db := setupLicenseUserManagementServiceTestDB(t)
+	oldCache := core.Cache
+	cache := &recordingCache{}
+	core.Cache = cache
+	t.Cleanup(func() { core.Cache = oldCache })
+
 	service := NewLicenseUserManagementService(db)
 	seedLicenseUserManagementApp(t, db, "app-1", "owner-1", "time")
 	require.NoError(t, db.Create(&models.LicenseUser{UserID: "existing", AppID: "app-1", Username: "taken"}).Error)
@@ -195,7 +200,20 @@ func TestLicenseUserManagementServiceCRUD(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "new@example.com", updated.Email)
 	require.Equal(t, 42, updated.BalanceTime)
+	require.Contains(t, cache.deleted, core.SessionAuthUserCachePrefix+user.AppID+":"+user.UserID)
 
+	cache.deleted = nil
+	require.NoError(t, db.Create(&models.Session{SessionID: "session-status", AppID: "app-1", UserID: user.UserID, SessionToken: "token-status", Status: models.SessionStatusOnline}).Error)
+	updated, err = service.UpdateLicenseUser(updated, map[string]interface{}{"status": models.UserStatusBanned})
+	require.NoError(t, err)
+	require.Equal(t, models.UserStatusBanned, updated.Status)
+	var statusSession models.Session
+	require.NoError(t, db.Where("session_id = ?", "session-status").First(&statusSession).Error)
+	require.Equal(t, models.SessionStatusOffline, statusSession.Status)
+	require.Contains(t, cache.deleted, core.SessionCachePrefix+"token-status")
+	require.Contains(t, cache.deleted, core.SessionAuthUserCachePrefix+user.AppID+":"+user.UserID)
+
+	cache.deleted = nil
 	require.NoError(t, db.Create(&models.Session{SessionID: "session-delete", AppID: "app-1", UserID: user.UserID, SessionToken: "token-delete"}).Error)
 	require.NoError(t, db.Create(&models.UserStorage{ID: "storage-delete", AppID: "app-1", LicenseUserID: user.UserID, Key: "settings", Value: "{}"}).Error)
 	require.NoError(t, service.DeleteLicenseUser(updated))
@@ -207,6 +225,8 @@ func TestLicenseUserManagementServiceCRUD(t *testing.T) {
 	require.Equal(t, int64(0), userCount)
 	require.Equal(t, int64(0), sessionCount)
 	require.Equal(t, int64(0), storageCount)
+	require.Contains(t, cache.deleted, core.SessionCachePrefix+"token-delete")
+	require.Contains(t, cache.deleted, core.SessionAuthUserCachePrefix+user.AppID+":"+user.UserID)
 }
 
 func TestLicenseUserManagementServiceRejectsDuplicateUsernameInSameApp(t *testing.T) {
@@ -234,6 +254,11 @@ func TestLicenseUserManagementServiceRejectsDuplicateUsernameInSameApp(t *testin
 
 func TestLicenseUserManagementServiceBatchOperations(t *testing.T) {
 	db := setupLicenseUserManagementServiceTestDB(t)
+	oldCache := core.Cache
+	cache := &recordingCache{}
+	core.Cache = cache
+	t.Cleanup(func() { core.Cache = oldCache })
+
 	service := NewLicenseUserManagementService(db)
 	users := []models.LicenseUser{
 		{UserID: "user-1", AppID: "app-1", Username: "u1", Status: models.UserStatusActive, BalanceTime: 10, BalancePoints: 5},
@@ -243,6 +268,10 @@ func TestLicenseUserManagementServiceBatchOperations(t *testing.T) {
 	for _, user := range users {
 		require.NoError(t, db.Create(&user).Error)
 	}
+	require.NoError(t, db.Create(&[]models.Session{
+		{SessionID: "session-batch-1", AppID: "app-1", UserID: "user-1", SessionToken: "token-batch-1", Status: models.SessionStatusOnline},
+		{SessionID: "session-batch-2", AppID: "app-1", UserID: "user-2", SessionToken: "token-batch-2", Status: models.SessionStatusOnline},
+	}).Error)
 
 	count, err := service.CountOwnedLicenseUsers([]string{"user-1", "user-2", "user-3"}, []string{"app-1"})
 	require.NoError(t, err)
@@ -252,13 +281,21 @@ func TestLicenseUserManagementServiceBatchOperations(t *testing.T) {
 	var frozenCount int64
 	require.NoError(t, db.Model(&models.LicenseUser{}).Where("status = ?", models.UserStatusFrozen).Count(&frozenCount).Error)
 	require.Equal(t, int64(2), frozenCount)
+	var session models.Session
+	require.NoError(t, db.Where("session_id = ?", "session-batch-1").First(&session).Error)
+	require.Equal(t, models.SessionStatusOffline, session.Status)
+	require.Contains(t, cache.deleted, core.SessionCachePrefix+"token-batch-1")
+	require.Contains(t, cache.deleted, core.SessionAuthUserCachePrefix+"app-1:user-1")
 
+	cache.deleted = nil
 	require.NoError(t, service.BatchUpdateLicenseUsers([]string{"user-1", "user-2"}, "deduct_time", 8))
 	var user1, user2 models.LicenseUser
 	require.NoError(t, db.Where("user_id = ?", "user-1").First(&user1).Error)
 	require.NoError(t, db.Where("user_id = ?", "user-2").First(&user2).Error)
 	require.Equal(t, 2, user1.BalanceTime)
 	require.Equal(t, 0, user2.BalanceTime)
+	require.Contains(t, cache.deleted, core.SessionAuthUserCachePrefix+"app-1:user-1")
+	require.NotContains(t, cache.deleted, core.SessionCachePrefix+"token-batch-1")
 
 	require.NoError(t, service.BatchUpdateLicenseUsers([]string{"user-1", "user-2"}, "deduct_points", 3))
 	require.NoError(t, db.Where("user_id = ?", "user-1").First(&user1).Error)
@@ -270,6 +307,7 @@ func TestLicenseUserManagementServiceBatchOperations(t *testing.T) {
 	require.NoError(t, db.Where("user_id = ?", "user-1").First(&user1).Error)
 	require.Equal(t, 9, user1.BalancePoints)
 
+	cache.deleted = nil
 	require.NoError(t, db.Create(&models.Session{SessionID: "batch-session", AppID: "app-1", UserID: "user-1", SessionToken: "batch-token"}).Error)
 	require.NoError(t, db.Create(&models.UserStorage{ID: "batch-storage", AppID: "app-1", LicenseUserID: "user-1", Key: "settings", Value: "{}"}).Error)
 	require.NoError(t, service.BatchUpdateLicenseUsers([]string{"user-1", "user-2"}, "delete", 0))
@@ -280,6 +318,8 @@ func TestLicenseUserManagementServiceBatchOperations(t *testing.T) {
 	require.Equal(t, int64(0), remaining)
 	require.Equal(t, int64(0), sessionCount)
 	require.Equal(t, int64(0), storageCount)
+	require.Contains(t, cache.deleted, core.SessionCachePrefix+"batch-token")
+	require.Contains(t, cache.deleted, core.SessionAuthUserCachePrefix+"app-1:user-1")
 
 	err = service.BatchUpdateLicenseUsers([]string{"user-3"}, "unknown", 0)
 	require.ErrorIs(t, err, ErrLicenseUserManagementUnknownAction)
