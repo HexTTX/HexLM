@@ -498,6 +498,15 @@ describe('CardList', () => {
     await exactButtonByText(wrapper, '编辑').trigger('click')
     await flushPromises()
 
+    const contentTransition = wrapper.find('[data-testid="card-detail-mode-transition"]')
+    expect(contentTransition.exists()).toBe(true)
+    expect(contentTransition.classes()).toContain('detail-mode-transition')
+    expect(contentTransition.classes()).toContain('detail-mode-fade')
+    const footerTransition = wrapper.find('[data-testid="card-detail-footer-transition"]')
+    expect(footerTransition.exists()).toBe(true)
+    expect(footerTransition.classes()).toContain('detail-footer-transition')
+    expect(footerTransition.classes()).toContain('detail-mode-fade')
+
     await wrapper.get<HTMLInputElement>('input[placeholder="请输入卡密码"]').setValue('HEXLM-ZZZZ-BBBB-CCCC')
     await wrapper.get<HTMLInputElement>('input[placeholder="0 点"]').setValue('25')
     await wrapper.get<HTMLTextAreaElement>('textarea[placeholder="备注"]').setValue('edited card')

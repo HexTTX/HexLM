@@ -1281,115 +1281,141 @@ const exportCards = async () => {
                 <DialogDescription>查看当前卡密的状态、权益和使用信息。</DialogDescription>
             </DialogHeader>
             <div v-if="detailCard" class="space-y-3 text-sm">
-                <div v-if="!isDetailEditMode" class="rounded-lg border border-border/60 bg-muted/10 p-3">
-                    <div class="mb-1 text-xs font-bold uppercase text-muted-foreground">卡密码</div>
-                    <code class="break-all font-mono text-base font-semibold text-foreground">
-                        {{ detailCard.code }}
-                    </code>
-                </div>
+                <Transition name="detail-mode-fade" mode="out-in">
+                    <div
+                        v-if="!isDetailEditMode"
+                        key="card-detail-view"
+                        class="detail-mode-transition detail-mode-fade space-y-3"
+                        data-testid="card-detail-mode-transition"
+                    >
+                        <div class="rounded-lg border border-border/60 bg-muted/10 p-3">
+                            <div class="mb-1 text-xs font-bold uppercase text-muted-foreground">卡密码</div>
+                            <code class="break-all font-mono text-base font-semibold text-foreground">
+                                {{ detailCard.code }}
+                            </code>
+                        </div>
 
-                <div v-if="!isDetailEditMode" class="grid gap-2 sm:grid-cols-2">
-                    <div class="rounded-md border border-border/60 p-3">
-                        <div class="text-xs text-muted-foreground">类型</div>
-                        <div class="mt-1 font-medium">{{ detailCard.type }}</div>
-                    </div>
-                    <div class="rounded-md border border-border/60 p-3">
-                        <div class="text-xs text-muted-foreground">用途</div>
-                        <div class="mt-1 font-medium">{{ usageTypeLabel(detailCard.usage_type) }}</div>
-                    </div>
-                    <div class="rounded-md border border-border/60 p-3">
-                        <div class="text-xs text-muted-foreground">状态</div>
-                        <Badge :class="cn('mt-1 h-5 text-[10px]', cardStatusConfig[detailCard.status]?.bg, cardStatusConfig[detailCard.status]?.color)">
-                            {{ cardStatusConfig[detailCard.status]?.label || detailCard.status }}
-                        </Badge>
-                    </div>
-                    <div class="rounded-md border border-border/60 p-3">
-                        <div class="text-xs text-muted-foreground">时长</div>
-                        <div class="mt-1 font-medium">{{ formatTime(detailCard.time_value, '-') }}</div>
-                    </div>
-                    <div class="rounded-md border border-border/60 p-3">
-                        <div class="text-xs text-muted-foreground">点数</div>
-                        <div class="mt-1 font-medium">{{ detailCard.points_value > 0 ? `${detailCard.points_value} 点` : '-' }}</div>
-                    </div>
-                    <div class="rounded-md border border-border/60 p-3">
-                        <div class="text-xs text-muted-foreground">解绑配额</div>
-                        <div class="mt-1 font-medium">{{ detailCard.unbind_quota || 0 }} 次</div>
-                    </div>
-                </div>
+                        <div class="grid gap-2 sm:grid-cols-2">
+                            <div class="rounded-md border border-border/60 p-3">
+                                <div class="text-xs text-muted-foreground">类型</div>
+                                <div class="mt-1 font-medium">{{ detailCard.type }}</div>
+                            </div>
+                            <div class="rounded-md border border-border/60 p-3">
+                                <div class="text-xs text-muted-foreground">用途</div>
+                                <div class="mt-1 font-medium">{{ usageTypeLabel(detailCard.usage_type) }}</div>
+                            </div>
+                            <div class="rounded-md border border-border/60 p-3">
+                                <div class="text-xs text-muted-foreground">状态</div>
+                                <Badge :class="cn('mt-1 h-5 text-[10px]', cardStatusConfig[detailCard.status]?.bg, cardStatusConfig[detailCard.status]?.color)">
+                                    {{ cardStatusConfig[detailCard.status]?.label || detailCard.status }}
+                                </Badge>
+                            </div>
+                            <div class="rounded-md border border-border/60 p-3">
+                                <div class="text-xs text-muted-foreground">时长</div>
+                                <div class="mt-1 font-medium">{{ formatTime(detailCard.time_value, '-') }}</div>
+                            </div>
+                            <div class="rounded-md border border-border/60 p-3">
+                                <div class="text-xs text-muted-foreground">点数</div>
+                                <div class="mt-1 font-medium">{{ detailCard.points_value > 0 ? `${detailCard.points_value} 点` : '-' }}</div>
+                            </div>
+                            <div class="rounded-md border border-border/60 p-3">
+                                <div class="text-xs text-muted-foreground">解绑配额</div>
+                                <div class="mt-1 font-medium">{{ detailCard.unbind_quota || 0 }} 次</div>
+                            </div>
+                        </div>
 
-                <div v-if="!isDetailEditMode" class="rounded-md border border-border/60 p-3">
-                    <div class="text-xs text-muted-foreground">{{ detailCard.used_by_name ? '使用信息' : '有效期' }}</div>
-                    <div class="mt-1 font-medium">
-                        <template v-if="detailCard.used_by_name">
-                            {{ detailCard.used_by_name }} · {{ detailCard.used_at ? formatDateTime(detailCard.used_at) : '-' }}
-                        </template>
-                        <template v-else>
-                            {{ detailCard.expires_at ? formatDateTime(detailCard.expires_at) : '永久' }}
-                        </template>
+                        <div class="rounded-md border border-border/60 p-3">
+                            <div class="text-xs text-muted-foreground">{{ detailCard.used_by_name ? '使用信息' : '有效期' }}</div>
+                            <div class="mt-1 font-medium">
+                                <template v-if="detailCard.used_by_name">
+                                    {{ detailCard.used_by_name }} · {{ detailCard.used_at ? formatDateTime(detailCard.used_at) : '-' }}
+                                </template>
+                                <template v-else>
+                                    {{ detailCard.expires_at ? formatDateTime(detailCard.expires_at) : '永久' }}
+                                </template>
+                            </div>
+                        </div>
                     </div>
-                </div>
 
-                <div v-else class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
-                    <div class="grid gap-3 sm:grid-cols-2">
-                        <div class="space-y-1.5 sm:col-span-2">
-                            <Label class="block text-xs font-bold opacity-70 uppercase">卡密码</Label>
-                            <Input v-model="detailEditForm.code" placeholder="请输入卡密码" :class="['h-9 w-full min-w-0 rounded-md font-mono', dialogInputClass]" />
+                    <div
+                        v-else
+                        key="card-detail-edit"
+                        class="detail-mode-transition detail-mode-fade relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6"
+                        data-testid="card-detail-mode-transition"
+                    >
+                        <div class="grid gap-3 sm:grid-cols-2">
+                            <div class="space-y-1.5 sm:col-span-2">
+                                <Label class="block text-xs font-bold opacity-70 uppercase">卡密码</Label>
+                                <Input v-model="detailEditForm.code" placeholder="请输入卡密码" :class="['h-9 w-full min-w-0 rounded-md font-mono', dialogInputClass]" />
+                            </div>
+                            <div class="space-y-1.5">
+                                <Label class="block text-xs font-bold opacity-70 uppercase">卡密类型</Label>
+                                <Input v-model="detailEditForm.type" placeholder="卡密类型" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
+                            </div>
+                            <div class="space-y-1.5">
+                                <Label class="block text-xs font-bold opacity-70 uppercase">用途类型</Label>
+                                <Select v-model="detailEditForm.usage_type">
+                                    <SelectTrigger :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]">
+                                        <SelectValue />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem value="login">登录卡</SelectItem>
+                                        <SelectItem value="recharge">充值卡</SelectItem>
+                                        <SelectItem value="unbind">解绑卡</SelectItem>
+                                    </SelectContent>
+                                </Select>
+                            </div>
+                            <div class="space-y-1.5">
+                                <Label class="block text-xs font-bold opacity-70 uppercase">时长（分钟）</Label>
+                                <Input type="number" v-model.number="detailEditForm.time_value" min="0" placeholder="0 分钟" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
+                            </div>
+                            <div class="space-y-1.5">
+                                <Label class="block text-xs font-bold opacity-70 uppercase">点数</Label>
+                                <Input type="number" v-model.number="detailEditForm.points_value" min="0" placeholder="0 点" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
+                            </div>
+                            <div class="space-y-1.5">
+                                <Label class="block text-xs font-bold opacity-70 uppercase">解绑配额</Label>
+                                <Input type="number" v-model.number="detailEditForm.unbind_quota" min="0" placeholder="0 次" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
+                            </div>
+                            <div class="space-y-1.5">
+                                <Label class="block text-xs font-bold opacity-70 uppercase">有效期</Label>
+                                <Input type="date" v-model="detailEditForm.expires_at" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
+                            </div>
+                            <div class="space-y-1.5 sm:col-span-2">
+                                <Label class="block text-xs font-bold opacity-70 uppercase">备注</Label>
+                                <Textarea v-model="detailEditForm.remark" rows="3" placeholder="备注" :class="['w-full min-w-0 rounded-md', dialogTextareaClass]" />
+                            </div>
                         </div>
-                        <div class="space-y-1.5">
-                            <Label class="block text-xs font-bold opacity-70 uppercase">卡密类型</Label>
-                            <Input v-model="detailEditForm.type" placeholder="卡密类型" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
-                        </div>
-                        <div class="space-y-1.5">
-                            <Label class="block text-xs font-bold opacity-70 uppercase">用途类型</Label>
-                            <Select v-model="detailEditForm.usage_type">
-                                <SelectTrigger :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]">
-                                    <SelectValue />
-                                </SelectTrigger>
-                                <SelectContent>
-                                    <SelectItem value="login">登录卡</SelectItem>
-                                    <SelectItem value="recharge">充值卡</SelectItem>
-                                    <SelectItem value="unbind">解绑卡</SelectItem>
-                                </SelectContent>
-                            </Select>
-                        </div>
-                        <div class="space-y-1.5">
-                            <Label class="block text-xs font-bold opacity-70 uppercase">时长（分钟）</Label>
-                            <Input type="number" v-model.number="detailEditForm.time_value" min="0" placeholder="0 分钟" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
-                        </div>
-                        <div class="space-y-1.5">
-                            <Label class="block text-xs font-bold opacity-70 uppercase">点数</Label>
-                            <Input type="number" v-model.number="detailEditForm.points_value" min="0" placeholder="0 点" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
-                        </div>
-                        <div class="space-y-1.5">
-                            <Label class="block text-xs font-bold opacity-70 uppercase">解绑配额</Label>
-                            <Input type="number" v-model.number="detailEditForm.unbind_quota" min="0" placeholder="0 次" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
-                        </div>
-                        <div class="space-y-1.5">
-                            <Label class="block text-xs font-bold opacity-70 uppercase">有效期</Label>
-                            <Input type="date" v-model="detailEditForm.expires_at" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
-                        </div>
-                        <div class="space-y-1.5 sm:col-span-2">
-                            <Label class="block text-xs font-bold opacity-70 uppercase">备注</Label>
-                            <Textarea v-model="detailEditForm.remark" rows="3" placeholder="备注" :class="['w-full min-w-0 rounded-md', dialogTextareaClass]" />
-                        </div>
+                        <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-amber-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-amber-600 dark:text-amber-400">
+                            编辑信息
+                        </span>
                     </div>
-                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-amber-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-amber-600 dark:text-amber-400">
-                        编辑信息
-                    </span>
-                </div>
+                </Transition>
             </div>
             <DialogFooter>
-                <template v-if="isDetailEditMode">
-                    <Button variant="outline" :disabled="isDetailSaving" @click="cancelDetailEdit">取消</Button>
-                    <Button :disabled="isDetailSaving" @click="saveDetailEdit">
-                        <Loader2 v-if="isDetailSaving" class="w-4 h-4 mr-2 animate-spin" />
-                        保存
-                    </Button>
-                </template>
-                <template v-else>
-                    <Button v-if="canEditCard(detailCard)" variant="outline" @click="enterDetailEditMode">编辑</Button>
-                    <Button @click="handleDetailDialogOpenChange(false)">关闭</Button>
-                </template>
+                <Transition name="detail-mode-fade" mode="out-in">
+                    <div
+                        v-if="isDetailEditMode"
+                        key="card-detail-edit-footer"
+                        class="detail-footer-transition detail-mode-fade flex flex-col-reverse gap-2 sm:flex-row sm:justify-end"
+                        data-testid="card-detail-footer-transition"
+                    >
+                        <Button variant="outline" :disabled="isDetailSaving" @click="cancelDetailEdit">取消</Button>
+                        <Button :disabled="isDetailSaving" @click="saveDetailEdit">
+                            <Loader2 v-if="isDetailSaving" class="w-4 h-4 mr-2 animate-spin" />
+                            保存
+                        </Button>
+                    </div>
+                    <div
+                        v-else
+                        key="card-detail-view-footer"
+                        class="detail-footer-transition detail-mode-fade flex flex-col-reverse gap-2 sm:flex-row sm:justify-end"
+                        data-testid="card-detail-footer-transition"
+                    >
+                        <Button v-if="canEditCard(detailCard)" variant="outline" @click="enterDetailEditMode">编辑</Button>
+                        <Button @click="handleDetailDialogOpenChange(false)">关闭</Button>
+                    </div>
+                </Transition>
             </DialogFooter>
         </DialogContent>
     </Dialog>
@@ -1502,5 +1528,16 @@ const exportCards = async () => {
 .list-row-actions-fade-leave-to {
     opacity: 0;
     transform: translateX(6px);
+}
+
+.detail-mode-fade-enter-active,
+.detail-mode-fade-leave-active {
+    transition: opacity 180ms ease, transform 180ms ease;
+}
+
+.detail-mode-fade-enter-from,
+.detail-mode-fade-leave-to {
+    opacity: 0;
+    transform: translateY(4px);
 }
 </style>

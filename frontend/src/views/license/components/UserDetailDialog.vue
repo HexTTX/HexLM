@@ -74,154 +74,193 @@ const unbindQuotaModel = computed({
                 </DialogTitle>
             </DialogHeader>
             <div class="space-y-4">
-                <div v-if="!isEditMode" class="grid gap-3 md:grid-cols-[minmax(0,7fr)_minmax(180px,3fr)]">
-                    <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
-                        <div class="flex h-full min-w-0 flex-col justify-between gap-3">
-                            <UserIdentity
-                                :seed="user.id"
-                                :name="user.username"
-                                :id-text="user.id"
-                                size="md"
-                                class="min-w-0"
-                                name-class="text-lg font-bold"
-                                id-class="max-w-[260px]"
-                            />
+                <Transition name="detail-mode-fade" mode="out-in">
+                    <div
+                        v-if="!isEditMode"
+                        key="user-detail-view"
+                        class="detail-mode-transition detail-mode-fade space-y-4"
+                        data-testid="user-detail-mode-transition"
+                    >
+                        <div class="grid gap-3 md:grid-cols-[minmax(0,7fr)_minmax(180px,3fr)]">
+                            <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
+                                <div class="flex h-full min-w-0 flex-col justify-between gap-3">
+                                    <UserIdentity
+                                        :seed="user.id"
+                                        :name="user.username"
+                                        :id-text="user.id"
+                                        size="md"
+                                        class="min-w-0"
+                                        name-class="text-lg font-bold"
+                                        id-class="max-w-[260px]"
+                                    />
 
-                            <div class="grid gap-2 text-sm sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
-                                <div class="min-w-0 space-y-1">
-                                    <Label class="text-xs text-muted-foreground">邮箱</Label>
-                                    <p class="truncate text-muted-foreground">{{ user.email || '未设置邮箱' }}</p>
+                                    <div class="grid gap-2 text-sm sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
+                                        <div class="min-w-0 space-y-1">
+                                            <Label class="text-xs text-muted-foreground">邮箱</Label>
+                                            <p class="truncate text-muted-foreground">{{ user.email || '未设置邮箱' }}</p>
+                                        </div>
+                                        <div class="flex flex-wrap items-center gap-2 sm:justify-end">
+                                            <Badge :class="cn('h-5 text-[10px]', userStatusConfig[user.status]?.bg, userStatusConfig[user.status]?.color)">
+                                                {{ userStatusConfig[user.status]?.label || user.status }}
+                                            </Badge>
+                                            <Badge v-if="user.vip_level > 0" variant="outline" class="h-5 text-[10px] text-amber-600 border-amber-500/30">
+                                                {{ vipLabels[user.vip_level] || `VIP${user.vip_level}` }}
+                                            </Badge>
+                                        </div>
+                                    </div>
                                 </div>
-                                <div class="flex flex-wrap items-center gap-2 sm:justify-end">
-                                    <Badge :class="cn('h-5 text-[10px]', userStatusConfig[user.status]?.bg, userStatusConfig[user.status]?.color)">
-                                        {{ userStatusConfig[user.status]?.label || user.status }}
-                                    </Badge>
-                                    <Badge v-if="user.vip_level > 0" variant="outline" class="h-5 text-[10px] text-amber-600 border-amber-500/30">
-                                        {{ vipLabels[user.vip_level] || `VIP${user.vip_level}` }}
-                                    </Badge>
+                                <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary">
+                                    用户概览
+                                </span>
+                            </div>
+
+                            <div class="relative flex min-h-[132px] flex-col rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-9">
+                                <div class="mt-auto space-y-1.5 text-sm">
+                                    <div class="grid grid-cols-[56px_minmax(0,1fr)] items-baseline gap-1">
+                                        <Label class="text-xs text-muted-foreground">免费配额</Label>
+                                        <p class="truncate text-right font-bold text-purple-600">{{ user.unbind_quota ?? 0 }} 次</p>
+                                    </div>
+                                    <div class="grid grid-cols-[56px_minmax(0,1fr)] items-baseline gap-1">
+                                        <Label class="text-xs text-muted-foreground">登录次数</Label>
+                                        <p class="truncate text-right font-bold">{{ user.login_count || 0 }} 次</p>
+                                    </div>
+                                    <div class="grid grid-cols-[56px_minmax(0,1fr)] items-baseline gap-1">
+                                        <Label class="text-xs text-muted-foreground">剩余时长</Label>
+                                        <p class="truncate text-right font-bold text-blue-600">{{ formatTime(user.balance_time) }}</p>
+                                    </div>
+                                    <div class="grid grid-cols-[56px_minmax(0,1fr)] items-baseline gap-1">
+                                        <Label class="text-xs text-muted-foreground">剩余点数</Label>
+                                        <p class="truncate text-right font-bold text-green-600">{{ user.balance_points }} 点</p>
+                                    </div>
                                 </div>
+                                <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary">
+                                    账户权益
+                                </span>
                             </div>
                         </div>
-                        <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary">
-                            用户概览
-                        </span>
+
+                        <div class="space-y-3">
+                            <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
+                                <div class="grid grid-cols-2 gap-4 text-sm">
+                                    <div class="space-y-1">
+                                        <Label class="text-xs text-muted-foreground">绑定设备</Label>
+                                        <p class="font-mono text-xs">{{ user.device_id || '未绑定' }}</p>
+                                    </div>
+                                    <div class="space-y-1">
+                                        <Label class="text-xs text-muted-foreground">最后登录IP</Label>
+                                        <IPLocationText
+                                            :ip="user.last_login_ip"
+                                            :location="user.last_login_location"
+                                            :carrier="user.last_login_carrier"
+                                            location-only
+                                        />
+                                    </div>
+                                    <div class="space-y-1">
+                                        <Label class="text-xs text-muted-foreground">今日已转绑</Label>
+                                        <p class="font-bold">{{ user.unbind_count_today ?? 0 }} 次</p>
+                                    </div>
+                                    <div class="space-y-1">
+                                        <Label class="text-xs text-muted-foreground">强制解绑</Label>
+                                        <p class="font-bold text-orange-600">{{ user.admin_unbind_count ?? 0 }} 次</p>
+                                    </div>
+                                    <div class="space-y-1">
+                                        <Label class="text-xs text-muted-foreground">注册时间</Label>
+                                        <p>{{ formatDateTime(user.created_at) }}</p>
+                                    </div>
+                                    <div class="space-y-1">
+                                        <Label class="text-xs text-muted-foreground">最后登录</Label>
+                                        <p>{{ user.last_login_at ? formatDateTime(user.last_login_at) : '从未登录' }}</p>
+                                    </div>
+                                </div>
+                                <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-cyan-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-cyan-600 dark:text-cyan-400">
+                                    设备与记录
+                                </span>
+                            </div>
+                        </div>
                     </div>
 
-                    <div class="relative flex min-h-[132px] flex-col rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-9">
-                        <div class="mt-auto space-y-1.5 text-sm">
-                            <div class="grid grid-cols-[56px_minmax(0,1fr)] items-baseline gap-1">
-                                <Label class="text-xs text-muted-foreground">免费配额</Label>
-                                <p class="truncate text-right font-bold text-purple-600">{{ user.unbind_quota ?? 0 }} 次</p>
+                    <div
+                        v-else
+                        key="user-detail-edit"
+                        class="detail-mode-transition detail-mode-fade relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6"
+                        data-testid="user-detail-mode-transition"
+                    >
+                        <div class="grid grid-cols-2 gap-4">
+                            <div class="space-y-1.5">
+                                <Label class="text-xs font-bold opacity-70 uppercase">邮箱</Label>
+                                <Input v-model="emailModel" placeholder="输入邮箱" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
                             </div>
-                            <div class="grid grid-cols-[56px_minmax(0,1fr)] items-baseline gap-1">
-                                <Label class="text-xs text-muted-foreground">登录次数</Label>
-                                <p class="truncate text-right font-bold">{{ user.login_count || 0 }} 次</p>
+                            <div class="space-y-1.5">
+                                <Label class="text-xs font-bold opacity-70 uppercase">VIP等级</Label>
+                                <Select v-model="vipLevelModel">
+                                    <SelectTrigger :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]">
+                                        <SelectValue :placeholder="vipLabels[editForm.vip_level] || '普通用户'" />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem :value="0">普通用户</SelectItem>
+                                        <SelectItem :value="1">基础会员</SelectItem>
+                                        <SelectItem :value="2">高级会员</SelectItem>
+                                        <SelectItem :value="3">VIP会员</SelectItem>
+                                    </SelectContent>
+                                </Select>
                             </div>
-                            <div class="grid grid-cols-[56px_minmax(0,1fr)] items-baseline gap-1">
-                                <Label class="text-xs text-muted-foreground">剩余时长</Label>
-                                <p class="truncate text-right font-bold text-blue-600">{{ formatTime(user.balance_time) }}</p>
+                            <div class="space-y-1.5">
+                                <Label class="text-xs font-bold opacity-70 uppercase">剩余时长 (分钟)</Label>
+                                <Input type="number" v-model.number="balanceTimeModel" placeholder="0" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
                             </div>
-                            <div class="grid grid-cols-[56px_minmax(0,1fr)] items-baseline gap-1">
-                                <Label class="text-xs text-muted-foreground">剩余点数</Label>
-                                <p class="truncate text-right font-bold text-green-600">{{ user.balance_points }} 点</p>
+                            <div class="space-y-1.5">
+                                <Label class="text-xs font-bold opacity-70 uppercase">剩余点数</Label>
+                                <Input type="number" v-model.number="balancePointsModel" placeholder="0" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
+                            </div>
+                            <div class="space-y-1.5">
+                                <Label class="text-xs font-bold opacity-70 uppercase">免费配额</Label>
+                                <Input type="number" v-model.number="unbindQuotaModel" placeholder="0" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
                             </div>
                         </div>
-                        <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary">
-                            账户权益
+                        <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-amber-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-amber-600 dark:text-amber-400">
+                            编辑信息
                         </span>
                     </div>
-                </div>
-
-                <div v-if="!isEditMode" class="space-y-3">
-                    <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
-                        <div class="grid grid-cols-2 gap-4 text-sm">
-                            <div class="space-y-1">
-                                <Label class="text-xs text-muted-foreground">绑定设备</Label>
-                                <p class="font-mono text-xs">{{ user.device_id || '未绑定' }}</p>
-                            </div>
-                            <div class="space-y-1">
-                                <Label class="text-xs text-muted-foreground">最后登录IP</Label>
-                                <IPLocationText
-                                    :ip="user.last_login_ip"
-                                    :location="user.last_login_location"
-                                    :carrier="user.last_login_carrier"
-                                    location-only
-                                />
-                            </div>
-                            <div class="space-y-1">
-                                <Label class="text-xs text-muted-foreground">今日已转绑</Label>
-                                <p class="font-bold">{{ user.unbind_count_today ?? 0 }} 次</p>
-                            </div>
-                            <div class="space-y-1">
-                                <Label class="text-xs text-muted-foreground">强制解绑</Label>
-                                <p class="font-bold text-orange-600">{{ user.admin_unbind_count ?? 0 }} 次</p>
-                            </div>
-                            <div class="space-y-1">
-                                <Label class="text-xs text-muted-foreground">注册时间</Label>
-                                <p>{{ formatDateTime(user.created_at) }}</p>
-                            </div>
-                            <div class="space-y-1">
-                                <Label class="text-xs text-muted-foreground">最后登录</Label>
-                                <p>{{ user.last_login_at ? formatDateTime(user.last_login_at) : '从未登录' }}</p>
-                            </div>
-                        </div>
-                        <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-cyan-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-cyan-600 dark:text-cyan-400">
-                            设备与记录
-                        </span>
-                    </div>
-                </div>
-
-                <div v-else class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
-                    <div class="grid grid-cols-2 gap-4">
-                        <div class="space-y-1.5">
-                            <Label class="text-xs font-bold opacity-70 uppercase">邮箱</Label>
-                            <Input v-model="emailModel" placeholder="输入邮箱" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
-                        </div>
-                        <div class="space-y-1.5">
-                            <Label class="text-xs font-bold opacity-70 uppercase">VIP等级</Label>
-                            <Select v-model="vipLevelModel">
-                                <SelectTrigger :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]">
-                                    <SelectValue :placeholder="vipLabels[editForm.vip_level] || '普通用户'" />
-                                </SelectTrigger>
-                                <SelectContent>
-                                    <SelectItem :value="0">普通用户</SelectItem>
-                                    <SelectItem :value="1">基础会员</SelectItem>
-                                    <SelectItem :value="2">高级会员</SelectItem>
-                                    <SelectItem :value="3">VIP会员</SelectItem>
-                                </SelectContent>
-                            </Select>
-                        </div>
-                        <div class="space-y-1.5">
-                            <Label class="text-xs font-bold opacity-70 uppercase">剩余时长 (分钟)</Label>
-                            <Input type="number" v-model.number="balanceTimeModel" placeholder="0" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
-                        </div>
-                        <div class="space-y-1.5">
-                            <Label class="text-xs font-bold opacity-70 uppercase">剩余点数</Label>
-                            <Input type="number" v-model.number="balancePointsModel" placeholder="0" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
-                        </div>
-                        <div class="space-y-1.5">
-                            <Label class="text-xs font-bold opacity-70 uppercase">免费配额</Label>
-                            <Input type="number" v-model.number="unbindQuotaModel" placeholder="0" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
-                        </div>
-                    </div>
-                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-amber-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-amber-600 dark:text-amber-400">
-                        编辑信息
-                    </span>
-                </div>
+                </Transition>
             </div>
             <DialogFooter>
-                <template v-if="isEditMode">
-                    <Button variant="outline" @click="emit('update:isEditMode', false)" :disabled="isSaving">取消</Button>
-                    <Button @click="emit('save')" :disabled="isSaving">
-                        <Loader2 v-if="isSaving" class="w-4 h-4 mr-2 animate-spin" />
-                        保存
-                    </Button>
-                </template>
-                <template v-else>
-                    <Button variant="outline" @click="emit('update:isEditMode', true)">编辑</Button>
-                    <Button @click="emit('update:open', false)">关闭</Button>
-                </template>
+                <Transition name="detail-mode-fade" mode="out-in">
+                    <div
+                        v-if="isEditMode"
+                        key="user-detail-edit-footer"
+                        class="detail-footer-transition detail-mode-fade flex flex-col-reverse gap-2 sm:flex-row sm:justify-end"
+                        data-testid="user-detail-footer-transition"
+                    >
+                        <Button variant="outline" @click="emit('update:isEditMode', false)" :disabled="isSaving">取消</Button>
+                        <Button @click="emit('save')" :disabled="isSaving">
+                            <Loader2 v-if="isSaving" class="w-4 h-4 mr-2 animate-spin" />
+                            保存
+                        </Button>
+                    </div>
+                    <div
+                        v-else
+                        key="user-detail-view-footer"
+                        class="detail-footer-transition detail-mode-fade flex flex-col-reverse gap-2 sm:flex-row sm:justify-end"
+                        data-testid="user-detail-footer-transition"
+                    >
+                        <Button variant="outline" @click="emit('update:isEditMode', true)">编辑</Button>
+                        <Button @click="emit('update:open', false)">关闭</Button>
+                    </div>
+                </Transition>
             </DialogFooter>
         </DialogContent>
     </Dialog>
 </template>
+
+<style scoped>
+.detail-mode-fade-enter-active,
+.detail-mode-fade-leave-active {
+    transition: opacity 180ms ease, transform 180ms ease;
+}
+
+.detail-mode-fade-enter-from,
+.detail-mode-fade-leave-to {
+    opacity: 0;
+    transform: translateY(4px);
+}
+</style>
