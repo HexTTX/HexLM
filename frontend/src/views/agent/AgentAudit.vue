@@ -364,8 +364,8 @@ const showHelp = () => {
                     </span>
                 </div>
 
-                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
-                    <div class="grid gap-3 text-sm sm:grid-cols-2">
+                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 py-3">
+                    <div class="grid gap-3 pr-24 text-sm sm:grid-cols-2">
                         <div><span class="text-muted-foreground">代理商:</span> {{ viewingRecord.agent_name }}</div>
                         <div><span class="text-muted-foreground">商品:</span> {{ viewingRecord.product_name }}</div>
                         <div><span class="text-muted-foreground">供货单:</span> {{ viewingRecord.supply_order }}</div>
@@ -376,10 +376,12 @@ const showHelp = () => {
                     </span>
                 </div>
 
-                <div v-if="viewingRecord.use_time" class="relative rounded-lg border border-green-500/20 bg-green-500/10 px-3 pb-3 pt-6">
-                    <p class="mb-1 text-sm font-medium text-green-600">使用信息</p>
-                    <p class="text-xs">用户: {{ viewingRecord.use_user }}</p>
-                    <p class="text-xs">时间: {{ formatDateTime(viewingRecord.use_time) }}</p>
+                <div v-if="viewingRecord.use_time" class="relative rounded-lg border border-green-500/20 bg-green-500/10 px-3 py-3">
+                    <div class="pr-24">
+                        <p class="mb-1 text-sm font-medium text-green-600">使用信息</p>
+                        <p class="text-xs">用户: {{ viewingRecord.use_user }}</p>
+                        <p class="text-xs">时间: {{ formatDateTime(viewingRecord.use_time) }}</p>
+                    </div>
                     <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-green-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-green-600 dark:text-green-400">
                         使用信息
                     </span>

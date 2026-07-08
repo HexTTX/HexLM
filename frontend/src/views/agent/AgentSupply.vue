@@ -435,8 +435,8 @@ const showHelp = () => {
                 <DialogDescription class="sr-only">查看供货订单详细信息和卡密列表</DialogDescription>
             </DialogHeader>
             <div class="space-y-4">
-                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
-                    <div class="grid grid-cols-2 gap-4 text-sm">
+                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 py-3">
+                    <div class="grid grid-cols-2 gap-4 pr-24 text-sm">
                         <div class="flex items-center space-x-2">
                             <Hash class="w-4 h-4 text-muted-foreground" />
                             <span class="font-mono">{{ viewingOrder.order_no }}</span>
@@ -450,7 +450,7 @@ const showHelp = () => {
                         订单信息
                     </span>
                 </div>
-                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-8">
+                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-11">
                     <div class="grid grid-cols-3 gap-3">
                         <div class="rounded-lg border border-border/50 bg-background/70 p-3 text-center">
                             <p class="font-bold">{{ viewingOrder.product_name }}</p>
@@ -469,7 +469,7 @@ const showHelp = () => {
                         订单概况
                     </span>
                 </div>
-                <div v-if="viewingOrder.cards.length > 0" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-9 space-y-2">
+                <div v-if="viewingOrder.cards.length > 0" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-9">
                     <div class="max-h-[200px] overflow-y-auto p-3 bg-zinc-950 rounded-lg">
                         <code class="text-xs text-zinc-100 font-mono">
                             <div v-for="card in viewingOrder.cards.slice(0, 10)" :key="card">{{ card }}</div>
@@ -480,9 +480,11 @@ const showHelp = () => {
                         卡密列表 ({{ viewingOrder.cards.length }}张)
                     </span>
                 </div>
-                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 flex items-center justify-between text-xs text-muted-foreground">
-                    <span>创建: {{ formatDateTime(viewingOrder.created_at) }}</span>
-                    <span v-if="viewingOrder.completed_at">完成: {{ formatDateTime(viewingOrder.completed_at) }}</span>
+                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 py-3 text-xs text-muted-foreground">
+                    <div class="flex items-center justify-between gap-3 pr-24">
+                        <span>创建: {{ formatDateTime(viewingOrder.created_at) }}</span>
+                        <span v-if="viewingOrder.completed_at">完成: {{ formatDateTime(viewingOrder.completed_at) }}</span>
+                    </div>
                     <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary">
                         时间信息
                     </span>
