@@ -85,7 +85,7 @@ const statusOptions: Array<{ v: CardStatusFilter; l: string }> = [
 ];
 
 const hasAppHeaderActions = typeof document !== 'undefined' && document.getElementById('app-header-actions') !== null;
-const managementButtonClass = 'h-8 w-20 shrink-0 border-primary/30 bg-primary/5 text-xs text-primary shadow-sm hover:bg-primary/10 hover:text-primary';
+const managementButtonClass = 'h-8 w-full sm:w-20 shrink-0 border-primary/30 bg-primary/5 text-xs text-primary shadow-sm hover:bg-primary/10 hover:text-primary';
 const manageActionButtonClass = 'h-8 w-full justify-start text-xs';
 const generateDialogOpen = ref(false);
 const generating = ref(false);
@@ -946,8 +946,8 @@ const exportCards = async () => {
                             isManageMode && 'cursor-pointer',
                             isManageMode && isCardSelected(card.id) && 'bg-primary/5 border-l-4 border-l-primary'
                         )">
-                        <div class="grid grid-cols-[minmax(220px,1.8fr)_88px_78px_86px_104px_80px_minmax(150px,1fr)_44px] items-center gap-3 text-sm max-xl:grid-cols-[minmax(220px,1fr)_auto_auto_auto] max-xl:gap-y-2">
-                            <div data-testid="card-code-cell" class="flex min-w-0 items-center gap-2">
+                        <div data-testid="card-row-grid" class="grid grid-cols-[minmax(220px,1.8fr)_88px_78px_86px_104px_80px_minmax(150px,1fr)_44px] items-center gap-3 text-sm max-xl:grid-cols-[minmax(220px,1fr)_auto_auto_auto] max-xl:gap-y-2 max-sm:grid-cols-[minmax(0,1fr)_auto_auto] max-sm:items-start max-sm:gap-y-2">
+                            <div data-testid="card-code-cell" class="flex min-w-0 items-center gap-2 max-sm:col-span-2">
                                 <Transition name="list-row-select-fade">
                                     <div
                                         v-if="isManageMode"
@@ -992,7 +992,7 @@ const exportCards = async () => {
                                 <span class="truncate">{{ card.points_value > 0 ? `${card.points_value} 点` : '-' }}</span>
                             </div>
 
-                            <div data-testid="card-target-cell" class="truncate text-xs text-muted-foreground max-xl:col-span-3">
+                            <div data-testid="card-target-cell" class="truncate text-xs text-muted-foreground max-xl:col-span-3 max-sm:col-span-3">
                                 <template v-if="card.used_by_name">
                                     {{ card.used_by_name }} · {{ card.used_at ? formatDateTime(card.used_at) : '-' }}
                                 </template>
@@ -1001,7 +1001,7 @@ const exportCards = async () => {
                                 </template>
                             </div>
 
-                            <div data-testid="card-actions-cell" class="flex justify-end">
+                            <div data-testid="card-actions-cell" class="flex justify-end max-sm:col-start-3 max-sm:row-start-1">
                                 <Transition name="list-row-actions-fade" mode="out-in">
                                     <div
                                         v-if="isManageMode"
@@ -1295,7 +1295,7 @@ const exportCards = async () => {
                             </code>
                         </div>
 
-                        <div class="grid gap-2 sm:grid-cols-2">
+                        <div data-testid="card-detail-summary-grid" class="grid grid-cols-1 gap-2 sm:grid-cols-2">
                             <div class="rounded-md border border-border/60 p-3">
                                 <div class="text-xs text-muted-foreground">类型</div>
                                 <div class="mt-1 font-medium">{{ detailCard.type }}</div>
@@ -1343,7 +1343,7 @@ const exportCards = async () => {
                         class="detail-mode-transition detail-mode-fade relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6"
                         data-testid="card-detail-mode-transition"
                     >
-                        <div class="grid gap-3 sm:grid-cols-2">
+                        <div data-testid="card-detail-edit-grid" class="grid grid-cols-1 gap-3 sm:grid-cols-2">
                             <div class="space-y-1.5 sm:col-span-2">
                                 <Label class="block text-xs font-bold opacity-70 uppercase">卡密码</Label>
                                 <Input v-model="detailEditForm.code" placeholder="请输入卡密码" :class="['h-9 w-full min-w-0 rounded-md font-mono', dialogInputClass]" />

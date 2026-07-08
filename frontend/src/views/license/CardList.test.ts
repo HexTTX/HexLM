@@ -233,14 +233,29 @@ describe('CardList', () => {
 
     const rows = wrapper.findAll('[data-testid="license-card-row"]')
     expect(rows).toHaveLength(2)
+    expect(rows[0]!.get('[data-testid="card-row-grid"]').classes()).toEqual(expect.arrayContaining([
+      'max-sm:grid-cols-[minmax(0,1fr)_auto_auto]',
+      'max-sm:items-start',
+      'max-sm:gap-y-2'
+    ]))
     expect(rows[0]!.find('[data-testid="card-code-cell"]').text()).toContain('HEXLM-AAAA-BBBB-CCCC')
+    expect(rows[0]!.get('[data-testid="card-code-cell"]').classes()).toEqual(expect.arrayContaining([
+      'max-sm:col-span-2'
+    ]))
     expect(rows[0]!.find('[data-testid="card-type-cell"]').text()).toContain('月卡')
     expect(rows[0]!.find('[data-testid="card-usage-cell"]').text()).toContain('登录卡')
     expect(rows[0]!.find('[data-testid="card-status-cell"]').text()).toContain('未使用')
     expect(rows[0]!.find('[data-testid="card-time-cell"]').text()).toContain('1月')
     expect(rows[0]!.find('[data-testid="card-points-cell"]').text()).toContain('-')
     expect(rows[0]!.find('[data-testid="card-target-cell"]').text()).toContain('有效期至')
+    expect(rows[0]!.get('[data-testid="card-target-cell"]').classes()).toEqual(expect.arrayContaining([
+      'max-sm:col-span-3'
+    ]))
     expect(rows[0]!.find('[data-testid="card-actions-cell"]').exists()).toBe(true)
+    expect(rows[0]!.get('[data-testid="card-actions-cell"]').classes()).toEqual(expect.arrayContaining([
+      'max-sm:col-start-3',
+      'max-sm:row-start-1'
+    ]))
     expect(rows[0]!.find('[data-testid="card-actions-cell"]').text()).toContain('查看详情')
     expect(rows[0]!.find('[data-testid="card-actions-cell"]').text()).toContain('禁用卡密')
     expect(wrapper.get('[data-testid="license-card-page"]').classes()).toEqual(expect.arrayContaining([
@@ -481,6 +496,10 @@ describe('CardList', () => {
     expect(wrapper.text()).toContain('登录卡')
     expect(wrapper.text()).toContain('未使用')
     expect(wrapper.text()).toContain('有效期')
+    expect(wrapper.get('[data-testid="card-detail-summary-grid"]').classes()).toEqual(expect.arrayContaining([
+      'grid-cols-1',
+      'sm:grid-cols-2'
+    ]))
   })
 
   it('edits an unused card from the detail dialog', async () => {
@@ -506,6 +525,10 @@ describe('CardList', () => {
     expect(contentTransition.exists()).toBe(true)
     expect(contentTransition.classes()).toContain('detail-mode-transition')
     expect(contentTransition.classes()).toContain('detail-mode-fade')
+    expect(wrapper.get('[data-testid="card-detail-edit-grid"]').classes()).toEqual(expect.arrayContaining([
+      'grid-cols-1',
+      'sm:grid-cols-2'
+    ]))
     const footerTransition = wrapper.find('[data-testid="card-detail-footer-transition"]')
     expect(footerTransition.exists()).toBe(true)
     expect(footerTransition.classes()).toContain('detail-footer-transition')
