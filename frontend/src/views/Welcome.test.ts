@@ -68,6 +68,8 @@ describe('Welcome', () => {
     expect(wrapper.text()).toContain('LM')
     expect(wrapper.text()).toContain('授权管理平台')
     expect(wrapper.text()).toContain('安全 · 稳定 · 高效')
+    expect(wrapper.text()).toContain('© 2025 HexLM')
+    expect(wrapper.text()).not.toContain('© 2024 HexLM')
     expect(wrapper.text()).toContain('安全加密')
     expect(wrapper.text()).toContain('高效稳定')
     expect(wrapper.text()).toContain('云端同步')
@@ -81,6 +83,20 @@ describe('Welcome', () => {
 
     expect(resolvedWrapper.text()).toContain('进入系统')
     expect(enterButton(resolvedWrapper).attributes('disabled')).toBeUndefined()
+  })
+
+  it('uses the login-sized frameless brand icon with hover heartbeat animation', async () => {
+    const wrapper = await mountWelcome()
+    const brandIcon = wrapper.get('[data-testid="welcome-brand-icon"]')
+
+    expect(brandIcon.classes()).toContain('w-24')
+    expect(brandIcon.classes()).toContain('h-24')
+    expect(brandIcon.classes()).toContain('animate-heartbeat')
+    expect(brandIcon.attributes('viewBox')).toBe('36 34 128 134')
+    expect(brandIcon.attributes('aria-hidden')).toBe('true')
+    expect(brandIcon.attributes('focusable')).toBe('false')
+    expect(wrapper.find('.w-28.h-28.rounded-3xl').exists()).toBe(false)
+    expect(wrapper.find('.animate-ping').exists()).toBe(false)
   })
 
   it('navigates to login when install status is installed', async () => {
