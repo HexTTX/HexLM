@@ -90,4 +90,32 @@ describe('AppDeviceSecurityCard', () => {
     expect(wrapper.emitted('toggle-multi-instance')?.[0]).toEqual([true])
     expect(wrapper.emitted('toggle-multi-device')?.[0]).toEqual([true])
   })
+
+  it('keeps advanced security controls readable in phone portrait layout', () => {
+    const wrapper = mountDeviceCard()
+
+    expect(wrapper.get('[data-testid="device-security-advanced-grid"]').classes()).toEqual(expect.arrayContaining([
+      'grid-cols-1',
+      'sm:grid-cols-2'
+    ]))
+    expect(wrapper.get('[data-testid="device-security-heartbeat-card"]').classes()).toContain('min-w-0')
+    expect(wrapper.get('[data-testid="device-security-concurrency-card"]').classes()).toContain('min-w-0')
+
+    expect(wrapper.get('[data-testid="device-security-login-grid"]').classes()).toEqual(expect.arrayContaining([
+      'grid-cols-2',
+      'md:grid-cols-3'
+    ]))
+    expect(wrapper.get('[data-testid="device-security-allow-register"]').classes()).toEqual(expect.arrayContaining([
+      'col-span-2',
+      'md:col-span-1'
+    ]))
+
+    for (const text of ['自适应心跳', '允许多开', '允许多机']) {
+      expect(exactElementByText(wrapper, 'span', text).classes()).toEqual(expect.arrayContaining([
+        'whitespace-nowrap',
+        'text-xs',
+        'sm:text-sm'
+      ]))
+    }
+  })
 })

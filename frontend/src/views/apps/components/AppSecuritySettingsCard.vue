@@ -120,7 +120,7 @@ const emit = defineEmits<Emits>();
                         )">{{ opt.label }}</span>
                     </div>
                 </div>
-                <div class="grid grid-cols-2 md:grid-cols-3 gap-2">
+                <div data-testid="security-reset-policy-grid" class="grid grid-cols-2 md:grid-cols-3 gap-2">
                     <div class="space-y-1">
                         <Label class="text-[9px] font-bold text-muted-foreground uppercase">失败锁定(分)</Label>
                         <Input type="number" :model-value="props.resetFailLockMinutes" class="h-8 text-sm font-mono" min="5" @update:model-value="emit('update:resetFailLockMinutes', Number($event))" />
@@ -129,12 +129,12 @@ const emit = defineEmits<Emits>();
                         <Label class="text-[9px] font-bold text-muted-foreground uppercase">最大失败次数</Label>
                         <Input type="number" :model-value="props.resetFailMaxAttempts" class="h-8 text-sm font-mono" min="3" @update:model-value="emit('update:resetFailMaxAttempts', Number($event))" />
                     </div>
-                    <div class="space-y-1">
+                    <div data-testid="security-reset-daily-limit" class="col-span-2 space-y-1 md:col-span-1">
                         <Label class="text-[9px] font-bold text-muted-foreground uppercase">重置上限</Label>
                         <Input type="number" :model-value="props.resetDailyLimit" class="h-8 text-sm font-mono" min="1" @update:model-value="emit('update:resetDailyLimit', Number($event))" />
                     </div>
                 </div>
-                <div class="grid grid-cols-2 md:grid-cols-3 gap-2 mt-2">
+                <div data-testid="security-code-policy-grid" class="grid grid-cols-2 md:grid-cols-3 gap-2 mt-2">
                     <div class="space-y-1">
                         <Label class="text-[9px] font-bold text-muted-foreground uppercase">验证码冷却(秒)</Label>
                         <div :class="['rounded-md', props.codeAuthAnimation === 'enabled' ? 'border-sweep-green' : '', props.codeAuthAnimation === 'disabled' ? 'border-sweep-red' : '']">
@@ -147,7 +147,7 @@ const emit = defineEmits<Emits>();
                             <Input type="number" :model-value="props.resetCodeDailyLimit" class="h-8 text-sm font-mono" min="1" :disabled="!props.hasCodeBasedAuth" @update:model-value="emit('update:resetCodeDailyLimit', Number($event))" />
                         </div>
                     </div>
-                    <div class="space-y-1">
+                    <div data-testid="security-reset-cycle-days" class="col-span-2 space-y-1 md:col-span-1">
                         <Label class="text-[9px] font-bold text-muted-foreground uppercase">重置周期(天)</Label>
                         <Input type="number" :model-value="props.resetLimitCycleDays" class="h-8 text-sm font-mono" min="1" placeholder="1=每日,7=每周" @update:model-value="emit('update:resetLimitCycleDays', Number($event))" />
                     </div>

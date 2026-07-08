@@ -58,7 +58,7 @@ const emit = defineEmits<Emits>();
 </script>
 
 <template>
-    <Card class="shadow-none border-muted/50 hover:border-primary/30 hover:shadow-md hover:shadow-primary/5 transition-all duration-200 bg-card/40 backdrop-blur-sm">
+    <Card class="min-w-0 shadow-none border-muted/50 hover:border-primary/30 hover:shadow-md hover:shadow-primary/5 transition-all duration-200 bg-card/40 backdrop-blur-sm">
         <CardHeader class="pb-2">
             <CardTitle class="text-lg font-bold flex items-center justify-between">
                 <span class="flex items-center">
@@ -110,7 +110,7 @@ const emit = defineEmits<Emits>();
                         <Lock class="w-3 h-3 mr-1.5" /> 登录控制
                     </Label>
                 </div>
-                <div class="grid grid-cols-2 md:grid-cols-3 gap-2">
+                <div data-testid="device-security-login-grid" class="grid grid-cols-2 md:grid-cols-3 gap-2">
                     <div
                         @click="emit('toggle-bind-device', !props.bindDeviceChecked)"
                         :class="cn(
@@ -132,9 +132,10 @@ const emit = defineEmits<Emits>();
                         <span :class="cn('text-xs font-bold transition-colors', props.expiredLoginChecked ? 'text-indigo-600' : 'text-muted-foreground')">逾期可登</span>
                     </div>
                     <div
+                        data-testid="device-security-allow-register"
                         @click="emit('toggle-allow-register', !props.allowRegisterChecked)"
                         :class="cn(
-                            'flex items-center justify-center px-2 h-9 rounded-md border-2 transition-all cursor-pointer',
+                            'col-span-2 md:col-span-1 flex items-center justify-center px-2 h-9 rounded-md border-2 transition-all cursor-pointer',
                             props.allowRegisterChecked ? 'border-indigo-500 bg-indigo-500/10' : 'border-border/50 bg-background/70 hover:border-indigo-500/20 hover:bg-background/90',
                             props.allowRegisterAnimation === 'enabled' ? 'border-sweep-green' : '',
                             props.allowRegisterAnimation === 'disabled' ? 'border-sweep-red' : ''
@@ -144,8 +145,8 @@ const emit = defineEmits<Emits>();
                 </div>
             </div>
 
-            <div class="grid grid-cols-2 gap-3">
-                <div class="p-3 rounded-lg border">
+            <div data-testid="device-security-advanced-grid" class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div data-testid="device-security-heartbeat-card" class="min-w-0 p-3 rounded-lg border">
                     <div class="flex items-center justify-between mb-2">
                         <Label class="text-[10px] font-bold text-violet-700 uppercase tracking-wider flex items-center">
                             <Clock class="w-3 h-3 mr-1.5" /> 心跳配置
@@ -162,12 +163,12 @@ const emit = defineEmits<Emits>();
                         <div
                             @click="emit('toggle-adaptive-heartbeat', !props.adaptiveHeartbeatChecked)"
                             :class="cn(
-                                'flex items-center justify-center px-3 h-8 rounded-md border-2 transition-all cursor-pointer mt-auto',
+                                'flex items-center justify-center px-2 h-8 rounded-md border-2 transition-all cursor-pointer mt-auto',
                                 props.adaptiveHeartbeatChecked ? 'border-violet-500 bg-violet-500/10' : 'border-border/50 bg-background/70 hover:border-violet-500/20 hover:bg-background/90',
                                 props.adaptiveHeartbeatAnimation === 'enabled' ? 'border-sweep-green' : '',
                                 props.adaptiveHeartbeatAnimation === 'disabled' ? 'border-sweep-red' : ''
                             )">
-                            <span :class="cn('text-sm font-bold transition-colors', props.adaptiveHeartbeatChecked ? 'text-violet-600' : 'text-muted-foreground')">自适应心跳</span>
+                            <span :class="cn('whitespace-nowrap text-xs sm:text-sm font-bold transition-colors', props.adaptiveHeartbeatChecked ? 'text-violet-600' : 'text-muted-foreground')">自适应心跳</span>
                         </div>
                     </div>
                     <div class="grid grid-cols-2 gap-2 mt-2">
@@ -186,7 +187,7 @@ const emit = defineEmits<Emits>();
                     </div>
                 </div>
 
-                <div class="p-3 rounded-lg border">
+                <div data-testid="device-security-concurrency-card" class="min-w-0 p-3 rounded-lg border">
                     <div class="flex items-center justify-between mb-2">
                         <Label class="text-[10px] font-bold text-rose-700 uppercase tracking-wider flex items-center">
                             <Users class="w-3 h-3 mr-1.5" /> 并发会话
@@ -202,12 +203,12 @@ const emit = defineEmits<Emits>();
                             <div
                                 @click="emit('toggle-multi-instance', !props.allowMultiInstance)"
                                 :class="cn(
-                                    'flex items-center justify-center px-3 h-9 rounded-md border-2 transition-all cursor-pointer',
+                                    'flex items-center justify-center px-2 h-9 rounded-md border-2 transition-all cursor-pointer',
                                     props.allowMultiInstance ? 'border-rose-500 bg-rose-500/10' : 'border-border/50 bg-background/70 hover:border-rose-500/20 hover:bg-background/90',
                                     props.multiInstanceAnimation === 'enabled' ? 'border-sweep-green' : '',
                                     props.multiInstanceAnimation === 'disabled' ? 'border-sweep-red' : ''
                                 )">
-                                <span :class="cn('text-sm font-bold transition-colors', props.allowMultiInstance ? 'text-rose-600' : 'text-muted-foreground')">允许多开</span>
+                                <span :class="cn('whitespace-nowrap text-xs sm:text-sm font-bold transition-colors', props.allowMultiInstance ? 'text-rose-600' : 'text-muted-foreground')">允许多开</span>
                             </div>
                         </div>
                     </div>
@@ -221,12 +222,12 @@ const emit = defineEmits<Emits>();
                             <div
                                 @click="emit('toggle-multi-device', !props.allowMultiDevice)"
                                 :class="cn(
-                                    'flex items-center justify-center px-3 h-9 rounded-md border-2 transition-all cursor-pointer',
+                                    'flex items-center justify-center px-2 h-9 rounded-md border-2 transition-all cursor-pointer',
                                     props.allowMultiDevice ? 'border-rose-500 bg-rose-500/10' : 'border-border/50 bg-background/70 hover:border-rose-500/20 hover:bg-background/90',
                                     props.multiDeviceAnimation === 'enabled' ? 'border-sweep-green' : '',
                                     props.multiDeviceAnimation === 'disabled' ? 'border-sweep-red' : ''
                                 )">
-                                <span :class="cn('text-sm font-bold transition-colors', props.allowMultiDevice ? 'text-rose-600' : 'text-muted-foreground')">允许多机</span>
+                                <span :class="cn('whitespace-nowrap text-xs sm:text-sm font-bold transition-colors', props.allowMultiDevice ? 'text-rose-600' : 'text-muted-foreground')">允许多机</span>
                             </div>
                         </div>
                     </div>
