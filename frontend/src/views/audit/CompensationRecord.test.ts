@@ -263,6 +263,22 @@ describe('CompensationRecord', () => {
     expect(wrapper.text()).toContain('活动补发点数')
     expect(wrapper.text()).toContain('Admin')
     expect(wrapper.text()).toContain('Auditor')
+
+    expect(wrapper.get('[data-testid="compensation-table-card"]').classes()).toEqual(expect.arrayContaining([
+      'hidden',
+      'sm:block'
+    ]))
+    expect(wrapper.get('[data-testid="compensation-mobile-list"]').classes()).toEqual(expect.arrayContaining([
+      'space-y-3',
+      'sm:hidden'
+    ]))
+    const mobileCards = wrapper.findAll('[data-testid="compensation-mobile-card"]')
+    expect(mobileCards).toHaveLength(3)
+    expect(mobileCards[0]!.text()).toContain('HexUser')
+    expect(mobileCards[0]!.text()).toContain('时长补偿')
+    expect(mobileCards[0]!.text()).toContain('服务中断补偿')
+    expect(mobileCards[0]!.text()).toContain('通过')
+    expect(mobileCards[0]!.text()).toContain('拒绝')
   })
 
   it('reloads records with keyword and status filters', async () => {
@@ -298,6 +314,10 @@ describe('CompensationRecord', () => {
 
     teleportedButtonByText('新建补偿').click()
     await flushPromises()
+    expect(wrapper.get('[data-testid="compensation-create-content-grid"]').classes()).toEqual(expect.arrayContaining([
+      'grid-cols-1',
+      'sm:grid-cols-[220px_minmax(0,1fr)]'
+    ]))
     await buttonByText(wrapper, '提交').trigger('click')
 
     expect(toast.warning).toHaveBeenCalledWith('请填写完整信息')
