@@ -166,6 +166,8 @@ describe('Login', () => {
     expect(brandIcon.classes()).toContain('animate-heartbeat')
     expect(brandIcon.classes()).not.toContain('hover:scale-105')
     expect(brandIcon.attributes('viewBox')).toBe('36 34 128 134')
+    expect(brandIcon.attributes('aria-hidden')).toBe('true')
+    expect(brandIcon.attributes('focusable')).toBe('false')
     expect(wrapper.find('.bg-emerald-100.w-24.h-24').exists()).toBe(false)
   })
 
@@ -527,7 +529,11 @@ describe('Login', () => {
     vi.useFakeTimers()
     const wrapper = await mountLogin()
 
-    await wrapper.get('button.absolute').trigger('click')
+    const darkToggle = wrapper.get('button.absolute')
+    expect(darkToggle.attributes('type')).toBe('button')
+    expect(darkToggle.attributes('aria-label')).toBe('切换为深色模式')
+
+    await darkToggle.trigger('click')
 
     expect(localStorage.getItem('vueuse-color-scheme')).toBe('dark')
     expect(document.documentElement.classList.contains('dark')).toBe(true)
@@ -537,7 +543,11 @@ describe('Login', () => {
 
     expect(document.documentElement.classList.contains('theme-transition')).toBe(false)
 
-    await wrapper.get('button.absolute').trigger('click')
+    const lightToggle = wrapper.get('button.absolute')
+    expect(lightToggle.attributes('type')).toBe('button')
+    expect(lightToggle.attributes('aria-label')).toBe('切换为浅色模式')
+
+    await lightToggle.trigger('click')
 
     expect(localStorage.getItem('vueuse-color-scheme')).toBe('light')
     expect(document.documentElement.classList.contains('dark')).toBe(false)
