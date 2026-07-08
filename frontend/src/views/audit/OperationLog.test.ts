@@ -226,6 +226,8 @@ describe('OperationLog', () => {
     expect(wrapper.text()).toContain('失败')
     expect(wrapper.text()).toContain('共 32 条记录')
     expect(wrapper.text()).toContain('当前第 1 / 3 页')
+    expect(wrapper.find('p[title="重置账户密码"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="operation-log-detail-tooltip"]').exists()).toBe(true)
   })
 
   it('reloads logs with keyword module level and date filters', async () => {

@@ -216,6 +216,10 @@ describe('PaymentChannel', () => {
     expect(wrapper.text()).toContain('98.5%')
     expect(wrapper.text()).toContain('人工收款')
     expect(wrapper.text()).toContain('已禁用')
+    expect(wrapper.find('[title="健康 · 88ms"]').exists()).toBe(false)
+    expect(wrapper.find('[title="主通道"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="payment-channel-health-tooltip-pay-1"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="payment-channel-remark-tooltip-pay-1"]').exists()).toBe(true)
   })
 
   it('refreshes channels from header action', async () => {

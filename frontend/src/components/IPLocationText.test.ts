@@ -13,7 +13,11 @@ describe('IPLocationText', () => {
     })
 
     expect(wrapper.text()).toContain('113.16.1.2 [广西玉林]')
-    expect(wrapper.get('[data-testid="ip-location-text"]').classes()).toContain('ip-carrier-telecom')
+    const text = wrapper.get('[data-testid="ip-location-text"]')
+
+    expect(text.classes()).toContain('ip-carrier-telecom')
+    expect(text.attributes('title')).toBeUndefined()
+    expect(wrapper.find('[data-testid="ip-location-tooltip"]').exists()).toBe(true)
   })
 
   it('renders location only for narrow detail fields', () => {

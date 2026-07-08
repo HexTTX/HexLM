@@ -20,6 +20,7 @@ import { useToast } from '@/composables/useToast';
 import { useSafeTimers, type SafeTimeoutHandle } from '@/composables/useSafeTimers';
 import { useUserStore } from '@/stores/user';
 import { useAppStore } from '@/stores/app';
+import ThemedTooltipText from '@/components/ThemedTooltipText.vue';
 import { getErrorMessage } from '@/utils/errors';
 
 const DashboardEChart = defineAsyncComponent(() => import('./components/DashboardEChart.vue'));
@@ -1162,13 +1163,26 @@ const handleDeleteApp = async () => {
                                         <span class="tabular-nums">{{ userStats.active_users.toLocaleString() }} / {{ (userStats.total_users - userStats.active_users).toLocaleString() }}</span>
                                     </div>
                                     <div class="w-full h-4 rounded-md bg-muted overflow-hidden flex">
-                                        <div class="h-full bg-blue-500 transition-all duration-500"
-                                            :title="`活跃: ${userStats.active_users.toLocaleString()}`"
-                                            :style="{ width: (userStats.active_users / userStats.total_users * 100) + '%' }">
-                                        </div>
-                                        <div class="h-full flex-1"
-                                            :title="`不活跃: ${(userStats.total_users - userStats.active_users).toLocaleString()}`">
-                                        </div>
+                                        <TooltipProvider>
+                                            <Tooltip>
+                                                <TooltipTrigger as-child>
+                                                    <div
+                                                        class="h-full bg-blue-500 transition-all duration-500"
+                                                        :style="{ width: (userStats.active_users / userStats.total_users * 100) + '%' }"
+                                                        data-testid="dashboard-active-users-tooltip"
+                                                    />
+                                                </TooltipTrigger>
+                                                <TooltipContent side="top" class="text-xs">活跃: {{ userStats.active_users.toLocaleString() }}</TooltipContent>
+                                            </Tooltip>
+                                        </TooltipProvider>
+                                        <TooltipProvider>
+                                            <Tooltip>
+                                                <TooltipTrigger as-child>
+                                                    <div class="h-full flex-1" data-testid="dashboard-inactive-users-tooltip" />
+                                                </TooltipTrigger>
+                                                <TooltipContent side="top" class="text-xs">不活跃: {{ (userStats.total_users - userStats.active_users).toLocaleString() }}</TooltipContent>
+                                            </Tooltip>
+                                        </TooltipProvider>
                                     </div>
                                 </div>
                                 <!-- 期间注册 -->
@@ -1178,13 +1192,26 @@ const handleDeleteApp = async () => {
                                         <span class="tabular-nums">{{ userStats.new_users.toLocaleString() }} / {{ userStats.total_users.toLocaleString() }}</span>
                                     </div>
                                     <div class="w-full h-4 rounded-md bg-muted overflow-hidden flex">
-                                        <div class="h-full bg-orange-500 transition-all duration-500"
-                                            :title="`新注册: ${userStats.new_users.toLocaleString()}`"
-                                            :style="{ width: Math.min(userStats.new_users / userStats.total_users * 100, 100) + '%' }">
-                                        </div>
-                                        <div class="h-full flex-1"
-                                            :title="`存量用户: ${(userStats.total_users - userStats.new_users).toLocaleString()}`">
-                                        </div>
+                                        <TooltipProvider>
+                                            <Tooltip>
+                                                <TooltipTrigger as-child>
+                                                    <div
+                                                        class="h-full bg-orange-500 transition-all duration-500"
+                                                        :style="{ width: Math.min(userStats.new_users / userStats.total_users * 100, 100) + '%' }"
+                                                        data-testid="dashboard-new-users-tooltip"
+                                                    />
+                                                </TooltipTrigger>
+                                                <TooltipContent side="top" class="text-xs">新注册: {{ userStats.new_users.toLocaleString() }}</TooltipContent>
+                                            </Tooltip>
+                                        </TooltipProvider>
+                                        <TooltipProvider>
+                                            <Tooltip>
+                                                <TooltipTrigger as-child>
+                                                    <div class="h-full flex-1" data-testid="dashboard-existing-users-tooltip" />
+                                                </TooltipTrigger>
+                                                <TooltipContent side="top" class="text-xs">存量用户: {{ (userStats.total_users - userStats.new_users).toLocaleString() }}</TooltipContent>
+                                            </Tooltip>
+                                        </TooltipProvider>
                                     </div>
                                 </div>
                             </div>
@@ -1276,10 +1303,18 @@ const handleDeleteApp = async () => {
                             <!-- 右侧内容区 -->
                             <div class="flex-1 min-w-0 flex items-center justify-between gap-2">
                                 <div class="min-w-0">
-                                    <span class="text-sm font-medium truncate block leading-5" :title="app.name">{{ app.name }}</span>
-                                    <span class="block truncate text-[11px] font-mono text-muted-foreground leading-4" :title="`${app.app_id} · ${app.version || '-'}`">
-                                        {{ app.app_id }} · {{ app.version || '-' }}
-                                    </span>
+                                    <ThemedTooltipText
+                                        :text="app.name"
+                                        :tooltip="app.name"
+                                        :tooltip-test-id="`dashboard-app-name-tooltip-${app.app_id}`"
+                                        text-class="text-sm font-medium truncate block leading-5"
+                                    />
+                                    <ThemedTooltipText
+                                        :text="`${app.app_id} · ${app.version || '-'}`"
+                                        :tooltip="`${app.app_id} · ${app.version || '-'}`"
+                                        :tooltip-test-id="`dashboard-app-meta-tooltip-${app.app_id}`"
+                                        text-class="block truncate text-[11px] font-mono text-muted-foreground leading-4"
+                                    />
                                 </div>
                                 <div class="flex shrink-0 items-center justify-end gap-1">
                                     <Transition name="dashboard-app-actions-fade" mode="out-in">

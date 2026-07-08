@@ -11,6 +11,7 @@ import StaleDataAlert from '@/components/StaleDataAlert.vue';
 import TableStatusRow from '@/components/TableStatusRow.vue';
 import UserIdentity from '@/components/UserIdentity.vue';
 import IPLocationText from '@/components/IPLocationText.vue';
+import ThemedTooltipText from '@/components/ThemedTooltipText.vue';
 import {
   AlertTriangle,
   ChevronLeft,
@@ -367,19 +368,32 @@ onMounted(async () => {
               </td>
               <td class="p-3 align-top max-w-[340px]">
                 <div class="flex items-center gap-2">
-                  <p class="text-sm font-medium truncate" :title="log.module || '-'">{{ log.module || '-' }}</p>
+                  <ThemedTooltipText
+                    :text="log.module || '-'"
+                    :tooltip="log.module || '-'"
+                    :tooltip-test-id="`script-error-module-tooltip-${log.id}`"
+                    text-class="text-sm font-medium truncate"
+                  />
                   <Badge v-if="log.error_code" variant="secondary" class="text-[10px]">{{ log.error_code }}</Badge>
                 </div>
-                <p class="text-xs text-muted-foreground mt-1 line-clamp-2" :title="log.message">{{ log.message }}</p>
+                <ThemedTooltipText
+                  :text="log.message"
+                  :tooltip="log.message"
+                  :tooltip-test-id="`script-error-message-tooltip-${log.id}`"
+                  text-class="text-xs text-muted-foreground mt-1 line-clamp-2"
+                />
               </td>
               <td class="p-3 align-top">
                 <UserIdentity :seed="log.license_user_id" :name="log.username" :id-text="log.license_user_id" id-prefix="用户ID:" />
               </td>
               <td class="p-3 align-top">
                 <p class="text-sm font-mono">{{ log.device_id || '-' }}</p>
-                <p class="text-xs text-muted-foreground truncate max-w-[220px]" :title="log.client_version || log.device_info">
-                  {{ log.client_version || log.device_info || '-' }}
-                </p>
+                <ThemedTooltipText
+                  :text="log.client_version || log.device_info || '-'"
+                  :tooltip="log.client_version || log.device_info || '-'"
+                  :tooltip-test-id="`script-error-client-tooltip-${log.id}`"
+                  text-class="text-xs text-muted-foreground truncate max-w-[220px]"
+                />
               </td>
               <td class="p-3 align-top">
                 <p class="text-sm">{{ log.file_name || '-' }}</p>

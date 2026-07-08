@@ -147,7 +147,13 @@
                 </div>
               </td>
               <td class="px-4 py-3 max-w-xs">
-                <p class="text-sm text-foreground truncate" :title="log.detail">{{ log.detail || '-' }}</p>
+                <ThemedTooltipText
+                  data-testid="operation-log-detail-text"
+                  tooltip-test-id="operation-log-detail-tooltip"
+                  :text="log.detail || '-'"
+                  :tooltip="log.detail || '-'"
+                  text-class="text-sm text-foreground truncate"
+                />
                 <p v-if="log.target_id" class="text-xs text-muted-foreground">目标ID: {{ log.target_id }}</p>
               </td>
               <td class="px-4 py-3 text-center">
@@ -317,6 +323,7 @@ import StaleDataAlert from '@/components/StaleDataAlert.vue';
 import TableStatusRow from '@/components/TableStatusRow.vue';
 import UserIdentity from '@/components/UserIdentity.vue';
 import IPLocationText from '@/components/IPLocationText.vue';
+import ThemedTooltipText from '@/components/ThemedTooltipText.vue';
 import { cn } from '@/lib/utils';
 import { useAppStore } from '@/stores/app';
 import { useToast } from '@/composables/useToast';

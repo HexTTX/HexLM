@@ -238,6 +238,12 @@ describe('ScriptErrorLog', () => {
     expect(wrapper.text()).toContain('授权脚本告警')
     expect(wrapper.text()).toContain('共 42 条记录')
     expect(wrapper.text()).toContain('当前第 1 / 3 页')
+    expect(wrapper.find('[title="payment"]').exists()).toBe(false)
+    expect(wrapper.find('[title="支付脚本异常"]').exists()).toBe(false)
+    expect(wrapper.find('[title="1.0.0"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="script-error-module-tooltip-1"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="script-error-message-tooltip-1"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="script-error-client-tooltip-1"]').exists()).toBe(true)
   })
 
   it('reloads logs with keyword module level and page filters', async () => {

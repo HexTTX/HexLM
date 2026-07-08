@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { cn } from '@/lib/utils';
+import ThemedTooltipText from '@/components/ThemedTooltipText.vue';
 
 const props = withDefaults(defineProps<{
     ip?: string | null;
@@ -35,17 +36,17 @@ const displayText = computed(() => {
 </script>
 
 <template>
-    <span
+    <ThemedTooltipText
         data-testid="ip-location-text"
-        :class="cn(
+        tooltip-test-id="ip-location-tooltip"
+        :text="displayText"
+        :tooltip="displayText"
+        :text-class="cn(
             'inline-flex max-w-full min-w-0 items-center truncate rounded px-1.5 py-0.5 font-mono text-xs leading-5 text-muted-foreground',
             carrierClass,
             props.class
         )"
-        :title="displayText"
-    >
-        {{ displayText }}
-    </span>
+    />
 </template>
 
 <style scoped>

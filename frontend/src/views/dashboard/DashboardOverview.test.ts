@@ -253,6 +253,10 @@ describe('DashboardOverview', () => {
     expect(wrapper.text()).toContain('Active App')
     expect(wrapper.text()).toContain('app-active · v2.0.0')
     expect(wrapper.text()).toContain('Inactive App')
+    expect(wrapper.find('[title="Active App"]').exists()).toBe(false)
+    expect(wrapper.find('[title="app-active · v2.0.0"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="dashboard-app-name-tooltip-app-active"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="dashboard-app-meta-tooltip-app-active"]').exists()).toBe(true)
   })
 
   it('wraps app management mode row changes in transitions', async () => {

@@ -7,6 +7,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button, TooltipButton } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import {
     CreditCard, Settings, Wallet, QrCode, Coins, Landmark, UserCheck, TestTube2,
     CheckCircle, XCircle, AlertTriangle,
@@ -20,6 +21,7 @@ import ListLoadingState from '@/components/ListLoadingState.vue';
 import ListEmptyState from '@/components/ListEmptyState.vue';
 import ListErrorState from '@/components/ListErrorState.vue';
 import StaleDataAlert from '@/components/StaleDataAlert.vue';
+import ThemedTooltipText from '@/components/ThemedTooltipText.vue';
 import { useModuleGate } from '@/composables/useModuleGate';
 import { getErrorMessage } from '@/utils/errors';
 
@@ -425,11 +427,20 @@ const showHelp = () => {
                                         :class="cn('w-5 h-5', iconColors[channel.icon]?.text || 'text-muted-foreground')" />
                                 </div>
                                 <!-- 健康状态指示灯 -->
-                                <div v-if="channel.enabled"
-                                    :class="cn('absolute -top-1 -right-1 w-3 h-3 rounded-full border-2 border-background',
-                                        healthConfig[channel.health_status]?.dot || 'bg-gray-400')"
-                                    :title="`${healthConfig[channel.health_status]?.label || '未知'}${channel.latency_ms ? ` · ${channel.latency_ms}ms` : ''}`">
-                                </div>
+                                <TooltipProvider v-if="channel.enabled">
+                                    <Tooltip>
+                                        <TooltipTrigger as-child>
+                                            <div
+                                                :class="cn('absolute -top-1 -right-1 w-3 h-3 rounded-full border-2 border-background',
+                                                    healthConfig[channel.health_status]?.dot || 'bg-gray-400')"
+                                                :data-testid="`payment-channel-health-tooltip-${channel.id}`"
+                                            />
+                                        </TooltipTrigger>
+                                        <TooltipContent side="top" class="text-xs">
+                                            {{ healthConfig[channel.health_status]?.label || '未知' }}{{ channel.latency_ms ? ` · ${channel.latency_ms}ms` : '' }}
+                                        </TooltipContent>
+                                    </Tooltip>
+                                </TooltipProvider>
                             </div>
                             <div class="min-w-0">
                                 <div class="flex items-center space-x-2">
@@ -446,9 +457,13 @@ const showHelp = () => {
                         </div>
                         <!-- 右侧：备注 -->
                         <div class="shrink-0 ml-2">
-                            <span v-if="channel.remark" class="text-xs text-muted-foreground/70 max-w-[120px] truncate block text-right" :title="channel.remark">
-                                {{ channel.remark }}
-                            </span>
+                            <ThemedTooltipText
+                                v-if="channel.remark"
+                                :text="channel.remark"
+                                :tooltip="channel.remark"
+                                :tooltip-test-id="`payment-channel-remark-tooltip-${channel.id}`"
+                                text-class="text-xs text-muted-foreground/70 max-w-[120px] truncate block text-right"
+                            />
                         </div>
                     </div>
 
