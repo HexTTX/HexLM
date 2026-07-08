@@ -198,6 +198,20 @@ describe('OperationLog', () => {
     const tableBodyScroll = wrapper.get('[data-testid="operation-log-table-body-scroll"]')
     expect(tableBodyScroll.classes()).toContain('overflow-y-auto')
 
+    const operatorCell = wrapper.get('[data-testid="operation-log-operator-cell"]')
+    expect(operatorCell.classes()).toContain('text-center')
+    expect(operatorCell.getComponent({ name: 'UserIdentity' }).classes()).toContain('mx-auto')
+
+    const paginationBar = wrapper.get('[data-testid="operation-log-pagination-bar"]')
+    expect(paginationBar.classes()).toContain('py-2')
+    expect(paginationBar.classes()).not.toContain('py-3')
+    const paginationButtons = wrapper.findAll('[data-testid="operation-log-pagination-button"]')
+    expect(paginationButtons).toHaveLength(2)
+    paginationButtons.forEach((button) => {
+      expect(button.classes()).toContain('h-7')
+      expect(button.classes()).toContain('px-2')
+    })
+
     expect(mockedApiGet).toHaveBeenCalledWith('logs/operation', {
       params: {
         page: 1,
