@@ -145,6 +145,7 @@ const unbindQuotaModel = computed({
                                     :ip="user.last_login_ip"
                                     :location="user.last_login_location"
                                     :carrier="user.last_login_carrier"
+                                    location-only
                                 />
                             </div>
                             <div class="space-y-1">

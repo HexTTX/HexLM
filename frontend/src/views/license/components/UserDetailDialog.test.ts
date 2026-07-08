@@ -86,7 +86,8 @@ describe('UserDetailDialog', () => {
     expect(wrapper.text()).toContain('高级会员')
     expect(wrapper.text()).toContain('1天')
     expect(wrapper.text()).toContain('device-a')
-    expect(wrapper.text()).toContain('127.0.0.1 [广西玉林]')
+    expect(wrapper.text()).toContain('广西玉林')
+    expect(wrapper.text()).not.toContain('127.0.0.1 [广西玉林]')
     expect(wrapper.findComponent(UserIdentity).props('seed')).toBe(user.id)
 
     await exactButtonByText(wrapper, '编辑').trigger('click')

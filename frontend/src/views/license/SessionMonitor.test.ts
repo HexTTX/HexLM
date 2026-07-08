@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DOMWrapper, flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import SessionMonitor from './SessionMonitor.vue'
+import IPLocationText from '@/components/IPLocationText.vue'
 import api from '@/lib/axios'
 import { useAppStore } from '@/stores/app'
 
@@ -192,8 +193,8 @@ describe('SessionMonitor', () => {
     })
     expect(wrapper.text()).toContain('alpha')
     expect(wrapper.text()).toContain('Windows PC')
-    expect(wrapper.text()).toContain('127.0.0.1')
-    expect(wrapper.text()).toContain('127.0.0.1 [上海]')
+    expect(wrapper.text()).toContain('上海')
+    expect(wrapper.text()).not.toContain('127.0.0.1 [上海]')
     expect(wrapper.text()).toContain('1.0.0')
     expect(wrapper.text()).toContain('在线')
   })
@@ -245,7 +246,8 @@ describe('SessionMonitor', () => {
     expect(wrapper.text()).toContain('在线')
     expect(wrapper.text()).toContain('离线')
     expect(wrapper.text()).toContain('Android Phone')
-    expect(wrapper.text()).toContain('10.0.0.2 [北京]')
+    expect(wrapper.text()).toContain('北京')
+    expect(wrapper.text()).not.toContain('10.0.0.2 [北京]')
     expect(wrapper.text()).toContain('1.1.0')
     expect(wrapper.text()).toContain('时长 2小时5分钟')
     expect(wrapper.text()).toContain('时长 35分钟')
@@ -314,6 +316,7 @@ describe('SessionMonitor', () => {
 
     expect(wrapper.text()).toContain('会话详情')
     expect(wrapper.text()).toContain('用户ID')
+    expect(wrapper.findAllComponents(IPLocationText).some(component => component.props('locationOnly') === true)).toBe(true)
 
     await buttonByText(wrapper, '强制下线').trigger('click')
     await flushPromises()

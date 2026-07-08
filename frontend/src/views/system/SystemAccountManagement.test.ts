@@ -453,11 +453,13 @@ describe('SystemAccountManagement', () => {
     expect(mockedApiDelete).not.toHaveBeenCalled()
 
     const detailTabs = getBodyElement('[data-testid="account-detail-tabs"]')
-    expect(detailTabs.className).toContain('grid-cols-4')
+    expect(detailTabs.className).toContain('grid-cols-3')
     expect(getBodyElement('[data-testid="account-detail-tab-profile"]').className).toContain('w-full')
     expect(getBodyElement('[data-testid="account-detail-tab-profile"]').textContent).toContain('信息')
     expect(getBodyElement('[data-testid="account-detail-tab-security"]').className).toContain('w-full')
     expect(getBodyElement('[data-testid="account-detail-tab-security"]').textContent).toContain('安全')
+    expect(document.body.querySelector('[data-testid="account-detail-tab-audit"]')).toBeNull()
+    expect(document.body.querySelector('[data-testid="account-detail-audit"]')).toBeNull()
 
     getBodyElement('[data-testid="account-detail-tab-security"]').click()
     await flushPromises()
@@ -471,17 +473,7 @@ describe('SystemAccountManagement', () => {
     expect(getBodyElement('[data-testid="account-detail-sessions"]').textContent).not.toContain('注销全部会话')
     expect(getBodyElement('[data-testid="account-detail-sessions"]').textContent).not.toContain('设备 / 浏览器')
 
-    getBodyElement('[data-testid="account-detail-tab-audit"]').click()
-    await flushPromises()
-    expect(mockedApiGet).toHaveBeenCalledWith('system/accounts/admin/audit')
-    expect(getBodyElement('[data-testid="account-detail-audit"]').textContent).toContain('更新账户: admin')
-    expect(getBodyElement('[data-testid="account-detail-audit"]').textContent).toContain('撤销账户会话: admin')
-    expect(getBodyElement('[data-testid="account-detail-audit"]').textContent).toContain('127.0.0.1 [广西玉林]')
-    expect(getBodyElement('[data-testid="account-detail-audit"]').textContent).not.toContain('revoke_sessions')
-    expect(getBodyElement('[data-testid="account-detail-audit"]').textContent).not.toContain('2026-07-05 01:48 登录成功')
-    expect(getBodyElement('[data-testid="account-detail-audit"]').textContent).not.toContain('最近操作摘要')
-    expect(getBodyElement('[data-testid="account-detail-audit"]').textContent).not.toContain('角色更新、登录成功、邮箱状态变更、会话注销等敏感动作会写入操作日志。')
-    expect(getBodyElement('[data-testid="account-detail-audit"]').textContent).not.toContain('查看完整操作日志')
+    expect(mockedApiGet).not.toHaveBeenCalledWith('system/accounts/admin/audit')
   })
 
   it('shows security status summary as field value rows', async () => {
@@ -757,8 +749,18 @@ describe('SystemAccountManagement', () => {
     await flushPromises()
     expect(mockedApiGet).toHaveBeenCalledWith('system/accounts/admin/sessions')
     expect(getBodyElement('[data-testid="account-session-session-admin"]').textContent).toContain(formatExpectedLocalMinute(sessionAdminLastHeartbeatAt))
-    expect(getBodyElement('[data-testid="account-session-session-admin"]').textContent).toContain('127.0.0.1 [广西玉林]')
+    expect(getBodyElement('[data-testid="account-session-session-admin"]').textContent).toContain('广西玉林')
+    expect(getBodyElement('[data-testid="account-session-session-admin"]').textContent).not.toContain('127.0.0.1 [广西玉林]')
     expect(getBodyElement('[data-testid="account-session-session-admin"]').textContent).not.toContain('Chrome / Windows')
+    const sessionLocation = getBodyElement('[data-testid="account-session-session-admin"] [data-testid="ip-location-text"]')
+    expect(sessionLocation.className).toContain('justify-self-center')
+    expect(sessionLocation.className).toContain('font-sans')
+    expect(sessionLocation.className).toContain('text-sm')
+    expect(sessionLocation.className).toContain('font-medium')
+    expect(sessionLocation.className).toContain('!text-foreground')
+    expect(sessionLocation.className).toContain('!bg-transparent')
+    expect(getBodyElement('[data-testid="account-session-session-admin-heartbeat"]').className).toContain('text-xs')
+    expect(getBodyElement('[data-testid="account-session-session-admin-heartbeat"]').className).toContain('text-muted-foreground')
     const onlineStatusIcon = getBodyElement('[data-testid="account-session-session-admin"] [aria-label="在线状态"]')
     expect(onlineStatusIcon.getAttribute('title')).toBeNull()
 
@@ -768,7 +770,8 @@ describe('SystemAccountManagement', () => {
     await flushPromises()
     expect(getBodyElement('[data-testid="account-session-detail-dialog"]').textContent).toContain('会话详情')
     expect(getBodyElement('[data-testid="account-session-detail-dialog"]').textContent).toContain('Chrome / Windows')
-    expect(getBodyElement('[data-testid="account-session-detail-dialog"]').textContent).toContain('127.0.0.1 [广西玉林]')
+    expect(getBodyElement('[data-testid="account-session-detail-dialog"]').textContent).toContain('广西玉林')
+    expect(getBodyElement('[data-testid="account-session-detail-dialog"]').textContent).not.toContain('127.0.0.1 [广西玉林]')
     expect(getBodyElement('[data-testid="account-session-detail-dialog"]').textContent).not.toContain('创建时间')
 
     const revokeButton = getBodyElement('[data-testid="account-session-session-admin-revoke"]') as HTMLButtonElement

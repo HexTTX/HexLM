@@ -4,7 +4,6 @@ import {
     Activity,
     Ban,
     Eye,
-    FileClock,
     KeyRound,
     LockKeyhole,
     MonitorUp,
@@ -31,7 +30,7 @@ import { accountPasswordMaxLength, accountPasswordPolicyHint, validateAccountPas
 type AccountRole = 'super_admin' | 'admin' | 'auditor' | 'readonly_ops';
 type AccountStatus = 'enabled' | 'disabled' | 'locked' | 'pending';
 type EmailState = 'verified' | 'pending' | 'missing';
-type DetailTab = 'profile' | 'security' | 'sessions' | 'audit';
+type DetailTab = 'profile' | 'security' | 'sessions';
 
 interface AdminAccount {
     id: string;
@@ -65,18 +64,6 @@ interface AccountSession {
     userAgent: string;
     status: string;
     lastHeartbeatAt: string;
-}
-
-interface AccountAuditLog {
-    id: string;
-    createdAt: string;
-    action: string;
-    detail: string;
-    ip: string;
-    location: string;
-    carrier: string;
-    success: boolean;
-    operatorId: string;
 }
 
 interface SystemAccountResponse {
@@ -124,23 +111,6 @@ interface SystemAccountSessionListResponse {
     items: SystemAccountSessionResponse[];
 }
 
-interface SystemAccountAuditLogResponse {
-    log_id?: string;
-    created_at?: string;
-    user_id?: string;
-    action?: string;
-    detail?: string;
-    ip?: string;
-    location?: string;
-    carrier?: string;
-    success?: boolean;
-}
-
-interface SystemAccountAuditLogListResponse {
-    total: number;
-    items: SystemAccountAuditLogResponse[];
-}
-
 interface RoleMeta {
     label: string;
     description: string;
@@ -167,9 +137,6 @@ const savingAccount = ref(false);
 const accountSessions = ref<AccountSession[]>([]);
 const sessionsLoading = ref(false);
 const sessionsError = ref('');
-const accountAuditLogs = ref<AccountAuditLog[]>([]);
-const auditLoading = ref(false);
-const auditError = ref('');
 const selectedAccountIsInstallSuperAdmin = computed(() => selectedAccount.value?.role === 'super_admin');
 const deleteAccountDisabled = computed(() => selectedAccountIsInstallSuperAdmin.value);
 const deleteAccountTooltip = computed(() =>
@@ -231,7 +198,6 @@ const detailTabs: Array<{ key: DetailTab; label: string; icon: typeof UserCog }>
     { key: 'profile', label: '信息', icon: UserCog },
     { key: 'security', label: '安全', icon: LockKeyhole },
     { key: 'sessions', label: '会话', icon: MonitorUp },
-    { key: 'audit', label: '审计', icon: FileClock },
 ];
 
 const filteredAccounts = computed(() => {
@@ -392,18 +358,6 @@ const normalizeSession = (session: SystemAccountSessionResponse): AccountSession
     lastHeartbeatAt: formatDateTime(session.last_heartbeat_at, '无'),
 });
 
-const normalizeAuditLog = (log: SystemAccountAuditLogResponse): AccountAuditLog => ({
-    id: log.log_id ?? '',
-    createdAt: formatDateTime(log.created_at, '无'),
-    action: log.action ?? 'unknown',
-    detail: log.detail ?? '无详情',
-    ip: log.ip ?? '无',
-    location: log.location ?? '',
-    carrier: log.carrier ?? '',
-    success: log.success ?? true,
-    operatorId: log.user_id ?? 'system',
-});
-
 const loadAccountSessions = async () => {
     if (!selectedAccount.value) return;
     sessionsLoading.value = true;
@@ -422,30 +376,10 @@ const loadAccountSessions = async () => {
     }
 };
 
-const loadAccountAuditLogs = async () => {
-    if (!selectedAccount.value) return;
-    auditLoading.value = true;
-    auditError.value = '';
-    try {
-        const response = await api.get<SystemAccountAuditLogListResponse>(`system/accounts/${selectedAccount.value.id}/audit`);
-        accountAuditLogs.value = Array.isArray(response.data.items)
-            ? response.data.items.map(normalizeAuditLog)
-            : [];
-    } catch (error) {
-        accountAuditLogs.value = [];
-        auditError.value = '审计记录加载失败';
-        console.error(error);
-    } finally {
-        auditLoading.value = false;
-    }
-};
-
 const setActiveDetailTab = async (tab: DetailTab) => {
     activeDetailTab.value = tab;
     if (tab === 'sessions') {
         await loadAccountSessions();
-    } else if (tab === 'audit') {
-        await loadAccountAuditLogs();
     }
 };
 
@@ -866,7 +800,7 @@ onMounted(loadAccounts);
                 </div>
 
                             <div v-else-if="selectedAccount" class="flex min-h-full flex-col">
-                    <div class="grid grid-cols-4 gap-1 border-b border-border/70 px-4 py-2" data-testid="account-detail-tabs">
+                    <div class="grid grid-cols-3 gap-1 border-b border-border/70 px-4 py-2" data-testid="account-detail-tabs">
                         <button
                             v-for="tab in detailTabs"
                             :key="tab.key"
@@ -1040,7 +974,7 @@ onMounted(loadAccounts);
                                 <div
                                     v-for="session in accountSessions"
                                     :key="session.id"
-                                    class="grid grid-cols-[32px_minmax(0,1fr)_auto_auto] items-center gap-1 rounded-md border border-border/70 px-3 py-2 text-sm"
+                                    class="grid grid-cols-[32px_minmax(118px,1fr)_minmax(72px,1fr)_auto_auto] items-center gap-1 rounded-md border border-border/70 px-3 py-2 text-sm"
                                     :data-testid="`account-session-${session.id}`"
                                 >
                                     <TooltipProvider>
@@ -1060,16 +994,20 @@ onMounted(loadAccounts);
                                             </TooltipContent>
                                         </Tooltip>
                                     </TooltipProvider>
-                                    <div class="flex min-w-0 items-center gap-0.5">
-                                        <span class="shrink-0 text-foreground">{{ session.lastHeartbeatAt }}</span>
-                                        <IPLocationText
-                                            :ip="session.ip"
-                                            :location="session.location"
-                                            :carrier="session.carrier"
-                                            empty-text="无"
-                                            class="shrink-0 text-right"
-                                        />
-                                    </div>
+                                    <span
+                                        class="min-w-0 truncate text-xs leading-5 text-muted-foreground"
+                                        :data-testid="`account-session-${session.id}-heartbeat`"
+                                    >
+                                        {{ session.lastHeartbeatAt }}
+                                    </span>
+                                    <IPLocationText
+                                        :ip="session.ip"
+                                        :location="session.location"
+                                        :carrier="session.carrier"
+                                        empty-text="无"
+                                        location-only
+                                        class="justify-self-center text-center font-sans text-sm font-medium !text-foreground !bg-transparent"
+                                    />
                                     <TooltipButton
                                         variant="ghost"
                                         size="icon"
@@ -1106,38 +1044,6 @@ onMounted(loadAccounts);
                                             </TooltipContent>
                                         </Tooltip>
                                     </TooltipProvider>
-                                </div>
-                            </div>
-                        </div>
-
-                        <div v-else class="space-y-4" data-testid="account-detail-audit">
-                            <div v-if="auditLoading" class="px-3 py-3 text-sm text-muted-foreground">
-                                正在加载审计记录...
-                            </div>
-                            <div v-else-if="auditError" class="px-3 py-3 text-sm text-destructive">
-                                {{ auditError }}
-                            </div>
-                            <div v-else-if="accountAuditLogs.length === 0" class="px-3 py-3 text-sm text-muted-foreground">
-                                暂无审计记录
-                            </div>
-                            <div v-else class="space-y-2 text-sm">
-                                <div
-                                    v-for="log in accountAuditLogs"
-                                    :key="log.id"
-                                    class="grid grid-cols-[120px_minmax(0,1fr)_88px] items-center gap-1 rounded-md bg-muted/30 px-3 py-2"
-                                    :data-testid="`account-audit-${log.id}`"
-                                >
-                                    <span class="truncate text-muted-foreground">{{ log.createdAt }}</span>
-                                    <span class="min-w-0 truncate">
-                                        {{ log.detail }}
-                                    </span>
-                                    <IPLocationText
-                                        :ip="log.ip"
-                                        :location="log.location"
-                                        :carrier="log.carrier"
-                                        empty-text="无"
-                                        class="justify-self-end text-right"
-                                    />
                                 </div>
                             </div>
                         </div>
@@ -1242,7 +1148,8 @@ onMounted(loadAccounts);
                                 :location="selectedSession.location"
                                 :carrier="selectedSession.carrier"
                                 empty-text="无"
-                                class="justify-self-end text-right"
+                                location-only
+                                class="justify-self-end text-right font-sans text-sm font-medium !text-foreground !bg-transparent"
                             />
                         </div>
                         <div class="grid min-h-8 grid-cols-[88px_minmax(0,1fr)] items-center gap-3 rounded-md border border-border/70 px-3 py-2">

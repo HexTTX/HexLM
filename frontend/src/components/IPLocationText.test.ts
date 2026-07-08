@@ -16,6 +16,22 @@ describe('IPLocationText', () => {
     expect(wrapper.get('[data-testid="ip-location-text"]').classes()).toContain('ip-carrier-telecom')
   })
 
+  it('renders location only for narrow detail fields', () => {
+    const wrapper = mount(IPLocationText, {
+      props: {
+        ip: '113.16.1.2',
+        location: '广西玉林电信',
+        carrier: '中国电信',
+        locationOnly: true
+      }
+    })
+
+    const text = wrapper.get('[data-testid="ip-location-text"]')
+
+    expect(text.text()).toBe('广西玉林电信')
+    expect(text.classes()).toContain('ip-carrier-telecom')
+  })
+
   it('falls back to unknown location without carrier theme', () => {
     const wrapper = mount(IPLocationText, {
       props: {

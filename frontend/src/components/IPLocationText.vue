@@ -7,12 +7,14 @@ const props = withDefaults(defineProps<{
     location?: string | null;
     carrier?: string | null;
     emptyText?: string;
+    locationOnly?: boolean;
     class?: string;
 }>(), {
     ip: '',
     location: '',
     carrier: '',
     emptyText: '-',
+    locationOnly: false,
 });
 
 const carrierClassMap: Record<string, string> = {
@@ -27,6 +29,7 @@ const normalizedLocation = computed(() => (props.location || '').trim() || 'æœªç
 const carrierClass = computed(() => carrierClassMap[(props.carrier || '').trim()] || '');
 const displayText = computed(() => {
     if (!normalizedIP.value) return props.emptyText;
+    if (props.locationOnly) return normalizedLocation.value;
     return `${normalizedIP.value} [${normalizedLocation.value}]`;
 });
 </script>

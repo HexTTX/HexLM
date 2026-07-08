@@ -471,7 +471,7 @@ const showHelp = () => {
                                     </span>
                                     <span class="flex items-center">
                                         <Globe class="w-3 h-3 mr-1" />
-                                        <IPLocationText :ip="session.ip" :location="session.location" :carrier="session.carrier" />
+                                        <IPLocationText :ip="session.ip" :location="session.location" :carrier="session.carrier" location-only />
                                     </span>
                                 </div>
                             </div>
@@ -558,7 +558,7 @@ const showHelp = () => {
                         </div>
                         <div class="space-y-1">
                             <p class="text-muted-foreground">IP 地址</p>
-                            <IPLocationText :ip="selectedSession.ip" :location="selectedSession.location" :carrier="selectedSession.carrier" />
+                            <IPLocationText :ip="selectedSession.ip" :location="selectedSession.location" :carrier="selectedSession.carrier" location-only />
                         </div>
                     </div>
                     <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-cyan-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-cyan-600 dark:text-cyan-400">
