@@ -278,7 +278,7 @@ describe('DashboardOverview', () => {
     expect(wrapper.get('[data-testid="dashboard-region-card"]').classes()).toEqual(expect.arrayContaining([
       'min-h-[420px]',
       'md:min-h-[520px]',
-      'xl:min-h-0'
+      'lg:min-h-0'
     ]))
     expect(wrapper.get('[data-testid="dashboard-chart-grid"]').classes()).toEqual(expect.arrayContaining([
       'grid-cols-1',
@@ -290,6 +290,26 @@ describe('DashboardOverview', () => {
       'min-h-[320px]',
       'xl:h-full'
     ]))
+  })
+
+  it('restores desktop map sizing when the region panel switches to horizontal layout', async () => {
+    setUser('admin')
+    const wrapper = await mountDashboard()
+
+    const regionCard = wrapper.get('[data-testid="dashboard-region-card"]')
+    expect(regionCard.classes()).toEqual(expect.arrayContaining([
+      'lg:min-h-0',
+      'lg:flex-1'
+    ]))
+
+    const mapPanel = wrapper.get('[data-testid="dashboard-region-map-panel"]')
+    expect(mapPanel.classes()).toEqual(expect.arrayContaining([
+      'h-[250px]',
+      'min-h-[240px]',
+      'lg:h-full',
+      'lg:min-h-[220px]'
+    ]))
+    expect(mapPanel.classes()).not.toContain('md:min-h-[320px]')
   })
 
   it('wraps app management mode row changes in transitions', async () => {

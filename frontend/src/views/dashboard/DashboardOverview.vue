@@ -979,7 +979,7 @@ const handleDeleteApp = async () => {
             <!-- 左侧：地区分布 + 统计卡片 (70%) -->
             <div class="xl:col-span-7 min-h-0 flex flex-col gap-3 md:gap-4">
                 <!-- 地区分布卡片 -->
-                <Card data-testid="dashboard-region-card" class="shadow-none border-muted min-h-[420px] md:min-h-[520px] xl:min-h-0 xl:flex-1 flex flex-col">
+                <Card data-testid="dashboard-region-card" class="shadow-none border-muted min-h-[420px] md:min-h-[520px] lg:min-h-0 lg:flex-1 flex flex-col">
                     <CardContent class="p-3 md:p-4 flex-1 min-h-0 flex flex-col">
                         <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
                             <div class="flex items-center gap-2">
@@ -1029,7 +1029,7 @@ const handleDeleteApp = async () => {
                                 </template>
                             </div>
                             <!-- 右侧：地图 -->
-                            <div class="w-full lg:w-[70%] h-[250px] min-h-[240px] md:h-full md:min-h-[320px]">
+                            <div data-testid="dashboard-region-map-panel" class="w-full lg:w-[70%] h-[250px] min-h-[240px] lg:h-full lg:min-h-[220px]">
                                 <div v-if="mapLoading" class="h-full flex items-center justify-center">
                                     <Loader2 class="w-4 h-4 animate-spin text-muted-foreground" />
                                 </div>
