@@ -368,12 +368,16 @@ onMounted(() => {
             </TooltipButton>
         </Teleport>
 
-        <div class="flex items-center gap-2" :class="{ 'opacity-50 pointer-events-none': !appStore.currentAppId }">
-            <div class="relative flex-1">
+        <div
+            data-testid="compensation-toolbar"
+            class="flex flex-col gap-2 sm:flex-row sm:items-center"
+            :class="{ 'opacity-50 pointer-events-none': !appStore.currentAppId }"
+        >
+            <div data-testid="compensation-search-field" class="relative w-full sm:flex-1">
                 <Search class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
                 <Input id="compensation-search" aria-label="搜索补偿记录" v-model="searchQuery" placeholder="搜索用户..." class="h-9 pl-9" :disabled="!appStore.currentAppId" />
             </div>
-            <div class="flex items-center gap-2 border rounded-lg p-1">
+            <div data-testid="compensation-status-filters" class="flex w-full flex-wrap items-center gap-2 border rounded-lg p-1 sm:w-auto">
                 <button v-for="opt in statusOptions"
                     :key="opt.v" @click="statusFilter = opt.v"
                     :class="cn('px-3 py-1 text-xs font-medium rounded transition-colors', statusFilter === opt.v ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')">

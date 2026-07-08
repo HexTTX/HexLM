@@ -264,6 +264,19 @@ describe('CompensationRecord', () => {
     expect(wrapper.text()).toContain('Admin')
     expect(wrapper.text()).toContain('Auditor')
 
+    expect(wrapper.get('[data-testid="compensation-toolbar"]').classes()).toEqual(expect.arrayContaining([
+      'flex-col',
+      'sm:flex-row'
+    ]))
+    expect(wrapper.get('[data-testid="compensation-search-field"]').classes()).toEqual(expect.arrayContaining([
+      'w-full',
+      'sm:flex-1'
+    ]))
+    expect(wrapper.get('[data-testid="compensation-status-filters"]').classes()).toEqual(expect.arrayContaining([
+      'w-full',
+      'flex-wrap',
+      'sm:w-auto'
+    ]))
     expect(wrapper.get('[data-testid="compensation-table-card"]').classes()).toEqual(expect.arrayContaining([
       'hidden',
       'sm:block'
