@@ -58,7 +58,7 @@ const emit = defineEmits<Emits>();
 </script>
 
 <template>
-    <Card class="h-full flex flex-col shadow-none border-muted/50 hover:border-primary/30 hover:shadow-md hover:shadow-primary/5 transition-all duration-200 bg-card/40 backdrop-blur-sm">
+    <Card class="min-w-0 h-full flex flex-col shadow-none border-muted/50 hover:border-primary/30 hover:shadow-md hover:shadow-primary/5 transition-all duration-200 bg-card/40 backdrop-blur-sm">
         <CardHeader class="pb-2">
             <CardTitle class="text-lg font-bold flex items-center justify-between">
                 <span class="flex items-center">
@@ -68,7 +68,7 @@ const emit = defineEmits<Emits>();
             </CardTitle>
         </CardHeader>
         <CardContent class="space-y-3 flex-1 pt-1 flex flex-col">
-            <div class="grid grid-cols-2 gap-2">
+            <div data-testid="app-encryption-options-grid" class="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 <div
                     v-for="opt in props.encryptionOptions"
                     :key="opt.value"
@@ -140,9 +140,9 @@ const emit = defineEmits<Emits>();
                                 <component :is="props.showSecret ? EyeOff : Eye" class="h-3 w-3 text-muted-foreground" />
                             </TooltipButton>
                         </div>
-                        <div class="flex items-center gap-1.5">
+                        <div class="flex flex-wrap items-center gap-1.5 sm:flex-nowrap">
                             <div :class="cn(
-                                'flex-1 min-w-0 flex items-center px-2.5 h-7 rounded border font-mono text-[10px] text-muted-foreground truncate border-green-500/20 bg-background/50',
+                                'flex-1 min-w-0 basis-full sm:basis-auto flex items-center px-2.5 h-7 rounded border font-mono text-[10px] text-muted-foreground truncate border-green-500/20 bg-background/50',
                                 props.showSecret ? 'select-all' : 'select-none cursor-not-allowed'
                             )">
                                 <DecryptedText
@@ -165,15 +165,15 @@ const emit = defineEmits<Emits>();
                                     </SelectContent>
                                 </Select>
                             </div>
-                            <TooltipButton label="编辑" variant="outline" size="icon" class="h-7 w-7 shrink-0 border-green-500/30 hover:bg-green-500/10"
+                            <TooltipButton label="编辑" variant="outline" size="icon" class="h-7 min-w-0 w-auto flex-1 sm:w-7 sm:flex-none border-green-500/30 hover:bg-green-500/10"
                                 @click="emit('edit-version-key')" :disabled="!props.selectedVersionId">
                                 <Pencil class="h-3 w-3" />
                             </TooltipButton>
-                            <TooltipButton label="重置" variant="outline" size="icon" class="h-7 w-7 shrink-0 border-green-500/30 hover:bg-green-500/10"
+                            <TooltipButton label="重置" variant="outline" size="icon" class="h-7 min-w-0 w-auto flex-1 sm:w-7 sm:flex-none border-green-500/30 hover:bg-green-500/10"
                                 @click="emit('reset-version-key')" :disabled="!props.selectedVersionId || props.versionKeyResetting">
                                 <RotateCw class="h-3 w-3" />
                             </TooltipButton>
-                            <TooltipButton label="复制" variant="outline" size="icon" class="h-7 w-7 shrink-0 border-green-500/30 hover:bg-green-500/10"
+                            <TooltipButton label="复制" variant="outline" size="icon" class="h-7 min-w-0 w-auto flex-1 sm:w-7 sm:flex-none border-green-500/30 hover:bg-green-500/10"
                                 @click="emit('copy-version-key')" :disabled="!props.selectedVersionKey">
                                 <Copy class="h-3 w-3" />
                             </TooltipButton>
@@ -211,9 +211,9 @@ const emit = defineEmits<Emits>();
                                 <component :is="props.showSecret ? EyeOff : Eye" class="h-3 w-3 text-muted-foreground" />
                             </TooltipButton>
                         </div>
-                        <div class="flex items-center space-x-1.5">
+                        <div class="flex flex-wrap items-center gap-1.5 sm:flex-nowrap">
                             <div :class="cn(
-                                'flex-1 flex items-center px-2.5 h-7 rounded border font-mono text-[10px] text-muted-foreground truncate',
+                                'flex-1 min-w-0 basis-full sm:basis-auto flex items-center px-2.5 h-7 rounded border font-mono text-[10px] text-muted-foreground truncate',
                                 props.encryptionMode === 'static' ? 'border-violet-500/20 bg-background/50' : 'border-blue-500/20 bg-background/50',
                                 props.showSecret ? 'select-all' : 'select-none cursor-not-allowed'
                             )">
@@ -251,9 +251,9 @@ const emit = defineEmits<Emits>();
                                 )">32B</span>
                             </Label>
                         </div>
-                        <div class="flex items-center gap-1.5">
+                        <div class="flex flex-wrap items-center gap-1.5 sm:flex-nowrap">
                             <div :class="cn(
-                                'flex-1 min-w-0 flex items-center px-2.5 h-7 rounded border font-mono text-[10px] text-muted-foreground truncate',
+                                'flex-1 min-w-0 basis-full sm:basis-auto flex items-center px-2.5 h-7 rounded border font-mono text-[10px] text-muted-foreground truncate',
                                 props.encryptionMode === 'static' ? 'border-violet-500/20 bg-background/50' : 'border-blue-500/20 bg-background/50',
                                 props.showSecret ? 'select-all' : 'select-none cursor-not-allowed'
                             )">
@@ -280,17 +280,17 @@ const emit = defineEmits<Emits>();
                                     </SelectContent>
                                 </Select>
                             </div>
-                            <TooltipButton label="编辑" variant="outline" size="icon" class="h-7 w-7 shrink-0"
+                            <TooltipButton label="编辑" variant="outline" size="icon" class="h-7 min-w-0 w-auto flex-1 sm:w-7 sm:flex-none"
                                 :class="props.encryptionMode === 'static' ? 'border-violet-500/30 hover:bg-violet-500/10' : 'border-blue-500/30 hover:bg-blue-500/10'"
                                 @click="emit('edit-version-key')" :disabled="!props.selectedVersionId">
                                 <Pencil class="h-3 w-3" />
                             </TooltipButton>
-                            <TooltipButton label="重置" variant="outline" size="icon" class="h-7 w-7 shrink-0"
+                            <TooltipButton label="重置" variant="outline" size="icon" class="h-7 min-w-0 w-auto flex-1 sm:w-7 sm:flex-none"
                                 :class="props.encryptionMode === 'static' ? 'border-violet-500/30 hover:bg-violet-500/10' : 'border-blue-500/30 hover:bg-blue-500/10'"
                                 @click="emit('reset-version-key')" :disabled="!props.selectedVersionId || props.versionKeyResetting">
                                 <RotateCw class="h-3 w-3" />
                             </TooltipButton>
-                            <TooltipButton label="复制" variant="outline" size="icon" class="h-7 w-7 shrink-0"
+                            <TooltipButton label="复制" variant="outline" size="icon" class="h-7 min-w-0 w-auto flex-1 sm:w-7 sm:flex-none"
                                 :class="props.encryptionMode === 'static' ? 'border-violet-500/30 hover:bg-violet-500/10' : 'border-blue-500/30 hover:bg-blue-500/10'"
                                 @click="emit('copy-version-key')" :disabled="!props.selectedVersionKey">
                                 <Copy class="h-3 w-3" />

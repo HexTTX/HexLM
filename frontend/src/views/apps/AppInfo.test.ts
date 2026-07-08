@@ -344,6 +344,68 @@ describe('AppInfo', () => {
     expect(wrapper.text()).toContain('version-key-1')
   })
 
+  it('keeps app configuration usable in phone portrait layout', async () => {
+    const wrapper = await mountAppInfo()
+
+    expect(wrapper.get('[data-testid="app-config-scroll"]').classes()).toEqual(expect.arrayContaining([
+      'overflow-x-hidden'
+    ]))
+    expect(wrapper.get('[data-testid="app-config-identity"]').classes()).toEqual(expect.arrayContaining([
+      'flex-row'
+    ]))
+    expect(wrapper.get('[data-testid="app-config-title-row"]').classes()).toEqual(expect.arrayContaining([
+      'flex-1',
+      'min-w-0'
+    ]))
+    expect(wrapper.get('[data-testid="app-config-app-id"]').classes()).toEqual(expect.arrayContaining([
+      'shrink-0'
+    ]))
+    expect(wrapper.get('[data-testid="app-config-tabs-scroll"]').classes()).toEqual(expect.arrayContaining([
+      'overflow-x-auto',
+      'sm:overflow-visible'
+    ]))
+    expect(wrapper.get('[data-testid="app-config-tabs-list"]').classes()).toEqual(expect.arrayContaining([
+      'grid',
+      'w-full',
+      'grid-cols-4',
+      'sm:inline-flex',
+      'sm:w-auto'
+    ]))
+    expect(wrapper.get('[data-testid="app-business-fields-grid"]').classes()).toEqual(expect.arrayContaining([
+      'grid-cols-1',
+      'sm:grid-cols-2'
+    ]))
+    expect(wrapper.get('[data-testid="app-business-modes-grid"]').classes()).toEqual(expect.arrayContaining([
+      'grid-cols-1',
+      'sm:grid-cols-2'
+    ]))
+    expect(wrapper.get('[data-testid="app-encryption-options-grid"]').classes()).toEqual(expect.arrayContaining([
+      'grid-cols-1',
+      'sm:grid-cols-2'
+    ]))
+    const encryptionArea = sectionByText(wrapper, '通信加密', '版本密钥')
+    expect(firstTitleButton(wrapper, '编辑', encryptionArea).classes()).toEqual(expect.arrayContaining([
+      'flex-1',
+      'sm:w-7',
+      'sm:flex-none'
+    ]))
+    expect(firstTitleButton(wrapper, '重置', encryptionArea).classes()).toEqual(expect.arrayContaining([
+      'flex-1',
+      'sm:w-7',
+      'sm:flex-none'
+    ]))
+    expect(firstTitleButton(wrapper, '复制', encryptionArea).classes()).toEqual(expect.arrayContaining([
+      'flex-1',
+      'sm:w-7',
+      'sm:flex-none'
+    ]))
+    expect(wrapper.get('[data-testid="app-info-footer-bar"]').classes()).toEqual(expect.arrayContaining([
+      'px-3',
+      'sm:px-6'
+    ]))
+    expect(wrapper.get('[data-testid="app-info-footer-status"]').classes()).toContain('hidden')
+  })
+
   it('saves app configuration', async () => {
     const wrapper = await mountAppInfo()
 

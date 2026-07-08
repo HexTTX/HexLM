@@ -35,7 +35,7 @@ const emit = defineEmits<Emits>();
 </script>
 
 <template>
-    <Card class="flex-1 shadow-none border-muted/50 hover:border-primary/30 hover:shadow-md hover:shadow-primary/5 transition-all duration-200 bg-card/40 backdrop-blur-sm">
+    <Card class="min-w-0 flex-1 shadow-none border-muted/50 hover:border-primary/30 hover:shadow-md hover:shadow-primary/5 transition-all duration-200 bg-card/40 backdrop-blur-sm">
         <CardHeader class="pb-2">
             <CardTitle class="text-lg font-bold flex items-center justify-between">
                 <span class="flex items-center">
@@ -44,8 +44,8 @@ const emit = defineEmits<Emits>();
                 <Lightbulb @click="emit('show-help')" class="w-4 h-4 text-amber-400/60 hover:text-amber-400 cursor-pointer transition-colors" />
             </CardTitle>
         </CardHeader>
-        <CardContent class="space-y-4 pt-1">
-            <div class="grid grid-cols-2 gap-3">
+        <CardContent class="space-y-3 pt-1 sm:space-y-4">
+            <div data-testid="app-business-fields-grid" class="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div class="space-y-1.5">
                     <div class="flex items-center h-[14px]">
                         <Label class="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">软件名称</Label>
@@ -75,7 +75,7 @@ const emit = defineEmits<Emits>();
                 </p>
             </div>
 
-            <div class="grid grid-cols-2 gap-3">
+            <div data-testid="app-business-modes-grid" class="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div class="p-3 rounded-lg border bg-muted/10 border-emerald-500/20">
                     <Label class="text-[10px] font-bold text-emerald-700 uppercase tracking-wider flex items-center mb-2">
                         <Coins class="w-3 h-3 mr-1.5" /> 收费模式
