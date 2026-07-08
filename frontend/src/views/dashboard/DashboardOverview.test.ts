@@ -636,13 +636,18 @@ describe('DashboardOverview', () => {
     expect(wrapper.html()).not.toContain('arrow-up')
   })
 
-  it('renders empty state when apps request fails', async () => {
+  it('keeps overview layout visible when apps request fails', async () => {
     setUser('admin')
     mockedApiGet.mockRejectedValueOnce(new Error('network error'))
     const wrapper = await mountDashboard()
 
-    expect(wrapper.text()).toContain('还没有授权应用')
-    expect(wrapper.text()).toContain('创建您的第一个应用')
+    expect(wrapper.text()).toContain('地区分布')
+    expect(wrapper.text()).toContain('请求趋势')
+    expect(wrapper.text()).toContain('应用列表')
+    expect(wrapper.text()).toContain('暂无数据')
+    expect(wrapper.text()).toContain('添加应用')
+    expect(wrapper.text()).not.toContain('还没有授权应用')
+    expect(wrapper.text()).not.toContain('创建第一个应用')
   })
 
   it('creates an admin app and refreshes dashboard data', async () => {

@@ -974,22 +974,6 @@ const handleDeleteApp = async () => {
             <Loader2 class="w-6 h-6 animate-spin text-muted-foreground" />
         </div>
 
-        <!-- 空状态 -->
-        <Card v-else-if="apps.length === 0" class="shadow-none border-muted border-dashed">
-            <CardContent class="py-4 text-center">
-                <div class="w-20 h-20 mx-auto mb-6 rounded-full bg-primary/10 flex items-center justify-center">
-                    <AppWindow class="w-10 h-10 text-primary" />
-                </div>
-                <h3 class="text-lg font-bold mb-2">还没有授权应用</h3>
-                <p class="text-sm text-muted-foreground mb-6 max-w-md mx-auto leading-relaxed">
-                    {{ isAgent ? '请联系管理员为您分配应用授权' : '创建您的第一个应用来开始管理授权。应用是管理软件授权、用户和功能的基础单元。' }}
-                </p>
-                <Button v-if="!isAgent" @click="isCreateDialogOpen = true" class="h-10 px-6">
-                    <Plus class="w-4 h-4 mr-2" /> 创建第一个应用
-                </Button>
-            </CardContent>
-        </Card>
-
         <!-- 两面板布局 -->
         <div v-else class="flex-1 min-h-0 grid grid-cols-1 xl:grid-cols-10 gap-4">
             <!-- 左侧：地区分布 + 统计卡片 (70%) -->
@@ -1269,7 +1253,7 @@ const handleDeleteApp = async () => {
                             <Package class="w-4 h-4 text-muted-foreground" />
                             <span class="text-sm font-bold">应用列表</span>
                         </div>
-                        <Button v-if="!isAgent" variant="ghost" size="sm" class="h-7 px-2 text-xs"
+                        <Button v-if="!isAgent && apps.length > 0" variant="ghost" size="sm" class="h-7 px-2 text-xs"
                             @click="manageMode = !manageMode">
                             <Settings class="w-3 h-3 mr-1" />
                             {{ manageMode ? '完成' : '管理' }}
@@ -1277,6 +1261,17 @@ const handleDeleteApp = async () => {
                     </div>
 
                     <div class="min-h-0 flex-1 space-y-2 overflow-y-auto">
+                        <div v-if="apps.length === 0" class="flex h-full min-h-[180px] items-center justify-center rounded-lg border border-dashed border-border/60 bg-muted/10 px-4 text-center">
+                            <div class="space-y-2">
+                                <div class="mx-auto flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                                    <AppWindow class="h-5 w-5" />
+                                </div>
+                                <p class="text-sm font-medium">暂无应用</p>
+                                <p class="text-xs text-muted-foreground">
+                                    {{ isAgent ? '请联系管理员为您分配应用授权' : '添加应用后会在这里显示管理入口' }}
+                                </p>
+                            </div>
+                        </div>
                         <div v-for="(app, index) in apps" :key="app.app_id"
                             class="flex h-[50px] items-center gap-3 px-2 rounded-lg transition-colors hover:bg-muted/50">
                             <!-- 50x50 图标卡片（管理模式下点击上传图标） -->
