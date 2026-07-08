@@ -541,7 +541,7 @@ const getOperatorLabel = (log: OperationLog) => {
 };
 
 const getOperatorSeed = (log: OperationLog) => {
-  return log.operator_username || log.operator_display_name || log.operator_role || log.user_id;
+  return log.user_id;
 };
 
 const getModuleStyle = (module: string) => {

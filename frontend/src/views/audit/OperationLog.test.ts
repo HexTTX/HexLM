@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import OperationLog from './OperationLog.vue'
+import UserIdentity from '@/components/UserIdentity.vue'
 import api from '@/lib/axios'
 import { useAppStore } from '@/stores/app'
 
@@ -215,6 +216,7 @@ describe('OperationLog', () => {
     expect(wrapper.text()).toContain('卡密管理')
     expect(wrapper.text()).toContain('超级管理')
     expect(wrapper.text()).not.toContain('管理员 #admin-1')
+    expect(wrapper.findComponent(UserIdentity).props('seed')).toBe('admin-1')
     expect(wrapper.text()).toContain('重置密码')
     expect(wrapper.text()).toContain('生成')
     expect(wrapper.text()).toContain('重置账户密码')
