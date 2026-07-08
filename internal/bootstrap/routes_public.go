@@ -117,11 +117,8 @@ func registerEmbeddedFrontend(r *gin.Engine, frontendFS fs.FS) {
 	if assetsFS, err := fs.Sub(frontendFS, "assets"); err == nil {
 		r.GET("/assets/*filepath", gin.WrapH(http.StripPrefix("/assets/", http.FileServer(http.FS(assetsFS)))))
 	}
-	if faviconStat, err := fs.Stat(frontendFS, "favicon.ico"); err == nil && !faviconStat.IsDir() {
-		r.GET("/favicon.ico", func(c *gin.Context) {
-			serveFrontendFSFile(c, frontendFS, "favicon.ico")
-		})
-	}
+	registerEmbeddedFrontendFile(r, frontendFS, "/favicon.ico", "favicon.ico")
+	registerEmbeddedFrontendFile(r, frontendFS, "/HexLM.svg", "HexLM.svg")
 
 	r.NoRoute(func(c *gin.Context) {
 		if isAPIPath(c.Request.URL.Path) {
@@ -132,11 +129,18 @@ func registerEmbeddedFrontend(r *gin.Engine, frontendFS fs.FS) {
 	})
 }
 
+func registerEmbeddedFrontendFile(r *gin.Engine, frontendFS fs.FS, routePath string, filename string) {
+	if stat, err := fs.Stat(frontendFS, filename); err == nil && !stat.IsDir() {
+		r.GET(routePath, func(c *gin.Context) {
+			serveFrontendFSFile(c, frontendFS, filename)
+		})
+	}
+}
+
 func registerExternalFrontend(r *gin.Engine) {
 	webDir := config.GetWebDir()
 	indexFile := filepath.Join(webDir, "index.html")
 	assetsDir := filepath.Join(webDir, "assets")
-	faviconFile := filepath.Join(webDir, "favicon.ico")
 
 	webStat, err := os.Stat(webDir)
 	if err != nil || !webStat.IsDir() {
@@ -146,9 +150,8 @@ func registerExternalFrontend(r *gin.Engine) {
 	if assetsStat, err := os.Stat(assetsDir); err == nil && assetsStat.IsDir() {
 		r.Static("/assets", assetsDir)
 	}
-	if _, err := os.Stat(faviconFile); err == nil {
-		r.StaticFile("/favicon.ico", faviconFile)
-	}
+	registerExternalFrontendFile(r, webDir, "/favicon.ico", "favicon.ico")
+	registerExternalFrontendFile(r, webDir, "/HexLM.svg", "HexLM.svg")
 
 	// SPA 路由支持：所有未匹配的路由返回 index.html
 	r.NoRoute(func(c *gin.Context) {
@@ -163,6 +166,13 @@ func registerExternalFrontend(r *gin.Engine) {
 		}
 		c.File(indexFile)
 	})
+}
+
+func registerExternalFrontendFile(r *gin.Engine, webDir string, routePath string, filename string) {
+	filePath := filepath.Join(webDir, filename)
+	if stat, err := os.Stat(filePath); err == nil && !stat.IsDir() {
+		r.StaticFile(routePath, filePath)
+	}
 }
 
 func isAPIPath(requestPath string) bool {

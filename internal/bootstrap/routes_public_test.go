@@ -52,6 +52,14 @@ func TestStaticFallbackServesEmbeddedAssetsAndFavicon(t *testing.T) {
 
 	require.Equal(t, http.StatusOK, faviconRecorder.Code)
 	require.Equal(t, "ico", faviconRecorder.Body.String())
+
+	svgRecorder := httptest.NewRecorder()
+	svgRequest := httptest.NewRequest(http.MethodGet, "/HexLM.svg", nil)
+	router.ServeHTTP(svgRecorder, svgRequest)
+
+	require.Equal(t, http.StatusOK, svgRecorder.Code)
+	require.Equal(t, "<svg>hexlm</svg>", svgRecorder.Body.String())
+	require.Contains(t, svgRecorder.Header().Get("Content-Type"), "image/svg+xml")
 }
 
 func TestStaticFallbackKeepsAPIPrefixesAsJSON404(t *testing.T) {
@@ -84,6 +92,7 @@ func TestStaticFallbackUsesExternalWebDirWhenEmbeddedAssetsAreAbsent(t *testing.
 	require.NoError(t, os.MkdirAll(filepath.Join(webDir, "assets"), 0755))
 	require.NoError(t, os.WriteFile(filepath.Join(webDir, "index.html"), []byte("<html>external-index</html>"), 0644))
 	require.NoError(t, os.WriteFile(filepath.Join(webDir, "assets", "external.js"), []byte("console.log('external')"), 0644))
+	require.NoError(t, os.WriteFile(filepath.Join(webDir, "HexLM.svg"), []byte("<svg>external</svg>"), 0644))
 
 	router := gin.New()
 	registerStaticAndFallback(router)
@@ -101,6 +110,14 @@ func TestStaticFallbackUsesExternalWebDirWhenEmbeddedAssetsAreAbsent(t *testing.
 
 	require.Equal(t, http.StatusOK, assetRecorder.Code)
 	require.Equal(t, "console.log('external')", assetRecorder.Body.String())
+
+	svgRecorder := httptest.NewRecorder()
+	svgRequest := httptest.NewRequest(http.MethodGet, "/HexLM.svg", nil)
+	router.ServeHTTP(svgRecorder, svgRequest)
+
+	require.Equal(t, http.StatusOK, svgRecorder.Code)
+	require.Equal(t, "<svg>external</svg>", svgRecorder.Body.String())
+	require.Contains(t, svgRecorder.Header().Get("Content-Type"), "image/svg+xml")
 }
 
 func embeddedFrontendFixture() fstest.MapFS {
@@ -113,6 +130,9 @@ func embeddedFrontendFixture() fstest.MapFS {
 		},
 		"favicon.ico": {
 			Data: []byte("ico"),
+		},
+		"HexLM.svg": {
+			Data: []byte("<svg>hexlm</svg>"),
 		},
 	}
 }
