@@ -968,20 +968,20 @@ const handleDeleteApp = async () => {
 </script>
 
 <template>
-    <div class="flex-1 overflow-hidden flex flex-col p-4 animate-in fade-in duration-300">
+    <div data-testid="dashboard-overview-page" class="flex-1 min-h-0 overflow-y-auto md:overflow-hidden flex flex-col p-3 md:p-4 animate-in fade-in duration-300">
         <!-- 加载状态 -->
         <div v-if="loading" class="flex items-center justify-center py-24">
             <Loader2 class="w-6 h-6 animate-spin text-muted-foreground" />
         </div>
 
         <!-- 两面板布局 -->
-        <div v-else class="flex-1 min-h-0 grid grid-cols-1 xl:grid-cols-10 gap-4">
+        <div v-else data-testid="dashboard-overview-grid" class="grid grid-cols-1 gap-3 md:gap-4 md:flex-1 md:min-h-0 xl:grid-cols-10">
             <!-- 左侧：地区分布 + 统计卡片 (70%) -->
-            <div class="xl:col-span-7 min-h-0 flex flex-col gap-4">
+            <div class="xl:col-span-7 min-h-0 flex flex-col gap-3 md:gap-4">
                 <!-- 地区分布卡片 -->
-                <Card class="shadow-none border-muted flex-1 min-h-0 flex flex-col">
-                    <CardContent class="p-4 flex-1 min-h-0 flex flex-col">
-                        <div class="flex items-center justify-between mb-3">
+                <Card data-testid="dashboard-region-card" class="shadow-none border-muted min-h-[420px] md:min-h-[520px] xl:min-h-0 xl:flex-1 flex flex-col">
+                    <CardContent class="p-3 md:p-4 flex-1 min-h-0 flex flex-col">
+                        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
                             <div class="flex items-center gap-2">
                                 <MapPin class="w-4 h-4 text-muted-foreground" />
                                 <span class="text-sm font-bold">地区分布</span>
@@ -1008,9 +1008,9 @@ const handleDeleteApp = async () => {
                         <div v-if="regionLoading" class="flex items-center justify-center py-6 text-muted-foreground">
                             <Loader2 class="w-4 h-4 animate-spin" />
                         </div>
-                        <div v-else class="flex-1 min-h-0 flex flex-col lg:flex-row gap-4">
+                        <div v-else class="flex-1 min-h-0 flex flex-col gap-3 lg:flex-row lg:gap-4">
                             <!-- 左侧：列表 -->
-                            <div class="w-full lg:w-[30%] overflow-y-auto overflow-x-hidden space-y-2">
+                            <div class="w-full max-h-40 lg:max-h-none lg:w-[30%] overflow-y-auto overflow-x-hidden space-y-2">
                                 <div v-if="displayRegions.length === 0" class="h-full flex items-center justify-center text-xs text-muted-foreground">
                                     暂无数据
                                 </div>
@@ -1029,7 +1029,7 @@ const handleDeleteApp = async () => {
                                 </template>
                             </div>
                             <!-- 右侧：地图 -->
-                            <div class="w-full lg:w-[70%] h-full min-h-[220px]">
+                            <div class="w-full lg:w-[70%] h-[250px] min-h-[240px] md:h-full md:min-h-[320px]">
                                 <div v-if="mapLoading" class="h-full flex items-center justify-center">
                                     <Loader2 class="w-4 h-4 animate-spin text-muted-foreground" />
                                 </div>
@@ -1048,10 +1048,10 @@ const handleDeleteApp = async () => {
                 </Card>
 
                 <!-- 用户状态 + 请求趋势（1:2） -->
-                <div class="h-[220px] grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div data-testid="dashboard-chart-grid" class="grid grid-cols-1 gap-3 md:h-[220px] md:grid-cols-3 md:gap-4">
                     <!-- 用户状态卡片 (1/3) -->
-                    <Card class="shadow-none border-muted min-h-0 flex flex-col">
-                        <CardContent class="p-4 flex-1 min-h-0 flex flex-col">
+                    <Card class="shadow-none border-muted min-h-[210px] md:min-h-0 flex flex-col">
+                        <CardContent class="p-3 md:p-4 flex-1 min-h-0 flex flex-col">
                             <div class="flex items-center justify-between mb-3">
                                 <div class="flex items-center gap-2">
                                     <Users class="w-4 h-4 text-muted-foreground" />
@@ -1203,9 +1203,9 @@ const handleDeleteApp = async () => {
                     </Card>
 
                     <!-- 请求趋势卡片 (2/3) -->
-                    <Card class="shadow-none border-muted min-h-0 flex flex-col md:col-span-2">
-                        <CardContent class="p-4 flex-1 min-h-0 flex flex-col">
-                            <div class="flex items-center justify-between mb-3">
+                    <Card class="shadow-none border-muted min-h-[230px] md:min-h-0 flex flex-col md:col-span-2">
+                        <CardContent class="p-3 md:p-4 flex-1 min-h-0 flex flex-col">
+                            <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
                                 <div class="flex items-center gap-2">
                                     <TrendingUp class="w-4 h-4 text-muted-foreground" />
                                     <span class="text-sm font-bold">请求趋势</span>
@@ -1246,8 +1246,8 @@ const handleDeleteApp = async () => {
             </div>
 
             <!-- 右侧：应用列表 (30%) -->
-            <Card class="shadow-none border-muted xl:col-span-3 xl:h-full xl:overflow-hidden">
-                <CardContent class="flex h-full flex-col p-4">
+            <Card data-testid="dashboard-app-list-card" class="shadow-none border-muted min-h-[320px] xl:col-span-3 xl:h-full xl:overflow-hidden">
+                <CardContent class="flex h-full flex-col p-3 md:p-4">
                     <div class="flex items-center justify-between mb-3">
                         <div class="flex items-center gap-2">
                             <Package class="w-4 h-4 text-muted-foreground" />

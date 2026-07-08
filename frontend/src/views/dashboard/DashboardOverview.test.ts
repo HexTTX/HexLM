@@ -259,6 +259,39 @@ describe('DashboardOverview', () => {
     expect(wrapper.find('[data-testid="dashboard-app-meta-tooltip-app-active"]').exists()).toBe(true)
   })
 
+  it('keeps dashboard panels scrollable and stacked for phone portrait', async () => {
+    setUser('admin')
+    const wrapper = await mountDashboard()
+
+    expect(wrapper.get('[data-testid="dashboard-overview-page"]').classes()).toEqual(expect.arrayContaining([
+      'overflow-y-auto',
+      'md:overflow-hidden',
+      'p-3',
+      'md:p-4'
+    ]))
+    expect(wrapper.get('[data-testid="dashboard-overview-grid"]').classes()).toEqual(expect.arrayContaining([
+      'grid-cols-1',
+      'gap-3',
+      'md:gap-4',
+      'xl:grid-cols-10'
+    ]))
+    expect(wrapper.get('[data-testid="dashboard-region-card"]').classes()).toEqual(expect.arrayContaining([
+      'min-h-[420px]',
+      'md:min-h-[520px]',
+      'xl:min-h-0'
+    ]))
+    expect(wrapper.get('[data-testid="dashboard-chart-grid"]').classes()).toEqual(expect.arrayContaining([
+      'grid-cols-1',
+      'gap-3',
+      'md:h-[220px]',
+      'md:grid-cols-3'
+    ]))
+    expect(wrapper.get('[data-testid="dashboard-app-list-card"]').classes()).toEqual(expect.arrayContaining([
+      'min-h-[320px]',
+      'xl:h-full'
+    ]))
+  })
+
   it('wraps app management mode row changes in transitions', async () => {
     setUser('admin')
     const wrapper = await mountDashboard()
