@@ -5,6 +5,7 @@ import Login from './Login.vue'
 import { authApi } from '@/lib/axios'
 import { useAppStore } from '@/stores/app'
 import { useUserStore } from '@/stores/user'
+import { useToast } from '@/composables/useToast'
 
 const push = vi.fn()
 
@@ -85,13 +86,16 @@ describe('Login', () => {
     vi.spyOn(Math, 'random').mockReturnValue(0.5)
     vi.spyOn(console, 'error').mockImplementation(() => undefined)
     vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    useToast().toasts.value.splice(0)
     mockedAuthGet.mockResolvedValue({ data: { enabled: true } })
   })
 
   afterEach(() => {
+    vi.useRealTimers()
     vi.unstubAllEnvs()
     vi.restoreAllMocks()
     localStorage.clear()
+    useToast().toasts.value.splice(0)
     document.documentElement.classList.remove('dark', 'theme-transition')
   })
 
@@ -125,17 +129,107 @@ describe('Login', () => {
     expect(captchaRow.classes()).toContain('sm:items-center')
 
     const captchaInput = wrapper.get('input#login-captcha')
-    expect(captchaInput.classes()).toContain('h-12')
+    expect(captchaInput.classes()).toContain('h-11')
 
     const captchaImageButton = wrapper.get('[data-testid="login-captcha-refresh"]')
-    expect(captchaImageButton.classes()).toContain('h-12')
+    expect(captchaImageButton.classes()).toContain('h-11')
     expect(captchaImageButton.classes()).toContain('border-0')
+    expect(captchaImageButton.classes()).not.toContain('h-12')
     expect(captchaImageButton.classes()).not.toContain('h-[52px]')
 
     const captchaImage = wrapper.get('img[alt="图形验证码"]')
     expect(captchaImage.classes()).toContain('h-full')
     expect(captchaImage.classes()).toContain('w-full')
     expect(captchaImage.classes()).not.toContain('object-contain')
+  })
+
+  it('uses compact spacing for the login fields and submit action', async () => {
+    const wrapper = await mountLogin()
+
+    expect(wrapper.get('form[aria-label="管理员登录"]').classes()).toContain('space-y-4')
+    expect(wrapper.get('label[for="login-username"]').classes()).toContain('mb-1.5')
+    expect(wrapper.get('label[for="login-password"]').classes()).toContain('mb-1.5')
+    expect(wrapper.get('label[for="login-captcha"]').classes()).toContain('mb-1.5')
+    expect(wrapper.get('input#login-username').classes()).toContain('h-11')
+    expect(wrapper.get('input#login-password').classes()).toContain('h-11')
+    expect(loginButton(wrapper).classes()).toContain('h-11')
+  })
+
+  it('uses a larger frameless brand icon on the login card', async () => {
+    const wrapper = await mountLogin()
+    const brandIcon = wrapper.get('[data-testid="login-brand-icon"]')
+
+    expect(brandIcon.classes()).toContain('w-24')
+    expect(brandIcon.classes()).toContain('h-24')
+    expect(brandIcon.classes()).toContain('mx-auto')
+    expect(brandIcon.classes()).toContain('mb-1.5')
+    expect(brandIcon.classes()).toContain('animate-heartbeat')
+    expect(brandIcon.classes()).not.toContain('hover:scale-105')
+    expect(brandIcon.attributes('viewBox')).toBe('36 34 128 134')
+    expect(wrapper.find('.bg-emerald-100.w-24.h-24').exists()).toBe(false)
+  })
+
+  it('keeps vertical safe spacing when captcha makes the login content taller', async () => {
+    const wrapper = await mountLogin()
+
+    expect(wrapper.classes()).toContain('py-8')
+    expect(wrapper.classes()).toContain('sm:py-10')
+    expect(wrapper.classes()).toContain('h-screen')
+    expect(wrapper.classes()).toContain('overflow-y-auto')
+    expect(wrapper.classes()).toContain('overflow-x-hidden')
+    expect(wrapper.classes()).not.toContain('overflow-hidden')
+    expect(wrapper.get('[data-testid="login-shell"]').classes()).toContain('my-auto')
+  })
+
+  it('uses the themed login scrollbar instead of the browser default scrollbar', async () => {
+    const wrapper = await mountLogin()
+
+    expect(wrapper.classes()).toContain('login-page-scrollbar')
+  })
+
+  it('keeps the login background fixed while the form content scrolls', async () => {
+    const wrapper = await mountLogin()
+
+    expect(wrapper.get('[data-testid="login-background"]').classes()).toContain('fixed')
+    expect(wrapper.get('[data-testid="login-background-shapes"]').classes()).toContain('fixed')
+  })
+
+  it('disables captcha refresh and shows a toast while captcha loading is rate limited', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(1_778_000_000_000)
+    const wrapper = await mountLogin()
+    const toast = useToast()
+
+    await wrapper.get('[data-testid="login-captcha-refresh"]').trigger('click')
+
+    const loadingButton = wrapper.get('[data-testid="login-captcha-refresh"]')
+    expect(loadingButton.attributes('disabled')).toBeDefined()
+    expect(loadingButton.classes()).toContain('cursor-not-allowed')
+
+    await wrapper.get('img[alt="图形验证码"]').trigger('error')
+
+    const limitedButton = wrapper.get('[data-testid="login-captcha-refresh"]')
+    expect(limitedButton.attributes('disabled')).toBeDefined()
+    expect(limitedButton.classes()).toContain('cursor-not-allowed')
+    expect(wrapper.find('img[alt="图形验证码"]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('刷新过快')
+    expect(toast.toasts.value[0]).toMatchObject({
+      type: 'warning',
+      message: '图形验证码刷新过快，请稍后再试',
+    })
+
+    await vi.advanceTimersByTimeAsync(3000)
+    await flushPromises()
+
+    const reloadingButton = wrapper.get('[data-testid="login-captcha-refresh"]')
+    expect(reloadingButton.attributes('disabled')).toBeDefined()
+    expect(wrapper.get('img[alt="图形验证码"]').attributes('src')).toBe('http://api.test/auth/captcha?t=1778000003000')
+
+    await wrapper.get('img[alt="图形验证码"]').trigger('load')
+
+    const restoredButton = wrapper.get('[data-testid="login-captcha-refresh"]')
+    expect(restoredButton.attributes('disabled')).toBeUndefined()
+    expect(restoredButton.classes()).not.toContain('cursor-not-allowed')
   })
 
   it('hides captcha field when captcha config is disabled', async () => {
@@ -367,6 +461,27 @@ describe('Login', () => {
     expect(wrapper.text()).toContain('验证码错误')
     expect(inputValue(wrapper, '请输入验证码')).toBe('')
     expect(wrapper.get('img[alt="图形验证码"]').attributes('src')).toBe('http://api.test/auth/captcha?t=1778000000999')
+    expect(push).not.toHaveBeenCalled()
+  })
+
+  it('shows a toast when login is rate limited', async () => {
+    mockedAuthPost.mockRejectedValueOnce({
+      response: {
+        status: 429,
+        data: { message: '请求过于频繁' },
+      },
+    })
+    const wrapper = await mountLogin()
+    const toast = useToast()
+
+    await loginButton(wrapper).trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('请求过于频繁')
+    expect(toast.toasts.value[0]).toMatchObject({
+      type: 'warning',
+      message: '请求过于频繁',
+    })
     expect(push).not.toHaveBeenCalled()
   })
 
