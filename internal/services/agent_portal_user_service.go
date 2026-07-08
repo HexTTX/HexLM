@@ -119,7 +119,19 @@ func (s *AgentPortalUserService) UpdateUser(agentID, userID string, updates map[
 	if err := s.db.Model(user).Updates(updates).Error; err != nil {
 		return nil, err
 	}
-	return s.GetUser(agentID, userID)
+	updatedUser, err := s.GetUser(agentID, userID)
+	if err != nil {
+		return nil, err
+	}
+	if agentPortalUpdatesAffectRuntimeAuth(updates) {
+		invalidateSessionAuthUserCache(updatedUser.AppID, updatedUser.UserID)
+	}
+	if status, ok := updates["status"].(string); ok && agentPortalStatusShouldRevokeSessions(status) {
+		if err := s.revokeUserSessions([]string{updatedUser.UserID}); err != nil {
+			return nil, err
+		}
+	}
+	return updatedUser, nil
 }
 
 // DeleteUser 删除代理终端用户及其会话 / 云存储。
@@ -129,7 +141,13 @@ func (s *AgentPortalUserService) DeleteUser(agentID, userID string) error {
 		return err
 	}
 
-	return s.db.Transaction(func(tx *gorm.DB) error {
+	var sessionTokens []string
+	if err := s.db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Model(&models.Session{}).
+			Where("user_id = ?", user.UserID).
+			Pluck("session_token", &sessionTokens).Error; err != nil {
+			return err
+		}
 		if err := tx.Where("user_id = ?", user.UserID).Delete(&models.Session{}).Error; err != nil {
 			return err
 		}
@@ -137,7 +155,12 @@ func (s *AgentPortalUserService) DeleteUser(agentID, userID string) error {
 			return err
 		}
 		return tx.Delete(user).Error
-	})
+	}); err != nil {
+		return err
+	}
+	deleteSessionTokenCaches(sessionTokens)
+	invalidateSessionAuthUserCache(user.AppID, user.UserID)
+	return nil
 }
 
 // BatchUpdateUsers 批量操作代理终端用户。
@@ -146,33 +169,56 @@ func (s *AgentPortalUserService) BatchUpdateUsers(agentID string, appIDs []strin
 		return err
 	}
 
+	affectedUsers := s.sessionAuthCacheUsersByIDs(agentID, req.UserIDs)
 	switch req.Action {
 	case "ban":
-		return s.updateUsersStatus(agentID, req.UserIDs, models.UserStatusBanned)
+		if err := s.updateUsersStatus(agentID, req.UserIDs, models.UserStatusBanned); err != nil {
+			return err
+		}
+		invalidateSessionAuthUserCaches(affectedUsers)
+		return s.revokeUserSessions(req.UserIDs)
 	case "unban":
-		return s.updateUsersStatus(agentID, req.UserIDs, models.UserStatusActive)
+		err := s.updateUsersStatus(agentID, req.UserIDs, models.UserStatusActive)
+		invalidateSessionAuthUserCaches(affectedUsers)
+		return err
 	case "freeze":
-		return s.updateUsersStatus(agentID, req.UserIDs, models.UserStatusFrozen)
+		if err := s.updateUsersStatus(agentID, req.UserIDs, models.UserStatusFrozen); err != nil {
+			return err
+		}
+		invalidateSessionAuthUserCaches(affectedUsers)
+		return s.revokeUserSessions(req.UserIDs)
 	case "unfreeze":
-		return s.updateUsersStatus(agentID, req.UserIDs, models.UserStatusActive)
+		err := s.updateUsersStatus(agentID, req.UserIDs, models.UserStatusActive)
+		invalidateSessionAuthUserCaches(affectedUsers)
+		return err
 	case "delete":
-		return s.deleteUsers(agentID, req.UserIDs)
+		err := s.deleteUsers(agentID, req.UserIDs)
+		invalidateSessionAuthUserCaches(affectedUsers)
+		return err
 	case "deduct_time":
-		return s.db.Model(&models.LicenseUser{}).
+		err := s.db.Model(&models.LicenseUser{}).
 			Where("user_id IN ? AND agent_id = ?", req.UserIDs, agentID).
 			Update("balance_time", gorm.Expr("CASE WHEN balance_time - ? < 0 THEN 0 ELSE balance_time - ? END", req.Value, req.Value)).Error
+		invalidateSessionAuthUserCaches(affectedUsers)
+		return err
 	case "add_time":
-		return s.db.Model(&models.LicenseUser{}).
+		err := s.db.Model(&models.LicenseUser{}).
 			Where("user_id IN ? AND agent_id = ?", req.UserIDs, agentID).
 			Update("balance_time", gorm.Expr("balance_time + ?", req.Value)).Error
+		invalidateSessionAuthUserCaches(affectedUsers)
+		return err
 	case "deduct_points":
-		return s.db.Model(&models.LicenseUser{}).
+		err := s.db.Model(&models.LicenseUser{}).
 			Where("user_id IN ? AND agent_id = ?", req.UserIDs, agentID).
 			Update("balance_points", gorm.Expr("CASE WHEN balance_points - ? < 0 THEN 0 ELSE balance_points - ? END", req.Value, req.Value)).Error
+		invalidateSessionAuthUserCaches(affectedUsers)
+		return err
 	case "add_points":
-		return s.db.Model(&models.LicenseUser{}).
+		err := s.db.Model(&models.LicenseUser{}).
 			Where("user_id IN ? AND agent_id = ?", req.UserIDs, agentID).
 			Update("balance_points", gorm.Expr("balance_points + ?", req.Value)).Error
+		invalidateSessionAuthUserCaches(affectedUsers)
+		return err
 	default:
 		return ErrAgentPortalUserUnknownAction
 	}
@@ -184,7 +230,11 @@ func (s *AgentPortalUserService) UpdatePasswordHash(agentID, userID, passwordHas
 	if err != nil {
 		return err
 	}
-	return s.db.Model(user).Update("password_hash", passwordHash).Error
+	if err := s.db.Model(user).Update("password_hash", passwordHash).Error; err != nil {
+		return err
+	}
+	invalidateSessionAuthUserCache(user.AppID, user.UserID)
+	return s.revokeUserSessions([]string{user.UserID})
 }
 
 // SetManualResetCode 写入代理终端用户手动重置码。
@@ -225,7 +275,13 @@ func (s *AgentPortalUserService) updateUsersStatus(agentID string, userIDs []str
 }
 
 func (s *AgentPortalUserService) deleteUsers(agentID string, userIDs []string) error {
-	return s.db.Transaction(func(tx *gorm.DB) error {
+	var sessionTokens []string
+	err := s.db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Model(&models.Session{}).
+			Where("user_id IN ?", userIDs).
+			Pluck("session_token", &sessionTokens).Error; err != nil {
+			return err
+		}
 		if err := tx.Where("user_id IN ?", userIDs).Delete(&models.Session{}).Error; err != nil {
 			return err
 		}
@@ -234,6 +290,61 @@ func (s *AgentPortalUserService) deleteUsers(agentID string, userIDs []string) e
 		}
 		return tx.Where("user_id IN ? AND agent_id = ?", userIDs, agentID).Delete(&models.LicenseUser{}).Error
 	})
+	if err != nil {
+		return err
+	}
+	deleteSessionTokenCaches(sessionTokens)
+	return nil
+}
+
+func (s *AgentPortalUserService) sessionAuthCacheUsersByIDs(agentID string, userIDs []string) []models.LicenseUser {
+	if len(userIDs) == 0 {
+		return nil
+	}
+	var users []models.LicenseUser
+	_ = s.db.Select("user_id", "app_id").
+		Where("user_id IN ? AND agent_id = ?", userIDs, agentID).
+		Find(&users).Error
+	return users
+}
+
+func (s *AgentPortalUserService) revokeUserSessions(userIDs []string) error {
+	if len(userIDs) == 0 {
+		return nil
+	}
+	var sessionTokens []string
+	if err := s.db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Model(&models.Session{}).
+			Where("user_id IN ? AND status = ?", userIDs, models.SessionStatusOnline).
+			Pluck("session_token", &sessionTokens).Error; err != nil {
+			return err
+		}
+		return tx.Model(&models.Session{}).
+			Where("user_id IN ? AND status = ?", userIDs, models.SessionStatusOnline).
+			Update("status", models.SessionStatusOffline).Error
+	}); err != nil {
+		return err
+	}
+	deleteSessionTokenCaches(sessionTokens)
+	return nil
+}
+
+func agentPortalUpdatesAffectRuntimeAuth(updates map[string]interface{}) bool {
+	for _, key := range []string{"status", "balance_time", "balance_points"} {
+		if _, ok := updates[key]; ok {
+			return true
+		}
+	}
+	return false
+}
+
+func agentPortalStatusShouldRevokeSessions(status string) bool {
+	switch status {
+	case models.UserStatusBanned, models.UserStatusFrozen, models.UserStatusHidden, models.UserStatusExpired:
+		return true
+	default:
+		return false
+	}
 }
 
 func agentPortalUserExpiredCondition() string {

@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"hexlm/database/core"
 	"hexlm/database/models"
 
 	"github.com/glebarez/sqlite"
@@ -162,6 +163,70 @@ func TestAgentPortalUserServiceBatchUpdateUsersAppliesMutations(t *testing.T) {
 	var remaining int64
 	require.NoError(t, db.Model(&models.LicenseUser{}).Count(&remaining).Error)
 	require.Equal(t, int64(0), remaining)
+}
+
+func TestAgentPortalUserServiceRuntimeChangesRevokeSessionsAndCaches(t *testing.T) {
+	db := setupAgentPortalUserServiceTestDB(t)
+	oldCache := core.Cache
+	cache := &recordingCache{}
+	core.Cache = cache
+	t.Cleanup(func() { core.Cache = oldCache })
+
+	service := NewAgentPortalUserService(db)
+	require.NoError(t, db.Create(&[]models.LicenseUser{
+		{UserID: "user-status", AppID: "app-1", AgentID: "agent-1", Username: "status", Status: models.UserStatusActive, BalanceTime: 10},
+		{UserID: "user-batch", AppID: "app-1", AgentID: "agent-1", Username: "batch", Status: models.UserStatusActive, BalanceTime: 10},
+		{UserID: "user-delete", AppID: "app-1", AgentID: "agent-1", Username: "delete", Status: models.UserStatusActive, BalanceTime: 10},
+		{UserID: "user-password", AppID: "app-1", AgentID: "agent-1", Username: "password", Status: models.UserStatusActive, BalanceTime: 10},
+		{UserID: "user-deduct", AppID: "app-1", AgentID: "agent-1", Username: "deduct", Status: models.UserStatusActive, BalanceTime: 10},
+	}).Error)
+	require.NoError(t, db.Create(&[]models.Session{
+		{SessionID: "session-status", AppID: "app-1", UserID: "user-status", SessionToken: "token-status", Status: models.SessionStatusOnline},
+		{SessionID: "session-batch", AppID: "app-1", UserID: "user-batch", SessionToken: "token-batch", Status: models.SessionStatusOnline},
+		{SessionID: "session-delete", AppID: "app-1", UserID: "user-delete", SessionToken: "token-delete", Status: models.SessionStatusOnline},
+		{SessionID: "session-password", AppID: "app-1", UserID: "user-password", SessionToken: "token-password", Status: models.SessionStatusOnline},
+		{SessionID: "session-deduct", AppID: "app-1", UserID: "user-deduct", SessionToken: "token-deduct", Status: models.SessionStatusOnline},
+	}).Error)
+
+	_, err := service.UpdateUser("agent-1", "user-status", map[string]interface{}{"status": models.UserStatusBanned})
+	require.NoError(t, err)
+	var session models.Session
+	require.NoError(t, db.Where("session_id = ?", "session-status").First(&session).Error)
+	require.Equal(t, models.SessionStatusOffline, session.Status)
+	require.Contains(t, cache.deleted, core.SessionCachePrefix+"token-status")
+	require.Contains(t, cache.deleted, core.SessionAuthUserCachePrefix+"app-1:user-status")
+
+	cache.deleted = nil
+	require.NoError(t, service.BatchUpdateUsers("agent-1", []string{"app-1"}, AgentPortalBatchUserUpdateRequest{Action: "freeze", UserIDs: []string{"user-batch"}}))
+	session = models.Session{}
+	require.NoError(t, db.Where("session_id = ?", "session-batch").First(&session).Error)
+	require.Equal(t, models.SessionStatusOffline, session.Status)
+	require.Contains(t, cache.deleted, core.SessionCachePrefix+"token-batch")
+	require.Contains(t, cache.deleted, core.SessionAuthUserCachePrefix+"app-1:user-batch")
+
+	cache.deleted = nil
+	require.NoError(t, service.BatchUpdateUsers("agent-1", []string{"app-1"}, AgentPortalBatchUserUpdateRequest{Action: "deduct_time", UserIDs: []string{"user-deduct"}, Value: 8}))
+	session = models.Session{}
+	require.NoError(t, db.Where("session_id = ?", "session-deduct").First(&session).Error)
+	require.Equal(t, models.SessionStatusOnline, session.Status)
+	require.NotContains(t, cache.deleted, core.SessionCachePrefix+"token-deduct")
+	require.Contains(t, cache.deleted, core.SessionAuthUserCachePrefix+"app-1:user-deduct")
+
+	cache.deleted = nil
+	require.NoError(t, service.UpdatePasswordHash("agent-1", "user-password", "hash-value"))
+	session = models.Session{}
+	require.NoError(t, db.Where("session_id = ?", "session-password").First(&session).Error)
+	require.Equal(t, models.SessionStatusOffline, session.Status)
+	require.Contains(t, cache.deleted, core.SessionCachePrefix+"token-password")
+	require.Contains(t, cache.deleted, core.SessionAuthUserCachePrefix+"app-1:user-password")
+
+	cache.deleted = nil
+	require.NoError(t, service.DeleteUser("agent-1", "user-delete"))
+	var sessionCount int64
+	require.NoError(t, db.Model(&models.Session{}).Where("user_id = ?", "user-delete").Count(&sessionCount).Error)
+	require.Zero(t, sessionCount)
+	require.Contains(t, cache.deleted, core.SessionCachePrefix+"token-delete")
+	require.Contains(t, cache.deleted, core.SessionAuthUserCachePrefix+"app-1:user-delete")
 }
 
 func TestAgentPortalUserServicePasswordAndManualResetCode(t *testing.T) {
