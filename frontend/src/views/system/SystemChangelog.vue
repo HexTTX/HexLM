@@ -345,7 +345,7 @@ const handleDelete = async (log: VersionLog) => {
         </div>
     </Teleport>
 
-    <div class="flex-1 overflow-y-auto p-4 space-y-4 animate-in fade-in duration-300">
+    <div data-testid="system-changelog-page" class="flex-1 overflow-y-auto p-3 md:p-4 space-y-3 md:space-y-4 animate-in fade-in duration-300">
         <!-- 统计 -->
         <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
             <Card class="shadow-none border-muted">

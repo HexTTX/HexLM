@@ -381,7 +381,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-    <div class="flex-1 overflow-y-auto p-4 space-y-4 animate-in fade-in duration-300">
+    <div data-testid="system-status-page" class="flex-1 overflow-y-auto p-3 md:p-4 space-y-3 md:space-y-4 animate-in fade-in duration-300">
         <!-- 工具栏 Teleport 到 Tabs 右侧 -->
         <Teleport to="#page-header-actions" defer>
             <!-- 刷新模式选择 -->

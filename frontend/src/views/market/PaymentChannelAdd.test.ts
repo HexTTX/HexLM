@@ -116,6 +116,7 @@ describe('PaymentChannelAdd', () => {
   it('validates missing channel, name and required config', async () => {
     const wrapper = await mountAdd()
 
+    expect(wrapper.get('[data-testid="payment-channel-add-page"]').classes()).toEqual(expect.arrayContaining(['p-3', 'md:p-4']))
     expect(exactButtonByText(wrapper, '保存渠道').attributes('disabled')).toBeDefined()
 
     await channelType(wrapper, '微信支付').trigger('click')

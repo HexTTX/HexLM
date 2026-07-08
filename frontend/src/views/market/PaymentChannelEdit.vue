@@ -282,7 +282,7 @@ watch(() => route.params.id, (newId) => {
 
 <template>
     <div class="flex flex-col h-full">
-        <div class="flex-1 overflow-y-auto p-4 space-y-4 animate-in fade-in duration-300">
+        <div data-testid="payment-channel-edit-page" class="flex-1 overflow-y-auto p-3 md:p-4 space-y-3 md:space-y-4 animate-in fade-in duration-300">
             <!-- 渠道类型显示 -->
             <Card class="shadow-none border-muted">
                 <CardContent class="p-4">

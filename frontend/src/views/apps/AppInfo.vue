@@ -1361,7 +1361,7 @@ onUnmounted(() => {
         <ListLoadingState v-if="loading" class="flex-1 py-20" message="正在加载应用配置..." />
 
         <!-- 1. 独立滚动的内容区 -->
-        <div v-else-if="app" class="flex-1 overflow-y-auto p-4 space-y-3 animate-in fade-in duration-300">
+        <div v-else-if="app" class="flex-1 overflow-y-auto p-3 md:p-4 space-y-3 animate-in fade-in duration-300">
 
             <!-- 终端标识 -->
             <div class="flex items-center space-x-3 opacity-70 mb-2">

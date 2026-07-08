@@ -1126,7 +1126,7 @@ onMounted(() => {
 
 <template>
     <div
-        class="flex flex-1 overflow-y-auto p-4"
+        class="flex flex-1 overflow-y-auto p-3 md:p-4"
         data-testid="system-webhooks-page"
     >
         <div

@@ -186,6 +186,7 @@ describe('SystemChangelog', () => {
   it('loads changelog list debug state stats and renders expanded version details', async () => {
     const wrapper = await mountSystemChangelog()
 
+    expect(wrapper.get('[data-testid="system-changelog-page"]').classes()).toEqual(expect.arrayContaining(['p-3', 'md:p-4']))
     expect(mockedApiGet).toHaveBeenCalledWith('system/changelog', { params: { page: 1 } })
     expect(mockedApiGet).toHaveBeenCalledWith('system/debug-mode')
     expect(wrapper.text()).toContain('版本总数')

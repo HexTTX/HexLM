@@ -154,6 +154,7 @@ describe('SystemStatus', () => {
     setupUser('admin')
     const wrapper = await mountSystemStatus()
 
+    expect(wrapper.get('[data-testid="system-status-page"]').classes()).toEqual(expect.arrayContaining(['p-3', 'md:p-4']))
     expect(mockedApiGet).toHaveBeenCalledWith('/system/metrics')
     expect(mockedApiGet).toHaveBeenCalledWith('/system/services')
     expect(mockedApiGet).not.toHaveBeenCalledWith('system/security')

@@ -135,6 +135,7 @@ describe('SystemSettings', () => {
     await flushPromises()
 
     expect(wrapper.find('[data-testid="system-settings-page"]').exists()).toBe(true)
+    expect(wrapper.get('[data-testid="system-settings-page"]').classes()).toEqual(expect.arrayContaining(['p-3', 'md:p-4']))
     expect(wrapper.find('[data-testid="system-settings-nav"]').exists()).toBe(true)
 
     const tabs = wrapper.findAll('[data-testid^="system-settings-tab-"]')

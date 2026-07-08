@@ -88,6 +88,7 @@ describe('SystemAbout', () => {
   it('loads system about information and renders all sections', async () => {
     const wrapper = await mountSystemAbout()
 
+    expect(wrapper.get('[data-testid="system-about-page"]').classes()).toEqual(expect.arrayContaining(['p-3', 'md:p-4']))
     expect(mockedApiGet).toHaveBeenCalledWith('system/about')
     expect(wrapper.text()).toContain('HexLM')
     expect(wrapper.text()).toContain('v3.3.0')

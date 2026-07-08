@@ -116,7 +116,7 @@ onMounted(() => {
 </script>
 
 <template>
-    <div class="flex-1 overflow-y-auto p-4 space-y-4 animate-in fade-in duration-300">
+    <div data-testid="system-about-page" class="flex-1 overflow-y-auto p-3 md:p-4 space-y-3 md:space-y-4 animate-in fade-in duration-300">
         <!-- 加载状态 -->
         <div v-if="loading" class="flex items-center justify-center h-64">
             <Loader2 class="w-8 h-8 animate-spin text-muted-foreground" />

@@ -37,7 +37,7 @@ const settingsTabs: SettingsTab[] = [
 </script>
 
 <template>
-    <div class="flex flex-1 overflow-y-auto p-4" data-testid="system-settings-page">
+    <div class="flex flex-1 overflow-y-auto p-3 md:p-4" data-testid="system-settings-page">
         <div class="flex flex-1 flex-col items-stretch gap-4 xl:flex-row">
             <aside class="flex w-full shrink-0 xl:w-44" data-testid="system-settings-nav">
                 <div class="flex flex-1 flex-col rounded-lg border border-border/70 bg-card text-card-foreground shadow-sm">

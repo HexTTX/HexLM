@@ -346,7 +346,7 @@ onMounted(() => {
         <p class="text-sm mt-2">请联系管理员获取相关权限</p>
     </div>
 
-    <div v-else class="flex-1 overflow-y-auto p-4 animate-in fade-in duration-300">
+    <div v-else data-testid="system-notify-page" class="flex-1 overflow-y-auto p-3 md:p-4 animate-in fade-in duration-300">
         <ListErrorState
             v-if="loadError && !hasLoadedConfig"
             title="通知配置暂时不可用"

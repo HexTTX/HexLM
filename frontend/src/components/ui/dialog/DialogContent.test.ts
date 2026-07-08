@@ -30,6 +30,11 @@ describe('DialogContent', () => {
     expect(content).not.toBeNull()
     expect(content?.getAttribute('aria-label')).toBe('Probe dialog')
     expect(content?.textContent).toContain('Probe')
+    expect(content?.className).toContain('w-[calc(100vw-1rem)]')
+    expect(content?.className).toContain('max-h-[calc(100dvh-1rem)]')
+    expect(content?.className).toContain('overflow-y-auto')
+    expect(content?.className).toContain('p-4')
+    expect(content?.className).toContain('sm:p-6')
 
     wrapper.unmount()
   })

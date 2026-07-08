@@ -174,6 +174,7 @@ describe('SystemWebhooks', () => {
     await flushPromises()
 
     expect(wrapper.find('[data-testid="system-webhooks-page"]').exists()).toBe(true)
+    expect(wrapper.get('[data-testid="system-webhooks-page"]').classes()).toEqual(expect.arrayContaining(['p-3', 'md:p-4']))
     expect(wrapper.find('[data-testid="system-settings-content-card"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="webhook-channel-panel"]').exists()).toBe(true)
     expect(wrapper.get('[data-testid="webhook-channel-title"]').text()).toBe('钩子渠道')

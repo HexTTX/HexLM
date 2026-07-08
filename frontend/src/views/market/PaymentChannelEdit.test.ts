@@ -178,6 +178,7 @@ describe('PaymentChannelEdit', () => {
   it('loads channel detail by route id and renders fields', async () => {
     const wrapper = await mountEdit()
 
+    expect(wrapper.get('[data-testid="payment-channel-edit-page"]').classes()).toEqual(expect.arrayContaining(['p-3', 'md:p-4']))
     expect(mockedApiGet).toHaveBeenCalledWith('/payment/channels/pay-1')
     expect(wrapper.text()).toContain('微信支付')
     expect(wrapper.text()).toContain('微信扫码、JSAPI、H5、小程序支付')

@@ -150,6 +150,7 @@ describe('SystemNotify', () => {
     setupUser('admin')
     const wrapper = await mountSystemNotify()
 
+    expect(wrapper.get('[data-testid="system-notify-page"]').classes()).toEqual(expect.arrayContaining(['p-3', 'md:p-4']))
     expect(mockedApiGet).toHaveBeenCalledWith('system/configs')
     expect(wrapper.text()).toContain('SMTP 邮箱配置')
     expect(inputByPlaceholder(wrapper, 'smtp.example.com').element.value).toBe('smtp.example.com')
