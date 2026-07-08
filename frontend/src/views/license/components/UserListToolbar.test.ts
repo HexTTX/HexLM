@@ -47,6 +47,12 @@ function manageActionRail() {
   return rail
 }
 
+function manageActionRailTransition() {
+  const transition = document.querySelector<HTMLElement>('[data-testid="user-manage-action-rail-transition"]')
+  if (!transition) throw new Error('Manage action rail transition not found')
+  return transition
+}
+
 function manageActionButtonByText(text: string) {
   const button = Array.from(manageActionRail().querySelectorAll<HTMLButtonElement>('button'))
     .find(item => item.textContent?.trim() === text)
@@ -115,6 +121,9 @@ describe('UserListToolbar', () => {
     await nextTick()
 
     const rail = manageActionRail()
+    const transition = manageActionRailTransition()
+    expect(transition.classList.contains('manage-rail-transition-host')).toBe(true)
+    expect(transition.classList.contains('manage-rail-slide')).toBe(true)
     expect(wrapper.find('[data-testid="user-manage-action-rail"]').exists()).toBe(false)
     for (const cardClass of ['rounded-lg', 'border', 'bg-background/95', 'p-2', 'shadow-lg', 'backdrop-blur']) {
       expect(rail.classList.contains(cardClass)).toBe(false)

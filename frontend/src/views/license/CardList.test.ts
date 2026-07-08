@@ -166,6 +166,12 @@ function manageActionRail() {
   return rail
 }
 
+function manageActionRailTransition() {
+  const transition = document.querySelector<HTMLElement>('[data-testid="card-manage-action-rail-transition"]')
+  if (!transition) throw new Error('Card manage action rail transition not found')
+  return transition
+}
+
 function manageActionButtonByText(text: string) {
   const buttons = Array.from(manageActionRail().querySelectorAll<HTMLButtonElement>('button'))
   const button = buttons.find(item => item.textContent?.trim() === text)
@@ -390,6 +396,9 @@ describe('CardList', () => {
     await buttonByText(wrapper, '管理').trigger('click')
     await flushPromises()
     const rail = manageActionRail()
+    const transition = manageActionRailTransition()
+    expect(transition.classList.contains('manage-rail-transition-host')).toBe(true)
+    expect(transition.classList.contains('manage-rail-slide')).toBe(true)
     expect(wrapper.find('[data-testid="card-manage-action-rail"]').exists()).toBe(false)
     for (const cardClass of ['rounded-lg', 'border', 'bg-background/95', 'p-2', 'shadow-lg', 'backdrop-blur']) {
       expect(rail.classList.contains(cardClass)).toBe(false)
