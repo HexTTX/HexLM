@@ -219,6 +219,8 @@ describe('DocsApi', () => {
     expect(wrapper.text()).toContain('响应示例')
     expect(wrapper.text()).toContain('"name": "HexLM"')
     expect(wrapper.text()).toContain('2 个')
+    expect(wrapper.get('[data-testid="docs-api-group-public"]').classes()).toContain('collapse-panel-transition')
+    expect(wrapper.get('[data-testid="docs-api-group-public"]').classes()).toContain('collapse-panel-fade')
   })
 
   it('searches endpoints and switches selected endpoint', async () => {

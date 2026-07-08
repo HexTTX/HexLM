@@ -475,7 +475,12 @@ onUnmounted(() => {
                 </div>
 
                 <!-- 可折叠内容区域 -->
-                <div v-show="!isServicesCollapsed">
+                <Transition name="collapse-panel-fade">
+                <div
+                    v-show="!isServicesCollapsed"
+                    class="collapse-panel-transition collapse-panel-fade"
+                    data-testid="system-services-collapse"
+                >
                     <div class="p-4 pt-4">
                         <!-- 加载中 -->
                         <ListLoadingState v-if="loadingServices && services.length === 0" message="正在加载服务状态..." />
@@ -518,6 +523,7 @@ onUnmounted(() => {
                         <ListEmptyState v-else :icon="Server" message="暂无服务状态数据" compact />
                     </div>
                 </div>
+                </Transition>
             </CardContent>
         </Card>
 

@@ -3,6 +3,19 @@
 @tailwind utilities;
 
 @layer components {
+  .collapse-panel-fade-enter-active,
+  .collapse-panel-fade-leave-active {
+    transition:
+      opacity 180ms ease,
+      transform 180ms ease;
+  }
+
+  .collapse-panel-fade-enter-from,
+  .collapse-panel-fade-leave-to {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+
   .manage-action-rail--peek {
     --manage-action-button-peek: 2.75rem;
   }

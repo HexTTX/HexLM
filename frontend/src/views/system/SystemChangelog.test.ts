@@ -200,6 +200,8 @@ describe('SystemChangelog', () => {
     expect(wrapper.text()).toContain('修复刷新状态')
     expect(wrapper.text()).toContain('优化构建输出')
     expect(wrapper.text()).not.toContain('强化认证链路')
+    expect(wrapper.get('[data-testid="changelog-version-3.3.0"]').classes()).toContain('collapse-panel-transition')
+    expect(wrapper.get('[data-testid="changelog-version-3.3.0"]').classes()).toContain('collapse-panel-fade')
 
     await buttonByText('v3.2.0').click()
     await flushPromises()

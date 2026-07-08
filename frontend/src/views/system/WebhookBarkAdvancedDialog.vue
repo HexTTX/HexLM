@@ -388,9 +388,10 @@ const applyRecommendedBarkConfig = () => {
                             "
                         />
                     </button>
+                    <Transition name="collapse-panel-fade">
                     <div
                         v-if="barkGroupSettingsOpen"
-                        class="grid gap-3 border-t border-border/60 p-3 md:grid-cols-3"
+                        class="collapse-panel-transition collapse-panel-fade grid gap-3 border-t border-border/60 p-3 md:grid-cols-3"
                         data-testid="webhook-bark-group-settings"
                     >
                         <div
@@ -425,6 +426,7 @@ const applyRecommendedBarkConfig = () => {
                             />
                         </div>
                     </div>
+                    </Transition>
                 </section>
 
                 <section
@@ -451,9 +453,10 @@ const applyRecommendedBarkConfig = () => {
                             "
                         />
                     </button>
+                    <Transition name="collapse-panel-fade">
                     <div
                         v-if="barkExpertSettingsOpen"
-                        class="grid gap-3 border-t border-border/60 p-3 md:grid-cols-2"
+                        class="collapse-panel-transition collapse-panel-fade grid gap-3 border-t border-border/60 p-3 md:grid-cols-2"
                         data-testid="webhook-bark-expert-settings"
                     >
                         <div
@@ -513,6 +516,7 @@ const applyRecommendedBarkConfig = () => {
                             </template>
                         </div>
                     </div>
+                    </Transition>
                 </section>
             </div>
             <DialogFooter>

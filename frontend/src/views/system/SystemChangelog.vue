@@ -425,7 +425,12 @@ const handleDelete = async (log: VersionLog) => {
                         </div>
                     </button>
 
-                    <div v-if="expandedVersions.includes(log.version)" class="px-4 pb-4 border-t">
+                    <Transition name="collapse-panel-fade">
+                    <div
+                        v-if="expandedVersions.includes(log.version)"
+                        class="collapse-panel-transition collapse-panel-fade px-4 pb-4 border-t"
+                        :data-testid="`changelog-version-${log.version}`"
+                    >
                         <div class="pt-4 space-y-2">
                             <div v-for="(change, idx) in log.changes" :key="idx"
                                 class="flex items-start space-x-3 p-2 rounded-lg hover:bg-background/70 transition-colors">
@@ -437,6 +442,7 @@ const handleDelete = async (log: VersionLog) => {
                             </div>
                         </div>
                     </div>
+                    </Transition>
                 </CardContent>
             </Card>
         </div>
@@ -680,4 +686,5 @@ input.changelog-date-input[type="date"]::-webkit-calendar-picker-indicator {
 input.changelog-date-input[type="date"]::-webkit-calendar-picker-indicator:hover {
     opacity: 1;
 }
+
 </style>

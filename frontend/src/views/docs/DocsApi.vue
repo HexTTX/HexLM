@@ -635,7 +635,12 @@ onMounted(() => {
                             <Badge variant="secondary" class="text-[10px] shrink-0">{{ group.endpoints.length }}</Badge>
                         </button>
 
-                        <div v-if="isGroupExpanded(group.id)" class="ml-4 space-y-1">
+                        <Transition name="collapse-panel-fade">
+                        <div
+                            v-if="isGroupExpanded(group.id)"
+                            class="collapse-panel-transition collapse-panel-fade ml-4 space-y-1"
+                            :data-testid="`docs-api-group-${group.id}`"
+                        >
                             <button v-for="endpoint in group.endpoints" :key="endpointKey(endpoint)" @click="selectEndpoint(endpoint)"
                                 :class="cn('w-full flex items-center space-x-2 p-2 rounded-lg text-left transition-colors',
                                     isSelectedEndpoint(endpoint) ? 'bg-primary/10' : 'hover:bg-background/70')">
@@ -646,6 +651,7 @@ onMounted(() => {
                                 <Lock v-if="endpoint.auth" class="w-3 h-3 text-amber-500 shrink-0" />
                             </button>
                         </div>
+                        </Transition>
                     </div>
                 </div>
             </div>
