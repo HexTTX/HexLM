@@ -428,7 +428,7 @@ const showHelp = () => {
         />
 
         <!-- 会话列表 -->
-        <div v-else-if="filteredSessions.length > 0" class="space-y-4">
+        <div v-else-if="filteredSessions.length > 0" data-testid="session-card-list" class="space-y-3 sm:space-y-4">
             <StaleDataAlert
                 v-if="loadError"
                 :title="`当前显示的是上次成功加载的${sessionListLabel}`"
@@ -441,13 +441,14 @@ const showHelp = () => {
                     <div
                         v-for="session in filteredSessions"
                         :key="session.id"
+                        data-testid="session-card"
                         :class="cn(
-                            'group p-4 hover:bg-muted/30 hover:scale-[1.002] transition-all duration-200',
+                            'group p-3 hover:bg-muted/30 hover:scale-[1.002] transition-all duration-200 sm:p-4',
                             'border-b last:border-b-0',
                             session.status === 'online' && 'border-l-4 border-l-green-500'
                         )"
                     >
-                        <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+                        <div data-testid="session-card-main" class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
                             <div class="min-w-0">
                                 <div class="flex items-center gap-2">
                                     <div class="relative min-w-0">
@@ -476,9 +477,9 @@ const showHelp = () => {
                                 </div>
                             </div>
 
-                            <div class="flex w-full shrink-0 items-center justify-between gap-3 sm:w-auto sm:justify-end sm:gap-6">
-                                <div class="text-right">
-                                    <div class="flex items-center justify-end gap-3 text-sm">
+                            <div data-testid="session-card-metrics" class="grid w-full shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-3 sm:flex sm:w-auto sm:justify-end sm:gap-6">
+                                <div class="min-w-0 text-left sm:text-right">
+                                    <div class="flex flex-col items-start gap-1 text-sm sm:flex-row sm:items-center sm:justify-end sm:gap-3">
                                         <span class="flex items-center text-blue-600">
                                             <Clock class="w-3.5 h-3.5 mr-1" /> 时长 {{ formatDuration(session.duration) }}
                                         </span>
@@ -486,7 +487,7 @@ const showHelp = () => {
                                             <Zap class="w-3.5 h-3.5 mr-1" /> 版本 {{ session.version }}
                                         </span>
                                     </div>
-                                    <p class="mt-0.5 text-[10px] text-muted-foreground">
+                                    <p class="mt-0.5 truncate text-[10px] text-muted-foreground">
                                         活跃于 {{ getTimeSince(session.last_active) }}
                                     </p>
                                 </div>
@@ -526,7 +527,7 @@ const showHelp = () => {
             </DialogHeader>
             <div v-if="selectedSession" class="space-y-4">
                 <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
-                    <div class="grid grid-cols-2 gap-4 text-sm">
+                    <div data-testid="session-detail-user-grid" class="grid grid-cols-1 gap-4 text-sm sm:grid-cols-2">
                         <div class="space-y-1 sm:col-span-2">
                             <p class="text-muted-foreground">用户ID</p>
                             <UserIdentity :seed="selectedSession.user_id" :name="selectedSession.username" :id-text="selectedSession.user_id" />
@@ -547,7 +548,7 @@ const showHelp = () => {
                     </span>
                 </div>
                 <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
-                    <div class="grid grid-cols-2 gap-4 text-sm">
+                    <div data-testid="session-detail-device-grid" class="grid grid-cols-1 gap-4 text-sm sm:grid-cols-2">
                         <div class="space-y-1">
                             <p class="text-muted-foreground">设备</p>
                             <p class="font-medium">{{ selectedSession.device }}</p>
@@ -566,7 +567,7 @@ const showHelp = () => {
                     </span>
                 </div>
                 <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
-                    <div class="grid grid-cols-2 gap-4 text-sm">
+                    <div data-testid="session-detail-time-grid" class="grid grid-cols-1 gap-4 text-sm sm:grid-cols-2">
                         <div class="space-y-1">
                             <p class="text-muted-foreground">登录时间</p>
                             <p class="font-medium">{{ formatDateTime(selectedSession.login_at) }}</p>

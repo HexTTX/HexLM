@@ -201,6 +201,24 @@ describe('SessionMonitor', () => {
       'p-3',
       'md:p-4'
     ]))
+    expect(wrapper.get('[data-testid="session-card-list"]').classes()).toEqual(expect.arrayContaining([
+      'space-y-3',
+      'sm:space-y-4'
+    ]))
+    const firstSessionCard = wrapper.findAll('[data-testid="session-card"]')[0]!
+    expect(firstSessionCard.classes()).toEqual(expect.arrayContaining([
+      'p-3',
+      'sm:p-4'
+    ]))
+    expect(firstSessionCard.get('[data-testid="session-card-main"]').classes()).toEqual(expect.arrayContaining([
+      'flex-col',
+      'sm:flex-row'
+    ]))
+    expect(firstSessionCard.get('[data-testid="session-card-metrics"]').classes()).toEqual(expect.arrayContaining([
+      'grid',
+      'grid-cols-[minmax(0,1fr)_auto]',
+      'sm:flex'
+    ]))
   })
 
   it('reloads sessions with keyword and status filters', async () => {
@@ -321,6 +339,18 @@ describe('SessionMonitor', () => {
     expect(wrapper.text()).toContain('会话详情')
     expect(wrapper.text()).toContain('用户ID')
     expect(wrapper.findAllComponents(IPLocationText).some(component => component.props('locationOnly') === true)).toBe(true)
+    expect(wrapper.get('[data-testid="session-detail-user-grid"]').classes()).toEqual(expect.arrayContaining([
+      'grid-cols-1',
+      'sm:grid-cols-2'
+    ]))
+    expect(wrapper.get('[data-testid="session-detail-device-grid"]').classes()).toEqual(expect.arrayContaining([
+      'grid-cols-1',
+      'sm:grid-cols-2'
+    ]))
+    expect(wrapper.get('[data-testid="session-detail-time-grid"]').classes()).toEqual(expect.arrayContaining([
+      'grid-cols-1',
+      'sm:grid-cols-2'
+    ]))
 
     await buttonByText(wrapper, '强制下线').trigger('click')
     await flushPromises()
