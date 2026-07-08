@@ -182,4 +182,53 @@ describe('AppVersionManagementPanel', () => {
     expect(wrapper.emitted('exit-drag-mode')).toHaveLength(1)
     expect(wrapper.emitted('delete-version')?.[0]).toEqual([version])
   })
+
+  it('keeps version management usable in phone portrait layout', () => {
+    const wrapper = mountVersionPanel()
+
+    expect(wrapper.get('[data-testid="version-history-header"]').classes()).toEqual(expect.arrayContaining([
+      'flex-col',
+      'sm:flex-row',
+      'items-stretch',
+      'sm:items-center'
+    ]))
+    expect(wrapper.get('[data-testid="version-history-helper"]').classes()).toEqual(expect.arrayContaining([
+      'flex-col',
+      'sm:flex-row',
+      'items-stretch',
+      'sm:items-center'
+    ]))
+    expect(wrapper.get('[data-testid="version-summary-grid"]').classes()).toEqual(expect.arrayContaining([
+      'grid-cols-3',
+      'sm:gap-2'
+    ]))
+    const summaryCards = wrapper.findAll('[data-testid="version-summary-card"]')
+    expect(summaryCards).toHaveLength(3)
+    for (const card of summaryCards) {
+      expect(card.classes()).toEqual(expect.arrayContaining([
+        'flex',
+        'items-center',
+        'justify-between'
+      ]))
+      expect(card.classes()).not.toContain('flex-col')
+    }
+    expect(wrapper.get('[data-testid="version-key-row"]').classes()).toEqual(expect.arrayContaining([
+      'flex-col',
+      'sm:flex-row'
+    ]))
+    const keyValue = wrapper.get('[data-testid="version-key-value"]')
+    expect(keyValue.classes()).toContain('truncate')
+    expect(keyValue.classes()).not.toContain('break-all')
+    expect(wrapper.get('[data-testid="version-key-actions"]').classes()).toEqual(expect.arrayContaining([
+      'grid',
+      'grid-cols-4',
+      'sm:flex'
+    ]))
+    expect(wrapper.get('[data-testid="version-publish-grid"]').classes()).toEqual(expect.arrayContaining([
+      'grid',
+      'gap-2',
+      'sm:grid-cols-2',
+      'md:grid-cols-3'
+    ]))
+  })
 })

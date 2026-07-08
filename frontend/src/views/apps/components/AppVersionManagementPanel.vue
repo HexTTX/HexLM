@@ -172,29 +172,29 @@ const handleVersionFileSelect = (event: Event) => {
                         class="min-w-0 space-y-4 xl:h-full xl:min-h-0 xl:overflow-y-auto xl:pr-1 xl:[scrollbar-gutter:stable]"
                         :style="historyPanelStyle">
                         <div class="p-3 rounded-lg border">
-                            <div class="flex items-center justify-between gap-3 mb-3">
+                            <div data-testid="version-history-header" class="flex flex-col items-stretch gap-2 mb-3 sm:flex-row sm:items-center sm:justify-between">
                                 <Label class="text-[10px] font-bold text-sky-700 uppercase tracking-wider flex items-center">
                                     <History class="w-3 h-3 mr-1.5" /> 版本历史
                                 </Label>
-                                <div class="flex items-center gap-2">
-                                    <span class="text-[10px] text-muted-foreground">长按版本卡片进入排序模式</span>
+                                <div data-testid="version-history-helper" class="flex flex-col items-stretch gap-1 sm:flex-row sm:items-center sm:gap-2">
+                                    <span class="text-[10px] leading-tight text-muted-foreground sm:text-right">长按版本卡片进入排序模式</span>
                                     <Button v-if="props.versionDragMode" size="sm" @click="emit('exit-drag-mode')"
-                                        class="h-7 text-[10px] px-3 font-bold shadow-md bg-primary hover:bg-primary/90 hover:shadow-lg hover:shadow-primary/20 text-primary-foreground transition-all duration-200">
+                                        class="h-7 w-full justify-center text-[10px] px-3 font-bold shadow-md bg-primary hover:bg-primary/90 hover:shadow-lg hover:shadow-primary/20 text-primary-foreground transition-all duration-200 sm:w-auto">
                                         <XCircle class="w-3 h-3 mr-1.5" /> 退出排序
                                     </Button>
                                 </div>
                             </div>
-                            <div class="grid sm:grid-cols-3 gap-2">
-                                <div class="flex items-center justify-between gap-3 rounded-lg border border-border/50 bg-background/70 px-3 py-2">
-                                    <div class="text-[9px] font-bold uppercase tracking-wider text-muted-foreground">版本总数</div>
+                            <div data-testid="version-summary-grid" class="grid grid-cols-3 gap-1.5 sm:gap-2">
+                                <div data-testid="version-summary-card" class="flex items-center justify-between gap-2 rounded-lg border border-border/50 bg-background/70 px-2 py-2 sm:gap-3 sm:px-3">
+                                    <div class="whitespace-nowrap text-[9px] font-bold uppercase tracking-wider text-muted-foreground">版本总数</div>
                                     <div class="text-sm font-black text-foreground">{{ props.versions.length }}</div>
                                 </div>
-                                <div class="flex items-center justify-between gap-3 rounded-lg border border-green-500/20 bg-green-500/10 px-3 py-2">
-                                    <div class="text-[9px] font-bold uppercase tracking-wider text-muted-foreground">已启用</div>
+                                <div data-testid="version-summary-card" class="flex items-center justify-between gap-2 rounded-lg border border-green-500/20 bg-green-500/10 px-2 py-2 sm:gap-3 sm:px-3">
+                                    <div class="whitespace-nowrap text-[9px] font-bold uppercase tracking-wider text-muted-foreground">已启用</div>
                                     <div class="text-sm font-black text-green-600">{{ props.versions.filter(v => v.status === 'active').length }}</div>
                                 </div>
-                                <div class="flex items-center justify-between gap-3 rounded-lg border border-destructive/20 bg-destructive/10 px-3 py-2">
-                                    <div class="text-[9px] font-bold uppercase tracking-wider text-muted-foreground">强制更新</div>
+                                <div data-testid="version-summary-card" class="flex items-center justify-between gap-2 rounded-lg border border-destructive/20 bg-destructive/10 px-2 py-2 sm:gap-3 sm:px-3">
+                                    <div class="whitespace-nowrap text-[9px] font-bold uppercase tracking-wider text-muted-foreground">强制更新</div>
                                     <div class="text-sm font-black text-destructive">{{ props.versions.filter(v => v.force_update).length }}</div>
                                 </div>
                             </div>
@@ -284,9 +284,9 @@ const handleVersionFileSelect = (event: Event) => {
                                         </Label>
                                         <span class="text-[10px] text-muted-foreground">{{ new Date(version.created_at).toLocaleDateString('zh-CN') }}</span>
                                     </div>
-                                    <div class="mt-1 flex items-center gap-1">
-                                        <div :class="cn(
-                                            'min-w-0 flex-1 text-[10px] bg-muted/10 px-1.5 py-0.5 rounded font-mono break-all',
+                                    <div data-testid="version-key-row" class="mt-1 flex flex-col gap-1.5 sm:flex-row sm:items-center sm:gap-1">
+                                        <div data-testid="version-key-value" :class="cn(
+                                            'min-w-0 flex-1 truncate text-[10px] bg-muted/10 px-1.5 py-0.5 rounded font-mono',
                                             props.showSecret ? 'select-all' : 'select-none cursor-not-allowed'
                                         )">
                                             <DecryptedText
@@ -297,17 +297,17 @@ const handleVersionFileSelect = (event: Event) => {
                                             />
                                             <span v-else>-</span>
                                         </div>
-                                        <div class="flex items-center gap-1.5 shrink-0">
-                                            <TooltipButton variant="ghost" size="sm" class="h-5 w-5 p-0" :label="props.showSecret ? '隐藏密钥' : '显示密钥'" @click.stop="emit('reveal-version-key')">
+                                        <div data-testid="version-key-actions" class="grid grid-cols-4 gap-1 sm:flex sm:items-center sm:gap-1.5 sm:shrink-0">
+                                            <TooltipButton variant="ghost" size="sm" class="h-5 w-full p-0 sm:w-5" :label="props.showSecret ? '隐藏密钥' : '显示密钥'" @click.stop="emit('reveal-version-key')">
                                                 <component :is="props.showSecret ? EyeOff : Eye" class="w-3 h-3" />
                                             </TooltipButton>
-                                            <TooltipButton variant="ghost" size="sm" class="h-5 w-5 p-0" label="重置密钥" :disabled="props.versionKeyResettingId === version.id" @click.stop="emit('reset-version-key', version)">
+                                            <TooltipButton variant="ghost" size="sm" class="h-5 w-full p-0 sm:w-5" label="重置密钥" :disabled="props.versionKeyResettingId === version.id" @click.stop="emit('reset-version-key', version)">
                                                 <RotateCw class="w-3 h-3" />
                                             </TooltipButton>
-                                            <TooltipButton variant="ghost" size="sm" class="h-5 w-5 p-0" label="编辑密钥" @click.stop="emit('edit-version-key', version)">
+                                            <TooltipButton variant="ghost" size="sm" class="h-5 w-full p-0 sm:w-5" label="编辑密钥" @click.stop="emit('edit-version-key', version)">
                                                 <Pencil class="w-3 h-3" />
                                             </TooltipButton>
-                                            <TooltipButton v-if="version.version_key" variant="ghost" size="sm" class="h-5 w-5 p-0" label="复制密钥" @click.stop="emit('copy-version-key', version.version_key)">
+                                            <TooltipButton v-if="version.version_key" variant="ghost" size="sm" class="h-5 w-full p-0 sm:w-5" label="复制密钥" @click.stop="emit('copy-version-key', version.version_key)">
                                                 <Copy class="w-3 h-3" />
                                             </TooltipButton>
                                         </div>
@@ -329,7 +329,7 @@ const handleVersionFileSelect = (event: Event) => {
                                 </Label>
                                 <p class="ml-auto text-right text-[10px] leading-tight text-muted-foreground">选择上传安装包或使用外部下载链接</p>
                             </div>
-                            <div class="grid grid-cols-2 md:grid-cols-3 gap-3">
+                            <div data-testid="version-publish-grid" class="grid gap-2 sm:grid-cols-2 sm:gap-3 md:grid-cols-3">
                                 <div class="space-y-1">
                                     <Label class="block text-[9px] font-bold text-muted-foreground uppercase">版本号 *</Label>
                                     <Input :model-value="props.newVersion.version" placeholder="1.0.0" :class="['h-9 text-sm', props.dialogInputClass]" @update:model-value="emit('update:new-version-field', 'version', String($event))" />
@@ -387,7 +387,7 @@ const handleVersionFileSelect = (event: Event) => {
                                 </Label>
                                 <span class="text-[10px] text-muted-foreground text-right">外部 CDN 或对象存储</span>
                             </div>
-                            <div class="grid grid-cols-[minmax(0,2fr)_minmax(110px,1fr)] gap-2">
+                            <div class="grid gap-2 sm:grid-cols-[minmax(0,2fr)_minmax(110px,1fr)]">
                                 <div class="space-y-1">
                                     <Label class="text-[9px] font-bold text-muted-foreground uppercase">下载链接 *</Label>
                                     <Input :model-value="props.newVersion.download_url" placeholder="https://example.com/app-v1.0.exe" :class="['h-9 text-sm', props.dialogInputClass]" @update:model-value="emit('update:new-version-field', 'download_url', String($event))" />
