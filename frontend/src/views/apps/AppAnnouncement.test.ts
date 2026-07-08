@@ -52,10 +52,10 @@ vi.mock('@/components/ui/dialog', () => ({
 }))
 
 vi.mock('@/components/ui/tabs', () => ({
-  Tabs: { template: '<div><slot /></div>' },
-  TabsContent: { template: '<section><slot /></section>' },
-  TabsList: { template: '<div><slot /></div>' },
-  TabsTrigger: { template: '<button type="button"><slot /></button>' }
+  Tabs: { template: '<div v-bind="$attrs"><slot /></div>' },
+  TabsContent: { template: '<section v-bind="$attrs"><slot /></section>' },
+  TabsList: { template: '<div v-bind="$attrs"><slot /></div>' },
+  TabsTrigger: { template: '<button type="button" v-bind="$attrs"><slot /></button>' }
 }))
 
 vi.mock('@/components/ui/select', () => ({
@@ -277,6 +277,42 @@ describe('AppAnnouncement', () => {
     expect(wrapper.text()).toContain('app-1')
     expect(wrapper.text()).toContain('维护通知')
     expect(wrapper.text()).toContain('定时维护')
+  })
+
+  it('keeps announcement shell usable in phone portrait layout', async () => {
+    const wrapper = await mountAppAnnouncement()
+
+    expect(wrapper.get('[data-testid="announcement-identity"]').classes()).toEqual(expect.arrayContaining([
+      'flex-row',
+      'gap-2'
+    ]))
+    expect(wrapper.get('[data-testid="announcement-title-row"]').classes()).toEqual(expect.arrayContaining([
+      'flex-1',
+      'min-w-0'
+    ]))
+    expect(wrapper.get('[data-testid="announcement-title"]').classes()).toEqual(expect.arrayContaining([
+      'min-w-0',
+      'truncate'
+    ]))
+    expect(wrapper.get('[data-testid="announcement-app-id"]').classes()).toEqual(expect.arrayContaining([
+      'shrink-0',
+      'truncate',
+      'sm:hidden'
+    ]))
+    expect(wrapper.get('[data-testid="announcement-app-id-desktop"]').classes()).toEqual(expect.arrayContaining([
+      'hidden',
+      'sm:inline-flex'
+    ]))
+    expect(wrapper.get('[data-testid="announcement-tabs-scroll"]').classes()).toContain('overflow-x-auto')
+    expect(wrapper.get('[data-testid="announcement-tabs-list"]').classes()).toEqual(expect.arrayContaining([
+      'grid',
+      'grid-cols-3',
+      'w-full'
+    ]))
+    expect(wrapper.get('[data-testid="announcement-footer-status"]').classes()).toEqual(expect.arrayContaining([
+      'hidden',
+      'sm:flex'
+    ]))
   })
 
   it('shows warning when title or content is missing', async () => {
@@ -606,6 +642,23 @@ describe('AppAnnouncement', () => {
 
     expect(wrapper.text()).toContain('公告历史')
     expect(wrapper.text()).toContain('历史公告')
+
+    expect(wrapper.get('[data-testid="announcement-history-toolbar"]').classes()).toEqual(expect.arrayContaining([
+      'flex-col',
+      'sm:flex-row'
+    ]))
+    expect(wrapper.get('[data-testid="announcement-history-filter-row"]').classes()).toEqual(expect.arrayContaining([
+      'grid',
+      'grid-cols-[minmax(0,1fr)_auto]'
+    ]))
+    expect(wrapper.get('[data-testid="announcement-history-card-layout"]').classes()).toEqual(expect.arrayContaining([
+      'flex-col',
+      'sm:flex-row'
+    ]))
+    expect(wrapper.get('[data-testid="announcement-history-meta"]').classes()).toEqual(expect.arrayContaining([
+      'flex-col',
+      'sm:flex-row'
+    ]))
 
     await inputByPlaceholder(wrapper, '搜索公告标题或内容...')!.setValue('历史')
     await exactButtonByText(wrapper, '待发送').trigger('click')

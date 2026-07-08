@@ -94,35 +94,33 @@ const getCategoryLabel = (category: string) => {
 <template>
     <Card class="shadow-none border-muted/50 bg-card/40 backdrop-blur-sm">
         <CardHeader class="pb-2">
-            <CardTitle class="text-base font-bold flex items-center justify-between">
-                <span class="flex items-center">
+            <div data-testid="announcement-queue-header" class="flex items-center justify-between gap-2">
+                <CardTitle data-testid="announcement-queue-title" class="min-w-0 truncate text-base font-bold flex items-center">
                     <ListTodo class="w-4 h-4 mr-2 text-primary" /> 定时任务队列
-                </span>
-                <div class="flex items-center space-x-2">
-                    <div class="flex items-center space-x-3 text-xs">
-                        <span class="flex items-center text-amber-500">
-                            <Timer class="w-3 h-3 mr-1" /> {{ props.stats.pending }}
-                        </span>
-                        <span class="flex items-center text-blue-500">
-                            <Rocket class="w-3 h-3 mr-1" /> {{ props.stats.sending }}
-                        </span>
-                        <span class="flex items-center text-green-500">
-                            <CheckCircle2 class="w-3 h-3 mr-1" /> {{ props.stats.completed }}
-                        </span>
-                        <span v-if="props.stats.failed > 0" class="flex items-center text-red-500">
-                            <AlertCircle class="w-3 h-3 mr-1" /> {{ props.stats.failed }}
-                        </span>
-                    </div>
-                    <Lightbulb
-                        class="w-4 h-4 text-amber-400/60 hover:text-amber-400 cursor-pointer transition-colors"
-                        @click="emit('show-help')"
-                    />
-                </div>
-            </CardTitle>
+                </CardTitle>
+                <Lightbulb
+                    class="w-4 h-4 shrink-0 text-amber-400/60 hover:text-amber-400 cursor-pointer transition-colors"
+                    @click="emit('show-help')"
+                />
+            </div>
         </CardHeader>
         <CardContent>
-            <div class="flex justify-end mb-3">
-                <Button variant="outline" size="sm" class="h-8 text-xs" :disabled="props.loading" @click="emit('refresh')">
+            <div data-testid="announcement-queue-toolbar" class="flex items-center justify-between gap-2 mb-3 rounded-lg border border-border/40 bg-background/45 px-3 py-2">
+                <div data-testid="announcement-queue-stats" class="flex min-w-0 items-center gap-3 text-xs">
+                    <span class="flex items-center text-amber-500">
+                        <Timer class="w-3 h-3 mr-1" /> {{ props.stats.pending }}
+                    </span>
+                    <span class="flex items-center text-blue-500">
+                        <Rocket class="w-3 h-3 mr-1" /> {{ props.stats.sending }}
+                    </span>
+                    <span class="flex items-center text-green-500">
+                        <CheckCircle2 class="w-3 h-3 mr-1" /> {{ props.stats.completed }}
+                    </span>
+                    <span v-if="props.stats.failed > 0" class="flex items-center text-red-500">
+                        <AlertCircle class="w-3 h-3 mr-1" /> {{ props.stats.failed }}
+                    </span>
+                </div>
+                <Button variant="outline" size="sm" class="h-8 shrink-0 text-xs" :disabled="props.loading" @click="emit('refresh')">
                     <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': props.loading }" />
                     刷新队列
                 </Button>
@@ -152,10 +150,10 @@ const getCategoryLabel = (category: string) => {
                     :key="task.id"
                     :class="cn('p-4 rounded-lg border transition-all', task.status === 'sending' ? 'border-blue-500/30 bg-blue-500/5' : task.status === 'completed' ? 'border-green-500/30 bg-green-500/5' : task.status === 'failed' ? 'border-red-500/30 bg-red-500/5' : 'border-border/50 bg-background/70 hover:border-primary/20 hover:bg-background/90')"
                 >
-                    <div class="flex items-start justify-between">
+                    <div data-testid="announcement-task-card-layout" class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                         <div class="flex-1 min-w-0">
-                            <div class="flex items-center space-x-2">
-                                <component :is="taskStatusConfig[task.status].icon" :class="cn('w-4 h-4', taskStatusConfig[task.status].color)" />
+                            <div data-testid="announcement-task-title-row" class="flex flex-wrap items-center gap-1.5">
+                                <component :is="taskStatusConfig[task.status].icon" :class="cn('w-4 h-4 shrink-0', taskStatusConfig[task.status].color)" />
                                 <h4 class="font-bold text-sm truncate">{{ task.title }}</h4>
                                 <Badge :class="cn('text-[10px] h-5', taskStatusConfig[task.status].bg, taskStatusConfig[task.status].color)">
                                     {{ taskStatusConfig[task.status].label }}
@@ -166,7 +164,7 @@ const getCategoryLabel = (category: string) => {
                             <p class="text-xs text-muted-foreground mt-1.5 line-clamp-1">{{ task.content }}</p>
 
                             <div class="mt-3 space-y-2">
-                                <div v-if="task.status === 'pending' || task.status === 'paused'" class="flex items-center space-x-2">
+                                <div v-if="task.status === 'pending' || task.status === 'paused'" class="flex flex-wrap items-center gap-1.5 sm:gap-2">
                                     <Clock :class="cn('w-3.5 h-3.5', props.getCountdown(task.scheduled_at).expired ? 'text-red-500' : 'text-primary')" />
                                     <span class="text-xs font-mono font-bold" :class="props.getCountdown(task.scheduled_at).expired ? 'text-red-500' : 'text-foreground'">
                                         {{ props.getCountdown(task.scheduled_at).text }}
@@ -194,19 +192,19 @@ const getCategoryLabel = (category: string) => {
                                 </div>
                             </div>
 
-                            <div class="flex items-center space-x-4 mt-2 text-[10px] text-muted-foreground">
+                            <div data-testid="announcement-task-meta" class="flex flex-col gap-1 mt-2 text-[10px] text-muted-foreground sm:flex-row sm:items-center sm:gap-4">
                                 <span class="flex items-center"><Calendar class="w-3 h-3 mr-1" /> {{ formatDateTime(task.created_at) }}</span>
                                 <span class="flex items-center"><Users class="w-3 h-3 mr-1" /> {{ task.target }}</span>
                             </div>
                         </div>
 
-                        <div class="flex items-center space-x-1 ml-4">
+                        <div data-testid="announcement-task-actions" class="grid grid-cols-3 gap-1 sm:flex sm:items-center sm:space-x-1 sm:ml-4">
                             <TooltipButton
                                 v-if="task.status === 'pending' || task.status === 'paused'"
                                 label="立即发送"
                                 variant="ghost"
                                 size="icon"
-                                class="h-8 w-8 text-primary hover:text-primary"
+                                class="h-8 w-full text-primary hover:text-primary sm:w-8"
                                 @click="emit('send-now', task)"
                             >
                                 <Play class="w-4 h-4" />
@@ -217,7 +215,7 @@ const getCategoryLabel = (category: string) => {
                                 :label="task.status === 'pending' ? '暂停任务' : '恢复任务'"
                                 variant="ghost"
                                 size="icon"
-                                class="h-8 w-8 text-muted-foreground"
+                                class="h-8 w-full text-muted-foreground sm:w-8"
                                 @click="emit('pause-task', task)"
                             >
                                 <Pause v-if="task.status === 'pending'" class="w-4 h-4" />
@@ -229,7 +227,7 @@ const getCategoryLabel = (category: string) => {
                                 label="重试任务"
                                 variant="ghost"
                                 size="icon"
-                                class="h-8 w-8 text-amber-500 hover:text-amber-600"
+                                class="h-8 w-full text-amber-500 hover:text-amber-600 sm:w-8"
                                 @click="emit('retry-task', task)"
                             >
                                 <RefreshCw class="w-4 h-4" />
@@ -240,7 +238,7 @@ const getCategoryLabel = (category: string) => {
                                 label="取消任务"
                                 variant="ghost"
                                 size="icon"
-                                class="h-8 w-8 text-muted-foreground hover:text-destructive"
+                                class="h-8 w-full text-muted-foreground hover:text-destructive sm:w-8"
                                 @click="emit('cancel-task', task)"
                             >
                                 <X class="w-4 h-4" />

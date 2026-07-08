@@ -109,4 +109,46 @@ describe('AnnouncementQueuePanel', () => {
     expect(staleWrapper.text()).toContain('当前显示的是上次成功加载的任务队列')
     expect(staleWrapper.text()).toContain('刷新失败')
   })
+
+  it('keeps queue cards usable in phone portrait layout', () => {
+    const wrapper = mountQueuePanel()
+
+    expect(wrapper.get('[data-testid="announcement-queue-header"]').classes()).toEqual(expect.arrayContaining([
+      'flex',
+      'justify-between'
+    ]))
+    expect(wrapper.get('[data-testid="announcement-queue-title"]').classes()).toEqual(expect.arrayContaining([
+      'min-w-0',
+      'truncate'
+    ]))
+    expect(wrapper.get('[data-testid="announcement-queue-toolbar"]').classes()).toEqual(expect.arrayContaining([
+      'flex',
+      'justify-between'
+    ]))
+    expect(wrapper.get('[data-testid="announcement-queue-stats"]').classes()).toEqual(expect.arrayContaining([
+      'min-w-0',
+      'gap-3'
+    ]))
+    const cards = wrapper.findAll('[data-testid="announcement-task-card-layout"]')
+    expect(cards.length).toBeGreaterThan(0)
+    for (const card of cards) {
+      expect(card.classes()).toEqual(expect.arrayContaining([
+        'flex-col',
+        'sm:flex-row'
+      ]))
+    }
+    expect(wrapper.get('[data-testid="announcement-task-title-row"]').classes()).toEqual(expect.arrayContaining([
+      'flex-wrap',
+      'gap-1.5'
+    ]))
+    expect(wrapper.get('[data-testid="announcement-task-meta"]').classes()).toEqual(expect.arrayContaining([
+      'flex-col',
+      'sm:flex-row'
+    ]))
+    expect(wrapper.get('[data-testid="announcement-task-actions"]').classes()).toEqual(expect.arrayContaining([
+      'grid',
+      'grid-cols-3',
+      'sm:flex'
+    ]))
+  })
 })

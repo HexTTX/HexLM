@@ -83,8 +83,8 @@ const getTargetLabel = (target: string) => {
             </CardTitle>
         </CardHeader>
         <CardContent class="space-y-4">
-            <div class="flex items-center space-x-3">
-                <div class="relative flex-1">
+            <div data-testid="announcement-history-toolbar" class="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-3">
+                <div class="relative min-w-0 flex-1">
                     <Search class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
                     <Input
                         :model-value="props.search"
@@ -93,27 +93,29 @@ const getTargetLabel = (target: string) => {
                         @update:model-value="emit('update:search', String($event))"
                     />
                 </div>
-                <div class="flex items-center space-x-1 border rounded-lg p-1">
-                    <button
-                        @click="emit('update:filter', 'all')"
-                        :class="cn('px-3 py-1 text-xs font-medium rounded transition-colors', props.filter === 'all' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')">
-                        全部
-                    </button>
-                    <button
-                        @click="emit('update:filter', 'sent')"
-                        :class="cn('px-3 py-1 text-xs font-medium rounded transition-colors', props.filter === 'sent' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')">
-                        已发送
-                    </button>
-                    <button
-                        @click="emit('update:filter', 'scheduled')"
-                        :class="cn('px-3 py-1 text-xs font-medium rounded transition-colors', props.filter === 'scheduled' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')">
-                        待发送
-                    </button>
+                <div data-testid="announcement-history-filter-row" class="grid grid-cols-[minmax(0,1fr)_auto] gap-2 sm:flex sm:items-center">
+                    <div class="grid grid-cols-3 gap-1 border rounded-lg p-1 sm:flex sm:items-center sm:space-x-1">
+                        <button
+                            @click="emit('update:filter', 'all')"
+                            :class="cn('px-2 py-1 text-xs font-medium rounded transition-colors sm:px-3', props.filter === 'all' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')">
+                            全部
+                        </button>
+                        <button
+                            @click="emit('update:filter', 'sent')"
+                            :class="cn('px-2 py-1 text-xs font-medium rounded transition-colors sm:px-3', props.filter === 'sent' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')">
+                            已发送
+                        </button>
+                        <button
+                            @click="emit('update:filter', 'scheduled')"
+                            :class="cn('px-2 py-1 text-xs font-medium rounded transition-colors sm:px-3', props.filter === 'scheduled' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')">
+                            待发送
+                        </button>
+                    </div>
+                    <Button variant="outline" size="sm" class="h-9 text-xs" :disabled="props.loading" @click="emit('refresh')">
+                        <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': props.loading }" />
+                        刷新历史
+                    </Button>
                 </div>
-                <Button variant="outline" size="sm" class="h-9 text-xs" :disabled="props.loading" @click="emit('refresh')">
-                    <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': props.loading }" />
-                    刷新历史
-                </Button>
             </div>
 
             <StaleDataAlert
@@ -144,9 +146,9 @@ const getTargetLabel = (target: string) => {
                     :key="ann.id"
                     class="p-4 rounded-lg border border-border/50 bg-background/70 hover:border-primary/20 hover:bg-background/90 hover:scale-[1.002] transition-all duration-200"
                 >
-                    <div class="flex items-start justify-between">
+                    <div data-testid="announcement-history-card-layout" class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                         <div class="flex-1 min-w-0">
-                            <div class="flex items-center space-x-2">
+                            <div class="flex flex-wrap items-center gap-1.5">
                                 <h4 class="font-bold text-sm truncate">{{ ann.title }}</h4>
                                 <Badge :variant="ann.status === 'sent' ? 'default' : 'secondary'" class="text-[10px] h-5">
                                     {{ ann.status === 'sent' ? '已发送' : '待发送' }}
@@ -154,13 +156,13 @@ const getTargetLabel = (target: string) => {
                                 <Badge variant="outline" class="text-[10px] h-5">{{ getCategoryLabel(ann.category || 'user') }}</Badge>
                             </div>
                             <p class="text-xs text-muted-foreground mt-1 line-clamp-2">{{ ann.content }}</p>
-                            <div class="flex items-center space-x-4 mt-2 text-[10px] text-muted-foreground">
+                            <div data-testid="announcement-history-meta" class="flex flex-col gap-1 mt-2 text-[10px] text-muted-foreground sm:flex-row sm:items-center sm:gap-4">
                                 <span class="flex items-center"><Calendar class="w-3 h-3 mr-1" /> {{ formatDateTime(ann.created_at) }}</span>
                                 <span class="flex items-center"><Users class="w-3 h-3 mr-1" /> {{ getTargetLabel(ann.target_users) }}</span>
                                 <span v-if="ann.view_count" class="flex items-center"><Eye class="w-3 h-3 mr-1" /> 阅读 {{ ann.view_count }}</span>
                             </div>
                         </div>
-                        <div v-if="props.deleteConfirmId === ann.id" class="flex items-center space-x-1 ml-2">
+                        <div v-if="props.deleteConfirmId === ann.id" class="grid grid-cols-2 gap-1 sm:ml-2 sm:flex sm:items-center sm:space-x-1">
                             <Button variant="destructive" size="sm" class="h-7 text-xs px-2" @click="emit('delete', ann.id)">
                                 确认删除
                             </Button>
@@ -173,7 +175,7 @@ const getTargetLabel = (target: string) => {
                             label="删除公告"
                             variant="ghost"
                             size="icon"
-                            class="h-8 w-8 text-muted-foreground hover:text-destructive"
+                            class="h-8 w-full text-muted-foreground hover:text-destructive sm:w-8"
                             @click="emit('update:delete-confirm-id', ann.id)"
                         >
                             <Trash2 class="w-4 h-4" />

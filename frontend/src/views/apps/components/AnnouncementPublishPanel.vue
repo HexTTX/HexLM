@@ -87,7 +87,7 @@ const updateForm = <K extends keyof AnnouncementForm>(key: K, value: Announcemen
 </script>
 
 <template>
-    <div class="grid lg:grid-cols-2 gap-4">
+    <div data-testid="announcement-publish-root" class="grid gap-3 lg:grid-cols-2 lg:gap-4">
         <Card class="shadow-none border-muted/50 bg-card/40 backdrop-blur-sm">
             <CardHeader class="pb-2">
                 <CardTitle class="text-base font-bold flex items-center justify-between">
@@ -176,7 +176,7 @@ const updateForm = <K extends keyof AnnouncementForm>(key: K, value: Announcemen
                 </CardTitle>
             </CardHeader>
             <CardContent class="space-y-4">
-                <div class="grid grid-cols-2 gap-3">
+                <div data-testid="announcement-target-grid" class="grid gap-2 sm:grid-cols-2 sm:gap-3">
                     <div class="space-y-1.5">
                         <Label class="text-xs font-bold opacity-70 uppercase">发送对象</Label>
                         <Select :model-value="props.form.target" @update:model-value="updateForm('target', $event as AnnouncementTarget)">
@@ -205,27 +205,30 @@ const updateForm = <K extends keyof AnnouncementForm>(key: K, value: Announcemen
 
                 <div class="space-y-3">
                     <Label class="text-xs font-bold opacity-70 uppercase">发送方式</Label>
-                    <div class="grid grid-cols-3 gap-2">
+                    <div data-testid="announcement-send-mode-grid" class="grid grid-cols-3 gap-1.5 sm:gap-2">
                         <div
                             @click="emit('switch-send-mode', 'now')"
-                            :class="cn('flex items-center justify-center p-2.5 rounded-lg border cursor-pointer transition-all', props.form.send_mode === 'now' ? 'border-primary bg-primary/5 text-primary' : 'border-border/50 bg-background/70 hover:border-primary/20 hover:bg-background/90', props.sendModeAnimation === 'now' ? 'border-sweep-green' : '')"
+                            data-testid="announcement-send-mode-option"
+                            :class="cn('flex min-w-0 items-center justify-center rounded-lg border cursor-pointer transition-all px-1.5 py-2 sm:px-2.5', props.form.send_mode === 'now' ? 'border-primary bg-primary/5 text-primary' : 'border-border/50 bg-background/70 hover:border-primary/20 hover:bg-background/90', props.sendModeAnimation === 'now' ? 'border-sweep-green' : '')"
                         >
-                            <Send :class="cn('w-4 h-4 mr-2', props.form.send_mode === 'now' ? 'text-primary' : 'text-muted-foreground')" />
-                            <span class="text-xs font-bold">立即发送</span>
+                            <Send :class="cn('w-3.5 h-3.5 mr-1 shrink-0 sm:w-4 sm:h-4 sm:mr-2', props.form.send_mode === 'now' ? 'text-primary' : 'text-muted-foreground')" />
+                            <span class="min-w-0 truncate text-[11px] font-bold sm:text-xs">立即发送</span>
                         </div>
                         <div
                             @click="emit('switch-send-mode', 'scheduled')"
-                            :class="cn('flex items-center justify-center p-2.5 rounded-lg border cursor-pointer transition-all', props.form.send_mode === 'scheduled' ? 'border-primary bg-primary/5 text-primary' : 'border-border/50 bg-background/70 hover:border-primary/20 hover:bg-background/90', props.sendModeAnimation === 'scheduled' ? 'border-sweep-green' : '')"
+                            data-testid="announcement-send-mode-option"
+                            :class="cn('flex min-w-0 items-center justify-center rounded-lg border cursor-pointer transition-all px-1.5 py-2 sm:px-2.5', props.form.send_mode === 'scheduled' ? 'border-primary bg-primary/5 text-primary' : 'border-border/50 bg-background/70 hover:border-primary/20 hover:bg-background/90', props.sendModeAnimation === 'scheduled' ? 'border-sweep-green' : '')"
                         >
-                            <Clock :class="cn('w-4 h-4 mr-2', props.form.send_mode === 'scheduled' ? 'text-primary' : 'text-muted-foreground')" />
-                            <span class="text-xs font-bold">定时发送</span>
+                            <Clock :class="cn('w-3.5 h-3.5 mr-1 shrink-0 sm:w-4 sm:h-4 sm:mr-2', props.form.send_mode === 'scheduled' ? 'text-primary' : 'text-muted-foreground')" />
+                            <span class="min-w-0 truncate text-[11px] font-bold sm:text-xs">定时发送</span>
                         </div>
                         <div
                             @click="emit('switch-send-mode', 'trigger')"
-                            :class="cn('flex items-center justify-center p-2.5 rounded-lg border cursor-pointer transition-all', props.form.send_mode === 'trigger' ? 'border-primary bg-primary/5 text-primary' : 'border-border/50 bg-background/70 hover:border-primary/20 hover:bg-background/90', props.sendModeAnimation === 'trigger' ? 'border-sweep-green' : '')"
+                            data-testid="announcement-send-mode-option"
+                            :class="cn('flex min-w-0 items-center justify-center rounded-lg border cursor-pointer transition-all px-1.5 py-2 sm:px-2.5', props.form.send_mode === 'trigger' ? 'border-primary bg-primary/5 text-primary' : 'border-border/50 bg-background/70 hover:border-primary/20 hover:bg-background/90', props.sendModeAnimation === 'trigger' ? 'border-sweep-green' : '')"
                         >
-                            <MousePointerClick :class="cn('w-4 h-4 mr-2', props.form.send_mode === 'trigger' ? 'text-primary' : 'text-muted-foreground')" />
-                            <span class="text-xs font-bold">触发发送</span>
+                            <MousePointerClick :class="cn('w-3.5 h-3.5 mr-1 shrink-0 sm:w-4 sm:h-4 sm:mr-2', props.form.send_mode === 'trigger' ? 'text-primary' : 'text-muted-foreground')" />
+                            <span class="min-w-0 truncate text-[11px] font-bold sm:text-xs">触发发送</span>
                         </div>
                     </div>
 
@@ -263,7 +266,8 @@ const updateForm = <K extends keyof AnnouncementForm>(key: K, value: Announcemen
                             <Input
                                 type="number"
                                 :model-value="props.form.idle_minutes"
-                                class="h-9 w-24"
+                                data-testid="announcement-trigger-number"
+                                class="h-9 w-full sm:w-24"
                                 min="1"
                                 @update:model-value="updateForm('idle_minutes', Number($event))"
                             />
@@ -274,7 +278,8 @@ const updateForm = <K extends keyof AnnouncementForm>(key: K, value: Announcemen
                             <Input
                                 type="number"
                                 :model-value="props.form.trigger_value"
-                                class="h-9 w-24"
+                                data-testid="announcement-trigger-number"
+                                class="h-9 w-full sm:w-24"
                                 @update:model-value="updateForm('trigger_value', Number($event))"
                             />
                         </div>

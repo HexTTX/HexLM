@@ -597,30 +597,35 @@ onUnmounted(() => {
 
         <div v-else-if="app" class="flex-1 overflow-y-auto p-3 md:p-4 space-y-3 md:space-y-4 animate-in fade-in duration-300">
             <!-- 终端标识 -->
-            <div class="flex items-center space-x-3 opacity-70 mb-2">
-                <Megaphone class="w-4 h-4 text-primary" />
-                <h2 class="text-xs font-bold tracking-widest uppercase">公告管理: {{ app.name }}</h2>
-                <Badge variant="secondary" class="font-mono text-[10px] h-4">{{ app.app_id }}</Badge>
+            <div data-testid="announcement-identity" class="flex flex-row items-center gap-2 opacity-70 mb-2">
+                <div data-testid="announcement-title-row" class="flex flex-1 min-w-0 items-center gap-2">
+                    <Megaphone class="w-4 h-4 shrink-0 text-primary" />
+                    <h2 data-testid="announcement-title" class="min-w-0 truncate text-xs font-bold tracking-widest uppercase">公告管理: {{ app.name }}</h2>
+                    <Badge data-testid="announcement-app-id-desktop" variant="secondary" class="hidden max-w-[8rem] shrink-0 truncate font-mono text-[10px] h-4 sm:inline-flex">{{ app.app_id }}</Badge>
+                </div>
+                <Badge data-testid="announcement-app-id" variant="secondary" class="max-w-[8rem] shrink-0 truncate font-mono text-[10px] h-4 sm:hidden">{{ app.app_id }}</Badge>
             </div>
 
             <Tabs v-model="announcementTab" class="w-full">
-                <TabsList class="h-10 border">
-                    <TabsTrigger value="publish" class="text-sm px-3 py-1 h-8 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-none transition-all">
-                        <Send class="w-4 h-4 mr-2" /> 发布公告
-                    </TabsTrigger>
-                    <TabsTrigger value="queue" class="text-sm px-3 py-1 h-8 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-none transition-all">
-                        <ListTodo class="w-4 h-4 mr-2" /> 任务队列
-                        <Badge v-if="taskStats.pending + taskStats.sending > 0" variant="secondary" class="ml-2 h-5 px-1.5 text-[10px]">
-                            {{ taskStats.pending + taskStats.sending }}
-                        </Badge>
-                    </TabsTrigger>
-                    <TabsTrigger value="history" class="text-sm px-3 py-1 h-8 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-none transition-all">
-                        <History class="w-4 h-4 mr-2" /> 公告历史
-                    </TabsTrigger>
-                </TabsList>
+                <div data-testid="announcement-tabs-scroll" class="mb-4 overflow-x-auto overflow-y-hidden pb-1 sm:overflow-visible">
+                    <TabsList data-testid="announcement-tabs-list" class="grid h-10 w-full grid-cols-3 border sm:inline-flex sm:w-auto sm:min-w-max">
+                        <TabsTrigger value="publish" class="justify-center shrink-0 text-xs sm:text-sm px-2 sm:px-3 py-1 h-8 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-none transition-all">
+                            <Send class="w-4 h-4 mr-1 sm:mr-2" /> 发布公告
+                        </TabsTrigger>
+                        <TabsTrigger value="queue" class="justify-center shrink-0 text-xs sm:text-sm px-2 sm:px-3 py-1 h-8 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-none transition-all">
+                            <ListTodo class="w-4 h-4 mr-1 sm:mr-2" /> 任务队列
+                            <Badge v-if="taskStats.pending + taskStats.sending > 0" variant="secondary" class="ml-1 sm:ml-2 h-5 px-1.5 text-[10px]">
+                                {{ taskStats.pending + taskStats.sending }}
+                            </Badge>
+                        </TabsTrigger>
+                        <TabsTrigger value="history" class="justify-center shrink-0 text-xs sm:text-sm px-2 sm:px-3 py-1 h-8 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-none transition-all">
+                            <History class="w-4 h-4 mr-1 sm:mr-2" /> 公告历史
+                        </TabsTrigger>
+                    </TabsList>
+                </div>
 
                 <!-- 发布公告 Tab -->
-                <TabsContent value="publish" class="mt-4">
+                <TabsContent value="publish" class="mt-0 sm:mt-4">
                     <AnnouncementPublishPanel
                         :form="announcementForm"
                         :category-options="categoryOptions"
@@ -638,7 +643,7 @@ onUnmounted(() => {
                 </TabsContent>
 
                 <!-- 任务队列 Tab -->
-                <TabsContent value="queue" class="mt-4">
+                <TabsContent value="queue" class="mt-0 sm:mt-4">
                     <AnnouncementQueuePanel
                         :tasks="sortedTasks"
                         :loading="loadingTasks"
@@ -656,7 +661,7 @@ onUnmounted(() => {
                 </TabsContent>
 
                 <!-- 公告历史 Tab -->
-                <TabsContent value="history" class="mt-4">
+                <TabsContent value="history" class="mt-0 sm:mt-4">
                     <AnnouncementHistoryPanel
                         :announcements="announcements"
                         :filtered-announcements="filteredAnnouncements"
@@ -681,7 +686,7 @@ onUnmounted(() => {
             <Button variant="ghost" size="sm" @click="router.push('/dashboard/overview')" class="h-9 text-xs font-bold text-muted-foreground hover:text-primary px-3">
                 <ArrowLeft class="w-3.5 h-3.5 mr-1.5" />返回概况
             </Button>
-            <div class="absolute left-1/2 -translate-x-1/2 flex items-center text-[10px] text-muted-foreground uppercase tracking-widest font-black">
+            <div data-testid="announcement-footer-status" class="absolute left-1/2 -translate-x-1/2 hidden items-center text-[10px] text-muted-foreground uppercase tracking-widest font-black sm:flex">
                 <ShieldCheck class="w-4 h-4 mr-2 text-green-600 animate-pulse" /> Security Sync Active
             </div>
             <Button variant="ghost" size="sm" @click="router.push('/apps/info?id=' + app?.app_id)" class="h-9 text-xs font-bold text-muted-foreground hover:text-primary px-3">

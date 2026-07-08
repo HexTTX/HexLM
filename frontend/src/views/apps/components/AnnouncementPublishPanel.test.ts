@@ -142,4 +142,47 @@ describe('AnnouncementPublishPanel', () => {
     expect(wrapper.emitted('update:form')?.[0]).toEqual([{ ...form, send_mode: 'trigger', trigger_type: 'days', trigger_value: 15 }])
     expect(wrapper.emitted('submit')).toHaveLength(1)
   })
+
+  it('keeps publish controls usable in phone portrait layout', () => {
+    const wrapper = mountPublishPanel({
+      form: { ...form, target: 'version', send_mode: 'trigger', trigger_type: 'idle' }
+    })
+
+    expect(wrapper.get('[data-testid="announcement-publish-root"]').classes()).toEqual(expect.arrayContaining([
+      'grid',
+      'gap-3',
+      'lg:grid-cols-2'
+    ]))
+    expect(wrapper.get('[data-testid="announcement-target-grid"]').classes()).toEqual(expect.arrayContaining([
+      'grid',
+      'gap-2',
+      'sm:grid-cols-2'
+    ]))
+    expect(wrapper.get('[data-testid="announcement-send-mode-grid"]').classes()).toEqual(expect.arrayContaining([
+      'grid',
+      'grid-cols-3',
+      'gap-1.5',
+      'sm:gap-2'
+    ]))
+    for (const option of wrapper.findAll('[data-testid="announcement-send-mode-option"]')) {
+      expect(option.classes()).toEqual(expect.arrayContaining([
+        'min-w-0',
+        'px-1.5',
+        'sm:px-2.5'
+      ]))
+    }
+    for (const label of ['立即发送', '定时发送', '触发发送']) {
+      const item = wrapper.findAll('span').find(node => node.text().trim() === label)
+      if (!item) throw new Error(`Send mode label not found: ${label}`)
+      expect(item.classes()).toEqual(expect.arrayContaining([
+        'truncate',
+        'text-[11px]',
+        'sm:text-xs'
+      ]))
+    }
+    expect(wrapper.get('[data-testid="announcement-trigger-number"]').classes()).toEqual(expect.arrayContaining([
+      'w-full',
+      'sm:w-24'
+    ]))
+  })
 })
