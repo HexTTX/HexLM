@@ -8,6 +8,7 @@ import {
   LogOut,
   User as UserIcon,
   ChevronDown,
+  Menu,
   Package,
   ShieldCheck,
   Hexagon
@@ -147,7 +148,7 @@ onErrorCaptured((error, _instance, info) => {
 
 <template>
   <TooltipProvider>
-    <div class="app-shell flex h-screen bg-background text-foreground font-sans overflow-hidden relative isolate" @error="(e) => console.error('Layout error:', e)">
+    <div data-testid="agent-layout-shell" class="app-shell flex h-dvh md:h-screen bg-background text-foreground font-sans overflow-hidden relative isolate" @error="(e) => console.error('Layout error:', e)">
       <!-- 背景装饰 (仅深色模式) -->
       <div aria-hidden="true" class="layout-background fixed inset-0 overflow-hidden pointer-events-none hidden dark:block">
         <div class="layout-glow app-shell-glow absolute top-0 right-0 w-96 h-96 rounded-full blur-3xl"></div>
@@ -238,15 +239,28 @@ onErrorCaptured((error, _instance, info) => {
       </aside>
 
       <!-- Main Content Container -->
-      <main class="flex-1 flex flex-col h-screen overflow-hidden bg-transparent">
-        <header class="app-shell-panel h-12 bg-card backdrop-blur border-b border-border z-10 flex-shrink-0">
-          <div class="h-full flex items-center justify-between pl-6 pr-4">
-            <div class="flex items-center space-x-2">
+      <main class="flex-1 flex flex-col h-dvh md:h-screen overflow-hidden bg-transparent">
+        <header data-testid="agent-layout-header" class="app-shell-panel min-h-12 h-auto bg-card backdrop-blur border-b border-border z-10 flex-shrink-0">
+          <div class="min-h-12 flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 md:h-full md:flex-nowrap md:py-0 md:pl-6 md:pr-4">
+            <div class="flex min-w-0 items-center gap-1.5 md:space-x-2">
                 <DropdownMenu>
                   <DropdownMenuTrigger as-child>
-                    <button class="flex items-center text-lg font-bold tracking-tight text-foreground hover:bg-muted/50 px-2 py-1 -ml-2 rounded-md transition-colors outline-none" :aria-label="`切换到${activeParentMenu?.title || '模块'}`">
-                       <component :is="activeParentMenu?.icon" class="w-5 h-5 mr-2 text-primary" v-if="activeParentMenu?.icon" />
-                       {{ activeParentMenu?.title }}
+                    <button data-testid="agent-mobile-menu-trigger" class="md:hidden inline-flex h-9 w-9 items-center justify-center rounded-md text-foreground hover:bg-muted/50 transition-colors outline-none" aria-label="打开移动端导航">
+                      <Menu class="h-5 w-5" />
+                    </button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="start" class="w-44">
+                    <DropdownMenuItem v-for="item in agentMenuItems" :key="`mobile-${item.path}`" @click="handleSidebarClick(item)" :class="cn('flex w-full items-center justify-start gap-2', {'bg-secondary/50': activeParentMenu?.path === item.path})">
+                       <component :is="item.icon" class="w-4 h-4" />
+                       <span>{{ item.title }}</span>
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+                <DropdownMenu>
+                  <DropdownMenuTrigger as-child>
+                    <button class="flex min-w-0 items-center text-base font-bold tracking-tight text-foreground hover:bg-muted/50 px-2 py-1 md:-ml-2 rounded-md transition-colors outline-none md:text-lg" :aria-label="`切换到${activeParentMenu?.title || '模块'}`">
+                       <component :is="activeParentMenu?.icon" class="w-5 h-5 mr-2 text-primary shrink-0" v-if="activeParentMenu?.icon" />
+                       <span class="truncate">{{ activeParentMenu?.title }}</span>
                        <ChevronDown class="w-4 h-4 ml-1 text-muted-foreground/50" />
                     </button>
                   </DropdownMenuTrigger>
@@ -258,7 +272,9 @@ onErrorCaptured((error, _instance, info) => {
                   </DropdownMenuContent>
                 </DropdownMenu>
             </div>
-            <ThemeToggle surface="agent" />
+            <div class="flex min-w-0 items-center gap-1.5">
+              <ThemeToggle surface="agent" />
+            </div>
           </div>
 
         </header>
@@ -266,9 +282,9 @@ onErrorCaptured((error, _instance, info) => {
         <!-- Content Area -->
         <div class="flex-1 overflow-hidden bg-transparent flex flex-col">
           <!-- 子页面导航栏 -->
-          <div v-if="activeParentMenu?.children?.length && activeParentMenu.children.length > 1" class="px-4 pt-4 pb-0 flex-shrink-0">
-            <div class="flex flex-wrap items-start justify-between gap-3">
-              <Tabs :model-value="route.path" class="min-w-0 max-w-full overflow-x-auto">
+          <div v-if="activeParentMenu?.children?.length && activeParentMenu.children.length > 1" class="px-3 pt-3 pb-0 flex-shrink-0 md:px-4 md:pt-4">
+            <div class="flex flex-col items-stretch justify-between gap-3 sm:flex-row sm:items-start">
+              <Tabs :model-value="route.path" class="min-w-0 max-w-full overflow-x-auto sm:w-auto">
                 <TabsList class="h-10 w-max min-w-0 inline-flex">
                   <TabsTrigger
                     v-for="sub in activeParentMenu.children"
@@ -284,13 +300,13 @@ onErrorCaptured((error, _instance, info) => {
               <!-- 右侧控件区域 -->
               <div :class="pageHeaderControlsClass">
                 <!-- 应用筛选器 -->
-                <div v-if="needsAppFilter" class="flex items-center space-x-2">
+                <div v-if="needsAppFilter" class="flex w-full items-center space-x-2 sm:w-auto">
                   <Select
                     v-if="!appStore.loading && appStore.apps.length > 0"
                     :model-value="appStore.currentAppId || ''"
                     @update:model-value="(v) => appStore.setCurrentApp(v ? String(v) : null)"
                   >
-                    <SelectTrigger class="h-8 w-36 text-xs">
+                    <SelectTrigger class="h-8 w-full min-w-0 text-xs sm:w-36">
                       <Package class="w-3.5 h-3.5 mr-2 text-muted-foreground" />
                       <SelectValue placeholder="选择应用" />
                     </SelectTrigger>
@@ -320,9 +336,9 @@ onErrorCaptured((error, _instance, info) => {
         </div>
 
         <!-- 全局底栏 -->
-        <div class="app-shell-panel h-14 border-t border-border bg-card backdrop-blur flex items-center flex-shrink-0 relative px-6">
+        <div class="app-shell-panel h-12 sm:h-14 border-t border-border bg-card backdrop-blur flex items-center flex-shrink-0 relative px-3 sm:px-6">
           <!-- 中间标识（绝对定位居中） -->
-          <div class="absolute left-1/2 -translate-x-1/2 flex items-center text-[10px] text-muted-foreground uppercase tracking-widest font-black pointer-events-none">
+          <div data-testid="agent-layout-footer-badge" class="absolute left-1/2 -translate-x-1/2 hidden sm:flex items-center text-[10px] text-muted-foreground uppercase tracking-widest font-black pointer-events-none">
             <ShieldCheck class="w-4 h-4 mr-2 text-green-600 animate-pulse" /> Agent Portal Active
           </div>
           <!-- 页面自定义底栏控件插槽（全宽） -->

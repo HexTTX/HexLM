@@ -171,6 +171,25 @@ describe('MainLayout', () => {
     expect(appStore.currentAppId).toBe('app-2')
   })
 
+  it('exposes a phone portrait navigation entry without desktop sidebar dependency', async () => {
+    const wrapper = await mountMainLayout()
+
+    const shell = wrapper.get('[data-testid="admin-layout-shell"]')
+    expect(shell.classes()).toContain('h-dvh')
+
+    const header = wrapper.get('[data-testid="admin-layout-header"]')
+    expect(header.classes()).toContain('min-h-12')
+    expect(header.classes()).toContain('h-auto')
+
+    const mobileMenu = wrapper.get('[data-testid="admin-mobile-menu-trigger"]')
+    expect(mobileMenu.classes()).toContain('md:hidden')
+    expect(mobileMenu.attributes('aria-label')).toBe('打开移动端导航')
+
+    const footerBadge = wrapper.get('[data-testid="admin-layout-footer-badge"]')
+    expect(footerBadge.classes()).toContain('hidden')
+    expect(footerBadge.classes()).toContain('sm:flex')
+  })
+
   it('navigates through sidebar parent items and child tabs', async () => {
     const wrapper = await mountMainLayout()
 

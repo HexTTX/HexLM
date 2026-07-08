@@ -172,6 +172,25 @@ describe('AgentLayout', () => {
     expect(appStore.currentAppId).toBe('app-2')
   })
 
+  it('exposes a phone portrait navigation entry without desktop sidebar dependency', async () => {
+    const wrapper = await mountAgentLayout()
+
+    const shell = wrapper.get('[data-testid="agent-layout-shell"]')
+    expect(shell.classes()).toContain('h-dvh')
+
+    const header = wrapper.get('[data-testid="agent-layout-header"]')
+    expect(header.classes()).toContain('min-h-12')
+    expect(header.classes()).toContain('h-auto')
+
+    const mobileMenu = wrapper.get('[data-testid="agent-mobile-menu-trigger"]')
+    expect(mobileMenu.classes()).toContain('md:hidden')
+    expect(mobileMenu.attributes('aria-label')).toBe('打开移动端导航')
+
+    const footerBadge = wrapper.get('[data-testid="agent-layout-footer-badge"]')
+    expect(footerBadge.classes()).toContain('hidden')
+    expect(footerBadge.classes()).toContain('sm:flex')
+  })
+
   it('navigates through agent sidebar parent items and child tabs', async () => {
     const wrapper = await mountAgentLayout()
 
