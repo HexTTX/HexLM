@@ -133,7 +133,7 @@
                 <p class="text-sm text-foreground">{{ formatDateTime(log.created_at) }}</p>
               </td>
               <td class="px-4 py-3">
-                <UserIdentity :seed="getOperatorSeed(log)" :name="getOperatorLabel(log)" :id-text="log.app_id || '全局'" class="justify-center" />
+                <UserIdentity :seed="getOperatorSeed(log)" :name="getOperatorLabel(log)" :id-text="log.app_id || '全局'" />
               </td>
               <td class="px-4 py-3 text-center">
                 <Badge variant="outline" :class="getModuleStyle(log.module)">
