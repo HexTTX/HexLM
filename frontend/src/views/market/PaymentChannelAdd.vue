@@ -53,6 +53,13 @@ const selectedType = ref('');
 const saving = ref(false);
 const testing = ref(false);
 const showSecrets = ref<Record<string, boolean>>({});
+const secretFieldAttrs = {
+    type: 'text',
+    autocomplete: 'off',
+    spellcheck: 'false',
+    'data-lpignore': 'true',
+    'data-1p-ignore': 'true'
+} as const;
 
 const selectChannelType = (code: string) => {
     selectedType.value = code;
@@ -286,7 +293,7 @@ const showTips = () => { if (currentTips.value.length) { tipsDialog.value = { op
                                 <component :is="showSecrets.wechat_api_key ? Eye : EyeOff" class="w-3 h-3" />
                             </TooltipButton>
                         </Label>
-                        <Input v-model="form.config.wechat_api_key" :type="showSecrets.wechat_api_key ? 'text' : 'password'" placeholder="32位API密钥" :class="['h-9 font-mono text-xs', dialogInputClass]" />
+                        <Input v-model="form.config.wechat_api_key" v-bind="secretFieldAttrs" placeholder="32位API密钥" :class="cn('h-9 font-mono text-xs', dialogInputClass, showSecrets.wechat_api_key ? '' : 'text-security-disc')" />
                     </div>
                     <div class="space-y-1.5">
                         <Label class="text-xs flex items-center justify-between">
@@ -295,7 +302,7 @@ const showTips = () => { if (currentTips.value.length) { tipsDialog.value = { op
                                 <component :is="showSecrets.wechat_api_v3_key ? Eye : EyeOff" class="w-3 h-3" />
                             </TooltipButton>
                         </Label>
-                        <Input v-model="form.config.wechat_api_v3_key" :type="showSecrets.wechat_api_v3_key ? 'text' : 'password'" placeholder="32位APIv3密钥" :class="['h-9 font-mono text-xs', dialogInputClass]" />
+                        <Input v-model="form.config.wechat_api_v3_key" v-bind="secretFieldAttrs" placeholder="32位APIv3密钥" :class="cn('h-9 font-mono text-xs', dialogInputClass, showSecrets.wechat_api_v3_key ? '' : 'text-security-disc')" />
                     </div>
                     <div class="space-y-1.5">
                         <Label class="text-xs">证书序列号</Label>
@@ -308,7 +315,7 @@ const showTips = () => { if (currentTips.value.length) { tipsDialog.value = { op
                                 <component :is="showSecrets.wechat_private_key ? Eye : EyeOff" class="w-3 h-3" />
                             </TooltipButton>
                         </Label>
-                        <textarea v-model="form.config.wechat_private_key" :class="cn('w-full h-20 resize-none font-mono text-xs', dialogTextareaClass, showSecrets.wechat_private_key ? '' : 'text-security-disc')" placeholder="-----BEGIN PRIVATE KEY-----&#10;...&#10;-----END PRIVATE KEY-----" />
+                        <textarea v-model="form.config.wechat_private_key" autocomplete="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" :class="cn('w-full h-20 resize-none font-mono text-xs', dialogTextareaClass, showSecrets.wechat_private_key ? '' : 'text-security-disc')" placeholder="-----BEGIN PRIVATE KEY-----&#10;...&#10;-----END PRIVATE KEY-----" />
                     </div>
                     <div class="space-y-1.5">
                         <Label class="text-xs flex items-center justify-between">
@@ -340,7 +347,7 @@ const showTips = () => { if (currentTips.value.length) { tipsDialog.value = { op
                                 <component :is="showSecrets.alipay_public_key ? Eye : EyeOff" class="w-3 h-3" />
                             </TooltipButton>
                         </Label>
-                        <textarea v-model="form.config.alipay_public_key" :class="cn('w-full h-20 resize-none font-mono text-xs', dialogTextareaClass, showSecrets.alipay_public_key ? '' : 'text-security-disc')" placeholder="MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8A..." />
+                        <textarea v-model="form.config.alipay_public_key" autocomplete="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" :class="cn('w-full h-20 resize-none font-mono text-xs', dialogTextareaClass, showSecrets.alipay_public_key ? '' : 'text-security-disc')" placeholder="MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8A..." />
                     </div>
                     <div class="space-y-1.5">
                         <Label class="text-xs flex items-center justify-between">
@@ -349,7 +356,7 @@ const showTips = () => { if (currentTips.value.length) { tipsDialog.value = { op
                                 <component :is="showSecrets.alipay_private_key ? Eye : EyeOff" class="w-3 h-3" />
                             </TooltipButton>
                         </Label>
-                        <textarea v-model="form.config.alipay_private_key" :class="cn('w-full h-20 resize-none font-mono text-xs', dialogTextareaClass, showSecrets.alipay_private_key ? '' : 'text-security-disc')" placeholder="MIIEvgIBADANBgkqhkiG9w0BAQEFAASC..." />
+                        <textarea v-model="form.config.alipay_private_key" autocomplete="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" :class="cn('w-full h-20 resize-none font-mono text-xs', dialogTextareaClass, showSecrets.alipay_private_key ? '' : 'text-security-disc')" placeholder="MIIEvgIBADANBgkqhkiG9w0BAQEFAASC..." />
                     </div>
                     <div class="grid md:grid-cols-2 gap-3">
                         <div class="space-y-1.5">
@@ -382,7 +389,7 @@ const showTips = () => { if (currentTips.value.length) { tipsDialog.value = { op
                                 <component :is="showSecrets.unionpay_md5_key ? Eye : EyeOff" class="w-3 h-3" />
                             </TooltipButton>
                         </Label>
-                        <Input v-model="form.config.unionpay_md5_key" :type="showSecrets.unionpay_md5_key ? 'text' : 'password'" placeholder="MD5签名密钥" :class="['h-9 font-mono text-xs', dialogInputClass]" />
+                        <Input v-model="form.config.unionpay_md5_key" v-bind="secretFieldAttrs" placeholder="MD5签名密钥" :class="cn('h-9 font-mono text-xs', dialogInputClass, showSecrets.unionpay_md5_key ? '' : 'text-security-disc')" />
                     </div>
                     <div class="space-y-1.5">
                         <Label class="text-xs">证书路径</Label>

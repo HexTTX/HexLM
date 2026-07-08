@@ -534,9 +534,13 @@ const webhookFieldDomId = (fieldIndex: number) =>
 const webhookFieldDomName = (fieldIndex: number) =>
     `hexlm-webhook-config-${selectedWebhookChannel.value}-${fieldIndex}`;
 const webhookFieldAutocomplete = (field: WebhookConfigField) =>
-    field.autocomplete ?? (field.kind === "password" ? "new-password" : "off");
+    field.kind === "password" ? "off" : (field.autocomplete ?? "off");
 const isSensitiveWebhookField = (field: WebhookConfigField) =>
     field.kind === "password";
+const webhookFieldType = (field: WebhookConfigField) =>
+    field.kind === "url" ? "url" : "text";
+const webhookFieldClass = (field: WebhookConfigField) =>
+    isSensitiveWebhookField(field) ? "text-security-disc" : "";
 
 const webhookFieldErrors = ref<Record<string, string>>({});
 
@@ -1551,20 +1555,21 @@ onMounted(() => {
                                                         "
                                                         class="h-8 min-w-0 bg-card/50 pl-3.5 text-xs"
                                                         :class="
-                                                            webhookFieldErrors[
-                                                                field.key
-                                                            ]
-                                                                ? 'border-destructive'
-                                                                : ''
+                                                            cn(
+                                                                webhookFieldErrors[
+                                                                    field.key
+                                                                ]
+                                                                    ? 'border-destructive'
+                                                                    : '',
+                                                                webhookFieldClass(
+                                                                    field,
+                                                                ),
+                                                            )
                                                         "
                                                         :type="
-                                                            field.kind ===
-                                                            'password'
-                                                                ? 'password'
-                                                                : field.kind ===
-                                                                    'url'
-                                                                  ? 'url'
-                                                                  : 'text'
+                                                            webhookFieldType(
+                                                                field,
+                                                            )
                                                         "
                                                         :autocomplete="
                                                             webhookFieldAutocomplete(
@@ -2013,3 +2018,10 @@ onMounted(() => {
         </Dialog>
     </div>
 </template>
+
+<style scoped>
+.text-security-disc {
+    -webkit-text-security: disc;
+    text-security: disc;
+}
+</style>

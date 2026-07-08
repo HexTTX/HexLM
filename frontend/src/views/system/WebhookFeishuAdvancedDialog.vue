@@ -49,9 +49,10 @@ const config = toRef(props, "config");
                         :model-value="String(config.secret ?? '')"
                         id="webhook-feishu-advanced-secret"
                         name="hexlm-feishu-advanced-secret"
-                        class="h-8 min-w-0 bg-card/50 pl-3.5 text-xs"
-                        type="password"
-                        autocomplete="new-password"
+                        class="h-8 min-w-0 bg-card/50 pl-3.5 text-xs text-security-disc"
+                        type="text"
+                        autocomplete="off"
+                        spellcheck="false"
                         data-lpignore="true"
                         data-1p-ignore="true"
                         placeholder="启用签名校验时填写"
@@ -75,3 +76,10 @@ const config = toRef(props, "config");
         </DialogContent>
     </Dialog>
 </template>
+
+<style scoped>
+.text-security-disc {
+    -webkit-text-security: disc;
+    text-security: disc;
+}
+</style>

@@ -73,11 +73,15 @@ const dingtalkAdvancedConfigFields: {
                         :model-value="String(config[field.key] ?? '')"
                         :id="`webhook-dingtalk-advanced-${fieldIndex}`"
                         :name="`hexlm-dingtalk-advanced-${fieldIndex}`"
-                        class="h-8 min-w-0 bg-card/50 pl-3.5 text-xs"
-                        :type="field.kind"
+                        :class="[
+                            'h-8 min-w-0 bg-card/50 pl-3.5 text-xs',
+                            field.kind === 'password' ? 'text-security-disc' : '',
+                        ]"
+                        type="text"
                         :autocomplete="
-                            field.kind === 'password' ? 'new-password' : 'off'
+                            'off'
                         "
+                        :spellcheck="field.kind === 'password' ? 'false' : undefined"
                         :data-lpignore="
                             field.kind === 'password' ? 'true' : undefined
                         "
@@ -105,3 +109,10 @@ const dingtalkAdvancedConfigFields: {
         </DialogContent>
     </Dialog>
 </template>
+
+<style scoped>
+.text-security-disc {
+    -webkit-text-security: disc;
+    text-security: disc;
+}
+</style>

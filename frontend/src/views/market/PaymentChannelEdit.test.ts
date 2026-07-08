@@ -291,6 +291,18 @@ describe('PaymentChannelEdit', () => {
     expect(push).toHaveBeenCalledWith('/market/payment')
   })
 
+  it('masks payment secrets without using browser password fields', async () => {
+    const wrapper = await mountEdit()
+
+    const apiKeyInput = inputByValue(wrapper, 'api-key')
+    expect(apiKeyInput.attributes('type')).toBe('text')
+    expect(apiKeyInput.attributes('autocomplete')).toBe('off')
+    expect(apiKeyInput.attributes('data-lpignore')).toBe('true')
+    expect(apiKeyInput.attributes('data-1p-ignore')).toBe('true')
+    expect(apiKeyInput.classes()).toContain('text-security-disc')
+
+  })
+
   it('deletes channel after confirmation and returns to list', async () => {
     const wrapper = await mountEdit()
 

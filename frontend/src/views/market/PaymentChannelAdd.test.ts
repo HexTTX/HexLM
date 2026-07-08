@@ -238,6 +238,22 @@ describe('PaymentChannelAdd', () => {
     expect(push).toHaveBeenCalledWith('/market/payment')
   })
 
+  it('masks payment secrets without using browser password fields', async () => {
+    const wrapper = await mountAdd()
+
+    await channelType(wrapper, '微信支付').trigger('click')
+
+    const apiKeyInput = inputByPlaceholder(wrapper, '32位API密钥')
+    expect(apiKeyInput.attributes('type')).toBe('text')
+    expect(apiKeyInput.attributes('autocomplete')).toBe('off')
+    expect(apiKeyInput.attributes('data-lpignore')).toBe('true')
+    expect(apiKeyInput.attributes('data-1p-ignore')).toBe('true')
+    expect(apiKeyInput.classes()).toContain('text-security-disc')
+
+    await wrapper.find('button[aria-label="显示 API 密钥"]').trigger('click')
+    expect(inputByPlaceholder(wrapper, '32位API密钥').classes()).not.toContain('text-security-disc')
+  })
+
   it('shows create error and stays on add page when saving fails', async () => {
     mockedApiPost.mockRejectedValueOnce({ response: { data: { message: '创建渠道失败' } } })
     const wrapper = await mountAdd()

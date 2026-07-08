@@ -93,6 +93,15 @@ function applyConfigValues<T extends Record<string, string>>(
 // 密码可见性
 const showEmailPassword = ref(false);
 const showSmsSecretKey = ref(false);
+const secretInputAttrs = {
+    type: 'text',
+    autocomplete: 'off',
+    spellcheck: 'false',
+    'data-lpignore': 'true',
+    'data-1p-ignore': 'true'
+} as const;
+const secretInputClass = (visible: boolean) =>
+    cn('h-9 pr-10', visible ? '' : 'text-security-disc');
 
 // 测试弹窗
 const testDialog = ref(false);
@@ -429,12 +438,9 @@ onMounted(() => {
                         <div class="relative">
                             <Input
                                 v-model="emailConfig.email_password"
-                                :type="showEmailPassword ? 'text' : 'password'"
+                                v-bind="secretInputAttrs"
                                 placeholder="SMTP 授权密码"
-                                autocomplete="new-password"
-                                data-lpignore="true"
-                                data-1p-ignore="true"
-                                class="h-9 pr-10"
+                                :class="secretInputClass(showEmailPassword)"
                             />
                             <button
                                 type="button"
@@ -534,12 +540,9 @@ onMounted(() => {
                         <div class="relative">
                             <Input
                                 v-model="smsConfig.sms_secret_key"
-                                :type="showSmsSecretKey ? 'text' : 'password'"
+                                v-bind="secretInputAttrs"
                                 :placeholder="smsConfig.sms_provider === 'tencent' ? 'SecretKey' : (smsConfig.sms_provider === 'juhe' ? '聚合数据可留空' : 'AccessKeySecret')"
-                                autocomplete="new-password"
-                                data-lpignore="true"
-                                data-1p-ignore="true"
-                                class="h-9 pr-10"
+                                :class="secretInputClass(showSmsSecretKey)"
                             />
                             <button
                                 type="button"
@@ -657,3 +660,10 @@ onMounted(() => {
         </DialogContent>
     </Dialog>
 </template>
+
+<style scoped>
+.text-security-disc {
+    -webkit-text-security: disc;
+    text-security: disc;
+}
+</style>
