@@ -124,6 +124,32 @@ func TestLogManagementServiceEnrichesIPMetadata(t *testing.T) {
 	require.Empty(t, activationLogs.Items[0].Carrier)
 }
 
+func TestLogManagementServiceEnrichesOperationLogOperatorAccount(t *testing.T) {
+	db := setupLogManagementServiceTestDB(t)
+	service := NewLogManagementService(db)
+	require.NoError(t, db.Create(&models.User{
+		UserID:      "owner-account",
+		Username:    "root-admin",
+		DisplayName: "超级管理员",
+		Role:        models.UserRoleSuperAdmin,
+		Status:      models.AdminAccountStatusEnabled,
+	}).Error)
+	require.NoError(t, db.Create(&models.OperationLog{
+		LogID:   "operation-account",
+		UserID:  "owner-account",
+		Module:  "account",
+		Action:  "reset_password",
+		Success: true,
+	}).Error)
+
+	operationLogs, err := service.ListOperationLogs("owner-account", OperationLogFilters{}, 1, 20)
+	require.NoError(t, err)
+	require.Len(t, operationLogs.Items, 1)
+	require.Equal(t, "root-admin", operationLogs.Items[0].OperatorUsername)
+	require.Equal(t, "超级管理员", operationLogs.Items[0].OperatorDisplayName)
+	require.Equal(t, models.UserRoleSuperAdmin, operationLogs.Items[0].OperatorRole)
+}
+
 func TestLogManagementServiceActivationLogsListAndStats(t *testing.T) {
 	db := setupLogManagementServiceTestDB(t)
 	service := NewLogManagementService(db)

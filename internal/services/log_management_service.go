@@ -35,8 +35,11 @@ type OperationLogListResult struct {
 
 type OperationLogDTO struct {
 	models.OperationLog
-	Location string `json:"location"`
-	Carrier  string `json:"carrier"`
+	OperatorUsername    string `json:"operator_username"`
+	OperatorDisplayName string `json:"operator_display_name"`
+	OperatorRole        string `json:"operator_role"`
+	Location            string `json:"location"`
+	Carrier             string `json:"carrier"`
 }
 
 type ActivationLogFilters struct {
@@ -238,7 +241,7 @@ func (s *LogManagementService) ListOperationLogs(userID string, filters Operatio
 	if err := query.Order("created_at DESC").Offset((page - 1) * pageSize).Limit(pageSize).Find(&items).Error; err != nil {
 		return nil, err
 	}
-	return &OperationLogListResult{Total: total, Items: newOperationLogDTOs(items)}, nil
+	return &OperationLogListResult{Total: total, Items: newOperationLogDTOs(s.db, items)}, nil
 }
 
 func (s *LogManagementService) ListActivationLogs(userID string, filters ActivationLogFilters, page, pageSize int) (*ActivationLogListResult, error) {
@@ -273,15 +276,42 @@ func (s *LogManagementService) ListActivationLogs(userID string, filters Activat
 	return &ActivationLogListResult{Total: total, Items: newActivationLogDTOs(items)}, nil
 }
 
-func newOperationLogDTOs(logs []models.OperationLog) []OperationLogDTO {
+func newOperationLogDTOs(db *gorm.DB, logs []models.OperationLog) []OperationLogDTO {
 	items := make([]OperationLogDTO, 0, len(logs))
+	operatorIDs := make([]string, 0, len(logs))
+	seenOperatorIDs := make(map[string]struct{}, len(logs))
+	for _, log := range logs {
+		if log.UserID != "" {
+			if _, ok := seenOperatorIDs[log.UserID]; !ok {
+				seenOperatorIDs[log.UserID] = struct{}{}
+				operatorIDs = append(operatorIDs, log.UserID)
+			}
+		}
+	}
+
+	operatorByID := make(map[string]models.User, len(operatorIDs))
+	if len(operatorIDs) > 0 {
+		var operators []models.User
+		if err := db.Unscoped().Where("user_id IN ?", operatorIDs).Find(&operators).Error; err == nil {
+			for _, operator := range operators {
+				operatorByID[operator.UserID] = operator
+			}
+		}
+	}
+
 	for _, log := range logs {
 		metadata := ResolveIPDisplayMetadata(log.IP)
-		items = append(items, OperationLogDTO{
+		item := OperationLogDTO{
 			OperationLog: log,
 			Location:     metadata.Location,
 			Carrier:      metadata.Carrier,
-		})
+		}
+		if operator, ok := operatorByID[log.UserID]; ok {
+			item.OperatorUsername = operator.Username
+			item.OperatorDisplayName = operator.DisplayName
+			item.OperatorRole = operator.Role
+		}
+		items = append(items, item)
 	}
 	return items
 }
