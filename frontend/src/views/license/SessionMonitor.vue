@@ -13,6 +13,7 @@ import ListEmptyState from '@/components/ListEmptyState.vue';
 import ListErrorState from '@/components/ListErrorState.vue';
 import StaleDataAlert from '@/components/StaleDataAlert.vue';
 import UserIdentity from '@/components/UserIdentity.vue';
+import IPLocationText from '@/components/IPLocationText.vue';
 import {
     Dialog,
     DialogContent,
@@ -77,6 +78,7 @@ interface Session {
     device_type: 'mobile' | 'desktop' | 'laptop';
     ip: string;
     location: string;
+    carrier?: string;
     status: 'online' | 'offline';
     version: string;
     client_version?: string;
@@ -258,7 +260,8 @@ const normalizeSession = (session: Partial<Session>): Session => {
         user_agent: session.user_agent,
         device_type: inferDeviceType(session),
         ip: session.ip || '-',
-        location: session.location || '-',
+        location: session.location || '',
+        carrier: session.carrier,
         status: session.status === 'offline' ? 'offline' : 'online',
         version: session.version || session.client_version || '未上报',
         client_version: session.client_version,
@@ -467,9 +470,9 @@ const showHelp = () => {
                                         <component :is="deviceIcons[session.device_type]" class="w-3 h-3 mr-1" /> {{ session.device }}
                                     </span>
                                     <span class="flex items-center">
-                                        <Globe class="w-3 h-3 mr-1" /> {{ session.ip }}
+                                        <Globe class="w-3 h-3 mr-1" />
+                                        <IPLocationText :ip="session.ip" :location="session.location" :carrier="session.carrier" />
                                     </span>
-                                    <span>{{ session.location }}</span>
                                 </div>
                             </div>
 
@@ -555,11 +558,7 @@ const showHelp = () => {
                         </div>
                         <div class="space-y-1">
                             <p class="text-muted-foreground">IP 地址</p>
-                            <p class="font-mono">{{ selectedSession.ip }}</p>
-                        </div>
-                        <div class="space-y-1">
-                            <p class="text-muted-foreground">地理位置</p>
-                            <p class="font-medium">{{ selectedSession.location }}</p>
+                            <IPLocationText :ip="selectedSession.ip" :location="selectedSession.location" :carrier="selectedSession.carrier" />
                         </div>
                     </div>
                     <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-cyan-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-cyan-600 dark:text-cyan-400">

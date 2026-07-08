@@ -57,6 +57,8 @@ const records = [
     after_points: 10,
     source: 'client',
     ip: '127.0.0.1',
+    location: '广西玉林',
+    carrier: '中国电信',
     user_id: 'admin-1'
   },
   {
@@ -76,6 +78,8 @@ const records = [
     after_points: 100,
     source: 'shop',
     ip: '10.0.0.2',
+    location: '未知地区',
+    carrier: '',
     user_id: 'admin-2'
   }
 ]
@@ -265,7 +269,7 @@ describe('ActivationLog', () => {
     expect(wrapper.text()).toContain('CARD-001')
     expect(wrapper.text()).toContain('HexUser')
     expect(wrapper.text()).toContain('time')
-    expect(wrapper.text()).toContain('127.0.0.1')
+    expect(wrapper.text()).toContain('127.0.0.1 [广西玉林]')
     expect(wrapper.text()).toContain('时长: +43200 分钟 (0 → 43200)')
   })
 

@@ -22,6 +22,7 @@ import { Separator } from '@/components/ui/separator';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import IdenticonAvatar from '@/components/IdenticonAvatar.vue';
+import IPLocationText from '@/components/IPLocationText.vue';
 import api from '@/lib/axios';
 import { cn } from '@/lib/utils';
 import { useUserStore } from '@/stores/user';
@@ -59,6 +60,8 @@ interface AccountSession {
     deviceId: string;
     deviceInfo: string;
     ip: string;
+    location: string;
+    carrier: string;
     userAgent: string;
     status: string;
     lastHeartbeatAt: string;
@@ -70,6 +73,8 @@ interface AccountAuditLog {
     action: string;
     detail: string;
     ip: string;
+    location: string;
+    carrier: string;
     success: boolean;
     operatorId: string;
 }
@@ -107,6 +112,8 @@ interface SystemAccountSessionResponse {
     device_id?: string;
     device_info?: string;
     ip?: string;
+    location?: string;
+    carrier?: string;
     user_agent?: string;
     status?: string;
     last_heartbeat_at?: string;
@@ -124,6 +131,8 @@ interface SystemAccountAuditLogResponse {
     action?: string;
     detail?: string;
     ip?: string;
+    location?: string;
+    carrier?: string;
     success?: boolean;
 }
 
@@ -376,6 +385,8 @@ const normalizeSession = (session: SystemAccountSessionResponse): AccountSession
     deviceId: session.device_id ?? '',
     deviceInfo: session.device_info ?? '',
     ip: session.ip ?? '',
+    location: session.location ?? '',
+    carrier: session.carrier ?? '',
     userAgent: session.user_agent ?? '',
     status: session.status ?? 'offline',
     lastHeartbeatAt: formatDateTime(session.last_heartbeat_at, '无'),
@@ -387,6 +398,8 @@ const normalizeAuditLog = (log: SystemAccountAuditLogResponse): AccountAuditLog 
     action: log.action ?? 'unknown',
     detail: log.detail ?? '无详情',
     ip: log.ip ?? '无',
+    location: log.location ?? '',
+    carrier: log.carrier ?? '',
     success: log.success ?? true,
     operatorId: log.user_id ?? 'system',
 });
@@ -1048,7 +1061,13 @@ onMounted(loadAccounts);
                                         </Tooltip>
                                     </TooltipProvider>
                                     <span class="truncate text-foreground">{{ session.lastHeartbeatAt }}</span>
-                                    <span class="truncate text-right text-muted-foreground">{{ session.ip || '无' }}</span>
+                                    <IPLocationText
+                                        :ip="session.ip"
+                                        :location="session.location"
+                                        :carrier="session.carrier"
+                                        empty-text="无"
+                                        class="justify-self-end text-right"
+                                    />
                                     <TooltipButton
                                         variant="ghost"
                                         size="icon"
@@ -1110,7 +1129,13 @@ onMounted(loadAccounts);
                                     <span class="min-w-0 truncate">
                                         {{ log.detail }}
                                     </span>
-                                    <span class="truncate text-right text-muted-foreground">{{ log.ip }}</span>
+                                    <IPLocationText
+                                        :ip="log.ip"
+                                        :location="log.location"
+                                        :carrier="log.carrier"
+                                        empty-text="无"
+                                        class="justify-self-end text-right"
+                                    />
                                 </div>
                             </div>
                         </div>
@@ -1210,7 +1235,13 @@ onMounted(loadAccounts);
                         </div>
                         <div class="grid min-h-8 grid-cols-[88px_minmax(0,1fr)] items-center gap-3 rounded-md border border-border/70 px-3 py-2">
                             <span class="text-muted-foreground">来源 IP</span>
-                            <span class="truncate text-right">{{ selectedSession.ip || '无' }}</span>
+                            <IPLocationText
+                                :ip="selectedSession.ip"
+                                :location="selectedSession.location"
+                                :carrier="selectedSession.carrier"
+                                empty-text="无"
+                                class="justify-self-end text-right"
+                            />
                         </div>
                         <div class="grid min-h-8 grid-cols-[88px_minmax(0,1fr)] items-center gap-3 rounded-md border border-border/70 px-3 py-2">
                             <span class="text-muted-foreground">设备信息</span>

@@ -11,6 +11,7 @@ import { cn } from '@/lib/utils';
 import { dialogInputClass, dialogSelectTriggerClass } from '@/lib/dialogFormStyles';
 import { formatDateTime, formatTime } from '@/utils/formatters';
 import UserIdentity from '@/components/UserIdentity.vue';
+import IPLocationText from '@/components/IPLocationText.vue';
 import type { LicenseUser } from '@/types';
 import { userStatusConfig, vipLabels } from '@/types';
 
@@ -140,7 +141,11 @@ const unbindQuotaModel = computed({
                             </div>
                             <div class="space-y-1">
                                 <Label class="text-xs text-muted-foreground">最后登录IP</Label>
-                                <p class="font-mono text-xs">{{ user.last_login_ip || '-' }}</p>
+                                <IPLocationText
+                                    :ip="user.last_login_ip"
+                                    :location="user.last_login_location"
+                                    :carrier="user.last_login_carrier"
+                                />
                             </div>
                             <div class="space-y-1">
                                 <Label class="text-xs text-muted-foreground">今日已转绑</Label>

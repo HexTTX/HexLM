@@ -40,6 +40,8 @@ export interface LicenseUser {
     locked_until?: string;
     last_login_at?: string;
     last_login_ip?: string;
+    last_login_location?: string;
+    last_login_carrier?: string;
     trial_used: boolean;
     created_at: string;
     updated_at: string;

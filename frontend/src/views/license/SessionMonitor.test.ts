@@ -66,6 +66,7 @@ interface SessionFixture {
   device_type: 'mobile' | 'desktop' | 'laptop'
   ip: string
   location: string
+  carrier?: string
   status: 'online' | 'offline'
   version: string
   login_at: string
@@ -81,7 +82,8 @@ const sessions: SessionFixture[] = [
     device: 'Windows PC',
     device_type: 'desktop',
     ip: '127.0.0.1',
-    location: 'Shanghai',
+    location: '上海',
+    carrier: '中国电信',
     status: 'online',
     version: '1.0.0',
     login_at: '2026-01-01T00:00:00Z',
@@ -95,7 +97,8 @@ const sessions: SessionFixture[] = [
     device: 'Android Phone',
     device_type: 'mobile',
     ip: '10.0.0.2',
-    location: 'Beijing',
+    location: '北京',
+    carrier: '中国移动',
     status: 'offline',
     version: '1.1.0',
     login_at: '2026-01-02T00:00:00Z',
@@ -190,7 +193,7 @@ describe('SessionMonitor', () => {
     expect(wrapper.text()).toContain('alpha')
     expect(wrapper.text()).toContain('Windows PC')
     expect(wrapper.text()).toContain('127.0.0.1')
-    expect(wrapper.text()).toContain('Shanghai')
+    expect(wrapper.text()).toContain('127.0.0.1 [上海]')
     expect(wrapper.text()).toContain('1.0.0')
     expect(wrapper.text()).toContain('在线')
   })
@@ -242,8 +245,7 @@ describe('SessionMonitor', () => {
     expect(wrapper.text()).toContain('在线')
     expect(wrapper.text()).toContain('离线')
     expect(wrapper.text()).toContain('Android Phone')
-    expect(wrapper.text()).toContain('10.0.0.2')
-    expect(wrapper.text()).toContain('Beijing')
+    expect(wrapper.text()).toContain('10.0.0.2 [北京]')
     expect(wrapper.text()).toContain('1.1.0')
     expect(wrapper.text()).toContain('时长 2小时5分钟')
     expect(wrapper.text()).toContain('时长 35分钟')

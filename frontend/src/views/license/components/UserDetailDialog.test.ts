@@ -44,6 +44,8 @@ const user: LicenseUser = {
   updated_at: '2026-01-01T00:00:00Z',
   last_login_at: '2026-01-02T03:04:00Z',
   last_login_ip: '127.0.0.1',
+  last_login_location: '广西玉林',
+  last_login_carrier: '中国电信',
   admin_unbind_count: 1
 }
 
@@ -84,7 +86,7 @@ describe('UserDetailDialog', () => {
     expect(wrapper.text()).toContain('高级会员')
     expect(wrapper.text()).toContain('1天')
     expect(wrapper.text()).toContain('device-a')
-    expect(wrapper.text()).toContain('127.0.0.1')
+    expect(wrapper.text()).toContain('127.0.0.1 [广西玉林]')
     expect(wrapper.findComponent(UserIdentity).props('seed')).toBe(user.id)
 
     await exactButtonByText(wrapper, '编辑').trigger('click')

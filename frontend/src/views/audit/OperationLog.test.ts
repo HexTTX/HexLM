@@ -50,6 +50,8 @@ const logs = [
     target_id: 'admin-1',
     detail: '重置账户密码',
     ip: '127.0.0.1',
+    location: '广西玉林',
+    carrier: '中国电信',
     user_agent: 'Mozilla/5.0 HexLM',
     success: true,
     error: ''
@@ -64,6 +66,8 @@ const logs = [
     target_id: 'batch-1',
     detail: '生成卡密 10 张',
     ip: '10.0.0.2',
+    location: '未知地区',
+    carrier: '',
     user_agent: 'Mozilla/5.0 Hexon',
     success: false,
     error: '权限不足'
@@ -207,7 +211,7 @@ describe('OperationLog', () => {
     expect(wrapper.text()).toContain('生成')
     expect(wrapper.text()).toContain('重置账户密码')
     expect(wrapper.text()).toContain('目标ID: admin-1')
-    expect(wrapper.text()).toContain('127.0.0.1')
+    expect(wrapper.text()).toContain('127.0.0.1 [广西玉林]')
     expect(wrapper.text()).toContain('成功')
     expect(wrapper.text()).toContain('失败')
     expect(wrapper.text()).toContain('共 32 条记录')
@@ -357,7 +361,7 @@ describe('OperationLog', () => {
     expect(wrapper.text()).toContain('操作类型')
     expect(wrapper.text()).toContain('重置密码')
     expect(wrapper.text()).toContain('IP地址')
-    expect(wrapper.text()).toContain('127.0.0.1')
+    expect(wrapper.text()).toContain('127.0.0.1 [广西玉林]')
     expect(wrapper.text()).toContain('执行结果')
     expect(wrapper.text()).toContain('重置账户密码')
     expect(wrapper.text()).toContain('admin-1')

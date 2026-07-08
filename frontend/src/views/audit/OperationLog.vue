@@ -151,7 +151,7 @@
                 <p v-if="log.target_id" class="text-xs text-muted-foreground">目标ID: {{ log.target_id }}</p>
               </td>
               <td class="px-4 py-3">
-                <p class="text-sm text-foreground font-mono">{{ log.ip || '-' }}</p>
+                <IPLocationText :ip="log.ip" :location="log.location" :carrier="log.carrier" class="text-foreground" />
               </td>
               <td class="px-4 py-3">
                 <div class="flex items-center gap-1.5">
@@ -215,7 +215,7 @@
             </div>
             <div class="space-y-1">
               <p class="text-muted-foreground">IP地址</p>
-              <p class="text-foreground font-mono">{{ selectedLog.ip || '-' }}</p>
+              <IPLocationText :ip="selectedLog.ip" :location="selectedLog.location" :carrier="selectedLog.carrier" class="text-foreground" />
             </div>
             <div class="space-y-1">
               <p class="text-muted-foreground">执行结果</p>
@@ -304,6 +304,7 @@ import { Input } from '@/components/ui/input';
 import StaleDataAlert from '@/components/StaleDataAlert.vue';
 import TableStatusRow from '@/components/TableStatusRow.vue';
 import UserIdentity from '@/components/UserIdentity.vue';
+import IPLocationText from '@/components/IPLocationText.vue';
 import { cn } from '@/lib/utils';
 import { useAppStore } from '@/stores/app';
 import { useToast } from '@/composables/useToast';
@@ -350,6 +351,8 @@ interface OperationLog {
   target_id: string;
   detail: string;
   ip: string;
+  location?: string;
+  carrier?: string;
   user_agent: string;
   success: boolean;
   error: string;

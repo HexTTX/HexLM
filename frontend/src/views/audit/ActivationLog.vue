@@ -9,6 +9,7 @@ import ListEmptyState from '@/components/ListEmptyState.vue';
 import TableStatusRow from '@/components/TableStatusRow.vue';
 import StaleDataAlert from '@/components/StaleDataAlert.vue';
 import UserIdentity from '@/components/UserIdentity.vue';
+import IPLocationText from '@/components/IPLocationText.vue';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import {
     Search, Eye, Download, Clock,
@@ -45,6 +46,8 @@ interface ActivationRecord {
     after_points: number;
     source: string;
     ip: string;
+    location?: string;
+    carrier?: string;
     user_id: string;
 }
 
@@ -323,7 +326,7 @@ onMounted(() => {
                     <div class="grid gap-3 text-sm sm:grid-cols-2">
                         <UserIdentity :seed="viewingRecord.license_user_id" :name="viewingRecord.username" :id-text="viewingRecord.license_user_id" id-prefix="ID:" />
                         <div class="flex items-center space-x-2"><CreditCard class="w-4 h-4 text-muted-foreground" /><span>{{ viewingRecord.card_type || '-' }}</span></div>
-                        <div class="flex items-center space-x-2"><MapPin class="w-4 h-4 text-muted-foreground" /><span>{{ viewingRecord.ip || '-' }}</span></div>
+                        <div class="flex items-center space-x-2"><MapPin class="w-4 h-4 text-muted-foreground" /><IPLocationText :ip="viewingRecord.ip" :location="viewingRecord.location" :carrier="viewingRecord.carrier" /></div>
                         <div class="flex items-center space-x-2"><Clock class="w-4 h-4 text-muted-foreground" /><span>{{ formatDateTime(viewingRecord.created_at) }}</span></div>
                     </div>
                     <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-cyan-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-cyan-600 dark:text-cyan-400">

@@ -10,6 +10,7 @@ import ListEmptyState from '@/components/ListEmptyState.vue';
 import StaleDataAlert from '@/components/StaleDataAlert.vue';
 import TableStatusRow from '@/components/TableStatusRow.vue';
 import UserIdentity from '@/components/UserIdentity.vue';
+import IPLocationText from '@/components/IPLocationText.vue';
 import {
   AlertTriangle,
   ChevronLeft,
@@ -39,6 +40,8 @@ interface ScriptErrorLog {
   device_info: string;
   client_version: string;
   ip: string;
+  location?: string;
+  carrier?: string;
   user_agent: string;
   level: string;
   module: string;
@@ -454,7 +457,7 @@ onMounted(async () => {
             </div>
             <div class="space-y-1">
               <p class="text-muted-foreground">IP 地址</p>
-              <p class="font-mono">{{ viewingLog.ip || '-' }}</p>
+              <IPLocationText :ip="viewingLog.ip" :location="viewingLog.location" :carrier="viewingLog.carrier" />
             </div>
             <div class="space-y-1">
               <p class="text-muted-foreground">文件位置</p>

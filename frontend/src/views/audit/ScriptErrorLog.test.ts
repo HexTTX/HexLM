@@ -52,6 +52,8 @@ const logs = [
     device_info: 'Windows 11',
     client_version: '1.0.0',
     ip: '127.0.0.1',
+    location: '广西玉林',
+    carrier: '中国电信',
     user_agent: 'HexLM/1.0',
     level: 'error',
     module: 'payment',
@@ -74,6 +76,8 @@ const logs = [
     device_info: 'Windows 10',
     client_version: '1.0.1',
     ip: '10.0.0.2',
+    location: '未知地区',
+    carrier: '',
     user_agent: 'HexLM/1.0.1',
     level: 'warn',
     module: 'license',
@@ -333,6 +337,7 @@ describe('ScriptErrorLog', () => {
     expect(wrapper.text()).toContain('license-user-1')
     expect(wrapper.text()).toContain('设备ID')
     expect(wrapper.text()).toContain('HEX-DEVICE-1')
+    expect(wrapper.text()).toContain('127.0.0.1 [广西玉林]')
     expect(wrapper.text()).toContain('Error: 支付失败')
     expect(wrapper.text()).toContain('{"order_no":"ORD-001"}')
     expect(wrapper.text()).toContain('HexLM/1.0')
