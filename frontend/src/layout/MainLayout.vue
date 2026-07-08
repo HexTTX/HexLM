@@ -8,7 +8,6 @@ import {
   User as UserIcon,
   ChevronRight,
   ChevronDown,
-  Menu,
   Package,
   ShieldCheck,
   Hexagon
@@ -256,19 +255,6 @@ const breadcrumbChain = computed(() => {
         <header data-testid="admin-layout-header" class="app-shell-panel min-h-12 h-auto bg-card backdrop-blur border-b border-border z-10 flex-shrink-0">
           <div class="min-h-12 flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 md:h-full md:flex-nowrap md:py-0 md:pl-6 md:pr-4">
             <div class="flex min-w-0 items-center gap-1.5 md:space-x-2">
-                <DropdownMenu>
-                  <DropdownMenuTrigger as-child>
-                    <button data-testid="admin-mobile-menu-trigger" class="md:hidden inline-flex h-9 w-9 items-center justify-center rounded-md text-foreground hover:bg-muted/50 transition-colors outline-none" aria-label="打开移动端导航">
-                      <Menu class="h-5 w-5" />
-                    </button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="start" class="w-44">
-                    <DropdownMenuItem v-for="item in menuItems" :key="`mobile-${item.path}`" @click="handleSidebarClick(item)" :class="cn('flex w-full items-center justify-start gap-2', {'bg-secondary/50': activeParentMenu?.path === item.path})">
-                       <component :is="item.icon" class="w-4 h-4" />
-                       <span>{{ item.title }}</span>
-                    </DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
                 <DropdownMenu>
                   <DropdownMenuTrigger as-child>
                     <button class="flex min-w-0 items-center text-base font-bold tracking-tight text-foreground hover:bg-muted/50 px-2 py-1 md:-ml-2 rounded-md transition-colors outline-none md:text-lg" :aria-label="`切换到${activeParentMenu?.title || '模块'}`">
