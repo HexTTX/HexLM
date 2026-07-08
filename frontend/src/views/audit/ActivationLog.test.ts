@@ -213,6 +213,7 @@ describe('ActivationLog', () => {
     expect(wrapper.text()).toContain('PointUser')
     expect(wrapper.text()).toContain('+100 点数')
     expect(wrapper.text()).toContain('shop')
+    expect(wrapper.get('[data-testid="activation-log-page"]').classes()).toEqual(expect.arrayContaining(['p-3', 'md:p-4']))
   })
 
   it('reloads records with keyword and source filters', async () => {

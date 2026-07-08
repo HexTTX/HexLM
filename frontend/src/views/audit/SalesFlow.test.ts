@@ -285,6 +285,7 @@ describe('SalesFlow', () => {
       expect(button.classes()).toContain('h-7')
       expect(button.classes()).toContain('px-2')
     })
+    expect(wrapper.get('[data-testid="sales-flow-page"]').classes()).toEqual(expect.arrayContaining(['p-3', 'md:p-4']))
   })
 
   it('reloads admin records with keyword type date and page filters', async () => {

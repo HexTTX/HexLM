@@ -275,7 +275,7 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="flex-1 overflow-y-auto p-4 space-y-4 animate-in fade-in duration-300">
+  <div data-testid="script-error-page" class="flex-1 overflow-y-auto p-3 md:p-4 space-y-3 md:space-y-4 animate-in fade-in duration-300">
     <Teleport to="#page-header-actions" defer>
       <Button variant="outline" size="sm" class="h-8 text-xs" @click="exportLogs" :disabled="!hasActiveApp || logs.length === 0 || exporting">
         <Download class="w-3.5 h-3.5 mr-1.5" />
@@ -293,13 +293,13 @@ onMounted(async () => {
       </TooltipButton>
     </Teleport>
 
-    <div class="flex items-center gap-2" :class="{ 'opacity-50 pointer-events-none': !hasActiveApp }">
-      <div class="relative flex-1">
+    <div class="flex flex-wrap items-stretch gap-2 sm:items-center" :class="{ 'opacity-50 pointer-events-none': !hasActiveApp }">
+      <div class="relative w-full min-w-0 flex-none sm:min-w-[220px] sm:flex-1">
         <Search class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
         <Input v-model="searchQuery" aria-label="搜索脚本错误日志" placeholder="搜索错误信息、文件名、用户名或设备ID..." class="h-9 pl-9" :disabled="!hasActiveApp" />
       </div>
-      <Input v-model="moduleFilter" aria-label="按模块筛选" placeholder="模块名" class="h-9 w-36" :disabled="!hasActiveApp" />
-      <div class="flex items-center gap-2 border rounded-lg p-1">
+      <Input v-model="moduleFilter" aria-label="按模块筛选" placeholder="模块名" class="h-9 w-full sm:w-36" :disabled="!hasActiveApp" />
+      <div class="flex w-full flex-wrap items-center gap-2 border rounded-lg p-1 sm:w-auto">
         <button
           v-for="opt in [{ v: 'all', l: '全部' }, { v: 'warn', l: '警告' }, { v: 'error', l: '异常' }, { v: 'fatal', l: '致命' }]"
           :key="opt.v"
@@ -414,7 +414,7 @@ onMounted(async () => {
       <div
         v-if="hasActiveApp && total > 0"
         data-testid="script-error-pagination-bar"
-        class="px-4 py-2 border-t flex items-center justify-between"
+        class="px-3 md:px-4 py-2 border-t flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between"
       >
         <p class="text-xs text-muted-foreground">
           共 {{ total }} 条记录，当前第 {{ currentPage }} / {{ totalPages }} 页

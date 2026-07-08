@@ -1,5 +1,5 @@
 <template>
-  <div data-testid="operation-log-page" class="flex-1 min-h-0 overflow-hidden p-4 flex flex-col gap-4 animate-in fade-in duration-300">
+  <div data-testid="operation-log-page" class="flex-1 min-h-0 overflow-hidden p-3 md:p-4 flex flex-col gap-3 md:gap-4 animate-in fade-in duration-300">
     <Teleport to="#page-header-actions" defer>
       <Button variant="outline" size="sm" class="h-8 text-xs" @click="exportLogs" :disabled="logs.length === 0">
         <Download class="w-3.5 h-3.5 mr-1.5" /> 导出
@@ -16,17 +16,17 @@
       </TooltipButton>
     </Teleport>
 
-    <div class="flex items-center gap-2">
-      <div class="relative flex-1">
+    <div data-testid="operation-log-filters" class="flex flex-wrap items-stretch gap-2 sm:items-center">
+      <div data-testid="operation-log-search-field" class="relative w-full min-w-0 flex-none sm:min-w-[240px] sm:flex-1">
         <Search class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
         <Input id="operation-search" aria-label="搜索操作日志" v-model="searchQuery" placeholder="搜索详情、目标 ID、IP..." class="h-9 pl-9" />
       </div>
-      <select id="scope-filter" aria-label="筛选日志范围" v-model="scopeFilter" class="h-9 px-3 bg-background border border-input rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-ring">
+      <select id="scope-filter" aria-label="筛选日志范围" v-model="scopeFilter" class="h-9 w-full sm:w-auto px-3 bg-background border border-input rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-ring">
         <option value="all">全部日志</option>
         <option value="app" :disabled="!appStore.currentAppId">当前应用</option>
         <option value="global">全局操作</option>
       </select>
-      <select id="module-filter" aria-label="筛选模块" v-model="moduleFilter" class="h-9 px-3 bg-background border border-input rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-ring">
+      <select id="module-filter" aria-label="筛选模块" v-model="moduleFilter" class="h-9 w-full sm:w-auto px-3 bg-background border border-input rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-ring">
         <option value="all">全部模块</option>
         <option value="account">账户管理</option>
         <option value="app">应用管理</option>
@@ -55,7 +55,7 @@
         <option value="unbind_log">解绑审核</option>
         <option value="webhook">网络钩子</option>
       </select>
-      <div class="flex items-center gap-2 border rounded-lg p-1">
+      <div class="flex w-full flex-wrap items-center gap-2 border rounded-lg p-1 sm:w-auto">
         <button
           v-for="opt in levelOptions"
           :key="opt.v"
@@ -65,7 +65,7 @@
           {{ opt.l }}
         </button>
       </div>
-      <div class="flex items-center gap-2 border rounded-lg p-1">
+      <div class="flex w-full flex-wrap items-center gap-2 border rounded-lg p-1 sm:w-auto">
         <button
           v-for="opt in dateOptions"
           :key="opt.v"

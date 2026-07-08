@@ -253,6 +253,7 @@ describe('ScriptErrorLog', () => {
     expect(wrapper.find('[data-testid="script-error-module-tooltip-1"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="script-error-message-tooltip-1"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="script-error-client-tooltip-1"]').exists()).toBe(true)
+    expect(wrapper.get('[data-testid="script-error-page"]').classes()).toEqual(expect.arrayContaining(['p-3', 'md:p-4']))
   })
 
   it('reloads logs with keyword module level and page filters', async () => {

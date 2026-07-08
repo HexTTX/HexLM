@@ -210,7 +210,7 @@ onMounted(() => {
 </script>
 
 <template>
-    <div class="flex-1 overflow-y-auto p-4 space-y-4 animate-in fade-in duration-300">
+    <div data-testid="activation-log-page" class="flex-1 overflow-y-auto p-3 md:p-4 space-y-3 md:space-y-4 animate-in fade-in duration-300">
 
         <!-- 页面头部：导出和灯泡 -->
         <Teleport to="#page-header-actions" defer>
@@ -229,12 +229,12 @@ onMounted(() => {
             </TooltipButton>
         </Teleport>
 
-        <div class="flex items-center gap-2" :class="{ 'opacity-50 pointer-events-none': !appStore.currentAppId }">
-            <div class="relative flex-1">
+        <div class="flex flex-wrap items-stretch gap-2 sm:items-center" :class="{ 'opacity-50 pointer-events-none': !appStore.currentAppId }">
+            <div class="relative w-full min-w-0 flex-none sm:min-w-[220px] sm:flex-1">
                 <Search class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
                 <Input id="activation-search" aria-label="搜索激活记录" v-model="searchQuery" placeholder="搜索卡密、用户名或用户ID..." class="h-9 pl-9" :disabled="!appStore.currentAppId" />
             </div>
-            <div class="flex items-center gap-2 border rounded-lg p-1">
+            <div class="flex w-full flex-wrap items-center gap-2 border rounded-lg p-1 sm:w-auto">
                 <button v-for="opt in sourceOptions"
                     :key="opt.v" @click="sourceFilter = opt.v"
                     :class="cn('px-3 py-1 text-xs font-medium rounded transition-colors', sourceFilter === opt.v ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')">

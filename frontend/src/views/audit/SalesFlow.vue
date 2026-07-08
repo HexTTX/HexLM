@@ -1,5 +1,5 @@
 <template>
-  <div class="flex-1 overflow-y-auto p-4 space-y-4 animate-in fade-in duration-300">
+  <div data-testid="sales-flow-page" class="flex-1 overflow-y-auto p-3 md:p-4 space-y-3 md:space-y-4 animate-in fade-in duration-300">
     <Teleport to="#page-header-actions" defer>
       <Button variant="outline" size="sm" class="h-8 text-xs" @click="exportData" :disabled="records.length === 0">
         <Download class="w-3.5 h-3.5 mr-1.5" /> 导出
@@ -16,8 +16,8 @@
       </TooltipButton>
     </Teleport>
 
-    <div class="flex items-center gap-2" :class="{ 'opacity-50 pointer-events-none': !appStore.currentAppId }">
-      <div class="relative flex-1">
+    <div class="flex flex-wrap items-stretch gap-2 sm:items-center" :class="{ 'opacity-50 pointer-events-none': !appStore.currentAppId }">
+      <div class="relative w-full min-w-0 flex-none sm:min-w-[220px] sm:flex-1">
         <Search class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
         <Input
           id="sales-search"
@@ -28,7 +28,7 @@
           :disabled="!appStore.currentAppId"
         />
       </div>
-      <div class="flex items-center gap-2 border rounded-lg p-1">
+      <div class="flex w-full flex-wrap items-center gap-2 border rounded-lg p-1 sm:w-auto">
         <button
           v-for="opt in filterOptions"
           :key="opt.v"
@@ -38,7 +38,7 @@
           {{ opt.l }}
         </button>
       </div>
-      <div class="flex items-center gap-2 border rounded-lg p-1">
+      <div class="flex w-full flex-wrap items-center gap-2 border rounded-lg p-1 sm:w-auto">
         <button
           v-for="opt in dateOptions"
           :key="opt.v"
@@ -225,7 +225,7 @@
       <div
         v-if="records.length > 0"
         data-testid="sales-flow-pagination-bar"
-        class="px-4 py-2 border-t border-border flex items-center justify-between"
+        class="px-3 md:px-4 py-2 border-t border-border flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between"
       >
         <p class="text-xs text-muted-foreground">
           共 {{ totalRecords }} 条记录，当前第 {{ currentPage }} / {{ totalPages }} 页

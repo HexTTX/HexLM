@@ -186,6 +186,11 @@ describe('OperationLog', () => {
     const page = wrapper.get('[data-testid="operation-log-page"]')
     expect(page.classes()).toContain('overflow-hidden')
     expect(page.classes()).not.toContain('overflow-y-auto')
+    expect(page.classes()).toEqual(expect.arrayContaining(['p-3', 'md:p-4']))
+
+    const filters = wrapper.get('[data-testid="operation-log-filters"]')
+    expect(filters.classes()).toEqual(expect.arrayContaining(['flex-wrap', 'items-stretch', 'sm:items-center']))
+    expect(wrapper.get('[data-testid="operation-log-search-field"]').classes()).toEqual(expect.arrayContaining(['w-full', 'sm:min-w-[240px]']))
 
     const listShell = wrapper.get('[data-testid="operation-log-list-shell"]')
     expect(listShell.classes()).toContain('-mr-4')
