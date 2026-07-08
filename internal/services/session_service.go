@@ -3,7 +3,6 @@ package services
 import (
 	"errors"
 	"fmt"
-	"net"
 	"strings"
 	"sync"
 	"time"
@@ -111,6 +110,7 @@ type AdminSessionWithUser struct {
 	models.Session
 	Username string `json:"username"`
 	Location string `json:"location"`
+	Carrier  string `json:"carrier"`
 }
 
 // AdminSessionListResult 管理后台会话列表查询结果。
@@ -1440,20 +1440,14 @@ func normalizeAdminSessionStatuses(items []AdminSessionWithUser, now time.Time) 
 
 func enrichAdminSessionLocations(items []AdminSessionWithUser) {
 	for i := range items {
-		items[i].Location = resolveSessionLocation(items[i].IP)
+		metadata := ResolveIPDisplayMetadata(items[i].IP)
+		items[i].Location = metadata.Location
+		items[i].Carrier = metadata.Carrier
 	}
 }
 
 func resolveSessionLocation(ip string) string {
-	parsedIP := net.ParseIP(strings.TrimSpace(ip))
-	if parsedIP == nil {
-		return "未知"
-	}
-	if parsedIP.IsLoopback() || parsedIP.IsPrivate() || parsedIP.IsLinkLocalUnicast() {
-		return "内网地址"
-	}
-
-	return formatIPRegionLocation(GetIPRegionService().Resolve(parsedIP.String()))
+	return ResolveIPDisplayMetadata(ip).Location
 }
 
 func formatIPRegionLocation(region IPRegionResult) string {

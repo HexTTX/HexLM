@@ -20,25 +20,28 @@ import (
 // licenseUserToDTO 将 LicenseUser 转换为安全的响应 DTO
 // 使用明确的字段映射，防止敏感数据（如 PasswordHash）泄露
 func licenseUserToDTO(user models.LicenseUser) gin.H {
+	lastLoginIPMetadata := services.ResolveIPDisplayMetadata(user.LastLoginIP)
 	return gin.H{
-		"id":                 user.UserID,
-		"app_id":             user.AppID,
-		"agent_id":           user.AgentID,
-		"username":           user.Username,
-		"email":              user.Email,
-		"phone":              user.Phone,
-		"status":             user.Status,
-		"vip_level":          user.VipLevel,
-		"balance_time":       user.BalanceTime,
-		"balance_points":     user.BalancePoints,
-		"device_id":          user.DeviceID,
-		"unbind_quota":       user.UnbindQuota,
-		"unbind_count_today": user.UnbindCountToday,
-		"login_count":        user.LoginCount,
-		"last_login_at":      user.LastLoginAt,
-		"last_login_ip":      user.LastLoginIP,
-		"created_at":         user.CreatedAt,
-		"updated_at":         user.UpdatedAt,
+		"id":                  user.UserID,
+		"app_id":              user.AppID,
+		"agent_id":            user.AgentID,
+		"username":            user.Username,
+		"email":               user.Email,
+		"phone":               user.Phone,
+		"status":              user.Status,
+		"vip_level":           user.VipLevel,
+		"balance_time":        user.BalanceTime,
+		"balance_points":      user.BalancePoints,
+		"device_id":           user.DeviceID,
+		"unbind_quota":        user.UnbindQuota,
+		"unbind_count_today":  user.UnbindCountToday,
+		"login_count":         user.LoginCount,
+		"last_login_at":       user.LastLoginAt,
+		"last_login_ip":       user.LastLoginIP,
+		"last_login_location": lastLoginIPMetadata.Location,
+		"last_login_carrier":  lastLoginIPMetadata.Carrier,
+		"created_at":          user.CreatedAt,
+		"updated_at":          user.UpdatedAt,
 	}
 }
 

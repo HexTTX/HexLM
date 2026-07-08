@@ -30,7 +30,13 @@ type OperationLogFilters struct {
 
 type OperationLogListResult struct {
 	Total int64
-	Items []models.OperationLog
+	Items []OperationLogDTO
+}
+
+type OperationLogDTO struct {
+	models.OperationLog
+	Location string `json:"location"`
+	Carrier  string `json:"carrier"`
 }
 
 type ActivationLogFilters struct {
@@ -44,7 +50,13 @@ type ActivationLogFilters struct {
 
 type ActivationLogListResult struct {
 	Total int64
-	Items []models.ActivationLog
+	Items []ActivationLogDTO
+}
+
+type ActivationLogDTO struct {
+	models.ActivationLog
+	Location string `json:"location"`
+	Carrier  string `json:"carrier"`
 }
 
 type ActivationLogStats struct {
@@ -226,7 +238,7 @@ func (s *LogManagementService) ListOperationLogs(userID string, filters Operatio
 	if err := query.Order("created_at DESC").Offset((page - 1) * pageSize).Limit(pageSize).Find(&items).Error; err != nil {
 		return nil, err
 	}
-	return &OperationLogListResult{Total: total, Items: items}, nil
+	return &OperationLogListResult{Total: total, Items: newOperationLogDTOs(items)}, nil
 }
 
 func (s *LogManagementService) ListActivationLogs(userID string, filters ActivationLogFilters, page, pageSize int) (*ActivationLogListResult, error) {
@@ -258,7 +270,33 @@ func (s *LogManagementService) ListActivationLogs(userID string, filters Activat
 	if err := query.Order("created_at DESC").Offset((page - 1) * pageSize).Limit(pageSize).Find(&items).Error; err != nil {
 		return nil, err
 	}
-	return &ActivationLogListResult{Total: total, Items: items}, nil
+	return &ActivationLogListResult{Total: total, Items: newActivationLogDTOs(items)}, nil
+}
+
+func newOperationLogDTOs(logs []models.OperationLog) []OperationLogDTO {
+	items := make([]OperationLogDTO, 0, len(logs))
+	for _, log := range logs {
+		metadata := ResolveIPDisplayMetadata(log.IP)
+		items = append(items, OperationLogDTO{
+			OperationLog: log,
+			Location:     metadata.Location,
+			Carrier:      metadata.Carrier,
+		})
+	}
+	return items
+}
+
+func newActivationLogDTOs(logs []models.ActivationLog) []ActivationLogDTO {
+	items := make([]ActivationLogDTO, 0, len(logs))
+	for _, log := range logs {
+		metadata := ResolveIPDisplayMetadata(log.IP)
+		items = append(items, ActivationLogDTO{
+			ActivationLog: log,
+			Location:      metadata.Location,
+			Carrier:       metadata.Carrier,
+		})
+	}
+	return items
 }
 
 func (s *LogManagementService) GetActivationLogStats(userID, appID string, now time.Time) (*ActivationLogStats, error) {

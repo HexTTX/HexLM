@@ -423,6 +423,8 @@ func TestAdminAccountServiceAccountSessions(t *testing.T) {
 	require.Len(t, sessions, 2)
 	require.Equal(t, "session-account-a", sessions[0].ID)
 	require.Equal(t, "device-a", sessions[0].DeviceID)
+	require.Equal(t, "内网地址", sessions[0].Location)
+	require.Empty(t, sessions[0].Carrier)
 
 	revoked, err := service.RevokeAllAccountSessions("admin-sessions", AdminAccountOperationContext{UserID: "admin-root"})
 	require.NoError(t, err)
@@ -435,6 +437,28 @@ func TestAdminAccountServiceAccountSessions(t *testing.T) {
 	var clientOnlineCount int64
 	require.NoError(t, db.Model(&models.Session{}).Where("app_id = ? AND user_id = ? AND status = ?", "app-1", "admin-sessions", models.SessionStatusOnline).Count(&clientOnlineCount).Error)
 	require.Equal(t, int64(1), clientOnlineCount)
+}
+
+func TestAdminAccountServiceEnrichesAuditLogIPMetadata(t *testing.T) {
+	db := setupAdminAccountServiceTestDB(t)
+	service := NewAdminAccountService(db)
+	require.NoError(t, db.Create(&models.User{UserID: "admin-audit-ip", Username: "audit_ip", PasswordHash: "hash", Role: models.UserRoleAdmin}).Error)
+	require.NoError(t, db.Create(&models.OperationLog{
+		LogID:    "log-audit-ip",
+		UserID:   "admin-root",
+		Module:   "account",
+		Action:   "update",
+		TargetID: "admin-audit-ip",
+		Detail:   "更新账户",
+		IP:       "127.0.0.1",
+		Success:  true,
+	}).Error)
+
+	result, err := service.ListAccountAuditLogs("admin-audit-ip", 10)
+	require.NoError(t, err)
+	require.Len(t, result.Items, 1)
+	require.Equal(t, "内网地址", result.Items[0].Location)
+	require.Empty(t, result.Items[0].Carrier)
 }
 
 func TestProviderCreatesAdminAccountServiceWithInjectedDB(t *testing.T) {

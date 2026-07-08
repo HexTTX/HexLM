@@ -2,6 +2,7 @@ package services
 
 import (
 	"fmt"
+	"net"
 	"os"
 	"strings"
 	"sync"
@@ -16,6 +17,12 @@ type IPRegionResult struct {
 	Country  string
 	Province string
 	City     string
+	ISP      string
+}
+
+type IPDisplayMetadata struct {
+	Location string `json:"location"`
+	Carrier  string `json:"carrier"`
 }
 
 type IPRegionService struct {
@@ -86,6 +93,9 @@ func parseRegion(region string) IPRegionResult {
 		Province: parts[2],
 		City:     parts[3],
 	}
+	if len(parts) >= 5 {
+		result.ISP = parts[4]
+	}
 
 	if result.Country == "0" {
 		result.Country = ""
@@ -96,6 +106,81 @@ func parseRegion(region string) IPRegionResult {
 	if result.City == "0" {
 		result.City = ""
 	}
+	if result.ISP == "0" {
+		result.ISP = ""
+	}
 
 	return result
+}
+
+func ResolveIPDisplayMetadata(ip string) IPDisplayMetadata {
+	parsedIP := net.ParseIP(strings.TrimSpace(ip))
+	if parsedIP == nil {
+		return IPDisplayMetadata{Location: "未知地区"}
+	}
+	if parsedIP.IsLoopback() || parsedIP.IsPrivate() || parsedIP.IsLinkLocalUnicast() {
+		return IPDisplayMetadata{Location: "内网地址"}
+	}
+
+	svc := GetIPRegionService()
+	if svc == nil {
+		return IPDisplayMetadata{Location: "未知地区"}
+	}
+	return formatIPDisplayMetadata(svc.Resolve(parsedIP.String()))
+}
+
+func formatIPDisplayMetadata(region IPRegionResult) IPDisplayMetadata {
+	if region.Country != "中国" {
+		return IPDisplayMetadata{Location: "未知地区"}
+	}
+
+	province := compactChinesePlace(region.Province)
+	city := compactChinesePlace(region.City)
+	location := province
+	if city != "" && city != province {
+		location += city
+	}
+	if location == "" {
+		location = "未知地区"
+	}
+
+	return IPDisplayMetadata{
+		Location: location,
+		Carrier:  normalizeIPCarrier(region.ISP),
+	}
+}
+
+func compactChinesePlace(value string) string {
+	value = strings.TrimSpace(value)
+	replacements := []string{
+		"维吾尔自治区",
+		"壮族自治区",
+		"回族自治区",
+		"特别行政区",
+		"自治区",
+		"省",
+		"市",
+		"地区",
+		"盟",
+	}
+	for _, suffix := range replacements {
+		value = strings.TrimSuffix(value, suffix)
+	}
+	return value
+}
+
+func normalizeIPCarrier(isp string) string {
+	isp = strings.TrimSpace(isp)
+	switch {
+	case strings.Contains(isp, "电信"):
+		return "中国电信"
+	case strings.Contains(isp, "移动"):
+		return "中国移动"
+	case strings.Contains(isp, "联通"):
+		return "中国联通"
+	case strings.Contains(isp, "广电"):
+		return "中国广电"
+	default:
+		return ""
+	}
 }

@@ -89,6 +89,41 @@ func TestLogManagementServiceOperationLogScopeFilters(t *testing.T) {
 	require.Equal(t, "op-app", appOnly.Items[0].LogID)
 }
 
+func TestLogManagementServiceEnrichesIPMetadata(t *testing.T) {
+	db := setupLogManagementServiceTestDB(t)
+	service := NewLogManagementService(db)
+	require.NoError(t, db.Create(&models.OperationLog{
+		LogID:   "operation-ip",
+		UserID:  "owner-ip",
+		Module:  "system",
+		Action:  "update",
+		IP:      "127.0.0.1",
+		Success: true,
+	}).Error)
+	require.NoError(t, db.Create(&models.ActivationLog{
+		LogID:         "activation-ip",
+		AppID:         "app-ip",
+		CardID:        "card-ip",
+		CardCode:      "CARD-IP",
+		LicenseUserID: "user-ip",
+		Username:      "ip_user",
+		UserID:        "owner-ip",
+		IP:            "127.0.0.1",
+	}).Error)
+
+	operationLogs, err := service.ListOperationLogs("owner-ip", OperationLogFilters{}, 1, 20)
+	require.NoError(t, err)
+	require.Len(t, operationLogs.Items, 1)
+	require.Equal(t, "内网地址", operationLogs.Items[0].Location)
+	require.Empty(t, operationLogs.Items[0].Carrier)
+
+	activationLogs, err := service.ListActivationLogs("owner-ip", ActivationLogFilters{}, 1, 20)
+	require.NoError(t, err)
+	require.Len(t, activationLogs.Items, 1)
+	require.Equal(t, "内网地址", activationLogs.Items[0].Location)
+	require.Empty(t, activationLogs.Items[0].Carrier)
+}
+
 func TestLogManagementServiceActivationLogsListAndStats(t *testing.T) {
 	db := setupLogManagementServiceTestDB(t)
 	service := NewLogManagementService(db)

@@ -18,8 +18,8 @@ import (
 
 // OperationLogListResponse 操作日志列表响应
 type OperationLogListResponse struct {
-	Total int64                 `json:"total"`
-	Items []models.OperationLog `json:"items"`
+	Total int64                      `json:"total"`
+	Items []services.OperationLogDTO `json:"items"`
 }
 
 // GetOperationLogs 获取操作日志
@@ -65,8 +65,8 @@ func GetOperationLogs(c *gin.Context) {
 
 // ActivationLogListResponse 激活日志列表响应
 type ActivationLogListResponse struct {
-	Total int64                  `json:"total"`
-	Items []models.ActivationLog `json:"items"`
+	Total int64                       `json:"total"`
+	Items []services.ActivationLogDTO `json:"items"`
 }
 
 // GetActivationLogs 获取激活日志

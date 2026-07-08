@@ -6,7 +6,6 @@ import (
 	"strings"
 	"time"
 
-	"hexlm/database/models"
 	"hexlm/internal/kit"
 	"hexlm/internal/middleware"
 	"hexlm/internal/services"
@@ -15,8 +14,8 @@ import (
 )
 
 type ScriptErrorLogListResponse struct {
-	Total int64                   `json:"total"`
-	Items []models.ScriptErrorLog `json:"items"`
+	Total int64                        `json:"total"`
+	Items []services.ScriptErrorLogDTO `json:"items"`
 }
 
 type reportScriptErrorRequest struct {

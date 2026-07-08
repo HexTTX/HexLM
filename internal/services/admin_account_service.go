@@ -95,6 +95,8 @@ type AdminAccountSessionDTO struct {
 	DeviceID        string    `json:"device_id"`
 	DeviceInfo      string    `json:"device_info"`
 	IP              string    `json:"ip"`
+	Location        string    `json:"location"`
+	Carrier         string    `json:"carrier"`
 	UserAgent       string    `json:"user_agent"`
 	Status          string    `json:"status"`
 	CreatedAt       time.Time `json:"created_at"`
@@ -103,8 +105,14 @@ type AdminAccountSessionDTO struct {
 }
 
 type AdminAccountAuditLogListResult struct {
-	Total int64                 `json:"total"`
-	Items []models.OperationLog `json:"items"`
+	Total int64                     `json:"total"`
+	Items []AdminAccountAuditLogDTO `json:"items"`
+}
+
+type AdminAccountAuditLogDTO struct {
+	models.OperationLog
+	Location string `json:"location"`
+	Carrier  string `json:"carrier"`
 }
 
 type AdminAccountService struct {
@@ -412,7 +420,7 @@ func (s *AdminAccountService) ListAccountAuditLogs(id string, limit int) (AdminA
 	if err := query.Order("created_at DESC, log_id ASC").Limit(limit).Find(&items).Error; err != nil {
 		return AdminAccountAuditLogListResult{}, err
 	}
-	return AdminAccountAuditLogListResult{Total: total, Items: items}, nil
+	return AdminAccountAuditLogListResult{Total: total, Items: newAdminAccountAuditLogDTOs(items)}, nil
 }
 
 func (s *AdminAccountService) RevokeAllAccountSessions(id string, ctx AdminAccountOperationContext) (int64, error) {
@@ -573,18 +581,34 @@ func newAdminAccountDTO(user models.User, activeSessions int64) AdminAccountDTO 
 }
 
 func newAdminAccountSessionDTO(session models.Session) AdminAccountSessionDTO {
+	metadata := ResolveIPDisplayMetadata(session.IP)
 	return AdminAccountSessionDTO{
 		ID:              session.SessionID,
 		AppID:           session.AppID,
 		DeviceID:        session.DeviceID,
 		DeviceInfo:      session.DeviceInfo,
 		IP:              session.IP,
+		Location:        metadata.Location,
+		Carrier:         metadata.Carrier,
 		UserAgent:       session.UserAgent,
 		Status:          session.Status,
 		CreatedAt:       session.CreatedAt,
 		UpdatedAt:       session.UpdatedAt,
 		LastHeartbeatAt: session.LastHeartbeatAt,
 	}
+}
+
+func newAdminAccountAuditLogDTOs(logs []models.OperationLog) []AdminAccountAuditLogDTO {
+	items := make([]AdminAccountAuditLogDTO, 0, len(logs))
+	for _, log := range logs {
+		metadata := ResolveIPDisplayMetadata(log.IP)
+		items = append(items, AdminAccountAuditLogDTO{
+			OperationLog: log,
+			Location:     metadata.Location,
+			Carrier:      metadata.Carrier,
+		})
+	}
+	return items
 }
 
 func normalizeAdminAccountRole(user models.User) string {

@@ -122,6 +122,25 @@ func TestScriptErrorServiceListLogsFiltersAndPaginates(t *testing.T) {
 	require.Equal(t, "new boom", result.Items[0].Message)
 }
 
+func TestScriptErrorServiceListLogsEnrichesIPMetadata(t *testing.T) {
+	db := setupScriptErrorServiceTestDB(t)
+	service := NewScriptErrorService(db)
+	createScriptErrorLog(t, db, models.ScriptErrorLog{
+		AppID:   "app-ip",
+		UserID:  "owner-ip",
+		IP:      "127.0.0.1",
+		Level:   "error",
+		Module:  "runtime",
+		Message: "boom",
+	})
+
+	result, err := service.ListLogs("owner-ip", ScriptErrorLogFilters{}, 1, 20)
+	require.NoError(t, err)
+	require.Len(t, result.Items, 1)
+	require.Equal(t, "内网地址", result.Items[0].Location)
+	require.Empty(t, result.Items[0].Carrier)
+}
+
 func TestScriptErrorServiceGetStats(t *testing.T) {
 	db := setupScriptErrorServiceTestDB(t)
 	service := NewScriptErrorService(db)

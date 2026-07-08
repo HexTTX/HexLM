@@ -44,7 +44,13 @@ type ScriptErrorLogFilters struct {
 // ScriptErrorLogListResult 是客户端脚本错误日志列表结果。
 type ScriptErrorLogListResult struct {
 	Total int64
-	Items []models.ScriptErrorLog
+	Items []ScriptErrorLogDTO
+}
+
+type ScriptErrorLogDTO struct {
+	models.ScriptErrorLog
+	Location string `json:"location"`
+	Carrier  string `json:"carrier"`
 }
 
 // ScriptErrorLogStats 是客户端脚本错误日志统计。
@@ -131,7 +137,20 @@ func (s *ScriptErrorService) ListLogs(userID string, filters ScriptErrorLogFilte
 		return nil, err
 	}
 
-	return &ScriptErrorLogListResult{Total: total, Items: items}, nil
+	return &ScriptErrorLogListResult{Total: total, Items: newScriptErrorLogDTOs(items)}, nil
+}
+
+func newScriptErrorLogDTOs(logs []models.ScriptErrorLog) []ScriptErrorLogDTO {
+	items := make([]ScriptErrorLogDTO, 0, len(logs))
+	for _, log := range logs {
+		metadata := ResolveIPDisplayMetadata(log.IP)
+		items = append(items, ScriptErrorLogDTO{
+			ScriptErrorLog: log,
+			Location:       metadata.Location,
+			Carrier:        metadata.Carrier,
+		})
+	}
+	return items
 }
 
 // GetStats 获取脚本错误日志统计。
