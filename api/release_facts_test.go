@@ -62,21 +62,24 @@ func TestReleaseFactsStayInSync(t *testing.T) {
 		t.Fatalf("docs/CHANGELOG.md must contain exactly one latest heading, got %d: %v", len(matches), matches)
 	}
 
-	agentsMD := readReleaseText(t, filepath.Join(root, "OpenSpec", "AGENTS.md"))
-	anchorVersion := regexp.MustCompile(`(?m)^- version: ` + "`" + `([^` + "`" + `]+)` + "`" + `$`).FindStringSubmatch(agentsMD)
-	if anchorVersion == nil || len(anchorVersion) < 2 {
-		t.Fatal("OpenSpec/AGENTS.md must contain anchor version field: `- version: `X.Y.Z``")
-	}
-	if anchorVersion[1] != Version {
-		t.Fatalf("OpenSpec/AGENTS.md anchor version = %q, want api Version %q", anchorVersion[1], Version)
-	}
+	if agentsMD, ok := readOptionalReleaseText(t, filepath.Join(root, "OpenSpec", "AGENTS.md")); ok {
+		anchorVersion := regexp.MustCompile(`(?m)^- version: ` + "`" + `([^` + "`" + `]+)` + "`" + `$`).FindStringSubmatch(agentsMD)
+		if anchorVersion == nil || len(anchorVersion) < 2 {
+			t.Fatal("OpenSpec/AGENTS.md must contain anchor version field: `- version: `X.Y.Z``")
+		}
+		if anchorVersion[1] != Version {
+			t.Fatalf("OpenSpec/AGENTS.md anchor version = %q, want api Version %q", anchorVersion[1], Version)
+		}
 
-	anchorDate := regexp.MustCompile(`(?m)^- date: ` + "`" + `([^` + "`" + `]+)` + "`" + `$`).FindStringSubmatch(agentsMD)
-	if anchorDate == nil || len(anchorDate) < 2 {
-		t.Fatal("OpenSpec/AGENTS.md must contain anchor date field: `- date: `YYYY-MM-DD``")
-	}
-	if anchorDate[1] != BuildDate {
-		t.Fatalf("OpenSpec/AGENTS.md anchor date = %q, want api BuildDate %q", anchorDate[1], BuildDate)
+		anchorDate := regexp.MustCompile(`(?m)^- date: ` + "`" + `([^` + "`" + `]+)` + "`" + `$`).FindStringSubmatch(agentsMD)
+		if anchorDate == nil || len(anchorDate) < 2 {
+			t.Fatal("OpenSpec/AGENTS.md must contain anchor date field: `- date: `YYYY-MM-DD``")
+		}
+		if anchorDate[1] != BuildDate {
+			t.Fatalf("OpenSpec/AGENTS.md anchor date = %q, want api BuildDate %q", anchorDate[1], BuildDate)
+		}
+	} else {
+		t.Log("OpenSpec/AGENTS.md not present; skipping local release anchor check")
 	}
 
 	assetsReadme := readReleaseText(t, filepath.Join(root, "assets", "README.md"))
@@ -85,6 +88,16 @@ func TestReleaseFactsStayInSync(t *testing.T) {
 	}
 	if strings.Contains(assetsReadme, "`deploy.sh`") {
 		t.Fatal("assets/README.md must not reference root deploy.sh")
+	}
+}
+
+func TestReadOptionalReleaseTextAllowsMissingFile(t *testing.T) {
+	content, ok := readOptionalReleaseText(t, filepath.Join(t.TempDir(), "missing.md"))
+	if ok {
+		t.Fatal("missing optional release text should return ok=false")
+	}
+	if content != "" {
+		t.Fatalf("missing optional release text content = %q, want empty", content)
 	}
 }
 
@@ -122,4 +135,17 @@ func readReleaseText(t *testing.T, path string) string {
 		t.Fatalf("read %s: %v", path, err)
 	}
 	return strings.ReplaceAll(string(content), "\r\n", "\n")
+}
+
+func readOptionalReleaseText(t *testing.T, path string) (string, bool) {
+	t.Helper()
+
+	content, err := os.ReadFile(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return "", false
+		}
+		t.Fatalf("read %s: %v", path, err)
+	}
+	return strings.ReplaceAll(string(content), "\r\n", "\n"), true
 }
