@@ -212,17 +212,7 @@ func (s *AuthService) RotateAdminSessionToken(userID, oldTokenID, newTokenID, ip
 		return true, nil
 	}
 
-	var existing int64
-	if err := s.db.Model(&models.Session{}).
-		Where("app_id = ? AND session_token = ?", models.AdminConsoleAppID, oldTokenID).
-		Count(&existing).Error; err != nil {
-		return false, err
-	}
-	if existing > 0 {
-		return false, nil
-	}
-
-	return true, s.CreateAdminSession(userID, newTokenID, ip, userAgent)
+	return false, nil
 }
 
 // LogoutAdminSessionToken marks an admin console session offline.

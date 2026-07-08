@@ -589,6 +589,44 @@ func TestRefreshTokenRejectsRevokedAdminSession(t *testing.T) {
 	require.Equal(t, models.SessionStatusOffline, session.Status)
 }
 
+func TestRefreshTokenRejectsMissingAdminSession(t *testing.T) {
+	env := setupAuthTestEnv(t)
+
+	r := gin.New()
+	r.POST("/auth/login", Login)
+	r.POST("/auth/refresh", RefreshToken)
+
+	body := map[string]any{
+		"username": "admin",
+		"password": "Admin123",
+	}
+	jsonBody, _ := json.Marshal(body)
+	req := httptest.NewRequest(http.MethodPost, "/auth/login", bytes.NewReader(jsonBody))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	require.Equal(t, http.StatusOK, w.Code)
+
+	refreshToken := requireRefreshTokenCookie(t, w.Result())
+	refreshClaims, err := kit.ParseToken(refreshToken)
+	require.NoError(t, err)
+	require.NoError(t, env.db.Where("app_id = ? AND user_id = ? AND session_token = ?", models.AdminConsoleAppID, env.admin.UserID, refreshClaims.ID).Delete(&models.Session{}).Error)
+
+	refreshBody := map[string]any{"refresh_token": refreshToken}
+	jsonRefreshBody, _ := json.Marshal(refreshBody)
+	req = httptest.NewRequest(http.MethodPost, "/auth/refresh", bytes.NewReader(jsonRefreshBody))
+	req.Header.Set("Content-Type", "application/json")
+	w = httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	require.Equal(t, http.StatusUnauthorized, w.Code)
+	var sessionCount int64
+	require.NoError(t, env.db.Model(&models.Session{}).
+		Where("app_id = ? AND user_id = ?", models.AdminConsoleAppID, env.admin.UserID).
+		Count(&sessionCount).Error)
+	require.Equal(t, int64(1), sessionCount)
+}
+
 func TestLogoutMarksAdminSessionOffline(t *testing.T) {
 	env := setupAuthTestEnv(t)
 
