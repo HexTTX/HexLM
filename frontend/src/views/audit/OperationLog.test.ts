@@ -183,6 +183,21 @@ describe('OperationLog', () => {
     setupCurrentApp(null)
     const wrapper = await mountOperationLog()
 
+    const page = wrapper.get('[data-testid="operation-log-page"]')
+    expect(page.classes()).toContain('overflow-hidden')
+    expect(page.classes()).not.toContain('overflow-y-auto')
+
+    const listShell = wrapper.get('[data-testid="operation-log-list-shell"]')
+    expect(listShell.classes()).toContain('-mr-4')
+    expect(listShell.classes()).toContain('pr-4')
+    expect(listShell.classes()).not.toContain('overflow-y-auto')
+
+    const tableHeader = wrapper.get('[data-testid="operation-log-table-header"]')
+    expect(tableHeader.classes()).toContain('pr-[6px]')
+
+    const tableBodyScroll = wrapper.get('[data-testid="operation-log-table-body-scroll"]')
+    expect(tableBodyScroll.classes()).toContain('overflow-y-auto')
+
     expect(mockedApiGet).toHaveBeenCalledWith('logs/operation', {
       params: {
         page: 1,

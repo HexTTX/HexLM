@@ -1,5 +1,5 @@
 <template>
-  <div class="flex-1 overflow-y-auto p-4 space-y-4 animate-in fade-in duration-300">
+  <div data-testid="operation-log-page" class="flex-1 min-h-0 overflow-hidden p-4 flex flex-col gap-4 animate-in fade-in duration-300">
     <Teleport to="#page-header-actions" defer>
       <Button variant="outline" size="sm" class="h-8 text-xs" @click="exportLogs" :disabled="logs.length === 0">
         <Download class="w-3.5 h-3.5 mr-1.5" /> 导出
@@ -84,110 +84,139 @@
       @retry="refreshLogs"
     />
 
-    <div class="bg-card border border-border rounded-xl overflow-hidden">
-      <div class="overflow-x-auto">
-        <table class="w-full">
-          <thead class="bg-muted/50">
-            <tr>
-              <th class="px-4 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">时间</th>
-              <th class="px-4 py-3 text-center text-xs font-medium text-muted-foreground uppercase tracking-wider">操作人</th>
-              <th class="px-4 py-3 text-center text-xs font-medium text-muted-foreground uppercase tracking-wider">模块</th>
-              <th class="px-4 py-3 text-center text-xs font-medium text-muted-foreground uppercase tracking-wider">操作类型</th>
-              <th class="px-4 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">操作内容</th>
-              <th class="px-4 py-3 text-center text-xs font-medium text-muted-foreground uppercase tracking-wider">IP地址</th>
-              <th class="px-4 py-3 text-center text-xs font-medium text-muted-foreground uppercase tracking-wider">结果</th>
-              <th class="px-4 py-3 text-right text-xs font-medium text-muted-foreground uppercase tracking-wider">操作</th>
-            </tr>
-          </thead>
-          <tbody class="divide-y divide-border">
-            <TableStatusRow v-if="loading" :col-span="8" loading />
-            <TableStatusRow
-              v-else-if="loadError && logs.length === 0"
-              :col-span="8"
-              :icon="Activity"
-              title="操作日志加载失败"
-              :message="loadError"
-              padded
-            >
-              <Button variant="outline" size="sm" class="h-8 text-xs" @click="refreshLogs">
-                <RefreshCw class="w-3.5 h-3.5 mr-1.5" />
-                重新加载
-              </Button>
-            </TableStatusRow>
-            <TableStatusRow
-              v-else-if="logs.length === 0"
-              :col-span="8"
-              :icon="Activity"
-              title="暂无操作日志"
-              message="当前筛选条件下没有操作日志"
-              padded
-            />
-            <tr
-              v-else
-              v-for="log in logs"
-              :key="log.log_id"
-              class="hover:bg-muted/30 transition-colors"
-              :class="{ 'bg-red-500/5': !log.success }"
-            >
-              <td class="px-4 py-3">
-                <p class="text-sm text-foreground">{{ formatDateTime(log.created_at) }}</p>
-              </td>
-              <td class="px-4 py-3">
-                <UserIdentity :seed="getOperatorSeed(log)" :name="getOperatorLabel(log)" :id-text="log.app_id || '全局'" />
-              </td>
-              <td class="px-4 py-3 text-center">
-                <Badge variant="outline" :class="getModuleStyle(log.module)">
-                  {{ getModuleLabel(log.module) }}
-                </Badge>
-              </td>
-              <td class="px-4 py-3">
-                <div class="flex items-center justify-center gap-2">
-                  <component :is="getActionIcon(log.action)" class="w-4 h-4 text-muted-foreground" />
-                  <span class="text-sm text-foreground">{{ getActionLabel(log.action) }}</span>
-                </div>
-              </td>
-              <td class="px-4 py-3 max-w-xs">
-                <ThemedTooltipText
-                  data-testid="operation-log-detail-text"
-                  tooltip-test-id="operation-log-detail-tooltip"
-                  :text="log.detail || '-'"
-                  :tooltip="log.detail || '-'"
-                  text-class="text-sm text-foreground truncate"
-                />
-                <p v-if="log.target_id" class="text-xs text-muted-foreground">目标ID: {{ log.target_id }}</p>
-              </td>
-              <td class="px-4 py-3 text-center">
-                <IPLocationText :ip="log.ip" :location="log.location" :carrier="log.carrier" class="text-foreground" />
-              </td>
-              <td class="px-4 py-3">
-                <div class="flex items-center justify-center gap-1.5">
-                  <component :is="log.success ? CheckCircle : XCircle" class="w-4 h-4" :class="log.success ? 'text-green-500' : 'text-red-500'" />
-                  <span class="text-sm" :class="log.success ? 'text-green-500' : 'text-red-500'">
-                    {{ log.success ? '成功' : '失败' }}
-                  </span>
-                </div>
-              </td>
-              <td class="px-4 py-3 text-right">
-                <TooltipButton label="查看详情" variant="ghost" size="icon" class="h-8 w-8" @click="viewDetail(log)">
-                  <Eye class="w-4 h-4" />
-                </TooltipButton>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
+    <div data-testid="operation-log-list-shell" class="min-h-0 flex-1 -mr-4 pr-4">
+      <div class="bg-card border border-border rounded-xl overflow-hidden h-full min-h-0 flex flex-col">
+        <div data-testid="operation-log-table-header" class="overflow-x-auto pr-[6px] bg-muted/50">
+          <table class="w-full table-fixed">
+            <colgroup>
+              <col class="w-[14%]" />
+              <col class="w-[16%]" />
+              <col class="w-[10%]" />
+              <col class="w-[12%]" />
+              <col class="w-[20%]" />
+              <col class="w-[14%]" />
+              <col class="w-[7%]" />
+              <col class="w-[7%]" />
+            </colgroup>
+            <thead>
+              <tr>
+                <th class="px-4 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">时间</th>
+                <th class="px-4 py-3 text-center text-xs font-medium text-muted-foreground uppercase tracking-wider">操作人</th>
+                <th class="px-4 py-3 text-center text-xs font-medium text-muted-foreground uppercase tracking-wider">模块</th>
+                <th class="px-4 py-3 text-center text-xs font-medium text-muted-foreground uppercase tracking-wider">操作类型</th>
+                <th class="px-4 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">操作内容</th>
+                <th class="px-4 py-3 text-center text-xs font-medium text-muted-foreground uppercase tracking-wider">IP地址</th>
+                <th class="px-4 py-3 text-center text-xs font-medium text-muted-foreground uppercase tracking-wider">结果</th>
+                <th class="px-4 py-3 text-right text-xs font-medium text-muted-foreground uppercase tracking-wider">操作</th>
+              </tr>
+            </thead>
+          </table>
+        </div>
 
-      <div v-if="logs.length > 0" class="px-4 py-3 border-t border-border flex items-center justify-between">
-        <p class="text-sm text-muted-foreground">
-          共 {{ totalLogs }} 条记录，当前第 {{ currentPage }} / {{ totalPages }} 页
-        </p>
-        <div class="flex gap-2">
-          <Button variant="outline" size="sm" :disabled="currentPage <= 1" @click="currentPage--">
-            <ChevronLeft class="w-4 h-4" />
-          </Button>
-          <Button variant="outline" size="sm" :disabled="currentPage >= totalPages" @click="currentPage++">
-            <ChevronRight class="w-4 h-4" />
-          </Button>
+        <div data-testid="operation-log-table-body-scroll" class="min-h-0 flex-1 overflow-y-auto">
+          <div class="overflow-x-auto">
+            <table class="w-full table-fixed">
+              <colgroup>
+                <col class="w-[14%]" />
+                <col class="w-[16%]" />
+                <col class="w-[10%]" />
+                <col class="w-[12%]" />
+                <col class="w-[20%]" />
+                <col class="w-[14%]" />
+                <col class="w-[7%]" />
+                <col class="w-[7%]" />
+              </colgroup>
+              <tbody class="divide-y divide-border">
+                <TableStatusRow v-if="loading" :col-span="8" loading />
+                <TableStatusRow
+                  v-else-if="loadError && logs.length === 0"
+                  :col-span="8"
+                  :icon="Activity"
+                  title="操作日志加载失败"
+                  :message="loadError"
+                  padded
+                >
+                  <Button variant="outline" size="sm" class="h-8 text-xs" @click="refreshLogs">
+                    <RefreshCw class="w-3.5 h-3.5 mr-1.5" />
+                    重新加载
+                  </Button>
+                </TableStatusRow>
+                <TableStatusRow
+                  v-else-if="logs.length === 0"
+                  :col-span="8"
+                  :icon="Activity"
+                  title="暂无操作日志"
+                  message="当前筛选条件下没有操作日志"
+                  padded
+                />
+                <tr
+                  v-else
+                  v-for="log in logs"
+                  :key="log.log_id"
+                  class="hover:bg-muted/30 transition-colors"
+                  :class="{ 'bg-red-500/5': !log.success }"
+                >
+                  <td class="px-4 py-3">
+                    <p class="text-sm text-foreground">{{ formatDateTime(log.created_at) }}</p>
+                  </td>
+                  <td class="px-4 py-3">
+                    <UserIdentity :seed="getOperatorSeed(log)" :name="getOperatorLabel(log)" :id-text="log.app_id || '全局'" />
+                  </td>
+                  <td class="px-4 py-3 text-center">
+                    <Badge variant="outline" :class="getModuleStyle(log.module)">
+                      {{ getModuleLabel(log.module) }}
+                    </Badge>
+                  </td>
+                  <td class="px-4 py-3">
+                    <div class="flex items-center justify-center gap-2">
+                      <component :is="getActionIcon(log.action)" class="w-4 h-4 text-muted-foreground" />
+                      <span class="text-sm text-foreground">{{ getActionLabel(log.action) }}</span>
+                    </div>
+                  </td>
+                  <td class="px-4 py-3 max-w-xs">
+                    <ThemedTooltipText
+                      data-testid="operation-log-detail-text"
+                      tooltip-test-id="operation-log-detail-tooltip"
+                      :text="log.detail || '-'"
+                      :tooltip="log.detail || '-'"
+                      text-class="text-sm text-foreground truncate"
+                    />
+                    <p v-if="log.target_id" class="text-xs text-muted-foreground">目标ID: {{ log.target_id }}</p>
+                  </td>
+                  <td class="px-4 py-3 text-center">
+                    <IPLocationText :ip="log.ip" :location="log.location" :carrier="log.carrier" class="text-foreground" />
+                  </td>
+                  <td class="px-4 py-3">
+                    <div class="flex items-center justify-center gap-1.5">
+                      <component :is="log.success ? CheckCircle : XCircle" class="w-4 h-4" :class="log.success ? 'text-green-500' : 'text-red-500'" />
+                      <span class="text-sm" :class="log.success ? 'text-green-500' : 'text-red-500'">
+                        {{ log.success ? '成功' : '失败' }}
+                      </span>
+                    </div>
+                  </td>
+                  <td class="px-4 py-3 text-right">
+                    <TooltipButton label="查看详情" variant="ghost" size="icon" class="h-8 w-8" @click="viewDetail(log)">
+                      <Eye class="w-4 h-4" />
+                    </TooltipButton>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div v-if="logs.length > 0" class="px-4 py-3 border-t border-border flex items-center justify-between shrink-0">
+          <p class="text-sm text-muted-foreground">
+            共 {{ totalLogs }} 条记录，当前第 {{ currentPage }} / {{ totalPages }} 页
+          </p>
+          <div class="flex gap-2">
+            <Button variant="outline" size="sm" :disabled="currentPage <= 1" @click="currentPage--">
+              <ChevronLeft class="w-4 h-4" />
+            </Button>
+            <Button variant="outline" size="sm" :disabled="currentPage >= totalPages" @click="currentPage++">
+              <ChevronRight class="w-4 h-4" />
+            </Button>
+          </div>
         </div>
       </div>
     </div>
