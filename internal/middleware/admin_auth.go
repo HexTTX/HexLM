@@ -88,6 +88,30 @@ func AdminAuthMiddleware() gin.HandlerFunc {
 			c.Abort()
 			return
 		}
+		if !models.IsLoginCapableAdminRole(user.Role) {
+			c.JSON(http.StatusForbidden, gin.H{"error": "账户角色暂不允许登录后台"})
+			c.Abort()
+			return
+		}
+		switch user.Status {
+		case "", models.AdminAccountStatusEnabled:
+		case models.AdminAccountStatusLocked:
+			c.JSON(http.StatusForbidden, gin.H{"error": "账户已锁定，请联系管理员解锁"})
+			c.Abort()
+			return
+		case models.AdminAccountStatusDisabled:
+			c.JSON(http.StatusForbidden, gin.H{"error": "账户已停用，请联系管理员"})
+			c.Abort()
+			return
+		case models.AdminAccountStatusPending:
+			c.JSON(http.StatusForbidden, gin.H{"error": "账户待启用，请联系管理员"})
+			c.Abort()
+			return
+		default:
+			c.JSON(http.StatusForbidden, gin.H{"error": "账户状态异常，请联系管理员"})
+			c.Abort()
+			return
+		}
 
 		// 将用户信息存储到上下文中
 		c.Set("user_id", user.UserID)

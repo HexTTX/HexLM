@@ -97,3 +97,36 @@ func TestAdminAuthMiddlewareRejectsRevokedAdminSession(t *testing.T) {
 	require.Equal(t, http.StatusUnauthorized, rec.Code)
 	require.Contains(t, rec.Body.String(), "会话已失效")
 }
+
+func TestAdminAuthMiddlewareRejectsDisabledAdminAccount(t *testing.T) {
+	db := setupAdminAuthMiddlewareTest(t)
+	require.NoError(t, db.Create(&models.User{
+		UserID:       "admin-disabled",
+		Username:     "disabled_admin",
+		PasswordHash: "hash",
+		Role:         models.UserRoleAdmin,
+		Status:       models.AdminAccountStatusDisabled,
+	}).Error)
+
+	accessToken, refreshToken, err := kit.GenerateTokenPair("admin-disabled", "disabled_admin", models.UserRoleAdmin)
+	require.NoError(t, err)
+	refreshClaims, err := kit.ParseToken(refreshToken)
+	require.NoError(t, err)
+	require.NoError(t, db.Create(&models.Session{
+		SessionID:       "session-admin-disabled",
+		AppID:           models.AdminConsoleAppID,
+		UserID:          "admin-disabled",
+		SessionToken:    refreshClaims.ID,
+		Status:          models.SessionStatusOnline,
+		LastHeartbeatAt: time.Now(),
+	}).Error)
+
+	req := httptest.NewRequest(http.MethodGet, "/admin", nil)
+	req.Header.Set("Authorization", "Bearer "+accessToken)
+	rec := httptest.NewRecorder()
+
+	adminAuthTestRouter().ServeHTTP(rec, req)
+
+	require.Equal(t, http.StatusForbidden, rec.Code)
+	require.Contains(t, rec.Body.String(), "账户已停用")
+}

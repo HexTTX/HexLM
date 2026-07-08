@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"hexlm/database/core"
 	"hexlm/database/models"
 
 	"github.com/glebarez/sqlite"
@@ -437,6 +438,63 @@ func TestAdminAccountServiceAccountSessions(t *testing.T) {
 	var clientOnlineCount int64
 	require.NoError(t, db.Model(&models.Session{}).Where("app_id = ? AND user_id = ? AND status = ?", "app-1", "admin-sessions", models.SessionStatusOnline).Count(&clientOnlineCount).Error)
 	require.Equal(t, int64(1), clientOnlineCount)
+}
+
+func TestAdminAccountServiceSecurityChangesRevokeAdminSessions(t *testing.T) {
+	db := setupAdminAccountServiceTestDB(t)
+	oldCache := core.Cache
+	cache := &recordingCache{}
+	core.Cache = cache
+	t.Cleanup(func() { core.Cache = oldCache })
+
+	service := NewAdminAccountService(db)
+	require.NoError(t, db.Create(&models.User{
+		UserID:       "admin-security-revoke",
+		Username:     "security_revoke",
+		PasswordHash: "hash",
+		Role:         models.UserRoleAdmin,
+		Status:       models.AdminAccountStatusEnabled,
+	}).Error)
+	require.NoError(t, db.Create(&models.User{
+		UserID:       "admin-root",
+		Username:     "root",
+		PasswordHash: "hash",
+		Role:         models.UserRoleSuperAdmin,
+		Status:       models.AdminAccountStatusEnabled,
+	}).Error)
+	now := time.Now()
+	require.NoError(t, db.Create(&[]models.Session{
+		{SessionID: "session-disable", AppID: models.AdminConsoleAppID, UserID: "admin-security-revoke", SessionToken: "token-disable", Status: models.SessionStatusOnline, LastHeartbeatAt: now},
+		{SessionID: "session-client", AppID: "app-1", UserID: "admin-security-revoke", SessionToken: "client-token", Status: models.SessionStatusOnline, LastHeartbeatAt: now},
+	}).Error)
+
+	disabledStatus := models.AdminAccountStatusDisabled
+	_, err := service.UpdateAccount("admin-security-revoke", AdminAccountUpdateInput{Status: &disabledStatus}, AdminAccountOperationContext{UserID: "admin-root"})
+	require.NoError(t, err)
+
+	var adminSession models.Session
+	require.NoError(t, db.Where("session_id = ?", "session-disable").First(&adminSession).Error)
+	require.Equal(t, models.SessionStatusOffline, adminSession.Status)
+	require.Contains(t, cache.deleted, core.AdminCachePrefix+"admin-security-revoke")
+
+	var clientSession models.Session
+	require.NoError(t, db.Where("session_id = ?", "session-client").First(&clientSession).Error)
+	require.Equal(t, models.SessionStatusOnline, clientSession.Status)
+
+	require.NoError(t, db.Model(&adminSession).Update("status", models.SessionStatusOnline).Error)
+	cache.deleted = nil
+	require.NoError(t, service.ResetPassword("admin-security-revoke", "StrongPass123!", AdminAccountOperationContext{UserID: "admin-root"}))
+	require.NoError(t, db.Where("session_id = ?", "session-disable").First(&adminSession).Error)
+	require.Equal(t, models.SessionStatusOffline, adminSession.Status)
+	require.Contains(t, cache.deleted, core.AdminCachePrefix+"admin-security-revoke")
+
+	require.NoError(t, db.Model(&adminSession).Update("status", models.SessionStatusOnline).Error)
+	cache.deleted = nil
+	require.NoError(t, service.DeleteAccount("admin-security-revoke", "admin-root", AdminAccountOperationContext{UserID: "admin-root"}))
+	var remainingSessions int64
+	require.NoError(t, db.Model(&models.Session{}).Where("app_id = ? AND user_id = ?", models.AdminConsoleAppID, "admin-security-revoke").Count(&remainingSessions).Error)
+	require.Zero(t, remainingSessions)
+	require.Contains(t, cache.deleted, core.AdminCachePrefix+"admin-security-revoke")
 }
 
 func TestAdminAccountServiceEnrichesAuditLogIPMetadata(t *testing.T) {

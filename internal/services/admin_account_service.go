@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"hexlm/database/core"
 	"hexlm/database/models"
 
 	"github.com/google/uuid"
@@ -256,15 +257,22 @@ func (s *AdminAccountService) UpdateAccount(id string, input AdminAccountUpdateI
 		user.Note = strings.TrimSpace(*input.Note)
 	}
 	user.EnsureAccountManagementMetadata()
+	securityChanged := input.Role != nil || input.Status != nil
 
 	if err := s.db.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Save(&user).Error; err != nil {
 			return err
 		}
+		if securityChanged {
+			if err := revokeAdminAccountSessionsInTx(tx, user.UserID); err != nil {
+				return err
+			}
+		}
 		return createAdminAccountOperationLog(tx, ctx, "update", user.UserID, fmt.Sprintf("更新账户: %s", user.Username))
 	}); err != nil {
 		return AdminAccountDTO{}, err
 	}
+	core.RefreshAdminCache(user.UserID)
 
 	return s.GetAccount(user.UserID)
 }
@@ -274,7 +282,7 @@ func (s *AdminAccountService) DeleteAccount(id, currentUserID string, ctx AdminA
 		return ErrAdminAccountCannotDeleteSelf
 	}
 
-	return s.db.Transaction(func(tx *gorm.DB) error {
+	err := s.db.Transaction(func(tx *gorm.DB) error {
 		var user models.User
 		if err := tx.Where("user_id = ?", id).First(&user).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -295,11 +303,19 @@ func (s *AdminAccountService) DeleteAccount(id, currentUserID string, ctx AdminA
 			}
 		}
 
+		if err := tx.Where("app_id = ? AND user_id = ?", models.AdminConsoleAppID, user.UserID).Delete(&models.Session{}).Error; err != nil {
+			return err
+		}
 		if err := tx.Delete(&user).Error; err != nil {
 			return err
 		}
 		return createAdminAccountOperationLog(tx, ctx, "delete", user.UserID, fmt.Sprintf("删除账户: %s", user.Username))
 	})
+	if err != nil {
+		return err
+	}
+	core.RefreshAdminCache(id)
+	return nil
 }
 
 func (s *AdminAccountService) ResetPassword(id, newPassword string, ctx AdminAccountOperationContext) error {
@@ -313,7 +329,7 @@ func (s *AdminAccountService) ResetPassword(id, newPassword string, ctx AdminAcc
 		return err
 	}
 
-	return s.db.Transaction(func(tx *gorm.DB) error {
+	err = s.db.Transaction(func(tx *gorm.DB) error {
 		var user models.User
 		if err := tx.Where("user_id = ?", id).First(&user).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -331,8 +347,16 @@ func (s *AdminAccountService) ResetPassword(id, newPassword string, ctx AdminAcc
 		}).Error; err != nil {
 			return err
 		}
+		if err := revokeAdminAccountSessionsInTx(tx, user.UserID); err != nil {
+			return err
+		}
 		return createAdminAccountOperationLog(tx, ctx, "reset_password", user.UserID, fmt.Sprintf("重置账户密码: %s", user.Username))
 	})
+	if err != nil {
+		return err
+	}
+	core.RefreshAdminCache(id)
+	return nil
 }
 
 func (s *AdminAccountService) SetForcePasswordChange(id string, force bool, ctx AdminAccountOperationContext) error {
@@ -421,6 +445,12 @@ func (s *AdminAccountService) ListAccountAuditLogs(id string, limit int) (AdminA
 		return AdminAccountAuditLogListResult{}, err
 	}
 	return AdminAccountAuditLogListResult{Total: total, Items: newAdminAccountAuditLogDTOs(items)}, nil
+}
+
+func revokeAdminAccountSessionsInTx(tx *gorm.DB, userID string) error {
+	return tx.Model(&models.Session{}).
+		Where("app_id = ? AND user_id = ? AND status = ?", models.AdminConsoleAppID, userID, models.SessionStatusOnline).
+		Update("status", models.SessionStatusOffline).Error
 }
 
 func (s *AdminAccountService) RevokeAllAccountSessions(id string, ctx AdminAccountOperationContext) (int64, error) {
