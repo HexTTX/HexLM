@@ -33,7 +33,7 @@ import { useUserStore } from '@/stores/user';
 import { useAppStore } from '@/stores/app';
 import { cn } from '@/lib/utils';
 import { getActiveChildMenuPath, getActiveParentMenu, needsAppFilterForPath } from '@/layout/navigation';
-import { pageHeaderActionsClass, pageHeaderControlsClass } from '@/layout/pageActions';
+import { pageHeaderActionsClass, pageHeaderControlsClass, pageTabsListClass, pageTabsTriggerClass } from '@/layout/pageActions';
 
 const router = useRouter();
 const route = useRoute();
@@ -291,15 +291,16 @@ const breadcrumbChain = computed(() => {
           <!-- 子页面导航栏（始终渲染容器，确保 Teleport 目标存在） -->
           <div v-if="!hideBuiltInTabs && activeParentMenu?.children?.length" class="px-3 pt-3 pb-0 flex-shrink-0 md:px-4 md:pt-4">
             <div class="flex flex-col items-stretch justify-between gap-3 sm:flex-row sm:items-start">
-              <Tabs :model-value="activeChildMenuPath" class="min-w-0 max-w-full overflow-x-auto sm:w-auto">
-                <TabsList data-page-tabs-list class="h-10 w-max min-w-0 inline-flex">
+              <Tabs :model-value="activeChildMenuPath" class="w-full min-w-0 max-w-full sm:w-auto">
+                <TabsList data-page-tabs-list :class="pageTabsListClass(activeParentMenu.children.length)">
                   <TabsTrigger
                     v-for="sub in activeParentMenu.children"
                     :key="sub.path"
                     :value="sub.path"
                     @click="() => { try { router.push(sub.path) } catch (e) { console.error(e) } }"
-                    class="text-sm px-4 h-8 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground"
+                    :class="pageTabsTriggerClass"
                   >
+                    <component :is="sub.icon" class="w-4 h-4 mr-1 sm:mr-2" />
                     {{ sub.title }}
                   </TabsTrigger>
                 </TabsList>

@@ -165,6 +165,14 @@ describe('MainLayout', () => {
     expect(wrapper.text()).toContain('Security Sync Active')
     expect(wrapper.find('#page-header-actions').exists()).toBe(true)
     expect(wrapper.find('#page-footer-actions').exists()).toBe(true)
+    expect(wrapper.get('[data-page-tabs-list]').classes()).toEqual(expect.arrayContaining([
+      'grid',
+      'w-full',
+      'grid-cols-4',
+      'sm:inline-flex',
+      'sm:w-auto',
+      'sm:min-w-max'
+    ]))
     expect(appStore.currentAppId).toBe('app-1')
 
     await wrapper.get('[data-select-app]').trigger('click')
