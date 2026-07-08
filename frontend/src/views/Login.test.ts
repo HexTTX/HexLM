@@ -194,7 +194,7 @@ describe('Login', () => {
     expect(wrapper.get('[data-testid="login-background-shapes"]').classes()).toContain('fixed')
   })
 
-  it('disables captcha refresh and shows a toast while captcha loading is rate limited', async () => {
+  it('disables captcha refresh and shows a generic retry notice when captcha image loading fails', async () => {
     vi.useFakeTimers()
     vi.setSystemTime(1_778_000_000_000)
     const wrapper = await mountLogin()
@@ -212,10 +212,10 @@ describe('Login', () => {
     expect(limitedButton.attributes('disabled')).toBeDefined()
     expect(limitedButton.classes()).toContain('cursor-not-allowed')
     expect(wrapper.find('img[alt="图形验证码"]').exists()).toBe(false)
-    expect(wrapper.text()).toContain('刷新过快')
+    expect(wrapper.text()).toContain('自动重试中')
     expect(toast.toasts.value[0]).toMatchObject({
       type: 'warning',
-      message: '图形验证码刷新过快，请稍后再试',
+      message: '图形验证码加载失败，稍后自动重试',
     })
 
     await vi.advanceTimersByTimeAsync(3000)

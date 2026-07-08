@@ -54,7 +54,7 @@ const { isDark, setLight, setDark } = usePublicEntryTheme();
 const { setSafeTimeout, clearSafeTimeout } = useSafeTimers();
 const toast = useToast();
 const captchaRefreshDisabled = computed(() => captchaLoading.value || captchaLimited.value);
-const captchaPlaceholderText = computed(() => captchaLimited.value ? '刷新过快' : '点击刷新');
+const captchaPlaceholderText = computed(() => captchaLimited.value ? '自动重试中' : '点击刷新');
 
 // 浮动几何图形
 const shapes = ref<Array<{ id: number; x: number; y: number; size: number; delay: number; duration: number; rotation: number }>>([]);
@@ -95,7 +95,7 @@ const handleCaptchaLoadError = () => {
   captchaUrl.value = '';
   captchaLoading.value = false;
   captchaLimited.value = true;
-  toast.warning('图形验证码刷新过快，请稍后再试', 4000);
+  toast.warning('图形验证码加载失败，稍后自动重试', 4000);
 
   clearSafeTimeout(captchaCooldownTimer.value);
   captchaCooldownTimer.value = setSafeTimeout(() => {
