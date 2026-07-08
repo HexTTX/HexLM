@@ -241,6 +241,10 @@ describe('UserList', () => {
     expect(rows[0]!.find('[data-testid="user-points-cell"]').text()).toContain('30 点')
     expect(rows[0]!.find('[data-testid="user-last-login-cell"]').text()).toContain('2026')
     expect(rows[0]!.find('[data-testid="user-actions-cell"]').exists()).toBe(true)
+    expect(wrapper.get('[data-testid="license-user-page"]').classes()).toEqual(expect.arrayContaining([
+      'p-3',
+      'md:p-4'
+    ]))
   })
 
   it('wraps user list management inline controls in transitions', async () => {

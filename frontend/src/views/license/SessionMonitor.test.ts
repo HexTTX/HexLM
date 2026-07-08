@@ -197,6 +197,10 @@ describe('SessionMonitor', () => {
     expect(wrapper.text()).not.toContain('127.0.0.1 [上海]')
     expect(wrapper.text()).toContain('1.0.0')
     expect(wrapper.text()).toContain('在线')
+    expect(wrapper.get('[data-testid="session-monitor-page"]').classes()).toEqual(expect.arrayContaining([
+      'p-3',
+      'md:p-4'
+    ]))
   })
 
   it('reloads sessions with keyword and status filters', async () => {

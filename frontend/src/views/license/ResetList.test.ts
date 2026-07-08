@@ -190,6 +190,10 @@ describe('ResetList', () => {
     expect(wrapper.text()).toContain('Old PC')
     expect(wrapper.text()).toContain('New Laptop')
     expect(wrapper.text()).toContain('设备损坏')
+    expect(wrapper.get('[data-testid="reset-list-page"]').classes()).toEqual(expect.arrayContaining([
+      'p-3',
+      'md:p-4'
+    ]))
   })
 
   it('reloads reset requests with keyword and status filters', async () => {

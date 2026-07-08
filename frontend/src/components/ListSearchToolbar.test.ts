@@ -46,4 +46,32 @@ describe('ListSearchToolbar', () => {
     expect(wrapper.find('[data-testid="action"]').exists()).toBe(true)
     expect(wrapper.find('.border.rounded-lg').exists()).toBe(true)
   })
+
+  it('gives the search field a full mobile row before filters and actions', () => {
+    const wrapper = mount(ListSearchToolbar, {
+      props: {
+        modelValue: '',
+        searchId: 'mobile-search',
+        searchLabel: '移动端搜索',
+        searchPlaceholder: '输入关键词'
+      },
+      slots: {
+        filters: '<button>全部</button>',
+        actions: '<button>刷新</button>'
+      }
+    })
+
+    expect(wrapper.classes()).toEqual(expect.arrayContaining([
+      'items-stretch',
+      'sm:items-center'
+    ]))
+    expect(wrapper.get('[data-testid="list-search-field"]').classes()).toEqual(expect.arrayContaining([
+      'w-full',
+      'sm:min-w-[220px]'
+    ]))
+    expect(wrapper.get('[data-testid="list-search-filters"]').classes()).toEqual(expect.arrayContaining([
+      'w-full',
+      'sm:w-auto'
+    ]))
+  })
 })

@@ -777,7 +777,7 @@ const exportUsers = async () => {
 </script>
 
 <template>
-    <div class="flex-1 overflow-y-auto p-4 space-y-4 animate-in fade-in duration-300">
+    <div data-testid="license-user-page" class="flex-1 overflow-y-auto p-3 md:p-4 space-y-3 md:space-y-4 animate-in fade-in duration-300">
 
         <UserListToolbar
             v-model:search-query="searchQuery"
@@ -861,7 +861,7 @@ const exportUsers = async () => {
         </div>
 
         <!-- 分页 -->
-        <div v-if="totalPages > 1" class="flex items-center justify-between text-sm">
+        <div v-if="totalPages > 1" class="flex flex-col gap-2 text-sm sm:flex-row sm:items-center sm:justify-between">
             <span class="text-muted-foreground">共 {{ total }} 条记录</span>
             <div class="flex items-center space-x-2">
                 <Button variant="outline" size="sm" :disabled="page <= 1" @click="prevPage">

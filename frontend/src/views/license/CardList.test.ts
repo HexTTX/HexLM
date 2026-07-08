@@ -243,6 +243,10 @@ describe('CardList', () => {
     expect(rows[0]!.find('[data-testid="card-actions-cell"]').exists()).toBe(true)
     expect(rows[0]!.find('[data-testid="card-actions-cell"]').text()).toContain('查看详情')
     expect(rows[0]!.find('[data-testid="card-actions-cell"]').text()).toContain('禁用卡密')
+    expect(wrapper.get('[data-testid="license-card-page"]').classes()).toEqual(expect.arrayContaining([
+      'p-3',
+      'md:p-4'
+    ]))
     expect(rows[0]!.find('[data-testid="card-actions-cell"]').text()).toContain('删除卡密')
   })
 

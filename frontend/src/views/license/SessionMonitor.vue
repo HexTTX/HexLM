@@ -357,7 +357,7 @@ const showHelp = () => {
 </script>
 
 <template>
-    <div class="flex-1 overflow-y-auto p-4 space-y-4 animate-in fade-in duration-300">
+    <div data-testid="session-monitor-page" class="flex-1 overflow-y-auto p-3 md:p-4 space-y-3 md:space-y-4 animate-in fade-in duration-300">
 
         <!-- 页面头部：刷新 -->
         <Teleport to="#page-header-actions" defer>
@@ -447,7 +447,7 @@ const showHelp = () => {
                             session.status === 'online' && 'border-l-4 border-l-green-500'
                         )"
                     >
-                        <div class="flex items-center justify-between gap-4">
+                        <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
                             <div class="min-w-0">
                                 <div class="flex items-center gap-2">
                                     <div class="relative min-w-0">
@@ -476,7 +476,7 @@ const showHelp = () => {
                                 </div>
                             </div>
 
-                            <div class="flex shrink-0 items-center gap-6">
+                            <div class="flex w-full shrink-0 items-center justify-between gap-3 sm:w-auto sm:justify-end sm:gap-6">
                                 <div class="text-right">
                                     <div class="flex items-center justify-end gap-3 text-sm">
                                         <span class="flex items-center text-blue-600">
@@ -491,7 +491,7 @@ const showHelp = () => {
                                     </p>
                                 </div>
                                 <DropdownMenu>
-                                    <TooltipDropdownMenuTriggerButton label="更多操作" class="h-8 w-8 opacity-0 transition-opacity group-hover:opacity-100">
+                                    <TooltipDropdownMenuTriggerButton label="更多操作" class="h-8 w-8 opacity-100 transition-opacity sm:opacity-0 sm:group-hover:opacity-100">
                                         <MoreHorizontal class="w-4 h-4" />
                                     </TooltipDropdownMenuTriggerButton>
                                     <DropdownMenuContent align="end">

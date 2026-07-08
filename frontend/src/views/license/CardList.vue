@@ -730,7 +730,7 @@ const exportCards = async () => {
     />
 
     <!-- 正常内容 -->
-    <div v-else class="flex-1 overflow-y-auto p-4 space-y-4 animate-in fade-in duration-300">
+    <div v-else data-testid="license-card-page" class="flex-1 overflow-y-auto p-3 md:p-4 space-y-3 md:space-y-4 animate-in fade-in duration-300">
 
         <!-- 页面头部：导出和刷新 -->
         <Teleport to="#page-header-actions" defer>
@@ -1043,7 +1043,7 @@ const exportCards = async () => {
         </div>
 
         <!-- 分页 -->
-        <div v-if="totalPages > 1" class="flex items-center justify-between text-sm">
+        <div v-if="totalPages > 1" class="flex flex-col gap-2 text-sm sm:flex-row sm:items-center sm:justify-between">
             <span class="text-muted-foreground">共 {{ total }} 条记录</span>
             <div class="flex items-center space-x-2">
                 <Button variant="outline" size="sm" :disabled="page <= 1" @click="prevPage">
