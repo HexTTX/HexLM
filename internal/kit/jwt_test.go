@@ -88,6 +88,31 @@ func TestGenerateTokenPairBothValid(t *testing.T) {
 	}
 }
 
+func TestGenerateTokenPairBindsAccessTokenToRefreshSession(t *testing.T) {
+	setupJWTSecret(t)
+
+	access, refresh, err := GenerateTokenPair("user-session", "session_user", "admin")
+	if err != nil {
+		t.Fatalf("GenerateTokenPair err: %v", err)
+	}
+
+	accessClaims, err := ParseToken(access)
+	if err != nil {
+		t.Fatalf("parse access err: %v", err)
+	}
+	refreshClaims, err := ParseToken(refresh)
+	if err != nil {
+		t.Fatalf("parse refresh err: %v", err)
+	}
+
+	if refreshClaims.ID == "" {
+		t.Fatalf("refresh token id should not be empty")
+	}
+	if accessClaims.SessionID != refreshClaims.ID {
+		t.Fatalf("access token should bind to refresh session id %q, got %q", refreshClaims.ID, accessClaims.SessionID)
+	}
+}
+
 func TestParseTokenRejectsGarbage(t *testing.T) {
 	setupJWTSecret(t)
 	if _, err := ParseToken("not.a.token"); err == nil {

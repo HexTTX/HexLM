@@ -1,0 +1,99 @@
+package middleware
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"hexlm/config"
+	"hexlm/database/core"
+	"hexlm/database/models"
+	"hexlm/internal/kit"
+
+	"github.com/gin-gonic/gin"
+	"github.com/glebarez/sqlite"
+	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
+)
+
+func setupAdminAuthMiddlewareTest(t *testing.T) *gorm.DB {
+	t.Helper()
+
+	gin.SetMode(gin.TestMode)
+
+	oldDB := core.DB
+	oldCache := core.Cache
+	oldConfig := config.ConfigData
+	oldSecret := kit.SecretKey
+
+	config.ConfigData = config.DefaultConfig()
+	config.ConfigData.JWT.Secret = "test-admin-auth-secret-32-bytes-long"
+	config.ConfigData.JWT.Version = 1
+	config.ConfigData.JWT.AccessTokenExpire = 3600
+	config.ConfigData.JWT.RefreshTokenExpire = 86400
+	kit.SecretKey = []byte(config.ConfigData.JWT.Secret)
+	core.Cache = nil
+
+	require.NoError(t, kit.InitLogger("", "error", false))
+
+	db, err := gorm.Open(sqlite.Open("file:"+strings.NewReplacer("/", "_", " ", "_").Replace(t.Name())+"?mode=memory&cache=shared"), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(&models.User{}, &models.Session{}))
+	core.DB = db
+
+	t.Cleanup(func() {
+		if sqlDB, err := db.DB(); err == nil {
+			_ = sqlDB.Close()
+		}
+		core.DB = oldDB
+		core.Cache = oldCache
+		config.ConfigData = oldConfig
+		kit.SecretKey = oldSecret
+	})
+
+	return db
+}
+
+func adminAuthTestRouter() *gin.Engine {
+	router := gin.New()
+	router.GET("/admin", AdminAuthMiddleware(), func(c *gin.Context) {
+		c.JSON(http.StatusOK, gin.H{"user_id": c.GetString("user_id")})
+	})
+	return router
+}
+
+func TestAdminAuthMiddlewareRejectsRevokedAdminSession(t *testing.T) {
+	db := setupAdminAuthMiddlewareTest(t)
+	require.NoError(t, db.Create(&models.User{
+		UserID:       "admin-revoked",
+		Username:     "revoked_admin",
+		PasswordHash: "hash",
+		Role:         models.UserRoleAdmin,
+		Status:       models.AdminAccountStatusEnabled,
+	}).Error)
+
+	accessToken, refreshToken, err := kit.GenerateTokenPair("admin-revoked", "revoked_admin", models.UserRoleAdmin)
+	require.NoError(t, err)
+	refreshClaims, err := kit.ParseToken(refreshToken)
+	require.NoError(t, err)
+	require.NotEmpty(t, refreshClaims.ID)
+	require.NoError(t, db.Create(&models.Session{
+		SessionID:       "session-admin-revoked",
+		AppID:           models.AdminConsoleAppID,
+		UserID:          "admin-revoked",
+		SessionToken:    refreshClaims.ID,
+		Status:          models.SessionStatusOffline,
+		LastHeartbeatAt: time.Now(),
+	}).Error)
+
+	req := httptest.NewRequest(http.MethodGet, "/admin", nil)
+	req.Header.Set("Authorization", "Bearer "+accessToken)
+	rec := httptest.NewRecorder()
+
+	adminAuthTestRouter().ServeHTTP(rec, req)
+
+	require.Equal(t, http.StatusUnauthorized, rec.Code)
+	require.Contains(t, rec.Body.String(), "会话已失效")
+}

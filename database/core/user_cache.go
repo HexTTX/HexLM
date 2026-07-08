@@ -2,6 +2,8 @@ package core
 
 import (
 	"encoding/json"
+	"errors"
+	"strings"
 	"time"
 
 	"hexlm/database/models"
@@ -17,6 +19,8 @@ const (
 	AgentCachePrefix           = "agent:info:"
 	AgentCacheTTL              = 5 * time.Minute
 )
+
+var ErrAdminSessionInvalid = errors.New("admin session invalid")
 
 // GetUserInfoBatch 批量获取用户信息（带缓存）
 func GetUserInfoBatch(userIDs []string) (map[string]*models.LicenseUser, error) {
@@ -143,6 +147,40 @@ func GetAdminInfo(userID string) (*models.User, error) {
 	}
 
 	return &user, nil
+}
+
+// EnsureAdminSessionActive verifies that an admin access token is bound to an online admin console session.
+func EnsureAdminSessionActive(userID, sessionID string) error {
+	userID = strings.TrimSpace(userID)
+	if userID == "" || DB == nil {
+		return ErrAdminSessionInvalid
+	}
+
+	sessionID = strings.TrimSpace(sessionID)
+	if sessionID == "" {
+		var sessionCount int64
+		if err := DB.Model(&models.Session{}).
+			Where("app_id = ? AND user_id = ?", models.AdminConsoleAppID, userID).
+			Count(&sessionCount).Error; err != nil {
+			return err
+		}
+		if sessionCount == 0 {
+			return nil
+		}
+		return ErrAdminSessionInvalid
+	}
+
+	result := DB.Model(&models.Session{}).
+		Where("app_id = ? AND user_id = ? AND session_token = ? AND status = ?",
+			models.AdminConsoleAppID, userID, sessionID, models.SessionStatusOnline).
+		Update("last_heartbeat_at", time.Now())
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 0 {
+		return ErrAdminSessionInvalid
+	}
+	return nil
 }
 
 // RefreshAdminCache 刷新管理员缓存

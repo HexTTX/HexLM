@@ -86,6 +86,7 @@ type Claims struct {
 	Role      string `json:"role"`
 	Version   int    `json:"version"`
 	TokenType string `json:"token_type"` // "access" or "refresh"
+	SessionID string `json:"session_id,omitempty"`
 	jwt.RegisteredClaims
 }
 
@@ -285,12 +286,18 @@ func ShouldLogSensitiveInfo(field string) bool {
 
 // GenerateToken 生成访问令牌（24小时过期）
 func GenerateToken(userID string, username, role string) (string, error) {
+	return GenerateTokenWithSession(userID, username, role, "")
+}
+
+// GenerateTokenWithSession 生成绑定后台会话的访问令牌。
+func GenerateTokenWithSession(userID string, username, role string, sessionID string) (string, error) {
 	claims := Claims{
 		UserID:    userID,
 		Username:  username,
 		Role:      role,
 		Version:   config.GetJWTVersion(),
 		TokenType: "access",
+		SessionID: strings.TrimSpace(sessionID),
 		RegisteredClaims: jwt.RegisteredClaims{
 			ID:        uuid.NewString(),
 			ExpiresAt: jwt.NewNumericDate(time.Now().Add(config.GetJWTAccessTokenExpire())), // 从配置读取
@@ -323,12 +330,17 @@ func GenerateRefreshToken(userID string, username, role string) (string, error) 
 
 // GenerateTokenPair 生成访问令牌和刷新令牌
 func GenerateTokenPair(userID string, username, role string) (accessToken, refreshToken string, err error) {
-	accessToken, err = GenerateToken(userID, username, role)
+	refreshToken, err = GenerateRefreshToken(userID, username, role)
 	if err != nil {
 		return "", "", err
 	}
 
-	refreshToken, err = GenerateRefreshToken(userID, username, role)
+	refreshClaims, err := ParseToken(refreshToken)
+	if err != nil {
+		return "", "", err
+	}
+
+	accessToken, err = GenerateTokenWithSession(userID, username, role, refreshClaims.ID)
 	if err != nil {
 		return "", "", err
 	}
@@ -393,7 +405,7 @@ func RefreshToken(refreshTokenString string) (string, error) {
 	if claims.TokenType != "refresh" {
 		return "", jwt.ErrTokenInvalidClaims
 	}
-	return GenerateToken(claims.UserID, claims.Username, claims.Role)
+	return GenerateTokenWithSession(claims.UserID, claims.Username, claims.Role, claims.ID)
 }
 
 // RotateRefreshToken 使用刷新令牌轮换新的 token 对

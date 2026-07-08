@@ -59,6 +59,17 @@ func AdminAuthMiddleware() gin.HandlerFunc {
 			return
 		}
 
+		if err := core.EnsureAdminSessionActive(claims.UserID, claims.SessionID); err != nil {
+			kit.Logger.Warn("管理员认证失败：后台会话已失效",
+				zap.String("user_id", claims.UserID),
+				zap.String("session_id", claims.SessionID),
+				zap.String("ip", c.ClientIP()),
+				zap.Error(err))
+			c.JSON(http.StatusUnauthorized, gin.H{"error": "会话已失效，请重新登录"})
+			c.Abort()
+			return
+		}
+
 		// 查询用户信息（使用缓存）
 		user, err := core.GetAdminInfo(claims.UserID)
 		if err != nil {
