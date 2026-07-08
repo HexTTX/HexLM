@@ -274,9 +274,14 @@ describe('CompensationRecord', () => {
     ]))
     expect(wrapper.get('[data-testid="compensation-status-filters"]').classes()).toEqual(expect.arrayContaining([
       'w-full',
-      'flex-wrap',
-      'sm:w-auto'
+      'overflow-x-auto',
+      'gap-1.5',
+      '[scrollbar-width:none]',
+      'sm:overflow-visible'
     ]))
+    expect(wrapper.get('[data-testid="compensation-status-filters"]').classes()).toContain('[&::-webkit-scrollbar]:hidden')
+    expect(wrapper.get('[data-testid="compensation-status-filters"]').classes()).not.toContain('border')
+    expect(wrapper.get('[data-testid="compensation-status-filters"]').classes()).not.toContain('rounded-lg')
     expect(wrapper.get('[data-testid="compensation-table-card"]').classes()).toEqual(expect.arrayContaining([
       'hidden',
       'sm:block'

@@ -286,6 +286,7 @@ function toggleManageMode() {
         search-label="搜索用户"
         search-placeholder="搜索用户名、邮箱或设备ID..."
         :disabled="!currentAppId"
+        filter-variant="chips"
         @update:model-value="emit('update:searchQuery', $event)"
     >
         <template #filters>
@@ -293,10 +294,10 @@ function toggleManageMode() {
                 v-for="option in statusOptions"
                 :key="option.value"
                 :class="cn(
-                    'px-3 py-1 text-xs font-medium rounded transition-colors',
+                    'h-8 shrink-0 rounded-full px-3 text-xs font-medium transition-colors',
                     statusFilter === option.value
-                        ? 'bg-primary text-primary-foreground'
-                        : 'text-muted-foreground hover:bg-muted'
+                        ? 'bg-primary text-primary-foreground shadow-sm'
+                        : 'bg-muted/40 text-muted-foreground hover:bg-muted hover:text-foreground'
                 )"
                 @click="emit('update:statusFilter', option.value)"
             >

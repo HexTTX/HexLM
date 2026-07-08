@@ -74,4 +74,30 @@ describe('ListSearchToolbar', () => {
       'sm:w-auto'
     ]))
   })
+
+  it('renders mobile chips filters without the segmented border shell', () => {
+    const wrapper = mount(ListSearchToolbar, {
+      props: {
+        modelValue: '',
+        searchId: 'chip-search',
+        searchLabel: '胶囊筛选搜索',
+        searchPlaceholder: '输入关键词',
+        filterVariant: 'chips'
+      },
+      slots: {
+        filters: '<button>全部</button><button>正常</button>'
+      }
+    })
+
+    const filters = wrapper.get('[data-testid="list-search-filters"]')
+    expect(filters.classes()).toEqual(expect.arrayContaining([
+      'overflow-x-auto',
+      'gap-1.5',
+      '[scrollbar-width:none]',
+      'sm:overflow-visible'
+    ]))
+    expect(filters.classes()).toContain('[&::-webkit-scrollbar]:hidden')
+    expect(filters.classes()).not.toContain('border')
+    expect(filters.classes()).not.toContain('rounded-lg')
+  })
 })

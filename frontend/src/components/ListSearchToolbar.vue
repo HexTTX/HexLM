@@ -9,8 +9,10 @@ const props = withDefaults(defineProps<{
     searchLabel: string;
     searchPlaceholder: string;
     disabled?: boolean;
+    filterVariant?: 'segmented' | 'chips';
 }>(), {
     disabled: false,
+    filterVariant: 'segmented',
 });
 
 const emit = defineEmits<{
@@ -36,7 +38,16 @@ const searchValue = computed({
                 :disabled="disabled"
             />
         </div>
-        <div v-if="$slots.filters" data-testid="list-search-filters" class="flex w-full flex-wrap items-center gap-2 border rounded-lg p-1 sm:w-auto">
+        <div
+            v-if="$slots.filters"
+            data-testid="list-search-filters"
+            :class="[
+                'flex w-full items-center gap-1.5',
+                filterVariant === 'chips'
+                    ? '-mx-1 overflow-x-auto px-1 py-0.5 [scrollbar-width:none] sm:mx-0 sm:w-auto sm:overflow-visible sm:px-0 [&::-webkit-scrollbar]:hidden'
+                    : 'flex-wrap gap-2 border rounded-lg p-1 sm:w-auto'
+            ]"
+        >
             <slot name="filters" />
         </div>
         <slot name="actions" />

@@ -377,10 +377,10 @@ onMounted(() => {
                 <Search class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
                 <Input id="compensation-search" aria-label="搜索补偿记录" v-model="searchQuery" placeholder="搜索用户..." class="h-9 pl-9" :disabled="!appStore.currentAppId" />
             </div>
-            <div data-testid="compensation-status-filters" class="flex w-full flex-wrap items-center gap-2 border rounded-lg p-1 sm:w-auto">
+            <div data-testid="compensation-status-filters" class="-mx-1 flex w-full items-center gap-1.5 overflow-x-auto px-1 py-0.5 [scrollbar-width:none] sm:mx-0 sm:w-auto sm:overflow-visible sm:px-0 [&::-webkit-scrollbar]:hidden">
                 <button v-for="opt in statusOptions"
                     :key="opt.v" @click="statusFilter = opt.v"
-                    :class="cn('px-3 py-1 text-xs font-medium rounded transition-colors', statusFilter === opt.v ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')">
+                    :class="cn('h-8 shrink-0 rounded-full px-3 text-xs font-medium transition-colors', statusFilter === opt.v ? 'bg-primary text-primary-foreground shadow-sm' : 'bg-muted/40 text-muted-foreground hover:bg-muted hover:text-foreground')">
                     {{ opt.l }}
                 </button>
             </div>

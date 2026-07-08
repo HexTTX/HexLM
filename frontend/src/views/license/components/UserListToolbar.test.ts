@@ -91,6 +91,15 @@ describe('UserListToolbar', () => {
     headerButtonByText('刷新').click()
     const manageButton = buttonByText(wrapper, '管理')
     expectManagementButtonStyle(manageButton)
+    expect(wrapper.get('[data-testid="list-search-filters"]').classes()).toEqual(expect.arrayContaining([
+      'overflow-x-auto',
+      'gap-1.5',
+      'sm:overflow-visible'
+    ]))
+    expect(buttonByText(wrapper, '封禁').classes()).toEqual(expect.arrayContaining([
+      'rounded-full',
+      'shrink-0'
+    ]))
     await manageButton.trigger('click')
     appHeaderButtonByText('授权体系说明').click()
 

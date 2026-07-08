@@ -872,11 +872,12 @@ const exportCards = async () => {
             search-label="搜索卡密"
             search-placeholder="搜索卡密、类型或使用者..."
             :disabled="!appStore.currentAppId"
+            filter-variant="chips"
         >
             <template #filters>
                 <button v-for="opt in statusOptions"
                     :key="opt.v" @click="statusFilter = opt.v"
-                    :class="cn('px-3 py-1 text-xs font-medium rounded transition-colors', statusFilter === opt.v ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')">
+                    :class="cn('h-8 shrink-0 rounded-full px-3 text-xs font-medium transition-colors', statusFilter === opt.v ? 'bg-primary text-primary-foreground shadow-sm' : 'bg-muted/40 text-muted-foreground hover:bg-muted hover:text-foreground')">
                     {{ opt.l }}
                 </button>
             </template>
