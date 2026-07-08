@@ -45,6 +45,9 @@ const logs = [
     created_at: '2026-05-18T08:30:00Z',
     app_id: '',
     user_id: 'admin-1',
+    operator_username: 'root-admin',
+    operator_display_name: '系统管理员',
+    operator_role: 'super_admin',
     module: 'account',
     action: 'reset_password',
     target_id: 'admin-1',
@@ -61,6 +64,9 @@ const logs = [
     created_at: '2026-05-18T09:00:00Z',
     app_id: 'app-1',
     user_id: 'admin-2',
+    operator_username: 'operator',
+    operator_display_name: '运营管理员',
+    operator_role: 'admin',
     module: 'card',
     action: 'generate',
     target_id: 'batch-1',
@@ -207,6 +213,8 @@ describe('OperationLog', () => {
     })
     expect(wrapper.text()).toContain('账户管理')
     expect(wrapper.text()).toContain('卡密管理')
+    expect(wrapper.text()).toContain('超级管理')
+    expect(wrapper.text()).not.toContain('管理员 #admin-1')
     expect(wrapper.text()).toContain('重置密码')
     expect(wrapper.text()).toContain('生成')
     expect(wrapper.text()).toContain('重置账户密码')
@@ -355,7 +363,8 @@ describe('OperationLog', () => {
     expect(wrapper.text()).toContain('操作详情')
     expect(wrapper.text()).toContain('日志ID: log-1')
     expect(wrapper.text()).toContain('操作人')
-    expect(wrapper.text()).toContain('管理员 #admin-1')
+    expect(wrapper.text()).toContain('超级管理')
+    expect(wrapper.text()).not.toContain('管理员 #admin-1')
     expect(wrapper.text()).toContain('所属模块')
     expect(wrapper.text()).toContain('账户管理')
     expect(wrapper.text()).toContain('操作类型')

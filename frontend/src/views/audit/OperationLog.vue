@@ -133,7 +133,7 @@
                 <p class="text-sm text-foreground">{{ formatDateTime(log.created_at) }}</p>
               </td>
               <td class="px-4 py-3">
-                <UserIdentity :seed="log.user_id" :name="`管理员 #${log.user_id}`" :id-text="log.app_id || '全局'" />
+                <UserIdentity :seed="getOperatorSeed(log)" :name="getOperatorLabel(log)" :id-text="log.app_id || '全局'" />
               </td>
               <td class="px-4 py-3">
                 <Badge variant="outline" :class="getModuleStyle(log.module)">
@@ -201,7 +201,7 @@
             </div>
             <div class="space-y-1">
               <p class="text-muted-foreground">操作人</p>
-              <UserIdentity :seed="selectedLog.user_id" :name="`管理员 #${selectedLog.user_id}`" :id-text="selectedLog.app_id || '全局'" />
+              <UserIdentity :seed="getOperatorSeed(selectedLog)" :name="getOperatorLabel(selectedLog)" :id-text="selectedLog.app_id || '全局'" />
             </div>
             <div class="space-y-1">
               <p class="text-muted-foreground">所属模块</p>
@@ -346,6 +346,9 @@ interface OperationLog {
   created_at: string;
   app_id: string;
   user_id: string;
+  operator_username?: string;
+  operator_display_name?: string;
+  operator_role?: string;
   module: string;
   action: string;
   target_id: string;
@@ -521,6 +524,24 @@ const getModuleLabel = (module: string) => {
     audit: '审计管理',
   };
   return labels[module] || module;
+};
+
+const getOperatorRoleLabel = (role?: string) => {
+  const labels: Record<string, string> = {
+    super_admin: '超级管理',
+    admin: '普通管理',
+    auditor: '系统审计',
+    readonly_ops: '只读运维',
+  };
+  return role ? labels[role] : '';
+};
+
+const getOperatorLabel = (log: OperationLog) => {
+  return getOperatorRoleLabel(log.operator_role) || log.operator_display_name || log.operator_username || '管理员';
+};
+
+const getOperatorSeed = (log: OperationLog) => {
+  return log.operator_username || log.operator_display_name || log.operator_role || log.user_id;
 };
 
 const getModuleStyle = (module: string) => {
