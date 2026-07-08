@@ -225,29 +225,41 @@
             </div>
           </div>
 
-          <div v-if="selectedLog.detail" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-9">
-            <p class="text-sm text-foreground leading-relaxed">{{ selectedLog.detail }}</p>
+          <div
+            v-if="selectedLog.detail"
+            class="relative rounded-lg border border-border/60 bg-muted/10 px-3 py-3"
+            data-testid="operation-log-detail-section"
+          >
+            <p class="pr-24 text-sm text-foreground leading-relaxed" data-testid="operation-log-detail-value">{{ selectedLog.detail }}</p>
             <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary">
               操作详情
             </span>
           </div>
 
-          <div v-if="selectedLog.target_id" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-9">
-            <p class="text-sm text-foreground font-mono break-all">{{ selectedLog.target_id }}</p>
+          <div
+            v-if="selectedLog.target_id"
+            class="relative rounded-lg border border-border/60 bg-muted/10 px-3 py-3"
+            data-testid="operation-log-target-section"
+          >
+            <p class="pr-20 text-sm text-foreground font-mono break-all" data-testid="operation-log-target-value">{{ selectedLog.target_id }}</p>
             <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-cyan-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-cyan-600 dark:text-cyan-400">
               目标 ID
             </span>
           </div>
 
-          <div v-if="selectedLog.error" class="relative rounded-lg border border-red-500/20 bg-red-500/10 px-3 pb-3 pt-9">
-            <p class="text-sm text-red-500 leading-relaxed">{{ selectedLog.error }}</p>
+          <div v-if="selectedLog.error" class="relative rounded-lg border border-red-500/20 bg-red-500/10 px-3 py-3">
+            <p class="pr-24 text-sm text-red-500 leading-relaxed">{{ selectedLog.error }}</p>
             <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-red-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-red-500">
               错误信息
             </span>
           </div>
 
-          <div v-if="selectedLog.user_agent" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-9">
-            <p class="text-xs text-muted-foreground break-all">{{ selectedLog.user_agent }}</p>
+          <div
+            v-if="selectedLog.user_agent"
+            class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-9"
+            data-testid="operation-log-user-agent-section"
+          >
+            <p class="text-xs text-muted-foreground break-all" data-testid="operation-log-user-agent-value">{{ selectedLog.user_agent }}</p>
             <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-slate-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-slate-600 dark:text-slate-400">
               User Agent
             </span>

@@ -377,6 +377,20 @@ describe('OperationLog', () => {
     expect(wrapper.text()).toContain('重置账户密码')
     expect(wrapper.text()).toContain('admin-1')
     expect(wrapper.text()).toContain('Mozilla/5.0 HexLM')
+
+    const detailSection = wrapper.get('[data-testid="operation-log-detail-section"]')
+    expect(detailSection.classes()).not.toContain('pt-9')
+    expect(detailSection.classes()).toContain('py-3')
+    expect(wrapper.get('[data-testid="operation-log-detail-value"]').classes()).toContain('pr-24')
+
+    const targetSection = wrapper.get('[data-testid="operation-log-target-section"]')
+    expect(targetSection.classes()).not.toContain('pt-9')
+    expect(wrapper.get('[data-testid="operation-log-target-value"]').classes()).toContain('pr-20')
+
+    const userAgentSection = wrapper.get('[data-testid="operation-log-user-agent-section"]')
+    expect(userAgentSection.classes()).toContain('pt-9')
+    expect(userAgentSection.classes()).not.toContain('py-3')
+    expect(wrapper.get('[data-testid="operation-log-user-agent-value"]').classes()).not.toContain('pr-28')
   })
 
   it('exports logs as csv', async () => {
