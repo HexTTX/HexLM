@@ -222,15 +222,33 @@
         </table>
       </div>
 
-      <div v-if="records.length > 0" class="px-4 py-3 border-t border-border flex items-center justify-between">
-        <p class="text-sm text-muted-foreground">
+      <div
+        v-if="records.length > 0"
+        data-testid="sales-flow-pagination-bar"
+        class="px-4 py-2 border-t border-border flex items-center justify-between"
+      >
+        <p class="text-xs text-muted-foreground">
           共 {{ totalRecords }} 条记录，当前第 {{ currentPage }} / {{ totalPages }} 页
         </p>
-        <div class="flex gap-2">
-          <Button variant="outline" size="sm" :disabled="currentPage <= 1" @click="currentPage--">
+        <div class="flex gap-1.5">
+          <Button
+            data-testid="sales-flow-pagination-button"
+            variant="outline"
+            size="sm"
+            class="h-7 px-2"
+            :disabled="currentPage <= 1"
+            @click="currentPage--"
+          >
             <ChevronLeft class="w-4 h-4" />
           </Button>
-          <Button variant="outline" size="sm" :disabled="currentPage >= totalPages" @click="currentPage++">
+          <Button
+            data-testid="sales-flow-pagination-button"
+            variant="outline"
+            size="sm"
+            class="h-7 px-2"
+            :disabled="currentPage >= totalPages"
+            @click="currentPage++"
+          >
             <ChevronRight class="w-4 h-4" />
           </Button>
         </div>

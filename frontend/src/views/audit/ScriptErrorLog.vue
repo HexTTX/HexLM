@@ -411,15 +411,33 @@ onMounted(async () => {
         </table>
         </div>
       </CardContent>
-      <div v-if="hasActiveApp && total > 0" class="px-4 py-3 border-t flex items-center justify-between">
-        <p class="text-sm text-muted-foreground">
+      <div
+        v-if="hasActiveApp && total > 0"
+        data-testid="script-error-pagination-bar"
+        class="px-4 py-2 border-t flex items-center justify-between"
+      >
+        <p class="text-xs text-muted-foreground">
           共 {{ total }} 条记录，当前第 {{ currentPage }} / {{ totalPages }} 页
         </p>
-        <div class="flex gap-2">
-          <Button variant="outline" size="sm" :disabled="currentPage <= 1" @click="currentPage--">
+        <div class="flex gap-1.5">
+          <Button
+            data-testid="script-error-pagination-button"
+            variant="outline"
+            size="sm"
+            class="h-7 px-2"
+            :disabled="currentPage <= 1"
+            @click="currentPage--"
+          >
             <ChevronLeft class="w-4 h-4" />
           </Button>
-          <Button variant="outline" size="sm" :disabled="currentPage >= totalPages" @click="currentPage++">
+          <Button
+            data-testid="script-error-pagination-button"
+            variant="outline"
+            size="sm"
+            class="h-7 px-2"
+            :disabled="currentPage >= totalPages"
+            @click="currentPage++"
+          >
             <ChevronRight class="w-4 h-4" />
           </Button>
         </div>

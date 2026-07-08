@@ -148,14 +148,32 @@
       <ListEmptyState v-if="orders.length === 0" :icon="ShoppingCart" message="暂无订单数据" />
 
       <!-- 分页 -->
-      <div v-if="orders.length > 0" class="px-4 py-3 border-t border-border flex items-center justify-between">
-        <p class="text-sm text-muted-foreground">共 {{ total }} 条记录</p>
-        <div class="flex gap-2">
-          <Button variant="outline" size="sm" :disabled="page <= 1" @click="page--; loadOrders()">
+      <div
+        v-if="orders.length > 0"
+        data-testid="order-list-pagination-bar"
+        class="px-4 py-2 border-t border-border flex items-center justify-between"
+      >
+        <p class="text-xs text-muted-foreground">共 {{ total }} 条记录</p>
+        <div class="flex gap-1.5">
+          <Button
+            data-testid="order-list-pagination-button"
+            variant="outline"
+            size="sm"
+            class="h-7 px-2"
+            :disabled="page <= 1"
+            @click="page--; loadOrders()"
+          >
             <ChevronLeft class="w-4 h-4" />
           </Button>
-          <span class="flex items-center text-sm px-2">{{ page }} / {{ totalPages }}</span>
-          <Button variant="outline" size="sm" :disabled="page >= totalPages" @click="page++; loadOrders()">
+          <span class="flex items-center text-xs px-2">{{ page }} / {{ totalPages }}</span>
+          <Button
+            data-testid="order-list-pagination-button"
+            variant="outline"
+            size="sm"
+            class="h-7 px-2"
+            :disabled="page >= totalPages"
+            @click="page++; loadOrders()"
+          >
             <ChevronRight class="w-4 h-4" />
           </Button>
         </div>

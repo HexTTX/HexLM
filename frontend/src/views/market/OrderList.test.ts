@@ -279,6 +279,15 @@ describe('OrderList', () => {
     expect(wrapper.text()).toContain('微信')
     expect(wrapper.text()).toContain('已支付')
     expect(wrapper.text()).toContain('共 42 条记录')
+    const paginationBar = wrapper.get('[data-testid="order-list-pagination-bar"]')
+    expect(paginationBar.classes()).toContain('py-2')
+    expect(paginationBar.classes()).not.toContain('py-3')
+    const paginationButtons = wrapper.findAll('[data-testid="order-list-pagination-button"]')
+    expect(paginationButtons).toHaveLength(2)
+    paginationButtons.forEach((button) => {
+      expect(button.classes()).toContain('h-7')
+      expect(button.classes()).toContain('px-2')
+    })
   })
 
   it('uses agent endpoints and hides deliver action for agent user', async () => {
