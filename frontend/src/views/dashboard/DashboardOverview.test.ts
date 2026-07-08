@@ -255,6 +255,24 @@ describe('DashboardOverview', () => {
     expect(wrapper.text()).toContain('Inactive App')
   })
 
+  it('wraps app management mode row changes in transitions', async () => {
+    setUser('admin')
+    const wrapper = await mountDashboard()
+
+    await buttonByText(wrapper, '管理').trigger('click')
+    await flushPromises()
+
+    const actionTransition = wrapper.find('[data-testid="dashboard-app-actions-transition-app-active"]')
+    expect(actionTransition.exists()).toBe(true)
+    expect(actionTransition.classes()).toContain('dashboard-app-actions-transition')
+    expect(actionTransition.classes()).toContain('dashboard-app-actions-fade')
+
+    const iconTransition = wrapper.find('[data-testid="dashboard-app-icon-transition-app-active"]')
+    expect(iconTransition.exists()).toBe(true)
+    expect(iconTransition.classes()).toContain('dashboard-app-icon-transition')
+    expect(iconTransition.classes()).toContain('dashboard-app-icon-fade')
+  })
+
   it('loads base map even when region distribution is empty', async () => {
     vi.useFakeTimers()
     setUser('admin')
