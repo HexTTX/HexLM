@@ -75,27 +75,27 @@ const emit = defineEmits<Emits>();
                     </div>
                 </div>
 
-                <div class="flex items-center gap-2 mb-2">
+                <div data-testid="shop-link-row" class="flex flex-col items-stretch gap-2 mb-2 sm:flex-row sm:items-center">
                     <Label class="text-[9px] font-bold text-muted-foreground uppercase shrink-0">销售链接</Label>
-                    <div class="flex-1 bg-muted/10 rounded-md px-2 py-1 font-mono text-[10px] text-muted-foreground truncate flex items-center justify-between gap-2">
-                        <span class="truncate">
+                    <div class="flex min-w-0 flex-1 flex-col gap-2 rounded-md bg-muted/10 px-2 py-1 font-mono text-[10px] text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
+                        <span class="min-w-0 truncate">
                             <DecryptedText
                                 :text="props.shopLinkText"
                                 :encrypted="props.shopLinkEncrypted"
                                 :duration="2200"
                             />
                         </span>
-                        <div class="flex items-center gap-1 shrink-0">
-                            <TooltipButton label="编辑链接" variant="ghost" size="sm" class="h-5 px-1.5 text-[10px]" @click="emit('edit-shop-url')" :disabled="!props.marketEnabled || props.shopAliasSaving">
+                        <div data-testid="shop-link-actions" class="grid grid-cols-4 gap-1 sm:flex sm:items-center sm:shrink-0">
+                            <TooltipButton label="编辑链接" variant="ghost" size="sm" class="h-5 w-full px-1.5 text-[10px] sm:w-auto" @click="emit('edit-shop-url')" :disabled="!props.marketEnabled || props.shopAliasSaving">
                                 <Pencil class="w-3 h-3" />
                             </TooltipButton>
-                            <TooltipButton label="重置链接" variant="ghost" size="sm" class="h-5 px-1.5 text-[10px]" @click="emit('regenerate-shop-key')" :disabled="!props.marketEnabled || props.shopAliasSaving">
+                            <TooltipButton label="重置链接" variant="ghost" size="sm" class="h-5 w-full px-1.5 text-[10px] sm:w-auto" @click="emit('regenerate-shop-key')" :disabled="!props.marketEnabled || props.shopAliasSaving">
                                 <RefreshCw class="w-3 h-3" />
                             </TooltipButton>
-                            <TooltipButton label="复制链接" variant="ghost" size="sm" class="h-5 px-1.5 text-[10px]" @click="emit('copy-shop-url')" :disabled="!props.marketEnabled">
+                            <TooltipButton label="复制链接" variant="ghost" size="sm" class="h-5 w-full px-1.5 text-[10px] sm:w-auto" @click="emit('copy-shop-url')" :disabled="!props.marketEnabled">
                                 <Copy class="w-3 h-3" />
                             </TooltipButton>
-                            <TooltipButton label="打开链接" variant="ghost" size="sm" class="h-5 px-1.5 text-[10px]" @click="emit('open-shop')" :disabled="!props.marketEnabled">
+                            <TooltipButton label="打开链接" variant="ghost" size="sm" class="h-5 w-full px-1.5 text-[10px] sm:w-auto" @click="emit('open-shop')" :disabled="!props.marketEnabled">
                                 <ExternalLink class="w-3 h-3" />
                             </TooltipButton>
                         </div>
@@ -117,11 +117,11 @@ const emit = defineEmits<Emits>();
                         </div>
                     </div>
                     <div class="space-y-1">
-                        <Label class="text-[9px] font-bold text-muted-foreground uppercase invisible">占位</Label>
+                        <Label data-testid="market-promotion-placeholder" class="text-[9px] font-bold text-muted-foreground uppercase invisible">占位</Label>
                         <div
                             @click="props.marketEnabled && emit('toggle-promotion', !props.promotionEnabled)"
                             :class="cn(
-                                'flex items-center justify-center px-3 h-9 rounded-md border-2 transition-all',
+                                'flex items-center justify-center px-2 h-9 rounded-md border-2 transition-all',
                                 !props.marketEnabled ? 'cursor-not-allowed opacity-50' : 'cursor-pointer',
                                 props.promotionEnabled && props.marketEnabled ? 'border-green-500 bg-green-500/10' : 'border-border/50 bg-background/70',
                                 props.marketEnabled && !props.promotionEnabled ? 'hover:border-green-500/20 hover:bg-background/90' : '',
@@ -129,15 +129,15 @@ const emit = defineEmits<Emits>();
                                 props.promotionAnimation === 'disabled' ? 'border-sweep-red' : ''
                             )">
                             <Tag :class="cn('w-3.5 h-3.5 mr-1 transition-colors', props.promotionEnabled && props.marketEnabled ? 'text-green-600' : 'text-muted-foreground')" />
-                            <span :class="cn('text-sm font-bold transition-colors', props.promotionEnabled && props.marketEnabled ? 'text-green-600' : 'text-muted-foreground')">优惠活动</span>
+                            <span :class="cn('whitespace-nowrap text-xs sm:text-sm font-bold transition-colors', props.promotionEnabled && props.marketEnabled ? 'text-green-600' : 'text-muted-foreground')">优惠活动</span>
                         </div>
                     </div>
                     <div class="space-y-1">
-                        <Label class="text-[9px] font-bold text-muted-foreground uppercase invisible">占位</Label>
+                        <Label data-testid="market-refund-placeholder" class="hidden text-[9px] font-bold text-muted-foreground uppercase invisible md:block">占位</Label>
                         <div
                             @click="props.marketEnabled && emit('toggle-refund', !props.allowRefundEnabled)"
                             :class="cn(
-                                'flex items-center justify-center px-3 h-9 rounded-md border-2 transition-all',
+                                'flex items-center justify-center px-2 h-9 rounded-md border-2 transition-all',
                                 !props.marketEnabled ? 'cursor-not-allowed opacity-50' : 'cursor-pointer',
                                 props.allowRefundEnabled && props.marketEnabled ? 'border-green-500 bg-green-500/10' : 'border-border/50 bg-background/70',
                                 props.marketEnabled && !props.allowRefundEnabled ? 'hover:border-green-500/20 hover:bg-background/90' : '',
@@ -145,15 +145,15 @@ const emit = defineEmits<Emits>();
                                 props.allowRefundAnimation === 'disabled' ? 'border-sweep-red' : ''
                             )">
                             <Undo2 :class="cn('w-3.5 h-3.5 mr-1 transition-colors', props.allowRefundEnabled && props.marketEnabled ? 'text-green-600' : 'text-muted-foreground')" />
-                            <span :class="cn('text-sm font-bold transition-colors', props.allowRefundEnabled && props.marketEnabled ? 'text-green-600' : 'text-muted-foreground')">允许退款</span>
+                            <span :class="cn('whitespace-nowrap text-xs sm:text-sm font-bold transition-colors', props.allowRefundEnabled && props.marketEnabled ? 'text-green-600' : 'text-muted-foreground')">允许退款</span>
                         </div>
                     </div>
                     <div class="space-y-1">
-                        <Label class="text-[9px] font-bold text-muted-foreground uppercase invisible">占位</Label>
+                        <Label data-testid="market-auto-deliver-placeholder" class="hidden text-[9px] font-bold text-muted-foreground uppercase invisible md:block">占位</Label>
                         <div
                             @click="props.marketEnabled && emit('toggle-auto-deliver', !props.autoDeliverEnabled)"
                             :class="cn(
-                                'flex items-center justify-center px-3 h-9 rounded-md border-2 transition-all',
+                                'flex items-center justify-center px-2 h-9 rounded-md border-2 transition-all',
                                 !props.marketEnabled ? 'cursor-not-allowed opacity-50' : 'cursor-pointer',
                                 props.autoDeliverEnabled && props.marketEnabled ? 'border-green-500 bg-green-500/10' : 'border-border/50 bg-background/70',
                                 props.marketEnabled && !props.autoDeliverEnabled ? 'hover:border-green-500/20 hover:bg-background/90' : '',
@@ -161,7 +161,7 @@ const emit = defineEmits<Emits>();
                                 props.autoDeliverAnimation === 'disabled' ? 'border-sweep-red' : ''
                             )">
                             <Send :class="cn('w-3.5 h-3.5 mr-1 transition-colors', props.autoDeliverEnabled && props.marketEnabled ? 'text-green-600' : 'text-muted-foreground')" />
-                            <span :class="cn('text-sm font-bold transition-colors', props.autoDeliverEnabled && props.marketEnabled ? 'text-green-600' : 'text-muted-foreground')">自动发卡</span>
+                            <span :class="cn('whitespace-nowrap text-xs sm:text-sm font-bold transition-colors', props.autoDeliverEnabled && props.marketEnabled ? 'text-green-600' : 'text-muted-foreground')">自动发卡</span>
                         </div>
                     </div>
                 </div>

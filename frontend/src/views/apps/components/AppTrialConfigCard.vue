@@ -92,7 +92,7 @@ const emit = defineEmits<Emits>();
                 <div class="space-y-1 mt-2">
                     <Label class="text-[9px] font-bold text-muted-foreground uppercase">赠送卡类模版</Label>
                     <Select :model-value="props.trialCardType" :disabled="!props.allowTrial" @update:model-value="emit('update:trialCardType', String($event))">
-                        <SelectTrigger class="h-8 text-sm">
+                        <SelectTrigger data-testid="trial-card-type-select" class="h-8 w-full min-w-0 text-sm">
                             <SelectValue placeholder="选择赠送的卡类..." />
                         </SelectTrigger>
                         <SelectContent>
@@ -125,14 +125,14 @@ const emit = defineEmits<Emits>();
                     <div
                         @click="props.allowTrial && emit('toggle-trial-limit', !props.trialLimitEnabled)"
                         :class="cn(
-                            'flex items-center justify-center px-3 h-8 rounded-md border-2 transition-all mt-auto',
+                            'flex min-w-0 items-center justify-center px-2 h-8 rounded-md border-2 transition-all mt-auto',
                             !props.allowTrial ? 'cursor-not-allowed' : 'cursor-pointer',
                             props.trialLimitEnabled && props.allowTrial ? 'border-amber-500 bg-amber-500/10' : 'border-border/50 bg-background/70 hover:border-amber-500/20 hover:bg-background/90',
                             props.trialLimitAnimation === 'enabled' ? 'border-sweep-green' : '',
                             props.trialLimitAnimation === 'disabled' ? 'border-sweep-red' : ''
                         )">
                         <Shield :class="cn('w-3.5 h-3.5 mr-1 transition-colors', props.trialLimitEnabled && props.allowTrial ? 'text-amber-600' : 'text-muted-foreground')" />
-                        <span :class="cn('text-sm font-bold transition-colors', props.trialLimitEnabled && props.allowTrial ? 'text-amber-600' : 'text-muted-foreground')">启用限制</span>
+                        <span data-testid="trial-limit-toggle-label" :class="cn('whitespace-nowrap text-xs sm:text-sm font-bold transition-colors', props.trialLimitEnabled && props.allowTrial ? 'text-amber-600' : 'text-muted-foreground')">启用限制</span>
                     </div>
                 </div>
                 <p class="text-[10px] text-muted-foreground mt-2">限制每设备/IP 可试用的次数，防止刷试用</p>
