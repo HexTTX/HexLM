@@ -116,6 +116,7 @@ func (s *AgentPortalUserService) UpdateUser(agentID, userID string, updates map[
 	if len(updates) == 0 {
 		return user, nil
 	}
+	oldUsername := user.Username
 	if err := s.db.Model(user).Updates(updates).Error; err != nil {
 		return nil, err
 	}
@@ -126,6 +127,8 @@ func (s *AgentPortalUserService) UpdateUser(agentID, userID string, updates map[
 	if agentPortalUpdatesAffectRuntimeAuth(updates) {
 		invalidateSessionAuthUserCache(updatedUser.AppID, updatedUser.UserID)
 	}
+	invalidateClientQueryAccountCache(updatedUser.AppID, oldUsername)
+	invalidateClientQueryAccountCache(updatedUser.AppID, updatedUser.Username)
 	if status, ok := updates["status"].(string); ok && agentPortalStatusShouldRevokeSessions(status) {
 		if err := s.revokeUserSessions([]string{updatedUser.UserID}); err != nil {
 			return nil, err
@@ -160,6 +163,7 @@ func (s *AgentPortalUserService) DeleteUser(agentID, userID string) error {
 	}
 	deleteSessionTokenCaches(sessionTokens)
 	invalidateSessionAuthUserCache(user.AppID, user.UserID)
+	invalidateClientQueryAccountCache(user.AppID, user.Username)
 	return nil
 }
 
@@ -176,48 +180,57 @@ func (s *AgentPortalUserService) BatchUpdateUsers(agentID string, appIDs []strin
 			return err
 		}
 		invalidateSessionAuthUserCaches(affectedUsers)
+		invalidateClientQueryAccountCaches(affectedUsers)
 		return s.revokeUserSessions(req.UserIDs)
 	case "unban":
 		err := s.updateUsersStatus(agentID, req.UserIDs, models.UserStatusActive)
 		invalidateSessionAuthUserCaches(affectedUsers)
+		invalidateClientQueryAccountCaches(affectedUsers)
 		return err
 	case "freeze":
 		if err := s.updateUsersStatus(agentID, req.UserIDs, models.UserStatusFrozen); err != nil {
 			return err
 		}
 		invalidateSessionAuthUserCaches(affectedUsers)
+		invalidateClientQueryAccountCaches(affectedUsers)
 		return s.revokeUserSessions(req.UserIDs)
 	case "unfreeze":
 		err := s.updateUsersStatus(agentID, req.UserIDs, models.UserStatusActive)
 		invalidateSessionAuthUserCaches(affectedUsers)
+		invalidateClientQueryAccountCaches(affectedUsers)
 		return err
 	case "delete":
 		err := s.deleteUsers(agentID, req.UserIDs)
 		invalidateSessionAuthUserCaches(affectedUsers)
+		invalidateClientQueryAccountCaches(affectedUsers)
 		return err
 	case "deduct_time":
 		err := s.db.Model(&models.LicenseUser{}).
 			Where("user_id IN ? AND agent_id = ?", req.UserIDs, agentID).
 			Update("balance_time", gorm.Expr("CASE WHEN balance_time - ? < 0 THEN 0 ELSE balance_time - ? END", req.Value, req.Value)).Error
 		invalidateSessionAuthUserCaches(affectedUsers)
+		invalidateClientQueryAccountCaches(affectedUsers)
 		return err
 	case "add_time":
 		err := s.db.Model(&models.LicenseUser{}).
 			Where("user_id IN ? AND agent_id = ?", req.UserIDs, agentID).
 			Update("balance_time", gorm.Expr("balance_time + ?", req.Value)).Error
 		invalidateSessionAuthUserCaches(affectedUsers)
+		invalidateClientQueryAccountCaches(affectedUsers)
 		return err
 	case "deduct_points":
 		err := s.db.Model(&models.LicenseUser{}).
 			Where("user_id IN ? AND agent_id = ?", req.UserIDs, agentID).
 			Update("balance_points", gorm.Expr("CASE WHEN balance_points - ? < 0 THEN 0 ELSE balance_points - ? END", req.Value, req.Value)).Error
 		invalidateSessionAuthUserCaches(affectedUsers)
+		invalidateClientQueryAccountCaches(affectedUsers)
 		return err
 	case "add_points":
 		err := s.db.Model(&models.LicenseUser{}).
 			Where("user_id IN ? AND agent_id = ?", req.UserIDs, agentID).
 			Update("balance_points", gorm.Expr("balance_points + ?", req.Value)).Error
 		invalidateSessionAuthUserCaches(affectedUsers)
+		invalidateClientQueryAccountCaches(affectedUsers)
 		return err
 	default:
 		return ErrAgentPortalUserUnknownAction
@@ -234,6 +247,7 @@ func (s *AgentPortalUserService) UpdatePasswordHash(agentID, userID, passwordHas
 		return err
 	}
 	invalidateSessionAuthUserCache(user.AppID, user.UserID)
+	invalidateClientQueryAccountCache(user.AppID, user.Username)
 	return s.revokeUserSessions([]string{user.UserID})
 }
 
@@ -302,7 +316,7 @@ func (s *AgentPortalUserService) sessionAuthCacheUsersByIDs(agentID string, user
 		return nil
 	}
 	var users []models.LicenseUser
-	_ = s.db.Select("user_id", "app_id").
+	_ = s.db.Select("user_id", "app_id", "username").
 		Where("user_id IN ? AND agent_id = ?", userIDs, agentID).
 		Find(&users).Error
 	return users

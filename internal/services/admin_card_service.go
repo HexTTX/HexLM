@@ -210,7 +210,11 @@ func (s *AdminCardService) GetCardByID(id string) (*models.Card, error) {
 
 // DeleteCard 删除卡密。
 func (s *AdminCardService) DeleteCard(card *models.Card) error {
-	return s.db.Delete(card).Error
+	if err := s.db.Delete(card).Error; err != nil {
+		return err
+	}
+	invalidateClientQueryCardCache(card.AppID, card.Code)
+	return nil
 }
 
 // CountOwnedCards 统计指定卡密中属于给定应用集合的数量。
@@ -227,17 +231,30 @@ func (s *AdminCardService) CountOwnedCards(cardIDs, appIDs []string) (int64, err
 
 // DeleteCardsByIDs 批量删除卡密。
 func (s *AdminCardService) DeleteCardsByIDs(cardIDs []string) error {
-	return s.db.Transaction(func(tx *gorm.DB) error {
+	cards, err := s.GetCardsByIDs(cardIDs)
+	if err != nil {
+		return err
+	}
+	if err := s.db.Transaction(func(tx *gorm.DB) error {
 		return tx.Where("card_id IN ?", cardIDs).Delete(&models.Card{}).Error
-	})
+	}); err != nil {
+		return err
+	}
+	invalidateClientQueryCardCaches(cards)
+	return nil
 }
 
 // DeleteCardsByBatch 按批次删除卡密。
 func (s *AdminCardService) DeleteCardsByBatch(appID, batchNo string) (int64, error) {
+	var cards []models.Card
+	if err := s.db.Where("app_id = ? AND batch_no = ?", appID, batchNo).Find(&cards).Error; err != nil {
+		return 0, err
+	}
 	result := s.db.Where("app_id = ? AND batch_no = ?", appID, batchNo).Delete(&models.Card{})
 	if result.Error != nil {
 		return 0, result.Error
 	}
+	invalidateClientQueryCardCaches(cards)
 	return result.RowsAffected, nil
 }
 
@@ -260,10 +277,16 @@ func (s *AdminCardService) UpdateCard(card *models.Card, updates map[string]inte
 	if len(updates) == 0 {
 		return nil
 	}
+	oldCode := card.Code
 	if err := s.db.Model(card).Updates(updates).Error; err != nil {
 		return err
 	}
-	return s.db.Where("card_id = ?", card.CardID).First(card).Error
+	if err := s.db.Where("card_id = ?", card.CardID).First(card).Error; err != nil {
+		return err
+	}
+	invalidateClientQueryCardCache(card.AppID, oldCode)
+	invalidateClientQueryCardCache(card.AppID, card.Code)
+	return nil
 }
 
 // GetCardsByIDs 读取卡密集合。
@@ -277,12 +300,28 @@ func (s *AdminCardService) GetCardsByIDs(cardIDs []string) ([]models.Card, error
 
 // ExpireCards 批量设为过期。
 func (s *AdminCardService) ExpireCards(cardIDs []string) error {
-	return s.db.Model(&models.Card{}).Where("card_id IN ?", cardIDs).Update("status", models.CardStatusExpired).Error
+	cards, err := s.GetCardsByIDs(cardIDs)
+	if err != nil {
+		return err
+	}
+	if err := s.db.Model(&models.Card{}).Where("card_id IN ?", cardIDs).Update("status", models.CardStatusExpired).Error; err != nil {
+		return err
+	}
+	invalidateClientQueryCardCaches(cards)
+	return nil
 }
 
 // DisableCards 批量禁用。
 func (s *AdminCardService) DisableCards(cardIDs []string) error {
-	return s.db.Model(&models.Card{}).Where("card_id IN ?", cardIDs).Update("status", models.CardStatusDisabled).Error
+	cards, err := s.GetCardsByIDs(cardIDs)
+	if err != nil {
+		return err
+	}
+	if err := s.db.Model(&models.Card{}).Where("card_id IN ?", cardIDs).Update("status", models.CardStatusDisabled).Error; err != nil {
+		return err
+	}
+	invalidateClientQueryCardCaches(cards)
+	return nil
 }
 
 // CountUsedCards 统计已被使用的卡密数量。
@@ -317,9 +356,17 @@ func (s *AdminCardService) ListDisabledCards(cardIDs []string) ([]models.Card, e
 
 // EnableDisabledCards 启用已禁用卡密。
 func (s *AdminCardService) EnableDisabledCards(cardIDs []string) error {
-	return s.db.Model(&models.Card{}).
+	cards, err := s.GetCardsByIDs(cardIDs)
+	if err != nil {
+		return err
+	}
+	if err := s.db.Model(&models.Card{}).
 		Where("card_id IN ? AND status = ?", cardIDs, models.CardStatusDisabled).
-		Update("status", models.CardStatusUnused).Error
+		Update("status", models.CardStatusUnused).Error; err != nil {
+		return err
+	}
+	invalidateClientQueryCardCaches(cards)
+	return nil
 }
 
 // ListAgentCards 查询代理商卡密列表。

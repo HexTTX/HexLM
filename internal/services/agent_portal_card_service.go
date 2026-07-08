@@ -55,6 +55,7 @@ func (s *AgentPortalCardService) DeleteCard(agentID, cardID string) (*models.Car
 		return nil, err
 	}
 
+	invalidateClientQueryCardCache(card.AppID, card.Code)
 	return card, nil
 }
 
@@ -71,6 +72,7 @@ func (s *AgentPortalCardService) UpdateCardStatus(agentID, cardID, status string
 	if err := s.db.Model(card).Update("status", status).Error; err != nil {
 		return nil, err
 	}
+	invalidateClientQueryCardCache(card.AppID, card.Code)
 	card.Status = status
 	return card, nil
 }

@@ -1,11 +1,13 @@
 package services
 
 import (
+	"context"
 	"testing"
 	"time"
 
 	"hexlm/database/core"
 	"hexlm/database/models"
+	"hexlm/internal/kit"
 
 	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/require"
@@ -180,9 +182,17 @@ func TestLicenseUserManagementServiceStats(t *testing.T) {
 func TestLicenseUserManagementServiceCRUD(t *testing.T) {
 	db := setupLicenseUserManagementServiceTestDB(t)
 	oldCache := core.Cache
+	oldGlobalCache := kit.GlobalCache
 	cache := &recordingCache{}
 	core.Cache = cache
-	t.Cleanup(func() { core.Cache = oldCache })
+	kit.GlobalCache = kit.NewCacheManager(kit.NewMemoryCache(), nil)
+	t.Cleanup(func() {
+		core.Cache = oldCache
+		if kit.GlobalCache != nil {
+			_ = kit.GlobalCache.Close()
+		}
+		kit.GlobalCache = oldGlobalCache
+	})
 
 	service := NewLicenseUserManagementService(db)
 	seedLicenseUserManagementApp(t, db, "app-1", "owner-1", "time")
@@ -203,6 +213,7 @@ func TestLicenseUserManagementServiceCRUD(t *testing.T) {
 	require.Contains(t, cache.deleted, core.SessionAuthUserCachePrefix+user.AppID+":"+user.UserID)
 
 	cache.deleted = nil
+	require.NoError(t, kit.GlobalCache.Set(context.Background(), "account:app-1:new-user", *updated, time.Minute))
 	require.NoError(t, db.Create(&models.Session{SessionID: "session-status", AppID: "app-1", UserID: user.UserID, SessionToken: "token-status", Status: models.SessionStatusOnline}).Error)
 	updated, err = service.UpdateLicenseUser(updated, map[string]interface{}{"status": models.UserStatusBanned})
 	require.NoError(t, err)
@@ -212,8 +223,12 @@ func TestLicenseUserManagementServiceCRUD(t *testing.T) {
 	require.Equal(t, models.SessionStatusOffline, statusSession.Status)
 	require.Contains(t, cache.deleted, core.SessionCachePrefix+"token-status")
 	require.Contains(t, cache.deleted, core.SessionAuthUserCachePrefix+user.AppID+":"+user.UserID)
+	exists, err = kit.GlobalCache.Exists(context.Background(), "account:app-1:new-user")
+	require.NoError(t, err)
+	require.False(t, exists)
 
 	cache.deleted = nil
+	require.NoError(t, kit.GlobalCache.Set(context.Background(), "account:app-1:new-user", *updated, time.Minute))
 	require.NoError(t, db.Create(&models.Session{SessionID: "session-delete", AppID: "app-1", UserID: user.UserID, SessionToken: "token-delete"}).Error)
 	require.NoError(t, db.Create(&models.UserStorage{ID: "storage-delete", AppID: "app-1", LicenseUserID: user.UserID, Key: "settings", Value: "{}"}).Error)
 	require.NoError(t, service.DeleteLicenseUser(updated))
@@ -227,6 +242,9 @@ func TestLicenseUserManagementServiceCRUD(t *testing.T) {
 	require.Equal(t, int64(0), storageCount)
 	require.Contains(t, cache.deleted, core.SessionCachePrefix+"token-delete")
 	require.Contains(t, cache.deleted, core.SessionAuthUserCachePrefix+user.AppID+":"+user.UserID)
+	exists, err = kit.GlobalCache.Exists(context.Background(), "account:app-1:new-user")
+	require.NoError(t, err)
+	require.False(t, exists)
 }
 
 func TestLicenseUserManagementServiceRejectsDuplicateUsernameInSameApp(t *testing.T) {
