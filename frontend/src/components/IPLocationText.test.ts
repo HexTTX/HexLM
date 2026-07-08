@@ -1,0 +1,63 @@
+import { describe, expect, it } from 'vitest'
+import { mount } from '@vue/test-utils'
+import IPLocationText from './IPLocationText.vue'
+
+describe('IPLocationText', () => {
+  it('renders IP with compact location', () => {
+    const wrapper = mount(IPLocationText, {
+      props: {
+        ip: '113.16.1.2',
+        location: '广西玉林',
+        carrier: '中国电信'
+      }
+    })
+
+    expect(wrapper.text()).toContain('113.16.1.2 [广西玉林]')
+    expect(wrapper.get('[data-testid="ip-location-text"]').classes()).toContain('ip-carrier-telecom')
+  })
+
+  it('falls back to unknown location without carrier theme', () => {
+    const wrapper = mount(IPLocationText, {
+      props: {
+        ip: '8.8.8.8',
+        location: '',
+        carrier: ''
+      }
+    })
+
+    const text = wrapper.get('[data-testid="ip-location-text"]')
+
+    expect(text.text()).toBe('8.8.8.8 [未知地区]')
+    expect(text.classes()).not.toContain('ip-carrier-telecom')
+    expect(text.classes()).not.toContain('ip-carrier-mobile')
+    expect(text.classes()).not.toContain('ip-carrier-unicom')
+    expect(text.classes()).not.toContain('ip-carrier-broadnet')
+  })
+
+  it.each([
+    ['中国移动', 'ip-carrier-mobile'],
+    ['中国联通', 'ip-carrier-unicom'],
+    ['中国广电', 'ip-carrier-broadnet']
+  ])('applies carrier theme for %s', (carrier, className) => {
+    const wrapper = mount(IPLocationText, {
+      props: {
+        ip: '120.85.1.2',
+        location: '广东广州',
+        carrier
+      }
+    })
+
+    expect(wrapper.get('[data-testid="ip-location-text"]').classes()).toContain(className)
+  })
+
+  it('renders empty text when IP is missing', () => {
+    const wrapper = mount(IPLocationText, {
+      props: {
+        ip: '',
+        location: '未知地区'
+      }
+    })
+
+    expect(wrapper.text()).toBe('-')
+  })
+})
