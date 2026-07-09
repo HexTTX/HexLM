@@ -187,6 +187,10 @@ describe('SystemChangelog', () => {
     const wrapper = await mountSystemChangelog()
 
     expect(wrapper.get('[data-testid="system-changelog-page"]').classes()).toEqual(expect.arrayContaining(['p-3', 'md:p-4']))
+    const refreshButton = document.body.querySelector('[data-testid="system-changelog-refresh"]') as HTMLElement | null
+    expect(refreshButton).not.toBeNull()
+    expect(refreshButton?.className).toContain('hidden')
+    expect(refreshButton?.className).toContain('md:inline-flex')
     expect(mockedApiGet).toHaveBeenCalledWith('system/changelog', { params: { page: 1 } })
     expect(mockedApiGet).toHaveBeenCalledWith('system/debug-mode')
     expect(wrapper.text()).toContain('版本总数')
@@ -201,6 +205,13 @@ describe('SystemChangelog', () => {
     expect(wrapper.text()).toContain('修复刷新状态')
     expect(wrapper.text()).toContain('优化构建输出')
     expect(wrapper.text()).not.toContain('强化认证链路')
+    expect(wrapper.get('[data-testid="changelog-stat-total"]').classes()).toEqual(expect.arrayContaining(['p-2.5', 'md:p-3']))
+    expect(wrapper.get('[data-testid="changelog-version-card-3.3.0"]').classes()).toContain('md:hover:scale-[1.01]')
+    expect(wrapper.get('[data-testid="changelog-version-toggle-3.3.0"]').classes()).toEqual(expect.arrayContaining(['flex-col', 'md:flex-row']))
+    expect(wrapper.get('[data-testid="changelog-version-primary-3.3.0"]').classes()).toEqual(expect.arrayContaining(['w-full', 'md:w-auto']))
+    expect(wrapper.get('[data-testid="changelog-version-meta-3.3.0"]').classes()).toEqual(expect.arrayContaining(['w-full', 'md:w-auto']))
+    expect(wrapper.get('[data-testid="changelog-version-badges-3.3.0"]').classes()).toEqual(expect.arrayContaining(['order-3', 'md:order-none']))
+    expect(wrapper.get('[data-testid="changelog-change-3.3.0-0"]').classes()).toEqual(expect.arrayContaining(['flex-col', 'md:flex-row']))
     expect(wrapper.get('[data-testid="changelog-version-3.3.0"]').classes()).toContain('collapse-panel-transition')
     expect(wrapper.get('[data-testid="changelog-version-3.3.0"]').classes()).toContain('collapse-panel-fade')
 

@@ -329,7 +329,14 @@ const handleDelete = async (log: VersionLog) => {
 <template>
     <!-- Teleport 刷新按钮到 MainLayout（defer 等待目标渲染） -->
     <Teleport to="#page-header-actions" defer>
-        <Button size="sm" variant="outline" class="h-8 text-xs" :disabled="isRefreshing" @click="refreshChangelog">
+        <Button
+            size="sm"
+            variant="outline"
+            class="hidden h-8 text-xs md:inline-flex"
+            data-testid="system-changelog-refresh"
+            :disabled="isRefreshing"
+            @click="refreshChangelog"
+        >
             <RefreshCw :class="cn('w-3.5 h-3.5 mr-1.5', isRefreshing && 'animate-spin')" /> 刷新
         </Button>
     </Teleport>
@@ -349,30 +356,30 @@ const handleDelete = async (log: VersionLog) => {
         <!-- 统计 -->
         <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
             <Card class="shadow-none border-muted">
-                <CardContent class="p-3 text-center">
-                    <p class="text-2xl font-black text-primary">{{ changelog.length }}</p>
+                <CardContent class="p-2.5 text-center md:p-3" data-testid="changelog-stat-total">
+                    <p class="text-xl font-black text-primary md:text-2xl">{{ changelog.length }}</p>
                     <p class="text-[10px] text-muted-foreground">版本总数</p>
                 </CardContent>
             </Card>
             <Card class="shadow-none border-muted border-green-500/20 bg-green-500/5">
-                <CardContent class="p-3 text-center">
-                    <p class="text-2xl font-black text-green-600">
+                <CardContent class="p-2.5 text-center md:p-3">
+                    <p class="text-xl font-black text-green-600 md:text-2xl">
                         {{ changelog.reduce((acc, v) => acc + v.changes.filter(c => c.type === 'feature').length, 0) }}
                     </p>
                     <p class="text-[10px] text-muted-foreground">新功能</p>
                 </CardContent>
             </Card>
             <Card class="shadow-none border-muted border-blue-500/20 bg-blue-500/5">
-                <CardContent class="p-3 text-center">
-                    <p class="text-2xl font-black text-blue-600">
+                <CardContent class="p-2.5 text-center md:p-3">
+                    <p class="text-xl font-black text-blue-600 md:text-2xl">
                         {{ changelog.reduce((acc, v) => acc + v.changes.filter(c => c.type === 'fix').length, 0) }}
                     </p>
                     <p class="text-[10px] text-muted-foreground">问题修复</p>
                 </CardContent>
             </Card>
             <Card class="shadow-none border-muted border-purple-500/20 bg-purple-500/5">
-                <CardContent class="p-3 text-center">
-                    <p class="text-2xl font-black text-purple-600">
+                <CardContent class="p-2.5 text-center md:p-3">
+                    <p class="text-xl font-black text-purple-600 md:text-2xl">
                         {{ changelog.reduce((acc, v) => acc + v.changes.filter(c => c.type === 'improve').length, 0) }}
                     </p>
                     <p class="text-[10px] text-muted-foreground">性能优化</p>
@@ -390,28 +397,51 @@ const handleDelete = async (log: VersionLog) => {
 
         <!-- 版本列表 -->
         <div v-if="changelog.length > 0" class="space-y-3 py-1">
-            <Card v-for="(log, index) in changelog" :key="log.version" class="shadow-none border-muted hover:border-primary/30 hover:shadow-lg hover:shadow-primary/10 hover:scale-[1.01] transition-all duration-200 cursor-pointer">
+            <Card
+                v-for="(log, index) in changelog"
+                :key="log.version"
+                :data-testid="`changelog-version-card-${log.version}`"
+                class="shadow-none border-muted transition-all duration-200 cursor-pointer hover:border-primary/30 hover:shadow-lg hover:shadow-primary/10 md:hover:scale-[1.01]"
+            >
                 <CardContent class="p-0">
-                    <button @click="toggleVersion(log.version)"
-                        class="w-full p-4 flex items-center justify-between hover:bg-background/70 transition-colors">
-                        <div class="flex items-center space-x-3">
+                    <button
+                        @click="toggleVersion(log.version)"
+                        :data-testid="`changelog-version-toggle-${log.version}`"
+                        class="w-full p-3 flex flex-col gap-3 hover:bg-background/70 transition-colors md:flex-row md:items-center md:justify-between md:p-4"
+                    >
+                        <div
+                            class="flex w-full items-center justify-between gap-3 md:w-auto md:justify-start md:space-x-3"
+                            :data-testid="`changelog-version-primary-${log.version}`"
+                        >
                             <div class="flex items-center space-x-2">
                                 <GitCommit class="w-5 h-5 text-primary" />
                                 <span class="text-lg font-bold">v{{ log.version }}</span>
                             </div>
-                            <Badge v-if="getDisplayTag(log, index)" :class="cn('text-[10px]', tagConfig[getDisplayTag(log, index) || '']?.bg || '', tagConfig[getDisplayTag(log, index) || '']?.color || '')">
-                                {{ tagConfig[getDisplayTag(log, index) || '']?.label || getDisplayTag(log, index) }}
-                            </Badge>
+                            <div class="flex items-center gap-2 text-xs text-muted-foreground md:hidden">
+                                <Calendar class="w-3 h-3" />
+                                <span>{{ log.date }}</span>
+                                <component :is="expandedVersions.includes(log.version) ? ChevronUp : ChevronDown"
+                                    class="w-4 h-4" />
+                            </div>
                         </div>
-                        <div class="flex items-center space-x-4">
-                            <div class="flex items-center space-x-1">
+                        <div
+                            class="flex w-full items-center justify-between gap-3 md:w-auto md:justify-end md:space-x-4"
+                            :data-testid="`changelog-version-meta-${log.version}`"
+                        >
+                            <div
+                                class="order-3 flex min-w-0 flex-1 items-center gap-1 md:order-none md:flex-none md:space-x-1"
+                                :data-testid="`changelog-version-badges-${log.version}`"
+                            >
+                                <Badge v-if="getDisplayTag(log, index)" :class="cn('shrink-0 text-[10px]', tagConfig[getDisplayTag(log, index) || '']?.bg || '', tagConfig[getDisplayTag(log, index) || '']?.color || '')">
+                                    {{ tagConfig[getDisplayTag(log, index) || '']?.label || getDisplayTag(log, index) }}
+                                </Badge>
                                 <Badge v-for="type in ['feature', 'fix', 'improve', 'breaking']" :key="type"
                                     v-show="log.changes.some(c => c.type === type)"
-                                    :class="cn('text-[8px] px-1', typeConfig[type]?.bg || '', typeConfig[type]?.color || '')">
+                                    :class="cn('shrink-0 text-[8px] px-1', typeConfig[type]?.bg || '', typeConfig[type]?.color || '')">
                                     {{ log.changes.filter(c => c.type === type).length }}
                                 </Badge>
                             </div>
-                            <div class="flex items-center space-x-1 text-xs text-muted-foreground">
+                            <div class="hidden items-center space-x-1 text-xs text-muted-foreground md:flex">
                                 <Calendar class="w-3 h-3" />
                                 <span>{{ log.date }}</span>
                             </div>
@@ -421,7 +451,7 @@ const handleDelete = async (log: VersionLog) => {
                                 <Trash2 class="w-3.5 h-3.5" />
                             </TooltipButton>
                             <component :is="expandedVersions.includes(log.version) ? ChevronUp : ChevronDown"
-                                class="w-4 h-4 text-muted-foreground" />
+                                class="hidden w-4 h-4 text-muted-foreground md:block" />
                         </div>
                     </button>
 
@@ -433,7 +463,8 @@ const handleDelete = async (log: VersionLog) => {
                     >
                         <div class="pt-4 space-y-2">
                             <div v-for="(change, idx) in log.changes" :key="idx"
-                                class="flex items-start space-x-3 p-2 rounded-lg hover:bg-background/70 transition-colors">
+                                :data-testid="`changelog-change-${log.version}-${idx}`"
+                                class="flex flex-col items-start gap-2 p-2 rounded-lg hover:bg-background/70 transition-colors md:flex-row md:space-x-3 md:gap-0">
                                 <Badge :class="cn('text-[10px] shrink-0', getTypeConfig(change.type).bg, getTypeConfig(change.type).color)">
                                     <component :is="getTypeConfig(change.type).icon" class="w-3 h-3 mr-1" />
                                     {{ getTypeConfig(change.type).label || change.type }}
