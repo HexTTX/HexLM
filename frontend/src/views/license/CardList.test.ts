@@ -160,6 +160,12 @@ function headerButtonByText(text: string) {
   return button
 }
 
+function appFilterActionButton(testId: string) {
+  const button = document.querySelector<HTMLButtonElement>(`#app-filter-actions [data-testid="${testId}"]`)
+  if (!button) throw new Error(`App filter action not found: ${testId}`)
+  return button
+}
+
 function manageActionRail() {
   const rail = document.querySelector<HTMLElement>('[data-testid="card-manage-action-rail"]')
   if (!rail) throw new Error('Card manage action rail not found')
@@ -183,7 +189,7 @@ describe('CardList', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     localStorage.clear()
-    document.body.innerHTML = '<div id="page-header-actions"></div><div id="page-footer-actions"></div>'
+    document.body.innerHTML = '<div id="app-filter-actions"></div><div id="page-header-actions"></div><div id="page-footer-actions"></div>'
     moduleDisabled.value = false
     moduleLoading.value = false
     vi.clearAllMocks()
@@ -263,6 +269,29 @@ describe('CardList', () => {
       'md:p-4'
     ]))
     expect(rows[0]!.find('[data-testid="card-actions-cell"]').text()).toContain('删除卡密')
+    const desktopExportButton = headerButtonByText('导出')
+    expect(desktopExportButton.classList.contains('hidden')).toBe(true)
+    expect(desktopExportButton.classList.contains('sm:inline-flex')).toBe(true)
+    const refreshButton = headerButtonByText('刷新')
+    expect(refreshButton.classList.contains('hidden')).toBe(true)
+    expect(refreshButton.classList.contains('sm:inline-flex')).toBe(true)
+    const mobileExportButton = appFilterActionButton('card-mobile-export-button')
+    expect(mobileExportButton.classList.contains('sm:hidden')).toBe(true)
+    expect(mobileExportButton.classList.contains('!flex-none')).toBe(true)
+    expect(wrapper.get('[data-testid="card-status-filter-select"]').classes()).toEqual(expect.arrayContaining([
+      'w-24',
+      'shrink-0',
+      'sm:hidden'
+    ]))
+    expect(wrapper.get('[data-testid="card-mobile-manage-button"]').classes()).toEqual(expect.arrayContaining([
+      'h-9',
+      'w-9',
+      'sm:hidden'
+    ]))
+    expect(wrapper.get('[data-testid="card-desktop-manage-button"]').classes()).toEqual(expect.arrayContaining([
+      'hidden',
+      'sm:inline-flex'
+    ]))
   })
 
   it('wraps card list management inline controls in transitions', async () => {
@@ -306,7 +335,7 @@ describe('CardList', () => {
       }
     })
 
-    await buttonByText(wrapper, '已禁用').trigger('click')
+    await wrapper.get('[data-testid="card-status-filter-chip-disabled"]').trigger('click')
     await flushPromises()
 
     expect(mockedApiGet).toHaveBeenLastCalledWith('/license/cards', {

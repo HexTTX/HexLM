@@ -6,6 +6,7 @@ import { formatDateTime } from '@/utils/formatters';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button, TooltipButton } from '@/components/ui/button';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import {
     Dialog,
     DialogContent,
@@ -254,7 +255,7 @@ const showHelp = () => {
 
         <!-- 页面头部：刷新 -->
         <Teleport to="#page-header-actions" defer>
-            <Button variant="outline" size="sm" class="h-8 text-xs" @click="refreshData" :disabled="!appStore.currentAppId">
+            <Button variant="outline" size="sm" class="hidden h-8 text-xs sm:inline-flex" @click="refreshData" :disabled="!appStore.currentAppId">
                 <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': isRefreshing }" /> 刷新
             </Button>
         </Teleport>
@@ -281,9 +282,24 @@ const showHelp = () => {
             :disabled="!appStore.currentAppId"
         >
             <template #filters>
+                <Select :model-value="statusFilter" @update:model-value="value => statusFilter = value as ResetStatusFilter">
+                    <SelectTrigger
+                        data-testid="reset-status-filter-select"
+                        class="h-9 w-24 shrink-0 border-muted/70 bg-muted/30 px-3 text-xs shadow-none hover:border-primary/30 hover:bg-muted/40 sm:hidden"
+                        aria-label="筛选换机状态"
+                        :disabled="!appStore.currentAppId"
+                    >
+                        <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent align="end" :class="['min-w-0', 'sm:min-w-32']">
+                        <SelectItem v-for="opt in statusOptions" :key="opt.v" :value="opt.v">
+                            {{ opt.l }}
+                        </SelectItem>
+                    </SelectContent>
+                </Select>
                 <button v-for="opt in statusOptions"
                     :key="opt.v" @click="statusFilter = opt.v"
-                    :class="cn('px-3 py-1 text-xs font-medium rounded transition-colors', statusFilter === opt.v ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')">
+                    :class="cn('hidden rounded px-3 py-1 text-xs font-medium transition-colors sm:inline-flex sm:items-center', statusFilter === opt.v ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')">
                     {{ opt.l }}
                 </button>
             </template>

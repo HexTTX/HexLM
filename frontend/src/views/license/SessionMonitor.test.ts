@@ -205,6 +205,14 @@ describe('SessionMonitor', () => {
       'space-y-3',
       'sm:space-y-4'
     ]))
+    const refreshButton = buttonByText(wrapper, '刷新').element
+    expect(refreshButton.classList.contains('hidden')).toBe(true)
+    expect(refreshButton.classList.contains('sm:inline-flex')).toBe(true)
+    expect(wrapper.get('[data-testid="session-status-filter-select"]').classes()).toEqual(expect.arrayContaining([
+      'w-24',
+      'shrink-0',
+      'sm:hidden'
+    ]))
     const firstSessionCard = wrapper.findAll('[data-testid="session-card"]')[0]!
     expect(firstSessionCard.classes()).toEqual(expect.arrayContaining([
       'p-3',

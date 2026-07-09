@@ -85,6 +85,7 @@ const statusOptions: Array<{ v: CardStatusFilter; l: string }> = [
 ];
 
 const hasAppHeaderActions = typeof document !== 'undefined' && document.getElementById('app-header-actions') !== null;
+const hasAppFilterActions = typeof document !== 'undefined' && document.getElementById('app-filter-actions') !== null;
 const managementButtonClass = 'h-8 w-full sm:w-20 shrink-0 border-primary/30 bg-primary/5 text-xs text-primary shadow-sm hover:bg-primary/10 hover:text-primary';
 const manageActionButtonClass = 'h-8 w-full justify-start text-xs';
 const generateDialogOpen = ref(false);
@@ -734,11 +735,25 @@ const exportCards = async () => {
 
         <!-- 页面头部：导出和刷新 -->
         <Teleport to="#page-header-actions" defer>
-            <Button variant="outline" size="sm" class="h-8 text-xs" @click="exportCards" :disabled="cards.length === 0">
+            <Button variant="outline" size="sm" class="hidden h-8 text-xs sm:inline-flex" @click="exportCards" :disabled="cards.length === 0">
                 <Download class="w-3.5 h-3.5 mr-1.5" /> 导出
             </Button>
-            <Button variant="outline" size="sm" class="h-8 text-xs" @click="refreshCards" :disabled="isRefreshing || !appStore.currentAppId">
+            <Button variant="outline" size="sm" class="hidden h-8 text-xs sm:inline-flex" @click="refreshCards" :disabled="isRefreshing || !appStore.currentAppId">
                 <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': isRefreshing }" /> 刷新
+            </Button>
+        </Teleport>
+
+        <Teleport v-if="hasAppFilterActions" to="#app-filter-actions" defer>
+            <Button
+                data-testid="card-mobile-export-button"
+                variant="outline"
+                size="icon"
+                class="h-8 w-8 !flex-none sm:hidden"
+                aria-label="导出卡密"
+                :disabled="cards.length === 0"
+                @click="exportCards"
+            >
+                <Download class="w-3.5 h-3.5" />
             </Button>
         </Teleport>
 
@@ -875,17 +890,45 @@ const exportCards = async () => {
             filter-variant="chips"
         >
             <template #filters>
+                <Select :model-value="statusFilter" @update:model-value="value => statusFilter = value as CardStatusFilter">
+                    <SelectTrigger
+                        data-testid="card-status-filter-select"
+                        class="h-9 w-24 shrink-0 border-muted/70 bg-muted/30 px-3 text-xs shadow-none hover:border-primary/30 hover:bg-muted/40 sm:hidden"
+                        aria-label="筛选卡密状态"
+                        :disabled="!appStore.currentAppId"
+                    >
+                        <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent align="end" :class="['min-w-0', 'sm:min-w-32']">
+                        <SelectItem v-for="opt in statusOptions" :key="opt.v" :value="opt.v">
+                            {{ opt.l }}
+                        </SelectItem>
+                    </SelectContent>
+                </Select>
                 <button v-for="opt in statusOptions"
-                    :key="opt.v" @click="statusFilter = opt.v"
-                    :class="cn('h-8 shrink-0 rounded-full px-3 text-xs font-medium transition-colors', statusFilter === opt.v ? 'bg-primary text-primary-foreground shadow-sm' : 'bg-muted/40 text-muted-foreground hover:bg-muted hover:text-foreground')">
+                    :key="opt.v" :data-testid="`card-status-filter-chip-${opt.v}`" @click="statusFilter = opt.v"
+                    :class="cn('hidden h-8 shrink-0 rounded-full px-3 text-xs font-medium transition-colors sm:inline-flex sm:items-center', statusFilter === opt.v ? 'bg-primary text-primary-foreground shadow-sm' : 'bg-muted/40 text-muted-foreground hover:bg-muted hover:text-foreground')">
                     {{ opt.l }}
                 </button>
+                <Button
+                    data-testid="card-mobile-manage-button"
+                    variant="outline"
+                    size="icon"
+                    class="h-9 w-9 shrink-0 border-primary/30 bg-primary/5 text-primary shadow-sm hover:bg-primary/10 hover:text-primary sm:hidden"
+                    :aria-label="isManageMode ? '退出管理模式' : '进入管理模式'"
+                    :disabled="!appStore.currentAppId"
+                    @click="toggleManageMode"
+                >
+                    <XCircle v-if="isManageMode" class="w-3.5 h-3.5" />
+                    <Settings v-else class="w-3.5 h-3.5" />
+                </Button>
             </template>
             <template #actions>
                 <Button
+                    data-testid="card-desktop-manage-button"
                     variant="outline"
                     size="sm"
-                    :class="managementButtonClass"
+                    :class="cn(managementButtonClass, 'hidden sm:inline-flex')"
                     :disabled="!appStore.currentAppId"
                     @click="toggleManageMode"
                 >

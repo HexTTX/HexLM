@@ -186,6 +186,14 @@ describe('ResetList', () => {
         app_id: 'app-1'
       }
     })
+    const refreshButton = buttonByText(wrapper, '刷新').element
+    expect(refreshButton.classList.contains('hidden')).toBe(true)
+    expect(refreshButton.classList.contains('sm:inline-flex')).toBe(true)
+    expect(wrapper.get('[data-testid="reset-status-filter-select"]').classes()).toEqual(expect.arrayContaining([
+      'w-24',
+      'shrink-0',
+      'sm:hidden'
+    ]))
     expect(wrapper.text()).toContain('alpha')
     expect(wrapper.text()).toContain('Old PC')
     expect(wrapper.text()).toContain('New Laptop')

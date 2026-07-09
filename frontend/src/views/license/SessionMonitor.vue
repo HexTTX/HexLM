@@ -7,6 +7,7 @@ import { formatDateTime } from '@/utils/formatters';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button, TooltipButton } from '@/components/ui/button';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import ListSearchToolbar from '@/components/ListSearchToolbar.vue';
 import ListLoadingState from '@/components/ListLoadingState.vue';
 import ListEmptyState from '@/components/ListEmptyState.vue';
@@ -361,7 +362,7 @@ const showHelp = () => {
 
         <!-- 页面头部：刷新 -->
         <Teleport to="#page-header-actions" defer>
-            <Button variant="outline" size="sm" class="h-8 text-xs" @click="refreshData" :disabled="!appStore.currentAppId">
+            <Button variant="outline" size="sm" class="hidden h-8 text-xs sm:inline-flex" @click="refreshData" :disabled="!appStore.currentAppId">
                 <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': isRefreshing }" /> 刷新
             </Button>
         </Teleport>
@@ -409,9 +410,24 @@ const showHelp = () => {
             filter-variant="chips"
         >
             <template #filters>
+                <Select :model-value="statusFilter" @update:model-value="value => statusFilter = value as SessionStatusFilter">
+                    <SelectTrigger
+                        data-testid="session-status-filter-select"
+                        class="h-9 w-24 shrink-0 border-muted/70 bg-muted/30 px-3 text-xs shadow-none hover:border-primary/30 hover:bg-muted/40 sm:hidden"
+                        aria-label="筛选会话状态"
+                        :disabled="!appStore.currentAppId"
+                    >
+                        <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent align="end" :class="['min-w-0', 'sm:min-w-32']">
+                        <SelectItem v-for="opt in statusOptions" :key="opt.v" :value="opt.v">
+                            {{ opt.l }}
+                        </SelectItem>
+                    </SelectContent>
+                </Select>
                 <button v-for="opt in statusOptions"
                     :key="opt.v" @click="statusFilter = opt.v"
-                    :class="cn('h-8 shrink-0 rounded-full px-3 text-xs font-medium transition-colors', statusFilter === opt.v ? 'bg-primary text-primary-foreground shadow-sm' : 'bg-muted/40 text-muted-foreground hover:bg-muted hover:text-foreground')">
+                    :class="cn('hidden h-8 shrink-0 rounded-full px-3 text-xs font-medium transition-colors sm:inline-flex sm:items-center', statusFilter === opt.v ? 'bg-primary text-primary-foreground shadow-sm' : 'bg-muted/40 text-muted-foreground hover:bg-muted hover:text-foreground')">
                     {{ opt.l }}
                 </button>
             </template>
