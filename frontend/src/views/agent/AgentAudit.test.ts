@@ -161,11 +161,17 @@ function headerButtonByText(text: string) {
   return button
 }
 
+function filterActionButtonByLabel(label: string) {
+  const button = document.querySelector<HTMLButtonElement>(`#app-filter-actions button[aria-label="${label}"]`)
+  if (!button) throw new Error(`Filter action button not found: ${label}`)
+  return button
+}
+
 describe('AgentAudit', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     localStorage.clear()
-    document.body.innerHTML = '<div id="page-header-actions"></div>'
+    document.body.innerHTML = '<div id="page-header-actions"></div><div id="app-filter-actions"></div>'
     moduleDisabled.value = false
     moduleLoading.value = false
     vi.clearAllMocks()
@@ -213,6 +219,12 @@ describe('AgentAudit', () => {
     expect(wrapper.text()).toMatch(/\d{4}-\d{2}-\d{2} \d{2}:\d{2}/)
     expect(wrapper.text()).not.toContain('2026-05-17T10:05:00Z')
     expect(wrapper.text()).not.toContain('2026-05-17T10:20:00Z')
+    expect(headerButtonByText('导出').classList.contains('hidden')).toBe(true)
+    expect(headerButtonByText('导出').classList.contains('sm:inline-flex')).toBe(true)
+    const mobileExportButton = filterActionButtonByLabel('导出提卡审计')
+    expect(mobileExportButton.classList.contains('sm:hidden')).toBe(true)
+    expect(mobileExportButton.classList.contains('w-8')).toBe(true)
+    expect(mobileExportButton.textContent?.trim()).toBe('')
     expect(headerButtonByText('刷新').classList.contains('hidden')).toBe(true)
     expect(headerButtonByText('刷新').classList.contains('sm:inline-flex')).toBe(true)
     expect(wrapper.get('[data-testid="list-search-field"]').classes()).toEqual(

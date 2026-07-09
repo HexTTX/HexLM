@@ -166,6 +166,21 @@ describe('MainLayout', () => {
     expect(wrapper.find('#app-filter-actions').exists()).toBe(true)
     expect(wrapper.find('#page-header-actions').exists()).toBe(true)
     expect(wrapper.find('#page-footer-actions').exists()).toBe(true)
+    expect(wrapper.get('[data-app-filter-row]').classes()).toEqual(expect.arrayContaining([
+      'w-full',
+      'max-w-full',
+      'sm:w-auto'
+    ]))
+    expect(wrapper.get('[data-app-select-shell]').classes()).toEqual(expect.arrayContaining([
+      'min-w-0',
+      'flex-1',
+      'sm:flex-none'
+    ]))
+    expect(wrapper.get('#app-filter-actions').classes()).toEqual(expect.arrayContaining([
+      'empty:hidden',
+      'shrink-0',
+      'sm:hidden'
+    ]))
     expect(wrapper.get('[data-page-tabs-list]').classes()).toEqual(expect.arrayContaining([
       'grid',
       'w-full',

@@ -301,31 +301,32 @@ onErrorCaptured((error, _instance, info) => {
               <!-- 右侧控件区域 -->
               <div :class="pageHeaderControlsClass">
                 <!-- 应用筛选器 -->
-                <div v-if="needsAppFilter" class="flex w-full items-center space-x-2 sm:w-auto">
-                  <Select
-                    v-if="!appStore.loading && appStore.apps.length > 0"
-                    :model-value="appStore.currentAppId || ''"
-                    @update:model-value="(v) => appStore.setCurrentApp(v ? String(v) : null)"
-                  >
-                    <SelectTrigger class="h-8 w-full min-w-0 text-xs sm:w-36">
-                      <Package class="w-3.5 h-3.5 mr-2 text-muted-foreground" />
-                      <SelectValue placeholder="选择应用" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem
-                        v-for="app in appStore.apps"
-                        :key="app.app_id"
-                        :value="app.app_id"
-                        class="text-xs"
-                      >
-                        {{ app.name }}
-                      </SelectItem>
-                    </SelectContent>
-                  </Select>
-                  <div v-else-if="appStore.loading" class="h-8 w-36 flex items-center justify-center text-xs text-muted-foreground">
+                <div v-if="needsAppFilter" data-app-filter-row class="flex w-full max-w-full items-center gap-2 sm:w-auto">
+                  <div v-if="!appStore.loading && appStore.apps.length > 0" data-app-select-shell class="min-w-0 flex-1 sm:flex-none">
+                    <Select
+                      :model-value="appStore.currentAppId || ''"
+                      @update:model-value="(v) => appStore.setCurrentApp(v ? String(v) : null)"
+                    >
+                      <SelectTrigger class="h-8 w-full min-w-0 text-xs sm:w-36">
+                        <Package class="w-3.5 h-3.5 mr-2 text-muted-foreground" />
+                        <SelectValue placeholder="选择应用" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem
+                          v-for="app in appStore.apps"
+                          :key="app.app_id"
+                          :value="app.app_id"
+                          class="text-xs"
+                        >
+                          {{ app.name }}
+                        </SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div v-else-if="appStore.loading" data-app-select-shell class="flex h-8 min-w-0 flex-1 items-center justify-center text-xs text-muted-foreground sm:w-36 sm:flex-none">
                     加载中...
                   </div>
-                  <div id="app-filter-actions" class="flex items-center gap-1.5 sm:hidden"></div>
+                  <div id="app-filter-actions" class="flex shrink-0 items-center gap-1.5 empty:hidden sm:hidden"></div>
                 </div>
                 <!-- 页面自定义控件插槽 -->
                 <div id="page-header-actions" :class="pageHeaderActionsClass"></div>

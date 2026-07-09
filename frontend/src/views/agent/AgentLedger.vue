@@ -35,6 +35,7 @@ import api from '@/lib/axios';
 const appStore = useAppStore();
 const toast = useToast();
 const hasAppHeaderActions = typeof document !== 'undefined' && document.getElementById('app-header-actions') !== null;
+const hasAppFilterActions = typeof document !== 'undefined' && document.getElementById('app-filter-actions') !== null;
 const { moduleDisabled, moduleLoading, checkModuleStatus, goToAppConfig } = useModuleGate({
     disabledWhen: app => !app.agent_enabled,
     configTab: 'trial',
@@ -215,11 +216,25 @@ onMounted(async () => {
 
     <div v-else class="flex-1 overflow-y-auto p-3 md:p-4 space-y-3 md:space-y-4 animate-in fade-in duration-300">
         <Teleport to="#page-header-actions" defer>
-            <Button size="sm" variant="outline" class="h-8 text-xs" @click="exportRecords" :disabled="records.length === 0">
+            <Button size="sm" variant="outline" class="hidden h-8 text-xs sm:inline-flex" @click="exportRecords" :disabled="records.length === 0">
                 <Download class="w-3.5 h-3.5 mr-1.5" /> 导出
             </Button>
             <Button size="sm" variant="outline" class="hidden h-8 text-xs sm:inline-flex" @click="refreshRecords" :disabled="isRefreshing || !appStore.currentAppId">
                 <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': isRefreshing }" /> 刷新
+            </Button>
+        </Teleport>
+
+        <Teleport v-if="hasAppFilterActions" to="#app-filter-actions" defer>
+            <Button
+                data-testid="agent-ledger-mobile-export-button"
+                variant="outline"
+                size="icon"
+                class="h-8 w-8 !flex-none sm:hidden"
+                aria-label="导出代理流水"
+                :disabled="records.length === 0"
+                @click="exportRecords"
+            >
+                <Download class="w-3.5 h-3.5" />
             </Button>
         </Teleport>
 

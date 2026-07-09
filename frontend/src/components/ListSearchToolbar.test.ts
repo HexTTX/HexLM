@@ -129,5 +129,33 @@ describe('ListSearchToolbar', () => {
       'sm:p-1'
     ]))
     expect(wrapper.get('[data-testid="list-search-filters"]').classes()).not.toContain('w-full')
+    expect(wrapper.get('[data-testid="list-search-filters"]').classes()).not.toContain('py-0.5')
+  })
+
+  it('keeps mobile inline chips filters aligned with the search field', () => {
+    const wrapper = mount(ListSearchToolbar, {
+      props: {
+        modelValue: '',
+        searchId: 'inline-chip-search',
+        searchLabel: '同排胶囊搜索',
+        searchPlaceholder: '输入关键词',
+        filterVariant: 'chips',
+        mobileInlineControls: true
+      },
+      slots: {
+        filters: '<button>全部</button><button>启用</button>'
+      }
+    })
+
+    expect(wrapper.get('[data-testid="list-search-filters"]').classes()).toEqual(expect.arrayContaining([
+      'w-auto',
+      'shrink-0',
+      'gap-2',
+      'sm:rounded-lg',
+      'sm:border',
+      'sm:p-1'
+    ]))
+    expect(wrapper.get('[data-testid="list-search-filters"]').classes()).not.toContain('w-full')
+    expect(wrapper.get('[data-testid="list-search-filters"]').classes()).not.toContain('py-0.5')
   })
 })

@@ -36,14 +36,14 @@ const filterClasses = computed(() => {
         return [
             'flex items-center',
             props.mobileInlineControls
-                ? 'w-auto shrink-0 gap-2 py-0.5 sm:w-auto sm:gap-2 sm:rounded-lg sm:border sm:p-1 sm:overflow-visible [&::-webkit-scrollbar]:hidden'
+                ? 'w-auto shrink-0 gap-2 sm:w-auto sm:gap-2 sm:rounded-lg sm:border sm:p-1 sm:overflow-visible [&::-webkit-scrollbar]:hidden'
                 : '-mx-1 w-full gap-1.5 overflow-x-auto px-1 py-0.5 [scrollbar-width:none] sm:mx-0 sm:w-auto sm:overflow-visible sm:px-0 [&::-webkit-scrollbar]:hidden',
         ];
     }
 
     if (props.mobileInlineControls) {
         return [
-            'flex w-auto shrink-0 items-center gap-2 py-0.5 sm:w-auto sm:rounded-lg sm:border sm:p-1',
+            'flex w-auto shrink-0 items-center gap-2 sm:w-auto sm:rounded-lg sm:border sm:p-1',
         ];
     }
 
