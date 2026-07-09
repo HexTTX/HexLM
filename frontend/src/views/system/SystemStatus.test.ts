@@ -26,7 +26,7 @@ vi.mock('@/composables/useToast', () => ({
 
 vi.mock('@/components/ui/select', () => ({
   Select: { props: ['modelValue'], emits: ['update:modelValue'], template: '<select :value="modelValue" @change="$emit(\'update:modelValue\', $event.target.value)"><slot /></select>' },
-  SelectContent: { template: '<slot />' },
+  SelectContent: { inheritAttrs: false, template: '<slot />' },
   SelectItem: { props: ['value'], template: '<option :value="value"><slot /></option>' },
   SelectTrigger: { template: '<div><slot /></div>' },
   SelectValue: { template: '<span><slot /></span>' }
@@ -155,6 +155,18 @@ describe('SystemStatus', () => {
     const wrapper = await mountSystemStatus()
 
     expect(wrapper.get('[data-testid="system-status-page"]').classes()).toEqual(expect.arrayContaining(['p-3', 'md:p-4']))
+    const headerActions = document.querySelector('[data-testid="system-status-header-actions"]')
+    expect(Array.from(headerActions?.classList ?? [])).toEqual(expect.arrayContaining([
+      'grid',
+      'grid-cols-[minmax(0,1fr)_auto]',
+      'md:flex'
+    ]))
+    const refreshButton = document.querySelector('[data-testid="system-status-refresh-button"]')
+    expect(Array.from(refreshButton?.classList ?? [])).toEqual(expect.arrayContaining([
+      'hidden',
+      'md:inline-flex',
+      'md:w-auto'
+    ]))
     expect(mockedApiGet).toHaveBeenCalledWith('/system/metrics')
     expect(mockedApiGet).toHaveBeenCalledWith('/system/services')
     expect(mockedApiGet).not.toHaveBeenCalledWith('system/security')
@@ -163,6 +175,36 @@ describe('SystemStatus', () => {
     expect(wrapper.text()).toContain('(2 个服务)')
     expect(wrapper.text()).toContain('API 服务')
     expect(wrapper.text()).toContain('数据库')
+    expect(wrapper.get('[data-testid="system-services-header"]').classes()).toEqual(expect.arrayContaining([
+      'flex-col',
+      'md:flex-row'
+    ]))
+    expect(wrapper.get('[data-testid="system-services-mobile-summary"]').classes()).toEqual(expect.arrayContaining([
+      'grid',
+      'grid-cols-3',
+      'gap-2',
+      'md:hidden'
+    ]))
+    expect(wrapper.get('[data-testid="system-services-mobile-services"]').classes()).toEqual(expect.arrayContaining([
+      'flex',
+      'items-center',
+      'justify-between'
+    ]))
+    expect(wrapper.get('[data-testid="system-services-mobile-latency"]').classes()).toEqual(expect.arrayContaining([
+      'flex',
+      'items-center',
+      'justify-between'
+    ]))
+    expect(wrapper.get('[data-testid="system-services-mobile-uptime"]').classes()).toEqual(expect.arrayContaining([
+      'flex',
+      'items-center',
+      'justify-between'
+    ]))
+    expect(wrapper.get('[data-testid="system-services-mobile-uptime-value"]').text()).toBe('1h 30m')
+    expect(wrapper.get('[data-testid="system-services-desktop-summary"]').classes()).toEqual(expect.arrayContaining([
+      'hidden',
+      'md:flex'
+    ]))
     expect(wrapper.get('[data-testid="system-services-collapse"]').classes()).toContain('collapse-panel-transition')
     expect(wrapper.get('[data-testid="system-services-collapse"]').classes()).toContain('collapse-panel-fade')
     expect(wrapper.text()).toMatch(/启动时间:\s*\d{4}-\d{2}-\d{2} \d{2}:\d{2}/)
@@ -256,6 +298,14 @@ describe('SystemStatus', () => {
     expect(wrapper.text()).toContain('暂无服务状态数据')
     expect(wrapper.text()).toContain('暂无系统指标数据')
     expect(wrapper.text()).toContain('系统运行正常，无异常事件')
+    expect(wrapper.get('[data-testid="system-incidents-empty"]').classes()).toEqual(expect.arrayContaining([
+      'py-3',
+      'md:py-6'
+    ]))
+    expect(wrapper.get('[data-testid="system-incidents-empty-icon"]').classes()).toEqual(expect.arrayContaining([
+      'hidden',
+      'md:block'
+    ]))
   })
 
   it('shows explicit shared loading messages while services and metrics are loading', async () => {

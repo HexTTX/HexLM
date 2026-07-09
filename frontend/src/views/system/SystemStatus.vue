@@ -62,6 +62,21 @@ const formatServiceUptime = (seconds: number): string => {
     }
 };
 
+const formatCompactServiceUptime = (seconds: number): string => {
+    if (seconds < 60) {
+        return `${seconds}s`;
+    }
+    if (seconds < 3600) {
+        return `${Math.floor(seconds / 60)}m`;
+    }
+    if (seconds < 86400) {
+        const hours = Math.floor(seconds / 3600);
+        const mins = Math.floor((seconds % 3600) / 60);
+        return mins > 0 ? `${hours}h ${mins}m` : `${hours}h`;
+    }
+    return `${Math.floor(seconds / 86400)}d`;
+};
+
 interface RawSystemMetric {
     id: string;
     name: string;
@@ -384,9 +399,10 @@ onUnmounted(() => {
     <div data-testid="system-status-page" class="flex-1 overflow-y-auto p-3 md:p-4 space-y-3 md:space-y-4 animate-in fade-in duration-300">
         <!-- 工具栏 Teleport 到 Tabs 右侧 -->
         <Teleport to="#page-header-actions" defer>
+            <div data-testid="system-status-header-actions" class="grid w-full grid-cols-[minmax(0,1fr)_auto] gap-2 md:flex md:w-auto md:items-center">
             <!-- 刷新模式选择 -->
             <Select v-model="selectedMode">
-                <SelectTrigger class="w-32 h-8 text-xs bg-background/50 border-muted hover:border-primary/50 hover:bg-background/80 transition-all">
+                <SelectTrigger class="h-8 w-full text-xs bg-background/50 border-muted hover:border-primary/50 hover:bg-background/80 transition-all md:w-32">
                     <div class="flex items-center">
                         <span :class="cn('w-2 h-2 rounded-full mr-2', currentMode.dotClass)"></span>
                         <SelectValue placeholder="选择模式" />
@@ -403,14 +419,15 @@ onUnmounted(() => {
             </Select>
 
             <!-- 更新时间 -->
-            <span class="text-xs text-muted-foreground whitespace-nowrap">
+            <span class="flex items-center justify-end text-xs text-muted-foreground whitespace-nowrap md:justify-start">
                 <Clock class="w-3 h-3 inline mr-1" />更新于 {{ formattedTime }}
             </span>
 
             <!-- 刷新按钮 -->
-            <Button size="sm" variant="outline" class="h-8 text-xs" :disabled="isRefreshing" @click="refreshAll">
+            <Button data-testid="system-status-refresh-button" size="sm" variant="outline" class="hidden h-8 text-xs md:inline-flex md:w-auto" :disabled="isRefreshing" @click="refreshAll">
                 <RefreshCw :class="cn('w-3.5 h-3.5 mr-1.5', isRefreshing && 'animate-spin')" /> 刷新
             </Button>
+            </div>
         </Teleport>
 
         <!-- 异常状态横幅提示 -->
@@ -449,14 +466,34 @@ onUnmounted(() => {
             <CardContent class="p-0">
                 <!-- 标题栏（可点击展开/折叠） -->
                 <div class="p-4 cursor-pointer hover:bg-background/70 transition-colors" @click="toggleServicesCollapse">
-                    <div class="flex items-center justify-between">
-                        <h3 class="font-bold flex items-center">
-                            <Server class="w-4 h-4 mr-2 text-primary" /> 服务状态
-                            <span class="ml-2 text-xs text-muted-foreground font-normal">
+                    <div data-testid="system-services-header" class="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+                        <div class="flex items-center justify-between">
+                            <h3 class="font-bold flex items-center">
+                                <Server class="w-4 h-4 mr-2 text-primary" /> 服务状态
+                                <span class="ml-2 hidden text-xs text-muted-foreground font-normal md:inline">
                                 ({{ services.length }} 个服务)
                             </span>
-                        </h3>
-                        <div class="flex items-center space-x-3 text-xs text-muted-foreground">
+                            </h3>
+                            <component
+                                :is="isServicesCollapsed ? ChevronDown : ChevronUp"
+                                class="w-4 h-4 text-muted-foreground transition-transform duration-300 md:hidden"
+                            />
+                        </div>
+                        <div data-testid="system-services-mobile-summary" class="grid grid-cols-3 gap-2 text-xs md:hidden">
+                            <div data-testid="system-services-mobile-services" class="flex items-center justify-between rounded-md bg-background/70 px-2 py-1.5">
+                                <p class="text-muted-foreground">服务</p>
+                                <p class="font-medium">{{ services.length }} 个</p>
+                            </div>
+                            <div data-testid="system-services-mobile-latency" class="flex items-center justify-between rounded-md bg-background/70 px-2 py-1.5">
+                                <p class="text-muted-foreground">延迟</p>
+                                <p class="font-medium">{{ avgLatency }}ms</p>
+                            </div>
+                            <div data-testid="system-services-mobile-uptime" class="flex items-center justify-between rounded-md bg-background/70 px-2 py-1.5">
+                                <p class="text-muted-foreground">运行</p>
+                                <p data-testid="system-services-mobile-uptime-value" class="font-medium">{{ formatCompactServiceUptime(avgUptime) }}</p>
+                            </div>
+                        </div>
+                        <div data-testid="system-services-desktop-summary" class="hidden items-center space-x-3 text-xs text-muted-foreground md:flex">
                             <span>平均:</span>
                             <div class="flex items-center space-x-1">
                                 <Activity class="w-3.5 h-3.5" />
@@ -589,8 +626,8 @@ onUnmounted(() => {
                         <p class="text-xs text-muted-foreground">{{ incident.desc }}</p>
                     </div>
                 </div>
-                <div v-else class="text-center py-6 text-muted-foreground">
-                    <CheckCircle class="w-8 h-8 mx-auto mb-2 text-green-500/50" />
+                <div v-else data-testid="system-incidents-empty" class="text-center py-3 text-muted-foreground md:py-6">
+                    <CheckCircle data-testid="system-incidents-empty-icon" class="hidden w-8 h-8 mx-auto mb-2 text-green-500/50 md:block" />
                     <p class="text-sm">系统运行正常，无异常事件</p>
                 </div>
             </CardContent>
