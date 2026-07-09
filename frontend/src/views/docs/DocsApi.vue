@@ -610,9 +610,9 @@ onMounted(() => {
             <!-- 左侧接口列表 -->
             <div
                 data-testid="docs-api-sidebar"
-                class="flex w-full flex-col rounded-xl border bg-card md:w-80 md:shrink-0 md:rounded-none md:border-y-0 md:border-l-0 md:border-r md:bg-transparent"
+                class="flex w-full flex-col rounded-xl border bg-card md:w-[21rem] md:shrink-0 md:rounded-none md:border-y-0 md:border-l-0 md:border-r-0 md:bg-transparent"
             >
-                <div class="p-3 border-b">
+                <div data-testid="docs-api-search-toolbar" class="border-b p-3 md:border-b-0 md:py-4 md:pl-4 md:pr-0">
                     <div class="flex items-center gap-2">
                         <div class="relative flex-1">
                             <Search class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
@@ -638,7 +638,7 @@ onMounted(() => {
                 </div>
 
                 <!-- 快捷导航 -->
-                <div class="flex border-b">
+                <div data-testid="docs-api-nav-tabs" class="flex border-b md:ml-4 md:border-x md:border-t md:border-border md:rounded-t-md md:overflow-hidden">
                     <button @click="activeTab = 'endpoints'"
                         :class="cn('flex-1 py-2 text-xs font-medium transition-colors',
                             activeTab === 'endpoints' ? 'text-primary border-b-2 border-primary' : 'text-muted-foreground hover:text-foreground')">
@@ -651,7 +651,7 @@ onMounted(() => {
                     </button>
                 </div>
 
-                <div data-testid="docs-api-list-scroll" class="max-h-[32vh] overflow-y-auto p-2 md:max-h-none md:flex-1">
+                <div data-testid="docs-api-list-scroll" class="max-h-[32vh] overflow-y-auto p-2 md:ml-4 md:max-h-none md:flex-1 md:border-x md:border-border md:pl-2">
                     <div v-if="activeTab === 'endpoints' && filteredGroups.length === 0" class="h-full flex items-center justify-center px-4 text-center text-muted-foreground">
                         <p class="text-sm">没有找到匹配的接口</p>
                     </div>
@@ -702,8 +702,8 @@ onMounted(() => {
                 <div v-if="activeTab === 'endpoints' && selectedEndpoint" class="space-y-4">
                     <Card class="shadow-none border-muted">
                         <CardContent class="p-4">
-                            <div data-testid="docs-api-endpoint-header" class="mb-4 flex min-w-0 flex-wrap items-center gap-3">
-                                <div class="flex min-w-0 flex-wrap items-center gap-3">
+                            <div data-testid="docs-api-endpoint-header" class="mb-4 flex min-w-0 flex-wrap items-center gap-3 md:flex-nowrap md:justify-between">
+                                <div class="flex min-w-0 flex-wrap items-center gap-3 md:flex-nowrap md:gap-0 md:space-x-3">
                                     <Badge :class="cn('font-mono', methodColors[selectedEndpoint.method]?.bg || '', methodColors[selectedEndpoint.method]?.text || '')">
                                         {{ selectedEndpoint.method }}
                                     </Badge>
@@ -714,8 +714,8 @@ onMounted(() => {
                                 </div>
                             </div>
                             <p class="text-muted-foreground mb-4">{{ selectedEndpoint.desc }}</p>
-                            <div data-testid="docs-api-endpoint-path-row" class="flex min-w-0 items-center gap-2 rounded-lg border border-border/50 bg-background/70 p-3">
-                                <code data-testid="docs-api-endpoint-path-code" class="min-w-0 flex-1 overflow-x-auto whitespace-nowrap font-mono text-sm">{{ selectedEndpoint.path }}</code>
+                            <div data-testid="docs-api-endpoint-path-row" class="flex min-w-0 items-center gap-2 rounded-lg border border-border/50 bg-background/70 p-3 md:gap-0 md:space-x-2">
+                                <code data-testid="docs-api-endpoint-path-code" class="min-w-0 flex-1 overflow-x-auto whitespace-nowrap font-mono text-sm md:overflow-visible md:whitespace-normal">{{ selectedEndpoint.path }}</code>
                                 <TooltipButton label="复制路径" variant="ghost" size="icon" class="h-7 w-7" @click="copyText(selectedEndpoint.path)">
                                     <Copy class="w-4 h-4" />
                                 </TooltipButton>
@@ -729,8 +729,8 @@ onMounted(() => {
                             <h4 class="font-bold mb-3 flex items-center">
                                 <ArrowRight class="w-4 h-4 mr-2 text-primary" /> 请求参数
                             </h4>
-                            <div data-testid="docs-api-params-table-wrap" class="overflow-x-auto">
-                                <table class="w-full min-w-[560px] text-sm">
+                            <div data-testid="docs-api-params-table-wrap" class="overflow-x-auto md:overflow-visible">
+                                <table class="w-full min-w-[560px] text-sm md:min-w-0">
                                     <thead class="bg-muted/30">
                                         <tr class="text-xs text-muted-foreground">
                                             <th class="text-left p-2 font-medium">参数名</th>
@@ -796,8 +796,8 @@ onMounted(() => {
                             >
                                 当前接口暂无专属鉴权参数
                             </div>
-                            <div v-else data-testid="docs-api-auth-params-wrap" class="overflow-x-auto">
-                                <table class="w-full min-w-[560px] text-sm">
+                            <div v-else data-testid="docs-api-auth-params-wrap" class="overflow-x-auto md:overflow-visible">
+                                <table class="w-full min-w-[560px] text-sm md:min-w-0">
                                     <thead class="bg-muted/30">
                                         <tr class="text-xs text-muted-foreground">
                                             <th class="text-left p-2 font-medium">参数</th>
@@ -829,8 +829,8 @@ onMounted(() => {
                                 <Key class="w-4 h-4 mr-2 text-primary" /> 请求头说明
                             </h4>
                             <ListEmptyState v-if="headers.length === 0" :icon="Key" message="暂无请求头说明" compact />
-                            <div v-else data-testid="docs-api-headers-wrap" class="overflow-x-auto">
-                                <table class="w-full min-w-[520px] text-sm">
+                            <div v-else data-testid="docs-api-headers-wrap" class="overflow-x-auto md:overflow-visible">
+                                <table class="w-full min-w-[520px] text-sm md:min-w-0">
                                     <thead class="bg-muted/30">
                                         <tr class="text-xs text-muted-foreground">
                                             <th class="text-left p-2 font-medium">Header</th>
@@ -870,7 +870,7 @@ onMounted(() => {
                             </div>
                             <div class="p-3 bg-zinc-950 rounded-lg">
                                 <p class="text-xs text-zinc-400 mb-2">示例：</p>
-                                <code data-testid="docs-api-sign-example" class="block overflow-x-auto whitespace-pre font-mono text-sm text-zinc-100">{{ signAlgorithm.example }}</code>
+                                <code data-testid="docs-api-sign-example" class="block overflow-x-auto whitespace-pre font-mono text-sm text-zinc-100 md:inline md:overflow-visible md:whitespace-normal">{{ signAlgorithm.example }}</code>
                             </div>
                         </CardContent>
                     </Card>
@@ -887,12 +887,12 @@ onMounted(() => {
                      <Card class="shadow-none border-muted">
                          <CardContent class="p-4">
                              <!-- 标题栏和应用选择 -->
-                             <div data-testid="docs-api-error-header" class="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                             <div data-testid="docs-api-error-header" class="mb-4 flex flex-col gap-3 md:flex-row md:items-center md:justify-between md:gap-0">
                                  <h4 class="font-bold flex items-center">
                                      <AlertCircle class="w-4 h-4 mr-2 text-amber-500" /> 状态码说明
                                  </h4>
-                                 <div data-testid="docs-api-error-actions" class="grid grid-cols-[minmax(0,1fr)_auto] gap-2 sm:flex sm:items-center">
-                                     <div data-testid="docs-api-app-select-trigger" class="min-w-0 w-full sm:w-48">
+                                 <div data-testid="docs-api-error-actions" class="grid grid-cols-[minmax(0,1fr)_auto] gap-2 md:flex md:items-center">
+                                     <div data-testid="docs-api-app-select-trigger" class="min-w-0 w-full md:w-48">
                                          <Select v-model="selectedAppId">
                                              <SelectTrigger class="h-8 w-full">
                                                  <SelectValue placeholder="选择应用查看映射" />
@@ -909,12 +909,12 @@ onMounted(() => {
                                          data-testid="docs-api-refresh-status-button"
                                          variant="outline"
                                          size="sm"
-                                         class="order-2 h-8 w-8 shrink-0 justify-center px-0 sm:order-3 sm:w-auto sm:px-3"
+                                         class="order-2 h-8 w-8 shrink-0 justify-center px-0 md:order-3 md:w-auto md:px-3"
                                          @click="selectedAppId === '__global__' ? refreshApps() : refreshMappings()"
                                          :disabled="loadingMappings"
                                      >
-                                         <RefreshCw class="w-3 h-3 sm:mr-1" :class="{ 'animate-spin': loadingMappings }" />
-                                         <span data-testid="docs-api-refresh-status-label" class="sr-only sm:not-sr-only">
+                                         <RefreshCw class="w-3 h-3 md:mr-1" :class="{ 'animate-spin': loadingMappings }" />
+                                         <span data-testid="docs-api-refresh-status-label" class="sr-only md:not-sr-only">
                                              {{ selectedAppId === '__global__' ? '刷新应用' : '刷新映射' }}
                                          </span>
                                      </Button>
@@ -922,7 +922,7 @@ onMounted(() => {
                                          v-if="selectedAppId !== '__global__'" 
                                          variant="outline" 
                                          size="sm" 
-                                         class="order-3 col-span-2 h-8 w-full justify-center sm:order-2 sm:col-span-1 sm:w-auto"
+                                         class="order-3 col-span-2 h-8 w-full justify-center md:order-2 md:col-span-1 md:w-auto"
                                          @click="generateMappings"
                                          :disabled="generating"
                                      >
@@ -971,7 +971,7 @@ onMounted(() => {
                                      <h5 class="font-bold text-sm">{{ group.group }}</h5>
                                      <Badge variant="secondary" class="text-[10px]">{{ group.range }}</Badge>
                                  </div>
-                                 <div data-testid="docs-api-error-code-grid" class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                                 <div data-testid="docs-api-error-code-grid" class="grid grid-cols-1 gap-2 md:grid-cols-2">
                                      <div v-for="err in group.codes" :key="err.code"
                                          :class="cn('group relative flex min-w-0 items-center justify-between gap-3 rounded-lg border p-3',
                                              err.code === 100 ? 'border-green-500/20 bg-green-500/10' : 'border-border/50 bg-background/70')">

@@ -244,13 +244,35 @@ describe('DocsApi', () => {
     expect(wrapper.get('[data-testid="docs-api-sidebar"]').classes()).toEqual(expect.arrayContaining([
       'w-full',
       'rounded-xl',
-      'md:w-80',
+      'md:w-[21rem]',
       'md:rounded-none'
+    ]))
+    expect(wrapper.get('[data-testid="docs-api-search-toolbar"]').classes()).toEqual(expect.arrayContaining([
+      'p-3',
+      'md:border-b-0',
+      'md:py-4',
+      'md:pl-4',
+      'md:pr-0'
+    ]))
+    expect(wrapper.get('[data-testid="docs-api-search-toolbar"]').classes()).not.toContain('md:p-4')
+    expect(wrapper.get('[data-testid="docs-api-nav-tabs"]').classes()).toEqual(expect.arrayContaining([
+      'border-b',
+      'md:ml-4',
+      'md:border-x',
+      'md:border-t',
+      'md:border-border',
+      'md:rounded-t-md',
+      'md:overflow-hidden'
     ]))
     expect(wrapper.get('[data-testid="docs-api-list-scroll"]').classes()).toEqual(expect.arrayContaining([
       'max-h-[32vh]',
-      'md:max-h-none'
+      'md:max-h-none',
+      'md:ml-4',
+      'md:border-x',
+      'md:border-border',
+      'md:pl-2'
     ]))
+    expect(wrapper.get('[data-testid="docs-api-sidebar"]').classes()).toContain('md:border-r-0')
     expect(wrapper.get('[data-testid="docs-api-detail-pane"]').classes()).toEqual(expect.arrayContaining([
       'min-w-0',
       'px-0',
@@ -262,18 +284,28 @@ describe('DocsApi', () => {
 
     expect(wrapper.get('[data-testid="docs-api-endpoint-header"]').classes()).toEqual(expect.arrayContaining([
       'flex-wrap',
-      'min-w-0'
+      'min-w-0',
+      'md:flex-nowrap',
+      'md:justify-between'
     ]))
-    expect(wrapper.get('[data-testid="docs-api-endpoint-path-row"]').classes()).toEqual(expect.arrayContaining(['min-w-0']))
+    expect(wrapper.get('[data-testid="docs-api-endpoint-path-row"]').classes()).toEqual(expect.arrayContaining([
+      'min-w-0',
+      'md:space-x-2',
+      'md:gap-0'
+    ]))
     expect(wrapper.get('[data-testid="docs-api-endpoint-path-code"]').classes()).toEqual(expect.arrayContaining([
       'min-w-0',
-      'overflow-x-auto'
+      'overflow-x-auto',
+      'md:overflow-visible',
+      'md:whitespace-normal'
     ]))
     expect(wrapper.get('[data-testid="docs-api-response-code"]').classes()).toEqual(expect.arrayContaining([
       'min-w-0',
       'overflow-x-auto'
     ]))
     expect(wrapper.get('[data-testid="docs-api-params-table-wrap"]').classes()).toContain('overflow-x-auto')
+    expect(wrapper.get('[data-testid="docs-api-params-table-wrap"]').classes()).toContain('md:overflow-visible')
+    expect(wrapper.get('[data-testid="docs-api-params-table-wrap"] table').classes()).toContain('md:min-w-0')
   })
 
   it('searches endpoints and switches selected endpoint', async () => {
@@ -320,11 +352,18 @@ describe('DocsApi', () => {
     expect(wrapper.text()).toContain('拼接请求参数')
     expect(wrapper.text()).toContain('HMAC_SHA256(payload, secret)')
     expect(wrapper.get('[data-testid="docs-api-auth-params-wrap"]').classes()).toContain('overflow-x-auto')
+    expect(wrapper.get('[data-testid="docs-api-auth-params-wrap"]').classes()).toContain('md:overflow-visible')
+    expect(wrapper.get('[data-testid="docs-api-auth-params-wrap"] table').classes()).toContain('md:min-w-0')
     expect(wrapper.get('[data-testid="docs-api-headers-wrap"]').classes()).toContain('overflow-x-auto')
+    expect(wrapper.get('[data-testid="docs-api-headers-wrap"]').classes()).toContain('md:overflow-visible')
+    expect(wrapper.get('[data-testid="docs-api-headers-wrap"] table').classes()).toContain('md:min-w-0')
     expect(wrapper.get('[data-testid="docs-api-sign-example"]').classes()).toEqual(expect.arrayContaining([
       'block',
       'overflow-x-auto',
-      'whitespace-pre'
+      'whitespace-pre',
+      'md:inline',
+      'md:overflow-visible',
+      'md:whitespace-normal'
     ]))
   })
 
@@ -352,22 +391,22 @@ describe('DocsApi', () => {
     expect(wrapper.get('[data-testid="docs-api-error-actions"]').classes()).toEqual(expect.arrayContaining([
       'grid',
       'grid-cols-[minmax(0,1fr)_auto]',
-      'sm:flex'
+      'md:flex'
     ]))
     expect(wrapper.get('[data-testid="docs-api-app-select-trigger"]').classes()).toEqual(expect.arrayContaining([
       'min-w-0',
       'w-full',
-      'sm:w-48'
+      'md:w-48'
     ]))
     expect(wrapper.get('[data-testid="docs-api-refresh-status-button"]').classes()).toEqual(expect.arrayContaining([
       'w-8',
       'px-0',
-      'sm:w-auto',
-      'sm:px-3'
+      'md:w-auto',
+      'md:px-3'
     ]))
     expect(wrapper.get('[data-testid="docs-api-refresh-status-label"]').classes()).toEqual(expect.arrayContaining([
       'sr-only',
-      'sm:not-sr-only'
+      'md:not-sr-only'
     ]))
 
     await wrapper.find('select').setValue('app-1')
@@ -380,11 +419,12 @@ describe('DocsApi', () => {
     expect(wrapper.text()).toContain('映射')
     expect(wrapper.get('[data-testid="docs-api-error-header"]').classes()).toEqual(expect.arrayContaining([
       'flex-col',
-      'sm:flex-row'
+      'md:flex-row',
+      'md:gap-0'
     ]))
     expect(wrapper.get('[data-testid="docs-api-error-code-grid"]').classes()).toEqual(expect.arrayContaining([
       'grid-cols-1',
-      'sm:grid-cols-2'
+      'md:grid-cols-2'
     ]))
   })
 
