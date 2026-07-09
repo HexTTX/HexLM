@@ -103,6 +103,7 @@ const isManageMode = ref(false);
 const selectedCardIds = shallowRef<Set<string>>(new Set());
 const selectedCount = ref(0); // 追踪选中数量，避免频繁访问 Set.size
 const isProcessing = ref(false);
+const expandedCardIds = shallowRef<Set<string>>(new Set());
 
 // 新建单张卡密弹窗
 const createDialogOpen = ref(false);
@@ -366,6 +367,26 @@ const usageTypeLabel = (usageType?: string) => {
     return '登录卡';
 };
 
+const cardBenefitLabel = (card: CardItem) => {
+    const parts: string[] = [];
+    const timeLabel = formatTime(card.time_value, '');
+    if (timeLabel) parts.push(timeLabel);
+    if (card.points_value > 0) parts.push(`${card.points_value} 点`);
+    return parts.length > 0 ? parts.join(' · ') : '-';
+};
+
+const mobileCardTypeLabel = (card: CardItem) => {
+    if (card.points_value > 0 && card.time_value <= 0) return '点卡';
+    return '时卡';
+};
+
+const cardTargetLabel = (card: CardItem) => {
+    if (card.used_by_name) {
+        return `${card.used_by_name} · ${card.used_at ? formatDateTime(card.used_at) : '-'}`;
+    }
+    return `有效期至 ${card.expires_at ? formatDateTime(card.expires_at) : '永久'}`;
+};
+
 const saveDetailEdit = async () => {
     if (!detailCard.value || isDetailSaving.value) return;
     if (!detailEditForm.value.code.trim()) {
@@ -549,6 +570,31 @@ const toggleSelectCard = (cardId: string) => {
 };
 
 const isCardSelected = (cardId: string) => selectedCardIds.value.has(cardId);
+
+const isMobileViewport = () => typeof window !== 'undefined'
+    && typeof window.matchMedia === 'function'
+    && window.matchMedia('(max-width: 639px)').matches;
+
+const isCardMobileSummaryExpanded = (cardId: string) => expandedCardIds.value.has(cardId);
+
+const toggleCardMobileSummary = (cardId: string) => {
+    if (!isMobileViewport()) return;
+    const next = new Set(expandedCardIds.value);
+    if (next.has(cardId)) {
+        next.delete(cardId);
+    } else {
+        next.add(cardId);
+    }
+    expandedCardIds.value = next;
+};
+
+const handleCardRowClick = (card: CardItem) => {
+    if (isManageMode.value) {
+        toggleSelectCard(card.id);
+        return;
+    }
+    toggleCardMobileSummary(card.id);
+};
 
 const selectAll = () => {
     const set = selectedCardIds.value;
@@ -985,10 +1031,12 @@ const exportCards = async () => {
                 <div v-else class="divide-y">
                     <div v-for="card in cards" :key="card.id"
                         data-testid="license-card-row"
-                        @click="isManageMode && toggleSelectCard(card.id)"
+                        @click="handleCardRowClick(card)"
+                        :aria-expanded="isCardMobileSummaryExpanded(card.id)"
                         :class="cn(
                             'px-3 py-2.5 hover:bg-muted/30 transition-colors',
                             isManageMode && 'cursor-pointer',
+                            !isManageMode && 'max-sm:cursor-pointer',
                             isManageMode && isCardSelected(card.id) && 'bg-primary/5 border-l-4 border-l-primary'
                         )">
                         <div data-testid="card-row-grid" class="grid grid-cols-[minmax(220px,1.8fr)_88px_78px_86px_104px_80px_minmax(150px,1fr)_44px] items-center gap-3 text-sm max-xl:grid-cols-[minmax(220px,1fr)_auto_auto_auto] max-xl:gap-y-2 max-sm:grid-cols-[minmax(0,1fr)_auto_auto] max-sm:items-start max-sm:gap-y-2">
@@ -1013,40 +1061,40 @@ const exportCards = async () => {
                                 </div>
                             </div>
 
-                            <div data-testid="card-type-cell">
-                                <Badge variant="outline" class="h-5 text-[10px]">{{ card.type }}</Badge>
+                            <div data-testid="card-type-cell" class="max-sm:col-span-2 max-sm:row-start-2 max-sm:flex max-sm:min-w-0 max-sm:items-center max-sm:gap-2">
+                                <Badge variant="outline" class="h-5 text-[10px]">
+                                    <span data-testid="card-mobile-type-label">{{ mobileCardTypeLabel(card) }}</span>
+                                </Badge>
+                                <span data-testid="card-mobile-benefit-cell" class="hidden min-w-0 truncate text-xs font-medium text-primary max-sm:inline-flex">
+                                    {{ cardBenefitLabel(card) }}
+                                </span>
                             </div>
 
-                            <div data-testid="card-usage-cell" class="text-xs text-muted-foreground">
+                            <div data-testid="card-usage-cell" class="text-xs text-muted-foreground max-sm:hidden">
                                 {{ usageTypeLabel(card.usage_type) }}
                             </div>
 
-                            <div data-testid="card-status-cell">
+                            <div data-testid="card-status-cell" class="max-sm:col-start-3 max-sm:row-start-2 max-sm:justify-self-end">
                                 <Badge :class="cn('h-5 text-[10px]', cardStatusConfig[card.status]?.bg, cardStatusConfig[card.status]?.color)">
                                     {{ cardStatusConfig[card.status]?.label || card.status }}
                                 </Badge>
                             </div>
 
-                            <div data-testid="card-time-cell" class="flex items-center text-blue-600">
+                            <div data-testid="card-time-cell" class="flex items-center text-blue-600 max-sm:hidden">
                                 <Clock class="mr-1 h-3.5 w-3.5 shrink-0" />
                                 <span class="truncate">{{ formatTime(card.time_value, '-') }}</span>
                             </div>
 
-                            <div data-testid="card-points-cell" class="flex items-center text-green-600">
+                            <div data-testid="card-points-cell" class="flex items-center text-green-600 max-sm:hidden">
                                 <Zap class="mr-1 h-3.5 w-3.5 shrink-0" />
                                 <span class="truncate">{{ card.points_value > 0 ? `${card.points_value} 点` : '-' }}</span>
                             </div>
 
-                            <div data-testid="card-target-cell" class="truncate text-xs text-muted-foreground max-xl:col-span-3 max-sm:col-span-3">
-                                <template v-if="card.used_by_name">
-                                    {{ card.used_by_name }} · {{ card.used_at ? formatDateTime(card.used_at) : '-' }}
-                                </template>
-                                <template v-else>
-                                    有效期至 {{ card.expires_at ? formatDateTime(card.expires_at) : '永久' }}
-                                </template>
+                            <div data-testid="card-target-cell" class="truncate text-xs text-muted-foreground max-xl:col-span-3 max-sm:hidden">
+                                {{ cardTargetLabel(card) }}
                             </div>
 
-                            <div data-testid="card-actions-cell" class="flex justify-end max-sm:col-start-3 max-sm:row-start-1">
+                            <div data-testid="card-actions-cell" class="flex justify-end max-sm:col-start-3 max-sm:row-start-1" @click.stop>
                                 <Transition name="list-row-actions-fade" mode="out-in">
                                     <div
                                         v-if="isManageMode"
@@ -1080,6 +1128,34 @@ const exportCards = async () => {
                                     </div>
                                 </Transition>
                             </div>
+
+                            <Transition name="list-row-mobile-summary">
+                                <div v-if="isCardMobileSummaryExpanded(card.id)" data-testid="card-mobile-summary-panel" class="hidden border-t border-border/50 pt-2 max-sm:col-span-3 max-sm:block">
+                                    <div class="grid grid-cols-2 gap-x-4 gap-y-1.5 text-xs">
+                                        <div data-testid="card-mobile-summary-usage" class="flex min-w-0 items-center justify-between gap-2">
+                                            <span class="shrink-0 text-muted-foreground">用途</span>
+                                            <span class="truncate">{{ usageTypeLabel(card.usage_type) }}</span>
+                                        </div>
+                                        <div data-testid="card-mobile-summary-time" class="flex min-w-0 items-center justify-between gap-2">
+                                            <span class="shrink-0 text-muted-foreground">时长</span>
+                                            <span class="flex min-w-0 items-center text-blue-600">
+                                                <Clock class="mr-1 h-3.5 w-3.5 shrink-0" />
+                                                <span class="truncate">{{ formatTime(card.time_value, '-') }}</span>
+                                            </span>
+                                        </div>
+                                        <div data-testid="card-mobile-summary-points" class="flex min-w-0 items-center justify-between gap-2">
+                                            <span class="shrink-0 text-muted-foreground">点数</span>
+                                            <span class="flex min-w-0 items-center text-green-600">
+                                                <Zap class="mr-1 h-3.5 w-3.5 shrink-0" />
+                                                <span class="truncate">{{ card.points_value > 0 ? `${card.points_value} 点` : '-' }}</span>
+                                            </span>
+                                        </div>
+                                        <div data-testid="card-mobile-summary-target" class="col-span-2 min-w-0 truncate text-muted-foreground">
+                                            {{ cardTargetLabel(card) }}
+                                        </div>
+                                    </div>
+                                </div>
+                            </Transition>
                         </div>
                     </div>
                 </div>
@@ -1559,7 +1635,9 @@ const exportCards = async () => {
 .list-row-select-fade-enter-active,
 .list-row-select-fade-leave-active,
 .list-row-actions-fade-enter-active,
-.list-row-actions-fade-leave-active {
+.list-row-actions-fade-leave-active,
+.list-row-mobile-summary-enter-active,
+.list-row-mobile-summary-leave-active {
     transition: opacity 160ms ease, transform 160ms ease;
 }
 
@@ -1573,6 +1651,12 @@ const exportCards = async () => {
 .list-row-actions-fade-leave-to {
     opacity: 0;
     transform: translateX(6px);
+}
+
+.list-row-mobile-summary-enter-from,
+.list-row-mobile-summary-leave-to {
+    opacity: 0;
+    transform: translateY(-4px);
 }
 
 .detail-mode-fade-enter-active,

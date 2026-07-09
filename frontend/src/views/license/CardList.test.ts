@@ -166,6 +166,22 @@ function appFilterActionButton(testId: string) {
   return button
 }
 
+function setMobileViewport(isMobile: boolean) {
+  Object.defineProperty(window, 'matchMedia', {
+    writable: true,
+    value: vi.fn().mockImplementation((query: string) => ({
+      matches: isMobile && query === '(max-width: 639px)',
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn()
+    }))
+  })
+}
+
 function manageActionRail() {
   const rail = document.querySelector<HTMLElement>('[data-testid="card-manage-action-rail"]')
   if (!rail) throw new Error('Card manage action rail not found')
@@ -194,6 +210,7 @@ describe('CardList', () => {
     moduleLoading.value = false
     vi.clearAllMocks()
     vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    setMobileViewport(false)
     mockCardsResponse()
   })
 
@@ -229,10 +246,10 @@ describe('CardList', () => {
     expect(wrapper.text()).not.toContain('batch-1')
     expect(wrapper.find('button[title="显示卡密"]').exists()).toBe(false)
     expect(wrapper.find('button[title="复制卡密"]').exists()).toBe(false)
-    expect(wrapper.text()).toContain('月卡')
+    expect(wrapper.text()).toContain('时卡')
     expect(wrapper.text()).toContain('1月')
     expect(wrapper.text()).toContain('未使用')
-    expect(wrapper.text()).toContain('100点数')
+    expect(wrapper.text()).toContain('点卡')
     expect(wrapper.text()).toContain('100 点')
     expect(wrapper.text()).toContain('已充值')
     expect(wrapper.text()).toContain('alpha')
@@ -248,20 +265,61 @@ describe('CardList', () => {
     expect(rows[0]!.get('[data-testid="card-code-cell"]').classes()).toEqual(expect.arrayContaining([
       'max-sm:col-span-2'
     ]))
-    expect(rows[0]!.find('[data-testid="card-type-cell"]').text()).toContain('月卡')
+    expect(rows[0]!.find('[data-testid="card-type-cell"]').text()).toContain('时卡')
+    expect(rows[0]!.find('[data-testid="card-mobile-type-label"]').text()).toContain('时卡')
+    expect(rows[1]!.find('[data-testid="card-mobile-type-label"]').text()).toContain('点卡')
+    expect(rows[0]!.get('[data-testid="card-type-cell"]').classes()).toEqual(expect.arrayContaining([
+      'max-sm:col-span-2',
+      'max-sm:flex'
+    ]))
     expect(rows[0]!.find('[data-testid="card-usage-cell"]').text()).toContain('登录卡')
+    expect(rows[0]!.get('[data-testid="card-usage-cell"]').classes()).toEqual(expect.arrayContaining([
+      'max-sm:hidden'
+    ]))
     expect(rows[0]!.find('[data-testid="card-status-cell"]').text()).toContain('未使用')
     expect(rows[0]!.find('[data-testid="card-time-cell"]').text()).toContain('1月')
+    expect(rows[0]!.get('[data-testid="card-time-cell"]').classes()).toEqual(expect.arrayContaining([
+      'max-sm:hidden'
+    ]))
     expect(rows[0]!.find('[data-testid="card-points-cell"]').text()).toContain('-')
+    expect(rows[0]!.get('[data-testid="card-points-cell"]').classes()).toEqual(expect.arrayContaining([
+      'max-sm:hidden'
+    ]))
+    expect(rows[0]!.get('[data-testid="card-mobile-benefit-cell"]').classes()).toEqual(expect.arrayContaining([
+      'max-sm:inline-flex'
+    ]))
+    expect(rows[0]!.find('[data-testid="card-mobile-benefit-cell"]').text()).toContain('1月')
+    expect(rows[0]!.find('[data-testid="card-mobile-benefit-cell"]').text()).not.toContain('权益')
     expect(rows[0]!.find('[data-testid="card-target-cell"]').text()).toContain('有效期至')
     expect(rows[0]!.get('[data-testid="card-target-cell"]').classes()).toEqual(expect.arrayContaining([
-      'max-sm:col-span-3'
+      'max-sm:hidden'
     ]))
     expect(rows[0]!.find('[data-testid="card-actions-cell"]').exists()).toBe(true)
     expect(rows[0]!.get('[data-testid="card-actions-cell"]').classes()).toEqual(expect.arrayContaining([
       'max-sm:col-start-3',
       'max-sm:row-start-1'
     ]))
+    expect(rows[0]!.find('[data-testid="card-mobile-summary-panel"]').exists()).toBe(false)
+    await rows[0]!.trigger('click')
+    expect(rows[0]!.find('[data-testid="card-mobile-summary-panel"]').exists()).toBe(false)
+    setMobileViewport(true)
+    await rows[0]!.trigger('click')
+    expect(rows[0]!.get('[data-testid="card-mobile-summary-panel"]').classes()).toEqual(expect.arrayContaining([
+      'hidden',
+      'max-sm:block',
+      'max-sm:col-span-3',
+      'border-t'
+    ]))
+    expect(rows[0]!.get('[data-testid="card-mobile-summary-panel"]').classes()).not.toContain('bg-background/45')
+    expect(rows[0]!.get('[data-testid="card-mobile-summary-usage"]').text()).toContain('登录卡')
+    expect(rows[0]!.get('[data-testid="card-mobile-summary-usage"]').classes()).not.toContain('bg-background/35')
+    expect(rows[0]!.get('[data-testid="card-mobile-summary-time"]').text()).toContain('1月')
+    expect(rows[0]!.get('[data-testid="card-mobile-summary-points"]').text()).toContain('-')
+    expect(rows[0]!.get('[data-testid="card-mobile-summary-target"]').text()).toContain('有效期至')
+    await rows[0]!.trigger('click')
+    expect(rows[0]!.find('[data-testid="card-mobile-summary-panel"]').exists()).toBe(false)
+    await rows[0]!.get('[data-testid="card-actions-cell"]').trigger('click')
+    expect(rows[0]!.find('[data-testid="card-mobile-summary-panel"]').exists()).toBe(false)
     expect(rows[0]!.find('[data-testid="card-actions-cell"]').text()).toContain('查看详情')
     expect(rows[0]!.find('[data-testid="card-actions-cell"]').text()).toContain('禁用卡密')
     expect(wrapper.get('[data-testid="license-card-page"]').classes()).toEqual(expect.arrayContaining([
