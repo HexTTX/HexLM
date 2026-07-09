@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
 import IPLocationText from './IPLocationText.vue'
+import ThemedTooltipText from './ThemedTooltipText.vue'
 
 describe('IPLocationText', () => {
   it('renders IP with compact location', () => {
@@ -18,6 +19,7 @@ describe('IPLocationText', () => {
     expect(text.classes()).toContain('ip-carrier-telecom')
     expect(text.attributes('title')).toBeUndefined()
     expect(wrapper.find('[data-testid="ip-location-tooltip"]').exists()).toBe(true)
+    expect(wrapper.getComponent(ThemedTooltipText).props('contentClass')).toContain('max-sm:hidden')
   })
 
   it('renders location only for narrow detail fields', () => {

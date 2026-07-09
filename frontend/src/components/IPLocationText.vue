@@ -41,6 +41,7 @@ const displayText = computed(() => {
         tooltip-test-id="ip-location-tooltip"
         :text="displayText"
         :tooltip="displayText"
+        content-class="max-sm:hidden"
         :text-class="cn(
             'inline-flex max-w-full min-w-0 items-center truncate rounded px-1.5 py-0.5 font-mono text-xs leading-5 text-muted-foreground',
             carrierClass,

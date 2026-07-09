@@ -57,6 +57,7 @@ interface CompensationQueryParams {
 
 // 数据状态
 const records = ref<CompensationRecord[]>([]);
+const expandedMobileRecordIds = ref<Set<string>>(new Set());
 const loading = ref(false);
 const loadError = ref('');
 const isRefreshing = ref(false);
@@ -87,6 +88,30 @@ const statusConfig: Record<StatusType, { label: string; icon: Component; color: 
     rejected: { label: '已拒绝', icon: XCircle, color: 'text-red-500', bg: 'bg-red-500/10' }
 };
 
+const toggleMobileRecord = (recordId: string) => {
+    const next = new Set(expandedMobileRecordIds.value);
+    if (next.has(recordId)) {
+        next.delete(recordId);
+    } else {
+        next.add(recordId);
+    }
+    expandedMobileRecordIds.value = next;
+};
+
+const isMobileRecordExpanded = (recordId: string) => expandedMobileRecordIds.value.has(recordId);
+
+const formatMobileTimeValue = (minutes: number) => {
+    if (!minutes) return '';
+    if (minutes % 1440 === 0) return `+${minutes / 1440} 天`;
+    if (minutes % 60 === 0) return `+${minutes / 60} 小时`;
+    return `+${minutes} 分钟`;
+};
+
+const formatCompensationValue = (record: CompensationRecord) => {
+    if (record.time_value) return formatMobileTimeValue(record.time_value);
+    if (record.points_value) return `+${record.points_value} 点数`;
+    return '-';
+};
 
 // 加载数据
 const loadRecords = async (refresh = false) => {
@@ -548,30 +573,54 @@ onMounted(() => {
                     :key="`mobile-${record.record_id}`"
                     data-testid="compensation-mobile-card"
                     class="shadow-none border-muted"
+                    :aria-expanded="isMobileRecordExpanded(record.record_id)"
+                    @click="toggleMobileRecord(record.record_id)"
                 >
-                    <CardContent class="space-y-3 p-3">
-                        <div class="flex items-start justify-between gap-3">
+                    <CardContent class="space-y-2 p-2.5">
+                        <div class="flex items-start justify-between gap-2">
                             <UserIdentity :seed="record.license_user_id" :name="record.username" :id-text="record.license_user_id" id-prefix="ID:" />
                             <Badge :class="cn('shrink-0 text-[10px]', statusConfig[record.status as StatusType]?.bg || 'bg-muted', statusConfig[record.status as StatusType]?.color || 'text-muted-foreground')">
                                 <component :is="statusConfig[record.status as StatusType]?.icon || Clock" class="w-3 h-3 mr-1" />
                                 {{ statusConfig[record.status as StatusType]?.label || record.status }}
                             </Badge>
                         </div>
-                        <div class="flex flex-wrap items-center gap-2">
-                            <Badge :class="cn('text-[10px]', typeConfig[record.type as CompType]?.bg || 'bg-muted', typeConfig[record.type as CompType]?.color || 'text-muted-foreground')">
-                                {{ typeConfig[record.type as CompType]?.label || record.type }}
-                            </Badge>
-                            <span v-if="record.time_value" class="text-sm font-medium text-blue-500">+{{ record.time_value }} 分钟</span>
-                            <span v-if="record.points_value" class="text-sm font-medium text-purple-500">+{{ record.points_value }} 点数</span>
+                        <div class="flex min-w-0 items-center justify-between gap-2">
+                            <div class="flex min-w-0 items-center gap-2">
+                                <Badge :class="cn('shrink-0 text-[10px]', typeConfig[record.type as CompType]?.bg || 'bg-muted', typeConfig[record.type as CompType]?.color || 'text-muted-foreground')">
+                                    {{ typeConfig[record.type as CompType]?.label || record.type }}
+                                </Badge>
+                                <span
+                                    data-testid="compensation-mobile-value"
+                                    :class="cn('truncate text-sm font-medium', record.time_value ? 'text-blue-500' : record.points_value ? 'text-purple-500' : 'text-muted-foreground')"
+                                >
+                                    {{ formatCompensationValue(record) }}
+                                </span>
+                            </div>
+                            <span
+                                data-testid="compensation-mobile-meta"
+                                class="shrink-0 text-xs text-muted-foreground"
+                            >
+                                {{ formatDateTime(record.created_at) }}
+                            </span>
                         </div>
-                        <p class="break-words text-sm text-muted-foreground">{{ record.reason || '-' }}</p>
-                        <div class="flex items-center justify-between gap-3 text-xs text-muted-foreground">
-                            <span>{{ formatDateTime(record.created_at) }}</span>
-                            <span v-if="record.status !== 'pending'">{{ record.operator_name || '-' }}</span>
+                        <p
+                            data-testid="compensation-mobile-reason"
+                            :class="cn('break-words text-sm text-muted-foreground', !isMobileRecordExpanded(record.record_id) && 'line-clamp-1')"
+                        >
+                            {{ record.reason || '-' }}
+                        </p>
+                        <div
+                            v-if="record.status !== 'pending' && isMobileRecordExpanded(record.record_id)"
+                            data-testid="compensation-mobile-processed-meta"
+                            class="border-t border-border/50 pt-1.5 text-xs text-muted-foreground"
+                        >
+                            <span class="block truncate">
+                                处理时间 {{ record.processed_at ? formatDateTime(record.processed_at) : '-' }} · 处理人 {{ record.operator_name || '-' }}
+                            </span>
                         </div>
-                        <div v-if="record.status === 'pending'" class="grid grid-cols-2 gap-2">
-                            <Button size="sm" class="h-8 text-xs" @click="approveRecord(record)">通过</Button>
-                            <Button size="sm" variant="outline" class="h-8 text-xs" @click="rejectRecord(record)">拒绝</Button>
+                        <div v-if="record.status === 'pending'" class="grid grid-cols-2 gap-2 pt-0.5" @click.stop>
+                            <Button size="sm" class="h-7 text-xs" @click="approveRecord(record)">通过</Button>
+                            <Button size="sm" variant="outline" class="h-7 text-xs" @click="rejectRecord(record)">拒绝</Button>
                         </div>
                     </CardContent>
                 </Card>
