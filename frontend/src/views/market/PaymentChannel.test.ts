@@ -206,6 +206,9 @@ describe('PaymentChannel', () => {
     const wrapper = await mountPaymentChannel()
 
     expect(wrapper.get('[data-testid="payment-channel-page"]').classes()).toEqual(expect.arrayContaining(['p-3', 'md:p-4']))
+    const refreshButton = teleportedButtonByText('刷新')
+    expect(refreshButton.classList.contains('hidden')).toBe(true)
+    expect(refreshButton.classList.contains('sm:inline-flex')).toBe(true)
     expect(mockedApiGet).toHaveBeenCalledWith('payment/channels', {
       params: { app_id: 'app-1' }
     })

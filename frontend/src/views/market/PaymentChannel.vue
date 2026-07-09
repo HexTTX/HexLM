@@ -368,7 +368,7 @@ const showHelp = () => {
         <!-- Teleport 按钮和帮助到 Tabs 右侧 -->
         <Teleport to="#page-header-actions">
             <div class="flex items-center gap-2">
-                <Button size="sm" variant="outline" class="h-8 text-xs" :disabled="isRefreshing || !appStore.currentAppId" @click="refreshChannels">
+                <Button size="sm" variant="outline" class="hidden h-8 text-xs sm:inline-flex" :disabled="isRefreshing || !appStore.currentAppId" @click="refreshChannels">
                     <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': isRefreshing }" /> 刷新
                 </Button>
                 <Button v-if="channels.length > 0" size="sm" class="h-8 text-xs" @click="router.push('/market/payment/add')">

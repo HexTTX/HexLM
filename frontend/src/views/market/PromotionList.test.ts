@@ -247,6 +247,32 @@ describe('PromotionList', () => {
     const wrapper = await mountPromotionList()
 
     expect(wrapper.get('[data-testid="promotion-list-page"]').classes()).toEqual(expect.arrayContaining(['p-3', 'md:p-4']))
+    const refreshButton = teleportedButtonByText('刷新')
+    expect(refreshButton.classList.contains('hidden')).toBe(true)
+    expect(refreshButton.classList.contains('sm:inline-flex')).toBe(true)
+    expect(wrapper.get('[data-testid="list-search-field"]').classes()).toEqual(expect.arrayContaining([
+      'flex-1',
+      'sm:min-w-[220px]'
+    ]))
+    expect(wrapper.get('[data-testid="list-search-field"]').classes()).not.toContain('w-full')
+    expect(wrapper.get('[data-testid="list-search-filters"]').classes()).toEqual(expect.arrayContaining([
+      'w-auto',
+      'shrink-0',
+      'gap-2',
+      'sm:rounded-lg',
+      'sm:border',
+      'sm:p-1'
+    ]))
+    expect(wrapper.get('[data-testid="promotion-status-filter-select"]').classes()).toEqual(expect.arrayContaining([
+      'w-24',
+      'shrink-0',
+      'sm:hidden'
+    ]))
+    expect(wrapper.get('[data-testid="promotion-status-filter-chip-draft"]').classes()).toEqual(expect.arrayContaining([
+      'hidden',
+      'rounded',
+      'sm:inline-flex'
+    ]))
     expect(mockedApiGet).toHaveBeenCalledWith('promotions', {
       params: { app_id: 'app-1' }
     })
@@ -280,7 +306,7 @@ describe('PromotionList', () => {
     })
 
     mockedApiGet.mockClear()
-    await buttonByText(wrapper, '草稿').trigger('click')
+    await wrapper.get('[data-testid="promotion-status-filter-chip-draft"]').trigger('click')
     await flushPromises()
 
     expect(mockedApiGet).toHaveBeenCalledWith('promotions', {

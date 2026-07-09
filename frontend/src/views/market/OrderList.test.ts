@@ -55,6 +55,14 @@ vi.mock('@/components/ui/dialog', () => ({
   DialogTitle: { template: '<div><slot /></div>' }
 }))
 
+vi.mock('@/components/ui/select', () => ({
+  Select: { template: '<div><slot /></div>' },
+  SelectContent: { template: '<div><slot /></div>' },
+  SelectItem: { template: '<div><slot /></div>' },
+  SelectTrigger: { template: '<button type="button"><slot /></button>' },
+  SelectValue: { template: '<span><slot /></span>' }
+}))
+
 vi.mock('@/components/ui/dropdown-menu', () => ({
   DropdownMenu: { template: '<div><slot /></div>' },
   DropdownMenuContent: { template: '<div><slot /></div>' },
@@ -280,6 +288,32 @@ describe('OrderList', () => {
     expect(wrapper.text()).toContain('已支付')
     expect(wrapper.text()).toContain('共 42 条记录')
     expect(wrapper.get('[data-testid="order-list-page"]').classes()).toEqual(expect.arrayContaining(['p-3', 'md:p-4']))
+    const refreshButton = headerButtonByText('刷新')
+    expect(refreshButton.classList.contains('hidden')).toBe(true)
+    expect(refreshButton.classList.contains('sm:inline-flex')).toBe(true)
+    expect(wrapper.get('[data-testid="list-search-field"]').classes()).toEqual(expect.arrayContaining([
+      'flex-1',
+      'sm:min-w-[220px]'
+    ]))
+    expect(wrapper.get('[data-testid="list-search-field"]').classes()).not.toContain('w-full')
+    expect(wrapper.get('[data-testid="list-search-filters"]').classes()).toEqual(expect.arrayContaining([
+      'w-auto',
+      'shrink-0',
+      'gap-2',
+      'sm:rounded-lg',
+      'sm:border',
+      'sm:p-1'
+    ]))
+    expect(wrapper.get('[data-testid="order-status-filter-select"]').classes()).toEqual(expect.arrayContaining([
+      'w-24',
+      'shrink-0',
+      'sm:hidden'
+    ]))
+    expect(wrapper.get('[data-testid="order-status-filter-chip-paid"]').classes()).toEqual(expect.arrayContaining([
+      'hidden',
+      'rounded',
+      'sm:inline-flex'
+    ]))
     const paginationBar = wrapper.get('[data-testid="order-list-pagination-bar"]')
     expect(paginationBar.classes()).toContain('py-2')
     expect(paginationBar.classes()).not.toContain('py-3')
@@ -325,7 +359,7 @@ describe('OrderList', () => {
     })
 
     mockedApiGet.mockClear()
-    await buttonByText(wrapper, '待发货').trigger('click')
+    await wrapper.get('[data-testid="order-status-filter-chip-paid"]').trigger('click')
     await flushPromises()
 
     expect(mockedApiGet).toHaveBeenCalledWith('/market/orders', {

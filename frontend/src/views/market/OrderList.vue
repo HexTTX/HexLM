@@ -17,7 +17,7 @@
         <Button size="sm" variant="outline" class="h-8 text-xs" @click="exportOrders" :disabled="orders.length === 0">
           <Download class="w-3.5 h-3.5 mr-1.5" /> 导出
         </Button>
-        <Button size="sm" variant="outline" class="h-8 text-xs" @click="refreshOrders" :disabled="isRefreshing || !appStore.currentAppId">
+        <Button size="sm" variant="outline" class="hidden h-8 text-xs sm:inline-flex" @click="refreshOrders" :disabled="isRefreshing || !appStore.currentAppId">
           <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': isRefreshing }" /> 刷新
         </Button>
       </div>
@@ -37,11 +37,27 @@
       search-label="搜索订单"
       search-placeholder="搜索订单号、用户名..."
       :disabled="!appStore.currentAppId"
+      mobile-inline-controls
     >
       <template #filters>
-        <button v-for="opt in [{ v: 'all', l: '全部' }, { v: 'pending', l: '待支付' }, { v: 'paid', l: '待发货' }, { v: 'delivered', l: '已发货' }, { v: 'refunding', l: '退款中' }]"
-          :key="opt.v" @click="statusFilter = opt.v"
-          :class="cn('px-3 py-1 text-xs font-medium rounded transition-colors', statusFilter === opt.v ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')">
+        <Select :model-value="statusFilter" @update:model-value="value => statusFilter = value as OrderStatusFilter">
+          <SelectTrigger
+            data-testid="order-status-filter-select"
+            class="h-9 w-24 shrink-0 border-muted/70 bg-muted/30 px-3 text-xs shadow-none hover:border-primary/30 hover:bg-muted/40 sm:hidden"
+            aria-label="筛选订单状态"
+            :disabled="!appStore.currentAppId"
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent align="end" :class="['min-w-0', 'sm:min-w-32']">
+            <SelectItem v-for="opt in statusOptions" :key="opt.v" :value="opt.v">
+              {{ opt.l }}
+            </SelectItem>
+          </SelectContent>
+        </Select>
+        <button v-for="opt in statusOptions"
+          :key="opt.v" :data-testid="`order-status-filter-chip-${opt.v}`" @click="statusFilter = opt.v"
+          :class="cn('hidden shrink-0 rounded px-3 py-1 text-xs font-medium transition-colors sm:inline-flex sm:items-center', statusFilter === opt.v ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')">
           {{ opt.l }}
         </button>
       </template>
@@ -245,6 +261,7 @@ import { ref, computed, onMounted, watch, type Component } from 'vue';
 import { useDebounceFn } from '@vueuse/core';
 import { Button, TooltipButton } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, TooltipDropdownMenuTriggerButton } from '@/components/ui/dropdown-menu';
@@ -298,8 +315,16 @@ type QueryParamValue = string | number | boolean | null | undefined;
 type QueryParams = Record<string, QueryParamValue>;
 
 // 筛选
+type OrderStatusFilter = 'all' | 'pending' | 'paid' | 'delivered' | 'refunding';
+const statusOptions: Array<{ v: OrderStatusFilter; l: string }> = [
+  { v: 'all', l: '全部' },
+  { v: 'pending', l: '待支付' },
+  { v: 'paid', l: '待发货' },
+  { v: 'delivered', l: '已发货' },
+  { v: 'refunding', l: '退款中' },
+];
 const searchQuery = ref('');
-const statusFilter = ref('all');
+const statusFilter = ref<OrderStatusFilter>('all');
 
 // 弹窗
 const showDetailDialog = ref(false);
