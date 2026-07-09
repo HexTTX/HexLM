@@ -232,6 +232,20 @@ describe('AgentList', () => {
     expect(mockedApiGet).toHaveBeenCalledWith('agents', { params: {} })
     expect(wrapper.text()).toContain('Gold Agent')
     expect(wrapper.text()).toContain('Alice · 13800000001')
+    expect(headerButtonByText('刷新').classList.contains('hidden')).toBe(true)
+    expect(headerButtonByText('刷新').classList.contains('sm:inline-flex')).toBe(true)
+    expect(wrapper.get('[data-testid="list-search-field"]').classes()).toEqual(
+      expect.arrayContaining(['flex-1', 'sm:min-w-[220px]'])
+    )
+    expect(wrapper.get('[data-testid="list-search-filters"]').classes()).toEqual(
+      expect.arrayContaining(['w-auto', 'shrink-0', 'gap-2', 'sm:rounded-lg', 'sm:border', 'sm:p-1'])
+    )
+    expect(wrapper.get('[data-testid="agent-status-filter-select"]').classes()).toEqual(
+      expect.arrayContaining(['w-24', 'shrink-0', 'sm:hidden'])
+    )
+    expect(wrapper.get('[data-testid="agent-status-filter-chip-pending"]').classes()).toEqual(
+      expect.arrayContaining(['hidden', 'rounded', 'sm:inline-flex'])
+    )
   })
 
   it('reloads agents with keyword and status filters', async () => {
@@ -248,7 +262,7 @@ describe('AgentList', () => {
       }
     })
 
-    await buttonByText(wrapper, '待审核').trigger('click')
+    await wrapper.get('[data-testid="agent-status-filter-chip-pending"]').trigger('click')
     await flushPromises()
 
     expect(mockedApiGet).toHaveBeenLastCalledWith('agents', {
@@ -353,7 +367,7 @@ describe('AgentList', () => {
 
     const disableButtons = exactButtonsByText(wrapper, '停用')
     expect(disableButtons.length).toBeGreaterThan(1)
-    const rowDisableButton = disableButtons[1]
+    const rowDisableButton = disableButtons.at(-1)
     expect(rowDisableButton).toBeTruthy()
     await rowDisableButton!.trigger('click')
     await flushPromises()
@@ -375,7 +389,7 @@ describe('AgentList', () => {
 
     const disableButtons = exactButtonsByText(wrapper, '停用')
     expect(disableButtons.length).toBeGreaterThan(1)
-    const rowDisableButton = disableButtons[1]
+    const rowDisableButton = disableButtons.at(-1)
     expect(rowDisableButton).toBeTruthy()
     await rowDisableButton!.trigger('click')
     await flushPromises()

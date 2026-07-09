@@ -191,6 +191,12 @@ function headerButtonByText(text: string) {
   return button
 }
 
+function filterActionButtonByLabel(label: string) {
+  const button = document.querySelector<HTMLButtonElement>(`#app-filter-actions button[aria-label="${label}"]`)
+  if (!button) throw new Error(`Filter action button not found: ${label}`)
+  return button
+}
+
 function orderRow(wrapper: ReturnType<typeof mount>, orderNo: string) {
   const row = wrapper.findAll('tr').find(item => item.text().includes(orderNo))
   if (!row) throw new Error(`Order row not found: ${orderNo}`)
@@ -211,7 +217,7 @@ describe('OrderList', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     localStorage.clear()
-    document.body.innerHTML = '<div id="page-header-actions"></div>'
+    document.body.innerHTML = '<div id="page-header-actions"></div><div id="app-filter-actions"></div>'
     moduleDisabled.value = false
     moduleLoading.value = false
     vi.clearAllMocks()
@@ -291,6 +297,13 @@ describe('OrderList', () => {
     const refreshButton = headerButtonByText('刷新')
     expect(refreshButton.classList.contains('hidden')).toBe(true)
     expect(refreshButton.classList.contains('sm:inline-flex')).toBe(true)
+    const exportButton = headerButtonByText('导出')
+    expect(exportButton.classList.contains('hidden')).toBe(true)
+    expect(exportButton.classList.contains('sm:inline-flex')).toBe(true)
+    const mobileExportButton = filterActionButtonByLabel('导出交易订单')
+    expect(mobileExportButton.classList.contains('sm:hidden')).toBe(true)
+    expect(mobileExportButton.classList.contains('w-8')).toBe(true)
+    expect(mobileExportButton.textContent?.trim()).toBe('')
     expect(wrapper.get('[data-testid="list-search-field"]').classes()).toEqual(expect.arrayContaining([
       'flex-1',
       'sm:min-w-[220px]'

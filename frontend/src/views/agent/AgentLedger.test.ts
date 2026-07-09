@@ -50,6 +50,14 @@ vi.mock('@/components/ui/dialog', () => ({
   DialogTitle: { template: '<div><slot /></div>' },
 }))
 
+vi.mock('@/components/ui/select', () => ({
+  Select: { template: '<div><slot /></div>' },
+  SelectContent: { template: '<div><slot /></div>' },
+  SelectItem: { template: '<button type="button"><slot /></button>' },
+  SelectTrigger: { template: '<button type="button"><slot /></button>' },
+  SelectValue: { template: '<span><slot /></span>' }
+}))
+
 const mockedApiGet = vi.mocked(api.get)
 
 const records = [
@@ -171,6 +179,20 @@ describe('AgentLedger', () => {
     expect(wrapper.text()).toContain('-35.00')
     expect(wrapper.text()).toContain('供货单 SUP-001')
     expect(wrapper.text()).toContain('后台充值')
+    expect(teleportedButtonByText('刷新').classList.contains('hidden')).toBe(true)
+    expect(teleportedButtonByText('刷新').classList.contains('sm:inline-flex')).toBe(true)
+    expect(wrapper.get('[data-testid="list-search-field"]').classes()).toEqual(
+      expect.arrayContaining(['flex-1', 'sm:min-w-[220px]'])
+    )
+    expect(wrapper.get('[data-testid="list-search-filters"]').classes()).toEqual(
+      expect.arrayContaining(['w-auto', 'shrink-0', 'gap-2', 'sm:rounded-lg', 'sm:border', 'sm:p-1'])
+    )
+    expect(wrapper.get('[data-testid="agent-ledger-type-filter-select"]').classes()).toEqual(
+      expect.arrayContaining(['w-24', 'shrink-0', 'sm:hidden'])
+    )
+    expect(wrapper.get('[data-testid="agent-ledger-type-filter-chip-consume"]').classes()).toEqual(
+      expect.arrayContaining(['hidden', 'rounded', 'sm:inline-flex'])
+    )
   })
 
   it('skips ledger request and shows unframed empty state without current app', async () => {
@@ -197,7 +219,7 @@ describe('AgentLedger', () => {
       },
     })
 
-    await buttonByText(wrapper, '扣款').trigger('click')
+    await wrapper.get('[data-testid="agent-ledger-type-filter-chip-consume"]').trigger('click')
     await flushPromises()
 
     expect(mockedApiGet).toHaveBeenLastCalledWith('/agents/ledger', {

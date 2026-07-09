@@ -305,6 +305,20 @@ describe('AgentSupply', () => {
     expect(wrapper.text()).toContain('待处理')
     expect(wrapper.text()).toContain('SUP-20260517-0001')
     expect(wrapper.text()).toContain('Gold Agent')
+    expect(headerButtonByText('刷新').classList.contains('hidden')).toBe(true)
+    expect(headerButtonByText('刷新').classList.contains('sm:inline-flex')).toBe(true)
+    expect(wrapper.get('[data-testid="list-search-field"]').classes()).toEqual(
+      expect.arrayContaining(['flex-1', 'sm:min-w-[220px]'])
+    )
+    expect(wrapper.get('[data-testid="list-search-filters"]').classes()).toEqual(
+      expect.arrayContaining(['w-auto', 'shrink-0', 'gap-2', 'sm:rounded-lg', 'sm:border', 'sm:p-1'])
+    )
+    expect(wrapper.get('[data-testid="agent-supply-status-filter-select"]').classes()).toEqual(
+      expect.arrayContaining(['w-24', 'shrink-0', 'sm:hidden'])
+    )
+    expect(wrapper.get('[data-testid="agent-supply-status-filter-chip-failed"]').classes()).toEqual(
+      expect.arrayContaining(['hidden', 'rounded', 'sm:inline-flex'])
+    )
   })
 
   it('reloads orders with keyword and status filters', async () => {
@@ -322,7 +336,7 @@ describe('AgentSupply', () => {
       }
     })
 
-    await buttonByText(wrapper, '失败').trigger('click')
+    await wrapper.get('[data-testid="agent-supply-status-filter-chip-failed"]').trigger('click')
     await flushPromises()
 
     expect(mockedApiGet).toHaveBeenLastCalledWith('agents/supply', {
@@ -481,9 +495,7 @@ describe('AgentSupply', () => {
     setupAppStore()
     const wrapper = await mountAgentSupply()
 
-    const iconButtons = wrapper.findAll('button').filter(item => item.text().trim() === '')
-    expect(iconButtons.length).toBeGreaterThan(0)
-    await iconButtons[0]!.trigger('click')
+    await wrapper.get('button[aria-label="查看详情"]').trigger('click')
     await flushPromises()
 
     expect(wrapper.text()).toContain('订单详情')

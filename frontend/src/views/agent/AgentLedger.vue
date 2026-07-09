@@ -2,8 +2,9 @@
 import { onMounted, ref, watch, type Component } from 'vue';
 import { useDebounceFn } from '@vueuse/core';
 import { Button, TooltipButton } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import ListEmptyState from '@/components/ListEmptyState.vue';
+import ListSearchToolbar from '@/components/ListSearchToolbar.vue';
 import ModuleDisabledState from '@/components/ModuleDisabledState.vue';
 import TableStatusRow from '@/components/TableStatusRow.vue';
 import StaleDataAlert from '@/components/StaleDataAlert.vue';
@@ -18,7 +19,6 @@ import {
     HelpCircle,
     Lightbulb,
     RefreshCw,
-    Search,
     Wallet,
     XCircle,
 } from 'lucide-vue-next';
@@ -218,7 +218,7 @@ onMounted(async () => {
             <Button size="sm" variant="outline" class="h-8 text-xs" @click="exportRecords" :disabled="records.length === 0">
                 <Download class="w-3.5 h-3.5 mr-1.5" /> 导出
             </Button>
-            <Button size="sm" variant="outline" class="h-8 text-xs" @click="refreshRecords" :disabled="isRefreshing || !appStore.currentAppId">
+            <Button size="sm" variant="outline" class="hidden h-8 text-xs sm:inline-flex" @click="refreshRecords" :disabled="isRefreshing || !appStore.currentAppId">
                 <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': isRefreshing }" /> 刷新
             </Button>
         </Teleport>
@@ -230,21 +230,40 @@ onMounted(async () => {
             </TooltipButton>
         </Teleport>
 
-        <div class="flex flex-wrap items-center gap-2" :class="{ 'opacity-50 pointer-events-none': !appStore.currentAppId }">
-            <div class="relative min-w-[240px] flex-1">
-                <Search class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-                <Input id="agent-ledger-search" aria-label="搜索代理流水" v-model="searchQuery" placeholder="搜索代理商、流水号、备注..." class="h-9 pl-9" :disabled="!appStore.currentAppId" />
-            </div>
-            <div class="flex items-center gap-2 border rounded-lg p-1">
+        <ListSearchToolbar
+            v-model="searchQuery"
+            search-id="agent-ledger-search"
+            search-label="搜索代理流水"
+            search-placeholder="搜索代理商、流水号、备注..."
+            :disabled="!appStore.currentAppId"
+            mobile-inline-controls
+        >
+            <template #filters>
+                <Select :model-value="typeFilter" @update:model-value="value => typeFilter = value as LedgerTypeFilter">
+                    <SelectTrigger
+                        data-testid="agent-ledger-type-filter-select"
+                        class="h-9 w-24 shrink-0 border-muted/70 bg-muted/30 px-3 text-xs shadow-none hover:border-primary/30 hover:bg-muted/40 sm:hidden"
+                        aria-label="筛选流水类型"
+                        :disabled="!appStore.currentAppId"
+                    >
+                        <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent align="end" :class="['min-w-0', 'sm:min-w-32']">
+                        <SelectItem v-for="opt in typeOptions" :key="opt.v" :value="opt.v">
+                            {{ opt.l }}
+                        </SelectItem>
+                    </SelectContent>
+                </Select>
                 <button
                     v-for="opt in typeOptions"
                     :key="opt.v"
+                    :data-testid="`agent-ledger-type-filter-chip-${opt.v}`"
                     @click="typeFilter = opt.v"
-                    :class="cn('px-3 py-1 text-xs font-medium rounded transition-colors', typeFilter === opt.v ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')">
+                    :class="cn('hidden shrink-0 rounded px-3 py-1 text-xs font-medium transition-colors sm:inline-flex sm:items-center', typeFilter === opt.v ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')">
                     {{ opt.l }}
                 </button>
-            </div>
-        </div>
+            </template>
+        </ListSearchToolbar>
 
         <StaleDataAlert
             v-if="loadError && records.length > 0"

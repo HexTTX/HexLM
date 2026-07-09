@@ -5,13 +5,14 @@ import { useAppStore } from '@/stores/app';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button, TooltipButton } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import ListEmptyState from '@/components/ListEmptyState.vue';
+import ListSearchToolbar from '@/components/ListSearchToolbar.vue';
 import TableStatusRow from '@/components/TableStatusRow.vue';
 import StaleDataAlert from '@/components/StaleDataAlert.vue';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import {
-    Search, Eye, Download, CreditCard, User,
+    Eye, Download, CreditCard, User,
     Lightbulb, HelpCircle, ChevronLeft, ChevronRight,
     RefreshCw,
 } from 'lucide-vue-next';
@@ -234,7 +235,7 @@ const showHelp = () => {
                 <Button size="sm" variant="outline" class="h-8 text-xs" @click="exportRecords" :disabled="exporting || filteredRecords.length === 0">
                     <Download class="w-3.5 h-3.5 mr-1.5" /> {{ exporting ? '导出中' : '导出' }}
                 </Button>
-                <Button size="sm" variant="outline" class="h-8 text-xs" @click="refreshRecords" :disabled="isRefreshing || !appStore.currentAppId">
+                <Button size="sm" variant="outline" class="hidden h-8 text-xs sm:inline-flex" @click="refreshRecords" :disabled="isRefreshing || !appStore.currentAppId">
                     <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': isRefreshing }" /> 刷新
                 </Button>
             </div>
@@ -247,19 +248,37 @@ const showHelp = () => {
             </TooltipButton>
         </Teleport>
 
-        <div class="flex items-center gap-2" :class="{ 'opacity-50 pointer-events-none': !appStore.currentAppId }">
-            <div class="relative flex-1">
-                <Search class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-                <Input id="audit-search" aria-label="搜索审计记录" v-model="searchQuery" placeholder="搜索卡密、代理商或订单号..." class="h-9 pl-9" :disabled="!appStore.currentAppId" />
-            </div>
-            <div class="flex items-center gap-2 border rounded-lg p-1">
+        <ListSearchToolbar
+            v-model="searchQuery"
+            search-id="audit-search"
+            search-label="搜索审计记录"
+            search-placeholder="搜索卡密、代理商或订单号..."
+            :disabled="!appStore.currentAppId"
+            mobile-inline-controls
+        >
+            <template #filters>
+                <Select :model-value="statusFilter" @update:model-value="value => statusFilter = value as AuditStatusFilter">
+                    <SelectTrigger
+                        data-testid="agent-audit-status-filter-select"
+                        class="h-9 w-24 shrink-0 border-muted/70 bg-muted/30 px-3 text-xs shadow-none hover:border-primary/30 hover:bg-muted/40 sm:hidden"
+                        aria-label="筛选提卡状态"
+                        :disabled="!appStore.currentAppId"
+                    >
+                        <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent align="end" :class="['min-w-0', 'sm:min-w-32']">
+                        <SelectItem v-for="opt in statusOptions" :key="opt.v" :value="opt.v">
+                            {{ opt.l }}
+                        </SelectItem>
+                    </SelectContent>
+                </Select>
                 <button v-for="opt in statusOptions"
-                    :key="opt.v" @click="statusFilter = opt.v"
-                    :class="cn('px-3 py-1 text-xs font-medium rounded transition-colors', statusFilter === opt.v ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')">
+                    :key="opt.v" :data-testid="`agent-audit-status-filter-chip-${opt.v}`" @click="statusFilter = opt.v"
+                    :class="cn('hidden shrink-0 rounded px-3 py-1 text-xs font-medium transition-colors sm:inline-flex sm:items-center', statusFilter === opt.v ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')">
                     {{ opt.l }}
                 </button>
-            </div>
-        </div>
+            </template>
+        </ListSearchToolbar>
 
         <StaleDataAlert
             v-if="loadError && filteredRecords.length > 0"

@@ -14,13 +14,27 @@
     <!-- Teleport 按钮和帮助到 Tabs 右侧 -->
     <Teleport to="#page-header-actions">
       <div class="flex items-center gap-2">
-        <Button size="sm" variant="outline" class="h-8 text-xs" @click="exportOrders" :disabled="orders.length === 0">
+        <Button size="sm" variant="outline" class="hidden h-8 text-xs sm:inline-flex" @click="exportOrders" :disabled="orders.length === 0">
           <Download class="w-3.5 h-3.5 mr-1.5" /> 导出
         </Button>
         <Button size="sm" variant="outline" class="hidden h-8 text-xs sm:inline-flex" @click="refreshOrders" :disabled="isRefreshing || !appStore.currentAppId">
           <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': isRefreshing }" /> 刷新
         </Button>
       </div>
+    </Teleport>
+
+    <Teleport v-if="hasAppFilterActions" to="#app-filter-actions" defer>
+      <Button
+        data-testid="order-mobile-export-button"
+        variant="outline"
+        size="icon"
+        class="h-8 w-8 !flex-none sm:hidden"
+        aria-label="导出交易订单"
+        :disabled="orders.length === 0"
+        @click="exportOrders"
+      >
+        <Download class="w-3.5 h-3.5" />
+      </Button>
     </Teleport>
 
     <Teleport v-if="hasAppHeaderActions" to="#app-header-actions" defer>
@@ -291,6 +305,7 @@ const toast = useToast();
 const appStore = useAppStore();
 const userStore = useUserStore();
 const hasAppHeaderActions = typeof document !== 'undefined' && document.getElementById('app-header-actions') !== null;
+const hasAppFilterActions = typeof document !== 'undefined' && document.getElementById('app-filter-actions') !== null;
 
 // 判断是否为代理商
 const isAgent = computed(() => userStore.user?.role === 'agent');

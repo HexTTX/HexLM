@@ -54,6 +54,14 @@ vi.mock('@/components/ui/dialog', () => ({
   DialogFooter: { template: '<div><slot /></div>' }
 }))
 
+vi.mock('@/components/ui/select', () => ({
+  Select: { template: '<div><slot /></div>' },
+  SelectContent: { template: '<div><slot /></div>' },
+  SelectItem: { template: '<button type="button"><slot /></button>' },
+  SelectTrigger: { template: '<button type="button"><slot /></button>' },
+  SelectValue: { template: '<span><slot /></span>' }
+}))
+
 const mockedApiGet = vi.mocked(api.get)
 let createObjectURL: ReturnType<typeof vi.fn>
 let revokeObjectURL: ReturnType<typeof vi.fn>
@@ -205,6 +213,20 @@ describe('AgentAudit', () => {
     expect(wrapper.text()).toMatch(/\d{4}-\d{2}-\d{2} \d{2}:\d{2}/)
     expect(wrapper.text()).not.toContain('2026-05-17T10:05:00Z')
     expect(wrapper.text()).not.toContain('2026-05-17T10:20:00Z')
+    expect(headerButtonByText('刷新').classList.contains('hidden')).toBe(true)
+    expect(headerButtonByText('刷新').classList.contains('sm:inline-flex')).toBe(true)
+    expect(wrapper.get('[data-testid="list-search-field"]').classes()).toEqual(
+      expect.arrayContaining(['flex-1', 'sm:min-w-[220px]'])
+    )
+    expect(wrapper.get('[data-testid="list-search-filters"]').classes()).toEqual(
+      expect.arrayContaining(['w-auto', 'shrink-0', 'gap-2', 'sm:rounded-lg', 'sm:border', 'sm:p-1'])
+    )
+    expect(wrapper.get('[data-testid="agent-audit-status-filter-select"]').classes()).toEqual(
+      expect.arrayContaining(['w-24', 'shrink-0', 'sm:hidden'])
+    )
+    expect(wrapper.get('[data-testid="agent-audit-status-filter-chip-expired"]').classes()).toEqual(
+      expect.arrayContaining(['hidden', 'rounded', 'sm:inline-flex'])
+    )
   })
 
   it('reloads audit records with keyword and status filters', async () => {
@@ -222,7 +244,7 @@ describe('AgentAudit', () => {
       }
     })
 
-    await buttonByText(wrapper, '已过期').trigger('click')
+    await wrapper.get('[data-testid="agent-audit-status-filter-chip-expired"]').trigger('click')
     await flushPromises()
 
     expect(mockedApiGet).toHaveBeenLastCalledWith('agents/audit', {
@@ -295,7 +317,7 @@ describe('AgentAudit', () => {
     setupAppStore()
     const wrapper = await mountAgentAudit()
 
-    await buttonByText(wrapper, '已使用').trigger('click')
+    await wrapper.get('[data-testid="agent-audit-status-filter-chip-used"]').trigger('click')
     await flushPromises()
     mockedApiGet.mockClear()
 
@@ -347,9 +369,7 @@ describe('AgentAudit', () => {
     setupAppStore()
     const wrapper = await mountAgentAudit()
 
-    const iconButtons = wrapper.findAll('button').filter(item => item.text().trim() === '')
-    expect(iconButtons.length).toBeGreaterThan(0)
-    await iconButtons[0]!.trigger('click')
+    await wrapper.get('button[aria-label="查看详情"]').trigger('click')
     await flushPromises()
 
     expect(wrapper.text()).toContain('卡密详情')

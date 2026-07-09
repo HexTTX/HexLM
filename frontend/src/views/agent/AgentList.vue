@@ -9,7 +9,7 @@ import { Label } from '@/components/ui/label';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import {
-    Users, Plus, Search, Edit, Trash2, MoreHorizontal, TrendingUp,
+    Users, Plus, Edit, Trash2, MoreHorizontal, TrendingUp,
     ShoppingCart, Crown, Medal, Award, UserCheck, UserX,
     Lightbulb, HelpCircle, ChevronLeft, ChevronRight, Phone, Mail, Calendar, Package,
     Check, RefreshCw, Loader2
@@ -26,6 +26,7 @@ import ModuleDisabledState from '@/components/ModuleDisabledState.vue';
 import ListLoadingState from '@/components/ListLoadingState.vue';
 import ListEmptyState from '@/components/ListEmptyState.vue';
 import ListErrorState from '@/components/ListErrorState.vue';
+import ListSearchToolbar from '@/components/ListSearchToolbar.vue';
 import StaleDataAlert from '@/components/StaleDataAlert.vue';
 import { useModuleGate } from '@/composables/useModuleGate';
 import api from '@/lib/axios';
@@ -300,7 +301,7 @@ const showHelp = () => {
         <!-- Teleport 按钮和帮助到 Tabs 右侧 -->
         <Teleport to="#page-header-actions">
             <div class="flex items-center gap-2">
-                <Button size="sm" variant="outline" class="h-8 text-xs" @click="refreshAgents" :disabled="isRefreshing">
+                <Button size="sm" variant="outline" class="hidden h-8 text-xs sm:inline-flex" @click="refreshAgents" :disabled="isRefreshing">
                     <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': isRefreshing }" /> 刷新
                 </Button>
                 <Button v-if="filteredAgents.length > 0" size="sm" class="h-8 text-xs" @click="openEditDialog()">
@@ -317,19 +318,37 @@ const showHelp = () => {
         </Teleport>
 
         <!-- 搜索和筛选 -->
-        <div class="flex items-center gap-2" :class="{ 'opacity-50 pointer-events-none': !appStore.currentAppId }">
-            <div class="relative flex-1">
-                <Search class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-                <Input id="agent-search" aria-label="搜索代理商" v-model="searchQuery" placeholder="搜索代理商名称或联系人..." class="h-9 pl-9" :disabled="!appStore.currentAppId" />
-            </div>
-            <div class="flex items-center gap-2 border rounded-lg p-1">
+        <ListSearchToolbar
+            v-model="searchQuery"
+            search-id="agent-search"
+            search-label="搜索代理商"
+            search-placeholder="搜索代理商名称或联系人..."
+            :disabled="!appStore.currentAppId"
+            mobile-inline-controls
+        >
+            <template #filters>
+                <Select :model-value="statusFilter" @update:model-value="value => statusFilter = value as AgentStatusFilter">
+                    <SelectTrigger
+                        data-testid="agent-status-filter-select"
+                        class="h-9 w-24 shrink-0 border-muted/70 bg-muted/30 px-3 text-xs shadow-none hover:border-primary/30 hover:bg-muted/40 sm:hidden"
+                        aria-label="筛选代理状态"
+                        :disabled="!appStore.currentAppId"
+                    >
+                        <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent align="end" :class="['min-w-0', 'sm:min-w-32']">
+                        <SelectItem v-for="opt in statusOptions" :key="opt.v" :value="opt.v">
+                            {{ opt.l }}
+                        </SelectItem>
+                    </SelectContent>
+                </Select>
                 <button v-for="opt in statusOptions"
-                    :key="opt.v" @click="statusFilter = opt.v"
-                    :class="cn('px-3 py-1 text-xs font-medium rounded transition-colors', statusFilter === opt.v ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')">
+                    :key="opt.v" :data-testid="`agent-status-filter-chip-${opt.v}`" @click="statusFilter = opt.v"
+                    :class="cn('hidden shrink-0 rounded px-3 py-1 text-xs font-medium transition-colors sm:inline-flex sm:items-center', statusFilter === opt.v ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')">
                     {{ opt.l }}
                 </button>
-            </div>
-        </div>
+            </template>
+        </ListSearchToolbar>
 
         <!-- 加载状态 -->
         <ListLoadingState v-if="loading" />
