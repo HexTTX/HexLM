@@ -334,6 +334,7 @@ const debouncedLoadRecords = useDebounceFn(() => {
 
 watch([searchQuery, statusFilter], () => debouncedLoadRecords());
 const hasAppHeaderActions = typeof document !== 'undefined' && document.getElementById('app-header-actions') !== null;
+const hasAppFilterActions = typeof document !== 'undefined' && document.getElementById('app-filter-actions') !== null;
 onMounted(() => {
     loadRecords();
 });
@@ -344,14 +345,38 @@ onMounted(() => {
 
         <!-- 页面头部：导出和刷新 -->
         <Teleport to="#page-header-actions" defer>
-            <Button size="sm" variant="outline" class="h-8 text-xs" @click="exportRecords" :disabled="records.length === 0">
+            <Button size="sm" variant="outline" class="hidden h-8 text-xs sm:inline-flex" @click="exportRecords" :disabled="records.length === 0">
                 <Download class="w-3.5 h-3.5 mr-1.5" /> 导出
             </Button>
-            <Button size="sm" variant="outline" class="h-8 text-xs" @click="refreshRecords" :disabled="isRefreshing || !appStore.currentAppId">
+            <Button size="sm" variant="outline" class="hidden h-8 text-xs sm:inline-flex" @click="refreshRecords" :disabled="isRefreshing || !appStore.currentAppId">
                 <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': isRefreshing }" /> 刷新
             </Button>
-            <Button v-if="records.length > 0" size="sm" class="h-8 text-xs" @click="openCreateDialog">
+            <Button v-if="records.length > 0" size="sm" class="hidden h-8 text-xs sm:inline-flex" @click="openCreateDialog">
                 <Plus class="w-3.5 h-3.5 mr-1.5" /> 新建补偿
+            </Button>
+        </Teleport>
+
+        <Teleport v-if="hasAppFilterActions" to="#app-filter-actions" defer>
+            <Button
+                data-testid="compensation-mobile-export-button"
+                variant="outline"
+                size="icon"
+                class="h-8 w-8 !flex-none sm:hidden"
+                aria-label="导出补偿记录"
+                :disabled="records.length === 0"
+                @click="exportRecords"
+            >
+                <Download class="w-3.5 h-3.5" />
+            </Button>
+            <Button
+                v-if="records.length > 0"
+                data-testid="compensation-mobile-create-button"
+                size="icon"
+                class="h-8 w-8 !flex-none sm:hidden"
+                aria-label="新建补偿"
+                @click="openCreateDialog"
+            >
+                <Plus class="w-3.5 h-3.5" />
             </Button>
         </Teleport>
 
@@ -370,17 +395,32 @@ onMounted(() => {
 
         <div
             data-testid="compensation-toolbar"
-            class="flex flex-col gap-2 sm:flex-row sm:items-center"
+            class="flex items-center gap-2 sm:flex-row"
             :class="{ 'opacity-50 pointer-events-none': !appStore.currentAppId }"
         >
-            <div data-testid="compensation-search-field" class="relative w-full sm:flex-1">
+            <div data-testid="compensation-search-field" class="relative min-w-0 flex-1 sm:flex-1">
                 <Search class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
                 <Input id="compensation-search" aria-label="搜索补偿记录" v-model="searchQuery" placeholder="搜索用户..." class="h-9 pl-9" :disabled="!appStore.currentAppId" />
             </div>
-            <div data-testid="compensation-status-filters" class="-mx-1 flex w-full items-center gap-1.5 overflow-x-auto px-1 py-0.5 [scrollbar-width:none] sm:mx-0 sm:w-auto sm:overflow-visible sm:px-0 [&::-webkit-scrollbar]:hidden">
+            <div data-testid="compensation-status-filters" class="flex w-auto shrink-0 items-center gap-2 py-0.5 sm:w-auto sm:gap-2 sm:rounded-lg sm:border sm:p-1 sm:overflow-visible [&::-webkit-scrollbar]:hidden">
+                <Select :model-value="statusFilter" @update:model-value="value => statusFilter = value as StatusFilter">
+                    <SelectTrigger
+                        data-testid="compensation-status-filter-select"
+                        class="h-9 w-24 shrink-0 border-muted/70 bg-muted/30 px-3 text-xs shadow-none hover:border-primary/30 hover:bg-muted/40 sm:hidden"
+                        aria-label="筛选补偿状态"
+                        :disabled="!appStore.currentAppId"
+                    >
+                        <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent align="end" :class="['min-w-0', 'sm:min-w-32']">
+                        <SelectItem v-for="opt in statusOptions" :key="opt.v" :value="opt.v">
+                            {{ opt.l }}
+                        </SelectItem>
+                    </SelectContent>
+                </Select>
                 <button v-for="opt in statusOptions"
-                    :key="opt.v" @click="statusFilter = opt.v"
-                    :class="cn('h-8 shrink-0 rounded-full px-3 text-xs font-medium transition-colors', statusFilter === opt.v ? 'bg-primary text-primary-foreground shadow-sm' : 'bg-muted/40 text-muted-foreground hover:bg-muted hover:text-foreground')">
+                    :key="opt.v" :data-testid="`compensation-status-filter-chip-${opt.v}`" @click="statusFilter = opt.v"
+                    :class="cn('hidden shrink-0 rounded px-3 py-1 text-xs font-medium transition-colors sm:inline-flex sm:items-center', statusFilter === opt.v ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')">
                     {{ opt.l }}
                 </button>
             </div>

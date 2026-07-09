@@ -269,6 +269,21 @@ describe('CardList', () => {
       'md:p-4'
     ]))
     expect(rows[0]!.find('[data-testid="card-actions-cell"]').text()).toContain('删除卡密')
+    expect(wrapper.get('[data-testid="list-search-field"]').classes()).toEqual(expect.arrayContaining([
+      'flex-1',
+      'sm:min-w-[220px]'
+    ]))
+    expect(wrapper.get('[data-testid="list-search-field"]').classes()).not.toContain('w-full')
+    expect(wrapper.get('[data-testid="list-search-filters"]').classes()).toEqual(expect.arrayContaining([
+      'w-auto',
+      'shrink-0',
+      'gap-2',
+      'sm:gap-2',
+      'sm:rounded-lg',
+      'sm:border',
+      'sm:p-1'
+    ]))
+    expect(wrapper.get('[data-testid="list-search-filters"]').classes()).not.toContain('w-full')
     const desktopExportButton = headerButtonByText('导出')
     expect(desktopExportButton.classList.contains('hidden')).toBe(true)
     expect(desktopExportButton.classList.contains('sm:inline-flex')).toBe(true)
@@ -283,6 +298,12 @@ describe('CardList', () => {
       'shrink-0',
       'sm:hidden'
     ]))
+    expect(wrapper.get('[data-testid="card-status-filter-chip-disabled"]').classes()).toEqual(expect.arrayContaining([
+      'hidden',
+      'rounded',
+      'sm:inline-flex'
+    ]))
+    expect(wrapper.get('[data-testid="card-status-filter-chip-disabled"]').classes()).not.toContain('rounded-full')
     expect(wrapper.get('[data-testid="card-mobile-manage-button"]').classes()).toEqual(expect.arrayContaining([
       'h-9',
       'w-9',

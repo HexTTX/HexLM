@@ -888,6 +888,7 @@ const exportCards = async () => {
             search-placeholder="搜索卡密、类型或使用者..."
             :disabled="!appStore.currentAppId"
             filter-variant="chips"
+            mobile-inline-controls
         >
             <template #filters>
                 <Select :model-value="statusFilter" @update:model-value="value => statusFilter = value as CardStatusFilter">
@@ -907,7 +908,7 @@ const exportCards = async () => {
                 </Select>
                 <button v-for="opt in statusOptions"
                     :key="opt.v" :data-testid="`card-status-filter-chip-${opt.v}`" @click="statusFilter = opt.v"
-                    :class="cn('hidden h-8 shrink-0 rounded-full px-3 text-xs font-medium transition-colors sm:inline-flex sm:items-center', statusFilter === opt.v ? 'bg-primary text-primary-foreground shadow-sm' : 'bg-muted/40 text-muted-foreground hover:bg-muted hover:text-foreground')">
+                    :class="cn('hidden shrink-0 rounded px-3 py-1 text-xs font-medium transition-colors sm:inline-flex sm:items-center', statusFilter === opt.v ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')">
                     {{ opt.l }}
                 </button>
                 <Button

@@ -177,6 +177,12 @@ function teleportedButtonByText(text: string) {
   return button
 }
 
+function appFilterActionButton(testId: string) {
+  const button = document.querySelector<HTMLButtonElement>(`#app-filter-actions [data-testid="${testId}"]`)
+  if (!button) throw new Error(`App filter action not found: ${testId}`)
+  return button
+}
+
 function inputByPlaceholder(wrapper: ReturnType<typeof mount>, placeholder: string) {
   const input = wrapper.findAll('input').find(item => item.attributes('placeholder') === placeholder)
   if (!input) throw new Error(`Input not found: ${placeholder}`)
@@ -208,7 +214,7 @@ describe('CompensationRecord', () => {
     vi.setSystemTime(new Date('2026-05-18T10:00:00Z'))
     setActivePinia(createPinia())
     localStorage.clear()
-    document.body.innerHTML = '<div id="page-header-actions"></div>'
+    document.body.innerHTML = '<div id="app-filter-actions"></div><div id="page-header-actions"></div>'
     vi.clearAllMocks()
     mockCompensationResponses()
     createObjectURL = vi.fn(() => 'blob:compensation-records')
@@ -265,23 +271,50 @@ describe('CompensationRecord', () => {
     expect(wrapper.text()).toContain('Auditor')
 
     expect(wrapper.get('[data-testid="compensation-toolbar"]').classes()).toEqual(expect.arrayContaining([
-      'flex-col',
+      'items-center',
+      'gap-2',
       'sm:flex-row'
     ]))
     expect(wrapper.get('[data-testid="compensation-search-field"]').classes()).toEqual(expect.arrayContaining([
-      'w-full',
+      'flex-1',
+      'min-w-0',
       'sm:flex-1'
     ]))
+    expect(wrapper.get('[data-testid="compensation-search-field"]').classes()).not.toContain('w-full')
     expect(wrapper.get('[data-testid="compensation-status-filters"]').classes()).toEqual(expect.arrayContaining([
-      'w-full',
-      'overflow-x-auto',
-      'gap-1.5',
-      '[scrollbar-width:none]',
+      'w-auto',
+      'shrink-0',
+      'gap-2',
+      'sm:gap-2',
+      'sm:rounded-lg',
+      'sm:border',
+      'sm:p-1',
       'sm:overflow-visible'
     ]))
+    expect(wrapper.get('[data-testid="compensation-status-filters"]').classes()).not.toContain('w-full')
+    const desktopExportButton = teleportedButtonByText('导出')
+    expect(desktopExportButton.classList.contains('hidden')).toBe(true)
+    expect(desktopExportButton.classList.contains('sm:inline-flex')).toBe(true)
+    const refreshButton = teleportedButtonByText('刷新')
+    expect(refreshButton.classList.contains('hidden')).toBe(true)
+    expect(refreshButton.classList.contains('sm:inline-flex')).toBe(true)
+    const desktopCreateButton = teleportedButtonByText('新建补偿')
+    expect(desktopCreateButton.classList.contains('hidden')).toBe(true)
+    expect(desktopCreateButton.classList.contains('sm:inline-flex')).toBe(true)
+    expect(appFilterActionButton('compensation-mobile-export-button').classList.contains('sm:hidden')).toBe(true)
+    expect(appFilterActionButton('compensation-mobile-create-button').classList.contains('sm:hidden')).toBe(true)
+    expect(wrapper.get('[data-testid="compensation-status-filter-select"]').classes()).toEqual(expect.arrayContaining([
+      'w-24',
+      'shrink-0',
+      'sm:hidden'
+    ]))
+    expect(wrapper.get('[data-testid="compensation-status-filter-chip-approved"]').classes()).toEqual(expect.arrayContaining([
+      'hidden',
+      'rounded',
+      'sm:inline-flex'
+    ]))
+    expect(wrapper.get('[data-testid="compensation-status-filter-chip-approved"]').classes()).not.toContain('rounded-full')
     expect(wrapper.get('[data-testid="compensation-status-filters"]').classes()).toContain('[&::-webkit-scrollbar]:hidden')
-    expect(wrapper.get('[data-testid="compensation-status-filters"]').classes()).not.toContain('border')
-    expect(wrapper.get('[data-testid="compensation-status-filters"]').classes()).not.toContain('rounded-lg')
     expect(wrapper.get('[data-testid="compensation-table-card"]').classes()).toEqual(expect.arrayContaining([
       'hidden',
       'sm:block'

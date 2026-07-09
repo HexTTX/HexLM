@@ -213,6 +213,27 @@ describe('SessionMonitor', () => {
       'shrink-0',
       'sm:hidden'
     ]))
+    expect(wrapper.get('[data-testid="list-search-field"]').classes()).toEqual(expect.arrayContaining([
+      'flex-1',
+      'sm:min-w-[220px]'
+    ]))
+    expect(wrapper.get('[data-testid="list-search-field"]').classes()).not.toContain('w-full')
+    expect(wrapper.get('[data-testid="list-search-filters"]').classes()).toEqual(expect.arrayContaining([
+      'w-auto',
+      'shrink-0',
+      'gap-2',
+      'sm:gap-2',
+      'sm:rounded-lg',
+      'sm:border',
+      'sm:p-1'
+    ]))
+    expect(wrapper.get('[data-testid="list-search-filters"]').classes()).not.toContain('w-full')
+    expect(wrapper.get('[data-testid="session-status-filter-chip-online"]').classes()).toEqual(expect.arrayContaining([
+      'hidden',
+      'rounded',
+      'sm:inline-flex'
+    ]))
+    expect(wrapper.get('[data-testid="session-status-filter-chip-online"]').classes()).not.toContain('rounded-full')
     const firstSessionCard = wrapper.findAll('[data-testid="session-card"]')[0]!
     expect(firstSessionCard.classes()).toEqual(expect.arrayContaining([
       'p-3',

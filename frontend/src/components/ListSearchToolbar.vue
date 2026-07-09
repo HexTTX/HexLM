@@ -10,9 +10,11 @@ const props = withDefaults(defineProps<{
     searchPlaceholder: string;
     disabled?: boolean;
     filterVariant?: 'segmented' | 'chips';
+    mobileInlineControls?: boolean;
 }>(), {
     disabled: false,
     filterVariant: 'segmented',
+    mobileInlineControls: false,
 });
 
 const emit = defineEmits<{
@@ -23,11 +25,31 @@ const searchValue = computed({
     get: () => props.modelValue,
     set: (value: string) => emit('update:modelValue', value),
 });
+
+const searchFieldClasses = computed(() => [
+    'relative min-w-0 sm:min-w-[220px] sm:flex-1',
+    props.mobileInlineControls ? 'flex-1' : 'w-full flex-none',
+]);
+
+const filterClasses = computed(() => {
+    if (props.filterVariant === 'chips') {
+        return [
+            'flex items-center',
+            props.mobileInlineControls
+                ? 'w-auto shrink-0 gap-2 py-0.5 sm:w-auto sm:gap-2 sm:rounded-lg sm:border sm:p-1 sm:overflow-visible [&::-webkit-scrollbar]:hidden'
+                : '-mx-1 w-full gap-1.5 overflow-x-auto px-1 py-0.5 [scrollbar-width:none] sm:mx-0 sm:w-auto sm:overflow-visible sm:px-0 [&::-webkit-scrollbar]:hidden',
+        ];
+    }
+
+    return [
+        'flex w-full flex-wrap items-center gap-2 border rounded-lg p-1 sm:w-auto',
+    ];
+});
 </script>
 
 <template>
     <div class="flex flex-wrap items-stretch gap-2 sm:items-center" :class="{ 'opacity-50 pointer-events-none': disabled }">
-        <div data-testid="list-search-field" class="relative w-full min-w-0 flex-none sm:min-w-[220px] sm:flex-1">
+        <div data-testid="list-search-field" :class="searchFieldClasses">
             <Search class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
             <Input
                 :id="searchId"
@@ -41,12 +63,7 @@ const searchValue = computed({
         <div
             v-if="$slots.filters"
             data-testid="list-search-filters"
-            :class="[
-                'flex w-full items-center gap-1.5',
-                filterVariant === 'chips'
-                    ? '-mx-1 overflow-x-auto px-1 py-0.5 [scrollbar-width:none] sm:mx-0 sm:w-auto sm:overflow-visible sm:px-0 [&::-webkit-scrollbar]:hidden'
-                    : 'flex-wrap gap-2 border rounded-lg p-1 sm:w-auto'
-            ]"
+            :class="filterClasses"
         >
             <slot name="filters" />
         </div>
