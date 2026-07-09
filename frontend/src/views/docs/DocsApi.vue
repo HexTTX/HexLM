@@ -522,6 +522,10 @@ const toggleGroup = (id: string) => {
 const isGroupExpanded = (id: string) =>
     isSearchActive.value || expandedGroups.value.includes(id);
 
+const toggleErrorCodesTab = () => {
+    activeTab.value = activeTab.value === 'errors' ? 'endpoints' : 'errors';
+};
+
 const selectEndpoint = (endpoint: ApiEndpoint) => {
     selectedEndpoint.value = endpoint;
 };
@@ -622,7 +626,7 @@ onMounted(() => {
                             size="sm"
                             class="h-9 w-9 shrink-0 px-0"
                             :class="activeTab === 'errors' ? 'border-primary bg-primary/10 text-primary' : ''"
-                            @click="activeTab = 'errors'"
+                            @click="toggleErrorCodesTab"
                             label="状态码"
                         >
                             <AlertCircle class="w-3.5 h-3.5" />
@@ -887,8 +891,8 @@ onMounted(() => {
                                  <h4 class="font-bold flex items-center">
                                      <AlertCircle class="w-4 h-4 mr-2 text-amber-500" /> 状态码说明
                                  </h4>
-                                 <div data-testid="docs-api-error-actions" class="grid grid-cols-2 gap-2 sm:flex sm:items-center">
-                                     <div data-testid="docs-api-app-select-trigger" class="col-span-2 w-full sm:col-span-1 sm:w-48">
+                                 <div data-testid="docs-api-error-actions" class="grid grid-cols-[minmax(0,1fr)_auto] gap-2 sm:flex sm:items-center">
+                                     <div data-testid="docs-api-app-select-trigger" class="min-w-0 w-full sm:w-48">
                                          <Select v-model="selectedAppId">
                                              <SelectTrigger class="h-8 w-full">
                                                  <SelectValue placeholder="选择应用查看映射" />
@@ -901,27 +905,30 @@ onMounted(() => {
                                              </SelectContent>
                                          </Select>
                                      </div>
+                                     <Button
+                                         data-testid="docs-api-refresh-status-button"
+                                         variant="outline"
+                                         size="sm"
+                                         class="order-2 h-8 w-8 shrink-0 justify-center px-0 sm:order-3 sm:w-auto sm:px-3"
+                                         @click="selectedAppId === '__global__' ? refreshApps() : refreshMappings()"
+                                         :disabled="loadingMappings"
+                                     >
+                                         <RefreshCw class="w-3 h-3 sm:mr-1" :class="{ 'animate-spin': loadingMappings }" />
+                                         <span data-testid="docs-api-refresh-status-label" class="sr-only sm:not-sr-only">
+                                             {{ selectedAppId === '__global__' ? '刷新应用' : '刷新映射' }}
+                                         </span>
+                                     </Button>
                                      <Button 
                                          v-if="selectedAppId !== '__global__'" 
                                          variant="outline" 
                                          size="sm" 
-                                         class="h-8 w-full justify-center sm:w-auto"
+                                         class="order-3 col-span-2 h-8 w-full justify-center sm:order-2 sm:col-span-1 sm:w-auto"
                                          @click="generateMappings"
                                          :disabled="generating"
                                      >
                                          <Shuffle v-if="!generating" class="w-3 h-3 mr-1" />
                                          <RefreshCw v-else class="w-3 h-3 mr-1 animate-spin" />
                                          生成随机映射
-                                     </Button>
-                                     <Button
-                                         variant="outline"
-                                         size="sm"
-                                         class="h-8 w-full justify-center sm:w-auto"
-                                         @click="selectedAppId === '__global__' ? refreshApps() : refreshMappings()"
-                                         :disabled="loadingMappings"
-                                     >
-                                         <RefreshCw class="w-3 h-3 mr-1" :class="{ 'animate-spin': loadingMappings }" />
-                                         {{ selectedAppId === '__global__' ? '刷新应用' : '刷新映射' }}
                                      </Button>
                                  </div>
                              </div>

@@ -349,6 +349,26 @@ describe('DocsApi', () => {
     expect(wrapper.text()).toContain('全局（原始状态码）')
     expect(wrapper.text()).toContain('100')
     expect(wrapper.text()).toContain('参数错误')
+    expect(wrapper.get('[data-testid="docs-api-error-actions"]').classes()).toEqual(expect.arrayContaining([
+      'grid',
+      'grid-cols-[minmax(0,1fr)_auto]',
+      'sm:flex'
+    ]))
+    expect(wrapper.get('[data-testid="docs-api-app-select-trigger"]').classes()).toEqual(expect.arrayContaining([
+      'min-w-0',
+      'w-full',
+      'sm:w-48'
+    ]))
+    expect(wrapper.get('[data-testid="docs-api-refresh-status-button"]').classes()).toEqual(expect.arrayContaining([
+      'w-8',
+      'px-0',
+      'sm:w-auto',
+      'sm:px-3'
+    ]))
+    expect(wrapper.get('[data-testid="docs-api-refresh-status-label"]').classes()).toEqual(expect.arrayContaining([
+      'sr-only',
+      'sm:not-sr-only'
+    ]))
 
     await wrapper.find('select').setValue('app-1')
     await flushPromises()
@@ -362,19 +382,29 @@ describe('DocsApi', () => {
       'flex-col',
       'sm:flex-row'
     ]))
-    expect(wrapper.get('[data-testid="docs-api-error-actions"]').classes()).toEqual(expect.arrayContaining([
-      'grid',
-      'grid-cols-2',
-      'sm:flex'
-    ]))
-    expect(wrapper.get('[data-testid="docs-api-app-select-trigger"]').classes()).toEqual(expect.arrayContaining([
-      'w-full',
-      'sm:w-48'
-    ]))
     expect(wrapper.get('[data-testid="docs-api-error-code-grid"]').classes()).toEqual(expect.arrayContaining([
       'grid-cols-1',
       'sm:grid-cols-2'
     ]))
+  })
+
+  it('toggles status code panel from the sidebar action', async () => {
+    const wrapper = await mountDocsApi()
+
+    const button = statusCodeButton(wrapper)
+    await button.trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('状态码说明')
+    expect(button.classes()).toContain('border-primary')
+
+    await button.trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('接口列表')
+    expect(wrapper.text()).toContain('响应示例')
+    expect(wrapper.text()).not.toContain('状态码说明')
+    expect(button.classes()).not.toContain('border-primary')
   })
 
   it('generates saves and deletes status code mappings', async () => {
