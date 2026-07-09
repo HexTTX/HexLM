@@ -164,6 +164,67 @@ describe('DocsSdk', () => {
     expect(wrapper.text()).toContain('新增云存储 helper')
   })
 
+  it('adapts sdk docs layout for mobile without widening the page', async () => {
+    const wrapper = await mountDocsSdk()
+
+    expect(wrapper.get('[data-testid="docs-sdk-page"]').classes()).toEqual(expect.arrayContaining([
+      'p-3',
+      'md:p-4',
+      'space-y-3',
+      'md:space-y-4'
+    ]))
+    expect(wrapper.get('[data-testid="docs-sdk-summary-row"]').classes()).toEqual(expect.arrayContaining([
+      'gap-3',
+      'sm:items-start'
+    ]))
+    expect(wrapper.get('[data-testid="docs-sdk-summary-heading"]').classes()).toEqual(expect.arrayContaining([
+      'flex-wrap',
+      'min-w-0'
+    ]))
+    expect(wrapper.get('[data-testid="docs-sdk-refresh-button"]').classes()).toEqual(expect.arrayContaining([
+      'w-8',
+      'px-0',
+      'sm:w-auto',
+      'sm:px-3'
+    ]))
+    expect(wrapper.get('[data-testid="docs-sdk-refresh-label"]').classes()).toEqual(expect.arrayContaining([
+      'hidden',
+      'sm:inline'
+    ]))
+
+    expect(wrapper.get('[data-testid="docs-sdk-list-grid"]').classes()).toEqual(expect.arrayContaining([
+      'grid-cols-1',
+      'md:grid-cols-2'
+    ]))
+    const csharpCard = sdkCard(wrapper, 'C# SDK')
+    expect(csharpCard.get('[data-testid="docs-sdk-card-header"]').classes()).toEqual(expect.arrayContaining([
+      'gap-3',
+      'min-w-0'
+    ]))
+    expect(csharpCard.get('[data-testid="docs-sdk-card-title"]').classes()).toEqual(expect.arrayContaining([
+      'min-w-0'
+    ]))
+    expect(csharpCard.get('[data-testid="docs-sdk-card-actions"]').classes()).toEqual(expect.arrayContaining([
+      'min-w-0'
+    ]))
+
+    const installRow = wrapper.get('[data-testid="docs-sdk-install-row-CSharp"]')
+    expect(installRow.classes()).toEqual(expect.arrayContaining(['min-w-0']))
+    expect(installRow.get('pre').classes()).toEqual(expect.arrayContaining([
+      'min-w-0',
+      'overflow-x-auto'
+    ]))
+
+    expect(wrapper.get('[data-testid="docs-sdk-changelog-item"]').classes()).toEqual(expect.arrayContaining([
+      'flex-col',
+      'sm:flex-row'
+    ]))
+    expect(wrapper.get('[data-testid="docs-sdk-changelog-meta"]').classes()).toEqual(expect.arrayContaining([
+      'justify-between',
+      'sm:contents'
+    ]))
+  })
+
   it('prioritizes selected sdk and shows selected badge', async () => {
     route.params = { id: 'python' }
 
