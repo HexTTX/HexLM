@@ -161,6 +161,15 @@ describe('SessionMonitor', () => {
     document.body.innerHTML = '<div id="page-header-actions"></div><div id="page-footer-actions"></div>'
     vi.clearAllMocks()
     vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    Object.defineProperty(window, 'matchMedia', {
+      writable: true,
+      value: vi.fn().mockImplementation((query: string) => ({
+        matches: query === '(max-width: 639px)',
+        media: query,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn()
+      }))
+    })
     mockSessionResponses()
     mockedApiPost.mockResolvedValue({ data: {} })
   })
@@ -205,6 +214,7 @@ describe('SessionMonitor', () => {
       'space-y-3',
       'sm:space-y-4'
     ]))
+    expect(searchInput(wrapper).attributes('placeholder')).toBe('搜索会话...')
     const refreshButton = buttonByText(wrapper, '刷新').element
     expect(refreshButton.classList.contains('hidden')).toBe(true)
     expect(refreshButton.classList.contains('sm:inline-flex')).toBe(true)
@@ -243,11 +253,58 @@ describe('SessionMonitor', () => {
       'flex-col',
       'sm:flex-row'
     ]))
+    expect(firstSessionCard.get('[data-testid="session-card-body"]').classes()).toEqual(expect.arrayContaining([
+      'w-full',
+      'sm:w-auto'
+    ]))
     expect(firstSessionCard.get('[data-testid="session-card-metrics"]').classes()).toEqual(expect.arrayContaining([
       'grid',
       'grid-cols-[minmax(0,1fr)_auto]',
       'sm:flex'
     ]))
+    expect(firstSessionCard.get('[data-testid="session-card-actions"]').classes()).toEqual(expect.arrayContaining([
+      'absolute',
+      'right-2.5',
+      'top-2.5',
+      'sm:static'
+    ]))
+    expect(firstSessionCard.get('[data-testid="session-card-status-badge"]').classes()).toEqual(expect.arrayContaining([
+      'absolute',
+      'right-11',
+      'top-3',
+      'sm:static'
+    ]))
+    expect(firstSessionCard.get('[data-testid="session-card-compact-details"]').classes()).toContain('sm:hidden')
+    expect(firstSessionCard.get('[data-testid="session-card-device-location-row"]').classes()).toEqual(expect.arrayContaining([
+      'w-full',
+      'grid-cols-[minmax(0,1fr)_max-content]',
+      'sm:w-auto'
+    ]))
+    expect(firstSessionCard.get('[data-testid="session-card-mobile-location"]').classes()).toContain('justify-end')
+    const mobileLocationClass = String(firstSessionCard.findComponent(IPLocationText).props('class') ?? '')
+    expect(mobileLocationClass).toContain('px-0')
+    expect(mobileLocationClass).toContain('py-0')
+    expect(firstSessionCard.get('[data-testid="session-card-mobile-active"]').classes()).toContain('text-right')
+    expect(firstSessionCard.get('[data-testid="session-card-compact-details"]').text()).toContain('活跃于')
+    expect(firstSessionCard.get('[data-testid="session-card-compact-details"]').text()).not.toContain('版本')
+    expect(firstSessionCard.find('[data-testid="session-card-expanded-details"]').exists()).toBe(false)
+    await firstSessionCard.trigger('click')
+    const expandedDetails = firstSessionCard.get('[data-testid="session-card-expanded-details"]')
+    expect(expandedDetails.classes()).toEqual(expect.arrayContaining([
+      'grid-cols-2',
+      'rounded-md'
+    ]))
+    expect(expandedDetails.text()).toContain('IP')
+    expect(expandedDetails.text()).toContain('版本')
+    expect(expandedDetails.text()).toContain('会话')
+    expect(expandedDetails.text()).toContain('设备ID')
+    expect(expandedDetails.text()).not.toContain('登录')
+    expect(expandedDetails.findAll('[data-testid="session-card-expanded-right"]').every(item => item.classes().includes('text-right'))).toBe(true)
+    expect(expandedDetails.get('[data-testid="session-card-expanded-version"]').classes()).not.toContain('text-green-600')
+    const secondSessionCard = wrapper.findAll('[data-testid="session-card"]')[1]!
+    await secondSessionCard.trigger('click')
+    expect(firstSessionCard.find('[data-testid="session-card-expanded-details"]').exists()).toBe(false)
+    expect(secondSessionCard.find('[data-testid="session-card-expanded-details"]').exists()).toBe(true)
   })
 
   it('reloads sessions with keyword and status filters', async () => {

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { Search } from 'lucide-vue-next';
 import { Input } from '@/components/ui/input';
 
@@ -8,6 +8,7 @@ const props = withDefaults(defineProps<{
     searchId: string;
     searchLabel: string;
     searchPlaceholder: string;
+    mobileSearchPlaceholder?: string;
     disabled?: boolean;
     filterVariant?: 'segmented' | 'chips';
     mobileInlineControls?: boolean;
@@ -21,10 +22,34 @@ const emit = defineEmits<{
     'update:modelValue': [value: string];
 }>();
 
+const isMobileViewport = ref(false);
+let mobileMediaQuery: MediaQueryList | null = null;
+
+const updateMobileViewport = () => {
+    isMobileViewport.value = Boolean(mobileMediaQuery?.matches);
+};
+
+onMounted(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    mobileMediaQuery = window.matchMedia('(max-width: 639px)');
+    updateMobileViewport();
+    mobileMediaQuery.addEventListener?.('change', updateMobileViewport);
+});
+
+onUnmounted(() => {
+    mobileMediaQuery?.removeEventListener?.('change', updateMobileViewport);
+});
+
 const searchValue = computed({
     get: () => props.modelValue,
     set: (value: string) => emit('update:modelValue', value),
 });
+
+const searchPlaceholderText = computed(() => (
+    isMobileViewport.value && props.mobileSearchPlaceholder
+        ? props.mobileSearchPlaceholder
+        : props.searchPlaceholder
+));
 
 const searchFieldClasses = computed(() => [
     'relative min-w-0 sm:min-w-[220px] sm:flex-1',
@@ -61,7 +86,7 @@ const filterClasses = computed(() => {
                 :id="searchId"
                 v-model="searchValue"
                 :aria-label="searchLabel"
-                :placeholder="searchPlaceholder"
+                :placeholder="searchPlaceholderText"
                 class="h-9 pl-9"
                 :disabled="disabled"
             />

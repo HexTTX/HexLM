@@ -121,6 +121,7 @@ const selectedSession = ref<Session | null>(null);
 const showKickDialog = ref(false);
 const kickTarget = ref<Session | null>(null);
 const kickingSession = ref(false);
+const expandedMobileSessionId = ref<string | null>(null);
 
 
 const filteredSessions = computed(() => sessions.value);
@@ -129,6 +130,12 @@ const sessionListLabel = computed(() => {
     if (statusFilter.value === 'offline') return '离线会话';
     return '会话';
 });
+
+const toggleMobileSession = (sessionId: string) => {
+    expandedMobileSessionId.value = expandedMobileSessionId.value === sessionId ? null : sessionId;
+};
+
+const isMobileSessionExpanded = (sessionId: string) => expandedMobileSessionId.value === sessionId;
 
 const loadSessions = async (refresh = false) => {
     if (!appStore.currentAppId) {
@@ -406,6 +413,7 @@ const showHelp = () => {
             search-id="session-search"
             search-label="搜索会话"
             search-placeholder="搜索用户名、设备、IP地址..."
+            mobile-search-placeholder="搜索会话..."
             :disabled="!appStore.currentAppId"
             filter-variant="chips"
             mobile-inline-controls
@@ -461,14 +469,16 @@ const showHelp = () => {
                         :key="session.id"
                         data-testid="session-card"
                         :class="cn(
-                            'group p-3 hover:bg-muted/30 hover:scale-[1.002] transition-all duration-200 sm:p-4',
+                            'group relative p-3 hover:bg-muted/30 hover:scale-[1.002] transition-all duration-200 sm:p-4',
                             'border-b last:border-b-0',
                             session.status === 'online' && 'border-l-4 border-l-green-500'
                         )"
+                        :aria-expanded="isMobileSessionExpanded(session.id)"
+                        @click="toggleMobileSession(session.id)"
                     >
-                        <div data-testid="session-card-main" class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
-                            <div class="min-w-0">
-                                <div class="flex items-center gap-2">
+                        <div data-testid="session-card-main" class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+                            <div data-testid="session-card-body" class="w-full min-w-0 sm:w-auto">
+                                <div class="flex items-start gap-2 pr-9 sm:items-center sm:pr-0">
                                     <div class="relative min-w-0">
                                         <UserIdentity
                                             :seed="session.user_id"
@@ -480,23 +490,37 @@ const showHelp = () => {
                                         />
                                         <span :class="cn('absolute left-7 top-7 w-3 h-3 rounded-full border-2 border-background', statusConfig[session.status].dot)"></span>
                                     </div>
-                                    <Badge :class="cn('text-[10px] h-5', statusConfig[session.status].bg, statusConfig[session.status].color)">
+                                    <Badge
+                                        data-testid="session-card-status-badge"
+                                        :class="cn('absolute right-11 top-3 h-5 text-[10px] sm:static', statusConfig[session.status].bg, statusConfig[session.status].color)"
+                                    >
                                         {{ statusConfig[session.status].label }}
                                     </Badge>
                                 </div>
-                                <div class="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-muted-foreground">
-                                    <span class="flex items-center">
+                                <div data-testid="session-card-device-location-row" class="mt-1 grid w-full grid-cols-[minmax(0,1fr)_max-content] items-center gap-3 text-[11px] text-muted-foreground sm:mt-1 sm:flex sm:w-auto sm:gap-x-4">
+                                    <span class="flex min-w-0 items-center truncate">
                                         <component :is="deviceIcons[session.device_type]" class="w-3 h-3 mr-1" /> {{ session.device }}
                                     </span>
-                                    <span class="flex items-center">
+                                    <span data-testid="session-card-mobile-location" class="flex min-w-0 items-center justify-end truncate text-right sm:justify-start sm:text-left">
                                         <Globe class="w-3 h-3 mr-1" />
-                                        <IPLocationText :ip="session.ip" :location="session.location" :carrier="session.carrier" location-only />
+                                        <IPLocationText :ip="session.ip" :location="session.location" :carrier="session.carrier" location-only class="px-0 py-0" />
+                                    </span>
+                                </div>
+                                <div data-testid="session-card-compact-details" class="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-xs sm:hidden">
+                                    <span class="flex min-w-0 items-center truncate text-blue-600">
+                                        <Clock class="w-3.5 h-3.5 mr-1 shrink-0" /> 时长 {{ formatDuration(session.duration) }}
+                                    </span>
+                                    <span data-testid="session-card-mobile-active" class="min-w-0 truncate text-right text-[10px] text-muted-foreground">
+                                        活跃于 {{ getTimeSince(session.last_active) }}
+                                    </span>
+                                    <span class="col-span-2 truncate text-[10px] text-muted-foreground">
+                                        登录于 {{ formatDateTime(session.login_at) }}
                                     </span>
                                 </div>
                             </div>
 
                             <div data-testid="session-card-metrics" class="grid w-full shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-3 sm:flex sm:w-auto sm:justify-end sm:gap-6">
-                                <div class="min-w-0 text-left sm:text-right">
+                                <div class="hidden min-w-0 text-left sm:block sm:text-right">
                                     <div class="flex flex-col items-start gap-1 text-sm sm:flex-row sm:items-center sm:justify-end sm:gap-3">
                                         <span class="flex items-center text-blue-600">
                                             <Clock class="w-3.5 h-3.5 mr-1" /> 时长 {{ formatDuration(session.duration) }}
@@ -509,21 +533,37 @@ const showHelp = () => {
                                         活跃于 {{ getTimeSince(session.last_active) }}
                                     </p>
                                 </div>
-                                <DropdownMenu>
-                                    <TooltipDropdownMenuTriggerButton label="更多操作" class="h-8 w-8 opacity-100 transition-opacity sm:opacity-0 sm:group-hover:opacity-100">
-                                        <MoreHorizontal class="w-4 h-4" />
-                                    </TooltipDropdownMenuTriggerButton>
-                                    <DropdownMenuContent align="end">
-                                        <DropdownMenuItem @click="viewDetail(session)">
-                                            <Eye class="w-4 h-4 mr-2" /> 查看详情
-                                        </DropdownMenuItem>
-                                        <DropdownMenuSeparator />
-                                        <DropdownMenuItem @click="confirmKick(session)" class="text-destructive">
-                                            <LogOut class="w-4 h-4 mr-2" /> 强制下线
-                                        </DropdownMenuItem>
-                                    </DropdownMenuContent>
-                                </DropdownMenu>
+                                <div data-testid="session-card-actions" class="absolute right-2.5 top-2.5 sm:static" @click.stop>
+                                    <DropdownMenu>
+                                        <TooltipDropdownMenuTriggerButton label="更多操作" class="h-8 w-8 opacity-100 transition-opacity sm:opacity-0 sm:group-hover:opacity-100">
+                                            <MoreHorizontal class="w-4 h-4" />
+                                        </TooltipDropdownMenuTriggerButton>
+                                        <DropdownMenuContent align="end">
+                                            <DropdownMenuItem @click="viewDetail(session)">
+                                                <Eye class="w-4 h-4 mr-2" /> 查看详情
+                                            </DropdownMenuItem>
+                                            <DropdownMenuSeparator />
+                                            <DropdownMenuItem @click="confirmKick(session)" class="text-destructive">
+                                                <LogOut class="w-4 h-4 mr-2" /> 强制下线
+                                            </DropdownMenuItem>
+                                        </DropdownMenuContent>
+                                    </DropdownMenu>
+                                </div>
                             </div>
+                        </div>
+                        <div
+                            v-if="isMobileSessionExpanded(session.id)"
+                            data-testid="session-card-expanded-details"
+                            class="mt-2 grid grid-cols-2 gap-x-3 gap-y-2 rounded-md bg-background/35 px-2.5 py-2 text-xs text-muted-foreground sm:hidden"
+                        >
+                            <span class="min-w-0 truncate">IP {{ session.ip }}</span>
+                            <span data-testid="session-card-expanded-right" class="min-w-0 truncate text-right">
+                                <span data-testid="session-card-expanded-version">
+                                    版本 {{ session.version }}
+                                </span>
+                            </span>
+                            <span class="min-w-0 truncate">会话 {{ session.session_id || session.id }}</span>
+                            <span data-testid="session-card-expanded-right" class="min-w-0 truncate text-right">设备ID {{ session.device_id || '-' }}</span>
                         </div>
                     </div>
                 </CardContent>
