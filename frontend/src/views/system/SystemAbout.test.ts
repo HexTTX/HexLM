@@ -89,6 +89,13 @@ describe('SystemAbout', () => {
     const wrapper = await mountSystemAbout()
 
     expect(wrapper.get('[data-testid="system-about-page"]').classes()).toEqual(expect.arrayContaining(['p-3', 'md:p-4']))
+    expect(wrapper.get('[data-testid="system-about-hero-content"]').classes()).toEqual(expect.arrayContaining(['p-4', 'md:p-6']))
+    expect(wrapper.get('[data-testid="system-about-hero-layout"]').classes()).toEqual(expect.arrayContaining(['flex-col', 'md:flex-row']))
+    expect(wrapper.get('[data-testid="system-about-refresh"]').classes()).toEqual(expect.arrayContaining(['hidden', 'md:inline-flex']))
+    expect(wrapper.get('[data-testid="system-about-meta-grid"]').classes()).toEqual(expect.arrayContaining(['grid-cols-2', 'md:flex']))
+    expect(wrapper.get('[data-testid="system-about-feature-grid"]').classes()).toEqual(expect.arrayContaining(['grid-cols-2', 'md:grid-cols-4']))
+    expect(wrapper.get('[data-testid="system-about-tech-grid"]').classes()).toEqual(expect.arrayContaining(['grid-cols-1', 'sm:grid-cols-2']))
+    expect(wrapper.get('[data-testid="system-about-links-grid"]').classes()).toEqual(expect.arrayContaining(['grid-cols-1', 'md:grid-cols-4']))
     expect(mockedApiGet).toHaveBeenCalledWith('system/about')
     expect(wrapper.text()).toContain('HexLM')
     expect(wrapper.text()).toContain('v3.3.0')
