@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ref } from 'vue';
 import { Ban, CheckSquare, Clock, Eye, KeyRound, Mail, Monitor, MoreHorizontal, RefreshCw, Square, Zap } from 'lucide-vue-next';
 import { Badge } from '@/components/ui/badge';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, TooltipDropdownMenuTriggerButton } from '@/components/ui/dropdown-menu';
@@ -22,10 +23,14 @@ const emit = defineEmits<{
     'toggle-ban': [user: LicenseUser];
 }>();
 
+const isMobileSummaryExpanded = ref(false);
+
 const handleRowClick = () => {
     if (props.isManageMode) {
         emit('select', props.user.id);
+        return;
     }
+    isMobileSummaryExpanded.value = !isMobileSummaryExpanded.value;
 };
 </script>
 
@@ -33,9 +38,11 @@ const handleRowClick = () => {
     <div
         data-testid="license-user-row"
         @click="handleRowClick"
+        :aria-expanded="isMobileSummaryExpanded"
         :class="cn(
             'px-3 py-2.5 hover:bg-muted/30 transition-colors',
             isManageMode && 'cursor-pointer',
+            !isManageMode && 'max-sm:cursor-pointer',
             isManageMode && isSelected && 'bg-primary/5 border-l-4 border-l-primary'
         )"
     >
@@ -61,46 +68,56 @@ const handleRowClick = () => {
             </div>
 
             <div data-testid="user-name-cell" class="min-w-0">
-                <div class="truncate font-semibold text-foreground">{{ user.username }}</div>
+                <div class="flex min-w-0 items-center gap-2">
+                    <span class="truncate font-semibold text-foreground">{{ user.username }}</span>
+                </div>
                 <div class="flex items-center text-[11px] text-muted-foreground">
                     <Monitor class="mr-1 h-3 w-3 shrink-0" />
                     <span class="truncate">{{ user.device_id || '未绑定' }}</span>
                 </div>
             </div>
 
-            <div data-testid="user-email-cell" class="flex min-w-0 items-center text-muted-foreground max-xl:col-span-2 max-sm:col-span-3">
+            <div data-testid="user-email-cell" class="flex min-w-0 items-center text-muted-foreground max-xl:col-span-2 max-sm:hidden">
                 <Mail class="mr-1.5 h-3.5 w-3.5 shrink-0" />
                 <span class="truncate">{{ user.email || '未设置' }}</span>
             </div>
 
-            <div data-testid="user-badge-cell">
+            <div data-testid="user-badge-cell" class="max-sm:hidden">
                 <Badge v-if="user.vip_level > 0" variant="outline" class="h-5 text-[10px] text-amber-600 border-amber-500/30">
                     {{ vipLabels[user.vip_level] || `VIP${user.vip_level}` }}
                 </Badge>
                 <span v-else class="text-xs text-muted-foreground">-</span>
             </div>
 
-            <div data-testid="user-status-cell">
+            <div data-testid="user-status-cell" class="max-sm:hidden">
                 <Badge :class="cn('h-5 text-[10px]', userStatusConfig[user.status]?.bg, userStatusConfig[user.status]?.color)">
                     {{ userStatusConfig[user.status]?.label || user.status }}
                 </Badge>
             </div>
 
-            <div data-testid="user-time-cell" class="flex items-center text-blue-600">
+            <div data-testid="user-time-cell" class="flex items-center text-blue-600 max-sm:hidden">
                 <Clock class="mr-1 h-3.5 w-3.5 shrink-0" />
                 <span class="truncate">{{ formatTime(user.balance_time) }}</span>
             </div>
 
-            <div data-testid="user-points-cell" class="flex items-center text-green-600">
+            <div data-testid="user-points-cell" class="flex items-center text-green-600 max-sm:hidden">
                 <Zap class="mr-1 h-3.5 w-3.5 shrink-0" />
                 <span class="truncate">{{ user.balance_points }} 点</span>
             </div>
 
-            <div data-testid="user-last-login-cell" class="truncate text-xs text-muted-foreground max-sm:col-span-3">
+            <div data-testid="user-last-login-cell" class="truncate text-xs text-muted-foreground max-sm:hidden">
                 {{ user.last_login_at ? formatDateTime(user.last_login_at) : '从未登录' }}
             </div>
 
-            <div data-testid="user-actions-cell" class="flex justify-end max-sm:col-start-3 max-sm:row-start-1">
+            <div data-testid="user-actions-cell" class="flex justify-end max-sm:col-start-3 max-sm:row-start-1 max-sm:items-start max-sm:gap-1" @click.stop>
+                <div data-testid="user-mobile-actions" class="hidden items-center justify-end gap-1 max-sm:flex">
+                    <Badge
+                        data-testid="user-mobile-status-badge"
+                        :class="cn('hidden h-5 shrink-0 text-[10px]', 'max-sm:inline-flex', userStatusConfig[user.status]?.bg, userStatusConfig[user.status]?.color)"
+                    >
+                        {{ userStatusConfig[user.status]?.label || user.status }}
+                    </Badge>
+                </div>
                 <Transition name="list-row-actions-fade" mode="out-in">
                     <div
                         v-if="isManageMode"
@@ -137,6 +154,44 @@ const handleRowClick = () => {
                     </div>
                 </Transition>
             </div>
+
+            <div data-testid="user-mobile-contact" class="hidden min-w-0 items-center gap-2 text-xs text-muted-foreground max-sm:col-span-3 max-sm:flex">
+                <Mail class="mr-1.5 h-3.5 w-3.5 shrink-0" />
+                <span class="truncate">{{ user.email || '未设置' }}</span>
+            </div>
+
+            <Transition name="list-row-mobile-summary">
+                <div v-if="isMobileSummaryExpanded" data-testid="user-mobile-summary-panel" class="hidden rounded-lg bg-background/45 px-2.5 py-2 max-sm:col-span-3 max-sm:block">
+                    <div data-testid="user-mobile-summary-vip" class="mb-1.5 flex min-w-0 items-center justify-between gap-2 text-xs text-muted-foreground">
+                        <span class="shrink-0">会员</span>
+                        <Badge v-if="user.vip_level > 0" data-testid="user-mobile-vip-badge" variant="outline" class="h-5 shrink-0 text-[10px] text-amber-600 border-amber-500/30">
+                            {{ vipLabels[user.vip_level] || `VIP${user.vip_level}` }}
+                        </Badge>
+                        <Badge v-else data-testid="user-mobile-vip-badge" variant="outline" class="h-5 shrink-0 text-[10px] text-muted-foreground border-border/60">
+                            普通用户
+                        </Badge>
+                    </div>
+                    <div data-testid="user-mobile-balance-grid" class="hidden gap-2 max-sm:grid max-sm:grid-cols-2">
+                        <div data-testid="user-mobile-balance-points" class="flex min-w-0 items-center justify-between gap-2 rounded-md bg-background/35 px-2 py-1.5">
+                            <span class="shrink-0 text-[11px] text-muted-foreground">点数</span>
+                            <span class="flex min-w-0 items-center text-green-600">
+                                <Zap class="mr-1 h-3.5 w-3.5 shrink-0" />
+                                <span class="truncate">{{ user.balance_points }} 点</span>
+                            </span>
+                        </div>
+                        <div data-testid="user-mobile-balance-time" class="flex min-w-0 items-center justify-between gap-2 rounded-md bg-background/35 px-2 py-1.5">
+                            <span class="shrink-0 text-[11px] text-muted-foreground">时长</span>
+                            <span class="flex min-w-0 items-center text-blue-600">
+                                <Clock class="mr-1 h-3.5 w-3.5 shrink-0" />
+                                <span class="truncate">{{ formatTime(user.balance_time) }}</span>
+                            </span>
+                        </div>
+                    </div>
+                    <div data-testid="user-mobile-last-login" class="mt-1 truncate text-xs text-muted-foreground">
+                        最后登录: {{ user.last_login_at ? formatDateTime(user.last_login_at) : '从未登录' }}
+                    </div>
+                </div>
+            </Transition>
         </div>
     </div>
 </template>
@@ -145,7 +200,9 @@ const handleRowClick = () => {
 .list-row-select-fade-enter-active,
 .list-row-select-fade-leave-active,
 .list-row-actions-fade-enter-active,
-.list-row-actions-fade-leave-active {
+.list-row-actions-fade-leave-active,
+.list-row-mobile-summary-enter-active,
+.list-row-mobile-summary-leave-active {
     transition: opacity 160ms ease, transform 160ms ease;
 }
 
@@ -159,5 +216,11 @@ const handleRowClick = () => {
 .list-row-actions-fade-leave-to {
     opacity: 0;
     transform: translateX(6px);
+}
+
+.list-row-mobile-summary-enter-from,
+.list-row-mobile-summary-leave-to {
+    opacity: 0;
+    transform: translateY(-4px);
 }
 </style>

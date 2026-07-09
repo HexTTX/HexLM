@@ -3,7 +3,7 @@
  */
 
 // 用户状态
-export type UserStatus = 'active' | 'expired' | 'banned' | 'frozen' | 'hidden';
+export type UserStatus = 'active' | 'expired' | 'banned' | 'frozen' | 'hidden' | 'locked';
 
 // 用户信息
 export interface User {
@@ -128,7 +128,8 @@ export const userStatusConfig: Record<UserStatus, { label: string; color: string
     expired: { label: '已过期', color: 'text-amber-600', bg: 'bg-amber-500/10', border: 'border-amber-500/30' },
     banned: { label: '已封禁', color: 'text-red-600', bg: 'bg-red-500/10', border: 'border-red-500/30' },
     frozen: { label: '已冻结', color: 'text-blue-600', bg: 'bg-blue-500/10', border: 'border-blue-500/30' },
-    hidden: { label: '已隐藏', color: 'text-zinc-500', bg: 'bg-zinc-500/10', border: 'border-zinc-500/30' }
+    hidden: { label: '已隐藏', color: 'text-zinc-500', bg: 'bg-zinc-500/10', border: 'border-zinc-500/30' },
+    locked: { label: '锁定', color: 'text-sky-600', bg: 'bg-sky-500/10', border: 'border-sky-500/30' }
 };
 
 // VIP等级标签
