@@ -41,6 +41,12 @@ const filterClasses = computed(() => {
         ];
     }
 
+    if (props.mobileInlineControls) {
+        return [
+            'flex w-auto shrink-0 items-center gap-2 py-0.5 sm:w-auto sm:rounded-lg sm:border sm:p-1',
+        ];
+    }
+
     return [
         'flex w-full flex-wrap items-center gap-2 border rounded-lg p-1 sm:w-auto',
     ];

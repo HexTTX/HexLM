@@ -33,6 +33,7 @@ import type { Component } from 'vue';
 const toast = useToast();
 const appStore = useAppStore();
 const hasAppHeaderActions = typeof document !== 'undefined' && document.getElementById('app-header-actions') !== null;
+const hasAppFilterActions = typeof document !== 'undefined' && document.getElementById('app-filter-actions') !== null;
 
 const { moduleDisabled, moduleLoading, checkModuleStatus, goToAppConfig } = useModuleGate({
     disabledWhen: app => !app.cloud_enabled,
@@ -40,6 +41,7 @@ const { moduleDisabled, moduleLoading, checkModuleStatus, goToAppConfig } = useM
 });
 
 type FileCategory = 'image' | 'video' | 'audio' | 'document' | 'other';
+type FileCategoryFilter = 'all' | FileCategory;
 
 interface CloudStorageFile {
     id: string;
@@ -88,9 +90,9 @@ const loadError = ref('');
 const isRefreshing = ref(false);
 const syncing = ref(false);
 const searchQuery = ref('');
-const categoryFilter = ref<'all' | FileCategory>('all');
+const categoryFilter = ref<FileCategoryFilter>('all');
 
-const categoryOptions: Array<{ value: 'all' | FileCategory; label: string }> = [
+const categoryOptions: Array<{ value: FileCategoryFilter; label: string }> = [
     { value: 'all', label: '全部' },
     { value: 'image', label: '图片' },
     { value: 'document', label: '文档' },
@@ -340,13 +342,27 @@ onMounted(() => {
     <div v-else data-testid="cloud-storage-page" class="flex-1 overflow-y-auto p-3 md:p-4 space-y-3 md:space-y-4 animate-in fade-in duration-300">
         <Teleport to="#page-header-actions" defer>
             <div class="flex items-center gap-2">
-                <Button size="sm" variant="outline" class="h-8 text-xs" @click="refreshAll" :disabled="!appStore.currentAppId || syncing">
+                <Button size="sm" variant="outline" class="hidden h-8 text-xs sm:inline-flex" @click="refreshAll" :disabled="!appStore.currentAppId || syncing">
                     <RefreshCw :class="cn('w-3.5 h-3.5 mr-1.5', syncing && 'animate-spin')" /> 同步
                 </Button>
-                <Button size="sm" variant="outline" class="h-8 text-xs" @click="refreshFiles" :disabled="!appStore.currentAppId || isRefreshing || syncing">
+                <Button size="sm" variant="outline" class="hidden h-8 text-xs sm:inline-flex" @click="refreshFiles" :disabled="!appStore.currentAppId || isRefreshing || syncing">
                     <RefreshCw :class="cn('w-3.5 h-3.5 mr-1.5', isRefreshing && 'animate-spin')" /> 刷新
                 </Button>
             </div>
+        </Teleport>
+
+        <Teleport v-if="hasAppFilterActions" to="#app-filter-actions" defer>
+            <Button
+                data-testid="cloud-storage-mobile-sync-button"
+                variant="outline"
+                size="icon"
+                class="h-8 w-8 !flex-none sm:hidden"
+                aria-label="同步云端存档"
+                :disabled="!appStore.currentAppId || syncing"
+                @click="refreshAll"
+            >
+                <RefreshCw :class="cn('w-3.5 h-3.5', syncing && 'animate-spin')" />
+            </Button>
         </Teleport>
 
         <Teleport v-if="hasAppHeaderActions" to="#app-header-actions" defer>
@@ -369,12 +385,29 @@ onMounted(() => {
             search-label="搜索文件"
             search-placeholder="搜索文件名、路径或哈希..."
             :disabled="!appStore.currentAppId"
+            mobile-inline-controls
         >
             <template #filters>
+                <Select :model-value="categoryFilter" @update:model-value="value => categoryFilter = value as FileCategoryFilter">
+                    <SelectTrigger
+                        data-testid="cloud-storage-category-filter-select"
+                        class="h-9 w-24 shrink-0 border-muted/70 bg-muted/30 px-3 text-xs shadow-none hover:border-primary/30 hover:bg-muted/40 sm:hidden"
+                        aria-label="筛选文件分类"
+                        :disabled="!appStore.currentAppId"
+                    >
+                        <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent align="end" :class="['min-w-0', 'sm:min-w-32']">
+                        <SelectItem v-for="option in categoryOptions" :key="option.value" :value="option.value">
+                            {{ option.label }}
+                        </SelectItem>
+                    </SelectContent>
+                </Select>
                 <button v-for="option in categoryOptions"
                     :key="option.value"
+                    :data-testid="`cloud-storage-category-filter-chip-${option.value}`"
                     @click="categoryFilter = option.value"
-                    :class="cn('px-3 py-1 text-xs font-medium rounded transition-colors', categoryFilter === option.value ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')">
+                    :class="cn('hidden shrink-0 rounded px-3 py-1 text-xs font-medium transition-colors sm:inline-flex sm:items-center', categoryFilter === option.value ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')">
                     {{ option.label }}
                 </button>
             </template>

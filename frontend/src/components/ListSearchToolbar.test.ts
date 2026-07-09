@@ -100,4 +100,34 @@ describe('ListSearchToolbar', () => {
     expect(filters.classes()).not.toContain('border')
     expect(filters.classes()).not.toContain('rounded-lg')
   })
+
+  it('can keep filters inline with the search field on mobile', () => {
+    const wrapper = mount(ListSearchToolbar, {
+      props: {
+        modelValue: '',
+        searchId: 'inline-search',
+        searchLabel: '同排搜索',
+        searchPlaceholder: '输入关键词',
+        mobileInlineControls: true
+      },
+      slots: {
+        filters: '<button>全部</button><button>启用</button>'
+      }
+    })
+
+    expect(wrapper.get('[data-testid="list-search-field"]').classes()).toEqual(expect.arrayContaining([
+      'flex-1',
+      'sm:min-w-[220px]'
+    ]))
+    expect(wrapper.get('[data-testid="list-search-field"]').classes()).not.toContain('w-full')
+    expect(wrapper.get('[data-testid="list-search-filters"]').classes()).toEqual(expect.arrayContaining([
+      'w-auto',
+      'shrink-0',
+      'gap-2',
+      'sm:rounded-lg',
+      'sm:border',
+      'sm:p-1'
+    ]))
+    expect(wrapper.get('[data-testid="list-search-filters"]').classes()).not.toContain('w-full')
+  })
 })

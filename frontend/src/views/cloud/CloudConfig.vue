@@ -79,6 +79,11 @@ const loadError = ref('');
 const isRefreshing = ref(false);
 const searchQuery = ref('');
 const statusFilter = ref<ConfigStatusFilter>('all');
+const statusOptions: Array<{ value: ConfigStatusFilter; label: string }> = [
+    { value: 'all', label: '全部' },
+    { value: 'active', label: '启用' },
+    { value: 'inactive', label: '停用' },
+];
 
 // 加载配置
 const loadConfigs = async (refresh = false) => {
@@ -294,7 +299,7 @@ onMounted(() => {
         <!-- Teleport 按钮到 Tabs 右侧 -->
         <Teleport to="#page-header-actions">
             <div class="flex items-center gap-2">
-                <Button size="sm" variant="outline" class="h-8 text-xs" :disabled="isRefreshing || !appStore.currentAppId" @click="refreshConfigs">
+                <Button size="sm" variant="outline" class="hidden h-8 text-xs sm:inline-flex" :disabled="isRefreshing || !appStore.currentAppId" @click="refreshConfigs">
                     <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': isRefreshing }" /> 刷新
                 </Button>
                 <Button v-if="filteredConfigs.length > 0" size="sm" class="h-8 text-xs" @click="openEditDialog()">
@@ -323,19 +328,32 @@ onMounted(() => {
             search-label="搜索配置"
             search-placeholder="搜索配置键名或描述..."
             :disabled="!appStore.currentAppId"
+            mobile-inline-controls
         >
             <template #filters>
-                <button @click="statusFilter = 'all'"
-                    :class="cn('px-3 py-1 text-xs font-medium rounded transition-colors', statusFilter === 'all' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')">
-                    全部
-                </button>
-                <button @click="statusFilter = 'active'"
-                    :class="cn('px-3 py-1 text-xs font-medium rounded transition-colors', statusFilter === 'active' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')">
-                    启用
-                </button>
-                <button @click="statusFilter = 'inactive'"
-                    :class="cn('px-3 py-1 text-xs font-medium rounded transition-colors', statusFilter === 'inactive' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')">
-                    停用
+                <Select :model-value="statusFilter" @update:model-value="value => statusFilter = value as ConfigStatusFilter">
+                    <SelectTrigger
+                        data-testid="cloud-config-status-filter-select"
+                        class="h-9 w-24 shrink-0 border-muted/70 bg-muted/30 px-3 text-xs shadow-none hover:border-primary/30 hover:bg-muted/40 sm:hidden"
+                        aria-label="筛选配置状态"
+                        :disabled="!appStore.currentAppId"
+                    >
+                        <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent align="end" :class="['min-w-0', 'sm:min-w-32']">
+                        <SelectItem v-for="option in statusOptions" :key="option.value" :value="option.value">
+                            {{ option.label }}
+                        </SelectItem>
+                    </SelectContent>
+                </Select>
+                <button
+                    v-for="option in statusOptions"
+                    :key="option.value"
+                    :data-testid="`cloud-config-status-filter-chip-${option.value}`"
+                    @click="statusFilter = option.value"
+                    :class="cn('hidden shrink-0 rounded px-3 py-1 text-xs font-medium transition-colors sm:inline-flex sm:items-center', statusFilter === option.value ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')"
+                >
+                    {{ option.label }}
                 </button>
             </template>
         </ListSearchToolbar>

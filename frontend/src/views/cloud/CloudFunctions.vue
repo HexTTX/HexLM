@@ -402,7 +402,7 @@ onMounted(() => {
         <!-- Teleport 按钮到 Tabs 右侧 -->
         <Teleport to="#page-header-actions">
             <div class="flex items-center gap-2">
-                <Button size="sm" variant="outline" class="h-8 text-xs" :disabled="isRefreshing || !appStore.currentAppId" @click="refreshFunctions">
+                <Button size="sm" variant="outline" class="hidden h-8 text-xs sm:inline-flex" :disabled="isRefreshing || !appStore.currentAppId" @click="refreshFunctions">
                     <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': isRefreshing }" /> 刷新
                 </Button>
                 <Button v-if="filteredFunctions.length > 0" size="sm" class="h-8 text-xs" @click="openEditDialog()">
@@ -432,11 +432,27 @@ onMounted(() => {
             search-label="搜索函数"
             search-placeholder="搜索函数名称..."
             :disabled="!appStore.currentAppId"
+            mobile-inline-controls
         >
             <template #filters>
+                <Select :model-value="statusFilter" @update:model-value="value => statusFilter = value as StatusFilter">
+                    <SelectTrigger
+                        data-testid="cloud-functions-status-filter-select"
+                        class="h-9 w-24 shrink-0 border-muted/70 bg-muted/30 px-3 text-xs shadow-none hover:border-primary/30 hover:bg-muted/40 sm:hidden"
+                        aria-label="筛选函数状态"
+                        :disabled="!appStore.currentAppId"
+                    >
+                        <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent align="end" :class="['min-w-0', 'sm:min-w-32']">
+                        <SelectItem v-for="opt in statusOptions" :key="opt.v" :value="opt.v">
+                            {{ opt.l }}
+                        </SelectItem>
+                    </SelectContent>
+                </Select>
                 <button v-for="opt in statusOptions"
-                    :key="opt.v" @click="statusFilter = opt.v"
-                    :class="cn('px-3 py-1 text-xs font-medium rounded transition-colors', statusFilter === opt.v ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')">
+                    :key="opt.v" :data-testid="`cloud-functions-status-filter-chip-${opt.v}`" @click="statusFilter = opt.v"
+                    :class="cn('hidden shrink-0 rounded px-3 py-1 text-xs font-medium transition-colors sm:inline-flex sm:items-center', statusFilter === opt.v ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')">
                     {{ opt.l }}
                 </button>
             </template>

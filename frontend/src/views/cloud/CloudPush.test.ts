@@ -286,7 +286,7 @@ describe('CloudPush', () => {
     vi.setSystemTime(new Date('2026-05-18T00:00:00Z'))
     setActivePinia(createPinia())
     localStorage.clear()
-    document.body.innerHTML = '<div id="page-header-actions"></div><div id="page-footer-actions"></div>'
+    document.body.innerHTML = '<div id="app-filter-actions"></div><div id="page-header-actions"></div><div id="page-footer-actions"></div>'
     moduleDisabled.value = false
     moduleLoading.value = false
     vi.clearAllMocks()
@@ -347,6 +347,32 @@ describe('CloudPush', () => {
     const wrapper = await mountCloudPush()
 
     expect(wrapper.get('[data-testid="cloud-push-page"]').classes()).toEqual(expect.arrayContaining(['p-3', 'md:p-4']))
+    const refreshButton = teleportedButtonByText('刷新')
+    expect(refreshButton.classList.contains('hidden')).toBe(true)
+    expect(refreshButton.classList.contains('sm:inline-flex')).toBe(true)
+    expect(wrapper.get('[data-testid="list-search-field"]').classes()).toEqual(expect.arrayContaining([
+      'flex-1',
+      'sm:min-w-[220px]'
+    ]))
+    expect(wrapper.get('[data-testid="list-search-field"]').classes()).not.toContain('w-full')
+    expect(wrapper.get('[data-testid="list-search-filters"]').classes()).toEqual(expect.arrayContaining([
+      'w-auto',
+      'shrink-0',
+      'gap-2',
+      'sm:rounded-lg',
+      'sm:border',
+      'sm:p-1'
+    ]))
+    expect(wrapper.get('[data-testid="cloud-push-status-filter-select"]').classes()).toEqual(expect.arrayContaining([
+      'w-24',
+      'shrink-0',
+      'sm:hidden'
+    ]))
+    expect(wrapper.get('[data-testid="cloud-push-status-filter-chip-sent"]').classes()).toEqual(expect.arrayContaining([
+      'hidden',
+      'rounded',
+      'sm:inline-flex'
+    ]))
     expect(mockedApiGet).toHaveBeenCalledWith('cloud/pushes', {
       params: {
         page_size: 100,
@@ -374,7 +400,7 @@ describe('CloudPush', () => {
     expect(wrapper.text()).toContain('失败推送')
     expect(wrapper.text()).not.toContain('版本更新')
 
-    await buttonByText(wrapper, '已发送').trigger('click')
+    await wrapper.get('[data-testid="cloud-push-status-filter-chip-sent"]').trigger('click')
     await flushPromises()
 
     expect(wrapper.text()).toContain('暂无推送记录')

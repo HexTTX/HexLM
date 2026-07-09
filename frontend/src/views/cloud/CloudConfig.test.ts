@@ -153,7 +153,10 @@ function rowByText(wrapper: ReturnType<typeof mount>, ...texts: string[]) {
 }
 
 function iconButtons(wrapper: ReturnType<typeof mount>) {
-  return wrapper.findAll('button').filter(item => item.text().trim() === '')
+  return wrapper.findAll('button').filter(item =>
+    item.text().trim() === '' &&
+    !item.attributes('data-testid')?.endsWith('filter-select')
+  )
 }
 
 describe('CloudConfig', () => {
@@ -162,7 +165,7 @@ describe('CloudConfig', () => {
     vi.setSystemTime(new Date('2026-05-17T00:00:00Z'))
     setActivePinia(createPinia())
     localStorage.clear()
-    document.body.innerHTML = '<div id="page-header-actions"></div><div id="page-footer-actions"></div>'
+    document.body.innerHTML = '<div id="app-filter-actions"></div><div id="page-header-actions"></div><div id="page-footer-actions"></div>'
     moduleDisabled.value = false
     moduleLoading.value = false
     vi.clearAllMocks()
@@ -209,6 +212,32 @@ describe('CloudConfig', () => {
     const wrapper = await mountCloudConfig()
 
     expect(wrapper.get('[data-testid="cloud-config-page"]').classes()).toEqual(expect.arrayContaining(['p-3', 'md:p-4']))
+    const refreshButton = teleportedButtonByText('刷新')
+    expect(refreshButton.classList.contains('hidden')).toBe(true)
+    expect(refreshButton.classList.contains('sm:inline-flex')).toBe(true)
+    expect(wrapper.get('[data-testid="list-search-field"]').classes()).toEqual(expect.arrayContaining([
+      'flex-1',
+      'sm:min-w-[220px]'
+    ]))
+    expect(wrapper.get('[data-testid="list-search-field"]').classes()).not.toContain('w-full')
+    expect(wrapper.get('[data-testid="list-search-filters"]').classes()).toEqual(expect.arrayContaining([
+      'w-auto',
+      'shrink-0',
+      'gap-2',
+      'sm:rounded-lg',
+      'sm:border',
+      'sm:p-1'
+    ]))
+    expect(wrapper.get('[data-testid="cloud-config-status-filter-select"]').classes()).toEqual(expect.arrayContaining([
+      'w-24',
+      'shrink-0',
+      'sm:hidden'
+    ]))
+    expect(wrapper.get('[data-testid="cloud-config-status-filter-chip-active"]').classes()).toEqual(expect.arrayContaining([
+      'hidden',
+      'rounded',
+      'sm:inline-flex'
+    ]))
     expect(mockedApiGet).toHaveBeenCalledWith('cloud/configs', {
       params: {
         page_size: 100,
@@ -233,7 +262,7 @@ describe('CloudConfig', () => {
     expect(wrapper.text()).toContain('welcome.text')
     expect(wrapper.text()).not.toContain('feature.flag')
 
-    await buttonByText(wrapper, '启用').trigger('click')
+    await wrapper.get('[data-testid="cloud-config-status-filter-chip-active"]').trigger('click')
     await flushPromises()
 
     expect(wrapper.text()).toContain('暂无配置项')
