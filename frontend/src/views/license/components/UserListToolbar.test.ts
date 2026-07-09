@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { nextTick } from 'vue'
 import UserListToolbar from './UserListToolbar.vue'
+import { Select } from '@/components/ui/select'
 
 function mountToolbar(overrides: Partial<InstanceType<typeof UserListToolbar>['$props']> = {}) {
   return mount(UserListToolbar, {
@@ -86,20 +87,29 @@ describe('UserListToolbar', () => {
     await nextTick()
 
     await wrapper.get('#user-search').setValue('alpha')
-    await buttonByText(wrapper, '封禁').trigger('click')
+    wrapper.getComponent(Select).vm.$emit('update:modelValue', 'banned')
+    await nextTick()
     headerButtonByText('导出').click()
     headerButtonByText('刷新').click()
     const manageButton = buttonByText(wrapper, '管理')
     expectManagementButtonStyle(manageButton)
-    expect(wrapper.get('[data-testid="list-search-filters"]').classes()).toEqual(expect.arrayContaining([
-      'overflow-x-auto',
-      'gap-1.5',
-      'sm:overflow-visible'
+    const searchFilterRow = wrapper.get('[data-testid="user-search-filter-row"]')
+    expect(searchFilterRow.classes()).toEqual(expect.arrayContaining([
+      'flex',
+      'items-center',
+      'gap-2'
     ]))
-    expect(buttonByText(wrapper, '封禁').classes()).toEqual(expect.arrayContaining([
-      'rounded-full',
-      'shrink-0'
+    expect(wrapper.get('[data-testid="user-status-filter-select"]').classes()).toEqual(expect.arrayContaining([
+      'w-24',
+      'shrink-0',
+      'sm:hidden'
     ]))
+    expect(wrapper.get('[data-testid="user-status-segmented-filters"]').classes()).toEqual(expect.arrayContaining([
+      'hidden',
+      'sm:flex',
+      'border'
+    ]))
+    expect(wrapper.find('[data-testid="list-search-filters"]').exists()).toBe(false)
     await manageButton.trigger('click')
     appHeaderButtonByText('授权体系说明').click()
 

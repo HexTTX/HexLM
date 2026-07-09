@@ -10,13 +10,15 @@ import {
     Minus,
     Plus,
     RefreshCw,
+    Search,
     Settings,
     Snowflake,
     Trash2,
     XCircle,
 } from 'lucide-vue-next';
 import { Button, TooltipButton } from '@/components/ui/button';
-import ListSearchToolbar from '@/components/ListSearchToolbar.vue';
+import { Input } from '@/components/ui/input';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
 import { userStatusConfig } from '@/types';
 
@@ -280,44 +282,63 @@ function toggleManageMode() {
         </Transition>
     </Teleport>
 
-    <ListSearchToolbar
-        :model-value="searchQuery"
-        search-id="user-search"
-        search-label="搜索用户"
-        search-placeholder="搜索用户名、邮箱或设备ID..."
-        :disabled="!currentAppId"
-        filter-variant="chips"
-        @update:model-value="emit('update:searchQuery', $event)"
-    >
-        <template #filters>
+    <div class="flex flex-col gap-2 sm:flex-row sm:items-center" :class="{ 'opacity-50 pointer-events-none': !currentAppId }">
+        <div data-testid="user-search-filter-row" class="flex w-full min-w-0 items-center gap-2 sm:min-w-[220px] sm:flex-1">
+            <div class="relative min-w-0 flex-1">
+                <Search class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+                <Input
+                    id="user-search"
+                    :model-value="searchQuery"
+                    aria-label="搜索用户"
+                    placeholder="搜索用户名、邮箱或设备ID..."
+                    class="h-9 pl-9"
+                    :disabled="!currentAppId"
+                    @update:model-value="emit('update:searchQuery', String($event))"
+                />
+            </div>
+            <Select :model-value="statusFilter" @update:model-value="value => emit('update:statusFilter', value as UserStatusFilter)">
+                <SelectTrigger
+                    data-testid="user-status-filter-select"
+                    class="h-9 w-24 shrink-0 border-muted/70 bg-muted/30 px-3 text-xs shadow-none hover:border-primary/30 hover:bg-muted/40 sm:hidden"
+                    aria-label="筛选用户状态"
+                    :disabled="!currentAppId"
+                >
+                    <SelectValue />
+                </SelectTrigger>
+                <SelectContent align="end">
+                    <SelectItem v-for="option in statusOptions" :key="option.value" :value="option.value">
+                        {{ option.label }}
+                    </SelectItem>
+                </SelectContent>
+            </Select>
+        </div>
+        <div data-testid="user-status-segmented-filters" class="hidden items-center gap-2 rounded-lg border p-1 sm:flex">
             <button
                 v-for="option in statusOptions"
                 :key="option.value"
                 :class="cn(
-                    'h-8 shrink-0 rounded-full px-3 text-xs font-medium transition-colors',
+                    'px-3 py-1 text-xs font-medium rounded transition-colors',
                     statusFilter === option.value
-                        ? 'bg-primary text-primary-foreground shadow-sm'
-                        : 'bg-muted/40 text-muted-foreground hover:bg-muted hover:text-foreground'
+                        ? 'bg-primary text-primary-foreground'
+                        : 'text-muted-foreground hover:bg-muted'
                 )"
                 @click="emit('update:statusFilter', option.value)"
             >
                 {{ option.label }}
             </button>
-        </template>
-        <template #actions>
-            <Button
-                variant="outline"
-                size="sm"
-                :class="managementButtonClass"
-                :disabled="!currentAppId"
-                @click="toggleManageMode"
-            >
-                <XCircle v-if="isManageMode" class="w-3.5 h-3.5 mr-1.5" />
-                <Settings v-else class="w-3.5 h-3.5 mr-1.5" />
-                {{ isManageMode ? '退出' : '管理' }}
-            </Button>
-        </template>
-    </ListSearchToolbar>
+        </div>
+        <Button
+            variant="outline"
+            size="sm"
+            :class="managementButtonClass"
+            :disabled="!currentAppId"
+            @click="toggleManageMode"
+        >
+            <XCircle v-if="isManageMode" class="w-3.5 h-3.5 mr-1.5" />
+            <Settings v-else class="w-3.5 h-3.5 mr-1.5" />
+            {{ isManageMode ? '退出' : '管理' }}
+        </Button>
+    </div>
 </template>
 
 <style scoped>

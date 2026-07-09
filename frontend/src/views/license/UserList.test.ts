@@ -288,7 +288,10 @@ describe('UserList', () => {
       }
     })
 
-    await buttonByText(wrapper, '封禁').trigger('click')
+    const segmentedFilters = wrapper.get('[data-testid="user-status-segmented-filters"]')
+    const bannedFilter = segmentedFilters.findAll('button').find(button => button.text().includes('封禁'))
+    if (!bannedFilter) throw new Error('Banned status filter not found')
+    await bannedFilter.trigger('click')
     await flushPromises()
 
     expect(mockedApiGet).toHaveBeenLastCalledWith('/license/users', {
