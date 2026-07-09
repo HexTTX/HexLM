@@ -34,7 +34,7 @@ vi.mock('@/components/ui/select', () => ({
   },
   SelectContent: { template: '<slot />' },
   SelectItem: { props: ['value'], template: '<option :value="value"><slot /></option>' },
-  SelectTrigger: { template: '<slot />' },
+  SelectTrigger: { props: ['class'], template: '<span :class="$props.class"><slot /></span>' },
   SelectValue: { template: '<span><slot /></span>' }
 }))
 
@@ -223,6 +223,59 @@ describe('DocsApi', () => {
     expect(wrapper.get('[data-testid="docs-api-group-public"]').classes()).toContain('collapse-panel-fade')
   })
 
+  it('adapts api docs reader layout for mobile without changing desktop split view', async () => {
+    const wrapper = await mountDocsApi()
+
+    expect(wrapper.get('[data-testid="docs-api-page"]').classes()).toEqual(expect.arrayContaining([
+      'flex-col',
+      'md:flex-row',
+      'overflow-y-auto',
+      'md:overflow-hidden'
+    ]))
+    expect(wrapper.get('[data-testid="docs-api-mobile-scope-switch"]').classes()).toEqual(expect.arrayContaining([
+      'grid',
+      'md:hidden'
+    ]))
+    const desktopScopeSwitch = document.querySelector('[data-testid="docs-api-desktop-scope-switch"]')
+    expect(Array.from(desktopScopeSwitch?.classList ?? [])).toEqual(expect.arrayContaining([
+      'hidden',
+      'md:grid'
+    ]))
+    expect(wrapper.get('[data-testid="docs-api-sidebar"]').classes()).toEqual(expect.arrayContaining([
+      'w-full',
+      'rounded-xl',
+      'md:w-80',
+      'md:rounded-none'
+    ]))
+    expect(wrapper.get('[data-testid="docs-api-list-scroll"]').classes()).toEqual(expect.arrayContaining([
+      'max-h-[32vh]',
+      'md:max-h-none'
+    ]))
+    expect(wrapper.get('[data-testid="docs-api-detail-pane"]').classes()).toEqual(expect.arrayContaining([
+      'min-w-0',
+      'px-0',
+      'py-3',
+      'md:p-4'
+    ]))
+
+    await buttonByText(wrapper, '客户端登录').trigger('click')
+
+    expect(wrapper.get('[data-testid="docs-api-endpoint-header"]').classes()).toEqual(expect.arrayContaining([
+      'flex-wrap',
+      'min-w-0'
+    ]))
+    expect(wrapper.get('[data-testid="docs-api-endpoint-path-row"]').classes()).toEqual(expect.arrayContaining(['min-w-0']))
+    expect(wrapper.get('[data-testid="docs-api-endpoint-path-code"]').classes()).toEqual(expect.arrayContaining([
+      'min-w-0',
+      'overflow-x-auto'
+    ]))
+    expect(wrapper.get('[data-testid="docs-api-response-code"]').classes()).toEqual(expect.arrayContaining([
+      'min-w-0',
+      'overflow-x-auto'
+    ]))
+    expect(wrapper.get('[data-testid="docs-api-params-table-wrap"]').classes()).toContain('overflow-x-auto')
+  })
+
   it('searches endpoints and switches selected endpoint', async () => {
     const wrapper = await mountDocsApi()
 
@@ -266,6 +319,13 @@ describe('DocsApi', () => {
     expect(wrapper.text()).toContain('签名算法：HMAC-SHA256')
     expect(wrapper.text()).toContain('拼接请求参数')
     expect(wrapper.text()).toContain('HMAC_SHA256(payload, secret)')
+    expect(wrapper.get('[data-testid="docs-api-auth-params-wrap"]').classes()).toContain('overflow-x-auto')
+    expect(wrapper.get('[data-testid="docs-api-headers-wrap"]').classes()).toContain('overflow-x-auto')
+    expect(wrapper.get('[data-testid="docs-api-sign-example"]').classes()).toEqual(expect.arrayContaining([
+      'block',
+      'overflow-x-auto',
+      'whitespace-pre'
+    ]))
   })
 
   it('copies endpoint response', async () => {
@@ -298,6 +358,23 @@ describe('DocsApi', () => {
     expect(wrapper.text()).toContain('映射模式')
     expect(wrapper.text()).toContain('9001')
     expect(wrapper.text()).toContain('映射')
+    expect(wrapper.get('[data-testid="docs-api-error-header"]').classes()).toEqual(expect.arrayContaining([
+      'flex-col',
+      'sm:flex-row'
+    ]))
+    expect(wrapper.get('[data-testid="docs-api-error-actions"]').classes()).toEqual(expect.arrayContaining([
+      'grid',
+      'grid-cols-2',
+      'sm:flex'
+    ]))
+    expect(wrapper.get('[data-testid="docs-api-app-select-trigger"]').classes()).toEqual(expect.arrayContaining([
+      'w-full',
+      'sm:w-48'
+    ]))
+    expect(wrapper.get('[data-testid="docs-api-error-code-grid"]').classes()).toEqual(expect.arrayContaining([
+      'grid-cols-1',
+      'sm:grid-cols-2'
+    ]))
   })
 
   it('generates saves and deletes status code mappings', async () => {

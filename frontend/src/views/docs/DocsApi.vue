@@ -545,7 +545,10 @@ onMounted(() => {
 </script>
 
 <template>
-    <div class="flex-1 overflow-hidden flex animate-in fade-in duration-300">
+    <div
+        data-testid="docs-api-page"
+        class="flex flex-1 flex-col gap-3 overflow-y-auto p-3 animate-in fade-in duration-300 md:flex-row md:gap-0 md:overflow-hidden md:p-0"
+    >
         <!-- 加载状态 -->
         <div v-if="loading" class="flex-1 flex items-center justify-center">
             <Loader2 class="w-8 h-8 animate-spin text-muted-foreground" />
@@ -561,7 +564,10 @@ onMounted(() => {
 
         <template v-else>
             <Teleport to="#page-header-actions" defer>
-                <div class="mr-2 grid w-36 shrink-0 grid-cols-2 rounded-lg border border-border/50 bg-background/70 p-1">
+                <div
+                    data-testid="docs-api-desktop-scope-switch"
+                    class="mr-2 hidden w-36 shrink-0 grid-cols-2 rounded-lg border border-border/50 bg-background/70 p-1 md:grid"
+                >
                     <button
                         v-for="option in scopeOptions"
                         :key="option.value"
@@ -578,8 +584,30 @@ onMounted(() => {
                 </div>
             </Teleport>
 
+            <div
+                data-testid="docs-api-mobile-scope-switch"
+                class="grid w-full shrink-0 grid-cols-2 rounded-lg border border-border/50 bg-background/70 p-1 md:hidden"
+            >
+                <button
+                    v-for="option in scopeOptions"
+                    :key="option.value"
+                    @click="activeScope = option.value"
+                    :class="cn(
+                        'rounded-md px-2 py-1.5 text-xs font-medium transition-colors',
+                        activeScope === option.value
+                            ? 'bg-primary text-primary-foreground'
+                            : 'text-muted-foreground hover:bg-background/90 hover:text-foreground'
+                    )"
+                >
+                    {{ option.label.replace('接口', '') }}
+                </button>
+            </div>
+
             <!-- 左侧接口列表 -->
-            <div class="w-80 border-r flex flex-col">
+            <div
+                data-testid="docs-api-sidebar"
+                class="flex w-full flex-col rounded-xl border bg-card md:w-80 md:shrink-0 md:rounded-none md:border-y-0 md:border-l-0 md:border-r md:bg-transparent"
+            >
                 <div class="p-3 border-b">
                     <div class="flex items-center gap-2">
                         <div class="relative flex-1">
@@ -619,7 +647,7 @@ onMounted(() => {
                     </button>
                 </div>
 
-                <div class="flex-1 overflow-y-auto p-2">
+                <div data-testid="docs-api-list-scroll" class="max-h-[32vh] overflow-y-auto p-2 md:max-h-none md:flex-1">
                     <div v-if="activeTab === 'endpoints' && filteredGroups.length === 0" class="h-full flex items-center justify-center px-4 text-center text-muted-foreground">
                         <p class="text-sm">没有找到匹配的接口</p>
                     </div>
@@ -657,7 +685,7 @@ onMounted(() => {
             </div>
 
             <!-- 右侧详情 -->
-            <div class="flex-1 overflow-y-auto p-4">
+            <div data-testid="docs-api-detail-pane" class="min-w-0 flex-1 overflow-visible px-0 py-3 md:overflow-y-auto md:p-4">
                 <StaleDataAlert
                     v-if="loadError"
                     class="mb-4"
@@ -670,20 +698,20 @@ onMounted(() => {
                 <div v-if="activeTab === 'endpoints' && selectedEndpoint" class="space-y-4">
                     <Card class="shadow-none border-muted">
                         <CardContent class="p-4">
-                            <div class="flex items-center justify-between mb-4">
-                                <div class="flex items-center space-x-3">
+                            <div data-testid="docs-api-endpoint-header" class="mb-4 flex min-w-0 flex-wrap items-center gap-3">
+                                <div class="flex min-w-0 flex-wrap items-center gap-3">
                                     <Badge :class="cn('font-mono', methodColors[selectedEndpoint.method]?.bg || '', methodColors[selectedEndpoint.method]?.text || '')">
                                         {{ selectedEndpoint.method }}
                                     </Badge>
-                                    <h3 class="text-lg font-bold">{{ selectedEndpoint.name }}</h3>
+                                    <h3 class="min-w-0 text-lg font-bold">{{ selectedEndpoint.name }}</h3>
                                     <Badge v-if="selectedEndpoint.auth" variant="outline" class="text-[10px]">
                                         <Lock class="w-3 h-3 mr-1" /> 需要认证
                                     </Badge>
                                 </div>
                             </div>
                             <p class="text-muted-foreground mb-4">{{ selectedEndpoint.desc }}</p>
-                            <div class="flex items-center space-x-2 rounded-lg border border-border/50 bg-background/70 p-3">
-                                <code class="flex-1 font-mono text-sm">{{ selectedEndpoint.path }}</code>
+                            <div data-testid="docs-api-endpoint-path-row" class="flex min-w-0 items-center gap-2 rounded-lg border border-border/50 bg-background/70 p-3">
+                                <code data-testid="docs-api-endpoint-path-code" class="min-w-0 flex-1 overflow-x-auto whitespace-nowrap font-mono text-sm">{{ selectedEndpoint.path }}</code>
                                 <TooltipButton label="复制路径" variant="ghost" size="icon" class="h-7 w-7" @click="copyText(selectedEndpoint.path)">
                                     <Copy class="w-4 h-4" />
                                 </TooltipButton>
@@ -697,27 +725,29 @@ onMounted(() => {
                             <h4 class="font-bold mb-3 flex items-center">
                                 <ArrowRight class="w-4 h-4 mr-2 text-primary" /> 请求参数
                             </h4>
-                            <table class="w-full text-sm">
-                                <thead class="bg-muted/30">
-                                    <tr class="text-xs text-muted-foreground">
-                                        <th class="text-left p-2 font-medium">参数名</th>
-                                        <th class="text-center p-2 font-medium">类型</th>
-                                        <th class="text-center p-2 font-medium">必填</th>
-                                        <th class="text-left p-2 font-medium">说明</th>
-                                    </tr>
-                                </thead>
-                                <tbody class="divide-y">
-                                    <tr v-for="param in selectedEndpoint.params" :key="param.name">
-                                        <td class="p-2"><code class="font-mono text-primary">{{ param.name }}</code></td>
-                                        <td class="p-2 text-center"><Badge variant="secondary" class="text-[10px]">{{ param.type }}</Badge></td>
-                                        <td class="p-2 text-center">
-                                            <CheckCircle v-if="param.required" class="w-4 h-4 text-green-500 mx-auto" />
-                                            <span v-else class="text-muted-foreground">-</span>
-                                        </td>
-                                        <td class="p-2 text-muted-foreground">{{ param.desc }}</td>
-                                    </tr>
-                                </tbody>
-                            </table>
+                            <div data-testid="docs-api-params-table-wrap" class="overflow-x-auto">
+                                <table class="w-full min-w-[560px] text-sm">
+                                    <thead class="bg-muted/30">
+                                        <tr class="text-xs text-muted-foreground">
+                                            <th class="text-left p-2 font-medium">参数名</th>
+                                            <th class="text-center p-2 font-medium">类型</th>
+                                            <th class="text-center p-2 font-medium">必填</th>
+                                            <th class="text-left p-2 font-medium">说明</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody class="divide-y">
+                                        <tr v-for="param in selectedEndpoint.params" :key="param.name">
+                                            <td class="p-2"><code class="font-mono text-primary">{{ param.name }}</code></td>
+                                            <td class="p-2 text-center"><Badge variant="secondary" class="text-[10px]">{{ param.type }}</Badge></td>
+                                            <td class="p-2 text-center">
+                                                <CheckCircle v-if="param.required" class="w-4 h-4 text-green-500 mx-auto" />
+                                                <span v-else class="text-muted-foreground">-</span>
+                                            </td>
+                                            <td class="p-2 text-muted-foreground">{{ param.desc }}</td>
+                                        </tr>
+                                    </tbody>
+                                </table>
+                            </div>
                         </CardContent>
                     </Card>
 
@@ -732,7 +762,7 @@ onMounted(() => {
                                     <Copy class="w-3 h-3 mr-1" /> 复制
                                 </Button>
                             </div>
-                            <pre class="p-4 bg-zinc-950 text-zinc-100 rounded-lg overflow-x-auto text-sm font-mono"><code>{{ formatJson(selectedEndpoint.response) }}</code></pre>
+                            <pre data-testid="docs-api-response-code" class="min-w-0 overflow-x-auto rounded-lg bg-zinc-950 p-4 font-mono text-sm text-zinc-100"><code>{{ formatJson(selectedEndpoint.response) }}</code></pre>
                         </CardContent>
                     </Card>
                 </div>
@@ -762,27 +792,29 @@ onMounted(() => {
                             >
                                 当前接口暂无专属鉴权参数
                             </div>
-                            <table v-else class="w-full text-sm">
-                                <thead class="bg-muted/30">
-                                    <tr class="text-xs text-muted-foreground">
-                                        <th class="text-left p-2 font-medium">参数</th>
-                                        <th class="text-left p-2 font-medium">位置</th>
-                                        <th class="text-center p-2 font-medium">必填</th>
-                                        <th class="text-left p-2 font-medium">说明</th>
-                                    </tr>
-                                </thead>
-                                <tbody class="divide-y">
-                                    <tr v-for="param in selectedEndpoint.params" :key="`${param.type}:${param.name}`">
-                                        <td class="p-2"><code class="font-mono text-primary">{{ param.name }}</code></td>
-                                        <td class="p-2 text-muted-foreground">{{ param.type }}</td>
-                                        <td class="p-2 text-center">
-                                            <CheckCircle v-if="param.required" class="w-4 h-4 text-green-500 mx-auto" />
-                                            <span v-else class="text-muted-foreground">可选</span>
-                                        </td>
-                                        <td class="p-2 text-muted-foreground">{{ param.desc }}</td>
-                                    </tr>
-                                </tbody>
-                            </table>
+                            <div v-else data-testid="docs-api-auth-params-wrap" class="overflow-x-auto">
+                                <table class="w-full min-w-[560px] text-sm">
+                                    <thead class="bg-muted/30">
+                                        <tr class="text-xs text-muted-foreground">
+                                            <th class="text-left p-2 font-medium">参数</th>
+                                            <th class="text-left p-2 font-medium">位置</th>
+                                            <th class="text-center p-2 font-medium">必填</th>
+                                            <th class="text-left p-2 font-medium">说明</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody class="divide-y">
+                                        <tr v-for="param in selectedEndpoint.params" :key="`${param.type}:${param.name}`">
+                                            <td class="p-2"><code class="font-mono text-primary">{{ param.name }}</code></td>
+                                            <td class="p-2 text-muted-foreground">{{ param.type }}</td>
+                                            <td class="p-2 text-center">
+                                                <CheckCircle v-if="param.required" class="w-4 h-4 text-green-500 mx-auto" />
+                                                <span v-else class="text-muted-foreground">可选</span>
+                                            </td>
+                                            <td class="p-2 text-muted-foreground">{{ param.desc }}</td>
+                                        </tr>
+                                    </tbody>
+                                </table>
+                            </div>
                         </CardContent>
                     </Card>
 
@@ -793,25 +825,27 @@ onMounted(() => {
                                 <Key class="w-4 h-4 mr-2 text-primary" /> 请求头说明
                             </h4>
                             <ListEmptyState v-if="headers.length === 0" :icon="Key" message="暂无请求头说明" compact />
-                            <table v-else class="w-full text-sm">
-                                <thead class="bg-muted/30">
-                                    <tr class="text-xs text-muted-foreground">
-                                        <th class="text-left p-2 font-medium">Header</th>
-                                        <th class="text-center p-2 font-medium">必填</th>
-                                        <th class="text-left p-2 font-medium">说明</th>
-                                    </tr>
-                                </thead>
-                                <tbody class="divide-y">
-                                    <tr v-for="h in headers" :key="h.name">
-                                        <td class="p-2"><code class="font-mono text-primary">{{ h.name }}</code></td>
-                                        <td class="p-2 text-center">
-                                            <CheckCircle v-if="h.required" class="w-4 h-4 text-green-500 mx-auto" />
-                                            <span v-else class="text-muted-foreground">可选</span>
-                                        </td>
-                                        <td class="p-2 text-muted-foreground">{{ h.desc }}</td>
-                                    </tr>
-                                </tbody>
-                            </table>
+                            <div v-else data-testid="docs-api-headers-wrap" class="overflow-x-auto">
+                                <table class="w-full min-w-[520px] text-sm">
+                                    <thead class="bg-muted/30">
+                                        <tr class="text-xs text-muted-foreground">
+                                            <th class="text-left p-2 font-medium">Header</th>
+                                            <th class="text-center p-2 font-medium">必填</th>
+                                            <th class="text-left p-2 font-medium">说明</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody class="divide-y">
+                                        <tr v-for="h in headers" :key="h.name">
+                                            <td class="p-2"><code class="font-mono text-primary">{{ h.name }}</code></td>
+                                            <td class="p-2 text-center">
+                                                <CheckCircle v-if="h.required" class="w-4 h-4 text-green-500 mx-auto" />
+                                                <span v-else class="text-muted-foreground">可选</span>
+                                            </td>
+                                            <td class="p-2 text-muted-foreground">{{ h.desc }}</td>
+                                        </tr>
+                                    </tbody>
+                                </table>
+                            </div>
                         </CardContent>
                     </Card>
 
@@ -832,7 +866,7 @@ onMounted(() => {
                             </div>
                             <div class="p-3 bg-zinc-950 rounded-lg">
                                 <p class="text-xs text-zinc-400 mb-2">示例：</p>
-                                <code class="text-sm text-zinc-100 font-mono">{{ signAlgorithm.example }}</code>
+                                <code data-testid="docs-api-sign-example" class="block overflow-x-auto whitespace-pre font-mono text-sm text-zinc-100">{{ signAlgorithm.example }}</code>
                             </div>
                         </CardContent>
                     </Card>
@@ -849,27 +883,29 @@ onMounted(() => {
                      <Card class="shadow-none border-muted">
                          <CardContent class="p-4">
                              <!-- 标题栏和应用选择 -->
-                             <div class="flex items-center justify-between mb-4">
+                             <div data-testid="docs-api-error-header" class="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                                  <h4 class="font-bold flex items-center">
                                      <AlertCircle class="w-4 h-4 mr-2 text-amber-500" /> 状态码说明
                                  </h4>
-                                 <div class="flex items-center gap-2">
-                                     <Select v-model="selectedAppId">
-                                         <SelectTrigger class="w-48 h-8">
-                                             <SelectValue placeholder="选择应用查看映射" />
-                                         </SelectTrigger>
-                                         <SelectContent>
-                                             <SelectItem value="__global__">全局（原始状态码）</SelectItem>
-                                             <SelectItem v-for="app in apps" :key="app.app_id" :value="app.app_id">
-                                                 {{ app.name }}
-                                             </SelectItem>
-                                         </SelectContent>
-                                     </Select>
+                                 <div data-testid="docs-api-error-actions" class="grid grid-cols-2 gap-2 sm:flex sm:items-center">
+                                     <div data-testid="docs-api-app-select-trigger" class="col-span-2 w-full sm:col-span-1 sm:w-48">
+                                         <Select v-model="selectedAppId">
+                                             <SelectTrigger class="h-8 w-full">
+                                                 <SelectValue placeholder="选择应用查看映射" />
+                                             </SelectTrigger>
+                                             <SelectContent>
+                                                 <SelectItem value="__global__">全局（原始状态码）</SelectItem>
+                                                 <SelectItem v-for="app in apps" :key="app.app_id" :value="app.app_id">
+                                                     {{ app.name }}
+                                                 </SelectItem>
+                                             </SelectContent>
+                                         </Select>
+                                     </div>
                                      <Button 
                                          v-if="selectedAppId !== '__global__'" 
                                          variant="outline" 
                                          size="sm" 
-                                         class="h-8"
+                                         class="h-8 w-full justify-center sm:w-auto"
                                          @click="generateMappings"
                                          :disabled="generating"
                                      >
@@ -880,7 +916,7 @@ onMounted(() => {
                                      <Button
                                          variant="outline"
                                          size="sm"
-                                         class="h-8"
+                                         class="h-8 w-full justify-center sm:w-auto"
                                          @click="selectedAppId === '__global__' ? refreshApps() : refreshMappings()"
                                          :disabled="loadingMappings"
                                      >
@@ -928,11 +964,11 @@ onMounted(() => {
                                      <h5 class="font-bold text-sm">{{ group.group }}</h5>
                                      <Badge variant="secondary" class="text-[10px]">{{ group.range }}</Badge>
                                  </div>
-                                 <div class="grid grid-cols-2 gap-2">
+                                 <div data-testid="docs-api-error-code-grid" class="grid grid-cols-1 gap-2 sm:grid-cols-2">
                                      <div v-for="err in group.codes" :key="err.code"
-                                         :class="cn('group relative flex items-center justify-between rounded-lg border p-3',
+                                         :class="cn('group relative flex min-w-0 items-center justify-between gap-3 rounded-lg border p-3',
                                              err.code === 100 ? 'border-green-500/20 bg-green-500/10' : 'border-border/50 bg-background/70')">
-                                         <div class="flex items-center gap-2">
+                                         <div class="flex min-w-0 items-center gap-2">
                                              <code :class="cn('font-mono font-medium', 
                                                  err.code === 100 ? 'text-green-600' : '',
                                                  hasMapping(err.code) ? 'text-primary' : '')">
@@ -942,7 +978,7 @@ onMounted(() => {
                                                  映射
                                              </Badge>
                                          </div>
-                                         <span class="text-sm text-muted-foreground">{{ err.message }}</span>
+                                         <span class="min-w-0 text-sm text-muted-foreground">{{ err.message }}</span>
                                          
                                          <!-- 编辑按钮（仅选中应用时显示） -->
                                          <TooltipButton
