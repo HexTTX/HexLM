@@ -51,7 +51,7 @@ vi.mock('@/components/ui/select', () => ({
   },
   SelectContent: { template: '<slot />' },
   SelectItem: { props: ['value'], template: '<option :value="value"><slot /></option>' },
-  SelectTrigger: { template: '<slot />' },
+  SelectTrigger: { inheritAttrs: false, template: '<slot />' },
   SelectValue: { template: '<span><slot /></span>' }
 }))
 
@@ -217,13 +217,53 @@ describe('DocsTools', () => {
   it('loads real api paths and renders client quick selectors', async () => {
     const wrapper = await mountDocsTools()
 
+    expect(wrapper.get('[data-testid="docs-tools-page"]').classes()).toEqual(expect.arrayContaining([
+      'flex-col',
+      'md:flex-row',
+      'overflow-y-auto',
+      'md:overflow-hidden'
+    ]))
+    expect(wrapper.get('[data-testid="docs-tools-request-section"]').classes()).toEqual(expect.arrayContaining([
+      'w-full',
+      'border-r-0',
+      'md:border-r'
+    ]))
+    expect(wrapper.get('[data-testid="docs-tools-content-scroll"]').classes()).toEqual(expect.arrayContaining([
+      'p-3',
+      'md:p-4'
+    ]))
+    expect(wrapper.get('[data-testid="docs-request-path-row"]').classes()).toEqual(expect.arrayContaining([
+      'grid',
+      'grid-cols-[6.5rem_minmax(0,1fr)]',
+      'md:flex'
+    ]))
+    expect(wrapper.get('[data-testid="docs-request-send-button"]').classes()).toEqual(expect.arrayContaining([
+      'col-span-2',
+      'w-full',
+      'md:w-auto'
+    ]))
+    expect(wrapper.find('[data-testid="docs-request-warning-mobile-title"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="docs-request-warning-mobile-body"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="docs-request-warning-desktop"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="docs-client-protocol-badges"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="docs-history-panel"]').classes()).toEqual(expect.arrayContaining([
+      'w-full',
+      'border-t',
+      'md:w-72',
+      'md:border-t-0'
+    ]))
+    expect(wrapper.get('[data-testid="docs-history-list"]').classes()).toEqual(expect.arrayContaining([
+      'max-h-72',
+      'md:max-h-none'
+    ]))
+
     expect(mockedDocsGet).toHaveBeenCalledWith('/api')
     expect(wrapper.findComponent(DocsRequestEditorPanel).exists()).toBe(true)
     expect(wrapper.findComponent(DocsResponsePanel).exists()).toBe(true)
     expect(wrapper.findComponent(DocsHistoryPanel).exists()).toBe(true)
     expect(wrapper.findComponent(DocsHistoryDetailDialog).exists()).toBe(true)
     expect(document.querySelector('#page-header-actions')?.textContent).toContain('主应用')
-    expect(wrapper.text()).toContain('此工具直接调用后端 API')
+    expect(wrapper.text()).not.toContain('此工具直接调用后端 API')
     expect(wrapper.text()).not.toContain('已同步')
     expect(wrapper.text()).toContain('4 个')
     expect(wrapper.text()).toContain('客户端配置')

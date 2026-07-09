@@ -38,7 +38,7 @@ const methodColors: Record<string, { text: string; bg: string }> = {
 </script>
 
 <template>
-    <div class="w-72 flex flex-col">
+    <div data-testid="docs-history-panel" class="flex w-full flex-col border-t md:w-72 md:border-t-0">
         <div class="p-4 border-b flex items-center justify-between">
             <div class="flex items-center space-x-2">
                 <History class="w-4 h-4 text-muted-foreground" />
@@ -55,7 +55,7 @@ const methodColors: Record<string, { text: string; bg: string }> = {
             </TooltipButton>
         </div>
 
-        <div class="flex-1 overflow-y-auto p-2">
+        <div data-testid="docs-history-list" class="flex-1 max-h-72 overflow-y-auto p-2 md:max-h-none">
             <div v-if="requestHistory.length === 0" class="h-full flex items-center justify-center text-muted-foreground">
                 <p class="text-xs">暂无历史记录</p>
             </div>

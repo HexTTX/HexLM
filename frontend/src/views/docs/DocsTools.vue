@@ -1280,7 +1280,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-    <div class="flex-1 overflow-hidden flex animate-in fade-in duration-300">
+    <div data-testid="docs-tools-page" class="flex flex-1 flex-col overflow-y-auto animate-in fade-in duration-300 md:flex-row md:overflow-hidden">
         <Teleport to="body">
             <Transition name="tool-progress">
                 <div
@@ -1407,8 +1407,8 @@ onUnmounted(() => {
         </Teleport>
 
         <!-- 左侧请求区 -->
-        <div class="flex-1 flex flex-col border-r min-w-0">
-            <div class="flex-1 overflow-y-auto p-4 space-y-4">
+        <div data-testid="docs-tools-request-section" class="flex min-w-0 w-full flex-col border-r-0 md:flex-1 md:border-r">
+            <div data-testid="docs-tools-content-scroll" class="flex-1 space-y-4 overflow-visible p-3 md:overflow-y-auto md:p-4">
                 <DocsRequestEditorPanel
                     v-model:selected-method="selectedMethod"
                     v-model:selected-path="selectedPath"
