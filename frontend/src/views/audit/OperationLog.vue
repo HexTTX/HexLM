@@ -1,11 +1,25 @@
 <template>
   <div data-testid="operation-log-page" class="flex-1 min-h-0 overflow-hidden p-3 md:p-4 flex flex-col gap-3 md:gap-4 animate-in fade-in duration-300">
     <Teleport to="#page-header-actions" defer>
-      <Button variant="outline" size="sm" class="h-8 text-xs" @click="exportLogs" :disabled="logs.length === 0">
+      <Button variant="outline" size="sm" class="hidden h-8 text-xs sm:inline-flex" @click="exportLogs" :disabled="logs.length === 0">
         <Download class="w-3.5 h-3.5 mr-1.5" /> 导出
       </Button>
-      <Button variant="outline" size="sm" class="h-8 text-xs" @click="refreshLogs" :disabled="isRefreshing">
+      <Button variant="outline" size="sm" class="hidden h-8 text-xs sm:inline-flex" @click="refreshLogs" :disabled="isRefreshing">
         <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': isRefreshing }" /> 刷新
+      </Button>
+    </Teleport>
+
+    <Teleport v-if="hasAppFilterActions" to="#app-filter-actions" defer>
+      <Button
+        data-testid="operation-log-mobile-export-button"
+        variant="outline"
+        size="icon"
+        class="h-8 w-8 !flex-none sm:hidden"
+        aria-label="导出操作日志"
+        :disabled="logs.length === 0"
+        @click="exportLogs"
+      >
+        <Download class="w-3.5 h-3.5" />
       </Button>
     </Teleport>
 
@@ -16,64 +30,112 @@
       </TooltipButton>
     </Teleport>
 
-    <div data-testid="operation-log-filters" class="flex flex-wrap items-stretch gap-2 sm:items-center">
-      <div data-testid="operation-log-search-field" class="relative w-full min-w-0 flex-none sm:min-w-[240px] sm:flex-1">
-        <Search class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-        <Input id="operation-search" aria-label="搜索操作日志" v-model="searchQuery" placeholder="搜索详情、目标 ID、IP..." class="h-9 pl-9" />
+    <div data-testid="operation-log-filters" class="space-y-2 sm:flex sm:flex-wrap sm:items-center sm:gap-2 sm:space-y-0">
+      <div data-testid="operation-log-scope-row" class="grid grid-cols-2 gap-2 sm:contents">
+        <Select :model-value="scopeFilter" @update:model-value="value => scopeFilter = value as OperationLogScope">
+          <SelectTrigger
+            data-testid="operation-log-scope-filter-select"
+            class="h-9 w-full shrink-0 border-muted/70 bg-muted/30 px-3 text-xs shadow-none hover:border-primary/30 hover:bg-muted/40 sm:hidden"
+            aria-label="筛选日志范围"
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent
+            data-testid="operation-log-scope-filter-content"
+            align="end"
+            class="min-w-0 max-w-[--reka-select-trigger-width]"
+          >
+            <SelectItem v-for="opt in scopeOptions" :key="opt.v" :value="opt.v" :disabled="opt.v === 'app' && !appStore.currentAppId">
+              {{ opt.l }}
+            </SelectItem>
+          </SelectContent>
+        </Select>
+        <select id="scope-filter" aria-label="筛选日志范围" v-model="scopeFilter" class="hidden h-9 w-24 shrink-0 px-3 bg-background border border-input rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-ring sm:block sm:w-auto">
+          <option v-for="opt in scopeOptions" :key="opt.v" :value="opt.v" :disabled="opt.v === 'app' && !appStore.currentAppId">
+            {{ opt.l }}
+          </option>
+        </select>
+
+        <Select :model-value="moduleFilter" @update:model-value="value => moduleFilter = value as string">
+          <SelectTrigger
+            data-testid="operation-log-module-filter-select"
+            class="h-9 w-full shrink-0 border-muted/70 bg-muted/30 px-3 text-xs shadow-none hover:border-primary/30 hover:bg-muted/40 sm:hidden"
+            aria-label="筛选模块"
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent
+            data-testid="operation-log-module-filter-content"
+            align="end"
+            class="min-w-0 max-w-[--reka-select-trigger-width]"
+          >
+            <SelectItem v-for="opt in moduleOptions" :key="opt.v" :value="opt.v">
+              {{ opt.l }}
+            </SelectItem>
+          </SelectContent>
+        </Select>
+        <select id="module-filter" aria-label="筛选模块" v-model="moduleFilter" class="hidden h-9 w-24 shrink-0 px-3 bg-background border border-input rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-ring sm:block sm:w-auto">
+          <option v-for="opt in moduleOptions" :key="opt.v" :value="opt.v">
+            {{ opt.l }}
+          </option>
+        </select>
       </div>
-      <select id="scope-filter" aria-label="筛选日志范围" v-model="scopeFilter" class="h-9 w-full sm:w-auto px-3 bg-background border border-input rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-ring">
-        <option value="all">全部日志</option>
-        <option value="app" :disabled="!appStore.currentAppId">当前应用</option>
-        <option value="global">全局操作</option>
-      </select>
-      <select id="module-filter" aria-label="筛选模块" v-model="moduleFilter" class="h-9 w-full sm:w-auto px-3 bg-background border border-input rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-ring">
-        <option value="all">全部模块</option>
-        <option value="account">账户管理</option>
-        <option value="app">应用管理</option>
-        <option value="app_version">应用版本</option>
-        <option value="agent">代理管理</option>
-        <option value="agent_audit">提卡审计</option>
-        <option value="announcement">公告管理</option>
-        <option value="announcement_task">公告任务</option>
-        <option value="card">卡密管理</option>
-        <option value="cloud_config">云配置</option>
-        <option value="cloud_function">云函数</option>
-        <option value="cloud_push">云推送</option>
-        <option value="cloud_storage">云存储</option>
-        <option value="compensation">补偿记录</option>
-        <option value="error_code_mapping">错误码映射</option>
-        <option value="license_user">授权用户</option>
-        <option value="order">订单管理</option>
-        <option value="payment_channel">支付渠道</option>
-        <option value="product">商品管理</option>
-        <option value="promotion">促销管理</option>
-        <option value="security_center">安全中心</option>
-        <option value="session">会话管理</option>
-        <option value="supply_order">供货订单</option>
-        <option value="system_changelog">更新日志</option>
-        <option value="system_config">系统配置</option>
-        <option value="unbind_log">解绑审核</option>
-        <option value="webhook">网络钩子</option>
-      </select>
-      <div class="flex w-full flex-wrap items-center gap-2 border rounded-lg p-1 sm:w-auto">
-        <button
-          v-for="opt in levelOptions"
-          :key="opt.v"
-          @click="levelFilter = opt.v"
-          :class="cn('px-3 py-1 text-xs font-medium rounded transition-colors', levelFilter === opt.v ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')"
-        >
-          {{ opt.l }}
-        </button>
-      </div>
-      <div class="flex w-full flex-wrap items-center gap-2 border rounded-lg p-1 sm:w-auto">
-        <button
-          v-for="opt in dateOptions"
-          :key="opt.v"
-          @click="dateRange = opt.v"
-          :class="cn('px-3 py-1 text-xs font-medium rounded transition-colors', dateRange === opt.v ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')"
-        >
-          {{ opt.l }}
-        </button>
+
+      <div data-testid="operation-log-search-row" class="flex items-stretch gap-2 sm:contents">
+        <div data-testid="operation-log-search-field" class="relative min-w-0 flex-1 sm:min-w-[240px] sm:flex-1">
+          <Search class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+          <Input id="operation-search" aria-label="搜索操作日志" v-model="searchQuery" placeholder="搜索详情、目标 ID、IP..." class="h-9 pl-9" />
+        </div>
+        <div class="flex w-auto shrink-0 items-center gap-2 sm:w-auto sm:rounded-lg sm:border sm:p-1">
+          <Select :model-value="levelFilter" @update:model-value="value => levelFilter = value as string">
+            <SelectTrigger
+              data-testid="operation-log-level-filter-select"
+              class="h-9 w-24 shrink-0 border-muted/70 bg-muted/30 px-3 text-xs shadow-none hover:border-primary/30 hover:bg-muted/40 sm:hidden"
+              aria-label="筛选操作结果"
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent align="end" :class="['min-w-0', 'sm:min-w-32']">
+              <SelectItem v-for="opt in levelOptions" :key="opt.v" :value="opt.v">
+                {{ opt.l }}
+              </SelectItem>
+            </SelectContent>
+          </Select>
+          <button
+            v-for="opt in levelOptions"
+            :key="opt.v"
+            :data-testid="`operation-log-level-filter-chip-${opt.v}`"
+            @click="levelFilter = opt.v"
+            :class="cn('hidden shrink-0 rounded px-3 py-1 text-xs font-medium transition-colors sm:inline-flex sm:items-center', levelFilter === opt.v ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')"
+          >
+            {{ opt.l }}
+          </button>
+        </div>
+        <div class="flex w-auto shrink-0 items-center gap-2 sm:w-auto sm:rounded-lg sm:border sm:p-1">
+          <Select :model-value="dateRange" @update:model-value="value => dateRange = value as string">
+            <SelectTrigger
+              data-testid="operation-log-date-filter-select"
+              class="h-9 w-24 shrink-0 border-muted/70 bg-muted/30 px-3 text-xs shadow-none hover:border-primary/30 hover:bg-muted/40 sm:hidden"
+              aria-label="筛选操作时间"
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent align="end" :class="['min-w-0', 'sm:min-w-32']">
+              <SelectItem v-for="opt in dateOptions" :key="opt.v" :value="opt.v">
+                {{ opt.l }}
+              </SelectItem>
+            </SelectContent>
+          </Select>
+          <button
+            v-for="opt in dateOptions"
+            :key="opt.v"
+            :data-testid="`operation-log-date-filter-chip-${opt.v}`"
+            @click="dateRange = opt.v"
+            :class="cn('hidden shrink-0 rounded px-3 py-1 text-xs font-medium transition-colors sm:inline-flex sm:items-center', dateRange === opt.v ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')"
+          >
+            {{ opt.l }}
+          </button>
+        </div>
       </div>
     </div>
 
@@ -371,6 +433,7 @@ import { useDebounceFn } from '@vueuse/core';
 import { Button, TooltipButton } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import StaleDataAlert from '@/components/StaleDataAlert.vue';
 import TableStatusRow from '@/components/TableStatusRow.vue';
 import UserIdentity from '@/components/UserIdentity.vue';
@@ -444,9 +507,12 @@ interface OperationLogQueryParams {
   keyword?: string;
 }
 
+type OperationLogScope = 'all' | 'app' | 'global';
+
 const appStore = useAppStore();
 const toast = useToast();
 const hasAppHeaderActions = typeof document !== 'undefined' && document.getElementById('app-header-actions') !== null;
+const hasAppFilterActions = typeof document !== 'undefined' && document.getElementById('app-filter-actions') !== null;
 
 const logs = ref<OperationLog[]>([]);
 const loading = ref(false);
@@ -454,7 +520,7 @@ const loadError = ref('');
 const total = ref(0);
 
 const searchQuery = ref('');
-const scopeFilter = ref('all');
+const scopeFilter = ref<OperationLogScope>('all');
 const moduleFilter = ref('all');
 const levelFilter = ref('all');
 const dateRange = ref('today');
@@ -465,6 +531,40 @@ const isRefreshing = ref(false);
 const showDetailDialog = ref(false);
 const selectedLog = ref<OperationLog | null>(null);
 
+const scopeOptions: Array<{ v: OperationLogScope; l: string }> = [
+  { v: 'all', l: '全部日志' },
+  { v: 'app', l: '当前应用' },
+  { v: 'global', l: '全局操作' },
+];
+const moduleOptions = [
+  { v: 'all', l: '全部模块' },
+  { v: 'account', l: '账户管理' },
+  { v: 'app', l: '应用管理' },
+  { v: 'app_version', l: '应用版本' },
+  { v: 'agent', l: '代理管理' },
+  { v: 'agent_audit', l: '提卡审计' },
+  { v: 'announcement', l: '公告管理' },
+  { v: 'announcement_task', l: '公告任务' },
+  { v: 'card', l: '卡密管理' },
+  { v: 'cloud_config', l: '云配置' },
+  { v: 'cloud_function', l: '云函数' },
+  { v: 'cloud_push', l: '云推送' },
+  { v: 'cloud_storage', l: '云存储' },
+  { v: 'compensation', l: '补偿记录' },
+  { v: 'error_code_mapping', l: '错误码映射' },
+  { v: 'license_user', l: '授权用户' },
+  { v: 'order', l: '订单管理' },
+  { v: 'payment_channel', l: '支付渠道' },
+  { v: 'product', l: '商品管理' },
+  { v: 'promotion', l: '促销管理' },
+  { v: 'security_center', l: '安全中心' },
+  { v: 'session', l: '会话管理' },
+  { v: 'supply_order', l: '供货订单' },
+  { v: 'system_changelog', l: '更新日志' },
+  { v: 'system_config', l: '系统配置' },
+  { v: 'unbind_log', l: '解绑审核' },
+  { v: 'webhook', l: '网络钩子' },
+];
 const levelOptions = [
   { v: 'all', l: '全部' },
   { v: 'info', l: '正常' },

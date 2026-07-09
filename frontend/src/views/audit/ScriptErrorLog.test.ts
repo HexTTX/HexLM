@@ -38,6 +38,14 @@ vi.mock('@/components/ui/dialog', () => ({
   DialogTitle: { template: '<div><slot /></div>' }
 }))
 
+vi.mock('@/components/ui/select', () => ({
+  Select: { template: '<div><slot /></div>' },
+  SelectContent: { template: '<div><slot /></div>' },
+  SelectItem: { template: '<div><slot /></div>' },
+  SelectTrigger: { template: '<button type="button"><slot /></button>' },
+  SelectValue: { template: '<span><slot /></span>' }
+}))
+
 const mockedApiGet = vi.mocked(api.get)
 
 const logs = [
@@ -159,6 +167,12 @@ function teleportedButtonByText(text: string) {
   return button
 }
 
+function filterActionButtonByLabel(label: string) {
+  const button = document.querySelector<HTMLButtonElement>(`#app-filter-actions button[aria-label="${label}"]`)
+  if (!button) throw new Error(`Filter action button not found: ${label}`)
+  return button
+}
+
 function logRow(wrapper: ReturnType<typeof mount>, message: string) {
   const row = wrapper.findAll('tr').find(item => item.text().includes(message))
   if (!row) throw new Error(`Script error row not found: ${message}`)
@@ -180,7 +194,7 @@ describe('ScriptErrorLog', () => {
     vi.setSystemTime(new Date('2026-05-18T10:00:00Z'))
     setActivePinia(createPinia())
     localStorage.clear()
-    document.body.innerHTML = '<div id="page-header-actions"></div>'
+    document.body.innerHTML = '<div id="page-header-actions"></div><div id="app-filter-actions"></div>'
     vi.clearAllMocks()
     mockScriptErrorResponses()
     createObjectURL = vi.fn(() => 'blob:script-errors')
@@ -254,6 +268,27 @@ describe('ScriptErrorLog', () => {
     expect(wrapper.find('[data-testid="script-error-message-tooltip-1"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="script-error-client-tooltip-1"]').exists()).toBe(true)
     expect(wrapper.get('[data-testid="script-error-page"]').classes()).toEqual(expect.arrayContaining(['p-3', 'md:p-4']))
+  })
+
+  it('adapts script error toolbar actions and filters for mobile only', async () => {
+    setupCurrentApp()
+    const wrapper = await mountScriptErrorLog()
+
+    const exportButton = teleportedButtonByText('导出')
+    const refreshButton = teleportedButtonByText('刷新')
+    expect(exportButton.classList.contains('hidden')).toBe(true)
+    expect(exportButton.classList.contains('sm:inline-flex')).toBe(true)
+    expect(refreshButton.classList.contains('hidden')).toBe(true)
+    expect(refreshButton.classList.contains('sm:inline-flex')).toBe(true)
+
+    const mobileExportButton = filterActionButtonByLabel('导出脚本错误')
+    expect(mobileExportButton.classList.contains('sm:hidden')).toBe(true)
+    expect(mobileExportButton.classList.contains('w-8')).toBe(true)
+    expect(mobileExportButton.textContent?.trim()).toBe('')
+
+    expect(wrapper.get('[data-testid="script-error-level-filter-select"]').classes()).toEqual(expect.arrayContaining(['sm:hidden', 'w-24']))
+    expect(wrapper.get('[data-testid="script-error-level-filter-chip-fatal"]').classes()).toEqual(expect.arrayContaining(['hidden', 'sm:inline-flex']))
+    expect(moduleInput(wrapper).classes()).toEqual(expect.arrayContaining(['w-24', 'shrink-0', 'sm:w-36']))
   })
 
   it('reloads logs with keyword module level and page filters', async () => {

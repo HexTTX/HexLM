@@ -5,6 +5,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button, TooltipButton } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import ListEmptyState from '@/components/ListEmptyState.vue';
 import StaleDataAlert from '@/components/StaleDataAlert.vue';
@@ -70,6 +71,7 @@ const PAGE_SIZE = 20;
 const toast = useToast();
 const appStore = useAppStore();
 const hasAppHeaderActions = typeof document !== 'undefined' && document.getElementById('app-header-actions') !== null;
+const hasAppFilterActions = typeof document !== 'undefined' && document.getElementById('app-filter-actions') !== null;
 
 const logs = ref<ScriptErrorLog[]>([]);
 const loading = ref(false);
@@ -83,6 +85,12 @@ const levelFilter = ref('all');
 const moduleFilter = ref('');
 const detailDialogOpen = ref(false);
 const viewingLog = ref<ScriptErrorLog | null>(null);
+const levelOptions = [
+  { v: 'all', l: '全部' },
+  { v: 'warn', l: '警告' },
+  { v: 'error', l: '异常' },
+  { v: 'fatal', l: '致命' },
+];
 
 const infoDialog = ref({
   open: false,
@@ -277,12 +285,26 @@ onMounted(async () => {
 <template>
   <div data-testid="script-error-page" class="flex-1 overflow-y-auto p-3 md:p-4 space-y-3 md:space-y-4 animate-in fade-in duration-300">
     <Teleport to="#page-header-actions" defer>
-      <Button variant="outline" size="sm" class="h-8 text-xs" @click="exportLogs" :disabled="!hasActiveApp || logs.length === 0 || exporting">
+      <Button variant="outline" size="sm" class="hidden h-8 text-xs sm:inline-flex" @click="exportLogs" :disabled="!hasActiveApp || logs.length === 0 || exporting">
         <Download class="w-3.5 h-3.5 mr-1.5" />
         {{ exporting ? '导出中' : '导出' }}
       </Button>
-      <Button variant="outline" size="sm" class="h-8 text-xs" @click="refreshLogs" :disabled="!hasActiveApp || isRefreshing">
+      <Button variant="outline" size="sm" class="hidden h-8 text-xs sm:inline-flex" @click="refreshLogs" :disabled="!hasActiveApp || isRefreshing">
         <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': isRefreshing }" /> 刷新
+      </Button>
+    </Teleport>
+
+    <Teleport v-if="hasAppFilterActions" to="#app-filter-actions" defer>
+      <Button
+        data-testid="script-error-mobile-export-button"
+        variant="outline"
+        size="icon"
+        class="h-8 w-8 !flex-none sm:hidden"
+        aria-label="导出脚本错误"
+        :disabled="!hasActiveApp || logs.length === 0 || exporting"
+        @click="exportLogs"
+      >
+        <Download class="w-3.5 h-3.5" />
       </Button>
     </Teleport>
 
@@ -294,17 +316,33 @@ onMounted(async () => {
     </Teleport>
 
     <div class="flex flex-wrap items-stretch gap-2 sm:items-center" :class="{ 'opacity-50 pointer-events-none': !hasActiveApp }">
-      <div class="relative w-full min-w-0 flex-none sm:min-w-[220px] sm:flex-1">
+      <div class="relative min-w-0 flex-1 sm:min-w-[220px] sm:flex-1">
         <Search class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
         <Input v-model="searchQuery" aria-label="搜索脚本错误日志" placeholder="搜索错误信息、文件名、用户名或设备ID..." class="h-9 pl-9" :disabled="!hasActiveApp" />
       </div>
-      <Input v-model="moduleFilter" aria-label="按模块筛选" placeholder="模块名" class="h-9 w-full sm:w-36" :disabled="!hasActiveApp" />
-      <div class="flex w-full flex-wrap items-center gap-2 border rounded-lg p-1 sm:w-auto">
+      <Input v-model="moduleFilter" aria-label="按模块筛选" placeholder="模块名" class="h-9 w-24 shrink-0 sm:w-36" :disabled="!hasActiveApp" />
+      <div class="flex w-auto shrink-0 items-center gap-2 sm:w-auto sm:rounded-lg sm:border sm:p-1">
+        <Select :model-value="levelFilter" @update:model-value="value => levelFilter = value as string">
+          <SelectTrigger
+            data-testid="script-error-level-filter-select"
+            class="h-9 w-24 shrink-0 border-muted/70 bg-muted/30 px-3 text-xs shadow-none hover:border-primary/30 hover:bg-muted/40 sm:hidden"
+            aria-label="筛选错误级别"
+            :disabled="!hasActiveApp"
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent align="end" :class="['min-w-0', 'sm:min-w-32']">
+            <SelectItem v-for="opt in levelOptions" :key="opt.v" :value="opt.v">
+              {{ opt.l }}
+            </SelectItem>
+          </SelectContent>
+        </Select>
         <button
-          v-for="opt in [{ v: 'all', l: '全部' }, { v: 'warn', l: '警告' }, { v: 'error', l: '异常' }, { v: 'fatal', l: '致命' }]"
+          v-for="opt in levelOptions"
           :key="opt.v"
+          :data-testid="`script-error-level-filter-chip-${opt.v}`"
           @click="levelFilter = opt.v"
-          :class="cn('px-3 py-1 text-xs font-medium rounded transition-colors', levelFilter === opt.v ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')"
+          :class="cn('hidden shrink-0 rounded px-3 py-1 text-xs font-medium transition-colors sm:inline-flex sm:items-center', levelFilter === opt.v ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')"
         >
           {{ opt.l }}
         </button>

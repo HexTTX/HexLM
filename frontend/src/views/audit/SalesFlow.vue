@@ -1,11 +1,25 @@
 <template>
   <div data-testid="sales-flow-page" class="flex-1 overflow-y-auto p-3 md:p-4 space-y-3 md:space-y-4 animate-in fade-in duration-300">
     <Teleport to="#page-header-actions" defer>
-      <Button variant="outline" size="sm" class="h-8 text-xs" @click="exportData" :disabled="records.length === 0">
+      <Button variant="outline" size="sm" class="hidden h-8 text-xs sm:inline-flex" @click="exportData" :disabled="records.length === 0">
         <Download class="w-3.5 h-3.5 mr-1.5" /> 导出
       </Button>
-      <Button variant="outline" size="sm" class="h-8 text-xs" @click="refreshData" :disabled="!appStore.currentAppId || isRefreshing">
+      <Button variant="outline" size="sm" class="hidden h-8 text-xs sm:inline-flex" @click="refreshData" :disabled="!appStore.currentAppId || isRefreshing">
         <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': isRefreshing }" /> 刷新
+      </Button>
+    </Teleport>
+
+    <Teleport v-if="hasAppFilterActions" to="#app-filter-actions" defer>
+      <Button
+        data-testid="sales-flow-mobile-export-button"
+        variant="outline"
+        size="icon"
+        class="h-8 w-8 !flex-none sm:hidden"
+        aria-label="导出销售流水"
+        :disabled="records.length === 0"
+        @click="exportData"
+      >
+        <Download class="w-3.5 h-3.5" />
       </Button>
     </Teleport>
 
@@ -17,7 +31,7 @@
     </Teleport>
 
     <div class="flex flex-wrap items-stretch gap-2 sm:items-center" :class="{ 'opacity-50 pointer-events-none': !appStore.currentAppId }">
-      <div class="relative w-full min-w-0 flex-none sm:min-w-[220px] sm:flex-1">
+      <div class="relative min-w-0 flex-1 sm:min-w-[220px] sm:flex-1">
         <Search class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
         <Input
           id="sales-search"
@@ -28,22 +42,54 @@
           :disabled="!appStore.currentAppId"
         />
       </div>
-      <div class="flex w-full flex-wrap items-center gap-2 border rounded-lg p-1 sm:w-auto">
+      <div class="flex w-auto shrink-0 items-center gap-2 sm:w-auto sm:rounded-lg sm:border sm:p-1">
+        <Select :model-value="typeFilter" @update:model-value="value => typeFilter = value as string">
+          <SelectTrigger
+            data-testid="sales-flow-type-filter-select"
+            class="h-9 w-24 shrink-0 border-muted/70 bg-muted/30 px-3 text-xs shadow-none hover:border-primary/30 hover:bg-muted/40 sm:hidden"
+            aria-label="筛选销售类型"
+            :disabled="!appStore.currentAppId"
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent align="end" :class="['min-w-0', 'sm:min-w-32']">
+            <SelectItem v-for="opt in filterOptions" :key="opt.v" :value="opt.v">
+              {{ opt.l }}
+            </SelectItem>
+          </SelectContent>
+        </Select>
         <button
           v-for="opt in filterOptions"
           :key="opt.v"
+          :data-testid="`sales-flow-type-filter-chip-${opt.v}`"
           @click="typeFilter = opt.v"
-          :class="cn('px-3 py-1 text-xs font-medium rounded transition-colors', typeFilter === opt.v ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')"
+          :class="cn('hidden shrink-0 rounded px-3 py-1 text-xs font-medium transition-colors sm:inline-flex sm:items-center', typeFilter === opt.v ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')"
         >
           {{ opt.l }}
         </button>
       </div>
-      <div class="flex w-full flex-wrap items-center gap-2 border rounded-lg p-1 sm:w-auto">
+      <div class="flex w-auto shrink-0 items-center gap-2 sm:w-auto sm:rounded-lg sm:border sm:p-1">
+        <Select :model-value="dateRange" @update:model-value="value => dateRange = value as string">
+          <SelectTrigger
+            data-testid="sales-flow-date-filter-select"
+            class="h-9 w-24 shrink-0 border-muted/70 bg-muted/30 px-3 text-xs shadow-none hover:border-primary/30 hover:bg-muted/40 sm:hidden"
+            aria-label="筛选销售时间"
+            :disabled="!appStore.currentAppId"
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent align="end" :class="['min-w-0', 'sm:min-w-32']">
+            <SelectItem v-for="opt in dateOptions" :key="opt.v" :value="opt.v">
+              {{ opt.l }}
+            </SelectItem>
+          </SelectContent>
+        </Select>
         <button
           v-for="opt in dateOptions"
           :key="opt.v"
+          :data-testid="`sales-flow-date-filter-chip-${opt.v}`"
           @click="dateRange = opt.v"
-          :class="cn('px-3 py-1 text-xs font-medium rounded transition-colors', dateRange === opt.v ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')"
+          :class="cn('hidden shrink-0 rounded px-3 py-1 text-xs font-medium transition-colors sm:inline-flex sm:items-center', dateRange === opt.v ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')"
         >
           {{ opt.l }}
         </button>
@@ -392,6 +438,7 @@ import { useDebounceFn } from '@vueuse/core';
 import { Button, TooltipButton } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import ListEmptyState from '@/components/ListEmptyState.vue';
 import StaleDataAlert from '@/components/StaleDataAlert.vue';
 import TableStatusRow from '@/components/TableStatusRow.vue';
@@ -486,6 +533,7 @@ const toast = useToast();
 const appStore = useAppStore();
 const userStore = useUserStore();
 const hasAppHeaderActions = typeof document !== 'undefined' && document.getElementById('app-header-actions') !== null;
+const hasAppFilterActions = typeof document !== 'undefined' && document.getElementById('app-filter-actions') !== null;
 const isAgent = computed(() => userStore.user?.role === 'agent');
 
 const records = ref<SalesRecord[]>([]);

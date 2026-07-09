@@ -38,6 +38,14 @@ vi.mock('@/components/ui/dialog', () => ({
   DialogTitle: { template: '<div><slot /></div>' }
 }))
 
+vi.mock('@/components/ui/select', () => ({
+  Select: { template: '<div><slot /></div>' },
+  SelectContent: { template: '<div><slot /></div>' },
+  SelectItem: { template: '<div><slot /></div>' },
+  SelectTrigger: { template: '<button type="button"><slot /></button>' },
+  SelectValue: { template: '<span><slot /></span>' }
+}))
+
 const mockedApiGet = vi.mocked(api.get)
 
 const logs = [
@@ -139,6 +147,12 @@ function teleportedButtonByText(text: string) {
   return button
 }
 
+function filterActionButtonByLabel(label: string) {
+  const button = document.querySelector<HTMLButtonElement>(`#app-filter-actions button[aria-label="${label}"]`)
+  if (!button) throw new Error(`Filter action button not found: ${label}`)
+  return button
+}
+
 function logRow(wrapper: ReturnType<typeof mount>, detail: string) {
   const row = wrapper.findAll('tr').find(item => item.text().includes(detail))
   if (!row) throw new Error(`Log row not found: ${detail}`)
@@ -155,7 +169,7 @@ describe('OperationLog', () => {
     vi.setSystemTime(new Date('2026-05-18T10:00:00Z'))
     setActivePinia(createPinia())
     localStorage.clear()
-    document.body.innerHTML = '<div id="page-header-actions"></div>'
+    document.body.innerHTML = '<div id="page-header-actions"></div><div id="app-filter-actions"></div>'
     vi.clearAllMocks()
     mockLogResponses()
     createObjectURL = vi.fn(() => 'blob:operation-logs')
@@ -189,8 +203,8 @@ describe('OperationLog', () => {
     expect(page.classes()).toEqual(expect.arrayContaining(['p-3', 'md:p-4']))
 
     const filters = wrapper.get('[data-testid="operation-log-filters"]')
-    expect(filters.classes()).toEqual(expect.arrayContaining(['flex-wrap', 'items-stretch', 'sm:items-center']))
-    expect(wrapper.get('[data-testid="operation-log-search-field"]').classes()).toEqual(expect.arrayContaining(['w-full', 'sm:min-w-[240px]']))
+    expect(filters.classes()).toEqual(expect.arrayContaining(['space-y-2', 'sm:flex-wrap', 'sm:items-center']))
+    expect(wrapper.get('[data-testid="operation-log-search-field"]').classes()).toEqual(expect.arrayContaining(['flex-1', 'sm:min-w-[240px]']))
 
     const listShell = wrapper.get('[data-testid="operation-log-list-shell"]')
     expect(listShell.classes()).toContain('-mr-4')
@@ -262,6 +276,57 @@ describe('OperationLog', () => {
     expect(wrapper.text()).toContain('当前第 1 / 3 页')
     expect(wrapper.find('p[title="重置账户密码"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="operation-log-detail-tooltip"]').exists()).toBe(true)
+  })
+
+  it('adapts operation log toolbar actions and filters for mobile only', async () => {
+    setupCurrentApp()
+    const wrapper = await mountOperationLog()
+
+    const exportButton = teleportedButtonByText('导出')
+    const refreshButton = teleportedButtonByText('刷新')
+    expect(exportButton.classList.contains('hidden')).toBe(true)
+    expect(exportButton.classList.contains('sm:inline-flex')).toBe(true)
+    expect(refreshButton.classList.contains('hidden')).toBe(true)
+    expect(refreshButton.classList.contains('sm:inline-flex')).toBe(true)
+
+    const mobileExportButton = filterActionButtonByLabel('导出操作日志')
+    expect(mobileExportButton.classList.contains('sm:hidden')).toBe(true)
+    expect(mobileExportButton.classList.contains('w-8')).toBe(true)
+    expect(mobileExportButton.textContent?.trim()).toBe('')
+
+    expect(scopeSelect(wrapper).classes()).toEqual(expect.arrayContaining(['w-24', 'shrink-0', 'sm:w-auto']))
+    expect(moduleSelect(wrapper).classes()).toEqual(expect.arrayContaining(['w-24', 'shrink-0', 'sm:w-auto']))
+    expect(wrapper.get('[data-testid="operation-log-level-filter-select"]').classes()).toEqual(expect.arrayContaining(['sm:hidden', 'w-24']))
+    expect(wrapper.get('[data-testid="operation-log-date-filter-select"]').classes()).toEqual(expect.arrayContaining(['sm:hidden', 'w-24']))
+    expect(wrapper.get('[data-testid="operation-log-level-filter-chip-error"]').classes()).toEqual(expect.arrayContaining(['hidden', 'sm:inline-flex']))
+    expect(wrapper.get('[data-testid="operation-log-date-filter-chip-week"]').classes()).toEqual(expect.arrayContaining(['hidden', 'sm:inline-flex']))
+  })
+
+  it('stacks operation log mobile filters into scope and search rows', async () => {
+    setupCurrentApp()
+    const wrapper = await mountOperationLog()
+
+    expect(wrapper.get('[data-testid="operation-log-filters"]').classes()).toEqual(expect.arrayContaining([
+      'space-y-2',
+      'sm:flex',
+      'sm:space-y-0'
+    ]))
+    expect(wrapper.get('[data-testid="operation-log-scope-row"]').classes()).toEqual(expect.arrayContaining([
+      'grid',
+      'grid-cols-2',
+      'sm:contents'
+    ]))
+    expect(wrapper.get('[data-testid="operation-log-search-row"]').classes()).toEqual(expect.arrayContaining([
+      'flex',
+      'sm:contents'
+    ]))
+
+    expect(wrapper.get('[data-testid="operation-log-scope-filter-select"]').classes()).toEqual(expect.arrayContaining(['w-full', 'sm:hidden']))
+    expect(wrapper.get('[data-testid="operation-log-module-filter-select"]').classes()).toEqual(expect.arrayContaining(['w-full', 'sm:hidden']))
+    expect(scopeSelect(wrapper).classes()).toEqual(expect.arrayContaining(['hidden', 'sm:block']))
+    expect(moduleSelect(wrapper).classes()).toEqual(expect.arrayContaining(['hidden', 'sm:block']))
+    expect(wrapper.get('[data-testid="operation-log-scope-filter-content"]').classes()).toEqual(expect.arrayContaining(['min-w-0', 'max-w-[--reka-select-trigger-width]']))
+    expect(wrapper.get('[data-testid="operation-log-module-filter-content"]').classes()).toEqual(expect.arrayContaining(['min-w-0', 'max-w-[--reka-select-trigger-width]']))
   })
 
   it('reloads logs with keyword module level and date filters', async () => {

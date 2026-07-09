@@ -37,6 +37,14 @@ vi.mock('@/components/ui/dialog', () => ({
   DialogTitle: { template: '<div><slot /></div>' }
 }))
 
+vi.mock('@/components/ui/select', () => ({
+  Select: { template: '<div><slot /></div>' },
+  SelectContent: { template: '<div><slot /></div>' },
+  SelectItem: { template: '<div><slot /></div>' },
+  SelectTrigger: { template: '<button type="button"><slot /></button>' },
+  SelectValue: { template: '<span><slot /></span>' }
+}))
+
 const mockedApiGet = vi.mocked(api.get)
 
 const records = [
@@ -143,6 +151,12 @@ function teleportedButtonByText(text: string) {
   return button
 }
 
+function filterActionButtonByLabel(label: string) {
+  const button = document.querySelector<HTMLButtonElement>(`#app-filter-actions button[aria-label="${label}"]`)
+  if (!button) throw new Error(`Filter action button not found: ${label}`)
+  return button
+}
+
 function recordRow(wrapper: ReturnType<typeof mount>, cardCode: string) {
   const row = wrapper.findAll('tr').find(item => item.text().includes(cardCode))
   if (!row) throw new Error(`Activation row not found: ${cardCode}`)
@@ -159,7 +173,7 @@ describe('ActivationLog', () => {
     vi.setSystemTime(new Date('2026-05-18T10:00:00Z'))
     setActivePinia(createPinia())
     localStorage.clear()
-    document.body.innerHTML = '<div id="page-header-actions"></div>'
+    document.body.innerHTML = '<div id="page-header-actions"></div><div id="app-filter-actions"></div>'
     vi.clearAllMocks()
     mockActivationResponses()
     createObjectURL = vi.fn(() => 'blob:activation-logs')
@@ -214,6 +228,26 @@ describe('ActivationLog', () => {
     expect(wrapper.text()).toContain('+100 点数')
     expect(wrapper.text()).toContain('shop')
     expect(wrapper.get('[data-testid="activation-log-page"]').classes()).toEqual(expect.arrayContaining(['p-3', 'md:p-4']))
+  })
+
+  it('adapts activation toolbar actions and filters for mobile only', async () => {
+    setupCurrentApp()
+    const wrapper = await mountActivationLog()
+
+    const exportButton = teleportedButtonByText('导出')
+    const refreshButton = teleportedButtonByText('刷新')
+    expect(exportButton.classList.contains('hidden')).toBe(true)
+    expect(exportButton.classList.contains('sm:inline-flex')).toBe(true)
+    expect(refreshButton.classList.contains('hidden')).toBe(true)
+    expect(refreshButton.classList.contains('sm:inline-flex')).toBe(true)
+
+    const mobileExportButton = filterActionButtonByLabel('导出激活日志')
+    expect(mobileExportButton.classList.contains('sm:hidden')).toBe(true)
+    expect(mobileExportButton.classList.contains('w-8')).toBe(true)
+    expect(mobileExportButton.textContent?.trim()).toBe('')
+
+    expect(wrapper.get('[data-testid="activation-source-filter-select"]').classes()).toEqual(expect.arrayContaining(['sm:hidden', 'w-24']))
+    expect(wrapper.get('[data-testid="activation-source-filter-chip-client"]').classes()).toEqual(expect.arrayContaining(['hidden', 'sm:inline-flex']))
   })
 
   it('reloads records with keyword and source filters', async () => {

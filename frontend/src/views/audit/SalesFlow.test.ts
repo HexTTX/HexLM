@@ -39,6 +39,14 @@ vi.mock('@/components/ui/dialog', () => ({
   DialogTitle: { template: '<div><slot /></div>' }
 }))
 
+vi.mock('@/components/ui/select', () => ({
+  Select: { template: '<div><slot /></div>' },
+  SelectContent: { template: '<div><slot /></div>' },
+  SelectItem: { template: '<div><slot /></div>' },
+  SelectTrigger: { template: '<button type="button"><slot /></button>' },
+  SelectValue: { template: '<span><slot /></span>' }
+}))
+
 vi.mock('@/components/ui/dropdown-menu', () => ({
   DropdownMenu: { template: '<div><slot /></div>' },
   DropdownMenuContent: { template: '<div><slot /></div>' },
@@ -194,6 +202,12 @@ function teleportedButtonByText(text: string) {
   return button
 }
 
+function filterActionButtonByLabel(label: string) {
+  const button = document.querySelector<HTMLButtonElement>(`#app-filter-actions button[aria-label="${label}"]`)
+  if (!button) throw new Error(`Filter action button not found: ${label}`)
+  return button
+}
+
 function recordRow(wrapper: ReturnType<typeof mount>, orderNo: string) {
   const row = wrapper.findAll('tr').find(item => item.text().includes(orderNo))
   if (!row) throw new Error(`Sales row not found: ${orderNo}`)
@@ -216,7 +230,7 @@ describe('SalesFlow', () => {
     vi.setSystemTime(new Date('2026-05-18T10:00:00Z'))
     setActivePinia(createPinia())
     localStorage.clear()
-    document.body.innerHTML = '<div id="page-header-actions"></div>'
+    document.body.innerHTML = '<div id="page-header-actions"></div><div id="app-filter-actions"></div>'
     vi.clearAllMocks()
     mockSalesResponses()
     createObjectURL = vi.fn(() => 'blob:sales-flow')
@@ -286,6 +300,29 @@ describe('SalesFlow', () => {
       expect(button.classes()).toContain('px-2')
     })
     expect(wrapper.get('[data-testid="sales-flow-page"]').classes()).toEqual(expect.arrayContaining(['p-3', 'md:p-4']))
+  })
+
+  it('adapts sales toolbar actions and filters for mobile only', async () => {
+    setupUser('admin')
+    setupCurrentApp()
+    const wrapper = await mountSalesFlow()
+
+    const exportButton = teleportedButtonByText('导出')
+    const refreshButton = teleportedButtonByText('刷新')
+    expect(exportButton.classList.contains('hidden')).toBe(true)
+    expect(exportButton.classList.contains('sm:inline-flex')).toBe(true)
+    expect(refreshButton.classList.contains('hidden')).toBe(true)
+    expect(refreshButton.classList.contains('sm:inline-flex')).toBe(true)
+
+    const mobileExportButton = filterActionButtonByLabel('导出销售流水')
+    expect(mobileExportButton.classList.contains('sm:hidden')).toBe(true)
+    expect(mobileExportButton.classList.contains('w-8')).toBe(true)
+    expect(mobileExportButton.textContent?.trim()).toBe('')
+
+    expect(wrapper.get('[data-testid="sales-flow-type-filter-select"]').classes()).toEqual(expect.arrayContaining(['sm:hidden', 'w-24']))
+    expect(wrapper.get('[data-testid="sales-flow-date-filter-select"]').classes()).toEqual(expect.arrayContaining(['sm:hidden', 'w-24']))
+    expect(wrapper.get('[data-testid="sales-flow-type-filter-chip-card"]').classes()).toEqual(expect.arrayContaining(['hidden', 'sm:inline-flex']))
+    expect(wrapper.get('[data-testid="sales-flow-date-filter-chip-week"]').classes()).toEqual(expect.arrayContaining(['hidden', 'sm:inline-flex']))
   })
 
   it('reloads admin records with keyword type date and page filters', async () => {
