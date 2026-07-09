@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { defineComponent } from 'vue'
 import api from '@/lib/axios'
 import { useUserStore } from '@/stores/user'
 import SystemAccountManagement from './SystemAccountManagement.vue'
@@ -14,6 +15,27 @@ vi.mock('@/lib/axios', () => ({
     put: vi.fn(),
     delete: vi.fn(),
   },
+}))
+
+vi.mock('@/components/ui/select', () => ({
+  Select: defineComponent({
+    props: ['modelValue'],
+    emits: ['update:modelValue'],
+    provide() {
+      return {
+        updateSelectValue: (value: string) => this.$emit('update:modelValue', value),
+      }
+    },
+    template: '<div data-testid="select-root"><slot /></div>',
+  }),
+  SelectTrigger: { template: '<button type="button" v-bind="$attrs"><slot /></button>' },
+  SelectContent: { template: '<div v-bind="$attrs"><slot /></div>' },
+  SelectItem: {
+    props: ['value'],
+    inject: ['updateSelectValue'],
+    template: '<button type="button" @click="updateSelectValue(value)"><slot /></button>',
+  },
+  SelectValue: { template: '<span><slot /></span>' },
 }))
 
 const mockedApiGet = vi.mocked(api.get)
@@ -235,11 +257,22 @@ describe('SystemAccountManagement', () => {
     expect(wrapper.get('[data-testid="account-management-status-filter"]').classes()).not.toContain('h-9')
     expect(wrapper.get('[data-testid="account-management-role-filter"]').classes()).toContain('h-8')
     expect(wrapper.get('[data-testid="account-management-role-filter"]').classes()).not.toContain('h-9')
+    expect(wrapper.get('[data-testid="account-management-filters"]').classes()).toEqual(expect.arrayContaining(['grid-cols-2', 'md:grid-cols-[minmax(180px,1fr)_140px_150px]']))
+    expect(wrapper.get('[data-testid="account-management-search"]').classes()).toEqual(expect.arrayContaining(['col-span-2', 'md:col-span-1']))
+    expect(wrapper.get('[data-testid="account-management-status-filter"]').classes()).toEqual(expect.arrayContaining(['hidden', 'md:block']))
+    expect(wrapper.get('[data-testid="account-management-role-filter"]').classes()).toEqual(expect.arrayContaining(['hidden', 'md:block']))
+    expect(wrapper.get('[data-testid="account-management-status-filter-mobile"]').classes()).toEqual(expect.arrayContaining(['md:hidden']))
+    expect(wrapper.get('[data-testid="account-management-role-filter-mobile"]').classes()).toEqual(expect.arrayContaining(['md:hidden']))
     expect(wrapper.find('[data-testid="account-management-email-filter"]').exists()).toBe(false)
-    expect(wrapper.get('[data-testid="account-management-create-button"]').classes()).toContain('h-8')
+    expect(wrapper.get('[data-testid="account-management-create-button"]').classes()).toEqual(expect.arrayContaining(['h-8', 'w-8', 'md:w-auto']))
     expect(wrapper.get('[data-testid="account-management-create-button"]').classes()).not.toContain('h-9')
     expect(wrapper.get('[data-testid="account-management-create-button"]').text()).toContain('新建账户')
 
+    expect(wrapper.get('[data-testid="account-management-mobile-list"]').classes()).toEqual(expect.arrayContaining(['md:hidden']))
+    expect(wrapper.get('[data-testid="account-mobile-card-admin"]').text()).toContain('admin')
+    expect(wrapper.get('[data-testid="account-mobile-card-admin"]').text()).toContain('会话')
+    expect(wrapper.get('[data-testid="account-mobile-card-action-admin-detail"]').attributes('aria-label')).toBe('查看详情')
+    expect(wrapper.get('[data-testid="account-management-table"]').classes()).toEqual(expect.arrayContaining(['hidden', 'md:block']))
     expect(wrapper.get('[data-testid="account-management-table"]').text()).toContain('账户')
     expect(wrapper.get('[data-testid="account-row-admin"]').text()).toContain('admin')
     expect(wrapper.get('[data-testid="account-row-auditor"]').text()).toContain('audit')
@@ -376,8 +409,14 @@ describe('SystemAccountManagement', () => {
     getBodyElement('[data-testid="account-create-password"]')
     getBodyElement('[data-testid="account-create-email"]')
     const createRole = getBodyElement('[data-testid="account-create-role"]')
+    expect(createRole.className).toContain('hidden')
+    expect(createRole.className).toContain('md:block')
+    expect(getBodyElement('[data-testid="account-create-role-mobile"]').className).toContain('md:hidden')
     expect(createRole.textContent).not.toContain('超级管理')
-    getBodyElement('[data-testid="account-create-status"]')
+    const createStatus = getBodyElement('[data-testid="account-create-status"]')
+    expect(createStatus.className).toContain('hidden')
+    expect(createStatus.className).toContain('md:block')
+    expect(getBodyElement('[data-testid="account-create-status-mobile"]').className).toContain('md:hidden')
     getBodyElement('[data-testid="account-create-force-password-change"]')
     getBodyElement('[data-testid="account-create-note"]')
   })
@@ -445,6 +484,12 @@ describe('SystemAccountManagement', () => {
     expect(roleSelect.disabled).toBe(true)
     expect(statusSelect.title).toBe('')
     expect(roleSelect.title).toBe('')
+    expect(statusSelect.className).toContain('hidden')
+    expect(statusSelect.className).toContain('md:block')
+    expect(getBodyElement('[data-testid="account-profile-status-select-mobile"]').className).toContain('md:hidden')
+    expect(roleSelect.className).toContain('hidden')
+    expect(roleSelect.className).toContain('md:block')
+    expect(getBodyElement('[data-testid="account-profile-role-select-mobile"]').className).toContain('md:hidden')
     const deleteButton = getBodyElement('[data-testid="account-profile-delete-button"]') as HTMLButtonElement
     expect(deleteButton.disabled).toBe(true)
     expect(deleteButton.getAttribute('aria-label')).toBe('删除账户')

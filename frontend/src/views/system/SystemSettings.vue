@@ -39,16 +39,16 @@ const settingsTabs: SettingsTab[] = [
 <template>
     <div class="flex flex-1 overflow-y-auto p-3 md:p-4" data-testid="system-settings-page">
         <div class="flex flex-1 flex-col items-stretch gap-4 xl:flex-row">
-            <aside class="flex w-full shrink-0 xl:w-44" data-testid="system-settings-nav">
+            <aside class="block w-full shrink-0 md:block xl:w-44" data-testid="system-settings-nav">
                 <div class="flex flex-1 flex-col rounded-lg border border-border/70 bg-card text-card-foreground shadow-sm">
-                    <div class="space-y-1 p-2">
+                    <div class="grid grid-cols-3 gap-1 p-2 xl:flex xl:flex-col" data-testid="system-settings-nav-list">
                         <button
                             v-for="tab in settingsTabs"
                             :key="tab.key"
                             type="button"
                             :data-testid="`system-settings-tab-${tab.key}`"
                             :aria-pressed="activeTab === tab.key"
-                            class="flex h-9 w-full items-center justify-center gap-2 rounded-md px-2.5 text-center text-sm font-medium transition-colors"
+                            class="flex h-9 w-full items-center justify-center gap-1.5 rounded-md px-2 text-center text-xs font-medium transition-colors sm:gap-2 sm:text-sm"
                             :class="activeTab === tab.key
                                 ? 'bg-primary/10 text-primary'
                                 : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground'"

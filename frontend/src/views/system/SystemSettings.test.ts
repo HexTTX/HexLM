@@ -30,7 +30,7 @@ vi.mock('@/composables/useToast', () => ({
 
 vi.mock('@/components/ui/select', () => ({
   Select: { props: ['modelValue'], emits: ['update:modelValue'], template: '<select :value="modelValue" @change="$emit(\'update:modelValue\', $event.target.value)"><slot /></select>' },
-  SelectContent: { template: '<slot />' },
+  SelectContent: { inheritAttrs: false, template: '<slot />' },
   SelectItem: { props: ['value'], template: '<option :value="value"><slot /></option>' },
   SelectTrigger: { template: '<div><slot /></div>' },
   SelectValue: { template: '<span><slot /></span>' }
@@ -137,6 +137,8 @@ describe('SystemSettings', () => {
     expect(wrapper.find('[data-testid="system-settings-page"]').exists()).toBe(true)
     expect(wrapper.get('[data-testid="system-settings-page"]').classes()).toEqual(expect.arrayContaining(['p-3', 'md:p-4']))
     expect(wrapper.find('[data-testid="system-settings-nav"]').exists()).toBe(true)
+    expect(wrapper.get('[data-testid="system-settings-nav"]').classes()).toEqual(expect.arrayContaining(['md:block']))
+    expect(wrapper.get('[data-testid="system-settings-nav-list"]').classes()).toEqual(expect.arrayContaining(['grid', 'grid-cols-3', 'xl:flex']))
 
     const tabs = wrapper.findAll('[data-testid^="system-settings-tab-"]')
     expect(tabs).toHaveLength(3)

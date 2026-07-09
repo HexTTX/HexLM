@@ -1687,7 +1687,7 @@ onMounted(() => {
                                                         v-model="
                                                             selectedWebhookTemplateKind
                                                         "
-                                                        class="h-8 w-full min-w-0 rounded-md border border-input bg-background/70 px-3 text-xs text-foreground shadow-sm outline-none transition-colors focus-visible:ring-1 focus-visible:ring-ring"
+                                                        class="hidden h-8 w-full min-w-0 rounded-md border border-input bg-background/70 px-3 text-xs text-foreground shadow-sm outline-none transition-colors focus-visible:ring-1 focus-visible:ring-ring md:block"
                                                         data-testid="webhook-template-kind-select"
                                                     >
                                                         <option
@@ -1698,6 +1698,32 @@ onMounted(() => {
                                                             {{ option.label }}
                                                         </option>
                                                     </select>
+                                                    <Select v-model="selectedWebhookTemplateKind">
+                                                        <SelectTrigger
+                                                            class="h-8 min-w-0 bg-background/70 px-3 text-xs md:hidden"
+                                                            data-testid="webhook-template-kind-select-mobile"
+                                                        >
+                                                            <span class="truncate">
+                                                                {{
+                                                                    webhookTemplateOptions.find(
+                                                                        (option) =>
+                                                                            option.key ===
+                                                                            selectedWebhookTemplateKind,
+                                                                    )?.label
+                                                                }}
+                                                            </span>
+                                                        </SelectTrigger>
+                                                        <SelectContent class="md:hidden">
+                                                            <SelectItem
+                                                                v-for="option in webhookTemplateOptions"
+                                                                :key="option.key"
+                                                                :value="option.key"
+                                                                class="text-xs"
+                                                            >
+                                                                {{ option.label }}
+                                                            </SelectItem>
+                                                        </SelectContent>
+                                                    </Select>
                                                     <TooltipButton
                                                         type="button"
                                                         variant="outline"

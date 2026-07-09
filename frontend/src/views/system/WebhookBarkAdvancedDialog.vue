@@ -12,6 +12,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
+import { Select, SelectContent, SelectItem, SelectTrigger } from "@/components/ui/select";
 import { ChevronDown } from "lucide-vue-next";
 
 const props = defineProps<{
@@ -276,7 +277,7 @@ const applyRecommendedBarkConfig = () => {
                                 </Label>
                                 <select
                                     id="webhook-bark-advanced-level"
-                                    class="h-8 w-full min-w-0 rounded-md border border-input bg-card/50 px-3 text-xs text-foreground shadow-sm outline-none transition-colors focus-visible:ring-1 focus-visible:ring-ring"
+                                    class="hidden h-8 w-full min-w-0 rounded-md border border-input bg-card/50 px-3 text-xs text-foreground shadow-sm outline-none transition-colors focus-visible:ring-1 focus-visible:ring-ring md:block"
                                     :value="String(config.level ?? 'timeSensitive')"
                                     data-testid="webhook-bark-advanced-field-level"
                                     @change="
@@ -291,6 +292,35 @@ const applyRecommendedBarkConfig = () => {
                                         {{ option.label }}
                                     </option>
                                 </select>
+                                <Select
+                                    :model-value="String(config.level ?? 'timeSensitive')"
+                                    @update:model-value="config.level = String($event)"
+                                >
+                                    <SelectTrigger
+                                        class="h-8 min-w-0 bg-card/50 px-3 text-xs md:hidden"
+                                        data-testid="webhook-bark-advanced-field-level-mobile"
+                                    >
+                                        <span class="truncate">
+                                            {{
+                                                barkLevelOptions.find(
+                                                    (option) =>
+                                                        option.value ===
+                                                        String(config.level ?? 'timeSensitive'),
+                                                )?.label
+                                            }}
+                                        </span>
+                                    </SelectTrigger>
+                                    <SelectContent class="md:hidden">
+                                        <SelectItem
+                                            v-for="option in barkLevelOptions"
+                                            :key="option.value"
+                                            :value="option.value"
+                                            class="text-xs"
+                                        >
+                                            {{ option.label }}
+                                        </SelectItem>
+                                    </SelectContent>
+                                </Select>
                             </div>
                             <div class="min-w-0 space-y-1.5">
                                 <Label
@@ -301,7 +331,7 @@ const applyRecommendedBarkConfig = () => {
                                 </Label>
                                 <select
                                     id="webhook-bark-advanced-sound"
-                                    class="h-8 w-full min-w-0 rounded-md border border-input bg-card/50 px-3 text-xs text-foreground shadow-sm outline-none transition-colors focus-visible:ring-1 focus-visible:ring-ring"
+                                    class="hidden h-8 w-full min-w-0 rounded-md border border-input bg-card/50 px-3 text-xs text-foreground shadow-sm outline-none transition-colors focus-visible:ring-1 focus-visible:ring-ring md:block"
                                     :value="String(config.sound ?? '')"
                                     data-testid="webhook-bark-advanced-field-sound"
                                     @change="
@@ -316,6 +346,35 @@ const applyRecommendedBarkConfig = () => {
                                         {{ option.label }}
                                     </option>
                                 </select>
+                                <Select
+                                    :model-value="String(config.sound ?? '')"
+                                    @update:model-value="config.sound = String($event)"
+                                >
+                                    <SelectTrigger
+                                        class="h-8 min-w-0 bg-card/50 px-3 text-xs md:hidden"
+                                        data-testid="webhook-bark-advanced-field-sound-mobile"
+                                    >
+                                        <span class="truncate">
+                                            {{
+                                                barkSoundOptions.find(
+                                                    (option) =>
+                                                        option.value ===
+                                                        String(config.sound ?? ''),
+                                                )?.label
+                                            }}
+                                        </span>
+                                    </SelectTrigger>
+                                    <SelectContent class="md:hidden">
+                                        <SelectItem
+                                            v-for="option in barkSoundOptions"
+                                            :key="option.label"
+                                            :value="option.value"
+                                            class="text-xs"
+                                        >
+                                            {{ option.label }}
+                                        </SelectItem>
+                                    </SelectContent>
+                                </Select>
                             </div>
                         </div>
 

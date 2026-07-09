@@ -16,6 +16,7 @@ import {
 import { Badge } from '@/components/ui/badge';
 import { Button, TooltipButton } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { Separator } from '@/components/ui/separator';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -564,31 +565,31 @@ onMounted(loadAccounts);
 
 <template>
     <div class="flex min-w-0 flex-1 flex-col gap-4 p-2" data-testid="account-management-page">
-        <div class="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+        <div class="flex items-start justify-between gap-3 lg:items-center">
             <div class="min-w-0">
                 <h2 class="text-base font-semibold leading-6">账户管理</h2>
                 <p class="text-xs text-muted-foreground">管理后台账户、权限、安全状态、会话和审计入口</p>
             </div>
             <Button
-                class="h-8 gap-2"
+                class="h-8 w-8 shrink-0 gap-0 px-0 md:w-auto md:gap-2 md:px-4"
                 data-testid="account-management-create-button"
                 @click="openCreateDrawer"
             >
                 <Plus class="h-4 w-4" />
-                新建账户
+                <span class="hidden md:inline">新建账户</span>
             </Button>
         </div>
 
-        <div class="grid gap-2 md:grid-cols-[minmax(180px,1fr)_140px_150px]">
+        <div class="grid grid-cols-2 gap-2 md:grid-cols-[minmax(180px,1fr)_140px_150px]" data-testid="account-management-filters">
             <Input
                 v-model="searchKeyword"
                 placeholder="搜索用户名、邮箱"
-                class="h-8"
+                class="col-span-2 h-8 md:col-span-1"
                 data-testid="account-management-search"
             />
             <select
                 v-model="statusFilter"
-                class="h-8 rounded-md border border-input bg-background px-3 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                class="hidden h-8 rounded-md border border-input bg-background px-3 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring md:block"
                 data-testid="account-management-status-filter"
             >
                 <option value="all">全部状态</option>
@@ -597,9 +598,24 @@ onMounted(loadAccounts);
                 <option value="locked">锁定</option>
                 <option value="pending">待初始化</option>
             </select>
+            <Select v-model="statusFilter">
+                <SelectTrigger
+                    class="h-8 border-input bg-background px-3 text-sm md:hidden"
+                    data-testid="account-management-status-filter-mobile"
+                >
+                    <span>{{ statusFilter === 'all' ? '全部状态' : statusMeta[statusFilter].label }}</span>
+                </SelectTrigger>
+                <SelectContent class="md:hidden">
+                    <SelectItem value="all">全部状态</SelectItem>
+                    <SelectItem value="enabled">启用</SelectItem>
+                    <SelectItem value="disabled">禁用</SelectItem>
+                    <SelectItem value="locked">锁定</SelectItem>
+                    <SelectItem value="pending">待初始化</SelectItem>
+                </SelectContent>
+            </Select>
             <select
                 v-model="roleFilter"
-                class="h-8 rounded-md border border-input bg-background px-3 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                class="hidden h-8 rounded-md border border-input bg-background px-3 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring md:block"
                 data-testid="account-management-role-filter"
             >
                 <option value="all">全部角色</option>
@@ -608,9 +624,108 @@ onMounted(loadAccounts);
                 <option value="auditor">系统审计</option>
                 <option value="readonly_ops">只读运维</option>
             </select>
+            <Select v-model="roleFilter">
+                <SelectTrigger
+                    class="h-8 border-input bg-background px-3 text-sm md:hidden"
+                    data-testid="account-management-role-filter-mobile"
+                >
+                    <span>{{ roleFilter === 'all' ? '全部角色' : roleMeta[roleFilter].label }}</span>
+                </SelectTrigger>
+                <SelectContent class="md:hidden">
+                    <SelectItem value="all">全部角色</SelectItem>
+                    <SelectItem value="super_admin">超级管理</SelectItem>
+                    <SelectItem value="admin">普通管理</SelectItem>
+                    <SelectItem value="auditor">系统审计</SelectItem>
+                    <SelectItem value="readonly_ops">只读运维</SelectItem>
+                </SelectContent>
+            </Select>
         </div>
 
-        <div class="overflow-x-auto rounded-lg border border-border/70 bg-background/60" data-testid="account-management-table">
+        <div class="grid gap-2 md:hidden" data-testid="account-management-mobile-list">
+            <div v-if="filteredAccounts.length === 0" class="flex min-h-[150px] items-center justify-center rounded-lg border border-border/70 bg-background/60 px-4 py-8 text-sm text-muted-foreground">
+                <span v-if="accountsLoading">正在加载账户...</span>
+                <span v-else-if="accountsError">{{ accountsError }}</span>
+                <span v-else>没有匹配的后台账户</span>
+            </div>
+
+            <article
+                v-for="account in filteredAccounts"
+                :key="`mobile-${account.id}`"
+                :data-testid="`account-mobile-card-${account.id}`"
+                class="rounded-lg border border-border/70 bg-background/60 p-3 shadow-sm"
+            >
+                <div class="flex items-start justify-between gap-3">
+                    <button
+                        type="button"
+                        class="flex min-w-0 items-center gap-3 text-left"
+                        @click="openDetailDrawer(account)"
+                    >
+                        <IdenticonAvatar
+                            :seed="account.id || account.username"
+                            size="sm"
+                            :label="`${account.username || '账户'}头像`"
+                            class="rounded-md shadow-sm"
+                            :data-testid="`account-mobile-avatar-${account.id}`"
+                        />
+                        <span class="min-w-0">
+                            <span class="block truncate text-sm font-medium">{{ account.username }}</span>
+                            <span class="block truncate text-xs text-muted-foreground">{{ account.email || '未设置邮箱' }}</span>
+                        </span>
+                    </button>
+                    <Badge :class="cn('h-5 shrink-0 text-[10px]', statusMeta[account.status].class)">{{ statusMeta[account.status].label }}</Badge>
+                </div>
+
+                <div class="mt-3 grid grid-cols-2 gap-2 rounded-md bg-muted/30 p-2 text-xs">
+                    <div class="min-w-0">
+                        <p class="text-[10px] text-muted-foreground">角色</p>
+                        <p class="truncate font-medium text-foreground">{{ roleMeta[account.role].label }}</p>
+                    </div>
+                    <div>
+                        <p class="text-[10px] text-muted-foreground">会话</p>
+                        <p class="font-medium text-foreground">{{ account.activeSessions }}</p>
+                    </div>
+                    <div class="min-w-0">
+                        <p class="text-[10px] text-muted-foreground">创建日期</p>
+                        <p class="truncate font-medium text-foreground">{{ account.createdAt }}</p>
+                    </div>
+                    <div class="min-w-0">
+                        <p class="text-[10px] text-muted-foreground">最后登录</p>
+                        <p class="truncate font-medium text-foreground">{{ account.lastLoginAt }}</p>
+                    </div>
+                </div>
+
+                <div class="mt-3 flex items-center justify-end gap-1 border-t border-border/60 pt-2">
+                    <Button
+                        variant="ghost"
+                        size="icon"
+                        aria-label="查看详情"
+                        :data-testid="`account-mobile-card-action-${account.id}-detail`"
+                        @click="openDetailDrawer(account)"
+                    >
+                        <Eye class="h-4 w-4" />
+                    </Button>
+                    <Button
+                        variant="ghost"
+                        size="icon"
+                        aria-label="安全状态"
+                        :data-testid="`account-mobile-card-action-${account.id}-security`"
+                        @click="openDetailDrawer(account, 'security')"
+                    >
+                        <LockKeyhole class="h-4 w-4" />
+                    </Button>
+                    <Button
+                        variant="ghost"
+                        size="icon"
+                        :aria-label="account.status === 'enabled' ? '禁用账户' : '启用账户'"
+                        :data-testid="`account-mobile-card-action-${account.id}-status`"
+                    >
+                        <Ban class="h-4 w-4" />
+                    </Button>
+                </div>
+            </article>
+        </div>
+
+        <div class="hidden overflow-x-auto rounded-lg border border-border/70 bg-background/60 md:block" data-testid="account-management-table">
             <div class="grid min-w-[680px] grid-cols-[minmax(150px,1fr)_76px_64px_48px_84px_84px_108px] gap-2 border-b border-border/70 bg-muted/40 px-3 py-2 text-xs font-medium text-muted-foreground xl:min-w-[920px] xl:grid-cols-[minmax(220px,1.35fr)_120px_92px_80px_110px_130px_170px] xl:gap-3 xl:px-4">
                 <span>账户</span>
                 <span class="text-center">角色</span>
@@ -763,19 +878,39 @@ onMounted(loadAccounts);
                         </label>
                         <label class="space-y-1.5 text-sm font-medium">
                             <span>初始角色</span>
-                            <select v-model="createForm.role" data-testid="account-create-role" class="h-9 w-full rounded-md border border-input bg-background px-3 text-sm shadow-sm">
+                            <select v-model="createForm.role" data-testid="account-create-role" class="hidden h-9 w-full rounded-md border border-input bg-background px-3 text-sm shadow-sm md:block">
                                 <option value="admin">普通管理</option>
                                 <option value="auditor">系统审计</option>
                                 <option value="readonly_ops">只读运维</option>
                             </select>
+                            <Select v-model="createForm.role">
+                                <SelectTrigger class="h-9 bg-background text-sm md:hidden" data-testid="account-create-role-mobile">
+                                    <span>{{ roleMeta[createForm.role].label }}</span>
+                                </SelectTrigger>
+                                <SelectContent class="md:hidden">
+                                    <SelectItem value="admin">普通管理</SelectItem>
+                                    <SelectItem value="auditor">系统审计</SelectItem>
+                                    <SelectItem value="readonly_ops">只读运维</SelectItem>
+                                </SelectContent>
+                            </Select>
                         </label>
                         <label class="space-y-1.5 text-sm font-medium">
                             <span>初始状态</span>
-                            <select v-model="createForm.status" data-testid="account-create-status" class="h-9 w-full rounded-md border border-input bg-background px-3 text-sm shadow-sm">
+                            <select v-model="createForm.status" data-testid="account-create-status" class="hidden h-9 w-full rounded-md border border-input bg-background px-3 text-sm shadow-sm md:block">
                                 <option value="enabled">启用</option>
                                 <option value="disabled">禁用</option>
                                 <option value="pending">待初始化</option>
                             </select>
+                            <Select v-model="createForm.status">
+                                <SelectTrigger class="h-9 bg-background text-sm md:hidden" data-testid="account-create-status-mobile">
+                                    <span>{{ statusMeta[createForm.status].label }}</span>
+                                </SelectTrigger>
+                                <SelectContent class="md:hidden">
+                                    <SelectItem value="enabled">启用</SelectItem>
+                                    <SelectItem value="disabled">禁用</SelectItem>
+                                    <SelectItem value="pending">待初始化</SelectItem>
+                                </SelectContent>
+                            </Select>
                         </label>
                         <label class="flex items-center gap-2 rounded-md border border-border/70 bg-muted/20 px-3 py-2 text-sm md:col-span-2">
                             <input
@@ -843,7 +978,7 @@ onMounted(loadAccounts);
                                                 <span>账户状态</span>
                                                 <select
                                                     v-model="editForm.status"
-                                                    class="h-8 w-full rounded-md border border-input bg-background px-3 text-sm shadow-sm disabled:cursor-not-allowed disabled:opacity-60"
+                                                    class="hidden h-8 w-full rounded-md border border-input bg-background px-3 text-sm shadow-sm disabled:cursor-not-allowed disabled:opacity-60 md:block"
                                                     :disabled="selectedAccountIsInstallSuperAdmin"
                                                 >
                                                     <option value="enabled">启用</option>
@@ -851,6 +986,20 @@ onMounted(loadAccounts);
                                                     <option value="locked">锁定</option>
                                                     <option value="pending">待初始化</option>
                                                 </select>
+                                                <Select v-model="editForm.status" :disabled="selectedAccountIsInstallSuperAdmin">
+                                                    <SelectTrigger
+                                                        class="h-8 bg-background text-sm disabled:cursor-not-allowed disabled:opacity-60 md:hidden"
+                                                        data-testid="account-profile-status-select-mobile"
+                                                    >
+                                                        <span>{{ statusMeta[editForm.status].label }}</span>
+                                                    </SelectTrigger>
+                                                    <SelectContent class="md:hidden">
+                                                        <SelectItem value="enabled">启用</SelectItem>
+                                                        <SelectItem value="disabled">禁用</SelectItem>
+                                                        <SelectItem value="locked">锁定</SelectItem>
+                                                        <SelectItem value="pending">待初始化</SelectItem>
+                                                    </SelectContent>
+                                                </Select>
                                             </label>
                                         </TooltipTrigger>
                                         <TooltipContent v-if="selectedAccountIsInstallSuperAdmin" side="bottom" class="text-xs">
@@ -872,7 +1021,7 @@ onMounted(loadAccounts);
                                                 <span>权限角色</span>
                                                 <select
                                                     v-model="editForm.role"
-                                                    class="h-8 w-full rounded-md border border-input bg-background px-3 text-sm shadow-sm disabled:cursor-not-allowed disabled:opacity-60"
+                                                    class="hidden h-8 w-full rounded-md border border-input bg-background px-3 text-sm shadow-sm disabled:cursor-not-allowed disabled:opacity-60 md:block"
                                                     :disabled="selectedAccountIsInstallSuperAdmin"
                                                 >
                                                     <option value="super_admin">超级管理</option>
@@ -880,6 +1029,20 @@ onMounted(loadAccounts);
                                                     <option value="auditor">系统审计</option>
                                                     <option value="readonly_ops">只读运维</option>
                                                 </select>
+                                                <Select v-model="editForm.role" :disabled="selectedAccountIsInstallSuperAdmin">
+                                                    <SelectTrigger
+                                                        class="h-8 bg-background text-sm disabled:cursor-not-allowed disabled:opacity-60 md:hidden"
+                                                        data-testid="account-profile-role-select-mobile"
+                                                    >
+                                                        <span>{{ roleMeta[editForm.role].label }}</span>
+                                                    </SelectTrigger>
+                                                    <SelectContent class="md:hidden">
+                                                        <SelectItem value="super_admin">超级管理</SelectItem>
+                                                        <SelectItem value="admin">普通管理</SelectItem>
+                                                        <SelectItem value="auditor">系统审计</SelectItem>
+                                                        <SelectItem value="readonly_ops">只读运维</SelectItem>
+                                                    </SelectContent>
+                                                </Select>
                                             </label>
                                         </TooltipTrigger>
                                         <TooltipContent v-if="selectedAccountIsInstallSuperAdmin" side="bottom" class="text-xs">
