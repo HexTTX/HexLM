@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { nextTick } from 'vue'
 import UserListToolbar from './UserListToolbar.vue'
-import { Select } from '@/components/ui/select'
+import { Select, SelectContent } from '@/components/ui/select'
 
 function mountToolbar(overrides: Partial<InstanceType<typeof UserListToolbar>['$props']> = {}) {
   return mount(UserListToolbar, {
@@ -33,6 +33,12 @@ function appHeaderButtonByText(text: string) {
   const button = Array.from(document.querySelectorAll<HTMLButtonElement>('#app-header-actions button'))
     .find(item => item.textContent?.includes(text))
   if (!button) throw new Error(`App header button not found: ${text}`)
+  return button
+}
+
+function appFilterActionButton(testId: string) {
+  const button = document.querySelector<HTMLButtonElement>(`#app-filter-actions [data-testid="${testId}"]`)
+  if (!button) throw new Error(`App filter action not found: ${testId}`)
   return button
 }
 
@@ -75,7 +81,7 @@ function expectManagementButtonStyle(button: ReturnType<typeof buttonByText> | H
 
 describe('UserListToolbar', () => {
   beforeEach(() => {
-    document.body.innerHTML = '<div id="app-header-actions"></div><div id="page-header-actions"></div><div id="page-footer-actions"></div>'
+    document.body.innerHTML = '<div id="app-header-actions"></div><div id="app-filter-actions"></div><div id="page-header-actions"></div><div id="page-footer-actions"></div>'
   })
 
   afterEach(() => {
@@ -89,10 +95,30 @@ describe('UserListToolbar', () => {
     await wrapper.get('#user-search').setValue('alpha')
     wrapper.getComponent(Select).vm.$emit('update:modelValue', 'banned')
     await nextTick()
-    headerButtonByText('导出').click()
-    headerButtonByText('刷新').click()
-    const manageButton = buttonByText(wrapper, '管理')
-    expectManagementButtonStyle(manageButton)
+    const desktopExportButton = headerButtonByText('导出')
+    expect(desktopExportButton.classList.contains('hidden')).toBe(true)
+    expect(desktopExportButton.classList.contains('sm:inline-flex')).toBe(true)
+    desktopExportButton.click()
+    const refreshButton = headerButtonByText('刷新')
+    expect(refreshButton.classList.contains('hidden')).toBe(true)
+    expect(refreshButton.classList.contains('sm:inline-flex')).toBe(true)
+    refreshButton.click()
+    const mobileExportButton = appFilterActionButton('user-mobile-export-button')
+    expect(mobileExportButton.classList.contains('sm:hidden')).toBe(true)
+    expect(mobileExportButton.classList.contains('!flex-none')).toBe(true)
+    mobileExportButton.click()
+    const desktopManageButton = wrapper.get('[data-testid="user-desktop-manage-button"]')
+    expectManagementButtonStyle(desktopManageButton)
+    expect(desktopManageButton.classes()).toEqual(expect.arrayContaining([
+      'hidden',
+      'sm:inline-flex'
+    ]))
+    const mobileManageButton = wrapper.get('[data-testid="user-mobile-manage-button"]')
+    expect(mobileManageButton.classes()).toEqual(expect.arrayContaining([
+      'h-9',
+      'w-9',
+      'sm:hidden'
+    ]))
     const searchFilterRow = wrapper.get('[data-testid="user-search-filter-row"]')
     expect(searchFilterRow.classes()).toEqual(expect.arrayContaining([
       'flex',
@@ -104,20 +130,23 @@ describe('UserListToolbar', () => {
       'shrink-0',
       'sm:hidden'
     ]))
+    const mobileStatusContent = wrapper.getComponent(SelectContent)
+    expect(mobileStatusContent.props('class')).toContain('min-w-0')
+    expect(mobileStatusContent.props('class')).toContain('sm:min-w-32')
     expect(wrapper.get('[data-testid="user-status-segmented-filters"]').classes()).toEqual(expect.arrayContaining([
       'hidden',
       'sm:flex',
       'border'
     ]))
     expect(wrapper.find('[data-testid="list-search-filters"]').exists()).toBe(false)
-    await manageButton.trigger('click')
+    await mobileManageButton.trigger('click')
     appHeaderButtonByText('授权体系说明').click()
 
     expect(document.querySelector('#page-footer-actions')?.textContent).toContain('全部')
     expect(document.querySelector('#page-footer-actions')?.textContent).toContain('10')
     expect(wrapper.emitted('update:searchQuery')?.[0]).toEqual(['alpha'])
     expect(wrapper.emitted('update:statusFilter')?.[0]).toEqual(['banned'])
-    expect(wrapper.emitted('export-users')).toHaveLength(1)
+    expect(wrapper.emitted('export-users')).toHaveLength(2)
     expect(wrapper.emitted('refresh-users')).toHaveLength(1)
     expect(wrapper.emitted('enter-manage-mode')).toHaveLength(1)
     expect(wrapper.emitted('show-help')).toHaveLength(1)

@@ -63,6 +63,7 @@ const managementButtonClass = 'h-8 w-full sm:w-20 shrink-0 border-primary/30 bg-
 const manageActionButtonClass = 'h-8 w-full justify-start text-xs';
 
 const hasAppHeaderActions = typeof document !== 'undefined' && document.getElementById('app-header-actions') !== null;
+const hasAppFilterActions = typeof document !== 'undefined' && document.getElementById('app-filter-actions') !== null;
 
 function toggleManageMode() {
     if (props.isManageMode) {
@@ -78,7 +79,7 @@ function toggleManageMode() {
         <Button
             variant="outline"
             size="sm"
-            class="h-8 text-xs"
+            class="hidden h-8 text-xs sm:inline-flex"
             :disabled="userCount === 0 || !currentAppId"
             @click="emit('export-users')"
         >
@@ -87,11 +88,25 @@ function toggleManageMode() {
         <Button
             variant="outline"
             size="sm"
-            class="h-8 text-xs"
+            class="hidden h-8 text-xs sm:inline-flex"
             :disabled="isRefreshing || !currentAppId"
             @click="emit('refresh-users')"
         >
             <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': isRefreshing }" /> 刷新
+        </Button>
+    </Teleport>
+
+    <Teleport v-if="hasAppFilterActions" to="#app-filter-actions" defer>
+        <Button
+            data-testid="user-mobile-export-button"
+            variant="outline"
+            size="icon"
+            class="h-8 w-8 !flex-none sm:hidden"
+            aria-label="导出用户"
+            :disabled="userCount === 0 || !currentAppId"
+            @click="emit('export-users')"
+        >
+            <Download class="w-3.5 h-3.5" />
         </Button>
     </Teleport>
 
@@ -305,12 +320,24 @@ function toggleManageMode() {
                 >
                     <SelectValue />
                 </SelectTrigger>
-                <SelectContent align="end">
+                <SelectContent align="end" :class="['min-w-0', 'sm:min-w-32']">
                     <SelectItem v-for="option in statusOptions" :key="option.value" :value="option.value">
                         {{ option.label }}
                     </SelectItem>
                 </SelectContent>
             </Select>
+            <Button
+                data-testid="user-mobile-manage-button"
+                variant="outline"
+                size="icon"
+                class="h-9 w-9 shrink-0 border-primary/30 bg-primary/5 text-primary shadow-sm hover:bg-primary/10 hover:text-primary sm:hidden"
+                :aria-label="isManageMode ? '退出管理模式' : '进入管理模式'"
+                :disabled="!currentAppId"
+                @click="toggleManageMode"
+            >
+                <XCircle v-if="isManageMode" class="w-3.5 h-3.5" />
+                <Settings v-else class="w-3.5 h-3.5" />
+            </Button>
         </div>
         <div data-testid="user-status-segmented-filters" class="hidden items-center gap-2 rounded-lg border p-1 sm:flex">
             <button
@@ -328,9 +355,10 @@ function toggleManageMode() {
             </button>
         </div>
         <Button
+            data-testid="user-desktop-manage-button"
             variant="outline"
             size="sm"
-            :class="managementButtonClass"
+            :class="cn(managementButtonClass, 'hidden sm:inline-flex')"
             :disabled="!currentAppId"
             @click="toggleManageMode"
         >

@@ -332,6 +332,7 @@ const breadcrumbChain = computed(() => {
                   <div v-else-if="appStore.loading" class="h-8 w-36 flex items-center justify-center text-xs text-muted-foreground">
                     加载中...
                   </div>
+                  <div id="app-filter-actions" class="flex items-center gap-1.5 sm:hidden"></div>
                   <!-- 当没有应用时，不显示"暂无应用"文字，避免与空状态引导重复 -->
                 </div>
                 <!-- 页面自定义控件插槽 -->

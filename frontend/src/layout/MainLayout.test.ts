@@ -163,6 +163,7 @@ describe('MainLayout', () => {
     expect(wrapper.text()).toContain('会话监控')
     expect(wrapper.text()).toContain('Main App')
     expect(wrapper.text()).toContain('Security Sync Active')
+    expect(wrapper.find('#app-filter-actions').exists()).toBe(true)
     expect(wrapper.find('#page-header-actions').exists()).toBe(true)
     expect(wrapper.find('#page-footer-actions').exists()).toBe(true)
     expect(wrapper.get('[data-page-tabs-list]').classes()).toEqual(expect.arrayContaining([

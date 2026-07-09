@@ -163,6 +163,7 @@ describe('AgentLayout', () => {
     expect(wrapper.text()).toContain('卡密管理')
     expect(wrapper.text()).toContain('Agent App')
     expect(wrapper.text()).toContain('Agent Portal Active')
+    expect(wrapper.find('#app-filter-actions').exists()).toBe(true)
     expect(wrapper.find('#page-header-actions').exists()).toBe(true)
     expect(wrapper.find('#page-footer-actions').exists()).toBe(true)
     expect(wrapper.get('[data-page-tabs-list]').classes()).toEqual(expect.arrayContaining([
