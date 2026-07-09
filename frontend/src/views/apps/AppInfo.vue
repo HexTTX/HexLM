@@ -1363,31 +1363,33 @@ onUnmounted(() => {
         <!-- 1. 独立滚动的内容区 -->
         <div v-else-if="app" data-testid="app-config-scroll" class="flex-1 overflow-y-auto overflow-x-hidden p-3 md:p-4 space-y-3 animate-in fade-in duration-300">
 
-            <!-- 终端标识 -->
-            <div data-testid="app-config-identity" class="flex flex-row items-center gap-2 opacity-70 mb-2">
-                <div data-testid="app-config-title-row" class="flex flex-1 min-w-0 items-center gap-2">
-                    <Settings2 class="w-4 h-4 shrink-0 text-primary" />
-                    <h2 class="min-w-0 truncate text-xs font-bold tracking-widest uppercase">配置管理: {{ form.name }}</h2>
-                </div>
-                <Badge data-testid="app-config-app-id" variant="secondary" class="max-w-[8rem] shrink-0 truncate font-mono text-[10px] h-4">{{ app.app_id }}</Badge>
-            </div>
-
             <Tabs :modelValue="currentTab" class="w-full">
-                <div data-testid="app-config-tabs-scroll" class="mb-4 overflow-x-auto overflow-y-hidden pb-1 sm:overflow-visible">
-                <TabsList data-testid="app-config-tabs-list" class="grid h-10 w-full grid-cols-4 border sm:inline-flex sm:w-auto sm:min-w-max">
-                    <TabsTrigger value="basic" class="justify-center shrink-0 text-xs sm:text-sm px-2 sm:px-3 py-1 h-8 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-none transition-all" @click="switchTab('basic')">
-                        <Zap class="w-4 h-4 mr-1 sm:mr-2" /> 基础配置
-                    </TabsTrigger>
-                    <TabsTrigger value="security" class="justify-center shrink-0 text-xs sm:text-sm px-2 sm:px-3 py-1 h-8 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-none transition-all" @click="switchTab('security')">
-                        <Shield class="w-4 h-4 mr-1 sm:mr-2" /> 安全防御
-                    </TabsTrigger>
-                    <TabsTrigger value="trial" class="justify-center shrink-0 text-xs sm:text-sm px-2 sm:px-3 py-1 h-8 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-none transition-all" @click="switchTab('trial')">
-                        <Target class="w-4 h-4 mr-1 sm:mr-2" /> 营销策略
-                    </TabsTrigger>
-                    <TabsTrigger value="versions" class="justify-center shrink-0 text-xs sm:text-sm px-2 sm:px-3 py-1 h-8 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-none transition-all" @click="switchTab('versions')">
-                        <Package class="w-4 h-4 mr-1 sm:mr-2" /> 版本管理
-                    </TabsTrigger>
-                </TabsList>
+                <div data-testid="app-config-heading-group" class="sm:inline-grid sm:grid-cols-1">
+                    <!-- 终端标识 -->
+                    <div data-testid="app-config-identity" class="flex flex-row items-center gap-2 opacity-70 mb-2 sm:w-full">
+                        <div data-testid="app-config-title-row" class="flex flex-1 min-w-0 items-center gap-2">
+                            <Settings2 class="w-4 h-4 shrink-0 text-primary" />
+                            <h2 class="min-w-0 truncate text-xs font-bold tracking-widest uppercase">配置管理: {{ form.name }}</h2>
+                        </div>
+                        <Badge data-testid="app-config-app-id" variant="secondary" class="max-w-[8rem] shrink-0 truncate font-mono text-[10px] h-4">{{ app.app_id }}</Badge>
+                    </div>
+
+                    <div data-testid="app-config-tabs-scroll" class="mb-4 overflow-x-auto overflow-y-hidden pb-1 sm:overflow-visible">
+                    <TabsList data-testid="app-config-tabs-list" class="grid h-10 w-full grid-cols-4 border sm:inline-flex sm:w-auto sm:min-w-max">
+                        <TabsTrigger value="basic" class="justify-center shrink-0 text-xs sm:text-sm px-2 sm:px-3 py-1 h-8 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-none transition-all" @click="switchTab('basic')">
+                            <Zap class="w-4 h-4 mr-1 sm:mr-2" /> 基础配置
+                        </TabsTrigger>
+                        <TabsTrigger value="security" class="justify-center shrink-0 text-xs sm:text-sm px-2 sm:px-3 py-1 h-8 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-none transition-all" @click="switchTab('security')">
+                            <Shield class="w-4 h-4 mr-1 sm:mr-2" /> 安全防御
+                        </TabsTrigger>
+                        <TabsTrigger value="trial" class="justify-center shrink-0 text-xs sm:text-sm px-2 sm:px-3 py-1 h-8 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-none transition-all" @click="switchTab('trial')">
+                            <Target class="w-4 h-4 mr-1 sm:mr-2" /> 营销策略
+                        </TabsTrigger>
+                        <TabsTrigger value="versions" class="justify-center shrink-0 text-xs sm:text-sm px-2 sm:px-3 py-1 h-8 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-none transition-all" @click="switchTab('versions')">
+                            <Package class="w-4 h-4 mr-1 sm:mr-2" /> 版本管理
+                        </TabsTrigger>
+                    </TabsList>
+                    </div>
                 </div>
 
                 <TabsContent value="basic" class="grid lg:grid-cols-2 gap-4 items-start mt-0">

@@ -282,9 +282,14 @@ describe('AppAnnouncement', () => {
   it('keeps announcement shell usable in phone portrait layout', async () => {
     const wrapper = await mountAppAnnouncement()
 
+    expect(wrapper.get('[data-testid="announcement-heading-group"]').classes()).toEqual(expect.arrayContaining([
+      'sm:inline-grid',
+      'sm:grid-cols-1'
+    ]))
     expect(wrapper.get('[data-testid="announcement-identity"]').classes()).toEqual(expect.arrayContaining([
       'flex-row',
-      'gap-2'
+      'gap-2',
+      'sm:w-full'
     ]))
     expect(wrapper.get('[data-testid="announcement-title-row"]').classes()).toEqual(expect.arrayContaining([
       'flex-1',
@@ -296,12 +301,7 @@ describe('AppAnnouncement', () => {
     ]))
     expect(wrapper.get('[data-testid="announcement-app-id"]').classes()).toEqual(expect.arrayContaining([
       'shrink-0',
-      'truncate',
-      'sm:hidden'
-    ]))
-    expect(wrapper.get('[data-testid="announcement-app-id-desktop"]').classes()).toEqual(expect.arrayContaining([
-      'hidden',
-      'sm:inline-flex'
+      'truncate'
     ]))
     expect(wrapper.get('[data-testid="announcement-tabs-scroll"]').classes()).toContain('overflow-x-auto')
     expect(wrapper.get('[data-testid="announcement-tabs-list"]').classes()).toEqual(expect.arrayContaining([
@@ -309,6 +309,7 @@ describe('AppAnnouncement', () => {
       'grid-cols-3',
       'w-full'
     ]))
+    expect(wrapper.get('section[value="publish"]').classes()).not.toContain('sm:mt-4')
     expect(wrapper.get('[data-testid="announcement-footer-status"]').classes()).toEqual(expect.arrayContaining([
       'hidden',
       'sm:flex'

@@ -596,18 +596,18 @@ onUnmounted(() => {
         </div>
 
         <div v-else-if="app" class="flex-1 overflow-y-auto p-3 md:p-4 space-y-3 md:space-y-4 animate-in fade-in duration-300">
-            <!-- 终端标识 -->
-            <div data-testid="announcement-identity" class="flex flex-row items-center gap-2 opacity-70 mb-2">
-                <div data-testid="announcement-title-row" class="flex flex-1 min-w-0 items-center gap-2">
-                    <Megaphone class="w-4 h-4 shrink-0 text-primary" />
-                    <h2 data-testid="announcement-title" class="min-w-0 truncate text-xs font-bold tracking-widest uppercase">公告管理: {{ app.name }}</h2>
-                    <Badge data-testid="announcement-app-id-desktop" variant="secondary" class="hidden max-w-[8rem] shrink-0 truncate font-mono text-[10px] h-4 sm:inline-flex">{{ app.app_id }}</Badge>
-                </div>
-                <Badge data-testid="announcement-app-id" variant="secondary" class="max-w-[8rem] shrink-0 truncate font-mono text-[10px] h-4 sm:hidden">{{ app.app_id }}</Badge>
-            </div>
-
             <Tabs v-model="announcementTab" class="w-full">
-                <div data-testid="announcement-tabs-scroll" class="mb-4 overflow-x-auto overflow-y-hidden pb-1 sm:overflow-visible">
+                <div data-testid="announcement-heading-group" class="sm:inline-grid sm:grid-cols-1">
+                    <!-- 终端标识 -->
+                    <div data-testid="announcement-identity" class="flex flex-row items-center gap-2 opacity-70 mb-2 sm:w-full">
+                        <div data-testid="announcement-title-row" class="flex flex-1 min-w-0 items-center gap-2">
+                            <Megaphone class="w-4 h-4 shrink-0 text-primary" />
+                            <h2 data-testid="announcement-title" class="min-w-0 truncate text-xs font-bold tracking-widest uppercase">公告管理: {{ app.name }}</h2>
+                        </div>
+                        <Badge data-testid="announcement-app-id" variant="secondary" class="max-w-[8rem] shrink-0 truncate font-mono text-[10px] h-4">{{ app.app_id }}</Badge>
+                    </div>
+
+                    <div data-testid="announcement-tabs-scroll" class="mb-4 overflow-x-auto overflow-y-hidden pb-1 sm:overflow-visible">
                     <TabsList data-testid="announcement-tabs-list" class="grid h-10 w-full grid-cols-3 border sm:inline-flex sm:w-auto sm:min-w-max">
                         <TabsTrigger value="publish" class="justify-center shrink-0 text-xs sm:text-sm px-2 sm:px-3 py-1 h-8 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-none transition-all">
                             <Send class="w-4 h-4 mr-1 sm:mr-2" /> 发布公告
@@ -622,10 +622,11 @@ onUnmounted(() => {
                             <History class="w-4 h-4 mr-1 sm:mr-2" /> 公告历史
                         </TabsTrigger>
                     </TabsList>
+                    </div>
                 </div>
 
                 <!-- 发布公告 Tab -->
-                <TabsContent value="publish" class="mt-0 sm:mt-4">
+                <TabsContent value="publish" class="mt-0">
                     <AnnouncementPublishPanel
                         :form="announcementForm"
                         :category-options="categoryOptions"
@@ -643,7 +644,7 @@ onUnmounted(() => {
                 </TabsContent>
 
                 <!-- 任务队列 Tab -->
-                <TabsContent value="queue" class="mt-0 sm:mt-4">
+                <TabsContent value="queue" class="mt-0">
                     <AnnouncementQueuePanel
                         :tasks="sortedTasks"
                         :loading="loadingTasks"
@@ -661,7 +662,7 @@ onUnmounted(() => {
                 </TabsContent>
 
                 <!-- 公告历史 Tab -->
-                <TabsContent value="history" class="mt-0 sm:mt-4">
+                <TabsContent value="history" class="mt-0">
                     <AnnouncementHistoryPanel
                         :announcements="announcements"
                         :filtered-announcements="filteredAnnouncements"

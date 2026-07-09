@@ -150,9 +150,18 @@ describe('AnnouncementPublishPanel', () => {
 
     expect(wrapper.get('[data-testid="announcement-publish-root"]').classes()).toEqual(expect.arrayContaining([
       'grid',
+      'min-w-0',
       'gap-3',
       'lg:grid-cols-2'
     ]))
+    for (const card of Array.from(wrapper.get('[data-testid="announcement-publish-root"]').element.children)) {
+      expect(Array.from(card.classList)).toEqual(expect.arrayContaining([
+        'min-w-0',
+        'overflow-hidden',
+        'bg-card/60'
+      ]))
+      expect(Array.from(card.classList)).not.toContain('backdrop-blur-sm')
+    }
     expect(wrapper.get('[data-testid="announcement-target-grid"]').classes()).toEqual(expect.arrayContaining([
       'grid',
       'gap-2',

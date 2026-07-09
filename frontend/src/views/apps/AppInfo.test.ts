@@ -350,8 +350,13 @@ describe('AppInfo', () => {
     expect(wrapper.get('[data-testid="app-config-scroll"]').classes()).toEqual(expect.arrayContaining([
       'overflow-x-hidden'
     ]))
+    expect(wrapper.get('[data-testid="app-config-heading-group"]').classes()).toEqual(expect.arrayContaining([
+      'sm:inline-grid',
+      'sm:grid-cols-1'
+    ]))
     expect(wrapper.get('[data-testid="app-config-identity"]').classes()).toEqual(expect.arrayContaining([
-      'flex-row'
+      'flex-row',
+      'sm:w-full'
     ]))
     expect(wrapper.get('[data-testid="app-config-title-row"]').classes()).toEqual(expect.arrayContaining([
       'flex-1',
