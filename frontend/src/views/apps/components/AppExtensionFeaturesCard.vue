@@ -102,67 +102,69 @@ const emit = defineEmits<Emits>();
                     </div>
                 </div>
 
-                <div class="grid grid-cols-2 md:grid-cols-4 gap-2">
-                    <div :class="['space-y-1', !props.marketEnabled ? 'opacity-50' : '']">
-                        <Label class="text-[9px] font-bold text-muted-foreground uppercase">库存预警</Label>
-                        <div :class="['rounded-md', props.marketAnimation === 'enabled' ? 'border-sweep-green' : '', props.marketAnimation === 'disabled' ? 'border-sweep-red' : '']">
-                            <Input
-                                type="number"
-                                :model-value="props.marketStockAlert"
-                                class="h-9 text-sm"
-                                min="0"
-                                :disabled="!props.marketEnabled"
-                                @update:model-value="emit('update:marketStockAlert', Number($event))"
-                            />
-                        </div>
+                <div data-testid="market-config-grid" class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    <div
+                        data-testid="market-stock-alert-control"
+                        :class="cn(
+                            'flex h-9 items-center justify-between gap-2 rounded-md border-2 px-2 transition-colors',
+                            !props.marketEnabled ? 'opacity-50' : '',
+                            'border-border/50 bg-background/70',
+                            props.marketAnimation === 'enabled' ? 'border-sweep-green' : '',
+                            props.marketAnimation === 'disabled' ? 'border-sweep-red' : ''
+                        )"
+                    >
+                        <span data-testid="market-stock-alert-label" class="min-w-0 whitespace-nowrap text-xs font-bold text-muted-foreground sm:text-sm">库存预警</span>
+                        <Input
+                            data-testid="market-stock-alert-input"
+                            type="number"
+                            :model-value="props.marketStockAlert"
+                            class="h-7 w-14 sm:w-16 border-0 bg-muted/50 px-2 py-0 text-right text-sm shadow-none focus-visible:ring-0"
+                            min="0"
+                            :disabled="!props.marketEnabled"
+                            @update:model-value="emit('update:marketStockAlert', Number($event))"
+                        />
                     </div>
-                    <div class="space-y-1">
-                        <Label data-testid="market-promotion-placeholder" class="text-[9px] font-bold text-muted-foreground uppercase invisible">占位</Label>
-                        <div
-                            @click="props.marketEnabled && emit('toggle-promotion', !props.promotionEnabled)"
-                            :class="cn(
-                                'flex items-center justify-center px-2 h-9 rounded-md border-2 transition-all',
-                                !props.marketEnabled ? 'cursor-not-allowed opacity-50' : 'cursor-pointer',
-                                props.promotionEnabled && props.marketEnabled ? 'border-green-500 bg-green-500/10' : 'border-border/50 bg-background/70',
-                                props.marketEnabled && !props.promotionEnabled ? 'hover:border-green-500/20 hover:bg-background/90' : '',
-                                props.promotionAnimation === 'enabled' ? 'border-sweep-green' : '',
-                                props.promotionAnimation === 'disabled' ? 'border-sweep-red' : ''
-                            )">
-                            <Tag :class="cn('w-3.5 h-3.5 mr-1 transition-colors', props.promotionEnabled && props.marketEnabled ? 'text-green-600' : 'text-muted-foreground')" />
-                            <span :class="cn('whitespace-nowrap text-xs sm:text-sm font-bold transition-colors', props.promotionEnabled && props.marketEnabled ? 'text-green-600' : 'text-muted-foreground')">优惠活动</span>
-                        </div>
+                    <div
+                        data-testid="market-promotion-control"
+                        @click="props.marketEnabled && emit('toggle-promotion', !props.promotionEnabled)"
+                        :class="cn(
+                            'flex items-center justify-center px-2 h-9 rounded-md border-2 transition-all',
+                            !props.marketEnabled ? 'cursor-not-allowed opacity-50' : 'cursor-pointer',
+                            props.promotionEnabled && props.marketEnabled ? 'border-green-500 bg-green-500/10' : 'border-border/50 bg-background/70',
+                            props.marketEnabled && !props.promotionEnabled ? 'hover:border-green-500/20 hover:bg-background/90' : '',
+                            props.promotionAnimation === 'enabled' ? 'border-sweep-green' : '',
+                            props.promotionAnimation === 'disabled' ? 'border-sweep-red' : ''
+                        )">
+                        <Tag :class="cn('w-3.5 h-3.5 mr-1 transition-colors', props.promotionEnabled && props.marketEnabled ? 'text-green-600' : 'text-muted-foreground')" />
+                        <span :class="cn('whitespace-nowrap text-xs sm:text-sm font-bold transition-colors', props.promotionEnabled && props.marketEnabled ? 'text-green-600' : 'text-muted-foreground')">优惠活动</span>
                     </div>
-                    <div class="space-y-1">
-                        <Label data-testid="market-refund-placeholder" class="hidden text-[9px] font-bold text-muted-foreground uppercase invisible md:block">占位</Label>
-                        <div
-                            @click="props.marketEnabled && emit('toggle-refund', !props.allowRefundEnabled)"
-                            :class="cn(
-                                'flex items-center justify-center px-2 h-9 rounded-md border-2 transition-all',
-                                !props.marketEnabled ? 'cursor-not-allowed opacity-50' : 'cursor-pointer',
-                                props.allowRefundEnabled && props.marketEnabled ? 'border-green-500 bg-green-500/10' : 'border-border/50 bg-background/70',
-                                props.marketEnabled && !props.allowRefundEnabled ? 'hover:border-green-500/20 hover:bg-background/90' : '',
-                                props.allowRefundAnimation === 'enabled' ? 'border-sweep-green' : '',
-                                props.allowRefundAnimation === 'disabled' ? 'border-sweep-red' : ''
-                            )">
-                            <Undo2 :class="cn('w-3.5 h-3.5 mr-1 transition-colors', props.allowRefundEnabled && props.marketEnabled ? 'text-green-600' : 'text-muted-foreground')" />
-                            <span :class="cn('whitespace-nowrap text-xs sm:text-sm font-bold transition-colors', props.allowRefundEnabled && props.marketEnabled ? 'text-green-600' : 'text-muted-foreground')">允许退款</span>
-                        </div>
+                    <div
+                        data-testid="market-refund-control"
+                        @click="props.marketEnabled && emit('toggle-refund', !props.allowRefundEnabled)"
+                        :class="cn(
+                            'flex items-center justify-center px-2 h-9 rounded-md border-2 transition-all',
+                            !props.marketEnabled ? 'cursor-not-allowed opacity-50' : 'cursor-pointer',
+                            props.allowRefundEnabled && props.marketEnabled ? 'border-green-500 bg-green-500/10' : 'border-border/50 bg-background/70',
+                            props.marketEnabled && !props.allowRefundEnabled ? 'hover:border-green-500/20 hover:bg-background/90' : '',
+                            props.allowRefundAnimation === 'enabled' ? 'border-sweep-green' : '',
+                            props.allowRefundAnimation === 'disabled' ? 'border-sweep-red' : ''
+                        )">
+                        <Undo2 :class="cn('w-3.5 h-3.5 mr-1 transition-colors', props.allowRefundEnabled && props.marketEnabled ? 'text-green-600' : 'text-muted-foreground')" />
+                        <span :class="cn('whitespace-nowrap text-xs sm:text-sm font-bold transition-colors', props.allowRefundEnabled && props.marketEnabled ? 'text-green-600' : 'text-muted-foreground')">允许退款</span>
                     </div>
-                    <div class="space-y-1">
-                        <Label data-testid="market-auto-deliver-placeholder" class="hidden text-[9px] font-bold text-muted-foreground uppercase invisible md:block">占位</Label>
-                        <div
-                            @click="props.marketEnabled && emit('toggle-auto-deliver', !props.autoDeliverEnabled)"
-                            :class="cn(
-                                'flex items-center justify-center px-2 h-9 rounded-md border-2 transition-all',
-                                !props.marketEnabled ? 'cursor-not-allowed opacity-50' : 'cursor-pointer',
-                                props.autoDeliverEnabled && props.marketEnabled ? 'border-green-500 bg-green-500/10' : 'border-border/50 bg-background/70',
-                                props.marketEnabled && !props.autoDeliverEnabled ? 'hover:border-green-500/20 hover:bg-background/90' : '',
-                                props.autoDeliverAnimation === 'enabled' ? 'border-sweep-green' : '',
-                                props.autoDeliverAnimation === 'disabled' ? 'border-sweep-red' : ''
-                            )">
-                            <Send :class="cn('w-3.5 h-3.5 mr-1 transition-colors', props.autoDeliverEnabled && props.marketEnabled ? 'text-green-600' : 'text-muted-foreground')" />
-                            <span :class="cn('whitespace-nowrap text-xs sm:text-sm font-bold transition-colors', props.autoDeliverEnabled && props.marketEnabled ? 'text-green-600' : 'text-muted-foreground')">自动发卡</span>
-                        </div>
+                    <div
+                        data-testid="market-auto-deliver-control"
+                        @click="props.marketEnabled && emit('toggle-auto-deliver', !props.autoDeliverEnabled)"
+                        :class="cn(
+                            'flex items-center justify-center px-2 h-9 rounded-md border-2 transition-all',
+                            !props.marketEnabled ? 'cursor-not-allowed opacity-50' : 'cursor-pointer',
+                            props.autoDeliverEnabled && props.marketEnabled ? 'border-green-500 bg-green-500/10' : 'border-border/50 bg-background/70',
+                            props.marketEnabled && !props.autoDeliverEnabled ? 'hover:border-green-500/20 hover:bg-background/90' : '',
+                            props.autoDeliverAnimation === 'enabled' ? 'border-sweep-green' : '',
+                            props.autoDeliverAnimation === 'disabled' ? 'border-sweep-red' : ''
+                        )">
+                        <Send :class="cn('w-3.5 h-3.5 mr-1 transition-colors', props.autoDeliverEnabled && props.marketEnabled ? 'text-green-600' : 'text-muted-foreground')" />
+                        <span :class="cn('whitespace-nowrap text-xs sm:text-sm font-bold transition-colors', props.autoDeliverEnabled && props.marketEnabled ? 'text-green-600' : 'text-muted-foreground')">自动发卡</span>
                     </div>
                 </div>
             </div>

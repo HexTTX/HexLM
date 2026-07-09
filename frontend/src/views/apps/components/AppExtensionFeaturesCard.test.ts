@@ -66,16 +66,38 @@ describe('AppExtensionFeaturesCard', () => {
       ]))
     }
 
-    const promotionPlaceholder = wrapper.get('[data-testid="market-promotion-placeholder"]')
-    expect(promotionPlaceholder.classes()).toContain('invisible')
-    expect(promotionPlaceholder.classes()).not.toContain('hidden')
+    expect(wrapper.get('[data-testid="market-config-grid"]').classes()).toEqual(expect.arrayContaining([
+      'grid-cols-2',
+      'sm:grid-cols-4'
+    ]))
 
-    for (const selector of ['[data-testid="market-refund-placeholder"]', '[data-testid="market-auto-deliver-placeholder"]']) {
-      const placeholder = wrapper.get(selector)
-      expect(placeholder.classes()).toEqual(expect.arrayContaining([
-        'hidden',
-        'md:block'
+    const stockControl = wrapper.get('[data-testid="market-stock-alert-control"]')
+    expect(stockControl.classes()).toEqual(expect.arrayContaining([
+      'flex',
+      'h-9',
+      'items-center',
+      'justify-between'
+    ]))
+    expect(wrapper.get('[data-testid="market-stock-alert-label"]').text()).toBe('库存预警')
+    expect(wrapper.get('[data-testid="market-stock-alert-input"]').classes()).toEqual(expect.arrayContaining([
+      'w-14',
+      'sm:w-16',
+      'bg-muted/50',
+      'text-right'
+    ]))
+
+    for (const selector of ['[data-testid="market-promotion-control"]', '[data-testid="market-refund-control"]', '[data-testid="market-auto-deliver-control"]']) {
+      const control = wrapper.get(selector)
+      expect(control.classes()).toEqual(expect.arrayContaining([
+        'flex',
+        'h-9',
+        'items-center',
+        'justify-center'
       ]))
+    }
+
+    for (const selector of ['[data-testid="market-promotion-placeholder"]', '[data-testid="market-refund-placeholder"]', '[data-testid="market-auto-deliver-placeholder"]']) {
+      expect(wrapper.find(selector).exists()).toBe(false)
     }
   })
 })
