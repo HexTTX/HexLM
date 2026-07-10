@@ -514,33 +514,33 @@ onMounted(() => {
             <Card v-for="func in filteredFunctions" :key="func.id"
                 data-testid="cloud-function-card"
                 :class="cn(
-                    'shadow-none border-muted transition-all duration-200 cursor-pointer group',
+                    'overflow-hidden shadow-none border-muted transition-all duration-200 cursor-pointer group',
                     'hover:border-primary/30 hover:shadow-md hover:shadow-primary/5 hover:scale-[1.01]',
                     func.status === 'inactive' && 'opacity-60'
                 )"
                 :aria-expanded="isMobileFunctionExpanded(func.id)"
                 @click="toggleMobileFunction(func.id)"
             >
-                <CardContent class="p-4">
+                <CardContent data-testid="cloud-function-card-content" class="min-w-0 overflow-hidden p-4">
                     <!-- 头部 -->
                     <div class="flex items-start justify-between mb-3">
-                        <div class="flex items-center space-x-3 flex-1">
-                            <div :class="cn('p-2 rounded-lg', runtimeConfig[func.runtime].bg)">
+                        <div class="flex min-w-0 items-center space-x-3 flex-1">
+                            <div :class="cn('shrink-0 p-2 rounded-lg', runtimeConfig[func.runtime].bg)">
                                 <FileCode :class="cn('w-5 h-5', runtimeConfig[func.runtime].color)" />
                             </div>
-                            <div>
-                                <div class="flex items-center space-x-2">
-                                    <h3 class="font-bold font-mono">{{ func.name }}</h3>
-                                    <Badge :class="cn('text-[10px] h-4', statusConfig[func.status].bg, statusConfig[func.status].color)">
+                            <div class="min-w-0">
+                                <div class="flex min-w-0 items-center space-x-2">
+                                    <h3 class="truncate font-bold font-mono">{{ func.name }}</h3>
+                                    <Badge :class="cn('hidden h-4 text-[10px] sm:inline-flex', statusConfig[func.status].bg, statusConfig[func.status].color)">
                                         <component :is="statusConfig[func.status].icon" class="w-3 h-3 mr-1" />
                                         {{ statusConfig[func.status].label }}
                                     </Badge>
                                 </div>
-                                <p class="text-xs text-muted-foreground mt-0.5">{{ func.description }}</p>
+                                <p class="mt-0.5 truncate text-xs text-muted-foreground">{{ func.description }}</p>
                             </div>
                         </div>
                         <!-- 下拉菜单 -->
-                        <div data-testid="cloud-function-card-actions" @click.stop>
+                        <div data-testid="cloud-function-card-actions" class="flex shrink-0 flex-col items-end gap-1" @click.stop>
                             <DropdownMenu>
                                 <TooltipDropdownMenuTriggerButton label="更多操作" class="h-8 w-8 opacity-100 transition-opacity sm:opacity-0 sm:group-hover:opacity-100">
                                     <MoreHorizontal class="w-4 h-4" />
@@ -561,27 +561,31 @@ onMounted(() => {
                                     </DropdownMenuItem>
                                 </DropdownMenuContent>
                             </DropdownMenu>
+                            <Badge data-testid="cloud-function-mobile-status" :class="cn('h-5 whitespace-nowrap text-[10px] sm:hidden', statusConfig[func.status].bg, statusConfig[func.status].color)">
+                                <component :is="statusConfig[func.status].icon" class="mr-1 h-3 w-3" />
+                                {{ statusConfig[func.status].label }}
+                            </Badge>
                         </div>
                     </div>
 
                     <div data-testid="cloud-function-mobile-summary" class="space-y-2 sm:hidden">
-                        <div class="flex items-center gap-2">
-                            <Badge :class="cn('text-[10px]', runtimeConfig[func.runtime].bg, runtimeConfig[func.runtime].color)">
+                        <div data-testid="cloud-function-mobile-runtime-trigger" class="flex min-w-0 items-center justify-between gap-2">
+                            <Badge :class="cn('min-w-0 truncate text-[10px]', runtimeConfig[func.runtime].bg, runtimeConfig[func.runtime].color)">
                                 {{ runtimeConfig[func.runtime].label }}
                             </Badge>
-                            <Badge variant="outline" class="text-[10px]">
+                            <Badge variant="outline" class="shrink-0 text-[10px]">
                                 <component :is="triggerConfig[func.trigger].icon" class="w-3 h-3 mr-1" />
                                 {{ triggerConfig[func.trigger].label }}
                             </Badge>
                         </div>
-                        <div class="grid grid-cols-2 gap-2 rounded-md border border-border/50 bg-background/70 p-2.5 text-center">
-                            <div>
-                                <p class="text-sm font-bold">{{ formatCalls(func.stats.total_calls) }}</p>
-                                <p class="text-[10px] text-muted-foreground">总调用</p>
+                        <div class="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-2 rounded-md border border-border/50 bg-background/70 p-2.5 text-xs">
+                            <div data-testid="cloud-function-mobile-stat-total" class="flex min-w-0 items-center justify-between gap-2">
+                                <span class="truncate text-muted-foreground">总调用</span>
+                                <p class="shrink-0 text-sm font-bold">{{ formatCalls(func.stats.total_calls) }}</p>
                             </div>
-                            <div>
-                                <p class="text-sm font-bold">{{ formatDuration(func.stats.avg_duration) }}</p>
-                                <p class="text-[10px] text-muted-foreground">平均耗时</p>
+                            <div data-testid="cloud-function-mobile-stat-duration" class="flex min-w-0 items-center justify-between gap-2">
+                                <span class="truncate text-muted-foreground">平均耗时</span>
+                                <p class="shrink-0 text-sm font-bold">{{ formatDuration(func.stats.avg_duration) }}</p>
                             </div>
                         </div>
                     </div>
@@ -622,8 +626,8 @@ onMounted(() => {
                         data-testid="cloud-function-mobile-details"
                         class="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 rounded-md bg-background/35 px-2.5 py-2 text-xs text-muted-foreground sm:hidden"
                     >
-                        <span>超时 {{ func.timeout }}s</span>
-                        <span class="text-right">{{ func.trigger === 'schedule' ? '计划' : '实时' }}触发</span>
+                        <span class="min-w-0 truncate">超时 {{ func.timeout }}s</span>
+                        <span class="min-w-0 truncate text-right">{{ func.trigger === 'schedule' ? '计划' : '实时' }}触发</span>
                         <span class="min-w-0 truncate">最后执行 {{ func.last_run ? formatDateTime(func.last_run) : '-' }}</span>
                         <span class="min-w-0 truncate text-right">创建于 {{ formatDateTime(func.created_at) }}</span>
                     </div>

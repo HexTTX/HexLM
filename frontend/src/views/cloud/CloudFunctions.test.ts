@@ -285,6 +285,19 @@ describe('CloudFunctions', () => {
     expect(cards).toHaveLength(2)
     expect(cards[0].get('[data-testid="cloud-function-mobile-summary"]').text()).toContain('JavaScript')
     expect(cards[0].get('[data-testid="cloud-function-mobile-summary"]').text()).toContain('总调用')
+    expect(cards[0].classes()).toContain('overflow-hidden')
+    expect(cards[0].get('[data-testid="cloud-function-card-content"]').classes()).toContain('overflow-hidden')
+    expect(cards[0].get('[data-testid="cloud-function-mobile-status"]').classes()).toContain('whitespace-nowrap')
+    expect(cards[0].get('[data-testid="cloud-function-card-actions"]').classes()).toContain('shrink-0')
+    expect(cards[0].get('[data-testid="cloud-function-mobile-runtime-trigger"]').classes()).toEqual(expect.arrayContaining([
+      'justify-between',
+      'min-w-0'
+    ]))
+    expect(cards[0].get('[data-testid="cloud-function-mobile-stat-total"]').text()).toContain('总调用1.2K')
+    expect(cards[0].get('[data-testid="cloud-function-mobile-stat-total"]').classes()).toEqual(expect.arrayContaining([
+      'min-w-0',
+      'justify-between'
+    ]))
     expect(cards[0].find('[data-testid="cloud-function-mobile-details"]').exists()).toBe(false)
 
     await cards[0].trigger('click')
