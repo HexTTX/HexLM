@@ -579,7 +579,7 @@ const showHelp = () => {
 
     <!-- 详情弹窗 -->
     <Dialog :open="showDetailDialog" @update:open="showDetailDialog = $event">
-        <DialogContent class="max-w-lg max-sm:grid-rows-[auto_minmax(0,1fr)_auto] max-sm:gap-3 max-sm:overflow-hidden max-sm:p-3">
+        <DialogContent class="max-w-lg sm:max-w-2xl max-sm:grid-rows-[auto_minmax(0,1fr)_auto] max-sm:gap-3 max-sm:overflow-hidden max-sm:p-3">
             <DialogHeader>
                 <DialogTitle class="flex items-center">
                     <MonitorPlay class="w-5 h-5 mr-2 text-primary" />
@@ -587,7 +587,63 @@ const showHelp = () => {
                 </DialogTitle>
             </DialogHeader>
             <div v-if="selectedSession" data-testid="session-detail-scroll-area" class="min-h-0 space-y-4 max-sm:overflow-y-auto max-sm:pr-1 max-sm:space-y-2">
-                <div data-testid="session-detail-user-panel" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 max-sm:pt-3">
+                <div data-testid="session-detail-desktop-overview" class="hidden space-y-3 sm:block">
+                    <section class="flex items-center justify-between gap-6 rounded-lg border border-border/60 bg-muted/10 p-4">
+                        <div class="min-w-0">
+                            <p class="mb-2 text-xs text-muted-foreground">会话用户</p>
+                            <UserIdentity :seed="selectedSession.user_id" :name="selectedSession.username" :id-text="selectedSession.user_id" />
+                        </div>
+                        <div class="grid shrink-0 grid-cols-2 divide-x divide-border/60 text-right text-sm">
+                            <div class="px-4">
+                                <p class="text-xs text-muted-foreground">会话状态</p>
+                                <Badge :class="cn('mt-1 text-xs', statusConfig[selectedSession.status].bg, statusConfig[selectedSession.status].color)">
+                                    {{ statusConfig[selectedSession.status].label }}
+                                </Badge>
+                            </div>
+                            <div class="px-4">
+                                <p class="text-xs text-muted-foreground">会话时长</p>
+                                <p class="mt-1 font-semibold text-primary">{{ formatDuration(selectedSession.duration) }}</p>
+                            </div>
+                        </div>
+                    </section>
+                    <div data-testid="session-detail-desktop-diagnostics" class="grid grid-cols-2 gap-3">
+                        <section class="rounded-lg border border-border/60 bg-muted/10 p-4">
+                            <p class="mb-3 text-xs font-medium text-muted-foreground">设备与网络</p>
+                            <dl class="grid grid-cols-2 gap-x-5 gap-y-4 text-sm">
+                                <div class="min-w-0">
+                                    <dt class="text-xs text-muted-foreground">设备</dt>
+                                    <dd class="mt-1 truncate font-medium">{{ selectedSession.device }}</dd>
+                                </div>
+                                <div class="min-w-0">
+                                    <dt class="text-xs text-muted-foreground">网络位置</dt>
+                                    <dd class="mt-1 truncate font-medium"><IPLocationText :ip="selectedSession.ip" :location="selectedSession.location" :carrier="selectedSession.carrier" location-only class="max-w-full px-0 py-0" /></dd>
+                                </div>
+                                <div class="col-span-2 min-w-0">
+                                    <dt class="text-xs text-muted-foreground">IP 地址</dt>
+                                    <dd class="mt-1 truncate font-medium">{{ selectedSession.ip || '未上报' }}</dd>
+                                </div>
+                            </dl>
+                        </section>
+                        <section class="rounded-lg border border-border/60 bg-muted/10 p-4">
+                            <p class="mb-3 text-xs font-medium text-muted-foreground">会话健康</p>
+                            <dl class="grid grid-cols-2 gap-x-5 gap-y-4 text-sm">
+                                <div class="min-w-0">
+                                    <dt class="text-xs text-muted-foreground">客户端版本</dt>
+                                    <dd :class="cn('mt-1 truncate font-medium', selectedSession.version ? 'text-foreground' : 'text-amber-600')">{{ selectedSession.version || '未上报' }}</dd>
+                                </div>
+                                <div class="min-w-0">
+                                    <dt class="text-xs text-muted-foreground">最后活跃</dt>
+                                    <dd class="mt-1 truncate font-medium">{{ formatDateTime(selectedSession.last_active) }}</dd>
+                                </div>
+                                <div class="col-span-2 min-w-0">
+                                    <dt class="text-xs text-muted-foreground">登录时间</dt>
+                                    <dd class="mt-1 truncate font-medium">{{ formatDateTime(selectedSession.login_at) }}</dd>
+                                </div>
+                            </dl>
+                        </section>
+                    </div>
+                </div>
+                <div data-testid="session-detail-user-panel" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 max-sm:pt-3 sm:hidden">
                     <div data-testid="session-detail-user-grid" class="grid grid-cols-2 gap-4 text-sm max-sm:gap-x-4 max-sm:gap-y-2">
                         <div class="col-span-2 min-w-0 space-y-1">
                             <p data-testid="session-detail-user-label" class="text-muted-foreground max-sm:hidden">用户ID</p>
@@ -608,7 +664,7 @@ const showHelp = () => {
                         用户信息
                     </span>
                 </div>
-                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
+                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 sm:hidden">
                     <div data-testid="session-detail-device-grid" class="grid grid-cols-2 gap-4 text-sm max-sm:gap-x-4 max-sm:gap-y-2">
                         <div class="min-w-0 space-y-1">
                             <p class="text-muted-foreground">设备</p>
@@ -627,7 +683,7 @@ const showHelp = () => {
                         设备环境
                     </span>
                 </div>
-                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
+                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 sm:hidden">
                     <div data-testid="session-detail-time-grid" class="grid grid-cols-2 gap-4 text-sm max-sm:gap-x-4 max-sm:gap-y-2">
                         <div class="min-w-0 space-y-1">
                             <p class="text-muted-foreground">登录时间</p>
@@ -643,7 +699,7 @@ const showHelp = () => {
                     </span>
                 </div>
             </div>
-            <DialogFooter data-testid="session-detail-footer" class="shrink-0">
+            <DialogFooter data-testid="session-detail-footer" class="shrink-0 sm:border-t sm:pt-3">
                 <div class="flex flex-row-reverse justify-start gap-2 sm:flex-row sm:justify-end">
                     <Button variant="outline" @click="showDetailDialog = false">关闭</Button>
                     <Button variant="destructive" @click="confirmKick(selectedSession!); showDetailDialog = false">

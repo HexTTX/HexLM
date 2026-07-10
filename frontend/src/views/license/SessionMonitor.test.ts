@@ -437,6 +437,12 @@ describe('SessionMonitor', () => {
       'min-h-0',
       'max-sm:overflow-y-auto'
     ]))
+    expect(wrapper.get('[data-testid="session-detail-desktop-overview"]').classes()).toEqual(expect.arrayContaining([
+      'hidden', 'sm:block'
+    ]))
+    expect(wrapper.get('[data-testid="session-detail-desktop-diagnostics"]').classes()).toEqual(expect.arrayContaining([
+      'grid', 'grid-cols-2'
+    ]))
     expect(wrapper.get('[data-testid="session-detail-user-grid"]').classes()).toEqual(expect.arrayContaining([
       'grid-cols-2',
       'max-sm:gap-y-2'
@@ -458,7 +464,9 @@ describe('SessionMonitor', () => {
       'grid-cols-2',
       'max-sm:gap-y-2'
     ]))
-    expect(wrapper.get('[data-testid="session-detail-footer"]').classes()).toContain('shrink-0')
+    expect(wrapper.get('[data-testid="session-detail-footer"]').classes()).toEqual(expect.arrayContaining([
+      'shrink-0', 'sm:border-t', 'sm:pt-3'
+    ]))
 
     await buttonByText(wrapper, '强制下线').trigger('click')
     await flushPromises()
