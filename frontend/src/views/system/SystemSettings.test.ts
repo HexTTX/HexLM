@@ -136,6 +136,8 @@ describe('SystemSettings', () => {
 
     expect(wrapper.find('[data-testid="system-settings-page"]').exists()).toBe(true)
     expect(wrapper.get('[data-testid="system-settings-page"]').classes()).toEqual(expect.arrayContaining(['p-3', 'md:p-4']))
+    expect(wrapper.get('[data-testid="system-settings-page"]').classes()).toEqual(expect.arrayContaining(['min-w-0', 'overflow-x-hidden', 'md:overflow-x-visible']))
+    expect(wrapper.get('[data-testid="system-settings-page"] > div').classes()).toContain('min-w-0')
     expect(wrapper.find('[data-testid="system-settings-nav"]').exists()).toBe(true)
     expect(wrapper.get('[data-testid="system-settings-nav"]').classes()).toEqual(expect.arrayContaining(['md:block', 'xl:self-stretch']))
     expect(wrapper.get('[data-testid="system-settings-nav-card"]').classes()).toContain('xl:h-full')

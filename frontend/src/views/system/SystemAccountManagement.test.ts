@@ -251,6 +251,8 @@ describe('SystemAccountManagement', () => {
     await flushPromises()
 
     wrapper.get('[data-testid="account-management-page"]')
+    expect(wrapper.text()).not.toContain('管理后台账户、权限、安全状态、会话和审计入口')
+    expect(wrapper.get('[data-testid="account-management-page"]').classes()).toContain('gap-3')
     expect(wrapper.get('[data-testid="account-management-search"]').classes()).toContain('h-8')
     expect(wrapper.get('[data-testid="account-management-search"]').classes()).not.toContain('h-9')
     expect(wrapper.get('[data-testid="account-management-status-filter"]').classes()).toContain('h-8')
@@ -269,8 +271,11 @@ describe('SystemAccountManagement', () => {
     expect(wrapper.get('[data-testid="account-management-create-button"]').text()).toContain('新建账户')
 
     expect(wrapper.get('[data-testid="account-management-mobile-list"]').classes()).toEqual(expect.arrayContaining(['md:hidden']))
+    expect(wrapper.get('[data-testid="account-management-mobile-list"]').classes()).toEqual(expect.arrayContaining(['w-full', 'min-w-0']))
     expect(wrapper.get('[data-testid="account-mobile-card-admin"]').text()).toContain('admin')
-    expect(wrapper.get('[data-testid="account-mobile-card-admin"]').text()).toContain('会话')
+    expect(wrapper.get('[data-testid="account-mobile-card-admin"]').classes()).toEqual(expect.arrayContaining(['w-full', 'min-w-0']))
+    expect(wrapper.find('[data-testid="account-mobile-card-details-admin"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="account-mobile-card-actions-admin"]').classes()).toEqual(expect.arrayContaining(['grid', 'grid-cols-3']))
     expect(wrapper.get('[data-testid="account-mobile-card-action-admin-detail"]').attributes('aria-label')).toBe('查看详情')
     expect(wrapper.get('[data-testid="account-management-table"]').classes()).toEqual(expect.arrayContaining(['hidden', 'md:block']))
     expect(wrapper.get('[data-testid="account-management-table"]').text()).toContain('账户')
@@ -280,6 +285,23 @@ describe('SystemAccountManagement', () => {
     expect(wrapper.get('[data-testid="account-avatar-admin"] svg').attributes('aria-label')).toBe('admin头像')
     expect(wrapper.get('[data-testid="account-row-admin"]').text()).not.toContain('已验证')
     expect(wrapper.get('[data-testid="account-row-auditor"]').text()).not.toContain('待验证')
+  })
+
+  it('uses an accordion for mobile account metadata without collapsing its actions', async () => {
+    const wrapper = mount(SystemAccountManagement)
+    await flushPromises()
+
+    await wrapper.get('[data-testid="account-mobile-card-header-admin"]').trigger('click')
+    expect(wrapper.get('[data-testid="account-mobile-card-details-admin"]').text()).toContain('角色')
+    expect(wrapper.get('[data-testid="account-mobile-card-details-admin"]').text()).toContain('最后登录')
+    expect(wrapper.get('[data-testid="account-mobile-card-role-admin"]').classes()).toEqual(expect.arrayContaining(['flex', 'items-center', 'justify-between']))
+    expect(wrapper.get('[data-testid="account-mobile-card-sessions-admin"]').classes()).toEqual(expect.arrayContaining(['flex', 'items-center', 'justify-between']))
+    expect(wrapper.get('[data-testid="account-mobile-card-actions-admin"]').classes()).toEqual(expect.arrayContaining(['grid', 'grid-cols-3']))
+
+    await wrapper.get('[data-testid="account-mobile-card-header-auditor"]').trigger('click')
+    expect(wrapper.find('[data-testid="account-mobile-card-details-admin"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="account-mobile-card-details-auditor"]').text()).toContain('会话')
+    expect(wrapper.get('[data-testid="account-mobile-card-actions-auditor"]').classes()).toEqual(expect.arrayContaining(['grid', 'grid-cols-3']))
   })
 
   it('keeps account row action labels accessible without native title tooltips', async () => {

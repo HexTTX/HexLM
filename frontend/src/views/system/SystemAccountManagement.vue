@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from 'vue';
 import {
     Activity,
     Ban,
+    ChevronDown,
     Eye,
     KeyRound,
     LockKeyhole,
@@ -194,6 +195,7 @@ const statusMeta: Record<AccountStatus, StateMeta> = {
 };
 
 const accounts = ref<AdminAccount[]>([]);
+const mobileExpandedAccountId = ref<string | null>(null);
 
 const detailTabs: Array<{ key: DetailTab; label: string; icon: typeof UserCog }> = [
     { key: 'profile', label: '信息', icon: UserCog },
@@ -212,6 +214,10 @@ const filteredAccounts = computed(() => {
         return matchesKeyword && matchesStatus && matchesRole;
     });
 });
+
+const toggleMobileAccountDetails = (accountId: string) => {
+    mobileExpandedAccountId.value = mobileExpandedAccountId.value === accountId ? null : accountId;
+};
 
 const normalizeRole = (role: string | undefined, username: string): AccountRole => {
     if (role === 'super_admin' || role === 'auditor' || role === 'readonly_ops') return role;
@@ -564,11 +570,10 @@ onMounted(loadAccounts);
 </script>
 
 <template>
-    <div class="flex min-w-0 flex-1 flex-col gap-4 p-2" data-testid="account-management-page">
+    <div class="flex min-w-0 flex-1 flex-col gap-3 p-2" data-testid="account-management-page">
         <div class="flex items-start justify-between gap-3 lg:items-center">
             <div class="min-w-0">
                 <h2 class="text-base font-semibold leading-6">账户管理</h2>
-                <p class="text-xs text-muted-foreground">管理后台账户、权限、安全状态、会话和审计入口</p>
             </div>
             <Button
                 class="h-8 w-8 shrink-0 gap-0 px-0 md:w-auto md:gap-2 md:px-4"
@@ -641,7 +646,7 @@ onMounted(loadAccounts);
             </Select>
         </div>
 
-        <div class="grid gap-2 md:hidden" data-testid="account-management-mobile-list">
+        <div class="grid w-full min-w-0 gap-2 md:hidden" data-testid="account-management-mobile-list">
             <div v-if="filteredAccounts.length === 0" class="flex min-h-[150px] items-center justify-center rounded-lg border border-border/70 bg-background/60 px-4 py-8 text-sm text-muted-foreground">
                 <span v-if="accountsLoading">正在加载账户...</span>
                 <span v-else-if="accountsError">{{ accountsError }}</span>
@@ -652,36 +657,43 @@ onMounted(loadAccounts);
                 v-for="account in filteredAccounts"
                 :key="`mobile-${account.id}`"
                 :data-testid="`account-mobile-card-${account.id}`"
-                class="rounded-lg border border-border/70 bg-background/60 p-3 shadow-sm"
+                class="w-full min-w-0 rounded-lg border border-border/70 bg-background/60 p-3 shadow-sm"
             >
-                <div class="flex items-start justify-between gap-3">
-                    <button
-                        type="button"
-                        class="flex min-w-0 items-center gap-3 text-left"
-                        @click="openDetailDrawer(account)"
-                    >
-                        <IdenticonAvatar
-                            :seed="account.id || account.username"
-                            size="sm"
-                            :label="`${account.username || '账户'}头像`"
-                            class="rounded-md shadow-sm"
-                            :data-testid="`account-mobile-avatar-${account.id}`"
-                        />
-                        <span class="min-w-0">
-                            <span class="block truncate text-sm font-medium">{{ account.username }}</span>
-                            <span class="block truncate text-xs text-muted-foreground">{{ account.email || '未设置邮箱' }}</span>
-                        </span>
-                    </button>
+                <button
+                    type="button"
+                    :data-testid="`account-mobile-card-header-${account.id}`"
+                    :aria-expanded="mobileExpandedAccountId === account.id"
+                    :aria-controls="`account-mobile-card-details-${account.id}`"
+                    class="flex w-full min-w-0 items-start gap-3 text-left"
+                    @click="toggleMobileAccountDetails(account.id)"
+                >
+                    <IdenticonAvatar
+                        :seed="account.id || account.username"
+                        size="sm"
+                        :label="`${account.username || '账户'}头像`"
+                        class="rounded-md shadow-sm"
+                        :data-testid="`account-mobile-avatar-${account.id}`"
+                    />
+                    <span class="min-w-0 flex-1">
+                        <span class="block truncate text-sm font-medium">{{ account.username }}</span>
+                        <span class="block truncate text-xs text-muted-foreground">{{ account.email || '未设置邮箱' }}</span>
+                    </span>
                     <Badge :class="cn('h-5 shrink-0 text-[10px]', statusMeta[account.status].class)">{{ statusMeta[account.status].label }}</Badge>
-                </div>
+                    <ChevronDown class="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground transition-transform" :class="mobileExpandedAccountId === account.id && 'rotate-180'" />
+                </button>
 
-                <div class="mt-3 grid grid-cols-2 gap-2 rounded-md bg-muted/30 p-2 text-xs">
-                    <div class="min-w-0">
-                        <p class="text-[10px] text-muted-foreground">角色</p>
-                        <p class="truncate font-medium text-foreground">{{ roleMeta[account.role].label }}</p>
+                <div
+                    v-if="mobileExpandedAccountId === account.id"
+                    :id="`account-mobile-card-details-${account.id}`"
+                    :data-testid="`account-mobile-card-details-${account.id}`"
+                    class="mt-3 grid grid-cols-2 gap-2 rounded-md bg-muted/30 p-2 text-xs"
+                >
+                    <div :data-testid="`account-mobile-card-role-${account.id}`" class="flex min-w-0 items-center justify-between gap-2">
+                        <p class="shrink-0 text-[10px] text-muted-foreground">角色</p>
+                        <p class="truncate text-right font-medium text-foreground">{{ roleMeta[account.role].label }}</p>
                     </div>
-                    <div>
-                        <p class="text-[10px] text-muted-foreground">会话</p>
+                    <div :data-testid="`account-mobile-card-sessions-${account.id}`" class="flex min-w-0 items-center justify-between gap-2">
+                        <p class="shrink-0 text-[10px] text-muted-foreground">会话</p>
                         <p class="font-medium text-foreground">{{ account.activeSessions }}</p>
                     </div>
                     <div class="min-w-0">
@@ -694,10 +706,11 @@ onMounted(loadAccounts);
                     </div>
                 </div>
 
-                <div class="mt-3 flex items-center justify-end gap-1 border-t border-border/60 pt-2">
+                <div :data-testid="`account-mobile-card-actions-${account.id}`" class="mt-3 grid grid-cols-3 gap-1 border-t border-border/60 pt-2">
                     <Button
                         variant="ghost"
                         size="icon"
+                        class="w-full"
                         aria-label="查看详情"
                         :data-testid="`account-mobile-card-action-${account.id}-detail`"
                         @click="openDetailDrawer(account)"
@@ -707,6 +720,7 @@ onMounted(loadAccounts);
                     <Button
                         variant="ghost"
                         size="icon"
+                        class="w-full"
                         aria-label="安全状态"
                         :data-testid="`account-mobile-card-action-${account.id}-security`"
                         @click="openDetailDrawer(account, 'security')"
@@ -716,6 +730,7 @@ onMounted(loadAccounts);
                     <Button
                         variant="ghost"
                         size="icon"
+                        class="w-full"
                         :aria-label="account.status === 'enabled' ? '禁用账户' : '启用账户'"
                         :data-testid="`account-mobile-card-action-${account.id}-status`"
                     >
