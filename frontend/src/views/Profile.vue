@@ -32,6 +32,10 @@ onMounted(async () => {
     const res = await authApi.get('/auth/me', { timeout: 5000 });
     form.value.username = res.data.username;
     form.value.email = res.data.email || '';
+    userStore.updateUser({
+      username: res.data.username,
+      email: res.data.email || '',
+    });
   } catch (error) {
     console.error(error);
   } finally {
@@ -117,7 +121,7 @@ const handleChangePassword = async () => {
             <UserIcon class="h-5 w-5 text-primary" />
             个人资料
           </h3>
-          <p class="text-sm text-muted-foreground">管理您的账号设置和偏好。</p>
+          <p data-testid="profile-summary" class="text-sm text-muted-foreground max-sm:hidden">管理您的账号设置和偏好。</p>
         </div>
         <TabsList class="bg-primary/10">
           <TabsTrigger value="account" class="data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">基本信息</TabsTrigger>
@@ -172,7 +176,7 @@ const handleChangePassword = async () => {
             <div class="space-y-2">
               <div class="flex items-center justify-between">
                 <Label for="new">新密码</Label>
-                <span class="text-xs text-muted-foreground">{{ accountPasswordPolicyHint }}</span>
+                <span data-testid="profile-password-policy" class="text-xs text-muted-foreground max-sm:hidden">{{ accountPasswordPolicyHint }}</span>
               </div>
               <Input id="new" type="password" v-model="form.newPassword" :maxlength="accountPasswordMaxLength" />
             </div>

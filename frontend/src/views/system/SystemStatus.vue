@@ -6,8 +6,11 @@ import { Button, TooltipButton } from '@/components/ui/button';
 import StaleDataAlert from '@/components/StaleDataAlert.vue';
 import ListEmptyState from '@/components/ListEmptyState.vue';
 import ListLoadingState from '@/components/ListLoadingState.vue';
+import IdenticonAvatar from '@/components/IdenticonAvatar.vue';
 import { useToast } from '@/composables/useToast';
 import { useUserStore } from '@/stores/user';
+import { useAppStore } from '@/stores/app';
+import { useRouter } from 'vue-router';
 import {
     Select,
     SelectContent,
@@ -23,10 +26,10 @@ import {
 import {
     Activity, Server, Database, Globe, Cpu, HardDrive, MemoryStick,
     CheckCircle, AlertTriangle, XCircle, RefreshCw, Clock, Wifi,
-    ChevronUp, ChevronDown
+    ChevronUp, ChevronDown, LogOut, User as UserIcon
 } from 'lucide-vue-next';
 import { cn } from '@/lib/utils';
-import api from '@/lib/axios';
+import api, { authApi } from '@/lib/axios';
 import { formatDateTime } from '@/utils/formatters';
 import type { Component } from 'vue';
 
@@ -182,12 +185,57 @@ const statusWarnings = computed(() => [
 
 const toast = useToast();
 const userStore = useUserStore();
+const appStore = useAppStore();
+const router = useRouter();
 
 // 判断是否为代理商
 const isAgent = computed(() => userStore.user?.role === 'agent');
+const isMobileAccountExpanded = ref(false);
 
 // API 基础路径
 const apiBase = computed(() => isAgent.value ? '/agent/system' : '/system');
+
+const hydrateCurrentUserEmail = async () => {
+    if (!userStore.user || userStore.user.email) return;
+
+    try {
+        const res = await authApi.get('/auth/me', { timeout: 5000 });
+        userStore.updateUser({
+            username: res.data.username,
+            email: res.data.email || '',
+        });
+    } catch (error) {
+        console.error('Failed to hydrate current user profile:', error);
+    }
+};
+
+const openCurrentProfile = () => {
+    router.push(isAgent.value ? '/agent-portal/profile' : '/profile');
+};
+
+const handleMobileLogout = async () => {
+    try {
+        if (userStore.token) {
+            const csrfToken = localStorage.getItem('csrf_token');
+            await fetch('/auth/logout', {
+                method: 'POST',
+                credentials: 'include',
+                headers: {
+                    'Content-Type': 'application/json',
+                    Authorization: `Bearer ${userStore.token}`,
+                    ...(csrfToken ? { 'X-CSRF-Token': csrfToken } : {}),
+                },
+                body: JSON.stringify({}),
+            });
+        }
+    } catch (error) {
+        console.error('Logout request failed:', error);
+    } finally {
+        userStore.logout();
+        appStore.reset();
+        router.push('/login');
+    }
+};
 
 // 更新时间
 const lastUpdated = ref(new Date());
@@ -383,7 +431,7 @@ watch(overallStatus, (status, previousStatus) => {
 
 onMounted(async () => {
     // 初始加载
-    await Promise.all([loadMetrics(), loadServices()]);
+    await Promise.all([loadMetrics(), loadServices(), hydrateCurrentUserEmail()]);
     // 启动定时器
     startTimers();
     // 初始化状态显示
@@ -461,8 +509,42 @@ onUnmounted(() => {
             @retry="refreshAll"
         />
 
+        <Card data-testid="mobile-status-account-card" class="overflow-hidden border-muted shadow-none md:hidden">
+            <CardContent class="p-0">
+                <button
+                    data-testid="mobile-status-account-toggle"
+                    type="button"
+                    class="flex w-full items-center gap-3 p-3 text-left transition-colors hover:bg-muted/40"
+                    :aria-expanded="isMobileAccountExpanded"
+                    aria-controls="mobile-status-account-actions"
+                    @click="isMobileAccountExpanded = !isMobileAccountExpanded"
+                >
+                    <IdenticonAvatar
+                        :seed="userStore.user?.id || userStore.user?.username || 'user'"
+                        :label="`${userStore.user?.username || '用户'}头像`"
+                        size="sm"
+                    />
+                    <span class="min-w-0 flex-1">
+                        <span class="block truncate text-sm font-semibold text-foreground">{{ userStore.user?.username || '当前用户' }}</span>
+                        <span class="block truncate text-xs text-muted-foreground">{{ userStore.user?.email || '未设置邮箱' }}</span>
+                    </span>
+                    <component :is="isMobileAccountExpanded ? ChevronUp : ChevronDown" class="h-4 w-4 shrink-0 text-muted-foreground" />
+                </button>
+                <div v-if="isMobileAccountExpanded" id="mobile-status-account-actions" data-testid="mobile-status-account-actions" class="grid grid-cols-2 gap-2 border-t border-border px-3 py-2.5">
+                    <button data-testid="mobile-status-account-profile" type="button" class="inline-flex h-9 items-center justify-center gap-2 rounded-md border border-border text-sm font-medium text-foreground transition-colors hover:bg-muted" @click="openCurrentProfile">
+                        <UserIcon class="h-4 w-4" />
+                        个人资料
+                    </button>
+                    <button data-testid="mobile-status-account-logout" type="button" class="inline-flex h-9 items-center justify-center gap-2 rounded-md border border-destructive/35 text-sm font-medium text-destructive transition-colors hover:bg-destructive/10" @click="handleMobileLogout">
+                        <LogOut class="h-4 w-4" />
+                        退出登录
+                    </button>
+                </div>
+            </CardContent>
+        </Card>
+
         <!-- 服务状态 -->
-        <Card class="shadow-none border-muted overflow-hidden">
+        <Card data-testid="system-services-card" class="shadow-none border-muted overflow-hidden">
             <CardContent class="p-0">
                 <!-- 标题栏（可点击展开/折叠） -->
                 <div class="p-4 cursor-pointer hover:bg-background/70 transition-colors" @click="toggleServicesCollapse">

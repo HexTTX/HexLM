@@ -363,7 +363,7 @@ const breadcrumbChain = computed(() => {
       </main>
 
       <Dialog :open="profileDialogOpen" @update:open="handleProfileDialogOpenChange">
-        <DialogScrollContent class="max-w-xl p-0 sm:max-h-[85vh]">
+        <DialogScrollContent class="max-w-xl p-0 sm:max-h-[85vh]" close-class="max-sm:top-2">
           <DialogHeader class="sr-only">
             <DialogTitle>个人资料</DialogTitle>
             <DialogDescription>查看和更新当前管理员账号的公开资料与密码。</DialogDescription>

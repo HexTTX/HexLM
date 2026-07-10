@@ -89,6 +89,7 @@ func setupAuthTestEnv(t *testing.T) *authTestEnv {
 	admin := models.User{
 		UserID:       "admin-001",
 		Username:     "admin",
+		Email:        "admin@example.test",
 		PasswordHash: string(passwordHash),
 		Role:         models.UserRoleAdmin,
 	}
@@ -170,6 +171,9 @@ func TestLoginSuccess(t *testing.T) {
 
 	assert.NotEmpty(t, resp["access_token"])
 	assert.Equal(t, float64(3600), resp["expires_in"])
+	user, ok := resp["user"].(map[string]any)
+	require.True(t, ok)
+	require.Equal(t, env.admin.Email, user["email"])
 
 	refreshToken := requireRefreshTokenCookie(t, w.Result())
 	refreshClaims, err := kit.ParseToken(refreshToken)

@@ -2,8 +2,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import SystemStatus from './SystemStatus.vue'
-import api from '@/lib/axios'
+import api, { authApi } from '@/lib/axios'
 import { useUserStore } from '@/stores/user'
+
+const routerMocks = vi.hoisted(() => ({
+  push: vi.fn()
+}))
+
+vi.mock('vue-router', () => ({
+  useRouter: () => ({
+    push: routerMocks.push
+  })
+}))
 
 const toast = {
   success: vi.fn(),
@@ -17,6 +27,9 @@ vi.mock('@/lib/axios', () => ({
     get: vi.fn(),
     put: vi.fn(),
     post: vi.fn()
+  },
+  authApi: {
+    get: vi.fn()
   }
 }))
 
@@ -50,6 +63,7 @@ vi.mock('@/components/ui/tooltip', () => ({
 const mockedApiGet = vi.mocked(api.get)
 const mockedApiPut = vi.mocked(api.put)
 const mockedApiPost = vi.mocked(api.post)
+const mockedAuthGet = vi.mocked(authApi.get)
 
 const metrics = [
   { id: 'cpu', name: 'CPU', value: 35, used: '35%', total: '100%', max: 100, unit: '%' },
@@ -93,6 +107,7 @@ function setupUser(role: 'admin' | 'agent' = 'admin') {
   userStore.setLogin(`${role}-token`, {
     id: `${role}-1`,
     username: `${role}-user`,
+    email: `${role}@example.test`,
     role
   })
 }
@@ -139,13 +154,16 @@ describe('SystemStatus', () => {
     localStorage.clear()
     document.body.innerHTML = '<div id="page-header-actions"></div>'
     vi.clearAllMocks()
+    routerMocks.push.mockClear()
     vi.spyOn(console, 'error').mockImplementation(() => undefined)
     mockSystemResponses()
+    mockedAuthGet.mockReset()
   })
 
   afterEach(() => {
     vi.clearAllTimers()
     vi.useRealTimers()
+    vi.unstubAllGlobals()
     document.body.innerHTML = ''
     vi.restoreAllMocks()
   })
@@ -218,6 +236,66 @@ describe('SystemStatus', () => {
     expect(wrapper.text()).toContain('正在排查慢查询')
     expect(wrapper.text()).not.toContain('安全配置')
     expect(wrapper.text()).not.toContain('jwt-secret-preview')
+  })
+
+  it('shows an expandable mobile account card before service status', async () => {
+    setupUser('admin')
+    const wrapper = await mountSystemStatus()
+
+    const accountCard = wrapper.get('[data-testid="mobile-status-account-card"]')
+    const serviceCard = wrapper.get('[data-testid="system-services-card"]')
+    expect(accountCard.classes()).toContain('md:hidden')
+    expect(accountCard.element.compareDocumentPosition(serviceCard.element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(accountCard.text()).toContain('admin-user')
+    expect(accountCard.text()).toContain('admin@example.test')
+    expect(wrapper.find('[data-testid="mobile-status-account-actions"]').exists()).toBe(false)
+
+    await wrapper.get('[data-testid="mobile-status-account-toggle"]').trigger('click')
+
+    expect(wrapper.get('[data-testid="mobile-status-account-actions"]').text()).toContain('个人资料')
+    expect(wrapper.get('[data-testid="mobile-status-account-actions"]').text()).toContain('退出登录')
+  })
+
+  it('hydrates a legacy session email for the mobile account card', async () => {
+    const userStore = useUserStore()
+    userStore.setLogin('legacy-token', {
+      id: 'legacy-user',
+      username: 'legacy-user',
+      role: 'admin'
+    })
+    mockedAuthGet.mockResolvedValueOnce({
+      data: {
+        username: 'legacy-user',
+        email: 'legacy@example.test'
+      }
+    })
+
+    const wrapper = await mountSystemStatus()
+
+    expect(mockedAuthGet).toHaveBeenCalledWith('/auth/me', { timeout: 5000 })
+    expect(userStore.user?.email).toBe('legacy@example.test')
+    expect(wrapper.get('[data-testid="mobile-status-account-card"]').text()).toContain('legacy@example.test')
+  })
+
+  it('opens the current profile and logs out from the mobile account card', async () => {
+    setupUser('agent')
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true })
+    vi.stubGlobal('fetch', fetchMock)
+    const wrapper = await mountSystemStatus()
+
+    await wrapper.get('[data-testid="mobile-status-account-toggle"]').trigger('click')
+    await wrapper.get('[data-testid="mobile-status-account-profile"]').trigger('click')
+    expect(routerMocks.push).toHaveBeenCalledWith('/agent-portal/profile')
+
+    await wrapper.get('[data-testid="mobile-status-account-logout"]').trigger('click')
+    await flushPromises()
+
+    expect(fetchMock).toHaveBeenCalledWith('/auth/logout', expect.objectContaining({
+      method: 'POST',
+      headers: expect.objectContaining({ Authorization: 'Bearer agent-token' })
+    }))
+    expect(useUserStore().token).toBe('')
+    expect(routerMocks.push).toHaveBeenCalledWith('/login')
   })
 
   it('uses agent endpoints and hides security config for agents', async () => {

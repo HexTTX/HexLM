@@ -355,7 +355,7 @@ onErrorCaptured((error, _instance, info) => {
       </main>
 
       <Dialog :open="profileDialogOpen" @update:open="handleProfileDialogOpenChange">
-        <DialogScrollContent class="max-w-3xl p-0 sm:max-h-[85vh]">
+        <DialogScrollContent class="max-w-3xl p-0 sm:max-h-[85vh]" close-class="max-sm:top-2">
           <Profile :key="profileDialogKey" />
         </DialogScrollContent>
       </Dialog>

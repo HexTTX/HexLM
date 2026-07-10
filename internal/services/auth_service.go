@@ -17,6 +17,7 @@ import (
 type LoginResult struct {
 	UserID              string
 	Username            string
+	Email               string
 	Role                string
 	IsAgent             bool
 	ForcePasswordChange bool
@@ -80,6 +81,7 @@ func (s *AuthService) ValidateLoginWithContext(username, password, ip string) (*
 		return &LoginResult{
 			UserID:              user.UserID,
 			Username:            user.Username,
+			Email:               user.Email,
 			Role:                user.Role,
 			IsAgent:             false,
 			ForcePasswordChange: user.ForcePasswordChange,
@@ -144,6 +146,7 @@ func (s *AuthService) ValidateLoginWithContext(username, password, ip string) (*
 	return &LoginResult{
 		UserID:    agent.AgentID,
 		Username:  agent.Username,
+		Email:     agent.Email,
 		Role:      models.UserRoleAgent,
 		IsAgent:   true,
 		AgentInfo: &agent,

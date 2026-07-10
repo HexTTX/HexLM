@@ -92,6 +92,23 @@ describe('Profile', () => {
     expect(mockedAuthGet).toHaveBeenCalledWith('/auth/me', { timeout: 5000 })
   })
 
+  it('synchronizes the fetched profile into the current user session', async () => {
+    const userStore = useUserStore()
+    userStore.setLogin('token', { username: 'admin', role: 'admin' })
+
+    await mountProfile()
+
+    expect(userStore.user?.username).toBe('admin')
+    expect(userStore.user?.email).toBe('admin@example.com')
+  })
+
+  it('hides secondary profile guidance on mobile without changing desktop content', async () => {
+    const wrapper = await mountProfile()
+
+    expect(wrapper.get('[data-testid="profile-summary"]').classes()).toContain('max-sm:hidden')
+    expect(wrapper.get('[data-testid="profile-password-policy"]').classes()).toContain('max-sm:hidden')
+  })
+
   it('validates username and email before saving profile', async () => {
     const wrapper = await mountProfile()
 

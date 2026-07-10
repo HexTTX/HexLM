@@ -12,7 +12,10 @@ import {
 } from "reka-ui"
 import { cn } from "@/lib/utils"
 
-const props = defineProps<DialogContentProps & { class?: HTMLAttributes["class"] }>()
+const props = defineProps<DialogContentProps & {
+  class?: HTMLAttributes["class"]
+  closeClass?: HTMLAttributes["class"]
+}>()
 const emits = defineEmits<DialogContentEmits>()
 
 const delegatedProps = reactiveOmit(props, "class")
@@ -44,7 +47,7 @@ const forwarded = useForwardPropsEmits(delegatedProps, emits)
         <slot />
 
         <DialogClose
-          class="absolute right-4 top-4 rounded-md p-0.5 text-muted-foreground opacity-70 transition-colors hover:bg-muted hover:text-foreground hover:opacity-100"
+          :class="cn('absolute right-4 top-4 rounded-md p-0.5 text-muted-foreground opacity-70 transition-colors hover:bg-muted hover:text-foreground hover:opacity-100', props.closeClass)"
         >
           <X class="w-4 h-4" />
           <span class="sr-only">Close</span>

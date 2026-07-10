@@ -210,6 +210,7 @@ func Login(c *gin.Context) {
 		"user": gin.H{
 			"id":                    loginResult.UserID,
 			"username":              loginResult.Username,
+			"email":                 loginResult.Email,
 			"role":                  loginResult.Role,
 			"force_password_change": loginResult.ForcePasswordChange,
 		},

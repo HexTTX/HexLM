@@ -4,6 +4,7 @@ import { DialogDescription, DialogRoot, DialogTitle } from 'reka-ui'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import DialogContent from './DialogContent.vue'
+import DialogScrollContent from './DialogScrollContent.vue'
 
 const scrollContentPath = resolve(process.cwd(), 'src/components/ui/dialog/DialogScrollContent.vue')
 
@@ -48,5 +49,28 @@ describe('DialogContent', () => {
     expect(source).toContain('data-[state=open]:zoom-in-95')
     expect(source).toContain('data-[state=closed]:slide-out-to-top-[2%]')
     expect(source).toContain('data-[state=open]:slide-in-from-top-[2%]')
+  })
+
+  it('applies close button classes supplied by scrollable dialog consumers', async () => {
+    const wrapper = mount({
+      components: { DialogRoot, DialogScrollContent, DialogDescription, DialogTitle },
+      template: `
+        <DialogRoot :open="true">
+          <DialogScrollContent close-class="max-sm:top-2">
+            <DialogTitle>Probe title</DialogTitle>
+            <DialogDescription>Probe description</DialogDescription>
+          </DialogScrollContent>
+        </DialogRoot>
+      `
+    }, {
+      attachTo: document.body
+    })
+
+    await wrapper.vm.$nextTick()
+
+    const closeButton = Array.from(document.body.querySelectorAll('button')).find(button => button.textContent?.includes('Close'))
+    expect(closeButton?.className).toContain('max-sm:top-2')
+
+    wrapper.unmount()
   })
 })
