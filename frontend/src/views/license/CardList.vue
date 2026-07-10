@@ -1401,12 +1401,12 @@ const exportCards = async () => {
     <!-- 卡密详情弹窗 -->
     <Dialog :open="detailDialogOpen" @update:open="handleDetailDialogOpenChange">
         <DialogContent data-testid="card-detail-content" class="max-w-[520px] max-sm:grid-rows-[auto_minmax(0,1fr)_auto] max-sm:gap-3 max-sm:overflow-hidden max-sm:p-3">
-            <DialogHeader>
+            <DialogHeader class="max-sm:-mb-1">
                 <DialogTitle class="flex items-center">
                     <CreditCard class="w-5 h-5 mr-2 text-primary" />
                     {{ isDetailEditMode ? '编辑卡密' : '卡密详情' }}
                 </DialogTitle>
-                <DialogDescription>查看当前卡密的状态、权益和使用信息。</DialogDescription>
+                <DialogDescription data-testid="card-detail-description" class="max-sm:hidden">查看当前卡密的状态、权益和使用信息。</DialogDescription>
             </DialogHeader>
             <div v-if="detailCard" data-testid="card-detail-scroll-area" class="min-h-0 space-y-3 text-sm max-sm:overflow-y-auto max-sm:pr-1 max-sm:space-y-2">
                 <Transition name="detail-mode-fade" mode="out-in">
@@ -1416,9 +1416,9 @@ const exportCards = async () => {
                         class="detail-mode-transition detail-mode-fade space-y-3"
                         data-testid="card-detail-mode-transition"
                     >
-                        <div class="rounded-lg border border-border/60 bg-muted/10 p-3 max-sm:p-2.5">
-                            <div class="mb-1 text-xs font-bold uppercase text-muted-foreground">卡密码</div>
-                            <code class="break-all font-mono text-base font-semibold text-foreground">
+                        <div data-testid="card-detail-code-row" class="flex min-w-0 items-baseline justify-between gap-2 rounded-lg border border-border/60 bg-muted/10 p-3 max-sm:p-2.5 sm:block">
+                            <div class="shrink-0 text-xs font-bold uppercase text-muted-foreground sm:mb-1">卡密码</div>
+                            <code class="min-w-0 truncate text-right font-mono text-base font-semibold text-foreground sm:block sm:break-all sm:overflow-visible sm:text-clip sm:text-left sm:whitespace-normal">
                                 {{ detailCard.code }}
                             </code>
                         </div>
@@ -1452,9 +1452,9 @@ const exportCards = async () => {
                             </div>
                         </div>
 
-                        <div class="rounded-md border border-border/60 p-3 max-sm:px-2.5 max-sm:py-2">
-                            <div class="text-xs text-muted-foreground">{{ detailCard.used_by_name ? '使用信息' : '有效期' }}</div>
-                            <div class="mt-1 font-medium max-sm:mt-0.5">
+                        <div data-testid="card-detail-target-row" class="flex min-w-0 items-baseline justify-between gap-2 rounded-md border border-border/60 p-3 max-sm:px-2.5 max-sm:py-2 sm:block">
+                            <div class="shrink-0 text-xs text-muted-foreground">{{ detailCard.used_by_name ? '使用信息' : '有效期' }}</div>
+                            <div class="min-w-0 truncate text-right font-medium max-sm:mt-0 sm:mt-1 sm:text-left">
                                 <template v-if="detailCard.used_by_name">
                                     {{ detailCard.used_by_name }} · {{ detailCard.used_at ? formatDateTime(detailCard.used_at) : '-' }}
                                 </template>

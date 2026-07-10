@@ -791,3 +791,10 @@ describe('CardList', () => {
     expect(toast.error).toHaveBeenCalledWith('刷新卡密失败')
   })
 })
+    expect(wrapper.get('[data-testid="card-detail-description"]').classes()).toContain('max-sm:hidden')
+    expect(wrapper.get('[data-testid="card-detail-code-row"]').classes()).toEqual(expect.arrayContaining([
+      'flex', 'items-baseline', 'justify-between', 'sm:block'
+    ]))
+    expect(wrapper.get('[data-testid="card-detail-target-row"]').classes()).toEqual(expect.arrayContaining([
+      'flex', 'items-baseline', 'justify-between', 'sm:block'
+    ]))
