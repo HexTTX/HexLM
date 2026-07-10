@@ -323,7 +323,7 @@ describe('CompensationRecord', () => {
     expect(desktopCards).toHaveLength(3)
     expect(desktopCards[0]!.get('[data-testid="compensation-desktop-main"]').classes()).toEqual(expect.arrayContaining([
       'grid',
-      'sm:grid-cols-[minmax(220px,1.1fr)_minmax(150px,0.7fr)_minmax(260px,1fr)_minmax(100px,0.5fr)_minmax(132px,0.65fr)]',
+      'sm:grid-cols-[minmax(220px,1.15fr)_minmax(150px,0.75fr)_minmax(250px,1fr)_minmax(104px,0.5fr)_minmax(132px,0.65fr)]',
       'sm:divide-x'
     ]))
     expect(desktopCards[0]!.get('[data-testid="compensation-desktop-user"]').text()).toContain('HexUser')

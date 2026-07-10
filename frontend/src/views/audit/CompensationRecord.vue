@@ -491,7 +491,7 @@ onMounted(() => {
                     >
                         <div
                             data-testid="compensation-desktop-main"
-                            class="grid items-center divide-x divide-border/60 sm:grid-cols-[minmax(220px,1.1fr)_minmax(150px,0.7fr)_minmax(260px,1fr)_minmax(100px,0.5fr)_minmax(132px,0.65fr)] sm:divide-x"
+                            class="grid items-center divide-x divide-border/60 sm:grid-cols-[minmax(220px,1.15fr)_minmax(150px,0.75fr)_minmax(250px,1fr)_minmax(104px,0.5fr)_minmax(132px,0.65fr)] sm:divide-x"
                         >
                             <div data-testid="compensation-desktop-user" class="min-w-0 p-3">
                                 <UserIdentity :seed="record.license_user_id" :name="record.username" :id-text="record.license_user_id" id-prefix="ID:" />
@@ -621,8 +621,8 @@ onMounted(() => {
     </div>
 
     <Dialog :open="createDialogOpen" @update:open="v => createDialogOpen = v">
-        <DialogContent class="max-w-[620px]">
-            <DialogHeader>
+        <DialogContent class="max-w-[620px] sm:max-w-[640px] sm:p-6">
+            <DialogHeader class="sm:border-b sm:pb-4">
                 <DialogTitle class="flex items-center"><Gift class="w-5 h-5 mr-2 text-primary" /> 新建补偿</DialogTitle>
                 <DialogDescription class="sr-only">为指定授权用户提交时间或点数补偿申请。</DialogDescription>
             </DialogHeader>
@@ -694,7 +694,7 @@ onMounted(() => {
                     </span>
                 </div>
             </div>
-            <DialogFooter>
+            <DialogFooter class="sm:border-t sm:pt-4">
                 <Button variant="outline" @click="createDialogOpen = false">取消</Button>
                 <Button @click="createCompensation">提交</Button>
             </DialogFooter>
