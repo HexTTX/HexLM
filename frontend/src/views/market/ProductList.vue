@@ -514,17 +514,17 @@ const showHelp = () => {
                     'hover:border-primary/30 hover:shadow-md hover:shadow-primary/5 hover:scale-[1.01]',
                     product.status === 'inactive' && 'opacity-60'
                 )">
-                <CardContent data-testid="product-card-content" class="min-w-0 overflow-hidden p-4">
-                    <div class="flex items-start justify-between mb-3">
+                <CardContent data-testid="product-card-content" class="min-w-0 overflow-hidden p-3 sm:p-4">
+                    <div class="mb-2 flex items-start justify-between sm:mb-3">
                         <div class="flex min-w-0 items-center space-x-2 flex-1">
                             <div :class="cn('shrink-0 p-2 rounded-lg', productTypeConfig[product.type]?.bg || 'bg-muted')">
                                 <component :is="typeIcons[product.type] || Package" :class="cn('w-4 h-4', productTypeConfig[product.type]?.color || 'text-muted-foreground')" />
                             </div>
                             <div class="min-w-0">
-                                <h3 data-testid="product-card-title" class="truncate font-bold text-sm">{{ product.name }}</h3>
-                                <Badge :class="cn('text-[10px] h-4 mt-0.5', productTypeConfig[product.type]?.bg, productTypeConfig[product.type]?.color)">
+                                <div class="flex min-w-0 items-center gap-2"><h3 data-testid="product-card-title" class="truncate font-bold text-sm">{{ product.name }}</h3><Badge :class="cn('h-4 shrink-0 text-[10px] sm:hidden', productTypeConfig[product.type]?.bg, productTypeConfig[product.type]?.color)">
                                     {{ productTypeConfig[product.type]?.label || product.type }}
-                                </Badge>
+                                </Badge></div>
+                                <Badge :class="cn('mt-0.5 hidden h-4 text-[10px] sm:inline-flex', productTypeConfig[product.type]?.bg, productTypeConfig[product.type]?.color)">{{ productTypeConfig[product.type]?.label || product.type }}</Badge>
                             </div>
                         </div>
                         <div v-if="!isAgent" data-testid="product-card-actions" class="shrink-0">
@@ -548,21 +548,21 @@ const showHelp = () => {
                         </div>
                     </div>
 
-                    <p class="text-xs text-muted-foreground mb-3 line-clamp-1">{{ product.description }}</p>
+                    <div data-testid="product-card-metadata" class="mb-2 flex min-w-0 items-center justify-between gap-2 sm:mb-3"><p class="min-w-0 truncate text-xs text-muted-foreground">{{ product.description }}</p><Badge :class="cn('shrink-0 text-[10px] sm:hidden', productStatusConfig[product.status]?.bg, productStatusConfig[product.status]?.color)">{{ productStatusConfig[product.status]?.label || product.status }}</Badge></div>
 
-                    <div class="mb-3 flex min-w-0 items-center justify-between gap-3">
+                    <div class="mb-2 flex min-w-0 items-center justify-between gap-3 sm:mb-3">
                         <div class="min-w-0 truncate">
                             <span class="text-xl font-black text-primary">{{ formatPrice(product.price) }}</span>
                             <span v-if="product.original_price > product.price" class="text-xs text-muted-foreground line-through ml-2">
                                 {{ formatPrice(product.original_price) }}
                             </span>
                         </div>
-                        <Badge :class="cn('text-[10px]', productStatusConfig[product.status]?.bg, productStatusConfig[product.status]?.color)">
+                        <Badge :class="cn('hidden text-[10px] sm:inline-flex', productStatusConfig[product.status]?.bg, productStatusConfig[product.status]?.color)">
                             {{ productStatusConfig[product.status]?.label || product.status }}
                         </Badge>
                     </div>
 
-                    <div class="flex min-w-0 items-center justify-between gap-3 border-t pt-3 text-xs text-muted-foreground">
+                    <div data-testid="product-card-footer" class="flex min-w-0 items-center justify-between gap-3 border-t-0 pt-1 text-xs text-muted-foreground sm:border-t sm:pt-3">
                         <div class="flex min-w-0 items-center space-x-3">
                             <span v-if="product.time_value > 0" class="flex min-w-0 items-center truncate">
                                 <Clock class="w-3 h-3 mr-1" /> {{ formatTime(product.time_value, '-') }}

@@ -293,6 +293,9 @@ describe('ProductList', () => {
     expect(firstProduct.get('[data-testid="product-card-content"]').classes()).toContain('min-w-0')
     expect(firstProduct.get('[data-testid="product-card-title"]').classes()).toContain('truncate')
     expect(firstProduct.get('[data-testid="product-card-actions"]').classes()).toContain('shrink-0')
+    expect(firstProduct.get('[data-testid="product-card-content"]').classes()).toEqual(expect.arrayContaining(['p-3', 'sm:p-4']))
+    expect(firstProduct.get('[data-testid="product-card-footer"]').classes()).toEqual(expect.arrayContaining(['border-t-0', 'sm:border-t']))
+    expect(firstProduct.get('[data-testid="product-card-metadata"]').classes()).toContain('justify-between')
   })
 
   it('places an icon-only add action after the app selector on mobile', async () => {
