@@ -592,17 +592,24 @@ onMounted(loadAccounts);
                 class="col-span-2 h-8 md:col-span-1"
                 data-testid="account-management-search"
             />
-            <select
-                v-model="statusFilter"
-                class="hidden h-8 rounded-md border border-input bg-background px-3 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring md:block"
-                data-testid="account-management-status-filter"
-            >
-                <option value="all">全部状态</option>
-                <option value="enabled">启用</option>
-                <option value="disabled">禁用</option>
-                <option value="locked">锁定</option>
-                <option value="pending">待初始化</option>
-            </select>
+            <Select v-model="statusFilter">
+                <SelectTrigger
+                    class="hidden h-8 border-input bg-background px-3 text-sm md:flex"
+                    data-testid="account-management-status-filter-desktop"
+                >
+                    <span>{{ statusFilter === 'all' ? '全部状态' : statusMeta[statusFilter].label }}</span>
+                </SelectTrigger>
+                <SelectContent
+                    class="hidden md:block"
+                    data-testid="account-management-status-filter-desktop-options"
+                >
+                    <SelectItem value="all">全部状态</SelectItem>
+                    <SelectItem value="enabled">启用</SelectItem>
+                    <SelectItem value="disabled">禁用</SelectItem>
+                    <SelectItem value="locked">锁定</SelectItem>
+                    <SelectItem value="pending">待初始化</SelectItem>
+                </SelectContent>
+            </Select>
             <Select v-model="statusFilter">
                 <SelectTrigger
                     class="h-8 border-input bg-background px-3 text-sm md:hidden"
@@ -618,17 +625,24 @@ onMounted(loadAccounts);
                     <SelectItem value="pending">待初始化</SelectItem>
                 </SelectContent>
             </Select>
-            <select
-                v-model="roleFilter"
-                class="hidden h-8 rounded-md border border-input bg-background px-3 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring md:block"
-                data-testid="account-management-role-filter"
-            >
-                <option value="all">全部角色</option>
-                <option value="super_admin">超级管理</option>
-                <option value="admin">普通管理</option>
-                <option value="auditor">系统审计</option>
-                <option value="readonly_ops">只读运维</option>
-            </select>
+            <Select v-model="roleFilter">
+                <SelectTrigger
+                    class="hidden h-8 border-input bg-background px-3 text-sm md:flex"
+                    data-testid="account-management-role-filter-desktop"
+                >
+                    <span>{{ roleFilter === 'all' ? '全部角色' : roleMeta[roleFilter].label }}</span>
+                </SelectTrigger>
+                <SelectContent
+                    class="hidden md:block"
+                    data-testid="account-management-role-filter-desktop-options"
+                >
+                    <SelectItem value="all">全部角色</SelectItem>
+                    <SelectItem value="super_admin">超级管理</SelectItem>
+                    <SelectItem value="admin">普通管理</SelectItem>
+                    <SelectItem value="auditor">系统审计</SelectItem>
+                    <SelectItem value="readonly_ops">只读运维</SelectItem>
+                </SelectContent>
+            </Select>
             <Select v-model="roleFilter">
                 <SelectTrigger
                     class="h-8 border-input bg-background px-3 text-sm md:hidden"
