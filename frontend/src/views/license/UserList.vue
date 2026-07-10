@@ -88,6 +88,7 @@ const isSaving = ref(false);
 const isManageMode = ref(false);
 const selectedUserIds = ref<Set<string>>(new Set());
 const isProcessing = ref(false);
+const expandedMobileUserId = ref<string | null>(null);
 
 // 创建用户弹窗
 const createDialogOpen = ref(false);
@@ -540,6 +541,10 @@ const toggleSelectUser = (userId: string) => {
 
 const isUserSelected = (userId: string) => selectedUserIds.value.has(userId);
 
+const toggleMobileUserSummary = (userId: string) => {
+    expandedMobileUserId.value = expandedMobileUserId.value === userId ? null : userId;
+};
+
 const selectAll = () => {
     users.value.forEach(user => selectedUserIds.value.add(user.id));
     selectedUserIds.value = new Set(selectedUserIds.value);
@@ -849,7 +854,9 @@ const exportUsers = async () => {
                         :user="user"
                         :is-manage-mode="isManageMode"
                         :is-selected="isUserSelected(user.id)"
+                        :is-mobile-summary-expanded="expandedMobileUserId === user.id"
                         @select="toggleSelectUser"
+                        @toggle-mobile-summary="toggleMobileUserSummary"
                         @view-detail="viewUserDetail"
                         @reset-password="openResetDialog"
                         @reset-device="openUnbindConfirm"

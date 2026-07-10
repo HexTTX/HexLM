@@ -91,13 +91,7 @@ const statusConfig: Record<StatusType, { label: string; icon: Component; color: 
 };
 
 const toggleMobileRecord = (recordId: string) => {
-    const next = new Set(expandedMobileRecordIds.value);
-    if (next.has(recordId)) {
-        next.delete(recordId);
-    } else {
-        next.add(recordId);
-    }
-    expandedMobileRecordIds.value = next;
+    expandedMobileRecordIds.value = expandedMobileRecordIds.value.has(recordId) ? new Set() : new Set([recordId]);
 };
 
 const isMobileRecordExpanded = (recordId: string) => expandedMobileRecordIds.value.has(recordId);

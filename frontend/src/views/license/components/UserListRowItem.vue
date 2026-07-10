@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { ref } from 'vue';
 import { Ban, CheckSquare, Clock, Eye, KeyRound, Mail, Monitor, MoreHorizontal, RefreshCw, Square, Zap } from 'lucide-vue-next';
 import { Badge } from '@/components/ui/badge';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, TooltipDropdownMenuTriggerButton } from '@/components/ui/dropdown-menu';
@@ -13,6 +12,7 @@ const props = defineProps<{
     user: LicenseUser;
     isManageMode: boolean;
     isSelected: boolean;
+    isMobileSummaryExpanded?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -21,16 +21,15 @@ const emit = defineEmits<{
     'reset-password': [user: LicenseUser];
     'reset-device': [user: LicenseUser];
     'toggle-ban': [user: LicenseUser];
+    'toggle-mobile-summary': [userId: string];
 }>();
-
-const isMobileSummaryExpanded = ref(false);
 
 const handleRowClick = () => {
     if (props.isManageMode) {
         emit('select', props.user.id);
         return;
     }
-    isMobileSummaryExpanded.value = !isMobileSummaryExpanded.value;
+    emit('toggle-mobile-summary', props.user.id);
 };
 </script>
 

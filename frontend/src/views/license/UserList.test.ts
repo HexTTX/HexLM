@@ -247,6 +247,19 @@ describe('UserList', () => {
     ]))
   })
 
+  it('keeps a single mobile user summary expanded', async () => {
+    setupStores('admin', 'app-1')
+    const wrapper = await mountUserList()
+    const rows = wrapper.findAll('[data-testid="license-user-row"]')
+
+    await rows[0]!.trigger('click')
+    expect(rows[0]!.find('[data-testid="user-mobile-summary-panel"]').exists()).toBe(true)
+
+    await rows[1]!.trigger('click')
+    expect(rows[0]!.find('[data-testid="user-mobile-summary-panel"]').exists()).toBe(false)
+    expect(rows[1]!.find('[data-testid="user-mobile-summary-panel"]').exists()).toBe(true)
+  })
+
   it('wraps user list management inline controls in transitions', async () => {
     setupStores('admin', 'app-1')
     const wrapper = await mountUserList()
@@ -753,7 +766,8 @@ describe('UserList', () => {
       props: {
         user: rowUser,
         isManageMode: false,
-        isSelected: false
+        isSelected: false,
+        isMobileSummaryExpanded: true
       }
     })
 
@@ -789,8 +803,6 @@ describe('UserList', () => {
     expect(wrapper.get('[data-testid="user-mobile-actions"]').classes()).toEqual(expect.arrayContaining(['hidden', 'max-sm:flex']))
     expect(wrapper.get('[data-testid="user-mobile-status-badge"]').classes()).toEqual(expect.arrayContaining(['max-sm:inline-flex']))
     expect(wrapper.get('[data-testid="user-mobile-contact"]').classes()).toEqual(expect.arrayContaining(['hidden', 'max-sm:flex']))
-    expect(wrapper.find('[data-testid="user-mobile-summary-panel"]').exists()).toBe(false)
-    await wrapper.get('[data-testid="license-user-row"]').trigger('click')
     expect(wrapper.get('[data-testid="user-mobile-summary-panel"]').classes()).toEqual(expect.arrayContaining(['hidden', 'max-sm:block']))
     expect(wrapper.get('[data-testid="user-mobile-summary-vip"]').text()).toContain('高级会员')
     expect(wrapper.get('[data-testid="user-mobile-balance-grid"]').classes()).toEqual(expect.arrayContaining(['hidden', 'max-sm:grid', 'max-sm:grid-cols-2']))
@@ -798,9 +810,9 @@ describe('UserList', () => {
     expect(wrapper.get('[data-testid="user-mobile-balance-time"]').text()).toContain('时长')
     expect(wrapper.get('[data-testid="user-mobile-last-login"]').text()).toContain('最后登录:')
     await wrapper.get('[data-testid="license-user-row"]').trigger('click')
-    expect(wrapper.find('[data-testid="user-mobile-summary-panel"]').exists()).toBe(false)
+    expect(wrapper.emitted('toggle-mobile-summary')?.[0]).toEqual([rowUser.id])
     await wrapper.get('[data-testid="user-actions-cell"]').trigger('click')
-    expect(wrapper.find('[data-testid="user-mobile-summary-panel"]').exists()).toBe(false)
+    expect(wrapper.emitted('toggle-mobile-summary')).toHaveLength(1)
     expect(wrapper.find('[data-testid="user-actions-cell"]').exists()).toBe(true)
     expect(wrapper.get('[data-testid="user-actions-cell"]').classes()).toEqual(expect.arrayContaining([
       'max-sm:col-start-3',
@@ -831,14 +843,14 @@ describe('UserList', () => {
       props: {
         user: rowUser,
         isManageMode: false,
-        isSelected: false
+        isSelected: false,
+        isMobileSummaryExpanded: true
       }
     })
 
     expect(wrapper.text()).toContain('锁定')
     expect(wrapper.text()).not.toContain('locked')
     expect(wrapper.get('[data-testid="user-mobile-status-badge"]').text()).toContain('锁定')
-    await wrapper.get('[data-testid="license-user-row"]').trigger('click')
     expect(wrapper.get('[data-testid="user-mobile-balance-time"]').text()).toContain('已用完')
   })
 
