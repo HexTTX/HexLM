@@ -471,7 +471,7 @@ const showHelp = () => {
 
     <!-- 订单详情弹窗 -->
     <Dialog :open="detailDialogOpen" @update:open="v => detailDialogOpen = v">
-        <DialogContent class="max-w-[620px]" v-if="viewingOrder">
+        <DialogContent class="max-w-[620px] max-sm:gap-3 max-sm:p-3" v-if="viewingOrder">
             <DialogHeader>
                 <DialogTitle class="flex items-center">
                     <Package class="w-5 h-5 mr-2 text-primary" />
@@ -479,34 +479,57 @@ const showHelp = () => {
                 </DialogTitle>
                 <DialogDescription class="sr-only">查看供货订单详细信息和卡密列表</DialogDescription>
             </DialogHeader>
-            <div class="space-y-4">
-                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 py-3">
-                    <div class="grid grid-cols-2 gap-4 pr-24 text-sm">
-                        <div class="flex items-center space-x-2">
-                            <Hash class="w-4 h-4 text-muted-foreground" />
-                            <span class="font-mono">{{ viewingOrder.order_no }}</span>
+            <div class="space-y-4 max-sm:space-y-2">
+                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 py-3 max-sm:px-2.5">
+                    <div data-testid="agent-supply-detail-mobile-info" class="space-y-1 text-xs sm:hidden">
+                        <div class="flex min-w-0 items-center gap-2 pr-20">
+                            <User class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                            <span class="truncate font-medium">{{ viewingOrder.agent_name }}</span>
                         </div>
-                        <div class="flex items-center space-x-2">
+                        <div class="flex min-w-0 items-center gap-2">
+                            <Hash class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                            <span class="break-all font-mono leading-4">{{ viewingOrder.order_no }}</span>
+                        </div>
+                    </div>
+                    <div data-testid="agent-supply-detail-info-grid" class="hidden grid-cols-2 gap-4 pr-24 text-sm sm:grid">
+                        <div class="flex min-w-0 items-center space-x-2">
+                            <Hash class="w-4 h-4 text-muted-foreground" />
+                            <span class="min-w-0 break-all font-mono leading-4">{{ viewingOrder.order_no }}</span>
+                        </div>
+                        <div class="flex min-w-0 items-center space-x-2">
                             <User class="w-4 h-4 text-muted-foreground" />
-                            <span>{{ viewingOrder.agent_name }}</span>
+                            <span class="truncate">{{ viewingOrder.agent_name }}</span>
                         </div>
                     </div>
                     <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary">
                         订单信息
                     </span>
                 </div>
-                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-11">
-                    <div class="grid grid-cols-3 gap-3">
-                        <div class="rounded-lg border border-border/50 bg-background/70 p-3 text-center">
-                            <p class="font-bold">{{ viewingOrder.product_name }}</p>
+                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-11 max-sm:px-2.5 max-sm:py-2.5">
+                    <div data-testid="agent-supply-detail-mobile-summary" class="grid grid-cols-2 gap-1.5 text-xs sm:hidden">
+                        <div class="col-span-2 min-w-0 pr-20">
+                            <span data-testid="agent-supply-detail-mobile-product" class="block truncate font-bold">{{ viewingOrder.product_name }}</span>
+                        </div>
+                        <div data-testid="agent-supply-detail-mobile-quantity" class="mt-1 flex items-center justify-between gap-2 rounded-md border border-border/50 bg-background/70 px-2 py-1.5">
+                            <span class="text-muted-foreground">数量</span>
+                            <span class="whitespace-nowrap font-bold">{{ viewingOrder.quantity }} 张</span>
+                        </div>
+                        <div data-testid="agent-supply-detail-mobile-total" class="mt-1 flex items-center justify-between gap-2 rounded-md border border-green-500/20 bg-green-500/10 px-2 py-1.5">
+                            <span class="text-muted-foreground">总金额</span>
+                            <span class="whitespace-nowrap font-bold text-green-600">{{ formatMoney(viewingOrder.total_price) }}</span>
+                        </div>
+                    </div>
+                    <div data-testid="agent-supply-detail-summary-grid" class="hidden grid-cols-3 gap-3 sm:grid">
+                        <div class="min-w-0 rounded-lg border border-border/50 bg-background/70 p-3 text-center">
+                            <p class="truncate font-bold" :title="viewingOrder.product_name">{{ viewingOrder.product_name }}</p>
                             <p class="text-[10px] text-muted-foreground">商品</p>
                         </div>
                         <div class="rounded-lg border border-border/50 bg-background/70 p-3 text-center">
-                            <p class="font-bold">{{ viewingOrder.quantity }} 张</p>
+                            <p class="whitespace-nowrap font-bold">{{ viewingOrder.quantity }} 张</p>
                             <p class="text-[10px] text-muted-foreground">数量</p>
                         </div>
                         <div class="rounded-lg border border-green-500/20 bg-green-500/10 p-3 text-center">
-                            <p class="font-bold text-green-600">{{ formatMoney(viewingOrder.total_price) }}</p>
+                            <p class="whitespace-nowrap font-bold text-green-600">{{ formatMoney(viewingOrder.total_price) }}</p>
                             <p class="text-[10px] text-muted-foreground">总金额</p>
                         </div>
                     </div>
@@ -514,10 +537,10 @@ const showHelp = () => {
                         订单概况
                     </span>
                 </div>
-                <div v-if="viewingOrder.cards.length > 0" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-9">
-                    <div class="max-h-[200px] overflow-y-auto p-3 bg-zinc-950 rounded-lg">
+                <div v-if="viewingOrder.cards.length > 0" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-9 max-sm:px-2.5 max-sm:pb-2.5 max-sm:pt-8">
+                    <div class="max-h-[200px] overflow-y-auto rounded-lg bg-zinc-950 p-3 max-sm:max-h-36 max-sm:p-2.5">
                         <code class="text-xs text-zinc-100 font-mono">
-                            <div v-for="card in viewingOrder.cards.slice(0, 10)" :key="card">{{ card }}</div>
+                            <div v-for="card in viewingOrder.cards.slice(0, 10)" :key="card" class="break-all">{{ card }}</div>
                             <div v-if="viewingOrder.cards.length > 10" class="text-muted-foreground">... 等 {{ viewingOrder.cards.length }} 张</div>
                         </code>
                     </div>
@@ -525,10 +548,10 @@ const showHelp = () => {
                         卡密列表 ({{ viewingOrder.cards.length }}张)
                     </span>
                 </div>
-                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 py-3 text-xs text-muted-foreground">
-                    <div class="flex items-center justify-between gap-3 pr-24">
-                        <span>创建: {{ formatDateTime(viewingOrder.created_at) }}</span>
-                        <span v-if="viewingOrder.completed_at">完成: {{ formatDateTime(viewingOrder.completed_at) }}</span>
+                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 py-3 text-xs text-muted-foreground max-sm:px-2.5">
+                    <div data-testid="agent-supply-detail-time-row" class="flex items-center justify-between gap-3 pr-24 max-sm:block max-sm:pr-0">
+                        <span data-testid="agent-supply-detail-time-created" class="block whitespace-nowrap max-sm:pr-20">创建: {{ formatDateTime(viewingOrder.created_at) }}</span>
+                        <span v-if="viewingOrder.completed_at" class="block sm:text-right">完成: {{ formatDateTime(viewingOrder.completed_at) }}</span>
                     </div>
                     <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary">
                         时间信息
