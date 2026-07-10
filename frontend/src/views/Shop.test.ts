@@ -201,6 +201,41 @@ describe('Shop', () => {
     expect(wrapper.text()).toContain('剩余 1时29分59秒')
   })
 
+  it('uses compact product and payment selection layouts on mobile', async () => {
+    const wrapper = await mountShop()
+
+    expect(wrapper.get('[data-testid="shop-products"]').classes()).toEqual(expect.arrayContaining(['grid-cols-1', 'md:grid-cols-3']))
+    expect(wrapper.get('[data-testid="shop-product-card"]').classes()).toContain('min-w-0')
+    expect(wrapper.get('[data-testid="shop-product-card-content"]').classes()).toEqual(expect.arrayContaining(['p-3', 'md:p-4']))
+    expect(wrapper.get('[data-testid="shop-product-summary-row"]').classes()).toEqual(expect.arrayContaining(['flex', 'justify-between', 'md:block']))
+    expect(wrapper.get('[data-testid="shop-product-description"]').classes()).toEqual(expect.arrayContaining(['line-clamp-1', 'md:line-clamp-2']))
+    expect(wrapper.get('[data-testid="shop-product-meta-row"]').classes()).toEqual(expect.arrayContaining(['flex', 'justify-between']))
+
+    expect(wrapper.get('[data-testid="shop-payment-channels"]').classes()).toEqual(expect.arrayContaining(['grid', 'grid-cols-2', 'md:flex']))
+    expect(wrapper.get('[data-testid="shop-payment-channel-card"]').classes()).toEqual(expect.arrayContaining(['min-w-0', 'md:min-w-[140px]']))
+  })
+
+  it('uses a full-width mobile payment option when only one channel is available', async () => {
+    mockedPublicGet.mockImplementation((url: string) => {
+      if (url === '/api/shop/products?shop_key=shop-key') {
+        return Promise.resolve({ data: { app_name: 'HexLM 商城', products: structuredClone(products) } })
+      }
+      if (url === '/api/shop/channels?shop_key=shop-key') {
+        return Promise.resolve({ data: { channels: [structuredClone(channels[0])] } })
+      }
+      if (url === '/api/shop/promotions?shop_key=shop-key') {
+        return Promise.resolve({ data: { promotions: [] } })
+      }
+      return Promise.resolve({ data: {} })
+    })
+
+    const wrapper = await mountShop()
+
+    const paymentChannels = wrapper.get('[data-testid="shop-payment-channels"]')
+    expect(paymentChannels.classes()).toContain('grid-cols-1')
+    expect(paymentChannels.classes()).not.toContain('grid-cols-2')
+  })
+
   it('renders products returned for a newly created shop key', async () => {
     route.params = { shopKey: 'new-shop-key' }
     mockedPublicGet.mockImplementation((url: string) => {

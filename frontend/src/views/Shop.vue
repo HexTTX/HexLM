@@ -340,18 +340,18 @@ onMounted(() => {
         </div>
 
         <!-- 主内容 -->
-        <div class="relative z-10 min-h-screen flex items-center justify-center p-4">
+        <div class="relative z-10 min-h-screen flex items-center justify-center p-4 md:p-6">
             <div class="w-full max-w-4xl">
                 <!-- 标题 -->
-                <div class="text-center mb-8">
-                    <div class="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white/10 backdrop-blur-sm border border-white/20 mb-4">
+                <div class="mb-6 text-center md:mb-8">
+                    <div class="mb-3 inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-3 py-1.5 backdrop-blur-sm md:mb-4 md:px-4 md:py-2">
                         <Sparkles class="w-4 h-4 text-amber-400" />
-                        <span class="text-sm text-white/80">安全支付 · 即时到账</span>
+                        <span class="text-xs text-white/80 md:text-sm">安全支付 · 即时到账</span>
                     </div>
-                    <h1 class="text-3xl md:text-4xl font-bold text-white mb-2">
+                    <h1 class="mb-1 text-2xl font-bold text-white md:mb-2 md:text-4xl">
                         {{ appInfo?.name || '商品购买' }}
                     </h1>
-                    <p class="text-white/60">选择商品，完成支付，立即激活</p>
+                    <p class="text-sm text-white/60 md:text-base">选择商品，完成支付，立即激活</p>
                 </div>
 
                 <!-- 加载中 -->
@@ -372,62 +372,64 @@ onMounted(() => {
                 </div>
 
                 <!-- 商品列表 -->
-                <div v-else class="grid md:grid-cols-3 gap-4 mb-6">
+                <div v-else data-testid="shop-products" class="mb-5 grid grid-cols-1 gap-3 md:mb-6 md:grid-cols-3 md:gap-4">
                     <Card
                         v-for="product in products"
                         :key="product.id"
+                        data-testid="shop-product-card"
                         :class="cn(
-                            'cursor-pointer transition-all duration-300 bg-white/10 backdrop-blur-md border-2',
+                            'min-w-0 cursor-pointer border-2 bg-white/10 backdrop-blur-md transition-all duration-300',
                             selectedProduct?.id === product.id
                                 ? 'border-primary ring-2 ring-primary/50'
                                 : 'border-white/20 hover:border-white/40'
                         )"
                         @click="selectProduct(product)"
                     >
-                        <CardContent class="p-4">
-                            <div class="flex items-center justify-between mb-2">
-                                <h3 class="font-bold text-white text-lg">{{ product.name }}</h3>
+                        <CardContent data-testid="shop-product-card-content" class="p-3 md:p-4">
+                            <div class="mb-1.5 flex items-center justify-between gap-2 md:mb-2">
+                                <h3 class="min-w-0 truncate text-base font-bold text-white md:text-lg">{{ product.name }}</h3>
                                 <Badge v-if="product.has_discount" class="bg-red-500/20 text-red-400 border-red-500/30">
                                     <Tag class="w-3 h-3 mr-1" /> 优惠
                                 </Badge>
                             </div>
                             
-                            <p class="text-sm text-white/60 mb-3 line-clamp-2">{{ product.description || '精品套餐' }}</p>
-                            
-                            <div class="flex items-baseline gap-2 mb-3">
-                                <span class="text-2xl font-bold text-white">{{ formatMoney(product.price) }}</span>
-                                <span v-if="product.original_price > product.price" class="text-sm text-white/40 line-through">
-                                    {{ formatMoney(product.original_price) }}
-                                </span>
+                            <div data-testid="shop-product-summary-row" class="mb-2 flex items-center justify-between gap-3 md:block">
+                                <p data-testid="shop-product-description" class="min-w-0 flex-1 line-clamp-1 text-sm text-white/60 md:mb-3 md:line-clamp-2">{{ product.description || '精品套餐' }}</p>
+
+                                <div class="flex shrink-0 items-baseline gap-2 md:mb-3">
+                                    <span class="text-xl font-bold text-white md:text-2xl">{{ formatMoney(product.price) }}</span>
+                                    <span v-if="product.original_price > product.price" class="text-sm text-white/40 line-through">
+                                        {{ formatMoney(product.original_price) }}
+                                    </span>
+                                </div>
                             </div>
 
-                            <!-- 商品价值 -->
-                            <div class="flex gap-3 text-xs text-white/60">
-                                <span v-if="product.time_value > 0" class="flex items-center gap-1">
-                                    <Clock class="w-3 h-3" /> {{ product.time_value }}天
-                                </span>
-                                <span v-if="product.points_value > 0" class="flex items-center gap-1">
-                                    <Zap class="w-3 h-3" /> {{ product.points_value }}积分
-                                </span>
-                            </div>
-
-                            <!-- 销量 -->
-                            <div class="mt-2 text-xs text-white/40">
-                                已售 {{ product.sold }} 件
+                            <div data-testid="shop-product-meta-row" class="flex items-center justify-between gap-3 text-xs md:block">
+                                <div class="flex min-w-0 gap-3 text-white/60">
+                                    <span v-if="product.time_value > 0" class="flex items-center gap-1">
+                                        <Clock class="w-3 h-3" /> {{ product.time_value }}天
+                                    </span>
+                                    <span v-if="product.points_value > 0" class="flex items-center gap-1">
+                                        <Zap class="w-3 h-3" /> {{ product.points_value }}积分
+                                    </span>
+                                </div>
+                                <div class="shrink-0 text-white/40 md:mt-2">
+                                    已售 {{ product.sold }} 件
+                                </div>
                             </div>
                         </CardContent>
                     </Card>
                 </div>
 
                 <!-- 优惠活动提示 -->
-                <div v-if="selectedPromotion" class="mb-6">
+                <div v-if="selectedPromotion" class="mb-5 md:mb-6">
                     <Card class="bg-gradient-to-r from-amber-500/20 to-orange-500/20 border-amber-500/30">
-                        <CardContent class="p-4 flex items-center justify-between">
-                            <div class="flex items-center gap-3">
-                                <Gift class="w-6 h-6 text-amber-400" />
-                                <div>
+                        <CardContent class="flex items-center justify-between gap-3 p-3 md:p-4">
+                            <div class="flex min-w-0 items-center gap-2.5 md:gap-3">
+                                <Gift class="h-5 w-5 shrink-0 text-amber-400 md:h-6 md:w-6" />
+                                <div class="min-w-0">
                                     <p class="text-white font-medium">{{ selectedPromotion.name }}</p>
-                                    <p class="text-sm text-white/60">{{ selectedPromotion.description }}</p>
+                                    <p class="truncate text-sm text-white/60">{{ selectedPromotion.description }}</p>
                                 </div>
                             </div>
                             <div class="text-right">
@@ -443,34 +445,38 @@ onMounted(() => {
                 </div>
 
                 <!-- 支付渠道 -->
-                <div v-if="channels.length > 0" class="mb-6">
-                    <h3 class="text-sm text-white/60 mb-3">选择支付方式</h3>
-                    <div class="flex gap-3 flex-wrap">
+                <div v-if="channels.length > 0" class="mb-5 md:mb-6">
+                    <h3 class="mb-2 text-sm text-white/60 md:mb-3">选择支付方式</h3>
+                    <div
+                        data-testid="shop-payment-channels"
+                        :class="cn('grid gap-2.5 md:flex md:flex-wrap md:gap-3', channels.length === 1 ? 'grid-cols-1' : 'grid-cols-2')"
+                    >
                         <Card
                             v-for="channel in channels"
                             :key="channel.id"
+                            data-testid="shop-payment-channel-card"
                             :class="cn(
-                                'cursor-pointer transition-all duration-300 bg-white/10 backdrop-blur-md border-2 flex-1 min-w-[140px]',
+                                'min-w-0 cursor-pointer border-2 bg-white/10 backdrop-blur-md transition-all duration-300 md:min-w-[140px] md:flex-1',
                                 selectedChannel?.id === channel.id
                                     ? 'border-primary ring-2 ring-primary/50'
                                     : 'border-white/20 hover:border-white/40'
                             )"
                             @click="selectChannel(channel)"
                         >
-                            <CardContent class="p-3 flex items-center gap-2">
-                                <div :class="cn('p-2 rounded-lg', channelColors[channel.code] || 'bg-white/10')">
-                                    <component :is="channelIcons[channel.code] || CreditCard" class="w-5 h-5" />
+                            <CardContent class="flex items-center gap-2 p-2.5 md:p-3">
+                                <div :class="cn('shrink-0 rounded-lg p-1.5 md:p-2', channelColors[channel.code] || 'bg-white/10')">
+                                    <component :is="channelIcons[channel.code] || CreditCard" class="h-4 w-4 md:h-5 md:w-5" />
                                 </div>
-                                <div>
-                                    <p class="text-white font-medium text-sm">{{ channel.name }}</p>
+                                <div class="min-w-0">
+                                    <p class="truncate text-sm font-medium text-white">{{ channel.name }}</p>
                                     <div class="flex items-center gap-1 text-xs text-white/40">
                                         <span class="w-1.5 h-1.5 rounded-full bg-green-400"></span>
                                         {{ channel.latency_ms }}ms
                                     </div>
-                                    <p class="text-[11px] text-white/40">
+                                    <p class="hidden text-[11px] text-white/40 md:block">
                                         单笔 {{ channel.min_amount || '不限' }} - {{ channel.max_amount || '不限' }}
                                     </p>
-                                    <p class="text-[11px] text-white/40">每日 {{ channel.daily_limit || '不限' }}</p>
+                                    <p class="hidden text-[11px] text-white/40 md:block">每日 {{ channel.daily_limit || '不限' }}</p>
                                 </div>
                             </CardContent>
                         </Card>
@@ -484,10 +490,10 @@ onMounted(() => {
                 </Card>
 
                 <!-- 购买按钮 -->
-                <div class="flex flex-col items-center gap-4">
+                <div class="flex flex-col items-center gap-3 md:gap-4">
                     <Button
                         size="lg"
-                        class="w-full md:w-auto px-12 h-12 text-lg font-bold bg-primary hover:bg-primary/90"
+                        class="h-12 w-full px-6 text-lg font-bold bg-primary hover:bg-primary/90 md:w-auto md:px-12"
                         :disabled="!canPurchase"
                         @click="createOrder"
                     >
@@ -496,7 +502,7 @@ onMounted(() => {
                         {{ creating ? '创建订单中...' : channels.length === 0 ? '暂无可用支付方式' : '立即购买' }}
                     </Button>
 
-                    <div class="flex items-center gap-4 text-xs text-white/40">
+                    <div class="flex flex-wrap items-center justify-center gap-x-3 gap-y-1.5 text-xs text-white/40 md:gap-4">
                         <span class="flex items-center gap-1">
                             <CheckCircle class="w-3 h-3" /> 安全支付
                         </span>
@@ -513,7 +519,7 @@ onMounted(() => {
 
         <!-- 支付弹窗 -->
         <Dialog v-model:open="orderDialogOpen">
-            <DialogContent class="max-w-sm bg-slate-900 border-white/20">
+            <DialogContent class="w-[calc(100vw-2rem)] max-w-sm border-white/20 bg-slate-900">
                 <DialogHeader>
                     <DialogTitle class="text-white text-center">扫码支付</DialogTitle>
                     <DialogDescription class="text-white/60 text-center">
