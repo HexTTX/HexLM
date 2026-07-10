@@ -324,7 +324,12 @@ describe('CloudConfig', () => {
     mobileAddButton.click()
     await flushPromises()
 
-    expect(wrapper.text()).toContain('设置配置键名、数据类型和值')
+    expect(wrapper.get('[data-testid="cloud-config-edit-description"]').classes()).toContain('max-sm:hidden')
+    expect(wrapper.get('[data-testid="cloud-config-edit-basic-panel"]').classes()).toContain('max-sm:p-3')
+    expect(wrapper.get('[data-testid="cloud-config-edit-content-panel"]').classes()).toContain('max-sm:p-3')
+    expect(wrapper.get('[data-testid="cloud-config-edit-basic-fields"]').classes()).toContain('grid-cols-2')
+    expect(wrapper.get('[data-testid="cloud-config-edit-basic-label"]').classes()).toContain('max-sm:hidden')
+    expect(wrapper.get('[data-testid="cloud-config-edit-content-label"]').classes()).toContain('max-sm:hidden')
   })
 
   it('filters configs by keyword and status', async () => {

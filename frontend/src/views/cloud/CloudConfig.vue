@@ -499,21 +499,21 @@ onMounted(() => {
     <!-- 编辑配置弹窗 -->
     <Dialog :open="editDialogOpen" @update:open="v => editDialogOpen = v">
         <DialogContent class="max-w-[620px]">
-            <DialogHeader>
+            <DialogHeader class="max-sm:-mb-1">
                 <DialogTitle class="flex items-center">
                     <Sliders class="w-5 h-5 mr-2 text-primary" />
                     {{ isNewConfig ? '添加配置' : '编辑配置' }}
                 </DialogTitle>
-                <DialogDescription>设置配置键名、数据类型和值</DialogDescription>
+                <DialogDescription data-testid="cloud-config-edit-description" class="max-sm:hidden">设置配置键名、数据类型和值</DialogDescription>
             </DialogHeader>
-            <div class="max-h-[72vh] space-y-3 overflow-y-auto pr-1">
-                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
+            <div class="max-h-[72vh] space-y-3 overflow-y-auto pr-1 max-sm:space-y-2">
+                <div data-testid="cloud-config-edit-basic-panel" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 max-sm:p-3">
                     <div class="space-y-3">
                         <div class="space-y-1.5">
                             <Label class="block text-xs font-bold opacity-70 uppercase">配置键名</Label>
                             <Input v-model="editingConfig.key" :class="['h-9 w-full min-w-0 rounded-md font-mono', dialogInputClass]" placeholder="如: app_name" :disabled="!isNewConfig" />
                         </div>
-                        <div class="grid gap-2 sm:grid-cols-2">
+                        <div data-testid="cloud-config-edit-basic-fields" class="grid grid-cols-2 gap-2">
                             <div class="space-y-1.5">
                                 <Label class="block text-xs font-bold opacity-70 uppercase">数据类型</Label>
                                 <Select v-model="editingConfig.type">
@@ -538,12 +538,12 @@ onMounted(() => {
                             </div>
                         </div>
                     </div>
-                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary">
+                    <span data-testid="cloud-config-edit-basic-label" class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary max-sm:hidden">
                         基础设置
                     </span>
                 </div>
 
-                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
+                <div data-testid="cloud-config-edit-content-panel" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 max-sm:p-3">
                     <div class="space-y-3">
                         <div class="space-y-1.5">
                             <Label class="block text-xs font-bold opacity-70 uppercase">配置值</Label>
@@ -556,7 +556,7 @@ onMounted(() => {
                             <Input v-model="editingConfig.description" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" placeholder="配置项用途说明..." />
                         </div>
                     </div>
-                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-cyan-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-cyan-600 dark:text-cyan-400">
+                    <span data-testid="cloud-config-edit-content-label" class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-cyan-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-cyan-600 max-sm:hidden dark:text-cyan-400">
                         配置内容
                     </span>
                 </div>
