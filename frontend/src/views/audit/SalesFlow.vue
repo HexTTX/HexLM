@@ -105,7 +105,9 @@
 
     <ListEmptyState v-if="!appStore.currentAppId" :icon="Wallet" message="暂无销售记录，请先创建应用" compact />
 
-    <div v-else class="bg-card border border-border rounded-xl overflow-hidden">
+    <div v-else-if="records.length > 0" class="space-y-3 sm:hidden"><div v-for="record in records" :key="record.record_id || record.id || record.order_no" class="rounded-xl border border-border bg-card p-3"><div class="flex min-w-0 items-start justify-between gap-2"><div class="min-w-0"><p class="truncate font-mono text-sm font-medium">{{ record.order_no }}</p><p class="mt-1 truncate text-xs text-muted-foreground">{{ record.buyer_name || record.product_name || '-' }}</p></div><Badge class="shrink-0" :class="getStatusStyle(record.status)">{{ getStatusLabel(record.status) }}</Badge></div><div class="mt-2 flex items-center justify-between text-xs"><span class="truncate text-muted-foreground">{{ record.product_name || '-' }}</span><b class="text-green-500">¥{{ Number(record.amount || record.total_price || 0).toFixed(2) }}</b></div><p class="mt-2 text-xs text-muted-foreground">{{ formatDateTime(record.created_at) }}</p></div></div>
+    <div v-else-if="!loading && !loadError" class="py-12 text-center text-sm text-muted-foreground sm:hidden">暂无销售记录<br /><span class="text-xs">当前筛选条件下没有销售记录</span></div>
+    <div v-if="records.length > 0 || loading || loadError" class="hidden bg-card border border-border rounded-xl overflow-hidden sm:block">
       <div class="overflow-x-auto">
         <table class="w-full">
           <thead class="bg-muted/50">
