@@ -89,7 +89,7 @@ const cards: Card[] = [
     id: 'card-1',
     app_id: 'app-1',
     code: 'HEXLM-AAAA-BBBB-CCCC',
-    type: '月卡',
+    type: 'time',
     usage_type: 'login',
     status: 'unused',
     time_value: 43200,
@@ -615,14 +615,27 @@ describe('CardList', () => {
 
     expect(wrapper.text()).toContain('卡密详情')
     expect(wrapper.text()).toContain('HEXLM-AAAA-BBBB-CCCC')
-    expect(wrapper.text()).toContain('月卡')
+    expect(wrapper.get('[data-testid="card-detail-type-value"]').text()).toBe('时卡')
     expect(wrapper.text()).toContain('登录卡')
     expect(wrapper.text()).toContain('未使用')
     expect(wrapper.text()).toContain('有效期')
-    expect(wrapper.get('[data-testid="card-detail-summary-grid"]').classes()).toEqual(expect.arrayContaining([
-      'grid-cols-1',
-      'sm:grid-cols-2'
+    expect(wrapper.get('[data-testid="card-detail-scroll-area"]').classes()).toEqual(expect.arrayContaining([
+      'min-h-0',
+      'max-sm:overflow-y-auto'
     ]))
+    expect(wrapper.get('[data-testid="card-detail-content"]').classes()).toContain('max-sm:grid-rows-[auto_minmax(0,1fr)_auto]')
+    expect(wrapper.get('[data-testid="card-detail-summary-grid"]').classes()).toEqual(expect.arrayContaining([
+      'grid-cols-2',
+      'max-sm:gap-2'
+    ]))
+    const detailSummaryItems = wrapper.findAll('[data-testid="card-detail-summary-item"]')
+    expect(detailSummaryItems).toHaveLength(6)
+    detailSummaryItems.forEach(item => {
+      expect(item.classes()).toEqual(expect.arrayContaining([
+        'flex', 'items-center', 'justify-between', 'sm:block'
+      ]))
+    })
+    expect(wrapper.get('[data-testid="card-detail-footer"]').classes()).toContain('shrink-0')
   })
 
   it('edits an unused card from the detail dialog', async () => {
@@ -667,7 +680,7 @@ describe('CardList', () => {
 
     expect(mockedApiPut).toHaveBeenCalledWith('/license/cards/card-1', {
       code: 'HEXLM-ZZZZ-BBBB-CCCC',
-      type: '月卡',
+      type: 'time',
       usage_type: 'login',
       time_value: 43200,
       points_value: 25,

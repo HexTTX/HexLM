@@ -29,6 +29,7 @@ import ListErrorState from '@/components/ListErrorState.vue';
 import StaleDataAlert from '@/components/StaleDataAlert.vue';
 import { formatTime, formatDateTime } from '@/utils/formatters';
 import { getErrorMessage } from '@/utils/errors';
+import { getCardTypeLabel } from '@/utils/displayLabels';
 import type { Card as CardItem } from '@/types';
 import { cardStatusConfig, cardTypes } from '@/types';
 import ModuleDisabledState from '@/components/ModuleDisabledState.vue';
@@ -1399,7 +1400,7 @@ const exportCards = async () => {
 
     <!-- 卡密详情弹窗 -->
     <Dialog :open="detailDialogOpen" @update:open="handleDetailDialogOpenChange">
-        <DialogContent class="max-w-[520px]">
+        <DialogContent data-testid="card-detail-content" class="max-w-[520px] max-sm:grid-rows-[auto_minmax(0,1fr)_auto] max-sm:gap-3 max-sm:overflow-hidden max-sm:p-3">
             <DialogHeader>
                 <DialogTitle class="flex items-center">
                     <CreditCard class="w-5 h-5 mr-2 text-primary" />
@@ -1407,7 +1408,7 @@ const exportCards = async () => {
                 </DialogTitle>
                 <DialogDescription>查看当前卡密的状态、权益和使用信息。</DialogDescription>
             </DialogHeader>
-            <div v-if="detailCard" class="space-y-3 text-sm">
+            <div v-if="detailCard" data-testid="card-detail-scroll-area" class="min-h-0 space-y-3 text-sm max-sm:overflow-y-auto max-sm:pr-1 max-sm:space-y-2">
                 <Transition name="detail-mode-fade" mode="out-in">
                     <div
                         v-if="!isDetailEditMode"
@@ -1415,45 +1416,45 @@ const exportCards = async () => {
                         class="detail-mode-transition detail-mode-fade space-y-3"
                         data-testid="card-detail-mode-transition"
                     >
-                        <div class="rounded-lg border border-border/60 bg-muted/10 p-3">
+                        <div class="rounded-lg border border-border/60 bg-muted/10 p-3 max-sm:p-2.5">
                             <div class="mb-1 text-xs font-bold uppercase text-muted-foreground">卡密码</div>
                             <code class="break-all font-mono text-base font-semibold text-foreground">
                                 {{ detailCard.code }}
                             </code>
                         </div>
 
-                        <div data-testid="card-detail-summary-grid" class="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                            <div class="rounded-md border border-border/60 p-3">
-                                <div class="text-xs text-muted-foreground">类型</div>
-                                <div class="mt-1 font-medium">{{ detailCard.type }}</div>
+                        <div data-testid="card-detail-summary-grid" class="grid grid-cols-2 gap-2 max-sm:gap-2">
+                            <div data-testid="card-detail-summary-item" class="flex min-w-0 items-center justify-between gap-2 rounded-md border border-border/60 p-3 max-sm:px-2.5 max-sm:py-2 sm:block">
+                                <div class="min-w-0 text-xs text-muted-foreground">类型</div>
+                                <div data-testid="card-detail-type-value" class="shrink-0 text-right font-medium sm:mt-1 sm:text-left">{{ getCardTypeLabel(detailCard.type) }}</div>
                             </div>
-                            <div class="rounded-md border border-border/60 p-3">
-                                <div class="text-xs text-muted-foreground">用途</div>
-                                <div class="mt-1 font-medium">{{ usageTypeLabel(detailCard.usage_type) }}</div>
+                            <div data-testid="card-detail-summary-item" class="flex min-w-0 items-center justify-between gap-2 rounded-md border border-border/60 p-3 max-sm:px-2.5 max-sm:py-2 sm:block">
+                                <div class="min-w-0 text-xs text-muted-foreground">用途</div>
+                                <div class="shrink-0 text-right font-medium sm:mt-1 sm:text-left">{{ usageTypeLabel(detailCard.usage_type) }}</div>
                             </div>
-                            <div class="rounded-md border border-border/60 p-3">
-                                <div class="text-xs text-muted-foreground">状态</div>
-                                <Badge :class="cn('mt-1 h-5 text-[10px]', cardStatusConfig[detailCard.status]?.bg, cardStatusConfig[detailCard.status]?.color)">
+                            <div data-testid="card-detail-summary-item" class="flex min-w-0 items-center justify-between gap-2 rounded-md border border-border/60 p-3 max-sm:px-2.5 max-sm:py-2 sm:block">
+                                <div class="min-w-0 text-xs text-muted-foreground">状态</div>
+                                <Badge :class="cn('h-5 shrink-0 text-[10px] sm:mt-1', cardStatusConfig[detailCard.status]?.bg, cardStatusConfig[detailCard.status]?.color)">
                                     {{ cardStatusConfig[detailCard.status]?.label || detailCard.status }}
                                 </Badge>
                             </div>
-                            <div class="rounded-md border border-border/60 p-3">
-                                <div class="text-xs text-muted-foreground">时长</div>
-                                <div class="mt-1 font-medium">{{ formatTime(detailCard.time_value, '-') }}</div>
+                            <div data-testid="card-detail-summary-item" class="flex min-w-0 items-center justify-between gap-2 rounded-md border border-border/60 p-3 max-sm:px-2.5 max-sm:py-2 sm:block">
+                                <div class="min-w-0 text-xs text-muted-foreground">时长</div>
+                                <div class="shrink-0 text-right font-medium sm:mt-1 sm:text-left">{{ formatTime(detailCard.time_value, '-') }}</div>
                             </div>
-                            <div class="rounded-md border border-border/60 p-3">
-                                <div class="text-xs text-muted-foreground">点数</div>
-                                <div class="mt-1 font-medium">{{ detailCard.points_value > 0 ? `${detailCard.points_value} 点` : '-' }}</div>
+                            <div data-testid="card-detail-summary-item" class="flex min-w-0 items-center justify-between gap-2 rounded-md border border-border/60 p-3 max-sm:px-2.5 max-sm:py-2 sm:block">
+                                <div class="min-w-0 text-xs text-muted-foreground">点数</div>
+                                <div class="shrink-0 text-right font-medium sm:mt-1 sm:text-left">{{ detailCard.points_value > 0 ? `${detailCard.points_value} 点` : '-' }}</div>
                             </div>
-                            <div class="rounded-md border border-border/60 p-3">
-                                <div class="text-xs text-muted-foreground">解绑配额</div>
-                                <div class="mt-1 font-medium">{{ detailCard.unbind_quota || 0 }} 次</div>
+                            <div data-testid="card-detail-summary-item" class="flex min-w-0 items-center justify-between gap-2 rounded-md border border-border/60 p-3 max-sm:px-2.5 max-sm:py-2 sm:block">
+                                <div class="min-w-0 text-xs text-muted-foreground">解绑配额</div>
+                                <div class="shrink-0 text-right font-medium sm:mt-1 sm:text-left">{{ detailCard.unbind_quota || 0 }} 次</div>
                             </div>
                         </div>
 
-                        <div class="rounded-md border border-border/60 p-3">
+                        <div class="rounded-md border border-border/60 p-3 max-sm:px-2.5 max-sm:py-2">
                             <div class="text-xs text-muted-foreground">{{ detailCard.used_by_name ? '使用信息' : '有效期' }}</div>
-                            <div class="mt-1 font-medium">
+                            <div class="mt-1 font-medium max-sm:mt-0.5">
                                 <template v-if="detailCard.used_by_name">
                                     {{ detailCard.used_by_name }} · {{ detailCard.used_at ? formatDateTime(detailCard.used_at) : '-' }}
                                 </template>
@@ -1519,7 +1520,7 @@ const exportCards = async () => {
                     </div>
                 </Transition>
             </div>
-            <DialogFooter>
+            <DialogFooter data-testid="card-detail-footer" class="shrink-0">
                 <Transition name="detail-mode-fade" mode="out-in">
                     <div
                         v-if="isDetailEditMode"
