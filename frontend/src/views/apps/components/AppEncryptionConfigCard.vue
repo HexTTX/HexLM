@@ -225,16 +225,18 @@ const emit = defineEmits<Emits>();
                                 />
                                 <span v-else>未生成</span>
                             </div>
-                            <TooltipButton label="重置密钥" variant="outline" size="icon" class="h-7 w-7 shrink-0"
-                                :class="props.encryptionMode === 'static' ? 'border-violet-500/30 hover:bg-violet-500/10' : 'border-blue-500/30 hover:bg-blue-500/10'"
-                                @click="emit('regenerate-key', props.encryptionMode)" :disabled="props.regeneratingKeyType === props.encryptionMode">
-                                <RotateCw class="h-3 w-3" />
-                            </TooltipButton>
-                            <TooltipButton label="复制" variant="outline" size="icon" class="h-7 w-7 shrink-0"
-                                :class="props.encryptionMode === 'static' ? 'border-violet-500/30 hover:bg-violet-500/10' : 'border-blue-500/30 hover:bg-blue-500/10'"
-                                @click="emit('copy-key')">
-                                <Copy class="h-3 w-3" />
-                            </TooltipButton>
+                            <div data-testid="app-encryption-public-key-actions" class="grid w-full grid-cols-2 gap-1.5 sm:w-auto sm:flex sm:shrink-0">
+                                <TooltipButton label="重置密钥" variant="outline" size="icon" class="h-7 w-full sm:w-7"
+                                    :class="props.encryptionMode === 'static' ? 'border-violet-500/30 hover:bg-violet-500/10' : 'border-blue-500/30 hover:bg-blue-500/10'"
+                                    @click="emit('regenerate-key', props.encryptionMode)" :disabled="props.regeneratingKeyType === props.encryptionMode">
+                                    <RotateCw class="h-3 w-3" />
+                                </TooltipButton>
+                                <TooltipButton label="复制" variant="outline" size="icon" class="h-7 w-full sm:w-7"
+                                    :class="props.encryptionMode === 'static' ? 'border-violet-500/30 hover:bg-violet-500/10' : 'border-blue-500/30 hover:bg-blue-500/10'"
+                                    @click="emit('copy-key')">
+                                    <Copy class="h-3 w-3" />
+                                </TooltipButton>
+                            </div>
                         </div>
                     </div>
 

@@ -80,7 +80,7 @@ const emit = defineEmits<Emits>();
                     <Label class="text-[10px] font-bold text-emerald-700 uppercase tracking-wider flex items-center mb-2">
                         <Coins class="w-3 h-3 mr-1.5" /> 收费模式
                     </Label>
-                    <div class="grid grid-cols-1 gap-2">
+                    <div data-testid="app-business-billing-options" class="grid grid-cols-2 gap-2 sm:grid-cols-1">
                         <div
                             @click="emit('switch-billing-mode', 'point')"
                             :class="cn(
@@ -110,7 +110,7 @@ const emit = defineEmits<Emits>();
                     <Label class="text-[10px] font-bold text-sky-700 uppercase tracking-wider flex items-center mb-2">
                         <Key class="w-3 h-3 mr-1.5" /> 授权方式
                     </Label>
-                    <div class="grid grid-cols-1 gap-2">
+                    <div data-testid="app-business-login-options" class="grid grid-cols-2 gap-2 sm:grid-cols-1">
                         <div
                             @click="emit('toggle-login-mode', 'card')"
                             :class="cn(

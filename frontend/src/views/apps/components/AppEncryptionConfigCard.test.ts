@@ -124,6 +124,9 @@ describe('AppEncryptionConfigCard', () => {
 
     expect(wrapper.text()).toContain('协商公钥')
     expect(wrapper.text()).toContain('public-key')
+    expect(wrapper.get('[data-testid="app-encryption-public-key-actions"]').classes()).toEqual(expect.arrayContaining(['grid-cols-2', 'w-full', 'sm:flex', 'sm:w-auto']))
+    expect(firstTitleButton(wrapper, '重置密钥').classes()).toEqual(expect.arrayContaining(['w-full', 'sm:w-7']))
+    expect(firstTitleButton(wrapper, '复制').classes()).toEqual(expect.arrayContaining(['w-full', 'sm:w-7']))
 
     await firstTitleButton(wrapper, '隐藏').trigger('click')
     await firstTitleButton(wrapper, '重置密钥').trigger('click')
@@ -132,5 +135,13 @@ describe('AppEncryptionConfigCard', () => {
     expect(wrapper.emitted('show-secret')).toHaveLength(1)
     expect(wrapper.emitted('regenerate-key')?.[0]).toEqual(['dynamic'])
     expect(wrapper.emitted('copy-key')).toHaveLength(1)
+  })
+
+  it('uses equal-width public-key actions in static encryption mode', () => {
+    const wrapper = mountEncryptionCard({ encryptionMode: 'static' })
+
+    expect(wrapper.get('[data-testid="app-encryption-public-key-actions"]').classes()).toEqual(expect.arrayContaining(['grid-cols-2', 'w-full', 'sm:flex', 'sm:w-auto']))
+    expect(firstTitleButton(wrapper, '重置密钥').classes()).toEqual(expect.arrayContaining(['w-full', 'sm:w-7']))
+    expect(firstTitleButton(wrapper, '复制').classes()).toEqual(expect.arrayContaining(['w-full', 'sm:w-7']))
   })
 })

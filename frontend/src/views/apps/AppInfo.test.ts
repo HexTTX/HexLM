@@ -384,6 +384,14 @@ describe('AppInfo', () => {
       'grid-cols-1',
       'sm:grid-cols-2'
     ]))
+    expect(wrapper.get('[data-testid="app-business-billing-options"]').classes()).toEqual(expect.arrayContaining([
+      'grid-cols-2',
+      'sm:grid-cols-1'
+    ]))
+    expect(wrapper.get('[data-testid="app-business-login-options"]').classes()).toEqual(expect.arrayContaining([
+      'grid-cols-2',
+      'sm:grid-cols-1'
+    ]))
     expect(wrapper.get('[data-testid="app-encryption-options-grid"]').classes()).toEqual(expect.arrayContaining([
       'grid-cols-1',
       'sm:grid-cols-2'
