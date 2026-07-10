@@ -288,6 +288,11 @@ describe('ProductList', () => {
     expect(wrapper.text()).toContain('已售 12')
     expect(wrapper.text()).toContain('点数包')
     expect(wrapper.text()).toContain('100点')
+    const firstProduct = wrapper.get('[data-testid="product-mobile-card"]')
+    expect(firstProduct.classes()).toContain('overflow-hidden')
+    expect(firstProduct.get('[data-testid="product-card-content"]').classes()).toContain('min-w-0')
+    expect(firstProduct.get('[data-testid="product-card-title"]').classes()).toContain('truncate')
+    expect(firstProduct.get('[data-testid="product-card-actions"]').classes()).toContain('shrink-0')
   })
 
   it('places an icon-only add action after the app selector on mobile', async () => {

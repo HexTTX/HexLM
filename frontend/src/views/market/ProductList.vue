@@ -508,47 +508,50 @@ const showHelp = () => {
 
             <div class="grid md:grid-cols-2 lg:grid-cols-3 gap-4">
             <Card v-for="product in filteredProducts" :key="product.id"
+                data-testid="product-mobile-card"
                 :class="cn(
-                    'shadow-none border-muted transition-all duration-200 cursor-pointer group',
+                    'overflow-hidden shadow-none border-muted transition-all duration-200 cursor-pointer group',
                     'hover:border-primary/30 hover:shadow-md hover:shadow-primary/5 hover:scale-[1.01]',
                     product.status === 'inactive' && 'opacity-60'
                 )">
-                <CardContent class="p-4">
+                <CardContent data-testid="product-card-content" class="min-w-0 overflow-hidden p-4">
                     <div class="flex items-start justify-between mb-3">
-                        <div class="flex items-center space-x-2 flex-1">
-                            <div :class="cn('p-2 rounded-lg', productTypeConfig[product.type]?.bg || 'bg-muted')">
+                        <div class="flex min-w-0 items-center space-x-2 flex-1">
+                            <div :class="cn('shrink-0 p-2 rounded-lg', productTypeConfig[product.type]?.bg || 'bg-muted')">
                                 <component :is="typeIcons[product.type] || Package" :class="cn('w-4 h-4', productTypeConfig[product.type]?.color || 'text-muted-foreground')" />
                             </div>
-                            <div>
-                                <h3 class="font-bold text-sm">{{ product.name }}</h3>
+                            <div class="min-w-0">
+                                <h3 data-testid="product-card-title" class="truncate font-bold text-sm">{{ product.name }}</h3>
                                 <Badge :class="cn('text-[10px] h-4 mt-0.5', productTypeConfig[product.type]?.bg, productTypeConfig[product.type]?.color)">
                                     {{ productTypeConfig[product.type]?.label || product.type }}
                                 </Badge>
                             </div>
                         </div>
-                        <DropdownMenu v-if="!isAgent">
-                            <TooltipDropdownMenuTriggerButton label="更多操作" class="h-7 w-7 opacity-0 group-hover:opacity-100 transition-opacity">
-                                <MoreHorizontal class="w-4 h-4" />
-                            </TooltipDropdownMenuTriggerButton>
-                            <DropdownMenuContent align="end">
-                                <DropdownMenuItem @click="openEditDialog(product)">
-                                    <Edit class="w-4 h-4 mr-2" /> 编辑
-                                </DropdownMenuItem>
-                                <DropdownMenuItem :disabled="togglingProductIds.has(product.id)" @click="toggleStatus(product)">
-                                    <component :is="product.status === 'active' ? EyeOff : Eye" class="w-4 h-4 mr-2" />
-                                    {{ product.status === 'active' ? '下架' : '上架' }}
-                                </DropdownMenuItem>
-                                <DropdownMenuItem @click="confirmDelete(product)" class="text-destructive">
-                                    <Trash2 class="w-4 h-4 mr-2" /> 删除
-                                </DropdownMenuItem>
-                            </DropdownMenuContent>
-                        </DropdownMenu>
+                        <div v-if="!isAgent" data-testid="product-card-actions" class="shrink-0">
+                            <DropdownMenu>
+                                <TooltipDropdownMenuTriggerButton label="更多操作" class="h-7 w-7 opacity-100 transition-opacity sm:opacity-0 sm:group-hover:opacity-100">
+                                    <MoreHorizontal class="w-4 h-4" />
+                                </TooltipDropdownMenuTriggerButton>
+                                <DropdownMenuContent align="end">
+                                    <DropdownMenuItem @click="openEditDialog(product)">
+                                        <Edit class="w-4 h-4 mr-2" /> 编辑
+                                    </DropdownMenuItem>
+                                    <DropdownMenuItem :disabled="togglingProductIds.has(product.id)" @click="toggleStatus(product)">
+                                        <component :is="product.status === 'active' ? EyeOff : Eye" class="w-4 h-4 mr-2" />
+                                        {{ product.status === 'active' ? '下架' : '上架' }}
+                                    </DropdownMenuItem>
+                                    <DropdownMenuItem @click="confirmDelete(product)" class="text-destructive">
+                                        <Trash2 class="w-4 h-4 mr-2" /> 删除
+                                    </DropdownMenuItem>
+                                </DropdownMenuContent>
+                            </DropdownMenu>
+                        </div>
                     </div>
 
                     <p class="text-xs text-muted-foreground mb-3 line-clamp-1">{{ product.description }}</p>
 
-                    <div class="flex items-center justify-between mb-3">
-                        <div>
+                    <div class="mb-3 flex min-w-0 items-center justify-between gap-3">
+                        <div class="min-w-0 truncate">
                             <span class="text-xl font-black text-primary">{{ formatPrice(product.price) }}</span>
                             <span v-if="product.original_price > product.price" class="text-xs text-muted-foreground line-through ml-2">
                                 {{ formatPrice(product.original_price) }}
@@ -559,16 +562,16 @@ const showHelp = () => {
                         </Badge>
                     </div>
 
-                    <div class="flex items-center justify-between text-xs text-muted-foreground border-t pt-3">
-                        <div class="flex items-center space-x-3">
-                            <span v-if="product.time_value > 0" class="flex items-center">
+                    <div class="flex min-w-0 items-center justify-between gap-3 border-t pt-3 text-xs text-muted-foreground">
+                        <div class="flex min-w-0 items-center space-x-3">
+                            <span v-if="product.time_value > 0" class="flex min-w-0 items-center truncate">
                                 <Clock class="w-3 h-3 mr-1" /> {{ formatTime(product.time_value, '-') }}
                             </span>
-                            <span v-if="product.points_value > 0" class="flex items-center">
+                            <span v-if="product.points_value > 0" class="flex min-w-0 items-center truncate">
                                 <Zap class="w-3 h-3 mr-1" /> {{ product.points_value }}点
                             </span>
                         </div>
-                        <span class="flex items-center">
+                        <span class="flex shrink-0 items-center">
                             <ShoppingCart class="w-3 h-3 mr-1" /> 已售 {{ product.sold || 0 }}
                         </span>
                     </div>
