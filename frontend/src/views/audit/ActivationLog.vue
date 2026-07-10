@@ -268,8 +268,8 @@ onMounted(() => {
                     >
                         <SelectValue />
                     </SelectTrigger>
-                    <SelectContent align="end" :class="['min-w-0', 'sm:min-w-32']">
-                        <SelectItem v-for="opt in sourceOptions" :key="opt.v" :value="opt.v">
+                    <SelectContent align="end" class="min-w-32" data-testid="activation-source-filter-content">
+                        <SelectItem v-for="opt in sourceOptions" :key="opt.v" :value="opt.v" class="whitespace-nowrap" :data-testid="`activation-source-filter-option-${opt.v}`">
                             {{ opt.l }}
                         </SelectItem>
                     </SelectContent>

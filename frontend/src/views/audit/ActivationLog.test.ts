@@ -282,6 +282,8 @@ describe('ActivationLog', () => {
 
     expect(wrapper.get('[data-testid="activation-source-filter-select"]').classes()).toEqual(expect.arrayContaining(['sm:hidden', 'w-24']))
     expect(wrapper.get('[data-testid="activation-source-filter-chip-client"]').classes()).toEqual(expect.arrayContaining(['hidden', 'sm:inline-flex']))
+    expect(wrapper.get('[data-testid="activation-source-filter-content"]').classes()).toContain('min-w-32')
+    expect(wrapper.get('[data-testid="activation-source-filter-option-payment_callback"]').classes()).toContain('whitespace-nowrap')
   })
 
   it('reloads records with keyword and source filters', async () => {
