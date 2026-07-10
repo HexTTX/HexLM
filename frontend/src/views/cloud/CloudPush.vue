@@ -543,13 +543,13 @@ onMounted(() => {
             <div class="space-y-3">
             <Card v-for="msg in filteredMessages" :key="msg.id"
                 data-testid="cloud-push-card"
-                :class="cn('shadow-none border-muted hover:border-primary/30 transition-all cursor-pointer', msg.status === 'failed' && 'border-red-500/30')"
+                :class="cn('overflow-hidden shadow-none border-muted hover:border-primary/30 transition-all cursor-pointer', msg.status === 'failed' && 'border-red-500/30')"
                 :aria-expanded="isMobileMessageExpanded(msg.id)"
                 @click="handleMessageCardClick(msg)">
-                <CardContent class="p-4">
+                <CardContent class="relative min-w-0 overflow-hidden p-4">
                     <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                        <div class="flex min-w-0 items-start space-x-4 flex-1">
-                            <div :class="cn('p-2.5 rounded-xl', getTargetMeta(msg.target).bg)">
+                        <div class="flex min-w-0 items-start space-x-4 flex-1 pr-9 sm:pr-0">
+                            <div :class="cn('shrink-0 p-2.5 rounded-xl', getTargetMeta(msg.target).bg)">
                                 <component :is="getTargetMeta(msg.target).icon" :class="cn('w-5 h-5', getTargetMeta(msg.target).color)" />
                             </div>
                             <div class="flex-1 min-w-0">
@@ -559,7 +559,7 @@ onMounted(() => {
                                         <component :is="getMessageTypeMeta(msg.type).icon" class="w-3 h-3 mr-1" />
                                         {{ getMessageTypeMeta(msg.type).label }}
                                     </Badge>
-                                    <Badge :class="cn('text-[10px] h-4', getStatusMeta(msg.status).bg, getStatusMeta(msg.status).color)">
+                                    <Badge :class="cn('hidden h-4 text-[10px] sm:inline-flex', getStatusMeta(msg.status).bg, getStatusMeta(msg.status).color)">
                                         <component :is="getStatusMeta(msg.status).icon" class="w-3 h-3 mr-1" />
                                         {{ getStatusMeta(msg.status).label }}
                                     </Badge>
@@ -581,23 +581,29 @@ onMounted(() => {
                             </div>
                         </div>
 
-                        <div data-testid="cloud-push-mobile-summary" class="space-y-2 rounded-md border border-border/50 bg-background/70 p-2.5 text-xs text-muted-foreground sm:hidden">
-                            <div class="flex min-w-0 items-center gap-1.5 truncate">
+                        <div data-testid="cloud-push-mobile-summary" class="space-y-2 border-t border-border/50 pt-2 text-xs text-muted-foreground sm:hidden">
+                            <div data-testid="cloud-push-mobile-target-row" class="flex min-w-0 items-center justify-between gap-2">
+                                <span class="flex min-w-0 items-center gap-1.5 truncate">
                                 <component :is="getTargetMeta(msg.target).icon" class="h-3 w-3 shrink-0" />
                                 <span class="truncate">{{ getTargetMeta(msg.target).label }}{{ msg.target_value ? ` (${msg.target_value})` : '' }}</span>
+                                </span>
+                                <Badge data-testid="cloud-push-mobile-status" :class="cn('h-5 shrink-0 whitespace-nowrap text-[10px]', getStatusMeta(msg.status).bg, getStatusMeta(msg.status).color)">
+                                    <component :is="getStatusMeta(msg.status).icon" class="mr-1 h-3 w-3" />
+                                    {{ getStatusMeta(msg.status).label }}
+                                </Badge>
                             </div>
                             <div class="flex items-center gap-1.5">
                                 <Calendar v-if="msg.status === 'scheduled'" class="h-3 w-3 shrink-0 text-amber-500" />
                                 <Clock v-else class="h-3 w-3 shrink-0" />
                                 <span>{{ msg.status === 'scheduled' ? '计划' : '发送' }}: {{ msg.status === 'scheduled' ? (msg.scheduled_at ? formatDateTime(msg.scheduled_at) : '-') : (msg.sent_at ? formatDateTime(msg.sent_at) : '-') }}</span>
                             </div>
-                            <div v-if="msg.status === 'sent'" class="grid grid-cols-2 gap-2 border-t border-border/50 pt-2 text-center">
-                                <span><b class="text-foreground">{{ msg.stats.delivered.toLocaleString() }}</b> 送达</span>
-                                <span><b class="text-foreground">{{ msg.stats.opened.toLocaleString() }}</b> 打开</span>
+                            <div v-if="msg.status === 'sent'" class="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-3 rounded-md border border-border/50 bg-background/70 px-2.5 py-2">
+                                <span class="flex min-w-0 items-center justify-between gap-2"><span class="truncate">目标数</span><b class="shrink-0 text-foreground">{{ msg.stats.total.toLocaleString() }}</b></span>
+                                <span class="flex min-w-0 items-center justify-between gap-2"><span class="truncate">送达</span><b class="shrink-0 text-green-600">{{ msg.stats.delivered.toLocaleString() }}</b></span>
                             </div>
                         </div>
 
-                        <div v-if="msg.status === 'sent'" data-testid="cloud-push-card-actions" class="flex items-center justify-end sm:hidden" @click.stop>
+                        <div v-if="msg.status === 'sent'" data-testid="cloud-push-card-actions" class="absolute right-3 top-3 flex items-center justify-end sm:hidden" @click.stop>
                             <DropdownMenu>
                                 <TooltipDropdownMenuTriggerButton label="更多操作" class="h-8 w-8">
                                     <MoreHorizontal class="w-4 h-4" />
@@ -690,15 +696,12 @@ onMounted(() => {
                         data-testid="cloud-push-mobile-details"
                         class="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 rounded-md bg-background/35 px-2.5 py-2 text-xs text-muted-foreground sm:hidden"
                     >
-                        <span class="min-w-0 truncate">目标 {{ getTargetMeta(msg.target).label }}{{ msg.target_value ? ` (${msg.target_value})` : '' }}</span>
-                        <span class="min-w-0 truncate text-right">发送时间 {{ msg.status === 'scheduled' ? (msg.scheduled_at ? formatDateTime(msg.scheduled_at) : '-') : (msg.sent_at ? formatDateTime(msg.sent_at) : '-') }}</span>
+                        <span class="col-span-2 min-w-0 truncate">目标 {{ getTargetMeta(msg.target).label }}{{ msg.target_value ? ` (${msg.target_value})` : '' }}</span>
                         <template v-if="msg.status === 'sent'">
-                            <span>目标数 {{ msg.stats.total.toLocaleString() }}</span>
-                            <span class="text-right text-green-600">送达 {{ msg.stats.delivered.toLocaleString() }}</span>
                             <span class="text-blue-600">打开 {{ msg.stats.opened.toLocaleString() }}</span>
                             <span class="text-right" :class="msg.stats.failed > 0 ? 'text-red-500' : ''">失败 {{ msg.stats.failed }}</span>
                         </template>
-                        <span v-else class="col-span-2 min-w-0 truncate">创建于 {{ formatDateTime(msg.created_at) }}</span>
+                        <span class="col-span-2 min-w-0 truncate">创建于 {{ formatDateTime(msg.created_at) }}</span>
                     </div>
                 </CardContent>
             </Card>
