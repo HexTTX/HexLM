@@ -108,6 +108,7 @@ const levelMeta: Record<string, { label: string; dot: string; badge: string }> =
   debug: { label: '调试', dot: 'bg-slate-400', badge: 'border-slate-500/30 text-slate-500' },
   info: { label: '信息', dot: 'bg-sky-500', badge: 'border-sky-500/30 text-sky-500' },
   warn: { label: '警告', dot: 'bg-amber-500', badge: 'border-amber-500/30 text-amber-500' },
+  warning: { label: '警告', dot: 'bg-amber-500', badge: 'border-amber-500/30 text-amber-500' },
   error: { label: '异常', dot: 'bg-rose-500', badge: 'border-rose-500/30 text-rose-500' },
   fatal: { label: '致命', dot: 'bg-violet-500', badge: 'border-violet-500/30 text-violet-500' }
 };

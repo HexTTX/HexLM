@@ -23,6 +23,7 @@ import { useToast } from '@/composables/useToast';
 import { useAppStore } from '@/stores/app';
 import { formatDateTime } from '@/utils/formatters';
 import { getErrorMessage } from '@/utils/errors';
+import { getLicenseUserStatusLabel } from '@/utils/displayLabels';
 import { collectPagedCsvRows, downloadCsv } from '@/utils/pagedCsvExport';
 import type { LicenseUser } from '@/types';
 import api from '@/lib/axios';
@@ -661,7 +662,7 @@ onMounted(() => {
                                     <span class="block truncate font-medium">{{ user.username }}</span>
                                     <span class="block truncate text-muted-foreground">{{ user.id }}</span>
                                 </span>
-                                <span class="ml-3 shrink-0 text-muted-foreground">{{ user.status }}</span>
+                                <span class="ml-3 shrink-0 text-muted-foreground">{{ getLicenseUserStatusLabel(user.status) }}</span>
                             </button>
                         </div>
                         <p v-else-if="compensationUserError" class="text-xs text-destructive">{{ compensationUserError }}</p>

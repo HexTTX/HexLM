@@ -87,7 +87,7 @@ const logs = [
     location: '未知地区',
     carrier: '',
     user_agent: 'HexLM/1.0.1',
-    level: 'warn',
+    level: 'warning',
     module: 'license',
     error_code: 'LIC-WARN',
     message: '授权脚本告警',
@@ -250,6 +250,8 @@ describe('ScriptErrorLog', () => {
     expect(wrapper.text()).toContain('42:7')
     expect(wrapper.text()).toContain('LIC-WARN')
     expect(wrapper.text()).toContain('授权脚本告警')
+    expect(wrapper.text()).toContain('警告')
+    expect(wrapper.text()).not.toContain('warning')
     expect(wrapper.text()).toContain('共 42 条记录')
     expect(wrapper.text()).toContain('当前第 1 / 3 页')
     const paginationBar = wrapper.get('[data-testid="script-error-pagination-bar"]')

@@ -22,6 +22,7 @@ import { useToast } from '@/composables/useToast';
 import { useAppStore } from '@/stores/app';
 import { formatDateTime } from '@/utils/formatters';
 import { getErrorMessage } from '@/utils/errors';
+import { getActivationSourceLabel, getCardTypeLabel } from '@/utils/displayLabels';
 import { collectPagedCsvRows, downloadCsv } from '@/utils/pagedCsvExport';
 import api from '@/lib/axios';
 
@@ -75,6 +76,8 @@ const sourceOptions = [
     { v: 'client', l: '客户端' },
     { v: 'payment_callback', l: '支付回调' },
     { v: 'auto_deliver', l: '自动发货' },
+    { v: 'manual', l: '手动激活' },
+    { v: 'card', l: '卡密激活' },
 ];
 
 
@@ -154,7 +157,7 @@ const exportRecords = async () => {
             },
             (record) => [
                 record.card_code || '',
-                record.card_type || '',
+                getCardTypeLabel(record.card_type),
                 record.username || '',
                 record.license_user_id || '',
                 record.time_value || 0,
@@ -163,7 +166,7 @@ const exportRecords = async () => {
                 record.before_points || 0,
                 record.after_time || 0,
                 record.after_points || 0,
-                record.source || '',
+                getActivationSourceLabel(record.source),
                 record.ip || '',
                 record.created_at || ''
             ],
@@ -304,7 +307,7 @@ onMounted(() => {
                     <div class="min-w-0 flex-1">
                         <code class="block truncate text-sm font-mono font-medium text-foreground">{{ record.card_code }}</code>
                     </div>
-                    <Badge variant="secondary" class="shrink-0 text-[10px]">{{ record.source || '-' }}</Badge>
+                    <Badge variant="secondary" class="shrink-0 text-[10px]">{{ getActivationSourceLabel(record.source) }}</Badge>
                     <ChevronDown class="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground transition-transform" :class="{ 'rotate-180': expandedRecordId === record.log_id }" />
                 </div>
                 <div data-testid="activation-log-mobile-user-row" class="mt-1 flex w-full min-w-0 items-center justify-between gap-3 text-xs">
@@ -314,7 +317,7 @@ onMounted(() => {
                     </TooltipButton>
                 </div>
                 <div data-testid="activation-log-mobile-value-row" class="mt-1 flex w-full min-w-0 items-center justify-between gap-3 text-xs">
-                    <span class="truncate text-muted-foreground">{{ record.card_type || '-' }}</span>
+                    <span class="truncate text-muted-foreground">{{ getCardTypeLabel(record.card_type) }}</span>
                     <div class="flex min-w-0 shrink-0 items-center gap-3">
                         <span v-if="record.time_value" class="text-blue-500">时长 +{{ record.time_value }} 分钟</span>
                         <span v-if="record.points_value" class="text-purple-500">点数 +{{ record.points_value }} 点</span>
@@ -373,14 +376,14 @@ onMounted(() => {
                                 <UserIdentity :seed="record.license_user_id" :name="record.username" :id-text="record.license_user_id" id-prefix="ID:" />
                             </td>
                             <td class="p-3 text-center">
-                                <Badge variant="outline" class="text-[10px]">{{ record.card_type || '-' }}</Badge>
+                                <Badge variant="outline" class="text-[10px]">{{ getCardTypeLabel(record.card_type) }}</Badge>
                             </td>
                             <td class="p-3 text-center text-xs">
                                 <p v-if="record.time_value" class="text-blue-500">+{{ record.time_value }} 分钟</p>
                                 <p v-if="record.points_value" class="text-purple-500">+{{ record.points_value }} 点数</p>
                             </td>
                             <td class="p-3 text-center">
-                                <Badge variant="secondary" class="text-[10px]">{{ record.source || '-' }}</Badge>
+                                <Badge variant="secondary" class="text-[10px]">{{ getActivationSourceLabel(record.source) }}</Badge>
                             </td>
                             <td class="p-3 text-center text-xs text-muted-foreground">{{ formatDateTime(record.created_at) }}</td>
                             <td class="p-3 text-right">
@@ -416,7 +419,7 @@ onMounted(() => {
                 <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
                     <div class="grid gap-3 text-sm sm:grid-cols-2">
                         <UserIdentity :seed="viewingRecord.license_user_id" :name="viewingRecord.username" :id-text="viewingRecord.license_user_id" id-prefix="ID:" />
-                        <div class="flex items-center space-x-2"><CreditCard class="w-4 h-4 text-muted-foreground" /><span>{{ viewingRecord.card_type || '-' }}</span></div>
+                        <div class="flex items-center space-x-2"><CreditCard class="w-4 h-4 text-muted-foreground" /><span>{{ getCardTypeLabel(viewingRecord.card_type) }}</span></div>
                         <div class="flex items-center space-x-2"><MapPin class="w-4 h-4 text-muted-foreground" /><IPLocationText :ip="viewingRecord.ip" :location="viewingRecord.location" :carrier="viewingRecord.carrier" /></div>
                         <div class="flex items-center space-x-2"><Clock class="w-4 h-4 text-muted-foreground" /><span>{{ formatDateTime(viewingRecord.created_at) }}</span></div>
                     </div>

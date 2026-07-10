@@ -427,6 +427,8 @@ describe('CompensationRecord', () => {
         page_size: 8
       }
     })
+    expect(wrapper.text()).toContain('正常')
+    expect(wrapper.text()).not.toContain('active')
 
     await buttonByText(wrapper, 'AlphaUser').trigger('click')
     await inputByPlaceholder(wrapper, '例如：1440 表示 1 天').setValue('60')

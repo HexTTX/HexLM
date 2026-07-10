@@ -95,7 +95,7 @@ const orders = [
     payment_method: 'wechat',
     payment_no: 'WX-001',
     status: 'paid',
-    source: '官方商城',
+    source: 'shop',
     ip: '127.0.0.1',
     remark: '',
     created_at: '2026-05-18T00:00:00Z',
@@ -125,7 +125,7 @@ const orders = [
     discount: 0,
     payment_method: 'alipay',
     status: 'pending',
-    source: '代理商城',
+    source: 'agent',
     ip: '127.0.0.2',
     remark: '',
     created_at: '2026-05-18T01:00:00Z',
@@ -290,6 +290,8 @@ describe('OrderList', () => {
     expect(wrapper.text()).toContain('月卡套餐')
     expect(wrapper.text()).toContain('¥90.00')
     expect(wrapper.text()).toContain('优惠 ¥10.00')
+    expect(wrapper.text()).toContain('商城')
+    expect(wrapper.text()).not.toContain('shop')
     expect(wrapper.text()).toContain('微信')
     expect(wrapper.text()).toContain('已支付')
     expect(wrapper.text()).toContain('共 42 条记录')

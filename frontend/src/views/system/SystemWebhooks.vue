@@ -53,6 +53,7 @@ import { cn } from "@/lib/utils";
 import { useToast } from "@/composables/useToast";
 import { formatDateTime } from "@/utils/formatters";
 import { formatWebhookEventType } from "./webhookEventLabels";
+import { getWebhookDeliveryStatusLabel } from "@/utils/displayLabels";
 
 const WebhookBarkAdvancedDialog = defineAsyncComponent(() => import("./WebhookBarkAdvancedDialog.vue"));
 const WebhookDingtalkAdvancedDialog = defineAsyncComponent(() => import("./WebhookDingtalkAdvancedDialog.vue"));
@@ -1929,7 +1930,7 @@ onMounted(() => {
                                             <span
                                                 class="shrink-0 rounded bg-muted px-1 py-0.5 text-[10px]"
                                             >
-                                                {{ delivery.status }}
+                                                {{ getWebhookDeliveryStatusLabel(delivery.status) }}
                                             </span>
                                         </div>
                                         <div

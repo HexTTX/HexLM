@@ -63,7 +63,7 @@ const records = [
     before_points: 10,
     after_time: 43200,
     after_points: 10,
-    source: 'client',
+    source: 'manual',
     ip: '127.0.0.1',
     location: '广西玉林',
     carrier: '中国电信',
@@ -84,7 +84,7 @@ const records = [
     before_points: 0,
     after_time: 60,
     after_points: 100,
-    source: 'shop',
+    source: 'card',
     ip: '10.0.0.2',
     location: '未知地区',
     carrier: '',
@@ -220,13 +220,15 @@ describe('ActivationLog', () => {
     expect(wrapper.text()).toContain('CARD-001')
     expect(wrapper.text()).toContain('HexUser')
     expect(wrapper.text()).toContain('ID: license-user-1')
-    expect(wrapper.text()).toContain('time')
+    expect(wrapper.text()).toContain('时卡')
     expect(wrapper.text()).toContain('+43200 分钟')
-    expect(wrapper.text()).toContain('client')
+    expect(wrapper.text()).toContain('手动激活')
     expect(wrapper.text()).toContain('CARD-002')
     expect(wrapper.text()).toContain('PointUser')
+    expect(wrapper.text()).toContain('点卡')
+    expect(wrapper.text()).toContain('卡密激活')
     expect(wrapper.text()).toContain('+100 点数')
-    expect(wrapper.text()).toContain('shop')
+    expect(wrapper.text()).toContain('卡密激活')
     expect(wrapper.get('[data-testid="activation-log-page"]').classes()).toEqual(expect.arrayContaining(['p-3', 'md:p-4']))
   })
 
@@ -335,7 +337,7 @@ describe('ActivationLog', () => {
     expect(wrapper.text()).toContain('激活详情')
     expect(wrapper.text()).toContain('CARD-001')
     expect(wrapper.text()).toContain('HexUser')
-    expect(wrapper.text()).toContain('time')
+    expect(wrapper.text()).toContain('时卡')
     expect(wrapper.text()).toContain('127.0.0.1 [广西玉林]')
     expect(wrapper.text()).toContain('时长: +43200 分钟 (0 → 43200)')
   })
