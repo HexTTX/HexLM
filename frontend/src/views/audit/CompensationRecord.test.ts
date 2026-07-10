@@ -190,9 +190,9 @@ function inputByPlaceholder(wrapper: ReturnType<typeof mount>, placeholder: stri
 }
 
 function recordRow(wrapper: ReturnType<typeof mount>, username: string) {
-  const row = wrapper.findAll('tr').find(item => item.text().includes(username))
-  if (!row) throw new Error(`Compensation row not found: ${username}`)
-  return row
+  const card = wrapper.findAll('[data-testid="compensation-desktop-card"]').find(item => item.text().includes(username))
+  if (!card) throw new Error(`Compensation card not found: ${username}`)
+  return card
 }
 
 function formLabels(wrapper: ReturnType<typeof mount>) {
@@ -261,7 +261,7 @@ describe('CompensationRecord', () => {
     expect(wrapper.text()).toContain('HexUser')
     expect(wrapper.text()).toContain('ID: license-user-1')
     expect(wrapper.text()).toContain('时长补偿')
-    expect(wrapper.text()).toContain('+120 分钟')
+    expect(wrapper.text()).toContain('+2 小时')
     expect(wrapper.text()).toContain('服务中断补偿')
     expect(wrapper.text()).toContain('PointUser')
     expect(wrapper.text()).toContain('点数补偿')
@@ -315,10 +315,24 @@ describe('CompensationRecord', () => {
     ]))
     expect(wrapper.get('[data-testid="compensation-status-filter-chip-approved"]').classes()).not.toContain('rounded-full')
     expect(wrapper.get('[data-testid="compensation-status-filters"]').classes()).toContain('[&::-webkit-scrollbar]:hidden')
-    expect(wrapper.get('[data-testid="compensation-table-card"]').classes()).toEqual(expect.arrayContaining([
+    expect(wrapper.get('[data-testid="compensation-desktop-list"]').classes()).toEqual(expect.arrayContaining([
       'hidden',
       'sm:block'
     ]))
+    const desktopCards = wrapper.findAll('[data-testid="compensation-desktop-card"]')
+    expect(desktopCards).toHaveLength(3)
+    expect(desktopCards[0]!.get('[data-testid="compensation-desktop-main"]').classes()).toEqual(expect.arrayContaining([
+      'grid',
+      'sm:grid-cols-[minmax(220px,1.1fr)_minmax(150px,0.7fr)_minmax(260px,1fr)_minmax(100px,0.5fr)_minmax(132px,0.65fr)]',
+      'sm:divide-x'
+    ]))
+    expect(desktopCards[0]!.get('[data-testid="compensation-desktop-user"]').text()).toContain('HexUser')
+    expect(desktopCards[0]!.get('[data-testid="compensation-desktop-value"]').text()).toContain('+2 小时')
+    expect(desktopCards[0]!.get('[data-testid="compensation-desktop-audit"]').text()).toContain('服务中断补偿')
+    expect(desktopCards[0]!.get('[data-testid="compensation-desktop-status"]').text()).toContain('待审核')
+    expect(desktopCards[0]!.get('[data-testid="compensation-desktop-actions"]').text()).toContain('通过')
+    expect(desktopCards[0]!.get('[data-testid="compensation-desktop-actions"]').text()).toContain('拒绝')
+    expect(desktopCards[1]!.get('[data-testid="compensation-desktop-audit"]').text()).toContain('处理人 Admin')
     expect(wrapper.get('[data-testid="compensation-mobile-list"]').classes()).toEqual(expect.arrayContaining([
       'space-y-3',
       'sm:hidden'

@@ -7,7 +7,6 @@ import { Button, TooltipButton } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import ListEmptyState from '@/components/ListEmptyState.vue';
-import TableStatusRow from '@/components/TableStatusRow.vue';
 import StaleDataAlert from '@/components/StaleDataAlert.vue';
 import UserIdentity from '@/components/UserIdentity.vue';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
@@ -461,79 +460,76 @@ onMounted(() => {
         </ListEmptyState>
 
         <template v-else>
-            <Card data-testid="compensation-table-card" class="hidden shadow-none border-muted sm:block">
+            <Card data-testid="compensation-desktop-list" class="hidden overflow-hidden shadow-none border-muted sm:block">
                 <CardContent class="p-0">
-                    <div class="overflow-x-auto">
-                    <table class="w-full">
-                        <thead class="bg-muted/30">
-                            <tr class="text-xs text-muted-foreground">
-                                <th class="text-left p-3 font-medium">用户</th>
-                                <th class="text-center p-3 font-medium">类型</th>
-                                <th class="text-center p-3 font-medium">数量</th>
-                                <th class="text-left p-3 font-medium">原因</th>
-                                <th class="text-center p-3 font-medium">状态</th>
-                                <th class="text-center p-3 font-medium">时间</th>
-                                <th class="text-right p-3 font-medium">操作</th>
-                            </tr>
-                        </thead>
-                        <tbody class="divide-y">
-                            <TableStatusRow v-if="loading" :col-span="7" loading />
-                            <TableStatusRow
-                                v-else-if="loadError && records.length === 0"
-                                :col-span="7"
-                                :icon="Gift"
-                                title="补偿记录加载失败"
-                                :message="loadError"
-                                padded
-                            >
-                                <Button variant="outline" @click="refreshRecords">
-                                    <RefreshCw class="w-4 h-4 mr-2" /> 重新加载
-                                </Button>
-                            </TableStatusRow>
-                            <TableStatusRow
-                                v-else-if="records.length === 0"
-                                :col-span="7"
-                                :icon="Gift"
-                                title="暂无补偿记录"
-                                message="还没有创建任何补偿记录，为用户创建第一条补偿吧"
-                                padded
-                            >
-                                <Button @click="openCreateDialog">
-                                    <Plus class="w-4 h-4 mr-2" /> 创建第一条补偿记录
-                                </Button>
-                            </TableStatusRow>
-                            <tr v-else v-for="record in records" :key="record.record_id" class="hover:bg-muted/30 transition-colors">
-                                <td class="p-3">
-                                    <UserIdentity :seed="record.license_user_id" :name="record.username" :id-text="record.license_user_id" id-prefix="ID:" />
-                                </td>
-                                <td class="p-3 text-center">
-                                    <Badge :class="cn('text-[10px]', typeConfig[record.type as CompType]?.bg || 'bg-muted', typeConfig[record.type as CompType]?.color || 'text-muted-foreground')">
-                                        {{ typeConfig[record.type as CompType]?.label || record.type }}
-                                    </Badge>
-                                </td>
-                                <td class="p-3 text-center">
-                                    <p v-if="record.time_value" class="font-medium text-blue-500">+{{ record.time_value }} 分钟</p>
-                                    <p v-if="record.points_value" class="font-medium text-purple-500">+{{ record.points_value }} 点数</p>
-                                </td>
-                                <td class="p-3 text-sm text-muted-foreground max-w-[200px] truncate">{{ record.reason }}</td>
-                                <td class="p-3 text-center">
-                                    <Badge :class="cn('text-[10px]', statusConfig[record.status as StatusType]?.bg || 'bg-muted', statusConfig[record.status as StatusType]?.color || 'text-muted-foreground')">
-                                        <component :is="statusConfig[record.status as StatusType]?.icon || Clock" class="w-3 h-3 mr-1" />
-                                        {{ statusConfig[record.status as StatusType]?.label || record.status }}
-                                    </Badge>
-                                </td>
-                                <td class="p-3 text-center text-xs text-muted-foreground">{{ formatDateTime(record.created_at) }}</td>
-                                <td class="p-3 text-right">
-                                    <div v-if="record.status === 'pending'" class="flex items-center justify-end space-x-1">
-                                        <Button size="sm" class="h-7 text-xs" @click="approveRecord(record)">通过</Button>
-                                        <Button size="sm" variant="outline" class="h-7 text-xs" @click="rejectRecord(record)">拒绝</Button>
-                                    </div>
-                                    <span v-else class="text-xs text-muted-foreground">{{ record.operator_name || '-' }}</span>
-                                </td>
-                            </tr>
-                        </tbody>
-                    </table>
-                </div>
+                    <div v-if="loading" class="p-6 text-center text-sm text-muted-foreground">正在加载补偿记录...</div>
+                    <div v-else-if="loadError && records.length === 0" class="py-12 text-center">
+                        <Gift class="w-10 h-10 mx-auto mb-3 text-muted-foreground/30" />
+                        <p class="text-sm font-medium">补偿记录加载失败</p>
+                        <p class="mt-1 text-sm text-muted-foreground">{{ loadError }}</p>
+                        <Button variant="outline" class="mt-4" @click="refreshRecords">
+                            <RefreshCw class="w-4 h-4 mr-2" /> 重新加载
+                        </Button>
+                    </div>
+                    <ListEmptyState
+                        v-else-if="records.length === 0"
+                        :icon="Gift"
+                        title="暂无补偿记录"
+                        message="还没有创建任何补偿记录，为用户创建第一条补偿吧"
+                        compact
+                    >
+                        <Button @click="openCreateDialog">
+                            <Plus class="w-4 h-4 mr-2" /> 创建第一条补偿记录
+                        </Button>
+                    </ListEmptyState>
+                    <div
+                        v-else
+                        v-for="record in records"
+                        :key="record.record_id"
+                        data-testid="compensation-desktop-card"
+                        class="group border-b last:border-b-0 transition-colors hover:bg-muted/30"
+                    >
+                        <div
+                            data-testid="compensation-desktop-main"
+                            class="grid items-center divide-x divide-border/60 sm:grid-cols-[minmax(220px,1.1fr)_minmax(150px,0.7fr)_minmax(260px,1fr)_minmax(100px,0.5fr)_minmax(132px,0.65fr)] sm:divide-x"
+                        >
+                            <div data-testid="compensation-desktop-user" class="min-w-0 p-3">
+                                <UserIdentity :seed="record.license_user_id" :name="record.username" :id-text="record.license_user_id" id-prefix="ID:" />
+                            </div>
+                            <div class="min-w-0 p-3">
+                                <Badge :class="cn('text-[10px]', typeConfig[record.type as CompType]?.bg || 'bg-muted', typeConfig[record.type as CompType]?.color || 'text-muted-foreground')">
+                                    {{ typeConfig[record.type as CompType]?.label || record.type }}
+                                </Badge>
+                                <p
+                                    data-testid="compensation-desktop-value"
+                                    :class="cn('mt-1 truncate text-sm font-medium', record.time_value ? 'text-blue-500' : record.points_value ? 'text-purple-500' : 'text-muted-foreground')"
+                                >
+                                    {{ formatCompensationValue(record) }}
+                                </p>
+                            </div>
+                            <div data-testid="compensation-desktop-audit" class="min-w-0 p-3">
+                                <p class="truncate text-sm text-foreground">{{ record.reason || '-' }}</p>
+                                <p class="mt-1 truncate text-xs text-muted-foreground">
+                                    {{ record.status === 'pending'
+                                        ? `创建于 ${formatDateTime(record.created_at)}`
+                                        : `处理时间 ${record.processed_at ? formatDateTime(record.processed_at) : '-'} · 处理人 ${record.operator_name || '-'}` }}
+                                </p>
+                            </div>
+                            <div data-testid="compensation-desktop-status" class="flex min-w-0 justify-center p-3">
+                                <Badge :class="cn('shrink-0 text-[10px]', statusConfig[record.status as StatusType]?.bg || 'bg-muted', statusConfig[record.status as StatusType]?.color || 'text-muted-foreground')">
+                                    <component :is="statusConfig[record.status as StatusType]?.icon || Clock" class="w-3 h-3 mr-1" />
+                                    {{ statusConfig[record.status as StatusType]?.label || record.status }}
+                                </Badge>
+                            </div>
+                            <div data-testid="compensation-desktop-actions" class="flex min-w-0 items-center justify-end gap-1 p-3">
+                                <template v-if="record.status === 'pending'">
+                                    <Button size="sm" class="h-7 text-xs" @click="approveRecord(record)">通过</Button>
+                                    <Button size="sm" variant="outline" class="h-7 text-xs" @click="rejectRecord(record)">拒绝</Button>
+                                </template>
+                                <span v-else class="text-xs text-muted-foreground">-</span>
+                            </div>
+                        </div>
+                    </div>
                 </CardContent>
             </Card>
 
