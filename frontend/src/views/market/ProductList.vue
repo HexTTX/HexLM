@@ -37,6 +37,7 @@ const toast = useToast();
 const appStore = useAppStore();
 const userStore = useUserStore();
 const hasAppHeaderActions = typeof document !== 'undefined' && document.getElementById('app-header-actions') !== null;
+const hasAppFilterActions = typeof document !== 'undefined' && document.getElementById('app-filter-actions') !== null;
 
 // 判断是否为代理商
 const isAgent = computed(() => userStore.user?.role === 'agent');
@@ -414,10 +415,30 @@ const showHelp = () => {
                 <Button size="sm" variant="outline" class="hidden h-8 text-xs sm:inline-flex" :disabled="isRefreshing || !appStore.currentAppId" @click="refreshProducts">
                     <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': isRefreshing }" /> 刷新
                 </Button>
-                <Button v-if="!isAgent && filteredProducts.length > 0" size="sm" class="h-8 text-xs" @click="openEditDialog()">
+                <Button
+                    v-if="!isAgent && filteredProducts.length > 0"
+                    data-testid="product-desktop-add-button"
+                    size="sm"
+                    class="hidden h-8 text-xs sm:inline-flex"
+                    @click="openEditDialog()"
+                >
                     <Plus class="w-3.5 h-3.5 mr-1.5" /> 添加商品
                 </Button>
             </div>
+        </Teleport>
+
+        <Teleport v-if="hasAppFilterActions" to="#app-filter-actions" defer>
+            <TooltipButton
+                v-if="!isAgent && filteredProducts.length > 0"
+                data-testid="product-mobile-add-button"
+                label="添加商品"
+                variant="default"
+                size="icon"
+                class="h-8 w-8 !flex-none sm:hidden"
+                @click="openEditDialog()"
+            >
+                <Plus class="w-3.5 h-3.5" />
+            </TooltipButton>
         </Teleport>
 
         <Teleport v-if="hasAppHeaderActions" to="#app-header-actions" defer>

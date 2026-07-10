@@ -186,6 +186,12 @@ function teleportedButtonByText(text: string) {
   return button
 }
 
+function filterActionButtonByLabel(label: string) {
+  const button = document.querySelector<HTMLButtonElement>(`#app-filter-actions button[aria-label="${label}"]`)
+  if (!button) throw new Error(`Filter action button not found: ${label}`)
+  return button
+}
+
 function promotionCard(wrapper: ReturnType<typeof mount>, text: string) {
   const card = wrapper.findAll('div')
     .filter(item => item.text().includes(text) && item.text().includes('使用次数'))
@@ -202,7 +208,7 @@ describe('PromotionList', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     localStorage.clear()
-    document.body.innerHTML = '<div id="page-header-actions"></div><div id="page-footer-actions"></div>'
+    document.body.innerHTML = '<div id="app-filter-actions"></div><div id="page-header-actions"></div><div id="page-footer-actions"></div>'
     moduleDisabled.value = false
     moduleLoading.value = false
     vi.clearAllMocks()
@@ -288,6 +294,26 @@ describe('PromotionList', () => {
     expect(wrapper.text()).toContain('新人优惠券')
     expect(wrapper.text()).toContain('优惠券')
     expect(wrapper.text()).toContain('草稿')
+  })
+
+  it('places an icon-only create action after the app selector on mobile', async () => {
+    setupCurrentApp()
+    const wrapper = await mountPromotionList()
+
+    const desktopCreateButton = document.querySelector<HTMLButtonElement>('#page-header-actions [data-testid="promotion-desktop-create-button"]')
+    expect(desktopCreateButton).not.toBeNull()
+    expect(desktopCreateButton?.classList.contains('hidden')).toBe(true)
+    expect(desktopCreateButton?.classList.contains('sm:inline-flex')).toBe(true)
+
+    const mobileCreateButton = filterActionButtonByLabel('创建活动')
+    expect(mobileCreateButton.closest('#app-filter-actions')).not.toBeNull()
+    expect(mobileCreateButton.classList.contains('sm:hidden')).toBe(true)
+    expect(mobileCreateButton.textContent?.trim()).toBe('')
+
+    mobileCreateButton.click()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('配置优惠活动的基本信息和优惠规则')
   })
 
   it('filters by keyword and status', async () => {

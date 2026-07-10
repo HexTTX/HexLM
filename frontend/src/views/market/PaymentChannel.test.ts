@@ -150,6 +150,12 @@ function teleportedButtonByText(text: string) {
   return button
 }
 
+function filterActionButtonByLabel(label: string) {
+  const button = document.querySelector<HTMLButtonElement>(`#app-filter-actions button[aria-label="${label}"]`)
+  if (!button) throw new Error(`Filter action button not found: ${label}`)
+  return button
+}
+
 function channelCard(wrapper: ReturnType<typeof mount>, text: string) {
   const card = wrapper.findAll('div')
     .filter(item => item.text().includes(text) && item.text().includes('今日笔数'))
@@ -162,7 +168,7 @@ describe('PaymentChannel', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     localStorage.clear()
-    document.body.innerHTML = '<div id="page-header-actions"></div><div id="page-footer-actions"></div>'
+    document.body.innerHTML = '<div id="app-filter-actions"></div><div id="page-header-actions"></div><div id="page-footer-actions"></div>'
     moduleDisabled.value = false
     moduleLoading.value = false
     vi.clearAllMocks()
@@ -224,6 +230,25 @@ describe('PaymentChannel', () => {
     expect(wrapper.find('[title="主通道"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="payment-channel-health-tooltip-pay-1"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="payment-channel-remark-tooltip-pay-1"]').exists()).toBe(true)
+  })
+
+  it('places an icon-only add action after the app selector on mobile', async () => {
+    setupCurrentApp()
+    await mountPaymentChannel()
+
+    const desktopAddButton = document.querySelector<HTMLButtonElement>('#page-header-actions [data-testid="payment-channel-desktop-add-button"]')
+    expect(desktopAddButton).not.toBeNull()
+    expect(desktopAddButton?.classList.contains('hidden')).toBe(true)
+    expect(desktopAddButton?.classList.contains('sm:inline-flex')).toBe(true)
+
+    const mobileAddButton = filterActionButtonByLabel('添加渠道')
+    expect(mobileAddButton.closest('#app-filter-actions')).not.toBeNull()
+    expect(mobileAddButton.classList.contains('sm:hidden')).toBe(true)
+    expect(mobileAddButton.textContent?.trim()).toBe('')
+
+    mobileAddButton.click()
+
+    expect(push).toHaveBeenCalledWith('/market/payment/add')
   })
 
   it('refreshes channels from header action', async () => {

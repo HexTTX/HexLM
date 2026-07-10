@@ -260,11 +260,17 @@ function headerButtonByText(text: string) {
   return button
 }
 
+function filterActionButtonByLabel(label: string) {
+  const button = document.querySelector<HTMLButtonElement>(`#app-filter-actions button[aria-label="${label}"]`)
+  if (!button) throw new Error(`Filter action button not found: ${label}`)
+  return button
+}
+
 describe('AgentSupply', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     localStorage.clear()
-    document.body.innerHTML = '<div id="page-header-actions"></div>'
+    document.body.innerHTML = '<div id="app-filter-actions"></div><div id="page-header-actions"></div>'
     moduleDisabled.value = false
     moduleLoading.value = false
     vi.clearAllMocks()
@@ -319,6 +325,26 @@ describe('AgentSupply', () => {
     expect(wrapper.get('[data-testid="agent-supply-status-filter-chip-failed"]').classes()).toEqual(
       expect.arrayContaining(['hidden', 'rounded', 'sm:inline-flex'])
     )
+  })
+
+  it('places an icon-only create action after the app selector on mobile', async () => {
+    setupAppStore()
+    const wrapper = await mountAgentSupply()
+
+    const desktopCreateButton = document.querySelector<HTMLButtonElement>('#page-header-actions [data-testid="agent-supply-desktop-create-button"]')
+    expect(desktopCreateButton).not.toBeNull()
+    expect(desktopCreateButton?.classList.contains('hidden')).toBe(true)
+    expect(desktopCreateButton?.classList.contains('sm:inline-flex')).toBe(true)
+
+    const mobileCreateButton = filterActionButtonByLabel('新建供货')
+    expect(mobileCreateButton.closest('#app-filter-actions')).not.toBeNull()
+    expect(mobileCreateButton.classList.contains('sm:hidden')).toBe(true)
+    expect(mobileCreateButton.textContent?.trim()).toBe('')
+
+    mobileCreateButton.click()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('选择代理商和商品，配置供货数量')
   })
 
   it('reloads orders with keyword and status filters', async () => {

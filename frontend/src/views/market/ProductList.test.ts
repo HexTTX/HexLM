@@ -182,6 +182,12 @@ function teleportedButtonByText(text: string) {
   return button
 }
 
+function filterActionButtonByLabel(label: string) {
+  const button = document.querySelector<HTMLButtonElement>(`#app-filter-actions button[aria-label="${label}"]`)
+  if (!button) throw new Error(`Filter action button not found: ${label}`)
+  return button
+}
+
 function productCard(wrapper: ReturnType<typeof mount>, text: string) {
   const card = wrapper.findAll('div')
     .filter(item => item.text().includes(text) && item.text().includes('已售'))
@@ -198,7 +204,7 @@ describe('ProductList', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     localStorage.clear()
-    document.body.innerHTML = '<div id="page-header-actions"></div><div id="page-footer-actions"></div>'
+    document.body.innerHTML = '<div id="app-filter-actions"></div><div id="page-header-actions"></div><div id="page-footer-actions"></div>'
     moduleDisabled.value = false
     moduleLoading.value = false
     vi.clearAllMocks()
@@ -282,6 +288,26 @@ describe('ProductList', () => {
     expect(wrapper.text()).toContain('已售 12')
     expect(wrapper.text()).toContain('点数包')
     expect(wrapper.text()).toContain('100点')
+  })
+
+  it('places an icon-only add action after the app selector on mobile', async () => {
+    setupCurrentApp()
+    const wrapper = await mountProductList()
+
+    const desktopAddButton = document.querySelector<HTMLButtonElement>('#page-header-actions [data-testid="product-desktop-add-button"]')
+    expect(desktopAddButton).not.toBeNull()
+    expect(desktopAddButton?.classList.contains('hidden')).toBe(true)
+    expect(desktopAddButton?.classList.contains('sm:inline-flex')).toBe(true)
+
+    const mobileAddButton = filterActionButtonByLabel('添加商品')
+    expect(mobileAddButton.closest('#app-filter-actions')).not.toBeNull()
+    expect(mobileAddButton.classList.contains('sm:hidden')).toBe(true)
+    expect(mobileAddButton.textContent?.trim()).toBe('')
+
+    mobileAddButton.click()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('配置商品的基本信息、价格和库存')
   })
 
   it('uses agent endpoints and hides admin product actions for agent user', async () => {

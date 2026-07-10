@@ -29,6 +29,7 @@ const router = useRouter();
 const toast = useToast();
 const appStore = useAppStore();
 const hasAppHeaderActions = typeof document !== 'undefined' && document.getElementById('app-header-actions') !== null;
+const hasAppFilterActions = typeof document !== 'undefined' && document.getElementById('app-filter-actions') !== null;
 
 const { moduleDisabled, moduleLoading, checkModuleStatus, goToAppConfig } = useModuleGate({
     disabledWhen: app => !app.market_enabled,
@@ -371,10 +372,30 @@ const showHelp = () => {
                 <Button size="sm" variant="outline" class="hidden h-8 text-xs sm:inline-flex" :disabled="isRefreshing || !appStore.currentAppId" @click="refreshChannels">
                     <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': isRefreshing }" /> 刷新
                 </Button>
-                <Button v-if="channels.length > 0" size="sm" class="h-8 text-xs" @click="router.push('/market/payment/add')">
+                <Button
+                    v-if="channels.length > 0"
+                    data-testid="payment-channel-desktop-add-button"
+                    size="sm"
+                    class="hidden h-8 text-xs sm:inline-flex"
+                    @click="router.push('/market/payment/add')"
+                >
                     <Plus class="w-3.5 h-3.5 mr-1.5" /> 添加渠道
                 </Button>
             </div>
+        </Teleport>
+
+        <Teleport v-if="hasAppFilterActions" to="#app-filter-actions" defer>
+            <TooltipButton
+                v-if="channels.length > 0"
+                data-testid="payment-channel-mobile-add-button"
+                label="添加渠道"
+                variant="default"
+                size="icon"
+                class="h-8 w-8 !flex-none sm:hidden"
+                @click="router.push('/market/payment/add')"
+            >
+                <Plus class="w-3.5 h-3.5" />
+            </TooltipButton>
         </Teleport>
 
         <Teleport v-if="hasAppHeaderActions" to="#app-header-actions" defer>

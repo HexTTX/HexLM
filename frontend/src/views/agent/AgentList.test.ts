@@ -248,6 +248,27 @@ describe('AgentList', () => {
     )
   })
 
+  it('uses a full-width add agent action in the mobile header', async () => {
+    setupAppStore()
+    const wrapper = await mountAgentList()
+
+    const desktopAddButton = document.querySelector<HTMLButtonElement>('#page-header-actions [data-testid="agent-list-desktop-add-button"]')
+    expect(desktopAddButton).not.toBeNull()
+    expect(desktopAddButton?.classList.contains('hidden')).toBe(true)
+    expect(desktopAddButton?.classList.contains('sm:inline-flex')).toBe(true)
+
+    const mobileAddButton = document.querySelector<HTMLButtonElement>('#page-header-actions [data-testid="agent-list-mobile-add-button"]')
+    expect(mobileAddButton).not.toBeNull()
+    expect(mobileAddButton?.textContent).toContain('添加代理')
+    expect(mobileAddButton?.classList.contains('w-full')).toBe(true)
+    expect(mobileAddButton?.classList.contains('sm:hidden')).toBe(true)
+
+    mobileAddButton?.click()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('配置代理商基本信息、等级和授权应用')
+  })
+
   it('reloads agents with keyword and status filters', async () => {
     setupAppStore()
     const wrapper = await mountAgentList()

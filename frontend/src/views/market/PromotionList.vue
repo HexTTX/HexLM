@@ -33,6 +33,7 @@ import { getErrorMessage, getErrorStatus } from '@/utils/errors';
 const toast = useToast();
 const appStore = useAppStore();
 const hasAppHeaderActions = typeof document !== 'undefined' && document.getElementById('app-header-actions') !== null;
+const hasAppFilterActions = typeof document !== 'undefined' && document.getElementById('app-filter-actions') !== null;
 
 const { moduleDisabled, moduleLoading, checkModuleStatus, goToAppConfig } = useModuleGate({
     disabledWhen: app => !app.market_enabled || !app.promotion_enabled,
@@ -484,10 +485,30 @@ const showHelp = () => {
                 <Button size="sm" variant="outline" class="hidden h-8 text-xs sm:inline-flex" :disabled="isRefreshing || !appStore.currentAppId" @click="refreshPromotions">
                     <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': isRefreshing }" /> 刷新
                 </Button>
-                <Button v-if="filteredPromotions.length > 0" size="sm" class="h-8 text-xs" @click="openEditDialog()">
+                <Button
+                    v-if="filteredPromotions.length > 0"
+                    data-testid="promotion-desktop-create-button"
+                    size="sm"
+                    class="hidden h-8 text-xs sm:inline-flex"
+                    @click="openEditDialog()"
+                >
                     <Plus class="w-3.5 h-3.5 mr-1.5" /> 创建活动
                 </Button>
             </div>
+        </Teleport>
+
+        <Teleport v-if="hasAppFilterActions" to="#app-filter-actions" defer>
+            <TooltipButton
+                v-if="filteredPromotions.length > 0"
+                data-testid="promotion-mobile-create-button"
+                label="创建活动"
+                variant="default"
+                size="icon"
+                class="h-8 w-8 !flex-none sm:hidden"
+                @click="openEditDialog()"
+            >
+                <Plus class="w-3.5 h-3.5" />
+            </TooltipButton>
         </Teleport>
 
         <Teleport v-if="hasAppHeaderActions" to="#app-header-actions" defer>

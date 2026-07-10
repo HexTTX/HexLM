@@ -300,11 +300,26 @@ const showHelp = () => {
 
         <!-- Teleport 按钮和帮助到 Tabs 右侧 -->
         <Teleport to="#page-header-actions">
-            <div class="flex items-center gap-2">
+            <div class="flex w-full items-center gap-2 sm:w-auto">
                 <Button size="sm" variant="outline" class="hidden h-8 text-xs sm:inline-flex" @click="refreshAgents" :disabled="isRefreshing">
                     <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': isRefreshing }" /> 刷新
                 </Button>
-                <Button v-if="filteredAgents.length > 0" size="sm" class="h-8 text-xs" @click="openEditDialog()">
+                <Button
+                    v-if="filteredAgents.length > 0"
+                    data-testid="agent-list-desktop-add-button"
+                    size="sm"
+                    class="hidden h-8 text-xs sm:inline-flex"
+                    @click="openEditDialog()"
+                >
+                    <Plus class="w-3.5 h-3.5 mr-1.5" /> 添加代理
+                </Button>
+                <Button
+                    v-if="filteredAgents.length > 0"
+                    data-testid="agent-list-mobile-add-button"
+                    size="sm"
+                    class="h-8 w-full sm:hidden"
+                    @click="openEditDialog()"
+                >
                     <Plus class="w-3.5 h-3.5 mr-1.5" /> 添加代理
                 </Button>
             </div>

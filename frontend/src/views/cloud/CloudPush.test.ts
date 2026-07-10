@@ -266,6 +266,12 @@ function teleportedButtonByText(text: string) {
   return button
 }
 
+function filterActionButtonByLabel(label: string) {
+  const button = document.querySelector<HTMLButtonElement>(`#app-filter-actions button[aria-label="${label}"]`)
+  if (!button) throw new Error(`Filter action button not found: ${label}`)
+  return button
+}
+
 function cardByText(wrapper: ReturnType<typeof mount>, ...texts: string[]) {
   const card = wrapper.findAll('.cursor-pointer')
     .filter(item => texts.every(text => item.text().includes(text)))
@@ -388,6 +394,26 @@ describe('CloudPush', () => {
     expect(wrapper.text()).toContain('已计划')
     expect(wrapper.text()).toContain('待发送命令')
     expect(wrapper.text()).toContain('命令')
+  })
+
+  it('places an icon-only create action after the app selector on mobile', async () => {
+    setupCurrentApp()
+    const wrapper = await mountCloudPush()
+
+    const desktopCreateButton = document.querySelector<HTMLButtonElement>('#page-header-actions [data-testid="cloud-push-desktop-create-button"]')
+    expect(desktopCreateButton).not.toBeNull()
+    expect(desktopCreateButton?.classList.contains('hidden')).toBe(true)
+    expect(desktopCreateButton?.classList.contains('sm:inline-flex')).toBe(true)
+
+    const mobileCreateButton = filterActionButtonByLabel('新建推送')
+    expect(mobileCreateButton.closest('#app-filter-actions')).not.toBeNull()
+    expect(mobileCreateButton.classList.contains('sm:hidden')).toBe(true)
+    expect(mobileCreateButton.textContent?.trim()).toBe('')
+
+    mobileCreateButton.click()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('配置推送标题、内容和目标范围')
   })
 
   it('filters pushes by keyword and status', async () => {

@@ -160,6 +160,12 @@ function teleportedButtonByText(text: string) {
   return button
 }
 
+function filterActionButtonByLabel(label: string) {
+  const button = document.querySelector<HTMLButtonElement>(`#app-filter-actions button[aria-label="${label}"]`)
+  if (!button) throw new Error(`Filter action button not found: ${label}`)
+  return button
+}
+
 function cardByText(wrapper: ReturnType<typeof mount>, ...texts: string[]) {
   const card = wrapper.findAll('div')
     .filter(item =>
@@ -269,6 +275,26 @@ describe('CloudFunctions', () => {
     expect(wrapper.text()).toContain('暂不支持')
     expect(wrapper.text()).not.toContain('Lua')
     expect(wrapper.text()).toContain('定时触发')
+  })
+
+  it('places an icon-only create action after the app selector on mobile', async () => {
+    setupCurrentApp()
+    const wrapper = await mountCloudFunctions()
+
+    const desktopCreateButton = document.querySelector<HTMLButtonElement>('#page-header-actions [data-testid="cloud-functions-desktop-create-button"]')
+    expect(desktopCreateButton).not.toBeNull()
+    expect(desktopCreateButton?.classList.contains('hidden')).toBe(true)
+    expect(desktopCreateButton?.classList.contains('sm:inline-flex')).toBe(true)
+
+    const mobileCreateButton = filterActionButtonByLabel('创建函数')
+    expect(mobileCreateButton.closest('#app-filter-actions')).not.toBeNull()
+    expect(mobileCreateButton.classList.contains('sm:hidden')).toBe(true)
+    expect(mobileCreateButton.textContent?.trim()).toBe('')
+
+    mobileCreateButton.click()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('配置云函数的基本信息和运行环境')
   })
 
   it('filters functions by keyword and status', async () => {

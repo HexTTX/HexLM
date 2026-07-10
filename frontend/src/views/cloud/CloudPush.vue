@@ -35,6 +35,7 @@ import type { Component } from 'vue';
 const toast = useToast();
 const appStore = useAppStore();
 const hasAppHeaderActions = typeof document !== 'undefined' && document.getElementById('app-header-actions') !== null;
+const hasAppFilterActions = typeof document !== 'undefined' && document.getElementById('app-filter-actions') !== null;
 
 const { moduleDisabled, moduleLoading, checkModuleStatus, goToAppConfig } = useModuleGate({
     disabledWhen: app => !app.cloud_enabled,
@@ -422,10 +423,30 @@ onMounted(() => {
                 <Button size="sm" variant="outline" class="hidden h-8 text-xs sm:inline-flex" :disabled="isRefreshing || !appStore.currentAppId" @click="refreshMessages">
                     <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': isRefreshing }" /> 刷新
                 </Button>
-                <Button v-if="filteredMessages.length > 0" size="sm" class="h-8 text-xs" @click="openCreateDialog">
+                <Button
+                    v-if="filteredMessages.length > 0"
+                    data-testid="cloud-push-desktop-create-button"
+                    size="sm"
+                    class="hidden h-8 text-xs sm:inline-flex"
+                    @click="openCreateDialog"
+                >
                     <Plus class="w-3.5 h-3.5 mr-1.5" /> 新建推送
                 </Button>
             </div>
+        </Teleport>
+
+        <Teleport v-if="hasAppFilterActions" to="#app-filter-actions" defer>
+            <TooltipButton
+                v-if="filteredMessages.length > 0"
+                data-testid="cloud-push-mobile-create-button"
+                label="新建推送"
+                variant="default"
+                size="icon"
+                class="h-8 w-8 !flex-none sm:hidden"
+                @click="openCreateDialog"
+            >
+                <Plus class="w-3.5 h-3.5" />
+            </TooltipButton>
         </Teleport>
 
         <Teleport v-if="hasAppHeaderActions" to="#app-header-actions" defer>

@@ -34,6 +34,7 @@ import type { Component } from 'vue';
 const toast = useToast();
 const appStore = useAppStore();
 const hasAppHeaderActions = typeof document !== 'undefined' && document.getElementById('app-header-actions') !== null;
+const hasAppFilterActions = typeof document !== 'undefined' && document.getElementById('app-filter-actions') !== null;
 
 const CLOUD_FUNCTION_MAX_CODE_BYTES = 64 * 1024;
 const CLOUD_FUNCTION_MAX_TIMEOUT_SECONDS = 30;
@@ -405,10 +406,30 @@ onMounted(() => {
                 <Button size="sm" variant="outline" class="hidden h-8 text-xs sm:inline-flex" :disabled="isRefreshing || !appStore.currentAppId" @click="refreshFunctions">
                     <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': isRefreshing }" /> 刷新
                 </Button>
-                <Button v-if="filteredFunctions.length > 0" size="sm" class="h-8 text-xs" @click="openEditDialog()">
+                <Button
+                    v-if="filteredFunctions.length > 0"
+                    data-testid="cloud-functions-desktop-create-button"
+                    size="sm"
+                    class="hidden h-8 text-xs sm:inline-flex"
+                    @click="openEditDialog()"
+                >
                     <Plus class="w-3.5 h-3.5 mr-1.5" /> 创建函数
                 </Button>
             </div>
+        </Teleport>
+
+        <Teleport v-if="hasAppFilterActions" to="#app-filter-actions" defer>
+            <TooltipButton
+                v-if="filteredFunctions.length > 0"
+                data-testid="cloud-functions-mobile-create-button"
+                label="创建函数"
+                variant="default"
+                size="icon"
+                class="h-8 w-8 !flex-none sm:hidden"
+                @click="openEditDialog()"
+            >
+                <Plus class="w-3.5 h-3.5" />
+            </TooltipButton>
         </Teleport>
 
         <Teleport v-if="hasAppHeaderActions" to="#app-header-actions" defer>
