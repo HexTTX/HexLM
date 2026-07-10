@@ -529,6 +529,32 @@ describe('AgentList', () => {
     expect(mockedApiGet).toHaveBeenCalledWith('agents', { params: {} })
   })
 
+  it('adapts the agent editor dialog for mobile', async () => {
+    setupAppStore()
+    const wrapper = await mountAgentList()
+
+    await exactButtonByText(wrapper, '编辑').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="agent-edit-dialog"]').classes()).toContain('max-sm:grid-rows-[auto_minmax(0,1fr)_auto]')
+    expect(wrapper.get('[data-testid="agent-edit-scroll-area"]').classes()).toEqual(expect.arrayContaining([
+      'min-h-0',
+      'overflow-y-auto',
+      'max-sm:max-h-none'
+    ]))
+    expect(wrapper.get('[data-testid="agent-edit-basic-panel"]').classes()).toContain('max-sm:pt-3')
+    expect(wrapper.get('[data-testid="agent-edit-account-panel"]').classes()).toContain('max-sm:pt-3')
+    expect(wrapper.get('[data-testid="agent-edit-basic-fields"]').classes()).toContain('grid-cols-2')
+    expect(wrapper.get('[data-testid="agent-edit-account-fields"]').classes()).toContain('grid-cols-2')
+    expect(wrapper.get('[data-testid="agent-edit-footer"]').classes()).toEqual(expect.arrayContaining([
+      'shrink-0',
+      'max-sm:flex-row',
+      'max-sm:justify-between'
+    ]))
+    expect(exactButtonByText(wrapper, '保存').classes()).toContain('max-sm:order-1')
+    expect(exactButtonByText(wrapper, '取消').classes()).toContain('max-sm:order-2')
+  })
+
   it('rejects weak edited agent password before submitting', async () => {
     setupAppStore()
     const wrapper = await mountAgentList()

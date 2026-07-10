@@ -461,7 +461,7 @@ const showHelp = () => {
 
     <!-- 编辑代理商弹窗 -->
     <Dialog :open="editDialogOpen" @update:open="v => editDialogOpen = v">
-        <DialogContent class="max-w-[620px]">
+        <DialogContent data-testid="agent-edit-dialog" class="max-w-[620px] max-sm:grid-rows-[auto_minmax(0,1fr)_auto] max-sm:gap-3 max-sm:overflow-hidden max-sm:p-3">
             <DialogHeader>
                 <DialogTitle class="flex items-center">
                     <Users class="w-5 h-5 mr-2 text-primary" />
@@ -469,9 +469,9 @@ const showHelp = () => {
                 </DialogTitle>
                 <DialogDescription>配置代理商基本信息、等级和授权应用</DialogDescription>
             </DialogHeader>
-            <div class="max-h-[72vh] space-y-3 overflow-y-auto pr-1">
-                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
-                    <div class="grid gap-2 sm:grid-cols-2">
+            <div data-testid="agent-edit-scroll-area" class="max-h-[72vh] min-h-0 space-y-3 overflow-y-auto pr-1 max-sm:max-h-none max-sm:space-y-2">
+                <div data-testid="agent-edit-basic-panel" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 max-sm:pt-3">
+                    <div data-testid="agent-edit-basic-fields" class="grid grid-cols-2 gap-2 sm:grid-cols-2">
                         <div class="space-y-1.5">
                             <Label class="block text-xs font-bold opacity-70 uppercase">代理名称</Label>
                             <Input v-model="editingAgent.name" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" placeholder="代理商名称" />
@@ -480,11 +480,11 @@ const showHelp = () => {
                             <Label class="block text-xs font-bold opacity-70 uppercase">联系人</Label>
                             <Input v-model="editingAgent.contact" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" placeholder="联系人姓名" />
                         </div>
-                        <div class="space-y-1.5">
+                        <div class="space-y-1.5 max-sm:col-span-2">
                             <Label class="block text-xs font-bold opacity-70 uppercase">联系电话</Label>
                             <Input v-model="editingAgent.phone" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" placeholder="手机号码" />
                         </div>
-                        <div class="space-y-1.5">
+                        <div class="space-y-1.5 max-sm:col-span-2">
                             <Label class="block text-xs font-bold opacity-70 uppercase">邮箱</Label>
                             <Input v-model="editingAgent.email" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" placeholder="电子邮箱" />
                         </div>
@@ -494,7 +494,7 @@ const showHelp = () => {
                     </span>
                 </div>
 
-                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
+                <div data-testid="agent-edit-account-panel" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 max-sm:pt-3">
                     <div class="space-y-3">
                         <div class="grid gap-2 sm:grid-cols-2">
                             <div class="space-y-1.5">
@@ -511,7 +511,7 @@ const showHelp = () => {
                                 <p class="text-[11px] text-muted-foreground">新建后默认可登录，如需审核可改成待审核</p>
                             </div>
                         </div>
-                        <div class="grid gap-2 sm:grid-cols-3">
+                        <div data-testid="agent-edit-account-fields" class="grid grid-cols-2 gap-2 sm:grid-cols-3">
                             <div class="space-y-1.5">
                                 <Label class="block text-xs font-bold opacity-70 uppercase">代理等级</Label>
                                 <Select v-model="editingAgent.level">
@@ -534,7 +534,7 @@ const showHelp = () => {
                                     </SelectContent>
                                 </Select>
                             </div>
-                            <div class="space-y-1.5">
+                            <div class="space-y-1.5 max-sm:col-span-2">
                                 <Label class="block text-xs font-bold opacity-70 uppercase">佣金比例(%)</Label>
                                 <Input type="number" v-model.number="editingAgent.commission_rate" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
                             </div>
@@ -582,9 +582,9 @@ const showHelp = () => {
                     </span>
                 </div>
             </div>
-            <DialogFooter>
-                <Button variant="outline" @click="editDialogOpen = false">取消</Button>
-                <Button @click="saveAgent" :disabled="saving">
+            <DialogFooter data-testid="agent-edit-footer" class="shrink-0 max-sm:flex-row max-sm:justify-between max-sm:gap-3">
+                <Button variant="outline" class="max-sm:order-2 max-sm:flex-1" @click="editDialogOpen = false">取消</Button>
+                <Button class="max-sm:order-1 max-sm:flex-1" @click="saveAgent" :disabled="saving">
                     <Loader2 v-if="saving" class="w-4 h-4 mr-2 animate-spin" />
                     保存
                 </Button>
