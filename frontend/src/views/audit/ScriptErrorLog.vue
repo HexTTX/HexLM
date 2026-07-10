@@ -15,6 +15,7 @@ import IPLocationText from '@/components/IPLocationText.vue';
 import ThemedTooltipText from '@/components/ThemedTooltipText.vue';
 import {
   AlertTriangle,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Download,
@@ -85,6 +86,7 @@ const levelFilter = ref('all');
 const moduleFilter = ref('');
 const detailDialogOpen = ref(false);
 const viewingLog = ref<ScriptErrorLog | null>(null);
+const expandedErrorId = ref<number | null>(null);
 const levelOptions = [
   { v: 'all', l: '全部' },
   { v: 'warn', l: '警告' },
@@ -177,6 +179,10 @@ const refreshLogs = async () => {
 const viewDetail = (log: ScriptErrorLog) => {
   viewingLog.value = log;
   detailDialogOpen.value = true;
+};
+
+const toggleErrorDetail = (id: number) => {
+  expandedErrorId.value = expandedErrorId.value === id ? null : id;
 };
 
 const csvEscape = (value: unknown) => `"${String(value ?? '').replace(/"/g, '""')}"`;
@@ -358,7 +364,80 @@ onMounted(async () => {
 
     <ListEmptyState v-if="!hasActiveApp" :icon="AlertTriangle" message="暂无数据，请先创建应用" compact />
 
-    <Card v-else class="shadow-none border-muted">
+    <div v-else-if="loading" class="py-12 sm:hidden">
+      <ListEmptyState :icon="AlertTriangle" message="正在加载脚本错误日志" compact />
+    </div>
+
+    <div v-else-if="loadError && logs.length === 0" class="py-12 sm:hidden">
+      <ListEmptyState :icon="AlertTriangle" :message="loadError" compact>
+        <Button variant="outline" size="sm" class="h-8 text-xs" @click="refreshLogs">
+          <RefreshCw class="mr-1.5 h-3.5 w-3.5" />
+          重新加载
+        </Button>
+      </ListEmptyState>
+    </div>
+
+    <ListEmptyState v-else-if="logs.length === 0" :icon="AlertTriangle" message="暂无脚本错误日志" compact class="sm:hidden" />
+
+    <div v-else class="space-y-2 sm:hidden">
+      <div
+        v-for="log in logs"
+        :key="log.id"
+        data-testid="script-error-mobile-card"
+        role="button"
+        tabindex="0"
+        class="w-full overflow-hidden rounded-lg border bg-card p-3 text-left transition-colors hover:bg-muted/30 sm:hidden"
+        @click="toggleErrorDetail(log.id)"
+        @keydown.enter.prevent="toggleErrorDetail(log.id)"
+        @keydown.space.prevent="toggleErrorDetail(log.id)"
+      >
+        <div class="flex min-w-0 items-start gap-2">
+          <div class="min-w-0 flex-1">
+            <div class="flex min-w-0 items-center gap-2">
+              <Badge variant="outline" :class="cn('shrink-0 text-[10px]', levelMeta[log.level]?.badge || 'border-muted text-muted-foreground')">
+                <span class="mr-1.5 h-1.5 w-1.5 rounded-full" :class="levelMeta[log.level]?.dot || 'bg-muted-foreground'" />
+                {{ levelMeta[log.level]?.label || log.level || '-' }}
+              </Badge>
+              <span class="truncate text-xs text-muted-foreground">{{ log.module || '-' }}</span>
+              <span v-if="log.error_code" class="truncate text-xs text-muted-foreground">{{ log.error_code }}</span>
+            </div>
+            <p class="mt-2 break-words text-sm font-medium">{{ log.message || '-' }}</p>
+          </div>
+          <ChevronDown class="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground transition-transform" :class="{ 'rotate-180': expandedErrorId === log.id }" />
+        </div>
+        <p class="mt-2 text-xs text-muted-foreground">{{ formatDateTime(log.created_at) }}</p>
+
+        <div v-if="expandedErrorId === log.id" class="mt-3 space-y-3 border-t pt-3 text-xs">
+          <div class="grid grid-cols-2 gap-x-3 gap-y-2">
+            <div class="min-w-0">
+              <p class="text-muted-foreground">文件位置</p>
+              <p class="mt-0.5 truncate">{{ log.file_name || '-' }}{{ log.line_no ? `:${log.line_no}:${log.column_no || 0}` : '' }}</p>
+            </div>
+            <div class="min-w-0">
+              <p class="text-muted-foreground">关联用户</p>
+              <p class="mt-0.5 truncate">{{ log.username || '-' }}</p>
+            </div>
+            <div class="min-w-0">
+              <p class="text-muted-foreground">设备 ID</p>
+              <p class="mt-0.5 truncate font-mono">{{ log.device_id || '-' }}</p>
+            </div>
+            <div class="min-w-0">
+              <p class="text-muted-foreground">客户端版本</p>
+              <p class="mt-0.5 truncate">{{ log.client_version || log.device_info || '-' }}</p>
+            </div>
+          </div>
+          <pre v-if="log.stack" class="max-h-32 overflow-auto whitespace-pre-wrap break-words rounded-md border bg-muted/20 p-2 text-xs">{{ log.stack }}</pre>
+          <div class="flex justify-end">
+            <Button variant="ghost" size="sm" class="h-7 px-2 text-xs" @click.stop="viewDetail(log)">
+              <Eye class="mr-1 h-3.5 w-3.5" />
+              查看完整详情
+            </Button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <Card v-if="loading || loadError || logs.length > 0" class="hidden shadow-none border-muted sm:block">
       <CardContent class="p-0">
         <div class="overflow-x-auto">
         <table class="w-full">

@@ -270,6 +270,27 @@ describe('ScriptErrorLog', () => {
     expect(wrapper.get('[data-testid="script-error-page"]').classes()).toEqual(expect.arrayContaining(['p-3', 'md:p-4']))
   })
 
+  it('renders compact mobile error cards with a single expanded detail', async () => {
+    setupCurrentApp()
+    const wrapper = await mountScriptErrorLog()
+
+    const cards = wrapper.findAll('[data-testid="script-error-mobile-card"]')
+    expect(cards).toHaveLength(2)
+    expect(cards[0].classes()).toContain('sm:hidden')
+    expect(cards[0].text()).toContain('支付脚本异常')
+    expect(cards[0].text()).toContain('异常')
+    expect(cards[0].text()).toContain('payment')
+    expect(wrapper.text()).not.toContain('Error: 支付失败')
+
+    await cards[0].trigger('click')
+    expect(wrapper.text()).toContain('Error: 支付失败')
+    expect(wrapper.text()).toContain('pay.js:42:7')
+
+    await cards[1].trigger('click')
+    expect(wrapper.text()).not.toContain('Error: 支付失败')
+    expect(cards[1].text()).toContain('license.js')
+  })
+
   it('adapts script error toolbar actions and filters for mobile only', async () => {
     setupCurrentApp()
     const wrapper = await mountScriptErrorLog()
