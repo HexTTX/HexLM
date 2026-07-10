@@ -31,7 +31,7 @@ import StaleDataAlert from '@/components/StaleDataAlert.vue';
 import { useModuleGate } from '@/composables/useModuleGate';
 import api from '@/lib/axios';
 import { getErrorMessage } from '@/utils/errors';
-import { accountPasswordMaxLength, accountPasswordPolicyHint, validateAccountPassword } from '@/utils/passwordPolicy';
+import { accountPasswordMaxLength, validateAccountPassword } from '@/utils/passwordPolicy';
 
 const toast = useToast();
 const appStore = useAppStore();
@@ -462,15 +462,14 @@ const showHelp = () => {
     <!-- 编辑代理商弹窗 -->
     <Dialog :open="editDialogOpen" @update:open="v => editDialogOpen = v">
         <DialogContent data-testid="agent-edit-dialog" class="max-w-[620px] max-sm:grid-rows-[auto_minmax(0,1fr)_auto] max-sm:gap-3 max-sm:overflow-hidden max-sm:p-3">
-            <DialogHeader>
+            <DialogHeader data-testid="agent-edit-header" class="-mb-1">
                 <DialogTitle class="flex items-center">
                     <Users class="w-5 h-5 mr-2 text-primary" />
                     {{ isNewAgent ? '添加代理商' : '编辑代理商' }}
                 </DialogTitle>
-                <DialogDescription>配置代理商基本信息、等级和授权应用</DialogDescription>
             </DialogHeader>
             <div data-testid="agent-edit-scroll-area" class="max-h-[72vh] min-h-0 space-y-3 overflow-y-auto pr-1 max-sm:max-h-none max-sm:space-y-2">
-                <div data-testid="agent-edit-basic-panel" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 max-sm:pt-3">
+                <div data-testid="agent-edit-basic-panel" class="rounded-lg border border-border/60 bg-muted/10 p-3">
                     <div data-testid="agent-edit-basic-fields" class="grid grid-cols-2 gap-2 sm:grid-cols-2">
                         <div class="space-y-1.5">
                             <Label class="block text-xs font-bold opacity-70 uppercase">代理名称</Label>
@@ -489,26 +488,18 @@ const showHelp = () => {
                             <Input v-model="editingAgent.email" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" placeholder="电子邮箱" />
                         </div>
                     </div>
-                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary">
-                        基础信息
-                    </span>
                 </div>
 
-                <div data-testid="agent-edit-account-panel" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 max-sm:pt-3">
+                <div data-testid="agent-edit-account-panel" class="rounded-lg border border-border/60 bg-muted/10 p-3">
                     <div class="space-y-3">
                         <div class="grid gap-2 sm:grid-cols-2">
                             <div class="space-y-1.5">
                                 <Label class="block text-xs font-bold opacity-70 uppercase">登录账号</Label>
                                 <Input v-model="editingAgent.username" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" placeholder="代理登录账号" />
-                                <p class="text-[11px] text-muted-foreground">必须全局唯一，不能与管理员账号重名</p>
                             </div>
                             <div class="space-y-1.5">
-                                <div class="flex items-center justify-between gap-2">
-                                    <Label class="block text-xs font-bold opacity-70 uppercase">登录密码</Label>
-                                    <span class="text-[11px] text-muted-foreground">{{ accountPasswordPolicyHint }}</span>
-                                </div>
+                                <Label class="block text-xs font-bold opacity-70 uppercase">登录密码</Label>
                                 <Input v-model="editingAgent.password" type="password" data-testid="agent-password-input" :maxlength="accountPasswordMaxLength" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" :placeholder="isNewAgent ? '' : '留空则不修改'" />
-                                <p class="text-[11px] text-muted-foreground">新建后默认可登录，如需审核可改成待审核</p>
                             </div>
                         </div>
                         <div data-testid="agent-edit-account-fields" class="grid grid-cols-2 gap-2 sm:grid-cols-3">
@@ -540,12 +531,9 @@ const showHelp = () => {
                             </div>
                         </div>
                     </div>
-                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-cyan-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-cyan-600 dark:text-cyan-400">
-                        账户设置
-                    </span>
                 </div>
 
-                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-9">
+                <div class="rounded-lg border border-border/60 bg-muted/10 p-3">
                     <div class="mb-3 flex items-center justify-between gap-2">
                         <Label class="flex items-center text-xs font-bold opacity-70 uppercase">
                             <Package class="mr-1.5 h-3.5 w-3.5" /> 授权应用
@@ -577,9 +565,6 @@ const showHelp = () => {
                             <span class="min-w-0 truncate text-sm">{{ app.name }}</span>
                         </button>
                     </div>
-                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-amber-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-amber-600 dark:text-amber-400">
-                        授权应用
-                    </span>
                 </div>
             </div>
             <DialogFooter data-testid="agent-edit-footer" class="shrink-0 max-sm:flex-row max-sm:justify-between max-sm:gap-3">

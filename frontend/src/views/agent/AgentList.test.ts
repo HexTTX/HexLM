@@ -266,7 +266,7 @@ describe('AgentList', () => {
     mobileAddButton?.click()
     await flushPromises()
 
-    expect(wrapper.text()).toContain('配置代理商基本信息、等级和授权应用')
+    expect(wrapper.text()).not.toContain('配置代理商基本信息、等级和授权应用')
   })
 
   it('reloads agents with keyword and status filters', async () => {
@@ -348,7 +348,7 @@ describe('AgentList', () => {
 
     await wrapper.get<HTMLInputElement>('input[placeholder="代理商名称"]').setValue('New Agent')
     await wrapper.get<HTMLInputElement>('input[placeholder="代理登录账号"]').setValue('new_agent')
-    expect(wrapper.text()).toContain('8-16 位，需包含大写字母、小写字母和数字')
+    expect(wrapper.text()).not.toContain('8-16 位，需包含大写字母、小写字母和数字')
     expect(agentPasswordInput(wrapper).attributes('placeholder')).not.toBe('8-16 位，需包含大写字母、小写字母和数字')
     await agentPasswordInput(wrapper).setValue('Agent123')
     await exactButtonByText(wrapper, '保存').trigger('click')
@@ -537,13 +537,18 @@ describe('AgentList', () => {
     await flushPromises()
 
     expect(wrapper.get('[data-testid="agent-edit-dialog"]').classes()).toContain('max-sm:grid-rows-[auto_minmax(0,1fr)_auto]')
+    expect(wrapper.get('[data-testid="agent-edit-header"]').classes()).toContain('-mb-1')
+    expect(wrapper.find('[data-testid="agent-edit-description"]').exists()).toBe(false)
     expect(wrapper.get('[data-testid="agent-edit-scroll-area"]').classes()).toEqual(expect.arrayContaining([
       'min-h-0',
       'overflow-y-auto',
       'max-sm:max-h-none'
     ]))
-    expect(wrapper.get('[data-testid="agent-edit-basic-panel"]').classes()).toContain('max-sm:pt-3')
-    expect(wrapper.get('[data-testid="agent-edit-account-panel"]').classes()).toContain('max-sm:pt-3')
+    expect(wrapper.get('[data-testid="agent-edit-basic-panel"]').classes()).toContain('p-3')
+    expect(wrapper.get('[data-testid="agent-edit-account-panel"]').classes()).toContain('p-3')
+    expect(wrapper.find('[data-testid="agent-edit-basic-label"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="agent-edit-account-label"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="agent-edit-apps-label"]').exists()).toBe(false)
     expect(wrapper.get('[data-testid="agent-edit-basic-fields"]').classes()).toContain('grid-cols-2')
     expect(wrapper.get('[data-testid="agent-edit-account-fields"]').classes()).toContain('grid-cols-2')
     expect(wrapper.get('[data-testid="agent-edit-footer"]').classes()).toEqual(expect.arrayContaining([
