@@ -121,10 +121,15 @@
           <div class="flex min-w-0 items-start gap-2">
             <div class="min-w-0 flex-1">
               <p class="truncate font-mono text-sm font-medium text-foreground">{{ record.order_no }}</p>
-              <p class="mt-1 truncate text-xs text-muted-foreground">{{ record.product_name || '-' }} · {{ getProductTypeLabel(record.product_type) }}</p>
             </div>
             <Badge class="shrink-0" :class="getStatusStyle(record.status)">{{ getStatusLabel(record.status) }}</Badge>
             <ChevronDown class="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground transition-transform" :class="{ 'rotate-180': expandedRecordKey === getRecordKey(record) }" />
+          </div>
+          <div data-testid="sales-flow-mobile-product-row" class="mt-1 flex w-full min-w-0 items-center justify-between gap-1">
+            <p class="min-w-0 flex-1 truncate text-xs text-muted-foreground">{{ record.product_name || '-' }} · {{ getProductTypeLabel(record.product_type) }}</p>
+            <TooltipButton data-testid="sales-flow-mobile-detail-button" label="查看完整详情" variant="ghost" size="icon" class="h-6 w-6 shrink-0" @click.stop="viewDetail(record)">
+              <Eye class="h-3.5 w-3.5" />
+            </TooltipButton>
           </div>
           <div class="mt-2 flex items-center justify-between gap-3">
             <p class="text-sm font-medium text-red-500">-¥{{ Number(record.total_price || 0).toFixed(2) }}</p>
@@ -147,12 +152,6 @@
                 <p class="mt-0.5 break-words">{{ record.admin_remark }}</p>
               </div>
             </div>
-            <div class="flex justify-end">
-              <Button variant="ghost" size="sm" class="h-7 px-2 text-xs" @click.stop="viewDetail(record)">
-                <Eye class="mr-1 h-3.5 w-3.5" />
-                查看完整详情
-              </Button>
-            </div>
           </div>
         </template>
 
@@ -160,10 +159,15 @@
           <div class="flex min-w-0 items-start gap-2">
             <div class="min-w-0 flex-1">
               <p class="truncate font-mono text-sm font-medium text-foreground">{{ record.order_no || '-' }}</p>
-              <p class="mt-1 truncate text-xs text-muted-foreground">{{ getOrderTypeLabel(record.order_type) }} · {{ record.product_name || '-' }}</p>
             </div>
             <Badge class="shrink-0" :class="getStatusStyle(record.status)">{{ getStatusLabel(record.status) }}</Badge>
             <ChevronDown class="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground transition-transform" :class="{ 'rotate-180': expandedRecordKey === getRecordKey(record) }" />
+          </div>
+          <div data-testid="sales-flow-mobile-product-row" class="mt-1 flex w-full min-w-0 items-center justify-between gap-1">
+            <p class="min-w-0 flex-1 truncate text-xs text-muted-foreground">{{ getOrderTypeLabel(record.order_type) }} · {{ record.product_name || '-' }}</p>
+            <TooltipButton data-testid="sales-flow-mobile-detail-button" label="查看完整详情" variant="ghost" size="icon" class="h-6 w-6 shrink-0" @click.stop="viewDetail(record)">
+              <Eye class="h-3.5 w-3.5" />
+            </TooltipButton>
           </div>
           <div class="mt-2 flex min-w-0 items-center justify-between gap-3 text-xs">
             <span class="truncate text-muted-foreground">{{ record.buyer_name || '-' }} · {{ getPaymentLabel(record.payment_method, record.payment_channel) }}</span>
@@ -188,12 +192,6 @@
                 <p class="text-muted-foreground">订单类型</p>
                 <p class="mt-0.5">{{ getOrderTypeLabel(record.order_type) }}</p>
               </div>
-            </div>
-            <div class="flex justify-end">
-              <Button variant="ghost" size="sm" class="h-7 px-2 text-xs" @click.stop="viewDetail(record)">
-                <Eye class="mr-1 h-3.5 w-3.5" />
-                查看完整详情
-              </Button>
             </div>
           </div>
         </template>

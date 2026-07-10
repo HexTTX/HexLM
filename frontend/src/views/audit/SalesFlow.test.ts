@@ -316,6 +316,13 @@ describe('SalesFlow', () => {
     expect(cards[0].text()).toContain('利润 ¥35.00 / 佣金 ¥12.00')
     expect(cards[0].text()).not.toContain('买家 ID')
 
+    const detailButton = cards[0].get('[data-testid="sales-flow-mobile-detail-button"]')
+    expect(detailButton.element.parentElement?.getAttribute('data-testid')).toBe('sales-flow-mobile-product-row')
+    expect(cards[0].get('[data-testid="sales-flow-mobile-product-row"]').classes()).toEqual(expect.arrayContaining(['w-full', 'justify-between']))
+    await detailButton.trigger('click')
+    expect(wrapper.text()).toContain('销售记录详情')
+    expect(cards[0].text()).not.toContain('买家 ID')
+
     await cards[0].trigger('click')
     expect(cards[0].text()).toContain('买家 ID')
     expect(cards[0].text()).toContain('buyer-1')

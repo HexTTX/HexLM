@@ -290,6 +290,9 @@ describe('OperationLog', () => {
     expect(cards[0].text()).toContain('重置密码')
     expect(cards[0].text()).toContain('成功')
     expect(cards[0].text()).not.toContain('目标 ID')
+    const actions = cards[0].get('[data-testid="operation-log-mobile-actions"]')
+    expect(actions.classes()).toEqual(expect.arrayContaining(['flex-col', 'items-center']))
+    expect(actions.get('[data-testid="operation-log-mobile-detail-button"]').exists()).toBe(true)
 
     await cards[0].trigger('click')
     expect(cards[0].text()).toContain('目标 ID')

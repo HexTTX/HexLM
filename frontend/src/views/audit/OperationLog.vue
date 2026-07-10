@@ -191,7 +191,19 @@
                 <component :is="log.success ? CheckCircle : XCircle" class="h-4 w-4" />
                 <span>{{ log.success ? '成功' : '失败' }}</span>
               </div>
-              <ChevronDown class="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground transition-transform" :class="{ 'rotate-180': expandedLogId === log.log_id }" />
+              <div data-testid="operation-log-mobile-actions" class="flex shrink-0 flex-col items-center gap-1">
+                <ChevronDown class="h-4 w-4 text-muted-foreground transition-transform" :class="{ 'rotate-180': expandedLogId === log.log_id }" />
+                <TooltipButton
+                  data-testid="operation-log-mobile-detail-button"
+                  label="查看完整详情"
+                  variant="ghost"
+                  size="icon"
+                  class="h-6 w-6"
+                  @click.stop="viewDetail(log)"
+                >
+                  <Eye class="h-3.5 w-3.5" />
+                </TooltipButton>
+              </div>
             </div>
             <div class="mt-2 flex min-w-0 justify-between gap-3 text-xs text-muted-foreground">
               <span class="truncate">{{ getOperatorLabel(log) }}</span>
@@ -210,12 +222,6 @@
                 </div>
               </div>
               <p v-if="log.error" class="break-words rounded-md border border-red-500/20 bg-red-500/10 p-2 text-red-500">{{ log.error }}</p>
-              <div class="flex justify-end">
-                <Button variant="ghost" size="sm" class="h-7 px-2 text-xs" @click.stop="viewDetail(log)">
-                  <Eye class="mr-1 h-3.5 w-3.5" />
-                  查看完整详情
-                </Button>
-              </div>
             </div>
           </div>
         </div>

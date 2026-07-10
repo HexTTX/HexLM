@@ -281,6 +281,11 @@ describe('ScriptErrorLog', () => {
     expect(cards[0].text()).toContain('异常')
     expect(cards[0].text()).toContain('payment')
     expect(wrapper.text()).not.toContain('Error: 支付失败')
+    const summaryRow = cards[0].get('[data-testid="script-error-mobile-summary-row"]')
+    expect(summaryRow.text()).toContain('支付脚本异常')
+    const actions = cards[0].get('[data-testid="script-error-mobile-actions"]')
+    expect(actions.classes()).toEqual(expect.arrayContaining(['flex-col', 'items-center']))
+    expect(actions.get('[data-testid="script-error-mobile-detail-button"]').exists()).toBe(true)
 
     await cards[0].trigger('click')
     expect(wrapper.text()).toContain('Error: 支付失败')

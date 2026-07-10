@@ -303,15 +303,22 @@ onMounted(() => {
                 <div class="flex min-w-0 items-start gap-2">
                     <div class="min-w-0 flex-1">
                         <code class="block truncate text-sm font-mono font-medium text-foreground">{{ record.card_code }}</code>
-                        <p class="mt-1 truncate text-xs text-muted-foreground">{{ record.username || '-' }} · ID: {{ record.license_user_id || '-' }}</p>
                     </div>
                     <Badge variant="secondary" class="shrink-0 text-[10px]">{{ record.source || '-' }}</Badge>
                     <ChevronDown class="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground transition-transform" :class="{ 'rotate-180': expandedRecordId === record.log_id }" />
                 </div>
-                <div class="mt-2 flex min-w-0 items-center justify-between gap-3 text-xs">
+                <div data-testid="activation-log-mobile-user-row" class="mt-1 flex w-full min-w-0 items-center justify-between gap-3 text-xs">
+                    <p class="min-w-0 flex-1 truncate text-muted-foreground">{{ record.username || '-' }} · ID: {{ record.license_user_id || '-' }}</p>
+                    <TooltipButton data-testid="activation-log-mobile-detail-button" label="查看完整详情" variant="ghost" size="icon" class="h-6 w-6 shrink-0" @click.stop="viewDetail(record)">
+                        <Eye class="h-3.5 w-3.5" />
+                    </TooltipButton>
+                </div>
+                <div data-testid="activation-log-mobile-value-row" class="mt-1 flex w-full min-w-0 items-center justify-between gap-3 text-xs">
                     <span class="truncate text-muted-foreground">{{ record.card_type || '-' }}</span>
-                    <span v-if="record.time_value" class="shrink-0 text-blue-500">时长 +{{ record.time_value }} 分钟</span>
-                    <span v-if="record.points_value" class="shrink-0 text-purple-500">点数 +{{ record.points_value }} 点</span>
+                    <div class="flex min-w-0 shrink-0 items-center gap-3">
+                        <span v-if="record.time_value" class="text-blue-500">时长 +{{ record.time_value }} 分钟</span>
+                        <span v-if="record.points_value" class="text-purple-500">点数 +{{ record.points_value }} 点</span>
+                    </div>
                 </div>
                 <p class="mt-2 text-xs text-muted-foreground">{{ formatDateTime(record.created_at) }}</p>
 
@@ -331,12 +338,6 @@ onMounted(() => {
                             <p class="text-muted-foreground">IP 地址</p>
                             <IPLocationText :ip="record.ip" :location="record.location" :carrier="record.carrier" class="mt-0.5 block truncate" />
                         </div>
-                    </div>
-                    <div class="flex justify-end">
-                        <Button variant="ghost" size="sm" class="h-7 px-2 text-xs" @click.stop="viewDetail(record)">
-                            <Eye class="mr-1 h-3.5 w-3.5" />
-                            查看完整详情
-                        </Button>
                     </div>
                 </div>
             </div>

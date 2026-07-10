@@ -241,6 +241,14 @@ describe('ActivationLog', () => {
     expect(cards[0].text()).toContain('HexUser')
     expect(cards[0].text()).toContain('ID: license-user-1')
     expect(cards[0].text()).toContain('时长 +43200 分钟')
+    expect(cards[0].get('[data-testid="activation-log-mobile-value-row"]').classes()).toEqual(expect.arrayContaining(['w-full', 'justify-between']))
+    expect(cards[0].text()).not.toContain('激活前余额')
+
+    const detailButton = cards[0].get('[data-testid="activation-log-mobile-detail-button"]')
+    expect(detailButton.element.parentElement?.getAttribute('data-testid')).toBe('activation-log-mobile-user-row')
+    expect(cards[0].get('[data-testid="activation-log-mobile-user-row"]').classes()).toEqual(expect.arrayContaining(['w-full', 'justify-between']))
+    await detailButton.trigger('click')
+    expect(wrapper.text()).toContain('激活详情')
     expect(cards[0].text()).not.toContain('激活前余额')
 
     await cards[0].trigger('click')

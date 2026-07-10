@@ -401,9 +401,23 @@ onMounted(async () => {
               <span class="truncate text-xs text-muted-foreground">{{ log.module || '-' }}</span>
               <span v-if="log.error_code" class="truncate text-xs text-muted-foreground">{{ log.error_code }}</span>
             </div>
-            <p class="mt-2 break-words text-sm font-medium">{{ log.message || '-' }}</p>
+            <div data-testid="script-error-mobile-summary-row" class="mt-2 min-w-0">
+              <p class="min-w-0 flex-1 break-words text-sm font-medium">{{ log.message || '-' }}</p>
+            </div>
           </div>
-          <ChevronDown class="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground transition-transform" :class="{ 'rotate-180': expandedErrorId === log.id }" />
+          <div data-testid="script-error-mobile-actions" class="flex shrink-0 flex-col items-center gap-1">
+            <ChevronDown class="h-4 w-4 text-muted-foreground transition-transform" :class="{ 'rotate-180': expandedErrorId === log.id }" />
+              <TooltipButton
+                data-testid="script-error-mobile-detail-button"
+                label="查看完整详情"
+                variant="ghost"
+                size="icon"
+                class="h-6 w-6 shrink-0"
+                @click.stop="viewDetail(log)"
+              >
+                <Eye class="h-3.5 w-3.5" />
+              </TooltipButton>
+          </div>
         </div>
         <p class="mt-2 text-xs text-muted-foreground">{{ formatDateTime(log.created_at) }}</p>
 
@@ -427,12 +441,6 @@ onMounted(async () => {
             </div>
           </div>
           <pre v-if="log.stack" class="max-h-32 overflow-auto whitespace-pre-wrap break-words rounded-md border bg-muted/20 p-2 text-xs">{{ log.stack }}</pre>
-          <div class="flex justify-end">
-            <Button variant="ghost" size="sm" class="h-7 px-2 text-xs" @click.stop="viewDetail(log)">
-              <Eye class="mr-1 h-3.5 w-3.5" />
-              查看完整详情
-            </Button>
-          </div>
         </div>
       </div>
     </div>
