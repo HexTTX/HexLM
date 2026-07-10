@@ -327,7 +327,7 @@ describe('PromotionList', () => {
     mobileCreateButton.click()
     await flushPromises()
 
-    expect(wrapper.text()).toContain('配置优惠活动的基本信息和优惠规则')
+    expect(wrapper.text()).not.toContain('配置优惠活动的基本信息和优惠规则')
   })
 
   it('filters by keyword and status', async () => {
@@ -457,18 +457,26 @@ describe('PromotionList', () => {
     await flushPromises()
 
     expect(wrapper.get('[data-testid="market-promotion-edit-dialog"]').classes()).toContain('max-sm:grid-rows-[auto_minmax(0,1fr)_auto]')
+    expect(wrapper.get('[data-testid="market-promotion-edit-header"]').classes()).toContain('sm:-mb-1')
+    expect(wrapper.find('[data-testid="market-promotion-edit-description"]').exists()).toBe(false)
     expect(wrapper.get('[data-testid="market-promotion-edit-scroll-area"]').classes()).toEqual(expect.arrayContaining([
       'min-h-0',
       'overflow-y-auto',
       'max-sm:max-h-none'
     ]))
     expect(wrapper.get('[data-testid="market-promotion-edit-basic-fields"]').classes()).toContain('grid-cols-2')
-    expect(wrapper.get('[data-testid="market-promotion-edit-basic-panel"]').classes()).toContain('max-sm:pt-3')
-    expect(wrapper.get('[data-testid="market-promotion-edit-basic-label"]').classes()).toContain('max-sm:hidden')
-    expect(wrapper.get('[data-testid="market-promotion-edit-rules-panel"]').classes()).toContain('max-sm:pt-3')
-    expect(wrapper.get('[data-testid="market-promotion-edit-rules-label"]').classes()).toContain('max-sm:hidden')
-    expect(wrapper.get('[data-testid="market-promotion-edit-description-panel"]').classes()).toContain('max-sm:pt-3')
-    expect(wrapper.get('[data-testid="market-promotion-edit-description-label"]').classes()).toContain('max-sm:hidden')
+    expect(wrapper.get('[data-testid="market-promotion-edit-basic-fields"]').classes()).not.toContain('lg:grid-cols-[132px_132px_minmax(0,1fr)_minmax(0,1fr)]')
+    const dateInputs = wrapper.get('[data-testid="market-promotion-edit-basic-fields"]').findAll('input[type="date"]')
+    const endDateInput = dateInputs[1]
+    expect(endDateInput).toBeDefined()
+    if (!endDateInput) throw new Error('expected promotion end date input')
+    expect(endDateInput.element.parentElement?.className).not.toContain('sm:col-span-2')
+    expect(wrapper.get('[data-testid="market-promotion-edit-basic-panel"]').classes()).toContain('p-3')
+    expect(wrapper.get('[data-testid="market-promotion-edit-rules-panel"]').classes()).toContain('p-3')
+    expect(wrapper.get('[data-testid="market-promotion-edit-description-panel"]').classes()).toContain('p-3')
+    expect(wrapper.find('[data-testid="market-promotion-edit-basic-label"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="market-promotion-edit-rules-label"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="market-promotion-edit-description-label"]').exists()).toBe(false)
     expect(wrapper.get('[data-testid="market-promotion-edit-rules"]').classes()).toContain('grid-cols-2')
     expect(wrapper.get('[data-testid="market-promotion-edit-footer"]').classes()).toEqual(expect.arrayContaining([
       'shrink-0',

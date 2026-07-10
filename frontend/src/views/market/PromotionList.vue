@@ -702,15 +702,14 @@ const showHelp = () => {
     <!-- 编辑活动弹窗 -->
     <Dialog :open="editDialogOpen" @update:open="v => editDialogOpen = v">
         <DialogContent data-testid="market-promotion-edit-dialog" class="max-w-[620px] max-sm:grid-rows-[auto_minmax(0,1fr)_auto] max-sm:gap-3 max-sm:overflow-hidden max-sm:p-3">
-            <DialogHeader>
+            <DialogHeader data-testid="market-promotion-edit-header" class="sm:-mb-1">
                 <DialogTitle class="flex items-center">
                     <Tag class="w-5 h-5 mr-2 text-primary" />
                     {{ isNewPromotion ? '创建活动' : '编辑活动' }}
                 </DialogTitle>
-                <DialogDescription>配置优惠活动的基本信息和优惠规则</DialogDescription>
             </DialogHeader>
             <div data-testid="market-promotion-edit-scroll-area" class="max-h-[72vh] min-h-0 space-y-3 overflow-y-auto pr-1 max-sm:max-h-none max-sm:space-y-2">
-                <div data-testid="market-promotion-edit-basic-panel" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 max-sm:pt-3">
+                <div data-testid="market-promotion-edit-basic-panel" class="rounded-lg border border-border/60 bg-muted/10 p-3">
                     <div class="space-y-3">
                         <div class="grid grid-cols-[minmax(0,1fr)_104px] gap-2 sm:grid-cols-[minmax(0,1fr)_140px]">
                             <div class="space-y-1.5">
@@ -730,7 +729,7 @@ const showHelp = () => {
                                 </Select>
                             </div>
                         </div>
-                        <div data-testid="market-promotion-edit-basic-fields" class="grid grid-cols-2 gap-2 sm:grid-cols-2 lg:grid-cols-[132px_132px_minmax(0,1fr)_minmax(0,1fr)]">
+                        <div data-testid="market-promotion-edit-basic-fields" class="grid grid-cols-2 gap-2 sm:grid-cols-2">
                             <div class="space-y-1.5">
                                 <Label class="block text-xs font-bold opacity-70 uppercase">总次数</Label>
                                 <Input type="number" v-model.number="editingPromotion.max_usage_total" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" placeholder="0为不限" />
@@ -743,18 +742,15 @@ const showHelp = () => {
                                 <Label class="block text-xs font-bold opacity-70 uppercase">开始时间</Label>
                                 <Input type="date" v-model="editingPromotion.start_at" :class="['promotion-date-input h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
                             </div>
-                            <div class="space-y-1.5 sm:col-span-2 lg:col-span-1">
+                            <div class="space-y-1.5">
                                 <Label class="block text-xs font-bold opacity-70 uppercase">结束时间</Label>
                                 <Input type="date" v-model="editingPromotion.end_at" :class="['promotion-date-input h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
                             </div>
                         </div>
                     </div>
-                    <span data-testid="market-promotion-edit-basic-label" class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary max-sm:hidden">
-                        基础信息
-                    </span>
                 </div>
 
-                <div data-testid="market-promotion-edit-rules-panel" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 max-sm:pt-3">
+                <div data-testid="market-promotion-edit-rules-panel" class="rounded-lg border border-border/60 bg-muted/10 p-3">
 
                     <div v-if="editingPromotion.type === 'discount' || editingPromotion.type === 'coupon' || editingPromotion.type === 'bundle'" data-testid="market-promotion-edit-rules" class="grid grid-cols-2 gap-2 sm:grid-cols-3">
                         <div class="space-y-1.5">
@@ -791,16 +787,10 @@ const showHelp = () => {
                             <Input type="number" v-model.number="editingPromotion.min_purchase" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" placeholder="0为不限" />
                         </div>
                     </div>
-                    <span data-testid="market-promotion-edit-rules-label" class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-cyan-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-cyan-600 max-sm:hidden dark:text-cyan-400">
-                        活动规则
-                    </span>
                 </div>
 
-                <div data-testid="market-promotion-edit-description-panel" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-9 max-sm:pt-3">
+                <div data-testid="market-promotion-edit-description-panel" class="rounded-lg border border-border/60 bg-muted/10 p-3">
                     <Textarea v-model="editingPromotion.description" rows="3" :class="['w-full min-w-0 rounded-md', dialogTextareaClass]" placeholder="简短描述活动内容..." />
-                    <span data-testid="market-promotion-edit-description-label" class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-amber-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-amber-600 max-sm:hidden dark:text-amber-400">
-                        活动描述
-                    </span>
                 </div>
             </div>
             <DialogFooter data-testid="market-promotion-edit-footer" class="shrink-0 max-sm:flex-row max-sm:justify-between max-sm:gap-3">
