@@ -1137,9 +1137,10 @@ onMounted(loadAccounts);
                                 <div
                                     v-for="session in accountSessions"
                                     :key="session.id"
-                                    class="grid grid-cols-[32px_minmax(118px,1fr)_minmax(72px,1fr)_auto_auto] items-center gap-1 rounded-md border border-border/70 px-3 py-2 text-sm"
+                                    class="relative grid grid-cols-[32px_minmax(118px,1fr)_minmax(72px,1fr)_auto_auto] items-center gap-1 rounded-md border border-border/70 px-3 py-2 text-sm max-sm:grid-cols-[minmax(0,1fr)_auto_auto] max-sm:gap-x-1.5 max-sm:gap-y-1 max-sm:px-2.5 max-sm:py-1.5"
                                     :data-testid="`account-session-${session.id}`"
                                 >
+                                    <div :data-testid="`account-session-${session.id}-status`" class="hidden sm:block">
                                     <TooltipProvider>
                                         <Tooltip>
                                             <TooltipTrigger as-child>
@@ -1157,8 +1158,9 @@ onMounted(loadAccounts);
                                             </TooltipContent>
                                         </Tooltip>
                                     </TooltipProvider>
+                                    </div>
                                     <span
-                                        class="min-w-0 truncate text-xs leading-5 text-muted-foreground"
+                                        class="hidden min-w-0 truncate text-xs leading-5 text-muted-foreground sm:block"
                                         :data-testid="`account-session-${session.id}-heartbeat`"
                                     >
                                         {{ session.lastHeartbeatAt }}
@@ -1169,18 +1171,33 @@ onMounted(loadAccounts);
                                         :carrier="session.carrier"
                                         empty-text="无"
                                         location-only
-                                        class="justify-self-center text-center font-sans text-sm font-medium !text-foreground !bg-transparent"
+                                        class="hidden justify-self-center text-center font-sans text-sm font-medium !text-foreground !bg-transparent sm:inline-flex"
                                     />
+                                    <div
+                                        :data-testid="`account-session-${session.id}-mobile-summary`"
+                                        class="col-start-1 row-start-1 flex min-w-0 items-center gap-2 sm:hidden"
+                                    >
+                                        <span class="shrink-0 text-xs text-muted-foreground">{{ session.lastHeartbeatAt }}</span>
+                                        <IPLocationText
+                                            :ip="session.ip"
+                                            :location="session.location"
+                                            :carrier="session.carrier"
+                                            empty-text="无"
+                                            location-only
+                                            class="min-w-0 flex-1 font-sans text-xs !text-muted-foreground !bg-transparent"
+                                        />
+                                    </div>
                                     <TooltipButton
                                         variant="ghost"
                                         size="icon"
                                         label="会话详情"
-                                        class="h-8 w-8"
+                                        class="h-8 w-8 max-sm:col-start-2 max-sm:row-start-1"
                                         :data-testid="`account-session-${session.id}-detail`"
                                         @click="openSessionDetail(session)"
                                     >
                                         <Eye class="h-4 w-4" />
                                     </TooltipButton>
+                                    <span class="max-sm:col-start-3 max-sm:row-start-1">
                                     <TooltipProvider>
                                         <Tooltip>
                                             <TooltipTrigger as-child>
@@ -1207,6 +1224,12 @@ onMounted(loadAccounts);
                                             </TooltipContent>
                                         </Tooltip>
                                     </TooltipProvider>
+                                    </span>
+                                    <span
+                                        v-if="isOnlineSession(session)"
+                                        :data-testid="`account-session-${session.id}-mobile-active-line`"
+                                        class="pointer-events-none absolute inset-x-3 bottom-0 h-px bg-emerald-500/80 sm:hidden"
+                                    />
                                 </div>
                             </div>
                         </div>
