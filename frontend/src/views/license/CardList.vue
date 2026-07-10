@@ -578,13 +578,7 @@ const isCardMobileSummaryExpanded = (cardId: string) => expandedCardIds.value.ha
 
 const toggleCardMobileSummary = (cardId: string) => {
     if (!isMobileViewport()) return;
-    const next = new Set(expandedCardIds.value);
-    if (next.has(cardId)) {
-        next.delete(cardId);
-    } else {
-        next.add(cardId);
-    }
-    expandedCardIds.value = next;
+    expandedCardIds.value = expandedCardIds.value.has(cardId) ? new Set() : new Set([cardId]);
 };
 
 const handleCardRowClick = (card: CardItem) => {
@@ -1143,18 +1137,18 @@ const exportCards = async () => {
                                             <span class="shrink-0 text-muted-foreground">用途</span>
                                             <span class="truncate">{{ usageTypeLabel(card.usage_type) }}</span>
                                         </div>
-                                        <div data-testid="card-mobile-summary-time" class="flex min-w-0 items-center justify-between gap-2">
+                                        <div v-if="card.points_value > 0 && card.time_value <= 0" data-testid="card-mobile-summary-benefit" class="flex min-w-0 items-center justify-between gap-2">
+                                            <span class="shrink-0 text-muted-foreground">点数</span>
+                                            <span class="flex min-w-0 items-center text-green-600">
+                                                <Zap class="mr-1 h-3.5 w-3.5 shrink-0" />
+                                                <span class="truncate">{{ card.points_value }} 点</span>
+                                            </span>
+                                        </div>
+                                        <div v-else data-testid="card-mobile-summary-benefit" class="flex min-w-0 items-center justify-between gap-2">
                                             <span class="shrink-0 text-muted-foreground">时长</span>
                                             <span class="flex min-w-0 items-center text-blue-600">
                                                 <Clock class="mr-1 h-3.5 w-3.5 shrink-0" />
                                                 <span class="truncate">{{ formatTime(card.time_value, '-') }}</span>
-                                            </span>
-                                        </div>
-                                        <div data-testid="card-mobile-summary-points" class="flex min-w-0 items-center justify-between gap-2">
-                                            <span class="shrink-0 text-muted-foreground">点数</span>
-                                            <span class="flex min-w-0 items-center text-green-600">
-                                                <Zap class="mr-1 h-3.5 w-3.5 shrink-0" />
-                                                <span class="truncate">{{ card.points_value > 0 ? `${card.points_value} 点` : '-' }}</span>
                                             </span>
                                         </div>
                                         <div data-testid="card-mobile-summary-target" class="col-span-2 min-w-0 truncate text-muted-foreground">

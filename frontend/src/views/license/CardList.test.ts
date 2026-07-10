@@ -313,11 +313,19 @@ describe('CardList', () => {
     expect(rows[0]!.get('[data-testid="card-mobile-summary-panel"]').classes()).not.toContain('bg-background/45')
     expect(rows[0]!.get('[data-testid="card-mobile-summary-usage"]').text()).toContain('登录卡')
     expect(rows[0]!.get('[data-testid="card-mobile-summary-usage"]').classes()).not.toContain('bg-background/35')
-    expect(rows[0]!.get('[data-testid="card-mobile-summary-time"]').text()).toContain('1月')
-    expect(rows[0]!.get('[data-testid="card-mobile-summary-points"]').text()).toContain('-')
+    expect(rows[0]!.get('[data-testid="card-mobile-summary-benefit"]').text()).toContain('时长')
+    expect(rows[0]!.get('[data-testid="card-mobile-summary-benefit"]').text()).toContain('1月')
+    expect(rows[0]!.find('[data-testid="card-mobile-summary-time"]').exists()).toBe(false)
+    expect(rows[0]!.find('[data-testid="card-mobile-summary-points"]').exists()).toBe(false)
     expect(rows[0]!.get('[data-testid="card-mobile-summary-target"]').text()).toContain('有效期至')
-    await rows[0]!.trigger('click')
+    await rows[1]!.trigger('click')
     expect(rows[0]!.find('[data-testid="card-mobile-summary-panel"]').exists()).toBe(false)
+    expect(rows[1]!.get('[data-testid="card-mobile-summary-benefit"]').text()).toContain('点数')
+    expect(rows[1]!.get('[data-testid="card-mobile-summary-benefit"]').text()).toContain('100 点')
+    expect(rows[1]!.find('[data-testid="card-mobile-summary-time"]').exists()).toBe(false)
+    expect(rows[1]!.find('[data-testid="card-mobile-summary-points"]').exists()).toBe(false)
+    await rows[1]!.trigger('click')
+
     await rows[0]!.get('[data-testid="card-actions-cell"]').trigger('click')
     expect(rows[0]!.find('[data-testid="card-mobile-summary-panel"]').exists()).toBe(false)
     expect(rows[0]!.find('[data-testid="card-actions-cell"]').text()).toContain('查看详情')
@@ -619,6 +627,13 @@ describe('CardList', () => {
     expect(wrapper.text()).toContain('登录卡')
     expect(wrapper.text()).toContain('未使用')
     expect(wrapper.text()).toContain('有效期')
+    expect(wrapper.get('[data-testid="card-detail-description"]').classes()).toContain('max-sm:hidden')
+    expect(wrapper.get('[data-testid="card-detail-code-row"]').classes()).toEqual(expect.arrayContaining([
+      'flex', 'items-baseline', 'justify-between', 'sm:block'
+    ]))
+    expect(wrapper.get('[data-testid="card-detail-target-row"]').classes()).toEqual(expect.arrayContaining([
+      'flex', 'items-baseline', 'justify-between', 'sm:block'
+    ]))
     expect(wrapper.get('[data-testid="card-detail-scroll-area"]').classes()).toEqual(expect.arrayContaining([
       'min-h-0',
       'max-sm:overflow-y-auto'
@@ -791,10 +806,3 @@ describe('CardList', () => {
     expect(toast.error).toHaveBeenCalledWith('刷新卡密失败')
   })
 })
-    expect(wrapper.get('[data-testid="card-detail-description"]').classes()).toContain('max-sm:hidden')
-    expect(wrapper.get('[data-testid="card-detail-code-row"]').classes()).toEqual(expect.arrayContaining([
-      'flex', 'items-baseline', 'justify-between', 'sm:block'
-    ]))
-    expect(wrapper.get('[data-testid="card-detail-target-row"]').classes()).toEqual(expect.arrayContaining([
-      'flex', 'items-baseline', 'justify-between', 'sm:block'
-    ]))
