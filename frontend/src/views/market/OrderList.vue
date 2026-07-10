@@ -98,7 +98,16 @@
         @retry="refreshOrders"
       />
 
-      <div class="bg-card border border-border rounded-xl overflow-hidden">
+      <div class="space-y-3 sm:hidden">
+        <div v-for="order in orders" :key="order.id" class="overflow-hidden rounded-xl border border-border bg-card p-3" :aria-expanded="expandedMobileOrderId === order.id" @click="toggleMobileOrder(order.id)">
+          <div class="flex min-w-0 items-start gap-3">
+            <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg" :class="getOrderTypeStyle(order.product_type).bg"><component :is="getOrderTypeStyle(order.product_type).icon" class="h-4 w-4" :class="getOrderTypeStyle(order.product_type).text" /></div>
+            <div class="min-w-0 flex-1"><div class="flex min-w-0 items-center justify-between gap-2"><p class="truncate font-mono text-sm font-medium">{{ order.order_no }}</p><Badge class="shrink-0" :class="getStatusStyle(order.status)">{{ getStatusLabel(order.status) }}</Badge></div><p class="mt-1 truncate text-xs text-muted-foreground">{{ order.username }} · {{ order.product_name }} x{{ order.quantity }}</p><div class="mt-2 flex items-center justify-between text-xs"><span class="truncate text-muted-foreground">{{ getPaymentLabel(order.payment_method) }}</span><b>¥{{ (order.amount ?? order.total_amount ?? 0).toFixed(2) }}</b></div></div>
+          </div>
+          <div v-if="expandedMobileOrderId === order.id" class="mt-3 grid grid-cols-2 gap-2 rounded-md bg-background/35 px-2.5 py-2 text-xs text-muted-foreground"><span class="truncate">来源 {{ order.source || '官方商城' }}</span><span class="truncate text-right">{{ formatDateTime(order.created_at) }}</span><span v-if="(order.discount ?? order.discount_amount ?? 0) > 0" class="text-green-500">优惠 ¥{{ (order.discount ?? order.discount_amount ?? 0).toFixed(2) }}</span></div>
+        </div>
+      </div>
+      <div class="hidden overflow-hidden rounded-xl border border-border bg-card sm:block">
       <div class="overflow-x-auto">
         <table class="w-full">
           <thead class="bg-muted/50">
@@ -340,6 +349,10 @@ const statusOptions: Array<{ v: OrderStatusFilter; l: string }> = [
 ];
 const searchQuery = ref('');
 const statusFilter = ref<OrderStatusFilter>('all');
+const expandedMobileOrderId = ref<string | null>(null);
+const toggleMobileOrder = (orderId: string) => {
+  expandedMobileOrderId.value = expandedMobileOrderId.value === orderId ? null : orderId;
+};
 
 // 弹窗
 const showDetailDialog = ref(false);
