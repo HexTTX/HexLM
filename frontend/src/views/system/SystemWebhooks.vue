@@ -1809,7 +1809,7 @@ onMounted(() => {
                                         <div
                                             v-if="isAlertItemsExpanded"
                                             id="webhook-alert-items-content"
-                                            class="collapse-panel-transition collapse-panel-fade grid grid-cols-3 gap-2 rounded-md border border-border/60 bg-card/50 p-2"
+                                            class="collapse-panel-transition collapse-panel-fade grid grid-cols-1 gap-2 rounded-md border border-border/60 bg-card/50 p-2 sm:grid-cols-3"
                                             data-testid="webhook-alert-items"
                                         >
                                             <div
