@@ -302,6 +302,25 @@ describe('SalesFlow', () => {
     expect(wrapper.get('[data-testid="sales-flow-page"]').classes()).toEqual(expect.arrayContaining(['p-3', 'md:p-4']))
   })
 
+  it('renders mobile admin sales cards with transaction details on demand', async () => {
+    setupUser('admin')
+    setupCurrentApp()
+    const wrapper = await mountSalesFlow()
+
+    const cards = wrapper.findAll('[data-testid="sales-flow-mobile-card"]')
+    expect(cards).toHaveLength(2)
+    expect(cards[0].classes()).toContain('sm:hidden')
+    expect(cards[0].text()).toContain('商品')
+    expect(cards[0].text()).toContain('月卡套餐')
+    expect(cards[0].text()).toContain('wxpay')
+    expect(cards[0].text()).toContain('利润 ¥35.00 / 佣金 ¥12.00')
+    expect(cards[0].text()).not.toContain('买家 ID')
+
+    await cards[0].trigger('click')
+    expect(cards[0].text()).toContain('买家 ID')
+    expect(cards[0].text()).toContain('buyer-1')
+  })
+
   it('adapts sales toolbar actions and filters for mobile only', async () => {
     setupUser('admin')
     setupCurrentApp()
@@ -414,6 +433,22 @@ describe('SalesFlow', () => {
         status: 'completed'
       })
     })
+  })
+
+  it('renders mobile agent supply cards with purchase details on demand', async () => {
+    setupUser('agent')
+    setupCurrentApp()
+    const wrapper = await mountSalesFlow()
+
+    const cards = wrapper.findAll('[data-testid="sales-flow-mobile-card"]')
+    expect(cards).toHaveLength(1)
+    expect(cards[0].text()).toContain('数量 2 / 单价 ¥40.00')
+    expect(cards[0].text()).not.toContain('备注')
+
+    await cards[0].trigger('click')
+    expect(cards[0].text()).toContain('备注')
+    expect(cards[0].text()).toContain('代理采购')
+    expect(cards[0].text()).toContain('完成时间')
   })
 
   it('refreshes records successfully', async () => {

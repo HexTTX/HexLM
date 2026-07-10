@@ -105,7 +105,100 @@
 
     <ListEmptyState v-if="!appStore.currentAppId" :icon="Wallet" message="暂无销售记录，请先创建应用" compact />
 
-    <div v-else-if="records.length > 0" class="space-y-3 sm:hidden"><div v-for="record in records" :key="record.record_id || record.id || record.order_no" class="rounded-xl border border-border bg-card p-3"><div class="flex min-w-0 items-start justify-between gap-2"><div class="min-w-0"><p class="truncate font-mono text-sm font-medium">{{ record.order_no }}</p><p class="mt-1 truncate text-xs text-muted-foreground">{{ record.buyer_name || record.product_name || '-' }}</p></div><Badge class="shrink-0" :class="getStatusStyle(record.status)">{{ getStatusLabel(record.status) }}</Badge></div><div class="mt-2 flex items-center justify-between text-xs"><span class="truncate text-muted-foreground">{{ record.product_name || '-' }}</span><b class="text-green-500">¥{{ Number(record.amount || record.total_price || 0).toFixed(2) }}</b></div><p class="mt-2 text-xs text-muted-foreground">{{ formatDateTime(record.created_at) }}</p></div></div>
+    <div v-else-if="records.length > 0" class="space-y-2 sm:hidden">
+      <div
+        v-for="record in records"
+        :key="getRecordKey(record)"
+        data-testid="sales-flow-mobile-card"
+        role="button"
+        tabindex="0"
+        class="overflow-hidden rounded-lg border border-border bg-card p-3 text-left transition-colors hover:bg-muted/30 sm:hidden"
+        @click="toggleRecordDetail(record)"
+        @keydown.enter.prevent="toggleRecordDetail(record)"
+        @keydown.space.prevent="toggleRecordDetail(record)"
+      >
+        <template v-if="isAgent">
+          <div class="flex min-w-0 items-start gap-2">
+            <div class="min-w-0 flex-1">
+              <p class="truncate font-mono text-sm font-medium text-foreground">{{ record.order_no }}</p>
+              <p class="mt-1 truncate text-xs text-muted-foreground">{{ record.product_name || '-' }} · {{ getProductTypeLabel(record.product_type) }}</p>
+            </div>
+            <Badge class="shrink-0" :class="getStatusStyle(record.status)">{{ getStatusLabel(record.status) }}</Badge>
+            <ChevronDown class="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground transition-transform" :class="{ 'rotate-180': expandedRecordKey === getRecordKey(record) }" />
+          </div>
+          <div class="mt-2 flex items-center justify-between gap-3">
+            <p class="text-sm font-medium text-red-500">-¥{{ Number(record.total_price || 0).toFixed(2) }}</p>
+            <p class="truncate text-xs text-muted-foreground">数量 {{ record.quantity || 0 }} / 单价 ¥{{ Number(record.unit_price || 0).toFixed(2) }}</p>
+          </div>
+          <p class="mt-2 text-xs text-muted-foreground">{{ formatDateTime(record.created_at) }}</p>
+
+          <div v-if="expandedRecordKey === getRecordKey(record)" class="mt-3 space-y-3 border-t pt-3 text-xs">
+            <div class="grid grid-cols-2 gap-x-3 gap-y-2">
+              <div class="min-w-0">
+                <p class="text-muted-foreground">备注</p>
+                <p class="mt-0.5 break-words">{{ record.remark || record.admin_remark || '-' }}</p>
+              </div>
+              <div class="min-w-0">
+                <p class="text-muted-foreground">完成时间</p>
+                <p class="mt-0.5 truncate">{{ record.completed_at ? formatDateTime(record.completed_at) : '-' }}</p>
+              </div>
+              <div v-if="record.remark && record.admin_remark" class="col-span-2 min-w-0">
+                <p class="text-muted-foreground">后台备注</p>
+                <p class="mt-0.5 break-words">{{ record.admin_remark }}</p>
+              </div>
+            </div>
+            <div class="flex justify-end">
+              <Button variant="ghost" size="sm" class="h-7 px-2 text-xs" @click.stop="viewDetail(record)">
+                <Eye class="mr-1 h-3.5 w-3.5" />
+                查看完整详情
+              </Button>
+            </div>
+          </div>
+        </template>
+
+        <template v-else>
+          <div class="flex min-w-0 items-start gap-2">
+            <div class="min-w-0 flex-1">
+              <p class="truncate font-mono text-sm font-medium text-foreground">{{ record.order_no || '-' }}</p>
+              <p class="mt-1 truncate text-xs text-muted-foreground">{{ getOrderTypeLabel(record.order_type) }} · {{ record.product_name || '-' }}</p>
+            </div>
+            <Badge class="shrink-0" :class="getStatusStyle(record.status)">{{ getStatusLabel(record.status) }}</Badge>
+            <ChevronDown class="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground transition-transform" :class="{ 'rotate-180': expandedRecordKey === getRecordKey(record) }" />
+          </div>
+          <div class="mt-2 flex min-w-0 items-center justify-between gap-3 text-xs">
+            <span class="truncate text-muted-foreground">{{ record.buyer_name || '-' }} · {{ getPaymentLabel(record.payment_method, record.payment_channel) }}</span>
+            <b class="shrink-0 text-sm text-green-500">¥{{ Number(record.amount || 0).toFixed(2) }}</b>
+          </div>
+          <div class="mt-1 flex min-w-0 justify-between gap-3 text-xs text-muted-foreground">
+            <span class="truncate">利润 ¥{{ Number(record.profit || 0).toFixed(2) }} / 佣金 ¥{{ Number(record.commission || 0).toFixed(2) }}</span>
+            <span class="shrink-0">{{ formatDateTime(record.paid_at || record.created_at) }}</span>
+          </div>
+
+          <div v-if="expandedRecordKey === getRecordKey(record)" class="mt-3 space-y-3 border-t pt-3 text-xs">
+            <div class="grid grid-cols-2 gap-x-3 gap-y-2">
+              <div class="min-w-0">
+                <p class="text-muted-foreground">记录 ID</p>
+                <p class="mt-0.5 truncate font-mono">{{ record.record_id || '-' }}</p>
+              </div>
+              <div class="min-w-0">
+                <p class="text-muted-foreground">买家 ID</p>
+                <p class="mt-0.5 truncate font-mono">{{ record.buyer_id || '-' }}</p>
+              </div>
+              <div class="col-span-2 min-w-0">
+                <p class="text-muted-foreground">订单类型</p>
+                <p class="mt-0.5">{{ getOrderTypeLabel(record.order_type) }}</p>
+              </div>
+            </div>
+            <div class="flex justify-end">
+              <Button variant="ghost" size="sm" class="h-7 px-2 text-xs" @click.stop="viewDetail(record)">
+                <Eye class="mr-1 h-3.5 w-3.5" />
+                查看完整详情
+              </Button>
+            </div>
+          </div>
+        </template>
+      </div>
+    </div>
     <div v-else-if="!loading && !loadError" class="py-12 text-center text-sm text-muted-foreground sm:hidden">暂无销售记录<br /><span class="text-xs">当前筛选条件下没有销售记录</span></div>
     <div v-if="records.length > 0 || loading || loadError" class="hidden bg-card border border-border rounded-xl overflow-hidden sm:block">
       <div class="overflow-x-auto">
@@ -475,6 +568,7 @@ import {
   Eye,
   Copy,
   FileText,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   ShoppingCart,
@@ -552,6 +646,7 @@ const isRefreshing = ref(false);
 
 const showDetailDialog = ref(false);
 const selectedRecord = ref<SalesRecord | null>(null);
+const expandedRecordKey = ref<string | null>(null);
 
 const adminFilterOptions = [
   { v: 'all', l: '全部' },
@@ -769,6 +864,13 @@ const refreshData = async () => {
 const viewDetail = (record: SalesRecord) => {
   selectedRecord.value = record;
   showDetailDialog.value = true;
+};
+
+const getRecordKey = (record: SalesRecord) => String(record.record_id || record.id || record.order_no);
+
+const toggleRecordDetail = (record: SalesRecord) => {
+  const recordKey = getRecordKey(record);
+  expandedRecordKey.value = expandedRecordKey.value === recordKey ? null : recordKey;
 };
 
 const copyOrderNo = async (orderNo: string) => {
