@@ -45,8 +45,49 @@ const handleRowClick = () => {
             isManageMode && isSelected && 'bg-primary/5 border-l-4 border-l-primary'
         )"
     >
-        <div data-testid="user-row-grid" class="grid grid-cols-[auto_minmax(120px,1.35fr)_minmax(120px,1.4fr)_86px_86px_104px_90px_minmax(116px,0.9fr)_44px] items-center gap-3 text-sm max-xl:grid-cols-[auto_minmax(140px,1fr)_minmax(160px,1fr)_auto] max-xl:gap-y-2 max-sm:grid-cols-[auto_minmax(0,1fr)_auto] max-sm:items-start max-sm:gap-y-2">
-            <div data-testid="user-avatar-cell" class="flex items-center gap-2 max-sm:self-start">
+        <div data-testid="user-row-grid" class="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 text-sm sm:grid-cols-[minmax(220px,1.15fr)_minmax(150px,0.75fr)_minmax(170px,0.8fr)_minmax(190px,0.95fr)_40px] sm:divide-x sm:divide-border/60 sm:gap-0 max-sm:items-start max-sm:gap-y-2">
+            <div data-testid="user-desktop-identity" class="hidden min-w-0 items-center gap-2 p-3 sm:flex">
+                <span v-if="isManageMode" class="flex h-6 w-5 shrink-0 items-center justify-center">
+                    <component :is="isSelected ? CheckSquare : Square" :class="cn('h-5 w-5', isSelected ? 'text-primary' : 'text-muted-foreground')" />
+                </span>
+                <IdenticonAvatar :seed="user.id" size="sm" :label="`${user.username || user.id}头像`" />
+                <div class="min-w-0">
+                    <p class="truncate font-semibold text-foreground">{{ user.username }}</p>
+                    <p class="mt-0.5 flex min-w-0 items-center gap-1 truncate text-xs text-muted-foreground">
+                        <Mail class="h-3 w-3 shrink-0" /> {{ user.email || '未设置邮箱' }}
+                    </p>
+                </div>
+            </div>
+            <div data-testid="user-desktop-access" class="hidden min-w-0 space-y-1 p-3 sm:block">
+                <Badge :class="cn('h-5 text-[10px]', userStatusConfig[user.status]?.bg, userStatusConfig[user.status]?.color)">
+                    {{ userStatusConfig[user.status]?.label || user.status }}
+                </Badge>
+                <p class="truncate text-xs text-muted-foreground">{{ user.vip_level > 0 ? (vipLabels[user.vip_level] || `VIP${user.vip_level}`) : '普通用户' }}</p>
+            </div>
+            <div data-testid="user-desktop-benefits" class="hidden min-w-0 space-y-1 p-3 sm:block">
+                <p class="flex items-center text-sm text-blue-600"><Clock class="mr-1 h-3.5 w-3.5" />{{ formatTime(user.balance_time) }}</p>
+                <p class="flex items-center text-xs text-green-600"><Zap class="mr-1 h-3.5 w-3.5" />{{ user.balance_points }} 点</p>
+            </div>
+            <div data-testid="user-desktop-activity" class="hidden min-w-0 space-y-1 p-3 sm:block">
+                <p class="flex items-center truncate text-xs text-muted-foreground"><Monitor class="mr-1 h-3.5 w-3.5 shrink-0" />{{ user.device_id || '未绑定设备' }}</p>
+                <p class="truncate text-xs text-muted-foreground">{{ user.last_login_at ? `最近登录 ${formatDateTime(user.last_login_at)}` : '从未登录' }}</p>
+            </div>
+            <div v-if="!isManageMode" data-testid="user-desktop-actions" class="hidden justify-self-end p-3 sm:block" @click.stop>
+                <DropdownMenu>
+                    <TooltipDropdownMenuTriggerButton label="更多操作" class="h-8 w-8 text-muted-foreground hover:text-foreground">
+                        <MoreHorizontal class="w-4 h-4" />
+                    </TooltipDropdownMenuTriggerButton>
+                    <DropdownMenuContent align="end">
+                        <DropdownMenuItem @click="emit('view-detail', user)"><Eye class="w-4 h-4 mr-2" /> 查看详情</DropdownMenuItem>
+                        <DropdownMenuItem @click="emit('reset-password', user)"><KeyRound class="w-4 h-4 mr-2" /> 重置密码</DropdownMenuItem>
+                        <DropdownMenuItem @click="emit('reset-device', user)"><RefreshCw class="w-4 h-4 mr-2" /> 解绑设备</DropdownMenuItem>
+                        <DropdownMenuItem @click="emit('toggle-ban', user)" :class="user.status === 'banned' ? 'text-green-600' : 'text-destructive'"><Ban class="w-4 h-4 mr-2" /> {{ user.status === 'banned' ? '解除封禁' : '封禁用户' }}</DropdownMenuItem>
+                    </DropdownMenuContent>
+                </DropdownMenu>
+            </div>
+            <div v-else class="hidden h-8 w-8 sm:block" aria-hidden="true" />
+
+            <div data-testid="user-avatar-cell" class="flex items-center gap-2 max-sm:self-start sm:hidden">
                 <Transition name="list-row-select-fade">
                     <div
                         v-if="isManageMode"
@@ -72,7 +113,7 @@ const handleRowClick = () => {
                 />
             </div>
 
-            <div data-testid="user-name-cell" class="min-w-0">
+            <div data-testid="user-name-cell" class="min-w-0 sm:hidden">
                 <div class="flex min-w-0 items-center gap-2">
                     <span class="truncate font-semibold text-foreground">{{ user.username }}</span>
                 </div>
@@ -82,39 +123,39 @@ const handleRowClick = () => {
                 </div>
             </div>
 
-            <div data-testid="user-email-cell" class="flex min-w-0 items-center text-muted-foreground max-xl:col-span-2 max-sm:hidden">
+            <div data-testid="user-email-cell" class="flex min-w-0 items-center text-muted-foreground sm:hidden">
                 <Mail class="mr-1.5 h-3.5 w-3.5 shrink-0" />
                 <span class="truncate">{{ user.email || '未设置' }}</span>
             </div>
 
-            <div data-testid="user-badge-cell" class="max-sm:hidden">
+            <div data-testid="user-badge-cell" class="sm:hidden">
                 <Badge v-if="user.vip_level > 0" variant="outline" class="h-5 text-[10px] text-amber-600 border-amber-500/30">
                     {{ vipLabels[user.vip_level] || `VIP${user.vip_level}` }}
                 </Badge>
                 <span v-else class="text-xs text-muted-foreground">-</span>
             </div>
 
-            <div data-testid="user-status-cell" class="max-sm:hidden">
+            <div data-testid="user-status-cell" class="sm:hidden">
                 <Badge :class="cn('h-5 text-[10px]', userStatusConfig[user.status]?.bg, userStatusConfig[user.status]?.color)">
                     {{ userStatusConfig[user.status]?.label || user.status }}
                 </Badge>
             </div>
 
-            <div data-testid="user-time-cell" class="flex items-center text-blue-600 max-sm:hidden">
+            <div data-testid="user-time-cell" class="flex items-center text-blue-600 sm:hidden">
                 <Clock class="mr-1 h-3.5 w-3.5 shrink-0" />
                 <span class="truncate">{{ formatTime(user.balance_time) }}</span>
             </div>
 
-            <div data-testid="user-points-cell" class="flex items-center text-green-600 max-sm:hidden">
+            <div data-testid="user-points-cell" class="flex items-center text-green-600 sm:hidden">
                 <Zap class="mr-1 h-3.5 w-3.5 shrink-0" />
                 <span class="truncate">{{ user.balance_points }} 点</span>
             </div>
 
-            <div data-testid="user-last-login-cell" class="truncate text-xs text-muted-foreground max-sm:hidden">
+            <div data-testid="user-last-login-cell" class="truncate text-xs text-muted-foreground sm:hidden">
                 {{ user.last_login_at ? formatDateTime(user.last_login_at) : '从未登录' }}
             </div>
 
-            <div data-testid="user-actions-cell" class="flex justify-end max-sm:col-start-3 max-sm:row-start-1 max-sm:items-start max-sm:gap-1" @click.stop>
+            <div data-testid="user-actions-cell" class="flex justify-end max-sm:col-start-3 max-sm:row-start-1 max-sm:items-start max-sm:gap-1 sm:hidden" @click.stop>
                 <div data-testid="user-mobile-actions" class="hidden items-center justify-end gap-1 max-sm:flex">
                     <Badge
                         data-testid="user-mobile-status-badge"

@@ -780,25 +780,30 @@ describe('UserList', () => {
     expect(wrapper.text()).toContain('30 点')
     expect(wrapper.find('[data-testid="license-user-row"]').exists()).toBe(true)
     expect(wrapper.get('[data-testid="user-row-grid"]').classes()).toEqual(expect.arrayContaining([
-      'max-sm:grid-cols-[auto_minmax(0,1fr)_auto]',
+      'sm:grid-cols-[minmax(220px,1.15fr)_minmax(150px,0.75fr)_minmax(170px,0.8fr)_minmax(190px,0.95fr)_40px]',
+      'sm:divide-x',
       'max-sm:items-start',
       'max-sm:gap-y-2'
     ]))
+    expect(wrapper.get('[data-testid="user-desktop-identity"]').classes()).toEqual(expect.arrayContaining(['hidden', 'sm:flex']))
+    expect(wrapper.get('[data-testid="user-desktop-access"]').text()).toContain('正常')
+    expect(wrapper.get('[data-testid="user-desktop-benefits"]').text()).toContain('30 点')
+    expect(wrapper.get('[data-testid="user-desktop-activity"]').text()).toContain('2026')
     expect(wrapper.find('[data-testid="user-avatar-cell"]').exists()).toBe(true)
     expect(wrapper.get('[data-testid="user-email-cell"]').classes()).toEqual(expect.arrayContaining([
-      'max-sm:hidden'
+      'sm:hidden'
     ]))
     expect(wrapper.get('[data-testid="user-status-cell"]').classes()).toEqual(expect.arrayContaining([
-      'max-sm:hidden'
+      'sm:hidden'
     ]))
     expect(wrapper.get('[data-testid="user-time-cell"]').classes()).toEqual(expect.arrayContaining([
-      'max-sm:hidden'
+      'sm:hidden'
     ]))
     expect(wrapper.get('[data-testid="user-points-cell"]').classes()).toEqual(expect.arrayContaining([
-      'max-sm:hidden'
+      'sm:hidden'
     ]))
     expect(wrapper.get('[data-testid="user-last-login-cell"]').classes()).toEqual(expect.arrayContaining([
-      'max-sm:hidden'
+      'sm:hidden'
     ]))
     expect(wrapper.get('[data-testid="user-mobile-actions"]').classes()).toEqual(expect.arrayContaining(['hidden', 'max-sm:flex']))
     expect(wrapper.get('[data-testid="user-mobile-status-badge"]').classes()).toEqual(expect.arrayContaining(['max-sm:inline-flex']))
