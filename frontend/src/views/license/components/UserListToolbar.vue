@@ -131,7 +131,7 @@ function toggleManageMode() {
                     <span class="font-bold text-foreground">{{ total }}</span> 人
                 </span>
             </div>
-            <div v-else key="user-manage-footer" class="flex items-center gap-3 flex-shrink-0">
+            <div v-else key="user-manage-footer" data-testid="user-manage-footer" class="flex w-full min-w-0 flex-shrink-0 items-center justify-between gap-3 sm:w-auto sm:justify-start">
                 <span class="text-xs text-muted-foreground">
                     {{ statusFilter === 'all' ? '全部' : userStatusConfig[statusFilter]?.label }}
                     <span class="font-bold text-foreground">{{ total }}</span> 人

@@ -15,6 +15,7 @@ import {
 } from 'lucide-vue-next';
 import { TooltipButton } from '@/components/ui/button';
 import IdenticonAvatar from '@/components/IdenticonAvatar.vue';
+import HexLMBrandMark from '@/components/HexLMBrandMark.vue';
 import {
   Tooltip, TooltipContent, TooltipProvider, TooltipTrigger
 } from '@/components/ui/tooltip';
@@ -346,6 +347,10 @@ onErrorCaptured((error, _instance, info) => {
           </div>
           <!-- 页面自定义底栏控件插槽（全宽） -->
           <div id="page-footer-actions" class="flex-1 flex items-center"></div>
+          <div data-testid="agent-layout-mobile-footer-brand" class="pointer-events-none absolute left-1/2 flex -translate-x-1/2 items-center gap-2 text-muted-foreground sm:hidden">
+            <HexLMBrandMark class="w-7 h-7 animate-heartbeat" />
+            <span class="text-base font-black tracking-tight">HEX<span class="text-emerald-500 dark:text-emerald-400">LM</span></span>
+          </div>
         </div>
       </main>
 

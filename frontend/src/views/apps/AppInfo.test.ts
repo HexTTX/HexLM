@@ -409,6 +409,10 @@ describe('AppInfo', () => {
       'sm:px-6'
     ]))
     expect(wrapper.get('[data-testid="app-info-footer-status"]').classes()).toContain('hidden')
+    const mobileFooterBrand = wrapper.get('[data-testid="app-info-mobile-footer-brand"]')
+    expect(mobileFooterBrand.text()).toContain('HEXLM')
+    expect(mobileFooterBrand.classes()).toEqual(expect.arrayContaining(['sm:hidden', 'text-primary']))
+    expect(mobileFooterBrand.find('svg').classes()).toEqual(expect.arrayContaining(['w-7', 'h-7', 'animate-heartbeat']))
   })
 
   it('saves app configuration', async () => {

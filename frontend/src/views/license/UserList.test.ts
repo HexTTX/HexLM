@@ -258,12 +258,26 @@ describe('UserList', () => {
     expect(hintTransition.exists()).toBe(true)
     expect(hintTransition.classes()).toContain('list-manage-hint-transition')
     expect(hintTransition.classes()).toContain('list-manage-fade')
+    const manageFooter = document.querySelector<HTMLElement>('[data-testid="user-manage-footer"]')
+    expect(manageFooter?.classList.contains('w-full')).toBe(true)
+    expect(manageFooter?.classList.contains('justify-between')).toBe(true)
+    expect(manageFooter?.classList.contains('sm:w-auto')).toBe(true)
+    expect(manageFooter?.classList.contains('sm:justify-start')).toBe(true)
 
     const firstRow = wrapper.findAll('[data-testid="license-user-row"]')[0]!
     const selectTransition = firstRow.find('[data-testid="user-row-select-transition-user-1"]')
     expect(selectTransition.exists()).toBe(true)
     expect(selectTransition.classes()).toContain('list-row-select-transition')
     expect(selectTransition.classes()).toContain('list-row-select-fade')
+
+    await firstRow.trigger('click')
+    await flushPromises()
+
+    const selectionIcon = firstRow.find('[data-testid="user-selection-icon-user-1"]')
+    expect(selectionIcon.exists()).toBe(true)
+    expect(selectionIcon.classes()).toContain('user-selection-icon-transition')
+    expect(selectionIcon.classes()).toContain('user-selection-icon-pop')
+    expect(firstRow.classes()).toContain('border-l-primary')
 
     const actionsTransition = firstRow.find('[data-testid="user-row-actions-transition-user-1"]')
     expect(actionsTransition.exists()).toBe(true)

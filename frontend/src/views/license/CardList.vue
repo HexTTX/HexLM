@@ -538,13 +538,13 @@ const showHelp = () => {
 // ========== 管理模式 ==========
 const enterManageMode = () => {
     isManageMode.value = true;
-    selectedCardIds.value.clear();
+    selectedCardIds.value = new Set();
     selectedCount.value = 0;
 };
 
 const exitManageMode = () => {
     isManageMode.value = false;
-    selectedCardIds.value.clear();
+    selectedCardIds.value = new Set();
     selectedCount.value = 0;
 };
 
@@ -557,16 +557,14 @@ const toggleManageMode = () => {
 };
 
 const toggleSelectCard = (cardId: string) => {
-    const set = selectedCardIds.value;
-    if (set.has(cardId)) {
-        set.delete(cardId);
-        selectedCount.value--;
+    const next = new Set(selectedCardIds.value);
+    if (next.has(cardId)) {
+        next.delete(cardId);
     } else {
-        set.add(cardId);
-        selectedCount.value++;
+        next.add(cardId);
     }
-    // shallowRef 需要重新赋值触发更新
-    selectedCardIds.value = set;
+    selectedCardIds.value = next;
+    selectedCount.value = next.size;
 };
 
 const isCardSelected = (cardId: string) => selectedCardIds.value.has(cardId);
@@ -597,10 +595,10 @@ const handleCardRowClick = (card: CardItem) => {
 };
 
 const selectAll = () => {
-    const set = selectedCardIds.value;
-    cards.value.forEach(card => set.add(card.id));
-    selectedCount.value = set.size;
-    selectedCardIds.value = set;
+    const next = new Set(selectedCardIds.value);
+    cards.value.forEach(card => next.add(card.id));
+    selectedCardIds.value = next;
+    selectedCount.value = next.size;
 };
 
 const deselectAll = () => {
@@ -706,7 +704,7 @@ const executeAction = async () => {
         } else {
             toast.enabled(message);
         }
-        selectedCardIds.value.clear();
+        selectedCardIds.value = new Set();
         selectedCount.value = 0;
         loadCards();
     } catch (err: unknown) {
@@ -823,7 +821,7 @@ const exportCards = async () => {
                         {{ statusFilter === 'all' ? '全部' : cardStatusConfig[statusFilter]?.label }} <span class="font-bold text-foreground">{{ total }}</span> 张
                     </span>
                 </div>
-                <div v-else key="card-manage-footer" class="flex items-center gap-3 flex-shrink-0">
+                <div v-else key="card-manage-footer" data-testid="card-manage-footer" class="flex w-full min-w-0 flex-shrink-0 items-center justify-between gap-3 sm:w-auto sm:justify-start">
                     <span class="text-xs text-muted-foreground">
                         {{ statusFilter === 'all' ? '全部' : cardStatusConfig[statusFilter]?.label }} <span class="font-bold text-foreground">{{ total }}</span> 张
                     </span>
@@ -1047,8 +1045,16 @@ const exportCards = async () => {
                                         class="list-row-select-transition list-row-select-fade flex h-8 w-6 items-center justify-center"
                                         :data-testid="`card-row-select-transition-${card.id}`"
                                     >
-                                        <component :is="isCardSelected(card.id) ? CheckSquare : Square"
-                                            :class="cn('w-5 h-5 transition-colors', isCardSelected(card.id) ? 'text-primary' : 'text-muted-foreground')" />
+                                        <span
+                                            :key="isCardSelected(card.id) ? 'selected' : 'unselected'"
+                                            :data-testid="`card-selection-icon-${card.id}`"
+                                            class="card-selection-icon-transition card-selection-icon-fade card-selection-icon-pop flex h-5 w-5 items-center justify-center"
+                                        >
+                                            <component
+                                                :is="isCardSelected(card.id) ? CheckSquare : Square"
+                                                :class="cn('h-5 w-5', isCardSelected(card.id) ? 'text-primary' : 'text-muted-foreground')"
+                                            />
+                                        </span>
                                     </div>
                                 </Transition>
                                 <div :class="cn('flex h-8 w-8 shrink-0 items-center justify-center rounded-md', cardStatusConfig[card.status]?.bg || 'bg-muted')">
@@ -1645,6 +1651,28 @@ const exportCards = async () => {
 .list-row-select-fade-leave-to {
     opacity: 0;
     transform: translateX(-6px);
+}
+
+.card-selection-icon-pop {
+    animation: card-selection-icon-pop 220ms cubic-bezier(0.2, 0.9, 0.25, 1.15);
+    transform-origin: center;
+}
+
+@keyframes card-selection-icon-pop {
+    0% {
+        opacity: 0;
+        transform: scale(0.55);
+    }
+
+    65% {
+        opacity: 1;
+        transform: scale(1.16);
+    }
+
+    100% {
+        opacity: 1;
+        transform: scale(1);
+    }
 }
 
 .list-row-actions-fade-enter-from,

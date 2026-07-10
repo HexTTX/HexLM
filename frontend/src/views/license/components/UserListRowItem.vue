@@ -54,10 +54,16 @@ const handleRowClick = () => {
                         class="list-row-select-transition list-row-select-fade flex h-8 w-6 items-center justify-center"
                         :data-testid="`user-row-select-transition-${user.id}`"
                     >
-                        <component
-                            :is="isSelected ? CheckSquare : Square"
-                            :class="cn('w-5 h-5 transition-colors', isSelected ? 'text-primary' : 'text-muted-foreground')"
-                        />
+                        <span
+                            :key="isSelected ? 'selected' : 'unselected'"
+                            :data-testid="`user-selection-icon-${user.id}`"
+                            class="user-selection-icon-transition user-selection-icon-pop flex h-5 w-5 items-center justify-center"
+                        >
+                            <component
+                                :is="isSelected ? CheckSquare : Square"
+                                :class="cn('h-5 w-5', isSelected ? 'text-primary' : 'text-muted-foreground')"
+                            />
+                        </span>
                     </div>
                 </Transition>
                 <IdenticonAvatar
@@ -210,6 +216,28 @@ const handleRowClick = () => {
 .list-row-select-fade-leave-to {
     opacity: 0;
     transform: translateX(-6px);
+}
+
+.user-selection-icon-pop {
+    animation: user-selection-icon-pop 220ms cubic-bezier(0.2, 0.9, 0.25, 1.15);
+    transform-origin: center;
+}
+
+@keyframes user-selection-icon-pop {
+    0% {
+        opacity: 0;
+        transform: scale(0.55);
+    }
+
+    65% {
+        opacity: 1;
+        transform: scale(1.16);
+    }
+
+    100% {
+        opacity: 1;
+        transform: scale(1);
+    }
 }
 
 .list-row-actions-fade-enter-from,

@@ -166,6 +166,12 @@ describe('AgentLayout', () => {
     expect(wrapper.find('#app-filter-actions').exists()).toBe(true)
     expect(wrapper.find('#page-header-actions').exists()).toBe(true)
     expect(wrapper.find('#page-footer-actions').exists()).toBe(true)
+    expect(wrapper.get('#page-footer-actions').classes()).not.toContain('peer')
+    const mobileFooterBrand = wrapper.get('[data-testid="agent-layout-mobile-footer-brand"]')
+    expect(mobileFooterBrand.text()).toContain('HEXLM')
+    expect(mobileFooterBrand.classes()).toContain('sm:hidden')
+    expect(mobileFooterBrand.classes()).not.toContain('peer-[&:not(:empty)]:hidden')
+    expect(mobileFooterBrand.find('svg').classes()).toEqual(expect.arrayContaining(['w-7', 'h-7', 'animate-heartbeat']))
     expect(wrapper.get('[data-app-filter-row]').classes()).toEqual(expect.arrayContaining([
       'w-full',
       'max-w-full',

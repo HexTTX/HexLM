@@ -2,6 +2,7 @@
 import { Button } from '@/components/ui/button';
 import { Separator } from '@/components/ui/separator';
 import { ArrowLeft, Loader2, ShieldCheck } from 'lucide-vue-next';
+import HexLMBrandMark from '@/components/HexLMBrandMark.vue';
 
 interface Props {
     saving: boolean;
@@ -24,6 +25,10 @@ const emit = defineEmits<Emits>();
         </Button>
         <div data-testid="app-info-footer-status" class="absolute left-1/2 hidden -translate-x-1/2 items-center text-[10px] text-muted-foreground uppercase tracking-widest font-black md:flex">
             <ShieldCheck class="w-4 h-4 mr-2 text-primary animate-pulse" /> Security Sync Active
+        </div>
+        <div data-testid="app-info-mobile-footer-brand" class="pointer-events-none absolute left-1/2 flex -translate-x-1/2 items-center gap-2 text-primary sm:hidden">
+            <HexLMBrandMark class="w-7 h-7 animate-heartbeat" />
+            <span class="text-base font-black tracking-tight">HEXLM</span>
         </div>
         <div class="flex min-w-0 items-center gap-2">
             <Button variant="ghost" size="sm" @click="emit('discard')" class="hidden h-9 text-xs px-4 hover:text-destructive hover:bg-destructive/5 transition-colors sm:inline-flex">放弃更改</Button>
