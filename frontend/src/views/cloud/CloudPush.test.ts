@@ -657,7 +657,8 @@ describe('CloudPush', () => {
       'min-h-0',
       'max-sm:overflow-y-auto'
     ]))
-    expect(wrapper.get('[data-testid="cloud-push-detail-stats-panel"]').classes()).toContain('max-sm:pt-10')
+    expect(wrapper.get('[data-testid="cloud-push-detail-stats-panel"]').classes()).toContain('max-sm:pt-3')
+    expect(wrapper.get('[data-testid="cloud-push-detail-stats-label"]').classes()).toContain('max-sm:hidden')
     expect(wrapper.get('[data-testid="cloud-push-detail-stats-grid"]').classes()).toContain('grid-cols-2')
     for (const stat of ['total', 'delivered', 'opened', 'failed']) {
       const statItem = wrapper.get(`[data-testid="cloud-push-detail-stat-${stat}"]`)

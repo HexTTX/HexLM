@@ -864,7 +864,7 @@ onMounted(() => {
                     </div>
                 </div>
                 <div class="space-y-4 max-sm:space-y-2">
-                    <div data-testid="cloud-push-detail-stats-panel" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-8 max-sm:pt-10" v-if="viewingMessage.status === 'sent'">
+                    <div data-testid="cloud-push-detail-stats-panel" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-8 max-sm:pt-3" v-if="viewingMessage.status === 'sent'">
                         <div data-testid="cloud-push-detail-stats-grid" class="grid grid-cols-2 gap-1.5 text-sm">
                             <div data-testid="cloud-push-detail-stat-total" class="rounded-sm border border-border/50 bg-background/70 px-2 py-1.5 text-center max-sm:flex max-sm:items-center max-sm:justify-between max-sm:gap-2 max-sm:text-left">
                                 <p data-testid="cloud-push-detail-stat-value" class="text-base font-bold leading-tight max-sm:order-2 max-sm:shrink-0">{{ viewingMessage.stats.total.toLocaleString() }}</p>
@@ -883,7 +883,7 @@ onMounted(() => {
                                 <p data-testid="cloud-push-detail-stat-label" class="mt-0.5 text-[10px] text-muted-foreground max-sm:order-1 max-sm:mt-0">发送失败</p>
                             </div>
                         </div>
-                        <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-amber-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-amber-600 dark:text-amber-400">
+                        <span data-testid="cloud-push-detail-stats-label" class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-amber-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-amber-600 max-sm:hidden dark:text-amber-400">
                             投递统计
                         </span>
                     </div>
