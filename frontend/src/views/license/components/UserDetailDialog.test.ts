@@ -88,6 +88,9 @@ describe('UserDetailDialog', () => {
     expect(wrapper.text()).toContain('device-a')
     expect(wrapper.text()).toContain('广西玉林')
     expect(wrapper.text()).not.toContain('127.0.0.1 [广西玉林]')
+    expect(wrapper.text()).not.toContain('用户概览')
+    expect(wrapper.text()).not.toContain('账户权益')
+    expect(wrapper.text()).not.toContain('设备与记录')
     expect(wrapper.findComponent(UserIdentity).props('seed')).toBe(user.id)
     expect(wrapper.get('[data-testid="user-detail-scroll-area"]').classes()).toEqual(expect.arrayContaining([
       'min-h-0',
@@ -97,12 +100,38 @@ describe('UserDetailDialog', () => {
       'grid-cols-2',
       'max-sm:gap-y-2'
     ]))
-    expect(wrapper.get('[data-testid="user-detail-overview-panel"]').classes()).toContain('max-sm:pt-3')
+    expect(wrapper.get('[data-testid="user-detail-overview-panel"]').classes()).toContain('p-3')
     expect(wrapper.get('[data-testid="user-detail-mobile-email-row"]').classes()).toEqual(expect.arrayContaining([
       'sm:hidden',
       'items-center'
     ]))
-    expect(wrapper.get('[data-testid="user-detail-device-panel"]').classes()).toContain('max-sm:pt-9')
+    expect(wrapper.get('[data-testid="user-detail-device-panel"]').classes()).toContain('p-3')
+    expect(wrapper.get('[data-testid="user-detail-device-panel"]').classes()).not.toContain('max-sm:pt-9')
+    expect(wrapper.get('[data-testid="user-detail-benefits-grid"]').classes()).toEqual(expect.arrayContaining([
+      'max-sm:grid',
+      'max-sm:grid-cols-2',
+      'max-sm:space-y-0'
+    ]))
+    expect(wrapper.get('[data-testid="user-detail-benefits-panel"]').classes()).toContain('max-sm:min-h-0')
+    expect(wrapper.get('[data-testid="user-detail-desktop-email-row"]').classes()).toEqual(expect.arrayContaining([
+      'sm:flex',
+      'sm:items-center'
+    ]))
+    for (const field of ['binding-device', 'today-unbind', 'admin-unbind']) {
+      expect(wrapper.get(`[data-testid="user-detail-device-${field}"]`).classes()).toEqual(expect.arrayContaining([
+        'flex',
+        'items-baseline',
+        'justify-between'
+      ]))
+    }
+    for (const field of ['created-at', 'last-login']) {
+      expect(wrapper.get(`[data-testid="user-detail-device-${field}"]`).classes()).toEqual(expect.arrayContaining([
+        'space-y-1',
+        'sm:flex',
+        'sm:items-baseline',
+        'sm:justify-between'
+      ]))
+    }
 
     await exactButtonByText(wrapper, '编辑').trigger('click')
     await exactButtonByText(wrapper, '关闭').trigger('click')
@@ -121,6 +150,7 @@ describe('UserDetailDialog', () => {
       'grid-cols-1',
       'sm:grid-cols-2'
     ]))
+    expect(wrapper.get('[data-testid="user-detail-mode-transition"]').classes()).toContain('p-3')
     expect(wrapper.get('[data-testid="user-detail-footer-transition"]').classes()).toContain('flex-row-reverse')
     expect(wrapper.get('[data-testid="user-detail-footer-transition"]').classes()).not.toContain('flex-col-reverse')
 
