@@ -309,21 +309,23 @@ describe('CloudStorage', () => {
 
     const cards = wrapper.findAll('[data-testid="cloud-storage-mobile-card"]')
     expect(cards).toHaveLength(2)
-    expect(cards[0].get('[data-testid="cloud-storage-mobile-summary"]').text()).toContain('图片')
-    expect(cards[0].get('[data-testid="cloud-storage-mobile-summary"]').text()).toContain('下载 12')
-    expect(cards[0].find('[data-testid="cloud-storage-mobile-details"]').exists()).toBe(false)
+    const firstCard = cards[0]!
+    const secondCard = cards[1]!
+    expect(firstCard.get('[data-testid="cloud-storage-mobile-summary"]').text()).toContain('图片')
+    expect(firstCard.get('[data-testid="cloud-storage-mobile-summary"]').text()).toContain('下载 12')
+    expect(firstCard.find('[data-testid="cloud-storage-mobile-details"]').exists()).toBe(false)
 
-    await cards[0].trigger('click')
-    expect(cards[0].get('[data-testid="cloud-storage-mobile-details"]').text()).toContain('/public/logo.png')
-    expect(cards[0].get('[data-testid="cloud-storage-mobile-details"]').text()).toContain('hash-logo')
+    await firstCard.trigger('click')
+    expect(firstCard.get('[data-testid="cloud-storage-mobile-details"]').text()).toContain('/public/logo.png')
+    expect(firstCard.get('[data-testid="cloud-storage-mobile-details"]').text()).toContain('hash-logo')
 
-    await cards[1].trigger('click')
-    expect(cards[0].find('[data-testid="cloud-storage-mobile-details"]').exists()).toBe(false)
-    expect(cards[1].get('[data-testid="cloud-storage-mobile-details"]').text()).toContain('application/pdf')
+    await secondCard.trigger('click')
+    expect(firstCard.find('[data-testid="cloud-storage-mobile-details"]').exists()).toBe(false)
+    expect(secondCard.get('[data-testid="cloud-storage-mobile-details"]').text()).toContain('application/pdf')
 
-    await cards[0].trigger('click')
-    await cards[0].get('[data-testid="cloud-storage-mobile-actions"]').find('button').trigger('click')
-    expect(cards[0].find('[data-testid="cloud-storage-mobile-details"]').exists()).toBe(true)
+    await firstCard.trigger('click')
+    await firstCard.get('[data-testid="cloud-storage-mobile-actions"]').find('button').trigger('click')
+    expect(firstCard.find('[data-testid="cloud-storage-mobile-details"]').exists()).toBe(true)
     expect(wrapper.get('[data-testid="cloud-storage-desktop-table"]').classes()).toEqual(expect.arrayContaining(['hidden', 'sm:block']))
   })
 

@@ -141,12 +141,6 @@ function searchInput(wrapper: ReturnType<typeof mount>) {
   return wrapper.get<HTMLInputElement>('#audit-search')
 }
 
-function buttonByText(wrapper: ReturnType<typeof mount>, text: string) {
-  const button = wrapper.findAll('button').find(item => item.text().includes(text))
-  if (!button) throw new Error(`Button not found: ${text}`)
-  return button
-}
-
 function teleportedButtonByText(text: string) {
   const buttons = Array.from(document.body.querySelectorAll('button'))
   const button = buttons.find(item => item.textContent?.trim() === text)

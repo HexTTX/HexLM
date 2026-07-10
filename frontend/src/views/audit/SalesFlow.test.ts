@@ -309,23 +309,24 @@ describe('SalesFlow', () => {
 
     const cards = wrapper.findAll('[data-testid="sales-flow-mobile-card"]')
     expect(cards).toHaveLength(2)
-    expect(cards[0].classes()).toContain('sm:hidden')
-    expect(cards[0].text()).toContain('商品')
-    expect(cards[0].text()).toContain('月卡套餐')
-    expect(cards[0].text()).toContain('wxpay')
-    expect(cards[0].text()).toContain('利润 ¥35.00 / 佣金 ¥12.00')
-    expect(cards[0].text()).not.toContain('买家 ID')
+    const firstCard = cards[0]!
+    expect(firstCard.classes()).toContain('sm:hidden')
+    expect(firstCard.text()).toContain('商品')
+    expect(firstCard.text()).toContain('月卡套餐')
+    expect(firstCard.text()).toContain('wxpay')
+    expect(firstCard.text()).toContain('利润 ¥35.00 / 佣金 ¥12.00')
+    expect(firstCard.text()).not.toContain('买家 ID')
 
-    const detailButton = cards[0].get('[data-testid="sales-flow-mobile-detail-button"]')
+    const detailButton = firstCard.get('[data-testid="sales-flow-mobile-detail-button"]')
     expect(detailButton.element.parentElement?.getAttribute('data-testid')).toBe('sales-flow-mobile-product-row')
-    expect(cards[0].get('[data-testid="sales-flow-mobile-product-row"]').classes()).toEqual(expect.arrayContaining(['w-full', 'justify-between']))
+    expect(firstCard.get('[data-testid="sales-flow-mobile-product-row"]').classes()).toEqual(expect.arrayContaining(['w-full', 'justify-between']))
     await detailButton.trigger('click')
     expect(wrapper.text()).toContain('销售记录详情')
-    expect(cards[0].text()).not.toContain('买家 ID')
+    expect(firstCard.text()).not.toContain('买家 ID')
 
-    await cards[0].trigger('click')
-    expect(cards[0].text()).toContain('买家 ID')
-    expect(cards[0].text()).toContain('buyer-1')
+    await firstCard.trigger('click')
+    expect(firstCard.text()).toContain('买家 ID')
+    expect(firstCard.text()).toContain('buyer-1')
   })
 
   it('adapts sales toolbar actions and filters for mobile only', async () => {
@@ -449,13 +450,14 @@ describe('SalesFlow', () => {
 
     const cards = wrapper.findAll('[data-testid="sales-flow-mobile-card"]')
     expect(cards).toHaveLength(1)
-    expect(cards[0].text()).toContain('数量 2 / 单价 ¥40.00')
-    expect(cards[0].text()).not.toContain('备注')
+    const firstCard = cards[0]!
+    expect(firstCard.text()).toContain('数量 2 / 单价 ¥40.00')
+    expect(firstCard.text()).not.toContain('备注')
 
-    await cards[0].trigger('click')
-    expect(cards[0].text()).toContain('备注')
-    expect(cards[0].text()).toContain('代理采购')
-    expect(cards[0].text()).toContain('完成时间')
+    await firstCard.trigger('click')
+    expect(firstCard.text()).toContain('备注')
+    expect(firstCard.text()).toContain('代理采购')
+    expect(firstCard.text()).toContain('完成时间')
   })
 
   it('refreshes records successfully', async () => {

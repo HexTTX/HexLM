@@ -283,40 +283,42 @@ describe('CloudFunctions', () => {
 
     const cards = wrapper.findAll('[data-testid="cloud-function-card"]')
     expect(cards).toHaveLength(2)
-    expect(cards[0].get('[data-testid="cloud-function-mobile-summary"]').text()).toContain('JavaScript')
-    expect(cards[0].get('[data-testid="cloud-function-mobile-summary"]').text()).toContain('总调用')
-    expect(cards[0].classes()).toContain('overflow-hidden')
-    expect(cards[0].get('[data-testid="cloud-function-card-content"]').classes()).toContain('overflow-hidden')
-    expect(cards[0].get('[data-testid="cloud-function-mobile-status"]').classes()).toContain('whitespace-nowrap')
-    expect(cards[0].get('[data-testid="cloud-function-card-actions"]').classes()).toContain('shrink-0')
-    const runtimeTrigger = cards[0].get('[data-testid="cloud-function-mobile-runtime-trigger"]')
+    const firstCard = cards[0]!
+    const secondCard = cards[1]!
+    expect(firstCard.get('[data-testid="cloud-function-mobile-summary"]').text()).toContain('JavaScript')
+    expect(firstCard.get('[data-testid="cloud-function-mobile-summary"]').text()).toContain('总调用')
+    expect(firstCard.classes()).toContain('overflow-hidden')
+    expect(firstCard.get('[data-testid="cloud-function-card-content"]').classes()).toContain('overflow-hidden')
+    expect(firstCard.get('[data-testid="cloud-function-mobile-status"]').classes()).toContain('whitespace-nowrap')
+    expect(firstCard.get('[data-testid="cloud-function-card-actions"]').classes()).toContain('shrink-0')
+    const runtimeTrigger = firstCard.get('[data-testid="cloud-function-mobile-runtime-trigger"]')
     expect(runtimeTrigger.classes()).toEqual(expect.arrayContaining([
       'justify-between',
       'min-w-0'
     ]))
     expect(runtimeTrigger.get('[data-testid="cloud-function-mobile-status"]').text()).toContain('运行中')
-    expect(cards[0].get('[data-testid="cloud-function-card-actions"]').find('[data-testid="cloud-function-mobile-status"]').exists()).toBe(false)
-    expect(cards[0].get('[data-testid="cloud-function-mobile-stat-total"]').text()).toContain('总调用1.2K')
-    expect(cards[0].get('[data-testid="cloud-function-mobile-stat-total"]').classes()).toEqual(expect.arrayContaining([
+    expect(firstCard.get('[data-testid="cloud-function-card-actions"]').find('[data-testid="cloud-function-mobile-status"]').exists()).toBe(false)
+    expect(firstCard.get('[data-testid="cloud-function-mobile-stat-total"]').text()).toContain('总调用1.2K')
+    expect(firstCard.get('[data-testid="cloud-function-mobile-stat-total"]').classes()).toEqual(expect.arrayContaining([
       'min-w-0',
       'justify-between'
     ]))
-    expect(cards[0].find('[data-testid="cloud-function-mobile-details"]').exists()).toBe(false)
+    expect(firstCard.find('[data-testid="cloud-function-mobile-details"]').exists()).toBe(false)
 
-    await cards[0].trigger('click')
-    expect(cards[0].get('[data-testid="cloud-function-mobile-details"]').text()).toContain('超时 30s')
-    expect(cards[0].get('[data-testid="cloud-function-mobile-details"]').text()).toContain('最后执行')
+    await firstCard.trigger('click')
+    expect(firstCard.get('[data-testid="cloud-function-mobile-details"]').text()).toContain('超时 30s')
+    expect(firstCard.get('[data-testid="cloud-function-mobile-details"]').text()).toContain('最后执行')
 
-    await cards[1].trigger('click')
-    expect(cards[0].find('[data-testid="cloud-function-mobile-details"]').exists()).toBe(false)
-    expect(cards[1].get('[data-testid="cloud-function-mobile-details"]').text()).toContain('超时 60s')
+    await secondCard.trigger('click')
+    expect(firstCard.find('[data-testid="cloud-function-mobile-details"]').exists()).toBe(false)
+    expect(secondCard.get('[data-testid="cloud-function-mobile-details"]').text()).toContain('超时 60s')
 
-    await cards[1].get('[data-testid="cloud-function-run-button"]').trigger('click')
-    expect(cards[1].find('[data-testid="cloud-function-mobile-details"]').exists()).toBe(true)
+    await secondCard.get('[data-testid="cloud-function-run-button"]').trigger('click')
+    expect(secondCard.find('[data-testid="cloud-function-mobile-details"]').exists()).toBe(true)
     expect(mockedApiPost).not.toHaveBeenCalledWith('/cloud/functions/func-2/run')
 
-    expect(cards[0].get('[data-testid="cloud-function-desktop-stats"]').classes()).toContain('hidden')
-    expect(cards[0].get('[data-testid="cloud-function-desktop-stats"]').classes()).toContain('sm:grid')
+    expect(firstCard.get('[data-testid="cloud-function-desktop-stats"]').classes()).toContain('hidden')
+    expect(firstCard.get('[data-testid="cloud-function-desktop-stats"]').classes()).toContain('sm:grid')
   })
 
   it('places an icon-only create action after the app selector on mobile', async () => {

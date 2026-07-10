@@ -388,7 +388,7 @@ describe('AgentList', () => {
 
     const disableButtons = exactButtonsByText(wrapper, '停用')
     expect(disableButtons.length).toBeGreaterThan(1)
-    const rowDisableButton = disableButtons.at(-1)
+    const rowDisableButton = disableButtons[disableButtons.length - 1]!
     expect(rowDisableButton).toBeTruthy()
     await rowDisableButton!.trigger('click')
     await flushPromises()
@@ -410,7 +410,7 @@ describe('AgentList', () => {
 
     const disableButtons = exactButtonsByText(wrapper, '停用')
     expect(disableButtons.length).toBeGreaterThan(1)
-    const rowDisableButton = disableButtons.at(-1)
+    const rowDisableButton = disableButtons[disableButtons.length - 1]!
     expect(rowDisableButton).toBeTruthy()
     await rowDisableButton!.trigger('click')
     await flushPromises()

@@ -67,7 +67,7 @@ function manageActionButtonByText(text: string) {
   return button
 }
 
-function expectManagementButtonStyle(button: ReturnType<typeof buttonByText> | HTMLButtonElement) {
+function expectManagementButtonStyle(button: { classes: () => string[] } | HTMLButtonElement) {
   const classes = 'classes' in button ? button.classes() : Array.from(button.classList)
   expect(classes).toEqual(expect.arrayContaining([
     'w-full',

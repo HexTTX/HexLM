@@ -284,23 +284,25 @@ describe('OperationLog', () => {
 
     const cards = wrapper.findAll('[data-testid="operation-log-mobile-card"]')
     expect(cards).toHaveLength(2)
-    expect(cards[0].classes()).toContain('sm:hidden')
-    expect(cards[0].text()).toContain('重置账户密码')
-    expect(cards[0].text()).toContain('超级管理')
-    expect(cards[0].text()).toContain('重置密码')
-    expect(cards[0].text()).toContain('成功')
-    expect(cards[0].text()).not.toContain('目标 ID')
-    const actions = cards[0].get('[data-testid="operation-log-mobile-actions"]')
+    const firstCard = cards[0]!
+    const secondCard = cards[1]!
+    expect(firstCard.classes()).toContain('sm:hidden')
+    expect(firstCard.text()).toContain('重置账户密码')
+    expect(firstCard.text()).toContain('超级管理')
+    expect(firstCard.text()).toContain('重置密码')
+    expect(firstCard.text()).toContain('成功')
+    expect(firstCard.text()).not.toContain('目标 ID')
+    const actions = firstCard.get('[data-testid="operation-log-mobile-actions"]')
     expect(actions.classes()).toEqual(expect.arrayContaining(['flex-col', 'items-center']))
-    expect(actions.get('[data-testid="operation-log-mobile-detail-button"]').exists()).toBe(true)
+    expect(actions.find('[data-testid="operation-log-mobile-detail-button"]').exists()).toBe(true)
 
-    await cards[0].trigger('click')
-    expect(cards[0].text()).toContain('目标 ID')
-    expect(cards[0].text()).toContain('127.0.0.1')
+    await firstCard.trigger('click')
+    expect(firstCard.text()).toContain('目标 ID')
+    expect(firstCard.text()).toContain('127.0.0.1')
 
-    await cards[1].trigger('click')
-    expect(cards[0].text()).not.toContain('目标 ID')
-    expect(cards[1].text()).toContain('权限不足')
+    await secondCard.trigger('click')
+    expect(firstCard.text()).not.toContain('目标 ID')
+    expect(secondCard.text()).toContain('权限不足')
   })
 
   it('adapts operation log toolbar actions and filters for mobile only', async () => {

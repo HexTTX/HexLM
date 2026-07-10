@@ -296,17 +296,18 @@ describe('PromotionList', () => {
     expect(wrapper.text()).toContain('草稿')
     const cards = wrapper.findAll('[data-testid="promotion-mobile-card"]')
     expect(cards.length).toBeGreaterThan(1)
-    expect(cards[0].get('[data-testid="promotion-mobile-summary"]').text()).toContain('使用次数')
-    expect(cards[0].get('[data-testid="promotion-mobile-summary"]').text()).toContain('优惠金额')
-    expect(cards[0].find('[data-testid="promotion-mobile-details"]').exists()).toBe(false)
+    const firstCard = cards[0]!
+    expect(firstCard.get('[data-testid="promotion-mobile-summary"]').text()).toContain('使用次数')
+    expect(firstCard.get('[data-testid="promotion-mobile-summary"]').text()).toContain('优惠金额')
+    expect(firstCard.find('[data-testid="promotion-mobile-details"]').exists()).toBe(false)
 
-    await cards[0].trigger('click')
-    expect(cards[0].get('[data-testid="promotion-mobile-details"]').text()).toContain('总次数')
+    await firstCard.trigger('click')
+    expect(firstCard.get('[data-testid="promotion-mobile-details"]').text()).toContain('总次数')
     const secondCard = cards[1]!
     await secondCard.trigger('click')
-    expect(cards[0].find('[data-testid="promotion-mobile-details"]').exists()).toBe(false)
+    expect(firstCard.find('[data-testid="promotion-mobile-details"]').exists()).toBe(false)
     expect(secondCard.find('[data-testid="promotion-mobile-details"]').exists()).toBe(true)
-    expect(cards[0].get('[data-testid="promotion-mobile-actions"]').classes()).toContain('shrink-0')
+    expect(firstCard.get('[data-testid="promotion-mobile-actions"]').classes()).toContain('shrink-0')
   })
 
   it('places an icon-only create action after the app selector on mobile', async () => {

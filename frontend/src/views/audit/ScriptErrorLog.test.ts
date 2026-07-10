@@ -278,24 +278,26 @@ describe('ScriptErrorLog', () => {
 
     const cards = wrapper.findAll('[data-testid="script-error-mobile-card"]')
     expect(cards).toHaveLength(2)
-    expect(cards[0].classes()).toContain('sm:hidden')
-    expect(cards[0].text()).toContain('支付脚本异常')
-    expect(cards[0].text()).toContain('异常')
-    expect(cards[0].text()).toContain('payment')
+    const firstCard = cards[0]!
+    const secondCard = cards[1]!
+    expect(firstCard.classes()).toContain('sm:hidden')
+    expect(firstCard.text()).toContain('支付脚本异常')
+    expect(firstCard.text()).toContain('异常')
+    expect(firstCard.text()).toContain('payment')
     expect(wrapper.text()).not.toContain('Error: 支付失败')
-    const summaryRow = cards[0].get('[data-testid="script-error-mobile-summary-row"]')
+    const summaryRow = firstCard.get('[data-testid="script-error-mobile-summary-row"]')
     expect(summaryRow.text()).toContain('支付脚本异常')
-    const actions = cards[0].get('[data-testid="script-error-mobile-actions"]')
+    const actions = firstCard.get('[data-testid="script-error-mobile-actions"]')
     expect(actions.classes()).toEqual(expect.arrayContaining(['flex-col', 'items-center']))
-    expect(actions.get('[data-testid="script-error-mobile-detail-button"]').exists()).toBe(true)
+    expect(actions.find('[data-testid="script-error-mobile-detail-button"]').exists()).toBe(true)
 
-    await cards[0].trigger('click')
+    await firstCard.trigger('click')
     expect(wrapper.text()).toContain('Error: 支付失败')
     expect(wrapper.text()).toContain('pay.js:42:7')
 
-    await cards[1].trigger('click')
+    await secondCard.trigger('click')
     expect(wrapper.text()).not.toContain('Error: 支付失败')
-    expect(cards[1].text()).toContain('license.js')
+    expect(secondCard.text()).toContain('license.js')
   })
 
   it('adapts script error toolbar actions and filters for mobile only', async () => {

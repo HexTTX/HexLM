@@ -408,29 +408,31 @@ describe('CloudPush', () => {
 
     const cards = wrapper.findAll('[data-testid="cloud-push-card"]')
     expect(cards.length).toBeGreaterThan(1)
-    expect(cards[0].get('[data-testid="cloud-push-mobile-summary"]').text()).toContain('全体用户')
-    expect(cards[0].get('[data-testid="cloud-push-mobile-summary"]').text()).toContain('目标数100')
-    expect(cards[0].get('[data-testid="cloud-push-mobile-summary"]').text()).toContain('送达90')
-    expect(cards[0].get('[data-testid="cloud-push-mobile-target-row"]').get('[data-testid="cloud-push-mobile-status"]').text()).toContain('已发送')
-    expect(cards[0].get('[data-testid="cloud-push-card-actions"]').classes()).toEqual(expect.arrayContaining(['absolute', 'right-3', 'top-3']))
-    expect(cards[0].find('[data-testid="cloud-push-mobile-details"]').exists()).toBe(false)
+    const firstCard = cards[0]!
+    const secondCard = cards[1]!
+    expect(firstCard.get('[data-testid="cloud-push-mobile-summary"]').text()).toContain('全体用户')
+    expect(firstCard.get('[data-testid="cloud-push-mobile-summary"]').text()).toContain('目标数100')
+    expect(firstCard.get('[data-testid="cloud-push-mobile-summary"]').text()).toContain('送达90')
+    expect(firstCard.get('[data-testid="cloud-push-mobile-target-row"]').get('[data-testid="cloud-push-mobile-status"]').text()).toContain('已发送')
+    expect(firstCard.get('[data-testid="cloud-push-card-actions"]').classes()).toEqual(expect.arrayContaining(['absolute', 'right-3', 'top-3']))
+    expect(firstCard.find('[data-testid="cloud-push-mobile-details"]').exists()).toBe(false)
 
-    await cards[0].trigger('click')
-    const firstDetails = cards[0].get('[data-testid="cloud-push-mobile-details"]')
+    await firstCard.trigger('click')
+    const firstDetails = firstCard.get('[data-testid="cloud-push-mobile-details"]')
     expect(firstDetails.text()).toContain('打开 45')
     expect(firstDetails.text()).toContain('失败 10')
     expect(firstDetails.text()).toContain('创建于')
     expect(firstDetails.text()).not.toContain('目标数')
 
-    await cards[1].trigger('click')
-    expect(cards[0].find('[data-testid="cloud-push-mobile-details"]').exists()).toBe(false)
-    expect(cards[1].get('[data-testid="cloud-push-mobile-details"]').text()).toContain('user-1')
-    expect(cards[1].get('[data-testid="cloud-push-mobile-details"]').text()).toContain('创建于')
+    await secondCard.trigger('click')
+    expect(firstCard.find('[data-testid="cloud-push-mobile-details"]').exists()).toBe(false)
+    expect(secondCard.get('[data-testid="cloud-push-mobile-details"]').text()).toContain('user-1')
+    expect(secondCard.get('[data-testid="cloud-push-mobile-details"]').text()).toContain('创建于')
 
-    await cards[0].trigger('click')
-    await cards[0].get('[data-testid="cloud-push-card-actions"]').find('button').trigger('click')
-    expect(cards[0].find('[data-testid="cloud-push-mobile-details"]').exists()).toBe(true)
-    expect(cards[0].get('[data-testid="cloud-push-desktop-stats"]').classes()).toEqual(expect.arrayContaining(['hidden', 'sm:flex']))
+    await firstCard.trigger('click')
+    await firstCard.get('[data-testid="cloud-push-card-actions"]').find('button').trigger('click')
+    expect(firstCard.find('[data-testid="cloud-push-mobile-details"]').exists()).toBe(true)
+    expect(firstCard.get('[data-testid="cloud-push-desktop-stats"]').classes()).toEqual(expect.arrayContaining(['hidden', 'sm:flex']))
   })
 
   it('places an icon-only create action after the app selector on mobile', async () => {
