@@ -122,16 +122,24 @@ describe('Login', () => {
     expect(mockedAuthGet).toHaveBeenCalledWith('/auth/captcha-config', { timeout: 5000 })
   })
 
-  it('keeps captcha input and image aligned', async () => {
+  it('places the captcha image before the input on mobile while preserving desktop order', async () => {
     const wrapper = await mountLogin()
 
     const captchaRow = wrapper.get('[data-testid="login-captcha-row"]')
+    expect(captchaRow.classes()).toContain('grid-cols-[100px_minmax(0,1fr)]')
+    expect(captchaRow.classes()).toContain('sm:grid-cols-[minmax(0,1fr)_160px]')
     expect(captchaRow.classes()).toContain('sm:items-center')
 
-    const captchaInput = wrapper.get('input#login-captcha')
+    const captchaInputWrapper = wrapper.get('[data-testid="login-captcha-input"]')
+    expect(captchaInputWrapper.classes()).toContain('order-2')
+    expect(captchaInputWrapper.classes()).toContain('sm:order-1')
+
+    const captchaInput = captchaInputWrapper.get('input#login-captcha')
     expect(captchaInput.classes()).toContain('h-11')
 
     const captchaImageButton = wrapper.get('[data-testid="login-captcha-refresh"]')
+    expect(captchaImageButton.classes()).toContain('order-1')
+    expect(captchaImageButton.classes()).toContain('sm:order-2')
     expect(captchaImageButton.classes()).toContain('h-11')
     expect(captchaImageButton.classes()).toContain('border-0')
     expect(captchaImageButton.classes()).not.toContain('h-12')
@@ -150,9 +158,20 @@ describe('Login', () => {
     expect(wrapper.get('label[for="login-username"]').classes()).toContain('mb-1.5')
     expect(wrapper.get('label[for="login-password"]').classes()).toContain('mb-1.5')
     expect(wrapper.get('label[for="login-captcha"]').classes()).toContain('mb-1.5')
+    expect(wrapper.get('label[for="login-username"]').classes()).toContain('max-sm:sr-only')
+    expect(wrapper.get('label[for="login-password"]').classes()).toContain('max-sm:sr-only')
+    expect(wrapper.get('label[for="login-captcha"]').classes()).toContain('max-sm:sr-only')
     expect(wrapper.get('input#login-username').classes()).toContain('h-11')
     expect(wrapper.get('input#login-password').classes()).toContain('h-11')
     expect(loginButton(wrapper).classes()).toContain('h-11')
+  })
+
+  it('reduces the mobile gap between the login action and footer divider', async () => {
+    const wrapper = await mountLogin()
+
+    const loginFooter = wrapper.get('[data-testid="login-footer"]')
+    expect(loginFooter.classes()).toContain('mt-5')
+    expect(loginFooter.classes()).toContain('sm:mt-8')
   })
 
   it('uses a larger frameless brand icon on the login card', async () => {
@@ -169,6 +188,14 @@ describe('Login', () => {
     expect(brandIcon.attributes('aria-hidden')).toBe('true')
     expect(brandIcon.attributes('focusable')).toBe('false')
     expect(wrapper.find('.bg-emerald-100.w-24.h-24').exists()).toBe(false)
+  })
+
+  it('reduces the mobile gap between the brand subtitle and username field', async () => {
+    const wrapper = await mountLogin()
+
+    const brandArea = wrapper.get('[data-testid="login-brand-area"]')
+    expect(brandArea.classes()).toContain('mb-5')
+    expect(brandArea.classes()).toContain('sm:mb-8')
   })
 
   it('keeps vertical safe spacing when captcha makes the login content taller', async () => {

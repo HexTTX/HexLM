@@ -314,7 +314,7 @@ const submitForcePasswordChange = async () => {
       <!-- 玻璃态卡片 -->
       <div class="backdrop-blur-xl bg-white/80 dark:bg-white/10 border border-slate-200 dark:border-white/20 rounded-2xl shadow-2xl p-8 transform transition-all duration-500 hover:shadow-emerald-200/50 dark:hover:shadow-emerald-500/20 hover:shadow-2xl">
         <!-- Logo 区域 -->
-        <div class="text-center mb-8">
+        <div data-testid="login-brand-area" class="mb-5 text-center sm:mb-8">
           <svg data-testid="login-brand-icon" class="mx-auto mb-1.5 w-24 h-24 animate-heartbeat text-slate-800 dark:text-white drop-shadow-lg" viewBox="36 34 128 134" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
             <path fill="#33A95B" d="M102.3,74.78c14.89,9.06,15.28,25.6,14.68,36.06c-0.12,2.11,2.71,2.87,3.68,1c0.96-1.85,1.78-3.78,2.44-5.76c0.95-2.84,4.67-3.47,6.48-1.09c3.33,4.37,5.12,9.73,5.08,15.23c0,18.91-15.32,34.23-34.23,34.23s-34.21-15.32-34.21-34.21C68,104.13,90.44,91.21,95.42,77.23C96.43,74.42,99.76,73.23,102.3,74.78z"/>
             <path fill="currentColor" d="M99.66,164.37c-5.37,0-11.18-0.92-16.89-2.68c-6.95-2.14-13.28-5.37-18.82-9.59c-9.67-7.36-21.28-21.31-21.72-45.96c-0.05-0.9-0.34-7.43,2.18-16.1c2.44-8.4,8.1-20.55,21.21-30.7c1.27-0.99,2.93-1.31,4.55-0.88c1.83,0.48,3.42,1.87,4.15,3.62c0.79,1.89,1.72,2.16,2.07,2.2c-0.03,0-0.06,0.01-0.01,0.01h0.01c0.43-0.12,2.37-0.79,4.88-3.48c4.95-5.33,8.07-14.12,9.82-20.55c0.41-1.52,1.46-2.83,2.87-3.61c1.4-0.77,2.99-0.93,4.47-0.47c3.61,1.13,10.15,4.59,16.71,10.64c5.28,4.87,12.27,13.06,15.61,24.41c0.46,1.55-0.43,3.18-1.98,3.64c-1.55,0.46-3.18-0.43-3.64-1.98c-2.96-10.07-9.23-17.39-13.96-21.76c-6.19-5.71-11.93-8.54-14.41-9.33c-0.01,0.01-0.02,0.01-0.02,0.02C89.7,67.77,78.43,69.95,77.17,70.11c-0.68,0.08-5.66,0.45-8.25-5.76c-0.01-0.03-0.04-0.06-0.06-0.09c-9.26,7.27-15.56,16.42-18.75,27.18c-2.42,8.19-2.03,14.31-2.02,14.37c0,0.05,0.01,0.11,0.01,0.16c0.16,9.51,2.14,18.03,5.87,25.33c3.24,6.33,7.79,11.76,13.54,16.14c10.73,8.18,23.53,11.07,32.2,11.07c0.23,0,0.45,0,0.67-0.01c8.21-0.14,15.75-1.73,22.43-4.72c5.88-2.63,11.12-6.36,15.58-11.08c10.55-11.16,14.89-25.92,14.51-35.58c-0.01-0.13-0.01-0.27,0-0.41c0.7-22.7-10.68-35.31-17.52-40.82c-1.26-1.01-1.46-2.86-0.45-4.12c1.01-1.26,2.86-1.46,4.12-0.45c3.77,3.03,9.13,8.29,13.3,16.2c4.58,8.67,6.73,18.55,6.4,29.36c0.43,10.89-4.39,27.43-16.11,39.83c-4.99,5.28-10.86,9.45-17.44,12.4c-7.4,3.31-15.72,5.08-24.72,5.24C100.21,164.37,99.93,164.37,99.66,164.37z"/>
@@ -329,7 +329,7 @@ const submitForcePasswordChange = async () => {
         <form class="space-y-4" aria-label="管理员登录" @submit.prevent="handleLogin">
           <!-- 用户名输入 -->
           <div class="relative group">
-            <label for="login-username" class="block text-sm font-medium text-slate-600 dark:text-white/70 mb-1.5 ml-1">用户名</label>
+            <label for="login-username" class="block max-sm:sr-only text-sm font-medium text-slate-600 dark:text-white/70 mb-1.5 ml-1">用户名</label>
             <div 
               class="relative rounded-xl transition-all duration-300"
               :class="usernameFocused ? 'ring-2 ring-emerald-500/50 shadow-lg shadow-emerald-500/10' : ''"
@@ -353,7 +353,7 @@ const submitForcePasswordChange = async () => {
 
           <!-- 密码输入 -->
           <div class="relative group">
-            <label for="login-password" class="block text-sm font-medium text-slate-600 dark:text-white/70 mb-1.5 ml-1">密码</label>
+            <label for="login-password" class="block max-sm:sr-only text-sm font-medium text-slate-600 dark:text-white/70 mb-1.5 ml-1">密码</label>
             <div 
               class="relative rounded-xl transition-all duration-300"
               :class="passwordFocused ? 'ring-2 ring-emerald-500/50 shadow-lg shadow-emerald-500/10' : ''"
@@ -378,10 +378,11 @@ const submitForcePasswordChange = async () => {
 
           <!-- 图形验证码 -->
           <div v-if="captchaEnabled" class="relative group">
-            <label for="login-captcha" class="block text-sm font-medium text-slate-600 dark:text-white/70 mb-1.5 ml-1">图形验证码</label>
-            <div data-testid="login-captcha-row" class="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_160px] sm:items-center">
+            <label for="login-captcha" class="block max-sm:sr-only text-sm font-medium text-slate-600 dark:text-white/70 mb-1.5 ml-1">图形验证码</label>
+            <div data-testid="login-captcha-row" class="grid grid-cols-[100px_minmax(0,1fr)] items-center gap-3 sm:grid-cols-[minmax(0,1fr)_160px] sm:items-center">
               <div
-                class="relative rounded-xl transition-all duration-300"
+                data-testid="login-captcha-input"
+                class="relative order-2 rounded-xl transition-all duration-300 sm:order-1"
                 :class="captchaFocused ? 'ring-2 ring-emerald-500/50 shadow-lg shadow-emerald-500/10' : ''"
               >
                 <div class="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 dark:text-white/40 transition-colors duration-300" :class="captchaFocused ? 'text-emerald-500 dark:text-emerald-400' : ''">
@@ -404,7 +405,7 @@ const submitForcePasswordChange = async () => {
                 aria-label="刷新图形验证码"
                 data-testid="login-captcha-refresh"
                 :disabled="captchaRefreshDisabled"
-                class="flex h-11 w-full items-center justify-center overflow-hidden rounded-xl border-0 bg-transparent p-0 transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/50 disabled:opacity-70 sm:w-[160px]"
+                class="order-1 flex h-11 w-full items-center justify-center overflow-hidden rounded-xl border-0 bg-transparent p-0 transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/50 disabled:opacity-70 sm:order-2 sm:w-[160px]"
                 :class="captchaRefreshDisabled ? 'cursor-not-allowed' : 'cursor-pointer hover:opacity-90'"
                 @click="handleCaptchaRefreshClick"
               >
@@ -448,7 +449,7 @@ const submitForcePasswordChange = async () => {
         </form>
 
         <!-- 底部装饰 -->
-        <div class="mt-8 pt-6 border-t border-slate-200 dark:border-white/10 text-center">
+        <div data-testid="login-footer" class="mt-5 pt-6 border-t border-slate-200 text-center dark:border-white/10 sm:mt-8">
           <p class="text-slate-500 dark:text-white/40 text-xs">
             安全登录 · 数据加密传输
           </p>
