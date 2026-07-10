@@ -449,6 +449,36 @@ describe('PromotionList', () => {
     expect(toast.success).toHaveBeenCalledWith('活动已更新')
   })
 
+  it('adapts the promotion editor dialog for mobile', async () => {
+    setupCurrentApp()
+    const wrapper = await mountPromotionList()
+
+    await buttonByText(promotionCard(wrapper, '春季限时折扣'), '编辑').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="market-promotion-edit-dialog"]').classes()).toContain('max-sm:grid-rows-[auto_minmax(0,1fr)_auto]')
+    expect(wrapper.get('[data-testid="market-promotion-edit-scroll-area"]').classes()).toEqual(expect.arrayContaining([
+      'min-h-0',
+      'overflow-y-auto',
+      'max-sm:max-h-none'
+    ]))
+    expect(wrapper.get('[data-testid="market-promotion-edit-basic-fields"]').classes()).toContain('grid-cols-2')
+    expect(wrapper.get('[data-testid="market-promotion-edit-basic-panel"]').classes()).toContain('max-sm:pt-3')
+    expect(wrapper.get('[data-testid="market-promotion-edit-basic-label"]').classes()).toContain('max-sm:hidden')
+    expect(wrapper.get('[data-testid="market-promotion-edit-rules-panel"]').classes()).toContain('max-sm:pt-3')
+    expect(wrapper.get('[data-testid="market-promotion-edit-rules-label"]').classes()).toContain('max-sm:hidden')
+    expect(wrapper.get('[data-testid="market-promotion-edit-description-panel"]').classes()).toContain('max-sm:pt-3')
+    expect(wrapper.get('[data-testid="market-promotion-edit-description-label"]').classes()).toContain('max-sm:hidden')
+    expect(wrapper.get('[data-testid="market-promotion-edit-rules"]').classes()).toContain('grid-cols-2')
+    expect(wrapper.get('[data-testid="market-promotion-edit-footer"]').classes()).toEqual(expect.arrayContaining([
+      'shrink-0',
+      'max-sm:flex-row',
+      'max-sm:justify-between'
+    ]))
+    expect(exactButtonByText(wrapper, '保存').classes()).toContain('max-sm:order-1')
+    expect(exactButtonByText(wrapper, '取消').classes()).toContain('max-sm:order-2')
+  })
+
   it('toggles promotion status', async () => {
     setupCurrentApp()
     const wrapper = await mountPromotionList()
