@@ -3,6 +3,7 @@ import { DOMWrapper, flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import SessionMonitor from './SessionMonitor.vue'
 import IPLocationText from '@/components/IPLocationText.vue'
+import UserIdentity from '@/components/UserIdentity.vue'
 import api from '@/lib/axios'
 import { useAppStore } from '@/stores/app'
 
@@ -425,18 +426,32 @@ describe('SessionMonitor', () => {
     expect(wrapper.text()).toContain('会话详情')
     expect(wrapper.text()).toContain('用户ID')
     expect(wrapper.findAllComponents(IPLocationText).some(component => component.props('locationOnly') === true)).toBe(true)
+    expect(wrapper.get('[data-testid="session-detail-scroll-area"]').classes()).toEqual(expect.arrayContaining([
+      'min-h-0',
+      'max-sm:overflow-y-auto'
+    ]))
     expect(wrapper.get('[data-testid="session-detail-user-grid"]').classes()).toEqual(expect.arrayContaining([
-      'grid-cols-1',
-      'sm:grid-cols-2'
+      'grid-cols-2',
+      'max-sm:gap-y-2'
+    ]))
+    expect(wrapper.get('[data-testid="session-detail-user-panel"]').classes()).toContain('max-sm:pt-3')
+    expect(wrapper.get('[data-testid="session-detail-user-label"]').classes()).toContain('max-sm:hidden')
+    expect(wrapper.get('[data-testid="session-detail-user-grid"]').findComponent(UserIdentity).props('class') || '').not.toContain('max-sm:pr-20')
+    expect(wrapper.get('[data-testid="session-detail-status-field"]').classes()).toEqual(expect.arrayContaining([
+      'flex', 'items-center', 'justify-between', 'sm:block'
+    ]))
+    expect(wrapper.get('[data-testid="session-detail-duration-field"]').classes()).toEqual(expect.arrayContaining([
+      'flex', 'items-center', 'justify-between', 'sm:block'
     ]))
     expect(wrapper.get('[data-testid="session-detail-device-grid"]').classes()).toEqual(expect.arrayContaining([
-      'grid-cols-1',
-      'sm:grid-cols-2'
+      'grid-cols-2',
+      'max-sm:gap-y-2'
     ]))
     expect(wrapper.get('[data-testid="session-detail-time-grid"]').classes()).toEqual(expect.arrayContaining([
-      'grid-cols-1',
-      'sm:grid-cols-2'
+      'grid-cols-2',
+      'max-sm:gap-y-2'
     ]))
+    expect(wrapper.get('[data-testid="session-detail-footer"]').classes()).toContain('shrink-0')
 
     await buttonByText(wrapper, '强制下线').trigger('click')
     await flushPromises()

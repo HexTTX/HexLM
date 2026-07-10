@@ -576,29 +576,29 @@ const showHelp = () => {
 
     <!-- 详情弹窗 -->
     <Dialog :open="showDetailDialog" @update:open="showDetailDialog = $event">
-        <DialogContent class="max-w-lg">
+        <DialogContent class="max-w-lg max-sm:grid-rows-[auto_minmax(0,1fr)_auto] max-sm:gap-3 max-sm:overflow-hidden max-sm:p-3">
             <DialogHeader>
                 <DialogTitle class="flex items-center">
                     <MonitorPlay class="w-5 h-5 mr-2 text-primary" />
                     会话详情
                 </DialogTitle>
             </DialogHeader>
-            <div v-if="selectedSession" class="space-y-4">
-                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
-                    <div data-testid="session-detail-user-grid" class="grid grid-cols-1 gap-4 text-sm sm:grid-cols-2">
-                        <div class="space-y-1 sm:col-span-2">
-                            <p class="text-muted-foreground">用户ID</p>
+            <div v-if="selectedSession" data-testid="session-detail-scroll-area" class="min-h-0 space-y-4 max-sm:overflow-y-auto max-sm:pr-1 max-sm:space-y-2">
+                <div data-testid="session-detail-user-panel" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 max-sm:pt-3">
+                    <div data-testid="session-detail-user-grid" class="grid grid-cols-2 gap-4 text-sm max-sm:gap-x-4 max-sm:gap-y-2">
+                        <div class="col-span-2 min-w-0 space-y-1">
+                            <p data-testid="session-detail-user-label" class="text-muted-foreground max-sm:hidden">用户ID</p>
                             <UserIdentity :seed="selectedSession.user_id" :name="selectedSession.username" :id-text="selectedSession.user_id" />
                         </div>
-                        <div class="space-y-1">
+                        <div data-testid="session-detail-status-field" class="flex min-w-0 items-center justify-between gap-2 max-sm:space-y-0 sm:block sm:space-y-1">
                             <p class="text-muted-foreground">状态</p>
-                            <Badge :class="cn('text-xs', statusConfig[selectedSession.status].bg, statusConfig[selectedSession.status].color)">
+                            <Badge :class="cn('shrink-0 text-xs', statusConfig[selectedSession.status].bg, statusConfig[selectedSession.status].color)">
                                 {{ statusConfig[selectedSession.status].label }}
                             </Badge>
                         </div>
-                        <div class="space-y-1">
+                        <div data-testid="session-detail-duration-field" class="flex min-w-0 items-center justify-between gap-2 max-sm:space-y-0 sm:block sm:space-y-1">
                             <p class="text-muted-foreground">会话时长</p>
-                            <p class="font-medium text-primary">{{ formatDuration(selectedSession.duration) }}</p>
+                            <p class="shrink-0 text-right font-medium text-primary">{{ formatDuration(selectedSession.duration) }}</p>
                         </div>
                     </div>
                     <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary">
@@ -606,18 +606,18 @@ const showHelp = () => {
                     </span>
                 </div>
                 <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
-                    <div data-testid="session-detail-device-grid" class="grid grid-cols-1 gap-4 text-sm sm:grid-cols-2">
-                        <div class="space-y-1">
+                    <div data-testid="session-detail-device-grid" class="grid grid-cols-2 gap-4 text-sm max-sm:gap-x-4 max-sm:gap-y-2">
+                        <div class="min-w-0 space-y-1">
                             <p class="text-muted-foreground">设备</p>
-                            <p class="font-medium">{{ selectedSession.device }}</p>
+                            <p class="truncate font-medium">{{ selectedSession.device }}</p>
                         </div>
-                        <div class="space-y-1">
+                        <div class="min-w-0 space-y-1">
                             <p class="text-muted-foreground">客户端版本</p>
-                            <p class="font-medium">{{ selectedSession.version }}</p>
+                            <p class="truncate font-medium">{{ selectedSession.version }}</p>
                         </div>
-                        <div class="space-y-1">
+                        <div class="min-w-0 space-y-1">
                             <p class="text-muted-foreground">IP 地址</p>
-                            <IPLocationText :ip="selectedSession.ip" :location="selectedSession.location" :carrier="selectedSession.carrier" location-only />
+                            <IPLocationText :ip="selectedSession.ip" :location="selectedSession.location" :carrier="selectedSession.carrier" location-only class="max-w-full" />
                         </div>
                     </div>
                     <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-cyan-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-cyan-600 dark:text-cyan-400">
@@ -625,14 +625,14 @@ const showHelp = () => {
                     </span>
                 </div>
                 <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
-                    <div data-testid="session-detail-time-grid" class="grid grid-cols-1 gap-4 text-sm sm:grid-cols-2">
-                        <div class="space-y-1">
+                    <div data-testid="session-detail-time-grid" class="grid grid-cols-2 gap-4 text-sm max-sm:gap-x-4 max-sm:gap-y-2">
+                        <div class="min-w-0 space-y-1">
                             <p class="text-muted-foreground">登录时间</p>
-                            <p class="font-medium">{{ formatDateTime(selectedSession.login_at) }}</p>
+                            <p class="truncate font-medium">{{ formatDateTime(selectedSession.login_at) }}</p>
                         </div>
-                        <div class="space-y-1">
+                        <div class="min-w-0 space-y-1">
                             <p class="text-muted-foreground">最后活跃</p>
-                            <p class="font-medium">{{ formatDateTime(selectedSession.last_active) }}</p>
+                            <p class="truncate font-medium">{{ formatDateTime(selectedSession.last_active) }}</p>
                         </div>
                     </div>
                     <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-amber-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-amber-600 dark:text-amber-400">
@@ -640,11 +640,13 @@ const showHelp = () => {
                     </span>
                 </div>
             </div>
-            <DialogFooter>
-                <Button variant="outline" @click="showDetailDialog = false">关闭</Button>
-                <Button variant="destructive" @click="confirmKick(selectedSession!); showDetailDialog = false">
-                    <LogOut class="w-4 h-4 mr-2" /> 强制下线
-                </Button>
+            <DialogFooter data-testid="session-detail-footer" class="shrink-0">
+                <div class="flex flex-row-reverse justify-start gap-2 sm:flex-row sm:justify-end">
+                    <Button variant="outline" @click="showDetailDialog = false">关闭</Button>
+                    <Button variant="destructive" @click="confirmKick(selectedSession!); showDetailDialog = false">
+                        <LogOut class="w-4 h-4 mr-2" /> 强制下线
+                    </Button>
+                </div>
             </DialogFooter>
         </DialogContent>
     </Dialog>
