@@ -539,25 +539,25 @@ watch(() => route.params.id, (newId) => {
         </div>
 
         <!-- 底栏 -->
-        <div class="h-14 border-t bg-background/95 backdrop-blur flex items-center justify-between px-6 shadow-[0_-4px_12px_rgba(0,0,0,0.03)] flex-shrink-0 relative">
+        <div data-testid="payment-channel-edit-footer" class="relative flex h-14 shrink-0 items-center justify-start border-t bg-background/95 px-3 shadow-[0_-4px_12px_rgba(0,0,0,0.03)] backdrop-blur sm:justify-between sm:px-6">
             <Button variant="ghost" size="sm" @click="router.push('/market/payment')" class="h-9 text-xs font-bold text-muted-foreground hover:text-primary hover:bg-primary/5 px-3 transition-colors">
                 <ArrowLeft class="w-3.5 h-3.5 mr-1.5" />返回列表
             </Button>
-            <div class="absolute left-1/2 -translate-x-1/2 flex items-center text-[10px] text-muted-foreground uppercase tracking-widest font-black">
+            <div data-testid="payment-channel-edit-security-status" class="absolute left-1/2 hidden -translate-x-1/2 items-center text-[10px] font-black uppercase tracking-widest text-muted-foreground sm:flex">
                 <ShieldCheck class="w-4 h-4 mr-2 text-green-600 animate-pulse" /> Security Sync Active
             </div>
-            <div class="flex items-center space-x-2">
-                <Button variant="ghost" size="sm" @click="testConnection" :disabled="testing" class="h-9 text-xs px-4 hover:text-primary hover:bg-primary/5 transition-colors">
-                    <Loader2 v-if="testing" class="w-3.5 h-3.5 mr-1.5 animate-spin" />
-                    <TestTube2 v-else class="w-3.5 h-3.5 mr-1.5" />
-                    测试连接
+            <div data-testid="payment-channel-edit-actions" class="ml-auto flex items-center space-x-2 sm:ml-0">
+                <Button data-testid="payment-channel-edit-test-button" variant="ghost" size="sm" @click="testConnection" :disabled="testing" aria-label="测试连接" title="测试连接" class="h-9 w-9 px-0 text-xs transition-colors hover:bg-primary/5 hover:text-primary sm:w-auto sm:px-4">
+                    <Loader2 v-if="testing" class="mr-0 h-3.5 w-3.5 animate-spin sm:mr-1.5" />
+                    <TestTube2 v-else class="mr-0 h-3.5 w-3.5 sm:mr-1.5" />
+                    <span class="hidden sm:inline">测试连接</span>
                 </Button>
-                <Separator orientation="vertical" class="h-4" />
-                <Button @click="saveChannel" :disabled="saving" size="sm"
-                    class="h-9 text-xs px-6 font-bold shadow-md bg-primary hover:bg-primary/90 hover:shadow-lg hover:shadow-primary/20 text-primary-foreground transition-all duration-200">
-                    <Loader2 v-if="saving" class="w-3.5 h-3.5 mr-1.5 animate-spin" />
-                    <Save v-else class="w-3.5 h-3.5 mr-1.5" />
-                    保存配置
+                <Separator orientation="vertical" class="hidden h-4 sm:block" />
+                <Button data-testid="payment-channel-edit-save-button" @click="saveChannel" :disabled="saving" size="sm" aria-label="保存配置" title="保存配置"
+                    class="h-9 w-9 px-0 text-xs font-bold shadow-md transition-all duration-200 bg-primary text-primary-foreground hover:bg-primary/90 hover:shadow-lg hover:shadow-primary/20 sm:w-auto sm:px-6">
+                    <Loader2 v-if="saving" class="mr-0 h-3.5 w-3.5 animate-spin sm:mr-1.5" />
+                    <Save v-else class="mr-0 h-3.5 w-3.5 sm:mr-1.5" />
+                    <span class="hidden sm:inline">保存配置</span>
                 </Button>
             </div>
         </div>
