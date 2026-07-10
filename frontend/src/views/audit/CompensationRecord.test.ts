@@ -417,6 +417,12 @@ describe('CompensationRecord', () => {
       'grid-cols-1',
       'sm:grid-cols-[220px_minmax(0,1fr)]'
     ]))
+    expect(wrapper.get('[data-testid="compensation-create-target-section"]').classes()).toEqual(expect.arrayContaining([
+      'sm:rounded-none', 'sm:border-0', 'sm:bg-transparent'
+    ]))
+    expect(wrapper.get('[data-testid="compensation-create-content-section"]').classes()).toEqual(expect.arrayContaining([
+      'sm:border-t', 'sm:pt-5'
+    ]))
     await buttonByText(wrapper, '提交').trigger('click')
 
     expect(toast.warning).toHaveBeenCalledWith('请填写完整信息')
