@@ -59,6 +59,14 @@ vi.mock('@/components/ui/select', () => ({
   SelectValue: { template: '<span><slot /></span>' }
 }))
 
+vi.mock('@/components/ui/dropdown-menu', () => ({
+  DropdownMenu: { template: '<div><slot /></div>' },
+  DropdownMenuContent: { template: '<div><slot /></div>' },
+  DropdownMenuItem: { template: '<button type="button"><slot /></button>' },
+  DropdownMenuSeparator: { template: '<hr>' },
+  TooltipDropdownMenuTriggerButton: { template: '<button type="button"><slot /></button>' }
+}))
+
 const mockedApiGet = vi.mocked(api.get)
 const mockedApiPost = vi.mocked(api.post)
 const mockedApiPut = vi.mocked(api.put)
@@ -144,6 +152,12 @@ function teleportedButtonByText(text: string) {
   return button
 }
 
+function filterActionButtonByLabel(label: string) {
+  const button = document.querySelector<HTMLButtonElement>(`#app-filter-actions button[aria-label="${label}"]`)
+  if (!button) throw new Error(`Filter action button not found: ${label}`)
+  return button
+}
+
 function rowByText(wrapper: ReturnType<typeof mount>, ...texts: string[]) {
   const row = wrapper.findAll('div')
     .filter(item => texts.every(text => item.text().includes(text)) && item.findAll('button').length >= 3)
@@ -173,6 +187,15 @@ describe('CloudConfig', () => {
     Object.defineProperty(navigator, 'clipboard', {
       configurable: true,
       value: { writeText }
+    })
+    Object.defineProperty(window, 'matchMedia', {
+      writable: true,
+      value: vi.fn().mockImplementation((query: string) => ({
+        matches: query === '(max-width: 639px)',
+        media: query,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn()
+      }))
     })
     mockConfigResponses()
   })
@@ -238,6 +261,38 @@ describe('CloudConfig', () => {
       'rounded',
       'sm:inline-flex'
     ]))
+    expect(searchInput(wrapper).attributes('placeholder')).toBe('搜索配置...')
+    const rows = wrapper.findAll('[data-testid="cloud-config-row"]')
+    expect(rows).toHaveLength(2)
+    expect(rows[0]!.classes()).toEqual(expect.arrayContaining([
+      'flex-col',
+      'pr-11',
+      'sm:flex-row',
+      'sm:pr-4'
+    ]))
+    expect(rows[0]!.get('[data-testid="cloud-config-mobile-header"]').classes()).toEqual(expect.arrayContaining([
+      'justify-between',
+      'sm:block'
+    ]))
+    expect(rows[0]!.get('[data-testid="cloud-config-mobile-status"]').text()).toContain('启用')
+    expect(rows[0]!.get('[data-testid="cloud-config-mobile-status"]').classes()).toContain('sm:hidden')
+    expect(rows[0]!.get('[data-testid="cloud-config-mobile-description"]').text()).toBe('Feature flag')
+    expect(rows[0]!.get('[data-testid="cloud-config-mobile-description"]').classes()).toEqual(expect.arrayContaining([
+      'line-clamp-1',
+      'sm:hidden'
+    ]))
+    expect(rows[0]!.get('[data-testid="cloud-config-mobile-meta"]').text()).toContain('v2')
+    expect(rows[0]!.get('[data-testid="cloud-config-mobile-meta"]').text()).toContain('布尔')
+    expect(rows[0]!.get('[data-testid="cloud-config-mobile-actions"]').classes()).toEqual(expect.arrayContaining([
+      'absolute',
+      'right-2.5',
+      'top-2.5',
+      'sm:hidden'
+    ]))
+    expect(rows[0]!.get('[data-testid="cloud-config-desktop-edit-button"]').classes()).toEqual(expect.arrayContaining([
+      'hidden',
+      'sm:inline-flex'
+    ]))
     expect(mockedApiGet).toHaveBeenCalledWith('cloud/configs', {
       params: {
         page_size: 100,
@@ -250,6 +305,26 @@ describe('CloudConfig', () => {
     expect(wrapper.text()).toContain('Feature flag')
     expect(wrapper.text()).toContain('是')
     expect(wrapper.text()).toContain('welcome.text')
+  })
+
+  it('places an icon-only add action after the app selector on mobile', async () => {
+    setupCurrentApp()
+    const wrapper = await mountCloudConfig()
+
+    const desktopAddButton = document.querySelector<HTMLButtonElement>('#page-header-actions [data-testid="cloud-config-desktop-add-button"]')
+    expect(desktopAddButton).not.toBeNull()
+    expect(desktopAddButton?.classList.contains('hidden')).toBe(true)
+    expect(desktopAddButton?.classList.contains('sm:inline-flex')).toBe(true)
+
+    const mobileAddButton = filterActionButtonByLabel('添加配置')
+    expect(mobileAddButton.closest('#app-filter-actions')).not.toBeNull()
+    expect(mobileAddButton.classList.contains('sm:hidden')).toBe(true)
+    expect(mobileAddButton.textContent?.trim()).toBe('')
+
+    mobileAddButton.click()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('设置配置键名、数据类型和值')
   })
 
   it('filters configs by keyword and status', async () => {
@@ -328,7 +403,7 @@ describe('CloudConfig', () => {
     setupCurrentApp()
     const wrapper = await mountCloudConfig()
 
-    await rowByText(wrapper, 'feature.flag', 'Feature flag').findAll('button')[1]!.trigger('click')
+    await rowByText(wrapper, 'feature.flag', 'Feature flag').get('[data-testid="cloud-config-desktop-edit-button"]').trigger('click')
     await inputByPlaceholder(wrapper, '配置项用途说明...').setValue('Updated flag')
     await exactButtonByText(wrapper, '保存').trigger('click')
     await flushPromises()
@@ -347,7 +422,7 @@ describe('CloudConfig', () => {
     setupCurrentApp()
     const wrapper = await mountCloudConfig()
 
-    await rowByText(wrapper, 'feature.flag', 'Feature flag').findAll('button')[1]!.trigger('click')
+    await rowByText(wrapper, 'feature.flag', 'Feature flag').get('[data-testid="cloud-config-desktop-edit-button"]').trigger('click')
     await inputByPlaceholder(wrapper, '配置项用途说明...').setValue('Broken flag')
     mockedApiPut.mockRejectedValueOnce({ response: { data: { message: '配置保存失败' } } })
     mockedApiGet.mockClear()
@@ -373,7 +448,7 @@ describe('CloudConfig', () => {
     setupCurrentApp()
     const wrapper = await mountCloudConfig()
 
-    await rowByText(wrapper, 'feature.flag', 'Feature flag').findAll('button')[2]!.trigger('click')
+    await rowByText(wrapper, 'feature.flag', 'Feature flag').get('[data-testid="cloud-config-desktop-delete-button"]').trigger('click')
     await flushPromises()
 
     expect(mockedApiDelete).toHaveBeenCalledWith('/cloud/configs/config-1')
@@ -385,7 +460,7 @@ describe('CloudConfig', () => {
     const wrapper = await mountCloudConfig()
     mockedApiDelete.mockRejectedValueOnce({ response: { data: { message: '配置删除失败' } } })
 
-    await rowByText(wrapper, 'feature.flag', 'Feature flag').findAll('button')[2]!.trigger('click')
+    await rowByText(wrapper, 'feature.flag', 'Feature flag').get('[data-testid="cloud-config-desktop-delete-button"]').trigger('click')
     await flushPromises()
 
     expect(mockedApiDelete).toHaveBeenCalledWith('/cloud/configs/config-1')

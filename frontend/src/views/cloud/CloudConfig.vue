@@ -9,8 +9,15 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Di
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import {
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuItem,
+    DropdownMenuSeparator,
+    TooltipDropdownMenuTriggerButton,
+} from '@/components/ui/dropdown-menu';
+import {
     Sliders, Plus, Edit, Trash2, Save, Copy, RefreshCw,
-    Lightbulb, HelpCircle, ChevronLeft, ChevronRight, FileJson
+    Lightbulb, HelpCircle, ChevronLeft, ChevronRight, FileJson, MoreHorizontal
 } from 'lucide-vue-next';
 import { cn } from '@/lib/utils';
 import { dialogInputClass, dialogSelectTriggerClass, dialogTextareaClass } from '@/lib/dialogFormStyles';
@@ -30,6 +37,7 @@ import { getErrorMessage } from '@/utils/errors';
 const toast = useToast();
 const appStore = useAppStore();
 const hasAppHeaderActions = typeof document !== 'undefined' && document.getElementById('app-header-actions') !== null;
+const hasAppFilterActions = typeof document !== 'undefined' && document.getElementById('app-filter-actions') !== null;
 
 const { moduleDisabled, moduleLoading, checkModuleStatus, goToAppConfig } = useModuleGate({
     disabledWhen: app => !app.cloud_enabled,
@@ -302,10 +310,30 @@ onMounted(() => {
                 <Button size="sm" variant="outline" class="hidden h-8 text-xs sm:inline-flex" :disabled="isRefreshing || !appStore.currentAppId" @click="refreshConfigs">
                     <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': isRefreshing }" /> 刷新
                 </Button>
-                <Button v-if="filteredConfigs.length > 0" size="sm" class="h-8 text-xs" @click="openEditDialog()">
+                <Button
+                    v-if="filteredConfigs.length > 0"
+                    data-testid="cloud-config-desktop-add-button"
+                    size="sm"
+                    class="hidden h-8 text-xs sm:inline-flex"
+                    @click="openEditDialog()"
+                >
                     <Plus class="w-3.5 h-3.5 mr-1.5" /> 添加配置
                 </Button>
             </div>
+        </Teleport>
+
+        <Teleport v-if="hasAppFilterActions" to="#app-filter-actions" defer>
+            <TooltipButton
+                v-if="filteredConfigs.length > 0"
+                data-testid="cloud-config-mobile-add-button"
+                label="添加配置"
+                variant="default"
+                size="icon"
+                class="h-8 w-8 !flex-none sm:hidden"
+                @click="openEditDialog()"
+            >
+                <Plus class="w-3.5 h-3.5" />
+            </TooltipButton>
         </Teleport>
 
         <Teleport v-if="hasAppHeaderActions" to="#app-header-actions" defer>
@@ -327,6 +355,7 @@ onMounted(() => {
             search-id="config-search"
             search-label="搜索配置"
             search-placeholder="搜索配置键名或描述..."
+            mobile-search-placeholder="搜索配置..."
             :disabled="!appStore.currentAppId"
             mobile-inline-controls
         >
@@ -384,36 +413,74 @@ onMounted(() => {
         <Card class="shadow-none border-muted">
             <CardContent class="p-0">
                 <div class="divide-y">
-                    <div v-for="config in filteredConfigs" :key="config.id"
-                        class="flex items-center justify-between p-4 hover:bg-muted/30 hover:scale-[1.002] transition-all duration-200 group">
-                        <div class="flex items-center space-x-4 flex-1 min-w-0">
-                            <div class="flex items-center space-x-2 min-w-[200px]">
-                                <code class="text-sm font-mono font-medium">{{ config.key }}</code>
-                                <TooltipButton label="复制键名" variant="ghost" size="icon" class="h-6 w-6 opacity-0 group-hover:opacity-100" @click="copyKey(config.key)">
-                                    <Copy class="w-3 h-3" />
-                                </TooltipButton>
+                    <div
+                        v-for="config in filteredConfigs"
+                        :key="config.id"
+                        data-testid="cloud-config-row"
+                        class="group relative flex flex-col items-stretch justify-between gap-2 p-3 pr-11 transition-all duration-200 hover:bg-muted/30 hover:scale-[1.002] sm:flex-row sm:items-center sm:p-4 sm:pr-4"
+                    >
+                        <div class="min-w-0 flex-1 space-y-1.5 sm:flex sm:items-center sm:space-x-4 sm:space-y-0">
+                            <div data-testid="cloud-config-mobile-header" class="flex min-w-0 items-start justify-between gap-3 sm:block sm:min-w-[200px]">
+                                <div class="flex min-w-0 items-center gap-2">
+                                    <code class="min-w-0 truncate text-sm font-mono font-medium">{{ config.key }}</code>
+                                    <TooltipButton label="复制键名" variant="ghost" size="icon" class="hidden h-6 w-6 opacity-0 group-hover:opacity-100 sm:inline-flex" @click="copyKey(config.key)">
+                                        <Copy class="w-3 h-3" />
+                                    </TooltipButton>
+                                </div>
+                                <Badge
+                                    data-testid="cloud-config-mobile-status"
+                                    :class="cn('h-5 shrink-0 text-[10px] sm:hidden', statusConfig[config.status].bg, statusConfig[config.status].color)"
+                                >
+                                    {{ statusConfig[config.status].label }}
+                                </Badge>
                             </div>
-                            <Badge :class="cn('text-[10px] h-5', typeConfig[config.type]?.bg || 'bg-muted', typeConfig[config.type]?.color || 'text-muted-foreground')">
+                            <Badge :class="cn('hidden text-[10px] h-5 sm:inline-flex', typeConfig[config.type]?.bg || 'bg-muted', typeConfig[config.type]?.color || 'text-muted-foreground')">
                                 {{ typeConfig[config.type]?.label || config.type }}
                             </Badge>
-                            <Badge :class="cn('text-[10px] h-5', statusConfig[config.status].bg, statusConfig[config.status].color)">
+                            <Badge :class="cn('hidden text-[10px] h-5 sm:inline-flex', statusConfig[config.status].bg, statusConfig[config.status].color)">
                                 {{ statusConfig[config.status].label }}
                             </Badge>
-                            <span class="text-sm text-muted-foreground truncate flex-1">{{ config.description }}</span>
+                            <p data-testid="cloud-config-mobile-description" class="line-clamp-1 text-xs text-muted-foreground sm:hidden">
+                                {{ config.description || '-' }}
+                            </p>
+                            <span class="hidden text-sm text-muted-foreground truncate flex-1 sm:block">{{ config.description }}</span>
                         </div>
-                        <div class="flex items-center space-x-4">
+                        <div data-testid="cloud-config-mobile-meta" class="flex min-w-0 items-center gap-1.5 text-[10px] text-muted-foreground sm:hidden">
+                            <span>v{{ config.version }}</span>
+                            <span>·</span>
+                            <span class="min-w-0 truncate">{{ formatDateTime(config.updated_at) }}</span>
+                            <span>·</span>
+                            <span>{{ typeConfig[config.type]?.label || config.type }}</span>
+                        </div>
+                        <div class="hidden items-center space-x-4 sm:flex">
                             <div class="text-right min-w-[120px]">
                                 <p class="text-sm font-medium">{{ formatValue(config) }}</p>
                                 <p class="text-[10px] text-muted-foreground">v{{ config.version }} · {{ formatDateTime(config.updated_at) }}</p>
                             </div>
                             <div class="flex items-center space-x-1">
-                                <TooltipButton label="编辑配置" variant="ghost" size="icon" class="h-8 w-8" @click="openEditDialog(config)">
+                                <TooltipButton data-testid="cloud-config-desktop-edit-button" label="编辑配置" variant="ghost" size="icon" class="hidden h-8 w-8 sm:inline-flex" @click="openEditDialog(config)">
                                     <Edit class="w-4 h-4" />
                                 </TooltipButton>
-                                <TooltipButton label="删除配置" variant="ghost" size="icon" class="h-8 w-8 text-destructive" @click="deleteConfig(config)">
+                                <TooltipButton data-testid="cloud-config-desktop-delete-button" label="删除配置" variant="ghost" size="icon" class="hidden h-8 w-8 text-destructive sm:inline-flex" @click="deleteConfig(config)">
                                     <Trash2 class="w-4 h-4" />
                                 </TooltipButton>
                             </div>
+                        </div>
+                        <div data-testid="cloud-config-mobile-actions" class="absolute right-2.5 top-2.5 sm:hidden" @click.stop>
+                            <DropdownMenu>
+                                <TooltipDropdownMenuTriggerButton label="更多操作" class="h-8 w-8">
+                                    <MoreHorizontal class="w-4 h-4" />
+                                </TooltipDropdownMenuTriggerButton>
+                                <DropdownMenuContent align="end">
+                                    <DropdownMenuItem @click="openEditDialog(config)">
+                                        <Edit class="w-4 h-4 mr-2" /> 编辑配置
+                                    </DropdownMenuItem>
+                                    <DropdownMenuSeparator />
+                                    <DropdownMenuItem class="text-destructive" @click="deleteConfig(config)">
+                                        <Trash2 class="w-4 h-4 mr-2" /> 删除配置
+                                    </DropdownMenuItem>
+                                </DropdownMenuContent>
+                            </DropdownMenu>
                         </div>
                     </div>
                 </div>
