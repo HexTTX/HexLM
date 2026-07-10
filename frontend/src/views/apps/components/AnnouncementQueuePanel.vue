@@ -154,23 +154,28 @@ const getCategoryLabel = (category: string) => {
                         <div class="flex-1 min-w-0">
                             <div data-testid="announcement-task-title-row" class="flex flex-wrap items-center gap-1.5">
                                 <component :is="taskStatusConfig[task.status].icon" :class="cn('w-4 h-4 shrink-0', taskStatusConfig[task.status].color)" />
-                                <h4 class="font-bold text-sm truncate">{{ task.title }}</h4>
+                                <h4 class="min-w-0 flex-1 truncate text-sm font-bold sm:flex-none">{{ task.title }}</h4>
                                 <Badge :class="cn('text-[10px] h-5', taskStatusConfig[task.status].bg, taskStatusConfig[task.status].color)">
                                     {{ taskStatusConfig[task.status].label }}
                                 </Badge>
-                                <Badge variant="outline" class="text-[10px] h-5">{{ getCategoryLabel(task.category || 'user') }}</Badge>
+                                <Badge data-testid="announcement-task-category" variant="outline" class="ml-auto h-5 text-[10px] sm:ml-0">{{ getCategoryLabel(task.category || 'user') }}</Badge>
                             </div>
 
-                            <p class="text-xs text-muted-foreground mt-1.5 line-clamp-1">{{ task.content }}</p>
+                            <div data-testid="announcement-task-content-row" class="mt-1.5 flex min-w-0 items-center justify-between gap-2">
+                                <p class="min-w-0 flex-1 truncate text-xs text-muted-foreground">{{ task.content }}</p>
+                                <span data-testid="announcement-task-mobile-target" class="shrink-0 text-[10px] text-muted-foreground sm:hidden">{{ task.target }}</span>
+                            </div>
 
                             <div class="mt-3 space-y-2">
-                                <div v-if="task.status === 'pending' || task.status === 'paused'" class="flex flex-wrap items-center gap-1.5 sm:gap-2">
-                                    <Clock :class="cn('w-3.5 h-3.5', props.getCountdown(task.scheduled_at).expired ? 'text-red-500' : 'text-primary')" />
-                                    <span class="text-xs font-mono font-bold" :class="props.getCountdown(task.scheduled_at).expired ? 'text-red-500' : 'text-foreground'">
-                                        {{ props.getCountdown(task.scheduled_at).text }}
+                                <div v-if="task.status === 'pending' || task.status === 'paused'" data-testid="announcement-task-timing-row" class="flex items-center justify-between gap-1.5 sm:flex-wrap sm:justify-start sm:gap-2">
+                                    <span data-testid="announcement-task-scheduled-at" class="order-1 text-[10px] text-muted-foreground sm:order-2">
+                                        <span class="hidden sm:inline">@ </span>{{ formatDateTime(task.scheduled_at) }}
                                     </span>
-                                    <span class="text-[10px] text-muted-foreground">
-                                        @ {{ formatDateTime(task.scheduled_at) }}
+                                    <span data-testid="announcement-task-countdown" class="order-2 flex items-center gap-1.5 sm:order-1">
+                                        <Clock :class="cn('h-3.5 w-3.5', props.getCountdown(task.scheduled_at).expired ? 'text-red-500' : 'text-primary')" />
+                                        <span class="font-mono text-xs font-bold" :class="props.getCountdown(task.scheduled_at).expired ? 'text-red-500' : 'text-foreground'">
+                                            {{ props.getCountdown(task.scheduled_at).text }}
+                                        </span>
                                     </span>
                                 </div>
 
@@ -192,7 +197,7 @@ const getCategoryLabel = (category: string) => {
                                 </div>
                             </div>
 
-                            <div data-testid="announcement-task-meta" class="flex flex-col gap-1 mt-2 text-[10px] text-muted-foreground sm:flex-row sm:items-center sm:gap-4">
+                            <div data-testid="announcement-task-meta" class="mt-2 hidden gap-4 text-[10px] text-muted-foreground sm:flex sm:items-center">
                                 <span class="flex items-center"><Calendar class="w-3 h-3 mr-1" /> {{ formatDateTime(task.created_at) }}</span>
                                 <span class="flex items-center"><Users class="w-3 h-3 mr-1" /> {{ task.target }}</span>
                             </div>

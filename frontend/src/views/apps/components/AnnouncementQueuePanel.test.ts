@@ -141,9 +141,24 @@ describe('AnnouncementQueuePanel', () => {
       'flex-wrap',
       'gap-1.5'
     ]))
+    expect(wrapper.get('[data-testid="announcement-task-category"]').classes()).toEqual(expect.arrayContaining([
+      'ml-auto',
+      'sm:ml-0'
+    ]))
+    expect(wrapper.get('[data-testid="announcement-task-content-row"]').classes()).toEqual(expect.arrayContaining([
+      'justify-between',
+      'gap-2'
+    ]))
+    expect(wrapper.get('[data-testid="announcement-task-mobile-target"]').classes()).toContain('sm:hidden')
+    expect(wrapper.get('[data-testid="announcement-task-timing-row"]').classes()).toEqual(expect.arrayContaining([
+      'justify-between',
+      'sm:justify-start'
+    ]))
+    expect(wrapper.get('[data-testid="announcement-task-scheduled-at"]').classes()).toEqual(expect.arrayContaining(['order-1', 'sm:order-2']))
+    expect(wrapper.get('[data-testid="announcement-task-countdown"]').classes()).toEqual(expect.arrayContaining(['order-2', 'sm:order-1']))
     expect(wrapper.get('[data-testid="announcement-task-meta"]').classes()).toEqual(expect.arrayContaining([
-      'flex-col',
-      'sm:flex-row'
+      'hidden',
+      'sm:flex'
     ]))
     expect(wrapper.get('[data-testid="announcement-task-actions"]').classes()).toEqual(expect.arrayContaining([
       'grid',
