@@ -230,6 +230,30 @@ describe('ActivationLog', () => {
     expect(wrapper.get('[data-testid="activation-log-page"]').classes()).toEqual(expect.arrayContaining(['p-3', 'md:p-4']))
   })
 
+  it('renders mobile activation cards with balance and location details on demand', async () => {
+    setupCurrentApp()
+    const wrapper = await mountActivationLog()
+
+    const cards = wrapper.findAll('[data-testid="activation-log-mobile-card"]')
+    expect(cards).toHaveLength(2)
+    expect(cards[0].classes()).toContain('sm:hidden')
+    expect(cards[0].text()).toContain('CARD-001')
+    expect(cards[0].text()).toContain('HexUser')
+    expect(cards[0].text()).toContain('ID: license-user-1')
+    expect(cards[0].text()).toContain('时长 +43200 分钟')
+    expect(cards[0].text()).not.toContain('激活前余额')
+
+    await cards[0].trigger('click')
+    expect(cards[0].text()).toContain('激活前余额')
+    expect(cards[0].text()).toContain('时长 0 分钟')
+    expect(cards[0].text()).toContain('IP 地址')
+    expect(cards[0].text()).toContain('127.0.0.1')
+
+    await cards[1].trigger('click')
+    expect(cards[0].text()).not.toContain('激活前余额')
+    expect(cards[1].text()).toContain('点数 0 点')
+  })
+
   it('adapts activation toolbar actions and filters for mobile only', async () => {
     setupCurrentApp()
     const wrapper = await mountActivationLog()

@@ -15,7 +15,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '
 import {
     Search, Eye, Download, Clock,
     CreditCard, MapPin, Lightbulb, HelpCircle,
-    ChevronLeft, ChevronRight, RefreshCw, XCircle
+    ChevronDown, ChevronLeft, ChevronRight, RefreshCw, XCircle
 } from 'lucide-vue-next';
 import { cn } from '@/lib/utils';
 import { useToast } from '@/composables/useToast';
@@ -128,10 +128,15 @@ const refreshRecords = async () => {
 
 const detailDialogOpen = ref(false);
 const viewingRecord = ref<ActivationRecord | null>(null);
+const expandedRecordId = ref<string | null>(null);
 
 const viewDetail = (record: ActivationRecord) => {
     viewingRecord.value = record;
     detailDialogOpen.value = true;
+};
+
+const toggleRecordDetail = (logId: string) => {
+    expandedRecordId.value = expandedRecordId.value === logId ? null : logId;
 };
 
 // 导出激活记录
@@ -283,7 +288,59 @@ onMounted(() => {
 
         <ListEmptyState v-if="!appStore.currentAppId" :icon="CreditCard" message="暂无数据，请先创建应用" compact />
 
-        <div v-else-if="records.length > 0" class="space-y-3 sm:hidden"><Card v-for="record in records" :key="record.log_id" class="border-muted shadow-none"><CardContent class="p-3"><div class="flex min-w-0 items-start justify-between gap-2"><div class="min-w-0"><code class="block truncate text-sm font-mono">{{ record.card_code }}</code><p class="mt-1 truncate text-xs text-muted-foreground">{{ record.username }} · {{ record.card_type || '-' }}</p></div><Badge variant="secondary" class="shrink-0 text-[10px]">{{ record.source || '-' }}</Badge></div><div class="mt-2 flex justify-between text-xs"><span class="text-blue-500">{{ record.time_value ? `+${record.time_value} 分钟` : '-' }}</span><span class="text-purple-500">{{ record.points_value ? `+${record.points_value} 点` : '' }}</span><span class="text-muted-foreground">{{ formatDateTime(record.created_at) }}</span></div></CardContent></Card></div>
+        <div v-else-if="records.length > 0" class="space-y-2 sm:hidden">
+            <div
+                v-for="record in records"
+                :key="record.log_id"
+                data-testid="activation-log-mobile-card"
+                role="button"
+                tabindex="0"
+                class="overflow-hidden rounded-lg border border-border bg-card p-3 text-left transition-colors hover:bg-muted/30 sm:hidden"
+                @click="toggleRecordDetail(record.log_id)"
+                @keydown.enter.prevent="toggleRecordDetail(record.log_id)"
+                @keydown.space.prevent="toggleRecordDetail(record.log_id)"
+            >
+                <div class="flex min-w-0 items-start gap-2">
+                    <div class="min-w-0 flex-1">
+                        <code class="block truncate text-sm font-mono font-medium text-foreground">{{ record.card_code }}</code>
+                        <p class="mt-1 truncate text-xs text-muted-foreground">{{ record.username || '-' }} · ID: {{ record.license_user_id || '-' }}</p>
+                    </div>
+                    <Badge variant="secondary" class="shrink-0 text-[10px]">{{ record.source || '-' }}</Badge>
+                    <ChevronDown class="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground transition-transform" :class="{ 'rotate-180': expandedRecordId === record.log_id }" />
+                </div>
+                <div class="mt-2 flex min-w-0 items-center justify-between gap-3 text-xs">
+                    <span class="truncate text-muted-foreground">{{ record.card_type || '-' }}</span>
+                    <span v-if="record.time_value" class="shrink-0 text-blue-500">时长 +{{ record.time_value }} 分钟</span>
+                    <span v-if="record.points_value" class="shrink-0 text-purple-500">点数 +{{ record.points_value }} 点</span>
+                </div>
+                <p class="mt-2 text-xs text-muted-foreground">{{ formatDateTime(record.created_at) }}</p>
+
+                <div v-if="expandedRecordId === record.log_id" class="mt-3 space-y-3 border-t pt-3 text-xs">
+                    <div class="grid grid-cols-2 gap-x-3 gap-y-2">
+                        <div class="min-w-0">
+                            <p class="text-muted-foreground">激活前余额</p>
+                            <p class="mt-0.5 truncate">时长 {{ record.before_time }} 分钟</p>
+                            <p class="mt-0.5 truncate">点数 {{ record.before_points }} 点</p>
+                        </div>
+                        <div class="min-w-0">
+                            <p class="text-muted-foreground">激活后余额</p>
+                            <p class="mt-0.5 truncate">时长 {{ record.after_time }} 分钟</p>
+                            <p class="mt-0.5 truncate">点数 {{ record.after_points }} 点</p>
+                        </div>
+                        <div class="col-span-2 min-w-0">
+                            <p class="text-muted-foreground">IP 地址</p>
+                            <IPLocationText :ip="record.ip" :location="record.location" :carrier="record.carrier" class="mt-0.5 block truncate" />
+                        </div>
+                    </div>
+                    <div class="flex justify-end">
+                        <Button variant="ghost" size="sm" class="h-7 px-2 text-xs" @click.stop="viewDetail(record)">
+                            <Eye class="mr-1 h-3.5 w-3.5" />
+                            查看完整详情
+                        </Button>
+                    </div>
+                </div>
+            </div>
+        </div>
         <div v-else-if="!loading && !loadError" class="py-12 text-center text-sm text-muted-foreground sm:hidden">暂无数据</div>
         <Card v-if="records.length > 0 || loading || loadError" class="hidden shadow-none border-muted sm:block">
             <CardContent class="p-0">
