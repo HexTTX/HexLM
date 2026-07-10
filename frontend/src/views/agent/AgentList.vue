@@ -423,18 +423,15 @@ const showHelp = () => {
                         </DropdownMenu>
                     </div>
 
-                    <div class="mb-3 grid grid-cols-1 sm:grid-cols-3 gap-2 rounded-lg border border-border/50 bg-background/70 p-3">
-                        <div class="text-center">
-                            <p class="text-sm font-bold">{{ agent.discount_rate }}%</p>
-                            <p class="text-[10px] text-muted-foreground">拿货折扣</p>
+                    <div class="mb-3 grid grid-cols-1 gap-2 rounded-lg border border-border/50 bg-background/70 p-2.5 sm:grid-cols-3 sm:p-3">
+                        <div class="flex items-center justify-between gap-2 sm:block sm:text-center">
+                            <p class="text-[10px] text-muted-foreground sm:order-2">拿货折扣</p><p class="text-sm font-bold sm:order-1">{{ agent.discount_rate }}%</p>
                         </div>
-                        <div class="text-center">
-                            <p class="text-sm font-bold">{{ agent.commission_rate }}%</p>
-                            <p class="text-[10px] text-muted-foreground">佣金比例</p>
+                        <div class="flex items-center justify-between gap-2 sm:block sm:text-center">
+                            <p class="text-[10px] text-muted-foreground">佣金比例</p><p class="text-sm font-bold">{{ agent.commission_rate }}%</p>
                         </div>
-                        <div class="text-center">
-                            <p class="text-sm font-bold text-amber-600">{{ formatMoneyShort(agent.balance || 0) }}</p>
-                            <p class="text-[10px] text-muted-foreground">账户余额</p>
+                        <div class="flex items-center justify-between gap-2 sm:block sm:text-center">
+                            <p class="text-[10px] text-muted-foreground">账户余额</p><p class="text-sm font-bold text-amber-600">{{ formatMoneyShort(agent.balance || 0) }}</p>
                         </div>
                     </div>
 
