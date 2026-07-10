@@ -371,6 +371,24 @@ describe('CompensationRecord', () => {
     })
   })
 
+  it('localizes processed compensation status', async () => {
+    setupCurrentApp()
+    mockCompensationResponses([
+      ...records,
+      {
+        ...records[1]!,
+        record_id: 'comp-processed',
+        username: 'ProcessedUser',
+        status: 'processed'
+      }
+    ])
+    const wrapper = await mountCompensationRecord()
+
+    const row = recordRow(wrapper, 'ProcessedUser')
+    expect(row.text()).toContain('已处理')
+    expect(row.text()).not.toContain('processed')
+  })
+
   it('creates compensation and reloads data', async () => {
     setupCurrentApp()
     const wrapper = await mountCompensationRecord()

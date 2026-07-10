@@ -66,7 +66,7 @@ const searchQuery = ref('');
 const statusFilter = ref<StatusFilter>('all');
 
 type CompType = 'time' | 'points' | 'card' | 'refund';
-type StatusType = 'pending' | 'approved' | 'rejected';
+type StatusType = 'pending' | 'approved' | 'rejected' | 'processed';
 type StatusFilter = StatusType | 'all';
 
 const statusOptions: Array<{ v: StatusFilter; l: string }> = [
@@ -86,7 +86,8 @@ const typeConfig: Record<CompType, { label: string; unit: string; color: string;
 const statusConfig: Record<StatusType, { label: string; icon: Component; color: string; bg: string }> = {
     pending: { label: '待审核', icon: Clock, color: 'text-amber-500', bg: 'bg-amber-500/10' },
     approved: { label: '已通过', icon: CheckCircle, color: 'text-green-500', bg: 'bg-green-500/10' },
-    rejected: { label: '已拒绝', icon: XCircle, color: 'text-red-500', bg: 'bg-red-500/10' }
+    rejected: { label: '已拒绝', icon: XCircle, color: 'text-red-500', bg: 'bg-red-500/10' },
+    processed: { label: '已处理', icon: CheckCircle, color: 'text-green-500', bg: 'bg-green-500/10' }
 };
 
 const toggleMobileRecord = (recordId: string) => {
