@@ -561,10 +561,6 @@ onMounted(() => {
                                     </DropdownMenuItem>
                                 </DropdownMenuContent>
                             </DropdownMenu>
-                            <Badge data-testid="cloud-function-mobile-status" :class="cn('h-5 whitespace-nowrap text-[10px] sm:hidden', statusConfig[func.status].bg, statusConfig[func.status].color)">
-                                <component :is="statusConfig[func.status].icon" class="mr-1 h-3 w-3" />
-                                {{ statusConfig[func.status].label }}
-                            </Badge>
                         </div>
                     </div>
 
@@ -572,6 +568,10 @@ onMounted(() => {
                         <div data-testid="cloud-function-mobile-runtime-trigger" class="flex min-w-0 items-center justify-between gap-2">
                             <Badge :class="cn('min-w-0 truncate text-[10px]', runtimeConfig[func.runtime].bg, runtimeConfig[func.runtime].color)">
                                 {{ runtimeConfig[func.runtime].label }}
+                            </Badge>
+                            <Badge data-testid="cloud-function-mobile-status" :class="cn('h-5 shrink-0 whitespace-nowrap text-[10px] sm:hidden', statusConfig[func.status].bg, statusConfig[func.status].color)">
+                                <component :is="statusConfig[func.status].icon" class="mr-1 h-3 w-3" />
+                                {{ statusConfig[func.status].label }}
                             </Badge>
                             <Badge variant="outline" class="shrink-0 text-[10px]">
                                 <component :is="triggerConfig[func.trigger].icon" class="w-3 h-3 mr-1" />
