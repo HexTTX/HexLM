@@ -277,6 +277,32 @@ describe('CloudFunctions', () => {
     expect(wrapper.text()).toContain('定时触发')
   })
 
+  it('uses a single-expand mobile summary card without toggling from actions', async () => {
+    setupCurrentApp()
+    const wrapper = await mountCloudFunctions()
+
+    const cards = wrapper.findAll('[data-testid="cloud-function-card"]')
+    expect(cards).toHaveLength(2)
+    expect(cards[0].get('[data-testid="cloud-function-mobile-summary"]').text()).toContain('JavaScript')
+    expect(cards[0].get('[data-testid="cloud-function-mobile-summary"]').text()).toContain('总调用')
+    expect(cards[0].find('[data-testid="cloud-function-mobile-details"]').exists()).toBe(false)
+
+    await cards[0].trigger('click')
+    expect(cards[0].get('[data-testid="cloud-function-mobile-details"]').text()).toContain('超时 30s')
+    expect(cards[0].get('[data-testid="cloud-function-mobile-details"]').text()).toContain('最后执行')
+
+    await cards[1].trigger('click')
+    expect(cards[0].find('[data-testid="cloud-function-mobile-details"]').exists()).toBe(false)
+    expect(cards[1].get('[data-testid="cloud-function-mobile-details"]').text()).toContain('超时 60s')
+
+    await cards[1].get('[data-testid="cloud-function-run-button"]').trigger('click')
+    expect(cards[1].find('[data-testid="cloud-function-mobile-details"]').exists()).toBe(true)
+    expect(mockedApiPost).not.toHaveBeenCalledWith('/cloud/functions/func-2/run')
+
+    expect(cards[0].get('[data-testid="cloud-function-desktop-stats"]').classes()).toContain('hidden')
+    expect(cards[0].get('[data-testid="cloud-function-desktop-stats"]').classes()).toContain('sm:grid')
+  })
+
   it('places an icon-only create action after the app selector on mobile', async () => {
     setupCurrentApp()
     const wrapper = await mountCloudFunctions()

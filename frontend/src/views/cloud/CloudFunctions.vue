@@ -108,6 +108,13 @@ const statusOptions: Array<{ v: StatusFilter; l: string }> = [
     { v: 'inactive', l: '已停用' },
 ];
 const statusFilter = ref<StatusFilter>('all');
+const expandedMobileFunctionId = ref<string | null>(null);
+
+const toggleMobileFunction = (functionId: string) => {
+    expandedMobileFunctionId.value = expandedMobileFunctionId.value === functionId ? null : functionId;
+};
+
+const isMobileFunctionExpanded = (functionId: string) => expandedMobileFunctionId.value === functionId;
 
 // 加载函数列表
 const loadFunctions = async (refresh = false) => {
@@ -505,11 +512,15 @@ onMounted(() => {
 
             <div class="grid md:grid-cols-2 gap-4">
             <Card v-for="func in filteredFunctions" :key="func.id"
+                data-testid="cloud-function-card"
                 :class="cn(
                     'shadow-none border-muted transition-all duration-200 cursor-pointer group',
                     'hover:border-primary/30 hover:shadow-md hover:shadow-primary/5 hover:scale-[1.01]',
                     func.status === 'inactive' && 'opacity-60'
-                )">
+                )"
+                :aria-expanded="isMobileFunctionExpanded(func.id)"
+                @click="toggleMobileFunction(func.id)"
+            >
                 <CardContent class="p-4">
                     <!-- 头部 -->
                     <div class="flex items-start justify-between mb-3">
@@ -529,30 +540,54 @@ onMounted(() => {
                             </div>
                         </div>
                         <!-- 下拉菜单 -->
-                        <DropdownMenu>
-                            <TooltipDropdownMenuTriggerButton label="更多操作" class="h-8 w-8 opacity-0 group-hover:opacity-100 transition-opacity">
-                                <MoreHorizontal class="w-4 h-4" />
-                            </TooltipDropdownMenuTriggerButton>
-                            <DropdownMenuContent align="end">
-                                <DropdownMenuItem @click="openCodeEditor(func)">
-                                    <Terminal class="w-4 h-4 mr-2" /> 编辑代码
-                                </DropdownMenuItem>
-                                <DropdownMenuItem @click="openEditDialog(func)">
-                                    <Settings class="w-4 h-4 mr-2" /> 配置
-                                </DropdownMenuItem>
-                                <DropdownMenuItem @click="toggleStatus(func)">
-                                    <component :is="func.status === 'active' ? Square : Play" class="w-4 h-4 mr-2" />
-                                    {{ func.status === 'active' ? '停用' : '启用' }}
-                                </DropdownMenuItem>
-                                <DropdownMenuItem @click="deleteFunction(func)" class="text-destructive">
-                                    <Trash2 class="w-4 h-4 mr-2" /> 删除
-                                </DropdownMenuItem>
-                            </DropdownMenuContent>
-                        </DropdownMenu>
+                        <div data-testid="cloud-function-card-actions" @click.stop>
+                            <DropdownMenu>
+                                <TooltipDropdownMenuTriggerButton label="更多操作" class="h-8 w-8 opacity-100 transition-opacity sm:opacity-0 sm:group-hover:opacity-100">
+                                    <MoreHorizontal class="w-4 h-4" />
+                                </TooltipDropdownMenuTriggerButton>
+                                <DropdownMenuContent align="end">
+                                    <DropdownMenuItem @click="openCodeEditor(func)">
+                                        <Terminal class="w-4 h-4 mr-2" /> 编辑代码
+                                    </DropdownMenuItem>
+                                    <DropdownMenuItem @click="openEditDialog(func)">
+                                        <Settings class="w-4 h-4 mr-2" /> 配置
+                                    </DropdownMenuItem>
+                                    <DropdownMenuItem @click="toggleStatus(func)">
+                                        <component :is="func.status === 'active' ? Square : Play" class="w-4 h-4 mr-2" />
+                                        {{ func.status === 'active' ? '停用' : '启用' }}
+                                    </DropdownMenuItem>
+                                    <DropdownMenuItem @click="deleteFunction(func)" class="text-destructive">
+                                        <Trash2 class="w-4 h-4 mr-2" /> 删除
+                                    </DropdownMenuItem>
+                                </DropdownMenuContent>
+                            </DropdownMenu>
+                        </div>
                     </div>
 
-                    <!-- 标签 -->
-                    <div class="flex items-center space-x-2 mb-3">
+                    <div data-testid="cloud-function-mobile-summary" class="space-y-2 sm:hidden">
+                        <div class="flex items-center gap-2">
+                            <Badge :class="cn('text-[10px]', runtimeConfig[func.runtime].bg, runtimeConfig[func.runtime].color)">
+                                {{ runtimeConfig[func.runtime].label }}
+                            </Badge>
+                            <Badge variant="outline" class="text-[10px]">
+                                <component :is="triggerConfig[func.trigger].icon" class="w-3 h-3 mr-1" />
+                                {{ triggerConfig[func.trigger].label }}
+                            </Badge>
+                        </div>
+                        <div class="grid grid-cols-2 gap-2 rounded-md border border-border/50 bg-background/70 p-2.5 text-center">
+                            <div>
+                                <p class="text-sm font-bold">{{ formatCalls(func.stats.total_calls) }}</p>
+                                <p class="text-[10px] text-muted-foreground">总调用</p>
+                            </div>
+                            <div>
+                                <p class="text-sm font-bold">{{ formatDuration(func.stats.avg_duration) }}</p>
+                                <p class="text-[10px] text-muted-foreground">平均耗时</p>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 桌面标签与统计保持原有密度。 -->
+                    <div class="hidden items-center space-x-2 mb-3 sm:flex">
                         <Badge :class="cn('text-[10px]', runtimeConfig[func.runtime].bg, runtimeConfig[func.runtime].color)">
                             {{ runtimeConfig[func.runtime].label }}
                         </Badge>
@@ -563,8 +598,7 @@ onMounted(() => {
                         <span class="text-[10px] text-muted-foreground">{{ func.timeout }}s 超时</span>
                     </div>
 
-                    <!-- 统计 -->
-                    <div class="mb-3 grid grid-cols-2 lg:grid-cols-4 gap-2 rounded-lg border border-border/50 bg-background/70 p-3">
+                    <div data-testid="cloud-function-desktop-stats" class="hidden mb-3 grid-cols-2 lg:grid-cols-4 gap-2 rounded-lg border border-border/50 bg-background/70 p-3 sm:grid">
                         <div class="text-center">
                             <p class="text-sm font-bold">{{ formatCalls(func.stats.total_calls) }}</p>
                             <p class="text-[10px] text-muted-foreground">总调用</p>
@@ -583,10 +617,22 @@ onMounted(() => {
                         </div>
                     </div>
 
+                    <div
+                        v-if="isMobileFunctionExpanded(func.id)"
+                        data-testid="cloud-function-mobile-details"
+                        class="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 rounded-md bg-background/35 px-2.5 py-2 text-xs text-muted-foreground sm:hidden"
+                    >
+                        <span>超时 {{ func.timeout }}s</span>
+                        <span class="text-right">{{ func.trigger === 'schedule' ? '计划' : '实时' }}触发</span>
+                        <span class="min-w-0 truncate">最后执行 {{ func.last_run ? formatDateTime(func.last_run) : '-' }}</span>
+                        <span class="min-w-0 truncate text-right">创建于 {{ formatDateTime(func.created_at) }}</span>
+                    </div>
+
                     <!-- 操作 -->
-                    <div class="flex items-center justify-between">
-                        <span class="text-[10px] text-muted-foreground">创建于 {{ formatDateTime(func.created_at) }}</span>
-                        <Button size="sm" variant="outline" class="h-7 text-xs" @click="runFunction(func)" :disabled="func.status !== 'active'">
+                    <div class="mt-3 flex items-center justify-between" @click.stop>
+                        <span class="hidden text-[10px] text-muted-foreground sm:inline">创建于 {{ formatDateTime(func.created_at) }}</span>
+                        <span class="text-[10px] text-muted-foreground sm:hidden">{{ isMobileFunctionExpanded(func.id) ? '收起详情' : '查看详情' }}</span>
+                        <Button data-testid="cloud-function-run-button" size="sm" variant="outline" class="h-7 text-xs" @click="runFunction(func)" :disabled="func.status !== 'active'">
                             <Play class="w-3 h-3 mr-1" /> 执行
                         </Button>
                     </div>
