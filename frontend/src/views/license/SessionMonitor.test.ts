@@ -248,20 +248,27 @@ describe('SessionMonitor', () => {
     const firstSessionCard = wrapper.findAll('[data-testid="session-card"]')[0]!
     expect(firstSessionCard.classes()).toEqual(expect.arrayContaining([
       'p-3',
-      'sm:p-4'
+      'sm:p-3'
     ]))
     expect(firstSessionCard.get('[data-testid="session-card-main"]').classes()).toEqual(expect.arrayContaining([
       'flex-col',
-      'sm:flex-row'
+      'sm:grid',
+      'sm:grid-cols-[minmax(220px,1.1fr)_minmax(160px,0.8fr)_minmax(250px,1fr)_40px]'
     ]))
     expect(firstSessionCard.get('[data-testid="session-card-body"]').classes()).toEqual(expect.arrayContaining([
       'w-full',
-      'sm:w-auto'
+      'sm:contents'
     ]))
     expect(firstSessionCard.get('[data-testid="session-card-metrics"]').classes()).toEqual(expect.arrayContaining([
       'grid',
       'grid-cols-[minmax(0,1fr)_auto]',
-      'sm:flex'
+      'sm:contents'
+    ]))
+    expect(firstSessionCard.get('[data-testid="session-card-desktop-health"]').classes()).toEqual(expect.arrayContaining([
+      'hidden',
+      'sm:grid',
+      'sm:grid-cols-2',
+      'sm:divide-x'
     ]))
     expect(firstSessionCard.get('[data-testid="session-card-actions"]').classes()).toEqual(expect.arrayContaining([
       'absolute',

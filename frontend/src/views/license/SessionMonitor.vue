@@ -469,15 +469,15 @@ const showHelp = () => {
                         :key="session.id"
                         data-testid="session-card"
                         :class="cn(
-                            'group relative p-3 hover:bg-muted/30 hover:scale-[1.002] transition-all duration-200 sm:p-4',
+                            'group relative p-3 hover:bg-muted/30 hover:scale-[1.002] transition-all duration-200 sm:p-3',
                             'border-b last:border-b-0',
                             session.status === 'online' && 'border-l-4 border-l-green-500'
                         )"
                         :aria-expanded="isMobileSessionExpanded(session.id)"
                         @click="toggleMobileSession(session.id)"
                     >
-                        <div data-testid="session-card-main" class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
-                            <div data-testid="session-card-body" class="w-full min-w-0 sm:w-auto">
+                        <div data-testid="session-card-main" class="flex flex-col gap-2 sm:grid sm:grid-cols-[minmax(220px,1.1fr)_minmax(160px,0.8fr)_minmax(250px,1fr)_40px] sm:items-center sm:gap-4">
+                            <div data-testid="session-card-body" class="w-full min-w-0 sm:contents">
                                 <div class="flex items-start gap-2 pr-9 sm:items-center sm:pr-0">
                                     <div class="relative min-w-0">
                                         <UserIdentity
@@ -497,7 +497,7 @@ const showHelp = () => {
                                         {{ statusConfig[session.status].label }}
                                     </Badge>
                                 </div>
-                                <div data-testid="session-card-device-location-row" class="mt-1 grid w-full grid-cols-[minmax(0,1fr)_max-content] items-center gap-3 text-[11px] text-muted-foreground sm:mt-1 sm:flex sm:w-auto sm:gap-x-4">
+                                <div data-testid="session-card-device-location-row" class="mt-1 grid w-full grid-cols-[minmax(0,1fr)_max-content] items-center gap-3 text-[11px] text-muted-foreground sm:mt-0 sm:flex sm:w-auto sm:flex-col sm:items-start sm:gap-1">
                                     <span class="flex min-w-0 items-center truncate">
                                         <component :is="deviceIcons[session.device_type]" class="w-3 h-3 mr-1" /> {{ session.device }}
                                     </span>
@@ -519,21 +519,24 @@ const showHelp = () => {
                                 </div>
                             </div>
 
-                            <div data-testid="session-card-metrics" class="grid w-full shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-3 sm:flex sm:w-auto sm:justify-end sm:gap-6">
-                                <div class="hidden min-w-0 text-left sm:block sm:text-right">
-                                    <div class="flex flex-col items-start gap-1 text-sm sm:flex-row sm:items-center sm:justify-end sm:gap-3">
-                                        <span class="flex items-center text-blue-600">
+                            <div data-testid="session-card-metrics" class="grid w-full shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-3 sm:contents">
+                                <div data-testid="session-card-desktop-health" class="hidden min-w-0 text-left sm:grid sm:grid-cols-2 sm:divide-x sm:divide-border/60">
+                                    <div class="min-w-0 pr-3">
+                                        <span class="flex items-center text-sm text-blue-600">
                                             <Clock class="w-3.5 h-3.5 mr-1" /> 时长 {{ formatDuration(session.duration) }}
                                         </span>
-                                        <span class="flex items-center text-green-600">
-                                            <Zap class="w-3.5 h-3.5 mr-1" /> 版本 {{ session.version }}
-                                        </span>
+                                        <p class="mt-0.5 truncate text-[10px] text-muted-foreground">
+                                            最后活跃 {{ getTimeSince(session.last_active) }}
+                                        </p>
                                     </div>
-                                    <p class="mt-0.5 truncate text-[10px] text-muted-foreground">
-                                        活跃于 {{ getTimeSince(session.last_active) }}
-                                    </p>
+                                    <div class="min-w-0 pl-3">
+                                        <span :class="cn('flex items-center text-sm', session.version ? 'text-green-600' : 'text-amber-600')">
+                                            <Zap class="w-3.5 h-3.5 mr-1" /> 版本 {{ session.version || '未上报' }}
+                                        </span>
+                                        <p class="mt-0.5 truncate text-[10px] text-muted-foreground">客户端版本</p>
+                                    </div>
                                 </div>
-                                <div data-testid="session-card-actions" class="absolute right-2.5 top-2.5 sm:static" @click.stop>
+                                <div data-testid="session-card-actions" class="absolute right-2.5 top-2.5 sm:static sm:justify-self-end" @click.stop>
                                     <DropdownMenu>
                                         <TooltipDropdownMenuTriggerButton label="更多操作" class="h-8 w-8 opacity-100 transition-opacity sm:opacity-0 sm:group-hover:opacity-100">
                                             <MoreHorizontal class="w-4 h-4" />
