@@ -9,10 +9,10 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Switch } from '@/components/ui/switch'
-import { Database, ShieldCheck, Loader2, Hexagon, Sun, Moon, Server, DatabaseZap } from 'lucide-vue-next'
+import { ShieldCheck, Loader2, Hexagon, Sun, Moon, Server } from 'lucide-vue-next'
 import { usePublicEntryTheme } from '@/composables/usePublicEntryTheme'
 
+const appVersion = __APP_VERSION__
 const loading = ref(false)
 const error = ref('')
 const success = ref('')
@@ -44,6 +44,12 @@ const form = reactive({
 })
 
 const isMySQL = computed(() => form.database_type === 'mysql')
+const cacheType = computed({
+  get: () => form.redis_enabled ? 'redis' : 'memory',
+  set: (type: string) => {
+    form.redis_enabled = type === 'redis'
+  },
+})
 
 const installInputClass =
   'h-9 bg-slate-50/90 border-slate-200 text-slate-900 placeholder:text-slate-400 focus-visible:ring-emerald-500/20 focus-visible:border-emerald-500/40 dark:bg-slate-800/50 dark:border-white/10 dark:text-white dark:placeholder:text-white/35'
@@ -97,9 +103,9 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="min-h-screen relative overflow-hidden flex items-center justify-center bg-slate-100 dark:bg-gradient-to-br dark:from-slate-950 dark:via-slate-900 dark:to-slate-950 px-4 py-6">
+  <div class="install-page-scrollbar relative flex h-screen min-h-screen items-start justify-center overflow-x-hidden overflow-y-auto bg-slate-100 px-4 py-6 dark:bg-gradient-to-br dark:from-slate-950 dark:via-slate-900 dark:to-slate-950">
     <!-- 动态渐变背景 -->
-    <div class="absolute inset-0 bg-gradient-to-br from-slate-100 via-white to-slate-200 dark:from-slate-950 dark:via-slate-900 dark:to-slate-950">
+    <div class="fixed inset-0 pointer-events-none bg-gradient-to-br from-slate-100 via-white to-slate-200 dark:from-slate-950 dark:via-slate-900 dark:to-slate-950">
       <!-- 渐变光晕 -->
       <div class="absolute top-0 left-1/4 w-96 h-96 bg-emerald-200/50 dark:bg-emerald-500/20 rounded-full blur-3xl animate-pulse"></div>
       <div class="absolute bottom-0 right-1/4 w-96 h-96 bg-emerald-100/30 dark:bg-emerald-500/10 rounded-full blur-3xl animate-pulse" style="animation-delay: 1s;"></div>
@@ -126,16 +132,14 @@ onMounted(() => {
     </div>
 
     <!-- 主内容 -->
-    <div class="relative z-10 w-full max-w-4xl space-y-4">
+    <div class="relative z-10 my-auto w-full max-w-4xl space-y-4">
       <!-- Logo & 标题 -->
       <div class="text-center space-y-2 mb-4">
         <div class="flex justify-center items-center gap-3">
-          <div class="w-12 h-12 rounded-xl bg-emerald-100 dark:bg-emerald-500/20 border border-slate-200 dark:border-white/10 flex items-center justify-center shadow-lg shadow-emerald-200/50 dark:shadow-emerald-500/20">
-            <svg class="w-7 h-7 text-slate-800 dark:text-white" viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg">
+          <svg data-testid="install-brand-icon" class="h-12 w-12 animate-heartbeat text-slate-800 drop-shadow-lg dark:text-white" viewBox="36 34 128 134" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
               <path fill="#33A95B" d="M102.3,74.78c14.89,9.06,15.28,25.6,14.68,36.06c-0.12,2.11,2.71,2.87,3.68,1c0.96-1.85,1.78-3.78,2.44-5.76c0.95-2.84,4.67-3.47,6.48-1.09c3.33,4.37,5.12,9.73,5.08,15.23c0,18.91-15.32,34.23-34.23,34.23s-34.21-15.32-34.21-34.21C68,104.13,90.44,91.21,95.42,77.23C96.43,74.42,99.76,73.23,102.3,74.78z"/>
               <path fill="currentColor" d="M99.66,164.37c-5.37,0-11.18-0.92-16.89-2.68c-6.95-2.14-13.28-5.37-18.82-9.59c-9.67-7.36-21.28-21.31-21.72-45.96c-0.05-0.9-0.34-7.43,2.18-16.1c2.44-8.4,8.1-20.55,21.21-30.7c1.27-0.99,2.93-1.31,4.55-0.88c1.83,0.48,3.42,1.87,4.15,3.62c0.79,1.89,1.72,2.16,2.07,2.2c-0.03,0-0.06,0.01-0.01,0.01h0.01c0.43-0.12,2.37-0.79,4.88-3.48c4.95-5.33,8.07-14.12,9.82-20.55c0.41-1.52,1.46-2.83,2.87-3.61c1.4-0.77,2.99-0.93,4.47-0.47c3.61,1.13,10.15,4.59,16.71,10.64c5.28,4.87,12.27,13.06,15.61,24.41c0.46,1.55-0.43,3.18-1.98,3.64c-1.55,0.46-3.18-0.43-3.64-1.98c-2.96-10.07-9.23-17.39-13.96-21.76c-6.19-5.71-11.93-8.54-14.41-9.33c-0.01,0.01-0.02,0.01-0.02,0.02C89.7,67.77,78.43,69.95,77.17,70.11c-0.68,0.08-5.66,0.45-8.25-5.76c-0.01-0.03-0.04-0.06-0.06-0.09c-9.26,7.27-15.56,16.42-18.75,27.18c-2.42,8.19-2.03,14.31-2.02,14.37c0,0.05,0.01,0.11,0.01,0.16c0.16,9.51,2.14,18.03,5.87,25.33c3.24,6.33,7.79,11.76,13.54,16.14c10.73,8.18,23.53,11.07,32.2,11.07c0.23,0,0.45,0,0.67-0.01c8.21-0.14,15.75-1.73,22.43-4.72c5.88-2.63,11.12-6.36,15.58-11.08c10.55-11.16,14.89-25.92,14.51-35.58c-0.01-0.13-0.01-0.27,0-0.41c0.7-22.7-10.68-35.31-17.52-40.82c-1.26-1.01-1.46-2.86-0.45-4.12c1.01-1.26,2.86-1.46,4.12-0.45c3.77,3.03,9.13,8.29,13.3,16.2c4.58,8.67,6.73,18.55,6.4,29.36c0.43,10.89-4.39,27.43-16.11,39.83c-4.99,5.28-10.86,9.45-17.44,12.4c-7.4,3.31-15.72,5.08-24.72,5.24C100.21,164.37,99.93,164.37,99.66,164.37z"/>
-            </svg>
-          </div>
+          </svg>
           <div class="text-left">
             <h1 class="text-2xl font-bold text-slate-800 dark:text-white">Hex<span class="text-emerald-500 dark:text-emerald-400">LM</span> 安装向导</h1>
             <p class="text-sm text-slate-500 dark:text-white/50">完成以下配置后即可进入后台管理系统</p>
@@ -154,8 +158,9 @@ onMounted(() => {
         <AlertDescription>{{ success }}</AlertDescription>
       </Alert>
 
+      <div data-testid="install-settings-grid" class="grid gap-4 lg:grid-cols-2 lg:items-start">
       <!-- 系统配置卡片（服务器 + 数据库 + Redis） -->
-      <Card class="bg-white/80 dark:bg-white/5 border-slate-200 dark:border-white/10 backdrop-blur-sm shadow-lg dark:shadow-none">
+      <Card data-testid="install-system-settings-card" class="bg-white/80 dark:bg-white/5 border-slate-200 dark:border-white/10 backdrop-blur-sm shadow-lg dark:shadow-none">
         <CardHeader class="pb-3">
           <CardTitle class="flex items-center gap-2 text-base text-slate-800 dark:text-white">
             <Server class="w-4 h-4 text-emerald-500 dark:text-emerald-400" />
@@ -163,32 +168,17 @@ onMounted(() => {
           </CardTitle>
         </CardHeader>
         <CardContent class="space-y-4">
-          <!-- 服务器配置行 -->
-          <div class="grid grid-cols-6 gap-3 items-end">
-            <div class="space-y-1.5">
-              <Label class="text-xs text-slate-600 dark:text-white/70 flex items-center gap-1">
-                <Server class="w-3 h-3" /> 服务端口
-              </Label>
+          <div data-testid="install-configuration-controls" class="grid gap-3 lg:grid-cols-3">
+            <div data-testid="install-server-port-control" class="min-w-0 space-y-1.5">
+              <Label class="text-xs text-slate-600 dark:text-white/70">服务端口</Label>
               <Input v-model.number="form.server_port" type="number" placeholder="8080" :class="installInputClass" />
             </div>
-            <div class="col-span-5 flex items-end pb-2">
-              <p class="text-xs text-slate-400 dark:text-white/40">默认 8080，确保端口未被占用</p>
-            </div>
-          </div>
-
-          <!-- 分隔线 -->
-          <div class="border-t border-slate-200 dark:border-white/10"></div>
-
-          <!-- 数据库配置 -->
-          <div class="space-y-3">
-            <div class="grid grid-cols-6 gap-3 items-end">
-              <div class="space-y-1.5">
-                <Label class="text-xs text-slate-600 dark:text-white/70 flex items-center gap-1">
-                  <Database class="w-3 h-3" /> 类型
-                </Label>
-                <Select v-model="form.database_type">
-                  <SelectTrigger :class="installSelectTriggerClass">
-                    <SelectValue placeholder="选择" />
+            <div data-testid="install-data-source-controls" class="grid grid-cols-2 gap-3 lg:contents">
+              <div data-testid="install-database-mode-control" class="min-w-0 space-y-1.5">
+                <Label class="text-xs text-slate-600 dark:text-white/70">数据库类型</Label>
+                <Select v-model="form.database_type" data-testid="install-database-select">
+                  <SelectTrigger data-testid="install-database-trigger" :class="installSelectTriggerClass">
+                    <SelectValue placeholder="选择数据库" />
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="sqlite">SQLite</SelectItem>
@@ -196,49 +186,52 @@ onMounted(() => {
                   </SelectContent>
                 </Select>
               </div>
-              <!-- SQLite 配置 -->
-              <div v-if="!isMySQL" class="col-span-5 space-y-1.5">
-                <Label class="text-xs text-slate-600 dark:text-white/70">数据库路径</Label>
-                <Input v-model="form.sqlite_path" :placeholder="defaultSqlitePath" :class="installInputClass" />
+              <div data-testid="install-cache-mode-control" class="min-w-0 space-y-1.5">
+                <Label class="text-xs text-slate-600 dark:text-white/70">缓存类型</Label>
+                <Select v-model="cacheType" data-testid="install-cache-select">
+                  <SelectTrigger data-testid="install-cache-trigger" :class="installSelectTriggerClass">
+                    <SelectValue placeholder="选择缓存" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="memory">内存</SelectItem>
+                    <SelectItem value="redis">Redis</SelectItem>
+                  </SelectContent>
+                </Select>
               </div>
-              <!-- MySQL 配置 -->
-              <template v-else>
-                <div class="space-y-1.5">
-                  <Label class="text-xs text-slate-600 dark:text-white/70">主机</Label>
-                  <Input v-model="form.mysql_host" placeholder="127.0.0.1" :class="installInputClass" />
-                </div>
-                <div class="space-y-1.5">
-                  <Label class="text-xs text-slate-600 dark:text-white/70">端口</Label>
-                  <Input v-model.number="form.mysql_port" type="number" placeholder="3306" :class="installInputClass" />
-                </div>
-                <div class="space-y-1.5">
-                  <Label class="text-xs text-slate-600 dark:text-white/70">用户名</Label>
-                  <Input v-model="form.mysql_user" placeholder="root" :class="installInputClass" />
-                </div>
-                <div class="space-y-1.5">
-                  <Label class="text-xs text-slate-600 dark:text-white/70">密码</Label>
-                  <Input v-model="form.mysql_pass" type="password" placeholder="密码" :class="installInputClass" />
-                </div>
-                <div class="space-y-1.5">
-                  <Label class="text-xs text-slate-600 dark:text-white/70">数据库名</Label>
-                  <Input v-model="form.mysql_db" placeholder="HEXLM" :class="installInputClass" />
-                </div>
-              </template>
             </div>
           </div>
 
-          <!-- 分隔线 -->
-          <div class="border-t border-slate-200 dark:border-white/10"></div>
+          <p v-if="!form.redis_enabled" class="text-xs text-slate-400 dark:text-white/40">未启用时使用内存缓存，适合中小规模部署</p>
 
-          <!-- Redis 配置 -->
-          <div class="flex items-start gap-4">
-            <div class="flex items-center gap-2 pt-1">
-              <Switch v-model="form.redis_enabled" />
-              <Label class="text-xs text-slate-600 dark:text-white/70 flex items-center gap-1">
-                <DatabaseZap class="w-3 h-3" /> Redis 缓存
-              </Label>
+          <div v-if="!isMySQL" class="space-y-1.5 border-t border-slate-200 pt-4 dark:border-white/10">
+            <Label class="text-xs text-slate-600 dark:text-white/70">数据库路径</Label>
+            <Input v-model="form.sqlite_path" :placeholder="defaultSqlitePath" :class="installInputClass" />
+          </div>
+
+          <div v-else class="grid grid-cols-1 gap-3 border-t border-slate-200 pt-4 sm:grid-cols-2 dark:border-white/10">
+            <div class="space-y-1.5">
+              <Label class="text-xs text-slate-600 dark:text-white/70">主机</Label>
+              <Input v-model="form.mysql_host" placeholder="127.0.0.1" :class="installInputClass" />
             </div>
-            <div v-if="form.redis_enabled" class="flex-1 grid grid-cols-3 gap-3">
+            <div class="space-y-1.5">
+              <Label class="text-xs text-slate-600 dark:text-white/70">端口</Label>
+              <Input v-model.number="form.mysql_port" type="number" placeholder="3306" :class="installInputClass" />
+            </div>
+            <div class="space-y-1.5">
+              <Label class="text-xs text-slate-600 dark:text-white/70">用户名</Label>
+              <Input v-model="form.mysql_user" placeholder="root" :class="installInputClass" />
+            </div>
+            <div class="space-y-1.5">
+              <Label class="text-xs text-slate-600 dark:text-white/70">密码</Label>
+              <Input v-model="form.mysql_pass" type="password" placeholder="密码" :class="installInputClass" />
+            </div>
+            <div class="space-y-1.5 sm:col-span-2">
+              <Label class="text-xs text-slate-600 dark:text-white/70">数据库名</Label>
+              <Input v-model="form.mysql_db" placeholder="HEXLM" :class="installInputClass" />
+            </div>
+          </div>
+
+          <div v-if="form.redis_enabled" class="grid grid-cols-1 gap-3 border-t border-slate-200 pt-4 sm:grid-cols-3 dark:border-white/10">
               <div class="space-y-1.5">
                 <Label class="text-xs text-slate-600 dark:text-white/70">地址</Label>
                 <Input v-model="form.redis_addr" placeholder="localhost:6379" :class="installInputClass" />
@@ -251,31 +244,29 @@ onMounted(() => {
                 <Label class="text-xs text-slate-600 dark:text-white/70">DB</Label>
                 <Input v-model.number="form.redis_db" type="number" placeholder="0" :class="installInputClass" />
               </div>
-            </div>
-            <p v-else class="text-xs text-slate-400 dark:text-white/40 pt-1">未启用时使用内存缓存，适合中小规模部署</p>
           </div>
         </CardContent>
       </Card>
 
       <!-- 管理员账号卡片 -->
-      <Card class="bg-white/80 dark:bg-white/5 border-slate-200 dark:border-white/10 backdrop-blur-sm shadow-lg dark:shadow-none">
+      <Card data-testid="install-account-settings-card" class="bg-white/80 dark:bg-white/5 border-slate-200 dark:border-white/10 backdrop-blur-sm shadow-lg dark:shadow-none">
         <CardHeader class="pb-3">
           <CardTitle class="flex items-center gap-2 text-base text-slate-800 dark:text-white">
             <ShieldCheck class="w-4 h-4 text-emerald-500 dark:text-emerald-400" />
-            管理员账号
+            账户设置
           </CardTitle>
         </CardHeader>
         <CardContent>
-          <div data-testid="install-admin-fields" class="grid grid-cols-1 gap-3 md:grid-cols-6">
-            <div class="space-y-1.5 md:col-span-2">
+          <div data-testid="install-admin-fields" class="grid grid-cols-1 gap-3">
+            <div class="space-y-1.5">
               <Label class="text-xs text-slate-600 dark:text-white/70">用户名</Label>
               <Input v-model="form.admin_username" placeholder="admin" :class="installInputClass" />
             </div>
-            <div class="space-y-1.5 md:col-span-2">
+            <div class="space-y-1.5">
               <Label class="text-xs text-slate-600 dark:text-white/70">邮箱</Label>
               <Input v-model="form.admin_email" placeholder="admin@example.com" :class="installInputClass" />
             </div>
-            <div data-testid="install-admin-password-field" class="space-y-1.5 md:col-span-2">
+            <div data-testid="install-admin-password-field" class="space-y-1.5">
               <Label data-testid="install-admin-password-label" class="text-xs text-slate-600 dark:text-white/70">密码</Label>
               <Input v-model="form.admin_password" type="password" data-testid="install-admin-password" maxlength="16" :class="installInputClass" />
               <p data-testid="install-admin-password-hint" class="text-[11px] leading-snug text-slate-500 dark:text-white/50">{{ accountPasswordPolicyHint }}</p>
@@ -283,6 +274,7 @@ onMounted(() => {
           </div>
         </CardContent>
       </Card>
+      </div>
 
       <!-- 安装按钮 -->
       <div class="flex justify-center pt-2">
@@ -298,24 +290,31 @@ onMounted(() => {
         </Button>
       </div>
 
-      <!-- 底部信息 -->
-      <p class="text-xs text-center text-slate-400 dark:text-white/30">
-        © 2024 HexLM. All rights reserved.
-      </p>
+      <div data-testid="install-footer" class="mt-6 text-center text-xs text-slate-400 dark:text-white/30">
+        <span>v{{ appVersion }}</span>
+        <span class="mx-2">·</span>
+        <span>© 2025 HexLM</span>
+      </div>
     </div>
 
     <!-- 主题切换按钮 -->
     <button
       v-if="isDark"
+      type="button"
+      data-testid="install-theme-toggle"
+      aria-label="切换为浅色模式"
       @click="setLight"
-      class="absolute top-4 right-4 p-2.5 rounded-full bg-white/80 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 shadow-lg hover:scale-110 transition-transform duration-200"
+      class="absolute z-20 top-4 right-4 p-2.5 rounded-full bg-white/80 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 shadow-lg hover:scale-110 transition-transform duration-200"
     >
       <Sun class="w-4 h-4 text-amber-500" />
     </button>
     <button
       v-else
+      type="button"
+      data-testid="install-theme-toggle"
+      aria-label="切换为深色模式"
       @click="setDark"
-      class="absolute top-4 right-4 p-2.5 rounded-full bg-white/80 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 shadow-lg hover:scale-110 transition-transform duration-200"
+      class="absolute z-20 top-4 right-4 p-2.5 rounded-full bg-white/80 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 shadow-lg hover:scale-110 transition-transform duration-200"
     >
       <Moon class="w-4 h-4 text-slate-600" />
     </button>
@@ -323,6 +322,42 @@ onMounted(() => {
 </template>
 
 <style>
+.install-page-scrollbar {
+  scrollbar-color: rgb(100 116 139 / 0.32) transparent;
+  scrollbar-width: thin;
+}
+
+.install-page-scrollbar::-webkit-scrollbar {
+  width: 6px;
+}
+
+.install-page-scrollbar::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.install-page-scrollbar::-webkit-scrollbar-thumb {
+  background: rgb(100 116 139 / 0.32);
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background-clip: padding-box;
+}
+
+.install-page-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: rgb(71 85 105 / 0.5);
+}
+
+.dark .install-page-scrollbar {
+  scrollbar-color: rgb(255 255 255 / 0.2) transparent;
+}
+
+.dark .install-page-scrollbar::-webkit-scrollbar-thumb {
+  background: rgb(255 255 255 / 0.2);
+}
+
+.dark .install-page-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: rgb(255 255 255 / 0.34);
+}
+
 @keyframes float {
   0%, 100% {
     transform: translateY(0) rotate(0deg);

@@ -106,15 +106,62 @@ describe('Install', () => {
     expect(wrapper.text()).toContain('HexLM 安装向导')
     expect(wrapper.text()).toContain('完成以下配置后即可进入后台管理系统')
     expect(wrapper.text()).toContain('系统配置')
-    expect(wrapper.text()).toContain('管理员账号')
+    expect(wrapper.text()).toContain('账户设置')
+    expect(wrapper.get('[data-testid="install-settings-grid"]').classes()).toEqual(expect.arrayContaining(['grid', 'lg:grid-cols-2']))
+    expect(wrapper.find('[data-testid="install-system-settings-card"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="install-account-settings-card"]').exists()).toBe(true)
+    expect(wrapper.get('[data-testid="install-configuration-controls"]').classes()).toEqual(expect.arrayContaining(['grid', 'lg:grid-cols-3']))
+    expect(wrapper.get('[data-testid="install-server-port-control"]').classes()).toContain('space-y-1.5')
+    expect(wrapper.get('[data-testid="install-data-source-controls"]').classes()).toEqual(expect.arrayContaining(['grid', 'grid-cols-2', 'lg:contents']))
+    expect(wrapper.get('[data-testid="install-database-mode-control"]').classes()).toContain('space-y-1.5')
+    expect(wrapper.get('[data-testid="install-cache-mode-control"]').classes()).toContain('space-y-1.5')
+    expect((wrapper.get('[data-testid="install-database-select"]').element as HTMLSelectElement).value).toBe('sqlite')
+    expect((wrapper.get('[data-testid="install-cache-select"]').element as HTMLSelectElement).value).toBe('memory')
+    expect(wrapper.get('[data-testid="install-database-trigger"]').classes()).toContain('h-9')
+    expect(wrapper.get('[data-testid="install-cache-trigger"]').classes()).toContain('h-9')
     expect(inputValue(wrapper, '8080')).toBe('8080')
-    expect(wrapper.get('select').element.value).toBe('sqlite')
     expect(inputValue(wrapper, 'data/hexlm-dev.db')).toBe('data/hexlm-dev.db')
     expect(inputValue(wrapper, 'admin')).toBe('admin')
     expect(inputValue(wrapper, 'admin@example.com')).toBe('')
     expect(adminPasswordInput(wrapper).element.value).toBe('')
     expect(adminPasswordInput(wrapper).attributes('placeholder')).not.toBe('8-16 位，需包含大写字母、小写字母和数字')
     expect(wrapper.text()).toContain('未启用时使用内存缓存，适合中小规模部署')
+    const footer = wrapper.get('[data-testid="install-footer"]')
+    expect(footer.text()).toContain('v3.5.0')
+    expect(footer.text()).toContain('© 2025 HexLM')
+    expect(footer.classes()).toEqual(expect.arrayContaining(['mt-6', 'text-center', 'text-slate-400', 'dark:text-white/30', 'text-xs']))
+  })
+
+  it('uses the themed install scrollbar instead of the browser default scrollbar', async () => {
+    const wrapper = mountInstall()
+    await flushPromises()
+
+    expect(wrapper.classes()).toEqual(expect.arrayContaining([
+      'install-page-scrollbar',
+      'h-screen',
+      'overflow-y-auto',
+      'overflow-x-hidden',
+    ]))
+    expect(wrapper.classes()).not.toContain('overflow-hidden')
+  })
+
+  it('uses the login brand icon at the existing install size', async () => {
+    const wrapper = mountInstall()
+    await flushPromises()
+
+    const brandIcon = wrapper.get('[data-testid="install-brand-icon"]')
+    expect(brandIcon.classes()).toEqual(expect.arrayContaining(['w-12', 'h-12']))
+    expect(brandIcon.attributes('viewBox')).toBe('36 34 128 134')
+    expect(brandIcon.attributes('aria-hidden')).toBe('true')
+    expect(brandIcon.attributes('focusable')).toBe('false')
+  })
+
+  it('keeps the theme toggle above the full-width mobile content', async () => {
+    const wrapper = mountInstall()
+    await flushPromises()
+
+    const themeToggle = wrapper.get('[data-testid="install-theme-toggle"]')
+    expect(themeToggle.classes()).toContain('z-20')
   })
 
   it('renders the development install preview without allowing setup submission', async () => {
@@ -134,10 +181,11 @@ describe('Install', () => {
     await flushPromises()
 
     const fields = wrapper.get('[data-testid="install-admin-fields"]')
-    expect(fields.classes()).toEqual(expect.arrayContaining(['grid-cols-1', 'md:grid-cols-6']))
+    expect(fields.classes()).toContain('grid-cols-1')
+    expect(fields.classes()).not.toContain('md:grid-cols-6')
 
     const passwordField = wrapper.get('[data-testid="install-admin-password-field"]')
-    expect(passwordField.classes()).toContain('md:col-span-2')
+    expect(passwordField.classes()).not.toContain('md:col-span-2')
 
     const hint = wrapper.get('[data-testid="install-admin-password-hint"]')
     expect(hint.text()).toBe('8-16 位，需包含大写字母、小写字母和数字')
@@ -153,7 +201,7 @@ describe('Install', () => {
     const wrapper = mountInstall()
     await flushPromises()
 
-    await wrapper.get('select').setValue('mysql')
+    await wrapper.get('[data-testid="install-database-select"]').setValue('mysql')
 
     expect(inputValue(wrapper, '127.0.0.1')).toBe('127.0.0.1')
     expect(inputValue(wrapper, '3306')).toBe('3306')
@@ -167,7 +215,7 @@ describe('Install', () => {
     const wrapper = mountInstall()
     await flushPromises()
 
-    await wrapper.get('.switch-stub').trigger('click')
+    await wrapper.get('[data-testid="install-cache-select"]').setValue('redis')
 
     expect(inputValue(wrapper, 'localhost:6379')).toBe('localhost:6379')
     expect(inputValue(wrapper, '无密码留空')).toBe('')
@@ -207,14 +255,14 @@ describe('Install', () => {
     const wrapper = mountInstall()
     await flushPromises()
 
-    await wrapper.get('select').setValue('mysql')
+    await wrapper.get('[data-testid="install-database-select"]').setValue('mysql')
     await inputByPlaceholder(wrapper, '127.0.0.1').setValue('mysql.local')
     await inputByPlaceholder(wrapper, '3306').setValue('3307')
     await inputByPlaceholder(wrapper, 'root').setValue('dragon')
     await inputByPlaceholder(wrapper, '密码').setValue('db-secret')
     await inputByPlaceholder(wrapper, 'HEXLM').setValue('HEXLM_prod')
     await adminPasswordInput(wrapper).setValue('Secret123')
-    await wrapper.get('.switch-stub').trigger('click')
+    await wrapper.get('[data-testid="install-cache-select"]').setValue('redis')
     await inputByPlaceholder(wrapper, 'localhost:6379').setValue('redis.local:6379')
     await inputByPlaceholder(wrapper, '无密码留空').setValue('redis-secret')
     await inputByPlaceholder(wrapper, '0').setValue('2')
