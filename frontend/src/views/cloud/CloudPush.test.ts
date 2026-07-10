@@ -650,6 +650,25 @@ describe('CloudPush', () => {
     expect(detailText.indexOf('基本信息')).toBeLessThan(detailText.indexOf('投递统计'))
     expect(detailText.indexOf('推送内容')).toBeLessThan(detailText.indexOf('投递统计'))
     expect(detailText.indexOf('附加数据')).toBeLessThan(detailText.indexOf('时间信息'))
+    expect(wrapper.get('[data-testid="cloud-push-detail-content"]').classes()).toContain('max-sm:grid-rows-[auto_minmax(0,1fr)_auto]')
+    expect(wrapper.get('[data-testid="cloud-push-detail-scroll-area"]').classes()).toEqual(expect.arrayContaining([
+      'min-h-0',
+      'max-sm:overflow-y-auto'
+    ]))
+    expect(wrapper.get('[data-testid="cloud-push-detail-stats-panel"]').classes()).toContain('max-sm:pt-10')
+    expect(wrapper.get('[data-testid="cloud-push-detail-stats-grid"]').classes()).toContain('grid-cols-2')
+    for (const stat of ['total', 'delivered', 'opened', 'failed']) {
+      const statItem = wrapper.get(`[data-testid="cloud-push-detail-stat-${stat}"]`)
+      expect(statItem.classes()).toEqual(expect.arrayContaining(['max-sm:flex', 'max-sm:justify-between']))
+      expect(statItem.get('[data-testid="cloud-push-detail-stat-label"]').classes()).toContain('max-sm:order-1')
+      expect(statItem.get('[data-testid="cloud-push-detail-stat-value"]').classes()).toContain('max-sm:order-2')
+    }
+    expect(wrapper.get('[data-testid="cloud-push-detail-time-grid"]').classes()).toContain('max-sm:flex')
+    for (const panel of ['cloud-push-detail-basic-panel', 'cloud-push-detail-message-panel', 'cloud-push-detail-data-panel']) {
+      expect(wrapper.get(`[data-testid="${panel}"]`).classes()).toContain('max-sm:pt-3')
+    }
+    expect(wrapper.get('[data-testid="cloud-push-detail-time-label"]').classes()).toContain('max-sm:hidden')
+    expect(wrapper.get('[data-testid="cloud-push-detail-footer"]').classes()).toContain('shrink-0')
   })
 
   it('cancels scheduled push', async () => {
