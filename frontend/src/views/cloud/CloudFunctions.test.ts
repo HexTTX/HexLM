@@ -338,7 +338,12 @@ describe('CloudFunctions', () => {
     mobileCreateButton.click()
     await flushPromises()
 
-    expect(wrapper.text()).toContain('配置云函数的基本信息和运行环境')
+    expect(wrapper.get('[data-testid="cloud-function-edit-description"]').classes()).toContain('max-sm:hidden')
+    expect(wrapper.get('[data-testid="cloud-function-edit-basic-panel"]').classes()).toContain('max-sm:p-3')
+    expect(wrapper.get('[data-testid="cloud-function-edit-runtime-panel"]').classes()).toContain('max-sm:p-3')
+    expect(wrapper.get('[data-testid="cloud-function-edit-runtime-fields"]').classes()).toContain('grid-cols-2')
+    expect(wrapper.get('[data-testid="cloud-function-edit-basic-label"]').classes()).toContain('max-sm:hidden')
+    expect(wrapper.get('[data-testid="cloud-function-edit-runtime-label"]').classes()).toContain('max-sm:hidden')
   })
 
   it('filters functions by keyword and status', async () => {

@@ -656,15 +656,15 @@ onMounted(() => {
     <!-- 配置弹窗 -->
     <Dialog :open="editDialogOpen" @update:open="v => editDialogOpen = v">
         <DialogContent class="max-w-[620px]">
-            <DialogHeader>
+            <DialogHeader class="max-sm:-mb-1">
                 <DialogTitle class="flex items-center">
                     <Code2 class="w-5 h-5 mr-2 text-primary" />
                     {{ isNewFunction ? '创建函数' : '函数配置' }}
                 </DialogTitle>
-                <DialogDescription>配置云函数的基本信息和运行环境</DialogDescription>
+                <DialogDescription data-testid="cloud-function-edit-description" class="max-sm:hidden">配置云函数的基本信息和运行环境</DialogDescription>
             </DialogHeader>
-            <div class="max-h-[72vh] space-y-3 overflow-y-auto pr-1">
-                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
+            <div class="max-h-[72vh] space-y-3 overflow-y-auto pr-1 max-sm:space-y-2">
+                <div data-testid="cloud-function-edit-basic-panel" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 max-sm:p-3">
                     <div class="space-y-3">
                         <div class="space-y-1.5">
                             <Label class="block text-xs font-bold opacity-70 uppercase">函数名称</Label>
@@ -675,13 +675,13 @@ onMounted(() => {
                             <Input v-model="editingFunction.description" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" placeholder="函数功能描述..." />
                         </div>
                     </div>
-                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary">
+                    <span data-testid="cloud-function-edit-basic-label" class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary max-sm:hidden">
                         基础信息
                     </span>
                 </div>
 
-                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
-                    <div class="grid gap-2 sm:grid-cols-2">
+                <div data-testid="cloud-function-edit-runtime-panel" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 max-sm:p-3">
+                    <div data-testid="cloud-function-edit-runtime-fields" class="grid grid-cols-2 gap-2">
                         <div class="space-y-1.5">
                             <Label class="block text-xs font-bold opacity-70 uppercase">运行时</Label>
                             <Select v-model="editingFunction.runtime">
@@ -718,7 +718,7 @@ onMounted(() => {
                             </Select>
                         </div>
                     </div>
-                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-cyan-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-cyan-600 dark:text-cyan-400">
+                    <span data-testid="cloud-function-edit-runtime-label" class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-cyan-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-cyan-600 max-sm:hidden dark:text-cyan-400">
                         运行配置
                     </span>
                 </div>
