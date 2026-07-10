@@ -590,7 +590,7 @@ const showHelp = () => {
 
     <!-- 编辑商品弹窗 -->
     <Dialog :open="editDialogOpen" @update:open="v => editDialogOpen = v">
-        <DialogContent class="max-w-[620px]">
+        <DialogContent data-testid="market-product-edit-dialog" class="max-w-[620px] max-sm:grid-rows-[auto_minmax(0,1fr)_auto] max-sm:gap-3 max-sm:overflow-hidden max-sm:p-3">
             <DialogHeader>
                 <DialogTitle class="flex items-center">
                     <Package class="w-5 h-5 mr-2 text-primary" />
@@ -598,13 +598,13 @@ const showHelp = () => {
                 </DialogTitle>
                 <DialogDescription>配置商品的基本信息、价格和库存</DialogDescription>
             </DialogHeader>
-            <div class="max-h-[74vh] space-y-3 overflow-y-auto pr-1">
+            <div data-testid="market-product-edit-scroll-area" class="max-h-[74vh] min-h-0 space-y-3 overflow-y-auto pr-1 max-sm:max-h-none max-sm:space-y-2">
                 <!-- 商品类型 -->
-                <div class="grid grid-cols-1 gap-2 sm:grid-cols-3">
-                    <button v-for="card in typeCards" :key="card.code" type="button"
+                <div data-testid="market-product-edit-types" class="grid grid-cols-3 gap-2">
+                    <button v-for="card in typeCards" :key="card.code" type="button" :data-testid="`market-product-type-${card.code}`"
                         @click="selectProductType(card.code)"
                         :class="cn(
-                            'flex h-10 items-center justify-center gap-1.5 rounded-lg border px-3 text-sm transition-all cursor-pointer',
+                            'flex h-10 items-center justify-center gap-1.5 rounded-lg border px-3 text-sm transition-all cursor-pointer max-sm:h-9 max-sm:gap-1 max-sm:px-2',
                             currentProductType === card.code
                                 ? `${card.border} ${card.bg}`
                                 : 'border-transparent bg-muted/40 hover:bg-muted/60'
@@ -649,7 +649,7 @@ const showHelp = () => {
                             <div class="mb-2">
                                 <Label class="block text-xs font-bold opacity-70 uppercase">销售信息</Label>
                             </div>
-                            <div class="grid max-w-[368px] gap-2 sm:grid-cols-2">
+                            <div data-testid="market-product-sales-fields" class="grid max-w-[368px] grid-cols-2 gap-2">
                                 <div class="space-y-2">
                                     <div class="space-y-1.5">
                                         <Label class="block text-xs font-bold opacity-70 uppercase">现价 (¥)</Label>
@@ -678,7 +678,7 @@ const showHelp = () => {
                                 <Label class="block text-xs font-bold opacity-70 uppercase">商品权益</Label>
                             </div>
                             <Transition name="field-fade" mode="out-in">
-                                <div v-if="currentProductType === 'combo'" key="combo" class="grid max-w-[168px] gap-2">
+                                <div v-if="currentProductType === 'combo'" key="combo" data-testid="market-product-benefit-combo" class="grid max-w-[168px] gap-2 max-sm:grid-cols-2 max-sm:max-w-none">
                                     <div class="space-y-1.5">
                                         <Label class="block text-xs font-bold opacity-70 uppercase">时长 (分钟)</Label>
                                         <Input type="number" v-model.number="editingProduct.time_value" :class="['h-9 w-full min-w-0 rounded-md font-mono', dialogInputClass]" min="0" placeholder="43200" />
@@ -688,11 +688,11 @@ const showHelp = () => {
                                         <Input type="number" v-model.number="editingProduct.points_value" :class="['h-9 w-full min-w-0 rounded-md font-mono', dialogInputClass]" min="0" placeholder="100" />
                                     </div>
                                 </div>
-                                <div v-else-if="currentProductType === 'time'" key="time" class="max-w-[168px] space-y-1.5">
+                                <div v-else-if="currentProductType === 'time'" key="time" data-testid="market-product-benefit-time" class="max-w-[168px] space-y-1.5 max-sm:max-w-none">
                                     <Label class="block text-xs font-bold opacity-70 uppercase">时长 (分钟)</Label>
                                     <Input type="number" v-model.number="editingProduct.time_value" :class="['h-9 w-full min-w-0 rounded-md font-mono', dialogInputClass]" min="0" placeholder="43200" />
                                 </div>
-                                <div v-else-if="currentProductType === 'points'" key="points" class="max-w-[168px] space-y-1.5">
+                                <div v-else-if="currentProductType === 'points'" key="points" data-testid="market-product-benefit-points" class="max-w-[168px] space-y-1.5 max-sm:max-w-none">
                                     <Label class="block text-xs font-bold opacity-70 uppercase">点数</Label>
                                     <Input type="number" v-model.number="editingProduct.points_value" :class="['h-9 w-full min-w-0 rounded-md font-mono', dialogInputClass]" min="0" placeholder="100" />
                                 </div>
@@ -701,9 +701,9 @@ const showHelp = () => {
                     </div>
                 </div>
             </div>
-            <DialogFooter>
-                <Button variant="outline" @click="editDialogOpen = false">取消</Button>
-                <Button @click="saveProduct" :disabled="saving">
+            <DialogFooter data-testid="market-product-edit-footer" class="shrink-0 max-sm:flex-row max-sm:justify-between max-sm:gap-3">
+                <Button variant="outline" class="max-sm:order-2 max-sm:flex-1" @click="editDialogOpen = false">取消</Button>
+                <Button class="max-sm:order-1 max-sm:flex-1" @click="saveProduct" :disabled="saving">
                     <Loader2 v-if="saving" class="w-4 h-4 mr-2 animate-spin" />
                     保存
                 </Button>

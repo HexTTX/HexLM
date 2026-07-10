@@ -556,6 +556,36 @@ describe('ProductList', () => {
     expect(toast.success).toHaveBeenCalledWith('商品已更新')
   })
 
+  it('adapts the product editor dialog for mobile', async () => {
+    setupCurrentApp()
+    const wrapper = await mountProductList()
+
+    await buttonByText(productCard(wrapper, '月卡套餐'), '编辑').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="market-product-edit-dialog"]').classes()).toContain('max-sm:grid-rows-[auto_minmax(0,1fr)_auto]')
+    expect(wrapper.get('[data-testid="market-product-edit-scroll-area"]').classes()).toEqual(expect.arrayContaining([
+      'min-h-0',
+      'overflow-y-auto',
+      'max-sm:max-h-none'
+    ]))
+    expect(wrapper.get('[data-testid="market-product-edit-types"]').classes()).toContain('grid-cols-3')
+    expect(wrapper.get('[data-testid="market-product-sales-fields"]').classes()).toContain('grid-cols-2')
+    expect(wrapper.get('[data-testid="market-product-benefit-time"]').classes()).toContain('max-sm:max-w-none')
+    await wrapper.get('[data-testid="market-product-type-combo"]').trigger('click')
+    expect(wrapper.get('[data-testid="market-product-benefit-combo"]').classes()).toEqual(expect.arrayContaining([
+      'max-sm:grid-cols-2',
+      'max-sm:max-w-none'
+    ]))
+    expect(wrapper.get('[data-testid="market-product-edit-footer"]').classes()).toEqual(expect.arrayContaining([
+      'shrink-0',
+      'max-sm:flex-row',
+      'max-sm:justify-between'
+    ]))
+    expect(exactButtonByText(wrapper, '保存').classes()).toContain('max-sm:order-1')
+    expect(exactButtonByText(wrapper, '取消').classes()).toContain('max-sm:order-2')
+  })
+
   it('toggles product status', async () => {
     setupCurrentApp()
     const wrapper = await mountProductList()
