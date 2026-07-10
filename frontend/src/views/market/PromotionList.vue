@@ -80,6 +80,13 @@ type QueryParamValue = string | number | boolean | null | undefined;
 type QueryParams = Record<string, QueryParamValue>;
 
 const statusFilter = ref<PromotionStatusFilter>('all');
+const expandedMobilePromotionId = ref<string | null>(null);
+
+const toggleMobilePromotion = (promotionId: string) => {
+    expandedMobilePromotionId.value = expandedMobilePromotionId.value === promotionId ? null : promotionId;
+};
+
+const isMobilePromotionExpanded = (promotionId: string) => expandedMobilePromotionId.value === promotionId;
 const statusOptions: Array<{ v: PromotionStatusFilter; l: string }> = [
     { v: 'all', l: '全部' },
     { v: 'active', l: '进行中' },
@@ -577,12 +584,45 @@ const showHelp = () => {
 
             <div class="space-y-3">
             <Card v-for="promotion in filteredPromotions" :key="promotion.channel_id"
+                data-testid="promotion-mobile-card"
                 :class="cn(
-                    'shadow-none border-muted transition-all duration-200 cursor-pointer',
+                    'overflow-hidden shadow-none border-muted transition-all duration-200 cursor-pointer',
                     'hover:border-primary/30 hover:shadow-md hover:shadow-primary/5 hover:scale-[1.005]',
                     promotion.status === 'ended' && 'opacity-50'
-                )">
+                )"
+                :aria-expanded="isMobilePromotionExpanded(promotion.channel_id)"
+                @click="toggleMobilePromotion(promotion.channel_id)">
                 <CardContent class="p-4">
+                    <div class="space-y-3 sm:hidden">
+                        <div class="flex min-w-0 items-start gap-3">
+                            <div :class="cn('shrink-0 p-2 rounded-lg', typeConfig[promotion.type].bg)">
+                                <component :is="typeConfig[promotion.type].icon" :class="cn('w-5 h-5', typeConfig[promotion.type].color)" />
+                            </div>
+                            <div class="min-w-0 flex-1">
+                                <div class="flex min-w-0 items-center gap-2">
+                                    <h3 class="min-w-0 truncate font-bold">{{ promotion.name }}</h3>
+                                    <Badge :class="cn('h-5 shrink-0 text-[10px]', statusConfig[promotion.status].bg, statusConfig[promotion.status].color)">{{ statusConfig[promotion.status].label }}</Badge>
+                                </div>
+                                <p class="mt-1 truncate text-xs text-muted-foreground">{{ promotion.description }}</p>
+                            </div>
+                            <div data-testid="promotion-mobile-actions" class="shrink-0" @click.stop>
+                                <DropdownMenu>
+                                    <TooltipDropdownMenuTriggerButton label="更多操作" class="h-8 w-8"><MoreHorizontal class="w-4 h-4" /></TooltipDropdownMenuTriggerButton>
+                                    <DropdownMenuContent align="end">
+                                        <DropdownMenuItem @click="openEditDialog(promotion)"><Edit class="w-4 h-4 mr-2" /> 编辑</DropdownMenuItem>
+                                        <DropdownMenuItem v-if="promotion.status !== 'ended'" :disabled="togglingPromotionIds.has(promotion.channel_id)" @click="toggleStatus(promotion)"><component :is="promotion.status === 'active' ? EyeOff : Eye" class="w-4 h-4 mr-2" /> {{ promotion.status === 'active' ? '暂停' : '启动' }}</DropdownMenuItem>
+                                        <DropdownMenuItem @click="confirmDelete(promotion)" class="text-destructive"><Trash2 class="w-4 h-4 mr-2" /> 删除</DropdownMenuItem>
+                                    </DropdownMenuContent>
+                                </DropdownMenu>
+                            </div>
+                        </div>
+                        <div data-testid="promotion-mobile-summary" class="space-y-2 rounded-md border border-border/50 bg-background/70 p-2.5 text-xs">
+                            <div class="flex items-center justify-between gap-2"><Badge :class="cn('h-5 text-[10px]', typeConfig[promotion.type].bg, typeConfig[promotion.type].color)">{{ typeConfig[promotion.type].label }}</Badge><span class="min-w-0 truncate text-right font-medium text-primary">{{ getRuleText(promotion) }}</span></div>
+                            <div class="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-3 text-muted-foreground"><span class="flex min-w-0 justify-between gap-2"><span class="truncate">使用次数</span><b class="shrink-0 text-foreground">{{ (promotion.usage_count || 0).toLocaleString() }}</b></span><span class="flex min-w-0 justify-between gap-2"><span class="truncate">优惠金额</span><b class="shrink-0 text-amber-600">{{ formatMoney(promotion.total_saving || 0) }}</b></span></div>
+                        </div>
+                        <div v-if="isMobilePromotionExpanded(promotion.channel_id)" data-testid="promotion-mobile-details" class="space-y-1.5 rounded-md bg-background/35 px-2.5 py-2 text-xs text-muted-foreground"><p class="break-words">{{ promotion.description }}</p><p class="truncate">时间 {{ formatDateRange(promotion) }}</p><p>总次数 {{ promotion.max_usage_total || '不限' }}</p></div>
+                    </div>
+                    <div class="hidden sm:block">
                     <div class="flex items-start justify-between">
                         <!-- 左侧信息 -->
                         <div class="flex items-start space-x-4 flex-1">
@@ -644,6 +684,7 @@ const showHelp = () => {
                                 </DropdownMenuContent>
                             </DropdownMenu>
                         </div>
+                    </div>
                     </div>
                 </CardContent>
             </Card>
