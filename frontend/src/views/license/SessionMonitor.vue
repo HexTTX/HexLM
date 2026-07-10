@@ -18,6 +18,7 @@ import IPLocationText from '@/components/IPLocationText.vue';
 import {
     Dialog,
     DialogContent,
+    DialogDescription,
     DialogHeader,
     DialogTitle,
     DialogFooter,
@@ -585,10 +586,11 @@ const showHelp = () => {
                     <MonitorPlay class="w-5 h-5 mr-2 text-primary" />
                     会话详情
                 </DialogTitle>
+                <DialogDescription class="hidden sm:block">查看会话状态、设备环境与健康信息。</DialogDescription>
             </DialogHeader>
             <div v-if="selectedSession" data-testid="session-detail-scroll-area" class="min-h-0 space-y-4 max-sm:overflow-y-auto max-sm:pr-1 max-sm:space-y-2">
                 <div data-testid="session-detail-desktop-overview" class="hidden space-y-3 sm:block">
-                    <section class="flex items-center justify-between gap-6 rounded-lg border border-border/60 bg-muted/10 p-4">
+                    <section data-testid="session-detail-desktop-overview-panel" class="flex items-center justify-between gap-6 rounded-lg border border-border/60 bg-muted/10 p-4 sm:rounded-none sm:border-0 sm:bg-transparent sm:p-0">
                         <div class="min-w-0">
                             <p class="mb-2 text-xs text-muted-foreground">会话用户</p>
                             <UserIdentity :seed="selectedSession.user_id" :name="selectedSession.username" :id-text="selectedSession.user_id" />
@@ -607,7 +609,7 @@ const showHelp = () => {
                         </div>
                     </section>
                     <div data-testid="session-detail-desktop-diagnostics" class="grid grid-cols-2 gap-3">
-                        <section class="rounded-lg border border-border/60 bg-muted/10 p-4">
+                        <section data-testid="session-detail-desktop-network-panel" class="rounded-lg border border-border/60 bg-muted/10 p-4 sm:rounded-none sm:border-x-0 sm:border-b-0 sm:border-t sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-5">
                             <p class="mb-3 text-xs font-medium text-muted-foreground">设备与网络</p>
                             <dl class="grid grid-cols-2 gap-x-5 gap-y-4 text-sm">
                                 <div class="min-w-0">
@@ -624,7 +626,7 @@ const showHelp = () => {
                                 </div>
                             </dl>
                         </section>
-                        <section class="rounded-lg border border-border/60 bg-muted/10 p-4">
+                        <section class="rounded-lg border border-border/60 bg-muted/10 p-4 sm:rounded-none sm:border-x-0 sm:border-b-0 sm:border-t sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-5">
                             <p class="mb-3 text-xs font-medium text-muted-foreground">会话健康</p>
                             <dl class="grid grid-cols-2 gap-x-5 gap-y-4 text-sm">
                                 <div class="min-w-0">
@@ -712,28 +714,31 @@ const showHelp = () => {
 
     <!-- 踢出确认弹窗 -->
     <Dialog :open="showKickDialog" @update:open="closeKickDialog">
-        <DialogContent class="max-w-[520px]">
-            <DialogHeader>
+        <DialogContent class="max-w-[520px] sm:p-6">
+            <DialogHeader class="sm:border-b sm:pb-4">
                 <DialogTitle class="flex items-center text-destructive">
                     <AlertTriangle class="w-5 h-5 mr-2" />
                     确认强制下线
                 </DialogTitle>
+                <DialogDescription class="hidden sm:block">该操作会立即使目标会话失效。</DialogDescription>
             </DialogHeader>
-            <div class="space-y-4 text-sm text-muted-foreground">
-                <div class="relative rounded-lg border border-destructive/30 bg-destructive/5 px-3 pb-3 pt-6">
+            <div class="space-y-4 text-sm text-muted-foreground sm:space-y-5">
+                <div class="relative rounded-lg border border-destructive/30 bg-destructive/5 px-3 pb-3 pt-6 sm:space-y-2 sm:rounded-none sm:border-x-0 sm:border-b-0 sm:border-t sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-5">
+                    <p class="hidden text-xs font-semibold text-destructive sm:block">风险提示</p>
                     <p>执行后当前会话会立即失效，用户需要重新登录才能继续使用。</p>
-                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-destructive/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-destructive/80">
+                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-destructive/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-destructive/80 sm:hidden">
                         风险提示
                     </span>
                 </div>
-                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
+                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 sm:space-y-2 sm:rounded-none sm:border-x-0 sm:border-b-0 sm:border-t sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-5">
+                    <p class="hidden text-xs font-semibold text-muted-foreground sm:block">目标用户</p>
                     <p>确定要将用户 <span class="font-bold text-foreground">{{ kickTarget?.username }}</span> 强制下线吗？</p>
-                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary">
+                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary sm:hidden">
                         目标用户
                     </span>
                 </div>
             </div>
-            <DialogFooter>
+            <DialogFooter class="sm:border-t sm:pt-4">
                 <Button variant="outline" :disabled="kickingSession" @click="closeKickDialog(false)">取消</Button>
                 <Button variant="destructive" :disabled="kickingSession" @click="kickSession">确认下线</Button>
             </DialogFooter>
@@ -742,8 +747,8 @@ const showHelp = () => {
 
     <!-- 帮助弹窗 -->
     <Dialog :open="infoDialog.open" @update:open="v => infoDialog.open = v">
-        <DialogContent class="max-w-[620px]">
-            <DialogHeader>
+        <DialogContent class="max-w-[620px] sm:max-w-[640px] sm:p-6">
+            <DialogHeader class="sm:border-b sm:pb-4">
                 <DialogTitle class="flex items-center">
                     <HelpCircle class="w-5 h-5 mr-2 text-primary" />
                     {{ infoDialog.title }}
@@ -751,13 +756,15 @@ const showHelp = () => {
                         ({{ infoDialog.currentIndex + 1 }}/{{ infoDialog.content.length }})
                     </span>
                 </DialogTitle>
+                <DialogDescription class="hidden sm:block">了解会话状态、排查与处置规则。</DialogDescription>
             </DialogHeader>
-            <div class="space-y-4 text-sm text-muted-foreground">
-                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
+            <div class="space-y-4 text-sm text-muted-foreground sm:space-y-5">
+                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 sm:space-y-3 sm:rounded-none sm:border-0 sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-0">
+                    <p class="hidden text-xs font-semibold text-muted-foreground sm:block">功能说明</p>
                     <p class="min-h-[80px] whitespace-pre-line leading-relaxed">
                         {{ infoDialog.content[infoDialog.currentIndex] }}
                     </p>
-                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary">
+                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary sm:hidden">
                         功能说明
                     </span>
                 </div>

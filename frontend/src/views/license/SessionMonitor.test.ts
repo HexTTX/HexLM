@@ -43,6 +43,7 @@ vi.mock('@vueuse/core', async importOriginal => {
 vi.mock('@/components/ui/dialog', () => ({
   Dialog: { props: ['open'], template: '<div v-if="open"><slot /></div>' },
   DialogContent: { template: '<div><slot /></div>' },
+  DialogDescription: { template: '<div><slot /></div>' },
   DialogHeader: { template: '<div><slot /></div>' },
   DialogTitle: { template: '<div><slot /></div>' },
   DialogFooter: { template: '<div><slot /></div>' }
@@ -446,6 +447,12 @@ describe('SessionMonitor', () => {
     ]))
     expect(wrapper.get('[data-testid="session-detail-desktop-diagnostics"]').classes()).toEqual(expect.arrayContaining([
       'grid', 'grid-cols-2'
+    ]))
+    expect(wrapper.get('[data-testid="session-detail-desktop-overview-panel"]').classes()).toEqual(expect.arrayContaining([
+      'sm:rounded-none', 'sm:border-0', 'sm:bg-transparent'
+    ]))
+    expect(wrapper.get('[data-testid="session-detail-desktop-network-panel"]').classes()).toEqual(expect.arrayContaining([
+      'sm:rounded-none', 'sm:border-x-0', 'sm:border-b-0', 'sm:border-t'
     ]))
     expect(wrapper.get('[data-testid="session-detail-user-grid"]').classes()).toEqual(expect.arrayContaining([
       'grid-cols-2',
