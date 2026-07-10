@@ -276,6 +276,10 @@ describe('SessionMonitor', () => {
       'top-2.5',
       'sm:static'
     ]))
+    expect(firstSessionCard.get('button[label="更多操作"]').classes()).toEqual(expect.arrayContaining([
+      'sm:opacity-50',
+      'sm:group-hover:opacity-100'
+    ]))
     expect(firstSessionCard.get('[data-testid="session-card-status-badge"]').classes()).toEqual(expect.arrayContaining([
       'absolute',
       'right-11',
@@ -465,7 +469,7 @@ describe('SessionMonitor', () => {
       'max-sm:gap-y-2'
     ]))
     expect(wrapper.get('[data-testid="session-detail-footer"]').classes()).toEqual(expect.arrayContaining([
-      'shrink-0', 'sm:border-t', 'sm:pt-3'
+      'shrink-0', 'sm:border-t', 'sm:pt-4'
     ]))
 
     await buttonByText(wrapper, '强制下线').trigger('click')

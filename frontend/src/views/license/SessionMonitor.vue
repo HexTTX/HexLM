@@ -538,7 +538,7 @@ const showHelp = () => {
                                 </div>
                                 <div data-testid="session-card-actions" class="absolute right-2.5 top-2.5 sm:static sm:justify-self-end" @click.stop>
                                     <DropdownMenu>
-                                        <TooltipDropdownMenuTriggerButton label="更多操作" class="h-8 w-8 opacity-100 transition-opacity sm:opacity-0 sm:group-hover:opacity-100">
+                                        <TooltipDropdownMenuTriggerButton label="更多操作" class="h-8 w-8 opacity-100 text-muted-foreground transition-opacity hover:text-foreground sm:opacity-50 sm:group-hover:opacity-100">
                                             <MoreHorizontal class="w-4 h-4" />
                                         </TooltipDropdownMenuTriggerButton>
                                         <DropdownMenuContent align="end">
@@ -579,8 +579,8 @@ const showHelp = () => {
 
     <!-- 详情弹窗 -->
     <Dialog :open="showDetailDialog" @update:open="showDetailDialog = $event">
-        <DialogContent class="max-w-lg sm:max-w-2xl max-sm:grid-rows-[auto_minmax(0,1fr)_auto] max-sm:gap-3 max-sm:overflow-hidden max-sm:p-3">
-            <DialogHeader>
+        <DialogContent class="max-w-lg sm:max-w-2xl sm:p-6 max-sm:grid-rows-[auto_minmax(0,1fr)_auto] max-sm:gap-3 max-sm:overflow-hidden max-sm:p-3">
+            <DialogHeader class="sm:border-b sm:pb-4">
                 <DialogTitle class="flex items-center">
                     <MonitorPlay class="w-5 h-5 mr-2 text-primary" />
                     会话详情
@@ -699,7 +699,7 @@ const showHelp = () => {
                     </span>
                 </div>
             </div>
-            <DialogFooter data-testid="session-detail-footer" class="shrink-0 sm:border-t sm:pt-3">
+            <DialogFooter data-testid="session-detail-footer" class="shrink-0 sm:border-t sm:pt-4">
                 <div class="flex flex-row-reverse justify-start gap-2 sm:flex-row sm:justify-end">
                     <Button variant="outline" @click="showDetailDialog = false">关闭</Button>
                     <Button variant="destructive" @click="confirmKick(selectedSession!); showDetailDialog = false">
