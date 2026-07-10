@@ -235,6 +235,10 @@ describe('PaymentChannelEdit', () => {
 
     expect(wrapper.get('[data-testid="payment-channel-edit-footer"]').classes()).toEqual(expect.arrayContaining(['justify-start', 'px-3', 'sm:justify-between', 'sm:px-6']))
     expect(wrapper.get('[data-testid="payment-channel-edit-security-status"]').classes()).toEqual(expect.arrayContaining(['hidden', 'sm:flex']))
+    const mobileBrand = wrapper.get('[data-testid="payment-channel-edit-mobile-footer-brand"]')
+    expect(mobileBrand.text()).toContain('HEXLM')
+    expect(mobileBrand.classes()).toContain('sm:hidden')
+    expect(mobileBrand.find('svg').classes()).toEqual(expect.arrayContaining(['w-7', 'h-7', 'animate-heartbeat']))
     expect(wrapper.get('[data-testid="payment-channel-edit-actions"]').classes()).toEqual(expect.arrayContaining(['ml-auto', 'sm:ml-0']))
     expect(wrapper.get('[data-testid="payment-channel-edit-test-button"]').classes()).toEqual(expect.arrayContaining(['w-9', 'px-0', 'sm:w-auto', 'sm:px-4']))
     expect(wrapper.get('[data-testid="payment-channel-edit-save-button"]').classes()).toEqual(expect.arrayContaining(['w-9', 'px-0', 'sm:w-auto', 'sm:px-6']))

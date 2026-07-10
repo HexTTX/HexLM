@@ -9,6 +9,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Separator } from '@/components/ui/separator';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import HexLMBrandMark from '@/components/HexLMBrandMark.vue';
 import {
     QrCode, Wallet, Landmark, Coins, CreditCard, UserCheck,
     ArrowLeft, Save, TestTube2, Lightbulb, Shield, Eye, EyeOff,
@@ -545,6 +546,10 @@ watch(() => route.params.id, (newId) => {
             </Button>
             <div data-testid="payment-channel-edit-security-status" class="absolute left-1/2 hidden -translate-x-1/2 items-center text-[10px] font-black uppercase tracking-widest text-muted-foreground sm:flex">
                 <ShieldCheck class="w-4 h-4 mr-2 text-green-600 animate-pulse" /> Security Sync Active
+            </div>
+            <div data-testid="payment-channel-edit-mobile-footer-brand" class="pointer-events-none absolute left-1/2 flex -translate-x-1/2 items-center gap-2 text-muted-foreground sm:hidden">
+                <HexLMBrandMark class="w-7 h-7 animate-heartbeat" />
+                <span class="text-base font-black tracking-tight">HEX<span class="text-emerald-500 dark:text-emerald-400">LM</span></span>
             </div>
             <div data-testid="payment-channel-edit-actions" class="ml-auto flex items-center space-x-2 sm:ml-0">
                 <Button data-testid="payment-channel-edit-test-button" variant="ghost" size="sm" @click="testConnection" :disabled="testing" aria-label="测试连接" title="测试连接" class="h-9 w-9 px-0 text-xs transition-colors hover:bg-primary/5 hover:text-primary sm:w-auto sm:px-4">
