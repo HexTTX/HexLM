@@ -1032,8 +1032,19 @@ const exportCards = async () => {
                             !isManageMode && 'max-sm:cursor-pointer',
                             isManageMode && isCardSelected(card.id) && 'bg-primary/5 border-l-4 border-l-primary'
                         )">
-                        <div data-testid="card-row-grid" class="grid grid-cols-[minmax(220px,1.8fr)_88px_78px_86px_104px_80px_minmax(150px,1fr)_44px] items-center gap-3 text-sm max-xl:grid-cols-[minmax(220px,1fr)_auto_auto_auto] max-xl:gap-y-2 max-sm:grid-cols-[minmax(0,1fr)_auto_auto] max-sm:items-start max-sm:gap-y-2">
-                            <div data-testid="card-code-cell" class="flex min-w-0 items-center gap-2 max-sm:col-span-2">
+                        <div data-testid="card-row-grid" class="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-3 text-sm sm:grid-cols-[minmax(240px,1.2fr)_minmax(160px,0.8fr)_minmax(190px,0.9fr)_minmax(190px,0.9fr)_40px] sm:divide-x sm:divide-border/60 sm:gap-0 max-sm:items-start max-sm:gap-y-2">
+                            <div data-testid="card-desktop-identity" class="hidden min-w-0 items-center gap-2 p-3 sm:flex">
+                                <span v-if="isManageMode" class="flex h-6 w-5 shrink-0 items-center justify-center"><component :is="isCardSelected(card.id) ? CheckSquare : Square" :class="cn('h-5 w-5', isCardSelected(card.id) ? 'text-primary' : 'text-muted-foreground')" /></span>
+                                <div :class="cn('flex h-8 w-8 shrink-0 items-center justify-center rounded-md', cardStatusConfig[card.status]?.bg || 'bg-muted')">
+                                    <component :is="statusIcons[card.status] || CreditCard" :class="cn('w-4 h-4', cardStatusConfig[card.status]?.color || 'text-muted-foreground')" />
+                                </div>
+                                <div class="min-w-0"><code class="block truncate font-mono text-sm font-semibold">{{ card.code }}</code><p class="mt-0.5 truncate text-xs text-muted-foreground">{{ usageTypeLabel(card.usage_type) }}</p></div>
+                            </div>
+                            <div data-testid="card-desktop-benefit" class="hidden min-w-0 space-y-1 p-3 sm:block"><Badge variant="outline" class="h-5 text-[10px]">{{ mobileCardTypeLabel(card) }}</Badge><p class="truncate text-xs text-primary">{{ cardBenefitLabel(card) }}</p></div>
+                            <div data-testid="card-desktop-status" class="hidden min-w-0 space-y-1 p-3 sm:block"><Badge :class="cn('h-5 text-[10px]', cardStatusConfig[card.status]?.bg, cardStatusConfig[card.status]?.color)">{{ cardStatusConfig[card.status]?.label || card.status }}</Badge><p class="truncate text-xs text-muted-foreground">{{ usageTypeLabel(card.usage_type) }}</p></div>
+                            <div data-testid="card-desktop-lifecycle" class="hidden min-w-0 space-y-1 p-3 sm:block"><p class="truncate text-xs text-muted-foreground">{{ cardTargetLabel(card) }}</p><p class="truncate text-xs text-muted-foreground">{{ card.expires_at ? `有效期至 ${formatDateTime(card.expires_at)}` : '无到期时间' }}</p></div>
+
+                            <div data-testid="card-code-cell" class="flex min-w-0 items-center gap-2 max-sm:col-span-2 sm:hidden">
                                 <Transition name="list-row-select-fade">
                                     <div
                                         v-if="isManageMode"
@@ -1062,7 +1073,7 @@ const exportCards = async () => {
                                 </div>
                             </div>
 
-                            <div data-testid="card-type-cell" class="max-sm:col-span-2 max-sm:row-start-2 max-sm:flex max-sm:min-w-0 max-sm:items-center max-sm:gap-2">
+                            <div data-testid="card-type-cell" class="sm:hidden max-sm:col-span-2 max-sm:row-start-2 max-sm:flex max-sm:min-w-0 max-sm:items-center max-sm:gap-2">
                                 <Badge variant="outline" class="h-5 text-[10px]">
                                     <span data-testid="card-mobile-type-label">{{ mobileCardTypeLabel(card) }}</span>
                                 </Badge>
@@ -1071,31 +1082,31 @@ const exportCards = async () => {
                                 </span>
                             </div>
 
-                            <div data-testid="card-usage-cell" class="text-xs text-muted-foreground max-sm:hidden">
+                            <div data-testid="card-usage-cell" class="text-xs text-muted-foreground sm:hidden">
                                 {{ usageTypeLabel(card.usage_type) }}
                             </div>
 
-                            <div data-testid="card-status-cell" class="max-sm:col-start-3 max-sm:row-start-2 max-sm:justify-self-end">
+                            <div data-testid="card-status-cell" class="sm:hidden max-sm:col-start-3 max-sm:row-start-2 max-sm:justify-self-end">
                                 <Badge :class="cn('h-5 text-[10px]', cardStatusConfig[card.status]?.bg, cardStatusConfig[card.status]?.color)">
                                     {{ cardStatusConfig[card.status]?.label || card.status }}
                                 </Badge>
                             </div>
 
-                            <div data-testid="card-time-cell" class="flex items-center text-blue-600 max-sm:hidden">
+                            <div data-testid="card-time-cell" class="flex items-center text-blue-600 sm:hidden">
                                 <Clock class="mr-1 h-3.5 w-3.5 shrink-0" />
                                 <span class="truncate">{{ formatTime(card.time_value, '-') }}</span>
                             </div>
 
-                            <div data-testid="card-points-cell" class="flex items-center text-green-600 max-sm:hidden">
+                            <div data-testid="card-points-cell" class="flex items-center text-green-600 sm:hidden">
                                 <Zap class="mr-1 h-3.5 w-3.5 shrink-0" />
                                 <span class="truncate">{{ card.points_value > 0 ? `${card.points_value} 点` : '-' }}</span>
                             </div>
 
-                            <div data-testid="card-target-cell" class="truncate text-xs text-muted-foreground max-xl:col-span-3 max-sm:hidden">
+                            <div data-testid="card-target-cell" class="truncate text-xs text-muted-foreground sm:hidden">
                                 {{ cardTargetLabel(card) }}
                             </div>
 
-                            <div data-testid="card-actions-cell" class="flex justify-end max-sm:col-start-3 max-sm:row-start-1" @click.stop>
+                            <div data-testid="card-actions-cell" class="flex justify-end sm:justify-self-end sm:p-3 max-sm:col-start-3 max-sm:row-start-1" @click.stop>
                                 <Transition name="list-row-actions-fade" mode="out-in">
                                     <div
                                         v-if="isManageMode"

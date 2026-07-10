@@ -257,10 +257,14 @@ describe('CardList', () => {
     const rows = wrapper.findAll('[data-testid="license-card-row"]')
     expect(rows).toHaveLength(2)
     expect(rows[0]!.get('[data-testid="card-row-grid"]').classes()).toEqual(expect.arrayContaining([
-      'max-sm:grid-cols-[minmax(0,1fr)_auto_auto]',
+      'sm:grid-cols-[minmax(240px,1.2fr)_minmax(160px,0.8fr)_minmax(190px,0.9fr)_minmax(190px,0.9fr)_40px]',
+      'sm:divide-x',
       'max-sm:items-start',
       'max-sm:gap-y-2'
     ]))
+    expect(rows[0]!.get('[data-testid="card-desktop-identity"]').text()).toContain('HEXLM-AAAA-BBBB-CCCC')
+    expect(rows[0]!.get('[data-testid="card-desktop-benefit"]').text()).toContain('1月')
+    expect(rows[0]!.get('[data-testid="card-desktop-status"]').text()).toContain('未使用')
     expect(rows[0]!.find('[data-testid="card-code-cell"]').text()).toContain('HEXLM-AAAA-BBBB-CCCC')
     expect(rows[0]!.get('[data-testid="card-code-cell"]').classes()).toEqual(expect.arrayContaining([
       'max-sm:col-span-2'
@@ -274,16 +278,16 @@ describe('CardList', () => {
     ]))
     expect(rows[0]!.find('[data-testid="card-usage-cell"]').text()).toContain('登录卡')
     expect(rows[0]!.get('[data-testid="card-usage-cell"]').classes()).toEqual(expect.arrayContaining([
-      'max-sm:hidden'
+      'sm:hidden'
     ]))
     expect(rows[0]!.find('[data-testid="card-status-cell"]').text()).toContain('未使用')
     expect(rows[0]!.find('[data-testid="card-time-cell"]').text()).toContain('1月')
     expect(rows[0]!.get('[data-testid="card-time-cell"]').classes()).toEqual(expect.arrayContaining([
-      'max-sm:hidden'
+      'sm:hidden'
     ]))
     expect(rows[0]!.find('[data-testid="card-points-cell"]').text()).toContain('-')
     expect(rows[0]!.get('[data-testid="card-points-cell"]').classes()).toEqual(expect.arrayContaining([
-      'max-sm:hidden'
+      'sm:hidden'
     ]))
     expect(rows[0]!.get('[data-testid="card-mobile-benefit-cell"]').classes()).toEqual(expect.arrayContaining([
       'max-sm:inline-flex'
@@ -292,7 +296,7 @@ describe('CardList', () => {
     expect(rows[0]!.find('[data-testid="card-mobile-benefit-cell"]').text()).not.toContain('权益')
     expect(rows[0]!.find('[data-testid="card-target-cell"]').text()).toContain('有效期至')
     expect(rows[0]!.get('[data-testid="card-target-cell"]').classes()).toEqual(expect.arrayContaining([
-      'max-sm:hidden'
+      'sm:hidden'
     ]))
     expect(rows[0]!.find('[data-testid="card-actions-cell"]').exists()).toBe(true)
     expect(rows[0]!.get('[data-testid="card-actions-cell"]').classes()).toEqual(expect.arrayContaining([
