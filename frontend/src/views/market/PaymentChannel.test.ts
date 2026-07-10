@@ -234,6 +234,7 @@ describe('PaymentChannel', () => {
     expect(firstChannel.get('[data-testid="payment-channel-mobile-remark"]').classes()).toContain('hidden')
     expect(firstChannel.get('[data-testid="payment-channel-mobile-stats"]').classes()).toContain('grid-cols-[minmax(0,1fr)_minmax(0,1fr)]')
     expect(firstChannel.get('[data-testid="payment-channel-delete-button"]').classes()).toContain('w-8')
+    expect(firstChannel.get('[data-testid="payment-channel-delete-button"]').classes()).toContain('justify-center')
   })
 
   it('places an icon-only add action after the app selector on mobile', async () => {

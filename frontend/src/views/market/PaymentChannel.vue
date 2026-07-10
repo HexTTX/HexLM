@@ -491,21 +491,21 @@ const showHelp = () => {
 
                     <!-- 统计数据 -->
                     <div data-testid="payment-channel-mobile-stats" class="mb-3 grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-2 rounded-lg border border-border/50 bg-background/70 p-2.5 text-xs sm:mb-4 sm:grid-cols-2 md:grid-cols-4 sm:p-3">
-                        <div class="flex min-w-0 items-center justify-between gap-2 sm:block sm:text-center">
-                            <p class="shrink-0 text-sm font-bold">{{ channel.stats?.today_count || 0 }}</p>
-                            <p class="truncate text-[10px] text-muted-foreground">今日笔数</p>
+                        <div class="flex min-w-0 items-center justify-between gap-2 sm:flex sm:flex-col sm:items-center sm:text-center">
+                            <p class="truncate text-[10px] text-muted-foreground sm:order-2">今日笔数</p>
+                            <p class="shrink-0 text-sm font-bold sm:order-1">{{ channel.stats?.today_count || 0 }}</p>
                         </div>
-                        <div class="flex min-w-0 items-center justify-between gap-2 sm:block sm:text-center">
-                            <p class="shrink-0 text-sm font-bold">{{ formatMoney(channel.stats?.today_amount || 0) }}</p>
-                            <p class="truncate text-[10px] text-muted-foreground">今日金额</p>
+                        <div class="flex min-w-0 items-center justify-between gap-2 sm:flex sm:flex-col sm:items-center sm:text-center">
+                            <p class="truncate text-[10px] text-muted-foreground sm:order-2">今日金额</p>
+                            <p class="shrink-0 text-sm font-bold sm:order-1">{{ formatMoney(channel.stats?.today_amount || 0) }}</p>
                         </div>
-                        <div class="flex min-w-0 items-center justify-between gap-2 sm:block sm:text-center">
-                            <p class="shrink-0 text-sm font-bold">{{ ((channel.stats?.total_count || 0) / 1000).toFixed(1) }}K</p>
-                            <p class="truncate text-[10px] text-muted-foreground">累计笔数</p>
+                        <div class="flex min-w-0 items-center justify-between gap-2 sm:flex sm:flex-col sm:items-center sm:text-center">
+                            <p class="truncate text-[10px] text-muted-foreground sm:order-2">累计笔数</p>
+                            <p class="shrink-0 text-sm font-bold sm:order-1">{{ ((channel.stats?.total_count || 0) / 1000).toFixed(1) }}K</p>
                         </div>
-                        <div class="flex min-w-0 items-center justify-between gap-2 sm:block sm:text-center">
-                            <p class="shrink-0 text-sm font-bold text-green-600">{{ channel.stats?.success_rate || 0 }}%</p>
-                            <p class="truncate text-[10px] text-muted-foreground">成功率</p>
+                        <div class="flex min-w-0 items-center justify-between gap-2 sm:flex sm:flex-col sm:items-center sm:text-center">
+                            <p class="truncate text-[10px] text-muted-foreground sm:order-2">成功率</p>
+                            <p class="shrink-0 text-sm font-bold text-green-600 sm:order-1">{{ channel.stats?.success_rate || 0 }}%</p>
                         </div>
                     </div>
 
@@ -528,7 +528,7 @@ const showHelp = () => {
                             :disabled="deletingChannelId === channel.id"
                         >
                             <Loader2 v-if="deletingChannelId === channel.id" class="w-3.5 h-3.5 mr-1.5 animate-spin" />
-                            <Trash2 v-else class="w-3.5 h-3.5 mr-1.5" />
+                            <Trash2 v-else class="mr-0 h-3.5 w-3.5 sm:mr-1.5" />
                             <span class="hidden sm:inline">删除</span>
                         </Button>
                     </div>
