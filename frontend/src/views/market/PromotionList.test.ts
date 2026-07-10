@@ -294,6 +294,13 @@ describe('PromotionList', () => {
     expect(wrapper.text()).toContain('新人优惠券')
     expect(wrapper.text()).toContain('优惠券')
     expect(wrapper.text()).toContain('草稿')
+    const desktopCards = wrapper.findAll('[data-testid="promotion-desktop-card"]')
+    expect(desktopCards.length).toBeGreaterThan(1)
+    const firstDesktopCard = desktopCards[0]!
+    expect(firstDesktopCard.classes()).toEqual(expect.arrayContaining(['hidden', 'sm:block']))
+    expect(firstDesktopCard.get('[data-testid="promotion-desktop-primary"]').classes()).toEqual(expect.arrayContaining(['min-w-0', 'flex-1']))
+    expect(firstDesktopCard.get('[data-testid="promotion-desktop-metrics"]').classes()).toEqual(expect.arrayContaining(['shrink-0', 'divide-x']))
+    expect(firstDesktopCard.get('[data-testid="promotion-desktop-actions"]').classes()).toEqual(expect.arrayContaining(['shrink-0', 'border-l']))
     const cards = wrapper.findAll('[data-testid="promotion-mobile-card"]')
     expect(cards.length).toBeGreaterThan(1)
     const firstCard = cards[0]!

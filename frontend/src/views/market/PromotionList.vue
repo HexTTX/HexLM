@@ -592,7 +592,7 @@ const showHelp = () => {
                 )"
                 :aria-expanded="isMobilePromotionExpanded(promotion.channel_id)"
                 @click="toggleMobilePromotion(promotion.channel_id)">
-                <CardContent class="p-4">
+                <CardContent class="p-4 sm:px-4 sm:py-3">
                     <div class="space-y-3 sm:hidden">
                         <div class="flex min-w-0 items-start gap-3">
                             <div :class="cn('shrink-0 p-2 rounded-lg', typeConfig[promotion.type].bg)">
@@ -622,67 +622,67 @@ const showHelp = () => {
                         </div>
                         <div v-if="isMobilePromotionExpanded(promotion.channel_id)" data-testid="promotion-mobile-details" class="space-y-1.5 rounded-md bg-background/35 px-2.5 py-2 text-xs text-muted-foreground"><p class="break-words">{{ promotion.description }}</p><p class="truncate">时间 {{ formatDateRange(promotion) }}</p><p>总次数 {{ promotion.max_usage_total || '不限' }}</p></div>
                     </div>
-                    <div class="hidden sm:block">
-                    <div class="flex items-start justify-between">
-                        <!-- 左侧信息 -->
-                        <div class="flex items-start space-x-4 flex-1">
-                            <div :class="cn('p-3 rounded-xl', typeConfig[promotion.type].bg)">
-                                <component :is="typeConfig[promotion.type].icon" :class="cn('w-6 h-6', typeConfig[promotion.type].color)" />
+                    <div data-testid="promotion-desktop-card" class="hidden sm:block">
+                    <div class="flex min-w-0 items-center gap-5">
+                        <!-- 主信息区 -->
+                        <div data-testid="promotion-desktop-primary" class="flex min-w-0 flex-1 items-center gap-3">
+                            <div :class="cn('shrink-0 rounded-lg p-2.5', typeConfig[promotion.type].bg)">
+                                <component :is="typeConfig[promotion.type].icon" :class="cn('h-5 w-5', typeConfig[promotion.type].color)" />
                             </div>
-                            <div class="flex-1">
-                                <div class="flex items-center space-x-2 mb-1">
-                                    <h3 class="font-bold">{{ promotion.name }}</h3>
-                                    <Badge :class="cn('text-[10px] h-4', typeConfig[promotion.type].bg, typeConfig[promotion.type].color)">
+                            <div class="min-w-0 flex-1">
+                                <div class="flex min-w-0 items-center gap-2">
+                                    <h3 class="truncate font-semibold">{{ promotion.name }}</h3>
+                                    <Badge :class="cn('h-4 shrink-0 text-[10px]', typeConfig[promotion.type].bg, typeConfig[promotion.type].color)">
                                         {{ typeConfig[promotion.type].label }}
                                     </Badge>
-                                    <Badge :class="cn('text-[10px] h-4', statusConfig[promotion.status].bg, statusConfig[promotion.status].color)">
+                                    <Badge :class="cn('h-4 shrink-0 text-[10px]', statusConfig[promotion.status].bg, statusConfig[promotion.status].color)">
                                         {{ statusConfig[promotion.status].label }}
                                     </Badge>
                                 </div>
-                                <p class="text-xs text-muted-foreground mb-2">{{ promotion.description }}</p>
-                                <div class="flex items-center space-x-4 text-xs">
-                                    <span class="flex items-center text-muted-foreground">
+                                <p class="mt-1 truncate text-xs text-muted-foreground">{{ promotion.description }}</p>
+                                <div class="mt-2 flex min-w-0 items-center gap-4 text-xs">
+                                    <span class="flex shrink-0 items-center text-muted-foreground">
                                         <Calendar class="w-3.5 h-3.5 mr-1" />
                                         {{ formatDateRange(promotion) }}
                                     </span>
-                                    <span class="font-medium text-primary">{{ getRuleText(promotion) }}</span>
+                                    <span class="truncate font-medium text-primary">{{ getRuleText(promotion) }}</span>
                                 </div>
                             </div>
                         </div>
 
-                        <!-- 右侧统计和操作 -->
-                        <div class="flex items-center space-x-6">
-                            <div class="grid grid-cols-3 gap-6 text-center">
-                                <div>
-                                    <p class="text-lg font-bold">{{ (promotion.usage_count || 0).toLocaleString() }}</p>
-                                    <p class="text-[10px] text-muted-foreground">使用次数</p>
-                                </div>
-                                <div>
-                                    <p class="text-lg font-bold text-amber-600">{{ formatMoney(promotion.total_saving || 0) }}</p>
-                                    <p class="text-[10px] text-muted-foreground">优惠金额</p>
-                                </div>
-                                <div>
-                                    <p class="text-lg font-bold text-green-600">{{ promotion.max_usage_total || '不限' }}</p>
-                                    <p class="text-[10px] text-muted-foreground">总次数</p>
-                                </div>
+                        <!-- 紧凑指标与固定操作区 -->
+                        <div data-testid="promotion-desktop-metrics" class="flex shrink-0 items-center divide-x divide-border/60">
+                            <div class="w-20 px-3 text-right">
+                                <p class="text-base font-semibold tabular-nums">{{ (promotion.usage_count || 0).toLocaleString() }}</p>
+                                <p class="text-[10px] text-muted-foreground">使用次数</p>
                             </div>
-                            <DropdownMenu>
-                                <TooltipDropdownMenuTriggerButton label="更多操作" class="h-8 w-8">
-                                    <MoreHorizontal class="w-4 h-4" />
-                                </TooltipDropdownMenuTriggerButton>
-                                <DropdownMenuContent align="end">
-                                    <DropdownMenuItem @click="openEditDialog(promotion)">
-                                        <Edit class="w-4 h-4 mr-2" /> 编辑
-                                    </DropdownMenuItem>
-                                    <DropdownMenuItem v-if="promotion.status !== 'ended'" :disabled="togglingPromotionIds.has(promotion.channel_id)" @click="toggleStatus(promotion)">
-                                        <component :is="promotion.status === 'active' ? EyeOff : Eye" class="w-4 h-4 mr-2" />
-                                        {{ promotion.status === 'active' ? '暂停' : '启动' }}
-                                    </DropdownMenuItem>
-                                    <DropdownMenuItem @click="confirmDelete(promotion)" class="text-destructive">
-                                        <Trash2 class="w-4 h-4 mr-2" /> 删除
-                                    </DropdownMenuItem>
-                                </DropdownMenuContent>
-                            </DropdownMenu>
+                            <div class="w-24 px-3 text-right">
+                                <p class="text-base font-semibold tabular-nums text-amber-600">{{ formatMoney(promotion.total_saving || 0) }}</p>
+                                <p class="text-[10px] text-muted-foreground">优惠金额</p>
+                            </div>
+                            <div class="w-20 px-3 text-right">
+                                <p class="text-base font-semibold text-green-600">{{ promotion.max_usage_total || '不限' }}</p>
+                                <p class="text-[10px] text-muted-foreground">总上限</p>
+                            </div>
+                            <div data-testid="promotion-desktop-actions" class="ml-3 shrink-0 border-l border-border/60 pl-3" @click.stop>
+                                <DropdownMenu>
+                                    <TooltipDropdownMenuTriggerButton label="更多操作" class="h-8 w-8">
+                                        <MoreHorizontal class="w-4 h-4" />
+                                    </TooltipDropdownMenuTriggerButton>
+                                    <DropdownMenuContent align="end">
+                                        <DropdownMenuItem @click="openEditDialog(promotion)">
+                                            <Edit class="w-4 h-4 mr-2" /> 编辑
+                                        </DropdownMenuItem>
+                                        <DropdownMenuItem v-if="promotion.status !== 'ended'" :disabled="togglingPromotionIds.has(promotion.channel_id)" @click="toggleStatus(promotion)">
+                                            <component :is="promotion.status === 'active' ? EyeOff : Eye" class="w-4 h-4 mr-2" />
+                                            {{ promotion.status === 'active' ? '暂停' : '启动' }}
+                                        </DropdownMenuItem>
+                                        <DropdownMenuItem @click="confirmDelete(promotion)" class="text-destructive">
+                                            <Trash2 class="w-4 h-4 mr-2" /> 删除
+                                        </DropdownMenuItem>
+                                    </DropdownMenuContent>
+                                </DropdownMenu>
+                            </div>
                         </div>
                     </div>
                     </div>
