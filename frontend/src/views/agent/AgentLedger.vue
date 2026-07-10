@@ -66,6 +66,11 @@ interface AgentLedgerQueryParams {
 }
 
 const records = ref<AgentLedgerRecord[]>([]);
+const expandedMobileLedgerId = ref<string | null>(null);
+const toggleMobileLedger = (record: AgentLedgerRecord) => {
+    const id = record.log_id || `${record.license_user_id}-${record.created_at}`;
+    expandedMobileLedgerId.value = expandedMobileLedgerId.value === id ? null : id;
+};
 const loading = ref(false);
 const isRefreshing = ref(false);
 const loadError = ref('');
@@ -289,7 +294,7 @@ onMounted(async () => {
 
         <ListEmptyState v-if="!appStore.currentAppId" :icon="Wallet" message="暂无代理流水，请先创建应用" compact />
 
-        <div v-else-if="records.length > 0" class="space-y-3 sm:hidden"><div v-for="record in records" :key="record.log_id || `${record.license_user_id}-${record.created_at}`" class="rounded-lg border border-border bg-card p-3"><div class="flex min-w-0 items-start justify-between gap-2"><div class="min-w-0"><p class="truncate text-sm">{{ typeConfig[record.type]?.label || record.type }} · {{ record.username }}</p><p class="mt-1 truncate text-xs text-muted-foreground">{{ formatDateTime(record.created_at) }}</p></div><b :class="cn('shrink-0 text-sm', record.money_change >= 0 ? 'text-green-600' : 'text-red-600')">{{ record.money_change >= 0 ? '+' : '' }}{{ formatMoney(record.money_change) }}</b></div></div></div>
+        <div v-else-if="records.length > 0" class="space-y-3 sm:hidden"><div v-for="record in records" :key="record.log_id || `${record.license_user_id}-${record.created_at}`" class="rounded-lg border border-border bg-card p-3" :aria-expanded="expandedMobileLedgerId === (record.log_id || `${record.license_user_id}-${record.created_at}`)" @click="toggleMobileLedger(record)"><div class="flex min-w-0 items-start justify-between gap-2"><div class="min-w-0"><p class="truncate text-sm">{{ typeConfig[record.type]?.label || record.type }} · {{ record.username }}</p><p class="mt-1 truncate text-xs text-muted-foreground">{{ formatDateTime(record.created_at) }}</p></div><b :class="cn('shrink-0 text-sm', record.money_change >= 0 ? 'text-green-600' : 'text-red-600')">{{ record.money_change >= 0 ? '+' : '' }}{{ formatMoney(record.money_change) }}</b></div><div v-if="expandedMobileLedgerId === (record.log_id || `${record.license_user_id}-${record.created_at}`)" class="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 rounded-md bg-background/35 px-2.5 py-2 text-xs text-muted-foreground"><span>变动前 {{ formatMoney(record.before_money) }}</span><span class="text-right">变动后 {{ formatMoney(record.after_money) }}</span><span class="col-span-2 truncate">关联 {{ relatedLabel(record) }}</span><span class="col-span-2 break-words">备注 {{ record.remark || '-' }}</span></div></div></div>
         <div v-else-if="!loading && !loadError" class="py-12 text-center text-sm text-muted-foreground sm:hidden">暂无代理流水<br /><span class="text-xs">当前筛选条件下没有代理商资金变动记录</span></div>
         <div v-if="records.length > 0 || loading || loadError" class="hidden bg-card border border-border rounded-lg overflow-hidden sm:block">
             <div class="overflow-x-auto">
