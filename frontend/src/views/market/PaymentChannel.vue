@@ -433,12 +433,12 @@ const showHelp = () => {
             <Card v-for="(channel, index) in channels" :key="channel.id"
                 @click="toggleChannel(channel, index)"
                 :class="cn(
-                    'shadow-none border-muted transition-all duration-200 border-l-[3px] cursor-pointer',
+                    'overflow-hidden shadow-none border-muted transition-all duration-200 border-l-[3px] cursor-pointer',
                     channel.enabled ? 'border-l-green-500' : 'border-l-muted-foreground/30',
                     !channel.enabled && 'opacity-50 bg-muted/20',
                     channel.enabled && 'hover:border-primary/30 hover:border-l-green-500 hover:shadow-md hover:shadow-primary/5 hover:scale-[1.01]'
                 )">
-                <CardContent class="p-4">
+                <CardContent class="min-w-0 overflow-hidden p-4">
                     <!-- 头部 -->
                     <div class="flex items-start justify-between mb-4">
                         <div class="flex items-center space-x-3 min-w-0 flex-1">
@@ -465,13 +465,13 @@ const showHelp = () => {
                             </div>
                             <div class="min-w-0">
                                 <div class="flex items-center space-x-2">
-                                    <h3 class="font-bold">{{ channel.name }}</h3>
+                                    <h3 class="truncate font-bold">{{ channel.name }}</h3>
                                     <Badge :class="cn('text-[10px] h-4 shrink-0', statusConfig[channel.status]?.bg, statusConfig[channel.status]?.color)">
                                         <component :is="statusConfig[channel.status]?.icon || CheckCircle" class="w-3 h-3 mr-1" />
                                         {{ statusConfig[channel.status]?.label || channel.status }}
                                     </Badge>
                                 </div>
-                                <p class="text-xs text-muted-foreground mt-0.5">
+                                <p class="mt-0.5 truncate text-xs text-muted-foreground">
                                     手续费 {{ channel.fee_rate }}% · 单笔 {{ formatLimit(channel.min_amount) }}-{{ formatLimit(channel.max_amount) }} · 每日 {{ formatLimit(channel.daily_limit) }}
                                 </p>
                             </div>
@@ -509,19 +509,19 @@ const showHelp = () => {
                     </div>
 
                     <!-- 操作按钮：测试渠道、渠道配置 -->
-                    <div class="flex items-center space-x-2">
-                        <Button variant="outline" size="sm" class="flex-1 h-8 text-xs" @click.stop="testChannel(channel)" :disabled="!channel.enabled || isTestingChannel(channel.id)">
+                    <div class="flex min-w-0 items-center gap-2">
+                        <Button variant="outline" size="sm" class="h-8 min-w-0 flex-1 text-xs" @click.stop="testChannel(channel)" :disabled="!channel.enabled || isTestingChannel(channel.id)">
                             <Loader2 v-if="isTestingChannel(channel.id)" class="w-3.5 h-3.5 mr-1.5 animate-spin" />
                             <TestTube2 v-else class="w-3.5 h-3.5 mr-1.5" />
                             测试渠道
                         </Button>
-                        <Button variant="outline" size="sm" class="flex-1 h-8 text-xs" @click.stop="channel.id && router.push(`/market/payment/edit/${channel.id}`)" :disabled="!channel.enabled">
+                        <Button variant="outline" size="sm" class="h-8 min-w-0 flex-1 text-xs" @click.stop="channel.id && router.push(`/market/payment/edit/${channel.id}`)" :disabled="!channel.enabled">
                             <Settings class="w-3.5 h-3.5 mr-1.5" /> 渠道配置
                         </Button>
                         <Button
                             variant="outline"
                             size="sm"
-                            class="h-8 text-xs text-destructive hover:text-destructive"
+                            class="h-8 shrink-0 text-xs text-destructive hover:text-destructive"
                             @click.stop="openDeleteDialog(channel)"
                             :disabled="deletingChannelId === channel.id"
                         >
