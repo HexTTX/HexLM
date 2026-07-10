@@ -303,6 +303,30 @@ describe('CloudStorage', () => {
     expect(wrapper.text()).toContain('manual.pdf')
   })
 
+  it('uses single-expand file cards on mobile without replacing the desktop table', async () => {
+    setupCurrentApp()
+    const wrapper = await mountCloudStorage()
+
+    const cards = wrapper.findAll('[data-testid="cloud-storage-mobile-card"]')
+    expect(cards).toHaveLength(2)
+    expect(cards[0].get('[data-testid="cloud-storage-mobile-summary"]').text()).toContain('图片')
+    expect(cards[0].get('[data-testid="cloud-storage-mobile-summary"]').text()).toContain('下载 12')
+    expect(cards[0].find('[data-testid="cloud-storage-mobile-details"]').exists()).toBe(false)
+
+    await cards[0].trigger('click')
+    expect(cards[0].get('[data-testid="cloud-storage-mobile-details"]').text()).toContain('/public/logo.png')
+    expect(cards[0].get('[data-testid="cloud-storage-mobile-details"]').text()).toContain('hash-logo')
+
+    await cards[1].trigger('click')
+    expect(cards[0].find('[data-testid="cloud-storage-mobile-details"]').exists()).toBe(false)
+    expect(cards[1].get('[data-testid="cloud-storage-mobile-details"]').text()).toContain('application/pdf')
+
+    await cards[0].trigger('click')
+    await cards[0].get('[data-testid="cloud-storage-mobile-actions"]').find('button').trigger('click')
+    expect(cards[0].find('[data-testid="cloud-storage-mobile-details"]').exists()).toBe(true)
+    expect(wrapper.get('[data-testid="cloud-storage-desktop-table"]').classes()).toEqual(expect.arrayContaining(['hidden', 'sm:block']))
+  })
+
   it('filters files by keyword and category', async () => {
     setupCurrentApp()
     const wrapper = await mountCloudStorage()

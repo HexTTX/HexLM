@@ -91,6 +91,13 @@ const isRefreshing = ref(false);
 const syncing = ref(false);
 const searchQuery = ref('');
 const categoryFilter = ref<FileCategoryFilter>('all');
+const expandedMobileFileId = ref<string | null>(null);
+
+const toggleMobileFile = (fileId: string) => {
+    expandedMobileFileId.value = expandedMobileFileId.value === fileId ? null : fileId;
+};
+
+const isMobileFileExpanded = (fileId: string) => expandedMobileFileId.value === fileId;
 
 const categoryOptions: Array<{ value: FileCategoryFilter; label: string }> = [
     { value: 'all', label: '全部' },
@@ -432,7 +439,77 @@ onMounted(() => {
                 @retry="refreshFiles"
             />
 
-            <Card class="shadow-none border-muted">
+            <div class="space-y-3 sm:hidden">
+                <Card
+                    v-for="file in filteredFiles"
+                    :key="file.id"
+                    data-testid="cloud-storage-mobile-card"
+                    :aria-expanded="isMobileFileExpanded(file.id)"
+                    class="cursor-pointer border-muted shadow-none transition-all hover:border-primary/30"
+                    @click="toggleMobileFile(file.id)"
+                >
+                    <CardContent class="p-3">
+                        <div class="flex items-start gap-3">
+                            <div :class="cn('flex h-9 w-9 shrink-0 items-center justify-center rounded-lg', getCategoryMeta(file.category).bg)">
+                                <component :is="getCategoryMeta(file.category).icon" :class="cn('h-4 w-4', getCategoryMeta(file.category).color)" />
+                            </div>
+                            <div class="min-w-0 flex-1">
+                                <div class="flex items-start justify-between gap-2">
+                                    <p class="min-w-0 truncate text-sm font-medium">{{ file.name }}</p>
+                                    <div data-testid="cloud-storage-mobile-actions" class="shrink-0" @click.stop>
+                                        <DropdownMenu>
+                                            <TooltipDropdownMenuTriggerButton label="更多操作" class="h-8 w-8">
+                                                <MoreHorizontal class="h-4 w-4" />
+                                            </TooltipDropdownMenuTriggerButton>
+                                            <DropdownMenuContent align="end">
+                                                <DropdownMenuItem @click="viewDetail(file)">
+                                                    <Eye class="w-4 h-4 mr-2" /> 查看详情
+                                                </DropdownMenuItem>
+                                                <DropdownMenuItem @click="openEditDialog(file)">
+                                                    <Pencil class="w-4 h-4 mr-2" /> 编辑信息
+                                                </DropdownMenuItem>
+                                                <DropdownMenuItem @click="copyText(file.path, '已复制文件路径')">
+                                                    <Copy class="w-4 h-4 mr-2" /> 复制路径
+                                                </DropdownMenuItem>
+                                                <DropdownMenuItem v-if="file.hash" @click="copyText(file.hash, '已复制文件哈希')">
+                                                    <FileJson class="w-4 h-4 mr-2" /> 复制哈希
+                                                </DropdownMenuItem>
+                                                <DropdownMenuItem v-if="file.url" @click="openFileUrl(file)">
+                                                    <ExternalLink class="w-4 h-4 mr-2" /> 打开链接
+                                                </DropdownMenuItem>
+                                                <DropdownMenuItem @click="exportMetadata(file)">
+                                                    <Archive class="w-4 h-4 mr-2" /> 导出记录
+                                                </DropdownMenuItem>
+                                                <DropdownMenuItem @click="deleteFile(file)" class="text-destructive">
+                                                    <Trash2 class="w-4 h-4 mr-2" /> 删除
+                                                </DropdownMenuItem>
+                                            </DropdownMenuContent>
+                                        </DropdownMenu>
+                                    </div>
+                                </div>
+                                <div data-testid="cloud-storage-mobile-summary" class="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                                    <span class="flex items-center gap-1.5"><Badge :class="cn('h-5 text-[10px]', getCategoryMeta(file.category).bg, getCategoryMeta(file.category).color)">{{ getCategoryMeta(file.category).label }}</Badge></span>
+                                    <span class="text-right">{{ formatSize(file.size) }}</span>
+                                    <span>{{ file.is_public ? '公开存档' : '私有存档' }}</span>
+                                    <span class="text-right">下载 {{ file.download_count }}</span>
+                                </div>
+                            </div>
+                        </div>
+                        <div
+                            v-if="isMobileFileExpanded(file.id)"
+                            data-testid="cloud-storage-mobile-details"
+                            class="mt-3 space-y-1.5 rounded-md bg-background/35 px-2.5 py-2 text-xs text-muted-foreground"
+                        >
+                            <p class="break-all"><span class="text-foreground">路径</span> {{ file.path || '-' }}</p>
+                            <p class="break-all"><span class="text-foreground">类型</span> {{ file.type }}</p>
+                            <p><span class="text-foreground">更新</span> {{ formatDateTime(file.updated_at || file.created_at) }}</p>
+                            <p class="break-all"><span class="text-foreground">哈希</span> {{ file.hash || '-' }}</p>
+                        </div>
+                    </CardContent>
+                </Card>
+            </div>
+
+            <Card data-testid="cloud-storage-desktop-table" class="hidden border-muted shadow-none sm:block">
             <CardContent class="p-0">
                 <div class="overflow-x-auto">
                 <table class="w-full">
