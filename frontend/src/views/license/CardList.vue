@@ -1192,14 +1192,16 @@ const exportCards = async () => {
 
     <!-- 生成卡密弹窗 -->
     <Dialog :open="generateDialogOpen" @update:open="v => generateDialogOpen = v">
-        <DialogContent class="max-w-[620px]">
-            <DialogHeader>
+        <DialogContent class="max-w-[620px] sm:max-w-[640px] sm:p-6">
+            <DialogHeader class="sm:border-b sm:pb-4">
                 <DialogTitle class="flex items-center">
                     <Plus class="w-5 h-5 mr-2 text-primary" /> 批量生成卡密
                 </DialogTitle>
+                <DialogDescription class="hidden sm:block">按统一规则一次性生成多张卡密。</DialogDescription>
             </DialogHeader>
-            <div class="max-h-[72vh] space-y-3 overflow-y-auto pr-1">
-                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
+            <div class="max-h-[72vh] space-y-3 overflow-y-auto pr-1 sm:space-y-5">
+                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 sm:space-y-3 sm:rounded-none sm:border-0 sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-0">
+                    <p class="hidden text-xs font-semibold text-muted-foreground sm:block">批量设置</p>
                     <div class="space-y-3">
                         <div class="grid gap-2 sm:grid-cols-2">
                             <div class="space-y-1.5">
@@ -1243,12 +1245,12 @@ const exportCards = async () => {
                             </div>
                         </div>
                     </div>
-                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary">
+                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary sm:hidden">
                         批量设置
                     </span>
                 </div>
             </div>
-            <DialogFooter>
+            <DialogFooter class="sm:border-t sm:pt-4">
                 <Button variant="outline" @click="generateDialogOpen = false">取消</Button>
                 <Button @click="handleGenerate" :disabled="generating">
                     <Loader2 v-if="generating" class="w-4 h-4 mr-2 animate-spin" />
@@ -1260,8 +1262,8 @@ const exportCards = async () => {
 
     <!-- 帮助弹窗 -->
     <Dialog :open="infoDialog.open" @update:open="v => infoDialog.open = v">
-        <DialogContent class="max-w-[620px]">
-            <DialogHeader>
+        <DialogContent class="max-w-[620px] sm:max-w-[640px] sm:p-6">
+            <DialogHeader class="sm:border-b sm:pb-4">
                 <DialogTitle class="flex items-center">
                     <HelpCircle class="w-5 h-5 mr-2 text-primary" />
                     {{ infoDialog.title }}
@@ -1270,12 +1272,13 @@ const exportCards = async () => {
                     </span>
                 </DialogTitle>
             </DialogHeader>
-            <div class="space-y-4 text-sm text-muted-foreground">
-                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
+            <div class="space-y-4 text-sm text-muted-foreground sm:space-y-5">
+                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 sm:space-y-3 sm:rounded-none sm:border-0 sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-0">
+                    <p class="hidden text-xs font-semibold text-muted-foreground sm:block">功能说明</p>
                     <p class="min-h-[80px] whitespace-pre-line leading-relaxed">
                         {{ infoDialog.content[infoDialog.currentIndex] }}
                     </p>
-                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary">
+                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary sm:hidden">
                         功能说明
                     </span>
                 </div>
@@ -1294,15 +1297,17 @@ const exportCards = async () => {
 
     <!-- 新建单张卡密弹窗 -->
     <Dialog :open="createDialogOpen" @update:open="v => createDialogOpen = v">
-        <DialogContent class="max-w-[620px]">
-            <DialogHeader>
+        <DialogContent class="max-w-[620px] sm:max-w-[640px] sm:p-6">
+            <DialogHeader class="sm:border-b sm:pb-4">
                 <DialogTitle class="flex items-center">
                     <Plus class="w-5 h-5 mr-2 text-primary" />
                     新建卡密
                 </DialogTitle>
+                <DialogDescription class="hidden sm:block">创建单张卡密并配置其权益与有效期。</DialogDescription>
             </DialogHeader>
-            <div class="max-h-[72vh] space-y-3 overflow-y-auto pr-1">
-                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
+            <div class="max-h-[72vh] space-y-3 overflow-y-auto pr-1 sm:space-y-5">
+                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 sm:space-y-3 sm:rounded-none sm:border-0 sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-0">
+                    <p class="hidden text-xs font-semibold text-muted-foreground sm:block">卡密信息</p>
                     <div class="space-y-3">
                         <div class="space-y-1.5">
                             <Label class="block text-xs font-bold opacity-70 uppercase">卡密码 *</Label>
@@ -1342,22 +1347,23 @@ const exportCards = async () => {
                             </div>
                         </div>
                     </div>
-                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary">
+                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary sm:hidden">
                         卡密信息
                     </span>
                 </div>
 
-                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
+                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 sm:space-y-3 sm:rounded-none sm:border-x-0 sm:border-b-0 sm:border-t sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-5">
+                    <p class="hidden text-xs font-semibold text-muted-foreground sm:block">有效期设置</p>
                     <div class="max-w-[180px] space-y-1.5">
                         <Label class="block text-xs font-bold opacity-70 uppercase">有效期（天）</Label>
                         <Input type="number" v-model.number="createForm.expires_days" min="1" max="3650" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
                     </div>
-                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-cyan-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-cyan-600 dark:text-cyan-400">
+                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-cyan-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-cyan-600 dark:text-cyan-400 sm:hidden">
                         有效期设置
                     </span>
                 </div>
             </div>
-            <DialogFooter>
+            <DialogFooter class="sm:border-t sm:pt-4">
                 <Button variant="outline" @click="createDialogOpen = false">取消</Button>
                 <Button @click="handleCreateCard" :disabled="isCreating">
                     <Loader2 v-if="isCreating" class="w-4 h-4 mr-2 animate-spin" />
@@ -1369,12 +1375,13 @@ const exportCards = async () => {
 
     <!-- 创建成功卡密显示弹窗 -->
     <Dialog :open="showCreatedDialog" @update:open="v => { showCreatedDialog = v; if (!v) createdCode = null; }">
-        <DialogContent class="max-w-[520px]">
-            <DialogHeader>
+        <DialogContent class="max-w-[520px] sm:p-6">
+            <DialogHeader class="sm:border-b sm:pb-4">
                 <DialogTitle class="flex items-center text-green-600">
                     <CheckCircle2 class="w-5 h-5 mr-2" />
                     卡密创建成功
                 </DialogTitle>
+                <DialogDescription class="hidden sm:block">请在关闭前安全保存本次生成的卡密码。</DialogDescription>
             </DialogHeader>
             <div class="space-y-4">
                 <div class="rounded-lg border border-green-500/30 bg-green-500/5 p-3">
@@ -1397,7 +1404,7 @@ const exportCards = async () => {
                     关闭此弹窗后将无法再次查看完整卡密码
                 </p>
             </div>
-            <DialogFooter>
+            <DialogFooter class="sm:border-t sm:pt-4">
                 <Button @click="showCreatedDialog = false; createdCode = null">我已保存，关闭</Button>
             </DialogFooter>
         </DialogContent>
@@ -1405,8 +1412,8 @@ const exportCards = async () => {
 
     <!-- 卡密详情弹窗 -->
     <Dialog :open="detailDialogOpen" @update:open="handleDetailDialogOpenChange">
-        <DialogContent data-testid="card-detail-content" class="max-w-[520px] max-sm:grid-rows-[auto_minmax(0,1fr)_auto] max-sm:gap-3 max-sm:overflow-hidden max-sm:p-3">
-            <DialogHeader class="max-sm:-mb-1">
+        <DialogContent data-testid="card-detail-content" class="max-w-[520px] sm:max-w-[680px] sm:p-6 max-sm:grid-rows-[auto_minmax(0,1fr)_auto] max-sm:gap-3 max-sm:overflow-hidden max-sm:p-3">
+            <DialogHeader class="max-sm:-mb-1 sm:border-b sm:pb-4">
                 <DialogTitle class="flex items-center">
                     <CreditCard class="w-5 h-5 mr-2 text-primary" />
                     {{ isDetailEditMode ? '编辑卡密' : '卡密详情' }}
@@ -1421,7 +1428,7 @@ const exportCards = async () => {
                         class="detail-mode-transition detail-mode-fade space-y-3"
                         data-testid="card-detail-mode-transition"
                     >
-                        <div data-testid="card-detail-code-row" class="flex min-w-0 items-baseline justify-between gap-2 rounded-lg border border-border/60 bg-muted/10 p-3 max-sm:p-2.5 sm:block">
+                        <div data-testid="card-detail-code-row" class="flex min-w-0 items-baseline justify-between gap-2 rounded-lg border border-border/60 bg-muted/10 p-3 max-sm:p-2.5 sm:block sm:rounded-none sm:border-x-0 sm:border-t-0 sm:bg-transparent sm:px-0 sm:pt-0">
                             <div class="shrink-0 text-xs font-bold uppercase text-muted-foreground sm:mb-1">卡密码</div>
                             <code class="min-w-0 truncate text-right font-mono text-base font-semibold text-foreground sm:block sm:break-all sm:overflow-visible sm:text-clip sm:text-left sm:whitespace-normal">
                                 {{ detailCard.code }}
@@ -1429,35 +1436,35 @@ const exportCards = async () => {
                         </div>
 
                         <div data-testid="card-detail-summary-grid" class="grid grid-cols-2 gap-2 max-sm:gap-2">
-                            <div data-testid="card-detail-summary-item" class="flex min-w-0 items-center justify-between gap-2 rounded-md border border-border/60 p-3 max-sm:px-2.5 max-sm:py-2 sm:block">
+                            <div data-testid="card-detail-summary-item" class="flex min-w-0 items-center justify-between gap-2 rounded-md border border-border/60 p-3 max-sm:px-2.5 max-sm:py-2 sm:block sm:rounded-none sm:border-0 sm:bg-transparent sm:p-0 sm:rounded-none sm:border-0 sm:bg-transparent sm:p-0">
                                 <div class="min-w-0 text-xs text-muted-foreground">类型</div>
                                 <div data-testid="card-detail-type-value" class="shrink-0 text-right font-medium sm:mt-1 sm:text-left">{{ getCardTypeLabel(detailCard.type) }}</div>
                             </div>
-                            <div data-testid="card-detail-summary-item" class="flex min-w-0 items-center justify-between gap-2 rounded-md border border-border/60 p-3 max-sm:px-2.5 max-sm:py-2 sm:block">
+                            <div data-testid="card-detail-summary-item" class="flex min-w-0 items-center justify-between gap-2 rounded-md border border-border/60 p-3 max-sm:px-2.5 max-sm:py-2 sm:block sm:rounded-none sm:border-0 sm:bg-transparent sm:p-0">
                                 <div class="min-w-0 text-xs text-muted-foreground">用途</div>
                                 <div class="shrink-0 text-right font-medium sm:mt-1 sm:text-left">{{ usageTypeLabel(detailCard.usage_type) }}</div>
                             </div>
-                            <div data-testid="card-detail-summary-item" class="flex min-w-0 items-center justify-between gap-2 rounded-md border border-border/60 p-3 max-sm:px-2.5 max-sm:py-2 sm:block">
+                            <div data-testid="card-detail-summary-item" class="flex min-w-0 items-center justify-between gap-2 rounded-md border border-border/60 p-3 max-sm:px-2.5 max-sm:py-2 sm:block sm:rounded-none sm:border-0 sm:bg-transparent sm:p-0">
                                 <div class="min-w-0 text-xs text-muted-foreground">状态</div>
                                 <Badge :class="cn('h-5 shrink-0 text-[10px] sm:mt-1', cardStatusConfig[detailCard.status]?.bg, cardStatusConfig[detailCard.status]?.color)">
                                     {{ cardStatusConfig[detailCard.status]?.label || detailCard.status }}
                                 </Badge>
                             </div>
-                            <div data-testid="card-detail-summary-item" class="flex min-w-0 items-center justify-between gap-2 rounded-md border border-border/60 p-3 max-sm:px-2.5 max-sm:py-2 sm:block">
+                            <div data-testid="card-detail-summary-item" class="flex min-w-0 items-center justify-between gap-2 rounded-md border border-border/60 p-3 max-sm:px-2.5 max-sm:py-2 sm:block sm:rounded-none sm:border-0 sm:bg-transparent sm:p-0">
                                 <div class="min-w-0 text-xs text-muted-foreground">时长</div>
                                 <div class="shrink-0 text-right font-medium sm:mt-1 sm:text-left">{{ formatTime(detailCard.time_value, '-') }}</div>
                             </div>
-                            <div data-testid="card-detail-summary-item" class="flex min-w-0 items-center justify-between gap-2 rounded-md border border-border/60 p-3 max-sm:px-2.5 max-sm:py-2 sm:block">
+                            <div data-testid="card-detail-summary-item" class="flex min-w-0 items-center justify-between gap-2 rounded-md border border-border/60 p-3 max-sm:px-2.5 max-sm:py-2 sm:block sm:rounded-none sm:border-0 sm:bg-transparent sm:p-0">
                                 <div class="min-w-0 text-xs text-muted-foreground">点数</div>
                                 <div class="shrink-0 text-right font-medium sm:mt-1 sm:text-left">{{ detailCard.points_value > 0 ? `${detailCard.points_value} 点` : '-' }}</div>
                             </div>
-                            <div data-testid="card-detail-summary-item" class="flex min-w-0 items-center justify-between gap-2 rounded-md border border-border/60 p-3 max-sm:px-2.5 max-sm:py-2 sm:block">
+                            <div data-testid="card-detail-summary-item" class="flex min-w-0 items-center justify-between gap-2 rounded-md border border-border/60 p-3 max-sm:px-2.5 max-sm:py-2 sm:block sm:rounded-none sm:border-0 sm:bg-transparent sm:p-0">
                                 <div class="min-w-0 text-xs text-muted-foreground">解绑配额</div>
                                 <div class="shrink-0 text-right font-medium sm:mt-1 sm:text-left">{{ detailCard.unbind_quota || 0 }} 次</div>
                             </div>
                         </div>
 
-                        <div data-testid="card-detail-target-row" class="flex min-w-0 items-baseline justify-between gap-2 rounded-md border border-border/60 p-3 max-sm:px-2.5 max-sm:py-2 sm:block">
+                        <div data-testid="card-detail-target-row" class="flex min-w-0 items-baseline justify-between gap-2 rounded-md border border-border/60 p-3 max-sm:px-2.5 max-sm:py-2 sm:block sm:rounded-none sm:border-0 sm:bg-transparent sm:p-0">
                             <div class="shrink-0 text-xs text-muted-foreground">{{ detailCard.used_by_name ? '使用信息' : '有效期' }}</div>
                             <div class="min-w-0 truncate text-right font-medium max-sm:mt-0 sm:mt-1 sm:text-left">
                                 <template v-if="detailCard.used_by_name">
@@ -1473,7 +1480,7 @@ const exportCards = async () => {
                     <div
                         v-else
                         key="card-detail-edit"
-                        class="detail-mode-transition detail-mode-fade relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6"
+                        class="detail-mode-transition detail-mode-fade relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 sm:space-y-3 sm:rounded-none sm:border-x-0 sm:border-b-0 sm:border-t sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-5"
                         data-testid="card-detail-mode-transition"
                     >
                         <div data-testid="card-detail-edit-grid" class="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -1519,13 +1526,14 @@ const exportCards = async () => {
                                 <Textarea v-model="detailEditForm.remark" rows="3" placeholder="备注" :class="['w-full min-w-0 rounded-md', dialogTextareaClass]" />
                             </div>
                         </div>
-                        <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-amber-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-amber-600 dark:text-amber-400">
+                        <p class="hidden text-xs font-semibold text-muted-foreground sm:block">编辑信息</p>
+                        <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-amber-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-amber-600 dark:text-amber-400 sm:hidden">
                             编辑信息
                         </span>
                     </div>
                 </Transition>
             </div>
-            <DialogFooter data-testid="card-detail-footer" class="shrink-0">
+            <DialogFooter data-testid="card-detail-footer" class="shrink-0 sm:border-t sm:pt-4">
                 <Transition name="detail-mode-fade" mode="out-in">
                     <div
                         v-if="isDetailEditMode"
@@ -1555,15 +1563,15 @@ const exportCards = async () => {
 
     <!-- 单条卡密删除确认弹窗 -->
     <Dialog :open="singleDeleteDialogOpen" @update:open="v => singleDeleteDialogOpen = v">
-        <DialogContent class="max-w-[420px]">
-            <DialogHeader>
+        <DialogContent class="max-w-[420px] sm:p-6">
+            <DialogHeader class="sm:border-b sm:pb-4">
                 <DialogTitle class="flex items-center text-destructive">
                     <Trash2 class="w-5 h-5 mr-2" />
                     确认删除卡密
                 </DialogTitle>
-                <DialogDescription>删除后卡密将无法恢复，也无法再用于激活或充值。</DialogDescription>
+                <DialogDescription class="sm:block">删除后卡密将无法恢复，也无法再用于激活或充值。</DialogDescription>
             </DialogHeader>
-            <DialogFooter>
+            <DialogFooter class="sm:border-t sm:pt-4">
                 <Button variant="outline" :disabled="deletingCardId !== ''" @click="singleDeleteDialogOpen = false">取消</Button>
                 <Button variant="destructive" :disabled="deletingCardId !== ''" @click="deletingCard && deleteCard(deletingCard)">
                     <Loader2 v-if="deletingCardId !== ''" class="w-4 h-4 mr-2 animate-spin" />
@@ -1575,8 +1583,8 @@ const exportCards = async () => {
 
     <!-- 批量操作确认弹窗 -->
     <Dialog :open="confirmDialog.open" @update:open="v => confirmDialog.open = v">
-        <DialogContent class="max-w-[520px]">
-            <DialogHeader>
+        <DialogContent class="max-w-[520px] sm:p-6">
+            <DialogHeader class="sm:border-b sm:pb-4">
                 <DialogTitle class="flex items-center" :class="confirmDialog.action?.color">
                     <AlertTriangle class="w-5 h-5 mr-2" />
                     确认{{ confirmDialog.action?.label }}
@@ -1585,17 +1593,18 @@ const exportCards = async () => {
                     确定要对 {{ selectedCount }} 张卡密执行{{ confirmDialog.action?.label }}操作
                 </DialogDescription>
             </DialogHeader>
-            <div class="space-y-4 text-sm text-muted-foreground">
-                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
+            <div class="space-y-4 text-sm text-muted-foreground sm:space-y-5">
+                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 sm:space-y-2 sm:rounded-none sm:border-0 sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-0">
+                    <p class="hidden text-xs font-semibold text-muted-foreground sm:block">操作说明</p>
                     <p class="text-xs text-muted-foreground/70">
                         {{ confirmDialog.action?.description }}
                     </p>
-                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary">
+                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary sm:hidden">
                         操作说明
                     </span>
                 </div>
             </div>
-            <DialogFooter>
+            <DialogFooter class="sm:border-t sm:pt-4">
                 <Button variant="outline" @click="confirmDialog.open = false">取消</Button>
                 <Button
                     :variant="confirmDialog.action?.type === 'delete' ? 'destructive' : 'default'"

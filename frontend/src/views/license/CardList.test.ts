@@ -655,6 +655,14 @@ describe('CardList', () => {
       ]))
     })
     expect(wrapper.get('[data-testid="card-detail-footer"]').classes()).toContain('shrink-0')
+    expect(wrapper.get('[data-testid="card-detail-code-row"]').classes()).toEqual(expect.arrayContaining([
+      'sm:rounded-none', 'sm:border-x-0', 'sm:border-t-0', 'sm:bg-transparent'
+    ]))
+    detailSummaryItems.forEach(item => {
+      expect(item.classes()).toEqual(expect.arrayContaining([
+        'sm:rounded-none', 'sm:border-0', 'sm:bg-transparent'
+      ]))
+    })
   })
 
   it('edits an unused card from the detail dialog', async () => {
