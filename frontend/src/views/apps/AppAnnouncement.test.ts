@@ -621,7 +621,7 @@ describe('AppAnnouncement', () => {
       id: 'ann-history-1',
       title: '历史公告',
       content: '历史公告内容',
-      category: 'user' as const,
+      category: 'marketing',
       target_users: 'all',
       priority: 1,
       status: 'sent',
@@ -643,6 +643,7 @@ describe('AppAnnouncement', () => {
 
     expect(wrapper.text()).toContain('公告历史')
     expect(wrapper.text()).toContain('历史公告')
+    expect(wrapper.text()).toContain('营销公告')
 
     expect(wrapper.get('[data-testid="announcement-history-toolbar"]').classes()).toEqual(expect.arrayContaining([
       'flex-col',
@@ -656,10 +657,18 @@ describe('AppAnnouncement', () => {
       'flex-col',
       'sm:flex-row'
     ]))
-    expect(wrapper.get('[data-testid="announcement-history-meta"]').classes()).toEqual(expect.arrayContaining([
-      'flex-col',
-      'sm:flex-row'
+    expect(wrapper.get('[data-testid="announcement-history-category"]').classes()).toEqual(expect.arrayContaining([
+      'ml-auto',
+      'sm:ml-0'
     ]))
+    expect(wrapper.get('[data-testid="announcement-history-meta"]').classes()).toEqual(expect.arrayContaining([
+      'grid',
+      'grid-cols-2',
+      'sm:flex'
+    ]))
+    expect(wrapper.get('[data-testid="announcement-history-target"]').classes()).toEqual(expect.arrayContaining(['order-1', 'sm:order-2']))
+    expect(wrapper.get('[data-testid="announcement-history-views"]').classes()).toEqual(expect.arrayContaining(['order-2', 'sm:order-3', 'justify-end']))
+    expect(wrapper.get('[data-testid="announcement-history-time"]').classes()).toEqual(expect.arrayContaining(['order-3', 'col-span-2', 'sm:order-1', 'justify-center']))
 
     await inputByPlaceholder(wrapper, '搜索公告标题或内容...')!.setValue('历史')
     await exactButtonByText(wrapper, '待发送').trigger('click')

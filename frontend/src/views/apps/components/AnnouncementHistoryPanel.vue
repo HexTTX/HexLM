@@ -17,7 +17,7 @@ interface Announcement {
     id: string;
     title: string;
     content: string;
-    category?: 'system' | 'user';
+    category?: string;
     target_users: string;
     priority: number;
     status: string;
@@ -56,6 +56,7 @@ const emit = defineEmits<Emits>();
 const getCategoryLabel = (category: string) => {
     if (category === 'system') return '系统公告';
     if (category === 'user') return '用户公告';
+    if (category === 'marketing') return '营销公告';
     return category;
 };
 
@@ -149,17 +150,17 @@ const getTargetLabel = (target: string) => {
                     <div data-testid="announcement-history-card-layout" class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                         <div class="flex-1 min-w-0">
                             <div class="flex flex-wrap items-center gap-1.5">
-                                <h4 class="font-bold text-sm truncate">{{ ann.title }}</h4>
+                                <h4 class="min-w-0 flex-1 truncate text-sm font-bold sm:flex-none">{{ ann.title }}</h4>
                                 <Badge :variant="ann.status === 'sent' ? 'default' : 'secondary'" class="text-[10px] h-5">
                                     {{ ann.status === 'sent' ? '已发送' : '待发送' }}
                                 </Badge>
-                                <Badge variant="outline" class="text-[10px] h-5">{{ getCategoryLabel(ann.category || 'user') }}</Badge>
+                                <Badge data-testid="announcement-history-category" variant="outline" class="ml-auto h-5 text-[10px] sm:ml-0">{{ getCategoryLabel(ann.category || 'user') }}</Badge>
                             </div>
                             <p class="text-xs text-muted-foreground mt-1 line-clamp-2">{{ ann.content }}</p>
-                            <div data-testid="announcement-history-meta" class="flex flex-col gap-1 mt-2 text-[10px] text-muted-foreground sm:flex-row sm:items-center sm:gap-4">
-                                <span class="flex items-center"><Calendar class="w-3 h-3 mr-1" /> {{ formatDateTime(ann.created_at) }}</span>
-                                <span class="flex items-center"><Users class="w-3 h-3 mr-1" /> {{ getTargetLabel(ann.target_users) }}</span>
-                                <span v-if="ann.view_count" class="flex items-center"><Eye class="w-3 h-3 mr-1" /> 阅读 {{ ann.view_count }}</span>
+                            <div data-testid="announcement-history-meta" class="mt-2 grid grid-cols-2 items-center gap-2 text-[10px] text-muted-foreground sm:flex sm:gap-4">
+                                <span data-testid="announcement-history-time" class="order-3 col-span-2 flex min-w-0 items-center justify-center text-center sm:order-1 sm:col-auto sm:justify-start sm:text-left"><Calendar class="w-3 h-3 mr-1 shrink-0" /> {{ formatDateTime(ann.created_at) }}</span>
+                                <span data-testid="announcement-history-target" class="order-1 flex min-w-0 items-center sm:order-2"><Users class="w-3 h-3 mr-1 shrink-0" /> {{ getTargetLabel(ann.target_users) }}</span>
+                                <span v-if="ann.view_count" data-testid="announcement-history-views" class="order-2 flex shrink-0 items-center justify-end sm:order-3"><Eye class="w-3 h-3 mr-1" /> 阅读 {{ ann.view_count }}</span>
                             </div>
                         </div>
                         <div v-if="props.deleteConfirmId === ann.id" class="grid grid-cols-2 gap-1 sm:ml-2 sm:flex sm:items-center sm:space-x-1">
