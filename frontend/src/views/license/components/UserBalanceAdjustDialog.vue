@@ -2,7 +2,7 @@
 import { computed } from 'vue';
 import { Clock, Loader2, Minus, Plus, Zap } from 'lucide-vue-next';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { dialogInputClass } from '@/lib/dialogFormStyles';
@@ -64,24 +64,27 @@ const setAmount = (value: string | number) => {
 
 <template>
     <Dialog :open="open" @update:open="emit('update:open', $event)">
-        <DialogContent class="max-w-[520px]">
-            <DialogHeader>
+        <DialogContent class="max-w-[520px] sm:p-6">
+            <DialogHeader class="sm:border-b sm:pb-4">
                 <DialogTitle class="flex items-center" :class="titleClass">
                     <Minus v-if="isDeduct" class="w-5 h-5 mr-2" />
                     <Plus v-else class="w-5 h-5 mr-2" />
                     {{ actionLabel }}{{ typeLabel }}
                 </DialogTitle>
+                <DialogDescription class="hidden sm:block">批量调整所选用户的账户权益。</DialogDescription>
             </DialogHeader>
-            <div class="max-h-[72vh] space-y-3 overflow-y-auto pr-1">
-                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
+            <div class="max-h-[72vh] space-y-3 overflow-y-auto pr-1 sm:space-y-5">
+                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 sm:space-y-2 sm:rounded-none sm:border-0 sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-0">
+                    <p class="hidden text-xs font-semibold text-muted-foreground sm:block">操作对象</p>
                     <p class="text-sm text-muted-foreground">
                         将对 <span class="font-bold text-foreground">{{ selectedCount }}</span> 个用户执行{{ actionLabel }}操作
                     </p>
-                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary">
+                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary sm:hidden">
                         操作对象
                     </span>
                 </div>
-                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 space-y-2">
+                <div data-testid="user-balance-adjust-section" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 space-y-2 sm:rounded-none sm:border-x-0 sm:border-b-0 sm:border-t sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-5">
+                    <p data-testid="user-balance-adjust-desktop-heading" class="hidden text-xs font-semibold text-muted-foreground sm:block">{{ actionLabel }}类型</p>
                     <div class="flex items-center space-x-2 rounded-lg border border-border/50 bg-background/70 p-1">
                         <button
                             @click="setBalanceType('time')"
@@ -103,13 +106,15 @@ const setAmount = (value: string | number) => {
                         </button>
                     </div>
                     <span
-                        class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide"
+                        data-testid="user-balance-adjust-mobile-badge"
+                        class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide sm:hidden"
                         :class="sectionBadgeClass"
                     >
                         {{ actionLabel }}类型
                     </span>
                 </div>
-                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 space-y-2">
+                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 space-y-2 sm:rounded-none sm:border-x-0 sm:border-b-0 sm:border-t sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-5">
+                    <p class="hidden text-xs font-semibold text-muted-foreground sm:block">{{ actionLabel }}设置</p>
                     <div class="max-w-[220px] space-y-1.5">
                         <Label class="block text-xs font-bold opacity-70 uppercase">
                             {{ actionLabel }}{{ balanceType === 'time' ? '时长（分钟）' : '点数' }}
@@ -127,14 +132,14 @@ const setAmount = (value: string | number) => {
                         {{ description }}
                     </p>
                     <span
-                        class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide"
+                        class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide sm:hidden"
                         :class="settingBadgeClass"
                     >
                         {{ actionLabel }}设置
                     </span>
                 </div>
             </div>
-            <DialogFooter>
+            <DialogFooter class="sm:border-t sm:pt-4">
                 <Button variant="outline" @click="emit('update:open', false)">取消</Button>
                 <Button
                     :variant="isDeduct ? 'destructive' : 'default'"

@@ -10,6 +10,7 @@ vi.mock('@/components/ui/dialog', () => ({
     template: '<div v-if="open"><slot /></div>'
   },
   DialogContent: { template: '<div><slot /></div>' },
+  DialogDescription: { template: '<div><slot /></div>' },
   DialogFooter: { template: '<div><slot /></div>' },
   DialogHeader: { template: '<div><slot /></div>' },
   DialogTitle: { template: '<div><slot /></div>' }
@@ -96,5 +97,21 @@ describe('UserCreateDialog', () => {
     const wrapper = mountCreateDialog({ isCreating: true })
 
     expect(exactButtonByText(wrapper, '创建').attributes('disabled')).toBeDefined()
+  })
+
+  it('uses flat desktop form sections while retaining mobile grouping', () => {
+    const wrapper = mountCreateDialog()
+
+    expect(wrapper.get('[data-testid="user-create-account-section"]').classes()).toEqual(expect.arrayContaining([
+      'sm:rounded-none',
+      'sm:border-0',
+      'sm:bg-transparent'
+    ]))
+    expect(wrapper.get('[data-testid="user-create-benefits-section"]').classes()).toEqual(expect.arrayContaining([
+      'sm:border-t',
+      'sm:pt-5'
+    ]))
+    expect(wrapper.get('[data-testid="user-create-desktop-account-heading"]').classes()).toContain('sm:block')
+    expect(wrapper.get('[data-testid="user-create-mobile-account-badge"]').classes()).toContain('sm:hidden')
   })
 })

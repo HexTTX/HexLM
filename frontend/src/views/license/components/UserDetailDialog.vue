@@ -3,7 +3,7 @@ import { computed } from 'vue';
 import { Loader2, Users } from 'lucide-vue-next';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -66,14 +66,17 @@ const unbindQuotaModel = computed({
 
 <template>
     <Dialog :open="open" @update:open="emit('update:open', $event)">
-        <DialogContent class="max-w-[620px] max-sm:grid-rows-[auto_minmax(0,1fr)_auto] max-sm:gap-3 max-sm:overflow-hidden max-sm:p-3" v-if="user">
-            <DialogHeader>
+        <DialogContent class="max-w-[620px] sm:max-w-[680px] sm:p-6 max-sm:grid-rows-[auto_minmax(0,1fr)_auto] max-sm:gap-3 max-sm:overflow-hidden max-sm:p-3" v-if="user">
+            <DialogHeader class="sm:border-b sm:pb-4">
                 <DialogTitle class="flex items-center">
                     <Users class="w-5 h-5 mr-2 text-primary" />
                     {{ isEditMode ? '编辑用户' : '用户详情' }}
                 </DialogTitle>
+                <DialogDescription class="hidden sm:block">
+                    {{ isEditMode ? '调整账户资料和可用权益。' : '查看账户资料、权益和设备记录。' }}
+                </DialogDescription>
             </DialogHeader>
-            <div data-testid="user-detail-scroll-area" class="min-h-0 space-y-4 max-sm:overflow-y-auto max-sm:pr-1 max-sm:space-y-2">
+            <div data-testid="user-detail-scroll-area" class="min-h-0 space-y-4 sm:space-y-5 max-sm:overflow-y-auto max-sm:pr-1 max-sm:space-y-2">
                 <Transition name="detail-mode-fade" mode="out-in">
                     <div
                         v-if="!isEditMode"
@@ -81,8 +84,8 @@ const unbindQuotaModel = computed({
                         class="detail-mode-transition detail-mode-fade space-y-4"
                         data-testid="user-detail-mode-transition"
                     >
-                        <div class="grid gap-3 md:grid-cols-[minmax(0,7fr)_minmax(180px,3fr)]">
-                            <div data-testid="user-detail-overview-panel" class="relative rounded-lg border border-border/60 bg-muted/10 p-3">
+                        <div class="grid gap-3 sm:gap-5 md:grid-cols-[minmax(0,7fr)_minmax(180px,3fr)]">
+                            <div data-testid="user-detail-overview-panel" class="relative rounded-lg border border-border/60 bg-muted/10 p-3 sm:rounded-none sm:border-0 sm:bg-transparent sm:p-0">
                                 <div class="flex h-full min-w-0 flex-col justify-between gap-3">
                                     <UserIdentity
                                         :seed="user.id"
@@ -121,7 +124,7 @@ const unbindQuotaModel = computed({
                                 </div>
                             </div>
 
-                            <div data-testid="user-detail-benefits-panel" class="flex min-h-[132px] flex-col rounded-lg border border-border/60 bg-muted/10 p-3 max-sm:min-h-0">
+                            <div data-testid="user-detail-benefits-panel" class="flex min-h-[132px] flex-col rounded-lg border border-border/60 bg-muted/10 p-3 sm:min-h-0 sm:rounded-none sm:border-x-0 sm:border-b-0 sm:border-t sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-5 md:border-t-0 md:border-l md:px-0 md:py-0 md:pr-0 md:pl-5 max-sm:min-h-0">
                                 <div data-testid="user-detail-benefits-grid" class="space-y-1.5 text-sm max-sm:grid max-sm:grid-cols-2 max-sm:gap-x-4 max-sm:gap-y-2 max-sm:space-y-0">
                                     <div class="grid grid-cols-[56px_minmax(0,1fr)] items-baseline gap-1">
                                         <Label class="text-xs text-muted-foreground">免费配额</Label>
@@ -144,7 +147,7 @@ const unbindQuotaModel = computed({
                         </div>
 
                         <div class="space-y-3">
-                            <div data-testid="user-detail-device-panel" class="rounded-lg border border-border/60 bg-muted/10 p-3 max-sm:px-2.5 max-sm:pb-2.5">
+                            <div data-testid="user-detail-device-panel" class="rounded-lg border border-border/60 bg-muted/10 p-3 sm:rounded-none sm:border-x-0 sm:border-b-0 sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-5 max-sm:px-2.5 max-sm:pb-2.5">
                                 <div data-testid="user-detail-device-grid" class="grid grid-cols-2 gap-4 text-sm max-sm:gap-x-4 max-sm:gap-y-2">
                                     <div data-testid="user-detail-device-binding-device" class="flex min-w-0 items-baseline justify-between gap-2">
                                         <Label class="shrink-0 text-xs text-muted-foreground">绑定设备</Label>
@@ -183,9 +186,10 @@ const unbindQuotaModel = computed({
                     <div
                         v-else
                         key="user-detail-edit"
-                        class="detail-mode-transition detail-mode-fade relative rounded-lg border border-border/60 bg-muted/10 p-3"
+                        class="detail-mode-transition detail-mode-fade relative rounded-lg border border-border/60 bg-muted/10 p-3 sm:rounded-none sm:border-x-0 sm:border-b-0 sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-5"
                         data-testid="user-detail-mode-transition"
                     >
+                        <p class="hidden text-xs font-semibold text-muted-foreground sm:block">编辑信息</p>
                         <div data-testid="user-detail-edit-grid" class="grid grid-cols-1 gap-4 sm:grid-cols-2">
                             <div class="space-y-1.5">
                                 <Label class="text-xs font-bold opacity-70 uppercase">邮箱</Label>
@@ -218,13 +222,13 @@ const unbindQuotaModel = computed({
                                 <Input type="number" v-model.number="unbindQuotaModel" placeholder="0" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
                             </div>
                         </div>
-                        <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-amber-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-amber-600 dark:text-amber-400">
+                        <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-amber-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-amber-600 dark:text-amber-400 sm:hidden">
                             编辑信息
                         </span>
                     </div>
                 </Transition>
             </div>
-            <DialogFooter class="shrink-0">
+            <DialogFooter class="shrink-0 sm:border-t sm:pt-4">
                 <Transition name="detail-mode-fade" mode="out-in">
                     <div
                         v-if="isEditMode"

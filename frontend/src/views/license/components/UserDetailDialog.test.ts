@@ -12,6 +12,7 @@ vi.mock('@/components/ui/dialog', () => ({
     template: '<div v-if="open"><slot /></div>'
   },
   DialogContent: { template: '<div><slot /></div>' },
+  DialogDescription: { template: '<div><slot /></div>' },
   DialogFooter: { template: '<div><slot /></div>' },
   DialogHeader: { template: '<div><slot /></div>' },
   DialogTitle: { template: '<div><slot /></div>' }
@@ -174,5 +175,27 @@ describe('UserDetailDialog', () => {
 
     expect(exactButtonByText(wrapper, '取消').attributes('disabled')).toBeDefined()
     expect(exactButtonByText(wrapper, '保存').attributes('disabled')).toBeDefined()
+  })
+
+  it('uses desktop dividers instead of nested detail cards', () => {
+    const wrapper = mountDetailDialog()
+
+    expect(wrapper.get('[data-testid="user-detail-overview-panel"]').classes()).toEqual(expect.arrayContaining([
+      'sm:rounded-none',
+      'sm:border-0',
+      'sm:bg-transparent',
+      'sm:p-0'
+    ]))
+    expect(wrapper.get('[data-testid="user-detail-benefits-panel"]').classes()).toEqual(expect.arrayContaining([
+      'sm:border-t',
+      'sm:pt-5',
+      'md:border-l',
+      'md:pl-5'
+    ]))
+    expect(wrapper.get('[data-testid="user-detail-device-panel"]').classes()).toEqual(expect.arrayContaining([
+      'sm:border-x-0',
+      'sm:border-b-0',
+      'sm:rounded-none'
+    ]))
   })
 })

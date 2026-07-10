@@ -10,6 +10,7 @@ vi.mock('@/components/ui/dialog', () => ({
     template: '<div v-if="open"><slot /></div>'
   },
   DialogContent: { template: '<div><slot /></div>' },
+  DialogDescription: { template: '<div><slot /></div>' },
   DialogFooter: { template: '<div><slot /></div>' },
   DialogHeader: { template: '<div><slot /></div>' },
   DialogTitle: { template: '<div><slot /></div>' }
@@ -77,5 +78,18 @@ describe('UserBalanceAdjustDialog', () => {
     const wrapper = mountBalanceDialog({ amount: 0 })
 
     expect(exactButtonByText(wrapper, '确认扣除').attributes('disabled')).toBeDefined()
+  })
+
+  it('uses a flat desktop workbench section', () => {
+    const wrapper = mountBalanceDialog()
+
+    expect(wrapper.get('[data-testid="user-balance-adjust-section"]').classes()).toEqual(expect.arrayContaining([
+      'sm:rounded-none',
+      'sm:border-x-0',
+      'sm:border-t',
+      'sm:bg-transparent'
+    ]))
+    expect(wrapper.get('[data-testid="user-balance-adjust-desktop-heading"]').classes()).toContain('sm:block')
+    expect(wrapper.get('[data-testid="user-balance-adjust-mobile-badge"]').classes()).toContain('sm:hidden')
   })
 })

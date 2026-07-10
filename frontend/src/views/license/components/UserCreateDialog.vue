@@ -2,7 +2,7 @@
 import { computed } from 'vue';
 import { Check, Copy, KeyRound, Loader2, Plus, RefreshCw } from 'lucide-vue-next';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { dialogInputClass } from '@/lib/dialogFormStyles';
@@ -70,15 +70,17 @@ const balancePointsModel = computed({
 
 <template>
     <Dialog :open="createOpen" @update:open="emit('update:createOpen', $event)">
-        <DialogContent class="max-w-[620px]">
-            <DialogHeader>
+        <DialogContent class="max-w-[620px] sm:max-w-[640px] sm:p-6">
+            <DialogHeader class="sm:border-b sm:pb-4">
                 <DialogTitle class="flex items-center">
                     <Plus class="w-5 h-5 mr-2 text-primary" />
                     新建用户
                 </DialogTitle>
+                <DialogDescription class="hidden sm:block">创建账户并初始化用户权益。</DialogDescription>
             </DialogHeader>
-            <div class="max-h-[72vh] space-y-3 overflow-y-auto pr-1">
-                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
+            <div class="max-h-[72vh] space-y-3 overflow-y-auto pr-1 sm:space-y-5">
+                <div data-testid="user-create-account-section" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 sm:space-y-3 sm:rounded-none sm:border-0 sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-0">
+                    <p data-testid="user-create-desktop-account-heading" class="hidden text-xs font-semibold text-muted-foreground sm:block">账户信息</p>
                     <div class="space-y-3">
                         <div class="grid gap-2 sm:grid-cols-2">
                             <div class="space-y-1.5">
@@ -109,12 +111,13 @@ const balancePointsModel = computed({
                             <p class="text-[10px] text-muted-foreground">创建后密码将只显示一次，请妥善保存</p>
                         </div>
                     </div>
-                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary">
+                    <span data-testid="user-create-mobile-account-badge" class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary sm:hidden">
                         账户信息
                     </span>
                 </div>
 
-                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
+                <div data-testid="user-create-benefits-section" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 sm:space-y-3 sm:rounded-none sm:border-x-0 sm:border-b-0 sm:border-t sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-5">
+                    <p class="hidden text-xs font-semibold text-muted-foreground sm:block">初始权益</p>
                     <div class="grid gap-2 sm:grid-cols-3">
                         <div class="space-y-1.5">
                             <Label class="block text-xs font-bold opacity-70 uppercase">VIP等级</Label>
@@ -129,12 +132,12 @@ const balancePointsModel = computed({
                             <Input v-model="balancePointsModel" type="number" min="0" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
                         </div>
                     </div>
-                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-cyan-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-cyan-600 dark:text-cyan-400">
+                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-cyan-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-cyan-600 dark:text-cyan-400 sm:hidden">
                         初始权益
                     </span>
                 </div>
             </div>
-            <DialogFooter>
+            <DialogFooter class="sm:border-t sm:pt-4">
                 <Button variant="outline" @click="emit('update:createOpen', false)">取消</Button>
                 <Button :disabled="isCreating" @click="emit('create-user')">
                     <Loader2 v-if="isCreating" class="w-4 h-4 mr-2 animate-spin" />
@@ -145,12 +148,13 @@ const balancePointsModel = computed({
     </Dialog>
 
     <Dialog :open="resultOpen" @update:open="emit('update:resultOpen', $event)">
-        <DialogContent class="max-w-[520px]">
-            <DialogHeader>
+        <DialogContent class="max-w-[520px] sm:p-6">
+            <DialogHeader class="sm:border-b sm:pb-4">
                 <DialogTitle class="flex items-center text-green-600">
                     <Check class="w-5 h-5 mr-2" />
                     用户创建成功
                 </DialogTitle>
+                <DialogDescription class="hidden sm:block">请在关闭前安全保存一次性密码。</DialogDescription>
             </DialogHeader>
             <div class="space-y-4">
                 <div class="rounded-lg border border-green-500/30 bg-green-500/5 p-3">
@@ -175,7 +179,7 @@ const balancePointsModel = computed({
                     请将密码发送给用户，关闭此弹窗后将无法再次查看密码
                 </p>
             </div>
-            <DialogFooter>
+            <DialogFooter class="sm:border-t sm:pt-4">
                 <Button @click="emit('close-created-result')">我已保存，关闭</Button>
             </DialogFooter>
         </DialogContent>

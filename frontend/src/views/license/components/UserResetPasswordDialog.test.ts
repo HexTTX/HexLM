@@ -11,6 +11,7 @@ vi.mock('@/components/ui/dialog', () => ({
     template: '<div v-if="open"><slot /></div>'
   },
   DialogContent: { template: '<div><slot /></div>' },
+  DialogDescription: { template: '<div><slot /></div>' },
   DialogFooter: { template: '<div><slot /></div>' },
   DialogHeader: { template: '<div><slot /></div>' },
   DialogTitle: { template: '<div><slot /></div>' }
@@ -112,5 +113,16 @@ describe('UserResetPasswordDialog', () => {
 
     expect(wrapper.emitted('copy-result')).toHaveLength(1)
     expect(wrapper.emitted('close-result')).toHaveLength(1)
+  })
+
+  it('uses flat desktop sections while retaining mobile cards', () => {
+    const wrapper = mountResetDialog()
+
+    expect(wrapper.get('[data-testid="user-reset-target-section"]').classes()).toEqual(expect.arrayContaining([
+      'sm:rounded-none',
+      'sm:border-0',
+      'sm:bg-transparent'
+    ]))
+    expect(wrapper.get('[data-testid="user-reset-desktop-heading"]').classes()).toContain('sm:block')
   })
 })

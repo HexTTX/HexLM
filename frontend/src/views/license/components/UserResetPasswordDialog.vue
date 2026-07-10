@@ -2,7 +2,7 @@
 import { computed } from 'vue';
 import { Check, Copy, KeyRound, Loader2, RefreshCw } from 'lucide-vue-next';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { cn } from '@/lib/utils';
@@ -52,16 +52,18 @@ const passwordModel = computed({
 
 <template>
     <Dialog :open="open" @update:open="emit('update:open', $event)">
-        <DialogContent class="max-w-[620px]">
-            <DialogHeader>
+        <DialogContent class="max-w-[620px] sm:max-w-[640px] sm:p-6">
+            <DialogHeader class="sm:border-b sm:pb-4">
                 <DialogTitle class="flex items-center">
                     <KeyRound class="w-5 h-5 mr-2 text-primary" />
                     重置密码
                 </DialogTitle>
+                <DialogDescription class="hidden sm:block">为目标用户直接设置新密码或生成一次性重置码。</DialogDescription>
             </DialogHeader>
-            <div class="max-h-[72vh] space-y-3 overflow-y-auto pr-1" v-if="targetUser">
-                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-8">
-                    <div class="flex items-center space-x-3 rounded-lg border border-border/50 bg-background/70 p-3">
+            <div class="max-h-[72vh] space-y-3 overflow-y-auto pr-1 sm:space-y-5" v-if="targetUser">
+                <div data-testid="user-reset-target-section" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-8 sm:space-y-3 sm:rounded-none sm:border-0 sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-0">
+                    <p data-testid="user-reset-desktop-heading" class="hidden text-xs font-semibold text-muted-foreground sm:block">目标用户</p>
+                    <div class="flex items-center space-x-3 rounded-lg border border-border/50 bg-background/70 p-3 sm:rounded-none sm:border-0 sm:bg-transparent sm:p-0">
                         <div class="flex h-10 w-10 items-center justify-center rounded-full bg-primary/10">
                             <span class="text-sm font-bold text-primary">{{ targetUser.username.charAt(0).toUpperCase() }}</span>
                         </div>
@@ -70,14 +72,15 @@ const passwordModel = computed({
                             <p class="text-xs text-muted-foreground">{{ targetUser.email || '未设置邮箱' }}</p>
                         </div>
                     </div>
-                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary">
+                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary sm:hidden">
                         目标用户
                     </span>
                 </div>
 
-                <div class="grid gap-3 md:grid-cols-[220px_minmax(0,1fr)]">
-                    <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-8">
-                        <div class="flex flex-col gap-2 rounded-lg border border-border/50 bg-background/70 p-1">
+                <div class="grid gap-3 sm:gap-5 md:grid-cols-[220px_minmax(0,1fr)] sm:border-t sm:pt-5">
+                    <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-8 sm:space-y-3 sm:rounded-none sm:border-0 sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-0">
+                        <p class="hidden text-xs font-semibold text-muted-foreground sm:block">重置方式</p>
+                        <div class="flex flex-col gap-2 rounded-lg border border-border/50 bg-background/70 p-1 sm:border-0 sm:bg-transparent sm:p-0">
                             <button @click="modeModel = 'direct'"
                                 :class="cn('rounded-md px-3 py-2 text-left text-sm font-medium transition-colors',
                                     mode === 'direct' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')">
@@ -89,13 +92,14 @@ const passwordModel = computed({
                                 生成重置码
                             </button>
                         </div>
-                        <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-amber-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-amber-600 dark:text-amber-400">
+                        <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-amber-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-amber-600 dark:text-amber-400 sm:hidden">
                             重置方式
                         </span>
                     </div>
 
-                    <div v-if="mode === 'direct'" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-8">
-                        <div class="rounded-lg border border-border/50 bg-background/70 p-3">
+                    <div v-if="mode === 'direct'" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-8 sm:space-y-3 sm:rounded-none sm:border-0 sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-0">
+                        <p class="hidden text-xs font-semibold text-muted-foreground sm:block">密码设置</p>
+                        <div class="rounded-lg border border-border/50 bg-background/70 p-3 sm:rounded-none sm:border-0 sm:bg-transparent sm:p-0">
                             <div class="flex items-center justify-between">
                                 <Label class="block text-xs font-bold opacity-70 uppercase">新密码</Label>
                                 <span class="text-[10px] text-muted-foreground">{{ accountPasswordPolicyHint }}</span>
@@ -108,13 +112,14 @@ const passwordModel = computed({
                             </div>
                             <p class="mt-1.5 text-[10px] text-muted-foreground">密码将立即生效，用户当前会话将被强制下线</p>
                         </div>
-                        <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary">
+                        <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary sm:hidden">
                             密码设置
                         </span>
                     </div>
 
-                    <div v-else class="relative rounded-lg border border-amber-500/30 bg-amber-50/70 px-3 pb-3 pt-8 dark:border-amber-800 dark:bg-amber-950/30">
-                        <div class="rounded-lg border border-amber-500/20 bg-background/70 p-3 dark:border-amber-800/60">
+                    <div v-else class="relative rounded-lg border border-amber-500/30 bg-amber-50/70 px-3 pb-3 pt-8 dark:border-amber-800 dark:bg-amber-950/30 sm:space-y-3 sm:rounded-none sm:border-x-0 sm:border-b-0 sm:px-0 sm:pb-0 sm:pt-0">
+                        <p class="hidden text-xs font-semibold text-muted-foreground sm:block">重置码说明</p>
+                        <div class="rounded-lg border border-amber-500/20 bg-background/70 p-3 dark:border-amber-800/60 sm:rounded-none sm:border-x-0 sm:border-b-0 sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-0">
                             <p class="text-sm leading-6 text-amber-800 dark:text-amber-200">
                                 生成一个一次性重置码，用户可使用该码在客户端自行重置密码。
                             </p>
@@ -124,13 +129,13 @@ const passwordModel = computed({
                                 <li>• 适用于「人工客服」鉴权方式</li>
                             </ul>
                         </div>
-                        <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-amber-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-amber-600 dark:text-amber-400">
+                        <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-amber-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-amber-600 dark:text-amber-400 sm:hidden">
                             重置码说明
                         </span>
                     </div>
                 </div>
             </div>
-            <DialogFooter>
+            <DialogFooter class="sm:border-t sm:pt-4">
                 <Button variant="outline" @click="emit('update:open', false)">取消</Button>
                 <Button v-if="mode === 'direct'" @click="emit('direct-reset')" :disabled="isResetting">
                     <Loader2 v-if="isResetting" class="w-4 h-4 mr-2 animate-spin" />
@@ -145,12 +150,13 @@ const passwordModel = computed({
     </Dialog>
 
     <Dialog :open="resultOpen" @update:open="emit('update:resultOpen', $event)">
-        <DialogContent class="max-w-[520px]">
-            <DialogHeader>
+        <DialogContent class="max-w-[520px] sm:p-6">
+            <DialogHeader class="sm:border-b sm:pb-4">
                 <DialogTitle class="flex items-center text-green-600">
                     <Check class="w-5 h-5 mr-2" />
                     {{ result?.type === 'password' ? '密码已重置' : '重置码已生成' }}
                 </DialogTitle>
+                <DialogDescription class="hidden sm:block">请在关闭前安全保存本次处理结果。</DialogDescription>
             </DialogHeader>
             <div class="space-y-4" v-if="result && targetUser">
                 <div class="relative rounded-lg border border-green-500/30 bg-green-500/5 px-3 pb-3 pt-8">
@@ -181,7 +187,7 @@ const passwordModel = computed({
                     请将重置码发送给用户，用户可在客户端通过 manual 方式验证后重置密码
                 </p>
             </div>
-            <DialogFooter>
+            <DialogFooter class="sm:border-t sm:pt-4">
                 <Button @click="emit('close-result')">我已保存，关闭</Button>
             </DialogFooter>
         </DialogContent>
