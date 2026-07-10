@@ -104,6 +104,7 @@ const searchQuery = ref('');
 const router = useRouter();
 const goNotifyConfig = () => router.push('/cloud/push/settings');
 const statusFilter = ref<PushStatusFilter>('all');
+const expandedMobileMessageId = ref<string | null>(null);
 
 const statusOptions: Array<{ v: PushStatusFilter; l: string }> = [
     { v: 'all', l: '全部' },
@@ -326,6 +327,21 @@ const viewDetail = (msg: PushMessage) => {
     detailDialogOpen.value = true;
 };
 
+const toggleMobileMessage = (messageId: string) => {
+    expandedMobileMessageId.value = expandedMobileMessageId.value === messageId ? null : messageId;
+};
+
+const isMobileMessageExpanded = (messageId: string) => expandedMobileMessageId.value === messageId;
+
+const handleMessageCardClick = (msg: PushMessage) => {
+    if (window.matchMedia('(max-width: 639px)').matches) {
+        toggleMobileMessage(msg.id);
+        return;
+    }
+
+    viewDetail(msg);
+};
+
 const cancelScheduled = async (msg: PushMessage) => {
     try {
         await api.post(`/cloud/pushes/${msg.id}/cancel`);
@@ -526,16 +542,18 @@ onMounted(() => {
 
             <div class="space-y-3">
             <Card v-for="msg in filteredMessages" :key="msg.id"
+                data-testid="cloud-push-card"
                 :class="cn('shadow-none border-muted hover:border-primary/30 transition-all cursor-pointer', msg.status === 'failed' && 'border-red-500/30')"
-                @click="viewDetail(msg)">
+                :aria-expanded="isMobileMessageExpanded(msg.id)"
+                @click="handleMessageCardClick(msg)">
                 <CardContent class="p-4">
-                    <div class="flex items-start justify-between">
-                        <div class="flex items-start space-x-4 flex-1">
+                    <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                        <div class="flex min-w-0 items-start space-x-4 flex-1">
                             <div :class="cn('p-2.5 rounded-xl', getTargetMeta(msg.target).bg)">
                                 <component :is="getTargetMeta(msg.target).icon" :class="cn('w-5 h-5', getTargetMeta(msg.target).color)" />
                             </div>
                             <div class="flex-1 min-w-0">
-                                <div class="flex items-center space-x-2 mb-1">
+                                <div class="mb-1 flex flex-wrap items-center gap-2">
                                     <h3 class="font-bold truncate">{{ msg.title }}</h3>
                                     <Badge :class="cn('text-[10px] h-4', getMessageTypeMeta(msg.type).bg, getMessageTypeMeta(msg.type).color)">
                                         <component :is="getMessageTypeMeta(msg.type).icon" class="w-3 h-3 mr-1" />
@@ -547,7 +565,7 @@ onMounted(() => {
                                     </Badge>
                                 </div>
                                 <p class="text-sm text-muted-foreground line-clamp-1 mb-2">{{ msg.content || '仅附加数据' }}</p>
-                                <div class="flex items-center space-x-4 text-xs text-muted-foreground">
+                                <div class="hidden items-center space-x-4 text-xs text-muted-foreground sm:flex">
                                     <span class="flex items-center">
                                         <component :is="getTargetMeta(msg.target).icon" class="w-3 h-3 mr-1" />
                                         {{ getTargetMeta(msg.target).label }}
@@ -563,8 +581,40 @@ onMounted(() => {
                             </div>
                         </div>
 
-                        <!-- 统计数据 -->
-                        <div class="flex items-center space-x-6" v-if="msg.status === 'sent'" @click.stop>
+                        <div data-testid="cloud-push-mobile-summary" class="space-y-2 rounded-md border border-border/50 bg-background/70 p-2.5 text-xs text-muted-foreground sm:hidden">
+                            <div class="flex min-w-0 items-center gap-1.5 truncate">
+                                <component :is="getTargetMeta(msg.target).icon" class="h-3 w-3 shrink-0" />
+                                <span class="truncate">{{ getTargetMeta(msg.target).label }}{{ msg.target_value ? ` (${msg.target_value})` : '' }}</span>
+                            </div>
+                            <div class="flex items-center gap-1.5">
+                                <Calendar v-if="msg.status === 'scheduled'" class="h-3 w-3 shrink-0 text-amber-500" />
+                                <Clock v-else class="h-3 w-3 shrink-0" />
+                                <span>{{ msg.status === 'scheduled' ? '计划' : '发送' }}: {{ msg.status === 'scheduled' ? (msg.scheduled_at ? formatDateTime(msg.scheduled_at) : '-') : (msg.sent_at ? formatDateTime(msg.sent_at) : '-') }}</span>
+                            </div>
+                            <div v-if="msg.status === 'sent'" class="grid grid-cols-2 gap-2 border-t border-border/50 pt-2 text-center">
+                                <span><b class="text-foreground">{{ msg.stats.delivered.toLocaleString() }}</b> 送达</span>
+                                <span><b class="text-foreground">{{ msg.stats.opened.toLocaleString() }}</b> 打开</span>
+                            </div>
+                        </div>
+
+                        <div v-if="msg.status === 'sent'" data-testid="cloud-push-card-actions" class="flex items-center justify-end sm:hidden" @click.stop>
+                            <DropdownMenu>
+                                <TooltipDropdownMenuTriggerButton label="更多操作" class="h-8 w-8">
+                                    <MoreHorizontal class="w-4 h-4" />
+                                </TooltipDropdownMenuTriggerButton>
+                                <DropdownMenuContent align="end">
+                                    <DropdownMenuItem @click="viewDetail(msg)">
+                                        <Eye class="w-4 h-4 mr-2" /> 查看详情
+                                    </DropdownMenuItem>
+                                    <DropdownMenuItem @click="deletePush(msg)" class="text-destructive">
+                                        <Trash2 class="w-4 h-4 mr-2" /> 删除
+                                    </DropdownMenuItem>
+                                </DropdownMenuContent>
+                            </DropdownMenu>
+                        </div>
+
+                        <!-- 桌面统计数据保持原有横向布局。 -->
+                        <div v-if="msg.status === 'sent'" data-testid="cloud-push-desktop-stats" class="hidden items-center space-x-6 sm:flex" @click.stop>
                             <div class="grid grid-cols-2 lg:grid-cols-4 gap-4 text-center">
                                 <div>
                                     <p class="text-sm font-bold">{{ msg.stats.total.toLocaleString() }}</p>
@@ -634,6 +684,21 @@ onMounted(() => {
                                 删除记录
                             </Button>
                         </div>
+                    </div>
+                    <div
+                        v-if="isMobileMessageExpanded(msg.id)"
+                        data-testid="cloud-push-mobile-details"
+                        class="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 rounded-md bg-background/35 px-2.5 py-2 text-xs text-muted-foreground sm:hidden"
+                    >
+                        <span class="min-w-0 truncate">目标 {{ getTargetMeta(msg.target).label }}{{ msg.target_value ? ` (${msg.target_value})` : '' }}</span>
+                        <span class="min-w-0 truncate text-right">发送时间 {{ msg.status === 'scheduled' ? (msg.scheduled_at ? formatDateTime(msg.scheduled_at) : '-') : (msg.sent_at ? formatDateTime(msg.sent_at) : '-') }}</span>
+                        <template v-if="msg.status === 'sent'">
+                            <span>目标数 {{ msg.stats.total.toLocaleString() }}</span>
+                            <span class="text-right text-green-600">送达 {{ msg.stats.delivered.toLocaleString() }}</span>
+                            <span class="text-blue-600">打开 {{ msg.stats.opened.toLocaleString() }}</span>
+                            <span class="text-right" :class="msg.stats.failed > 0 ? 'text-red-500' : ''">失败 {{ msg.stats.failed }}</span>
+                        </template>
+                        <span v-else class="col-span-2 min-w-0 truncate">创建于 {{ formatDateTime(msg.created_at) }}</span>
                     </div>
                 </CardContent>
             </Card>

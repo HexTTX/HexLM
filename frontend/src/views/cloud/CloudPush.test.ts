@@ -303,6 +303,7 @@ describe('CloudPush', () => {
   afterEach(() => {
     vi.clearAllTimers()
     vi.useRealTimers()
+    vi.unstubAllGlobals()
     document.body.innerHTML = ''
     vi.restoreAllMocks()
   })
@@ -394,6 +395,35 @@ describe('CloudPush', () => {
     expect(wrapper.text()).toContain('已计划')
     expect(wrapper.text()).toContain('待发送命令')
     expect(wrapper.text()).toContain('命令')
+  })
+
+  it('uses a single-expand mobile push card while keeping card actions isolated', async () => {
+    vi.stubGlobal('matchMedia', vi.fn().mockImplementation(() => ({
+      matches: true,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn()
+    })))
+    setupCurrentApp()
+    const wrapper = await mountCloudPush()
+
+    const cards = wrapper.findAll('[data-testid="cloud-push-card"]')
+    expect(cards.length).toBeGreaterThan(1)
+    expect(cards[0].get('[data-testid="cloud-push-mobile-summary"]').text()).toContain('全体用户')
+    expect(cards[0].get('[data-testid="cloud-push-mobile-summary"]').text()).toContain('送达')
+    expect(cards[0].find('[data-testid="cloud-push-mobile-details"]').exists()).toBe(false)
+
+    await cards[0].trigger('click')
+    expect(cards[0].get('[data-testid="cloud-push-mobile-details"]').text()).toContain('目标数')
+    expect(cards[0].get('[data-testid="cloud-push-mobile-details"]').text()).toContain('打开')
+
+    await cards[1].trigger('click')
+    expect(cards[0].find('[data-testid="cloud-push-mobile-details"]').exists()).toBe(false)
+    expect(cards[1].get('[data-testid="cloud-push-mobile-details"]').text()).toContain('发送时间')
+
+    await cards[0].trigger('click')
+    await cards[0].get('[data-testid="cloud-push-card-actions"]').find('button').trigger('click')
+    expect(cards[0].find('[data-testid="cloud-push-mobile-details"]').exists()).toBe(true)
+    expect(cards[0].get('[data-testid="cloud-push-desktop-stats"]').classes()).toEqual(expect.arrayContaining(['hidden', 'sm:flex']))
   })
 
   it('places an icon-only create action after the app selector on mobile', async () => {
