@@ -283,7 +283,9 @@ onMounted(() => {
 
         <ListEmptyState v-if="!appStore.currentAppId" :icon="CreditCard" message="暂无数据，请先创建应用" compact />
 
-        <Card v-else class="shadow-none border-muted">
+        <div v-else-if="records.length > 0" class="space-y-3 sm:hidden"><Card v-for="record in records" :key="record.log_id" class="border-muted shadow-none"><CardContent class="p-3"><div class="flex min-w-0 items-start justify-between gap-2"><div class="min-w-0"><code class="block truncate text-sm font-mono">{{ record.card_code }}</code><p class="mt-1 truncate text-xs text-muted-foreground">{{ record.username }} · {{ record.card_type || '-' }}</p></div><Badge variant="secondary" class="shrink-0 text-[10px]">{{ record.source || '-' }}</Badge></div><div class="mt-2 flex justify-between text-xs"><span class="text-blue-500">{{ record.time_value ? `+${record.time_value} 分钟` : '-' }}</span><span class="text-purple-500">{{ record.points_value ? `+${record.points_value} 点` : '' }}</span><span class="text-muted-foreground">{{ formatDateTime(record.created_at) }}</span></div></CardContent></Card></div>
+        <div v-else-if="!loading && !loadError" class="py-12 text-center text-sm text-muted-foreground sm:hidden">暂无数据</div>
+        <Card v-if="records.length > 0 || loading || loadError" class="hidden shadow-none border-muted sm:block">
             <CardContent class="p-0">
                 <div class="overflow-x-auto">
                 <table class="w-full">
