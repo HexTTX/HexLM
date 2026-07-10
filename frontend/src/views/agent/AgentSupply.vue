@@ -392,7 +392,12 @@ const showHelp = () => {
                 @retry="refreshOrders"
             />
 
-            <Card class="shadow-none border-muted">
+            <div class="space-y-3 sm:hidden">
+                <Card v-for="order in filteredOrders" :key="order.id" class="overflow-hidden border-muted shadow-none">
+                    <CardContent class="p-3"><div class="flex min-w-0 items-start justify-between gap-3"><div class="min-w-0 flex-1"><p class="truncate font-mono text-sm font-medium">{{ order.order_no }}</p><p class="mt-1 truncate text-xs text-muted-foreground">{{ order.agent_name }} · {{ order.product_name }}</p><div class="mt-2 flex items-center justify-between text-xs"><span>数量 {{ order.quantity }}</span><b>{{ formatMoney(order.total_price) }}</b></div></div><Badge :class="cn('shrink-0 text-[10px]', supplyOrderStatusConfig[order.status].bg, supplyOrderStatusConfig[order.status].color)">{{ supplyOrderStatusConfig[order.status].label }}</Badge></div><div class="mt-3 flex justify-between border-t pt-2 text-xs text-muted-foreground"><span>{{ formatDateTime(order.created_at) }}</span><Button size="sm" variant="ghost" class="h-7" @click="viewDetail(order)">详情</Button></div></CardContent>
+                </Card>
+            </div>
+            <Card class="hidden shadow-none border-muted sm:block">
             <CardContent class="p-0">
                 <div class="overflow-x-auto">
                 <table class="w-full">
