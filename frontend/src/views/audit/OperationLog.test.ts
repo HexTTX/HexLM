@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
+import { defineComponent } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
 import OperationLog from './OperationLog.vue'
 import UserIdentity from '@/components/UserIdentity.vue'
@@ -39,10 +40,23 @@ vi.mock('@/components/ui/dialog', () => ({
 }))
 
 vi.mock('@/components/ui/select', () => ({
-  Select: { template: '<div><slot /></div>' },
-  SelectContent: { template: '<div><slot /></div>' },
-  SelectItem: { template: '<div><slot /></div>' },
-  SelectTrigger: { template: '<button type="button"><slot /></button>' },
+  Select: defineComponent({
+    props: ['modelValue'],
+    emits: ['update:modelValue'],
+    provide() {
+      return {
+        updateSelectValue: (value: string) => this.$emit('update:modelValue', value)
+      }
+    },
+    template: '<div><slot /></div>'
+  }),
+  SelectContent: { template: '<div v-bind="$attrs"><slot /></div>' },
+  SelectItem: {
+    props: ['value'],
+    inject: ['updateSelectValue'],
+    template: '<button type="button" @click="updateSelectValue(value)"><slot /></button>'
+  },
+  SelectTrigger: { template: '<button type="button" v-bind="$attrs"><slot /></button>' },
   SelectValue: { template: '<span><slot /></span>' }
 }))
 
@@ -127,12 +141,20 @@ function searchInput(wrapper: ReturnType<typeof mount>) {
   return wrapper.get<HTMLInputElement>('#operation-search')
 }
 
-function moduleSelect(wrapper: ReturnType<typeof mount>) {
-  return wrapper.get<HTMLSelectElement>('#module-filter')
+function moduleDesktopTrigger(wrapper: ReturnType<typeof mount>) {
+  return wrapper.get('[data-testid="operation-log-module-filter-select-desktop"]')
 }
 
-function scopeSelect(wrapper: ReturnType<typeof mount>) {
-  return wrapper.get<HTMLSelectElement>('#scope-filter')
+function scopeDesktopTrigger(wrapper: ReturnType<typeof mount>) {
+  return wrapper.get('[data-testid="operation-log-scope-filter-select-desktop"]')
+}
+
+function moduleDesktopOptions(wrapper: ReturnType<typeof mount>) {
+  return wrapper.get('[data-testid="operation-log-module-filter-content-desktop"]')
+}
+
+function scopeDesktopOptions(wrapper: ReturnType<typeof mount>) {
+  return wrapper.get('[data-testid="operation-log-scope-filter-content-desktop"]')
 }
 
 function buttonByText(wrapper: ReturnType<typeof mount>, text: string) {
@@ -243,8 +265,8 @@ describe('OperationLog', () => {
     expect(wrapper.text()).toContain('账户管理')
     expect(wrapper.text()).toContain('重置密码')
     expect(searchInput(wrapper).attributes('disabled')).toBeUndefined()
-    expect(moduleSelect(wrapper).attributes('disabled')).toBeUndefined()
-    expect(scopeSelect(wrapper).attributes('disabled')).toBeUndefined()
+    expect(moduleDesktopTrigger(wrapper).attributes('disabled')).toBeUndefined()
+    expect(scopeDesktopTrigger(wrapper).attributes('disabled')).toBeUndefined()
   })
 
   it('loads operation logs and renders rows', async () => {
@@ -321,8 +343,8 @@ describe('OperationLog', () => {
     expect(mobileExportButton.classList.contains('w-8')).toBe(true)
     expect(mobileExportButton.textContent?.trim()).toBe('')
 
-    expect(scopeSelect(wrapper).classes()).toEqual(expect.arrayContaining(['w-24', 'shrink-0', 'sm:w-auto']))
-    expect(moduleSelect(wrapper).classes()).toEqual(expect.arrayContaining(['w-24', 'shrink-0', 'sm:w-auto']))
+    expect(scopeDesktopTrigger(wrapper).classes()).toEqual(expect.arrayContaining(['w-24', 'shrink-0', 'sm:w-auto']))
+    expect(moduleDesktopTrigger(wrapper).classes()).toEqual(expect.arrayContaining(['w-24', 'shrink-0', 'sm:w-auto']))
     expect(wrapper.get('[data-testid="operation-log-level-filter-select"]').classes()).toEqual(expect.arrayContaining(['sm:hidden', 'w-24']))
     expect(wrapper.get('[data-testid="operation-log-date-filter-select"]').classes()).toEqual(expect.arrayContaining(['sm:hidden', 'w-24']))
     expect(wrapper.get('[data-testid="operation-log-level-filter-chip-error"]').classes()).toEqual(expect.arrayContaining(['hidden', 'sm:inline-flex']))
@@ -350,8 +372,10 @@ describe('OperationLog', () => {
 
     expect(wrapper.get('[data-testid="operation-log-scope-filter-select"]').classes()).toEqual(expect.arrayContaining(['w-full', 'sm:hidden']))
     expect(wrapper.get('[data-testid="operation-log-module-filter-select"]').classes()).toEqual(expect.arrayContaining(['w-full', 'sm:hidden']))
-    expect(scopeSelect(wrapper).classes()).toEqual(expect.arrayContaining(['hidden', 'sm:block']))
-    expect(moduleSelect(wrapper).classes()).toEqual(expect.arrayContaining(['hidden', 'sm:block']))
+    expect(scopeDesktopTrigger(wrapper).classes()).toEqual(expect.arrayContaining(['hidden', 'sm:flex']))
+    expect(moduleDesktopTrigger(wrapper).classes()).toEqual(expect.arrayContaining(['hidden', 'sm:flex']))
+    expect(scopeDesktopOptions(wrapper).classes()).toEqual(expect.arrayContaining(['hidden', 'sm:block']))
+    expect(moduleDesktopOptions(wrapper).classes()).toEqual(expect.arrayContaining(['hidden', 'sm:block']))
     expect(wrapper.get('[data-testid="operation-log-scope-filter-content"]').classes()).toEqual(expect.arrayContaining(['min-w-0', 'max-w-[--reka-select-trigger-width]']))
     expect(wrapper.get('[data-testid="operation-log-module-filter-content"]').classes()).toEqual(expect.arrayContaining(['min-w-0', 'max-w-[--reka-select-trigger-width]']))
   })
@@ -375,7 +399,7 @@ describe('OperationLog', () => {
       }
     })
 
-    await moduleSelect(wrapper).setValue('card')
+    await moduleDesktopOptions(wrapper).findAll('button').find(button => button.text() === '卡密管理')!.trigger('click')
     await flushPromises()
 
     expect(mockedApiGet).toHaveBeenLastCalledWith('logs/operation', {
@@ -440,7 +464,7 @@ describe('OperationLog', () => {
     const wrapper = await mountOperationLog()
     mockedApiGet.mockClear()
 
-    await scopeSelect(wrapper).setValue('app')
+    await scopeDesktopOptions(wrapper).findAll('button').find(button => button.text() === '当前应用')!.trigger('click')
     await flushPromises()
 
     expect(mockedApiGet).toHaveBeenLastCalledWith('logs/operation', {
@@ -450,7 +474,7 @@ describe('OperationLog', () => {
       })
     })
 
-    await scopeSelect(wrapper).setValue('global')
+    await scopeDesktopOptions(wrapper).findAll('button').find(button => button.text() === '全局操作')!.trigger('click')
     await flushPromises()
 
     expect(mockedApiGet).toHaveBeenLastCalledWith('logs/operation', {

@@ -50,11 +50,23 @@
             </SelectItem>
           </SelectContent>
         </Select>
-        <select id="scope-filter" aria-label="筛选日志范围" v-model="scopeFilter" class="hidden h-9 w-24 shrink-0 px-3 bg-background border border-input rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-ring sm:block sm:w-auto">
-          <option v-for="opt in scopeOptions" :key="opt.v" :value="opt.v" :disabled="opt.v === 'app' && !appStore.currentAppId">
-            {{ opt.l }}
-          </option>
-        </select>
+        <Select v-model="scopeFilter">
+          <SelectTrigger
+            data-testid="operation-log-scope-filter-select-desktop"
+            class="hidden h-9 w-24 shrink-0 border-input bg-background px-3 text-xs shadow-none sm:flex sm:w-auto"
+            aria-label="筛选日志范围"
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent
+            data-testid="operation-log-scope-filter-content-desktop"
+            class="hidden sm:block"
+          >
+            <SelectItem v-for="opt in scopeOptions" :key="opt.v" :value="opt.v" :disabled="opt.v === 'app' && !appStore.currentAppId">
+              {{ opt.l }}
+            </SelectItem>
+          </SelectContent>
+        </Select>
 
         <Select :model-value="moduleFilter" @update:model-value="value => moduleFilter = value as string">
           <SelectTrigger
@@ -74,11 +86,23 @@
             </SelectItem>
           </SelectContent>
         </Select>
-        <select id="module-filter" aria-label="筛选模块" v-model="moduleFilter" class="hidden h-9 w-24 shrink-0 px-3 bg-background border border-input rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-ring sm:block sm:w-auto">
-          <option v-for="opt in moduleOptions" :key="opt.v" :value="opt.v">
-            {{ opt.l }}
-          </option>
-        </select>
+        <Select v-model="moduleFilter">
+          <SelectTrigger
+            data-testid="operation-log-module-filter-select-desktop"
+            class="hidden h-9 w-24 shrink-0 border-input bg-background px-3 text-xs shadow-none sm:flex sm:w-auto"
+            aria-label="筛选模块"
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent
+            data-testid="operation-log-module-filter-content-desktop"
+            class="hidden sm:block"
+          >
+            <SelectItem v-for="opt in moduleOptions" :key="opt.v" :value="opt.v">
+              {{ opt.l }}
+            </SelectItem>
+          </SelectContent>
+        </Select>
       </div>
 
       <div data-testid="operation-log-search-row" class="flex items-stretch gap-2 sm:contents">
