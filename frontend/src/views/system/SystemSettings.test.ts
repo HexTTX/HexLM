@@ -137,7 +137,8 @@ describe('SystemSettings', () => {
     expect(wrapper.find('[data-testid="system-settings-page"]').exists()).toBe(true)
     expect(wrapper.get('[data-testid="system-settings-page"]').classes()).toEqual(expect.arrayContaining(['p-3', 'md:p-4']))
     expect(wrapper.find('[data-testid="system-settings-nav"]').exists()).toBe(true)
-    expect(wrapper.get('[data-testid="system-settings-nav"]').classes()).toEqual(expect.arrayContaining(['md:block']))
+    expect(wrapper.get('[data-testid="system-settings-nav"]').classes()).toEqual(expect.arrayContaining(['md:block', 'xl:self-stretch']))
+    expect(wrapper.get('[data-testid="system-settings-nav-card"]').classes()).toContain('xl:h-full')
     expect(wrapper.get('[data-testid="system-settings-nav-list"]').classes()).toEqual(expect.arrayContaining(['grid', 'grid-cols-3', 'xl:flex']))
 
     const tabs = wrapper.findAll('[data-testid^="system-settings-tab-"]')

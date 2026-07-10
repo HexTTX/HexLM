@@ -39,8 +39,8 @@ const settingsTabs: SettingsTab[] = [
 <template>
     <div class="flex flex-1 overflow-y-auto p-3 md:p-4" data-testid="system-settings-page">
         <div class="flex flex-1 flex-col items-stretch gap-4 xl:flex-row">
-            <aside class="block w-full shrink-0 md:block xl:w-44" data-testid="system-settings-nav">
-                <div class="flex flex-1 flex-col rounded-lg border border-border/70 bg-card text-card-foreground shadow-sm">
+            <aside class="block w-full shrink-0 md:block xl:w-44 xl:self-stretch" data-testid="system-settings-nav">
+                <div class="flex flex-1 flex-col rounded-lg border border-border/70 bg-card text-card-foreground shadow-sm xl:h-full" data-testid="system-settings-nav-card">
                     <div class="grid grid-cols-3 gap-1 p-2 xl:flex xl:flex-col" data-testid="system-settings-nav-list">
                         <button
                             v-for="tab in settingsTabs"
