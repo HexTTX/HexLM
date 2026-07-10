@@ -147,7 +147,93 @@
     />
 
     <div data-testid="operation-log-list-shell" class="min-h-0 flex-1 -mr-4 pr-4">
-      <div class="bg-card border border-border rounded-xl overflow-hidden h-full min-h-0 flex flex-col">
+      <div class="flex h-full min-h-0 flex-col sm:hidden">
+        <div class="min-h-0 flex-1 space-y-2 overflow-y-auto pr-1">
+          <div v-if="loading" class="flex min-h-40 items-center justify-center text-sm text-muted-foreground">
+            正在加载操作日志
+          </div>
+          <div v-else-if="loadError && logs.length === 0" class="flex min-h-40 flex-col items-center justify-center gap-3 text-center text-sm text-muted-foreground">
+            <Activity class="h-8 w-8 text-muted-foreground/40" />
+            <p class="break-words">{{ loadError }}</p>
+            <Button variant="outline" size="sm" class="h-8 text-xs" @click="refreshLogs">
+              <RefreshCw class="mr-1.5 h-3.5 w-3.5" />
+              重新加载
+            </Button>
+          </div>
+          <div v-else-if="logs.length === 0" class="flex min-h-40 flex-col items-center justify-center gap-2 text-sm text-muted-foreground">
+            <Activity class="h-8 w-8 text-muted-foreground/40" />
+            <p>当前筛选条件下没有操作日志</p>
+          </div>
+          <div
+            v-for="log in logs"
+            v-else
+            :key="log.log_id"
+            data-testid="operation-log-mobile-card"
+            role="button"
+            tabindex="0"
+            class="overflow-hidden rounded-lg border bg-card p-3 text-left transition-colors hover:bg-muted/30 sm:hidden"
+            :class="{ 'border-red-500/30 bg-red-500/5': !log.success }"
+            @click="toggleLogDetail(log.log_id)"
+            @keydown.enter.prevent="toggleLogDetail(log.log_id)"
+            @keydown.space.prevent="toggleLogDetail(log.log_id)"
+          >
+            <div class="flex min-w-0 items-start gap-2">
+              <div class="min-w-0 flex-1">
+                <div class="flex min-w-0 items-center gap-2">
+                  <Badge variant="outline" :class="cn('shrink-0 text-[10px]', getModuleStyle(log.module))">
+                    {{ getModuleLabel(log.module) }}
+                  </Badge>
+                  <span class="truncate text-sm font-medium text-foreground">{{ getActionLabel(log.action) }}</span>
+                </div>
+                <p class="mt-2 break-words text-sm text-foreground">{{ log.detail || '-' }}</p>
+              </div>
+              <div class="flex shrink-0 items-center gap-1.5 text-xs" :class="log.success ? 'text-green-500' : 'text-red-500'">
+                <component :is="log.success ? CheckCircle : XCircle" class="h-4 w-4" />
+                <span>{{ log.success ? '成功' : '失败' }}</span>
+              </div>
+              <ChevronDown class="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground transition-transform" :class="{ 'rotate-180': expandedLogId === log.log_id }" />
+            </div>
+            <div class="mt-2 flex min-w-0 justify-between gap-3 text-xs text-muted-foreground">
+              <span class="truncate">{{ getOperatorLabel(log) }}</span>
+              <span class="shrink-0">{{ formatDateTime(log.created_at) }}</span>
+            </div>
+
+            <div v-if="expandedLogId === log.log_id" class="mt-3 space-y-3 border-t pt-3 text-xs">
+              <div class="grid grid-cols-2 gap-x-3 gap-y-2">
+                <div class="min-w-0">
+                  <p class="text-muted-foreground">目标 ID</p>
+                  <p class="mt-0.5 truncate font-mono">{{ log.target_id || '-' }}</p>
+                </div>
+                <div class="min-w-0">
+                  <p class="text-muted-foreground">IP 地址</p>
+                  <IPLocationText :ip="log.ip" :location="log.location" :carrier="log.carrier" class="mt-0.5 block truncate" />
+                </div>
+              </div>
+              <p v-if="log.error" class="break-words rounded-md border border-red-500/20 bg-red-500/10 p-2 text-red-500">{{ log.error }}</p>
+              <div class="flex justify-end">
+                <Button variant="ghost" size="sm" class="h-7 px-2 text-xs" @click.stop="viewDetail(log)">
+                  <Eye class="mr-1 h-3.5 w-3.5" />
+                  查看完整详情
+                </Button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div v-if="logs.length > 0" class="mt-2 flex items-center justify-between border-t pt-2">
+          <p class="text-xs text-muted-foreground">第 {{ currentPage }} / {{ totalPages }} 页</p>
+          <div class="flex gap-1.5">
+            <Button variant="outline" size="sm" class="h-7 px-2" :disabled="currentPage <= 1" @click="currentPage--">
+              <ChevronLeft class="h-4 w-4" />
+            </Button>
+            <Button variant="outline" size="sm" class="h-7 px-2" :disabled="currentPage >= totalPages" @click="currentPage++">
+              <ChevronRight class="h-4 w-4" />
+            </Button>
+          </div>
+        </div>
+      </div>
+
+      <div class="hidden h-full min-h-0 flex-col overflow-hidden rounded-xl border border-border bg-card sm:flex">
         <div data-testid="operation-log-table-header" class="overflow-x-auto pr-[6px] bg-muted/50">
           <table class="w-full table-fixed">
             <colgroup>
@@ -461,6 +547,7 @@ import {
   Download,
   RefreshCw,
   Eye,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   CheckCircle,
@@ -530,6 +617,7 @@ const isRefreshing = ref(false);
 
 const showDetailDialog = ref(false);
 const selectedLog = ref<OperationLog | null>(null);
+const expandedLogId = ref<string | null>(null);
 
 const scopeOptions: Array<{ v: OperationLogScope; l: string }> = [
   { v: 'all', l: '全部日志' },
@@ -891,6 +979,10 @@ const refreshLogs = async () => {
 const viewDetail = (log: OperationLog) => {
   selectedLog.value = log;
   showDetailDialog.value = true;
+};
+
+const toggleLogDetail = (logId: string) => {
+  expandedLogId.value = expandedLogId.value === logId ? null : logId;
 };
 
 const exportLogs = async () => {

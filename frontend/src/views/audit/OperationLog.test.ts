@@ -278,6 +278,28 @@ describe('OperationLog', () => {
     expect(wrapper.find('[data-testid="operation-log-detail-tooltip"]').exists()).toBe(true)
   })
 
+  it('renders compact mobile operation cards with a single expanded detail', async () => {
+    setupCurrentApp()
+    const wrapper = await mountOperationLog()
+
+    const cards = wrapper.findAll('[data-testid="operation-log-mobile-card"]')
+    expect(cards).toHaveLength(2)
+    expect(cards[0].classes()).toContain('sm:hidden')
+    expect(cards[0].text()).toContain('重置账户密码')
+    expect(cards[0].text()).toContain('超级管理')
+    expect(cards[0].text()).toContain('重置密码')
+    expect(cards[0].text()).toContain('成功')
+    expect(cards[0].text()).not.toContain('目标 ID')
+
+    await cards[0].trigger('click')
+    expect(cards[0].text()).toContain('目标 ID')
+    expect(cards[0].text()).toContain('127.0.0.1')
+
+    await cards[1].trigger('click')
+    expect(cards[0].text()).not.toContain('目标 ID')
+    expect(cards[1].text()).toContain('权限不足')
+  })
+
   it('adapts operation log toolbar actions and filters for mobile only', async () => {
     setupCurrentApp()
     const wrapper = await mountOperationLog()
