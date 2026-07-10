@@ -65,4 +65,13 @@ describe('router public shop routes', () => {
 
     expect(router.currentRoute.value.path).toBe('/login')
   })
+
+  it('allows the development-only install preview when the system is installed', async () => {
+    const { default: router } = await import('./index')
+
+    await router.push('/install?preview=1')
+    await router.isReady()
+
+    expect(router.currentRoute.value.fullPath).toBe('/install?preview=1')
+  })
 })

@@ -16,6 +16,9 @@ import { usePublicEntryTheme } from '@/composables/usePublicEntryTheme'
 const loading = ref(false)
 const error = ref('')
 const success = ref('')
+const isInstallPreview = computed(() =>
+  import.meta.env.DEV && new URLSearchParams(window.location.href.split('?')[1] ?? '').get('preview') === '1'
+)
 
 const { isDark, setLight, setDark } = usePublicEntryTheme()
 const defaultSqlitePath = ref('data/hexlm.db')
@@ -64,6 +67,8 @@ const loadInstallDefaults = async () => {
 }
 
 const handleInstall = async () => {
+  if (isInstallPreview.value) return
+
   const passwordError = validateAccountPassword(form.admin_password)
   if (passwordError) {
     error.value = passwordError
@@ -282,7 +287,8 @@ onMounted(() => {
       <!-- 安装按钮 -->
       <div class="flex justify-center pt-2">
         <Button 
-          :disabled="loading" 
+          :disabled="loading || isInstallPreview"
+          data-testid="install-submit-button"
           size="lg"
           class="px-16 bg-emerald-500 hover:bg-emerald-600 shadow-xl shadow-emerald-500/30 hover:shadow-2xl hover:shadow-emerald-500/40 transition-all duration-300" 
           @click="handleInstall"

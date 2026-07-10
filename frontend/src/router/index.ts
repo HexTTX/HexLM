@@ -252,13 +252,14 @@ router.beforeEach(async (to, _from, next) => {
   const role = userStore.user?.role;
   const isAgentRoute = to.path.startsWith('/agent-portal');
   const isAdminRoute = !isPublic && !isAgentRoute && to.path !== '/install' && to.path !== '/';
+  const isInstallPreview = import.meta.env.DEV && to.path === '/install' && to.query.preview === '1';
 
   if (!installed && to.path !== '/install') {
     next('/install');
     return;
   }
 
-  if (installed && to.path === '/install') {
+  if (installed && to.path === '/install' && !isInstallPreview) {
     next(userStore.token ? (role === 'agent' ? '/agent-portal/dashboard' : '/dashboard/overview') : '/');
     return;
   }

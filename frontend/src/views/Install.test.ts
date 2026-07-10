@@ -117,6 +117,18 @@ describe('Install', () => {
     expect(wrapper.text()).toContain('未启用时使用内存缓存，适合中小规模部署')
   })
 
+  it('renders the development install preview without allowing setup submission', async () => {
+    locationHref = '/install?preview=1'
+    const wrapper = mountInstall()
+    await flushPromises()
+
+    const button = wrapper.get('[data-testid="install-submit-button"]')
+    expect(button.attributes('disabled')).toBeDefined()
+
+    await button.trigger('click')
+    expect(mockedPublicPost).not.toHaveBeenCalled()
+  })
+
   it('keeps admin account inputs aligned with password hint below the field', async () => {
     const wrapper = mountInstall()
     await flushPromises()
