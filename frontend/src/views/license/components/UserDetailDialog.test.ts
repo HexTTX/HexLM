@@ -89,10 +89,20 @@ describe('UserDetailDialog', () => {
     expect(wrapper.text()).toContain('广西玉林')
     expect(wrapper.text()).not.toContain('127.0.0.1 [广西玉林]')
     expect(wrapper.findComponent(UserIdentity).props('seed')).toBe(user.id)
-    expect(wrapper.get('[data-testid="user-detail-device-grid"]').classes()).toEqual(expect.arrayContaining([
-      'grid-cols-1',
-      'sm:grid-cols-2'
+    expect(wrapper.get('[data-testid="user-detail-scroll-area"]').classes()).toEqual(expect.arrayContaining([
+      'min-h-0',
+      'max-sm:overflow-y-auto'
     ]))
+    expect(wrapper.get('[data-testid="user-detail-device-grid"]').classes()).toEqual(expect.arrayContaining([
+      'grid-cols-2',
+      'max-sm:gap-y-2'
+    ]))
+    expect(wrapper.get('[data-testid="user-detail-overview-panel"]').classes()).toContain('max-sm:pt-3')
+    expect(wrapper.get('[data-testid="user-detail-mobile-email-row"]').classes()).toEqual(expect.arrayContaining([
+      'sm:hidden',
+      'items-center'
+    ]))
+    expect(wrapper.get('[data-testid="user-detail-device-panel"]').classes()).toContain('max-sm:pt-9')
 
     await exactButtonByText(wrapper, '编辑').trigger('click')
     await exactButtonByText(wrapper, '关闭').trigger('click')

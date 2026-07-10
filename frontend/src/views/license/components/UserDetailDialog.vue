@@ -66,14 +66,14 @@ const unbindQuotaModel = computed({
 
 <template>
     <Dialog :open="open" @update:open="emit('update:open', $event)">
-        <DialogContent class="max-w-[620px]" v-if="user">
+        <DialogContent class="max-w-[620px] max-sm:grid-rows-[auto_minmax(0,1fr)_auto] max-sm:gap-3 max-sm:overflow-hidden max-sm:p-3" v-if="user">
             <DialogHeader>
                 <DialogTitle class="flex items-center">
                     <Users class="w-5 h-5 mr-2 text-primary" />
                     {{ isEditMode ? '编辑用户' : '用户详情' }}
                 </DialogTitle>
             </DialogHeader>
-            <div class="space-y-4">
+            <div data-testid="user-detail-scroll-area" class="min-h-0 space-y-4 max-sm:overflow-y-auto max-sm:pr-1 max-sm:space-y-2">
                 <Transition name="detail-mode-fade" mode="out-in">
                     <div
                         v-if="!isEditMode"
@@ -82,19 +82,31 @@ const unbindQuotaModel = computed({
                         data-testid="user-detail-mode-transition"
                     >
                         <div class="grid gap-3 md:grid-cols-[minmax(0,7fr)_minmax(180px,3fr)]">
-                            <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
+                            <div data-testid="user-detail-overview-panel" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 max-sm:pt-3">
                                 <div class="flex h-full min-w-0 flex-col justify-between gap-3">
                                     <UserIdentity
                                         :seed="user.id"
                                         :name="user.username"
                                         :id-text="user.id"
                                         size="md"
-                                        class="min-w-0"
+                                        class="min-w-0 max-sm:pr-20"
                                         name-class="text-lg font-bold"
                                         id-class="max-w-[260px]"
                                     />
 
-                                    <div class="grid gap-2 text-sm sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
+                                    <div data-testid="user-detail-mobile-email-row" class="flex min-w-0 items-center gap-2 text-xs sm:hidden">
+                                        <Label class="shrink-0 text-xs text-muted-foreground">邮箱</Label>
+                                        <p class="min-w-0 flex-1 truncate text-muted-foreground">{{ user.email || '未设置邮箱' }}</p>
+                                        <div class="flex shrink-0 items-center gap-1">
+                                            <Badge :class="cn('h-5 text-[10px]', userStatusConfig[user.status]?.bg, userStatusConfig[user.status]?.color)">
+                                                {{ userStatusConfig[user.status]?.label || user.status }}
+                                            </Badge>
+                                            <Badge v-if="user.vip_level > 0" variant="outline" class="h-5 text-[10px] text-amber-600 border-amber-500/30">
+                                                {{ vipLabels[user.vip_level] || `VIP${user.vip_level}` }}
+                                            </Badge>
+                                        </div>
+                                    </div>
+                                    <div class="hidden gap-2 text-sm sm:grid sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
                                         <div class="min-w-0 space-y-1">
                                             <Label class="text-xs text-muted-foreground">邮箱</Label>
                                             <p class="truncate text-muted-foreground">{{ user.email || '未设置邮箱' }}</p>
@@ -140,13 +152,13 @@ const unbindQuotaModel = computed({
                         </div>
 
                         <div class="space-y-3">
-                            <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
-                                <div data-testid="user-detail-device-grid" class="grid grid-cols-1 gap-4 text-sm sm:grid-cols-2">
-                                    <div class="space-y-1">
+                            <div data-testid="user-detail-device-panel" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 max-sm:px-2.5 max-sm:pb-2.5 max-sm:pt-9">
+                                <div data-testid="user-detail-device-grid" class="grid grid-cols-2 gap-4 text-sm max-sm:gap-x-4 max-sm:gap-y-2">
+                                    <div class="min-w-0 space-y-1">
                                         <Label class="text-xs text-muted-foreground">绑定设备</Label>
-                                        <p class="font-mono text-xs">{{ user.device_id || '未绑定' }}</p>
+                                        <p class="truncate font-mono text-xs">{{ user.device_id || '未绑定' }}</p>
                                     </div>
-                                    <div class="space-y-1">
+                                    <div class="min-w-0 space-y-1">
                                         <Label class="text-xs text-muted-foreground">最后登录IP</Label>
                                         <IPLocationText
                                             :ip="user.last_login_ip"
@@ -155,21 +167,21 @@ const unbindQuotaModel = computed({
                                             location-only
                                         />
                                     </div>
-                                    <div class="space-y-1">
+                                    <div class="min-w-0 space-y-1">
                                         <Label class="text-xs text-muted-foreground">今日已转绑</Label>
                                         <p class="font-bold">{{ user.unbind_count_today ?? 0 }} 次</p>
                                     </div>
-                                    <div class="space-y-1">
+                                    <div class="min-w-0 space-y-1">
                                         <Label class="text-xs text-muted-foreground">强制解绑</Label>
                                         <p class="font-bold text-orange-600">{{ user.admin_unbind_count ?? 0 }} 次</p>
                                     </div>
-                                    <div class="space-y-1">
+                                    <div class="min-w-0 space-y-1">
                                         <Label class="text-xs text-muted-foreground">注册时间</Label>
-                                        <p>{{ formatDateTime(user.created_at) }}</p>
+                                        <p class="truncate">{{ formatDateTime(user.created_at) }}</p>
                                     </div>
-                                    <div class="space-y-1">
+                                    <div class="min-w-0 space-y-1">
                                         <Label class="text-xs text-muted-foreground">最后登录</Label>
-                                        <p>{{ user.last_login_at ? formatDateTime(user.last_login_at) : '从未登录' }}</p>
+                                        <p class="truncate">{{ user.last_login_at ? formatDateTime(user.last_login_at) : '从未登录' }}</p>
                                     </div>
                                 </div>
                                 <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-cyan-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-cyan-600 dark:text-cyan-400">
@@ -223,7 +235,7 @@ const unbindQuotaModel = computed({
                     </div>
                 </Transition>
             </div>
-            <DialogFooter>
+            <DialogFooter class="shrink-0">
                 <Transition name="detail-mode-fade" mode="out-in">
                     <div
                         v-if="isEditMode"
