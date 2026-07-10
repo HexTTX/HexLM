@@ -683,7 +683,7 @@ onMounted(async () => {
             </span>
           </div>
         </div>
-        <DialogFooter class="flex items-center justify-between">
+        <DialogFooter class="flex-row items-center justify-between">
           <Button variant="outline" size="sm" :disabled="infoDialog.currentIndex === 0" @click="infoDialog.currentIndex--">
             上一页
           </Button>

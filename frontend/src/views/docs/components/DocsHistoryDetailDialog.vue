@@ -174,7 +174,7 @@ const historyDetailTabModel = computed({
                 </div>
             </div>
 
-            <DialogFooter class="items-center justify-between gap-3 sm:justify-between">
+            <DialogFooter class="flex-row items-center justify-between gap-3 sm:justify-between">
                 <span class="text-xs text-muted-foreground">{{ historyDetailPositionLabel }}</span>
                 <div class="flex items-center gap-2">
                     <Button

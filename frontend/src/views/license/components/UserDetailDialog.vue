@@ -228,7 +228,7 @@ const unbindQuotaModel = computed({
                     <div
                         v-if="isEditMode"
                         key="user-detail-edit-footer"
-                        class="detail-footer-transition detail-mode-fade flex flex-col-reverse gap-2 sm:flex-row sm:justify-end"
+                        class="detail-footer-transition detail-mode-fade flex flex-row-reverse justify-start gap-2 sm:flex-row sm:justify-end"
                         data-testid="user-detail-footer-transition"
                     >
                         <Button variant="outline" @click="emit('update:isEditMode', false)" :disabled="isSaving">取消</Button>
@@ -240,7 +240,7 @@ const unbindQuotaModel = computed({
                     <div
                         v-else
                         key="user-detail-view-footer"
-                        class="detail-footer-transition detail-mode-fade flex flex-col-reverse gap-2 sm:flex-row sm:justify-end"
+                        class="detail-footer-transition detail-mode-fade flex flex-row justify-start gap-2 sm:justify-end"
                         data-testid="user-detail-footer-transition"
                     >
                         <Button variant="outline" @click="emit('update:isEditMode', true)">编辑</Button>

@@ -142,7 +142,7 @@ const updateParam = (key: string, value: unknown) => {
                 </div>
             </div>
 
-            <div class="flex justify-end gap-2 mt-4">
+            <div class="flex flex-row-reverse justify-start gap-2 mt-4 sm:flex-row sm:justify-end">
                 <Button variant="outline" @click="emit('update:open', false)">取消</Button>
                 <Button @click="emit('apply')">
                     <CheckCircle2 class="w-4 h-4 mr-1" />

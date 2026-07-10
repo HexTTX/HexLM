@@ -111,6 +111,8 @@ describe('UserDetailDialog', () => {
       'grid-cols-1',
       'sm:grid-cols-2'
     ]))
+    expect(wrapper.get('[data-testid="user-detail-footer-transition"]').classes()).toContain('flex-row-reverse')
+    expect(wrapper.get('[data-testid="user-detail-footer-transition"]').classes()).not.toContain('flex-col-reverse')
 
     await wrapper.get('input[placeholder="输入邮箱"]').setValue('updated@example.com')
     await inputs[1]!.setValue('2880')

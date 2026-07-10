@@ -1518,7 +1518,7 @@ const exportCards = async () => {
                     <div
                         v-if="isDetailEditMode"
                         key="card-detail-edit-footer"
-                        class="detail-footer-transition detail-mode-fade flex flex-col-reverse gap-2 sm:flex-row sm:justify-end"
+                        class="detail-footer-transition detail-mode-fade flex flex-row-reverse justify-start gap-2 sm:flex-row sm:justify-end"
                         data-testid="card-detail-footer-transition"
                     >
                         <Button variant="outline" :disabled="isDetailSaving" @click="cancelDetailEdit">取消</Button>
@@ -1530,7 +1530,7 @@ const exportCards = async () => {
                     <div
                         v-else
                         key="card-detail-view-footer"
-                        class="detail-footer-transition detail-mode-fade flex flex-col-reverse gap-2 sm:flex-row sm:justify-end"
+                        class="detail-footer-transition detail-mode-fade flex flex-row justify-start gap-2 sm:justify-end"
                         data-testid="card-detail-footer-transition"
                     >
                         <Button v-if="canEditCard(detailCard)" variant="outline" @click="enterDetailEditMode">编辑</Button>

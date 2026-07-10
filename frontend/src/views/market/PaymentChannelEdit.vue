@@ -622,7 +622,7 @@ watch(() => route.params.id, (newId) => {
                     </span>
                 </div>
             </div>
-            <div class="flex justify-end gap-2">
+            <div class="flex flex-row-reverse justify-start gap-2 sm:flex-row sm:justify-end">
                 <Button variant="outline" class="h-9" :disabled="deleting" @click="deleteDialogOpen = false">取消</Button>
                 <Button variant="destructive" class="h-9" :disabled="deleting" @click="deleteChannel">
                     <Loader2 v-if="deleting" class="w-4 h-4 mr-2 animate-spin" />

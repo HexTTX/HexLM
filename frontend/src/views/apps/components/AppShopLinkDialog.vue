@@ -68,7 +68,7 @@ const emit = defineEmits<Emits>();
                         </div>
                     </div>
                 </div>
-                <div class="flex justify-end gap-2 pt-1">
+                <div class="flex flex-row-reverse justify-start gap-2 pt-1 sm:flex-row sm:justify-end">
                     <Button variant="outline" size="sm" :disabled="props.saving" @click="emit('update:open', false)">取消</Button>
                     <Button size="sm" :disabled="props.saving || !props.modelValue.trim()" @click="emit('save')">
                         确认

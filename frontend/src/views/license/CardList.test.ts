@@ -641,6 +641,8 @@ describe('CardList', () => {
     expect(footerTransition.exists()).toBe(true)
     expect(footerTransition.classes()).toContain('detail-footer-transition')
     expect(footerTransition.classes()).toContain('detail-mode-fade')
+    expect(footerTransition.classes()).toContain('flex-row-reverse')
+    expect(footerTransition.classes()).not.toContain('flex-col-reverse')
 
     await wrapper.get<HTMLInputElement>('input[placeholder="请输入卡密码"]').setValue('HEXLM-ZZZZ-BBBB-CCCC')
     await wrapper.get<HTMLInputElement>('input[placeholder="0 点"]').setValue('25')
