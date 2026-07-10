@@ -145,7 +145,7 @@ const isApiItemActive = (apiItem: ApiPathItem) =>
                         <SelectTrigger class="h-9 w-full md:w-28">
                             <SelectValue />
                         </SelectTrigger>
-                        <SelectContent>
+                        <SelectContent class="min-w-[--reka-select-trigger-width]">
                             <SelectItem v-for="method in methods" :key="method" :value="method">
                                 {{ method }}
                             </SelectItem>

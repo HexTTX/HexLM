@@ -49,7 +49,7 @@ vi.mock('@/components/ui/select', () => ({
     emits: ['update:modelValue'],
     template: '<select data-testid="method-select" :value="modelValue" :disabled="disabled" @change="$emit(\'update:modelValue\', $event.target.value)"><slot /></select>'
   },
-  SelectContent: { template: '<slot />' },
+  SelectContent: { props: ['class'], template: '<div data-testid="docs-request-method-content" :class="$props.class"><slot /></div>' },
   SelectItem: { props: ['value'], template: '<option :value="value"><slot /></option>' },
   SelectTrigger: { inheritAttrs: false, template: '<slot />' },
   SelectValue: { template: '<span><slot /></span>' }
@@ -237,6 +237,7 @@ describe('DocsTools', () => {
       'grid-cols-[6.5rem_minmax(0,1fr)]',
       'md:flex'
     ]))
+    expect(wrapper.get('[data-testid="docs-request-method-content"]').classes()).toContain('min-w-[--reka-select-trigger-width]')
     expect(wrapper.get('[data-testid="docs-request-send-button"]').classes()).toEqual(expect.arrayContaining([
       'col-span-2',
       'w-full',
