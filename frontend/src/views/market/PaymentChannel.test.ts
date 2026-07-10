@@ -230,6 +230,10 @@ describe('PaymentChannel', () => {
     expect(wrapper.find('[title="主通道"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="payment-channel-health-tooltip-pay-1"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="payment-channel-remark-tooltip-pay-1"]').exists()).toBe(true)
+    const firstChannel = wrapper.get('[data-testid="payment-channel-mobile-card"]')
+    expect(firstChannel.get('[data-testid="payment-channel-mobile-remark"]').classes()).toContain('hidden')
+    expect(firstChannel.get('[data-testid="payment-channel-mobile-stats"]').classes()).toContain('grid-cols-[minmax(0,1fr)_minmax(0,1fr)]')
+    expect(firstChannel.get('[data-testid="payment-channel-delete-button"]').classes()).toContain('w-8')
   })
 
   it('places an icon-only add action after the app selector on mobile', async () => {

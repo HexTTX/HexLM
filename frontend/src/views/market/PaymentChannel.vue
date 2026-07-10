@@ -431,6 +431,7 @@ const showHelp = () => {
 
             <div class="grid md:grid-cols-2 gap-4">
             <Card v-for="(channel, index) in channels" :key="channel.id"
+                data-testid="payment-channel-mobile-card"
                 @click="toggleChannel(channel, index)"
                 :class="cn(
                     'overflow-hidden shadow-none border-muted transition-all duration-200 border-l-[3px] cursor-pointer',
@@ -477,7 +478,7 @@ const showHelp = () => {
                             </div>
                         </div>
                         <!-- 右侧：备注 -->
-                        <div class="shrink-0 ml-2">
+                        <div data-testid="payment-channel-mobile-remark" class="ml-2 hidden shrink-0 sm:block">
                             <ThemedTooltipText
                                 v-if="channel.remark"
                                 :text="channel.remark"
@@ -489,22 +490,22 @@ const showHelp = () => {
                     </div>
 
                     <!-- 统计数据 -->
-                    <div class="mb-4 grid grid-cols-2 md:grid-cols-4 gap-2 rounded-lg border border-border/50 bg-background/70 p-3">
-                        <div class="text-center">
-                            <p class="text-sm font-bold">{{ channel.stats?.today_count || 0 }}</p>
-                            <p class="text-[10px] text-muted-foreground">今日笔数</p>
+                    <div data-testid="payment-channel-mobile-stats" class="mb-3 grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-2 rounded-lg border border-border/50 bg-background/70 p-2.5 text-xs sm:mb-4 sm:grid-cols-2 md:grid-cols-4 sm:p-3">
+                        <div class="flex min-w-0 items-center justify-between gap-2 sm:block sm:text-center">
+                            <p class="shrink-0 text-sm font-bold">{{ channel.stats?.today_count || 0 }}</p>
+                            <p class="truncate text-[10px] text-muted-foreground">今日笔数</p>
                         </div>
-                        <div class="text-center">
-                            <p class="text-sm font-bold">{{ formatMoney(channel.stats?.today_amount || 0) }}</p>
-                            <p class="text-[10px] text-muted-foreground">今日金额</p>
+                        <div class="flex min-w-0 items-center justify-between gap-2 sm:block sm:text-center">
+                            <p class="shrink-0 text-sm font-bold">{{ formatMoney(channel.stats?.today_amount || 0) }}</p>
+                            <p class="truncate text-[10px] text-muted-foreground">今日金额</p>
                         </div>
-                        <div class="text-center">
-                            <p class="text-sm font-bold">{{ ((channel.stats?.total_count || 0) / 1000).toFixed(1) }}K</p>
-                            <p class="text-[10px] text-muted-foreground">累计笔数</p>
+                        <div class="flex min-w-0 items-center justify-between gap-2 sm:block sm:text-center">
+                            <p class="shrink-0 text-sm font-bold">{{ ((channel.stats?.total_count || 0) / 1000).toFixed(1) }}K</p>
+                            <p class="truncate text-[10px] text-muted-foreground">累计笔数</p>
                         </div>
-                        <div class="text-center">
-                            <p class="text-sm font-bold text-green-600">{{ channel.stats?.success_rate || 0 }}%</p>
-                            <p class="text-[10px] text-muted-foreground">成功率</p>
+                        <div class="flex min-w-0 items-center justify-between gap-2 sm:block sm:text-center">
+                            <p class="shrink-0 text-sm font-bold text-green-600">{{ channel.stats?.success_rate || 0 }}%</p>
+                            <p class="truncate text-[10px] text-muted-foreground">成功率</p>
                         </div>
                     </div>
 
@@ -521,13 +522,14 @@ const showHelp = () => {
                         <Button
                             variant="outline"
                             size="sm"
-                            class="h-8 shrink-0 text-xs text-destructive hover:text-destructive"
+                            data-testid="payment-channel-delete-button"
+                            class="h-8 w-8 shrink-0 px-0 text-destructive hover:text-destructive sm:w-auto sm:px-3"
                             @click.stop="openDeleteDialog(channel)"
                             :disabled="deletingChannelId === channel.id"
                         >
                             <Loader2 v-if="deletingChannelId === channel.id" class="w-3.5 h-3.5 mr-1.5 animate-spin" />
                             <Trash2 v-else class="w-3.5 h-3.5 mr-1.5" />
-                            删除
+                            <span class="hidden sm:inline">删除</span>
                         </Button>
                     </div>
                 </CardContent>
