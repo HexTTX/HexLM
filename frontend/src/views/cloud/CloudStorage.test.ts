@@ -398,6 +398,46 @@ describe('CloudStorage', () => {
     expect(wrapper.text()).toContain('hash-logo')
   })
 
+  it('uses compact field-value metadata rows in the mobile detail dialog', async () => {
+    setupCurrentApp()
+    const wrapper = await mountCloudStorage()
+
+    await menuButton(rowByText(wrapper, 'logo.png', '/public/logo.png'), '查看详情').trigger('click')
+
+    const detailDialog = document.body
+    const description = detailDialog.querySelector('[data-testid="cloud-storage-detail-description"]')
+    expect(Array.from(description?.classList ?? [])).toContain('max-sm:hidden')
+
+    for (const testId of [
+      'cloud-storage-detail-category',
+      'cloud-storage-detail-size',
+      'cloud-storage-detail-type',
+      'cloud-storage-detail-public'
+    ]) {
+      const metadataRow = detailDialog.querySelector(`[data-testid="${testId}"]`)
+      expect(Array.from(metadataRow?.classList ?? [])).toEqual(expect.arrayContaining(['flex', 'items-baseline', 'justify-between', 'sm:block']))
+    }
+
+    const typeValue = detailDialog.querySelector('[data-testid="cloud-storage-detail-type-value"]')
+    expect(Array.from(typeValue?.classList ?? [])).toEqual(expect.arrayContaining(['min-w-0', 'truncate']))
+  })
+
+  it('compacts the edit dialog header and form on mobile', async () => {
+    setupCurrentApp()
+    const wrapper = await mountCloudStorage()
+
+    await menuButton(rowByText(wrapper, 'logo.png', '/public/logo.png'), '编辑信息').trigger('click')
+
+    const editDialog = document.body
+    const description = editDialog.querySelector('[data-testid="cloud-storage-edit-description"]')
+    const formSection = editDialog.querySelector('[data-testid="cloud-storage-edit-form-section"]')
+    const sectionLabel = editDialog.querySelector('[data-testid="cloud-storage-edit-section-label"]')
+
+    expect(Array.from(description?.classList ?? [])).toContain('max-sm:hidden')
+    expect(Array.from(formSection?.classList ?? [])).toEqual(expect.arrayContaining(['pt-3', 'sm:pt-6']))
+    expect(Array.from(sectionLabel?.classList ?? [])).toContain('max-sm:hidden')
+  })
+
   it('validates and updates file metadata', async () => {
     setupCurrentApp()
     const wrapper = await mountCloudStorage()

@@ -598,30 +598,30 @@ onMounted(() => {
 
     <Dialog :open="detailDialogOpen" @update:open="v => detailDialogOpen = v">
         <DialogContent class="max-w-2xl" v-if="viewingFile">
-            <DialogHeader>
+            <DialogHeader class="max-sm:space-y-0">
                 <DialogTitle class="flex items-center">
                     <component :is="getCategoryMeta(viewingFile.category).icon" class="w-5 h-5 mr-2 text-primary" />
                     {{ viewingFile.name }}
                 </DialogTitle>
-                <DialogDescription>查看云文件索引和元信息</DialogDescription>
+                <DialogDescription data-testid="cloud-storage-detail-description" class="max-sm:hidden">查看云文件索引和元信息</DialogDescription>
             </DialogHeader>
             <div class="space-y-4">
                 <div class="grid grid-cols-2 gap-3 text-sm">
-                    <div class="rounded-lg border border-border/50 bg-background/70 p-3">
-                        <p class="text-xs text-muted-foreground mb-1">分类</p>
-                        <p class="font-medium">{{ getCategoryMeta(viewingFile.category).label }}</p>
+                    <div data-testid="cloud-storage-detail-category" class="flex min-w-0 items-baseline justify-between gap-2 rounded-lg border border-border/50 bg-background/70 p-3 sm:block">
+                        <p class="mb-0 shrink-0 text-xs text-muted-foreground sm:mb-1">分类</p>
+                        <p class="min-w-0 truncate text-right font-medium sm:text-left">{{ getCategoryMeta(viewingFile.category).label }}</p>
                     </div>
-                    <div class="rounded-lg border border-border/50 bg-background/70 p-3">
-                        <p class="text-xs text-muted-foreground mb-1">大小</p>
-                        <p class="font-medium">{{ formatSize(viewingFile.size) }}</p>
+                    <div data-testid="cloud-storage-detail-size" class="flex min-w-0 items-baseline justify-between gap-2 rounded-lg border border-border/50 bg-background/70 p-3 sm:block">
+                        <p class="mb-0 shrink-0 text-xs text-muted-foreground sm:mb-1">大小</p>
+                        <p class="min-w-0 truncate text-right font-medium sm:text-left">{{ formatSize(viewingFile.size) }}</p>
                     </div>
-                    <div class="rounded-lg border border-border/50 bg-background/70 p-3">
-                        <p class="text-xs text-muted-foreground mb-1">类型</p>
-                        <p class="font-medium break-all">{{ viewingFile.type }}</p>
+                    <div data-testid="cloud-storage-detail-type" class="flex min-w-0 items-baseline justify-between gap-2 rounded-lg border border-border/50 bg-background/70 p-3 sm:block">
+                        <p class="mb-0 shrink-0 text-xs text-muted-foreground sm:mb-1">类型</p>
+                        <p data-testid="cloud-storage-detail-type-value" class="min-w-0 truncate text-right font-medium sm:text-left sm:break-all">{{ viewingFile.type }}</p>
                     </div>
-                    <div class="rounded-lg border border-border/50 bg-background/70 p-3">
-                        <p class="text-xs text-muted-foreground mb-1">公开状态</p>
-                        <p class="font-medium">{{ viewingFile.is_public ? '公开' : '非公开' }}</p>
+                    <div data-testid="cloud-storage-detail-public" class="flex min-w-0 items-baseline justify-between gap-2 rounded-lg border border-border/50 bg-background/70 p-3 sm:block">
+                        <p class="mb-0 shrink-0 text-xs text-muted-foreground sm:mb-1">公开状态</p>
+                        <p class="min-w-0 truncate text-right font-medium sm:text-left">{{ viewingFile.is_public ? '公开' : '非公开' }}</p>
                     </div>
                 </div>
 
@@ -671,15 +671,15 @@ onMounted(() => {
 
     <Dialog :open="editDialogOpen" @update:open="v => editDialogOpen = v">
         <DialogContent class="max-w-[620px]" v-if="viewingFile">
-            <DialogHeader>
+            <DialogHeader class="max-sm:space-y-0">
                 <DialogTitle class="flex items-center">
                     <Pencil class="w-5 h-5 mr-2 text-primary" />
                     编辑文件信息
                 </DialogTitle>
-                <DialogDescription>调整文件名称和分类，不会修改实际文件内容。</DialogDescription>
+                <DialogDescription data-testid="cloud-storage-edit-description" class="max-sm:hidden">调整文件名称和分类，不会修改实际文件内容。</DialogDescription>
             </DialogHeader>
             <div class="max-h-[72vh] space-y-3 overflow-y-auto pr-1">
-                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
+                <div data-testid="cloud-storage-edit-form-section" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-3 sm:pt-6">
                     <div class="grid gap-2 sm:grid-cols-[minmax(0,1fr)_180px]">
                         <div class="space-y-1.5">
                             <Label class="block text-xs font-bold opacity-70 uppercase">文件名称</Label>
@@ -699,7 +699,7 @@ onMounted(() => {
                             </Select>
                         </div>
                     </div>
-                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary">
+                    <span data-testid="cloud-storage-edit-section-label" class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary max-sm:hidden">
                         文件信息
                     </span>
                 </div>
