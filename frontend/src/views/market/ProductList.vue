@@ -591,12 +591,12 @@ const showHelp = () => {
     <!-- 编辑商品弹窗 -->
     <Dialog :open="editDialogOpen" @update:open="v => editDialogOpen = v">
         <DialogContent data-testid="market-product-edit-dialog" class="max-w-[620px] max-sm:grid-rows-[auto_minmax(0,1fr)_auto] max-sm:gap-3 max-sm:overflow-hidden max-sm:p-3">
-            <DialogHeader>
+            <DialogHeader data-testid="market-product-edit-header" class="max-sm:space-y-0">
                 <DialogTitle class="flex items-center">
                     <Package class="w-5 h-5 mr-2 text-primary" />
                     {{ isNewProduct ? '添加商品' : '编辑商品' }}
                 </DialogTitle>
-                <DialogDescription>配置商品的基本信息、价格和库存</DialogDescription>
+                <DialogDescription data-testid="market-product-edit-description" class="max-sm:hidden">配置商品的基本信息、价格和库存</DialogDescription>
             </DialogHeader>
             <div data-testid="market-product-edit-scroll-area" class="max-h-[74vh] min-h-0 space-y-3 overflow-y-auto pr-1 max-sm:max-h-none max-sm:space-y-2">
                 <!-- 商品类型 -->

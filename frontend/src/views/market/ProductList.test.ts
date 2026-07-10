@@ -316,6 +316,11 @@ describe('ProductList', () => {
     await flushPromises()
 
     expect(wrapper.text()).toContain('配置商品的基本信息、价格和库存')
+
+    const description = document.body.querySelector('[data-testid="market-product-edit-description"]')
+    const header = document.body.querySelector('[data-testid="market-product-edit-header"]')
+    expect(Array.from(description?.classList ?? [])).toContain('max-sm:hidden')
+    expect(Array.from(header?.classList ?? [])).toContain('max-sm:space-y-0')
   })
 
   it('uses agent endpoints and hides admin product actions for agent user', async () => {
