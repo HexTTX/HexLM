@@ -16,6 +16,12 @@ coverage/
 .vite/
 .vitest/
 
+# Playwright artifacts and local authentication state
+frontend/test-results/
+frontend/playwright-report/
+frontend/blob-report/
+frontend/e2e/.auth/
+
 # Go build output and coverage
 bin/
 build/
