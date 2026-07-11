@@ -249,12 +249,13 @@ describe('SessionMonitor', () => {
     const firstSessionCard = wrapper.findAll('[data-testid="session-card"]')[0]!
     expect(firstSessionCard.classes()).toEqual(expect.arrayContaining([
       'p-3',
-      'sm:p-3'
+      'sm:p-0'
     ]))
     expect(firstSessionCard.get('[data-testid="session-card-main"]').classes()).toEqual(expect.arrayContaining([
       'flex-col',
       'sm:grid',
-      'sm:grid-cols-[minmax(220px,1.1fr)_minmax(160px,0.8fr)_minmax(250px,1fr)_40px]'
+      'sm:grid-cols-[minmax(260px,1.1fr)_minmax(180px,0.8fr)_minmax(160px,0.7fr)_minmax(132px,0.6fr)_40px]',
+      'sm:gap-0'
     ]))
     expect(firstSessionCard.get('[data-testid="session-card-body"]').classes()).toEqual(expect.arrayContaining([
       'w-full',
@@ -267,15 +268,19 @@ describe('SessionMonitor', () => {
     ]))
     expect(firstSessionCard.get('[data-testid="session-card-desktop-health"]').classes()).toEqual(expect.arrayContaining([
       'hidden',
-      'sm:grid',
-      'sm:grid-cols-2',
-      'sm:divide-x'
+      'sm:contents'
     ]))
+    expect(firstSessionCard.get('[data-testid="session-card-device-location-row"]').classes()).toContain('sm:border-l')
+    expect(firstSessionCard.get('[data-testid="session-card-duration"]').classes()).toEqual(expect.arrayContaining(['sm:border-l', 'sm:py-[5px]']))
+    expect(firstSessionCard.get('[data-testid="session-card-version"]').classes()).toEqual(expect.arrayContaining(['sm:border-l', 'sm:py-[5px]']))
     expect(firstSessionCard.get('[data-testid="session-card-actions"]').classes()).toEqual(expect.arrayContaining([
       'absolute',
       'right-2.5',
       'top-2.5',
-      'sm:static'
+      'sm:static',
+      'sm:border-l',
+      'sm:justify-self-stretch',
+      'sm:py-[5px]'
     ]))
     expect(firstSessionCard.get('button[label="更多操作"]').classes()).toEqual(expect.arrayContaining([
       'sm:opacity-50',
@@ -318,6 +323,25 @@ describe('SessionMonitor', () => {
     await secondSessionCard.trigger('click')
     expect(firstSessionCard.find('[data-testid="session-card-expanded-details"]').exists()).toBe(false)
     expect(secondSessionCard.find('[data-testid="session-card-expanded-details"]').exists()).toBe(true)
+  })
+
+  it('aligns the desktop duration and version divider to the search and filter midpoint', async () => {
+    setupCurrentApp('app-1')
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1280 })
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const rects: Record<string, DOMRect> = {
+        'list-search-field': DOMRect.fromRect({ x: 64, y: 121, width: 900, height: 36 }),
+        'list-search-filters': DOMRect.fromRect({ x: 972, y: 121, width: 291, height: 36 }),
+        'session-desktop-grid-container': DOMRect.fromRect({ x: 64, y: 174, width: 1199, height: 88 })
+      }
+      return rects[this.dataset.testid || ''] || DOMRect.fromRect()
+    })
+
+    const wrapper = await mountSessionMonitor()
+
+    expect(wrapper.get('[data-testid="session-card-main"]').attributes('style')).toContain(
+      'grid-template-columns: 414px 301px 189px 255px 40px;'
+    )
   })
 
   it('reloads sessions with keyword and status filters', async () => {

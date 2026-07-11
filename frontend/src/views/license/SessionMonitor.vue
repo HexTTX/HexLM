@@ -1,5 +1,5 @@
 ﻿<script setup lang="ts">
-import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useDebounceFn } from '@vueuse/core';
 import { useRoute, useRouter } from 'vue-router';
 import api from '@/lib/axios';
@@ -103,6 +103,8 @@ interface SessionQueryParams {
 const sessions = ref<Session[]>([]);
 const loading = ref(false);
 const loadError = ref('');
+const sessionDesktopGridContainerRef = ref<HTMLElement | null>(null);
+const sessionDesktopGridStyle = ref<Record<string, string>>({});
 
 const normalizeStatusFilter = (value: unknown): SessionStatusFilter => {
     return value === 'online' || value === 'offline' ? value : 'all';
@@ -137,6 +139,44 @@ const toggleMobileSession = (sessionId: string) => {
 };
 
 const isMobileSessionExpanded = (sessionId: string) => expandedMobileSessionId.value === sessionId;
+
+const syncSessionDesktopGrid = () => {
+    if (typeof window === 'undefined' || window.innerWidth < 1024 || !sessionDesktopGridContainerRef.value) {
+        sessionDesktopGridStyle.value = {};
+        return;
+    }
+
+    const searchField = document.querySelector<HTMLElement>('[data-testid="list-search-field"]');
+    const filters = document.querySelector<HTMLElement>('[data-testid="list-search-filters"]');
+    if (!searchField || !filters) {
+        sessionDesktopGridStyle.value = {};
+        return;
+    }
+
+    const listRect = sessionDesktopGridContainerRef.value.getBoundingClientRect();
+    const searchRect = searchField.getBoundingClientRect();
+    const filterRect = filters.getBoundingClientRect();
+    const controlsShareARow = Math.abs(searchRect.top - filterRect.top) < 2;
+    if (!controlsShareARow || listRect.width === 0) {
+        sessionDesktopGridStyle.value = {};
+        return;
+    }
+
+    const durationDivider = (searchRect.right + filterRect.left) / 2 - listRect.left;
+    const actionsWidth = 40;
+    const versionWidth = listRect.width - durationDivider - actionsWidth;
+    if (durationDivider < 700 || versionWidth < 132) {
+        sessionDesktopGridStyle.value = {};
+        return;
+    }
+
+    const userWidth = Math.round(durationDivider * (1.1 / 2.4));
+    const deviceWidth = Math.round(durationDivider * (0.8 / 2.4));
+    const durationWidth = durationDivider - userWidth - deviceWidth;
+    sessionDesktopGridStyle.value = {
+        gridTemplateColumns: `${userWidth}px ${deviceWidth}px ${durationWidth}px ${versionWidth}px ${actionsWidth}px`
+    };
+};
 
 const loadSessions = async (refresh = false) => {
     if (!appStore.currentAppId) {
@@ -178,12 +218,15 @@ let refreshInterval: number | null = null;
 onMounted(() => {
     checkBindDeviceStatus();
     loadSessions();
+    window.addEventListener('resize', syncSessionDesktopGrid);
+    void nextTick(syncSessionDesktopGrid);
     refreshInterval = window.setInterval(() => {
         loadSessions(true);
     }, 60000);
 });
 onUnmounted(() => {
     if (refreshInterval) clearInterval(refreshInterval);
+    window.removeEventListener('resize', syncSessionDesktopGrid);
 });
 
 watch(() => appStore.currentAppId, () => {
@@ -206,6 +249,10 @@ const debouncedLoadSessions = useDebounceFn(() => {
 watch([statusFilter, searchQuery], () => {
     debouncedLoadSessions();
 });
+
+watch(sessions, () => {
+    void nextTick(syncSessionDesktopGrid);
+}, { flush: 'post' });
 
 const statusConfig = {
     online: { label: '在线', color: 'text-green-600', bg: 'bg-green-500/10', dot: 'bg-green-500' },
@@ -465,22 +512,27 @@ const showHelp = () => {
 
             <Card class="shadow-none border-muted">
                 <CardContent class="p-0">
+                    <div ref="sessionDesktopGridContainerRef" data-testid="session-desktop-grid-container">
                     <div
                         v-for="session in filteredSessions"
                         :key="session.id"
                         data-testid="session-card"
                         :class="cn(
-                            'group relative p-3 hover:bg-muted/30 hover:scale-[1.002] transition-all duration-200 sm:p-3',
+                            'group relative p-3 transition-colors hover:bg-muted/30 sm:p-0',
                             'border-b last:border-b-0',
-                            session.status === 'online' && 'border-l-4 border-l-green-500'
+                            session.status === 'online' && 'max-sm:border-l-4 max-sm:border-l-green-500'
                         )"
                         :aria-expanded="isMobileSessionExpanded(session.id)"
                         @click="toggleMobileSession(session.id)"
                     >
-                        <div data-testid="session-card-main" class="flex flex-col gap-2 sm:grid sm:grid-cols-[minmax(220px,1.1fr)_minmax(160px,0.8fr)_minmax(250px,1fr)_40px] sm:items-center sm:gap-4">
+                        <div
+                            data-testid="session-card-main"
+                            :style="sessionDesktopGridStyle"
+                            class="flex flex-col gap-2 sm:grid sm:grid-cols-[minmax(260px,1.1fr)_minmax(180px,0.8fr)_minmax(160px,0.7fr)_minmax(132px,0.6fr)_40px] sm:items-center sm:gap-0"
+                        >
                             <div data-testid="session-card-body" class="w-full min-w-0 sm:contents">
-                                <div class="flex items-start gap-2 pr-9 sm:items-center sm:pr-0">
-                                    <div class="relative min-w-0">
+                                <div data-testid="session-card-user" class="flex items-start gap-2 pr-9 sm:items-center sm:gap-3 sm:px-3 sm:py-[5px] sm:pr-3">
+                                    <div class="relative min-w-0 sm:hidden">
                                         <UserIdentity
                                             :seed="session.user_id"
                                             :name="session.username"
@@ -491,6 +543,14 @@ const showHelp = () => {
                                         />
                                         <span :class="cn('absolute left-7 top-7 w-3 h-3 rounded-full border-2 border-background', statusConfig[session.status].dot)"></span>
                                     </div>
+                                    <UserIdentity
+                                        :seed="session.user_id"
+                                        :name="session.username"
+                                        :id-text="session.user_id"
+                                        size="sm"
+                                        class="hidden min-w-0 sm:flex"
+                                        name-class="font-medium"
+                                    />
                                     <Badge
                                         data-testid="session-card-status-badge"
                                         :class="cn('absolute right-11 top-3 h-5 text-[10px] sm:static', statusConfig[session.status].bg, statusConfig[session.status].color)"
@@ -498,7 +558,7 @@ const showHelp = () => {
                                         {{ statusConfig[session.status].label }}
                                     </Badge>
                                 </div>
-                                <div data-testid="session-card-device-location-row" class="mt-1 grid w-full grid-cols-[minmax(0,1fr)_max-content] items-center gap-3 text-[11px] text-muted-foreground sm:mt-0 sm:flex sm:w-auto sm:flex-col sm:items-start sm:gap-1">
+                                <div data-testid="session-card-device-location-row" class="mt-1 grid w-full grid-cols-[minmax(0,1fr)_max-content] items-center gap-3 text-[11px] text-muted-foreground sm:mt-0 sm:flex sm:w-auto sm:flex-col sm:items-start sm:gap-1 sm:border-l sm:border-border/60 sm:px-3 sm:py-[5px]">
                                     <span class="flex min-w-0 items-center truncate">
                                         <component :is="deviceIcons[session.device_type]" class="w-3 h-3 mr-1" /> {{ session.device }}
                                     </span>
@@ -521,23 +581,23 @@ const showHelp = () => {
                             </div>
 
                             <div data-testid="session-card-metrics" class="grid w-full shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-3 sm:contents">
-                                <div data-testid="session-card-desktop-health" class="hidden min-w-0 text-left sm:grid sm:grid-cols-2 sm:divide-x sm:divide-border/60">
-                                    <div class="min-w-0 pr-3">
-                                        <span class="flex items-center text-sm text-blue-600">
+                                <div data-testid="session-card-desktop-health" class="hidden min-w-0 text-left sm:contents">
+                                    <div data-testid="session-card-duration" class="min-w-0 px-3 py-3 sm:border-l sm:border-border/60 sm:py-[5px]">
+                                        <span class="flex items-center text-sm text-blue-600 sm:text-foreground">
                                             <Clock class="w-3.5 h-3.5 mr-1" /> 时长 {{ formatDuration(session.duration) }}
                                         </span>
                                         <p class="mt-0.5 truncate text-[10px] text-muted-foreground">
                                             最后活跃 {{ getTimeSince(session.last_active) }}
                                         </p>
                                     </div>
-                                    <div class="min-w-0 pl-3">
-                                        <span :class="cn('flex items-center text-sm', session.version ? 'text-green-600' : 'text-amber-600')">
+                                    <div data-testid="session-card-version" class="min-w-0 px-3 py-3 sm:border-l sm:border-border/60 sm:py-[5px]">
+                                        <span :class="cn('flex items-center text-sm sm:text-foreground', session.version ? 'text-green-600' : 'text-amber-600')">
                                             <Zap class="w-3.5 h-3.5 mr-1" /> 版本 {{ session.version || '未上报' }}
                                         </span>
                                         <p class="mt-0.5 truncate text-[10px] text-muted-foreground">客户端版本</p>
                                     </div>
                                 </div>
-                                <div data-testid="session-card-actions" class="absolute right-2.5 top-2.5 sm:static sm:justify-self-end" @click.stop>
+                                <div data-testid="session-card-actions" class="absolute right-2.5 top-2.5 sm:static sm:flex sm:w-full sm:items-center sm:justify-center sm:justify-self-stretch sm:border-l sm:border-border/60 sm:py-[5px]" @click.stop>
                                     <DropdownMenu>
                                         <TooltipDropdownMenuTriggerButton label="更多操作" class="h-8 w-8 opacity-100 text-muted-foreground transition-opacity hover:text-foreground sm:opacity-50 sm:group-hover:opacity-100">
                                             <MoreHorizontal class="w-4 h-4" />
@@ -569,6 +629,7 @@ const showHelp = () => {
                             <span class="min-w-0 truncate">会话 {{ session.session_id || session.id }}</span>
                             <span data-testid="session-card-expanded-right" class="min-w-0 truncate text-right">设备ID {{ session.device_id || '-' }}</span>
                         </div>
+                    </div>
                     </div>
                 </CardContent>
             </Card>
