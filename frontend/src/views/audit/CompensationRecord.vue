@@ -1,5 +1,5 @@
 ﻿<script setup lang="ts">
-import { computed, ref, watch, onMounted, type Component } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, ref, watch, type Component } from 'vue';
 import { useDebounceFn } from '@vueuse/core';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -63,6 +63,8 @@ const loadError = ref('');
 const isRefreshing = ref(false);
 const searchQuery = ref('');
 const statusFilter = ref<StatusFilter>('all');
+const compensationDesktopGridContainerRef = ref<HTMLElement | null>(null);
+const compensationDesktopGridStyle = ref<Record<string, string>>({});
 
 type CompType = 'time' | 'points' | 'card' | 'refund';
 type StatusType = 'pending' | 'approved' | 'rejected' | 'processed';
@@ -343,6 +345,45 @@ const showHelp = () => {
     };
 };
 
+const syncCompensationDesktopGrid = () => {
+    if (typeof window === 'undefined' || window.innerWidth < 1024 || !compensationDesktopGridContainerRef.value) {
+        compensationDesktopGridStyle.value = {};
+        return;
+    }
+
+    const searchField = document.querySelector<HTMLElement>('[data-testid="compensation-search-field"]');
+    const filters = document.querySelector<HTMLElement>('[data-testid="compensation-status-filters"]');
+    if (!searchField || !filters) {
+        compensationDesktopGridStyle.value = {};
+        return;
+    }
+
+    const listRect = compensationDesktopGridContainerRef.value.getBoundingClientRect();
+    const searchRect = searchField.getBoundingClientRect();
+    const filterRect = filters.getBoundingClientRect();
+    const controlsShareARow = Math.abs(searchRect.top - filterRect.top) < 2;
+    if (!controlsShareARow || listRect.width === 0) {
+        compensationDesktopGridStyle.value = {};
+        return;
+    }
+
+    const statusDivider = (searchRect.right + filterRect.left) / 2 - listRect.left;
+    const statusWidth = 88;
+    const informationWidth = statusDivider - statusWidth;
+    const actionsWidth = listRect.width - statusDivider;
+    if (informationWidth < 700 || actionsWidth < 132) {
+        compensationDesktopGridStyle.value = {};
+        return;
+    }
+
+    const userWidth = Math.round(informationWidth * (1.25 / 3.25));
+    const benefitWidth = Math.round(informationWidth * (0.8 / 3.25));
+    const auditWidth = informationWidth - userWidth - benefitWidth;
+    compensationDesktopGridStyle.value = {
+        gridTemplateColumns: `${userWidth}px ${benefitWidth}px ${auditWidth}px ${statusWidth}px ${actionsWidth}px`
+    };
+};
+
 // 监听
 watch(() => appStore.currentAppId, () => {
     loadRecords();
@@ -353,10 +394,19 @@ const debouncedLoadRecords = useDebounceFn(() => {
 }, 300);
 
 watch([searchQuery, statusFilter], () => debouncedLoadRecords());
+watch(records, () => {
+    void nextTick(syncCompensationDesktopGrid);
+}, { flush: 'post' });
 const hasAppHeaderActions = typeof document !== 'undefined' && document.getElementById('app-header-actions') !== null;
 const hasAppFilterActions = typeof document !== 'undefined' && document.getElementById('app-filter-actions') !== null;
 onMounted(() => {
     loadRecords();
+    window.addEventListener('resize', syncCompensationDesktopGrid);
+    void nextTick(syncCompensationDesktopGrid);
+});
+
+onUnmounted(() => {
+    window.removeEventListener('resize', syncCompensationDesktopGrid);
 });
 </script>
 
@@ -462,6 +512,7 @@ onMounted(() => {
         <template v-else>
             <Card data-testid="compensation-desktop-list" class="hidden overflow-hidden shadow-none border-muted sm:block">
                 <CardContent class="p-0">
+                    <div ref="compensationDesktopGridContainerRef" data-testid="compensation-desktop-grid-container">
                     <div v-if="loading" class="p-6 text-center text-sm text-muted-foreground">正在加载补偿记录...</div>
                     <div v-else-if="loadError && records.length === 0" class="py-12 text-center">
                         <Gift class="w-10 h-10 mx-auto mb-3 text-muted-foreground/30" />
@@ -491,6 +542,7 @@ onMounted(() => {
                     >
                         <div
                             data-testid="compensation-desktop-main"
+                            :style="compensationDesktopGridStyle"
                             class="grid items-center divide-x divide-border/60 sm:grid-cols-[minmax(260px,1.25fr)_minmax(180px,0.8fr)_minmax(260px,1.2fr)_88px_132px] sm:divide-x"
                         >
                             <div data-testid="compensation-desktop-user" class="min-w-0 p-3 sm:py-2">
@@ -529,6 +581,7 @@ onMounted(() => {
                                 <span v-else class="text-xs text-muted-foreground">-</span>
                             </div>
                         </div>
+                    </div>
                     </div>
                 </CardContent>
             </Card>
