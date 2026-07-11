@@ -131,14 +131,20 @@ describe('UserResetPasswordDialog', () => {
     expect(wrapper.emitted('close-result')).toHaveLength(1)
   })
 
-  it('uses flat desktop sections while retaining mobile cards', () => {
-    const wrapper = mountResetDialog()
+  it('uses compact mobile reset sections', () => {
+    const wrapper = mountResetDialog({ mode: 'code' })
 
     expect(wrapper.get('[data-testid="user-reset-target-section"]').classes()).toEqual(expect.arrayContaining([
-      'sm:rounded-none',
-      'sm:border-0',
-      'sm:bg-transparent'
+      'max-sm:border-0',
+      'max-sm:bg-transparent'
     ]))
-    expect(wrapper.get('[data-testid="user-reset-desktop-heading"]').classes()).toContain('sm:block')
+    expect(wrapper.get('[data-testid="user-reset-mode-options"]').classes()).toEqual(expect.arrayContaining([
+      'max-sm:grid',
+      'max-sm:grid-cols-2'
+    ]))
+    expect(wrapper.get('[data-testid="user-reset-code-guide"]').classes()).toEqual(expect.arrayContaining([
+      'max-sm:bg-transparent',
+      'max-sm:dark:bg-transparent'
+    ]))
   })
 })

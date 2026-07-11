@@ -74,26 +74,21 @@ const passwordModel = computed({
                 </div>
             </DialogHeader>
             <div class="max-h-[72vh] space-y-3 overflow-y-auto pr-1 sm:space-y-5 md:space-y-0" v-if="targetUser">
-                <div data-testid="user-reset-target-section" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-8 sm:space-y-3 sm:rounded-none sm:border-0 sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-0 md:hidden">
-                    <p data-testid="user-reset-desktop-heading" class="hidden text-xs font-semibold text-muted-foreground sm:block md:w-[120px] md:shrink-0">目标用户</p>
-                    <div class="flex items-center space-x-3 rounded-lg border border-border/50 bg-background/70 p-3 sm:rounded-none sm:border-0 sm:bg-transparent sm:p-0 md:flex-1">
-                        <div class="flex h-10 w-10 items-center justify-center rounded-full bg-primary/10">
-                            <span class="text-sm font-bold text-primary">{{ targetUser.username.charAt(0).toUpperCase() }}</span>
-                        </div>
-                        <div>
-                            <p class="font-bold text-sm">{{ targetUser.username }}</p>
-                            <p class="text-xs text-muted-foreground">{{ targetUser.email || '未设置邮箱' }}</p>
-                        </div>
-                    </div>
-                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary sm:hidden">
-                        目标用户
-                    </span>
+                <div data-testid="user-reset-target-section" class="rounded-lg border border-border/60 bg-muted/10 p-3 sm:rounded-none sm:border-0 sm:bg-transparent sm:p-0 md:hidden max-sm:border-0 max-sm:bg-transparent max-sm:p-0">
+                    <UserIdentity
+                        :seed="targetUser.id"
+                        :name="targetUser.username"
+                        :id-text="targetUser.email || '未设置邮箱'"
+                        size="sm"
+                        name-class="text-sm font-semibold"
+                        id-class="max-w-[220px] font-sans"
+                    />
                 </div>
 
                 <div data-testid="user-reset-workspace" class="grid gap-3 sm:gap-5 sm:border-t sm:pt-5 md:grid-cols-1 md:gap-4 md:border-t-0 md:pt-2">
-                    <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-8 sm:space-y-3 sm:rounded-none sm:border-0 sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-0">
-                        <p class="hidden text-xs font-semibold text-muted-foreground sm:block">重置方式</p>
-                        <div data-testid="user-reset-mode-options" class="flex flex-col gap-2 rounded-lg border border-border/50 bg-background/70 p-1 sm:border-0 sm:bg-transparent sm:p-0 md:grid md:grid-cols-2 md:gap-1 md:rounded-md md:border md:border-border/60 md:bg-muted/10 md:p-1">
+                    <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-8 sm:space-y-3 sm:rounded-none sm:border-0 sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-0 max-sm:border-0 max-sm:bg-transparent max-sm:p-0">
+                        <p class="hidden text-xs font-semibold text-muted-foreground sm:block max-sm:block">重置方式</p>
+                        <div data-testid="user-reset-mode-options" class="flex flex-col gap-2 rounded-lg border border-border/50 bg-background/70 p-1 sm:border-0 sm:bg-transparent sm:p-0 md:grid md:grid-cols-2 md:gap-1 md:rounded-md md:border md:border-border/60 md:bg-muted/10 md:p-1 max-sm:grid max-sm:grid-cols-2 max-sm:gap-1 max-sm:rounded-md max-sm:border max-sm:border-border/60 max-sm:bg-muted/10 max-sm:p-1">
                             <button @click="modeModel = 'direct'"
                                 :class="cn('rounded-md px-3 py-2 text-left text-sm font-medium transition-colors',
                                     mode === 'direct' ? 'bg-primary text-primary-foreground md:bg-primary/10 md:text-primary' : 'text-muted-foreground hover:bg-muted')">
@@ -105,14 +100,11 @@ const passwordModel = computed({
                                 生成重置码
                             </button>
                         </div>
-                        <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-amber-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-amber-600 dark:text-amber-400 sm:hidden">
-                            重置方式
-                        </span>
                     </div>
 
-                    <div v-if="mode === 'direct'" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-8 sm:space-y-3 sm:rounded-none sm:border-0 sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-0 md:border-x-0 md:border-b-0 md:border-t md:border-border/60 md:bg-transparent md:pt-4">
-                        <p class="hidden text-xs font-semibold text-muted-foreground sm:block">密码设置</p>
-                        <div class="rounded-lg border border-border/50 bg-background/70 p-3 sm:rounded-none sm:border-0 sm:bg-transparent sm:p-0 md:border-0 md:bg-transparent">
+                    <div v-if="mode === 'direct'" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-8 sm:space-y-3 sm:rounded-none sm:border-0 sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-0 md:border-x-0 md:border-b-0 md:border-t md:border-border/60 md:bg-transparent md:pt-4 max-sm:border-x-0 max-sm:border-b-0 max-sm:border-t max-sm:border-border/60 max-sm:bg-transparent max-sm:px-0 max-sm:pb-0 max-sm:pt-3">
+                        <p class="hidden text-xs font-semibold text-muted-foreground sm:block max-sm:block">密码设置</p>
+                        <div class="rounded-lg border border-border/50 bg-background/70 p-3 sm:rounded-none sm:border-0 sm:bg-transparent sm:p-0 md:border-0 md:bg-transparent max-sm:border-0 max-sm:bg-transparent max-sm:p-0">
                             <div class="flex items-center justify-between">
                                 <Label class="block text-xs font-bold opacity-70 uppercase">新密码</Label>
                                 <span class="text-[10px] text-muted-foreground">{{ accountPasswordPolicyHint }}</span>
@@ -125,26 +117,20 @@ const passwordModel = computed({
                             </div>
                             <p class="mt-1.5 text-[10px] text-muted-foreground">密码将立即生效，用户当前会话将被强制下线</p>
                         </div>
-                        <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary sm:hidden">
-                            密码设置
-                        </span>
                     </div>
 
-                    <div v-else data-testid="user-reset-code-guide" class="relative rounded-lg border border-amber-500/30 bg-amber-50/70 px-3 pb-3 pt-8 dark:border-amber-800 dark:bg-amber-950/30 sm:space-y-3 sm:rounded-none sm:border-x-0 sm:border-b-0 sm:px-0 sm:pb-0 sm:pt-0 md:border-x-0 md:border-b-0 md:border-t md:border-border/60 md:bg-transparent md:px-0 md:pb-0 md:pt-4 md:dark:border-x-0 md:dark:border-b-0 md:dark:border-t md:dark:border-border/60 md:dark:bg-transparent">
-                        <p class="hidden text-xs font-semibold text-muted-foreground sm:block">重置码说明</p>
-                        <div class="rounded-lg border border-amber-500/20 bg-background/70 p-3 dark:border-amber-800/60 sm:rounded-none sm:border-x-0 sm:border-b-0 sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-0 md:border-0 md:bg-transparent md:p-0 md:dark:border-0 md:dark:bg-transparent">
-                            <p class="text-sm leading-6 text-amber-800 dark:text-amber-200 md:text-foreground md:dark:text-foreground">
+                    <div v-else data-testid="user-reset-code-guide" class="relative rounded-lg border border-amber-500/30 bg-amber-50/70 px-3 pb-3 pt-8 dark:border-amber-800 dark:bg-amber-950/30 sm:space-y-3 sm:rounded-none sm:border-x-0 sm:border-b-0 sm:px-0 sm:pb-0 sm:pt-0 md:border-x-0 md:border-b-0 md:border-t md:border-border/60 md:bg-transparent md:px-0 md:pb-0 md:pt-4 md:dark:border-x-0 md:dark:border-b-0 md:dark:border-t md:dark:border-border/60 md:dark:bg-transparent max-sm:border-x-0 max-sm:border-b-0 max-sm:border-t max-sm:border-border/60 max-sm:bg-transparent max-sm:px-0 max-sm:pb-0 max-sm:pt-3 max-sm:dark:border-border/60 max-sm:dark:bg-transparent">
+                        <p class="hidden text-xs font-semibold text-muted-foreground sm:block max-sm:block">重置码说明</p>
+                        <div class="rounded-lg border border-amber-500/20 bg-background/70 p-3 dark:border-amber-800/60 sm:rounded-none sm:border-x-0 sm:border-b-0 sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-0 md:border-0 md:bg-transparent md:p-0 md:dark:border-0 md:dark:bg-transparent max-sm:border-0 max-sm:bg-transparent max-sm:p-0 max-sm:dark:border-0 max-sm:dark:bg-transparent">
+                            <p class="text-sm leading-6 text-amber-800 dark:text-amber-200 md:text-foreground md:dark:text-foreground max-sm:text-foreground max-sm:dark:text-foreground">
                                 生成一个一次性重置码，用户可使用该码在客户端自行重置密码。
                             </p>
-                            <ul data-testid="user-reset-code-details" class="mt-2 space-y-1 text-xs text-amber-700 dark:text-amber-300 md:grid md:grid-cols-3 md:gap-x-4 md:space-y-0 md:text-muted-foreground md:dark:text-muted-foreground">
+                            <ul data-testid="user-reset-code-details" class="mt-2 space-y-1 text-xs text-amber-700 dark:text-amber-300 md:grid md:grid-cols-3 md:gap-x-4 md:space-y-0 md:text-muted-foreground md:dark:text-muted-foreground max-sm:text-muted-foreground max-sm:dark:text-muted-foreground">
                                 <li>• 重置码默认 24 小时内有效</li>
                                 <li>• 使用后自动失效</li>
                                 <li>• 适用于「人工客服」鉴权方式</li>
                             </ul>
                         </div>
-                        <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-amber-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-amber-600 dark:text-amber-400 sm:hidden">
-                            重置码说明
-                        </span>
                     </div>
                 </div>
             </div>
