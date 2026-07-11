@@ -483,6 +483,9 @@ describe('SessionMonitor', () => {
     await flushPromises()
 
     expect(wrapper.text()).toContain('确认强制下线')
+    expect(wrapper.get('[data-testid="session-kick-risk-section"]').classes()).toEqual(expect.arrayContaining([
+      'sm:border-0', 'sm:bg-transparent'
+    ]))
 
     await exactButtonByText(wrapper, '确认下线').trigger('click')
     await flushPromises()

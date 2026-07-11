@@ -723,7 +723,7 @@ const showHelp = () => {
                 <DialogDescription class="hidden sm:block">该操作会立即使目标会话失效。</DialogDescription>
             </DialogHeader>
             <div class="space-y-4 text-sm text-muted-foreground sm:space-y-5">
-                <div class="relative rounded-lg border border-destructive/30 bg-destructive/5 px-3 pb-3 pt-6 sm:space-y-2 sm:rounded-none sm:border-x-0 sm:border-b-0 sm:border-t sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-5">
+                <div data-testid="session-kick-risk-section" class="relative rounded-lg border border-destructive/30 bg-destructive/5 px-3 pb-3 pt-6 sm:space-y-2 sm:rounded-none sm:border-0 sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-0">
                     <p class="hidden text-xs font-semibold text-destructive sm:block">风险提示</p>
                     <p>执行后当前会话会立即失效，用户需要重新登录才能继续使用。</p>
                     <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-destructive/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-destructive/80 sm:hidden">
