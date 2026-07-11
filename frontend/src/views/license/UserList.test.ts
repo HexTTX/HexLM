@@ -460,7 +460,9 @@ describe('UserList', () => {
       balance_time: 1440,
       balance_points: 30,
       unbind_quota: 1,
-      vip_level: 2
+      vip_level: 2,
+      last_login_ip: '203.0.113.7',
+      last_login_location: '广西玉林'
     }
     const editForm = {
       email: 'alpha@example.com',
@@ -483,7 +485,27 @@ describe('UserList', () => {
     expect(wrapper.text()).toContain('alpha')
     expect(wrapper.text()).toContain('alpha@example.com')
     expect(wrapper.text()).toContain('1天')
-    expect(wrapper.findComponent(UserIdentity).props('seed')).toBe(detailUser.id)
+    expect(wrapper.text()).toContain('今日转绑')
+    expect(wrapper.text()).not.toContain('今日已转绑')
+    expect(wrapper.get('[data-testid="user-detail-benefits-grid"]').classes()).toEqual(expect.arrayContaining([
+      'lg:grid', 'lg:grid-cols-2'
+    ]))
+    expect(wrapper.get('[data-testid="user-detail-device-grid"]').classes()).toEqual(expect.arrayContaining([
+      'lg:grid', 'lg:grid-cols-2'
+    ]))
+    const lastLoginIP = wrapper.get('[data-testid="user-detail-device-last-login-ip"]').text()
+    expect(lastLoginIP).toContain('203.0.113.7')
+    expect(lastLoginIP).toContain('广西玉林')
+    const userIdentity = wrapper.findComponent(UserIdentity)
+    expect(userIdentity.props('seed')).toBe(detailUser.id)
+    expect(userIdentity.props('nameClass')).toContain('lg:font-semibold')
+    expect(wrapper.get('[data-testid="user-detail-desktop-status"]').classes()).toEqual(expect.arrayContaining([
+      'lg:flex', 'lg:justify-end'
+    ]))
+    expect(wrapper.get('[data-testid="user-detail-device-today-unbind"]').get('p').classes()).toEqual(expect.arrayContaining([
+      'lg:font-medium', 'lg:tabular-nums'
+    ]))
+    expect(wrapper.get('[data-testid="user-detail-footer"]').classes()).toContain('lg:pt-3')
 
     await exactButtonByText(wrapper, '编辑').trigger('click')
     expect(wrapper.emitted('update:isEditMode')?.[0]).toEqual([true])
@@ -493,6 +515,8 @@ describe('UserList', () => {
     expect(contentTransition.exists()).toBe(true)
     expect(contentTransition.classes()).toContain('detail-mode-transition')
     expect(contentTransition.classes()).toContain('detail-mode-fade')
+    expect(contentTransition.classes()).toContain('lg:border-0')
+    expect(wrapper.get('[data-testid="user-detail-edit-grid"]').classes()).toContain('lg:grid-cols-3')
     const footerTransition = wrapper.find('[data-testid="user-detail-footer-transition"]')
     expect(footerTransition.exists()).toBe(true)
     expect(footerTransition.classes()).toContain('detail-footer-transition')
