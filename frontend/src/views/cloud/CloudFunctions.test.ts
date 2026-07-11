@@ -321,6 +321,41 @@ describe('CloudFunctions', () => {
     expect(firstCard.get('[data-testid="cloud-function-desktop-stats"]').classes()).toContain('sm:grid')
   })
 
+  it('uses compact desktop accordion rows with an aligned action divider', async () => {
+    setupCurrentApp()
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1280 })
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const rects: Record<string, DOMRect> = {
+        'list-search-field': DOMRect.fromRect({ x: 64, y: 121, width: 900, height: 36 }),
+        'list-search-filters': DOMRect.fromRect({ x: 972, y: 121, width: 291, height: 36 }),
+        'cloud-functions-desktop-grid-container': DOMRect.fromRect({ x: 64, y: 174, width: 1199, height: 96 })
+      }
+      return rects[this.dataset.testid || ''] || DOMRect.fromRect()
+    })
+
+    const wrapper = await mountCloudFunctions()
+    const rows = wrapper.findAll('[data-testid="cloud-function-desktop-row"]')
+
+    expect(rows).toHaveLength(2)
+    expect(rows[0]!.classes()).toEqual(expect.arrayContaining(['hidden', 'sm:grid', 'sm:py-0']))
+    expect(rows[0]!.attributes('style')).toContain(
+      'grid-template-columns: 284.88px 121.12px 121.12px 138.64px 117.12px 121.12px 295px;'
+    )
+    expect(rows[0]!.get('[data-testid="cloud-function-desktop-actions"]').classes()).toContain('border-l')
+    expect(rows[0]!.find('[data-testid="cloud-function-desktop-details"]').exists()).toBe(false)
+
+    await rows[0]!.trigger('click')
+    expect(rows[0]!.get('[data-testid="cloud-function-desktop-details"]').text()).toContain('函数 ID')
+    expect(rows[0]!.get('[data-testid="cloud-function-desktop-details"]').text()).toContain('最后执行')
+    expect(rows[0]!.get('[data-testid="cloud-function-desktop-details"]').attributes('style')).toContain(
+      'grid-template-columns: 284.88px 121.12px 121.12px 138.64px 117.12px 121.12px 295px;'
+    )
+
+    await rows[1]!.trigger('click')
+    expect(rows[0]!.find('[data-testid="cloud-function-desktop-details"]').exists()).toBe(false)
+    expect(rows[1]!.get('[data-testid="cloud-function-desktop-details"]').text()).toContain('创建')
+  })
+
   it('places an icon-only create action after the app selector on mobile', async () => {
     setupCurrentApp()
     const wrapper = await mountCloudFunctions()

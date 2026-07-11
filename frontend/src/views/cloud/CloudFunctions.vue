@@ -1,5 +1,5 @@
 ﻿<script setup lang="ts">
-import { ref, computed, watch, onMounted } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button, TooltipButton } from '@/components/ui/button';
@@ -11,7 +11,7 @@ import { Textarea } from '@/components/ui/textarea';
 import {
     Code2, Plus, Trash2, Play, Square, Clock, Zap,
     Activity, Terminal, FileCode, CheckCircle,
-    Lightbulb, HelpCircle, ChevronLeft, ChevronRight, MoreHorizontal,
+    Lightbulb, HelpCircle, ChevronDown, ChevronLeft, ChevronRight, MoreHorizontal,
     Settings, RefreshCw
 } from 'lucide-vue-next';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, TooltipDropdownMenuTriggerButton } from '@/components/ui/dropdown-menu';
@@ -109,12 +109,23 @@ const statusOptions: Array<{ v: StatusFilter; l: string }> = [
 ];
 const statusFilter = ref<StatusFilter>('all');
 const expandedMobileFunctionId = ref<string | null>(null);
+const expandedDesktopFunctionId = ref<string | null>(null);
+const cloudFunctionsDesktopGridContainerRef = ref<HTMLElement | null>(null);
+const cloudFunctionsDesktopGridStyle = ref<Record<string, string>>({});
+const cloudFunctionsDesktopBreakpoint = 640;
+let cloudFunctionsDesktopGridObserver: ResizeObserver | null = null;
+let cloudFunctionsDesktopGridObservedTargets: HTMLElement[] = [];
+let cloudFunctionsDesktopGridFrame: number | null = null;
 
 const toggleMobileFunction = (functionId: string) => {
     expandedMobileFunctionId.value = expandedMobileFunctionId.value === functionId ? null : functionId;
 };
 
 const isMobileFunctionExpanded = (functionId: string) => expandedMobileFunctionId.value === functionId;
+
+const toggleDesktopFunction = (functionId: string) => {
+    expandedDesktopFunctionId.value = expandedDesktopFunctionId.value === functionId ? null : functionId;
+};
 
 // 加载函数列表
 const loadFunctions = async (refresh = false) => {
@@ -211,6 +222,99 @@ const filteredFunctions = computed(() => {
         ].some(field => field.toLowerCase().includes(keyword));
     });
 });
+
+const syncCloudFunctionsDesktopGrid = () => {
+    if (typeof window === 'undefined' || window.innerWidth < cloudFunctionsDesktopBreakpoint || !cloudFunctionsDesktopGridContainerRef.value) {
+        cloudFunctionsDesktopGridStyle.value = {};
+        return;
+    }
+
+    const searchField = document.querySelector<HTMLElement>('[data-testid="list-search-field"]');
+    const filters = document.querySelector<HTMLElement>('[data-testid="list-search-filters"]');
+    if (!searchField || !filters) {
+        return;
+    }
+
+    const listRect = cloudFunctionsDesktopGridContainerRef.value.getBoundingClientRect();
+    const searchRect = searchField.getBoundingClientRect();
+    const filterRect = filters.getBoundingClientRect();
+    const controlsShareARow = Math.abs(searchRect.top - filterRect.top) < 2;
+    if (!controlsShareARow || listRect.width === 0) {
+        return;
+    }
+
+    const actionDivider = (searchRect.right + filterRect.left) / 2 - listRect.left;
+    const compactStatusWidth = 88;
+    const compactRuntimeWidth = 88;
+    const compactTriggerWidth = 100;
+    const compactCallsWidth = 84;
+    const compactDurationWidth = 88;
+    const compactInformationWidth = 180;
+    const compactColumnsWidth = compactInformationWidth + compactStatusWidth + compactRuntimeWidth + compactTriggerWidth + compactCallsWidth + compactDurationWidth;
+    const remainingInformationWidth = actionDivider - compactColumnsWidth;
+    const actionsWidth = listRect.width - actionDivider;
+    if (remainingInformationWidth < -20 || actionsWidth < 104) {
+        return;
+    }
+
+    // At wider desktop sizes, distribute spare room among every information block
+    // instead of pushing all metadata against the action divider.
+    const distributableWidth = Math.max(remainingInformationWidth, 0);
+    const informationWidth = remainingInformationWidth < 0
+        ? compactInformationWidth + remainingInformationWidth
+        : compactInformationWidth + distributableWidth * 0.38;
+    const statusWidth = compactStatusWidth + distributableWidth * 0.12;
+    const runtimeWidth = compactRuntimeWidth + distributableWidth * 0.12;
+    const triggerWidth = compactTriggerWidth + distributableWidth * 0.14;
+    const callsWidth = compactCallsWidth + distributableWidth * 0.12;
+    const durationWidth = compactDurationWidth + distributableWidth * 0.12;
+
+    cloudFunctionsDesktopGridStyle.value = {
+        gridTemplateColumns: `${informationWidth}px ${statusWidth}px ${runtimeWidth}px ${triggerWidth}px ${callsWidth}px ${durationWidth}px ${actionsWidth}px`
+    };
+};
+
+const scheduleCloudFunctionsDesktopGridSync = () => {
+    if (typeof window === 'undefined' || cloudFunctionsDesktopGridFrame !== null) {
+        return;
+    }
+
+    cloudFunctionsDesktopGridFrame = window.requestAnimationFrame(() => {
+        cloudFunctionsDesktopGridFrame = null;
+        syncCloudFunctionsDesktopGrid();
+    });
+};
+
+const observeCloudFunctionsDesktopGrid = () => {
+    if (typeof window === 'undefined' || window.innerWidth < cloudFunctionsDesktopBreakpoint || typeof ResizeObserver === 'undefined' || !cloudFunctionsDesktopGridContainerRef.value) {
+        return;
+    }
+
+    const searchField = document.querySelector<HTMLElement>('[data-testid="list-search-field"]');
+    const filters = document.querySelector<HTMLElement>('[data-testid="list-search-filters"]');
+    if (!searchField || !filters) {
+        return;
+    }
+
+    const targets = [cloudFunctionsDesktopGridContainerRef.value, searchField, filters];
+    if (cloudFunctionsDesktopGridObserver && targets.every(target => cloudFunctionsDesktopGridObservedTargets.includes(target))) {
+        return;
+    }
+
+    cloudFunctionsDesktopGridObserver?.disconnect();
+    cloudFunctionsDesktopGridObservedTargets = targets;
+    cloudFunctionsDesktopGridObserver = new ResizeObserver(() => {
+        syncCloudFunctionsDesktopGrid();
+        scheduleCloudFunctionsDesktopGridSync();
+    });
+    targets.forEach(target => cloudFunctionsDesktopGridObserver?.observe(target));
+};
+
+const syncAndObserveCloudFunctionsDesktopGrid = () => {
+    observeCloudFunctionsDesktopGrid();
+    syncCloudFunctionsDesktopGrid();
+    scheduleCloudFunctionsDesktopGridSync();
+};
 
 // 编辑弹窗
 const editDialogOpen = ref(false);
@@ -388,9 +492,29 @@ watch(() => appStore.currentAppId, () => {
     checkModuleStatus();
     loadFunctions();
 });
+watch(functions, () => {
+    void nextTick(syncAndObserveCloudFunctionsDesktopGrid);
+}, { flush: 'post' });
+watch([moduleLoading, moduleDisabled], ([isLoading, isDisabled]) => {
+    if (!isLoading && !isDisabled) {
+        void nextTick(syncAndObserveCloudFunctionsDesktopGrid);
+    }
+});
 onMounted(() => {
     checkModuleStatus();
     loadFunctions();
+    window.addEventListener('resize', syncAndObserveCloudFunctionsDesktopGrid);
+    void nextTick(syncAndObserveCloudFunctionsDesktopGrid);
+});
+onUnmounted(() => {
+    window.removeEventListener('resize', syncAndObserveCloudFunctionsDesktopGrid);
+    cloudFunctionsDesktopGridObserver?.disconnect();
+    cloudFunctionsDesktopGridObserver = null;
+    cloudFunctionsDesktopGridObservedTargets = [];
+    if (cloudFunctionsDesktopGridFrame !== null) {
+        window.cancelAnimationFrame(cloudFunctionsDesktopGridFrame);
+        cloudFunctionsDesktopGridFrame = null;
+    }
 });
 </script>
 
@@ -510,7 +634,7 @@ onMounted(() => {
                 @retry="refreshFunctions"
             />
 
-            <div class="grid md:grid-cols-2 gap-4">
+            <div class="grid gap-4 sm:hidden">
             <Card v-for="func in filteredFunctions" :key="func.id"
                 data-testid="cloud-function-card"
                 :class="cn(
@@ -643,6 +767,94 @@ onMounted(() => {
                 </CardContent>
             </Card>
             </div>
+
+            <Card class="hidden shadow-none border-muted sm:block">
+                <CardContent class="p-0">
+                    <div ref="cloudFunctionsDesktopGridContainerRef" data-testid="cloud-functions-desktop-grid-container" class="divide-y">
+                        <div
+                            v-for="func in filteredFunctions"
+                            :key="func.id"
+                            data-testid="cloud-function-desktop-row"
+                            :style="cloudFunctionsDesktopGridStyle"
+                            :aria-expanded="expandedDesktopFunctionId === func.id"
+                            :class="cn(
+                                'group hidden cursor-pointer items-center transition-colors hover:bg-muted/30 sm:grid sm:py-0',
+                                func.status === 'inactive' && 'opacity-60'
+                            )"
+                            @click="toggleDesktopFunction(func.id)"
+                        >
+                            <div class="min-w-0 px-3 py-2">
+                                <p class="truncate font-mono text-sm font-semibold text-foreground">{{ func.name }}</p>
+                                <p class="mt-0.5 truncate text-[10px] text-muted-foreground">{{ func.description || '未填写函数说明' }}</p>
+                            </div>
+                            <div class="flex min-w-0 items-center justify-center border-l border-border/60 py-2">
+                                <Badge :class="cn('h-5 shrink-0 text-[10px]', statusConfig[func.status].bg, statusConfig[func.status].color)">
+                                    {{ statusConfig[func.status].label }}
+                                </Badge>
+                            </div>
+                            <div class="flex min-w-0 items-center justify-center border-l border-border/60 py-2">
+                                <Badge :class="cn('h-5 shrink-0 text-[10px]', runtimeConfig[func.runtime].bg, runtimeConfig[func.runtime].color)">
+                                    {{ runtimeConfig[func.runtime].label }}
+                                </Badge>
+                            </div>
+                            <div class="flex min-w-0 items-center justify-center gap-1 border-l border-border/60 px-2 py-2 text-xs text-muted-foreground">
+                                <component :is="triggerConfig[func.trigger].icon" class="h-3.5 w-3.5 shrink-0" />
+                                <span class="truncate">{{ triggerConfig[func.trigger].label }}</span>
+                            </div>
+                            <div class="min-w-0 border-l border-border/60 px-2 py-2 text-center">
+                                <p class="truncate text-sm font-semibold text-foreground">{{ formatCalls(func.stats.total_calls) }}</p>
+                                <p class="text-[10px] text-muted-foreground">调用</p>
+                            </div>
+                            <div class="min-w-0 border-l border-border/60 px-2 py-2 text-center">
+                                <p class="truncate text-sm font-semibold text-foreground">{{ formatDuration(func.stats.avg_duration) }}</p>
+                                <p class="text-[10px] text-muted-foreground">平均耗时</p>
+                            </div>
+                            <div data-testid="cloud-function-desktop-actions" class="flex min-w-0 items-center justify-end gap-1 border-l border-border px-2 py-2" @click.stop>
+                                <TooltipButton label="执行函数" variant="ghost" size="icon" class="h-8 w-8" :disabled="func.status !== 'active'" @click="runFunction(func)">
+                                    <Play class="h-3.5 w-3.5" />
+                                </TooltipButton>
+                                <DropdownMenu>
+                                    <TooltipDropdownMenuTriggerButton label="更多操作" class="h-8 w-8 text-muted-foreground hover:text-foreground">
+                                        <MoreHorizontal class="w-4 h-4" />
+                                    </TooltipDropdownMenuTriggerButton>
+                                    <DropdownMenuContent align="end">
+                                        <DropdownMenuItem @click="openCodeEditor(func)">
+                                            <Terminal class="w-4 h-4 mr-2" /> 编辑代码
+                                        </DropdownMenuItem>
+                                        <DropdownMenuItem @click="openEditDialog(func)">
+                                            <Settings class="w-4 h-4 mr-2" /> 配置
+                                        </DropdownMenuItem>
+                                        <DropdownMenuItem @click="toggleStatus(func)">
+                                            <component :is="func.status === 'active' ? Square : Play" class="w-4 h-4 mr-2" />
+                                            {{ func.status === 'active' ? '停用' : '启用' }}
+                                        </DropdownMenuItem>
+                                        <DropdownMenuItem @click="deleteFunction(func)" class="text-destructive">
+                                            <Trash2 class="w-4 h-4 mr-2" /> 删除
+                                        </DropdownMenuItem>
+                                    </DropdownMenuContent>
+                                </DropdownMenu>
+                                <TooltipButton :label="expandedDesktopFunctionId === func.id ? '收起详情' : '展开详情'" variant="ghost" size="icon" class="h-8 w-8" @click="toggleDesktopFunction(func.id)">
+                                    <ChevronDown :class="cn('h-4 w-4 transition-transform', expandedDesktopFunctionId === func.id && 'rotate-180')" />
+                                </TooltipButton>
+                            </div>
+                            <div
+                                v-if="expandedDesktopFunctionId === func.id"
+                                data-testid="cloud-function-desktop-details"
+                                :style="cloudFunctionsDesktopGridStyle"
+                                class="col-span-full grid border-t border-border/60 bg-muted/10 py-2 text-xs text-muted-foreground"
+                            >
+                                <p class="min-w-0 truncate px-3" :title="func.id"><span class="mr-1 text-muted-foreground/70">函数 ID</span>{{ func.id }}</p>
+                                <p class="min-w-0 truncate px-2 text-center text-[10px]" :title="formatDateTime(func.created_at)"><span class="mr-1 text-muted-foreground/70">创建时间</span>{{ formatDateTime(func.created_at) }}</p>
+                                <div aria-hidden="true" />
+                                <p class="min-w-0 truncate px-2 text-center text-[10px]"><span class="mr-1 text-muted-foreground/70">最后执行</span>{{ func.last_run ? formatDateTime(func.last_run) : '-' }}</p>
+                                <div aria-hidden="true" />
+                                <p class="min-w-0 truncate px-3 text-center"><span class="mr-1 text-muted-foreground/70">超时</span>{{ func.timeout }}s</p>
+                                <div aria-hidden="true" />
+                            </div>
+                        </div>
+                    </div>
+                </CardContent>
+            </Card>
         </div>
 
         <!-- 空状态 -->
