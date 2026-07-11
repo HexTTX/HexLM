@@ -532,6 +532,10 @@ describe('CardList', () => {
     await flushPromises()
     manageActionButtonByText('新建').click()
     await flushPromises()
+    expect(wrapper.get('[data-testid="card-create-dialog"]').classes()).toEqual(expect.arrayContaining([
+      'sm:max-w-[680px]',
+      'sm:p-6'
+    ]))
 
     await wrapper.get<HTMLInputElement>('input[placeholder="请输入卡密码"]').setValue('HEXLM-1111-2222-3333')
     await exactButtonByText(wrapper, '创建').trigger('click')
@@ -548,6 +552,14 @@ describe('CardList', () => {
     })
     expect(wrapper.text()).toContain('卡密创建成功')
     expect(wrapper.text()).toContain('HEXLM-1111-2222-3333')
+    expect(wrapper.get('[data-testid="card-created-result-dialog"]').classes()).toEqual(expect.arrayContaining([
+      'sm:max-w-[560px]',
+      'sm:p-6'
+    ]))
+    expect(wrapper.get('[data-testid="card-created-result-panel"]').classes()).toEqual(expect.arrayContaining([
+      'sm:border-border/60',
+      'sm:bg-muted/20'
+    ]))
     expect(mockedApiGet).toHaveBeenCalledTimes(2)
   })
 
@@ -559,6 +571,10 @@ describe('CardList', () => {
     await flushPromises()
     manageActionButtonByText('批建').click()
     await flushPromises()
+    expect(wrapper.get('[data-testid="card-batch-generate-dialog"]').classes()).toEqual(expect.arrayContaining([
+      'sm:max-w-[680px]',
+      'sm:p-6'
+    ]))
     await exactButtonByText(wrapper, '生成').trigger('click')
     await flushPromises()
 
@@ -654,7 +670,9 @@ describe('CardList', () => {
     expect(wrapper.get('[data-testid="card-detail-content"]').classes()).toContain('max-sm:grid-rows-[auto_minmax(0,1fr)_auto]')
     expect(wrapper.get('[data-testid="card-detail-summary-grid"]').classes()).toEqual(expect.arrayContaining([
       'grid-cols-2',
-      'max-sm:gap-2'
+      'max-sm:gap-2',
+      'sm:grid-cols-3',
+      'sm:border-y'
     ]))
     const detailSummaryItems = wrapper.findAll('[data-testid="card-detail-summary-item"]')
     expect(detailSummaryItems).toHaveLength(6)
@@ -669,7 +687,7 @@ describe('CardList', () => {
     ]))
     detailSummaryItems.forEach(item => {
       expect(item.classes()).toEqual(expect.arrayContaining([
-        'sm:rounded-none', 'sm:border-0', 'sm:bg-transparent'
+        'sm:rounded-none', 'sm:border-0', 'sm:bg-transparent', 'sm:px-3', 'sm:py-2.5'
       ]))
     })
   })
@@ -699,7 +717,7 @@ describe('CardList', () => {
     expect(contentTransition.classes()).toContain('detail-mode-fade')
     expect(wrapper.get('[data-testid="card-detail-edit-grid"]').classes()).toEqual(expect.arrayContaining([
       'grid-cols-1',
-      'sm:grid-cols-2'
+      'sm:grid-cols-3'
     ]))
     const footerTransition = wrapper.find('[data-testid="card-detail-footer-transition"]')
     expect(footerTransition.exists()).toBe(true)

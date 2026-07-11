@@ -90,6 +90,7 @@ const hasAppFilterActions = typeof document !== 'undefined' && document.getEleme
 const managementButtonClass = 'h-8 w-full sm:w-20 shrink-0 border-primary/30 bg-primary/5 text-xs text-primary shadow-sm hover:bg-primary/10 hover:text-primary';
 const manageActionButtonClass = 'h-8 w-full justify-start text-xs';
 const cardDesktopGridClass = 'sm:grid-cols-[minmax(260px,1.45fr)_minmax(150px,0.8fr)_minmax(160px,0.85fr)_minmax(200px,1fr)_40px]';
+const dialogFieldLabelClass = 'block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100 sm:text-muted-foreground';
 const generateDialogOpen = ref(false);
 const generating = ref(false);
 const generateForm = ref({
@@ -1226,7 +1227,7 @@ const exportCards = async () => {
 
     <!-- 生成卡密弹窗 -->
     <Dialog :open="generateDialogOpen" @update:open="v => generateDialogOpen = v">
-        <DialogContent class="max-w-[620px] sm:max-w-[640px] sm:p-6">
+        <DialogContent data-testid="card-batch-generate-dialog" class="max-w-[620px] sm:max-w-[680px] sm:p-6">
             <DialogHeader class="sm:border-b sm:pb-4">
                 <DialogTitle class="flex items-center">
                     <Plus class="w-5 h-5 mr-2 text-primary" /> 批量生成卡密
@@ -1239,7 +1240,7 @@ const exportCards = async () => {
                     <div class="space-y-3">
                         <div class="grid gap-2 sm:grid-cols-2">
                             <div class="space-y-1.5">
-                                <Label class="block text-xs font-bold opacity-70 uppercase">卡密类型</Label>
+                                <Label :class="dialogFieldLabelClass">卡密类型</Label>
                                 <Select v-model="generateForm.type">
                                     <SelectTrigger :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]">
                                         <SelectValue />
@@ -1252,7 +1253,7 @@ const exportCards = async () => {
                                 </Select>
                             </div>
                             <div class="space-y-1.5">
-                                <Label class="block text-xs font-bold opacity-70 uppercase">用途类型</Label>
+                                <Label :class="dialogFieldLabelClass">用途类型</Label>
                                 <Select v-model="generateForm.usage_type">
                                     <SelectTrigger :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]">
                                         <SelectValue />
@@ -1266,15 +1267,15 @@ const exportCards = async () => {
                         </div>
                         <div class="grid gap-2 sm:grid-cols-[132px_minmax(0,1fr)_132px]">
                             <div class="space-y-1.5">
-                                <Label class="block text-xs font-bold opacity-70 uppercase">生成数量</Label>
+                                <Label :class="dialogFieldLabelClass">生成数量</Label>
                                 <Input type="number" v-model.number="generateForm.count" min="1" max="1000" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
                             </div>
                             <div class="space-y-1.5">
-                                <Label class="block text-xs font-bold opacity-70 uppercase">卡密前缀</Label>
+                                <Label :class="dialogFieldLabelClass">卡密前缀</Label>
                                 <Input v-model="generateForm.prefix" :class="['h-9 w-full min-w-0 rounded-md font-mono', dialogInputClass]" />
                             </div>
                             <div class="space-y-1.5">
-                                <Label class="block text-xs font-bold opacity-70 uppercase">有效期（天）</Label>
+                                <Label :class="dialogFieldLabelClass">有效期（天）</Label>
                                 <Input type="number" v-model.number="generateForm.expires_days" min="1" max="3650" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
                             </div>
                         </div>
@@ -1331,7 +1332,7 @@ const exportCards = async () => {
 
     <!-- 新建单张卡密弹窗 -->
     <Dialog :open="createDialogOpen" @update:open="v => createDialogOpen = v">
-        <DialogContent class="max-w-[620px] sm:max-w-[640px] sm:p-6">
+        <DialogContent data-testid="card-create-dialog" class="max-w-[620px] sm:max-w-[680px] sm:p-6">
             <DialogHeader class="sm:border-b sm:pb-4">
                 <DialogTitle class="flex items-center">
                     <Plus class="w-5 h-5 mr-2 text-primary" />
@@ -1344,7 +1345,7 @@ const exportCards = async () => {
                     <p class="hidden text-xs font-semibold text-muted-foreground sm:block">卡密信息</p>
                     <div class="space-y-3">
                         <div class="space-y-1.5">
-                            <Label class="block text-xs font-bold opacity-70 uppercase">卡密码 *</Label>
+                            <Label :class="dialogFieldLabelClass">卡密码 *</Label>
                             <div class="flex gap-2">
                                 <Input v-model="createForm.code" placeholder="请输入卡密码" :class="['h-9 w-full min-w-0 rounded-md font-mono flex-1', dialogInputClass]" />
                                 <Button variant="outline" size="sm" class="h-9 px-3" @click="generateCardCode">
@@ -1355,7 +1356,7 @@ const exportCards = async () => {
                         </div>
                         <div class="grid gap-2 sm:grid-cols-2">
                             <div class="space-y-1.5">
-                                <Label class="block text-xs font-bold opacity-70 uppercase">卡密类型</Label>
+                                <Label :class="dialogFieldLabelClass">卡密类型</Label>
                                 <Select v-model="createForm.type">
                                     <SelectTrigger :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]">
                                         <SelectValue />
@@ -1368,7 +1369,7 @@ const exportCards = async () => {
                                 </Select>
                             </div>
                             <div class="space-y-1.5">
-                                <Label class="block text-xs font-bold opacity-70 uppercase">用途类型</Label>
+                                <Label :class="dialogFieldLabelClass">用途类型</Label>
                                 <Select v-model="createForm.usage_type">
                                     <SelectTrigger :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]">
                                         <SelectValue />
@@ -1389,7 +1390,7 @@ const exportCards = async () => {
                 <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 sm:space-y-3 sm:rounded-none sm:border-x-0 sm:border-b-0 sm:border-t sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-5">
                     <p class="hidden text-xs font-semibold text-muted-foreground sm:block">有效期设置</p>
                     <div class="max-w-[180px] space-y-1.5">
-                        <Label class="block text-xs font-bold opacity-70 uppercase">有效期（天）</Label>
+                        <Label :class="dialogFieldLabelClass">有效期（天）</Label>
                         <Input type="number" v-model.number="createForm.expires_days" min="1" max="3650" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
                     </div>
                     <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-cyan-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-cyan-600 dark:text-cyan-400 sm:hidden">
@@ -1409,21 +1410,21 @@ const exportCards = async () => {
 
     <!-- 创建成功卡密显示弹窗 -->
     <Dialog :open="showCreatedDialog" @update:open="v => { showCreatedDialog = v; if (!v) createdCode = null; }">
-        <DialogContent class="max-w-[520px] sm:p-6">
+        <DialogContent data-testid="card-created-result-dialog" class="max-w-[520px] sm:max-w-[560px] sm:p-6">
             <DialogHeader class="sm:border-b sm:pb-4">
-                <DialogTitle class="flex items-center text-green-600">
+                <DialogTitle class="flex items-center text-green-600 sm:text-foreground">
                     <CheckCircle2 class="w-5 h-5 mr-2" />
                     卡密创建成功
                 </DialogTitle>
                 <DialogDescription class="hidden sm:block">请在关闭前安全保存本次生成的卡密码。</DialogDescription>
             </DialogHeader>
             <div class="space-y-4">
-                <div class="rounded-lg border border-green-500/30 bg-green-500/5 p-3">
-                    <div class="mb-2 text-xs font-bold uppercase text-green-600 dark:text-green-400">创建结果</div>
+                <div data-testid="card-created-result-panel" class="rounded-lg border border-green-500/30 bg-green-500/5 p-3 sm:rounded-md sm:border-border/60 sm:bg-muted/20">
+                    <div class="mb-2 text-xs font-bold uppercase text-green-600 dark:text-green-400 sm:font-medium sm:normal-case sm:text-foreground sm:dark:text-foreground">创建结果</div>
                     <p class="text-sm text-muted-foreground">卡密已创建成功，请妥善保存</p>
                 </div>
-                <div class="rounded-lg border border-amber-200 bg-amber-50 p-4 dark:border-amber-800 dark:bg-amber-950/30 space-y-2">
-                    <div class="flex items-center text-amber-600 dark:text-amber-400 text-xs font-bold">
+                <div class="rounded-lg border border-amber-200 bg-amber-50 p-4 space-y-2 dark:border-amber-800 dark:bg-amber-950/30 sm:rounded-md sm:border-border/60 sm:bg-transparent sm:dark:border-border/60 sm:dark:bg-transparent">
+                    <div class="flex items-center text-xs font-bold text-amber-600 dark:text-amber-400 sm:font-medium sm:text-muted-foreground sm:dark:text-muted-foreground">
                         <CreditCard class="w-3.5 h-3.5 mr-1.5" />
                         卡密码（仅显示一次）
                     </div>
@@ -1469,30 +1470,30 @@ const exportCards = async () => {
                             </code>
                         </div>
 
-                        <div data-testid="card-detail-summary-grid" class="grid grid-cols-2 gap-2 max-sm:gap-2">
-                            <div data-testid="card-detail-summary-item" class="flex min-w-0 items-center justify-between gap-2 rounded-md border border-border/60 p-3 max-sm:px-2.5 max-sm:py-2 sm:block sm:rounded-none sm:border-0 sm:bg-transparent sm:p-0 sm:rounded-none sm:border-0 sm:bg-transparent sm:p-0">
+                        <div data-testid="card-detail-summary-grid" class="grid grid-cols-2 gap-2 max-sm:gap-2 sm:grid-cols-3 sm:gap-0 sm:border-y sm:border-border/60">
+                            <div data-testid="card-detail-summary-item" class="flex min-w-0 items-center justify-between gap-2 rounded-md border border-border/60 p-3 max-sm:px-2.5 max-sm:py-2 sm:block sm:rounded-none sm:border-0 sm:bg-transparent sm:px-3 sm:py-2.5">
                                 <div class="min-w-0 text-xs text-muted-foreground">类型</div>
                                 <div data-testid="card-detail-type-value" class="shrink-0 text-right font-medium sm:mt-1 sm:text-left">{{ getCardTypeLabel(detailCard.type) }}</div>
                             </div>
-                            <div data-testid="card-detail-summary-item" class="flex min-w-0 items-center justify-between gap-2 rounded-md border border-border/60 p-3 max-sm:px-2.5 max-sm:py-2 sm:block sm:rounded-none sm:border-0 sm:bg-transparent sm:p-0">
+                            <div data-testid="card-detail-summary-item" class="flex min-w-0 items-center justify-between gap-2 rounded-md border border-border/60 p-3 max-sm:px-2.5 max-sm:py-2 sm:block sm:rounded-none sm:border-0 sm:bg-transparent sm:px-3 sm:py-2.5">
                                 <div class="min-w-0 text-xs text-muted-foreground">用途</div>
                                 <div class="shrink-0 text-right font-medium sm:mt-1 sm:text-left">{{ usageTypeLabel(detailCard.usage_type) }}</div>
                             </div>
-                            <div data-testid="card-detail-summary-item" class="flex min-w-0 items-center justify-between gap-2 rounded-md border border-border/60 p-3 max-sm:px-2.5 max-sm:py-2 sm:block sm:rounded-none sm:border-0 sm:bg-transparent sm:p-0">
+                            <div data-testid="card-detail-summary-item" class="flex min-w-0 items-center justify-between gap-2 rounded-md border border-border/60 p-3 max-sm:px-2.5 max-sm:py-2 sm:block sm:rounded-none sm:border-0 sm:bg-transparent sm:px-3 sm:py-2.5">
                                 <div class="min-w-0 text-xs text-muted-foreground">状态</div>
                                 <Badge :class="cn('h-5 shrink-0 text-[10px] sm:mt-1', cardStatusConfig[detailCard.status]?.bg, cardStatusConfig[detailCard.status]?.color)">
                                     {{ cardStatusConfig[detailCard.status]?.label || detailCard.status }}
                                 </Badge>
                             </div>
-                            <div data-testid="card-detail-summary-item" class="flex min-w-0 items-center justify-between gap-2 rounded-md border border-border/60 p-3 max-sm:px-2.5 max-sm:py-2 sm:block sm:rounded-none sm:border-0 sm:bg-transparent sm:p-0">
+                            <div data-testid="card-detail-summary-item" class="flex min-w-0 items-center justify-between gap-2 rounded-md border border-border/60 p-3 max-sm:px-2.5 max-sm:py-2 sm:block sm:rounded-none sm:border-0 sm:bg-transparent sm:px-3 sm:py-2.5">
                                 <div class="min-w-0 text-xs text-muted-foreground">时长</div>
                                 <div class="shrink-0 text-right font-medium sm:mt-1 sm:text-left">{{ formatTime(detailCard.time_value, '-') }}</div>
                             </div>
-                            <div data-testid="card-detail-summary-item" class="flex min-w-0 items-center justify-between gap-2 rounded-md border border-border/60 p-3 max-sm:px-2.5 max-sm:py-2 sm:block sm:rounded-none sm:border-0 sm:bg-transparent sm:p-0">
+                            <div data-testid="card-detail-summary-item" class="flex min-w-0 items-center justify-between gap-2 rounded-md border border-border/60 p-3 max-sm:px-2.5 max-sm:py-2 sm:block sm:rounded-none sm:border-0 sm:bg-transparent sm:px-3 sm:py-2.5">
                                 <div class="min-w-0 text-xs text-muted-foreground">点数</div>
                                 <div class="shrink-0 text-right font-medium sm:mt-1 sm:text-left">{{ detailCard.points_value > 0 ? `${detailCard.points_value} 点` : '-' }}</div>
                             </div>
-                            <div data-testid="card-detail-summary-item" class="flex min-w-0 items-center justify-between gap-2 rounded-md border border-border/60 p-3 max-sm:px-2.5 max-sm:py-2 sm:block sm:rounded-none sm:border-0 sm:bg-transparent sm:p-0">
+                            <div data-testid="card-detail-summary-item" class="flex min-w-0 items-center justify-between gap-2 rounded-md border border-border/60 p-3 max-sm:px-2.5 max-sm:py-2 sm:block sm:rounded-none sm:border-0 sm:bg-transparent sm:px-3 sm:py-2.5">
                                 <div class="min-w-0 text-xs text-muted-foreground">解绑配额</div>
                                 <div class="shrink-0 text-right font-medium sm:mt-1 sm:text-left">{{ detailCard.unbind_quota || 0 }} 次</div>
                             </div>
@@ -1517,17 +1518,18 @@ const exportCards = async () => {
                         class="detail-mode-transition detail-mode-fade relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 sm:space-y-3 sm:rounded-none sm:border-x-0 sm:border-b-0 sm:border-t sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-5"
                         data-testid="card-detail-mode-transition"
                     >
-                        <div data-testid="card-detail-edit-grid" class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                            <div class="space-y-1.5 sm:col-span-2">
-                                <Label class="block text-xs font-bold opacity-70 uppercase">卡密码</Label>
+                        <p class="hidden text-xs font-semibold text-muted-foreground sm:block">编辑信息</p>
+                        <div data-testid="card-detail-edit-grid" class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                            <div class="space-y-1.5 sm:col-span-3">
+                                <Label :class="dialogFieldLabelClass">卡密码</Label>
                                 <Input v-model="detailEditForm.code" placeholder="请输入卡密码" :class="['h-9 w-full min-w-0 rounded-md font-mono', dialogInputClass]" />
                             </div>
                             <div class="space-y-1.5">
-                                <Label class="block text-xs font-bold opacity-70 uppercase">卡密类型</Label>
+                                <Label :class="dialogFieldLabelClass">卡密类型</Label>
                                 <Input v-model="detailEditForm.type" placeholder="卡密类型" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
                             </div>
                             <div class="space-y-1.5">
-                                <Label class="block text-xs font-bold opacity-70 uppercase">用途类型</Label>
+                                <Label :class="dialogFieldLabelClass">用途类型</Label>
                                 <Select v-model="detailEditForm.usage_type">
                                     <SelectTrigger :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]">
                                         <SelectValue />
@@ -1540,27 +1542,26 @@ const exportCards = async () => {
                                 </Select>
                             </div>
                             <div class="space-y-1.5">
-                                <Label class="block text-xs font-bold opacity-70 uppercase">时长（分钟）</Label>
+                                <Label :class="dialogFieldLabelClass">时长（分钟）</Label>
                                 <Input type="number" v-model.number="detailEditForm.time_value" min="0" placeholder="0 分钟" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
                             </div>
                             <div class="space-y-1.5">
-                                <Label class="block text-xs font-bold opacity-70 uppercase">点数</Label>
+                                <Label :class="dialogFieldLabelClass">点数</Label>
                                 <Input type="number" v-model.number="detailEditForm.points_value" min="0" placeholder="0 点" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
                             </div>
                             <div class="space-y-1.5">
-                                <Label class="block text-xs font-bold opacity-70 uppercase">解绑配额</Label>
+                                <Label :class="dialogFieldLabelClass">解绑配额</Label>
                                 <Input type="number" v-model.number="detailEditForm.unbind_quota" min="0" placeholder="0 次" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
                             </div>
                             <div class="space-y-1.5">
-                                <Label class="block text-xs font-bold opacity-70 uppercase">有效期</Label>
+                                <Label :class="dialogFieldLabelClass">有效期</Label>
                                 <Input type="date" v-model="detailEditForm.expires_at" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
                             </div>
-                            <div class="space-y-1.5 sm:col-span-2">
-                                <Label class="block text-xs font-bold opacity-70 uppercase">备注</Label>
+                            <div class="space-y-1.5 sm:col-span-3">
+                                <Label :class="dialogFieldLabelClass">备注</Label>
                                 <Textarea v-model="detailEditForm.remark" rows="3" placeholder="备注" :class="['w-full min-w-0 rounded-md', dialogTextareaClass]" />
                             </div>
                         </div>
-                        <p class="hidden text-xs font-semibold text-muted-foreground sm:block">编辑信息</p>
                         <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-amber-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-amber-600 dark:text-amber-400 sm:hidden">
                             编辑信息
                         </span>
