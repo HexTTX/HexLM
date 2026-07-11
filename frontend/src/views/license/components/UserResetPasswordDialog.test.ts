@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import UserResetPasswordDialog from './UserResetPasswordDialog.vue'
+import UserIdentity from '@/components/UserIdentity.vue'
 import type { LicenseUser } from '@/types'
 
 vi.mock('@/components/ui/dialog', () => ({
@@ -93,6 +94,21 @@ describe('UserResetPasswordDialog', () => {
 
     expect(wrapper.text()).toContain('重置码说明')
     expect(wrapper.text()).toContain('默认 24 小时内有效')
+    expect(wrapper.get('[data-testid="user-reset-workspace"]').classes()).toContain('md:grid-cols-1')
+    expect(wrapper.get('[data-testid="user-reset-workspace"]').classes()).toContain('md:border-t-0')
+    expect(wrapper.get('[data-testid="user-reset-workspace"]').classes()).toContain('md:pt-2')
+    expect(wrapper.get('[data-testid="user-reset-mode-options"]').classes()).toContain('md:grid-cols-2')
+    expect(wrapper.get('[data-testid="user-reset-code-guide"]').classes()).toEqual(expect.arrayContaining([
+      'md:border-t', 'md:bg-transparent', 'md:dark:bg-transparent'
+    ]))
+    expect(wrapper.get('[data-testid="user-reset-code-details"]').classes()).toContain('md:grid-cols-3')
+    expect(wrapper.get('[data-testid="user-reset-target-section"]').classes()).toContain('md:hidden')
+    expect(wrapper.get('[data-testid="user-reset-header"]').classes()).toContain('md:flex-row')
+    expect(wrapper.get('[data-testid="user-reset-desktop-target"]').classes()).toEqual(expect.arrayContaining([
+      'md:flex', 'md:items-center', 'md:ml-6'
+    ]))
+    expect(wrapper.get('[data-testid="user-reset-desktop-target"]').text()).not.toContain('目标用户')
+    expect(wrapper.findComponent(UserIdentity).props('seed')).toBe(targetUser.id)
 
     const button = lastExactButtonByText(wrapper, '生成重置码')
     expect(button.attributes('disabled')).toBeDefined()
