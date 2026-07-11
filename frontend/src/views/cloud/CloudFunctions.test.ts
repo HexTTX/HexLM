@@ -376,9 +376,10 @@ describe('CloudFunctions', () => {
     expect(wrapper.get('[data-testid="cloud-function-edit-description"]').classes()).toContain('max-sm:hidden')
     expect(wrapper.get('[data-testid="cloud-function-edit-basic-panel"]').classes()).toContain('max-sm:p-3')
     expect(wrapper.get('[data-testid="cloud-function-edit-runtime-panel"]').classes()).toContain('max-sm:p-3')
-    expect(wrapper.get('[data-testid="cloud-function-edit-runtime-fields"]').classes()).toContain('grid-cols-2')
-    expect(wrapper.get('[data-testid="cloud-function-edit-basic-label"]').classes()).toContain('max-sm:hidden')
-    expect(wrapper.get('[data-testid="cloud-function-edit-runtime-label"]').classes()).toContain('max-sm:hidden')
+    expect(wrapper.get('[data-testid="cloud-function-edit-basic-fields"]').classes()).toContain('sm:grid-cols-2')
+    expect(wrapper.get('[data-testid="cloud-function-edit-runtime-fields"]').classes()).toContain('sm:grid-cols-4')
+    expect(wrapper.get('[data-testid="cloud-function-edit-basic-heading"]').classes()).toContain('sm:flex')
+    expect(wrapper.get('[data-testid="cloud-function-edit-runtime-heading"]').classes()).toContain('sm:flex')
   })
 
   it('filters functions by keyword and status', async () => {

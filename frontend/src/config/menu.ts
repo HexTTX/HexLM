@@ -74,8 +74,8 @@ export const menuItems: MenuItem[] = [
     icon: Cloud,
     path: '/cloud',
     children: [
-      { title: '动态配置', path: '/cloud/config', icon: Sliders },
       { title: '云端函数', path: '/cloud/functions', icon: Code2 },
+      { title: '动态配置', path: '/cloud/config', icon: Sliders },
       { title: '消息推送', path: '/cloud/push', icon: Webhook },
       { title: '云端存档', path: '/cloud/storage', icon: Database }
     ]

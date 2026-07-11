@@ -819,7 +819,7 @@ onUnmounted(() => {
                                     </TooltipDropdownMenuTriggerButton>
                                     <DropdownMenuContent align="end">
                                         <DropdownMenuItem @click="openCodeEditor(func)">
-                                            <Terminal class="w-4 h-4 mr-2" /> 编辑代码
+                                            <Terminal class="w-4 h-4 mr-2" /> 编辑
                                         </DropdownMenuItem>
                                         <DropdownMenuItem @click="openEditDialog(func)">
                                             <Settings class="w-4 h-4 mr-2" /> 配置
@@ -867,35 +867,40 @@ onUnmounted(() => {
 
     <!-- 配置弹窗 -->
     <Dialog :open="editDialogOpen" @update:open="v => editDialogOpen = v">
-        <DialogContent class="max-w-[620px]">
-            <DialogHeader class="max-sm:-mb-1">
-                <DialogTitle class="flex items-center">
-                    <Code2 class="w-5 h-5 mr-2 text-primary" />
+        <DialogContent class="max-w-[620px] sm:max-w-[580px] sm:gap-3">
+            <DialogHeader class="max-sm:-mb-1 sm:space-y-1">
+                <DialogTitle class="flex items-center text-base font-semibold">
+                    <Code2 class="mr-2 h-4 w-4 text-primary" />
                     {{ isNewFunction ? '创建函数' : '函数配置' }}
                 </DialogTitle>
                 <DialogDescription data-testid="cloud-function-edit-description" class="max-sm:hidden">配置云函数的基本信息和运行环境</DialogDescription>
             </DialogHeader>
-            <div class="max-h-[72vh] space-y-3 overflow-y-auto pr-1 max-sm:space-y-2">
-                <div data-testid="cloud-function-edit-basic-panel" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 max-sm:p-3">
-                    <div class="space-y-3">
+            <div class="max-h-[72vh] space-y-3 overflow-y-auto pr-1 max-sm:space-y-2 sm:space-y-0 sm:divide-y sm:divide-border/60 sm:border-y sm:border-border/60">
+                <div data-testid="cloud-function-edit-basic-panel" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 max-sm:p-3 sm:rounded-none sm:border-0 sm:bg-transparent sm:px-0 sm:py-3">
+                    <div data-testid="cloud-function-edit-basic-heading" class="mb-2 hidden items-center justify-between sm:flex">
+                        <p class="text-sm font-semibold text-foreground">基础信息</p>
+                        <span class="text-xs text-muted-foreground">函数标识与说明</span>
+                    </div>
+                    <div data-testid="cloud-function-edit-basic-fields" class="space-y-3 sm:grid sm:grid-cols-2 sm:gap-3 sm:space-y-0">
                         <div class="space-y-1.5">
-                            <Label class="block text-xs font-bold opacity-70 uppercase">函数名称</Label>
+                            <Label class="block text-xs font-semibold text-muted-foreground">函数名称</Label>
                             <Input v-model="editingFunction.name" :class="['h-9 w-full min-w-0 rounded-md font-mono', dialogInputClass]" placeholder="myFunction" />
                         </div>
                         <div class="space-y-1.5">
-                            <Label class="block text-xs font-bold opacity-70 uppercase">描述说明</Label>
+                            <Label class="block text-xs font-semibold text-muted-foreground">描述说明</Label>
                             <Input v-model="editingFunction.description" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" placeholder="函数功能描述..." />
                         </div>
                     </div>
-                    <span data-testid="cloud-function-edit-basic-label" class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary max-sm:hidden">
-                        基础信息
-                    </span>
                 </div>
 
-                <div data-testid="cloud-function-edit-runtime-panel" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 max-sm:p-3">
-                    <div data-testid="cloud-function-edit-runtime-fields" class="grid grid-cols-2 gap-2">
+                <div data-testid="cloud-function-edit-runtime-panel" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 max-sm:p-3 sm:rounded-none sm:border-0 sm:bg-transparent sm:px-0 sm:py-3">
+                    <div data-testid="cloud-function-edit-runtime-heading" class="mb-2 hidden items-center justify-between sm:flex">
+                        <p class="text-sm font-semibold text-foreground">运行配置</p>
+                        <span class="text-xs text-muted-foreground">运行方式与限制</span>
+                    </div>
+                    <div data-testid="cloud-function-edit-runtime-fields" class="grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">
                         <div class="space-y-1.5">
-                            <Label class="block text-xs font-bold opacity-70 uppercase">运行时</Label>
+                            <Label class="block text-xs font-semibold text-muted-foreground">运行时</Label>
                             <Select v-model="editingFunction.runtime">
                                 <SelectTrigger :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]"><SelectValue /></SelectTrigger>
                                 <SelectContent>
@@ -904,7 +909,7 @@ onUnmounted(() => {
                             </Select>
                         </div>
                         <div class="space-y-1.5">
-                            <Label class="block text-xs font-bold opacity-70 uppercase">触发方式</Label>
+                            <Label class="block text-xs font-semibold text-muted-foreground">触发方式</Label>
                             <Select v-model="editingFunction.trigger">
                                 <SelectTrigger :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]"><SelectValue /></SelectTrigger>
                                 <SelectContent>
@@ -915,12 +920,12 @@ onUnmounted(() => {
                             </Select>
                         </div>
                         <div class="space-y-1.5">
-                            <Label class="block text-xs font-bold opacity-70 uppercase">超时时间(秒)</Label>
+                            <Label class="block text-xs font-semibold text-muted-foreground">超时时间<span class="ml-1 hidden text-[10px] font-normal sm:inline">上限 {{ CLOUD_FUNCTION_MAX_TIMEOUT_SECONDS }} 秒</span></Label>
                             <Input type="number" :max="CLOUD_FUNCTION_MAX_TIMEOUT_SECONDS" v-model.number="editingFunction.timeout" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
-                            <p class="text-[11px] text-muted-foreground">最多 {{ CLOUD_FUNCTION_MAX_TIMEOUT_SECONDS }} 秒</p>
+                            <p class="text-[11px] text-muted-foreground sm:hidden">最多 {{ CLOUD_FUNCTION_MAX_TIMEOUT_SECONDS }} 秒</p>
                         </div>
                         <div class="space-y-1.5">
-                            <Label class="block text-xs font-bold opacity-70 uppercase">初始状态</Label>
+                            <Label class="block text-xs font-semibold text-muted-foreground">初始状态</Label>
                             <Select v-model="editingFunction.status">
                                 <SelectTrigger :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]"><SelectValue /></SelectTrigger>
                                 <SelectContent>
@@ -930,12 +935,9 @@ onUnmounted(() => {
                             </Select>
                         </div>
                     </div>
-                    <span data-testid="cloud-function-edit-runtime-label" class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-cyan-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-cyan-600 max-sm:hidden dark:text-cyan-400">
-                        运行配置
-                    </span>
                 </div>
             </div>
-            <DialogFooter>
+            <DialogFooter class="sm:pt-1">
                 <Button variant="outline" @click="editDialogOpen = false">取消</Button>
                 <Button @click="saveFunction">保存</Button>
             </DialogFooter>
