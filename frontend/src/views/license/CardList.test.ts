@@ -256,19 +256,37 @@ describe('CardList', () => {
 
     const rows = wrapper.findAll('[data-testid="license-card-row"]')
     expect(rows).toHaveLength(2)
+    expect(rows[0]!.classes()).toEqual(expect.arrayContaining([
+      'sm:px-0',
+      'sm:py-0'
+    ]))
     expect(rows[0]!.get('[data-testid="card-row-grid"]').classes()).toEqual(expect.arrayContaining([
       'sm:grid-cols-[minmax(260px,1.45fr)_minmax(150px,0.8fr)_minmax(160px,0.85fr)_minmax(200px,1fr)_40px]',
       'sm:divide-x',
       'max-sm:items-start',
       'max-sm:gap-y-2'
     ]))
-    expect(wrapper.get('[data-testid="card-desktop-column-header"]').classes()).toEqual(expect.arrayContaining([
-      'sm:grid',
-      'sm:grid-cols-[minmax(260px,1.45fr)_minmax(150px,0.8fr)_minmax(160px,0.85fr)_minmax(200px,1fr)_40px]'
-    ]))
+    expect(wrapper.find('[data-testid="card-desktop-column-header"]').exists()).toBe(false)
     expect(rows[0]!.get('[data-testid="card-desktop-identity"]').text()).toContain('HEXLM-AAAA-BBBB-CCCC')
+    expect(rows[0]!.get('[data-testid="card-desktop-identity"]').classes()).toContain('sm:py-[5px]')
+    const lifecycleCell = rows[0]!.get('[data-testid="card-desktop-lifecycle"]')
+    expect(lifecycleCell.classes()).toEqual(expect.arrayContaining(['sm:space-y-0.5', 'sm:py-[5px]']))
+    expect(lifecycleCell.get('p').classes()).toContain('sm:leading-[14px]')
+    expect(rows[0]!.get('[data-testid="card-desktop-benefit"]').classes()).toEqual(expect.arrayContaining([
+      'sm:flex',
+      'sm:justify-between',
+      'sm:space-y-0'
+    ]))
+    expect(rows[0]!.get('[data-testid="card-desktop-benefit"]').get('p').classes()).toContain('shrink-0')
+    expect(rows[0]!.get('[data-testid="card-desktop-benefit"]').get('p').classes()).toContain('sm:leading-[14px]')
+    expect(rows[0]!.get('[data-testid="card-desktop-status"]').classes()).toEqual(expect.arrayContaining([
+      'sm:flex',
+      'sm:justify-center',
+      'sm:px-2'
+    ]))
+    expect(rows[0]!.get('[data-testid="card-actions-cell"]').classes()).toContain('sm:py-[5px]')
     expect(rows[0]!.get('[data-testid="card-desktop-benefit"]').text()).toContain('1月')
-    expect(rows[0]!.get('[data-testid="card-desktop-status"]').text()).toContain('未使用')
+    expect(rows[0]!.get('[data-testid="card-desktop-status"]').text()).toBe('未使用')
     expect(rows[0]!.find('[data-testid="card-code-cell"]').text()).toContain('HEXLM-AAAA-BBBB-CCCC')
     expect(rows[0]!.get('[data-testid="card-code-cell"]').classes()).toEqual(expect.arrayContaining([
       'max-sm:col-span-2'
@@ -305,8 +323,11 @@ describe('CardList', () => {
     expect(rows[0]!.find('[data-testid="card-actions-cell"]').exists()).toBe(true)
     expect(rows[0]!.get('[data-testid="card-actions-cell"]').classes()).toEqual(expect.arrayContaining([
       'max-sm:col-start-3',
-      'max-sm:row-start-1'
+      'max-sm:row-start-1',
+      'sm:justify-self-stretch',
+      'sm:w-full'
     ]))
+    expect(rows[0]!.get('[data-testid="card-actions-cell"]').classes()).not.toContain('sm:justify-self-end')
     expect(rows[0]!.find('[data-testid="card-mobile-summary-panel"]').exists()).toBe(false)
     await rows[0]!.trigger('click')
     expect(rows[0]!.find('[data-testid="card-mobile-summary-panel"]').exists()).toBe(false)
@@ -387,6 +408,26 @@ describe('CardList', () => {
       'hidden',
       'sm:inline-flex'
     ]))
+  })
+
+  it('aligns desktop card dividers to the toolbar midpoint anchors', async () => {
+    setupStores('admin', 'app-1')
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1280 })
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const rects: Record<string, DOMRect> = {
+        'list-search-field': DOMRect.fromRect({ x: 64, y: 121, width: 706, height: 36 }),
+        'list-search-filters': DOMRect.fromRect({ x: 778, y: 121, width: 398, height: 36 }),
+        'card-desktop-manage-button': DOMRect.fromRect({ x: 1185, y: 121, width: 78, height: 36 }),
+        'card-list-rows': DOMRect.fromRect({ x: 64, y: 174, width: 1199, height: 96 })
+      }
+      return rects[this.dataset.testid || ''] || DOMRect.fromRect()
+    })
+
+    const wrapper = await mountCardList()
+
+    expect(wrapper.get('[data-testid="card-row-grid"]').attributes('style')).toContain(
+      'grid-template-columns: 411px 227px 72px 406.5px 82.5px;'
+    )
   })
 
   it('wraps card list management inline controls in transitions', async () => {
@@ -667,16 +708,21 @@ describe('CardList', () => {
     expect(wrapper.text()).toContain('有效期')
     expect(wrapper.get('[data-testid="card-detail-description"]').classes()).toContain('max-sm:hidden')
     expect(wrapper.get('[data-testid="card-detail-code-row"]').classes()).toEqual(expect.arrayContaining([
-      'flex', 'items-baseline', 'justify-between', 'sm:block'
+      'flex', 'items-baseline', 'justify-between', 'sm:flex', 'sm:items-center', 'sm:py-2'
     ]))
     expect(wrapper.get('[data-testid="card-detail-target-row"]').classes()).toEqual(expect.arrayContaining([
-      'flex', 'items-baseline', 'justify-between', 'sm:block'
+      'flex', 'items-baseline', 'justify-between', 'sm:flex', 'sm:justify-between'
     ]))
     expect(wrapper.get('[data-testid="card-detail-scroll-area"]').classes()).toEqual(expect.arrayContaining([
       'min-h-0',
       'max-sm:overflow-y-auto'
     ]))
-    expect(wrapper.get('[data-testid="card-detail-content"]').classes()).toContain('max-sm:grid-rows-[auto_minmax(0,1fr)_auto]')
+    expect(wrapper.get('[data-testid="card-detail-content"]').classes()).toEqual(expect.arrayContaining([
+      'sm:max-w-[640px]',
+      'sm:px-5',
+      'sm:py-5',
+      'max-sm:grid-rows-[auto_minmax(0,1fr)_auto]'
+    ]))
     expect(wrapper.get('[data-testid="card-detail-summary-grid"]').classes()).toEqual(expect.arrayContaining([
       'grid-cols-2',
       'max-sm:gap-2',
@@ -687,7 +733,7 @@ describe('CardList', () => {
     expect(detailSummaryItems).toHaveLength(6)
     detailSummaryItems.forEach(item => {
       expect(item.classes()).toEqual(expect.arrayContaining([
-        'flex', 'items-center', 'justify-between', 'sm:block'
+        'flex', 'items-center', 'justify-between', 'sm:flex', 'sm:justify-between'
       ]))
     })
     expect(wrapper.get('[data-testid="card-detail-footer"]').classes()).toContain('shrink-0')
@@ -696,9 +742,13 @@ describe('CardList', () => {
     ]))
     detailSummaryItems.forEach(item => {
       expect(item.classes()).toEqual(expect.arrayContaining([
-        'sm:rounded-none', 'sm:border-0', 'sm:bg-transparent', 'sm:px-3', 'sm:py-2.5'
+        'sm:rounded-none', 'sm:border-0', 'sm:bg-transparent', 'sm:px-3', 'sm:py-2'
       ]))
     })
+    expect(wrapper.get('[data-testid="card-detail-target-row"]').classes()).toEqual(expect.arrayContaining([
+      'sm:border-t', 'sm:pt-2.5'
+    ]))
+    expect(wrapper.get('[data-testid="card-detail-footer"]').classes()).toContain('sm:pt-3')
   })
 
   it('edits an unused card from the detail dialog', async () => {
@@ -726,8 +776,15 @@ describe('CardList', () => {
     expect(contentTransition.classes()).toContain('detail-mode-fade')
     expect(wrapper.get('[data-testid="card-detail-edit-grid"]').classes()).toEqual(expect.arrayContaining([
       'grid-cols-1',
-      'sm:grid-cols-3'
+      'sm:grid-cols-3',
+      'sm:gap-x-4',
+      'sm:gap-y-3'
     ]))
+    expect(wrapper.get('[data-testid="card-detail-mode-transition"]').classes()).toEqual(expect.arrayContaining([
+      'sm:border-0',
+      'sm:py-0'
+    ]))
+    expect(wrapper.get('[data-testid="card-detail-description"]').text()).toContain('编辑当前卡密的权益和有效期')
     const footerTransition = wrapper.find('[data-testid="card-detail-footer-transition"]')
     expect(footerTransition.exists()).toBe(true)
     expect(footerTransition.classes()).toContain('detail-footer-transition')
