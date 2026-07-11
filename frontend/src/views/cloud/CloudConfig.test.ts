@@ -513,12 +513,36 @@ describe('CloudConfig', () => {
     mobileAddButton.click()
     await flushPromises()
 
-    expect(wrapper.get('[data-testid="cloud-config-edit-description"]').classes()).toContain('max-sm:hidden')
+    expect(wrapper.get('[data-testid="cloud-config-edit-description"]').classes()).toContain('sr-only')
     expect(wrapper.get('[data-testid="cloud-config-edit-basic-panel"]').classes()).toContain('max-sm:p-3')
     expect(wrapper.get('[data-testid="cloud-config-edit-content-panel"]').classes()).toContain('max-sm:p-3')
     expect(wrapper.get('[data-testid="cloud-config-edit-basic-fields"]').classes()).toContain('grid-cols-2')
-    expect(wrapper.get('[data-testid="cloud-config-edit-basic-label"]').classes()).toContain('max-sm:hidden')
-    expect(wrapper.get('[data-testid="cloud-config-edit-content-label"]').classes()).toContain('max-sm:hidden')
+  })
+
+  it('uses unframed form sections in the desktop config editor', async () => {
+    setupCurrentApp()
+    const wrapper = await mountCloudConfig()
+
+    await rowByText(wrapper, 'feature.flag', 'Feature flag').get('[data-testid="cloud-config-desktop-edit-button"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="cloud-config-edit-form"]').classes()).toEqual(expect.arrayContaining([
+      'sm:divide-y', 'sm:divide-border'
+    ]))
+    expect(wrapper.get('[data-testid="cloud-config-edit-basic-panel"]').classes()).toEqual(expect.arrayContaining([
+      'sm:border-0', 'sm:bg-transparent', 'sm:p-0'
+    ]))
+    expect(wrapper.get('[data-testid="cloud-config-edit-content-panel"]').classes()).toEqual(expect.arrayContaining([
+      'sm:border-0', 'sm:bg-transparent', 'sm:p-0'
+    ]))
+    expect(wrapper.get('[data-testid="cloud-config-edit-basic-layout"]').classes()).toEqual(expect.arrayContaining([
+      'sm:grid', 'sm:grid-cols-[1.35fr_1fr]'
+    ]))
+    expect(wrapper.get('[data-testid="cloud-config-edit-content-layout"]').classes()).toEqual(expect.arrayContaining([
+      'sm:grid', 'sm:grid-cols-2'
+    ]))
+    expect(wrapper.get('[data-testid="cloud-config-edit-basic-heading"]').text()).toBe('基础设置')
+    expect(wrapper.get('[data-testid="cloud-config-edit-content-heading"]').text()).toBe('配置内容')
   })
 
   it('filters configs by keyword and status', async () => {
