@@ -435,6 +435,39 @@ describe('CloudPush', () => {
     expect(firstCard.get('[data-testid="cloud-push-desktop-stats"]').classes()).toEqual(expect.arrayContaining(['hidden', 'sm:flex']))
   })
 
+  it('uses compact desktop accordion rows with an aligned action divider', async () => {
+    setupCurrentApp()
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1280 })
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const rects: Record<string, DOMRect> = {
+        'list-search-field': DOMRect.fromRect({ x: 64, y: 121, width: 900, height: 36 }),
+        'list-search-filters': DOMRect.fromRect({ x: 972, y: 121, width: 200, height: 36 }),
+        'cloud-push-config-button': DOMRect.fromRect({ x: 1180, y: 121, width: 83, height: 36 }),
+        'cloud-push-desktop-grid-container': DOMRect.fromRect({ x: 64, y: 174, width: 1199, height: 96 })
+      }
+      return rects[this.dataset.testid || ''] || DOMRect.fromRect()
+    })
+
+    const wrapper = await mountCloudPush()
+    const rows = wrapper.findAll('[data-testid="cloud-push-desktop-row"]')
+
+    expect(rows).toHaveLength(messages.length)
+    expect(rows[0]!.classes()).toEqual(expect.arrayContaining(['hidden', 'sm:grid', 'sm:py-0']))
+    expect(rows[0]!.attributes('style')).toContain(
+      'grid-template-columns: 503.6px 189.2px 211.2px 52px 52px 52px 52px 87px;'
+    )
+    expect(rows[0]!.get('[data-testid="cloud-push-desktop-actions"]').classes()).toContain('border-l')
+    expect(rows[0]!.find('[data-testid="cloud-push-desktop-details"]').exists()).toBe(false)
+
+    await rows[0]!.trigger('click')
+    expect(rows[0]!.get('[data-testid="cloud-push-desktop-details"]').text()).toContain('创建时间')
+    expect(rows[0]!.get('[data-testid="cloud-push-desktop-details"]').text()).toContain('附加数据')
+
+    await rows[1]!.trigger('click')
+    expect(rows[0]!.find('[data-testid="cloud-push-desktop-details"]').exists()).toBe(false)
+    expect(rows[1]!.get('[data-testid="cloud-push-desktop-details"]').text()).toContain('计划时间')
+  })
+
   it('places an icon-only create action after the app selector on mobile', async () => {
     setupCurrentApp()
     const wrapper = await mountCloudPush()
