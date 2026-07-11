@@ -89,6 +89,7 @@ const hasAppHeaderActions = typeof document !== 'undefined' && document.getEleme
 const hasAppFilterActions = typeof document !== 'undefined' && document.getElementById('app-filter-actions') !== null;
 const managementButtonClass = 'h-8 w-full sm:w-20 shrink-0 border-primary/30 bg-primary/5 text-xs text-primary shadow-sm hover:bg-primary/10 hover:text-primary';
 const manageActionButtonClass = 'h-8 w-full justify-start text-xs';
+const cardDesktopGridClass = 'sm:grid-cols-[minmax(260px,1.45fr)_minmax(150px,0.8fr)_minmax(160px,0.85fr)_minmax(200px,1fr)_40px]';
 const generateDialogOpen = ref(false);
 const generating = ref(false);
 const generateForm = ref({
@@ -832,7 +833,7 @@ const exportCards = async () => {
             <Transition name="manage-rail-slide" appear>
                 <div
                     v-if="isManageMode"
-                    class="manage-rail-transition-host manage-rail-slide fixed bottom-20 right-0 z-40"
+                    class="manage-rail-transition-host manage-rail-slide fixed bottom-20 right-0 z-40 sm:hidden"
                     data-testid="card-manage-action-rail-transition"
                 >
                     <div
@@ -979,11 +980,37 @@ const exportCards = async () => {
             </template>
         </ListSearchToolbar>
 
+        <Transition name="list-manage-fade">
+            <div
+                v-if="isManageMode"
+                data-testid="card-desktop-manage-actions"
+                class="hidden items-center gap-2 border-y border-border/60 py-2 sm:flex"
+            >
+                <button @click="isAllSelected ? deselectAll() : selectAll()" class="flex items-center gap-2 px-1 text-xs text-muted-foreground hover:text-foreground transition-colors">
+                    <component :is="isAllSelected ? CheckSquare : Square" class="h-4 w-4" />
+                    <span>{{ isAllSelected ? '取消全选' : '全选当前页' }}</span>
+                </button>
+                <span class="text-xs text-muted-foreground/40">|</span>
+                <span class="text-xs text-muted-foreground">已选 <span class="font-medium text-foreground tabular-nums">{{ selectedCount }}</span> 张</span>
+                <div class="ml-auto flex items-center gap-1">
+                    <template v-if="!isAgent">
+                        <Button size="sm" variant="outline" class="h-8 px-2.5 text-xs" @click="openCreateDialog"><Plus class="mr-1 h-3.5 w-3.5" />新建</Button>
+                        <Button size="sm" variant="outline" class="h-8 px-2.5 text-xs" @click="generateDialogOpen = true"><Layers class="mr-1 h-3.5 w-3.5" />批建</Button>
+                        <span class="mx-1 h-5 w-px bg-border/70" />
+                    </template>
+                    <Button size="sm" variant="outline" class="h-8 px-2.5 text-xs" :disabled="selectedCount === 0 || isProcessing" @click="showConfirm('expired')"><Clock class="mr-1 h-3.5 w-3.5" />过期</Button>
+                    <Button v-if="statusFilter !== 'disabled'" size="sm" variant="outline" class="h-8 px-2.5 text-xs" :disabled="selectedCount === 0 || isProcessing" @click="showConfirm('disabled')"><Ban class="mr-1 h-3.5 w-3.5" />禁用</Button>
+                    <Button v-else size="sm" variant="outline" class="h-8 px-2.5 text-xs" :disabled="selectedCount === 0 || isProcessing" @click="showConfirm('enable')"><Check class="mr-1 h-3.5 w-3.5" />启用</Button>
+                    <Button size="sm" variant="destructive" class="h-8 px-2.5 text-xs" :disabled="selectedCount === 0 || isProcessing" @click="showConfirm('delete')"><Trash2 class="mr-1 h-3.5 w-3.5" />删除</Button>
+                </div>
+            </div>
+        </Transition>
+
         <!-- 管理模式下的全选操作 -->
         <Transition name="list-manage-fade">
             <div
                 v-if="isManageMode && cards.length > 0"
-                class="list-manage-hint-transition list-manage-fade flex items-center space-x-3 px-1"
+                class="list-manage-hint-transition list-manage-fade flex items-center space-x-3 px-1 sm:hidden"
                 data-testid="card-manage-selection-hint-transition"
             >
                 <button @click="isAllSelected ? deselectAll() : selectAll()"
@@ -1022,6 +1049,13 @@ const exportCards = async () => {
             <CardContent class="p-0">
                 <ListEmptyState v-if="cards.length === 0" :icon="CreditCard" message="未找到匹配的卡密" compact />
                 <div v-else class="divide-y">
+                    <div data-testid="card-desktop-column-header" :class="cn('hidden items-center border-b border-border/60 bg-muted/20 text-xs text-muted-foreground sm:grid sm:divide-x sm:divide-border/60', cardDesktopGridClass)">
+                        <div class="p-3">卡密码</div>
+                        <div class="p-3">权益</div>
+                        <div class="p-3">状态</div>
+                        <div class="p-3">使用 / 有效期</div>
+                        <span aria-hidden="true" />
+                    </div>
                     <div v-for="card in cards" :key="card.id"
                         data-testid="license-card-row"
                         @click="handleCardRowClick(card)"
@@ -1032,7 +1066,7 @@ const exportCards = async () => {
                             !isManageMode && 'max-sm:cursor-pointer',
                             isManageMode && isCardSelected(card.id) && 'bg-primary/5 border-l-4 border-l-primary'
                         )">
-                        <div data-testid="card-row-grid" class="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-3 text-sm sm:grid-cols-[minmax(240px,1.2fr)_minmax(160px,0.8fr)_minmax(190px,0.9fr)_minmax(190px,0.9fr)_40px] sm:divide-x sm:divide-border/60 sm:gap-0 max-sm:items-start max-sm:gap-y-2">
+                        <div data-testid="card-row-grid" :class="cn('grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-3 text-sm sm:divide-x sm:divide-border/60 sm:gap-0 max-sm:items-start max-sm:gap-y-2', cardDesktopGridClass)">
                             <div data-testid="card-desktop-identity" class="hidden min-w-0 items-center gap-2 p-3 sm:flex">
                                 <span v-if="isManageMode" class="flex h-6 w-5 shrink-0 items-center justify-center"><component :is="isCardSelected(card.id) ? CheckSquare : Square" :class="cn('h-5 w-5', isCardSelected(card.id) ? 'text-primary' : 'text-muted-foreground')" /></span>
                                 <div :class="cn('flex h-8 w-8 shrink-0 items-center justify-center rounded-md', cardStatusConfig[card.status]?.bg || 'bg-muted')">
@@ -1040,9 +1074,9 @@ const exportCards = async () => {
                                 </div>
                                 <div class="min-w-0"><code class="block truncate font-mono text-sm font-semibold">{{ card.code }}</code><p class="mt-0.5 truncate text-xs text-muted-foreground">{{ usageTypeLabel(card.usage_type) }}</p></div>
                             </div>
-                            <div data-testid="card-desktop-benefit" class="hidden min-w-0 space-y-1 p-3 sm:block"><Badge variant="outline" class="h-5 text-[10px]">{{ mobileCardTypeLabel(card) }}</Badge><p class="truncate text-xs text-primary">{{ cardBenefitLabel(card) }}</p></div>
+                            <div data-testid="card-desktop-benefit" class="hidden min-w-0 space-y-1 p-3 sm:block"><Badge variant="outline" class="h-5 text-[10px]">{{ mobileCardTypeLabel(card) }}</Badge><p class="truncate text-xs text-primary sm:text-foreground">{{ cardBenefitLabel(card) }}</p></div>
                             <div data-testid="card-desktop-status" class="hidden min-w-0 space-y-1 p-3 sm:block"><Badge :class="cn('h-5 text-[10px]', cardStatusConfig[card.status]?.bg, cardStatusConfig[card.status]?.color)">{{ cardStatusConfig[card.status]?.label || card.status }}</Badge><p class="truncate text-xs text-muted-foreground">{{ usageTypeLabel(card.usage_type) }}</p></div>
-                            <div data-testid="card-desktop-lifecycle" class="hidden min-w-0 space-y-1 p-3 sm:block"><p class="truncate text-xs text-muted-foreground">{{ cardTargetLabel(card) }}</p><p class="truncate text-xs text-muted-foreground">{{ card.expires_at ? `有效期至 ${formatDateTime(card.expires_at)}` : '无到期时间' }}</p></div>
+                            <div data-testid="card-desktop-lifecycle" class="hidden min-w-0 space-y-1 p-3 sm:block"><p class="truncate text-xs text-muted-foreground">{{ card.used_by_name ? `使用者 ${card.used_by_name}` : '未使用' }}</p><p class="truncate text-xs text-muted-foreground">{{ card.expires_at ? `有效期至 ${formatDateTime(card.expires_at)}` : '无到期时间' }}</p></div>
 
                             <div data-testid="card-code-cell" class="flex min-w-0 items-center gap-2 max-sm:col-span-2 sm:hidden">
                                 <Transition name="list-row-select-fade">

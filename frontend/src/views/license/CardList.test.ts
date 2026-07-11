@@ -257,10 +257,14 @@ describe('CardList', () => {
     const rows = wrapper.findAll('[data-testid="license-card-row"]')
     expect(rows).toHaveLength(2)
     expect(rows[0]!.get('[data-testid="card-row-grid"]').classes()).toEqual(expect.arrayContaining([
-      'sm:grid-cols-[minmax(240px,1.2fr)_minmax(160px,0.8fr)_minmax(190px,0.9fr)_minmax(190px,0.9fr)_40px]',
+      'sm:grid-cols-[minmax(260px,1.45fr)_minmax(150px,0.8fr)_minmax(160px,0.85fr)_minmax(200px,1fr)_40px]',
       'sm:divide-x',
       'max-sm:items-start',
       'max-sm:gap-y-2'
+    ]))
+    expect(wrapper.get('[data-testid="card-desktop-column-header"]').classes()).toEqual(expect.arrayContaining([
+      'sm:grid',
+      'sm:grid-cols-[minmax(260px,1.45fr)_minmax(150px,0.8fr)_minmax(160px,0.85fr)_minmax(200px,1fr)_40px]'
     ]))
     expect(rows[0]!.get('[data-testid="card-desktop-identity"]').text()).toContain('HEXLM-AAAA-BBBB-CCCC')
     expect(rows[0]!.get('[data-testid="card-desktop-benefit"]').text()).toContain('1月')
@@ -401,6 +405,11 @@ describe('CardList', () => {
     expect(manageFooter?.classList.contains('justify-between')).toBe(true)
     expect(manageFooter?.classList.contains('sm:w-auto')).toBe(true)
     expect(manageFooter?.classList.contains('sm:justify-start')).toBe(true)
+    expect(wrapper.get('[data-testid="card-desktop-manage-actions"]').classes()).toEqual(expect.arrayContaining([
+      'hidden',
+      'sm:flex'
+    ]))
+    expect(hintTransition.classes()).toContain('sm:hidden')
 
     const firstRow = wrapper.findAll('[data-testid="license-card-row"]')[0]!
     const selectTransition = firstRow.find('[data-testid="card-row-select-transition-card-1"]')
