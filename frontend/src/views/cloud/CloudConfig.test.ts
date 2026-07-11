@@ -203,6 +203,7 @@ describe('CloudConfig', () => {
   afterEach(() => {
     vi.clearAllTimers()
     vi.useRealTimers()
+    vi.unstubAllGlobals()
     document.body.innerHTML = ''
     vi.restoreAllMocks()
   })
@@ -267,12 +268,12 @@ describe('CloudConfig', () => {
     expect(rows[0]!.classes()).toEqual(expect.arrayContaining([
       'flex-col',
       'pr-11',
-      'sm:flex-row',
-      'sm:pr-4'
+      'sm:grid',
+      'sm:p-0'
     ]))
+    expect(rows[0]!.classes()).toContain('sm:grid-cols-[minmax(260px,1.25fr)_minmax(200px,1fr)_minmax(180px,0.75fr)_88px_88px_80px]')
     expect(rows[0]!.get('[data-testid="cloud-config-mobile-header"]').classes()).toEqual(expect.arrayContaining([
-      'justify-between',
-      'sm:block'
+      'justify-between'
     ]))
     expect(rows[0]!.get('[data-testid="cloud-config-mobile-status"]').text()).toContain('启用')
     expect(rows[0]!.get('[data-testid="cloud-config-mobile-status"]').classes()).toContain('sm:hidden')
@@ -293,6 +294,26 @@ describe('CloudConfig', () => {
       'hidden',
       'sm:inline-flex'
     ]))
+    expect(rows[0]!.get('[data-testid="cloud-config-desktop-key"]').classes()).toEqual(expect.arrayContaining([
+      'hidden', 'sm:flex', 'sm:py-[5px]'
+    ]))
+    expect(rows[0]!.get('[data-testid="cloud-config-desktop-status"]').classes()).toEqual(expect.arrayContaining([
+      'hidden', 'sm:flex', 'border-l', 'sm:py-[5px]'
+    ]))
+    expect(rows[0]!.get('[data-testid="cloud-config-desktop-type"]').classes()).toEqual(expect.arrayContaining([
+      'hidden', 'sm:flex', 'border-l', 'sm:py-[5px]'
+    ]))
+    expect(rows[0]!.get('[data-testid="cloud-config-desktop-actions"]').classes()).toEqual(expect.arrayContaining([
+      'hidden', 'sm:flex', 'border-l', 'justify-end', 'sm:py-[5px]'
+    ]))
+    const actionButtons = rows[0]!.findAll('[data-testid^="cloud-config-desktop-"]')
+      .filter(item => {
+        const testId = item.attributes('data-testid')
+        return testId === 'cloud-config-desktop-copy-button' || testId === 'cloud-config-desktop-edit-button' || testId === 'cloud-config-desktop-delete-button'
+      })
+    expect(actionButtons.map(item => item.attributes('data-testid') ?? '')).toEqual([
+      'cloud-config-desktop-copy-button', 'cloud-config-desktop-edit-button', 'cloud-config-desktop-delete-button'
+    ])
     expect(mockedApiGet).toHaveBeenCalledWith('cloud/configs', {
       params: {
         page_size: 100,
@@ -305,6 +326,106 @@ describe('CloudConfig', () => {
     expect(wrapper.text()).toContain('Feature flag')
     expect(wrapper.text()).toContain('是')
     expect(wrapper.text()).toContain('welcome.text')
+  })
+
+  it('aligns the desktop config type divider to the search and filter midpoint', async () => {
+    setupCurrentApp()
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1280 })
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const rects: Record<string, DOMRect> = {
+        'list-search-field': DOMRect.fromRect({ x: 64, y: 121, width: 900, height: 36 }),
+        'list-search-filters': DOMRect.fromRect({ x: 972, y: 121, width: 291, height: 36 }),
+        'cloud-config-desktop-grid-container': DOMRect.fromRect({ x: 64, y: 174, width: 1199, height: 96 })
+      }
+      return rects[this.dataset.testid || ''] || DOMRect.fromRect()
+    })
+
+    const wrapper = await mountCloudConfig()
+
+    expect(wrapper.get('[data-testid="cloud-config-row"]').attributes('style')).toContain(
+      'grid-template-columns: 303px 243px 182px 88px 88px 295px;'
+    )
+  })
+
+  it('keeps the config type divider aligned at compact desktop widths', async () => {
+    setupCurrentApp()
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1024 })
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const rects: Record<string, DOMRect> = {
+        'list-search-field': DOMRect.fromRect({ x: 40, y: 121, width: 660, height: 36 }),
+        'list-search-filters': DOMRect.fromRect({ x: 708, y: 121, width: 276, height: 36 }),
+        'cloud-config-desktop-grid-container': DOMRect.fromRect({ x: 40, y: 174, width: 944, height: 96 })
+      }
+      return rects[this.dataset.testid || ''] || DOMRect.fromRect()
+    })
+
+    const wrapper = await mountCloudConfig()
+
+    expect(wrapper.get('[data-testid="cloud-config-row"]').attributes('style')).toContain(
+      'grid-template-columns: 203px 163px 122px 88px 88px 280px;'
+    )
+  })
+
+  it('aligns the type divider below the wide desktop breakpoint', async () => {
+    setupCurrentApp()
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 900 })
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const rects: Record<string, DOMRect> = {
+        'list-search-field': DOMRect.fromRect({ x: 20, y: 121, width: 630, height: 36 }),
+        'list-search-filters': DOMRect.fromRect({ x: 658, y: 121, width: 222, height: 36 }),
+        'cloud-config-desktop-grid-container': DOMRect.fromRect({ x: 20, y: 174, width: 860, height: 96 })
+      }
+      return rects[this.dataset.testid || ''] || DOMRect.fromRect()
+    })
+
+    const wrapper = await mountCloudConfig()
+
+    expect(wrapper.get('[data-testid="cloud-config-row"]').attributes('style')).toContain(
+      'grid-template-columns: 191px 153px 114px 88px 88px 226px;'
+    )
+  })
+
+  it('resyncs the desktop grid when the toolbar finishes laying out', async () => {
+    setupCurrentApp()
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1280 })
+    let controlsShareARow = false
+    const observers: Array<{ callback: ResizeObserverCallback, observedElements: Element[] }> = []
+    class MockResizeObserver {
+      readonly observedElements: Element[] = []
+      readonly callback: ResizeObserverCallback
+
+      constructor(callback: ResizeObserverCallback) {
+        this.callback = callback
+        observers.push(this)
+      }
+
+      observe = vi.fn((element: Element) => this.observedElements.push(element))
+      disconnect = vi.fn()
+      unobserve = vi.fn()
+    }
+    vi.stubGlobal('ResizeObserver', MockResizeObserver)
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const rects: Record<string, DOMRect> = {
+        'list-search-field': DOMRect.fromRect({ x: 64, y: 121, width: 900, height: 36 }),
+        'list-search-filters': DOMRect.fromRect({ x: 972, y: controlsShareARow ? 121 : 169, width: 291, height: 36 }),
+        'cloud-config-desktop-grid-container': DOMRect.fromRect({ x: 64, y: 174, width: 1199, height: 96 })
+      }
+      return rects[this.dataset.testid || ''] || DOMRect.fromRect()
+    })
+
+    const wrapper = await mountCloudConfig()
+
+    expect(wrapper.get('[data-testid="cloud-config-row"]').attributes('style')).toBeUndefined()
+    expect(observers).toHaveLength(1)
+    expect(observers[0]!.observedElements).toHaveLength(3)
+
+    controlsShareARow = true
+    observers[0]!.callback([], {} as ResizeObserver)
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="cloud-config-row"]').attributes('style')).toContain(
+      'grid-template-columns: 303px 243px 182px 88px 88px 295px;'
+    )
   })
 
   it('places an icon-only add action after the app selector on mobile', async () => {

@@ -1,5 +1,5 @@
 ﻿<script setup lang="ts">
-import { ref, computed, watch, onMounted } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button, TooltipButton } from '@/components/ui/button';
@@ -87,6 +87,11 @@ const loadError = ref('');
 const isRefreshing = ref(false);
 const searchQuery = ref('');
 const statusFilter = ref<ConfigStatusFilter>('all');
+const cloudConfigDesktopGridContainerRef = ref<HTMLElement | null>(null);
+const cloudConfigDesktopGridStyle = ref<Record<string, string>>({});
+const cloudConfigDesktopBreakpoint = 640;
+let cloudConfigDesktopGridObserver: ResizeObserver | null = null;
+let cloudConfigDesktopGridObservedTargets: HTMLElement[] = [];
 const statusOptions: Array<{ value: ConfigStatusFilter; label: string }> = [
     { value: 'all', label: '全部' },
     { value: 'active', label: '启用' },
@@ -181,6 +186,73 @@ const filteredConfigs = computed(() => {
         );
     });
 });
+
+const syncCloudConfigDesktopGrid = () => {
+    if (typeof window === 'undefined' || window.innerWidth < cloudConfigDesktopBreakpoint || !cloudConfigDesktopGridContainerRef.value) {
+        cloudConfigDesktopGridStyle.value = {};
+        return;
+    }
+
+    const searchField = document.querySelector<HTMLElement>('[data-testid="list-search-field"]');
+    const filters = document.querySelector<HTMLElement>('[data-testid="list-search-filters"]');
+    if (!searchField || !filters) {
+        cloudConfigDesktopGridStyle.value = {};
+        return;
+    }
+
+    const listRect = cloudConfigDesktopGridContainerRef.value.getBoundingClientRect();
+    const searchRect = searchField.getBoundingClientRect();
+    const filterRect = filters.getBoundingClientRect();
+    const controlsShareARow = Math.abs(searchRect.top - filterRect.top) < 2;
+    if (!controlsShareARow || listRect.width === 0) {
+        cloudConfigDesktopGridStyle.value = {};
+        return;
+    }
+
+    const typeDivider = (searchRect.right + filterRect.left) / 2 - listRect.left;
+    const statusWidth = 88;
+    const typeWidth = 88;
+    const informationWidth = typeDivider - statusWidth - typeWidth;
+    const actionsWidth = listRect.width - typeDivider;
+    if (informationWidth < 420 || actionsWidth < 64) {
+        cloudConfigDesktopGridStyle.value = {};
+        return;
+    }
+
+    const keyWidth = Math.round(informationWidth * (1.25 / 3));
+    const descriptionWidth = Math.round(informationWidth * (1 / 3));
+    const valueWidth = informationWidth - keyWidth - descriptionWidth;
+    cloudConfigDesktopGridStyle.value = {
+        gridTemplateColumns: `${keyWidth}px ${descriptionWidth}px ${valueWidth}px ${statusWidth}px ${typeWidth}px ${actionsWidth}px`
+    };
+};
+
+const observeCloudConfigDesktopGrid = () => {
+    if (typeof window === 'undefined' || window.innerWidth < cloudConfigDesktopBreakpoint || typeof ResizeObserver === 'undefined' || !cloudConfigDesktopGridContainerRef.value) {
+        return;
+    }
+
+    const searchField = document.querySelector<HTMLElement>('[data-testid="list-search-field"]');
+    const filters = document.querySelector<HTMLElement>('[data-testid="list-search-filters"]');
+    if (!searchField || !filters) {
+        return;
+    }
+
+    const targets = [cloudConfigDesktopGridContainerRef.value, searchField, filters];
+    if (cloudConfigDesktopGridObserver && targets.every(target => cloudConfigDesktopGridObservedTargets.includes(target))) {
+        return;
+    }
+
+    cloudConfigDesktopGridObserver?.disconnect();
+    cloudConfigDesktopGridObservedTargets = targets;
+    cloudConfigDesktopGridObserver = new ResizeObserver(syncCloudConfigDesktopGrid);
+    targets.forEach(target => cloudConfigDesktopGridObserver?.observe(target));
+};
+
+const syncAndObserveCloudConfigDesktopGrid = () => {
+    observeCloudConfigDesktopGrid();
+    syncCloudConfigDesktopGrid();
+};
 
 const openEditDialog = (config?: ConfigItem) => {
     if (config) {
@@ -285,9 +357,20 @@ watch(() => appStore.currentAppId, () => {
     checkModuleStatus();
     loadConfigs();
 });
+watch(configs, () => {
+    void nextTick(syncAndObserveCloudConfigDesktopGrid);
+}, { flush: 'post' });
 onMounted(() => {
     checkModuleStatus();
     loadConfigs();
+    window.addEventListener('resize', syncAndObserveCloudConfigDesktopGrid);
+    void nextTick(syncAndObserveCloudConfigDesktopGrid);
+});
+onUnmounted(() => {
+    window.removeEventListener('resize', syncAndObserveCloudConfigDesktopGrid);
+    cloudConfigDesktopGridObserver?.disconnect();
+    cloudConfigDesktopGridObserver = null;
+    cloudConfigDesktopGridObservedTargets = [];
 });
 </script>
 
@@ -412,20 +495,18 @@ onMounted(() => {
         />
         <Card class="shadow-none border-muted">
             <CardContent class="p-0">
-                <div class="divide-y">
+                <div ref="cloudConfigDesktopGridContainerRef" data-testid="cloud-config-desktop-grid-container" class="divide-y">
                     <div
                         v-for="config in filteredConfigs"
                         :key="config.id"
                         data-testid="cloud-config-row"
-                        class="group relative flex flex-col items-stretch justify-between gap-2 p-3 pr-11 transition-all duration-200 hover:bg-muted/30 hover:scale-[1.002] sm:flex-row sm:items-center sm:p-4 sm:pr-4"
+                        :style="cloudConfigDesktopGridStyle"
+                        class="group relative flex flex-col items-stretch justify-between gap-2 p-3 pr-11 transition-colors hover:bg-muted/30 sm:grid sm:grid-cols-[minmax(260px,1.25fr)_minmax(200px,1fr)_minmax(180px,0.75fr)_88px_88px_80px] sm:items-center sm:gap-0 sm:p-0"
                     >
-                        <div class="min-w-0 flex-1 space-y-1.5 sm:flex sm:items-center sm:space-x-4 sm:space-y-0">
-                            <div data-testid="cloud-config-mobile-header" class="flex min-w-0 items-start justify-between gap-3 sm:block sm:min-w-[200px]">
+                        <div class="min-w-0 space-y-1.5 sm:hidden">
+                            <div data-testid="cloud-config-mobile-header" class="flex min-w-0 items-start justify-between gap-3">
                                 <div class="flex min-w-0 items-center gap-2">
                                     <code class="min-w-0 truncate text-sm font-mono font-medium">{{ config.key }}</code>
-                                    <TooltipButton label="复制键名" variant="ghost" size="icon" class="hidden h-6 w-6 opacity-0 group-hover:opacity-100 sm:inline-flex" @click="copyKey(config.key)">
-                                        <Copy class="w-3 h-3" />
-                                    </TooltipButton>
                                 </div>
                                 <Badge
                                     data-testid="cloud-config-mobile-status"
@@ -434,16 +515,9 @@ onMounted(() => {
                                     {{ statusConfig[config.status].label }}
                                 </Badge>
                             </div>
-                            <Badge :class="cn('hidden text-[10px] h-5 sm:inline-flex', typeConfig[config.type]?.bg || 'bg-muted', typeConfig[config.type]?.color || 'text-muted-foreground')">
-                                {{ typeConfig[config.type]?.label || config.type }}
-                            </Badge>
-                            <Badge :class="cn('hidden text-[10px] h-5 sm:inline-flex', statusConfig[config.status].bg, statusConfig[config.status].color)">
-                                {{ statusConfig[config.status].label }}
-                            </Badge>
                             <p data-testid="cloud-config-mobile-description" class="line-clamp-1 text-xs text-muted-foreground sm:hidden">
                                 {{ config.description || '-' }}
                             </p>
-                            <span class="hidden text-sm text-muted-foreground truncate flex-1 sm:block">{{ config.description }}</span>
                         </div>
                         <div data-testid="cloud-config-mobile-meta" class="flex min-w-0 items-center gap-1.5 text-[10px] text-muted-foreground sm:hidden">
                             <span>v{{ config.version }}</span>
@@ -452,19 +526,36 @@ onMounted(() => {
                             <span>·</span>
                             <span>{{ typeConfig[config.type]?.label || config.type }}</span>
                         </div>
-                        <div class="hidden items-center space-x-4 sm:flex">
-                            <div class="text-right min-w-[120px]">
-                                <p class="text-sm font-medium">{{ formatValue(config) }}</p>
-                                <p class="text-[10px] text-muted-foreground">v{{ config.version }} · {{ formatDateTime(config.updated_at) }}</p>
-                            </div>
-                            <div class="flex items-center space-x-1">
-                                <TooltipButton data-testid="cloud-config-desktop-edit-button" label="编辑配置" variant="ghost" size="icon" class="hidden h-8 w-8 sm:inline-flex" @click="openEditDialog(config)">
-                                    <Edit class="w-4 h-4" />
-                                </TooltipButton>
-                                <TooltipButton data-testid="cloud-config-desktop-delete-button" label="删除配置" variant="ghost" size="icon" class="hidden h-8 w-8 text-destructive sm:inline-flex" @click="deleteConfig(config)">
-                                    <Trash2 class="w-4 h-4" />
-                                </TooltipButton>
-                            </div>
+                        <div data-testid="cloud-config-desktop-key" class="hidden min-w-0 items-center gap-2 px-3 sm:flex sm:py-[5px]">
+                            <code class="min-w-0 truncate font-mono text-sm font-medium">{{ config.key }}</code>
+                        </div>
+                        <div data-testid="cloud-config-desktop-description" class="hidden min-w-0 truncate border-l border-border/60 px-3 text-sm text-muted-foreground sm:block sm:py-[5px]">
+                            {{ config.description || '-' }}
+                        </div>
+                        <div data-testid="cloud-config-desktop-value" class="hidden min-w-0 border-l border-border/60 px-3 sm:block sm:py-[5px]">
+                            <p class="truncate text-sm font-medium text-foreground">{{ formatValue(config) }}</p>
+                            <p class="mt-0.5 truncate text-[10px] text-muted-foreground">v{{ config.version }} · {{ formatDateTime(config.updated_at) }}</p>
+                        </div>
+                        <div data-testid="cloud-config-desktop-status" class="hidden min-w-0 items-center justify-center border-l border-border/60 sm:flex sm:py-[5px]">
+                            <Badge :class="cn('h-5 shrink-0 text-[10px]', statusConfig[config.status].bg, statusConfig[config.status].color)">
+                                {{ statusConfig[config.status].label }}
+                            </Badge>
+                        </div>
+                        <div data-testid="cloud-config-desktop-type" class="hidden min-w-0 items-center justify-center border-l border-border/60 sm:flex sm:py-[5px]">
+                            <Badge :class="cn('h-5 shrink-0 text-[10px]', typeConfig[config.type]?.bg || 'bg-muted', typeConfig[config.type]?.color || 'text-muted-foreground')">
+                                {{ typeConfig[config.type]?.label || config.type }}
+                            </Badge>
+                        </div>
+                        <div data-testid="cloud-config-desktop-actions" class="hidden min-w-0 items-center justify-end gap-1 border-l border-border px-2 sm:flex sm:py-[5px]">
+                            <TooltipButton data-testid="cloud-config-desktop-copy-button" label="复制键名" variant="ghost" size="icon" class="hidden h-8 w-8 sm:inline-flex" @click="copyKey(config.key)">
+                                <Copy class="w-3 h-3" />
+                            </TooltipButton>
+                            <TooltipButton data-testid="cloud-config-desktop-edit-button" label="编辑配置" variant="ghost" size="icon" class="hidden h-8 w-8 sm:inline-flex" @click="openEditDialog(config)">
+                                <Edit class="w-4 h-4" />
+                            </TooltipButton>
+                            <TooltipButton data-testid="cloud-config-desktop-delete-button" label="删除配置" variant="ghost" size="icon" class="hidden h-8 w-8 text-destructive sm:inline-flex" @click="deleteConfig(config)">
+                                <Trash2 class="w-4 h-4" />
+                            </TooltipButton>
                         </div>
                         <div data-testid="cloud-config-mobile-actions" class="absolute right-2.5 top-2.5 sm:hidden" @click.stop>
                             <DropdownMenu>
