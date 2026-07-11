@@ -173,7 +173,7 @@ function appFilterActionButton(testId: string) {
 }
 
 function rowByText(wrapper: ReturnType<typeof mount>, ...texts: string[]) {
-  const row = wrapper.findAll('tr')
+  const row = wrapper.findAll('tr, [data-testid="cloud-storage-desktop-row"]')
     .find(item => texts.every(text => item.text().includes(text)))
   if (!row) throw new Error(`Row not found: ${texts.join(', ')}`)
   return row
@@ -301,6 +301,9 @@ describe('CloudStorage', () => {
     expect(wrapper.text()).toContain('公开')
     expect(wrapper.text()).toContain('下载 12')
     expect(wrapper.text()).toContain('manual.pdf')
+    expect(wrapper.get('[data-testid="cloud-storage-desktop-row"]').classes()).toContain(
+      'sm:grid-cols-[320px_140px_minmax(180px,1fr)_70px_74px_122px_76px]'
+    )
   })
 
   it('uses single-expand file cards on mobile without replacing the desktop table', async () => {

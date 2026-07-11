@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, watch, onMounted } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button, TooltipButton } from '@/components/ui/button';
@@ -91,6 +91,11 @@ const isRefreshing = ref(false);
 const syncing = ref(false);
 const searchQuery = ref('');
 const categoryFilter = ref<FileCategoryFilter>('all');
+const cloudStorageDesktopGridContainerRef = ref<HTMLElement | null>(null);
+const cloudStorageDesktopGridStyle = ref<Record<string, string>>({});
+let cloudStorageDesktopGridFrame: number | null = null;
+let cloudStorageDesktopGridObserver: ResizeObserver | null = null;
+let cloudStorageDesktopGridObservedTargets: HTMLElement[] = [];
 const expandedMobileFileId = ref<string | null>(null);
 
 const toggleMobileFile = (fileId: string) => {
@@ -205,6 +210,55 @@ const filteredFiles = computed(() => {
         ].some(field => field.toLowerCase().includes(keyword));
     });
 });
+
+const syncCloudStorageDesktopGrid = () => {
+    if (typeof window === 'undefined' || window.innerWidth < 640 || !cloudStorageDesktopGridContainerRef.value) {
+        cloudStorageDesktopGridStyle.value = {};
+        return;
+    }
+    const searchField = document.querySelector<HTMLElement>('[data-testid="list-search-field"]');
+    const filters = document.querySelector<HTMLElement>('[data-testid="list-search-filters"]');
+    if (!searchField || !filters) return;
+    const listRect = cloudStorageDesktopGridContainerRef.value.getBoundingClientRect();
+    const searchRect = searchField.getBoundingClientRect();
+    const filterRect = filters.getBoundingClientRect();
+    if (listRect.width === 0) return;
+    const categoryDivider = (searchRect.right + filterRect.left) / 2 - listRect.left;
+    const fileWidth = 320;
+    const typeWidth = 140;
+    const categoryWidth = 70;
+    const sizeWidth = 74;
+    const updatedWidth = 122;
+    const pathWidth = categoryDivider - fileWidth - typeWidth;
+    const actionsWidth = listRect.width - categoryDivider - categoryWidth - sizeWidth - updatedWidth;
+    if (pathWidth < 180 || actionsWidth < 56) return;
+    cloudStorageDesktopGridStyle.value = { gridTemplateColumns: `${fileWidth}px ${typeWidth}px ${Math.round(pathWidth * 100) / 100}px ${categoryWidth}px ${sizeWidth}px ${updatedWidth}px ${actionsWidth}px` };
+};
+
+const scheduleCloudStorageDesktopGridSync = () => {
+    if (typeof window === 'undefined' || cloudStorageDesktopGridFrame !== null) return;
+    observeCloudStorageDesktopGrid();
+    cloudStorageDesktopGridFrame = window.requestAnimationFrame(() => {
+        cloudStorageDesktopGridFrame = null;
+        syncCloudStorageDesktopGrid();
+    });
+};
+
+const observeCloudStorageDesktopGrid = () => {
+    if (typeof window === 'undefined' || window.innerWidth < 640 || typeof ResizeObserver === 'undefined' || !cloudStorageDesktopGridContainerRef.value) return;
+    const searchField = document.querySelector<HTMLElement>('[data-testid="list-search-field"]');
+    const filters = document.querySelector<HTMLElement>('[data-testid="list-search-filters"]');
+    if (!searchField || !filters) return;
+    const targets = [cloudStorageDesktopGridContainerRef.value, searchField, filters];
+    if (cloudStorageDesktopGridObserver && targets.every(target => cloudStorageDesktopGridObservedTargets.includes(target))) return;
+    cloudStorageDesktopGridObserver?.disconnect();
+    cloudStorageDesktopGridObservedTargets = targets;
+    cloudStorageDesktopGridObserver = new ResizeObserver(() => {
+        syncCloudStorageDesktopGrid();
+        scheduleCloudStorageDesktopGridSync();
+    });
+    targets.forEach(target => cloudStorageDesktopGridObserver?.observe(target));
+};
 
 const detailDialogOpen = ref(false);
 const editDialogOpen = ref(false);
@@ -330,9 +384,26 @@ watch(() => appStore.currentAppId, () => {
     loadFiles();
 });
 
+watch(files, () => {
+    void nextTick(scheduleCloudStorageDesktopGridSync);
+}, { flush: 'post' });
+
 onMounted(() => {
     checkModuleStatus();
     loadFiles();
+    window.addEventListener('resize', scheduleCloudStorageDesktopGridSync);
+    void nextTick(scheduleCloudStorageDesktopGridSync);
+});
+
+onUnmounted(() => {
+    window.removeEventListener('resize', scheduleCloudStorageDesktopGridSync);
+    cloudStorageDesktopGridObserver?.disconnect();
+    cloudStorageDesktopGridObserver = null;
+    cloudStorageDesktopGridObservedTargets = [];
+    if (cloudStorageDesktopGridFrame !== null) {
+        window.cancelAnimationFrame(cloudStorageDesktopGridFrame);
+        cloudStorageDesktopGridFrame = null;
+    }
 });
 </script>
 
@@ -511,47 +582,22 @@ onMounted(() => {
 
             <Card data-testid="cloud-storage-desktop-table" class="hidden border-muted shadow-none sm:block">
             <CardContent class="p-0">
-                <div class="overflow-x-auto">
-                <table class="w-full">
-                    <thead class="bg-muted/30">
-                        <tr class="text-xs text-muted-foreground">
-                            <th class="text-left p-3 font-medium">文件</th>
-                            <th class="text-center p-3 font-medium">分类</th>
-                            <th class="text-center p-3 font-medium">大小</th>
-                            <th class="text-center p-3 font-medium">类型</th>
-                            <th class="text-left p-3 font-medium">路径</th>
-                            <th class="text-center p-3 font-medium">更新时间</th>
-                            <th class="text-right p-3 font-medium">操作</th>
-                        </tr>
-                    </thead>
-                    <tbody class="divide-y">
-                        <tr v-for="file in filteredFiles" :key="file.id" class="hover:bg-muted/30 transition-colors">
-                            <td class="p-3 min-w-[220px]">
-                                <div class="flex items-center space-x-3">
-                                    <div :class="cn('w-9 h-9 rounded-lg flex items-center justify-center', getCategoryMeta(file.category).bg)">
-                                        <component :is="getCategoryMeta(file.category).icon" :class="cn('w-4 h-4', getCategoryMeta(file.category).color)" />
+                <div ref="cloudStorageDesktopGridContainerRef" class="divide-y">
+                        <div v-for="file in filteredFiles" :key="file.id" data-testid="cloud-storage-desktop-row" :style="cloudStorageDesktopGridStyle" class="grid items-center transition-colors hover:bg-muted/30 sm:grid-cols-[320px_140px_minmax(180px,1fr)_70px_74px_122px_76px]">
+                            <div class="min-w-0 px-3 py-2">
+                                <div class="flex min-w-0 items-center gap-2.5">
+                                    <div :class="cn('flex h-8 w-8 shrink-0 items-center justify-center rounded-md', getCategoryMeta(file.category).bg)">
+                                        <component :is="getCategoryMeta(file.category).icon" :class="cn('h-4 w-4', getCategoryMeta(file.category).color)" />
                                     </div>
-                                    <div class="min-w-0">
-                                        <p class="font-medium text-sm truncate">{{ file.name }}</p>
-                                        <div class="flex items-center gap-2 mt-0.5">
-                                            <Badge v-if="file.is_public" class="text-[10px] h-4 bg-emerald-500/10 text-emerald-600">公开</Badge>
-                                            <span class="text-[10px] text-muted-foreground">下载 {{ file.download_count }}</span>
-                                        </div>
-                                    </div>
+                                    <div class="min-w-0"><p class="truncate text-sm font-semibold">{{ file.name }}</p><p class="mt-0.5 truncate text-[10px] text-muted-foreground">{{ file.is_public ? '公开存档' : '私有存档' }} · 下载 {{ file.download_count }}</p></div>
                                 </div>
-                            </td>
-                            <td class="p-3 text-center">
-                                <Badge :class="cn('text-[10px] h-5', getCategoryMeta(file.category).bg, getCategoryMeta(file.category).color)">
-                                    {{ getCategoryMeta(file.category).label }}
-                                </Badge>
-                            </td>
-                            <td class="p-3 text-center text-sm">{{ formatSize(file.size) }}</td>
-                            <td class="p-3 text-center text-xs text-muted-foreground">{{ file.type }}</td>
-                            <td class="p-3 max-w-[320px]">
-                                <p class="text-xs font-mono truncate">{{ file.path }}</p>
-                            </td>
-                            <td class="p-3 text-center text-xs text-muted-foreground">{{ formatDateTime(file.updated_at || file.created_at) }}</td>
-                            <td class="p-3 text-right">
+                            </div>
+                            <div class="truncate border-l border-border/60 px-2 py-2 text-center text-xs text-muted-foreground">{{ file.type }}</div>
+                            <div class="truncate border-l border-border/60 px-3 py-2 font-mono text-xs">{{ file.path }}</div>
+                            <div class="flex justify-center border-l border-border/60 py-2"><Badge :class="cn('h-5 text-[10px]', getCategoryMeta(file.category).bg, getCategoryMeta(file.category).color)">{{ getCategoryMeta(file.category).label }}</Badge></div>
+                            <div class="border-l border-border/60 py-2 text-center text-sm">{{ formatSize(file.size) }}</div>
+                            <div class="border-l border-border/60 px-2 py-2 text-center text-xs text-muted-foreground">{{ formatDateTime(file.updated_at || file.created_at) }}</div>
+                            <div class="flex justify-end border-l border-border/60 p-3 py-2">
                                 <DropdownMenu>
                                     <TooltipDropdownMenuTriggerButton label="更多操作" class="h-8 w-8">
                                         <MoreHorizontal class="w-4 h-4" />
@@ -580,11 +626,9 @@ onMounted(() => {
                                         </DropdownMenuItem>
                                     </DropdownMenuContent>
                                 </DropdownMenu>
-                            </td>
-                        </tr>
-                    </tbody>
-                </table>
-            </div>
+                            </div>
+                        </div>
+                </div>
             </CardContent>
         </Card>
         </div>
