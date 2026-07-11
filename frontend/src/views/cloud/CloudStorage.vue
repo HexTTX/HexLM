@@ -714,17 +714,17 @@ onUnmounted(() => {
     </Dialog>
 
     <Dialog :open="editDialogOpen" @update:open="v => editDialogOpen = v">
-        <DialogContent class="max-w-[620px]" v-if="viewingFile">
-            <DialogHeader class="max-sm:space-y-0">
-                <DialogTitle class="flex items-center">
+        <DialogContent data-testid="cloud-storage-edit-content" class="max-w-[620px] sm:max-w-[560px] sm:gap-3" v-if="viewingFile">
+            <DialogHeader class="max-sm:space-y-0 sm:space-y-1">
+                <DialogTitle class="flex items-center text-base font-semibold">
                     <Pencil class="w-5 h-5 mr-2 text-primary" />
                     编辑文件信息
                 </DialogTitle>
                 <DialogDescription data-testid="cloud-storage-edit-description" class="max-sm:hidden">调整文件名称和分类，不会修改实际文件内容。</DialogDescription>
             </DialogHeader>
-            <div class="max-h-[72vh] space-y-3 overflow-y-auto pr-1">
-                <div data-testid="cloud-storage-edit-form-section" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-3 sm:pt-6">
-                    <div class="grid gap-2 sm:grid-cols-[minmax(0,1fr)_180px]">
+            <div class="max-h-[72vh] space-y-3 overflow-y-auto pr-1 sm:overflow-visible sm:pr-0">
+                <div data-testid="cloud-storage-edit-form-section" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-3 sm:rounded-none sm:border-x-0 sm:border-b-0 sm:border-t sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-3">
+                    <div data-testid="cloud-storage-edit-form-grid" class="grid gap-2 sm:grid-cols-[minmax(0,1fr)_160px] sm:gap-3">
                         <div class="space-y-1.5">
                             <Label class="block text-xs font-bold opacity-70 uppercase">文件名称</Label>
                             <Input v-model="editingFile.name" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" placeholder="输入文件名称" />
@@ -743,12 +743,9 @@ onUnmounted(() => {
                             </Select>
                         </div>
                     </div>
-                    <span data-testid="cloud-storage-edit-section-label" class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary max-sm:hidden">
-                        文件信息
-                    </span>
                 </div>
             </div>
-            <DialogFooter>
+            <DialogFooter data-testid="cloud-storage-edit-footer" class="sm:pt-0">
                 <Button variant="outline" @click="editDialogOpen = false">取消</Button>
                 <Button @click="saveFile">保存</Button>
             </DialogFooter>

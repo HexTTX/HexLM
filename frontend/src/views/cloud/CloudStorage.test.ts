@@ -448,20 +448,39 @@ describe('CloudStorage', () => {
     expect(Array.from(timeGrid?.classList ?? [])).toEqual(expect.arrayContaining(['sm:grid', 'sm:grid-cols-2', 'sm:gap-6', 'sm:space-y-0']))
   })
 
-  it('compacts the edit dialog header and form on mobile', async () => {
+  it('keeps the mobile edit panel and uses a compact unframed desktop form', async () => {
     setupCurrentApp()
     const wrapper = await mountCloudStorage()
 
     await menuButton(rowByText(wrapper, 'logo.png', '/public/logo.png'), '编辑信息').trigger('click')
 
     const editDialog = document.body
+    const editContent = editDialog.querySelector('[data-testid="cloud-storage-edit-content"]')
     const description = editDialog.querySelector('[data-testid="cloud-storage-edit-description"]')
     const formSection = editDialog.querySelector('[data-testid="cloud-storage-edit-form-section"]')
-    const sectionLabel = editDialog.querySelector('[data-testid="cloud-storage-edit-section-label"]')
+    const formGrid = editDialog.querySelector('[data-testid="cloud-storage-edit-form-grid"]')
+    const footer = editDialog.querySelector('[data-testid="cloud-storage-edit-footer"]')
 
+    expect(Array.from(editContent?.classList ?? [])).toEqual(expect.arrayContaining(['sm:max-w-[560px]', 'sm:gap-3']))
     expect(Array.from(description?.classList ?? [])).toContain('max-sm:hidden')
-    expect(Array.from(formSection?.classList ?? [])).toEqual(expect.arrayContaining(['pt-3', 'sm:pt-6']))
-    expect(Array.from(sectionLabel?.classList ?? [])).toContain('max-sm:hidden')
+    expect(Array.from(formSection?.classList ?? [])).toEqual(expect.arrayContaining([
+      'rounded-lg',
+      'border',
+      'px-3',
+      'pb-3',
+      'pt-3',
+      'sm:rounded-none',
+      'sm:border-x-0',
+      'sm:border-b-0',
+      'sm:border-t',
+      'sm:bg-transparent',
+      'sm:px-0',
+      'sm:pb-0',
+      'sm:pt-3'
+    ]))
+    expect(Array.from(formGrid?.classList ?? [])).toEqual(expect.arrayContaining(['sm:grid-cols-[minmax(0,1fr)_160px]', 'sm:gap-3']))
+    expect(Array.from(footer?.classList ?? [])).toContain('sm:pt-0')
+    expect(editDialog.querySelector('[data-testid="cloud-storage-edit-section-label"]')).toBeNull()
   })
 
   it('validates and updates file metadata', async () => {
