@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { Ban, CheckSquare, Clock, Eye, KeyRound, Mail, Monitor, MoreHorizontal, RefreshCw, Square, Zap } from 'lucide-vue-next';
+import { Ban, CheckSquare, Clock, Eye, Globe, KeyRound, Mail, Monitor, MoreHorizontal, RefreshCw, Square, Zap } from 'lucide-vue-next';
 import { Badge } from '@/components/ui/badge';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, TooltipDropdownMenuTriggerButton } from '@/components/ui/dropdown-menu';
 import IdenticonAvatar from '@/components/IdenticonAvatar.vue';
+import IPLocationText from '@/components/IPLocationText.vue';
 import { cn } from '@/lib/utils';
 import { formatDateTime, formatTime } from '@/utils/formatters';
 import type { LicenseUser } from '@/types';
@@ -37,42 +38,52 @@ const handleRowClick = () => {
     <div
         data-testid="license-user-row"
         @click="handleRowClick"
-        :aria-expanded="isMobileSummaryExpanded"
+        :aria-expanded="!isManageMode && isMobileSummaryExpanded"
         :class="cn(
-            'px-3 py-2.5 hover:bg-muted/30 transition-colors',
+            'px-3 py-2.5 hover:bg-muted/30 transition-colors lg:px-0 lg:py-0',
             isManageMode && 'cursor-pointer',
-            !isManageMode && 'max-sm:cursor-pointer',
+            !isManageMode && 'max-lg:cursor-pointer',
             isManageMode && isSelected && 'bg-primary/5 border-l-4 border-l-primary'
         )"
     >
-        <div data-testid="user-row-grid" class="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 text-sm sm:grid-cols-[minmax(220px,1.15fr)_minmax(150px,0.75fr)_minmax(170px,0.8fr)_minmax(190px,0.95fr)_40px] sm:divide-x sm:divide-border/60 sm:gap-0 max-sm:items-start max-sm:gap-y-2">
-            <div data-testid="user-desktop-identity" class="hidden min-w-0 items-center gap-2 p-3 sm:flex">
+        <div data-testid="user-row-grid" class="grid grid-cols-[32px_minmax(0,1fr)_auto] items-center gap-3 text-sm lg:grid-cols-[minmax(220px,1fr)_140px_minmax(220px,1fr)_68px_minmax(190px,347px)_83px] lg:divide-x lg:divide-border/60 lg:gap-0 max-lg:items-start max-lg:gap-y-2">
+            <div data-testid="user-desktop-identity" class="hidden min-w-0 items-center gap-2 p-3 lg:flex lg:py-2">
                 <span v-if="isManageMode" class="flex h-6 w-5 shrink-0 items-center justify-center">
                     <component :is="isSelected ? CheckSquare : Square" :class="cn('h-5 w-5', isSelected ? 'text-primary' : 'text-muted-foreground')" />
                 </span>
                 <IdenticonAvatar :seed="user.id" size="sm" :label="`${user.username || user.id}头像`" />
                 <div class="min-w-0">
                     <p class="truncate font-semibold text-foreground">{{ user.username }}</p>
-                    <p class="mt-0.5 flex min-w-0 items-center gap-1 truncate text-xs text-muted-foreground">
+                    <p data-testid="user-desktop-identity-email" class="mt-0.5 flex min-w-0 items-center gap-1 truncate text-xs text-muted-foreground lg:hidden">
                         <Mail class="h-3 w-3 shrink-0" /> {{ user.email || '未设置邮箱' }}
                     </p>
                 </div>
             </div>
-            <div data-testid="user-desktop-access" class="hidden min-w-0 space-y-1 p-3 sm:block">
+            <div data-testid="user-desktop-region" class="hidden min-w-0 items-center justify-center gap-1 p-3 text-xs text-muted-foreground lg:flex lg:justify-center lg:py-2">
+                <Globe class="h-3.5 w-3.5 shrink-0" />
+                <IPLocationText
+                    :ip="user.last_login_ip"
+                    :location="user.last_login_location"
+                    :carrier="user.last_login_carrier"
+                    location-only
+                    class="px-0 py-0 font-sans text-xs"
+                />
+            </div>
+            <div data-testid="user-desktop-benefits" class="hidden min-w-0 lg:grid lg:grid-cols-2 lg:divide-x lg:divide-border/60 lg:p-0">
+                <p class="flex min-w-0 items-center px-3 py-3 text-sm text-blue-600 lg:justify-center lg:py-2"><Clock class="mr-1 h-3.5 w-3.5 shrink-0" />{{ formatTime(user.balance_time) }}</p>
+                <p class="flex min-w-0 items-center px-3 py-3 text-sm text-green-600 lg:justify-center lg:py-2"><Zap class="mr-1 h-3.5 w-3.5 shrink-0" />{{ user.balance_points }} 点</p>
+            </div>
+            <div data-testid="user-desktop-access" class="hidden min-w-0 p-3 lg:flex lg:items-center lg:justify-center lg:py-2">
                 <Badge :class="cn('h-5 text-[10px]', userStatusConfig[user.status]?.bg, userStatusConfig[user.status]?.color)">
                     {{ userStatusConfig[user.status]?.label || user.status }}
                 </Badge>
-                <p class="truncate text-xs text-muted-foreground">{{ user.vip_level > 0 ? (vipLabels[user.vip_level] || `VIP${user.vip_level}`) : '普通用户' }}</p>
             </div>
-            <div data-testid="user-desktop-benefits" class="hidden min-w-0 space-y-1 p-3 sm:block">
-                <p class="flex items-center text-sm text-blue-600"><Clock class="mr-1 h-3.5 w-3.5" />{{ formatTime(user.balance_time) }}</p>
-                <p class="flex items-center text-xs text-green-600"><Zap class="mr-1 h-3.5 w-3.5" />{{ user.balance_points }} 点</p>
-            </div>
-            <div data-testid="user-desktop-activity" class="hidden min-w-0 space-y-1 p-3 sm:block">
+            <div data-testid="user-desktop-activity" class="hidden min-w-0 p-3 lg:block lg:py-2">
                 <p class="flex items-center truncate text-xs text-muted-foreground"><Monitor class="mr-1 h-3.5 w-3.5 shrink-0" />{{ user.device_id || '未绑定设备' }}</p>
-                <p class="truncate text-xs text-muted-foreground">{{ user.last_login_at ? `最近登录 ${formatDateTime(user.last_login_at)}` : '从未登录' }}</p>
+                <p class="hidden truncate text-xs text-muted-foreground">{{ user.last_login_at ? `最近登录 ${formatDateTime(user.last_login_at)}` : '从未登录' }}</p>
             </div>
-            <div v-if="!isManageMode" data-testid="user-desktop-actions" class="hidden justify-self-end p-3 sm:block" @click.stop>
+
+            <div v-if="!isManageMode" data-testid="user-desktop-actions" class="hidden p-3 lg:flex lg:items-center lg:justify-end lg:py-2" @click.stop>
                 <DropdownMenu>
                     <TooltipDropdownMenuTriggerButton label="更多操作" class="h-8 w-8 text-muted-foreground hover:text-foreground">
                         <MoreHorizontal class="w-4 h-4" />
@@ -85,9 +96,18 @@ const handleRowClick = () => {
                     </DropdownMenuContent>
                 </DropdownMenu>
             </div>
-            <div v-else class="hidden h-8 w-8 sm:block" aria-hidden="true" />
+            <div v-else class="hidden h-8 w-8 lg:block" aria-hidden="true" />
 
-            <div data-testid="user-avatar-cell" class="flex items-center gap-2 max-sm:self-start sm:hidden">
+            <Transition name="list-row-mobile-summary">
+                <div v-if="!isManageMode && isMobileSummaryExpanded" data-testid="user-desktop-summary-panel" class="hidden border-t border-border/60 text-xs text-muted-foreground lg:col-span-6 lg:grid lg:grid-cols-[minmax(220px,1fr)_140px_minmax(220px,1fr)_68px_minmax(190px,347px)_83px] lg:gap-0">
+                    <p data-testid="user-desktop-summary-email" class="min-w-0 truncate px-3 py-2.5"><span class="mr-1 text-muted-foreground/70">邮箱</span>{{ user.email || '未设置邮箱' }}</p>
+                    <p data-testid="user-desktop-summary-vip" class="min-w-0 truncate px-3 py-2.5 lg:col-start-2 lg:text-center"><span class="mr-1 text-muted-foreground/70">会员</span>{{ user.vip_level > 0 ? (vipLabels[user.vip_level] || `VIP${user.vip_level}`) : '普通用户' }}</p>
+                    <p data-testid="user-desktop-summary-last-login" class="min-w-0 truncate px-3 py-2.5 lg:col-start-3 lg:text-center"><span class="mr-1 text-muted-foreground/70">最近登录</span>{{ user.last_login_at ? formatDateTime(user.last_login_at) : '从未登录' }}</p>
+                    <p data-testid="user-desktop-summary-id" class="min-w-0 truncate px-3 py-2.5 lg:col-start-5"><span class="mr-1 text-muted-foreground/70">用户 ID</span>{{ user.id }}</p>
+                </div>
+            </Transition>
+
+            <div data-testid="user-avatar-cell" class="flex items-center gap-2 max-lg:col-start-1 max-lg:row-start-1 max-lg:justify-self-start max-lg:self-start lg:hidden">
                 <Transition name="list-row-select-fade">
                     <div
                         v-if="isManageMode"
@@ -113,7 +133,7 @@ const handleRowClick = () => {
                 />
             </div>
 
-            <div data-testid="user-name-cell" class="min-w-0 sm:hidden">
+            <div data-testid="user-name-cell" class="min-w-0 max-lg:col-start-2 max-lg:row-start-1 lg:hidden">
                 <div class="flex min-w-0 items-center gap-2">
                     <span class="truncate font-semibold text-foreground">{{ user.username }}</span>
                 </div>
@@ -123,43 +143,43 @@ const handleRowClick = () => {
                 </div>
             </div>
 
-            <div data-testid="user-email-cell" class="flex min-w-0 items-center text-muted-foreground sm:hidden">
+            <div data-testid="user-email-cell" class="flex min-w-0 items-center text-muted-foreground max-lg:col-span-3 max-lg:col-start-1 max-lg:row-start-2 lg:hidden">
                 <Mail class="mr-1.5 h-3.5 w-3.5 shrink-0" />
                 <span class="truncate">{{ user.email || '未设置' }}</span>
             </div>
 
-            <div data-testid="user-badge-cell" class="sm:hidden">
+            <div data-testid="user-badge-cell" class="hidden lg:hidden">
                 <Badge v-if="user.vip_level > 0" variant="outline" class="h-5 text-[10px] text-amber-600 border-amber-500/30">
                     {{ vipLabels[user.vip_level] || `VIP${user.vip_level}` }}
                 </Badge>
                 <span v-else class="text-xs text-muted-foreground">-</span>
             </div>
 
-            <div data-testid="user-status-cell" class="sm:hidden">
+            <div data-testid="user-status-cell" class="hidden lg:hidden">
                 <Badge :class="cn('h-5 text-[10px]', userStatusConfig[user.status]?.bg, userStatusConfig[user.status]?.color)">
                     {{ userStatusConfig[user.status]?.label || user.status }}
                 </Badge>
             </div>
 
-            <div data-testid="user-time-cell" class="flex items-center text-blue-600 sm:hidden">
+            <div data-testid="user-time-cell" class="hidden items-center text-blue-600 lg:hidden">
                 <Clock class="mr-1 h-3.5 w-3.5 shrink-0" />
                 <span class="truncate">{{ formatTime(user.balance_time) }}</span>
             </div>
 
-            <div data-testid="user-points-cell" class="flex items-center text-green-600 sm:hidden">
+            <div data-testid="user-points-cell" class="hidden items-center text-green-600 lg:hidden">
                 <Zap class="mr-1 h-3.5 w-3.5 shrink-0" />
                 <span class="truncate">{{ user.balance_points }} 点</span>
             </div>
 
-            <div data-testid="user-last-login-cell" class="truncate text-xs text-muted-foreground sm:hidden">
+            <div data-testid="user-last-login-cell" class="hidden truncate text-xs text-muted-foreground lg:hidden">
                 {{ user.last_login_at ? formatDateTime(user.last_login_at) : '从未登录' }}
             </div>
 
-            <div data-testid="user-actions-cell" class="flex justify-end max-sm:col-start-3 max-sm:row-start-1 max-sm:items-start max-sm:gap-1 sm:hidden" @click.stop>
-                <div data-testid="user-mobile-actions" class="hidden items-center justify-end gap-1 max-sm:flex">
+            <div data-testid="user-actions-cell" class="flex justify-end max-lg:col-start-3 max-lg:row-start-1 max-lg:items-start max-lg:gap-1 lg:hidden" @click.stop>
+                <div data-testid="user-mobile-actions" class="hidden items-center justify-end gap-1 max-lg:flex">
                     <Badge
                         data-testid="user-mobile-status-badge"
-                        :class="cn('hidden h-5 shrink-0 text-[10px]', 'max-sm:inline-flex', userStatusConfig[user.status]?.bg, userStatusConfig[user.status]?.color)"
+                        :class="cn('hidden h-5 shrink-0 text-[10px]', 'max-lg:inline-flex', userStatusConfig[user.status]?.bg, userStatusConfig[user.status]?.color)"
                     >
                         {{ userStatusConfig[user.status]?.label || user.status }}
                     </Badge>
@@ -201,13 +221,13 @@ const handleRowClick = () => {
                 </Transition>
             </div>
 
-            <div data-testid="user-mobile-contact" class="hidden min-w-0 items-center gap-2 text-xs text-muted-foreground max-sm:col-span-3 max-sm:flex">
+            <div data-testid="user-mobile-contact" class="hidden min-w-0 items-center gap-2 text-xs text-muted-foreground lg:hidden">
                 <Mail class="mr-1.5 h-3.5 w-3.5 shrink-0" />
                 <span class="truncate">{{ user.email || '未设置' }}</span>
             </div>
 
             <Transition name="list-row-mobile-summary">
-                <div v-if="isMobileSummaryExpanded" data-testid="user-mobile-summary-panel" class="hidden rounded-lg bg-background/45 px-2.5 py-2 max-sm:col-span-3 max-sm:block">
+                <div v-if="isMobileSummaryExpanded" data-testid="user-mobile-summary-panel" class="hidden rounded-lg bg-background/45 px-2.5 py-2 max-lg:col-span-3 max-lg:block">
                     <div data-testid="user-mobile-summary-vip" class="mb-1.5 flex min-w-0 items-center justify-between gap-2 text-xs text-muted-foreground">
                         <span class="shrink-0">会员</span>
                         <Badge v-if="user.vip_level > 0" data-testid="user-mobile-vip-badge" variant="outline" class="h-5 shrink-0 text-[10px] text-amber-600 border-amber-500/30">
@@ -217,7 +237,7 @@ const handleRowClick = () => {
                             普通用户
                         </Badge>
                     </div>
-                    <div data-testid="user-mobile-balance-grid" class="hidden gap-2 max-sm:grid max-sm:grid-cols-2">
+                    <div data-testid="user-mobile-balance-grid" class="hidden gap-2 max-lg:grid max-lg:grid-cols-2">
                         <div data-testid="user-mobile-balance-points" class="flex min-w-0 items-center justify-between gap-2 rounded-md bg-background/35 px-2 py-1.5">
                             <span class="shrink-0 text-[11px] text-muted-foreground">点数</span>
                             <span class="flex min-w-0 items-center text-green-600">

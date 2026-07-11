@@ -760,14 +760,16 @@ describe('UserList', () => {
       email: 'alpha@example.com',
       balance_time: 1440,
       balance_points: 30,
-      device_id: 'device-a'
+      device_id: 'device-a',
+      last_login_ip: '203.0.113.7',
+      last_login_location: '广西玉林'
     }
     const wrapper = mount(UserListRowItem, {
       props: {
         user: rowUser,
         isManageMode: false,
         isSelected: false,
-        isMobileSummaryExpanded: true
+        isMobileSummaryExpanded: false
       }
     })
 
@@ -780,48 +782,84 @@ describe('UserList', () => {
     expect(wrapper.text()).toContain('30 点')
     expect(wrapper.find('[data-testid="license-user-row"]').exists()).toBe(true)
     expect(wrapper.get('[data-testid="user-row-grid"]').classes()).toEqual(expect.arrayContaining([
-      'sm:grid-cols-[minmax(220px,1.15fr)_minmax(150px,0.75fr)_minmax(170px,0.8fr)_minmax(190px,0.95fr)_40px]',
-      'sm:divide-x',
-      'max-sm:items-start',
-      'max-sm:gap-y-2'
+      'grid-cols-[32px_minmax(0,1fr)_auto]',
+      'lg:grid-cols-[minmax(220px,1fr)_140px_minmax(220px,1fr)_68px_minmax(190px,347px)_83px]',
+      'lg:divide-x',
+      'max-lg:items-start',
+      'max-lg:gap-y-2'
     ]))
-    expect(wrapper.get('[data-testid="user-desktop-identity"]').classes()).toEqual(expect.arrayContaining(['hidden', 'sm:flex']))
+    expect(wrapper.get('[data-testid="user-desktop-identity"]').classes()).toEqual(expect.arrayContaining(['hidden', 'lg:flex', 'lg:py-2']))
     expect(wrapper.get('[data-testid="user-desktop-access"]').text()).toContain('正常')
+    expect(wrapper.get('[data-testid="user-desktop-access"]').classes()).toEqual(expect.arrayContaining([
+      'lg:flex', 'lg:justify-center'
+    ]))
+    expect(wrapper.get('[data-testid="user-desktop-region"]').text()).toContain('广西玉林')
+    expect(wrapper.get('[data-testid="user-desktop-region"]').classes()).toEqual(expect.arrayContaining([
+      'hidden', 'lg:flex', 'lg:justify-center'
+    ]))
     expect(wrapper.get('[data-testid="user-desktop-benefits"]').text()).toContain('30 点')
+    expect(wrapper.get('[data-testid="user-desktop-benefits"]').classes()).toEqual(expect.arrayContaining([
+      'lg:grid', 'lg:grid-cols-2', 'lg:divide-x'
+    ]))
     expect(wrapper.get('[data-testid="user-desktop-activity"]').text()).toContain('2026')
+    expect(wrapper.get('[data-testid="user-desktop-actions"]').classes()).toEqual(expect.arrayContaining([
+      'lg:flex', 'lg:justify-end', 'lg:py-2'
+    ]))
     expect(wrapper.find('[data-testid="user-avatar-cell"]').exists()).toBe(true)
     expect(wrapper.get('[data-testid="user-email-cell"]').classes()).toEqual(expect.arrayContaining([
-      'sm:hidden'
+      'lg:hidden', 'max-lg:col-span-3', 'max-lg:row-start-2'
+    ]))
+    expect(wrapper.get('[data-testid="user-avatar-cell"]').classes()).toEqual(expect.arrayContaining([
+      'max-lg:col-start-1', 'max-lg:row-start-1'
+    ]))
+    expect(wrapper.get('[data-testid="user-name-cell"]').classes()).toEqual(expect.arrayContaining([
+      'max-lg:col-start-2', 'max-lg:row-start-1'
     ]))
     expect(wrapper.get('[data-testid="user-status-cell"]').classes()).toEqual(expect.arrayContaining([
-      'sm:hidden'
+      'lg:hidden'
     ]))
     expect(wrapper.get('[data-testid="user-time-cell"]').classes()).toEqual(expect.arrayContaining([
-      'sm:hidden'
+      'lg:hidden'
     ]))
     expect(wrapper.get('[data-testid="user-points-cell"]').classes()).toEqual(expect.arrayContaining([
-      'sm:hidden'
+      'lg:hidden'
     ]))
     expect(wrapper.get('[data-testid="user-last-login-cell"]').classes()).toEqual(expect.arrayContaining([
-      'sm:hidden'
+      'lg:hidden'
     ]))
-    expect(wrapper.get('[data-testid="user-mobile-actions"]').classes()).toEqual(expect.arrayContaining(['hidden', 'max-sm:flex']))
-    expect(wrapper.get('[data-testid="user-mobile-status-badge"]').classes()).toEqual(expect.arrayContaining(['max-sm:inline-flex']))
-    expect(wrapper.get('[data-testid="user-mobile-contact"]').classes()).toEqual(expect.arrayContaining(['hidden', 'max-sm:flex']))
-    expect(wrapper.get('[data-testid="user-mobile-summary-panel"]').classes()).toEqual(expect.arrayContaining(['hidden', 'max-sm:block']))
+    expect(wrapper.get('[data-testid="user-mobile-actions"]').classes()).toEqual(expect.arrayContaining(['hidden', 'max-lg:flex']))
+    expect(wrapper.get('[data-testid="user-mobile-status-badge"]').classes()).toEqual(expect.arrayContaining(['max-lg:inline-flex']))
+    expect(wrapper.get('[data-testid="user-mobile-contact"]').classes()).toEqual(expect.arrayContaining(['hidden', 'lg:hidden']))
+    expect(wrapper.find('[data-testid="user-desktop-summary-panel"]').exists()).toBe(false)
+    await wrapper.setProps({ isMobileSummaryExpanded: true })
+    expect(wrapper.get('[data-testid="user-mobile-summary-panel"]').classes()).toEqual(expect.arrayContaining(['hidden', 'max-lg:block']))
     expect(wrapper.get('[data-testid="user-mobile-summary-vip"]').text()).toContain('高级会员')
-    expect(wrapper.get('[data-testid="user-mobile-balance-grid"]').classes()).toEqual(expect.arrayContaining(['hidden', 'max-sm:grid', 'max-sm:grid-cols-2']))
+    expect(wrapper.get('[data-testid="user-mobile-balance-grid"]').classes()).toEqual(expect.arrayContaining(['hidden', 'max-lg:grid', 'max-lg:grid-cols-2']))
     expect(wrapper.get('[data-testid="user-mobile-balance-points"]').text()).toContain('点数')
     expect(wrapper.get('[data-testid="user-mobile-balance-time"]').text()).toContain('时长')
     expect(wrapper.get('[data-testid="user-mobile-last-login"]').text()).toContain('最后登录:')
+    expect(wrapper.get('[data-testid="user-desktop-summary-panel"]').classes()).toEqual(expect.arrayContaining([
+      'hidden', 'lg:grid', 'lg:grid-cols-[minmax(220px,1fr)_140px_minmax(220px,1fr)_68px_minmax(190px,347px)_83px]'
+    ]))
+    expect(wrapper.get('[data-testid="user-desktop-summary-email"]').text()).toContain('alpha@example.com')
+    expect(wrapper.get('[data-testid="user-desktop-summary-vip"]').classes()).toEqual(expect.arrayContaining([
+      'lg:col-start-2', 'lg:text-center'
+    ]))
+    expect(wrapper.get('[data-testid="user-desktop-summary-last-login"]').classes()).toEqual(expect.arrayContaining([
+      'lg:col-start-3', 'lg:text-center'
+    ]))
+    expect(wrapper.get('[data-testid="user-desktop-summary-id"]').classes()).toEqual(expect.arrayContaining([
+      'lg:col-start-5'
+    ]))
+    expect(wrapper.get('[data-testid="user-desktop-identity-email"]').classes()).toContain('lg:hidden')
     await wrapper.get('[data-testid="license-user-row"]').trigger('click')
     expect(wrapper.emitted('toggle-mobile-summary')?.[0]).toEqual([rowUser.id])
     await wrapper.get('[data-testid="user-actions-cell"]').trigger('click')
     expect(wrapper.emitted('toggle-mobile-summary')).toHaveLength(1)
     expect(wrapper.find('[data-testid="user-actions-cell"]').exists()).toBe(true)
     expect(wrapper.get('[data-testid="user-actions-cell"]').classes()).toEqual(expect.arrayContaining([
-      'max-sm:col-start-3',
-      'max-sm:row-start-1'
+      'max-lg:col-start-3',
+      'max-lg:row-start-1'
     ]))
 
     await buttonByText(wrapper, '查看详情').trigger('click')
@@ -870,7 +908,8 @@ describe('UserList', () => {
       props: {
         user: rowUser,
         isManageMode: true,
-        isSelected: true
+        isSelected: true,
+        isMobileSummaryExpanded: true
       }
     })
 
@@ -879,6 +918,7 @@ describe('UserList', () => {
     expect(wrapper.text()).toContain('未设置')
     expect(wrapper.text()).toContain('未绑定')
     expect(wrapper.text()).not.toContain('更多操作')
+    expect(wrapper.get('[data-testid="license-user-row"]').attributes('aria-expanded')).toBe('false')
 
     await wrapper.trigger('click')
 
