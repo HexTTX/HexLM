@@ -491,37 +491,37 @@ onMounted(() => {
                     >
                         <div
                             data-testid="compensation-desktop-main"
-                            class="grid items-center divide-x divide-border/60 sm:grid-cols-[minmax(220px,1.15fr)_minmax(150px,0.75fr)_minmax(250px,1fr)_minmax(104px,0.5fr)_minmax(132px,0.65fr)] sm:divide-x"
+                            class="grid items-center divide-x divide-border/60 sm:grid-cols-[minmax(260px,1.25fr)_minmax(180px,0.8fr)_minmax(260px,1.2fr)_88px_132px] sm:divide-x"
                         >
-                            <div data-testid="compensation-desktop-user" class="min-w-0 p-3">
+                            <div data-testid="compensation-desktop-user" class="min-w-0 p-3 sm:py-2">
                                 <UserIdentity :seed="record.license_user_id" :name="record.username" :id-text="record.license_user_id" id-prefix="ID:" />
                             </div>
-                            <div class="min-w-0 p-3">
+                            <div class="min-w-0 p-3 sm:flex sm:items-center sm:justify-between sm:gap-3 sm:py-2">
                                 <Badge :class="cn('text-[10px]', typeConfig[record.type as CompType]?.bg || 'bg-muted', typeConfig[record.type as CompType]?.color || 'text-muted-foreground')">
                                     {{ typeConfig[record.type as CompType]?.label || record.type }}
                                 </Badge>
                                 <p
                                     data-testid="compensation-desktop-value"
-                                    :class="cn('mt-1 truncate text-sm font-medium', record.time_value ? 'text-blue-500' : record.points_value ? 'text-purple-500' : 'text-muted-foreground')"
+                                    :class="cn('mt-1 truncate text-sm font-medium sm:mt-0 sm:text-foreground', record.time_value ? 'text-blue-500' : record.points_value ? 'text-purple-500' : 'text-muted-foreground')"
                                 >
                                     {{ formatCompensationValue(record) }}
                                 </p>
                             </div>
-                            <div data-testid="compensation-desktop-audit" class="min-w-0 p-3">
+                            <div data-testid="compensation-desktop-audit" class="min-w-0 space-y-1 p-3 sm:space-y-0.5 sm:py-2">
                                 <p class="truncate text-sm text-foreground">{{ record.reason || '-' }}</p>
-                                <p class="mt-1 truncate text-xs text-muted-foreground">
+                                <p class="truncate text-xs text-muted-foreground">
                                     {{ record.status === 'pending'
                                         ? `创建于 ${formatDateTime(record.created_at)}`
                                         : `处理时间 ${record.processed_at ? formatDateTime(record.processed_at) : '-'} · 处理人 ${record.operator_name || '-'}` }}
                                 </p>
                             </div>
-                            <div data-testid="compensation-desktop-status" class="flex min-w-0 justify-center p-3">
+                            <div data-testid="compensation-desktop-status" class="flex min-w-0 justify-center p-3 sm:py-2">
                                 <Badge :class="cn('shrink-0 text-[10px]', statusConfig[record.status as StatusType]?.bg || 'bg-muted', statusConfig[record.status as StatusType]?.color || 'text-muted-foreground')">
                                     <component :is="statusConfig[record.status as StatusType]?.icon || Clock" class="w-3 h-3 mr-1" />
                                     {{ statusConfig[record.status as StatusType]?.label || record.status }}
                                 </Badge>
                             </div>
-                            <div data-testid="compensation-desktop-actions" class="flex min-w-0 items-center justify-end gap-1 p-3">
+                            <div data-testid="compensation-desktop-actions" class="flex min-w-0 items-center justify-end gap-1 p-3 sm:w-full sm:justify-self-stretch sm:py-2">
                                 <template v-if="record.status === 'pending'">
                                     <Button size="sm" class="h-7 text-xs" @click="approveRecord(record)">通过</Button>
                                     <Button size="sm" variant="outline" class="h-7 text-xs" @click="rejectRecord(record)">拒绝</Button>

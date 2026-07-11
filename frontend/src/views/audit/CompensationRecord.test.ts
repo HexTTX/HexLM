@@ -323,8 +323,23 @@ describe('CompensationRecord', () => {
     expect(desktopCards).toHaveLength(3)
     expect(desktopCards[0]!.get('[data-testid="compensation-desktop-main"]').classes()).toEqual(expect.arrayContaining([
       'grid',
-      'sm:grid-cols-[minmax(220px,1.15fr)_minmax(150px,0.75fr)_minmax(250px,1fr)_minmax(104px,0.5fr)_minmax(132px,0.65fr)]',
+      'sm:grid-cols-[minmax(260px,1.25fr)_minmax(180px,0.8fr)_minmax(260px,1.2fr)_88px_132px]',
       'sm:divide-x'
+    ]))
+    expect(desktopCards[0]!.get('[data-testid="compensation-desktop-user"]').classes()).toContain('sm:py-2')
+    const benefitCell = desktopCards[0]!.get('[data-testid="compensation-desktop-value"]').element.parentElement
+    expect(benefitCell?.classList.contains('sm:flex')).toBe(true)
+    expect(benefitCell?.classList.contains('sm:justify-between')).toBe(true)
+    expect(desktopCards[0]!.get('[data-testid="compensation-desktop-value"]').classes()).toContain('sm:text-foreground')
+    expect(desktopCards[0]!.get('[data-testid="compensation-desktop-audit"]').classes()).toEqual(expect.arrayContaining([
+      'sm:space-y-0.5',
+      'sm:py-2'
+    ]))
+    expect(desktopCards[0]!.get('[data-testid="compensation-desktop-status"]').classes()).toContain('sm:py-2')
+    expect(desktopCards[0]!.get('[data-testid="compensation-desktop-actions"]').classes()).toEqual(expect.arrayContaining([
+      'sm:w-full',
+      'sm:justify-self-stretch',
+      'sm:py-2'
     ]))
     expect(desktopCards[0]!.get('[data-testid="compensation-desktop-user"]').text()).toContain('HexUser')
     expect(desktopCards[0]!.get('[data-testid="compensation-desktop-value"]').text()).toContain('+2 小时')
