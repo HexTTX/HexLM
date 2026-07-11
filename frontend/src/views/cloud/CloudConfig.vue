@@ -373,6 +373,11 @@ watch(() => appStore.currentAppId, () => {
 watch(configs, () => {
     void nextTick(syncAndObserveCloudConfigDesktopGrid);
 }, { flush: 'post' });
+watch([moduleLoading, moduleDisabled], ([isLoading, isDisabled]) => {
+    if (!isLoading && !isDisabled) {
+        void nextTick(syncAndObserveCloudConfigDesktopGrid);
+    }
+});
 onMounted(() => {
     checkModuleStatus();
     loadConfigs();

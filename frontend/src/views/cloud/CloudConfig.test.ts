@@ -95,10 +95,13 @@ const configs = [
   }
 ]
 
+let mountedCloudConfigWrappers: Array<ReturnType<typeof mount>> = []
+
 async function mountCloudConfig() {
   const wrapper = mount(CloudConfig, {
     attachTo: document.body
   })
+  mountedCloudConfigWrappers.push(wrapper)
   await flushPromises()
   await flushPromises()
   return wrapper
@@ -201,6 +204,8 @@ describe('CloudConfig', () => {
   })
 
   afterEach(() => {
+    mountedCloudConfigWrappers.forEach(wrapper => wrapper.unmount())
+    mountedCloudConfigWrappers = []
     vi.clearAllTimers()
     vi.useRealTimers()
     vi.unstubAllGlobals()
@@ -464,6 +469,31 @@ describe('CloudConfig', () => {
     await flushPromises()
 
     expect(wrapper.get('[data-testid="cloud-config-row"]').attributes('style')).toBe(gridStyle)
+  })
+
+  it('syncs the desktop grid after the module gate reveals loaded configs', async () => {
+    setupCurrentApp()
+    moduleLoading.value = true
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1280 })
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const rects: Record<string, DOMRect> = {
+        'list-search-field': DOMRect.fromRect({ x: 64, y: 121, width: 900, height: 36 }),
+        'list-search-filters': DOMRect.fromRect({ x: 972, y: 121, width: 291, height: 36 }),
+        'cloud-config-desktop-grid-container': DOMRect.fromRect({ x: 64, y: 174, width: 1199, height: 96 })
+      }
+      return rects[this.dataset.testid || ''] || DOMRect.fromRect()
+    })
+
+    const wrapper = await mountCloudConfig()
+    expect(wrapper.find('[data-testid="cloud-config-row"]').exists()).toBe(false)
+
+    moduleLoading.value = false
+    await flushPromises()
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="cloud-config-row"]').attributes('style')).toContain(
+      'grid-template-columns: 303px 243px 182px 88px 88px 295px;'
+    )
   })
 
   it('places an icon-only add action after the app selector on mobile', async () => {
