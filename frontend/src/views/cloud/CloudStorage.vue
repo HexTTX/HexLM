@@ -641,70 +641,70 @@ onUnmounted(() => {
     </div>
 
     <Dialog :open="detailDialogOpen" @update:open="v => detailDialogOpen = v">
-        <DialogContent class="max-w-2xl" v-if="viewingFile">
-            <DialogHeader class="max-sm:space-y-0">
-                <DialogTitle class="flex items-center">
+        <DialogContent data-testid="cloud-storage-detail-content" class="max-w-2xl sm:max-w-[720px] sm:gap-3" v-if="viewingFile">
+            <DialogHeader class="max-sm:space-y-0 sm:space-y-1">
+                <DialogTitle class="flex items-center text-base font-semibold">
                     <component :is="getCategoryMeta(viewingFile.category).icon" class="w-5 h-5 mr-2 text-primary" />
                     {{ viewingFile.name }}
                 </DialogTitle>
                 <DialogDescription data-testid="cloud-storage-detail-description" class="max-sm:hidden">查看云文件索引和元信息</DialogDescription>
             </DialogHeader>
-            <div class="space-y-4">
-                <div class="grid grid-cols-2 gap-3 text-sm">
-                    <div data-testid="cloud-storage-detail-category" class="flex min-w-0 items-baseline justify-between gap-2 rounded-lg border border-border/50 bg-background/70 p-3 sm:block">
-                        <p class="mb-0 shrink-0 text-xs text-muted-foreground sm:mb-1">分类</p>
-                        <p class="min-w-0 truncate text-right font-medium sm:text-left">{{ getCategoryMeta(viewingFile.category).label }}</p>
+            <div class="space-y-4 sm:space-y-3">
+                <div data-testid="cloud-storage-detail-metadata-grid" class="grid grid-cols-2 gap-3 text-sm sm:gap-x-6 sm:gap-y-0 sm:border-y sm:border-border/60">
+                    <div data-testid="cloud-storage-detail-category" class="flex min-w-0 items-baseline justify-between gap-2 rounded-lg border border-border/50 bg-background/70 p-3 sm:items-center sm:rounded-none sm:border-0 sm:bg-transparent sm:px-0 sm:py-2">
+                        <p class="mb-0 shrink-0 text-xs text-muted-foreground">分类</p>
+                        <p class="min-w-0 truncate text-right font-medium">{{ getCategoryMeta(viewingFile.category).label }}</p>
                     </div>
-                    <div data-testid="cloud-storage-detail-size" class="flex min-w-0 items-baseline justify-between gap-2 rounded-lg border border-border/50 bg-background/70 p-3 sm:block">
-                        <p class="mb-0 shrink-0 text-xs text-muted-foreground sm:mb-1">大小</p>
-                        <p class="min-w-0 truncate text-right font-medium sm:text-left">{{ formatSize(viewingFile.size) }}</p>
+                    <div data-testid="cloud-storage-detail-size" class="flex min-w-0 items-baseline justify-between gap-2 rounded-lg border border-border/50 bg-background/70 p-3 sm:items-center sm:rounded-none sm:border-0 sm:bg-transparent sm:px-0 sm:py-2">
+                        <p class="mb-0 shrink-0 text-xs text-muted-foreground">大小</p>
+                        <p class="min-w-0 truncate text-right font-medium">{{ formatSize(viewingFile.size) }}</p>
                     </div>
-                    <div data-testid="cloud-storage-detail-type" class="flex min-w-0 items-baseline justify-between gap-2 rounded-lg border border-border/50 bg-background/70 p-3 sm:block">
-                        <p class="mb-0 shrink-0 text-xs text-muted-foreground sm:mb-1">类型</p>
-                        <p data-testid="cloud-storage-detail-type-value" class="min-w-0 truncate text-right font-medium sm:text-left sm:break-all">{{ viewingFile.type }}</p>
+                    <div data-testid="cloud-storage-detail-type" class="flex min-w-0 items-baseline justify-between gap-2 rounded-lg border border-border/50 bg-background/70 p-3 sm:items-center sm:rounded-none sm:border-0 sm:bg-transparent sm:px-0 sm:py-2">
+                        <p class="mb-0 shrink-0 text-xs text-muted-foreground">类型</p>
+                        <p data-testid="cloud-storage-detail-type-value" class="min-w-0 truncate text-right font-medium" :title="viewingFile.type">{{ viewingFile.type }}</p>
                     </div>
-                    <div data-testid="cloud-storage-detail-public" class="flex min-w-0 items-baseline justify-between gap-2 rounded-lg border border-border/50 bg-background/70 p-3 sm:block">
-                        <p class="mb-0 shrink-0 text-xs text-muted-foreground sm:mb-1">公开状态</p>
-                        <p class="min-w-0 truncate text-right font-medium sm:text-left">{{ viewingFile.is_public ? '公开' : '非公开' }}</p>
+                    <div data-testid="cloud-storage-detail-public" class="flex min-w-0 items-baseline justify-between gap-2 rounded-lg border border-border/50 bg-background/70 p-3 sm:items-center sm:rounded-none sm:border-0 sm:bg-transparent sm:px-0 sm:py-2">
+                        <p class="mb-0 shrink-0 text-xs text-muted-foreground">公开状态</p>
+                        <p class="min-w-0 truncate text-right font-medium">{{ viewingFile.is_public ? '公开' : '非公开' }}</p>
                     </div>
                 </div>
 
-                <div class="space-y-2">
-                    <div class="flex items-center justify-between">
+                <div data-testid="cloud-storage-detail-path-row" class="space-y-2 sm:grid sm:grid-cols-[72px_minmax(0,1fr)_auto] sm:items-center sm:gap-3 sm:space-y-0">
+                    <div class="flex items-center justify-between sm:contents">
                         <Label class="text-xs font-bold opacity-70 uppercase">存储路径</Label>
-                        <Button variant="ghost" size="sm" class="h-7 text-xs" @click="copyText(viewingFile.path, '已复制文件路径')">
+                        <Button variant="ghost" size="sm" class="h-7 text-xs sm:order-3" @click="copyText(viewingFile.path, '已复制文件路径')">
                             <Copy class="w-3.5 h-3.5 mr-1.5" /> 复制
                         </Button>
                     </div>
-                    <div class="rounded-lg border border-border/50 bg-background/70 px-3 py-2 text-xs font-mono break-all">{{ viewingFile.path }}</div>
+                    <div class="rounded-lg border border-border/50 bg-background/70 px-3 py-2 text-xs font-mono break-all sm:order-2 sm:truncate">{{ viewingFile.path }}</div>
                 </div>
 
-                <div v-if="viewingFile.hash" class="space-y-2">
-                    <div class="flex items-center justify-between">
+                <div v-if="viewingFile.hash" class="space-y-2 sm:grid sm:grid-cols-[72px_minmax(0,1fr)_auto] sm:items-center sm:gap-3 sm:space-y-0">
+                    <div class="flex items-center justify-between sm:contents">
                         <Label class="text-xs font-bold opacity-70 uppercase">文件哈希</Label>
-                        <Button variant="ghost" size="sm" class="h-7 text-xs" @click="copyText(viewingFile.hash, '已复制文件哈希')">
+                        <Button variant="ghost" size="sm" class="h-7 text-xs sm:order-3" @click="copyText(viewingFile.hash, '已复制文件哈希')">
                             <Copy class="w-3.5 h-3.5 mr-1.5" /> 复制
                         </Button>
                     </div>
-                    <div class="rounded-lg border border-border/50 bg-background/70 px-3 py-2 text-xs font-mono break-all">{{ viewingFile.hash }}</div>
+                    <div class="rounded-lg border border-border/50 bg-background/70 px-3 py-2 text-xs font-mono break-all sm:order-2 sm:truncate">{{ viewingFile.hash }}</div>
                 </div>
 
-                <div v-if="viewingFile.url" class="space-y-2">
-                    <div class="flex items-center justify-between">
+                <div v-if="viewingFile.url" class="space-y-2 sm:grid sm:grid-cols-[72px_minmax(0,1fr)_auto] sm:items-center sm:gap-3 sm:space-y-0">
+                    <div class="flex items-center justify-between sm:contents">
                         <Label class="text-xs font-bold opacity-70 uppercase">访问链接</Label>
-                        <Button variant="ghost" size="sm" class="h-7 text-xs" @click="openFileUrl(viewingFile)">
+                        <Button variant="ghost" size="sm" class="h-7 text-xs sm:order-3" @click="openFileUrl(viewingFile)">
                             <ExternalLink class="w-3.5 h-3.5 mr-1.5" /> 打开
                         </Button>
                     </div>
-                    <div class="rounded-lg border border-border/50 bg-background/70 px-3 py-2 text-xs font-mono break-all">{{ viewingFile.url }}</div>
+                    <div class="rounded-lg border border-border/50 bg-background/70 px-3 py-2 text-xs font-mono break-all sm:order-2 sm:truncate">{{ viewingFile.url }}</div>
                 </div>
 
-                <div class="text-xs text-muted-foreground space-y-1">
-                    <p>创建时间: {{ formatDateTime(viewingFile.created_at) }}</p>
-                    <p>更新时间: {{ formatDateTime(viewingFile.updated_at || viewingFile.created_at) }}</p>
+                <div data-testid="cloud-storage-detail-time-grid" class="text-xs text-muted-foreground space-y-1 sm:grid sm:grid-cols-2 sm:gap-6 sm:space-y-0 sm:border-t sm:border-border/60 sm:pt-2">
+                    <p class="flex items-center justify-between gap-3"><span>创建时间</span><span class="text-right">{{ formatDateTime(viewingFile.created_at) }}</span></p>
+                    <p class="flex items-center justify-between gap-3"><span>更新时间</span><span class="text-right">{{ formatDateTime(viewingFile.updated_at || viewingFile.created_at) }}</span></p>
                 </div>
             </div>
-            <DialogFooter>
+            <DialogFooter class="sm:pt-0">
                 <Button variant="outline" @click="exportMetadata(viewingFile)">
                     <Archive class="w-4 h-4 mr-1.5" /> 导出记录
                 </Button>

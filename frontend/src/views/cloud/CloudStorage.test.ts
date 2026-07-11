@@ -401,15 +401,21 @@ describe('CloudStorage', () => {
     expect(wrapper.text()).toContain('hash-logo')
   })
 
-  it('uses compact field-value metadata rows in the mobile detail dialog', async () => {
+  it('keeps mobile detail cards and uses compact desktop field-value rows', async () => {
     setupCurrentApp()
     const wrapper = await mountCloudStorage()
 
     await menuButton(rowByText(wrapper, 'logo.png', '/public/logo.png'), '查看详情').trigger('click')
 
     const detailDialog = document.body
+    const detailContent = detailDialog.querySelector('[data-testid="cloud-storage-detail-content"]')
+    expect(Array.from(detailContent?.classList ?? [])).toEqual(expect.arrayContaining(['sm:max-w-[720px]', 'sm:gap-3']))
+
     const description = detailDialog.querySelector('[data-testid="cloud-storage-detail-description"]')
     expect(Array.from(description?.classList ?? [])).toContain('max-sm:hidden')
+
+    const metadataGrid = detailDialog.querySelector('[data-testid="cloud-storage-detail-metadata-grid"]')
+    expect(Array.from(metadataGrid?.classList ?? [])).toEqual(expect.arrayContaining(['grid-cols-2', 'sm:gap-x-6', 'sm:gap-y-0']))
 
     for (const testId of [
       'cloud-storage-detail-category',
@@ -418,11 +424,28 @@ describe('CloudStorage', () => {
       'cloud-storage-detail-public'
     ]) {
       const metadataRow = detailDialog.querySelector(`[data-testid="${testId}"]`)
-      expect(Array.from(metadataRow?.classList ?? [])).toEqual(expect.arrayContaining(['flex', 'items-baseline', 'justify-between', 'sm:block']))
+      expect(Array.from(metadataRow?.classList ?? [])).toEqual(expect.arrayContaining([
+        'flex',
+        'items-baseline',
+        'justify-between',
+        'rounded-lg',
+        'p-3',
+        'sm:items-center',
+        'sm:rounded-none',
+        'sm:border-0',
+        'sm:px-0',
+        'sm:py-2'
+      ]))
     }
 
     const typeValue = detailDialog.querySelector('[data-testid="cloud-storage-detail-type-value"]')
     expect(Array.from(typeValue?.classList ?? [])).toEqual(expect.arrayContaining(['min-w-0', 'truncate']))
+
+    const pathRow = detailDialog.querySelector('[data-testid="cloud-storage-detail-path-row"]')
+    expect(Array.from(pathRow?.classList ?? [])).toEqual(expect.arrayContaining(['sm:grid', 'sm:grid-cols-[72px_minmax(0,1fr)_auto]', 'sm:space-y-0']))
+
+    const timeGrid = detailDialog.querySelector('[data-testid="cloud-storage-detail-time-grid"]')
+    expect(Array.from(timeGrid?.classList ?? [])).toEqual(expect.arrayContaining(['sm:grid', 'sm:grid-cols-2', 'sm:gap-6', 'sm:space-y-0']))
   })
 
   it('compacts the edit dialog header and form on mobile', async () => {
