@@ -978,18 +978,18 @@ onUnmounted(() => {
 
     <!-- 详情弹窗 -->
     <Dialog :open="detailDialogOpen" @update:open="v => detailDialogOpen = v">
-        <DialogContent data-testid="cloud-push-detail-content" class="max-w-[860px] max-sm:grid-rows-[auto_minmax(0,1fr)_auto] max-sm:gap-3 max-sm:overflow-hidden max-sm:p-3" v-if="viewingMessage">
-            <DialogHeader>
-                <DialogTitle class="flex items-center">
-                    <Mail class="w-5 h-5 mr-2 text-primary" />
+        <DialogContent data-testid="cloud-push-detail-content" class="max-w-[860px] max-sm:grid-rows-[auto_minmax(0,1fr)_auto] max-sm:gap-3 max-sm:overflow-hidden max-sm:p-3 sm:max-w-[760px] sm:gap-3" v-if="viewingMessage">
+            <DialogHeader class="sm:space-y-1">
+                <DialogTitle class="flex items-center text-base font-semibold">
+                    <Mail class="mr-2 h-4 w-4 text-primary" />
                     推送详情
                 </DialogTitle>
                 <DialogDescription class="sr-only">查看推送消息详细信息和统计数据</DialogDescription>
             </DialogHeader>
             <div data-testid="cloud-push-detail-scroll-area" class="min-h-0 max-sm:overflow-y-auto max-sm:pr-1">
-                <div class="grid gap-4 max-sm:gap-2 lg:grid-cols-[minmax(0,1.2fr)_minmax(280px,0.8fr)]">
-                <div class="space-y-4 max-sm:space-y-2">
-                    <div data-testid="cloud-push-detail-basic-panel" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 max-sm:pt-3">
+                <div class="grid gap-4 max-sm:gap-2 sm:grid-cols-[minmax(0,1.25fr)_minmax(240px,0.75fr)] sm:gap-6">
+                <div class="space-y-4 max-sm:space-y-2 sm:space-y-0 sm:divide-y sm:divide-border/60 sm:border-y sm:border-border/60">
+                    <div data-testid="cloud-push-detail-basic-panel" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 max-sm:pt-3 sm:rounded-none sm:border-0 sm:bg-transparent sm:px-0 sm:py-3">
                         <h3 class="font-bold text-lg">{{ viewingMessage.title }}</h3>
                         <div class="flex items-center space-x-2 mt-2">
                             <Badge :class="cn('text-[10px]', getMessageTypeMeta(viewingMessage.type).bg, getMessageTypeMeta(viewingMessage.type).color)">
@@ -1002,58 +1002,58 @@ onUnmounted(() => {
                                 {{ getStatusMeta(viewingMessage.status).label }}
                             </Badge>
                         </div>
-                        <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary">
+                        <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary sm:hidden">
                             基本信息
                         </span>
                     </div>
-                    <div data-testid="cloud-push-detail-message-panel" class="relative rounded-lg border border-border/60 bg-muted/10 px-4 pb-4 pt-7 max-sm:px-3 max-sm:pb-3 max-sm:pt-3">
+                    <div data-testid="cloud-push-detail-message-panel" class="relative rounded-lg border border-border/60 bg-muted/10 px-4 pb-4 pt-7 max-sm:px-3 max-sm:pb-3 max-sm:pt-3 sm:rounded-none sm:border-0 sm:bg-transparent sm:px-0 sm:py-3">
                         <p class="text-sm">{{ viewingMessage.content }}</p>
-                        <span class="pointer-events-none absolute right-4 top-2 inline-flex items-center rounded-md bg-cyan-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-cyan-600 dark:text-cyan-400">
+                        <span class="pointer-events-none absolute right-4 top-2 inline-flex items-center rounded-md bg-cyan-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-cyan-600 max-sm:inline-flex sm:hidden dark:text-cyan-400">
                             推送内容
                         </span>
                     </div>
-                    <div v-if="viewingMessage.data" data-testid="cloud-push-detail-data-panel" class="relative rounded-lg border border-border/60 bg-muted/10 px-4 pb-4 pt-7 max-sm:px-3 max-sm:pb-3 max-sm:pt-3">
+                    <div v-if="viewingMessage.data" data-testid="cloud-push-detail-data-panel" class="relative rounded-lg border border-border/60 bg-muted/10 px-4 pb-4 pt-7 max-sm:px-3 max-sm:pb-3 max-sm:pt-3 sm:rounded-none sm:border-0 sm:bg-transparent sm:px-0 sm:py-3">
                         <pre class="text-xs whitespace-pre-wrap break-all">{{ viewingMessage.data }}</pre>
-                        <span class="pointer-events-none absolute right-4 top-2 inline-flex items-center rounded-md bg-blue-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-blue-600 dark:text-blue-400">
+                        <span class="pointer-events-none absolute right-4 top-2 inline-flex items-center rounded-md bg-blue-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-blue-600 max-sm:inline-flex sm:hidden dark:text-blue-400">
                             附加数据
                         </span>
                     </div>
                 </div>
-                <div class="space-y-4 max-sm:space-y-2">
-                    <div data-testid="cloud-push-detail-stats-panel" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-8 max-sm:pt-3" v-if="viewingMessage.status === 'sent'">
+                <div class="space-y-4 max-sm:space-y-2 sm:space-y-0 sm:divide-y sm:divide-border/60 sm:border-y sm:border-border/60">
+                    <div data-testid="cloud-push-detail-stats-panel" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-8 max-sm:pt-3 sm:rounded-none sm:border-0 sm:bg-transparent sm:px-0 sm:py-3" v-if="viewingMessage.status === 'sent'">
                         <div data-testid="cloud-push-detail-stats-grid" class="grid grid-cols-2 gap-1.5 text-sm">
-                            <div data-testid="cloud-push-detail-stat-total" class="rounded-sm border border-border/50 bg-background/70 px-2 py-1.5 text-center max-sm:flex max-sm:items-center max-sm:justify-between max-sm:gap-2 max-sm:text-left">
+                            <div data-testid="cloud-push-detail-stat-total" class="rounded-sm border border-border/50 bg-background/70 px-2 py-1.5 text-center max-sm:flex max-sm:items-center max-sm:justify-between max-sm:gap-2 max-sm:text-left sm:bg-transparent">
                                 <p data-testid="cloud-push-detail-stat-value" class="text-base font-bold leading-tight max-sm:order-2 max-sm:shrink-0">{{ viewingMessage.stats.total.toLocaleString() }}</p>
                                 <p data-testid="cloud-push-detail-stat-label" class="mt-0.5 text-[10px] text-muted-foreground max-sm:order-1 max-sm:mt-0">目标数</p>
                             </div>
-                            <div data-testid="cloud-push-detail-stat-delivered" class="rounded-sm border border-green-500/20 bg-green-500/10 px-2 py-1.5 text-center max-sm:flex max-sm:items-center max-sm:justify-between max-sm:gap-2 max-sm:text-left">
+                            <div data-testid="cloud-push-detail-stat-delivered" class="rounded-sm border border-green-500/20 bg-green-500/10 px-2 py-1.5 text-center max-sm:flex max-sm:items-center max-sm:justify-between max-sm:gap-2 max-sm:text-left sm:border-border/50 sm:bg-transparent">
                                 <p data-testid="cloud-push-detail-stat-value" class="text-base font-bold leading-tight text-green-600 max-sm:order-2 max-sm:shrink-0">{{ viewingMessage.stats.delivered.toLocaleString() }}</p>
                                 <p data-testid="cloud-push-detail-stat-label" class="mt-0.5 text-[10px] text-muted-foreground max-sm:order-1 max-sm:mt-0">成功送达</p>
                             </div>
-                            <div data-testid="cloud-push-detail-stat-opened" class="rounded-sm border border-blue-500/20 bg-blue-500/10 px-2 py-1.5 text-center max-sm:flex max-sm:items-center max-sm:justify-between max-sm:gap-2 max-sm:text-left">
+                            <div data-testid="cloud-push-detail-stat-opened" class="rounded-sm border border-blue-500/20 bg-blue-500/10 px-2 py-1.5 text-center max-sm:flex max-sm:items-center max-sm:justify-between max-sm:gap-2 max-sm:text-left sm:border-border/50 sm:bg-transparent">
                                 <p data-testid="cloud-push-detail-stat-value" class="text-base font-bold leading-tight text-blue-600 max-sm:order-2 max-sm:shrink-0">{{ viewingMessage.stats.opened.toLocaleString() }}</p>
                                 <p data-testid="cloud-push-detail-stat-label" class="mt-0.5 text-[10px] text-muted-foreground max-sm:order-1 max-sm:mt-0">用户打开</p>
                             </div>
-                            <div data-testid="cloud-push-detail-stat-failed" class="rounded-sm border border-red-500/20 bg-red-500/10 px-2 py-1.5 text-center max-sm:flex max-sm:items-center max-sm:justify-between max-sm:gap-2 max-sm:text-left">
+                            <div data-testid="cloud-push-detail-stat-failed" class="rounded-sm border border-red-500/20 bg-red-500/10 px-2 py-1.5 text-center max-sm:flex max-sm:items-center max-sm:justify-between max-sm:gap-2 max-sm:text-left sm:border-border/50 sm:bg-transparent">
                                 <p data-testid="cloud-push-detail-stat-value" class="text-base font-bold leading-tight text-red-500 max-sm:order-2 max-sm:shrink-0">{{ viewingMessage.stats.failed }}</p>
                                 <p data-testid="cloud-push-detail-stat-label" class="mt-0.5 text-[10px] text-muted-foreground max-sm:order-1 max-sm:mt-0">发送失败</p>
                             </div>
                         </div>
-                        <span data-testid="cloud-push-detail-stats-label" class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-amber-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-amber-600 max-sm:hidden dark:text-amber-400">
+                        <span data-testid="cloud-push-detail-stats-label" class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-amber-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-amber-600 max-sm:hidden sm:hidden dark:text-amber-400">
                             投递统计
                         </span>
                     </div>
-                    <div class="relative rounded-lg border border-border/60 bg-muted/10 px-4 pb-4 pt-4 text-xs text-muted-foreground space-y-1 max-sm:px-3 max-sm:pb-3">
-                        <p data-testid="cloud-push-detail-time-grid" class="max-sm:flex max-sm:min-w-0 max-sm:items-center max-sm:justify-between max-sm:gap-2">
-                            <span class="sm:hidden">创建时间</span><span class="hidden sm:inline">创建时间: </span><span class="max-sm:shrink-0 max-sm:text-right">{{ formatDateTime(viewingMessage.created_at) }}</span>
+                    <div class="relative rounded-lg border border-border/60 bg-muted/10 px-4 pb-4 pt-4 text-xs text-muted-foreground space-y-1 max-sm:px-3 max-sm:pb-3 sm:rounded-none sm:border-0 sm:bg-transparent sm:px-0 sm:py-3">
+                        <p data-testid="cloud-push-detail-time-grid" class="flex min-w-0 items-center justify-between gap-2">
+                            <span>创建时间</span><span class="shrink-0 text-right">{{ formatDateTime(viewingMessage.created_at) }}</span>
                         </p>
-                        <p v-if="viewingMessage.scheduled_at" class="max-sm:flex max-sm:min-w-0 max-sm:items-center max-sm:justify-between max-sm:gap-2">
-                            <span class="sm:hidden">计划时间</span><span class="hidden sm:inline">计划时间: </span><span class="max-sm:shrink-0 max-sm:text-right">{{ formatDateTime(viewingMessage.scheduled_at) }}</span>
+                        <p v-if="viewingMessage.scheduled_at" class="flex min-w-0 items-center justify-between gap-2">
+                            <span>计划时间</span><span class="shrink-0 text-right">{{ formatDateTime(viewingMessage.scheduled_at) }}</span>
                         </p>
-                        <p v-if="viewingMessage.sent_at" class="max-sm:flex max-sm:min-w-0 max-sm:items-center max-sm:justify-between max-sm:gap-2">
-                            <span class="sm:hidden">发送时间</span><span class="hidden sm:inline">发送时间: </span><span class="max-sm:shrink-0 max-sm:text-right">{{ formatDateTime(viewingMessage.sent_at) }}</span>
+                        <p v-if="viewingMessage.sent_at" class="flex min-w-0 items-center justify-between gap-2">
+                            <span>发送时间</span><span class="shrink-0 text-right">{{ formatDateTime(viewingMessage.sent_at) }}</span>
                         </p>
-                        <span data-testid="cloud-push-detail-time-label" class="pointer-events-none absolute right-4 top-2 inline-flex items-center rounded-md bg-slate-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-slate-600 max-sm:hidden dark:text-slate-400">
+                        <span data-testid="cloud-push-detail-time-label" class="pointer-events-none absolute right-4 top-2 inline-flex items-center rounded-md bg-slate-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-slate-600 max-sm:hidden sm:hidden dark:text-slate-400">
                             时间信息
                         </span>
                     </div>

@@ -699,7 +699,7 @@ describe('CloudPush', () => {
       expect(statItem.get('[data-testid="cloud-push-detail-stat-label"]').classes()).toContain('max-sm:order-1')
       expect(statItem.get('[data-testid="cloud-push-detail-stat-value"]').classes()).toContain('max-sm:order-2')
     }
-    expect(wrapper.get('[data-testid="cloud-push-detail-time-grid"]').classes()).toContain('max-sm:flex')
+    expect(wrapper.get('[data-testid="cloud-push-detail-time-grid"]').classes()).toEqual(expect.arrayContaining(['flex', 'justify-between']))
     for (const panel of ['cloud-push-detail-basic-panel', 'cloud-push-detail-message-panel', 'cloud-push-detail-data-panel']) {
       expect(wrapper.get(`[data-testid="${panel}"]`).classes()).toContain('max-sm:pt-3')
     }
