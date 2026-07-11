@@ -1297,7 +1297,7 @@ const exportCards = async () => {
 
     <!-- 帮助弹窗 -->
     <Dialog :open="infoDialog.open" @update:open="v => infoDialog.open = v">
-        <DialogContent class="max-w-[620px] sm:max-w-[640px] sm:p-6">
+        <DialogContent data-testid="card-help-dialog" class="max-w-[620px] sm:max-w-[640px] sm:p-6">
             <DialogHeader class="sm:border-b sm:pb-4">
                 <DialogTitle class="flex items-center">
                     <HelpCircle class="w-5 h-5 mr-2 text-primary" />
@@ -1306,6 +1306,7 @@ const exportCards = async () => {
                         ({{ infoDialog.currentIndex + 1 }}/{{ infoDialog.content.length }})
                     </span>
                 </DialogTitle>
+                <DialogDescription class="hidden sm:block">按主题查看卡密类型、状态与管理规则。</DialogDescription>
             </DialogHeader>
             <div class="space-y-4 text-sm text-muted-foreground sm:space-y-5">
                 <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 sm:space-y-3 sm:rounded-none sm:border-0 sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-0">
@@ -1317,7 +1318,7 @@ const exportCards = async () => {
                         功能说明
                     </span>
                 </div>
-                <div v-if="infoDialog.paged && infoDialog.content.length > 1" class="flex items-center justify-between border-t pt-4">
+                <div v-if="infoDialog.paged && infoDialog.content.length > 1" class="flex items-center justify-between border-t pt-4 sm:pt-3">
                     <Button v-if="infoDialog.currentIndex > 0" variant="ghost" size="sm" @click="infoDialog.currentIndex--" class="h-8 text-xs">
                         <ChevronLeft class="w-4 h-4 mr-1" /> 上一条
                     </Button>
@@ -1598,9 +1599,9 @@ const exportCards = async () => {
 
     <!-- 单条卡密删除确认弹窗 -->
     <Dialog :open="singleDeleteDialogOpen" @update:open="v => singleDeleteDialogOpen = v">
-        <DialogContent class="max-w-[420px] sm:p-6">
+        <DialogContent data-testid="card-delete-confirm-dialog" class="max-w-[420px] sm:max-w-[460px] sm:p-6">
             <DialogHeader class="sm:border-b sm:pb-4">
-                <DialogTitle class="flex items-center text-destructive">
+                <DialogTitle data-testid="card-delete-confirm-title" class="flex items-center text-destructive sm:text-foreground">
                     <Trash2 class="w-5 h-5 mr-2" />
                     确认删除卡密
                 </DialogTitle>
@@ -1618,9 +1619,9 @@ const exportCards = async () => {
 
     <!-- 批量操作确认弹窗 -->
     <Dialog :open="confirmDialog.open" @update:open="v => confirmDialog.open = v">
-        <DialogContent class="max-w-[520px] sm:p-6">
+        <DialogContent data-testid="card-batch-confirm-dialog" class="max-w-[520px] sm:max-w-[560px] sm:p-6">
             <DialogHeader class="sm:border-b sm:pb-4">
-                <DialogTitle class="flex items-center" :class="confirmDialog.action?.color">
+                <DialogTitle data-testid="card-batch-confirm-title" class="flex items-center" :class="cn(confirmDialog.action?.color, 'sm:text-foreground')">
                     <AlertTriangle class="w-5 h-5 mr-2" />
                     确认{{ confirmDialog.action?.label }}
                 </DialogTitle>
@@ -1629,7 +1630,7 @@ const exportCards = async () => {
                 </DialogDescription>
             </DialogHeader>
             <div class="space-y-4 text-sm text-muted-foreground sm:space-y-5">
-                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 sm:space-y-2 sm:rounded-none sm:border-0 sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-0">
+                <div data-testid="card-batch-confirm-panel" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 sm:space-y-2 sm:rounded-none sm:border-x-0 sm:border-b-0 sm:border-t sm:border-border/60 sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-3">
                     <p class="hidden text-xs font-semibold text-muted-foreground sm:block">操作说明</p>
                     <p class="text-xs text-muted-foreground/70">
                         {{ confirmDialog.action?.description }}

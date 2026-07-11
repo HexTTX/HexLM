@@ -619,6 +619,15 @@ describe('CardList', () => {
     await flushPromises()
     manageActionButtonByText('禁用').click()
     await flushPromises()
+    expect(wrapper.get('[data-testid="card-batch-confirm-dialog"]').classes()).toEqual(expect.arrayContaining([
+      'sm:max-w-[560px]',
+      'sm:p-6'
+    ]))
+    expect(wrapper.get('[data-testid="card-batch-confirm-title"]').classes()).toContain('sm:text-foreground')
+    expect(wrapper.get('[data-testid="card-batch-confirm-panel"]').classes()).toEqual(expect.arrayContaining([
+      'sm:border-border/60',
+      'sm:bg-transparent'
+    ]))
     await exactButtonByText(wrapper, '确认禁用').trigger('click')
     await flushPromises()
 
@@ -761,6 +770,11 @@ describe('CardList', () => {
     expect(mockedApiDelete).not.toHaveBeenCalled()
     expect(wrapper.text()).toContain('确认删除卡密')
     expect(wrapper.text()).toContain('删除后卡密将无法恢复')
+    expect(wrapper.get('[data-testid="card-delete-confirm-dialog"]').classes()).toEqual(expect.arrayContaining([
+      'sm:max-w-[460px]',
+      'sm:p-6'
+    ]))
+    expect(wrapper.get('[data-testid="card-delete-confirm-title"]').classes()).toContain('sm:text-foreground')
 
     const confirmButton = exactButtonByText(wrapper, '确认删除')
     await confirmButton.trigger('click')
