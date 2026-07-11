@@ -162,19 +162,21 @@ const syncSessionDesktopGrid = () => {
         return;
     }
 
-    const durationDivider = (searchRect.right + filterRect.left) / 2 - listRect.left;
-    const actionsWidth = 40;
-    const versionWidth = listRect.width - durationDivider - actionsWidth;
-    if (durationDivider < 700 || versionWidth < 132) {
+    const statusDivider = (searchRect.right + filterRect.left) / 2 - listRect.left;
+    const statusWidth = 88;
+    const informationWidth = statusDivider - statusWidth;
+    const actionsWidth = listRect.width - statusDivider;
+    if (informationWidth < 700 || actionsWidth < 40) {
         sessionDesktopGridStyle.value = {};
         return;
     }
 
-    const userWidth = Math.round(durationDivider * (1.1 / 2.4));
-    const deviceWidth = Math.round(durationDivider * (0.8 / 2.4));
-    const durationWidth = durationDivider - userWidth - deviceWidth;
+    const userWidth = Math.round(informationWidth * (1.1 / 3.2));
+    const deviceWidth = Math.round(informationWidth * (0.8 / 3.2));
+    const durationWidth = Math.round(informationWidth * (0.7 / 3.2));
+    const versionWidth = informationWidth - userWidth - deviceWidth - durationWidth;
     sessionDesktopGridStyle.value = {
-        gridTemplateColumns: `${userWidth}px ${deviceWidth}px ${durationWidth}px ${versionWidth}px ${actionsWidth}px`
+        gridTemplateColumns: `${userWidth}px ${deviceWidth}px ${durationWidth}px ${versionWidth}px ${statusWidth}px ${actionsWidth}px`
     };
 };
 
@@ -528,7 +530,7 @@ const showHelp = () => {
                         <div
                             data-testid="session-card-main"
                             :style="sessionDesktopGridStyle"
-                            class="flex flex-col gap-2 sm:grid sm:grid-cols-[minmax(260px,1.1fr)_minmax(180px,0.8fr)_minmax(160px,0.7fr)_minmax(132px,0.6fr)_40px] sm:items-center sm:gap-0"
+                            class="flex flex-col gap-2 sm:grid sm:grid-cols-[minmax(260px,1.1fr)_minmax(180px,0.8fr)_minmax(150px,0.7fr)_minmax(132px,0.6fr)_88px_40px] sm:items-center sm:gap-0"
                         >
                             <div data-testid="session-card-body" class="w-full min-w-0 sm:contents">
                                 <div data-testid="session-card-user" class="flex items-start gap-2 pr-9 sm:items-center sm:gap-3 sm:px-3 sm:py-[5px] sm:pr-3">
@@ -552,8 +554,8 @@ const showHelp = () => {
                                         name-class="font-medium"
                                     />
                                     <Badge
-                                        data-testid="session-card-status-badge"
-                                        :class="cn('absolute right-11 top-3 h-5 text-[10px] sm:static', statusConfig[session.status].bg, statusConfig[session.status].color)"
+                                        data-testid="session-card-mobile-status-badge"
+                                        :class="cn('absolute right-11 top-3 h-5 text-[10px] sm:hidden', statusConfig[session.status].bg, statusConfig[session.status].color)"
                                     >
                                         {{ statusConfig[session.status].label }}
                                     </Badge>
@@ -597,22 +599,27 @@ const showHelp = () => {
                                         <p class="mt-0.5 truncate text-[10px] text-muted-foreground">客户端版本</p>
                                     </div>
                                 </div>
-                                <div data-testid="session-card-actions" class="absolute right-2.5 top-2.5 sm:static sm:flex sm:w-full sm:items-center sm:justify-center sm:justify-self-stretch sm:border-l sm:border-border/60 sm:py-[5px]" @click.stop>
-                                    <DropdownMenu>
-                                        <TooltipDropdownMenuTriggerButton label="更多操作" class="h-8 w-8 opacity-100 text-muted-foreground transition-opacity hover:text-foreground sm:opacity-50 sm:group-hover:opacity-100">
-                                            <MoreHorizontal class="w-4 h-4" />
-                                        </TooltipDropdownMenuTriggerButton>
-                                        <DropdownMenuContent align="end">
-                                            <DropdownMenuItem @click="viewDetail(session)">
-                                                <Eye class="w-4 h-4 mr-2" /> 查看详情
-                                            </DropdownMenuItem>
-                                            <DropdownMenuSeparator />
-                                            <DropdownMenuItem @click="confirmKick(session)" class="text-destructive">
-                                                <LogOut class="w-4 h-4 mr-2" /> 强制下线
-                                            </DropdownMenuItem>
-                                        </DropdownMenuContent>
-                                    </DropdownMenu>
-                                </div>
+                            </div>
+                            <div data-testid="session-card-desktop-status" class="hidden min-w-0 items-center justify-center sm:flex sm:border-l sm:border-border/60 sm:py-[5px]">
+                                <Badge :class="cn('shrink-0 text-[10px]', statusConfig[session.status].bg, statusConfig[session.status].color)">
+                                    {{ statusConfig[session.status].label }}
+                                </Badge>
+                            </div>
+                            <div data-testid="session-card-actions" class="absolute right-2.5 top-2.5 sm:static sm:flex sm:w-full sm:items-center sm:justify-end sm:justify-self-stretch sm:border-l sm:border-border/60 sm:py-[5px]" @click.stop>
+                                <DropdownMenu>
+                                    <TooltipDropdownMenuTriggerButton label="更多操作" class="h-8 w-8 opacity-100 text-muted-foreground transition-opacity hover:text-foreground sm:opacity-50 sm:group-hover:opacity-100">
+                                        <MoreHorizontal class="w-4 h-4" />
+                                    </TooltipDropdownMenuTriggerButton>
+                                    <DropdownMenuContent align="end">
+                                        <DropdownMenuItem @click="viewDetail(session)">
+                                            <Eye class="w-4 h-4 mr-2" /> 查看详情
+                                        </DropdownMenuItem>
+                                        <DropdownMenuSeparator />
+                                        <DropdownMenuItem @click="confirmKick(session)" class="text-destructive">
+                                            <LogOut class="w-4 h-4 mr-2" /> 强制下线
+                                        </DropdownMenuItem>
+                                    </DropdownMenuContent>
+                                </DropdownMenu>
                             </div>
                         </div>
                         <div

@@ -254,7 +254,7 @@ describe('SessionMonitor', () => {
     expect(firstSessionCard.get('[data-testid="session-card-main"]').classes()).toEqual(expect.arrayContaining([
       'flex-col',
       'sm:grid',
-      'sm:grid-cols-[minmax(260px,1.1fr)_minmax(180px,0.8fr)_minmax(160px,0.7fr)_minmax(132px,0.6fr)_40px]',
+      'sm:grid-cols-[minmax(260px,1.1fr)_minmax(180px,0.8fr)_minmax(150px,0.7fr)_minmax(132px,0.6fr)_88px_40px]',
       'sm:gap-0'
     ]))
     expect(firstSessionCard.get('[data-testid="session-card-body"]').classes()).toEqual(expect.arrayContaining([
@@ -279,6 +279,7 @@ describe('SessionMonitor', () => {
       'top-2.5',
       'sm:static',
       'sm:border-l',
+      'sm:justify-end',
       'sm:justify-self-stretch',
       'sm:py-[5px]'
     ]))
@@ -286,11 +287,14 @@ describe('SessionMonitor', () => {
       'sm:opacity-50',
       'sm:group-hover:opacity-100'
     ]))
-    expect(firstSessionCard.get('[data-testid="session-card-status-badge"]').classes()).toEqual(expect.arrayContaining([
+    expect(firstSessionCard.get('[data-testid="session-card-mobile-status-badge"]').classes()).toEqual(expect.arrayContaining([
       'absolute',
       'right-11',
       'top-3',
-      'sm:static'
+      'sm:hidden'
+    ]))
+    expect(firstSessionCard.get('[data-testid="session-card-desktop-status"]').classes()).toEqual(expect.arrayContaining([
+      'hidden', 'sm:flex', 'sm:border-l', 'sm:py-[5px]'
     ]))
     expect(firstSessionCard.get('[data-testid="session-card-compact-details"]').classes()).toContain('sm:hidden')
     expect(firstSessionCard.get('[data-testid="session-card-device-location-row"]').classes()).toEqual(expect.arrayContaining([
@@ -325,7 +329,7 @@ describe('SessionMonitor', () => {
     expect(secondSessionCard.find('[data-testid="session-card-expanded-details"]').exists()).toBe(true)
   })
 
-  it('aligns the desktop duration and version divider to the search and filter midpoint', async () => {
+  it('aligns the desktop status and action divider to the search and filter midpoint', async () => {
     setupCurrentApp('app-1')
     Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1280 })
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
@@ -340,7 +344,7 @@ describe('SessionMonitor', () => {
     const wrapper = await mountSessionMonitor()
 
     expect(wrapper.get('[data-testid="session-card-main"]').attributes('style')).toContain(
-      'grid-template-columns: 414px 301px 189px 255px 40px;'
+      'grid-template-columns: 281px 204px 178px 153px 88px 295px;'
     )
   })
 
