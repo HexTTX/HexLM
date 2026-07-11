@@ -428,6 +428,44 @@ describe('CloudConfig', () => {
     )
   })
 
+  it('keeps the last valid desktop grid while the toolbar briefly wraps', async () => {
+    setupCurrentApp()
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1280 })
+    let controlsShareARow = true
+    const observers: Array<{ callback: ResizeObserverCallback }> = []
+    class MockResizeObserver {
+      readonly callback: ResizeObserverCallback
+
+      constructor(callback: ResizeObserverCallback) {
+        this.callback = callback
+        observers.push(this)
+      }
+
+      observe = vi.fn()
+      disconnect = vi.fn()
+      unobserve = vi.fn()
+    }
+    vi.stubGlobal('ResizeObserver', MockResizeObserver)
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const rects: Record<string, DOMRect> = {
+        'list-search-field': DOMRect.fromRect({ x: 64, y: 121, width: 900, height: 36 }),
+        'list-search-filters': DOMRect.fromRect({ x: 972, y: controlsShareARow ? 121 : 169, width: 291, height: 36 }),
+        'cloud-config-desktop-grid-container': DOMRect.fromRect({ x: 64, y: 174, width: 1199, height: 96 })
+      }
+      return rects[this.dataset.testid || ''] || DOMRect.fromRect()
+    })
+
+    const wrapper = await mountCloudConfig()
+    const gridStyle = wrapper.get('[data-testid="cloud-config-row"]').attributes('style')
+    expect(gridStyle).toContain('grid-template-columns: 303px 243px 182px 88px 88px 295px;')
+
+    controlsShareARow = false
+    observers[0]!.callback([], {} as ResizeObserver)
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="cloud-config-row"]').attributes('style')).toBe(gridStyle)
+  })
+
   it('places an icon-only add action after the app selector on mobile', async () => {
     setupCurrentApp()
     const wrapper = await mountCloudConfig()

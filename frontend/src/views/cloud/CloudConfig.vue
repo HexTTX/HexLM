@@ -92,6 +92,7 @@ const cloudConfigDesktopGridStyle = ref<Record<string, string>>({});
 const cloudConfigDesktopBreakpoint = 640;
 let cloudConfigDesktopGridObserver: ResizeObserver | null = null;
 let cloudConfigDesktopGridObservedTargets: HTMLElement[] = [];
+let cloudConfigDesktopGridFrame: number | null = null;
 const statusOptions: Array<{ value: ConfigStatusFilter; label: string }> = [
     { value: 'all', label: '全部' },
     { value: 'active', label: '启用' },
@@ -196,7 +197,6 @@ const syncCloudConfigDesktopGrid = () => {
     const searchField = document.querySelector<HTMLElement>('[data-testid="list-search-field"]');
     const filters = document.querySelector<HTMLElement>('[data-testid="list-search-filters"]');
     if (!searchField || !filters) {
-        cloudConfigDesktopGridStyle.value = {};
         return;
     }
 
@@ -205,7 +205,6 @@ const syncCloudConfigDesktopGrid = () => {
     const filterRect = filters.getBoundingClientRect();
     const controlsShareARow = Math.abs(searchRect.top - filterRect.top) < 2;
     if (!controlsShareARow || listRect.width === 0) {
-        cloudConfigDesktopGridStyle.value = {};
         return;
     }
 
@@ -215,7 +214,6 @@ const syncCloudConfigDesktopGrid = () => {
     const informationWidth = typeDivider - statusWidth - typeWidth;
     const actionsWidth = listRect.width - typeDivider;
     if (informationWidth < 420 || actionsWidth < 64) {
-        cloudConfigDesktopGridStyle.value = {};
         return;
     }
 
@@ -225,6 +223,17 @@ const syncCloudConfigDesktopGrid = () => {
     cloudConfigDesktopGridStyle.value = {
         gridTemplateColumns: `${keyWidth}px ${descriptionWidth}px ${valueWidth}px ${statusWidth}px ${typeWidth}px ${actionsWidth}px`
     };
+};
+
+const scheduleCloudConfigDesktopGridSync = () => {
+    if (typeof window === 'undefined' || cloudConfigDesktopGridFrame !== null) {
+        return;
+    }
+
+    cloudConfigDesktopGridFrame = window.requestAnimationFrame(() => {
+        cloudConfigDesktopGridFrame = null;
+        syncCloudConfigDesktopGrid();
+    });
 };
 
 const observeCloudConfigDesktopGrid = () => {
@@ -245,13 +254,17 @@ const observeCloudConfigDesktopGrid = () => {
 
     cloudConfigDesktopGridObserver?.disconnect();
     cloudConfigDesktopGridObservedTargets = targets;
-    cloudConfigDesktopGridObserver = new ResizeObserver(syncCloudConfigDesktopGrid);
+    cloudConfigDesktopGridObserver = new ResizeObserver(() => {
+        syncCloudConfigDesktopGrid();
+        scheduleCloudConfigDesktopGridSync();
+    });
     targets.forEach(target => cloudConfigDesktopGridObserver?.observe(target));
 };
 
 const syncAndObserveCloudConfigDesktopGrid = () => {
     observeCloudConfigDesktopGrid();
     syncCloudConfigDesktopGrid();
+    scheduleCloudConfigDesktopGridSync();
 };
 
 const openEditDialog = (config?: ConfigItem) => {
@@ -371,6 +384,10 @@ onUnmounted(() => {
     cloudConfigDesktopGridObserver?.disconnect();
     cloudConfigDesktopGridObserver = null;
     cloudConfigDesktopGridObservedTargets = [];
+    if (cloudConfigDesktopGridFrame !== null) {
+        window.cancelAnimationFrame(cloudConfigDesktopGridFrame);
+        cloudConfigDesktopGridFrame = null;
+    }
 });
 </script>
 
