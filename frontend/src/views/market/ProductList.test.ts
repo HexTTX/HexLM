@@ -300,6 +300,8 @@ describe('ProductList', () => {
     const desktopRows = wrapper.findAll('[data-testid="product-desktop-row"]')
     expect(desktopRows).toHaveLength(2)
     expect(desktopRows[0]!.classes()).toEqual(expect.arrayContaining(['hidden', 'sm:grid', 'sm:py-0']))
+    expect(desktopRows[0]!.classes()).toContain('sm:grid-cols-[minmax(0,1.6fr)_72px_minmax(100px,.7fr)_minmax(120px,.8fr)_64px_72px_94px]')
+    expect(desktopRows[0]!.get('[data-testid="product-desktop-type"]').classes()).toContain('border-l')
     expect(desktopRows[0]!.get('[data-testid="product-desktop-actions"]').classes()).toContain('border-l')
     expect(desktopRows[0]!.find('[data-testid="product-desktop-details"]').exists()).toBe(false)
     expect(firstProduct.classes()).toContain('sm:hidden')

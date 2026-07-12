@@ -520,7 +520,7 @@ const showHelp = () => {
                             data-testid="product-desktop-row"
                             :aria-expanded="expandedDesktopProductId === product.id"
                             :class="cn(
-                                'group hidden cursor-pointer items-center transition-colors hover:bg-muted/30 sm:grid sm:grid-cols-[minmax(0,1.6fr)_minmax(100px,.7fr)_minmax(120px,.8fr)_84px_76px_112px] sm:py-0',
+                                'group hidden cursor-pointer items-center transition-colors hover:bg-muted/30 sm:grid sm:grid-cols-[minmax(0,1.6fr)_72px_minmax(100px,.7fr)_minmax(120px,.8fr)_64px_72px_94px] sm:py-0',
                                 product.status === 'inactive' && 'opacity-60'
                             )"
                             @click="toggleDesktopProduct(product.id)"
@@ -528,13 +528,15 @@ const showHelp = () => {
                             <div class="min-w-0 px-3 py-2">
                                 <div class="flex min-w-0 items-center gap-2">
                                     <p class="truncate text-sm font-semibold text-foreground">{{ product.name }}</p>
-                                    <Badge :class="cn('h-5 shrink-0 text-[10px]', productTypeConfig[product.type]?.bg, productTypeConfig[product.type]?.color)">
-                                        {{ productTypeConfig[product.type]?.label || product.type }}
-                                    </Badge>
                                 </div>
                                 <p class="mt-0.5 truncate text-[10px] text-muted-foreground">{{ product.description || '未填写商品说明' }}</p>
                             </div>
-                            <div class="min-w-0 border-l border-border/60 px-2 py-2 text-center">
+                            <div data-testid="product-desktop-type" class="flex min-w-0 items-center justify-center border-l border-border/60 px-1 py-2">
+                                <Badge :class="cn('h-5 shrink-0 text-[10px]', productTypeConfig[product.type]?.bg, productTypeConfig[product.type]?.color)">
+                                    {{ productTypeConfig[product.type]?.label || product.type }}
+                                </Badge>
+                            </div>
+                            <div class="min-w-0 border-l border-border/60 px-1 py-2 text-center">
                                 <p class="truncate text-sm font-semibold text-foreground">{{ formatPrice(product.price) }}</p>
                                 <p v-if="product.original_price > product.price" class="truncate text-[10px] text-muted-foreground line-through">{{ formatPrice(product.original_price) }}</p>
                             </div>
@@ -576,13 +578,14 @@ const showHelp = () => {
                             <div
                                 v-if="expandedDesktopProductId === product.id"
                                 data-testid="product-desktop-details"
-                                class="col-span-full hidden border-t border-border/60 bg-muted/10 py-2 text-xs text-muted-foreground sm:grid sm:grid-cols-[minmax(0,1.6fr)_minmax(100px,.7fr)_minmax(120px,.8fr)_84px_76px_112px]"
+                                class="col-span-full hidden border-t border-border/60 bg-muted/10 py-2 text-xs text-muted-foreground sm:grid sm:grid-cols-[minmax(0,1.6fr)_72px_minmax(100px,.7fr)_minmax(120px,.8fr)_64px_72px_94px]"
                             >
                                 <p class="min-w-0 truncate px-3"><span class="mr-1 text-muted-foreground/70">商品 ID</span>{{ product.id }}</p>
+                                <p class="min-w-0 truncate px-1 text-center"><span class="mr-1 text-muted-foreground/70">类型</span>{{ productTypeConfig[product.type]?.label || product.type }}</p>
                                 <p class="min-w-0 truncate px-2 text-center"><span class="mr-1 text-muted-foreground/70">原价</span>{{ product.original_price > 0 ? formatPrice(product.original_price) : '-' }}</p>
-                                <p class="min-w-0 truncate px-2 text-center"><span class="mr-1 text-muted-foreground/70">类型</span>{{ productTypeConfig[product.type]?.label || product.type }}</p>
-                                <p class="min-w-0 truncate px-2 text-center"><span class="mr-1 text-muted-foreground/70">库存</span>{{ product.stock }}</p>
-                                <p class="min-w-0 truncate px-2 text-center"><span class="mr-1 text-muted-foreground/70">限购</span>{{ product.limit_per_user > 0 ? product.limit_per_user : '不限' }}</p>
+                                <p class="min-w-0 truncate px-2 text-center"><span class="mr-1 text-muted-foreground/70">权益</span>{{ product.time_value > 0 ? formatTime(product.time_value, '-') : product.points_value > 0 ? `${product.points_value}点` : '-' }}</p>
+                                <p class="min-w-0 truncate px-1 text-center"><span class="mr-1 text-muted-foreground/70">库存</span>{{ product.stock }}</p>
+                                <p class="min-w-0 truncate px-1 text-center"><span class="mr-1 text-muted-foreground/70">限购</span>{{ product.limit_per_user > 0 ? product.limit_per_user : '不限' }}</p>
                                 <div aria-hidden="true" />
                             </div>
                         </div>
