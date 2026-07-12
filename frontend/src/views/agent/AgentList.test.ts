@@ -246,6 +246,14 @@ describe('AgentList', () => {
     expect(wrapper.get('[data-testid="agent-status-filter-chip-pending"]').classes()).toEqual(
       expect.arrayContaining(['hidden', 'rounded', 'sm:inline-flex'])
     )
+    const desktopRows = wrapper.findAll('[data-testid="agent-desktop-row"]')
+    expect(desktopRows).toHaveLength(2)
+    expect(desktopRows[0]!.classes()).toEqual(expect.arrayContaining(['hidden', 'sm:grid', 'sm:py-0']))
+    expect(desktopRows[0]!.get('[data-testid="agent-desktop-actions"]').classes()).toContain('border-l')
+    expect(desktopRows[0]!.find('[data-testid="agent-desktop-details"]').exists()).toBe(false)
+    const mobileCards = wrapper.findAll('[data-testid="agent-mobile-card"]')
+    expect(mobileCards).toHaveLength(2)
+    expect(mobileCards[0]!.classes()).toContain('sm:hidden')
   })
 
   it('uses a full-width add agent action in the mobile header', async () => {

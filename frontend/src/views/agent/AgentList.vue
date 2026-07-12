@@ -9,7 +9,7 @@ import { Label } from '@/components/ui/label';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import {
-    Users, Plus, Edit, Trash2, MoreHorizontal, TrendingUp,
+    Users, Plus, Edit, Trash2, Eye, MoreHorizontal, TrendingUp,
     ShoppingCart, Crown, Medal, Award, UserCheck, UserX,
     Lightbulb, HelpCircle, ChevronLeft, ChevronRight, Phone, Mail, Calendar, Package,
     Check, RefreshCw, Loader2
@@ -140,6 +140,11 @@ const isNewAgent = ref(false);
 const editingAgent = ref<Partial<Agent> & { password?: string }>({});
 const viewingAgent = ref<Agent | null>(null);
 const saving = ref(false);
+const expandedDesktopAgentId = ref<string | null>(null);
+
+const toggleDesktopAgent = (agentId: string) => {
+    expandedDesktopAgentId.value = expandedDesktopAgentId.value === agentId ? null : agentId;
+};
 
 const openEditDialog = (agent?: Agent) => {
     if (agent) {
@@ -384,9 +389,10 @@ const showHelp = () => {
                 @retry="refreshAgents"
             />
 
-            <div class="grid md:grid-cols-2 lg:grid-cols-3 gap-4">
+            <div class="grid gap-4 sm:hidden">
             <Card v-for="agent in filteredAgents" :key="agent.id"
-                :class="cn('shadow-none border-muted hover:border-primary/30 hover:shadow-md hover:shadow-primary/5 hover:scale-[1.01] transition-all duration-200 cursor-pointer', agent.status === 'inactive' && 'opacity-60')"
+                data-testid="agent-mobile-card"
+                :class="cn('shadow-none border-muted hover:border-primary/30 hover:shadow-md hover:shadow-primary/5 hover:scale-[1.01] transition-all duration-200 cursor-pointer sm:hidden', agent.status === 'inactive' && 'opacity-60')"
                 @click="viewDetail(agent)">
                 <CardContent class="p-4">
                     <div class="flex items-start justify-between mb-3">
@@ -449,6 +455,52 @@ const showHelp = () => {
                 </CardContent>
             </Card>
             </div>
+            <Card class="hidden border-muted shadow-none sm:block">
+                <CardContent class="p-0">
+                    <div class="divide-y">
+                        <div
+                            v-for="agent in filteredAgents"
+                            :key="agent.id"
+                            data-testid="agent-desktop-row"
+                            :aria-expanded="expandedDesktopAgentId === agent.id"
+                            :class="cn('group hidden cursor-pointer items-center transition-colors hover:bg-muted/30 sm:grid sm:grid-cols-[minmax(0,1.65fr)_72px_76px_76px_104px_76px_94px] sm:py-0', agent.status === 'inactive' && 'opacity-60')"
+                            @click="toggleDesktopAgent(agent.id)"
+                        >
+                            <div class="min-w-0 px-3 py-2">
+                                <p class="truncate text-sm font-semibold text-foreground">{{ agent.name }}</p>
+                                <p class="mt-0.5 truncate text-[10px] text-muted-foreground">{{ agent.contact || '-' }} · {{ agent.phone || agent.email || '-' }}</p>
+                            </div>
+                            <div class="flex min-w-0 items-center justify-center border-l border-border/60 px-1 py-2">
+                                <Badge :class="cn('h-5 shrink-0 text-[10px]', agentLevelConfig[agent.level]?.bg, agentLevelConfig[agent.level]?.color)">{{ agentLevelConfig[agent.level]?.label || agent.level }}</Badge>
+                            </div>
+                            <div class="min-w-0 border-l border-border/60 px-1 py-2 text-center"><p class="truncate text-sm font-semibold">{{ agent.discount_rate }}%</p><p class="text-[10px] text-muted-foreground">拿货</p></div>
+                            <div class="min-w-0 border-l border-border/60 px-1 py-2 text-center"><p class="truncate text-sm font-semibold">{{ agent.commission_rate }}%</p><p class="text-[10px] text-muted-foreground">佣金</p></div>
+                            <div class="min-w-0 border-l border-border/60 px-2 py-2 text-center"><p class="truncate text-sm font-semibold tabular-nums">{{ formatMoneyShort(agent.balance || 0) }}</p><p class="text-[10px] text-muted-foreground">余额</p></div>
+                            <div class="flex min-w-0 items-center justify-center border-l border-border/60 py-2"><Badge :class="cn('h-5 shrink-0 text-[10px]', agentStatusConfig[agent.status]?.bg, agentStatusConfig[agent.status]?.color)">{{ agentStatusConfig[agent.status]?.label || agent.status }}</Badge></div>
+                            <div data-testid="agent-desktop-actions" class="flex min-w-0 items-center justify-end gap-1 border-l border-border px-2 py-2" @click.stop>
+                                <DropdownMenu>
+                                    <TooltipDropdownMenuTriggerButton label="更多操作" class="h-8 w-8"><MoreHorizontal class="w-4 h-4" /></TooltipDropdownMenuTriggerButton>
+                                    <DropdownMenuContent align="end">
+                                        <DropdownMenuItem @click="viewDetail(agent)"><Eye class="mr-2 h-4 w-4" /> 详情</DropdownMenuItem>
+                                        <DropdownMenuItem @click="openEditDialog(agent)"><Edit class="mr-2 h-4 w-4" /> 编辑</DropdownMenuItem>
+                                        <DropdownMenuItem @click="toggleStatus(agent)"><component :is="agent.status === 'active' ? UserX : UserCheck" class="mr-2 h-4 w-4" /> {{ agent.status === 'pending' ? '审核通过' : agent.status === 'active' ? '停用' : '启用' }}</DropdownMenuItem>
+                                        <DropdownMenuItem class="text-destructive" @click="deleteAgent(agent)"><Trash2 class="mr-2 h-4 w-4" /> 删除</DropdownMenuItem>
+                                    </DropdownMenuContent>
+                                </DropdownMenu>
+                            </div>
+                            <div v-if="expandedDesktopAgentId === agent.id" data-testid="agent-desktop-details" class="col-span-full hidden border-t border-border/60 bg-muted/10 py-2 text-xs text-muted-foreground sm:grid sm:grid-cols-[minmax(0,1.65fr)_72px_76px_76px_104px_76px_94px]">
+                                <p class="min-w-0 truncate px-3"><span class="mr-1 text-muted-foreground/70">账号</span>{{ agent.username || '-' }}</p>
+                                <p class="min-w-0 truncate px-1 text-center"><span class="mr-1 text-muted-foreground/70">应用</span>{{ agent.authorized_apps?.length || 0 }}</p>
+                                <p class="min-w-0 truncate px-1 text-center"><span class="mr-1 text-muted-foreground/70">订单</span>{{ agent.total_orders || 0 }}</p>
+                                <div aria-hidden="true" />
+                                <p class="min-w-0 truncate px-2 text-center"><span class="mr-1 text-muted-foreground/70">销售</span>{{ formatMoneyShort(agent.total_sales || 0) }}</p>
+                                <div aria-hidden="true" />
+                                <div aria-hidden="true" />
+                            </div>
+                        </div>
+                    </div>
+                </CardContent>
+            </Card>
         </div>
 
         <!-- 空状态 -->
@@ -461,15 +513,15 @@ const showHelp = () => {
 
     <!-- 编辑代理商弹窗 -->
     <Dialog :open="editDialogOpen" @update:open="v => editDialogOpen = v">
-        <DialogContent data-testid="agent-edit-dialog" class="max-w-[620px] max-sm:grid-rows-[auto_minmax(0,1fr)_auto] max-sm:gap-3 max-sm:overflow-hidden max-sm:p-3">
-            <DialogHeader data-testid="agent-edit-header" class="-mb-1">
+        <DialogContent data-testid="agent-edit-dialog" class="max-w-[620px] max-sm:grid-rows-[auto_minmax(0,1fr)_auto] max-sm:gap-3 max-sm:overflow-hidden max-sm:p-3 sm:max-w-[560px] sm:gap-3">
+            <DialogHeader data-testid="agent-edit-header" class="-mb-1 sm:mb-0">
                 <DialogTitle class="flex items-center">
                     <Users class="w-5 h-5 mr-2 text-primary" />
                     {{ isNewAgent ? '添加代理商' : '编辑代理商' }}
                 </DialogTitle>
             </DialogHeader>
-            <div data-testid="agent-edit-scroll-area" class="max-h-[72vh] min-h-0 space-y-3 overflow-y-auto pr-1 max-sm:max-h-none max-sm:space-y-2">
-                <div data-testid="agent-edit-basic-panel" class="rounded-lg border border-border/60 bg-muted/10 p-3">
+            <div data-testid="agent-edit-scroll-area" class="max-h-[72vh] min-h-0 space-y-3 overflow-y-auto pr-1 max-sm:max-h-none max-sm:space-y-2 sm:max-h-[60vh] sm:space-y-2">
+                <div data-testid="agent-edit-basic-panel" class="rounded-lg border border-border/60 bg-muted/10 p-3 sm:rounded-none sm:border-0 sm:bg-transparent sm:p-0">
                     <div data-testid="agent-edit-basic-fields" class="grid grid-cols-2 gap-2 sm:grid-cols-2">
                         <div class="space-y-1.5">
                             <Label class="block text-xs font-bold opacity-70 uppercase">代理名称</Label>
@@ -490,7 +542,7 @@ const showHelp = () => {
                     </div>
                 </div>
 
-                <div data-testid="agent-edit-account-panel" class="rounded-lg border border-border/60 bg-muted/10 p-3">
+                <div data-testid="agent-edit-account-panel" class="rounded-lg border border-border/60 bg-muted/10 p-3 sm:rounded-none sm:border-x-0 sm:border-b-0 sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-2">
                     <div class="space-y-3">
                         <div class="grid gap-2 sm:grid-cols-2">
                             <div class="space-y-1.5">
@@ -533,7 +585,7 @@ const showHelp = () => {
                     </div>
                 </div>
 
-                <div class="rounded-lg border border-border/60 bg-muted/10 p-3">
+                <div class="rounded-lg border border-border/60 bg-muted/10 p-3 sm:rounded-none sm:border-x-0 sm:border-b-0 sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-2">
                     <div class="mb-3 flex items-center justify-between gap-2">
                         <Label class="flex items-center text-xs font-bold opacity-70 uppercase">
                             <Package class="mr-1.5 h-3.5 w-3.5" /> 授权应用
@@ -579,7 +631,7 @@ const showHelp = () => {
 
     <!-- 详情弹窗 -->
     <Dialog :open="detailDialogOpen" @update:open="v => detailDialogOpen = v">
-        <DialogContent class="max-w-[620px]" v-if="viewingAgent">
+        <DialogContent class="max-w-[620px] sm:max-w-[560px] sm:gap-3" v-if="viewingAgent">
             <DialogHeader>
                 <DialogTitle class="flex items-center">
                     <component :is="levelIcons[viewingAgent.level] || Award" :class="cn('w-5 h-5 mr-2', agentLevelConfig[viewingAgent.level]?.color)" />
@@ -590,7 +642,7 @@ const showHelp = () => {
                 </DialogTitle>
                 <DialogDescription class="sr-only">查看代理商详细信息和经营数据</DialogDescription>
             </DialogHeader>
-            <div class="space-y-4">
+            <div class="space-y-4 sm:hidden">
                 <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-11">
                     <div class="grid grid-cols-2 gap-4">
                         <div class="flex items-center space-x-2 text-sm">
@@ -660,6 +712,27 @@ const showHelp = () => {
                             时间信息
                         </span>
                     </div>
+                </div>
+            </div>
+            <div data-testid="agent-detail-desktop-grid" class="hidden text-sm sm:block">
+                <div class="mb-3 flex min-w-0 items-center gap-2">
+                    <p class="min-w-0 truncate font-semibold">{{ viewingAgent.name }}</p>
+                    <Badge :class="cn('h-5 shrink-0 text-[10px]', agentLevelConfig[viewingAgent.level]?.bg, agentLevelConfig[viewingAgent.level]?.color)">{{ agentLevelConfig[viewingAgent.level]?.label || viewingAgent.level }}</Badge>
+                    <Badge :class="cn('h-5 shrink-0 text-[10px]', agentStatusConfig[viewingAgent.status]?.bg, agentStatusConfig[viewingAgent.status]?.color)">{{ agentStatusConfig[viewingAgent.status]?.label || viewingAgent.status }}</Badge>
+                </div>
+                <div class="grid grid-cols-[88px_minmax(0,1fr)_88px_minmax(0,1fr)] gap-x-4 divide-y border-y border-border/60">
+                    <span class="py-2 text-xs text-muted-foreground">登录账号</span><span class="min-w-0 truncate py-2 font-mono">{{ viewingAgent.username || '-' }}</span>
+                    <span class="py-2 text-xs text-muted-foreground">联系人</span><span class="min-w-0 truncate py-2">{{ viewingAgent.contact || '-' }}</span>
+                    <span class="py-2 text-xs text-muted-foreground">联系电话</span><span class="min-w-0 truncate py-2">{{ viewingAgent.phone || '-' }}</span>
+                    <span class="py-2 text-xs text-muted-foreground">邮箱</span><span class="min-w-0 truncate py-2">{{ viewingAgent.email || '-' }}</span>
+                    <span class="py-2 text-xs text-muted-foreground">拿货折扣</span><span class="py-2 tabular-nums">{{ viewingAgent.discount_rate }}%</span>
+                    <span class="py-2 text-xs text-muted-foreground">佣金比例</span><span class="py-2 tabular-nums">{{ viewingAgent.commission_rate }}%</span>
+                    <span class="py-2 text-xs text-muted-foreground">账户余额</span><span class="py-2 tabular-nums">{{ formatMoneyShort(viewingAgent.balance || 0) }}</span>
+                    <span class="py-2 text-xs text-muted-foreground">订单数量</span><span class="py-2 tabular-nums">{{ viewingAgent.total_orders || 0 }}</span>
+                    <span class="py-2 text-xs text-muted-foreground">累计销售</span><span class="py-2 tabular-nums">{{ formatMoneyShort(viewingAgent.total_sales || 0) }}</span>
+                    <span class="py-2 text-xs text-muted-foreground">授权应用</span><span class="min-w-0 truncate py-2">{{ viewingAgent.authorized_apps?.map(getAppName).join('、') || '-' }}</span>
+                    <span class="py-2 text-xs text-muted-foreground">入驻时间</span><span class="min-w-0 truncate py-2">{{ formatDateTime(viewingAgent.created_at) }}</span>
+                    <span class="py-2 text-xs text-muted-foreground">最后活跃</span><span class="min-w-0 truncate py-2">{{ viewingAgent.last_active_at ? formatDateTime(viewingAgent.last_active_at) : '-' }}</span>
                 </div>
             </div>
             <DialogFooter>
