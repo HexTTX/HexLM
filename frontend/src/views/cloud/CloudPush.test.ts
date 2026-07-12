@@ -488,6 +488,37 @@ describe('CloudPush', () => {
     expect(wrapper.text()).toContain('配置推送标题、内容和目标范围')
   })
 
+  it('uses a compact desktop create form with collapsed optional sections', async () => {
+    setupCurrentApp()
+    await mountCloudPush()
+
+    teleportedButtonByText('新建推送').click()
+    await flushPromises()
+
+    const createDialog = document.body
+    const content = createDialog.querySelector('[data-testid="cloud-push-create-content"]')
+    const primaryGrid = createDialog.querySelector('[data-testid="cloud-push-desktop-primary-grid"]')
+    const dataToggle = createDialog.querySelector<HTMLButtonElement>('[data-testid="cloud-push-desktop-data-toggle"]')
+    const scheduleToggle = createDialog.querySelector<HTMLButtonElement>('[data-testid="cloud-push-desktop-schedule-toggle"]')
+
+    expect(Array.from(content?.classList ?? [])).toEqual(expect.arrayContaining(['sm:max-w-[760px]', 'sm:gap-3']))
+    expect(Array.from(primaryGrid?.classList ?? [])).toEqual(expect.arrayContaining([
+      'grid-cols-[minmax(0,1fr)_140px_160px]',
+      'border-t',
+      'pt-3'
+    ]))
+    expect(createDialog.querySelector('[data-testid="cloud-push-desktop-data-field"]')).toBeNull()
+    expect(createDialog.querySelector('[data-testid="cloud-push-desktop-schedule-field"]')).toBeNull()
+
+    dataToggle?.click()
+    await flushPromises()
+    expect(createDialog.querySelector('[data-testid="cloud-push-desktop-data-field"]')).not.toBeNull()
+
+    scheduleToggle?.click()
+    await flushPromises()
+    expect(createDialog.querySelector('[data-testid="cloud-push-desktop-schedule-field"]')).not.toBeNull()
+  })
+
   it('filters pushes by keyword and status', async () => {
     setupCurrentApp()
     const wrapper = await mountCloudPush()
