@@ -278,6 +278,28 @@ describe('AgentAudit', () => {
     expect(wrapper.text()).toContain('未使用')
   })
 
+  it('shows status in the desktop row and usage details after expansion', async () => {
+    setupAppStore()
+    const wrapper = await mountAgentAudit()
+
+    const unusedRow = wrapper.findAll('[data-testid="agent-audit-desktop-row"]')[1]
+    if (!unusedRow) throw new Error('Expected an unused audit record row')
+    const cells = Array.from(unusedRow.element.children) as HTMLElement[]
+    const statusCell = cells[3]
+    const fetchTimeCell = cells[4]
+    if (!statusCell || !fetchTimeCell) throw new Error('Expected status and fetch-time cells')
+
+    expect(cells[0]?.textContent).toContain('CARD-UNUSED-002')
+    expect(statusCell.textContent).toContain('未使用')
+    expect(fetchTimeCell.textContent).toMatch(/\d{4}-\d{2}-\d{2} \d{2}:\d{2}/)
+
+    await unusedRow.trigger('click')
+    const detailCells = Array.from(wrapper.get('[data-testid="agent-audit-desktop-details"]').element.children) as HTMLElement[]
+    expect(detailCells[1]?.textContent).toContain('使用用户')
+    expect(detailCells[1]?.textContent).toContain('-')
+    expect(detailCells[3]?.textContent).toContain('使用时间')
+  })
+
   it('shows empty state when audit list is empty', async () => {
     setupAppStore()
     mockAuditResponses([])
