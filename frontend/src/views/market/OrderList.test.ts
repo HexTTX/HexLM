@@ -198,7 +198,7 @@ function filterActionButtonByLabel(label: string) {
 }
 
 function orderRow(wrapper: ReturnType<typeof mount>, orderNo: string) {
-  const row = wrapper.findAll('tr').find(item => item.text().includes(orderNo))
+  const row = wrapper.findAll('[data-testid="order-desktop-row"]').find(item => item.text().includes(orderNo))
   if (!row) throw new Error(`Order row not found: ${orderNo}`)
   return row
 }
@@ -329,6 +329,13 @@ describe('OrderList', () => {
       'rounded',
       'sm:inline-flex'
     ]))
+    const desktopRows = wrapper.findAll('[data-testid="order-desktop-row"]')
+    expect(desktopRows).toHaveLength(2)
+    expect(desktopRows[0]!.classes()).toEqual(expect.arrayContaining(['hidden', 'sm:grid', 'sm:py-0']))
+    expect(desktopRows[0]!.get('[data-testid="order-desktop-actions"]').classes()).toContain('border-l')
+    expect(desktopRows[0]!.find('[data-testid="order-desktop-details"]').exists()).toBe(false)
+    await desktopRows[0]!.trigger('click')
+    expect(desktopRows[0]!.get('[data-testid="order-desktop-details"]').text()).toContain('来源')
     const paginationBar = wrapper.get('[data-testid="order-list-pagination-bar"]')
     expect(paginationBar.classes()).toContain('py-2')
     expect(paginationBar.classes()).not.toContain('py-3')

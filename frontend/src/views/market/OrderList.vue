@@ -108,79 +108,18 @@
         </div>
       </div>
       <div class="hidden overflow-hidden rounded-xl border border-border bg-card sm:block">
-      <div class="overflow-x-auto">
-        <table class="w-full">
-          <thead class="bg-muted/50">
-            <tr>
-              <th class="px-4 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">订单信息</th>
-              <th class="px-4 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">用户</th>
-              <th class="px-4 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">商品</th>
-              <th class="px-4 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">金额</th>
-              <th class="px-4 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">支付方式</th>
-              <th class="px-4 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">状态</th>
-              <th class="px-4 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">时间</th>
-              <th class="px-4 py-3 text-right text-xs font-medium text-muted-foreground uppercase tracking-wider">操作</th>
-            </tr>
-          </thead>
-          <tbody class="divide-y divide-border">
-            <tr v-for="order in orders" :key="order.id" class="hover:bg-muted/30 transition-colors">
-              <td class="px-4 py-4">
-                <div class="flex items-center gap-3">
-                  <div class="w-10 h-10 rounded-lg flex items-center justify-center" :class="getOrderTypeStyle(order.product_type).bg">
-                    <component :is="getOrderTypeStyle(order.product_type).icon" class="w-5 h-5" :class="getOrderTypeStyle(order.product_type).text" />
-                  </div>
-                  <div>
-                    <p class="text-sm font-medium text-foreground font-mono">{{ order.order_no }}</p>
-                    <p class="text-xs text-muted-foreground">{{ getOrderSourceLabel(order.source) }}</p>
-                  </div>
-                </div>
-              </td>
-              <td class="px-4 py-4">
-                <p class="text-sm text-foreground">{{ order.username }}</p>
-              </td>
-              <td class="px-4 py-4">
-                <p class="text-sm text-foreground">{{ order.product_name }}</p>
-                <p class="text-xs text-muted-foreground">x{{ order.quantity }}</p>
-              </td>
-              <td class="px-4 py-4">
-                <p class="text-sm font-medium text-foreground">¥{{ (order.amount ?? order.total_amount ?? 0).toFixed(2) }}</p>
-                <p v-if="(order.discount ?? order.discount_amount ?? 0) > 0" class="text-xs text-green-500">优惠 ¥{{ (order.discount ?? order.discount_amount ?? 0).toFixed(2) }}</p>
-              </td>
-              <td class="px-4 py-4">
-                <div class="flex items-center gap-2">
-                  <component :is="getPaymentIcon(order.payment_method)" class="w-4 h-4 text-muted-foreground" />
-                  <span class="text-sm text-foreground">{{ getPaymentLabel(order.payment_method) }}</span>
-                </div>
-              </td>
-              <td class="px-4 py-4">
-                <Badge :class="getStatusStyle(order.status)">{{ getStatusLabel(order.status) }}</Badge>
-              </td>
-              <td class="px-4 py-4">
-                <p class="text-sm text-foreground">{{ formatDateTime(order.created_at) }}</p>
-              </td>
-              <td class="px-4 py-4 text-right">
-                <DropdownMenu>
-                  <TooltipDropdownMenuTriggerButton label="更多操作" class="h-8 w-8">
-                    <MoreHorizontal class="w-4 h-4" />
-                  </TooltipDropdownMenuTriggerButton>
-                  <DropdownMenuContent align="end">
-                    <DropdownMenuItem @click="viewOrderDetail(order)">
-                      <Eye class="w-4 h-4 mr-2" /> 查看详情
-                    </DropdownMenuItem>
-                    <DropdownMenuItem v-if="!isAgent && order.status === 'paid'" :disabled="isDeliveringOrder(order.id)" @click="deliverOrder(order)">
-                      <Loader2 v-if="isDeliveringOrder(order.id)" class="w-4 h-4 mr-2 animate-spin" />
-                      <Send v-else class="w-4 h-4 mr-2" />
-                      立即发货
-                    </DropdownMenuItem>
-                    <DropdownMenuItem @click="copyOrderNo(order.order_no)">
-                      <Copy class="w-4 h-4 mr-2" /> 复制订单号
-                    </DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              </td>
-            </tr>
-          </tbody>
-        </table>
+      <div class="divide-y">
+        <div v-for="order in orders" :key="order.id" data-testid="order-desktop-row" :aria-expanded="expandedDesktopOrderId === order.id" class="group hidden cursor-pointer items-center transition-colors hover:bg-muted/30 sm:grid sm:grid-cols-[minmax(0,1.35fr)_minmax(90px,.6fr)_minmax(130px,.8fr)_92px_110px_76px_150px_112px] sm:py-0" @click="toggleDesktopOrder(order.id)">
+          <div class="min-w-0 px-3 py-2"><p class="truncate font-mono text-sm font-semibold text-foreground">{{ order.order_no }}</p><p class="mt-0.5 truncate text-[10px] text-muted-foreground">{{ getOrderSourceLabel(order.source) }}</p></div>
+          <div class="min-w-0 border-l border-border/60 px-2 py-2 text-center text-sm text-foreground">{{ order.username }}</div>
+          <div class="min-w-0 border-l border-border/60 px-2 py-2 text-center"><p class="truncate text-sm text-foreground">{{ order.product_name }}</p><p class="text-[10px] text-muted-foreground">x{{ order.quantity }}</p></div>
+          <div class="min-w-0 border-l border-border/60 px-2 py-2 text-center"><p class="truncate text-sm font-semibold text-foreground">¥{{ (order.amount ?? order.total_amount ?? 0).toFixed(2) }}</p><p class="truncate text-[10px] text-muted-foreground">{{ (order.discount ?? order.discount_amount ?? 0) > 0 ? `优惠 ¥${(order.discount ?? order.discount_amount ?? 0).toFixed(2)}` : '实付' }}</p></div>
+          <div class="flex min-w-0 items-center justify-center gap-1 border-l border-border/60 px-2 py-2 text-xs text-muted-foreground"><component :is="getPaymentIcon(order.payment_method)" class="h-3.5 w-3.5 shrink-0" /><span class="truncate">{{ getPaymentLabel(order.payment_method) }}</span></div>
+          <div class="flex min-w-0 items-center justify-center border-l border-border/60 py-2"><Badge :class="cn('h-5 shrink-0 text-[10px]', getStatusStyle(order.status))">{{ getStatusLabel(order.status) }}</Badge></div>
+          <div class="min-w-0 border-l border-border/60 px-2 py-2 text-center text-[10px] text-muted-foreground">{{ formatDateTime(order.created_at) }}</div>
+          <div data-testid="order-desktop-actions" class="flex min-w-0 items-center justify-end gap-1 border-l border-border px-2 py-2" @click.stop><DropdownMenu><TooltipDropdownMenuTriggerButton label="更多操作" class="h-8 w-8"><MoreHorizontal class="w-4 h-4" /></TooltipDropdownMenuTriggerButton><DropdownMenuContent align="end"><DropdownMenuItem @click="viewOrderDetail(order)"><Eye class="w-4 h-4 mr-2" /> 查看详情</DropdownMenuItem><DropdownMenuItem v-if="!isAgent && order.status === 'paid'" :disabled="isDeliveringOrder(order.id)" @click="deliverOrder(order)"><Loader2 v-if="isDeliveringOrder(order.id)" class="w-4 h-4 mr-2 animate-spin" /><Send v-else class="w-4 h-4 mr-2" />立即发货</DropdownMenuItem><DropdownMenuItem @click="copyOrderNo(order.order_no)"><Copy class="w-4 h-4 mr-2" />复制订单号</DropdownMenuItem></DropdownMenuContent></DropdownMenu><TooltipButton :label="expandedDesktopOrderId === order.id ? '收起详情' : '展开详情'" variant="ghost" size="icon" class="h-8 w-8" @click="toggleDesktopOrder(order.id)"><ChevronDown :class="cn('h-4 w-4 transition-transform', expandedDesktopOrderId === order.id && 'rotate-180')" /></TooltipButton></div>
+          <div v-if="expandedDesktopOrderId === order.id" data-testid="order-desktop-details" class="col-span-full hidden border-t border-border/60 bg-muted/10 py-2 text-xs text-muted-foreground sm:grid sm:grid-cols-[minmax(0,1.35fr)_minmax(90px,.6fr)_minmax(130px,.8fr)_92px_110px_76px_150px_112px]"><p class="min-w-0 truncate px-3"><span class="mr-1 text-muted-foreground/70">来源</span>{{ getOrderSourceLabel(order.source) }}</p><div aria-hidden="true" /><p class="min-w-0 truncate px-2 text-center"><span class="mr-1 text-muted-foreground/70">数量</span>{{ order.quantity }}</p><p class="min-w-0 truncate px-2 text-center"><span class="mr-1 text-muted-foreground/70">优惠</span>¥{{ (order.discount ?? order.discount_amount ?? 0).toFixed(2) }}</p><div aria-hidden="true" /><div aria-hidden="true" /><div aria-hidden="true" /><div aria-hidden="true" /></div>
+        </div>
       </div>
 
       <!-- 空状态 -->
@@ -222,20 +161,18 @@
 
     <!-- 订单详情弹窗 -->
     <Dialog :open="showDetailDialog" @update:open="showDetailDialog = $event">
-      <DialogContent class="max-w-2xl">
+      <DialogContent class="max-w-2xl sm:max-w-[560px] sm:gap-4">
         <DialogHeader>
           <DialogTitle>订单详情</DialogTitle>
           <DialogDescription>订单号: {{ selectedOrder?.order_no }}</DialogDescription>
         </DialogHeader>
-        <div v-if="selectedOrder" class="space-y-4">
-          <div class="grid grid-cols-2 gap-4 text-sm">
-            <div class="flex justify-between"><span class="text-muted-foreground">订单号</span><span class="font-mono">{{ selectedOrder.order_no }}</span></div>
-            <div class="flex justify-between"><span class="text-muted-foreground">创建时间</span><span>{{ formatDateTime(selectedOrder.created_at) }}</span></div>
-            <div class="flex justify-between"><span class="text-muted-foreground">用户名</span><span>{{ selectedOrder.username }}</span></div>
-            <div class="flex justify-between"><span class="text-muted-foreground">支付方式</span><span>{{ getPaymentLabel(selectedOrder.payment_method) }}</span></div>
-            <div class="flex justify-between"><span class="text-muted-foreground">商品</span><span>{{ selectedOrder.product_name }} x{{ selectedOrder.quantity }}</span></div>
-            <div class="flex justify-between"><span class="text-muted-foreground">实付金额</span><span class="text-primary font-bold">¥{{ (selectedOrder.amount ?? selectedOrder.total_amount ?? 0).toFixed(2) }}</span></div>
-          </div>
+        <div v-if="selectedOrder" class="grid grid-cols-2 gap-x-6 gap-y-2.5 border-t pt-3 text-sm">
+          <div class="flex min-w-0 items-center justify-between gap-3"><span class="shrink-0 text-muted-foreground">订单号</span><span class="truncate font-mono">{{ selectedOrder.order_no }}</span></div>
+          <div class="flex min-w-0 items-center justify-between gap-3"><span class="shrink-0 text-muted-foreground">创建时间</span><span class="truncate">{{ formatDateTime(selectedOrder.created_at) }}</span></div>
+          <div class="flex min-w-0 items-center justify-between gap-3"><span class="shrink-0 text-muted-foreground">用户名</span><span class="truncate">{{ selectedOrder.username }}</span></div>
+          <div class="flex min-w-0 items-center justify-between gap-3"><span class="shrink-0 text-muted-foreground">支付方式</span><span class="truncate">{{ getPaymentLabel(selectedOrder.payment_method) }}</span></div>
+          <div class="flex min-w-0 items-center justify-between gap-3"><span class="shrink-0 text-muted-foreground">商品</span><span class="truncate">{{ selectedOrder.product_name }} x{{ selectedOrder.quantity }}</span></div>
+          <div class="flex min-w-0 items-center justify-between gap-3"><span class="shrink-0 text-muted-foreground">实付金额</span><span class="shrink-0 font-semibold text-foreground">¥{{ (selectedOrder.amount ?? selectedOrder.total_amount ?? 0).toFixed(2) }}</span></div>
         </div>
         <DialogFooter>
           <Button variant="outline" @click="showDetailDialog = false">关闭</Button>
@@ -245,7 +182,7 @@
 
     <!-- 帮助弹窗 -->
     <Dialog :open="infoDialog.open" @update:open="v => infoDialog.open = v">
-      <DialogContent class="max-w-[620px]">
+      <DialogContent class="max-w-[620px] sm:max-w-[500px] sm:gap-4">
         <DialogHeader>
           <DialogTitle class="flex items-center">
             <HelpCircle class="w-5 h-5 mr-2 text-primary" />
@@ -255,8 +192,8 @@
             </span>
           </DialogTitle>
         </DialogHeader>
-        <div class="space-y-4 text-sm text-muted-foreground">
-          <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
+        <div class="space-y-4 text-sm text-muted-foreground sm:space-y-3">
+          <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 sm:rounded-none sm:border-0 sm:bg-transparent sm:p-0">
             <p class="min-h-[80px] whitespace-pre-line leading-relaxed">
               {{ infoDialog.content[infoDialog.currentIndex] }}
             </p>
@@ -290,7 +227,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, TooltipDropdownMenuTriggerButton } from '@/components/ui/dropdown-menu';
 import {
   ShoppingCart, RefreshCw, MoreHorizontal,
-  Eye, Send, Copy, ChevronLeft, ChevronRight, CreditCard, Wallet, Smartphone, Timer, Coins, Package,
+  Eye, Send, Copy, ChevronDown, ChevronLeft, ChevronRight, CreditCard, Wallet, Smartphone, Timer, Coins, Package,
   Download, Lightbulb, HelpCircle, Loader2
 } from 'lucide-vue-next';
 import { useAppStore } from '@/stores/app';
@@ -353,6 +290,10 @@ const statusFilter = ref<OrderStatusFilter>('all');
 const expandedMobileOrderId = ref<string | null>(null);
 const toggleMobileOrder = (orderId: string) => {
   expandedMobileOrderId.value = expandedMobileOrderId.value === orderId ? null : orderId;
+};
+const expandedDesktopOrderId = ref<string | null>(null);
+const toggleDesktopOrder = (orderId: string) => {
+  expandedDesktopOrderId.value = expandedDesktopOrderId.value === orderId ? null : orderId;
 };
 
 // 弹窗
