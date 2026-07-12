@@ -201,6 +201,24 @@ describe('AgentLedger', () => {
     )
   })
 
+  it('shows the related object before balance before, money change, and balance after in desktop ledger rows', async () => {
+    const wrapper = await mountAgentLedger()
+
+    const fields = wrapper.get('[data-testid="agent-ledger-desktop-row"]').findAll(':scope > div')
+    expect(fields[1]!.text()).toBe('-')
+    expect(fields[2]!.text()).toContain('20.00')
+    expect(fields[3]!.text()).toContain('+100.00')
+    expect(fields[4]!.text()).toContain('120.00')
+  })
+
+  it('shows the ledger type immediately before time in desktop ledger rows', async () => {
+    const wrapper = await mountAgentLedger()
+
+    const fields = wrapper.get('[data-testid="agent-ledger-desktop-row"]').findAll(':scope > div')
+    expect(fields[5]!.text()).toContain('充值')
+    expect(fields[6]!.text()).toContain('2026')
+  })
+
   it('skips ledger request and shows unframed empty state without current app', async () => {
     setupApp(null)
     const wrapper = await mountAgentLedger()
