@@ -558,14 +558,14 @@ onUnmounted(() => {
                             <p class="truncate text-sm font-medium text-foreground">{{ formatValue(config) }}</p>
                             <p class="mt-0.5 truncate text-[10px] text-muted-foreground">v{{ config.version }} · {{ formatDateTime(config.updated_at) }}</p>
                         </div>
-                        <div data-testid="cloud-config-desktop-status" class="hidden min-w-0 items-center justify-center border-l border-border/60 sm:flex sm:py-[5px]">
-                            <Badge :class="cn('h-5 shrink-0 text-[10px]', statusConfig[config.status].bg, statusConfig[config.status].color)">
-                                {{ statusConfig[config.status].label }}
-                            </Badge>
-                        </div>
                         <div data-testid="cloud-config-desktop-type" class="hidden min-w-0 items-center justify-center border-l border-border/60 sm:flex sm:py-[5px]">
                             <Badge :class="cn('h-5 shrink-0 text-[10px]', typeConfig[config.type]?.bg || 'bg-muted', typeConfig[config.type]?.color || 'text-muted-foreground')">
                                 {{ typeConfig[config.type]?.label || config.type }}
+                            </Badge>
+                        </div>
+                        <div data-testid="cloud-config-desktop-status" class="hidden min-w-0 items-center justify-center border-l border-border/60 sm:flex sm:py-[5px]">
+                            <Badge :class="cn('h-5 shrink-0 text-[10px]', statusConfig[config.status].bg, statusConfig[config.status].color)">
+                                {{ statusConfig[config.status].label }}
                             </Badge>
                         </div>
                         <div data-testid="cloud-config-desktop-actions" class="hidden min-w-0 items-center justify-end gap-1 border-l border-border px-2 sm:flex sm:py-[5px]">

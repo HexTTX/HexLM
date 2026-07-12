@@ -308,6 +308,8 @@ describe('CloudConfig', () => {
     expect(rows[0]!.get('[data-testid="cloud-config-desktop-type"]').classes()).toEqual(expect.arrayContaining([
       'hidden', 'sm:flex', 'border-l', 'sm:py-[5px]'
     ]))
+    expect(Array.from(rows[0]!.element.children).indexOf(rows[0]!.get('[data-testid="cloud-config-desktop-type"]').element))
+      .toBeLessThan(Array.from(rows[0]!.element.children).indexOf(rows[0]!.get('[data-testid="cloud-config-desktop-status"]').element))
     expect(rows[0]!.get('[data-testid="cloud-config-desktop-actions"]').classes()).toEqual(expect.arrayContaining([
       'hidden', 'sm:flex', 'border-l', 'justify-end', 'sm:py-[5px]'
     ]))
