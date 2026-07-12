@@ -454,14 +454,21 @@ describe('CloudPush', () => {
     expect(rows).toHaveLength(messages.length)
     expect(rows[0]!.classes()).toEqual(expect.arrayContaining(['hidden', 'sm:grid', 'sm:py-0']))
     expect(rows[0]!.attributes('style')).toContain(
-      'grid-template-columns: 503.6px 189.2px 211.2px 52px 52px 52px 52px 87px;'
+      'grid-template-columns: 503.6px 312.4px 88px 52px 52px 52px 52px 87px;'
     )
     expect(rows[0]!.get('[data-testid="cloud-push-desktop-actions"]').classes()).toContain('border-l')
+    expect(rows[0]!.get('[data-testid="cloud-push-desktop-target"]').text()).toContain('全体用户')
+    expect(rows[0]!.get('[data-testid="cloud-push-desktop-status"]').text()).toContain('已发送')
+    expect(Array.from(rows[0]!.element.children).indexOf(rows[0]!.get('[data-testid="cloud-push-desktop-target"]').element))
+      .toBeLessThan(Array.from(rows[0]!.element.children).indexOf(rows[0]!.get('[data-testid="cloud-push-desktop-status"]').element))
     expect(rows[0]!.find('[data-testid="cloud-push-desktop-details"]').exists()).toBe(false)
 
     await rows[0]!.trigger('click')
-    expect(rows[0]!.get('[data-testid="cloud-push-desktop-details"]').text()).toContain('创建时间')
-    expect(rows[0]!.get('[data-testid="cloud-push-desktop-details"]').text()).toContain('附加数据')
+    const details = rows[0]!.get('[data-testid="cloud-push-desktop-details"]')
+    expect(details.text()).toContain('创建时间')
+    expect(details.text()).toContain('附加数据')
+    expect(Array.from(details.element.children).indexOf(details.get('[data-testid="cloud-push-desktop-created-at"]').element)).toBe(1)
+    expect(details.get('[data-testid="cloud-push-desktop-sent-at"]').classes()).toEqual(expect.arrayContaining(['col-span-2', '-translate-x-1/4']))
 
     await rows[1]!.trigger('click')
     expect(rows[0]!.find('[data-testid="cloud-push-desktop-details"]').exists()).toBe(false)

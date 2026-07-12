@@ -282,11 +282,11 @@ const syncCloudPushDesktopGrid = () => {
 
     const distributableWidth = Math.max(remainingWidth, 0);
     const informationWidth = remainingWidth < 0 ? compactInformationWidth + remainingWidth : compactInformationWidth + distributableWidth * 0.6;
-    const statusWidth = compactStatusWidth + distributableWidth * 0.2;
-    const targetWidth = compactTargetWidth + distributableWidth * 0.2;
+    const statusWidth = compactStatusWidth;
+    const targetWidth = compactTargetWidth + distributableWidth * 0.4;
     const gridWidth = (value: number) => Math.round(value * 100) / 100;
     cloudPushDesktopGridStyle.value = {
-        gridTemplateColumns: `${gridWidth(informationWidth)}px ${gridWidth(statusWidth)}px ${gridWidth(targetWidth)}px ${gridWidth(statWidth)}px ${gridWidth(statWidth)}px ${gridWidth(statWidth)}px ${gridWidth(statWidth)}px ${gridWidth(actionsWidth)}px`
+        gridTemplateColumns: `${gridWidth(informationWidth)}px ${gridWidth(targetWidth)}px ${gridWidth(statusWidth)}px ${gridWidth(statWidth)}px ${gridWidth(statWidth)}px ${gridWidth(statWidth)}px ${gridWidth(statWidth)}px ${gridWidth(actionsWidth)}px`
     };
 };
 
@@ -828,12 +828,12 @@ onUnmounted(() => {
                                 </div>
                                 <p class="mt-0.5 truncate text-[10px] text-muted-foreground">{{ msg.content || '仅附加数据' }}</p>
                             </div>
-                            <div class="flex min-w-0 items-center justify-center border-l border-border/60 py-2">
-                                <Badge :class="cn('h-5 shrink-0 text-[10px]', getStatusMeta(msg.status).bg, getStatusMeta(msg.status).color)">{{ getStatusMeta(msg.status).label }}</Badge>
-                            </div>
-                            <div class="min-w-0 border-l border-border/60 px-2 py-2 text-center text-xs text-muted-foreground">
+                            <div data-testid="cloud-push-desktop-target" class="min-w-0 border-l border-border/60 px-2 py-2 text-center text-xs text-muted-foreground">
                                 <p class="truncate">{{ getTargetMeta(msg.target).label }}</p>
                                 <p class="truncate text-[10px] text-muted-foreground/70">{{ msg.target_value || '默认范围' }}</p>
+                            </div>
+                            <div data-testid="cloud-push-desktop-status" class="flex min-w-0 items-center justify-center border-l border-border/60 py-2">
+                                <Badge :class="cn('h-5 shrink-0 text-[10px]', getStatusMeta(msg.status).bg, getStatusMeta(msg.status).color)">{{ getStatusMeta(msg.status).label }}</Badge>
                             </div>
                             <div class="min-w-0 border-l border-border/60 px-1 py-2 text-center"><p class="text-sm font-semibold">{{ msg.stats.total.toLocaleString() }}</p><p class="text-[10px] text-muted-foreground">目标</p></div>
                             <div class="min-w-0 border-l border-border/60 px-1 py-2 text-center"><p class="text-sm font-semibold text-green-600">{{ msg.stats.delivered.toLocaleString() }}</p><p class="text-[10px] text-muted-foreground">送达</p></div>
@@ -854,9 +854,9 @@ onUnmounted(() => {
                             </div>
                             <div v-if="expandedDesktopMessageId === msg.id" data-testid="cloud-push-desktop-details" :style="cloudPushDesktopGridStyle" class="col-span-full grid border-t border-border/60 bg-muted/10 py-2 text-xs text-muted-foreground">
                                 <p class="min-w-0 truncate px-3" :title="msg.id"><span class="mr-1 text-muted-foreground/70">推送 ID</span>{{ msg.id }}</p>
-                                <p class="min-w-0 truncate px-2 text-center text-[10px]"><span class="mr-1 text-muted-foreground/70">创建时间</span>{{ formatDateTime(msg.created_at) }}</p>
+                                <p data-testid="cloud-push-desktop-created-at" class="min-w-0 truncate px-2 text-center text-[10px]"><span class="mr-1 text-muted-foreground/70">创建时间</span>{{ formatDateTime(msg.created_at) }}</p>
                                 <div aria-hidden="true" />
-                                <p class="col-span-2 min-w-0 truncate px-2 text-center text-[10px]"><span class="mr-1 text-muted-foreground/70">{{ msg.status === 'scheduled' ? '计划时间' : '发送时间' }}</span>{{ msg.status === 'scheduled' ? (msg.scheduled_at ? formatDateTime(msg.scheduled_at) : '-') : (msg.sent_at ? formatDateTime(msg.sent_at) : '-') }}</p>
+                                <p data-testid="cloud-push-desktop-sent-at" class="relative col-span-2 min-w-0 -translate-x-1/4 truncate px-2 text-center text-[10px]"><span class="mr-1 text-muted-foreground/70">{{ msg.status === 'scheduled' ? '计划时间' : '发送时间' }}</span>{{ msg.status === 'scheduled' ? (msg.scheduled_at ? formatDateTime(msg.scheduled_at) : '-') : (msg.sent_at ? formatDateTime(msg.sent_at) : '-') }}</p>
                                 <p class="col-span-2 min-w-0 truncate px-2 text-center text-[10px]"><span class="mr-1 text-muted-foreground/70">附加数据</span>{{ msg.data || '-' }}</p>
                                 <div aria-hidden="true" />
                             </div>
