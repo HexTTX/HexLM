@@ -296,6 +296,16 @@ describe('ProductList', () => {
     expect(firstProduct.get('[data-testid="product-card-content"]').classes()).toEqual(expect.arrayContaining(['p-3', 'sm:p-4']))
     expect(firstProduct.get('[data-testid="product-card-footer"]').classes()).toEqual(expect.arrayContaining(['border-t-0', 'sm:border-t']))
     expect(firstProduct.get('[data-testid="product-card-metadata"]').classes()).toContain('justify-between')
+
+    const desktopRows = wrapper.findAll('[data-testid="product-desktop-row"]')
+    expect(desktopRows).toHaveLength(2)
+    expect(desktopRows[0]!.classes()).toEqual(expect.arrayContaining(['hidden', 'sm:grid', 'sm:py-0']))
+    expect(desktopRows[0]!.get('[data-testid="product-desktop-actions"]').classes()).toContain('border-l')
+    expect(desktopRows[0]!.find('[data-testid="product-desktop-details"]').exists()).toBe(false)
+    expect(firstProduct.classes()).toContain('sm:hidden')
+
+    await desktopRows[0]!.trigger('click')
+    expect(desktopRows[0]!.get('[data-testid="product-desktop-details"]').text()).toContain('库存')
   })
 
   it('places an icon-only add action after the app selector on mobile', async () => {
@@ -569,10 +579,16 @@ describe('ProductList', () => {
     await flushPromises()
 
     expect(wrapper.get('[data-testid="market-product-edit-dialog"]').classes()).toContain('max-sm:grid-rows-[auto_minmax(0,1fr)_auto]')
+    expect(wrapper.get('[data-testid="market-product-edit-dialog"]').classes()).toContain('sm:max-w-[580px]')
     expect(wrapper.get('[data-testid="market-product-edit-scroll-area"]').classes()).toEqual(expect.arrayContaining([
       'min-h-0',
       'overflow-y-auto',
       'max-sm:max-h-none'
+    ]))
+    expect(wrapper.get('[data-testid="market-product-edit-basic-section"]').classes()).toEqual(expect.arrayContaining([
+      'sm:border-0',
+      'sm:bg-transparent',
+      'sm:p-0'
     ]))
     expect(wrapper.get('[data-testid="market-product-edit-types"]').classes()).toContain('grid-cols-3')
     expect(wrapper.get('[data-testid="market-product-sales-fields"]').classes()).toContain('grid-cols-2')
@@ -669,6 +685,12 @@ describe('ProductList', () => {
 
     expect(wrapper.text()).toContain('确认删除')
     expect(wrapper.text()).toContain('月卡套餐')
+    expect(wrapper.get('[data-testid="market-product-delete-dialog"]').classes()).toContain('sm:max-w-[420px]')
+    expect(wrapper.get('[data-testid="market-product-delete-warning"]').classes()).toEqual(expect.arrayContaining([
+      'sm:border-0',
+      'sm:bg-transparent',
+      'sm:p-0'
+    ]))
 
     await exactButtonByText(wrapper, '确认删除').trigger('click')
     await flushPromises()

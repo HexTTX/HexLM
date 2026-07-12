@@ -12,7 +12,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import {
     Package, Plus, Edit, Trash2, Eye, EyeOff,
     Clock, Zap, ShoppingCart, Lightbulb, HelpCircle,
-    ChevronLeft, ChevronRight, MoreHorizontal, Loader2, RefreshCw
+    ChevronDown, ChevronLeft, ChevronRight, MoreHorizontal, Loader2, RefreshCw
 } from 'lucide-vue-next';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, TooltipDropdownMenuTriggerButton } from '@/components/ui/dropdown-menu';
 import { cn } from '@/lib/utils';
@@ -74,6 +74,7 @@ const editDialogOpen = ref(false);
 const editingProduct = ref<Partial<Product>>({});
 const isNewProduct = ref(false);
 const saving = ref(false);
+const expandedDesktopProductId = ref<string | null>(null);
 
 // 商品类型图标映射
 const typeIcons = { time: Clock, points: Zap, combo: Package };
@@ -257,6 +258,10 @@ const openEditDialog = (product?: Product) => {
         isNewProduct.value = true;
     }
     editDialogOpen.value = true;
+};
+
+const toggleDesktopProduct = (productId: string) => {
+    expandedDesktopProductId.value = expandedDesktopProductId.value === productId ? null : productId;
 };
 
 const saveProduct = async () => {
@@ -506,11 +511,90 @@ const showHelp = () => {
                 @retry="refreshProducts"
             />
 
-            <div class="grid md:grid-cols-2 lg:grid-cols-3 gap-4">
+            <Card class="hidden border-muted shadow-none sm:block">
+                <CardContent class="p-0">
+                    <div class="divide-y">
+                        <div
+                            v-for="product in filteredProducts"
+                            :key="product.id"
+                            data-testid="product-desktop-row"
+                            :aria-expanded="expandedDesktopProductId === product.id"
+                            :class="cn(
+                                'group hidden cursor-pointer items-center transition-colors hover:bg-muted/30 sm:grid sm:grid-cols-[minmax(0,1.6fr)_minmax(100px,.7fr)_minmax(120px,.8fr)_84px_76px_112px] sm:py-0',
+                                product.status === 'inactive' && 'opacity-60'
+                            )"
+                            @click="toggleDesktopProduct(product.id)"
+                        >
+                            <div class="min-w-0 px-3 py-2">
+                                <div class="flex min-w-0 items-center gap-2">
+                                    <p class="truncate text-sm font-semibold text-foreground">{{ product.name }}</p>
+                                    <Badge :class="cn('h-5 shrink-0 text-[10px]', productTypeConfig[product.type]?.bg, productTypeConfig[product.type]?.color)">
+                                        {{ productTypeConfig[product.type]?.label || product.type }}
+                                    </Badge>
+                                </div>
+                                <p class="mt-0.5 truncate text-[10px] text-muted-foreground">{{ product.description || '未填写商品说明' }}</p>
+                            </div>
+                            <div class="min-w-0 border-l border-border/60 px-2 py-2 text-center">
+                                <p class="truncate text-sm font-semibold text-foreground">{{ formatPrice(product.price) }}</p>
+                                <p v-if="product.original_price > product.price" class="truncate text-[10px] text-muted-foreground line-through">{{ formatPrice(product.original_price) }}</p>
+                            </div>
+                            <div class="min-w-0 border-l border-border/60 px-2 py-2 text-center text-xs text-muted-foreground">
+                                <p class="truncate">{{ product.time_value > 0 ? formatTime(product.time_value, '-') : '-' }}</p>
+                                <p class="truncate text-[10px]">{{ product.points_value > 0 ? `${product.points_value} 点` : '无点数权益' }}</p>
+                            </div>
+                            <div class="min-w-0 border-l border-border/60 px-2 py-2 text-center">
+                                <p class="truncate text-sm font-semibold text-foreground">{{ product.sold || 0 }}</p>
+                                <p class="text-[10px] text-muted-foreground">已售</p>
+                            </div>
+                            <div class="flex min-w-0 items-center justify-center border-l border-border/60 py-2">
+                                <Badge :class="cn('h-5 shrink-0 text-[10px]', productStatusConfig[product.status]?.bg, productStatusConfig[product.status]?.color)">
+                                    {{ productStatusConfig[product.status]?.label || product.status }}
+                                </Badge>
+                            </div>
+                            <div data-testid="product-desktop-actions" class="flex min-w-0 items-center justify-end gap-1 border-l border-border px-2 py-2" @click.stop>
+                                <DropdownMenu>
+                                    <TooltipDropdownMenuTriggerButton label="更多操作" class="h-8 w-8 text-muted-foreground hover:text-foreground">
+                                        <MoreHorizontal class="w-4 h-4" />
+                                    </TooltipDropdownMenuTriggerButton>
+                                    <DropdownMenuContent align="end">
+                                        <DropdownMenuItem @click="openEditDialog(product)">
+                                            <Edit class="w-4 h-4 mr-2" /> 编辑
+                                        </DropdownMenuItem>
+                                        <DropdownMenuItem :disabled="togglingProductIds.has(product.id)" @click="toggleStatus(product)">
+                                            <component :is="product.status === 'active' ? EyeOff : Eye" class="w-4 h-4 mr-2" />
+                                            {{ product.status === 'active' ? '下架' : '上架' }}
+                                        </DropdownMenuItem>
+                                        <DropdownMenuItem @click="confirmDelete(product)" class="text-destructive">
+                                            <Trash2 class="w-4 h-4 mr-2" /> 删除
+                                        </DropdownMenuItem>
+                                    </DropdownMenuContent>
+                                </DropdownMenu>
+                                <TooltipButton :label="expandedDesktopProductId === product.id ? '收起详情' : '展开详情'" variant="ghost" size="icon" class="h-8 w-8" @click="toggleDesktopProduct(product.id)">
+                                    <ChevronDown :class="cn('h-4 w-4 transition-transform', expandedDesktopProductId === product.id && 'rotate-180')" />
+                                </TooltipButton>
+                            </div>
+                            <div
+                                v-if="expandedDesktopProductId === product.id"
+                                data-testid="product-desktop-details"
+                                class="col-span-full hidden border-t border-border/60 bg-muted/10 py-2 text-xs text-muted-foreground sm:grid sm:grid-cols-[minmax(0,1.6fr)_minmax(100px,.7fr)_minmax(120px,.8fr)_84px_76px_112px]"
+                            >
+                                <p class="min-w-0 truncate px-3"><span class="mr-1 text-muted-foreground/70">商品 ID</span>{{ product.id }}</p>
+                                <p class="min-w-0 truncate px-2 text-center"><span class="mr-1 text-muted-foreground/70">原价</span>{{ product.original_price > 0 ? formatPrice(product.original_price) : '-' }}</p>
+                                <p class="min-w-0 truncate px-2 text-center"><span class="mr-1 text-muted-foreground/70">类型</span>{{ productTypeConfig[product.type]?.label || product.type }}</p>
+                                <p class="min-w-0 truncate px-2 text-center"><span class="mr-1 text-muted-foreground/70">库存</span>{{ product.stock }}</p>
+                                <p class="min-w-0 truncate px-2 text-center"><span class="mr-1 text-muted-foreground/70">限购</span>{{ product.limit_per_user > 0 ? product.limit_per_user : '不限' }}</p>
+                                <div aria-hidden="true" />
+                            </div>
+                        </div>
+                    </div>
+                </CardContent>
+            </Card>
+
+            <div class="grid gap-4 sm:hidden">
             <Card v-for="product in filteredProducts" :key="product.id"
                 data-testid="product-mobile-card"
                 :class="cn(
-                    'overflow-hidden shadow-none border-muted transition-all duration-200 cursor-pointer group',
+                    'group overflow-hidden border-muted shadow-none transition-all duration-200 cursor-pointer sm:hidden',
                     'hover:border-primary/30 hover:shadow-md hover:shadow-primary/5 hover:scale-[1.01]',
                     product.status === 'inactive' && 'opacity-60'
                 )">
@@ -590,7 +674,7 @@ const showHelp = () => {
 
     <!-- 编辑商品弹窗 -->
     <Dialog :open="editDialogOpen" @update:open="v => editDialogOpen = v">
-        <DialogContent data-testid="market-product-edit-dialog" class="max-w-[620px] max-sm:grid-rows-[auto_minmax(0,1fr)_auto] max-sm:gap-3 max-sm:overflow-hidden max-sm:p-3">
+        <DialogContent data-testid="market-product-edit-dialog" class="max-w-[620px] max-sm:grid-rows-[auto_minmax(0,1fr)_auto] max-sm:gap-3 max-sm:overflow-hidden max-sm:p-3 sm:max-w-[580px] sm:gap-4">
             <DialogHeader data-testid="market-product-edit-header" class="max-sm:space-y-0">
                 <DialogTitle class="flex items-center">
                     <Package class="w-5 h-5 mr-2 text-primary" />
@@ -598,13 +682,13 @@ const showHelp = () => {
                 </DialogTitle>
                 <DialogDescription data-testid="market-product-edit-description" class="max-sm:hidden">配置商品的基本信息、价格和库存</DialogDescription>
             </DialogHeader>
-            <div data-testid="market-product-edit-scroll-area" class="max-h-[74vh] min-h-0 space-y-3 overflow-y-auto pr-1 max-sm:max-h-none max-sm:space-y-2">
+            <div data-testid="market-product-edit-scroll-area" class="max-h-[74vh] min-h-0 space-y-3 overflow-y-auto pr-1 max-sm:max-h-none max-sm:space-y-2 sm:max-h-[66vh]">
                 <!-- 商品类型 -->
                 <div data-testid="market-product-edit-types" class="grid grid-cols-3 gap-2">
                     <button v-for="card in typeCards" :key="card.code" type="button" :data-testid="`market-product-type-${card.code}`"
                         @click="selectProductType(card.code)"
                         :class="cn(
-                            'flex h-10 items-center justify-center gap-1.5 rounded-lg border px-3 text-sm transition-all cursor-pointer max-sm:h-9 max-sm:gap-1 max-sm:px-2',
+                            'flex h-10 items-center justify-center gap-1.5 rounded-lg border px-3 text-sm transition-all cursor-pointer max-sm:h-9 max-sm:gap-1 max-sm:px-2 sm:h-9 sm:rounded-md',
                             currentProductType === card.code
                                 ? `${card.border} ${card.bg}`
                                 : 'border-transparent bg-muted/40 hover:bg-muted/60'
@@ -614,19 +698,19 @@ const showHelp = () => {
                     </button>
                 </div>
 
-                <div class="space-y-2.5">
-                    <div class="rounded-lg border border-border/60 bg-muted/10 p-2.5">
+                <div data-testid="market-product-edit-sections" class="space-y-2.5 sm:space-y-3">
+                    <div data-testid="market-product-edit-basic-section" class="rounded-lg border border-border/60 bg-muted/10 p-2.5 sm:rounded-none sm:border-0 sm:bg-transparent sm:p-0">
                         <div class="mb-2">
-                            <Label class="block text-xs font-bold opacity-70 uppercase">基础信息</Label>
+                            <Label class="block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100">基础信息</Label>
                         </div>
                         <div class="space-y-2">
                             <div class="grid gap-2 sm:grid-cols-[minmax(0,1fr)_132px]">
                                 <div class="space-y-1.5">
-                                    <Label class="block text-xs font-bold opacity-70 uppercase">商品名称</Label>
+                                    <Label class="block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100">商品名称</Label>
                                     <Input v-model="editingProduct.name" :class="['h-9 w-full min-w-0 rounded-md font-mono', dialogInputClass]" placeholder="输入商品名称..." />
                                 </div>
                                 <div class="space-y-1.5">
-                                    <Label class="block text-xs font-bold opacity-70 uppercase">销售状态</Label>
+                                    <Label class="block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100">销售状态</Label>
                                     <Select v-model="editingProduct.status">
                                     <SelectTrigger :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]"><SelectValue /></SelectTrigger>
                                         <SelectContent>
@@ -638,62 +722,62 @@ const showHelp = () => {
                                 </div>
                             </div>
                             <div class="space-y-1.5">
-                                <Label class="block text-xs font-bold opacity-70 uppercase">商品描述</Label>
+                                <Label class="block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100">商品描述</Label>
                                 <Textarea v-model="editingProduct.description" :class="['w-full min-w-0', dialogTextareaClass]" rows="3" placeholder="商品卖点、使用说明..." />
                             </div>
                         </div>
                     </div>
 
                     <div class="grid gap-2.5 md:grid-cols-[minmax(0,1fr)_188px]">
-                        <div class="rounded-lg border border-border/60 bg-muted/10 p-2.5">
+                        <div class="rounded-lg border border-border/60 bg-muted/10 p-2.5 sm:rounded-none sm:border-0 sm:bg-transparent sm:p-0">
                             <div class="mb-2">
-                                <Label class="block text-xs font-bold opacity-70 uppercase">销售信息</Label>
+                                <Label class="block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100">销售信息</Label>
                             </div>
                             <div data-testid="market-product-sales-fields" class="grid max-w-[368px] grid-cols-2 gap-2">
                                 <div class="space-y-2">
                                     <div class="space-y-1.5">
-                                        <Label class="block text-xs font-bold opacity-70 uppercase">现价 (¥)</Label>
+                                        <Label class="block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100">现价 (¥)</Label>
                                         <Input type="number" v-model.number="editingProduct.price" :class="['h-9 w-full min-w-0 rounded-md font-mono', dialogInputClass]" step="0.01" min="0" placeholder="9.90" />
                                     </div>
                                     <div class="space-y-1.5">
-                                        <Label class="block text-xs font-bold opacity-70 uppercase">库存</Label>
+                                        <Label class="block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100">库存</Label>
                                         <Input type="number" v-model.number="editingProduct.stock" :class="['h-9 w-full min-w-0 rounded-md font-mono', dialogInputClass]" min="0" placeholder="999" />
                                     </div>
                                 </div>
                                 <div class="space-y-2">
                                     <div class="space-y-1.5">
-                                        <Label class="block text-xs font-bold opacity-70 uppercase">原价 (¥)</Label>
+                                        <Label class="block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100">原价 (¥)</Label>
                                         <Input type="number" v-model.number="editingProduct.original_price" :class="['h-9 w-full min-w-0 rounded-md font-mono', dialogInputClass]" step="0.01" min="0" placeholder="19.90" />
                                     </div>
                                     <div class="space-y-1.5">
-                                        <Label class="block text-xs font-bold opacity-70 uppercase">限购</Label>
+                                        <Label class="block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100">限购</Label>
                                         <Input type="number" v-model.number="editingProduct.limit_per_user" :class="['h-9 w-full min-w-0 rounded-md font-mono', dialogInputClass]" min="0" placeholder="0 不限" />
                                     </div>
                                 </div>
                             </div>
                         </div>
 
-                        <div class="rounded-lg border border-border/60 bg-muted/10 p-2.5">
+                        <div class="rounded-lg border border-border/60 bg-muted/10 p-2.5 sm:rounded-none sm:border-l sm:border-r-0 sm:border-b-0 sm:border-t-0 sm:bg-transparent sm:pl-3 sm:pr-0 sm:py-0">
                             <div class="mb-2">
-                                <Label class="block text-xs font-bold opacity-70 uppercase">商品权益</Label>
+                                <Label class="block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100">商品权益</Label>
                             </div>
                             <Transition name="field-fade" mode="out-in">
                                 <div v-if="currentProductType === 'combo'" key="combo" data-testid="market-product-benefit-combo" class="grid max-w-[168px] gap-2 max-sm:grid-cols-2 max-sm:max-w-none">
                                     <div class="space-y-1.5">
-                                        <Label class="block text-xs font-bold opacity-70 uppercase">时长 (分钟)</Label>
+                                        <Label class="block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100">时长 (分钟)</Label>
                                         <Input type="number" v-model.number="editingProduct.time_value" :class="['h-9 w-full min-w-0 rounded-md font-mono', dialogInputClass]" min="0" placeholder="43200" />
                                     </div>
                                     <div class="space-y-1.5">
-                                        <Label class="block text-xs font-bold opacity-70 uppercase">点数</Label>
+                                        <Label class="block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100">点数</Label>
                                         <Input type="number" v-model.number="editingProduct.points_value" :class="['h-9 w-full min-w-0 rounded-md font-mono', dialogInputClass]" min="0" placeholder="100" />
                                     </div>
                                 </div>
                                 <div v-else-if="currentProductType === 'time'" key="time" data-testid="market-product-benefit-time" class="max-w-[168px] space-y-1.5 max-sm:max-w-none">
-                                    <Label class="block text-xs font-bold opacity-70 uppercase">时长 (分钟)</Label>
+                                    <Label class="block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100">时长 (分钟)</Label>
                                     <Input type="number" v-model.number="editingProduct.time_value" :class="['h-9 w-full min-w-0 rounded-md font-mono', dialogInputClass]" min="0" placeholder="43200" />
                                 </div>
                                 <div v-else-if="currentProductType === 'points'" key="points" data-testid="market-product-benefit-points" class="max-w-[168px] space-y-1.5 max-sm:max-w-none">
-                                    <Label class="block text-xs font-bold opacity-70 uppercase">点数</Label>
+                                    <Label class="block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100">点数</Label>
                                     <Input type="number" v-model.number="editingProduct.points_value" :class="['h-9 w-full min-w-0 rounded-md font-mono', dialogInputClass]" min="0" placeholder="100" />
                                 </div>
                             </Transition>
@@ -713,7 +797,7 @@ const showHelp = () => {
 
     <!-- 帮助弹窗 -->
     <Dialog :open="infoDialog.open" @update:open="v => infoDialog.open = v">
-        <DialogContent class="max-w-[620px]">
+        <DialogContent data-testid="market-product-help-dialog" class="max-w-[620px] sm:max-w-[500px] sm:gap-4">
             <DialogHeader>
                 <DialogTitle class="flex items-center">
                     <HelpCircle class="w-5 h-5 mr-2 text-primary" />
@@ -724,12 +808,12 @@ const showHelp = () => {
                 </DialogTitle>
                 <DialogDescription class="sr-only">查看商品管理功能说明</DialogDescription>
             </DialogHeader>
-            <div class="space-y-4 text-sm text-muted-foreground">
-                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
-                    <p class="min-h-[80px] whitespace-pre-line leading-relaxed">
+            <div class="space-y-4 text-sm text-muted-foreground sm:space-y-3">
+                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 sm:rounded-none sm:border-0 sm:bg-transparent sm:p-0">
+                    <p class="min-h-[80px] whitespace-pre-line leading-relaxed sm:min-h-0">
                         {{ infoDialog.content[infoDialog.currentIndex] }}
                     </p>
-                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary">
+                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary sm:hidden">
                         功能说明
                     </span>
                 </div>
@@ -748,7 +832,7 @@ const showHelp = () => {
 
     <!-- 删除确认弹窗 -->
     <Dialog :open="deleteDialogOpen" @update:open="v => deleteDialogOpen = v">
-        <DialogContent class="max-w-[460px]">
+        <DialogContent data-testid="market-product-delete-dialog" class="max-w-[460px] sm:max-w-[420px] sm:gap-4">
             <DialogHeader>
                 <DialogTitle class="flex items-center text-destructive">
                     <Trash2 class="w-5 h-5 mr-2" />
@@ -756,21 +840,21 @@ const showHelp = () => {
                 </DialogTitle>
                 <DialogDescription class="sr-only">删除商品确认</DialogDescription>
             </DialogHeader>
-            <div class="space-y-4 text-sm text-muted-foreground">
-                <div class="relative rounded-lg border border-destructive/30 bg-destructive/5 px-3 pb-3 pt-6">
+            <div class="space-y-4 text-sm text-muted-foreground sm:space-y-3">
+                <div data-testid="market-product-delete-warning" class="relative rounded-lg border border-destructive/30 bg-destructive/5 px-3 pb-3 pt-6 sm:rounded-none sm:border-0 sm:bg-transparent sm:p-0">
                     <p>删除后商品将从列表中移除，</p>
                     <p>现有配置与关联展示也会同步失效。</p>
-                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-destructive/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-destructive">
+                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-destructive/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-destructive sm:hidden">
                         删除提示
                     </span>
                 </div>
-                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
+                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 sm:rounded-none sm:border-x-0 sm:border-b-0 sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-3">
                     <p>
                         确定要删除商品
                         <span class="font-bold text-foreground">{{ deletingProduct?.name }}</span>
                         吗？
                     </p>
-                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary">
+                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary sm:hidden">
                         删除对象
                     </span>
                 </div>
