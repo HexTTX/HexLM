@@ -297,10 +297,12 @@ describe('PromotionList', () => {
     const desktopCards = wrapper.findAll('[data-testid="promotion-desktop-card"]')
     expect(desktopCards.length).toBeGreaterThan(1)
     const firstDesktopCard = desktopCards[0]!
-    expect(firstDesktopCard.classes()).toEqual(expect.arrayContaining(['hidden', 'sm:block']))
-    expect(firstDesktopCard.get('[data-testid="promotion-desktop-primary"]').classes()).toEqual(expect.arrayContaining(['min-w-0', 'flex-1']))
-    expect(firstDesktopCard.get('[data-testid="promotion-desktop-metrics"]').classes()).toEqual(expect.arrayContaining(['shrink-0', 'divide-x']))
+    expect(firstDesktopCard.classes()).toEqual(expect.arrayContaining(['hidden', 'sm:grid', 'sm:py-0']))
+    expect(firstDesktopCard.get('[data-testid="promotion-desktop-primary"]').classes()).toEqual(expect.arrayContaining(['min-w-0', 'px-3']))
     expect(firstDesktopCard.get('[data-testid="promotion-desktop-actions"]').classes()).toEqual(expect.arrayContaining(['shrink-0', 'border-l']))
+    expect(firstDesktopCard.find('[data-testid="promotion-desktop-details"]').exists()).toBe(false)
+    await firstDesktopCard.trigger('click')
+    expect(firstDesktopCard.get('[data-testid="promotion-desktop-details"]').text()).toContain('总次数')
     const cards = wrapper.findAll('[data-testid="promotion-mobile-card"]')
     expect(cards.length).toBeGreaterThan(1)
     const firstCard = cards[0]!
@@ -464,7 +466,7 @@ describe('PromotionList', () => {
     await flushPromises()
 
     expect(wrapper.get('[data-testid="market-promotion-edit-dialog"]').classes()).toContain('max-sm:grid-rows-[auto_minmax(0,1fr)_auto]')
-    expect(wrapper.get('[data-testid="market-promotion-edit-header"]').classes()).toContain('sm:-mb-1')
+    expect(wrapper.get('[data-testid="market-promotion-edit-dialog"]').classes()).toContain('sm:max-w-[580px]')
     expect(wrapper.find('[data-testid="market-promotion-edit-description"]').exists()).toBe(false)
     expect(wrapper.get('[data-testid="market-promotion-edit-scroll-area"]').classes()).toEqual(expect.arrayContaining([
       'min-h-0',

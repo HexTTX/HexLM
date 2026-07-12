@@ -13,7 +13,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Textarea } from '@/components/ui/textarea';
 import {
     Tag, Plus, Edit, Trash2, Gift, Percent, Ticket,
-    Calendar, Eye, EyeOff, MoreHorizontal,
+    ChevronDown, Eye, EyeOff, MoreHorizontal,
     Lightbulb, HelpCircle, ChevronLeft, ChevronRight, Package,
     RefreshCw, Loader2
 } from 'lucide-vue-next';
@@ -268,6 +268,7 @@ onMounted(() => {
 const editDialogOpen = ref(false);
 const isNewPromotion = ref(false);
 const editingPromotion = ref<Partial<Promotion>>({});
+const expandedDesktopPromotionId = ref<string | null>(null);
 
 const toDateInputValue = (value?: string | null) => value ? value.slice(0, 10) : '';
 const formatDateRange = (promotion: Promotion) => {
@@ -308,6 +309,10 @@ const openEditDialog = (promotion?: Promotion) => {
         isNewPromotion.value = true;
     }
     editDialogOpen.value = true;
+};
+
+const toggleDesktopPromotion = (promotionId: string) => {
+    expandedDesktopPromotionId.value = expandedDesktopPromotionId.value === promotionId ? null : promotionId;
 };
 
 const buildPromotionPayload = (): Partial<Promotion> => ({
@@ -622,49 +627,39 @@ const showHelp = () => {
                         </div>
                         <div v-if="isMobilePromotionExpanded(promotion.channel_id)" data-testid="promotion-mobile-details" class="space-y-1.5 rounded-md bg-background/35 px-2.5 py-2 text-xs text-muted-foreground"><p class="break-words">{{ promotion.description }}</p><p class="truncate">时间 {{ formatDateRange(promotion) }}</p><p>总次数 {{ promotion.max_usage_total || '不限' }}</p></div>
                     </div>
-                    <div data-testid="promotion-desktop-card" class="hidden sm:block">
-                    <div class="flex min-w-0 items-center gap-5">
-                        <!-- 主信息区 -->
-                        <div data-testid="promotion-desktop-primary" class="flex min-w-0 flex-1 items-center gap-3">
-                            <div :class="cn('shrink-0 rounded-lg p-2.5', typeConfig[promotion.type].bg)">
-                                <component :is="typeConfig[promotion.type].icon" :class="cn('h-5 w-5', typeConfig[promotion.type].color)" />
+                    <div
+                        data-testid="promotion-desktop-card"
+                        :aria-expanded="expandedDesktopPromotionId === promotion.channel_id"
+                        :class="cn('group hidden cursor-pointer items-center transition-colors hover:bg-muted/30 sm:grid sm:grid-cols-[minmax(0,1.5fr)_minmax(150px,.85fr)_minmax(155px,.9fr)_84px_104px_76px_112px] sm:py-0', promotion.status === 'ended' && 'opacity-50')"
+                        @click.stop="toggleDesktopPromotion(promotion.channel_id)"
+                    >
+                        <div data-testid="promotion-desktop-primary" class="min-w-0 px-3 py-2">
+                            <div class="flex min-w-0 items-center gap-2">
+                                <p class="truncate text-sm font-semibold text-foreground">{{ promotion.name }}</p>
+                                <Badge :class="cn('h-5 shrink-0 text-[10px]', typeConfig[promotion.type].bg, typeConfig[promotion.type].color)">{{ typeConfig[promotion.type].label }}</Badge>
                             </div>
-                            <div class="min-w-0 flex-1">
-                                <div class="flex min-w-0 items-center gap-2">
-                                    <h3 class="truncate font-semibold">{{ promotion.name }}</h3>
-                                    <Badge :class="cn('h-4 shrink-0 text-[10px]', typeConfig[promotion.type].bg, typeConfig[promotion.type].color)">
-                                        {{ typeConfig[promotion.type].label }}
-                                    </Badge>
-                                    <Badge :class="cn('h-4 shrink-0 text-[10px]', statusConfig[promotion.status].bg, statusConfig[promotion.status].color)">
-                                        {{ statusConfig[promotion.status].label }}
-                                    </Badge>
-                                </div>
-                                <p class="mt-1 truncate text-xs text-muted-foreground">{{ promotion.description }}</p>
-                                <div class="mt-2 flex min-w-0 items-center gap-4 text-xs">
-                                    <span class="flex shrink-0 items-center text-muted-foreground">
-                                        <Calendar class="w-3.5 h-3.5 mr-1" />
-                                        {{ formatDateRange(promotion) }}
-                                    </span>
-                                    <span class="truncate font-medium text-primary">{{ getRuleText(promotion) }}</span>
-                                </div>
-                            </div>
+                            <p class="mt-0.5 truncate text-[10px] text-muted-foreground">{{ promotion.description || '未填写活动说明' }}</p>
                         </div>
-
-                        <!-- 紧凑指标与固定操作区 -->
-                        <div data-testid="promotion-desktop-metrics" class="flex shrink-0 items-center divide-x divide-border/60">
-                            <div class="w-20 px-3 text-right">
-                                <p class="text-base font-semibold tabular-nums">{{ (promotion.usage_count || 0).toLocaleString() }}</p>
-                                <p class="text-[10px] text-muted-foreground">使用次数</p>
-                            </div>
-                            <div class="w-24 px-3 text-right">
-                                <p class="text-base font-semibold tabular-nums text-amber-600">{{ formatMoney(promotion.total_saving || 0) }}</p>
-                                <p class="text-[10px] text-muted-foreground">优惠金额</p>
-                            </div>
-                            <div class="w-20 px-3 text-right">
-                                <p class="text-base font-semibold text-green-600">{{ promotion.max_usage_total || '不限' }}</p>
-                                <p class="text-[10px] text-muted-foreground">总上限</p>
-                            </div>
-                            <div data-testid="promotion-desktop-actions" class="ml-3 shrink-0 border-l border-border/60 pl-3" @click.stop>
+                        <div class="min-w-0 border-l border-border/60 px-2 py-2 text-center text-xs text-muted-foreground">
+                            <p class="truncate font-medium text-foreground">{{ getRuleText(promotion) }}</p>
+                            <p class="mt-0.5 truncate text-[10px]">{{ typeConfig[promotion.type].label }}</p>
+                        </div>
+                        <div class="min-w-0 border-l border-border/60 px-2 py-2 text-center text-xs text-muted-foreground">
+                            <p class="truncate">{{ formatDateRange(promotion) }}</p>
+                            <p class="mt-0.5 text-[10px]">活动周期</p>
+                        </div>
+                        <div class="min-w-0 border-l border-border/60 px-2 py-2 text-center">
+                            <p class="truncate text-sm font-semibold text-foreground">{{ (promotion.usage_count || 0).toLocaleString() }}</p>
+                            <p class="truncate text-[10px] text-muted-foreground">上限 {{ promotion.max_usage_total || '不限' }}</p>
+                        </div>
+                        <div class="min-w-0 border-l border-border/60 px-2 py-2 text-center">
+                            <p class="truncate text-sm font-semibold text-foreground">{{ formatMoney(promotion.total_saving || 0) }}</p>
+                            <p class="text-[10px] text-muted-foreground">优惠金额</p>
+                        </div>
+                        <div class="flex min-w-0 items-center justify-center border-l border-border/60 py-2">
+                            <Badge :class="cn('h-5 shrink-0 text-[10px]', statusConfig[promotion.status].bg, statusConfig[promotion.status].color)">{{ statusConfig[promotion.status].label }}</Badge>
+                        </div>
+                        <div data-testid="promotion-desktop-actions" class="flex shrink-0 items-center justify-end gap-1 border-l border-border px-2 py-2" @click.stop>
                                 <DropdownMenu>
                                     <TooltipDropdownMenuTriggerButton label="更多操作" class="h-8 w-8">
                                         <MoreHorizontal class="w-4 h-4" />
@@ -682,9 +677,19 @@ const showHelp = () => {
                                         </DropdownMenuItem>
                                     </DropdownMenuContent>
                                 </DropdownMenu>
-                            </div>
+                            <TooltipButton :label="expandedDesktopPromotionId === promotion.channel_id ? '收起详情' : '展开详情'" variant="ghost" size="icon" class="h-8 w-8" @click="toggleDesktopPromotion(promotion.channel_id)">
+                                <ChevronDown :class="cn('h-4 w-4 transition-transform', expandedDesktopPromotionId === promotion.channel_id && 'rotate-180')" />
+                            </TooltipButton>
                         </div>
-                    </div>
+                        <div v-if="expandedDesktopPromotionId === promotion.channel_id" data-testid="promotion-desktop-details" class="col-span-full hidden border-t border-border/60 bg-muted/10 py-2 text-xs text-muted-foreground sm:grid sm:grid-cols-[minmax(0,1.5fr)_minmax(150px,.85fr)_minmax(155px,.9fr)_84px_104px_76px_112px]">
+                            <p class="min-w-0 truncate px-3"><span class="mr-1 text-muted-foreground/70">活动 ID</span>{{ promotion.channel_id }}</p>
+                            <p class="min-w-0 truncate px-2 text-center"><span class="mr-1 text-muted-foreground/70">总次数</span>{{ promotion.max_usage_total || '不限' }}</p>
+                            <p class="min-w-0 truncate px-2 text-center"><span class="mr-1 text-muted-foreground/70">每人</span>{{ promotion.max_usage_user || '不限' }}</p>
+                            <div aria-hidden="true" />
+                            <p class="min-w-0 truncate px-2 text-center"><span class="mr-1 text-muted-foreground/70">最低消费</span>{{ formatMoney(promotion.min_purchase || 0) }}</p>
+                            <div aria-hidden="true" />
+                            <div aria-hidden="true" />
+                        </div>
                     </div>
                 </CardContent>
             </Card>
@@ -701,15 +706,15 @@ const showHelp = () => {
 
     <!-- 编辑活动弹窗 -->
     <Dialog :open="editDialogOpen" @update:open="v => editDialogOpen = v">
-        <DialogContent data-testid="market-promotion-edit-dialog" class="max-w-[620px] max-sm:grid-rows-[auto_minmax(0,1fr)_auto] max-sm:gap-3 max-sm:overflow-hidden max-sm:p-3">
-            <DialogHeader data-testid="market-promotion-edit-header" class="sm:-mb-1">
+        <DialogContent data-testid="market-promotion-edit-dialog" class="max-w-[620px] max-sm:grid-rows-[auto_minmax(0,1fr)_auto] max-sm:gap-3 max-sm:overflow-hidden max-sm:p-3 sm:max-w-[580px] sm:gap-4">
+            <DialogHeader data-testid="market-promotion-edit-header">
                 <DialogTitle class="flex items-center">
                     <Tag class="w-5 h-5 mr-2 text-primary" />
                     {{ isNewPromotion ? '创建活动' : '编辑活动' }}
                 </DialogTitle>
             </DialogHeader>
-            <div data-testid="market-promotion-edit-scroll-area" class="max-h-[72vh] min-h-0 space-y-3 overflow-y-auto pr-1 max-sm:max-h-none max-sm:space-y-2">
-                <div data-testid="market-promotion-edit-basic-panel" class="rounded-lg border border-border/60 bg-muted/10 p-3">
+            <div data-testid="market-promotion-edit-scroll-area" class="max-h-[72vh] min-h-0 space-y-3 overflow-y-auto pr-1 max-sm:max-h-none max-sm:space-y-2 sm:max-h-[66vh]">
+                <div data-testid="market-promotion-edit-basic-panel" class="rounded-lg border border-border/60 bg-muted/10 p-3 sm:rounded-none sm:border-0 sm:bg-transparent sm:p-0">
                     <div class="space-y-3">
                         <div class="grid grid-cols-[minmax(0,1fr)_104px] gap-2 sm:grid-cols-[minmax(0,1fr)_140px]">
                             <div class="space-y-1.5">
@@ -750,7 +755,7 @@ const showHelp = () => {
                     </div>
                 </div>
 
-                <div data-testid="market-promotion-edit-rules-panel" class="rounded-lg border border-border/60 bg-muted/10 p-3">
+                <div data-testid="market-promotion-edit-rules-panel" class="rounded-lg border border-border/60 bg-muted/10 p-3 sm:rounded-none sm:border-t sm:border-x-0 sm:border-b-0 sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-3">
 
                     <div v-if="editingPromotion.type === 'discount' || editingPromotion.type === 'coupon' || editingPromotion.type === 'bundle'" data-testid="market-promotion-edit-rules" class="grid grid-cols-2 gap-2 sm:grid-cols-3">
                         <div class="space-y-1.5">
@@ -789,7 +794,7 @@ const showHelp = () => {
                     </div>
                 </div>
 
-                <div data-testid="market-promotion-edit-description-panel" class="rounded-lg border border-border/60 bg-muted/10 p-3">
+                <div data-testid="market-promotion-edit-description-panel" class="rounded-lg border border-border/60 bg-muted/10 p-3 sm:rounded-none sm:border-t sm:border-x-0 sm:border-b-0 sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-3">
                     <Textarea v-model="editingPromotion.description" rows="3" :class="['w-full min-w-0 rounded-md', dialogTextareaClass]" placeholder="简短描述活动内容..." />
                 </div>
             </div>
@@ -802,7 +807,7 @@ const showHelp = () => {
 
     <!-- 删除确认弹窗 -->
     <Dialog :open="deleteDialogOpen" @update:open="v => deleteDialogOpen = v">
-        <DialogContent class="max-w-[420px]">
+        <DialogContent class="max-w-[420px] sm:gap-4">
             <DialogHeader>
                 <DialogTitle class="flex items-center text-destructive">
                     <Trash2 class="w-5 h-5 mr-2" />
@@ -810,21 +815,21 @@ const showHelp = () => {
                 </DialogTitle>
                 <DialogDescription class="sr-only">删除优惠活动确认</DialogDescription>
             </DialogHeader>
-            <div class="space-y-4 text-sm text-muted-foreground">
-                <div class="relative rounded-lg border border-destructive/30 bg-destructive/5 px-3 pb-3 pt-6">
+            <div class="space-y-4 text-sm text-muted-foreground sm:space-y-3">
+                <div class="relative rounded-lg border border-destructive/30 bg-destructive/5 px-3 pb-3 pt-6 sm:rounded-none sm:border-0 sm:bg-transparent sm:p-0">
                     <p>删除后优惠活动将从列表中移除，</p>
                     <p>已领取或已使用记录不会回滚。</p>
-                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-destructive/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-destructive">
+                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-destructive/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-destructive sm:hidden">
                         删除提示
                     </span>
                 </div>
-                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
+                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 sm:rounded-none sm:border-x-0 sm:border-b-0 sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-3">
                     <p>
                         确定要删除活动
                         <span class="font-bold text-foreground">{{ deletingPromotion?.name }}</span>
                         吗？
                     </p>
-                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary">
+                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary sm:hidden">
                         删除对象
                     </span>
                 </div>
@@ -841,7 +846,7 @@ const showHelp = () => {
 
     <!-- 帮助弹窗 -->
     <Dialog :open="infoDialog.open" @update:open="v => infoDialog.open = v">
-        <DialogContent class="max-w-[620px]">
+        <DialogContent class="max-w-[620px] sm:max-w-[500px] sm:gap-4">
             <DialogHeader>
                 <DialogTitle class="flex items-center">
                     <HelpCircle class="w-5 h-5 mr-2 text-primary" />
@@ -852,12 +857,12 @@ const showHelp = () => {
                 </DialogTitle>
                 <DialogDescription class="sr-only">查看优惠活动功能说明</DialogDescription>
             </DialogHeader>
-            <div class="space-y-4 text-sm text-muted-foreground">
-                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
-                    <p class="min-h-[80px] whitespace-pre-line leading-relaxed">
+            <div class="space-y-4 text-sm text-muted-foreground sm:space-y-3">
+                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 sm:rounded-none sm:border-0 sm:bg-transparent sm:p-0">
+                    <p class="min-h-[80px] whitespace-pre-line leading-relaxed sm:min-h-0">
                         {{ infoDialog.content[infoDialog.currentIndex] }}
                     </p>
-                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary">
+                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary sm:hidden">
                         功能说明
                     </span>
                 </div>
