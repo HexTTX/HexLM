@@ -300,6 +300,11 @@ describe('PromotionList', () => {
     expect(firstDesktopCard.classes()).toEqual(expect.arrayContaining(['hidden', 'sm:grid', 'sm:py-0']))
     expect(firstDesktopCard.get('[data-testid="promotion-desktop-primary"]').classes()).toEqual(expect.arrayContaining(['min-w-0', 'px-3']))
     expect(firstDesktopCard.get('[data-testid="promotion-desktop-actions"]').classes()).toEqual(expect.arrayContaining(['shrink-0', 'border-l']))
+    const desktopColumns = Array.from(firstDesktopCard.element.children)
+    const typeColumn = firstDesktopCard.get('[data-testid="promotion-desktop-type"]')
+    const ruleColumn = firstDesktopCard.get('[data-testid="promotion-desktop-rule"]')
+    expect(typeColumn.text()).toContain('限时折扣')
+    expect(desktopColumns.indexOf(typeColumn.element)).toBeLessThan(desktopColumns.indexOf(ruleColumn.element))
     expect(firstDesktopCard.find('[data-testid="promotion-desktop-details"]').exists()).toBe(false)
     await firstDesktopCard.trigger('click')
     expect(firstDesktopCard.get('[data-testid="promotion-desktop-details"]').text()).toContain('总次数')
@@ -317,6 +322,26 @@ describe('PromotionList', () => {
     expect(firstCard.find('[data-testid="promotion-mobile-details"]').exists()).toBe(false)
     expect(secondCard.find('[data-testid="promotion-mobile-details"]').exists()).toBe(true)
     expect(firstCard.get('[data-testid="promotion-mobile-actions"]').classes()).toContain('shrink-0')
+  })
+
+  it('aligns the desktop promotion amount divider to the search and filter midpoint', async () => {
+    setupCurrentApp()
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1280 })
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const rects: Record<string, DOMRect> = {
+        'list-search-field': DOMRect.fromRect({ x: 64, y: 121, width: 900, height: 36 }),
+        'list-search-filters': DOMRect.fromRect({ x: 972, y: 121, width: 291, height: 36 }),
+        'promotion-desktop-grid-container': DOMRect.fromRect({ x: 64, y: 174, width: 1199, height: 96 })
+      }
+      return rects[this.dataset.testid || ''] || DOMRect.fromRect()
+    })
+
+    const wrapper = await mountPromotionList()
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="promotion-desktop-card"]').attributes('style')).toContain(
+      'grid-template-columns: 443px 72px 150px 155px 84px 104px 76px 115px;'
+    )
   })
 
   it('places an icon-only create action after the app selector on mobile', async () => {
