@@ -244,11 +244,11 @@ const syncCloudFunctionsDesktopGrid = () => {
     }
 
     const actionDivider = (searchRect.right + filterRect.left) / 2 - listRect.left;
-    const compactStatusWidth = 88;
     const compactRuntimeWidth = 88;
     const compactTriggerWidth = 100;
     const compactCallsWidth = 84;
     const compactDurationWidth = 88;
+    const compactStatusWidth = 88;
     const compactInformationWidth = 180;
     const compactColumnsWidth = compactInformationWidth + compactStatusWidth + compactRuntimeWidth + compactTriggerWidth + compactCallsWidth + compactDurationWidth;
     const remainingInformationWidth = actionDivider - compactColumnsWidth;
@@ -257,20 +257,20 @@ const syncCloudFunctionsDesktopGrid = () => {
         return;
     }
 
-    // At wider desktop sizes, distribute spare room among every information block
-    // instead of pushing all metadata against the action divider.
+    // Keep the status badge compact while distributing spare room across the
+    // informational columns, so its divider remains close to the badge.
     const distributableWidth = Math.max(remainingInformationWidth, 0);
     const informationWidth = remainingInformationWidth < 0
         ? compactInformationWidth + remainingInformationWidth
-        : compactInformationWidth + distributableWidth * 0.38;
-    const statusWidth = compactStatusWidth + distributableWidth * 0.12;
-    const runtimeWidth = compactRuntimeWidth + distributableWidth * 0.12;
-    const triggerWidth = compactTriggerWidth + distributableWidth * 0.14;
-    const callsWidth = compactCallsWidth + distributableWidth * 0.12;
-    const durationWidth = compactDurationWidth + distributableWidth * 0.12;
+        : compactInformationWidth + distributableWidth * 0.43;
+    const runtimeWidth = compactRuntimeWidth + distributableWidth * 0.14;
+    const triggerWidth = compactTriggerWidth + distributableWidth * 0.16;
+    const callsWidth = compactCallsWidth + distributableWidth * 0.135;
+    const durationWidth = compactDurationWidth + distributableWidth * 0.135;
+    const statusWidth = compactStatusWidth;
 
     cloudFunctionsDesktopGridStyle.value = {
-        gridTemplateColumns: `${informationWidth}px ${statusWidth}px ${runtimeWidth}px ${triggerWidth}px ${callsWidth}px ${durationWidth}px ${actionsWidth}px`
+        gridTemplateColumns: `${informationWidth}px ${runtimeWidth}px ${triggerWidth}px ${callsWidth}px ${durationWidth}px ${statusWidth}px ${actionsWidth}px`
     };
 };
 
@@ -788,11 +788,6 @@ onUnmounted(() => {
                                 <p class="mt-0.5 truncate text-[10px] text-muted-foreground">{{ func.description || '未填写函数说明' }}</p>
                             </div>
                             <div class="flex min-w-0 items-center justify-center border-l border-border/60 py-2">
-                                <Badge :class="cn('h-5 shrink-0 text-[10px]', statusConfig[func.status].bg, statusConfig[func.status].color)">
-                                    {{ statusConfig[func.status].label }}
-                                </Badge>
-                            </div>
-                            <div class="flex min-w-0 items-center justify-center border-l border-border/60 py-2">
                                 <Badge :class="cn('h-5 shrink-0 text-[10px]', runtimeConfig[func.runtime].bg, runtimeConfig[func.runtime].color)">
                                     {{ runtimeConfig[func.runtime].label }}
                                 </Badge>
@@ -808,6 +803,11 @@ onUnmounted(() => {
                             <div class="min-w-0 border-l border-border/60 px-2 py-2 text-center">
                                 <p class="truncate text-sm font-semibold text-foreground">{{ formatDuration(func.stats.avg_duration) }}</p>
                                 <p class="text-[10px] text-muted-foreground">平均耗时</p>
+                            </div>
+                            <div class="flex min-w-0 items-center justify-center border-l border-border/60 py-2">
+                                <Badge :class="cn('h-5 shrink-0 text-[10px]', statusConfig[func.status].bg, statusConfig[func.status].color)">
+                                    {{ statusConfig[func.status].label }}
+                                </Badge>
                             </div>
                             <div data-testid="cloud-function-desktop-actions" class="flex min-w-0 items-center justify-end gap-1 border-l border-border px-2 py-2" @click.stop>
                                 <TooltipButton label="执行函数" variant="ghost" size="icon" class="h-8 w-8" :disabled="func.status !== 'active'" @click="runFunction(func)">

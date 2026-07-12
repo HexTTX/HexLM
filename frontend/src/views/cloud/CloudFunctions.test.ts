@@ -339,7 +339,7 @@ describe('CloudFunctions', () => {
     expect(rows).toHaveLength(2)
     expect(rows[0]!.classes()).toEqual(expect.arrayContaining(['hidden', 'sm:grid', 'sm:py-0']))
     expect(rows[0]!.attributes('style')).toContain(
-      'grid-template-columns: 284.88px 121.12px 121.12px 138.64px 117.12px 121.12px 295px;'
+      'grid-template-columns: 298.68px 126.64px 144.16px 121.26px 125.26px 88px 295px;'
     )
     expect(rows[0]!.get('[data-testid="cloud-function-desktop-actions"]').classes()).toContain('border-l')
     expect(rows[0]!.find('[data-testid="cloud-function-desktop-details"]').exists()).toBe(false)
@@ -347,8 +347,13 @@ describe('CloudFunctions', () => {
     await rows[0]!.trigger('click')
     expect(rows[0]!.get('[data-testid="cloud-function-desktop-details"]').text()).toContain('函数 ID')
     expect(rows[0]!.get('[data-testid="cloud-function-desktop-details"]').text()).toContain('最后执行')
+    const desktopCells = Array.from(rows[0]!.element.children)
+    expect(desktopCells.findIndex(cell => cell.textContent?.includes('JavaScript')))
+      .toBeLessThan(desktopCells.findIndex(cell => cell.textContent?.includes('运行中')))
+    const details = rows[0]!.get('[data-testid="cloud-function-desktop-details"]')
+    expect(details.element.children[1]?.textContent).toContain('创建时间')
     expect(rows[0]!.get('[data-testid="cloud-function-desktop-details"]').attributes('style')).toContain(
-      'grid-template-columns: 284.88px 121.12px 121.12px 138.64px 117.12px 121.12px 295px;'
+      'grid-template-columns: 298.68px 126.64px 144.16px 121.26px 125.26px 88px 295px;'
     )
 
     await rows[1]!.trigger('click')
