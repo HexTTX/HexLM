@@ -725,8 +725,8 @@ const showHelp = () => {
 
     <!-- 详情弹窗 -->
     <Dialog :open="detailDialogOpen" @update:open="v => detailDialogOpen = v">
-        <DialogContent class="max-w-[620px] sm:max-w-[560px] sm:gap-3" v-if="viewingAgent">
-            <DialogHeader>
+        <DialogContent class="max-w-[620px] sm:max-w-[680px] lg:max-w-[760px] lg:px-7 lg:py-5 max-sm:gap-3" v-if="viewingAgent">
+            <DialogHeader class="sm:border-b sm:pb-4">
                 <DialogTitle class="flex items-center">
                     <component :is="levelIcons[viewingAgent.level] || Award" :class="cn('w-5 h-5 mr-2', agentLevelConfig[viewingAgent.level]?.color)" />
                     {{ viewingAgent.name }}
@@ -808,20 +808,39 @@ const showHelp = () => {
                     </div>
                 </div>
             </div>
-            <div data-testid="agent-detail-desktop-grid" class="hidden text-sm sm:block">
-                <div class="grid grid-cols-[88px_minmax(0,1fr)_88px_minmax(0,1fr)] gap-x-4 divide-y border-border/60">
-                    <span class="border-t py-2 text-xs text-muted-foreground">登录账号</span><span class="min-w-0 truncate border-t-0 py-2 font-mono">{{ viewingAgent.username || '-' }}</span>
-                    <span class="border-t-0 py-2 text-xs text-muted-foreground">联系人</span><span class="min-w-0 truncate border-t-0 py-2">{{ viewingAgent.contact || '-' }}</span>
-                    <span class="py-2 text-xs text-muted-foreground">联系电话</span><span class="min-w-0 truncate py-2">{{ viewingAgent.phone || '-' }}</span>
-                    <span class="py-2 text-xs text-muted-foreground">邮箱</span><span class="min-w-0 truncate py-2">{{ viewingAgent.email || '-' }}</span>
-                    <span class="py-2 text-xs text-muted-foreground">拿货折扣</span><span class="py-2 tabular-nums">{{ viewingAgent.discount_rate }}%</span>
-                    <span class="py-2 text-xs text-muted-foreground">佣金比例</span><span class="py-2 tabular-nums">{{ viewingAgent.commission_rate }}%</span>
-                    <span class="py-2 text-xs text-muted-foreground">账户余额</span><span class="py-2 tabular-nums">{{ formatMoneyShort(viewingAgent.balance || 0) }}</span>
-                    <span class="py-2 text-xs text-muted-foreground">订单数量</span><span class="py-2 tabular-nums">{{ viewingAgent.total_orders || 0 }}</span>
-                    <span class="py-2 text-xs text-muted-foreground">累计销售</span><span class="py-2 tabular-nums">{{ formatMoneyShort(viewingAgent.total_sales || 0) }}</span>
-                    <span class="py-2 text-xs text-muted-foreground">授权应用</span><span class="min-w-0 truncate py-2">{{ viewingAgent.authorized_apps?.map(getAppName).join('、') || '-' }}</span>
-                    <span class="py-2 text-xs text-muted-foreground">入驻时间</span><span class="min-w-0 truncate py-2">{{ formatDateTime(viewingAgent.created_at) }}</span>
-                    <span class="py-2 text-xs text-muted-foreground">最后活跃</span><span class="min-w-0 truncate py-2">{{ viewingAgent.last_active_at ? formatDateTime(viewingAgent.last_active_at) : '-' }}</span>
+            <div data-testid="agent-detail-desktop-grid" class="hidden space-y-5 text-sm sm:block">
+                <div class="grid gap-5 lg:grid-cols-[minmax(0,1.1fr)_minmax(250px,0.9fr)] lg:gap-6">
+                    <div data-testid="agent-detail-overview-panel" class="min-w-0">
+                        <div class="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-x-4 gap-y-3">
+                            <div class="min-w-0">
+                                <p class="truncate text-base font-semibold">{{ viewingAgent.name }}</p>
+                                <p class="mt-1 truncate font-mono text-xs text-muted-foreground">{{ viewingAgent.username || '-' }}</p>
+                            </div>
+                            <div data-testid="agent-detail-desktop-status" class="flex shrink-0 items-center gap-1.5">
+                                <Badge :class="cn('h-5 text-[10px]', agentStatusConfig[viewingAgent.status]?.bg, agentStatusConfig[viewingAgent.status]?.color)">{{ agentStatusConfig[viewingAgent.status]?.label || viewingAgent.status }}</Badge>
+                                <Badge :class="cn('h-5 text-[10px]', agentLevelConfig[viewingAgent.level]?.bg, agentLevelConfig[viewingAgent.level]?.color)">{{ agentLevelConfig[viewingAgent.level]?.label || viewingAgent.level }}</Badge>
+                            </div>
+                            <div class="col-span-2 grid min-w-0 gap-2 text-xs text-muted-foreground sm:grid-cols-2">
+                                <p class="truncate"><span class="mr-2">联系人</span>{{ viewingAgent.contact || '-' }}</p>
+                                <p class="truncate"><span class="mr-2">联系电话</span>{{ viewingAgent.phone || '-' }}</p>
+                                <p class="truncate sm:col-span-2"><span class="mr-2">邮箱</span>{{ viewingAgent.email || '-' }}</p>
+                            </div>
+                        </div>
+                    </div>
+                    <div data-testid="agent-detail-metrics-panel" class="border-t border-border/60 pt-4 lg:border-y-0 lg:border-r-0 lg:border-l lg:pt-0 lg:pl-6">
+                        <div class="grid grid-cols-2 gap-x-6 gap-y-3">
+                            <div class="flex min-w-0 items-baseline justify-between gap-2"><span class="shrink-0 text-xs text-muted-foreground">拿货折扣</span><span class="truncate tabular-nums">{{ viewingAgent.discount_rate }}%</span></div>
+                            <div class="flex min-w-0 items-baseline justify-between gap-2"><span class="shrink-0 text-xs text-muted-foreground">佣金比例</span><span class="truncate tabular-nums">{{ viewingAgent.commission_rate }}%</span></div>
+                            <div class="flex min-w-0 items-baseline justify-between gap-2"><span class="shrink-0 text-xs text-muted-foreground">账户余额</span><span class="truncate tabular-nums">{{ formatMoneyShort(viewingAgent.balance || 0) }}</span></div>
+                            <div class="flex min-w-0 items-baseline justify-between gap-2"><span class="shrink-0 text-xs text-muted-foreground">订单数量</span><span class="truncate tabular-nums">{{ viewingAgent.total_orders || 0 }}</span></div>
+                            <div class="col-span-2 flex min-w-0 items-baseline justify-between gap-2"><span class="shrink-0 text-xs text-muted-foreground">累计销售</span><span class="truncate tabular-nums">{{ formatMoneyShort(viewingAgent.total_sales || 0) }}</span></div>
+                        </div>
+                    </div>
+                </div>
+                <div data-testid="agent-detail-records-panel" class="grid gap-x-8 gap-y-3 border-t border-border/60 pt-5 sm:grid-cols-2">
+                    <div class="flex min-w-0 items-baseline justify-between gap-3"><span class="shrink-0 text-xs text-muted-foreground">授权应用</span><span class="min-w-0 truncate text-right">{{ viewingAgent.authorized_apps?.map(getAppName).join('、') || '-' }}</span></div>
+                    <div class="flex min-w-0 items-baseline justify-between gap-3"><span class="shrink-0 text-xs text-muted-foreground">入驻时间</span><span class="min-w-0 truncate text-right tabular-nums">{{ formatDateTime(viewingAgent.created_at) }}</span></div>
+                    <div class="flex min-w-0 items-baseline justify-between gap-3 sm:col-start-2"><span class="shrink-0 text-xs text-muted-foreground">最后活跃</span><span class="min-w-0 truncate text-right tabular-nums">{{ viewingAgent.last_active_at ? formatDateTime(viewingAgent.last_active_at) : '-' }}</span></div>
                 </div>
             </div>
             <DialogFooter>

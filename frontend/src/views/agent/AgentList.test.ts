@@ -458,6 +458,13 @@ describe('AgentList', () => {
     expect(wrapper.text()).toContain('经营指标')
     expect(wrapper.text()).toContain('Main App')
     expect(wrapper.text()).toContain('Second App')
+
+    const desktopGrid = wrapper.get('[data-testid="agent-detail-desktop-grid"]')
+    expect(desktopGrid.classes()).toEqual(expect.arrayContaining(['hidden', 'sm:block']))
+    expect(wrapper.get('[data-testid="agent-detail-overview-panel"]').text()).toContain('gold_agent')
+    expect(wrapper.get('[data-testid="agent-detail-desktop-status"]').text()).toContain('正常')
+    expect(wrapper.get('[data-testid="agent-detail-metrics-panel"]').text()).toContain('¥1.2万')
+    expect(wrapper.get('[data-testid="agent-detail-records-panel"]').text()).toContain('Main App')
   })
 
   it('refreshes agents successfully', async () => {
