@@ -674,7 +674,7 @@ const showHelp = () => {
 
     <!-- 编辑商品弹窗 -->
     <Dialog :open="editDialogOpen" @update:open="v => editDialogOpen = v">
-        <DialogContent data-testid="market-product-edit-dialog" class="max-w-[620px] max-sm:grid-rows-[auto_minmax(0,1fr)_auto] max-sm:gap-3 max-sm:overflow-hidden max-sm:p-3 sm:max-w-[580px] sm:gap-4">
+        <DialogContent data-testid="market-product-edit-dialog" class="max-w-[620px] max-sm:grid-rows-[auto_minmax(0,1fr)_auto] max-sm:gap-3 max-sm:overflow-hidden max-sm:p-3 sm:max-w-[680px] sm:gap-3">
             <DialogHeader data-testid="market-product-edit-header" class="max-sm:space-y-0">
                 <DialogTitle class="flex items-center">
                     <Package class="w-5 h-5 mr-2 text-primary" />
@@ -682,7 +682,7 @@ const showHelp = () => {
                 </DialogTitle>
                 <DialogDescription data-testid="market-product-edit-description" class="max-sm:hidden">配置商品的基本信息、价格和库存</DialogDescription>
             </DialogHeader>
-            <div data-testid="market-product-edit-scroll-area" class="max-h-[74vh] min-h-0 space-y-3 overflow-y-auto pr-1 max-sm:max-h-none max-sm:space-y-2 sm:max-h-[66vh]">
+            <div data-testid="market-product-edit-scroll-area" class="max-h-[74vh] min-h-0 space-y-3 overflow-y-auto pr-1 max-sm:max-h-none max-sm:space-y-2 sm:max-h-[60vh] sm:space-y-2">
                 <!-- 商品类型 -->
                 <div data-testid="market-product-edit-types" class="grid grid-cols-3 gap-2">
                     <button v-for="card in typeCards" :key="card.code" type="button" :data-testid="`market-product-type-${card.code}`"
@@ -698,12 +698,12 @@ const showHelp = () => {
                     </button>
                 </div>
 
-                <div data-testid="market-product-edit-sections" class="space-y-2.5 sm:space-y-3">
+                <div data-testid="market-product-edit-sections" class="space-y-2.5 sm:space-y-2">
                     <div data-testid="market-product-edit-basic-section" class="rounded-lg border border-border/60 bg-muted/10 p-2.5 sm:rounded-none sm:border-0 sm:bg-transparent sm:p-0">
-                        <div class="mb-2">
+                        <div data-testid="market-product-edit-basic-title" class="mb-2 sm:hidden">
                             <Label class="block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100">基础信息</Label>
                         </div>
-                        <div class="space-y-2">
+                            <div class="space-y-2 sm:space-y-1.5">
                             <div class="grid gap-2 sm:grid-cols-[minmax(0,1fr)_132px]">
                                 <div class="space-y-1.5">
                                     <Label class="block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100">商品名称</Label>
@@ -723,46 +723,44 @@ const showHelp = () => {
                             </div>
                             <div class="space-y-1.5">
                                 <Label class="block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100">商品描述</Label>
-                                <Textarea v-model="editingProduct.description" :class="['w-full min-w-0', dialogTextareaClass]" rows="3" placeholder="商品卖点、使用说明..." />
+                                <Textarea v-model="editingProduct.description" :class="['w-full min-w-0 sm:h-[58px] sm:min-h-[58px]', dialogTextareaClass]" rows="3" placeholder="商品卖点、使用说明..." />
                             </div>
                         </div>
                     </div>
 
-                    <div class="grid gap-2.5 md:grid-cols-[minmax(0,1fr)_188px]">
-                        <div class="rounded-lg border border-border/60 bg-muted/10 p-2.5 sm:rounded-none sm:border-0 sm:bg-transparent sm:p-0">
-                            <div class="mb-2">
+                    <div class="grid gap-2.5 sm:grid-cols-4 sm:gap-3">
+                        <div class="rounded-lg border border-border/60 bg-muted/10 p-2.5 sm:col-span-4 sm:rounded-none sm:border-0 sm:bg-transparent sm:p-0">
+                            <div data-testid="market-product-edit-sales-title" class="mb-2 sm:hidden">
                                 <Label class="block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100">销售信息</Label>
                             </div>
-                            <div data-testid="market-product-sales-fields" class="grid max-w-[368px] grid-cols-2 gap-2">
-                                <div class="space-y-2">
-                                    <div class="space-y-1.5">
-                                        <Label class="block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100">现价 (¥)</Label>
-                                        <Input type="number" v-model.number="editingProduct.price" :class="['h-9 w-full min-w-0 rounded-md font-mono', dialogInputClass]" step="0.01" min="0" placeholder="9.90" />
-                                    </div>
-                                    <div class="space-y-1.5">
-                                        <Label class="block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100">库存</Label>
-                                        <Input type="number" v-model.number="editingProduct.stock" :class="['h-9 w-full min-w-0 rounded-md font-mono', dialogInputClass]" min="0" placeholder="999" />
-                                    </div>
+                            <div data-testid="market-product-sales-fields" class="grid max-w-[368px] grid-cols-2 gap-2 sm:max-w-none sm:grid-cols-4">
+                                <div class="space-y-1.5 sm:order-1">
+                                    <Label class="block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100">现价 (¥)</Label>
+                                    <Input type="number" v-model.number="editingProduct.price" :class="['h-9 w-full min-w-0 rounded-md font-mono', dialogInputClass]" step="0.01" min="0" placeholder="9.90" />
                                 </div>
-                                <div class="space-y-2">
-                                    <div class="space-y-1.5">
-                                        <Label class="block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100">原价 (¥)</Label>
-                                        <Input type="number" v-model.number="editingProduct.original_price" :class="['h-9 w-full min-w-0 rounded-md font-mono', dialogInputClass]" step="0.01" min="0" placeholder="19.90" />
-                                    </div>
-                                    <div class="space-y-1.5">
-                                        <Label class="block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100">限购</Label>
-                                        <Input type="number" v-model.number="editingProduct.limit_per_user" :class="['h-9 w-full min-w-0 rounded-md font-mono', dialogInputClass]" min="0" placeholder="0 不限" />
-                                    </div>
+                                <div class="space-y-1.5 sm:order-3">
+                                    <Label class="block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100">库存</Label>
+                                    <Input type="number" v-model.number="editingProduct.stock" :class="['h-9 w-full min-w-0 rounded-md font-mono', dialogInputClass]" min="0" placeholder="999" />
+                                </div>
+                                <div class="space-y-1.5 sm:order-2">
+                                    <Label class="block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100">原价 (¥)</Label>
+                                    <Input type="number" v-model.number="editingProduct.original_price" :class="['h-9 w-full min-w-0 rounded-md font-mono', dialogInputClass]" step="0.01" min="0" placeholder="19.90" />
+                                </div>
+                                <div class="space-y-1.5 sm:order-4">
+                                    <Label class="block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100">限购</Label>
+                                    <Input type="number" v-model.number="editingProduct.limit_per_user" :class="['h-9 w-full min-w-0 rounded-md font-mono', dialogInputClass]" min="0" placeholder="0 不限" />
                                 </div>
                             </div>
                         </div>
 
-                        <div class="rounded-lg border border-border/60 bg-muted/10 p-2.5 sm:rounded-none sm:border-l sm:border-r-0 sm:border-b-0 sm:border-t-0 sm:bg-transparent sm:pl-3 sm:pr-0 sm:py-0">
-                            <div class="mb-2">
+                    </div>
+
+                    <div data-testid="market-product-edit-benefit-section" class="rounded-lg border border-border/60 bg-muted/10 p-2.5 sm:flex sm:items-end sm:justify-between sm:rounded-none sm:border-x-0 sm:border-b-0 sm:border-t sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-3">
+                            <div data-testid="market-product-edit-benefit-title" class="mb-2 sm:hidden">
                                 <Label class="block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100">商品权益</Label>
                             </div>
                             <Transition name="field-fade" mode="out-in">
-                                <div v-if="currentProductType === 'combo'" key="combo" data-testid="market-product-benefit-combo" class="grid max-w-[168px] gap-2 max-sm:grid-cols-2 max-sm:max-w-none">
+                                <div v-if="currentProductType === 'combo'" key="combo" data-testid="market-product-benefit-combo" class="grid max-w-[168px] gap-2 max-sm:grid-cols-2 max-sm:max-w-none sm:w-[320px] sm:max-w-none sm:grid-cols-2">
                                     <div class="space-y-1.5">
                                         <Label class="block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100">时长 (分钟)</Label>
                                         <Input type="number" v-model.number="editingProduct.time_value" :class="['h-9 w-full min-w-0 rounded-md font-mono', dialogInputClass]" min="0" placeholder="43200" />
@@ -772,20 +770,29 @@ const showHelp = () => {
                                         <Input type="number" v-model.number="editingProduct.points_value" :class="['h-9 w-full min-w-0 rounded-md font-mono', dialogInputClass]" min="0" placeholder="100" />
                                     </div>
                                 </div>
-                                <div v-else-if="currentProductType === 'time'" key="time" data-testid="market-product-benefit-time" class="max-w-[168px] space-y-1.5 max-sm:max-w-none">
+                                <div v-else-if="currentProductType === 'time'" key="time" data-testid="market-product-benefit-time" class="max-w-[168px] space-y-1.5 max-sm:max-w-none sm:w-[180px] sm:max-w-none">
                                     <Label class="block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100">时长 (分钟)</Label>
                                     <Input type="number" v-model.number="editingProduct.time_value" :class="['h-9 w-full min-w-0 rounded-md font-mono', dialogInputClass]" min="0" placeholder="43200" />
                                 </div>
-                                <div v-else-if="currentProductType === 'points'" key="points" data-testid="market-product-benefit-points" class="max-w-[168px] space-y-1.5 max-sm:max-w-none">
+                                <div v-else-if="currentProductType === 'points'" key="points" data-testid="market-product-benefit-points" class="max-w-[168px] space-y-1.5 max-sm:max-w-none sm:w-[180px] sm:max-w-none">
                                     <Label class="block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100">点数</Label>
                                     <Input type="number" v-model.number="editingProduct.points_value" :class="['h-9 w-full min-w-0 rounded-md font-mono', dialogInputClass]" min="0" placeholder="100" />
                                 </div>
                             </Transition>
+                        <div
+                            data-testid="market-product-edit-desktop-footer"
+                            class="hidden shrink-0 items-center justify-end gap-2 sm:flex"
+                        >
+                            <Button variant="outline" class="h-9 max-sm:order-2" @click="editDialogOpen = false">取消</Button>
+                            <Button class="h-9 max-sm:order-1" @click="saveProduct" :disabled="saving">
+                                <Loader2 v-if="saving" class="w-4 h-4 mr-2 animate-spin" />
+                                保存
+                            </Button>
                         </div>
                     </div>
                 </div>
             </div>
-            <DialogFooter data-testid="market-product-edit-footer" class="shrink-0 max-sm:flex-row max-sm:justify-between max-sm:gap-3">
+            <DialogFooter data-testid="market-product-edit-footer" class="shrink-0 max-sm:flex-row max-sm:justify-between max-sm:gap-3 sm:hidden">
                 <Button variant="outline" class="max-sm:order-2 max-sm:flex-1" @click="editDialogOpen = false">取消</Button>
                 <Button class="max-sm:order-1 max-sm:flex-1" @click="saveProduct" :disabled="saving">
                     <Loader2 v-if="saving" class="w-4 h-4 mr-2 animate-spin" />

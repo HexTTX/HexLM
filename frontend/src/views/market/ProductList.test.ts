@@ -571,7 +571,7 @@ describe('ProductList', () => {
     expect(toast.success).toHaveBeenCalledWith('商品已更新')
   })
 
-  it('adapts the product editor dialog for mobile', async () => {
+  it('uses a compact desktop product editor while preserving the mobile layout', async () => {
     setupCurrentApp()
     const wrapper = await mountProductList()
 
@@ -579,7 +579,7 @@ describe('ProductList', () => {
     await flushPromises()
 
     expect(wrapper.get('[data-testid="market-product-edit-dialog"]').classes()).toContain('max-sm:grid-rows-[auto_minmax(0,1fr)_auto]')
-    expect(wrapper.get('[data-testid="market-product-edit-dialog"]').classes()).toContain('sm:max-w-[580px]')
+    expect(wrapper.get('[data-testid="market-product-edit-dialog"]').classes()).toContain('sm:max-w-[680px]')
     expect(wrapper.get('[data-testid="market-product-edit-scroll-area"]').classes()).toEqual(expect.arrayContaining([
       'min-h-0',
       'overflow-y-auto',
@@ -590,18 +590,41 @@ describe('ProductList', () => {
       'sm:bg-transparent',
       'sm:p-0'
     ]))
+    expect(wrapper.get('[data-testid="market-product-edit-basic-title"]').classes()).toContain('sm:hidden')
+    expect(wrapper.get('[data-testid="market-product-edit-sales-title"]').classes()).toContain('sm:hidden')
+    expect(wrapper.get('[data-testid="market-product-edit-benefit-title"]').classes()).toContain('sm:hidden')
     expect(wrapper.get('[data-testid="market-product-edit-types"]').classes()).toContain('grid-cols-3')
-    expect(wrapper.get('[data-testid="market-product-sales-fields"]').classes()).toContain('grid-cols-2')
+    expect(wrapper.get('[data-testid="market-product-sales-fields"]').classes()).toEqual(expect.arrayContaining([
+      'grid-cols-2',
+      'sm:grid-cols-4'
+    ]))
+    expect(wrapper.get('[data-testid="market-product-sales-fields"]').element.children).toHaveLength(4)
+    expect(wrapper.find('textarea').classes()).toEqual(expect.arrayContaining([
+      'sm:h-[58px]',
+      'sm:min-h-[58px]'
+    ]))
     expect(wrapper.get('[data-testid="market-product-benefit-time"]').classes()).toContain('max-sm:max-w-none')
     await wrapper.get('[data-testid="market-product-type-combo"]').trigger('click')
     expect(wrapper.get('[data-testid="market-product-benefit-combo"]').classes()).toEqual(expect.arrayContaining([
       'max-sm:grid-cols-2',
-      'max-sm:max-w-none'
+      'max-sm:max-w-none',
+      'sm:grid-cols-2',
+      'sm:max-w-none'
     ]))
     expect(wrapper.get('[data-testid="market-product-edit-footer"]').classes()).toEqual(expect.arrayContaining([
       'shrink-0',
       'max-sm:flex-row',
-      'max-sm:justify-between'
+      'max-sm:justify-between',
+      'sm:hidden'
+    ]))
+    expect(wrapper.get('[data-testid="market-product-edit-desktop-footer"]').classes()).toEqual(expect.arrayContaining([
+      'hidden',
+      'sm:flex',
+      'shrink-0'
+    ]))
+    expect(wrapper.get('[data-testid="market-product-edit-benefit-section"]').classes()).toEqual(expect.arrayContaining([
+      'sm:flex',
+      'sm:border-t'
     ]))
     expect(exactButtonByText(wrapper, '保存').classes()).toContain('max-sm:order-1')
     expect(exactButtonByText(wrapper, '取消').classes()).toContain('max-sm:order-2')
