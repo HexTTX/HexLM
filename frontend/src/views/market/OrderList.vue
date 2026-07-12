@@ -108,17 +108,17 @@
         </div>
       </div>
       <div class="hidden overflow-hidden rounded-xl border border-border bg-card sm:block">
-      <div class="divide-y">
-        <div v-for="order in orders" :key="order.id" data-testid="order-desktop-row" :aria-expanded="expandedDesktopOrderId === order.id" class="group hidden cursor-pointer items-center transition-colors hover:bg-muted/30 sm:grid sm:grid-cols-[minmax(0,1.35fr)_minmax(90px,.6fr)_minmax(130px,.8fr)_92px_110px_76px_150px_112px] sm:py-0" @click="toggleDesktopOrder(order.id)">
+        <div ref="orderDesktopGridContainerRef" data-testid="order-desktop-grid-container" class="divide-y">
+        <div v-for="order in orders" :key="order.id" data-testid="order-desktop-row" :aria-expanded="expandedDesktopOrderId === order.id" :style="orderDesktopGridStyle" class="group hidden cursor-pointer items-center transition-colors hover:bg-muted/30 sm:grid sm:grid-cols-[minmax(0,1.35fr)_minmax(90px,.6fr)_minmax(130px,.8fr)_92px_110px_76px_110px_112px] sm:py-0" @click="toggleDesktopOrder(order.id)">
           <div class="min-w-0 px-3 py-2"><p class="truncate font-mono text-sm font-semibold text-foreground">{{ order.order_no }}</p><p class="mt-0.5 truncate text-[10px] text-muted-foreground">{{ getOrderSourceLabel(order.source) }}</p></div>
           <div class="min-w-0 border-l border-border/60 px-2 py-2 text-center text-sm text-foreground">{{ order.username }}</div>
           <div class="min-w-0 border-l border-border/60 px-2 py-2 text-center"><p class="truncate text-sm text-foreground">{{ order.product_name }}</p><p class="text-[10px] text-muted-foreground">x{{ order.quantity }}</p></div>
           <div class="min-w-0 border-l border-border/60 px-2 py-2 text-center"><p class="truncate text-sm font-semibold text-foreground">¥{{ (order.amount ?? order.total_amount ?? 0).toFixed(2) }}</p><p class="truncate text-[10px] text-muted-foreground">{{ (order.discount ?? order.discount_amount ?? 0) > 0 ? `优惠 ¥${(order.discount ?? order.discount_amount ?? 0).toFixed(2)}` : '实付' }}</p></div>
           <div class="flex min-w-0 items-center justify-center gap-1 border-l border-border/60 px-2 py-2 text-xs text-muted-foreground"><component :is="getPaymentIcon(order.payment_method)" class="h-3.5 w-3.5 shrink-0" /><span class="truncate">{{ getPaymentLabel(order.payment_method) }}</span></div>
-          <div class="flex min-w-0 items-center justify-center border-l border-border/60 py-2"><Badge :class="cn('h-5 shrink-0 text-[10px]', getStatusStyle(order.status))">{{ getStatusLabel(order.status) }}</Badge></div>
+          <div data-testid="order-desktop-status" class="flex min-w-0 items-center justify-center border-l border-border/60 py-2"><Badge :class="cn('h-5 shrink-0 text-[10px]', getStatusStyle(order.status))">{{ getStatusLabel(order.status) }}</Badge></div>
           <div class="min-w-0 border-l border-border/60 px-2 py-2 text-center text-[10px] text-muted-foreground">{{ formatDateTime(order.created_at) }}</div>
           <div data-testid="order-desktop-actions" class="flex min-w-0 items-center justify-end gap-1 border-l border-border px-2 py-2" @click.stop><DropdownMenu><TooltipDropdownMenuTriggerButton label="更多操作" class="h-8 w-8"><MoreHorizontal class="w-4 h-4" /></TooltipDropdownMenuTriggerButton><DropdownMenuContent align="end"><DropdownMenuItem @click="viewOrderDetail(order)"><Eye class="w-4 h-4 mr-2" /> 查看详情</DropdownMenuItem><DropdownMenuItem v-if="!isAgent && order.status === 'paid'" :disabled="isDeliveringOrder(order.id)" @click="deliverOrder(order)"><Loader2 v-if="isDeliveringOrder(order.id)" class="w-4 h-4 mr-2 animate-spin" /><Send v-else class="w-4 h-4 mr-2" />立即发货</DropdownMenuItem><DropdownMenuItem @click="copyOrderNo(order.order_no)"><Copy class="w-4 h-4 mr-2" />复制订单号</DropdownMenuItem></DropdownMenuContent></DropdownMenu><TooltipButton :label="expandedDesktopOrderId === order.id ? '收起详情' : '展开详情'" variant="ghost" size="icon" class="h-8 w-8" @click="toggleDesktopOrder(order.id)"><ChevronDown :class="cn('h-4 w-4 transition-transform', expandedDesktopOrderId === order.id && 'rotate-180')" /></TooltipButton></div>
-          <div v-if="expandedDesktopOrderId === order.id" data-testid="order-desktop-details" class="col-span-full hidden border-t border-border/60 bg-muted/10 py-2 text-xs text-muted-foreground sm:grid sm:grid-cols-[minmax(0,1.35fr)_minmax(90px,.6fr)_minmax(130px,.8fr)_92px_110px_76px_150px_112px]"><p class="min-w-0 truncate px-3"><span class="mr-1 text-muted-foreground/70">来源</span>{{ getOrderSourceLabel(order.source) }}</p><div aria-hidden="true" /><p class="min-w-0 truncate px-2 text-center"><span class="mr-1 text-muted-foreground/70">数量</span>{{ order.quantity }}</p><p class="min-w-0 truncate px-2 text-center"><span class="mr-1 text-muted-foreground/70">优惠</span>¥{{ (order.discount ?? order.discount_amount ?? 0).toFixed(2) }}</p><div aria-hidden="true" /><div aria-hidden="true" /><div aria-hidden="true" /><div aria-hidden="true" /></div>
+          <div v-if="expandedDesktopOrderId === order.id" data-testid="order-desktop-details" :style="orderDesktopGridStyle" class="col-span-full hidden border-t border-border/60 bg-muted/10 py-2 text-xs text-muted-foreground sm:grid sm:grid-cols-[minmax(0,1.35fr)_minmax(90px,.6fr)_minmax(130px,.8fr)_92px_110px_76px_110px_112px]"><p class="min-w-0 truncate px-3"><span class="mr-1 text-muted-foreground/70">来源</span>{{ getOrderSourceLabel(order.source) }}</p><div aria-hidden="true" /><p class="min-w-0 truncate px-2 text-center"><span class="mr-1 text-muted-foreground/70">数量</span>{{ order.quantity }}</p><p class="min-w-0 truncate px-2 text-center"><span class="mr-1 text-muted-foreground/70">优惠</span>¥{{ (order.discount ?? order.discount_amount ?? 0).toFixed(2) }}</p><div aria-hidden="true" /><div aria-hidden="true" /><div aria-hidden="true" /><div aria-hidden="true" /></div>
         </div>
       </div>
 
@@ -217,7 +217,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, watch, type Component } from 'vue';
+import { ref, computed, nextTick, onMounted, onUnmounted, watch, type Component } from 'vue';
 import { useDebounceFn } from '@vueuse/core';
 import { Button, TooltipButton } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -292,6 +292,12 @@ const toggleMobileOrder = (orderId: string) => {
   expandedMobileOrderId.value = expandedMobileOrderId.value === orderId ? null : orderId;
 };
 const expandedDesktopOrderId = ref<string | null>(null);
+const orderDesktopGridContainerRef = ref<HTMLElement | null>(null);
+const orderDesktopGridStyle = ref<Record<string, string>>({});
+const orderDesktopBreakpoint = 640;
+let orderDesktopGridObserver: ResizeObserver | null = null;
+let orderDesktopGridObservedTargets: HTMLElement[] = [];
+let orderDesktopGridFrame: number | null = null;
 const toggleDesktopOrder = (orderId: string) => {
   expandedDesktopOrderId.value = expandedDesktopOrderId.value === orderId ? null : orderId;
 };
@@ -302,6 +308,75 @@ const selectedOrder = ref<Order | null>(null);
 const deliveringOrderIds = ref<Set<string>>(new Set());
 
 const totalPages = computed(() => Math.ceil(total.value / pageSize));
+
+const syncOrderDesktopGrid = () => {
+  if (typeof window === 'undefined' || window.innerWidth < orderDesktopBreakpoint || !orderDesktopGridContainerRef.value) {
+    orderDesktopGridStyle.value = {};
+    return;
+  }
+
+  const searchField = document.querySelector<HTMLElement>('[data-testid="list-search-field"]');
+  const filters = document.querySelector<HTMLElement>('[data-testid="list-search-filters"]');
+  if (!searchField || !filters) return;
+
+  const listRect = orderDesktopGridContainerRef.value.getBoundingClientRect();
+  const firstDesktopRow = orderDesktopGridContainerRef.value.querySelector<HTMLElement>('[data-testid="order-desktop-row"]');
+  const gridRect = firstDesktopRow?.getBoundingClientRect();
+  const searchRect = searchField.getBoundingClientRect();
+  const filterRect = filters.getBoundingClientRect();
+  const controlsShareARow = Math.abs(searchRect.top - filterRect.top) < 2;
+  const contentRect = gridRect && gridRect.width > 0 ? gridRect : listRect;
+  if (!controlsShareARow || contentRect.width === 0) return;
+
+  const statusDivider = (searchRect.right + filterRect.left) / 2 - contentRect.left;
+  const userWidth = 90;
+  const productWidth = 130;
+  const amountWidth = 92;
+  const paymentWidth = 110;
+  const statusWidth = 76;
+  const dateWidth = 110;
+  const primaryWidth = statusDivider - userWidth - productWidth - amountWidth - paymentWidth;
+  const actionsWidth = contentRect.width - statusDivider - statusWidth - dateWidth;
+  if (primaryWidth < 180 || actionsWidth < 96) return;
+
+  const roundWidth = (width: number) => Math.round(width * 100) / 100;
+  orderDesktopGridStyle.value = {
+    gridTemplateColumns: `${roundWidth(primaryWidth)}px ${userWidth}px ${productWidth}px ${amountWidth}px ${paymentWidth}px ${statusWidth}px ${dateWidth}px ${roundWidth(actionsWidth)}px`
+  };
+};
+
+const scheduleOrderDesktopGridSync = () => {
+  if (typeof window === 'undefined' || orderDesktopGridFrame !== null) return;
+  orderDesktopGridFrame = window.requestAnimationFrame(() => {
+    orderDesktopGridFrame = null;
+    syncOrderDesktopGrid();
+  });
+};
+
+const observeOrderDesktopGrid = () => {
+  if (typeof window === 'undefined' || window.innerWidth < orderDesktopBreakpoint || typeof ResizeObserver === 'undefined' || !orderDesktopGridContainerRef.value) return;
+
+  const searchField = document.querySelector<HTMLElement>('[data-testid="list-search-field"]');
+  const filters = document.querySelector<HTMLElement>('[data-testid="list-search-filters"]');
+  if (!searchField || !filters) return;
+
+  const targets = [orderDesktopGridContainerRef.value, searchField, filters];
+  if (orderDesktopGridObserver && targets.every(target => orderDesktopGridObservedTargets.includes(target))) return;
+
+  orderDesktopGridObserver?.disconnect();
+  orderDesktopGridObservedTargets = targets;
+  orderDesktopGridObserver = new ResizeObserver(() => {
+    syncOrderDesktopGrid();
+    scheduleOrderDesktopGridSync();
+  });
+  targets.forEach(target => orderDesktopGridObserver?.observe(target));
+};
+
+const syncAndObserveOrderDesktopGrid = () => {
+  observeOrderDesktopGrid();
+  syncOrderDesktopGrid();
+  scheduleOrderDesktopGridSync();
+};
 
 // 加载订单
 const loadOrders = async (refresh = false) => {
@@ -363,9 +438,32 @@ const debouncedLoadOrders = useDebounceFn(() => {
 
 watch([statusFilter, searchQuery], () => { debouncedLoadOrders(); });
 
+watch(orders, () => {
+  void nextTick(syncAndObserveOrderDesktopGrid);
+}, { flush: 'post' });
+
+watch([moduleLoading, moduleDisabled], ([isLoading, isDisabled]) => {
+  if (!isLoading && !isDisabled) {
+    void nextTick(syncAndObserveOrderDesktopGrid);
+  }
+});
+
 onMounted(() => {
   checkModuleStatus();
   loadOrders();
+  window.addEventListener('resize', syncAndObserveOrderDesktopGrid);
+  void nextTick(syncAndObserveOrderDesktopGrid);
+});
+
+onUnmounted(() => {
+  window.removeEventListener('resize', syncAndObserveOrderDesktopGrid);
+  orderDesktopGridObserver?.disconnect();
+  orderDesktopGridObserver = null;
+  orderDesktopGridObservedTargets = [];
+  if (orderDesktopGridFrame !== null) {
+    window.cancelAnimationFrame(orderDesktopGridFrame);
+    orderDesktopGridFrame = null;
+  }
 });
 
 // 工具函数

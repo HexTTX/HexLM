@@ -348,6 +348,26 @@ describe('OrderList', () => {
     })
   })
 
+  it('aligns the desktop order status divider to the search and filter midpoint', async () => {
+    setupCurrentApp()
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1280 })
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const rects: Record<string, DOMRect> = {
+        'list-search-field': DOMRect.fromRect({ x: 64, y: 121, width: 900, height: 36 }),
+        'list-search-filters': DOMRect.fromRect({ x: 972, y: 121, width: 291, height: 36 }),
+        'order-desktop-grid-container': DOMRect.fromRect({ x: 64, y: 174, width: 1199, height: 96 })
+      }
+      return rects[this.dataset.testid || ''] || DOMRect.fromRect()
+    })
+
+    const wrapper = await mountOrderList()
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="order-desktop-row"]').attributes('style')).toContain(
+      'grid-template-columns: 482px 90px 130px 92px 110px 76px 110px 109px;'
+    )
+  })
+
   it('uses agent endpoints and hides deliver action for agent user', async () => {
     setupUser('agent')
     setupCurrentApp()
