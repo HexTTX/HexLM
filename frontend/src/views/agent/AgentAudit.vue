@@ -8,11 +8,10 @@ import { Button, TooltipButton } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import ListEmptyState from '@/components/ListEmptyState.vue';
 import ListSearchToolbar from '@/components/ListSearchToolbar.vue';
-import TableStatusRow from '@/components/TableStatusRow.vue';
 import StaleDataAlert from '@/components/StaleDataAlert.vue';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import {
-    Eye, Download, CreditCard, User,
+    Eye, Download, CreditCard,
     Lightbulb, HelpCircle, ChevronLeft, ChevronRight,
     RefreshCw,
 } from 'lucide-vue-next';
@@ -146,11 +145,16 @@ const filteredRecords = computed(() => records.value);
 
 const detailDialogOpen = ref(false);
 const viewingRecord = ref<AgentAuditRecord | null>(null);
+const expandedDesktopRecordId = ref<string | null>(null);
 const exporting = ref(false);
 
 const viewDetail = (record: AgentAuditRecord) => {
     viewingRecord.value = record;
     detailDialogOpen.value = true;
+};
+
+const toggleDesktopRecord = (recordId: string) => {
+    expandedDesktopRecordId.value = expandedDesktopRecordId.value === recordId ? null : recordId;
 };
 
 const csvValue = (value: string | number | null | undefined) => `"${String(value ?? '').replace(/"/g, '""')}"`;
@@ -304,85 +308,31 @@ const showHelp = () => {
 
         <ListEmptyState v-if="!appStore.currentAppId" :icon="CreditCard" message="暂无提卡审计，请先创建应用" compact />
 
-        <div v-else-if="filteredRecords.length > 0" class="space-y-3 sm:hidden"><Card v-for="record in filteredRecords" :key="record.record_id" class="border-muted shadow-none"><CardContent class="p-3"><div class="flex min-w-0 items-start justify-between gap-2"><div class="min-w-0"><code class="block truncate text-sm font-mono">{{ record.card_code }}</code><p class="mt-1 truncate text-xs text-muted-foreground">{{ record.agent_name }} · {{ record.product_name }}</p></div><Badge :class="cn('shrink-0 text-[10px]', auditRecordStatusConfig[record.status].bg, auditRecordStatusConfig[record.status].color)">{{ auditRecordStatusConfig[record.status].label }}</Badge></div><div class="mt-2 flex justify-between text-xs text-muted-foreground"><span>{{ formatDateTime(record.fetch_time) }}</span><span>{{ record.use_user || '未使用' }}</span></div></CardContent></Card></div>
+        <div v-else-if="filteredRecords.length > 0" class="space-y-3 sm:hidden"><Card v-for="record in filteredRecords" :key="record.record_id" data-testid="agent-audit-mobile-card" class="border-muted shadow-none sm:hidden"><CardContent class="p-3"><div class="flex min-w-0 items-start justify-between gap-2"><div class="min-w-0"><code class="block truncate text-sm font-mono">{{ record.card_code }}</code><p class="mt-1 truncate text-xs text-muted-foreground">{{ record.agent_name }} · {{ record.product_name }}</p></div><Badge :class="cn('shrink-0 text-[10px]', auditRecordStatusConfig[record.status].bg, auditRecordStatusConfig[record.status].color)">{{ auditRecordStatusConfig[record.status].label }}</Badge></div><div class="mt-2 flex justify-between text-xs text-muted-foreground"><span>{{ formatDateTime(record.fetch_time) }}</span><span>{{ record.use_user || '未使用' }}</span></div></CardContent></Card></div>
         <div v-else-if="!loading && !loadError" class="py-10 text-center text-sm text-muted-foreground">暂无提卡审计记录<br /><span class="text-xs">当前筛选条件下没有提卡审计记录</span></div>
         <Card v-if="filteredRecords.length > 0 || loading || loadError" class="hidden shadow-none border-muted sm:block">
             <CardContent class="p-0">
-                <div class="overflow-x-auto">
-                <table class="w-full">
-                    <thead class="bg-muted/30">
-                        <tr class="text-xs text-muted-foreground">
-                            <th class="text-left p-3 font-medium">卡密</th>
-                            <th class="text-left p-3 font-medium">代理商</th>
-                            <th class="text-center p-3 font-medium">商品</th>
-                            <th class="text-center p-3 font-medium">提取时间</th>
-                            <th class="text-center p-3 font-medium">使用信息</th>
-                            <th class="text-center p-3 font-medium">状态</th>
-                            <th class="text-right p-3 font-medium">操作</th>
-                        </tr>
-                    </thead>
-                    <tbody class="divide-y">
-                        <TableStatusRow v-if="loading" :col-span="7" loading />
-                        <TableStatusRow
-                            v-else-if="loadError && filteredRecords.length === 0"
-                            :col-span="7"
-                            :icon="CreditCard"
-                            title="提卡审计加载失败"
-                            :message="loadError"
-                            padded
-                        >
-                            <Button variant="outline" size="sm" class="h-8 text-xs" @click="refreshRecords">
-                                <RefreshCw class="w-3.5 h-3.5 mr-1.5" />
-                                重新加载
-                            </Button>
-                        </TableStatusRow>
-                        <TableStatusRow
-                            v-else-if="filteredRecords.length === 0"
-                            :col-span="7"
-                            :icon="CreditCard"
-                            title="暂无提卡审计记录"
-                            message="当前筛选条件下没有提卡审计记录"
-                            padded
-                        />
-                        <tr v-else v-for="record in filteredRecords" :key="record.record_id" class="hover:bg-muted/30 transition-colors">
-                            <td class="p-3">
-                                <code class="text-sm font-mono">{{ record.card_code }}</code>
-                            </td>
-                            <td class="p-3">
-                                <div class="flex items-center space-x-2">
-                                    <User class="w-4 h-4 text-muted-foreground" />
-                                    <span class="text-sm">{{ record.agent_name }}</span>
-                                </div>
-                            </td>
-                            <td class="p-3 text-center text-sm">{{ record.product_name }}</td>
-                            <td class="p-3 text-center text-xs text-muted-foreground">{{ formatDateTime(record.fetch_time) }}</td>
-                            <td class="p-3 text-center">
-                                <div v-if="record.use_time" class="text-xs">
-                                    <p>{{ record.use_user }}</p>
-                                    <p class="text-muted-foreground">{{ formatDateTime(record.use_time) }}</p>
-                                </div>
-                                <span v-else class="text-xs text-muted-foreground">-</span>
-                            </td>
-                            <td class="p-3 text-center">
-                                <Badge :class="cn('text-[10px]', auditRecordStatusConfig[record.status].bg, auditRecordStatusConfig[record.status].color)">
-                                    {{ auditRecordStatusConfig[record.status].label }}
-                                </Badge>
-                            </td>
-                            <td class="p-3 text-right">
-                                <TooltipButton label="查看详情" variant="ghost" size="icon" class="h-7 w-7" @click="viewDetail(record)">
-                                    <Eye class="w-4 h-4" />
-                                </TooltipButton>
-                            </td>
-                        </tr>
-                    </tbody>
-                </table>
-            </div>
+                <div v-if="loading" class="py-8 text-center text-sm text-muted-foreground">正在加载提卡审计记录...</div>
+                <div v-else-if="loadError && filteredRecords.length === 0" class="py-8 text-center text-sm text-muted-foreground"><p>提卡审计加载失败</p><p class="mt-1 text-xs">{{ loadError }}</p><Button variant="outline" size="sm" class="mt-3 h-8 text-xs" @click="refreshRecords"><RefreshCw class="mr-1.5 h-3.5 w-3.5" />重新加载</Button></div>
+                <div v-else-if="filteredRecords.length === 0" class="py-8 text-center text-sm text-muted-foreground">暂无提卡审计记录</div>
+                <div v-else class="divide-y">
+                    <div v-for="record in filteredRecords" :key="record.record_id" data-testid="agent-audit-desktop-row" :aria-expanded="expandedDesktopRecordId === record.record_id" class="group hidden cursor-pointer items-center transition-colors hover:bg-muted/30 sm:grid sm:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)_minmax(0,1fr)_140px_104px_76px_52px] sm:py-0" @click="toggleDesktopRecord(record.record_id)">
+                        <div class="min-w-0 px-3 py-2"><code class="block truncate text-sm font-semibold">{{ record.card_code }}</code><p class="mt-0.5 text-[10px] text-muted-foreground">卡密</p></div>
+                        <div class="min-w-0 border-l border-border/60 px-2 py-2"><p class="truncate text-sm font-medium">{{ record.agent_name }}</p><p class="mt-0.5 text-[10px] text-muted-foreground">代理商</p></div>
+                        <div class="min-w-0 border-l border-border/60 px-2 py-2 text-center"><p class="truncate text-sm font-medium">{{ record.product_name }}</p><p class="mt-0.5 text-[10px] text-muted-foreground">商品</p></div>
+                        <div class="min-w-0 border-l border-border/60 px-2 py-2 text-center text-xs text-muted-foreground">{{ formatDateTime(record.fetch_time) }}</div>
+                        <div class="min-w-0 border-l border-border/60 px-2 py-2 text-center text-xs">{{ record.use_user || '未使用' }}</div>
+                        <div class="flex min-w-0 items-center justify-center border-l border-border/60 py-2"><Badge :class="cn('h-5 shrink-0 text-[10px]', auditRecordStatusConfig[record.status].bg, auditRecordStatusConfig[record.status].color)">{{ auditRecordStatusConfig[record.status].label }}</Badge></div>
+                        <div data-testid="agent-audit-desktop-actions" class="flex items-center justify-end border-l border-border px-2 py-2" @click.stop><TooltipButton label="查看详情" variant="ghost" size="icon" class="h-7 w-7" @click="viewDetail(record)"><Eye class="h-4 w-4" /></TooltipButton></div>
+                        <div v-if="expandedDesktopRecordId === record.record_id" data-testid="agent-audit-desktop-details" class="col-span-full hidden border-t border-border/60 bg-muted/10 py-2 text-xs text-muted-foreground sm:grid sm:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)_minmax(0,1fr)_140px_104px_76px_52px]"><p class="min-w-0 truncate px-3"><span class="mr-1 text-muted-foreground/70">供货单</span>{{ record.supply_order || '-' }}</p><div aria-hidden="true" /><div aria-hidden="true" /><p class="min-w-0 truncate px-2 text-center"><span class="mr-1 text-muted-foreground/70">使用时间</span>{{ record.use_time ? formatDateTime(record.use_time) : '-' }}</p><div aria-hidden="true" /><div aria-hidden="true" /><div aria-hidden="true" /></div>
+                    </div>
+                </div>
             </CardContent>
         </Card>
     </div>
 
     <Dialog :open="detailDialogOpen" @update:open="v => detailDialogOpen = v">
-        <DialogContent class="max-w-[620px]" v-if="viewingRecord">
+        <DialogContent class="max-w-[620px] sm:max-w-[520px] sm:gap-3" v-if="viewingRecord">
             <DialogHeader>
                 <DialogTitle class="flex items-center">
                     <CreditCard class="w-5 h-5 mr-2 text-primary" />
@@ -390,7 +340,7 @@ const showHelp = () => {
                 </DialogTitle>
                 <DialogDescription class="sr-only">查看卡密提取和使用详细信息</DialogDescription>
             </DialogHeader>
-            <div class="max-h-[72vh] space-y-3 overflow-y-auto pr-1">
+            <div class="max-h-[72vh] space-y-3 overflow-y-auto pr-1 sm:hidden">
                 <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-9">
                     <div class="rounded-lg border border-border/50 bg-background/70 p-3">
                         <code class="text-lg font-mono font-bold">{{ viewingRecord.card_code }}</code>
@@ -421,6 +371,14 @@ const showHelp = () => {
                     <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-green-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-green-600 dark:text-green-400">
                         使用信息
                     </span>
+                </div>
+            </div>
+            <div data-testid="agent-audit-detail-desktop-grid" class="hidden text-sm sm:block">
+                <p class="mb-3 truncate font-mono font-semibold">{{ viewingRecord.card_code }}</p>
+                <div class="divide-y border-y border-border/60">
+                    <div class="grid grid-cols-2 gap-x-6 py-2"><p class="grid grid-cols-[72px_minmax(0,1fr)] gap-2"><span class="text-xs text-muted-foreground">代理商</span><span class="truncate">{{ viewingRecord.agent_name }}</span></p><p class="grid grid-cols-[72px_minmax(0,1fr)] gap-2"><span class="text-xs text-muted-foreground">商品</span><span class="truncate">{{ viewingRecord.product_name }}</span></p></div>
+                    <div class="grid grid-cols-2 gap-x-6 py-2"><p class="grid grid-cols-[72px_minmax(0,1fr)] gap-2"><span class="text-xs text-muted-foreground">供货单</span><span class="truncate font-mono">{{ viewingRecord.supply_order || '-' }}</span></p><p class="grid grid-cols-[72px_minmax(0,1fr)] gap-2"><span class="text-xs text-muted-foreground">提取时间</span><span class="truncate">{{ formatDateTime(viewingRecord.fetch_time) }}</span></p></div>
+                    <div class="grid grid-cols-2 gap-x-6 py-2"><p class="grid grid-cols-[72px_minmax(0,1fr)] gap-2"><span class="text-xs text-muted-foreground">使用用户</span><span class="truncate">{{ viewingRecord.use_user || '-' }}</span></p><p class="grid grid-cols-[72px_minmax(0,1fr)] gap-2"><span class="text-xs text-muted-foreground">使用时间</span><span class="truncate">{{ viewingRecord.use_time ? formatDateTime(viewingRecord.use_time) : '-' }}</span></p></div>
                 </div>
             </div>
             <DialogFooter>
