@@ -180,6 +180,7 @@ const exportRecords = async () => {
 };
 
 const infoDialog = ref({ open: false, currentIndex: 0 });
+const expandedDesktopLedgerId = ref<string | null>(null);
 const infoContent = [
     '【代理流水】只展示代理商余额金额变动，包括后台充值、供货扣款、供货订单取消退款和管理员调整。',
     '【口径边界】终端用户的时长和点数余额不进入代理流水，避免授权余额审计和渠道资金账本混在一起。',
@@ -188,6 +189,12 @@ const infoContent = [
 
 const showHelp = () => {
     infoDialog.value = { open: true, currentIndex: 0 };
+};
+
+const desktopLedgerId = (record: AgentLedgerRecord) => record.log_id || `${record.license_user_id}-${record.created_at}`;
+const toggleDesktopLedger = (record: AgentLedgerRecord) => {
+    const recordId = desktopLedgerId(record);
+    expandedDesktopLedgerId.value = expandedDesktopLedgerId.value === recordId ? null : recordId;
 };
 
 watch(() => appStore.currentAppId, async () => {
@@ -296,7 +303,21 @@ onMounted(async () => {
 
         <div v-else-if="records.length > 0" class="space-y-3 sm:hidden"><div v-for="record in records" :key="record.log_id || `${record.license_user_id}-${record.created_at}`" class="rounded-lg border border-border bg-card p-3" :aria-expanded="expandedMobileLedgerId === (record.log_id || `${record.license_user_id}-${record.created_at}`)" @click="toggleMobileLedger(record)"><div class="flex min-w-0 items-start justify-between gap-2"><div class="min-w-0"><p class="truncate text-sm">{{ typeConfig[record.type]?.label || record.type }} · {{ record.username }}</p><p class="mt-1 truncate text-xs text-muted-foreground">{{ formatDateTime(record.created_at) }}</p></div><b :class="cn('shrink-0 text-sm', record.money_change >= 0 ? 'text-green-600' : 'text-red-600')">{{ record.money_change >= 0 ? '+' : '' }}{{ formatMoney(record.money_change) }}</b></div><div v-if="expandedMobileLedgerId === (record.log_id || `${record.license_user_id}-${record.created_at}`)" class="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 rounded-md bg-background/35 px-2.5 py-2 text-xs text-muted-foreground"><span>变动前 {{ formatMoney(record.before_money) }}</span><span class="text-right">变动后 {{ formatMoney(record.after_money) }}</span><span class="col-span-2 truncate">关联 {{ relatedLabel(record) }}</span><span class="col-span-2 break-words">备注 {{ record.remark || '-' }}</span></div></div></div>
         <div v-else-if="!loading && !loadError" class="py-12 text-center text-sm text-muted-foreground sm:hidden">暂无代理流水<br /><span class="text-xs">当前筛选条件下没有代理商资金变动记录</span></div>
-        <div v-if="records.length > 0 || loading || loadError" class="hidden bg-card border border-border rounded-lg overflow-hidden sm:block">
+        <div v-if="records.length > 0" class="hidden overflow-hidden rounded-lg border border-border bg-card sm:block">
+            <div class="divide-y">
+                <div v-for="record in records" :key="desktopLedgerId(record)" data-testid="agent-ledger-desktop-row" :aria-expanded="expandedDesktopLedgerId === desktopLedgerId(record)" class="hidden cursor-pointer items-center transition-colors hover:bg-muted/30 sm:grid sm:grid-cols-[minmax(0,1fr)_minmax(0,1.35fr)_110px_104px_104px_minmax(0,1.15fr)_148px] sm:py-0" @click="toggleDesktopLedger(record)">
+                    <div class="min-w-0 px-3 py-2"><p class="truncate text-sm font-medium">{{ typeConfig[record.type]?.label || record.type }}</p><p class="mt-0.5 text-[10px] text-muted-foreground">流水类型</p></div>
+                    <div class="min-w-0 border-l border-border/60 px-3 py-2"><UserIdentity :seed="record.license_user_id" :name="record.username" :id-text="record.license_user_id" /></div>
+                    <div :class="cn('border-l border-border/60 px-2 py-2 text-center text-sm font-semibold tabular-nums', record.money_change >= 0 ? 'text-green-600' : 'text-red-600')">{{ record.money_change >= 0 ? '+' : '' }}{{ formatMoney(record.money_change) }}</div>
+                    <div class="border-l border-border/60 px-2 py-2 text-center text-sm tabular-nums text-muted-foreground">{{ formatMoney(record.before_money) }}</div>
+                    <div class="border-l border-border/60 px-2 py-2 text-center text-sm font-medium tabular-nums">{{ formatMoney(record.after_money) }}</div>
+                    <div class="min-w-0 border-l border-border/60 px-3 py-2 text-sm text-muted-foreground"><p class="truncate">{{ relatedLabel(record) }}</p></div>
+                    <div class="border-l border-border/60 px-2 py-2 text-center text-xs text-muted-foreground">{{ formatDateTime(record.created_at) }}</div>
+                    <div v-if="expandedDesktopLedgerId === desktopLedgerId(record)" data-testid="agent-ledger-desktop-details" class="col-span-full hidden border-t border-border/60 bg-muted/10 py-2 text-xs text-muted-foreground sm:grid sm:grid-cols-[minmax(0,1fr)_minmax(0,1.35fr)_110px_104px_104px_minmax(0,1.15fr)_148px]"><p class="col-span-2 min-w-0 truncate px-3"><span class="mr-1 text-muted-foreground/70">备注</span>{{ record.remark || '-' }}</p><div aria-hidden="true" /><div aria-hidden="true" /><div aria-hidden="true" /><div aria-hidden="true" /><div aria-hidden="true" /></div>
+                </div>
+            </div>
+        </div>
+        <div v-if="records.length > 0 || loading || loadError" class="hidden">
             <div class="overflow-x-auto">
                 <table class="w-full">
                     <thead class="bg-muted/40">
@@ -351,7 +372,7 @@ onMounted(async () => {
         </div>
 
         <Dialog :open="infoDialog.open" @update:open="v => infoDialog.open = v">
-            <DialogContent class="max-w-[620px]">
+            <DialogContent class="max-w-[620px] sm:max-w-[520px] sm:gap-3">
                 <DialogHeader>
                     <DialogTitle class="flex items-center">
                         <HelpCircle class="w-5 h-5 mr-2 text-primary" />
@@ -361,16 +382,16 @@ onMounted(async () => {
                         </span>
                     </DialogTitle>
                 </DialogHeader>
-                <div class="space-y-4 text-sm text-muted-foreground">
-                    <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-9">
-                        <p class="min-h-[80px] whitespace-pre-line leading-relaxed">
+                <div class="space-y-4 text-sm text-muted-foreground sm:space-y-3">
+                    <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-9 sm:rounded-none sm:border-x-0 sm:border-b-0 sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-0">
+                        <p class="min-h-[80px] whitespace-pre-line leading-relaxed sm:min-h-0">
                             {{ infoContent[infoDialog.currentIndex] }}
                         </p>
-                        <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary">
+                        <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary sm:hidden">
                             功能说明
                         </span>
                     </div>
-                    <div class="flex items-center justify-between border-t pt-4">
+                    <div class="flex items-center justify-between border-t pt-4 sm:pt-3">
                         <Button v-if="infoDialog.currentIndex > 0" variant="ghost" size="sm" @click="infoDialog.currentIndex--" class="h-8 text-xs">
                             <ChevronLeft class="w-4 h-4 mr-1" /> 上一条
                         </Button>
