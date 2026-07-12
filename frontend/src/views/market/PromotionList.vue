@@ -13,7 +13,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Textarea } from '@/components/ui/textarea';
 import {
     Tag, Plus, Edit, Trash2, Gift, Percent, Ticket,
-    ChevronDown, Eye, EyeOff, MoreHorizontal,
+    ChevronDown, Pause, Play, MoreHorizontal,
     Lightbulb, HelpCircle, ChevronLeft, ChevronRight, Package,
     RefreshCw, Loader2
 } from 'lucide-vue-next';
@@ -714,7 +714,7 @@ const showHelp = () => {
                                     <TooltipDropdownMenuTriggerButton label="更多操作" class="h-8 w-8"><MoreHorizontal class="w-4 h-4" /></TooltipDropdownMenuTriggerButton>
                                     <DropdownMenuContent align="end">
                                         <DropdownMenuItem @click="openEditDialog(promotion)"><Edit class="w-4 h-4 mr-2" /> 编辑</DropdownMenuItem>
-                                        <DropdownMenuItem v-if="promotion.status !== 'ended'" :disabled="togglingPromotionIds.has(promotion.channel_id)" @click="toggleStatus(promotion)"><component :is="promotion.status === 'active' ? EyeOff : Eye" class="w-4 h-4 mr-2" /> {{ promotion.status === 'active' ? '暂停' : '启动' }}</DropdownMenuItem>
+                                        <DropdownMenuItem v-if="promotion.status !== 'ended'" :disabled="togglingPromotionIds.has(promotion.channel_id)" @click="toggleStatus(promotion)"><component :is="promotion.status === 'active' ? Pause : Play" class="w-4 h-4 mr-2" /> {{ promotion.status === 'active' ? '暂停' : '启动' }}</DropdownMenuItem>
                                         <DropdownMenuItem @click="confirmDelete(promotion)" class="text-destructive"><Trash2 class="w-4 h-4 mr-2" /> 删除</DropdownMenuItem>
                                     </DropdownMenuContent>
                                 </DropdownMenu>
@@ -771,7 +771,7 @@ const showHelp = () => {
                                             <Edit class="w-4 h-4 mr-2" /> 编辑
                                         </DropdownMenuItem>
                                         <DropdownMenuItem v-if="promotion.status !== 'ended'" :disabled="togglingPromotionIds.has(promotion.channel_id)" @click="toggleStatus(promotion)">
-                                            <component :is="promotion.status === 'active' ? EyeOff : Eye" class="w-4 h-4 mr-2" />
+                                            <component :is="promotion.status === 'active' ? Pause : Play" class="w-4 h-4 mr-2" />
                                             {{ promotion.status === 'active' ? '暂停' : '启动' }}
                                         </DropdownMenuItem>
                                         <DropdownMenuItem @click="confirmDelete(promotion)" class="text-destructive">
