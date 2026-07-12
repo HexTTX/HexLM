@@ -157,9 +157,8 @@ function filterActionButtonByLabel(label: string) {
 }
 
 function channelCard(wrapper: ReturnType<typeof mount>, text: string) {
-  const card = wrapper.findAll('div')
-    .filter(item => item.text().includes(text) && item.text().includes('今日笔数'))
-    .sort((left, right) => left.text().length - right.text().length)[0]
+  const card = wrapper.findAll('[data-testid="payment-channel-mobile-card"]')
+    .find(item => item.text().includes(text))
   if (!card) throw new Error(`Channel card not found: ${text}`)
   return card
 }
@@ -231,10 +230,14 @@ describe('PaymentChannel', () => {
     expect(wrapper.find('[data-testid="payment-channel-health-tooltip-pay-1"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="payment-channel-remark-tooltip-pay-1"]').exists()).toBe(true)
     const firstChannel = wrapper.get('[data-testid="payment-channel-mobile-card"]')
+    expect(channelCard(wrapper, '微信主渠道').attributes('data-testid')).toBe('payment-channel-mobile-card')
     expect(firstChannel.get('[data-testid="payment-channel-mobile-remark"]').classes()).toContain('hidden')
     expect(firstChannel.get('[data-testid="payment-channel-mobile-stats"]').classes()).toContain('grid-cols-[minmax(0,1fr)_minmax(0,1fr)]')
     expect(firstChannel.get('[data-testid="payment-channel-delete-button"]').classes()).toContain('w-8')
     expect(firstChannel.get('[data-testid="payment-channel-delete-button"]').classes()).toContain('justify-center')
+    const desktopRows = wrapper.findAll('[data-testid="payment-channel-desktop-row"]')
+    expect(desktopRows).toHaveLength(2)
+    expect(desktopRows[0]!.classes()).toEqual(expect.arrayContaining(['hidden', 'sm:grid', 'sm:py-0']))
   })
 
   it('places an icon-only add action after the app selector on mobile', async () => {

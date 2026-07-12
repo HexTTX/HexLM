@@ -429,7 +429,22 @@ const showHelp = () => {
                 @retry="refreshChannels"
             />
 
-            <div class="grid md:grid-cols-2 gap-4">
+            <Card class="hidden border-muted shadow-none sm:block">
+                <CardContent class="p-0">
+                    <div class="divide-y">
+                        <div v-for="channel in channels" :key="channel.id" data-testid="payment-channel-desktop-row" class="hidden items-center sm:grid sm:grid-cols-[minmax(0,1.5fr)_90px_120px_90px_76px_112px] sm:py-0">
+                            <div class="min-w-0 px-3 py-2"><div class="flex min-w-0 items-center gap-2"><component :is="iconComponents[channel.icon] || CreditCard" :class="cn('h-4 w-4 shrink-0', iconColors[channel.icon]?.text || 'text-muted-foreground')" /><p class="truncate text-sm font-semibold text-foreground">{{ channel.name }}</p></div><p class="mt-0.5 truncate text-[10px] text-muted-foreground">手续费 {{ channel.fee_rate }}% · 单笔 {{ formatLimit(channel.min_amount) }}-{{ formatLimit(channel.max_amount) }}</p></div>
+                            <div class="min-w-0 border-l border-border/60 px-2 py-2 text-center"><p class="truncate text-sm font-semibold text-foreground">{{ channel.stats?.today_count || 0 }}</p><p class="text-[10px] text-muted-foreground">今日笔数</p></div>
+                            <div class="min-w-0 border-l border-border/60 px-2 py-2 text-center"><p class="truncate text-sm font-semibold text-foreground">{{ formatMoney(channel.stats?.today_amount || 0) }}</p><p class="text-[10px] text-muted-foreground">今日金额</p></div>
+                            <div class="min-w-0 border-l border-border/60 px-2 py-2 text-center"><p class="truncate text-sm font-semibold text-foreground">{{ channel.stats?.success_rate || 0 }}%</p><p class="text-[10px] text-muted-foreground">成功率</p></div>
+                            <div class="flex min-w-0 items-center justify-center border-l border-border/60 py-2"><Badge :class="cn('h-5 shrink-0 text-[10px]', statusConfig[channel.status]?.bg, statusConfig[channel.status]?.color)">{{ statusConfig[channel.status]?.label || channel.status }}</Badge></div>
+                            <div class="flex min-w-0 items-center justify-end gap-1 border-l border-border px-2 py-2"><TooltipButton label="测试渠道" variant="ghost" size="icon" class="h-8 w-8" @click="testChannel(channel)" :disabled="!channel.enabled || isTestingChannel(channel.id)"><TestTube2 class="h-3.5 w-3.5" /></TooltipButton><TooltipButton label="渠道配置" variant="ghost" size="icon" class="h-8 w-8" @click="channel.id && router.push(`/market/payment/edit/${channel.id}`)" :disabled="!channel.enabled"><Settings class="h-3.5 w-3.5" /></TooltipButton><TooltipButton label="删除渠道" variant="ghost" size="icon" class="h-8 w-8 text-destructive" @click="openDeleteDialog(channel)"><Trash2 class="h-3.5 w-3.5" /></TooltipButton></div>
+                        </div>
+                    </div>
+                </CardContent>
+            </Card>
+
+            <div class="grid gap-4 sm:hidden">
             <Card v-for="(channel, index) in channels" :key="channel.id"
                 data-testid="payment-channel-mobile-card"
                 @click="toggleChannel(channel, index)"
@@ -564,7 +579,7 @@ const showHelp = () => {
 
     <!-- 帮助弹窗 -->
     <Dialog :open="infoDialog.open" @update:open="v => infoDialog.open = v">
-        <DialogContent class="max-w-[620px]">
+        <DialogContent class="max-w-[620px] sm:max-w-[500px] sm:gap-4">
             <DialogHeader>
                 <DialogTitle class="flex items-center">
                     <HelpCircle class="w-5 h-5 mr-2 text-primary" />
@@ -575,10 +590,10 @@ const showHelp = () => {
                 </DialogTitle>
                 <DialogDescription class="sr-only">查看支付渠道功能说明</DialogDescription>
             </DialogHeader>
-            <div class="space-y-4 text-sm text-muted-foreground">
-                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
-                    <p class="min-h-[80px] whitespace-pre-line leading-relaxed">{{ infoDialog.content[infoDialog.currentIndex] }}</p>
-                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary">
+            <div class="space-y-4 text-sm text-muted-foreground sm:space-y-3">
+                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 sm:rounded-none sm:border-0 sm:bg-transparent sm:p-0">
+                    <p class="min-h-[80px] whitespace-pre-line leading-relaxed sm:min-h-0">{{ infoDialog.content[infoDialog.currentIndex] }}</p>
+                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary sm:hidden">
                         功能说明
                     </span>
                 </div>
@@ -597,7 +612,7 @@ const showHelp = () => {
 
     <!-- 删除确认弹窗 -->
     <Dialog :open="deleteDialogOpen" @update:open="v => deleteDialogOpen = v">
-        <DialogContent class="max-w-[520px]">
+        <DialogContent class="max-w-[520px] sm:max-w-[420px] sm:gap-4">
             <DialogHeader>
                 <DialogTitle class="flex items-center text-destructive">
                     <Trash2 class="w-5 h-5 mr-2" />
@@ -605,8 +620,8 @@ const showHelp = () => {
                 </DialogTitle>
                 <DialogDescription>此操作不可撤销，请谨慎操作。</DialogDescription>
             </DialogHeader>
-            <div class="space-y-4 text-sm text-muted-foreground">
-                <div class="relative rounded-lg border border-destructive/30 bg-destructive/5 px-3 pb-3 pt-6">
+            <div class="space-y-4 text-sm text-muted-foreground sm:space-y-3">
+                <div class="relative rounded-lg border border-destructive/30 bg-destructive/5 px-3 pb-3 pt-6 sm:rounded-none sm:border-0 sm:bg-transparent sm:p-0">
                     <p>删除后将移除当前支付渠道配置，相关密钥信息也会一并失效。</p>
                     <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-destructive/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-destructive">
                         删除提示
