@@ -152,6 +152,7 @@ const filteredOrders = computed(() => orders.value);
 const detailDialogOpen = ref(false);
 const createDialogOpen = ref(false);
 const viewingOrder = ref<SupplyOrder | null>(null);
+const expandedDesktopOrderId = ref<SupplyOrder['id'] | null>(null);
 const newOrder = ref({
     agent_id: '',
     product_id: '',
@@ -167,6 +168,10 @@ const products = ref<Product[]>([]);
 const viewDetail = (order: SupplyOrder) => {
     viewingOrder.value = order;
     detailDialogOpen.value = true;
+};
+
+const toggleDesktopOrder = (orderId: SupplyOrder['id']) => {
+    expandedDesktopOrderId.value = expandedDesktopOrderId.value === orderId ? null : orderId;
 };
 
 const loadCreateOptions = async () => {
@@ -393,70 +398,52 @@ const showHelp = () => {
             />
 
             <div class="space-y-3 sm:hidden">
-                <Card v-for="order in filteredOrders" :key="order.id" class="overflow-hidden border-muted shadow-none">
+                <Card v-for="order in filteredOrders" :key="order.id" data-testid="agent-supply-mobile-card" class="overflow-hidden border-muted shadow-none sm:hidden">
                     <CardContent class="p-3"><div class="flex min-w-0 items-start justify-between gap-3"><div class="min-w-0 flex-1"><p class="truncate font-mono text-sm font-medium">{{ order.order_no }}</p><p class="mt-1 truncate text-xs text-muted-foreground">{{ order.agent_name }} · {{ order.product_name }}</p><div class="mt-2 flex items-center justify-between text-xs"><span>数量 {{ order.quantity }}</span><b>{{ formatMoney(order.total_price) }}</b></div></div><Badge :class="cn('shrink-0 text-[10px]', supplyOrderStatusConfig[order.status].bg, supplyOrderStatusConfig[order.status].color)">{{ supplyOrderStatusConfig[order.status].label }}</Badge></div><div class="mt-3 flex justify-between border-t pt-2 text-xs text-muted-foreground"><span>{{ formatDateTime(order.created_at) }}</span><Button size="sm" variant="ghost" class="h-7" @click="viewDetail(order)">详情</Button></div></CardContent>
                 </Card>
             </div>
             <Card class="hidden shadow-none border-muted sm:block">
             <CardContent class="p-0">
-                <div class="overflow-x-auto">
-                <table class="w-full">
-                    <thead class="bg-muted/30">
-                        <tr class="text-xs text-muted-foreground">
-                            <th class="text-left p-3 font-medium">订单信息</th>
-                            <th class="text-left p-3 font-medium">代理商</th>
-                            <th class="text-center p-3 font-medium">商品</th>
-                            <th class="text-center p-3 font-medium">数量</th>
-                            <th class="text-center p-3 font-medium">金额</th>
-                            <th class="text-center p-3 font-medium">状态</th>
-                            <th class="text-right p-3 font-medium">操作</th>
-                        </tr>
-                    </thead>
-                    <tbody class="divide-y">
-                        <tr v-for="order in filteredOrders" :key="order.id" class="hover:bg-muted/30 transition-colors">
-                            <td class="p-3">
-                                <p class="font-mono text-sm font-medium">{{ order.order_no }}</p>
-                                <p class="text-xs text-muted-foreground">{{ formatDateTime(order.created_at) }}</p>
-                            </td>
-                            <td class="p-3">
-                                <div class="flex items-center space-x-2">
-                                    <User class="w-4 h-4 text-muted-foreground" />
-                                    <span class="text-sm">{{ order.agent_name }}</span>
-                                </div>
-                            </td>
-                            <td class="p-3 text-center">
-                                <Badge :class="cn('text-[10px]', productTypeConfig[order.product_type]?.bg, productTypeConfig[order.product_type]?.color)">
-                                    {{ order.product_name }}
-                                </Badge>
-                            </td>
-                            <td class="p-3 text-center font-medium">{{ order.quantity }}</td>
-                            <td class="p-3 text-center">
-                                <p class="font-medium">{{ formatMoney(order.total_price) }}</p>
-                                <p class="text-[10px] text-muted-foreground">{{ formatMoney(order.unit_price) }}/张</p>
-                            </td>
-                            <td class="p-3 text-center">
-                                <Badge :class="cn('text-[10px]', supplyOrderStatusConfig[order.status].bg, supplyOrderStatusConfig[order.status].color)">
-                                    <component :is="statusIcons[order.status]" class="w-3 h-3 mr-1" />
-                                    {{ supplyOrderStatusConfig[order.status].label }}
-                                </Badge>
-                            </td>
-                            <td class="p-3 text-right">
-                                <div class="flex items-center justify-end space-x-1">
-                                    <Button v-if="order.status === 'pending'" size="sm" class="h-7 text-xs" @click="processOrder(order)">
-                                        处理
-                                    </Button>
-                                    <Button v-if="order.status === 'failed'" size="sm" variant="outline" class="h-7 text-xs" @click="retryOrder(order)">
-                                        重试
-                                    </Button>
-                                    <TooltipButton label="查看详情" variant="ghost" size="icon" class="h-7 w-7" @click="viewDetail(order)">
-                                        <Eye class="w-4 h-4" />
-                                    </TooltipButton>
-                                </div>
-                            </td>
-                        </tr>
-                    </tbody>
-                </table>
-            </div>
+                <div class="divide-y">
+                    <div
+                        v-for="order in filteredOrders"
+                        :key="order.id"
+                        data-testid="agent-supply-desktop-row"
+                        :aria-expanded="expandedDesktopOrderId === order.id"
+                        class="group hidden cursor-pointer items-center transition-colors hover:bg-muted/30 sm:grid sm:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_minmax(0,1fr)_64px_104px_76px_108px] sm:py-0"
+                        @click="toggleDesktopOrder(order.id)"
+                    >
+                        <div class="min-w-0 px-3 py-2">
+                            <p class="truncate font-mono text-sm font-semibold">{{ order.order_no }}</p>
+                            <p class="mt-0.5 truncate text-[10px] text-muted-foreground">{{ formatDateTime(order.created_at) }}</p>
+                        </div>
+                        <div class="min-w-0 border-l border-border/60 px-2 py-2">
+                            <p class="truncate text-sm font-medium">{{ order.agent_name }}</p>
+                            <p class="mt-0.5 text-[10px] text-muted-foreground">代理商</p>
+                        </div>
+                        <div class="min-w-0 border-l border-border/60 px-2 py-2 text-center">
+                            <p class="truncate text-sm font-medium">{{ order.product_name }}</p>
+                            <p class="mt-0.5 text-[10px] text-muted-foreground">{{ productTypeConfig[order.product_type]?.label || order.product_type }}</p>
+                        </div>
+                        <div class="min-w-0 border-l border-border/60 px-1 py-2 text-center"><p class="text-sm font-semibold tabular-nums">{{ order.quantity }}</p><p class="text-[10px] text-muted-foreground">数量</p></div>
+                        <div class="min-w-0 border-l border-border/60 px-2 py-2 text-center"><p class="truncate text-sm font-semibold tabular-nums">{{ formatMoney(order.total_price) }}</p><p class="truncate text-[10px] text-muted-foreground">{{ formatMoney(order.unit_price) }}/张</p></div>
+                        <div class="flex min-w-0 items-center justify-center border-l border-border/60 py-2"><Badge :class="cn('h-5 shrink-0 text-[10px]', supplyOrderStatusConfig[order.status].bg, supplyOrderStatusConfig[order.status].color)"><component :is="statusIcons[order.status]" class="mr-1 h-3 w-3" />{{ supplyOrderStatusConfig[order.status].label }}</Badge></div>
+                        <div data-testid="agent-supply-desktop-actions" class="flex min-w-0 items-center justify-end gap-1 border-l border-border px-2 py-2" @click.stop>
+                            <Button v-if="order.status === 'pending'" size="sm" class="h-7 px-2 text-xs" @click="processOrder(order)">处理</Button>
+                            <Button v-if="order.status === 'failed'" size="sm" variant="outline" class="h-7 px-2 text-xs" @click="retryOrder(order)">重试</Button>
+                            <TooltipButton label="查看详情" variant="ghost" size="icon" class="h-7 w-7" @click="viewDetail(order)"><Eye class="h-4 w-4" /></TooltipButton>
+                        </div>
+                        <div v-if="expandedDesktopOrderId === order.id" data-testid="agent-supply-desktop-details" class="col-span-full hidden border-t border-border/60 bg-muted/10 py-2 text-xs text-muted-foreground sm:grid sm:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_minmax(0,1fr)_64px_104px_76px_108px]">
+                            <p class="min-w-0 truncate px-3"><span class="mr-1 text-muted-foreground/70">备注</span>{{ order.remark || '-' }}</p>
+                            <p class="min-w-0 truncate px-2"><span class="mr-1 text-muted-foreground/70">商品类型</span>{{ productTypeConfig[order.product_type]?.label || order.product_type }}</p>
+                            <p class="min-w-0 truncate px-2 text-center"><span class="mr-1 text-muted-foreground/70">卡密</span>{{ order.cards.length }} 张</p>
+                            <div aria-hidden="true" />
+                            <p class="min-w-0 truncate px-2 text-center"><span class="mr-1 text-muted-foreground/70">单价</span>{{ formatMoney(order.unit_price) }}</p>
+                            <div aria-hidden="true" />
+                            <p class="min-w-0 truncate px-2 text-right"><span class="mr-1 text-muted-foreground/70">完成</span>{{ order.completed_at ? formatDateTime(order.completed_at) : '-' }}</p>
+                        </div>
+                    </div>
+                </div>
             </CardContent>
         </Card>
         </div>
@@ -471,7 +458,7 @@ const showHelp = () => {
 
     <!-- 订单详情弹窗 -->
     <Dialog :open="detailDialogOpen" @update:open="v => detailDialogOpen = v">
-        <DialogContent class="max-w-[620px] max-sm:gap-3 max-sm:p-3" v-if="viewingOrder">
+        <DialogContent class="max-w-[620px] max-sm:gap-3 max-sm:p-3 sm:max-w-[560px] sm:gap-3" v-if="viewingOrder">
             <DialogHeader>
                 <DialogTitle class="flex items-center">
                     <Package class="w-5 h-5 mr-2 text-primary" />
@@ -479,7 +466,7 @@ const showHelp = () => {
                 </DialogTitle>
                 <DialogDescription class="sr-only">查看供货订单详细信息和卡密列表</DialogDescription>
             </DialogHeader>
-            <div class="space-y-4 max-sm:space-y-2">
+            <div class="space-y-4 max-sm:space-y-2 sm:hidden">
                 <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 py-3 max-sm:px-2.5">
                     <div data-testid="agent-supply-detail-mobile-info" class="space-y-1 text-xs sm:hidden">
                         <div class="flex min-w-0 items-center gap-2 pr-20">
@@ -558,6 +545,43 @@ const showHelp = () => {
                     </span>
                 </div>
             </div>
+            <div data-testid="agent-supply-detail-desktop-grid" class="hidden text-sm sm:block">
+                <div class="mb-3 flex min-w-0 items-center gap-2">
+                    <p class="min-w-0 truncate font-mono font-semibold">{{ viewingOrder.order_no }}</p>
+                    <Badge :class="cn('h-5 shrink-0 text-[10px]', supplyOrderStatusConfig[viewingOrder.status].bg, supplyOrderStatusConfig[viewingOrder.status].color)">
+                        <component :is="statusIcons[viewingOrder.status]" class="mr-1 h-3 w-3" />{{ supplyOrderStatusConfig[viewingOrder.status].label }}
+                    </Badge>
+                </div>
+                <div class="divide-y border-y border-border/60">
+                    <div class="grid grid-cols-2 gap-x-6 py-2">
+                        <p class="grid min-w-0 grid-cols-[72px_minmax(0,1fr)] gap-2"><span class="text-xs text-muted-foreground">代理商</span><span class="truncate">{{ viewingOrder.agent_name }}</span></p>
+                        <p class="grid min-w-0 grid-cols-[72px_minmax(0,1fr)] gap-2"><span class="text-xs text-muted-foreground">商品</span><span class="truncate">{{ viewingOrder.product_name }}</span></p>
+                    </div>
+                    <div class="grid grid-cols-2 gap-x-6 py-2">
+                        <p class="grid min-w-0 grid-cols-[72px_minmax(0,1fr)] gap-2"><span class="text-xs text-muted-foreground">商品类型</span><span>{{ productTypeConfig[viewingOrder.product_type]?.label || viewingOrder.product_type }}</span></p>
+                        <p class="grid min-w-0 grid-cols-[72px_minmax(0,1fr)] gap-2"><span class="text-xs text-muted-foreground">卡密数量</span><span class="tabular-nums">{{ viewingOrder.cards.length }} 张</span></p>
+                    </div>
+                    <div class="grid grid-cols-2 gap-x-6 py-2">
+                        <p class="grid min-w-0 grid-cols-[72px_minmax(0,1fr)] gap-2"><span class="text-xs text-muted-foreground">供货数量</span><span class="tabular-nums">{{ viewingOrder.quantity }} 张</span></p>
+                        <p class="grid min-w-0 grid-cols-[72px_minmax(0,1fr)] gap-2"><span class="text-xs text-muted-foreground">总金额</span><span class="tabular-nums">{{ formatMoney(viewingOrder.total_price) }}</span></p>
+                    </div>
+                    <div class="grid grid-cols-2 gap-x-6 py-2">
+                        <p class="grid min-w-0 grid-cols-[72px_minmax(0,1fr)] gap-2"><span class="text-xs text-muted-foreground">单价</span><span class="tabular-nums">{{ formatMoney(viewingOrder.unit_price) }}</span></p>
+                        <p class="grid min-w-0 grid-cols-[72px_minmax(0,1fr)] gap-2"><span class="text-xs text-muted-foreground">创建时间</span><span class="truncate">{{ formatDateTime(viewingOrder.created_at) }}</span></p>
+                    </div>
+                    <div class="grid grid-cols-2 gap-x-6 py-2">
+                        <p class="grid min-w-0 grid-cols-[72px_minmax(0,1fr)] gap-2"><span class="text-xs text-muted-foreground">完成时间</span><span class="truncate">{{ viewingOrder.completed_at ? formatDateTime(viewingOrder.completed_at) : '-' }}</span></p>
+                        <p class="grid min-w-0 grid-cols-[72px_minmax(0,1fr)] gap-2"><span class="text-xs text-muted-foreground">备注</span><span class="truncate">{{ viewingOrder.remark || '-' }}</span></p>
+                    </div>
+                </div>
+                <div v-if="viewingOrder.cards.length > 0" class="mt-3 border-t border-border/60 pt-2">
+                    <p class="mb-1 text-xs text-muted-foreground">卡密列表（{{ viewingOrder.cards.length }} 张）</p>
+                    <div class="max-h-32 overflow-y-auto font-mono text-xs leading-5 text-muted-foreground">
+                        <p v-for="card in viewingOrder.cards.slice(0, 10)" :key="card" class="break-all">{{ card }}</p>
+                        <p v-if="viewingOrder.cards.length > 10">... 等 {{ viewingOrder.cards.length }} 张</p>
+                    </div>
+                </div>
+            </div>
             <DialogFooter>
                 <Button variant="outline" @click="detailDialogOpen = false">关闭</Button>
             </DialogFooter>
@@ -566,17 +590,17 @@ const showHelp = () => {
 
     <!-- 新建供货弹窗 -->
     <Dialog :open="createDialogOpen" @update:open="v => createDialogOpen = v">
-        <DialogContent class="max-w-[620px]">
+        <DialogContent class="max-w-[620px] sm:max-w-[560px] sm:gap-3">
             <DialogHeader>
                 <DialogTitle class="flex items-center">
                     <Truck class="w-5 h-5 mr-2 text-primary" />
                     新建供货
                 </DialogTitle>
-                <DialogDescription>选择代理商和商品，配置供货数量</DialogDescription>
+                <DialogDescription class="max-sm:block sm:sr-only">选择代理商和商品，配置供货数量</DialogDescription>
             </DialogHeader>
-            <div class="max-h-[72vh] space-y-3 overflow-y-auto pr-1">
-                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
-                    <div class="space-y-3">
+            <div class="max-h-[72vh] space-y-3 overflow-y-auto pr-1 sm:max-h-[60vh] sm:space-y-2">
+                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 sm:rounded-none sm:border-x-0 sm:border-b-0 sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-2">
+                    <div class="space-y-3 sm:grid sm:grid-cols-2 sm:gap-x-3 sm:gap-y-2 sm:space-y-0">
                         <div class="space-y-1.5">
                             <Label class="block text-xs font-bold opacity-70 uppercase">选择代理商</Label>
                             <Select v-model="newOrder.agent_id">
@@ -599,7 +623,7 @@ const showHelp = () => {
                                 </SelectContent>
                             </Select>
                         </div>
-                        <div class="grid gap-2 sm:grid-cols-[180px_minmax(0,1fr)]">
+                        <div class="grid gap-2 sm:col-span-2 sm:grid-cols-[180px_minmax(0,1fr)]">
                             <div class="space-y-1.5">
                                 <Label class="block text-xs font-bold opacity-70 uppercase">数量</Label>
                                 <Input type="number" v-model.number="newOrder.quantity" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" min="1" />
@@ -609,13 +633,13 @@ const showHelp = () => {
                                 <Input v-model="newOrder.remark" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" placeholder="可选" />
                             </div>
                         </div>
-                        <div v-if="createOptionsLoading" class="text-xs text-muted-foreground">正在加载可供货代理商和商品...</div>
-                        <div v-else-if="createOptionsError" class="text-xs text-destructive">{{ createOptionsError }}</div>
-                        <div v-else-if="agents.length === 0 || products.length === 0" class="text-xs text-muted-foreground">
+                        <div v-if="createOptionsLoading" class="text-xs text-muted-foreground sm:col-span-2">正在加载可供货代理商和商品...</div>
+                        <div v-else-if="createOptionsError" class="text-xs text-destructive sm:col-span-2">{{ createOptionsError }}</div>
+                        <div v-else-if="agents.length === 0 || products.length === 0" class="text-xs text-muted-foreground sm:col-span-2">
                             当前应用暂无可供货的正常代理商或在售商品
                         </div>
                     </div>
-                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary">
+                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary sm:hidden">
                         供货信息
                     </span>
                 </div>

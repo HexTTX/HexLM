@@ -327,6 +327,24 @@ describe('AgentSupply', () => {
     )
   })
 
+  it('uses compact expandable rows for desktop supply management while preserving mobile cards', async () => {
+    setupAppStore()
+    const wrapper = await mountAgentSupply()
+
+    const desktopRows = wrapper.findAll('[data-testid="agent-supply-desktop-row"]')
+    expect(desktopRows).toHaveLength(2)
+    expect(desktopRows[0]!.classes()).toEqual(expect.arrayContaining(['hidden', 'sm:grid', 'sm:py-0']))
+    expect(desktopRows[0]!.get('[data-testid="agent-supply-desktop-actions"]').classes()).toContain('border-l')
+    expect(desktopRows[0]!.find('[data-testid="agent-supply-desktop-details"]').exists()).toBe(false)
+
+    await desktopRows[0]!.trigger('click')
+    expect(desktopRows[0]!.get('[data-testid="agent-supply-desktop-details"]').text()).toContain('单价')
+
+    const mobileCards = wrapper.findAll('[data-testid="agent-supply-mobile-card"]')
+    expect(mobileCards).toHaveLength(2)
+    expect(mobileCards[0]!.classes()).toContain('sm:hidden')
+  })
+
   it('places an icon-only create action after the app selector on mobile', async () => {
     setupAppStore()
     const wrapper = await mountAgentSupply()
