@@ -1,5 +1,5 @@
 ﻿<script setup lang="ts">
-import { ref, computed, onMounted, watch } from 'vue';
+import { ref, computed, nextTick, onMounted, onUnmounted, onUpdated, watch } from 'vue';
 import { useDebounceFn } from '@vueuse/core';
 import { useAppStore } from '@/stores/app';
 import { Card, CardContent } from '@/components/ui/card';
@@ -105,6 +105,7 @@ const loadOrders = async (refresh = false) => {
     } finally {
         loading.value = false;
         isRefreshing.value = false;
+        void nextTick(syncAndObserveSupplyDesktopGrid);
     }
 };
 
@@ -134,6 +135,23 @@ watch([statusFilter, searchQuery], () => {
 onMounted(async () => {
     await checkModuleStatus();
     loadOrders();
+    window.addEventListener('resize', syncAndObserveSupplyDesktopGrid);
+    void nextTick(syncAndObserveSupplyDesktopGrid);
+});
+
+onUnmounted(() => {
+    window.removeEventListener('resize', syncAndObserveSupplyDesktopGrid);
+    supplyDesktopGridObserver?.disconnect();
+    supplyDesktopGridObserver = null;
+    supplyDesktopGridObservedTargets = [];
+    if (supplyDesktopGridFrame !== null) {
+        window.cancelAnimationFrame(supplyDesktopGridFrame);
+        supplyDesktopGridFrame = null;
+    }
+});
+
+onUpdated(() => {
+    syncAndObserveSupplyDesktopGrid();
 });
 
 // 商品类型配置
@@ -148,11 +166,83 @@ const statusIcons = { pending: Clock, processing: AlertTriangle, completed: Chec
 
 const filteredOrders = computed(() => orders.value);
 
+watch(orders, () => {
+    void nextTick(syncAndObserveSupplyDesktopGrid);
+}, { flush: 'post' });
+
 // 弹窗
 const detailDialogOpen = ref(false);
 const createDialogOpen = ref(false);
 const viewingOrder = ref<SupplyOrder | null>(null);
 const expandedDesktopOrderId = ref<SupplyOrder['id'] | null>(null);
+const supplyDesktopGridStyle = ref<Record<string, string>>({});
+const supplyDesktopBreakpoint = 640;
+let supplyDesktopGridObserver: ResizeObserver | null = null;
+let supplyDesktopGridObservedTargets: HTMLElement[] = [];
+let supplyDesktopGridFrame: number | null = null;
+
+const syncSupplyDesktopGrid = () => {
+    if (typeof window === 'undefined' || window.innerWidth < supplyDesktopBreakpoint) {
+        supplyDesktopGridStyle.value = {};
+        return;
+    }
+
+    const searchField = document.querySelector<HTMLElement>('[data-testid="list-search-field"]');
+    const filters = document.querySelector<HTMLElement>('[data-testid="list-search-filters"]');
+    const firstDesktopRow = document.querySelector<HTMLElement>('[data-testid="agent-supply-desktop-row"]');
+    if (!searchField || !filters || !firstDesktopRow) return;
+
+    const contentRect = firstDesktopRow.getBoundingClientRect();
+    const searchRect = searchField.getBoundingClientRect();
+    const filterRect = filters.getBoundingClientRect();
+    if (Math.abs(searchRect.top - filterRect.top) >= 2 || contentRect.width === 0) return;
+
+    const amountDivider = (searchRect.right + filterRect.left) / 2 - contentRect.left;
+    const quantityWidth = 64;
+    const amountWidth = 104;
+    const statusWidth = 76;
+    const flexibleWidth = amountDivider - quantityWidth;
+    const actionsWidth = contentRect.width - amountDivider - amountWidth - statusWidth;
+    if (flexibleWidth < 360 || actionsWidth < 88) return;
+
+    const roundWidth = (width: number) => Math.round(width * 100) / 100;
+    supplyDesktopGridStyle.value = {
+        gridTemplateColumns: `${roundWidth(flexibleWidth * 1.6 / 3.6)}px ${roundWidth(flexibleWidth / 3.6)}px ${roundWidth(flexibleWidth / 3.6)}px ${quantityWidth}px ${amountWidth}px ${statusWidth}px ${roundWidth(actionsWidth)}px`
+    };
+};
+
+const scheduleSupplyDesktopGridSync = () => {
+    if (typeof window === 'undefined' || supplyDesktopGridFrame !== null) return;
+    supplyDesktopGridFrame = window.requestAnimationFrame(() => {
+        supplyDesktopGridFrame = null;
+        syncSupplyDesktopGrid();
+    });
+};
+
+const syncAndObserveSupplyDesktopGrid = () => {
+    if (typeof window === 'undefined' || window.innerWidth < supplyDesktopBreakpoint) return;
+    const searchField = document.querySelector<HTMLElement>('[data-testid="list-search-field"]');
+    const filters = document.querySelector<HTMLElement>('[data-testid="list-search-filters"]');
+    if (!searchField || !filters) return;
+
+    syncSupplyDesktopGrid();
+    scheduleSupplyDesktopGridSync();
+    if (typeof ResizeObserver === 'undefined') return;
+
+    const firstDesktopRow = document.querySelector<HTMLElement>('[data-testid="agent-supply-desktop-row"]');
+    if (!firstDesktopRow) return;
+    const targets = [firstDesktopRow, searchField, filters];
+    if (!supplyDesktopGridObserver || !targets.every(target => supplyDesktopGridObservedTargets.includes(target))) {
+        supplyDesktopGridObserver?.disconnect();
+        supplyDesktopGridObservedTargets = targets;
+        supplyDesktopGridObserver = new ResizeObserver(() => {
+            syncSupplyDesktopGrid();
+            scheduleSupplyDesktopGridSync();
+        });
+        targets.forEach(target => supplyDesktopGridObserver?.observe(target));
+    }
+};
+
 const newOrder = ref({
     agent_id: '',
     product_id: '',
@@ -409,8 +499,10 @@ const showHelp = () => {
                         v-for="order in filteredOrders"
                         :key="order.id"
                         data-testid="agent-supply-desktop-row"
+                        :data-grid-template="supplyDesktopGridStyle.gridTemplateColumns || ''"
                         :aria-expanded="expandedDesktopOrderId === order.id"
                         class="group hidden cursor-pointer items-center transition-colors hover:bg-muted/30 sm:grid sm:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_minmax(0,1fr)_64px_104px_76px_108px] sm:py-0"
+                        :style="supplyDesktopGridStyle"
                         @click="toggleDesktopOrder(order.id)"
                     >
                         <div class="min-w-0 px-3 py-2">
@@ -433,7 +525,7 @@ const showHelp = () => {
                             <Button v-if="order.status === 'failed'" size="sm" variant="outline" class="h-7 px-2 text-xs" @click="retryOrder(order)">重试</Button>
                             <TooltipButton label="查看详情" variant="ghost" size="icon" class="h-7 w-7" @click="viewDetail(order)"><Eye class="h-4 w-4" /></TooltipButton>
                         </div>
-                        <div v-if="expandedDesktopOrderId === order.id" data-testid="agent-supply-desktop-details" class="col-span-full hidden border-t border-border/60 bg-muted/10 py-2 text-xs text-muted-foreground sm:grid sm:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_minmax(0,1fr)_64px_104px_76px_108px]">
+                        <div v-if="expandedDesktopOrderId === order.id" data-testid="agent-supply-desktop-details" class="col-span-full hidden border-t border-border/60 bg-muted/10 py-2 text-xs text-muted-foreground sm:grid sm:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_minmax(0,1fr)_64px_104px_76px_108px]" :style="supplyDesktopGridStyle">
                             <p class="min-w-0 truncate px-3"><span class="mr-1 text-muted-foreground/70">备注</span>{{ order.remark || '-' }}</p>
                             <p class="min-w-0 truncate px-2"><span class="mr-1 text-muted-foreground/70">商品类型</span>{{ productTypeConfig[order.product_type]?.label || order.product_type }}</p>
                             <p class="min-w-0 truncate px-2 text-center"><span class="mr-1 text-muted-foreground/70">卡密</span>{{ order.cards.length }} 张</p>
