@@ -1618,8 +1618,8 @@ const exportCards = async () => {
                     确定要对 {{ selectedCount }} 张卡密执行{{ confirmDialog.action?.label }}操作
                 </DialogDescription>
             </DialogHeader>
-            <div class="space-y-4 text-sm text-muted-foreground sm:space-y-5">
-                <div data-testid="card-batch-confirm-panel" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 sm:space-y-2 sm:rounded-none sm:border-x-0 sm:border-b-0 sm:border-t sm:border-border/60 sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-3">
+            <div class="flex flex-col gap-3 text-sm text-muted-foreground sm:flex-row sm:items-center sm:gap-4">
+                <div data-testid="card-batch-confirm-panel" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 sm:space-y-1 sm:rounded-none sm:border-0 sm:bg-transparent sm:px-0 sm:py-0">
                     <p class="hidden text-xs font-semibold text-muted-foreground sm:block">操作说明</p>
                     <p class="text-xs text-muted-foreground/70">
                         {{ confirmDialog.action?.description }}
@@ -1628,18 +1628,18 @@ const exportCards = async () => {
                         操作说明
                     </span>
                 </div>
+                <div data-testid="card-batch-confirm-actions" class="flex items-center justify-end gap-2 sm:ml-auto sm:shrink-0">
+                    <Button variant="outline" @click="confirmDialog.open = false">取消</Button>
+                    <Button
+                        :variant="confirmDialog.action?.type === 'delete' ? 'destructive' : 'default'"
+                        @click="executeAction"
+                        :disabled="isProcessing"
+                    >
+                        <Loader2 v-if="isProcessing" class="w-4 h-4 mr-2 animate-spin" />
+                        确认{{ confirmDialog.action?.label }}
+                    </Button>
+                </div>
             </div>
-            <DialogFooter class="sm:border-t sm:pt-4">
-                <Button variant="outline" @click="confirmDialog.open = false">取消</Button>
-                <Button
-                    :variant="confirmDialog.action?.type === 'delete' ? 'destructive' : 'default'"
-                    @click="executeAction"
-                    :disabled="isProcessing"
-                >
-                    <Loader2 v-if="isProcessing" class="w-4 h-4 mr-2 animate-spin" />
-                    确认{{ confirmDialog.action?.label }}
-                </Button>
-            </DialogFooter>
         </DialogContent>
     </Dialog>
 </template>

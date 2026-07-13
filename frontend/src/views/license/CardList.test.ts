@@ -657,8 +657,13 @@ describe('CardList', () => {
     ]))
     expect(wrapper.get('[data-testid="card-batch-confirm-title"]').classes()).toContain('sm:text-foreground')
     expect(wrapper.get('[data-testid="card-batch-confirm-panel"]').classes()).toEqual(expect.arrayContaining([
-      'sm:border-border/60',
-      'sm:bg-transparent'
+      'sm:bg-transparent',
+      'sm:px-0'
+    ]))
+    expect(wrapper.get('[data-testid="card-batch-confirm-panel"]').classes()).not.toContain('sm:border-t')
+    expect(wrapper.get('[data-testid="card-batch-confirm-actions"]').classes()).toEqual(expect.arrayContaining([
+      'sm:ml-auto',
+      'sm:shrink-0'
     ]))
     await exactButtonByText(wrapper, '确认禁用').trigger('click')
     await flushPromises()
