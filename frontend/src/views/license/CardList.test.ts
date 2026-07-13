@@ -437,36 +437,23 @@ describe('CardList', () => {
     await buttonByText(wrapper, '管理').trigger('click')
     await flushPromises()
 
-    const hintTransition = wrapper.find('[data-testid="card-manage-selection-hint-transition"]')
-    expect(hintTransition.exists()).toBe(true)
-    expect(hintTransition.classes()).toContain('list-manage-hint-transition')
-    expect(hintTransition.classes()).toContain('list-manage-fade')
+    expect(wrapper.find('[data-testid="card-manage-selection-hint-transition"]').exists()).toBe(false)
     const manageFooter = document.querySelector<HTMLElement>('[data-testid="card-manage-footer"]')
     expect(manageFooter?.classList.contains('w-full')).toBe(true)
     expect(manageFooter?.classList.contains('justify-between')).toBe(true)
     expect(manageFooter?.classList.contains('sm:w-auto')).toBe(true)
     expect(manageFooter?.classList.contains('sm:justify-start')).toBe(true)
-    expect(wrapper.get('[data-testid="card-desktop-manage-actions"]').classes()).toEqual(expect.arrayContaining([
-      'hidden',
-      'sm:flex'
-    ]))
-    expect(hintTransition.classes()).toContain('sm:hidden')
+    expect(wrapper.find('[data-testid="card-desktop-manage-actions"]').exists()).toBe(false)
 
     const firstRow = wrapper.findAll('[data-testid="license-card-row"]')[0]!
-    const selectTransition = firstRow.find('[data-testid="card-row-select-transition-card-1"]')
-    expect(selectTransition.exists()).toBe(true)
-    expect(selectTransition.classes()).toContain('list-row-select-transition')
-    expect(selectTransition.classes()).toContain('list-row-select-fade')
+    expect(firstRow.find('[data-testid="card-row-select-transition-card-1"]').exists()).toBe(false)
 
     await firstRow.trigger('click')
     await flushPromises()
 
-    const selectionIcon = firstRow.find('[data-testid="card-selection-icon-card-1"]')
-    expect(selectionIcon.exists()).toBe(true)
-    expect(selectionIcon.classes()).toContain('card-selection-icon-transition')
-    expect(selectionIcon.classes()).toContain('card-selection-icon-fade')
-    expect(selectionIcon.classes()).toContain('card-selection-icon-pop')
+    expect(firstRow.find('[data-testid="card-selection-icon-card-1"]').exists()).toBe(false)
     expect(firstRow.classes()).toContain('border-l-primary')
+    expect(firstRow.classes()).toEqual(expect.arrayContaining(['first:rounded-tl-xl', 'last:rounded-bl-xl']))
 
     const actionsTransition = firstRow.find('[data-testid="card-row-actions-transition-card-1"]')
     expect(actionsTransition.exists()).toBe(true)
@@ -646,20 +633,21 @@ describe('CardList', () => {
     const transition = manageActionRailTransition()
     expect(transition.classList.contains('manage-rail-transition-host')).toBe(true)
     expect(transition.classList.contains('manage-rail-slide')).toBe(true)
+    expect(transition.classList.contains('sm:hidden')).toBe(false)
     expect(wrapper.find('[data-testid="card-manage-action-rail"]').exists()).toBe(false)
     for (const cardClass of ['rounded-lg', 'border', 'bg-background/95', 'p-2', 'shadow-lg', 'backdrop-blur']) {
       expect(rail.classList.contains(cardClass)).toBe(false)
     }
     const railButtons = Array.from(rail.querySelectorAll('button'))
     expect(railButtons.map(button => button.textContent?.trim()))
-      .toEqual(['新建', '批建', '过期', '禁用', '删除'])
-    expect(rail.querySelectorAll('.manage-action-button-shell--peek')).toHaveLength(5)
-    expect(rail.querySelectorAll('.manage-action-button-label')).toHaveLength(5)
-    expect(rail.querySelectorAll('[data-testid="card-manage-action-separator"]')).toHaveLength(1)
+      .toEqual(['全选', '新建', '批建', '过期', '禁用', '删除'])
+    expect(rail.querySelectorAll('.manage-action-button-shell--peek')).toHaveLength(6)
+    expect(rail.querySelectorAll('.manage-action-button-label')).toHaveLength(6)
+    expect(rail.querySelectorAll('[data-testid="card-manage-action-separator"]')).toHaveLength(2)
     const footerText = document.querySelector('#page-footer-actions')?.textContent || ''
     expect(footerText).not.toContain('新建')
     expect(footerText).not.toContain('禁用')
-    await buttonByText(wrapper, '全选当前页').trigger('click')
+    manageActionButtonByText('全选').click()
     await flushPromises()
     manageActionButtonByText('禁用').click()
     await flushPromises()

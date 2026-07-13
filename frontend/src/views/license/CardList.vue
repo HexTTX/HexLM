@@ -885,13 +885,26 @@ const exportCards = async () => {
             <Transition name="manage-rail-slide" appear>
                 <div
                     v-if="isManageMode"
-                    class="manage-rail-transition-host manage-rail-slide fixed bottom-20 right-0 z-40 sm:hidden"
+                    class="manage-rail-transition-host manage-rail-slide fixed bottom-20 right-0 z-40"
                     data-testid="card-manage-action-rail-transition"
                 >
                     <div
                         class="manage-action-rail--peek flex w-24 flex-col gap-1.5"
                         data-testid="card-manage-action-rail"
                     >
+                        <div class="manage-action-button-shell--peek">
+                            <Button
+                                size="sm"
+                                variant="outline"
+                                :class="cn(manageActionButtonClass, 'text-primary hover:text-primary hover:bg-primary/10 border-primary/30')"
+                                @click="isAllSelected ? deselectAll() : selectAll()"
+                            >
+                                <component :is="isAllSelected ? CheckSquare : Square" class="w-3.5 h-3.5 mr-1 shrink-0" />
+                                <span class="manage-action-button-label">{{ isAllSelected ? '取消全选' : '全选' }}</span>
+                            </Button>
+                        </div>
+                        <div class="my-1 h-px bg-border/70" data-testid="card-manage-action-separator" />
+
                         <template v-if="!isAgent">
                             <div class="manage-action-button-shell--peek">
                                 <Button
@@ -1032,49 +1045,6 @@ const exportCards = async () => {
             </template>
         </ListSearchToolbar>
 
-        <Transition name="list-manage-fade">
-            <div
-                v-if="isManageMode"
-                data-testid="card-desktop-manage-actions"
-                class="hidden items-center gap-2 border-y border-border/60 py-2 sm:flex"
-            >
-                <button @click="isAllSelected ? deselectAll() : selectAll()" class="flex items-center gap-2 px-1 text-xs text-muted-foreground hover:text-foreground transition-colors">
-                    <component :is="isAllSelected ? CheckSquare : Square" class="h-4 w-4" />
-                    <span>{{ isAllSelected ? '取消全选' : '全选当前页' }}</span>
-                </button>
-                <span class="text-xs text-muted-foreground/40">|</span>
-                <span class="text-xs text-muted-foreground">已选 <span class="font-medium text-foreground tabular-nums">{{ selectedCount }}</span> 张</span>
-                <div class="ml-auto flex items-center gap-1">
-                    <template v-if="!isAgent">
-                        <Button size="sm" variant="outline" class="h-8 px-2.5 text-xs" @click="openCreateDialog"><Plus class="mr-1 h-3.5 w-3.5" />新建</Button>
-                        <Button size="sm" variant="outline" class="h-8 px-2.5 text-xs" @click="generateDialogOpen = true"><Layers class="mr-1 h-3.5 w-3.5" />批建</Button>
-                        <span class="mx-1 h-5 w-px bg-border/70" />
-                    </template>
-                    <Button size="sm" variant="outline" class="h-8 px-2.5 text-xs" :disabled="selectedCount === 0 || isProcessing" @click="showConfirm('expired')"><Clock class="mr-1 h-3.5 w-3.5" />过期</Button>
-                    <Button v-if="statusFilter !== 'disabled'" size="sm" variant="outline" class="h-8 px-2.5 text-xs" :disabled="selectedCount === 0 || isProcessing" @click="showConfirm('disabled')"><Ban class="mr-1 h-3.5 w-3.5" />禁用</Button>
-                    <Button v-else size="sm" variant="outline" class="h-8 px-2.5 text-xs" :disabled="selectedCount === 0 || isProcessing" @click="showConfirm('enable')"><Check class="mr-1 h-3.5 w-3.5" />启用</Button>
-                    <Button size="sm" variant="destructive" class="h-8 px-2.5 text-xs" :disabled="selectedCount === 0 || isProcessing" @click="showConfirm('delete')"><Trash2 class="mr-1 h-3.5 w-3.5" />删除</Button>
-                </div>
-            </div>
-        </Transition>
-
-        <!-- 管理模式下的全选操作 -->
-        <Transition name="list-manage-fade">
-            <div
-                v-if="isManageMode && cards.length > 0"
-                class="list-manage-hint-transition list-manage-fade flex items-center space-x-3 px-1 sm:hidden"
-                data-testid="card-manage-selection-hint-transition"
-            >
-                <button @click="isAllSelected ? deselectAll() : selectAll()"
-                    class="flex items-center space-x-2 text-xs text-muted-foreground hover:text-foreground transition-colors">
-                    <component :is="isAllSelected ? CheckSquare : Square" class="w-4 h-4" />
-                    <span>{{ isAllSelected ? '取消全选' : '全选当前页' }}</span>
-                </button>
-                <span class="text-xs text-muted-foreground">|</span>
-                <span class="text-xs text-muted-foreground">点击卡密行进行选择</span>
-            </div>
-        </Transition>
-
         <!-- 加载状态 -->
         <ListLoadingState v-if="loading" />
 
@@ -1109,11 +1079,10 @@ const exportCards = async () => {
                             'px-3 py-2.5 hover:bg-muted/30 transition-colors sm:px-0 sm:py-0',
                             isManageMode && 'cursor-pointer',
                             !isManageMode && 'max-sm:cursor-pointer',
-                            isManageMode && isCardSelected(card.id) && 'bg-primary/5 border-l-4 border-l-primary'
+                            isManageMode && isCardSelected(card.id) && 'bg-primary/5 border-l-4 border-l-primary first:rounded-tl-xl last:rounded-bl-xl'
                         )">
                         <div data-testid="card-row-grid" :style="cardDesktopGridStyle" :class="cn('grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-3 text-sm sm:divide-x sm:divide-border/60 sm:gap-0 max-sm:items-start max-sm:gap-y-2', cardDesktopGridClass)">
                             <div data-testid="card-desktop-identity" class="hidden min-w-0 items-center gap-2 p-3 sm:flex sm:py-[5px]">
-                                <span v-if="isManageMode" class="flex h-6 w-5 shrink-0 items-center justify-center"><component :is="isCardSelected(card.id) ? CheckSquare : Square" :class="cn('h-5 w-5', isCardSelected(card.id) ? 'text-primary' : 'text-muted-foreground')" /></span>
                                 <div :class="cn('flex h-8 w-8 shrink-0 items-center justify-center rounded-md', cardStatusConfig[card.status]?.bg || 'bg-muted')">
                                     <component :is="statusIcons[card.status] || CreditCard" :class="cn('w-4 h-4', cardStatusConfig[card.status]?.color || 'text-muted-foreground')" />
                                 </div>
@@ -1124,24 +1093,6 @@ const exportCards = async () => {
                             <div data-testid="card-desktop-lifecycle" class="hidden min-w-0 space-y-1 p-3 sm:block sm:space-y-0.5 sm:py-[5px]"><p class="truncate text-xs text-muted-foreground sm:leading-[14px]">{{ card.used_by_name ? `使用者 ${card.used_by_name}` : '未使用' }}</p><p class="truncate text-xs text-muted-foreground sm:leading-[14px]">{{ card.expires_at ? `有效期至 ${formatDateTime(card.expires_at)}` : '无到期时间' }}</p></div>
 
                             <div data-testid="card-code-cell" class="flex min-w-0 items-center gap-2 max-sm:col-span-2 sm:hidden">
-                                <Transition name="list-row-select-fade">
-                                    <div
-                                        v-if="isManageMode"
-                                        class="list-row-select-transition list-row-select-fade flex h-8 w-6 items-center justify-center"
-                                        :data-testid="`card-row-select-transition-${card.id}`"
-                                    >
-                                        <span
-                                            :key="isCardSelected(card.id) ? 'selected' : 'unselected'"
-                                            :data-testid="`card-selection-icon-${card.id}`"
-                                            class="card-selection-icon-transition card-selection-icon-fade card-selection-icon-pop flex h-5 w-5 items-center justify-center"
-                                        >
-                                            <component
-                                                :is="isCardSelected(card.id) ? CheckSquare : Square"
-                                                :class="cn('h-5 w-5', isCardSelected(card.id) ? 'text-primary' : 'text-muted-foreground')"
-                                            />
-                                        </span>
-                                    </div>
-                                </Transition>
                                 <div :class="cn('flex h-8 w-8 shrink-0 items-center justify-center rounded-md', cardStatusConfig[card.status]?.bg || 'bg-muted')">
                                     <component :is="statusIcons[card.status] || CreditCard" :class="cn('w-4 h-4', cardStatusConfig[card.status]?.color || 'text-muted-foreground')" />
                                 </div>
@@ -1716,52 +1667,11 @@ const exportCards = async () => {
     transform: translateY(4px);
 }
 
-.list-manage-fade-enter-active,
-.list-manage-fade-leave-active {
-    transition: opacity 180ms ease, transform 180ms ease;
-}
-
-.list-manage-fade-enter-from,
-.list-manage-fade-leave-to {
-    opacity: 0;
-    transform: translateY(-4px);
-}
-
-.list-row-select-fade-enter-active,
-.list-row-select-fade-leave-active,
 .list-row-actions-fade-enter-active,
 .list-row-actions-fade-leave-active,
 .list-row-mobile-summary-enter-active,
 .list-row-mobile-summary-leave-active {
     transition: opacity 160ms ease, transform 160ms ease;
-}
-
-.list-row-select-fade-enter-from,
-.list-row-select-fade-leave-to {
-    opacity: 0;
-    transform: translateX(-6px);
-}
-
-.card-selection-icon-pop {
-    animation: card-selection-icon-pop 220ms cubic-bezier(0.2, 0.9, 0.25, 1.15);
-    transform-origin: center;
-}
-
-@keyframes card-selection-icon-pop {
-    0% {
-        opacity: 0;
-        transform: scale(0.55);
-    }
-
-    65% {
-        opacity: 1;
-        transform: scale(1.16);
-    }
-
-    100% {
-        opacity: 1;
-        transform: scale(1);
-    }
 }
 
 .list-row-actions-fade-enter-from,
