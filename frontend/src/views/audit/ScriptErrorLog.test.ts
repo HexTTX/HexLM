@@ -254,6 +254,7 @@ describe('ScriptErrorLog', () => {
     expect(wrapper.text()).not.toContain('warning')
     expect(wrapper.text()).toContain('共 42 条记录')
     expect(wrapper.text()).toContain('当前第 1 / 3 页')
+    expect(wrapper.get('[data-testid="script-error-desktop-table"]').findAll('th').map(header => header.text())).toEqual(['用户', '模块 / 错误', '设备', '位置', '级别', '时间', '操作'])
     const paginationBar = wrapper.get('[data-testid="script-error-pagination-bar"]')
     expect(paginationBar.classes()).toContain('py-2')
     expect(paginationBar.classes()).not.toContain('py-3')

@@ -454,15 +454,15 @@ onMounted(async () => {
     <Card v-if="loading || loadError || logs.length > 0" class="hidden shadow-none border-muted sm:block">
       <CardContent class="p-0">
         <div class="overflow-x-auto">
-        <table class="w-full">
+        <table data-testid="script-error-desktop-table" class="w-full">
           <thead class="bg-muted/30">
             <tr class="text-xs text-muted-foreground">
-              <th class="text-left p-3 font-medium">时间</th>
-              <th class="text-center p-3 font-medium">级别</th>
+              <th class="text-left p-3 font-medium">用户</th>
               <th class="text-left p-3 font-medium">模块 / 错误</th>
-              <th class="text-left p-3 font-medium">关联用户</th>
               <th class="text-left p-3 font-medium">设备</th>
               <th class="text-left p-3 font-medium">位置</th>
+              <th class="text-center p-3 font-medium">级别</th>
+              <th class="text-left p-3 font-medium">时间</th>
               <th class="text-right p-3 font-medium">操作</th>
             </tr>
           </thead>
@@ -488,14 +488,7 @@ onMounted(async () => {
               class="hover:bg-muted/30 transition-colors"
             >
               <td class="p-3 align-top">
-                <p class="text-sm">{{ formatDateTime(log.created_at) }}</p>
-                <p class="text-xs text-muted-foreground">ID: {{ log.id }}</p>
-              </td>
-              <td class="p-3 align-top text-center">
-                <Badge variant="outline" :class="cn('text-[10px]', levelMeta[log.level]?.badge || 'border-muted text-muted-foreground')">
-                  <span class="w-1.5 h-1.5 rounded-full mr-1.5" :class="levelMeta[log.level]?.dot || 'bg-muted-foreground'" />
-                  {{ levelMeta[log.level]?.label || log.level || '-' }}
-                </Badge>
+                <UserIdentity :seed="log.license_user_id" :name="log.username" :id-text="log.license_user_id" id-prefix="ID:" />
               </td>
               <td class="p-3 align-top max-w-[340px]">
                 <div class="flex items-center gap-2">
@@ -515,9 +508,6 @@ onMounted(async () => {
                 />
               </td>
               <td class="p-3 align-top">
-                <UserIdentity :seed="log.license_user_id" :name="log.username" :id-text="log.license_user_id" id-prefix="用户ID:" />
-              </td>
-              <td class="p-3 align-top">
                 <p class="text-sm font-mono">{{ log.device_id || '-' }}</p>
                 <ThemedTooltipText
                   :text="log.client_version || log.device_info || '-'"
@@ -531,6 +521,16 @@ onMounted(async () => {
                 <p class="text-xs text-muted-foreground">
                   {{ log.line_no ? `${log.line_no}:${log.column_no || 0}` : '位置未知' }}
                 </p>
+              </td>
+              <td class="p-3 align-top text-center">
+                <Badge variant="outline" :class="cn('text-[10px]', levelMeta[log.level]?.badge || 'border-muted text-muted-foreground')">
+                  <span class="w-1.5 h-1.5 rounded-full mr-1.5" :class="levelMeta[log.level]?.dot || 'bg-muted-foreground'" />
+                  {{ levelMeta[log.level]?.label || log.level || '-' }}
+                </Badge>
+              </td>
+              <td class="p-3 align-top">
+                <p class="text-sm">{{ formatDateTime(log.created_at) }}</p>
+                <p class="text-xs text-muted-foreground">ID: {{ log.id }}</p>
               </td>
               <td class="p-3 text-right align-top">
                                 <TooltipButton label="查看详情" variant="ghost" size="icon" class="h-7 w-7" @click="viewDetail(log)">
