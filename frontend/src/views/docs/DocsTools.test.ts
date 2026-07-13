@@ -571,6 +571,48 @@ describe('DocsTools', () => {
     ))
   })
 
+  it('signs encrypted GET requests with a response public key and no query string', async () => {
+    const serverKeypair = x25519.keygen()
+    mockedApiGet.mockImplementation((url: string) => {
+      if (url === '/apps/app-1') {
+        return Promise.resolve({
+          status: 200,
+          data: {
+            encryption_mode: 'dynamic',
+            x25519_public_key: bytesToBase64(serverKeypair.publicKey)
+          }
+        })
+      }
+      if (url === '/apps/app-1/versions') {
+        return Promise.resolve({ status: 200, data: { items: structuredClone(appVersions) } })
+      }
+      return Promise.resolve({ status: 200, data: { version: '3.3.0' } })
+    })
+    const wrapper = await mountDocsTools()
+    await flushPromises()
+
+    await wrapper.find('input[aria-label="API路径"]').setValue('/client/announcements')
+    await buttonByText(wrapper, '发送').trigger('click')
+
+    await vi.waitFor(() => {
+      expect(mockedToolGet).toHaveBeenCalled()
+    })
+    const [path, config] = mockedToolGet.mock.calls[mockedToolGet.mock.calls.length - 1]!
+    const headers = config!.headers as Record<string, string>
+    const responsePublicKey = headers['X-Response-Pub-Key']
+
+    expect(path).toBe('/client/announcements?app_id=app-1')
+    expect(responsePublicKey).toBeDefined()
+    expect(base64ToBytes(responsePublicKey!)).toHaveLength(32)
+    expect(headers['X-Sign']).toBe(signRequest(
+      '/client/announcements',
+      responsePublicKey!,
+      headers['X-Timestamp']!,
+      headers['X-Nonce']!,
+      appVersions[0]!.version_key
+    ))
+  })
+
   it('shows progress bar when app encryption mode cannot be loaded', async () => {
     mockedApiGet.mockImplementation((url: string) => {
       if (url === '/apps/app-1') {

@@ -19,6 +19,11 @@ export interface X25519EncryptResult {
     sharedSecret: Uint8Array;
 }
 
+export interface X25519KeyPair {
+    privateKey: Uint8Array;
+    publicKey: string;
+}
+
 export const bytesToBase64 = (bytes: Uint8Array) => {
     let binary = '';
     const chunkSize = 0x8000;
@@ -35,6 +40,14 @@ export const base64ToBytes = (value: string) => {
         bytes[i] = binary.charCodeAt(i);
     }
     return bytes;
+};
+
+export const createX25519KeyPair = (): X25519KeyPair => {
+    const keypair = x25519.keygen();
+    return {
+        privateKey: keypair.secretKey,
+        publicKey: bytesToBase64(keypair.publicKey),
+    };
 };
 
 export const concatBytes = (...chunks: Uint8Array[]) => {

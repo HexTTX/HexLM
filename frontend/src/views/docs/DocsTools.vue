@@ -11,6 +11,7 @@ import { useAppStore } from '@/stores/app';
 import api, { docsApi, toolApi } from '@/lib/axios';
 import { formatHttpErrorResponse, getErrorStatus } from '@/utils/errors';
 import {
+    createX25519KeyPair,
     decryptLightweightBody,
     decryptX25519Body,
     decryptX25519BodyWithSharedSecret,
@@ -382,6 +383,7 @@ const isClientPath = (path: string) =>
     path.startsWith('/ping?') ||
     path.startsWith('/client') ||
     path.startsWith('/public/client');
+const isClientAuthPath = (path: string) => path.startsWith('/client');
 const shouldShowClientProtocol = computed(() => isClientPath(trimmedPath.value));
 const canSendRequest = computed(() =>
     !isLoading.value &&
@@ -751,7 +753,9 @@ const applyRequestSign = (path: string, plaintext: string, headers: Record<strin
     if (!timestamp || !nonce) {
         return;
     }
-    headers['X-Sign'] = signRequest(path, plaintext, timestamp, nonce, versionKey);
+    const requestPath = path.split('?', 1)[0] || path;
+    const signBody = plaintext || headers['X-Response-Pub-Key'] || '';
+    headers['X-Sign'] = signRequest(requestPath, signBody, timestamp, nonce, versionKey);
 };
 
 const buildRawRequestConfig = (path: string, method = selectedMethod.value) => {
@@ -768,18 +772,20 @@ const buildRawRequestConfig = (path: string, method = selectedMethod.value) => {
 };
 
 const prepareClientProtocolBody = async (path: string, body: unknown, headers: Record<string, string>) => {
-    if (!isClientPath(path) || body === undefined) {
+    if (!isClientPath(path)) {
         return body;
     }
 
-    const plaintext = JSON.stringify(body);
     if (clientEncryptionMode.value === 'lightweight') {
+        if (body === undefined) {
+            return body;
+        }
         const versionKey = selectedClientVersionKey.value;
         if (!versionKey) {
             throw new Error('当前应用配置无效，暂不能发送客户端请求');
         }
 
-        return encryptLightweightBody(plaintext, versionKey);
+        return encryptLightweightBody(JSON.stringify(body), versionKey);
     }
 
     if (clientEncryptionMode.value === 'static' || clientEncryptionMode.value === 'dynamic') {
@@ -789,8 +795,24 @@ const prepareClientProtocolBody = async (path: string, body: unknown, headers: R
             throw new Error('当前应用配置无效，暂不能发送客户端请求');
         }
 
+        if (body === undefined) {
+            if (!isClientAuthPath(path)) {
+                return body;
+            }
+            const keypair = createX25519KeyPair();
+            headers['X-Response-Pub-Key'] = keypair.publicKey;
+            lastClientCryptoContext.value = {
+                mode: clientEncryptionMode.value,
+                appId,
+                timestamp,
+                privateKey: keypair.privateKey,
+                sharedSecret: new Uint8Array(),
+            };
+            return body;
+        }
+
         const encrypted = await encryptX25519Body(
-            plaintext,
+            JSON.stringify(body),
             clientConsultKey.value,
             appId,
             timestamp,
@@ -1019,8 +1041,9 @@ const performAutoTrialLogin = async () => {
     ({ path, body } = prepareAppScopedRequest(path, body, 'POST'));
 
     const config = buildRawRequestConfig(path, 'POST');
-    applyRequestSign(path, serializeRequestPlaintext(body), config.headers);
+    const plaintext = serializeRequestPlaintext(body);
     const encryptedBody = await prepareClientProtocolBody(path, body, config.headers);
+    applyRequestSign(path, plaintext, config.headers);
     const response = await toolApi.post(path, encryptedBody, config);
     const displayText = await formatResponseData(response);
     captureClientSessionToken(displayText);
@@ -1087,8 +1110,9 @@ const sendRequest = async () => {
         if (path === '/ping' || path.startsWith('/ping?')) {
             const config = buildRawRequestConfig(path);
             try {
-                applyRequestSign(path, serializeRequestPlaintext(body), config.headers);
+                const plaintext = serializeRequestPlaintext(body);
                 body = await prepareClientProtocolBody(path, body, config.headers);
+                applyRequestSign(path, plaintext, config.headers);
             } catch (error) {
                 showToolProgress(error instanceof Error ? error.message : '客户端请求加密失败', 'error');
                 isLoading.value = false;
@@ -1113,8 +1137,9 @@ const sendRequest = async () => {
         } else {
             const config = buildRawRequestConfig(path);
             try {
-                applyRequestSign(path, serializeRequestPlaintext(body), config.headers);
+                const plaintext = serializeRequestPlaintext(body);
                 body = await prepareClientProtocolBody(path, body, config.headers);
+                applyRequestSign(path, plaintext, config.headers);
             } catch (error) {
                 showToolProgress(error instanceof Error ? error.message : '客户端请求加密失败', 'error');
                 isLoading.value = false;
