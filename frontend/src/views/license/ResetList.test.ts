@@ -253,12 +253,16 @@ describe('ResetList', () => {
 
     expect(wrapper.text()).toContain('换机申请详情')
     expect(wrapper.text()).toContain('用户ID')
+    expect(wrapper.get('[data-testid="reset-detail-fields"]').classes()).toContain('sm:grid-cols-2')
+    expect(wrapper.get('[data-testid="reset-detail-footer"]').classes()).toContain('sm:border-t')
 
     await exactButtonByText(wrapper, '通过').trigger('click')
     await flushPromises()
 
     expect(wrapper.text()).toContain('确认通过换机申请')
     expect(wrapper.text()).toContain('批准后旧设备绑定将被解除')
+    expect(wrapper.get('[data-testid="reset-decision-panel"]').classes()).toContain('sm:border-0')
+    expect(wrapper.get('[data-testid="reset-decision-actions"]').classes()).toEqual(expect.arrayContaining(['sm:ml-auto', 'sm:shrink-0']))
 
     await exactButtonByText(wrapper, '确认通过').trigger('click')
     await flushPromises()

@@ -395,16 +395,16 @@ const showHelp = () => {
 
     <!-- 详情弹窗 -->
     <Dialog :open="showDetailDialog" @update:open="showDetailDialog = $event">
-        <DialogContent class="max-w-lg">
-            <DialogHeader>
+        <DialogContent class="max-w-lg sm:max-w-[680px] sm:p-6">
+            <DialogHeader class="sm:border-b sm:pb-4">
                 <DialogTitle class="flex items-center">
                     <RefreshCw class="w-5 h-5 mr-2 text-primary" />
                     换机申请详情
                 </DialogTitle>
             </DialogHeader>
-            <div v-if="selectedRequest" class="space-y-4">
-                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
-                    <div class="grid grid-cols-2 gap-4 text-sm">
+            <div v-if="selectedRequest" data-testid="reset-detail-fields" class="space-y-4 sm:grid sm:grid-cols-2 sm:gap-x-6 sm:gap-y-4 sm:space-y-0">
+                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 sm:contents">
+                    <div class="grid grid-cols-2 gap-4 text-sm sm:col-span-2 sm:contents">
                         <div class="space-y-1 sm:col-span-2">
                             <p class="text-muted-foreground">用户ID</p>
                             <UserIdentity :seed="selectedRequest.user_id" :name="selectedRequest.username" :id-text="selectedRequest.user_id" />
@@ -428,8 +428,8 @@ const showHelp = () => {
                         申请信息
                     </span>
                 </div>
-                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
-                    <div class="grid grid-cols-2 gap-4 text-sm">
+                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 sm:contents">
+                    <div class="grid grid-cols-2 gap-4 text-sm sm:contents">
                         <div class="space-y-1">
                             <p class="text-muted-foreground">原设备</p>
                             <p class="font-medium">{{ selectedRequest.old_device }}</p>
@@ -443,14 +443,15 @@ const showHelp = () => {
                         设备变更
                     </span>
                 </div>
-                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
-                    <p class="text-sm font-medium">{{ selectedRequest.reason }}</p>
+                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 sm:col-span-2 sm:rounded-none sm:border-0 sm:bg-transparent sm:px-0 sm:py-0">
+                    <p class="hidden text-sm text-muted-foreground sm:block">申请原因</p>
+                    <p class="text-sm font-medium sm:mt-1">{{ selectedRequest.reason }}</p>
                     <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-amber-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-amber-600 dark:text-amber-400">
                         申请原因
                     </span>
                 </div>
             </div>
-            <DialogFooter>
+            <DialogFooter data-testid="reset-detail-footer" class="sm:border-t sm:pt-4">
                 <Button variant="outline" :disabled="decisionActing" @click="showDetailDialog = false">关闭</Button>
                 <template v-if="selectedRequest?.status === 'pending'">
                     <Button variant="outline" class="text-red-600" :disabled="isRequestActing(selectedRequest.id)" @click="openDecisionDialog(selectedRequest!, 'reject')">拒绝</Button>
@@ -462,37 +463,32 @@ const showHelp = () => {
 
     <!-- 审核确认弹窗 -->
     <Dialog :open="showDecisionDialog" @update:open="closeDecisionDialog">
-        <DialogContent class="max-w-[520px]">
-            <DialogHeader>
+        <DialogContent class="max-w-[520px] sm:p-6">
+            <DialogHeader class="sm:border-b sm:pb-4">
                 <DialogTitle class="flex items-center">
                     <component :is="decisionAction === 'approve' ? CheckCircle : XCircle" class="w-5 h-5 mr-2" :class="decisionAction === 'approve' ? 'text-green-600' : 'text-red-600'" />
                     {{ decisionTitle }}
                 </DialogTitle>
             </DialogHeader>
-            <div v-if="decisionTarget" class="space-y-4 text-sm text-muted-foreground">
-                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
+            <div v-if="decisionTarget" class="space-y-4 text-sm text-muted-foreground sm:flex sm:items-center sm:gap-6 sm:space-y-0">
+                <div data-testid="reset-decision-panel" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 sm:flex-1 sm:rounded-none sm:border-0 sm:bg-transparent sm:px-0 sm:py-0">
                     <p>{{ decisionMessage }}</p>
-                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary">
-                        影响范围
-                    </span>
-                </div>
-                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
-                    <p>
+                    <p class="mt-3 sm:mt-2">
                         用户 <span class="font-bold text-foreground">{{ decisionTarget.username }}</span>
                         将从 <span class="font-medium text-foreground">{{ decisionTarget.old_device }}</span>
                         切换到 <span class="font-medium text-foreground">{{ decisionTarget.new_device }}</span>。
                     </p>
-                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-cyan-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-cyan-600 dark:text-cyan-400">
-                        目标申请
+                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary sm:hidden">
+                        影响范围
                     </span>
                 </div>
+                <div data-testid="reset-decision-actions" class="flex gap-2 sm:ml-auto sm:shrink-0">
+                    <Button variant="outline" :disabled="decisionActing" @click="closeDecisionDialog(false)">取消</Button>
+                    <Button :variant="decisionAction === 'reject' ? 'destructive' : 'default'" :disabled="decisionActing" @click="submitDecision">
+                        {{ decisionConfirmText }}
+                    </Button>
+                </div>
             </div>
-            <DialogFooter>
-                <Button variant="outline" :disabled="decisionActing" @click="closeDecisionDialog(false)">取消</Button>
-                <Button :variant="decisionAction === 'reject' ? 'destructive' : 'default'" :disabled="decisionActing" @click="submitDecision">
-                    {{ decisionConfirmText }}
-                </Button>
-            </DialogFooter>
         </DialogContent>
     </Dialog>
 
