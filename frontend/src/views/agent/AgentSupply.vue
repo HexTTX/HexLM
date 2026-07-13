@@ -505,13 +505,13 @@ const showHelp = () => {
                         :style="supplyDesktopGridStyle"
                         @click="toggleDesktopOrder(order.id)"
                     >
-                        <div class="min-w-0 px-3 py-2">
-                            <p class="truncate font-mono text-sm font-semibold">{{ order.order_no }}</p>
-                            <p class="mt-0.5 truncate text-[10px] text-muted-foreground">{{ formatDateTime(order.created_at) }}</p>
-                        </div>
-                        <div class="min-w-0 border-l border-border/60 px-2 py-2">
+                        <div data-testid="agent-supply-desktop-agent" class="min-w-0 px-3 py-2">
                             <p class="truncate text-sm font-medium">{{ order.agent_name }}</p>
                             <p class="mt-0.5 text-[10px] text-muted-foreground">代理商</p>
+                        </div>
+                        <div data-testid="agent-supply-desktop-order" class="min-w-0 border-l border-border/60 px-2 py-2">
+                            <p class="truncate font-mono text-sm font-semibold">{{ order.order_no }}</p>
+                            <p class="mt-0.5 truncate text-[10px] text-muted-foreground">{{ formatDateTime(order.created_at) }}</p>
                         </div>
                         <div class="min-w-0 border-l border-border/60 px-2 py-2 text-center">
                             <p class="truncate text-sm font-medium">{{ order.product_name }}</p>

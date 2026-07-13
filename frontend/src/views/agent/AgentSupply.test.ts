@@ -336,6 +336,10 @@ describe('AgentSupply', () => {
     expect(desktopRows[0]!.classes()).toEqual(expect.arrayContaining(['hidden', 'sm:grid', 'sm:py-0']))
     expect(desktopRows[0]!.get('[data-testid="agent-supply-desktop-actions"]').classes()).toContain('border-l')
     expect(desktopRows[0]!.find('[data-testid="agent-supply-desktop-details"]').exists()).toBe(false)
+    expect(desktopRows[0]!.findAll(':scope > div').slice(0, 2).map(field => field.attributes('data-testid'))).toEqual([
+      'agent-supply-desktop-agent',
+      'agent-supply-desktop-order'
+    ])
 
     await desktopRows[0]!.trigger('click')
     expect(desktopRows[0]!.get('[data-testid="agent-supply-desktop-details"]').text()).toContain('单价')
