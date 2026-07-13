@@ -676,38 +676,38 @@ const showHelp = () => {
                             </div>
                         </div>
                     </section>
-                    <div data-testid="session-detail-desktop-diagnostics" class="grid grid-cols-2 gap-3">
+                    <div data-testid="session-detail-desktop-diagnostics" class="grid grid-cols-2 gap-6">
                         <section data-testid="session-detail-desktop-network-panel" class="rounded-lg border border-border/60 bg-muted/10 p-4 sm:rounded-none sm:border-x-0 sm:border-b-0 sm:border-t sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-5">
-                            <p class="mb-3 text-xs font-medium text-muted-foreground">设备与网络</p>
-                            <dl class="grid grid-cols-2 gap-x-5 gap-y-4 text-sm">
-                                <div class="min-w-0">
-                                    <dt class="text-xs text-muted-foreground">设备</dt>
-                                    <dd class="mt-1 truncate font-medium">{{ selectedSession.device }}</dd>
+                            <p class="mb-2 text-xs font-medium text-muted-foreground">设备与网络</p>
+                            <dl data-testid="session-detail-network-fields" class="divide-y divide-border/60 text-sm">
+                                <div class="flex min-w-0 items-center justify-between gap-4 py-2.5 first:pt-0 last:pb-0">
+                                    <dt class="shrink-0 text-xs text-muted-foreground">设备</dt>
+                                    <dd class="min-w-0 truncate text-right font-medium">{{ selectedSession.device }}</dd>
                                 </div>
-                                <div class="min-w-0">
-                                    <dt class="text-xs text-muted-foreground">网络位置</dt>
-                                    <dd class="mt-1 truncate font-medium"><IPLocationText :ip="selectedSession.ip" :location="selectedSession.location" :carrier="selectedSession.carrier" location-only class="max-w-full px-0 py-0" /></dd>
+                                <div class="flex min-w-0 items-center justify-between gap-4 py-2.5 first:pt-0 last:pb-0">
+                                    <dt class="shrink-0 text-xs text-muted-foreground">网络位置</dt>
+                                    <dd class="min-w-0 truncate text-right font-medium"><IPLocationText :ip="selectedSession.ip" :location="selectedSession.location" :carrier="selectedSession.carrier" location-only class="max-w-full px-0 py-0" /></dd>
                                 </div>
-                                <div class="col-span-2 min-w-0">
-                                    <dt class="text-xs text-muted-foreground">IP 地址</dt>
-                                    <dd class="mt-1 truncate font-medium">{{ selectedSession.ip || '未上报' }}</dd>
+                                <div data-testid="session-detail-ip-field" class="flex min-w-0 items-center justify-between gap-4 py-2.5 first:pt-0 last:pb-0">
+                                    <dt class="shrink-0 text-xs text-muted-foreground">IP 地址</dt>
+                                    <dd class="min-w-0 truncate text-right font-medium">{{ selectedSession.ip || '未上报' }}</dd>
                                 </div>
                             </dl>
                         </section>
                         <section class="rounded-lg border border-border/60 bg-muted/10 p-4 sm:rounded-none sm:border-x-0 sm:border-b-0 sm:border-t sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-5">
-                            <p class="mb-3 text-xs font-medium text-muted-foreground">会话健康</p>
-                            <dl class="grid grid-cols-2 gap-x-5 gap-y-4 text-sm">
-                                <div class="min-w-0">
-                                    <dt class="text-xs text-muted-foreground">客户端版本</dt>
-                                    <dd :class="cn('mt-1 truncate font-medium', selectedSession.version ? 'text-foreground' : 'text-amber-600')">{{ selectedSession.version || '未上报' }}</dd>
+                            <p class="mb-2 text-xs font-medium text-muted-foreground">会话健康</p>
+                            <dl data-testid="session-detail-health-fields" class="divide-y divide-border/60 text-sm">
+                                <div class="flex min-w-0 items-center justify-between gap-4 py-2.5 first:pt-0 last:pb-0">
+                                    <dt class="shrink-0 text-xs text-muted-foreground">客户端版本</dt>
+                                    <dd :class="cn('min-w-0 truncate text-right font-medium', selectedSession.version ? 'text-foreground' : 'text-amber-600')">{{ selectedSession.version || '未上报' }}</dd>
                                 </div>
-                                <div class="min-w-0">
-                                    <dt class="text-xs text-muted-foreground">最后活跃</dt>
-                                    <dd class="mt-1 truncate font-medium">{{ formatDateTime(selectedSession.last_active) }}</dd>
+                                <div class="flex min-w-0 items-center justify-between gap-4 py-2.5 first:pt-0 last:pb-0">
+                                    <dt class="shrink-0 text-xs text-muted-foreground">最后活跃</dt>
+                                    <dd class="min-w-0 truncate text-right font-medium">{{ formatDateTime(selectedSession.last_active) }}</dd>
                                 </div>
-                                <div class="col-span-2 min-w-0">
-                                    <dt class="text-xs text-muted-foreground">登录时间</dt>
-                                    <dd class="mt-1 truncate font-medium">{{ formatDateTime(selectedSession.login_at) }}</dd>
+                                <div data-testid="session-detail-login-time-field" class="flex min-w-0 items-center justify-between gap-4 py-2.5 first:pt-0 last:pb-0">
+                                    <dt class="shrink-0 text-xs text-muted-foreground">登录时间</dt>
+                                    <dd class="min-w-0 truncate text-right font-medium">{{ formatDateTime(selectedSession.login_at) }}</dd>
                                 </div>
                             </dl>
                         </section>
@@ -769,7 +769,7 @@ const showHelp = () => {
                     </span>
                 </div>
             </div>
-            <DialogFooter data-testid="session-detail-footer" class="shrink-0 sm:border-t sm:pt-4">
+            <DialogFooter data-testid="session-detail-footer" class="shrink-0 sm:border-t sm:pt-3">
                 <div class="flex flex-row-reverse justify-start gap-2 sm:flex-row sm:justify-end">
                     <Button variant="outline" @click="showDetailDialog = false">关闭</Button>
                     <Button variant="destructive" @click="confirmKick(selectedSession!); showDetailDialog = false">

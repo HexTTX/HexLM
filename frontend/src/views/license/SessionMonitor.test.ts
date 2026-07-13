@@ -482,6 +482,14 @@ describe('SessionMonitor', () => {
     expect(wrapper.get('[data-testid="session-detail-desktop-network-panel"]').classes()).toEqual(expect.arrayContaining([
       'sm:rounded-none', 'sm:border-x-0', 'sm:border-b-0', 'sm:border-t'
     ]))
+    expect(wrapper.get('[data-testid="session-detail-ip-field"]').classes()).toEqual(expect.arrayContaining([
+      'flex', 'items-center', 'justify-between'
+    ]))
+    expect(wrapper.get('[data-testid="session-detail-login-time-field"]').classes()).toEqual(expect.arrayContaining([
+      'flex', 'items-center', 'justify-between'
+    ]))
+    expect(wrapper.get('[data-testid="session-detail-network-fields"]').classes()).toContain('divide-y')
+    expect(wrapper.get('[data-testid="session-detail-health-fields"]').classes()).toContain('divide-y')
     expect(wrapper.get('[data-testid="session-detail-user-grid"]').classes()).toEqual(expect.arrayContaining([
       'grid-cols-2',
       'max-sm:gap-y-2'
@@ -504,7 +512,7 @@ describe('SessionMonitor', () => {
       'max-sm:gap-y-2'
     ]))
     expect(wrapper.get('[data-testid="session-detail-footer"]').classes()).toEqual(expect.arrayContaining([
-      'shrink-0', 'sm:border-t', 'sm:pt-4'
+      'shrink-0', 'sm:border-t', 'sm:pt-3'
     ]))
 
     await buttonByText(wrapper, '强制下线').trigger('click')
