@@ -283,7 +283,7 @@
                       </DropdownMenuItem>
                       <DropdownMenuItem @click="copyOrderNo(record.order_no)">
                         <Copy class="w-4 h-4 mr-2" />
-                        复制订单号
+                        复制单号
                       </DropdownMenuItem>
                       <DropdownMenuSeparator />
                       <DropdownMenuItem @click="exportSingle(record)">
@@ -345,7 +345,7 @@
                       </DropdownMenuItem>
                       <DropdownMenuItem @click="copyOrderNo(record.order_no)">
                         <Copy class="w-4 h-4 mr-2" />
-                        复制订单号
+                        复制单号
                       </DropdownMenuItem>
                       <DropdownMenuSeparator />
                       <DropdownMenuItem @click="exportSingle(record)">
