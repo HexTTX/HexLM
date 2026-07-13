@@ -30,13 +30,17 @@ function mountBatchConfirmDialog() {
 }
 
 describe('UserBatchConfirmDialog', () => {
-  it('keeps mobile labels and uses flat desktop confirmation sections', () => {
+  it('uses the compact card-style confirmation layout', () => {
     const wrapper = mountBatchConfirmDialog()
 
-    expect(wrapper.text()).toContain('此操作将应用到所有已选用户。')
+    expect(wrapper.text()).toContain('确定要对 2 个用户执行冻结操作')
+    expect(wrapper.text()).not.toContain('此操作将应用到所有已选用户。')
     expect(wrapper.text()).toContain('确认冻结')
-    expect(wrapper.findAll('.sm\\:hidden')).toHaveLength(2)
-    expect(wrapper.findAll('.sm\\:border-t')).toHaveLength(2)
+    expect(wrapper.findAll('.sm\\:hidden')).toHaveLength(1)
+    expect(wrapper.findAll('.sm\\:border-b')).toHaveLength(1)
+    expect(wrapper.findAll('.sm\\:border-t')).toHaveLength(0)
+    expect(wrapper.get('[data-testid="user-batch-confirm-panel"]').classes()).toContain('sm:border-0')
+    expect(wrapper.get('[data-testid="user-batch-confirm-actions"]').classes()).toEqual(expect.arrayContaining(['sm:ml-auto', 'sm:shrink-0']))
   })
 
   it('emits confirmation and disables the primary action while processing', async () => {
