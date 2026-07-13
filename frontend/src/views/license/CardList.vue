@@ -1107,13 +1107,12 @@ const exportCards = async () => {
                                 <Badge variant="outline" class="h-5 text-[10px]">
                                     <span data-testid="card-mobile-type-label">{{ mobileCardTypeLabel(card) }}</span>
                                 </Badge>
+                                <span data-testid="card-mobile-usage-label" class="shrink-0 text-xs text-muted-foreground">
+                                    {{ usageTypeLabel(card.usage_type) }}
+                                </span>
                                 <span data-testid="card-mobile-benefit-cell" class="hidden min-w-0 truncate text-xs font-medium text-primary max-sm:inline-flex">
                                     {{ cardBenefitLabel(card) }}
                                 </span>
-                            </div>
-
-                            <div data-testid="card-usage-cell" class="text-xs text-muted-foreground sm:hidden">
-                                {{ usageTypeLabel(card.usage_type) }}
                             </div>
 
                             <div data-testid="card-status-cell" class="sm:hidden max-sm:col-start-3 max-sm:row-start-2 max-sm:justify-self-end">
@@ -1122,17 +1121,7 @@ const exportCards = async () => {
                                 </Badge>
                             </div>
 
-                            <div data-testid="card-time-cell" class="flex items-center text-blue-600 sm:hidden">
-                                <Clock class="mr-1 h-3.5 w-3.5 shrink-0" />
-                                <span class="truncate">{{ formatTime(card.time_value, '-') }}</span>
-                            </div>
-
-                            <div data-testid="card-points-cell" class="flex items-center text-green-600 sm:hidden">
-                                <Zap class="mr-1 h-3.5 w-3.5 shrink-0" />
-                                <span class="truncate">{{ card.points_value > 0 ? `${card.points_value} 点` : '-' }}</span>
-                            </div>
-
-                            <div data-testid="card-target-cell" class="truncate text-xs text-muted-foreground sm:hidden">
+                            <div data-testid="card-target-cell" class="truncate text-xs text-muted-foreground max-sm:col-span-3 max-sm:row-start-3 sm:hidden">
                                 {{ cardTargetLabel(card) }}
                             </div>
 

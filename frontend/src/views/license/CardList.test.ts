@@ -294,23 +294,15 @@ describe('CardList', () => {
     expect(rows[0]!.find('[data-testid="card-type-cell"]').text()).toContain('时卡')
     expect(rows[0]!.find('[data-testid="card-mobile-type-label"]').text()).toContain('时卡')
     expect(rows[1]!.find('[data-testid="card-mobile-type-label"]').text()).toContain('点卡')
+    expect(rows[0]!.find('[data-testid="card-mobile-usage-label"]').text()).toContain('登录卡')
     expect(rows[0]!.get('[data-testid="card-type-cell"]').classes()).toEqual(expect.arrayContaining([
       'max-sm:col-span-2',
       'max-sm:flex'
     ]))
-    expect(rows[0]!.find('[data-testid="card-usage-cell"]').text()).toContain('登录卡')
-    expect(rows[0]!.get('[data-testid="card-usage-cell"]').classes()).toEqual(expect.arrayContaining([
-      'sm:hidden'
-    ]))
     expect(rows[0]!.find('[data-testid="card-status-cell"]').text()).toContain('未使用')
-    expect(rows[0]!.find('[data-testid="card-time-cell"]').text()).toContain('1月')
-    expect(rows[0]!.get('[data-testid="card-time-cell"]').classes()).toEqual(expect.arrayContaining([
-      'sm:hidden'
-    ]))
-    expect(rows[0]!.find('[data-testid="card-points-cell"]').text()).toContain('-')
-    expect(rows[0]!.get('[data-testid="card-points-cell"]').classes()).toEqual(expect.arrayContaining([
-      'sm:hidden'
-    ]))
+    expect(rows[0]!.find('[data-testid="card-usage-cell"]').exists()).toBe(false)
+    expect(rows[0]!.find('[data-testid="card-time-cell"]').exists()).toBe(false)
+    expect(rows[0]!.find('[data-testid="card-points-cell"]').exists()).toBe(false)
     expect(rows[0]!.get('[data-testid="card-mobile-benefit-cell"]').classes()).toEqual(expect.arrayContaining([
       'max-sm:inline-flex'
     ]))
@@ -318,6 +310,7 @@ describe('CardList', () => {
     expect(rows[0]!.find('[data-testid="card-mobile-benefit-cell"]').text()).not.toContain('权益')
     expect(rows[0]!.find('[data-testid="card-target-cell"]').text()).toContain('有效期至')
     expect(rows[0]!.get('[data-testid="card-target-cell"]').classes()).toEqual(expect.arrayContaining([
+      'max-sm:col-span-3',
       'sm:hidden'
     ]))
     expect(rows[0]!.find('[data-testid="card-actions-cell"]').exists()).toBe(true)
