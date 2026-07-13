@@ -340,6 +340,7 @@
                   <td data-testid="operation-log-operator-cell" class="px-4 py-3 text-center">
                     <UserIdentity
                       :seed="getOperatorSeed(log)"
+                      kind="admin"
                       :name="getOperatorLabel(log)"
                       :id-text="log.app_id || '全局'"
                       id-class="hidden"
@@ -438,7 +439,7 @@
             </div>
             <div class="space-y-1">
               <p class="text-muted-foreground">操作人</p>
-              <UserIdentity :seed="getOperatorSeed(selectedLog)" :name="getOperatorLabel(selectedLog)" :id-text="selectedLog.app_id || '全局'" />
+              <UserIdentity :seed="getOperatorSeed(selectedLog)" kind="admin" :name="getOperatorLabel(selectedLog)" :id-text="selectedLog.app_id || '全局'" />
             </div>
             <div class="space-y-1">
               <p class="text-muted-foreground">所属模块</p>
@@ -506,7 +507,7 @@
         <div v-if="selectedLog" class="hidden text-sm sm:block">
           <div class="divide-y divide-border/60">
             <div class="grid gap-x-8 gap-y-2 py-2 sm:grid-cols-2">
-              <div data-testid="operation-log-detail-operator" class="flex min-w-0 items-center gap-3"><span class="shrink-0 text-xs text-muted-foreground">操作人</span><div class="flex min-w-0 flex-1 items-center justify-between gap-2"><div class="flex min-w-0 items-center gap-2"><IdenticonAvatar :seed="getOperatorSeed(selectedLog)" size="xs" :label="`${getOperatorLabel(selectedLog)}头像`" /><span class="min-w-0 truncate text-sm font-medium">{{ getOperatorLabel(selectedLog) }}</span></div><span class="shrink-0 font-mono text-xs text-muted-foreground">{{ selectedLog.app_id || '全局' }}</span></div></div>
+              <div data-testid="operation-log-detail-operator" class="flex min-w-0 items-center gap-3"><span class="shrink-0 text-xs text-muted-foreground">操作人</span><div class="flex min-w-0 flex-1 items-center justify-between gap-2"><div class="flex min-w-0 items-center gap-2"><IdenticonAvatar :seed="getOperatorSeed(selectedLog)" kind="admin" size="xs" :label="`${getOperatorLabel(selectedLog)}头像`" /><span class="min-w-0 truncate text-sm font-medium">{{ getOperatorLabel(selectedLog) }}</span></div><span class="shrink-0 font-mono text-xs text-muted-foreground">{{ selectedLog.app_id || '全局' }}</span></div></div>
               <div class="flex min-w-0 items-baseline justify-between gap-3"><span class="shrink-0 text-xs text-muted-foreground">操作时间</span><span class="min-w-0 truncate text-right tabular-nums">{{ formatDateTime(selectedLog.created_at) }}</span></div>
               <div class="flex min-w-0 items-baseline justify-between gap-3"><span class="shrink-0 text-xs text-muted-foreground">所属模块</span><Badge variant="outline" :class="getModuleStyle(selectedLog.module)">{{ getModuleLabel(selectedLog.module) }}</Badge></div>
               <div class="flex min-w-0 items-baseline justify-between gap-3"><span class="shrink-0 text-xs text-muted-foreground">操作类型</span><span class="min-w-0 truncate text-right">{{ getActionLabel(selectedLog.action) }}</span></div>

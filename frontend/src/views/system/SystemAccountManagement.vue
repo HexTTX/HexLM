@@ -683,6 +683,7 @@ onMounted(loadAccounts);
                 >
                     <IdenticonAvatar
                         :seed="account.id || account.username"
+                        kind="admin"
                         size="sm"
                         :label="`${account.username || '账户'}头像`"
                         class="rounded-md shadow-sm"
@@ -784,6 +785,7 @@ onMounted(loadAccounts);
                 >
                     <IdenticonAvatar
                         :seed="account.id || account.username"
+                        kind="admin"
                         size="sm"
                         :label="`${account.username || '账户'}头像`"
                         class="rounded-md shadow-sm"
@@ -988,6 +990,7 @@ onMounted(loadAccounts);
                                         <div class="flex h-8 min-w-0 flex-1 items-center rounded-md border border-border/70 px-3">
                                             <IdenticonAvatar
                                                 :seed="selectedAccount.id || selectedAccount.username"
+                                                kind="admin"
                                                 size="xs"
                                                 :label="`${selectedAccount.username || '账户'}头像`"
                                                 class="mr-2 rounded-md"

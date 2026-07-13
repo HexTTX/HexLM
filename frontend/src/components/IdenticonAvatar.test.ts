@@ -34,4 +34,16 @@ describe('IdenticonAvatar', () => {
     expect(wrapper.find('[data-testid="identicon-placeholder"]').exists()).toBe(true)
     expect(wrapper.find('svg').attributes('aria-label')).toBe('未知用户')
   })
+
+  it('uses neutral shapes to distinguish identity layers', () => {
+    const admin = mount(IdenticonAvatar, { props: { seed: 'admin-1', kind: 'admin' } })
+    const agent = mount(IdenticonAvatar, { props: { seed: 'agent-1', kind: 'agent' } })
+    const user = mount(IdenticonAvatar, { props: { seed: 'user-1', kind: 'user' } })
+
+    expect(admin.classes()).toContain('rounded-md')
+    expect(agent.classes()).toContain('rounded-lg')
+    expect(user.classes()).toContain('rounded-full')
+    expect(admin.classes()).toContain('border-border/60')
+    expect(agent.classes()).not.toContain('border-amber-500/50')
+  })
 })

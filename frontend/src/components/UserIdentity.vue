@@ -3,6 +3,7 @@ import IdenticonAvatar from '@/components/IdenticonAvatar.vue';
 import { cn } from '@/lib/utils';
 
 type AvatarSize = 'xs' | 'sm' | 'md';
+type AvatarKind = 'admin' | 'agent' | 'user';
 
 const props = withDefaults(defineProps<{
     seed: string | number | null | undefined;
@@ -10,6 +11,7 @@ const props = withDefaults(defineProps<{
     idText?: string | number | null;
     idPrefix?: string;
     size?: AvatarSize;
+    kind?: AvatarKind;
     class?: string;
     nameClass?: string;
     idClass?: string;
@@ -18,6 +20,7 @@ const props = withDefaults(defineProps<{
     idText: '',
     idPrefix: '',
     size: 'sm',
+    kind: 'user',
 });
 </script>
 
@@ -26,6 +29,7 @@ const props = withDefaults(defineProps<{
         <IdenticonAvatar
             :seed="seed"
             :size="size"
+            :kind="kind"
             :label="`${name || idText || '未知用户'}头像`"
         />
         <div class="min-w-0">

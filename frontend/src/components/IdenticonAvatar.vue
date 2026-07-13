@@ -3,14 +3,17 @@ import { computed } from 'vue';
 import { cn } from '@/lib/utils';
 
 type AvatarSize = 'xs' | 'sm' | 'md';
+type AvatarKind = 'admin' | 'agent' | 'user';
 
 const props = withDefaults(defineProps<{
     seed: string | number | null | undefined;
     size?: AvatarSize;
+    kind?: AvatarKind;
     label?: string;
     class?: string;
 }>(), {
     size: 'sm',
+    kind: 'user',
     label: '用户头像',
 });
 
@@ -60,49 +63,57 @@ const sizeClass = computed(() => ({
 
 const fillColor = computed(() => `hsl(${hue.value}, 70%, 44%)`);
 const backgroundColor = computed(() => `hsl(${hue.value}, 70%, 94%)`);
+const kindClass = computed(() => ({
+    admin: 'rounded-md',
+    agent: 'rounded-lg',
+    user: 'rounded-full',
+}[props.kind]));
 </script>
 
 <template>
     <span
         :class="cn(
-            'inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full border border-border/60 bg-muted/40',
+            'relative inline-flex shrink-0 items-center justify-center border border-border/60 bg-muted/40',
             sizeClass,
+            kindClass,
             props.class
         )"
     >
-        <svg
-            v-if="hasSeed"
-            viewBox="0 0 5 5"
-            role="img"
-            :aria-label="label"
-            class="h-full w-full"
-            shape-rendering="crispEdges"
-            :style="{ backgroundColor }"
-        >
-            <rect
-                v-for="cell in cells"
-                :key="`${cell.x}-${cell.y}`"
-                :x="cell.x"
-                :y="cell.y"
-                width="1"
-                height="1"
-                :fill="cell.on ? fillColor : 'transparent'"
-                :data-identicon-cell="cell.on ? 'on' : 'off'"
-            />
-        </svg>
-        <svg
-            v-else
-            data-testid="identicon-placeholder"
-            viewBox="0 0 5 5"
-            role="img"
-            :aria-label="label"
-            class="h-full w-full bg-muted"
-            shape-rendering="crispEdges"
-        >
-            <rect x="1" y="1" width="1" height="1" class="fill-muted-foreground/40" />
-            <rect x="3" y="1" width="1" height="1" class="fill-muted-foreground/40" />
-            <rect x="2" y="2" width="1" height="1" class="fill-muted-foreground/30" />
-            <rect x="1" y="3" width="3" height="1" class="fill-muted-foreground/30" />
-        </svg>
+        <span class="absolute inset-0 overflow-hidden rounded-[inherit]">
+            <svg
+                v-if="hasSeed"
+                viewBox="0 0 5 5"
+                role="img"
+                :aria-label="label"
+                class="h-full w-full"
+                shape-rendering="crispEdges"
+                :style="{ backgroundColor }"
+            >
+                <rect
+                    v-for="cell in cells"
+                    :key="`${cell.x}-${cell.y}`"
+                    :x="cell.x"
+                    :y="cell.y"
+                    width="1"
+                    height="1"
+                    :fill="cell.on ? fillColor : 'transparent'"
+                    :data-identicon-cell="cell.on ? 'on' : 'off'"
+                />
+            </svg>
+            <svg
+                v-else
+                data-testid="identicon-placeholder"
+                viewBox="0 0 5 5"
+                role="img"
+                :aria-label="label"
+                class="h-full w-full bg-muted"
+                shape-rendering="crispEdges"
+            >
+                <rect x="1" y="1" width="1" height="1" class="fill-muted-foreground/40" />
+                <rect x="3" y="1" width="1" height="1" class="fill-muted-foreground/40" />
+                <rect x="2" y="2" width="1" height="1" class="fill-muted-foreground/30" />
+                <rect x="1" y="3" width="3" height="1" class="fill-muted-foreground/30" />
+            </svg>
+        </span>
     </span>
 </template>

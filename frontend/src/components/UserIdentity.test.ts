@@ -10,11 +10,13 @@ describe('UserIdentity', () => {
         seed: 'user-1',
         name: 'alpha',
         idText: 'user-1',
-        idPrefix: 'ID:'
+        idPrefix: 'ID:',
+        kind: 'agent'
       }
     })
 
     expect(wrapper.findComponent(IdenticonAvatar).props('seed')).toBe('user-1')
+    expect(wrapper.findComponent(IdenticonAvatar).props('kind')).toBe('agent')
     expect(wrapper.text()).toContain('alpha')
     expect(wrapper.text()).toContain('ID: user-1')
   })

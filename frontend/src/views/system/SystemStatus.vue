@@ -521,6 +521,7 @@ onUnmounted(() => {
                 >
                     <IdenticonAvatar
                         :seed="userStore.user?.id || userStore.user?.username || 'user'"
+                        :kind="isAgent ? 'agent' : 'admin'"
                         :label="`${userStore.user?.username || '用户'}头像`"
                         size="sm"
                     />

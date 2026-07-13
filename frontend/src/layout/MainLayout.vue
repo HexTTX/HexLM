@@ -233,6 +233,7 @@ const breadcrumbChain = computed(() => {
                <div :class="cn('w-full flex items-center transition-all cursor-pointer hover:opacity-80 rounded-md p-1 hover:bg-secondary/50', isCollapsed ? 'justify-center' : '')">
                 <IdenticonAvatar
                   :seed="userStore.user?.id || userStore.user?.username || 'admin'"
+                  kind="admin"
                   :label="`${userStore.user?.username || 'Admin'}头像`"
                   size="sm"
                 />
