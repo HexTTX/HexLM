@@ -7,6 +7,7 @@ import { cn } from '@/lib/utils';
 interface RequestHistory {
     id: number;
     method: string;
+    name?: string;
     path: string;
     actualPath?: string;
     actualBody?: string;
@@ -63,6 +64,7 @@ const methodColors: Record<string, { text: string; bg: string }> = {
                 <div
                     v-for="item in requestHistory"
                     :key="item.id"
+                    data-testid="docs-history-item"
                     role="button"
                     tabindex="0"
                     class="w-full cursor-pointer p-2 rounded-lg hover:bg-muted/50 transition-colors text-left group"
@@ -75,16 +77,14 @@ const methodColors: Record<string, { text: string; bg: string }> = {
                             <Badge :class="cn('text-[8px]', methodColors[item.method]?.bg || '', methodColors[item.method]?.text || '')">
                                 {{ item.method }}
                             </Badge>
+                            <span v-if="item.name" class="max-w-24 truncate text-[10px] font-medium text-foreground">
+                                {{ item.name }}
+                            </span>
                             <Badge v-if="(item.count || 1) > 1" variant="secondary" class="text-[8px]">
                                 x{{ item.count }}
                             </Badge>
                         </div>
                         <div class="flex items-center space-x-1">
-                            <component
-                                :is="item.status === 'success' ? CheckCircle : XCircle"
-                                :class="cn('w-3 h-3', item.status === 'success' ? 'text-green-500' : 'text-red-500')"
-                            />
-                            <span class="text-[10px] text-muted-foreground">{{ item.statusCode }} / {{ item.time }}ms</span>
                             <TooltipButton
                                 label="删除历史"
                                 variant="ghost"
@@ -96,37 +96,42 @@ const methodColors: Record<string, { text: string; bg: string }> = {
                             </TooltipButton>
                         </div>
                     </div>
-                    <p class="text-xs font-mono truncate">{{ item.path }}</p>
-                    <p
-                        v-if="item.actualPath && item.actualPath !== item.path"
-                        class="mt-0.5 text-[10px] font-mono text-muted-foreground truncate"
-                    >
-                        实发 {{ item.actualPath }}
-                    </p>
-                    <div
-                        v-if="item.headers || item.actualBody"
-                        class="mt-1 flex flex-wrap items-center gap-1 text-[10px] text-muted-foreground"
-                    >
-                        <span
-                            v-if="item.transport"
-                            class="rounded bg-muted px-1 py-0.5"
-                        >
-                            {{ item.transport === 'api' ? '管理客户端' : '原始客户端' }}
-                        </span>
-                        <span
-                            v-if="item.headers"
-                            class="rounded bg-muted px-1 py-0.5"
-                        >
-                            {{ Object.keys(item.headers).length }} headers
-                        </span>
-                        <span
-                            v-if="item.actualBody"
-                            class="rounded bg-muted px-1 py-0.5"
-                        >
-                            body {{ item.actualBody.length }}B
-                        </span>
+                    <div data-testid="docs-history-item-path-row" class="flex min-w-0 items-center justify-between gap-2">
+                        <p class="min-w-0 truncate font-mono text-xs">{{ item.path }}</p>
+                        <div class="flex shrink-0 items-center gap-1">
+                            <component
+                                :is="item.status === 'success' ? CheckCircle : XCircle"
+                                :class="cn('h-3 w-3', item.status === 'success' ? 'text-green-500' : 'text-red-500')"
+                            />
+                            <span class="text-[10px] text-muted-foreground">{{ item.statusCode }} / {{ item.time }}ms</span>
+                        </div>
                     </div>
-                    <p class="text-[10px] text-muted-foreground mt-0.5">{{ item.timestamp }}</p>
+                    <div
+                        data-testid="docs-history-item-meta"
+                        class="mt-1 flex items-center justify-between gap-2 text-[10px] text-muted-foreground"
+                    >
+                        <div class="flex min-w-0 flex-wrap items-center gap-1">
+                            <span
+                                v-if="item.transport"
+                                class="rounded bg-muted px-1 py-0.5"
+                            >
+                                {{ item.transport === 'api' ? '管理客户端' : '原始客户端' }}
+                            </span>
+                            <span
+                                v-if="item.headers"
+                                class="rounded bg-muted px-1 py-0.5"
+                            >
+                                {{ Object.keys(item.headers).length }} headers
+                            </span>
+                            <span
+                                v-if="item.actualBody"
+                                class="rounded bg-muted px-1 py-0.5"
+                            >
+                                body {{ item.actualBody.length }}B
+                            </span>
+                        </div>
+                        <span class="shrink-0">{{ item.timestamp }}</span>
+                    </div>
                 </div>
             </div>
         </div>

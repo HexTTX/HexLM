@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed } from 'vue';
-import { CheckCircle, ChevronLeft, ChevronRight, History, XCircle } from 'lucide-vue-next';
+import { computed, ref, watch } from 'vue';
+import { CheckCircle, ChevronDown, ChevronLeft, ChevronRight, History, XCircle } from 'lucide-vue-next';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Button, TooltipButton } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
 
 interface RequestHistorySnapshot {
@@ -18,6 +19,8 @@ interface RequestHistorySnapshot {
     time: number;
     responseBody?: string;
     responseDecryptNotice?: string;
+    requestPayloadEncoding?: 'plaintext' | 'ciphertext';
+    responsePayloadEncoding?: 'plaintext' | 'ciphertext';
     timestamp: string;
 }
 
@@ -63,6 +66,41 @@ const historyDetailTabModel = computed({
     get: () => props.historyDetailTab,
     set: (value: 'request' | 'response') => emit('update:historyDetailTab', value),
 });
+
+const actualPath = computed(() =>
+    props.selectedHistorySnapshot?.actualPath || props.selectedHistoryDetail?.path || ''
+);
+const hasPathDifference = computed(() =>
+    !!props.selectedHistoryDetail && actualPath.value !== props.selectedHistoryDetail.path
+);
+const isRequestBodyEmpty = computed(() =>
+    !props.selectedHistoryDetail?.body?.trim() && !props.selectedHistorySnapshot?.actualBody?.trim()
+);
+const requestPayloadEncoding = computed(() => {
+    const snapshot = props.selectedHistorySnapshot;
+    if (!snapshot) {
+        return 'plaintext';
+    }
+
+    return snapshot.requestPayloadEncoding
+        || (Object.keys(snapshot.headers || {}).some(key => key.toLowerCase() === 'x-sign') ? 'ciphertext' : 'plaintext');
+});
+const responsePayloadEncoding = computed(() => {
+    const snapshot = props.selectedHistorySnapshot;
+    if (!snapshot) {
+        return 'plaintext';
+    }
+
+    return snapshot.responsePayloadEncoding
+        || (snapshot.responseDecryptNotice?.startsWith('已自动解密') ? 'ciphertext' : 'plaintext');
+});
+const requestBodyDetailsOpen = ref(false);
+
+watch(() => props.open, (open) => {
+    if (open) {
+        requestBodyDetailsOpen.value = false;
+    }
+});
 </script>
 
 <template>
@@ -78,10 +116,38 @@ const historyDetailTabModel = computed({
             </DialogHeader>
 
             <div v-if="selectedHistoryDetail && selectedHistorySnapshot" class="space-y-4">
-                <div>
+                <div class="flex flex-wrap items-center justify-between gap-3">
                     <DialogDescription class="text-xs leading-5">
                         查看本次请求的路径、协议头、请求体、响应结果和实发快照。
                     </DialogDescription>
+                    <div data-testid="docs-history-protocol-status" class="grid h-7 w-full grid-cols-2 gap-1 md:w-[calc((100%-2.25rem)/4)]">
+                        <TooltipProvider>
+                            <Tooltip>
+                                <TooltipTrigger as-child>
+                                    <span class="relative">
+                                        <span
+                                            data-testid="docs-history-request-status"
+                                            :class="requestPayloadEncoding === 'ciphertext' ? 'bg-green-500' : 'bg-orange-500'"
+                                            class="absolute inset-x-0 bottom-0 h-0.5"
+                                        />
+                                    </span>
+                                </TooltipTrigger>
+                                <TooltipContent>请求{{ requestPayloadEncoding === 'ciphertext' ? '密文' : '明文' }}</TooltipContent>
+                            </Tooltip>
+                            <Tooltip>
+                                <TooltipTrigger as-child>
+                                    <span class="relative">
+                                        <span
+                                            data-testid="docs-history-response-status"
+                                            :class="responsePayloadEncoding === 'ciphertext' ? 'bg-green-500' : 'bg-orange-500'"
+                                            class="absolute inset-x-0 bottom-0 h-0.5"
+                                        />
+                                    </span>
+                                </TooltipTrigger>
+                                <TooltipContent>响应{{ responsePayloadEncoding === 'ciphertext' ? '密文' : '明文' }}</TooltipContent>
+                            </Tooltip>
+                        </TooltipProvider>
+                    </div>
                 </div>
 
                 <div class="grid grid-cols-2 gap-3 md:grid-cols-4">
@@ -131,74 +197,82 @@ const historyDetailTabModel = computed({
                 </div>
 
                 <div v-if="historyDetailTabModel === 'request'" class="space-y-4">
-                    <div class="grid gap-3 md:grid-cols-2">
-                        <div class="space-y-2">
-                            <Label class="text-xs text-muted-foreground">请求路径</Label>
-                            <pre class="max-h-28 overflow-auto rounded-lg bg-zinc-950 p-3 text-xs text-zinc-100 whitespace-pre-wrap break-all"><code>{{ selectedHistoryDetail.path }}</code></pre>
+                    <div class="space-y-2">
+                        <div data-testid="docs-history-path-heading" class="flex min-w-0 items-center justify-between gap-3">
+                            <Label class="shrink-0 text-xs text-muted-foreground">{{ hasPathDifference ? '实发路径' : '请求路径' }}</Label>
+                            <p v-if="hasPathDifference" class="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
+                                <span class="shrink-0">原始路径</span>
+                                <code class="min-w-0 truncate font-mono">{{ selectedHistoryDetail.path }}</code>
+                            </p>
                         </div>
-                        <div class="space-y-2">
-                            <Label class="text-xs text-muted-foreground">实发路径</Label>
-                            <pre class="max-h-28 overflow-auto rounded-lg bg-zinc-950 p-3 text-xs text-zinc-100 whitespace-pre-wrap break-all"><code>{{ selectedHistorySnapshot.actualPath || selectedHistoryDetail.path }}</code></pre>
-                        </div>
+                        <pre data-testid="docs-history-actual-path" class="max-h-28 overflow-auto rounded-lg border border-border/70 bg-muted/40 p-3 text-xs text-foreground whitespace-pre-wrap break-all"><code>{{ actualPath }}</code></pre>
                     </div>
 
-                    <div class="grid gap-3 md:grid-cols-2">
+                    <div v-if="isRequestBodyEmpty" class="flex items-center justify-between border-y border-border/60 py-1.5">
+                        <Label class="text-xs text-muted-foreground">请求体</Label>
+                        <Button
+                            data-testid="docs-history-body-toggle"
+                            variant="ghost"
+                            size="icon"
+                            class="h-7 w-7"
+                            :aria-expanded="requestBodyDetailsOpen"
+                            aria-label="展开请求体"
+                            @click="requestBodyDetailsOpen = !requestBodyDetailsOpen"
+                        >
+                            <ChevronDown class="h-3.5 w-3.5" :class="requestBodyDetailsOpen && 'rotate-180'" />
+                        </Button>
+                    </div>
+
+                    <div v-if="!isRequestBodyEmpty || requestBodyDetailsOpen" class="grid gap-3 md:grid-cols-2">
                         <div class="space-y-2">
                             <Label class="text-xs text-muted-foreground">原始请求体</Label>
-                            <pre class="max-h-44 overflow-auto rounded-lg bg-zinc-950 p-3 text-xs text-zinc-100 whitespace-pre-wrap break-all"><code>{{ formatHistoryDetailValue(selectedHistoryDetail.body) }}</code></pre>
+                            <pre class="max-h-44 overflow-auto rounded-lg border border-border/70 bg-muted/40 p-3 text-xs text-foreground whitespace-pre-wrap break-all"><code>{{ formatHistoryDetailValue(selectedHistoryDetail.body) }}</code></pre>
                         </div>
                         <div class="space-y-2">
                             <Label class="text-xs text-muted-foreground">实发请求体</Label>
-                            <pre class="max-h-44 overflow-auto rounded-lg bg-zinc-950 p-3 text-xs text-zinc-100 whitespace-pre-wrap break-all"><code>{{ formatHistoryDetailValue(selectedHistorySnapshot.actualBody) }}</code></pre>
+                            <pre class="max-h-44 overflow-auto rounded-lg border border-border/70 bg-muted/40 p-3 text-xs text-foreground whitespace-pre-wrap break-all"><code>{{ formatHistoryDetailValue(selectedHistorySnapshot.actualBody) }}</code></pre>
                         </div>
                     </div>
 
                     <div class="space-y-2">
                         <Label class="text-xs text-muted-foreground">请求头</Label>
-                        <pre class="max-h-44 overflow-auto rounded-lg bg-zinc-950 p-3 text-xs text-zinc-100 whitespace-pre-wrap break-all"><code>{{ formatHistoryDetailValue(selectedHistorySnapshot.headers) }}</code></pre>
+                        <pre class="max-h-44 overflow-auto rounded-lg border border-border/70 bg-muted/40 p-3 text-xs text-foreground whitespace-pre-wrap break-all"><code>{{ formatHistoryDetailValue(selectedHistorySnapshot.headers) }}</code></pre>
                     </div>
                 </div>
 
                 <div v-else class="space-y-2">
-                    <div v-if="selectedHistorySnapshot.responseDecryptNotice" class="rounded-lg border border-blue-500/30 bg-blue-500/5 px-3 py-2 text-xs text-blue-600 dark:text-blue-400">
-                        {{ selectedHistorySnapshot.responseDecryptNotice }}
-                    </div>
                     <Label class="text-xs text-muted-foreground">响应结果</Label>
-                    <pre class="max-h-[22rem] overflow-auto rounded-lg bg-zinc-950 p-3 text-xs text-zinc-100 whitespace-pre-wrap break-all"><code>{{ formatHistoryDetailValue(selectedHistorySnapshot.responseBody || '无响应快照') }}</code></pre>
+                    <pre class="max-h-[22rem] overflow-auto rounded-lg border border-border/70 bg-muted/40 p-3 text-xs text-foreground whitespace-pre-wrap break-all"><code>{{ formatHistoryDetailValue(selectedHistorySnapshot.responseBody || '无响应快照') }}</code></pre>
                 </div>
 
-                <div class="flex flex-wrap items-center gap-2 text-[10px] text-muted-foreground">
-                    <span class="rounded bg-muted px-2 py-1">{{ selectedHistorySnapshot.transport === 'api' ? '管理客户端' : '原始客户端' }}</span>
-                    <span v-if="(selectedHistoryDetail.count || 1) > 1" class="rounded bg-muted px-2 py-1">重复 {{ selectedHistoryDetail.count }} 次</span>
-                    <span class="rounded bg-muted px-2 py-1">{{ selectedHistorySnapshot.timestamp }}</span>
+                <div data-testid="docs-history-detail-meta" class="flex items-center justify-between gap-3 text-[10px] text-muted-foreground">
+                    <span class="rounded bg-muted px-2 py-1">{{ historyDetailPositionLabel }}</span>
+                    <div class="flex min-w-0 items-center gap-2">
+                        <span class="shrink-0">{{ selectedHistorySnapshot.timestamp }}</span>
+                        <span class="rounded bg-muted px-2 py-1">{{ selectedHistorySnapshot.transport === 'api' ? '管理客户端' : '原始客户端' }}</span>
+                        <TooltipButton
+                            v-if="canViewOlderHistory"
+                            label="上一条"
+                            variant="ghost"
+                            size="icon"
+                            class="h-6 w-6"
+                            @click="emit('show-older-history')"
+                        >
+                            <ChevronLeft class="h-3.5 w-3.5" />
+                        </TooltipButton>
+                        <TooltipButton
+                            v-if="canViewNewerHistory"
+                            label="下一条"
+                            variant="ghost"
+                            size="icon"
+                            class="h-6 w-6"
+                            @click="emit('show-newer-history')"
+                        >
+                            <ChevronRight class="h-3.5 w-3.5" />
+                        </TooltipButton>
+                    </div>
                 </div>
             </div>
-
-            <DialogFooter class="flex-row items-center justify-between gap-3 sm:justify-between">
-                <span class="text-xs text-muted-foreground">{{ historyDetailPositionLabel }}</span>
-                <div class="flex items-center gap-2">
-                    <Button
-                        v-if="canViewOlderHistory"
-                        variant="outline"
-                        size="sm"
-                        class="h-8 text-xs"
-                        @click="emit('show-older-history')"
-                    >
-                        <ChevronLeft class="mr-1 h-3.5 w-3.5" />
-                        上一条
-                    </Button>
-                    <Button
-                        v-if="canViewNewerHistory"
-                        variant="outline"
-                        size="sm"
-                        class="h-8 text-xs"
-                        @click="emit('show-newer-history')"
-                    >
-                        下一条
-                        <ChevronRight class="ml-1 h-3.5 w-3.5" />
-                    </Button>
-                </div>
-            </DialogFooter>
         </DialogContent>
     </Dialog>
 </template>

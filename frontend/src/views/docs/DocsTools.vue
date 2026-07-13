@@ -50,6 +50,7 @@ interface RequestHistory {
     method: string;
     path: string;
     body?: string;
+    name?: string;
     actualPath?: string;
     actualBody?: string;
     headers?: Record<string, string>;
@@ -1192,6 +1193,7 @@ const addToHistory = (status: 'success' | 'error', statusCode: number, snapshot?
         id: nextId,
         method: selectedMethod.value,
         path: trimmedPath.value,
+        name: matchedApiItem.value?.name,
         body: canEditBody(selectedMethod.value) ? requestBody.value : '',
         actualPath: snapshot?.path,
         actualBody: snapshot?.body,
@@ -1213,6 +1215,9 @@ const addToHistory = (status: 'success' | 'error', statusCode: number, snapshot?
         latestItem &&
         latestItem.method === nextItem.method &&
         latestItem.path === nextItem.path &&
+        if (!latestItem.name && nextItem.name) {
+            latestItem.name = nextItem.name;
+        }
         (latestItem.body || '') === (nextItem.body || '')
     ) {
         const snapshots = Array.isArray(latestItem.snapshots) && latestItem.snapshots.length > 0
