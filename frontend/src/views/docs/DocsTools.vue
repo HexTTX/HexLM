@@ -11,6 +11,7 @@ import { useAppStore } from '@/stores/app';
 import api, { docsApi, toolApi } from '@/lib/axios';
 import { formatHttpErrorResponse, getErrorStatus } from '@/utils/errors';
 import {
+    base64ToBytes,
     createX25519KeyPair,
     decryptLightweightBody,
     decryptX25519Body,
@@ -30,6 +31,7 @@ const appStore = useAppStore();
 type ApiScope = 'client' | 'admin';
 type ClientEncryptionMode = 'plain' | 'stone' | 'lightweight' | 'static' | 'dynamic';
 type ToolProgressType = 'info' | 'success' | 'warning' | 'error' | 'processing';
+type PayloadEncoding = 'plaintext' | 'ciphertext';
 
 interface RequestHistorySnapshot {
     id: number;
@@ -42,15 +44,17 @@ interface RequestHistorySnapshot {
     time: number;
     responseBody?: string;
     responseDecryptNotice?: string;
+    requestPayloadEncoding?: PayloadEncoding;
+    responsePayloadEncoding?: PayloadEncoding;
     timestamp: string;
 }
 
 interface RequestHistory {
     id: number;
     method: string;
+    name?: string;
     path: string;
     body?: string;
-    name?: string;
     actualPath?: string;
     actualBody?: string;
     headers?: Record<string, string>;
@@ -61,6 +65,8 @@ interface RequestHistory {
     time: number;
     responseBody?: string;
     responseDecryptNotice?: string;
+    requestPayloadEncoding?: PayloadEncoding;
+    responsePayloadEncoding?: PayloadEncoding;
     timestamp: string;
     snapshots?: RequestHistorySnapshot[];
 }
@@ -181,6 +187,8 @@ const responseStatus = ref<'success' | 'error' | null>(null);
 const responseStatusCode = ref<number>(0);
 const responseTime = ref<number>(0);
 const responseDecryptNotice = ref('');
+const requestPayloadEncoding = ref<PayloadEncoding | null>(null);
+const responsePayloadEncoding = ref<PayloadEncoding | null>(null);
 const isLoading = ref(false);
 const toolProgress = ref<ToolProgressState>({
     visible: false,
@@ -203,6 +211,8 @@ const createHistorySnapshot = (item: RequestHistory): RequestHistorySnapshot => 
     time: item.time,
     responseBody: item.responseBody,
     responseDecryptNotice: item.responseDecryptNotice,
+    requestPayloadEncoding: item.requestPayloadEncoding,
+    responsePayloadEncoding: item.responsePayloadEncoding,
     timestamp: item.timestamp,
 });
 
@@ -218,6 +228,8 @@ const applyHistorySnapshot = (item: RequestHistory, snapshot: RequestHistorySnap
     time: snapshot.time,
     responseBody: snapshot.responseBody,
     responseDecryptNotice: snapshot.responseDecryptNotice,
+    requestPayloadEncoding: snapshot.requestPayloadEncoding,
+    responsePayloadEncoding: snapshot.responsePayloadEncoding,
     timestamp: snapshot.timestamp,
 });
 
@@ -649,12 +661,48 @@ const canEditBody = (method: string) => ['POST', 'PUT', 'DELETE'].includes(metho
 const stringifySnapshotBody = (body: unknown) =>
     body === undefined ? '' : typeof body === 'string' ? body : JSON.stringify(body, null, 2);
 
-const parseJsonForDisplay = (value: string) => {
+const tryFormatJsonForDisplay = (value: string) => {
     try {
         return JSON.stringify(JSON.parse(value), null, 2);
     } catch {
-        return value;
+        return null;
     }
+};
+
+const parseJsonForDisplay = (value: string) => tryFormatJsonForDisplay(value) || value;
+
+const detectPlaintextResponse = (data: unknown) => {
+    if (typeof data !== 'string') {
+        return JSON.stringify(data, null, 2);
+    }
+
+    const directJson = tryFormatJsonForDisplay(data);
+    if (directJson) {
+        return directJson;
+    }
+
+    try {
+        const base64Json = tryFormatJsonForDisplay(new TextDecoder().decode(base64ToBytes(data)));
+        return base64Json || null;
+    } catch {
+        return null;
+    }
+};
+
+const getResponsePayloadEncoding = (response: { data: unknown; headers?: unknown }): PayloadEncoding => {
+    const isEncryptedResponse = getResponseHeader(response.headers, 'x-encrypted').toLowerCase() === 'true';
+    return isEncryptedResponse && !detectPlaintextResponse(response.data) ? 'ciphertext' : 'plaintext';
+};
+
+const updateRequestPayloadEncoding = (snapshot?: RequestSnapshot) => {
+    const encryptedMode = clientEncryptionMode.value === 'lightweight'
+        || clientEncryptionMode.value === 'static'
+        || clientEncryptionMode.value === 'dynamic';
+    requestPayloadEncoding.value = snapshot?.transport === 'toolApi'
+        && isClientAuthPath(snapshot.path)
+        && encryptedMode
+        ? 'ciphertext'
+        : 'plaintext';
 };
 
 const formatHistoryDetailValue = (value: unknown) => {
@@ -864,6 +912,12 @@ const formatResponseData = async (response: { data: unknown; headers?: unknown }
         return JSON.stringify(response.data, null, 2);
     }
 
+    const plaintextResponse = detectPlaintextResponse(response.data);
+    if (plaintextResponse) {
+        responseDecryptNotice.value = '响应头标记为加密，但正文为明文，未执行自动解密';
+        return plaintextResponse;
+    }
+
     if (responseMode === 'lightweight') {
         const versionKey = selectedClientVersionKey.value;
         if (!versionKey) {
@@ -1067,6 +1121,8 @@ const sendRequest = async () => {
     responseStatusCode.value = 0;
     responseTime.value = 0;
     responseDecryptNotice.value = '';
+    requestPayloadEncoding.value = null;
+    responsePayloadEncoding.value = null;
     lastClientCryptoContext.value = null;
 
     const startTime = Date.now();
@@ -1160,6 +1216,8 @@ const sendRequest = async () => {
         responseTime.value = endTime - startTime;
         responseStatus.value = 'success';
         responseStatusCode.value = response.status;
+        updateRequestPayloadEncoding(snapshot);
+        responsePayloadEncoding.value = getResponsePayloadEncoding(response);
         responseData.value = await formatResponseData(response);
         captureClientSessionToken(responseData.value);
         showToolProgress('请求完成', 'success');
@@ -1171,9 +1229,13 @@ const sendRequest = async () => {
         responseTime.value = endTime - startTime;
         responseStatus.value = 'error';
         responseStatusCode.value = getErrorStatus(error) || 0;
+        updateRequestPayloadEncoding(snapshot);
 
         // 格式化错误响应；加密错误响应也尽量按客户端协议解密。
         const encryptedErrorResponse = getErrorResponseForDecryption(error);
+        responsePayloadEncoding.value = encryptedErrorResponse
+            ? getResponsePayloadEncoding(encryptedErrorResponse)
+            : 'plaintext';
         responseData.value = encryptedErrorResponse
             ? await formatResponseData(encryptedErrorResponse)
             : formatHttpErrorResponse(error);
@@ -1192,8 +1254,8 @@ const addToHistory = (status: 'success' | 'error', statusCode: number, snapshot?
     const nextItem: RequestHistory = {
         id: nextId,
         method: selectedMethod.value,
-        path: trimmedPath.value,
         name: matchedApiItem.value?.name,
+        path: trimmedPath.value,
         body: canEditBody(selectedMethod.value) ? requestBody.value : '',
         actualPath: snapshot?.path,
         actualBody: snapshot?.body,
@@ -1205,6 +1267,8 @@ const addToHistory = (status: 'success' | 'error', statusCode: number, snapshot?
         time: responseTime.value,
         responseBody: responseData.value || '',
         responseDecryptNotice: responseDecryptNotice.value || '',
+        requestPayloadEncoding: requestPayloadEncoding.value || undefined,
+        responsePayloadEncoding: responsePayloadEncoding.value || undefined,
         timestamp: nextTimestamp
     };
     const nextSnapshot = createHistorySnapshot(nextItem);
@@ -1215,11 +1279,11 @@ const addToHistory = (status: 'success' | 'error', statusCode: number, snapshot?
         latestItem &&
         latestItem.method === nextItem.method &&
         latestItem.path === nextItem.path &&
+        (latestItem.body || '') === (nextItem.body || '')
+    ) {
         if (!latestItem.name && nextItem.name) {
             latestItem.name = nextItem.name;
         }
-        (latestItem.body || '') === (nextItem.body || '')
-    ) {
         const snapshots = Array.isArray(latestItem.snapshots) && latestItem.snapshots.length > 0
             ? latestItem.snapshots
             : [createHistorySnapshot(latestItem)];
@@ -1446,7 +1510,8 @@ onUnmounted(() => {
                     :response-status="responseStatus"
                     :response-status-code="responseStatusCode"
                     :response-time="responseTime"
-                    :response-decrypt-notice="responseDecryptNotice"
+                    :request-payload-encoding="requestPayloadEncoding"
+                    :response-payload-encoding="responsePayloadEncoding"
                     :is-loading="isLoading"
                     @copy-response="copyResponse"
                 />

@@ -10,7 +10,8 @@ defineProps<{
     responseStatus: 'success' | 'error' | null;
     responseStatusCode: number;
     responseTime: number;
-    responseDecryptNotice: string;
+    requestPayloadEncoding: 'plaintext' | 'ciphertext' | null;
+    responsePayloadEncoding: 'plaintext' | 'ciphertext' | null;
     isLoading: boolean;
 }>();
 
@@ -42,15 +43,34 @@ const emit = defineEmits<{
                         <Clock class="w-3 h-3 inline mr-1" />{{ responseTime }}ms
                     </span>
                 </div>
-                <Button
-                    v-if="responseData"
-                    variant="outline"
-                    size="sm"
-                    class="h-7 text-xs"
-                    @click="emit('copy-response')"
-                >
-                    <Copy class="w-3 h-3 mr-1" /> 复制
-                </Button>
+                <div v-if="responseData" class="flex items-stretch gap-2">
+                    <div data-testid="docs-response-protocol-status" class="flex h-7 items-stretch gap-1">
+                        <span class="relative flex items-center px-2 text-xs text-muted-foreground" :title="`请求${requestPayloadEncoding === 'ciphertext' ? '密文' : '明文'}`">
+                            请求
+                            <span
+                                data-testid="docs-response-request-status"
+                                :class="requestPayloadEncoding === 'ciphertext' ? 'bg-green-500' : 'bg-orange-500'"
+                                class="absolute inset-x-0 bottom-0 h-0.5"
+                            />
+                        </span>
+                        <span class="relative flex items-center px-2 text-xs text-muted-foreground" :title="`响应${responsePayloadEncoding === 'ciphertext' ? '密文' : '明文'}`">
+                            响应
+                            <span
+                                data-testid="docs-response-response-status"
+                                :class="responsePayloadEncoding === 'ciphertext' ? 'bg-green-500' : 'bg-orange-500'"
+                                class="absolute inset-x-0 bottom-0 h-0.5"
+                            />
+                        </span>
+                    </div>
+                    <Button
+                        variant="outline"
+                        size="sm"
+                        class="h-7 text-xs"
+                        @click="emit('copy-response')"
+                    >
+                        <Copy class="w-3 h-3 mr-1" /> 复制
+                    </Button>
+                </div>
             </div>
 
             <div v-if="isLoading" class="h-48 flex items-center justify-center">
