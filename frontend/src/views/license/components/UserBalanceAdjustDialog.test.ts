@@ -80,13 +80,15 @@ describe('UserBalanceAdjustDialog', () => {
     expect(exactButtonByText(wrapper, '确认扣除').attributes('disabled')).toBeDefined()
   })
 
-  it('uses a flat desktop workbench section', () => {
+  it('uses compact desktop rows for balance adjustments', () => {
     const wrapper = mountBalanceDialog()
 
+    expect(wrapper.get('[data-testid="user-balance-adjust-top-row"]').classes()).toContain('sm:grid-cols-[minmax(0,1fr)_190px]')
+    expect(wrapper.get('[data-testid="user-balance-adjust-action-row"]').classes()).toContain('sm:flex-row')
+    expect(wrapper.get('[data-testid="user-balance-adjust-actions"]').classes()).toEqual(expect.arrayContaining(['sm:ml-auto', 'sm:shrink-0']))
     expect(wrapper.get('[data-testid="user-balance-adjust-section"]').classes()).toEqual(expect.arrayContaining([
       'sm:rounded-none',
-      'sm:border-x-0',
-      'sm:border-t',
+      'sm:border-0',
       'sm:bg-transparent'
     ]))
     expect(wrapper.get('[data-testid="user-balance-adjust-desktop-heading"]').classes()).toContain('sm:block')

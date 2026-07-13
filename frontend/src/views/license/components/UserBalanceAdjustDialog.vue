@@ -2,7 +2,7 @@
 import { computed } from 'vue';
 import { Clock, Loader2, Minus, Plus, Zap } from 'lucide-vue-next';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { dialogInputClass } from '@/lib/dialogFormStyles';
@@ -74,47 +74,48 @@ const setAmount = (value: string | number) => {
                 <DialogDescription class="hidden sm:block">批量调整所选用户的账户权益。</DialogDescription>
             </DialogHeader>
             <div class="max-h-[72vh] space-y-3 overflow-y-auto pr-1 sm:space-y-5">
-                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 sm:space-y-2 sm:rounded-none sm:border-0 sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-0">
-                    <p class="hidden text-xs font-semibold text-muted-foreground sm:block">操作对象</p>
-                    <p class="text-sm text-muted-foreground">
-                        将对 <span class="font-bold text-foreground">{{ selectedCount }}</span> 个用户执行{{ actionLabel }}操作
-                    </p>
-                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary sm:hidden">
-                        操作对象
-                    </span>
-                </div>
-                <div data-testid="user-balance-adjust-section" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 space-y-2 sm:rounded-none sm:border-x-0 sm:border-b-0 sm:border-t sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-5">
-                    <p data-testid="user-balance-adjust-desktop-heading" class="hidden text-xs font-semibold text-muted-foreground sm:block">{{ actionLabel }}类型</p>
-                    <div class="flex items-center space-x-2 rounded-lg border border-border/50 bg-background/70 p-1">
-                        <button
-                            @click="setBalanceType('time')"
-                            :class="cn(
-                                'flex-1 rounded-md px-3 py-2 text-sm font-medium transition-colors',
-                                balanceType === 'time' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted'
-                            )"
-                        >
-                            <Clock class="mr-1.5 inline h-3.5 w-3.5" /> 时长
-                        </button>
-                        <button
-                            @click="setBalanceType('points')"
-                            :class="cn(
-                                'flex-1 rounded-md px-3 py-2 text-sm font-medium transition-colors',
-                                balanceType === 'points' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted'
-                            )"
-                        >
-                            <Zap class="mr-1.5 inline h-3.5 w-3.5" /> 点数
-                        </button>
+                <div data-testid="user-balance-adjust-top-row" class="grid gap-3 sm:grid-cols-[minmax(0,1fr)_190px] sm:gap-4">
+                    <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 sm:space-y-2 sm:rounded-none sm:border-0 sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-0">
+                        <p class="hidden text-xs font-semibold text-muted-foreground sm:block">操作对象</p>
+                        <p class="text-sm text-muted-foreground">
+                            将对 <span class="font-bold text-foreground">{{ selectedCount }}</span> 个用户执行{{ actionLabel }}操作
+                        </p>
+                        <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary sm:hidden">
+                            操作对象
+                        </span>
                     </div>
-                    <span
-                        data-testid="user-balance-adjust-mobile-badge"
-                        class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide sm:hidden"
-                        :class="sectionBadgeClass"
-                    >
-                        {{ actionLabel }}类型
-                    </span>
+                    <div data-testid="user-balance-adjust-section" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 space-y-2 sm:rounded-none sm:border-0 sm:bg-transparent sm:px-0 sm:py-0">
+                        <p data-testid="user-balance-adjust-desktop-heading" class="hidden text-xs font-semibold text-muted-foreground sm:block">{{ actionLabel }}类型</p>
+                        <div class="flex items-center space-x-2 rounded-lg border border-border/50 bg-background/70 p-1">
+                            <button
+                                @click="setBalanceType('time')"
+                                :class="cn(
+                                    'flex-1 rounded-md px-3 py-2 text-sm font-medium transition-colors',
+                                    balanceType === 'time' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted'
+                                )"
+                            >
+                                <Clock class="mr-1.5 inline h-3.5 w-3.5" /> 时长
+                            </button>
+                            <button
+                                @click="setBalanceType('points')"
+                                :class="cn(
+                                    'flex-1 rounded-md px-3 py-2 text-sm font-medium transition-colors',
+                                    balanceType === 'points' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted'
+                                )"
+                            >
+                                <Zap class="mr-1.5 inline h-3.5 w-3.5" /> 点数
+                            </button>
+                        </div>
+                        <span
+                            data-testid="user-balance-adjust-mobile-badge"
+                            class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide sm:hidden"
+                            :class="sectionBadgeClass"
+                        >
+                            {{ actionLabel }}类型
+                        </span>
+                    </div>
                 </div>
-                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 space-y-2 sm:rounded-none sm:border-x-0 sm:border-b-0 sm:border-t sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-5">
-                    <p class="hidden text-xs font-semibold text-muted-foreground sm:block">{{ actionLabel }}设置</p>
+                <div data-testid="user-balance-adjust-action-row" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 space-y-2 sm:flex sm:flex-row sm:items-end sm:gap-4 sm:space-y-0 sm:rounded-none sm:border-0 sm:bg-transparent sm:px-0 sm:py-0">
                     <div class="max-w-[220px] space-y-1.5">
                         <Label class="block text-xs font-bold opacity-70 uppercase">
                             {{ actionLabel }}{{ balanceType === 'time' ? '时长（分钟）' : '点数' }}
@@ -137,20 +138,20 @@ const setAmount = (value: string | number) => {
                     >
                         {{ actionLabel }}设置
                     </span>
+                    <div data-testid="user-balance-adjust-actions" class="flex items-center justify-end gap-2 sm:ml-auto sm:shrink-0">
+                        <Button variant="outline" @click="emit('update:open', false)">取消</Button>
+                        <Button
+                            :variant="isDeduct ? 'destructive' : 'default'"
+                            @click="emit('confirm')"
+                            :disabled="isProcessing || amount <= 0"
+                            :class="isDeduct ? undefined : 'bg-green-600 hover:bg-green-700 text-white'"
+                        >
+                            <Loader2 v-if="isProcessing" class="w-4 h-4 mr-2 animate-spin" />
+                            确认{{ actionLabel }}
+                        </Button>
+                    </div>
                 </div>
             </div>
-            <DialogFooter class="sm:border-t sm:pt-4">
-                <Button variant="outline" @click="emit('update:open', false)">取消</Button>
-                <Button
-                    :variant="isDeduct ? 'destructive' : 'default'"
-                    @click="emit('confirm')"
-                    :disabled="isProcessing || amount <= 0"
-                    :class="isDeduct ? undefined : 'bg-green-600 hover:bg-green-700 text-white'"
-                >
-                    <Loader2 v-if="isProcessing" class="w-4 h-4 mr-2 animate-spin" />
-                    确认{{ actionLabel }}
-                </Button>
-            </DialogFooter>
         </DialogContent>
     </Dialog>
 </template>
