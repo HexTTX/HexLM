@@ -889,19 +889,20 @@ const formatResponseData = async (response: { data: unknown; headers?: unknown }
 
         try {
             const responseLifecycle = getResponseHeader(response.headers, 'x-key-lifecycle');
+            const responseTimestamp = getResponseHeader(response.headers, 'x-timestamp') || context.timestamp;
             const plaintext = responseMode === 'dynamic' && responseLifecycle === 'session'
                 ? await decryptX25519BodyWithSharedSecret(
                     getResponseBodyText(response.data),
                     context.sharedSecret,
                     context.appId,
-                    context.timestamp,
+                    responseTimestamp,
                     responseMode,
                 )
                 : await decryptX25519Body(
                     getResponseBodyText(response.data),
                     context.privateKey,
                     context.appId,
-                    context.timestamp,
+                    responseTimestamp,
                     responseMode,
                 );
             responseDecryptNotice.value = `已自动解密 ${responseMode} 响应`;

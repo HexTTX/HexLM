@@ -8,7 +8,7 @@ import DocsHistoryPanel from './components/DocsHistoryPanel.vue'
 import DocsHistoryDetailDialog from './components/DocsHistoryDetailDialog.vue'
 import { useAppStore } from '@/stores/app'
 import api, { docsApi, toolApi } from '@/lib/axios'
-import { base64ToBytes, bytesToBase64, encryptLightweightBody, signRequest } from '@/utils/clientCrypto'
+import { base64ToBytes, bytesToBase64, encryptLightweightBody, encryptX25519Body, signRequest } from '@/utils/clientCrypto'
 import { blake3 } from '@noble/hashes/blake3.js'
 import { x25519 } from '@noble/curves/ed25519.js'
 
@@ -611,6 +611,58 @@ describe('DocsTools', () => {
       headers['X-Nonce']!,
       appVersions[0]!.version_key
     ))
+  })
+
+  it('decrypts dynamic responses with the response timestamp', async () => {
+    const serverKeypair = x25519.keygen()
+    const responseTimestamp = '1779098401'
+    mockedApiGet.mockImplementation((url: string) => {
+      if (url === '/apps/app-1') {
+        return Promise.resolve({
+          status: 200,
+          data: {
+            encryption_mode: 'dynamic',
+            x25519_public_key: bytesToBase64(serverKeypair.publicKey)
+          }
+        })
+      }
+      if (url === '/apps/app-1/versions') {
+        return Promise.resolve({ status: 200, data: { items: structuredClone(appVersions) } })
+      }
+      return Promise.resolve({ status: 200, data: { version: '3.3.0' } })
+    })
+    mockedToolPost.mockImplementationOnce(async (_path, body) => {
+      const request = base64ToBytes(String(body))
+      const response = await encryptX25519Body(
+        JSON.stringify({ code: 100, data: { token: 'TOKEN' } }),
+        bytesToBase64(request.slice(0, 32)),
+        'app-1',
+        responseTimestamp,
+        'dynamic'
+      )
+      return {
+        status: 200,
+        data: response.body,
+        headers: {
+          'x-encrypted': 'true',
+          'x-encryption-mode': 'dynamic',
+          'x-key-lifecycle': 'request',
+          'x-timestamp': responseTimestamp
+        }
+      }
+    })
+    const wrapper = await mountDocsTools()
+    await flushPromises()
+
+    await buttonByText(wrapper, '客户端登录').trigger('click')
+    await wrapper.find('textarea[aria-label="请求体"]').setValue('{"username":"HexUser"}')
+    await buttonByText(wrapper, '发送').trigger('click')
+    await vi.waitFor(() => {
+      expect(mockedToolPost).toHaveBeenCalled()
+      expect(wrapper.text()).toContain('已自动解密 dynamic 响应')
+    })
+
+    expect(wrapper.text()).toContain('"token": "TOKEN"')
   })
 
   it('shows progress bar when app encryption mode cannot be loaded', async () => {
