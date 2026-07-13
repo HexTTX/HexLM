@@ -790,20 +790,17 @@ const showHelp = () => {
                 </DialogTitle>
                 <DialogDescription class="hidden sm:block">该操作会立即使目标会话失效。</DialogDescription>
             </DialogHeader>
-            <div class="space-y-4 text-sm text-muted-foreground sm:flex sm:items-center sm:gap-6 sm:space-y-0">
+            <div class="space-y-4 text-sm text-muted-foreground sm:flex sm:items-end sm:gap-6 sm:space-y-0">
                 <div data-testid="session-kick-confirm-panel" class="rounded-lg border border-destructive/30 bg-destructive/5 px-3 pb-3 pt-6 sm:flex-1 sm:rounded-none sm:border-0 sm:bg-transparent sm:px-0 sm:py-0">
-                    <div data-testid="session-kick-risk-section" class="relative sm:space-y-2 sm:border-0 sm:bg-transparent">
-                    <p class="hidden text-xs font-semibold text-destructive sm:block">风险提示</p>
-                    <p>执行后当前会话会立即失效，用户需要重新登录才能继续使用。</p>
-                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-destructive/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-destructive/80 sm:hidden">
-                        风险提示
-                    </span>
-                    </div>
-                    <div class="relative mt-3 border-t border-destructive/20 pt-3 sm:mt-2 sm:border-border/60 sm:pt-2">
-                        <p>确定要将用户 <span class="font-bold text-foreground">{{ kickTarget?.username }}</span> 强制下线吗？</p>
-                        <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary sm:hidden">
-                            目标用户
+                    <div data-testid="session-kick-risk-section" class="relative sm:border-0 sm:bg-transparent">
+                        <p>会话将立即失效，用户需重新登录。</p>
+                        <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-destructive/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-destructive/80 sm:hidden">
+                            风险提示
                         </span>
+                    </div>
+                    <div data-testid="session-kick-target-field" class="relative mt-3 flex items-center justify-between gap-4 border-t border-destructive/20 pt-3 sm:border-border/60">
+                        <span class="text-muted-foreground">目标用户</span>
+                        <span class="min-w-0 truncate text-right font-semibold text-foreground">{{ kickTarget?.username }}</span>
                     </div>
                 </div>
                 <div data-testid="session-kick-confirm-actions" class="flex gap-2 sm:ml-auto sm:shrink-0">

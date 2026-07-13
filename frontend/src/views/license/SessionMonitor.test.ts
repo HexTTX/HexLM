@@ -528,6 +528,10 @@ describe('SessionMonitor', () => {
     expect(wrapper.get('[data-testid="session-kick-confirm-actions"]').classes()).toEqual(expect.arrayContaining([
       'sm:ml-auto', 'sm:shrink-0'
     ]))
+    expect(wrapper.get('[data-testid="session-kick-target-field"]').classes()).toEqual(expect.arrayContaining([
+      'flex', 'items-center', 'justify-between'
+    ]))
+    expect(wrapper.text()).toContain('会话将立即失效，用户需重新登录。')
 
     await exactButtonByText(wrapper, '确认下线').trigger('click')
     await flushPromises()
