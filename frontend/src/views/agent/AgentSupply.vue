@@ -26,6 +26,7 @@ import ListEmptyState from '@/components/ListEmptyState.vue';
 import ListErrorState from '@/components/ListErrorState.vue';
 import ListSearchToolbar from '@/components/ListSearchToolbar.vue';
 import StaleDataAlert from '@/components/StaleDataAlert.vue';
+import IdenticonAvatar from '@/components/IdenticonAvatar.vue';
 import { useModuleGate } from '@/composables/useModuleGate';
 import api from '@/lib/axios';
 import { getErrorMessage } from '@/utils/errors';
@@ -506,8 +507,10 @@ const showHelp = () => {
                         @click="toggleDesktopOrder(order.id)"
                     >
                         <div data-testid="agent-supply-desktop-agent" class="min-w-0 px-3 py-2">
-                            <p class="truncate text-sm font-medium">{{ order.agent_name }}</p>
-                            <p class="mt-0.5 text-[10px] text-muted-foreground">代理商</p>
+                            <div class="flex min-w-0 items-center gap-2">
+                                <IdenticonAvatar :seed="order.agent_id || order.agent_name" kind="agent" size="sm" :label="`${order.agent_name || '代理商'}头像`" />
+                                <div class="min-w-0"><p class="truncate text-sm font-medium">{{ order.agent_name }}</p><p class="mt-0.5 text-[10px] text-muted-foreground">代理商</p></div>
+                            </div>
                         </div>
                         <div data-testid="agent-supply-desktop-order" class="min-w-0 border-l border-border/60 px-2 py-2">
                             <p class="truncate font-mono text-sm font-semibold">{{ order.order_no }}</p>

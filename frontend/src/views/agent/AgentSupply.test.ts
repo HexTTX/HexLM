@@ -3,6 +3,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { ref } from 'vue'
 import AgentSupply from './AgentSupply.vue'
+import IdenticonAvatar from '@/components/IdenticonAvatar.vue'
 import api from '@/lib/axios'
 import { useAppStore } from '@/stores/app'
 import type { Agent, Product, SupplyOrder } from '@/types'
@@ -336,6 +337,7 @@ describe('AgentSupply', () => {
     expect(desktopRows[0]!.classes()).toEqual(expect.arrayContaining(['hidden', 'sm:grid', 'sm:py-0']))
     expect(desktopRows[0]!.get('[data-testid="agent-supply-desktop-actions"]').classes()).toContain('border-l')
     expect(desktopRows[0]!.find('[data-testid="agent-supply-desktop-details"]').exists()).toBe(false)
+    expect(desktopRows[0]!.get('[data-testid="agent-supply-desktop-agent"]').getComponent(IdenticonAvatar).props('kind')).toBe('agent')
     expect(desktopRows[0]!.findAll(':scope > div').slice(0, 2).map(field => field.attributes('data-testid'))).toEqual([
       'agent-supply-desktop-agent',
       'agent-supply-desktop-order'

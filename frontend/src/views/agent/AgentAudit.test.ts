@@ -3,6 +3,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { ref } from 'vue'
 import AgentAudit from './AgentAudit.vue'
+import IdenticonAvatar from '@/components/IdenticonAvatar.vue'
 import api from '@/lib/axios'
 import { useAppStore } from '@/stores/app'
 import type { AgentAuditRecord } from '@/types'
@@ -291,6 +292,7 @@ describe('AgentAudit', () => {
 
     expect(cells[0]?.textContent).toContain('Silver Agent')
     expect(cells[1]?.textContent).toContain('CARD-UNUSED-002')
+    expect(unusedRow.get('[data-testid="agent-audit-desktop-agent"]').getComponent(IdenticonAvatar).props('kind')).toBe('agent')
     expect(statusCell.textContent).toContain('未使用')
     expect(fetchTimeCell.textContent).toMatch(/\d{4}-\d{2}-\d{2} \d{2}:\d{2}/)
 
