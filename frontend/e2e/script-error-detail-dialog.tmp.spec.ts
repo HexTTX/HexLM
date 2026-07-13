@@ -17,7 +17,7 @@ test('script error detail keeps long stack content within the desktop dialog', a
 
   await page.getByRole('button', { name: '查看详情' }).click();
   const scrollArea = page.getByTestId('script-error-detail-scroll-area');
-  const stack = scrollArea.locator('pre').nth(1);
+  const stack = page.getByTestId('script-error-detail-stack');
   await expect(scrollArea).toBeVisible();
   await expect(stack).toBeVisible();
   const [dialogBox, stackMetrics] = await Promise.all([

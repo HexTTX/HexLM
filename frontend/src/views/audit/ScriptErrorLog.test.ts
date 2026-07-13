@@ -414,14 +414,25 @@ describe('ScriptErrorLog', () => {
     expect(wrapper.text()).toContain('payment')
     expect(wrapper.text()).toContain('错误码')
     expect(wrapper.text()).toContain('PAY-500')
-    expect(wrapper.text()).toContain('授权用户ID')
     expect(wrapper.text()).toContain('license-user-1')
-    expect(wrapper.text()).toContain('设备ID')
-    expect(wrapper.text()).toContain('HEX-DEVICE-1')
-    expect(wrapper.text()).toContain('127.0.0.1 [广西玉林]')
     expect(wrapper.text()).toContain('Error: 支付失败')
-    expect(wrapper.text()).toContain('{"order_no":"ORD-001"}')
-    expect(wrapper.text()).toContain('HexLM/1.0')
+
+    expect(wrapper.get('[data-testid="script-error-detail-message-compact"]').text()).toContain('支付脚本异常')
+    expect(wrapper.find('[data-testid="script-error-detail-message-expanded"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="script-error-detail-stack"]').classes()).toEqual(expect.arrayContaining(['max-h-52', 'overflow-y-auto']))
+
+    const contextToggle = wrapper.get('[data-testid="script-error-detail-context-toggle"]')
+    expect(contextToggle.text()).toContain('诊断上下文')
+    expect(wrapper.find('[data-testid="script-error-detail-context"]').exists()).toBe(false)
+
+    await contextToggle.trigger('click')
+
+    const context = wrapper.get('[data-testid="script-error-detail-context"]')
+    expect(context.text()).toContain('设备 ID')
+    expect(context.text()).toContain('HEX-DEVICE-1')
+    expect(context.text()).toContain('127.0.0.1 [广西玉林]')
+    expect(context.text()).toContain('{"order_no":"ORD-001"}')
+    expect(context.text()).toContain('HexLM/1.0')
   })
 
   it('exports all matching logs as csv', async () => {
