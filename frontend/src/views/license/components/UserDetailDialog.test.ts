@@ -88,7 +88,7 @@ describe('UserDetailDialog', () => {
     expect(wrapper.text()).toContain('1天')
     expect(wrapper.text()).toContain('device-a')
     expect(wrapper.text()).toContain('广西玉林')
-    expect(wrapper.text()).not.toContain('127.0.0.1 [广西玉林]')
+    expect(wrapper.text()).toContain('127.0.0.1 [广西玉林]')
     expect(wrapper.text()).not.toContain('用户概览')
     expect(wrapper.text()).not.toContain('账户权益')
     expect(wrapper.text()).not.toContain('设备与记录')
@@ -128,9 +128,9 @@ describe('UserDetailDialog', () => {
     for (const field of ['created-at', 'last-login']) {
       expect(wrapper.get(`[data-testid="user-detail-device-${field}"]`).classes()).toEqual(expect.arrayContaining([
         'space-y-1',
-        'sm:flex',
-        'sm:items-baseline',
-        'sm:justify-between'
+        'lg:flex',
+        'lg:items-baseline',
+        'lg:justify-between'
       ]))
     }
 
@@ -189,8 +189,8 @@ describe('UserDetailDialog', () => {
     expect(wrapper.get('[data-testid="user-detail-benefits-panel"]').classes()).toEqual(expect.arrayContaining([
       'sm:border-t',
       'sm:pt-5',
-      'md:border-l',
-      'md:pl-5'
+      'lg:border-l',
+      'lg:pl-6'
     ]))
     expect(wrapper.get('[data-testid="user-detail-device-panel"]').classes()).toEqual(expect.arrayContaining([
       'sm:border-x-0',
