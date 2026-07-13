@@ -57,10 +57,7 @@ const emit = defineEmits<{
                 <RefreshCw class="w-6 h-6 animate-spin text-muted-foreground" />
             </div>
             <div v-else-if="responseData" class="relative">
-                <p v-if="responseDecryptNotice" class="mb-2 text-xs text-blue-600">
-                    {{ responseDecryptNotice }}
-                </p>
-                <pre class="p-4 bg-zinc-950 text-zinc-100 rounded-lg overflow-auto max-h-80 text-sm font-mono whitespace-pre-wrap break-all"><code>{{ responseData }}</code></pre>
+                <pre class="max-h-80 overflow-auto rounded-lg border border-border/70 bg-muted/40 p-4 font-mono text-sm text-foreground whitespace-pre-wrap break-all"><code>{{ responseData }}</code></pre>
             </div>
             <div v-else class="h-48 flex items-center justify-center text-muted-foreground">
                 <p class="text-sm">点击"发送"按钮查看响应</p>

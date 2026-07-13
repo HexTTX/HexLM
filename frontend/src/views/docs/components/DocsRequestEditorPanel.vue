@@ -188,7 +188,7 @@ const isApiItemActive = (apiItem: ApiPathItem) =>
                         v-model="requestBodyModel"
                         aria-label="请求体"
                         rows="6"
-                        class="font-mono text-sm"
+                        class="border-border/70 bg-muted/40 font-mono text-sm"
                         placeholder="{}"
                     />
                 </div>
