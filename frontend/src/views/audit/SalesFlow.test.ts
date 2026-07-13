@@ -302,6 +302,15 @@ describe('SalesFlow', () => {
     expect(wrapper.get('[data-testid="sales-flow-page"]').classes()).toEqual(expect.arrayContaining(['p-3', 'md:p-4']))
   })
 
+  it('places payment before amount in the desktop admin sales table', async () => {
+    setupUser('admin')
+    setupCurrentApp()
+    const wrapper = await mountSalesFlow()
+
+    const headers = wrapper.findAll('thead th').map(header => header.text())
+    expect(headers.indexOf('支付')).toBe(headers.indexOf('金额') - 1)
+  })
+
   it('renders mobile admin sales cards with transaction details on demand', async () => {
     setupUser('admin')
     setupCurrentApp()

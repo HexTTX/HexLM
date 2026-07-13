@@ -215,8 +215,8 @@
               <th class="px-4 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">记录</th>
               <th class="px-4 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">订单号</th>
               <th class="px-4 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">买家</th>
-              <th class="px-4 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">金额</th>
               <th class="px-4 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">支付</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">金额</th>
               <th class="px-4 py-3 text-center text-xs font-medium text-muted-foreground uppercase tracking-wider">状态</th>
               <th class="px-4 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">时间</th>
               <th class="px-4 py-3 text-right text-xs font-medium text-muted-foreground uppercase tracking-wider">操作</th>
@@ -318,14 +318,14 @@
                   <p class="text-xs text-muted-foreground">{{ record.buyer_id || '-' }}</p>
                 </td>
                 <td class="px-4 py-4">
-                  <p class="text-sm font-medium text-green-500">¥{{ Number(record.amount || 0).toFixed(2) }}</p>
-                  <p class="text-xs text-muted-foreground">利润 ¥{{ Number(record.profit || 0).toFixed(2) }} / 佣金 ¥{{ Number(record.commission || 0).toFixed(2) }}</p>
-                </td>
-                <td class="px-4 py-4">
                   <div class="flex items-center gap-2">
                     <component :is="getPaymentIcon(record.payment_method, record.payment_channel)" class="w-4 h-4 text-muted-foreground" />
                     <span class="text-sm text-foreground">{{ getPaymentLabel(record.payment_method, record.payment_channel) }}</span>
                   </div>
+                </td>
+                <td class="px-4 py-4">
+                  <p class="text-sm font-medium text-green-500">¥{{ Number(record.amount || 0).toFixed(2) }}</p>
+                  <p class="text-xs text-muted-foreground">利润 ¥{{ Number(record.profit || 0).toFixed(2) }} / 佣金 ¥{{ Number(record.commission || 0).toFixed(2) }}</p>
                 </td>
                 <td class="px-4 py-4 text-center">
                   <Badge :class="getStatusStyle(record.status)">{{ getStatusLabel(record.status) }}</Badge>
