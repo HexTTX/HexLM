@@ -242,6 +242,7 @@ describe('OperationLog', () => {
     const operatorCell = wrapper.get('[data-testid="operation-log-operator-cell"]')
     expect(operatorCell.classes()).toContain('text-center')
     expect(operatorCell.getComponent({ name: 'UserIdentity' }).classes()).toContain('mx-auto')
+    expect(operatorCell.getComponent({ name: 'UserIdentity' }).props('idClass')).toBe('hidden')
 
     const paginationBar = wrapper.get('[data-testid="operation-log-pagination-bar"]')
     expect(paginationBar.classes()).toContain('py-2')
@@ -530,6 +531,12 @@ describe('OperationLog', () => {
     expect(wrapper.text()).toContain('admin-1')
     expect(wrapper.text()).toContain('Mozilla/5.0 HexLM')
 
+    const desktopOperator = wrapper.get('[data-testid="operation-log-detail-operator"]')
+    expect(desktopOperator.classes()).toEqual(expect.arrayContaining(['items-center', 'gap-3']))
+    expect(desktopOperator.find('div.flex-1').classes()).toEqual(expect.arrayContaining(['justify-between', 'gap-2']))
+    expect(desktopOperator.text()).toContain('超级管理')
+    expect(desktopOperator.text()).toContain('全局')
+
     const detailSection = wrapper.get('[data-testid="operation-log-detail-section"]')
     expect(detailSection.classes()).not.toContain('pt-9')
     expect(detailSection.classes()).toContain('py-3')
@@ -543,6 +550,9 @@ describe('OperationLog', () => {
     expect(userAgentSection.classes()).toContain('pt-9')
     expect(userAgentSection.classes()).not.toContain('py-3')
     expect(wrapper.get('[data-testid="operation-log-user-agent-value"]').classes()).not.toContain('pr-28')
+
+    const desktopUserAgent = wrapper.get('[data-testid="operation-log-desktop-user-agent-value"]')
+    expect(desktopUserAgent.classes()).toEqual(expect.arrayContaining(['max-h-24', 'overflow-y-auto', 'font-mono']))
   })
 
   it('exports logs as csv', async () => {

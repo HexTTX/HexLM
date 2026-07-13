@@ -267,14 +267,14 @@
         <div data-testid="operation-log-table-header" class="overflow-x-auto pr-[6px] bg-muted/50">
           <table class="w-full table-fixed">
             <colgroup>
-              <col class="w-[14%]" />
-              <col class="w-[16%]" />
-              <col class="w-[10%]" />
               <col class="w-[12%]" />
-              <col class="w-[20%]" />
-              <col class="w-[14%]" />
+              <col class="w-[15%]" />
+              <col class="w-[9%]" />
+              <col class="w-[11%]" />
+              <col class="w-[28%]" />
+              <col class="w-[12%]" />
               <col class="w-[7%]" />
-              <col class="w-[7%]" />
+              <col class="w-[6%]" />
             </colgroup>
             <thead>
               <tr>
@@ -283,7 +283,7 @@
                 <th class="px-4 py-3 text-center text-xs font-medium text-muted-foreground uppercase tracking-wider">模块</th>
                 <th class="px-4 py-3 text-center text-xs font-medium text-muted-foreground uppercase tracking-wider">操作类型</th>
                 <th class="px-4 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">操作内容</th>
-                <th class="px-4 py-3 text-center text-xs font-medium text-muted-foreground uppercase tracking-wider">IP地址</th>
+                <th class="px-4 py-3 text-center text-xs font-medium text-muted-foreground uppercase tracking-wider">IP 地址</th>
                 <th class="px-4 py-3 text-center text-xs font-medium text-muted-foreground uppercase tracking-wider">结果</th>
                 <th class="px-4 py-3 text-right text-xs font-medium text-muted-foreground uppercase tracking-wider">操作</th>
               </tr>
@@ -295,14 +295,14 @@
           <div class="overflow-x-auto">
             <table class="w-full table-fixed">
               <colgroup>
-                <col class="w-[14%]" />
-                <col class="w-[16%]" />
-                <col class="w-[10%]" />
                 <col class="w-[12%]" />
-                <col class="w-[20%]" />
-                <col class="w-[14%]" />
+                <col class="w-[15%]" />
+                <col class="w-[9%]" />
+                <col class="w-[11%]" />
+                <col class="w-[28%]" />
+                <col class="w-[12%]" />
                 <col class="w-[7%]" />
-                <col class="w-[7%]" />
+                <col class="w-[6%]" />
               </colgroup>
               <tbody class="divide-y divide-border">
                 <TableStatusRow v-if="loading" :col-span="8" loading />
@@ -331,7 +331,7 @@
                   v-else
                   v-for="log in logs"
                   :key="log.log_id"
-                  class="hover:bg-muted/30 transition-colors"
+                  class="transition-colors hover:bg-muted/30"
                   :class="{ 'bg-red-500/5': !log.success }"
                 >
                   <td class="px-4 py-3">
@@ -342,6 +342,7 @@
                       :seed="getOperatorSeed(log)"
                       :name="getOperatorLabel(log)"
                       :id-text="log.app_id || '全局'"
+                      id-class="hidden"
                       class="mx-auto w-fit max-w-full text-left"
                     />
                   </td>
@@ -356,7 +357,7 @@
                       <span class="text-sm text-foreground">{{ getActionLabel(log.action) }}</span>
                     </div>
                   </td>
-                  <td class="px-4 py-3 max-w-xs">
+                  <td class="px-4 py-3">
                     <ThemedTooltipText
                       data-testid="operation-log-detail-text"
                       tooltip-test-id="operation-log-detail-tooltip"
@@ -364,15 +365,15 @@
                       :tooltip="log.detail || '-'"
                       text-class="text-sm text-foreground truncate"
                     />
-                    <p v-if="log.target_id" class="text-xs text-muted-foreground">目标ID: {{ log.target_id }}</p>
+                    <p v-if="log.target_id" class="truncate text-xs text-muted-foreground">目标ID: {{ log.target_id }}</p>
                   </td>
                   <td class="px-4 py-3 text-center">
                     <IPLocationText :ip="log.ip" :location="log.location" :carrier="log.carrier" class="text-foreground" />
                   </td>
                   <td class="px-4 py-3">
-                    <div class="flex items-center justify-center gap-1.5">
-                      <component :is="log.success ? CheckCircle : XCircle" class="w-4 h-4" :class="log.success ? 'text-green-500' : 'text-red-500'" />
-                      <span class="text-sm" :class="log.success ? 'text-green-500' : 'text-red-500'">
+                    <div class="flex items-center justify-center gap-1">
+                      <component :is="log.success ? CheckCircle : XCircle" class="h-3.5 w-3.5" :class="log.success ? 'text-green-500' : 'text-red-500'" />
+                      <span class="text-xs" :class="log.success ? 'text-green-500' : 'text-red-500'">
                         {{ log.success ? '成功' : '失败' }}
                       </span>
                     </div>
@@ -423,8 +424,8 @@
     </div>
 
     <Dialog :open="showDetailDialog" @update:open="showDetailDialog = $event">
-      <DialogContent class="max-w-2xl sm:max-w-[760px] sm:gap-4 sm:px-7 sm:py-5">
-        <DialogHeader class="sm:border-b sm:pb-4">
+      <DialogContent class="max-w-2xl sm:max-w-[760px] sm:gap-3 sm:px-7 sm:py-4">
+        <DialogHeader class="sm:border-b sm:pb-3">
           <DialogTitle>操作详情</DialogTitle>
           <DialogDescription>日志ID: {{ selectedLog?.log_id }}</DialogDescription>
         </DialogHeader>
@@ -504,22 +505,22 @@
 
         <div v-if="selectedLog" class="hidden text-sm sm:block">
           <div class="divide-y divide-border/60">
-            <div class="grid gap-x-8 gap-y-3 py-3 sm:grid-cols-2">
+            <div class="grid gap-x-8 gap-y-2 py-2 sm:grid-cols-2">
+              <div data-testid="operation-log-detail-operator" class="flex min-w-0 items-center gap-3"><span class="shrink-0 text-xs text-muted-foreground">操作人</span><div class="flex min-w-0 flex-1 items-center justify-between gap-2"><div class="flex min-w-0 items-center gap-2"><IdenticonAvatar :seed="getOperatorSeed(selectedLog)" size="xs" :label="`${getOperatorLabel(selectedLog)}头像`" /><span class="min-w-0 truncate text-sm font-medium">{{ getOperatorLabel(selectedLog) }}</span></div><span class="shrink-0 font-mono text-xs text-muted-foreground">{{ selectedLog.app_id || '全局' }}</span></div></div>
               <div class="flex min-w-0 items-baseline justify-between gap-3"><span class="shrink-0 text-xs text-muted-foreground">操作时间</span><span class="min-w-0 truncate text-right tabular-nums">{{ formatDateTime(selectedLog.created_at) }}</span></div>
-              <div class="flex min-w-0 items-baseline justify-between gap-3"><span class="shrink-0 text-xs text-muted-foreground">操作人</span><UserIdentity :seed="getOperatorSeed(selectedLog)" :name="getOperatorLabel(selectedLog)" :id-text="selectedLog.app_id || '全局'" class="min-w-0" /></div>
               <div class="flex min-w-0 items-baseline justify-between gap-3"><span class="shrink-0 text-xs text-muted-foreground">所属模块</span><Badge variant="outline" :class="getModuleStyle(selectedLog.module)">{{ getModuleLabel(selectedLog.module) }}</Badge></div>
               <div class="flex min-w-0 items-baseline justify-between gap-3"><span class="shrink-0 text-xs text-muted-foreground">操作类型</span><span class="min-w-0 truncate text-right">{{ getActionLabel(selectedLog.action) }}</span></div>
               <div class="flex min-w-0 items-baseline justify-between gap-3"><span class="shrink-0 text-xs text-muted-foreground">IP 地址</span><IPLocationText :ip="selectedLog.ip" :location="selectedLog.location" :carrier="selectedLog.carrier" class="min-w-0 text-right" /></div>
               <div class="flex min-w-0 items-baseline justify-between gap-3"><span class="shrink-0 text-xs text-muted-foreground">执行结果</span><span :class="selectedLog.success ? 'text-green-500' : 'text-red-500'">{{ selectedLog.success ? '成功' : '失败' }}</span></div>
             </div>
-            <div v-if="selectedLog.detail" class="flex min-w-0 items-baseline justify-between gap-4 py-3"><span class="shrink-0 text-xs text-muted-foreground">操作详情</span><span class="min-w-0 text-right leading-relaxed">{{ selectedLog.detail }}</span></div>
-            <div v-if="selectedLog.target_id" class="flex min-w-0 items-baseline justify-between gap-4 py-3"><span class="shrink-0 text-xs text-muted-foreground">目标 ID</span><span class="min-w-0 break-all text-right font-mono">{{ selectedLog.target_id }}</span></div>
-            <div v-if="selectedLog.error" class="flex min-w-0 items-baseline justify-between gap-4 py-3"><span class="shrink-0 text-xs text-muted-foreground">错误信息</span><span class="min-w-0 text-right leading-relaxed text-red-500">{{ selectedLog.error }}</span></div>
-            <div v-if="selectedLog.user_agent" class="flex min-w-0 items-baseline justify-between gap-4 py-3"><span class="shrink-0 text-xs text-muted-foreground">User Agent</span><span class="min-w-0 break-all text-right font-mono text-xs text-muted-foreground">{{ selectedLog.user_agent }}</span></div>
+            <div v-if="selectedLog.detail" class="flex min-w-0 items-start justify-between gap-4 py-2"><span class="shrink-0 text-xs text-muted-foreground">操作详情</span><span class="min-w-0 text-right leading-relaxed">{{ selectedLog.detail }}</span></div>
+            <div v-if="selectedLog.target_id" class="flex min-w-0 items-start justify-between gap-4 py-2"><span class="shrink-0 text-xs text-muted-foreground">目标 ID</span><span class="min-w-0 break-all text-right font-mono">{{ selectedLog.target_id }}</span></div>
+            <div v-if="selectedLog.error" class="flex min-w-0 items-start justify-between gap-4 py-2"><span class="shrink-0 text-xs text-muted-foreground">错误信息</span><span class="min-w-0 text-right leading-relaxed text-red-500">{{ selectedLog.error }}</span></div>
+            <div v-if="selectedLog.user_agent" class="py-2"><span class="text-xs text-muted-foreground">User Agent</span><pre data-testid="operation-log-desktop-user-agent-value" class="mt-1.5 max-h-24 overflow-y-auto whitespace-pre-wrap break-all border-l-2 border-border/60 pl-3 font-mono text-xs leading-relaxed text-muted-foreground">{{ selectedLog.user_agent }}</pre></div>
           </div>
         </div>
 
-        <DialogFooter class="sm:border-t sm:pt-4">
+        <DialogFooter class="sm:border-t sm:pt-3">
           <Button variant="outline" @click="showDetailDialog = false">关闭</Button>
         </DialogFooter>
       </DialogContent>
@@ -569,6 +570,7 @@ import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import StaleDataAlert from '@/components/StaleDataAlert.vue';
 import TableStatusRow from '@/components/TableStatusRow.vue';
+import IdenticonAvatar from '@/components/IdenticonAvatar.vue';
 import UserIdentity from '@/components/UserIdentity.vue';
 import IPLocationText from '@/components/IPLocationText.vue';
 import ThemedTooltipText from '@/components/ThemedTooltipText.vue';
