@@ -46,10 +46,11 @@ class XlmClient:
         h = {"Content-Type":"application/json","X-App-ID":self._cfg.app_id,
              "X-Timestamp":ts,"X-Nonce":nonce,"X-Encryption-Mode":self._enc_mode}
         if self._cfg.device_id: h["X-Device-ID"] = self._cfg.device_id
+        if self._cfg.client_version: h["X-Version-ID"] = self._cfg.client_version
         if response_pub_key: h["X-Response-Pub-Key"] = response_pub_key
-        if sign.mode_requires_sign(self._enc_mode) and not self._sign_key.empty:
+        if sign.mode_requires_sign(self._enc_mode) and not self._version_key.empty:
             sign_body = response_pub_key or body
-            h["X-Sign"] = sign.calc_sign(path,sign_body,ts,nonce,self._sign_key.get())
+            h["X-Sign"] = sign.calc_sign(path,sign_body,ts,nonce,self._version_key.get())
         if self._enc_mode == "dynamic": h["X-Key-Lifecycle"] = "request"
         if ns and not self._session_token.empty:
             h["X-Session-Token"] = self._session_token.get()

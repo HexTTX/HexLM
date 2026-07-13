@@ -52,11 +52,12 @@ public class XlmClient : IXlmClient
             ["X-Nonce"] = nonce, ["X-Encryption-Mode"] = _encMode,
         };
         if (!string.IsNullOrEmpty(_cfg.DeviceId)) h["X-Device-ID"] = _cfg.DeviceId;
+        if (!string.IsNullOrEmpty(_cfg.ClientVersion)) h["X-Version-ID"] = _cfg.ClientVersion;
         if (!string.IsNullOrEmpty(responsePubKey)) h["X-Response-Pub-Key"] = responsePubKey;
-        if (SignHelper.ModeRequiresSign(_encMode) && !_signKey.Empty)
+        if (SignHelper.ModeRequiresSign(_encMode) && !_versionKey.Empty)
         {
             var signBody = string.IsNullOrEmpty(responsePubKey) ? body : responsePubKey;
-            h["X-Sign"] = SignHelper.CalculateRequestSign(path, signBody, ts, nonce, _signKey.Get());
+            h["X-Sign"] = SignHelper.CalculateRequestSign(path, signBody, ts, nonce, _versionKey.Get());
         }
         if (_encMode == "dynamic") h["X-Key-Lifecycle"] = "request";
         if (ns && !_sessionToken.Empty) h["X-Session-Token"] = _sessionToken.Get();

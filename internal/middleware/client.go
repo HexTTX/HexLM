@@ -955,7 +955,7 @@ func ClientAuth() gin.HandlerFunc {
 		nonceHeader := c.GetHeader("X-Nonce")                     // 用于防重放，非加密 nonce
 		signHeader := c.GetHeader("X-Sign")                       // 请求签名
 		preSignHeader := c.GetHeader("X-Pre-Sign")                // 预签名（快速拒绝）
-		versionID := c.GetHeader("X-Version-ID")                  // 客户端版本号，用于轻量模式选择版本密钥
+		versionID := c.GetHeader("X-Version-ID")                  // 客户端版本号，用于加密模式版本认证
 		responsePubKeyHeader := c.GetHeader("X-Response-Pub-Key") // 无请求体接口的响应加密公钥
 
 		// 1. 验证必要参数
@@ -970,11 +970,6 @@ func ClientAuth() gin.HandlerFunc {
 			respondError(c, http.StatusUnauthorized, "应用不存在或已禁用")
 			return
 		}
-		if requiresSignedClientRequest(app.EncryptionMode) && app.SignKey == "" {
-			respondError(c, http.StatusUnauthorized, "应用未配置签名密钥")
-			return
-		}
-
 		// 获取请求路径（用于签名验证）
 		requestPath := c.Request.URL.Path
 
@@ -1023,18 +1018,6 @@ func ClientAuth() gin.HandlerFunc {
 			// 重新设置请求体以便后续处理
 			c.Request.Body = io.NopCloser(bytes.NewBuffer(bodyBytes))
 
-			// 验证签名（如果有配置签名密钥）
-			if app.SignKey != "" {
-				if signHeader == "" {
-					respondError(c, http.StatusUnauthorized, "缺少请求签名")
-					return
-				}
-				if !VerifyRequestSign(requestPath, bodyBytes, timestamp, nonceHeader, app.SignKey, signHeader, app.EncryptionMode, nil) {
-					respondError(c, http.StatusUnauthorized, "签名验证失败")
-					return
-				}
-			}
-
 			if !checkAndSetNonce(c.Request.Context(), appID, nonceHeader) {
 				respondError(c, http.StatusUnauthorized, "请求已处理过")
 				return
@@ -1068,13 +1051,15 @@ func ClientAuth() gin.HandlerFunc {
 			return
 		}
 
+		versionKey, err := resolveClientVersionKey(appID, versionID)
+		if err != nil {
+			respondError(c, http.StatusUnauthorized, err.Error())
+			return
+		}
+
 		var lightweightKey string
 		if app.EncryptionMode == "lightweight" {
-			lightweightKey, err = resolveLightweightKey(appID, versionID, app)
-			if err != nil {
-				respondError(c, http.StatusUnauthorized, err.Error())
-				return
-			}
+			lightweightKey = versionKey
 			c.Set("lightweight_key", lightweightKey)
 		}
 
@@ -1155,17 +1140,15 @@ func ClientAuth() gin.HandlerFunc {
 			}
 		}
 
-		// 验证签名（解密后验证）
-		if app.SignKey != "" {
-			if signHeader == "" {
-				respondError(c, http.StatusUnauthorized, "缺少请求签名")
-				return
-			}
-			signBody := requestSignBody(decryptedBody, responsePubKeyHeader)
-			if !VerifyRequestSign(requestPath, signBody, timestamp, nonceHeader, app.SignKey, signHeader, app.EncryptionMode, nil) {
-				respondError(c, http.StatusUnauthorized, "签名验证失败")
-				return
-			}
+		// 版本密钥签名在解密后验证，绑定原始路径与明文请求体。
+		if signHeader == "" {
+			respondError(c, http.StatusUnauthorized, "缺少请求签名")
+			return
+		}
+		signBody := requestSignBody(decryptedBody, responsePubKeyHeader)
+		if !VerifyRequestSign(requestPath, signBody, timestamp, nonceHeader, versionKey, signHeader, app.EncryptionMode, nil) {
+			respondError(c, http.StatusUnauthorized, "签名验证失败")
+			return
 		}
 
 		if !checkAndSetNonce(c.Request.Context(), appID, nonceHeader) {
@@ -1189,7 +1172,7 @@ func ClientAuth() gin.HandlerFunc {
 	}
 }
 
-func resolveLightweightKey(appID, versionID string, app *models.App) (string, error) {
+func resolveClientVersionKey(appID, versionID string) (string, error) {
 	if versionID == "" {
 		return "", errors.New("缺少版本标识")
 	}
@@ -1205,10 +1188,6 @@ func resolveLightweightKey(appID, versionID string, app *models.App) (string, er
 		return "", errors.New("版本未配置版本密钥")
 	}
 	return versionInfo.ConfigSignKey, nil
-}
-
-func requiresSignedClientRequest(encryptionMode string) bool {
-	return encryptionMode != "stone" && encryptionMode != "plain"
 }
 
 // ========== 响应加密中间件 ==========

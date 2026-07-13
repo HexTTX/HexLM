@@ -729,9 +729,9 @@ std::map<std::string, std::string> Client::base_headers(const std::string& path,
     if (!response_pub_key.empty()) {
         headers["X-Response-Pub-Key"] = response_pub_key;
     }
-    if (mode_requires_sign(encryption_mode_) && !sign_key_store_.empty()) {
+    if (mode_requires_sign(encryption_mode_) && !version_key_store_.empty()) {
         const std::string sign_body = response_pub_key.empty() ? body : response_pub_key;
-        headers["X-Sign"] = calculate_request_sign(path, sign_body, timestamp, nonce, sign_key_store_.get());
+        headers["X-Sign"] = calculate_request_sign(path, sign_body, timestamp, nonce, version_key_store_.get());
     }
     if (is_dynamic_mode(encryption_mode_)) {
         headers["X-Key-Lifecycle"] = is_dynamic_session_mode() ? "session" : "request";

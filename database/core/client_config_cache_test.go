@@ -1,6 +1,9 @@
 package core
 
 import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"testing"
 
@@ -43,8 +46,12 @@ func TestGenerateAndVerifyConfigSignature(t *testing.T) {
 	}
 
 	signature := GenerateConfigSignature(cfg, "secret")
+	mac := hmac.New(sha256.New, []byte("secret"))
+	_, err := mac.Write([]byte("dynamic|consult|time"))
+	require.NoError(t, err)
+	expected := hex.EncodeToString(mac.Sum(nil))
 
-	require.NotEmpty(t, signature)
+	require.Equal(t, expected, signature)
 	require.True(t, VerifyConfigSignature(cfg, "secret", signature))
 	require.False(t, VerifyConfigSignature(cfg, "other-secret", signature))
 	require.Equal(t, "", GenerateConfigSignature(cfg, ""))

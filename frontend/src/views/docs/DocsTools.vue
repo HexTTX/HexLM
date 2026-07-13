@@ -141,7 +141,6 @@ const clientEncryptionMode = ref<ClientEncryptionMode>('plain');
 const clientEncryptionModeLoading = ref(false);
 const clientEncryptionModeLoadError = ref('');
 const clientConsultKey = ref('');
-const clientSignKey = ref('');
 const clientVersions = ref<ClientAppVersion[]>([]);
 const clientVersionsLoading = ref(false);
 const clientVersionsLoadError = ref('');
@@ -441,26 +440,9 @@ const loadClientAppConfig = async () => {
 
         clientEncryptionMode.value = mode;
         clientConsultKey.value = String(res.data?.x25519_public_key || res.data?.consult_key || '');
-        clientSignKey.value = '';
         if ((mode === 'static' || mode === 'dynamic') && !clientConsultKey.value) {
             clientEncryptionModeLoadError.value = '当前应用配置无效，暂不能发送客户端请求';
             return;
-        }
-
-        // 仅在需要签名的加密模式下加载 SignKey；plain/stone 后端跳过 X-Sign 校验，无需拉取
-        if (mode === 'lightweight' || mode === 'static' || mode === 'dynamic') {
-            try {
-                const secrets = await api.post(`/apps/${appId}/secrets`);
-                if (requestId !== clientAppConfigRequestId) {
-                    return;
-                }
-                clientSignKey.value = String(secrets.data?.sign_key || '');
-            } catch {
-                if (requestId !== clientAppConfigRequestId) {
-                    return;
-                }
-                // SignKey 缺失不阻塞：应用未启用签名时后端不校验 X-Sign
-            }
         }
     } catch {
         if (requestId !== clientAppConfigRequestId) {
@@ -752,24 +734,24 @@ const buildClientProtocolHeaders = () => {
     return headers;
 };
 
-const applyRequestSign = (path: string, body: unknown, headers: Record<string, string>) => {
+const serializeRequestPlaintext = (body: unknown) => body === undefined ? '' : JSON.stringify(body);
+
+const applyRequestSign = (path: string, plaintext: string, headers: Record<string, string>) => {
     const mode = clientEncryptionMode.value;
     // plain/stone 后端跳过 X-Sign 校验，签名仅对加密模式生效
     if (mode !== 'lightweight' && mode !== 'static' && mode !== 'dynamic') {
         return;
     }
-    const signKey = clientSignKey.value.trim();
-    if (!signKey) {
-        return;
+    const versionKey = selectedClientVersionKey.value;
+    if (!versionKey) {
+        throw new Error('当前应用版本缺少 version_key，无法生成请求签名');
     }
     const timestamp = headers['X-Timestamp'];
     const nonce = headers['X-Nonce'];
     if (!timestamp || !nonce) {
         return;
     }
-    // 加密模式下 body 已是密文字符串；对实际发送的字节签名，与后端 VerifyRequestSign 对齐
-    const bodyString = typeof body === 'string' ? body : '';
-    headers['X-Sign'] = signRequest(path, bodyString, timestamp, nonce, signKey);
+    headers['X-Sign'] = signRequest(path, plaintext, timestamp, nonce, versionKey);
 };
 
 const buildRawRequestConfig = (path: string, method = selectedMethod.value) => {
@@ -1012,7 +994,7 @@ const ensureClientProtocolReady = async () => {
         return false;
     }
 
-    if (clientEncryptionMode.value === 'lightweight' && !selectedClientVersionKey.value) {
+    if (clientEncryptionMode.value !== 'plain' && clientEncryptionMode.value !== 'stone' && !selectedClientVersionKey.value) {
         showToolProgress('当前应用版本配置无效', 'error');
         return false;
     }
@@ -1037,8 +1019,8 @@ const performAutoTrialLogin = async () => {
     ({ path, body } = prepareAppScopedRequest(path, body, 'POST'));
 
     const config = buildRawRequestConfig(path, 'POST');
+    applyRequestSign(path, serializeRequestPlaintext(body), config.headers);
     const encryptedBody = await prepareClientProtocolBody(path, body, config.headers);
-    applyRequestSign(path, encryptedBody, config.headers);
     const response = await toolApi.post(path, encryptedBody, config);
     const displayText = await formatResponseData(response);
     captureClientSessionToken(displayText);
@@ -1105,13 +1087,13 @@ const sendRequest = async () => {
         if (path === '/ping' || path.startsWith('/ping?')) {
             const config = buildRawRequestConfig(path);
             try {
+                applyRequestSign(path, serializeRequestPlaintext(body), config.headers);
                 body = await prepareClientProtocolBody(path, body, config.headers);
             } catch (error) {
                 showToolProgress(error instanceof Error ? error.message : '客户端请求加密失败', 'error');
                 isLoading.value = false;
                 return;
             }
-            applyRequestSign(path, body, config.headers);
             snapshot = {
                 path,
                 body: stringifySnapshotBody(body),
@@ -1131,13 +1113,13 @@ const sendRequest = async () => {
         } else {
             const config = buildRawRequestConfig(path);
             try {
+                applyRequestSign(path, serializeRequestPlaintext(body), config.headers);
                 body = await prepareClientProtocolBody(path, body, config.headers);
             } catch (error) {
                 showToolProgress(error instanceof Error ? error.message : '客户端请求加密失败', 'error');
                 isLoading.value = false;
                 return;
             }
-            applyRequestSign(path, body, config.headers);
             snapshot = {
                 path,
                 body: stringifySnapshotBody(body),

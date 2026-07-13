@@ -78,15 +78,18 @@ func (c *XlmClient) hdrs(path, body string, ns bool, ts, nonce, responsePubKey s
 	if c.cfg.DeviceId != "" {
 		h["X-Device-ID"] = c.cfg.DeviceId
 	}
+	if c.cfg.ClientVersion != "" {
+		h["X-Version-ID"] = c.cfg.ClientVersion
+	}
 	if responsePubKey != "" {
 		h["X-Response-Pub-Key"] = responsePubKey
 	}
-	if modeRequiresSign(c.encMode) && !c.signKey.Empty() {
+	if modeRequiresSign(c.encMode) && !c.versionKey.Empty() {
 		signBody := body
 		if responsePubKey != "" {
 			signBody = responsePubKey
 		}
-		h["X-Sign"] = calcSign(path, signBody, ts, nonce, c.signKey.Get())
+		h["X-Sign"] = calcSign(path, signBody, ts, nonce, c.versionKey.Get())
 	}
 	if c.encMode == "dynamic" {
 		h["X-Key-Lifecycle"] = "request"

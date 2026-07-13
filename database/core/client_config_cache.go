@@ -28,12 +28,12 @@ type ClientConfig struct {
 
 	// 公钥（统一字段名）
 	// consult_key: 密钥协商公钥（X25519 或 ML-KEM，根据加密模式）
-	// sign_key: 签名公钥（Ed25519）
 	ConsultKey string `json:"consult_key,omitempty"`
-	SignKey    string `json:"sign_key,omitempty"`
+	// SignKey 仅保留给旧内部调用兼容，不会出现在公开客户端配置中。
+	SignKey string `json:"-"`
 
 	// 配置签名（防中间人攻击）
-	// 签名内容: HMAC-SHA256(key=version_key, message=encryption_mode|consult_key|sign_key|billing_mode)
+	// 签名内容: HMAC-SHA256(key=version_key, message=encryption_mode|consult_key|billing_mode)
 	ConfigSignature string `json:"config_signature,omitempty"`
 
 	// 版本控制
@@ -71,14 +71,14 @@ type VersionKeyInfo struct {
 }
 
 // GenerateConfigSignature 生成配置签名
-// 签名内容: HMAC-SHA256(key=version_key, message=encryption_mode|consult_key|sign_key|billing_mode)
+// 签名内容: HMAC-SHA256(key=version_key, message=encryption_mode|consult_key|billing_mode)
 func GenerateConfigSignature(config *ClientConfig, configSignKey string) string {
 	if configSignKey == "" {
 		return ""
 	}
 
 	// 构建签名消息
-	message := config.EncryptionMode + "|" + config.ConsultKey + "|" + config.SignKey + "|" + config.BillingMode
+	message := config.EncryptionMode + "|" + config.ConsultKey + "|" + config.BillingMode
 
 	// HMAC-SHA256
 	mac := hmac.New(sha256.New, []byte(configSignKey))

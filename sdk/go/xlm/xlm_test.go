@@ -412,7 +412,10 @@ func TestDynamicGETSendsSignedResponsePubKey(t *testing.T) {
 		if responsePub == "" {
 			t.Fatalf("missing X-Response-Pub-Key")
 		}
-		wantSign := calcSign(r.URL.Path, responsePub, r.Header.Get("X-Timestamp"), r.Header.Get("X-Nonce"), "sign-secret")
+		if got := r.Header.Get("X-Version-ID"); got != "1.0.0" {
+			t.Fatalf("unexpected X-Version-ID: %s", got)
+		}
+		wantSign := calcSign(r.URL.Path, responsePub, r.Header.Get("X-Timestamp"), r.Header.Get("X-Nonce"), "version-secret")
 		if got := r.Header.Get("X-Sign"); got != wantSign {
 			t.Fatalf("X-Sign not bound to response key: got %s want %s", got, wantSign)
 		}
@@ -426,7 +429,7 @@ func TestDynamicGETSendsSignedResponsePubKey(t *testing.T) {
 	}))
 	defer server.Close()
 
-	c := NewClient(XlmConfig{BaseUrl: server.URL, AppId: "app-dynamic-get", DeviceId: "d", EncryptionMode: "dynamic", ConsultKey: serverPubB64, SignKey: "sign-secret"})
+	c := NewClient(XlmConfig{BaseUrl: server.URL, AppId: "app-dynamic-get", DeviceId: "d", EncryptionMode: "dynamic", ClientVersion: "1.0.0", ConsultKey: serverPubB64, VersionKey: "version-secret"})
 	c.sessionTok.Set("session-token")
 	result, body := c.send("GET", "/client/configs", "{}", true)
 	if result != ResultOk {

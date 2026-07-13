@@ -116,13 +116,12 @@ func BuildApiDocs() gin.H {
 					{"name": "X-Nonce", "type": "header", "required": true, "desc": "随机数，用于防重放"},
 					{"name": "X-Device-ID", "type": "header", "required": true, "desc": "设备唯一标识"},
 					{"name": "X-Version-ID", "type": "header", "required": true, "desc": "版本标识，如 v1.0.0"},
-				}, `{"code":100,"message":"success","data":{"encryption_mode":"lightweight","consult_key":"","sign_key":"","config_signature":"abc123","update_required":true,"force_update":false,"download_url":"https://example.com/client.zip","update_message":"发现新版本，建议更新","heartbeat_interval":60,"login_mode":"account","billing_mode":"time","system_announcements":[{"id":"ANN001","title":"维护通知","content":"今晚 23:00 维护","type":"popup"}]}}`, []gin.H{
+				}, `{"code":100,"message":"success","data":{"encryption_mode":"lightweight","consult_key":"","config_signature":"abc123","update_required":true,"force_update":false,"download_url":"https://example.com/client.zip","update_message":"发现新版本，建议更新","heartbeat_interval":60,"login_mode":"account","billing_mode":"time","system_announcements":[{"id":"ANN001","title":"维护通知","content":"今晚 23:00 维护","type":"popup"}]}}`, []gin.H{
 					schemaField("code", "number", true),
 					schemaField("message", "string", true),
 					schemaField("data", "object", true,
 						schemaField("encryption_mode", "string", true),
 						schemaField("consult_key", "string", false),
-						schemaField("sign_key", "string", false),
 						schemaField("config_signature", "string", false),
 						schemaField("update_required", "boolean", true),
 						schemaField("force_update", "boolean", true),
@@ -1849,7 +1848,7 @@ func BuildApiDocs() gin.H {
 		{"name": "X-App-ID", "required": true, "desc": "应用 ID，除后台管理接口外的客户端请求都需要提供"},
 		{"name": "X-Timestamp", "required": true, "desc": "Unix 时间戳（秒），用于时效校验"},
 		{"name": "X-Nonce", "required": true, "desc": "随机数，用于防重放；多实例生产环境必须配置共享缓存/Redis 才能跨实例拒绝重放，未配置时仅提供单实例内存兜底"},
-		{"name": "X-Sign", "required": "conditional", "desc": "请求签名；应用启用 SignKey 后必须提供"},
+		{"name": "X-Sign", "required": "conditional", "desc": "请求签名；lightweight/static/dynamic 模式使用 active X-Version-ID 对应的 version_key 计算"},
 		{"name": "X-Pre-Sign", "required": false, "desc": "预签名，部分加密模式下用于快速拒绝非法请求"},
 		{"name": "X-Session-Token", "required": false, "desc": "会话令牌；需要登录态的接口必须提供"},
 		{"name": "X-Key-Lifecycle", "required": false, "desc": "动态加密模式下可选，request 或 session"},
@@ -1861,11 +1860,11 @@ func BuildApiDocs() gin.H {
 		"steps": []string{
 			"1. 读取请求路径原文，如 /client/login",
 			"2. 取请求体原文（明文模式跳过签名）",
-			"3. 按 path + body + X-Timestamp + X-Nonce + SignKey 顺序拼接",
+			"3. 按 path + body + X-Timestamp + X-Nonce + VersionKey 顺序拼接",
 			"4. 对拼接结果执行 Blake3 哈希",
 			"5. 将结果转为小写十六进制字符串，放入 X-Sign",
 		},
-		"example": "sign = blake3_hex('/client/login' + request_body + timestamp + nonce + sign_key)",
+		"example": "sign = blake3_hex('/client/login' + request_body + timestamp + nonce + version_key)",
 	}
 
 	return gin.H{

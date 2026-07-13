@@ -1,6 +1,7 @@
 package middleware
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -37,7 +38,7 @@ func setupClientAuthMiddlewareTest(t *testing.T) *gorm.DB {
 
 	db, err := gorm.Open(sqlite.Open("file:"+strings.NewReplacer("/", "_", " ", "_").Replace(t.Name())+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&models.App{}))
+	require.NoError(t, db.AutoMigrate(&models.App{}, &models.AppVersion{}))
 	core.DB = db
 
 	t.Cleanup(func() {
@@ -98,7 +99,7 @@ func TestClientAuthAllowsActivePlainApp(t *testing.T) {
 	require.Equal(t, "app-active", body["app_db_id"])
 }
 
-func TestClientAuthRejectsMissingSignWhenSignKeyConfigured(t *testing.T) {
+func TestClientAuthRejectsMissingSignWhenVersionKeyConfigured(t *testing.T) {
 	db := setupClientAuthMiddlewareTest(t)
 	require.NoError(t, db.Create(&models.App{
 		AppID:          "app-sign-required",
@@ -106,11 +107,20 @@ func TestClientAuthRejectsMissingSignWhenSignKeyConfigured(t *testing.T) {
 		Name:           "Sign Required App",
 		Status:         "active",
 		EncryptionMode: "dynamic",
-		SignKey:        "sign-secret",
+	}).Error)
+	require.NoError(t, db.Create(&models.AppVersion{
+		ID:          "version-sign-required",
+		AppID:       "app-sign-required",
+		UserID:      "owner-1",
+		Version:     "v1.0.0",
+		VersionCode: 10000,
+		VersionKey:  "version-sign-required",
+		Status:      "active",
 	}).Error)
 
 	req := httptest.NewRequest(http.MethodPost, "/client", strings.NewReader(""))
 	req.Header.Set("X-App-ID", "app-sign-required")
+	req.Header.Set("X-Version-ID", "v1.0.0")
 	req.Header.Set("X-Timestamp", strconv.FormatInt(time.Now().Unix(), 10))
 	req.Header.Set("X-Nonce", "nonce-sign-required")
 	rec := httptest.NewRecorder()
@@ -136,15 +146,24 @@ func TestClientAuthDoesNotConsumeNonceWhenEncryptedSignatureMissing(t *testing.T
 		Name:           "Sign Missing Nonce",
 		Status:         "active",
 		EncryptionMode: "dynamic",
-		SignKey:        "sign-secret",
 		X25519PrivateKey: func() string {
 			privateKey, _ := testX25519KeyPair(t)
 			return privateKey
 		}(),
 	}).Error)
+	require.NoError(t, db.Create(&models.AppVersion{
+		ID:          "version-sign-missing-nonce",
+		AppID:       "app-sign-missing-nonce",
+		UserID:      "owner-1",
+		Version:     "v1.0.0",
+		VersionCode: 10000,
+		VersionKey:  "version-sign-missing-nonce",
+		Status:      "active",
+	}).Error)
 
 	req := httptest.NewRequest(http.MethodPost, "/client", strings.NewReader(""))
 	req.Header.Set("X-App-ID", "app-sign-missing-nonce")
+	req.Header.Set("X-Version-ID", "v1.0.0")
 	req.Header.Set("X-Timestamp", strconv.FormatInt(time.Now().Unix(), 10))
 	req.Header.Set("X-Nonce", "nonce-sign-missing")
 	rec := httptest.NewRecorder()
@@ -160,18 +179,18 @@ func TestClientAuthDoesNotConsumeNonceWhenEncryptedSignatureMissing(t *testing.T
 	require.False(t, consumed, "签名未通过的加密请求不应消耗 nonce")
 }
 
-func TestClientAuthRejectsEncryptedAppWithoutSignKey(t *testing.T) {
+func TestClientAuthRejectsEncryptedRequestWithoutVersionID(t *testing.T) {
 	db := setupClientAuthMiddlewareTest(t)
 	require.NoError(t, db.Create(&models.App{
-		AppID:          "app-missing-sign-key",
+		AppID:          "app-missing-version-id",
 		UserID:         "owner-1",
-		Name:           "Missing Sign Key",
+		Name:           "Missing Version ID",
 		Status:         "active",
 		EncryptionMode: "dynamic",
 	}).Error)
 
 	req := httptest.NewRequest(http.MethodPost, "/client", strings.NewReader(""))
-	req.Header.Set("X-App-ID", "app-missing-sign-key")
+	req.Header.Set("X-App-ID", "app-missing-version-id")
 	req.Header.Set("X-Timestamp", strconv.FormatInt(time.Now().Unix(), 10))
 	req.Header.Set("X-Nonce", "nonce-missing-sign-key")
 	rec := httptest.NewRecorder()
@@ -179,7 +198,96 @@ func TestClientAuthRejectsEncryptedAppWithoutSignKey(t *testing.T) {
 	clientAuthTestRouter().ServeHTTP(rec, req)
 
 	require.Equal(t, http.StatusUnauthorized, rec.Code)
-	require.Contains(t, rec.Body.String(), "应用未配置签名密钥")
+	require.Contains(t, rec.Body.String(), "缺少版本标识")
+}
+
+func TestClientAuthAuthenticatesDynamicRequestWithActiveVersionKey(t *testing.T) {
+	db := setupClientAuthMiddlewareTest(t)
+	serverPrivateKey, serverPublicKey := testX25519KeyPair(t)
+	const (
+		appID      = "app-version-sign"
+		versionID  = "v1.0.0"
+		versionKey = "version-sign-secret"
+		plaintext  = `{"action":"run"}`
+	)
+	require.NoError(t, db.Create(&models.App{
+		AppID:            appID,
+		UserID:           "owner-1",
+		Name:             "Version Signed App",
+		Status:           "active",
+		EncryptionMode:   "dynamic",
+		X25519PrivateKey: serverPrivateKey,
+		X25519PublicKey:  serverPublicKey,
+	}).Error)
+	require.NoError(t, db.Create(&models.AppVersion{
+		ID:          "version-sign-active",
+		AppID:       appID,
+		UserID:      "owner-1",
+		Version:     versionID,
+		VersionCode: 10000,
+		VersionKey:  versionKey,
+		Status:      "active",
+	}).Error)
+
+	timestamp := strconv.FormatInt(time.Now().Unix(), 10)
+	nonce := "nonce-version-sign-active"
+	payload, _ := testDynamicEncryptForServer(t, []byte(plaintext), serverPublicKey, appID, timestamp)
+	req := httptest.NewRequest(http.MethodPost, "/client", strings.NewReader(base64.StdEncoding.EncodeToString(payload)))
+	req.Header.Set("X-App-ID", appID)
+	req.Header.Set("X-Version-ID", versionID)
+	req.Header.Set("X-Timestamp", timestamp)
+	req.Header.Set("X-Nonce", nonce)
+	req.Header.Set("X-Sign", computeTestRequestSign("/client", plaintext, timestamp, nonce, versionKey))
+	rec := httptest.NewRecorder()
+
+	clientAuthTestRouter().ServeHTTP(rec, req)
+
+	require.Equal(t, http.StatusOK, rec.Code)
+}
+
+func TestClientAuthRejectsDynamicRequestForInactiveVersion(t *testing.T) {
+	db := setupClientAuthMiddlewareTest(t)
+	serverPrivateKey, serverPublicKey := testX25519KeyPair(t)
+	const (
+		appID      = "app-version-disabled"
+		versionID  = "v1.0.0"
+		versionKey = "version-disabled-secret"
+		plaintext  = `{"action":"run"}`
+	)
+	require.NoError(t, db.Create(&models.App{
+		AppID:            appID,
+		UserID:           "owner-1",
+		Name:             "Disabled Version App",
+		Status:           "active",
+		EncryptionMode:   "dynamic",
+		X25519PrivateKey: serverPrivateKey,
+		X25519PublicKey:  serverPublicKey,
+	}).Error)
+	require.NoError(t, db.Create(&models.AppVersion{
+		ID:          "version-sign-inactive",
+		AppID:       appID,
+		UserID:      "owner-1",
+		Version:     versionID,
+		VersionCode: 10000,
+		VersionKey:  versionKey,
+		Status:      "inactive",
+	}).Error)
+
+	timestamp := strconv.FormatInt(time.Now().Unix(), 10)
+	nonce := "nonce-version-sign-inactive"
+	payload, _ := testDynamicEncryptForServer(t, []byte(plaintext), serverPublicKey, appID, timestamp)
+	req := httptest.NewRequest(http.MethodPost, "/client", strings.NewReader(base64.StdEncoding.EncodeToString(payload)))
+	req.Header.Set("X-App-ID", appID)
+	req.Header.Set("X-Version-ID", versionID)
+	req.Header.Set("X-Timestamp", timestamp)
+	req.Header.Set("X-Nonce", nonce)
+	req.Header.Set("X-Sign", computeTestRequestSign("/client", plaintext, timestamp, nonce, versionKey))
+	rec := httptest.NewRecorder()
+
+	clientAuthTestRouter().ServeHTTP(rec, req)
+
+	require.Equal(t, http.StatusUnauthorized, rec.Code)
+	require.Contains(t, rec.Body.String(), "版本已禁用")
 }
 
 func TestClientAuthRejectsMissingAppID(t *testing.T) {
@@ -276,7 +384,15 @@ func TestClientAuthAcceptsSignedResponsePubKeyForEncryptedGET(t *testing.T) {
 		Name:           "Encrypted GET App",
 		Status:         "active",
 		EncryptionMode: "dynamic",
-		SignKey:        "sign-secret",
+	}).Error)
+	require.NoError(t, db.Create(&models.AppVersion{
+		ID:          "version-get-response-key",
+		AppID:       "app-get-response-key",
+		UserID:      "owner-1",
+		Version:     "v1.0.0",
+		VersionCode: 10000,
+		VersionKey:  "version-get-response-key",
+		Status:      "active",
 	}).Error)
 	_, clientPublicKey := testX25519KeyPair(t)
 
@@ -290,10 +406,11 @@ func TestClientAuthAcceptsSignedResponsePubKeyForEncryptedGET(t *testing.T) {
 	nonce := "nonce-get-response-key"
 	req := httptest.NewRequest(http.MethodGet, "/client/configs", nil)
 	req.Header.Set("X-App-ID", "app-get-response-key")
+	req.Header.Set("X-Version-ID", "v1.0.0")
 	req.Header.Set("X-Timestamp", timestamp)
 	req.Header.Set("X-Nonce", nonce)
 	req.Header.Set("X-Response-Pub-Key", clientPublicKey)
-	req.Header.Set("X-Sign", computeTestRequestSign("/client/configs", clientPublicKey, timestamp, nonce, "sign-secret"))
+	req.Header.Set("X-Sign", computeTestRequestSign("/client/configs", clientPublicKey, timestamp, nonce, "version-get-response-key"))
 
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, req)

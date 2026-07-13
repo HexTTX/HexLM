@@ -8,7 +8,8 @@ import DocsHistoryPanel from './components/DocsHistoryPanel.vue'
 import DocsHistoryDetailDialog from './components/DocsHistoryDetailDialog.vue'
 import { useAppStore } from '@/stores/app'
 import api, { docsApi, toolApi } from '@/lib/axios'
-import { bytesToBase64, encryptLightweightBody } from '@/utils/clientCrypto'
+import { base64ToBytes, bytesToBase64, encryptLightweightBody, signRequest } from '@/utils/clientCrypto'
+import { blake3 } from '@noble/hashes/blake3.js'
 import { x25519 } from '@noble/curves/ed25519.js'
 
 const toast = {
@@ -482,6 +483,63 @@ describe('DocsTools', () => {
     expect(wrapper.text()).not.toContain('static / dynamic 需要 X25519')
     expect(wrapper.text()).not.toContain('apifox-HEXLM-crypto.py')
     expect(wrapper.text()).not.toContain('encrypt_request')
+  })
+
+  it('signs dynamic requests with the selected version key before encryption', async () => {
+    const serverKeypair = x25519.keygen()
+    mockedApiGet.mockImplementation((url: string) => {
+      if (url === '/apps/app-1') {
+        return Promise.resolve({
+          status: 200,
+          data: {
+            encryption_mode: 'dynamic',
+            x25519_public_key: bytesToBase64(serverKeypair.publicKey)
+          }
+        })
+      }
+      if (url === '/apps/app-1/versions') {
+        return Promise.resolve({ status: 200, data: { items: structuredClone(appVersions) } })
+      }
+      return Promise.resolve({ status: 200, data: { version: '3.3.0' } })
+    })
+    const wrapper = await mountDocsTools()
+    await flushPromises()
+
+    await buttonByText(wrapper, '客户端登录').trigger('click')
+    await flushPromises()
+    await wrapper.find('textarea[aria-label="请求体"]').setValue('{"username":"HexUser"}')
+    await buttonByText(wrapper, '发送').trigger('click')
+
+    await vi.waitFor(() => {
+      expect(mockedToolPost).toHaveBeenCalled()
+    })
+    const [, encryptedBody, config] = mockedToolPost.mock.calls[mockedToolPost.mock.calls.length - 1]!
+    expect(config).toBeDefined()
+    const headers = config!.headers as Record<string, string>
+    const raw = base64ToBytes(String(encryptedBody))
+    const sharedSecret = x25519.getSharedSecret(serverKeypair.secretKey, raw.slice(0, 32))
+    const aesKey = blake3(sharedSecret, {
+      context: new TextEncoder().encode('HEXLM-DYNAMIC-AES-128-GCM'),
+      dkLen: 16
+    })
+    const key = await crypto.subtle.importKey('raw', aesKey, 'AES-GCM', false, ['decrypt'])
+    const plaintext = new TextDecoder().decode(await crypto.subtle.decrypt(
+      {
+        name: 'AES-GCM',
+        iv: raw.slice(32, 44),
+        additionalData: new TextEncoder().encode(`app-1${headers['X-Timestamp']}`)
+      },
+      key,
+      raw.slice(44)
+    ))
+    expect(plaintext).toBe(JSON.stringify({ username: 'HexUser', app_id: 'app-1' }))
+    expect(headers['X-Sign']).toBe(signRequest(
+      '/client/login',
+      plaintext,
+      headers['X-Timestamp']!,
+      headers['X-Nonce']!,
+      appVersions[0]!.version_key
+    ))
   })
 
   it('shows progress bar when app encryption mode cannot be loaded', async () => {
