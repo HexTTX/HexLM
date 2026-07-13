@@ -231,7 +231,7 @@ onErrorCaptured((error, _instance, info) => {
                 </div>
               </div>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" class="w-56">
+            <DropdownMenuContent data-testid="agent-profile-menu" align="end" class="w-40">
               <DropdownMenuItem @click="router.push('/agent-portal/profile')"><UserIcon class="mr-2 h-4 w-4" />个人资料</DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuItem @click="handleLogout" class="text-destructive"><LogOut class="mr-2 h-4 w-4" />退出登录</DropdownMenuItem>

@@ -243,7 +243,7 @@ const breadcrumbChain = computed(() => {
                 </div>
               </div>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" class="w-56">
+            <DropdownMenuContent data-testid="admin-profile-menu" align="end" class="w-40">
               <DropdownMenuItem @click="router.push('/profile')"><UserIcon class="mr-2 h-4 w-4" />个人资料</DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuItem @click="handleLogout" class="text-destructive"><LogOut class="mr-2 h-4 w-4" />退出登录</DropdownMenuItem>

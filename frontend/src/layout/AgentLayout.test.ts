@@ -153,6 +153,7 @@ describe('AgentLayout', () => {
     const wrapper = await mountAgentLayout()
     const appStore = useAppStore()
 
+    expect(wrapper.get('[data-testid="agent-profile-menu"]').classes()).toContain('w-40')
     expect(wrapper.find('.app-shell').exists()).toBe(true)
     expect(wrapper.find('.layout-background').exists()).toBe(true)
     expect(wrapper.find('.floating-hexagon').exists()).toBe(true)
