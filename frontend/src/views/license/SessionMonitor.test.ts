@@ -514,6 +514,12 @@ describe('SessionMonitor', () => {
     expect(wrapper.get('[data-testid="session-kick-risk-section"]').classes()).toEqual(expect.arrayContaining([
       'sm:border-0', 'sm:bg-transparent'
     ]))
+    expect(wrapper.get('[data-testid="session-kick-confirm-panel"]').classes()).toEqual(expect.arrayContaining([
+      'sm:border-0', 'sm:bg-transparent'
+    ]))
+    expect(wrapper.get('[data-testid="session-kick-confirm-actions"]').classes()).toEqual(expect.arrayContaining([
+      'sm:ml-auto', 'sm:shrink-0'
+    ]))
 
     await exactButtonByText(wrapper, '确认下线').trigger('click')
     await flushPromises()
