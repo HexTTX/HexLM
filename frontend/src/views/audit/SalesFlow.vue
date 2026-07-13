@@ -395,8 +395,8 @@
     </div>
 
     <Dialog :open="showDetailDialog" @update:open="showDetailDialog = $event">
-      <DialogContent class="max-w-[620px] sm:max-w-[760px] sm:gap-4 sm:px-7 sm:py-5">
-        <DialogHeader class="sm:border-b sm:pb-4">
+      <DialogContent class="max-w-[620px] sm:max-w-[760px] sm:gap-3 sm:px-7 sm:py-4">
+        <DialogHeader class="sm:border-b sm:pb-3">
           <DialogTitle>{{ isAgent ? '供货订单详情' : '销售记录详情' }}</DialogTitle>
           <DialogDescription>订单号: {{ selectedRecord?.order_no || '-' }}</DialogDescription>
         </DialogHeader>
@@ -480,9 +480,9 @@
           </div>
         </div>
 
-        <div v-if="selectedRecord" class="hidden text-sm sm:block">
+        <div v-if="selectedRecord" data-testid="sales-flow-detail-desktop" class="hidden text-sm sm:block">
           <div class="divide-y divide-border/60">
-            <div class="grid gap-x-8 gap-y-3 py-3 sm:grid-cols-2">
+            <div class="grid gap-x-8 gap-y-2 py-2 sm:grid-cols-2">
               <template v-if="isAgent">
                 <div class="flex min-w-0 items-baseline justify-between gap-3"><span class="shrink-0 text-xs text-muted-foreground">商品名称</span><span class="min-w-0 truncate text-right">{{ selectedRecord.product_name || '-' }}</span></div>
                 <div class="flex min-w-0 items-baseline justify-between gap-3"><span class="shrink-0 text-xs text-muted-foreground">商品类型</span><span class="min-w-0 truncate text-right">{{ getProductTypeLabel(selectedRecord.product_type) }}</span></div>
@@ -502,11 +502,11 @@
                 <div class="flex min-w-0 items-baseline justify-between gap-3"><span class="shrink-0 text-xs text-muted-foreground">订单状态</span><Badge :class="getStatusStyle(selectedRecord.status)">{{ getStatusLabel(selectedRecord.status) }}</Badge></div>
               </template>
             </div>
-            <div v-if="selectedRecord.remark || selectedRecord.admin_remark" class="flex min-w-0 items-baseline justify-between gap-4 py-3"><span class="shrink-0 text-xs text-muted-foreground">备注信息</span><span class="min-w-0 text-right leading-relaxed">{{ selectedRecord.remark || selectedRecord.admin_remark }}</span></div>
+            <div v-if="selectedRecord.remark || selectedRecord.admin_remark" class="flex min-w-0 items-baseline justify-between gap-4 py-2"><span class="shrink-0 text-xs text-muted-foreground">备注信息</span><span class="min-w-0 text-right leading-relaxed">{{ selectedRecord.remark || selectedRecord.admin_remark }}</span></div>
           </div>
         </div>
 
-        <DialogFooter class="sm:border-t sm:pt-4">
+        <DialogFooter class="sm:border-t sm:pt-3">
           <Button variant="outline" @click="showDetailDialog = false">关闭</Button>
           <Button @click="exportSingle(selectedRecord!)">
             <Download class="w-4 h-4 mr-2" />

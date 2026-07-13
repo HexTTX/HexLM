@@ -502,6 +502,7 @@ describe('SalesFlow', () => {
     expect(wrapper.text()).toContain('¥120.00')
     expect(wrapper.text()).toContain('利润 / 佣金')
     expect(wrapper.text()).toContain('¥35.00 / ¥12.00')
+    expect(wrapper.get('[data-testid="sales-flow-detail-desktop"]').classes()).toEqual(expect.arrayContaining(['hidden', 'sm:block']))
 
     await recordRow(wrapper, 'ORD-001').findAll('button').find(item => item.text().includes('复制订单号'))?.trigger('click')
     await flushPromises()
