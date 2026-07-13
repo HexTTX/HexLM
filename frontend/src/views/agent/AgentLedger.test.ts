@@ -3,6 +3,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { ref } from 'vue'
 import AgentLedger from './AgentLedger.vue'
+import UserIdentity from '@/components/UserIdentity.vue'
 import api from '@/lib/axios'
 import { useAppStore } from '@/stores/app'
 
@@ -187,6 +188,7 @@ describe('AgentLedger', () => {
     expect(mobileExportButton.textContent?.trim()).toBe('')
     expect(teleportedButtonByText('刷新').classList.contains('hidden')).toBe(true)
     expect(teleportedButtonByText('刷新').classList.contains('sm:inline-flex')).toBe(true)
+    expect(wrapper.get('[data-testid="agent-ledger-desktop-row"]').getComponent(UserIdentity).props('kind')).toBe('agent')
     expect(wrapper.get('[data-testid="list-search-field"]').classes()).toEqual(
       expect.arrayContaining(['flex-1', 'sm:min-w-[220px]'])
     )

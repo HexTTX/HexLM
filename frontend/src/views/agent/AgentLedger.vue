@@ -396,7 +396,7 @@ onUpdated(() => {
         <div v-if="records.length > 0" class="hidden overflow-hidden rounded-lg border border-border bg-card sm:block">
             <div class="divide-y">
                 <div v-for="record in records" :key="desktopLedgerId(record)" data-testid="agent-ledger-desktop-row" :data-grid-template="ledgerDesktopGridStyle.gridTemplateColumns || ''" :aria-expanded="expandedDesktopLedgerId === desktopLedgerId(record)" class="hidden cursor-pointer items-center transition-colors hover:bg-muted/30 sm:grid sm:grid-cols-[minmax(0,1.35fr)_minmax(0,1.15fr)_110px_104px_104px_96px_148px] sm:py-0" :style="ledgerDesktopGridStyle" @click="toggleDesktopLedger(record)">
-                    <div class="min-w-0 px-3 py-2"><UserIdentity :seed="record.license_user_id" :name="record.username" :id-text="record.license_user_id" /></div>
+                    <div class="min-w-0 px-3 py-2"><UserIdentity :seed="record.license_user_id" kind="agent" :name="record.username" :id-text="record.license_user_id" /></div>
                     <div class="min-w-0 border-l border-border/60 px-3 py-2 text-sm text-muted-foreground"><p class="truncate">{{ relatedLabel(record) }}</p></div>
                     <div class="border-l border-border/60 px-2 py-2 text-center text-sm tabular-nums text-muted-foreground">{{ formatMoney(record.before_money) }}</div>
                     <div :class="cn('border-l border-border/60 px-2 py-2 text-center text-sm font-semibold tabular-nums', record.money_change >= 0 ? 'text-green-600' : 'text-red-600')">{{ record.money_change >= 0 ? '+' : '' }}{{ formatMoney(record.money_change) }}</div>
@@ -442,7 +442,7 @@ onUpdated(() => {
                                     </div>
                                 </td>
                                 <td class="p-3">
-                                    <UserIdentity :seed="record.license_user_id" :name="record.username" :id-text="record.license_user_id" />
+                                    <UserIdentity :seed="record.license_user_id" kind="agent" :name="record.username" :id-text="record.license_user_id" />
                                 </td>
                                 <td class="p-3 text-right">
                                     <span :class="cn('text-sm font-bold tabular-nums', record.money_change >= 0 ? 'text-green-600' : 'text-red-600')">

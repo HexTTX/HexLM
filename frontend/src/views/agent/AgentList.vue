@@ -28,6 +28,7 @@ import ListEmptyState from '@/components/ListEmptyState.vue';
 import ListErrorState from '@/components/ListErrorState.vue';
 import ListSearchToolbar from '@/components/ListSearchToolbar.vue';
 import StaleDataAlert from '@/components/StaleDataAlert.vue';
+import IdenticonAvatar from '@/components/IdenticonAvatar.vue';
 import { useModuleGate } from '@/composables/useModuleGate';
 import api from '@/lib/axios';
 import { getErrorMessage } from '@/utils/errors';
@@ -489,12 +490,11 @@ const showHelp = () => {
                 <CardContent class="p-4">
                     <div class="flex items-start justify-between mb-3">
                         <div class="flex items-center space-x-3">
-                            <div :class="cn('p-2.5 rounded-xl', agentLevelConfig[agent.level]?.bg || 'bg-muted')">
-                                <component :is="levelIcons[agent.level] || Award" :class="cn('w-5 h-5', agentLevelConfig[agent.level]?.color || 'text-muted-foreground')" />
-                            </div>
+                            <IdenticonAvatar :seed="agent.id || agent.username" kind="agent" size="md" :label="`${agent.name || agent.username || '代理商'}头像`" :data-testid="`agent-mobile-avatar-${agent.id}`" />
                             <div>
                                 <div class="flex items-center space-x-2">
                                     <h3 class="font-bold">{{ agent.name }}</h3>
+                                    <Badge :class="cn('text-[10px] h-4', agentLevelConfig[agent.level]?.bg, agentLevelConfig[agent.level]?.color)">{{ agentLevelConfig[agent.level]?.label || agent.level }}</Badge>
                                     <Badge :class="cn('text-[10px] h-4', agentStatusConfig[agent.status]?.bg, agentStatusConfig[agent.status]?.color)">
                                         {{ agentStatusConfig[agent.status]?.label || agent.status }}
                                     </Badge>
@@ -561,8 +561,13 @@ const showHelp = () => {
                             @click="toggleDesktopAgent(agent.id)"
                         >
                             <div class="min-w-0 px-3 py-2">
-                                <p class="truncate text-sm font-semibold text-foreground">{{ agent.name }}</p>
-                                <p class="mt-0.5 truncate text-[10px] text-muted-foreground">{{ agent.contact || '-' }} · {{ agent.phone || agent.email || '-' }}</p>
+                                <div class="flex min-w-0 items-center gap-2">
+                                    <IdenticonAvatar :seed="agent.id || agent.username" kind="agent" size="sm" :label="`${agent.name || agent.username || '代理商'}头像`" :data-testid="`agent-desktop-avatar-${agent.id}`" />
+                                    <div class="min-w-0">
+                                        <p class="truncate text-sm font-semibold text-foreground">{{ agent.name }}</p>
+                                        <p class="mt-0.5 truncate text-[10px] text-muted-foreground">{{ agent.contact || '-' }} · {{ agent.phone || agent.email || '-' }}</p>
+                                    </div>
+                                </div>
                             </div>
                             <div class="flex min-w-0 items-center justify-center border-l border-border/60 px-1 py-2">
                                 <Badge :class="cn('h-5 shrink-0 text-[10px]', agentLevelConfig[agent.level]?.bg, agentLevelConfig[agent.level]?.color)">{{ agentLevelConfig[agent.level]?.label || agent.level }}</Badge>

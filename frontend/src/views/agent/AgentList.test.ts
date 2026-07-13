@@ -3,6 +3,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { ref } from 'vue'
 import AgentList from './AgentList.vue'
+import IdenticonAvatar from '@/components/IdenticonAvatar.vue'
 import api from '@/lib/axios'
 import { useAppStore } from '@/stores/app'
 import type { Agent } from '@/types'
@@ -251,9 +252,11 @@ describe('AgentList', () => {
     expect(desktopRows[0]!.classes()).toEqual(expect.arrayContaining(['hidden', 'sm:grid', 'sm:py-0']))
     expect(desktopRows[0]!.get('[data-testid="agent-desktop-actions"]').classes()).toContain('border-l')
     expect(desktopRows[0]!.find('[data-testid="agent-desktop-details"]').exists()).toBe(false)
+    expect(desktopRows[0]!.getComponent(IdenticonAvatar).props('kind')).toBe('agent')
     const mobileCards = wrapper.findAll('[data-testid="agent-mobile-card"]')
     expect(mobileCards).toHaveLength(2)
     expect(mobileCards[0]!.classes()).toContain('sm:hidden')
+    expect(mobileCards[0]!.getComponent(IdenticonAvatar).props('kind')).toBe('agent')
   })
 
   it('uses a full-width add agent action in the mobile header', async () => {
