@@ -169,6 +169,7 @@ describe('AgentLedger', () => {
     vi.useRealTimers()
     document.body.innerHTML = ''
     vi.restoreAllMocks()
+    vi.unstubAllGlobals()
   })
 
   it('loads current app agent money ledger', async () => {
@@ -219,6 +220,36 @@ describe('AgentLedger', () => {
     const fields = wrapper.get('[data-testid="agent-ledger-desktop-row"]').findAll(':scope > div')
     expect(fields[5]!.text()).toContain('充值')
     expect(fields[6]!.text()).toContain('2026')
+  })
+
+  it('does not trigger recursive updates when desktop grid measurements are unchanged', async () => {
+    const observerCallbacks: ResizeObserverCallback[] = []
+    class ResizeObserverStub {
+      constructor(callback: ResizeObserverCallback) {
+        observerCallbacks.push(callback)
+      }
+
+      observe() {}
+      disconnect() {}
+    }
+    vi.stubGlobal('ResizeObserver', ResizeObserverStub)
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const testId = this.getAttribute('data-testid')
+      if (testId === 'list-search-field') return { top: 0, left: 0, right: 700, width: 700 } as DOMRect
+      if (testId === 'list-search-filters') return { top: 0, left: 700, right: 860, width: 160 } as DOMRect
+      if (testId === 'agent-ledger-desktop-row') return { top: 0, left: 0, right: 1000, width: 1000 } as DOMRect
+      return { top: 0, left: 0, right: 0, width: 0 } as DOMRect
+    })
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const consoleWarn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+
+    const wrapper = await mountAgentLedger()
+    observerCallbacks.forEach(callback => callback([], {} as ResizeObserver))
+    await flushPromises()
+
+    const messages = [...consoleError.mock.calls, ...consoleWarn.mock.calls].flat().join(' ')
+    expect(messages).not.toContain('Maximum recursive updates exceeded')
+    wrapper.unmount()
   })
 
   it('skips ledger request and shows unframed empty state without current app', async () => {

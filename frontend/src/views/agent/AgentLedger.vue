@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, onMounted, onUnmounted, onUpdated, ref, watch, type Component } from 'vue';
+import { nextTick, onMounted, onUnmounted, ref, watch, type Component } from 'vue';
 import { useDebounceFn } from '@vueuse/core';
 import { Button, TooltipButton } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -205,7 +205,9 @@ let ledgerDesktopGridFrame: number | null = null;
 
 const syncLedgerDesktopGrid = () => {
     if (typeof window === 'undefined' || window.innerWidth < ledgerDesktopBreakpoint) {
-        ledgerDesktopGridStyle.value = {};
+        if (Object.keys(ledgerDesktopGridStyle.value).length > 0) {
+            ledgerDesktopGridStyle.value = {};
+        }
         return;
     }
 
@@ -229,9 +231,10 @@ const syncLedgerDesktopGrid = () => {
     if (flexibleWidth < 360 || timeWidth < 148) return;
 
     const roundWidth = (width: number) => Math.round(width * 100) / 100;
-    ledgerDesktopGridStyle.value = {
-        gridTemplateColumns: `${roundWidth(flexibleWidth * 1.35 / 2.5)}px ${roundWidth(flexibleWidth * 1.15 / 2.5)}px ${beforeMoneyWidth}px ${moneyChangeWidth}px ${afterMoneyWidth}px ${typeWidth}px ${timeWidth}px`
-    };
+    const gridTemplateColumns = `${roundWidth(flexibleWidth * 1.35 / 2.5)}px ${roundWidth(flexibleWidth * 1.15 / 2.5)}px ${beforeMoneyWidth}px ${moneyChangeWidth}px ${afterMoneyWidth}px ${typeWidth}px ${timeWidth}px`;
+    if (ledgerDesktopGridStyle.value.gridTemplateColumns !== gridTemplateColumns) {
+        ledgerDesktopGridStyle.value = { gridTemplateColumns };
+    }
 };
 
 const scheduleLedgerDesktopGridSync = () => {
@@ -301,9 +304,6 @@ onUnmounted(() => {
     }
 });
 
-onUpdated(() => {
-    syncAndObserveLedgerDesktopGrid();
-});
 </script>
 
 <template>
