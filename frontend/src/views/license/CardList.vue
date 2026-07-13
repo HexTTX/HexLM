@@ -1399,7 +1399,7 @@ const exportCards = async () => {
                             </div>
                             <p class="text-[10px] text-muted-foreground">创建后卡密码将只显示一次，请妥善保存</p>
                         </div>
-                        <div class="grid gap-2 sm:grid-cols-2">
+                        <div data-testid="card-create-fields" class="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_132px]">
                             <div class="space-y-1.5">
                                 <Label :class="dialogFieldLabelClass">卡密类型</Label>
                                 <Select v-model="createForm.type">
@@ -1425,6 +1425,10 @@ const exportCards = async () => {
                                     </SelectContent>
                                 </Select>
                             </div>
+                            <div data-testid="card-create-expiry-field" class="space-y-1.5">
+                                <Label :class="dialogFieldLabelClass">有效期（天）</Label>
+                                <Input type="number" v-model.number="createForm.expires_days" min="1" max="3650" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
+                            </div>
                         </div>
                     </div>
                     <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary sm:hidden">
@@ -1432,16 +1436,6 @@ const exportCards = async () => {
                     </span>
                 </div>
 
-                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 sm:space-y-3 sm:rounded-none sm:border-x-0 sm:border-b-0 sm:border-t sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-5">
-                    <p class="hidden text-xs font-semibold text-muted-foreground sm:block">有效期设置</p>
-                    <div class="max-w-[180px] space-y-1.5">
-                        <Label :class="dialogFieldLabelClass">有效期（天）</Label>
-                        <Input type="number" v-model.number="createForm.expires_days" min="1" max="3650" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
-                    </div>
-                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-cyan-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-cyan-600 dark:text-cyan-400 sm:hidden">
-                        有效期设置
-                    </span>
-                </div>
             </div>
             <DialogFooter class="sm:border-t sm:pt-4">
                 <Button variant="outline" @click="createDialogOpen = false">取消</Button>
