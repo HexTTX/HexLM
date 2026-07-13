@@ -203,15 +203,15 @@ defineExpose({
                     <div class="flex gap-1">
                         <label class="flex-1 space-y-0.5">
                             <span class="text-[10px] text-muted-foreground">窗口</span>
-                            <input v-model.number="captchaState.userip_window_seconds" type="number" min="1" class="w-full rounded border bg-background px-1.5 py-1 text-[11px] text-foreground" />
+                            <input v-model.number="captchaState.userip_window_seconds" type="number" min="1" class="security-number-input w-full rounded border bg-background px-1.5 py-1 text-[11px] text-foreground" />
                         </label>
                         <label class="flex-1 space-y-0.5">
                             <span class="text-[10px] text-muted-foreground">失败</span>
-                            <input v-model.number="captchaState.userip_max_fails" type="number" min="1" class="w-full rounded border bg-background px-1.5 py-1 text-[11px] text-foreground" />
+                            <input v-model.number="captchaState.userip_max_fails" type="number" min="1" class="security-number-input w-full rounded border bg-background px-1.5 py-1 text-[11px] text-foreground" />
                         </label>
                         <label class="flex-1 space-y-0.5">
                             <span class="text-[10px] text-muted-foreground">锁定</span>
-                            <input v-model.number="captchaState.userip_lock_seconds" type="number" min="1" class="w-full rounded border bg-background px-1.5 py-1 text-[11px] text-foreground" />
+                            <input v-model.number="captchaState.userip_lock_seconds" type="number" min="1" class="security-number-input w-full rounded border bg-background px-1.5 py-1 text-[11px] text-foreground" />
                         </label>
                     </div>
                 </div>
@@ -220,15 +220,15 @@ defineExpose({
                     <div class="flex gap-1">
                         <label class="flex-1 space-y-0.5">
                             <span class="text-[10px] text-muted-foreground">窗口</span>
-                            <input v-model.number="captchaState.ip_window_seconds" type="number" min="1" class="w-full rounded border bg-background px-1.5 py-1 text-[11px] text-foreground" />
+                            <input v-model.number="captchaState.ip_window_seconds" type="number" min="1" class="security-number-input w-full rounded border bg-background px-1.5 py-1 text-[11px] text-foreground" />
                         </label>
                         <label class="flex-1 space-y-0.5">
                             <span class="text-[10px] text-muted-foreground">失败</span>
-                            <input v-model.number="captchaState.ip_max_fails" type="number" min="1" class="w-full rounded border bg-background px-1.5 py-1 text-[11px] text-foreground" />
+                            <input v-model.number="captchaState.ip_max_fails" type="number" min="1" class="security-number-input w-full rounded border bg-background px-1.5 py-1 text-[11px] text-foreground" />
                         </label>
                         <label class="flex-1 space-y-0.5">
                             <span class="text-[10px] text-muted-foreground">锁定</span>
-                            <input v-model.number="captchaState.ip_lock_seconds" type="number" min="1" class="w-full rounded border bg-background px-1.5 py-1 text-[11px] text-foreground" />
+                            <input v-model.number="captchaState.ip_lock_seconds" type="number" min="1" class="security-number-input w-full rounded border bg-background px-1.5 py-1 text-[11px] text-foreground" />
                         </label>
                     </div>
                 </div>
@@ -335,3 +335,16 @@ defineExpose({
         </div>
     </div>
 </template>
+
+<style scoped>
+.security-number-input {
+    appearance: textfield;
+    -moz-appearance: textfield;
+}
+
+.security-number-input::-webkit-inner-spin-button,
+.security-number-input::-webkit-outer-spin-button {
+    margin: 0;
+    -webkit-appearance: none;
+}
+</style>

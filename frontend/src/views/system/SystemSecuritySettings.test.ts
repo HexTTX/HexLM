@@ -95,6 +95,9 @@ describe('SystemSecuritySettings', () => {
     expect(mockedApiGet).toHaveBeenCalledWith('system/security')
     expect(wrapper.text()).toContain('v7')
     expect(wrapper.text()).toContain('jwt-secret-preview')
+    const numberInputs = wrapper.findAll('input[type="number"]')
+    expect(numberInputs).toHaveLength(6)
+    expect(numberInputs.every(input => input.classes().includes('security-number-input'))).toBe(true)
   })
 
   it('auto-saves captcha settings on toggle switch', async () => {
