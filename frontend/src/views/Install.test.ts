@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import Install from './Install.vue'
 import { publicApi } from '@/lib/axios'
+import { version } from '../../package.json'
 
 vi.mock('@/lib/axios', () => ({
   publicApi: {
@@ -127,7 +128,7 @@ describe('Install', () => {
     expect(adminPasswordInput(wrapper).attributes('placeholder')).not.toBe('8-16 位，需包含大写字母、小写字母和数字')
     expect(wrapper.text()).toContain('未启用时使用内存缓存，适合中小规模部署')
     const footer = wrapper.get('[data-testid="install-footer"]')
-    expect(footer.text()).toContain('v3.5.0')
+    expect(footer.text()).toContain(`v${version}`)
     expect(footer.text()).toContain('© 2025 HexLM')
     expect(footer.classes()).toEqual(expect.arrayContaining(['mt-6', 'text-center', 'text-slate-400', 'dark:text-white/30', 'text-xs']))
   })
