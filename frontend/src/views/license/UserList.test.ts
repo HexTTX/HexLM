@@ -536,6 +536,12 @@ describe('UserList', () => {
     expect(mockedApiPut).not.toHaveBeenCalledWith('/license/users/user-1', { status: 'banned' })
     expect(wrapper.text()).toContain('封禁用户确认')
     expect(wrapper.text()).toContain('封禁后用户将无法继续登录')
+    expect(wrapper.get('[data-testid="user-ban-confirm-panel"]').classes()).toEqual(expect.arrayContaining([
+      'sm:border-0', 'sm:bg-transparent'
+    ]))
+    expect(wrapper.get('[data-testid="user-ban-confirm-actions"]').classes()).toEqual(expect.arrayContaining([
+      'sm:ml-auto', 'sm:shrink-0'
+    ]))
 
     await exactButtonByText(wrapper, '确认封禁').trigger('click')
     await flushPromises()
@@ -550,6 +556,12 @@ describe('UserList', () => {
     expect(mockedApiPost).not.toHaveBeenCalledWith('/license/users/user-1/unbind')
     expect(wrapper.text()).toContain('解绑设备确认')
     expect(wrapper.text()).toContain('device-a')
+    expect(wrapper.get('[data-testid="user-unbind-confirm-panel"]').classes()).toEqual(expect.arrayContaining([
+      'sm:border-0', 'sm:bg-transparent'
+    ]))
+    expect(wrapper.get('[data-testid="user-unbind-confirm-actions"]').classes()).toEqual(expect.arrayContaining([
+      'sm:ml-auto', 'sm:shrink-0'
+    ]))
 
     await exactButtonByText(wrapper, '确认解绑').trigger('click')
     await flushPromises()

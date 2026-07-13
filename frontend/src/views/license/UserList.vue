@@ -3,7 +3,7 @@ import { ref, computed, onMounted, watch, type Component } from 'vue';
 import { useDebounceFn } from '@vueuse/core';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import {
     Users, Eye, Ban,
     Clock,
@@ -953,8 +953,8 @@ const exportUsers = async () => {
     />
 
     <Dialog :open="unbindConfirmOpen" @update:open="unbindConfirmOpen = $event">
-        <DialogContent class="max-w-[520px] border-amber-500/30">
-            <DialogHeader>
+        <DialogContent class="max-w-[520px] sm:p-6">
+            <DialogHeader class="sm:border-b sm:pb-4">
                 <DialogTitle class="flex items-center gap-2">
                     <span class="inline-flex h-8 w-8 items-center justify-center rounded-md bg-amber-500/10 text-amber-600">
                         <RefreshCw class="h-4 w-4" />
@@ -966,47 +966,45 @@ const exportUsers = async () => {
                 </DialogDescription>
             </DialogHeader>
 
-            <div class="space-y-3 text-sm" v-if="unbindTargetUser">
-                <div class="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-3 text-amber-700 dark:text-amber-300">
-                    <div class="flex items-start gap-2">
+            <div class="space-y-3 text-sm sm:flex sm:items-center sm:gap-6 sm:space-y-0" v-if="unbindTargetUser">
+                <div data-testid="user-unbind-confirm-panel" class="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-3 text-amber-700 dark:text-amber-300 sm:flex-1 sm:rounded-none sm:border-0 sm:bg-transparent sm:px-0 sm:py-0 sm:text-muted-foreground">
+                    <div class="flex items-start gap-2 sm:block">
                         <AlertTriangle class="mt-0.5 h-4 w-4 shrink-0" />
                         <p class="leading-6">
                             解绑后会清除当前绑定设备，用户下次登录可重新绑定新设备；本次操作会计入强制解绑次数。
                         </p>
                     </div>
-                </div>
-
-                <div class="grid gap-2 rounded-lg border border-border/60 bg-muted/10 p-3">
-                    <div class="flex items-center justify-between gap-3">
+                    <div class="mt-3 grid gap-2 border-t border-amber-500/20 pt-3 sm:grid-cols-3 sm:border-border/60 sm:pt-3">
+                    <div class="flex items-center justify-between gap-3 sm:block">
                         <span class="text-muted-foreground">用户</span>
-                        <span class="truncate font-bold">{{ unbindTargetUser.username }}</span>
+                        <span class="block truncate font-bold text-foreground sm:mt-1">{{ unbindTargetUser.username }}</span>
                     </div>
-                    <div class="flex items-center justify-between gap-3">
+                    <div class="flex items-center justify-between gap-3 sm:block">
                         <span class="text-muted-foreground">当前设备</span>
-                        <span class="truncate font-mono text-xs">{{ unbindTargetUser.device_id || '未绑定' }}</span>
+                        <span class="block truncate font-mono text-xs text-foreground sm:mt-1">{{ unbindTargetUser.device_id || '未绑定' }}</span>
                     </div>
-                    <div class="flex items-center justify-between gap-3">
+                    <div class="flex items-center justify-between gap-3 sm:block">
                         <span class="text-muted-foreground">强制解绑</span>
-                        <span class="font-bold text-orange-600">{{ unbindTargetUser.admin_unbind_count ?? 0 }} 次</span>
+                        <span class="block font-bold text-orange-600 sm:mt-1">{{ unbindTargetUser.admin_unbind_count ?? 0 }} 次</span>
                     </div>
+                    </div>
+                </div>
+                <div data-testid="user-unbind-confirm-actions" class="flex gap-2 sm:ml-auto sm:shrink-0">
+                    <Button variant="outline" class="h-9" :disabled="isUnbinding" @click="unbindConfirmOpen = false">
+                        取消
+                    </Button>
+                    <Button class="h-9" variant="destructive" :disabled="isUnbinding" @click="resetDevice">
+                        <Loader2 v-if="isUnbinding" class="mr-2 h-4 w-4 animate-spin" />
+                        确认解绑
+                    </Button>
                 </div>
             </div>
-
-            <DialogFooter class="gap-2 sm:gap-2">
-                <Button variant="outline" class="h-9" :disabled="isUnbinding" @click="unbindConfirmOpen = false">
-                    取消
-                </Button>
-                <Button class="h-9" variant="destructive" :disabled="isUnbinding" @click="resetDevice">
-                    <Loader2 v-if="isUnbinding" class="mr-2 h-4 w-4 animate-spin" />
-                    确认解绑
-                </Button>
-            </DialogFooter>
         </DialogContent>
     </Dialog>
 
     <Dialog :open="banConfirmOpen" @update:open="banConfirmOpen = $event">
-        <DialogContent class="max-w-[520px] border-amber-500/30">
-            <DialogHeader>
+        <DialogContent class="max-w-[520px] sm:p-6">
+            <DialogHeader class="sm:border-b sm:pb-4">
                 <DialogTitle class="flex items-center gap-2">
                     <span class="inline-flex h-8 w-8 items-center justify-center rounded-md bg-amber-500/10 text-amber-600">
                         <AlertTriangle class="h-4 w-4" />
@@ -1018,27 +1016,26 @@ const exportUsers = async () => {
                 </DialogDescription>
             </DialogHeader>
 
-            <div v-if="banTargetUser" class="space-y-3 text-sm">
-                <div class="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-3 text-amber-700 dark:text-amber-300">
+            <div v-if="banTargetUser" class="space-y-3 text-sm sm:flex sm:items-center sm:gap-6 sm:space-y-0">
+                <div data-testid="user-ban-confirm-panel" class="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-3 text-amber-700 dark:text-amber-300 sm:flex-1 sm:rounded-none sm:border-0 sm:bg-transparent sm:px-0 sm:py-0 sm:text-muted-foreground">
                     <p class="leading-6">
                         {{ banTargetUser.status === 'banned'
                             ? '解除封禁后用户可以重新登录并继续使用现有授权。'
                             : '封禁后用户将无法继续登录，现有授权数据仍会保留。' }}
                     </p>
+                    <div class="mt-3 flex items-center justify-between gap-3 border-t border-amber-500/20 pt-3 sm:border-border/60">
+                        <span class="text-muted-foreground">用户</span>
+                        <span class="truncate font-bold text-foreground">{{ banTargetUser.username }}</span>
+                    </div>
                 </div>
-                <div class="flex items-center justify-between gap-3 rounded-lg border border-border/60 bg-muted/10 p-3">
-                    <span class="text-muted-foreground">用户</span>
-                    <span class="truncate font-bold">{{ banTargetUser.username }}</span>
+                <div data-testid="user-ban-confirm-actions" class="flex gap-2 sm:ml-auto sm:shrink-0">
+                    <Button variant="outline" class="h-9" :disabled="isBanning" @click="banConfirmOpen = false">取消</Button>
+                    <Button class="h-9" :variant="banTargetUser?.status === 'banned' ? 'default' : 'destructive'" :disabled="isBanning" @click="banUser">
+                        <Loader2 v-if="isBanning" class="mr-2 h-4 w-4 animate-spin" />
+                        {{ banTargetUser?.status === 'banned' ? '确认解封' : '确认封禁' }}
+                    </Button>
                 </div>
             </div>
-
-            <DialogFooter class="gap-2 sm:gap-2">
-                <Button variant="outline" class="h-9" :disabled="isBanning" @click="banConfirmOpen = false">取消</Button>
-                <Button class="h-9" :variant="banTargetUser?.status === 'banned' ? 'default' : 'destructive'" :disabled="isBanning" @click="banUser">
-                    <Loader2 v-if="isBanning" class="mr-2 h-4 w-4 animate-spin" />
-                    {{ banTargetUser?.status === 'banned' ? '确认解封' : '确认封禁' }}
-                </Button>
-            </DialogFooter>
         </DialogContent>
     </Dialog>
 </template>
