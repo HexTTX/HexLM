@@ -400,8 +400,8 @@ onMounted(() => {
     </div>
 
     <Dialog :open="detailDialogOpen" @update:open="v => detailDialogOpen = v">
-        <DialogContent class="max-w-[620px] sm:max-w-[760px] sm:gap-4 sm:px-7 sm:py-5" v-if="viewingRecord">
-            <DialogHeader class="sm:border-b sm:pb-4">
+        <DialogContent class="max-w-[620px] sm:max-w-[760px] sm:gap-3 sm:px-7 sm:py-4" v-if="viewingRecord">
+            <DialogHeader class="sm:border-b sm:pb-3">
                 <DialogTitle class="flex items-center">
                     <CreditCard class="w-5 h-5 mr-2 text-primary" /> 激活详情
                 </DialogTitle>
@@ -438,22 +438,22 @@ onMounted(() => {
                     </span>
                 </div>
             </div>
-            <div class="hidden text-sm sm:block">
+            <div data-testid="activation-log-detail-desktop" class="hidden text-sm sm:block">
                 <div class="divide-y divide-border/60">
-                    <div class="flex min-w-0 items-baseline justify-between gap-4 px-0 py-3"><span class="shrink-0 text-xs text-muted-foreground">卡密码</span><code class="min-w-0 truncate text-right font-mono font-semibold">{{ viewingRecord.card_code }}</code></div>
-                    <div class="grid gap-x-8 gap-y-3 py-3 sm:grid-cols-2">
+                    <div class="flex min-w-0 items-baseline justify-between gap-4 px-0 py-2"><span class="shrink-0 text-xs text-muted-foreground">卡密码</span><code class="min-w-0 truncate text-right font-mono font-semibold">{{ viewingRecord.card_code }}</code></div>
+                    <div class="grid gap-x-8 gap-y-2 py-2 sm:grid-cols-2">
                         <div class="flex min-w-0 items-baseline justify-between gap-3"><span class="shrink-0 text-xs text-muted-foreground">卡密类型</span><span class="min-w-0 truncate text-right">{{ getCardTypeLabel(viewingRecord.card_type) }}</span></div>
                         <div class="flex min-w-0 items-baseline justify-between gap-3"><span class="shrink-0 text-xs text-muted-foreground">激活时间</span><span class="min-w-0 truncate text-right tabular-nums">{{ formatDateTime(viewingRecord.created_at) }}</span></div>
                         <div class="flex min-w-0 items-baseline justify-between gap-3"><span class="shrink-0 text-xs text-muted-foreground">激活用户</span><UserIdentity :seed="viewingRecord.license_user_id" :name="viewingRecord.username" :id-text="viewingRecord.license_user_id" id-prefix="ID:" class="min-w-0" /></div>
                         <div class="flex min-w-0 items-baseline justify-between gap-3"><span class="shrink-0 text-xs text-muted-foreground">激活 IP</span><IPLocationText :ip="viewingRecord.ip" :location="viewingRecord.location" :carrier="viewingRecord.carrier" class="min-w-0 text-right" /></div>
                     </div>
-                    <div class="grid gap-x-8 gap-y-3 py-3 sm:grid-cols-2">
-                        <div v-if="viewingRecord.time_value" class="flex min-w-0 items-baseline justify-between gap-3"><span class="shrink-0 text-xs text-muted-foreground">时长变化</span><span class="min-w-0 truncate text-right tabular-nums">+{{ viewingRecord.time_value }} 分钟 ({{ viewingRecord.before_time }} -> {{ viewingRecord.after_time }})</span></div>
+                    <div class="grid gap-x-8 gap-y-2 py-2 sm:grid-cols-2">
+                        <div v-if="viewingRecord.time_value" data-testid="activation-log-detail-time-change" class="flex min-w-0 items-baseline justify-between gap-3 sm:col-span-2"><span class="shrink-0 text-xs text-muted-foreground">时长变化</span><span class="min-w-0 truncate text-right tabular-nums">+{{ viewingRecord.time_value }} 分钟 ({{ viewingRecord.before_time }} -> {{ viewingRecord.after_time }})</span></div>
                         <div v-if="viewingRecord.points_value" class="flex min-w-0 items-baseline justify-between gap-3"><span class="shrink-0 text-xs text-muted-foreground">点数变化</span><span class="min-w-0 truncate text-right tabular-nums">+{{ viewingRecord.points_value }} ({{ viewingRecord.before_points }} -> {{ viewingRecord.after_points }})</span></div>
                     </div>
                 </div>
             </div>
-            <DialogFooter class="sm:border-t sm:pt-4"><Button variant="outline" @click="detailDialogOpen = false">关闭</Button></DialogFooter>
+            <DialogFooter class="sm:border-t sm:pt-3"><Button variant="outline" @click="detailDialogOpen = false">关闭</Button></DialogFooter>
         </DialogContent>
     </Dialog>
 

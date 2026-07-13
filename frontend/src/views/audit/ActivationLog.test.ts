@@ -344,6 +344,11 @@ describe('ActivationLog', () => {
     expect(wrapper.text()).toContain('时卡')
     expect(wrapper.text()).toContain('127.0.0.1 [广西玉林]')
     expect(wrapper.text()).toContain('时长: +43200 分钟 (0 → 43200)')
+
+    const desktopDetail = wrapper.get('[data-testid="activation-log-detail-desktop"]')
+    expect(desktopDetail.classes()).toEqual(expect.arrayContaining(['hidden', 'sm:block']))
+    expect(desktopDetail.text()).toContain('时长变化')
+    expect(wrapper.get('[data-testid="activation-log-detail-time-change"]').classes()).toContain('sm:col-span-2')
   })
 
   it('exports records as csv', async () => {
