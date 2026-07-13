@@ -230,6 +230,7 @@ describe('ActivationLog', () => {
     expect(wrapper.text()).toContain('+100 点数')
     expect(wrapper.text()).toContain('卡密激活')
     expect(wrapper.get('[data-testid="activation-log-page"]').classes()).toEqual(expect.arrayContaining(['p-3', 'md:p-4']))
+    expect(wrapper.get('[data-testid="activation-log-desktop-table"]').findAll('th').slice(0, 2).map(cell => cell.text())).toEqual(['用户', '卡密'])
   })
 
   it('renders mobile activation cards with balance and location details on demand', async () => {

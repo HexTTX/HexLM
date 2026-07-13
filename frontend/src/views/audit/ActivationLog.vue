@@ -349,11 +349,11 @@ onMounted(() => {
         <Card v-if="records.length > 0 || loading || loadError" class="hidden shadow-none border-muted sm:block">
             <CardContent class="p-0">
                 <div class="overflow-x-auto">
-                <table class="w-full">
+                <table data-testid="activation-log-desktop-table" class="w-full">
                     <thead class="bg-muted/30">
                         <tr class="text-xs text-muted-foreground">
-                            <th class="text-left p-3 font-medium">卡密</th>
                             <th class="text-left p-3 font-medium">用户</th>
+                            <th class="text-left p-3 font-medium">卡密</th>
                             <th class="text-center p-3 font-medium">类型</th>
                             <th class="text-center p-3 font-medium">充值内容</th>
                             <th class="text-center p-3 font-medium">来源</th>
@@ -371,10 +371,10 @@ onMounted(() => {
                         </TableStatusRow>
                         <TableStatusRow v-else-if="records.length === 0" :col-span="7" message="暂无数据" />
                         <tr v-else v-for="record in records" :key="record.log_id" class="hover:bg-muted/30 transition-colors">
-                            <td class="p-3"><code class="text-sm font-mono">{{ record.card_code }}</code></td>
                             <td class="p-3">
                                 <UserIdentity :seed="record.license_user_id" :name="record.username" :id-text="record.license_user_id" id-prefix="ID:" />
                             </td>
+                            <td class="p-3"><code class="text-sm font-mono">{{ record.card_code }}</code></td>
                             <td class="p-3 text-center">
                                 <Badge variant="outline" class="text-[10px]">{{ getCardTypeLabel(record.card_type) }}</Badge>
                             </td>
