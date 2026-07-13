@@ -20,6 +20,21 @@ vi.mock('@/components/ui/tabs', () => ({
   }
 }))
 
+vi.mock('@/components/ui/tooltip', () => ({
+  Tooltip: {
+    template: '<div><slot /></div>'
+  },
+  TooltipContent: {
+    template: '<div data-testid="tooltip-content"><slot /></div>'
+  },
+  TooltipProvider: {
+    template: '<div><slot /></div>'
+  },
+  TooltipTrigger: {
+    template: '<div><slot /></div>'
+  }
+}))
+
 vi.mock('@/lib/axios', () => ({
   authApi: {
     get: vi.fn(),
@@ -90,6 +105,13 @@ describe('Profile', () => {
     expect(value(wrapper, '#username')).toBe('admin')
     expect(value(wrapper, '#email')).toBe('admin@example.com')
     expect(mockedAuthGet).toHaveBeenCalledWith('/auth/me', { timeout: 5000 })
+    expect(wrapper.get('[data-testid="profile-account-section"]').classes()).toEqual(expect.arrayContaining(['sm:border-0', 'sm:shadow-none']))
+    expect(wrapper.get('[data-testid="profile-account-fields"]').classes()).toEqual(expect.arrayContaining(['sm:grid', 'sm:grid-cols-2']))
+    expect(wrapper.get('[data-testid="profile-account-footer"]').classes()).toEqual(expect.arrayContaining(['sm:border-t', 'sm:pt-3']))
+    expect(wrapper.get('[data-testid="profile-password-fields"]').classes()).toEqual(expect.arrayContaining(['sm:grid', 'sm:grid-cols-2']))
+    expect(wrapper.get('[data-testid="profile-password-footer"]').classes()).toContain('sm:border-t')
+    expect(wrapper.get('[data-testid="profile-new-password-field"]').classes()).toContain('sm:grid-rows-[1.25rem_2.25rem]')
+    expect(wrapper.get('[data-testid="profile-confirm-password-field"]').classes()).toContain('sm:grid-rows-[1.25rem_2.25rem]')
   })
 
   it('synchronizes the fetched profile into the current user session', async () => {
@@ -106,7 +128,9 @@ describe('Profile', () => {
     const wrapper = await mountProfile()
 
     expect(wrapper.get('[data-testid="profile-summary"]').classes()).toContain('max-sm:hidden')
-    expect(wrapper.get('[data-testid="profile-password-policy"]').classes()).toContain('max-sm:hidden')
+    expect(wrapper.get('[data-testid="profile-password-policy"]').attributes('aria-label')).toBe('查看密码规则')
+    expect(wrapper.get('[data-testid="profile-password-policy"]').classes()).toContain('shrink-0')
+    expect(wrapper.get('[data-testid="tooltip-content"]').text()).toContain('8-16 位，需包含大写字母、小写字母和数字')
   })
 
   it('validates username and email before saving profile', async () => {
