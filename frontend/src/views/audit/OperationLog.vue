@@ -423,14 +423,14 @@
     </div>
 
     <Dialog :open="showDetailDialog" @update:open="showDetailDialog = $event">
-      <DialogContent class="max-w-2xl">
-        <DialogHeader>
+      <DialogContent class="max-w-2xl sm:max-w-[760px] sm:gap-4 sm:px-7 sm:py-5">
+        <DialogHeader class="sm:border-b sm:pb-4">
           <DialogTitle>操作详情</DialogTitle>
           <DialogDescription>日志ID: {{ selectedLog?.log_id }}</DialogDescription>
         </DialogHeader>
 
-        <div v-if="selectedLog" class="space-y-4">
-          <div class="grid grid-cols-2 gap-4 text-sm">
+        <div v-if="selectedLog" class="space-y-4 sm:hidden">
+          <div class="grid grid-cols-2 gap-4 text-sm sm:gap-x-8 sm:gap-y-3 sm:border-y sm:border-border/60 sm:py-4">
             <div class="space-y-1">
               <p class="text-muted-foreground">操作时间</p>
               <p class="text-foreground">{{ formatDateTime(selectedLog.created_at) }}</p>
@@ -463,46 +463,63 @@
 
           <div
             v-if="selectedLog.detail"
-            class="relative rounded-lg border border-border/60 bg-muted/10 px-3 py-3"
+            class="relative rounded-lg border border-border/60 bg-muted/10 px-3 py-3 sm:rounded-none sm:border-x-0 sm:border-b-0 sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-5"
             data-testid="operation-log-detail-section"
           >
-            <p class="pr-24 text-sm text-foreground leading-relaxed" data-testid="operation-log-detail-value">{{ selectedLog.detail }}</p>
-            <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary">
+            <p class="pr-24 text-sm text-foreground leading-relaxed sm:pr-0" data-testid="operation-log-detail-value">{{ selectedLog.detail }}</p>
+            <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary sm:hidden">
               操作详情
             </span>
           </div>
 
           <div
             v-if="selectedLog.target_id"
-            class="relative rounded-lg border border-border/60 bg-muted/10 px-3 py-3"
+            class="relative rounded-lg border border-border/60 bg-muted/10 px-3 py-3 sm:rounded-none sm:border-x-0 sm:border-b-0 sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-5"
             data-testid="operation-log-target-section"
           >
-            <p class="pr-20 text-sm text-foreground font-mono break-all" data-testid="operation-log-target-value">{{ selectedLog.target_id }}</p>
-            <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-cyan-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-cyan-600 dark:text-cyan-400">
+            <p class="pr-20 text-sm text-foreground font-mono break-all sm:pr-0" data-testid="operation-log-target-value">{{ selectedLog.target_id }}</p>
+            <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-cyan-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-cyan-600 sm:hidden dark:text-cyan-400">
               目标 ID
             </span>
           </div>
 
-          <div v-if="selectedLog.error" class="relative rounded-lg border border-red-500/20 bg-red-500/10 px-3 py-3">
-            <p class="pr-24 text-sm text-red-500 leading-relaxed">{{ selectedLog.error }}</p>
-            <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-red-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-red-500">
+          <div v-if="selectedLog.error" class="relative rounded-lg border border-red-500/20 bg-red-500/10 px-3 py-3 sm:rounded-none sm:border-x-0 sm:border-b-0 sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-5">
+            <p class="pr-24 text-sm text-red-500 leading-relaxed sm:pr-0">{{ selectedLog.error }}</p>
+            <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-red-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-red-500 sm:hidden">
               错误信息
             </span>
           </div>
 
           <div
             v-if="selectedLog.user_agent"
-            class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-9"
+            class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-9 sm:rounded-none sm:border-x-0 sm:border-b-0 sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-5"
             data-testid="operation-log-user-agent-section"
           >
             <p class="text-xs text-muted-foreground break-all" data-testid="operation-log-user-agent-value">{{ selectedLog.user_agent }}</p>
-            <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-slate-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-slate-600 dark:text-slate-400">
+            <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-slate-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-slate-600 sm:hidden dark:text-slate-400">
               User Agent
             </span>
           </div>
         </div>
 
-        <DialogFooter>
+        <div v-if="selectedLog" class="hidden text-sm sm:block">
+          <div class="divide-y divide-border/60">
+            <div class="grid gap-x-8 gap-y-3 py-3 sm:grid-cols-2">
+              <div class="flex min-w-0 items-baseline justify-between gap-3"><span class="shrink-0 text-xs text-muted-foreground">操作时间</span><span class="min-w-0 truncate text-right tabular-nums">{{ formatDateTime(selectedLog.created_at) }}</span></div>
+              <div class="flex min-w-0 items-baseline justify-between gap-3"><span class="shrink-0 text-xs text-muted-foreground">操作人</span><UserIdentity :seed="getOperatorSeed(selectedLog)" :name="getOperatorLabel(selectedLog)" :id-text="selectedLog.app_id || '全局'" class="min-w-0" /></div>
+              <div class="flex min-w-0 items-baseline justify-between gap-3"><span class="shrink-0 text-xs text-muted-foreground">所属模块</span><Badge variant="outline" :class="getModuleStyle(selectedLog.module)">{{ getModuleLabel(selectedLog.module) }}</Badge></div>
+              <div class="flex min-w-0 items-baseline justify-between gap-3"><span class="shrink-0 text-xs text-muted-foreground">操作类型</span><span class="min-w-0 truncate text-right">{{ getActionLabel(selectedLog.action) }}</span></div>
+              <div class="flex min-w-0 items-baseline justify-between gap-3"><span class="shrink-0 text-xs text-muted-foreground">IP 地址</span><IPLocationText :ip="selectedLog.ip" :location="selectedLog.location" :carrier="selectedLog.carrier" class="min-w-0 text-right" /></div>
+              <div class="flex min-w-0 items-baseline justify-between gap-3"><span class="shrink-0 text-xs text-muted-foreground">执行结果</span><span :class="selectedLog.success ? 'text-green-500' : 'text-red-500'">{{ selectedLog.success ? '成功' : '失败' }}</span></div>
+            </div>
+            <div v-if="selectedLog.detail" class="flex min-w-0 items-baseline justify-between gap-4 py-3"><span class="shrink-0 text-xs text-muted-foreground">操作详情</span><span class="min-w-0 text-right leading-relaxed">{{ selectedLog.detail }}</span></div>
+            <div v-if="selectedLog.target_id" class="flex min-w-0 items-baseline justify-between gap-4 py-3"><span class="shrink-0 text-xs text-muted-foreground">目标 ID</span><span class="min-w-0 break-all text-right font-mono">{{ selectedLog.target_id }}</span></div>
+            <div v-if="selectedLog.error" class="flex min-w-0 items-baseline justify-between gap-4 py-3"><span class="shrink-0 text-xs text-muted-foreground">错误信息</span><span class="min-w-0 text-right leading-relaxed text-red-500">{{ selectedLog.error }}</span></div>
+            <div v-if="selectedLog.user_agent" class="flex min-w-0 items-baseline justify-between gap-4 py-3"><span class="shrink-0 text-xs text-muted-foreground">User Agent</span><span class="min-w-0 break-all text-right font-mono text-xs text-muted-foreground">{{ selectedLog.user_agent }}</span></div>
+          </div>
+        </div>
+
+        <DialogFooter class="sm:border-t sm:pt-4">
           <Button variant="outline" @click="showDetailDialog = false">关闭</Button>
         </DialogFooter>
       </DialogContent>

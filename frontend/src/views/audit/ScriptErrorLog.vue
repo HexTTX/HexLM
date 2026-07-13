@@ -571,14 +571,14 @@ onMounted(async () => {
     </Card>
 
     <Dialog :open="detailDialogOpen" @update:open="detailDialogOpen = $event">
-      <DialogContent class="max-w-3xl">
-        <DialogHeader>
+      <DialogContent class="max-w-3xl sm:max-w-[760px] sm:gap-4 sm:px-7 sm:py-5 sm:max-h-[calc(100vh-4rem)]">
+        <DialogHeader class="sm:border-b sm:pb-4">
           <DialogTitle>脚本错误详情</DialogTitle>
           <DialogDescription>日志 ID: {{ viewingLog?.id }}</DialogDescription>
         </DialogHeader>
 
-        <div v-if="viewingLog" class="space-y-4">
-          <div class="grid grid-cols-2 gap-4 text-sm">
+        <div v-if="viewingLog" data-testid="script-error-detail-mobile-scroll-area" class="space-y-4 sm:hidden">
+          <div class="grid grid-cols-2 gap-4 text-sm sm:gap-x-8 sm:gap-y-3 sm:border-y sm:border-border/60 sm:py-4">
             <div class="space-y-1">
               <p class="text-muted-foreground">错误时间</p>
               <p>{{ formatDateTime(viewingLog.created_at) }}</p>
@@ -627,36 +627,58 @@ onMounted(async () => {
             </div>
           </div>
 
-          <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 py-3">
-            <pre class="pr-24 text-sm whitespace-pre-wrap break-all">{{ viewingLog.message || '-' }}</pre>
-            <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary">
+          <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 py-3 sm:rounded-none sm:border-x-0 sm:border-b-0 sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-5">
+            <pre class="max-h-40 overflow-y-auto pr-24 text-sm whitespace-pre-wrap break-all sm:pr-0">{{ viewingLog.message || '-' }}</pre>
+            <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary sm:hidden">
               错误信息
             </span>
           </div>
 
-          <div v-if="viewingLog.stack" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 py-3">
-            <pre class="max-h-64 overflow-y-auto pr-24 text-xs whitespace-pre-wrap break-all">{{ viewingLog.stack }}</pre>
-            <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-cyan-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-cyan-600 dark:text-cyan-400">
+          <div v-if="viewingLog.stack" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 py-3 sm:rounded-none sm:border-x-0 sm:border-b-0 sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-5">
+            <pre class="max-h-64 overflow-y-auto pr-24 text-xs whitespace-pre-wrap break-all sm:pr-0">{{ viewingLog.stack }}</pre>
+            <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-cyan-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-cyan-600 sm:hidden dark:text-cyan-400">
               错误堆栈
             </span>
           </div>
 
-          <div v-if="viewingLog.extra_data" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 py-3">
-            <pre class="max-h-48 overflow-y-auto pr-24 text-xs whitespace-pre-wrap break-all">{{ viewingLog.extra_data }}</pre>
-            <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-blue-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-blue-600 dark:text-blue-400">
+          <div v-if="viewingLog.extra_data" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 py-3 sm:rounded-none sm:border-x-0 sm:border-b-0 sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-5">
+            <pre class="max-h-48 overflow-y-auto pr-24 text-xs whitespace-pre-wrap break-all sm:pr-0">{{ viewingLog.extra_data }}</pre>
+            <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-blue-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-blue-600 sm:hidden dark:text-blue-400">
               附加数据
             </span>
           </div>
 
-          <div v-if="viewingLog.user_agent" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 py-3">
-            <pre class="max-h-32 overflow-y-auto pr-28 text-xs whitespace-pre-wrap break-all">{{ viewingLog.user_agent }}</pre>
-            <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-slate-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-slate-600 dark:text-slate-400">
+          <div v-if="viewingLog.user_agent" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 py-3 sm:rounded-none sm:border-x-0 sm:border-b-0 sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-5">
+            <pre class="max-h-32 overflow-y-auto pr-28 text-xs whitespace-pre-wrap break-all sm:pr-0">{{ viewingLog.user_agent }}</pre>
+            <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-slate-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-slate-600 sm:hidden dark:text-slate-400">
               User Agent
             </span>
           </div>
         </div>
 
-        <DialogFooter>
+        <div v-if="viewingLog" data-testid="script-error-detail-scroll-area" class="hidden text-sm sm:block sm:max-h-[calc(100vh-16rem)] sm:overflow-y-auto sm:pr-2">
+          <div class="divide-y divide-border/60">
+            <div class="grid gap-x-8 gap-y-3 py-3 sm:grid-cols-2">
+              <div class="flex min-w-0 items-baseline justify-between gap-3"><span class="shrink-0 text-xs text-muted-foreground">错误时间</span><span class="min-w-0 truncate text-right tabular-nums">{{ formatDateTime(viewingLog.created_at) }}</span></div>
+              <div class="flex min-w-0 items-baseline justify-between gap-3"><span class="shrink-0 text-xs text-muted-foreground">错误级别</span><Badge variant="outline" :class="cn('text-[10px]', levelMeta[viewingLog.level]?.badge || 'border-muted text-muted-foreground')">{{ levelMeta[viewingLog.level]?.label || viewingLog.level || '-' }}</Badge></div>
+              <div class="flex min-w-0 items-baseline justify-between gap-3"><span class="shrink-0 text-xs text-muted-foreground">所属模块</span><span class="min-w-0 truncate text-right">{{ viewingLog.module || '-' }}</span></div>
+              <div class="flex min-w-0 items-baseline justify-between gap-3"><span class="shrink-0 text-xs text-muted-foreground">错误码</span><span class="min-w-0 truncate text-right">{{ viewingLog.error_code || '-' }}</span></div>
+              <div class="flex min-w-0 items-baseline justify-between gap-3"><span class="shrink-0 text-xs text-muted-foreground">关联用户</span><UserIdentity :seed="viewingLog.license_user_id" :name="viewingLog.username" :id-text="viewingLog.license_user_id" id-prefix="授权用户ID:" class="min-w-0" /></div>
+              <div class="flex min-w-0 items-baseline justify-between gap-3"><span class="shrink-0 text-xs text-muted-foreground">设备 ID</span><span class="min-w-0 break-all text-right font-mono">{{ viewingLog.device_id || '-' }}</span></div>
+              <div class="flex min-w-0 items-baseline justify-between gap-3"><span class="shrink-0 text-xs text-muted-foreground">客户端版本</span><span class="min-w-0 truncate text-right">{{ viewingLog.client_version || '-' }}</span></div>
+              <div class="flex min-w-0 items-baseline justify-between gap-3"><span class="shrink-0 text-xs text-muted-foreground">会话 ID</span><span class="min-w-0 break-all text-right font-mono">{{ viewingLog.session_id || '-' }}</span></div>
+              <div class="flex min-w-0 items-baseline justify-between gap-3"><span class="shrink-0 text-xs text-muted-foreground">IP 地址</span><IPLocationText :ip="viewingLog.ip" :location="viewingLog.location" :carrier="viewingLog.carrier" class="min-w-0 text-right" /></div>
+              <div class="flex min-w-0 items-baseline justify-between gap-3"><span class="shrink-0 text-xs text-muted-foreground">文件位置</span><span class="min-w-0 truncate text-right">{{ viewingLog.file_name || '-' }} {{ viewingLog.line_no ? `(${viewingLog.line_no}:${viewingLog.column_no || 0})` : '' }}</span></div>
+              <div class="flex min-w-0 items-baseline justify-between gap-3 sm:col-span-2"><span class="shrink-0 text-xs text-muted-foreground">设备信息</span><span class="min-w-0 break-all text-right">{{ viewingLog.device_info || '-' }}</span></div>
+            </div>
+            <div class="py-3"><p class="mb-2 text-xs text-muted-foreground">错误信息</p><pre class="max-h-40 overflow-y-auto whitespace-pre-wrap break-all text-sm">{{ viewingLog.message || '-' }}</pre></div>
+            <div v-if="viewingLog.stack" class="py-3"><p class="mb-2 text-xs text-muted-foreground">错误堆栈</p><pre class="max-h-64 overflow-y-auto whitespace-pre-wrap break-all text-xs">{{ viewingLog.stack }}</pre></div>
+            <div v-if="viewingLog.extra_data" class="py-3"><p class="mb-2 text-xs text-muted-foreground">附加数据</p><pre class="max-h-48 overflow-y-auto whitespace-pre-wrap break-all text-xs">{{ viewingLog.extra_data }}</pre></div>
+            <div v-if="viewingLog.user_agent" class="py-3"><p class="mb-2 text-xs text-muted-foreground">User Agent</p><pre class="max-h-32 overflow-y-auto whitespace-pre-wrap break-all text-xs">{{ viewingLog.user_agent }}</pre></div>
+          </div>
+        </div>
+
+        <DialogFooter class="sm:border-t sm:pt-4">
           <Button variant="outline" @click="detailDialogOpen = false">关闭</Button>
         </DialogFooter>
       </DialogContent>

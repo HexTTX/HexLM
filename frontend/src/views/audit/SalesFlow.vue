@@ -395,14 +395,14 @@
     </div>
 
     <Dialog :open="showDetailDialog" @update:open="showDetailDialog = $event">
-      <DialogContent class="max-w-[620px]">
-        <DialogHeader>
+      <DialogContent class="max-w-[620px] sm:max-w-[760px] sm:gap-4 sm:px-7 sm:py-5">
+        <DialogHeader class="sm:border-b sm:pb-4">
           <DialogTitle>{{ isAgent ? '供货订单详情' : '销售记录详情' }}</DialogTitle>
           <DialogDescription>订单号: {{ selectedRecord?.order_no || '-' }}</DialogDescription>
         </DialogHeader>
 
-        <div v-if="selectedRecord" class="space-y-4">
-          <div v-if="isAgent" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 grid grid-cols-2 gap-4 text-sm">
+        <div v-if="selectedRecord" class="space-y-4 sm:hidden">
+          <div v-if="isAgent" class="relative grid grid-cols-2 gap-4 rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 text-sm sm:gap-x-8 sm:gap-y-3 sm:rounded-none sm:border-x-0 sm:border-b-0 sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-5">
             <div class="space-y-1">
               <p class="text-muted-foreground">商品名称</p>
               <p class="text-foreground font-medium">{{ selectedRecord.product_name || '-' }}</p>
@@ -427,12 +427,12 @@
               <p class="text-muted-foreground">创建时间</p>
               <p class="text-foreground font-medium">{{ formatDateTime(selectedRecord.created_at) }}</p>
             </div>
-            <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary">
+            <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary sm:hidden">
               供货信息
             </span>
           </div>
 
-          <div v-else class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 grid grid-cols-2 gap-4 text-sm">
+          <div v-else class="relative grid grid-cols-2 gap-4 rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 text-sm sm:gap-x-8 sm:gap-y-3 sm:rounded-none sm:border-x-0 sm:border-b-0 sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-5">
             <div class="space-y-1">
               <p class="text-muted-foreground">记录 ID</p>
               <p class="text-foreground font-medium font-mono">{{ selectedRecord.record_id || '-' }}</p>
@@ -465,22 +465,48 @@
               <p class="text-muted-foreground">状态</p>
               <Badge :class="getStatusStyle(selectedRecord.status)">{{ getStatusLabel(selectedRecord.status) }}</Badge>
             </div>
-            <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-cyan-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-cyan-600 dark:text-cyan-400">
+            <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-cyan-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-cyan-600 sm:hidden dark:text-cyan-400">
               销售信息
             </span>
           </div>
 
-          <div v-if="selectedRecord.remark || selectedRecord.admin_remark" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-9">
+          <div v-if="selectedRecord.remark || selectedRecord.admin_remark" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-9 sm:rounded-none sm:border-x-0 sm:border-b-0 sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-5">
             <p class="text-sm text-foreground leading-relaxed">
               {{ selectedRecord.remark || selectedRecord.admin_remark }}
             </p>
-            <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-amber-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-amber-600 dark:text-amber-400">
+            <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-amber-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-amber-600 sm:hidden dark:text-amber-400">
               备注信息
             </span>
           </div>
         </div>
 
-        <DialogFooter>
+        <div v-if="selectedRecord" class="hidden text-sm sm:block">
+          <div class="divide-y divide-border/60">
+            <div class="grid gap-x-8 gap-y-3 py-3 sm:grid-cols-2">
+              <template v-if="isAgent">
+                <div class="flex min-w-0 items-baseline justify-between gap-3"><span class="shrink-0 text-xs text-muted-foreground">商品名称</span><span class="min-w-0 truncate text-right">{{ selectedRecord.product_name || '-' }}</span></div>
+                <div class="flex min-w-0 items-baseline justify-between gap-3"><span class="shrink-0 text-xs text-muted-foreground">商品类型</span><span class="min-w-0 truncate text-right">{{ getProductTypeLabel(selectedRecord.product_type) }}</span></div>
+                <div class="flex min-w-0 items-baseline justify-between gap-3"><span class="shrink-0 text-xs text-muted-foreground">订单金额</span><span class="min-w-0 truncate text-right tabular-nums">¥{{ Number(selectedRecord.total_price || 0).toFixed(2) }}</span></div>
+                <div class="flex min-w-0 items-baseline justify-between gap-3"><span class="shrink-0 text-xs text-muted-foreground">数量 / 单价</span><span class="min-w-0 truncate text-right tabular-nums">{{ selectedRecord.quantity || 0 }} / ¥{{ Number(selectedRecord.unit_price || 0).toFixed(2) }}</span></div>
+                <div class="flex min-w-0 items-baseline justify-between gap-3"><span class="shrink-0 text-xs text-muted-foreground">订单状态</span><Badge :class="getStatusStyle(selectedRecord.status)">{{ getStatusLabel(selectedRecord.status) }}</Badge></div>
+                <div class="flex min-w-0 items-baseline justify-between gap-3"><span class="shrink-0 text-xs text-muted-foreground">创建时间</span><span class="min-w-0 truncate text-right tabular-nums">{{ formatDateTime(selectedRecord.created_at) }}</span></div>
+              </template>
+              <template v-else>
+                <div class="flex min-w-0 items-baseline justify-between gap-3"><span class="shrink-0 text-xs text-muted-foreground">记录 ID</span><span class="min-w-0 truncate text-right font-mono">{{ selectedRecord.record_id || '-' }}</span></div>
+                <div class="flex min-w-0 items-baseline justify-between gap-3"><span class="shrink-0 text-xs text-muted-foreground">订单类型</span><span class="min-w-0 truncate text-right">{{ getOrderTypeLabel(selectedRecord.order_type) }}</span></div>
+                <div class="flex min-w-0 items-baseline justify-between gap-3"><span class="shrink-0 text-xs text-muted-foreground">买家</span><span class="min-w-0 truncate text-right">{{ selectedRecord.buyer_name || '-' }}</span></div>
+                <div class="flex min-w-0 items-baseline justify-between gap-3"><span class="shrink-0 text-xs text-muted-foreground">买家 ID</span><span class="min-w-0 truncate text-right font-mono">{{ selectedRecord.buyer_id || '-' }}</span></div>
+                <div class="flex min-w-0 items-baseline justify-between gap-3"><span class="shrink-0 text-xs text-muted-foreground">订单金额</span><span class="min-w-0 truncate text-right tabular-nums">¥{{ Number(selectedRecord.amount || 0).toFixed(2) }}</span></div>
+                <div class="flex min-w-0 items-baseline justify-between gap-3"><span class="shrink-0 text-xs text-muted-foreground">利润 / 佣金</span><span class="min-w-0 truncate text-right tabular-nums">¥{{ Number(selectedRecord.profit || 0).toFixed(2) }} / ¥{{ Number(selectedRecord.commission || 0).toFixed(2) }}</span></div>
+                <div class="flex min-w-0 items-baseline justify-between gap-3"><span class="shrink-0 text-xs text-muted-foreground">支付方式</span><span class="min-w-0 truncate text-right">{{ getPaymentLabel(selectedRecord.payment_method, selectedRecord.payment_channel) }}</span></div>
+                <div class="flex min-w-0 items-baseline justify-between gap-3"><span class="shrink-0 text-xs text-muted-foreground">订单状态</span><Badge :class="getStatusStyle(selectedRecord.status)">{{ getStatusLabel(selectedRecord.status) }}</Badge></div>
+              </template>
+            </div>
+            <div v-if="selectedRecord.remark || selectedRecord.admin_remark" class="flex min-w-0 items-baseline justify-between gap-4 py-3"><span class="shrink-0 text-xs text-muted-foreground">备注信息</span><span class="min-w-0 text-right leading-relaxed">{{ selectedRecord.remark || selectedRecord.admin_remark }}</span></div>
+          </div>
+        </div>
+
+        <DialogFooter class="sm:border-t sm:pt-4">
           <Button variant="outline" @click="showDetailDialog = false">关闭</Button>
           <Button @click="exportSingle(selectedRecord!)">
             <Download class="w-4 h-4 mr-2" />
