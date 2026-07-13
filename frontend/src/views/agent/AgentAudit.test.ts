@@ -289,7 +289,8 @@ describe('AgentAudit', () => {
     const fetchTimeCell = cells[4]
     if (!statusCell || !fetchTimeCell) throw new Error('Expected status and fetch-time cells')
 
-    expect(cells[0]?.textContent).toContain('CARD-UNUSED-002')
+    expect(cells[0]?.textContent).toContain('Silver Agent')
+    expect(cells[1]?.textContent).toContain('CARD-UNUSED-002')
     expect(statusCell.textContent).toContain('未使用')
     expect(fetchTimeCell.textContent).toMatch(/\d{4}-\d{2}-\d{2} \d{2}:\d{2}/)
 
