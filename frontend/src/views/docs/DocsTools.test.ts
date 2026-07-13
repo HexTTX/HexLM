@@ -329,18 +329,71 @@ describe('DocsTools', () => {
     const history = JSON.parse(localStorage.getItem('hexlm_api_tools_history') || '[]')
     expect(history[0]).toMatchObject({
       path: '/public/client/config',
+      name: '客户端配置',
       actualPath: '/public/client/config?app_id=app-1',
       transport: 'toolApi',
       status: 'success',
       statusCode: 200
     })
     expect(history[0].headers).toEqual(clientAuthHeaders())
-    expect(wrapper.text()).toContain('实发 /public/client/config?app_id=app-1')
-    expect(wrapper.text()).toContain('6 headers')
+    expect(wrapper.text()).not.toContain('实发 /public/client/config?app_id=app-1')
+    const historyItem = wrapper.get('[data-testid="docs-history-item"]')
+    expect(historyItem.text()).toContain('GET客户端配置')
+    expect(historyItem.get('[data-testid="docs-history-item-meta"]').classes()).toContain('justify-between')
+    const pathRow = historyItem.get('[data-testid="docs-history-item-path-row"]')
+    expect(pathRow.text()).toContain('/public/client/config')
+    expect(pathRow.text()).toContain('200 / 0ms')
+    expect(pathRow.classes()).toContain('justify-between')
+    expect(historyItem.text()).toContain('6 headers')
+    const protocolStatus = wrapper.get('[data-testid="docs-response-protocol-status"]')
+    expect(protocolStatus.text()).toContain('请求')
+    expect(protocolStatus.text()).toContain('响应')
+    expect(protocolStatus.get('[data-testid="docs-response-request-status"]').classes()).toContain('bg-orange-500')
+    expect(protocolStatus.get('[data-testid="docs-response-response-status"]').classes()).toContain('bg-orange-500')
 
     await buttonByText(wrapper, '复制').trigger('click')
     expect(writeText).toHaveBeenCalledWith(JSON.stringify({ code: 0, message: 'ok' }, null, 2))
     expect(toast.success).toHaveBeenCalledWith('已复制')
+  })
+
+  it('shows the original path only when the sent path differs', async () => {
+    const wrapper = await mountDocsTools()
+
+    await buttonByText(wrapper, '发送').trigger('click')
+    await flushPromises()
+    await wrapper.find('[role="button"]').trigger('click')
+    await flushPromises()
+
+    const dialogText = document.body.querySelector('[role="dialog"]')?.textContent || ''
+    expect(dialogText).toContain('实发路径')
+    expect(dialogText).toContain('/public/client/config?app_id=app-1')
+    expect(dialogText).toContain('原始路径')
+    expect(dialogText).toContain('/public/client/config')
+    const pathHeading = document.body.querySelector('[data-testid="docs-history-path-heading"]')
+    expect(pathHeading?.textContent).toContain('实发路径')
+    expect(pathHeading?.textContent).toContain('原始路径')
+    expect(pathHeading?.classList.contains('justify-between')).toBe(true)
+    const dialogProtocolStatus = document.body.querySelector('[data-testid="docs-history-protocol-status"]')
+    expect(dialogProtocolStatus?.textContent?.trim()).toBe('')
+    expect(dialogProtocolStatus?.classList.contains('grid-cols-2')).toBe(true)
+    expect(dialogProtocolStatus?.classList.contains('md:w-[calc((100%-2.25rem)/4)]')).toBe(true)
+    expect(dialogProtocolStatus?.querySelector('[data-testid="docs-history-request-status"]')?.classList.contains('bg-orange-500')).toBe(true)
+    expect(dialogProtocolStatus?.querySelector('[data-testid="docs-history-response-status"]')?.classList.contains('bg-orange-500')).toBe(true)
+    const actualPath = document.body.querySelector('[data-testid="docs-history-actual-path"]')
+    expect(actualPath?.classList.contains('bg-muted/40')).toBe(true)
+    expect(actualPath?.classList.contains('border-border/70')).toBe(true)
+    const bodyToggle = document.body.querySelector('[data-testid="docs-history-body-toggle"]') as HTMLButtonElement
+    expect(bodyToggle.getAttribute('aria-expanded')).toBe('false')
+    expect(dialogText).not.toContain('原始请求体')
+
+    bodyToggle.click()
+    await flushPromises()
+    expect(document.body.querySelector('[role="dialog"]')?.textContent).toContain('原始请求体')
+    expect(document.body.querySelector('[role="dialog"]')?.textContent).toContain('实发请求体')
+    for (const codeBlock of document.querySelectorAll('pre')) {
+      expect(codeBlock.classList.contains('bg-muted/40')).toBe(true)
+      expect(codeBlock.classList.contains('border-border/70')).toBe(true)
+    }
   })
 
   it('sends admin api path through authenticated api client after scope switch', async () => {
@@ -380,6 +433,8 @@ describe('DocsTools', () => {
     const textarea = wrapper.find('textarea[aria-label="请求体"]')
     expect((textarea.element as HTMLTextAreaElement).value).toContain('"authCode": "test"')
     expect((textarea.element as HTMLTextAreaElement).value).toContain('"device_id": "HEXON-LBNC"')
+    expect(textarea.classes()).toContain('bg-muted/40')
+    expect(textarea.classes()).toContain('border-border/70')
     await textarea.setValue('{"username":"HexUser"}')
     await buttonByText(wrapper, '格式化').trigger('click')
 
@@ -443,10 +498,43 @@ describe('DocsTools', () => {
     await buttonByText(wrapper, '发送').trigger('click')
     await flushPromises()
 
-    expect(wrapper.text()).toContain('已自动解密 lightweight 响应')
+    expect(wrapper.text()).not.toContain('已自动解密 lightweight 响应')
     expect(wrapper.text()).toContain('"token": "TOKEN"')
+    const protocolStatus = wrapper.get('[data-testid="docs-response-protocol-status"]')
+    expect(protocolStatus.get('[data-testid="docs-response-request-status"]').classes()).toContain('bg-green-500')
+    expect(protocolStatus.get('[data-testid="docs-response-response-status"]').classes()).toContain('bg-green-500')
     const history = JSON.parse(localStorage.getItem('hexlm_api_tools_history') || '[]')
     expect(history[0].actualBody).not.toContain('HexUser')
+  })
+
+  it('does not claim to decrypt a base64 plaintext response marked as encrypted', async () => {
+    mockedApiGet.mockImplementation((url: string) => {
+      if (url === '/apps/app-1') {
+        return Promise.resolve({ status: 200, data: { encryption_mode: 'lightweight' } })
+      }
+      if (url === '/apps/app-1/versions') {
+        return Promise.resolve({ status: 200, data: { items: structuredClone(appVersions) } })
+      }
+      return Promise.resolve({ status: 200, data: { version: '3.3.0' } })
+    })
+    mockedToolPost.mockResolvedValueOnce({
+      status: 200,
+      data: btoa(JSON.stringify({ code: 100, message: 'plain response' })),
+      headers: {
+        'x-encrypted': 'true',
+        'x-encryption-mode': 'lightweight'
+      }
+    })
+    const wrapper = await mountDocsTools()
+
+    await buttonByText(wrapper, '客户端登录').trigger('click')
+    await wrapper.find('textarea[aria-label="请求体"]').setValue('{"username":"HexUser"}')
+    await buttonByText(wrapper, '发送').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).not.toContain('响应头标记为加密，但正文为明文，未执行自动解密')
+    expect(wrapper.text()).toContain('"message": "plain response"')
+    expect(wrapper.text()).not.toContain('已自动解密 lightweight 响应')
   })
 
   it('automatically encrypts dynamic request without showing external script help', async () => {
@@ -659,10 +747,13 @@ describe('DocsTools', () => {
     await buttonByText(wrapper, '发送').trigger('click')
     await vi.waitFor(() => {
       expect(mockedToolPost).toHaveBeenCalled()
-      expect(wrapper.text()).toContain('已自动解密 dynamic 响应')
+      expect(wrapper.text()).not.toContain('已自动解密 dynamic 响应')
     })
 
     expect(wrapper.text()).toContain('"token": "TOKEN"')
+    const protocolStatus = wrapper.get('[data-testid="docs-response-protocol-status"]')
+    expect(protocolStatus.get('[data-testid="docs-response-request-status"]').classes()).toContain('bg-green-500')
+    expect(protocolStatus.get('[data-testid="docs-response-response-status"]').classes()).toContain('bg-green-500')
   })
 
   it('shows progress bar when app encryption mode cannot be loaded', async () => {
@@ -846,18 +937,25 @@ describe('DocsTools', () => {
     expect(document.body.textContent).toContain('"username": "Saved"')
     expect(document.body.textContent).toContain('"X-App-ID": "app-1"')
     expect(document.body.textContent).toContain('1 / 2')
-    expect(document.body.textContent).toContain('上一条')
+    const detailMetaText = document.body.querySelector('[data-testid="docs-history-detail-meta"]')?.textContent || ''
+    expect(detailMetaText).toContain('1 / 2')
+    expect(detailMetaText.indexOf('18:00:00')).toBeLessThan(detailMetaText.indexOf('原始客户端'))
+    expect(document.body.querySelector('[data-testid="docs-history-detail-meta"] button[aria-label="上一条"]')).not.toBeNull()
+    expect(document.body.querySelector('[data-testid="docs-history-detail-footer"]')).toBeNull()
+    const requestDialogText = document.body.querySelector('[role="dialog"]')?.textContent || ''
+    expect(requestDialogText).toContain('请求路径')
+    expect(requestDialogText).not.toContain('实发路径')
     documentButtonByText('响应').click()
     await flushPromises()
     expect(document.body.textContent).toContain('"token": "NEW"')
 
-    documentButtonByText('上一条').click()
+    ;(document.body.querySelector('[data-testid="docs-history-detail-meta"] button[aria-label="上一条"]') as HTMLButtonElement).click()
     await flushPromises()
     const dialogText = document.body.querySelector('[role="dialog"]')?.textContent || ''
     expect(dialogText).toContain('"token": "OLD"')
     expect(dialogText).not.toContain('/public/client/config?app_id=app-1')
     expect(dialogText).toContain('2 / 2')
-    expect(dialogText).toContain('下一条')
+    expect(document.body.querySelector('[data-testid="docs-history-detail-meta"] button[aria-label="下一条"]')).not.toBeNull()
 
     const deleteHistoryButton = wrapper.findAll('button').find(item =>
       item.text().trim() === '' && item.classes().includes('h-5')
