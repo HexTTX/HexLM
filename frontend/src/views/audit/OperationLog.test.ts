@@ -235,13 +235,14 @@ describe('OperationLog', () => {
 
     const tableHeader = wrapper.get('[data-testid="operation-log-table-header"]')
     expect(tableHeader.classes()).toContain('pr-[6px]')
+    expect(tableHeader.findAll('th').map(header => header.text())).toEqual(['操作人', '模块', '操作类型', '操作内容', 'IP 地址', '结果', '时间', '操作'])
 
     const tableBodyScroll = wrapper.get('[data-testid="operation-log-table-body-scroll"]')
     expect(tableBodyScroll.classes()).toContain('overflow-y-auto')
 
     const operatorCell = wrapper.get('[data-testid="operation-log-operator-cell"]')
-    expect(operatorCell.classes()).toContain('text-center')
-    expect(operatorCell.getComponent({ name: 'UserIdentity' }).classes()).toContain('mx-auto')
+    expect(operatorCell.classes()).toContain('text-left')
+    expect(operatorCell.getComponent({ name: 'UserIdentity' }).classes()).not.toContain('mx-auto')
     expect(operatorCell.getComponent({ name: 'UserIdentity' }).props('idClass')).toBe('hidden')
 
     const paginationBar = wrapper.get('[data-testid="operation-log-pagination-bar"]')

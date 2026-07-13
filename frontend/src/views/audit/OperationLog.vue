@@ -267,24 +267,24 @@
         <div data-testid="operation-log-table-header" class="overflow-x-auto pr-[6px] bg-muted/50">
           <table class="w-full table-fixed">
             <colgroup>
-              <col class="w-[12%]" />
               <col class="w-[15%]" />
               <col class="w-[9%]" />
               <col class="w-[11%]" />
               <col class="w-[28%]" />
               <col class="w-[12%]" />
               <col class="w-[7%]" />
+              <col class="w-[12%]" />
               <col class="w-[6%]" />
             </colgroup>
             <thead>
               <tr>
-                <th class="px-4 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">时间</th>
-                <th class="px-4 py-3 text-center text-xs font-medium text-muted-foreground uppercase tracking-wider">操作人</th>
+                <th class="px-4 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">操作人</th>
                 <th class="px-4 py-3 text-center text-xs font-medium text-muted-foreground uppercase tracking-wider">模块</th>
                 <th class="px-4 py-3 text-center text-xs font-medium text-muted-foreground uppercase tracking-wider">操作类型</th>
                 <th class="px-4 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">操作内容</th>
                 <th class="px-4 py-3 text-center text-xs font-medium text-muted-foreground uppercase tracking-wider">IP 地址</th>
                 <th class="px-4 py-3 text-center text-xs font-medium text-muted-foreground uppercase tracking-wider">结果</th>
+                <th class="px-4 py-3 text-center text-xs font-medium text-muted-foreground uppercase tracking-wider">时间</th>
                 <th class="px-4 py-3 text-right text-xs font-medium text-muted-foreground uppercase tracking-wider">操作</th>
               </tr>
             </thead>
@@ -295,13 +295,13 @@
           <div class="overflow-x-auto">
             <table class="w-full table-fixed">
               <colgroup>
-                <col class="w-[12%]" />
                 <col class="w-[15%]" />
                 <col class="w-[9%]" />
                 <col class="w-[11%]" />
                 <col class="w-[28%]" />
                 <col class="w-[12%]" />
                 <col class="w-[7%]" />
+                <col class="w-[12%]" />
                 <col class="w-[6%]" />
               </colgroup>
               <tbody class="divide-y divide-border">
@@ -334,17 +334,14 @@
                   class="transition-colors hover:bg-muted/30"
                   :class="{ 'bg-red-500/5': !log.success }"
                 >
-                  <td class="px-4 py-3">
-                    <p class="text-sm text-foreground">{{ formatDateTime(log.created_at) }}</p>
-                  </td>
-                  <td data-testid="operation-log-operator-cell" class="px-4 py-3 text-center">
+                  <td data-testid="operation-log-operator-cell" class="px-4 py-3 text-left">
                     <UserIdentity
                       :seed="getOperatorSeed(log)"
                       kind="admin"
                       :name="getOperatorLabel(log)"
                       :id-text="log.app_id || '全局'"
                       id-class="hidden"
-                      class="mx-auto w-fit max-w-full text-left"
+                      class="w-fit max-w-full"
                     />
                   </td>
                   <td class="px-4 py-3 text-center">
@@ -378,6 +375,9 @@
                         {{ log.success ? '成功' : '失败' }}
                       </span>
                     </div>
+                  </td>
+                  <td data-testid="operation-log-time-cell" class="px-4 py-3 text-center">
+                    <p class="text-sm text-foreground">{{ formatDateTime(log.created_at) }}</p>
                   </td>
                   <td class="px-4 py-3 text-right">
                     <TooltipButton label="查看详情" variant="ghost" size="icon" class="h-8 w-8" @click="viewDetail(log)">
