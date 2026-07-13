@@ -179,11 +179,12 @@ describe('SystemChangelog', () => {
   afterEach(() => {
     vi.clearAllTimers()
     vi.useRealTimers()
+    vi.unstubAllEnvs()
     document.body.innerHTML = ''
     vi.restoreAllMocks()
   })
 
-  it('loads changelog list debug state stats and renders expanded version details', async () => {
+  it('loads changelog list stats and renders expanded version details', async () => {
     const wrapper = await mountSystemChangelog()
 
     expect(wrapper.get('[data-testid="system-changelog-page"]').classes()).toEqual(expect.arrayContaining(['p-3', 'md:p-4']))
@@ -192,7 +193,9 @@ describe('SystemChangelog', () => {
     expect(refreshButton?.className).toContain('hidden')
     expect(refreshButton?.className).toContain('md:inline-flex')
     expect(mockedApiGet).toHaveBeenCalledWith('system/changelog', { params: { page: 1 } })
-    expect(mockedApiGet).toHaveBeenCalledWith('system/debug-mode')
+
+    const headerActions = document.querySelector('#page-header-actions')
+    expect(Array.from(headerActions?.querySelectorAll('button') ?? []).map(button => button.textContent?.trim())).toEqual(['发布日志', '刷新'])
     expect(wrapper.text()).toContain('版本总数')
     expect(wrapper.text()).toContain('新功能')
     expect(wrapper.text()).toContain('问题修复')
@@ -209,6 +212,7 @@ describe('SystemChangelog', () => {
     expect(wrapper.get('[data-testid="changelog-version-card-3.3.0"]').classes()).toContain('md:hover:scale-[1.01]')
     expect(wrapper.get('[data-testid="changelog-version-toggle-3.3.0"]').classes()).toEqual(expect.arrayContaining(['flex-col', 'md:flex-row']))
     expect(wrapper.get('[data-testid="changelog-version-primary-3.3.0"]').classes()).toEqual(expect.arrayContaining(['w-full', 'md:w-auto']))
+    expect(wrapper.get('[data-testid="changelog-version-primary-3.3.0"]').text()).toContain('v3.3.0最新')
     expect(wrapper.get('[data-testid="changelog-version-meta-3.3.0"]').classes()).toEqual(expect.arrayContaining(['w-full', 'md:w-auto']))
     expect(wrapper.get('[data-testid="changelog-version-badges-3.3.0"]').classes()).toEqual(expect.arrayContaining(['order-3', 'md:order-none']))
     expect(wrapper.get('[data-testid="changelog-change-3.3.0-0"]').classes()).toEqual(expect.arrayContaining(['flex-col', 'md:flex-row']))
@@ -217,6 +221,8 @@ describe('SystemChangelog', () => {
 
     await buttonByText('v3.2.0').click()
     await flushPromises()
+    expect(wrapper.find('[data-testid="changelog-version-3.3.0"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="changelog-version-3.2.0"]').exists()).toBe(true)
     expect(wrapper.text()).toContain('强化认证链路')
   })
 
@@ -330,7 +336,7 @@ describe('SystemChangelog', () => {
     mockChangelogResponses(true)
     const wrapper = await mountSystemChangelog()
 
-    expect(document.body.textContent).toContain('开发模式')
+    expect(document.body.textContent).not.toContain('开发模式')
     buttonByText('发布日志').click()
     await flushPromises()
 
@@ -352,6 +358,27 @@ describe('SystemChangelog', () => {
     })
     expect(toast.success).toHaveBeenCalledWith('发布成功')
     expect(mockedApiGet).toHaveBeenCalledWith('system/changelog', { params: { page: 1 } })
+  })
+
+  it('shows changelog management controls in development builds regardless of backend debug mode', async () => {
+    mockChangelogResponses(false)
+
+    await mountSystemChangelog()
+
+    expect(document.body.textContent).not.toContain('开发模式')
+    expect(document.body.textContent).toContain('发布日志')
+    expect(document.body.querySelector('[aria-label="删除日志"]')).not.toBeNull()
+  })
+
+  it('hides changelog management controls outside development builds', async () => {
+    vi.stubEnv('DEV', false)
+    mockChangelogResponses(true)
+
+    await mountSystemChangelog()
+
+    expect(document.body.textContent).not.toContain('开发模式')
+    expect(document.body.textContent).not.toContain('发布日志')
+    expect(document.body.querySelector('[aria-label="删除日志"]')).toBeNull()
   })
 
   it('uses themed hover text for the changelog type switcher', async () => {
@@ -413,7 +440,7 @@ describe('SystemChangelog', () => {
     expect(mockedApiPost).not.toHaveBeenCalled()
   })
 
-  it('deletes changelog entry in debug mode', async () => {
+  it('confirms before deleting a changelog entry in development builds', async () => {
     mockChangelogResponses(true)
     await mountSystemChangelog()
 
@@ -422,6 +449,14 @@ describe('SystemChangelog', () => {
       throw new Error('Delete button not found')
     }
     deleteButton.click()
+    await flushPromises()
+
+    expect(mockedApiDelete).not.toHaveBeenCalled()
+    expect(document.body.textContent).toContain('确认删除更新日志')
+    expect(document.body.textContent).toContain('v3.3.0')
+    expect(document.body.querySelector('[data-testid="changelog-delete-confirm-actions"]')).not.toBeNull()
+
+    exactButtonByText('确认删除').click()
     await flushPromises()
 
     expect(mockedApiDelete).toHaveBeenCalledWith('/system/changelog/1')
@@ -440,6 +475,8 @@ describe('SystemChangelog', () => {
       throw new Error('Delete button not found')
     }
     deleteButton.click()
+    await flushPromises()
+    exactButtonByText('确认删除').click()
     await flushPromises()
 
     expect(mockedApiDelete).toHaveBeenCalledWith('/system/changelog/1')

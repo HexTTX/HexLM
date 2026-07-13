@@ -61,18 +61,8 @@ const expandLatestVersion = () => {
     expandedVersions.value = latestVersion ? [latestVersion] : [];
 };
 
-// Debug 模式
-const isDebugMode = ref(false);
-
-// 加载 debug 模式状态
-const loadDebugMode = async () => {
-    try {
-        const res = await api.get('system/debug-mode');
-        isDebugMode.value = res.data.debug || false;
-    } catch {
-        isDebugMode.value = false;
-    }
-};
+// 更新日志编辑仅在前端开发环境中开放。
+const canManageChangelog = computed(() => import.meta.env.DEV);
 
 // 加载更新日志
 const loadChangelog = async (loadMore = false): Promise<boolean> => {
@@ -132,9 +122,7 @@ const getDisplayTag = (log: VersionLog, index: number) => {
 };
 
 const toggleVersion = (version: string) => {
-    const idx = expandedVersions.value.indexOf(version);
-    if (idx >= 0) expandedVersions.value.splice(idx, 1);
-    else expandedVersions.value.push(version);
+    expandedVersions.value = expandedVersions.value.includes(version) ? [] : [version];
 };
 
 // ========== 发布日志弹窗 ==========
@@ -310,25 +298,52 @@ const handlePublish = async () => {
 
 onMounted(() => {
     loadChangelog();
-    loadDebugMode();
 });
 
-// 删除日志
-const handleDelete = async (log: VersionLog) => {
+const deleteDialogOpen = ref(false);
+const changelogToDelete = ref<VersionLog | null>(null);
+const deletingChangelog = ref(false);
+
+const openDeleteDialog = (log: VersionLog) => {
     if (!log.id) return;
+    changelogToDelete.value = log;
+    deleteDialogOpen.value = true;
+};
+
+const closeDeleteDialog = () => {
+    deleteDialogOpen.value = false;
+    changelogToDelete.value = null;
+};
+
+// 删除日志
+const handleDelete = async () => {
+    const log = changelogToDelete.value;
+    if (!log?.id) return;
+    deletingChangelog.value = true;
     try {
         await api.delete(`/system/changelog/${log.id}`);
         toast.deleted('删除成功');
+        closeDeleteDialog();
         loadChangelog();
     } catch (err: unknown) {
         toast.error(getErrorMessage(err, '删除失败'));
+    } finally {
+        deletingChangelog.value = false;
     }
 };
 </script>
 
 <template>
-    <!-- Teleport 刷新按钮到 MainLayout（defer 等待目标渲染） -->
+    <!-- Teleport 页面操作到 MainLayout（defer 等待目标渲染） -->
     <Teleport to="#page-header-actions" defer>
+        <Button
+            v-if="canManageChangelog"
+            size="sm"
+            class="hidden h-8 text-xs md:inline-flex"
+            @click="openPublishDialog"
+        >
+            <Plus class="w-3.5 h-3.5 mr-1.5" /> 发布日志
+        </Button>
         <Button
             size="sm"
             variant="outline"
@@ -339,17 +354,6 @@ const handleDelete = async (log: VersionLog) => {
         >
             <RefreshCw :class="cn('w-3.5 h-3.5 mr-1.5', isRefreshing && 'animate-spin')" /> 刷新
         </Button>
-    </Teleport>
-
-    <!-- Debug 模式：底栏发布按钮 -->
-    <Teleport to="#page-footer-actions" v-if="isDebugMode" defer>
-        <div class="flex items-center gap-3 ml-auto">
-            <Badge class="bg-amber-500/10 text-amber-500 text-[10px]">开发模式</Badge>
-            <Button size="sm" @click="openPublishDialog"
-                class="h-9 text-xs px-6 font-bold shadow-md bg-primary hover:bg-primary/90 hover:shadow-lg hover:shadow-primary/20 text-primary-foreground transition-all duration-200">
-                <Plus class="w-3.5 h-3.5 mr-1.5" /> 发布日志
-            </Button>
-        </div>
     </Teleport>
 
     <div data-testid="system-changelog-page" class="flex-1 overflow-y-auto p-3 md:p-4 space-y-3 md:space-y-4 animate-in fade-in duration-300">
@@ -416,6 +420,9 @@ const handleDelete = async (log: VersionLog) => {
                             <div class="flex items-center space-x-2">
                                 <GitCommit class="w-5 h-5 text-primary" />
                                 <span class="text-lg font-bold">v{{ log.version }}</span>
+                                <Badge v-if="getDisplayTag(log, index)" :class="cn('shrink-0 text-[10px]', tagConfig[getDisplayTag(log, index) || '']?.bg || '', tagConfig[getDisplayTag(log, index) || '']?.color || '')">
+                                    {{ tagConfig[getDisplayTag(log, index) || '']?.label || getDisplayTag(log, index) }}
+                                </Badge>
                             </div>
                             <div class="flex items-center gap-2 text-xs text-muted-foreground md:hidden">
                                 <Calendar class="w-3 h-3" />
@@ -432,9 +439,6 @@ const handleDelete = async (log: VersionLog) => {
                                 class="order-3 flex min-w-0 flex-1 items-center gap-1 md:order-none md:flex-none md:space-x-1"
                                 :data-testid="`changelog-version-badges-${log.version}`"
                             >
-                                <Badge v-if="getDisplayTag(log, index)" :class="cn('shrink-0 text-[10px]', tagConfig[getDisplayTag(log, index) || '']?.bg || '', tagConfig[getDisplayTag(log, index) || '']?.color || '')">
-                                    {{ tagConfig[getDisplayTag(log, index) || '']?.label || getDisplayTag(log, index) }}
-                                </Badge>
                                 <Badge v-for="type in ['feature', 'fix', 'improve', 'breaking']" :key="type"
                                     v-show="log.changes.some(c => c.type === type)"
                                     :class="cn('shrink-0 text-[8px] px-1', typeConfig[type]?.bg || '', typeConfig[type]?.color || '')">
@@ -445,9 +449,9 @@ const handleDelete = async (log: VersionLog) => {
                                 <Calendar class="w-3 h-3" />
                                 <span>{{ log.date }}</span>
                             </div>
-                            <!-- Debug 模式：删除按钮 -->
-                            <TooltipButton v-if="isDebugMode && log.id" label="删除日志" variant="ghost" size="icon" class="h-7 w-7 text-destructive"
-                                @click.stop="handleDelete(log)">
+                            <!-- 开发环境：删除按钮 -->
+                            <TooltipButton v-if="canManageChangelog && log.id" label="删除日志" variant="ghost" size="icon" class="h-7 w-7 text-destructive"
+                                @click.stop="openDeleteDialog(log)">
                                 <Trash2 class="w-3.5 h-3.5" />
                             </TooltipButton>
                             <component :is="expandedVersions.includes(log.version) ? ChevronUp : ChevronDown"
@@ -501,6 +505,29 @@ const handleDelete = async (log: VersionLog) => {
         <!-- 暂无数据 -->
         <ListEmptyState v-else-if="!loading && changelog.length === 0" :icon="History" message="暂无更新日志" compact />
     </div>
+
+    <Dialog :open="deleteDialogOpen" @update:open="v => !v && closeDeleteDialog()">
+        <DialogContent data-testid="changelog-delete-confirm-dialog" class="max-w-[420px] sm:max-w-[460px] sm:p-6">
+            <DialogHeader class="sm:border-b sm:pb-4">
+                <DialogTitle class="flex items-center text-destructive sm:text-foreground">
+                    <Trash2 class="w-5 h-5 mr-2" />
+                    确认删除更新日志
+                </DialogTitle>
+            </DialogHeader>
+            <div class="flex flex-col gap-3 text-sm text-muted-foreground sm:flex-row sm:items-center sm:gap-4">
+                <DialogDescription class="text-sm text-muted-foreground">
+                    删除 v{{ changelogToDelete?.version }} 后将无法恢复。
+                </DialogDescription>
+                <div data-testid="changelog-delete-confirm-actions" class="flex items-center justify-end gap-2 sm:ml-auto sm:shrink-0">
+                    <Button variant="outline" :disabled="deletingChangelog" @click="closeDeleteDialog">取消</Button>
+                    <Button variant="destructive" :disabled="deletingChangelog" @click="handleDelete">
+                        <Loader2 v-if="deletingChangelog" class="w-4 h-4 mr-2 animate-spin" />
+                        确认删除
+                    </Button>
+                </div>
+            </div>
+        </DialogContent>
+    </Dialog>
 
     <!-- 发布日志弹窗 -->
     <Dialog :open="publishDialogOpen" @update:open="v => publishDialogOpen = v">
