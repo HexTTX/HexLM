@@ -485,6 +485,35 @@ describe('DocsTools', () => {
     expect(wrapper.text()).not.toContain('encrypt_request')
   })
 
+  it('fills the registration sample with a password that satisfies the account policy', async () => {
+    mockedDocsGet.mockResolvedValue({
+      data: {
+        groups: [{
+          id: 'session',
+          scope: 'client',
+          endpoints: [{
+            method: 'POST',
+            path: '/client/register',
+            name: '用户注册',
+            auth: false,
+            params: [
+              { name: 'username', type: 'string', required: true },
+              { name: 'password', type: 'string', required: true },
+              { name: 'device_id', type: 'string', required: false },
+              { name: 'client_version', type: 'string', required: false }
+            ]
+          }]
+        }]
+      }
+    })
+    const wrapper = await mountDocsTools()
+
+    await buttonByText(wrapper, '用户注册').trigger('click')
+
+    expect((wrapper.find('textarea[aria-label="请求体"]').element as HTMLTextAreaElement).value)
+      .toContain('"password": "Test123456"')
+  })
+
   it('signs dynamic requests with the selected version key before encryption', async () => {
     const serverKeypair = x25519.keygen()
     mockedApiGet.mockImplementation((url: string) => {

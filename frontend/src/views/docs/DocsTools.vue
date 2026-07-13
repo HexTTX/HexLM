@@ -529,7 +529,7 @@ const getSampleValueForParam = (param: ApiParam) => {
         return clientVersionId.value;
     }
     if (name.includes('password')) {
-        return 'test123456';
+        return 'Test123456';
     }
     if (name === 'authcode' || name === 'username') {
         return 'test';

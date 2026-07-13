@@ -352,8 +352,6 @@ func BuildApiDocs() gin.H {
 					{"name": "device_id", "type": "string", "required": false, "desc": "设备唯一标识"},
 					{"name": "device_info", "type": "string", "required": false, "desc": "设备描述信息"},
 					{"name": "client_version", "type": "string", "required": false, "desc": "客户端版本号"},
-					{"name": "trial_time", "type": "number", "required": false, "desc": "客户端试用时长，服务端会二次校验"},
-					{"name": "trial_points", "type": "number", "required": false, "desc": "客户端试用点数，服务端会二次校验"},
 				}, `{"code":100,"message":"注册成功","data":{"username":"test","balance_time":30,"balance_points":0}}`, []gin.H{
 					schemaField("code", "number", true),
 					schemaField("message", "string", true),
