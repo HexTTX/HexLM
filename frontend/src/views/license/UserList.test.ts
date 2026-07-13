@@ -267,10 +267,7 @@ describe('UserList', () => {
     await buttonByText(wrapper, '管理').trigger('click')
     await flushPromises()
 
-    const hintTransition = wrapper.find('[data-testid="user-manage-selection-hint-transition"]')
-    expect(hintTransition.exists()).toBe(true)
-    expect(hintTransition.classes()).toContain('list-manage-hint-transition')
-    expect(hintTransition.classes()).toContain('list-manage-fade')
+    expect(wrapper.find('[data-testid="user-manage-selection-hint-transition"]').exists()).toBe(false)
     const manageFooter = document.querySelector<HTMLElement>('[data-testid="user-manage-footer"]')
     expect(manageFooter?.classList.contains('w-full')).toBe(true)
     expect(manageFooter?.classList.contains('justify-between')).toBe(true)
@@ -278,19 +275,14 @@ describe('UserList', () => {
     expect(manageFooter?.classList.contains('sm:justify-start')).toBe(true)
 
     const firstRow = wrapper.findAll('[data-testid="license-user-row"]')[0]!
-    const selectTransition = firstRow.find('[data-testid="user-row-select-transition-user-1"]')
-    expect(selectTransition.exists()).toBe(true)
-    expect(selectTransition.classes()).toContain('list-row-select-transition')
-    expect(selectTransition.classes()).toContain('list-row-select-fade')
+    expect(firstRow.find('[data-testid="user-row-select-transition-user-1"]').exists()).toBe(false)
 
     await firstRow.trigger('click')
     await flushPromises()
 
-    const selectionIcon = firstRow.find('[data-testid="user-selection-icon-user-1"]')
-    expect(selectionIcon.exists()).toBe(true)
-    expect(selectionIcon.classes()).toContain('user-selection-icon-transition')
-    expect(selectionIcon.classes()).toContain('user-selection-icon-pop')
+    expect(firstRow.find('[data-testid="user-selection-icon-user-1"]').exists()).toBe(false)
     expect(firstRow.classes()).toContain('border-l-primary')
+    expect(firstRow.classes()).toEqual(expect.arrayContaining(['first:rounded-tl-xl', 'last:rounded-bl-xl']))
 
     const actionsTransition = firstRow.find('[data-testid="user-row-actions-transition-user-1"]')
     expect(actionsTransition.exists()).toBe(true)
@@ -655,7 +647,7 @@ describe('UserList', () => {
 
     await buttonByText(wrapper, '管理').trigger('click')
     await flushPromises()
-    await buttonByText(wrapper, '全选当前页').trigger('click')
+    manageActionButtonByText('全选').click()
     await flushPromises()
     manageActionButtonByText('封禁').click()
     await flushPromises()

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Ban, CheckSquare, Clock, Eye, Globe, KeyRound, Mail, Monitor, MoreHorizontal, RefreshCw, Square, Zap } from 'lucide-vue-next';
+import { Ban, Clock, Eye, Globe, KeyRound, Mail, Monitor, MoreHorizontal, RefreshCw, Zap } from 'lucide-vue-next';
 import { Badge } from '@/components/ui/badge';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, TooltipDropdownMenuTriggerButton } from '@/components/ui/dropdown-menu';
 import IdenticonAvatar from '@/components/IdenticonAvatar.vue';
@@ -43,14 +43,11 @@ const handleRowClick = () => {
             'px-3 py-2.5 hover:bg-muted/30 transition-colors lg:px-0 lg:py-0',
             isManageMode && 'cursor-pointer',
             !isManageMode && 'max-lg:cursor-pointer',
-            isManageMode && isSelected && 'bg-primary/5 border-l-4 border-l-primary'
+            isManageMode && isSelected && 'bg-primary/5 border-l-4 border-l-primary first:rounded-tl-xl last:rounded-bl-xl'
         )"
     >
         <div data-testid="user-row-grid" class="grid grid-cols-[32px_minmax(0,1fr)_auto] items-center gap-3 text-sm lg:grid-cols-[minmax(220px,1fr)_140px_minmax(220px,1fr)_68px_minmax(190px,347px)_83px] lg:divide-x lg:divide-border/60 lg:gap-0 max-lg:items-start max-lg:gap-y-2">
             <div data-testid="user-desktop-identity" class="hidden min-w-0 items-center gap-2 p-3 lg:flex lg:py-2">
-                <span v-if="isManageMode" class="flex h-6 w-5 shrink-0 items-center justify-center">
-                    <component :is="isSelected ? CheckSquare : Square" :class="cn('h-5 w-5', isSelected ? 'text-primary' : 'text-muted-foreground')" />
-                </span>
                 <IdenticonAvatar :seed="user.id" size="sm" :label="`${user.username || user.id}头像`" />
                 <div class="min-w-0">
                     <p class="truncate font-semibold text-foreground">{{ user.username }}</p>
@@ -108,24 +105,6 @@ const handleRowClick = () => {
             </Transition>
 
             <div data-testid="user-avatar-cell" class="flex items-center gap-2 max-lg:col-start-1 max-lg:row-start-1 max-lg:justify-self-start max-lg:self-start lg:hidden">
-                <Transition name="list-row-select-fade">
-                    <div
-                        v-if="isManageMode"
-                        class="list-row-select-transition list-row-select-fade flex h-8 w-6 items-center justify-center"
-                        :data-testid="`user-row-select-transition-${user.id}`"
-                    >
-                        <span
-                            :key="isSelected ? 'selected' : 'unselected'"
-                            :data-testid="`user-selection-icon-${user.id}`"
-                            class="user-selection-icon-transition user-selection-icon-pop flex h-5 w-5 items-center justify-center"
-                        >
-                            <component
-                                :is="isSelected ? CheckSquare : Square"
-                                :class="cn('h-5 w-5', isSelected ? 'text-primary' : 'text-muted-foreground')"
-                            />
-                        </span>
-                    </div>
-                </Transition>
                 <IdenticonAvatar
                     :seed="user.id"
                     size="sm"
@@ -263,41 +242,11 @@ const handleRowClick = () => {
 </template>
 
 <style scoped>
-.list-row-select-fade-enter-active,
-.list-row-select-fade-leave-active,
 .list-row-actions-fade-enter-active,
 .list-row-actions-fade-leave-active,
 .list-row-mobile-summary-enter-active,
 .list-row-mobile-summary-leave-active {
     transition: opacity 160ms ease, transform 160ms ease;
-}
-
-.list-row-select-fade-enter-from,
-.list-row-select-fade-leave-to {
-    opacity: 0;
-    transform: translateX(-6px);
-}
-
-.user-selection-icon-pop {
-    animation: user-selection-icon-pop 220ms cubic-bezier(0.2, 0.9, 0.25, 1.15);
-    transform-origin: center;
-}
-
-@keyframes user-selection-icon-pop {
-    0% {
-        opacity: 0;
-        transform: scale(0.55);
-    }
-
-    65% {
-        opacity: 1;
-        transform: scale(1.16);
-    }
-
-    100% {
-        opacity: 1;
-        transform: scale(1);
-    }
 }
 
 .list-row-actions-fade-enter-from,

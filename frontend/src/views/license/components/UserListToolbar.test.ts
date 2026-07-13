@@ -15,6 +15,7 @@ function mountToolbar(overrides: Partial<InstanceType<typeof UserListToolbar>['$
       userCount: 2,
       total: 10,
       selectedCount: 0,
+      isAllSelected: false,
       isProcessing: false,
       isRefreshing: false,
       ...overrides
@@ -178,11 +179,12 @@ describe('UserListToolbar', () => {
       expect(rail.classList.contains(cardClass)).toBe(false)
     }
     const railButtons = Array.from(rail.querySelectorAll('button')).map(button => button.textContent?.trim())
-    expect(railButtons).toEqual(['新建', '增加', '扣除', '正常', '过期', '冻结', '封禁', '隐藏', '删除'])
-    expect(rail.querySelectorAll('.manage-action-button-shell--peek')).toHaveLength(9)
-    expect(rail.querySelectorAll('.manage-action-button-label')).toHaveLength(9)
-    expect(rail.querySelectorAll('[data-testid="user-manage-action-separator"]')).toHaveLength(2)
+    expect(railButtons).toEqual(['全选', '新建', '增加', '扣除', '正常', '过期', '冻结', '封禁', '隐藏', '删除'])
+    expect(rail.querySelectorAll('.manage-action-button-shell--peek')).toHaveLength(10)
+    expect(rail.querySelectorAll('.manage-action-button-label')).toHaveLength(10)
+    expect(rail.querySelectorAll('[data-testid="user-manage-action-separator"]')).toHaveLength(3)
 
+    manageActionButtonByText('全选').click()
     manageActionButtonByText('新建').click()
     manageActionButtonByText('增加').click()
     manageActionButtonByText('扣除').click()
@@ -202,6 +204,7 @@ describe('UserListToolbar', () => {
 
     expect(document.querySelector('#page-footer-actions')?.textContent).toContain('已选 2 人')
     expect(wrapper.emitted('open-create-dialog')).toHaveLength(1)
+    expect(wrapper.emitted('toggle-select-all')).toHaveLength(1)
     expect(wrapper.emitted('open-deduct-dialog')).toHaveLength(1)
     expect(wrapper.emitted('open-add-dialog')).toHaveLength(1)
     expect(wrapper.emitted('exit-manage-mode')).toHaveLength(1)

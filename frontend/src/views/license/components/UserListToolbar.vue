@@ -2,6 +2,7 @@
 import {
     Ban,
     Check,
+    CheckSquare,
     Clock,
     Download,
     Eye,
@@ -13,6 +14,7 @@ import {
     Search,
     Settings,
     Snowflake,
+    Square,
     Trash2,
     XCircle,
 } from 'lucide-vue-next';
@@ -32,6 +34,7 @@ const props = defineProps<{
     userCount: number;
     total: number;
     selectedCount: number;
+    isAllSelected: boolean;
     isProcessing: boolean;
     isRefreshing: boolean;
 }>();
@@ -48,6 +51,7 @@ const emit = defineEmits<{
     'open-add-dialog': [];
     'enter-manage-mode': [];
     'exit-manage-mode': [];
+    'toggle-select-all': [];
 }>();
 
 const statusOptions: Array<{ value: UserStatusFilter; label: string }> = [
@@ -155,6 +159,19 @@ function toggleManageMode() {
                     class="manage-action-rail--peek flex w-24 flex-col gap-1.5"
                     data-testid="user-manage-action-rail"
                 >
+                    <div class="manage-action-button-shell--peek">
+                        <Button
+                            size="sm"
+                            variant="outline"
+                            :class="cn(manageActionButtonClass, 'text-primary hover:text-primary hover:bg-primary/10 border-primary/30')"
+                            @click="emit('toggle-select-all')"
+                        >
+                            <component :is="isAllSelected ? CheckSquare : Square" class="w-3.5 h-3.5 mr-1 shrink-0" />
+                            <span class="manage-action-button-label">{{ isAllSelected ? '取消全选' : '全选' }}</span>
+                        </Button>
+                    </div>
+                    <div class="my-1 h-px bg-border/70" data-testid="user-manage-action-separator" />
+
                     <div class="manage-action-button-shell--peek">
                         <Button
                             size="sm"
