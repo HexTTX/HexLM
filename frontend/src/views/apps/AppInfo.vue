@@ -1182,7 +1182,7 @@ const copyShopUrl = () => {
 
 const openShop = () => {
     if (!shopUrl.value) return;
-    window.open(shopUrl.value, '_blank');
+    window.open(shopUrl.value, '_blank', 'noopener,noreferrer');
 };
 
 const applyShopAliasUpdate = (nextApp: AppConfig) => {

@@ -592,6 +592,23 @@ describe('AppInfo', () => {
     expect(copiedUrl).not.toContain('from=agent')
   })
 
+  it('opens the public shop link without exposing the opener', async () => {
+    Object.defineProperty(window, 'location', {
+      configurable: true,
+      value: { origin: 'https://HexLM.test' }
+    })
+    const open = vi.spyOn(window, 'open').mockImplementation(() => null)
+    const wrapper = await mountAppInfo()
+
+    await firstTitleButton(wrapper, '打开链接').trigger('click')
+
+    expect(open).toHaveBeenCalledWith(
+      'https://HexLM.test/shop/shop-public-key',
+      '_blank',
+      'noopener,noreferrer'
+    )
+  })
+
   it('shows pending shop link text when shop key is missing', async () => {
     mockedApiGet.mockImplementation((url: string) => {
       if (url === '/apps/app-1') {
