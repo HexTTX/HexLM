@@ -188,6 +188,10 @@ func ClientRegister(c *gin.Context) {
 	_ = CreateRegisterLog(app.AppID, user.UserID, user.Username, req.Email, req.Phone,
 		req.DeviceID, c.ClientIP(), c.GetHeader("User-Agent"), req.DeviceInfo,
 		c.ClientIP(), req.ClientVersion, "success", "")
+	_ = serviceProvider().SystemWebhook().PublishBusinessEvent(services.NewSystemWebhookBusinessEvent(
+		services.SystemWebhookEventUserRegistered, user.UserID, "用户注册成功", "新用户注册已完成",
+		map[string]string{"app_id": app.AppID, "user_id": user.UserID, "username": user.Username},
+	))
 
 	c.JSON(http.StatusOK, gin.H{
 		"code":    100,
