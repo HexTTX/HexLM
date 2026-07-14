@@ -24,6 +24,24 @@ type CacheInterface interface {
 	Delete(key string) error
 }
 
+type globalCacheAdapter struct {
+	cache kit.Cache
+}
+
+func (a *globalCacheAdapter) Get(key string) (string, error) {
+	var value string
+	err := a.cache.Get(context.Background(), key, &value)
+	return value, err
+}
+
+func (a *globalCacheAdapter) Set(key string, value string, expiration time.Duration) error {
+	return a.cache.Set(context.Background(), key, value, expiration)
+}
+
+func (a *globalCacheAdapter) Delete(key string) error {
+	return a.cache.Delete(context.Background(), key)
+}
+
 // RedisCache Redis 缓存实现
 type RedisCache struct {
 	client *redis.Client
@@ -86,7 +104,7 @@ func InitCache() {
 			kit.Logger.Info("redis disabled, using memory cache")
 		}
 		InitMemoryCache()
-		Cache = &MemoryCacheInterface{cache: memoryCache}
+		initGlobalCacheAdapter()
 		return
 	}
 
@@ -113,65 +131,64 @@ func InitCache() {
 		RedisClient = nil
 		// 初始化内存缓存
 		InitMemoryCache()
-		Cache = &MemoryCacheInterface{cache: memoryCache}
+		initGlobalCacheAdapter()
 		return
 	}
 
 	// Redis连接成功
 	RedisEnabled = true
-	Cache = &RedisCache{client: RedisClient}
+	initGlobalCacheAdapter()
 	if config.GetLoggingLevel() == "debug" {
 		kit.Logger.Info("redis connected", zap.String("addr", redisAddr))
 	}
 }
 
+func initGlobalCacheAdapter() {
+	if err := kit.InitCacheWithRedisClient(RedisClient, RedisEnabled); err != nil {
+		kit.Logger.Warn("global cache initialization failed", zap.Error(err))
+	}
+	if kit.GlobalCache != nil {
+		Cache = &globalCacheAdapter{cache: kit.GlobalCache}
+	}
+}
+
 // CacheGet 从缓存获取数据（自动选择Redis或内存缓存）
 func CacheGet(key string, dest interface{}) error {
-	if RedisEnabled && RedisClient != nil {
-		// 使用Redis缓存
-		return CacheGetFromRedis(key, dest)
+	if kit.GlobalCache != nil {
+		return kit.GlobalCache.Get(context.Background(), key, dest)
 	}
-	// 使用内存缓存
 	return MemoryCacheGet(key, dest)
 }
 
 // CacheSet 设置缓存数据（自动选择Redis或内存缓存）
 func CacheSet(key string, value interface{}, expiration time.Duration) error {
-	if RedisEnabled && RedisClient != nil {
-		// 使用Redis缓存
-		return CacheSetToRedis(key, value, expiration)
+	if kit.GlobalCache != nil {
+		return kit.GlobalCache.Set(context.Background(), key, value, expiration)
 	}
-	// 使用内存缓存
 	return MemoryCacheSet(key, value, expiration)
 }
 
 // CacheDelete 删除缓存（自动选择Redis或内存缓存）
 func CacheDelete(key string) error {
-	if RedisEnabled && RedisClient != nil {
-		// 使用Redis缓存
-		return CacheDeleteFromRedis(key)
+	if kit.GlobalCache != nil {
+		return kit.GlobalCache.Delete(context.Background(), key)
 	}
-	// 使用内存缓存
 	return MemoryCacheDelete(key)
 }
 
 // CacheDeleteByPattern 根据模式删除缓存（自动选择Redis或内存缓存）
 func CacheDeleteByPattern(pattern string) error {
-	if RedisEnabled && RedisClient != nil {
-		// 使用Redis缓存
-		return CacheDeleteByPatternFromRedis(pattern)
+	if kit.GlobalCache != nil {
+		return kit.GlobalCache.DeleteByPattern(context.Background(), pattern)
 	}
-	// 使用内存缓存
 	return MemoryCacheDeleteByPattern(pattern)
 }
 
 // CacheExists 检查缓存是否存在（自动选择Redis或内存缓存）
 func CacheExists(key string) (bool, error) {
-	if RedisEnabled && RedisClient != nil {
-		// 使用Redis缓存
-		return CacheExistsInRedis(key)
+	if kit.GlobalCache != nil {
+		return kit.GlobalCache.Exists(context.Background(), key)
 	}
-	// 使用内存缓存
 	return MemoryCacheExists(key)
 }
 

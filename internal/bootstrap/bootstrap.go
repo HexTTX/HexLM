@@ -89,14 +89,9 @@ func InitDatabase() error {
 
 // InitCache 初始化缓存
 func InitCache() {
-	// 初始化核心缓存
+	// core.InitCache also initializes kit.GlobalCache and adapts core cache callers.
 	core.InitCache()
 	kit.SetRateLimiterRedisClient(core.RedisClient, core.RedisEnabled)
-
-	// 初始化全局缓存管理器；Redis 可用时复用 core.RedisClient，不可用时降级内存。
-	if err := kit.InitCacheWithRedisClient(core.RedisClient, core.RedisEnabled); err != nil {
-		kit.SugaredLogger.Warnf("[缓存] 初始化失败，使用内存缓存: %v", err)
-	}
 }
 
 // InitRateLimiter 初始化限流器

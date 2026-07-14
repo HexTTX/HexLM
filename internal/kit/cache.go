@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"path"
 	"sync"
 	"time"
 
@@ -18,6 +19,8 @@ type Cache interface {
 	Get(ctx context.Context, key string, dest interface{}) error
 	// Delete 删除缓存
 	Delete(ctx context.Context, key string) error
+	// DeleteByPattern 按 glob 模式删除缓存。
+	DeleteByPattern(ctx context.Context, pattern string) error
 	// Exists 检查缓存是否存在
 	Exists(ctx context.Context, key string) (bool, error)
 	// SetNX 仅当 key 不存在时设置（原子操作，用于防重放等场景）
@@ -182,6 +185,22 @@ func (m *MemoryCache) Delete(ctx context.Context, key string) error {
 	return nil
 }
 
+func (m *MemoryCache) DeleteByPattern(ctx context.Context, pattern string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	for key := range m.data {
+		matched, err := path.Match(pattern, key)
+		if err != nil {
+			return err
+		}
+		if matched {
+			delete(m.data, key)
+		}
+	}
+	return nil
+}
+
 // Exists 检查缓存是否存在
 func (m *MemoryCache) Exists(ctx context.Context, key string) (bool, error) {
 	m.mu.RLock()
@@ -293,6 +312,21 @@ func (r *RedisCache) Get(ctx context.Context, key string, dest interface{}) erro
 
 func (r *RedisCache) Delete(ctx context.Context, key string) error {
 	return r.client.Del(ctx, redisCacheKey(key)).Err()
+}
+
+func (r *RedisCache) DeleteByPattern(ctx context.Context, pattern string) error {
+	iter := r.client.Scan(ctx, 0, redisCachePrefix+pattern, 100).Iterator()
+	keys := make([]string, 0)
+	for iter.Next(ctx) {
+		keys = append(keys, iter.Val())
+	}
+	if err := iter.Err(); err != nil {
+		return err
+	}
+	if len(keys) == 0 {
+		return nil
+	}
+	return r.client.Del(ctx, keys...).Err()
 }
 
 func (r *RedisCache) Exists(ctx context.Context, key string) (bool, error) {
@@ -408,6 +442,24 @@ func (cm *CacheManager) Delete(ctx context.Context, key string) error {
 		return errs[0]
 	}
 
+	return nil
+}
+
+func (cm *CacheManager) DeleteByPattern(ctx context.Context, pattern string) error {
+	var errs []error
+	if cm.primary != nil {
+		if err := cm.primary.DeleteByPattern(ctx, pattern); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	if cm.secondary != nil {
+		if err := cm.secondary.DeleteByPattern(ctx, pattern); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	if len(errs) > 0 {
+		return errs[0]
+	}
 	return nil
 }
 

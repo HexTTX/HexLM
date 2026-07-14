@@ -2,8 +2,11 @@ package core
 
 import (
 	"container/list"
+	"context"
 	"testing"
 	"time"
+
+	"hexlm/internal/kit"
 
 	"github.com/stretchr/testify/require"
 )
@@ -72,4 +75,24 @@ func TestCacheFacadeUsesMemoryCacheWhenRedisDisabled(t *testing.T) {
 	exists, err = CacheExists("facade:two")
 	require.NoError(t, err)
 	require.False(t, exists)
+}
+
+func TestCacheFacadeUsesGlobalCacheOwnership(t *testing.T) {
+	setupCacheFacadeTest(t)
+	previousGlobalCache := kit.GlobalCache
+	kit.GlobalCache = kit.NewCacheManager(kit.NewMemoryCache(), nil)
+	t.Cleanup(func() {
+		_ = kit.GlobalCache.Close()
+		kit.GlobalCache = previousGlobalCache
+	})
+
+	type cachedValue struct {
+		Name string `json:"name"`
+	}
+
+	require.NoError(t, CacheSet("facade:global", cachedValue{Name: "global"}, time.Minute))
+
+	var loaded cachedValue
+	require.NoError(t, kit.GlobalCache.Get(context.Background(), "facade:global", &loaded))
+	require.Equal(t, "global", loaded.Name)
 }
