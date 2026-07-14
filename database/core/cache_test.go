@@ -6,9 +6,11 @@ import (
 	"testing"
 	"time"
 
+	"hexlm/config"
 	"hexlm/internal/kit"
 
 	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
 )
 
 func setupCacheFacadeTest(t *testing.T) {
@@ -95,4 +97,30 @@ func TestCacheFacadeUsesGlobalCacheOwnership(t *testing.T) {
 	var loaded cachedValue
 	require.NoError(t, kit.GlobalCache.Get(context.Background(), "facade:global", &loaded))
 	require.Equal(t, "global", loaded.Name)
+}
+
+func TestInitCacheRejectsMemoryFallbackWhenRedisRequired(t *testing.T) {
+	oldConfig := config.ConfigData
+	oldCache := Cache
+	oldRedisClient := RedisClient
+	oldRedisEnabled := RedisEnabled
+	oldLogger := kit.Logger
+	t.Cleanup(func() {
+		config.ConfigData = oldConfig
+		Cache = oldCache
+		RedisClient = oldRedisClient
+		RedisEnabled = oldRedisEnabled
+		kit.Logger = oldLogger
+	})
+
+	cfg := config.DefaultConfig()
+	cfg.Redis.Enabled = true
+	cfg.Redis.Required = true
+	cfg.Redis.Addr = "127.0.0.1:1"
+	config.ConfigData = cfg
+	kit.Logger = zap.NewNop()
+
+	InitCache()
+	require.NotNil(t, Cache)
+	require.Error(t, Cache.Set("security:critical", "value", time.Minute))
 }

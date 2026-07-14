@@ -581,8 +581,19 @@ func InitCache(redisAddr, redisPassword string, redisDB int) error {
 // InitCacheWithRedisClient 使用外部已初始化 Redis 客户端初始化全局缓存。
 // enabled=false、client=nil 或 Ping 失败时自动降级到内存缓存。
 func InitCacheWithRedisClient(client *redis.Client, enabled bool) error {
+	return InitCacheWithRedisClientPolicy(client, enabled, false)
+}
+
+// InitCacheWithRedisClientPolicy initializes the shared cache with an explicit
+// fallback policy. required=true keeps Redis as the only backend so callers can
+// fail closed instead of silently losing cross-instance consistency.
+func InitCacheWithRedisClientPolicy(client *redis.Client, enabled, required bool) error {
 	memoryCache := NewMemoryCache()
 	if !enabled || client == nil {
+		if required {
+			GlobalCache = NewCacheManager(nil, nil)
+			return nil
+		}
 		GlobalCache = NewCacheManager(memoryCache, nil)
 		return nil
 	}
@@ -590,10 +601,18 @@ func InitCacheWithRedisClient(client *redis.Client, enabled bool) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	if err := client.Ping(ctx).Err(); err != nil {
+		if required {
+			GlobalCache = NewCacheManager(nil, nil)
+			return nil
+		}
 		GlobalCache = NewCacheManager(memoryCache, nil)
 		return nil
 	}
 
+	if required {
+		GlobalCache = NewCacheManager(newRedisCache(client, false), nil)
+		return nil
+	}
 	GlobalCache = NewCacheManager(newRedisCache(client, false), memoryCache)
 	return nil
 }

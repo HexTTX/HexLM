@@ -159,6 +159,6 @@ redis:
     addr: "127.0.0.1:6379"
 ```
 
-也可以用环境变量 `REDIS_ENABLED=true`、`REDIS_REQUIRED=true`、`REDIS_ADDR=host:6379` 覆盖。`redis.required: true` 时，生产安全预检会直接检查 Redis 连通性；如果不可用，启动会按 fatal 处理。轻量单实例部署保持默认 `required: false`，Redis 不可用时仍允许回退到进程内缓存。
+也可以用环境变量 `REDIS_ENABLED=true`、`REDIS_REQUIRED=true`、`REDIS_ADDR=host:6379` 覆盖。`redis.required: true` 时，生产安全预检会直接检查 Redis 连通性；运行时也不会回退到进程内缓存，以免多实例部署误把节点本地状态当作共享状态。轻量单实例部署保持默认 `required: false`，Redis 不可用时仍允许回退到进程内缓存。
 
 Redis + 进程内二级缓存只用于短暂故障降级：Redis 明确返回 key 不存在时，以 Redis 为准，不再读取本机二级缓存，避免其他实例已删除缓存后当前实例返回陈旧数据。多实例生产部署不应把内存缓存视为一致性来源。

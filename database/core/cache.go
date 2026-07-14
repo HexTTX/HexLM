@@ -144,7 +144,7 @@ func InitCache() {
 }
 
 func initGlobalCacheAdapter() {
-	if err := kit.InitCacheWithRedisClient(RedisClient, RedisEnabled); err != nil {
+	if err := kit.InitCacheWithRedisClientPolicy(RedisClient, RedisEnabled, config.IsRedisRequired()); err != nil {
 		kit.Logger.Warn("global cache initialization failed", zap.Error(err))
 	}
 	if kit.GlobalCache != nil {
