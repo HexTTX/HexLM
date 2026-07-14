@@ -605,6 +605,45 @@ describe('SystemWebhooks', () => {
     expect(wrapper.get('[data-testid="webhook-log-empty"]').text()).toContain('暂无投递日志')
   })
 
+  it('replays a failed webhook delivery from its details dialog', async () => {
+    const failedDeliveryPayload = {
+      total: 1,
+      items: [
+        {
+          ...structuredClone(deliveryPayload.items[0]),
+          delivery_id: 'del_replay',
+          status: 'failed',
+          response_status: 500,
+          error_message: 'upstream failure'
+        }
+      ]
+    }
+    mockedApiGet.mockImplementation((url: string) => {
+      if (url === 'system/webhook-deliveries') return Promise.resolve({ data: structuredClone(failedDeliveryPayload) })
+      return Promise.resolve({ data: structuredClone(listPayload) })
+    })
+    mockedApiPost.mockResolvedValueOnce({
+      data: {
+        ...structuredClone(failedDeliveryPayload.items[0]),
+        delivery_id: 'del_replayed',
+        status: 'pending',
+        attempts: 0,
+        error_message: ''
+      }
+    })
+    const wrapper = mount(SystemWebhooks)
+    await flushPromises()
+
+    await wrapper.get('[data-testid="webhook-delivery-item-del_replay"]').trigger('click')
+    await flushAsyncComponents()
+    await wrapper.get('[data-testid="webhook-delivery-replay-button"]').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPost).toHaveBeenCalledWith('system/webhook-deliveries/del_replay/replay')
+    expect(toast.success).toHaveBeenCalledWith('投递已加入重放队列')
+    expect(wrapper.find('[data-testid="webhook-delivery-detail-dialog"]').exists()).toBe(false)
+  })
+
   it('shows a clear webhook test failure message', async () => {
     mockedApiGet.mockImplementation((url: string) => {
       if (url === 'system/webhook-deliveries') return Promise.resolve({ data: { total: 0, items: [] } })

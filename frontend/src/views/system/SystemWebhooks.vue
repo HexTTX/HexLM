@@ -197,6 +197,7 @@ const deleteDialogOpen = ref(false);
 const deletingWebhookChannel = ref<SavedWebhookChannel | null>(null);
 const deletingWebhookChannelId = ref("");
 const webhookDeliveryDetailOpen = ref(false);
+const isReplayingWebhookDelivery = ref(false);
 const webhookDeliveryDetailTab = ref<"request" | "response">("request");
 const webhookTestError = ref("");
 const webhookConfigForm = ref<Record<string, string | boolean>>({
@@ -1119,6 +1120,22 @@ const clearSelectedWebhookDeliveries = async () => {
     }
 };
 
+const replayWebhookDelivery = async (deliveryID: string) => {
+    if (!deliveryID || isReplayingWebhookDelivery.value) return;
+
+    try {
+        isReplayingWebhookDelivery.value = true;
+        await api.post(`system/webhook-deliveries/${deliveryID}/replay`);
+        webhookDeliveryDetailOpen.value = false;
+        await loadWebhookDeliveries();
+        toast.success("投递已加入重放队列");
+    } catch {
+        toast.error("重放投递失败");
+    } finally {
+        isReplayingWebhookDelivery.value = false;
+    }
+};
+
 onMounted(() => {
     void loadSavedWebhookChannels();
     void loadWebhookDeliveries();
@@ -2011,6 +2028,8 @@ onMounted(() => {
             v-if="webhookDeliveryDetailOpen"
             v-model:open="webhookDeliveryDetailOpen"
             :delivery="selectedWebhookDelivery"
+            :replaying="isReplayingWebhookDelivery"
+            @replay="replayWebhookDelivery"
         />
         <Dialog :open="deleteDialogOpen" @update:open="updateDeleteDialogOpen">
             <DialogContent class="max-w-md" data-testid="webhook-delete-dialog">

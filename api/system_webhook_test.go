@@ -202,6 +202,42 @@ func TestSystemWebhookAPIListsDeliveryLogs(t *testing.T) {
 	require.False(t, hasPayload)
 }
 
+func TestSystemWebhookAPIReplaysFailedDeliveryAndAudits(t *testing.T) {
+	db := setupSystemWebhookAPITestEnv(t)
+	original := models.WebhookDelivery{
+		DeliveryID:          "webhook-api-replay-original",
+		ChannelID:           "webhook-api-replay-channel",
+		EventType:           "payment.callback_failed",
+		Level:               models.WebhookLevelCritical,
+		Status:              models.WebhookDeliveryStatusFailed,
+		PayloadJSON:         `{"event_type":"payment.callback_failed","message":"retry me"}`,
+		Attempts:            3,
+		RequestSummary:      "POST https://example.test/webhook",
+		ResponseStatus:      500,
+		ResponseBodyExcerpt: "upstream failure",
+		ErrorMessage:        "delivery failed",
+	}
+	require.NoError(t, db.Create(&original).Error)
+
+	resp := invokeJSONHandler(t, ReplaySystemWebhookDelivery, http.MethodPost, "/api/v1/system/webhook-deliveries/"+original.DeliveryID+"/replay", nil, withSystemWebhookAPIUser("admin-webhook", gin.Param{Key: "id", Value: original.DeliveryID}))
+	require.Equal(t, http.StatusOK, resp.Code)
+
+	body := decodeJSONBody(t, resp)
+	replayedID := body["delivery_id"].(string)
+	require.NotEqual(t, original.DeliveryID, replayedID)
+	require.Equal(t, models.WebhookDeliveryStatusPending, body["status"])
+	require.Equal(t, float64(0), body["attempts"])
+
+	var replayed models.WebhookDelivery
+	require.NoError(t, db.Where("delivery_id = ?", replayedID).First(&replayed).Error)
+	require.Equal(t, original.PayloadJSON, replayed.PayloadJSON)
+	require.Empty(t, replayed.ErrorMessage)
+
+	var log models.OperationLog
+	require.NoError(t, db.Where("user_id = ? AND module = ? AND action = ? AND target_id = ?", "admin-webhook", "webhook", "replay_delivery", original.DeliveryID).First(&log).Error)
+	require.True(t, log.Success)
+}
+
 func TestSystemWebhookAPIDeletesDeliveryLogsForChannel(t *testing.T) {
 	db := setupSystemWebhookAPITestEnv(t)
 	require.NoError(t, db.Create(&[]models.WebhookDelivery{

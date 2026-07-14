@@ -4,9 +4,12 @@ import {
     Dialog,
     DialogContent,
     DialogDescription,
+    DialogFooter,
     DialogHeader,
     DialogTitle,
 } from "@/components/ui/dialog";
+import { Button } from "@/components/ui/button";
+import { Loader2, RotateCcw } from "lucide-vue-next";
 import { cn } from "@/lib/utils";
 import { Label } from "@/components/ui/label";
 import { formatDateTime } from "@/utils/formatters";
@@ -29,10 +32,12 @@ interface WebhookDeliveryDTO {
 defineProps<{
     open: boolean;
     delivery: WebhookDeliveryDTO | null;
+    replaying?: boolean;
 }>();
 
 defineEmits<{
     "update:open": [value: boolean];
+    replay: [deliveryID: string];
 }>();
 
 const detailTab = ref<"request" | "response">("request");
@@ -169,6 +174,22 @@ const formatDeliveryTime = (value?: string) => {
                     ><code>{{ delivery.response_body_excerpt || delivery.error_message || '无响应内容' }}</code></pre>
                 </div>
             </div>
+            <DialogFooter v-if="delivery?.status === 'failed'">
+                <Button
+                    type="button"
+                    class="h-8"
+                    :disabled="replaying"
+                    data-testid="webhook-delivery-replay-button"
+                    @click="$emit('replay', delivery.delivery_id)"
+                >
+                    <Loader2
+                        v-if="replaying"
+                        class="mr-2 h-3.5 w-3.5 animate-spin"
+                    />
+                    <RotateCcw v-else class="mr-2 h-3.5 w-3.5" />
+                    重放
+                </Button>
+            </DialogFooter>
         </DialogContent>
     </Dialog>
 </template>

@@ -353,6 +353,7 @@ func registerAdminRoutes(r *gin.Engine) {
 		system.POST("/webhooks/:id/test", middleware.GlobalRateLimitMiddleware(10*time.Second, 3), api.TestSystemWebhookChannel)
 		system.DELETE("/webhooks/:id", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.DeleteSystemWebhookChannel)
 		system.GET("/webhook-deliveries", api.GetSystemWebhookDeliveries)
+		system.POST("/webhook-deliveries/:id/replay", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.ReplaySystemWebhookDelivery)
 		system.DELETE("/webhook-deliveries", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.DeleteSystemWebhookDeliveries)
 		// 状态码映射
 		system.GET("/error-code-mappings", api.GetErrorCodeMappings)

@@ -98,6 +98,68 @@ func TestSystemWebhookServiceEnqueueEventFiltersChannels(t *testing.T) {
 	require.Equal(t, int64(1), total)
 }
 
+func TestSystemWebhookServiceReplayFailedDeliveryCreatesPendingCopy(t *testing.T) {
+	db := setupSystemWebhookServiceTestDB(t)
+	service := NewSystemWebhookService(db)
+
+	original := models.WebhookDelivery{
+		DeliveryID:          "delivery-replay-original",
+		ChannelID:           "webhook-replay",
+		EventType:           "payment.callback_failed",
+		Level:               models.WebhookLevelCritical,
+		Status:              models.WebhookDeliveryStatusFailed,
+		PayloadJSON:         `{"event_type":"payment.callback_failed","message":"retry me"}`,
+		Attempts:            MaxWebhookDeliveryAttempts,
+		RequestSummary:      "POST https://example.test/webhook",
+		ResponseStatus:      500,
+		ResponseBodyExcerpt: "upstream failure",
+		ErrorMessage:        "delivery failed",
+	}
+	require.NoError(t, db.Create(&original).Error)
+
+	replayed, err := service.ReplayDelivery(original.DeliveryID)
+	require.NoError(t, err)
+	require.NotEqual(t, original.DeliveryID, replayed.DeliveryID)
+	require.Equal(t, original.ChannelID, replayed.ChannelID)
+	require.Equal(t, original.EventType, replayed.EventType)
+	require.Equal(t, original.Level, replayed.Level)
+	require.Equal(t, original.PayloadJSON, replayed.PayloadJSON)
+	require.Equal(t, models.WebhookDeliveryStatusPending, replayed.Status)
+	require.Zero(t, replayed.Attempts)
+	require.Empty(t, replayed.RequestSummary)
+	require.Zero(t, replayed.ResponseStatus)
+	require.Empty(t, replayed.ResponseBodyExcerpt)
+	require.Empty(t, replayed.ErrorMessage)
+	require.Nil(t, replayed.NextRetryAt)
+	require.Nil(t, replayed.SentAt)
+
+	var storedOriginal models.WebhookDelivery
+	require.NoError(t, db.Where("delivery_id = ?", original.DeliveryID).First(&storedOriginal).Error)
+	require.Equal(t, models.WebhookDeliveryStatusFailed, storedOriginal.Status)
+	require.Equal(t, MaxWebhookDeliveryAttempts, storedOriginal.Attempts)
+}
+
+func TestSystemWebhookServiceReplayDeliveryRejectsNonFailedDelivery(t *testing.T) {
+	db := setupSystemWebhookServiceTestDB(t)
+	service := NewSystemWebhookService(db)
+	delivery := models.WebhookDelivery{
+		DeliveryID:  "delivery-replay-pending",
+		ChannelID:   "webhook-replay",
+		EventType:   "payment.callback_failed",
+		Level:       models.WebhookLevelCritical,
+		Status:      models.WebhookDeliveryStatusPending,
+		PayloadJSON: `{"event_type":"payment.callback_failed"}`,
+	}
+	require.NoError(t, db.Create(&delivery).Error)
+
+	_, err := service.ReplayDelivery(delivery.DeliveryID)
+	require.ErrorIs(t, err, ErrWebhookDeliveryNotReplayable)
+
+	var total int64
+	require.NoError(t, db.Model(&models.WebhookDelivery{}).Count(&total).Error)
+	require.Equal(t, int64(1), total)
+}
+
 func TestSystemWebhookServiceProcessPendingDeliveriesUpdatesResults(t *testing.T) {
 	db := setupSystemWebhookServiceTestDB(t)
 	stub := &stubWebhookDispatcher{

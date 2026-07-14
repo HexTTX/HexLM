@@ -13,7 +13,10 @@ import (
 	"gorm.io/gorm"
 )
 
-var ErrInvalidWebhookProvider = errors.New("invalid webhook provider")
+var (
+	ErrInvalidWebhookProvider       = errors.New("invalid webhook provider")
+	ErrWebhookDeliveryNotReplayable = errors.New("webhook delivery is not replayable")
+)
 
 const MaxWebhookDeliveryAttempts = 3
 
@@ -354,6 +357,29 @@ func (s *SystemWebhookService) DeleteDeliveries(filters SystemWebhookDeliveryFil
 		return 0, result.Error
 	}
 	return result.RowsAffected, nil
+}
+
+// ReplayDelivery creates a fresh pending delivery from a failed delivery while preserving the original audit record.
+func (s *SystemWebhookService) ReplayDelivery(deliveryID string) (*models.WebhookDelivery, error) {
+	var original models.WebhookDelivery
+	if err := s.db.Where("delivery_id = ?", deliveryID).First(&original).Error; err != nil {
+		return nil, err
+	}
+	if original.Status != models.WebhookDeliveryStatusFailed {
+		return nil, ErrWebhookDeliveryNotReplayable
+	}
+
+	replayed := &models.WebhookDelivery{
+		ChannelID:   original.ChannelID,
+		EventType:   original.EventType,
+		Level:       original.Level,
+		Status:      models.WebhookDeliveryStatusPending,
+		PayloadJSON: original.PayloadJSON,
+	}
+	if err := s.db.Create(replayed).Error; err != nil {
+		return nil, err
+	}
+	return replayed, nil
 }
 
 func (s *SystemWebhookService) EnqueueEvent(event SystemWebhookEvent) ([]models.WebhookDelivery, error) {

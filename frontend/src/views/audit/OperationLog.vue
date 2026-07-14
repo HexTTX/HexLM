@@ -945,6 +945,7 @@ const getActionIcon = (action: string) => {
     health_check_all: Activity,
     refresh_cert: RefreshCw,
     delete_deliveries: Trash2,
+    replay_delivery: RefreshCw,
   };
   return icons[action] || Activity;
 };
@@ -1004,6 +1005,7 @@ const getActionLabel = (action: string) => {
     health_check_all: '全部健康检查',
     refresh_cert: '刷新证书',
     delete_deliveries: '删除投递日志',
+    replay_delivery: '重放投递',
     batch_ban: '批量封禁',
     batch_unban: '批量解封',
     batch_set_expired: '批量过期',

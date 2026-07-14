@@ -1203,6 +1203,10 @@ var endpointDocumentationByPath = map[string]endpointDocumentation{
 		responseDescriptions: map[string]string{"items": "网络钩子投递日志", "items.delivery_id": "投递记录标识", "items.attempts": "已尝试次数", "items.next_retry_at": "下次重试时间", "items.request_summary": "请求摘要", "items.response_status": "响应状态码", "items.response_body_excerpt": "响应正文摘要", "items.error_message": "错误信息"},
 		responseHelp:         map[string]string{"total": "符合筛选条件的投递日志总数。", "items": "每条记录表示一次事件到指定渠道的投递生命周期。", "items.attempts": "已进行的投递尝试次数；超过重试策略后状态会变为最终失败。", "items.next_retry_at": "retrying 状态的下一次计划重试时间；无后续重试时为空。", "items.request_summary": "脱敏后的请求摘要，便于判断目标和方法。", "items.response_status": "目标服务的 HTTP 状态码。", "items.response_body_excerpt": "响应内容截断摘要，仅用于诊断。", "items.error_message": "网络、超时或服务端失败的可读原因。"},
 	},
+	"/api/v1/system/webhook-deliveries/:id/replay": {
+		responseDescriptions: map[string]string{"delivery_id": "新建的重放投递记录标识", "status": "新投递记录状态", "attempts": "新投递记录已尝试次数"},
+		responseHelp:         map[string]string{"delivery_id": "重放会保留原失败记录，并创建一条新的待投递记录。", "status": "新建记录初始为 pending。", "attempts": "新建记录从 0 次尝试开始。"},
+	},
 	"/api/v1/compensations": {
 		responseDescriptions: map[string]string{"items": "用户补偿记录", "items.record_id": "补偿记录标识", "items.time_value": "补偿时长", "items.points_value": "补偿点数", "items.processed_at": "处理时间", "items.operator_id": "处理人标识", "items.operator_name": "处理人名称"},
 		responseHelp:         map[string]string{"total": "符合筛选条件的补偿记录总数。", "items": "pending 记录尚未影响用户余额，只有批准后才会写入权益。", "items.time_value": "本次补偿的时长权益，实际单位由应用计费规则定义。", "items.points_value": "本次补偿的点数权益。", "items.status": "pending 可批准或拒绝；approved 已执行且不应重复批准。", "items.processed_at": "审批或拒绝完成的服务端时间。", "items.operator_id": "执行审批操作的后台账户标识。", "items.operator_name": "执行审批操作的后台账户显示名。"},
@@ -2871,6 +2875,7 @@ func BuildApiDocs() gin.H {
 					{"name": "level", "type": "query", "required": false, "desc": "通知级别"},
 					{"name": "event_type", "type": "query", "required": false, "desc": "事件类型"},
 				}), `{"total":1,"items":[{"delivery_id":"del_001","created_at":"2026-07-06T10:00:00Z","updated_at":"2026-07-06T10:01:00Z","channel_id":"wh_001","event_type":"system.alert","level":"critical","status":"failed","attempts":3,"next_retry_at":null,"sent_at":null,"request_summary":"POST https://example.test/webhook","response_status":504,"response_body_excerpt":"timeout","error_message":"timeout"}]}`),
+				endpoint("POST", "/api/v1/system/webhook-deliveries/:id/replay", "重放失败的网络钩子投递", "保留原失败记录，并创建一条新的待投递记录；仅 failed 状态可重放", true, mergeParams(adminAuthHeader, idPathParam), `{"delivery_id":"del_replay_001","channel_id":"wh_001","event_type":"system.alert","level":"critical","status":"pending","attempts":0}`),
 				endpoint("DELETE", "/api/v1/system/webhook-deliveries", "删除网络钩子投递日志", "按渠道清空系统级网络钩子投递日志", true, mergeParams(adminAuthHeader, []gin.H{
 					{"name": "channel_id", "type": "query", "required": true, "desc": "渠道 ID"},
 				}), `{"message":"删除成功","deleted":1}`),

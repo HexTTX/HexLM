@@ -342,6 +342,32 @@ func mapSystemWebhookDeliveryListItems(items []models.WebhookDelivery) []SystemW
 	return mapped
 }
 
+func ReplaySystemWebhookDelivery(c *gin.Context) {
+	deliveryID := c.Param("id")
+	replayed, err := serviceProvider().SystemWebhook().ReplayDelivery(deliveryID)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			c.JSON(http.StatusNotFound, gin.H{"error": "网络钩子投递记录不存在"})
+			return
+		}
+		if errors.Is(err, services.ErrWebhookDeliveryNotReplayable) {
+			c.JSON(http.StatusConflict, gin.H{"error": "仅失败的投递记录可以重放"})
+			return
+		}
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "重放网络钩子投递失败"})
+		return
+	}
+
+	replayedDTO := mapSystemWebhookDeliveryListItems([]models.WebhookDelivery{*replayed})[0]
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		Module:   "webhook",
+		Action:   "replay_delivery",
+		TargetID: deliveryID,
+		Detail:   "重放网络钩子投递: " + deliveryID,
+	})
+	c.JSON(http.StatusOK, replayedDTO)
+}
+
 func DeleteSystemWebhookDeliveries(c *gin.Context) {
 	channelID := c.Query("channel_id")
 	if channelID == "" {
