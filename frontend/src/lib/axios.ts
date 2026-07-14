@@ -1,5 +1,5 @@
 import axios, { AxiosError } from 'axios';
-import { useUserStore } from '@/stores/user';
+import { useUserStore, type UserInfo } from '@/stores/user';
 import { API_PATHS, getApiBaseUrl, getApiBaseUrlWithVersion } from '@/config/api';
 
 // ==================== API 错误类型 ====================
@@ -51,6 +51,7 @@ export const toolApi = axios.create({
 let isRefreshing = false;
 let refreshSubscribers: ((token: string, expiresIn?: number) => void)[] = [];
 let authRedirectHandler: (() => unknown | Promise<unknown>) | null = null;
+let sessionRestorePromise: Promise<boolean> | null = null;
 
 export function setAuthRedirectHandler(handler: () => unknown | Promise<unknown>) {
   authRedirectHandler = handler;
@@ -100,33 +101,8 @@ async function logoutForInactiveAgent(error: AxiosError<{ error?: string; messag
 
 // 检查 Token 是否即将过期（使用存储的时间戳，比解析 JWT 更高效）
 function isTokenExpiringSoon(): boolean {
-  const expiresAt = localStorage.getItem('token_expires_at');
-  if (!expiresAt) {
-    // 没有过期时间，尝试从 JWT 解析（兼容旧数据）
-    const token = localStorage.getItem('token');
-    if (!token) return true;
-    return isTokenExpiringSoonFromJwt(token);
-  }
-  
-  const expiresAtNum = parseInt(expiresAt, 10);
-  if (isNaN(expiresAtNum)) return true;
-  
-  // 如果剩余时间少于 10 分钟（600000 毫秒），返回 true
-  return Date.now() + 600000 > expiresAtNum;
-}
-
-// 从 JWT 解析过期时间（兼容旧数据）
-function isTokenExpiringSoonFromJwt(token: string): boolean {
-  try {
-    const payloadPart = token.split('.')[1];
-    if (!payloadPart) return true;
-    
-    const payload = JSON.parse(atob(payloadPart));
-    const exp = payload.exp * 1000;
-    return Date.now() + 600000 > exp;
-  } catch {
-    return true;
-  }
+  const userStore = useUserStore();
+  return !userStore.tokenExpiresAt || Date.now() + 600000 > userStore.tokenExpiresAt;
 }
 
 // ==================== Token 刷新 ====================
@@ -154,6 +130,34 @@ async function refreshToken(): Promise<{ token: string; expiresIn: number }> {
     await redirectToLogin();
     throw error;
   }
+}
+
+// 页面刷新后用 HttpOnly Refresh Cookie 恢复内存认证状态。
+export async function restoreAuthSession(): Promise<boolean> {
+  const userStore = useUserStore();
+  if (userStore.token && userStore.user) return true;
+  if (sessionRestorePromise) return sessionRestorePromise;
+
+  sessionRestorePromise = (async () => {
+    try {
+      const refreshResponse = await authApi.post('/auth/refresh', {});
+      const accessToken = refreshResponse.data.access_token as string | undefined;
+      const expiresIn = refreshResponse.data.expires_in as number | undefined;
+      if (!accessToken || !expiresIn) return false;
+
+      userStore.updateAccessToken(accessToken, expiresIn);
+      const profileResponse = await authApi.get<UserInfo>('/auth/me');
+      userStore.setLogin(accessToken, profileResponse.data, expiresIn);
+      return true;
+    } catch {
+      userStore.logout();
+      return false;
+    } finally {
+      sessionRestorePromise = null;
+    }
+  })();
+
+  return sessionRestorePromise;
 }
 
 // authApi 用于 /auth/*，需要在资料页等已登录场景携带 token，但不挂载自动刷新逻辑。

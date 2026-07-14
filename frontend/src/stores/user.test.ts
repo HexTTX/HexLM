@@ -16,29 +16,31 @@ describe('useUserStore', () => {
     vi.restoreAllMocks()
   })
 
-  it('initializes token and user from localStorage and removes legacy refresh token', () => {
+  it('starts without persistent auth state and removes legacy credentials', () => {
     localStorage.setItem('token', 'stored-token')
     localStorage.setItem('user', JSON.stringify(userInfo))
     localStorage.setItem('refresh_token', 'legacy-refresh')
 
     const store = useUserStore()
 
-    expect(store.token).toBe('stored-token')
-    expect(store.user).toEqual(userInfo)
+    expect(store.token).toBe('')
+    expect(store.user).toBeNull()
+    expect(localStorage.getItem('token')).toBeNull()
+    expect(localStorage.getItem('user')).toBeNull()
     expect(localStorage.getItem('refresh_token')).toBeNull()
+    expect(localStorage.getItem('token_expires_at')).toBeNull()
   })
 
-  it('falls back to empty user when stored JSON is invalid', () => {
-    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+  it('removes legacy stored user data without parsing it', () => {
     localStorage.setItem('user', '{invalid-json')
 
     const store = useUserStore()
 
     expect(store.user).toBeNull()
-    expect(errorSpy).toHaveBeenCalled()
+    expect(localStorage.getItem('user')).toBeNull()
   })
 
-  it('sets login state and token expiry', () => {
+  it('sets login state and token expiry in memory only', () => {
     vi.spyOn(Date, 'now').mockReturnValue(1_000)
     localStorage.setItem('refresh_token', 'legacy-refresh')
     const store = useUserStore()
@@ -47,10 +49,10 @@ describe('useUserStore', () => {
 
     expect(store.token).toBe('new-token')
     expect(store.user).toEqual(userInfo)
-    expect(localStorage.getItem('token')).toBe('new-token')
-    expect(localStorage.getItem('user')).toBe(JSON.stringify(userInfo))
+    expect(localStorage.getItem('token')).toBeNull()
+    expect(localStorage.getItem('user')).toBeNull()
     expect(localStorage.getItem('refresh_token')).toBeNull()
-    expect(localStorage.getItem('token_expires_at')).toBe('61000')
+    expect(localStorage.getItem('token_expires_at')).toBeNull()
   })
 
   it('updates access token and optional expiry', () => {
@@ -60,19 +62,19 @@ describe('useUserStore', () => {
     store.updateAccessToken('access-token', 30)
 
     expect(store.token).toBe('access-token')
-    expect(localStorage.getItem('token')).toBe('access-token')
-    expect(localStorage.getItem('token_expires_at')).toBe('32000')
+    expect(localStorage.getItem('token')).toBeNull()
+    expect(localStorage.getItem('token_expires_at')).toBeNull()
   })
 
-  it('updates token without changing expiry', () => {
+  it('updates token without persisting it', () => {
     localStorage.setItem('token_expires_at', 'old-expiry')
     const store = useUserStore()
 
     store.updateTokens('rotated-token')
 
     expect(store.token).toBe('rotated-token')
-    expect(localStorage.getItem('token')).toBe('rotated-token')
-    expect(localStorage.getItem('token_expires_at')).toBe('old-expiry')
+    expect(localStorage.getItem('token')).toBeNull()
+    expect(localStorage.getItem('token_expires_at')).toBeNull()
   })
 
   it('updates current user fields only when user exists', () => {
@@ -85,7 +87,7 @@ describe('useUserStore', () => {
     store.updateUser({ email: 'new@example.com' })
 
     expect(store.user).toEqual({ ...userInfo, email: 'new@example.com' })
-    expect(localStorage.getItem('user')).toBe(JSON.stringify({ ...userInfo, email: 'new@example.com' }))
+    expect(localStorage.getItem('user')).toBeNull()
   })
 
   it('clears auth and csrf state on logout', () => {

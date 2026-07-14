@@ -5,7 +5,7 @@ import { menuItems } from '@/config/menu';
 import { agentMenuItems } from '@/config/agent-menu';
 import { useUserStore } from '@/stores/user';
 import { useAppStore } from '@/stores/app';
-import { publicApi } from '@/lib/axios';
+import { publicApi, restoreAuthSession } from '@/lib/axios';
 
 async function canEnterShop(shopKey: string | null, appId?: string | null): Promise<boolean> {
   if (!shopKey && !appId) {
@@ -249,9 +249,7 @@ router.beforeEach(async (to, _from, next) => {
   // 从 store 获取安装状态（store 内部有缓存）
   const installed = await appStore.checkInstalled();
   const isPublic = to.meta.public;
-  const role = userStore.user?.role;
-  const isAgentRoute = to.path.startsWith('/agent-portal');
-  const isAdminRoute = !isPublic && !isAgentRoute && to.path !== '/install' && to.path !== '/';
+  const initialRole = userStore.user?.role;
   const isInstallPreview = import.meta.env.DEV && to.path === '/install' && to.query.preview === '1';
 
   if (!installed && to.path !== '/install') {
@@ -260,9 +258,18 @@ router.beforeEach(async (to, _from, next) => {
   }
 
   if (installed && to.path === '/install' && !isInstallPreview) {
-    next(userStore.token ? (role === 'agent' ? '/agent-portal/dashboard' : '/dashboard/overview') : '/');
+    next(userStore.token ? (initialRole === 'agent' ? '/agent-portal/dashboard' : '/dashboard/overview') : '/');
     return;
   }
+
+  const shouldRestoreSession = !isPublic || to.path === '/' || to.path === '/login';
+  if (shouldRestoreSession && !userStore.token) {
+    await restoreAuthSession();
+  }
+
+  const role = userStore.user?.role;
+  const isAgentRoute = to.path.startsWith('/agent-portal');
+  const isAdminRoute = !isPublic && !isAgentRoute && to.path !== '/install' && to.path !== '/';
 
   if (!isPublic && !userStore.token) {
     next('/');

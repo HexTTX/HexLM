@@ -3,12 +3,15 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mockLogout = vi.fn()
 const mockUpdateAccessToken = vi.fn()
+const mockSetLogin = vi.fn()
 
 const mockAxiosInstance = {
   interceptors: {
     request: { use: vi.fn() },
     response: { use: vi.fn() },
   },
+  get: vi.fn(),
+  post: vi.fn(),
 }
 
 vi.mock('axios', () => ({
@@ -22,6 +25,7 @@ vi.mock('@/stores/user', () => ({
     token: '',
     logout: mockLogout,
     updateAccessToken: mockUpdateAccessToken,
+    setLogin: mockSetLogin,
   }),
 }))
 
@@ -33,6 +37,9 @@ describe('api response errors', () => {
     vi.mocked(axios.create).mockClear()
     mockLogout.mockClear()
     mockUpdateAccessToken.mockClear()
+    mockSetLogin.mockClear()
+    mockAxiosInstance.get.mockReset()
+    mockAxiosInstance.post.mockReset()
   })
 
   it('preserves original response data on normalized API errors', async () => {
@@ -86,5 +93,21 @@ describe('api response errors', () => {
 
     expect(mockLogout).toHaveBeenCalledTimes(1)
     expect(redirectHandler).toHaveBeenCalledTimes(1)
+  })
+
+  it('restores an in-memory session from the refresh cookie and verified profile', async () => {
+    mockAxiosInstance.post.mockResolvedValue({ data: { access_token: 'restored-token', expires_in: 7200 } })
+    mockAxiosInstance.get.mockResolvedValue({ data: { id: 'admin-1', username: 'admin', role: 'admin' } })
+
+    const mod = await import('./axios')
+
+    await expect(mod.restoreAuthSession()).resolves.toBe(true)
+    expect(mockUpdateAccessToken).toHaveBeenCalledWith('restored-token', 7200)
+    expect(mockAxiosInstance.get).toHaveBeenCalledWith('/auth/me')
+    expect(mockSetLogin).toHaveBeenCalledWith(
+      'restored-token',
+      { id: 'admin-1', username: 'admin', role: 'admin' },
+      7200,
+    )
   })
 })

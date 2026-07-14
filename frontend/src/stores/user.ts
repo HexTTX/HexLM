@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia';
 import { ref } from 'vue';
 
-interface UserInfo {
+export interface UserInfo {
   id?: string;
   username: string;
   role: string;
@@ -10,63 +10,42 @@ interface UserInfo {
 }
 
 export const useUserStore = defineStore('user', () => {
-  const token = ref(localStorage.getItem('token') || '');
+  const token = ref('');
+  const tokenExpiresAt = ref(0);
+  const user = ref<UserInfo | null>(null);
 
-  // 安全解析 user json
-  let parsedUser: UserInfo | null = null;
-  try {
-    const userStr = localStorage.getItem('user');
-    if (userStr) {
-      parsedUser = JSON.parse(userStr);
-    }
-  } catch (e) {
-    console.error("Failed to parse user info", e);
-  }
-
-  const user = ref<UserInfo | null>(parsedUser);
-
-  // 迁移后主动清理旧版遗留的 refresh_token 本地存储
+  // Access Token 与用户资料仅保留在内存；刷新页面后通过 HttpOnly Cookie 恢复。
+  localStorage.removeItem('token');
   localStorage.removeItem('refresh_token');
+  localStorage.removeItem('user');
+  localStorage.removeItem('token_expires_at');
 
   function setLogin(newToken: string, newUser: UserInfo, expiresIn?: number) {
     token.value = newToken;
     user.value = newUser;
-    localStorage.setItem('token', newToken);
-    localStorage.setItem('user', JSON.stringify(newUser));
-    localStorage.removeItem('refresh_token');
-    
-    // 存储 Token 过期时间戳
-    if (expiresIn) {
-      const expiresAt = Date.now() + expiresIn * 1000;
-      localStorage.setItem('token_expires_at', String(expiresAt));
-    }
+    tokenExpiresAt.value = expiresIn ? Date.now() + expiresIn * 1000 : 0;
   }
 
   function updateAccessToken(newToken: string, expiresIn?: number) {
     token.value = newToken;
-    localStorage.setItem('token', newToken);
-    
-    if (expiresIn) {
-      const expiresAt = Date.now() + expiresIn * 1000;
-      localStorage.setItem('token_expires_at', String(expiresAt));
-    }
+    tokenExpiresAt.value = expiresIn ? Date.now() + expiresIn * 1000 : 0;
   }
 
   function updateTokens(newToken: string) {
     token.value = newToken;
-    localStorage.setItem('token', newToken);
+    tokenExpiresAt.value = 0;
   }
 
   // 新增：仅更新用户信息而不改变 Token
   function updateUser(newUser: Partial<UserInfo>) {
     if (user.value) {
       user.value = { ...user.value, ...newUser };
-      localStorage.setItem('user', JSON.stringify(user.value));
     }
   }
 
   function logout() {
     token.value = '';
+    tokenExpiresAt.value = 0;
     user.value = null;
     localStorage.removeItem('token');
     localStorage.removeItem('refresh_token');
@@ -74,5 +53,5 @@ export const useUserStore = defineStore('user', () => {
     localStorage.removeItem('csrf_token');
     localStorage.removeItem('token_expires_at');
   }
-  return { token, user, setLogin, updateAccessToken, updateTokens, updateUser, logout };
+  return { token, tokenExpiresAt, user, setLogin, updateAccessToken, updateTokens, updateUser, logout };
 });

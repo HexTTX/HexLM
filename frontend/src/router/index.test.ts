@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mockPublicGet = vi.fn()
 const mockCheckInstalled = vi.fn()
+const mockRestoreAuthSession = vi.fn()
 const mockUserStore = vi.hoisted(() => ({
   token: '',
   user: null as null | { username: string; role: string; force_password_change?: boolean },
@@ -11,6 +12,7 @@ vi.mock('@/lib/axios', () => ({
   publicApi: {
     get: mockPublicGet,
   },
+  restoreAuthSession: mockRestoreAuthSession,
 }))
 
 vi.mock('@/stores/user', () => ({
@@ -28,6 +30,7 @@ describe('router public shop routes', () => {
     vi.resetModules()
     mockPublicGet.mockReset()
     mockCheckInstalled.mockReset()
+    mockRestoreAuthSession.mockReset()
     mockUserStore.token = ''
     mockUserStore.user = null
     mockPublicGet.mockResolvedValue({ data: { exists: true, active: true, market_enabled: true } })
@@ -64,6 +67,36 @@ describe('router public shop routes', () => {
     await router.isReady()
 
     expect(router.currentRoute.value.path).toBe('/login')
+  })
+
+  it('restores a refresh-cookie session before entering a protected route', async () => {
+    mockRestoreAuthSession.mockImplementation(async () => {
+      mockUserStore.token = 'restored-token'
+      mockUserStore.user = { username: 'admin', role: 'admin' }
+      return true
+    })
+    const { default: router } = await import('./index')
+
+    await router.push('/dashboard/overview')
+    await router.isReady()
+
+    expect(mockRestoreAuthSession).toHaveBeenCalledTimes(1)
+    expect(router.currentRoute.value.path).toBe('/dashboard/overview')
+  })
+
+  it('restores a refresh-cookie session from the public entry route', async () => {
+    mockRestoreAuthSession.mockImplementation(async () => {
+      mockUserStore.token = 'restored-token'
+      mockUserStore.user = { username: 'admin', role: 'admin' }
+      return true
+    })
+    const { default: router } = await import('./index')
+
+    await router.push('/')
+    await router.isReady()
+
+    expect(mockRestoreAuthSession).toHaveBeenCalledTimes(1)
+    expect(router.currentRoute.value.path).toBe('/dashboard/overview')
   })
 
   it('allows the development-only install preview when the system is installed', async () => {
