@@ -45,6 +45,7 @@ func TestStaticFallbackServesEmbeddedAssetsAndFavicon(t *testing.T) {
 
 	require.Equal(t, http.StatusOK, assetRecorder.Code)
 	require.Equal(t, "console.log('embedded')", assetRecorder.Body.String())
+	require.Equal(t, immutableFrontendAssetCacheControl, assetRecorder.Header().Get("Cache-Control"))
 
 	faviconRecorder := httptest.NewRecorder()
 	faviconRequest := httptest.NewRequest(http.MethodGet, "/favicon.ico", nil)
@@ -110,6 +111,7 @@ func TestStaticFallbackUsesExternalWebDirWhenEmbeddedAssetsAreAbsent(t *testing.
 
 	require.Equal(t, http.StatusOK, assetRecorder.Code)
 	require.Equal(t, "console.log('external')", assetRecorder.Body.String())
+	require.Equal(t, immutableFrontendAssetCacheControl, assetRecorder.Header().Get("Cache-Control"))
 
 	svgRecorder := httptest.NewRecorder()
 	svgRequest := httptest.NewRequest(http.MethodGet, "/HexLM.svg", nil)

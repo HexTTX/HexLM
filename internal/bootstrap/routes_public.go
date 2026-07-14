@@ -20,6 +20,8 @@ import (
 
 var embeddedFrontendFS fs.FS
 
+const immutableFrontendAssetCacheControl = "public, max-age=31536000, immutable"
+
 // SetEmbeddedFrontendFS sets the optional frontend asset filesystem embedded by the root server binary.
 func SetEmbeddedFrontendFS(fsys fs.FS) {
 	embeddedFrontendFS = fsys
@@ -115,7 +117,7 @@ func frontendFSHasIndex(fsys fs.FS) bool {
 
 func registerEmbeddedFrontend(r *gin.Engine, frontendFS fs.FS) {
 	if assetsFS, err := fs.Sub(frontendFS, "assets"); err == nil {
-		r.GET("/assets/*filepath", gin.WrapH(http.StripPrefix("/assets/", http.FileServer(http.FS(assetsFS)))))
+		registerImmutableFrontendAssets(r, http.StripPrefix("/assets/", http.FileServer(http.FS(assetsFS))))
 	}
 	registerEmbeddedFrontendFile(r, frontendFS, "/favicon.ico", "favicon.ico")
 	registerEmbeddedFrontendFile(r, frontendFS, "/HexLM.svg", "HexLM.svg")
@@ -148,7 +150,7 @@ func registerExternalFrontend(r *gin.Engine) {
 	}
 
 	if assetsStat, err := os.Stat(assetsDir); err == nil && assetsStat.IsDir() {
-		r.Static("/assets", assetsDir)
+		registerImmutableFrontendAssets(r, http.StripPrefix("/assets/", http.FileServer(http.Dir(assetsDir))))
 	}
 	registerExternalFrontendFile(r, webDir, "/favicon.ico", "favicon.ico")
 	registerExternalFrontendFile(r, webDir, "/HexLM.svg", "HexLM.svg")
@@ -165,6 +167,13 @@ func registerExternalFrontend(r *gin.Engine) {
 			return
 		}
 		c.File(indexFile)
+	})
+}
+
+func registerImmutableFrontendAssets(r *gin.Engine, handler http.Handler) {
+	r.GET("/assets/*filepath", func(c *gin.Context) {
+		c.Header("Cache-Control", immutableFrontendAssetCacheControl)
+		handler.ServeHTTP(c.Writer, c.Request)
 	})
 }
 
