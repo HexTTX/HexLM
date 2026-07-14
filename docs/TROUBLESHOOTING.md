@@ -96,21 +96,27 @@ go build .
 
 ## 接收运维告警
 
-HexLM 默认关闭告警。配置 webhook 后，核心链路的静默故障会主动通知运维。配置方式见 `docs/CONFIGURATION.md` 的「告警配置」节。
+HexLM 默认关闭告警。可以通过启动配置中的 `alert.*` 兼容通道，或管理后台系统设置中的“网络钩子”渠道接收告警。网络钩子还提供事件筛选、投递日志、失败重试和失败投递重放。配置方式见 `docs/CONFIGURATION.md` 的“告警配置”节。
 
 ### 当前会告警的故障类型
 
-| 故障 | 级别 | 说明 |
-| --- | --- | --- |
-| 退款重试耗尽 | critical | 用户钱未退回，已达最大重试次数不再自动重试，需人工介入 |
-| 支付成功但发货失败 | critical | 用户已付款但本地订单/发货事务失败，支付方将重试 |
-| 调度器崩溃（订单超时/退款重试/对账） | critical | 后台 goroutine panic，对应能力已停止 |
+告警事件会随版本增加，不能把下表当作完整枚举。当前主要覆盖：
+
+| 类别 | 代表事件 | 常见级别 | 排查重点 |
+| --- | --- | --- | --- |
+| 认证与风控 | `auth.token_abuse`、`auth.admin_login_failed`、`auth.client_login_locked`、`auth.disabled_account_login` | warning | 来源 IP、账户、应用、锁定原因和 `retry_after` |
+| 限流与写入保护 | `system.rate_limited`、SQLite 写入准入拒绝 | warning | 规则、来源 IP、SQLite busy/locked 和资源压力 |
+| 支付与订单 | `payment.callback_failed`、`payment.verify_failed`、`order.delivery_failed` | warning/critical | `order_no`、`trade_no`、渠道和回调验签结果 |
+| 退款与对账 | `refund.exhausted`、`reconciliation.mismatch` | warning/critical | `refund_no`、订单状态、渠道返回和账务差异 |
+| 调度与系统运行 | `system.scheduler_panic`、`system.script_error`、`runtime.sqlite_capacity` | warning/critical | `scheduler_name`、脚本错误、在线 session、待结算和缓存压力 |
 
 ### 收到告警后
 
-1. 告警 `fields` 里含 `order_no` / `refund_no` / `scheduler_name` 等业务标识，按这些标识查日志（见上一节「按请求定位运行时故障」）。
-2. 退款耗尽：在后台手动重试退款，或联系支付平台确认退款状态。
-3. 调度器崩溃：重启服务即可恢复调度器（panic 后 goroutine 已退出，但主服务仍在运行）。
+1. 先查看网络钩子投递日志中的事件类型、渠道、尝试次数、下次重试时间和错误摘要；确认是否需要手动重放失败投递。
+2. 再用告警 `fields` 中的 `order_no` / `refund_no` / `scheduler_name` / `app_id` / `user_id` 等标识查结构化日志（见上一节“按请求定位运行时故障”）。
+3. 退款耗尽：在后台手动重试退款，或联系支付平台确认退款状态。
+4. 调度器 panic：先确认对应服务状态和告警中的 `scheduler_name`；启动期 panic 会隔离并跳过单个调度器，运行期 goroutine 停止时按部署流程重启服务，并保留日志用于复盘。
+5. SQLite 容量告警：检查在线 session、待结算、内存缓存和 SQLite locked/busy 指标；持续越线时按 `docs/SINGLE_NODE_CAPACITY.md` 规划 Redis 或服务端数据库。
 
 ### 防抖期间
 
