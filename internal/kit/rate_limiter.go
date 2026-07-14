@@ -3,11 +3,17 @@ package kit
 import (
 	"context"
 	"fmt"
+	"hash/fnv"
 	"math"
+	"os"
+	"strconv"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/redis/go-redis/v9"
+	"github.com/shirou/gopsutil/v3/mem"
 )
 
 const (
@@ -17,6 +23,12 @@ const (
 	MaxWindows = 100000
 	// MaxCustomLimiters 自定义限流器最大数量
 	MaxCustomLimiters = 1000
+
+	defaultRateLimiterMemoryEntryTTL = 5 * time.Minute
+	defaultRateLimiterMemoryShards   = 32
+	minRateLimiterMemoryEntries      = 1024
+	maxRateLimiterMemoryEntries      = 65536
+	fallbackRateLimiterMemoryBytes   = uint64(1 << 30)
 )
 
 var redisTokenBucketAllowScript = redis.NewScript(`
@@ -233,14 +245,248 @@ func newTokenBucketRateLimiter(capacity int64, rate float64, prefix string) Rate
 	}
 }
 
-// TokenBucketLimiter 令牌桶限流器
+// rateLimiterMemorySettings controls the shared in-memory fallback state.
+// MaxEntries <= 0 enables automatic sizing from the process memory limit.
+type rateLimiterMemorySettings struct {
+	MaxEntries          int
+	EntryTTL            time.Duration
+	Shards              int
+	DetectedMemoryBytes uint64
+}
+
+type tokenBucketShard struct {
+	mu      sync.RWMutex
+	buckets map[string]*tokenBucket
+}
+
+// tokenBucketStore bounds all token-bucket state across rate-limit rules.
+// It is deliberately shared: a proxy-IP attack cannot fill one map per rule.
+type tokenBucketStore struct {
+	shards           []tokenBucketShard
+	maxEntries       int64
+	entryTTL         time.Duration
+	entryCount       atomic.Int64
+	nextCleanupShard atomic.Uint64
+}
+
+var (
+	globalTokenBucketStore atomic.Pointer[tokenBucketStore]
+	tokenBucketScope       atomic.Uint64
+)
+
+func deriveRateLimiterMemoryEntries(memoryBytes uint64, configuredMax int) int {
+	if configuredMax > 0 {
+		return configuredMax
+	}
+	if memoryBytes == 0 {
+		memoryBytes = fallbackRateLimiterMemoryBytes
+	}
+	entries := int(memoryBytes / (128 * 1024))
+	if entries < minRateLimiterMemoryEntries {
+		return minRateLimiterMemoryEntries
+	}
+	if entries > maxRateLimiterMemoryEntries {
+		return maxRateLimiterMemoryEntries
+	}
+	return entries
+}
+
+// ConfigureRateLimiterMemoryStore applies the deployment memory policy before
+// rate limiters are initialized and returns the effective settings.
+func ConfigureRateLimiterMemoryStore(configuredMax, ttlSeconds, shards int) rateLimiterMemorySettings {
+	if ttlSeconds <= 0 {
+		ttlSeconds = int(defaultRateLimiterMemoryEntryTTL / time.Second)
+	}
+	if shards <= 0 {
+		shards = defaultRateLimiterMemoryShards
+	}
+	detectedMemoryBytes := detectRateLimiterMemoryLimit()
+	settings := rateLimiterMemorySettings{
+		MaxEntries:          deriveRateLimiterMemoryEntries(detectedMemoryBytes, configuredMax),
+		EntryTTL:            time.Duration(ttlSeconds) * time.Second,
+		Shards:              shards,
+		DetectedMemoryBytes: detectedMemoryBytes,
+	}
+	globalTokenBucketStore.Store(newTokenBucketStore(settings, true))
+	return settings
+}
+
+func defaultTokenBucketStore() *tokenBucketStore {
+	if store := globalTokenBucketStore.Load(); store != nil {
+		return store
+	}
+	detectedMemoryBytes := detectRateLimiterMemoryLimit()
+	settings := rateLimiterMemorySettings{
+		MaxEntries:          deriveRateLimiterMemoryEntries(detectedMemoryBytes, 0),
+		EntryTTL:            defaultRateLimiterMemoryEntryTTL,
+		Shards:              defaultRateLimiterMemoryShards,
+		DetectedMemoryBytes: detectedMemoryBytes,
+	}
+	store := newTokenBucketStore(settings, true)
+	if globalTokenBucketStore.CompareAndSwap(nil, store) {
+		return store
+	}
+	return globalTokenBucketStore.Load()
+}
+
+func newTokenBucketStore(settings rateLimiterMemorySettings, startCleanup bool) *tokenBucketStore {
+	if settings.MaxEntries <= 0 {
+		settings.MaxEntries = minRateLimiterMemoryEntries
+	}
+	if settings.EntryTTL <= 0 {
+		settings.EntryTTL = defaultRateLimiterMemoryEntryTTL
+	}
+	if settings.Shards <= 0 {
+		settings.Shards = defaultRateLimiterMemoryShards
+	}
+	store := &tokenBucketStore{
+		shards:     make([]tokenBucketShard, settings.Shards),
+		maxEntries: int64(settings.MaxEntries),
+		entryTTL:   settings.EntryTTL,
+	}
+	for index := range store.shards {
+		store.shards[index].buckets = make(map[string]*tokenBucket)
+	}
+	if startCleanup {
+		go store.cleanup()
+	}
+	return store
+}
+
+func (s *tokenBucketStore) bucketKey(limiter *TokenBucketLimiter, key string) string {
+	return limiter.scope + "\x00" + key
+}
+
+func (s *tokenBucketStore) shardFor(key string) *tokenBucketShard {
+	hasher := fnv.New64a()
+	_, _ = hasher.Write([]byte(key))
+	return &s.shards[hasher.Sum64()%uint64(len(s.shards))]
+}
+
+func (s *tokenBucketStore) getOrCreate(limiter *TokenBucketLimiter, key string) *tokenBucket {
+	storageKey := s.bucketKey(limiter, key)
+	shard := s.shardFor(storageKey)
+	shard.mu.RLock()
+	bucket, exists := shard.buckets[storageKey]
+	shard.mu.RUnlock()
+	if exists {
+		return bucket
+	}
+
+	shard.mu.Lock()
+	defer shard.mu.Unlock()
+	if bucket, exists = shard.buckets[storageKey]; exists {
+		return bucket
+	}
+
+	if limiter.bucketCount.Add(1) > int64(limiter.maxBuckets) {
+		limiter.bucketCount.Add(-1)
+		return nil
+	}
+	if s.entryCount.Add(1) > s.maxEntries {
+		s.entryCount.Add(-1)
+		limiter.bucketCount.Add(-1)
+		return nil
+	}
+
+	now := time.Now()
+	bucket = &tokenBucket{
+		capacity:   limiter.capacity,
+		tokens:     float64(limiter.capacity),
+		rate:       limiter.rate,
+		lastRefill: now,
+		owner:      limiter,
+	}
+	bucket.lastUsed.Store(now.UnixNano())
+	shard.buckets[storageKey] = bucket
+	return bucket
+}
+
+func (s *tokenBucketStore) delete(limiter *TokenBucketLimiter, key string) {
+	storageKey := s.bucketKey(limiter, key)
+	shard := s.shardFor(storageKey)
+	shard.mu.Lock()
+	defer shard.mu.Unlock()
+	bucket, exists := shard.buckets[storageKey]
+	if !exists || bucket.owner != limiter {
+		return
+	}
+	delete(shard.buckets, storageKey)
+	s.entryCount.Add(-1)
+	limiter.bucketCount.Add(-1)
+}
+
+func (s *tokenBucketStore) cleanupShard(index int, now time.Time) {
+	shard := &s.shards[index%len(s.shards)]
+	cutoff := now.Add(-s.entryTTL).UnixNano()
+	shard.mu.Lock()
+	defer shard.mu.Unlock()
+	for key, bucket := range shard.buckets {
+		if bucket.lastUsed.Load() > cutoff {
+			continue
+		}
+		delete(shard.buckets, key)
+		s.entryCount.Add(-1)
+		if bucket.owner != nil {
+			bucket.owner.bucketCount.Add(-1)
+		}
+	}
+}
+
+func (s *tokenBucketStore) cleanup() {
+	ticker := time.NewTicker(30 * time.Second)
+	defer ticker.Stop()
+	for now := range ticker.C {
+		for offset := 0; offset < 4; offset++ {
+			index := int(s.nextCleanupShard.Add(1) - 1)
+			s.cleanupShard(index, now)
+		}
+	}
+}
+
+func detectRateLimiterMemoryLimit() uint64 {
+	if limit := detectCgroupMemoryLimit(); limit > 0 {
+		return limit
+	}
+	if memory, err := mem.VirtualMemory(); err == nil && memory != nil && memory.Total > 0 {
+		return memory.Total
+	}
+	return fallbackRateLimiterMemoryBytes
+}
+
+func detectCgroupMemoryLimit() uint64 {
+	var limit uint64
+	for _, path := range []string{
+		"/sys/fs/cgroup/memory.max",
+		"/sys/fs/cgroup/memory/memory.limit_in_bytes",
+	} {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			continue
+		}
+		value := strings.TrimSpace(string(raw))
+		if value == "" || value == "max" {
+			continue
+		}
+		parsed, err := strconv.ParseUint(value, 10, 64)
+		if err != nil || parsed == 0 || parsed > 1<<60 {
+			continue
+		}
+		if limit == 0 || parsed < limit {
+			limit = parsed
+		}
+	}
+	return limit
+}
+
+// TokenBucketLimiter uses the shared bounded store for its per-key state.
 type TokenBucketLimiter struct {
-	capacity    int64   // 桶容量
-	rate        float64 // 令牌生成速率（令牌/秒）
-	buckets     map[string]*tokenBucket
-	mu          sync.RWMutex
-	cleanupTime time.Time
-	maxBuckets  int // 最大桶数量
+	capacity    int64
+	rate        float64
+	store       *tokenBucketStore
+	scope       string
+	maxBuckets  int
+	bucketCount atomic.Int64
 }
 
 type tokenBucket struct {
@@ -248,152 +494,65 @@ type tokenBucket struct {
 	tokens     float64
 	rate       float64
 	lastRefill time.Time
+	lastUsed   atomic.Int64
+	owner      *TokenBucketLimiter
 	mu         sync.Mutex
 }
 
-// NewTokenBucketLimiter 创建令牌桶限流器
+// NewTokenBucketLimiter creates a limiter backed by the process-wide budget.
 func NewTokenBucketLimiter(capacity int64, rate float64) *TokenBucketLimiter {
-	limiter := &TokenBucketLimiter{
-		capacity:    capacity,
-		rate:        rate,
-		buckets:     make(map[string]*tokenBucket),
-		cleanupTime: time.Now(),
-		maxBuckets:  MaxBuckets,
-	}
-	// 启动定期清理过期桶的协程
-	go limiter.cleanup()
-	return limiter
+	return newTokenBucketLimiterWithStore(capacity, rate, MaxBuckets, defaultTokenBucketStore())
 }
 
-// NewTokenBucketLimiterWithMax 创建令牌桶限流器（带自定义最大容量）
+// NewTokenBucketLimiterWithMax creates a limiter with a per-rule ceiling in
+// addition to the process-wide shared state budget.
 func NewTokenBucketLimiterWithMax(capacity int64, rate float64, maxBuckets int) *TokenBucketLimiter {
+	return newTokenBucketLimiterWithStore(capacity, rate, maxBuckets, defaultTokenBucketStore())
+}
+
+func newTokenBucketLimiterWithStore(capacity int64, rate float64, maxBuckets int, store *tokenBucketStore) *TokenBucketLimiter {
 	if maxBuckets <= 0 {
 		maxBuckets = MaxBuckets
 	}
-	limiter := &TokenBucketLimiter{
-		capacity:    capacity,
-		rate:        rate,
-		buckets:     make(map[string]*tokenBucket),
-		cleanupTime: time.Now(),
-		maxBuckets:  maxBuckets,
+	return &TokenBucketLimiter{
+		capacity:   capacity,
+		rate:       rate,
+		store:      store,
+		scope:      strconv.FormatUint(tokenBucketScope.Add(1), 10),
+		maxBuckets: maxBuckets,
 	}
-	// 启动定期清理过期桶的协程
-	go limiter.cleanup()
-	return limiter
 }
 
-// Allow 检查是否允许请求
+// Allow checks whether a key has a token available.
 func (t *TokenBucketLimiter) Allow(ctx context.Context, key string) (bool, error) {
-	bucket := t.getOrCreateBucket(key)
-
+	bucket := t.store.getOrCreate(t, key)
+	if bucket == nil {
+		return false, nil
+	}
 	bucket.mu.Lock()
 	defer bucket.mu.Unlock()
 
-	// 补充令牌
 	now := time.Now()
+	bucket.lastUsed.Store(now.UnixNano())
 	elapsed := now.Sub(bucket.lastRefill).Seconds()
 	if elapsed > 0 {
-		tokensToAdd := elapsed * bucket.rate
-		bucket.tokens += tokensToAdd
+		bucket.tokens += elapsed * bucket.rate
 		if bucket.tokens > float64(bucket.capacity) {
 			bucket.tokens = float64(bucket.capacity)
 		}
 		bucket.lastRefill = now
 	}
-
-	// 检查是否有足够的令牌
-	if bucket.tokens >= 1 {
-		bucket.tokens -= 1
-		return true, nil
+	if bucket.tokens < 1 {
+		return false, nil
 	}
-
-	return false, nil
+	bucket.tokens--
+	return true, nil
 }
 
-// Reset 重置限流器
+// Reset removes the key from the shared memory budget.
 func (t *TokenBucketLimiter) Reset(ctx context.Context, key string) error {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-
-	delete(t.buckets, key)
+	t.store.delete(t, key)
 	return nil
-}
-
-// getOrCreateBucket 获取或创建令牌桶
-func (t *TokenBucketLimiter) getOrCreateBucket(key string) *tokenBucket {
-	t.mu.RLock()
-	bucket, exists := t.buckets[key]
-	t.mu.RUnlock()
-
-	if exists {
-		return bucket
-	}
-
-	t.mu.Lock()
-	defer t.mu.Unlock()
-
-	// 双重检查
-	if bucket, exists := t.buckets[key]; exists {
-		return bucket
-	}
-
-	// 检查是否超过最大容量
-	if len(t.buckets) >= t.maxBuckets {
-		// 触发强制清理
-		t.cleanupLocked()
-		// 如果清理后仍然超过容量，拒绝创建新桶
-		if len(t.buckets) >= t.maxBuckets {
-			// 返回一个共享的默认桶（拒绝策略）
-			return &tokenBucket{
-				capacity:   t.capacity,
-				tokens:     0, // 没有令牌，请求将被拒绝
-				rate:       t.rate,
-				lastRefill: time.Now(),
-			}
-		}
-	}
-
-	bucket = &tokenBucket{
-		capacity:   t.capacity,
-		tokens:     float64(t.capacity),
-		rate:       t.rate,
-		lastRefill: time.Now(),
-	}
-	t.buckets[key] = bucket
-	return bucket
-}
-
-// cleanupLocked 清理过期的令牌桶（需要持有锁）
-func (t *TokenBucketLimiter) cleanupLocked() {
-	now := time.Now()
-	// 清理超过30分钟未使用的桶
-	for key, bucket := range t.buckets {
-		bucket.mu.Lock()
-		if now.Sub(bucket.lastRefill) > 30*time.Minute {
-			delete(t.buckets, key)
-		}
-		bucket.mu.Unlock()
-	}
-}
-
-// cleanup 定期清理过期的令牌桶
-func (t *TokenBucketLimiter) cleanup() {
-	ticker := time.NewTicker(5 * time.Minute)
-	defer ticker.Stop()
-
-	for range ticker.C {
-		t.mu.Lock()
-		now := time.Now()
-		// 清理超过1小时未使用的桶
-		for key, bucket := range t.buckets {
-			bucket.mu.Lock()
-			if now.Sub(bucket.lastRefill) > time.Hour {
-				delete(t.buckets, key)
-			}
-			bucket.mu.Unlock()
-		}
-		t.mu.Unlock()
-	}
 }
 
 // SlidingWindowLimiter 滑动窗口限流器

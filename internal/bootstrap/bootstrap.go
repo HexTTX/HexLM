@@ -101,6 +101,15 @@ func InitCache() {
 
 // InitRateLimiter 初始化限流器
 func InitRateLimiter() {
+	maxEntries, entryTTLSeconds, shards := config.GetRateLimitMemorySettings()
+	memorySettings := kit.ConfigureRateLimiterMemoryStore(maxEntries, entryTTLSeconds, shards)
+	kit.SugaredLogger.Infof("[限流] 内存状态预算: %d 条目, TTL=%s, 分片=%d, 检测内存=%d MiB",
+		memorySettings.MaxEntries,
+		memorySettings.EntryTTL,
+		memorySettings.Shards,
+		memorySettings.DetectedMemoryBytes/(1024*1024),
+	)
+
 	rateLimitEnabled := true
 	rateLimitAlgorithm := "token_bucket"
 	rateLimitCapacity := int64(100)

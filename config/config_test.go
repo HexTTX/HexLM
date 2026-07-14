@@ -138,6 +138,14 @@ func TestDefaultConfigSQLiteRuntimeGuardrails(t *testing.T) {
 	require.LessOrEqual(t, cfg.Database.SQLiteCacheSize, -20000, "SQLite cache_size 负数表示 KiB")
 }
 
+func TestDefaultConfigRateLimitMemoryUsesAutomaticBudget(t *testing.T) {
+	cfg := DefaultConfig()
+
+	require.Equal(t, 0, cfg.RateLimit.MemoryMaxEntries, "0 表示按容器或系统内存自动计算")
+	require.Equal(t, 300, cfg.RateLimit.MemoryEntryTTLSeconds)
+	require.Equal(t, 32, cfg.RateLimit.MemoryShards)
+}
+
 func TestAppPublicBaseURLCanBeLoadedFromEnv(t *testing.T) {
 	preserveConfigGlobals(t)
 	t.Setenv("APP_PUBLIC_BASE_URL", " https://hexmlm.example.com/ ")

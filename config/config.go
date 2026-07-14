@@ -124,9 +124,12 @@ type JWTConfig struct {
 
 // RateLimitConfig 限流配置
 type RateLimitConfig struct {
-	Enabled bool          `yaml:"enabled"`
-	Login   RateLimitItem `yaml:"login"`
-	API     RateLimitItem `yaml:"api"`
+	Enabled               bool          `yaml:"enabled"`
+	Login                 RateLimitItem `yaml:"login"`
+	API                   RateLimitItem `yaml:"api"`
+	MemoryMaxEntries      int           `yaml:"memory_max_entries"`
+	MemoryEntryTTLSeconds int           `yaml:"memory_entry_ttl_seconds"`
+	MemoryShards          int           `yaml:"memory_shards"`
 }
 
 // SessionConfig 客户端会话安全配置
@@ -635,7 +638,7 @@ func DefaultConfig() *Config {
 		Redis:       RedisConfig{Enabled: false, Required: false, Addr: "localhost:6379", Password: "", DB: 0, DefaultExpiration: 3600, PeakExpiration: 172800},
 		MemoryCache: MemoryCacheConfig{MaxSize: 10000, CleanupInterval: 60},
 		JWT:         JWTConfig{Secret: "", Version: 0, AccessTokenExpire: 7200, RefreshTokenExpire: 604800},
-		RateLimit:   RateLimitConfig{Enabled: true, Login: RateLimitItem{Requests: 5, Burst: 10}, API: RateLimitItem{Requests: 100, Burst: 200}},
+		RateLimit:   RateLimitConfig{Enabled: true, Login: RateLimitItem{Requests: 5, Burst: 10}, API: RateLimitItem{Requests: 100, Burst: 200}, MemoryEntryTTLSeconds: 300, MemoryShards: 32},
 		Session:     SessionConfig{MaxLifetime: DefaultSessionMaxLifetime},
 		Logging:     LoggingConfig{Enabled: true, Level: "info", SlowRequestThreshold: 1000, MaxSize: 100, MaxBackups: 10, MaxAge: 30, Compress: true, Dir: "logs"},
 		CORS:        CORSConfig{Enabled: true, Origins: []string{"http://localhost:5173", "http://127.0.0.1:5173", "http://localhost:5174", "http://127.0.0.1:5174"}},
@@ -1025,6 +1028,17 @@ func GetAPIRateLimit() (int, int) {
 		return ConfigData.RateLimit.API.Requests, ConfigData.RateLimit.API.Burst
 	}
 	return 100, 200
+}
+
+// GetRateLimitMemorySettings returns the bounded in-memory limiter policy.
+// memory_max_entries <= 0 delegates the entry budget to runtime auto sizing.
+func GetRateLimitMemorySettings() (maxEntries, entryTTLSeconds, shards int) {
+	if ConfigData != nil {
+		return ConfigData.RateLimit.MemoryMaxEntries,
+			ConfigData.RateLimit.MemoryEntryTTLSeconds,
+			ConfigData.RateLimit.MemoryShards
+	}
+	return 0, 300, 32
 }
 
 // IsLoggingEnabled 检查日志是否启用

@@ -52,6 +52,10 @@ jwt:
     refresh_token_expire: 604800
 rate_limit:
     enabled: true
+    # 0 = auto-size from the container cgroup or system memory limit.
+    memory_max_entries: 0
+    memory_entry_ttl_seconds: 300
+    memory_shards: 32
     login:
         requests: 5
         burst: 10
