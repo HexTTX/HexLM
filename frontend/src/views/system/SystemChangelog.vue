@@ -468,7 +468,7 @@ const handleDelete = async () => {
                         <div class="pt-4 space-y-2">
                             <div v-for="(change, idx) in log.changes" :key="idx"
                                 :data-testid="`changelog-change-${log.version}-${idx}`"
-                                class="flex flex-col items-start gap-2 p-2 rounded-lg hover:bg-background/70 transition-colors md:flex-row md:space-x-3 md:gap-0">
+                                class="flex flex-col items-start gap-2 p-2 rounded-lg hover:bg-background/70 transition-colors md:grid md:grid-cols-[80px_minmax(0,1fr)] md:gap-3">
                                 <Badge :class="cn('text-[10px] shrink-0', getTypeConfig(change.type).bg, getTypeConfig(change.type).color)">
                                     <component :is="getTypeConfig(change.type).icon" class="w-3 h-3 mr-1" />
                                     {{ getTypeConfig(change.type).label || change.type }}

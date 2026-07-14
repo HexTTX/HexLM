@@ -215,7 +215,7 @@ describe('SystemChangelog', () => {
     expect(wrapper.get('[data-testid="changelog-version-primary-3.3.0"]').text()).toContain('v3.3.0最新')
     expect(wrapper.get('[data-testid="changelog-version-meta-3.3.0"]').classes()).toEqual(expect.arrayContaining(['w-full', 'md:w-auto']))
     expect(wrapper.get('[data-testid="changelog-version-badges-3.3.0"]').classes()).toEqual(expect.arrayContaining(['order-3', 'md:order-none']))
-    expect(wrapper.get('[data-testid="changelog-change-3.3.0-0"]').classes()).toEqual(expect.arrayContaining(['flex-col', 'md:flex-row']))
+    expect(wrapper.get('[data-testid="changelog-change-3.3.0-0"]').classes()).toEqual(expect.arrayContaining(['flex-col', 'md:grid', 'md:grid-cols-[80px_minmax(0,1fr)]']))
     expect(wrapper.get('[data-testid="changelog-version-3.3.0"]').classes()).toContain('collapse-panel-transition')
     expect(wrapper.get('[data-testid="changelog-version-3.3.0"]').classes()).toContain('collapse-panel-fade')
 
