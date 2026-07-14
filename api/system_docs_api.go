@@ -85,6 +85,19 @@ type endpointWorkflow struct {
 	Next     []endpointWorkflowLink `json:"next,omitempty"`
 }
 
+type apiDocFieldConstraint struct {
+	Enum      []string `json:"enum,omitempty"`
+	Format    string   `json:"format,omitempty"`
+	Minimum   *float64 `json:"minimum,omitempty"`
+	Maximum   *float64 `json:"maximum,omitempty"`
+	Unit      string   `json:"unit,omitempty"`
+	Sensitive bool     `json:"sensitive,omitempty"`
+}
+
+func docRange(minimum, maximum float64) apiDocFieldConstraint {
+	return apiDocFieldConstraint{Minimum: &minimum, Maximum: &maximum}
+}
+
 var endpointWorkflowByPath = map[string]endpointWorkflow{
 	"/public/client/config": {
 		Next: []endpointWorkflowLink{
@@ -642,6 +655,60 @@ type endpointDocumentation struct {
 	responseHelp         map[string]string
 }
 
+type endpointFieldConstraints struct {
+	parameters map[string]apiDocFieldConstraint
+	response   map[string]apiDocFieldConstraint
+}
+
+var endpointFieldConstraintsByPath = map[string]endpointFieldConstraints{
+	"/public/client/config": {parameters: map[string]apiDocFieldConstraint{
+		"X-Timestamp":  {Format: "unix-seconds", Unit: "秒"},
+		"X-Nonce":      {Format: "unique-random"},
+		"X-Version-ID": {Format: "semver"},
+	}, response: map[string]apiDocFieldConstraint{
+		"data.encryption_mode":    {Enum: []string{"lightweight", "static", "dynamic"}},
+		"data.heartbeat_interval": {Unit: "秒"},
+	}},
+	"/client/version": {parameters: map[string]apiDocFieldConstraint{
+		"version":      {Format: "semver"},
+		"version_code": {Minimum: floatPointer(0)},
+		"platform":     {Enum: []string{"windows", "android", "ios"}},
+	}},
+	"/client/access/decision": {parameters: map[string]apiDocFieldConstraint{
+		"action":   {Enum: []string{"run", "feature"}},
+		"quantity": {Minimum: floatPointer(1)},
+	}},
+	"/client/errors/report": {parameters: map[string]apiDocFieldConstraint{
+		"level":     {Enum: []string{"debug", "info", "warn", "error", "fatal"}},
+		"line_no":   {Minimum: floatPointer(1)},
+		"column_no": {Minimum: floatPointer(1)},
+	}},
+	"/client/deduct": {parameters: map[string]apiDocFieldConstraint{
+		"points": {Minimum: floatPointer(1)},
+	}},
+	"/api/v1/cloud/functions": {parameters: map[string]apiDocFieldConstraint{
+		"runtime":      {Enum: []string{"javascript", "js"}},
+		"timeout":      docRange(1, 30),
+		"trigger_type": {Enum: []string{"http", "event", "schedule"}},
+	}},
+	"/api/v1/cloud/functions/:id": {parameters: map[string]apiDocFieldConstraint{
+		"runtime":      {Enum: []string{"javascript", "js"}},
+		"timeout":      docRange(1, 30),
+		"trigger_type": {Enum: []string{"http", "event", "schedule"}},
+	}},
+	"/api/v1/cloud/functions/:id/run": {response: map[string]apiDocFieldConstraint{
+		"duration": {Format: "duration"},
+	}},
+	"/api/shop/orders": {response: map[string]apiDocFieldConstraint{
+		"total_amount": {Unit: "货币金额"},
+		"expire_at":    {Format: "datetime"},
+	}},
+}
+
+func floatPointer(value float64) *float64 {
+	return &value
+}
+
 // endpointDocumentationByPath captures the behavior that a field-name-only
 // description cannot express: a value's unit, valid range, or the client's
 // required next action depends on the endpoint that returned it.
@@ -957,7 +1024,74 @@ func applyEndpointDocumentation(path, endpointName, endpointDescription string, 
 	if ok {
 		addResponseSchemaDescriptions(schema, documentation.responseDescriptions, documentation.responseHelp, "")
 	}
+	applyEndpointFieldConstraints(path, params, schema)
 	applyContextualResponseHelp(schema, endpointName, endpointDescription, "")
+}
+
+func applyEndpointFieldConstraints(path string, params, schema []gin.H) {
+	constraints := endpointFieldConstraintsByPath[path]
+	for _, param := range params {
+		name, _ := param["name"].(string)
+		constraint, ok := constraints.parameters[name]
+		if !ok {
+			constraint, ok = defaultDocFieldConstraint(name)
+		}
+		if ok {
+			param["constraint"] = constraint
+		}
+	}
+	applyResponseFieldConstraints(schema, constraints.response, "")
+	applyDefaultResponseFieldConstraints(schema)
+}
+
+func applyResponseFieldConstraints(fields []gin.H, constraints map[string]apiDocFieldConstraint, prefix string) {
+	for _, field := range fields {
+		name, _ := field["name"].(string)
+		path := name
+		if prefix != "" {
+			path = prefix + "." + name
+		}
+		if constraint, ok := constraints[path]; ok {
+			field["constraint"] = constraint
+		}
+		if children, ok := field["fields"].([]gin.H); ok {
+			applyResponseFieldConstraints(children, constraints, path)
+		}
+	}
+}
+
+func applyDefaultResponseFieldConstraints(fields []gin.H) {
+	for _, field := range fields {
+		name, _ := field["name"].(string)
+		if _, exists := field["constraint"]; !exists {
+			if constraint, ok := defaultDocFieldConstraint(name); ok {
+				field["constraint"] = constraint
+			}
+		}
+		if children, ok := field["fields"].([]gin.H); ok {
+			applyDefaultResponseFieldConstraints(children)
+		}
+	}
+}
+
+func defaultDocFieldConstraint(name string) (apiDocFieldConstraint, bool) {
+	switch name {
+	case "password", "old_password", "new_password":
+		return apiDocFieldConstraint{Minimum: floatPointer(8), Maximum: floatPointer(16), Sensitive: true}, true
+	case "token", "refresh_token", "reset_token", "X-Sign", "config_signature":
+		return apiDocFieldConstraint{Sensitive: true}, true
+	case "page":
+		return apiDocFieldConstraint{Minimum: floatPointer(1)}, true
+	case "page_size":
+		return docRange(1, 100), true
+	case "expires_in", "heartbeat_interval", "next_heartbeat", "verify_interval", "timeout", "access_token_expire", "refresh_token_expire", "locked_seconds", "cost_time":
+		return apiDocFieldConstraint{Unit: "秒"}, true
+	case "latency_ms", "avg_duration":
+		return apiDocFieldConstraint{Unit: "毫秒"}, true
+	case "server_time", "timestamp":
+		return apiDocFieldConstraint{Format: "unix-seconds", Unit: "秒"}, true
+	}
+	return apiDocFieldConstraint{}, false
 }
 
 func applyContextualResponseHelp(fields []gin.H, endpointName, endpointDescription, prefix string) {

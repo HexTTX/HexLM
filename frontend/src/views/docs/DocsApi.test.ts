@@ -74,7 +74,7 @@ const docsPayload = {
           },
           params: [
             { name: 'username', type: 'body', required: true, desc: '用户名' },
-            { name: 'password', type: 'body', required: true, desc: '密码' }
+            { name: 'password', type: 'body', required: true, desc: '密码', constraint: { minimum: 8, maximum: 16, sensitive: true } }
           ],
           response: '{"code":100,"data":{"token":"TOKEN"}}'
         },
@@ -308,6 +308,8 @@ describe('DocsApi', () => {
     expect(wrapper.get('[data-testid="docs-api-unified-detail"]').text()).toContain('密文请求')
     expect(wrapper.get('[data-testid="docs-api-unified-request-fields"]').text()).toContain('username')
     expect(wrapper.get('[data-testid="docs-api-unified-request-fields"]').text()).toContain('password')
+    expect(wrapper.get('[data-testid="docs-api-unified-request-fields"]').text()).toContain('>= 8，<= 16')
+    expect(wrapper.get('[data-testid="docs-api-unified-request-fields"]').text()).toContain('敏感')
     expect(wrapper.find('[data-testid="docs-api-response-code"]').exists()).toBe(false)
 
     await buttonByText(wrapper, '返值解读').trigger('click')

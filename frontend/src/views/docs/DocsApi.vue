@@ -42,7 +42,17 @@ interface ApiParam {
     schema?: string;
     requirement?: 'required' | 'conditional' | 'optional';
     help?: string;
+    constraint?: ApiFieldConstraint;
     desc: string;
+}
+
+interface ApiFieldConstraint {
+    enum?: string[];
+    format?: string;
+    minimum?: number;
+    maximum?: number;
+    unit?: string;
+    sensitive?: boolean;
 }
 
 interface ApiResponseSchemaField {
@@ -51,6 +61,7 @@ interface ApiResponseSchemaField {
     required: boolean;
     desc?: string;
     help?: string;
+    constraint?: ApiFieldConstraint;
     fields?: ApiResponseSchemaField[];
 }
 
@@ -561,6 +572,22 @@ const paramLocationLabel = (param: ApiParam) => {
 const paramSchema = (param: ApiParam) =>
     param.schema || (['header', 'query', 'path', 'body'].includes(param.type) ? 'string' : param.type);
 
+const fieldConstraintLabels = (constraint?: ApiFieldConstraint) => {
+    if (!constraint) return [];
+
+    const labels: Array<{ text: string; sensitive?: boolean }> = [];
+    if (constraint.enum?.length) labels.push({ text: constraint.enum.join(' | ') });
+    if (constraint.format) labels.push({ text: constraint.format });
+    if (constraint.minimum !== undefined || constraint.maximum !== undefined) {
+        const minimum = constraint.minimum !== undefined ? `>= ${constraint.minimum}` : '';
+        const maximum = constraint.maximum !== undefined ? `<= ${constraint.maximum}` : '';
+        labels.push({ text: [minimum, maximum].filter(Boolean).join('，') });
+    }
+    if (constraint.unit) labels.push({ text: constraint.unit });
+    if (constraint.sensitive) labels.push({ text: '敏感', sensitive: true });
+    return labels;
+};
+
 const payloadModeLabel = (mode: ApiPayloadMode, direction: 'request' | 'response') =>
     `${mode === 'encrypted' ? '密文' : '明文'}${direction === 'request' ? '请求' : '响应'}`;
 
@@ -915,7 +942,18 @@ onMounted(() => {
                                             <td class="p-2 text-center"><Badge variant="secondary" class="text-[10px]">{{ paramLocationLabel(param) }}</Badge></td>
                                             <td class="p-2 text-center"><Badge variant="secondary" class="text-[10px]">{{ paramSchema(param) }}</Badge></td>
                                             <td class="p-2 text-center"><Badge :class="cn('text-[10px]', requirementClass(param.requirement || (param.required ? 'required' : 'optional')))">{{ requirementLabel(param.requirement || (param.required ? 'required' : 'optional')) }}</Badge></td>
-                                            <td class="p-2 text-muted-foreground">{{ param.desc }}</td>
+                                            <td class="p-2 text-muted-foreground">
+                                                <div>{{ param.desc }}</div>
+                                                <div v-if="fieldConstraintLabels(param.constraint).length" class="mt-1 flex flex-wrap gap-1">
+                                                    <Badge
+                                                        v-for="constraint in fieldConstraintLabels(param.constraint)"
+                                                        :key="constraint.text"
+                                                        :class="cn('h-4 border-border/60 bg-muted px-1 text-[9px] font-normal text-muted-foreground', constraint.sensitive && 'border-destructive/30 bg-destructive/10 text-destructive')"
+                                                    >
+                                                        {{ constraint.text }}
+                                                    </Badge>
+                                                </div>
+                                            </td>
                                             <td class="p-2 text-right">
                                                 <TooltipButton
                                                     v-if="param.help"
@@ -1038,7 +1076,18 @@ onMounted(() => {
                                                     </div>
                                                 </td>
                                                 <td class="p-2 text-left"><Badge variant="secondary" class="text-[10px]">{{ field.type }}</Badge></td>
-                                                <td class="p-2 text-muted-foreground">{{ field.desc || '-' }}</td>
+                                                <td class="p-2 text-muted-foreground">
+                                                    <div>{{ field.desc || '-' }}</div>
+                                                    <div v-if="fieldConstraintLabels(field.constraint).length" class="mt-1 flex flex-wrap gap-1">
+                                                        <Badge
+                                                            v-for="constraint in fieldConstraintLabels(field.constraint)"
+                                                            :key="constraint.text"
+                                                            :class="cn('h-4 border-border/60 bg-muted px-1 text-[9px] font-normal text-muted-foreground', constraint.sensitive && 'border-destructive/30 bg-destructive/10 text-destructive')"
+                                                        >
+                                                            {{ constraint.text }}
+                                                        </Badge>
+                                                    </div>
+                                                </td>
                                                 <td class="p-2 text-right">
                                                     <TooltipButton
                                                         v-if="field.help"

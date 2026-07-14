@@ -73,23 +73,25 @@ type apiDocsErrorCode struct {
 }
 
 type apiDocsParam struct {
-	Name        string `json:"name"`
-	Type        string `json:"type"`
-	Required    bool   `json:"required"`
-	Location    string `json:"location"`
-	Schema      string `json:"schema"`
-	Requirement string `json:"requirement"`
-	Desc        string `json:"desc"`
-	Help        string `json:"help"`
+	Name        string                `json:"name"`
+	Type        string                `json:"type"`
+	Required    bool                  `json:"required"`
+	Location    string                `json:"location"`
+	Schema      string                `json:"schema"`
+	Requirement string                `json:"requirement"`
+	Desc        string                `json:"desc"`
+	Help        string                `json:"help"`
+	Constraint  apiDocFieldConstraint `json:"constraint"`
 }
 
 type apiDocsResponseSchemaField struct {
-	Name     string                       `json:"name"`
-	Type     string                       `json:"type"`
-	Required bool                         `json:"required"`
-	Desc     string                       `json:"desc"`
-	Help     string                       `json:"help"`
-	Fields   []apiDocsResponseSchemaField `json:"fields"`
+	Name       string                       `json:"name"`
+	Type       string                       `json:"type"`
+	Required   bool                         `json:"required"`
+	Desc       string                       `json:"desc"`
+	Help       string                       `json:"help"`
+	Constraint apiDocFieldConstraint        `json:"constraint"`
+	Fields     []apiDocsResponseSchemaField `json:"fields"`
 }
 
 func TestApiDocsMatchRegisteredRoutes(t *testing.T) {
@@ -199,6 +201,38 @@ func TestApiDocsWorkflowLinksReferenceDocumentedEndpoints(t *testing.T) {
 			require.Equal(t, target.Name, link.Name, "接口文档 %s %s 的流程关系名称与目标接口不一致", endpoint.Method, endpoint.Path)
 		}
 	}
+}
+
+func TestApiDocsExposeStructuredFieldConstraints(t *testing.T) {
+	t.Parallel()
+
+	bootstrapTimestamp := requireApiDocsParam(t, findDocumentedApiEndpoint(t, http.MethodGet, "/public/client/config"), "X-Timestamp")
+	require.Equal(t, "unix-seconds", bootstrapTimestamp.Constraint.Format)
+	require.Equal(t, "秒", bootstrapTimestamp.Constraint.Unit)
+
+	registerPassword := requireApiDocsParam(t, findDocumentedApiEndpoint(t, http.MethodPost, "/client/register"), "password")
+	require.True(t, registerPassword.Constraint.Sensitive)
+	require.NotNil(t, registerPassword.Constraint.Minimum)
+	require.Equal(t, 8.0, *registerPassword.Constraint.Minimum)
+	require.NotNil(t, registerPassword.Constraint.Maximum)
+	require.Equal(t, 16.0, *registerPassword.Constraint.Maximum)
+
+	pageSize := requireApiDocsParam(t, findDocumentedApiEndpoint(t, http.MethodGet, "/api/v1/agents"), "page_size")
+	require.NotNil(t, pageSize.Constraint.Minimum)
+	require.NotNil(t, pageSize.Constraint.Maximum)
+	require.Equal(t, 1.0, *pageSize.Constraint.Minimum)
+	require.Equal(t, 100.0, *pageSize.Constraint.Maximum)
+}
+
+func requireApiDocsParam(t *testing.T, endpoint apiDocsEndpoint, name string) apiDocsParam {
+	t.Helper()
+	for _, param := range endpoint.Params {
+		if param.Name == name {
+			return param
+		}
+	}
+	t.Fatalf("接口文档 %s %s 缺少参数 %s", endpoint.Method, endpoint.Path, name)
+	return apiDocsParam{}
 }
 
 func TestApiDocsPayloadModesFollowProductionProtocol(t *testing.T) {
