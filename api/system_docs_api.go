@@ -1,26 +1,87 @@
 package api
 
 import (
+	"encoding/json"
+	"fmt"
 	"net/http"
+	"sort"
 	"strings"
 
 	"github.com/gin-gonic/gin"
 )
 
+func normalizeDocParams(params []gin.H) []gin.H {
+	normalized := make([]gin.H, 0, len(params))
+	for _, param := range params {
+		item := make(gin.H, len(param)+3)
+		for key, value := range param {
+			item[key] = value
+		}
+
+		paramType, _ := item["type"].(string)
+		if _, ok := item["location"]; !ok {
+			switch paramType {
+			case "header", "query", "path":
+				item["location"] = paramType
+			default:
+				item["location"] = "body"
+			}
+		}
+		if _, ok := item["schema"]; !ok {
+			switch paramType {
+			case "header", "query", "path":
+				item["schema"] = "string"
+			default:
+				item["schema"] = paramType
+			}
+		}
+		if _, ok := item["requirement"]; !ok {
+			if required, _ := item["required"].(bool); required {
+				item["requirement"] = "required"
+			} else {
+				item["requirement"] = "optional"
+			}
+		}
+
+		normalized = append(normalized, item)
+	}
+
+	return normalized
+}
+
 func docsEndpoint(method, path, name, desc string, auth bool, params []gin.H, response string) gin.H {
+	schema := docsSchemaFromResponseExample(response)
+	ensureResponseSchemaDescriptions(schema, "")
+	payloadMode := "plain"
+	if strings.HasPrefix(path, "/client/") {
+		payloadMode = "encrypted"
+	}
 	return gin.H{
-		"method":   method,
-		"path":     path,
-		"name":     name,
-		"desc":     desc,
-		"auth":     auth,
-		"params":   params,
-		"response": response,
+		"method":                method,
+		"path":                  path,
+		"name":                  name,
+		"desc":                  desc,
+		"auth":                  auth,
+		"params":                normalizeDocParams(params),
+		"response":              response,
+		"response_schema":       schema,
+		"request_payload_mode":  payloadMode,
+		"response_payload_mode": payloadMode,
 	}
 }
 
 func docsEndpointWithResponseSchema(method, path, name, desc string, auth bool, params []gin.H, response string, schema []gin.H) gin.H {
 	endpoint := docsEndpoint(method, path, name, desc, auth, params, response)
+	addResponseSchemaDescriptions(schema, map[string]string{
+		"code":    "业务结果码",
+		"message": "结果说明",
+		"data":    "接口业务数据",
+	}, map[string]string{
+		"code":    "100 表示成功，其他值需按状态码处理。",
+		"message": "用于展示或诊断当前处理结果。",
+		"data":    "字段内容由当前接口的业务场景定义。",
+	}, "")
+	ensureResponseSchemaDescriptions(schema, "")
 	endpoint["response_schema"] = schema
 	return endpoint
 }
@@ -37,12 +98,438 @@ func docsSchemaField(name, fieldType string, required bool, fields ...gin.H) gin
 	return field
 }
 
+func docsSchemaFromResponseExample(response string) []gin.H {
+	var value map[string]interface{}
+	if err := json.Unmarshal([]byte(response), &value); err != nil {
+		return nil
+	}
+	return docsSchemaFieldsFromValue(value)
+}
+
+func docsSchemaFieldsFromValue(value map[string]interface{}) []gin.H {
+	fields := make([]gin.H, 0, len(value))
+	names := make([]string, 0, len(value))
+	for name := range value {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		item := value[name]
+		fieldType := "string"
+		var children []gin.H
+		switch typed := item.(type) {
+		case map[string]interface{}:
+			fieldType, children = "object", docsSchemaFieldsFromValue(typed)
+		case []interface{}:
+			fieldType = "array"
+			if len(typed) > 0 {
+				if object, ok := typed[0].(map[string]interface{}); ok {
+					children = docsSchemaFieldsFromValue(object)
+				}
+			}
+		case bool:
+			fieldType = "boolean"
+		case float64:
+			fieldType = "number"
+		}
+		field := docsSchemaField(name, fieldType, true, children...)
+		fields = append(fields, field)
+	}
+	return fields
+}
+
+func ensureResponseSchemaDescriptions(fields []gin.H, prefix string) {
+	for _, field := range fields {
+		name, _ := field["name"].(string)
+		path := name
+		if prefix != "" {
+			path = prefix + "." + name
+		}
+		if _, ok := field["desc"]; !ok {
+			field["desc"] = responseFieldDescription(name)
+		}
+		if _, ok := field["help"]; !ok {
+			field["help"] = fmt.Sprintf("%s（字段路径：%s）", field["desc"], path)
+		}
+		if children, ok := field["fields"].([]gin.H); ok {
+			ensureResponseSchemaDescriptions(children, path)
+		}
+	}
+}
+
+func responseFieldDescription(name string) string {
+	if isNumericResponseFieldName(name) {
+		return "状态码映射值"
+	}
+	if strings.HasPrefix(name, "/") {
+		return "接口路径"
+	}
+	if description, ok := commonResponseFieldDescriptions[name]; ok {
+		return description
+	}
+	if description, ok := extendedResponseFieldDescriptions[name]; ok {
+		return description
+	}
+	parts := strings.Split(name, "_")
+	labels := make([]string, 0, len(parts))
+	for _, part := range parts {
+		label, ok := responseFieldTokenLabels[part]
+		if !ok {
+			return name
+		}
+		labels = append(labels, label)
+	}
+	return strings.Join(labels, "")
+}
+
+func isNumericResponseFieldName(name string) bool {
+	if name == "" {
+		return false
+	}
+	for _, char := range name {
+		if char < '0' || char > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+var extendedResponseFieldDescriptions = map[string]string{
+	"access_token_expire": "访问令牌过期时间", "action": "操作动作", "active_sessions": "活跃会话数", "added_points": "新增点数", "added_time": "新增时长", "admin_count": "管理员数量", "admin_remark": "管理员备注", "affected_users": "受影响用户数", "after_money": "变更后金额", "agent_id": "代理商标识", "allow_multi_device": "是否允许多设备", "allow_multi_instance": "是否允许多开", "announcement_id": "公告标识", "apply_to_products": "适用商品", "apply_to_users": "适用用户", "authorized_apps": "已授权应用", "before_money": "变更前金额", "bind_enabled": "是否启用设备绑定", "build_number": "构建编号", "buyer_id": "购买用户标识", "cachedCPU": "缓存 CPU 使用率", "can_recharge": "是否可充值", "can_switch": "是否可换绑", "cancelled_at": "取消时间", "captcha": "验证码配置", "card_id": "卡密标识", "cards": "卡密列表", "challenges": "验证挑战列表", "channel_id": "渠道标识", "checked_apps": "已检查应用数", "checked_at": "检查时间", "checked_fields": "已检查字段数", "client_version": "客户端版本", "code_cooldown": "验证码冷却时间", "column_no": "列号", "completed_at": "完成时间", "complexity": "复杂度", "confirm_api": "确认接口路径", "cost": "成本", "cost_points": "点数成本", "cost_time": "时长成本", "daily_limited": "是否达到每日限制", "daily_reset_limit": "每日重置限制", "days_until_expiry": "距到期天数", "deducted": "已扣减点数", "default_quota": "默认额度", "delivered_at": "发货时间", "delivery_id": "投递标识", "desc": "描述", "display_name": "显示名称", "downloaded_at": "下载时间", "draft": "草稿数量", "dry_run": "是否模拟执行", "effective_at": "生效时间", "email.password": "邮箱密码配置", "email.smtp_host": "SMTP 服务地址", "email_state": "邮箱状态", "encrypted": "是否加密", "end_at": "结束时间", "ended": "已结束数量", "event_type": "事件类型", "event_types": "事件类型列表", "exists": "是否存在", "expire_at": "过期时间", "expires_in": "剩余有效期（秒）", "extra_data": "附加数据", "fail_count": "失败次数", "fail_reason": "失败原因", "failures": "失败项列表", "fetch_time": "获取时间", "files_added": "新增文件数", "files_removed": "移除文件数", "force_password_change": "是否强制修改密码", "free_quota": "免费额度", "free_quota_enabled": "是否启用免费额度", "get": "获取数量", "go_version": "Go 版本", "goroutine": "协程数量", "has_valid_cert": "是否有有效证书", "hint": "提示信息", "idle_minutes": "空闲分钟数", "inactive": "未启用数量", "incidents": "事件列表", "invoke_count": "调用次数", "ip_lock_seconds": "IP 锁定时长（秒）", "ip_max_fails": "IP 最大失败次数", "ip_window_seconds": "IP 统计窗口（秒）", "isWindows": "是否为 Windows", "jwt": "JWT 配置", "last_active_at": "最近活跃时间", "last_changed_at": "最近变更时间", "last_heartbeat_at": "最近心跳时间", "last_invoked_at": "最近调用时间", "last_login_at": "最近登录时间", "latency_ms": "延迟（毫秒）", "license": "授权信息", "license_user_id": "授权用户标识", "limit_per_user": "每用户限购数量", "limits": "限制配置", "line_no": "行号", "lock_enabled": "是否启用锁定", "locked_at": "锁定时间", "locked_reason": "锁定原因", "log_id": "日志标识", "login_modes": "登录方式列表", "max_devices": "最大设备数", "max_instances": "最大实例数", "min_purchase": "最低购买金额", "module": "模块", "money_change": "金额变动", "need_unbind_card": "是否需要解绑卡", "new_balance": "新余额", "new_device_id": "新设备标识", "new_device_type": "新设备类型", "next_retry_at": "下次重试时间", "numCPU": "CPU 核心数", "ok": "操作是否成功", "old_balance": "原余额", "old_device_id": "原设备标识", "old_device_type": "原设备类型", "openapi": "OpenAPI 文档", "operator_id": "操作人标识", "paid_at": "支付时间", "password_changed_at": "密码修改时间", "password_reset_enabled": "是否启用密码重置", "password_state": "密码状态", "path": "路径", "paths": "路径列表", "pay_url": "支付地址", "peak_today": "今日峰值", "percent": "百分比", "pid": "进程标识", "points_change": "点数变动", "process_memory_mb": "进程内存（MB）", "processed_at": "处理时间", "processed_by": "处理人", "qr_code": "二维码内容", "quantity": "数量", "rate_limits": "频率限制配置", "read_at": "阅读时间", "record_id": "记录标识", "reencrypted_apps": "已重加密应用数", "reencrypted_fields": "已重加密字段数", "refresh_token_expire": "刷新令牌过期时间", "refunded": "已退款数量", "refunded_at": "退款时间", "register_enabled": "是否开放注册", "related_id": "关联记录标识", "reset_code_cooldown": "重置验证码冷却时间", "reset_code_daily_limit": "每日重置验证码限制", "reset_daily_limit": "每日重置次数限制", "reset_token": "密码重置令牌", "response_body": "响应正文", "response_body_excerpt": "响应正文摘要", "revoked": "已撤销数量", "scheduled_at": "计划执行时间", "seed": "随机种子", "sent_at": "发送时间", "serial_no": "序列号", "session_id": "会话标识", "skipped_apps": "跳过应用数", "sms_enabled": "是否启用短信", "sold": "已售数量", "soldout": "售罄数量", "sort_order": "排序值", "start_at": "开始时间", "supply_order_id": "供货订单标识", "synced_at": "同步时间", "target_id": "目标标识", "team_members": "团队成员", "tech_stack": "技术栈", "tested_at": "测试时间", "time_change": "时长变动", "timestamp": "时间戳", "total_points_in": "累计获得点数", "total_points_out": "累计消耗点数", "total_saving": "累计优惠金额", "total_time_in": "累计增加时长", "total_time_out": "累计消耗时长", "two_factor_enabled": "是否启用双因素认证", "unbind_log_id": "解绑记录标识", "uptime": "运行时长", "uptime_seconds": "运行时长（秒）", "use_time": "使用时间", "use_user": "使用用户", "used_percent": "已用百分比", "userip_lock_seconds": "用户 IP 锁定时长（秒）", "userip_max_fails": "用户 IP 最大失败次数", "userip_window_seconds": "用户 IP 统计窗口（秒）",
+}
+
+var commonResponseFieldDescriptions = map[string]string{
+	"id": "记录唯一标识", "app_id": "所属应用标识", "user_id": "关联用户标识", "username": "用户名", "name": "名称", "title": "标题", "description": "说明内容", "content": "内容", "message": "处理结果说明", "code": "业务结果码", "status": "当前状态", "type": "类型", "created_at": "创建时间", "updated_at": "更新时间", "deleted_at": "删除时间", "published_at": "发布时间", "expires_at": "到期时间", "total": "记录总数", "items": "记录列表", "page": "当前页码", "page_size": "每页数量", "count": "数量", "enabled": "是否启用", "active": "是否启用", "available": "是否可用", "success": "操作是否成功", "reason": "原因代码", "error": "错误信息", "url": "访问地址", "download_url": "下载地址", "version": "版本号", "version_code": "版本代码", "file_size": "文件大小（字节）", "file_hash": "文件完整性校验值", "price": "价格", "amount": "金额", "total_amount": "总金额", "balance": "余额", "balance_time": "可用时长余额", "balance_points": "可用点数余额", "phone": "手机号", "email": "邮箱地址", "ip": "IP 地址", "device_id": "设备标识", "device_info": "设备信息", "token": "会话令牌", "order_no": "订单号", "order_id": "订单标识", "product_id": "商品标识", "product_name": "商品名称", "payment_method": "支付方式", "payment_no": "支付流水号", "image": "图片数据", "icon": "图标标识", "data": "接口业务数据",
+}
+
+var responseFieldTokenLabels = map[string]string{
+	"app": "应用", "api": "接口", "status": "状态", "user": "用户", "agent": "代理商", "order": "订单", "product": "商品", "card": "卡密", "payment": "支付", "channel": "渠道", "check": "检查", "config": "配置", "system": "系统", "server": "服务端", "session": "会话", "device": "设备", "version": "版本", "update": "更新", "time": "时间", "date": "日期", "start": "开始", "end": "结束", "created": "创建", "updated": "更新", "deleted": "删除", "last": "最近", "next": "下次", "total": "总", "count": "数量", "amount": "金额", "price": "价格", "rate": "比例", "size": "大小", "file": "文件", "error": "错误", "message": "消息", "code": "代码", "type": "类型", "name": "名称", "url": "地址", "key": "密钥", "value": "值", "public": "公开", "private": "私有", "enabled": "启用", "active": "活跃", "available": "可用", "success": "成功", "failed": "失败", "pending": "待处理", "pinned": "置顶", "paid": "已支付", "used": "已使用", "unused": "未使用", "online": "在线", "offline": "离线", "force": "强制", "has": "是否有", "is": "是否", "can": "是否可", "allow": "允许", "max": "最大", "min": "最小", "limit": "限制", "usage": "使用", "login": "登录", "logout": "退出", "read": "已读", "view": "查看", "download": "下载", "upload": "上传", "balance": "余额", "points": "点数", "commission": "佣金", "profit": "利润", "sales": "销售", "supply": "供货", "audit": "审计", "log": "日志", "role": "角色", "permission": "权限", "target": "目标", "source": "来源", "method": "方式", "mode": "模式", "level": "等级", "priority": "优先级", "remark": "备注", "detail": "详情", "content": "内容", "title": "标题", "description": "说明", "email": "邮箱", "phone": "手机号", "ip": "IP", "token": "令牌", "hash": "哈希", "retry": "重试", "duration": "耗时", "latency": "延迟", "memory": "内存", "disk": "磁盘", "cpu": "CPU", "maintenance": "维护中", "auth": "认证", "account": "账户", "banner": "横幅", "before": "变更前", "after": "变更后", "approved": "已批准", "cancelled": "已取消", "completed": "已完成", "confirmed": "已确认", "delivered": "已发货", "discount": "优惠", "expired": "已过期", "expires": "过期", "fee": "手续费", "gift": "赠送", "health": "健康", "heartbeat": "心跳", "interval": "间隔", "locked": "锁定", "market": "商城", "operator": "操作人", "published": "发布", "rejected": "已拒绝", "scheduled": "计划", "sent": "已发送", "stock": "库存", "trigger": "触发", "trial": "试用", "unbind": "解绑", "unit": "单价", "webhook": "Webhook", "width": "宽度", "height": "高度", "daily": "每日", "today": "今日", "avg": "平均", "fixed": "固定", "original": "原始", "related": "关联", "request": "请求", "response": "响应", "runtime": "运行时", "timeout": "超时", "process": "进程", "platform": "平台", "category": "分类", "capabilities": "能力", "provider": "提供商", "serial": "序列号", "arch": "架构", "build": "构建", "environment": "环境", "stack": "堆栈", "fatal": "致命", "warn": "警告", "info": "信息", "debug": "调试", "refresh": "刷新", "secret": "密钥", "preview": "预览", "result": "结果", "summary": "摘要", "progress": "进度", "initials": "首字母", "avatar": "头像", "contact": "联系人", "color": "颜色", "tag": "标签", "note": "备注", "label": "标签", "question": "问题", "questions": "问题列表", "challenge": "挑战", "attempts": "尝试次数", "incident": "事件", "metric": "指标", "metrics": "指标列表", "service": "服务", "services": "服务列表", "link": "链接", "links": "链接列表", "record": "记录", "records": "记录列表", "mapping": "映射", "mappings": "映射列表", "users": "用户", "apps": "应用", "fields": "字段", "orders": "订单", "bytes": "字节", "gb": "GB", "scenes": "场景", "methods": "方式", "features": "功能", "certs": "证书", "changes": "变更", "channels": "渠道列表", "products": "商品列表", "promotions": "促销活动列表", "events": "事件列表", "processed": "已处理", "processing": "处理中", "tested": "已测试", "mapped": "映射后", "buyer": "购买人",
+}
+
 func mergeDocParams(groups ...[]gin.H) []gin.H {
 	merged := make([]gin.H, 0)
 	for _, group := range groups {
 		merged = append(merged, group...)
 	}
 	return merged
+}
+
+func clientBootstrapEndpoint(method, path, name, desc string, params []gin.H, response string, schema []gin.H) gin.H {
+	endpoint := docsEndpointWithResponseSchema(method, path, name, desc, false, params, response, schema)
+	endpoint["auth_profile"] = "client_bootstrap"
+	endpoint["session_requirement"] = "none"
+	endpoint["request_payload_mode"] = "plain"
+	endpoint["response_payload_mode"] = "plain"
+
+	headerHelp := map[string]string{
+		"X-App-ID":     "填写后台创建的应用 ID；应用不存在或已禁用时，请求会失败。",
+		"X-Timestamp":  "使用 Unix 秒级时间戳；服务端仅接受前后 5 分钟内的值。",
+		"X-Nonce":      "每次请求生成新的随机值；同一应用的值会保留 5 分钟以防止重放。",
+		"X-Device-ID":  "客户端生成的设备唯一标识，不能为空。",
+		"X-Version-ID": "必须是当前应用已启用的版本标识，否则请求会失败。",
+	}
+	endpointParams, _ := endpoint["params"].([]gin.H)
+	for _, param := range endpointParams {
+		name, _ := param["name"].(string)
+		param["location"] = "header"
+		param["schema"] = "string"
+		param["help"] = headerHelp[name]
+		if required, _ := param["required"].(bool); required {
+			param["requirement"] = "required"
+		} else {
+			param["requirement"] = "optional"
+		}
+	}
+
+	addResponseSchemaDescriptions(schema, map[string]string{
+		"code":                              "业务结果码",
+		"message":                           "结果说明",
+		"data":                              "应用启动配置",
+		"data.encryption_mode":              "后续客户端请求使用的加密模式",
+		"data.consult_key":                  "static 或 dynamic 模式的公开协商公钥",
+		"data.config_signature":             "配置完整性校验值",
+		"data.update_required":              "是否建议客户端升级",
+		"data.force_update":                 "是否必须升级后才能继续使用",
+		"data.download_url":                 "更新包下载地址",
+		"data.update_message":               "升级提示文案",
+		"data.heartbeat_interval":           "建议心跳间隔（秒）",
+		"data.login_mode":                   "当前应用允许的登录方式",
+		"data.billing_mode":                 "当前应用的计费模式",
+		"data.system_announcements":         "启动时需要展示的系统公告",
+		"data.system_announcements.id":      "公告标识",
+		"data.system_announcements.title":   "公告标题",
+		"data.system_announcements.content": "公告正文",
+		"data.system_announcements.type":    "公告展示类型",
+	}, map[string]string{
+		"code":                              "100 表示成功，其他值需按状态码处理。",
+		"message":                           "用于展示或诊断当前处理结果。",
+		"data":                              "展开后读取客户端启动所需的配置字段。",
+		"data.encryption_mode":              "后续客户端请求应按此模式处理。",
+		"data.consult_key":                  "仅 static 或 dynamic 模式需要使用。",
+		"data.config_signature":             "使用版本配置签名密钥校验配置完整性。",
+		"data.update_required":              "为 true 时应提示用户升级。",
+		"data.force_update":                 "为 true 时客户端必须阻止继续使用旧版本。",
+		"data.download_url":                 "有更新时提供更新包下载地址。",
+		"data.update_message":               "有更新时向用户展示的提示内容。",
+		"data.heartbeat_interval":           "客户端可按该秒数安排心跳请求。",
+		"data.login_mode":                   "客户端仅展示该模式支持的登录入口。",
+		"data.billing_mode":                 "用于展示与处理应用的计费单位。",
+		"data.system_announcements":         "客户端启动时按公告类型展示这些内容。",
+		"data.system_announcements.id":      "公告的唯一标识。",
+		"data.system_announcements.title":   "公告展示标题。",
+		"data.system_announcements.content": "公告展示正文。",
+		"data.system_announcements.type":    "决定公告的客户端展示方式。",
+	}, "")
+
+	return endpoint
+}
+
+func addClientSessionResponseDescriptions(schema []gin.H) {
+	addResponseSchemaDescriptions(schema, map[string]string{
+		"data.token":              "当前会话令牌",
+		"data.user_id":            "登录用户标识",
+		"data.username":           "登录用户名",
+		"data.vip_level":          "当前会员等级",
+		"data.balance_time":       "可用时长余额",
+		"data.balance_points":     "可用点数余额",
+		"data.heartbeat_interval": "建议心跳间隔（秒）",
+		"data.announcements":      "登录后待展示的公告列表",
+	}, map[string]string{
+		"data.token":              "后续需要登录态的客户端请求应携带此令牌。",
+		"data.user_id":            "用于标识当前登录账户。",
+		"data.username":           "用于客户端展示当前账户名称。",
+		"data.vip_level":          "用于展示账户当前会员等级。",
+		"data.balance_time":       "时长计费应用使用该值判断可用时长。",
+		"data.balance_points":     "点数计费应用使用该值判断可用点数。",
+		"data.heartbeat_interval": "客户端可按该秒数安排心跳请求。",
+		"data.announcements":      "客户端登录完成后按公告规则展示。",
+	}, "")
+}
+
+func clientLoginEndpoint(method, path, name, desc string, params []gin.H, response string, schema []gin.H) gin.H {
+	endpoint := docsEndpointWithResponseSchema(method, path, name, desc, false, params, response, schema)
+	addClientSessionResponseDescriptions(schema)
+
+	return endpoint
+}
+
+func clientTrialLoginEndpoint(method, path, name, desc string, params []gin.H, response string, schema []gin.H) gin.H {
+	endpoint := docsEndpointWithResponseSchema(method, path, name, desc, false, params, response, schema)
+	addClientSessionResponseDescriptions(schema)
+	addResponseSchemaDescriptions(schema, map[string]string{
+		"data.trial_user": "是否为本次自动创建的试用账户",
+	}, map[string]string{
+		"data.trial_user": "为 true 时表示当前会话属于试用账户。",
+	}, "")
+
+	return endpoint
+}
+
+func clientRegistrationEndpoint(method, path, name, desc string, params []gin.H, response string, schema []gin.H) gin.H {
+	endpoint := docsEndpointWithResponseSchema(method, path, name, desc, false, params, response, schema)
+	addClientSessionResponseDescriptions(schema)
+
+	return endpoint
+}
+
+func clientVersionEndpoint(method, path, name, desc string, params []gin.H, response string, schema []gin.H) gin.H {
+	endpoint := docsEndpointWithResponseSchema(method, path, name, desc, false, params, response, schema)
+	descriptions := map[string]string{
+		"data.has_update":   "是否有可用更新",
+		"data.force_update": "是否必须更新后才能继续使用",
+		"data.version":      "可更新到的目标版本号",
+		"data.version_code": "目标版本代码",
+		"data.title":        "更新标题",
+		"data.description":  "更新内容说明",
+		"data.download_url": "更新包下载地址",
+		"data.file_size":    "更新包文件大小（字节）",
+		"data.file_hash":    "更新包完整性校验值",
+		"data.published_at": "版本发布时间",
+	}
+	helps := map[string]string{
+		"data.has_update":   "为 true 时客户端应展示更新提示。",
+		"data.force_update": "为 true 时客户端应阻止继续使用旧版本。",
+		"data.version":      "用于展示目标版本并进行版本比较。",
+		"data.version_code": "用于按整数版本代码进行兼容判断。",
+		"data.title":        "用于更新弹窗标题。",
+		"data.description":  "用于展示本次更新内容。",
+		"data.download_url": "客户端可从该地址下载更新包。",
+		"data.file_size":    "用于展示更新包体积。",
+		"data.file_hash":    "下载后可用于校验文件完整性。",
+		"data.published_at": "采用服务端返回的时间格式。",
+	}
+	addResponseSchemaDescriptions(schema, descriptions, helps, "")
+
+	return endpoint
+}
+
+func clientEndpointWithResponseSchema(method, path, name, desc string, auth bool, params []gin.H, response string, schema []gin.H, enrich func([]gin.H)) gin.H {
+	endpoint := docsEndpointWithResponseSchema(method, path, name, desc, auth, params, response, schema)
+	enrich(schema)
+
+	return endpoint
+}
+
+func addClientCaptchaConfigResponseDescriptions(schema []gin.H) {
+	addResponseSchemaDescriptions(schema, map[string]string{
+		"data.enabled":    "图形验证码是否启用",
+		"data.complexity": "图形验证码复杂度",
+	}, map[string]string{
+		"data.enabled":    "为 true 时，客户端应在要求验证码的场景展示图形验证码输入。",
+		"data.complexity": "用于选择与服务端一致的验证码展示和校验难度。",
+	}, "")
+}
+
+func addClientCaptchaResponseDescriptions(schema []gin.H) {
+	addResponseSchemaDescriptions(schema, map[string]string{
+		"data.captcha_id": "本次图形验证码标识",
+		"data.image":      "图形验证码图像",
+		"data.expires_in": "验证码有效期（秒）",
+	}, map[string]string{
+		"data.captcha_id": "提交登录请求时，需与验证码答案一并携带。",
+		"data.image":      "为可直接渲染的 base64 data URL。",
+		"data.expires_in": "超过该时长后应重新获取验证码。",
+	}, "")
+}
+
+func addClientAccountSummaryResponseDescriptions(schema []gin.H) {
+	addResponseSchemaDescriptions(schema, map[string]string{
+		"data.user_id":        "当前用户标识",
+		"data.username":       "当前用户名",
+		"data.vip_level":      "当前会员等级",
+		"data.balance_time":   "可用时长余额",
+		"data.balance_points": "可用点数余额",
+		"data.status":         "当前账户状态",
+	}, map[string]string{
+		"data.user_id":        "用于标识当前会话所属账户。",
+		"data.username":       "用于客户端展示当前账户名称。",
+		"data.vip_level":      "用于展示账户当前会员等级。",
+		"data.balance_time":   "时长计费应用使用该值判断可用时长。",
+		"data.balance_points": "点数计费应用使用该值判断可用点数。",
+		"data.status":         "用于判断账户是否处于可登录、锁定或禁用等状态。",
+	}, "")
+}
+
+func addClientSessionVerificationResponseDescriptions(schema []gin.H) {
+	addClientAccountSummaryResponseDescriptions(schema)
+	addResponseSchemaDescriptions(schema, map[string]string{
+		"authorized": "当前会话是否通过授权校验",
+	}, map[string]string{
+		"authorized": "为 false 时客户端应停止需要授权的业务操作。",
+	}, "")
+}
+
+func addClientUserProfileResponseDescriptions(schema []gin.H) {
+	addClientAccountSummaryResponseDescriptions(schema)
+	addResponseSchemaDescriptions(schema, map[string]string{
+		"data.email":         "用户邮箱",
+		"data.device_id":     "当前绑定设备标识",
+		"data.login_count":   "累计登录次数",
+		"data.last_login_at": "最近登录时间",
+		"data.created_at":    "账户创建时间",
+	}, map[string]string{
+		"data.email":         "未绑定邮箱时可能为空。",
+		"data.device_id":     "用于标识当前账户绑定的客户端设备。",
+		"data.login_count":   "用于展示账户历史登录统计。",
+		"data.last_login_at": "采用服务端返回的时间格式。",
+		"data.created_at":    "采用服务端返回的时间格式。",
+	}, "")
+}
+
+func addClientHeartbeatResponseDescriptions(schema []gin.H) {
+	addResponseSchemaDescriptions(schema, map[string]string{
+		"data.server_time":          "服务端当前 Unix 时间戳",
+		"data.session_status":       "当前会话在线状态",
+		"data.next_heartbeat":       "建议下次心跳间隔（秒）",
+		"data.verify_interval":      "建议授权复核间隔（秒）",
+		"data.access_decision_mode": "授权决策模式",
+	}, map[string]string{
+		"data.server_time":          "客户端可用于校正与服务端的时间差。",
+		"data.session_status":       "用于判断会话是否仍处于正常在线状态。",
+		"data.next_heartbeat":       "客户端应按该间隔发送下一次心跳。",
+		"data.verify_interval":      "客户端可按该间隔发起低频授权复核。",
+		"data.access_decision_mode": "用于决定客户端采用何种授权检查策略。",
+	}, "")
+}
+
+func addClientAccessDecisionResponseDescriptions(schema []gin.H) {
+	addResponseSchemaDescriptions(schema, map[string]string{
+		"data.allowed":        "当前操作是否允许执行",
+		"data.reason":         "授权决策原因代码",
+		"data.message":        "授权决策说明",
+		"data.action":         "本次评估的授权动作",
+		"data.billing_mode":   "当前应用计费模式",
+		"data.balance_time":   "当前可用时长余额",
+		"data.balance_points": "当前可用点数余额",
+		"data.session_status": "当前会话状态",
+		"data.feature_code":   "本次评估的功能标识",
+		"data.quantity":       "本次评估的调用数量",
+		"data.server_time":    "服务端当前 Unix 时间戳",
+	}, map[string]string{
+		"data.allowed":        "为 false 时客户端应阻止本次运行或功能调用。",
+		"data.reason":         "用于按稳定代码处理拒绝或允许原因。",
+		"data.message":        "可直接用于向用户展示当前授权结论。",
+		"data.action":         "对应请求中的 run 或 feature 动作。",
+		"data.billing_mode":   "决定客户端应关注时长还是点数余额。",
+		"data.balance_time":   "时长计费应用使用该值判断可用时长。",
+		"data.balance_points": "点数计费应用使用该值判断可用点数。",
+		"data.session_status": "用于判断当前会话是否仍可继续使用。",
+		"data.feature_code":   "action 为 feature 时返回对应功能标识。",
+		"data.quantity":       "用于反映本次授权评估的调用数量。",
+		"data.server_time":    "客户端可用于校正与服务端的时间差。",
+	}, "")
+}
+
+func addClientLicenseStatusResponseDescriptions(schema []gin.H) {
+	descriptions := map[string]string{
+		"data.authorized": "当前账户是否已获授权", "data.expired": "当前授权是否过期", "data.user": "账户资料", "data.user.user_id": "用户标识", "data.user.username": "用户名", "data.user.email": "用户邮箱", "data.user.phone": "用户手机号", "data.user.vip_level": "会员等级", "data.user.status": "账户状态", "data.user.created_at": "账户创建时间", "data.user.last_login_at": "最近登录时间", "data.user.last_login_ip": "最近登录 IP", "data.user.login_count": "累计登录次数",
+		"data.balance": "账户余额信息", "data.balance.billing_mode": "应用计费模式", "data.balance.balance_time": "可用时长余额", "data.balance.balance_points": "可用点数余额", "data.balance.allow_expired_login": "过期后是否允许登录", "data.balance.renew_recommended": "是否建议续费",
+		"data.device": "设备绑定与限制信息", "data.device.bind_enabled": "是否启用设备绑定", "data.device.device_id": "当前绑定设备标识", "data.device.unbind_quota": "剩余解绑额度", "data.device.unbind_count_today": "今日解绑次数", "data.device.max_unbinds_daily": "每日最多解绑次数", "data.device.last_unbind_at": "最近解绑时间", "data.device.allow_multi_instance": "是否允许多开", "data.device.allow_multi_device": "是否允许多设备", "data.device.max_instances": "最大同时运行实例数", "data.device.max_devices": "最大绑定设备数",
+		"data.unbind": "可用解绑方式与费用", "data.unbind.free_quota_available": "是否有免费解绑额度", "data.unbind.balance_available": "是否可用余额解绑", "data.unbind.card_available": "是否可用卡密解绑", "data.unbind.cost_time": "解绑消耗时长", "data.unbind.cost_points": "解绑消耗点数",
+		"data.session": "当前会话汇总", "data.session.current": "当前会话信息", "data.session.current.session_id": "当前会话标识", "data.session.current.device_id": "会话设备标识", "data.session.current.device_info": "会话设备描述", "data.session.current.ip": "会话 IP 地址", "data.session.current.status": "会话状态", "data.session.current.last_heartbeat_at": "最近心跳时间", "data.session.current.is_online": "当前是否在线", "data.session.online_count": "当前在线会话数", "data.session.heartbeat_interval": "建议心跳间隔（秒）", "data.server_time": "服务端当前 Unix 时间戳",
+	}
+	addResponseSchemaDescriptions(schema, descriptions, descriptions, "")
+}
+
+func addClientAccountCheckResponseDescriptions(schema []gin.H) {
+	descriptions := map[string]string{
+		"data.exists": "账户是否存在", "data.can_login": "当前是否允许登录", "data.reason": "预检结果原因代码", "data.message": "预检结果说明", "data.next_action": "客户端下一步建议动作", "data.user_id": "匹配的用户标识", "data.username": "匹配的用户名", "data.status": "账户状态", "data.expired": "授权是否过期", "data.locked": "账户是否锁定", "data.locked_seconds": "剩余锁定时长（秒）", "data.verification_required": "当前场景是否要求验证码", "data.verification_available": "是否有可用验证方式", "data.device": "设备匹配结果", "data.device.bind_enabled": "是否启用设备绑定", "data.device.bound": "账户是否已绑定设备", "data.device.matched": "当前设备是否匹配", "data.device.needs_switch": "是否需要执行设备换绑", "data.device.switch_check_api": "换绑预检接口路径", "data.device.switch_api": "设备换绑接口路径",
+	}
+	addResponseSchemaDescriptions(schema, descriptions, descriptions, "")
+}
+
+func addClientAccountQueryResponseDescriptions(schema []gin.H) {
+	descriptions := map[string]string{"data.username": "查询到的用户名", "data.status": "当前账户状态"}
+	addResponseSchemaDescriptions(schema, descriptions, descriptions, "")
+}
+
+func addClientCardCheckResponseDescriptions(schema []gin.H) {
+	descriptions := map[string]string{"data.exists": "卡密是否存在", "data.usable": "卡密当前是否可用", "data.reason": "预检原因代码", "data.status_text": "卡密状态说明", "data.next_action": "客户端下一步建议动作", "data.code": "脱敏后的卡密", "data.type": "卡密类型", "data.usage_type": "卡密用途", "data.status": "卡密状态", "data.can_login": "是否可用于登录", "data.can_recharge": "是否可用于充值", "data.can_unbind": "是否可用于解绑", "data.bound_user": "是否已绑定用户"}
+	addResponseSchemaDescriptions(schema, descriptions, descriptions, "")
+}
+
+func addClientCardQueryResponseDescriptions(schema []gin.H) {
+	descriptions := map[string]string{"data.code": "脱敏后的卡密", "data.type": "卡密类型", "data.status": "卡密当前状态"}
+	addResponseSchemaDescriptions(schema, descriptions, descriptions, "")
+}
+
+func addResponseSchemaDescriptions(fields []gin.H, descriptions, helps map[string]string, prefix string) {
+	for _, field := range fields {
+		name, _ := field["name"].(string)
+		fieldPath := name
+		if prefix != "" {
+			fieldPath = prefix + "." + name
+		}
+		if desc, ok := descriptions[fieldPath]; ok {
+			field["desc"] = desc
+		}
+		if help, ok := helps[fieldPath]; ok {
+			field["help"] = help
+		}
+		if childFields, ok := field["fields"].([]gin.H); ok {
+			addResponseSchemaDescriptions(childFields, descriptions, helps, fieldPath)
+		}
+	}
 }
 
 // BuildApiDocs 构建接口文档元数据。
@@ -110,7 +597,7 @@ func BuildApiDocs() gin.H {
 			"name": "公共配置",
 			"desc": "无需会话的应用配置、版本、公告与状态码映射接口",
 			"endpoints": []gin.H{
-				endpointWithSchema("GET", "/public/client/config", "获取客户端配置", "独立配置入口，返回应用配置、版本签名和更新策略", false, []gin.H{
+				clientBootstrapEndpoint("GET", "/public/client/config", "获取客户端配置", "应用启动时获取加密、更新和运行配置", []gin.H{
 					{"name": "X-App-ID", "type": "header", "required": true, "desc": "应用 ID"},
 					{"name": "X-Timestamp", "type": "header", "required": true, "desc": "Unix 时间戳（秒）"},
 					{"name": "X-Nonce", "type": "header", "required": true, "desc": "随机数，用于防重放"},
@@ -138,7 +625,7 @@ func BuildApiDocs() gin.H {
 						),
 					),
 				}),
-				endpointWithSchema("GET", "/client/version", "检查版本更新", "检查当前客户端是否需要升级，返回版本说明和下载地址", false, []gin.H{
+				clientVersionEndpoint("GET", "/client/version", "检查版本更新", "检查当前客户端是否需要升级，返回版本说明和下载地址", []gin.H{
 					{"name": "version", "type": "query", "required": false, "desc": "当前版本号，如 1.2.3"},
 					{"name": "version_code", "type": "query", "required": false, "desc": "当前版本代码"},
 					{"name": "platform", "type": "query", "required": false, "desc": "平台标识，如 windows/android/ios"},
@@ -343,7 +830,7 @@ func BuildApiDocs() gin.H {
 			"name": "注册登录与会话",
 			"desc": "用户注册、统一登录、会话验证和心跳保活接口",
 			"endpoints": []gin.H{
-				endpointWithSchema("POST", "/client/register", "用户注册", "注册新用户账号，支持邮箱/手机验证码场景校验", false, []gin.H{
+				clientRegistrationEndpoint("POST", "/client/register", "用户注册", "注册新用户账号，支持邮箱/手机验证码场景校验", []gin.H{
 					{"name": "username", "type": "string", "required": true, "desc": "用户名"},
 					{"name": "password", "type": "string", "required": true, "desc": "登录密码，需满足账户密码规则"},
 					{"name": "email", "type": "string", "required": false, "desc": "邮箱"},
@@ -361,7 +848,7 @@ func BuildApiDocs() gin.H {
 						schemaField("balance_points", "number", true),
 					),
 				}),
-				endpointWithSchema("POST", "/client/trial-login", "试用登录", "创建一个试用账号并直接建立会话，适合无感体验流程", false, []gin.H{
+				clientTrialLoginEndpoint("POST", "/client/trial-login", "试用登录", "创建一个试用账号并直接建立会话，适合无感体验流程", []gin.H{
 					{"name": "device_id", "type": "string", "required": false, "desc": "设备唯一标识"},
 					{"name": "device_info", "type": "string", "required": false, "desc": "设备描述信息"},
 					{"name": "client_version", "type": "string", "required": false, "desc": "客户端版本号"},
@@ -380,7 +867,7 @@ func BuildApiDocs() gin.H {
 						schemaField("announcements", "array", true),
 					),
 				}),
-				endpointWithSchema("POST", "/client/login", "统一登录", "统一登录入口，密码为空时按卡密登录，否则按账号密码登录", false, []gin.H{
+				clientLoginEndpoint("POST", "/client/login", "统一登录", "统一登录入口，密码为空时按卡密登录，否则按账号密码登录", []gin.H{
 					{"name": "authCode", "type": "string", "required": true, "desc": "账号模式为用户名，卡密模式为卡号"},
 					{"name": "password", "type": "string", "required": false, "desc": "账号密码，卡密登录时留空"},
 					{"name": "device_id", "type": "string", "required": false, "desc": "设备唯一标识"},
@@ -403,15 +890,15 @@ func BuildApiDocs() gin.H {
 						schemaField("announcements", "array", true),
 					),
 				}),
-				endpointWithSchema("GET", "/client/captcha-config", "获取客户端图形验证码配置", "获取客户端图形验证码是否启用和复杂度。客户端请求参与应用认证与响应加密", false, []gin.H{}, `{"code":100,"message":"success","data":{"enabled":true,"complexity":"medium"}}`, []gin.H{
+				clientEndpointWithResponseSchema("GET", "/client/captcha-config", "获取客户端图形验证码配置", "获取客户端图形验证码是否启用和复杂度。客户端请求参与应用认证与响应加密", false, []gin.H{}, `{"code":100,"message":"success","data":{"enabled":true,"complexity":"medium"}}`, []gin.H{
 					schemaField("code", "number", true),
 					schemaField("message", "string", true),
 					schemaField("data", "object", true,
 						schemaField("enabled", "boolean", true),
 						schemaField("complexity", "string", true),
 					),
-				}),
-				endpointWithSchema("GET", "/client/captcha", "获取客户端图形验证码", "返回 captcha_id 和 base64 图片，账密登录返回 captcha_required 后提交 captcha_id 与 captcha", false, []gin.H{}, `{"code":100,"message":"success","data":{"captcha_id":"abc123","image":"data:image/png;base64,...","expires_in":300}}`, []gin.H{
+				}, addClientCaptchaConfigResponseDescriptions),
+				clientEndpointWithResponseSchema("GET", "/client/captcha", "获取客户端图形验证码", "返回 captcha_id 和 base64 图片，账密登录返回 captcha_required 后提交 captcha_id 与 captcha", false, []gin.H{}, `{"code":100,"message":"success","data":{"captcha_id":"abc123","image":"data:image/png;base64,...","expires_in":300}}`, []gin.H{
 					schemaField("code", "number", true),
 					schemaField("message", "string", true),
 					schemaField("data", "object", true,
@@ -419,8 +906,8 @@ func BuildApiDocs() gin.H {
 						schemaField("image", "string", true),
 						schemaField("expires_in", "number", true),
 					),
-				}),
-				endpointWithSchema("GET", "/client/verify", "验证会话", "验证当前会话是否有效并返回授权状态与余额信息", true, []gin.H{}, `{"code":100,"authorized":true,"data":{"user_id":"U10001","username":"test","vip_level":1,"balance_time":30,"balance_points":100,"status":"active"}}`, []gin.H{
+				}, addClientCaptchaResponseDescriptions),
+				clientEndpointWithResponseSchema("GET", "/client/verify", "验证会话", "验证当前会话是否有效并返回授权状态与余额信息", true, []gin.H{}, `{"code":100,"authorized":true,"data":{"user_id":"U10001","username":"test","vip_level":1,"balance_time":30,"balance_points":100,"status":"active"}}`, []gin.H{
 					schemaField("code", "number", true),
 					schemaField("authorized", "boolean", true),
 					schemaField("data", "object", true,
@@ -431,8 +918,8 @@ func BuildApiDocs() gin.H {
 						schemaField("balance_points", "number", true),
 						schemaField("status", "string", true),
 					),
-				}),
-				endpointWithSchema("GET", "/client/user", "获取用户信息", "获取当前登录用户详情", true, []gin.H{}, `{"code":100,"data":{"user_id":"U10001","username":"test","email":"test@example.com","vip_level":1,"balance_time":30,"balance_points":100,"status":"active","device_id":"DEVICE001","login_count":12,"last_login_at":"2026-04-21T10:00:00Z","created_at":"2026-01-01T08:00:00Z"}}`, []gin.H{
+				}, addClientSessionVerificationResponseDescriptions),
+				clientEndpointWithResponseSchema("GET", "/client/user", "获取用户信息", "获取当前登录用户详情", true, []gin.H{}, `{"code":100,"data":{"user_id":"U10001","username":"test","email":"test@example.com","vip_level":1,"balance_time":30,"balance_points":100,"status":"active","device_id":"DEVICE001","login_count":12,"last_login_at":"2026-04-21T10:00:00Z","created_at":"2026-01-01T08:00:00Z"}}`, []gin.H{
 					schemaField("code", "number", true),
 					schemaField("data", "object", true,
 						schemaField("user_id", "string", true),
@@ -447,8 +934,8 @@ func BuildApiDocs() gin.H {
 						schemaField("last_login_at", "string", true),
 						schemaField("created_at", "string", true),
 					),
-				}),
-				endpointWithSchema("GET", "/client/license/status", "获取授权状态", "获取当前登录用户的授权、余额、设备、解绑和按心跳新鲜度统计的会话汇总状态", true, []gin.H{}, `{"code":100,"data":{"authorized":true,"expired":false,"user":{"user_id":"U10001","username":"test","email":"test@example.com","phone":"13800000000","vip_level":1,"status":"active","created_at":"2026-01-01T08:00:00Z","last_login_at":"2026-04-21T10:00:00Z","last_login_ip":"127.0.0.1","login_count":12},"balance":{"billing_mode":"time","balance_time":43200,"balance_points":100,"allow_expired_login":false,"renew_recommended":false},"device":{"bind_enabled":true,"device_id":"DEVICE001","unbind_quota":2,"unbind_count_today":1,"max_unbinds_daily":3,"last_unbind_at":"2026-04-21T09:00:00Z","allow_multi_instance":false,"allow_multi_device":false,"max_instances":1,"max_devices":1},"unbind":{"free_quota_available":true,"balance_available":true,"card_available":true,"cost_time":60,"cost_points":10},"session":{"current":{"session_id":"S10001","device_id":"DEVICE001","device_info":"Windows 11","ip":"127.0.0.1","status":"active","last_heartbeat_at":"2026-04-21T10:00:00Z","is_online":true},"online_count":1,"heartbeat_interval":60},"server_time":1776736800}}`, []gin.H{
+				}, addClientUserProfileResponseDescriptions),
+				clientEndpointWithResponseSchema("GET", "/client/license/status", "获取授权状态", "获取当前登录用户的授权、余额、设备、解绑和按心跳新鲜度统计的会话汇总状态", true, []gin.H{}, `{"code":100,"data":{"authorized":true,"expired":false,"user":{"user_id":"U10001","username":"test","email":"test@example.com","phone":"13800000000","vip_level":1,"status":"active","created_at":"2026-01-01T08:00:00Z","last_login_at":"2026-04-21T10:00:00Z","last_login_ip":"127.0.0.1","login_count":12},"balance":{"billing_mode":"time","balance_time":43200,"balance_points":100,"allow_expired_login":false,"renew_recommended":false},"device":{"bind_enabled":true,"device_id":"DEVICE001","unbind_quota":2,"unbind_count_today":1,"max_unbinds_daily":3,"last_unbind_at":"2026-04-21T09:00:00Z","allow_multi_instance":false,"allow_multi_device":false,"max_instances":1,"max_devices":1},"unbind":{"free_quota_available":true,"balance_available":true,"card_available":true,"cost_time":60,"cost_points":10},"session":{"current":{"session_id":"S10001","device_id":"DEVICE001","device_info":"Windows 11","ip":"127.0.0.1","status":"active","last_heartbeat_at":"2026-04-21T10:00:00Z","is_online":true},"online_count":1,"heartbeat_interval":60},"server_time":1776736800}}`, []gin.H{
 					schemaField("code", "number", true),
 					schemaField("data", "object", true,
 						schemaField("authorized", "boolean", true),
@@ -506,8 +993,8 @@ func BuildApiDocs() gin.H {
 						),
 						schemaField("server_time", "number", true),
 					),
-				}),
-				endpointWithSchema("POST", "/client/heartbeat", "心跳保活", "刷新在线状态并返回服务端时间、会话状态、下次心跳间隔和低频校验建议", true, []gin.H{}, `{"code":100,"message":"ok","data":{"server_time":1776736800,"session_status":"online","next_heartbeat":60,"verify_interval":300,"access_decision_mode":"event_driven"}}`, []gin.H{
+				}, addClientLicenseStatusResponseDescriptions),
+				clientEndpointWithResponseSchema("POST", "/client/heartbeat", "心跳保活", "刷新在线状态并返回服务端时间、会话状态、下次心跳间隔和低频校验建议", true, []gin.H{}, `{"code":100,"message":"ok","data":{"server_time":1776736800,"session_status":"online","next_heartbeat":60,"verify_interval":300,"access_decision_mode":"event_driven"}}`, []gin.H{
 					schemaField("code", "number", true),
 					schemaField("message", "string", true),
 					schemaField("data", "object", true,
@@ -517,8 +1004,8 @@ func BuildApiDocs() gin.H {
 						schemaField("verify_interval", "number", true),
 						schemaField("access_decision_mode", "string", true),
 					),
-				}),
-				endpointWithSchema("POST", "/client/access/decision", "获取授权决策", "返回当前会话对运行或功能调用的只读授权结论，不扣减余额", true, []gin.H{
+				}, addClientHeartbeatResponseDescriptions),
+				clientEndpointWithResponseSchema("POST", "/client/access/decision", "获取授权决策", "返回当前会话对运行或功能调用的只读授权结论，不扣减余额", true, []gin.H{
 					{"name": "action", "type": "string", "required": false, "desc": "授权动作，支持 run/feature，默认 run"},
 					{"name": "feature_code", "type": "string", "required": false, "desc": "功能标识，action=feature 时必填"},
 					{"name": "quantity", "type": "number", "required": false, "desc": "功能调用数量，默认 1"},
@@ -538,7 +1025,7 @@ func BuildApiDocs() gin.H {
 						schemaField("quantity", "number", true),
 						schemaField("server_time", "number", true),
 					),
-				}),
+				}, addClientAccessDecisionResponseDescriptions),
 				endpointWithSchema("POST", "/client/logout", "退出登录", "补结算当前计时会话并注销会话令牌", true, []gin.H{}, `{"code":100,"message":"登出成功"}`, []gin.H{
 					schemaField("code", "number", true),
 					schemaField("message", "string", true),
@@ -550,7 +1037,7 @@ func BuildApiDocs() gin.H {
 			"name": "授权查询与账户操作",
 			"desc": "授权查询、卡密充值、解绑和点数扣减等业务接口",
 			"endpoints": []gin.H{
-				endpointWithSchema("POST", "/client/account/check", "账号状态预检", "登录前检查账号是否存在、是否可登录、是否需要验证码或设备换绑；余额与等级需登录后获取", false, []gin.H{
+				clientEndpointWithResponseSchema("POST", "/client/account/check", "账号状态预检", "登录前检查账号是否存在、是否可登录、是否需要验证码或设备换绑；余额与等级需登录后获取", false, []gin.H{
 					{"name": "username", "type": "string", "required": true, "desc": "用户名"},
 					{"name": "device_id", "type": "string", "required": false, "desc": "当前设备唯一标识"},
 					{"name": "device_info", "type": "string", "required": false, "desc": "设备描述信息"},
@@ -580,8 +1067,8 @@ func BuildApiDocs() gin.H {
 							schemaField("switch_api", "string", true),
 						),
 					),
-				}),
-				endpointWithSchema("POST", "/client/query/account", "账号授权查询", "按账号信息查询授权状态；余额与等级需登录后获取", false, []gin.H{
+				}, addClientAccountCheckResponseDescriptions),
+				clientEndpointWithResponseSchema("POST", "/client/query/account", "账号授权查询", "按账号信息查询授权状态；余额与等级需登录后获取", false, []gin.H{
 					{"name": "username", "type": "string", "required": true, "desc": "用户名"},
 					{"name": "device_id", "type": "string", "required": false, "desc": "设备唯一标识"},
 					{"name": "device_info", "type": "string", "required": false, "desc": "设备描述信息"},
@@ -593,8 +1080,8 @@ func BuildApiDocs() gin.H {
 						schemaField("username", "string", true),
 						schemaField("status", "string", true),
 					),
-				}),
-				endpointWithSchema("POST", "/client/card/check", "卡密状态预检", "登录、充值或换绑前检查卡密用途、状态和下一步动作；卡密面值需登录后获取", false, []gin.H{
+				}, addClientAccountQueryResponseDescriptions),
+				clientEndpointWithResponseSchema("POST", "/client/card/check", "卡密状态预检", "登录、充值或换绑前检查卡密用途、状态和下一步动作；卡密面值需登录后获取", false, []gin.H{
 					{"name": "card_code", "type": "string", "required": true, "desc": "卡密"},
 					{"name": "device_id", "type": "string", "required": false, "desc": "当前设备唯一标识"},
 					{"name": "device_info", "type": "string", "required": false, "desc": "设备描述信息"},
@@ -616,8 +1103,8 @@ func BuildApiDocs() gin.H {
 						schemaField("can_unbind", "boolean", false),
 						schemaField("bound_user", "boolean", false),
 					),
-				}),
-				endpointWithSchema("POST", "/client/query/card", "卡密授权查询", "按卡密查询可充值状态；卡密面值需登录后获取", false, []gin.H{
+				}, addClientCardCheckResponseDescriptions),
+				clientEndpointWithResponseSchema("POST", "/client/query/card", "卡密授权查询", "按卡密查询可充值状态；卡密面值需登录后获取", false, []gin.H{
 					{"name": "card_code", "type": "string", "required": true, "desc": "卡密"},
 					{"name": "device_id", "type": "string", "required": false, "desc": "设备唯一标识"},
 					{"name": "device_info", "type": "string", "required": false, "desc": "设备描述信息"},
@@ -630,7 +1117,7 @@ func BuildApiDocs() gin.H {
 						schemaField("type", "string", true),
 						schemaField("status", "string", true),
 					),
-				}),
+				}, addClientCardQueryResponseDescriptions),
 				endpointWithSchema("POST", "/client/device/switch/check", "设备换绑检查", "登录前检查当前账号或已绑定卡密是否可以切换到新设备", false, []gin.H{
 					{"name": "authCode", "type": "string", "required": true, "desc": "账号用户名或已绑定登录卡密"},
 					{"name": "password", "type": "string", "required": false, "desc": "账号模式密码；卡密模式留空"},

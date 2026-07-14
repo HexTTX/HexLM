@@ -35,14 +35,18 @@ type apiDocsGroup struct {
 }
 
 type apiDocsEndpoint struct {
-	Method         string                       `json:"method"`
-	Path           string                       `json:"path"`
-	Name           string                       `json:"name"`
-	Desc           string                       `json:"desc"`
-	Auth           bool                         `json:"auth"`
-	Params         []apiDocsParam               `json:"params"`
-	Response       json.RawMessage              `json:"response"`
-	ResponseSchema []apiDocsResponseSchemaField `json:"response_schema"`
+	Method              string                       `json:"method"`
+	Path                string                       `json:"path"`
+	Name                string                       `json:"name"`
+	Desc                string                       `json:"desc"`
+	Auth                bool                         `json:"auth"`
+	AuthProfile         string                       `json:"auth_profile"`
+	SessionRequirement  string                       `json:"session_requirement"`
+	RequestPayloadMode  string                       `json:"request_payload_mode"`
+	ResponsePayloadMode string                       `json:"response_payload_mode"`
+	Params              []apiDocsParam               `json:"params"`
+	Response            json.RawMessage              `json:"response"`
+	ResponseSchema      []apiDocsResponseSchemaField `json:"response_schema"`
 }
 
 type apiDocsErrorCodeGroup struct {
@@ -57,16 +61,22 @@ type apiDocsErrorCode struct {
 }
 
 type apiDocsParam struct {
-	Name     string `json:"name"`
-	Type     string `json:"type"`
-	Required bool   `json:"required"`
-	Desc     string `json:"desc"`
+	Name        string `json:"name"`
+	Type        string `json:"type"`
+	Required    bool   `json:"required"`
+	Location    string `json:"location"`
+	Schema      string `json:"schema"`
+	Requirement string `json:"requirement"`
+	Desc        string `json:"desc"`
+	Help        string `json:"help"`
 }
 
 type apiDocsResponseSchemaField struct {
 	Name     string                       `json:"name"`
 	Type     string                       `json:"type"`
 	Required bool                         `json:"required"`
+	Desc     string                       `json:"desc"`
+	Help     string                       `json:"help"`
 	Fields   []apiDocsResponseSchemaField `json:"fields"`
 }
 
@@ -101,6 +111,7 @@ func TestApiDocsContentIsUsable(t *testing.T) {
 			require.Contains(t, []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodDelete}, endpoint.Method, "接口文档 %s method 不合法", routeKey)
 			require.True(t, strings.HasPrefix(endpoint.Path, "/"), "接口文档 %s path 必须以 / 开头", routeKey)
 			require.NotEmpty(t, endpoint.Response, "接口文档 %s 缺少响应示例", routeKey)
+			require.NotEmpty(t, endpoint.ResponseSchema, "接口文档 %s 缺少 response_schema", routeKey)
 			responseExample := apiDocsResponseExampleString(t, endpoint)
 			require.True(t, json.Valid([]byte(responseExample)), "接口文档 %s 响应示例字符串不是合法 JSON: %s", routeKey, responseExample)
 
@@ -108,8 +119,203 @@ func TestApiDocsContentIsUsable(t *testing.T) {
 				require.NotEmpty(t, strings.TrimSpace(param.Name), "接口文档 %s 存在空参数名", routeKey)
 				require.NotEmpty(t, strings.TrimSpace(param.Type), "接口文档 %s 参数 %q 缺少 type", routeKey, param.Name)
 				require.Contains(t, allowedApiDocsParamTypes(), param.Type, "接口文档 %s 参数 %q type 不合法", routeKey, param.Name)
+				require.Contains(t, []string{"header", "query", "path", "body"}, param.Location, "接口文档 %s 参数 %q location 不合法", routeKey, param.Name)
+				require.Contains(t, allowedApiDocsResponseSchemaTypes(), param.Schema, "接口文档 %s 参数 %q schema 不合法", routeKey, param.Name)
+				require.Contains(t, []string{"required", "conditional", "optional"}, param.Requirement, "接口文档 %s 参数 %q requirement 不合法", routeKey, param.Name)
 				require.NotEmpty(t, strings.TrimSpace(param.Desc), "接口文档 %s 参数 %q 缺少 desc", routeKey, param.Name)
 			}
+			requireResponseSchemaDescriptions(t, endpoint.ResponseSchema, "")
+		}
+	}
+}
+
+func TestClientBootstrapDocumentationMetadata(t *testing.T) {
+	t.Parallel()
+
+	resp := loadApiDocsResponse(t)
+	var bootstrap *apiDocsEndpoint
+	for _, group := range resp.Groups {
+		for index := range group.Endpoints {
+			endpoint := &group.Endpoints[index]
+			if endpoint.Method == http.MethodGet && endpoint.Path == "/public/client/config" {
+				bootstrap = endpoint
+				break
+			}
+		}
+	}
+
+	require.NotNil(t, bootstrap, "接口文档缺少获取应用配置")
+	require.Equal(t, "client_bootstrap", bootstrap.AuthProfile)
+	require.Equal(t, "none", bootstrap.SessionRequirement)
+	require.Equal(t, "plain", bootstrap.RequestPayloadMode)
+	require.Equal(t, "plain", bootstrap.ResponsePayloadMode)
+	require.Len(t, bootstrap.Params, 5)
+	for _, param := range bootstrap.Params {
+		require.Equal(t, "header", param.Location, "配置接口参数 %s 必须声明为 header", param.Name)
+		require.Equal(t, "string", param.Schema, "配置接口参数 %s 必须声明 schema", param.Name)
+		require.Equal(t, "required", param.Requirement, "配置接口参数 %s 必须声明为必填", param.Name)
+		require.NotEmpty(t, param.Help, "配置接口参数 %s 必须声明帮助说明", param.Name)
+	}
+	requireResponseSchemaDescriptions(t, bootstrap.ResponseSchema, "")
+}
+
+func TestApiDocsPayloadModesFollowProductionProtocol(t *testing.T) {
+	t.Parallel()
+
+	for _, endpoint := range documentedApiEndpoints(t) {
+		expectedMode := "plain"
+		if strings.HasPrefix(endpoint.Path, "/client/") {
+			expectedMode = "encrypted"
+		}
+		require.Equal(t, expectedMode, endpoint.RequestPayloadMode, "接口文档 %s %s 请求协议标注不正确", endpoint.Method, endpoint.Path)
+		require.Equal(t, expectedMode, endpoint.ResponsePayloadMode, "接口文档 %s %s 响应协议标注不正确", endpoint.Method, endpoint.Path)
+	}
+}
+
+func TestClientVersionDocumentationUsesBusinessFieldDescriptions(t *testing.T) {
+	t.Parallel()
+
+	for _, endpoint := range documentedApiEndpoints(t) {
+		if endpoint.Method != http.MethodGet || endpoint.Path != "/client/version" {
+			continue
+		}
+		for _, field := range endpoint.ResponseSchema {
+			if field.Name != "data" {
+				continue
+			}
+			for _, child := range field.Fields {
+				if child.Name == "has_update" {
+					require.Equal(t, "是否有可用更新", child.Desc)
+					return
+				}
+			}
+		}
+	}
+
+	require.Fail(t, "缺少版本字段", "接口文档未包含 GET /client/version 的 data.has_update 字段")
+}
+
+func TestGeneratedResponseDescriptionsHumanizeKnownFieldNames(t *testing.T) {
+	t.Parallel()
+
+	require.Equal(t, "应用状态", responseFieldDescription("app_status"))
+	require.Equal(t, "当前状态", responseFieldDescription("status"))
+}
+
+func TestStructuredResponseSchemasIncludeProtocolDescriptions(t *testing.T) {
+	t.Parallel()
+
+	for _, endpoint := range documentedApiEndpoints(t) {
+		if len(endpoint.ResponseSchema) == 0 {
+			continue
+		}
+
+		for _, name := range []string{"code", "message", "data"} {
+			for _, field := range endpoint.ResponseSchema {
+				if field.Name != name {
+					continue
+				}
+				require.NotEmpty(t, field.Desc, "接口文档 %s %s 协议字段 %s 缺少说明", endpoint.Method, endpoint.Path, name)
+				require.NotEmpty(t, field.Help, "接口文档 %s %s 协议字段 %s 缺少帮助说明", endpoint.Method, endpoint.Path, name)
+			}
+		}
+	}
+}
+
+func TestClientLoginResponseSchemaIncludesFieldDescriptions(t *testing.T) {
+	t.Parallel()
+
+	requireClientSessionResponseSchemaDescriptions(t, "/client/login")
+}
+
+func TestClientTrialLoginResponseSchemaIncludesFieldDescriptions(t *testing.T) {
+	t.Parallel()
+
+	requireClientSessionResponseSchemaDescriptions(t, "/client/trial-login")
+}
+
+func TestClientRegistrationResponseSchemaIncludesFieldDescriptions(t *testing.T) {
+	t.Parallel()
+
+	requireClientSessionResponseSchemaDescriptions(t, "/client/register")
+}
+
+func TestClientSessionSupportingResponseSchemasIncludeFieldDescriptions(t *testing.T) {
+	t.Parallel()
+
+	for _, path := range []string{"/client/captcha-config", "/client/captcha", "/client/verify", "/client/user"} {
+		requireDocumentedResponseSchemaDescriptions(t, http.MethodGet, path)
+	}
+}
+
+func TestClientHeartbeatResponseSchemaIncludesFieldDescriptions(t *testing.T) {
+	t.Parallel()
+
+	requireDocumentedResponseSchemaDescriptions(t, http.MethodPost, "/client/heartbeat")
+}
+
+func TestClientAccessDecisionResponseSchemaIncludesFieldDescriptions(t *testing.T) {
+	t.Parallel()
+
+	requireDocumentedResponseSchemaDescriptions(t, http.MethodPost, "/client/access/decision")
+}
+
+func TestClientLicenseStatusResponseSchemaIncludesFieldDescriptions(t *testing.T) {
+	t.Parallel()
+
+	requireDocumentedResponseSchemaDescriptions(t, http.MethodGet, "/client/license/status")
+}
+
+func TestClientAccountCheckResponseSchemaIncludesFieldDescriptions(t *testing.T) {
+	t.Parallel()
+
+	requireDocumentedResponseSchemaDescriptions(t, http.MethodPost, "/client/account/check")
+}
+
+func TestClientAccountQueryResponseSchemaIncludesFieldDescriptions(t *testing.T) {
+	t.Parallel()
+
+	requireDocumentedResponseSchemaDescriptions(t, http.MethodPost, "/client/query/account")
+}
+
+func TestClientCardCheckResponseSchemaIncludesFieldDescriptions(t *testing.T) {
+	t.Parallel()
+
+	requireDocumentedResponseSchemaDescriptions(t, http.MethodPost, "/client/card/check")
+}
+
+func requireClientSessionResponseSchemaDescriptions(t *testing.T, path string) {
+	t.Helper()
+	requireDocumentedResponseSchemaDescriptions(t, http.MethodPost, path)
+}
+
+func requireDocumentedResponseSchemaDescriptions(t *testing.T, method, path string) {
+	t.Helper()
+
+	for _, endpoint := range documentedApiEndpoints(t) {
+		if endpoint.Method == method && endpoint.Path == path {
+			requireResponseSchemaDescriptions(t, endpoint.ResponseSchema, "")
+			return
+		}
+	}
+
+	require.Failf(t, "缺少接口", "接口文档未包含 %s %s", method, path)
+}
+
+func requireResponseSchemaDescriptions(t *testing.T, fields []apiDocsResponseSchemaField, prefix string) {
+	t.Helper()
+	for _, field := range fields {
+		fieldPath := field.Name
+		if prefix != "" {
+			fieldPath = prefix + "." + field.Name
+		}
+		require.NotEmpty(t, field.Desc, "配置接口响应字段 %s 缺少说明", fieldPath)
+		require.NotEmpty(t, field.Help, "配置接口响应字段 %s 缺少帮助说明", fieldPath)
+		require.False(t, strings.HasPrefix(field.Desc, "当前接口返回的"), "接口文档响应字段 %s 使用了占位说明", fieldPath)
+		require.False(t, strings.HasPrefix(field.Desc, "接口返回字段："), "接口文档响应字段 %s 使用了占位说明", fieldPath)
+		require.NotEqual(t, field.Name, field.Desc, "接口文档响应字段 %s 尚未提供可读说明", fieldPath)
+		if len(field.Fields) > 0 {
+			requireResponseSchemaDescriptions(t, field.Fields, fieldPath)
 		}
 	}
 }
@@ -1668,6 +1874,9 @@ func assertApiDocsResponseSchemaValueType(t *testing.T, endpoint apiDocsEndpoint
 	t.Helper()
 
 	routeKey := endpoint.Method + " " + endpoint.Path
+	if value == nil {
+		return
+	}
 	switch schema.Type {
 	case "array":
 		items, ok := value.([]interface{})
