@@ -10,6 +10,7 @@ import (
 	"hexlm/database/models"
 	"hexlm/internal/kit"
 
+	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
 
@@ -17,6 +18,7 @@ var (
 	ErrInvalidWebhookProvider       = errors.New("invalid webhook provider")
 	ErrWebhookDeliveryNotReplayable = errors.New("webhook delivery is not replayable")
 	ErrInvalidWebhookRetryPolicy    = errors.New("invalid webhook retry policy")
+	ErrWebhookDeliveryClaimLost     = errors.New("webhook delivery claim lost")
 )
 
 const MaxWebhookDeliveryAttempts = 3
@@ -33,6 +35,7 @@ const (
 const (
 	SystemWebhookDeliveryCheckInterval = 5 * time.Second
 	SystemWebhookDeliveryBatchSize     = 20
+	SystemWebhookDeliveryClaimTTL      = 2 * time.Minute
 )
 
 type SystemWebhookDeliveryScheduler struct {
@@ -464,22 +467,65 @@ func (s *SystemWebhookService) ProcessPendingDeliveries(limit int) ([]models.Web
 	now := time.Now()
 	var deliveries []models.WebhookDelivery
 	if err := s.db.Where(
-		"status = ? OR (status = ? AND (next_retry_at IS NULL OR next_retry_at <= ?))",
+		"status = ? OR (status = ? AND (next_retry_at IS NULL OR next_retry_at <= ?)) OR (status = ? AND (claim_expires_at IS NULL OR claim_expires_at <= ?))",
 		models.WebhookDeliveryStatusPending,
 		models.WebhookDeliveryStatusRetrying,
+		now,
+		models.WebhookDeliveryStatusProcessing,
 		now,
 	).Order("created_at ASC").Limit(limit).Find(&deliveries).Error; err != nil {
 		return nil, err
 	}
 
+	processedDeliveries := make([]models.WebhookDelivery, 0, len(deliveries))
 	for i := range deliveries {
-		processed, err := s.processDelivery(deliveries[i], now)
+		claimed, claimedByThisInstance, err := s.claimDelivery(deliveries[i], now)
 		if err != nil {
 			return nil, err
 		}
-		deliveries[i] = processed
+		if !claimedByThisInstance {
+			continue
+		}
+		processed, err := s.processDelivery(claimed, now)
+		if errors.Is(err, ErrWebhookDeliveryClaimLost) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		processedDeliveries = append(processedDeliveries, processed)
 	}
-	return deliveries, nil
+	return processedDeliveries, nil
+}
+
+func (s *SystemWebhookService) claimDelivery(delivery models.WebhookDelivery, now time.Time) (models.WebhookDelivery, bool, error) {
+	claimToken := uuid.NewString()
+	claimExpiresAt := now.Add(SystemWebhookDeliveryClaimTTL)
+	result := s.db.Model(&models.WebhookDelivery{}).Where(
+		"delivery_id = ? AND (status = ? OR (status = ? AND (next_retry_at IS NULL OR next_retry_at <= ?)) OR (status = ? AND (claim_expires_at IS NULL OR claim_expires_at <= ?)))",
+		delivery.DeliveryID,
+		models.WebhookDeliveryStatusPending,
+		models.WebhookDeliveryStatusRetrying,
+		now,
+		models.WebhookDeliveryStatusProcessing,
+		now,
+	).Updates(map[string]interface{}{
+		"status":           models.WebhookDeliveryStatusProcessing,
+		"claim_token":      claimToken,
+		"claimed_at":       now,
+		"claim_expires_at": claimExpiresAt,
+	})
+	if result.Error != nil {
+		return delivery, false, result.Error
+	}
+	if result.RowsAffected == 0 {
+		return delivery, false, nil
+	}
+	delivery.Status = models.WebhookDeliveryStatusProcessing
+	delivery.ClaimToken = claimToken
+	delivery.ClaimedAt = &now
+	delivery.ClaimExpiresAt = &claimExpiresAt
+	return delivery, true, nil
 }
 
 func (s *SystemWebhookService) processDelivery(delivery models.WebhookDelivery, now time.Time) (models.WebhookDelivery, error) {
@@ -499,6 +545,9 @@ func (s *SystemWebhookService) processDelivery(delivery models.WebhookDelivery, 
 		"request_summary":       result.RequestSummary,
 		"response_status":       result.StatusCode,
 		"response_body_excerpt": result.ResponseBodyExcerpt,
+		"claim_token":           "",
+		"claimed_at":            nil,
+		"claim_expires_at":      nil,
 	}
 	if dispatchErr == nil && result.Success {
 		values["status"] = models.WebhookDeliveryStatusSuccess
@@ -516,8 +565,17 @@ func (s *SystemWebhookService) processDelivery(delivery models.WebhookDelivery, 
 			values["next_retry_at"] = &nextRetry
 		}
 	}
-	if err := s.db.Model(&delivery).Updates(values).Error; err != nil {
-		return delivery, err
+	update := s.db.Model(&models.WebhookDelivery{}).Where(
+		"delivery_id = ? AND status = ? AND claim_token = ?",
+		delivery.DeliveryID,
+		models.WebhookDeliveryStatusProcessing,
+		delivery.ClaimToken,
+	).Updates(values)
+	if update.Error != nil {
+		return delivery, update.Error
+	}
+	if update.RowsAffected == 0 {
+		return delivery, ErrWebhookDeliveryClaimLost
 	}
 	if err := s.db.Where("delivery_id = ?", delivery.DeliveryID).First(&delivery).Error; err != nil {
 		return delivery, err

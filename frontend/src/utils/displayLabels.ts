@@ -62,6 +62,7 @@ export function getWebhookDeliveryStatusLabel(value: string | null | undefined):
   return labelFrom(value, {
     failed: '失败',
     pending: '待发送',
+    processing: '投递中',
     retrying: '重试中',
     success: '成功'
   }, '未知状态')

@@ -32,10 +32,11 @@ const (
 )
 
 const (
-	WebhookDeliveryStatusPending  = "pending"
-	WebhookDeliveryStatusSuccess  = "success"
-	WebhookDeliveryStatusFailed   = "failed"
-	WebhookDeliveryStatusRetrying = "retrying"
+	WebhookDeliveryStatusPending    = "pending"
+	WebhookDeliveryStatusSuccess    = "success"
+	WebhookDeliveryStatusFailed     = "failed"
+	WebhookDeliveryStatusRetrying   = "retrying"
+	WebhookDeliveryStatusProcessing = "processing"
 )
 
 // WebhookChannel stores a system-level outbound notification channel.
@@ -110,6 +111,10 @@ type WebhookDelivery struct {
 	Attempts    int        `gorm:"default:0" json:"attempts"`
 	NextRetryAt *time.Time `json:"next_retry_at"`
 	SentAt      *time.Time `json:"sent_at"`
+
+	ClaimToken     string     `gorm:"size:36;column:claim_token;index" json:"-"`
+	ClaimedAt      *time.Time `gorm:"column:claimed_at" json:"-"`
+	ClaimExpiresAt *time.Time `gorm:"column:claim_expires_at;index" json:"-"`
 
 	RequestSummary      string `gorm:"type:text" json:"request_summary"`
 	ResponseStatus      int    `gorm:"default:0" json:"response_status"`

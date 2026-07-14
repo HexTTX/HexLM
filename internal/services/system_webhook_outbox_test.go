@@ -277,6 +277,72 @@ func TestSystemWebhookServiceProcessPendingDeliveriesUsesChannelRetryLimit(t *te
 	require.Equal(t, 2, stored.Attempts)
 }
 
+func TestSystemWebhookServiceClaimsDeliveryOnceAcrossInstances(t *testing.T) {
+	db := setupSystemWebhookServiceTestDB(t)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	sqlDB.SetMaxOpenConns(1)
+
+	channel := models.WebhookChannel{ChannelID: "webhook-claim", Name: "Claim", Provider: models.WebhookProviderGeneric, Enabled: true, Status: models.WebhookChannelStatusActive, MinLevel: models.WebhookLevelInfo, ConfigJSON: `{"url":"https://example.test"}`}
+	require.NoError(t, db.Create(&channel).Error)
+	delivery := models.WebhookDelivery{DeliveryID: "delivery-claim", ChannelID: channel.ChannelID, EventType: "system.claim", Level: models.WebhookLevelInfo, Status: models.WebhookDeliveryStatusPending, PayloadJSON: `{"event_type":"system.claim","level":"info","title":"Claim","message":"claimed"}`}
+	require.NoError(t, db.Create(&delivery).Error)
+
+	firstDispatcher := &stubWebhookDispatcher{}
+	secondDispatcher := &stubWebhookDispatcher{}
+	firstService := NewSystemWebhookService(db)
+	firstService.SetDispatcher(firstDispatcher)
+	secondService := NewSystemWebhookService(db)
+	secondService.SetDispatcher(secondDispatcher)
+
+	start := make(chan struct{})
+	errs := make(chan error, 2)
+	go func() {
+		<-start
+		_, err := firstService.ProcessPendingDeliveries(1)
+		errs <- err
+	}()
+	go func() {
+		<-start
+		_, err := secondService.ProcessPendingDeliveries(1)
+		errs <- err
+	}()
+	close(start)
+	require.NoError(t, <-errs)
+	require.NoError(t, <-errs)
+
+	require.Equal(t, 1, len(firstDispatcher.events)+len(secondDispatcher.events))
+	var stored models.WebhookDelivery
+	require.NoError(t, db.Where("delivery_id = ?", delivery.DeliveryID).First(&stored).Error)
+	require.Equal(t, models.WebhookDeliveryStatusSuccess, stored.Status)
+	require.Empty(t, stored.ClaimToken)
+	require.Nil(t, stored.ClaimedAt)
+	require.Nil(t, stored.ClaimExpiresAt)
+}
+
+func TestSystemWebhookServiceReclaimsExpiredDeliveryLease(t *testing.T) {
+	db := setupSystemWebhookServiceTestDB(t)
+	service := NewSystemWebhookService(db)
+	dispatcher := &stubWebhookDispatcher{}
+	service.SetDispatcher(dispatcher)
+
+	channel := models.WebhookChannel{ChannelID: "webhook-reclaim", Name: "Reclaim", Provider: models.WebhookProviderGeneric, Enabled: true, Status: models.WebhookChannelStatusActive, MinLevel: models.WebhookLevelInfo, ConfigJSON: `{"url":"https://example.test"}`}
+	require.NoError(t, db.Create(&channel).Error)
+	expiredAt := time.Now().Add(-time.Minute)
+	delivery := models.WebhookDelivery{DeliveryID: "delivery-reclaim", ChannelID: channel.ChannelID, EventType: "system.reclaim", Level: models.WebhookLevelInfo, Status: models.WebhookDeliveryStatusProcessing, PayloadJSON: `{"event_type":"system.reclaim","level":"info","title":"Reclaim","message":"reclaimed"}`, ClaimToken: "expired-worker", ClaimedAt: &expiredAt, ClaimExpiresAt: &expiredAt}
+	require.NoError(t, db.Create(&delivery).Error)
+
+	processed, err := service.ProcessPendingDeliveries(1)
+	require.NoError(t, err)
+	require.Len(t, processed, 1)
+	require.Len(t, dispatcher.events, 1)
+
+	var stored models.WebhookDelivery
+	require.NoError(t, db.Where("delivery_id = ?", delivery.DeliveryID).First(&stored).Error)
+	require.Equal(t, models.WebhookDeliveryStatusSuccess, stored.Status)
+	require.Empty(t, stored.ClaimToken)
+}
+
 func TestWebhookRetryDelayUsesChannelPolicy(t *testing.T) {
 	channel := models.WebhookChannel{}
 	require.Equal(t, time.Minute, webhookRetryDelay(channel, 1))

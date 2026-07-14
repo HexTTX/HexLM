@@ -2871,7 +2871,7 @@ func BuildApiDocs() gin.H {
 				endpoint("DELETE", "/api/v1/system/webhooks/:id", "删除网络钩子渠道", "删除指定系统级网络钩子渠道", true, mergeParams(adminAuthHeader, idPathParam), `{"message":"删除成功"}`),
 				endpoint("GET", "/api/v1/system/webhook-deliveries", "获取网络钩子投递日志", "分页获取系统级网络钩子投递日志", true, mergeParams(adminAuthHeader, pagingQueryParams, []gin.H{
 					{"name": "channel_id", "type": "query", "required": false, "desc": "渠道 ID"},
-					{"name": "status", "type": "query", "required": false, "desc": "投递状态，如 pending/success/failed/retrying"},
+					{"name": "status", "type": "query", "required": false, "desc": "投递状态，如 pending/processing/success/failed/retrying"},
 					{"name": "level", "type": "query", "required": false, "desc": "通知级别"},
 					{"name": "event_type", "type": "query", "required": false, "desc": "事件类型"},
 				}), `{"total":1,"items":[{"delivery_id":"del_001","created_at":"2026-07-06T10:00:00Z","updated_at":"2026-07-06T10:01:00Z","channel_id":"wh_001","event_type":"system.alert","level":"critical","status":"failed","attempts":3,"next_retry_at":null,"sent_at":null,"request_summary":"POST https://example.test/webhook","response_status":504,"response_body_excerpt":"timeout","error_message":"timeout"}]}`),
