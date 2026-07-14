@@ -46,6 +46,8 @@ docker compose --env-file .env -f deploy/compose/docker-compose.local.yml logs -
 
 SQLite 轻量部署仍默认使用进程内缓存，`.env.sqlite.example` 显式设置 `REDIS_REQUIRED=false`。这适合单实例低并发场景；当需要多实例、跨机器一致性或持续高在线时，应迁移到 MySQL Compose 并启用 Redis 必需模式。
 
+SQLite 轻量部署的环境示例将 `QUEUE_WORKERS` 设为 `1`，让告警、Webhook 和登录日志等后台任务不与请求路径争抢单核 CPU。需要更高后台吞吐时，可按实际 CPU 核数提高该值。
+
 ```bash
 cp deploy/env/.env.sqlite.example .env
 docker compose --env-file .env -f deploy/compose/docker-compose.sqlite.yml up -d

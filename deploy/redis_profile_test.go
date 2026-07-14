@@ -50,6 +50,11 @@ func TestEnvironmentExamplesSeparateRedisProductionAndSQLiteFallback(t *testing.
 	require.NotContains(t, sqliteEnv, "REDIS_REQUIRED=true")
 }
 
+func TestSQLiteEnvironmentUsesOneBackgroundWorker(t *testing.T) {
+	sqliteEnv := readText(t, "env/.env.sqlite.example")
+	require.Contains(t, sqliteEnv, "QUEUE_WORKERS=1")
+}
+
 func TestDeploymentDocsDescribeRedisBackedMySQLProfile(t *testing.T) {
 	deployment := readText(t, "../docs/DEPLOYMENT.md")
 	require.Contains(t, deployment, "MySQL Compose 默认启动 Redis")
