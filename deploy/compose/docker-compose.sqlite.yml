@@ -1,6 +1,20 @@
 name: hexlm-sqlite
 
 services:
+  dbmigrate:
+    image: ${HEXLM_IMAGE:-ghcr.io/hexttx/hexlm:latest}
+    profiles: ["migration"]
+    restart: "no"
+    entrypoint: ["/app/dbmigrate"]
+    env_file:
+      - ../../.env
+    environment:
+      CONFIG_PATH: ${CONFIG_PATH:-/app/runtime/config.yaml}
+      DB_TYPE: sqlite
+      DB_PATH: ${DB_PATH:-data/hexlm.db}
+    volumes:
+      - hexlm-sqlite-runtime:/app/runtime
+
   hexlm:
     image: ${HEXLM_IMAGE:-ghcr.io/hexttx/hexlm:latest}
     container_name: hexlm-sqlite

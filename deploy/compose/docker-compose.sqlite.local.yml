@@ -1,6 +1,23 @@
 name: hexlm-sqlite-local
 
 services:
+  dbmigrate:
+    build:
+      context: ../..
+      dockerfile: Dockerfile
+    image: hexlm:sqlite-local
+    profiles: ["migration"]
+    restart: "no"
+    entrypoint: ["/app/dbmigrate"]
+    env_file:
+      - ../../.env
+    environment:
+      CONFIG_PATH: ${CONFIG_PATH:-/app/runtime/config.yaml}
+      DB_TYPE: sqlite
+      DB_PATH: ${DB_PATH:-data/hexlm.db}
+    volumes:
+      - hexlm-sqlite-local-runtime:/app/runtime
+
   hexlm:
     build:
       context: ../..

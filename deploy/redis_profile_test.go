@@ -132,6 +132,30 @@ func TestComposeProfilesPassProxyBoundaryEnvironment(t *testing.T) {
 	}
 }
 
+func TestComposeProfilesProvideExplicitMigrationJob(t *testing.T) {
+	for _, path := range []string{
+		"compose/docker-compose.yml",
+		"compose/docker-compose.local.yml",
+		"compose/docker-compose.sqlite.yml",
+		"compose/docker-compose.sqlite.local.yml",
+	} {
+		t.Run(path, func(t *testing.T) {
+			compose := readCompose(t, path)
+			services := compose["services"].(map[string]interface{})
+			migration, ok := services["dbmigrate"]
+			require.True(t, ok, "compose profile must provide a migration job")
+			job := migration.(map[string]interface{})
+
+			require.Equal(t, []interface{}{"migration"}, job["profiles"])
+			require.Equal(t, []interface{}{"/app/dbmigrate"}, job["entrypoint"])
+			require.Equal(t, "no", job["restart"])
+			require.NotEmpty(t, job["volumes"])
+			env := job["environment"].(map[string]interface{})
+			require.NotEmpty(t, env["DB_TYPE"])
+		})
+	}
+}
+
 func readCompose(t *testing.T, path string) map[string]interface{} {
 	t.Helper()
 	content := readText(t, path)

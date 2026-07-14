@@ -1,6 +1,30 @@
 name: hexlm
 
 services:
+  dbmigrate:
+    image: ${HEXLM_IMAGE:-ghcr.io/hexttx/hexlm:latest}
+    profiles: ["migration"]
+    restart: "no"
+    entrypoint: ["/app/dbmigrate"]
+    env_file:
+      - ../../.env
+    environment:
+      CONFIG_PATH: ${CONFIG_PATH:-/app/runtime/config.yaml}
+      DB_TYPE: mysql
+      DB_HOST: mysql
+      DB_PORT: 3306
+      DB_USERNAME: ${DB_USERNAME:-hexlm}
+      DB_PASSWORD: ${DB_PASSWORD:-hexlm-change-me}
+      DB_NAME: ${DB_NAME:-hexlm}
+      DB_CHARSET: ${DB_CHARSET:-utf8mb4}
+    volumes:
+      - hexlm-runtime:/app/runtime
+    depends_on:
+      mysql:
+        condition: service_healthy
+    networks:
+      - hexlm-net
+
   hexlm:
     image: ${HEXLM_IMAGE:-ghcr.io/hexttx/hexlm:latest}
     container_name: hexlm

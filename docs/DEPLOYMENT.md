@@ -99,11 +99,11 @@ docker compose --env-file .env -f deploy/compose/docker-compose.local.yml logs -
 
 升级前建议备份数据库和运行配置。不要在未确认备份可用前删除命名卷或运行态数据目录。
 
-如果目标版本包含 `database/core/migrations` 下的新增 SQL 迁移，先在目标数据库上执行：
+如果目标版本包含 `database/core/migrations` 下的新增 SQL 迁移，先完成备份，再通过对应 Compose profile 执行：
 
 ```bash
-go run ./internal/tools/dbmigrate -check
-go run ./internal/tools/dbmigrate
+docker compose --env-file .env -f deploy/compose/docker-compose.sqlite.yml --profile migration run --rm dbmigrate --check
+docker compose --env-file .env -f deploy/compose/docker-compose.sqlite.yml --profile migration run --rm dbmigrate
 ```
 
 `000002_unique_order_payment_no.sql` 会为非空 `orders.payment_no` 增加唯一约束；若历史库存在重复支付流水号，需要先清理重复数据后再迁移。
@@ -146,8 +146,8 @@ sqlite3 data/hexlm.db ".backup 'data/backups/hexlm-before-db-migration.db'"
 4. 对目标数据库执行版本化迁移检查和迁移：
 
 ```bash
-go run ./internal/tools/dbmigrate -check
-go run ./internal/tools/dbmigrate
+docker compose --env-file .env -f deploy/compose/docker-compose.yml --profile migration run --rm dbmigrate --check
+docker compose --env-file .env -f deploy/compose/docker-compose.yml --profile migration run --rm dbmigrate
 ```
 
 5. 使用经过人工审查的数据导出/导入方案迁移业务数据。不要在生产库上直接运行未演练的自动转换脚本。

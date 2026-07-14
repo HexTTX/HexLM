@@ -17,7 +17,8 @@ COPY --from=frontend /src/frontend/dist/ ./frontend/dist/
 ADD --checksum=sha256:cabf0493883e94015da95ce9ef22b514d9494eb47f66b22942c7710c5d6720be \
 	https://raw.githubusercontent.com/lionsoul2014/ip2region/82a73fa60d8c/data/ip2region_v4.xdb \
 	assets/ip2region.xdb
-RUN CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH:-amd64} go build -trimpath -ldflags="-s -w" -o /out/hexlm .
+RUN CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH:-amd64} go build -trimpath -ldflags="-s -w" -o /out/hexlm . \
+	&& CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH:-amd64} go build -trimpath -ldflags="-s -w" -o /out/dbmigrate ./internal/tools/dbmigrate
 
 FROM alpine:3.22 AS runtime
 RUN apk add --no-cache ca-certificates tzdata \
@@ -26,6 +27,7 @@ RUN apk add --no-cache ca-certificates tzdata \
 
 WORKDIR /app
 COPY --from=builder /out/hexlm /app/hexlm
+COPY --from=builder /out/dbmigrate /app/dbmigrate
 COPY --from=builder /src/assets /app/assets
 COPY deploy/config/config.example.yaml /app/config.example.yaml
 RUN mkdir -p /app/runtime/data /app/runtime/logs /app/runtime/uploads /app/runtime/downloads \
