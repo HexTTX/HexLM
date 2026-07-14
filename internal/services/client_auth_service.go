@@ -1763,6 +1763,16 @@ func (s *ClientAuthService) CreateRegisterLog(input RegisterLogInput) error {
 	return s.db.Create(&registerLog).Error
 }
 
+// CountSuccessfulRegistrationsByIP counts successful registrations since the
+// supplied boundary for one application and client IP.
+func (s *ClientAuthService) CountSuccessfulRegistrationsByIP(appID, ip string, since time.Time) (int64, error) {
+	var count int64
+	err := s.db.Model(&models.RegisterLog{}).
+		Where("app_id = ? AND ip = ? AND status = ? AND created_at >= ?", appID, ip, "success", since).
+		Count(&count).Error
+	return count, err
+}
+
 // CreateLoginLog 创建客户端登录日志。
 func (s *ClientAuthService) CreateLoginLog(input LoginLogInput) error {
 	queued, err := enqueueClientLoginLogTask(input)

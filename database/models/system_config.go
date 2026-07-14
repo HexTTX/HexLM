@@ -55,6 +55,7 @@ const (
 	ConfigLoginCaptchaLockIPWindowSeconds     = "login_captcha_lock_ip_window_seconds"
 	ConfigLoginCaptchaLockIPMaxFails          = "login_captcha_lock_ip_max_fails"
 	ConfigLoginCaptchaLockIPLockSeconds       = "login_captcha_lock_ip_lock_seconds"
+	ConfigRegistrationIPDailyLimit            = "registration_ip_daily_limit"
 )
 
 // SMS 服务商

@@ -223,6 +223,21 @@ func TestClientRegisterRejectsWeakPassword(t *testing.T) {
 	require.Zero(t, count)
 }
 
+func TestCheckRegistrationIPDailyLimitCountsSuccessfulLogsOnly(t *testing.T) {
+	db, _, _, _ := setupClientAuthTestEnv(t)
+	now := time.Date(2026, 7, 15, 12, 0, 0, 0, time.Local)
+	require.NoError(t, db.Create(&models.SystemConfig{Key: models.ConfigRegistrationIPDailyLimit, Value: "1", Category: "security"}).Error)
+	require.NoError(t, db.Create(&models.RegisterLog{AppID: "app-registration-limit", IP: "198.51.100.40", Status: "success", CreatedAt: now.Add(-time.Hour)}).Error)
+	require.NoError(t, db.Create(&models.RegisterLog{AppID: "app-registration-limit", IP: "198.51.100.40", Status: "failed", CreatedAt: now.Add(-time.Hour)}).Error)
+
+	allowed, message := checkRegistrationIPDailyLimit("app-registration-limit", "198.51.100.40", now)
+	require.False(t, allowed)
+	require.Equal(t, "该IP今日注册次数已达上限", message)
+
+	allowed, message = checkRegistrationIPDailyLimit("app-registration-limit", "198.51.100.41", now)
+	require.True(t, allowed, message)
+}
+
 func TestClientAccountLoginUsesServiceAndKeepsResponseShape(t *testing.T) {
 	db, app, user, oldSession := setupClientAuthTestEnv(t)
 

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"hexlm/database/models"
 	"hexlm/internal/kit"
 	"hexlm/internal/middleware"
 	"hexlm/internal/services"
@@ -31,6 +32,22 @@ const clientRegisterRateLimitBurst = 1
 
 func clientRegisterRateLimit() (time.Duration, int) {
 	return time.Minute, clientRegisterRateLimitBurst
+}
+
+func checkRegistrationIPDailyLimit(appID, ip string, now time.Time) (bool, string) {
+	limit := getIntConfigValue(models.ConfigRegistrationIPDailyLimit, 0)
+	if limit <= 0 || appID == "" || ip == "" {
+		return true, ""
+	}
+	dayStart := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+	count, err := serviceProvider().ClientAuth().CountSuccessfulRegistrationsByIP(appID, ip, dayStart)
+	if err != nil {
+		return false, "注册风控检查失败"
+	}
+	if count >= int64(limit) {
+		return false, "该IP今日注册次数已达上限"
+	}
+	return true, ""
 }
 
 // ClientRegister 客户端用户注册
@@ -67,6 +84,10 @@ func ClientRegister(c *gin.Context) {
 	rate, burst := clientRegisterRateLimit()
 	allowed, errMsg := checkRateLimit(c, rate, burst)
 	if !allowed {
+		kit.RateLimitedWithMessage(c, errMsg)
+		return
+	}
+	if allowed, errMsg := checkRegistrationIPDailyLimit(app.AppID, c.ClientIP(), time.Now()); !allowed {
 		kit.RateLimitedWithMessage(c, errMsg)
 		return
 	}
