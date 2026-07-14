@@ -1,6 +1,9 @@
 package bootstrap
 
 import (
+	"os"
+	"strconv"
+	"strings"
 	"time"
 
 	"hexlm/api"
@@ -8,6 +11,51 @@ import (
 
 	"github.com/gin-gonic/gin"
 )
+
+const (
+	defaultClientPublicRate  = time.Second
+	defaultClientPublicBurst = 60
+	defaultClientAuthRate    = 500 * time.Millisecond
+	defaultClientAuthBurst   = 20
+	maxPressureTestRate      = 1000
+	maxPressureTestBurst     = 20000
+)
+
+func clientPublicRateLimit() (time.Duration, int) {
+	return clientRouteRateLimit(defaultClientPublicRate, defaultClientPublicBurst)
+}
+
+func clientAuthRateLimit() (time.Duration, int) {
+	return clientRouteRateLimit(defaultClientAuthRate, defaultClientAuthBurst)
+}
+
+func clientRouteRateLimit(defaultRate time.Duration, defaultBurst int) (time.Duration, int) {
+	if !isPressureTestMode() {
+		return defaultRate, defaultBurst
+	}
+
+	rps, err := strconv.Atoi(os.Getenv("PRESSURE_TEST_CLIENT_RATE"))
+	if err != nil || rps <= 0 {
+		return defaultRate, defaultBurst
+	}
+	if rps > maxPressureTestRate {
+		rps = maxPressureTestRate
+	}
+
+	burst := rps * 20
+	if configuredBurst, err := strconv.Atoi(os.Getenv("PRESSURE_TEST_CLIENT_BURST")); err == nil && configuredBurst > 0 {
+		burst = configuredBurst
+	}
+	if burst > maxPressureTestBurst {
+		burst = maxPressureTestBurst
+	}
+
+	return time.Second / time.Duration(rps), burst
+}
+
+func isPressureTestMode() bool {
+	return strings.EqualFold(strings.TrimSpace(os.Getenv("APP_ENV")), "pressure_test")
+}
 
 // registerClientRoutes 注册客户端 SDK 调用的 /client/* 路由
 //
@@ -20,7 +68,8 @@ func registerClientRoutes(r *gin.Engine) {
 	clientPublic := r.Group("/client")
 	// 组级 IP 限流作为纵深防御：在应用认证之前拦截批量滥用，
 	// 敏感端点（登录/注册/查询等）仍保留各自更严格的 per-endpoint 限流。
-	clientPublic.Use(middleware.GlobalRateLimitMiddleware(1*time.Second, 60))
+	clientPublicRate, clientPublicBurst := clientPublicRateLimit()
+	clientPublic.Use(middleware.GlobalRateLimitMiddleware(clientPublicRate, clientPublicBurst))
 	clientPublic.Use(middleware.LocaleMiddleware())
 	clientPublic.Use(middleware.ClientAuth(), middleware.ResponseEncryption())
 	{
@@ -63,7 +112,8 @@ func registerClientRoutes(r *gin.Engine) {
 	// 需要会话认证的接口
 	clientAuth := r.Group("/client")
 	clientAuth.Use(middleware.LocaleMiddleware())
-	clientAuth.Use(middleware.GlobalRateLimitMiddleware(500*time.Millisecond, 20))
+	clientAuthRate, clientAuthBurst := clientAuthRateLimit()
+	clientAuth.Use(middleware.GlobalRateLimitMiddleware(clientAuthRate, clientAuthBurst))
 	clientAuth.Use(middleware.ClientAuth(), middleware.SessionAuth(), middleware.ResponseEncryption())
 	{
 		clientAuth.POST("/logout", api.ClientLogout)

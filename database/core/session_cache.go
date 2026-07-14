@@ -2,6 +2,7 @@ package core
 
 import (
 	"encoding/json"
+	"errors"
 	"time"
 
 	"hexlm/database/models"
@@ -48,14 +49,20 @@ func GetSessionByToken(token string) (*models.Session, error) {
 	return &session, nil
 }
 
-// UpdateSessionCache 更新会话缓存（心跳时调用）
-func UpdateSessionCache(session *models.Session) {
-	if Cache != nil {
-		cacheKey := SessionCachePrefix + session.SessionToken
-		if data, err := json.Marshal(session); err == nil {
-			Cache.Set(cacheKey, string(data), SessionCacheTTL)
-		}
+// UpdateSessionCache 更新会话缓存（心跳时调用）。
+func UpdateSessionCache(session *models.Session) error {
+	if session == nil {
+		return errors.New("session is required")
 	}
+	if Cache == nil {
+		return nil
+	}
+
+	data, err := json.Marshal(session)
+	if err != nil {
+		return err
+	}
+	return Cache.Set(SessionCachePrefix+session.SessionToken, string(data), SessionCacheTTL)
 }
 
 // DeleteSessionCache 删除会话缓存（登出时调用）

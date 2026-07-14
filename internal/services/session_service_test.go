@@ -468,8 +468,11 @@ func TestSessionServiceProcessHeartbeatThrottlesDatabaseRefreshWhenCacheAvailabl
 	}
 	require.NoError(t, db.Create(user).Error)
 	require.NoError(t, db.Create(session).Error)
+	persistedAt, err := json.Marshal(previousHeartbeat.UTC().Format(time.RFC3339Nano))
+	require.NoError(t, err)
+	require.NoError(t, cache.Set(heartbeatPersistKey(session), string(persistedAt), heartbeatPersistCacheTTL))
 
-	_, err := service.ProcessHeartbeat(app, session, user, "10.0.0.9", now)
+	_, err = service.ProcessHeartbeat(app, session, user, "10.0.0.9", now)
 	require.NoError(t, err)
 
 	var storedSession models.Session
@@ -517,8 +520,64 @@ func TestSessionServiceProcessHeartbeatPersistsAfterThrottleWindowDespiteCacheRe
 
 	var storedSession models.Session
 	require.NoError(t, db.Where("session_id = ?", session.SessionID).First(&storedSession).Error)
-	require.True(t, storedSession.LastHeartbeatAt.Equal(initialHeartbeat.Add(2*time.Minute)))
-	require.Equal(t, "10.0.0.11", storedSession.IP)
+	require.True(t, storedSession.LastHeartbeatAt.Equal(initialHeartbeat.Add(time.Minute)))
+	require.Equal(t, "10.0.0.10", storedSession.IP)
+
+	_, err = service.ProcessHeartbeat(app, session, user, "10.0.0.12", initialHeartbeat.Add(3*time.Minute))
+	require.NoError(t, err)
+	require.NoError(t, db.Where("session_id = ?", session.SessionID).First(&storedSession).Error)
+	require.True(t, storedSession.LastHeartbeatAt.Equal(initialHeartbeat.Add(3*time.Minute)))
+	require.Equal(t, "10.0.0.12", storedSession.IP)
+}
+
+func TestSessionServiceProcessHeartbeatPersistsAcrossRequestScopedServices(t *testing.T) {
+	db := setupSessionServiceTestDB(t)
+	core.Cache = &recordingCache{}
+
+	initialHeartbeat := time.Date(2026, 5, 6, 10, 0, 0, 0, time.UTC)
+	app := &models.App{AppID: "app-heartbeat-request-scope", BillingMode: "points", HeartbeatInterval: 60}
+	user := &models.LicenseUser{
+		UserID:        "user-heartbeat-request-scope",
+		AppID:         app.AppID,
+		Username:      "heartbeat_request_scope_user",
+		Status:        models.UserStatusActive,
+		BalancePoints: 10,
+	}
+	session := &models.Session{
+		SessionID:       "session-heartbeat-request-scope",
+		AppID:           app.AppID,
+		UserID:          user.UserID,
+		SessionToken:    "token-heartbeat-request-scope",
+		Status:          models.SessionStatusOnline,
+		LastHeartbeatAt: initialHeartbeat,
+	}
+	require.NoError(t, db.Create(user).Error)
+	require.NoError(t, db.Create(session).Error)
+
+	for _, heartbeatAt := range []time.Time{
+		initialHeartbeat.Add(30 * time.Second),
+		initialHeartbeat.Add(time.Minute),
+		initialHeartbeat.Add(90 * time.Second),
+	} {
+		_, err := NewSessionService(db).ProcessHeartbeat(app, session, user, "10.0.1.1", heartbeatAt)
+		require.NoError(t, err)
+	}
+
+	var storedSession models.Session
+	require.NoError(t, db.Where("session_id = ?", session.SessionID).First(&storedSession).Error)
+	require.True(t, storedSession.LastHeartbeatAt.Equal(initialHeartbeat.Add(30*time.Second)),
+		"heartbeat persistence must survive request-scoped SessionService instances")
+
+	_, err := NewSessionService(db).ProcessHeartbeat(app, session, user, "10.0.1.2", initialHeartbeat.Add(150*time.Second))
+	require.NoError(t, err)
+	require.NoError(t, db.Where("session_id = ?", session.SessionID).First(&storedSession).Error)
+	require.True(t, storedSession.LastHeartbeatAt.Equal(initialHeartbeat.Add(150*time.Second)))
+}
+
+func TestHeartbeatPersistIntervalPreservesProductionWriteBudget(t *testing.T) {
+	require.Equal(t, 2*time.Minute, heartbeatPersistInterval(&models.App{HeartbeatInterval: 60}))
+	require.Equal(t, time.Minute, heartbeatPersistInterval(&models.App{HeartbeatInterval: 10}))
+	require.Equal(t, 5*time.Minute, heartbeatPersistInterval(&models.App{HeartbeatInterval: 300}))
 }
 
 func TestSessionServiceProcessHeartbeatReturnsAdaptiveNextHeartbeat(t *testing.T) {

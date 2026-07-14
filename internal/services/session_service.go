@@ -1,10 +1,10 @@
 package services
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
-	"sync"
 	"time"
 
 	"hexlm/config"
@@ -23,7 +23,11 @@ var (
 	ErrSessionUnbindQuotaExhausted = errors.New("unbind quota exhausted")
 )
 
-const maxHeartbeatPersistInterval = 5 * time.Minute
+const (
+	maxHeartbeatPersistInterval = 5 * time.Minute
+	heartbeatPersistCachePrefix = "session:heartbeat:persisted:"
+	heartbeatPersistCacheTTL    = 2 * maxHeartbeatPersistInterval
+)
 
 type SessionAuthFailure string
 
@@ -42,8 +46,7 @@ const (
 
 // SessionService 会话服务
 type SessionService struct {
-	db                        *gorm.DB
-	heartbeatPersistedAtByKey sync.Map
+	db *gorm.DB
 }
 
 // NewSessionService 创建会话服务实例。允许注入 DB，便于测试和后续迁移；无参时使用默认 DB。
@@ -679,9 +682,9 @@ func (s *SessionService) ProcessHeartbeat(app *models.App, session *models.Sessi
 	previousHeartbeat := session.LastHeartbeatAt
 	session.LastHeartbeatAt = now
 	session.IP = clientIP
-	core.UpdateSessionCache(session)
+	cacheRefreshErr := core.UpdateSessionCache(session)
 
-	shouldPersistHeartbeat := s.shouldPersistHeartbeat(app, session, previousHeartbeat, now)
+	shouldPersistHeartbeat := cacheRefreshErr != nil || s.shouldPersistHeartbeat(app, session, previousHeartbeat, now)
 	if shouldPersistHeartbeat {
 		if updateErr := s.db.Model(session).Updates(map[string]interface{}{
 			"last_heartbeat_at": now,
@@ -701,36 +704,27 @@ func (s *SessionService) ProcessHeartbeat(app *models.App, session *models.Sessi
 }
 
 func (s *SessionService) shouldPersistHeartbeat(app *models.App, session *models.Session, previousHeartbeat, now time.Time) bool {
-	if core.Cache == nil || previousHeartbeat.IsZero() {
+	if core.Cache == nil || session == nil || previousHeartbeat.IsZero() {
 		return true
 	}
 
-	key := heartbeatPersistKey(session)
-	if key == "" {
-		return now.Sub(previousHeartbeat) >= heartbeatPersistInterval(app)
+	lastPersistedAt, err := heartbeatPersistedAt(session)
+	if err != nil || lastPersistedAt.IsZero() {
+		return true
 	}
-
-	lastPersisted, ok := s.heartbeatPersistedAtByKey.Load(key)
-	if !ok {
-		s.heartbeatPersistedAtByKey.Store(key, previousHeartbeat)
-		return now.Sub(previousHeartbeat) >= heartbeatPersistInterval(app)
-	}
-
-	lastPersistedAt, ok := lastPersisted.(time.Time)
-	if !ok || lastPersistedAt.IsZero() {
-		s.heartbeatPersistedAtByKey.Store(key, previousHeartbeat)
-		return now.Sub(previousHeartbeat) >= heartbeatPersistInterval(app)
-	}
-
 	return now.Sub(lastPersistedAt) >= heartbeatPersistInterval(app)
 }
 
 func (s *SessionService) recordHeartbeatPersisted(session *models.Session, persistedAt time.Time) {
-	key := heartbeatPersistKey(session)
-	if key == "" || persistedAt.IsZero() {
+	if core.Cache == nil || persistedAt.IsZero() {
 		return
 	}
-	s.heartbeatPersistedAtByKey.Store(key, persistedAt)
+
+	encoded, err := json.Marshal(persistedAt.UTC().Format(time.RFC3339Nano))
+	if err != nil {
+		return
+	}
+	_ = core.Cache.Set(heartbeatPersistKey(session), string(encoded), heartbeatPersistCacheTTL)
 }
 
 func heartbeatPersistKey(session *models.Session) string {
@@ -738,9 +732,30 @@ func heartbeatPersistKey(session *models.Session) string {
 		return ""
 	}
 	if session.SessionID != "" {
-		return session.SessionID
+		return heartbeatPersistCachePrefix + session.SessionID
 	}
-	return session.SessionToken
+	if session.SessionToken == "" {
+		return ""
+	}
+	return heartbeatPersistCachePrefix + session.SessionToken
+}
+
+func heartbeatPersistedAt(session *models.Session) (time.Time, error) {
+	key := heartbeatPersistKey(session)
+	if key == "" {
+		return time.Time{}, errors.New("heartbeat persistence key is required")
+	}
+
+	raw, err := core.Cache.Get(key)
+	if err != nil {
+		return time.Time{}, err
+	}
+
+	var encoded string
+	if err := json.Unmarshal([]byte(raw), &encoded); err != nil {
+		return time.Time{}, err
+	}
+	return time.Parse(time.RFC3339Nano, encoded)
 }
 
 func recommendedVerifyInterval(nextHeartbeat int) int {

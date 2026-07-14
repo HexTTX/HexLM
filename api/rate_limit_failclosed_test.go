@@ -46,6 +46,26 @@ func TestCheckRateLimitFailClosedWhenUninitialized(t *testing.T) {
 	}
 }
 
+func TestCheckRateLimitDoesNotBypassEndpointProtectionInPressureTestMode(t *testing.T) {
+	t.Setenv("APP_ENV", "pressure_test")
+	t.Setenv("PRESSURE_TEST_CLIENT_RATE", "200")
+
+	oldLogger := kit.Logger
+	oldLimiter := kit.GlobalRateLimiter
+	t.Cleanup(func() {
+		kit.Logger = oldLogger
+		kit.GlobalRateLimiter = oldLimiter
+	})
+	kit.Logger = zap.NewNop()
+	kit.GlobalRateLimiter = nil
+
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	c.Request = httptest.NewRequest(http.MethodGet, "/", nil)
+
+	allowed, _ := checkRateLimit(c, time.Second, 1)
+	require.False(t, allowed, "压测模式不得绕过端点级限流的 fail-closed 保护")
+}
+
 // GlobalRateLimitMiddleware 在限流器未初始化时应 fail-closed。
 func TestGlobalRateLimitMiddlewareFailClosedWhenUninitialized(t *testing.T) {
 	gin.SetMode(gin.TestMode)
