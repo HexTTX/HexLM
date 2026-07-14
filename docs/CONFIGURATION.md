@@ -58,7 +58,7 @@ MySQL 和 PostgreSQL Docker Compose 默认启动 Redis，并设置 `REDIS_ENABLE
 
 | 变量 | 说明 |
 | --- | --- |
-| `DB_TYPE` | 显式数据库类型，`mysql`、`postgres` / `postgresql` 或 `sqlite`；类型名会自动忽略大小写和首尾空格 |
+| `DB_TYPE` | 数据库类型，`mysql`、`postgres` / `postgresql`、`sqlite` 或 `auto`；类型名会自动忽略大小写和首尾空格 |
 | `DB_HOST` | MySQL 或 PostgreSQL 主机 |
 | `DB_PORT` | MySQL 或 PostgreSQL 端口 |
 | `DB_USERNAME` | MySQL 或 PostgreSQL 应用用户 |
@@ -69,7 +69,7 @@ MySQL 和 PostgreSQL Docker Compose 默认启动 Redis，并设置 `REDIS_ENABLE
 | `DB_AUTO_MIGRATE` | 启动时是否自动迁移表结构 |
 | `DB_AUTO_SEED` | 启动时是否自动写入种子数据 |
 
-数据库不会在显式类型连接失败后静默切换到其他后端。连接池配置支持 profile 默认值。`max_idle_conns`、`max_open_conns`、`conn_max_lifetime`、`conn_max_idle_time` 为 0 或缺省时，SQLite 轻量模式使用 `1/1/2h/10m`，MySQL/PostgreSQL 服务端数据库使用 `10/25/30m/5m`。只要配置文件显式写入正数，程序会保留用户配置，不用 profile 覆盖。SQLite 还支持 `sqlite_max_open_conns`，用于单独限制 SQLite 写者并发。
+设置为 `auto` 时，启动会按 MySQL（3306）、PostgreSQL（5432）、SQLite 的顺序探测；探测成功的驱动会写入当前进程配置。显式类型连接失败时不会静默切换后端。连接池配置支持 profile 默认值。`max_idle_conns`、`max_open_conns`、`conn_max_lifetime`、`conn_max_idle_time` 为 0 或缺省时，SQLite 轻量模式使用 `1/1/2h/10m`，MySQL/PostgreSQL 服务端数据库使用 `10/25/30m/5m`。只要配置文件显式写入正数，程序会保留用户配置，不用 profile 覆盖。SQLite 还支持 `sqlite_max_open_conns`，用于单独限制 SQLite 写者并发。
 
 ## 密钥配置
 

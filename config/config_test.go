@@ -134,6 +134,7 @@ func TestNormalizeDatabaseTypeAcceptsAliasesAndWhitespace(t *testing.T) {
 		"postgresql": "postgres",
 		"":           "sqlite",
 		" SQLite ":   "sqlite",
+		" AUTO ":     "auto",
 	}
 	for input, want := range tests {
 		require.Equal(t, want, NormalizeDatabaseType(input), input)

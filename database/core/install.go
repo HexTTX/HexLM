@@ -75,7 +75,12 @@ func DetectInstallStatus() (bool, string) {
 	}
 
 	dbCfg := config.GetDatabaseConfig()
-	switch config.NormalizeDatabaseType(dbCfg.Type) {
+	resolvedCfg, err := ResolveDatabaseConfig(dbCfg)
+	if err != nil {
+		return false, "数据库连接失败"
+	}
+	dbCfg = resolvedCfg
+	switch dbCfg.Type {
 	case "sqlite":
 		if dbCfg.Path == "" {
 			return false, "SQLite 数据库路径未配置"

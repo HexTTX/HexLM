@@ -208,7 +208,7 @@ Common environment variables:
 | `APP_ENV` | Runtime environment, such as `production` |
 | `SERVER_HOST` | HTTP host used inside the container or process |
 | `SERVER_PORT` | HTTP port used inside the container or process |
-| `DB_TYPE` | Explicit database type: `mysql`, `postgres` / `postgresql`, or `sqlite`; names are normalized for case and surrounding whitespace |
+| `DB_TYPE` | Database type: `mysql`, `postgres` / `postgresql`, `sqlite`, or `auto`; names are normalized for case and surrounding whitespace |
 | `DB_HOST` | MySQL or PostgreSQL host |
 | `DB_PORT` | MySQL or PostgreSQL port |
 | `DB_USERNAME` | MySQL or PostgreSQL application user |

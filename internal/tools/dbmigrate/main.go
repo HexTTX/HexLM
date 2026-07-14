@@ -18,7 +18,11 @@ func main() {
 		log.Fatalf("load config failed: %v", err)
 	}
 
-	db, err := core.OpenDatabaseWithConfig(config.GetDatabaseConfig())
+	dbCfg, err := core.ResolveDatabaseConfig(config.GetDatabaseConfig())
+	if err != nil {
+		log.Fatalf("resolve database failed: %v", err)
+	}
+	db, err := core.OpenDatabaseWithConfig(dbCfg)
 	if err != nil {
 		log.Fatalf("open database failed: %v", err)
 	}
@@ -27,7 +31,7 @@ func main() {
 		defer sqlDB.Close()
 	}
 
-	driver := config.GetDatabaseType()
+	driver := dbCfg.Type
 	if *checkOnly {
 		if err := core.CheckVersionedMigrationStatus(db, driver); err != nil {
 			log.Fatalf("migration check failed: %v", err)

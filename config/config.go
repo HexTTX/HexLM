@@ -753,6 +753,8 @@ func NormalizeDatabaseType(dbType string) string {
 		return "mysql"
 	case "postgres", "postgresql":
 		return "postgres"
+	case "auto":
+		return "auto"
 	default:
 		return strings.ToLower(strings.TrimSpace(dbType))
 	}

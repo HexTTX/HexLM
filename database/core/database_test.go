@@ -89,6 +89,37 @@ func TestOpenDatabaseWithConfigNormalizesDatabaseType(t *testing.T) {
 	require.NotContains(t, err.Error(), "unsupported database type")
 }
 
+func TestResolveDatabaseConfigAutoFallsBackToSQLite(t *testing.T) {
+	cfg := config.DatabaseConfig{
+		Type:     "auto",
+		Host:     "127.0.0.1",
+		Port:     1,
+		Username: "hexlm",
+		Name:     "hexlm",
+		Path:     filepath.Join(t.TempDir(), "auto.db"),
+	}
+
+	resolved, err := ResolveDatabaseConfig(cfg)
+	require.NoError(t, err)
+	require.Equal(t, "sqlite", resolved.Type)
+}
+
+func TestOpenDatabaseWithConfigAutoFallsBackToSQLite(t *testing.T) {
+	db, err := OpenDatabaseWithConfig(config.DatabaseConfig{
+		Type:     "auto",
+		Host:     "127.0.0.1",
+		Port:     1,
+		Username: "hexlm",
+		Name:     "hexlm",
+		Path:     filepath.Join(t.TempDir(), "auto-open.db"),
+	})
+	require.NoError(t, err)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	defer sqlDB.Close()
+	require.NoError(t, sqlDB.Ping())
+}
+
 func TestDetectInstallStatusRecognizesPostgresConfig(t *testing.T) {
 	oldConfigData := config.ConfigData
 	oldConfigPath := config.ConfigPath

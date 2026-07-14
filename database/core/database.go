@@ -140,6 +140,10 @@ func GetSlowQueryStats() map[string]interface{} {
 func InitDatabase() error {
 	var err error
 	dbCfg := config.GetDatabaseConfig()
+	dbCfg, err = ResolveDatabaseConfig(dbCfg)
+	if err != nil {
+		return fmt.Errorf("failed to resolve database configuration: %w", err)
+	}
 	DB, err = OpenDatabaseWithConfig(dbCfg)
 	if err != nil {
 		return fmt.Errorf("failed to connect to database: %w", err)
@@ -340,6 +344,60 @@ func openDatabase() (*gorm.DB, error) {
 	return OpenDatabaseWithConfig(config.GetDatabaseConfig())
 }
 
+// ResolveDatabaseConfig resolves an explicit driver or probes the ordered auto mode.
+func ResolveDatabaseConfig(dbCfg config.DatabaseConfig) (config.DatabaseConfig, error) {
+	dbCfg.Type = config.NormalizeDatabaseType(dbCfg.Type)
+	if dbCfg.Type != "auto" {
+		return dbCfg, nil
+	}
+
+	candidates := []config.DatabaseConfig{
+		func() config.DatabaseConfig {
+			candidate := dbCfg
+			candidate.Type = "mysql"
+			candidate.Port = 3306
+			return candidate
+		}(),
+		func() config.DatabaseConfig {
+			candidate := dbCfg
+			candidate.Type = "postgres"
+			candidate.Port = 5432
+			return candidate
+		}(),
+	}
+
+	for _, candidate := range candidates {
+		probe, err := openDatabaseByType(candidate)
+		if err != nil {
+			continue
+		}
+		sqlDB, err := probe.DB()
+		if err != nil {
+			continue
+		}
+		pingErr := sqlDB.Ping()
+		_ = sqlDB.Close()
+		if pingErr == nil {
+			rememberResolvedDatabaseType(candidate.Type)
+			return candidate, nil
+		}
+	}
+
+	fallback := dbCfg
+	fallback.Type = "sqlite"
+	if fallback.Path == "" {
+		fallback.Path = config.DefaultConfig().Database.Path
+	}
+	rememberResolvedDatabaseType(fallback.Type)
+	return fallback, nil
+}
+
+func rememberResolvedDatabaseType(dbType string) {
+	if config.ConfigData != nil && config.NormalizeDatabaseType(config.ConfigData.Database.Type) == "auto" {
+		config.ConfigData.Database.Type = dbType
+	}
+}
+
 type databasePoolConfig struct {
 	maxIdleConns    int
 	maxOpenConns    int
@@ -464,6 +522,14 @@ func sqliteJournalMode(mode string) string {
 }
 
 func OpenDatabaseWithConfig(dbCfg config.DatabaseConfig) (*gorm.DB, error) {
+	resolved, err := ResolveDatabaseConfig(dbCfg)
+	if err != nil {
+		return nil, err
+	}
+	return openDatabaseByType(resolved)
+}
+
+func openDatabaseByType(dbCfg config.DatabaseConfig) (*gorm.DB, error) {
 	dbCfg.Type = config.NormalizeDatabaseType(dbCfg.Type)
 	switch dbCfg.Type {
 	case "mysql":
