@@ -5,6 +5,15 @@ import Profile from './Profile.vue'
 import { authApi } from '@/lib/axios'
 import { useUserStore } from '@/stores/user'
 
+const toast = {
+  success: vi.fn(),
+  error: vi.fn()
+}
+
+vi.mock('@/composables/useToast', () => ({
+  useToast: () => toast
+}))
+
 vi.mock('@/components/ui/tabs', () => ({
   Tabs: {
     template: '<div><slot /></div>'
@@ -172,6 +181,7 @@ describe('Profile', () => {
     })
     expect(value(wrapper, '#username')).toBe('root')
     expect(wrapper.text()).toContain('基本信息更新成功')
+    expect(toast.success).toHaveBeenCalledWith('基本信息更新成功')
   })
 
   it('shows backend error when saving profile fails', async () => {
@@ -183,6 +193,7 @@ describe('Profile', () => {
     await flushPromises()
 
     expect(wrapper.text()).toContain('用户名已存在')
+    expect(toast.error).toHaveBeenCalledWith('用户名已存在')
   })
 
   it('validates password confirmation before changing password', async () => {
@@ -226,6 +237,7 @@ describe('Profile', () => {
       new_password: 'NewPass123'
     }, { timeout: 5000 })
     expect(wrapper.text()).toContain('密码修改成功，请重新登录')
+    expect(toast.success).toHaveBeenCalledWith('密码修改成功，请重新登录')
 
     await vi.advanceTimersByTimeAsync(1500)
 
@@ -251,6 +263,7 @@ describe('Profile', () => {
       new_password: 'NewPass123'
     }, { timeout: 5000 })
     expect(wrapper.text()).toContain('当前密码错误')
+    expect(toast.error).toHaveBeenCalledWith('当前密码错误')
     expect(value(wrapper, '#old')).toBe('WrongPass123')
     expect(value(wrapper, '#new')).toBe('NewPass123')
 

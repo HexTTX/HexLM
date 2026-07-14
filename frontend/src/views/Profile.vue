@@ -12,8 +12,10 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/comp
 import { CircleHelp, Loader2, User as UserIcon } from 'lucide-vue-next';
 import { validateEmail, validateUsername } from '@/utils/validators';
 import { accountPasswordMaxLength, accountPasswordPolicyHint, validateAccountPassword } from '@/utils/passwordPolicy';
+import { useToast } from '@/composables/useToast';
 
 const userStore = useUserStore();
+const toast = useToast();
 
 const loading = ref(false);
 const saving = ref(false);
@@ -75,8 +77,10 @@ const handleUpdateProfile = async () => {
       email: form.value.email 
     });
     message.value = '基本信息更新成功';
+    toast.success(message.value);
   } catch (error: unknown) {
     message.value = getErrorMessage(error, '更新失败');
+    toast.error(message.value);
   } finally {
     saving.value = false;
   }
@@ -101,12 +105,14 @@ const handleChangePassword = async () => {
       new_password: form.value.newPassword
     }, { timeout: 5000 });
     message.value = '密码修改成功，请重新登录';
+    toast.success(message.value);
     setTimeout(() => {
         userStore.logout();
         window.location.reload();
     }, 1500);
   } catch (error: unknown) {
     message.value = getErrorMessage(error, '密码修改失败');
+    toast.error(message.value);
   } finally {
     saving.value = false;
   }
