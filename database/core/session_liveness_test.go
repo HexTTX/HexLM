@@ -1,0 +1,44 @@
+package core
+
+import (
+	"testing"
+	"time"
+
+	"hexlm/database/models"
+
+	"github.com/glebarez/sqlite"
+	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
+)
+
+func TestCountLiveOnlineSessionsAndExpireStaleSessions(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(&models.App{}, &models.Session{}))
+
+	now := time.Date(2026, 7, 14, 12, 0, 0, 0, time.UTC)
+	staticApp := models.App{AppID: "app-static", UserID: "owner", HeartbeatInterval: 60}
+	adaptiveApp := models.App{AppID: "app-adaptive", UserID: "owner", HeartbeatInterval: 60, AdaptiveHeartbeat: true, MaxHeartbeat: 300}
+	require.NoError(t, db.Create(&staticApp).Error)
+	require.NoError(t, db.Create(&adaptiveApp).Error)
+
+	sessions := []models.Session{
+		{SessionID: "static-live", AppID: staticApp.AppID, UserID: "user-static-live", SessionToken: "token-static-live", Status: models.SessionStatusOnline, LastHeartbeatAt: now.Add(-90 * time.Second)},
+		{SessionID: "static-stale", AppID: staticApp.AppID, UserID: "user-static-stale", SessionToken: "token-static-stale", Status: models.SessionStatusOnline, LastHeartbeatAt: now.Add(-121 * time.Second)},
+		{SessionID: "adaptive-live", AppID: adaptiveApp.AppID, UserID: "user-adaptive-live", SessionToken: "token-adaptive-live", Status: models.SessionStatusOnline, LastHeartbeatAt: now.Add(-9 * time.Minute)},
+		{SessionID: "adaptive-stale", AppID: adaptiveApp.AppID, UserID: "user-adaptive-stale", SessionToken: "token-adaptive-stale", Status: models.SessionStatusOnline, LastHeartbeatAt: now.Add(-11 * time.Minute)},
+	}
+	require.NoError(t, db.Create(&sessions).Error)
+
+	live, err := CountLiveOnlineSessions(db, "sqlite", now)
+	require.NoError(t, err)
+	require.EqualValues(t, 2, live)
+
+	expired, err := ExpireStaleOnlineSessions(db, "sqlite", now)
+	require.NoError(t, err)
+	require.EqualValues(t, 2, expired)
+
+	var offline int64
+	require.NoError(t, db.Model(&models.Session{}).Where("status = ?", models.SessionStatusOffline).Count(&offline).Error)
+	require.EqualValues(t, 2, offline)
+}

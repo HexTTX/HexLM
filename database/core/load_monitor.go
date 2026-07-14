@@ -5,6 +5,9 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"hexlm/config"
+	"hexlm/internal/kit"
 )
 
 // ========== 负载级别定义 ==========
@@ -481,13 +484,16 @@ func StartSessionCountTask() {
 		defer ticker.Stop()
 
 		for range ticker.C {
-			// 统计在线会话数
-			var count int64
-			DB.Model(&struct{}{}).
-				Table("sessions").
-				Joins("INNER JOIN license_users ON sessions.user_id = license_users.user_id AND sessions.app_id = license_users.app_id AND license_users.deleted_at IS NULL").
-				Where("sessions.status = ?", "online").
-				Count(&count)
+			now := time.Now()
+			if _, err := ExpireStaleOnlineSessions(DB, config.GetDatabaseType(), now); err != nil {
+				kit.SugaredLogger.Warnf("expire stale sessions failed: %v", err)
+				continue
+			}
+			count, err := CountLiveOnlineSessions(DB, config.GetDatabaseType(), now)
+			if err != nil {
+				kit.SugaredLogger.Warnf("count live sessions failed: %v", err)
+				continue
+			}
 
 			GetLoadMonitor().SetOnlineSessions(count)
 		}

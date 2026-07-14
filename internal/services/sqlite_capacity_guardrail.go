@@ -161,9 +161,8 @@ func BuildSQLiteCapacitySnapshot(db *gorm.DB, databaseType string, now time.Time
 		return snapshot, errors.New("sqlite capacity snapshot requires database")
 	}
 
-	if err := selectedDB.Model(&models.Session{}).
-		Where("status = ?", models.SessionStatusOnline).
-		Count(&snapshot.OnlineSessions).Error; err != nil {
+	var err error
+	if snapshot.OnlineSessions, err = core.CountLiveOnlineSessions(selectedDB, snapshot.DatabaseType, now); err != nil {
 		return snapshot, err
 	}
 	if err := selectedDB.Model(&models.Session{}).
