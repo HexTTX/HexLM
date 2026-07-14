@@ -58,7 +58,7 @@ func docsEndpoint(method, path, name, desc string, auth bool, params []gin.H, re
 	if strings.HasPrefix(path, "/client/") {
 		payloadMode = "encrypted"
 	}
-	return gin.H{
+	endpoint := gin.H{
 		"method":                method,
 		"path":                  path,
 		"name":                  name,
@@ -70,6 +70,106 @@ func docsEndpoint(method, path, name, desc string, auth bool, params []gin.H, re
 		"request_payload_mode":  payloadMode,
 		"response_payload_mode": payloadMode,
 	}
+	applyEndpointWorkflow(path, endpoint)
+	return endpoint
+}
+
+type endpointWorkflowLink struct {
+	Path  string `json:"path"`
+	Name  string `json:"name"`
+	Label string `json:"label"`
+}
+
+type endpointWorkflow struct {
+	Previous []endpointWorkflowLink `json:"previous,omitempty"`
+	Next     []endpointWorkflowLink `json:"next,omitempty"`
+}
+
+var endpointWorkflowByPath = map[string]endpointWorkflow{
+	"/public/client/config": {
+		Next: []endpointWorkflowLink{
+			{Path: "/client/service/status", Name: "获取服务状态", Label: "检查服务可用性"},
+			{Path: "/client/auth/capabilities", Name: "获取登录能力", Label: "读取登录能力"},
+		},
+	},
+	"/client/service/status": {
+		Previous: []endpointWorkflowLink{{Path: "/public/client/config", Name: "获取客户端配置", Label: "读取启动配置"}},
+		Next:     []endpointWorkflowLink{{Path: "/client/auth/capabilities", Name: "获取登录能力", Label: "读取登录能力"}, {Path: "/client/version", Name: "检查版本更新", Label: "检查更新"}},
+	},
+	"/client/auth/capabilities": {
+		Previous: []endpointWorkflowLink{{Path: "/public/client/config", Name: "获取客户端配置", Label: "读取启动配置"}, {Path: "/client/service/status", Name: "获取服务状态", Label: "确认服务可用"}},
+		Next:     []endpointWorkflowLink{{Path: "/client/register", Name: "用户注册", Label: "注册账户"}, {Path: "/client/trial-login", Name: "试用登录", Label: "创建试用会话"}, {Path: "/client/login", Name: "统一登录", Label: "建立登录会话"}},
+	},
+	"/client/register": {
+		Previous: []endpointWorkflowLink{{Path: "/client/auth/capabilities", Name: "获取登录能力", Label: "确认开放注册"}},
+		Next:     []endpointWorkflowLink{{Path: "/client/login", Name: "统一登录", Label: "使用新账户登录"}},
+	},
+	"/client/trial-login": {
+		Previous: []endpointWorkflowLink{{Path: "/client/auth/capabilities", Name: "获取登录能力", Label: "确认开放试用"}},
+		Next:     []endpointWorkflowLink{{Path: "/client/heartbeat", Name: "心跳保活", Label: "维持试用会话"}, {Path: "/client/license/status", Name: "获取授权状态", Label: "读取试用权益"}},
+	},
+	"/client/login": {
+		Previous: []endpointWorkflowLink{{Path: "/client/auth/capabilities", Name: "获取登录能力", Label: "确认登录方式"}, {Path: "/client/account/check", Name: "账号状态预检", Label: "预检账户状态"}},
+		Next:     []endpointWorkflowLink{{Path: "/client/heartbeat", Name: "心跳保活", Label: "维持登录会话"}, {Path: "/client/verify", Name: "验证会话", Label: "验证当前会话"}, {Path: "/client/license/status", Name: "获取授权状态", Label: "读取授权权益"}},
+	},
+	"/client/account/check": {
+		Next: []endpointWorkflowLink{{Path: "/client/login", Name: "统一登录", Label: "账户可用后登录"}, {Path: "/client/device/switch/check", Name: "设备换绑检查", Label: "设备不匹配时预检换绑"}},
+	},
+	"/client/device/switch/check": {
+		Previous: []endpointWorkflowLink{{Path: "/client/account/check", Name: "账号状态预检", Label: "发现设备不匹配"}},
+		Next:     []endpointWorkflowLink{{Path: "/client/device/switch", Name: "登录前设备换绑", Label: "执行设备换绑"}},
+	},
+	"/client/device/switch": {
+		Previous: []endpointWorkflowLink{{Path: "/client/device/switch/check", Name: "设备换绑检查", Label: "确认可换绑"}},
+		Next:     []endpointWorkflowLink{{Path: "/client/login", Name: "统一登录", Label: "换绑后重新登录"}},
+	},
+	"/client/recharge/preview": {
+		Next: []endpointWorkflowLink{{Path: "/client/recharge", Name: "卡密充值", Label: "确认后执行充值"}},
+	},
+	"/client/recharge": {
+		Previous: []endpointWorkflowLink{{Path: "/client/recharge/preview", Name: "充值前预估", Label: "确认充值内容"}},
+	},
+	"/client/reset/request": {
+		Next: []endpointWorkflowLink{{Path: "/client/reset/send-code", Name: "发送重置验证码", Label: "发送验证码"}, {Path: "/client/reset/verify", Name: "验证找回身份", Label: "使用可用方式验证身份"}},
+	},
+	"/client/reset/send-code": {
+		Previous: []endpointWorkflowLink{{Path: "/client/reset/request", Name: "发起重置请求", Label: "读取可用找回方式"}},
+		Next:     []endpointWorkflowLink{{Path: "/client/reset/verify", Name: "验证找回身份", Label: "提交验证码验证"}},
+	},
+	"/client/reset/verify": {
+		Previous: []endpointWorkflowLink{{Path: "/client/reset/request", Name: "发起重置请求", Label: "选择找回方式"}, {Path: "/client/reset/send-code", Name: "发送重置验证码", Label: "使用验证码验证"}},
+		Next:     []endpointWorkflowLink{{Path: "/client/reset/password", Name: "使用令牌重置密码", Label: "使用重置令牌设置新密码"}},
+	},
+	"/api/shop/precheck": {
+		Next: []endpointWorkflowLink{{Path: "/api/shop/products", Name: "获取商城商品", Label: "读取可购买商品"}, {Path: "/api/shop/channels", Name: "获取商城支付渠道", Label: "读取可用支付渠道"}, {Path: "/api/shop/promotions", Name: "获取商城促销活动", Label: "读取可用促销"}},
+	},
+	"/api/shop/products": {
+		Previous: []endpointWorkflowLink{{Path: "/api/shop/precheck", Name: "商城访问预检", Label: "确认商城可用"}},
+		Next:     []endpointWorkflowLink{{Path: "/api/shop/orders", Name: "创建商城订单", Label: "选择商品后创建订单"}},
+	},
+	"/api/shop/channels": {
+		Previous: []endpointWorkflowLink{{Path: "/api/shop/precheck", Name: "商城访问预检", Label: "确认商城可用"}},
+		Next:     []endpointWorkflowLink{{Path: "/api/shop/orders", Name: "创建商城订单", Label: "选择渠道后创建订单"}},
+	},
+	"/api/shop/promotions": {
+		Previous: []endpointWorkflowLink{{Path: "/api/shop/precheck", Name: "商城访问预检", Label: "确认商城可用"}},
+		Next:     []endpointWorkflowLink{{Path: "/api/shop/orders", Name: "创建商城订单", Label: "提交促销后创建订单"}},
+	},
+	"/api/shop/orders": {
+		Previous: []endpointWorkflowLink{{Path: "/api/shop/products", Name: "获取商城商品", Label: "选择商品"}, {Path: "/api/shop/channels", Name: "获取商城支付渠道", Label: "选择支付渠道"}},
+		Next:     []endpointWorkflowLink{{Path: "/api/shop/orders/:order_no", Name: "查询商城订单", Label: "查询支付状态"}},
+	},
+	"/api/shop/orders/:order_no": {
+		Previous: []endpointWorkflowLink{{Path: "/api/shop/orders", Name: "创建商城订单", Label: "取得订单号"}},
+	},
+}
+
+func applyEndpointWorkflow(path string, endpoint gin.H) {
+	workflow, ok := endpointWorkflowByPath[path]
+	if !ok {
+		return
+	}
+	endpoint["workflow"] = workflow
 }
 
 func docsEndpointWithResponseSchema(method, path, name, desc string, auth bool, params []gin.H, response string, schema []gin.H) gin.H {

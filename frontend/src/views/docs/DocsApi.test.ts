@@ -67,6 +67,11 @@ const docsPayload = {
           auth: true,
           request_payload_mode: 'encrypted',
           response_payload_mode: 'encrypted',
+          workflow: {
+            previous: [
+              { path: '/public/client/config', name: '客户端配置', label: '读取启动配置' }
+            ]
+          },
           params: [
             { name: 'username', type: 'body', required: true, desc: '用户名' },
             { name: 'password', type: 'body', required: true, desc: '密码' }
@@ -469,6 +474,20 @@ describe('DocsApi', () => {
     expect(responseFields.get('table').classes()).toContain('table-fixed')
     expect(wrapper.text()).not.toContain('请求头说明')
     expect(wrapper.text()).not.toContain('签名算法：HMAC-SHA256')
+  })
+
+  it('renders workflow links and navigates to the linked endpoint', async () => {
+    const wrapper = await mountDocsApi()
+
+    await buttonByText(wrapper, '客户端登录').trigger('click')
+
+    const workflow = wrapper.get('[data-testid="docs-api-endpoint-workflow"]')
+    expect(workflow.text()).toContain('前置接口')
+    expect(workflow.text()).toContain('客户端配置')
+
+    await workflow.find('button').trigger('click')
+
+    expect(wrapper.get('[data-testid="docs-api-endpoint-header"]').text()).toContain('获取应用配置')
   })
 
   it('copies endpoint response', async () => {

@@ -23,8 +23,8 @@ import {
 } from '@/components/ui/dialog';
 import {
     Code2, Search, ChevronRight, ChevronDown, Copy, Lock,
-    CheckCircle, AlertCircle, ArrowRight, CircleHelp, Hash, Loader2, MessageSquare,
-    ShieldCheck, CircleDot, Activity, Database, CircleX,
+    CheckCircle, AlertCircle, ArrowLeft, ArrowRight, CircleHelp, Hash, Loader2, MessageSquare,
+    ShieldCheck, CircleDot, Activity, Database, CircleX, GitBranch,
     Edit2, Shuffle, RefreshCw
 } from 'lucide-vue-next';
 import { cn } from '@/lib/utils';
@@ -54,6 +54,17 @@ interface ApiResponseSchemaField {
     fields?: ApiResponseSchemaField[];
 }
 
+interface ApiEndpointWorkflowLink {
+    path: string;
+    name: string;
+    label: string;
+}
+
+interface ApiEndpointWorkflow {
+    previous?: ApiEndpointWorkflowLink[];
+    next?: ApiEndpointWorkflowLink[];
+}
+
 interface ApiEndpoint {
     method: 'GET' | 'POST' | 'PUT' | 'DELETE';
     path: string;
@@ -67,6 +78,7 @@ interface ApiEndpoint {
     params?: ApiParam[];
     response?: string;
     response_schema?: ApiResponseSchemaField[];
+    workflow?: ApiEndpointWorkflow;
 }
 
 type ApiScope = 'client' | 'admin';
@@ -517,6 +529,16 @@ const responseSchemaFields = computed<ApiResponseSchemaRow[]>(() => {
     return flatten(selectedEndpoint.value?.response_schema || []);
 });
 
+const workflowSections = computed(() => {
+    const workflow = selectedEndpoint.value?.workflow;
+    if (!workflow) return [];
+
+    return [
+        { key: 'previous', title: '前置接口', links: workflow.previous || [] },
+        { key: 'next', title: '后续接口', links: workflow.next || [] },
+    ].filter(section => section.links.length > 0);
+});
+
 const requirementLabel = (requirement?: ApiParam['requirement']) => {
     if (requirement === 'conditional') return '条件必填';
     if (requirement === 'optional') return '可选';
@@ -632,6 +654,18 @@ const toggleErrorCodesTab = () => {
 
 const selectEndpoint = (endpoint: ApiEndpoint) => {
     setSelectedEndpoint(endpoint);
+};
+
+const selectWorkflowEndpoint = (path: string) => {
+    for (const group of apiGroups.value) {
+        const endpoint = group.endpoints.find(item => item.path === path);
+        if (!endpoint) continue;
+
+        activeScope.value = group.scope || 'client';
+        activeTab.value = 'endpoints';
+        setSelectedEndpoint(endpoint);
+        return;
+    }
 };
 
 const copyText = (text: string) => {
@@ -830,6 +864,25 @@ onMounted(() => {
                                 <TooltipButton label="复制路径" variant="ghost" size="icon" class="h-7 w-7" @click="copyText(selectedEndpoint.path)">
                                     <Copy class="w-4 h-4" />
                                 </TooltipButton>
+                            </div>
+                            <div v-if="workflowSections.length" data-testid="docs-api-endpoint-workflow" class="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-border/50 pt-3">
+                                <div v-for="section in workflowSections" :key="section.key" :data-testid="`docs-api-workflow-${section.key}`" class="flex flex-wrap items-center gap-1.5">
+                                    <span class="flex items-center gap-1 text-xs text-muted-foreground">
+                                        <GitBranch class="h-3.5 w-3.5" />
+                                        {{ section.title }}
+                                    </span>
+                                    <Button
+                                        v-for="link in section.links"
+                                        :key="link.path"
+                                        variant="outline"
+                                        size="sm"
+                                        class="h-7 max-w-full gap-1 px-2 text-xs"
+                                        @click="selectWorkflowEndpoint(link.path)"
+                                    >
+                                        <component :is="section.key === 'previous' ? ArrowLeft : ChevronRight" class="h-3 w-3 shrink-0" />
+                                        <span class="truncate">{{ link.name }}</span>
+                                    </Button>
+                                </div>
                             </div>
                         </CardContent>
                     </Card>

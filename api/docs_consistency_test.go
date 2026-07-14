@@ -47,6 +47,18 @@ type apiDocsEndpoint struct {
 	Params              []apiDocsParam               `json:"params"`
 	Response            json.RawMessage              `json:"response"`
 	ResponseSchema      []apiDocsResponseSchemaField `json:"response_schema"`
+	Workflow            apiDocsEndpointWorkflow      `json:"workflow"`
+}
+
+type apiDocsEndpointWorkflow struct {
+	Previous []apiDocsEndpointWorkflowLink `json:"previous"`
+	Next     []apiDocsEndpointWorkflowLink `json:"next"`
+}
+
+type apiDocsEndpointWorkflowLink struct {
+	Path  string `json:"path"`
+	Name  string `json:"name"`
+	Label string `json:"label"`
 }
 
 type apiDocsErrorCodeGroup struct {
@@ -158,6 +170,35 @@ func TestClientBootstrapDocumentationMetadata(t *testing.T) {
 		require.NotEmpty(t, param.Help, "配置接口参数 %s 必须声明帮助说明", param.Name)
 	}
 	requireResponseSchemaDescriptions(t, bootstrap.ResponseSchema, "")
+}
+
+func TestApiDocsWorkflowLinksReferenceDocumentedEndpoints(t *testing.T) {
+	t.Parallel()
+
+	endpoints := documentedApiEndpoints(t)
+	byPath := make(map[string]apiDocsEndpoint, len(endpoints))
+	for _, endpoint := range endpoints {
+		byPath[endpoint.Path] = endpoint
+	}
+
+	bootstrap := byPath["/public/client/config"]
+	require.Contains(t, bootstrap.Workflow.Next, apiDocsEndpointWorkflowLink{
+		Path:  "/client/service/status",
+		Name:  "获取服务状态",
+		Label: "检查服务可用性",
+	})
+
+	for _, endpoint := range endpoints {
+		for _, link := range append(endpoint.Workflow.Previous, endpoint.Workflow.Next...) {
+			require.NotEmpty(t, strings.TrimSpace(link.Path), "接口文档 %s %s 存在空流程路径", endpoint.Method, endpoint.Path)
+			require.NotEqual(t, endpoint.Path, link.Path, "接口文档 %s %s 不应关联自身", endpoint.Method, endpoint.Path)
+			require.NotEmpty(t, strings.TrimSpace(link.Label), "接口文档 %s %s 的流程关系 %s 缺少说明", endpoint.Method, endpoint.Path, link.Path)
+
+			target, ok := byPath[link.Path]
+			require.True(t, ok, "接口文档 %s %s 的流程关系指向不存在的接口 %s", endpoint.Method, endpoint.Path, link.Path)
+			require.Equal(t, target.Name, link.Name, "接口文档 %s %s 的流程关系名称与目标接口不一致", endpoint.Method, endpoint.Path)
+		}
+	}
 }
 
 func TestApiDocsPayloadModesFollowProductionProtocol(t *testing.T) {
