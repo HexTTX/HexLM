@@ -73,6 +73,7 @@ func docsEndpoint(method, path, name, desc string, auth bool, params []gin.H, re
 	applyEndpointWorkflow(path, endpoint)
 	applyEndpointErrorGuidance(path, endpoint)
 	applyEndpointExamples(path, endpoint)
+	applyEndpointLifecycle(path, endpoint)
 	return endpoint
 }
 
@@ -98,6 +99,13 @@ type endpointExamples struct {
 	Success     string `json:"success"`
 	Failure     string `json:"failure"`
 	FailureCode int    `json:"failure_code"`
+}
+
+type endpointLifecycle struct {
+	Since              string `json:"since"`
+	Deprecated         bool   `json:"deprecated,omitempty"`
+	DeprecationMessage string `json:"deprecation_message,omitempty"`
+	ReplacementPath    string `json:"replacement_path,omitempty"`
 }
 
 type apiDocFieldConstraint struct {
@@ -332,6 +340,35 @@ func applyEndpointExamples(path string, endpoint gin.H) {
 		return
 	}
 	endpoint["examples"] = examples
+}
+
+var endpointLifecycleByPath = map[string]endpointLifecycle{
+	"/api/v1/system/status": {
+		Since:              "3.4.5",
+		Deprecated:         true,
+		DeprecationMessage: "该聚合状态接口仅为兼容旧版管理端保留；新页面应按刷新频率拆分读取服务状态和系统指标。",
+		ReplacementPath:    "/api/v1/system/services",
+	},
+	"/api/v1/system/metrics": {
+		Since: "3.5.0",
+	},
+	"/api/v1/system/services": {
+		Since: "3.5.0",
+	},
+	"/api/v1/system/accounts": {
+		Since: "3.5.0",
+	},
+	"/client/access/decision": {
+		Since: "3.5.0",
+	},
+}
+
+func applyEndpointLifecycle(path string, endpoint gin.H) {
+	lifecycle, ok := endpointLifecycleByPath[path]
+	if !ok {
+		return
+	}
+	endpoint["lifecycle"] = lifecycle
 }
 
 func docsEndpointWithResponseSchema(method, path, name, desc string, auth bool, params []gin.H, response string, schema []gin.H) gin.H {

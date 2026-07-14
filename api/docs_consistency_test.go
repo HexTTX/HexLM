@@ -50,6 +50,7 @@ type apiDocsEndpoint struct {
 	Workflow            apiDocsEndpointWorkflow        `json:"workflow"`
 	ErrorGuidance       []apiDocsEndpointErrorGuidance `json:"error_guidance"`
 	Examples            apiDocsEndpointExamples        `json:"examples"`
+	Lifecycle           apiDocsEndpointLifecycle       `json:"lifecycle"`
 }
 
 type apiDocsEndpointWorkflow struct {
@@ -74,6 +75,13 @@ type apiDocsEndpointExamples struct {
 	Success     string `json:"success"`
 	Failure     string `json:"failure"`
 	FailureCode int    `json:"failure_code"`
+}
+
+type apiDocsEndpointLifecycle struct {
+	Since              string `json:"since"`
+	Deprecated         bool   `json:"deprecated"`
+	DeprecationMessage string `json:"deprecation_message"`
+	ReplacementPath    string `json:"replacement_path"`
 }
 
 type apiDocsErrorCodeGroup struct {
@@ -288,6 +296,36 @@ func TestApiDocsExposeExecutableExamples(t *testing.T) {
 		require.Contains(t, documentedApiErrorCodes(t), examples.FailureCode, "接口文档 %s %s 的业务拒绝示例引用了未登记状态码 %d", endpoint.Method, endpoint.Path, examples.FailureCode)
 		if examples.Request != "" {
 			require.True(t, json.Valid([]byte(examples.Request)), "接口文档 %s %s 的最小请求示例不是 JSON", endpoint.Method, endpoint.Path)
+		}
+	}
+}
+
+func TestApiDocsExposeEndpointLifecycleMetadata(t *testing.T) {
+	t.Parallel()
+
+	endpoints := documentedApiEndpoints(t)
+	byPath := make(map[string]apiDocsEndpoint, len(endpoints))
+	for _, endpoint := range endpoints {
+		byPath[endpoint.Path] = endpoint
+	}
+
+	status := byPath["/api/v1/system/status"]
+	require.Equal(t, "3.4.5", status.Lifecycle.Since)
+	require.True(t, status.Lifecycle.Deprecated)
+	require.Equal(t, "/api/v1/system/services", status.Lifecycle.ReplacementPath)
+	require.Contains(t, status.Lifecycle.DeprecationMessage, "兼容")
+
+	for _, endpoint := range endpoints {
+		lifecycle := endpoint.Lifecycle
+		if lifecycle.Since == "" && !lifecycle.Deprecated && lifecycle.DeprecationMessage == "" && lifecycle.ReplacementPath == "" {
+			continue
+		}
+		require.NotEmpty(t, strings.TrimSpace(lifecycle.Since), "接口文档 %s %s 的生命周期信息缺少 since", endpoint.Method, endpoint.Path)
+		if lifecycle.Deprecated {
+			require.NotEmpty(t, strings.TrimSpace(lifecycle.DeprecationMessage), "接口文档 %s %s 已废弃但缺少说明", endpoint.Method, endpoint.Path)
+			require.NotEmpty(t, strings.TrimSpace(lifecycle.ReplacementPath), "接口文档 %s %s 已废弃但缺少替代接口", endpoint.Method, endpoint.Path)
+			_, exists := byPath[lifecycle.ReplacementPath]
+			require.True(t, exists, "接口文档 %s %s 的替代接口不存在: %s", endpoint.Method, endpoint.Path, lifecycle.ReplacementPath)
 		}
 	}
 }

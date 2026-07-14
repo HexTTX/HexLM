@@ -89,6 +89,13 @@ interface ApiEndpointExamples {
     failure_code: number;
 }
 
+interface ApiEndpointLifecycle {
+    since: string;
+    deprecated?: boolean;
+    deprecation_message?: string;
+    replacement_path?: string;
+}
+
 interface ApiEndpoint {
     method: 'GET' | 'POST' | 'PUT' | 'DELETE';
     path: string;
@@ -105,6 +112,7 @@ interface ApiEndpoint {
     workflow?: ApiEndpointWorkflow;
     error_guidance?: ApiEndpointErrorGuidance[];
     examples?: ApiEndpointExamples;
+    lifecycle?: ApiEndpointLifecycle;
 }
 
 type ApiScope = 'client' | 'admin';
@@ -566,6 +574,15 @@ const workflowSections = computed(() => {
 });
 
 const endpointErrorGuidance = computed(() => selectedEndpoint.value?.error_guidance || []);
+const lifecycleReplacementEndpoint = computed(() => {
+    const replacementPath = selectedEndpoint.value?.lifecycle?.replacement_path;
+    if (!replacementPath) return null;
+    for (const group of apiGroups.value) {
+        const endpoint = group.endpoints.find(item => item.path === replacementPath);
+        if (endpoint) return endpoint;
+    }
+    return null;
+});
 const activeEndpointExample = ref<'request' | 'success' | 'failure'>('request');
 const endpointExampleTabs = computed(() => {
     const examples = selectedEndpoint.value?.examples;
@@ -877,6 +894,8 @@ onMounted(() => {
                                     {{ endpoint.method }}
                                 </Badge>
                                 <div class="min-w-0 flex-1 text-sm truncate">{{ endpoint.name }}</div>
+                                <Badge v-if="endpoint.lifecycle?.deprecated" variant="outline" class="shrink-0 border-amber-500/30 bg-amber-500/10 text-[9px] text-amber-600">已废弃</Badge>
+                                <Badge v-else-if="endpoint.lifecycle?.since" variant="secondary" class="shrink-0 text-[9px]">v{{ endpoint.lifecycle.since }}</Badge>
                                 <Lock v-if="endpoint.auth" class="w-3 h-3 text-amber-500 shrink-0" />
                             </button>
                         </div>
@@ -923,6 +942,21 @@ onMounted(() => {
                                 <TooltipButton label="复制路径" variant="ghost" size="icon" class="h-7 w-7" @click="copyText(selectedEndpoint.path)">
                                     <Copy class="w-4 h-4" />
                                 </TooltipButton>
+                            </div>
+                            <div v-if="selectedEndpoint.lifecycle?.since" data-testid="docs-api-endpoint-lifecycle" class="mt-3 flex flex-wrap items-center gap-2 border-t border-border/50 pt-3 text-xs text-muted-foreground">
+                                <Badge variant="secondary" class="text-[10px]">始于 v{{ selectedEndpoint.lifecycle.since }}</Badge>
+                                <Badge v-if="selectedEndpoint.lifecycle.deprecated" variant="outline" class="border-amber-500/30 bg-amber-500/10 text-[10px] text-amber-600">已废弃</Badge>
+                                <span v-if="selectedEndpoint.lifecycle.deprecation_message" class="min-w-0 flex-1 leading-5">{{ selectedEndpoint.lifecycle.deprecation_message }}</span>
+                                <Button
+                                    v-if="lifecycleReplacementEndpoint"
+                                    variant="outline"
+                                    size="sm"
+                                    class="h-7 max-w-full gap-1 px-2 text-xs"
+                                    @click="selectWorkflowEndpoint(lifecycleReplacementEndpoint.path)"
+                                >
+                                    <ChevronRight class="h-3 w-3 shrink-0" />
+                                    <span class="truncate">{{ lifecycleReplacementEndpoint.name }}</span>
+                                </Button>
                             </div>
                             <div v-if="workflowSections.length" data-testid="docs-api-endpoint-workflow" class="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-border/50 pt-3">
                                 <div v-for="section in workflowSections" :key="section.key" :data-testid="`docs-api-workflow-${section.key}`" class="flex flex-wrap items-center gap-1.5">

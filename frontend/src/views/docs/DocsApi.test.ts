@@ -93,6 +93,12 @@ const docsPayload = {
           name: '获取版本信息',
           desc: '读取当前客户端版本状态',
           auth: false,
+          lifecycle: {
+            since: '3.5.0',
+            deprecated: true,
+            deprecation_message: '兼容旧版版本查询流程，请改用获取客户端配置。',
+            replacement_path: '/public/client/config'
+          },
           params: [],
           response_schema: [
             { name: 'code', type: 'number', required: true, desc: '业务结果码', help: '100 表示成功。' }
@@ -526,6 +532,20 @@ describe('DocsApi', () => {
     await examples.get('[data-testid="docs-api-example-tab-failure"]').trigger('click')
     expect(examples.text()).toContain('业务拒绝')
     expect(examples.text()).toContain('用户名或密码错误')
+  })
+
+  it('renders lifecycle labels in the endpoint list and detail', async () => {
+    const wrapper = await mountDocsApi()
+
+    expect(wrapper.get('[data-testid="docs-api-sidebar"]').text()).toContain('已废弃')
+
+    await buttonByText(wrapper, '获取版本信息').trigger('click')
+
+    const lifecycle = wrapper.get('[data-testid="docs-api-endpoint-lifecycle"]')
+    expect(lifecycle.text()).toContain('始于 v3.5.0')
+    expect(lifecycle.text()).toContain('已废弃')
+    expect(lifecycle.text()).toContain('兼容旧版版本查询流程')
+    expect(lifecycle.text()).toContain('获取客户端配置')
   })
 
   it('copies endpoint response', async () => {
