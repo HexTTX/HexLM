@@ -686,6 +686,16 @@ func (s *SessionService) ProcessHeartbeat(app *models.App, session *models.Sessi
 
 	shouldPersistHeartbeat := cacheRefreshErr != nil || s.shouldPersistHeartbeat(app, session, previousHeartbeat, now)
 	if shouldPersistHeartbeat {
+		release, acquired := kit.TryAcquireSQLiteWriteAdmission()
+		if !acquired {
+			kit.Logger.Warn("心跳会话持久化因 SQLite 写入繁忙延后",
+				zap.String("session_id", session.SessionID),
+				zap.String("user_id", user.UserID),
+				zap.String("app_id", app.AppID))
+			return result, nil
+		}
+		defer release()
+
 		if updateErr := s.db.Model(session).Updates(map[string]interface{}{
 			"last_heartbeat_at": now,
 			"ip":                clientIP,
