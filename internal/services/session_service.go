@@ -598,10 +598,10 @@ func heartbeatPersistInterval(app *models.App) time.Duration {
 		heartbeatInterval = app.HeartbeatInterval
 	}
 
-	interval := time.Duration(heartbeatInterval*2) * time.Second
-	if interval < time.Minute {
-		interval = time.Minute
-	}
+	// SessionAuth checks the persisted heartbeat before ProcessHeartbeat runs.
+	// Keep the database fallback fresh within one scheduled heartbeat so a cache
+	// miss cannot reach the two-interval session timeout before this handler can run.
+	interval := time.Duration(heartbeatInterval) * time.Second
 	if interval > maxHeartbeatPersistInterval {
 		interval = maxHeartbeatPersistInterval
 	}
