@@ -47,4 +47,7 @@ func SetupMiddleware(r *gin.Engine) {
 			kit.SugaredLogger.Debug("[CSRF] 保护已启用")
 		}
 	}
+
+	// SQLite 轻量部署以快速拒绝写入过载为优先，避免请求堆积等待数据库锁。
+	r.Use(middleware.SQLiteWriteAdmissionMiddleware())
 }

@@ -65,11 +65,16 @@ func TestNginxRegisterRateLimitExampleProtectsBeforeApplication(t *testing.T) {
 	require.Contains(t, nginx, "limit_req_zone $binary_remote_addr zone=hexlm_register:10m rate=1r/m;")
 	require.Contains(t, nginx, "location = /client/register")
 	require.Contains(t, nginx, "limit_req zone=hexlm_register;")
-	require.NotContains(t, nginx, "burst=")
+	require.NotContains(t, nginx, "limit_req zone=hexlm_register burst=")
+	require.Contains(t, nginx, "limit_conn_zone $binary_remote_addr zone=hexlm_per_ip:10m;")
+	require.Contains(t, nginx, "limit_req_zone $binary_remote_addr zone=hexlm_api:10m rate=20r/s;")
+	require.Contains(t, nginx, "limit_conn zone=hexlm_per_ip 10;")
+	require.Contains(t, nginx, "limit_req zone=hexlm_api burst=40 nodelay;")
 	require.Contains(t, nginx, "proxy_set_header X-Real-IP $remote_addr;")
 
 	deployment := readText(t, "../docs/DEPLOYMENT.md")
 	require.Contains(t, deployment, "deploy/nginx/hexlm.conf")
+	require.Contains(t, deployment, "最多 10 个并发连接")
 }
 
 func readCompose(t *testing.T, path string) map[string]interface{} {

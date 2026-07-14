@@ -1,0 +1,72 @@
+package middleware
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"hexlm/config"
+
+	"github.com/gin-gonic/gin"
+	"github.com/stretchr/testify/require"
+)
+
+func TestSQLiteWriteAdmissionRejectsConcurrentWriteWithoutWaiting(t *testing.T) {
+	oldConfig := config.ConfigData
+	config.ConfigData = config.DefaultConfig()
+	config.ConfigData.Database.Type = "sqlite"
+	t.Cleanup(func() { config.ConfigData = oldConfig })
+
+	gin.SetMode(gin.TestMode)
+	releaseFirst := make(chan struct{})
+	firstStarted := make(chan struct{})
+	firstDone := make(chan struct{})
+	router := gin.New()
+	router.Use(SQLiteWriteAdmissionMiddleware())
+	router.POST("/write", func(c *gin.Context) {
+		close(firstStarted)
+		<-releaseFirst
+		c.Status(http.StatusNoContent)
+	})
+
+	go func() {
+		recorder := httptest.NewRecorder()
+		router.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/write", nil))
+		close(firstDone)
+	}()
+	<-firstStarted
+
+	secondRecorder := httptest.NewRecorder()
+	router.ServeHTTP(secondRecorder, httptest.NewRequest(http.MethodPost, "/write", nil))
+	require.Equal(t, http.StatusServiceUnavailable, secondRecorder.Code)
+	require.JSONEq(t, `{"code":503,"message":"SQLite 写入繁忙，请稍后重试"}`, secondRecorder.Body.String())
+
+	close(releaseFirst)
+	<-firstDone
+}
+
+func TestSQLiteWriteAdmissionSkipsReadRequestsAndServerDatabases(t *testing.T) {
+	oldConfig := config.ConfigData
+	config.ConfigData = config.DefaultConfig()
+	t.Cleanup(func() { config.ConfigData = oldConfig })
+
+	for _, tc := range []struct {
+		name   string
+		dbType string
+		method string
+	}{
+		{name: "sqlite read", dbType: "sqlite", method: http.MethodGet},
+		{name: "mysql write", dbType: "mysql", method: http.MethodPost},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			config.ConfigData.Database.Type = tc.dbType
+			router := gin.New()
+			router.Use(SQLiteWriteAdmissionMiddleware())
+			router.Handle(tc.method, "/request", func(c *gin.Context) { c.Status(http.StatusNoContent) })
+
+			recorder := httptest.NewRecorder()
+			router.ServeHTTP(recorder, httptest.NewRequest(tc.method, "/request", nil))
+			require.Equal(t, http.StatusNoContent, recorder.Code)
+		})
+	}
+}

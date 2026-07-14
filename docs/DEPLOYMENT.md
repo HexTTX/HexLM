@@ -54,7 +54,7 @@ docker compose --env-file .env -f deploy/compose/docker-compose.sqlite.yml logs 
 
 ### 反向代理保护
 
-生产环境建议由 Nginx 在进入 Go 服务前限制注册请求。仓库提供 [Nginx 示例](../deploy/nginx/hexlm.conf)：同一来源 IP 对 `POST /client/register` 每分钟仅允许一次，并保留真实客户端 IP 转发头。
+生产环境建议由 Nginx 在进入 Go 服务前限流。仓库提供 [Nginx 示例](../deploy/nginx/hexlm.conf)：每个来源 IP 最多 10 个并发连接，通用 API 限制为每秒 20 次、突发 40 次；`POST /client/register` 额外限制为每分钟仅一次，并保留真实客户端 IP 转发头。
 
 复制到 Nginx 的 `http {}` include 目录后，按实际部署修改上游地址和 `server_name`，再执行 `nginx -t` 与重载。应用层仍会执行同样的注册限流，反向代理配置不能替代应用层保护。
 
