@@ -82,6 +82,13 @@ interface ApiEndpointErrorGuidance {
     action: string;
 }
 
+interface ApiEndpointExamples {
+    request?: string;
+    success: string;
+    failure: string;
+    failure_code: number;
+}
+
 interface ApiEndpoint {
     method: 'GET' | 'POST' | 'PUT' | 'DELETE';
     path: string;
@@ -97,6 +104,7 @@ interface ApiEndpoint {
     response_schema?: ApiResponseSchemaField[];
     workflow?: ApiEndpointWorkflow;
     error_guidance?: ApiEndpointErrorGuidance[];
+    examples?: ApiEndpointExamples;
 }
 
 type ApiScope = 'client' | 'admin';
@@ -558,6 +566,20 @@ const workflowSections = computed(() => {
 });
 
 const endpointErrorGuidance = computed(() => selectedEndpoint.value?.error_guidance || []);
+const activeEndpointExample = ref<'request' | 'success' | 'failure'>('request');
+const endpointExampleTabs = computed(() => {
+    const examples = selectedEndpoint.value?.examples;
+    if (!examples) return [];
+
+    return [
+        examples.request ? { key: 'request' as const, label: '最小请求', content: examples.request } : null,
+        { key: 'success' as const, label: '成功响应', content: examples.success },
+        { key: 'failure' as const, label: `业务拒绝 ${examples.failure_code}`, content: examples.failure },
+    ].filter((tab): tab is { key: 'request' | 'success' | 'failure'; label: string; content: string } => tab !== null && Boolean(tab.content));
+});
+const activeEndpointExampleContent = computed(() =>
+    endpointExampleTabs.value.find(tab => tab.key === activeEndpointExample.value)?.content || endpointExampleTabs.value[0]?.content || ''
+);
 
 const requirementLabel = (requirement?: ApiParam['requirement']) => {
     if (requirement === 'conditional') return '条件必填';
@@ -620,6 +642,7 @@ const setSelectedEndpoint = (endpoint: ApiEndpoint | null) => {
     selectedEndpoint.value = endpoint;
     expandedResponseFields.value = new Set();
     noRequestFieldsExpanded.value = false;
+    activeEndpointExample.value = endpoint?.examples?.request ? 'request' : 'success';
 };
 
 const toggleResponseField = (path: string) => {
@@ -946,6 +969,44 @@ onMounted(() => {
                                     </tbody>
                                 </table>
                             </div>
+                        </CardContent>
+                    </Card>
+
+                    <Card v-if="endpointExampleTabs.length" data-testid="docs-api-endpoint-examples" class="shadow-none border-muted">
+                        <CardContent class="p-4">
+                            <div class="mb-3 flex flex-wrap items-center justify-between gap-3">
+                                <div class="flex items-center gap-2">
+                                    <h4 class="flex items-center font-bold">
+                                        <Code2 class="mr-2 h-4 w-4 text-primary" /> 可复制示例
+                                    </h4>
+                                    <Badge
+                                        v-if="selectedEndpoint.request_payload_mode === 'encrypted'"
+                                        :class="cn('text-[10px]', payloadModeClass(selectedEndpoint.request_payload_mode))"
+                                    >
+                                        加密前业务 JSON
+                                    </Badge>
+                                </div>
+                                <Button variant="outline" size="sm" class="h-7 text-xs" @click="copyText(activeEndpointExampleContent)">
+                                    <Copy class="mr-1 h-3 w-3" /> 复制
+                                </Button>
+                            </div>
+                            <div class="mb-3 flex flex-wrap gap-1 border-b border-border/50 pb-3">
+                                <Button
+                                    v-for="tab in endpointExampleTabs"
+                                    :key="tab.key"
+                                    :data-testid="`docs-api-example-tab-${tab.key}`"
+                                    :variant="activeEndpointExample === tab.key ? 'secondary' : 'ghost'"
+                                    size="sm"
+                                    class="h-7 text-xs"
+                                    @click="activeEndpointExample = tab.key"
+                                >
+                                    {{ tab.label }}
+                                </Button>
+                            </div>
+                            <pre class="min-w-0 overflow-x-auto rounded-lg bg-zinc-950 p-4 font-mono text-sm text-zinc-100"><code>{{ formatJson(activeEndpointExampleContent) }}</code></pre>
+                            <p v-if="selectedEndpoint.request_payload_mode === 'encrypted'" class="mt-2 text-xs leading-5 text-muted-foreground">
+                                发送前需按当前接口协议加密并生成对应请求头，不能将此 JSON 直接作为实发密文。
+                            </p>
                         </CardContent>
                     </Card>
 

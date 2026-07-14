@@ -49,6 +49,7 @@ type apiDocsEndpoint struct {
 	ResponseSchema      []apiDocsResponseSchemaField   `json:"response_schema"`
 	Workflow            apiDocsEndpointWorkflow        `json:"workflow"`
 	ErrorGuidance       []apiDocsEndpointErrorGuidance `json:"error_guidance"`
+	Examples            apiDocsEndpointExamples        `json:"examples"`
 }
 
 type apiDocsEndpointWorkflow struct {
@@ -66,6 +67,13 @@ type apiDocsEndpointErrorGuidance struct {
 	Code      int    `json:"code"`
 	Condition string `json:"condition"`
 	Action    string `json:"action"`
+}
+
+type apiDocsEndpointExamples struct {
+	Request     string `json:"request"`
+	Success     string `json:"success"`
+	Failure     string `json:"failure"`
+	FailureCode int    `json:"failure_code"`
 }
 
 type apiDocsErrorCodeGroup struct {
@@ -254,6 +262,32 @@ func TestApiDocsExposeEndpointErrorGuidance(t *testing.T) {
 			require.Contains(t, documentedCodes, guidance.Code, "接口文档 %s %s 的错误指引引用了未登记状态码 %d", endpoint.Method, endpoint.Path, guidance.Code)
 			require.NotEmpty(t, strings.TrimSpace(guidance.Condition), "接口文档 %s %s 的错误指引 %d 缺少触发条件", endpoint.Method, endpoint.Path, guidance.Code)
 			require.NotEmpty(t, strings.TrimSpace(guidance.Action), "接口文档 %s %s 的错误指引 %d 缺少处理建议", endpoint.Method, endpoint.Path, guidance.Code)
+		}
+	}
+}
+
+func TestApiDocsExposeExecutableExamples(t *testing.T) {
+	t.Parallel()
+
+	login := findDocumentedApiEndpoint(t, http.MethodPost, "/client/login")
+	require.JSONEq(t, `{"authCode":"demo_user","password":"DemoPass123","device_id":"DEVICE-001","client_version":"1.0.0"}`, login.Examples.Request)
+	require.JSONEq(t, `{"code":100,"message":"登录成功","data":{"token":"SESSION_TOKEN"}}`, login.Examples.Success)
+	require.Equal(t, 201, login.Examples.FailureCode)
+	require.JSONEq(t, `{"code":201,"message":"用户名或密码错误","data":{"captcha_required":true}}`, login.Examples.Failure)
+
+	for _, endpoint := range documentedApiEndpoints(t) {
+		examples := endpoint.Examples
+		if examples.Success == "" && examples.Failure == "" && examples.Request == "" {
+			continue
+		}
+		require.NotEmpty(t, strings.TrimSpace(examples.Success), "接口文档 %s %s 的示例缺少成功响应", endpoint.Method, endpoint.Path)
+		require.NotEmpty(t, strings.TrimSpace(examples.Failure), "接口文档 %s %s 的示例缺少业务拒绝响应", endpoint.Method, endpoint.Path)
+		require.NotZero(t, examples.FailureCode, "接口文档 %s %s 的示例缺少业务拒绝状态码", endpoint.Method, endpoint.Path)
+		require.True(t, json.Valid([]byte(examples.Success)), "接口文档 %s %s 的成功响应示例不是 JSON", endpoint.Method, endpoint.Path)
+		require.True(t, json.Valid([]byte(examples.Failure)), "接口文档 %s %s 的业务拒绝响应示例不是 JSON", endpoint.Method, endpoint.Path)
+		require.Contains(t, documentedApiErrorCodes(t), examples.FailureCode, "接口文档 %s %s 的业务拒绝示例引用了未登记状态码 %d", endpoint.Method, endpoint.Path, examples.FailureCode)
+		if examples.Request != "" {
+			require.True(t, json.Valid([]byte(examples.Request)), "接口文档 %s %s 的最小请求示例不是 JSON", endpoint.Method, endpoint.Path)
 		}
 	}
 }

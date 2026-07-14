@@ -75,6 +75,12 @@ const docsPayload = {
           error_guidance: [
             { code: 201, condition: '账号或密码不正确', action: '提示用户核对凭据；连续失败时按响应中的 retry_after 限制重试。' }
           ],
+          examples: {
+            request: '{"authCode":"demo_user","password":"DemoPass123","device_id":"DEVICE-001","client_version":"1.0.0"}',
+            success: '{"code":100,"message":"登录成功","data":{"token":"SESSION_TOKEN"}}',
+            failure: '{"code":201,"message":"用户名或密码错误","data":{"captcha_required":true}}',
+            failure_code: 201
+          },
           params: [
             { name: 'username', type: 'body', required: true, desc: '用户名' },
             { name: 'password', type: 'body', required: true, desc: '密码', constraint: { minimum: 8, maximum: 16, sensitive: true } }
@@ -505,6 +511,21 @@ describe('DocsApi', () => {
     expect(guidance.text()).toContain('201')
     expect(guidance.text()).toContain('账号或密码不正确')
     expect(guidance.text()).toContain('核对凭据')
+  })
+
+  it('renders copyable endpoint examples and labels encrypted request data', async () => {
+    const wrapper = await mountDocsApi()
+
+    await buttonByText(wrapper, '客户端登录').trigger('click')
+
+    const examples = wrapper.get('[data-testid="docs-api-endpoint-examples"]')
+    expect(examples.text()).toContain('最小请求')
+    expect(examples.text()).toContain('加密前业务 JSON')
+    expect(examples.text()).toContain('demo_user')
+
+    await examples.get('[data-testid="docs-api-example-tab-failure"]').trigger('click')
+    expect(examples.text()).toContain('业务拒绝')
+    expect(examples.text()).toContain('用户名或密码错误')
   })
 
   it('copies endpoint response', async () => {

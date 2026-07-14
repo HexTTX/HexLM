@@ -72,6 +72,7 @@ func docsEndpoint(method, path, name, desc string, auth bool, params []gin.H, re
 	}
 	applyEndpointWorkflow(path, endpoint)
 	applyEndpointErrorGuidance(path, endpoint)
+	applyEndpointExamples(path, endpoint)
 	return endpoint
 }
 
@@ -90,6 +91,13 @@ type endpointErrorGuidance struct {
 	Code      int    `json:"code"`
 	Condition string `json:"condition"`
 	Action    string `json:"action"`
+}
+
+type endpointExamples struct {
+	Request     string `json:"request,omitempty"`
+	Success     string `json:"success"`
+	Failure     string `json:"failure"`
+	FailureCode int    `json:"failure_code"`
 }
 
 type apiDocFieldConstraint struct {
@@ -265,6 +273,65 @@ func applyEndpointErrorGuidance(path string, endpoint gin.H) {
 		return
 	}
 	endpoint["error_guidance"] = guidance
+}
+
+var endpointExamplesByPath = map[string]endpointExamples{
+	"/client/register": {
+		Request:     `{"username":"demo_user","password":"DemoPass123","email":"demo@example.com","device_id":"DEVICE-001","client_version":"1.0.0"}`,
+		Success:     `{"code":100,"message":"注册成功","data":{"user_id":"user_demo","username":"demo_user","token":"SESSION_TOKEN"}}`,
+		Failure:     `{"code":401,"message":"账号已存在"}`,
+		FailureCode: 401,
+	},
+	"/client/login": {
+		Request:     `{"authCode":"demo_user","password":"DemoPass123","device_id":"DEVICE-001","client_version":"1.0.0"}`,
+		Success:     `{"code":100,"message":"登录成功","data":{"token":"SESSION_TOKEN"}}`,
+		Failure:     `{"code":201,"message":"用户名或密码错误","data":{"captcha_required":true}}`,
+		FailureCode: 201,
+	},
+	"/client/recharge/preview": {
+		Request:     `{"cardCode":"DEMO-CARD-001","device_id":"DEVICE-001","client_version":"1.0.0"}`,
+		Success:     `{"code":100,"data":{"can_recharge":true,"added_time":3600,"added_points":0,"confirm_api":"/client/recharge"}}`,
+		Failure:     `{"code":501,"message":"卡密已使用"}`,
+		FailureCode: 501,
+	},
+	"/client/recharge": {
+		Request:     `{"cardCode":"DEMO-CARD-001","device_id":"DEVICE-001","client_version":"1.0.0"}`,
+		Success:     `{"code":100,"message":"充值成功","data":{"added_time":3600,"added_points":0,"balance_time":7200,"balance_points":100}}`,
+		Failure:     `{"code":501,"message":"卡密已使用"}`,
+		FailureCode: 501,
+	},
+	"/client/reset/verify": {
+		Request:     `{"username":"demo_user","method":"email","code":"123456"}`,
+		Success:     `{"code":100,"data":{"reset_token":"RESET_TOKEN","expires_in":900}}`,
+		Failure:     `{"code":600,"message":"验证码错误"}`,
+		FailureCode: 600,
+	},
+	"/client/reset/password": {
+		Request:     `{"reset_token":"RESET_TOKEN","new_password":"DemoPass456"}`,
+		Success:     `{"code":100,"message":"密码重置成功"}`,
+		Failure:     `{"code":603,"message":"重置令牌无效"}`,
+		FailureCode: 603,
+	},
+	"/client/deduct": {
+		Request:     `{"points":1,"reason":"feature_run"}`,
+		Success:     `{"code":100,"data":{"deducted":1,"balance_time":7200,"balance_points":99}}`,
+		Failure:     `{"code":800,"message":"余额不足"}`,
+		FailureCode: 800,
+	},
+	"/api/shop/orders": {
+		Request:     `{"app_id":"app_demo","product_id":"product_demo","payment_code":"wxpay","username":"demo_user"}`,
+		Success:     `{"code":100,"data":{"order_no":"ORD202604211000000001","total_amount":25.5,"pay_url":"https://pay.example.com/order"}}`,
+		Failure:     `{"code":750,"message":"支付金额低于限制"}`,
+		FailureCode: 750,
+	},
+}
+
+func applyEndpointExamples(path string, endpoint gin.H) {
+	examples, ok := endpointExamplesByPath[path]
+	if !ok {
+		return
+	}
+	endpoint["examples"] = examples
 }
 
 func docsEndpointWithResponseSchema(method, path, name, desc string, auth bool, params []gin.H, response string, schema []gin.H) gin.H {
