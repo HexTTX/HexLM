@@ -217,7 +217,7 @@ func InitDatabase() error {
 	BackupDatabaseBeforeMigration()
 
 	// 自动迁移（可通过配置关闭，生产环境建议使用迁移工具）
-	if config.GetDatabaseAutoMigrate() {
+	if shouldAutoMigrate() {
 		err = DB.AutoMigrate(
 			&models.User{},
 			&models.App{},
@@ -303,6 +303,10 @@ func InitDatabase() error {
 		kit.Logger.Info("auto_seed disabled, skipping bootstrap data")
 	}
 	return nil
+}
+
+func shouldAutoMigrate() bool {
+	return config.GetDatabaseAutoMigrate() || !IsRuntimeInstalled()
 }
 
 func backfillMissingShopKeys() error {

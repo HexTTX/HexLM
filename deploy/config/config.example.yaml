@@ -35,7 +35,7 @@ database:
     slow_query_alert: 10
     slow_query_window: 300
     # 迁移控制（生产环境建议关闭）
-    auto_migrate: true
+    auto_migrate: false
     auto_seed: false
     # 生产环境建议关闭自动迁移，发布前通过独立迁移流程执行版本化迁移。
 redis:
@@ -89,8 +89,8 @@ csrf:
     enabled: false
     # Cookie SameSite 策略：lax / strict / none。跨站前后端分离部署需使用 none。
     same_site: lax
-    # same_site 为 none 时运行时会强制 Secure；HTTPS 部署建议显式设为 true。
-    cookie_secure: false
+    # 生产 HTTPS 部署默认仅通过 Secure Cookie 传输会话凭据。
+    cookie_secure: true
 security_headers:
     csp:
         # HTTP 级 CSP 默认关闭，启用前请确认内联脚本、WebSocket 和反代资源策略。
@@ -98,8 +98,8 @@ security_headers:
         policy: "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
         development_policy: "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' ws://localhost:* wss://localhost:* ws://127.0.0.1:* wss://127.0.0.1:*; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
     hsts:
-        # HSTS 默认关闭；启用后默认只在 HTTPS 或 X-Forwarded-Proto=https 请求上下发。
-        enabled: false
+        # 生产 HTTPS 部署默认启用；仅在 HTTPS 或 X-Forwarded-Proto=https 请求上下发。
+        enabled: true
         max_age: 31536000
         include_subdomains: false
         preload: false

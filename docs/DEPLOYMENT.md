@@ -48,6 +48,8 @@ SQLite 轻量部署仍默认使用进程内缓存，`.env.sqlite.example` 显式
 
 SQLite 轻量部署的环境示例将 `QUEUE_WORKERS` 设为 `1`，让告警、Webhook 和登录日志等后台任务不与请求路径争抢单核 CPU。需要更高后台吞吐时，可按实际 CPU 核数提高该值。
 
+生产 Compose 示例默认关闭 `DB_AUTO_MIGRATE`。首次安装仍会创建初始表结构；已安装实例升级前必须先备份，并通过 `migration` profile 执行版本化迁移。
+
 ```bash
 cp deploy/env/.env.sqlite.example .env
 docker compose --env-file .env -f deploy/compose/docker-compose.sqlite.yml up -d

@@ -48,7 +48,7 @@ services:
       DB_PASSWORD: ${DB_PASSWORD:-hexlm-change-me}
       DB_NAME: ${DB_NAME:-hexlm}
       DB_CHARSET: ${DB_CHARSET:-utf8mb4}
-      DB_AUTO_MIGRATE: ${DB_AUTO_MIGRATE:-true}
+      DB_AUTO_MIGRATE: ${DB_AUTO_MIGRATE:-false}
       DB_AUTO_SEED: ${DB_AUTO_SEED:-false}
       LOG_LEVEL: ${LOG_LEVEL:-info}
       JWT_SECRET: ${JWT_SECRET:-}

@@ -33,7 +33,7 @@ services:
       SERVER_TRUSTED_PROXIES: ${SERVER_TRUSTED_PROXIES:-}
       DB_TYPE: sqlite
       DB_PATH: ${DB_PATH:-data/hexlm.db}
-      DB_AUTO_MIGRATE: ${DB_AUTO_MIGRATE:-true}
+      DB_AUTO_MIGRATE: ${DB_AUTO_MIGRATE:-false}
       DB_AUTO_SEED: ${DB_AUTO_SEED:-false}
       LOG_LEVEL: ${LOG_LEVEL:-info}
       JWT_SECRET: ${JWT_SECRET:-}

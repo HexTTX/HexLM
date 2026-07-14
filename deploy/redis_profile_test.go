@@ -156,6 +156,18 @@ func TestComposeProfilesProvideExplicitMigrationJob(t *testing.T) {
 	}
 }
 
+func TestProductionDeploymentExamplesDisableAutomaticMigrationAndEnableHTTPSHeaders(t *testing.T) {
+	for _, path := range []string{"env/.env.example", "env/.env.sqlite.example"} {
+		require.Contains(t, readText(t, path), "DB_AUTO_MIGRATE=false", path)
+	}
+
+	configExample := readText(t, "config/config.example.yaml")
+	require.Contains(t, configExample, "auto_migrate: false")
+	require.Contains(t, configExample, "cookie_secure: true")
+	require.Contains(t, configExample, "hsts:")
+	require.Contains(t, configExample, "enabled: true")
+}
+
 func readCompose(t *testing.T, path string) map[string]interface{} {
 	t.Helper()
 	content := readText(t, path)
