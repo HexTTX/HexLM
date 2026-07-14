@@ -17,7 +17,7 @@ var sqliteWriteAdmission = make(chan struct{}, 1)
 // accumulating write requests that would otherwise wait for database locks.
 func SQLiteWriteAdmissionMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
-		if !isSQLiteWriteRequest(c.Request.Method) || !strings.EqualFold(config.GetDatabaseType(), "sqlite") {
+		if !requiresSQLiteWriteAdmission(c) || !strings.EqualFold(config.GetDatabaseType(), "sqlite") {
 			c.Next()
 			return
 		}
@@ -44,11 +44,17 @@ func SQLiteWriteAdmissionMiddleware() gin.HandlerFunc {
 	}
 }
 
-func isSQLiteWriteRequest(method string) bool {
-	switch method {
+func requiresSQLiteWriteAdmission(c *gin.Context) bool {
+	switch c.Request.Method {
 	case http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete:
-		return true
+		return !isAuditedReadOnlyPost(c)
 	default:
 		return false
 	}
+}
+
+// isAuditedReadOnlyPost lists POST routes whose handlers are verified not to
+// mutate database state. Unknown POST routes stay protected by default.
+func isAuditedReadOnlyPost(c *gin.Context) bool {
+	return c.Request.Method == http.MethodPost && c.FullPath() == "/client/access/decision"
 }

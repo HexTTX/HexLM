@@ -70,3 +70,24 @@ func TestSQLiteWriteAdmissionSkipsReadRequestsAndServerDatabases(t *testing.T) {
 		})
 	}
 }
+
+func TestSQLiteWriteAdmissionAllowsAuditedReadOnlyPostWhenGateIsBusy(t *testing.T) {
+	oldConfig := config.ConfigData
+	oldAdmission := sqliteWriteAdmission
+	config.ConfigData = config.DefaultConfig()
+	config.ConfigData.Database.Type = "sqlite"
+	sqliteWriteAdmission = make(chan struct{}, 1)
+	t.Cleanup(func() {
+		config.ConfigData = oldConfig
+		sqliteWriteAdmission = oldAdmission
+	})
+
+	sqliteWriteAdmission <- struct{}{}
+	router := gin.New()
+	router.Use(SQLiteWriteAdmissionMiddleware())
+	router.POST("/client/access/decision", func(c *gin.Context) { c.Status(http.StatusNoContent) })
+
+	recorder := httptest.NewRecorder()
+	router.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/client/access/decision", nil))
+	require.Equal(t, http.StatusNoContent, recorder.Code)
+}
