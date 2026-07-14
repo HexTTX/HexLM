@@ -1,9 +1,41 @@
 [
   {
+    "id": "3.5.2",
+    "version": "3.5.2",
+    "date": "2026-07-14",
+    "tag": "latest",
+    "changes": [
+      {
+        "type": "feature",
+        "desc": "接口文档升级为面向真实接入的参考页，补齐字段约束、流程导航、错误处理、可复制示例和生命周期说明。"
+      },
+      {
+        "type": "improve",
+        "desc": "优化接口联调工具的请求历史、代码展示和明密文状态提示，排查请求链路更直观。"
+      },
+      {
+        "type": "fix",
+        "desc": "修复 static/dynamic 加密响应跨秒解密、无请求体加密请求和明文响应识别异常。"
+      },
+      {
+        "type": "fix",
+        "desc": "修复 Docker 构建阶段 Go 版本与项目工具链不一致，以及后台头像菜单的 Vue 控制台警告。"
+      },
+      {
+        "type": "fix",
+        "desc": "修正用户注册请求示例，确保示例密码符合账户密码规则。"
+      },
+      {
+        "type": "breaking",
+        "desc": "加密客户端请求签名统一改用启用版本的 version_key；自定义客户端需携带有效 X-Version-ID 并按版本密钥生成签名。"
+      }
+    ]
+  },
+  {
     "id": "3.5.1",
     "version": "3.5.1",
     "date": "2026-07-13",
-    "tag": "latest",
+    "tag": "stable",
     "changes": [
       {
         "type": "feature",

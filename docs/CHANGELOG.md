@@ -2,7 +2,27 @@
 
 This changelog is generated from `assets/changelogs.json`.
 
-## v3.5.1 - 2026-07-13 - latest
+## v3.5.2 - 2026-07-14 - latest
+
+### Features
+
+- 接口文档升级为面向真实接入的参考页，补齐字段约束、流程导航、错误处理、可复制示例和生命周期说明。
+
+### Fixes
+
+- 修复 static/dynamic 加密响应跨秒解密、无请求体加密请求和明文响应识别异常。
+- 修复 Docker 构建阶段 Go 版本与项目工具链不一致，以及后台头像菜单的 Vue 控制台警告。
+- 修正用户注册请求示例，确保示例密码符合账户密码规则。
+
+### Improvements
+
+- 优化接口联调工具的请求历史、代码展示和明密文状态提示，排查请求链路更直观。
+
+### Breaking Changes
+
+- 加密客户端请求签名统一改用启用版本的 version_key；自定义客户端需携带有效 X-Version-ID 并按版本密钥生成签名。
+
+## v3.5.1 - 2026-07-13 - stable
 
 ### Features
 
