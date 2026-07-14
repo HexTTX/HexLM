@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { mockAuthenticatedAdminSession } from './helpers/auth';
 
 const compensationRecords = [
   {
@@ -36,11 +37,7 @@ const compensationRecords = [
 ];
 
 test.beforeEach(async ({ page }) => {
-  await page.addInitScript(() => {
-    localStorage.setItem('token', 'e2e-test-token');
-    localStorage.setItem('token_expires_at', String(Date.now() + 60 * 60 * 1000));
-    localStorage.setItem('user', JSON.stringify({ username: 'E2E Admin', role: 'admin' }));
-  });
+  await mockAuthenticatedAdminSession(page);
 
   await page.route('**/api/**', async route => {
     const path = new URL(route.request().url()).pathname;

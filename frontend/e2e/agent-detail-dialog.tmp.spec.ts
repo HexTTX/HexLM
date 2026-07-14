@@ -1,11 +1,8 @@
 import { expect, test } from '@playwright/test';
+import { mockAuthenticatedAdminSession } from './helpers/auth';
 
 test('agent detail dialog presents desktop overview, metrics, and records', async ({ page }) => {
-  await page.addInitScript(() => {
-    localStorage.setItem('token', 'e2e-admin-token');
-    localStorage.setItem('user', JSON.stringify({ username: 'e2e-admin', role: 'admin' }));
-    localStorage.setItem('token_expires_at', String(Date.now() + 60 * 60 * 1000));
-  });
+  await mockAuthenticatedAdminSession(page);
   await page.route('**/api/v1/apps', route => route.fulfill({ json: [{ app_id: 'e2e-app', name: 'E2E App', status: 'active' }] }));
   await page.route('**/api/v1/apps/e2e-app', route => route.fulfill({ json: { app_id: 'e2e-app', name: 'E2E App', status: 'active', agent_enabled: true } }));
   await page.route('**/api/v1/agents*', route => route.fulfill({ json: { items: [{ id: 'agent-1', user_id: 'user-1', name: 'E2E Agent', contact: 'Alice', phone: '13800000001', email: 'alice@example.com', level: 'gold', status: 'active', discount_rate: 70, balance: 12345, total_sales: 98765, total_orders: 42, commission_rate: 15, authorized_apps: ['e2e-app'], username: 'e2e_agent', created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z', last_active_at: '2026-01-02T03:04:00Z' }] } }));

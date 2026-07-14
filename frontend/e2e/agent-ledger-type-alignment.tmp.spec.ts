@@ -1,11 +1,8 @@
 import { expect, test } from '@playwright/test';
+import { mockAuthenticatedAdminSession } from './helpers/auth';
 
 test('agent ledger type divider aligns with the search and filter midpoint after reloads', async ({ page }) => {
-  await page.addInitScript(() => {
-    localStorage.setItem('token', 'e2e-admin-token');
-    localStorage.setItem('user', JSON.stringify({ username: 'e2e-admin', role: 'admin' }));
-    localStorage.setItem('token_expires_at', String(Date.now() + 60 * 60 * 1000));
-  });
+  await mockAuthenticatedAdminSession(page);
   await page.route('**/api/v1/apps', route => route.fulfill({ json: [{ app_id: 'e2e-app', name: 'E2E App', status: 'active' }] }));
   await page.route('**/api/v1/apps/e2e-app', route => route.fulfill({ json: { app_id: 'e2e-app', name: 'E2E App', status: 'active', agent_enabled: true } }));
   await page.route('**/api/v1/agents/ledger*', route => route.fulfill({ json: { items: [{ log_id: 'ledger-1', created_at: '2026-07-10T19:00:00Z', license_user_id: 'agent-1', username: 'E2E Agent', type: 'admin', money_change: 500, before_money: 4700, after_money: 5200, related_type: 'admin_adjustment', related_id: 'DEMO-ADJUST-001' }] } }));
