@@ -23,7 +23,8 @@ import {
 } from '@/components/ui/dialog';
 import {
     Code2, Search, ChevronRight, ChevronDown, Copy, Lock,
-    CheckCircle, AlertCircle, ArrowRight, Key, FileCode, Loader2,
+    CheckCircle, AlertCircle, ArrowRight, CircleHelp, Hash, Loader2, MessageSquare,
+    ShieldCheck, CircleDot, Activity, Database, CircleX,
     Edit2, Shuffle, RefreshCw
 } from 'lucide-vue-next';
 import { cn } from '@/lib/utils';
@@ -37,7 +38,20 @@ interface ApiParam {
     name: string;
     type: string;
     required: boolean;
+    location?: 'header' | 'query' | 'path' | 'body';
+    schema?: string;
+    requirement?: 'required' | 'conditional' | 'optional';
+    help?: string;
     desc: string;
+}
+
+interface ApiResponseSchemaField {
+    name: string;
+    type: string;
+    required: boolean;
+    desc?: string;
+    help?: string;
+    fields?: ApiResponseSchemaField[];
 }
 
 interface ApiEndpoint {
@@ -46,11 +60,17 @@ interface ApiEndpoint {
     name: string;
     desc: string;
     auth: boolean;
+    auth_profile?: 'client_bootstrap';
+    session_requirement?: 'none';
+    request_payload_mode?: ApiPayloadMode;
+    response_payload_mode?: ApiPayloadMode;
     params?: ApiParam[];
     response?: string;
+    response_schema?: ApiResponseSchemaField[];
 }
 
 type ApiScope = 'client' | 'admin';
+type ApiPayloadMode = 'plain' | 'encrypted';
 
 interface ApiGroup {
     id: string;
@@ -114,6 +134,7 @@ const generating = ref(false);
 const searchQuery = ref('');
 const expandedGroups = ref<string[]>(['auth']);
 const selectedEndpoint = ref<ApiEndpoint | null>(null);
+const expandedResponseFields = ref<Set<string>>(new Set());
 const activeTab = ref<'endpoints' | 'errors' | 'auth'>('endpoints');
 const activeScope = ref<ApiScope>('client');
 const scopeOptions: Array<{ value: ApiScope; label: string }> = [
@@ -205,6 +226,12 @@ const methodColors: Record<string, { text: string; bg: string }> = {
     DELETE: { text: 'text-red-600', bg: 'bg-red-500/10' }
 };
 
+interface ApiResponseSchemaRow extends ApiResponseSchemaField {
+    depth: number;
+    path: string;
+    expandable: boolean;
+}
+
 function endpointKey(endpoint: ApiEndpoint) {
     return `${endpoint.method}:${endpoint.path}`;
 }
@@ -277,7 +304,7 @@ async function fetchApiDocs(refresh = false) {
             signAlgorithm.value = res.data.sign_algorithm || null;
 
             expandedGroups.value = scopedGroups.value.slice(0, 2).map(group => group.id);
-            selectedEndpoint.value = filteredEndpoints.value[0] || null;
+            setSelectedEndpoint(filteredEndpoints.value[0] || null);
         }
         return true;
     } catch (error) {
@@ -312,7 +339,7 @@ async function fetchMappings() {
         mappingsLoadError.value = '';
         return;
     }
-    
+
     loadingMappings.value = true;
     mappingsLoadError.value = '';
     try {
@@ -354,7 +381,7 @@ async function refreshMappings() {
 // 生成随机映射
 async function generateMappings() {
     if (!selectedAppId.value || selectedAppId.value === '__global__') return;
-    
+
     generating.value = true;
     try {
         const res = await api.post(`/system/error-code-mappings/generate?app_id=${selectedAppId.value}`);
@@ -380,7 +407,7 @@ function openEditDialog(err: ErrorCode) {
 // 保存单个映射
 async function saveMapping() {
     if (!selectedAppId.value || selectedAppId.value === '__global__' || !editingCode.value) return;
-    
+
     saving.value = true;
     try {
         await api.post('/system/error-code-mappings', {
@@ -402,7 +429,7 @@ async function saveMapping() {
 // 删除映射
 async function deleteMapping(code: number) {
     if (!selectedAppId.value || selectedAppId.value === '__global__') return;
-    
+
     try {
         await api.delete(`/system/error-code-mappings?app_id=${selectedAppId.value}&original_code=${code}`);
         delete mappings.value[code];
@@ -470,14 +497,89 @@ const endpointCountLabel = computed(() => {
     return `${filteredEndpoints.value.length} / ${totalEndpoints.value}`;
 });
 
+const isClientBootstrapEndpoint = computed(() =>
+    selectedEndpoint.value?.auth_profile === 'client_bootstrap'
+);
+const responseSchemaFields = computed<ApiResponseSchemaRow[]>(() => {
+    const flatten = (fields: ApiResponseSchemaField[], depth = 0, prefix = ''): ApiResponseSchemaRow[] =>
+        fields.flatMap(field => {
+            const path = prefix ? `${prefix}.${field.name}` : field.name;
+            const expandable = (field.fields?.length || 0) > 0;
+            const row: ApiResponseSchemaRow = { ...field, depth, path, expandable };
+            const childRows = expandable && expandedResponseFields.value.has(path)
+                ? flatten(field.fields || [], depth + 1, path)
+                : [];
+
+            return [row, ...childRows];
+        });
+
+    return flatten(selectedEndpoint.value?.response_schema || []);
+});
+
+const requirementLabel = (requirement?: ApiParam['requirement']) => {
+    if (requirement === 'conditional') return '条件必填';
+    if (requirement === 'optional') return '可选';
+    return '必填';
+};
+
+const requirementClass = (requirement?: ApiParam['requirement']) => {
+    if (requirement === 'conditional') return 'border-amber-500/30 bg-amber-500/10 text-amber-600';
+    if (requirement === 'optional') return 'border-border/60 bg-muted text-muted-foreground';
+    return 'border-primary/20 bg-primary/10 text-primary';
+};
+
+const paramLocationLabel = (param: ApiParam) => {
+    if (param.location === 'header' || param.type === 'header') return '请求头';
+    if (param.location === 'query' || param.type === 'query') return '查询参数';
+    if (param.location === 'path' || param.type === 'path') return '路径参数';
+    return '请求体';
+};
+
+const paramSchema = (param: ApiParam) =>
+    param.schema || (['header', 'query', 'path', 'body'].includes(param.type) ? 'string' : param.type);
+
+const payloadModeLabel = (mode: ApiPayloadMode, direction: 'request' | 'response') =>
+    `${mode === 'encrypted' ? '密文' : '明文'}${direction === 'request' ? '请求' : '响应'}`;
+
+const payloadModeClass = (mode: ApiPayloadMode) =>
+    mode === 'encrypted'
+        ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-600'
+        : 'border-amber-500/30 bg-amber-500/10 text-amber-600';
+
+const topLevelFieldIcon = (name: string) => {
+    if (name === 'code' || name === 'total' || name === 'count') return Hash;
+    if (name === 'message' || name === 'description') return MessageSquare;
+    if (name === 'authorized' || name === 'authenticated') return ShieldCheck;
+    if (name === 'success' || name === 'ok' || name === 'available') return CheckCircle;
+    if (name === 'error' || name === 'errors') return CircleX;
+    if (name === 'status' || name.endsWith('_status')) return Activity;
+    if (name === 'data') return Database;
+    return CircleDot;
+};
+
+const setSelectedEndpoint = (endpoint: ApiEndpoint | null) => {
+    selectedEndpoint.value = endpoint;
+    expandedResponseFields.value = new Set();
+};
+
+const toggleResponseField = (path: string) => {
+    const expanded = new Set(expandedResponseFields.value);
+    if (expanded.has(path)) {
+        expanded.delete(path);
+    } else {
+        expanded.add(path);
+    }
+    expandedResponseFields.value = expanded;
+};
+
 const syncSelectedEndpoint = (endpoints: ApiEndpoint[]) => {
     if (endpoints.length === 0) {
-        selectedEndpoint.value = null;
+        setSelectedEndpoint(null);
         return;
     }
 
     if (!selectedEndpoint.value || !endpoints.some(endpoint => endpointKey(endpoint) === endpointKey(selectedEndpoint.value!))) {
-        selectedEndpoint.value = endpoints[0] || null;
+        setSelectedEndpoint(endpoints[0] || null);
     }
 };
 
@@ -527,7 +629,7 @@ const toggleErrorCodesTab = () => {
 };
 
 const selectEndpoint = (endpoint: ApiEndpoint) => {
-    selectedEndpoint.value = endpoint;
+    setSelectedEndpoint(endpoint);
 };
 
 const copyText = (text: string) => {
@@ -647,7 +749,7 @@ onMounted(() => {
                     <button @click="activeTab = 'auth'"
                         :class="cn('flex-1 py-2 text-xs font-medium transition-colors',
                             activeTab === 'auth' ? 'text-primary border-b-2 border-primary' : 'text-muted-foreground hover:text-foreground')">
-                        鉴权说明
+                        返值解读
                     </button>
                 </div>
 
@@ -699,21 +801,28 @@ onMounted(() => {
                 />
 
                 <!-- 接口详情 -->
-                <div v-if="activeTab === 'endpoints' && selectedEndpoint" class="space-y-4">
+                <div v-if="activeTab === 'endpoints' && selectedEndpoint" data-testid="docs-api-unified-detail" class="space-y-4">
                     <Card class="shadow-none border-muted">
                         <CardContent class="p-4">
-                            <div data-testid="docs-api-endpoint-header" class="mb-4 flex min-w-0 flex-wrap items-center gap-3 md:flex-nowrap md:justify-between">
-                                <div class="flex min-w-0 flex-wrap items-center gap-3 md:flex-nowrap md:gap-0 md:space-x-3">
+                            <div class="mb-3 flex min-w-0 items-start justify-between gap-3">
+                                <div data-testid="docs-api-endpoint-header" class="flex min-w-0 flex-wrap items-center gap-2 md:flex-nowrap md:justify-between">
                                     <Badge :class="cn('font-mono', methodColors[selectedEndpoint.method]?.bg || '', methodColors[selectedEndpoint.method]?.text || '')">
                                         {{ selectedEndpoint.method }}
                                     </Badge>
-                                    <h3 class="min-w-0 text-lg font-bold">{{ selectedEndpoint.name }}</h3>
-                                    <Badge v-if="selectedEndpoint.auth" variant="outline" class="text-[10px]">
-                                        <Lock class="w-3 h-3 mr-1" /> 需要认证
-                                    </Badge>
+                                    <h3 class="shrink-0 text-lg font-bold">{{ selectedEndpoint.name }}</h3>
+                                    <p class="min-w-0 text-sm leading-6 text-muted-foreground">{{ selectedEndpoint.desc }}</p>
                                 </div>
+                                <Badge
+                                    v-if="selectedEndpoint.request_payload_mode"
+                                    :data-testid="isClientBootstrapEndpoint ? 'docs-api-bootstrap-request-mode' : undefined"
+                                    :class="cn('shrink-0 text-[10px]', payloadModeClass(selectedEndpoint.request_payload_mode))"
+                                >
+                                    {{ payloadModeLabel(selectedEndpoint.request_payload_mode, 'request') }}
+                                </Badge>
+                                <Badge v-else-if="selectedEndpoint.auth" variant="outline" class="shrink-0 text-[10px]">
+                                    <Lock class="mr-1 h-3 w-3" /> 需要认证
+                                </Badge>
                             </div>
-                            <p class="text-muted-foreground mb-4">{{ selectedEndpoint.desc }}</p>
                             <div data-testid="docs-api-endpoint-path-row" class="flex min-w-0 items-center gap-2 rounded-lg border border-border/50 bg-background/70 p-3 md:gap-0 md:space-x-2">
                                 <code data-testid="docs-api-endpoint-path-code" class="min-w-0 flex-1 overflow-x-auto whitespace-nowrap font-mono text-sm md:overflow-visible md:whitespace-normal">{{ selectedEndpoint.path }}</code>
                                 <TooltipButton label="复制路径" variant="ghost" size="icon" class="h-7 w-7" @click="copyText(selectedEndpoint.path)">
@@ -727,159 +836,173 @@ onMounted(() => {
                     <Card v-if="selectedEndpoint.params && selectedEndpoint.params.length > 0" class="shadow-none border-muted">
                         <CardContent class="p-4">
                             <h4 class="font-bold mb-3 flex items-center">
-                                <ArrowRight class="w-4 h-4 mr-2 text-primary" /> 请求参数
+                                <ArrowRight class="w-4 h-4 mr-2 text-primary" /> 请求字段
                             </h4>
-                            <div data-testid="docs-api-params-table-wrap" class="overflow-x-auto md:overflow-visible">
-                                <table class="w-full min-w-[560px] text-sm md:min-w-0">
+                            <div
+                                data-testid="docs-api-unified-request-fields"
+                                class="overflow-x-auto md:overflow-visible"
+                            >
+                                <div data-testid="docs-api-params-table-wrap" class="overflow-x-auto md:overflow-visible">
+                                <table class="w-full min-w-[680px] text-sm md:min-w-0">
                                     <thead class="bg-muted/30">
                                         <tr class="text-xs text-muted-foreground">
-                                            <th class="text-left p-2 font-medium">参数名</th>
-                                            <th class="text-center p-2 font-medium">类型</th>
+                                            <th class="text-left p-2 font-medium">字段</th>
+                                            <th class="text-center p-2 font-medium">位置</th>
+                                            <th class="text-center p-2 font-medium">数据类型</th>
                                             <th class="text-center p-2 font-medium">必填</th>
                                             <th class="text-left p-2 font-medium">说明</th>
+                                            <th class="w-10 p-2"><span class="sr-only">字段说明</span></th>
                                         </tr>
                                     </thead>
                                     <tbody class="divide-y">
                                         <tr v-for="param in selectedEndpoint.params" :key="param.name">
                                             <td class="p-2"><code class="font-mono text-primary">{{ param.name }}</code></td>
-                                            <td class="p-2 text-center"><Badge variant="secondary" class="text-[10px]">{{ param.type }}</Badge></td>
-                                            <td class="p-2 text-center">
-                                                <CheckCircle v-if="param.required" class="w-4 h-4 text-green-500 mx-auto" />
-                                                <span v-else class="text-muted-foreground">-</span>
-                                            </td>
+                                            <td class="p-2 text-center"><Badge variant="secondary" class="text-[10px]">{{ paramLocationLabel(param) }}</Badge></td>
+                                            <td class="p-2 text-center"><Badge variant="secondary" class="text-[10px]">{{ paramSchema(param) }}</Badge></td>
+                                            <td class="p-2 text-center"><Badge :class="cn('text-[10px]', requirementClass(param.requirement || (param.required ? 'required' : 'optional')))">{{ requirementLabel(param.requirement || (param.required ? 'required' : 'optional')) }}</Badge></td>
                                             <td class="p-2 text-muted-foreground">{{ param.desc }}</td>
+                                            <td class="p-2 text-right">
+                                                <TooltipButton
+                                                    v-if="param.help"
+                                                    :data-testid="isClientBootstrapEndpoint ? `docs-api-bootstrap-header-help-${param.name}` : undefined"
+                                                    :label="param.help"
+                                                    variant="ghost"
+                                                    size="icon"
+                                                    class="h-6 w-6 text-muted-foreground hover:text-foreground"
+                                                >
+                                                    <CircleHelp class="h-3.5 w-3.5" />
+                                                </TooltipButton>
+                                            </td>
                                         </tr>
                                     </tbody>
                                 </table>
+                                </div>
                             </div>
                         </CardContent>
                     </Card>
-
-                    <!-- 响应示例 -->
-                    <Card v-if="selectedEndpoint.response" class="shadow-none border-muted">
+                    <Card v-else data-testid="docs-api-no-request-fields" class="shadow-none border-muted">
                         <CardContent class="p-4">
-                            <div class="flex items-center justify-between mb-3">
-                                <h4 class="font-bold flex items-center">
-                                    <CheckCircle class="w-4 h-4 mr-2 text-green-500" /> 响应示例
-                                </h4>
-                                <Button variant="outline" size="sm" class="h-7 text-xs" @click="copyText(selectedEndpoint.response)">
-                                    <Copy class="w-3 h-3 mr-1" /> 复制
-                                </Button>
-                            </div>
-                            <pre data-testid="docs-api-response-code" class="min-w-0 overflow-x-auto rounded-lg bg-zinc-950 p-4 font-mono text-sm text-zinc-100"><code>{{ formatJson(selectedEndpoint.response) }}</code></pre>
+                            <h4 class="mb-3 flex items-center font-bold">
+                                <ArrowRight class="mr-2 h-4 w-4 text-primary" /> 请求字段
+                            </h4>
+                            <ListEmptyState :icon="ArrowRight" message="该接口无需请求字段" compact />
                         </CardContent>
                     </Card>
                 </div>
 
-                <!-- 鉴权说明 -->
+                <!-- 返值解读 -->
                 <div v-else-if="activeTab === 'auth'" class="space-y-4">
-                    <Card v-if="selectedEndpoint" class="shadow-none border-muted">
-                        <CardContent class="p-4">
-                            <div class="flex items-start justify-between gap-3 mb-4">
-                                <div class="min-w-0">
-                                    <div class="flex items-center gap-2">
+                    <div v-if="selectedEndpoint" data-testid="docs-api-return-overview">
+                        <Card class="shadow-none border-muted">
+                            <CardContent class="p-4">
+                                <div class="mb-3 flex min-w-0 items-start justify-between gap-3">
+                                    <div data-testid="docs-api-endpoint-header" class="flex min-w-0 flex-wrap items-center gap-2">
                                         <Badge :class="cn('font-mono', methodColors[selectedEndpoint.method]?.bg || '', methodColors[selectedEndpoint.method]?.text || '')">
                                             {{ selectedEndpoint.method }}
                                         </Badge>
-                                        <h4 class="font-bold truncate">{{ selectedEndpoint.name }}</h4>
+                                        <h3 class="shrink-0 text-lg font-bold">{{ selectedEndpoint.name }}</h3>
+                                        <p class="min-w-0 text-sm leading-6 text-muted-foreground">{{ selectedEndpoint.desc }}</p>
                                     </div>
-                                    <p class="mt-2 truncate font-mono text-xs text-muted-foreground">{{ selectedEndpoint.path }}</p>
+                                    <Badge
+                                        v-if="selectedEndpoint.response_payload_mode"
+                                        data-testid="docs-api-bootstrap-response-mode"
+                                        :class="cn('shrink-0 text-[10px]', payloadModeClass(selectedEndpoint.response_payload_mode))"
+                                    >
+                                        {{ payloadModeLabel(selectedEndpoint.response_payload_mode, 'response') }}
+                                    </Badge>
                                 </div>
-                                <Badge :variant="selectedEndpoint.auth ? 'outline' : 'secondary'" class="shrink-0 text-[10px]">
-                                    {{ selectedEndpoint.auth ? '需要认证' : '无需登录认证' }}
-                                </Badge>
-                            </div>
-
-                            <div
-                                v-if="!selectedEndpoint.params || selectedEndpoint.params.length === 0"
-                                class="rounded-lg border border-dashed border-muted px-3 py-2 text-xs text-muted-foreground"
-                            >
-                                当前接口暂无专属鉴权参数
-                            </div>
-                            <div v-else data-testid="docs-api-auth-params-wrap" class="overflow-x-auto md:overflow-visible">
-                                <table class="w-full min-w-[560px] text-sm md:min-w-0">
-                                    <thead class="bg-muted/30">
-                                        <tr class="text-xs text-muted-foreground">
-                                            <th class="text-left p-2 font-medium">参数</th>
-                                            <th class="text-left p-2 font-medium">位置</th>
-                                            <th class="text-center p-2 font-medium">必填</th>
-                                            <th class="text-left p-2 font-medium">说明</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody class="divide-y">
-                                        <tr v-for="param in selectedEndpoint.params" :key="`${param.type}:${param.name}`">
-                                            <td class="p-2"><code class="font-mono text-primary">{{ param.name }}</code></td>
-                                            <td class="p-2 text-muted-foreground">{{ param.type }}</td>
-                                            <td class="p-2 text-center">
-                                                <CheckCircle v-if="param.required" class="w-4 h-4 text-green-500 mx-auto" />
-                                                <span v-else class="text-muted-foreground">可选</span>
-                                            </td>
-                                            <td class="p-2 text-muted-foreground">{{ param.desc }}</td>
-                                        </tr>
-                                    </tbody>
-                                </table>
-                            </div>
-                        </CardContent>
-                    </Card>
-
-                    <!-- 请求头 -->
-                    <Card class="shadow-none border-muted">
-                        <CardContent class="p-4">
-                            <h4 class="font-bold mb-4 flex items-center">
-                                <Key class="w-4 h-4 mr-2 text-primary" /> 请求头说明
-                            </h4>
-                            <ListEmptyState v-if="headers.length === 0" :icon="Key" message="暂无请求头说明" compact />
-                            <div v-else data-testid="docs-api-headers-wrap" class="overflow-x-auto md:overflow-visible">
-                                <table class="w-full min-w-[520px] text-sm md:min-w-0">
-                                    <thead class="bg-muted/30">
-                                        <tr class="text-xs text-muted-foreground">
-                                            <th class="text-left p-2 font-medium">Header</th>
-                                            <th class="text-center p-2 font-medium">必填</th>
-                                            <th class="text-left p-2 font-medium">说明</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody class="divide-y">
-                                        <tr v-for="h in headers" :key="h.name">
-                                            <td class="p-2"><code class="font-mono text-primary">{{ h.name }}</code></td>
-                                            <td class="p-2 text-center">
-                                                <CheckCircle v-if="h.required" class="w-4 h-4 text-green-500 mx-auto" />
-                                                <span v-else class="text-muted-foreground">可选</span>
-                                            </td>
-                                            <td class="p-2 text-muted-foreground">{{ h.desc }}</td>
-                                        </tr>
-                                    </tbody>
-                                </table>
-                            </div>
-                        </CardContent>
-                    </Card>
-
-                    <!-- 签名算法 -->
-                    <Card v-if="signAlgorithm" class="shadow-none border-muted">
-                        <CardContent class="p-4">
-                            <h4 class="font-bold mb-4 flex items-center">
-                                <FileCode class="w-4 h-4 mr-2 text-primary" /> 签名算法：{{ signAlgorithm.name }}
-                            </h4>
-                            <div class="space-y-2 mb-4">
-                                <div
-                                    v-for="(step, idx) in signAlgorithm.steps"
-                                    :key="idx"
-                                    class="flex items-start space-x-3 rounded-lg border border-border/50 bg-background/70 p-2">
-                                    <Badge variant="secondary" class="text-[10px] shrink-0">{{ idx + 1 }}</Badge>
-                                    <span class="text-sm">{{ step.replace(/^\d+\.\s*/, '') }}</span>
+                                <div data-testid="docs-api-endpoint-path-row" class="flex min-w-0 items-center gap-2 rounded-lg border border-border/50 bg-background/70 p-3 md:gap-0 md:space-x-2">
+                                    <code data-testid="docs-api-endpoint-path-code" class="min-w-0 flex-1 overflow-x-auto whitespace-nowrap font-mono text-sm md:overflow-visible md:whitespace-normal">{{ selectedEndpoint.path }}</code>
+                                    <TooltipButton label="复制路径" variant="ghost" size="icon" class="h-7 w-7" @click="copyText(selectedEndpoint.path)">
+                                        <Copy class="w-4 h-4" />
+                                    </TooltipButton>
                                 </div>
-                            </div>
-                            <div class="p-3 bg-zinc-950 rounded-lg">
-                                <p class="text-xs text-zinc-400 mb-2">示例：</p>
-                                <code data-testid="docs-api-sign-example" class="block overflow-x-auto whitespace-pre font-mono text-sm text-zinc-100 md:inline md:overflow-visible md:whitespace-normal">{{ signAlgorithm.example }}</code>
-                            </div>
-                        </CardContent>
-                    </Card>
+                            </CardContent>
+                        </Card>
 
-                    <Card v-else class="shadow-none border-muted">
-                        <CardContent class="p-4">
-                            <ListEmptyState :icon="FileCode" message="暂无签名算法说明" compact />
-                        </CardContent>
-                    </Card>
+                        <Card v-if="selectedEndpoint.response_schema?.length" class="mt-4 shadow-none border-muted">
+                            <CardContent class="p-4">
+                                <h4 class="mb-3 flex items-center font-bold">
+                                    <CheckCircle class="mr-2 h-4 w-4 text-green-500" /> 返回值
+                                </h4>
+                                <div data-testid="docs-api-return-response-fields" class="overflow-x-auto">
+                                    <table class="w-full min-w-[540px] table-fixed text-sm md:min-w-0">
+                                        <colgroup>
+                                            <col class="w-[46%]" />
+                                            <col class="w-[14%]" />
+                                            <col />
+                                            <col class="w-10" />
+                                        </colgroup>
+                                        <thead class="bg-muted/30">
+                                            <tr class="text-xs text-muted-foreground">
+                                                <th class="p-2 text-left font-medium">字段</th>
+                                                <th class="p-2 text-left font-medium">数据类型</th>
+                                                <th class="p-2 text-left font-medium">说明</th>
+                                                <th class="w-10 p-2"><span class="sr-only">字段说明</span></th>
+                                            </tr>
+                                        </thead>
+                                        <tbody class="divide-y">
+                                            <tr v-for="field in responseSchemaFields" :key="field.path">
+                                                <td class="p-2">
+                                                    <div :class="cn('flex items-center gap-1', field.depth === 1 ? 'pl-4' : field.depth > 1 ? 'pl-8' : '')">
+                                                        <TooltipButton
+                                                            v-if="field.expandable"
+                                                            :data-testid="`docs-api-response-toggle-${field.path}`"
+                                                            :label="expandedResponseFields.has(field.path) ? `收起 ${field.name}` : `展开 ${field.name}`"
+                                                            variant="ghost"
+                                                            size="icon"
+                                                            class="h-5 w-5 shrink-0"
+                                                            @click="toggleResponseField(field.path)"
+                                                        >
+                                                            <ChevronDown v-if="expandedResponseFields.has(field.path)" class="h-3.5 w-3.5" />
+                                                            <ChevronRight v-else class="h-3.5 w-3.5" />
+                                                        </TooltipButton>
+                                                        <template v-else>
+                                                            <component
+                                                                v-if="field.depth === 0"
+                                                                :is="topLevelFieldIcon(field.name)"
+                                                                :data-testid="`docs-api-response-field-icon-${field.name}`"
+                                                                class="h-4 w-4 shrink-0 text-primary"
+                                                                aria-hidden="true"
+                                                            />
+                                                        </template>
+                                                        <code class="font-mono text-primary">{{ field.name }}</code>
+                                                    </div>
+                                                </td>
+                                                <td class="p-2 text-left"><Badge variant="secondary" class="text-[10px]">{{ field.type }}</Badge></td>
+                                                <td class="p-2 text-muted-foreground">{{ field.desc || '-' }}</td>
+                                                <td class="p-2 text-right">
+                                                    <TooltipButton
+                                                        v-if="field.help"
+                                                        :data-testid="`docs-api-response-field-help-${field.path}`"
+                                                        :label="field.help"
+                                                        variant="ghost"
+                                                        size="icon"
+                                                        class="h-6 w-6 text-muted-foreground hover:text-foreground"
+                                                    >
+                                                        <CircleHelp class="h-3.5 w-3.5" />
+                                                    </TooltipButton>
+                                                </td>
+                                            </tr>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </CardContent>
+                        </Card>
+                        <Card v-else-if="selectedEndpoint.response" data-testid="docs-api-return-example" class="mt-4 shadow-none border-muted">
+                            <CardContent class="p-4">
+                                <div class="mb-3 flex items-center justify-between gap-3">
+                                    <h4 class="flex items-center font-bold">
+                                        <CheckCircle class="mr-2 h-4 w-4 text-green-500" /> 响应示例
+                                    </h4>
+                                    <Button variant="outline" size="sm" class="h-7 text-xs" @click="copyText(selectedEndpoint.response)">
+                                        <Copy class="mr-1 h-3 w-3" /> 复制
+                                    </Button>
+                                </div>
+                                <pre class="min-w-0 overflow-x-auto rounded-lg bg-zinc-950 p-4 font-mono text-sm text-zinc-100"><code>{{ formatJson(selectedEndpoint.response) }}</code></pre>
+                            </CardContent>
+                        </Card>
+                    </div>
                 </div>
 
                  <!-- 状态码 -->
@@ -918,10 +1041,10 @@ onMounted(() => {
                                              {{ selectedAppId === '__global__' ? '刷新应用' : '刷新映射' }}
                                          </span>
                                      </Button>
-                                     <Button 
-                                         v-if="selectedAppId !== '__global__'" 
-                                         variant="outline" 
-                                         size="sm" 
+                                     <Button
+                                         v-if="selectedAppId !== '__global__'"
+                                         variant="outline"
+                                         size="sm"
                                          class="order-3 col-span-2 h-8 w-full justify-center md:order-2 md:col-span-1 md:w-auto"
                                          @click="generateMappings"
                                          :disabled="generating"
@@ -976,7 +1099,7 @@ onMounted(() => {
                                          :class="cn('group relative flex min-w-0 items-center justify-between gap-3 rounded-lg border p-3',
                                              err.code === 100 ? 'border-green-500/20 bg-green-500/10' : 'border-border/50 bg-background/70')">
                                          <div class="flex min-w-0 items-center gap-2">
-                                             <code :class="cn('font-mono font-medium', 
+                                             <code :class="cn('font-mono font-medium',
                                                  err.code === 100 ? 'text-green-600' : '',
                                                  hasMapping(err.code) ? 'text-primary' : '')">
                                                  {{ getDisplayCode(err.code) }}
@@ -986,12 +1109,12 @@ onMounted(() => {
                                              </Badge>
                                          </div>
                                          <span class="min-w-0 text-sm text-muted-foreground">{{ err.message }}</span>
-                                         
+
                                          <!-- 编辑按钮（仅选中应用时显示） -->
                                          <TooltipButton
                                              v-if="selectedAppId !== '__global__'"
-                                             variant="ghost" 
-                                             size="icon" 
+                                             variant="ghost"
+                                             size="icon"
                                              label="编辑映射"
                                              class="h-6 w-6 opacity-0 group-hover:opacity-100 transition-opacity"
                                              @click="openEditDialog(err)"
@@ -1032,9 +1155,9 @@ onMounted(() => {
                         <div class="text-muted-foreground">→</div>
                         <div>
                             <div class="text-xs text-muted-foreground">映射状态码</div>
-                            <Input 
-                                v-model.number="editingMappedCode" 
-                                type="number" 
+                            <Input
+                                v-model.number="editingMappedCode"
+                                type="number"
                                 class="w-24 text-center font-mono"
                                 :min="1000"
                                 :max="9999"
@@ -1055,9 +1178,9 @@ onMounted(() => {
             </div>
             <DialogFooter>
                 <Button variant="outline" @click="editDialogOpen = false">取消</Button>
-                <Button 
+                <Button
                     v-if="hasMapping(editingCode?.code || 0)"
-                    variant="destructive" 
+                    variant="destructive"
                     @click="deleteMapping(editingCode?.code || 0); editDialogOpen = false"
                 >
                     删除映射

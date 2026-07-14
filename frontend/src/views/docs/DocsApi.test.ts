@@ -65,6 +65,8 @@ const docsPayload = {
           name: '客户端登录',
           desc: '使用账号密码登录',
           auth: true,
+          request_payload_mode: 'encrypted',
+          response_payload_mode: 'encrypted',
           params: [
             { name: 'username', type: 'body', required: true, desc: '用户名' },
             { name: 'password', type: 'body', required: true, desc: '密码' }
@@ -73,10 +75,61 @@ const docsPayload = {
         },
         {
           method: 'GET',
+          path: '/client/version',
+          name: '获取版本信息',
+          desc: '读取当前客户端版本状态',
+          auth: false,
+          params: [],
+          response_schema: [
+            { name: 'code', type: 'number', required: true, desc: '业务结果码', help: '100 表示成功。' }
+          ],
+          response: '{"code":100}'
+        },
+        {
+          method: 'GET',
           path: '/public/client/config',
           name: '客户端配置',
-          desc: '获取应用配置',
+          desc: '应用启动时获取加密、更新和运行配置',
           auth: false,
+          auth_profile: 'client_bootstrap',
+          session_requirement: 'none',
+          request_payload_mode: 'plain',
+          response_payload_mode: 'plain',
+          params: [
+            { name: 'X-App-ID', type: 'header', location: 'header', schema: 'string', required: true, requirement: 'required', desc: '应用标识', help: '填写系统分配的应用 ID。' },
+            { name: 'X-Timestamp', type: 'header', location: 'header', schema: 'number', required: true, requirement: 'required', desc: '当前 Unix 秒级时间戳', help: '服务端仅接受前后 5 分钟内的时间戳。' },
+            { name: 'X-Nonce', type: 'header', location: 'header', schema: 'string', required: true, requirement: 'required', desc: '单次随机值，用于防重放', help: '同一应用的随机值在 5 分钟内不可重复使用。' },
+            { name: 'X-Device-ID', type: 'header', location: 'header', schema: 'string', required: true, requirement: 'required', desc: '客户端设备标识', help: '同一设备应稳定使用同一个标识。' },
+            { name: 'X-Version-ID', type: 'header', location: 'header', schema: 'string', required: true, requirement: 'required', desc: '当前客户端版本标识', help: '必须是当前应用已启用的版本标识。' }
+          ],
+          response_schema: [
+            { name: 'code', type: 'number', required: true, desc: '业务结果码', help: '100 表示成功，其他值需按状态码处理。' },
+            { name: 'authorized', type: 'boolean', required: true, desc: '是否已授权', help: '当前会话是否通过授权校验。' },
+            { name: 'message', type: 'string', required: true, desc: '结果说明', help: '用于展示或诊断当前处理结果。' },
+            {
+              name: 'data', type: 'object', required: true, desc: '应用启动配置', help: '展开后读取客户端启动所需的配置字段。', fields: [
+                { name: 'encryption_mode', type: 'string', required: true, desc: '后续请求使用的加密模式', help: '后续客户端请求应按此模式处理。' },
+                { name: 'consult_key', type: 'string', required: false, desc: 'static 或 dynamic 模式的公开协商公钥', help: '仅 static 或 dynamic 模式需要使用。' },
+                { name: 'config_signature', type: 'string', required: false, desc: '配置完整性校验值', help: '使用版本配置签名密钥校验配置完整性。' },
+                { name: 'update_required', type: 'boolean', required: true, desc: '是否建议客户端升级', help: '为 true 时应提示用户升级。' },
+                { name: 'force_update', type: 'boolean', required: true, desc: '是否必须升级后才能继续使用', help: '为 true 时客户端必须阻止继续使用旧版本。' },
+                { name: 'download_url', type: 'string', required: false, desc: '更新包下载地址', help: '有更新时提供更新包下载地址。' },
+                { name: 'update_message', type: 'string', required: false, desc: '升级提示文案', help: '有更新时向用户展示的提示内容。' },
+                { name: 'heartbeat_interval', type: 'number', required: true, desc: '建议心跳间隔（秒）', help: '客户端可按该秒数安排心跳请求。' },
+                { name: 'login_mode', type: 'string', required: true, desc: '当前应用允许的登录方式', help: '客户端仅展示该模式支持的登录入口。' },
+                { name: 'billing_mode', type: 'string', required: true, desc: '当前应用的计费模式', help: '用于展示与处理应用的计费单位。' },
+                { name: 'message', type: 'string', required: false, desc: '配置提示', help: '应用配置中的业务提示。' },
+                {
+                  name: 'system_announcements', type: 'array', required: false, desc: '启动时需要展示的系统公告', help: '客户端启动时按公告类型展示这些内容。', fields: [
+                    { name: 'id', type: 'string', required: true, desc: '公告标识', help: '公告的唯一标识。' },
+                    { name: 'title', type: 'string', required: true, desc: '公告标题', help: '公告展示标题。' },
+                    { name: 'content', type: 'string', required: true, desc: '公告正文', help: '公告展示正文。' },
+                    { name: 'type', type: 'string', required: true, desc: '公告展示类型', help: '决定公告的客户端展示方式。' }
+                  ]
+                }
+              ]
+            }
+          ],
           response: '{"code":100,"data":{"name":"HexLM"}}'
         }
       ]
@@ -215,12 +268,58 @@ describe('DocsApi', () => {
     expect(mockedDocsGet).toHaveBeenCalledWith('/api')
     expect(wrapper.text()).toContain('客户端配置')
     expect(wrapper.text()).toContain('获取应用配置')
-    expect(wrapper.text()).toContain('/public/client/config')
-    expect(wrapper.text()).toContain('响应示例')
-    expect(wrapper.text()).toContain('"name": "HexLM"')
-    expect(wrapper.text()).toContain('2 个')
+    expect(wrapper.text()).not.toContain('响应示例')
+    expect(wrapper.text()).toContain('3 个')
     expect(wrapper.get('[data-testid="docs-api-group-public"]').classes()).toContain('collapse-panel-transition')
     expect(wrapper.get('[data-testid="docs-api-group-public"]').classes()).toContain('collapse-panel-fade')
+  })
+
+  it('renders a structured client bootstrap detail without expanding the response example', async () => {
+    const wrapper = await mountDocsApi()
+
+    expect(wrapper.get('[data-testid="docs-api-unified-detail"]').text()).not.toContain('客户端协议')
+    expect(wrapper.get('[data-testid="docs-api-unified-detail"]').text()).not.toContain('无需会话')
+    expect(wrapper.get('[data-testid="docs-api-unified-detail"]').text()).not.toContain('启动流程')
+    expect(wrapper.get('[data-testid="docs-api-endpoint-header"]').text()).toContain('应用启动时获取加密、更新和运行配置')
+    expect(wrapper.get('[data-testid="docs-api-unified-detail"]').text()).not.toContain('无需认证')
+    expect(wrapper.get('[data-testid="docs-api-unified-detail"]').text()).not.toContain('调用要求')
+    expect(wrapper.get('[data-testid="docs-api-unified-request-fields"]').text()).toContain('X-App-ID')
+    expect(wrapper.get('[data-testid="docs-api-unified-request-fields"]').text()).toContain('X-Version-ID')
+    expect(wrapper.get('[data-testid="docs-api-unified-request-fields"] thead tr').findAll('th')).toHaveLength(6)
+    expect(wrapper.get('[data-testid="docs-api-bootstrap-header-help-X-App-ID"]').attributes('aria-label')).toContain('填写系统分配的应用 ID')
+    expect(wrapper.get('[data-testid="docs-api-bootstrap-header-help-X-Timestamp"]').attributes('aria-label')).toContain('前后 5 分钟')
+    expect(wrapper.get('[data-testid="docs-api-unified-detail"]').text()).not.toContain('返回配置')
+    expect(wrapper.get('[data-testid="docs-api-unified-detail"]').text()).not.toContain('响应示例')
+    expect(wrapper.get('[data-testid="docs-api-unified-detail"]').text()).not.toContain('后续行为')
+    expect(wrapper.get('[data-testid="docs-api-bootstrap-request-mode"]').text()).toContain('明文请求')
+  })
+
+  it('uses the same detail structure for endpoints without a response schema', async () => {
+    const wrapper = await mountDocsApi()
+
+    await buttonByText(wrapper, '客户端登录').trigger('click')
+
+    expect(wrapper.get('[data-testid="docs-api-unified-detail"]').text()).toContain('客户端登录')
+    expect(wrapper.get('[data-testid="docs-api-unified-detail"]').text()).toContain('密文请求')
+    expect(wrapper.get('[data-testid="docs-api-unified-request-fields"]').text()).toContain('username')
+    expect(wrapper.get('[data-testid="docs-api-unified-request-fields"]').text()).toContain('password')
+    expect(wrapper.find('[data-testid="docs-api-response-code"]').exists()).toBe(false)
+
+    await buttonByText(wrapper, '返值解读').trigger('click')
+
+    expect(wrapper.get('[data-testid="docs-api-return-overview"]').text()).toContain('客户端登录')
+    expect(wrapper.get('[data-testid="docs-api-return-overview"]').text()).toContain('密文响应')
+    expect(wrapper.get('[data-testid="docs-api-return-example"]').text()).toContain('TOKEN')
+    expect(wrapper.get('[data-testid="docs-api-return-example"]').text()).toContain('响应示例')
+  })
+
+  it('keeps a request section for endpoints without request fields', async () => {
+    const wrapper = await mountDocsApi()
+
+    await buttonByText(wrapper, '获取版本信息').trigger('click')
+
+    expect(wrapper.get('[data-testid="docs-api-no-request-fields"]').text()).toContain('该接口无需请求字段')
+    expect(wrapper.find('[data-testid="docs-api-unified-request-fields"]').exists()).toBe(false)
   })
 
   it('adapts api docs reader layout for mobile without changing desktop split view', async () => {
@@ -299,10 +398,7 @@ describe('DocsApi', () => {
       'md:overflow-visible',
       'md:whitespace-normal'
     ]))
-    expect(wrapper.get('[data-testid="docs-api-response-code"]').classes()).toEqual(expect.arrayContaining([
-      'min-w-0',
-      'overflow-x-auto'
-    ]))
+    expect(wrapper.find('[data-testid="docs-api-response-code"]').exists()).toBe(false)
     expect(wrapper.get('[data-testid="docs-api-params-table-wrap"]').classes()).toContain('overflow-x-auto')
     expect(wrapper.get('[data-testid="docs-api-params-table-wrap"]').classes()).toContain('md:overflow-visible')
     expect(wrapper.get('[data-testid="docs-api-params-table-wrap"] table').classes()).toContain('md:min-w-0')
@@ -313,14 +409,14 @@ describe('DocsApi', () => {
 
     await inputByPlaceholder(wrapper, '搜索接口...').setValue('登录')
 
-    expect(wrapper.text()).toContain('1 / 2')
+    expect(wrapper.text()).toContain('1 / 3')
     expect(wrapper.text()).toContain('客户端登录')
 
     await buttonByText(wrapper, '客户端登录').trigger('click')
 
     expect(wrapper.text()).toContain('使用账号密码登录')
     expect(wrapper.text()).toContain('/client/login')
-    expect(wrapper.text()).toContain('请求参数')
+    expect(wrapper.text()).toContain('请求字段')
     expect(wrapper.text()).toContain('username')
     expect(wrapper.text()).toContain('password')
   })
@@ -337,41 +433,44 @@ describe('DocsApi', () => {
     expect(wrapper.text()).toContain('读取系统版本信息')
   })
 
-  it('renders auth tab headers signature algorithm and selected endpoint auth params', async () => {
+  it('renders the bootstrap response schema as nested collapsible fields', async () => {
     const wrapper = await mountDocsApi()
 
-    await buttonByText(wrapper, '客户端登录').trigger('click')
-    await buttonByText(wrapper, '鉴权说明').trigger('click')
+    await buttonByText(wrapper, '返值解读').trigger('click')
 
-    expect(wrapper.text()).toContain('需要认证')
-    expect(wrapper.text()).toContain('username')
-    expect(wrapper.text()).toContain('请求头说明')
-    expect(wrapper.text()).toContain('X-App-Id')
-    expect(wrapper.text()).toContain('X-Signature')
-    expect(wrapper.text()).toContain('签名算法：HMAC-SHA256')
-    expect(wrapper.text()).toContain('拼接请求参数')
-    expect(wrapper.text()).toContain('HMAC_SHA256(payload, secret)')
-    expect(wrapper.get('[data-testid="docs-api-auth-params-wrap"]').classes()).toContain('overflow-x-auto')
-    expect(wrapper.get('[data-testid="docs-api-auth-params-wrap"]').classes()).toContain('md:overflow-visible')
-    expect(wrapper.get('[data-testid="docs-api-auth-params-wrap"] table').classes()).toContain('md:min-w-0')
-    expect(wrapper.get('[data-testid="docs-api-headers-wrap"]').classes()).toContain('overflow-x-auto')
-    expect(wrapper.get('[data-testid="docs-api-headers-wrap"]').classes()).toContain('md:overflow-visible')
-    expect(wrapper.get('[data-testid="docs-api-headers-wrap"] table').classes()).toContain('md:min-w-0')
-    expect(wrapper.get('[data-testid="docs-api-sign-example"]').classes()).toEqual(expect.arrayContaining([
-      'block',
-      'overflow-x-auto',
-      'whitespace-pre',
-      'md:inline',
-      'md:overflow-visible',
-      'md:whitespace-normal'
-    ]))
+    expect(wrapper.get('[data-testid="docs-api-return-overview"]').text()).toContain('应用启动时获取加密、更新和运行配置')
+    expect(wrapper.get('[data-testid="docs-api-return-overview"]').text()).toContain('/public/client/config')
+    expect(wrapper.get('[data-testid="docs-api-bootstrap-response-mode"]').text()).toContain('明文响应')
+    const responseFields = wrapper.get('[data-testid="docs-api-return-response-fields"]')
+    expect(responseFields.text()).toContain('data')
+    expect(responseFields.text()).not.toContain('encryption_mode')
+    expect(responseFields.get('thead tr').findAll('th')).toHaveLength(4)
+    expect(responseFields.get('[data-testid="docs-api-response-field-help-code"]').attributes('aria-label')).toContain('100 表示成功')
+    expect(responseFields.get('[data-testid="docs-api-response-field-icon-code"]').classes()).toEqual(expect.arrayContaining(['h-4', 'w-4']))
+    expect(responseFields.get('[data-testid="docs-api-response-field-icon-message"]').classes()).toEqual(expect.arrayContaining(['h-4', 'w-4']))
+    expect(responseFields.get('[data-testid="docs-api-response-field-icon-authorized"]').classes()).toEqual(expect.arrayContaining(['h-4', 'w-4']))
+
+    await wrapper.get('[data-testid="docs-api-response-toggle-data"]').trigger('click')
+    expect(responseFields.text()).toContain('encryption_mode')
+    expect(responseFields.text()).toContain('system_announcements')
+    expect(responseFields.findAll('[data-testid="docs-api-response-field-icon-message"]')).toHaveLength(1)
+    expect(responseFields.text()).not.toContain('公告正文')
+
+    await wrapper.get('[data-testid="docs-api-response-toggle-data.system_announcements"]').trigger('click')
+    expect(responseFields.text()).toContain('公告正文')
+    expect(responseFields.text()).not.toContain('要求')
+    expect(responseFields.get('table').classes()).toContain('table-fixed')
+    expect(wrapper.text()).not.toContain('请求头说明')
+    expect(wrapper.text()).not.toContain('签名算法：HMAC-SHA256')
   })
 
   it('copies endpoint response', async () => {
     const wrapper = await mountDocsApi()
 
+    await buttonByText(wrapper, '客户端登录').trigger('click')
+    await buttonByText(wrapper, '返值解读').trigger('click')
     await buttonByText(wrapper, '复制').trigger('click')
-    expect(writeText).toHaveBeenCalledWith('{"code":100,"data":{"name":"HexLM"}}')
+    expect(writeText).toHaveBeenCalledWith('{"code":100,"data":{"token":"TOKEN"}}')
     expect(toast.success).toHaveBeenCalledWith('已复制')
   })
 
@@ -442,7 +541,7 @@ describe('DocsApi', () => {
     await flushPromises()
 
     expect(wrapper.text()).toContain('接口列表')
-    expect(wrapper.text()).toContain('响应示例')
+    expect(wrapper.text()).toContain('请求头')
     expect(wrapper.text()).not.toContain('状态码说明')
     expect(button.classes()).not.toContain('border-primary')
   })
@@ -502,7 +601,7 @@ describe('DocsApi', () => {
     await flushPromises()
 
     expect(wrapper.text()).toContain('获取应用配置')
-    expect(wrapper.text()).toContain('/public/client/config')
+    expect(wrapper.text()).toContain('请求头')
   })
 
   it('keeps cached api docs and recovers from stale refresh retry', async () => {
