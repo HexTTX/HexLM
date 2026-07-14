@@ -45,7 +45,9 @@ func ExpireStaleOnlineSessions(db *gorm.DB, databaseType string, now time.Time) 
 		return 0, err
 	}
 
-	staleQuery := db.Model(&models.Session{}).Where("status = ?", models.SessionStatusOnline)
+	staleQuery := db.Model(&models.Session{}).
+		Where("status = ?", models.SessionStatusOnline).
+		Where("app_id <> ?", models.AdminConsoleAppID)
 	if len(liveSessionIDs) > 0 {
 		staleQuery = staleQuery.Where("session_id NOT IN ?", liveSessionIDs)
 	}
@@ -63,7 +65,8 @@ func liveOnlineSessionQuery(db *gorm.DB, databaseType string, now time.Time) (*g
 
 	query := db.Model(&models.Session{}).
 		Joins("LEFT JOIN apps ON apps.app_id = sessions.app_id").
-		Where("sessions.status = ?", models.SessionStatusOnline)
+		Where("sessions.status = ?", models.SessionStatusOnline).
+		Where("sessions.app_id <> ?", models.AdminConsoleAppID)
 
 	databaseType = strings.ToLower(strings.TrimSpace(databaseType))
 	adaptiveHeartbeat := "apps.adaptive_heartbeat = 1"

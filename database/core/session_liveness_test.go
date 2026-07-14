@@ -43,6 +43,31 @@ func TestCountLiveOnlineSessionsAndExpireStaleSessions(t *testing.T) {
 	require.EqualValues(t, 2, offline)
 }
 
+func TestExpireStaleOnlineSessionsKeepsAdminSessionsOnline(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(&models.App{}, &models.Session{}))
+
+	now := time.Date(2026, 7, 15, 12, 0, 0, 0, time.UTC)
+	adminSession := models.Session{
+		SessionID:       "admin-session",
+		AppID:           models.AdminConsoleAppID,
+		UserID:          "admin-user",
+		SessionToken:    "admin-token",
+		Status:          models.SessionStatusOnline,
+		LastHeartbeatAt: now.Add(-10 * time.Minute),
+	}
+	require.NoError(t, db.Create(&adminSession).Error)
+
+	expired, err := ExpireStaleOnlineSessions(db, "sqlite", now)
+	require.NoError(t, err)
+	require.Zero(t, expired)
+
+	var stored models.Session
+	require.NoError(t, db.First(&stored, "session_id = ?", adminSession.SessionID).Error)
+	require.Equal(t, models.SessionStatusOnline, stored.Status)
+}
+
 func TestLiveOnlineSessionQueryUsesPostgresDialect(t *testing.T) {
 	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
