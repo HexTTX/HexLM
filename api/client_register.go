@@ -137,6 +137,11 @@ func ClientRegister(c *gin.Context) {
 		CreateTrialRecord(app.AppID, req.DeviceID, c.ClientIP(), req.Username, req.Email, req.Phone)
 	}
 
+	// Keep successful registration evidence for per-IP/device risk analysis and audit.
+	_ = CreateRegisterLog(app.AppID, user.UserID, user.Username, req.Email, req.Phone,
+		req.DeviceID, c.ClientIP(), c.GetHeader("User-Agent"), req.DeviceInfo,
+		c.ClientIP(), req.ClientVersion, "success", "")
+
 	c.JSON(http.StatusOK, gin.H{
 		"code":    100,
 		"message": "注册成功",

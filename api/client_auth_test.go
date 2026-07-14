@@ -72,7 +72,7 @@ func setupClientAuthTestEnv(t *testing.T) (*gorm.DB, models.App, models.LicenseU
 	gin.SetMode(gin.TestMode)
 	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&models.App{}, &models.LicenseUser{}, &models.Session{}, &models.DeviceBlacklist{}, &models.LoginLog{}, &models.ChangePasswordLog{}, &models.ForgetPasswordLog{}, &models.Announcement{}, &models.TrialRecord{}, &models.Card{}, &models.SystemConfig{}))
+	require.NoError(t, db.AutoMigrate(&models.App{}, &models.LicenseUser{}, &models.Session{}, &models.DeviceBlacklist{}, &models.LoginLog{}, &models.RegisterLog{}, &models.ChangePasswordLog{}, &models.ForgetPasswordLog{}, &models.Announcement{}, &models.TrialRecord{}, &models.Card{}, &models.SystemConfig{}))
 	core.DB = db
 	core.RedisEnabled = false
 	core.RedisClient = nil
@@ -187,6 +187,12 @@ func TestClientRegisterUsesServiceAndKeepsResponseShape(t *testing.T) {
 	require.Equal(t, "127.0.0.30", trialRecord.IP)
 	require.Equal(t, "new-register@example.com", trialRecord.Email)
 	require.Equal(t, "13700000000", trialRecord.Phone)
+
+	var registerLog models.RegisterLog
+	require.NoError(t, db.Where("app_id = ? AND user_id = ?", app.AppID, storedUser.UserID).First(&registerLog).Error)
+	require.Equal(t, "success", registerLog.Status)
+	require.Equal(t, "127.0.0.30", registerLog.IP)
+	require.Equal(t, "device-register", registerLog.DeviceID)
 }
 
 func TestClientRegisterRejectsWeakPassword(t *testing.T) {
