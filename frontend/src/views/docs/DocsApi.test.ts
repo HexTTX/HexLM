@@ -313,13 +313,20 @@ describe('DocsApi', () => {
     expect(wrapper.get('[data-testid="docs-api-return-example"]').text()).toContain('响应示例')
   })
 
-  it('keeps a request section for endpoints without request fields', async () => {
+  it('collapses the empty request section until explicitly expanded', async () => {
     const wrapper = await mountDocsApi()
 
     await buttonByText(wrapper, '获取版本信息').trigger('click')
 
-    expect(wrapper.get('[data-testid="docs-api-no-request-fields"]').text()).toContain('该接口无需请求字段')
+    const noRequestFields = wrapper.get('[data-testid="docs-api-no-request-fields"]')
+    expect(noRequestFields.text()).not.toContain('该接口无需请求字段')
+    expect(wrapper.get('[data-testid="docs-api-no-request-fields-toggle"]').attributes('aria-label')).toBe('展开请求字段说明')
     expect(wrapper.find('[data-testid="docs-api-unified-request-fields"]').exists()).toBe(false)
+
+    await wrapper.get('[data-testid="docs-api-no-request-fields-toggle"]').trigger('click')
+
+    expect(noRequestFields.text()).toContain('该接口无需请求字段')
+    expect(wrapper.get('[data-testid="docs-api-no-request-fields-toggle"]').attributes('aria-label')).toBe('收起请求字段说明')
   })
 
   it('adapts api docs reader layout for mobile without changing desktop split view', async () => {

@@ -135,6 +135,7 @@ const searchQuery = ref('');
 const expandedGroups = ref<string[]>(['auth']);
 const selectedEndpoint = ref<ApiEndpoint | null>(null);
 const expandedResponseFields = ref<Set<string>>(new Set());
+const noRequestFieldsExpanded = ref(false);
 const activeTab = ref<'endpoints' | 'errors' | 'auth'>('endpoints');
 const activeScope = ref<ApiScope>('client');
 const scopeOptions: Array<{ value: ApiScope; label: string }> = [
@@ -560,6 +561,7 @@ const topLevelFieldIcon = (name: string) => {
 const setSelectedEndpoint = (endpoint: ApiEndpoint | null) => {
     selectedEndpoint.value = endpoint;
     expandedResponseFields.value = new Set();
+    noRequestFieldsExpanded.value = false;
 };
 
 const toggleResponseField = (path: string) => {
@@ -882,10 +884,23 @@ onMounted(() => {
                     </Card>
                     <Card v-else data-testid="docs-api-no-request-fields" class="shadow-none border-muted">
                         <CardContent class="p-4">
-                            <h4 class="mb-3 flex items-center font-bold">
-                                <ArrowRight class="mr-2 h-4 w-4 text-primary" /> 请求字段
-                            </h4>
-                            <ListEmptyState :icon="ArrowRight" message="该接口无需请求字段" compact />
+                            <div class="flex items-center justify-between gap-3">
+                                <h4 class="flex items-center font-bold">
+                                    <ArrowRight class="mr-2 h-4 w-4 text-primary" /> 请求字段
+                                </h4>
+                                <TooltipButton
+                                    data-testid="docs-api-no-request-fields-toggle"
+                                    :label="noRequestFieldsExpanded ? '收起请求字段说明' : '展开请求字段说明'"
+                                    variant="ghost"
+                                    size="icon"
+                                    class="h-7 w-7 shrink-0"
+                                    @click="noRequestFieldsExpanded = !noRequestFieldsExpanded"
+                                >
+                                    <ChevronDown v-if="noRequestFieldsExpanded" class="h-4 w-4" />
+                                    <ChevronRight v-else class="h-4 w-4" />
+                                </TooltipButton>
+                            </div>
+                            <ListEmptyState v-if="noRequestFieldsExpanded" class="mt-3" :icon="ArrowRight" message="该接口无需请求字段" compact />
                         </CardContent>
                     </Card>
                 </div>
