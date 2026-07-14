@@ -258,6 +258,28 @@ describe('SystemWebhooks', () => {
     expect(toast.success).toHaveBeenCalledWith('渠道配置已保存')
   })
 
+  it('persists the selected per-channel retry policy', async () => {
+    const wrapper = mount(SystemWebhooks)
+    await flushPromises()
+
+    await wrapper.get('[data-testid="webhook-retry-settings-toggle"]').trigger('click')
+    await wrapper.get('[data-testid="webhook-retry-max-retries"]').setValue('5')
+    await wrapper.get('[data-testid="webhook-retry-strategy-exponential"]').trigger('click')
+    await wrapper.get('[data-testid="webhook-retry-interval-seconds"]').setValue('10')
+    await wrapper.get('[data-testid="webhook-retry-max-delay-seconds"]').setValue('120')
+    await wrapper.get('[data-testid="webhook-config-field-botToken"]').setValue('telegram-token')
+    await wrapper.get('[data-testid="webhook-config-field-chatId"]').setValue('-1001234567890')
+    await wrapper.get('[data-testid="webhook-config-inline-save-button"]').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPost).toHaveBeenCalledWith('system/webhooks', expect.objectContaining({
+      max_retries: 5,
+      retry_strategy: 'exponential',
+      retry_interval_seconds: 10,
+      max_retry_delay_seconds: 120
+    }))
+  })
+
   it('applies the recommended Bark notification level to new channels', async () => {
     const wrapper = mount(SystemWebhooks)
     await flushPromises()

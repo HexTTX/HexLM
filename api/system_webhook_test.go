@@ -58,6 +58,29 @@ func TestCreateSystemWebhookChannelWritesOperationLog(t *testing.T) {
 	require.True(t, log.Success)
 }
 
+func TestSystemWebhookAPIPersistsRetryPolicy(t *testing.T) {
+	db := setupSystemWebhookAPITestEnv(t)
+
+	resp := invokeJSONHandler(t, CreateSystemWebhookChannel, http.MethodPost, "/api/v1/system/webhooks", map[string]any{
+		"name":                    "Retry Policy",
+		"provider":                models.WebhookProviderGeneric,
+		"config":                  map[string]any{"url": "https://example.test/webhook"},
+		"max_retries":             5,
+		"retry_strategy":          "exponential",
+		"retry_interval_seconds":  10,
+		"max_retry_delay_seconds": 120,
+	}, withSystemWebhookAPIUser("admin-webhook"))
+	require.Equal(t, http.StatusOK, resp.Code)
+
+	channelID := decodeJSONBody(t, resp)["channel_id"].(string)
+	var stored models.WebhookChannel
+	require.NoError(t, db.Where("channel_id = ?", channelID).First(&stored).Error)
+	require.Equal(t, 5, stored.MaxRetries)
+	require.Equal(t, "exponential", stored.RetryStrategy)
+	require.Equal(t, 10, stored.RetryIntervalSeconds)
+	require.Equal(t, 120, stored.MaxRetryDelaySeconds)
+}
+
 func TestCreateSystemWebhookChannelRejectsUnsafeOutboundTarget(t *testing.T) {
 	setupSystemWebhookAPITestEnv(t)
 

@@ -235,3 +235,60 @@ func TestSystemWebhookServiceProcessPendingDeliveriesMarksFailedAfterMaxAttempts
 	require.Nil(t, stored.NextRetryAt)
 	require.Contains(t, stored.ErrorMessage, "still failing")
 }
+
+func TestSystemWebhookServiceProcessPendingDeliveriesUsesChannelRetryLimit(t *testing.T) {
+	db := setupSystemWebhookServiceTestDB(t)
+	service := NewSystemWebhookService(db)
+	service.SetDispatcher(&stubWebhookDispatcher{results: []stubWebhookDispatchResult{{
+		result: SystemWebhookDispatchResult{Success: false, StatusCode: 500},
+		err:    errors.New("still failing"),
+	}}})
+
+	channel := models.WebhookChannel{
+		ChannelID:            "webhook-retry-limit",
+		Name:                 "Retry Limit",
+		Provider:             models.WebhookProviderGeneric,
+		Enabled:              true,
+		Status:               models.WebhookChannelStatusActive,
+		MinLevel:             models.WebhookLevelInfo,
+		ConfigJSON:           `{"url":"https://example.test"}`,
+		MaxRetries:           2,
+		RetryStrategy:        "fixed",
+		RetryIntervalSeconds: 5,
+	}
+	require.NoError(t, db.Create(&channel).Error)
+	delivery := models.WebhookDelivery{
+		DeliveryID:  "delivery-retry-limit",
+		ChannelID:   channel.ChannelID,
+		EventType:   "system.fail",
+		Level:       models.WebhookLevelCritical,
+		Status:      models.WebhookDeliveryStatusPending,
+		Attempts:    1,
+		PayloadJSON: `{"event_type":"system.fail","level":"critical","title":"Fail","message":"failed"}`,
+	}
+	require.NoError(t, db.Create(&delivery).Error)
+
+	_, err := service.ProcessPendingDeliveries(10)
+	require.NoError(t, err)
+
+	var stored models.WebhookDelivery
+	require.NoError(t, db.Where("delivery_id = ?", delivery.DeliveryID).First(&stored).Error)
+	require.Equal(t, models.WebhookDeliveryStatusFailed, stored.Status)
+	require.Equal(t, 2, stored.Attempts)
+}
+
+func TestWebhookRetryDelayUsesChannelPolicy(t *testing.T) {
+	channel := models.WebhookChannel{}
+	require.Equal(t, time.Minute, webhookRetryDelay(channel, 1))
+	require.Equal(t, 4*time.Minute, webhookRetryDelay(channel, 2))
+
+	channel.RetryIntervalSeconds = 5
+	channel.RetryStrategy = "fixed"
+	require.Equal(t, 5*time.Second, webhookRetryDelay(channel, 3))
+
+	channel.RetryStrategy = "exponential"
+	require.Equal(t, 20*time.Second, webhookRetryDelay(channel, 3))
+
+	channel.MaxRetryDelaySeconds = 12
+	require.Equal(t, 12*time.Second, webhookRetryDelay(channel, 3))
+}

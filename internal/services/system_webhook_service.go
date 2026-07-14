@@ -16,9 +16,19 @@ import (
 var (
 	ErrInvalidWebhookProvider       = errors.New("invalid webhook provider")
 	ErrWebhookDeliveryNotReplayable = errors.New("webhook delivery is not replayable")
+	ErrInvalidWebhookRetryPolicy    = errors.New("invalid webhook retry policy")
 )
 
 const MaxWebhookDeliveryAttempts = 3
+
+const (
+	webhookRetryStrategyQuadratic   = "quadratic"
+	webhookRetryStrategyFixed       = "fixed"
+	webhookRetryStrategyExponential = "exponential"
+	maxWebhookDeliveryAttempts      = 20
+	maxWebhookRetryIntervalSeconds  = 24 * 60 * 60
+	maxWebhookRetryDelaySeconds     = 7 * 24 * 60 * 60
+)
 
 const (
 	SystemWebhookDeliveryCheckInterval = 5 * time.Second
@@ -58,15 +68,19 @@ type SystemWebhookDeliveryListResult struct {
 var globalSystemWebhookDeliveryScheduler *SystemWebhookDeliveryScheduler
 
 type WebhookChannelUpdates struct {
-	Name        *string
-	Provider    *string
-	Enabled     *bool
-	Status      *string
-	MinLevel    *string
-	EventTypes  *string
-	ConfigJSON  string
-	Description *string
-	UpdatedBy   string
+	Name                 *string
+	Provider             *string
+	Enabled              *bool
+	Status               *string
+	MinLevel             *string
+	EventTypes           *string
+	ConfigJSON           string
+	Description          *string
+	MaxRetries           *int
+	RetryStrategy        *string
+	RetryIntervalSeconds *int
+	MaxRetryDelaySeconds *int
+	UpdatedBy            string
 }
 
 type WebhookChannelSortOrder struct {
@@ -197,6 +211,9 @@ func (s *SystemWebhookService) CreateChannel(channel *models.WebhookChannel) err
 	if channel.MinLevel == "" {
 		channel.MinLevel = models.WebhookLevelWarning
 	}
+	if err := normalizeWebhookRetryPolicy(channel); err != nil {
+		return err
+	}
 	return s.db.Create(channel).Error
 }
 
@@ -233,6 +250,28 @@ func (s *SystemWebhookService) UpdateChannel(channelID string, updates WebhookCh
 	}
 	if updates.Description != nil {
 		values["description"] = *updates.Description
+	}
+	if updates.MaxRetries != nil || updates.RetryStrategy != nil || updates.RetryIntervalSeconds != nil || updates.MaxRetryDelaySeconds != nil {
+		updatedPolicy := channel
+		if updates.MaxRetries != nil {
+			updatedPolicy.MaxRetries = *updates.MaxRetries
+		}
+		if updates.RetryStrategy != nil {
+			updatedPolicy.RetryStrategy = *updates.RetryStrategy
+		}
+		if updates.RetryIntervalSeconds != nil {
+			updatedPolicy.RetryIntervalSeconds = *updates.RetryIntervalSeconds
+		}
+		if updates.MaxRetryDelaySeconds != nil {
+			updatedPolicy.MaxRetryDelaySeconds = *updates.MaxRetryDelaySeconds
+		}
+		if err := normalizeWebhookRetryPolicy(&updatedPolicy); err != nil {
+			return nil, err
+		}
+		values["max_retries"] = updatedPolicy.MaxRetries
+		values["retry_strategy"] = updatedPolicy.RetryStrategy
+		values["retry_interval_seconds"] = updatedPolicy.RetryIntervalSeconds
+		values["max_retry_delay_seconds"] = updatedPolicy.MaxRetryDelaySeconds
 	}
 	if updates.UpdatedBy != "" {
 		values["updated_by"] = updates.UpdatedBy
@@ -468,11 +507,11 @@ func (s *SystemWebhookService) processDelivery(delivery models.WebhookDelivery, 
 		values["error_message"] = ""
 	} else {
 		values["error_message"] = webhookDispatchErrorMessage(dispatchErr)
-		if attempts >= MaxWebhookDeliveryAttempts {
+		if attempts >= webhookMaxRetries(channel) {
 			values["status"] = models.WebhookDeliveryStatusFailed
 			values["next_retry_at"] = nil
 		} else {
-			nextRetry := now.Add(webhookRetryDelay(attempts))
+			nextRetry := now.Add(webhookRetryDelay(channel, attempts))
 			values["status"] = models.WebhookDeliveryStatusRetrying
 			values["next_retry_at"] = &nextRetry
 		}
@@ -574,11 +613,63 @@ func parseWebhookDeliveryEvent(raw string) (SystemWebhookEvent, error) {
 	return event, nil
 }
 
-func webhookRetryDelay(attempt int) time.Duration {
+func webhookMaxRetries(channel models.WebhookChannel) int {
+	if channel.MaxRetries <= 0 {
+		return MaxWebhookDeliveryAttempts
+	}
+	return channel.MaxRetries
+}
+
+func webhookRetryDelay(channel models.WebhookChannel, attempt int) time.Duration {
 	if attempt < 1 {
 		attempt = 1
 	}
-	return time.Duration(attempt*attempt) * time.Minute
+	baseSeconds := channel.RetryIntervalSeconds
+	if baseSeconds <= 0 {
+		baseSeconds = 60
+	}
+	delay := time.Duration(baseSeconds) * time.Second
+	switch channel.RetryStrategy {
+	case webhookRetryStrategyFixed:
+	case webhookRetryStrategyExponential:
+		delay *= time.Duration(1 << (attempt - 1))
+	default:
+		delay *= time.Duration(attempt * attempt)
+	}
+	if channel.MaxRetryDelaySeconds > 0 {
+		maxDelay := time.Duration(channel.MaxRetryDelaySeconds) * time.Second
+		if delay > maxDelay {
+			return maxDelay
+		}
+	}
+	return delay
+}
+
+func normalizeWebhookRetryPolicy(channel *models.WebhookChannel) error {
+	if channel.MaxRetries == 0 {
+		channel.MaxRetries = MaxWebhookDeliveryAttempts
+	}
+	if channel.MaxRetries < 1 || channel.MaxRetries > maxWebhookDeliveryAttempts {
+		return ErrInvalidWebhookRetryPolicy
+	}
+	if channel.RetryStrategy == "" {
+		channel.RetryStrategy = webhookRetryStrategyQuadratic
+	}
+	switch channel.RetryStrategy {
+	case webhookRetryStrategyQuadratic, webhookRetryStrategyFixed, webhookRetryStrategyExponential:
+	default:
+		return ErrInvalidWebhookRetryPolicy
+	}
+	if channel.RetryIntervalSeconds == 0 {
+		channel.RetryIntervalSeconds = 60
+	}
+	if channel.RetryIntervalSeconds < 1 || channel.RetryIntervalSeconds > maxWebhookRetryIntervalSeconds {
+		return ErrInvalidWebhookRetryPolicy
+	}
+	if channel.MaxRetryDelaySeconds < 0 || channel.MaxRetryDelaySeconds > maxWebhookRetryDelaySeconds {
+		return ErrInvalidWebhookRetryPolicy
+	}
+	return nil
 }
 
 func webhookDispatchErrorMessage(err error) string {

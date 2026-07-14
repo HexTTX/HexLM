@@ -137,6 +137,10 @@ interface SavedWebhookChannel {
     eventTypes: string[];
     config: Record<string, string>;
     sortOrder: number;
+    maxRetries: number;
+    retryStrategy: string;
+    retryIntervalSeconds: number;
+    maxRetryDelaySeconds: number;
 }
 
 interface SystemWebhookChannelDTO {
@@ -149,6 +153,10 @@ interface SystemWebhookChannelDTO {
     event_types?: string;
     config?: string;
     sort_order?: number;
+    max_retries?: number;
+    retry_strategy?: string;
+    retry_interval_seconds?: number;
+    max_retry_delay_seconds?: number;
 }
 
 interface SystemWebhookChannelListResponse {
@@ -184,6 +192,7 @@ const webhookDeliveries = ref<WebhookDeliveryDTO[]>([]);
 const selectedWebhookDeliveryId = ref("");
 const isAlertItemsExpanded = ref(true);
 const isWebhookTemplateSettingsExpanded = ref(false);
+const isWebhookRetrySettingsExpanded = ref(false);
 const selectedWebhookTemplateKind = ref<WebhookTemplateKind>("general");
 const isTestingWebhookChannel = ref(false);
 const barkAdvancedDialogOpen = ref(false);
@@ -204,6 +213,13 @@ const webhookConfigForm = ref<Record<string, string | boolean>>({
     name: "",
     enabled: true,
 });
+const defaultWebhookRetryPolicy = () => ({
+    maxRetries: 3,
+    retryStrategy: "quadratic",
+    retryIntervalSeconds: 60,
+    maxRetryDelaySeconds: 0,
+});
+const webhookRetryPolicy = ref(defaultWebhookRetryPolicy());
 
 const defaultWebhookChannel: WebhookChannel = {
     key: "telegram",
@@ -753,6 +769,7 @@ const resetWebhookForm = (
     provider: WebhookChannelKey = selectedWebhookChannel.value,
 ) => {
     webhookConfigForm.value = { name: "", enabled: true };
+    webhookRetryPolicy.value = defaultWebhookRetryPolicy();
     webhookConfigFieldsForProvider(provider).forEach((field) => {
         webhookConfigForm.value[field.key] = "";
     });
@@ -780,6 +797,10 @@ const mapWebhookChannelDTO = (
         eventTypes: parseWebhookEventTypes(channel.event_types),
         config: parseWebhookConfig(channel.config),
         sortOrder: Number(channel.sort_order ?? 0),
+        maxRetries: Number(channel.max_retries ?? 3) || 3,
+        retryStrategy: channel.retry_strategy || "quadratic",
+        retryIntervalSeconds: Number(channel.retry_interval_seconds ?? 60) || 60,
+        maxRetryDelaySeconds: Number(channel.max_retry_delay_seconds ?? 0),
     };
 };
 
@@ -793,6 +814,12 @@ const applyWebhookChannelToForm = (channel: SavedWebhookChannel) => {
     webhookConfigForm.value = {
         name: channel.name,
         enabled: channel.enabled,
+    };
+    webhookRetryPolicy.value = {
+        maxRetries: channel.maxRetries,
+        retryStrategy: channel.retryStrategy,
+        retryIntervalSeconds: channel.retryIntervalSeconds,
+        maxRetryDelaySeconds: channel.maxRetryDelaySeconds,
     };
     webhookConfigFieldsForProvider(channel.provider).forEach((field) => {
         webhookConfigForm.value[field.key] =
@@ -873,6 +900,10 @@ const buildWebhookPayload = () => ({
     min_level: "warning",
     event_types: selectedWebhookAlertKeys.value,
     config: buildWebhookConfigPayload(),
+    max_retries: webhookRetryPolicy.value.maxRetries,
+    retry_strategy: webhookRetryPolicy.value.retryStrategy,
+    retry_interval_seconds: webhookRetryPolicy.value.retryIntervalSeconds,
+    max_retry_delay_seconds: webhookRetryPolicy.value.maxRetryDelaySeconds,
 });
 
 const saveDraftWebhookChannel = async () => {
@@ -1804,6 +1835,77 @@ onMounted(() => {
                                             />
                                             <div class="text-[11px] leading-4 text-muted-foreground">
                                                 模板内容随渠道配置一并保存
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <div
+                                        class="min-w-0 space-y-2 xl:col-span-2"
+                                    >
+                                        <button
+                                            type="button"
+                                            class="flex h-8 w-full items-center justify-between rounded-md border border-border/60 bg-card/50 px-3 text-xs font-medium text-muted-foreground transition-colors hover:bg-background/70 hover:text-foreground"
+                                            :aria-expanded="isWebhookRetrySettingsExpanded"
+                                            data-testid="webhook-retry-settings-toggle"
+                                            @click="isWebhookRetrySettingsExpanded = !isWebhookRetrySettingsExpanded"
+                                        >
+                                            <span>重试策略</span>
+                                            <ChevronDown
+                                                :class="cn('h-3.5 w-3.5 transition-transform', isWebhookRetrySettingsExpanded ? 'rotate-180' : '')"
+                                            />
+                                        </button>
+                                        <div
+                                            v-if="isWebhookRetrySettingsExpanded"
+                                            class="grid gap-2 rounded-md border border-border/60 bg-card/50 p-2 md:grid-cols-2"
+                                            data-testid="webhook-retry-settings"
+                                        >
+                                            <div class="space-y-1.5">
+                                                <Label class="text-xs text-muted-foreground">最多尝试次数</Label>
+                                                <Input
+                                                    v-model.number="webhookRetryPolicy.maxRetries"
+                                                    type="number"
+                                                    min="1"
+                                                    max="20"
+                                                    class="h-8 bg-background/70 text-xs"
+                                                    data-testid="webhook-retry-max-retries"
+                                                />
+                                            </div>
+                                            <div class="space-y-1.5">
+                                                <Label class="text-xs text-muted-foreground">退避策略</Label>
+                                                <Select
+                                                    :model-value="webhookRetryPolicy.retryStrategy"
+                                                    @update:model-value="webhookRetryPolicy.retryStrategy = String($event)"
+                                                >
+                                                    <SelectTrigger class="h-8 bg-background/70 text-xs">
+                                                        <span class="truncate">{{ webhookRetryPolicy.retryStrategy === 'fixed' ? '固定间隔' : webhookRetryPolicy.retryStrategy === 'exponential' ? '指数退避' : '平方退避（兼容）' }}</span>
+                                                    </SelectTrigger>
+                                                    <SelectContent>
+                                                        <SelectItem value="quadratic" class="text-xs" data-testid="webhook-retry-strategy-quadratic">平方退避（兼容）</SelectItem>
+                                                        <SelectItem value="fixed" class="text-xs" data-testid="webhook-retry-strategy-fixed">固定间隔</SelectItem>
+                                                        <SelectItem value="exponential" class="text-xs" data-testid="webhook-retry-strategy-exponential">指数退避</SelectItem>
+                                                    </SelectContent>
+                                                </Select>
+                                            </div>
+                                            <div class="space-y-1.5">
+                                                <Label class="text-xs text-muted-foreground">基础间隔（秒）</Label>
+                                                <Input
+                                                    v-model.number="webhookRetryPolicy.retryIntervalSeconds"
+                                                    type="number"
+                                                    min="1"
+                                                    max="86400"
+                                                    class="h-8 bg-background/70 text-xs"
+                                                    data-testid="webhook-retry-interval-seconds"
+                                                />
+                                            </div>
+                                            <div class="space-y-1.5">
+                                                <Label class="text-xs text-muted-foreground">最大延迟（秒）</Label>
+                                                <Input
+                                                    v-model.number="webhookRetryPolicy.maxRetryDelaySeconds"
+                                                    type="number"
+                                                    min="0"
+                                                    max="604800"
+                                                    class="h-8 bg-background/70 text-xs"
+                                                    data-testid="webhook-retry-max-delay-seconds"
+                                                />
                                             </div>
                                         </div>
                                     </div>

@@ -43,14 +43,18 @@ type SystemWebhookDeliveryListItemDTO struct {
 }
 
 type systemWebhookChannelRequest struct {
-	Name        string                 `json:"name"`
-	Provider    string                 `json:"provider"`
-	Enabled     *bool                  `json:"enabled"`
-	Status      string                 `json:"status"`
-	MinLevel    string                 `json:"min_level"`
-	EventTypes  *[]string              `json:"event_types"`
-	Config      map[string]interface{} `json:"config"`
-	Description string                 `json:"description"`
+	Name                 string                 `json:"name"`
+	Provider             string                 `json:"provider"`
+	Enabled              *bool                  `json:"enabled"`
+	Status               string                 `json:"status"`
+	MinLevel             string                 `json:"min_level"`
+	EventTypes           *[]string              `json:"event_types"`
+	Config               map[string]interface{} `json:"config"`
+	Description          string                 `json:"description"`
+	MaxRetries           *int                   `json:"max_retries"`
+	RetryStrategy        *string                `json:"retry_strategy"`
+	RetryIntervalSeconds *int                   `json:"retry_interval_seconds"`
+	MaxRetryDelaySeconds *int                   `json:"max_retry_delay_seconds"`
 }
 
 func GetSystemWebhookChannels(c *gin.Context) {
@@ -126,9 +130,25 @@ func CreateSystemWebhookChannel(c *gin.Context) {
 		CreatedBy:   userID,
 		UpdatedBy:   userID,
 	}
+	if req.MaxRetries != nil {
+		channel.MaxRetries = *req.MaxRetries
+	}
+	if req.RetryStrategy != nil {
+		channel.RetryStrategy = *req.RetryStrategy
+	}
+	if req.RetryIntervalSeconds != nil {
+		channel.RetryIntervalSeconds = *req.RetryIntervalSeconds
+	}
+	if req.MaxRetryDelaySeconds != nil {
+		channel.MaxRetryDelaySeconds = *req.MaxRetryDelaySeconds
+	}
 	if err := serviceProvider().SystemWebhook().CreateChannel(&channel); err != nil {
 		if errors.Is(err, services.ErrInvalidWebhookProvider) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "不支持的网络钩子类型"})
+			return
+		}
+		if errors.Is(err, services.ErrInvalidWebhookRetryPolicy) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "重试策略参数错误"})
 			return
 		}
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "创建网络钩子失败"})
@@ -179,15 +199,19 @@ func UpdateSystemWebhookChannel(c *gin.Context) {
 	}
 	userID, _ := getUserID(c)
 	updates := services.WebhookChannelUpdates{
-		Name:        optionalString(req.Name),
-		Provider:    optionalString(req.Provider),
-		Enabled:     req.Enabled,
-		Status:      optionalString(req.Status),
-		MinLevel:    optionalString(req.MinLevel),
-		EventTypes:  optionalString(eventTypesJSON),
-		ConfigJSON:  configJSON,
-		Description: optionalString(req.Description),
-		UpdatedBy:   userID,
+		Name:                 optionalString(req.Name),
+		Provider:             optionalString(req.Provider),
+		Enabled:              req.Enabled,
+		Status:               optionalString(req.Status),
+		MinLevel:             optionalString(req.MinLevel),
+		EventTypes:           optionalString(eventTypesJSON),
+		ConfigJSON:           configJSON,
+		Description:          optionalString(req.Description),
+		MaxRetries:           req.MaxRetries,
+		RetryStrategy:        req.RetryStrategy,
+		RetryIntervalSeconds: req.RetryIntervalSeconds,
+		MaxRetryDelaySeconds: req.MaxRetryDelaySeconds,
+		UpdatedBy:            userID,
 	}
 	channel, err := serviceProvider().SystemWebhook().UpdateChannel(c.Param("id"), updates)
 	if err != nil {
@@ -197,6 +221,10 @@ func UpdateSystemWebhookChannel(c *gin.Context) {
 		}
 		if errors.Is(err, services.ErrInvalidWebhookProvider) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "不支持的网络钩子类型"})
+			return
+		}
+		if errors.Is(err, services.ErrInvalidWebhookRetryPolicy) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "重试策略参数错误"})
 			return
 		}
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "更新网络钩子失败"})

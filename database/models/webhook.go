@@ -8,16 +8,16 @@ import (
 )
 
 const (
-	WebhookProviderGeneric   = "generic"
-	WebhookProviderTelegram  = "telegram"
-	WebhookProviderDingTalk  = "dingtalk"
-	WebhookProviderWeCom     = "wecom"
-	WebhookProviderFeishu    = "feishu"
-	WebhookProviderDiscord   = "discord"
-	WebhookProviderBark      = "bark"
-	WebhookProviderSlack     = "slack"
-	WebhookProviderTeams     = "teams"
-	WebhookProviderMatrix    = "matrix"
+	WebhookProviderGeneric  = "generic"
+	WebhookProviderTelegram = "telegram"
+	WebhookProviderDingTalk = "dingtalk"
+	WebhookProviderWeCom    = "wecom"
+	WebhookProviderFeishu   = "feishu"
+	WebhookProviderDiscord  = "discord"
+	WebhookProviderBark     = "bark"
+	WebhookProviderSlack    = "slack"
+	WebhookProviderTeams    = "teams"
+	WebhookProviderMatrix   = "matrix"
 )
 
 const (
@@ -55,6 +55,11 @@ type WebhookChannel struct {
 	Description string `gorm:"size:255" json:"description"`
 	SortOrder   int    `gorm:"default:0;column:sort_order" json:"sort_order"`
 
+	MaxRetries           int    `gorm:"default:3;column:max_retries" json:"max_retries"`
+	RetryStrategy        string `gorm:"size:20;default:'quadratic';column:retry_strategy" json:"retry_strategy"`
+	RetryIntervalSeconds int    `gorm:"default:60;column:retry_interval_seconds" json:"retry_interval_seconds"`
+	MaxRetryDelaySeconds int    `gorm:"default:0;column:max_retry_delay_seconds" json:"max_retry_delay_seconds"`
+
 	CreatedBy string `gorm:"size:36;index" json:"created_by"`
 	UpdatedBy string `gorm:"size:36;index" json:"updated_by"`
 
@@ -75,6 +80,15 @@ func (w *WebhookChannel) BeforeCreate(tx *gorm.DB) error {
 	}
 	if w.MinLevel == "" {
 		w.MinLevel = WebhookLevelWarning
+	}
+	if w.MaxRetries == 0 {
+		w.MaxRetries = 3
+	}
+	if w.RetryStrategy == "" {
+		w.RetryStrategy = "quadratic"
+	}
+	if w.RetryIntervalSeconds == 0 {
+		w.RetryIntervalSeconds = 60
 	}
 	return nil
 }
