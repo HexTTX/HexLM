@@ -52,6 +52,8 @@ func normalizeDocParams(params []gin.H) []gin.H {
 func docsEndpoint(method, path, name, desc string, auth bool, params []gin.H, response string) gin.H {
 	schema := docsSchemaFromResponseExample(response)
 	ensureResponseSchemaDescriptions(schema, "")
+	normalizedParams := normalizeDocParams(params)
+	applyEndpointDocumentation(path, name, desc, normalizedParams, schema)
 	payloadMode := "plain"
 	if strings.HasPrefix(path, "/client/") {
 		payloadMode = "encrypted"
@@ -62,7 +64,7 @@ func docsEndpoint(method, path, name, desc string, auth bool, params []gin.H, re
 		"name":                  name,
 		"desc":                  desc,
 		"auth":                  auth,
-		"params":                normalizeDocParams(params),
+		"params":                normalizedParams,
 		"response":              response,
 		"response_schema":       schema,
 		"request_payload_mode":  payloadMode,
@@ -82,6 +84,8 @@ func docsEndpointWithResponseSchema(method, path, name, desc string, auth bool, 
 		"data":    "字段内容由当前接口的业务场景定义。",
 	}, "")
 	ensureResponseSchemaDescriptions(schema, "")
+	endpointParams, _ := endpoint["params"].([]gin.H)
+	applyEndpointDocumentation(path, name, desc, endpointParams, schema)
 	endpoint["response_schema"] = schema
 	return endpoint
 }
@@ -528,6 +532,353 @@ func addResponseSchemaDescriptions(fields []gin.H, descriptions, helps map[strin
 		}
 		if childFields, ok := field["fields"].([]gin.H); ok {
 			addResponseSchemaDescriptions(childFields, descriptions, helps, fieldPath)
+		}
+	}
+}
+
+type endpointDocumentation struct {
+	parameterHelp        map[string]string
+	responseDescriptions map[string]string
+	responseHelp         map[string]string
+}
+
+// endpointDocumentationByPath captures the behavior that a field-name-only
+// description cannot express: a value's unit, valid range, or the client's
+// required next action depends on the endpoint that returned it.
+var endpointDocumentationByPath = map[string]endpointDocumentation{
+	"/client/service/status": {
+		responseDescriptions: map[string]string{
+			"data.available": "客户端服务是否可用", "data.maintenance": "服务是否处于维护状态", "data.message": "当前服务状态说明", "data.app_status": "应用运行状态", "data.server_time": "服务端当前 Unix 时间戳", "data.heartbeat_interval": "建议心跳间隔（秒）", "data.version": "服务端当前应用版本", "data.min_version": "允许访问的最低客户端版本", "data.force_update": "是否强制升级客户端", "data.auth_capabilities_api": "登录能力配置接口路径", "data.version_check_api": "版本检查接口路径",
+		},
+		responseHelp: map[string]string{
+			"data.available": "为 false 时不应继续发起登录、授权或业务请求。", "data.maintenance": "为 true 时客户端应展示维护状态并暂停可写操作。", "data.message": "可直接展示为启动失败或维护提示。", "data.app_status": "active 表示应用可用；其他状态应按不可用处理。", "data.server_time": "可用于校正本地时间与服务端的时间差。", "data.heartbeat_interval": "登录成功后按此秒数安排会话保活。", "data.version": "用于展示当前服务端配置的应用版本。", "data.min_version": "低于该版本的客户端应提示升级。", "data.force_update": "为 true 时旧客户端必须完成升级后才能继续使用。", "data.auth_capabilities_api": "启动后可请求此路径决定登录、注册和验证码入口。", "data.version_check_api": "启动后可请求此路径获取完整更新包信息。",
+		},
+	},
+	"/client/announcements": {
+		responseDescriptions: map[string]string{
+			"data": "当前可向客户端展示的公告列表", "data.priority": "公告展示优先级", "data.pinned": "是否置顶展示", "data.target_users": "公告目标用户范围", "data.target_version": "公告目标客户端版本", "data.view_count": "累计阅读次数", "data.trigger_type": "公告触发时机", "data.trigger_value": "触发条件数值", "data.idle_minutes": "空闲触发所需分钟数", "data.category": "公告业务分类", "data.user_id": "公告发布人标识",
+		},
+		responseHelp: map[string]string{
+			"data": "服务端已按应用、发布时间、有效期和投放规则筛选；客户端按返回顺序处理。", "data.priority": "数值越高优先级越高，可用于决定多条公告的展示顺序。", "data.pinned": "为 true 时应优先或固定展示在公告列表顶部。", "data.target_users": "表示本条公告的投放范围，客户端无需再次筛选。", "data.target_version": "非空时表示仅面向匹配版本投放，服务端已完成筛选。", "data.view_count": "仅作展示统计，不应用于客户端的阅读状态判断。", "data.trigger_type": "决定公告在登录、启动、空闲等哪个时机展示。", "data.trigger_value": "与 trigger_type 配合使用，例如延迟或次数阈值。", "data.idle_minutes": "仅空闲触发的公告使用，达到该分钟数后可展示。", "data.category": "用于客户端按业务类别归档或过滤公告。", "data.user_id": "仅用于审计和管理展示，不代表公告接收用户。",
+		},
+	},
+	"/client/announcements/:id/read": {
+		parameterHelp:        map[string]string{"id": "填写公告列表返回的 id；只能标记当前应用内仍有效的公告。"},
+		responseDescriptions: map[string]string{"data.announcement_id": "已处理的公告标识", "data.read": "当前用户是否已读", "data.confirmed": "当前用户是否已确认"},
+		responseHelp:         map[string]string{"data.announcement_id": "与请求路径中的公告 ID 对应，可用于更新本地公告状态。", "data.read": "成功后固定为 true，客户端可移除未读标记。", "data.confirmed": "本接口不确认公告，通常返回 false；需要确认时调用 confirm 接口。"},
+	},
+	"/client/announcements/:id/confirm": {
+		parameterHelp:        map[string]string{"id": "填写公告列表返回的 id；只能确认当前应用内仍有效的公告。"},
+		responseDescriptions: map[string]string{"data.announcement_id": "已处理的公告标识", "data.read": "当前用户是否已读", "data.confirmed": "当前用户是否已确认"},
+		responseHelp:         map[string]string{"data.announcement_id": "与请求路径中的公告 ID 对应，可用于更新本地公告状态。", "data.read": "成功后固定为 true，确认动作同时写入已读回执。", "data.confirmed": "成功后固定为 true，表示用户已确认阅读重要公告。"},
+	},
+	"/client/error-mappings": {
+		responseDescriptions: map[string]string{"mappings": "原始业务状态码到对外状态码的映射表"},
+		responseHelp:         map[string]string{"mappings": "键是服务端原始业务码，值是当前应用对客户端暴露的映射码；客户端应在展示或分支判断前按该表转换。"},
+	},
+	"/client/errors/report": {
+		parameterHelp: map[string]string{
+			"level": "可选 debug、info、warn、error 或 fatal；未传按 error 记录。", "module": "填写产生异常的客户端模块，如 script、runtime 或 network。", "error_code": "填写客户端内部稳定错误码，便于聚合同类问题。", "message": "填写可读的错误摘要，避免包含令牌、密码等敏感数据。", "stack": "填写原始错误堆栈；过长内容会增加日志体积。", "file_name": "填写报错文件或脚本名称。", "line_no": "填写从 1 开始的报错行号。", "column_no": "填写从 1 开始的报错列号。", "extra_data": "可填写 JSON 字符串补充运行上下文，禁止放置敏感凭据。", "device_id": "可选设备标识，用于关联同一设备的错误。", "device_info": "可选设备环境描述，如操作系统和硬件信息。", "client_version": "可选客户端版本，用于定位版本回归。",
+		},
+		responseDescriptions: map[string]string{"data.id": "已保存的错误日志记录标识"},
+		responseHelp:         map[string]string{"data.id": "用于在后续诊断或管理端日志查询中定位本次上报。"},
+	},
+	"/client/device/switch/check": {
+		parameterHelp:        map[string]string{"authCode": "账号模式填写用户名，卡密模式填写已绑定的登录卡密。", "password": "仅账号模式填写密码；卡密模式必须留空。", "unbind_card": "可选解绑卡密；免费额度、余额不足或达到每日限制时才会使用。", "device_id": "填写准备绑定的新设备唯一标识，不能为空。", "device_info": "可选新设备描述，用于审计和设备展示。", "client_version": "可选当前客户端版本，应用开启强制升级时会参与版本校验。"},
+		responseDescriptions: map[string]string{"data.can_switch": "当前是否允许换绑", "data.method": "本次可用的换绑方式", "data.need_unbind_card": "是否需要提供解绑卡密", "data.daily_limited": "是否已达到每日换绑限制", "data.free_quota": "剩余免费换绑次数", "data.cost_time": "余额换绑消耗时长", "data.cost_points": "余额换绑消耗点数"},
+		responseHelp:         map[string]string{"data.can_switch": "为 false 时不得调用实际换绑接口，应根据 message 提示用户。", "data.method": "可能为 free_quota、balance 或 card，决定确认页应展示的扣费或卡密输入。", "data.need_unbind_card": "为 true 时调用换绑接口必须携带有效 unbind_card。", "data.daily_limited": "为 true 表示免费或余额换绑已受每日限制影响。", "data.free_quota": "仅供展示剩余免费机会，实际执行时仍以服务端校验为准。", "data.cost_time": "method 为 balance 且时长计费时将扣除的秒数。", "data.cost_points": "method 为 balance 且点数计费时将扣除的点数。", "data.balance_time": "用于在确认前展示当前剩余时长。", "data.balance_points": "用于在确认前展示当前剩余点数。"},
+	},
+	"/client/device/switch": {
+		parameterHelp:        map[string]string{"authCode": "账号模式填写用户名，卡密模式填写已绑定的登录卡密。", "password": "仅账号模式填写密码；卡密模式必须留空。", "unbind_card": "预检要求时填写有效解绑卡密。", "device_id": "填写要替换为绑定设备的新设备唯一标识。", "device_info": "可选新设备描述，用于审计和设备展示。", "client_version": "可选当前客户端版本，应用开启强制升级时会参与版本校验。"},
+		responseDescriptions: map[string]string{"data.method": "实际执行的换绑方式", "data.device_id": "换绑后的设备标识", "data.free_quota": "换绑后剩余免费次数"},
+		responseHelp:         map[string]string{"data.method": "表示本次实际采用 free_quota、balance 或 card 方式，可能与预检结果不同。", "data.device_id": "成功后账户已绑定到该设备，客户端应刷新本地设备状态。", "data.free_quota": "成功后服务端剩余的免费换绑次数。", "data.balance_time": "成功扣费或换绑后的时长余额。", "data.balance_points": "成功扣费或换绑后的点数余额。"},
+	},
+	"/client/recharge/preview": {
+		parameterHelp:        map[string]string{"cardCode": "填写待充值卡密；本接口只预估，不会消耗卡密。", "device_id": "可选当前设备标识，用于记录调用环境。", "device_info": "可选设备描述，用于审计。", "client_version": "可选当前客户端版本，应用开启强制升级时会参与版本校验。"},
+		responseDescriptions: map[string]string{"data.can_recharge": "卡密当前是否允许充值", "data.card_id": "充值卡记录标识", "data.code": "脱敏后的充值卡密", "data.usage_type": "卡密使用方式", "data.added_time": "预计新增时长", "data.added_points": "预计新增点数", "data.before_time": "充值前时长余额", "data.before_points": "充值前点数余额", "data.after_time": "充值后预计时长余额", "data.after_points": "充值后预计点数余额", "data.confirm_api": "实际充值接口路径"},
+		responseHelp:         map[string]string{"data.can_recharge": "为 true 时才可向 confirm_api 发起实际充值；预估不锁定卡密。", "data.card_id": "仅用于展示或审计，不应代替 cardCode 发起充值。", "data.code": "已脱敏，不能用于实际充值或再次查询。", "data.usage_type": "用于提示卡密是否一次性、可复用或受其他规则限制。", "data.added_time": "单位为秒；时长型卡密预计增加的授权时长。", "data.added_points": "点数型卡密预计增加的可用点数。", "data.before_time": "实际充值前的当前时长余额快照。", "data.before_points": "实际充值前的当前点数余额快照。", "data.after_time": "按当前状态计算的预估余额，实际执行以服务端结果为准。", "data.after_points": "按当前状态计算的预估余额，实际执行以服务端结果为准。", "data.expires_at": "非空时表示卡密或预估结果的有效截止时间。", "data.confirm_api": "使用原 cardCode 调用该路径完成充值。"},
+	},
+	"/client/recharge": {
+		parameterHelp:        map[string]string{"cardCode": "填写待消费的充值卡密；成功后卡密会按其用途更新为已使用或扣减余额。", "device_id": "可选当前设备标识，用于记录充值来源。", "device_info": "可选设备描述，用于审计。", "client_version": "可选当前客户端版本，应用开启强制升级时会参与版本校验。"},
+		responseDescriptions: map[string]string{"data.added_time": "本次实际新增时长", "data.added_points": "本次实际新增点数", "data.balance_time": "充值后的时长余额", "data.balance_points": "充值后的点数余额"},
+		responseHelp:         map[string]string{"data.added_time": "单位为秒；为 0 表示本次充值未增加时长。", "data.added_points": "为 0 表示本次充值未增加点数。", "data.balance_time": "客户端应使用该值覆盖本地时长余额缓存。", "data.balance_points": "客户端应使用该值覆盖本地点数余额缓存。"},
+	},
+	"/client/deduct": {
+		parameterHelp:        map[string]string{"points": "填写本次要扣减的正整数点数，最小为 1。", "reason": "可选扣点原因，建议使用稳定业务标识，便于审计和对账。"},
+		responseDescriptions: map[string]string{"data.deducted": "本次实际扣减点数", "data.balance_time": "扣点后的时长余额", "data.balance_points": "扣点后的点数余额", "data.heartbeat_interval": "建议心跳间隔（秒）"},
+		responseHelp:         map[string]string{"data.deducted": "成功时通常等于请求 points；客户端应以实际返回值为准。", "data.balance_time": "未参与扣点，仍返回最新时长余额供客户端同步。", "data.balance_points": "客户端应使用该值覆盖本地点数余额缓存。", "data.heartbeat_interval": "可用于保持后续会话保活频率与服务端配置一致。"},
+	},
+	"/client/auth/capabilities": {
+		responseDescriptions: map[string]string{"data.auth": "账户认证能力配置", "data.captcha": "图形验证码能力配置", "data.device": "设备绑定能力配置", "data.unbind": "设备解绑能力配置", "data.trial": "试用登录能力配置", "data.limits": "频率与会话限制配置", "data.auth.login_modes": "允许的登录方式", "data.auth.auth_methods": "允许的找回验证方式", "data.captcha.scenes": "需要图形验证码的业务场景", "data.unbind.default_quota": "默认免费解绑额度", "data.unbind.daily_limit": "每日解绑次数限制", "data.trial.card_type": "试用账户的计费类型"},
+		responseHelp:         map[string]string{"data.auth": "客户端据此决定是否显示账户登录、卡密登录、注册和找回入口。", "data.captcha": "客户端据此决定在哪些场景请求并展示图形验证码。", "data.device": "客户端据此限制多开、多设备登录并展示对应提示。", "data.unbind": "客户端据此展示可用解绑方式、免费次数和扣费信息。", "data.trial": "客户端据此决定是否展示试用入口及其初始权益。", "data.limits": "客户端可用这些秒数与次数限制节流本地交互。", "data.auth.login_modes": "数组包含 account 或 card；仅展示服务端允许的登录入口。", "data.auth.account_login_enabled": "为 false 时隐藏或禁用账号密码登录。", "data.auth.card_login_enabled": "为 false 时隐藏或禁用卡密登录。", "data.auth.register_enabled": "为 false 时不应提供注册入口。", "data.auth.password_reset_enabled": "为 false 时不应提供找回或重置密码入口。", "data.auth.auth_methods": "仅允许使用数组中返回的方式完成身份找回。", "data.auth.email_enabled": "为 false 时不要提供邮件验证码选项。", "data.auth.sms_enabled": "为 false 时不要提供短信验证码选项。", "data.captcha.enabled": "为 true 时在服务端要求的场景必须完成图形验证码。", "data.captcha.complexity": "用于选择与服务端配置相匹配的验证码展示难度。", "data.captcha.scenes": "只有列出的场景可能要求图形验证码。", "data.device.bind_enabled": "为 false 时客户端不应要求或展示绑定设备。", "data.device.allow_multi_instance": "为 false 时同一账号不应并行运行多个实例。", "data.device.allow_multi_device": "为 false 时同一账号只允许绑定有限设备。", "data.device.max_instances": "允许的同时在线客户端实例上限。", "data.device.max_devices": "允许绑定的设备数量上限。", "data.unbind.free_quota_enabled": "为 true 时可优先尝试使用免费解绑次数。", "data.unbind.balance_enabled": "为 true 时免费次数不足后可使用余额解绑。", "data.unbind.card_enabled": "为 true 时可使用解绑卡密完成换绑。", "data.unbind.default_quota": "新用户或默认配置下的免费解绑次数。", "data.unbind.daily_limit": "当天可执行解绑的最大次数。", "data.unbind.cost_time": "余额解绑时需要扣除的时长，单位为秒。", "data.unbind.cost_points": "余额解绑时需要扣除的点数。", "data.trial.enabled": "为 true 时客户端才可展示并调用试用登录。", "data.trial.trial_time": "试用账户初始时长权益，单位为秒。", "data.trial.trial_points": "试用账户初始点数权益。", "data.trial.card_type": "决定试用权益以时长还是点数为主。", "data.limits.heartbeat_interval": "建议会话保活的默认秒数。", "data.limits.reset_code_cooldown": "再次发送找回验证码前需等待的秒数。", "data.limits.reset_code_daily_limit": "单日最多发送的找回验证码次数。", "data.limits.reset_daily_limit": "单日最多发起的密码重置次数。"},
+	},
+	"/client/auth/methods": {
+		responseDescriptions: map[string]string{"data.methods": "当前账户可用的找回验证方式", "data.methods.method": "验证方式代码", "data.methods.label": "验证方式显示名称", "data.methods.description": "验证方式说明", "data.rate_limits": "找回流程频率限制", "data.rate_limits.code_cooldown": "验证码发送冷却时间", "data.rate_limits.daily_code_limit": "每日验证码发送上限", "data.rate_limits.daily_reset_limit": "每日重置上限"},
+		responseHelp:         map[string]string{"data.methods": "客户端应只让用户选择列表中返回的方式。", "data.methods.method": "提交后续找回接口时使用的稳定枚举值。", "data.methods.label": "可直接显示给用户的验证方式名称。", "data.methods.description": "用于说明该方式会如何验证用户身份。", "data.rate_limits": "用于在客户端提前节流，实际限制仍以服务端返回为准。", "data.rate_limits.code_cooldown": "发送验证码后需等待的秒数。", "data.rate_limits.daily_code_limit": "当天还能发送验证码的次数上限。", "data.rate_limits.daily_reset_limit": "当天允许完成密码重置的次数上限。"},
+	},
+	"/client/send-code": {
+		parameterHelp:        map[string]string{"type": "填写 register、login、reset_pwd 或 recharge；必须是当前应用启用的验证场景。", "target": "填写合法邮箱地址或中国大陆手机号，验证码将发送到此目标。"},
+		responseDescriptions: map[string]string{"data.expires_in": "验证码有效期（秒）"},
+		responseHelp:         map[string]string{"data.expires_in": "从本次发送起计算；超过该时间后验证码不可再用于对应业务场景。"},
+	},
+	"/client/reset/request": {
+		parameterHelp:        map[string]string{"username": "填写需要找回密码的账户名；接口仅返回该账户当前可用的验证方式。"},
+		responseDescriptions: map[string]string{"data.user_id": "待找回账户标识", "data.username": "待找回账户名称", "data.methods": "该账户可用的身份验证方式", "data.methods.method": "验证方式代码", "data.methods.hint": "脱敏后的验证目标提示", "data.methods.questions": "需要回答的密保问题"},
+		responseHelp:         map[string]string{"data.user_id": "仅作客户端状态关联，不可替代 username 调用后续重置接口。", "data.username": "确认当前找回流程对应的账户。", "data.methods": "客户端只能从此列表选择下一步的验证方式。", "data.methods.method": "作为 reset/send-code 与 reset/verify 的 method 参数。", "data.methods.hint": "可用于提示验证码会发送到哪个脱敏联系方式。", "data.methods.questions": "method 为 security 时按顺序收集并提交密保答案。"},
+	},
+	"/client/reset/send-code": {
+		parameterHelp:        map[string]string{"username": "填写已通过重置预检的账户名。", "method": "仅可填写该账户支持的 email 或 sms；先通过 reset/request 获取可用方式。"},
+		responseDescriptions: map[string]string{"data.expires_in": "重置验证码有效期（秒）"},
+		responseHelp:         map[string]string{"data.expires_in": "在有效期内携带验证码调用 reset/verify，过期后必须重新发送。"},
+	},
+	"/client/reset/verify": {
+		parameterHelp:        map[string]string{"username": "填写需要重置密码的账户名。", "method": "填写 email、sms、security、device、card 或 manual，并按方式提供对应凭据。", "code": "email、sms 或 manual 方式填写收到的验证码或人工重置码。", "answer1": "security 方式填写第一道密保答案。", "answer2": "security 方式填写第二道密保答案。", "device_id": "device 方式填写账户当前绑定的设备标识。", "card_code": "card 方式填写可用于验证身份的卡密。"},
+		responseDescriptions: map[string]string{"data.reset_token": "一次性密码重置令牌", "data.expires_in": "重置令牌有效期（秒）"},
+		responseHelp:         map[string]string{"data.reset_token": "仅用于下一步 reset/password；应短暂保存在内存，不能写入长期存储或日志。", "data.expires_in": "在此秒数内完成重置；超时后需重新验证身份。"},
+	},
+	"/client/reset/password": {
+		parameterHelp: map[string]string{"username": "填写已完成身份验证的账户名。", "reset_token": "填写 reset/verify 返回的未过期令牌，仅能使用一次。", "new_password": "填写符合账户密码规则的新密码，不应在客户端日志中输出。"},
+	},
+	"/client/change-password": {
+		parameterHelp: map[string]string{"username": "填写要修改密码的账户名。", "email_or_phone": "填写该账户已绑定的邮箱或手机号，用于验证身份。", "old_password": "填写当前密码；校验失败不会修改密码。", "new_password": "填写符合账户密码规则的新密码，不应复用旧密码。", "verification_code": "应用启用验证码时填写对应场景的有效验证码。", "device_id": "可选设备标识，用于设备封禁检查与操作审计。", "device_info": "可选设备环境描述，用于改密日志。", "client_version": "可选当前客户端版本，应用开启强制升级时会参与校验。"},
+	},
+	"/client/forget-password": {
+		parameterHelp: map[string]string{"username": "填写要重置密码的账户名。", "email_or_phone": "填写该账户已绑定的邮箱或手机号，必须与账户资料一致。", "new_password": "填写符合账户密码规则的新密码，不应记录到日志。", "verification_code": "应用启用验证码时填写 reset_pwd 场景的有效验证码。", "device_id": "可选设备标识，用于设备封禁检查与操作审计。", "device_info": "可选设备环境描述，用于忘密日志。", "client_version": "可选当前客户端版本，应用开启强制升级时会参与校验。"},
+	},
+	"/client/configs": {
+		responseDescriptions: map[string]string{"data": "当前应用启用的云配置键值集合", "data.version": "示例云配置值", "data.update_url": "示例云配置值"},
+		responseHelp:         map[string]string{"data": "对象的键由后台配置决定，客户端应按已知键读取，未知键可忽略以保持前后兼容。", "data.version": "这是名为 version 的示例配置，并非接口固定字段。", "data.update_url": "这是名为 update_url 的示例配置，并非接口固定字段。"},
+	},
+	"/client/configs/:key": {
+		parameterHelp:        map[string]string{"key": "填写后台已启用的云配置键名；键不存在或未启用时返回不存在。"},
+		responseDescriptions: map[string]string{"data.key": "实际读取到的配置键名", "data.value": "按配置类型转换后的配置值", "data.type": "配置值类型", "data.version": "配置修订版本"},
+		responseHelp:         map[string]string{"data.key": "与请求键一致，可用于确认本地缓存项。", "data.value": "number 和 boolean 会转换为对应 JSON 类型；json 类型保持 JSON 字符串由客户端自行解析。", "data.type": "可能为 string、number、boolean 或 json，决定客户端如何消费 value。", "data.version": "配置每次更新会递增，可用于客户端缓存失效判断。"},
+	},
+	"/client/pushes": {
+		parameterHelp:        map[string]string{"type": "可选 notification、message 或 command，只返回该类型的当前用户可见推送。", "unread_only": "传 true、1、yes 或 on 时仅返回未读推送。", "page": "从 1 开始的页码；小于 1 时服务端会按 1 处理。", "page_size": "单页数量，范围 1 到 100；超出范围时服务端按默认 20 处理。"},
+		responseDescriptions: map[string]string{"data.total": "符合筛选条件的推送总数", "data.items": "当前页可见推送列表", "data.items.data": "推送附带业务数据", "data.items.read": "当前用户是否已读", "data.items.read_at": "当前用户阅读时间"},
+		responseHelp:         map[string]string{"data.total": "用于计算分页；不是当前页返回条数。", "data.items": "服务端已按应用、用户、设备和筛选条件过滤。", "data.items.id": "标记已读时作为路径参数使用。", "data.items.created_at": "推送任务创建时间。", "data.items.sent_at": "推送实际下发时间，未发送时可能为空。", "data.items.title": "客户端展示的推送标题。", "data.items.content": "客户端展示的推送正文。", "data.items.data": "通常是 JSON 字符串；仅 command 或业务自定义场景需要解析。", "data.items.type": "决定客户端按通知、消息还是命令处理该推送。", "data.items.read": "为 false 时可展示未读状态。", "data.items.read_at": "成功标记已读后的服务端时间，未读时为空。"},
+	},
+	"/client/pushes/:id/read": {
+		parameterHelp:        map[string]string{"id": "填写 pushes 列表中的推送 ID；只能标记当前用户可见的推送。"},
+		responseDescriptions: map[string]string{"data.id": "已标记的推送标识", "data.read_at": "服务端记录的阅读时间"},
+		responseHelp:         map[string]string{"data.id": "可用于更新本地列表中对应推送的已读状态。", "data.read_at": "采用服务端时间；客户端不需要自行生成阅读时间。"},
+	},
+	"/client/storage": {
+		parameterHelp:        map[string]string{"key": "填写当前用户私有存储键名，最长 100 个字符。", "value": "填写要保存的字符串值；容量限制以服务端配置为准。"},
+		responseDescriptions: map[string]string{"data.key": "已写入的存储键名", "data.size": "当前键值占用字节数", "data.updated_at": "本次写入后的更新时间", "data.items": "当前用户的存储键列表", "data.total": "存储键总数", "data.total_size": "已用总存储大小", "data.max_size": "允许的最大总存储大小"},
+		responseHelp:         map[string]string{"data.key": "用于更新客户端本地存储索引。", "data.value": "读取接口返回的原始字符串；如保存 JSON 需由客户端自行解析。", "data.size": "单位为字节，可用于展示单项占用。", "data.updated_at": "采用服务端时间，可用于本地同步冲突判断。", "data.items": "只返回键和元数据，不返回完整值；需要值时逐项读取。", "data.items.key": "可作为读取或删除接口的路径参数。", "data.items.size": "该键当前值占用的字节数。", "data.items.updated_at": "该键最后写入时间。", "data.total": "当前用户已保存的键数量。", "data.total_size": "当前用户所有值占用的总字节数。", "data.max_size": "总容量上限，写入前可据此提前提示用户。"},
+	},
+	"/client/storage/:key": {
+		parameterHelp:        map[string]string{"key": "填写当前用户已保存的私有存储键名。"},
+		responseDescriptions: map[string]string{"data.key": "读取到的存储键名", "data.value": "该键保存的原始字符串值", "data.size": "该值占用字节数", "data.updated_at": "该键最后更新时间"},
+		responseHelp:         map[string]string{"data.key": "与请求键一致，可用于确认本地缓存项。", "data.value": "服务端不会自动解析 JSON；如业务保存 JSON 字符串需由客户端自行解析。", "data.size": "单位为字节，可用于展示或容量控制。", "data.updated_at": "采用服务端时间，可用于决定是否覆盖本地缓存。"},
+	},
+	"/api/shop/precheck": {
+		parameterHelp:        map[string]string{"app_id": "填写商城所属应用 ID；应用不存在时不应继续加载商品或创建订单。"},
+		responseDescriptions: map[string]string{"exists": "应用是否存在", "active": "应用是否处于启用状态", "market_enabled": "应用是否开放商城"},
+		responseHelp:         map[string]string{"exists": "为 false 时应用 ID 无效，商城应展示不可用状态。", "active": "为 false 时应用已停用，不应继续提供购买流程。", "market_enabled": "为 false 时即使应用存在也不应展示商品或支付入口。"},
+	},
+	"/api/shop/products": {
+		parameterHelp:        map[string]string{"app_id": "填写商城所属应用 ID，仅返回该应用当前上架商品。"},
+		responseDescriptions: map[string]string{"products": "可购买商品列表", "products.original_price": "优惠前原价", "products.time_value": "购买后增加的时长", "products.points_value": "购买后增加的点数", "products.stock": "当前库存", "products.limit_per_user": "单用户限购数", "products.has_discount": "当前是否已应用优惠", "products.discount_rate": "优惠折扣比例", "app_name": "商城应用名称", "total": "可购买商品总数"},
+		responseHelp:         map[string]string{"products": "服务端已过滤未上架、无库存或不适用商品；按返回顺序展示。", "products.id": "创建订单时作为 product_id 提交。", "products.name": "商城展示名称。", "products.description": "商城展示的商品说明。", "products.type": "商品权益类型，通常为 time 或 points。", "products.price": "已应用当前促销后的实际支付单价。", "products.original_price": "未应用促销时的标价，用于展示划线价。", "products.time_value": "时长型商品成功支付后增加的时长，单位由商品定义。", "products.points_value": "点数型商品成功支付后增加的点数。", "products.stock": "-1 通常表示无限库存；0 表示当前不可购买。", "products.sold": "累计销售数量，仅用于展示统计。", "products.sort_order": "用于客户端按后台设定的顺序展示商品。", "products.limit_per_user": "单个用户名在该商品上的购买数量限制。", "products.has_discount": "为 true 时 price 已是优惠价。", "products.discount_rate": "折扣系数，例如 0.85 表示八五折。", "app_name": "用于商城页标题或品牌展示。", "total": "当前可购买商品数量。"},
+	},
+	"/api/shop/channels": {
+		parameterHelp:        map[string]string{"app_id": "填写商城所属应用 ID，仅返回可用支付渠道。"},
+		responseDescriptions: map[string]string{"channels": "当前可用支付渠道列表", "channels.code": "创建订单使用的支付渠道代码", "channels.fee_rate": "支付手续费率", "channels.min_amount": "单笔最小支付金额", "channels.max_amount": "单笔最大支付金额", "channels.daily_limit": "当日支付限额", "channels.health_status": "支付渠道健康状态", "channels.latency_ms": "最近支付通道延迟", "total": "可用支付渠道数量"},
+		responseHelp:         map[string]string{"channels": "服务端已排除未启用或不健康渠道，客户端无需自行探测。", "channels.id": "支付渠道内部标识，仅作展示或诊断。", "channels.name": "可直接展示给购买用户的支付方式名称。", "channels.code": "创建商城订单时作为 payment_code 提交。", "channels.icon": "客户端可用来选择支付方式图标。", "channels.fee_rate": "用于在支付前向用户说明可能的通道手续费。", "channels.min_amount": "低于该金额不能使用此渠道。", "channels.max_amount": "高于该金额不能使用此渠道。", "channels.daily_limit": "渠道的单日累计金额上限。", "channels.health_status": "仅供状态展示；列表中的渠道应已可用。", "channels.latency_ms": "单位为毫秒，仅用于诊断或排序参考。", "total": "当前可选择的支付渠道数量。"},
+	},
+	"/api/shop/promotions": {
+		parameterHelp:        map[string]string{"app_id": "填写商城所属应用 ID，仅返回当前时间有效且公开的促销活动。"},
+		responseDescriptions: map[string]string{"promotions": "当前可用促销活动列表", "promotions.banner": "促销横幅图片地址", "promotions.discount_type": "优惠计算方式", "promotions.discount_value": "优惠数值", "promotions.min_purchase": "适用优惠的最低购买金额", "promotions.end_at": "促销结束时间", "total": "可用促销活动数量"},
+		responseHelp:         map[string]string{"promotions": "仅包含当前有效活动；创建订单时仍应提交 promotion_id 让服务端重新校验。", "promotions.id": "创建订单时作为 promotion_id 提交。", "promotions.name": "商城展示的促销名称。", "promotions.description": "商城展示的促销规则说明。", "promotions.banner": "可作为商城促销区域的图片来源。", "promotions.type": "促销业务类型，用于选择展示样式。", "promotions.discount_type": "例如 percent 或 fixed，决定 discount_value 的计算方式。", "promotions.discount_value": "percent 通常表示百分比数值；fixed 表示固定减免金额。", "promotions.min_purchase": "订单金额未达到该值时不应承诺优惠生效。", "promotions.end_at": "超过该服务端时间后活动不再适用。", "total": "当前可选择的促销活动数量。"},
+	},
+	"/api/shop/orders": {
+		parameterHelp:        map[string]string{"app_id": "填写商城所属应用 ID。", "product_id": "填写 products 接口返回的可购买商品 ID。", "payment_code": "填写 channels 接口返回的 code。", "username": "可选权益接收用户名；留空时按商城流程处理匿名或后续绑定。", "promotion_id": "可选 promotions 接口返回的促销 ID，服务端会再次校验其有效性。", "return_url": "可选支付完成后的跳转地址，必须由商城前端可信地生成。", "client_ip": "可选客户端 IP；未提供时服务端使用实际请求来源 IP。"},
+		responseDescriptions: map[string]string{"order_no": "新创建的商城订单号", "total_amount": "实际应支付金额", "pay_url": "支付跳转地址", "qr_code": "支付二维码内容", "expire_at": "订单支付截止时间"},
+		responseHelp:         map[string]string{"order_no": "应持久化到订单查询页；查询支付状态时作为路径参数使用。", "total_amount": "已按商品、数量和有效促销计算；前端不能自行修改金额。", "pay_url": "浏览器支付场景跳转到该地址；使用前应按支付渠道规则处理。", "qr_code": "扫码支付场景将该内容编码为二维码；为空时优先使用 pay_url。", "expire_at": "超过该时间未支付的订单不能再继续支付，应重新创建订单。"},
+	},
+	"/api/shop/orders/:order_no": {
+		parameterHelp:        map[string]string{"order_no": "填写创建订单接口返回的商城订单号。"},
+		responseDescriptions: map[string]string{"order_no": "商城订单号", "status": "订单支付状态", "total_amount": "订单实际支付金额", "payment_method": "实际支付渠道", "product_name": "购买商品名称", "created_at": "订单创建时间", "paid_at": "支付成功时间"},
+		responseHelp:         map[string]string{"order_no": "用于确认当前轮询或详情页对应的订单。", "status": "根据状态决定继续支付、展示成功或提示订单关闭；不要仅以 paid_at 判断。", "total_amount": "服务端记录的订单金额，供支付结果页展示和对账。", "payment_method": "服务端最终采用的支付渠道代码。", "product_name": "用于支付完成页展示购买内容。", "created_at": "订单创建的服务端时间。", "paid_at": "仅支付成功后有值，采用服务端时间。"},
+	},
+	"/api/v1/cloud/configs": {
+		responseDescriptions: map[string]string{"items": "符合筛选条件的云配置项", "items.key": "配置键名", "items.value": "配置原始值", "items.type": "配置值类型", "items.version": "配置修订版本", "items.status": "配置启用状态"},
+		responseHelp:         map[string]string{"total": "符合应用、状态和关键字筛选的配置总数。", "items": "用于配置管理列表；客户端实际读取时只会获得启用项。", "items.key": "同一应用内应保持唯一，客户端按此键获取配置。", "items.value": "后台保存的原始文本，客户端接口会依 type 转换类型。", "items.type": "决定客户端读取接口如何转换 value，例如 string、number、boolean 或 json。", "items.version": "每次更新递增，可用于审计配置变更和缓存失效。", "items.status": "inactive 配置不会通过客户端配置接口下发。"},
+	},
+	"/api/v1/cloud/configs/stats": {
+		responseHelp: map[string]string{"total": "当前应用范围内的配置总数。", "active": "会向客户端下发的启用配置数量。", "inactive": "保留在后台但不会向客户端下发的配置数量。"},
+	},
+	"/api/v1/cloud/functions": {
+		responseDescriptions: map[string]string{"items": "符合筛选条件的云函数列表", "items.code": "函数源码", "items.runtime": "函数运行时", "items.timeout": "单次执行超时秒数", "items.trigger_type": "触发类型", "items.trigger_config": "触发器配置", "items.invoke_count": "累计调用次数", "items.last_invoked_at": "最近调用时间", "items.avg_duration": "平均执行耗时"},
+		responseHelp:         map[string]string{"total": "符合应用和状态筛选的云函数总数。", "items": "列表中的代码和触发配置来自后台保存值，展示时应注意敏感业务逻辑。", "items.code": "函数入口为 main(params)；修改前应先验证兼容性。", "items.runtime": "当前生产运行时以 javascript/js 为主，决定代码语法和可用能力。", "items.timeout": "单位为秒，超过后服务端会中止本次执行。", "items.trigger_type": "决定函数由 HTTP、事件还是计划任务触发。", "items.trigger_config": "JSON 字符串，内容由 trigger_type 解释。", "items.invoke_count": "累计成功或尝试执行次数，用于运营统计。", "items.last_invoked_at": "最近一次执行的服务端时间，未执行时为空。", "items.avg_duration": "平均耗时，单位为毫秒，可用于观察性能回归。"},
+	},
+	"/api/v1/cloud/functions/:id/run": {
+		parameterHelp:        map[string]string{"id": "填写要调试执行的云函数 ID；服务端会校验该函数属于当前管理范围。", "params": "传入 main(params) 的 JSON 对象；序列化后最大 32768 bytes。"},
+		responseDescriptions: map[string]string{"result": "函数返回结果", "duration": "本次执行耗时", "timestamp": "本次执行时间", "code": "执行失败代码", "error": "执行失败详情"},
+		responseHelp:         map[string]string{"success": "为 true 时 result 才代表函数正常返回；false 时优先查看 code 和 error。", "result": "保持函数返回的 JSON 结构，仅用于调试展示，不保证稳定契约。", "duration": "本次执行耗时字符串，可用于判断是否接近 timeout。", "timestamp": "服务端记录的执行时间。", "code": "失败时返回稳定错误码，例如并发限制；可据此决定是否重试。", "error": "失败时返回可读原因，不应直接暴露给终端用户。"},
+	},
+	"/api/v1/cloud/pushes": {
+		responseDescriptions: map[string]string{"items": "云推送任务列表", "items.data": "推送附加业务数据", "items.target_type": "推送目标类型", "items.target_value": "推送目标值", "items.scheduled_at": "计划发送时间", "items.total_count": "目标总数", "items.success_count": "成功投递数", "items.fail_count": "投递失败数", "items.read_count": "已读数"},
+		responseHelp:         map[string]string{"total": "符合筛选条件的推送任务总数。", "items": "用于后台任务列表；状态转换和投递统计以服务端记录为准。", "items.data": "通常为 JSON 字符串，客户端仅在对应推送类型需要时解析。", "items.target_type": "可能为 all、user、device 或 tag，决定 target_value 的解释方式。", "items.target_value": "多个目标通常使用逗号分隔；all 类型可为空。", "items.scheduled_at": "非空表示定时发送时间；为空的 pending 任务可立即发送。", "items.sent_at": "任务实际开始或完成发送的服务端时间。", "items.total_count": "本次下发命中的目标数，用作成功率分母。", "items.success_count": "实际成功投递数。", "items.fail_count": "投递失败数，可作为重试决策参考。", "items.read_count": "客户端已读回执数，不等同于投递成功数。"},
+	},
+	"/api/v1/cloud/pushes/:id/send": {
+		parameterHelp: map[string]string{"id": "填写待发送状态的云推送任务 ID；非待发送任务会被服务端拒绝。"},
+		responseHelp:  map[string]string{"target_count": "本次实际匹配的目标数量，不代表所有目标都已成功送达。"},
+	},
+	"/api/v1/cloud/storage": {
+		responseDescriptions: map[string]string{"items": "云文件索引列表", "items.path": "存储相对路径", "items.url": "文件访问地址", "items.size": "文件大小", "items.hash": "文件校验哈希", "items.category": "文件分类", "items.is_public": "是否允许公开访问", "items.download_count": "累计下载次数"},
+		responseHelp:         map[string]string{"total": "符合应用、分类和关键字筛选的文件总数。", "items": "列表反映已同步的文件索引；实际文件异常时可运行同步接口修复。", "items.path": "内部存储路径，用于管理和同步，不应直接暴露为下载链接。", "items.url": "可供前端访问的文件地址；非公开文件仍应遵循访问控制。", "items.size": "单位为字节，用于容量统计和下载提示。", "items.hash": "用于校验文件完整性，不是访问凭据。", "items.category": "image、document、video、audio 或 other，用于列表筛选和展示。", "items.is_public": "为 true 时可直接公开访问；为 false 时必须走受控访问流程。", "items.download_count": "累计下载统计，不保证实时精确。"},
+	},
+	"/api/v1/cloud/storage/sync": {
+		responseHelp: map[string]string{"success": "为 true 表示目录扫描及索引同步已完成。", "synced_at": "本次同步完成的服务端时间。", "files_added": "扫描后新增的索引记录数。", "files_removed": "扫描后移除的失效索引记录数。"},
+	},
+	"/api/v1/market/products": {
+		responseDescriptions: map[string]string{"items": "商品管理列表", "items.original_price": "商品原价", "items.time_value": "购买后增加时长", "items.points_value": "购买后增加点数", "items.stock": "可售库存", "items.sold": "累计销量", "items.limit_per_user": "单用户限购数"},
+		responseHelp:         map[string]string{"total": "符合应用、状态、类型和关键字筛选的商品总数。", "items": "后台商品列表；公开商城仅展示 active 且可售商品。", "items.type": "time、points 或 combo，决定支付成功后的权益发放方式。", "items.price": "当前后台销售价，单位由应用货币设置决定。", "items.original_price": "用于展示划线价，不参与最终支付结算。", "items.time_value": "时长权益数值；具体单位由应用计费规则定义。", "items.points_value": "点数权益数值。", "items.stock": "-1 表示无限库存；0 表示已售罄或不可继续下单。", "items.sold": "累计完成销售数量，用于运营统计。", "items.limit_per_user": "0 表示不限购；正数限制同一用户的累计购买数量。"},
+	},
+	"/api/v1/market/orders": {
+		responseDescriptions: map[string]string{"items": "销售订单列表", "items.unit_price": "订单商品单价", "items.total_amount": "订单实付金额", "items.discount_amount": "订单优惠金额", "items.payment_no": "三方支付流水号", "items.delivered_at": "发货时间", "items.completed_at": "完成时间", "items.refunded_at": "退款时间", "items.cancelled_at": "取消时间", "items.source": "订单来源", "items.admin_remark": "管理员备注"},
+		responseHelp:         map[string]string{"total": "符合筛选条件的订单总数。", "items": "用于订单管理列表；金额、状态和时间均以服务端为准。", "items.unit_price": "下单时采用的商品单价，后续商品调价不会回写历史订单。", "items.total_amount": "订单最终应收或已收金额，不应由前端重新计算。", "items.discount_amount": "促销、优惠券等带来的减免金额。", "items.payment_no": "支付渠道返回的流水号，用于对账和问题排查。", "items.status": "订单状态机当前状态，决定是否允许发货、退款或取消。", "items.delivered_at": "订单权益或商品已发放的服务端时间。", "items.completed_at": "订单完成闭环的服务端时间。", "items.refunded_at": "退款成功的服务端时间。", "items.cancelled_at": "订单取消的服务端时间。", "items.source": "标识订单来自公开商城、管理端或其他业务来源。", "items.admin_remark": "仅供管理人员内部备注，不会下发给购买用户。"},
+	},
+	"/api/v1/payment/channels": {
+		responseDescriptions: map[string]string{"items": "支付渠道列表", "items.config": "支付渠道配置", "items.fee_rate": "费率", "items.fixed_fee": "固定手续费", "items.min_amount": "单笔最小金额", "items.max_amount": "单笔最大金额", "items.health_status": "渠道健康状态", "items.last_health_check": "最近健康检查时间", "items.health_message": "健康检查说明", "items.latency_ms": "渠道延迟", "items.total_amount": "渠道累计交易金额", "items.total_count": "渠道累计交易笔数"},
+		responseHelp:         map[string]string{"total": "符合状态和类型筛选的渠道总数。", "items": "用于后台支付渠道管理；公开商城只使用启用且健康的渠道。", "items.config": "配置可能包含脱敏凭据；展示和日志中不得还原或泄露敏感字段。", "items.fee_rate": "按比例收取的通道费率，需与 fixed_fee 一并参与成本评估。", "items.fixed_fee": "每笔固定手续费，可能为 0。", "items.min_amount": "低于该金额的订单不能选择该渠道。", "items.max_amount": "0 表示不限制；正数表示单笔金额上限。", "items.health_status": "healthy 才表示最近检查可用；仍以实际下单结果为准。", "items.last_health_check": "最近一次服务端健康探测时间。", "items.health_message": "最近健康检查的可读结果，仅用于后台诊断。", "items.latency_ms": "最近探测耗时，单位为毫秒。", "items.total_amount": "通过该渠道累计处理的订单金额。", "items.total_count": "通过该渠道累计处理的订单笔数。"},
+	},
+	"/api/v1/payment/channels/:id/test": {
+		responseHelp: map[string]string{"success": "为 true 表示本次配置校验和连通性测试成功。", "channel_name": "被测试渠道的展示名称。", "channel_type": "被测试渠道类型。", "channel_code": "被测试渠道的稳定代码。", "latency_ms": "本次探测耗时，单位为毫秒。", "tested_at": "服务端完成测试的时间。"},
+	},
+	"/api/v1/payment/channels/:id/certs": {
+		responseDescriptions: map[string]string{"certs": "平台证书列表", "certs.serial_no": "证书序列号", "certs.effective_at": "证书生效时间", "certs.expire_at": "证书到期时间", "certs.is_expired": "证书是否过期", "certs.days_until_expiry": "距到期天数", "has_valid_cert": "是否存在有效证书"},
+		responseHelp:         map[string]string{"channel_id": "证书所属支付渠道 ID。", "channel_name": "证书所属支付渠道名称。", "certs": "微信支付等需要平台证书的渠道返回证书项；其他渠道可为空。", "certs.serial_no": "用于与支付平台证书或告警信息对应。", "certs.effective_at": "证书开始生效的服务端时间。", "certs.expire_at": "证书失效时间，应在到期前刷新。", "certs.is_expired": "为 true 时该证书不能继续用于有效签名校验。", "certs.days_until_expiry": "用于提前展示证书续期告警。", "has_valid_cert": "为 false 时支付渠道应视为不可安全使用。"},
+	},
+	"/api/v1/promotions": {
+		responseDescriptions: map[string]string{"items": "促销活动列表", "items.discount_type": "优惠计算方式", "items.discount_value": "优惠数值", "items.gift_time": "赠送时长", "items.gift_points": "赠送点数", "items.min_purchase": "最低消费额", "items.max_usage_total": "总使用上限", "items.max_usage_user": "单用户使用上限", "items.apply_to_products": "适用商品范围", "items.apply_to_users": "适用用户范围", "items.usage_count": "已使用次数", "items.total_saving": "累计优惠金额"},
+		responseHelp:         map[string]string{"total": "符合筛选条件的活动总数。", "items": "用于后台活动列表；公开商城仍会在创建订单时重新校验适用性。", "items.discount_type": "percent 或 fixed，决定 discount_value 是比例还是固定金额。", "items.discount_value": "仅 discount 类型活动使用；具体解释由 discount_type 决定。", "items.gift_time": "gift 类型活动赠送的时长权益，单位由应用计费规则定义。", "items.gift_points": "gift 类型活动赠送的点数权益。", "items.min_purchase": "订单金额达到该值后才可应用活动。", "items.max_usage_total": "0 通常表示不限总次数；正数表示活动累计使用上限。", "items.max_usage_user": "0 通常表示不限个人次数；正数表示单用户使用上限。", "items.apply_to_products": "JSON 字符串的商品 ID 范围，客户端或订单服务按其限制适用商品。", "items.apply_to_users": "all、new、vip 等用户范围，决定活动可见和可用人群。", "items.start_at": "活动开始的服务端时间，未到开始时间不能使用。", "items.end_at": "活动结束的服务端时间，到期后不能使用。", "items.usage_count": "已经成功应用活动的次数。", "items.total_saving": "活动累计带来的优惠金额，用于运营分析。"},
+	},
+	"/api/v1/agents": {
+		responseDescriptions: map[string]string{"items": "代理商列表", "items.discount_rate": "代理折扣率", "items.balance": "代理余额", "items.total_sales": "累计销售额", "items.total_orders": "累计订单数", "items.commission_rate": "佣金率", "items.authorized_apps": "已授权应用列表", "items.last_active_at": "最近活跃时间"},
+		responseHelp:         map[string]string{"total": "符合状态、等级和关键字筛选的代理商总数。", "items": "用于代理管理列表；余额和授权范围应以本次返回为准。", "items.discount_rate": "以百分比表达的代理进货折扣，例如 85 表示按标价的 85% 结算。", "items.balance": "代理可用于供货等业务的当前金额余额。", "items.total_sales": "代理累计销售金额，用于经营统计。", "items.total_orders": "代理累计订单数量。", "items.commission_rate": "以百分比表达的佣金结算比例。", "items.authorized_apps": "代理可经营的应用 ID 集合，供货操作必须在此范围内。", "items.last_active_at": "代理最近一次活跃的服务端时间。"},
+	},
+	"/api/v1/agents/ledger": {
+		responseDescriptions: map[string]string{"items": "代理余额流水", "items.log_id": "流水记录标识", "items.money_change": "本次金额变动", "items.before_money": "变动前金额", "items.after_money": "变动后金额", "items.related_type": "关联业务类型", "items.related_id": "关联业务记录标识"},
+		responseHelp:         map[string]string{"total": "符合筛选条件的代理流水总数。", "items": "按时间返回的余额变更记录，用于对账而不是修改余额。", "items.money_change": "正数表示入账，负数表示扣减；金额精度以服务端结算规则为准。", "items.before_money": "本次流水写入前的代理余额快照。", "items.after_money": "本次流水写入后的代理余额快照，应满足 before_money + money_change。", "items.related_type": "说明流水由供货订单、充值、补偿或管理调整等何种业务产生。", "items.related_id": "关联业务记录 ID，可用于跳转至对应详情。", "items.remark": "创建流水时记录的业务备注，仅供内部核对。"},
+	},
+	"/api/v1/agents/:id/recharge": {
+		parameterHelp: map[string]string{"id": "填写要充值的代理商 ID。", "amount": "填写大于 0 的充值金额。", "remark": "可选内部充值备注，用于余额流水审计。"},
+		responseHelp:  map[string]string{"old_balance": "充值写入前的代理余额。", "amount": "本次成功入账金额。", "new_balance": "充值后的代理余额，应等于 old_balance 加 amount。"},
+	},
+	"/api/v1/agents/supply": {
+		responseDescriptions: map[string]string{"items": "代理供货订单列表", "items.order_no": "供货订单号", "items.quantity": "供货数量", "items.unit_price": "供货单价", "items.total_price": "供货总价", "items.cards": "本次生成或交付的卡密", "items.completed_at": "完成时间", "items.admin_remark": "管理员备注"},
+		responseHelp:         map[string]string{"total": "符合筛选条件的供货订单总数。", "items": "用于供货管理列表；卡密内容仅应向具备权限的管理人员展示。", "items.order_no": "供货业务的稳定编号，可用于与代理流水和审计记录关联。", "items.quantity": "本次请求或订单中的卡密数量。", "items.unit_price": "代理实际结算单价，不一定等于公开商品售价。", "items.total_price": "本订单向代理扣除或结算的总金额。", "items.status": "pending、processing、completed 或 failed，决定是否允许重试、删除或查看卡密。", "items.cards": "completed 后返回的卡密集合；属于敏感信息，不应写入前端长期日志。", "items.completed_at": "供货完成并生成卡密的服务端时间。", "items.admin_remark": "仅供内部处理备注，不会提供给代理端。"},
+	},
+	"/api/v1/agents/audit": {
+		responseDescriptions: map[string]string{"items": "代理提卡审计记录", "items.card_id": "卡密记录标识", "items.card_code": "卡密值", "items.supply_order_id": "关联供货订单标识", "items.supply_order": "关联供货订单号", "items.fetch_time": "提卡时间", "items.use_time": "使用时间", "items.use_user": "使用卡密的用户"},
+		responseHelp:         map[string]string{"total": "符合筛选条件的代理审计记录总数。", "items": "一条记录表示代理取得的一张卡密及后续实际使用状态。", "items.card_id": "卡密内部主键，用于审计关联。", "items.card_code": "原始卡密值，属于敏感信息，界面展示和导出均应遵循权限控制。", "items.supply_order_id": "关联供货订单的内部 ID。", "items.supply_order": "关联供货订单号，便于运营人员查找。", "items.fetch_time": "卡密被提取或交付给代理的服务端时间。", "items.use_time": "卡密实际完成使用的服务端时间；未使用时为空。", "items.use_user": "实际消耗该卡密的终端用户名；未使用时为空。", "items.status": "unused、used 或 expired，反映卡密当前审计状态。"},
+	},
+	"/api/v1/sessions": {
+		responseDescriptions: map[string]string{"items": "客户端会话列表", "items.last_heartbeat_at": "最近心跳时间", "items.status": "会话在线状态"},
+		responseHelp:         map[string]string{"total": "符合应用、在线状态和关键字筛选的会话总数。", "items": "用于会话监控；强制下线时使用 items.id 调用踢出接口。", "items.device_id": "当前会话绑定的设备标识。", "items.device_info": "客户端上报的设备环境描述。", "items.ip": "会话最近请求来源 IP，用于排查异常登录。", "items.user_agent": "会话最近请求的客户端标识。", "items.last_heartbeat_at": "最后一次有效心跳时间，可据此判断会话是否已经失活。", "items.status": "online 表示当前在线；离线历史会话可能仍保留供审计。"},
+	},
+	"/api/v1/logs/operation": {
+		responseDescriptions: map[string]string{"items": "后台操作审计日志", "items.log_id": "操作日志标识", "items.module": "业务模块", "items.action": "操作动作", "items.target_id": "操作对象标识", "items.detail": "操作详情", "items.success": "操作是否成功", "items.error": "失败原因"},
+		responseHelp:         map[string]string{"total": "符合筛选条件的后台操作日志总数。", "items": "按时间记录后台写操作及其结果，不能用于重放操作。", "items.module": "稳定模块枚举，如 agent、market 或 system。", "items.action": "稳定动作枚举，如 create、update、delete。", "items.target_id": "被操作对象的 ID，可用于跳转到业务详情。", "items.detail": "服务端记录的脱敏业务摘要，便于人工审计。", "items.success": "为 false 时应结合 error 分析失败，不表示请求一定没有副作用。", "items.error": "操作失败时的诊断信息；不应包含凭据或敏感配置。"},
+	},
+	"/api/v1/logs/script-errors": {
+		responseDescriptions: map[string]string{"items": "客户端脚本错误日志", "items.level": "错误级别", "items.error_code": "客户端错误代码", "items.stack": "错误堆栈", "items.file_name": "错误文件名", "items.line_no": "错误行号", "items.column_no": "错误列号", "items.extra_data": "附加诊断数据"},
+		responseHelp:         map[string]string{"total": "符合筛选条件的客户端错误日志总数。", "items": "来自客户端主动上报，用于排查问题，不等同于服务端异常。", "items.level": "debug、info、warn、error 或 fatal，决定告警和排查优先级。", "items.error_code": "客户端内部稳定错误码，可用于聚合同类问题。", "items.stack": "原始异常堆栈，内容可能很长且应避免直接暴露给终端用户。", "items.file_name": "出错脚本或文件名。", "items.line_no": "从 1 开始的报错行号。", "items.column_no": "从 1 开始的报错列号。", "items.extra_data": "客户端附带的 JSON 或文本上下文，应按敏感数据策略查看。"},
+	},
+	"/api/v1/logs/activation": {
+		responseDescriptions: map[string]string{"items": "卡密激活日志", "items.card_id": "卡密标识", "items.card_code": "已使用卡密", "items.card_type": "卡密类型", "items.time_value": "本次增加时长", "items.points_value": "本次增加点数", "items.before_time": "激活前时长", "items.after_time": "激活后时长", "items.before_points": "激活前点数", "items.after_points": "激活后点数", "items.source": "激活来源"},
+		responseHelp:         map[string]string{"total": "符合筛选条件的激活日志总数。", "items": "记录卡密实际生效并写入用户权益的一次操作。", "items.card_code": "已激活卡密，属于敏感信息，展示时应遵循审计权限。", "items.time_value": "本次因激活增加的时长权益。", "items.points_value": "本次因激活增加的点数权益。", "items.before_time": "写入激活前的用户时长余额。", "items.after_time": "写入激活后的用户时长余额。", "items.before_points": "写入激活前的用户点数余额。", "items.after_points": "写入激活后的用户点数余额。", "items.source": "client、admin 或 agent 等来源，说明由哪个业务流程触发。"},
+	},
+	"/api/v1/logs/balance": {
+		responseDescriptions: map[string]string{"items": "用户余额变动日志", "items.time_change": "时长变动", "items.points_change": "点数变动", "items.money_change": "金额变动", "items.before_time": "变动前时长", "items.after_time": "变动后时长", "items.before_points": "变动前点数", "items.after_points": "变动后点数", "items.before_money": "变动前金额", "items.after_money": "变动后金额", "items.related_type": "关联业务类型", "items.related_id": "关联业务标识"},
+		responseHelp:         map[string]string{"total": "符合筛选条件的余额变动记录总数。", "items": "每条记录描述一次已完成的余额写入，适用于对账而非再次执行。", "items.time_change": "正数增加时长、负数扣减时长。", "items.points_change": "正数增加点数、负数扣减点数。", "items.money_change": "金额维度变动，通常用于代理或结算业务。", "items.before_time": "变动前的时长余额快照。", "items.after_time": "变动后的时长余额快照。", "items.before_points": "变动前的点数余额快照。", "items.after_points": "变动后的点数余额快照。", "items.before_money": "变动前的金额余额快照。", "items.after_money": "变动后的金额余额快照。", "items.related_type": "说明由订单、充值、扣减、补偿等何种业务产生。", "items.related_id": "关联业务记录的 ID，可用于追溯来源。"},
+	},
+	"/api/v1/logs/unbind": {
+		responseDescriptions: map[string]string{"items": "设备解绑记录", "items.unbind_log_id": "解绑记录标识", "items.old_device_id": "原绑定设备", "items.new_device_id": "申请绑定的新设备", "items.method": "解绑方式", "items.processed_at": "处理时间", "items.processed_by": "处理人", "items.cost": "解绑成本"},
+		responseHelp:         map[string]string{"total": "符合筛选条件的解绑记录总数。", "items": "用于审批与追溯换机行为；批准后会影响用户当前绑定设备。", "items.old_device_id": "申请前绑定的设备标识。", "items.new_device_id": "申请更换后希望绑定的新设备标识。", "items.method": "admin、user、card 或 balance 等解绑方式，决定成本和审批路径。", "items.status": "pending 时可审批或拒绝；已处理记录不应再次审批。", "items.processed_at": "审批或拒绝完成的服务端时间。", "items.processed_by": "实际处理该申请的管理人员标识或名称。", "items.cost": "本次解绑实际消耗的余额或卡密成本。"},
+	},
+	"/api/v1/announcements": {
+		responseDescriptions: map[string]string{"items": "公告管理列表", "items.priority": "展示优先级", "items.pinned": "是否置顶", "items.target_users": "投放用户范围", "items.target_version": "投放版本范围", "items.view_count": "累计阅读数", "items.trigger_type": "展示触发方式", "items.trigger_value": "触发条件值", "items.idle_minutes": "空闲触发分钟数"},
+		responseHelp:         map[string]string{"total": "符合应用、状态和类型筛选的公告总数。", "items": "用于后台管理；客户端接口会进一步按有效期和投放规则过滤。", "items.priority": "数值越大展示优先级越高。", "items.status": "draft 不对客户端可见，published 可投放，archived 不再投放。", "items.pinned": "为 true 时客户端应在同类公告中优先展示。", "items.target_users": "all、online、vip 或其他策略范围，决定可投放用户集合。", "items.target_version": "非空时仅向匹配的客户端版本投放。", "items.view_count": "客户端已读回执累计值，仅供运营统计。", "items.trigger_type": "login、idle、days 等展示时机。", "items.trigger_value": "与 trigger_type 搭配的阈值或延迟值。", "items.idle_minutes": "仅 idle 触发模式使用，达到该空闲分钟数后才可展示。"},
+	},
+	"/api/v1/announcements/tasks": {
+		responseDescriptions: map[string]string{"scheduled_at": "计划发送时间", "progress": "发送进度", "sent_count": "已发送数量", "read_count": "已读数量", "fail_reason": "失败原因"},
+		responseHelp:         map[string]string{"scheduled_at": "到达该服务端时间后任务才可执行。", "status": "pending、paused、sending、completed 或 failed，决定任务是否可重试或立即发送。", "progress": "任务进度百分比或处理进度值，具体以任务类型实现为准。", "sent_count": "已成功发送的目标数量。", "read_count": "收到客户端已读回执的数量，不代表发送成功数。", "fail_reason": "任务失败时的可读诊断信息，用于后台排查。"},
+	},
+	"/api/v1/announcements/tasks/:id/send": {
+		responseHelp: map[string]string{"target_count": "本次立即发送匹配的目标数量，不等同于最终送达或阅读数量。"},
+	},
+	"/api/v1/system/security": {
+		responseDescriptions: map[string]string{"jwt": "JWT 配置状态", "jwt.secret_preview": "JWT 密钥脱敏预览", "jwt.access_token_expire": "访问令牌有效期", "jwt.refresh_token_expire": "刷新令牌有效期", "captcha": "验证码与锁定策略", "challenges": "验证场景能力配置"},
+		responseHelp:         map[string]string{"jwt": "仅返回状态和脱敏信息；真实 JWT 密钥不会通过接口下发。", "jwt.secret_preview": "只用于确认当前密钥已配置，不能用于签名或恢复真实密钥。", "jwt.access_token_expire": "单位为秒，访问令牌超过该时长后失效。", "jwt.refresh_token_expire": "单位为秒，刷新令牌超过该时长后失效。", "captcha": "控制图形验证码与失败锁定策略，修改后影响登录安全。", "captcha.lock_enabled": "为 true 时连续失败会按各窗口规则锁定请求。", "challenges": "控制邮件、短信验证方式和启用的业务场景。", "challenges.scenes": "只有列出的场景可发起对应挑战验证。"},
+	},
+	"/api/v1/system/security/app-keys/reencrypt": {
+		responseDescriptions: map[string]string{"dry_run": "是否为预检查", "total_apps": "应用总数", "checked_apps": "已检查应用数", "reencrypted_apps": "已重加密应用数", "skipped_apps": "跳过应用数", "total_fields": "待处理字段总数", "checked_fields": "已检查字段数", "reencrypted_fields": "已重加密字段数", "failed_fields": "失败字段数", "failures": "失败项"},
+		responseHelp:         map[string]string{"dry_run": "为 true 时不会写回任何密文，仅报告可解密性检查结果。", "total_apps": "本次范围内待检查的应用总数。", "checked_apps": "已完成检查的应用数量。", "reencrypted_apps": "真正写回新密文的应用数量；dry-run 时固定为 0。", "skipped_apps": "无需处理或不满足执行条件而跳过的应用数量。", "total_fields": "本次涉及的敏感字段总数。", "checked_fields": "已完成可解密性检查的字段数量。", "reencrypted_fields": "真正重加密写回的字段数量。", "failed_fields": "检查或重加密失败的字段数量。", "failures": "失败字段和原因列表，执行前应先清空或解决其中的问题。"},
+	},
+	"/api/v1/system/webhooks": {
+		responseDescriptions: map[string]string{"items": "网络钩子渠道列表", "items.provider": "通知提供商", "items.min_level": "最低通知级别", "items.event_types": "订阅事件类型", "items.config": "渠道配置", "items.sort_order": "展示排序"},
+		responseHelp:         map[string]string{"total": "符合筛选条件的网络钩子渠道总数。", "items": "敏感配置已脱敏，读取后不应当作完整凭据回写。", "items.provider": "决定 config 的字段结构和实际投递协议。", "items.min_level": "低于该级别的事件不会投递至该渠道。", "items.event_types": "JSON 字符串的订阅事件列表，空或特定配置表示默认事件范围。", "items.config": "敏感字段会以脱敏占位返回；更新时传回占位可保留原始密钥。", "items.sort_order": "用于后台渠道展示顺序和投递排序。"},
+	},
+	"/api/v1/system/webhooks/:id/test": {
+		responseDescriptions: map[string]string{"status_code": "测试响应状态码", "request": "测试请求摘要", "response_body": "测试响应正文"},
+		responseHelp:         map[string]string{"success": "为 true 表示本次测试投递成功；失败时结合 status_code 和 response_body 排查。", "status_code": "目标服务返回的 HTTP 状态码，网络错误时可能为空或为 0。", "request": "已脱敏的测试请求摘要，仅用于诊断投递目标和方法。", "response_body": "目标服务返回内容，可能包含敏感业务数据，不应直接向普通用户展示。"},
+	},
+	"/api/v1/system/webhook-deliveries": {
+		responseDescriptions: map[string]string{"items": "网络钩子投递日志", "items.delivery_id": "投递记录标识", "items.attempts": "已尝试次数", "items.next_retry_at": "下次重试时间", "items.request_summary": "请求摘要", "items.response_status": "响应状态码", "items.response_body_excerpt": "响应正文摘要", "items.error_message": "错误信息"},
+		responseHelp:         map[string]string{"total": "符合筛选条件的投递日志总数。", "items": "每条记录表示一次事件到指定渠道的投递生命周期。", "items.attempts": "已进行的投递尝试次数；超过重试策略后状态会变为最终失败。", "items.next_retry_at": "retrying 状态的下一次计划重试时间；无后续重试时为空。", "items.request_summary": "脱敏后的请求摘要，便于判断目标和方法。", "items.response_status": "目标服务的 HTTP 状态码。", "items.response_body_excerpt": "响应内容截断摘要，仅用于诊断。", "items.error_message": "网络、超时或服务端失败的可读原因。"},
+	},
+	"/api/v1/compensations": {
+		responseDescriptions: map[string]string{"items": "用户补偿记录", "items.record_id": "补偿记录标识", "items.time_value": "补偿时长", "items.points_value": "补偿点数", "items.processed_at": "处理时间", "items.operator_id": "处理人标识", "items.operator_name": "处理人名称"},
+		responseHelp:         map[string]string{"total": "符合筛选条件的补偿记录总数。", "items": "pending 记录尚未影响用户余额，只有批准后才会写入权益。", "items.time_value": "本次补偿的时长权益，实际单位由应用计费规则定义。", "items.points_value": "本次补偿的点数权益。", "items.status": "pending 可批准或拒绝；approved 已执行且不应重复批准。", "items.processed_at": "审批或拒绝完成的服务端时间。", "items.operator_id": "执行审批操作的后台账户标识。", "items.operator_name": "执行审批操作的后台账户显示名。"},
+	},
+	"/api/v1/sales": {
+		responseDescriptions: map[string]string{"items": "销售流水", "items.order_type": "订单类型", "items.amount": "销售金额", "items.cost": "成本金额", "items.profit": "利润金额", "items.commission_rate": "佣金率", "items.commission": "佣金金额", "items.payment_channel": "支付渠道", "items.buyer_type": "购买方类型", "items.buyer_id": "购买方标识", "items.buyer_name": "购买方名称"},
+		responseHelp:         map[string]string{"total": "符合筛选条件的销售流水总数。", "items": "用于收入与佣金分析；金额均为订单完成时的历史快照。", "items.order_type": "product、card、agent 等类型，决定商品和购买方的解释方式。", "items.amount": "本笔销售实际金额。", "items.cost": "本笔销售关联的成本金额。", "items.profit": "服务端计算的利润金额，通常为 amount 减 cost 及其他结算项。", "items.commission_rate": "按百分比表达的佣金率。", "items.commission": "本笔订单产生的佣金金额。", "items.payment_channel": "实际使用的支付渠道代码。", "items.buyer_type": "user、agent 或其他购买方类型。", "items.buyer_id": "购买方内部标识，用于关联用户或代理资料。", "items.buyer_name": "购买方展示名称。", "items.status": "销售流水当前结算状态，完成状态才应计入正式收入统计。"},
+	},
+}
+
+func applyEndpointDocumentation(path, endpointName, endpointDescription string, params, schema []gin.H) {
+	documentation, ok := endpointDocumentationByPath[path]
+	for _, param := range params {
+		name, _ := param["name"].(string)
+		if help, exists := documentation.parameterHelp[name]; ok && exists {
+			param["help"] = help
+			continue
+		}
+		description, _ := param["desc"].(string)
+		param["help"] = fmt.Sprintf("%s接口中的请求字段：%s。", endpointName, description)
+	}
+	if ok {
+		addResponseSchemaDescriptions(schema, documentation.responseDescriptions, documentation.responseHelp, "")
+	}
+	applyContextualResponseHelp(schema, endpointName, endpointDescription, "")
+}
+
+func applyContextualResponseHelp(fields []gin.H, endpointName, endpointDescription, prefix string) {
+	for _, field := range fields {
+		name, _ := field["name"].(string)
+		fieldPath := name
+		if prefix != "" {
+			fieldPath = prefix + "." + name
+		}
+
+		help, _ := field["help"].(string)
+		description, _ := field["desc"].(string)
+		if strings.Contains(help, "字段路径：") {
+			field["help"] = fmt.Sprintf("%s接口中的%s。%s", endpointName, description, endpointDescription)
+		}
+		if name == "data" && help == "字段内容由当前接口的业务场景定义。" {
+			field["help"] = fmt.Sprintf("展开后读取%s接口的业务数据。%s", endpointName, endpointDescription)
+		}
+
+		if childFields, ok := field["fields"].([]gin.H); ok {
+			applyContextualResponseHelp(childFields, endpointName, endpointDescription, fieldPath)
 		}
 	}
 }

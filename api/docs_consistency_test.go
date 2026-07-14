@@ -123,6 +123,7 @@ func TestApiDocsContentIsUsable(t *testing.T) {
 				require.Contains(t, allowedApiDocsResponseSchemaTypes(), param.Schema, "接口文档 %s 参数 %q schema 不合法", routeKey, param.Name)
 				require.Contains(t, []string{"required", "conditional", "optional"}, param.Requirement, "接口文档 %s 参数 %q requirement 不合法", routeKey, param.Name)
 				require.NotEmpty(t, strings.TrimSpace(param.Desc), "接口文档 %s 参数 %q 缺少 desc", routeKey, param.Name)
+				require.NotEmpty(t, strings.TrimSpace(param.Help), "接口文档 %s 参数 %q 缺少问号帮助", routeKey, param.Name)
 			}
 			requireResponseSchemaDescriptions(t, endpoint.ResponseSchema, "")
 		}
@@ -193,6 +194,33 @@ func TestClientVersionDocumentationUsesBusinessFieldDescriptions(t *testing.T) {
 	}
 
 	require.Fail(t, "缺少版本字段", "接口文档未包含 GET /client/version 的 data.has_update 字段")
+}
+
+func TestEndpointDocumentationIncludesActionableHelp(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		method       string
+		path         string
+		fieldPath    string
+		expectPhrase string
+	}{
+		{http.MethodGet, "/client/service/status", "data.app_status", "其他状态应按不可用处理"},
+		{http.MethodPost, "/client/device/switch/check", "data.can_switch", "不得调用实际换绑接口"},
+		{http.MethodPost, "/client/recharge/preview", "data.confirm_api", "使用原 cardCode 调用该路径完成充值"},
+		{http.MethodGet, "/client/auth/capabilities", "data.auth.login_modes", "仅展示服务端允许的登录入口"},
+		{http.MethodPost, "/client/reset/verify", "data.reset_token", "不能写入长期存储或日志"},
+		{http.MethodGet, "/client/configs/:key", "data.value", "由客户端自行解析"},
+		{http.MethodGet, "/client/pushes", "data.items.data", "通常是 JSON 字符串"},
+		{http.MethodGet, "/api/shop/products", "products.price", "实际支付单价"},
+		{http.MethodPost, "/api/shop/orders", "order_no", "查询支付状态时作为路径参数使用"},
+	}
+
+	for _, testCase := range testCases {
+		endpoint := findDocumentedApiEndpoint(t, testCase.method, testCase.path)
+		field := findResponseSchemaField(t, endpoint.ResponseSchema, testCase.fieldPath)
+		require.Contains(t, field.Help, testCase.expectPhrase, "接口文档 %s %s 字段 %s 缺少可操作说明", testCase.method, testCase.path, testCase.fieldPath)
+	}
 }
 
 func TestGeneratedResponseDescriptionsHumanizeKnownFieldNames(t *testing.T) {
@@ -289,6 +317,46 @@ func requireClientSessionResponseSchemaDescriptions(t *testing.T, path string) {
 	requireDocumentedResponseSchemaDescriptions(t, http.MethodPost, path)
 }
 
+func findDocumentedApiEndpoint(t *testing.T, method, path string) apiDocsEndpoint {
+	t.Helper()
+
+	for _, endpoint := range documentedApiEndpoints(t) {
+		if endpoint.Method == method && endpoint.Path == path {
+			return endpoint
+		}
+	}
+
+	t.Fatalf("接口文档未包含 %s %s", method, path)
+	return apiDocsEndpoint{}
+}
+
+func findResponseSchemaField(t *testing.T, fields []apiDocsResponseSchemaField, targetPath string) apiDocsResponseSchemaField {
+	t.Helper()
+
+	segments := strings.Split(targetPath, ".")
+	currentFields := fields
+	for index, segment := range segments {
+		found := false
+		for _, field := range currentFields {
+			if field.Name != segment {
+				continue
+			}
+			if index == len(segments)-1 {
+				return field
+			}
+			currentFields = field.Fields
+			found = true
+			break
+		}
+		if !found {
+			t.Fatalf("接口文档响应 schema 未包含字段 %s", targetPath)
+		}
+	}
+
+	t.Fatalf("接口文档响应 schema 未包含字段 %s", targetPath)
+	return apiDocsResponseSchemaField{}
+}
+
 func requireDocumentedResponseSchemaDescriptions(t *testing.T, method, path string) {
 	t.Helper()
 
@@ -311,6 +379,7 @@ func requireResponseSchemaDescriptions(t *testing.T, fields []apiDocsResponseSch
 		}
 		require.NotEmpty(t, field.Desc, "配置接口响应字段 %s 缺少说明", fieldPath)
 		require.NotEmpty(t, field.Help, "配置接口响应字段 %s 缺少帮助说明", fieldPath)
+		require.NotContains(t, field.Help, "字段路径：", "接口文档响应字段 %s 仍使用通用路径提示", fieldPath)
 		require.False(t, strings.HasPrefix(field.Desc, "当前接口返回的"), "接口文档响应字段 %s 使用了占位说明", fieldPath)
 		require.False(t, strings.HasPrefix(field.Desc, "接口返回字段："), "接口文档响应字段 %s 使用了占位说明", fieldPath)
 		require.NotEqual(t, field.Name, field.Desc, "接口文档响应字段 %s 尚未提供可读说明", fieldPath)
