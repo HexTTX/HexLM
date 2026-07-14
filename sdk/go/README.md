@@ -50,6 +50,8 @@ client.LoginAccount(xlm.LoginRequest{Username: "user", Password: "pass"})
 client.Authorize(xlm.AuthorizeRequest{Action: "run"})
 ```
 
+同一 `XlmClient` 实例上的并发 `GetConfig` 调用会复用正在进行的请求；请求结束后再次调用仍会向服务端刷新配置。
+
 ## 当前支持的加密模式
 
 | 模式 | 加密算法 | 密钥来源 |

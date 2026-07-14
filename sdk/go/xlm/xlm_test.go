@@ -6,7 +6,9 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"golang.org/x/crypto/curve25519"
 )
@@ -336,6 +338,45 @@ func TestGetConfigUsesGETAndVersionID(t *testing.T) {
 	c := NewClient(XlmConfig{BaseUrl: server.URL, AppId: "a", DeviceId: "d", ClientVersion: "v1.2.3"})
 	if r := c.GetConfig(); r != ResultOk {
 		t.Fatalf("GetConfig failed: %d %s", r, c.LastError())
+	}
+}
+
+func TestGetConfigCoalescesConcurrentRequests(t *testing.T) {
+	var requestCount atomic.Int32
+	firstRequestStarted := make(chan struct{})
+	releaseFirstRequest := make(chan struct{})
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if requestCount.Add(1) == 1 {
+			close(firstRequestStarted)
+			<-releaseFirstRequest
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"code":100,"message":"ok","data":{"encryption_mode":"plain"}}`))
+	}))
+	defer server.Close()
+
+	client := NewClient(XlmConfig{BaseUrl: server.URL, AppId: "app-config-coalesce", DeviceId: "device-1"})
+	results := make(chan int, 2)
+	go func() { results <- client.GetConfig() }()
+	<-firstRequestStarted
+
+	go func() { results <- client.GetConfig() }()
+	time.Sleep(25 * time.Millisecond)
+	close(releaseFirstRequest)
+
+	for range 2 {
+		if result := <-results; result != ResultOk {
+			t.Fatalf("GetConfig failed: %d", result)
+		}
+	}
+	requireSingleConfigRequest(t, requestCount.Load())
+}
+
+func requireSingleConfigRequest(t *testing.T, count int32) {
+	t.Helper()
+	if count != 1 {
+		t.Fatalf("expected one concurrent config request, got %d", count)
 	}
 }
 

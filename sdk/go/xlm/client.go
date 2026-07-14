@@ -27,6 +27,11 @@ type XlmClient struct {
 	hbFails    int
 	hbInterval int
 	hbMu       sync.Mutex
+
+	configMu       sync.Mutex
+	configInFlight bool
+	configDone     chan struct{}
+	configResult   int
 }
 
 func NewClient(cfg XlmConfig) *XlmClient {
@@ -214,6 +219,32 @@ func (c *XlmClient) checkCode(resp string) int {
 }
 
 func (c *XlmClient) GetConfig() int {
+	c.configMu.Lock()
+	if c.configInFlight {
+		done := c.configDone
+		c.configMu.Unlock()
+		<-done
+		c.configMu.Lock()
+		result := c.configResult
+		c.configMu.Unlock()
+		return result
+	}
+	c.configInFlight = true
+	c.configDone = make(chan struct{})
+	done := c.configDone
+	c.configMu.Unlock()
+
+	result := c.fetchConfig()
+
+	c.configMu.Lock()
+	c.configResult = result
+	c.configInFlight = false
+	close(done)
+	c.configMu.Unlock()
+	return result
+}
+
+func (c *XlmClient) fetchConfig() int {
 	ts, nonce := c.ts(), c.nonce()
 	h := map[string]string{"X-App-ID": c.cfg.AppId, "X-Timestamp": ts, "X-Nonce": nonce}
 	if c.cfg.DeviceId != "" {

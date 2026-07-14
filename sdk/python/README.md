@@ -47,6 +47,8 @@ result, balance = client.login_account(LoginRequest(username="user", password="p
 result, decision = client.authorize(AuthorizeRequest(action="run"))
 ```
 
+同一 `XlmClient` 实例上的并发 `get_config()` 调用会复用正在进行的请求；请求结束后再次调用仍会向服务端刷新配置。
+
 ## 当前支持的加密模式
 
 | 模式 | 加密算法 | 密钥来源 |

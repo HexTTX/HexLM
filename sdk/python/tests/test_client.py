@@ -1,4 +1,4 @@
-import sys, os
+import sys, os, threading, time
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from xlm_runtime.models import *
@@ -134,6 +134,55 @@ def test_get_config_uses_get_and_version_id():
     finally:
         client_mod.get_json = old_get
         client_mod.post_json = old_post
+
+
+def test_get_config_coalesces_concurrent_calls():
+    import xlm_runtime.client as client_mod
+    calls = []
+    calls_lock = threading.Lock()
+    first_started = threading.Event()
+    release_first = threading.Event()
+
+    class Resp:
+        status_code = 200
+        body = '{"code":100,"message":"ok","data":{"encryption_mode":"plain"}}'
+        headers = {}
+
+    old_get = client_mod.get_json
+    def fake_get(base_url, path, headers, timeout_ms):
+        with calls_lock:
+            calls.append(path)
+            is_first = len(calls) == 1
+        if is_first:
+            first_started.set()
+            assert release_first.wait(1)
+        return Resp()
+
+    client_mod.get_json = fake_get
+    try:
+        client = XlmClient(XlmConfig(base_url="http://x", app_id="config-coalesce", device_id="d"))
+        results = []
+        results_lock = threading.Lock()
+
+        def load_config():
+            result = client.get_config()
+            with results_lock:
+                results.append(result)
+
+        first = threading.Thread(target=load_config)
+        second = threading.Thread(target=load_config)
+        first.start()
+        assert first_started.wait(1)
+        second.start()
+        time.sleep(0.025)
+        release_first.set()
+        first.join(1)
+        second.join(1)
+
+        assert results == [0, 0]
+        assert calls == ["/public/client/config"]
+    finally:
+        client_mod.get_json = old_get
 
 
 def test_request_sign_matches_backend_blake3_contract():

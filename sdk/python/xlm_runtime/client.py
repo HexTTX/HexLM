@@ -30,6 +30,10 @@ class XlmClient:
         self._hb_failures = 0
         self._hb_interval = 30
         self._last_privkey = b""
+        self._config_lock = threading.Lock()
+        self._config_inflight = False
+        self._config_done = None
+        self._config_result = 0
 
     def _set_err(self, r, cat, msg, hs=0, ac=0):
         self._last_err = {'result':r,'category':cat,'message':msg,'http_status':hs,'api_code':ac}
@@ -114,6 +118,29 @@ class XlmClient:
         return 0
 
     def get_config(self):
+        with self._config_lock:
+            if self._config_inflight:
+                done = self._config_done
+                wait_for_result = True
+            else:
+                self._config_inflight = True
+                self._config_done = threading.Event()
+                done = self._config_done
+                wait_for_result = False
+
+        if wait_for_result:
+            done.wait()
+            with self._config_lock:
+                return self._config_result
+
+        result = self._fetch_config()
+        with self._config_lock:
+            self._config_result = result
+            self._config_inflight = False
+            done.set()
+        return result
+
+    def _fetch_config(self):
         ts = self._ts(); nonce = self._nonce()
         h = {"X-App-ID":self._cfg.app_id,"X-Timestamp":ts,"X-Nonce":nonce}
         if self._cfg.device_id: h["X-Device-ID"] = self._cfg.device_id
