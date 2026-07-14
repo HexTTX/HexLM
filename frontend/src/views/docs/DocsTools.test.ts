@@ -330,12 +330,14 @@ describe('DocsTools', () => {
     expect(history[0]).toMatchObject({
       path: '/public/client/config',
       name: '客户端配置',
-      actualPath: '/public/client/config?app_id=app-1',
       transport: 'toolApi',
       status: 'success',
       statusCode: 200
     })
-    expect(history[0].headers).toEqual(clientAuthHeaders())
+    expect(history[0]).not.toHaveProperty('actualPath')
+    expect(history[0]).not.toHaveProperty('actualBody')
+    expect(history[0]).not.toHaveProperty('headers')
+    expect(history[0]).not.toHaveProperty('responseBody')
     expect(wrapper.text()).not.toContain('实发 /public/client/config?app_id=app-1')
     const historyItem = wrapper.get('[data-testid="docs-history-item"]')
     expect(historyItem.text()).toContain('GET客户端配置')
@@ -452,8 +454,8 @@ describe('DocsTools', () => {
     )
     expect(wrapper.text()).toContain('"token": "TOKEN"')
     const history = JSON.parse(localStorage.getItem('hexlm_api_tools_history') || '[]')
-    expect(history[0].actualBody).toBe(JSON.stringify({ username: 'HexUser', app_id: 'app-1' }, null, 2))
-    expect(history[0].headers).toEqual(clientAuthHeaders({ 'X-CSRF-Token': 'csrf-token' }))
+    expect(history[0]).not.toHaveProperty('actualBody')
+    expect(history[0]).not.toHaveProperty('headers')
 
     await wrapper.find('input[aria-label="API路径"]').setValue('/client/announcements')
     await wrapper.find('select[data-testid="method-select"]').setValue('GET')
@@ -504,7 +506,7 @@ describe('DocsTools', () => {
     expect(protocolStatus.get('[data-testid="docs-response-request-status"]').classes()).toContain('bg-green-500')
     expect(protocolStatus.get('[data-testid="docs-response-response-status"]').classes()).toContain('bg-green-500')
     const history = JSON.parse(localStorage.getItem('hexlm_api_tools_history') || '[]')
-    expect(history[0].actualBody).not.toContain('HexUser')
+    expect(history[0]).not.toHaveProperty('actualBody')
   })
 
   it('does not claim to decrypt a base64 plaintext response marked as encrypted', async () => {
@@ -846,12 +848,12 @@ describe('DocsTools', () => {
     const history = JSON.parse(localStorage.getItem('hexlm_api_tools_history') || '[]')
     expect(history[0]).toMatchObject({
       path: '/public/client/config',
-      actualPath: '/public/client/config?app_id=app-1',
       transport: 'toolApi',
       status: 'error',
       statusCode: 401
     })
-    expect(history[0].headers).toEqual(clientAuthHeaders())
+    expect(history[0]).not.toHaveProperty('actualPath')
+    expect(history[0]).not.toHaveProperty('headers')
   })
 
   it('warns on invalid json body and does not send request', async () => {
@@ -934,8 +936,8 @@ describe('DocsTools', () => {
     await wrapper.find('[role="button"]').trigger('click')
     await flushPromises()
     expect(document.body.textContent).toContain('请求历史详情')
-    expect(document.body.textContent).toContain('"username": "Saved"')
-    expect(document.body.textContent).toContain('"X-App-ID": "app-1"')
+    expect(document.body.textContent).not.toContain('"username": "Saved"')
+    expect(document.body.textContent).not.toContain('"X-App-ID": "app-1"')
     expect(document.body.textContent).toContain('1 / 2')
     const detailMetaText = document.body.querySelector('[data-testid="docs-history-detail-meta"]')?.textContent || ''
     expect(detailMetaText).toContain('1 / 2')
@@ -947,12 +949,12 @@ describe('DocsTools', () => {
     expect(requestDialogText).not.toContain('实发路径')
     documentButtonByText('响应').click()
     await flushPromises()
-    expect(document.body.textContent).toContain('"token": "NEW"')
+    expect(document.body.textContent).not.toContain('"token": "NEW"')
 
     ;(document.body.querySelector('[data-testid="docs-history-detail-meta"] button[aria-label="上一条"]') as HTMLButtonElement).click()
     await flushPromises()
     const dialogText = document.body.querySelector('[role="dialog"]')?.textContent || ''
-    expect(dialogText).toContain('"token": "OLD"')
+    expect(dialogText).not.toContain('"token": "OLD"')
     expect(dialogText).not.toContain('/public/client/config?app_id=app-1')
     expect(dialogText).toContain('2 / 2')
     expect(document.body.querySelector('[data-testid="docs-history-detail-meta"] button[aria-label="下一条"]')).not.toBeNull()
@@ -974,6 +976,41 @@ describe('DocsTools', () => {
     await clearHistoryButton?.trigger('click')
     expect(toast.success).toHaveBeenCalledWith('历史已清空')
     expect(localStorage.getItem('hexlm_api_tools_history')).toBe('[]')
+  })
+
+  it('removes sensitive fields from legacy persisted request history', async () => {
+    localStorage.setItem('hexlm_api_tools_history', JSON.stringify([{
+      id: 1,
+      method: 'POST',
+      path: '/client/login?api_key=secret',
+      body: '{"password":"secret"}',
+      actualPath: '/client/login?app_id=app-1',
+      actualBody: '{"password":"secret","app_id":"app-1"}',
+      headers: { 'X-Session-Token': 'secret-token' },
+      status: 'success',
+      statusCode: 200,
+      time: 12,
+      responseBody: '{"token":"secret-token"}',
+      timestamp: '18:00:00',
+    }]))
+
+    await mountDocsTools()
+
+    const history = JSON.parse(localStorage.getItem('hexlm_api_tools_history') || '[]')
+    expect(history[0]).toMatchObject({
+      id: 1,
+      method: 'POST',
+      path: '/client/login',
+      status: 'success',
+      statusCode: 200,
+      time: 12,
+      timestamp: '18:00:00',
+    })
+    expect(history[0]).not.toHaveProperty('body')
+    expect(history[0]).not.toHaveProperty('actualPath')
+    expect(history[0]).not.toHaveProperty('actualBody')
+    expect(history[0]).not.toHaveProperty('headers')
+    expect(history[0]).not.toHaveProperty('responseBody')
   })
 
   it('falls back to local quick paths when api docs request fails', async () => {

@@ -233,6 +233,41 @@ const applyHistorySnapshot = (item: RequestHistory, snapshot: RequestHistorySnap
     timestamp: snapshot.timestamp,
 });
 
+const toHistoryPathSummary = (path?: string) => path?.split('?', 1)[0] || '';
+
+// 调试结果可在当前页面查看，但刷新后的历史不应保留令牌、签名、请求体或响应体。
+const toPersistedHistorySnapshot = (snapshot: RequestHistorySnapshot): RequestHistorySnapshot => ({
+    id: snapshot.id,
+    status: snapshot.status,
+    statusCode: snapshot.statusCode,
+    time: snapshot.time,
+    requestPayloadEncoding: snapshot.requestPayloadEncoding,
+    responsePayloadEncoding: snapshot.responsePayloadEncoding,
+    timestamp: snapshot.timestamp,
+});
+
+const toPersistedHistoryItem = (item: RequestHistory): RequestHistory => {
+    const snapshots = Array.isArray(item.snapshots) && item.snapshots.length > 0
+        ? item.snapshots
+        : [createHistorySnapshot(item)];
+
+    return {
+        id: item.id,
+        method: item.method,
+        name: item.name,
+        path: toHistoryPathSummary(item.path),
+        count: item.count,
+        status: item.status,
+        statusCode: item.statusCode,
+        time: item.time,
+        transport: item.transport,
+        requestPayloadEncoding: item.requestPayloadEncoding,
+        responsePayloadEncoding: item.responsePayloadEncoding,
+        timestamp: item.timestamp,
+        snapshots: snapshots.map(toPersistedHistorySnapshot),
+    };
+};
+
 // 从 localStorage 加载历史记录
 const loadHistory = (): RequestHistory[] => {
     try {
@@ -246,7 +281,10 @@ const loadHistory = (): RequestHistory[] => {
             return [];
         }
 
-        return parsed.map((item: RequestHistory) => {
+        const persistedHistory = parsed.map((item: RequestHistory) => toPersistedHistoryItem(item));
+        localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(persistedHistory));
+
+        return persistedHistory.map((item: RequestHistory) => {
             const snapshots = Array.isArray(item.snapshots) && item.snapshots.length > 0
                 ? item.snapshots
                 : [createHistorySnapshot(item)];
@@ -266,7 +304,7 @@ const loadHistory = (): RequestHistory[] => {
 // 保存历史记录到 localStorage
 const saveHistory = (history: RequestHistory[]) => {
     try {
-        localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(history));
+        localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(history.map(toPersistedHistoryItem)));
     } catch {
         // 忽略存储错误
     }
