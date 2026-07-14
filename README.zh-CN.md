@@ -208,7 +208,7 @@ git diff --check
 | `APP_ENV` | 运行环境，例如 `production` |
 | `SERVER_HOST` | 容器或进程内部的 HTTP 监听地址 |
 | `SERVER_PORT` | 容器或进程内部的 HTTP 监听端口 |
-| `DB_TYPE` | 数据库类型，`mysql`、`postgres` / `postgresql` 或 `sqlite` |
+| `DB_TYPE` | 显式数据库类型，`mysql`、`postgres` / `postgresql` 或 `sqlite`；类型名会自动忽略大小写和首尾空格 |
 | `DB_HOST` | MySQL 或 PostgreSQL 地址 |
 | `DB_PORT` | MySQL 或 PostgreSQL 端口 |
 | `DB_USERNAME` | MySQL 或 PostgreSQL 应用用户 |
