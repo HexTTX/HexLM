@@ -24,7 +24,7 @@ import {
 import {
     Code2, Search, ChevronRight, ChevronDown, Copy, Lock,
     CheckCircle, AlertCircle, ArrowLeft, ArrowRight, CircleHelp, Hash, Loader2, MessageSquare,
-    ShieldCheck, CircleDot, Activity, Database, CircleX, GitBranch,
+    ShieldCheck, CircleDot, Activity, Database, CircleX, GitBranch, AlertTriangle,
     Edit2, Shuffle, RefreshCw
 } from 'lucide-vue-next';
 import { cn } from '@/lib/utils';
@@ -76,6 +76,12 @@ interface ApiEndpointWorkflow {
     next?: ApiEndpointWorkflowLink[];
 }
 
+interface ApiEndpointErrorGuidance {
+    code: number;
+    condition: string;
+    action: string;
+}
+
 interface ApiEndpoint {
     method: 'GET' | 'POST' | 'PUT' | 'DELETE';
     path: string;
@@ -90,6 +96,7 @@ interface ApiEndpoint {
     response?: string;
     response_schema?: ApiResponseSchemaField[];
     workflow?: ApiEndpointWorkflow;
+    error_guidance?: ApiEndpointErrorGuidance[];
 }
 
 type ApiScope = 'client' | 'admin';
@@ -550,6 +557,8 @@ const workflowSections = computed(() => {
     ].filter(section => section.links.length > 0);
 });
 
+const endpointErrorGuidance = computed(() => selectedEndpoint.value?.error_guidance || []);
+
 const requirementLabel = (requirement?: ApiParam['requirement']) => {
     if (requirement === 'conditional') return '条件必填';
     if (requirement === 'optional') return '可选';
@@ -910,6 +919,32 @@ onMounted(() => {
                                         <span class="truncate">{{ link.name }}</span>
                                     </Button>
                                 </div>
+                            </div>
+                        </CardContent>
+                    </Card>
+
+                    <Card v-if="endpointErrorGuidance.length" data-testid="docs-api-endpoint-error-guidance" class="shadow-none border-muted">
+                        <CardContent class="p-4">
+                            <h4 class="mb-3 flex items-center font-bold">
+                                <AlertTriangle class="mr-2 h-4 w-4 text-amber-600" /> 常见失败
+                            </h4>
+                            <div class="overflow-x-auto md:overflow-visible">
+                                <table class="w-full min-w-[620px] text-sm md:min-w-0">
+                                    <thead class="bg-muted/30">
+                                        <tr class="text-xs text-muted-foreground">
+                                            <th class="w-20 p-2 text-left font-medium">状态码</th>
+                                            <th class="p-2 text-left font-medium">触发条件</th>
+                                            <th class="p-2 text-left font-medium">处理建议</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody class="divide-y">
+                                        <tr v-for="guidance in endpointErrorGuidance" :key="guidance.code">
+                                            <td class="p-2"><Badge variant="secondary" class="font-mono text-[10px]">{{ guidance.code }}</Badge></td>
+                                            <td class="p-2 text-muted-foreground">{{ guidance.condition }}</td>
+                                            <td class="p-2 text-muted-foreground">{{ guidance.action }}</td>
+                                        </tr>
+                                    </tbody>
+                                </table>
                             </div>
                         </CardContent>
                     </Card>

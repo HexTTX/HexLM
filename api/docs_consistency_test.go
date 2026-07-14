@@ -35,19 +35,20 @@ type apiDocsGroup struct {
 }
 
 type apiDocsEndpoint struct {
-	Method              string                       `json:"method"`
-	Path                string                       `json:"path"`
-	Name                string                       `json:"name"`
-	Desc                string                       `json:"desc"`
-	Auth                bool                         `json:"auth"`
-	AuthProfile         string                       `json:"auth_profile"`
-	SessionRequirement  string                       `json:"session_requirement"`
-	RequestPayloadMode  string                       `json:"request_payload_mode"`
-	ResponsePayloadMode string                       `json:"response_payload_mode"`
-	Params              []apiDocsParam               `json:"params"`
-	Response            json.RawMessage              `json:"response"`
-	ResponseSchema      []apiDocsResponseSchemaField `json:"response_schema"`
-	Workflow            apiDocsEndpointWorkflow      `json:"workflow"`
+	Method              string                         `json:"method"`
+	Path                string                         `json:"path"`
+	Name                string                         `json:"name"`
+	Desc                string                         `json:"desc"`
+	Auth                bool                           `json:"auth"`
+	AuthProfile         string                         `json:"auth_profile"`
+	SessionRequirement  string                         `json:"session_requirement"`
+	RequestPayloadMode  string                         `json:"request_payload_mode"`
+	ResponsePayloadMode string                         `json:"response_payload_mode"`
+	Params              []apiDocsParam                 `json:"params"`
+	Response            json.RawMessage                `json:"response"`
+	ResponseSchema      []apiDocsResponseSchemaField   `json:"response_schema"`
+	Workflow            apiDocsEndpointWorkflow        `json:"workflow"`
+	ErrorGuidance       []apiDocsEndpointErrorGuidance `json:"error_guidance"`
 }
 
 type apiDocsEndpointWorkflow struct {
@@ -59,6 +60,12 @@ type apiDocsEndpointWorkflowLink struct {
 	Path  string `json:"path"`
 	Name  string `json:"name"`
 	Label string `json:"label"`
+}
+
+type apiDocsEndpointErrorGuidance struct {
+	Code      int    `json:"code"`
+	Condition string `json:"condition"`
+	Action    string `json:"action"`
 }
 
 type apiDocsErrorCodeGroup struct {
@@ -222,6 +229,33 @@ func TestApiDocsExposeStructuredFieldConstraints(t *testing.T) {
 	require.NotNil(t, pageSize.Constraint.Maximum)
 	require.Equal(t, 1.0, *pageSize.Constraint.Minimum)
 	require.Equal(t, 100.0, *pageSize.Constraint.Maximum)
+}
+
+func TestApiDocsExposeEndpointErrorGuidance(t *testing.T) {
+	t.Parallel()
+
+	documentedCodes := documentedApiErrorCodes(t)
+	login := findDocumentedApiEndpoint(t, http.MethodPost, "/client/login")
+	require.Contains(t, login.ErrorGuidance, apiDocsEndpointErrorGuidance{
+		Code:      201,
+		Condition: "账号或密码不正确",
+		Action:    "提示用户核对凭据；连续失败时按响应中的 retry_after 限制重试。",
+	})
+
+	recharge := findDocumentedApiEndpoint(t, http.MethodPost, "/client/recharge")
+	require.Contains(t, recharge.ErrorGuidance, apiDocsEndpointErrorGuidance{
+		Code:      501,
+		Condition: "卡密已被使用",
+		Action:    "停止充值并提示用户更换卡密；不要重复提交当前卡密。",
+	})
+
+	for _, endpoint := range documentedApiEndpoints(t) {
+		for _, guidance := range endpoint.ErrorGuidance {
+			require.Contains(t, documentedCodes, guidance.Code, "接口文档 %s %s 的错误指引引用了未登记状态码 %d", endpoint.Method, endpoint.Path, guidance.Code)
+			require.NotEmpty(t, strings.TrimSpace(guidance.Condition), "接口文档 %s %s 的错误指引 %d 缺少触发条件", endpoint.Method, endpoint.Path, guidance.Code)
+			require.NotEmpty(t, strings.TrimSpace(guidance.Action), "接口文档 %s %s 的错误指引 %d 缺少处理建议", endpoint.Method, endpoint.Path, guidance.Code)
+		}
+	}
 }
 
 func requireApiDocsParam(t *testing.T, endpoint apiDocsEndpoint, name string) apiDocsParam {

@@ -71,6 +71,7 @@ func docsEndpoint(method, path, name, desc string, auth bool, params []gin.H, re
 		"response_payload_mode": payloadMode,
 	}
 	applyEndpointWorkflow(path, endpoint)
+	applyEndpointErrorGuidance(path, endpoint)
 	return endpoint
 }
 
@@ -83,6 +84,12 @@ type endpointWorkflowLink struct {
 type endpointWorkflow struct {
 	Previous []endpointWorkflowLink `json:"previous,omitempty"`
 	Next     []endpointWorkflowLink `json:"next,omitempty"`
+}
+
+type endpointErrorGuidance struct {
+	Code      int    `json:"code"`
+	Condition string `json:"condition"`
+	Action    string `json:"action"`
 }
 
 type apiDocFieldConstraint struct {
@@ -183,6 +190,81 @@ func applyEndpointWorkflow(path string, endpoint gin.H) {
 		return
 	}
 	endpoint["workflow"] = workflow
+}
+
+var endpointErrorGuidanceByPath = map[string][]endpointErrorGuidance{
+	"/public/client/config": {
+		{Code: 106, Condition: "请求签名、路径、时间戳或随机值与服务端校验不一致", Action: "重新按原始请求体和路径生成签名；不要复用 nonce。"},
+		{Code: 107, Condition: "应用 ID 不存在或应用已停用", Action: "核对 X-App-ID，并联系应用管理员确认应用状态。"},
+		{Code: 108, Condition: "应用认证信息不匹配", Action: "检查应用配置与当前环境是否一致，再重新获取配置。"},
+		{Code: 110, Condition: "指定版本不存在", Action: "更新 X-Version-ID 为应用已发布的版本标识。"},
+		{Code: 111, Condition: "指定版本已停用", Action: "升级或切换到应用当前启用的版本。"},
+		{Code: 112, Condition: "同一 nonce 已被使用", Action: "为每次请求生成新的随机 nonce 后重试。"},
+		{Code: 113, Condition: "请求时间戳超出允许窗口", Action: "校正本地时间后生成新的时间戳和签名。"},
+	},
+	"/client/register": {
+		{Code: 109, Condition: "注册请求触发频率限制", Action: "等待限流窗口结束后再提交，避免循环重试。"},
+		{Code: 209, Condition: "应用未开放用户注册", Action: "隐藏注册入口，并提示用户使用已有账户登录。"},
+		{Code: 401, Condition: "用户名已被占用", Action: "提示用户更换用户名后重新提交。"},
+		{Code: 402, Condition: "邮箱已绑定其他账户", Action: "提示用户使用其他邮箱或进入密码找回流程。"},
+		{Code: 403, Condition: "手机号已绑定其他账户", Action: "提示用户使用其他手机号或进入密码找回流程。"},
+		{Code: 300, Condition: "当前设备已被封禁", Action: "停止注册请求，并联系管理员处理设备状态。"},
+	},
+	"/client/login": {
+		{Code: 201, Condition: "账号或密码不正确", Action: "提示用户核对凭据；连续失败时按响应中的 retry_after 限制重试。"},
+		{Code: 203, Condition: "账号处于锁定状态", Action: "展示锁定提示，等待解锁或按应用流程找回账户。"},
+		{Code: 204, Condition: "账号已被禁用", Action: "停止登录重试，并提示用户联系管理员。"},
+		{Code: 210, Condition: "当前登录方式未启用", Action: "根据登录能力接口结果切换到可用登录方式。"},
+		{Code: 300, Condition: "当前设备已被封禁", Action: "停止登录请求，并联系管理员处理设备状态。"},
+		{Code: 304, Condition: "登录设备与账户绑定设备不匹配", Action: "先执行设备换绑检查，再按结果决定是否发起换绑。"},
+		{Code: 600, Condition: "图形或业务验证码错误、缺失或已过期", Action: "重新获取验证码并携带 captcha_id 后再次提交。"},
+	},
+	"/client/recharge/preview": {
+		{Code: 200, Condition: "会话无效或未登录", Action: "先完成登录并刷新会话令牌，再重新预估。"},
+		{Code: 500, Condition: "卡密不存在", Action: "核对卡密输入，避免继续请求实际充值接口。"},
+		{Code: 501, Condition: "卡密已被使用", Action: "停止充值并提示用户更换卡密；不要重复提交当前卡密。"},
+		{Code: 502, Condition: "卡密已过期", Action: "提示用户更换有效卡密。"},
+		{Code: 505, Condition: "卡密不支持充值", Action: "根据卡密用途改走对应业务流程。"},
+	},
+	"/client/recharge": {
+		{Code: 200, Condition: "会话无效或未登录", Action: "先完成登录并刷新会话令牌，再重新充值。"},
+		{Code: 500, Condition: "卡密不存在", Action: "核对卡密输入，避免重复提交。"},
+		{Code: 501, Condition: "卡密已被使用", Action: "停止充值并提示用户更换卡密；不要重复提交当前卡密。"},
+		{Code: 502, Condition: "卡密已过期", Action: "提示用户更换有效卡密。"},
+		{Code: 505, Condition: "卡密不支持充值", Action: "根据卡密用途改走对应业务流程。"},
+	},
+	"/client/reset/verify": {
+		{Code: 400, Condition: "待验证账户不存在", Action: "提示用户核对用户名，或重新发起找回流程。"},
+		{Code: 600, Condition: "验证码错误或已失效", Action: "重新获取验证码后再次验证。"},
+		{Code: 601, Condition: "验证码已过期", Action: "重新发送验证码，不能复用旧验证码。"},
+		{Code: 606, Condition: "密保答案不正确", Action: "提示用户重新填写；连续失败时不要自动重试。"},
+		{Code: 607, Condition: "当前找回场景未启用验证码", Action: "根据找回方式配置切换到可用验证方式。"},
+		{Code: 811, Condition: "当前身份验证未通过", Action: "保留用户输入并提示修正对应验证凭据。"},
+	},
+	"/client/reset/password": {
+		{Code: 603, Condition: "重置令牌无效", Action: "返回身份验证步骤，重新取得有效的 reset_token。"},
+		{Code: 604, Condition: "重置令牌已过期", Action: "重新完成身份验证获取新令牌后再设置密码。"},
+	},
+	"/client/deduct": {
+		{Code: 200, Condition: "会话无效或未登录", Action: "先刷新登录会话，再重新发起扣点。"},
+		{Code: 800, Condition: "可用点数不足", Action: "阻止本次业务执行，并提示用户充值或减少扣减数量。"},
+		{Code: 808, Condition: "服务端未能完成扣费", Action: "不要假设扣费成功；先查询授权或余额状态后再决定是否重试。"},
+	},
+	"/api/shop/orders": {
+		{Code: 704, Condition: "支付渠道创建支付失败", Action: "保留用户商品选择，提示更换支付渠道或稍后重试。"},
+		{Code: 750, Condition: "订单金额低于支付渠道限制", Action: "提示最低支付金额并调整商品或数量。"},
+		{Code: 751, Condition: "订单金额超过支付渠道限制", Action: "提示最高支付金额并拆分或调整订单。"},
+		{Code: 752, Condition: "已达到每日支付限额", Action: "停止创建订单，并提示用户次日或改用其他渠道。"},
+		{Code: 753, Condition: "已达到当前支付渠道限额", Action: "提示用户改用其他可用支付渠道。"},
+	},
+}
+
+func applyEndpointErrorGuidance(path string, endpoint gin.H) {
+	guidance, ok := endpointErrorGuidanceByPath[path]
+	if !ok {
+		return
+	}
+	endpoint["error_guidance"] = guidance
 }
 
 func docsEndpointWithResponseSchema(method, path, name, desc string, auth bool, params []gin.H, response string, schema []gin.H) gin.H {

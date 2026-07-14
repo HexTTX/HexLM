@@ -72,6 +72,9 @@ const docsPayload = {
               { path: '/public/client/config', name: '客户端配置', label: '读取启动配置' }
             ]
           },
+          error_guidance: [
+            { code: 201, condition: '账号或密码不正确', action: '提示用户核对凭据；连续失败时按响应中的 retry_after 限制重试。' }
+          ],
           params: [
             { name: 'username', type: 'body', required: true, desc: '用户名' },
             { name: 'password', type: 'body', required: true, desc: '密码', constraint: { minimum: 8, maximum: 16, sensitive: true } }
@@ -490,6 +493,18 @@ describe('DocsApi', () => {
     await workflow.find('button').trigger('click')
 
     expect(wrapper.get('[data-testid="docs-api-endpoint-header"]').text()).toContain('获取应用配置')
+  })
+
+  it('renders endpoint error guidance', async () => {
+    const wrapper = await mountDocsApi()
+
+    await buttonByText(wrapper, '客户端登录').trigger('click')
+
+    const guidance = wrapper.get('[data-testid="docs-api-endpoint-error-guidance"]')
+    expect(guidance.text()).toContain('常见失败')
+    expect(guidance.text()).toContain('201')
+    expect(guidance.text()).toContain('账号或密码不正确')
+    expect(guidance.text()).toContain('核对凭据')
   })
 
   it('copies endpoint response', async () => {
