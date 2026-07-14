@@ -8,6 +8,16 @@ import api from '@/lib/axios'
 import { useUserStore } from '@/stores/user'
 import SystemAccountManagement from './SystemAccountManagement.vue'
 
+const toast = {
+  success: vi.fn(),
+  error: vi.fn(),
+  warning: vi.fn(),
+}
+
+vi.mock('@/composables/useToast', () => ({
+  useToast: () => toast,
+}))
+
 vi.mock('@/lib/axios', () => ({
   default: {
     get: vi.fn(),
@@ -204,6 +214,7 @@ describe('SystemAccountManagement', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     localStorage.clear()
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
     mockDefaultAccountApi()
     mockedApiPost.mockResolvedValue({ data: { success: true } })
     const adminAccount = apiAccounts[0]!
@@ -751,6 +762,7 @@ describe('SystemAccountManagement', () => {
     }))
     expect(mockedApiPost).toHaveBeenCalledWith('system/accounts/operator/force-password-change', { force: true })
     expect(mockedApiGet).toHaveBeenCalledWith('system/accounts', expect.anything())
+    expect(toast.success).toHaveBeenCalledWith('账户已创建')
   })
 
   it('rejects weak account create password before submitting', async () => {
@@ -788,6 +800,20 @@ describe('SystemAccountManagement', () => {
       role: expect.anything(),
       status: expect.anything(),
     }))
+    expect(toast.success).toHaveBeenCalledWith('账户已保存')
+  })
+
+  it('shows a toast when saving an account fails', async () => {
+    mockedApiPut.mockRejectedValueOnce(new Error('save failed'))
+    const wrapper = mount(SystemAccountManagement)
+    await flushPromises()
+
+    await wrapper.get('[data-testid="account-row-action-admin-detail"]').trigger('click')
+    await flushPromises()
+    getBodyElement('[data-testid="account-save-submit"]').click()
+    await flushPromises()
+
+    expect(toast.error).toHaveBeenCalledWith('保存账户失败')
   })
 
   it('deletes an account through the delete API after confirmation', async () => {
@@ -801,6 +827,7 @@ describe('SystemAccountManagement', () => {
 
     expect(window.confirm).toHaveBeenCalled()
     expect(mockedApiDelete).toHaveBeenCalledWith('system/accounts/auditor')
+    expect(toast.success).toHaveBeenCalledWith('账户已删除')
   })
 
   it('calls security and session action APIs from the drawer', async () => {
@@ -836,6 +863,9 @@ describe('SystemAccountManagement', () => {
     expect(mockedApiPost).toHaveBeenCalledWith('system/accounts/admin/force-password-change', { force: true })
     expect(mockedApiPost).toHaveBeenCalledWith('system/accounts/admin/unlock')
     expect(mockedApiPost).not.toHaveBeenCalledWith('system/accounts/admin/send-verification-email')
+    expect(toast.success).toHaveBeenCalledWith('密码已重置')
+    expect(toast.success).toHaveBeenCalledWith('已设置强制改密')
+    expect(toast.success).toHaveBeenCalledWith('账户已解锁')
 
     getBodyElement('[data-testid="account-detail-tab-sessions"]').click()
     await flushPromises()
@@ -872,6 +902,7 @@ describe('SystemAccountManagement', () => {
     revokeButton.click()
     await flushPromises()
     expect(mockedApiPost).toHaveBeenCalledWith('system/accounts/admin/sessions/session-admin/revoke')
+    expect(toast.success).toHaveBeenCalledWith('会话已注销')
 
     const offlineRevokeButton = getBodyElement('[data-testid="account-session-session-offline-revoke"]') as HTMLButtonElement
     expect(offlineRevokeButton.getAttribute('aria-label')).toBe('不可注销')

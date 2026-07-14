@@ -28,6 +28,7 @@ import api from '@/lib/axios';
 import { cn } from '@/lib/utils';
 import { useUserStore } from '@/stores/user';
 import { accountPasswordMaxLength, accountPasswordPolicyHint, validateAccountPassword } from '@/utils/passwordPolicy';
+import { useToast } from '@/composables/useToast';
 
 type AccountRole = 'super_admin' | 'admin' | 'auditor' | 'readonly_ops';
 type AccountStatus = 'enabled' | 'disabled' | 'locked' | 'pending';
@@ -128,6 +129,7 @@ const statusFilter = ref<AccountStatus | 'all'>('all');
 const roleFilter = ref<AccountRole | 'all'>('all');
 const selectedAccount = ref<AdminAccount | null>(null);
 const userStore = useUserStore();
+const toast = useToast();
 const drawerMode = ref<'create' | 'detail' | null>(null);
 const activeDetailTab = ref<DetailTab>('profile');
 const forcePasswordChange = ref(true);
@@ -412,8 +414,10 @@ const toggleAccountStatus = async (account: AdminAccount) => {
             syncEditForm(updated);
         }
         actionMessage.value = nextStatus === 'enabled' ? '账户已启用' : '账户已禁用';
+        toast.success(actionMessage.value);
     } catch (error) {
         actionError.value = nextStatus === 'enabled' ? '启用账户失败' : '禁用账户失败';
+        toast.error(actionError.value);
         console.error(error);
     }
 };
@@ -441,9 +445,11 @@ const createAccount = async () => {
             await api.post(`system/accounts/${created.id}/force-password-change`, { force: true });
         }
         await loadAccounts();
+        toast.success('账户已创建');
         closeDrawer();
     } catch (error) {
         actionError.value = '创建账户失败';
+        toast.error(actionError.value);
         console.error(error);
     } finally {
         savingAccount.value = false;
@@ -469,8 +475,10 @@ const saveAccount = async () => {
         syncEditForm(selectedAccount.value);
         await loadAccounts();
         actionMessage.value = '账户已保存';
+        toast.success(actionMessage.value);
     } catch (error) {
         actionError.value = '保存账户失败';
+        toast.error(actionError.value);
         console.error(error);
     } finally {
         savingAccount.value = false;
@@ -488,9 +496,11 @@ const deleteAccount = async () => {
     try {
         await api.delete(`system/accounts/${selectedAccount.value.id}`);
         await loadAccounts();
+        toast.success('账户已删除');
         closeDrawer();
     } catch (error) {
         actionError.value = '删除账户失败';
+        toast.error(actionError.value);
         console.error(error);
     }
 };
@@ -527,9 +537,11 @@ const submitResetPassword = async () => {
         await api.post(`system/accounts/${selectedAccount.value.id}/reset-password`, { new_password: newPassword });
         await refreshSelectedAccount();
         actionMessage.value = '密码已重置';
+        toast.success(actionMessage.value);
         resetPasswordDialogOpen.value = false;
     } catch (error) {
         resetPasswordError.value = '重置密码失败';
+        toast.error(resetPasswordError.value);
         console.error(error);
     } finally {
         resettingPassword.value = false;
@@ -548,8 +560,10 @@ const setForcePasswordChangeAction = async () => {
             userStore.updateUser({ force_password_change: true });
         }
         actionMessage.value = '已设置强制改密';
+        toast.success(actionMessage.value);
     } catch (error) {
         actionError.value = '设置强制改密失败';
+        toast.error(actionError.value);
         console.error(error);
     }
 };
@@ -561,8 +575,10 @@ const unlockAccount = async () => {
         await api.post(`system/accounts/${selectedAccount.value.id}/unlock`);
         await refreshSelectedAccount();
         actionMessage.value = '账户已解锁';
+        toast.success(actionMessage.value);
     } catch (error) {
         actionError.value = '解锁账户失败';
+        toast.error(actionError.value);
         console.error(error);
     }
 };
@@ -582,8 +598,10 @@ const revokeSession = async (session: AccountSession) => {
         await loadAccountSessions();
         await refreshSelectedAccount();
         actionMessage.value = '会话已注销';
+        toast.success(actionMessage.value);
     } catch (error) {
         actionError.value = '注销会话失败';
+        toast.error(actionError.value);
         console.error(error);
     }
 };
