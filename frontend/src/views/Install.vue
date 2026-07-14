@@ -31,6 +31,12 @@ const form = reactive({
   mysql_user: '',
   mysql_pass: '',
   mysql_db: '',
+  postgres_host: '127.0.0.1',
+  postgres_port: 5432,
+  postgres_user: '',
+  postgres_pass: '',
+  postgres_db: '',
+  postgres_ssl_mode: 'require',
   admin_username: 'admin',
   admin_password: '',
   admin_email: '',
@@ -44,6 +50,7 @@ const form = reactive({
 })
 
 const isMySQL = computed(() => form.database_type === 'mysql')
+const isPostgres = computed(() => form.database_type === 'postgres')
 const cacheType = computed({
   get: () => form.redis_enabled ? 'redis' : 'memory',
   set: (type: string) => {
@@ -60,8 +67,8 @@ const installSelectTriggerClass =
 const loadInstallDefaults = async () => {
   try {
     const { data } = await publicApi.get('/api/install/status')
-    if (data?.database_type === 'sqlite' || data?.database_type === 'mysql') {
-      form.database_type = data.database_type
+    if (data?.database_type === 'sqlite' || data?.database_type === 'mysql' || data?.database_type === 'postgres' || data?.database_type === 'postgresql') {
+      form.database_type = data.database_type === 'postgresql' ? 'postgres' : data.database_type
     }
     if (typeof data?.sqlite_path === 'string' && data.sqlite_path.trim() !== '') {
       defaultSqlitePath.value = data.sqlite_path
@@ -183,6 +190,7 @@ onMounted(() => {
                   <SelectContent>
                     <SelectItem value="sqlite">SQLite</SelectItem>
                     <SelectItem value="mysql">MySQL</SelectItem>
+                    <SelectItem value="postgres">PostgreSQL</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
@@ -203,12 +211,12 @@ onMounted(() => {
 
           <p v-if="!form.redis_enabled" class="text-xs text-slate-400 dark:text-white/40">未启用时使用内存缓存，适合中小规模部署</p>
 
-          <div v-if="!isMySQL" class="space-y-1.5 border-t border-slate-200 pt-4 dark:border-white/10">
+          <div v-if="!isMySQL && !isPostgres" class="space-y-1.5 border-t border-slate-200 pt-4 dark:border-white/10">
             <Label class="text-xs text-slate-600 dark:text-white/70">数据库路径</Label>
             <Input v-model="form.sqlite_path" :placeholder="defaultSqlitePath" :class="installInputClass" />
           </div>
 
-          <div v-else class="grid grid-cols-1 gap-3 border-t border-slate-200 pt-4 sm:grid-cols-2 dark:border-white/10">
+          <div v-else-if="isMySQL" class="grid grid-cols-1 gap-3 border-t border-slate-200 pt-4 sm:grid-cols-2 dark:border-white/10">
             <div class="space-y-1.5">
               <Label class="text-xs text-slate-600 dark:text-white/70">主机</Label>
               <Input v-model="form.mysql_host" placeholder="127.0.0.1" :class="installInputClass" />
@@ -228,6 +236,44 @@ onMounted(() => {
             <div class="space-y-1.5 sm:col-span-2">
               <Label class="text-xs text-slate-600 dark:text-white/70">数据库名</Label>
               <Input v-model="form.mysql_db" placeholder="HEXLM" :class="installInputClass" />
+            </div>
+          </div>
+
+          <div v-if="isPostgres" class="grid grid-cols-1 gap-3 border-t border-slate-200 pt-4 sm:grid-cols-2 dark:border-white/10">
+            <div class="space-y-1.5">
+              <Label class="text-xs text-slate-600 dark:text-white/70">主机</Label>
+              <Input v-model="form.postgres_host" placeholder="127.0.0.1" :class="installInputClass" />
+            </div>
+            <div class="space-y-1.5">
+              <Label class="text-xs text-slate-600 dark:text-white/70">端口</Label>
+              <Input v-model.number="form.postgres_port" type="number" placeholder="5432" :class="installInputClass" />
+            </div>
+            <div class="space-y-1.5">
+              <Label class="text-xs text-slate-600 dark:text-white/70">用户名</Label>
+              <Input v-model="form.postgres_user" placeholder="postgres" :class="installInputClass" />
+            </div>
+            <div class="space-y-1.5">
+              <Label class="text-xs text-slate-600 dark:text-white/70">密码</Label>
+              <Input v-model="form.postgres_pass" type="password" placeholder="密码" :class="installInputClass" />
+            </div>
+            <div class="space-y-1.5">
+              <Label class="text-xs text-slate-600 dark:text-white/70">数据库名</Label>
+              <Input v-model="form.postgres_db" placeholder="HEXLM" :class="installInputClass" />
+            </div>
+            <div class="space-y-1.5">
+              <Label class="text-xs text-slate-600 dark:text-white/70">SSL 模式</Label>
+              <Select v-model="form.postgres_ssl_mode">
+                <SelectTrigger :class="installSelectTriggerClass">
+                  <SelectValue placeholder="选择 SSL 模式" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="disable">disable</SelectItem>
+                  <SelectItem value="prefer">prefer</SelectItem>
+                  <SelectItem value="require">require</SelectItem>
+                  <SelectItem value="verify-ca">verify-ca</SelectItem>
+                  <SelectItem value="verify-full">verify-full</SelectItem>
+                </SelectContent>
+              </Select>
             </div>
           </div>
 

@@ -212,6 +212,23 @@ describe('Install', () => {
     expect(wrapper.find('input[placeholder="data/hexlm-dev.db"]').exists()).toBe(false)
   })
 
+  it('switches database type to postgres and shows postgres fields', async () => {
+    const wrapper = mountInstall()
+    await flushPromises()
+
+    const databaseSelect = wrapper.get('[data-testid="install-database-select"]')
+    expect(databaseSelect.find('option[value="postgres"]').exists()).toBe(true)
+    await databaseSelect.setValue('postgres')
+
+    expect(inputValue(wrapper, '127.0.0.1')).toBe('127.0.0.1')
+    expect(inputValue(wrapper, '5432')).toBe('5432')
+    expect(inputValue(wrapper, 'postgres')).toBe('')
+    expect(inputValue(wrapper, '密码')).toBe('')
+    expect(inputValue(wrapper, 'HEXLM')).toBe('')
+    expect(wrapper.find('input[placeholder="data/hexlm-dev.db"]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('SSL 模式')
+  })
+
   it('enables redis settings with switch', async () => {
     const wrapper = mountInstall()
     await flushPromises()
@@ -281,6 +298,31 @@ describe('Install', () => {
       redis_addr: 'redis.local:6379',
       redis_password: 'redis-secret',
       redis_db: 2
+    }))
+  })
+
+  it('submits postgres install config', async () => {
+    const wrapper = mountInstall()
+    await flushPromises()
+
+    await wrapper.get('[data-testid="install-database-select"]').setValue('postgres')
+    await inputByPlaceholder(wrapper, '127.0.0.1').setValue('postgres.local')
+    await inputByPlaceholder(wrapper, '5432').setValue('5433')
+    await inputByPlaceholder(wrapper, 'postgres').setValue('hexlm')
+    await inputByPlaceholder(wrapper, '密码').setValue('db-secret')
+    await inputByPlaceholder(wrapper, 'HEXLM').setValue('hexlm_prod')
+    await adminPasswordInput(wrapper).setValue('Secret123')
+    await installButton(wrapper).trigger('click')
+    await flushPromises()
+
+    expect(mockedPublicPost).toHaveBeenCalledWith('/api/install/setup', expect.objectContaining({
+      database_type: 'postgres',
+      postgres_host: 'postgres.local',
+      postgres_port: 5433,
+      postgres_user: 'hexlm',
+      postgres_pass: 'db-secret',
+      postgres_db: 'hexlm_prod',
+      postgres_ssl_mode: 'require',
     }))
   })
 
