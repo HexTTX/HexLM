@@ -503,3 +503,15 @@ func TestSystemWebhookDispatcherReportsErrors(t *testing.T) {
 	require.Equal(t, http.StatusInternalServerError, result.StatusCode)
 	require.Len(t, result.ResponseBodyExcerpt, webhookResponseExcerptLimit)
 }
+
+func TestDefaultSystemWebhookDispatcherRejectsLoopbackTarget(t *testing.T) {
+	dispatcher := NewSystemWebhookDispatcher(nil)
+
+	_, err := dispatcher.Dispatch(models.WebhookChannel{
+		Provider:   models.WebhookProviderGeneric,
+		ConfigJSON: `{"url":"http://127.0.0.1:8080/internal"}`,
+	}, SystemWebhookEvent{Title: "Unsafe target"})
+
+	require.ErrorIs(t, err, ErrWebhookDispatchFailed)
+	require.Contains(t, err.Error(), "unsafe")
+}

@@ -97,6 +97,10 @@ func CreateSystemWebhookChannel(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "名称和类型不能为空"})
 		return
 	}
+	if err := services.ValidateSystemWebhookOutboundConfig(req.Provider, req.Config); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Webhook 目标地址不安全"})
+		return
+	}
 	configJSON, ok := encodeSystemWebhookConfigJSON(c, req.Config)
 	if !ok {
 		return
@@ -149,6 +153,21 @@ func UpdateSystemWebhookChannel(c *gin.Context) {
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "参数错误"})
 		return
+	}
+	if req.Config != nil {
+		provider := req.Provider
+		if provider == "" {
+			channel, err := serviceProvider().SystemWebhook().GetChannel(c.Param("id"))
+			if err != nil {
+				c.JSON(http.StatusNotFound, gin.H{"error": "网络钩子不存在"})
+				return
+			}
+			provider = channel.Provider
+		}
+		if err := services.ValidateSystemWebhookOutboundConfig(provider, req.Config); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Webhook 目标地址不安全"})
+			return
+		}
 	}
 	configJSON, ok := encodeSystemWebhookConfigJSON(c, req.Config)
 	if !ok {

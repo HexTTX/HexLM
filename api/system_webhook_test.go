@@ -58,6 +58,21 @@ func TestCreateSystemWebhookChannelWritesOperationLog(t *testing.T) {
 	require.True(t, log.Success)
 }
 
+func TestCreateSystemWebhookChannelRejectsUnsafeOutboundTarget(t *testing.T) {
+	setupSystemWebhookAPITestEnv(t)
+
+	resp := invokeJSONHandler(t, CreateSystemWebhookChannel, http.MethodPost, "/api/v1/system/webhooks", map[string]any{
+		"name":     "Unsafe target",
+		"provider": models.WebhookProviderGeneric,
+		"config": map[string]any{
+			"url": "http://127.0.0.1:8080/internal",
+		},
+	}, withSystemWebhookAPIUser("admin-webhook"))
+
+	require.Equal(t, http.StatusBadRequest, resp.Code)
+	require.Contains(t, resp.Body.String(), "不安全")
+}
+
 func withSystemWebhookAPIUser(userID string, params ...gin.Param) func(*gin.Context, *http.Request) {
 	return func(c *gin.Context, _ *http.Request) {
 		c.Set("user_id", userID)
@@ -246,19 +261,13 @@ func TestSystemWebhookAPITestsChannel(t *testing.T) {
 	require.NoError(t, db.Create(&channel).Error)
 
 	resp := invokeJSONHandler(t, TestSystemWebhookChannel, http.MethodPost, "/api/v1/system/webhooks/webhook-test-channel/test", nil, withSystemWebhookAPIUser("admin-webhook", gin.Param{Key: "id", Value: channel.ChannelID}))
-	require.Equal(t, http.StatusOK, resp.Code)
-
-	body := decodeJSONBody(t, resp)
-	require.Equal(t, true, body["success"])
-	require.Equal(t, float64(http.StatusOK), body["status_code"])
-	require.Equal(t, "POST "+server.URL+"/****", body["request"])
-	require.NotContains(t, body["request"], "test-key")
-	require.Equal(t, "/push", receivedPath)
-	require.NotContains(t, receivedBody, `"body":"test-key"`)
+	require.Equal(t, http.StatusBadGateway, resp.Code)
+	require.Empty(t, receivedPath)
+	require.Empty(t, receivedBody)
 
 	var stored models.WebhookChannel
 	require.NoError(t, db.Where("channel_id = ?", channel.ChannelID).First(&stored).Error)
 	require.NotNil(t, stored.LastTestAt)
 	require.WithinDuration(t, time.Now(), *stored.LastTestAt, time.Second)
-	require.Empty(t, stored.LastError)
+	require.Contains(t, stored.LastError, "unsafe")
 }

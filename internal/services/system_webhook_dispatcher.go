@@ -58,7 +58,7 @@ type SystemWebhookDispatcher struct {
 
 func NewSystemWebhookDispatcher(client *http.Client) *SystemWebhookDispatcher {
 	if client == nil {
-		client = &http.Client{Timeout: 5 * time.Second}
+		client = newSafeSystemWebhookHTTPClient()
 	}
 	return &SystemWebhookDispatcher{client: client}
 }
