@@ -40,7 +40,7 @@ func setupSecurityCenterAPITest(t *testing.T) *gorm.DB {
 
 	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&models.App{}, &models.OperationLog{}))
+	require.NoError(t, db.AutoMigrate(&models.App{}, &models.OperationLog{}, &models.SystemConfig{}))
 	previousDB := core.DB
 	core.DB = db
 	t.Cleanup(func() {
@@ -59,6 +59,37 @@ func performAppKeyReencryptionRequest(body map[string]interface{}) *httptest.Res
 	c.Set("user_id", "admin-api")
 	ExecuteAppKeyReencryption(c)
 	return recorder
+}
+
+func performUpdateSecurityCenterRequest(body map[string]interface{}) *httptest.ResponseRecorder {
+	data, _ := json.Marshal(body)
+	recorder := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(recorder)
+	c.Request = httptest.NewRequest(http.MethodPut, "/api/v1/system/security", bytes.NewReader(data))
+	c.Request.Header.Set("Content-Type", "application/json")
+	c.Request.Header.Set("User-Agent", "api-test")
+	c.Set("user_id", "admin-api")
+	UpdateSecurityCenter(c)
+	return recorder
+}
+
+func TestUpdateSecurityCenterSavesRegistrationIPDailyLimit(t *testing.T) {
+	db := setupSecurityCenterAPITest(t)
+
+	recorder := performUpdateSecurityCenterRequest(map[string]interface{}{"registration_ip_daily_limit": 12})
+
+	require.Equal(t, http.StatusOK, recorder.Code)
+	var limit models.SystemConfig
+	require.NoError(t, db.Where("key = ?", models.ConfigRegistrationIPDailyLimit).First(&limit).Error)
+	require.Equal(t, "12", limit.Value)
+	var log models.OperationLog
+	require.NoError(t, db.Where("module = ? AND action = ?", "security_center", "update_config").First(&log).Error)
+	require.Equal(t, "admin-api", log.UserID)
+	require.True(t, log.Success)
+
+	recorder = performUpdateSecurityCenterRequest(map[string]interface{}{"registration_ip_daily_limit": -1})
+	require.Equal(t, http.StatusBadRequest, recorder.Code)
+	require.Contains(t, recorder.Body.String(), "每日成功注册上限不能小于 0")
 }
 
 func TestExecuteAppKeyReencryptionRejectsInvalidJSON(t *testing.T) {

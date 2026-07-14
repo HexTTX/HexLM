@@ -23,15 +23,16 @@ type SecurityCenterStatus struct {
 		RefreshTokenExpire int    `json:"refresh_token_expire"`
 	} `json:"jwt"`
 	Captcha struct {
-		Enabled        bool   `json:"enabled"`
-		Complexity     string `json:"complexity"`
-		LockEnabled    bool   `json:"lock_enabled"`
-		UserIPWindow   int    `json:"userip_window_seconds"`
-		UserIPMaxFails int    `json:"userip_max_fails"`
-		UserIPLock     int    `json:"userip_lock_seconds"`
-		IPWindow       int    `json:"ip_window_seconds"`
-		IPMaxFails     int    `json:"ip_max_fails"`
-		IPLock         int    `json:"ip_lock_seconds"`
+		Enabled                  bool   `json:"enabled"`
+		Complexity               string `json:"complexity"`
+		LockEnabled              bool   `json:"lock_enabled"`
+		UserIPWindow             int    `json:"userip_window_seconds"`
+		UserIPMaxFails           int    `json:"userip_max_fails"`
+		UserIPLock               int    `json:"userip_lock_seconds"`
+		IPWindow                 int    `json:"ip_window_seconds"`
+		IPMaxFails               int    `json:"ip_max_fails"`
+		IPLock                   int    `json:"ip_lock_seconds"`
+		RegistrationIPDailyLimit int    `json:"registration_ip_daily_limit"`
 	} `json:"captcha"`
 	Challenges struct {
 		EmailEnabled bool     `json:"email_enabled"`
@@ -50,16 +51,17 @@ type AppKeyReencryptionRequest struct {
 }
 
 type UpdateSecurityCenterRequest struct {
-	Scenes                  *[]string `json:"scenes"`
-	CaptchaEnabled          *bool     `json:"captcha_enabled"`
-	CaptchaComplexity       *string   `json:"captcha_complexity"`
-	CaptchaLockEnabled      *bool     `json:"captcha_lock_enabled"`
-	CaptchaLockUserIPWindow *int      `json:"captcha_lock_userip_window_seconds"`
-	CaptchaLockUserIPFails  *int      `json:"captcha_lock_userip_max_fails"`
-	CaptchaLockUserIPTTL    *int      `json:"captcha_lock_userip_lock_seconds"`
-	CaptchaLockIPWindow     *int      `json:"captcha_lock_ip_window_seconds"`
-	CaptchaLockIPFails      *int      `json:"captcha_lock_ip_max_fails"`
-	CaptchaLockIPTTL        *int      `json:"captcha_lock_ip_lock_seconds"`
+	Scenes                   *[]string `json:"scenes"`
+	CaptchaEnabled           *bool     `json:"captcha_enabled"`
+	CaptchaComplexity        *string   `json:"captcha_complexity"`
+	CaptchaLockEnabled       *bool     `json:"captcha_lock_enabled"`
+	CaptchaLockUserIPWindow  *int      `json:"captcha_lock_userip_window_seconds"`
+	CaptchaLockUserIPFails   *int      `json:"captcha_lock_userip_max_fails"`
+	CaptchaLockUserIPTTL     *int      `json:"captcha_lock_userip_lock_seconds"`
+	CaptchaLockIPWindow      *int      `json:"captcha_lock_ip_window_seconds"`
+	CaptchaLockIPFails       *int      `json:"captcha_lock_ip_max_fails"`
+	CaptchaLockIPTTL         *int      `json:"captcha_lock_ip_lock_seconds"`
+	RegistrationIPDailyLimit *int      `json:"registration_ip_daily_limit"`
 }
 
 func GetSecurityCenterStatus(c *gin.Context) {
@@ -80,6 +82,7 @@ func GetSecurityCenterStatus(c *gin.Context) {
 	status.Captcha.IPWindow = getIntConfigValue(models.ConfigLoginCaptchaLockIPWindowSeconds, defaultLoginCaptchaLockIPWindow)
 	status.Captcha.IPMaxFails = getIntConfigValue(models.ConfigLoginCaptchaLockIPMaxFails, defaultLoginCaptchaLockIPMaxFails)
 	status.Captcha.IPLock = getIntConfigValue(models.ConfigLoginCaptchaLockIPLockSeconds, defaultLoginCaptchaLockIPSeconds)
+	status.Captcha.RegistrationIPDailyLimit = getIntConfigValue(models.ConfigRegistrationIPDailyLimit, 0)
 	status.Challenges.EmailEnabled = configs[models.ConfigEmailEnabled] == "true"
 	status.Challenges.SMSEnabled = smsConfigs[models.ConfigSMSEnabled] == "true"
 	status.Challenges.Scenes = getChallengeScenes()
@@ -124,8 +127,12 @@ func UpdateSecurityCenter(c *gin.Context) {
 			return
 		}
 	}
+	if req.RegistrationIPDailyLimit != nil && *req.RegistrationIPDailyLimit < 0 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "每日成功注册上限不能小于 0"})
+		return
+	}
 
-	configInputs := make([]services.SecurityCenterConfigInput, 0, 10)
+	configInputs := make([]services.SecurityCenterConfigInput, 0, 11)
 	if req.Scenes != nil {
 		value := strings.Join(*req.Scenes, ",")
 		configInputs = append(configInputs, services.SecurityCenterConfigInput{Key: models.ConfigChallengeScenes, Value: value})
@@ -161,12 +168,21 @@ func UpdateSecurityCenter(c *gin.Context) {
 		}
 		configInputs = append(configInputs, services.SecurityCenterConfigInput{Key: item.key, Value: strconv.Itoa(*item.value)})
 	}
+	if req.RegistrationIPDailyLimit != nil {
+		configInputs = append(configInputs, services.SecurityCenterConfigInput{Key: models.ConfigRegistrationIPDailyLimit, Value: strconv.Itoa(*req.RegistrationIPDailyLimit)})
+	}
 
 	if err := serviceProvider().SecurityCenter().SaveConfigs(configInputs, time.Now()); err != nil {
 		kit.Logger.Error("保存安全中心配置失败", zap.Error(err))
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "保存安全中心配置失败"})
 		return
 	}
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		Module:   "security_center",
+		Action:   "update_config",
+		TargetID: "security",
+		Detail:   "更新安全中心配置",
+	})
 
 	c.JSON(http.StatusOK, gin.H{"message": "安全中心配置已保存"})
 }

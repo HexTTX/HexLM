@@ -1184,8 +1184,8 @@ var endpointDocumentationByPath = map[string]endpointDocumentation{
 		responseHelp: map[string]string{"target_count": "本次立即发送匹配的目标数量，不等同于最终送达或阅读数量。"},
 	},
 	"/api/v1/system/security": {
-		responseDescriptions: map[string]string{"jwt": "JWT 配置状态", "jwt.secret_preview": "JWT 密钥脱敏预览", "jwt.access_token_expire": "访问令牌有效期", "jwt.refresh_token_expire": "刷新令牌有效期", "captcha": "验证码与锁定策略", "challenges": "验证场景能力配置"},
-		responseHelp:         map[string]string{"jwt": "仅返回状态和脱敏信息；真实 JWT 密钥不会通过接口下发。", "jwt.secret_preview": "只用于确认当前密钥已配置，不能用于签名或恢复真实密钥。", "jwt.access_token_expire": "单位为秒，访问令牌超过该时长后失效。", "jwt.refresh_token_expire": "单位为秒，刷新令牌超过该时长后失效。", "captcha": "控制图形验证码与失败锁定策略，修改后影响登录安全。", "captcha.lock_enabled": "为 true 时连续失败会按各窗口规则锁定请求。", "challenges": "控制邮件、短信验证方式和启用的业务场景。", "challenges.scenes": "只有列出的场景可发起对应挑战验证。"},
+		responseDescriptions: map[string]string{"jwt": "JWT 配置状态", "jwt.secret_preview": "JWT 密钥脱敏预览", "jwt.access_token_expire": "访问令牌有效期", "jwt.refresh_token_expire": "刷新令牌有效期", "captcha": "验证码与锁定策略", "captcha.registration_ip_daily_limit": "每 IP 每日成功注册上限", "challenges": "验证场景能力配置"},
+		responseHelp:         map[string]string{"jwt": "仅返回状态和脱敏信息；真实 JWT 密钥不会通过接口下发。", "jwt.secret_preview": "只用于确认当前密钥已配置，不能用于签名或恢复真实密钥。", "jwt.access_token_expire": "单位为秒，访问令牌超过该时长后失效。", "jwt.refresh_token_expire": "单位为秒，刷新令牌超过该时长后失效。", "captcha": "控制图形验证码、失败锁定与注册上限策略，修改后影响登录和注册安全。", "captcha.lock_enabled": "为 true 时连续失败会按各窗口规则锁定请求。", "captcha.registration_ip_daily_limit": "单个 IP 当日成功注册的最大次数；0 表示不限制。", "challenges": "控制邮件、短信验证方式和启用的业务场景。", "challenges.scenes": "只有列出的场景可发起对应挑战验证。"},
 	},
 	"/api/v1/system/security/app-keys/reencrypt": {
 		responseDescriptions: map[string]string{"dry_run": "是否为预检查", "total_apps": "应用总数", "checked_apps": "已检查应用数", "reencrypted_apps": "已重加密应用数", "skipped_apps": "跳过应用数", "total_fields": "待处理字段总数", "checked_fields": "已检查字段数", "reencrypted_fields": "已重加密字段数", "failed_fields": "失败字段数", "failures": "失败项"},
@@ -2813,7 +2813,7 @@ func BuildApiDocs() gin.H {
 				endpoint("POST", "/api/v1/system/accounts/:id/sessions/:session_id/revoke", "撤销后台账户单个会话", "将指定后台账户的一条在线会话置为离线", true, mergeParams(adminAuthHeader, idPathParam, []gin.H{
 					{"name": "session_id", "type": "path", "required": true, "desc": "会话 ID"},
 				}), `{"success":true}`),
-				endpoint("GET", "/api/v1/system/security", "获取安全中心状态", "返回 JWT、验证码和验证场景配置状态", true, mergeParams(adminAuthHeader), `{"jwt":{"version":3,"secret_preview":"abc***xyz","access_token_expire":7200,"refresh_token_expire":604800},"captcha":{"enabled":true,"complexity":"medium","lock_enabled":true,"userip_window_seconds":300,"userip_max_fails":5,"userip_lock_seconds":600,"ip_window_seconds":300,"ip_max_fails":20,"ip_lock_seconds":600},"challenges":{"email_enabled":true,"sms_enabled":false,"scenes":["login","reset_pwd"]}}`),
+				endpoint("GET", "/api/v1/system/security", "获取安全中心状态", "返回 JWT、验证码和验证场景配置状态", true, mergeParams(adminAuthHeader), `{"jwt":{"version":3,"secret_preview":"abc***xyz","access_token_expire":7200,"refresh_token_expire":604800},"captcha":{"enabled":true,"complexity":"medium","lock_enabled":true,"userip_window_seconds":300,"userip_max_fails":5,"userip_lock_seconds":600,"ip_window_seconds":300,"ip_max_fails":20,"ip_lock_seconds":600,"registration_ip_daily_limit":0},"challenges":{"email_enabled":true,"sms_enabled":false,"scenes":["login","reset_pwd"]}}`),
 				endpoint("PUT", "/api/v1/system/security", "更新安全中心配置", "更新验证场景、图形验证码和锁定策略", true, mergeParams(adminAuthHeader, []gin.H{
 					{"name": "scenes", "type": "array", "required": false, "desc": "启用的验证场景列表"},
 					{"name": "captcha_enabled", "type": "boolean", "required": false, "desc": "是否启用图形验证码"},
@@ -2825,6 +2825,7 @@ func BuildApiDocs() gin.H {
 					{"name": "captcha_lock_ip_window_seconds", "type": "number", "required": false, "desc": "IP 失败窗口秒数"},
 					{"name": "captcha_lock_ip_max_fails", "type": "number", "required": false, "desc": "IP 最大失败次数"},
 					{"name": "captcha_lock_ip_lock_seconds", "type": "number", "required": false, "desc": "IP 锁定秒数"},
+					{"name": "registration_ip_daily_limit", "type": "number", "required": false, "desc": "单个 IP 每日成功注册上限，0 表示不限制"},
 				}), `{"message":"安全中心配置已保存"}`),
 				endpoint("POST", "/api/v1/system/security/jwt", "执行 JWT 操作", "执行 rotate 或 invalidate 操作更新 JWT 状态", true, mergeParams(adminAuthHeader, []gin.H{
 					{"name": "action", "type": "string", "required": true, "desc": "动作，仅支持 rotate 或 invalidate"},

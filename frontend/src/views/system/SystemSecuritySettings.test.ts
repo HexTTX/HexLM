@@ -56,7 +56,8 @@ const security = {
     userip_lock_seconds: 900,
     ip_window_seconds: 300,
     ip_max_fails: 20,
-    ip_lock_seconds: 900
+    ip_lock_seconds: 900,
+    registration_ip_daily_limit: 12
   }
 }
 
@@ -96,8 +97,28 @@ describe('SystemSecuritySettings', () => {
     expect(wrapper.text()).toContain('v7')
     expect(wrapper.text()).toContain('jwt-secret-preview')
     const numberInputs = wrapper.findAll('input[type="number"]')
-    expect(numberInputs).toHaveLength(6)
+    expect(numberInputs).toHaveLength(7)
     expect(numberInputs.every(input => input.classes().includes('security-number-input'))).toBe(true)
+  })
+
+  it('loads and saves the daily registration IP limit before failure lock', async () => {
+    const wrapper = await mountSecuritySettings()
+    mockedApiPut.mockClear()
+
+    const registrationLimit = wrapper.get('[data-testid="registration-ip-daily-limit"]')
+    const failureLock = wrapper.get('[data-testid="captcha-failure-lock"]')
+    expect(registrationLimit.text()).toContain('每 IP 每日成功注册上限')
+    expect(registrationLimit.element.compareDocumentPosition(failureLock.element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+
+    const input = registrationLimit.get('input[type="number"]')
+    expect((input.element as HTMLInputElement).value).toBe('12')
+    await input.setValue(25)
+    await input.trigger('change')
+    await flushPromises()
+
+    expect(mockedApiPut).toHaveBeenCalledWith('system/security', expect.objectContaining({
+      registration_ip_daily_limit: 25,
+    }))
   })
 
   it('auto-saves captcha settings on toggle switch', async () => {
@@ -188,8 +209,7 @@ describe('SystemSecuritySettings', () => {
     expect(toast.success).toHaveBeenCalledWith('应用密钥 dry-run 通过')
     expect(wrapper.text()).toContain('6/6')
 
-    const inputs = wrapper.findAll('input')
-    await requireWrapper(inputs[6], 'App key confirm input not found').setValue('REENCRYPT')
+    await wrapper.get('input[placeholder="输入 REENCRYPT 确认"]').setValue('REENCRYPT')
     await buttonByText(wrapper, '执行').trigger('click')
     await flushPromises()
 
