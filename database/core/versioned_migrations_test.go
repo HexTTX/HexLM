@@ -52,6 +52,17 @@ func TestApplyVersionedMigrationsIsIdempotent(t *testing.T) {
 	require.EqualValues(t, 1, count)
 }
 
+func TestMySQLMigrationSkipsAlreadyAppliedDDLAfterPartialFailure(t *testing.T) {
+	db := setupVersionedMigrationTestDB(t)
+	require.NoError(t, db.AutoMigrate(&models.Order{}))
+	require.NoError(t, db.Exec("ALTER TABLE orders ADD COLUMN payment_no_unique TEXT").Error)
+	require.NoError(t, db.Exec("CREATE UNIQUE INDEX idx_orders_payment_no_unique ON orders(payment_no_unique)").Error)
+
+	migration := VersionedMigration{Driver: "mysql", Version: 2, Name: "unique_order_payment_no"}
+	require.True(t, skipAlreadyAppliedMigrationStatement(db, migration, "ALTER TABLE orders ADD COLUMN payment_no_unique VARCHAR(64)"))
+	require.True(t, skipAlreadyAppliedMigrationStatement(db, migration, "CREATE UNIQUE INDEX idx_orders_payment_no_unique ON orders(payment_no_unique)"))
+}
+
 func TestApplyVersionedMigrationsAddsUniqueOrderPaymentNoIndex(t *testing.T) {
 	db := setupVersionedMigrationTestDB(t)
 	require.NoError(t, db.AutoMigrate(&models.Order{}))

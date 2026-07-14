@@ -239,6 +239,20 @@ func TestApplySQLiteRuntimeSettingsAppliesPragmas(t *testing.T) {
 	require.Equal(t, -20000, cacheSize)
 }
 
+func TestSQLiteDSNIncludesPerConnectionPragmas(t *testing.T) {
+	dsn := sqliteDSN(config.DatabaseConfig{
+		Type:                "sqlite",
+		Path:                filepath.Join(t.TempDir(), "runtime.db"),
+		SQLiteJournalMode:   "WAL",
+		SQLiteBusyTimeoutMS: 3000,
+		SQLiteCacheSize:     -20000,
+	})
+
+	require.Contains(t, dsn, "_pragma=busy_timeout")
+	require.Contains(t, dsn, "_pragma=cache_size")
+	require.Contains(t, dsn, "_pragma=journal_mode")
+}
+
 func TestHasAdminUserAndCreateAdminUser(t *testing.T) {
 	oldDB := DB
 	t.Cleanup(func() { DB = oldDB })

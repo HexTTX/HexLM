@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"hexlm/database/models"
 	"hexlm/internal/kit"
 
 	"go.uber.org/zap"
@@ -176,6 +177,9 @@ func applyVersionedMigration(db *gorm.DB, migration VersionedMigration) error {
 		sql := strings.TrimSpace(migration.SQL)
 		if sql != "" {
 			for _, statement := range splitMigrationStatements(sql) {
+				if skipAlreadyAppliedMigrationStatement(tx, migration, statement) {
+					continue
+				}
 				if err := tx.Exec(statement).Error; err != nil {
 					return fmt.Errorf("apply migration %d %s: %w", migration.Version, migration.Name, err)
 				}
@@ -188,6 +192,22 @@ func applyVersionedMigration(db *gorm.DB, migration VersionedMigration) error {
 			AppliedAt: time.Now(),
 		}).Error
 	})
+}
+
+func skipAlreadyAppliedMigrationStatement(db *gorm.DB, migration VersionedMigration, statement string) bool {
+	if normalizeMigrationDriver(migration.Driver) != "mysql" || migration.Version != 2 {
+		return false
+	}
+
+	normalized := strings.ToLower(strings.Join(strings.Fields(statement), " "))
+	switch {
+	case strings.Contains(normalized, "add column payment_no_unique"):
+		return db.Migrator().HasColumn(&models.Order{}, "payment_no_unique")
+	case strings.Contains(normalized, "create unique index idx_orders_payment_no_unique"):
+		return db.Migrator().HasIndex(&models.Order{}, "idx_orders_payment_no_unique")
+	default:
+		return false
+	}
 }
 
 func splitMigrationStatements(sql string) []string {

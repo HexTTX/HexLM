@@ -472,10 +472,34 @@ func OpenDatabaseWithConfig(dbCfg config.DatabaseConfig) (*gorm.DB, error) {
 	case "postgres":
 		return gorm.Open(postgres.Open(postgresDSN(dbCfg)), &gorm.Config{DisableForeignKeyConstraintWhenMigrating: true})
 	case "sqlite":
-		return gorm.Open(sqlite.Open(config.ResolvePath(dbCfg.Path)), &gorm.Config{DisableForeignKeyConstraintWhenMigrating: true})
+		return gorm.Open(sqlite.Open(sqliteDSN(dbCfg)), &gorm.Config{DisableForeignKeyConstraintWhenMigrating: true})
 	default:
 		return nil, fmt.Errorf("unsupported database type: %s", dbCfg.Type)
 	}
+}
+
+func sqliteDSN(dbCfg config.DatabaseConfig) string {
+	journalMode := sqliteJournalMode(dbCfg.SQLiteJournalMode)
+	busyTimeoutMS := dbCfg.SQLiteBusyTimeoutMS
+	if busyTimeoutMS <= 0 {
+		busyTimeoutMS = 5000
+	}
+	cacheSize := dbCfg.SQLiteCacheSize
+	if cacheSize == 0 {
+		cacheSize = -20000
+	}
+
+	params := url.Values{}
+	params.Add("_pragma", "journal_mode="+journalMode)
+	params.Add("_pragma", fmt.Sprintf("busy_timeout=%d", busyTimeoutMS))
+	params.Add("_pragma", fmt.Sprintf("cache_size=%d", cacheSize))
+
+	path := config.ResolvePath(dbCfg.Path)
+	separator := "?"
+	if strings.Contains(path, "?") {
+		separator = "&"
+	}
+	return path + separator + params.Encode()
 }
 
 func postgresDSN(dbCfg config.DatabaseConfig) string {
