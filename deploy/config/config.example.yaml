@@ -3,6 +3,10 @@
 server:
     port: 8080
     host: 0.0.0.0
+    # direct | nginx | caddy. The deployment script resolves auto before start.
+    proxy_mode: direct
+    # Leave empty for direct mode. Only list local or Docker gateway proxy addresses.
+    trusted_proxies: []
     tls:
         enabled: false
         min_version: "1.2"

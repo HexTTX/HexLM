@@ -104,6 +104,7 @@ write_env_mysql() {
   set_env HEXLM_MYSQL_ROOT_PASSWORD "$mysql_root_password"
   set_env HEXLM_MYSQL_PASSWORD "$mysql_password"
   set_env REDIS_PASSWORD "$redis_password"
+  write_proxy_env
 }
 
 write_env_sqlite() {
@@ -113,6 +114,14 @@ write_env_sqlite() {
   set_env HEXLM_IMAGE "$image"
   set_env JWT_SECRET "$jwt_secret"
   set_env HEXLM_MASTER_SALT "$master_salt"
+  write_proxy_env
+}
+
+write_proxy_env() {
+  set_env PROXY_MODE "$proxy_mode"
+  set_env PROXY_DOMAIN "$proxy_domain"
+  set_env SERVER_PROXY_MODE "$proxy_mode"
+  set_env SERVER_TRUSTED_PROXIES "${trusted_proxies:-}"
 }
 
 set_env() {
@@ -143,6 +152,203 @@ EOF
   esac
 }
 
+service_active() {
+  command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet "$1"
+}
+
+service_managed() {
+  command -v systemctl >/dev/null 2>&1 && systemctl cat "$1" >/dev/null 2>&1
+}
+
+caddy_rate_limit_available() {
+  command -v caddy >/dev/null 2>&1 && caddy list-modules 2>/dev/null | grep -qx 'http.handlers.rate_limit'
+}
+
+detect_proxy_mode() {
+  local requested="$1"
+  case "$requested" in
+    direct)
+      echo "direct"
+      ;;
+    nginx)
+      if command -v nginx >/dev/null 2>&1 && service_managed nginx; then
+        echo "nginx"
+      else
+        echo "direct"
+      fi
+      ;;
+    caddy)
+      if caddy_rate_limit_available && service_managed caddy; then
+        echo "caddy"
+      else
+        echo "direct"
+      fi
+      ;;
+    auto)
+      if command -v nginx >/dev/null 2>&1 && service_managed nginx; then
+        echo "nginx"
+      elif caddy_rate_limit_available && service_managed caddy; then
+        echo "caddy"
+      else
+        echo "direct"
+      fi
+      ;;
+    *)
+      warn "Unknown proxy mode '$requested'; falling back to direct mode" >&2
+      echo "direct"
+      ;;
+  esac
+}
+
+require_sudo() {
+  command -v sudo >/dev/null 2>&1 && sudo -v
+}
+
+start_or_reload_service() {
+  local service="$1"
+  sudo systemctl enable "$service"
+  if service_active "$service"; then
+    sudo systemctl reload "$service"
+  else
+    sudo systemctl start "$service"
+  fi
+}
+
+proxy_server_name() {
+  if [[ -n "$proxy_domain" ]]; then
+    printf '%s' "$proxy_domain"
+  else
+    printf '%s' "_"
+  fi
+}
+
+caddy_site_address() {
+  if [[ -n "$proxy_domain" ]]; then
+    printf '%s' "$proxy_domain"
+  else
+    printf '%s' ":80"
+  fi
+}
+
+render_proxy_template() {
+  local template="$1" output="$2" server_name="$3"
+  sed \
+    -e "s|__HEXLM_UPSTREAM__|127.0.0.1:${port}|g" \
+    -e "s|__SERVER_NAME__|${server_name}|g" \
+    "$template" > "$output"
+}
+
+ensure_certbot() {
+  command -v certbot >/dev/null 2>&1 && return 0
+  if command -v apt-get >/dev/null 2>&1; then
+    sudo apt-get update && sudo apt-get install -y certbot python3-certbot-nginx
+  elif command -v dnf >/dev/null 2>&1; then
+    sudo dnf install -y certbot python3-certbot-nginx
+  elif command -v yum >/dev/null 2>&1; then
+    sudo yum install -y certbot python3-certbot-nginx
+  else
+    warn "Certbot is unavailable and this system has no supported package manager"
+    return 1
+  fi
+}
+
+install_nginx_proxy() {
+  local config_path="${HEXLM_NGINX_CONFIG_PATH:-/etc/nginx/conf.d/hexlm.conf}"
+  local tmp
+
+  require_sudo || return 1
+  tmp="$(mktemp)"
+  render_proxy_template deploy/nginx/hexlm.conf "$tmp" "$(proxy_server_name)"
+  sudo install -d -m 0755 "$(dirname "$config_path")"
+  sudo install -m 0644 "$tmp" "$config_path"
+  rm -f "$tmp"
+  if ! sudo nginx -t; then
+    sudo rm -f "$config_path"
+    return 1
+  fi
+  start_or_reload_service nginx || return 1
+
+  if [[ -n "$proxy_domain" ]]; then
+    if [[ -z "$proxy_acme_email" ]]; then
+      warn "Nginx HTTPS needs an ACME email address"
+      return 1
+    fi
+    ensure_certbot || return 1
+    sudo certbot --nginx --non-interactive --agree-tos --redirect \
+      --email "$proxy_acme_email" -d "$proxy_domain" || return 1
+  fi
+}
+
+install_caddy_proxy() {
+  local caddyfile_path="${HEXLM_CADDYFILE_PATH:-/etc/caddy/Caddyfile}"
+  local config_path="${HEXLM_CADDY_CONFIG_PATH:-/etc/caddy/Caddyfile.d/hexlm.caddy}"
+  local include_line="import $(dirname "$config_path")/*.caddy"
+  local tmp
+
+  require_sudo || return 1
+  tmp="$(mktemp)"
+  render_proxy_template deploy/caddy/Caddyfile "$tmp" "$(caddy_site_address)"
+  sudo install -d -m 0755 "$(dirname "$config_path")"
+  sudo install -m 0644 "$tmp" "$config_path"
+  rm -f "$tmp"
+  if ! sudo grep -Fqx "$include_line" "$caddyfile_path"; then
+    printf '\n# HexLM managed proxy includes\n%s\n' "$include_line" | sudo tee -a "$caddyfile_path" >/dev/null
+  fi
+  sudo caddy validate --config "$caddyfile_path" --adapter caddyfile || {
+    sudo rm -f "$config_path"
+    return 1
+  }
+  start_or_reload_service caddy
+}
+
+disable_managed_proxy() {
+  local mode="$1"
+  require_sudo || return 0
+  case "$mode" in
+    nginx)
+      sudo rm -f "${HEXLM_NGINX_CONFIG_PATH:-/etc/nginx/conf.d/hexlm.conf}"
+      sudo nginx -t >/dev/null 2>&1 && sudo systemctl reload nginx || true
+      ;;
+    caddy)
+      sudo rm -f "${HEXLM_CADDY_CONFIG_PATH:-/etc/caddy/Caddyfile.d/hexlm.caddy}"
+      sudo caddy validate --config "${HEXLM_CADDYFILE_PATH:-/etc/caddy/Caddyfile}" --adapter caddyfile >/dev/null 2>&1 && sudo systemctl reload caddy || true
+      ;;
+  esac
+}
+
+trusted_proxies_for_hexlm() {
+  local container_id gateway
+  container_id="$($compose --env-file .env -f "$compose_file" ps -q hexlm)"
+  [[ -n "$container_id" ]] || return 1
+  gateway="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.Gateway}}{{end}}' "$container_id")"
+  [[ -n "$gateway" ]] || return 1
+  # Docker's published-port forwarding can arrive from either address.
+  printf '127.0.0.1,%s' "$gateway"
+}
+
+fallback_to_direct() {
+  local reason="$1" failed_mode="$2"
+  warn "$reason; continuing in direct mode"
+  disable_managed_proxy "$failed_mode"
+  proxy_mode="direct"
+  bind_host="$direct_bind_host"
+  trusted_proxies=""
+  set_env BIND_HOST "$bind_host"
+  write_proxy_env
+  $compose --env-file .env -f "$compose_file" up -d $build_arg
+}
+
+activate_proxy_mode() {
+  [[ "$proxy_mode" != "direct" ]] || return 0
+  trusted_proxies="$(trusted_proxies_for_hexlm)" || return 1
+  set_env SERVER_TRUSTED_PROXIES "$trusted_proxies"
+  $compose --env-file .env -f "$compose_file" up -d $build_arg
+  case "$proxy_mode" in
+    nginx) install_nginx_proxy ;;
+    caddy) install_caddy_proxy ;;
+  esac
+}
+
 main() {
   banner
   ensure_ip2region_asset
@@ -152,8 +358,32 @@ main() {
 
   choose_mode
   ask "Bind host" "$default_bind" bind_host
+  direct_bind_host="$bind_host"
   ask "HTTP port" "8080" port
+  if ! [[ "$port" =~ ^[1-9][0-9]{0,4}$ ]] || (( port > 65535 )); then
+    error "HTTP port must be an integer between 1 and 65535"
+  fi
   ask "Docker image" "ghcr.io/hexttx/hexlm:latest" image
+  ask "Proxy mode (auto/nginx/caddy/direct)" "auto" requested_proxy_mode
+  ask "Proxy domain (blank for HTTP :80)" "" proxy_domain
+  if [[ -n "$proxy_domain" && ! "$proxy_domain" =~ ^[A-Za-z0-9.-]+$ ]]; then
+    error "Proxy domain must be a DNS hostname without a protocol or path"
+  fi
+  proxy_mode="$(detect_proxy_mode "$requested_proxy_mode")"
+  trusted_proxies=""
+  proxy_acme_email=""
+  if [[ "$proxy_mode" == "nginx" && -n "$proxy_domain" ]]; then
+    ask "ACME email" "" proxy_acme_email
+  fi
+  if [[ "$proxy_mode" == "direct" && "$requested_proxy_mode" != "direct" ]]; then
+    warn "No usable requested reverse proxy was found; using direct mode"
+  elif [[ "$proxy_mode" != "direct" ]]; then
+    bind_host="127.0.0.1"
+    info "Using $proxy_mode; HexLM will bind to localhost and the proxy will expose public HTTP(S)"
+  else
+    disable_managed_proxy nginx
+    disable_managed_proxy caddy
+  fi
 
   jwt_secret="$(gen_secret)"
   master_salt="$(gen_secret)"
@@ -170,6 +400,9 @@ main() {
   success "Wrote .env for $compose_file"
   info "Starting HexLM..."
   $compose --env-file .env -f "$compose_file" up -d $build_arg
+  if [[ "$proxy_mode" != "direct" ]] && ! activate_proxy_mode; then
+    fallback_to_direct "Failed to activate $proxy_mode proxy mode" "$proxy_mode"
+  fi
   success "HexLM is starting at http://${bind_host}:${port}"
   info "Logs: $compose --env-file .env -f $compose_file logs -f hexlm"
 }

@@ -54,9 +54,11 @@ type AlertConfig struct {
 
 // ServerConfig 服务器配置
 type ServerConfig struct {
-	Port int       `yaml:"port"`
-	Host string    `yaml:"host"`
-	TLS  TLSConfig `yaml:"tls"`
+	Port           int       `yaml:"port"`
+	Host           string    `yaml:"host"`
+	TLS            TLSConfig `yaml:"tls"`
+	ProxyMode      string    `yaml:"proxy_mode"`
+	TrustedProxies []string  `yaml:"trusted_proxies"`
 	// 运行模式（debug/release）请使用环境变量 GIN_MODE 设置
 	// 例如：export GIN_MODE=debug 或 export GIN_MODE=release
 }
@@ -516,6 +518,12 @@ func applyEnvOverrides() {
 	if v := os.Getenv("SERVER_HOST"); v != "" {
 		ConfigData.Server.Host = v
 	}
+	if v := os.Getenv("SERVER_PROXY_MODE"); v != "" {
+		ConfigData.Server.ProxyMode = v
+	}
+	if v, exists := os.LookupEnv("SERVER_TRUSTED_PROXIES"); exists {
+		ConfigData.Server.TrustedProxies = splitCommaSeparated(v)
+	}
 
 	// 日志配置
 	if v := os.Getenv("LOG_LEVEL"); v != "" {
@@ -633,7 +641,7 @@ func SaveFullConfig(configPath string) error {
 // DefaultConfig 返回默认配置
 func DefaultConfig() *Config {
 	return &Config{
-		Server:      ServerConfig{Port: 8080, Host: "0.0.0.0", TLS: TLSConfig{Enabled: false, MinVersion: "1.2", HTTPPort: 80}},
+		Server:      ServerConfig{Port: 8080, Host: "0.0.0.0", ProxyMode: "direct", TLS: TLSConfig{Enabled: false, MinVersion: "1.2", HTTPPort: 80}},
 		Database:    DatabaseConfig{Type: "sqlite", Path: "data/hexlm.db", Host: "127.0.0.1", Port: 3306, Charset: "utf8mb4", MaxIdleConns: 10, MaxOpenConns: 50, SQLiteMaxOpenConns: 1, SQLiteJournalMode: "WAL", SQLiteBusyTimeoutMS: 5000, SQLiteCacheSize: -20000, ConnMaxLifetime: 7200, ConnMaxIdleTime: 600, SlowQueryThreshold: 500, SlowQueryAlert: 10, SlowQueryWindow: 300, AutoMigrate: true, AutoSeed: true},
 		Redis:       RedisConfig{Enabled: false, Required: false, Addr: "localhost:6379", Password: "", DB: 0, DefaultExpiration: 3600, PeakExpiration: 172800},
 		MemoryCache: MemoryCacheConfig{MaxSize: 10000, CleanupInterval: 60},
@@ -681,6 +689,39 @@ func GetServerHost() string {
 		return ConfigData.Server.Host
 	}
 	return "0.0.0.0"
+}
+
+// GetServerProxyMode returns a supported proxy mode, failing safely to direct.
+func GetServerProxyMode() string {
+	mode := "direct"
+	if ConfigData != nil {
+		mode = strings.ToLower(strings.TrimSpace(ConfigData.Server.ProxyMode))
+	}
+	switch mode {
+	case "auto", "nginx", "caddy", "direct":
+		return mode
+	default:
+		return "direct"
+	}
+}
+
+// GetServerTrustedProxies returns a normalized copy of configured proxy CIDRs.
+func GetServerTrustedProxies() []string {
+	if ConfigData == nil {
+		return nil
+	}
+	return splitCommaSeparated(strings.Join(ConfigData.Server.TrustedProxies, ","))
+}
+
+func splitCommaSeparated(value string) []string {
+	parts := strings.Split(value, ",")
+	result := make([]string, 0, len(parts))
+	for _, part := range parts {
+		if normalized := strings.TrimSpace(part); normalized != "" {
+			result = append(result, normalized)
+		}
+	}
+	return result
 }
 
 // GetDatabaseConfig 获取数据库配置

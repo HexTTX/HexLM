@@ -1,0 +1,22 @@
+# Requires Caddy built with github.com/mholt/caddy-ratelimit.
+# HexLM deployment replaces __SERVER_NAME__ and __HEXLM_UPSTREAM__.
+__SERVER_NAME__ {
+    rate_limit {
+        zone hexlm_api {
+            key {remote_host}
+            events 20
+            window 1s
+        }
+        zone hexlm_register {
+            match {
+                path /client/register
+                method POST
+            }
+            key {remote_host}
+            events 1
+            window 1m
+        }
+    }
+
+    reverse_proxy __HEXLM_UPSTREAM__
+}

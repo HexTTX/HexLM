@@ -77,6 +77,56 @@ func TestNginxRegisterRateLimitExampleProtectsBeforeApplication(t *testing.T) {
 	require.Contains(t, deployment, "最多 10 个并发连接")
 }
 
+func TestProxyDeploymentAssetsSupportNginxCaddyAndDirectFallback(t *testing.T) {
+	nginx := readText(t, "nginx/hexlm.conf")
+	require.Contains(t, nginx, "__HEXLM_UPSTREAM__")
+	require.Contains(t, nginx, "__SERVER_NAME__")
+
+	caddy := readText(t, "caddy/Caddyfile")
+	require.Contains(t, caddy, "rate_limit {")
+	require.Contains(t, caddy, "zone hexlm_register")
+	require.Contains(t, caddy, "events 1")
+	require.Contains(t, caddy, "window 1m")
+	require.Contains(t, caddy, "__SERVER_NAME__")
+	require.Contains(t, caddy, "__HEXLM_UPSTREAM__")
+
+	deployScript := readText(t, "deploy.sh")
+	require.Contains(t, deployScript, "detect_proxy_mode")
+	require.Contains(t, deployScript, "install_nginx_proxy")
+	require.Contains(t, deployScript, "install_caddy_proxy")
+	require.Contains(t, deployScript, "fallback_to_direct")
+	require.Contains(t, deployScript, "certbot")
+	require.Contains(t, deployScript, "disable_managed_proxy")
+	require.Contains(t, deployScript, "service_managed")
+	require.Contains(t, deployScript, "start_or_reload_service")
+	require.Contains(t, deployScript, "trusted_proxies_for_hexlm")
+	require.Contains(t, deployScript, "printf '127.0.0.1,%s' \"$gateway\"")
+	require.Contains(t, deployScript, "HTTP port must be an integer between 1 and 65535")
+	require.Contains(t, deployScript, "falling back to direct mode\" >&2")
+
+	deployment := readText(t, "../docs/DEPLOYMENT.md")
+	require.Contains(t, deployment, "Nginx/Caddy/直连")
+	require.Contains(t, deployment, "SERVER_TRUSTED_PROXIES")
+}
+
+func TestComposeProfilesPassProxyBoundaryEnvironment(t *testing.T) {
+	for _, path := range []string{
+		"compose/docker-compose.yml",
+		"compose/docker-compose.local.yml",
+		"compose/docker-compose.sqlite.yml",
+		"compose/docker-compose.sqlite.local.yml",
+	} {
+		t.Run(path, func(t *testing.T) {
+			compose := readCompose(t, path)
+			services := compose["services"].(map[string]interface{})
+			hexlm := services["hexlm"].(map[string]interface{})
+			env := hexlm["environment"].(map[string]interface{})
+			require.Equal(t, "${SERVER_PROXY_MODE:-direct}", env["SERVER_PROXY_MODE"])
+			require.Equal(t, "${SERVER_TRUSTED_PROXIES:-}", env["SERVER_TRUSTED_PROXIES"])
+		})
+	}
+}
+
 func readCompose(t *testing.T, path string) map[string]interface{} {
 	t.Helper()
 	content := readText(t, path)

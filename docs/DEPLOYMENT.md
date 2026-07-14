@@ -52,11 +52,15 @@ docker compose --env-file .env -f deploy/compose/docker-compose.sqlite.yml up -d
 docker compose --env-file .env -f deploy/compose/docker-compose.sqlite.yml logs -f hexlm
 ```
 
-### 反向代理保护
+### Nginx/Caddy/直连
 
-生产环境建议由 Nginx 在进入 Go 服务前限流。仓库提供 [Nginx 示例](../deploy/nginx/hexlm.conf)：每个来源 IP 最多 10 个并发连接，通用 API 限制为每秒 20 次、突发 40 次；`POST /client/register` 额外限制为每分钟仅一次，并保留真实客户端 IP 转发头。
+`deploy/deploy.sh` 会询问代理模式，默认 `auto`：优先选择已安装并由 systemd 管理的 Nginx；其次选择带 `http.handlers.rate_limit` 模块、且由 systemd 管理的 Caddy。脚本会在配置校验后启动或重载选中的服务；两者均不可用、缺少权限或校验失败时，输出警告并回退直连。反代模式会把 HexLM 容器端口仅绑定到本机，自动写入受管配置。
 
-复制到 Nginx 的 `http {}` include 目录后，按实际部署修改上游地址和 `server_name`，再执行 `nginx -t` 与重载。应用层仍会执行同样的注册限流，反向代理配置不能替代应用层保护。
+- **Nginx**：使用 [模板](../deploy/nginx/hexlm.conf)，每 IP 最多 10 个并发连接，通用 API 限制为每秒 20 次、突发 40 次，注册接口为每分钟一次。填写域名时，脚本会通过 Certbot 申请和续期证书。
+- **Caddy**：使用 [模板](../deploy/caddy/Caddyfile)，要求 Caddy 已编译 `mholt/caddy-ratelimit`；填写域名时由 Caddy 自动申请证书。
+- **直连**：应用不信任任何转发头，仅使用 TCP 对端 IP；部署者应使用防火墙、云 WAF 或上游清洗服务承担网络层防护。
+
+应用仅在 `SERVER_PROXY_MODE=nginx|caddy` 且 `SERVER_TRUSTED_PROXIES` 明确为脚本识别出的本机回环地址和 Docker 网关时接受 `X-Forwarded-For`。不要手工把未知公网地址或 `0.0.0.0/0` 写入可信代理列表。
 
 ## SQLite 本地源码构建
 

@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/stretchr/testify/require"
 )
 
 type failingRandomReader struct{}
@@ -156,6 +158,43 @@ func TestLoadConfigAppliesRedisRequiredEnvOverride(t *testing.T) {
 	if !IsRedisRequired() {
 		t.Fatal("IsRedisRequired() = false, want true")
 	}
+}
+
+func TestLoadConfigAppliesServerProxyEnvOverrides(t *testing.T) {
+	previousConfigData := ConfigData
+	previousConfigPath := ConfigPath
+	previousConfigFileExists := ConfigFileExists
+	t.Cleanup(func() {
+		ConfigData = previousConfigData
+		ConfigPath = previousConfigPath
+		ConfigFileExists = previousConfigFileExists
+	})
+
+	t.Setenv("CONFIG_PATH", filepath.Join(t.TempDir(), "missing.yaml"))
+	t.Setenv("SERVER_PROXY_MODE", "caddy")
+	t.Setenv("SERVER_TRUSTED_PROXIES", "127.0.0.1, ::1, 172.18.0.1")
+
+	require.NoError(t, LoadConfig(GetDefaultConfigPath()))
+	require.Equal(t, "caddy", GetServerProxyMode())
+	require.Equal(t, []string{"127.0.0.1", "::1", "172.18.0.1"}, GetServerTrustedProxies())
+}
+
+func TestLoadConfigClearsTrustedProxiesWithEmptyEnvironmentValue(t *testing.T) {
+	previousConfigData := ConfigData
+	previousConfigPath := ConfigPath
+	previousConfigFileExists := ConfigFileExists
+	t.Cleanup(func() {
+		ConfigData = previousConfigData
+		ConfigPath = previousConfigPath
+		ConfigFileExists = previousConfigFileExists
+	})
+
+	configPath := filepath.Join(t.TempDir(), "config.yaml")
+	require.NoError(t, os.WriteFile(configPath, []byte("server:\n  trusted_proxies: [127.0.0.1]\n"), 0644))
+	t.Setenv("SERVER_TRUSTED_PROXIES", "")
+
+	require.NoError(t, LoadConfig(configPath))
+	require.Empty(t, GetServerTrustedProxies())
 }
 
 func TestGenerateRandomSecretPanicsWhenSecureRandomFails(t *testing.T) {

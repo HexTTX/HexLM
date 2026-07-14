@@ -10,9 +10,32 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+func configureTrustedProxies(r *gin.Engine) {
+	mode := config.GetServerProxyMode()
+	proxies := config.GetServerTrustedProxies()
+	if (mode != "nginx" && mode != "caddy") || len(proxies) == 0 {
+		_ = r.SetTrustedProxies(nil)
+		if kit.SugaredLogger != nil {
+			kit.SugaredLogger.Infof("[代理] 直连模式：不信任转发头")
+		}
+		return
+	}
+	if err := r.SetTrustedProxies(proxies); err != nil {
+		_ = r.SetTrustedProxies(nil)
+		if kit.SugaredLogger != nil {
+			kit.SugaredLogger.Warnf("[代理] 可信代理配置无效，已降级直连模式: %v", err)
+		}
+		return
+	}
+	if kit.SugaredLogger != nil {
+		kit.SugaredLogger.Infof("[代理] %s 模式：信任代理 %v", mode, proxies)
+	}
+}
+
 // SetupMiddleware 设置全局中间件
 func SetupMiddleware(r *gin.Engine) {
 	r.Use(gin.Recovery())
+	configureTrustedProxies(r)
 	r.Use(middleware.InstallGuard())
 	r.Use(middleware.RequestIDMiddleware())
 	r.Use(middleware.SecurityHeadersMiddleware())
