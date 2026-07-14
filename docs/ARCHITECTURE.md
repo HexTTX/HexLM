@@ -52,6 +52,7 @@ Database and runtime services
 | 形态 | 说明 |
 | --- | --- |
 | Docker 镜像 + MySQL | 适合服务器或测试环境 |
+| Docker 镜像 + PostgreSQL | 适合 PostgreSQL 服务端数据库与 Redis 必需模式 |
 | 本地源码容器构建 + MySQL | 适合容器化验证源码改动 |
 | Docker 镜像 + SQLite | 适合轻量单机部署 |
 | 本地源码容器构建 + SQLite | 适合轻量模式源码验证 |

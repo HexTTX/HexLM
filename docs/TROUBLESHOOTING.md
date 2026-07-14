@@ -15,6 +15,13 @@ SQLite 模式请替换为对应 Compose 文件：
 docker compose --env-file .env -f deploy/compose/docker-compose.sqlite.yml logs -f hexlm
 ```
 
+PostgreSQL 模式请使用对应的环境文件和 Compose 文件：
+
+```bash
+docker compose --env-file .env -f deploy/compose/docker-compose.postgres.yml ps
+docker compose --env-file .env -f deploy/compose/docker-compose.postgres.yml logs -f hexlm
+```
+
 ## 端口无法访问
 
 检查项：
@@ -29,9 +36,9 @@ docker compose --env-file .env -f deploy/compose/docker-compose.sqlite.yml logs 
 检查项：
 
 - `.env` 中数据库变量是否和所选 Compose 文件匹配。
-- MySQL 容器是否已经启动。
+- MySQL 或 PostgreSQL 容器是否已经启动。
 - 应用日志中是否存在认证失败、网络失败或迁移失败。
-- 切换 MySQL 与 SQLite 模式前是否替换了对应的 `.env` 示例。
+- 切换 MySQL、PostgreSQL 与 SQLite 模式前是否替换了对应的 `.env` 示例。
 
 ## 前端页面空白或资源 404
 

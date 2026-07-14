@@ -15,6 +15,7 @@
 
 - 部署模式概览
 - Docker 镜像部署
+- PostgreSQL Docker 镜像部署
 - 本地源码容器构建
 - SQLite 轻量部署
 - 本地开发与升级流程

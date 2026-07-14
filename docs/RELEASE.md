@@ -63,6 +63,7 @@ Some release checks depend on the operator environment and cannot be treated as 
 | Docker image build | Docker-capable machine builds the image successfully |
 | SQLite Compose startup | `deploy/compose/docker-compose.sqlite.yml` starts and health check responds |
 | MySQL Compose startup | `deploy/compose/docker-compose.yml` starts with valid MySQL configuration |
+| PostgreSQL Compose startup | `deploy/compose/docker-compose.postgres.yml` starts with valid PostgreSQL and Redis configuration |
 | Deployment secrets | `.env` values are generated for the target environment and are not committed |
 | Backup and rollback | Release owner confirms backup location and rollback plan |
 | External payment channels | Release owner confirms sandbox or production channel credentials as appropriate |
@@ -79,7 +80,8 @@ moving a live database from an old schema to a new one without losing data.
 
 1. **Back up the database.** HexLM creates an automatic pre-migration snapshot
    for SQLite (see `database/core/migrations/README.md`), but do not rely on it
-   as the only copy. For SQLite, copy the `.db` file. For MySQL, run `mysqldump`.
+   as the only copy. For SQLite, copy the `.db` file. For MySQL, run `mysqldump`;
+   for PostgreSQL, run `pg_dump`.
 2. **Stop the running instance** before replacing the binary.
 3. **Review schema changes** in the target version's changelog. If a versioned
    SQL migration is required, apply it with `go run ./internal/tools/dbmigrate`
@@ -117,9 +119,10 @@ orders remain allowed.
 - The pre-migration backup is at `data/backups/pre-migration-<timestamp>.db`
   (SQLite). Restore it, restart the previous binary, and verify.
 - For MySQL, restore from the dump taken before the upgrade.
+- For PostgreSQL, restore from the `pg_dump` taken before the upgrade.
 - Do **not** attempt to "fix" a half-migrated database by hand without a backup.
 
-### MySQL note
+### Server database note
 
 `AutoMigrate` runs with `DisableForeignKeyConstraintWhenMigrating: true`. This
 keeps additive migrations safe but means destructive changes must go through a

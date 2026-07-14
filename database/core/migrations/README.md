@@ -28,7 +28,7 @@ runs once and is recorded in `schema_migrations`.
 1. **Do not** rely on `AutoMigrate` — it will not perform the change, or worse,
    it may add the new column without removing the old one, leaving stale state.
 2. Create a versioned SQL migration:
-   - File: `migrations/<sqlite|mysql>/NNNNNN_short_name.sql`
+   - File: `migrations/<sqlite|mysql|postgres>/NNNNNN_short_name.sql`
    - `NNNNNN` is a zero-padded version, strictly higher than the last one.
    - Keep statements `;`-separated. Line comments (`--`) are stripped.
 3. The checksum is computed from the file content; editing an already-applied
@@ -46,13 +46,14 @@ Prefer the SQL migration if the transform is driver-specific.
 ## Pre-migration backup
 
 Before `AutoMigrate` runs, `BackupDatabaseBeforeMigration` snapshots the SQLite
-file to `data/backups/pre-migration-<timestamp>.db`. MySQL relies on an external
-dump strategy (see `docs/RELEASE.md`, Upgrade Flow). Backups are best-effort and
-never block startup.
+file to `data/backups/pre-migration-<timestamp>.db`. MySQL and PostgreSQL rely on
+an external dump strategy (`mysqldump` or `pg_dump`; see `docs/RELEASE.md`,
+Upgrade Flow). Backups are best-effort and never block startup.
 
-## Why baseline is the only migration so far
+## Migration history
 
-`migrations/<driver>/000001_baseline.sql` captures the initial schema. No
-incremental migrations exist yet because no destructive schema change has been
-required since baseline. Add the next `000002_*.sql` when the first such change
-is needed — do not let the gap grow.
+`migrations/<driver>/000001_baseline.sql` captures the initial schema.
+`000002_unique_order_payment_no.sql` is the first incremental migration and is
+present for SQLite, MySQL, and PostgreSQL. Add the next `000003_*.sql` when a
+new destructive or constraint migration is needed, keeping the sequence and
+checksums aligned across supported drivers.
