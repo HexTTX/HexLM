@@ -132,7 +132,7 @@ func TestDefaultConfigSQLiteRuntimeGuardrails(t *testing.T) {
 
 	require.Equal(t, "sqlite", cfg.Database.Type)
 	require.False(t, cfg.Redis.Required, "SQLite 轻量模式默认允许内存缓存回退")
-	require.Equal(t, 4, cfg.Database.SQLiteMaxOpenConns, "SQLite 单机部署不应回退到无限写并发")
+	require.Equal(t, 1, cfg.Database.SQLiteMaxOpenConns, "SQLite 轻量部署应使用单连接，避免并发读写争用")
 	require.Equal(t, "WAL", cfg.Database.SQLiteJournalMode)
 	require.GreaterOrEqual(t, cfg.Database.SQLiteBusyTimeoutMS, 5000)
 	require.LessOrEqual(t, cfg.Database.SQLiteCacheSize, -20000, "SQLite cache_size 负数表示 KiB")

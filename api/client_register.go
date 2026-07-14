@@ -27,6 +27,12 @@ type ClientRegisterRequest struct {
 	ClientVersion    string `json:"client_version"`
 }
 
+const clientRegisterRateLimitBurst = 1
+
+func clientRegisterRateLimit() (time.Duration, int) {
+	return time.Minute, clientRegisterRateLimitBurst
+}
+
 // ClientRegister 客户端用户注册
 func ClientRegister(c *gin.Context) {
 	app := middleware.GetAppFromContext(c)
@@ -57,8 +63,9 @@ func ClientRegister(c *gin.Context) {
 		return
 	}
 
-	// 限流检查（每5秒1次，突发5次）
-	allowed, errMsg := checkRateLimit(c, 5*time.Second, 5)
+	// 注册是高成本写路径：同一 IP 每分钟只能提交一次，且不允许突发。
+	rate, burst := clientRegisterRateLimit()
+	allowed, errMsg := checkRateLimit(c, rate, burst)
 	if !allowed {
 		kit.RateLimitedWithMessage(c, errMsg)
 		return

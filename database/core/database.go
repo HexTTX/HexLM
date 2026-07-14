@@ -376,8 +376,9 @@ func databasePoolSettings(dbCfg config.DatabaseConfig) databasePoolConfig {
 func databasePoolProfile(dbType string) databasePoolConfig {
 	if isSQLiteDatabase(dbType) {
 		return databasePoolConfig{
-			maxIdleConns:    4,
-			maxOpenConns:    4,
+			// SQLite 轻量模式优先保证单写者稳定性。服务端数据库可使用更高并发 profile。
+			maxIdleConns:    1,
+			maxOpenConns:    1,
 			connMaxLifetime: 2 * time.Hour,
 			connMaxIdleTime: 10 * time.Minute,
 		}

@@ -60,6 +60,18 @@ func TestDeploymentDocsDescribeRedisBackedMySQLProfile(t *testing.T) {
 	require.Contains(t, configuration, "MySQL Docker Compose")
 }
 
+func TestNginxRegisterRateLimitExampleProtectsBeforeApplication(t *testing.T) {
+	nginx := readText(t, "nginx/hexlm.conf")
+	require.Contains(t, nginx, "limit_req_zone $binary_remote_addr zone=hexlm_register:10m rate=1r/m;")
+	require.Contains(t, nginx, "location = /client/register")
+	require.Contains(t, nginx, "limit_req zone=hexlm_register;")
+	require.NotContains(t, nginx, "burst=")
+	require.Contains(t, nginx, "proxy_set_header X-Real-IP $remote_addr;")
+
+	deployment := readText(t, "../docs/DEPLOYMENT.md")
+	require.Contains(t, deployment, "deploy/nginx/hexlm.conf")
+}
+
 func readCompose(t *testing.T, path string) map[string]interface{} {
 	t.Helper()
 	content := readText(t, path)

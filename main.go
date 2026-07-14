@@ -36,6 +36,17 @@ func registerEmbeddedFrontendFS() {
 	bootstrap.SetEmbeddedFrontendFS(frontendFS)
 }
 
+func newHTTPServer(addr string, handler http.Handler) *http.Server {
+	return &http.Server{
+		Addr:              addr,
+		Handler:           handler,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       15 * time.Second,
+		WriteTimeout:      30 * time.Second,
+		IdleTimeout:       time.Minute,
+	}
+}
+
 func main() {
 	// 解析命令行参数
 	rotateKeys := flag.Bool("rotate-keys", false, "执行密钥轮换")
@@ -191,10 +202,7 @@ func main() {
 	certFile, keyFile, tlsEnabled := config.GetTLSConfig()
 
 	// 创建主服务器
-	srv := &http.Server{
-		Addr:    fmt.Sprintf("%s:%d", serverHost, serverPort),
-		Handler: r,
-	}
+	srv := newHTTPServer(fmt.Sprintf("%s:%d", serverHost, serverPort), r)
 
 	// 启动服务器（非阻塞）
 	go func() {
@@ -219,17 +227,14 @@ func main() {
 			// 启动 HTTP 到 HTTPS 重定向服务
 			httpPort := config.GetHTTPPort()
 			go func() {
-				httpServer := &http.Server{
-					Addr: fmt.Sprintf("%s:%d", serverHost, httpPort),
-					Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-						// 重定向到 HTTPS
-						target := fmt.Sprintf("https://%s%s", r.Host, r.URL.Path)
-						if r.URL.RawQuery != "" {
-							target += "?" + r.URL.RawQuery
-						}
-						http.Redirect(w, r, target, http.StatusPermanentRedirect)
-					}),
-				}
+				httpServer := newHTTPServer(fmt.Sprintf("%s:%d", serverHost, httpPort), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					// 重定向到 HTTPS
+					target := fmt.Sprintf("https://%s%s", r.Host, r.URL.Path)
+					if r.URL.RawQuery != "" {
+						target += "?" + r.URL.RawQuery
+					}
+					http.Redirect(w, r, target, http.StatusPermanentRedirect)
+				}))
 				if config.GetLoggingLevel() == "debug" {
 					kit.SugaredLogger.Debugf("[服务器] HTTP 重定向服务启动于 %s:%d -> HTTPS", serverHost, httpPort)
 				}

@@ -108,7 +108,7 @@ func TestConfigureDatabasePoolUsesSQLiteDefaults(t *testing.T) {
 	configureDatabasePool(sqlDB, config.DatabaseConfig{Type: "sqlite", MaxIdleConns: 10, MaxOpenConns: 50})
 
 	stats := sqlDB.Stats()
-	require.Equal(t, 4, stats.MaxOpenConnections)
+	require.Equal(t, 1, stats.MaxOpenConnections)
 }
 
 func TestDatabasePoolSettingsUsesServerProfileWhenUnset(t *testing.T) {

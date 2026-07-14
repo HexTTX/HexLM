@@ -19,7 +19,7 @@ func TestProductionRuntimeValidationDatabasePoolProfiles(t *testing.T) {
 		{
 			name:         "sqlite-light-mode",
 			cfg:          config.DatabaseConfig{Type: "sqlite"},
-			wantMaxOpen:  4,
+			wantMaxOpen:  1,
 			wantLifetime: 2 * time.Hour,
 		},
 		{

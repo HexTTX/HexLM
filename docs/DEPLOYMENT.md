@@ -52,6 +52,12 @@ docker compose --env-file .env -f deploy/compose/docker-compose.sqlite.yml up -d
 docker compose --env-file .env -f deploy/compose/docker-compose.sqlite.yml logs -f hexlm
 ```
 
+### 反向代理保护
+
+生产环境建议由 Nginx 在进入 Go 服务前限制注册请求。仓库提供 [Nginx 示例](../deploy/nginx/hexlm.conf)：同一来源 IP 对 `POST /client/register` 每分钟仅允许一次，并保留真实客户端 IP 转发头。
+
+复制到 Nginx 的 `http {}` include 目录后，按实际部署修改上游地址和 `server_name`，再执行 `nginx -t` 与重载。应用层仍会执行同样的注册限流，反向代理配置不能替代应用层保护。
+
 ## SQLite 本地源码构建
 
 ```bash
