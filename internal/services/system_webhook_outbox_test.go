@@ -1,6 +1,7 @@
 package services
 
 import (
+	"encoding/json"
 	"errors"
 	"testing"
 	"time"
@@ -96,6 +97,26 @@ func TestSystemWebhookServiceEnqueueEventFiltersChannels(t *testing.T) {
 	var total int64
 	require.NoError(t, db.Model(&models.WebhookDelivery{}).Count(&total).Error)
 	require.Equal(t, int64(1), total)
+}
+
+func TestSystemWebhookServicePublishesVersionedBusinessEvent(t *testing.T) {
+	db := setupSystemWebhookServiceTestDB(t)
+	service := NewSystemWebhookService(db)
+	channel := models.WebhookChannel{ChannelID: "webhook-business", Name: "Business", Provider: models.WebhookProviderGeneric, Enabled: true, Status: models.WebhookChannelStatusActive, MinLevel: models.WebhookLevelInfo, EventTypes: `["user.registered"]`, ConfigJSON: `{"url":"https://example.test"}`}
+	require.NoError(t, db.Create(&channel).Error)
+
+	err := service.PublishBusinessEvent(NewSystemWebhookBusinessEvent(SystemWebhookEventUserRegistered, "user-001", "用户注册成功", "新用户注册已完成", map[string]string{"app_id": "app-001", "user_id": "user-001", "username": "alice"}))
+	require.NoError(t, err)
+
+	var delivery models.WebhookDelivery
+	require.NoError(t, db.Where("channel_id = ?", channel.ChannelID).First(&delivery).Error)
+	var event SystemWebhookEvent
+	require.NoError(t, json.Unmarshal([]byte(delivery.PayloadJSON), &event))
+	require.Equal(t, SystemWebhookBusinessEventVersion, event.Version)
+	require.Equal(t, SystemWebhookEventUserRegistered, event.Type)
+	require.Equal(t, "user-001", event.Subject)
+	require.Equal(t, "app-001", event.Data["app_id"])
+	require.Empty(t, event.Data["email"])
 }
 
 func TestSystemWebhookServiceReplayFailedDeliveryCreatesPendingCopy(t *testing.T) {

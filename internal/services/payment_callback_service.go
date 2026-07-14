@@ -196,6 +196,10 @@ func (s *PaymentCallbackService) HandlePaymentSuccess(notification *payment.Paym
 
 	logPaymentCallbackInfo("payment success: order_no=%s, trade_no=%s, amount=%.2f, auto_deliver=%v",
 		order.OrderNo, notification.TradeNo, notification.Amount, autoDeliver)
+	_ = NewSystemWebhookService(s.db).PublishBusinessEvent(NewSystemWebhookBusinessEvent(
+		SystemWebhookEventPaymentSucceeded, order.OrderID, "支付成功", "订单支付已确认",
+		map[string]string{"app_id": order.AppID, "order_id": order.OrderID, "order_no": order.OrderNo, "amount": fmt.Sprintf("%.2f", notification.Amount), "status": order.Status},
+	))
 
 	return nil
 }

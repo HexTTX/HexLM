@@ -3,6 +3,8 @@ package api
 import (
 	"errors"
 	"net/http"
+	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -28,10 +30,34 @@ type ClientRegisterRequest struct {
 	ClientVersion    string `json:"client_version"`
 }
 
-const clientRegisterRateLimitBurst = 1
+const (
+	clientRegisterRateLimitBurst = 1
+	maxPressureTestClientRate    = 1000
+	maxPressureTestClientBurst   = 20000
+)
 
 func clientRegisterRateLimit() (time.Duration, int) {
-	return time.Minute, clientRegisterRateLimitBurst
+	if !strings.EqualFold(strings.TrimSpace(os.Getenv("APP_ENV")), "pressure_test") {
+		return time.Minute, clientRegisterRateLimitBurst
+	}
+
+	rps, err := strconv.Atoi(os.Getenv("PRESSURE_TEST_CLIENT_RATE"))
+	if err != nil || rps <= 0 {
+		return time.Minute, clientRegisterRateLimitBurst
+	}
+	if rps > maxPressureTestClientRate {
+		rps = maxPressureTestClientRate
+	}
+
+	burst := rps * 20
+	if configuredBurst, err := strconv.Atoi(os.Getenv("PRESSURE_TEST_CLIENT_BURST")); err == nil && configuredBurst > 0 {
+		burst = configuredBurst
+	}
+	if burst > maxPressureTestClientBurst {
+		burst = maxPressureTestClientBurst
+	}
+
+	return time.Second / time.Duration(rps), burst
 }
 
 func checkRegistrationIPDailyLimit(appID, ip string, now time.Time) (bool, string) {

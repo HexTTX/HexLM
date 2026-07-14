@@ -273,6 +273,12 @@ func (s *AdminAccountService) UpdateAccount(id string, input AdminAccountUpdateI
 		return AdminAccountDTO{}, err
 	}
 	core.RefreshAdminCache(user.UserID)
+	if input.Status != nil && user.Status == models.AdminAccountStatusDisabled {
+		_ = NewSystemWebhookService(s.db).PublishBusinessEvent(NewSystemWebhookBusinessEvent(
+			SystemWebhookEventUserDisabled, user.UserID, "管理员账户已停用", "管理员账户已被停用",
+			map[string]string{"user_id": user.UserID, "username": user.Username, "role": user.Role},
+		))
+	}
 
 	return s.GetAccount(user.UserID)
 }

@@ -6,6 +6,7 @@ const webhookEventTypeLabels: Record<string, string> = {
     "auth.client_login_locked": "客户端用户被锁定",
     "payment.callback_failed": "支付回调处理失败",
     "payment.verify_failed": "支付验签失败",
+    "payment.succeeded": "支付成功",
     "order.delivery_failed": "订单发货失败",
     "refund.exhausted": "退款重试耗尽",
     "reconciliation.mismatch": "支付对账异常",
@@ -15,6 +16,8 @@ const webhookEventTypeLabels: Record<string, string> = {
     "system.rate_limited": "触发限流阈值",
     "system.script_error": "脚本错误上报",
     "system.webhook_test": "钩子测试",
+    "user.registered": "用户注册成功",
+    "user.disabled": "用户已停用",
 };
 
 export const formatWebhookEventType = (eventType?: string | null) => {

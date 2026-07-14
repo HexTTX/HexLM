@@ -36,13 +36,17 @@ const (
 )
 
 type SystemWebhookEvent struct {
-	Type      string            `json:"event_type"`
-	Level     string            `json:"level"`
-	Title     string            `json:"title"`
-	Message   string            `json:"message"`
-	Fields    map[string]string `json:"fields,omitempty"`
-	Timestamp time.Time         `json:"timestamp"`
-	Source    string            `json:"source,omitempty"`
+	Version    string            `json:"version,omitempty"`
+	Type       string            `json:"event_type"`
+	Subject    string            `json:"subject,omitempty"`
+	Level      string            `json:"level"`
+	Title      string            `json:"title"`
+	Message    string            `json:"message"`
+	Fields     map[string]string `json:"fields,omitempty"`
+	Timestamp  time.Time         `json:"timestamp"`
+	OccurredAt time.Time         `json:"occurred_at,omitempty"`
+	Source     string            `json:"source,omitempty"`
+	Data       map[string]string `json:"data,omitempty"`
 }
 
 type SystemWebhookDispatchResult struct {

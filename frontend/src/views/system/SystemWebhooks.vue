@@ -329,6 +329,15 @@ const webhookAlertGroups: WebhookAlertGroup[] = [
             { key: "system.script_error", label: "脚本错误上报" },
         ],
     },
+    {
+        key: "business",
+        label: "业务事件",
+        items: [
+            { key: "user.registered", label: "用户注册成功" },
+            { key: "user.disabled", label: "用户已停用" },
+            { key: "payment.succeeded", label: "支付成功" },
+        ],
+    },
 ];
 
 const selectedWebhookAlertKeys = ref<string[]>([
