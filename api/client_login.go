@@ -2,6 +2,8 @@ package api
 
 import (
 	"net/http"
+	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -27,6 +29,30 @@ type ClientLoginRequest struct {
 	VerificationCode string `json:"verification_code"` // 登录验证码
 	CaptchaID        string `json:"captcha_id"`        // 图形验证码 ID
 	Captcha          string `json:"captcha"`           // 图形验证码答案
+}
+
+func clientAccountLoginRateLimit() (time.Duration, int) {
+	if !strings.EqualFold(strings.TrimSpace(os.Getenv("APP_ENV")), "pressure_test") {
+		return 3 * time.Second, 10
+	}
+
+	rps, err := strconv.Atoi(os.Getenv("PRESSURE_TEST_CLIENT_RATE"))
+	if err != nil || rps <= 0 {
+		return 3 * time.Second, 10
+	}
+	if rps > maxPressureTestClientRate {
+		rps = maxPressureTestClientRate
+	}
+
+	burst := rps * 20
+	if configuredBurst, err := strconv.Atoi(os.Getenv("PRESSURE_TEST_CLIENT_BURST")); err == nil && configuredBurst > 0 {
+		burst = configuredBurst
+	}
+	if burst > maxPressureTestClientBurst {
+		burst = maxPressureTestClientBurst
+	}
+
+	return time.Second / time.Duration(rps), burst
 }
 
 // ClientLogin 客户端用户登录（支持账密和卡密两种模式）
@@ -63,15 +89,16 @@ func clientAccountLogin(c *gin.Context, app *models.App, username, password, dev
 		return
 	}
 
-	// 限流检查（每3秒1次，突发10次）
-	allowed, errMsg := checkRateLimit(c, 3*time.Second, 10)
+	// 限流检查（每3秒1次，突发10次；压测环境使用显式覆盖）。
+	rate, burst := clientAccountLoginRateLimit()
+	allowed, errMsg := checkRateLimit(c, rate, burst)
 	if !allowed {
 		CreateLoginLog(app.AppID, "", username, deviceID, c.ClientIP(),
 			c.GetHeader("User-Agent"), deviceInfo, c.ClientIP(), clientVersion, "password", "failed", errMsg)
 		kit.RateLimitedWithMessage(c, errMsg)
 		return
 	}
-	allowed, errMsg = checkRateLimitWithKey(c, clientAccountLoginRateLimitKey(app.AppID, username), 3*time.Second, 10)
+	allowed, errMsg = checkRateLimitWithKey(c, clientAccountLoginRateLimitKey(app.AppID, username), rate, burst)
 	if !allowed {
 		CreateLoginLog(app.AppID, "", username, deviceID, c.ClientIP(),
 			c.GetHeader("User-Agent"), deviceInfo, c.ClientIP(), clientVersion, "password", "failed", errMsg)

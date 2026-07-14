@@ -19,6 +19,17 @@ func TestClientRegisterRateLimitIsStrictPerIP(t *testing.T) {
 	require.Equal(t, 1, burst)
 }
 
+func TestClientRegisterRateLimitUsesPressureTestOverrideOnlyInPressureMode(t *testing.T) {
+	t.Setenv("APP_ENV", "pressure_test")
+	t.Setenv("PRESSURE_TEST_CLIENT_RATE", "200")
+	t.Setenv("PRESSURE_TEST_CLIENT_BURST", "400")
+
+	rate, burst := clientRegisterRateLimit()
+
+	require.Equal(t, 5*time.Millisecond, rate)
+	require.Equal(t, 400, burst)
+}
+
 func TestClientRegisterRateLimitRejectsSecondRequestFromSameIP(t *testing.T) {
 	oldLimiter := kit.GlobalRateLimiter
 	t.Cleanup(func() { kit.GlobalRateLimiter = oldLimiter })
