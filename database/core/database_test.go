@@ -64,10 +64,17 @@ func setupSlowQueryAlertCapture(t *testing.T) *slowQueryAlertCapture {
 	return capture
 }
 
-func TestOpenDatabaseWithConfigRejectsUnsupportedType(t *testing.T) {
-	_, err := OpenDatabaseWithConfig(config.DatabaseConfig{Type: "postgres"})
+func TestOpenDatabaseWithConfigRecognizesPostgres(t *testing.T) {
+	_, err := OpenDatabaseWithConfig(config.DatabaseConfig{
+		Type:     "postgres",
+		Host:     "127.0.0.1",
+		Port:     1,
+		Username: "hexlm",
+		Password: "secret",
+		Name:     "hexlm",
+	})
 	require.Error(t, err)
-	require.Contains(t, err.Error(), "unsupported database type")
+	require.NotContains(t, err.Error(), "unsupported database type")
 }
 
 func TestOpenDatabaseWithConfigOpensSQLiteRelativeToConfigDir(t *testing.T) {
@@ -135,15 +142,20 @@ func TestDatabasePoolSettingsKeepsExplicitServerValues(t *testing.T) {
 	require.Equal(t, 10*time.Minute, settings.connMaxIdleTime)
 }
 
-func TestDatabasePoolSettingsUsesPostgresServerProfileWithoutChangingDriverSupport(t *testing.T) {
+func TestDatabasePoolSettingsUsesPostgresServerProfile(t *testing.T) {
 	settings := databasePoolSettings(config.DatabaseConfig{Type: "postgres"})
 
 	require.Equal(t, 25, settings.maxOpenConns)
 	require.Equal(t, 30*time.Minute, settings.connMaxLifetime)
 
-	_, err := OpenDatabaseWithConfig(config.DatabaseConfig{Type: "postgres"})
+	_, err := OpenDatabaseWithConfig(config.DatabaseConfig{
+		Type: "postgres",
+		Host: "127.0.0.1",
+		Port: 1,
+		Name: "hexlm",
+	})
 	require.Error(t, err)
-	require.Contains(t, err.Error(), "unsupported database type")
+	require.NotContains(t, err.Error(), "unsupported database type")
 }
 
 func TestConfigureDatabasePoolAllowsSQLiteOverride(t *testing.T) {
