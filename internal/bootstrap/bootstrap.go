@@ -91,7 +91,7 @@ func InitDatabase() error {
 func InitCache() {
 	// core.InitCache also initializes kit.GlobalCache and adapts core cache callers.
 	core.InitCache()
-	kit.SetRateLimiterRedisClient(core.RedisClient, core.RedisEnabled)
+	kit.SetRateLimiterRedisClient(core.RedisClient, core.RedisEnabled, config.IsRedisRequired())
 }
 
 // InitRateLimiter 初始化限流器

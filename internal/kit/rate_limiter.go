@@ -66,8 +66,9 @@ return allowed
 `)
 
 var (
-	rateLimiterRedisClient *redis.Client
-	rateLimiterRedisMu     sync.RWMutex
+	rateLimiterRedisClient   *redis.Client
+	rateLimiterRedisMu       sync.RWMutex
+	rateLimiterRedisRequired bool
 )
 
 // RateLimiter 限流器接口
@@ -195,9 +196,10 @@ func (r *RedisTokenBucketLimiter) redisKey(key string) string {
 }
 
 // SetRateLimiterRedisClient 设置限流器使用的 Redis 客户端
-func SetRateLimiterRedisClient(client *redis.Client, enabled bool) {
+func SetRateLimiterRedisClient(client *redis.Client, enabled bool, required ...bool) {
 	rateLimiterRedisMu.Lock()
 	defer rateLimiterRedisMu.Unlock()
+	rateLimiterRedisRequired = len(required) > 0 && required[0]
 
 	if enabled && client != nil {
 		rateLimiterRedisClient = client
@@ -211,6 +213,12 @@ func getRateLimiterRedisClient() *redis.Client {
 	rateLimiterRedisMu.RLock()
 	defer rateLimiterRedisMu.RUnlock()
 	return rateLimiterRedisClient
+}
+
+func isRateLimiterRedisRequired() bool {
+	rateLimiterRedisMu.RLock()
+	defer rateLimiterRedisMu.RUnlock()
+	return rateLimiterRedisRequired
 }
 
 func calculateTokenBucketTTL(capacity int64, rate float64) time.Duration {
@@ -236,13 +244,29 @@ func newTokenBucketRateLimiter(capacity int64, rate float64, prefix string) Rate
 	memoryLimiter := NewTokenBucketLimiter(capacity, rate)
 	redisClient := getRateLimiterRedisClient()
 	if redisClient == nil {
+		if isRateLimiterRedisRequired() {
+			return unavailableRateLimiter{}
+		}
 		return memoryLimiter
+	}
+	if isRateLimiterRedisRequired() {
+		return NewRedisTokenBucketLimiter(redisClient, capacity, rate, prefix)
 	}
 
 	return &FallbackRateLimiter{
 		primary:   NewRedisTokenBucketLimiter(redisClient, capacity, rate, prefix),
 		secondary: memoryLimiter,
 	}
+}
+
+type unavailableRateLimiter struct{}
+
+func (unavailableRateLimiter) Allow(context.Context, string) (bool, error) {
+	return false, fmt.Errorf("redis rate limiter unavailable")
+}
+
+func (unavailableRateLimiter) Reset(context.Context, string) error {
+	return fmt.Errorf("redis rate limiter unavailable")
 }
 
 // rateLimiterMemorySettings controls the shared in-memory fallback state.
