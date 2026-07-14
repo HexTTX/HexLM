@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, watch, computed, onMounted, onUnmounted } from 'vue';
+import { storeToRefs } from 'pinia';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import {
     Clock, CheckCircle, XCircle,
@@ -8,6 +9,12 @@ import {
 import { cn } from '@/lib/utils';
 import { useToast } from '@/composables/useToast';
 import { useAppStore } from '@/stores/app';
+import { useUserStore } from '@/stores/user';
+import {
+    useDocsToolsHistoryStore,
+    type DocsToolsHistory as RequestHistory,
+    type DocsToolsHistorySnapshot as RequestHistorySnapshot,
+} from '@/stores/docsToolsHistory';
 import api, { docsApi, toolApi } from '@/lib/axios';
 import { formatHttpErrorResponse, getErrorStatus } from '@/utils/errors';
 import {
@@ -27,49 +34,13 @@ import DocsHistoryDetailDialog from './components/DocsHistoryDetailDialog.vue';
 
 const toast = useToast();
 const appStore = useAppStore();
+const userStore = useUserStore();
+const historyStore = useDocsToolsHistoryStore();
 
 type ApiScope = 'client' | 'admin';
 type ClientEncryptionMode = 'plain' | 'stone' | 'lightweight' | 'static' | 'dynamic';
 type ToolProgressType = 'info' | 'success' | 'warning' | 'error' | 'processing';
 type PayloadEncoding = 'plaintext' | 'ciphertext';
-
-interface RequestHistorySnapshot {
-    id: number;
-    actualPath?: string;
-    actualBody?: string;
-    headers?: Record<string, string>;
-    transport?: 'api' | 'toolApi';
-    status: 'success' | 'error';
-    statusCode: number;
-    time: number;
-    responseBody?: string;
-    responseDecryptNotice?: string;
-    requestPayloadEncoding?: PayloadEncoding;
-    responsePayloadEncoding?: PayloadEncoding;
-    timestamp: string;
-}
-
-interface RequestHistory {
-    id: number;
-    method: string;
-    name?: string;
-    path: string;
-    body?: string;
-    actualPath?: string;
-    actualBody?: string;
-    headers?: Record<string, string>;
-    transport?: 'api' | 'toolApi';
-    count?: number;
-    status: 'success' | 'error';
-    statusCode: number;
-    time: number;
-    responseBody?: string;
-    responseDecryptNotice?: string;
-    requestPayloadEncoding?: PayloadEncoding;
-    responsePayloadEncoding?: PayloadEncoding;
-    timestamp: string;
-    snapshots?: RequestHistorySnapshot[];
-}
 
 interface ApiParam {
     name: string;
@@ -235,12 +206,63 @@ const applyHistorySnapshot = (item: RequestHistory, snapshot: RequestHistorySnap
 
 const toHistoryPathSummary = (path?: string) => path?.split('?', 1)[0] || '';
 
-// 调试结果可在当前页面查看，但刷新后的历史不应保留令牌、签名、请求体或响应体。
+const sensitiveHistoryKeyPattern = /token|password|secret|api[_-]?key|authorization|cookie|csrf|signature|^sign$|private[_-]?key|public[_-]?key|credential/i;
+const persistedHistoryHeaderNames = new Set([
+    'accept',
+    'content-type',
+    'x-app-id',
+    'x-device-id',
+    'x-key-lifecycle',
+    'x-version-id',
+]);
+
+const redactHistoryData = (value: unknown): unknown => {
+    if (Array.isArray(value)) {
+        return value.map(redactHistoryData);
+    }
+
+    if (value && typeof value === 'object') {
+        return Object.fromEntries(Object.entries(value).map(([key, entry]) => [
+            key,
+            sensitiveHistoryKeyPattern.test(key) ? '[REDACTED]' : redactHistoryData(entry),
+        ]));
+    }
+
+    return value;
+};
+
+const toRedactedHistoryPayload = (value?: string): string | undefined => {
+    if (!value) {
+        return undefined;
+    }
+
+    try {
+        return JSON.stringify(redactHistoryData(JSON.parse(value)), null, 2);
+    } catch {
+        return undefined;
+    }
+};
+
+const toPersistedHistoryHeaders = (headers?: Record<string, string>): Record<string, string> | undefined => {
+    if (!headers) {
+        return undefined;
+    }
+
+    const safeHeaders = Object.fromEntries(Object.entries(headers).filter(([name]) =>
+        persistedHistoryHeaderNames.has(name.toLowerCase())
+    ));
+    return Object.keys(safeHeaders).length > 0 ? safeHeaders : undefined;
+};
+
+// 刷新后的历史仅保存可读摘要，令牌、签名和原始密文不会落盘。
 const toPersistedHistorySnapshot = (snapshot: RequestHistorySnapshot): RequestHistorySnapshot => ({
     id: snapshot.id,
+    actualPath: toHistoryPathSummary(snapshot.actualPath) || undefined,
+    headers: toPersistedHistoryHeaders(snapshot.headers),
     status: snapshot.status,
     statusCode: snapshot.statusCode,
     time: snapshot.time,
+    responseBody: toRedactedHistoryPayload(snapshot.responseBody),
     requestPayloadEncoding: snapshot.requestPayloadEncoding,
     responsePayloadEncoding: snapshot.responsePayloadEncoding,
     timestamp: snapshot.timestamp,
@@ -256,6 +278,8 @@ const toPersistedHistoryItem = (item: RequestHistory): RequestHistory => {
         method: item.method,
         name: item.name,
         path: toHistoryPathSummary(item.path),
+        body: toRedactedHistoryPayload(item.body),
+        actualPath: toHistoryPathSummary(item.actualPath) || undefined,
         count: item.count,
         status: item.status,
         statusCode: item.statusCode,
@@ -310,7 +334,9 @@ const saveHistory = (history: RequestHistory[]) => {
     }
 };
 
-const requestHistory = ref<RequestHistory[]>(loadHistory());
+const historyOwnerKey = `${userStore.user?.id || userStore.user?.username || 'anonymous'}:${userStore.token}`;
+historyStore.restore(historyOwnerKey, loadHistory);
+const { history: requestHistory } = storeToRefs(historyStore);
 const historyDetailOpen = ref(false);
 const historyDetailIndex = ref(0);
 const historySnapshotIndex = ref(0);

@@ -334,10 +334,10 @@ describe('DocsTools', () => {
       status: 'success',
       statusCode: 200
     })
-    expect(history[0]).not.toHaveProperty('actualPath')
+    expect(history[0].actualPath).toBe('/public/client/config')
     expect(history[0]).not.toHaveProperty('actualBody')
     expect(history[0]).not.toHaveProperty('headers')
-    expect(history[0]).not.toHaveProperty('responseBody')
+    expect(history[0].snapshots[0].responseBody).toBe(JSON.stringify({ code: 0, message: 'ok' }, null, 2))
     expect(wrapper.text()).not.toContain('实发 /public/client/config?app_id=app-1')
     const historyItem = wrapper.get('[data-testid="docs-history-item"]')
     expect(historyItem.text()).toContain('GET客户端配置')
@@ -852,7 +852,7 @@ describe('DocsTools', () => {
       status: 'error',
       statusCode: 401
     })
-    expect(history[0]).not.toHaveProperty('actualPath')
+    expect(history[0].actualPath).toBe('/public/client/config')
     expect(history[0]).not.toHaveProperty('headers')
   })
 
@@ -936,8 +936,8 @@ describe('DocsTools', () => {
     await wrapper.find('[role="button"]').trigger('click')
     await flushPromises()
     expect(document.body.textContent).toContain('请求历史详情')
-    expect(document.body.textContent).not.toContain('"username": "Saved"')
-    expect(document.body.textContent).not.toContain('"X-App-ID": "app-1"')
+    expect(document.body.textContent).toContain('"username": "Saved"')
+    expect(document.body.textContent).toContain('"X-App-ID": "app-1"')
     expect(document.body.textContent).toContain('1 / 2')
     const detailMetaText = document.body.querySelector('[data-testid="docs-history-detail-meta"]')?.textContent || ''
     expect(detailMetaText).toContain('1 / 2')
@@ -1006,11 +1006,65 @@ describe('DocsTools', () => {
       time: 12,
       timestamp: '18:00:00',
     })
-    expect(history[0]).not.toHaveProperty('body')
-    expect(history[0]).not.toHaveProperty('actualPath')
+    expect(history[0].body).toContain('[REDACTED]')
+    expect(history[0].actualPath).toBe('/client/login')
     expect(history[0]).not.toHaveProperty('actualBody')
     expect(history[0]).not.toHaveProperty('headers')
-    expect(history[0]).not.toHaveProperty('responseBody')
+    expect(history[0].snapshots[0].responseBody).toContain('[REDACTED]')
+  })
+
+  it('keeps a redacted request and response summary available after reloading history', async () => {
+    localStorage.setItem('hexlm_api_tools_history', JSON.stringify([{
+      id: 1,
+      method: 'POST',
+      path: '/client/login?api_key=secret',
+      body: '{"username":"Saved","password":"secret"}',
+      actualPath: '/client/login?app_id=app-1',
+      headers: { 'X-App-ID': 'app-1', 'X-Session-Token': 'secret-token' },
+      transport: 'toolApi',
+      status: 'success',
+      statusCode: 200,
+      time: 12,
+      responseBody: '{"data":{"id":"visible"},"token":"secret-token"}',
+      timestamp: '18:00:00',
+    }]))
+
+    const wrapper = await mountDocsTools()
+    await wrapper.find('[role="button"]').trigger('click')
+    await flushPromises()
+
+    const requestText = document.body.querySelector('[role="dialog"]')?.textContent || ''
+    expect(requestText).toContain('Saved')
+    expect(requestText).toContain('[REDACTED]')
+    expect(requestText).toContain('X-App-ID')
+    expect(requestText).not.toContain('secret-token')
+
+    documentButtonByText('响应').click()
+    await flushPromises()
+    const responseText = document.body.querySelector('[role="dialog"]')?.textContent || ''
+    expect(responseText).toContain('visible')
+    expect(responseText).toContain('[REDACTED]')
+    expect(responseText).not.toContain('secret-token')
+  })
+
+  it('keeps complete request details when the tools page remounts in the same session', async () => {
+    const wrapper = await mountDocsTools()
+    await buttonByText(wrapper, '发送').trigger('click')
+    await flushPromises()
+    wrapper.unmount()
+
+    const remountedWrapper = await mountDocsTools()
+    await remountedWrapper.find('[role="button"]').trigger('click')
+    await flushPromises()
+
+    const requestText = document.body.querySelector('[role="dialog"]')?.textContent || ''
+    expect(requestText).toContain('/public/client/config?app_id=app-1')
+    expect(requestText).toContain('X-Timestamp')
+    expect(requestText).toContain('X-Nonce')
+
+    documentButtonByText('响应').click()
+    await flushPromises()
+    expect(document.body.querySelector('[role="dialog"]')?.textContent).toContain('"message": "ok"')
   })
 
   it('falls back to local quick paths when api docs request fails', async () => {
