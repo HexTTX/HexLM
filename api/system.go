@@ -11,6 +11,8 @@ import (
 	"sync"
 	"time"
 
+	"hexlm/database/core"
+
 	"github.com/gin-gonic/gin"
 	"github.com/shirou/gopsutil/v3/cpu"
 	"github.com/shirou/gopsutil/v3/disk"
@@ -202,7 +204,8 @@ func GetSystemMetrics(c *gin.Context) {
 
 	metrics := getSystemMetrics()
 	c.JSON(http.StatusOK, gin.H{
-		"metrics": metrics,
+		"metrics":  metrics,
+		"database": core.GetDatabaseRuntimeStats(),
 	})
 }
 

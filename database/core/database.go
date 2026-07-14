@@ -155,6 +155,11 @@ func InitDatabase() error {
 	if err := applySQLiteRuntimeSettings(DB, dbCfg); err != nil {
 		return fmt.Errorf("failed to apply sqlite runtime settings: %w", err)
 	}
+	if isSQLiteDatabase(dbCfg.Type) {
+		if err := registerSQLiteLockConflictCallbacks(DB); err != nil {
+			return fmt.Errorf("failed to register sqlite runtime metrics: %w", err)
+		}
+	}
 
 	if config.GetLoggingLevel() == "debug" {
 		poolSettings := databasePoolSettings(dbCfg)
