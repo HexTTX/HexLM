@@ -109,8 +109,14 @@ func backfillAdminAccountMetadata() {
 func checkPlaintextAppKeys() {
 	var countPlain, countEncrypted int
 
-	core.DB.Raw("SELECT COUNT(*) FROM apps WHERE secret_key IS NOT NULL AND secret_key != ''").Scan(&countPlain)
-	core.DB.Raw("SELECT COUNT(*) FROM apps WHERE secret_key_encrypted IS NOT NULL AND secret_key_encrypted != ''").Scan(&countEncrypted)
+	if result := core.DB.Raw("SELECT COUNT(*) FROM apps WHERE secret_key IS NOT NULL AND secret_key != ''").Scan(&countPlain); result.Error != nil {
+		kit.SugaredLogger.Warnf("[安全] 检查明文密钥失败: %v", result.Error)
+		return
+	}
+	if result := core.DB.Raw("SELECT COUNT(*) FROM apps WHERE secret_key_encrypted IS NOT NULL AND secret_key_encrypted != ''").Scan(&countEncrypted); result.Error != nil {
+		kit.SugaredLogger.Warnf("[安全] 检查加密密钥失败: %v", result.Error)
+		return
+	}
 
 	if countPlain > 0 {
 		kit.SugaredLogger.Warnf("[安全] 发现 %d 个应用包含明文密钥，将自动清空", countPlain)
@@ -122,13 +128,26 @@ func checkPlaintextAppKeys() {
 // clearPlaintextAppKeys 清空数据库中遗留的明文密钥字段（安全加固）
 func clearPlaintextAppKeys() {
 	// 先统计明文密钥数量，没有则跳过所有 UPDATE
-	var countSecretKey, countObfuscationKey, countMLKEM, countEd int
-	core.DB.Raw("SELECT COUNT(*) FROM apps WHERE secret_key IS NOT NULL AND secret_key != ''").Scan(&countSecretKey)
-	core.DB.Raw("SELECT COUNT(*) FROM apps WHERE obfuscation_key IS NOT NULL AND obfuscation_key != ''").Scan(&countObfuscationKey)
-	core.DB.Raw("SELECT COUNT(*) FROM apps WHERE mlkem_private_key IS NOT NULL AND mlkem_private_key != ''").Scan(&countMLKEM)
-	core.DB.Raw("SELECT COUNT(*) FROM apps WHERE ed_private_key IS NOT NULL AND ed_private_key != ''").Scan(&countEd)
+	var countSecretKey, countObfuscationKey, countMLKEM, countEd, countX25519 int
+	queries := []struct {
+		name   string
+		query  string
+		target *int
+	}{
+		{name: "secret_key", query: "SELECT COUNT(*) FROM apps WHERE secret_key IS NOT NULL AND secret_key != ''", target: &countSecretKey},
+		{name: "obfuscation_key", query: "SELECT COUNT(*) FROM apps WHERE obfuscation_key IS NOT NULL AND obfuscation_key != ''", target: &countObfuscationKey},
+		{name: "mlkem_private_key", query: "SELECT COUNT(*) FROM apps WHERE mlkem_private_key IS NOT NULL AND mlkem_private_key != ''", target: &countMLKEM},
+		{name: "ed_private_key", query: "SELECT COUNT(*) FROM apps WHERE ed_private_key IS NOT NULL AND ed_private_key != ''", target: &countEd},
+		{name: "x25519_private_key", query: "SELECT COUNT(*) FROM apps WHERE x25519_private_key IS NOT NULL AND x25519_private_key != ''", target: &countX25519},
+	}
+	for _, item := range queries {
+		if result := core.DB.Raw(item.query).Scan(item.target); result.Error != nil {
+			kit.SugaredLogger.Warnf("[安全] 检查 %s 失败: %v", item.name, result.Error)
+			return
+		}
+	}
 
-	if countSecretKey == 0 && countObfuscationKey == 0 && countMLKEM == 0 && countEd == 0 {
+	if countSecretKey == 0 && countObfuscationKey == 0 && countMLKEM == 0 && countEd == 0 && countX25519 == 0 {
 		return
 	}
 
@@ -239,14 +258,18 @@ func scrubPlaintextVerifyCodes() {
 	for _, tbl := range tables {
 		var count int64
 		// 表可能尚未创建（auto_migrate 关闭且从未写入），查询失败时跳过
-		core.DB.Raw(
+		result := core.DB.Raw(
 			"SELECT COUNT(*) FROM " + tbl.name + " WHERE " + tbl.column + " IS NOT NULL AND " + tbl.column + " != '' AND (verify_code_salt IS NULL OR verify_code_salt = '')",
 		).Scan(&count)
+		if result.Error != nil {
+			kit.SugaredLogger.Warnf("[安全] 检查 %s 明文验证码失败: %v", tbl.name, result.Error)
+			continue
+		}
 		if count == 0 {
 			continue
 		}
 
-		result := core.DB.Exec(
+		result = core.DB.Exec(
 			"UPDATE " + tbl.name + " SET " + tbl.column + " = '' WHERE " + tbl.column + " IS NOT NULL AND " + tbl.column + " != '' AND (verify_code_salt IS NULL OR verify_code_salt = '')",
 		)
 		if result.Error != nil {

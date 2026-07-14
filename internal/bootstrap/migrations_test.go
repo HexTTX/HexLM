@@ -70,6 +70,26 @@ func TestScrubPlaintextVerifyCodesIsIdempotentAndSkipsHashedRows(t *testing.T) {
 	require.Equal(t, models.HashAnswer("333333", salt), gotHashed.VerifyCode)
 }
 
+func TestClearPlaintextAppKeysClearsLegacyX25519PrivateKey(t *testing.T) {
+	require.NoError(t, kit.InitLogger("", "error", false))
+	prevDB := core.DB
+	defer func() { core.DB = prevDB }()
+
+	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(&models.App{}))
+	core.DB = db
+
+	app := models.App{AppID: "app-legacy-x25519", UserID: "owner", Name: "Legacy", X25519PrivateKey: "plaintext-private-key"}
+	require.NoError(t, db.Create(&app).Error)
+
+	clearPlaintextAppKeys()
+
+	var got models.App
+	require.NoError(t, db.Where("app_id = ?", app.AppID).First(&got).Error)
+	require.Empty(t, got.X25519PrivateKey)
+}
+
 func TestBackfillAdminAccountAvatarsIsIdempotentAndPreservesExistingValues(t *testing.T) {
 	require.NoError(t, kit.InitLogger("", "error", false))
 	prevDB := core.DB
