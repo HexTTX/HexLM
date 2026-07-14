@@ -17,13 +17,13 @@
   <img src="https://img.shields.io/badge/Gin-1.11-00ACD7?style=for-the-badge" alt="Gin">
   <img src="https://img.shields.io/badge/Vue-3-42B883?style=for-the-badge&logo=vue.js&logoColor=white" alt="Vue">
   <img src="https://img.shields.io/badge/Vite-7-646CFF?style=for-the-badge&logo=vite&logoColor=white" alt="Vite">
-  <img src="https://img.shields.io/badge/DB-MySQL%20%7C%20SQLite-336791?style=for-the-badge" alt="Database">
+  <img src="https://img.shields.io/badge/DB-MySQL%20%7C%20PostgreSQL%20%7C%20SQLite-336791?style=for-the-badge" alt="Database">
   <img src="https://img.shields.io/badge/Docker-Ready-2496ED?style=for-the-badge&logo=docker&logoColor=white" alt="Docker">
 </p>
 
 **HexLM 帮助软件团队用一套统一后端运营授权与客户端服务。** 它覆盖应用管理、授权用户、设备绑定、卡密、订阅、代理分销、订单支付、版本分发、客户端配置、云函数、推送、存储和操作审计。
 
-项目可以使用完整的 **MySQL** 部署形态，也可以使用 **SQLite** 作为轻量单机部署。Vue 管理后台在生产环境中由 Go 服务统一承载，因此可以作为紧凑的单服务或容器栈发布。
+项目可以使用完整的 **MySQL** 或 **PostgreSQL** 部署形态，也可以使用 **SQLite** 作为轻量单机部署。Vue 管理后台在生产环境中由 Go 服务统一承载，因此可以作为紧凑的单服务或容器栈发布。
 
 <table>
 <tr><td width="210"><b>授权运营</b></td><td>管理应用、用户、设备、会话、试用、卡密、余额、版本发布和客户端访问策略。</td></tr>
@@ -68,6 +68,7 @@ bash deploy/deploy.sh
 | 模式 | 文件 | 适用场景 |
 | --- | --- | --- |
 | Docker 镜像部署 | `deploy/compose/docker-compose.yml` | **推荐**，服务器或测试环境，直接使用预构建镜像 |
+| PostgreSQL Docker 镜像部署 | `deploy/compose/docker-compose.postgres.yml` | PostgreSQL 服务端数据库与 Redis |
 | 本地源码容器构建 | `deploy/compose/docker-compose.local.yml` | 本地改代码后做完整容器验证 |
 | SQLite 轻量部署 | `deploy/compose/docker-compose.sqlite.yml` | 单机轻量部署，不依赖外部 MySQL 服务 |
 | SQLite 本地源码构建 | `deploy/compose/docker-compose.sqlite.local.yml` | 本地改代码后验证 SQLite 轻量模式 |
@@ -188,8 +189,10 @@ git diff --check
 | --- | --- |
 | `deploy/config/config.example.yaml` | 后端运行配置示例 |
 | `deploy/env/.env.example` | MySQL 部署环境变量示例 |
+| `deploy/env/.env.postgres.example` | PostgreSQL 部署环境变量示例 |
 | `deploy/env/.env.sqlite.example` | SQLite 部署环境变量示例 |
 | `deploy/compose/docker-compose.yml` | Docker 镜像 + MySQL 部署 |
+| `deploy/compose/docker-compose.postgres.yml` | Docker 镜像 + PostgreSQL 部署 |
 | `deploy/compose/docker-compose.local.yml` | 本地源码构建 + MySQL 部署 |
 | `deploy/compose/docker-compose.sqlite.yml` | Docker 镜像 + SQLite 部署 |
 | `deploy/compose/docker-compose.sqlite.local.yml` | 本地源码构建 + SQLite 部署 |
@@ -205,11 +208,11 @@ git diff --check
 | `APP_ENV` | 运行环境，例如 `production` |
 | `SERVER_HOST` | 容器或进程内部的 HTTP 监听地址 |
 | `SERVER_PORT` | 容器或进程内部的 HTTP 监听端口 |
-| `DB_TYPE` | 数据库类型，`mysql` 或 `sqlite` |
-| `DB_HOST` | `DB_TYPE=mysql` 时的 MySQL 地址 |
-| `DB_PORT` | MySQL 端口 |
-| `DB_USERNAME` | MySQL 应用用户 |
-| `DB_PASSWORD` | MySQL 应用密码 |
+| `DB_TYPE` | 数据库类型，`mysql`、`postgres` / `postgresql` 或 `sqlite` |
+| `DB_HOST` | MySQL 或 PostgreSQL 地址 |
+| `DB_PORT` | MySQL 或 PostgreSQL 端口 |
+| `DB_USERNAME` | MySQL 或 PostgreSQL 应用用户 |
+| `DB_PASSWORD` | MySQL 或 PostgreSQL 应用密码 |
 | `DB_NAME` | 数据库名称 |
 | `JWT_SECRET` | 可选 JWT 签名密钥 |
 | `HEXLM_MASTER_SALT` | 可选运行主盐值 |

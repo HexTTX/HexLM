@@ -17,13 +17,13 @@
   <img src="https://img.shields.io/badge/Gin-1.11-00ACD7?style=for-the-badge" alt="Gin">
   <img src="https://img.shields.io/badge/Vue-3-42B883?style=for-the-badge&logo=vue.js&logoColor=white" alt="Vue">
   <img src="https://img.shields.io/badge/Vite-7-646CFF?style=for-the-badge&logo=vite&logoColor=white" alt="Vite">
-  <img src="https://img.shields.io/badge/DB-MySQL%20%7C%20SQLite-336791?style=for-the-badge" alt="Database">
+  <img src="https://img.shields.io/badge/DB-MySQL%20%7C%20PostgreSQL%20%7C%20SQLite-336791?style=for-the-badge" alt="Database">
   <img src="https://img.shields.io/badge/Docker-Ready-2496ED?style=for-the-badge&logo=docker&logoColor=white" alt="Docker">
 </p>
 
 **HexLM helps software vendors operate licensing and client services from one unified backend.** It covers application management, license users, device binding, activation cards, subscriptions, reseller distribution, order/payment workflows, version delivery, client configuration, cloud functions, push messages, storage, and operational audit logs.
 
-Run it as a full **MySQL** deployment for production-style environments or as a lightweight **SQLite** deployment for single-node installations. The Vue admin console is built into the Go service for production images, so HexLM can be deployed as a compact service or container stack.
+Run it as a full **MySQL** or **PostgreSQL** deployment for production-style environments, or as a lightweight **SQLite** deployment for single-node installations. The Vue admin console is built into the Go service for production images, so HexLM can be deployed as a compact service or container stack.
 
 <table>
 <tr><td width="210"><b>License operations</b></td><td>Manage applications, users, devices, sessions, trials, activation cards, balances, version releases, and client access policies.</td></tr>
@@ -68,6 +68,7 @@ The interactive helper prepares `.env`, selects a deployment mode, writes runtim
 | Mode | File | Use Case |
 | --- | --- | --- |
 | Docker image deployment | `deploy/compose/docker-compose.yml` | Recommended for servers and test environments using the prebuilt image |
+| PostgreSQL Docker image deployment | `deploy/compose/docker-compose.postgres.yml` | PostgreSQL server database with Redis |
 | Local source container build | `deploy/compose/docker-compose.local.yml` | Full container verification after local source changes |
 | SQLite lightweight deployment | `deploy/compose/docker-compose.sqlite.yml` | Single-node deployment without an external MySQL service |
 | SQLite local source build | `deploy/compose/docker-compose.sqlite.local.yml` | Local source verification for the lightweight SQLite mode |
@@ -188,8 +189,10 @@ Main configuration references:
 | --- | --- |
 | `deploy/config/config.example.yaml` | Backend runtime configuration example |
 | `deploy/env/.env.example` | MySQL deployment environment example |
+| `deploy/env/.env.postgres.example` | PostgreSQL deployment environment example |
 | `deploy/env/.env.sqlite.example` | SQLite deployment environment example |
 | `deploy/compose/docker-compose.yml` | Docker image + MySQL deployment |
+| `deploy/compose/docker-compose.postgres.yml` | Docker image + PostgreSQL deployment |
 | `deploy/compose/docker-compose.local.yml` | Local source build + MySQL deployment |
 | `deploy/compose/docker-compose.sqlite.yml` | Docker image + SQLite deployment |
 | `deploy/compose/docker-compose.sqlite.local.yml` | Local source build + SQLite deployment |
@@ -205,11 +208,11 @@ Common environment variables:
 | `APP_ENV` | Runtime environment, such as `production` |
 | `SERVER_HOST` | HTTP host used inside the container or process |
 | `SERVER_PORT` | HTTP port used inside the container or process |
-| `DB_TYPE` | Database type, `mysql` or `sqlite` |
-| `DB_HOST` | MySQL host when `DB_TYPE=mysql` |
-| `DB_PORT` | MySQL port |
-| `DB_USERNAME` | MySQL application user |
-| `DB_PASSWORD` | MySQL application password |
+| `DB_TYPE` | Database type, `mysql`, `postgres` / `postgresql`, or `sqlite` |
+| `DB_HOST` | MySQL or PostgreSQL host |
+| `DB_PORT` | MySQL or PostgreSQL port |
+| `DB_USERNAME` | MySQL or PostgreSQL application user |
+| `DB_PASSWORD` | MySQL or PostgreSQL application password |
 | `DB_NAME` | Database name |
 | `JWT_SECRET` | Optional JWT signing secret |
 | `HEXLM_MASTER_SALT` | Optional master salt for sensitive runtime operations |
