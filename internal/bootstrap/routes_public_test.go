@@ -47,6 +47,15 @@ func TestStaticFallbackServesEmbeddedAssetsAndFavicon(t *testing.T) {
 	require.Equal(t, "console.log('embedded')", assetRecorder.Body.String())
 	require.Equal(t, immutableFrontendAssetCacheControl, assetRecorder.Header().Get("Cache-Control"))
 
+	headRecorder := httptest.NewRecorder()
+	headRequest := httptest.NewRequest(http.MethodHead, "/assets/app.js", nil)
+	router.ServeHTTP(headRecorder, headRequest)
+
+	require.Equal(t, http.StatusOK, headRecorder.Code)
+	require.Empty(t, headRecorder.Body.String())
+	require.Equal(t, immutableFrontendAssetCacheControl, headRecorder.Header().Get("Cache-Control"))
+	require.Contains(t, headRecorder.Header().Get("Content-Type"), "javascript")
+
 	faviconRecorder := httptest.NewRecorder()
 	faviconRequest := httptest.NewRequest(http.MethodGet, "/favicon.ico", nil)
 	router.ServeHTTP(faviconRecorder, faviconRequest)

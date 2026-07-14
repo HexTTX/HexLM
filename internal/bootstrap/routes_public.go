@@ -171,10 +171,12 @@ func registerExternalFrontend(r *gin.Engine) {
 }
 
 func registerImmutableFrontendAssets(r *gin.Engine, handler http.Handler) {
-	r.GET("/assets/*filepath", func(c *gin.Context) {
+	serveAsset := func(c *gin.Context) {
 		c.Header("Cache-Control", immutableFrontendAssetCacheControl)
 		handler.ServeHTTP(c.Writer, c.Request)
-	})
+	}
+	r.GET("/assets/*filepath", serveAsset)
+	r.HEAD("/assets/*filepath", serveAsset)
 }
 
 func registerExternalFrontendFile(r *gin.Engine, webDir string, routePath string, filename string) {
