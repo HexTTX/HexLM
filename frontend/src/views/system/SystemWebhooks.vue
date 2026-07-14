@@ -1049,7 +1049,9 @@ const testSelectedWebhookChannel = async () => {
             `system/webhooks/${selectedSavedWebhookChannelId.value}/test`,
         );
     } catch (error) {
-        webhookTestError.value = resolveWebhookTestError(error);
+        const message = resolveWebhookTestError(error);
+        webhookTestError.value = message;
+        toast.error(message);
     } finally {
         await loadWebhookDeliveries({ selectFirst: true }).catch(
             () => undefined,
@@ -1073,6 +1075,12 @@ const resolveWebhookTestError = (error: unknown) => {
         "";
     if (responseStatus === 404 || responseMessage.includes("status 404")) {
         return "外部渠道返回 404，请检查 Webhook 地址、Bot Token 或设备 Key。";
+    }
+    if (
+        responseMessage.toLowerCase().includes("unsafe webhook target") ||
+        responseMessage.toLowerCase().includes("private address")
+    ) {
+        return "Telegram API 地址解析到了内网或保留 IP，出于安全保护已拦截。请修复服务器 DNS 或配置公网 Telegram 代理。";
     }
     return (
         maybeResponse.response?.data?.error ||

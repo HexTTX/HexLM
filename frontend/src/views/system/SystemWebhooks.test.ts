@@ -681,6 +681,26 @@ describe('SystemWebhooks', () => {
     expect(wrapper.get('[data-testid="webhook-test-error"]').text()).toContain('签名校验失败')
   })
 
+  it('explains SSRF webhook target rejection without exposing the bot token', async () => {
+    const unsafeTargetError = 'webhook dispatch failed: Post "https://api.telegram.org/botsecret-token/sendMessage": unsafe webhook target: private address'
+    mockedApiGet.mockImplementation((url: string) => {
+      if (url === 'system/webhook-deliveries') return Promise.resolve({ data: { total: 0, items: [] } })
+      return Promise.resolve({ data: structuredClone(listPayload) })
+    })
+    mockedApiPost.mockRejectedValueOnce({ response: { data: { error: unsafeTargetError } } })
+    const wrapper = mount(SystemWebhooks)
+    await flushPromises()
+
+    await wrapper.get('[data-testid="webhook-config-inline-test-button"]').trigger('click')
+    await flushPromises()
+
+    const expectedMessage = 'Telegram API 地址解析到了内网或保留 IP，出于安全保护已拦截。请修复服务器 DNS 或配置公网 Telegram 代理。'
+    expect(wrapper.get('[data-testid="webhook-test-error"]').text()).toBe(expectedMessage)
+    expect(toast.error).toHaveBeenCalledWith(expectedMessage)
+    expect(wrapper.text()).not.toContain('secret-token')
+    expect(wrapper.text()).not.toContain('unsafe webhook target')
+  })
+
   it('persists a generic webhook channel with a required URL', async () => {
     const wrapper = mount(SystemWebhooks)
     await flushPromises()
