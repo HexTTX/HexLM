@@ -1,0 +1,26 @@
+import { mount } from '@vue/test-utils'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import DropdownMenuContent from './DropdownMenuContent.vue'
+
+vi.mock('reka-ui', () => ({
+  DropdownMenuContent: { template: '<div><slot /></div>' },
+  DropdownMenuPortal: { template: '<slot />' },
+  useForwardPropsEmits: (props: Record<string, unknown>) => props,
+}))
+
+describe('DropdownMenuContent', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('forwards non-prop attributes to the rendered menu content without a Vue warning', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const wrapper = mount(DropdownMenuContent, {
+      attrs: { 'data-testid': 'profile-menu' },
+      slots: { default: '菜单内容' },
+    })
+
+    expect(wrapper.find('[data-testid="profile-menu"]').exists()).toBe(true)
+    expect(warn).not.toHaveBeenCalledWith(expect.stringContaining('Extraneous non-props attributes'))
+  })
+})
