@@ -7,6 +7,7 @@ import (
 	"hexlm/config"
 	"hexlm/database/core"
 	"hexlm/internal/kit"
+	"net/netip"
 	"os"
 	"strings"
 	"time"
@@ -55,6 +56,8 @@ type startupSecurityDiagnosticInput struct {
 	PublicKeyPath   string
 	PrivateKeyPath  string
 	TLSEnabled      bool
+	ProxyMode       string
+	TrustedProxies  []string
 	HSTSEnabled     bool
 	AutoMigrate     bool
 	AutoSeed        bool
@@ -81,6 +84,8 @@ func RunStartupSecurityDiagnostics(installed bool) (SecurityDiagnosticReport, er
 		PublicKeyPath:   config.GetPublicKeyPath(),
 		PrivateKeyPath:  config.GetPrivateKeyPath(),
 		TLSEnabled:      tlsEnabled,
+		ProxyMode:       config.GetServerProxyMode(),
+		TrustedProxies:  config.GetServerTrustedProxies(),
 		HSTSEnabled:     security.HSTS.Enabled,
 		AutoMigrate:     config.GetDatabaseAutoMigrate(),
 		AutoSeed:        config.GetDatabaseAutoSeed(),
@@ -113,7 +118,7 @@ func buildStartupSecurityDiagnosticReport(input startupSecurityDiagnosticInput) 
 	report.add(checkJWTSecret(input.JWTSecret))
 	report.add(checkMasterSalt(input.MasterSalt))
 	report.add(checkRSAKeyPair(input))
-	report.add(checkTLS(input.TLSEnabled))
+	report.add(checkTLS(input.TLSEnabled, trustedReverseProxyTLSConfigured(input.ProxyMode, input.TrustedProxies)))
 	report.add(checkHSTS(input.HSTSEnabled))
 	report.add(checkProductionMigration(input.AutoMigrate, input.AutoSeed))
 	report.add(checkRequiredRedis(input.RedisRequired, input.RedisReady))
@@ -258,11 +263,39 @@ func checkRSAKeyPair(input startupSecurityDiagnosticInput) SecurityDiagnosticIte
 	return okItem("rsa_key_pair", "RSA 密钥对", "RSA 公私钥文件存在")
 }
 
-func checkTLS(enabled bool) SecurityDiagnosticItem {
-	if !enabled {
-		return warningItem("tls", "HTTPS/TLS", "HTTPS/TLS 未启用或证书不可用", "为生产环境配置 TLS 证书，或放在可信 HTTPS 反向代理后")
+func checkTLS(enabled, trustedProxyTLS bool) SecurityDiagnosticItem {
+	if enabled {
+		return okItem("tls", "HTTPS/TLS", "HTTPS/TLS 已启用")
 	}
-	return okItem("tls", "HTTPS/TLS", "HTTPS/TLS 已启用")
+	if trustedProxyTLS {
+		return okItem("tls", "HTTPS/TLS", "HTTPS/TLS 由已配置可信反向代理终止")
+	}
+	return warningItem("tls", "HTTPS/TLS", "HTTPS/TLS 未启用或证书不可用", "为生产环境配置 TLS 证书，或放在可信 HTTPS 反向代理后")
+}
+
+func trustedReverseProxyTLSConfigured(mode string, proxies []string) bool {
+	switch strings.ToLower(strings.TrimSpace(mode)) {
+	case "nginx", "caddy":
+	default:
+		return false
+	}
+	if len(proxies) == 0 {
+		return false
+	}
+	for _, proxy := range proxies {
+		value := strings.TrimSpace(proxy)
+		if value == "" {
+			return false
+		}
+		if _, err := netip.ParseAddr(value); err == nil {
+			continue
+		}
+		if _, err := netip.ParsePrefix(value); err == nil {
+			continue
+		}
+		return false
+	}
+	return true
 }
 
 func checkHSTS(enabled bool) SecurityDiagnosticItem {

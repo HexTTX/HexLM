@@ -3,6 +3,7 @@ package bootstrap
 import (
 	"encoding/base64"
 	"errors"
+	"strings"
 	"testing"
 
 	"hexlm/internal/kit"
@@ -131,6 +132,72 @@ func TestStartupSecurityDiagnosticsEscalatesProductionRisksToFatal(t *testing.T)
 	require.Contains(t, err.Error(), "production_migration")
 	require.NotContains(t, err.Error(), defaultJWTSecret)
 	require.NotContains(t, err.Error(), defaultMasterSalt)
+}
+
+func TestStartupSecurityDiagnosticsRecognizesTLSOnlyForTrustedReverseProxies(t *testing.T) {
+	tests := []struct {
+		name           string
+		proxyMode      string
+		trustedProxies []string
+		wantTLSStatus  string
+		wantTLSMessage string
+	}{
+		{name: "caddy with trusted proxy", proxyMode: "caddy", trustedProxies: []string{"172.18.0.3"}, wantTLSStatus: securityDiagnosticStatusOK, wantTLSMessage: "可信反向代理"},
+		{name: "nginx with trusted proxy", proxyMode: "nginx", trustedProxies: []string{"127.0.0.1"}, wantTLSStatus: securityDiagnosticStatusOK, wantTLSMessage: "可信反向代理"},
+		{name: "caddy without trusted proxy", proxyMode: "caddy", wantTLSStatus: securityDiagnosticStatusWarning},
+		{name: "caddy with invalid trusted proxy", proxyMode: "caddy", trustedProxies: []string{"not-an-ip"}, wantTLSStatus: securityDiagnosticStatusWarning},
+		{name: "auto mode", proxyMode: "auto", trustedProxies: []string{"127.0.0.1"}, wantTLSStatus: securityDiagnosticStatusWarning},
+		{name: "direct mode", proxyMode: "direct", trustedProxies: []string{"127.0.0.1"}, wantTLSStatus: securityDiagnosticStatusWarning},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			report := buildStartupSecurityDiagnosticReport(startupSecurityDiagnosticInput{
+				Installed:       true,
+				ProxyMode:       tt.proxyMode,
+				TrustedProxies:  tt.trustedProxies,
+				TLSEnabled:      false,
+				HSTSEnabled:     true,
+				AdminUser:       func() (bool, error) { return true, nil },
+				DatabasePing:    func() error { return nil },
+				FileExists:      func(string) bool { return true },
+			})
+
+			items := diagnosticItemsByKey(report)
+			require.Equal(t, tt.wantTLSStatus, items["tls"].Status)
+			if tt.wantTLSMessage != "" {
+				require.True(t, strings.Contains(items["tls"].Message, tt.wantTLSMessage))
+			}
+		})
+	}
+}
+
+func TestStartupSecurityDiagnosticsKeepsHSTSAndMigrationFatalBehindTrustedProxyTLS(t *testing.T) {
+	masterSalt := base64.StdEncoding.EncodeToString([]byte("01234567890123456789012345678901"))
+	report := buildStartupSecurityDiagnosticReport(startupSecurityDiagnosticInput{
+		Installed:       true,
+		Environment:     "production",
+		ProxyMode:       "caddy",
+		TrustedProxies:  []string{"172.18.0.3"},
+		JWTSecret:       "01234567890123456789012345678901",
+		MasterSalt:      masterSalt,
+		PublicKeyPath:   "public.pem",
+		PrivateKeyPath:  "private.pem",
+		TLSEnabled:      false,
+		HSTSEnabled:     false,
+		AutoMigrate:     true,
+		AdminUser:       func() (bool, error) { return true, nil },
+		DatabasePing:    func() error { return nil },
+		FileExists: func(path string) bool {
+			return path == "public.pem" || path == "private.pem"
+		},
+	})
+
+	items := diagnosticItemsByKey(report)
+	require.Equal(t, securityDiagnosticStatusOK, items["tls"].Status)
+	require.Equal(t, securityDiagnosticStatusFatal, items["hsts"].Status)
+	require.Equal(t, securityDiagnosticStatusFatal, items["production_migration"].Status)
+	require.True(t, report.ShouldBlockStartup())
 }
 
 func TestStartupSecurityDiagnosticsBlocksWhenRequiredRedisIsUnavailable(t *testing.T) {
