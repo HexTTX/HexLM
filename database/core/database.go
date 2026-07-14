@@ -451,7 +451,7 @@ func applySQLiteRuntimeSettings(db *gorm.DB, dbCfg config.DatabaseConfig) error 
 }
 
 func isSQLiteDatabase(dbType string) bool {
-	return dbType == "" || strings.EqualFold(dbType, "sqlite")
+	return config.NormalizeDatabaseType(dbType) == "sqlite"
 }
 
 func sqliteJournalMode(mode string) string {
@@ -464,13 +464,14 @@ func sqliteJournalMode(mode string) string {
 }
 
 func OpenDatabaseWithConfig(dbCfg config.DatabaseConfig) (*gorm.DB, error) {
+	dbCfg.Type = config.NormalizeDatabaseType(dbCfg.Type)
 	switch dbCfg.Type {
 	case "mysql":
 		dsn := fmt.Sprintf("%s:%s@tcp(%s:%d)/%s?charset=%s&parseTime=True&loc=Local", dbCfg.Username, dbCfg.Password, dbCfg.Host, dbCfg.Port, dbCfg.Name, dbCfg.Charset)
 		return gorm.Open(mysql.Open(dsn), &gorm.Config{DisableForeignKeyConstraintWhenMigrating: true})
-	case "postgres", "postgresql":
+	case "postgres":
 		return gorm.Open(postgres.Open(postgresDSN(dbCfg)), &gorm.Config{DisableForeignKeyConstraintWhenMigrating: true})
-	case "sqlite", "":
+	case "sqlite":
 		return gorm.Open(sqlite.Open(config.ResolvePath(dbCfg.Path)), &gorm.Config{DisableForeignKeyConstraintWhenMigrating: true})
 	default:
 		return nil, fmt.Errorf("unsupported database type: %s", dbCfg.Type)

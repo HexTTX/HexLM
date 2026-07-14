@@ -21,16 +21,22 @@ type InstallStatusResponse struct {
 }
 
 type InstallRequest struct {
-	DatabaseType  string `json:"database_type" binding:"required,oneof=sqlite mysql"`
-	SQLitePath    string `json:"sqlite_path"`
-	MySQLHost     string `json:"mysql_host"`
-	MySQLPort     int    `json:"mysql_port"`
-	MySQLUser     string `json:"mysql_user"`
-	MySQLPass     string `json:"mysql_pass"`
-	MySQLDB       string `json:"mysql_db"`
-	AdminUsername string `json:"admin_username" binding:"required"`
-	AdminPassword string `json:"admin_password" binding:"required"`
-	AdminEmail    string `json:"admin_email"`
+	DatabaseType    string `json:"database_type" binding:"required,oneof=sqlite mysql postgres postgresql"`
+	SQLitePath      string `json:"sqlite_path"`
+	MySQLHost       string `json:"mysql_host"`
+	MySQLPort       int    `json:"mysql_port"`
+	MySQLUser       string `json:"mysql_user"`
+	MySQLPass       string `json:"mysql_pass"`
+	MySQLDB         string `json:"mysql_db"`
+	PostgresHost    string `json:"postgres_host"`
+	PostgresPort    int    `json:"postgres_port"`
+	PostgresUser    string `json:"postgres_user"`
+	PostgresPass    string `json:"postgres_pass"`
+	PostgresDB      string `json:"postgres_db"`
+	PostgresSSLMode string `json:"postgres_ssl_mode"`
+	AdminUsername   string `json:"admin_username" binding:"required"`
+	AdminPassword   string `json:"admin_password" binding:"required"`
+	AdminEmail      string `json:"admin_email"`
 	// 服务器配置
 	ServerPort int `json:"server_port"`
 	// Redis 配置
@@ -100,7 +106,9 @@ func SubmitInstall(c *gin.Context) {
 		return
 	}
 
-	if req.DatabaseType == "sqlite" {
+	databaseType := config.NormalizeDatabaseType(req.DatabaseType)
+	cfg.Database.Type = databaseType
+	if databaseType == "sqlite" {
 		path := strings.TrimSpace(req.SQLitePath)
 		if path == "" {
 			path = configuredSQLitePath()
@@ -122,7 +130,7 @@ func SubmitInstall(c *gin.Context) {
 				return
 			}
 		}
-	} else {
+	} else if databaseType == "mysql" {
 		cfg.Database.Host = strings.TrimSpace(req.MySQLHost)
 		cfg.Database.Port = req.MySQLPort
 		cfg.Database.Username = strings.TrimSpace(req.MySQLUser)
@@ -135,6 +143,21 @@ func SubmitInstall(c *gin.Context) {
 		}
 		if cfg.Database.Port == 0 {
 			cfg.Database.Port = 3306
+		}
+	} else if databaseType == "postgres" {
+		cfg.Database.Host = strings.TrimSpace(req.PostgresHost)
+		cfg.Database.Port = req.PostgresPort
+		cfg.Database.Username = strings.TrimSpace(req.PostgresUser)
+		cfg.Database.Password = req.PostgresPass
+		cfg.Database.Name = strings.TrimSpace(req.PostgresDB)
+		cfg.Database.SSLMode = strings.TrimSpace(req.PostgresSSLMode)
+		cfg.Database.Path = ""
+		if cfg.Database.Host == "" || cfg.Database.Username == "" || cfg.Database.Name == "" {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "PostgreSQL 连接信息不完整"})
+			return
+		}
+		if cfg.Database.Port == 0 {
+			cfg.Database.Port = 5432
 		}
 	}
 

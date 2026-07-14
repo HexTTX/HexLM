@@ -80,3 +80,42 @@ func TestSubmitInstallRejectsWeakAdminPassword(t *testing.T) {
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &response))
 	require.Contains(t, response["error"], "8-16 位")
 }
+
+func TestSubmitInstallAcceptsPostgresDatabaseType(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	oldConfig := config.ConfigData
+	oldInstalled := core.IsRuntimeInstalled()
+	t.Cleanup(func() {
+		config.ConfigData = oldConfig
+		core.SetRuntimeInstalled(oldInstalled)
+	})
+
+	config.ConfigData = config.DefaultConfig()
+	core.SetRuntimeInstalled(false)
+
+	router := gin.New()
+	router.POST("/api/install/setup", SubmitInstall)
+
+	body := map[string]any{
+		"database_type":  "postgres",
+		"postgres_host":  "127.0.0.1",
+		"postgres_port":  1,
+		"postgres_user":  "hexlm",
+		"postgres_db":    "hexlm",
+		"admin_username": "admin",
+		"admin_password": "secret123",
+	}
+	jsonBody, err := json.Marshal(body)
+	require.NoError(t, err)
+
+	req := httptest.NewRequest(http.MethodPost, "/api/install/setup", bytes.NewReader(jsonBody))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+
+	require.Equal(t, http.StatusBadRequest, rec.Code)
+	var response map[string]any
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &response))
+	require.Contains(t, response["error"], "8-16 位")
+}

@@ -6,7 +6,6 @@ import (
 	"hexlm/database/models"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync/atomic"
 	"time"
 )
@@ -76,8 +75,8 @@ func DetectInstallStatus() (bool, string) {
 	}
 
 	dbCfg := config.GetDatabaseConfig()
-	switch strings.ToLower(dbCfg.Type) {
-	case "", "sqlite":
+	switch config.NormalizeDatabaseType(dbCfg.Type) {
+	case "sqlite":
 		if dbCfg.Path == "" {
 			return false, "SQLite 数据库路径未配置"
 		}
@@ -88,6 +87,10 @@ func DetectInstallStatus() (bool, string) {
 		if dbCfg.Host == "" || dbCfg.Name == "" || dbCfg.Username == "" {
 			return false, "MySQL 连接配置不完整"
 		}
+	case "postgres":
+		if dbCfg.Host == "" || dbCfg.Name == "" || dbCfg.Username == "" {
+			return false, "PostgreSQL 连接配置不完整"
+		}
 	default:
 		return false, "数据库类型不受支持"
 	}
@@ -96,6 +99,11 @@ func DetectInstallStatus() (bool, string) {
 	if err != nil {
 		return false, "数据库连接失败"
 	}
+	sqlDB, err := db.DB()
+	if err != nil {
+		return false, "数据库连接失败"
+	}
+	defer sqlDB.Close()
 
 	if !db.Migrator().HasTable(&models.User{}) {
 		return false, "管理员表不存在"

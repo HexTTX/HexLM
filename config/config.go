@@ -737,16 +737,31 @@ func GetDatabaseConfig() DatabaseConfig {
 		dbConfig = DefaultConfig().Database
 	}
 
-	if dbConfig.Type == "" || dbConfig.Type == "sqlite" {
+	dbConfig.Type = NormalizeDatabaseType(dbConfig.Type)
+	if dbConfig.Type == "sqlite" {
 		dbConfig.Path = ResolvePath(dbConfig.Path)
 	}
 	return dbConfig
 }
 
+// NormalizeDatabaseType 将数据库类型标准化为内部使用的驱动名。
+func NormalizeDatabaseType(dbType string) string {
+	switch strings.ToLower(strings.TrimSpace(dbType)) {
+	case "", "sqlite":
+		return "sqlite"
+	case "mysql":
+		return "mysql"
+	case "postgres", "postgresql":
+		return "postgres"
+	default:
+		return strings.ToLower(strings.TrimSpace(dbType))
+	}
+}
+
 // GetDatabaseType 获取数据库类型
 func GetDatabaseType() string {
 	if ConfigData != nil && ConfigData.Database.Type != "" {
-		return ConfigData.Database.Type
+		return NormalizeDatabaseType(ConfigData.Database.Type)
 	}
 	return "sqlite"
 }

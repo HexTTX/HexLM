@@ -127,6 +127,19 @@ func TestDefaultFallbackGettersReturnStableValues(t *testing.T) {
 	require.Equal(t, 7*24*time.Hour, GetJWTRefreshTokenExpire())
 }
 
+func TestNormalizeDatabaseTypeAcceptsAliasesAndWhitespace(t *testing.T) {
+	tests := map[string]string{
+		" MYSQL ":    "mysql",
+		"PostgreSQL": "postgres",
+		"postgresql": "postgres",
+		"":           "sqlite",
+		" SQLite ":   "sqlite",
+	}
+	for input, want := range tests {
+		require.Equal(t, want, NormalizeDatabaseType(input), input)
+	}
+}
+
 func TestDefaultConfigSQLiteRuntimeGuardrails(t *testing.T) {
 	cfg := DefaultConfig()
 

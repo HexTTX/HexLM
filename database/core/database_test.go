@@ -77,6 +77,47 @@ func TestOpenDatabaseWithConfigRecognizesPostgres(t *testing.T) {
 	require.NotContains(t, err.Error(), "unsupported database type")
 }
 
+func TestOpenDatabaseWithConfigNormalizesDatabaseType(t *testing.T) {
+	_, err := OpenDatabaseWithConfig(config.DatabaseConfig{
+		Type:     " POSTGRESQL ",
+		Host:     "127.0.0.1",
+		Port:     1,
+		Username: "hexlm",
+		Name:     "hexlm",
+	})
+	require.Error(t, err)
+	require.NotContains(t, err.Error(), "unsupported database type")
+}
+
+func TestDetectInstallStatusRecognizesPostgresConfig(t *testing.T) {
+	oldConfigData := config.ConfigData
+	oldConfigPath := config.ConfigPath
+	oldConfigExists := config.ConfigFileExists
+	oldInstalled := IsRuntimeInstalled()
+	t.Cleanup(func() {
+		config.ConfigData = oldConfigData
+		config.ConfigPath = oldConfigPath
+		config.ConfigFileExists = oldConfigExists
+		SetRuntimeInstalled(oldInstalled)
+	})
+
+	config.ConfigData = config.DefaultConfig()
+	config.ConfigData.Database = config.DatabaseConfig{
+		Type:     "postgresql",
+		Host:     "127.0.0.1",
+		Port:     1,
+		Username: "hexlm",
+		Name:     "hexlm",
+	}
+	config.ConfigPath = filepath.Join(t.TempDir(), "config.yaml")
+	config.ConfigFileExists = true
+	SetRuntimeInstalled(false)
+
+	installed, reason := DetectInstallStatus()
+	require.False(t, installed)
+	require.NotEqual(t, "数据库类型不受支持", reason)
+}
+
 func TestOpenDatabaseWithConfigOpensSQLiteRelativeToConfigDir(t *testing.T) {
 	oldConfigData := config.ConfigData
 	oldConfigPath := config.ConfigPath
