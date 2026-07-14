@@ -191,6 +191,47 @@ func TestDashboardServiceGetRealtimeStats(t *testing.T) {
 	require.Equal(t, AppOnlineStats{AppID: "app-dashboard-realtime-b", AppName: "App B", OnlineCount: 1}, stats.AppStats[1])
 }
 
+func TestDashboardServiceGetTrendsSupportsSQLite(t *testing.T) {
+	db := setupDashboardServiceTestDB(t)
+	service := NewDashboardService(db)
+	now := time.Date(2026, 5, 15, 10, 0, 0, 0, time.UTC)
+	appID := "app-dashboard-trends"
+
+	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&models.App{
+		AppID: appID, UserID: "owner-dashboard-trends", Name: "Trends", Status: "active",
+	}).Error)
+	require.NoError(t, db.Create(&models.LoginLog{
+		AppID: appID, UserID: "user-dashboard-trends", Username: "trend-user", IP: "192.0.2.10", CreatedAt: now.Add(-10 * time.Minute),
+	}).Error)
+	require.NoError(t, db.Create(&models.Order{
+		OrderID: "order-dashboard-trends", AppID: appID, OrderNo: "ORD-DASHBOARD-TRENDS", Status: models.OrderStatusCompleted,
+		TotalAmount: 42, PaidAt: dashboardTimePtr(now.Add(-10 * time.Minute)), CreatedAt: now.Add(-10 * time.Minute),
+	}).Error)
+
+	trends, err := service.GetTrends([]string{appID}, "1h", now)
+	require.NoError(t, err)
+	var requests, users, ips int64
+	for _, point := range trends.Points {
+		requests += point.Requests
+		users += point.Users
+		ips += point.IPs
+	}
+	require.Equal(t, int64(1), requests)
+	require.Equal(t, int64(1), users)
+	require.Equal(t, int64(1), ips)
+
+	finance, err := service.GetFinanceTrends([]string{appID}, "1h", now)
+	require.NoError(t, err)
+	var revenue float64
+	var orders int64
+	for _, point := range finance.Points {
+		revenue += point.Revenue
+		orders += point.Orders
+	}
+	require.Equal(t, 42.0, revenue)
+	require.Equal(t, int64(1), orders)
+}
+
 func dashboardTimePtr(t time.Time) *time.Time {
 	return &t
 }

@@ -1,6 +1,7 @@
 package services
 
 import (
+	"fmt"
 	"math"
 	"sync"
 	"time"
@@ -257,14 +258,14 @@ var periodConfigs = map[string]periodConfig{
 }
 
 // GetTrends 获取请求趋势数据。
-func (s *DashboardService) GetTrends(appIDs []string, period string, now time.Time) TrendResponse {
+func (s *DashboardService) GetTrends(appIDs []string, period string, now time.Time) (TrendResponse, error) {
 	cfg, ok := periodConfigs[period]
 	if !ok {
 		cfg = periodConfigs["24h"]
 	}
 
 	if len(appIDs) == 0 {
-		return TrendResponse{Points: []TrendPoint{}}
+		return TrendResponse{Points: []TrendPoint{}}, nil
 	}
 
 	start := now.Add(-cfg.duration)
@@ -278,9 +279,9 @@ func (s *DashboardService) GetTrends(appIDs []string, period string, now time.Ti
 	}
 
 	var rows []row
-	s.db.Raw(`
+	result := s.db.Raw(fmt.Sprintf(`
 		SELECT
-			FLOOR(UNIX_TIMESTAMP(created_at) / ?) * ? AS bucket,
+			%s,
 			COUNT(*) AS requests,
 			COUNT(DISTINCT user_id) AS users,
 			COUNT(DISTINCT ip) AS ips
@@ -288,7 +289,10 @@ func (s *DashboardService) GetTrends(appIDs []string, period string, now time.Ti
 		WHERE app_id IN ? AND created_at >= ? AND created_at < ? AND deleted_at IS NULL
 		GROUP BY bucket
 		ORDER BY bucket
-	`, bucketSeconds, bucketSeconds, appIDs, start, now).Scan(&rows)
+	`, trendBucketExpression(s.db, "created_at")), bucketSeconds, bucketSeconds, appIDs, start, now).Scan(&rows)
+	if result.Error != nil {
+		return TrendResponse{}, fmt.Errorf("query request trends: %w", result.Error)
+	}
 
 	rowMap := make(map[int64]row, len(rows))
 	for _, r := range rows {
@@ -310,7 +314,7 @@ func (s *DashboardService) GetTrends(appIDs []string, period string, now time.Ti
 		points = append(points, p)
 	}
 
-	return TrendResponse{Points: points}
+	return TrendResponse{Points: points}, nil
 }
 
 // GetTotalOnlineCount 获取所有应用的总在线人数。
@@ -544,14 +548,14 @@ type FinanceTrendResponse struct {
 }
 
 // GetFinanceTrends 获取财务趋势数据。
-func (s *DashboardService) GetFinanceTrends(appIDs []string, period string, now time.Time) FinanceTrendResponse {
+func (s *DashboardService) GetFinanceTrends(appIDs []string, period string, now time.Time) (FinanceTrendResponse, error) {
 	cfg, ok := periodConfigs[period]
 	if !ok {
 		cfg = periodConfigs["24h"]
 	}
 
 	if len(appIDs) == 0 {
-		return FinanceTrendResponse{Points: []FinanceTrendPoint{}}
+		return FinanceTrendResponse{Points: []FinanceTrendPoint{}}, nil
 	}
 
 	start := now.Add(-cfg.duration)
@@ -565,16 +569,19 @@ func (s *DashboardService) GetFinanceTrends(appIDs []string, period string, now 
 	}
 
 	var rows []row
-	s.db.Raw(`
+	result := s.db.Raw(fmt.Sprintf(`
 		SELECT
-			FLOOR(UNIX_TIMESTAMP(paid_at) / ?) * ? AS bucket,
+			%s,
 			COALESCE(SUM(total_amount), 0) AS revenue,
 			COUNT(*) AS orders
 		FROM orders
 		WHERE app_id IN ? AND status IN ? AND paid_at >= ? AND paid_at < ? AND deleted_at IS NULL
 		GROUP BY bucket
 		ORDER BY bucket
-	`, bucketSeconds, bucketSeconds, appIDs, successStatuses, start, now).Scan(&rows)
+	`, trendBucketExpression(s.db, "paid_at")), bucketSeconds, bucketSeconds, appIDs, successStatuses, start, now).Scan(&rows)
+	if result.Error != nil {
+		return FinanceTrendResponse{}, fmt.Errorf("query finance trends: %w", result.Error)
+	}
 
 	rowMap := make(map[int64]row, len(rows))
 	for _, r := range rows {
@@ -595,7 +602,20 @@ func (s *DashboardService) GetFinanceTrends(appIDs []string, period string, now 
 		points = append(points, p)
 	}
 
-	return FinanceTrendResponse{Points: points}
+	return FinanceTrendResponse{Points: points}, nil
+}
+
+// trendBucketExpression returns a dialect-specific Unix-second bucket expression.
+// The column names are internal constants, never user input.
+func trendBucketExpression(db *gorm.DB, column string) string {
+	switch db.Dialector.Name() {
+	case "mysql":
+		return fmt.Sprintf("CAST(FLOOR(UNIX_TIMESTAMP(%s) / ?) * ? AS SIGNED) AS bucket", column)
+	case "postgres":
+		return fmt.Sprintf("CAST(FLOOR(EXTRACT(EPOCH FROM %s) / ?) * ? AS BIGINT) AS bucket", column)
+	default:
+		return fmt.Sprintf("CAST(CAST(strftime('%%s', %s) AS INTEGER) / ? * ? AS INTEGER) AS bucket", column)
+	}
 }
 
 // GetFinanceStats 获取财务统计数据。

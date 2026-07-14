@@ -136,7 +136,11 @@ func GetStatsTrends(c *gin.Context) {
 	// 只允许查询自己拥有的应用
 	appIDs = filterOwnedAppIDs(userID, appIDs)
 
-	trends := serviceProvider().Dashboard().GetTrends(appIDs, period, time.Now())
+	trends, err := serviceProvider().Dashboard().GetTrends(appIDs, period, time.Now())
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "趋势数据查询失败"})
+		return
+	}
 	c.JSON(http.StatusOK, trends)
 }
 
@@ -181,7 +185,11 @@ func GetAgentStatsTrends(c *gin.Context) {
 		}
 	}
 
-	trends := serviceProvider().Dashboard().GetTrends(appIDs, period, time.Now())
+	trends, err := serviceProvider().Dashboard().GetTrends(appIDs, period, time.Now())
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "趋势数据查询失败"})
+		return
+	}
 	c.JSON(http.StatusOK, trends)
 }
 
@@ -334,7 +342,11 @@ func GetFinanceTrends(c *gin.Context) {
 	}
 	appIDs = filterOwnedAppIDs(userID, appIDs)
 
-	result := serviceProvider().Dashboard().GetFinanceTrends(appIDs, period, time.Now())
+	result, err := serviceProvider().Dashboard().GetFinanceTrends(appIDs, period, time.Now())
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "财务趋势查询失败"})
+		return
+	}
 	c.JSON(http.StatusOK, result)
 }
 
