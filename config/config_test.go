@@ -146,6 +146,14 @@ func TestDefaultConfigRateLimitMemoryUsesAutomaticBudget(t *testing.T) {
 	require.Equal(t, 32, cfg.RateLimit.MemoryShards)
 }
 
+func TestDefaultConfigEnablesProductionCSP(t *testing.T) {
+	cfg := DefaultConfig()
+
+	require.True(t, cfg.Security.CSP.Enabled)
+	require.NotContains(t, cfg.Security.CSP.Policy, "'unsafe-eval'")
+	require.Contains(t, cfg.Security.CSP.Policy, "img-src 'self' data: blob: https:")
+}
+
 func TestAppPublicBaseURLCanBeLoadedFromEnv(t *testing.T) {
 	preserveConfigGlobals(t)
 	t.Setenv("APP_PUBLIC_BASE_URL", " https://hexmlm.example.com/ ")

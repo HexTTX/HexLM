@@ -95,9 +95,9 @@ csrf:
     cookie_secure: true
 security_headers:
     csp:
-        # HTTP 级 CSP 默认关闭，启用前请确认内联脚本、WebSocket 和反代资源策略。
-        enabled: false
-        policy: "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+        # 生产环境默认启用；若使用外部 API、字体或媒体资源，请按实际来源收窄扩展策略。
+        enabled: true
+        policy: "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
         development_policy: "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' ws://localhost:* wss://localhost:* ws://127.0.0.1:* wss://127.0.0.1:*; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
     hsts:
         # 生产 HTTPS 部署默认启用；仅在 HTTPS 或 X-Forwarded-Proto=https 请求上下发。
