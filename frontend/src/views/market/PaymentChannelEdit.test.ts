@@ -242,6 +242,8 @@ describe('PaymentChannelEdit', () => {
     expect(wrapper.get('[data-testid="payment-channel-edit-actions"]').classes()).toEqual(expect.arrayContaining(['ml-auto', 'sm:ml-0']))
     expect(wrapper.get('[data-testid="payment-channel-edit-test-button"]').classes()).toEqual(expect.arrayContaining(['w-9', 'px-0', 'sm:w-auto', 'sm:px-4']))
     expect(wrapper.get('[data-testid="payment-channel-edit-save-button"]').classes()).toEqual(expect.arrayContaining(['w-9', 'px-0', 'sm:w-auto', 'sm:px-6']))
+    expect(wrapper.get('[data-testid="payment-channel-edit-test-button"]').attributes('title')).toBeUndefined()
+    expect(wrapper.get('[data-testid="payment-channel-edit-save-button"]').attributes('title')).toBeUndefined()
   })
 
   it('tests connection and saves channel payload', async () => {

@@ -306,6 +306,16 @@ describe('SystemAccountManagement', () => {
     expect(wrapper.get('[data-testid="account-mobile-card-actions-auditor"]').classes()).toEqual(expect.arrayContaining(['grid', 'grid-cols-3']))
   })
 
+  it('updates an account status from the mobile quick action', async () => {
+    const wrapper = mount(SystemAccountManagement)
+    await flushPromises()
+
+    await wrapper.get('[data-testid="account-mobile-card-action-auditor-status"]').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPut).toHaveBeenCalledWith('system/accounts/auditor', { status: 'disabled' })
+  })
+
   it('keeps account row action labels accessible without native title tooltips', async () => {
     const wrapper = mount(SystemAccountManagement)
     await flushPromises()

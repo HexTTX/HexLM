@@ -360,6 +360,19 @@ describe('SystemChangelog', () => {
     expect(mockedApiGet).toHaveBeenCalledWith('system/changelog', { params: { page: 1 } })
   })
 
+  it('gives changelog change removal an accessible label', async () => {
+    mockChangelogResponses(true)
+    const wrapper = await mountSystemChangelog()
+
+    buttonByText('发布日志').click()
+    await flushPromises()
+    const addChangeButton = wrapper.findAll('button').find(button => button.text().includes('添加更新条目'))
+    if (!addChangeButton) throw new Error('Add change button not found')
+    await addChangeButton.trigger('click')
+
+    expect(document.body.querySelector('[aria-label="删除更新条目"]')).not.toBeNull()
+  })
+
   it('shows changelog management controls in development builds regardless of backend debug mode', async () => {
     mockChangelogResponses(false)
 

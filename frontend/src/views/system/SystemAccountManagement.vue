@@ -396,6 +396,28 @@ const refreshSelectedAccount = async () => {
     await loadAccounts();
 };
 
+const toggleAccountStatus = async (account: AdminAccount) => {
+    if (account.role === 'super_admin') return;
+    const nextStatus: AccountStatus = account.status === 'enabled' ? 'disabled' : 'enabled';
+    actionError.value = '';
+    actionMessage.value = '';
+    try {
+        const response = await api.put<SystemAccountResponse>(`system/accounts/${account.id}`, {
+            status: nextStatus,
+        });
+        const updated = normalizeAccount(response.data);
+        accounts.value = accounts.value.map((item) => item.id === account.id ? updated : item);
+        if (selectedAccount.value?.id === account.id) {
+            selectedAccount.value = updated;
+            syncEditForm(updated);
+        }
+        actionMessage.value = nextStatus === 'enabled' ? '账户已启用' : '账户已禁用';
+    } catch (error) {
+        actionError.value = nextStatus === 'enabled' ? '启用账户失败' : '禁用账户失败';
+        console.error(error);
+    }
+};
+
 const createAccount = async () => {
     actionError.value = '';
     actionMessage.value = '';
@@ -747,7 +769,9 @@ onMounted(loadAccounts);
                         size="icon"
                         class="w-full"
                         :aria-label="account.status === 'enabled' ? '禁用账户' : '启用账户'"
+                        :disabled="account.role === 'super_admin'"
                         :data-testid="`account-mobile-card-action-${account.id}-status`"
+                        @click="toggleAccountStatus(account)"
                     >
                         <Ban class="h-4 w-4" />
                     </Button>
@@ -842,7 +866,9 @@ onMounted(loadAccounts);
                                     variant="ghost"
                                     size="icon"
                                     :aria-label="account.status === 'enabled' ? '禁用账户' : '启用账户'"
+                                    :disabled="account.role === 'super_admin'"
                                     :data-testid="`account-row-action-${account.id}-status`"
+                                    @click="toggleAccountStatus(account)"
                                 >
                                     <Ban class="h-4 w-4" />
                                 </Button>

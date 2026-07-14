@@ -653,14 +653,15 @@ const handleDelete = async () => {
                             />
 
                             <!-- 删除按钮 -->
-                            <Button
+                            <TooltipButton
                                 v-if="publishForm.changes.length > 1"
+                                label="删除更新条目"
                                 variant="ghost" size="icon"
                                 class="h-8 w-8 text-muted-foreground hover:text-destructive flex-shrink-0"
                                 @click="removeChangeItem(index)"
                             >
                                 <Trash2 class="w-4 h-4" />
-                            </Button>
+                            </TooltipButton>
                         </div>
                     </div>
 

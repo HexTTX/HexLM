@@ -4,7 +4,7 @@ import { useRouter, useRoute } from 'vue-router';
 import api from '@/lib/axios';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { Button, StableTooltipButton } from '@/components/ui/button';
+import { Button, StableTooltipButton, TooltipButton } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Separator } from '@/components/ui/separator';
@@ -552,18 +552,18 @@ watch(() => route.params.id, (newId) => {
                 <span class="text-base font-black tracking-tight">HEX<span class="text-emerald-500 dark:text-emerald-400">LM</span></span>
             </div>
             <div data-testid="payment-channel-edit-actions" class="ml-auto flex items-center space-x-2 sm:ml-0">
-                <Button data-testid="payment-channel-edit-test-button" variant="ghost" size="sm" @click="testConnection" :disabled="testing" aria-label="测试连接" title="测试连接" class="h-9 w-9 px-0 text-xs transition-colors hover:bg-primary/5 hover:text-primary sm:w-auto sm:px-4">
+                <TooltipButton data-testid="payment-channel-edit-test-button" label="测试连接" variant="ghost" size="sm" @click="testConnection" :disabled="testing" class="h-9 w-9 px-0 text-xs transition-colors hover:bg-primary/5 hover:text-primary sm:w-auto sm:px-4">
                     <Loader2 v-if="testing" class="mr-0 h-3.5 w-3.5 animate-spin sm:mr-1.5" />
                     <TestTube2 v-else class="mr-0 h-3.5 w-3.5 sm:mr-1.5" />
                     <span class="hidden sm:inline">测试连接</span>
-                </Button>
+                </TooltipButton>
                 <Separator orientation="vertical" class="hidden h-4 sm:block" />
-                <Button data-testid="payment-channel-edit-save-button" @click="saveChannel" :disabled="saving" size="sm" aria-label="保存配置" title="保存配置"
+                <TooltipButton data-testid="payment-channel-edit-save-button" label="保存配置" @click="saveChannel" :disabled="saving" size="sm"
                     class="h-9 w-9 px-0 text-xs font-bold shadow-md transition-all duration-200 bg-primary text-primary-foreground hover:bg-primary/90 hover:shadow-lg hover:shadow-primary/20 sm:w-auto sm:px-6">
                     <Loader2 v-if="saving" class="mr-0 h-3.5 w-3.5 animate-spin sm:mr-1.5" />
                     <Save v-else class="mr-0 h-3.5 w-3.5 sm:mr-1.5" />
                     <span class="hidden sm:inline">保存配置</span>
-                </Button>
+                </TooltipButton>
             </div>
         </div>
     </div>
