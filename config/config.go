@@ -83,6 +83,7 @@ type DatabaseConfig struct {
 	Password            string `yaml:"password"`
 	Name                string `yaml:"name"`
 	Charset             string `yaml:"charset"`
+	SSLMode             string `yaml:"ssl_mode"`
 	MaxIdleConns        int    `yaml:"max_idle_conns"`
 	MaxOpenConns        int    `yaml:"max_open_conns"`
 	SQLiteMaxOpenConns  int    `yaml:"sqlite_max_open_conns"`
@@ -419,6 +420,9 @@ func applyEnvOverrides() {
 	if v := os.Getenv("DB_CHARSET"); v != "" {
 		ConfigData.Database.Charset = v
 	}
+	if v := os.Getenv("DB_SSL_MODE"); v != "" {
+		ConfigData.Database.SSLMode = v
+	}
 	if v := os.Getenv("DB_AUTO_MIGRATE"); v != "" {
 		if enabled, err := parseBool(v); err == nil {
 			ConfigData.Database.AutoMigrate = enabled
@@ -642,7 +646,7 @@ func SaveFullConfig(configPath string) error {
 func DefaultConfig() *Config {
 	return &Config{
 		Server:      ServerConfig{Port: 8080, Host: "0.0.0.0", ProxyMode: "direct", TLS: TLSConfig{Enabled: false, MinVersion: "1.2", HTTPPort: 80}},
-		Database:    DatabaseConfig{Type: "sqlite", Path: "data/hexlm.db", Host: "127.0.0.1", Port: 3306, Charset: "utf8mb4", MaxIdleConns: 10, MaxOpenConns: 50, SQLiteMaxOpenConns: 1, SQLiteJournalMode: "WAL", SQLiteBusyTimeoutMS: 5000, SQLiteCacheSize: -20000, ConnMaxLifetime: 7200, ConnMaxIdleTime: 600, SlowQueryThreshold: 500, SlowQueryAlert: 10, SlowQueryWindow: 300, AutoMigrate: true, AutoSeed: true},
+		Database:    DatabaseConfig{Type: "sqlite", Path: "data/hexlm.db", Host: "127.0.0.1", Port: 3306, Charset: "utf8mb4", SSLMode: "require", MaxIdleConns: 10, MaxOpenConns: 50, SQLiteMaxOpenConns: 1, SQLiteJournalMode: "WAL", SQLiteBusyTimeoutMS: 5000, SQLiteCacheSize: -20000, ConnMaxLifetime: 7200, ConnMaxIdleTime: 600, SlowQueryThreshold: 500, SlowQueryAlert: 10, SlowQueryWindow: 300, AutoMigrate: true, AutoSeed: true},
 		Redis:       RedisConfig{Enabled: false, Required: false, Addr: "localhost:6379", Password: "", DB: 0, DefaultExpiration: 3600, PeakExpiration: 172800},
 		MemoryCache: MemoryCacheConfig{MaxSize: 10000, CleanupInterval: 60},
 		JWT:         JWTConfig{Secret: "", Version: 0, AccessTokenExpire: 7200, RefreshTokenExpire: 604800},

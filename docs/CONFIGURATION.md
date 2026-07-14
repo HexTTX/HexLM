@@ -17,8 +17,10 @@ HexLM 常见配置来源包括：
 | --- | --- |
 | `deploy/config/config.example.yaml` | 后端运行配置示例 |
 | `deploy/env/.env.example` | MySQL 部署环境变量示例 |
+| `deploy/env/.env.postgres.example` | PostgreSQL 部署环境变量示例 |
 | `deploy/env/.env.sqlite.example` | SQLite 部署环境变量示例 |
 | `deploy/compose/docker-compose.yml` | Docker 镜像 + MySQL 部署 |
+| `deploy/compose/docker-compose.postgres.yml` | Docker 镜像 + PostgreSQL 部署 |
 | `deploy/compose/docker-compose.local.yml` | 本地源码构建 + MySQL 部署 |
 | `deploy/compose/docker-compose.sqlite.yml` | Docker 镜像 + SQLite 部署 |
 | `deploy/compose/docker-compose.sqlite.local.yml` | 本地源码构建 + SQLite 部署 |
@@ -50,19 +52,20 @@ HexLM 常见配置来源包括：
 | `REDIS_MAX_MEMORY` | Redis 容器内 `maxmemory` |
 | `REDIS_MEM_LIMIT` | Redis 容器内存限制 |
 
-MySQL Docker Compose 默认启动 Redis，并设置 `REDIS_ENABLED=true`、`REDIS_REQUIRED=true`、`REDIS_ADDR=redis:6379`。SQLite 轻量部署默认 `REDIS_ENABLED=false`、`REDIS_REQUIRED=false`，保留单实例进程内缓存兜底。
+MySQL 和 PostgreSQL Docker Compose 默认启动 Redis，并设置 `REDIS_ENABLED=true`、`REDIS_REQUIRED=true`、`REDIS_ADDR=redis:6379`。SQLite 轻量部署默认 `REDIS_ENABLED=false`、`REDIS_REQUIRED=false`，保留单实例进程内缓存兜底。
 
 ## 数据库配置
 
 | 变量 | 说明 |
 | --- | --- |
-| `DB_TYPE` | 数据库类型，`mysql` 或 `sqlite` |
-| `DB_HOST` | MySQL 主机 |
-| `DB_PORT` | MySQL 端口 |
-| `DB_USERNAME` | MySQL 应用用户 |
-| `DB_PASSWORD` | MySQL 应用密码 |
+| `DB_TYPE` | 数据库类型，`mysql`、`postgres` / `postgresql` 或 `sqlite` |
+| `DB_HOST` | MySQL 或 PostgreSQL 主机 |
+| `DB_PORT` | MySQL 或 PostgreSQL 端口 |
+| `DB_USERNAME` | MySQL 或 PostgreSQL 应用用户 |
+| `DB_PASSWORD` | MySQL 或 PostgreSQL 应用密码 |
 | `DB_NAME` | 数据库名称 |
 | `DB_CHARSET` | 数据库字符集 |
+| `DB_SSL_MODE` | PostgreSQL TLS 模式：`disable`、`allow`、`prefer`、`require`、`verify-ca` 或 `verify-full`；缺省或非法值使用 `require` |
 | `DB_AUTO_MIGRATE` | 启动时是否自动迁移表结构 |
 | `DB_AUTO_SEED` | 启动时是否自动写入种子数据 |
 

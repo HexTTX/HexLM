@@ -2,6 +2,7 @@ package config
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -34,6 +35,7 @@ func TestLoadConfigAppliesEnvOverridesWhenConfigFileIsMissing(t *testing.T) {
 	t.Setenv("DB_PASSWORD", "secret")
 	t.Setenv("DB_NAME", "HEXLM")
 	t.Setenv("DB_CHARSET", "utf8mb4")
+	t.Setenv("DB_SSL_MODE", "disable")
 	t.Setenv("DB_AUTO_MIGRATE", "false")
 	t.Setenv("DB_AUTO_SEED", "false")
 	t.Setenv("SERVER_PORT", "18080")
@@ -69,6 +71,7 @@ func TestLoadConfigAppliesEnvOverridesWhenConfigFileIsMissing(t *testing.T) {
 	if ConfigData.Database.Charset != "utf8mb4" {
 		t.Fatalf("Database.Charset = %q, want utf8mb4", ConfigData.Database.Charset)
 	}
+	require.Contains(t, fmt.Sprintf("%+v", ConfigData.Database), "SSLMode:disable")
 	if ConfigData.Database.AutoMigrate {
 		t.Fatal("Database.AutoMigrate = true, want false")
 	}

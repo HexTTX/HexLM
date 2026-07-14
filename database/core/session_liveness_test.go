@@ -42,3 +42,16 @@ func TestCountLiveOnlineSessionsAndExpireStaleSessions(t *testing.T) {
 	require.NoError(t, db.Model(&models.Session{}).Where("status = ?", models.SessionStatusOffline).Count(&offline).Error)
 	require.EqualValues(t, 2, offline)
 }
+
+func TestLiveOnlineSessionQueryUsesPostgresDialect(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
+	require.NoError(t, err)
+
+	query, err := liveOnlineSessionQuery(db, "postgres", time.Date(2026, 7, 15, 0, 0, 0, 0, time.UTC))
+	require.NoError(t, err)
+
+	sql := query.ToSQL(func(tx *gorm.DB) *gorm.DB { return tx.Find(&[]models.Session{}) })
+	require.Contains(t, sql, "apps.adaptive_heartbeat = TRUE")
+	require.Contains(t, sql, "INTERVAL '1 second'")
+	require.NotContains(t, sql, "julianday")
+}

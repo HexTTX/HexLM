@@ -7,6 +7,8 @@ import (
 	"hexlm/database/models"
 	"hexlm/internal/kit"
 	"hexlm/internal/kit/alert"
+	"net"
+	"net/url"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -462,13 +464,32 @@ func OpenDatabaseWithConfig(dbCfg config.DatabaseConfig) (*gorm.DB, error) {
 		dsn := fmt.Sprintf("%s:%s@tcp(%s:%d)/%s?charset=%s&parseTime=True&loc=Local", dbCfg.Username, dbCfg.Password, dbCfg.Host, dbCfg.Port, dbCfg.Name, dbCfg.Charset)
 		return gorm.Open(mysql.Open(dsn), &gorm.Config{DisableForeignKeyConstraintWhenMigrating: true})
 	case "postgres", "postgresql":
-		dsn := fmt.Sprintf("host=%s user=%s password=%s dbname=%s port=%d sslmode=require", dbCfg.Host, dbCfg.Username, dbCfg.Password, dbCfg.Name, dbCfg.Port)
-		return gorm.Open(postgres.Open(dsn), &gorm.Config{DisableForeignKeyConstraintWhenMigrating: true})
+		return gorm.Open(postgres.Open(postgresDSN(dbCfg)), &gorm.Config{DisableForeignKeyConstraintWhenMigrating: true})
 	case "sqlite", "":
 		return gorm.Open(sqlite.Open(config.ResolvePath(dbCfg.Path)), &gorm.Config{DisableForeignKeyConstraintWhenMigrating: true})
 	default:
 		return nil, fmt.Errorf("unsupported database type: %s", dbCfg.Type)
 	}
+}
+
+func postgresDSN(dbCfg config.DatabaseConfig) string {
+	sslMode := strings.ToLower(strings.TrimSpace(dbCfg.SSLMode))
+	switch sslMode {
+	case "disable", "allow", "prefer", "require", "verify-ca", "verify-full":
+	default:
+		sslMode = "require"
+	}
+
+	dsn := &url.URL{
+		Scheme: "postgres",
+		User:   url.UserPassword(dbCfg.Username, dbCfg.Password),
+		Host:   net.JoinHostPort(dbCfg.Host, fmt.Sprintf("%d", dbCfg.Port)),
+		Path:   dbCfg.Name,
+	}
+	query := dsn.Query()
+	query.Set("sslmode", sslMode)
+	dsn.RawQuery = query.Encode()
+	return dsn.String()
 }
 
 func TestDatabaseConnection(dbCfg config.DatabaseConfig) error {

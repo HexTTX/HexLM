@@ -1,0 +1,125 @@
+name: hexlm-postgres
+
+services:
+  dbmigrate:
+    image: ${HEXLM_IMAGE:-ghcr.io/hexttx/hexlm:latest}
+    profiles: ["migration"]
+    restart: "no"
+    entrypoint: ["/app/dbmigrate"]
+    env_file:
+      - ../../.env
+    environment:
+      CONFIG_PATH: ${CONFIG_PATH:-/app/runtime/config.yaml}
+      DB_TYPE: postgres
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_USERNAME: ${DB_USERNAME:-hexlm}
+      DB_PASSWORD: ${DB_PASSWORD:-hexlm-change-me}
+      DB_NAME: ${DB_NAME:-hexlm}
+      DB_SSL_MODE: disable
+    volumes:
+      - hexlm-postgres-runtime:/app/runtime
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - hexlm-postgres-net
+
+  hexlm:
+    image: ${HEXLM_IMAGE:-ghcr.io/hexttx/hexlm:latest}
+    container_name: hexlm-postgres
+    restart: unless-stopped
+    ports:
+      - "${BIND_HOST:-0.0.0.0}:${HEXLM_PORT:-8080}:8080"
+    env_file:
+      - ../../.env
+    environment:
+      CONFIG_PATH: ${CONFIG_PATH:-/app/runtime/config.yaml}
+      GIN_MODE: ${GIN_MODE:-release}
+      APP_ENV: ${APP_ENV:-production}
+      SERVER_HOST: ${SERVER_HOST:-0.0.0.0}
+      SERVER_PORT: ${SERVER_PORT:-8080}
+      SERVER_PROXY_MODE: ${SERVER_PROXY_MODE:-direct}
+      SERVER_TRUSTED_PROXIES: ${SERVER_TRUSTED_PROXIES:-}
+      DB_TYPE: postgres
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_USERNAME: ${DB_USERNAME:-hexlm}
+      DB_PASSWORD: ${DB_PASSWORD:-hexlm-change-me}
+      DB_NAME: ${DB_NAME:-hexlm}
+      DB_SSL_MODE: disable
+      DB_AUTO_MIGRATE: ${DB_AUTO_MIGRATE:-false}
+      DB_AUTO_SEED: ${DB_AUTO_SEED:-false}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      JWT_SECRET: ${JWT_SECRET:-}
+      HEXLM_MASTER_SALT: ${HEXLM_MASTER_SALT:-}
+      REDIS_ENABLED: ${REDIS_ENABLED:-true}
+      REDIS_REQUIRED: ${REDIS_REQUIRED:-true}
+      REDIS_ADDR: ${REDIS_ADDR:-redis:6379}
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-hexlm-redis-change-me}
+      REDIS_DB: ${REDIS_DB:-0}
+    volumes:
+      - hexlm-postgres-runtime:/app/runtime
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - hexlm-postgres-net
+
+  postgres:
+    image: postgres:17.5-alpine
+    container_name: hexlm-postgres-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${HEXLM_POSTGRES_DATABASE:-hexlm}
+      POSTGRES_USER: ${HEXLM_POSTGRES_USER:-hexlm}
+      POSTGRES_PASSWORD: ${HEXLM_POSTGRES_PASSWORD:-hexlm-change-me}
+      TZ: ${TZ:-Asia/Shanghai}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    volumes:
+      - hexlm-postgres-data:/var/lib/postgresql/data
+    networks:
+      - hexlm-postgres-net
+
+  redis:
+    image: redis:7.4-alpine
+    container_name: hexlm-postgres-redis
+    restart: unless-stopped
+    mem_limit: ${REDIS_MEM_LIMIT:-384m}
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-hexlm-redis-change-me}
+      REDIS_MAX_MEMORY: ${REDIS_MAX_MEMORY:-256mb}
+      TZ: ${TZ:-Asia/Shanghai}
+    command:
+      - sh
+      - -c
+      - redis-server --appendonly yes --requirepass "$${REDIS_PASSWORD}" --maxmemory "$${REDIS_MAX_MEMORY}" --maxmemory-policy allkeys-lru
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$${REDIS_PASSWORD}\" ping | grep PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    volumes:
+      - hexlm-postgres-redis-data:/data
+    networks:
+      - hexlm-postgres-net
+
+networks:
+  hexlm-postgres-net:
+    driver: bridge
+
+volumes:
+  hexlm-postgres-runtime:
+    name: hexlm-postgres_runtime
+  hexlm-postgres-data:
+    name: hexlm-postgres_data
+  hexlm-postgres-redis-data:
+    name: hexlm-postgres_redis_data

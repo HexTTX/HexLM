@@ -127,6 +127,18 @@ func TestLoadVersionedMigrationsSupportsMySQLBaseline(t *testing.T) {
 	require.Equal(t, "mysql", migrations[1].Driver)
 }
 
+func TestLoadVersionedMigrationsSupportsPostgresBaseline(t *testing.T) {
+	migrations, err := LoadVersionedMigrations("postgresql")
+	require.NoError(t, err)
+	require.Len(t, migrations, 2)
+	require.EqualValues(t, 1, migrations[0].Version)
+	require.Equal(t, "baseline", migrations[0].Name)
+	require.Equal(t, "postgres", migrations[0].Driver)
+	require.EqualValues(t, 2, migrations[1].Version)
+	require.Equal(t, "unique_order_payment_no", migrations[1].Name)
+	require.Equal(t, "postgres", migrations[1].Driver)
+}
+
 func TestSplitMigrationStatementsIgnoresLineComments(t *testing.T) {
 	statements := splitMigrationStatements(`
 -- leading comment

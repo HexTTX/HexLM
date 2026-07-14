@@ -37,6 +37,33 @@ func TestMySQLComposeProfilesRequireHealthyRedis(t *testing.T) {
 	}
 }
 
+func TestPostgresComposeProfileUsesHealthyPostgresAndRedis(t *testing.T) {
+	compose := readCompose(t, "compose/docker-compose.postgres.yml")
+	services := compose["services"].(map[string]interface{})
+	hexlm := services["hexlm"].(map[string]interface{})
+	migration := services["dbmigrate"].(map[string]interface{})
+	postgres := services["postgres"].(map[string]interface{})
+
+	for name, service := range map[string]map[string]interface{}{
+		"hexlm":    hexlm,
+		"dbmigrate": migration,
+	} {
+		env := service["environment"].(map[string]interface{})
+		require.Equal(t, "postgres", env["DB_TYPE"], name)
+		require.Equal(t, "postgres", env["DB_HOST"], name)
+		require.Equal(t, 5432, env["DB_PORT"], name)
+		require.Equal(t, "disable", env["DB_SSL_MODE"], name)
+
+		dependencies := service["depends_on"].(map[string]interface{})
+		postgresDependency := dependencies["postgres"].(map[string]interface{})
+		require.Equal(t, "service_healthy", postgresDependency["condition"], name)
+	}
+
+	require.Equal(t, "postgres:17.5-alpine", postgres["image"])
+	require.NotEmpty(t, postgres["healthcheck"])
+	require.NotEmpty(t, postgres["volumes"])
+}
+
 func TestEnvironmentExamplesSeparateRedisProductionAndSQLiteFallback(t *testing.T) {
 	mysqlEnv := readText(t, "env/.env.example")
 	require.Contains(t, mysqlEnv, "REDIS_ENABLED=true")
@@ -48,6 +75,15 @@ func TestEnvironmentExamplesSeparateRedisProductionAndSQLiteFallback(t *testing.
 	require.Contains(t, sqliteEnv, "REDIS_ENABLED=false")
 	require.Contains(t, sqliteEnv, "REDIS_REQUIRED=false")
 	require.NotContains(t, sqliteEnv, "REDIS_REQUIRED=true")
+}
+
+func TestPostgresEnvironmentUsesTLSOutsideTheComposeNetwork(t *testing.T) {
+	postgresEnv := readText(t, "env/.env.postgres.example")
+	require.Contains(t, postgresEnv, "DB_TYPE=postgres")
+	require.Contains(t, postgresEnv, "DB_HOST=postgres")
+	require.Contains(t, postgresEnv, "DB_PORT=5432")
+	require.Contains(t, postgresEnv, "DB_SSL_MODE=disable")
+	require.Contains(t, postgresEnv, "REDIS_REQUIRED=true")
 }
 
 func TestSQLiteEnvironmentUsesOneBackgroundWorker(t *testing.T) {
@@ -62,7 +98,7 @@ func TestDeploymentDocsDescribeRedisBackedMySQLProfile(t *testing.T) {
 
 	configuration := readText(t, "../docs/CONFIGURATION.md")
 	require.Contains(t, configuration, "`REDIS_REQUIRED`")
-	require.Contains(t, configuration, "MySQL Docker Compose")
+	require.Contains(t, configuration, "MySQL 和 PostgreSQL Docker Compose")
 }
 
 func TestNginxRegisterRateLimitExampleProtectsBeforeApplication(t *testing.T) {

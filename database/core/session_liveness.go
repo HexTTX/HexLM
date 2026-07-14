@@ -65,9 +65,17 @@ func liveOnlineSessionQuery(db *gorm.DB, databaseType string, now time.Time) (*g
 		Joins("LEFT JOIN apps ON apps.app_id = sessions.app_id").
 		Where("sessions.status = ?", models.SessionStatusOnline)
 
-	intervalSQL := "CASE WHEN apps.adaptive_heartbeat = 1 AND apps.max_heartbeat > 0 THEN apps.max_heartbeat WHEN apps.heartbeat_interval > 0 THEN apps.heartbeat_interval ELSE ? END"
-	if strings.EqualFold(strings.TrimSpace(databaseType), "mysql") {
+	databaseType = strings.ToLower(strings.TrimSpace(databaseType))
+	adaptiveHeartbeat := "apps.adaptive_heartbeat = 1"
+	if databaseType == "postgres" || databaseType == "postgresql" {
+		adaptiveHeartbeat = "apps.adaptive_heartbeat = TRUE"
+	}
+	intervalSQL := "CASE WHEN " + adaptiveHeartbeat + " AND apps.max_heartbeat > 0 THEN apps.max_heartbeat WHEN apps.heartbeat_interval > 0 THEN apps.heartbeat_interval ELSE ? END"
+	if databaseType == "mysql" {
 		return query.Where("sessions.last_heartbeat_at > TIMESTAMPADD(SECOND, -2 * ("+intervalSQL+"), ?)", defaultSessionHeartbeatIntervalSeconds, now), nil
+	}
+	if databaseType == "postgres" || databaseType == "postgresql" {
+		return query.Where("sessions.last_heartbeat_at > ? - (INTERVAL '1 second' * 2 * ("+intervalSQL+"))", now, defaultSessionHeartbeatIntervalSeconds), nil
 	}
 	return query.Where("julianday(sessions.last_heartbeat_at) > julianday(?) - (2.0 * ("+intervalSQL+") / 86400.0)", now, defaultSessionHeartbeatIntervalSeconds), nil
 }

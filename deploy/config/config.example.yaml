@@ -23,6 +23,8 @@ database:
     password: ""
     name: ""
     charset: utf8mb4
+    # PostgreSQL 生产环境使用 require 或 verify-full；容器内无 TLS 的 PostgreSQL 使用 disable。
+    ssl_mode: require
     max_idle_conns: 10
     max_open_conns: 50
     sqlite_max_open_conns: 1

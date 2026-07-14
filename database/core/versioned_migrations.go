@@ -18,7 +18,7 @@ import (
 	"gorm.io/gorm"
 )
 
-//go:embed migrations/sqlite/*.sql migrations/mysql/*.sql
+//go:embed migrations/sqlite/*.sql migrations/mysql/*.sql migrations/postgres/*.sql
 var migrationFiles embed.FS
 
 // SchemaMigration records an applied database migration.
@@ -238,6 +238,8 @@ func normalizeMigrationDriver(driver string) string {
 	switch strings.ToLower(driver) {
 	case "mysql":
 		return "mysql"
+	case "postgres", "postgresql":
+		return "postgres"
 	default:
 		return "sqlite"
 	}

@@ -7,6 +7,7 @@
 | 模式 | 文件 | 适用场景 |
 | --- | --- | --- |
 | Docker 镜像部署 | `deploy/compose/docker-compose.yml` | 服务器或测试环境，直接使用预构建镜像 |
+| PostgreSQL Docker 镜像部署 | `deploy/compose/docker-compose.postgres.yml` | PostgreSQL 服务端数据库与 Redis 必需模式 |
 | 本地源码容器构建 | `deploy/compose/docker-compose.local.yml` | 本地改代码后做完整容器验证 |
 | SQLite 轻量部署 | `deploy/compose/docker-compose.sqlite.yml` | 单机轻量部署，不依赖外部 MySQL 服务 |
 | SQLite 本地源码构建 | `deploy/compose/docker-compose.sqlite.local.yml` | 本地改代码后验证 SQLite 轻量模式 |
@@ -40,6 +41,16 @@ docker compose --env-file .env -f deploy/compose/docker-compose.yml logs -f hexl
 cp deploy/env/.env.example .env
 docker compose --env-file .env -f deploy/compose/docker-compose.local.yml up -d --build
 docker compose --env-file .env -f deploy/compose/docker-compose.local.yml logs -f hexlm
+```
+
+## PostgreSQL Docker 镜像部署
+
+PostgreSQL Compose 与 MySQL 服务端部署一样要求 Redis 可用。Compose 网络内的 PostgreSQL 默认不启用 TLS，因此样例设置 `DB_SSL_MODE=disable`；连接外部 PostgreSQL 时必须改为 `require` 或 `verify-full`，并配置相应证书与服务端校验。
+
+```bash
+cp deploy/env/.env.postgres.example .env
+docker compose --env-file .env -f deploy/compose/docker-compose.postgres.yml up -d
+docker compose --env-file .env -f deploy/compose/docker-compose.postgres.yml logs -f hexlm
 ```
 
 ## SQLite 轻量部署
@@ -112,7 +123,7 @@ docker compose --env-file .env -f deploy/compose/docker-compose.sqlite.yml --pro
 
 ## SQLite 到服务端数据库迁移
 
-当 `docs/SINGLE_NODE_CAPACITY.md` 中的升级触发条件持续出现时，应从 SQLite 轻量模式迁移到服务端数据库。当前运行时代码支持 MySQL；PostgreSQL 可按同一流程规划，但需要先确认对应 driver、迁移脚本和部署配置已经接入目标版本。
+当 `docs/SINGLE_NODE_CAPACITY.md` 中的升级触发条件持续出现时，应从 SQLite 轻量模式迁移到服务端数据库。运行时代码支持 MySQL 和 PostgreSQL；两者均需先完成备份、预生产演练与版本化迁移，再切换生产流量。
 
 ### 迁移前置条件
 
@@ -144,12 +155,12 @@ sqlite3 data/hexlm.db ".backup 'data/backups/hexlm-before-db-migration.db'"
 
 1. 停止 HexLM 应用进程，确认没有后台任务继续写 SQLite。
 2. 在目标数据库上创建库和应用账号，限制为应用所需权限。
-3. 切换配置到目标数据库，例如 `DB_TYPE=mysql`、`DB_HOST`、`DB_PORT`、`DB_USERNAME`、`DB_PASSWORD`、`DB_NAME`。
+3. 切换配置到目标数据库，例如 `DB_TYPE=postgres`、`DB_HOST`、`DB_PORT`、`DB_USERNAME`、`DB_PASSWORD`、`DB_NAME` 和 `DB_SSL_MODE=require`。
 4. 对目标数据库执行版本化迁移检查和迁移：
 
 ```bash
-docker compose --env-file .env -f deploy/compose/docker-compose.yml --profile migration run --rm dbmigrate --check
-docker compose --env-file .env -f deploy/compose/docker-compose.yml --profile migration run --rm dbmigrate
+docker compose --env-file .env -f deploy/compose/docker-compose.postgres.yml --profile migration run --rm dbmigrate --check
+docker compose --env-file .env -f deploy/compose/docker-compose.postgres.yml --profile migration run --rm dbmigrate
 ```
 
 5. 使用经过人工审查的数据导出/导入方案迁移业务数据。不要在生产库上直接运行未演练的自动转换脚本。
