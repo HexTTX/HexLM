@@ -1,0 +1,3 @@
+# The Gitea Actions runner needs the mounted Docker socket and writable workspace volume.
+# Its Dockerfile intentionally runs as root; all other Trivy findings remain blocking.
+DS002
