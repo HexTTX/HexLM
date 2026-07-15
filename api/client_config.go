@@ -1,7 +1,6 @@
 package api
 
 import (
-	"fmt"
 	"net/http"
 	"strconv"
 	"time"
@@ -71,18 +70,6 @@ func ClientGetConfig(c *gin.Context) {
 		return
 	}
 
-	// 4. 验证 Nonce（防重放）
-	nonceKey := fmt.Sprintf("nonce:%s:%s", appID, nonce)
-	if kit.GlobalCache != nil {
-		var exists string
-		err := kit.GlobalCache.Get(c.Request.Context(), nonceKey, &exists)
-		if err == nil {
-			kit.NonceUsed(c)
-			return
-		}
-		kit.GlobalCache.Set(c.Request.Context(), nonceKey, "1", 5*time.Minute)
-	}
-
 	// ========== 第2层：缓存查询 ==========
 
 	// 1. 获取应用配置（缓存）
@@ -107,6 +94,18 @@ func ClientGetConfig(c *gin.Context) {
 	// 3. 检查版本状态
 	if versionInfo.Status != "active" {
 		kit.VersionDisabled(c)
+		return
+	}
+
+	// 4. 验证 Nonce（防重放）
+	stored, err := middleware.CheckAndStoreClientConfigNonce(c.Request.Context(), serviceProvider().DB(), appID, nonce, time.Now())
+	if err != nil {
+		kit.Logger.Error("客户端配置 nonce 存储失败", zap.Error(err))
+		kit.SystemError(c)
+		return
+	}
+	if !stored {
+		kit.NonceUsed(c)
 		return
 	}
 

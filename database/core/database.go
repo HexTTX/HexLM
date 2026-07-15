@@ -190,10 +190,12 @@ func InitDatabase() error {
 	// 初始化慢查询监控器
 	InitSlowQueryMonitor(int64(slowQueryAlert), slowQueryWindow)
 
-	DB.Callback().Query().Before("gorm:query").Register("slow_query:start", func(db *gorm.DB) {
+	if err := DB.Callback().Query().Before("gorm:query").Register("slow_query:start", func(db *gorm.DB) {
 		db.InstanceSet("query_start_time", time.Now())
-	})
-	DB.Callback().Query().After("gorm:query").Register("slow_query:end", func(db *gorm.DB) {
+	}); err != nil {
+		return fmt.Errorf("failed to register slow query start callback: %w", err)
+	}
+	if err := DB.Callback().Query().After("gorm:query").Register("slow_query:end", func(db *gorm.DB) {
 		if startTime, ok := db.InstanceGet("query_start_time"); ok {
 			duration := time.Since(startTime.(time.Time))
 
@@ -216,7 +218,9 @@ func InitDatabase() error {
 				}
 			}
 		}
-	})
+	}); err != nil {
+		return fmt.Errorf("failed to register slow query end callback: %w", err)
+	}
 	if config.GetLoggingLevel() == "debug" {
 		kit.Logger.Info("slow query monitor enabled",
 			zap.Duration("threshold", slowQueryThreshold),
@@ -277,6 +281,7 @@ func InitDatabase() error {
 			&models.SystemConfig{},
 			&models.WebhookChannel{},
 			&models.WebhookDelivery{},
+			&models.ClientConfigNonce{},
 			// 验证与日志
 			&models.VerificationCode{},
 			&models.TrialRecord{},
@@ -338,10 +343,6 @@ func backfillMissingShopKeys() error {
 		}
 	}
 	return nil
-}
-
-func openDatabase() (*gorm.DB, error) {
-	return OpenDatabaseWithConfig(config.GetDatabaseConfig())
 }
 
 // ResolveDatabaseConfig resolves an explicit driver or probes the ordered auto mode.
@@ -597,7 +598,7 @@ func TestDatabaseConnection(dbCfg config.DatabaseConfig) error {
 	if err != nil {
 		return err
 	}
-	defer sqlDB.Close()
+	defer func() { _ = sqlDB.Close() }()
 	return sqlDB.Ping()
 }
 

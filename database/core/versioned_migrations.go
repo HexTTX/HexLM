@@ -195,13 +195,21 @@ func applyVersionedMigration(db *gorm.DB, migration VersionedMigration) error {
 }
 
 func skipAlreadyAppliedMigrationStatement(db *gorm.DB, migration VersionedMigration, statement string) bool {
-	if normalizeMigrationDriver(migration.Driver) != "mysql" {
-		return false
+	normalized := strings.ToLower(strings.Join(strings.Fields(statement), " "))
+	if migration.Version == 6 && normalizeMigrationDriver(migration.Driver) == "mysql" {
+		switch {
+		case strings.Contains(normalized, "create unique index idx_client_config_nonces_app_hash"):
+			return db.Migrator().HasIndex(&models.ClientConfigNonce{}, "idx_client_config_nonces_app_hash")
+		case strings.Contains(normalized, "create index idx_client_config_nonces_expires_at"):
+			return db.Migrator().HasIndex(&models.ClientConfigNonce{}, "idx_client_config_nonces_expires_at")
+		}
 	}
 
-	normalized := strings.ToLower(strings.Join(strings.Fields(statement), " "))
 	switch migration.Version {
 	case 2:
+		if normalizeMigrationDriver(migration.Driver) != "mysql" {
+			return false
+		}
 		switch {
 		case strings.Contains(normalized, "add column payment_no_unique"):
 			return db.Migrator().HasColumn(&models.Order{}, "payment_no_unique")
@@ -214,6 +222,17 @@ func skipAlreadyAppliedMigrationStatement(db *gorm.DB, migration VersionedMigrat
 			return db.Migrator().HasColumn(&models.WebhookDelivery{}, "claim_expires_at")
 		case strings.Contains(normalized, "create index idx_webhook_deliveries_claim_expires_at"):
 			return db.Migrator().HasIndex(&models.WebhookDelivery{}, "idx_webhook_deliveries_claim_expires_at")
+		}
+	case 4:
+		switch {
+		case strings.Contains(normalized, "add column sort_order"):
+			return db.Migrator().HasColumn(&models.App{}, "sort_order")
+		case strings.Contains(normalized, "create index idx_apps_user_sort_order"):
+			return db.Migrator().HasIndex(&models.App{}, "idx_apps_user_sort_order")
+		}
+	case 5:
+		if strings.Contains(normalized, "add column category") {
+			return db.Migrator().HasColumn(&models.AnnouncementTask{}, "category")
 		}
 	}
 	return false

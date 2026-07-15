@@ -40,7 +40,7 @@
 - SDK 按 `verify_interval` 做低频兜底校验，不固定 30 秒轮询 `/client/verify`。
 - SDK 对 `/client/access/decision` 采用事件触发，而不是固定轮询。
 - SQLite 使用 WAL、busy timeout、受控连接池和合理 cache size。
-- nonce 防重放使用专用内存 store，不挤占通用 session/user/app 缓存。
+- `/public/client/config` 的 nonce 防重放使用数据库唯一约束和 5 分钟过期清理，不依赖 Redis；其他客户端认证 nonce 仍使用专用缓存，不挤占通用 session/user/app 缓存。
 
 如果任一条件不成立，尤其是 SDK 固定轮询 verify/access decision，注册用户临界值应按 1,000-3,000 重新评估。
 
@@ -51,7 +51,7 @@
 - SQLite 单写者模型：突发登录、扣点、会话更新和结算会排队。
 - 单核 CPU：签名校验、JSON、GORM、日志和 TLS 共享同一个核心。
 - 1G 内存：缓存、连接、Go runtime、SQLite page cache 和前后端进程共同占用。
-- 内存缓存一致性：单实例可用，多实例不可共享 nonce、限流和 session 热状态。
+- 内存缓存一致性：除数据库保存的 `/public/client/config` nonce 外，单实例可用，多实例不可共享认证 nonce、限流和 session 热状态。
 
 ## 升级触发条件
 
@@ -66,7 +66,7 @@
 
 推荐升级顺序：
 
-1. 启用 Redis，承载 session、nonce、限流和热点缓存。
+1. 启用 Redis，承载 session、认证 nonce、限流和热点缓存；`/public/client/config` nonce 已由数据库跨实例保存。
 2. 把数据库迁移到 MySQL/PostgreSQL，避免 SQLite 写锁成为主瓶颈。
 3. 机器升级到至少 2C4G，并为数据库、Redis 和应用进程分别设置监控。
 
@@ -77,7 +77,7 @@
 - API P95/P99 延迟，按登录、心跳、verify、access decision、扣点分组。
 - SQLite locked/busy 错误、慢查询次数和写事务耗时。
 - `GetMemoryCachePressureStats` 暴露的通用缓存压力。
-- `GetNonceStoreStats` 暴露的 nonce store 使用率。
+- 数据库中 `client_config_nonces` 的过期记录清理耗时和积压；`GetNonceStoreStats` 仅反映其他客户端认证 nonce store 使用率。
 - 在线 session 数、每分钟心跳数、每分钟登录数。
 - CPU、RSS、磁盘 I/O 和可用内存。
 
@@ -89,7 +89,7 @@ SQLite 轻量模式启动后会定期采集 `runtime.sqlite_capacity` 指标并�
 | --- | ---: | --- | --- |
 | `online_sessions` | 800 | `status = online` 的 session 行数接近轻量模式上限 | 检查 SDK 心跳间隔、登录峰值和陈旧 session 清理 |
 | `due_settlements` | 500 | 时间计费 session 的待结算行数开始积压 | 检查结算调度器、SQLite busy/locked 和写事务耗时 |
-| `memory_cache_usage` | 80% | 通用内存缓存接近 LRU 淘汰压力线 | 启用 Redis，或降低热点缓存/nonce/会话状态对内存的占用 |
+| `memory_cache_usage` | 80% | 通用内存缓存接近 LRU 淘汰压力线 | 启用 Redis，或降低热点缓存、认证 nonce、会话状态对内存的占用 |
 
 这些告警不是硬性熔断。它们表示轻量部署已经进入需要观察或升级的区间：短时触发可先确认业务峰值；持续触发应按“升级触发条件”规划 Redis、外部数据库或更高规格机器。
 

@@ -74,7 +74,7 @@ func ValidateSecretKey() error {
 
 // InitDataDirectories 初始化数据目录
 func InitDataDirectories() error {
-	return os.MkdirAll(config.GetDataDir(), 0755)
+	return os.MkdirAll(config.GetDataDir(), 0750)
 }
 
 // InitKeyPair 初始化 RSA 密钥对

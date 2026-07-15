@@ -3,10 +3,12 @@ package core
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"hexlm/database/models"
 
 	"github.com/glebarez/sqlite"
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 )
@@ -14,8 +16,15 @@ import (
 func setupVersionedMigrationTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
 
-	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
+	// A unique database name keeps repeated test runs from reusing a shared
+	// in-memory SQLite database left alive by another connection pool.
+	db, err := gorm.Open(sqlite.Open("file:versioned-migrations-"+strings.ReplaceAll(uuid.NewString(), "-", "")+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
+	t.Cleanup(func() {
+		sqlDB, dbErr := db.DB()
+		require.NoError(t, dbErr)
+		require.NoError(t, sqlDB.Close())
+	})
 	return db
 }
 
@@ -49,7 +58,7 @@ func TestApplyVersionedMigrationsCreatesBaseline(t *testing.T) {
 
 	var records []SchemaMigration
 	require.NoError(t, db.Order("version ASC").Find(&records).Error)
-	require.Len(t, records, 5)
+	require.Len(t, records, 6)
 	require.EqualValues(t, 1, records[0].Version)
 	require.Equal(t, "baseline", records[0].Name)
 	require.NotEmpty(t, records[0].Checksum)
@@ -66,6 +75,11 @@ func TestApplyVersionedMigrationsCreatesBaseline(t *testing.T) {
 	require.Equal(t, "app_sort_order", records[3].Name)
 	require.EqualValues(t, 5, records[4].Version)
 	require.Equal(t, "announcement_task_category", records[4].Name)
+	require.EqualValues(t, 6, records[5].Version)
+	require.Equal(t, "client_config_nonces", records[5].Name)
+	require.True(t, db.Migrator().HasTable(&models.ClientConfigNonce{}))
+	require.True(t, db.Migrator().HasIndex(&models.ClientConfigNonce{}, "idx_client_config_nonces_app_hash"))
+	require.True(t, db.Migrator().HasIndex(&models.ClientConfigNonce{}, "idx_client_config_nonces_expires_at"))
 }
 
 func TestApplyVersionedMigrationsAddsWebhookDeliveryClaimExpiryToLegacyTable(t *testing.T) {
@@ -121,6 +135,78 @@ func TestMySQLWebhookMigrationSkipsAlreadyAppliedDDLAfterPartialFailure(t *testi
 	migration := VersionedMigration{Driver: "mysql", Version: 3, Name: "webhook_delivery_claim_expires_at"}
 	require.True(t, skipAlreadyAppliedMigrationStatement(db, migration, "ALTER TABLE webhook_deliveries ADD COLUMN claim_expires_at DATETIME NULL"))
 	require.True(t, skipAlreadyAppliedMigrationStatement(db, migration, "CREATE INDEX idx_webhook_deliveries_claim_expires_at ON webhook_deliveries(claim_expires_at)"))
+}
+
+func TestMySQLClientConfigNonceMigrationSkipsAutoMigratedIndexes(t *testing.T) {
+	db := setupVersionedMigrationTestDB(t)
+	require.NoError(t, db.AutoMigrate(&models.ClientConfigNonce{}))
+
+	migration := VersionedMigration{Driver: "mysql", Version: 6, Name: "client_config_nonces"}
+	require.True(t, skipAlreadyAppliedMigrationStatement(db, migration, "CREATE UNIQUE INDEX idx_client_config_nonces_app_hash ON client_config_nonces(app_id, nonce_hash)"))
+	require.True(t, skipAlreadyAppliedMigrationStatement(db, migration, "CREATE INDEX idx_client_config_nonces_expires_at ON client_config_nonces(expires_at)"))
+}
+
+func TestVersionedMigrationsSkipColumnsAlreadyCreatedByCurrentModels(t *testing.T) {
+	db := setupVersionedMigrationTestDB(t)
+	require.NoError(t, db.AutoMigrate(
+		&models.WebhookDelivery{},
+		&models.App{},
+		&models.AnnouncementTask{},
+	))
+
+	testCases := []struct {
+		name      string
+		migration VersionedMigration
+		statement string
+	}{
+		{
+			name:      "postgres webhook claim expiry",
+			migration: VersionedMigration{Driver: "postgres", Version: 3, Name: "webhook_delivery_claim_expires_at"},
+			statement: "ALTER TABLE webhook_deliveries ADD COLUMN claim_expires_at TIMESTAMP WITH TIME ZONE",
+		},
+		{
+			name:      "mysql app sort order",
+			migration: VersionedMigration{Driver: "mysql", Version: 4, Name: "app_sort_order"},
+			statement: "ALTER TABLE apps ADD COLUMN sort_order INT NOT NULL DEFAULT 0",
+		},
+		{
+			name:      "postgres announcement task category",
+			migration: VersionedMigration{Driver: "postgres", Version: 5, Name: "announcement_task_category"},
+			statement: "ALTER TABLE announcement_tasks ADD COLUMN category VARCHAR(20) NOT NULL DEFAULT 'user'",
+		},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			require.True(t, skipAlreadyAppliedMigrationStatement(db, testCase.migration, testCase.statement))
+		})
+	}
+}
+
+func TestMySQLClientConfigNonceMigrationAddsMissingIndexesToExistingTable(t *testing.T) {
+	db := setupVersionedMigrationTestDB(t)
+	require.NoError(t, db.AutoMigrate(&SchemaMigration{}))
+	require.NoError(t, db.Exec(`CREATE TABLE client_config_nonces (
+		id VARCHAR(36) PRIMARY KEY,
+		app_id VARCHAR(36) NOT NULL,
+		nonce_hash CHAR(64) NOT NULL,
+		expires_at DATETIME NOT NULL,
+		created_at DATETIME NOT NULL
+	)`).Error)
+
+	migrations, err := LoadVersionedMigrations("mysql")
+	require.NoError(t, err)
+	require.NoError(t, applyVersionedMigration(db, migrations[5]))
+	require.True(t, db.Migrator().HasIndex(&models.ClientConfigNonce{}, "idx_client_config_nonces_app_hash"))
+	require.True(t, db.Migrator().HasIndex(&models.ClientConfigNonce{}, "idx_client_config_nonces_expires_at"))
+
+	now := time.Now().UTC()
+	require.NoError(t, db.Create(&models.ClientConfigNonce{AppID: "app-mysql-migration", NonceHash: "hash", ExpiresAt: now, CreatedAt: now}).Error)
+	require.Error(t, db.Create(&models.ClientConfigNonce{AppID: "app-mysql-migration", NonceHash: "hash", ExpiresAt: now, CreatedAt: now}).Error)
+
+	var applied int64
+	require.NoError(t, db.Model(&SchemaMigration{}).Where("version = ?", 6).Count(&applied).Error)
+	require.EqualValues(t, 1, applied)
 }
 
 func TestApplyVersionedMigrationsAddsUniqueOrderPaymentNoIndex(t *testing.T) {
@@ -190,7 +276,7 @@ func TestCheckVersionedMigrationStatusDetectsChecksumMismatch(t *testing.T) {
 func TestLoadVersionedMigrationsSupportsMySQLBaseline(t *testing.T) {
 	migrations, err := LoadVersionedMigrations("mysql")
 	require.NoError(t, err)
-	require.Len(t, migrations, 5)
+	require.Len(t, migrations, 6)
 	require.EqualValues(t, 1, migrations[0].Version)
 	require.Equal(t, "baseline", migrations[0].Name)
 	require.Equal(t, "mysql", migrations[0].Driver)
@@ -203,13 +289,15 @@ func TestLoadVersionedMigrationsSupportsMySQLBaseline(t *testing.T) {
 	require.Equal(t, "app_sort_order", migrations[3].Name)
 	require.EqualValues(t, 5, migrations[4].Version)
 	require.Equal(t, "announcement_task_category", migrations[4].Name)
+	require.EqualValues(t, 6, migrations[5].Version)
+	require.Equal(t, "client_config_nonces", migrations[5].Name)
 	require.Equal(t, "mysql", migrations[2].Driver)
 }
 
 func TestLoadVersionedMigrationsSupportsPostgresBaseline(t *testing.T) {
 	migrations, err := LoadVersionedMigrations("postgresql")
 	require.NoError(t, err)
-	require.Len(t, migrations, 5)
+	require.Len(t, migrations, 6)
 	require.EqualValues(t, 1, migrations[0].Version)
 	require.Equal(t, "baseline", migrations[0].Name)
 	require.Equal(t, "postgres", migrations[0].Driver)
@@ -222,7 +310,24 @@ func TestLoadVersionedMigrationsSupportsPostgresBaseline(t *testing.T) {
 	require.Equal(t, "app_sort_order", migrations[3].Name)
 	require.EqualValues(t, 5, migrations[4].Version)
 	require.Equal(t, "announcement_task_category", migrations[4].Name)
+	require.EqualValues(t, 6, migrations[5].Version)
+	require.Equal(t, "client_config_nonces", migrations[5].Name)
 	require.Equal(t, "postgres", migrations[2].Driver)
+}
+
+func TestClientConfigNonceMigrationResourcesDefineRecoveryIndexes(t *testing.T) {
+	for _, driver := range []string{"sqlite", "mysql", "postgres"} {
+		t.Run(driver, func(t *testing.T) {
+			migrations, err := LoadVersionedMigrations(driver)
+			require.NoError(t, err)
+			sql := migrations[5].SQL
+			require.Contains(t, sql, "CREATE TABLE IF NOT EXISTS client_config_nonces")
+			require.Contains(t, sql, "CREATE UNIQUE INDEX")
+			require.Contains(t, sql, "idx_client_config_nonces_app_hash")
+			require.Contains(t, sql, "CREATE INDEX")
+			require.Contains(t, sql, "idx_client_config_nonces_expires_at")
+		})
+	}
 }
 
 func TestSplitMigrationStatementsIgnoresLineComments(t *testing.T) {

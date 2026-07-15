@@ -28,6 +28,7 @@ var appSchedulers = []appScheduler{
 	{name: "refund_retry", start: services.StartRefundRetryScheduler},
 	{name: "cloud_push", start: services.StartCloudPushScheduler},
 	{name: "system_webhook_delivery", start: func() { services.StartSystemWebhookDeliveryScheduler(core.DB) }},
+	{name: "client_config_nonce_cleanup", start: func() { middleware.StartClientConfigNonceCleanupTask(core.DB) }},
 	{name: "health_check", start: services.StartHealthCheckScheduler},
 	{name: "reconciliation", start: services.StartReconciliationScheduler},
 	{name: "wxpay_platform_cert", start: func() { wxpay.StartPlatformCertScheduler() }},

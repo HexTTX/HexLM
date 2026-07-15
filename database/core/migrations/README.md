@@ -37,6 +37,10 @@ runs once and is recorded in `schema_migrations`.
    **before** starting the new binary. Startup only checks (does not apply)
    versioned migrations and warns if any are pending.
 
+Local tests validate embedded migration resources and SQLite behavior. Running
+the equivalent `dbmigrate` flow against real MySQL and PostgreSQL remains a
+deployment-environment gate before release.
+
 ### Data backfill or one-shot transform
 
 Use a versioned SQL migration for the data change, or a startup migration in
@@ -54,6 +58,9 @@ Upgrade Flow). Backups are best-effort and never block startup.
 
 `migrations/<driver>/000001_baseline.sql` captures the initial schema.
 `000002_unique_order_payment_no.sql` is the first incremental migration and is
-present for SQLite, MySQL, and PostgreSQL. Add the next `000003_*.sql` when a
-new destructive or constraint migration is needed, keeping the sequence and
-checksums aligned across supported drivers.
+present for SQLite, MySQL, and PostgreSQL. The current latest migration is
+`000006_client_config_nonces.sql`, which adds the `client_config_nonces` table,
+its composite `(app_id, nonce_hash)` unique index, and the expiration index for
+replay-protection cleanup. Add `000007_*.sql` for the next destructive or
+constraint migration, keeping the sequence and checksums aligned across
+supported drivers.
