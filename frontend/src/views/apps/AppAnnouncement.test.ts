@@ -383,10 +383,11 @@ describe('AppAnnouncement', () => {
     await exactButtonByText(wrapper, '设置定时').trigger('click')
     await flushPromises()
 
-    expect(mockedApiPost).toHaveBeenCalledWith('announcements', expect.objectContaining({
+    expect(mockedApiPost).toHaveBeenCalledWith('/announcements/tasks', expect.objectContaining({
       app_id: 'app-1',
       title: '测试公告',
-      expires_at: '2026-05-18T10:30'
+      scheduled_at: '2026-05-18T10:30',
+      category: 'user'
     }))
     expect(mockedApiGet).toHaveBeenCalledWith('/apps/app-1/announcements/tasks')
     expect(toast.success).toHaveBeenCalledWith('已添加到任务队列')
@@ -459,7 +460,8 @@ describe('AppAnnouncement', () => {
     await sendTask.findAll('button').filter(item => item.text().trim() === '')[0]!.trigger('click')
     await flushPromises()
     expect(mockedApiPost).toHaveBeenCalledWith('/announcements/tasks/task-4/send')
-    expect(toast.processing).toHaveBeenCalledWith('开始发送...')
+    expect(toast.success).toHaveBeenCalledWith('"立即发送任务" 发送完成')
+    expect(mockedApiGet).toHaveBeenCalledWith('/apps/app-1/announcements/tasks')
 
     const pendingTask = cardByText(wrapper, '定时维护', '等待中')
     await pendingTask.findAll('button').filter(item => item.text().trim() === '')[1]!.trigger('click')
@@ -486,14 +488,14 @@ describe('AppAnnouncement', () => {
     expect(toast.disabled).toHaveBeenCalledWith('任务已取消')
   })
 
-  it('clears active task polling when unmounted', async () => {
+  it('clears the countdown timer when unmounted', async () => {
     const wrapper = await mountAppAnnouncement()
 
     const sendTask = cardByText(wrapper, '立即发送任务', '等待中')
     await sendTask.findAll('button').filter(item => item.text().trim() === '')[0]!.trigger('click')
     await flushPromises()
 
-    expect(vi.getTimerCount()).toBeGreaterThan(1)
+    expect(vi.getTimerCount()).toBeGreaterThan(0)
 
     wrapper.unmount()
 

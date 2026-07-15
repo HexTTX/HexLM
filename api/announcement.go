@@ -70,6 +70,7 @@ type CreateAnnouncementRequest struct {
 	AppID         string `json:"app_id" binding:"required"`
 	Title         string `json:"title" binding:"required"`
 	Content       string `json:"content"`
+	Category      string `json:"category"`
 	Type          string `json:"type"`
 	Priority      int    `json:"priority"`
 	Status        string `json:"status"`
@@ -102,6 +103,7 @@ func CreateAnnouncement(c *gin.Context) {
 		AppID:         req.AppID,
 		Title:         req.Title,
 		Content:       req.Content,
+		Category:      req.Category,
 		Type:          req.Type,
 		Priority:      req.Priority,
 		Status:        req.Status,
@@ -115,6 +117,9 @@ func CreateAnnouncement(c *gin.Context) {
 
 	if item.Type == "" {
 		item.Type = models.AnnouncementTypePopup
+	}
+	if item.Category == "" {
+		item.Category = "user"
 	}
 	if item.Status == "" {
 		item.Status = models.AnnouncementStatusDraft
@@ -386,6 +391,7 @@ func CreateAnnouncementTask(c *gin.Context) {
 		AppID         string `json:"app_id" binding:"required"`
 		Title         string `json:"title" binding:"required"`
 		Content       string `json:"content"`
+		Category      string `json:"category"`
 		Type          string `json:"type"`
 		Target        string `json:"target"`
 		TargetVersion string `json:"target_version"`
@@ -417,6 +423,7 @@ func CreateAnnouncementTask(c *gin.Context) {
 		AppID:         req.AppID,
 		Title:         req.Title,
 		Content:       req.Content,
+		Category:      req.Category,
 		Type:          req.Type,
 		Target:        req.Target,
 		TargetVersion: req.TargetVersion,
@@ -426,6 +433,9 @@ func CreateAnnouncementTask(c *gin.Context) {
 
 	if task.Type == "" {
 		task.Type = "popup"
+	}
+	if task.Category == "" {
+		task.Category = "user"
 	}
 	if task.Target == "" {
 		task.Target = "all"

@@ -98,8 +98,9 @@ type AnnouncementTask struct {
 	AppID string `gorm:"index;not null;type:varchar(36)" json:"app_id"`
 
 	// 公告内容
-	Title   string `gorm:"size:200;not null" json:"title"`
-	Content string `gorm:"type:text" json:"content"`
+	Title    string `gorm:"size:200;not null" json:"title"`
+	Content  string `gorm:"type:text" json:"content"`
+	Category string `gorm:"size:20;default:'user'" json:"category"`
 
 	// 类型: popup(弹窗), banner(横幅), startup(启动)
 	Type string `gorm:"size:20;default:'popup'" json:"type"`

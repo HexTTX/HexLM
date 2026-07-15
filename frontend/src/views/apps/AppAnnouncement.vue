@@ -255,7 +255,6 @@ const loadScheduledTasks = async () => {
 
 const now = ref(new Date());
 let timerInterval: SafeIntervalHandle | null = null;
-const taskPollIntervals = new Set<SafeIntervalHandle>();
 
 // 计算倒计时
 const getCountdown = (scheduledAt: string) => {
@@ -322,39 +321,11 @@ const retryTask = async (task: ScheduledTask) => {
 const sendNow = async (task: ScheduledTask) => {
     try {
         await api.post(`/announcements/tasks/${task.id}/send`);
-        task.status = 'sending';
-        task.progress = 0;
-        toast.processing('开始发送...');
-        // 轮询进度
-        const stopTaskPolling = (pollProgress: SafeIntervalHandle) => {
-            clearSafeInterval(pollProgress);
-            taskPollIntervals.delete(pollProgress);
-        };
-
-        const pollProgress = setSafeInterval(async () => {
-            try {
-                const res = await api.get(`/announcements/tasks/${task.id}`);
-                task.progress = res.data.progress || 0;
-                task.status = res.data.status;
-                if (task.status === 'completed' || task.status === 'failed') {
-                    stopTaskPolling(pollProgress);
-                    if (task.status === 'completed') {
-                        toast.success(`"${task.title}" 发送完成`);
-                    }
-                }
-            } catch {
-                stopTaskPolling(pollProgress);
-            }
-        }, 1000);
-        taskPollIntervals.add(pollProgress);
+        await Promise.all([loadScheduledTasks(), loadAnnouncements()]);
+        toast.success(`"${task.title}" 发送完成`);
     } catch (err) {
         toast.error('发送失败');
     }
-};
-
-const stopAllTaskPolling = () => {
-    taskPollIntervals.forEach(intervalId => clearSafeInterval(intervalId));
-    taskPollIntervals.clear();
 };
 
 // 统计数据
@@ -529,31 +500,35 @@ const handleSendAnnouncement = async () => {
     announcementSending.value = true;
 
     try {
-        // 映射前端字段到后端期望的字段
-        const payload = {
-            app_id: app.value.app_id,
-            title: announcementForm.value.title,
-            content: announcementForm.value.content,
-            category: announcementForm.value.category,
-            target_users: announcementForm.value.target,
-            target_version: announcementForm.value.target_version || '',
-            priority: 1,
-            status: 'published',
-            pinned: false,
-            expires_at: announcementForm.value.send_mode === 'scheduled' ? announcementForm.value.scheduled_at : '',
-            trigger_type: announcementForm.value.send_mode === 'trigger' ? announcementForm.value.trigger_type : '',
-            trigger_value: announcementForm.value.trigger_value || 0,
-            idle_minutes: announcementForm.value.idle_minutes || 0
-        };
-
-        await api.post('announcements', payload);
-
         if (announcementForm.value.send_mode === 'scheduled') {
-            // 定时发送 -> 刷新任务队列
+            await api.post('/announcements/tasks', {
+                app_id: app.value.app_id,
+                title: announcementForm.value.title,
+                content: announcementForm.value.content,
+                category: announcementForm.value.category,
+                target: announcementForm.value.target,
+                target_version: announcementForm.value.target_version || '',
+                scheduled_at: announcementForm.value.scheduled_at,
+            });
             await loadScheduledTasks();
             toast.success('已添加到任务队列');
             announcementTab.value = 'queue';
         } else {
+            await api.post('announcements', {
+                app_id: app.value.app_id,
+                title: announcementForm.value.title,
+                content: announcementForm.value.content,
+                category: announcementForm.value.category,
+                target_users: announcementForm.value.target,
+                target_version: announcementForm.value.target_version || '',
+                priority: 1,
+                status: 'published',
+                pinned: false,
+                expires_at: '',
+                trigger_type: announcementForm.value.send_mode === 'trigger' ? announcementForm.value.trigger_type : '',
+                trigger_value: announcementForm.value.trigger_value || 0,
+                idle_minutes: announcementForm.value.idle_minutes || 0,
+            });
             // 立即发送或触发发送 -> 刷新历史
             await loadAnnouncements();
             if (announcementForm.value.send_mode === 'now') {
@@ -585,7 +560,6 @@ onUnmounted(() => {
         clearSafeInterval(timerInterval);
         timerInterval = null;
     }
-    stopAllTaskPolling();
 });
 </script>
 

@@ -247,3 +247,25 @@ func TestAnnouncementServiceExecuteTaskCountsTargetsAndCreatesAnnouncement(t *te
 	require.NoError(t, db.Where("app_id = ? AND status = ?", "app-1", models.AnnouncementStatusPublished).Find(&announcements).Error)
 	require.Len(t, announcements, 3)
 }
+
+func TestAnnouncementServiceExecuteTaskPreservesCategory(t *testing.T) {
+	db := setupAnnouncementServiceTestDB(t)
+	service := NewAnnouncementService(db)
+	task := &models.AnnouncementTask{
+		TaskID:   "task-category",
+		UserID:   "owner",
+		AppID:    "app-1",
+		Title:    "System notice",
+		Content:  "Maintenance",
+		Category: "system",
+		Target:   "all",
+		Type:     models.AnnouncementTypePopup,
+	}
+
+	_, err := service.ExecuteAnnouncementTask(task, time.Now())
+	require.NoError(t, err)
+
+	var announcement models.Announcement
+	require.NoError(t, db.Where("title = ?", task.Title).First(&announcement).Error)
+	require.Equal(t, "system", announcement.Category)
+}

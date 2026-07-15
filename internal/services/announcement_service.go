@@ -328,6 +328,7 @@ func (s *AnnouncementService) ExecuteAnnouncementTask(task *models.AnnouncementT
 		UserID:      task.UserID,
 		Title:       task.Title,
 		Content:     task.Content,
+		Category:    task.Category,
 		Type:        task.Type,
 		Priority:    1,
 		Status:      models.AnnouncementStatusPublished,
