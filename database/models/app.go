@@ -18,9 +18,9 @@ type App struct {
 	UpdatedAt time.Time      `gorm:"column:updated_at" json:"updated_at"`
 	DeletedAt gorm.DeletedAt `gorm:"index;column:deleted_at" json:"-"`
 
-	Name        string  `gorm:"index:idx_app_name;size:100;not null;column:name" json:"name"`
-	Description string  `gorm:"size:255;column:description" json:"description"`
-	Icon        string  `gorm:"type:text;column:icon" json:"icon"`
+	Name          string  `gorm:"index:idx_app_name;size:100;not null;column:name" json:"name"`
+	Description   string  `gorm:"size:255;column:description" json:"description"`
+	Icon          string  `gorm:"type:text;column:icon" json:"icon"`
 	ShopKey       *string `gorm:"uniqueIndex;size:32;column:shop_key" json:"shop_key"`
 	LegacyShopKey *string `gorm:"uniqueIndex;size:32;column:legacy_shop_key" json:"legacy_shop_key,omitempty"`
 
@@ -111,6 +111,7 @@ type App struct {
 	MinVersion  string `gorm:"default:'1.0.0';size:20;column:min_version" json:"min_version"`
 	ForceUpdate bool   `gorm:"default:false;column:force_update" json:"force_update"`
 	Status      string `gorm:"index:idx_app_user_status,priority:2;default:'active';size:20;column:status" json:"status"`
+	SortOrder   int    `gorm:"default:0;column:sort_order" json:"sort_order"`
 }
 
 // TableName 指定表名

@@ -19,6 +19,7 @@ func registerAdminRoutes(r *gin.Engine) {
 	{
 		appGroup.GET("", api.GetApps)
 		appGroup.POST("", middleware.GlobalRateLimitMiddleware(1*time.Second, 100), api.CreateApp)
+		appGroup.POST("/sort", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.SortApps)
 		appGroup.GET("/:id", api.GetAppInfo)
 		appGroup.PUT("/:id", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.UpdateAppInfo)
 		appGroup.PUT("/:id/shop-alias", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.UpdateAppShopAlias)

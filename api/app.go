@@ -421,6 +421,45 @@ func GetApps(c *gin.Context) {
 	c.JSON(http.StatusOK, result)
 }
 
+// SortApps updates the display order of the current administrator's apps.
+func SortApps(c *gin.Context) {
+	var req struct {
+		Orders []struct {
+			ID        string `json:"id"`
+			SortOrder int    `json:"sort_order"`
+		} `json:"orders" binding:"required,min=1"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "排序参数无效"})
+		return
+	}
+
+	userID, err := getUserID(c)
+	if err != nil {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "鉴权失败"})
+		return
+	}
+	orders := make([]services.AppSortOrder, 0, len(req.Orders))
+	for _, order := range req.Orders {
+		orders = append(orders, services.AppSortOrder{AppID: order.ID, SortOrder: order.SortOrder})
+	}
+	if err := serviceProvider().AdminApp().SortApps(userID, orders); err != nil {
+		if errors.Is(err, services.ErrInvalidAppSort) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "排序参数无效或包含无权应用"})
+			return
+		}
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "保存排序失败"})
+		return
+	}
+
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		Module: "app",
+		Action: "sort",
+		Detail: "更新应用排序",
+	})
+	c.JSON(http.StatusOK, gin.H{"message": "排序更新成功"})
+}
+
 // getOnlineCount 获取应用的在线人数
 func getOnlineCount(appID string, heartbeatInterval int) int64 {
 	count, err := serviceProvider().AdminApp().GetOnlineCount(appID, heartbeatInterval)

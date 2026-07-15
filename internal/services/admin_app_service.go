@@ -9,6 +9,13 @@ import (
 	"gorm.io/gorm"
 )
 
+var ErrInvalidAppSort = errors.New("invalid app sort order")
+
+type AppSortOrder struct {
+	AppID     string
+	SortOrder int
+}
+
 var (
 	ErrInvalidShopAlias = errors.New("invalid shop alias")
 	ErrShopAliasTaken   = errors.New("shop alias already taken")
@@ -103,7 +110,7 @@ func (s *AdminAppService) AppExists(appID string) (bool, error) {
 // ListAppsForUser 列出当前管理员的应用。
 func (s *AdminAppService) ListAppsForUser(userID string) ([]models.App, error) {
 	var apps []models.App
-	if err := s.db.Where("user_id = ?", userID).Order("created_at desc").Find(&apps).Error; err != nil {
+	if err := s.db.Where("user_id = ?", userID).Order("sort_order asc, created_at desc").Find(&apps).Error; err != nil {
 		return nil, err
 	}
 	if err := s.applyLatestVersions(apps); err != nil {
@@ -115,6 +122,37 @@ func (s *AdminAppService) ListAppsForUser(userID string) ([]models.App, error) {
 		}
 	}
 	return apps, nil
+}
+
+// SortApps updates the persisted display order for all requested apps.
+func (s *AdminAppService) SortApps(userID string, orders []AppSortOrder) error {
+	if userID == "" || len(orders) == 0 {
+		return ErrInvalidAppSort
+	}
+
+	seen := make(map[string]struct{}, len(orders))
+	return s.db.Transaction(func(tx *gorm.DB) error {
+		for _, order := range orders {
+			if order.AppID == "" {
+				return ErrInvalidAppSort
+			}
+			if _, exists := seen[order.AppID]; exists {
+				return ErrInvalidAppSort
+			}
+			seen[order.AppID] = struct{}{}
+
+			result := tx.Model(&models.App{}).
+				Where("app_id = ? AND user_id = ?", order.AppID, userID).
+				Update("sort_order", order.SortOrder)
+			if result.Error != nil {
+				return result.Error
+			}
+			if result.RowsAffected != 1 {
+				return ErrInvalidAppSort
+			}
+		}
+		return nil
+	})
 }
 
 func (s *AdminAppService) applyLatestVersions(apps []models.App) error {

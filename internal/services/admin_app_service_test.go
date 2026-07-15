@@ -205,6 +205,29 @@ func TestAdminAppServiceListAndStats(t *testing.T) {
 	require.Equal(t, int64(1), online)
 }
 
+func TestAdminAppServiceSortAppsForUser(t *testing.T) {
+	db := setupAdminAppServiceTestDB(t)
+	service := NewAdminAppService(db)
+	require.NoError(t, db.Create(&[]models.App{
+		{AppID: "sort-app-1", UserID: "sort-owner", Name: "First", SortOrder: 0},
+		{AppID: "sort-app-2", UserID: "sort-owner", Name: "Second", SortOrder: 1},
+		{AppID: "sort-other", UserID: "other-owner", Name: "Other", SortOrder: 0},
+	}).Error)
+
+	err := service.SortApps("sort-owner", []AppSortOrder{
+		{AppID: "sort-app-2", SortOrder: 0},
+		{AppID: "sort-app-1", SortOrder: 1},
+	})
+	require.NoError(t, err)
+
+	apps, err := service.ListAppsForUser("sort-owner")
+	require.NoError(t, err)
+	require.Equal(t, []string{"sort-app-2", "sort-app-1"}, []string{apps[0].AppID, apps[1].AppID})
+
+	err = service.SortApps("sort-owner", []AppSortOrder{{AppID: "sort-other", SortOrder: 0}})
+	require.Error(t, err)
+}
+
 func TestAdminAppServiceListAppsUsesLatestReleasedVersion(t *testing.T) {
 	db := setupAdminAppServiceTestDB(t)
 	service := NewAdminAppService(db)
