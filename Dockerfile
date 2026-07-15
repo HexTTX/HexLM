@@ -21,7 +21,7 @@ RUN CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH:-amd64} go build -trimpath -ldf
 	&& CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH:-amd64} go build -trimpath -ldflags="-s -w" -o /out/dbmigrate ./internal/tools/dbmigrate
 
 FROM alpine:3.22 AS runtime
-RUN apk add --no-cache ca-certificates tzdata \
+RUN apk add --no-cache ca-certificates=20260611-r0 tzdata=2026c-r0 \
 	&& addgroup -S hexlm \
 	&& adduser -S -G hexlm -h /app hexlm
 
