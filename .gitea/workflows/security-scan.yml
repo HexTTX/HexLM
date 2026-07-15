@@ -27,14 +27,7 @@ jobs:
       - name: Scan Go modules
         shell: bash
         run: |
-          mapfile -t go_dirs < <(
-            git ls-files -- '*.go' ':(exclude)sdk/go/**' ':(exclude)docs/casdoor/**' |
-              while IFS= read -r file; do
-                dir=${file%/*}
-                printf '%s\n' "${dir:-.}"
-              done | sort -u
-          )
-          golangci-lint run "${go_dirs[@]}"
+          golangci-lint run ./...
           gosec ./...
           govulncheck ./...
 
