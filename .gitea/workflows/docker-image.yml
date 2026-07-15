@@ -1,0 +1,115 @@
+name: Docker Image
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version_source:
+        description: 'Version source for manual runs'
+        required: true
+        default: current
+        type: choice
+        options:
+          - current
+          - custom
+      version:
+        description: 'Custom version, for example X.Y.Z (v prefix is allowed)'
+        required: false
+        type: string
+
+concurrency:
+  group: docker-image-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  REGISTRY: git.07long.top:7700
+  IMAGE_NAME: hexttx/hexlm
+
+jobs:
+  docker:
+    name: Build and Publish
+    runs-on: security
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Log in to registry
+        shell: bash
+        env:
+          GITEA_REGISTRY_USER: ${{ secrets.GITEA_REGISTRY_USER }}
+          GITEA_REGISTRY_TOKEN: ${{ secrets.GITEA_REGISTRY_TOKEN }}
+        run: |
+          set -euo pipefail
+
+          if [[ -z "$GITEA_REGISTRY_USER" || -z "$GITEA_REGISTRY_TOKEN" ]]; then
+            echo "GITEA_REGISTRY_USER and GITEA_REGISTRY_TOKEN are required."
+            exit 1
+          fi
+
+          printf '%s' "$GITEA_REGISTRY_TOKEN" | docker login "$REGISTRY" --username "$GITEA_REGISTRY_USER" --password-stdin
+
+      - name: Resolve image version
+        id: version
+        shell: bash
+        env:
+          VERSION_SOURCE: ${{ inputs.version_source || '' }}
+          CUSTOM_VERSION: ${{ inputs.version || '' }}
+        run: |
+          set -euo pipefail
+
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            raw_version="${GITHUB_REF_NAME}"
+          elif [[ -z "$VERSION_SOURCE" || "$VERSION_SOURCE" == "current" ]]; then
+            raw_version="$(sed -nE 's/.*Version[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' api/system_about.go | head -n 1)"
+          elif [[ "$VERSION_SOURCE" == "custom" ]]; then
+            raw_version="$CUSTOM_VERSION"
+          else
+            echo "version_source must be current or custom"
+            exit 1
+          fi
+
+          if [[ -z "$raw_version" ]]; then
+            echo "Version is empty. Use version_source=current or provide a custom version."
+            exit 1
+          fi
+
+          version="${raw_version#v}"
+
+          if [[ ! "$version" =~ ^[0-9]+(\.[0-9]+){2}(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "Version must look like X.Y.Z"
+            exit 1
+          fi
+
+          echo "VERSION=${version}" >> "$GITHUB_ENV"
+          echo "SEMVER_REF=v${version}" >> "$GITHUB_ENV"
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          echo "semver_ref=v${version}" >> "$GITHUB_OUTPUT"
+          echo "Resolved image version: ${version}"
+
+      - name: Build and push Docker image
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          image="${REGISTRY}/${IMAGE_NAME}"
+          minor_version="${VERSION%.*}"
+          revision="$(git rev-parse HEAD)"
+          builder="hexlm-${GITHUB_RUN_ID}"
+
+          docker buildx create --name "$builder" --driver docker-container --use
+          trap 'docker buildx rm "$builder" >/dev/null 2>&1 || true' EXIT
+          docker buildx inspect --bootstrap
+          docker buildx build \
+            --file ./Dockerfile \
+            --platform linux/amd64,linux/arm64 \
+            --push \
+            --provenance=false \
+            --tag "${image}:${VERSION}" \
+            --tag "${image}:${minor_version}" \
+            --tag "${image}:latest" \
+            --label "org.opencontainers.image.revision=${revision}" \
+            --label "org.opencontainers.image.version=${VERSION}" \
+            .
