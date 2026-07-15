@@ -1,6 +1,7 @@
 package core
 
 import (
+	"math"
 	"runtime"
 	"sync"
 	"sync/atomic"
@@ -165,7 +166,7 @@ func (m *LoadMonitor) Calculate() {
 	// 更新内存使用
 	var memStats runtime.MemStats
 	runtime.ReadMemStats(&memStats)
-	m.memoryUsageBytes = int64(memStats.Alloc)
+	m.memoryUsageBytes = saturatingUint64ToInt64(memStats.Alloc)
 
 	// 更新请求历史
 	rps := atomic.SwapInt64(&m.requestsPerSec, 0)
@@ -221,6 +222,13 @@ func (m *LoadMonitor) Calculate() {
 
 	m.currentLevel = level
 	m.lastCalculation = time.Now()
+}
+
+func saturatingUint64ToInt64(value uint64) int64 {
+	if value > math.MaxInt64 {
+		return math.MaxInt64
+	}
+	return int64(value)
 }
 
 // GetLoadLevel 获取当前负载级别

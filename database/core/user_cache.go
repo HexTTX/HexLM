@@ -60,7 +60,7 @@ func GetUserInfoBatch(userIDs []string) (map[string]*models.LicenseUser, error) 
 			if Cache != nil {
 				cacheKey := UserCachePrefix + users[i].UserID
 				if data, err := json.Marshal(users[i]); err == nil {
-					Cache.Set(cacheKey, string(data), UserCacheTTL)
+					cacheSetBestEffort(cacheKey, string(data), "user", UserCacheTTL)
 				}
 			}
 		}
@@ -142,7 +142,7 @@ func GetAdminInfo(userID string) (*models.User, error) {
 	// 3. 写入缓存
 	if Cache != nil {
 		if data, err := json.Marshal(user); err == nil {
-			Cache.Set(cacheKey, string(data), AdminCacheTTL)
+			cacheSetBestEffort(cacheKey, string(data), "admin", AdminCacheTTL)
 		}
 	}
 
@@ -177,7 +177,7 @@ func EnsureAdminSessionActive(userID, sessionID string) error {
 // RefreshAdminCache 刷新管理员缓存
 func RefreshAdminCache(userID string) {
 	if Cache != nil {
-		Cache.Delete(AdminCachePrefix + userID)
+		cacheDeleteBestEffort(AdminCachePrefix+userID, "admin")
 	}
 }
 
@@ -205,7 +205,7 @@ func GetAgentInfo(agentID string) (*models.Agent, error) {
 	// 3. 写入缓存
 	if Cache != nil {
 		if data, err := json.Marshal(agent); err == nil {
-			Cache.Set(cacheKey, string(data), AgentCacheTTL)
+			cacheSetBestEffort(cacheKey, string(data), "agent", AgentCacheTTL)
 		}
 	}
 
@@ -215,6 +215,6 @@ func GetAgentInfo(agentID string) (*models.Agent, error) {
 // RefreshAgentCache 刷新代理商缓存
 func RefreshAgentCache(agentID string) {
 	if Cache != nil {
-		Cache.Delete(AgentCachePrefix + agentID)
+		cacheDeleteBestEffort(AgentCachePrefix+agentID, "agent")
 	}
 }

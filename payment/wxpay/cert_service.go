@@ -62,7 +62,7 @@ func (s *PlatformCertService) DownloadCertificates(config *payment.WxpayConfig) 
 	if err != nil {
 		return nil, fmt.Errorf("request failed: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("unexpected status code: %d", resp.StatusCode)
@@ -319,7 +319,7 @@ func (s *PlatformCertScheduler) refreshAllCerts() {
 		config.RemoveExpiredCerts()
 
 		// 保存配置
-		configBytes, err := json.Marshal(config)
+		configBytes, err := json.Marshal(config) // #nosec G117 -- server-side payment channel configuration must retain APIKey for authenticated certificate refresh
 		if err != nil {
 			kit.SugaredLogger.Warnf("failed to marshal config for channel %s: %v", channel.ID, err)
 			continue
@@ -369,7 +369,7 @@ func (s *PlatformCertService) RefreshChannelCert(channelID string) error {
 	config.RemoveExpiredCerts()
 
 	// 保存配置
-	configBytes, err := json.Marshal(config)
+	configBytes, err := json.Marshal(config) // #nosec G117 -- server-side payment channel configuration must retain APIKey for authenticated certificate refresh
 	if err != nil {
 		return fmt.Errorf("failed to marshal config: %w", err)
 	}

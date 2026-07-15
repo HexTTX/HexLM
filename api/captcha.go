@@ -183,11 +183,7 @@ func VerifyLoginCaptcha(c *gin.Context, captchaValue string) bool {
 	}
 
 	upperValue := strings.ToUpper(captchaValue)
-	if loginCaptchaStore.Verify(captchaID, upperValue, true) {
-		return true
-	}
-
-	return false
+	return loginCaptchaStore.Verify(captchaID, upperValue, true)
 }
 
 func VerifyClientCaptcha(captchaID, captchaValue string) bool {
@@ -209,9 +205,5 @@ func VerifyClientCaptcha(captchaID, captchaValue string) bool {
 	}
 
 	upperValue := strings.ToUpper(captchaValue)
-	if loginCaptchaStore.Verify(captchaID, upperValue, true) {
-		return true
-	}
-
-	return false
+	return loginCaptchaStore.Verify(captchaID, upperValue, true)
 }

@@ -38,7 +38,7 @@ func GetCloudConfigs(appID string) ([]models.CloudConfig, error) {
 	// 3. 写入缓存
 	if Cache != nil {
 		if data, err := json.Marshal(configs); err == nil {
-			Cache.Set(cacheKey, string(data), CloudConfigCacheTTL)
+			cacheSetBestEffort(cacheKey, string(data), "cloud_config", CloudConfigCacheTTL)
 		}
 	}
 
@@ -48,6 +48,6 @@ func GetCloudConfigs(appID string) ([]models.CloudConfig, error) {
 // InvalidateCloudConfigs 使云配置缓存失效
 func InvalidateCloudConfigs(appID string) {
 	if Cache != nil {
-		Cache.Delete(CloudConfigCachePrefix + appID)
+		cacheDeleteBestEffort(CloudConfigCachePrefix+appID, "cloud_config")
 	}
 }

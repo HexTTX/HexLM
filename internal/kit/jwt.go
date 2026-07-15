@@ -72,7 +72,7 @@ func InitJWTBlacklist() error {
 	if err := redisClient.Ping(ctx).Err(); err != nil {
 		// Redis 连接失败，使用内存存储
 		redisEnabled = false
-		return fmt.Errorf("Redis 连接失败，使用内存存储: %w", err)
+		return fmt.Errorf("redis 连接失败，使用内存存储: %w", err)
 	}
 
 	// Redis 连接成功
@@ -247,7 +247,7 @@ func isPasswordLike(s string) bool {
 
 	// 检查是否只包含字母和数字
 	for _, r := range s {
-		if !((r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9')) {
+		if (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') && (r < '0' || r > '9') {
 			return false
 		}
 	}
@@ -427,11 +427,6 @@ func generateRandomToken() string {
 	return uuid.New().String()
 }
 
-// generateSecretSessionToken 生成密钥访问会话token（内部函数）
-func generateSecretSessionToken(userID, appID string, expiresIn time.Duration) string {
-	return GenerateSecretSessionToken(userID, appID, expiresIn)
-}
-
 // GenerateSecretSessionToken 生成密钥访问会话token
 func GenerateSecretSessionToken(userID, appID string, expiresIn time.Duration) string {
 	token := generateRandomToken()
@@ -485,18 +480,6 @@ func ValidateSecretSessionToken(userID, appID, token string) bool {
 		return session.token == token
 	}
 	return false
-}
-
-// validateSecretSessionToken 验证密钥访问会话token（内部函数）
-func validateSecretSessionToken(userID, appID, token string) bool {
-	return ValidateSecretSessionToken(userID, appID, token)
-}
-
-// getSecretSessionExpires 获取会话token的过期时间
-func getSecretSessionExpires(token string) int64 {
-	// 从token中解析过期时间
-	// 这里简化处理，实际应该从Redis或内存中获取
-	return 7 * 24 * 3600 // 默认7天
 }
 
 // InvalidateSecretSession 使密钥访问会话失效

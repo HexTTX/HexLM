@@ -250,7 +250,9 @@ func CreateAgent(c *gin.Context) {
 		zap.Any("authorized_apps", agent.AuthorizedApps))
 
 	// 清除代理商统计缓存
-	core.CacheDelete(fmt.Sprintf("agent_stats:%s", userID))
+	if err := core.CacheDelete(fmt.Sprintf("agent_stats:%s", userID)); err != nil {
+		kit.Logger.Warn("清除代理商统计缓存失败", zap.Error(err))
+	}
 
 	// 记录操作日志
 	logAgentOperation(c, userID, agent.AgentID, "create",
@@ -393,7 +395,9 @@ func UpdateAgent(c *gin.Context) {
 	}
 
 	// 清除代理商统计缓存
-	core.CacheDelete(fmt.Sprintf("agent_stats:%s", userID))
+	if err := core.CacheDelete(fmt.Sprintf("agent_stats:%s", userID)); err != nil {
+		kit.Logger.Warn("清除代理商统计缓存失败", zap.Error(err))
+	}
 
 	// 记录操作日志
 	logAgentOperation(c, userID, agent.AgentID, "update",
@@ -420,10 +424,12 @@ func DeleteAgent(c *gin.Context) {
 	}
 
 	// 清除代理商统计缓存
-	core.CacheDelete(fmt.Sprintf("agent_stats:%s", userID))
+	if err := core.CacheDelete(fmt.Sprintf("agent_stats:%s", userID)); err != nil {
+		kit.Logger.Warn("清除代理商统计缓存失败", zap.Error(err))
+	}
 
 	// 记录操作日志（直接写入，因为上面的日志已经被删除）
-	agentService.CreateOperationLog(&models.OperationLog{
+	if err := agentService.CreateOperationLog(&models.OperationLog{
 		LogID:     uuid.New().String(),
 		UserID:    userID,
 		Module:    "agent",
@@ -433,7 +439,12 @@ func DeleteAgent(c *gin.Context) {
 		IP:        c.ClientIP(),
 		UserAgent: c.GetHeader("User-Agent"),
 		Success:   true,
-	})
+	}); err != nil {
+		kit.Logger.Error("记录删除代理商操作日志失败",
+			zap.String("agent_id", agent.AgentID),
+			zap.Error(err),
+		)
+	}
 
 	kit.Logger.Info("删除代理商成功",
 		zap.String("user_id", userID),

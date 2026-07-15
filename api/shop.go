@@ -99,10 +99,6 @@ type ShopPrecheckResponse struct {
 	MarketEnabled bool `json:"market_enabled"`
 }
 
-func getShopAccessibleApp(appID string) (*models.App, int, gin.H) {
-	return getShopAccessibleAppByRef("", appID)
-}
-
 func getShopAccessibleAppByRef(shopKey, appID string) (*models.App, int, gin.H) {
 	if shopKey == "" && appID == "" {
 		return nil, http.StatusBadRequest, gin.H{"error": "缺少商城参数"}
@@ -176,7 +172,13 @@ func GetShopProducts(c *gin.Context) {
 		} else {
 			// 指定商品
 			var productIDs []string
-			json.Unmarshal([]byte(p.ApplyToProducts), &productIDs)
+			if err := json.Unmarshal([]byte(p.ApplyToProducts), &productIDs); err != nil {
+				kit.Logger.Warn("跳过格式错误的促销商品范围",
+					zap.String("promotion_id", p.ChannelID),
+					zap.Error(err),
+				)
+				continue
+			}
 			for _, pid := range productIDs {
 				promotionMap[pid] = p
 			}
@@ -204,10 +206,11 @@ func GetShopProducts(c *gin.Context) {
 		// 计算折扣
 		if promo, ok := promotionMap[p.ProductID]; ok {
 			item.HasDiscount = true
-			if promo.DiscountType == "percent" {
+			switch promo.DiscountType {
+			case "percent":
 				item.DiscountRate = promo.DiscountValue / 100
 				item.Price = p.Price * item.DiscountRate
-			} else if promo.DiscountType == "fixed" {
+			case "fixed":
 				item.Price = p.Price - promo.DiscountValue
 				if item.Price < 0 {
 					item.Price = 0
@@ -355,9 +358,10 @@ func CreateShopOrder(c *gin.Context) {
 			}
 
 			// 计算折扣
-			if promo.DiscountType == "percent" {
+			switch promo.DiscountType {
+			case "percent":
 				discountAmount = totalAmount * (promo.DiscountValue / 100)
-			} else if promo.DiscountType == "fixed" {
+			case "fixed":
 				discountAmount = promo.DiscountValue
 			}
 

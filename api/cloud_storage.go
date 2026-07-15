@@ -1,7 +1,7 @@
 package api
 
 import (
-	"crypto/md5"
+	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -19,6 +19,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
+	"gorm.io/gorm"
 )
 
 // ========== 云存储 ==========
@@ -309,8 +310,11 @@ func SyncCloudStorage(c *gin.Context) {
 
 	// 扫描目录中的文件
 	var foundPaths []string
-	filepath.Walk(scanDir, func(path string, info os.FileInfo, err error) error {
-		if err != nil || info.IsDir() {
+	if err := filepath.Walk(scanDir, func(path string, info os.FileInfo, err error) error {
+		if err != nil {
+			return fmt.Errorf("walk storage path: %w", err)
+		}
+		if info.IsDir() {
 			return nil
 		}
 
@@ -327,6 +331,9 @@ func SyncCloudStorage(c *gin.Context) {
 
 		// 检查文件是否已在数据库中
 		if _, err := cloudService.GetCloudStorageByPath(relativePath); err != nil {
+			if !errors.Is(err, gorm.ErrRecordNotFound) {
+				return fmt.Errorf("find cloud storage file: %w", err)
+			}
 			// 文件不在数据库中，添加
 			hash := calculateFileHash(path)
 			newFile := models.CloudStorage{
@@ -339,14 +346,25 @@ func SyncCloudStorage(c *gin.Context) {
 				Hash:     hash,
 				Category: getCategoryFromExt(filepath.Ext(info.Name())),
 			}
-			_ = cloudService.CreateCloudStorageFile(&newFile)
+			if err := cloudService.CreateCloudStorageFile(&newFile); err != nil {
+				return fmt.Errorf("create cloud storage file: %w", err)
+			}
 			filesAdded++
 		}
 		return nil
-	})
+	}); err != nil {
+		kit.Logger.Error("同步云存储失败", zap.String("app_id", appID), zap.Error(err))
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "同步云存储失败"})
+		return
+	}
 
 	// 检查数据库中是否有已删除的文件
-	dbFiles, _ := cloudService.ListCloudStorageByApp(appID)
+	dbFiles, err := cloudService.ListCloudStorageByApp(appID)
+	if err != nil {
+		kit.Logger.Error("查询云存储记录失败", zap.String("app_id", appID), zap.Error(err))
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "同步云存储失败"})
+		return
+	}
 
 	pathSet := make(map[string]bool)
 	for _, p := range foundPaths {
@@ -356,7 +374,11 @@ func SyncCloudStorage(c *gin.Context) {
 	for _, dbFile := range dbFiles {
 		if !pathSet[dbFile.Path] {
 			// 文件已从磁盘删除
-			_ = cloudService.DeleteCloudStorageFile(&dbFile)
+			if err := cloudService.DeleteCloudStorageFile(&dbFile); err != nil {
+				kit.Logger.Error("删除失效云存储记录失败", zap.String("app_id", appID), zap.Error(err))
+				c.JSON(http.StatusInternalServerError, gin.H{"error": "同步云存储失败"})
+				return
+			}
 			filesRemoved++
 		}
 	}
@@ -377,15 +399,15 @@ func SyncCloudStorage(c *gin.Context) {
 	})
 }
 
-// calculateFileHash 计算文件 MD5 哈希
+// calculateFileHash calculates a SHA-256 content digest.
 func calculateFileHash(path string) string {
-	file, err := os.Open(path)
+	file, err := os.Open(path) // #nosec G304 -- callers resolve cloud storage paths beneath the configured storage root
 	if err != nil {
 		return ""
 	}
-	defer file.Close()
+	defer func() { _ = file.Close() }()
 
-	hash := md5.New()
+	hash := sha256.New()
 	if _, err := io.Copy(hash, file); err != nil {
 		return ""
 	}

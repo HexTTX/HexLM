@@ -88,6 +88,13 @@ func TestResolveCloudStoragePathAcceptsSafeRelativePath(t *testing.T) {
 	require.Equal(t, filepath.Join(env.storageRoot, "apps", "app-cloud-storage", "files", "asset.txt"), resolved)
 }
 
+func TestCalculateFileHashUsesSHA256(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "content.txt")
+	require.NoError(t, os.WriteFile(path, []byte("hello"), 0600))
+
+	require.Equal(t, "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824", calculateFileHash(path))
+}
+
 func TestResolveCloudStoragePathRejectsUnsafePaths(t *testing.T) {
 	setupCloudStorageAPITestEnv(t)
 

@@ -21,15 +21,6 @@ func getChallengeScenes() []string {
 	return result
 }
 
-func challengeSceneEnabled(scene string) bool {
-	for _, item := range getChallengeScenes() {
-		if item == scene {
-			return true
-		}
-	}
-	return false
-}
-
 func appChallengeSceneEnabled(app *models.App, scene string) bool {
 	if app == nil {
 		return false
@@ -68,13 +59,6 @@ func ternaryPhone(value string) string {
 		return value
 	}
 	return ""
-}
-
-func verifyChallengeForScene(appID, scene, email, phone, code string) error {
-	if !challengeSceneEnabled(scene) {
-		return nil
-	}
-	return verifyChallengeCode(appID, scene, email, phone, code)
 }
 
 func verifyAppChallengeForScene(app *models.App, scene, email, phone, code string) error {

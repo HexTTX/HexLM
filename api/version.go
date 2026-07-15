@@ -27,7 +27,7 @@ func getVersionUploadDir() string {
 }
 
 func ensureVersionUploadDir() error {
-	return os.MkdirAll(getVersionUploadDir(), 0755)
+	return os.MkdirAll(getVersionUploadDir(), 0750)
 }
 
 // 文件上传安全配置
@@ -292,7 +292,7 @@ func UploadVersion(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "请选择要上传的文件"})
 		return
 	}
-	defer file.Close()
+	defer func() { _ = file.Close() }()
 
 	// 安全检查：文件大小限制
 	if header.Size > MaxVersionFileSize {
@@ -352,7 +352,10 @@ func UploadVersion(c *gin.Context) {
 	if seeker, ok := file.(interface {
 		Seek(offset int64, whence int) (int64, error)
 	}); ok {
-		seeker.Seek(0, 0)
+		if _, err := seeker.Seek(0, 0); err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "文件读取失败"})
+			return
+		}
 	} else {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "文件读取失败"})
 		return
@@ -366,7 +369,7 @@ func UploadVersion(c *gin.Context) {
 
 	// 创建应用专属目录
 	appDir := filepath.Join(getVersionUploadDir(), appID)
-	if err := os.MkdirAll(appDir, 0755); err != nil {
+	if err := os.MkdirAll(appDir, 0750); err != nil {
 		kit.Logger.Error("创建应用上传目录失败", zap.Error(err))
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "创建上传目录失败"})
 		return
@@ -381,13 +384,13 @@ func UploadVersion(c *gin.Context) {
 	filePath := filepath.Join(appDir, filename)
 
 	// 保存文件
-	dst, err := os.Create(filePath)
+	dst, err := os.Create(filePath) // #nosec G304 -- upload path is constructed below the validated version upload root
 	if err != nil {
 		kit.Logger.Error("创建文件失败", zap.Error(err))
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "文件保存失败"})
 		return
 	}
-	defer dst.Close()
+	defer func() { _ = dst.Close() }()
 
 	if _, err := io.Copy(dst, file); err != nil {
 		kit.Logger.Error("保存文件失败", zap.Error(err))
@@ -431,7 +434,9 @@ func UploadVersion(c *gin.Context) {
 	}
 
 	if err := versionService.CreateVersion(&version); err != nil {
-		os.Remove(filePath)
+		if removeErr := os.Remove(filePath); removeErr != nil && !os.IsNotExist(removeErr) {
+			kit.Logger.Warn("创建版本记录失败后的文件清理失败", zap.Error(removeErr))
+		}
 		kit.Logger.Error("创建版本记录失败", zap.Error(err))
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "创建版本记录失败"})
 		return
@@ -658,7 +663,9 @@ func DeleteVersion(c *gin.Context) {
 		if len(parts) >= 6 {
 			filename := parts[5]
 			filePath := filepath.Join(getVersionUploadDir(), version.AppID, filename)
-			os.Remove(filePath)
+			if removeErr := os.Remove(filePath); removeErr != nil && !os.IsNotExist(removeErr) {
+				kit.Logger.Warn("删除版本后的文件清理失败", zap.Error(removeErr))
+			}
 		}
 	}
 

@@ -43,7 +43,7 @@ func GetDatabaseRuntimeStats() DatabaseRuntimeStats {
 
 	pool := sqlDB.Stats()
 	stats.Available = true
-	stats.DatabaseType = DB.Dialector.Name()
+	stats.DatabaseType = DB.Name()
 	stats.MaxOpenConnections = pool.MaxOpenConnections
 	stats.OpenConnections = pool.OpenConnections
 	stats.InUseConnections = pool.InUse

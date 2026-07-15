@@ -3,6 +3,7 @@ package api
 import (
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -711,7 +712,10 @@ func GenerateResetCode(c *gin.Context) {
 	}
 
 	var req GenerateResetCodeRequest
-	c.ShouldBindJSON(&req)
+	if err := c.ShouldBindJSON(&req); err != nil && !errors.Is(err, io.EOF) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "参数错误"})
+		return
+	}
 
 	// 默认24小时过期
 	expireHours := req.ExpireHours

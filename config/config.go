@@ -354,7 +354,7 @@ func LoadConfig(configPath string) error {
 		return nil
 	}
 
-	data, err := os.ReadFile(ConfigPath)
+	data, err := os.ReadFile(ConfigPath) // #nosec G304 -- startup configuration path is selected by the local operator
 	if err != nil {
 		return fmt.Errorf("读取配置文件失败: %w", err)
 	}
@@ -377,14 +377,15 @@ func LoadConfig(configPath string) error {
 			ConfigData.JWT.Version = 1
 			if err := saveConfig(ConfigPath); err != nil {
 				fmt.Printf("警告：已生成新的 JWT 密钥，但保存到配置文件失败: %v\n", err)
-				fmt.Printf("新 JWT 密钥: %s\n", newSecret)
 			} else {
 				fmt.Printf("已自动生成新的 JWT 密钥并保存到配置文件\n")
 			}
 		}
 	} else if ConfigData.JWT.Version == 0 {
 		ConfigData.JWT.Version = 1
-		saveConfig(ConfigPath)
+		if err := saveConfig(ConfigPath); err != nil {
+			return fmt.Errorf("保存 JWT 密钥版本失败: %w", err)
+		}
 	}
 
 	return nil
@@ -602,7 +603,7 @@ func GenerateInstallJWTSecret() string {
 // saveConfig 保存配置到文件（只更新 JWT secret 和 version 字段，保留注释）
 func saveConfig(configPath string) error {
 	configPath = normalizeConfigPath(configPath)
-	data, err := os.ReadFile(configPath)
+	data, err := os.ReadFile(configPath) // #nosec G304 -- explicit configuration path is selected by the local operator
 	if err != nil {
 		return fmt.Errorf("读取配置文件失败: %w", err)
 	}
@@ -613,7 +614,7 @@ func saveConfig(configPath string) error {
 	re = regexp.MustCompile(`(?m)^(\s*)version:\s*(\S.*)?$`)
 	newContent = re.ReplaceAllString(newContent, fmt.Sprintf("${1}version: %d", ConfigData.JWT.Version))
 
-	if err := os.WriteFile(configPath, []byte(newContent), 0644); err != nil {
+	if err := writeSecretConfigFile(configPath, []byte(newContent)); err != nil {
 		return fmt.Errorf("写入配置文件失败: %w", err)
 	}
 
@@ -633,13 +634,21 @@ func SaveFullConfig(configPath string) error {
 		return fmt.Errorf("序列化配置失败: %w", err)
 	}
 
-	if err := os.WriteFile(configPath, data, 0644); err != nil {
+	if err := writeSecretConfigFile(configPath, data); err != nil {
 		return fmt.Errorf("写入配置文件失败: %w", err)
 	}
 
 	ConfigPath = configPath
 	ConfigFileExists = true
 	return nil
+}
+
+func writeSecretConfigFile(configPath string, data []byte) error {
+	// #nosec G703 -- configPath is chosen by the local startup/install operator; arbitrary paths are intentionally supported.
+	if err := os.WriteFile(configPath, data, 0600); err != nil {
+		return err
+	}
+	return os.Chmod(configPath, 0600)
 }
 
 // DefaultConfig 返回默认配置

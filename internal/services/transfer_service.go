@@ -5,7 +5,9 @@ import (
 	"time"
 
 	"hexlm/database/models"
+	"hexlm/internal/kit"
 
+	"go.uber.org/zap"
 	"gorm.io/gorm"
 )
 
@@ -296,8 +298,9 @@ func (s *TransferService) TransferCard(app *models.App, user *models.LicenseUser
 	}, nil
 }
 
-// CreateTransferLog 创建转赠日志。
-func (s *TransferService) CreateTransferLog(appID, transferType, source, target, cardCode string, ctx TransferRequestContext, status, errorMsg string, fromUserID, fromUsername, toUserID, toUsername string, transferredTime, transferredPoints, fromBeforeTime, fromBeforePoints, toBeforeTime, toBeforePoints, fromAfterTime, fromAfterPoints int) error {
+// CreateTransferLog records a transfer audit event without changing the
+// result of an already-completed transfer transaction if logging fails.
+func (s *TransferService) CreateTransferLog(appID, transferType, source, target, cardCode string, ctx TransferRequestContext, status, errorMsg string, fromUserID, fromUsername, toUserID, toUsername string, transferredTime, transferredPoints, fromBeforeTime, fromBeforePoints, toBeforeTime, toBeforePoints, fromAfterTime, fromAfterPoints int) {
 	transferLog := models.TransferLog{
 		AppID:             appID,
 		TransferType:      transferType,
@@ -327,5 +330,7 @@ func (s *TransferService) CreateTransferLog(appID, transferType, source, target,
 		ToAfterPoints:     fromAfterPoints,
 	}
 
-	return s.db.Create(&transferLog).Error
+	if err := s.db.Create(&transferLog).Error; err != nil {
+		kit.Logger.Warn("failed to persist transfer audit log", zap.Error(err))
+	}
 }

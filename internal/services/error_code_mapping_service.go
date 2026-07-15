@@ -3,6 +3,7 @@ package services
 import (
 	"errors"
 	"fmt"
+	"strconv"
 	"time"
 
 	"hexlm/database/models"
@@ -263,8 +264,10 @@ func ensureNoDuplicateMappedCodes(mappings map[string]int) error {
 }
 
 func parseOriginalCode(value string) int {
-	var original int
-	fmt.Sscanf(value, "%d", &original)
+	original, err := strconv.Atoi(value)
+	if err != nil {
+		return 0
+	}
 	return original
 }
 

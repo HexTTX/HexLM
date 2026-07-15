@@ -66,7 +66,9 @@ func ErrorCodeMappingMiddleware() gin.HandlerFunc {
 		if len(mappings) == 0 {
 			// 缓存"无映射"状态，避免重复查询（缓存5分钟）
 			if kit.GlobalCache != nil {
-				kit.GlobalCache.Set(context.Background(), emptyKey, true, 5*time.Minute)
+				if err := kit.GlobalCache.Set(context.Background(), emptyKey, true, 5*time.Minute); err != nil {
+					kit.SugaredLogger.Warnf("failed to cache empty error code mapping: %v", err)
+				}
 			}
 			c.Next()
 			return
@@ -137,7 +139,9 @@ func getErrorCodeMappings(appID string) map[int]int {
 
 	// 存入缓存（缓存5分钟）
 	if kit.GlobalCache != nil && len(mappings) > 0 {
-		kit.GlobalCache.Set(context.Background(), cacheKey, mappings, 5*time.Minute)
+		if err := kit.GlobalCache.Set(context.Background(), cacheKey, mappings, 5*time.Minute); err != nil {
+			kit.SugaredLogger.Warnf("failed to cache error code mappings: %v", err)
+		}
 	}
 
 	return mappings
@@ -149,8 +153,12 @@ func RefreshMappingCache(appID string) {
 	emptyKey := errorCodeMappingEmptyKey + appID
 
 	if kit.GlobalCache != nil {
-		kit.GlobalCache.Delete(context.Background(), cacheKey)
-		kit.GlobalCache.Delete(context.Background(), emptyKey)
+		if err := kit.GlobalCache.Delete(context.Background(), cacheKey); err != nil {
+			kit.SugaredLogger.Warnf("failed to invalidate error code mapping cache: %v", err)
+		}
+		if err := kit.GlobalCache.Delete(context.Background(), emptyKey); err != nil {
+			kit.SugaredLogger.Warnf("failed to invalidate empty error code mapping cache: %v", err)
+		}
 	}
 }
 
@@ -158,7 +166,9 @@ func RefreshMappingCache(appID string) {
 func RefreshAllMappingCache() {
 	// 由于不知道所有 appID，这里只能清空整个缓存
 	if kit.GlobalCache != nil {
-		kit.GlobalCache.Clear(context.Background())
+		if err := kit.GlobalCache.Clear(context.Background()); err != nil {
+			kit.SugaredLogger.Warnf("failed to clear error code mapping cache: %v", err)
+		}
 	}
 }
 

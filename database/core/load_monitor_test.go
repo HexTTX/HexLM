@@ -1,12 +1,19 @@
 package core
 
 import (
+	"math"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
 )
+
+func TestSaturatingUint64ToInt64(t *testing.T) {
+	require.Equal(t, int64(0), saturatingUint64ToInt64(0))
+	require.Equal(t, int64(math.MaxInt64), saturatingUint64ToInt64(math.MaxInt64))
+	require.Equal(t, int64(math.MaxInt64), saturatingUint64ToInt64(math.MaxInt64+1))
+}
 
 func TestLoadLevelStringValues(t *testing.T) {
 	require.Equal(t, "low", LoadLevelLow.String())

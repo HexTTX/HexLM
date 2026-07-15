@@ -145,7 +145,7 @@ func GetClientConfig(appID string) (*ClientConfig, error) {
 	// 6. 写入缓存
 	if Cache != nil {
 		if data, err := json.Marshal(config); err == nil {
-			Cache.Set(cacheKey, string(data), ClientConfigCacheTTL)
+			cacheSetBestEffort(cacheKey, string(data), "client_config", ClientConfigCacheTTL)
 		}
 	}
 
@@ -184,7 +184,7 @@ func GetVersionKeyInfo(appID, versionKey string) (*VersionKeyInfo, error) {
 	// 4. 写入缓存
 	if Cache != nil {
 		if data, err := json.Marshal(info); err == nil {
-			Cache.Set(cacheKey, string(data), VersionKeyCacheTTL)
+			cacheSetBestEffort(cacheKey, string(data), "version_key", VersionKeyCacheTTL)
 		}
 	}
 
@@ -224,7 +224,7 @@ func GetVersionInfoByVersionID(appID, versionID string) (*VersionKeyInfo, error)
 	// 4. 写入缓存
 	if Cache != nil {
 		if data, err := json.Marshal(info); err == nil {
-			Cache.Set(cacheKey, string(data), VersionKeyCacheTTL)
+			cacheSetBestEffort(cacheKey, string(data), "version_key", VersionKeyCacheTTL)
 		}
 	}
 
@@ -245,21 +245,21 @@ func GetLatestVersion(appID string) (*models.AppVersion, error) {
 // InvalidateClientConfig 使客户端配置缓存失效
 func InvalidateClientConfig(appID string) {
 	if Cache != nil {
-		Cache.Delete(ClientConfigCachePrefix + appID)
+		cacheDeleteBestEffort(ClientConfigCachePrefix+appID, "client_config")
 	}
 }
 
 // InvalidateVersionKeyCache 使版本密钥缓存失效
 func InvalidateVersionKeyCache(appID, versionKey string) {
 	if Cache != nil {
-		Cache.Delete(VersionKeyCachePrefix + appID + ":" + versionKey)
+		cacheDeleteBestEffort(VersionKeyCachePrefix+appID+":"+versionKey, "version_key")
 	}
 }
 
 // InvalidateVersionIDCache 使版本ID缓存失效（用于配置签名）
 func InvalidateVersionIDCache(appID, versionID string) {
 	if Cache != nil {
-		Cache.Delete("version_id:" + appID + ":" + versionID)
+		cacheDeleteBestEffort("version_id:"+appID+":"+versionID, "version_id")
 	}
 }
 

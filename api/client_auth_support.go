@@ -2,7 +2,10 @@ package api
 
 import (
 	"hexlm/database/models"
+	"hexlm/internal/kit"
 	"hexlm/internal/services"
+
+	"go.uber.org/zap"
 )
 
 type ClientDeviceSwitchRequest struct {
@@ -56,9 +59,10 @@ func CreateRegisterLog(appID, userID, username, email, phone, deviceID, ip, user
 
 // ========== 登录相关功能 ==========
 
-// CreateLoginLog 创建登录日志
-func CreateLoginLog(appID, userID, username, deviceID, ip, userAgent, deviceInfo, clientIP, clientVersion, loginMethod, status, errorMsg string) error {
-	return serviceProvider().ClientAuth().CreateLoginLog(services.LoginLogInput{
+// CreateLoginLog records an authentication audit event without changing the
+// authentication response when audit persistence is temporarily unavailable.
+func CreateLoginLog(appID, userID, username, deviceID, ip, userAgent, deviceInfo, clientIP, clientVersion, loginMethod, status, errorMsg string) {
+	if err := serviceProvider().ClientAuth().CreateLoginLog(services.LoginLogInput{
 		AppID:         appID,
 		UserID:        userID,
 		Username:      username,
@@ -71,7 +75,9 @@ func CreateLoginLog(appID, userID, username, deviceID, ip, userAgent, deviceInfo
 		LoginMethod:   loginMethod,
 		Status:        status,
 		ErrorMsg:      errorMsg,
-	})
+	}); err != nil {
+		kit.Logger.Warn("failed to persist client login audit log", zap.Error(err))
+	}
 }
 
 // CheckDeviceBlacklist 检查设备是否在黑名单中

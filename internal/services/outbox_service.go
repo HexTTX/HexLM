@@ -6,9 +6,9 @@ import (
 	"errors"
 	"time"
 
+	"go.uber.org/zap"
 	"hexlm/database/models"
 	"hexlm/internal/kit"
-	"go.uber.org/zap"
 
 	"gorm.io/gorm"
 )
@@ -25,10 +25,10 @@ const (
 )
 
 type OutboxTaskPayload struct {
-	Code      string `json:"code,omitempty"`      // 验证码
-	Token     string `json:"token,omitempty"`     // 重置令牌
-	TplID     string `json:"tpl_id,omitempty"`    // 短信模板ID
-	Extra     string `json:"extra,omitempty"`     // 附加信息
+	Code  string `json:"code,omitempty"`   // 验证码
+	Token string `json:"token,omitempty"`  // 重置令牌
+	TplID string `json:"tpl_id,omitempty"` // 短信模板ID
+	Extra string `json:"extra,omitempty"`  // 附加信息
 }
 
 // ── 接口 ──
@@ -134,9 +134,13 @@ func (s *OutboxService) StartWorker(ctx context.Context, interval time.Duration,
 				}
 				if err := handler(ctx, task); err != nil {
 					kit.Logger.Error("outbox: handler failed", zap.String("task_id", task.ID), zap.Error(err))
-					s.Fail(ctx, task.ID, err.Error())
+					if failErr := s.Fail(ctx, task.ID, err.Error()); failErr != nil {
+						kit.Logger.Error("outbox: failed to persist task failure", zap.Error(failErr))
+					}
 				} else {
-					s.Complete(ctx, task.ID)
+					if completeErr := s.Complete(ctx, task.ID); completeErr != nil {
+						kit.Logger.Error("outbox: failed to complete task", zap.Error(completeErr))
+					}
 				}
 			}
 		}

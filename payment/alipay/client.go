@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"sort"
+	"strconv"
 	"time"
 
 	"hexlm/payment"
@@ -55,7 +56,7 @@ func (c *Client) Execute(params map[string]string, privateKey interface{}) (*Res
 	if err != nil {
 		return nil, payment.NewPaymentError(payment.ErrCodeRequestFailed, "request failed", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	// 读取响应
 	body, err := io.ReadAll(resp.Body)
@@ -146,15 +147,10 @@ func getFloat(m map[string]interface{}, key string) float64 {
 		case int64:
 			return float64(val)
 		case string:
-			var f float64
-			fmt.Sscanf(val, "%f", &f)
-			return f
+			if f, err := strconv.ParseFloat(val, 64); err == nil {
+				return f
+			}
 		}
 	}
 	return 0
-}
-
-// getInt 从 map 中获取整数
-func getInt(m map[string]interface{}, key string) int {
-	return int(getFloat(m, key))
 }

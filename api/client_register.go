@@ -14,6 +14,7 @@ import (
 	"hexlm/internal/services"
 
 	"github.com/gin-gonic/gin"
+	"go.uber.org/zap"
 )
 
 // ========== 注册 ==========
@@ -181,7 +182,13 @@ func ClientRegister(c *gin.Context) {
 
 	// 创建试用记录（如果启用了试用功能）
 	if app.AllowTrial && app.TrialLimitEnabled {
-		CreateTrialRecord(app.AppID, req.DeviceID, c.ClientIP(), req.Username, req.Email, req.Phone)
+		if err := CreateTrialRecord(app.AppID, req.DeviceID, c.ClientIP(), req.Username, req.Email, req.Phone); err != nil {
+			kit.Logger.Warn("创建试用记录失败",
+				zap.String("app_id", app.AppID),
+				zap.String("user_id", user.UserID),
+				zap.Error(err),
+			)
+		}
 	}
 
 	// Keep successful registration evidence for per-IP/device risk analysis and audit.

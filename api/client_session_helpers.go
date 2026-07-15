@@ -4,6 +4,7 @@ import (
 	cryptoRand "crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -14,15 +15,6 @@ import (
 )
 
 // ========== 辅助函数 ==========
-
-// generateSessionToken 生成会话令牌
-func generateSessionToken() string {
-	bytes := make([]byte, 32)
-	if _, err := cryptoRand.Read(bytes); err != nil {
-		return ""
-	}
-	return hex.EncodeToString(bytes)
-}
 
 // generateVerifyCode 生成6位数字验证码
 func generateVerifyCode() string {
@@ -187,10 +179,14 @@ func compareVersion(a, b string) int {
 		bNum := 0
 
 		if i < len(aParts) {
-			fmt.Sscanf(aParts[i], "%d", &aNum)
+			if value, err := strconv.Atoi(aParts[i]); err == nil {
+				aNum = value
+			}
 		}
 		if i < len(bParts) {
-			fmt.Sscanf(bParts[i], "%d", &bNum)
+			if value, err := strconv.Atoi(bParts[i]); err == nil {
+				bNum = value
+			}
 		}
 
 		if aNum > bNum {

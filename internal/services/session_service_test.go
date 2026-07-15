@@ -131,7 +131,7 @@ func TestSessionServiceBuildSessionAuthContextReusesProvidedApp(t *testing.T) {
 	appQueryErr := errors.New("unexpected app lookup")
 	require.NoError(t, db.Callback().Query().Before("gorm:query").Register("test:app_query_error", func(tx *gorm.DB) {
 		if tx.Statement != nil && tx.Statement.Table == "apps" {
-			tx.AddError(appQueryErr)
+			_ = tx.AddError(appQueryErr)
 		}
 	}))
 
@@ -177,7 +177,7 @@ func TestSessionServiceBuildSessionAuthContextCachesRuntimeUser(t *testing.T) {
 	userQueryErr := errors.New("unexpected license user lookup")
 	require.NoError(t, db.Callback().Query().Before("gorm:query").Register("test:user_query_error", func(tx *gorm.DB) {
 		if tx.Statement != nil && tx.Statement.Table == "license_users" {
-			tx.AddError(userQueryErr)
+			_ = tx.AddError(userQueryErr)
 		}
 	}))
 
@@ -1197,7 +1197,7 @@ func TestSessionServiceCreateSessionFailsClosedWhenInstanceCountFails(t *testing
 	countErr := errors.New("session count failed")
 	require.NoError(t, db.Callback().Query().Before("gorm:query").Register("test:session_count_error", func(tx *gorm.DB) {
 		if tx.Statement != nil && tx.Statement.Table == "sessions" {
-			tx.AddError(countErr)
+			_ = tx.AddError(countErr)
 		}
 	}))
 

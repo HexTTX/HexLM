@@ -113,7 +113,7 @@ type AccountLoginCheckFailure string
 
 const (
 	AccountLoginCheckFailureNone               AccountLoginCheckFailure = ""
-	AccountLoginCheckFailureInvalidCredentials AccountLoginCheckFailure = "invalid_credentials"
+	AccountLoginCheckFailureInvalidCredentials AccountLoginCheckFailure = "invalid_credentials" // #nosec G101 -- stable authentication result label, not a credential
 	AccountLoginCheckFailureLocked             AccountLoginCheckFailure = "locked"
 	AccountLoginCheckFailureLockedByFailures   AccountLoginCheckFailure = "locked_by_failures"
 	AccountLoginCheckFailureBanned             AccountLoginCheckFailure = "banned"
@@ -1970,19 +1970,6 @@ func (s *ClientAuthService) CheckDeviceUnbindLimit(input DeviceUnbindLimitInput)
 	return true, nil
 }
 
-// incrementLoginFailCount 增加登录失败次数
-func (s *ClientAuthService) incrementLoginFailCount(user *models.LicenseUser) {
-	s.db.Model(user).Update("login_fail_count", user.LoginFailCount+1)
-}
-
-// lockUser 锁定用户
-func (s *ClientAuthService) lockUser(user *models.LicenseUser, lockMinutes int) {
-	lockedUntil := time.Now().Add(time.Duration(lockMinutes) * time.Minute)
-	s.db.Model(user).Updates(map[string]interface{}{
-		"locked_until": lockedUntil,
-	})
-}
-
 // isUserExpired 检查用户是否过期
 func (s *ClientAuthService) isUserExpired(user *models.LicenseUser, app *models.App) bool {
 	if user.Status == models.UserStatusExpired {
@@ -2057,7 +2044,13 @@ func (s *ClientAuthService) FinalizeAccountLogin(input AccountLoginFinalizeInput
 		session.IP = input.IP
 		session.UserAgent = input.UserAgent
 		session.DeviceInfo = input.DeviceInfo
-		core.UpdateSessionCache(session)
+		if err := core.UpdateSessionCache(session); err != nil {
+			kit.Logger.Warn("更新复用会话缓存失败",
+				zap.String("app_id", input.App.AppID),
+				zap.String("session_id", session.SessionID),
+				zap.Error(err),
+			)
+		}
 		s.persistAccountLoginStats(input.App.AppID, input.User, input.IP, now)
 		return &AccountLoginFinalizeResult{
 			Session:      session,
@@ -2218,14 +2211,6 @@ func (s *ClientAuthService) controlLoginSessions(app *models.App, user *models.L
 			s.markLoginSessionTargetsOffline(targets)
 		}
 	}
-}
-
-func (s *ClientAuthService) markLoginSessionsOffline(where string, args ...interface{}) {
-	targets, err := s.collectLoginSessionCleanupTargets(s.db.Model(&models.Session{}).Where(where, args...))
-	if err != nil {
-		return
-	}
-	s.markLoginSessionTargetsOffline(targets)
 }
 
 func (s *ClientAuthService) collectLoginSessionCleanupTargets(query *gorm.DB) ([]loginSessionCleanupTarget, error) {

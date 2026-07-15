@@ -80,13 +80,3 @@ func verifyEmailCode(userID, email, code string) (bool, error) {
 func verifySMSCode(userID, phone, code string) (bool, error) {
 	return serviceProvider().PasswordResetSupport().VerifySMSCode(userID, phone, code, time.Now())
 }
-
-// checkSendCooldown 检查发送冷却时间
-func checkSendCooldown(userID, appID string, method string, cooldown int) (bool, int, error) {
-	return serviceProvider().PasswordResetSupport().CheckSendCooldown(userID, appID, method, cooldown, time.Now())
-}
-
-// checkDailyLimit 检查今日发送次数限制
-func checkDailyLimit(userID, appID string, method string, limit int) (bool, int, error) {
-	return serviceProvider().PasswordResetSupport().CheckDailyLimit(userID, appID, method, limit, time.Now())
-}

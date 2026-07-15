@@ -28,7 +28,7 @@ func readLinuxMemInfoFromPaths(meminfoPath, cgroupRoot string) (*LinuxMemInfo, e
 }
 
 func readProcMemInfo(path string) (*LinuxMemInfo, error) {
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(path) // #nosec G304 -- caller supplies fixed procfs/cgroup paths
 	if err != nil {
 		return nil, err
 	}
@@ -91,7 +91,7 @@ func readCgroupMemoryLimit(root string, hostTotal uint64) (uint64, uint64, bool)
 }
 
 func readCgroupUint(path string) (uint64, error) {
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(path) // #nosec G304 -- caller supplies fixed procfs/cgroup paths
 	if err != nil {
 		return 0, err
 	}

@@ -263,9 +263,9 @@ const (
 	MsgTooManyRequests = "请求过于频繁"
 
 	// 认证错误
-	MsgInvalidCredentials = "账号或密码错误"
-	MsgTokenInvalid       = "无效的令牌"
-	MsgTokenExpired       = "令牌已过期"
+	MsgInvalidCredentials = "账号或密码错误" // #nosec G101 -- user-facing authentication error text
+	MsgTokenInvalid       = "无效的令牌"   // #nosec G101 -- user-facing authentication error text
+	MsgTokenExpired       = "令牌已过期"   // #nosec G101 -- user-facing authentication error text
 
 	// 业务错误
 	MsgUserDisabled        = "账号已被禁用"

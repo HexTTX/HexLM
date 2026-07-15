@@ -29,13 +29,13 @@ func CreateInstallLock() error {
 	// 确保 data 目录存在
 	installLockPath := getInstallLockPath()
 	dir := filepath.Dir(installLockPath)
-	if err := os.MkdirAll(dir, 0755); err != nil {
+	if err := os.MkdirAll(dir, 0750); err != nil {
 		return fmt.Errorf("创建目录失败: %w", err)
 	}
 
 	// 写入安装时间戳
-	content := fmt.Sprintf("%s", time.Now().Format(time.RFC3339))
-	if err := os.WriteFile(installLockPath, []byte(content), 0644); err != nil {
+	content := time.Now().Format(time.RFC3339)
+	if err := os.WriteFile(installLockPath, []byte(content), 0600); err != nil {
 		return fmt.Errorf("创建锁文件失败: %w", err)
 	}
 
@@ -108,7 +108,7 @@ func DetectInstallStatus() (bool, string) {
 	if err != nil {
 		return false, "数据库连接失败"
 	}
-	defer sqlDB.Close()
+	defer func() { _ = sqlDB.Close() }()
 
 	if !db.Migrator().HasTable(&models.User{}) {
 		return false, "管理员表不存在"

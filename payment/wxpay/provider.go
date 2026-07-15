@@ -422,7 +422,7 @@ func (p *Provider) doRequest(method, path string, body interface{}) (map[string]
 	if err != nil {
 		return nil, payment.NewPaymentError(payment.ErrCodeRequestFailed, "request failed", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	// 读取响应
 	var result map[string]interface{}

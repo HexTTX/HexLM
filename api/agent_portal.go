@@ -21,20 +21,6 @@ func getCurrentAgent(c *gin.Context) (*models.Agent, bool) {
 	return agent, true
 }
 
-func parseAgentCardExpiresAt(value *string) *time.Time {
-	if value == nil || *value == "" {
-		return nil
-	}
-	if t, err := time.Parse("2006-01-02", *value); err == nil {
-		t = t.Add(23*time.Hour + 59*time.Minute + 59*time.Second)
-		return &t
-	}
-	if t, err := time.Parse(time.RFC3339, *value); err == nil {
-		return &t
-	}
-	return nil
-}
-
 func getAgentAuthorizedApps(agent *models.Agent) ([]models.App, error) {
 	return serviceProvider().AgentPortal().ListAuthorizedApps(agent)
 }

@@ -19,7 +19,7 @@ const CSRFTokenLength = 32
 const CSRFTokenCookieName = "csrf_token"
 
 // CSRFTokenHeaderName CSRF token 的请求头名称
-const CSRFTokenHeaderName = "X-CSRF-Token"
+const CSRFTokenHeaderName = "X-CSRF-Token" // #nosec G101 -- HTTP header name, not a credential
 
 // GenerateCSRFToken 生成 CSRF token
 func GenerateCSRFToken() (string, error) {

@@ -288,9 +288,11 @@ func QuickRejectCheck(appID, timestamp, nonceHeader, preSign string, bodyLen int
 func deriveKey(secretKey string, context string, keyLen int) []byte {
 	// 使用 Blake3 的 DeriveKey 功能
 	hasher := blake3.NewDeriveKey(context)
-	hasher.Write([]byte(secretKey))
+	// blake3 Hasher.Write is documented to never return an error.
+	_, _ = hasher.Write([]byte(secretKey))
 	key := make([]byte, keyLen)
-	hasher.Digest().Read(key)
+	// blake3 Digest.Read always fills the provided buffer and never returns an error.
+	_, _ = hasher.Digest().Read(key)
 	return key
 }
 
@@ -298,16 +300,19 @@ func deriveKey(secretKey string, context string, keyLen int) []byte {
 // 与 Python 客户端 blake3.blake3(data, derive_key_context=context).digest(length=keyLen) 一致
 func deriveKeyFromBytes(secretKey []byte, context string, keyLen int) []byte {
 	hasher := blake3.NewDeriveKey(context)
-	hasher.Write(secretKey)
+	// blake3 Hasher.Write is documented to never return an error.
+	_, _ = hasher.Write(secretKey)
 	key := make([]byte, keyLen)
-	hasher.Digest().Read(key)
+	// blake3 Digest.Read always fills the provided buffer and never returns an error.
+	_, _ = hasher.Digest().Read(key)
 	return key
 }
 
 // blake3Hash 计算 Blake3 哈希
 func blake3Hash(data []byte) []byte {
 	hasher := blake3.New()
-	hasher.Write(data)
+	// blake3 Hasher.Write is documented to never return an error.
+	_, _ = hasher.Write(data)
 	return hasher.Sum(nil)
 }
 
@@ -403,12 +408,15 @@ func StaticEncrypt(plaintext []byte, serverX25519PublicKey, appID, timestamp str
 	curve25519.ScalarBaseMult(&ephemeralPub, &ephemeralPriv)
 
 	// 3. 执行 X25519 密钥协商（临时私钥 + 服务端公钥）
-	var serverPub, sharedSecret [32]byte
+	var serverPub [32]byte
 	copy(serverPub[:], serverPubBytes)
-	curve25519.ScalarMult(&sharedSecret, &ephemeralPriv, &serverPub)
+	sharedSecret, err := curve25519.X25519(ephemeralPriv[:], serverPub[:])
+	if err != nil {
+		return nil, fmt.Errorf("协商静态响应密钥失败: %w", err)
+	}
 
 	// 4. 派生 AES 密钥
-	key := deriveKeyFromBytes(sharedSecret[:], "HEXLM-STATIC-AES-128-GCM", AESKeySize)
+	key := deriveKeyFromBytes(sharedSecret, "HEXLM-STATIC-AES-128-GCM", AESKeySize)
 
 	// 5. 创建 AES-GCM
 	block, err := aes.NewCipher(key)
@@ -461,13 +469,16 @@ func StaticDecrypt(data []byte, serverX25519PrivateKey, appID, timestamp string)
 	}
 
 	// 3. 执行 X25519 密钥协商
-	var serverPriv, clientPub, sharedSecret [32]byte
+	var serverPriv, clientPub [32]byte
 	copy(serverPriv[:], serverPrivBytes)
 	copy(clientPub[:], clientPubBytes)
-	curve25519.ScalarMult(&sharedSecret, &serverPriv, &clientPub)
+	sharedSecret, err := curve25519.X25519(serverPriv[:], clientPub[:])
+	if err != nil {
+		return nil, fmt.Errorf("协商静态请求密钥失败: %w", err)
+	}
 
 	// 4. 派生 AES 密钥
-	key := deriveKeyFromBytes(sharedSecret[:], "HEXLM-STATIC-AES-128-GCM", AESKeySize)
+	key := deriveKeyFromBytes(sharedSecret, "HEXLM-STATIC-AES-128-GCM", AESKeySize)
 
 	// 5. 创建 AES-GCM
 	block, err := aes.NewCipher(key)
@@ -518,12 +529,15 @@ func DynamicEncrypt(plaintext []byte, clientEphemeralPubKey, appID, timestamp st
 	curve25519.ScalarBaseMult(&serverEphemeralPub, &serverEphemeralPriv)
 
 	// 3. 执行 X25519 密钥协商（服务端临时私钥 + 客户端临时公钥）
-	var clientPub, sharedSecret [32]byte
+	var clientPub [32]byte
 	copy(clientPub[:], clientPubBytes)
-	curve25519.ScalarMult(&sharedSecret, &serverEphemeralPriv, &clientPub)
+	sharedSecret, err := curve25519.X25519(serverEphemeralPriv[:], clientPub[:])
+	if err != nil {
+		return nil, fmt.Errorf("协商动态响应密钥失败: %w", err)
+	}
 
 	// 4. 派生 AES 密钥
-	key := deriveKeyFromBytes(sharedSecret[:], "HEXLM-DYNAMIC-AES-128-GCM", AESKeySize)
+	key := deriveKeyFromBytes(sharedSecret, "HEXLM-DYNAMIC-AES-128-GCM", AESKeySize)
 
 	// 5. 创建 AES-GCM
 	block, err := aes.NewCipher(key)
@@ -629,13 +643,16 @@ func DynamicDecrypt(data []byte, x25519PrivateKey string, appID, timestamp strin
 	}
 
 	// 3. 执行 X25519 密钥协商
-	var serverPriv, clientPub, sharedSecret [32]byte
+	var serverPriv, clientPub [32]byte
 	copy(serverPriv[:], serverPrivBytes)
 	copy(clientPub[:], clientPubBytes)
-	curve25519.ScalarMult(&sharedSecret, &serverPriv, &clientPub)
+	sharedSecret, err := curve25519.X25519(serverPriv[:], clientPub[:])
+	if err != nil {
+		return nil, fmt.Errorf("协商动态请求密钥失败: %w", err)
+	}
 
 	// 4. 派生 AES 密钥（使用原始字节，与 Python 客户端一致）
-	key := deriveKeyFromBytes(sharedSecret[:], "HEXLM-DYNAMIC-AES-128-GCM", AESKeySize)
+	key := deriveKeyFromBytes(sharedSecret, "HEXLM-DYNAMIC-AES-128-GCM", AESKeySize)
 
 	// 5. 创建 AES-GCM
 	block, err := aes.NewCipher(key)
@@ -697,13 +714,16 @@ func ObfuscationEncrypt(plaintext []byte, x25519PrivateKey, clientEphemeralPubKe
 	}
 
 	// 3. 执行 X25519 密钥协商
-	var serverPriv, clientPub, sharedSecret [32]byte
+	var serverPriv, clientPub [32]byte
 	copy(serverPriv[:], serverPrivBytes)
 	copy(clientPub[:], clientPubBytes)
-	curve25519.ScalarMult(&sharedSecret, &serverPriv, &clientPub)
+	sharedSecret, err := curve25519.X25519(serverPriv[:], clientPub[:])
+	if err != nil {
+		return nil, fmt.Errorf("协商混淆响应密钥失败: %w", err)
+	}
 
 	// 4. 派生 XChaCha20 密钥（使用原始字节，与 Python 客户端一致）
-	key := deriveKeyFromBytes(sharedSecret[:], "HEXLM-OBfuscation-XCHACHA20-POLY1305", XChaChaKeySize)
+	key := deriveKeyFromBytes(sharedSecret, "HEXLM-OBfuscation-XCHACHA20-POLY1305", XChaChaKeySize)
 
 	// 5. 创建 XChaCha20-Poly1305
 	aead, err := chacha20poly1305.NewX(key)
@@ -756,13 +776,16 @@ func ObfuscationDecrypt(data []byte, x25519PrivateKey string, appID, timestamp s
 	}
 
 	// 3. 执行 X25519 密钥协商
-	var serverPriv, clientPub, sharedSecret [32]byte
+	var serverPriv, clientPub [32]byte
 	copy(serverPriv[:], serverPrivBytes)
 	copy(clientPub[:], clientPubBytes)
-	curve25519.ScalarMult(&sharedSecret, &serverPriv, &clientPub)
+	sharedSecret, err := curve25519.X25519(serverPriv[:], clientPub[:])
+	if err != nil {
+		return nil, fmt.Errorf("协商混淆请求密钥失败: %w", err)
+	}
 
 	// 4. 派生 XChaCha20 密钥（使用原始字节，与 Python 客户端一致）
-	key := deriveKeyFromBytes(sharedSecret[:], "HEXLM-OBfuscation-XCHACHA20-POLY1305", XChaChaKeySize)
+	key := deriveKeyFromBytes(sharedSecret, "HEXLM-OBfuscation-XCHACHA20-POLY1305", XChaChaKeySize)
 
 	// 5. 创建 XChaCha20-Poly1305
 	aead, err := chacha20poly1305.NewX(key)
@@ -1322,7 +1345,12 @@ func ResponseEncryption() gin.HandlerFunc {
 
 		// 写入加密数据（Base64 编码，便于客户端处理）
 		encodedResponse := base64.StdEncoding.EncodeToString(encrypted)
-		encWriter.ResponseWriter.Write([]byte(encodedResponse))
+		if _, err := encWriter.ResponseWriter.Write([]byte(encodedResponse)); err != nil {
+			kit.Logger.Warn("写入加密响应失败",
+				zap.String("app_id", app.AppID),
+				zap.Error(err),
+			)
+		}
 	}
 }
 

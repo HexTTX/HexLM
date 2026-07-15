@@ -116,7 +116,7 @@ func TestOpenDatabaseWithConfigAutoFallsBackToSQLite(t *testing.T) {
 	require.NoError(t, err)
 	sqlDB, err := db.DB()
 	require.NoError(t, err)
-	defer sqlDB.Close()
+	defer func() { _ = sqlDB.Close() }()
 	require.NoError(t, sqlDB.Ping())
 }
 
@@ -166,7 +166,7 @@ func TestOpenDatabaseWithConfigOpensSQLiteRelativeToConfigDir(t *testing.T) {
 	require.NoError(t, err)
 	sqlDB, err := db.DB()
 	require.NoError(t, err)
-	defer sqlDB.Close()
+	defer func() { _ = sqlDB.Close() }()
 
 	require.NoError(t, sqlDB.Ping())
 	require.FileExists(t, filepath.Join(dir, "data", "open-test.db"))
@@ -182,7 +182,7 @@ func TestConfigureDatabasePoolUsesSQLiteDefaults(t *testing.T) {
 	require.NoError(t, err)
 	sqlDB, err := db.DB()
 	require.NoError(t, err)
-	defer sqlDB.Close()
+	defer func() { _ = sqlDB.Close() }()
 
 	configureDatabasePool(sqlDB, config.DatabaseConfig{Type: "sqlite", MaxIdleConns: 10, MaxOpenConns: 50})
 
@@ -235,7 +235,7 @@ func TestConfigureDatabasePoolAllowsSQLiteOverride(t *testing.T) {
 	require.NoError(t, err)
 	sqlDB, err := db.DB()
 	require.NoError(t, err)
-	defer sqlDB.Close()
+	defer func() { _ = sqlDB.Close() }()
 
 	configureDatabasePool(sqlDB, config.DatabaseConfig{Type: "sqlite", SQLiteMaxOpenConns: 2})
 
@@ -248,7 +248,7 @@ func TestApplySQLiteRuntimeSettingsAppliesPragmas(t *testing.T) {
 	require.NoError(t, err)
 	sqlDB, err := db.DB()
 	require.NoError(t, err)
-	defer sqlDB.Close()
+	defer func() { _ = sqlDB.Close() }()
 
 	require.NoError(t, applySQLiteRuntimeSettings(db, config.DatabaseConfig{
 		Type:                "sqlite",

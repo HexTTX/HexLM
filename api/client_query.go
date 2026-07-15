@@ -11,6 +11,7 @@ import (
 	"hexlm/internal/services"
 
 	"github.com/gin-gonic/gin"
+	"go.uber.org/zap"
 )
 
 // ========== 授权查询 ==========
@@ -266,11 +267,15 @@ func ClientQueryAccount(c *gin.Context) {
 
 	// 更新查询时间
 	now := time.Now()
-	serviceProvider().ClientAuth().TouchAccountQueryAt(user, now)
+	if err := serviceProvider().ClientAuth().TouchAccountQueryAt(user, now); err != nil {
+		kit.Logger.Warn("failed to update account query timestamp", zap.Error(err))
+	}
 
 	// 将结果存入缓存（5分钟过期）
 	if kit.GlobalCache != nil {
-		kit.GlobalCache.Set(c.Request.Context(), cacheKey, *user, 5*time.Minute)
+		if err := kit.GlobalCache.Set(c.Request.Context(), cacheKey, *user, 5*time.Minute); err != nil {
+			kit.Logger.Warn("failed to cache account query result", zap.Error(err))
+		}
 	}
 
 	// 记录查询日志
@@ -499,11 +504,15 @@ func ClientQueryCard(c *gin.Context) {
 
 	// 更新查询时间
 	now := time.Now()
-	serviceProvider().ClientAuth().TouchCardQueryAt(card, now)
+	if err := serviceProvider().ClientAuth().TouchCardQueryAt(card, now); err != nil {
+		kit.Logger.Warn("failed to update card query timestamp", zap.Error(err))
+	}
 
 	// 将结果存入缓存（5分钟过期）
 	if kit.GlobalCache != nil {
-		kit.GlobalCache.Set(c.Request.Context(), cacheKey, *card, 5*time.Minute)
+		if err := kit.GlobalCache.Set(c.Request.Context(), cacheKey, *card, 5*time.Minute); err != nil {
+			kit.Logger.Warn("failed to cache card query result", zap.Error(err))
+		}
 	}
 
 	// 记录查询日志
@@ -521,9 +530,10 @@ func ClientQueryCard(c *gin.Context) {
 	})
 }
 
-// CreateAuthQueryLog 创建授权查询日志
-func CreateAuthQueryLog(appID, queryType, target, deviceID, ip, userAgent, deviceInfo, clientVersion, status, errorMsg string, userID, username string, balanceTime, balancePoints int) error {
-	return serviceProvider().ClientAuth().CreateAuthQueryLog(services.AuthQueryLogInput{
+// CreateAuthQueryLog records a query audit event without changing the query
+// response when audit persistence is temporarily unavailable.
+func CreateAuthQueryLog(appID, queryType, target, deviceID, ip, userAgent, deviceInfo, clientVersion, status, errorMsg string, userID, username string, balanceTime, balancePoints int) {
+	if err := serviceProvider().ClientAuth().CreateAuthQueryLog(services.AuthQueryLogInput{
 		AppID:         appID,
 		QueryType:     queryType,
 		Target:        target,
@@ -538,5 +548,7 @@ func CreateAuthQueryLog(appID, queryType, target, deviceID, ip, userAgent, devic
 		Username:      username,
 		BalanceTime:   balanceTime,
 		BalancePoints: balancePoints,
-	})
+	}); err != nil {
+		kit.Logger.Warn("failed to persist client authorization query audit log", zap.Error(err))
+	}
 }

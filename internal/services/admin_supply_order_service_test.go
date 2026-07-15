@@ -242,7 +242,7 @@ func TestAdminSupplyOrderServiceProcessSupplyOrderRollsBackCardsOnAuditCreateErr
 	require.NoError(t, serviceDB.Callback().Create().Before("gorm:create").Register(callbackName, func(tx *gorm.DB) {
 		switch tx.Statement.Dest.(type) {
 		case []models.AgentAuditRecord, *[]models.AgentAuditRecord:
-			tx.AddError(auditErr)
+			_ = tx.AddError(auditErr)
 		}
 	}))
 	t.Cleanup(func() {

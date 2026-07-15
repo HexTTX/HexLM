@@ -464,14 +464,14 @@ func BenchmarkGenerateSecretKey(b *testing.B) {
 // BenchmarkGenerateMLKEM768Keys 基准测试：生成 MLKEM-768 密钥对
 func BenchmarkGenerateMLKEM768Keys(b *testing.B) {
 	for i := 0; i < b.N; i++ {
-		GenerateMLKEM768Keys()
+		_, _, _ = GenerateMLKEM768Keys()
 	}
 }
 
 // BenchmarkGenerateEd25519Keys 基准测试：生成 Ed25519 密钥对
 func BenchmarkGenerateEd25519Keys(b *testing.B) {
 	for i := 0; i < b.N; i++ {
-		GenerateEd25519Keys()
+		_, _, _ = GenerateEd25519Keys()
 	}
 }
 
@@ -480,7 +480,7 @@ func BenchmarkEncryptDecrypt(b *testing.B) {
 	plaintext := "test-data"
 	for i := 0; i < b.N; i++ {
 		encrypted, _ := EncryptKey(plaintext)
-		DecryptKey(encrypted)
+		_, _ = DecryptKey(encrypted)
 	}
 }
 
@@ -491,7 +491,7 @@ func BenchmarkRateLimiter(b *testing.B) {
 
 	b.RunParallel(func(pb *testing.PB) {
 		for pb.Next() {
-			rl.Allow(ctx, "test-ip")
+			_, _ = rl.Allow(ctx, "test-ip")
 		}
 	})
 }

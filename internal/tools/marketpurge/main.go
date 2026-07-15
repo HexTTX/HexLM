@@ -23,7 +23,7 @@ func main() {
 	}
 	sqlDB, err := db.DB()
 	if err == nil {
-		defer sqlDB.Close()
+		defer func() { _ = sqlDB.Close() }()
 	}
 
 	summary, err := maintenance.PurgeSoftDeletedMarketRecords(db)

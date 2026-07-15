@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"net/url"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -410,8 +411,10 @@ func parseTradeStatus(status string) payment.PaymentStatus {
 
 // parseFloat 解析浮点数
 func parseFloat(s string) float64 {
-	var f float64
-	fmt.Sscanf(s, "%f", &f)
+	f, err := strconv.ParseFloat(s, 64)
+	if err != nil {
+		return 0
+	}
 	return f
 }
 

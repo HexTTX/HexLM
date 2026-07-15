@@ -2,7 +2,6 @@ package api
 
 import (
 	"errors"
-	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -142,46 +141,6 @@ func convertClientCloudPushItems(items []services.ClientCloudPushItem) []ClientC
 		})
 	}
 	return result
-}
-
-func buildCloudPushTargetCondition(userID string, deviceID string) (string, []interface{}) {
-	clauses := []string{"target_type = ?"}
-	args := []interface{}{"all"}
-
-	if clause, clauseArgs := buildCloudPushCSVMatchClause("user", userID); clause != "" {
-		clauses = append(clauses, clause)
-		args = append(args, clauseArgs...)
-	}
-	if clause, clauseArgs := buildCloudPushCSVMatchClause("device", deviceID); clause != "" {
-		clauses = append(clauses, clause)
-		args = append(args, clauseArgs...)
-	}
-
-	return fmt.Sprintf("(%s)", strings.Join(clauses, " OR ")), args
-}
-
-func buildCloudPushCSVMatchClause(targetType string, value string) (string, []interface{}) {
-	value = strings.TrimSpace(value)
-	if value == "" {
-		return "", nil
-	}
-
-	normalizedColumn := "REPLACE(target_value, ' ', '')"
-	clause := fmt.Sprintf(
-		"(target_type = ? AND (%s = ? OR %s LIKE ? OR %s LIKE ? OR %s LIKE ?))",
-		normalizedColumn,
-		normalizedColumn,
-		normalizedColumn,
-		normalizedColumn,
-	)
-
-	return clause, []interface{}{
-		targetType,
-		value,
-		value + ",%",
-		"%," + value,
-		"%," + value + ",%",
-	}
 }
 
 func cloudPushTargetsCurrentClient(push *models.CloudPush, userID string, deviceID string) bool {

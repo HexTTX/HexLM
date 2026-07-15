@@ -142,27 +142,29 @@ func backupOldKeys(customPath string) (string, error) {
 	}
 
 	// 备份私钥
-	privateKeyData, err := os.ReadFile(privateKeyPath)
+	privateKeyData, err := os.ReadFile(privateKeyPath) // #nosec G304 -- key path is loaded from trusted local configuration
 	if err != nil {
 		return "", fmt.Errorf("读取私钥失败: %w", err)
 	}
+	// #nosec G703 -- backupDir comes from the local key-rotation CLI operator and may intentionally be outside the application directory.
 	if err := os.WriteFile(filepath.Join(backupDir, "hexlm_private.pem"), privateKeyData, 0600); err != nil {
 		return "", fmt.Errorf("备份私钥失败: %w", err)
 	}
 
 	// 备份公钥
-	publicKeyData, err := os.ReadFile(publicKeyPath)
+	publicKeyData, err := os.ReadFile(publicKeyPath) // #nosec G304 -- key path is loaded from trusted local configuration
 	if err != nil {
 		return "", fmt.Errorf("读取公钥失败: %w", err)
 	}
-	if err := os.WriteFile(filepath.Join(backupDir, "hexlm_public.pem"), publicKeyData, 0644); err != nil {
+	// #nosec G703 -- backupDir is a trusted local maintenance destination.
+	if err := os.WriteFile(filepath.Join(backupDir, "hexlm_public.pem"), publicKeyData, 0600); err != nil {
 		return "", fmt.Errorf("备份公钥失败: %w", err)
 	}
 
 	// 保存备份元数据
 	metadata := fmt.Sprintf("backup_time=%s\nbackup_root=%s\noriginal_private_key=%s\noriginal_public_key=%s\n",
 		timestamp, resolvedBackupRoot, privateKeyPath, publicKeyPath)
-	if err := os.WriteFile(filepath.Join(backupDir, "metadata.txt"), []byte(metadata), 0644); err != nil {
+	if err := os.WriteFile(filepath.Join(backupDir, "metadata.txt"), []byte(metadata), 0600); err != nil {
 		return "", fmt.Errorf("保存元数据失败: %w", err)
 	}
 
@@ -315,7 +317,7 @@ func saveNewKeys(privateKey *rsa.PrivateKey, publicKey *rsa.PublicKey) error {
 		Type:  "PUBLIC KEY",
 		Bytes: publicKeyBytes,
 	})
-	if err := os.WriteFile(config.GetPublicKeyPath(), publicKeyPEM, 0644); err != nil {
+	if err := os.WriteFile(config.GetPublicKeyPath(), publicKeyPEM, 0600); err != nil {
 		return fmt.Errorf("保存公钥失败: %w", err)
 	}
 
@@ -385,24 +387,24 @@ func RollbackKeys(backupDir string) error {
 	}
 
 	// 读取备份的私钥
-	privateKeyData, err := os.ReadFile(filepath.Join(backupDir, "hexlm_private.pem"))
+	privateKeyData, err := os.ReadFile(filepath.Join(backupDir, "hexlm_private.pem")) // #nosec -- backupDir is a trusted local maintenance destination
 	if err != nil {
 		return fmt.Errorf("读取备份私钥失败: %w", err)
 	}
 
 	// 读取备份的公钥
-	publicKeyData, err := os.ReadFile(filepath.Join(backupDir, "hexlm_public.pem"))
+	publicKeyData, err := os.ReadFile(filepath.Join(backupDir, "hexlm_public.pem")) // #nosec -- backupDir is a trusted local maintenance destination
 	if err != nil {
 		return fmt.Errorf("读取备份公钥失败: %w", err)
 	}
 
 	// 恢复私钥
-	if err := os.WriteFile(config.GetPrivateKeyPath(), privateKeyData, 0600); err != nil {
+	if err := os.WriteFile(config.GetPrivateKeyPath(), privateKeyData, 0600); err != nil { // #nosec G703 -- configured local key destination
 		return fmt.Errorf("恢复私钥失败: %w", err)
 	}
 
 	// 恢复公钥
-	if err := os.WriteFile(config.GetPublicKeyPath(), publicKeyData, 0644); err != nil {
+	if err := os.WriteFile(config.GetPublicKeyPath(), publicKeyData, 0600); err != nil { // #nosec G703 -- configured local key destination
 		return fmt.Errorf("恢复公钥失败: %w", err)
 	}
 

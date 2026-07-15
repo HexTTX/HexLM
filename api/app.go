@@ -106,6 +106,12 @@ type AppResponse struct {
 	Status      string `json:"status"`
 }
 
+func invalidateAppListCache(userID string) {
+	if err := core.CacheDelete(fmt.Sprintf("apps:%s", userID)); err != nil {
+		kit.Logger.Warn("failed to invalidate application list cache", zap.Error(err))
+	}
+}
+
 // AppResponseWithStats 带统计信息的应用响应DTO
 type AppResponseWithStats struct {
 	AppResponse
@@ -365,7 +371,7 @@ func CreateApp(c *gin.Context) {
 	})
 
 	// 清除应用列表缓存
-	core.CacheDelete(fmt.Sprintf("apps:%s", userID))
+	invalidateAppListCache(userID)
 
 	// 使用 DTO 返回，不包含敏感密钥
 	c.JSON(http.StatusOK, toAppResponse(app))
@@ -458,15 +464,6 @@ func SortApps(c *gin.Context) {
 		Detail: "更新应用排序",
 	})
 	c.JSON(http.StatusOK, gin.H{"message": "排序更新成功"})
-}
-
-// getOnlineCount 获取应用的在线人数
-func getOnlineCount(appID string, heartbeatInterval int) int64 {
-	count, err := serviceProvider().AdminApp().GetOnlineCount(appID, heartbeatInterval)
-	if err != nil {
-		return 0
-	}
-	return count
 }
 
 func GetAppInfo(c *gin.Context) {
@@ -702,7 +699,7 @@ func UpdateAppInfo(c *gin.Context) {
 		Detail:   "更新应用信息: " + app.Name,
 	})
 
-	core.CacheDelete(fmt.Sprintf("apps:%s", userID))
+	invalidateAppListCache(userID)
 	core.InvalidateAppConfig(app.AppID)
 	core.InvalidateClientConfig(app.AppID)
 
@@ -736,7 +733,7 @@ func UpdateAppShopAlias(c *gin.Context) {
 		return
 	}
 
-	core.CacheDelete(fmt.Sprintf("apps:%s", userID))
+	invalidateAppListCache(userID)
 	core.InvalidateAppConfig(app.AppID)
 	core.InvalidateClientConfig(app.AppID)
 	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
@@ -767,7 +764,7 @@ func RegenerateShopKey(c *gin.Context) {
 		return
 	}
 
-	core.CacheDelete(fmt.Sprintf("apps:%s", userID))
+	invalidateAppListCache(userID)
 	core.InvalidateAppConfig(app.AppID)
 	core.InvalidateClientConfig(app.AppID)
 
@@ -790,7 +787,10 @@ func RegenerateSecrets(c *gin.Context) {
 		Type string `json:"type"`
 	}
 	var req RegenRequest
-	c.ShouldBindJSON(&req)
+	if err := c.ShouldBindJSON(&req); err != nil {
+		kit.ParamError(c)
+		return
+	}
 
 	// 先获取应用
 	appService := serviceProvider().AdminApp()
@@ -854,7 +854,7 @@ func RegenerateSecrets(c *gin.Context) {
 
 	// 记录敏感操作日志
 	detail := fmt.Sprintf("重置应用密钥, 类型: %s", req.Type)
-	appService.CreateOperationLog(&models.OperationLog{
+	if err := appService.CreateOperationLog(&models.OperationLog{
 		LogID:     uuid.New().String(),
 		AppID:     appID,
 		UserID:    userID,
@@ -864,7 +864,9 @@ func RegenerateSecrets(c *gin.Context) {
 		IP:        c.ClientIP(),
 		UserAgent: c.GetHeader("User-Agent"),
 		Success:   true,
-	})
+	}); err != nil {
+		kit.Logger.Warn("failed to persist application secret regeneration audit log", zap.Error(err))
+	}
 
 	kit.Logger.Warn("重置应用密钥",
 		zap.String("user_id", userID),
@@ -873,7 +875,7 @@ func RegenerateSecrets(c *gin.Context) {
 		zap.String("ip", c.ClientIP()))
 
 	// 清除应用列表缓存和客户端配置缓存
-	core.CacheDelete(fmt.Sprintf("apps:%s", userID))
+	invalidateAppListCache(userID)
 	core.InvalidateAppConfig(appID)
 	core.InvalidateClientConfig(appID)
 
@@ -904,7 +906,7 @@ func UpdateAppStatus(c *gin.Context) {
 	}
 
 	// 清除应用列表缓存和客户端认证/配置缓存
-	core.CacheDelete(fmt.Sprintf("apps:%s", userID))
+	invalidateAppListCache(userID)
 	core.InvalidateAppConfig(appID)
 	core.InvalidateClientConfig(appID)
 	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
@@ -947,7 +949,7 @@ func DeleteApp(c *gin.Context) {
 		zap.String("ip", c.ClientIP()))
 
 	// 清除应用列表缓存和客户端认证/配置缓存
-	core.CacheDelete(fmt.Sprintf("apps:%s", userID))
+	invalidateAppListCache(userID)
 	core.InvalidateAppConfig(appID)
 	core.InvalidateClientConfig(appID)
 	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
@@ -969,7 +971,7 @@ func GetAppSecrets(c *gin.Context) {
 
 	// 记录敏感操作日志
 	appService := serviceProvider().AdminApp()
-	appService.CreateOperationLog(&models.OperationLog{
+	if err := appService.CreateOperationLog(&models.OperationLog{
 		LogID:     uuid.New().String(),
 		AppID:     appID,
 		UserID:    userID,
@@ -979,7 +981,9 @@ func GetAppSecrets(c *gin.Context) {
 		IP:        c.ClientIP(),
 		UserAgent: c.GetHeader("User-Agent"),
 		Success:   true,
-	})
+	}); err != nil {
+		kit.Logger.Warn("failed to persist application secret access audit log", zap.Error(err))
+	}
 
 	// JWT认证已经通过（通过AdminAuthMiddleware），直接返回密钥
 	returnSecrets(c, appID, userID, "", 0)

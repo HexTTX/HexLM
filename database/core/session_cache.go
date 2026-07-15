@@ -42,7 +42,7 @@ func GetSessionByToken(token string) (*models.Session, error) {
 	// 3. 写入缓存
 	if Cache != nil {
 		if data, err := json.Marshal(session); err == nil {
-			Cache.Set(cacheKey, string(data), SessionCacheTTL)
+			cacheSetBestEffort(cacheKey, string(data), "session", SessionCacheTTL)
 		}
 	}
 
@@ -68,6 +68,6 @@ func UpdateSessionCache(session *models.Session) error {
 // DeleteSessionCache 删除会话缓存（登出时调用）
 func DeleteSessionCache(token string) {
 	if Cache != nil {
-		Cache.Delete(SessionCachePrefix + token)
+		cacheDeleteBestEffort(SessionCachePrefix+token, "session")
 	}
 }

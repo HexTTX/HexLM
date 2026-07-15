@@ -1012,9 +1012,6 @@ func (s *SessionService) UnbindDevice(app *models.App, user *models.LicenseUser,
 		"unbind_count_today": gorm.Expr("CASE WHEN last_unbind_at IS NULL OR last_unbind_at <= ? THEN ? ELSE unbind_count_today + ? END", today, 1, 1),
 		"last_unbind_at":     now,
 	}
-	balancePoints := lockedUser.BalancePoints
-	balanceTime := lockedUser.BalanceTime
-
 	userUpdate := tx.Model(&models.LicenseUser{}).
 		Where("user_id = ? AND app_id = ?", user.UserID, app.AppID)
 	if app.MaxUnbindsDaily > 0 {
@@ -1025,11 +1022,9 @@ func (s *SessionService) UnbindDevice(app *models.App, user *models.LicenseUser,
 		if app.BillingMode == "points" {
 			updates["balance_points"] = gorm.Expr("balance_points - ?", app.UnbindCost)
 			userUpdate = userUpdate.Where("balance_points >= ?", app.UnbindCost)
-			balancePoints = lockedUser.BalancePoints - app.UnbindCost
 		} else {
 			updates["balance_time"] = gorm.Expr("balance_time - ?", app.UnbindCost)
 			userUpdate = userUpdate.Where("balance_time >= ?", app.UnbindCost)
-			balanceTime = lockedUser.BalanceTime - app.UnbindCost
 		}
 	}
 
@@ -1062,8 +1057,6 @@ func (s *SessionService) UnbindDevice(app *models.App, user *models.LicenseUser,
 		tx.Rollback()
 		return err
 	}
-	balancePoints = updatedUser.BalancePoints
-	balanceTime = updatedUser.BalanceTime
 	unbindCount := updatedUser.UnbindCountToday
 
 	var offlineTokens []string
@@ -1088,8 +1081,8 @@ func (s *SessionService) UnbindDevice(app *models.App, user *models.LicenseUser,
 	user.DeviceID = ""
 	user.UnbindCountToday = unbindCount
 	user.LastUnbindAt = &now
-	user.BalancePoints = balancePoints
-	user.BalanceTime = balanceTime
+	user.BalancePoints = updatedUser.BalancePoints
+	user.BalanceTime = updatedUser.BalanceTime
 	core.SetSessionAuthUserCache(user)
 
 	return nil
@@ -1469,27 +1462,6 @@ func enrichAdminSessionLocations(items []AdminSessionWithUser) {
 		items[i].Location = metadata.Location
 		items[i].Carrier = metadata.Carrier
 	}
-}
-
-func resolveSessionLocation(ip string) string {
-	return ResolveIPDisplayMetadata(ip).Location
-}
-
-func formatIPRegionLocation(region IPRegionResult) string {
-	parts := make([]string, 0, 3)
-	if region.Country != "" && region.Country != "中国" {
-		parts = append(parts, region.Country)
-	}
-	if region.Province != "" {
-		parts = append(parts, region.Province)
-	}
-	if region.City != "" && region.City != region.Province {
-		parts = append(parts, region.City)
-	}
-	if len(parts) == 0 {
-		return "未知"
-	}
-	return strings.Join(parts, " ")
 }
 
 func (s *SessionService) resetDailyUnbindCount(user *models.LicenseUser, now time.Time) {

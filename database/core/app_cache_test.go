@@ -45,7 +45,7 @@ func setupAppCacheTest(t *testing.T) *testCache {
 	t.Cleanup(func() {
 		if DB != nil {
 			if sqlDB, err := DB.DB(); err == nil {
-				sqlDB.Close()
+				require.NoError(t, sqlDB.Close())
 			}
 		}
 		DB = oldDB

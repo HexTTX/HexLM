@@ -220,25 +220,6 @@ func sendEmailMessage(to, subject, body string) error {
 
 // ========== 短信发送实现（占位，需要根据实际 SDK 实现）==========
 
-func sendAliyunSMS(accessKey, secretKey, signName, templateID, phone, code string) error {
-	_, err := sendAliyunSMSWithMessageID(accessKey, secretKey, signName, templateID, phone, code)
-	return err
-}
-
-func sendAliyunSMSWithMessageID(accessKey, secretKey, signName, templateID, phone, code string) (string, error) {
-	config := smsProviderConfig{
-		Provider:   models.SMSProviderAliyun,
-		AccessKey:  accessKey,
-		SecretKey:  secretKey,
-		SignName:   signName,
-		TemplateID: templateID,
-	}
-	if err := validateSMSProviderConfig(config); err != nil {
-		return "", errSMSConfigIncomplete
-	}
-	return sendAliyunSMSMessage(accessKey, secretKey, signName, templateID, phone, code)
-}
-
 func sendAliyunSMSMessageViaAPI(accessKey, secretKey, signName, templateID, phone, code string) (string, error) {
 	client, err := dysmsapi.NewClient(&openapi.Config{
 		AccessKeyId:     tea.String(accessKey),
@@ -334,28 +315,6 @@ func isSupportedSMSProvider(provider string) bool {
 	}
 }
 
-func sendTencentSMS(accessKey, secretKey, signName, templateID, phone, code string) error {
-	_, err := sendTencentSMSWithMessageID(accessKey, secretKey, signName, templateID, "", "", "", phone, code)
-	return err
-}
-
-func sendTencentSMSWithMessageID(accessKey, secretKey, signName, templateID, appID, region, endpoint, phone, code string) (string, error) {
-	config := smsProviderConfig{
-		Provider:   models.SMSProviderTencent,
-		AccessKey:  accessKey,
-		SecretKey:  secretKey,
-		SignName:   signName,
-		TemplateID: templateID,
-		AppID:      appID,
-		Region:     region,
-		Endpoint:   endpoint,
-	}
-	if err := validateSMSProviderConfig(config); err != nil {
-		return "", err
-	}
-	return sendTencentSMSMessage(config, phone, code)
-}
-
 func sendTencentSMSMessageViaAPI(config smsProviderConfig, phone, code string) (string, error) {
 	region := config.Region
 	if region == "" {
@@ -395,7 +354,7 @@ func sendTencentSMSMessageViaAPI(config smsProviderConfig, phone, code string) (
 	if err != nil {
 		return "", err
 	}
-	defer response.Body.Close()
+	defer func() { _ = response.Body.Close() }()
 
 	body, err := io.ReadAll(response.Body)
 	if err != nil {
@@ -441,25 +400,6 @@ func sendTencentSMSMessageViaAPI(config smsProviderConfig, phone, code string) (
 	return parsed.Response.RequestID, nil
 }
 
-func sendJuheSMS(accessKey, templateID, phone, code string) error {
-	_, err := sendJuheSMSWithMessageID(accessKey, templateID, "", "", phone, code)
-	return err
-}
-
-func sendJuheSMSWithMessageID(accessKey, templateID, templateVar, endpoint, phone, code string) (string, error) {
-	config := smsProviderConfig{
-		Provider:    models.SMSProviderJuhe,
-		AccessKey:   accessKey,
-		TemplateID:  templateID,
-		TemplateVar: templateVar,
-		Endpoint:    endpoint,
-	}
-	if err := validateSMSProviderConfig(config); err != nil {
-		return "", err
-	}
-	return sendJuheSMSMessage(config, phone, code)
-}
-
 func sendJuheSMSMessageViaAPI(config smsProviderConfig, phone, code string) (string, error) {
 	endpoint := config.Endpoint
 	if endpoint == "" {
@@ -480,7 +420,7 @@ func sendJuheSMSMessageViaAPI(config smsProviderConfig, phone, code string) (str
 	if err != nil {
 		return "", err
 	}
-	defer response.Body.Close()
+	defer func() { _ = response.Body.Close() }()
 
 	body, err := io.ReadAll(response.Body)
 	if err != nil {

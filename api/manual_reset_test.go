@@ -51,7 +51,7 @@ func setupManualResetTestEnv(t *testing.T) *manualResetTestEnv {
 	t.Cleanup(func() {
 		if core.DB != nil {
 			if sqlDB, err := core.DB.DB(); err == nil {
-				sqlDB.Close()
+				require.NoError(t, sqlDB.Close())
 			}
 		}
 		core.DB = oldDB
@@ -468,6 +468,18 @@ func TestGenerateResetCodeStoresManualCode(t *testing.T) {
 	assert.WithinDuration(t, time.Now().Add(2*time.Hour), *user.PendingVerifyExpires, 2*time.Minute)
 	assert.Zero(t, user.ResetFailCount)
 	assert.Nil(t, user.ResetLockedUntil)
+}
+
+func TestGenerateResetCodeRejectsMalformedJSON(t *testing.T) {
+	env := setupManualResetTestEnv(t)
+
+	w := invokeJSONHandler(t, GenerateResetCode, http.MethodPost, "/api/v1/license/users/"+env.user.UserID+"/generate-reset-code", []byte(`{"expire_hours":`), func(c *gin.Context, req *http.Request) {
+		c.Params = gin.Params{{Key: "id", Value: env.user.UserID}}
+		req.Header.Set("Authorization", "Bearer "+env.token)
+		req.Header.Set("Content-Type", "application/json")
+	})
+
+	require.Equal(t, http.StatusBadRequest, w.Code)
 }
 
 type failingReader struct{}

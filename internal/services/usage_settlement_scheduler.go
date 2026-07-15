@@ -190,9 +190,6 @@ func RunUsageSettlementOnce(db *gorm.DB, now time.Time) (*UsageSettlementRunResu
 
 func loadDueUsageSettlementBatch(db *gorm.DB, now time.Time, limit int) (*dueUsageSettlementBatch, error) {
 	selectedDB := selectServiceDB(db)
-	if now.IsZero() {
-		now = time.Now()
-	}
 	if limit <= 0 {
 		limit = UsageSettlementBatchSize
 	}

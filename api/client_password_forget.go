@@ -10,6 +10,7 @@ import (
 	"hexlm/internal/services"
 
 	"github.com/gin-gonic/gin"
+	"go.uber.org/zap"
 )
 
 type ForgetPasswordRequest struct {
@@ -177,9 +178,10 @@ func ClientForgetPassword(c *gin.Context) {
 	})
 }
 
-// CreateForgetPasswordLog 创建忘密日志
-func CreateForgetPasswordLog(appID, username, emailOrPhone, deviceID, ip, userAgent, deviceInfo, clientVersion string, success bool, failReason string) error {
-	return serviceProvider().ClientAuth().CreateForgetPasswordLog(services.ForgetPasswordLogInput{
+// CreateForgetPasswordLog records password-reset auditing without changing
+// the reset response when audit persistence is unavailable.
+func CreateForgetPasswordLog(appID, username, emailOrPhone, deviceID, ip, userAgent, deviceInfo, clientVersion string, success bool, failReason string) {
+	if err := serviceProvider().ClientAuth().CreateForgetPasswordLog(services.ForgetPasswordLogInput{
 		AppID:         appID,
 		Username:      username,
 		EmailOrPhone:  emailOrPhone,
@@ -190,5 +192,7 @@ func CreateForgetPasswordLog(appID, username, emailOrPhone, deviceID, ip, userAg
 		ClientVersion: clientVersion,
 		Success:       success,
 		FailReason:    failReason,
-	})
+	}); err != nil {
+		kit.Logger.Warn("failed to persist client password reset audit log", zap.Error(err))
+	}
 }

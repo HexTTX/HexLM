@@ -44,7 +44,7 @@ func initPDH() error {
 	}
 
 	// 打开查询
-	ret, _, _ := pdhOpenQuery.Call(0, 0, uintptr(unsafe.Pointer(&pdhQuery)))
+	ret, _, _ := pdhOpenQuery.Call(0, 0, uintptr(unsafe.Pointer(&pdhQuery))) // #nosec G103 -- Windows PDH API requires a pointer to receive the query handle
 	if ret != 0 {
 		return fmt.Errorf("PdhOpenQuery failed: %x", ret)
 	}
@@ -52,14 +52,20 @@ func initPDH() error {
 	// 添加计数器：\Processor Information(_Total)\% Processor Utility
 	// 这是与任务管理器对齐的关键路径，考虑了睿频等频率变化
 	counterPath, _ := syscall.UTF16PtrFromString(`\Processor Information(_Total)\% Processor Utility`)
-	ret, _, _ = pdhAddCounterW.Call(pdhQuery, uintptr(unsafe.Pointer(counterPath)), 0, uintptr(unsafe.Pointer(&pdhCounter)))
+	ret, _, _ = pdhAddCounterW.Call(pdhQuery, uintptr(unsafe.Pointer(counterPath)), 0, uintptr(unsafe.Pointer(&pdhCounter))) // #nosec G103 -- Windows PDH API requires UTF-16 and counter-handle pointers
 	if ret != 0 {
-		pdhCloseQuery.Call(pdhQuery)
+		closeRet, _, _ := pdhCloseQuery.Call(pdhQuery)
+		if closeRet != 0 {
+			return fmt.Errorf("PdhAddCounterW failed: %x; PdhCloseQuery failed: %x", ret, closeRet)
+		}
 		return fmt.Errorf("PdhAddCounterW failed: %x", ret)
 	}
 
 	// 首次采集建立基线（PDH 需要两次采集才能计算差值）
-	pdhCollectQueryData.Call(pdhQuery)
+	ret, _, _ = pdhCollectQueryData.Call(pdhQuery)
+	if ret != 0 {
+		return fmt.Errorf("PdhCollectQueryData failed: %x", ret)
+	}
 
 	pdhInited = true
 	return nil
@@ -83,7 +89,7 @@ func getWindowsCPUUsage() (float64, error) {
 
 	// 获取格式化的双精度浮点数值
 	var value PDH_FMT_COUNTERVALUE
-	ret, _, _ = pdhGetFormattedCounterValue.Call(pdhCounter, PDH_FMT_DOUBLE, 0, uintptr(unsafe.Pointer(&value)))
+	ret, _, _ = pdhGetFormattedCounterValue.Call(pdhCounter, PDH_FMT_DOUBLE, 0, uintptr(unsafe.Pointer(&value))) // #nosec G103 -- Windows PDH API writes the documented counter value struct
 	if ret != 0 {
 		return 0, fmt.Errorf("PdhGetFormattedCounterValue failed: %x", ret)
 	}

@@ -240,9 +240,7 @@ func (s *AdminSupplyOrderService) CreateSupplyOrder(userID string, input AdminCr
 // ProcessSupplyOrder 处理供货订单，生成卡密和审计记录。
 func (s *AdminSupplyOrderService) ProcessSupplyOrder(order *models.SupplyOrder, cardCodes []string, now time.Time) ([]string, error) {
 	cards := make([]string, order.Quantity)
-	var processErr error
-
-	processErr = s.db.Transaction(func(tx *gorm.DB) error {
+	processErr := s.db.Transaction(func(tx *gorm.DB) error {
 		claim := tx.Model(&models.SupplyOrder{}).
 			Where("supply_order_id = ? AND order_id = ? AND status = ?", order.ID, order.OrderNo, models.SupplyOrderStatusPending).
 			Update("status", models.SupplyOrderStatusProcessing)

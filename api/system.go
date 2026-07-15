@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -300,8 +301,12 @@ func getSystemMetrics() []SystemMetric {
 	// 获取当前进程信息（安全获取，失败不影响其他指标）
 	var procCPU, procMemPercent float64
 	func() {
-		defer func() { recover() }()
-		proc, procErr := process.NewProcess(int32(os.Getpid()))
+		defer func() { _ = recover() }()
+		pid, validPID := normalizeProcessID(os.Getpid())
+		if !validPID {
+			return
+		}
+		proc, procErr := process.NewProcess(pid)
 		if procErr != nil {
 			return
 		}
@@ -477,27 +482,6 @@ func getDiskPath() string {
 	return "/"
 }
 
-// getDirSize 获取目录大小（字节）
-func getDirSize(path string) int64 {
-	var size int64
-	entries, err := os.ReadDir(path)
-	if err != nil {
-		return 0
-	}
-	for _, entry := range entries {
-		info, err := entry.Info()
-		if err != nil {
-			continue
-		}
-		if entry.IsDir() {
-			size += getDirSize(path + "/" + entry.Name())
-		} else {
-			size += info.Size()
-		}
-	}
-	return size
-}
-
 // getRecentIncidents 获取最近事件
 func getRecentIncidents() []Incident {
 	// 这里可以从数据库获取，暂时返回空数组
@@ -513,27 +497,43 @@ func getDatabaseStatus() string {
 // measureAPILatency 测量 API 延迟
 func measureAPILatency() int {
 	// 真实测量：对自身 /ping 端点发起 HTTP 请求
-	client := &http.Client{
-		Timeout: 2 * time.Second,
-	}
-
-	port := os.Getenv("PORT")
-	if port == "" {
-		port = "8080"
-	}
+	client := runtimeProbeHTTPClient()
 
 	start := time.Now()
-	resp, err := client.Get(fmt.Sprintf("http://127.0.0.1:%s/ping", port))
+	resp, err := client.Get(runtimeProbeURL(os.Getenv("PORT")))
 	if err != nil {
 		return 999
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	latency := int(time.Since(start).Milliseconds())
 	if latency < 1 {
 		latency = 1
 	}
 	return latency
+}
+
+func runtimeProbeURL(port string) string {
+	const defaultPort = 8080
+	for i := 0; i < len(port); i++ {
+		if port[i] < '0' || port[i] > '9' {
+			return fmt.Sprintf("http://127.0.0.1:%d/ping", defaultPort)
+		}
+	}
+	parsedPort, err := strconv.Atoi(port)
+	if err != nil || parsedPort < 1 || parsedPort > 65535 {
+		parsedPort = defaultPort
+	}
+	return fmt.Sprintf("http://127.0.0.1:%d/ping", parsedPort)
+}
+
+func runtimeProbeHTTPClient() *http.Client {
+	return &http.Client{
+		Timeout: 2 * time.Second,
+		CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
 }
 
 // measureDBLatency 测量数据库延迟

@@ -108,7 +108,8 @@ func SubmitInstall(c *gin.Context) {
 
 	databaseType := config.NormalizeDatabaseType(req.DatabaseType)
 	cfg.Database.Type = databaseType
-	if databaseType == "sqlite" {
+	switch databaseType {
+	case "sqlite":
 		path := strings.TrimSpace(req.SQLitePath)
 		if path == "" {
 			path = configuredSQLitePath()
@@ -125,12 +126,12 @@ func SubmitInstall(c *gin.Context) {
 
 		resolvedPath := config.ResolvePath(path)
 		if dir := filepath.Dir(resolvedPath); dir != "." && dir != "" {
-			if err := os.MkdirAll(dir, 0755); err != nil {
+			if err := os.MkdirAll(dir, 0750); err != nil {
 				c.JSON(http.StatusInternalServerError, gin.H{"error": "创建数据库目录失败"})
 				return
 			}
 		}
-	} else if databaseType == "mysql" {
+	case "mysql":
 		cfg.Database.Host = strings.TrimSpace(req.MySQLHost)
 		cfg.Database.Port = req.MySQLPort
 		cfg.Database.Username = strings.TrimSpace(req.MySQLUser)
@@ -144,7 +145,7 @@ func SubmitInstall(c *gin.Context) {
 		if cfg.Database.Port == 0 {
 			cfg.Database.Port = 3306
 		}
-	} else if databaseType == "postgres" {
+	case "postgres":
 		cfg.Database.Host = strings.TrimSpace(req.PostgresHost)
 		cfg.Database.Port = req.PostgresPort
 		cfg.Database.Username = strings.TrimSpace(req.PostgresUser)

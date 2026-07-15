@@ -94,7 +94,7 @@ var globalStore = &MessageStore{
 // init 初始化默认消息
 func init() {
 	// 注册默认错误消息
-	RegisterMessages(LocaleZh, map[MessageKey]string{
+	RegisterMessages(LocaleZh, map[MessageKey]string{ // #nosec G101 -- localized user-facing messages, not credentials
 		// 通用
 		"success":        "成功",
 		"error":          "错误",
@@ -162,7 +162,7 @@ func init() {
 		"order_status_cancelled":  "已取消",
 	})
 
-	RegisterMessages(LocaleEn, map[MessageKey]string{
+	RegisterMessages(LocaleEn, map[MessageKey]string{ // #nosec G101 -- localized user-facing messages, not credentials
 		// Common
 		"success":        "Success",
 		"error":          "Error",

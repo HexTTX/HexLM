@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -52,6 +53,34 @@ func TestSaveFullConfigLoadConfigAndPathGetters(t *testing.T) {
 	require.Equal(t, filepath.Join(dir, "logs"), GetLogDir())
 	require.False(t, GetDatabaseAutoMigrate())
 	require.False(t, GetDatabaseAutoSeed())
+}
+
+func TestConfigWritersUseOwnerOnlyPermissions(t *testing.T) {
+	preserveConfigGlobals(t)
+
+	dir := t.TempDir()
+	configPath := filepath.Join(dir, "config.yaml")
+	ConfigData = DefaultConfig()
+	ConfigData.JWT.Secret = "0123456789abcdef0123456789abcdef"
+	require.NoError(t, SaveFullConfig(configPath))
+	assertConfigFilePermissions(t, configPath)
+
+	require.NoError(t, os.Chmod(configPath, 0644))
+	require.NoError(t, saveConfig(configPath))
+	assertConfigFilePermissions(t, configPath)
+
+	require.NoError(t, os.Chmod(configPath, 0644))
+	require.NoError(t, SaveFullConfig(configPath))
+	assertConfigFilePermissions(t, configPath)
+}
+
+func assertConfigFilePermissions(t *testing.T, path string) {
+	t.Helper()
+	info, err := os.Stat(path)
+	require.NoError(t, err)
+	if runtime.GOOS != "windows" {
+		require.Equal(t, os.FileMode(0600), info.Mode().Perm())
+	}
 }
 
 func TestResolveAssetPathPrefersAssetDirAndExistingWorkingAsset(t *testing.T) {

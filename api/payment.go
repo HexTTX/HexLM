@@ -281,7 +281,7 @@ func testPaymentChannelConnection(code string, config map[string]interface{}) (b
 		if err != nil {
 			return false, fmt.Sprintf("网关连接失败: %v", err)
 		}
-		defer resp.Body.Close()
+		defer func() { _ = resp.Body.Close() }()
 		if resp.StatusCode == 200 {
 			return true, "支付宝网关连接正常"
 		}
@@ -297,7 +297,7 @@ func testPaymentChannelConnection(code string, config map[string]interface{}) (b
 		if err != nil {
 			return false, fmt.Sprintf("网关连接失败: %v", err)
 		}
-		defer resp.Body.Close()
+		defer func() { _ = resp.Body.Close() }()
 		return true, "微信支付网关连接正常"
 
 	case "paypal":
@@ -310,7 +310,7 @@ func testPaymentChannelConnection(code string, config map[string]interface{}) (b
 		if err != nil {
 			return false, fmt.Sprintf("网关连接失败: %v", err)
 		}
-		defer resp.Body.Close()
+		defer func() { _ = resp.Body.Close() }()
 		return true, "PayPal 网关连接正常"
 
 	case "stripe":
@@ -323,7 +323,7 @@ func testPaymentChannelConnection(code string, config map[string]interface{}) (b
 		if err != nil {
 			return false, fmt.Sprintf("网关连接失败: %v", err)
 		}
-		defer resp.Body.Close()
+		defer func() { _ = resp.Body.Close() }()
 		return true, "Stripe 网关连接正常"
 
 	case "card":
@@ -349,7 +349,7 @@ func testPaymentChannelConnection(code string, config map[string]interface{}) (b
 			if err != nil {
 				return false, fmt.Sprintf("API 连接失败: %v", err)
 			}
-			defer resp.Body.Close()
+			defer func() { _ = resp.Body.Close() }()
 			if resp.StatusCode >= 200 && resp.StatusCode < 400 {
 				return true, "API 连接正常"
 			}

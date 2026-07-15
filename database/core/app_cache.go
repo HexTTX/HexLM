@@ -47,7 +47,7 @@ func GetAppConfig(appID string) (*models.App, error) {
 	// 3. 写入缓存
 	if Cache != nil {
 		if data, err := encodeAppConfigCacheEntry(&app); err == nil {
-			Cache.Set(cacheKey, string(data), AppCacheTTL)
+			cacheSetBestEffort(cacheKey, string(data), "app_config", AppCacheTTL)
 		}
 	}
 
@@ -83,6 +83,6 @@ func appConfigCacheUsable(app *models.App) bool {
 // InvalidateAppConfig 使应用配置缓存失效
 func InvalidateAppConfig(appID string) {
 	if Cache != nil {
-		Cache.Delete(AppCachePrefix + appID)
+		cacheDeleteBestEffort(AppCachePrefix+appID, "app_config")
 	}
 }

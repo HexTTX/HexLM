@@ -2,6 +2,7 @@ package kit
 
 import (
 	"hexlm/config"
+	"log"
 	"os"
 	"path/filepath"
 
@@ -58,13 +59,15 @@ func InitLogger(logDir string, level string, isDev bool) error {
 
 	// 检查日志目录是否存在且可写
 	var logDirWritable bool
-	if err := os.MkdirAll(logDir, 0755); err == nil {
+	if err := os.MkdirAll(logDir, 0750); err == nil {
 		// 尝试创建测试文件
 		testFile := filepath.Join(logDir, ".write_test")
-		if f, err := os.Create(testFile); err == nil {
-			f.Close()
-			os.Remove(testFile)
-			logDirWritable = true
+		if f, err := os.Create(testFile); err == nil { // #nosec G304 -- test file is constructed below the configured log directory
+			if closeErr := f.Close(); closeErr == nil {
+				if removeErr := os.Remove(testFile); removeErr == nil || os.IsNotExist(removeErr) {
+					logDirWritable = true
+				}
+			}
 		}
 	}
 
@@ -145,6 +148,8 @@ func InitLogger(logDir string, level string, isDev bool) error {
 // SyncLogger 刷新日志缓冲
 func SyncLogger() {
 	if Logger != nil {
-		Logger.Sync()
+		if err := Logger.Sync(); err != nil {
+			log.Printf("sync logger: %v", err)
+		}
 	}
 }

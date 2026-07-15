@@ -116,7 +116,7 @@ func (m *MemoryCache) evictLRU() {
 	if len(m.data) >= m.maxSize {
 		// 找到最久未访问的条目
 		var oldestKey string
-		var oldestTime int64 = now
+		var oldestTime = now
 		for key, item := range m.data {
 			if item.accessedAt < oldestTime {
 				oldestTime = item.accessedAt

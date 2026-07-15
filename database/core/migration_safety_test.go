@@ -24,7 +24,7 @@ func TestAutoMigratePreservesUserData(t *testing.T) {
 	})
 	require.NoError(t, err)
 	sqlDB, _ := db.DB()
-	defer sqlDB.Close()
+	defer func() { _ = sqlDB.Close() }()
 
 	// 第一次 AutoMigrate：建立 schema
 	require.NoError(t, db.AutoMigrate(
@@ -45,14 +45,14 @@ func TestAutoMigratePreservesUserData(t *testing.T) {
 
 	// 记录迁移前快照
 	var (
-		userCount, licCount, cardCount   int64
-		balanceTime, balancePoints       int
+		userCount, licCount, cardCount int64
+		balanceTime, balancePoints     int
 	)
 	db.Model(&models.User{}).Count(&userCount)
 	db.Model(&models.LicenseUser{}).Count(&licCount)
 	db.Model(&models.Card{}).Count(&cardCount)
-	db.Model(&models.LicenseUser{}).Select("balance_time").Row().Scan(&balanceTime)
-	db.Model(&models.LicenseUser{}).Select("balance_points").Row().Scan(&balancePoints)
+	require.NoError(t, db.Model(&models.LicenseUser{}).Select("balance_time").Row().Scan(&balanceTime))
+	require.NoError(t, db.Model(&models.LicenseUser{}).Select("balance_points").Row().Scan(&balancePoints))
 
 	require.Equal(t, int64(1), userCount)
 	require.Equal(t, int64(1), licCount)
@@ -73,8 +73,8 @@ func TestAutoMigratePreservesUserData(t *testing.T) {
 	db.Model(&models.User{}).Count(&userCount2)
 	db.Model(&models.LicenseUser{}).Count(&licCount2)
 	db.Model(&models.Card{}).Count(&cardCount2)
-	db.Model(&models.LicenseUser{}).Select("balance_time").Row().Scan(&balanceTime2)
-	db.Model(&models.LicenseUser{}).Select("balance_points").Row().Scan(&balancePoints2)
+	require.NoError(t, db.Model(&models.LicenseUser{}).Select("balance_time").Row().Scan(&balanceTime2))
+	require.NoError(t, db.Model(&models.LicenseUser{}).Select("balance_points").Row().Scan(&balancePoints2))
 
 	require.Equal(t, userCount, userCount2, "user count must not change after re-migration")
 	require.Equal(t, licCount, licCount2, "license user count must not change")
@@ -92,7 +92,7 @@ func TestAutoMigrateIdempotent(t *testing.T) {
 	})
 	require.NoError(t, err)
 	sqlDB, _ := db.DB()
-	defer sqlDB.Close()
+	defer func() { _ = sqlDB.Close() }()
 
 	allModels := []interface{}{
 		&models.User{}, &models.App{}, &models.LicenseUser{},
@@ -130,7 +130,7 @@ func TestPreMigrationBackupCreatedBeforeSchemaChange(t *testing.T) {
 		Username: "pre-backup-test", PasswordHash: "h", Role: "admin",
 	}).Error)
 	sqlDB, _ := db.DB()
-	sqlDB.Close()
+	require.NoError(t, sqlDB.Close())
 
 	// 配置指向这个库
 	config.ConfigData.Database.Type = "sqlite"
@@ -160,6 +160,7 @@ func TestPreMigrationBackupCreatedBeforeSchemaChange(t *testing.T) {
 	var count int64
 	backupDB.Model(&models.User{}).Count(&count)
 	require.Equal(t, int64(1), count, "backup must contain the pre-migration data")
-	bdb, _ := backupDB.DB()
-	bdb.Close()
+	bdb, err := backupDB.DB()
+	require.NoError(t, err)
+	require.NoError(t, bdb.Close())
 }

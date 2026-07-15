@@ -1,6 +1,7 @@
 package api
 
 import (
+	"math"
 	"net/http"
 	"os"
 	"runtime"
@@ -12,8 +13,11 @@ import (
 )
 
 func GetSystemDebug(c *gin.Context) {
-	pid := int32(os.Getpid())
-	proc, _ := process.NewProcess(pid)
+	pid, validPID := normalizeProcessID(os.Getpid())
+	var proc *process.Process
+	if validPID {
+		proc, _ = process.NewProcess(pid)
+	}
 
 	metricsMutex.RLock()
 	result := gin.H{
@@ -59,4 +63,11 @@ func GetSystemDebug(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, result)
+}
+
+func normalizeProcessID(pid int) (int32, bool) {
+	if pid < 0 || int64(pid) > math.MaxInt32 {
+		return 0, false
+	}
+	return int32(pid), true
 }

@@ -64,7 +64,7 @@ func TestReleaseFactsStayInSync(t *testing.T) {
 
 	if agentsMD, ok := readOptionalReleaseText(t, filepath.Join(root, "OpenSpec", "AGENTS.md")); ok {
 		anchorVersion := regexp.MustCompile(`(?m)^- version: ` + "`" + `([^` + "`" + `]+)` + "`" + `$`).FindStringSubmatch(agentsMD)
-		if anchorVersion == nil || len(anchorVersion) < 2 {
+		if len(anchorVersion) < 2 {
 			t.Fatal("OpenSpec/AGENTS.md must contain anchor version field: `- version: `X.Y.Z``")
 		}
 		if anchorVersion[1] != Version {
@@ -72,7 +72,7 @@ func TestReleaseFactsStayInSync(t *testing.T) {
 		}
 
 		anchorDate := regexp.MustCompile(`(?m)^- date: ` + "`" + `([^` + "`" + `]+)` + "`" + `$`).FindStringSubmatch(agentsMD)
-		if anchorDate == nil || len(anchorDate) < 2 {
+		if len(anchorDate) < 2 {
 			t.Fatal("OpenSpec/AGENTS.md must contain anchor date field: `- date: `YYYY-MM-DD``")
 		}
 		if anchorDate[1] != BuildDate {

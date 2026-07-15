@@ -10,6 +10,7 @@ import (
 	"hexlm/internal/services"
 
 	"github.com/gin-gonic/gin"
+	"go.uber.org/zap"
 )
 
 // ========== 改密 ==========
@@ -180,9 +181,10 @@ func ClientChangePassword(c *gin.Context) {
 	})
 }
 
-// CreateChangePasswordLog 创建改密日志
-func CreateChangePasswordLog(appID, username, emailOrPhone, deviceID, ip, userAgent, deviceInfo, clientVersion string, success bool, failReason string) error {
-	return serviceProvider().ClientAuth().CreateChangePasswordLog(services.ChangePasswordLogInput{
+// CreateChangePasswordLog records password-change auditing without changing
+// the password operation response when audit persistence is unavailable.
+func CreateChangePasswordLog(appID, username, emailOrPhone, deviceID, ip, userAgent, deviceInfo, clientVersion string, success bool, failReason string) {
+	if err := serviceProvider().ClientAuth().CreateChangePasswordLog(services.ChangePasswordLogInput{
 		AppID:         appID,
 		Username:      username,
 		EmailOrPhone:  emailOrPhone,
@@ -193,7 +195,9 @@ func CreateChangePasswordLog(appID, username, emailOrPhone, deviceID, ip, userAg
 		ClientVersion: clientVersion,
 		Success:       success,
 		FailReason:    failReason,
-	})
+	}); err != nil {
+		kit.Logger.Warn("failed to persist client password change audit log", zap.Error(err))
+	}
 }
 
 // ========== 忘密 ==========

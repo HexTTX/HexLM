@@ -1,19 +1,33 @@
 package core
 
 import (
+	"strings"
 	"testing"
 	"time"
 
 	"hexlm/database/models"
 
 	"github.com/glebarez/sqlite"
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 )
 
-func TestCountLiveOnlineSessionsAndExpireStaleSessions(t *testing.T) {
-	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
+func openSessionLivenessTestDB(t *testing.T) *gorm.DB {
+	t.Helper()
+
+	db, err := gorm.Open(sqlite.Open("file:session-liveness-"+strings.ReplaceAll(uuid.NewString(), "-", "")+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
+	t.Cleanup(func() {
+		sqlDB, dbErr := db.DB()
+		require.NoError(t, dbErr)
+		require.NoError(t, sqlDB.Close())
+	})
+	return db
+}
+
+func TestCountLiveOnlineSessionsAndExpireStaleSessions(t *testing.T) {
+	db := openSessionLivenessTestDB(t)
 	require.NoError(t, db.AutoMigrate(&models.App{}, &models.Session{}))
 
 	now := time.Date(2026, 7, 14, 12, 0, 0, 0, time.UTC)
@@ -44,8 +58,7 @@ func TestCountLiveOnlineSessionsAndExpireStaleSessions(t *testing.T) {
 }
 
 func TestExpireStaleOnlineSessionsKeepsAdminSessionsOnline(t *testing.T) {
-	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
-	require.NoError(t, err)
+	db := openSessionLivenessTestDB(t)
 	require.NoError(t, db.AutoMigrate(&models.App{}, &models.Session{}))
 
 	now := time.Date(2026, 7, 15, 12, 0, 0, 0, time.UTC)
@@ -69,8 +82,7 @@ func TestExpireStaleOnlineSessionsKeepsAdminSessionsOnline(t *testing.T) {
 }
 
 func TestLiveOnlineSessionQueryUsesPostgresDialect(t *testing.T) {
-	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
-	require.NoError(t, err)
+	db := openSessionLivenessTestDB(t)
 
 	query, err := liveOnlineSessionQuery(db, "postgres", time.Date(2026, 7, 15, 0, 0, 0, 0, time.UTC))
 	require.NoError(t, err)

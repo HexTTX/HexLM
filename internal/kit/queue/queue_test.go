@@ -19,7 +19,11 @@ import (
 
 func TestMemoryQueue_EnqueueDequeue(t *testing.T) {
 	q := NewMemoryQueue(10)
-	defer q.Shutdown()
+	defer func() {
+		if err := q.Shutdown(); err != nil {
+			t.Error(err)
+		}
+	}()
 
 	var mu sync.Mutex
 	received := make([]Task, 0)
@@ -52,7 +56,9 @@ func TestMemoryQueue_EnqueueDequeue(t *testing.T) {
 
 func TestMemoryQueue_EnqueueAfterShutdown(t *testing.T) {
 	q := NewMemoryQueue(10)
-	q.Shutdown()
+	if err := q.Shutdown(); err != nil {
+		t.Fatal(err)
+	}
 
 	err := q.Enqueue(Task{ID: "test", Type: "test"})
 	if err != errQueueStopped {
@@ -62,15 +68,23 @@ func TestMemoryQueue_EnqueueAfterShutdown(t *testing.T) {
 
 func TestMemoryQueue_Len(t *testing.T) {
 	q := NewMemoryQueue(10)
-	defer q.Shutdown()
+	defer func() {
+		if err := q.Shutdown(); err != nil {
+			t.Error(err)
+		}
+	}()
 
 	length := q.Len()
 	if length != 0 {
 		t.Fatalf("expected 0, got %d", length)
 	}
 
-	q.Enqueue(Task{ID: "test-1", Type: "test"})
-	q.Enqueue(Task{ID: "test-2", Type: "test"})
+	if err := q.Enqueue(Task{ID: "test-1", Type: "test"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := q.Enqueue(Task{ID: "test-2", Type: "test"}); err != nil {
+		t.Fatal(err)
+	}
 
 	length = q.Len()
 	if length != 2 {
@@ -80,7 +94,11 @@ func TestMemoryQueue_Len(t *testing.T) {
 
 func TestMemoryQueue_ConcurrentSafe(t *testing.T) {
 	q := NewMemoryQueue(100)
-	defer q.Shutdown()
+	defer func() {
+		if err := q.Shutdown(); err != nil {
+			t.Error(err)
+		}
+	}()
 
 	var received int32
 	if err := q.Start(3, func(task Task) error {
@@ -95,7 +113,9 @@ func TestMemoryQueue_ConcurrentSafe(t *testing.T) {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
-			q.Enqueue(Task{ID: "test", Type: "test"})
+			if err := q.Enqueue(Task{ID: "test", Type: "test"}); err != nil {
+				t.Error(err)
+			}
 		}(i)
 	}
 	wg.Wait()
@@ -109,7 +129,11 @@ func TestMemoryQueue_ConcurrentSafe(t *testing.T) {
 
 func TestMemoryQueue_HandlerErrorDoesNotPanic(t *testing.T) {
 	q := NewMemoryQueue(10)
-	defer q.Shutdown()
+	defer func() {
+		if err := q.Shutdown(); err != nil {
+			t.Error(err)
+		}
+	}()
 
 	if err := q.Start(1, func(task Task) error {
 		return fmt.Errorf("handler error")
@@ -118,13 +142,19 @@ func TestMemoryQueue_HandlerErrorDoesNotPanic(t *testing.T) {
 	}
 
 	// handler 返回 error 不应 panic
-	q.Enqueue(Task{ID: "test", Type: "test"})
+	if err := q.Enqueue(Task{ID: "test", Type: "test"}); err != nil {
+		t.Fatal(err)
+	}
 	time.Sleep(50 * time.Millisecond)
 }
 
 func TestMemoryQueue_ZeroCapacity(t *testing.T) {
 	q := NewMemoryQueue(0)
-	defer q.Shutdown()
+	defer func() {
+		if err := q.Shutdown(); err != nil {
+			t.Error(err)
+		}
+	}()
 
 	if q.ch == nil {
 		t.Fatal("expected non-nil channel")
@@ -155,7 +185,11 @@ func setupSQLiteDB(t *testing.T) *gorm.DB {
 func TestSQLiteQueue_EnqueueAndProcess(t *testing.T) {
 	db := setupSQLiteDB(t)
 	q := NewSQLiteQueue(db, 50*time.Millisecond)
-	defer q.Shutdown()
+	defer func() {
+		if err := q.Shutdown(); err != nil {
+			t.Error(err)
+		}
+	}()
 
 	var mu sync.Mutex
 	received := make([]Task, 0)
@@ -195,7 +229,9 @@ func TestSQLiteQueue_Persistence(t *testing.T) {
 	if err := q.Enqueue(task); err != nil {
 		t.Fatal(err)
 	}
-	q.Shutdown()
+	if err := q.Shutdown(); err != nil {
+		t.Fatal(err)
+	}
 
 	// 新建队列实例，确认任务仍在 DB 中
 	q2 := NewSQLiteQueue(db, 50*time.Millisecond)
@@ -207,7 +243,11 @@ func TestSQLiteQueue_Persistence(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	defer q2.Shutdown()
+	defer func() {
+		if err := q2.Shutdown(); err != nil {
+			t.Error(err)
+		}
+	}()
 
 	time.Sleep(300 * time.Millisecond)
 
@@ -219,7 +259,11 @@ func TestSQLiteQueue_Persistence(t *testing.T) {
 func TestSQLiteQueue_RetrySuccess(t *testing.T) {
 	db := setupSQLiteDB(t)
 	q := NewSQLiteQueue(db, 50*time.Millisecond)
-	defer q.Shutdown()
+	defer func() {
+		if err := q.Shutdown(); err != nil {
+			t.Error(err)
+		}
+	}()
 
 	var callCount int32
 	if err := q.Start(1, func(task Task) error {
@@ -248,7 +292,11 @@ func TestSQLiteQueue_RetrySuccess(t *testing.T) {
 func TestSQLiteQueue_RetryThenSuccess(t *testing.T) {
 	db := setupSQLiteDB(t)
 	q := NewSQLiteQueue(db, 50*time.Millisecond)
-	defer q.Shutdown()
+	defer func() {
+		if err := q.Shutdown(); err != nil {
+			t.Error(err)
+		}
+	}()
 
 	var callCount int32
 	if err := q.Start(1, func(task Task) error {
@@ -283,7 +331,11 @@ func TestSQLiteQueue_RetryThenSuccess(t *testing.T) {
 func TestSQLiteQueue_RetryExhausted(t *testing.T) {
 	db := setupSQLiteDB(t)
 	q := NewSQLiteQueue(db, 50*time.Millisecond)
-	defer q.Shutdown()
+	defer func() {
+		if err := q.Shutdown(); err != nil {
+			t.Error(err)
+		}
+	}()
 
 	if err := q.Start(1, func(task Task) error {
 		return fmt.Errorf("always fails") // 总是失败
@@ -313,16 +365,20 @@ func TestSQLiteQueue_RecoverProcessing(t *testing.T) {
 	// 模拟进程崩溃：直接插入一条 processing 状态的任务
 	now := time.Now()
 	db.Create(&models.QueueTask{
-		ID:         "crash-1",
-		Type:       "test",
-		Status:     string(TaskStatusProcessing),
-		MaxRetry:   0,
-		CreatedAt:  now,
-		UpdatedAt:  now,
+		ID:        "crash-1",
+		Type:      "test",
+		Status:    string(TaskStatusProcessing),
+		MaxRetry:  0,
+		CreatedAt: now,
+		UpdatedAt: now,
 	})
 
 	q := NewSQLiteQueue(db, 50*time.Millisecond)
-	defer q.Shutdown()
+	defer func() {
+		if err := q.Shutdown(); err != nil {
+			t.Error(err)
+		}
+	}()
 
 	var processed int32
 	if err := q.Start(1, func(task Task) error {
@@ -342,15 +398,23 @@ func TestSQLiteQueue_RecoverProcessing(t *testing.T) {
 func TestSQLiteQueue_Len(t *testing.T) {
 	db := setupSQLiteDB(t)
 	q := NewSQLiteQueue(db, 100*time.Millisecond)
-	defer q.Shutdown()
+	defer func() {
+		if err := q.Shutdown(); err != nil {
+			t.Error(err)
+		}
+	}()
 
 	length := q.Len()
 	if length != 0 {
 		t.Fatalf("expected 0, got %d", length)
 	}
 
-	q.Enqueue(Task{ID: "len-1", Type: "test"})
-	q.Enqueue(Task{ID: "len-2", Type: "test"})
+	if err := q.Enqueue(Task{ID: "len-1", Type: "test"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := q.Enqueue(Task{ID: "len-2", Type: "test"}); err != nil {
+		t.Fatal(err)
+	}
 
 	length = q.Len()
 	if length != 2 {
@@ -361,7 +425,9 @@ func TestSQLiteQueue_Len(t *testing.T) {
 func TestSQLiteQueue_EnqueueAfterShutdown(t *testing.T) {
 	db := setupSQLiteDB(t)
 	q := NewSQLiteQueue(db, 100*time.Millisecond)
-	q.Shutdown()
+	if err := q.Shutdown(); err != nil {
+		t.Fatal(err)
+	}
 
 	err := q.Enqueue(Task{ID: "test", Type: "test"})
 	if err != errQueueStopped {
@@ -381,7 +447,11 @@ func TestGlobalInit(t *testing.T) {
 	if err := Init("memory", nil, 1, 10); err != nil {
 		t.Fatal(err)
 	}
-	defer Shutdown()
+	defer func() {
+		if err := Shutdown(); err != nil {
+			t.Error(err)
+		}
+	}()
 
 	if !IsInitialized() {
 		t.Fatal("expected initialized=true")
@@ -401,7 +471,11 @@ func TestGlobalInitTwice(t *testing.T) {
 	if err := Init("memory", nil, 1, 10); err != nil {
 		t.Fatal(err)
 	}
-	defer Shutdown()
+	defer func() {
+		if err := Shutdown(); err != nil {
+			t.Error(err)
+		}
+	}()
 
 	// 再次 Init 应该无操作
 	if err := Init("memory", nil, 1, 10); err != nil {

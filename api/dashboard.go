@@ -46,11 +46,6 @@ func GetDashboardStatsV2(c *gin.Context) {
 	c.JSON(http.StatusOK, stats)
 }
 
-// getTotalOnlineCount 获取所有应用的总在线人数
-func getTotalOnlineCount(appIDs []string) int64 {
-	return serviceProvider().Dashboard().GetTotalOnlineCount(appIDs, time.Now())
-}
-
 // RealtimeStats 实时统计（可选的 WebSocket 端点数据）
 type RealtimeStats = services.RealtimeStats
 

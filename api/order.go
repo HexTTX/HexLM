@@ -144,7 +144,9 @@ func GetOrderStats(c *gin.Context) {
 	}
 
 	// 将结果存入缓存（1分钟过期，因为今日统计会变化）
-	core.CacheSet(cacheKey, stats, 1*time.Minute)
+	if err := core.CacheSet(cacheKey, stats, 1*time.Minute); err != nil {
+		kit.Logger.Warn("缓存订单统计数据失败", zap.Error(err))
+	}
 
 	c.JSON(http.StatusOK, stats)
 }
@@ -299,7 +301,9 @@ func CreateOrder(c *gin.Context) {
 		zap.String("source", order.Source))
 
 	// 清除订单统计缓存
-	core.CacheDelete(fmt.Sprintf("order_stats:%s", order.AppID))
+	if err := core.CacheDelete(fmt.Sprintf("order_stats:%s", order.AppID)); err != nil {
+		kit.Logger.Warn("清除订单统计缓存失败", zap.Error(err))
+	}
 
 	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
 		AppID:    order.AppID,
@@ -431,7 +435,9 @@ func UpdateOrderStatus(c *gin.Context) {
 				zap.String("user_id", order.UserID),
 				zap.Error(err))
 			// 发货失败，回退状态为已支付
-			orderService.UpdateOrderWithExpectedStatus(order, models.OrderStatusDelivered, map[string]interface{}{"status": models.OrderStatusPaid})
+			if rollbackErr := orderService.UpdateOrderWithExpectedStatus(order, models.OrderStatusDelivered, map[string]interface{}{"status": models.OrderStatusPaid}); rollbackErr != nil {
+				kit.Logger.Error("自动发货失败后的订单状态回退失败", zap.Error(rollbackErr))
+			}
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "自动发货失败，请手动发货"})
 			return
 		}
@@ -450,7 +456,9 @@ func UpdateOrderStatus(c *gin.Context) {
 		zap.Bool("auto_deliver", autoDeliver))
 
 	// 清除订单统计缓存
-	core.CacheDelete(fmt.Sprintf("order_stats:%s", order.AppID))
+	if err := core.CacheDelete(fmt.Sprintf("order_stats:%s", order.AppID)); err != nil {
+		kit.Logger.Warn("清除订单统计缓存失败", zap.Error(err))
+	}
 
 	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
 		AppID:    order.AppID,
@@ -487,7 +495,11 @@ func UpdateOrderRemark(c *gin.Context) {
 		return
 	}
 
-	orderService.UpdateOrderRemark(order, req.AdminRemark)
+	if err := orderService.UpdateOrderRemark(order, req.AdminRemark); err != nil {
+		kit.Logger.Error("更新订单备注失败", zap.Error(err))
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "更新订单备注失败"})
+		return
+	}
 	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
 		AppID:    order.AppID,
 		Module:   "order",

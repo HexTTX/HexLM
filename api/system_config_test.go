@@ -24,7 +24,7 @@ func setupSystemConfigTestEnv(t *testing.T) *gorm.DB {
 	t.Cleanup(func() {
 		if core.DB != nil {
 			if sqlDB, err := core.DB.DB(); err == nil {
-				sqlDB.Close()
+				require.NoError(t, sqlDB.Close())
 			}
 		}
 		core.DB = oldDB

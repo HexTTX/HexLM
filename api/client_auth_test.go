@@ -63,7 +63,7 @@ func setupClientAuthTestEnv(t *testing.T) (*gorm.DB, models.App, models.LicenseU
 	t.Cleanup(func() {
 		if core.DB != nil {
 			if sqlDB, err := core.DB.DB(); err == nil {
-				sqlDB.Close()
+				require.NoError(t, sqlDB.Close())
 			}
 		}
 		core.DB = oldDB

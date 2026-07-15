@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -255,7 +256,9 @@ func ClientCheckVersion(c *gin.Context) {
 	currentVersion := c.Query("version")
 	currentVersionCode := 0
 	if v := c.Query("version_code"); v != "" {
-		fmt.Sscanf(v, "%d", &currentVersionCode)
+		if parsed, err := strconv.Atoi(v); err == nil {
+			currentVersionCode = parsed
+		}
 	}
 	platform := c.DefaultQuery("platform", "all")
 
@@ -314,36 +317,6 @@ func ClientCheckVersion(c *gin.Context) {
 }
 
 // ========== 辅助函数 ==========
-
-// containsNumber 检查字符串是否包含数字
-func containsNumber(s string) bool {
-	for _, c := range s {
-		if c >= '0' && c <= '9' {
-			return true
-		}
-	}
-	return false
-}
-
-// containsSpecialChar 检查字符串是否包含特殊字符
-func containsSpecialChar(s string) bool {
-	for _, c := range s {
-		if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')) {
-			return true
-		}
-	}
-	return false
-}
-
-// containsUppercase 检查字符串是否包含大写字母
-func containsUppercase(s string) bool {
-	for _, c := range s {
-		if c >= 'A' && c <= 'Z' {
-			return true
-		}
-	}
-	return false
-}
 
 // getUsedBy 获取卡密使用者ID（处理指针）
 func getUsedBy(usedBy *string) string {

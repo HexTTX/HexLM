@@ -2,6 +2,8 @@ package bootstrap
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"hexlm/config"
@@ -22,8 +24,8 @@ const (
 	securityDiagnosticStatusFatal   = "fatal"
 	securityDiagnosticStatusSkipped = "skipped"
 
-	defaultJWTSecret  = "HexLm-Secret-Key-Change-Me"
-	defaultMasterSalt = "HexLm-Dev-Salt-Change-In-Production-2026"
+	legacyDefaultJWTSecretDigest  = "74563747777d23f5c36a1c68968a131312f1e121cd45f6521c875d3a9cccdbd1"
+	legacyDefaultMasterSaltDigest = "f368b836407789f8efb78933c0ad7d5774904c84eb0dad34ef854f4d94e5ddde"
 )
 
 type SecurityDiagnosticItem struct {
@@ -229,7 +231,7 @@ func checkJWTSecret(secret string) SecurityDiagnosticItem {
 	switch {
 	case strings.TrimSpace(secret) == "":
 		return warningItem("jwt_secret", "JWT 密钥", "JWT secret 未配置", "在 config.yaml 的 jwt.secret 中配置至少 32 字符的随机密钥")
-	case secret == defaultJWTSecret:
+	case securityDiagnosticValueDigest(secret) == legacyDefaultJWTSecretDigest:
 		return warningItem("jwt_secret", "JWT 密钥", "JWT secret 仍为默认值", "使用 openssl rand -base64 32 生成生产密钥并轮换 JWT")
 	case len(secret) < 32:
 		return warningItem("jwt_secret", "JWT 密钥", "JWT secret 长度不足", "配置至少 32 字符的随机密钥")
@@ -242,13 +244,18 @@ func checkMasterSalt(salt string) SecurityDiagnosticItem {
 	if strings.TrimSpace(salt) == "" {
 		return warningItem("master_salt", "主密钥盐值", "HEXLM_MASTER_SALT 未配置，将使用开发默认盐值", "为生产环境设置 HEXLM_MASTER_SALT，并使用随机盐值")
 	}
-	if salt == defaultMasterSalt {
+	if securityDiagnosticValueDigest(salt) == legacyDefaultMasterSaltDigest {
 		return warningItem("master_salt", "主密钥盐值", "HEXLM_MASTER_SALT 仍为开发默认值", "使用随机盐值替换默认值并按密钥轮换流程处理")
 	}
 	if err := kit.ValidateMasterSalt(salt); err != nil {
 		return warningItem("master_salt", "主密钥盐值", "HEXLM_MASTER_SALT 格式无效", "使用 kit.GenerateMasterSalt 或等效随机 Base64 盐值")
 	}
 	return okItem("master_salt", "主密钥盐值", "主密钥盐值已配置")
+}
+
+func securityDiagnosticValueDigest(value string) string {
+	sum := sha256.Sum256([]byte(value))
+	return hex.EncodeToString(sum[:])
 }
 
 func checkRSAKeyPair(input startupSecurityDiagnosticInput) SecurityDiagnosticItem {
@@ -406,7 +413,7 @@ func configuredRedisReady() bool {
 		Password: config.GetRedisPassword(),
 		DB:       config.GetRedisDB(),
 	})
-	defer client.Close()
+	defer func() { _ = client.Close() }()
 
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()

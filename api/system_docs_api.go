@@ -497,6 +497,7 @@ func isNumericResponseFieldName(name string) bool {
 	return true
 }
 
+// #nosec G101 -- static API documentation field labels only; no credential values are stored here.
 var extendedResponseFieldDescriptions = map[string]string{
 	"database":              "数据库运行时快照",
 	"database_type":         "数据库类型",
@@ -518,6 +519,7 @@ var extendedResponseFieldDescriptions = map[string]string{
 	"access_token_expire":   "访问令牌过期时间", "action": "操作动作", "active_sessions": "活跃会话数", "added_points": "新增点数", "added_time": "新增时长", "admin_count": "管理员数量", "admin_remark": "管理员备注", "affected_users": "受影响用户数", "after_money": "变更后金额", "agent_id": "代理商标识", "allow_multi_device": "是否允许多设备", "allow_multi_instance": "是否允许多开", "announcement_id": "公告标识", "apply_to_products": "适用商品", "apply_to_users": "适用用户", "authorized_apps": "已授权应用", "before_money": "变更前金额", "bind_enabled": "是否启用设备绑定", "build_number": "构建编号", "buyer_id": "购买用户标识", "cachedCPU": "缓存 CPU 使用率", "can_recharge": "是否可充值", "can_switch": "是否可换绑", "cancelled_at": "取消时间", "captcha": "验证码配置", "card_id": "卡密标识", "cards": "卡密列表", "challenges": "验证挑战列表", "channel_id": "渠道标识", "checked_apps": "已检查应用数", "checked_at": "检查时间", "checked_fields": "已检查字段数", "client_version": "客户端版本", "code_cooldown": "验证码冷却时间", "column_no": "列号", "completed_at": "完成时间", "complexity": "复杂度", "confirm_api": "确认接口路径", "cost": "成本", "cost_points": "点数成本", "cost_time": "时长成本", "daily_limited": "是否达到每日限制", "daily_reset_limit": "每日重置限制", "days_until_expiry": "距到期天数", "deducted": "已扣减点数", "default_quota": "默认额度", "delivered_at": "发货时间", "delivery_id": "投递标识", "desc": "描述", "display_name": "显示名称", "downloaded_at": "下载时间", "draft": "草稿数量", "dry_run": "是否模拟执行", "effective_at": "生效时间", "email.password": "邮箱密码配置", "email.smtp_host": "SMTP 服务地址", "email_state": "邮箱状态", "encrypted": "是否加密", "end_at": "结束时间", "ended": "已结束数量", "event_type": "事件类型", "event_types": "事件类型列表", "exists": "是否存在", "expire_at": "过期时间", "expires_in": "剩余有效期（秒）", "extra_data": "附加数据", "fail_count": "失败次数", "fail_reason": "失败原因", "failures": "失败项列表", "fetch_time": "获取时间", "files_added": "新增文件数", "files_removed": "移除文件数", "force_password_change": "是否强制修改密码", "free_quota": "免费额度", "free_quota_enabled": "是否启用免费额度", "get": "获取数量", "go_version": "Go 版本", "goroutine": "协程数量", "has_valid_cert": "是否有有效证书", "hint": "提示信息", "idle_minutes": "空闲分钟数", "inactive": "未启用数量", "incidents": "事件列表", "invoke_count": "调用次数", "ip_lock_seconds": "IP 锁定时长（秒）", "ip_max_fails": "IP 最大失败次数", "ip_window_seconds": "IP 统计窗口（秒）", "isWindows": "是否为 Windows", "jwt": "JWT 配置", "last_active_at": "最近活跃时间", "last_changed_at": "最近变更时间", "last_heartbeat_at": "最近心跳时间", "last_invoked_at": "最近调用时间", "last_login_at": "最近登录时间", "latency_ms": "延迟（毫秒）", "license": "授权信息", "license_user_id": "授权用户标识", "limit_per_user": "每用户限购数量", "limits": "限制配置", "line_no": "行号", "lock_enabled": "是否启用锁定", "locked_at": "锁定时间", "locked_reason": "锁定原因", "log_id": "日志标识", "login_modes": "登录方式列表", "max_devices": "最大设备数", "max_instances": "最大实例数", "min_purchase": "最低购买金额", "module": "模块", "money_change": "金额变动", "need_unbind_card": "是否需要解绑卡", "new_balance": "新余额", "new_device_id": "新设备标识", "new_device_type": "新设备类型", "next_retry_at": "下次重试时间", "numCPU": "CPU 核心数", "ok": "操作是否成功", "old_balance": "原余额", "old_device_id": "原设备标识", "old_device_type": "原设备类型", "openapi": "OpenAPI 文档", "operator_id": "操作人标识", "paid_at": "支付时间", "password_changed_at": "密码修改时间", "password_reset_enabled": "是否启用密码重置", "password_state": "密码状态", "path": "路径", "paths": "路径列表", "pay_url": "支付地址", "peak_today": "今日峰值", "percent": "百分比", "pid": "进程标识", "points_change": "点数变动", "process_memory_mb": "进程内存（MB）", "processed_at": "处理时间", "processed_by": "处理人", "qr_code": "二维码内容", "quantity": "数量", "rate_limits": "频率限制配置", "read_at": "阅读时间", "record_id": "记录标识", "reencrypted_apps": "已重加密应用数", "reencrypted_fields": "已重加密字段数", "refresh_token_expire": "刷新令牌过期时间", "refunded": "已退款数量", "refunded_at": "退款时间", "register_enabled": "是否开放注册", "related_id": "关联记录标识", "reset_code_cooldown": "重置验证码冷却时间", "reset_code_daily_limit": "每日重置验证码限制", "reset_daily_limit": "每日重置次数限制", "reset_token": "密码重置令牌", "response_body": "响应正文", "response_body_excerpt": "响应正文摘要", "revoked": "已撤销数量", "scheduled_at": "计划执行时间", "seed": "随机种子", "sent_at": "发送时间", "serial_no": "序列号", "session_id": "会话标识", "skipped_apps": "跳过应用数", "sms_enabled": "是否启用短信", "sold": "已售数量", "soldout": "售罄数量", "sort_order": "排序值", "start_at": "开始时间", "supply_order_id": "供货订单标识", "synced_at": "同步时间", "target_id": "目标标识", "team_members": "团队成员", "tech_stack": "技术栈", "tested_at": "测试时间", "time_change": "时长变动", "timestamp": "时间戳", "total_points_in": "累计获得点数", "total_points_out": "累计消耗点数", "total_saving": "累计优惠金额", "total_time_in": "累计增加时长", "total_time_out": "累计消耗时长", "two_factor_enabled": "是否启用双因素认证", "unbind_log_id": "解绑记录标识", "uptime": "运行时长", "uptime_seconds": "运行时长（秒）", "use_time": "使用时间", "use_user": "使用用户", "used_percent": "已用百分比", "userip_lock_seconds": "用户 IP 锁定时长（秒）", "userip_max_fails": "用户 IP 最大失败次数", "userip_window_seconds": "用户 IP 统计窗口（秒）",
 }
 
+// #nosec G101 -- static API documentation field labels only; no credential values are stored here.
 var commonResponseFieldDescriptions = map[string]string{
 	"id": "记录唯一标识", "app_id": "所属应用标识", "user_id": "关联用户标识", "username": "用户名", "name": "名称", "title": "标题", "description": "说明内容", "content": "内容", "message": "处理结果说明", "code": "业务结果码", "status": "当前状态", "type": "类型", "created_at": "创建时间", "updated_at": "更新时间", "deleted_at": "删除时间", "published_at": "发布时间", "expires_at": "到期时间", "total": "记录总数", "items": "记录列表", "page": "当前页码", "page_size": "每页数量", "count": "数量", "enabled": "是否启用", "active": "是否启用", "available": "是否可用", "success": "操作是否成功", "reason": "原因代码", "error": "错误信息", "url": "访问地址", "download_url": "下载地址", "version": "版本号", "version_code": "版本代码", "file_size": "文件大小（字节）", "file_hash": "文件完整性校验值", "price": "价格", "amount": "金额", "total_amount": "总金额", "balance": "余额", "balance_time": "可用时长余额", "balance_points": "可用点数余额", "phone": "手机号", "email": "邮箱地址", "ip": "IP 地址", "device_id": "设备标识", "device_info": "设备信息", "token": "会话令牌", "order_no": "订单号", "order_id": "订单标识", "product_id": "商品标识", "product_name": "商品名称", "payment_method": "支付方式", "payment_no": "支付流水号", "image": "图片数据", "icon": "图标标识", "data": "接口业务数据",
 }
@@ -544,7 +546,7 @@ func clientBootstrapEndpoint(method, path, name, desc string, params []gin.H, re
 	headerHelp := map[string]string{
 		"X-App-ID":     "填写后台创建的应用 ID；应用不存在或已禁用时，请求会失败。",
 		"X-Timestamp":  "使用 Unix 秒级时间戳；服务端仅接受前后 5 分钟内的值。",
-		"X-Nonce":      "每次请求生成新的随机值；同一应用的值会保留 5 分钟以防止重放。",
+		"X-Nonce":      "每次请求生成新的随机值；配置接口使用数据库保存摘要，5 分钟内跨实例拒绝重放。",
 		"X-Device-ID":  "客户端生成的设备唯一标识，不能为空。",
 		"X-Version-ID": "必须是当前应用已启用的版本标识，否则请求会失败。",
 	}
@@ -605,6 +607,7 @@ func clientBootstrapEndpoint(method, path, name, desc string, params []gin.H, re
 }
 
 func addClientSessionResponseDescriptions(schema []gin.H) {
+	// #nosec G101 -- response schema descriptions identify token fields but contain no token values.
 	addResponseSchemaDescriptions(schema, map[string]string{
 		"data.token":              "当前会话令牌",
 		"data.user_id":            "登录用户标识",
@@ -915,6 +918,7 @@ func floatPointer(value float64) *float64 {
 // endpointDocumentationByPath captures the behavior that a field-name-only
 // description cannot express: a value's unit, valid range, or the client's
 // required next action depends on the endpoint that returned it.
+// #nosec G101 -- this static documentation map names sensitive request/response fields but contains no secret values.
 var endpointDocumentationByPath = map[string]endpointDocumentation{
 	"/client/service/status": {
 		responseDescriptions: map[string]string{
@@ -954,11 +958,13 @@ var endpointDocumentationByPath = map[string]endpointDocumentation{
 		responseHelp:         map[string]string{"data.id": "用于在后续诊断或管理端日志查询中定位本次上报。"},
 	},
 	"/client/device/switch/check": {
+		// #nosec G101 -- API documentation describes credential field names, not values.
 		parameterHelp:        map[string]string{"authCode": "账号模式填写用户名，卡密模式填写已绑定的登录卡密。", "password": "仅账号模式填写密码；卡密模式必须留空。", "unbind_card": "可选解绑卡密；免费额度、余额不足或达到每日限制时才会使用。", "device_id": "填写准备绑定的新设备唯一标识，不能为空。", "device_info": "可选新设备描述，用于审计和设备展示。", "client_version": "可选当前客户端版本，应用开启强制升级时会参与版本校验。"},
 		responseDescriptions: map[string]string{"data.can_switch": "当前是否允许换绑", "data.method": "本次可用的换绑方式", "data.need_unbind_card": "是否需要提供解绑卡密", "data.daily_limited": "是否已达到每日换绑限制", "data.free_quota": "剩余免费换绑次数", "data.cost_time": "余额换绑消耗时长", "data.cost_points": "余额换绑消耗点数"},
 		responseHelp:         map[string]string{"data.can_switch": "为 false 时不得调用实际换绑接口，应根据 message 提示用户。", "data.method": "可能为 free_quota、balance 或 card，决定确认页应展示的扣费或卡密输入。", "data.need_unbind_card": "为 true 时调用换绑接口必须携带有效 unbind_card。", "data.daily_limited": "为 true 表示免费或余额换绑已受每日限制影响。", "data.free_quota": "仅供展示剩余免费机会，实际执行时仍以服务端校验为准。", "data.cost_time": "method 为 balance 且时长计费时将扣除的秒数。", "data.cost_points": "method 为 balance 且点数计费时将扣除的点数。", "data.balance_time": "用于在确认前展示当前剩余时长。", "data.balance_points": "用于在确认前展示当前剩余点数。"},
 	},
 	"/client/device/switch": {
+		// #nosec G101 -- API documentation describes credential field names, not values.
 		parameterHelp:        map[string]string{"authCode": "账号模式填写用户名，卡密模式填写已绑定的登录卡密。", "password": "仅账号模式填写密码；卡密模式必须留空。", "unbind_card": "预检要求时填写有效解绑卡密。", "device_id": "填写要替换为绑定设备的新设备唯一标识。", "device_info": "可选新设备描述，用于审计和设备展示。", "client_version": "可选当前客户端版本，应用开启强制升级时会参与版本校验。"},
 		responseDescriptions: map[string]string{"data.method": "实际执行的换绑方式", "data.device_id": "换绑后的设备标识", "data.free_quota": "换绑后剩余免费次数"},
 		responseHelp:         map[string]string{"data.method": "表示本次实际采用 free_quota、balance 或 card 方式，可能与预检结果不同。", "data.device_id": "成功后账户已绑定到该设备，客户端应刷新本地设备状态。", "data.free_quota": "成功后服务端剩余的免费换绑次数。", "data.balance_time": "成功扣费或换绑后的时长余额。", "data.balance_points": "成功扣费或换绑后的点数余额。"},
@@ -1002,17 +1008,21 @@ var endpointDocumentationByPath = map[string]endpointDocumentation{
 		responseHelp:         map[string]string{"data.expires_in": "在有效期内携带验证码调用 reset/verify，过期后必须重新发送。"},
 	},
 	"/client/reset/verify": {
+		// #nosec G101 -- API documentation describes credential field names, not values.
 		parameterHelp:        map[string]string{"username": "填写需要重置密码的账户名。", "method": "填写 email、sms、security、device、card 或 manual，并按方式提供对应凭据。", "code": "email、sms 或 manual 方式填写收到的验证码或人工重置码。", "answer1": "security 方式填写第一道密保答案。", "answer2": "security 方式填写第二道密保答案。", "device_id": "device 方式填写账户当前绑定的设备标识。", "card_code": "card 方式填写可用于验证身份的卡密。"},
 		responseDescriptions: map[string]string{"data.reset_token": "一次性密码重置令牌", "data.expires_in": "重置令牌有效期（秒）"},
 		responseHelp:         map[string]string{"data.reset_token": "仅用于下一步 reset/password；应短暂保存在内存，不能写入长期存储或日志。", "data.expires_in": "在此秒数内完成重置；超时后需重新验证身份。"},
 	},
 	"/client/reset/password": {
+		// #nosec G101 -- API documentation describes credential field names, not values.
 		parameterHelp: map[string]string{"username": "填写已完成身份验证的账户名。", "reset_token": "填写 reset/verify 返回的未过期令牌，仅能使用一次。", "new_password": "填写符合账户密码规则的新密码，不应在客户端日志中输出。"},
 	},
 	"/client/change-password": {
+		// #nosec G101 -- API documentation describes credential field names, not values.
 		parameterHelp: map[string]string{"username": "填写要修改密码的账户名。", "email_or_phone": "填写该账户已绑定的邮箱或手机号，用于验证身份。", "old_password": "填写当前密码；校验失败不会修改密码。", "new_password": "填写符合账户密码规则的新密码，不应复用旧密码。", "verification_code": "应用启用验证码时填写对应场景的有效验证码。", "device_id": "可选设备标识，用于设备封禁检查与操作审计。", "device_info": "可选设备环境描述，用于改密日志。", "client_version": "可选当前客户端版本，应用开启强制升级时会参与校验。"},
 	},
 	"/client/forget-password": {
+		// #nosec G101 -- API documentation describes credential field names, not values.
 		parameterHelp: map[string]string{"username": "填写要重置密码的账户名。", "email_or_phone": "填写该账户已绑定的邮箱或手机号，必须与账户资料一致。", "new_password": "填写符合账户密码规则的新密码，不应记录到日志。", "verification_code": "应用启用验证码时填写 reset_pwd 场景的有效验证码。", "device_id": "可选设备标识，用于设备封禁检查与操作审计。", "device_info": "可选设备环境描述，用于忘密日志。", "client_version": "可选当前客户端版本，应用开启强制升级时会参与校验。"},
 	},
 	"/client/configs": {
@@ -1184,8 +1194,10 @@ var endpointDocumentationByPath = map[string]endpointDocumentation{
 		responseHelp: map[string]string{"target_count": "本次立即发送匹配的目标数量，不等同于最终送达或阅读数量。"},
 	},
 	"/api/v1/system/security": {
+		// #nosec G101 -- API documentation describes redacted security configuration fields, never secrets.
 		responseDescriptions: map[string]string{"jwt": "JWT 配置状态", "jwt.secret_preview": "JWT 密钥脱敏预览", "jwt.access_token_expire": "访问令牌有效期", "jwt.refresh_token_expire": "刷新令牌有效期", "captcha": "验证码与锁定策略", "captcha.registration_ip_daily_limit": "每 IP 每日成功注册上限", "challenges": "验证场景能力配置"},
-		responseHelp:         map[string]string{"jwt": "仅返回状态和脱敏信息；真实 JWT 密钥不会通过接口下发。", "jwt.secret_preview": "只用于确认当前密钥已配置，不能用于签名或恢复真实密钥。", "jwt.access_token_expire": "单位为秒，访问令牌超过该时长后失效。", "jwt.refresh_token_expire": "单位为秒，刷新令牌超过该时长后失效。", "captcha": "控制图形验证码、失败锁定与注册上限策略，修改后影响登录和注册安全。", "captcha.lock_enabled": "为 true 时连续失败会按各窗口规则锁定请求。", "captcha.registration_ip_daily_limit": "单个 IP 当日成功注册的最大次数；0 表示不限制。", "challenges": "控制邮件、短信验证方式和启用的业务场景。", "challenges.scenes": "只有列出的场景可发起对应挑战验证。"},
+		// #nosec G101 -- API documentation describes redacted security configuration fields, never secrets.
+		responseHelp: map[string]string{"jwt": "仅返回状态和脱敏信息；真实 JWT 密钥不会通过接口下发。", "jwt.secret_preview": "只用于确认当前密钥已配置，不能用于签名或恢复真实密钥。", "jwt.access_token_expire": "单位为秒，访问令牌超过该时长后失效。", "jwt.refresh_token_expire": "单位为秒，刷新令牌超过该时长后失效。", "captcha": "控制图形验证码、失败锁定与注册上限策略，修改后影响登录和注册安全。", "captcha.lock_enabled": "为 true 时连续失败会按各窗口规则锁定请求。", "captcha.registration_ip_daily_limit": "单个 IP 当日成功注册的最大次数；0 表示不限制。", "challenges": "控制邮件、短信验证方式和启用的业务场景。", "challenges.scenes": "只有列出的场景可发起对应挑战验证。"},
 	},
 	"/api/v1/system/security/app-keys/reencrypt": {
 		responseDescriptions: map[string]string{"dry_run": "是否为预检查", "total_apps": "应用总数", "checked_apps": "已检查应用数", "reencrypted_apps": "已重加密应用数", "skipped_apps": "跳过应用数", "total_fields": "待处理字段总数", "checked_fields": "已检查字段数", "reencrypted_fields": "已重加密字段数", "failed_fields": "失败字段数", "failures": "失败项"},
@@ -3126,7 +3138,7 @@ func BuildApiDocs() gin.H {
 		{"name": "Authorization", "required": false, "desc": "管理后台接口使用 Bearer Token，例如 Authorization: Bearer <token>"},
 		{"name": "X-App-ID", "required": true, "desc": "应用 ID，除后台管理接口外的客户端请求都需要提供"},
 		{"name": "X-Timestamp", "required": true, "desc": "Unix 时间戳（秒），用于时效校验"},
-		{"name": "X-Nonce", "required": true, "desc": "随机数，用于防重放；多实例生产环境必须配置共享缓存/Redis 才能跨实例拒绝重放，未配置时仅提供单实例内存兜底"},
+		{"name": "X-Nonce", "required": true, "desc": "随机数，用于防重放：配置接口使用数据库摘要实现跨实例保护；其他客户端认证接口使用共享缓存/Redis，未配置时仅提供单实例内存兜底"},
 		{"name": "X-Sign", "required": "conditional", "desc": "请求签名；lightweight/static/dynamic 模式使用 active X-Version-ID 对应的 version_key 计算"},
 		{"name": "X-Pre-Sign", "required": false, "desc": "预签名，部分加密模式下用于快速拒绝非法请求"},
 		{"name": "X-Session-Token", "required": false, "desc": "会话令牌；需要登录态的接口必须提供"},

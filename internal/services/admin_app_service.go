@@ -225,7 +225,7 @@ func isLegacyShopKey(shopKey string) bool {
 		return false
 	}
 	for _, ch := range shopKey {
-		if !((ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f')) {
+		if (ch < '0' || ch > '9') && (ch < 'a' || ch > 'f') {
 			return false
 		}
 	}

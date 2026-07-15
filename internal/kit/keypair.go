@@ -53,7 +53,7 @@ func keyPairExists() bool {
 // generateKeyPair 生成新的RSA密钥对
 func generateKeyPair() error {
 	// 确保data目录存在
-	if err := os.MkdirAll(config.GetDataDir(), 0755); err != nil {
+	if err := os.MkdirAll(config.GetDataDir(), 0750); err != nil {
 		return fmt.Errorf("failed to create data dir: %w", err)
 	}
 
@@ -65,7 +65,7 @@ func generateKeyPair() error {
 
 	// 保存公钥（明文）
 	publicKeyPEM := publicKeyToPEM(&privateKey.PublicKey)
-	if err := os.WriteFile(config.GetPublicKeyPath(), []byte(publicKeyPEM), 0644); err != nil {
+	if err := os.WriteFile(config.GetPublicKeyPath(), []byte(publicKeyPEM), 0600); err != nil {
 		return fmt.Errorf("failed to save public key: %w", err)
 	}
 

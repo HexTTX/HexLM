@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strconv"
 	"sync"
@@ -340,7 +341,10 @@ func RunCloudFunction(c *gin.Context) {
 	var req struct {
 		Params map[string]interface{} `json:"params"`
 	}
-	c.ShouldBindJSON(&req)
+	if err := c.ShouldBindJSON(&req); err != nil && !errors.Is(err, io.EOF) {
+		kit.ParamError(c)
+		return
+	}
 
 	startTime := time.Now()
 
@@ -417,7 +421,7 @@ func executeCloudFunction(code, runtime string, params map[string]interface{}, t
 	case "javascript", "js":
 		return executeJavaScript(ctx, code, params)
 	case "lua":
-		return nil, fmt.Errorf("Lua 运行时暂未支持")
+		return nil, fmt.Errorf("lua 运行时暂未支持")
 	default:
 		return executeJavaScript(ctx, code, params)
 	}
@@ -435,15 +439,21 @@ func executeJavaScript(ctx context.Context, code string, params map[string]inter
 
 	// 注入参数
 	if params != nil {
-		vm.Set("params", params)
+		if err := vm.Set("params", params); err != nil {
+			return nil, fmt.Errorf("set JavaScript params: %w", err)
+		}
 	}
 
 	// 注入 console.log（简化版）
 	console := vm.NewObject()
-	console.Set("log", func(call goja.FunctionCall) goja.Value {
+	if err := console.Set("log", func(call goja.FunctionCall) goja.Value {
 		return goja.Undefined()
-	})
-	vm.Set("console", console)
+	}); err != nil {
+		return nil, fmt.Errorf("set JavaScript console log: %w", err)
+	}
+	if err := vm.Set("console", console); err != nil {
+		return nil, fmt.Errorf("set JavaScript console: %w", err)
+	}
 
 	// 包装用户代码，使其返回 main() 的结果
 	wrappedCode := fmt.Sprintf(`

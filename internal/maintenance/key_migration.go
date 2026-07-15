@@ -141,7 +141,7 @@ func MigrateExistingKeys() error {
 			log.Printf("  迁移 EdPrivateKey...")
 			var encryptedAppKey string
 			if encryptedSessionKey == "" {
-				encryptedSessionKey, encryptedAppKey, err = kit.EncryptAppKey(app.EdPrivateKey)
+				_, encryptedAppKey, err = kit.EncryptAppKey(app.EdPrivateKey)
 			} else {
 				// 使用相同的会话密钥加密
 				encryptedAppKey, err = kit.EncryptAppKeyWithSessionKey(app.EdPrivateKey, encryptedSessionKey)

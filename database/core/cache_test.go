@@ -19,6 +19,7 @@ func setupCacheFacadeTest(t *testing.T) {
 	oldRedisClient := RedisClient
 	oldMemoryCache := memoryCache
 	oldCache := Cache
+	oldGlobalCache := kit.GlobalCache
 
 	memoryCache = &MemoryCache{
 		items:   make(map[string]*list.Element),
@@ -27,8 +28,11 @@ func setupCacheFacadeTest(t *testing.T) {
 	}
 	RedisEnabled = false
 	RedisClient = nil
+	kit.GlobalCache = kit.NewCacheManager(kit.NewMemoryCache(), nil)
 
 	t.Cleanup(func() {
+		_ = kit.GlobalCache.Close()
+		kit.GlobalCache = oldGlobalCache
 		RedisEnabled = oldRedisEnabled
 		RedisClient = oldRedisClient
 		memoryCache = oldMemoryCache

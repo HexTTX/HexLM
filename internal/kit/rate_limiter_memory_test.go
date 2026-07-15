@@ -2,6 +2,7 @@ package kit
 
 import (
 	"context"
+	"math"
 	"testing"
 	"time"
 
@@ -50,6 +51,13 @@ func TestTokenBucketStoreCleanupReleasesSharedCapacity(t *testing.T) {
 	allowed, err = limiter.Allow(context.Background(), "ip:198.51.100.5")
 	require.NoError(t, err)
 	require.True(t, allowed, "expired entries must return capacity to the shared store")
+}
+
+func TestTokenBucketStoreCleanupShardHandlesWrappedCounter(t *testing.T) {
+	store := newTokenBucketStore(rateLimiterMemorySettings{MaxEntries: 1, EntryTTL: time.Minute, Shards: 2}, false)
+	require.NotPanics(t, func() {
+		store.cleanupShard(uint64(math.MaxUint64), time.Now())
+	})
 }
 
 func TestRequiredRedisRateLimiterDoesNotUseMemoryFallback(t *testing.T) {

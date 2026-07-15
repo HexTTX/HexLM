@@ -95,7 +95,7 @@ func (w *webhookSender) Send(payload Payload) error {
 	if err != nil {
 		return fmt.Errorf("send webhook: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode >= 400 {
 		return fmt.Errorf("webhook returned status %d", resp.StatusCode)
 	}
@@ -226,33 +226,20 @@ func SendEvent(eventType string, level Level, alertKey, title, message string, f
 	}
 
 	if !enabled {
-			// 降级：未配置 webhook，只记日志
-			logFallback(level, title, message, fields)
-		} else if queue.IsInitialized() {
-			// 队列可用时走队列异步派发
-			payloadBytes, _ := json.Marshal(payload)
-			qTask := queue.Task{
-				Type:     eventType,
-				Payload:  payloadBytes,
-				MaxRetry: 2,
-			}
-			if err := queue.Global.Enqueue(qTask); err != nil {
-				// 入队失败时降级为裸 goroutine
-				go func() {
-					if err := sender.Send(payload); err != nil {
-						logError("alert send failed",
-							zap.String("alert_key", alertKey),
-							zap.String("title", title),
-							zap.String("error", err.Error()),
-						)
-					}
-				}()
-			}
-		} else {
-			// 异步发送，绝不阻塞调用方
+		// 降级：未配置 webhook，只记日志
+		logFallback(level, title, message, fields)
+	} else if queue.IsInitialized() {
+		// 队列可用时走队列异步派发
+		payloadBytes, _ := json.Marshal(payload)
+		qTask := queue.Task{
+			Type:     eventType,
+			Payload:  payloadBytes,
+			MaxRetry: 2,
+		}
+		if err := queue.Global.Enqueue(qTask); err != nil {
+			// 入队失败时降级为裸 goroutine
 			go func() {
 				if err := sender.Send(payload); err != nil {
-					// 发送失败只记日志，不影响业务，也不重试（避免雪崩）
 					logError("alert send failed",
 						zap.String("alert_key", alertKey),
 						zap.String("title", title),
@@ -261,6 +248,19 @@ func SendEvent(eventType string, level Level, alertKey, title, message string, f
 				}
 			}()
 		}
+	} else {
+		// 异步发送，绝不阻塞调用方
+		go func() {
+			if err := sender.Send(payload); err != nil {
+				// 发送失败只记日志，不影响业务，也不重试（避免雪崩）
+				logError("alert send failed",
+					zap.String("alert_key", alertKey),
+					zap.String("title", title),
+					zap.String("error", err.Error()),
+				)
+			}
+		}()
+	}
 
 	if outboxEnabled {
 		go func() {

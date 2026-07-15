@@ -42,7 +42,6 @@ type ChannelHealthInfo struct {
 type ChannelHealthService struct {
 	client *http.Client
 	db     *gorm.DB
-	mu     sync.RWMutex
 }
 
 var healthService *ChannelHealthService
@@ -202,7 +201,7 @@ func (s *ChannelHealthService) testChannelConnection(code string, config map[str
 		if err != nil {
 			return false, fmt.Sprintf("网关连接失败: %v", err)
 		}
-		defer resp.Body.Close()
+		defer func() { _ = resp.Body.Close() }()
 		if resp.StatusCode == 200 {
 			return true, "支付宝网关正常"
 		}
@@ -217,7 +216,7 @@ func (s *ChannelHealthService) testChannelConnection(code string, config map[str
 		if err != nil {
 			return false, fmt.Sprintf("网关连接失败: %v", err)
 		}
-		defer resp.Body.Close()
+		defer func() { _ = resp.Body.Close() }()
 		return true, "微信支付网关正常"
 
 	case "paypal":
@@ -229,7 +228,7 @@ func (s *ChannelHealthService) testChannelConnection(code string, config map[str
 		if err != nil {
 			return false, fmt.Sprintf("网关连接失败: %v", err)
 		}
-		defer resp.Body.Close()
+		defer func() { _ = resp.Body.Close() }()
 		return true, "PayPal 网关正常"
 
 	case "stripe":
@@ -241,7 +240,7 @@ func (s *ChannelHealthService) testChannelConnection(code string, config map[str
 		if err != nil {
 			return false, fmt.Sprintf("网关连接失败: %v", err)
 		}
-		defer resp.Body.Close()
+		defer func() { _ = resp.Body.Close() }()
 		return true, "Stripe 网关正常"
 
 	case "card":
@@ -263,7 +262,7 @@ func (s *ChannelHealthService) testChannelConnection(code string, config map[str
 			if err != nil {
 				return false, fmt.Sprintf("API 连接失败: %v", err)
 			}
-			defer resp.Body.Close()
+			defer func() { _ = resp.Body.Close() }()
 			if resp.StatusCode >= 200 && resp.StatusCode < 400 {
 				return true, "API 连接正常"
 			}
@@ -329,9 +328,10 @@ func StartHealthCheckScheduler() {
 			healthy := 0
 			unhealthy := 0
 			for _, r := range results {
-				if r.Status == HealthStatusHealthy {
+				switch r.Status {
+				case HealthStatusHealthy:
 					healthy++
-				} else if r.Status == HealthStatusUnhealthy {
+				case HealthStatusUnhealthy:
 					unhealthy++
 				}
 			}

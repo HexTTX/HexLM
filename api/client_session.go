@@ -76,13 +76,8 @@ func ClientVerify(c *gin.Context) {
 	}
 
 	// 检查余额
-	authorized := true
-	if app.BillingMode == "time" && user.BalanceTime <= 0 {
-		authorized = false
-	}
-	if app.BillingMode == "points" && user.BalancePoints <= 0 {
-		authorized = false
-	}
+	authorized := (app.BillingMode != "time" || user.BalanceTime > 0) &&
+		(app.BillingMode != "points" || user.BalancePoints > 0)
 
 	if !authorized && !app.AllowExpiredLogin {
 		c.JSON(http.StatusForbidden, gin.H{

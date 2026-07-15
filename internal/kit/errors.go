@@ -129,7 +129,7 @@ const (
 )
 
 // ErrorMsg 状态信息映射
-var errorMsgs = map[ErrorCode]string{
+var errorMsgs = map[ErrorCode]string{ // #nosec G101 -- user-facing error message mapping, not credentials
 	// 通用状态码（100-199）
 	CodeSuccess:          "成功",
 	CodeParamError:       "参数错误",

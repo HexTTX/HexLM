@@ -127,6 +127,16 @@ func TestDynamicResponseEncryptionRequestLifecycleShape(t *testing.T) {
 	require.Len(t, encrypted[32:44], AESNonceSize)
 }
 
+func TestResponseEncryptionRejectsLowOrderPublicKeys(t *testing.T) {
+	lowOrderPublicKey := base64.StdEncoding.EncodeToString(make([]byte, 32))
+
+	_, err := StaticEncrypt([]byte(`{"code":100}`), lowOrderPublicKey, "app-low-order", "1776736900")
+	require.Error(t, err)
+
+	_, err = DynamicEncrypt([]byte(`{"code":100}`), lowOrderPublicKey, "app-low-order", "1776736900")
+	require.Error(t, err)
+}
+
 func TestDynamicResponseEncryptionSessionLifecycleShape(t *testing.T) {
 	const appID = "app-dynamic-001"
 	const timestamp = "1776736900"

@@ -585,7 +585,7 @@ func newAdminAccountDTO(user models.User, activeSessions int64) AdminAccountDTO 
 
 	passwordState := "正常"
 	if user.ForcePasswordChange {
-		passwordState = "需重置"
+		passwordState = "需重置" // #nosec G101 -- user-facing password state label, not a credential
 	}
 
 	return AdminAccountDTO{

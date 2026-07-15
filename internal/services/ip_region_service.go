@@ -39,7 +39,7 @@ func InitIPRegionService() error {
 	var initErr error
 	ipRegionOnce.Do(func() {
 		xdbPath := config.ResolveAssetPath("ip2region.xdb")
-		data, err := os.ReadFile(xdbPath)
+		data, err := os.ReadFile(xdbPath) // #nosec G304 -- asset path is resolved under the configured application directory
 		if err != nil {
 			initErr = fmt.Errorf("read ip2region xdb: %w", err)
 			return

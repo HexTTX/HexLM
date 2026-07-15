@@ -608,7 +608,7 @@ func (s *DashboardService) GetFinanceTrends(appIDs []string, period string, now 
 // trendBucketExpression returns a dialect-specific Unix-second bucket expression.
 // The column names are internal constants, never user input.
 func trendBucketExpression(db *gorm.DB, column string) string {
-	switch db.Dialector.Name() {
+	switch db.Name() {
 	case "mysql":
 		return fmt.Sprintf("CAST(FLOOR(UNIX_TIMESTAMP(%s) / ?) * ? AS SIGNED) AS bucket", column)
 	case "postgres":

@@ -24,6 +24,24 @@ type CacheInterface interface {
 	Delete(key string) error
 }
 
+func cacheSetBestEffort(key, value, operation string, expiration time.Duration) {
+	if Cache == nil {
+		return
+	}
+	if err := Cache.Set(key, value, expiration); err != nil {
+		kit.Logger.Warn("cache write failed", zap.String("operation", operation), zap.Error(err))
+	}
+}
+
+func cacheDeleteBestEffort(key, operation string) {
+	if Cache == nil {
+		return
+	}
+	if err := Cache.Delete(key); err != nil {
+		kit.Logger.Warn("cache invalidation failed", zap.String("operation", operation), zap.Error(err))
+	}
+}
+
 type globalCacheAdapter struct {
 	cache kit.Cache
 }

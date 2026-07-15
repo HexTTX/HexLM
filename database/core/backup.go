@@ -1,6 +1,7 @@
 package core
 
 import (
+	"errors"
 	"fmt"
 	"hexlm/config"
 	"hexlm/internal/kit"
@@ -65,7 +66,7 @@ func BackupDatabaseBeforeMigration() {
 	}
 
 	backupDir := resolveBackupDir()
-	if err := os.MkdirAll(backupDir, 0755); err != nil {
+	if err := os.MkdirAll(backupDir, 0700); err != nil {
 		kit.Logger.Warn("pre-migration backup: cannot create backup directory",
 			zap.String("dir", backupDir),
 			zap.Error(err),
@@ -106,21 +107,24 @@ func resolveBackupDir() string {
 
 // copyFile 拷贝单个文件，目标已存在则覆盖
 func copyFile(src, dst string) error {
-	srcFile, err := os.Open(src)
+	srcFile, err := os.Open(src) // #nosec G304 -- database backup source is derived from configured database paths
 	if err != nil {
 		return fmt.Errorf("open source: %w", err)
 	}
-	defer srcFile.Close()
+	defer func() { _ = srcFile.Close() }()
 
 	// 同目录下先写临时文件再 rename，避免写一半被当成完整备份
 	tmp := dst + ".tmp"
-	dstFile, err := os.Create(tmp)
+	dstFile, err := os.Create(tmp) // #nosec G304 -- database backup destination is derived from the configured backup root
 	if err != nil {
 		return fmt.Errorf("create temp: %w", err)
 	}
 
 	if _, err := io.Copy(dstFile, srcFile); err != nil {
-		dstFile.Close()
+		if closeErr := dstFile.Close(); closeErr != nil {
+			_ = os.Remove(tmp)
+			return fmt.Errorf("copy: %w", errors.Join(err, fmt.Errorf("close temp: %w", closeErr)))
+		}
 		_ = os.Remove(tmp)
 		return fmt.Errorf("copy: %w", err)
 	}

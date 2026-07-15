@@ -3,12 +3,14 @@ package kit
 import (
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/hex"
 	"fmt"
 	"hexlm/config"
 	"io"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -38,7 +40,10 @@ func randomUint32() uint32 {
 	if _, err := io.ReadFull(randomReader, b[:]); err == nil {
 		return binary.BigEndian.Uint32(b[:])
 	}
-	return uint32(time.Now().UnixNano())
+	// This fallback is used only when the system random source has failed.
+	// Hashing preserves a stable 32-bit derivation without a narrowing cast.
+	sum := sha256.Sum256([]byte(strconv.FormatInt(time.Now().UnixNano(), 10)))
+	return binary.BigEndian.Uint32(sum[:4])
 }
 
 func randomBytes(length int) ([]byte, error) {

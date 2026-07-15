@@ -46,7 +46,7 @@ func setupAuthTestEnv(t *testing.T) *authTestEnv {
 	t.Cleanup(func() {
 		if core.DB != nil {
 			if sqlDB, err := core.DB.DB(); err == nil {
-				sqlDB.Close()
+				require.NoError(t, sqlDB.Close())
 			}
 		}
 		core.DB = oldDB
@@ -512,7 +512,7 @@ func TestRefreshToken(t *testing.T) {
 
 	assert.Equal(t, http.StatusOK, w.Code)
 	var refreshResp map[string]any
-	json.Unmarshal(w.Body.Bytes(), &refreshResp)
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &refreshResp))
 	assert.NotEmpty(t, refreshResp["access_token"])
 
 	newRefreshToken := requireRefreshTokenCookie(t, w.Result())
@@ -803,21 +803,6 @@ func TestInstallGuard(t *testing.T) {
 	// 未安装时应该允许访问安装相关接口，但这个测试接口应该被放行
 	// InstallGuard 的逻辑是：如果已安装，阻止访问安装接口；如果未安装，允许访问
 	assert.Equal(t, http.StatusOK, w.Code)
-}
-
-// ========== 辅助函数 ==========
-
-func createTestSession(t *testing.T, db *gorm.DB, appID, userID string) models.Session {
-	session := models.Session{
-		SessionID:       "session-" + time.Now().Format("20060102150405"),
-		AppID:           appID,
-		UserID:          userID,
-		SessionToken:    "token-" + time.Now().Format("20060102150405"),
-		Status:          models.SessionStatusOnline,
-		LastHeartbeatAt: time.Now(),
-	}
-	require.NoError(t, db.Create(&session).Error)
-	return session
 }
 
 func requireRefreshTokenCookie(t *testing.T, response *http.Response) string {

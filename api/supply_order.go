@@ -9,7 +9,9 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"go.uber.org/zap"
 	"hexlm/database/models"
+	"hexlm/internal/kit"
 	"hexlm/internal/services"
 )
 
@@ -290,7 +292,11 @@ func DeleteSupplyOrder(c *gin.Context) {
 		return
 	}
 
-	supplyOrderService.DeleteSupplyOrder(order)
+	if err := supplyOrderService.DeleteSupplyOrder(order); err != nil {
+		kit.Logger.Error("删除供货订单失败", zap.Error(err))
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "删除供货订单失败"})
+		return
+	}
 	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
 		AppID:    order.AppID,
 		Module:   "supply_order",
@@ -320,7 +326,11 @@ func RetrySupplyOrder(c *gin.Context) {
 	}
 
 	// 重置状态为待处理
-	supplyOrderService.RetrySupplyOrder(order)
+	if err := supplyOrderService.RetrySupplyOrder(order); err != nil {
+		kit.Logger.Error("重试供货订单失败", zap.Error(err))
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "重试供货订单失败"})
+		return
+	}
 	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
 		AppID:    order.AppID,
 		Module:   "supply_order",

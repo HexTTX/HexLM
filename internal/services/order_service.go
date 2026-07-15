@@ -262,7 +262,7 @@ func (s *OrderService) DeliverOrder(order *models.Order) error {
 	}
 
 	// 清除订单统计缓存
-	core.CacheDelete(fmt.Sprintf("order_stats:%s", order.AppID))
+	s.ClearOrderStatsCache(order.AppID)
 	order.Status = models.OrderStatusDelivered
 	order.DeliveredAt = &now
 
@@ -280,25 +280,6 @@ func (s *OrderService) DeliverOrder(order *models.Order) error {
 			zap.Int("points_value", order.PointsValue))
 	}
 
-	return nil
-}
-
-// rechargeUserFromOrder 为用户充值订单对应的余额
-func (s *OrderService) rechargeUserFromOrder(order *models.Order) error {
-	if err := s.RechargeUserFromOrder(order, "订单充值"); err != nil {
-		kit.Logger.Warn("订单发货：用户充值失败",
-			zap.String("order_no", order.OrderID),
-			zap.String("user_id", order.UserID),
-			zap.Error(err))
-		return err
-	}
-
-	kit.Logger.Info("订单发货：用户余额已充值",
-		zap.String("order_no", order.OrderID),
-		zap.String("user_id", order.UserID),
-		zap.String("username", order.Username),
-		zap.Int("time_value", order.TimeValue),
-		zap.Int("points_value", order.PointsValue))
 	return nil
 }
 
@@ -380,7 +361,7 @@ func (s *OrderService) UpdateOrderStatus(order *models.Order, newStatus, adminRe
 		zap.String("new_status", newStatus))
 
 	// 清除订单统计缓存
-	core.CacheDelete(fmt.Sprintf("order_stats:%s", order.AppID))
+	s.ClearOrderStatsCache(order.AppID)
 
 	return nil
 }
@@ -465,7 +446,9 @@ func (s *OrderService) CanDeliver(order *models.Order) (bool, string) {
 
 // ClearOrderStatsCache 清除订单统计缓存
 func (s *OrderService) ClearOrderStatsCache(appID string) {
-	core.CacheDelete(fmt.Sprintf("order_stats:%s", appID))
+	if err := core.CacheDelete(fmt.Sprintf("order_stats:%s", appID)); err != nil {
+		kit.Logger.Warn("failed to invalidate order statistics cache", zap.Error(err))
+	}
 }
 
 func (s *OrderService) applyAdminOrderFilters(query *gorm.DB, params AdminOrderListParams) *gorm.DB {

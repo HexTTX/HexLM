@@ -440,8 +440,8 @@ func (s *tokenBucketStore) delete(limiter *TokenBucketLimiter, key string) {
 	limiter.bucketCount.Add(-1)
 }
 
-func (s *tokenBucketStore) cleanupShard(index int, now time.Time) {
-	shard := &s.shards[index%len(s.shards)]
+func (s *tokenBucketStore) cleanupShard(index uint64, now time.Time) {
+	shard := &s.shards[index%uint64(len(s.shards))]
 	cutoff := now.Add(-s.entryTTL).UnixNano()
 	shard.mu.Lock()
 	defer shard.mu.Unlock()
@@ -462,7 +462,7 @@ func (s *tokenBucketStore) cleanup() {
 	defer ticker.Stop()
 	for now := range ticker.C {
 		for offset := 0; offset < 4; offset++ {
-			index := int(s.nextCleanupShard.Add(1) - 1)
+			index := s.nextCleanupShard.Add(1) - 1
 			s.cleanupShard(index, now)
 		}
 	}
@@ -484,7 +484,7 @@ func detectCgroupMemoryLimit() uint64 {
 		"/sys/fs/cgroup/memory.max",
 		"/sys/fs/cgroup/memory/memory.limit_in_bytes",
 	} {
-		raw, err := os.ReadFile(path)
+		raw, err := os.ReadFile(path) // #nosec G304 -- path is one of the fixed cgroup memory limit files
 		if err != nil {
 			continue
 		}

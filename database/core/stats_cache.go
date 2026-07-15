@@ -49,7 +49,7 @@ func GetDashboardStats(appID string) (*DashboardStats, error) {
 	// 3. 写入缓存
 	if Cache != nil {
 		if data, err := json.Marshal(stats); err == nil {
-			Cache.Set(cacheKey, string(data), StatsCacheTTL)
+			cacheSetBestEffort(cacheKey, string(data), "dashboard_stats", StatsCacheTTL)
 		}
 	}
 
@@ -103,7 +103,7 @@ func RefreshDashboardStats(appID string) {
 	if err == nil && Cache != nil {
 		cacheKey := StatsCachePrefix + appID
 		if data, err := json.Marshal(stats); err == nil {
-			Cache.Set(cacheKey, string(data), StatsCacheTTL)
+			cacheSetBestEffort(cacheKey, string(data), "dashboard_stats", StatsCacheTTL)
 		}
 	}
 }

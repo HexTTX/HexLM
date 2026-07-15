@@ -33,7 +33,7 @@ func getDefaultChangelogFilePath() string {
 
 func loadChangelogFileItems() ([]changelogFileItem, error) {
 	filePath := GetChangelogFilePath()
-	data, err := os.ReadFile(filePath)
+	data, err := os.ReadFile(filePath) // #nosec G304 -- changelog path is derived from the configured data directory
 	if err == nil {
 		if strings.TrimSpace(string(data)) == "" {
 			return []changelogFileItem{}, nil
@@ -94,7 +94,7 @@ func migrateChangelogFileItemsFromDB() ([]changelogFileItem, error) {
 }
 
 func writeChangelogFileItems(items []changelogFileItem) error {
-	if err := os.MkdirAll(config.GetDataDir(), 0755); err != nil {
+	if err := os.MkdirAll(config.GetDataDir(), 0750); err != nil {
 		return err
 	}
 
@@ -106,7 +106,7 @@ func writeChangelogFileItems(items []changelogFileItem) error {
 	}
 
 	data = append(data, '\n')
-	return os.WriteFile(GetChangelogFilePath(), data, 0644)
+	return os.WriteFile(GetChangelogFilePath(), data, 0600)
 }
 
 func normalizeChangelogLatestTag(items []changelogFileItem) {

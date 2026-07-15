@@ -97,7 +97,7 @@ func (d *SystemWebhookDispatcher) Dispatch(channel models.WebhookChannel, event 
 	if err != nil {
 		return SystemWebhookDispatchResult{RequestSummary: requestSummary(req, channel.Provider)}, fmt.Errorf("%w: %v", ErrWebhookDispatchFailed, err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	excerpt := readWebhookResponseExcerpt(resp.Body)
 	result := SystemWebhookDispatchResult{
@@ -289,6 +289,9 @@ func buildDiscordWebhookRequest(config map[string]interface{}, event SystemWebho
 
 func buildBarkWebhookRequest(config map[string]interface{}, event SystemWebhookEvent) (string, map[string]interface{}, map[string]string, error) {
 	serverURL, deviceKey, err := parseBarkWebhookTarget(config)
+	if err != nil {
+		return "", nil, nil, err
+	}
 	if serverURL == "" || deviceKey == "" {
 		return "", nil, nil, fmt.Errorf("%w: bark server_url and device_key are required", ErrWebhookDispatchConfig)
 	}
@@ -724,15 +727,6 @@ func webhookLevelColor(level string) string {
 	default:
 		return "#22c55e"
 	}
-}
-
-func firstNonEmpty(values ...string) string {
-	for _, value := range values {
-		if value != "" {
-			return value
-		}
-	}
-	return ""
 }
 
 func readWebhookResponseExcerpt(body io.Reader) string {

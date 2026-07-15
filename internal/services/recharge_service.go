@@ -7,7 +7,9 @@ import (
 	"time"
 
 	"hexlm/database/models"
+	"hexlm/internal/kit"
 
+	"go.uber.org/zap"
 	"gorm.io/gorm"
 )
 
@@ -257,8 +259,10 @@ func (s *RechargeService) CreateRechargeLog(appID, rechargeType, target, cardCod
 	return s.db.Create(&rechargeLog).Error
 }
 
-func (s *RechargeService) createRechargeLog(appID, rechargeType, target, cardCode string, ctx RechargeRequestContext, status, errorMsg, userID, username string, addedTime, addedPoints, beforeTime, beforePoints, afterTime, afterPoints int) error {
-	return s.CreateRechargeLog(appID, rechargeType, target, cardCode, ctx, status, errorMsg, userID, username, addedTime, addedPoints, beforeTime, beforePoints, afterTime, afterPoints)
+func (s *RechargeService) createRechargeLog(appID, rechargeType, target, cardCode string, ctx RechargeRequestContext, status, errorMsg, userID, username string, addedTime, addedPoints, beforeTime, beforePoints, afterTime, afterPoints int) {
+	if err := s.CreateRechargeLog(appID, rechargeType, target, cardCode, ctx, status, errorMsg, userID, username, addedTime, addedPoints, beforeTime, beforePoints, afterTime, afterPoints); err != nil {
+		kit.Logger.Warn("failed to persist recharge audit log", zap.Error(err))
+	}
 }
 
 func isRechargeSQLiteLockError(err error) bool {

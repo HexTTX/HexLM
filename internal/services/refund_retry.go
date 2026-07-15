@@ -11,6 +11,7 @@ import (
 	"hexlm/internal/kit/alert"
 	"hexlm/payment"
 
+	"go.uber.org/zap"
 	"gorm.io/gorm"
 )
 
@@ -237,7 +238,7 @@ func (s *RefundRetryService) handleRefundSuccess(refund *models.Refund, resp *pa
 		})
 
 		// 记录审计日志
-		models.CreateOrderAuditLogWithStatusChange(
+		if err := models.CreateOrderAuditLogWithStatusChange(
 			s.db,
 			&order,
 			models.OrderAuditRefundCompleted,
@@ -249,7 +250,12 @@ func (s *RefundRetryService) handleRefundSuccess(refund *models.Refund, resp *pa
 			"system",
 			"cron",
 			"",
-		)
+		); err != nil {
+			kit.Logger.Error("记录退款完成审计日志失败",
+				zap.String("refund_no", refund.RefundNo),
+				zap.Error(err),
+			)
+		}
 	}
 
 	kit.SugaredLogger.Info("refund completed: %s", refund.RefundNo)

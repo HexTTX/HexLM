@@ -16,9 +16,11 @@ import (
 	"io/fs"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -45,6 +47,20 @@ func newHTTPServer(addr string, handler http.Handler) *http.Server {
 		WriteTimeout:      30 * time.Second,
 		IdleTimeout:       time.Minute,
 	}
+}
+
+func httpsRedirectTarget(r *http.Request) (string, error) {
+	publicBaseURL := config.GetAppPublicBaseURL()
+	base, err := url.Parse(publicBaseURL)
+	if err != nil || base.Scheme != "https" || base.Host == "" || base.User != nil || base.RawQuery != "" || base.Fragment != "" {
+		return "", fmt.Errorf("valid HTTPS app.public_base_url is required for HTTP redirect")
+	}
+
+	target := *base
+	target.Path = strings.TrimRight(base.Path, "/") + r.URL.Path
+	target.RawPath = ""
+	target.RawQuery = r.URL.RawQuery
+	return target.String(), nil
 }
 
 func main() {
@@ -228,12 +244,13 @@ func main() {
 			httpPort := config.GetHTTPPort()
 			go func() {
 				httpServer := newHTTPServer(fmt.Sprintf("%s:%d", serverHost, httpPort), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-					// 重定向到 HTTPS
-					target := fmt.Sprintf("https://%s%s", r.Host, r.URL.Path)
-					if r.URL.RawQuery != "" {
-						target += "?" + r.URL.RawQuery
+					// Redirect only to the configured external origin, never a request-controlled Host header.
+					target, err := httpsRedirectTarget(r)
+					if err != nil {
+						http.Error(w, "HTTPS redirect is not configured", http.StatusServiceUnavailable)
+						return
 					}
-					http.Redirect(w, r, target, http.StatusPermanentRedirect)
+					http.Redirect(w, r, target, http.StatusPermanentRedirect) // #nosec G710 -- httpsRedirectTarget fixes the host to validated app.public_base_url
 				}))
 				if config.GetLoggingLevel() == "debug" {
 					kit.SugaredLogger.Debugf("[服务器] HTTP 重定向服务启动于 %s:%d -> HTTPS", serverHost, httpPort)
@@ -271,7 +288,9 @@ func main() {
 	services.StopOrderTimeoutScheduler()
 
 	// 关闭全局任务队列
-	queue.Shutdown()
+	if err := queue.Shutdown(); err != nil {
+		kit.SugaredLogger.Warnf("[服务器] 关闭任务队列失败: %v", err)
+	}
 
 	// 设置关闭超时时间
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -285,7 +304,9 @@ func main() {
 	// 关闭数据库连接
 	if core.DB != nil {
 		if sqlDB, err := core.DB.DB(); err == nil {
-			sqlDB.Close()
+			if closeErr := sqlDB.Close(); closeErr != nil {
+				kit.SugaredLogger.Warnf("[服务器] 关闭数据库连接失败: %v", closeErr)
+			}
 		}
 	}
 

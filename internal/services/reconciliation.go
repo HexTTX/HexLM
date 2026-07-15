@@ -449,11 +449,15 @@ func StartReconciliationScheduler() {
 		}()
 		// 启动后延迟1分钟执行第一次
 		time.Sleep(1 * time.Minute)
-		GetReconciliationService().ReconcileOrders()
+		if _, err := GetReconciliationService().ReconcileOrders(); err != nil {
+			kit.SugaredLogger.Warnf("order reconciliation failed: %v", err)
+		}
 
 		for range ticker.C {
 			kit.SugaredLogger.Info("starting order reconciliation...")
-			GetReconciliationService().ReconcileOrders()
+			if _, err := GetReconciliationService().ReconcileOrders(); err != nil {
+				kit.SugaredLogger.Warnf("order reconciliation failed: %v", err)
+			}
 		}
 	}()
 }

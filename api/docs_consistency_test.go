@@ -197,6 +197,30 @@ func TestClientBootstrapDocumentationMetadata(t *testing.T) {
 	requireResponseSchemaDescriptions(t, bootstrap.ResponseSchema, "")
 }
 
+func TestNonceDocumentationDistinguishesConfigAndClientAuthProtection(t *testing.T) {
+	bootstrap := findDocumentedApiEndpoint(t, http.MethodGet, "/public/client/config")
+	configNonce := requireApiDocsParam(t, bootstrap, "X-Nonce")
+	require.Contains(t, configNonce.Help, "数据库")
+	require.Contains(t, configNonce.Help, "跨实例")
+
+	docs := BuildApiDocs()
+	headers, ok := docs["headers"].([]gin.H)
+	require.True(t, ok)
+	for _, header := range headers {
+		if header["name"] != "X-Nonce" {
+			continue
+		}
+		description, ok := header["desc"].(string)
+		require.True(t, ok)
+		require.Contains(t, description, "配置接口")
+		require.Contains(t, description, "数据库")
+		require.Contains(t, description, "其他客户端认证接口")
+		require.Contains(t, description, "Redis")
+		return
+	}
+	t.Fatal("全局接口文档缺少 X-Nonce")
+}
+
 func TestApiDocsWorkflowLinksReferenceDocumentedEndpoints(t *testing.T) {
 	t.Parallel()
 
@@ -645,14 +669,15 @@ func assertApiDocsResponseSchemaUsable(t *testing.T, endpoint apiDocsEndpoint, p
 		seen[field.Name] = true
 		require.Contains(t, allowedApiDocsResponseSchemaTypes(), field.Type, "接口文档 %s %s response_schema 字段 %s type 不合法", endpoint.Method, endpoint.Path, fieldPath)
 
-		if field.Type == "object" {
+		switch field.Type {
+		case "object":
 			require.NotEmpty(t, field.Fields, "接口文档 %s %s response_schema 字段 %s 必须声明子字段", endpoint.Method, endpoint.Path, fieldPath)
 			assertApiDocsResponseSchemaUsable(t, endpoint, fieldPath, field.Fields)
-		} else if field.Type == "array" {
+		case "array":
 			if len(field.Fields) > 0 {
 				assertApiDocsResponseSchemaUsable(t, endpoint, fieldPath, field.Fields)
 			}
-		} else {
+		default:
 			require.Empty(t, field.Fields, "接口文档 %s %s response_schema 字段 %s 非 object/array 不应声明子字段", endpoint.Method, endpoint.Path, fieldPath)
 		}
 	}

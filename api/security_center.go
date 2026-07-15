@@ -254,18 +254,3 @@ func ExecuteAppKeyReencryption(c *gin.Context) {
 
 	c.JSON(http.StatusOK, result)
 }
-
-func parseScenes(scenes string) []string {
-	if scenes == "" {
-		return []string{}
-	}
-	parts := strings.Split(scenes, ",")
-	result := make([]string, 0, len(parts))
-	for _, part := range parts {
-		part = strings.TrimSpace(part)
-		if part != "" {
-			result = append(result, part)
-		}
-	}
-	return result
-}

@@ -102,8 +102,8 @@ func TestStartupSecurityDiagnosticsEscalatesProductionRisksToFatal(t *testing.T)
 	report := buildStartupSecurityDiagnosticReport(startupSecurityDiagnosticInput{
 		Installed:    true,
 		Environment:  "production",
-		JWTSecret:    defaultJWTSecret,
-		MasterSalt:   defaultMasterSalt,
+		JWTSecret:    "HexLm-Secret-Key-Change-Me",
+		MasterSalt:   "HexLm-Dev-Salt-Change-In-Production-2026",
 		TLSEnabled:   false,
 		HSTSEnabled:  false,
 		AutoMigrate:  true,
@@ -130,8 +130,8 @@ func TestStartupSecurityDiagnosticsEscalatesProductionRisksToFatal(t *testing.T)
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "admin_user")
 	require.Contains(t, err.Error(), "production_migration")
-	require.NotContains(t, err.Error(), defaultJWTSecret)
-	require.NotContains(t, err.Error(), defaultMasterSalt)
+	require.NotContains(t, err.Error(), "HexLm-Secret-Key-Change-Me")
+	require.NotContains(t, err.Error(), "HexLm-Dev-Salt-Change-In-Production-2026")
 }
 
 func TestStartupSecurityDiagnosticsRecognizesTLSOnlyForTrustedReverseProxies(t *testing.T) {
@@ -153,14 +153,14 @@ func TestStartupSecurityDiagnosticsRecognizesTLSOnlyForTrustedReverseProxies(t *
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			report := buildStartupSecurityDiagnosticReport(startupSecurityDiagnosticInput{
-				Installed:       true,
-				ProxyMode:       tt.proxyMode,
-				TrustedProxies:  tt.trustedProxies,
-				TLSEnabled:      false,
-				HSTSEnabled:     true,
-				AdminUser:       func() (bool, error) { return true, nil },
-				DatabasePing:    func() error { return nil },
-				FileExists:      func(string) bool { return true },
+				Installed:      true,
+				ProxyMode:      tt.proxyMode,
+				TrustedProxies: tt.trustedProxies,
+				TLSEnabled:     false,
+				HSTSEnabled:    true,
+				AdminUser:      func() (bool, error) { return true, nil },
+				DatabasePing:   func() error { return nil },
+				FileExists:     func(string) bool { return true },
 			})
 
 			items := diagnosticItemsByKey(report)
@@ -175,19 +175,19 @@ func TestStartupSecurityDiagnosticsRecognizesTLSOnlyForTrustedReverseProxies(t *
 func TestStartupSecurityDiagnosticsKeepsHSTSAndMigrationFatalBehindTrustedProxyTLS(t *testing.T) {
 	masterSalt := base64.StdEncoding.EncodeToString([]byte("01234567890123456789012345678901"))
 	report := buildStartupSecurityDiagnosticReport(startupSecurityDiagnosticInput{
-		Installed:       true,
-		Environment:     "production",
-		ProxyMode:       "caddy",
-		TrustedProxies:  []string{"172.18.0.3"},
-		JWTSecret:       "01234567890123456789012345678901",
-		MasterSalt:      masterSalt,
-		PublicKeyPath:   "public.pem",
-		PrivateKeyPath:  "private.pem",
-		TLSEnabled:      false,
-		HSTSEnabled:     false,
-		AutoMigrate:     true,
-		AdminUser:       func() (bool, error) { return true, nil },
-		DatabasePing:    func() error { return nil },
+		Installed:      true,
+		Environment:    "production",
+		ProxyMode:      "caddy",
+		TrustedProxies: []string{"172.18.0.3"},
+		JWTSecret:      "01234567890123456789012345678901",
+		MasterSalt:     masterSalt,
+		PublicKeyPath:  "public.pem",
+		PrivateKeyPath: "private.pem",
+		TLSEnabled:     false,
+		HSTSEnabled:    false,
+		AutoMigrate:    true,
+		AdminUser:      func() (bool, error) { return true, nil },
+		DatabasePing:   func() error { return nil },
 		FileExists: func(path string) bool {
 			return path == "public.pem" || path == "private.pem"
 		},

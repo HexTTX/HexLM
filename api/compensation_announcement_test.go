@@ -41,7 +41,7 @@ func setupCompensationAnnouncementTestEnv(t *testing.T) *compensationAnnouncemen
 	t.Cleanup(func() {
 		if core.DB != nil {
 			if sqlDB, err := core.DB.DB(); err == nil {
-				sqlDB.Close()
+				require.NoError(t, sqlDB.Close())
 			}
 		}
 		core.DB = oldDB

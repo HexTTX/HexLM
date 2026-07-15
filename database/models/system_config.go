@@ -33,7 +33,7 @@ const (
 const (
 	ConfigSMSProvider    = "sms_provider" // aliyun, tencent, juhe
 	ConfigSMSAccessKey   = "sms_access_key"
-	ConfigSMSSecretKey   = "sms_secret_key"
+	ConfigSMSSecretKey   = "sms_secret_key" // #nosec G101 -- system configuration key name, not a credential value
 	ConfigSMSSignName    = "sms_sign_name"
 	ConfigSMSTemplateID  = "sms_template_id"
 	ConfigSMSAppID       = "sms_app_id"
@@ -49,10 +49,10 @@ const (
 	ConfigLoginCaptchaEnabled                 = "login_captcha_enabled"
 	ConfigLoginCaptchaComplexity              = "login_captcha_complexity"
 	ConfigLoginCaptchaLockEnabled             = "login_captcha_lock_enabled"
-	ConfigLoginCaptchaLockUserIPWindowSeconds = "login_captcha_lock_userip_window_seconds"
+	ConfigLoginCaptchaLockUserIPWindowSeconds = "login_captcha_lock_userip_window_seconds" // #nosec G101 -- rate-limit configuration key name
 	ConfigLoginCaptchaLockUserIPMaxFails      = "login_captcha_lock_userip_max_fails"
 	ConfigLoginCaptchaLockUserIPLockSeconds   = "login_captcha_lock_userip_lock_seconds"
-	ConfigLoginCaptchaLockIPWindowSeconds     = "login_captcha_lock_ip_window_seconds"
+	ConfigLoginCaptchaLockIPWindowSeconds     = "login_captcha_lock_ip_window_seconds" // #nosec G101 -- rate-limit configuration key name
 	ConfigLoginCaptchaLockIPMaxFails          = "login_captcha_lock_ip_max_fails"
 	ConfigLoginCaptchaLockIPLockSeconds       = "login_captcha_lock_ip_lock_seconds"
 	ConfigRegistrationIPDailyLimit            = "registration_ip_daily_limit"
