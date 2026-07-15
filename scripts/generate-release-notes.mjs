@@ -2,7 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 
-const repo = process.env.GITHUB_REPOSITORY || 'HexTTX/HexLM';
+const repo = process.env.RELEASE_REPOSITORY || process.env.GITHUB_REPOSITORY || 'HexTTX/HexLM';
+const releaseHostUrl = normalizeBaseUrl(process.env.RELEASE_HOST_URL || process.env.GITHUB_SERVER_URL || 'https://github.com');
 const version = normalizeVersion(process.argv[2] || process.env.VERSION || process.env.GITHUB_REF_NAME || '');
 const tag = process.env.RELEASE_TAG || `v${version}`;
 const releaseCommit = process.env.RELEASE_COMMIT || process.env.GITHUB_SHA || resolveGitSha();
@@ -103,14 +104,14 @@ function buildSummary(release) {
 }
 
 function buildReleaseMetadata(targetVersion, releaseTag, commitSha, previousReleaseTag) {
-  const baseReleaseUrl = `https://github.com/${repo}/releases/download/${releaseTag}`;
+  const baseReleaseUrl = `${releaseHostUrl}/${repo}/releases/download/${releaseTag}`;
   const normalizedSha = normalizeCommitSha(commitSha);
   const shortSha = normalizedSha ? normalizedSha.slice(0, 7) : '';
   const commitValue = normalizedSha
-    ? `[\`${shortSha}\`](https://github.com/${repo}/commit/${normalizedSha})`
+    ? `[\`${shortSha}\`](${releaseHostUrl}/${repo}/commit/${normalizedSha})`
     : 'Provided by the GitHub release target';
   const changelogValue = previousReleaseTag
-    ? `[${previousReleaseTag}...${releaseTag}](https://github.com/${repo}/compare/${previousReleaseTag}...${releaseTag})`
+    ? `[${previousReleaseTag}...${releaseTag}](${releaseHostUrl}/${repo}/compare/${previousReleaseTag}...${releaseTag})`
     : 'GitHub appends generated commit notes below when available';
 
   return [
@@ -118,7 +119,7 @@ function buildReleaseMetadata(targetVersion, releaseTag, commitSha, previousRele
     '',
     '| Item | Link |',
     '| :--- | :--- |',
-    `| Release tag | [${releaseTag}](https://github.com/${repo}/releases/tag/${releaseTag}) |`,
+    `| Release tag | [${releaseTag}](${releaseHostUrl}/${repo}/releases/tag/${releaseTag}) |`,
     `| Release commit | ${commitValue} |`,
     `| Full changelog | ${changelogValue} |`,
     `| Checksums | [SHA256SUMS.txt](${baseReleaseUrl}/SHA256SUMS.txt) |`,
@@ -131,8 +132,12 @@ function normalizeCommitSha(value) {
   return /^[0-9a-f]{7,40}$/i.test(trimmed) ? trimmed : '';
 }
 
+function normalizeBaseUrl(value) {
+  return String(value || 'https://github.com').trim().replace(/\/+$/, '');
+}
+
 function buildDownloadSection(targetVersion, releaseTag) {
-  const baseUrl = `https://github.com/${repo}/releases/download/${releaseTag}`;
+  const baseUrl = `${releaseHostUrl}/${repo}/releases/download/${releaseTag}`;
   const assets = {
     windows: `hexlm_${targetVersion}_windows_amd64.zip`,
     linuxAmd64: `hexlm_${targetVersion}_linux_amd64.tar.gz`,

@@ -2,7 +2,30 @@
 
 This changelog is generated from `assets/changelogs.json`.
 
-## v3.5.2 - 2026-07-14 - latest
+## v3.6.0 - 2026-07-16 - latest
+
+### Features
+
+- 新增 PostgreSQL 运行时、安装引导、版本化迁移与 Compose 部署支持，服务端数据库部署路径更完整。
+- 网络钩子新增版本化业务事件、按渠道重试策略、失败投递重放与跨实例投递声明，异步通知更可靠。
+- 新增每日注册 IP 限制和可观测的数据库运行指标，便于控制注册风险并排查运行压力。
+
+### Security
+
+- 防重放 nonce 改为数据库唯一约束持久化保存，兼容无 Redis 部署并覆盖多实例并发场景。
+- 强化内容安全策略、受信任代理 TLS 识别、公开外链校验和安全端点 Redis 限流降级策略。
+
+### Fixes
+
+- 修复跨数据库方言迁移、SQLite 运行与写入过载保护、Webhook 投递声明过期及应用排序等稳定性问题。
+- 修复会话心跳、管理端空闲会话保持、联调工具敏感历史脱敏以及前端 Web Crypto 缓冲区兼容问题。
+
+### Improvements
+
+- 优化 SQLite 后台任务和静态资源缓存、SDK 配置并发发现及会话心跳写入路径，降低高并发下的资源开销。
+- 补充 Docker 数据库迁移任务、反向代理部署模式、Gitea CI、Release 与多架构 Docker 镜像发布能力。
+
+## v3.5.2 - 2026-07-14 - stable
 
 ### Features
 
