@@ -195,19 +195,28 @@ func applyVersionedMigration(db *gorm.DB, migration VersionedMigration) error {
 }
 
 func skipAlreadyAppliedMigrationStatement(db *gorm.DB, migration VersionedMigration, statement string) bool {
-	if normalizeMigrationDriver(migration.Driver) != "mysql" || migration.Version != 2 {
+	if normalizeMigrationDriver(migration.Driver) != "mysql" {
 		return false
 	}
 
 	normalized := strings.ToLower(strings.Join(strings.Fields(statement), " "))
-	switch {
-	case strings.Contains(normalized, "add column payment_no_unique"):
-		return db.Migrator().HasColumn(&models.Order{}, "payment_no_unique")
-	case strings.Contains(normalized, "create unique index idx_orders_payment_no_unique"):
-		return db.Migrator().HasIndex(&models.Order{}, "idx_orders_payment_no_unique")
-	default:
-		return false
+	switch migration.Version {
+	case 2:
+		switch {
+		case strings.Contains(normalized, "add column payment_no_unique"):
+			return db.Migrator().HasColumn(&models.Order{}, "payment_no_unique")
+		case strings.Contains(normalized, "create unique index idx_orders_payment_no_unique"):
+			return db.Migrator().HasIndex(&models.Order{}, "idx_orders_payment_no_unique")
+		}
+	case 3:
+		switch {
+		case strings.Contains(normalized, "add column claim_expires_at"):
+			return db.Migrator().HasColumn(&models.WebhookDelivery{}, "claim_expires_at")
+		case strings.Contains(normalized, "create index idx_webhook_deliveries_claim_expires_at"):
+			return db.Migrator().HasIndex(&models.WebhookDelivery{}, "idx_webhook_deliveries_claim_expires_at")
+		}
 	}
+	return false
 }
 
 func splitMigrationStatements(sql string) []string {
