@@ -17,7 +17,7 @@ ARG NODE_VERSION=22.14.0
 ARG TEA_VERSION=0.14.2
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates curl git make xz-utils \
+    && apt-get install -y --no-install-recommends ca-certificates curl git make xz-utils zip \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=docker-cli /usr/local/bin/docker /usr/local/bin/docker

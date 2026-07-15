@@ -195,7 +195,7 @@ jobs:
             --login gitea \
             --repo HexTTX/HexLM \
             --tag "$RELEASE_TAG" \
-            --target "$GITHUB_SHA" \
+            --target "${{ steps.previous_release.outputs.release_commit }}" \
             --title "$RELEASE_TAG" \
             --note-file dist/RELEASE_NOTES.md \
             "${assets[@]}"

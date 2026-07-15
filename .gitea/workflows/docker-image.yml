@@ -24,7 +24,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  REGISTRY: git.07long.top:7700
+  REGISTRY: gitea:3000
   IMAGE_NAME: hexttx/hexlm
 
 jobs:
@@ -36,7 +36,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Log in to registry
+      - name: Configure registry authentication
         shell: bash
         env:
           REGISTRY_USER: ${{ secrets.REGISTRY_USER }}
@@ -49,7 +49,9 @@ jobs:
             exit 1
           fi
 
-          printf '%s' "$REGISTRY_TOKEN" | docker login "$REGISTRY" --username "$REGISTRY_USER" --password-stdin
+          mkdir -p "$HOME/.docker"
+          auth="$(printf '%s:%s' "$REGISTRY_USER" "$REGISTRY_TOKEN" | base64 -w 0)"
+          printf '{"auths":{"%s":{"auth":"%s"}}}\n' "$REGISTRY" "$auth" > "$HOME/.docker/config.json"
 
       - name: Resolve image version
         id: version
@@ -98,9 +100,15 @@ jobs:
           minor_version="${VERSION%.*}"
           revision="$(git rev-parse HEAD)"
           builder="hexlm-${GITHUB_RUN_ID}"
+          buildkitd_config="$(mktemp)"
 
-          docker buildx create --name "$builder" --driver docker-container --use
-          trap 'docker buildx rm "$builder" >/dev/null 2>&1 || true' EXIT
+          cat > "$buildkitd_config" <<EOF
+          [registry."${REGISTRY}"]
+            http = true
+          EOF
+
+          docker buildx create --name "$builder" --driver docker-container --driver-opt network=gitea_default --buildkitd-config "$buildkitd_config" --use
+          trap 'docker buildx rm "$builder" >/dev/null 2>&1 || true; rm -f "$buildkitd_config"' EXIT
           docker buildx inspect --bootstrap
           docker buildx build \
             --file ./Dockerfile \
