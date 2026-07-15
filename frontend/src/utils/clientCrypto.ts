@@ -76,9 +76,6 @@ export const signRequest = (path: string, body: string, timestamp: string, nonce
 const toUint8Array = (value: Uint8Array | ArrayBuffer) =>
     value instanceof Uint8Array ? value : new Uint8Array(value);
 
-const toArrayBuffer = (bytes: Uint8Array) =>
-    bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
-
 const deriveLightweightStream = (versionKey: string, nonce: Uint8Array, length: number) => {
     const keyBytes = base64ToBytes(versionKey);
     if (keyBytes.length < 16) {
@@ -98,7 +95,7 @@ const deriveAesKey = (sharedSecret: Uint8Array, mode: X25519Mode) =>
     });
 
 const importAesGcmKey = (rawKey: Uint8Array, keyUsages: KeyUsage[]) =>
-    crypto.subtle.importKey('raw', toArrayBuffer(rawKey), 'AES-GCM', false, keyUsages);
+    crypto.subtle.importKey('raw', rawKey, 'AES-GCM', false, keyUsages);
 
 const createAad = (appId: string, timestamp: string) =>
     textEncoder.encode(`${appId}${timestamp}`);
@@ -153,7 +150,7 @@ export const encryptX25519Body = async (
     const ciphertext = await crypto.subtle.encrypt(
         { name: 'AES-GCM', iv: nonce, additionalData: createAad(appId, timestamp) },
         aesKey,
-        toArrayBuffer(textEncoder.encode(plaintext)),
+        textEncoder.encode(plaintext),
     );
 
     return {
@@ -183,7 +180,7 @@ export const decryptX25519Body = async (
     const plaintext = await crypto.subtle.decrypt(
         { name: 'AES-GCM', iv: nonce, additionalData: createAad(appId, timestamp) },
         aesKey,
-        toArrayBuffer(ciphertext),
+        ciphertext,
     );
 
     return textDecoder.decode(plaintext);
@@ -207,7 +204,7 @@ export const decryptX25519BodyWithSharedSecret = async (
     const plaintext = await crypto.subtle.decrypt(
         { name: 'AES-GCM', iv: nonce, additionalData: createAad(appId, timestamp) },
         aesKey,
-        toArrayBuffer(ciphertext),
+        ciphertext,
     );
 
     return textDecoder.decode(plaintext);

@@ -60,6 +60,16 @@ describe('clientCrypto lightweight mode', () => {
 })
 
 describe('clientCrypto X25519 mode', () => {
+  it('provides WebCrypto that accepts a local AES key buffer', async () => {
+    await expect(crypto.subtle.importKey(
+      'raw',
+      new Uint8Array(16),
+      'AES-GCM',
+      false,
+      ['encrypt']
+    )).resolves.toBeDefined()
+  })
+
   it('encrypts a request body and decrypts the session response with the returned shared secret', async () => {
     const serverKeypair = x25519.keygen()
     const plaintext = JSON.stringify({ action: 'ping', value: '动态加密' })
