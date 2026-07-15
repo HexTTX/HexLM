@@ -67,6 +67,12 @@
 - 注册量、峰值在线和请求并发的区别
 - 需要升级 Redis、MySQL/PostgreSQL 或更高规格机器的触发条件
 
+### 10. 容量压测 ([CAPACITY_TESTING.md](CAPACITY_TESTING.md))
+
+- 真实客户端协议压测方法与安全前提
+- 已测的轻量协议鉴权、注册和在线会话阶梯结果
+- 目标机资源采样和结果解读边界
+
 ## 快速开始
 
 1. 新用户先阅读根目录 [README.md](../README.md) 或 [README.zh-CN.md](../README.zh-CN.md)。
