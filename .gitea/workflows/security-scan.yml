@@ -1,0 +1,56 @@
+name: Security Scan
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  schedule:
+    - cron: "0 3 * * 1"
+  workflow_dispatch:
+
+jobs:
+  scan:
+    name: Repository Security Scan
+    runs-on: security
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build embedded frontend
+        working-directory: frontend
+        shell: bash
+        run: |
+          npm ci
+          npm run build
+
+      - name: Scan Go modules
+        shell: bash
+        run: |
+          mapfile -t go_dirs < <(
+            git ls-files -- '*.go' ':(exclude)sdk/go/**' ':(exclude)docs/casdoor/**' |
+              while IFS= read -r file; do
+                dir=${file%/*}
+                printf '%s\n' "${dir:-.}"
+              done | sort -u
+          )
+          golangci-lint run "${go_dirs[@]}"
+          gosec ./...
+          govulncheck ./...
+
+      - name: Type-check Vue and TypeScript
+        working-directory: frontend
+        shell: bash
+        run: npm exec vue-tsc --noEmit
+
+      - name: Scan dependencies and configuration
+        shell: bash
+        run: trivy fs --exit-code 1 --severity HIGH,CRITICAL --scanners vuln,misconfig .
+
+      - name: Scan secrets
+        shell: bash
+        run: gitleaks detect --source . --no-banner --redact
+
+      - name: Lint Dockerfiles
+        shell: bash
+        run: git ls-files -z -- Dockerfile '*.Dockerfile' | xargs -0 -r -n1 hadolint

@@ -1,0 +1,53 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  backend:
+    name: Backend
+    runs-on: security
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build embedded frontend
+        working-directory: frontend
+        shell: bash
+        run: |
+          npm ci
+          npm run build
+
+      - name: Run backend tests
+        shell: bash
+        run: go test ./...
+
+      - name: Build backend
+        shell: bash
+        run: go build .
+
+  frontend:
+    name: Frontend
+    runs-on: security
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        shell: bash
+        run: npm ci
+
+      - name: Build frontend
+        working-directory: frontend
+        shell: bash
+        run: npm run build
+
+      - name: Run frontend tests
+        working-directory: frontend
+        shell: bash
+        run: npm run test -- --run

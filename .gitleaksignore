@@ -1,0 +1,24 @@
+# Reviewed historical false positives. Each entry is a source-history fingerprint.
+# Test fixtures use synthetic values; production entries are non-secret identifiers.
+199844d95131ace78b829a6000591c48112392a2:sdk/cpp/tests/sdk_tests.cpp:generic-api-key:592
+2585f80af2bda2c9eda7c09db01563703f7f24b5:api/compensation_announcement_test.go:generic-api-key:54
+2585f80af2bda2c9eda7c09db01563703f7f24b5:api/manual_reset_test.go:generic-api-key:62
+2585f80af2bda2c9eda7c09db01563703f7f24b5:frontend/src/views/docs/DocsTools.test.ts:generic-api-key:115
+2585f80af2bda2c9eda7c09db01563703f7f24b5:frontend/src/views/docs/DocsTools.test.ts:generic-api-key:123
+2585f80af2bda2c9eda7c09db01563703f7f24b5:internal/kit/jwt_test.go:generic-api-key:12
+2585f80af2bda2c9eda7c09db01563703f7f24b5:internal/middleware/client.go:generic-api-key:690
+2585f80af2bda2c9eda7c09db01563703f7f24b5:internal/services/app_key_reencryption_service.go:generic-api-key:16
+# PEM framing literals only; the key is supplied by runtime payment-channel configuration.
+2585f80af2bda2c9eda7c09db01563703f7f24b5:payment/alipay/provider.go:private-key:348
+3d8cb5024f01e7b9fbc7c8f78e53f0ed9c0f8e2a:sdk/cpp/tests/sdk_tests.cpp:generic-api-key:133
+3d8cb5024f01e7b9fbc7c8f78e53f0ed9c0f8e2a:sdk/cpp/tests/sdk_tests.cpp:generic-api-key:147
+4099f0a3d21029372e78e938dd3eda7580fbffb1:api/shop_public_boundary_test.go:generic-api-key:89
+4099f0a3d21029372e78e938dd3eda7580fbffb1:internal/services/admin_app_service_test.go:generic-api-key:128
+4099f0a3d21029372e78e938dd3eda7580fbffb1:internal/services/admin_app_service_test.go:generic-api-key:151
+96c29aba74673ca1f025f489037a8b54a1e4933e:api/agent_test.go:generic-api-key:67
+a567910bba49d0a0dce24b42c94a28601119ca0b:api/auth_test.go:generic-api-key:319
+a567910bba49d0a0dce24b42c94a28601119ca0b:internal/kit/password_test.go:generic-api-key:17
+add6da6a9a78324c3a085357c9ae9e7a55682bbf:api/app_delete_cascade_test.go:generic-api-key:50
+c7ac9678dd22af6f4189721ca09f46b7af78a220:sdk/cpp/tests/sdk_tests.cpp:generic-api-key:572
+ff695b852f08b9f4c835f015f56ae05097186bd1:config/config_test.go:generic-api-key:32
+ff695b852f08b9f4c835f015f56ae05097186bd1:config/config_test.go:generic-api-key:77
