@@ -258,14 +258,22 @@ func TestPaymentChannel(c *gin.Context) {
 }
 
 // testPaymentChannelConnection 测试支付渠道连接
+func paymentConfigValue(config map[string]interface{}, keys ...string) string {
+	for _, key := range keys {
+		if value, ok := config[key].(string); ok && value != "" {
+			return value
+		}
+	}
+	return ""
+}
+
 func testPaymentChannelConnection(code string, config map[string]interface{}) (bool, string) {
 	client := &http.Client{Timeout: 10 * time.Second}
 
 	switch code {
 	case "alipay":
 		// 支付宝网关测试
-		appID, _ := config["app_id"].(string)
-		if appID == "" {
+		if paymentConfigValue(config, "app_id", "alipay_app_id") == "" {
 			return false, "缺少 app_id 配置"
 		}
 		// 测试支付宝网关连通性
@@ -279,10 +287,9 @@ func testPaymentChannelConnection(code string, config map[string]interface{}) (b
 		}
 		return false, fmt.Sprintf("网关响应异常: %d", resp.StatusCode)
 
-	case "wechat":
+	case "wechat", "wxpay":
 		// 微信支付网关测试
-		mchID, _ := config["mch_id"].(string)
-		if mchID == "" {
+		if paymentConfigValue(config, "mch_id", "wechat_mch_id") == "" {
 			return false, "缺少 mch_id 配置"
 		}
 		// 测试微信支付网关连通性
@@ -787,7 +794,7 @@ func GetPaymentChannelCertStatus(c *gin.Context) {
 	}
 
 	// 只有微信支付渠道有证书
-	if channel.Code != "wxpay" {
+	if channel.Code != "wxpay" && channel.Code != "wechat" {
 		c.JSON(http.StatusOK, CertStatusResponse{
 			ChannelID:    channel.ID,
 			ChannelName:  channel.Name,
@@ -861,7 +868,7 @@ func RefreshPaymentChannelCert(c *gin.Context) {
 	}
 
 	// 只有微信支付渠道支持证书刷新
-	if channel.Code != "wxpay" {
+	if channel.Code != "wxpay" && channel.Code != "wechat" {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "只有微信支付渠道支持证书刷新"})
 		return
 	}

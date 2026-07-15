@@ -199,6 +199,12 @@ func TestTestPaymentChannelHandlesLocalAndInvalidConfigurations(t *testing.T) {
 	require.False(t, called, "unsafe local API URL must be rejected before outbound request")
 }
 
+func TestPaymentConfigValueSupportsFrontendAliases(t *testing.T) {
+	config := map[string]interface{}{"wechat_mch_id": "mch-1", "alipay_app_id": "ali-1"}
+	require.Equal(t, "mch-1", paymentConfigValue(config, "mch_id", "wechat_mch_id"))
+	require.Equal(t, "ali-1", paymentConfigValue(config, "app_id", "alipay_app_id"))
+}
+
 func TestPromotionAPICreateUpdateStatusAndDelete(t *testing.T) {
 	db := setupPaymentAPITestEnv(t)
 

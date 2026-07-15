@@ -322,7 +322,11 @@ const testChannel = async (channel: PaymentChannel) => {
     toast.processing(`正在测试 ${channel.name}...`);
     setChannelAction(testingChannelIds, channel.id, true);
     try {
-        await api.post(`/payment/channels/${channel.id}/test`);
+        const res = await api.post(`/payment/channels/${channel.id}/test`);
+        if (res.data?.success === false) {
+            toast.error(res.data.message || '测试失败');
+            return;
+        }
         toast.success('测试成功：支付通道正常');
     } catch (error: unknown) {
         toast.error(getErrorMessage(error, '测试失败'));

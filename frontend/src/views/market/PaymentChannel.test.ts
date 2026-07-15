@@ -376,6 +376,18 @@ describe('PaymentChannel', () => {
     expect(toast.success).not.toHaveBeenCalledWith('测试成功：支付通道正常')
   })
 
+  it('shows channel test failure when backend returns success false', async () => {
+    setupCurrentApp()
+    const wrapper = await mountPaymentChannel()
+    mockedApiPost.mockResolvedValueOnce({ data: { success: false, message: '配置格式错误' } })
+
+    await channelCard(wrapper, '微信主渠道').findAll('button').find(button => button.text().includes('测试渠道'))!.trigger('click')
+    await flushPromises()
+
+    expect(toast.error).toHaveBeenCalledWith('配置格式错误')
+    expect(toast.success).not.toHaveBeenCalledWith('测试成功：支付通道正常')
+  })
+
 
   it('shows error state and stale data on refresh failure', async () => {
     setupCurrentApp()

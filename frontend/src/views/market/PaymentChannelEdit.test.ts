@@ -283,6 +283,17 @@ describe('PaymentChannelEdit', () => {
     expect(toast.success).toHaveBeenCalledWith('保存成功')
   })
 
+  it('shows connection test failure when backend returns success false', async () => {
+    const wrapper = await mountEdit()
+    mockedApiPost.mockResolvedValueOnce({ data: { success: false, message: '缺少 mch_id 配置' } })
+
+    await exactButtonByText(wrapper, '测试连接').trigger('click')
+    await flushPromises()
+
+    expect(toast.error).toHaveBeenCalledWith('缺少 mch_id 配置')
+    expect(toast.success).not.toHaveBeenCalledWith('连接测试成功')
+  })
+
   it('validates channel name before saving', async () => {
     const wrapper = await mountEdit()
 

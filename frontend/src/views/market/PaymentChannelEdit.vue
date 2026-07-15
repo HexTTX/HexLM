@@ -93,7 +93,7 @@ const certStatus = ref<{
 
 // 加载证书状态
 const loadCertStatus = async () => {
-    if (form.value.code !== 'wxpay') return;
+    if (form.value.code !== 'wxpay' && form.value.code !== 'wechat') return;
     
     certStatus.value.loading = true;
     try {
@@ -189,7 +189,11 @@ const testConnection = async () => {
     testing.value = true;
     toast.processing(`正在测试 ${form.value.name}...`);
     try {
-        await api.post(`/payment/channels/${currentChannelId.value}/test`);
+        const res = await api.post(`/payment/channels/${currentChannelId.value}/test`);
+        if (res.data?.success === false) {
+            toast.error(res.data.message || '测试失败');
+            return;
+        }
         toast.success('连接测试成功');
     } catch (e: unknown) { toast.error(getErrorMessage(e, '测试失败')); }
     finally { testing.value = false; }
@@ -449,7 +453,7 @@ watch(() => route.params.id, (newId) => {
             </Card>
 
             <!-- 平台证书状态（仅微信支付） -->
-            <Card v-if="form.code === 'wxpay'" class="shadow-none border-muted">
+            <Card v-if="form.code === 'wxpay' || form.code === 'wechat'" class="shadow-none border-muted">
                 <CardContent class="p-4">
                     <div class="flex items-center justify-between mb-4">
                         <div class="flex items-center space-x-2">
