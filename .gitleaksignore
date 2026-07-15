@@ -22,3 +22,8 @@ add6da6a9a78324c3a085357c9ae9e7a55682bbf:api/app_delete_cascade_test.go:generic-
 c7ac9678dd22af6f4189721ca09f46b7af78a220:sdk/cpp/tests/sdk_tests.cpp:generic-api-key:572
 ff695b852f08b9f4c835f015f56ae05097186bd1:config/config_test.go:generic-api-key:32
 ff695b852f08b9f4c835f015f56ae05097186bd1:config/config_test.go:generic-api-key:77
+# Test fixture key and fixed cryptographic domain-separation literals.
+8a1573b1fd6243e3e1b49d37a5e9293a68752b19:config/config_test.go:generic-api-key:64
+8a1573b1fd6243e3e1b49d37a5e9293a68752b19:internal/bootstrap/security_diagnostics.go:generic-api-key:27
+8a1573b1fd6243e3e1b49d37a5e9293a68752b19:internal/middleware/client.go:generic-api-key:726
+8a1573b1fd6243e3e1b49d37a5e9293a68752b19:internal/middleware/client.go:generic-api-key:788
