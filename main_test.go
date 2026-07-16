@@ -1,6 +1,8 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
@@ -59,4 +61,55 @@ func TestHTTPSRedirectTargetRejectsMissingOrInsecurePublicBaseURL(t *testing.T) 
 		_, err := httpsRedirectTarget(req)
 		require.Error(t, err, baseURL)
 	}
+}
+
+func TestShutdownServerAndHeartbeatPersistenceUsesFreshDrainContext(t *testing.T) {
+	var serverContext context.Context
+	var calls []string
+
+	shutdownErr, drainErr := shutdownServerAndHeartbeatPersistence(
+		func(ctx context.Context) error {
+			serverContext = ctx
+			calls = append(calls, "shutdown")
+			return nil
+		},
+		func(ctx context.Context) error {
+			calls = append(calls, "drain")
+			require.NotSame(t, serverContext, ctx)
+			require.ErrorIs(t, serverContext.Err(), context.Canceled)
+			require.NoError(t, ctx.Err())
+			return context.DeadlineExceeded
+		},
+		func() {
+			calls = append(calls, "close")
+		},
+	)
+
+	require.NoError(t, shutdownErr)
+	require.ErrorIs(t, drainErr, context.DeadlineExceeded)
+	require.Equal(t, []string{"shutdown", "drain", "close"}, calls)
+}
+
+func TestShutdownServerAndHeartbeatPersistenceSkipsDrainAndCloseOnShutdownError(t *testing.T) {
+	shutdownFailure := errors.New("server shutdown failed")
+	drainCalls := 0
+	closeCalls := 0
+
+	shutdownErr, drainErr := shutdownServerAndHeartbeatPersistence(
+		func(context.Context) error {
+			return shutdownFailure
+		},
+		func(context.Context) error {
+			drainCalls++
+			return nil
+		},
+		func() {
+			closeCalls++
+		},
+	)
+
+	require.ErrorIs(t, shutdownErr, shutdownFailure)
+	require.NoError(t, drainErr)
+	require.Zero(t, drainCalls)
+	require.Zero(t, closeCalls)
 }

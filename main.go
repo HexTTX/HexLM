@@ -63,6 +63,25 @@ func httpsRedirectTarget(r *http.Request) (string, error) {
 	return target.String(), nil
 }
 
+func shutdownServerAndHeartbeatPersistence(
+	serverShutdown func(context.Context) error,
+	heartbeatDrain func(context.Context) error,
+	closeDatabase func(),
+) (shutdownErr, drainErr error) {
+	shutdownCtx, cancelShutdown := context.WithTimeout(context.Background(), 30*time.Second)
+	shutdownErr = serverShutdown(shutdownCtx)
+	cancelShutdown()
+	if shutdownErr != nil {
+		return shutdownErr, nil
+	}
+
+	drainCtx, cancelDrain := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancelDrain()
+	drainErr = heartbeatDrain(drainCtx)
+	closeDatabase()
+	return nil, drainErr
+}
+
 func main() {
 	// 解析命令行参数
 	rotateKeys := flag.Bool("rotate-keys", false, "执行密钥轮换")
@@ -292,25 +311,23 @@ func main() {
 		kit.SugaredLogger.Warnf("[服务器] 关闭任务队列失败: %v", err)
 	}
 
-	// 设置关闭超时时间
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-
-	// 优雅关闭服务器
-	if err := srv.Shutdown(ctx); err != nil {
-		kit.SugaredLogger.Warnf("[服务器] 强制关闭: %v", err)
-	}
-	if err := services.DrainDeferredHeartbeatPersistence(ctx); err != nil {
-		kit.SugaredLogger.Warnf("[服务器] 延后心跳回写未在关闭期限内完成: %v", err)
-	}
-
-	// 关闭数据库连接
-	if core.DB != nil {
-		if sqlDB, err := core.DB.DB(); err == nil {
-			if closeErr := sqlDB.Close(); closeErr != nil {
-				kit.SugaredLogger.Warnf("[服务器] 关闭数据库连接失败: %v", closeErr)
+	shutdownErr, drainErr := shutdownServerAndHeartbeatPersistence(
+		srv.Shutdown,
+		services.DrainDeferredHeartbeatPersistence,
+		func() {
+			if core.DB != nil {
+				if sqlDB, err := core.DB.DB(); err == nil {
+					if closeErr := sqlDB.Close(); closeErr != nil {
+						kit.SugaredLogger.Warnf("[服务器] 关闭数据库连接失败: %v", closeErr)
+					}
+				}
 			}
-		}
+		},
+	)
+	if shutdownErr != nil {
+		kit.SugaredLogger.Warnf("[服务器] 强制关闭: %v", shutdownErr)
+	} else if drainErr != nil {
+		kit.SugaredLogger.Warnf("[服务器] 延后心跳回写未在关闭期限内完成: %v", drainErr)
 	}
 
 	kit.SugaredLogger.Info("[服务器] 服务已关闭")
