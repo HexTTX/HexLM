@@ -1,6 +1,7 @@
 package services
 
 import (
+	"context"
 	"sync"
 	"time"
 
@@ -25,9 +26,13 @@ type pendingHeartbeatWrite struct {
 }
 
 type heartbeatWriteBack struct {
-	mu      sync.Mutex
-	pending map[string]pendingHeartbeatWrite
-	running bool
+	mu       sync.Mutex
+	pending  map[string]pendingHeartbeatWrite
+	running  bool
+	stopping bool
+	runDone  chan struct{}
+	runCtx   context.Context
+	cancel   context.CancelFunc
 }
 
 var globalHeartbeatWriteBack = heartbeatWriteBack{
@@ -41,6 +46,10 @@ func deferHeartbeatPersistence(db *gorm.DB, session *models.Session, at time.Tim
 
 	buffer := &globalHeartbeatWriteBack
 	buffer.mu.Lock()
+	if buffer.stopping {
+		buffer.mu.Unlock()
+		return false
+	}
 	if _, exists := buffer.pending[session.SessionID]; !exists && len(buffer.pending) >= heartbeatWriteBackCapacity {
 		buffer.mu.Unlock()
 		kit.RecordHeartbeatDiagnostic(kit.HeartbeatDiagnosticStageHandler, kit.HeartbeatDiagnosticReasonHandlerPersistenceQueueFull)
@@ -49,7 +58,7 @@ func deferHeartbeatPersistence(db *gorm.DB, session *models.Session, at time.Tim
 	buffer.pending[session.SessionID] = pendingHeartbeatWrite{db: db, sessionID: session.SessionID, token: session.SessionToken, ip: session.IP, at: at}
 	start := !buffer.running
 	if start {
-		buffer.running = true
+		buffer.startRunLocked()
 	}
 	buffer.mu.Unlock()
 	if start {
@@ -57,6 +66,43 @@ func deferHeartbeatPersistence(db *gorm.DB, session *models.Session, at time.Tim
 	}
 	kit.RecordHeartbeatDiagnostic(kit.HeartbeatDiagnosticStageHandler, kit.HeartbeatDiagnosticReasonHandlerPersistenceEnqueued)
 	return true
+}
+
+// DrainDeferredHeartbeatPersistence waits for the accepted deferred writes to
+// finish before the process closes its database connection. If the deadline
+// expires, it cancels retries and waits for the worker to exit before returning.
+func DrainDeferredHeartbeatPersistence(ctx context.Context) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+
+	buffer := &globalHeartbeatWriteBack
+	for {
+		buffer.mu.Lock()
+		if !buffer.running && len(buffer.pending) == 0 {
+			buffer.mu.Unlock()
+			return nil
+		}
+		done := buffer.runDone
+		buffer.mu.Unlock()
+
+		select {
+		case <-done:
+			continue
+		case <-ctx.Done():
+			buffer.stop()
+			for {
+				buffer.mu.Lock()
+				if !buffer.running && len(buffer.pending) == 0 {
+					buffer.mu.Unlock()
+					return ctx.Err()
+				}
+				done := buffer.runDone
+				buffer.mu.Unlock()
+				<-done
+			}
+		}
+	}
 }
 
 func (b *heartbeatWriteBack) run() {
@@ -80,9 +126,13 @@ func (b *heartbeatWriteBack) run() {
 
 func (b *heartbeatWriteBack) flush(write pendingHeartbeatWrite) bool {
 	for attempt := 0; attempt < heartbeatWriteBackMaxAttempts; attempt++ {
+		ctx, stopping := b.currentRunContext()
+		if stopping {
+			return false
+		}
 		release, acquired := kit.TryAcquireSQLiteWriteAdmission()
 		if acquired {
-			err := write.db.Model(&models.Session{}).Where("session_id = ? AND status = ?", write.sessionID, models.SessionStatusOnline).Updates(map[string]interface{}{
+			err := write.db.WithContext(ctx).Model(&models.Session{}).Where("session_id = ? AND status = ?", write.sessionID, models.SessionStatusOnline).Updates(map[string]interface{}{
 				"last_heartbeat_at": write.at,
 				"ip":                write.ip,
 			}).Error
@@ -93,7 +143,9 @@ func (b *heartbeatWriteBack) flush(write pendingHeartbeatWrite) bool {
 			kit.RecordHeartbeatDiagnostic(kit.HeartbeatDiagnosticStageHandler, kit.HeartbeatDiagnosticReasonHandlerPersistenceFlushError)
 		}
 		if attempt+1 < heartbeatWriteBackMaxAttempts {
-			time.Sleep(heartbeatWriteBackInitialRetryDelay << attempt)
+			if !b.waitForRetry(heartbeatWriteBackInitialRetryDelay << attempt) {
+				return false
+			}
 		}
 	}
 	return false
@@ -115,14 +167,58 @@ func discardDeferredHeartbeatPersistence(token string) {
 
 func (b *heartbeatWriteBack) finishRun() {
 	b.mu.Lock()
+	done := b.runDone
 	b.running = false
-	start := len(b.pending) > 0
+	start := !b.stopping && len(b.pending) > 0
 	if start {
-		b.running = true
+		b.startRunLocked()
 	}
 	b.mu.Unlock()
+	close(done)
 	if start {
 		go b.run()
+	}
+}
+
+func (b *heartbeatWriteBack) startRunLocked() {
+	b.running = true
+	b.runDone = make(chan struct{})
+	b.runCtx, b.cancel = context.WithCancel(context.Background())
+}
+
+func (b *heartbeatWriteBack) stop() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.stopping {
+		return
+	}
+	b.stopping = true
+	if b.cancel != nil {
+		b.cancel()
+	}
+}
+
+func (b *heartbeatWriteBack) currentRunContext() (context.Context, bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.runCtx, b.stopping
+}
+
+func (b *heartbeatWriteBack) waitForRetry(delay time.Duration) bool {
+	b.mu.Lock()
+	ctx := b.runCtx
+	stopping := b.stopping
+	b.mu.Unlock()
+	if stopping {
+		return false
+	}
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+		return true
+	case <-ctx.Done():
+		return false
 	}
 }
 

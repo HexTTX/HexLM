@@ -1,6 +1,7 @@
 package services
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"go/ast"
@@ -679,6 +680,64 @@ func TestProcessHeartbeatFlushesDeferredPersistenceAfterWriteAdmissionReleases(t
 		persistedAt, persistErr := heartbeatPersistedAt(session)
 		return persistErr == nil && persistedAt.Equal(now)
 	}, time.Second, 10*time.Millisecond)
+}
+
+func TestDrainDeferredHeartbeatPersistenceFlushesPendingWrite(t *testing.T) {
+	db := setupSessionServiceTestDB(t)
+	require.Eventually(t, heartbeatWriteBackIdle, 2*time.Second, 10*time.Millisecond)
+
+	now := time.Now().UTC()
+	session := &models.Session{
+		SessionID:       "session-heartbeat-drain",
+		SessionToken:    "token-heartbeat-drain",
+		Status:          models.SessionStatusOnline,
+		LastHeartbeatAt: now.Add(-time.Minute),
+	}
+	require.NoError(t, db.Create(session).Error)
+
+	release, acquired := kit.TryAcquireSQLiteWriteAdmission()
+	require.True(t, acquired)
+	require.True(t, deferHeartbeatPersistence(db, session, now))
+
+	drained := make(chan error, 1)
+	go func() {
+		drained <- DrainDeferredHeartbeatPersistence(context.Background())
+	}()
+
+	release()
+	require.NoError(t, <-drained)
+
+	var stored models.Session
+	require.NoError(t, db.Where("session_id = ?", session.SessionID).First(&stored).Error)
+	require.True(t, stored.LastHeartbeatAt.Equal(now))
+	require.True(t, heartbeatWriteBackIdle())
+}
+
+func TestDrainDeferredHeartbeatPersistenceHonorsDeadline(t *testing.T) {
+	db := setupSessionServiceTestDB(t)
+	require.Eventually(t, heartbeatWriteBackIdle, 2*time.Second, 10*time.Millisecond)
+
+	session := &models.Session{
+		SessionID:    "session-heartbeat-drain-deadline",
+		SessionToken: "token-heartbeat-drain-deadline",
+		Status:       models.SessionStatusOnline,
+	}
+	require.NoError(t, db.Create(session).Error)
+
+	release, acquired := kit.TryAcquireSQLiteWriteAdmission()
+	require.True(t, acquired)
+	require.True(t, deferHeartbeatPersistence(db, session, time.Now().UTC()))
+
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	require.ErrorIs(t, DrainDeferredHeartbeatPersistence(ctx), context.DeadlineExceeded)
+
+	release()
+	require.Eventually(t, heartbeatWriteBackIdle, time.Second, 10*time.Millisecond)
+	buffer := &globalHeartbeatWriteBack
+	buffer.mu.Lock()
+	buffer.stopping = false
+	buffer.mu.Unlock()
 }
 
 func TestHeartbeatWriteBackDropsPersistentFailuresAfterBoundedAttempts(t *testing.T) {

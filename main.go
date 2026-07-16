@@ -300,6 +300,9 @@ func main() {
 	if err := srv.Shutdown(ctx); err != nil {
 		kit.SugaredLogger.Warnf("[服务器] 强制关闭: %v", err)
 	}
+	if err := services.DrainDeferredHeartbeatPersistence(ctx); err != nil {
+		kit.SugaredLogger.Warnf("[服务器] 延后心跳回写未在关闭期限内完成: %v", err)
+	}
 
 	// 关闭数据库连接
 	if core.DB != nil {
