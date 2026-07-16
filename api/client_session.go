@@ -29,6 +29,7 @@ func ClientHeartbeat(c *gin.Context) {
 
 	allowed, errMsg := checkSessionRateLimit(c, "heartbeat", 500*time.Millisecond, 5)
 	if !allowed {
+		kit.RecordHeartbeatDiagnostic(kit.HeartbeatDiagnosticStageHandler, kit.HeartbeatDiagnosticReasonHandlerRateLimited)
 		kit.RateLimitedWithMessage(c, errMsg)
 		return
 	}

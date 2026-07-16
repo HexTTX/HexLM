@@ -68,6 +68,14 @@ func clientAuthTestRouter() *gin.Engine {
 	return router
 }
 
+func clientAuthHeartbeatTestRouter() *gin.Engine {
+	router := gin.New()
+	router.POST("/client/heartbeat", ClientAuth(), func(c *gin.Context) {
+		c.Status(http.StatusNoContent)
+	})
+	return router
+}
+
 func signedPlainClientRequest(appID string, nonce string, timestamp int64) *http.Request {
 	req := httptest.NewRequest(http.MethodPost, "/client", nil)
 	req.Header.Set("X-App-ID", appID)
@@ -97,6 +105,33 @@ func TestClientAuthAllowsActivePlainApp(t *testing.T) {
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
 	require.Equal(t, "app-active", body["app_id"])
 	require.Equal(t, "app-active", body["app_db_id"])
+}
+
+func TestClientAuthHeartbeatRecordsTimestampFailure(t *testing.T) {
+	db := setupClientAuthMiddlewareTest(t)
+	require.NoError(t, db.Create(&models.App{
+		AppID:          "app-heartbeat-timestamp",
+		UserID:         "owner-1",
+		Name:           "Heartbeat Timestamp",
+		Status:         "active",
+		EncryptionMode: "plain",
+	}).Error)
+
+	before := kit.GetHeartbeatDiagnosticsSnapshot()
+	req := httptest.NewRequest(http.MethodPost, "/client/heartbeat", nil)
+	req.Header.Set("X-App-ID", "app-heartbeat-timestamp")
+	req.Header.Set("X-Nonce", "heartbeat-missing-timestamp")
+	rec := httptest.NewRecorder()
+
+	clientAuthHeartbeatTestRouter().ServeHTTP(rec, req)
+
+	require.Equal(t, http.StatusUnauthorized, rec.Code)
+	after := kit.GetHeartbeatDiagnosticsSnapshot()
+	require.Equal(t, before.Total+1, after.Total)
+	require.Equal(t,
+		before.ByReason[kit.HeartbeatDiagnosticReasonClientAuthTimestamp]+1,
+		after.ByReason[kit.HeartbeatDiagnosticReasonClientAuthTimestamp],
+	)
 }
 
 func TestClientAuthRejectsMissingSignWhenVersionKeyConfigured(t *testing.T) {

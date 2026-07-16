@@ -15,6 +15,7 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -983,6 +984,7 @@ func ClientAuth() gin.HandlerFunc {
 
 		// 1. 验证必要参数
 		if appID == "" {
+			recordHeartbeatDiagnosticFailure(c, kit.HeartbeatDiagnosticStageClientAuth, kit.HeartbeatDiagnosticReasonClientAuthVersion, http.StatusUnauthorized)
 			respondError(c, http.StatusUnauthorized, "缺少应用标识")
 			return
 		}
@@ -990,6 +992,7 @@ func ClientAuth() gin.HandlerFunc {
 		// 2. 查找应用（使用缓存）
 		app, err := core.GetAppConfig(appID)
 		if err != nil || app.Status != "active" {
+			recordHeartbeatDiagnosticFailure(c, kit.HeartbeatDiagnosticStageClientAuth, kit.HeartbeatDiagnosticReasonClientAuthVersion, http.StatusUnauthorized)
 			respondError(c, http.StatusUnauthorized, "应用不存在或已禁用")
 			return
 		}
@@ -1000,12 +1003,14 @@ func ClientAuth() gin.HandlerFunc {
 		if app.EncryptionMode == "stone" || app.EncryptionMode == "plain" {
 			// 石器/明文模式：验证时间戳
 			if timestamp == "" {
+				recordHeartbeatDiagnosticFailure(c, kit.HeartbeatDiagnosticStageClientAuth, kit.HeartbeatDiagnosticReasonClientAuthTimestamp, http.StatusUnauthorized)
 				respondError(c, http.StatusUnauthorized, "缺少时间戳")
 				return
 			}
 
 			ts, err := strconv.ParseInt(timestamp, 10, 64)
 			if err != nil {
+				recordHeartbeatDiagnosticFailure(c, kit.HeartbeatDiagnosticStageClientAuth, kit.HeartbeatDiagnosticReasonClientAuthTimestamp, http.StatusUnauthorized)
 				respondError(c, http.StatusUnauthorized, "时间戳格式错误")
 				return
 			}
@@ -1016,12 +1021,14 @@ func ClientAuth() gin.HandlerFunc {
 				diff = -diff
 			}
 			if diff > TimestampWindow {
+				recordHeartbeatDiagnosticFailure(c, kit.HeartbeatDiagnosticStageClientAuth, kit.HeartbeatDiagnosticReasonClientAuthTimestamp, http.StatusUnauthorized)
 				respondError(c, http.StatusUnauthorized, "请求已过期")
 				return
 			}
 
 			// 石器/明文模式需要 nonce 防重放
 			if nonceHeader == "" {
+				recordHeartbeatDiagnosticFailure(c, kit.HeartbeatDiagnosticStageClientAuth, kit.HeartbeatDiagnosticReasonClientAuthNonce, http.StatusUnauthorized)
 				respondError(c, http.StatusUnauthorized, "缺少随机数")
 				return
 			}
@@ -1042,6 +1049,7 @@ func ClientAuth() gin.HandlerFunc {
 			c.Request.Body = io.NopCloser(bytes.NewBuffer(bodyBytes))
 
 			if !checkAndSetNonce(c.Request.Context(), appID, nonceHeader) {
+				recordHeartbeatDiagnosticFailure(c, kit.HeartbeatDiagnosticStageClientAuth, kit.HeartbeatDiagnosticReasonClientAuthNonce, http.StatusUnauthorized)
 				respondError(c, http.StatusUnauthorized, "请求已处理过")
 				return
 			}
@@ -1070,12 +1078,14 @@ func ClientAuth() gin.HandlerFunc {
 
 		// 快速拒绝检查
 		if ok, reason := QuickRejectCheck(appID, timestamp, nonceHeader, preSignHeader, len(bodyBytes), app); !ok {
+			recordHeartbeatClientAuthQuickReject(c, reason)
 			respondError(c, http.StatusUnauthorized, reason)
 			return
 		}
 
 		versionKey, err := resolveClientVersionKey(appID, versionID)
 		if err != nil {
+			recordHeartbeatDiagnosticFailure(c, kit.HeartbeatDiagnosticStageClientAuth, kit.HeartbeatDiagnosticReasonClientAuthVersion, http.StatusUnauthorized)
 			respondError(c, http.StatusUnauthorized, err.Error())
 			return
 		}
@@ -1102,6 +1112,7 @@ func ClientAuth() gin.HandlerFunc {
 			// 先对 body 进行 Base64 解码（客户端发送的是 Base64 字符串）
 			encryptedData, decodeErr := base64.StdEncoding.DecodeString(string(bodyBytes))
 			if decodeErr != nil {
+				recordHeartbeatDiagnosticFailure(c, kit.HeartbeatDiagnosticStageClientAuth, kit.HeartbeatDiagnosticReasonClientAuthDecrypt, http.StatusBadRequest)
 				respondError(c, http.StatusBadRequest, "数据格式错误: "+decodeErr.Error())
 				return
 			}
@@ -1158,6 +1169,7 @@ func ClientAuth() gin.HandlerFunc {
 			}
 
 			if decryptErr != nil {
+				recordHeartbeatDiagnosticFailure(c, kit.HeartbeatDiagnosticStageClientAuth, kit.HeartbeatDiagnosticReasonClientAuthDecrypt, http.StatusUnauthorized)
 				respondError(c, http.StatusUnauthorized, "数据解密失败: "+decryptErr.Error())
 				return
 			}
@@ -1165,16 +1177,19 @@ func ClientAuth() gin.HandlerFunc {
 
 		// 版本密钥签名在解密后验证，绑定原始路径与明文请求体。
 		if signHeader == "" {
+			recordHeartbeatDiagnosticFailure(c, kit.HeartbeatDiagnosticStageClientAuth, kit.HeartbeatDiagnosticReasonClientAuthRequestSign, http.StatusUnauthorized)
 			respondError(c, http.StatusUnauthorized, "缺少请求签名")
 			return
 		}
 		signBody := requestSignBody(decryptedBody, responsePubKeyHeader)
 		if !VerifyRequestSign(requestPath, signBody, timestamp, nonceHeader, versionKey, signHeader, app.EncryptionMode, nil) {
+			recordHeartbeatDiagnosticFailure(c, kit.HeartbeatDiagnosticStageClientAuth, kit.HeartbeatDiagnosticReasonClientAuthRequestSign, http.StatusUnauthorized)
 			respondError(c, http.StatusUnauthorized, "签名验证失败")
 			return
 		}
 
 		if !checkAndSetNonce(c.Request.Context(), appID, nonceHeader) {
+			recordHeartbeatDiagnosticFailure(c, kit.HeartbeatDiagnosticStageClientAuth, kit.HeartbeatDiagnosticReasonClientAuthNonce, http.StatusUnauthorized)
 			respondError(c, http.StatusUnauthorized, "请求已处理过")
 			return
 		}
@@ -1411,12 +1426,14 @@ func SessionAuth() gin.HandlerFunc {
 		token := c.GetHeader("X-Session-Token")
 
 		if token == "" {
+			recordHeartbeatDiagnosticFailure(c, kit.HeartbeatDiagnosticStageSessionAuth, kit.HeartbeatDiagnosticReasonSessionAuthInvalidSession, http.StatusUnauthorized)
 			respondError(c, http.StatusUnauthorized, "未登录")
 			return
 		}
 
 		authContext, err := services.NewSessionService().BuildSessionAuthContext(token, GetAppFromContext(c))
 		if err != nil {
+			recordHeartbeatDiagnosticFailure(c, kit.HeartbeatDiagnosticStageSessionAuth, kit.HeartbeatDiagnosticReasonSessionAuthInvalidSession, http.StatusUnauthorized)
 			respondError(c, http.StatusUnauthorized, "会话无效或已过期")
 			return
 		}
@@ -1427,24 +1444,30 @@ func SessionAuth() gin.HandlerFunc {
 
 		switch authContext.Failure {
 		case services.SessionAuthFailureInvalidSession:
+			recordHeartbeatDiagnosticFailure(c, kit.HeartbeatDiagnosticStageSessionAuth, kit.HeartbeatDiagnosticReasonSessionAuthInvalidSession, http.StatusUnauthorized)
 			respondError(c, http.StatusUnauthorized, "会话无效或已过期")
 			return
 		case services.SessionAuthFailureExpiredSession:
+			recordHeartbeatDiagnosticFailure(c, kit.HeartbeatDiagnosticStageSessionAuth, kit.HeartbeatDiagnosticReasonSessionAuthExpiredSession, http.StatusUnauthorized)
 			respondError(c, http.StatusUnauthorized, "会话已过期")
 			return
 		case services.SessionAuthFailureMissingApp:
 			respondError(c, http.StatusUnauthorized, "应用不存在")
 			return
 		case services.SessionAuthFailureTimeout:
+			recordHeartbeatDiagnosticFailure(c, kit.HeartbeatDiagnosticStageSessionAuth, kit.HeartbeatDiagnosticReasonSessionAuthTimeout, http.StatusUnauthorized)
 			respondError(c, http.StatusUnauthorized, "会话已超时，请重新登录")
 			return
 		case services.SessionAuthFailureMaxLifetime:
+			recordHeartbeatDiagnosticFailure(c, kit.HeartbeatDiagnosticStageSessionAuth, kit.HeartbeatDiagnosticReasonSessionAuthMaxLifetime, http.StatusUnauthorized)
 			respondError(c, http.StatusUnauthorized, "会话已超过最大有效时长，请重新登录")
 			return
 		case services.SessionAuthFailureMissingUser:
+			recordHeartbeatDiagnosticFailure(c, kit.HeartbeatDiagnosticStageSessionAuth, kit.HeartbeatDiagnosticReasonSessionAuthMissingUser, http.StatusUnauthorized)
 			respondError(c, http.StatusUnauthorized, "用户不存在")
 			return
 		case services.SessionAuthFailureBannedUser:
+			recordHeartbeatDiagnosticFailure(c, kit.HeartbeatDiagnosticStageSessionAuth, kit.HeartbeatDiagnosticReasonSessionAuthUserStatus, http.StatusForbidden)
 			alert.SendEvent("auth.disabled_account_login", alert.LevelWarning,
 				"session_banned_user:"+authContext.User.UserID,
 				"停用账号尝试登录",
@@ -1456,12 +1479,15 @@ func SessionAuth() gin.HandlerFunc {
 			respondError(c, http.StatusForbidden, "账号已被禁用")
 			return
 		case services.SessionAuthFailureFrozenUser:
+			recordHeartbeatDiagnosticFailure(c, kit.HeartbeatDiagnosticStageSessionAuth, kit.HeartbeatDiagnosticReasonSessionAuthUserStatus, http.StatusForbidden)
 			respondError(c, http.StatusForbidden, "账号已被冻结")
 			return
 		case services.SessionAuthFailureExpiredUser:
+			recordHeartbeatDiagnosticFailure(c, kit.HeartbeatDiagnosticStageSessionAuth, kit.HeartbeatDiagnosticReasonSessionAuthUserStatus, http.StatusForbidden)
 			respondError(c, http.StatusForbidden, "授权已过期")
 			return
 		case services.SessionAuthFailureHiddenUser:
+			recordHeartbeatDiagnosticFailure(c, kit.HeartbeatDiagnosticStageSessionAuth, kit.HeartbeatDiagnosticReasonSessionAuthUserStatus, http.StatusForbidden)
 			respondError(c, http.StatusForbidden, "账号不可用")
 			return
 		}
@@ -1469,6 +1495,7 @@ func SessionAuth() gin.HandlerFunc {
 		clientAppID, _ := c.Get("app_db_id")
 		clientAppIDStr, _ := clientAppID.(string)
 		if clientAppIDStr == "" || authContext.Session == nil || authContext.Session.AppID != clientAppIDStr {
+			recordHeartbeatDiagnosticFailure(c, kit.HeartbeatDiagnosticStageSessionAuth, kit.HeartbeatDiagnosticReasonSessionAuthAppMismatch, http.StatusUnauthorized)
 			respondError(c, http.StatusUnauthorized, "会话应用不匹配")
 			return
 		}
@@ -1514,6 +1541,30 @@ func GetUserFromContext(c *gin.Context) *models.LicenseUser {
 func respondError(c *gin.Context, code int, message string) {
 	kit.Error(c, code, message)
 	c.Abort()
+}
+
+func recordHeartbeatDiagnosticFailure(c *gin.Context, stage kit.HeartbeatDiagnosticStage, reason kit.HeartbeatDiagnosticReason, status int) {
+	if c == nil || c.FullPath() != "/client/heartbeat" {
+		return
+	}
+	kit.RecordHeartbeatDiagnostic(stage, reason)
+	kit.Logger.Warn("heartbeat request failed",
+		zap.String("request_id", GetRequestID(c)),
+		zap.String("route", c.FullPath()),
+		zap.String("stage", string(stage)),
+		zap.String("reason", string(reason)),
+		zap.Int("http_status", status),
+	)
+}
+
+func recordHeartbeatClientAuthQuickReject(c *gin.Context, message string) {
+	reason := kit.HeartbeatDiagnosticReasonClientAuthPreSign
+	if strings.Contains(message, "时间戳") {
+		reason = kit.HeartbeatDiagnosticReasonClientAuthTimestamp
+	} else if strings.Contains(message, "随机数") {
+		reason = kit.HeartbeatDiagnosticReasonClientAuthNonce
+	}
+	recordHeartbeatDiagnosticFailure(c, kit.HeartbeatDiagnosticStageClientAuth, reason, http.StatusUnauthorized)
 }
 
 // ========== 工具函数：生成密钥对 ==========

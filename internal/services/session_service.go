@@ -683,11 +683,15 @@ func (s *SessionService) ProcessHeartbeat(app *models.App, session *models.Sessi
 	session.LastHeartbeatAt = now
 	session.IP = clientIP
 	cacheRefreshErr := core.UpdateSessionCache(session)
+	if cacheRefreshErr != nil {
+		kit.RecordHeartbeatDiagnostic(kit.HeartbeatDiagnosticStageHandler, kit.HeartbeatDiagnosticReasonHandlerCacheRefreshError)
+	}
 
 	shouldPersistHeartbeat := cacheRefreshErr != nil || s.shouldPersistHeartbeat(app, session, previousHeartbeat, now)
 	if shouldPersistHeartbeat {
 		release, acquired := kit.TryAcquireSQLiteWriteAdmission()
 		if !acquired {
+			kit.RecordHeartbeatDiagnostic(kit.HeartbeatDiagnosticStageHandler, kit.HeartbeatDiagnosticReasonHandlerPersistenceDeferred)
 			kit.Logger.Warn("心跳会话持久化因 SQLite 写入繁忙延后",
 				zap.String("session_id", session.SessionID),
 				zap.String("user_id", user.UserID),
@@ -700,6 +704,7 @@ func (s *SessionService) ProcessHeartbeat(app *models.App, session *models.Sessi
 			"last_heartbeat_at": now,
 			"ip":                clientIP,
 		}).Error; updateErr != nil {
+			kit.RecordHeartbeatDiagnostic(kit.HeartbeatDiagnosticStageHandler, kit.HeartbeatDiagnosticReasonHandlerPersistenceError)
 			kit.Logger.Error("心跳会话刷新失败",
 				zap.String("session_id", session.SessionID),
 				zap.String("user_id", user.UserID),

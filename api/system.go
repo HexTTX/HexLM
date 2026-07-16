@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"hexlm/database/core"
+	"hexlm/internal/kit"
 
 	"github.com/gin-gonic/gin"
 	"github.com/shirou/gopsutil/v3/cpu"
@@ -205,8 +206,9 @@ func GetSystemMetrics(c *gin.Context) {
 
 	metrics := getSystemMetrics()
 	c.JSON(http.StatusOK, gin.H{
-		"metrics":  metrics,
-		"database": core.GetDatabaseRuntimeStats(),
+		"metrics":               metrics,
+		"database":              core.GetDatabaseRuntimeStats(),
+		"heartbeat_diagnostics": kit.GetHeartbeatDiagnosticsSnapshot(),
 	})
 }
 
