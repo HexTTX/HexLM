@@ -12,6 +12,7 @@ import (
 	"hexlm/database/core"
 	"hexlm/database/models"
 	"hexlm/internal/kit"
+	"hexlm/internal/services"
 
 	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"
@@ -121,26 +122,35 @@ func TestClientHeartbeatDoesNotUseDeductErrorCode(t *testing.T) {
 	assertHandlerDoesNotCall(t, "ClientHeartbeat", "DeductFailed")
 }
 
-func TestClientHeartbeatMapsPersistenceBackpressureToServiceUnavailable(t *testing.T) {
-	source, err := os.ReadFile("client_session.go")
-	require.NoError(t, err)
+type heartbeatProcessorFunc func(*models.App, *models.Session, *models.LicenseUser, string, time.Time) (*services.HeartbeatResult, error)
 
-	fileSet := token.NewFileSet()
-	file, err := parser.ParseFile(fileSet, "client_session.go", source, 0)
-	require.NoError(t, err)
-	for _, decl := range file.Decls {
-		fn, ok := decl.(*ast.FuncDecl)
-		if !ok || fn.Name.Name != "ClientHeartbeat" {
-			continue
-		}
-		start := fileSet.Position(fn.Pos()).Offset
-		end := fileSet.Position(fn.End()).Offset
-		body := string(source[start:end])
-		require.Contains(t, body, "ErrHeartbeatPersistenceBackpressure")
-		require.Contains(t, body, "http.StatusServiceUnavailable")
-		return
-	}
-	require.Fail(t, "ClientHeartbeat function not found")
+func (f heartbeatProcessorFunc) ProcessHeartbeat(app *models.App, session *models.Session, user *models.LicenseUser, clientIP string, now time.Time) (*services.HeartbeatResult, error) {
+	return f(app, session, user, clientIP, now)
+}
+
+func TestClientHeartbeatMapsPersistenceBackpressureToServiceUnavailable(t *testing.T) {
+	_, app, user, session := setupClientSessionTestEnv(t)
+
+	previousProcessor := clientHeartbeatProcessor
+	clientHeartbeatProcessor = heartbeatProcessorFunc(func(*models.App, *models.Session, *models.LicenseUser, string, time.Time) (*services.HeartbeatResult, error) {
+		return nil, services.ErrHeartbeatPersistenceBackpressure
+	})
+	t.Cleanup(func() {
+		clientHeartbeatProcessor = previousProcessor
+	})
+
+	resp := invokeJSONHandler(t, ClientHeartbeat, http.MethodPost, "/client/heartbeat", nil, func(c *gin.Context, req *http.Request) {
+		req.RemoteAddr = "127.0.0.1:12345"
+		c.Set("app", &app)
+		c.Set("user", &user)
+		c.Set("session", &session)
+	})
+
+	body := decodeJSONBody(t, resp)
+	require.Equal(t, http.StatusServiceUnavailable, resp.Code)
+	require.Equal(t, float64(http.StatusServiceUnavailable), body["code"])
+	require.Equal(t, "SQLite 写入繁忙，请稍后重试", body["message"])
+	require.NotContains(t, body, "data")
 }
 
 func TestHighFrequencySessionHandlersCallRateLimit(t *testing.T) {

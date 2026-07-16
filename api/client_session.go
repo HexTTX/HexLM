@@ -19,6 +19,18 @@ type HeartbeatRequest struct {
 	// 可选附带信息
 }
 
+type heartbeatProcessor interface {
+	ProcessHeartbeat(*models.App, *models.Session, *models.LicenseUser, string, time.Time) (*services.HeartbeatResult, error)
+}
+
+type defaultHeartbeatProcessor struct{}
+
+func (defaultHeartbeatProcessor) ProcessHeartbeat(app *models.App, session *models.Session, user *models.LicenseUser, clientIP string, now time.Time) (*services.HeartbeatResult, error) {
+	return serviceProvider().Session().ProcessHeartbeat(app, session, user, clientIP, now)
+}
+
+var clientHeartbeatProcessor heartbeatProcessor = defaultHeartbeatProcessor{}
+
 // ClientHeartbeat 客户端心跳
 func ClientHeartbeat(c *gin.Context) {
 	app := middleware.GetAppFromContext(c)
@@ -36,7 +48,7 @@ func ClientHeartbeat(c *gin.Context) {
 		return
 	}
 
-	heartbeat, err := serviceProvider().Session().ProcessHeartbeat(app, session, user, c.ClientIP(), time.Now())
+	heartbeat, err := clientHeartbeatProcessor.ProcessHeartbeat(app, session, user, c.ClientIP(), time.Now())
 	if err != nil {
 		if errors.Is(err, services.ErrHeartbeatPersistenceBackpressure) {
 			kit.Error(c, http.StatusServiceUnavailable, "SQLite 写入繁忙，请稍后重试")

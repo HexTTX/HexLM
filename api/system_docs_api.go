@@ -761,12 +761,14 @@ func addClientUserProfileResponseDescriptions(schema []gin.H) {
 
 func addClientHeartbeatResponseDescriptions(schema []gin.H) {
 	addResponseSchemaDescriptions(schema, map[string]string{
+		"data":                      "本次心跳确认成功时返回的会话存活数据",
 		"data.server_time":          "服务端当前 Unix 时间戳",
 		"data.session_status":       "当前会话在线状态",
 		"data.next_heartbeat":       "建议下次心跳间隔（秒）",
 		"data.verify_interval":      "建议授权复核间隔（秒）",
 		"data.access_decision_mode": "授权决策模式",
 	}, map[string]string{
+		"data":                      "仅 HTTP 2xx 表示本次心跳已确认。HTTP 503 表示 SQLite 持久化背压、本次 liveness 未确认；客户端必须带退避重试，不能将其当作会话续期成功。",
 		"data.server_time":          "客户端可用于校正与服务端的时间差。",
 		"data.session_status":       "用于判断会话是否仍处于正常在线状态。",
 		"data.next_heartbeat":       "客户端应按该间隔发送下一次心跳。",
@@ -1802,7 +1804,7 @@ func BuildApiDocs() gin.H {
 						schemaField("server_time", "number", true),
 					),
 				}, addClientLicenseStatusResponseDescriptions),
-				clientEndpointWithResponseSchema("POST", "/client/heartbeat", "心跳保活", "刷新在线状态并返回服务端时间、会话状态、下次心跳间隔和低频校验建议", true, []gin.H{}, `{"code":100,"message":"ok","data":{"server_time":1776736800,"session_status":"online","next_heartbeat":60,"verify_interval":300,"access_decision_mode":"event_driven"}}`, []gin.H{
+				clientEndpointWithResponseSchema("POST", "/client/heartbeat", "心跳保活", "成功时刷新在线状态并返回服务端时间、会话状态、下次心跳间隔和低频校验建议；HTTP 503 表示 SQLite 持久化背压，本次 liveness 未确认，客户端必须退避重试，不能将其当作会话续期成功", true, []gin.H{}, `{"code":100,"message":"ok","data":{"server_time":1776736800,"session_status":"online","next_heartbeat":60,"verify_interval":300,"access_decision_mode":"event_driven"}}`, []gin.H{
 					schemaField("code", "number", true),
 					schemaField("message", "string", true),
 					schemaField("data", "object", true,
