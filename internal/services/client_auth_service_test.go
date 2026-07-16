@@ -95,6 +95,8 @@ func TestClientAuthServiceControlLoginSessionsDeletesKickedSessionCaches(t *test
 	require.ElementsMatch(t, []string{
 		core.SessionCachePrefix + "token-login-cache-1",
 		core.SessionCachePrefix + "token-login-cache-2",
+		heartbeatFreshCachePrefix + "token-login-cache-1",
+		heartbeatFreshCachePrefix + "token-login-cache-2",
 	}, cache.deleted)
 }
 
@@ -125,6 +127,8 @@ func TestClientAuthServiceMarkLoginSessionTargetsOfflineDeletesKnownCaches(t *te
 	require.ElementsMatch(t, []string{
 		core.SessionCachePrefix + "token-target-a",
 		core.SessionCachePrefix + "token-target-b",
+		heartbeatFreshCachePrefix + "token-target-a",
+		heartbeatFreshCachePrefix + "token-target-b",
 	}, cache.deleted)
 }
 

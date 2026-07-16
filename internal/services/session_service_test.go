@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -28,6 +29,21 @@ import (
 type recordingCache struct {
 	deleted []string
 	set     map[string]string
+}
+
+func deferredHeartbeatPersistenceQueued(sessionID string) bool {
+	buffer := &globalHeartbeatWriteBack
+	buffer.mu.Lock()
+	defer buffer.mu.Unlock()
+	_, ok := buffer.pending[sessionID]
+	return ok
+}
+
+func heartbeatWriteBackIdle() bool {
+	buffer := &globalHeartbeatWriteBack
+	buffer.mu.Lock()
+	defer buffer.mu.Unlock()
+	return !buffer.running && len(buffer.pending) == 0
 }
 
 func (c *recordingCache) Get(key string) (string, error) {
@@ -190,6 +206,8 @@ func TestSessionServiceBuildSessionAuthContextCachesRuntimeUser(t *testing.T) {
 
 func TestSessionServiceBuildSessionAuthContextMarksTimeoutOffline(t *testing.T) {
 	db := setupSessionServiceTestDB(t)
+	cache := &recordingCache{set: map[string]string{heartbeatFreshCachePrefix + "token-session-auth-timeout": `"not-a-time"`}}
+	core.Cache = cache
 	service := NewSessionService(db)
 	app := models.App{AppID: "app-session-auth-timeout", Name: "Session Auth Timeout", HeartbeatInterval: 1}
 	user := models.LicenseUser{
@@ -209,6 +227,11 @@ func TestSessionServiceBuildSessionAuthContextMarksTimeoutOffline(t *testing.T) 
 	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&app).Error)
 	require.NoError(t, db.Create(&user).Error)
 	require.NoError(t, db.Create(&session).Error)
+	release, acquired := kit.TryAcquireSQLiteWriteAdmission()
+	require.True(t, acquired)
+	defer release()
+	require.True(t, deferHeartbeatPersistence(db, &session, time.Now().UTC()))
+	t.Cleanup(func() { discardDeferredHeartbeatPersistence(session.SessionToken) })
 
 	result, err := service.BuildSessionAuthContext(session.SessionToken)
 	require.NoError(t, err)
@@ -218,6 +241,8 @@ func TestSessionServiceBuildSessionAuthContextMarksTimeoutOffline(t *testing.T) 
 	var storedSession models.Session
 	require.NoError(t, db.Where("session_id = ?", session.SessionID).First(&storedSession).Error)
 	require.Equal(t, models.SessionStatusOffline, storedSession.Status)
+	require.Contains(t, cache.deleted, heartbeatFreshCachePrefix+session.SessionToken)
+	require.False(t, deferredHeartbeatPersistenceQueued(session.SessionID))
 }
 
 func TestSessionServiceBuildSessionAuthContextMissingUser(t *testing.T) {
@@ -597,6 +622,113 @@ func TestSessionServiceProcessHeartbeatSkipsBusySQLitePersistenceButRefreshesCac
 	require.NoError(t, db.Where("session_id = ?", session.SessionID).First(&storedSession).Error)
 	require.True(t, storedSession.LastHeartbeatAt.Equal(initialHeartbeat))
 	require.Contains(t, cache.set, core.SessionCachePrefix+session.SessionToken)
+}
+
+func TestSessionAuthKeepsAcceptedHeartbeatFreshWhenSQLitePersistenceIsDeferred(t *testing.T) {
+	db := setupSessionServiceTestDB(t)
+	core.Cache = &recordingCache{}
+	service := NewSessionService(db)
+
+	now := time.Now().UTC()
+	app := &models.App{AppID: "app-heartbeat-freshness", BillingMode: "points", HeartbeatInterval: 60}
+	user := &models.LicenseUser{UserID: "user-heartbeat-freshness", AppID: app.AppID, Username: "heartbeat_freshness_user", Status: models.UserStatusActive, BalancePoints: 10}
+	session := &models.Session{SessionID: "session-heartbeat-freshness", AppID: app.AppID, UserID: user.UserID, SessionToken: "token-heartbeat-freshness", Status: models.SessionStatusOnline, LastHeartbeatAt: now.Add(-3 * time.Minute)}
+	require.NoError(t, db.Create(user).Error)
+	require.NoError(t, db.Create(session).Error)
+
+	release, acquired := kit.TryAcquireSQLiteWriteAdmission()
+	require.True(t, acquired)
+	defer release()
+
+	_, err := service.ProcessHeartbeat(app, session, user, "10.0.0.14", now)
+	require.NoError(t, err)
+	core.DeleteSessionCache(session.SessionToken)
+
+	context, err := NewSessionService(db).BuildSessionAuthContext(session.SessionToken, app)
+	require.NoError(t, err)
+	require.Empty(t, context.Failure)
+}
+
+func TestProcessHeartbeatFlushesDeferredPersistenceAfterWriteAdmissionReleases(t *testing.T) {
+	db := setupSessionServiceTestDB(t)
+	require.Eventually(t, heartbeatWriteBackIdle, 2*time.Second, 10*time.Millisecond)
+	core.Cache = &recordingCache{}
+	service := NewSessionService(db)
+
+	now := time.Now().UTC()
+	app := &models.App{AppID: "app-heartbeat-flush", BillingMode: "points", HeartbeatInterval: 60}
+	user := &models.LicenseUser{UserID: "user-heartbeat-flush", AppID: app.AppID, Username: "heartbeat_flush_user", Status: models.UserStatusActive, BalancePoints: 10}
+	session := &models.Session{SessionID: "session-heartbeat-flush", AppID: app.AppID, UserID: user.UserID, SessionToken: "token-heartbeat-flush", Status: models.SessionStatusOnline, LastHeartbeatAt: now.Add(-3 * time.Minute)}
+	require.NoError(t, db.Create(user).Error)
+	require.NoError(t, db.Create(session).Error)
+
+	release, acquired := kit.TryAcquireSQLiteWriteAdmission()
+	require.True(t, acquired)
+	_, err := service.ProcessHeartbeat(app, session, user, "10.0.0.15", now)
+	require.NoError(t, err)
+	release()
+
+	require.Eventually(t, func() bool {
+		var stored models.Session
+		if err := db.Where("session_id = ?", session.SessionID).First(&stored).Error; err != nil {
+			return false
+		}
+		return stored.LastHeartbeatAt.Equal(now)
+	}, time.Second, 10*time.Millisecond)
+	require.Eventually(t, func() bool {
+		persistedAt, persistErr := heartbeatPersistedAt(session)
+		return persistErr == nil && persistedAt.Equal(now)
+	}, time.Second, 10*time.Millisecond)
+}
+
+func TestHeartbeatWriteBackDropsPersistentFailuresAfterBoundedAttempts(t *testing.T) {
+	db := setupSessionServiceTestDB(t)
+	require.Eventually(t, heartbeatWriteBackIdle, 2*time.Second, 10*time.Millisecond)
+	var attempts atomic.Int32
+	require.NoError(t, db.Callback().Update().Before("gorm:update").Register(t.Name(), func(tx *gorm.DB) {
+		if tx.Statement != nil && tx.Statement.Table == "sessions" {
+			attempts.Add(1)
+			_ = tx.AddError(errors.New("persistent heartbeat write failure"))
+		}
+	}))
+
+	session := &models.Session{SessionID: "session-heartbeat-write-back-drop", SessionToken: "token-heartbeat-write-back-drop"}
+	before := kit.GetHeartbeatDiagnosticsSnapshot()
+	require.True(t, deferHeartbeatPersistence(db, session, time.Now().UTC()))
+	t.Cleanup(func() { discardDeferredHeartbeatPersistence(session.SessionToken) })
+
+	require.Eventually(t, func() bool {
+		return !deferredHeartbeatPersistenceQueued(session.SessionID)
+	}, time.Second, 10*time.Millisecond)
+	require.LessOrEqual(t, attempts.Load(), int32(5))
+	after := kit.GetHeartbeatDiagnosticsSnapshot()
+	require.EqualValues(t, 1, after.ByReason[kit.HeartbeatDiagnosticReasonHandlerPersistenceFlushDropped]-before.ByReason[kit.HeartbeatDiagnosticReasonHandlerPersistenceFlushDropped])
+}
+
+func TestLogoutDiscardsDeferredHeartbeatPersistence(t *testing.T) {
+	db := setupSessionServiceTestDB(t)
+	core.Cache = &recordingCache{}
+	service := NewSessionService(db)
+
+	now := time.Now().UTC()
+	app := &models.App{AppID: "app-heartbeat-logout", BillingMode: "points", HeartbeatInterval: 60}
+	user := &models.LicenseUser{UserID: "user-heartbeat-logout", AppID: app.AppID, Username: "heartbeat_logout_user", Status: models.UserStatusActive, BalancePoints: 10}
+	session := &models.Session{SessionID: "session-heartbeat-logout", AppID: app.AppID, UserID: user.UserID, SessionToken: "token-heartbeat-logout", Status: models.SessionStatusOnline, LastHeartbeatAt: now.Add(-3 * time.Minute)}
+	require.NoError(t, db.Create(user).Error)
+	require.NoError(t, db.Create(session).Error)
+
+	release, acquired := kit.TryAcquireSQLiteWriteAdmission()
+	require.True(t, acquired)
+	_, err := service.ProcessHeartbeat(app, session, user, "10.0.0.16", now)
+	require.NoError(t, err)
+	require.NoError(t, service.LogoutSession(session))
+	release()
+
+	time.Sleep(100 * time.Millisecond)
+	var stored models.Session
+	require.NoError(t, db.Where("session_id = ?", session.SessionID).First(&stored).Error)
+	require.Equal(t, models.SessionStatusOffline, stored.Status)
+	require.True(t, stored.LastHeartbeatAt.Before(now))
 }
 
 func TestSessionServiceProcessHeartbeatPersistsAcrossRequestScopedServices(t *testing.T) {
@@ -1827,6 +1959,8 @@ func withSessionMaxLifetime(t *testing.T, seconds int) {
 
 func TestSessionServiceBuildSessionAuthContextEnforcesMaxLifetime(t *testing.T) {
 	db := setupSessionServiceTestDB(t)
+	cache := &recordingCache{set: map[string]string{heartbeatFreshCachePrefix + "token-session-maxlife": `"not-a-time"`}}
+	core.Cache = cache
 	// 寿命上限设为 2 秒，会话创建于 10 秒前 -> 超过绝对寿命
 	withSessionMaxLifetime(t, 2)
 
@@ -1853,6 +1987,11 @@ func TestSessionServiceBuildSessionAuthContextEnforcesMaxLifetime(t *testing.T) 
 	// 将 created_at 改为 10 秒前，模拟会话已超过绝对寿命（心跳仍活跃）
 	require.NoError(t, db.Exec("UPDATE sessions SET created_at = ? WHERE session_id = ?",
 		time.Now().Add(-10*time.Second), session.SessionID).Error)
+	release, acquired := kit.TryAcquireSQLiteWriteAdmission()
+	require.True(t, acquired)
+	defer release()
+	require.True(t, deferHeartbeatPersistence(db, &session, time.Now().UTC()))
+	t.Cleanup(func() { discardDeferredHeartbeatPersistence(session.SessionToken) })
 
 	result, err := service.BuildSessionAuthContext(session.SessionToken)
 	require.NoError(t, err)
@@ -1863,6 +2002,8 @@ func TestSessionServiceBuildSessionAuthContextEnforcesMaxLifetime(t *testing.T) 
 	var storedSession models.Session
 	require.NoError(t, db.Where("session_id = ?", session.SessionID).First(&storedSession).Error)
 	require.Equal(t, models.SessionStatusOffline, storedSession.Status)
+	require.Contains(t, cache.deleted, heartbeatFreshCachePrefix+session.SessionToken)
+	require.False(t, deferredHeartbeatPersistenceQueued(session.SessionID))
 }
 
 func TestSessionServiceBuildSessionAuthContextAllowsSessionWithinMaxLifetime(t *testing.T) {

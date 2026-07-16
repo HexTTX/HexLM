@@ -32,6 +32,11 @@ func TestHeartbeatDiagnosticsRecordsStableStageAndReasonTotals(t *testing.T) {
 		{HeartbeatDiagnosticStageHandler, HeartbeatDiagnosticReasonHandlerRateLimited},
 		{HeartbeatDiagnosticStageHandler, HeartbeatDiagnosticReasonHandlerCacheRefreshError},
 		{HeartbeatDiagnosticStageHandler, HeartbeatDiagnosticReasonHandlerPersistenceDeferred},
+		{HeartbeatDiagnosticStageHandler, HeartbeatDiagnosticReasonHandlerPersistenceEnqueued},
+		{HeartbeatDiagnosticStageHandler, HeartbeatDiagnosticReasonHandlerPersistenceQueueFull},
+		{HeartbeatDiagnosticStageHandler, HeartbeatDiagnosticReasonHandlerPersistenceFlushOK},
+		{HeartbeatDiagnosticStageHandler, HeartbeatDiagnosticReasonHandlerPersistenceFlushError},
+		{HeartbeatDiagnosticStageHandler, HeartbeatDiagnosticReasonHandlerPersistenceFlushDropped},
 		{HeartbeatDiagnosticStageHandler, HeartbeatDiagnosticReasonHandlerPersistenceError},
 	}
 
@@ -43,7 +48,7 @@ func TestHeartbeatDiagnosticsRecordsStableStageAndReasonTotals(t *testing.T) {
 	require.EqualValues(t, len(tests), snapshot.Total)
 	require.EqualValues(t, 6, snapshot.ByStage[HeartbeatDiagnosticStageClientAuth])
 	require.EqualValues(t, 7, snapshot.ByStage[HeartbeatDiagnosticStageSessionAuth])
-	require.EqualValues(t, 4, snapshot.ByStage[HeartbeatDiagnosticStageHandler])
+	require.EqualValues(t, 9, snapshot.ByStage[HeartbeatDiagnosticStageHandler])
 	for _, test := range tests {
 		require.EqualValues(t, 1, snapshot.ByReason[test.reason])
 	}

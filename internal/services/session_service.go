@@ -26,6 +26,7 @@ var (
 const (
 	maxHeartbeatPersistInterval = 5 * time.Minute
 	heartbeatPersistCachePrefix = "session:heartbeat:persisted:"
+	heartbeatFreshCachePrefix   = "session:heartbeat:fresh:"
 	heartbeatPersistCacheTTL    = 2 * maxHeartbeatPersistInterval
 )
 
@@ -160,13 +161,16 @@ func (s *SessionService) BuildSessionAuthContext(token string, providedApp ...*m
 	if err != nil {
 		return &SessionAuthContext{Session: session, Failure: SessionAuthFailureMissingApp}, nil
 	}
+	if freshAt, err := heartbeatFreshAt(session); err == nil && freshAt.After(session.LastHeartbeatAt) {
+		session.LastHeartbeatAt = freshAt
+	}
 
 	if !session.IsOnline(app.HeartbeatInterval) {
 		if err := s.db.Model(session).Update("status", models.SessionStatusOffline).Error; err != nil {
 			return nil, err
 		}
 		session.Status = models.SessionStatusOffline
-		core.DeleteSessionCache(token)
+		deleteSessionTokenCache(token)
 		return &SessionAuthContext{App: app, Session: session, Failure: SessionAuthFailureTimeout}, nil
 	}
 
@@ -177,7 +181,7 @@ func (s *SessionService) BuildSessionAuthContext(token string, providedApp ...*m
 			return nil, err
 		}
 		session.Status = models.SessionStatusOffline
-		core.DeleteSessionCache(token)
+		deleteSessionTokenCache(token)
 		kit.Logger.Info("会话超过绝对寿命上限，强制下线",
 			zap.String("session_id", session.SessionID),
 			zap.String("app_id", session.AppID),
@@ -429,6 +433,10 @@ func deleteSessionTokenCache(token string) {
 		return
 	}
 	core.DeleteSessionCache(token)
+	discardDeferredHeartbeatPersistence(token)
+	if core.Cache != nil {
+		_ = core.Cache.Delete(heartbeatFreshCachePrefix + token)
+	}
 }
 
 func deleteSessionTokenCaches(tokens []string) {
@@ -685,17 +693,23 @@ func (s *SessionService) ProcessHeartbeat(app *models.App, session *models.Sessi
 	cacheRefreshErr := core.UpdateSessionCache(session)
 	if cacheRefreshErr != nil {
 		kit.RecordHeartbeatDiagnostic(kit.HeartbeatDiagnosticStageHandler, kit.HeartbeatDiagnosticReasonHandlerCacheRefreshError)
+	} else {
+		recordHeartbeatFresh(session, now, heartbeatFreshCacheTTL(app))
 	}
 
 	shouldPersistHeartbeat := cacheRefreshErr != nil || s.shouldPersistHeartbeat(app, session, previousHeartbeat, now)
 	if shouldPersistHeartbeat {
 		release, acquired := kit.TryAcquireSQLiteWriteAdmission()
 		if !acquired {
+			enqueued := deferHeartbeatPersistence(s.db, session, now)
 			kit.RecordHeartbeatDiagnostic(kit.HeartbeatDiagnosticStageHandler, kit.HeartbeatDiagnosticReasonHandlerPersistenceDeferred)
 			kit.Logger.Warn("心跳会话持久化因 SQLite 写入繁忙延后",
 				zap.String("session_id", session.SessionID),
 				zap.String("user_id", user.UserID),
 				zap.String("app_id", app.AppID))
+			if !enqueued {
+				kit.Logger.Warn("心跳会话持久化队列已满", zap.String("session_id", session.SessionID), zap.String("app_id", app.AppID))
+			}
 			return result, nil
 		}
 		defer release()
@@ -731,7 +745,18 @@ func (s *SessionService) shouldPersistHeartbeat(app *models.App, session *models
 }
 
 func (s *SessionService) recordHeartbeatPersisted(session *models.Session, persistedAt time.Time) {
-	if core.Cache == nil || persistedAt.IsZero() {
+	recordHeartbeatPersistedForKey(heartbeatPersistKey(session), persistedAt)
+}
+
+func recordHeartbeatPersistedForSessionID(sessionID string, persistedAt time.Time) {
+	if sessionID == "" {
+		return
+	}
+	recordHeartbeatPersistedForKey(heartbeatPersistCachePrefix+sessionID, persistedAt)
+}
+
+func recordHeartbeatPersistedForKey(key string, persistedAt time.Time) {
+	if core.Cache == nil || key == "" || persistedAt.IsZero() {
 		return
 	}
 
@@ -739,7 +764,7 @@ func (s *SessionService) recordHeartbeatPersisted(session *models.Session, persi
 	if err != nil {
 		return
 	}
-	_ = core.Cache.Set(heartbeatPersistKey(session), string(encoded), heartbeatPersistCacheTTL)
+	_ = core.Cache.Set(key, string(encoded), heartbeatPersistCacheTTL)
 }
 
 func heartbeatPersistKey(session *models.Session) string {
@@ -771,6 +796,35 @@ func heartbeatPersistedAt(session *models.Session) (time.Time, error) {
 		return time.Time{}, err
 	}
 	return time.Parse(time.RFC3339Nano, encoded)
+}
+
+func recordHeartbeatFresh(session *models.Session, acceptedAt time.Time, ttl time.Duration) {
+	if core.Cache == nil || session == nil || session.SessionToken == "" || acceptedAt.IsZero() || ttl <= 0 {
+		return
+	}
+	encoded, err := json.Marshal(acceptedAt.UTC().Format(time.RFC3339Nano))
+	if err == nil {
+		_ = core.Cache.Set(heartbeatFreshCachePrefix+session.SessionToken, string(encoded), ttl)
+	}
+}
+
+func heartbeatFreshAt(session *models.Session) (time.Time, error) {
+	if core.Cache == nil || session == nil || session.SessionToken == "" {
+		return time.Time{}, errors.New("heartbeat freshness unavailable")
+	}
+	raw, err := core.Cache.Get(heartbeatFreshCachePrefix + session.SessionToken)
+	if err != nil || raw == "" {
+		return time.Time{}, errors.New("heartbeat freshness unavailable")
+	}
+	var encoded string
+	if err := json.Unmarshal([]byte(raw), &encoded); err != nil {
+		return time.Time{}, err
+	}
+	return time.Parse(time.RFC3339Nano, encoded)
+}
+
+func heartbeatFreshCacheTTL(app *models.App) time.Duration {
+	return 2 * heartbeatPersistInterval(app)
 }
 
 func recommendedVerifyInterval(nextHeartbeat int) int {

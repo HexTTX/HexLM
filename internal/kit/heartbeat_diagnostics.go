@@ -33,10 +33,15 @@ const (
 	HeartbeatDiagnosticReasonSessionAuthUserStatus     HeartbeatDiagnosticReason = "user_status"
 	HeartbeatDiagnosticReasonSessionAuthAppMismatch    HeartbeatDiagnosticReason = "app_mismatch"
 
-	HeartbeatDiagnosticReasonHandlerRateLimited         HeartbeatDiagnosticReason = "rate_limited"
-	HeartbeatDiagnosticReasonHandlerCacheRefreshError   HeartbeatDiagnosticReason = "cache_refresh_error"
-	HeartbeatDiagnosticReasonHandlerPersistenceDeferred HeartbeatDiagnosticReason = "persistence_deferred"
-	HeartbeatDiagnosticReasonHandlerPersistenceError    HeartbeatDiagnosticReason = "persistence_error"
+	HeartbeatDiagnosticReasonHandlerRateLimited             HeartbeatDiagnosticReason = "rate_limited"
+	HeartbeatDiagnosticReasonHandlerCacheRefreshError       HeartbeatDiagnosticReason = "cache_refresh_error"
+	HeartbeatDiagnosticReasonHandlerPersistenceDeferred     HeartbeatDiagnosticReason = "persistence_deferred"
+	HeartbeatDiagnosticReasonHandlerPersistenceEnqueued     HeartbeatDiagnosticReason = "persistence_enqueued"
+	HeartbeatDiagnosticReasonHandlerPersistenceQueueFull    HeartbeatDiagnosticReason = "persistence_queue_full"
+	HeartbeatDiagnosticReasonHandlerPersistenceFlushOK      HeartbeatDiagnosticReason = "persistence_flush_success"
+	HeartbeatDiagnosticReasonHandlerPersistenceFlushError   HeartbeatDiagnosticReason = "persistence_flush_error"
+	HeartbeatDiagnosticReasonHandlerPersistenceFlushDropped HeartbeatDiagnosticReason = "persistence_flush_dropped"
+	HeartbeatDiagnosticReasonHandlerPersistenceError        HeartbeatDiagnosticReason = "persistence_error"
 )
 
 type heartbeatDiagnosticCounter int
@@ -58,6 +63,11 @@ const (
 	heartbeatDiagnosticCounterHandlerRateLimited
 	heartbeatDiagnosticCounterHandlerCacheRefreshError
 	heartbeatDiagnosticCounterHandlerPersistenceDeferred
+	heartbeatDiagnosticCounterHandlerPersistenceEnqueued
+	heartbeatDiagnosticCounterHandlerPersistenceQueueFull
+	heartbeatDiagnosticCounterHandlerPersistenceFlushOK
+	heartbeatDiagnosticCounterHandlerPersistenceFlushError
+	heartbeatDiagnosticCounterHandlerPersistenceFlushDropped
 	heartbeatDiagnosticCounterHandlerPersistenceError
 	heartbeatDiagnosticCounterCount
 )
@@ -84,6 +94,11 @@ var heartbeatDiagnosticDefinitions = [...]heartbeatDiagnosticDefinition{
 	{HeartbeatDiagnosticStageHandler, HeartbeatDiagnosticReasonHandlerRateLimited},
 	{HeartbeatDiagnosticStageHandler, HeartbeatDiagnosticReasonHandlerCacheRefreshError},
 	{HeartbeatDiagnosticStageHandler, HeartbeatDiagnosticReasonHandlerPersistenceDeferred},
+	{HeartbeatDiagnosticStageHandler, HeartbeatDiagnosticReasonHandlerPersistenceEnqueued},
+	{HeartbeatDiagnosticStageHandler, HeartbeatDiagnosticReasonHandlerPersistenceQueueFull},
+	{HeartbeatDiagnosticStageHandler, HeartbeatDiagnosticReasonHandlerPersistenceFlushOK},
+	{HeartbeatDiagnosticStageHandler, HeartbeatDiagnosticReasonHandlerPersistenceFlushError},
+	{HeartbeatDiagnosticStageHandler, HeartbeatDiagnosticReasonHandlerPersistenceFlushDropped},
 	{HeartbeatDiagnosticStageHandler, HeartbeatDiagnosticReasonHandlerPersistenceError},
 }
 
