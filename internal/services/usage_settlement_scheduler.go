@@ -23,10 +23,9 @@ const (
 
 // UsageSettlementScheduler runs time-usage settlement outside the heartbeat hot path.
 type UsageSettlementScheduler struct {
-	ticker         *time.Ticker
 	stopChan       chan struct{}
 	stopOnce       sync.Once
-	isRunning      bool
+	done           chan struct{}
 	interval       time.Duration
 	restartBackoff time.Duration
 	runOnce        func(time.Time) error
@@ -52,7 +51,10 @@ type dueUsageSettlementGroup struct {
 	sessions []*models.Session
 }
 
-var globalUsageSettlementScheduler *UsageSettlementScheduler
+var (
+	globalUsageSettlementScheduler *UsageSettlementScheduler
+	usageSettlementSchedulerMu     sync.Mutex
+)
 
 func newUsageSettlementScheduler(interval, restartBackoff time.Duration, runOnce func(time.Time) error) *UsageSettlementScheduler {
 	if interval <= 0 {
@@ -68,8 +70,8 @@ func newUsageSettlementScheduler(interval, restartBackoff time.Duration, runOnce
 		}
 	}
 	return &UsageSettlementScheduler{
-		ticker:         time.NewTicker(interval),
 		stopChan:       make(chan struct{}),
+		done:           make(chan struct{}),
 		interval:       interval,
 		restartBackoff: restartBackoff,
 		runOnce:        runOnce,
@@ -78,19 +80,26 @@ func newUsageSettlementScheduler(interval, restartBackoff time.Duration, runOnce
 
 // StartUsageSettlementScheduler starts the background usage settlement task.
 func StartUsageSettlementScheduler() {
-	if globalUsageSettlementScheduler != nil && globalUsageSettlementScheduler.isRunning {
+	usageSettlementSchedulerMu.Lock()
+	defer usageSettlementSchedulerMu.Unlock()
+
+	if globalUsageSettlementScheduler != nil {
 		kit.SugaredLogger.Warn("usage settlement scheduler already running")
 		return
 	}
 
-	globalUsageSettlementScheduler = newUsageSettlementScheduler(UsageSettlementCheckInterval, UsageSettlementRestartBackoff, nil)
+	scheduler := newUsageSettlementScheduler(UsageSettlementCheckInterval, UsageSettlementRestartBackoff, nil)
+	globalUsageSettlementScheduler = scheduler
 
-	go globalUsageSettlementScheduler.run()
+	go scheduler.run()
 	kit.SugaredLogger.Infof("usage settlement scheduler started, interval: %v", UsageSettlementCheckInterval)
 }
 
 // StopUsageSettlementScheduler stops the background usage settlement task.
 func StopUsageSettlementScheduler() {
+	usageSettlementSchedulerMu.Lock()
+	defer usageSettlementSchedulerMu.Unlock()
+
 	if globalUsageSettlementScheduler != nil {
 		globalUsageSettlementScheduler.stop()
 	}
@@ -102,24 +111,55 @@ func (s *UsageSettlementScheduler) stop() {
 	}
 	s.stopOnce.Do(func() {
 		close(s.stopChan)
-		s.isRunning = false
 		kit.SugaredLogger.Info("usage settlement scheduler stopped")
 	})
 }
 
 func (s *UsageSettlementScheduler) run() {
-	s.isRunning = true
 	defer func() {
-		if r := recover(); r != nil {
-			s.handlePanic(r)
+		usageSettlementSchedulerMu.Lock()
+		if globalUsageSettlementScheduler == s {
+			globalUsageSettlementScheduler = nil
 		}
-		s.isRunning = false
-		s.ticker.Stop()
+		close(s.done)
+		usageSettlementSchedulerMu.Unlock()
+	}()
+
+	for {
+		ticker := time.NewTicker(s.interval)
+		panicked, panicValue := s.runSchedulingCycle(ticker)
+		ticker.Stop()
+		if !panicked {
+			return
+		}
+
+		s.handlePanic(panicValue)
+		backoff := time.NewTimer(s.restartBackoff)
+		select {
+		case <-backoff.C:
+		case <-s.stopChan:
+			if !backoff.Stop() {
+				select {
+				case <-backoff.C:
+				default:
+				}
+			}
+			return
+		}
+	}
+}
+
+func (s *UsageSettlementScheduler) runSchedulingCycle(ticker *time.Ticker) (panicked bool, panicValue interface{}) {
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			panicked = true
+			panicValue = recovered
+		}
 	}()
 
 	for {
 		select {
-		case <-s.ticker.C:
+		case <-ticker.C:
 			if err := s.runOnce(time.Now()); err != nil {
 				kit.SugaredLogger.Errorf("failed to run usage settlement: %v", err)
 			}
@@ -136,16 +176,6 @@ func (s *UsageSettlementScheduler) handlePanic(r interface{}) {
 		"计时结算调度器崩溃",
 		fmt.Sprintf("计时结算调度器 goroutine panic，将在 %s 后自动重启，在线计时用户可能短暂延迟扣费: %v", s.restartBackoff, r),
 	)
-	go s.restartAfterPanic()
-}
-
-func (s *UsageSettlementScheduler) restartAfterPanic() {
-	select {
-	case <-time.After(s.restartBackoff):
-		s.ticker = time.NewTicker(s.interval)
-		go s.run()
-	case <-s.stopChan:
-	}
 }
 
 // RunUsageSettlementOnce settles all due online time-billed sessions in one bounded pass.

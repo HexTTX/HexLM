@@ -20,6 +20,16 @@ func setupUsageSettlementSchedulerTestDB(t *testing.T) *gorm.DB {
 	return db
 }
 
+func stopUsageSettlementSchedulerAndWait(t *testing.T, scheduler *UsageSettlementScheduler) {
+	t.Helper()
+	scheduler.stop()
+	select {
+	case <-scheduler.done:
+	case <-time.After(250 * time.Millisecond):
+		t.Fatal("usage settlement scheduler supervisor did not exit after stop")
+	}
+}
+
 func TestUsageSettlementSchedulerRestartsAfterPanic(t *testing.T) {
 	restarted := make(chan struct{}, 1)
 	var attempts int32
@@ -32,7 +42,9 @@ func TestUsageSettlementSchedulerRestartsAfterPanic(t *testing.T) {
 	})
 
 	go scheduler.run()
-	defer scheduler.stop()
+	t.Cleanup(func() {
+		stopUsageSettlementSchedulerAndWait(t, scheduler)
+	})
 
 	select {
 	case <-restarted:
@@ -56,6 +68,9 @@ func TestUsageSettlementSchedulerStopDuringPanicBackoffPreventsRestart(t *testin
 	})
 
 	go scheduler.run()
+	t.Cleanup(func() {
+		stopUsageSettlementSchedulerAndWait(t, scheduler)
+	})
 
 	select {
 	case <-panicked:
@@ -64,17 +79,21 @@ func TestUsageSettlementSchedulerStopDuringPanicBackoffPreventsRestart(t *testin
 	}
 	time.Sleep(5 * time.Millisecond)
 	scheduler.stop()
+	select {
+	case <-scheduler.done:
+	case <-time.After(250 * time.Millisecond):
+		t.Fatal("usage settlement scheduler supervisor did not exit after stop during panic backoff")
+	}
 
 	select {
 	case <-restarted:
 		t.Fatalf("usage settlement scheduler restarted after it was stopped")
-	case <-time.After(80 * time.Millisecond):
+	default:
 	}
 }
 
 func TestUsageSettlementSchedulerStopClosesStopChannelWhenNotRunning(t *testing.T) {
 	scheduler := newUsageSettlementScheduler(time.Minute, time.Millisecond, nil)
-	scheduler.isRunning = false
 
 	scheduler.stop()
 
@@ -83,6 +102,23 @@ func TestUsageSettlementSchedulerStopClosesStopChannelWhenNotRunning(t *testing.
 	default:
 		t.Fatalf("usage settlement scheduler stop channel was not closed")
 	}
+}
+
+func TestUsageSettlementSchedulerStopWaitsForSupervisorExit(t *testing.T) {
+	runStarted := make(chan struct{}, 1)
+	scheduler := newUsageSettlementScheduler(time.Millisecond, time.Millisecond, func(time.Time) error {
+		runStarted <- struct{}{}
+		return nil
+	})
+
+	go scheduler.run()
+
+	select {
+	case <-runStarted:
+	case <-time.After(250 * time.Millisecond):
+		t.Fatal("usage settlement scheduler did not start during test setup")
+	}
+	stopUsageSettlementSchedulerAndWait(t, scheduler)
 }
 
 func TestRunUsageSettlementOnceSettlesOnlineTimeSessions(t *testing.T) {
