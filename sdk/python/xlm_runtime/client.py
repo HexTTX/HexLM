@@ -1,4 +1,4 @@
-import json, uuid, time, threading, base64
+import base64, hashlib, hmac, json, time, threading, uuid
 from typing import Optional
 
 from .models import *
@@ -151,12 +151,20 @@ class XlmClient:
         r = self._check(resp.body)
         if r: return r
         e = jh.get_string(resp.body,"data.encryption_mode")
-        if e: self._enc_mode = e
         ck = jh.get_string(resp.body,"data.consult_key")
-        if ck: self._consult_key.set(ck)
         sk = jh.get_string(resp.body,"data.sign_key")
-        if sk: self._sign_key.set(sk)
         vk = jh.get_string(resp.body,"data.version_key")
+        sig = jh.get_string(resp.body,"data.config_signature")
+        if sig and not self._version_key.empty:
+            bill = jh.get_string(resp.body,"data.billing_mode")
+            payload = f"{e}|{ck}|{bill}".encode("utf-8")
+            expected = hmac.new(self._version_key.get().encode("utf-8"), payload, hashlib.sha256).hexdigest()
+            if not hmac.compare_digest(expected, sig):
+                self._set_err(1,"crypto","config signature mismatch")
+                return 1
+        if e: self._enc_mode = e
+        if ck: self._consult_key.set(ck)
+        if sk: self._sign_key.set(sk)
         if vk: self._version_key.set(vk)
         return 0
 

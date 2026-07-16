@@ -136,6 +136,49 @@ public class XlmClientTests
         Assert.Contains("X-Version-ID: v1.2.3", seen[0]);
     }
 
+    [Fact] public async Task GetConfig_AcceptsValidV1SignatureBeforeUpdatingCryptoConfig()
+    {
+        const string body = "{\"code\":100,\"message\":\"ok\",\"data\":{\"encryption_mode\":\"dynamic\",\"consult_key\":\"X25519-public+/=\",\"billing_mode\":\"points\",\"config_signature\":\"ce6e828c7d5f8296f893ed9a38a11def16ddf6c2e458a86316b3928a06fee5ee\"}}";
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        var serverTask = Task.Run(() => WriteConfigResponse(listener, body));
+
+        using var client = new XlmClient(new XlmConfig { BaseUrl = $"http://127.0.0.1:{port}", AppId = "app", DeviceId = "device", EncryptionMode = "plain", ConsultKey = "original-consult", VersionKey = "v1-fixed-secret" });
+        Assert.Equal(XlmResult.Ok, client.GetConfig());
+        Assert.Equal("dynamic", typeof(XlmClient).GetField("_encMode", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(client));
+        var consultStore = Assert.IsType<KeyStore>(typeof(XlmClient).GetField("_consultKey", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(client));
+        Assert.Equal("X25519-public+/=", consultStore.Get());
+        await serverTask.WaitAsync(TimeSpan.FromSeconds(2));
+    }
+
+    [Fact] public async Task GetConfig_RejectsTamperedV1ConsultKeyWithoutUpdatingCryptoConfig()
+    {
+        const string body = "{\"code\":100,\"message\":\"ok\",\"data\":{\"encryption_mode\":\"dynamic\",\"consult_key\":\"tampered-consult\",\"billing_mode\":\"points\",\"config_signature\":\"ce6e828c7d5f8296f893ed9a38a11def16ddf6c2e458a86316b3928a06fee5ee\"}}";
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        var serverTask = Task.Run(() => WriteConfigResponse(listener, body));
+
+        using var client = new XlmClient(new XlmConfig { BaseUrl = $"http://127.0.0.1:{port}", AppId = "app", DeviceId = "device", EncryptionMode = "plain", ConsultKey = "original-consult", VersionKey = "v1-fixed-secret" });
+        Assert.Equal(XlmResult.ErrorInvalidArgument, client.GetConfig());
+        Assert.Equal("crypto", client.LastErrorInfo.Category);
+        Assert.Equal("plain", typeof(XlmClient).GetField("_encMode", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(client));
+        var consultStore = Assert.IsType<KeyStore>(typeof(XlmClient).GetField("_consultKey", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(client));
+        Assert.Equal("original-consult", consultStore.Get());
+        await serverTask.WaitAsync(TimeSpan.FromSeconds(2));
+    }
+
+    private static void WriteConfigResponse(TcpListener listener, string body)
+    {
+        using var tcpClient = listener.AcceptTcpClient();
+        using var stream = tcpClient.GetStream();
+        var buffer = new byte[4096];
+        _ = stream.Read(buffer, 0, buffer.Length);
+        var response = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: " + Encoding.UTF8.GetByteCount(body) + "\r\nConnection: close\r\n\r\n" + body;
+        var bytes = Encoding.UTF8.GetBytes(response);
+        stream.Write(bytes, 0, bytes.Length);
+    }
 
     [Fact] public void RequestSign_MatchesBackendBlake3Contract()
     {

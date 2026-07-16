@@ -96,3 +96,7 @@ python examples/console_client.py
 ## sign_key / version_key 分发
 
 `sign_key` 用于生成 `X-Sign`，`version_key` 用于 lightweight 加解密和配置签名校验。二者都属于客户端秘密，不从 `/public/client/config` 的公共响应中默认下发。宿主应通过安装包、环境变量或安全配置预置到 `XlmConfig`。`get_config()` 只拉取 `encryption_mode`、`consult_key`、计费模式、心跳间隔等公开配置；如果兼容旧服务端返回了 `data.sign_key` / `data.version_key`，SDK 会读取，但新集成不应依赖该行为。
+
+## 配置签名 v1
+
+`config_signature` v1 仅校验 `encryption_mode|consult_key|billing_mode`。SDK 只有在宿主预置 `version_key` 时验证该值；签名缺失或未预置 version_key 的配置不能视为已验证。version_key 随客户端分发，因此 v1 不提供抵抗密钥提取后的全配置不可伪造性。

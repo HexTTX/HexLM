@@ -174,6 +174,8 @@ SDK 每个请求应携带协议版本，例如：
 
 `dynamic` 模式使用公开客户端配置中的 `consult_key`。该字段来自 `/public/client/config`，对 `static` 和 `dynamic` 都表示应用 X25519 公钥。
 
+当前 dynamic 请求使用客户端临时私钥与服务端长期 X25519 私钥协商，因此请求方向不提供应用协议层的前向保密；响应方向每次生成服务端临时密钥对。不得将当前模式描述为双向 PFS。
+
 请求级生命周期是默认值：
 
 1. SDK 为每个请求生成临时 X25519 密钥对。
@@ -222,6 +224,8 @@ SDK 不应把所有失败都简化为“网络错误”。建议分层处理：
 ## 客户端秘密预置
 
 `SignKey` / `VersionKey` 不属于公共配置自动下发内容。SDK 宿主必须在创建客户端时预置：`SignKey` 用于非 `plain`/`stone` 模式的 `X-Sign`，`VersionKey` 用于 `lightweight` 模式和配置签名校验。`/public/client/config` 只提供公开配置和 `static` / `dynamic` 所需的 `consult_key`。
+
+`config_signature` v1 的固定载荷为 UTF-8 字节串 `encryption_mode|consult_key|billing_mode`。SDK 只有在响应携带该签名且宿主已预置 `VersionKey` 时才可把这三个字段视为已校验；签名缺失或没有 VersionKey 时仍可为兼容读取配置，但不得声称配置已验证。由于 VersionKey 随客户端分发，v1 不能抵抗提取客户端密钥后的全配置伪造。
 
 
 ## 无请求体接口的响应密钥

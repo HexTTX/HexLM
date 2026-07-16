@@ -77,19 +77,26 @@ func GenerateConfigSignature(config *ClientConfig, configSignKey string) string 
 		return ""
 	}
 
-	// 构建签名消息
-	message := config.EncryptionMode + "|" + config.ConsultKey + "|" + config.BillingMode
-
-	// HMAC-SHA256
+	payload := configSignatureV1Payload(config)
 	mac := hmac.New(sha256.New, []byte(configSignKey))
-	mac.Write([]byte(message))
+	mac.Write(payload)
 	return hex.EncodeToString(mac.Sum(nil))
 }
 
 // VerifyConfigSignature 验证配置签名（客户端使用）
 func VerifyConfigSignature(config *ClientConfig, configSignKey string, providedSignature string) bool {
-	expected := GenerateConfigSignature(config, configSignKey)
+	payload := configSignatureV1Payload(config)
+	if configSignKey == "" {
+		return hmac.Equal([]byte{}, []byte(providedSignature))
+	}
+	mac := hmac.New(sha256.New, []byte(configSignKey))
+	mac.Write(payload)
+	expected := hex.EncodeToString(mac.Sum(nil))
 	return hmac.Equal([]byte(expected), []byte(providedSignature))
+}
+
+func configSignatureV1Payload(config *ClientConfig) []byte {
+	return []byte(config.EncryptionMode + "|" + config.ConsultKey + "|" + config.BillingMode)
 }
 
 // GetClientConfig 获取客户端配置（带缓存）

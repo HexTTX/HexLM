@@ -173,18 +173,25 @@ XLM_Result Client::get_config() {
     }
 
     const std::string cfg_enc = json_get_string(response.body, "data.encryption_mode");
+    const std::string cfg_consult = json_get_string(response.body, "data.consult_key");
+    const std::string cfg_sign = json_get_string(response.body, "data.sign_key");
+    const std::string cfg_version_key = json_get_string(response.body, "data.version_key");
+    const std::string cfg_billing = json_get_string(response.body, "data.billing_mode");
+    const std::string cfg_signature = json_get_string(response.body, "data.config_signature");
+    if (!verify_config_signature(cfg_enc, cfg_consult, cfg_billing, cfg_signature)) {
+        set_last_error_info(XLM_ERROR_INVALID_ARGUMENT, "crypto", "config signature mismatch");
+        return XLM_ERROR_INVALID_ARGUMENT;
+    }
+
     if (!cfg_enc.empty()) {
         encryption_mode_ = cfg_enc;
     }
-    const std::string cfg_consult = json_get_string(response.body, "data.consult_key");
     if (!cfg_consult.empty()) {
         consult_key_store_.set(cfg_consult);
     }
-    const std::string cfg_sign = json_get_string(response.body, "data.sign_key");
     if (!cfg_sign.empty()) {
         sign_key_store_.set(cfg_sign);
     }
-    const std::string cfg_version_key = json_get_string(response.body, "data.version_key");
     if (!cfg_version_key.empty()) {
         version_key_store_.set(cfg_version_key);
     }
@@ -964,9 +971,9 @@ XLM_Result Client::cloud_del(const char* key) {
     return get_request(path + "?method=delete", true, nullptr);
 }
 
-bool Client::verify_config_signature(const std::string& enc_mode, const std::string& consult_key, const std::string& sign_key, const std::string& billing_mode, const std::string& signature) {
+bool Client::verify_config_signature(const std::string& enc_mode, const std::string& consult_key, const std::string& billing_mode, const std::string& signature) {
     if (signature.empty() || version_key_store_.empty()) return true;
-    std::string msg = enc_mode + "|" + consult_key + "|" + sign_key + "|" + billing_mode;
+    std::string msg = enc_mode + "|" + consult_key + "|" + billing_mode;
     std::string exp = hmac_sha256_hex(version_key_store_.get(), msg);
     return !exp.empty() && exp == signature;
 }

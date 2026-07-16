@@ -1,9 +1,6 @@
 package core
 
 import (
-	"crypto/hmac"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"testing"
 
@@ -37,24 +34,38 @@ func setupClientConfigCacheTest(t *testing.T) *testCache {
 	return cache
 }
 
-func TestGenerateAndVerifyConfigSignature(t *testing.T) {
+func TestConfigSignatureV1FixedVectorAndCoveredFieldTampering(t *testing.T) {
 	cfg := &ClientConfig{
 		EncryptionMode: "dynamic",
-		ConsultKey:     "consult",
-		SignKey:        "sign",
-		BillingMode:    "time",
+		ConsultKey:     "X25519-public+/=",
+		SignKey:        "legacy-sign-key-is-not-covered",
+		BillingMode:    "points",
 	}
 
-	signature := GenerateConfigSignature(cfg, "secret")
-	mac := hmac.New(sha256.New, []byte("secret"))
-	_, err := mac.Write([]byte("dynamic|consult|time"))
-	require.NoError(t, err)
-	expected := hex.EncodeToString(mac.Sum(nil))
+	const signKey = "v1-fixed-secret"
+	const signature = "ce6e828c7d5f8296f893ed9a38a11def16ddf6c2e458a86316b3928a06fee5ee"
 
-	require.Equal(t, expected, signature)
-	require.True(t, VerifyConfigSignature(cfg, "secret", signature))
-	require.False(t, VerifyConfigSignature(cfg, "other-secret", signature))
+	require.Equal(t, signature, GenerateConfigSignature(cfg, signKey))
+	require.False(t, VerifyConfigSignature(cfg, "secret", signature))
+	require.True(t, VerifyConfigSignature(cfg, signKey, signature))
+
+	for name, mutate := range map[string]func(*ClientConfig){
+		"encryption_mode": func(config *ClientConfig) { config.EncryptionMode = "static" },
+		"consult_key":     func(config *ClientConfig) { config.ConsultKey = "other-public-key" },
+		"billing_mode":    func(config *ClientConfig) { config.BillingMode = "time" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			tampered := *cfg
+			mutate(&tampered)
+			require.False(t, VerifyConfigSignature(&tampered, signKey, signature))
+		})
+	}
+
+	withDifferentLegacySignKey := *cfg
+	withDifferentLegacySignKey.SignKey = "another-legacy-sign-key"
+	require.True(t, VerifyConfigSignature(&withDifferentLegacySignKey, signKey, signature))
 	require.Equal(t, "", GenerateConfigSignature(cfg, ""))
+	require.True(t, VerifyConfigSignature(cfg, "", ""))
 }
 
 func TestGetClientConfigBuildsAndCachesActiveAppConfig(t *testing.T) {

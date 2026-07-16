@@ -160,19 +160,23 @@ public class XlmClient : IXlmClient
         if (status < 200 || status >= 300)
         { SetError(XlmResult.ErrorHttp, "http", $"http {status}", status); return XlmResult.ErrorHttp; }
         var r = ParseCode(raw); if (r != XlmResult.Ok) return r;
-        var e = JsonHelper.GetString(raw, "data.encryption_mode"); if (!string.IsNullOrEmpty(e)) _encMode = e;
-        var ck = JsonHelper.GetString(raw, "data.consult_key"); if (!string.IsNullOrEmpty(ck)) _consultKey.Set(ck);
-        var sk = JsonHelper.GetString(raw, "data.sign_key"); if (!string.IsNullOrEmpty(sk)) _signKey.Set(sk);
-        var vk = JsonHelper.GetString(raw, "data.version_key"); if (!string.IsNullOrEmpty(vk)) _versionKey.Set(vk);
+        var e = JsonHelper.GetString(raw, "data.encryption_mode");
+        var ck = JsonHelper.GetString(raw, "data.consult_key");
+        var sk = JsonHelper.GetString(raw, "data.sign_key");
+        var vk = JsonHelper.GetString(raw, "data.version_key");
         var cfgSig = JsonHelper.GetString(raw, "data.config_signature");
         if (!string.IsNullOrEmpty(cfgSig) && !_versionKey.Empty)
         {
             var bill = JsonHelper.GetString(raw, "data.billing_mode");
-            var msg = $"{e}|{ck}|{sk}|{bill}";
+            var msg = $"{e}|{ck}|{bill}";
             var exp = SignHelper.HmacSha256Hex(_versionKey.Get(), msg);
             if (exp != cfgSig)
             { SetError(XlmResult.ErrorInvalidArgument, "crypto", "config signature mismatch"); return XlmResult.ErrorInvalidArgument; }
         }
+        if (!string.IsNullOrEmpty(e)) _encMode = e;
+        if (!string.IsNullOrEmpty(ck)) _consultKey.Set(ck);
+        if (!string.IsNullOrEmpty(sk)) _signKey.Set(sk);
+        if (!string.IsNullOrEmpty(vk)) _versionKey.Set(vk);
         return XlmResult.Ok;
     }
 

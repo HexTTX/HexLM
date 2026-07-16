@@ -244,4 +244,8 @@ Blake3(path + body + X-Timestamp + X-Nonce + SignKey)
 | `data.sign_key` | 兼容旧响应；当前公共配置默认不返回请求签名密钥 |
 | `data.version_key` | 兼容旧响应；当前公共配置默认不返回版本密钥 |
 
+## 配置签名 v1
+
+`config_signature` v1 仅校验 `encryption_mode|consult_key|billing_mode`。SDK 只有在宿主预置 `VersionKey` 时验证该值；签名缺失或未预置 VersionKey 的配置不能视为已验证。VersionKey 随客户端分发，因此 v1 不提供抵抗密钥提取后的全配置不可伪造性。
+
 `SignKey` 和 `VersionKey` 属于客户端秘密，应由宿主通过安装包、环境变量或安全配置预置。`GetConfig` 只负责拉取公开配置和协商公钥；如果兼容旧服务端返回了 `data.sign_key` / `data.version_key`，SDK 会读取，但新集成不应依赖公共配置下发这些秘密。

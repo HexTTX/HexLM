@@ -79,7 +79,7 @@ public:
     XLM_Result set_key_lifecycle(const char* key_lifecycle);
     std::string last_error() const;
     XLM_ErrorInfo last_error_info() const;
-    bool verify_config_signature(const std::string& enc_mode, const std::string& consult_key, const std::string& sign_key, const std::string& billing_mode, const std::string& signature);
+    bool verify_config_signature(const std::string& enc_mode, const std::string& consult_key, const std::string& billing_mode, const std::string& signature);
     void set_last_error(std::string message);
     void set_last_error_info(XLM_Result result, const char* category, std::string message, int http_status = 0, int api_code = 0);
 
