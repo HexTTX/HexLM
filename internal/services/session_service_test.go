@@ -2183,7 +2183,10 @@ func TestSessionServiceBuildSessionAuthContextEnforcesMaxLifetime(t *testing.T) 
 	require.True(t, acquired)
 	defer release()
 	require.True(t, deferHeartbeatPersistence(db, &session, time.Now().UTC()))
-	t.Cleanup(func() { discardDeferredHeartbeatPersistence(session.SessionToken) })
+	t.Cleanup(func() {
+		discardDeferredHeartbeatPersistence(session.SessionToken)
+		require.Eventually(t, heartbeatWriteBackIdle, 2*time.Second, 10*time.Millisecond)
+	})
 
 	result, err := service.BuildSessionAuthContext(session.SessionToken)
 	require.NoError(t, err)
