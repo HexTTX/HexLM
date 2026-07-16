@@ -26,7 +26,7 @@
 | 心跳鉴权 | 40 RPS、100% 成功、P95 113.7ms | 已证明至少 40 RPS，尚未测得上限 |
 | 注册写入 | 1 TPS 为 100%；3-5 TPS 已在成功率阈值附近；10 TPS 为 95.33% | 单 IP 防刷以外的服务写入能力暂按不高于 1 TPS 规划 |
 
-在线会话超过 400 后出现 SQLite 写繁忙、容量保护告警和心跳 401；因此本文件原有“峰值在线 500-800”的升级观察线不应被视为当前配置下的稳定承诺。
+在超过 400 会话的短时样本中同时观察到 SQLite 写繁忙、容量保护告警和心跳 401；这些信号不足以证明 401 由 SQLite 引起。排查必须记录 `runtime.sqlite_capacity` 的 `code`、heartbeat diagnostics 的 `stage/reason` 与数据库连接池等待数据。无论归因结果如何，原有“峰值在线 500-800”的升级观察线都不应被视为当前配置下的稳定承诺。
 
 以上估算假设中国常见办公时间集中使用：`08:00-12:00`、`14:00-16:00`、`17:00-21:00`。如果软件存在上班打卡式启动、短时间批量登录、强制更新后集中重连，实际临界值要向下修正。
 
@@ -76,6 +76,8 @@
 
 - API P95/P99 延迟，按登录、心跳、verify、access decision、扣点分组。
 - SQLite locked/busy 错误、慢查询次数和写事务耗时。
+- 管理员运行时指标中的数据库连接池 `WaitCount`、`WaitDurationMS`、`InUse`、`Idle` 与 SQLite lock conflict；必须与 k6 窗口同时间采集。
+- 管理员运行时指标中的 heartbeat diagnostics `stage/reason` 分布；401 必须先按认证或会话阶段归类。
 - `GetMemoryCachePressureStats` 暴露的通用缓存压力。
 - 数据库中 `client_config_nonces` 的过期记录清理耗时和积压；`GetNonceStoreStats` 仅反映其他客户端认证 nonce store 使用率。
 - 在线 session 数、每分钟心跳数、每分钟登录数。
