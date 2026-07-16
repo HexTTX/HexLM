@@ -786,6 +786,50 @@ func TestHeartbeatWriteBackDoesNotMarkCancelledSessionAsPersisted(t *testing.T) 
 	require.Zero(t, after.ByReason[kit.HeartbeatDiagnosticReasonHandlerPersistenceFlushOK]-before.ByReason[kit.HeartbeatDiagnosticReasonHandlerPersistenceFlushOK])
 }
 
+func TestHeartbeatWriteBackDoesNotOverwriteNewerPersistedHeartbeat(t *testing.T) {
+	db := setupSessionServiceTestDB(t)
+	core.Cache = &recordingCache{}
+
+	earlier := time.Date(2026, 7, 17, 10, 0, 0, 0, time.UTC)
+	later := earlier.Add(time.Minute)
+	session := &models.Session{
+		SessionID:       "session-heartbeat-write-back-stale",
+		SessionToken:    "token-heartbeat-write-back-stale",
+		Status:          models.SessionStatusOnline,
+		LastHeartbeatAt: earlier.Add(-time.Minute),
+	}
+	require.NoError(t, db.Create(session).Error)
+
+	writeBack := &heartbeatWriteBack{
+		pending: map[string]pendingHeartbeatWrite{
+			session.SessionID: {
+				db:        db,
+				sessionID: session.SessionID,
+				token:     session.SessionToken,
+				ip:        "10.0.0.21",
+				at:        earlier,
+			},
+		},
+		running: true,
+		runDone: make(chan struct{}),
+		runCtx:  context.Background(),
+	}
+
+	newerSession := *session
+	newerSession.IP = "10.0.0.22"
+	require.NoError(t, NewSessionService(db).persistHeartbeatOrDefer(&models.App{}, &models.LicenseUser{}, &newerSession, later))
+
+	writeBack.run()
+
+	var stored models.Session
+	require.NoError(t, db.Where("session_id = ?", session.SessionID).First(&stored).Error)
+	require.True(t, stored.LastHeartbeatAt.Equal(later))
+	require.Equal(t, newerSession.IP, stored.IP)
+	persistedAt, err := heartbeatPersistedAt(session)
+	require.NoError(t, err)
+	require.True(t, persistedAt.Equal(later))
+}
+
 func TestProcessHeartbeatQueuesDirectPersistenceFailure(t *testing.T) {
 	db := setupSessionServiceTestDB(t)
 	require.Eventually(t, heartbeatWriteBackIdle, 2*time.Second, 10*time.Millisecond)

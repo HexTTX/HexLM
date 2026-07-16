@@ -144,7 +144,7 @@ func (b *heartbeatWriteBack) flush(write pendingHeartbeatWrite) heartbeatWriteBa
 		}
 		release, acquired := kit.TryAcquireSQLiteWriteAdmission()
 		if acquired {
-			result := write.db.WithContext(ctx).Model(&models.Session{}).Where("session_id = ? AND status = ?", write.sessionID, models.SessionStatusOnline).Updates(map[string]interface{}{
+			result := write.db.WithContext(ctx).Model(&models.Session{}).Where("session_id = ? AND status = ? AND last_heartbeat_at <= ?", write.sessionID, models.SessionStatusOnline, write.at).Updates(map[string]interface{}{
 				"last_heartbeat_at": write.at,
 				"ip":                write.ip,
 			})
