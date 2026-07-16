@@ -23,9 +23,11 @@ const (
 
 // UsageSettlementScheduler runs time-usage settlement outside the heartbeat hot path.
 type UsageSettlementScheduler struct {
-	stopChan       chan struct{}
-	stopOnce       sync.Once
-	done           chan struct{}
+	stopChan chan struct{}
+	stopOnce sync.Once
+	done     chan struct{}
+	// onDoneClosed runs with usageSettlementSchedulerMu held after done is closed.
+	onDoneClosed   func()
 	interval       time.Duration
 	restartBackoff time.Duration
 	runOnce        func(time.Time) error
@@ -135,15 +137,19 @@ func (s *UsageSettlementScheduler) run() {
 		var replacement *UsageSettlementScheduler
 
 		usageSettlementSchedulerMu.Lock()
-		if globalUsageSettlementScheduler == s {
+		isGlobalScheduler := globalUsageSettlementScheduler == s
+		if isGlobalScheduler {
 			globalUsageSettlementScheduler = nil
-			if usageSettlementRestartRequested {
-				usageSettlementRestartRequested = false
-				replacement = newUsageSettlementScheduler(UsageSettlementCheckInterval, UsageSettlementRestartBackoff, nil)
-				globalUsageSettlementScheduler = replacement
-			}
 		}
 		close(s.done)
+		if s.onDoneClosed != nil {
+			s.onDoneClosed()
+		}
+		if isGlobalScheduler && usageSettlementRestartRequested {
+			usageSettlementRestartRequested = false
+			replacement = newUsageSettlementScheduler(UsageSettlementCheckInterval, UsageSettlementRestartBackoff, nil)
+			globalUsageSettlementScheduler = replacement
+		}
 		usageSettlementSchedulerMu.Unlock()
 
 		if replacement != nil {

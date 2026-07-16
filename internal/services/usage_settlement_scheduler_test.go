@@ -145,6 +145,12 @@ func registerUsageSettlementSchedulerForTest(t *testing.T, scheduler *UsageSettl
 func TestGlobalUsageSettlementSchedulerQueuesStartDuringShutdown(t *testing.T) {
 	runStarted := make(chan struct{}, 1)
 	releaseRun := make(chan struct{})
+	type doneClosedState struct {
+		doneClosed bool
+		active     *UsageSettlementScheduler
+	}
+	doneClosedCheckpoint := make(chan doneClosedState, 1)
+	allowReplacement := make(chan struct{})
 	var attempts int32
 	scheduler := newUsageSettlementScheduler(time.Millisecond, time.Hour, func(time.Time) error {
 		if atomic.AddInt32(&attempts, 1) == 1 {
@@ -162,6 +168,20 @@ func TestGlobalUsageSettlementSchedulerQueuesStartDuringShutdown(t *testing.T) {
 		}
 	}
 	t.Cleanup(release)
+	replacementAllowed := false
+	allowPublish := func() {
+		if !replacementAllowed {
+			close(allowReplacement)
+			replacementAllowed = true
+		}
+	}
+	t.Cleanup(allowPublish)
+	scheduler.onDoneClosed = func() {
+		_, open := <-scheduler.done
+		doneClosed := !open
+		doneClosedCheckpoint <- doneClosedState{doneClosed: doneClosed, active: globalUsageSettlementScheduler}
+		<-allowReplacement
+	}
 
 	go scheduler.run()
 	select {
@@ -179,6 +199,14 @@ func TestGlobalUsageSettlementSchedulerQueuesStartDuringShutdown(t *testing.T) {
 	require.Same(t, scheduler, active, "start must not replace a supervisor that is stopping")
 
 	release()
+	select {
+	case state := <-doneClosedCheckpoint:
+		require.True(t, state.doneClosed, "old done must close before a replacement is published")
+		require.Nil(t, state.active, "replacement must not be published before old done closes")
+	case <-time.After(250 * time.Millisecond):
+		t.Fatal("usage settlement scheduler did not close done before publishing its replacement")
+	}
+	allowPublish()
 	select {
 	case <-scheduler.done:
 	case <-time.After(250 * time.Millisecond):
