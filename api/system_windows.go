@@ -113,6 +113,6 @@ func getLinuxCPUUsage() (float64, error) {
 }
 
 // readLinuxMemInfo 占位函数（Windows 平台）
-func readLinuxMemInfo() (interface{}, error) {
-	return nil, fmt.Errorf("not supported on Windows platform")
+func readLinuxMemInfo() (*LinuxMemInfo, error) {
+	return nil, nil
 }

@@ -119,11 +119,9 @@ func init() {
 				}
 				// 同时更新 Linux 内存缓存
 				if memInfo, e := readLinuxMemInfo(); e == nil {
-					if linuxMemInfo, ok := any(memInfo).(*LinuxMemInfo); ok {
-						metricsMutex.Lock()
-						cachedMemInfo = linuxMemInfo
-						metricsMutex.Unlock()
-					}
+					metricsMutex.Lock()
+					cachedMemInfo = memInfo
+					metricsMutex.Unlock()
 				}
 				// getLinuxCPUUsage 内部已 sleep 1 秒，无需额外等待
 			} else {
