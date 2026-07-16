@@ -121,17 +121,8 @@ func TestUsageSettlementSchedulerStopWaitsForSupervisorExit(t *testing.T) {
 	stopUsageSettlementSchedulerAndWait(t, scheduler)
 }
 
-func TestGlobalUsageSettlementSchedulerWaitsForPanicRecoveryShutdown(t *testing.T) {
-	panicReached := make(chan struct{}, 1)
-	var attempts int32
-	scheduler := newUsageSettlementScheduler(time.Millisecond, time.Hour, func(time.Time) error {
-		if atomic.AddInt32(&attempts, 1) == 1 {
-			panicReached <- struct{}{}
-			panic("settlement panic")
-		}
-		return nil
-	})
-
+func registerUsageSettlementSchedulerForTest(t *testing.T, scheduler *UsageSettlementScheduler) {
+	t.Helper()
 	usageSettlementSchedulerMu.Lock()
 	existing := globalUsageSettlementScheduler
 	usageSettlementSchedulerMu.Unlock()
@@ -149,12 +140,34 @@ func TestGlobalUsageSettlementSchedulerWaitsForPanicRecoveryShutdown(t *testing.
 			stopUsageSettlementSchedulerAndWait(t, active)
 		}
 	})
+}
+
+func TestGlobalUsageSettlementSchedulerQueuesStartDuringShutdown(t *testing.T) {
+	runStarted := make(chan struct{}, 1)
+	releaseRun := make(chan struct{})
+	var attempts int32
+	scheduler := newUsageSettlementScheduler(time.Millisecond, time.Hour, func(time.Time) error {
+		if atomic.AddInt32(&attempts, 1) == 1 {
+			runStarted <- struct{}{}
+			<-releaseRun
+		}
+		return nil
+	})
+	registerUsageSettlementSchedulerForTest(t, scheduler)
+	released := false
+	release := func() {
+		if !released {
+			close(releaseRun)
+			released = true
+		}
+	}
+	t.Cleanup(release)
 
 	go scheduler.run()
 	select {
-	case <-panicReached:
+	case <-runStarted:
 	case <-time.After(250 * time.Millisecond):
-		t.Fatal("usage settlement scheduler did not panic during test setup")
+		t.Fatal("usage settlement scheduler did not start during test setup")
 	}
 
 	StopUsageSettlementScheduler()
@@ -163,24 +176,71 @@ func TestGlobalUsageSettlementSchedulerWaitsForPanicRecoveryShutdown(t *testing.
 	usageSettlementSchedulerMu.Lock()
 	active := globalUsageSettlementScheduler
 	usageSettlementSchedulerMu.Unlock()
-	require.Same(t, scheduler, active, "start must not replace a supervisor that is stopping after panic")
+	require.Same(t, scheduler, active, "start must not replace a supervisor that is stopping")
 
+	release()
 	select {
 	case <-scheduler.done:
 	case <-time.After(250 * time.Millisecond):
-		t.Fatal("usage settlement scheduler supervisor did not exit after stop during panic recovery")
+		t.Fatal("usage settlement scheduler supervisor did not exit after stop")
 	}
-	require.Equal(t, int32(1), atomic.LoadInt32(&attempts), "stopped panic recovery must not run another settlement cycle")
+	require.Equal(t, int32(1), atomic.LoadInt32(&attempts), "stopped scheduler must not run another settlement cycle")
 
-	StartUsageSettlementScheduler()
-	usageSettlementSchedulerMu.Lock()
-	replacement := globalUsageSettlementScheduler
-	usageSettlementSchedulerMu.Unlock()
-	require.NotNil(t, replacement)
-	require.NotSame(t, scheduler, replacement, "start must create a scheduler after the prior supervisor exits")
-
+	var replacement *UsageSettlementScheduler
+	require.Eventually(t, func() bool {
+		usageSettlementSchedulerMu.Lock()
+		replacement = globalUsageSettlementScheduler
+		usageSettlementSchedulerMu.Unlock()
+		return replacement != nil && replacement != scheduler
+	}, 250*time.Millisecond, time.Millisecond, "queued start must run after the prior supervisor exits")
 	StopUsageSettlementScheduler()
 	stopUsageSettlementSchedulerAndWait(t, replacement)
+}
+
+func TestGlobalUsageSettlementSchedulerSecondStopCancelsQueuedStart(t *testing.T) {
+	runStarted := make(chan struct{}, 1)
+	releaseRun := make(chan struct{})
+	var attempts int32
+	scheduler := newUsageSettlementScheduler(time.Millisecond, time.Hour, func(time.Time) error {
+		if atomic.AddInt32(&attempts, 1) == 1 {
+			runStarted <- struct{}{}
+			<-releaseRun
+		}
+		return nil
+	})
+	registerUsageSettlementSchedulerForTest(t, scheduler)
+	released := false
+	release := func() {
+		if !released {
+			close(releaseRun)
+			released = true
+		}
+	}
+	t.Cleanup(release)
+
+	go scheduler.run()
+	select {
+	case <-runStarted:
+	case <-time.After(250 * time.Millisecond):
+		t.Fatal("usage settlement scheduler did not start during test setup")
+	}
+
+	StopUsageSettlementScheduler()
+	StartUsageSettlementScheduler()
+	StopUsageSettlementScheduler()
+
+	release()
+	select {
+	case <-scheduler.done:
+	case <-time.After(250 * time.Millisecond):
+		t.Fatal("usage settlement scheduler supervisor did not exit after stop")
+	}
+	require.Equal(t, int32(1), atomic.LoadInt32(&attempts), "stopped scheduler must not run another settlement cycle")
+
+	usageSettlementSchedulerMu.Lock()
+	active := globalUsageSettlementScheduler
+	usageSettlementSchedulerMu.Unlock()
+	require.Nil(t, active, "second stop must cancel the queued restart")
 }
 
 func TestRunUsageSettlementOnceSettlesOnlineTimeSessions(t *testing.T) {

@@ -52,8 +52,9 @@ type dueUsageSettlementGroup struct {
 }
 
 var (
-	globalUsageSettlementScheduler *UsageSettlementScheduler
-	usageSettlementSchedulerMu     sync.Mutex
+	globalUsageSettlementScheduler  *UsageSettlementScheduler
+	usageSettlementSchedulerMu      sync.Mutex
+	usageSettlementRestartRequested bool
 )
 
 func newUsageSettlementScheduler(interval, restartBackoff time.Duration, runOnce func(time.Time) error) *UsageSettlementScheduler {
@@ -81,18 +82,25 @@ func newUsageSettlementScheduler(interval, restartBackoff time.Duration, runOnce
 // StartUsageSettlementScheduler starts the background usage settlement task.
 func StartUsageSettlementScheduler() {
 	usageSettlementSchedulerMu.Lock()
-	defer usageSettlementSchedulerMu.Unlock()
+	if globalUsageSettlementScheduler == nil {
+		scheduler := newUsageSettlementScheduler(UsageSettlementCheckInterval, UsageSettlementRestartBackoff, nil)
+		globalUsageSettlementScheduler = scheduler
+		usageSettlementSchedulerMu.Unlock()
 
-	if globalUsageSettlementScheduler != nil {
-		kit.SugaredLogger.Warn("usage settlement scheduler already running")
+		go scheduler.run()
+		kit.SugaredLogger.Infof("usage settlement scheduler started, interval: %v", UsageSettlementCheckInterval)
 		return
 	}
 
-	scheduler := newUsageSettlementScheduler(UsageSettlementCheckInterval, UsageSettlementRestartBackoff, nil)
-	globalUsageSettlementScheduler = scheduler
-
-	go scheduler.run()
-	kit.SugaredLogger.Infof("usage settlement scheduler started, interval: %v", UsageSettlementCheckInterval)
+	select {
+	case <-globalUsageSettlementScheduler.stopChan:
+		usageSettlementRestartRequested = true
+		usageSettlementSchedulerMu.Unlock()
+		kit.SugaredLogger.Info("usage settlement scheduler restart queued until shutdown completes")
+	default:
+		usageSettlementSchedulerMu.Unlock()
+		kit.SugaredLogger.Warn("usage settlement scheduler already running")
+	}
 }
 
 // StopUsageSettlementScheduler stops the background usage settlement task.
@@ -101,8 +109,15 @@ func StopUsageSettlementScheduler() {
 	defer usageSettlementSchedulerMu.Unlock()
 
 	if globalUsageSettlementScheduler != nil {
-		globalUsageSettlementScheduler.stop()
+		select {
+		case <-globalUsageSettlementScheduler.stopChan:
+			usageSettlementRestartRequested = false
+		default:
+			globalUsageSettlementScheduler.stop()
+		}
+		return
 	}
+	usageSettlementRestartRequested = false
 }
 
 func (s *UsageSettlementScheduler) stop() {
@@ -117,12 +132,24 @@ func (s *UsageSettlementScheduler) stop() {
 
 func (s *UsageSettlementScheduler) run() {
 	defer func() {
+		var replacement *UsageSettlementScheduler
+
 		usageSettlementSchedulerMu.Lock()
 		if globalUsageSettlementScheduler == s {
 			globalUsageSettlementScheduler = nil
+			if usageSettlementRestartRequested {
+				usageSettlementRestartRequested = false
+				replacement = newUsageSettlementScheduler(UsageSettlementCheckInterval, UsageSettlementRestartBackoff, nil)
+				globalUsageSettlementScheduler = replacement
+			}
 		}
 		close(s.done)
 		usageSettlementSchedulerMu.Unlock()
+
+		if replacement != nil {
+			go replacement.run()
+			kit.SugaredLogger.Infof("usage settlement scheduler started, interval: %v", UsageSettlementCheckInterval)
+		}
 	}()
 
 	for {
