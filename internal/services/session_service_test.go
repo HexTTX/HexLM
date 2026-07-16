@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -29,6 +30,7 @@ import (
 )
 
 type recordingCache struct {
+	mu      sync.RWMutex
 	deleted []string
 	set     map[string]string
 }
@@ -49,6 +51,9 @@ func heartbeatWriteBackIdle() bool {
 }
 
 func (c *recordingCache) Get(key string) (string, error) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+
 	if c.set != nil {
 		if value, ok := c.set[key]; ok {
 			return value, nil
@@ -58,6 +63,9 @@ func (c *recordingCache) Get(key string) (string, error) {
 }
 
 func (c *recordingCache) Set(key string, value string, _ time.Duration) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
 	if c.set == nil {
 		c.set = make(map[string]string)
 	}
@@ -66,11 +74,54 @@ func (c *recordingCache) Set(key string, value string, _ time.Duration) error {
 }
 
 func (c *recordingCache) Delete(key string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
 	if c.set != nil {
 		delete(c.set, key)
 	}
 	c.deleted = append(c.deleted, key)
 	return nil
+}
+
+func TestRecordingCacheSupportsConcurrentAccess(t *testing.T) {
+	const workers = 8
+	const iterations = 200
+
+	cache := &recordingCache{}
+	start := make(chan struct{})
+	errs := make(chan error, workers)
+	var workersWG sync.WaitGroup
+
+	for worker := 0; worker < workers; worker++ {
+		workersWG.Add(1)
+		go func(worker int) {
+			defer workersWG.Done()
+			<-start
+
+			for iteration := 0; iteration < iterations; iteration++ {
+				key := fmt.Sprintf("session-%d", iteration%4)
+				if err := cache.Set(key, fmt.Sprintf("worker-%d", worker), time.Minute); err != nil {
+					errs <- err
+					return
+				}
+				_, _ = cache.Get(key)
+				if err := cache.Delete(key); err != nil {
+					errs <- err
+					return
+				}
+			}
+		}(worker)
+	}
+
+	close(start)
+	workersWG.Wait()
+	close(errs)
+
+	for err := range errs {
+		require.NoError(t, err)
+	}
+	require.Len(t, cache.deleted, workers*iterations)
 }
 
 func setupSessionServiceTestDB(t *testing.T) *gorm.DB {
