@@ -130,6 +130,16 @@ func RecordHeartbeatDiagnostic(stage HeartbeatDiagnosticStage, reason HeartbeatD
 	}
 }
 
+// IsKnownHeartbeatDiagnostic reports whether a stage/reason pair has a fixed diagnostic label.
+func IsKnownHeartbeatDiagnostic(stage HeartbeatDiagnosticStage, reason HeartbeatDiagnosticReason) bool {
+	for _, definition := range heartbeatDiagnosticDefinitions {
+		if definition.stage == stage && definition.reason == reason {
+			return true
+		}
+	}
+	return false
+}
+
 // GetHeartbeatDiagnosticsSnapshot returns a copy of the aggregated diagnostics.
 func GetHeartbeatDiagnosticsSnapshot() HeartbeatDiagnosticsSnapshot {
 	heartbeatDiagnosticMu.RLock()

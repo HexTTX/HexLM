@@ -19,6 +19,8 @@ import (
 )
 
 func TestHeartbeatClientAuthTimestampFailureRecordsSanitizedWarning(t *testing.T) {
+	resetHeartbeatDiagnosticLogLimiterForTest()
+	t.Cleanup(resetHeartbeatDiagnosticLogLimiterForTest)
 	db := setupClientAuthMiddlewareTest(t)
 	require.NoError(t, db.Create(&models.App{
 		AppID:          "heartbeat-client-auth",
@@ -54,23 +56,67 @@ func TestHeartbeatClientAuthTimestampFailureRecordsSanitizedWarning(t *testing.T
 	require.Equal(t, zapcore.WarnLevel, entry.Level)
 	require.Equal(t, "heartbeat request failed", entry.Message)
 	require.Equal(t, map[string]struct{}{
-		"request_id":  {},
-		"route":       {},
-		"stage":       {},
-		"reason":      {},
-		"http_status": {},
+		"request_id":       {},
+		"route":            {},
+		"stage":            {},
+		"reason":           {},
+		"http_status":      {},
+		"suppressed_count": {},
 	}, heartbeatLogFieldKeys(entry.Context))
 	require.Equal(t, "request-heartbeat-client-auth", heartbeatLogFieldString(entry.Context, "request_id"))
 	require.Equal(t, "/client/heartbeat", heartbeatLogFieldString(entry.Context, "route"))
 	require.Equal(t, "client_auth", heartbeatLogFieldString(entry.Context, "stage"))
 	require.Equal(t, "timestamp", heartbeatLogFieldString(entry.Context, "reason"))
 	require.EqualValues(t, http.StatusUnauthorized, heartbeatLogFieldInt(entry.Context, "http_status"))
+	require.Zero(t, heartbeatLogFieldInt(entry.Context, "suppressed_count"))
 	for _, forbidden := range []string{"nonce-must-not-appear", "signature-must-not-appear", "version-must-not-appear", "token-must-not-appear"} {
 		require.NotContains(t, entry.Message, forbidden)
 		for _, field := range entry.Context {
 			require.NotContains(t, field.String, forbidden)
 		}
 	}
+}
+
+func TestHeartbeatFailureWarningRateLimitPreservesDiagnostics(t *testing.T) {
+	resetHeartbeatDiagnosticLogLimiterForTest()
+	t.Cleanup(resetHeartbeatDiagnosticLogLimiterForTest)
+	logs := withObservedHeartbeatLogger(t)
+	now := time.Date(2026, 7, 17, 12, 0, 0, 0, time.UTC)
+	heartbeatDiagnosticLogNow = func() time.Time { return now }
+
+	before := kit.GetHeartbeatDiagnosticsSnapshot()
+	router := gin.New()
+	router.POST("/client/heartbeat", func(c *gin.Context) {
+		reason := kit.HeartbeatDiagnosticReasonClientAuthTimestamp
+		if c.Query("reason") == "nonce" {
+			reason = kit.HeartbeatDiagnosticReasonClientAuthNonce
+		}
+		recordHeartbeatDiagnosticFailure(c, kit.HeartbeatDiagnosticStageClientAuth, reason, http.StatusUnauthorized)
+		c.Status(http.StatusUnauthorized)
+	})
+
+	serve := func(reason string) {
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/client/heartbeat?reason="+reason, nil))
+		require.Equal(t, http.StatusUnauthorized, rec.Code)
+	}
+	serve("timestamp")
+	serve("timestamp")
+	serve("timestamp")
+	serve("nonce")
+	serve("nonce")
+
+	after := kit.GetHeartbeatDiagnosticsSnapshot()
+	require.EqualValues(t, 5, after.Total-before.Total)
+	require.EqualValues(t, 3, after.ByReason[kit.HeartbeatDiagnosticReasonClientAuthTimestamp]-before.ByReason[kit.HeartbeatDiagnosticReasonClientAuthTimestamp])
+	require.EqualValues(t, 2, after.ByReason[kit.HeartbeatDiagnosticReasonClientAuthNonce]-before.ByReason[kit.HeartbeatDiagnosticReasonClientAuthNonce])
+	require.Len(t, logs.All(), 2)
+
+	now = now.Add(heartbeatDiagnosticLogInterval)
+	serve("timestamp")
+	entries := logs.All()
+	require.Len(t, entries, 3)
+	require.EqualValues(t, 2, heartbeatLogFieldInt(entries[2].Context, "suppressed_count"))
 }
 
 func TestHeartbeatSessionAuthMissingTokenRecordsInvalidSession(t *testing.T) {
@@ -113,6 +159,13 @@ func withObservedHeartbeatLogger(t *testing.T) *observer.ObservedLogs {
 		kit.SugaredLogger = oldSugaredLogger
 	})
 	return logs
+}
+
+func resetHeartbeatDiagnosticLogLimiterForTest() {
+	heartbeatDiagnosticLogMu.Lock()
+	defer heartbeatDiagnosticLogMu.Unlock()
+	heartbeatDiagnosticLogState = make(map[heartbeatDiagnosticLogKey]heartbeatDiagnosticLogEntry)
+	heartbeatDiagnosticLogNow = time.Now
 }
 
 func heartbeatLogFieldKeys(fields []zap.Field) map[string]struct{} {

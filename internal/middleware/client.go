@@ -1548,13 +1548,16 @@ func recordHeartbeatDiagnosticFailure(c *gin.Context, stage kit.HeartbeatDiagnos
 		return
 	}
 	kit.RecordHeartbeatDiagnostic(stage, reason)
-	kit.Logger.Warn("heartbeat request failed",
-		zap.String("request_id", GetRequestID(c)),
-		zap.String("route", c.FullPath()),
-		zap.String("stage", string(stage)),
-		zap.String("reason", string(reason)),
-		zap.Int("http_status", status),
-	)
+	if allowed, suppressed := allowHeartbeatDiagnosticWarning(stage, reason); allowed {
+		kit.Logger.Warn("heartbeat request failed",
+			zap.String("request_id", GetRequestID(c)),
+			zap.String("route", c.FullPath()),
+			zap.String("stage", string(stage)),
+			zap.String("reason", string(reason)),
+			zap.Int("http_status", status),
+			zap.Int64("suppressed_count", suppressed),
+		)
+	}
 }
 
 func recordHeartbeatClientAuthQuickReject(c *gin.Context, message string) {
