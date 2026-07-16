@@ -66,7 +66,7 @@ target_include_directories(xlm_runtime_tests
 target_compile_definitions(xlm_runtime_tests PRIVATE XLM_STATIC_LIB)
 
 # Tests link against static lib to avoid needing the DLL at test time
-target_link_libraries(xlm_runtime_tests PRIVATE xlm_runtime_static winhttp bcrypt)
+target_link_libraries(xlm_runtime_tests PRIVATE xlm_runtime_static winhttp bcrypt ws2_32)
 add_test(NAME xlm_runtime_tests COMMAND xlm_runtime_tests)
 
 # === 控制台示例 ===

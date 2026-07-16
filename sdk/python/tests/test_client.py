@@ -135,6 +135,27 @@ def test_get_config_uses_get_and_version_id():
         client_mod.get_json = old_get
         client_mod.post_json = old_post
 
+def test_get_config_validates_v1_signature_before_adopting_crypto_config():
+    import xlm_runtime.client as client_mod
+    class Resp:
+        status_code = 200
+        headers = {}
+        body = '{"code":100,"message":"ok","data":{"encryption_mode":"dynamic","consult_key":"X25519-public+/=","billing_mode":"points","config_signature":"ce6e828c7d5f8296f893ed9a38a11def16ddf6c2e458a86316b3928a06fee5ee"}}'
+    old_get = client_mod.get_json
+    client_mod.get_json = lambda *args: Resp()
+    try:
+        client = XlmClient(XlmConfig(base_url="http://x", app_id="a", device_id="d", encryption_mode="plain", consult_key="original", version_key="v1-fixed-secret"))
+        assert client.get_config() == 0
+        assert client._enc_mode == "dynamic"
+        assert client._consult_key.get() == "X25519-public+/="
+
+        Resp.body = '{"code":100,"message":"ok","data":{"encryption_mode":"dynamic","consult_key":"tampered","billing_mode":"points","config_signature":"ce6e828c7d5f8296f893ed9a38a11def16ddf6c2e458a86316b3928a06fee5ee"}}'
+        assert client.get_config() == 1
+        assert client._enc_mode == "dynamic"
+        assert client._consult_key.get() == "X25519-public+/="
+    finally:
+        client_mod.get_json = old_get
+
 
 def test_get_config_coalesces_concurrent_calls():
     import xlm_runtime.client as client_mod

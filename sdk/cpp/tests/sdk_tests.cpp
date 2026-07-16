@@ -1,20 +1,29 @@
+#include <winsock2.h>
+#include <ws2tcpip.h>
+
+#include <atomic>
+#include <cassert>
+#include <chrono>
+#include <cstdlib>
+#include <cstring>
+#include <iostream>
+#include <map>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <utility>
+#include <vector>
+
 #include "xlm/xlm_runtime.h"
+#define private public
 #include "client.hpp"
+#undef private
 #include "dynamic_crypto.hpp"
 #include "json_utils.hpp"
 #include "lightweight_crypto.hpp"
 #include "nonce.hpp"
 #include "sign.hpp"
 #include "static_crypto.hpp"
-
-#include <cassert>
-#include <atomic>
-#include <chrono>
-#include <cstdlib>
-#include <cstring>
-#include <iostream>
-#include <string>
-#include <thread>
 
 #undef assert
 #define assert(condition)                                                                                              \
@@ -36,6 +45,56 @@ struct HeartbeatCallbackCapture {
 struct StopHeartbeatFromCallbackCapture {
     XLM_ClientHandle client = nullptr;
     std::atomic<int> calls{0};
+};
+
+class LocalConfigServer {
+public:
+    explicit LocalConfigServer(std::vector<std::string> bodies) : bodies_(std::move(bodies)) {
+        assert(!bodies_.empty());
+        WSADATA data{};
+        assert(WSAStartup(MAKEWORD(2, 2), &data) == 0);
+        listener_ = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+        assert(listener_ != INVALID_SOCKET);
+        sockaddr_in address{};
+        address.sin_family = AF_INET;
+        address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        assert(bind(listener_, reinterpret_cast<sockaddr*>(&address), sizeof(address)) == 0);
+        int length = sizeof(address);
+        assert(getsockname(listener_, reinterpret_cast<sockaddr*>(&address), &length) == 0);
+        port_ = ntohs(address.sin_port);
+        assert(listen(listener_, static_cast<int>(bodies_.size())) == 0);
+        worker_ = std::thread([this] {
+            for (const std::string& body : bodies_) {
+                SOCKET client = accept(listener_, nullptr, nullptr);
+                assert(client != INVALID_SOCKET);
+                char request[4096]{};
+                assert(recv(client, request, sizeof(request), 0) > 0);
+                const std::string response = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: " + std::to_string(body.size()) + "\r\nConnection: close\r\n\r\n" + body;
+                const int response_size = static_cast<int>(response.size());
+                int sent = 0;
+                while (sent < response_size) {
+                    const int written = send(client, response.data() + sent, response_size - sent, 0);
+                    assert(written > 0);
+                    sent += written;
+                }
+                closesocket(client);
+            }
+        });
+    }
+
+    ~LocalConfigServer() {
+        if (worker_.joinable()) worker_.join();
+        closesocket(listener_);
+        WSACleanup();
+    }
+
+    std::string base_url() const { return "http://127.0.0.1:" + std::to_string(port_); }
+
+private:
+    SOCKET listener_ = INVALID_SOCKET;
+    std::thread worker_;
+    std::vector<std::string> bodies_;
+    unsigned short port_ = 0;
 };
 
 void capture_heartbeat_callback(XLM_Result result, const XLM_HeartbeatStatus* status, const XLM_ErrorInfo* error, void* user_data) {
@@ -632,6 +691,26 @@ void test_get_config_parses_crypto_params() {
     assert(xlm::json_get_string(body, "data.version_key") == "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=");
 }
 
+void test_get_config_validates_v1_signature_before_adopting_config() {
+    const std::string valid = R"({"code":100,"message":"ok","data":{"encryption_mode":"dynamic","consult_key":"X25519-public+/=","billing_mode":"points","config_signature":"ce6e828c7d5f8296f893ed9a38a11def16ddf6c2e458a86316b3928a06fee5ee"}})";
+    const std::string tampered = R"({"code":100,"message":"ok","data":{"encryption_mode":"dynamic","consult_key":"tampered","billing_mode":"points","config_signature":"ce6e828c7d5f8296f893ed9a38a11def16ddf6c2e458a86316b3928a06fee5ee"}})";
+    LocalConfigServer server({valid, tampered});
+    const std::string base_url = server.base_url();
+    XLM_Config config{};
+    config.base_url = base_url.c_str();
+    config.app_id = "app";
+    config.device_id = "device";
+    config.version_key = "v1-fixed-secret";
+    xlm::Client client(config);
+    assert(client.get_config() == XLM_OK);
+    assert(client.encryption_mode_ == "dynamic");
+    assert(client.consult_key_store_.get() == "X25519-public+/=");
+
+    assert(client.get_config() == XLM_ERROR_INVALID_ARGUMENT);
+    assert(client.encryption_mode_ == "dynamic");
+    assert(client.consult_key_store_.get() == "X25519-public+/=");
+}
+
 void test_authorize_rejects_invalid_action() {
     XLM_Config config{};
     config.base_url = "http://localhost:8000";
@@ -776,6 +855,7 @@ void test_hmac_sha256_empty_key_returns_hash() {
 int main() {
     test_create_accepts_config_without_encryption_params();
     test_get_config_parses_crypto_params();
+    test_get_config_validates_v1_signature_before_adopting_config();
     test_authorize_rejects_invalid_action();
     test_authorize_feature_requires_feature_code();
     test_ping_rejects_null_client();
