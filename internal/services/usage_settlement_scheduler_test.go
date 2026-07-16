@@ -133,7 +133,11 @@ func TestGlobalUsageSettlementSchedulerWaitsForPanicRecoveryShutdown(t *testing.
 	})
 
 	usageSettlementSchedulerMu.Lock()
-	require.Nil(t, globalUsageSettlementScheduler)
+	existing := globalUsageSettlementScheduler
+	usageSettlementSchedulerMu.Unlock()
+	require.Nil(t, existing)
+
+	usageSettlementSchedulerMu.Lock()
 	globalUsageSettlementScheduler = scheduler
 	usageSettlementSchedulerMu.Unlock()
 	t.Cleanup(func() {
