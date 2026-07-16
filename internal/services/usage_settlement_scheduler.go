@@ -23,11 +23,9 @@ const (
 
 // UsageSettlementScheduler runs time-usage settlement outside the heartbeat hot path.
 type UsageSettlementScheduler struct {
-	stopChan chan struct{}
-	stopOnce sync.Once
-	done     chan struct{}
-	// onDoneClosed runs with usageSettlementSchedulerMu held after done is closed.
-	onDoneClosed   func()
+	stopChan       chan struct{}
+	stopOnce       sync.Once
+	done           chan struct{}
 	interval       time.Duration
 	restartBackoff time.Duration
 	runOnce        func(time.Time) error
@@ -142,9 +140,6 @@ func (s *UsageSettlementScheduler) run() {
 			globalUsageSettlementScheduler = nil
 		}
 		close(s.done)
-		if s.onDoneClosed != nil {
-			s.onDoneClosed()
-		}
 		if isGlobalScheduler && usageSettlementRestartRequested {
 			usageSettlementRestartRequested = false
 			replacement = newUsageSettlementScheduler(UsageSettlementCheckInterval, UsageSettlementRestartBackoff, nil)
@@ -193,6 +188,11 @@ func (s *UsageSettlementScheduler) runSchedulingCycle(ticker *time.Ticker) (pani
 	for {
 		select {
 		case <-ticker.C:
+			select {
+			case <-s.stopChan:
+				return
+			default:
+			}
 			if err := s.runOnce(time.Now()); err != nil {
 				kit.SugaredLogger.Errorf("failed to run usage settlement: %v", err)
 			}
