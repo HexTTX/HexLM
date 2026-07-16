@@ -62,43 +62,26 @@ func TestReadLinuxMemInfoFromPathsFallsBackWhenCgroupIsUnlimited(t *testing.T) {
 	require.Equal(t, 25.0, info.UsedPercent)
 }
 
-func TestGetSystemMetricsUsesCachedLinuxMemInfoPointer(t *testing.T) {
-	oldIsLinux := isLinux
-	oldCachedCPU := cachedCPUPercent
-	var oldCachedMem interface{}
-	metricsMutex.RLock()
-	oldCachedMem = cachedMemInfo
-	metricsMutex.RUnlock()
-	t.Cleanup(func() {
-		isLinux = oldIsLinux
-		metricsMutex.Lock()
-		cachedCPUPercent = oldCachedCPU
-		cachedMemInfo = oldCachedMem
-		metricsMutex.Unlock()
-	})
-
-	isLinux = true
-	metricsMutex.Lock()
-	cachedCPUPercent = 12
-	cachedMemInfo = &LinuxMemInfo{
+func TestLinuxMemoryMetricUsesCgroupSnapshot(t *testing.T) {
+	metrics := appendLinuxMemoryMetric([]SystemMetric{{ID: "cpu"}}, true, &LinuxMemInfo{
 		MemTotal:     1073741824,
 		MemUsed:      268435456,
 		MemAvailable: 805306368,
 		UsedPercent:  25,
-	}
-	metricsMutex.Unlock()
+	}, 12.5)
 
-	metrics := getSystemMetrics()
-
-	var memoryMetric *SystemMetric
-	for i := range metrics {
-		if metrics[i].ID == "memory" {
-			memoryMetric = &metrics[i]
-			break
-		}
-	}
-	require.NotNil(t, memoryMetric)
+	require.Len(t, metrics, 2)
+	memoryMetric := metrics[1]
+	require.Equal(t, "memory", memoryMetric.ID)
 	require.Equal(t, "1GB", memoryMetric.Total)
 	require.Equal(t, "256.0MB", memoryMetric.Used)
 	require.Equal(t, 25.0, memoryMetric.Value)
+	require.Equal(t, 12.5, memoryMetric.ProcessValue)
+}
+
+func TestLinuxMemoryMetricSkipsNonLinuxOrMissingSnapshot(t *testing.T) {
+	metrics := []SystemMetric{{ID: "cpu"}}
+
+	require.Equal(t, metrics, appendLinuxMemoryMetric(metrics, false, &LinuxMemInfo{}, 0))
+	require.Equal(t, metrics, appendLinuxMemoryMetric(metrics, true, nil, 0))
 }

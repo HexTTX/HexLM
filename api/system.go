@@ -68,7 +68,7 @@ var (
 // 缓存的系统指标（后台定时更新，避免请求时阻塞，确保 API 响应 <50ms）
 var (
 	cachedCPUPercent float64
-	cachedMemInfo    interface{} // 平台特定的内存信息
+	cachedMemInfo    *LinuxMemInfo
 	metricsMutex     sync.RWMutex
 )
 
@@ -119,9 +119,11 @@ func init() {
 				}
 				// 同时更新 Linux 内存缓存
 				if memInfo, e := readLinuxMemInfo(); e == nil {
-					metricsMutex.Lock()
-					cachedMemInfo = memInfo
-					metricsMutex.Unlock()
+					if linuxMemInfo, ok := any(memInfo).(*LinuxMemInfo); ok {
+						metricsMutex.Lock()
+						cachedMemInfo = linuxMemInfo
+						metricsMutex.Unlock()
+					}
 				}
 				// getLinuxCPUUsage 内部已 sleep 1 秒，无需额外等待
 			} else {
@@ -349,29 +351,7 @@ func getSystemMetrics() []SystemMetric {
 		Unit:         "%",
 	})
 
-	// 内存使用率（Total 四舍五入到整数 GB，与系统显示对齐）
-	if isLinux && linuxMem != nil {
-		// Linux: 使用 /proc/meminfo 的精确数据
-		var memInfo *LinuxMemInfo
-		switch mem := linuxMem.(type) {
-		case *LinuxMemInfo:
-			memInfo = mem
-		case LinuxMemInfo:
-			memInfo = &mem
-		}
-		if memInfo != nil {
-			metrics = append(metrics, SystemMetric{
-				ID:           "memory",
-				Name:         "内存",
-				Value:        round2(memInfo.UsedPercent),
-				ProcessValue: round2(procMemPercent),
-				Used:         formatBytes(memInfo.MemUsed),
-				Total:        formatBytesRound(memInfo.MemTotal),
-				Max:          100,
-				Unit:         "%",
-			})
-		}
-	}
+	metrics = appendLinuxMemoryMetric(metrics, isLinux, linuxMem, procMemPercent)
 
 	// 如果 Linux 内存信息获取失败，或非 Linux 平台，使用 gopsutil 作为后备
 	if len(metrics) < 2 {
@@ -422,6 +402,23 @@ func getSystemMetrics() []SystemMetric {
 	})
 
 	return metrics
+}
+
+func appendLinuxMemoryMetric(metrics []SystemMetric, linux bool, memInfo *LinuxMemInfo, processMemoryPercent float64) []SystemMetric {
+	if !linux || memInfo == nil {
+		return metrics
+	}
+
+	return append(metrics, SystemMetric{
+		ID:           "memory",
+		Name:         "内存",
+		Value:        round2(memInfo.UsedPercent),
+		ProcessValue: round2(processMemoryPercent),
+		Used:         formatBytes(memInfo.MemUsed),
+		Total:        formatBytesRound(memInfo.MemTotal),
+		Max:          100,
+		Unit:         "%",
+	})
 }
 
 // formatBytes 格式化字节数为人类可读格式
