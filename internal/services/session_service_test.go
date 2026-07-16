@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -762,6 +763,94 @@ func TestHeartbeatWriteBackDropsPersistentFailuresAfterBoundedAttempts(t *testin
 	require.LessOrEqual(t, attempts.Load(), int32(5))
 	after := kit.GetHeartbeatDiagnosticsSnapshot()
 	require.EqualValues(t, 1, after.ByReason[kit.HeartbeatDiagnosticReasonHandlerPersistenceFlushDropped]-before.ByReason[kit.HeartbeatDiagnosticReasonHandlerPersistenceFlushDropped])
+}
+
+func TestHeartbeatWriteBackDoesNotMarkCancelledSessionAsPersisted(t *testing.T) {
+	db := setupSessionServiceTestDB(t)
+	require.Eventually(t, heartbeatWriteBackIdle, 2*time.Second, 10*time.Millisecond)
+	cache := &recordingCache{}
+	core.Cache = cache
+
+	session := &models.Session{
+		SessionID:    "session-heartbeat-cancelled-write",
+		SessionToken: "token-heartbeat-cancelled-write",
+		Status:       models.SessionStatusOffline,
+	}
+	before := kit.GetHeartbeatDiagnosticsSnapshot()
+	require.True(t, deferHeartbeatPersistence(db, session, time.Now().UTC()))
+	require.Eventually(t, heartbeatWriteBackIdle, time.Second, 10*time.Millisecond)
+
+	_, persistedErr := heartbeatPersistedAt(session)
+	require.Error(t, persistedErr)
+	after := kit.GetHeartbeatDiagnosticsSnapshot()
+	require.Zero(t, after.ByReason[kit.HeartbeatDiagnosticReasonHandlerPersistenceFlushOK]-before.ByReason[kit.HeartbeatDiagnosticReasonHandlerPersistenceFlushOK])
+}
+
+func TestProcessHeartbeatQueuesDirectPersistenceFailure(t *testing.T) {
+	db := setupSessionServiceTestDB(t)
+	require.Eventually(t, heartbeatWriteBackIdle, 2*time.Second, 10*time.Millisecond)
+	service := NewSessionService(db)
+	now := time.Now().UTC()
+	app := &models.App{AppID: "app-heartbeat-direct-failure", BillingMode: "points", HeartbeatInterval: 60}
+	user := &models.LicenseUser{UserID: "user-heartbeat-direct-failure", AppID: app.AppID, Username: "heartbeat_direct_failure", Status: models.UserStatusActive, BalancePoints: 10}
+	session := &models.Session{SessionID: "session-heartbeat-direct-failure", AppID: app.AppID, UserID: user.UserID, SessionToken: "token-heartbeat-direct-failure", Status: models.SessionStatusOnline, LastHeartbeatAt: now.Add(-3 * time.Minute)}
+	require.NoError(t, db.Create(user).Error)
+	require.NoError(t, db.Create(session).Error)
+
+	var updates atomic.Int32
+	require.NoError(t, db.Callback().Update().Before("gorm:update").Register(t.Name(), func(tx *gorm.DB) {
+		if tx.Statement != nil && tx.Statement.Table == "sessions" && updates.Add(1) == 1 {
+			_ = tx.AddError(errors.New("direct heartbeat write failed"))
+		}
+	}))
+
+	_, err := service.ProcessHeartbeat(app, session, user, "10.0.0.20", now)
+	require.NoError(t, err)
+	require.Eventually(t, func() bool {
+		var stored models.Session
+		if db.Where("session_id = ?", session.SessionID).First(&stored).Error != nil {
+			return false
+		}
+		return stored.LastHeartbeatAt.Equal(now)
+	}, time.Second, 10*time.Millisecond)
+	require.GreaterOrEqual(t, updates.Load(), int32(2))
+}
+
+func TestProcessHeartbeatRejectsFullDeferredPersistenceQueueWithoutRefreshingCache(t *testing.T) {
+	db := setupSessionServiceTestDB(t)
+	require.Eventually(t, heartbeatWriteBackIdle, 2*time.Second, 10*time.Millisecond)
+	oldConfig := config.ConfigData
+	config.ConfigData = config.DefaultConfig()
+	t.Cleanup(func() { config.ConfigData = oldConfig })
+	cache := &recordingCache{}
+	core.Cache = cache
+	service := NewSessionService(db)
+	now := time.Now().UTC()
+	app := &models.App{AppID: "app-heartbeat-queue-full", BillingMode: "points", HeartbeatInterval: 60}
+	user := &models.LicenseUser{UserID: "user-heartbeat-queue-full", AppID: app.AppID, Username: "heartbeat_queue_full", Status: models.UserStatusActive, BalancePoints: 10}
+	session := &models.Session{SessionID: "session-heartbeat-queue-full", AppID: app.AppID, UserID: user.UserID, SessionToken: "token-heartbeat-queue-full", Status: models.SessionStatusOnline, LastHeartbeatAt: now.Add(-3 * time.Minute)}
+	require.NoError(t, db.Create(user).Error)
+	require.NoError(t, db.Create(session).Error)
+
+	buffer := &globalHeartbeatWriteBack
+	buffer.mu.Lock()
+	for index := 0; index < heartbeatWriteBackCapacity; index++ {
+		buffer.pending[fmt.Sprintf("pending-heartbeat-%d", index)] = pendingHeartbeatWrite{}
+	}
+	buffer.mu.Unlock()
+	t.Cleanup(func() {
+		buffer.mu.Lock()
+		buffer.pending = make(map[string]pendingHeartbeatWrite)
+		buffer.mu.Unlock()
+	})
+
+	release, acquired := kit.TryAcquireSQLiteWriteAdmission()
+	require.True(t, acquired)
+	defer release()
+
+	_, err := service.ProcessHeartbeat(app, session, user, "10.0.0.21", now)
+	require.ErrorIs(t, err, ErrHeartbeatPersistenceBackpressure)
+	require.Empty(t, cache.set)
 }
 
 func TestLogoutDiscardsDeferredHeartbeatPersistence(t *testing.T) {

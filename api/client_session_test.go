@@ -121,6 +121,28 @@ func TestClientHeartbeatDoesNotUseDeductErrorCode(t *testing.T) {
 	assertHandlerDoesNotCall(t, "ClientHeartbeat", "DeductFailed")
 }
 
+func TestClientHeartbeatMapsPersistenceBackpressureToServiceUnavailable(t *testing.T) {
+	source, err := os.ReadFile("client_session.go")
+	require.NoError(t, err)
+
+	fileSet := token.NewFileSet()
+	file, err := parser.ParseFile(fileSet, "client_session.go", source, 0)
+	require.NoError(t, err)
+	for _, decl := range file.Decls {
+		fn, ok := decl.(*ast.FuncDecl)
+		if !ok || fn.Name.Name != "ClientHeartbeat" {
+			continue
+		}
+		start := fileSet.Position(fn.Pos()).Offset
+		end := fileSet.Position(fn.End()).Offset
+		body := string(source[start:end])
+		require.Contains(t, body, "ErrHeartbeatPersistenceBackpressure")
+		require.Contains(t, body, "http.StatusServiceUnavailable")
+		return
+	}
+	require.Fail(t, "ClientHeartbeat function not found")
+}
+
 func TestHighFrequencySessionHandlersCallRateLimit(t *testing.T) {
 	assertHandlerCallsRateLimit(t, "ClientHeartbeat")
 	assertHandlerCallsRateLimit(t, "ClientVerify")

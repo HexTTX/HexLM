@@ -25,6 +25,14 @@ type pendingHeartbeatWrite struct {
 	at        time.Time
 }
 
+type heartbeatWriteBackResult uint8
+
+const (
+	heartbeatWriteBackResultFailed heartbeatWriteBackResult = iota
+	heartbeatWriteBackResultPersisted
+	heartbeatWriteBackResultCancelled
+)
+
 type heartbeatWriteBack struct {
 	mu       sync.Mutex
 	pending  map[string]pendingHeartbeatWrite
@@ -112,43 +120,50 @@ func (b *heartbeatWriteBack) run() {
 		if !ok {
 			return
 		}
-		if !b.flush(write) {
+		switch b.flush(write) {
+		case heartbeatWriteBackResultPersisted:
+			recordHeartbeatPersistedForSessionID(write.sessionID, write.at)
+			b.complete(write)
+			kit.RecordHeartbeatDiagnostic(kit.HeartbeatDiagnosticStageHandler, kit.HeartbeatDiagnosticReasonHandlerPersistenceFlushOK)
+		case heartbeatWriteBackResultCancelled:
+			b.complete(write)
+			kit.RecordHeartbeatDiagnostic(kit.HeartbeatDiagnosticStageHandler, kit.HeartbeatDiagnosticReasonHandlerPersistenceFlushCancelled)
+		default:
 			if b.complete(write) {
 				kit.RecordHeartbeatDiagnostic(kit.HeartbeatDiagnosticStageHandler, kit.HeartbeatDiagnosticReasonHandlerPersistenceFlushDropped)
 			}
-			continue
 		}
-		recordHeartbeatPersistedForSessionID(write.sessionID, write.at)
-		b.complete(write)
-		kit.RecordHeartbeatDiagnostic(kit.HeartbeatDiagnosticStageHandler, kit.HeartbeatDiagnosticReasonHandlerPersistenceFlushOK)
 	}
 }
 
-func (b *heartbeatWriteBack) flush(write pendingHeartbeatWrite) bool {
+func (b *heartbeatWriteBack) flush(write pendingHeartbeatWrite) heartbeatWriteBackResult {
 	for attempt := 0; attempt < heartbeatWriteBackMaxAttempts; attempt++ {
 		ctx, stopping := b.currentRunContext()
 		if stopping {
-			return false
+			return heartbeatWriteBackResultFailed
 		}
 		release, acquired := kit.TryAcquireSQLiteWriteAdmission()
 		if acquired {
-			err := write.db.WithContext(ctx).Model(&models.Session{}).Where("session_id = ? AND status = ?", write.sessionID, models.SessionStatusOnline).Updates(map[string]interface{}{
+			result := write.db.WithContext(ctx).Model(&models.Session{}).Where("session_id = ? AND status = ?", write.sessionID, models.SessionStatusOnline).Updates(map[string]interface{}{
 				"last_heartbeat_at": write.at,
 				"ip":                write.ip,
-			}).Error
+			})
 			release()
-			if err == nil {
-				return true
+			if result.Error == nil && result.RowsAffected == 1 {
+				return heartbeatWriteBackResultPersisted
+			}
+			if result.Error == nil {
+				return heartbeatWriteBackResultCancelled
 			}
 			kit.RecordHeartbeatDiagnostic(kit.HeartbeatDiagnosticStageHandler, kit.HeartbeatDiagnosticReasonHandlerPersistenceFlushError)
 		}
 		if attempt+1 < heartbeatWriteBackMaxAttempts {
 			if !b.waitForRetry(heartbeatWriteBackInitialRetryDelay << attempt) {
-				return false
+				return heartbeatWriteBackResultFailed
 			}
 		}
 	}
-	return false
+	return heartbeatWriteBackResultFailed
 }
 
 func discardDeferredHeartbeatPersistence(token string) {

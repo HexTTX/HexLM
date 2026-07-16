@@ -1,12 +1,14 @@
 package api
 
 import (
+	"errors"
 	"net/http"
 	"time"
 
 	"hexlm/database/models"
 	"hexlm/internal/kit"
 	"hexlm/internal/middleware"
+	"hexlm/internal/services"
 
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
@@ -36,6 +38,10 @@ func ClientHeartbeat(c *gin.Context) {
 
 	heartbeat, err := serviceProvider().Session().ProcessHeartbeat(app, session, user, c.ClientIP(), time.Now())
 	if err != nil {
+		if errors.Is(err, services.ErrHeartbeatPersistenceBackpressure) {
+			kit.Error(c, http.StatusServiceUnavailable, "SQLite 写入繁忙，请稍后重试")
+			return
+		}
 		kit.SystemError(c)
 		return
 	}

@@ -19,8 +19,9 @@ import (
 )
 
 var (
-	ErrSessionInsufficientBalance  = errors.New("insufficient balance")
-	ErrSessionUnbindQuotaExhausted = errors.New("unbind quota exhausted")
+	ErrSessionInsufficientBalance       = errors.New("insufficient balance")
+	ErrSessionUnbindQuotaExhausted      = errors.New("unbind quota exhausted")
+	ErrHeartbeatPersistenceBackpressure = errors.New("heartbeat persistence backpressure")
 )
 
 const (
@@ -688,48 +689,64 @@ func (s *SessionService) ProcessHeartbeat(app *models.App, session *models.Sessi
 	}
 
 	previousHeartbeat := session.LastHeartbeatAt
-	session.LastHeartbeatAt = now
-	session.IP = clientIP
-	cacheRefreshErr := core.UpdateSessionCache(session)
+	updatedSession := *session
+	updatedSession.LastHeartbeatAt = now
+	updatedSession.IP = clientIP
+	shouldPersistHeartbeat := s.shouldPersistHeartbeat(app, &updatedSession, previousHeartbeat, now)
+	if shouldPersistHeartbeat {
+		if persistErr := s.persistHeartbeatOrDefer(app, user, &updatedSession, now); persistErr != nil {
+			return result, persistErr
+		}
+	}
+
+	cacheRefreshErr := core.UpdateSessionCache(&updatedSession)
 	if cacheRefreshErr != nil {
 		kit.RecordHeartbeatDiagnostic(kit.HeartbeatDiagnosticStageHandler, kit.HeartbeatDiagnosticReasonHandlerCacheRefreshError)
-	} else {
-		recordHeartbeatFresh(session, now, heartbeatFreshCacheTTL(app))
-	}
-
-	shouldPersistHeartbeat := cacheRefreshErr != nil || s.shouldPersistHeartbeat(app, session, previousHeartbeat, now)
-	if shouldPersistHeartbeat {
-		release, acquired := kit.TryAcquireSQLiteWriteAdmission()
-		if !acquired {
-			enqueued := deferHeartbeatPersistence(s.db, session, now)
-			kit.RecordHeartbeatDiagnostic(kit.HeartbeatDiagnosticStageHandler, kit.HeartbeatDiagnosticReasonHandlerPersistenceDeferred)
-			kit.Logger.Warn("心跳会话持久化因 SQLite 写入繁忙延后",
-				zap.String("session_id", session.SessionID),
-				zap.String("user_id", user.UserID),
-				zap.String("app_id", app.AppID))
-			if !enqueued {
-				kit.Logger.Warn("心跳会话持久化队列已满", zap.String("session_id", session.SessionID), zap.String("app_id", app.AppID))
+		if !shouldPersistHeartbeat {
+			if persistErr := s.persistHeartbeatOrDefer(app, user, &updatedSession, now); persistErr != nil {
+				return result, persistErr
 			}
-			return result, nil
 		}
-		defer release()
-
-		if updateErr := s.db.Model(session).Updates(map[string]interface{}{
-			"last_heartbeat_at": now,
-			"ip":                clientIP,
-		}).Error; updateErr != nil {
-			kit.RecordHeartbeatDiagnostic(kit.HeartbeatDiagnosticStageHandler, kit.HeartbeatDiagnosticReasonHandlerPersistenceError)
-			kit.Logger.Error("心跳会话刷新失败",
-				zap.String("session_id", session.SessionID),
-				zap.String("user_id", user.UserID),
-				zap.String("app_id", app.AppID),
-				zap.Error(updateErr))
-		} else {
-			s.recordHeartbeatPersisted(session, now)
-		}
+	} else {
+		recordHeartbeatFresh(&updatedSession, now, heartbeatFreshCacheTTL(app))
 	}
+
+	*session = updatedSession
 
 	return result, nil
+}
+
+func (s *SessionService) persistHeartbeatOrDefer(app *models.App, user *models.LicenseUser, session *models.Session, now time.Time) error {
+	release, acquired := kit.TryAcquireSQLiteWriteAdmission()
+	if acquired {
+		updateErr := s.db.Model(session).Updates(map[string]interface{}{
+			"last_heartbeat_at": now,
+			"ip":                session.IP,
+		}).Error
+		release()
+		if updateErr == nil {
+			s.recordHeartbeatPersisted(session, now)
+			return nil
+		}
+		kit.RecordHeartbeatDiagnostic(kit.HeartbeatDiagnosticStageHandler, kit.HeartbeatDiagnosticReasonHandlerPersistenceError)
+		kit.Logger.Error("心跳会话刷新失败",
+			zap.String("session_id", session.SessionID),
+			zap.String("user_id", user.UserID),
+			zap.String("app_id", app.AppID),
+			zap.Error(updateErr))
+	}
+
+	enqueued := deferHeartbeatPersistence(s.db, session, now)
+	kit.RecordHeartbeatDiagnostic(kit.HeartbeatDiagnosticStageHandler, kit.HeartbeatDiagnosticReasonHandlerPersistenceDeferred)
+	if enqueued {
+		kit.Logger.Warn("心跳会话持久化进入延后回写",
+			zap.String("session_id", session.SessionID),
+			zap.String("user_id", user.UserID),
+			zap.String("app_id", app.AppID))
+		return nil
+	}
+	kit.Logger.Warn("心跳会话持久化队列不可用", zap.String("session_id", session.SessionID), zap.String("app_id", app.AppID))
+	return ErrHeartbeatPersistenceBackpressure
 }
 
 func (s *SessionService) shouldPersistHeartbeat(app *models.App, session *models.Session, previousHeartbeat, now time.Time) bool {
