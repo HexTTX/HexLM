@@ -121,6 +121,64 @@ func TestUsageSettlementSchedulerStopWaitsForSupervisorExit(t *testing.T) {
 	stopUsageSettlementSchedulerAndWait(t, scheduler)
 }
 
+func TestGlobalUsageSettlementSchedulerWaitsForPanicRecoveryShutdown(t *testing.T) {
+	panicReached := make(chan struct{}, 1)
+	var attempts int32
+	scheduler := newUsageSettlementScheduler(time.Millisecond, time.Hour, func(time.Time) error {
+		if atomic.AddInt32(&attempts, 1) == 1 {
+			panicReached <- struct{}{}
+			panic("settlement panic")
+		}
+		return nil
+	})
+
+	usageSettlementSchedulerMu.Lock()
+	require.Nil(t, globalUsageSettlementScheduler)
+	globalUsageSettlementScheduler = scheduler
+	usageSettlementSchedulerMu.Unlock()
+	t.Cleanup(func() {
+		StopUsageSettlementScheduler()
+		usageSettlementSchedulerMu.Lock()
+		active := globalUsageSettlementScheduler
+		usageSettlementSchedulerMu.Unlock()
+		if active != nil {
+			stopUsageSettlementSchedulerAndWait(t, active)
+		}
+	})
+
+	go scheduler.run()
+	select {
+	case <-panicReached:
+	case <-time.After(250 * time.Millisecond):
+		t.Fatal("usage settlement scheduler did not panic during test setup")
+	}
+
+	StopUsageSettlementScheduler()
+	StartUsageSettlementScheduler()
+
+	usageSettlementSchedulerMu.Lock()
+	active := globalUsageSettlementScheduler
+	usageSettlementSchedulerMu.Unlock()
+	require.Same(t, scheduler, active, "start must not replace a supervisor that is stopping after panic")
+
+	select {
+	case <-scheduler.done:
+	case <-time.After(250 * time.Millisecond):
+		t.Fatal("usage settlement scheduler supervisor did not exit after stop during panic recovery")
+	}
+	require.Equal(t, int32(1), atomic.LoadInt32(&attempts), "stopped panic recovery must not run another settlement cycle")
+
+	StartUsageSettlementScheduler()
+	usageSettlementSchedulerMu.Lock()
+	replacement := globalUsageSettlementScheduler
+	usageSettlementSchedulerMu.Unlock()
+	require.NotNil(t, replacement)
+	require.NotSame(t, scheduler, replacement, "start must create a scheduler after the prior supervisor exits")
+
+	StopUsageSettlementScheduler()
+	stopUsageSettlementSchedulerAndWait(t, replacement)
+}
+
 func TestRunUsageSettlementOnceSettlesOnlineTimeSessions(t *testing.T) {
 	db := setupUsageSettlementSchedulerTestDB(t)
 	now := time.Date(2026, 7, 7, 12, 0, 0, 0, time.UTC)
