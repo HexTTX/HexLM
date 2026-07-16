@@ -58,6 +58,6 @@ func registerAgentRoutes(r *gin.Engine) {
 
 	// 系统状态（只读）
 	agentAPI.GET("/system/status", api.GetSystemStatus)
-	agentAPI.GET("/system/metrics", api.GetSystemMetrics)
+	agentAPI.GET("/system/metrics", api.GetAgentSystemMetrics)
 	agentAPI.GET("/system/services", api.GetSystemServices)
 }
