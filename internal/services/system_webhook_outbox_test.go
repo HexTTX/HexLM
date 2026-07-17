@@ -225,7 +225,7 @@ func TestSystemWebhookServiceProcessPendingDeliveriesUpdatesResults(t *testing.T
 	require.Equal(t, 500, storedFailure.ResponseStatus)
 	require.Equal(t, "failed", storedFailure.ResponseBodyExcerpt)
 	require.NotNil(t, storedFailure.NextRetryAt)
-	require.Contains(t, storedFailure.ErrorMessage, ErrWebhookDispatchFailed.Error())
+	require.Equal(t, "渠道服务暂时异常，请稍后重试。", storedFailure.ErrorMessage)
 }
 
 func TestSystemWebhookServiceProcessPendingDeliveriesMarksFailedAfterMaxAttempts(t *testing.T) {
@@ -254,7 +254,7 @@ func TestSystemWebhookServiceProcessPendingDeliveriesMarksFailedAfterMaxAttempts
 	require.Equal(t, models.WebhookDeliveryStatusFailed, stored.Status)
 	require.Equal(t, MaxWebhookDeliveryAttempts, stored.Attempts)
 	require.Nil(t, stored.NextRetryAt)
-	require.Contains(t, stored.ErrorMessage, "still failing")
+	require.Equal(t, "渠道服务暂时异常，请稍后重试。", stored.ErrorMessage)
 }
 
 func TestSystemWebhookServiceProcessPendingDeliveriesUsesChannelRetryLimit(t *testing.T) {

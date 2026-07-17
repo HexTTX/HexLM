@@ -78,7 +78,10 @@ func (d *SystemWebhookDispatcher) Dispatch(channel models.WebhookChannel, event 
 
 	body, err := json.Marshal(payload)
 	if err != nil {
-		return SystemWebhookDispatchResult{}, fmt.Errorf("%w: marshal payload: %v", ErrWebhookDispatchConfig, err)
+		return SystemWebhookDispatchResult{}, newWebhookDispatchError(
+			webhookDispatchErrorKindConfigRequestBuild,
+			fmt.Errorf("%w: marshal payload: %w", ErrWebhookDispatchConfig, err),
+		)
 	}
 	method := http.MethodPost
 	if channel.Provider == models.WebhookProviderMatrix {
@@ -86,7 +89,10 @@ func (d *SystemWebhookDispatcher) Dispatch(channel models.WebhookChannel, event 
 	}
 	req, err := http.NewRequest(method, targetURL, bytes.NewReader(body))
 	if err != nil {
-		return SystemWebhookDispatchResult{}, fmt.Errorf("%w: build request: %v", ErrWebhookDispatchConfig, err)
+		return SystemWebhookDispatchResult{}, newWebhookDispatchError(
+			webhookDispatchErrorKindConfigRequestBuild,
+			fmt.Errorf("%w: build request: %w", ErrWebhookDispatchConfig, err),
+		)
 	}
 	req.Header.Set("Content-Type", "application/json; charset=utf-8")
 	for key, value := range headers {
@@ -95,7 +101,7 @@ func (d *SystemWebhookDispatcher) Dispatch(channel models.WebhookChannel, event 
 
 	resp, err := d.client.Do(req)
 	if err != nil {
-		return SystemWebhookDispatchResult{RequestSummary: requestSummary(req, channel.Provider)}, fmt.Errorf("%w: %v", ErrWebhookDispatchFailed, err)
+		return SystemWebhookDispatchResult{RequestSummary: requestSummary(req, channel.Provider)}, fmt.Errorf("%w: %w", ErrWebhookDispatchFailed, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 
@@ -107,7 +113,10 @@ func (d *SystemWebhookDispatcher) Dispatch(channel models.WebhookChannel, event 
 		ResponseBodyExcerpt: excerpt,
 	}
 	if !result.Success {
-		return result, fmt.Errorf("%w: status %d", ErrWebhookDispatchFailed, resp.StatusCode)
+		return result, newWebhookDispatchError(
+			webhookDispatchErrorKindHTTPStatus,
+			fmt.Errorf("%w: status %d", ErrWebhookDispatchFailed, resp.StatusCode),
+		)
 	}
 	return result, nil
 }
@@ -140,14 +149,14 @@ func buildSystemWebhookRequest(provider, configJSON string, event SystemWebhookE
 	case models.WebhookProviderMatrix:
 		return buildMatrixWebhookRequest(config, event)
 	default:
-		return "", nil, nil, ErrInvalidWebhookProvider
+		return "", nil, nil, newWebhookDispatchError(webhookDispatchErrorKindConfigUnsupportedProvider, ErrInvalidWebhookProvider)
 	}
 }
 
 func buildGenericWebhookRequest(config map[string]interface{}, event SystemWebhookEvent) (string, map[string]interface{}, map[string]string, error) {
 	targetURL := firstConfigString(config, "url", "webhook_url")
 	if targetURL == "" {
-		return "", nil, nil, fmt.Errorf("%w: generic url is required", ErrWebhookDispatchConfig)
+		return "", nil, nil, newWebhookDispatchConfigError(webhookDispatchErrorKindConfigGenericURL, "generic URL required")
 	}
 	return targetURL, map[string]interface{}{
 		"event_type": event.Type,
@@ -168,7 +177,7 @@ func buildTelegramWebhookRequest(config map[string]interface{}, event SystemWebh
 	botToken := firstConfigString(config, "bot_token", "token")
 	chatID := firstConfigString(config, "chat_id")
 	if botToken == "" || chatID == "" {
-		return "", nil, nil, fmt.Errorf("%w: telegram bot_token and chat_id are required", ErrWebhookDispatchConfig)
+		return "", nil, nil, newWebhookDispatchConfigError(webhookDispatchErrorKindConfigTelegramCredentials, "Telegram credentials required")
 	}
 	targetURL := strings.TrimRight(apiBase, "/") + "/bot" + botToken + "/sendMessage"
 	parseMode := firstConfigString(config, "parse_mode", "parseMode")
@@ -197,7 +206,7 @@ func buildTelegramWebhookRequest(config map[string]interface{}, event SystemWebh
 func buildMarkdownRobotRequest(config map[string]interface{}, event SystemWebhookEvent, messageType string) (string, map[string]interface{}, map[string]string, error) {
 	targetURL := firstConfigString(config, "webhook_url", "url")
 	if targetURL == "" {
-		return "", nil, nil, fmt.Errorf("%w: webhook_url is required", ErrWebhookDispatchConfig)
+		return "", nil, nil, newWebhookDispatchConfigError(webhookDispatchErrorKindConfigWebhookURL, "Webhook URL required")
 	}
 	return targetURL, map[string]interface{}{
 		"msgtype": messageType,
@@ -211,7 +220,7 @@ func buildMarkdownRobotRequest(config map[string]interface{}, event SystemWebhoo
 func buildDingTalkWebhookRequest(config map[string]interface{}, event SystemWebhookEvent) (string, map[string]interface{}, map[string]string, error) {
 	targetURL := firstConfigString(config, "webhook_url", "url")
 	if targetURL == "" {
-		return "", nil, nil, fmt.Errorf("%w: dingtalk webhook_url is required", ErrWebhookDispatchConfig)
+		return "", nil, nil, newWebhookDispatchConfigError(webhookDispatchErrorKindConfigWebhookURL, "DingTalk Webhook URL required")
 	}
 	if secret := firstConfigString(config, "secret"); secret != "" {
 		signedURL, err := signDingTalkWebhookURL(targetURL, secret, event.Timestamp)
@@ -236,7 +245,7 @@ func buildDingTalkWebhookRequest(config map[string]interface{}, event SystemWebh
 func buildFeishuWebhookRequest(config map[string]interface{}, event SystemWebhookEvent) (string, map[string]interface{}, map[string]string, error) {
 	targetURL := firstConfigString(config, "webhook_url", "url")
 	if targetURL == "" {
-		return "", nil, nil, fmt.Errorf("%w: feishu webhook_url is required", ErrWebhookDispatchConfig)
+		return "", nil, nil, newWebhookDispatchConfigError(webhookDispatchErrorKindConfigWebhookURL, "Feishu Webhook URL required")
 	}
 	payload := map[string]interface{}{
 		"msg_type": "text",
@@ -255,12 +264,12 @@ func buildFeishuWebhookRequest(config map[string]interface{}, event SystemWebhoo
 func buildDiscordWebhookRequest(config map[string]interface{}, event SystemWebhookEvent) (string, map[string]interface{}, map[string]string, error) {
 	targetURL := firstConfigString(config, "webhook_url", "url")
 	if targetURL == "" {
-		return "", nil, nil, fmt.Errorf("%w: discord webhook_url is required", ErrWebhookDispatchConfig)
+		return "", nil, nil, newWebhookDispatchConfigError(webhookDispatchErrorKindConfigWebhookURL, "Discord Webhook URL required")
 	}
 	if apiBase := firstConfigString(config, "api_base", "apiBase"); apiBase != "" {
 		rewrittenURL, err := rewriteWebhookURLBase(targetURL, apiBase)
 		if err != nil {
-			return "", nil, nil, fmt.Errorf("%w: invalid discord api_base", ErrWebhookDispatchConfig)
+			return "", nil, nil, newWebhookDispatchConfigError(webhookDispatchErrorKindConfigDiscordAPIBase, "invalid Discord API base")
 		}
 		targetURL = rewrittenURL
 	}
@@ -293,7 +302,7 @@ func buildBarkWebhookRequest(config map[string]interface{}, event SystemWebhookE
 		return "", nil, nil, err
 	}
 	if serverURL == "" || deviceKey == "" {
-		return "", nil, nil, fmt.Errorf("%w: bark server_url and device_key are required", ErrWebhookDispatchConfig)
+		return "", nil, nil, newWebhookDispatchConfigError(webhookDispatchErrorKindConfigBarkTarget, "Bark target required")
 	}
 	targetURL, err := barkPushEndpoint(serverURL, deviceKey)
 	if err != nil {
@@ -459,7 +468,7 @@ func parseBarkWebhookTarget(config map[string]interface{}) (string, string, erro
 func splitBarkURL(rawURL string) (string, string, error) {
 	parsedURL, err := url.Parse(strings.TrimSpace(rawURL))
 	if err != nil || parsedURL.Scheme == "" || parsedURL.Host == "" {
-		return "", "", fmt.Errorf("%w: invalid bark url", ErrWebhookDispatchConfig)
+		return "", "", newWebhookDispatchConfigError(webhookDispatchErrorKindConfigBarkTarget, "invalid Bark URL")
 	}
 	segments := strings.Split(strings.Trim(parsedURL.EscapedPath(), "/"), "/")
 	if len(segments) == 0 || segments[0] == "" {
@@ -467,7 +476,7 @@ func splitBarkURL(rawURL string) (string, string, error) {
 	}
 	deviceKey, err := url.PathUnescape(segments[0])
 	if err != nil || strings.TrimSpace(deviceKey) == "" || strings.EqualFold(deviceKey, "push") {
-		return "", "", fmt.Errorf("%w: invalid bark device key", ErrWebhookDispatchConfig)
+		return "", "", newWebhookDispatchConfigError(webhookDispatchErrorKindConfigBarkTarget, "invalid Bark device key")
 	}
 	parsedURL.Path = ""
 	parsedURL.RawPath = ""
@@ -479,7 +488,7 @@ func splitBarkURL(rawURL string) (string, string, error) {
 func barkPushEndpoint(serverURL string, deviceKey string) (string, error) {
 	parsedURL, err := url.Parse(strings.TrimSpace(serverURL))
 	if err != nil || parsedURL.Scheme == "" || parsedURL.Host == "" {
-		return "", fmt.Errorf("%w: invalid bark server_url", ErrWebhookDispatchConfig)
+		return "", newWebhookDispatchConfigError(webhookDispatchErrorKindConfigBarkTarget, "invalid Bark server URL")
 	}
 	path := strings.TrimRight(parsedURL.Path, "/")
 	devicePath := "/" + strings.Trim(url.PathEscape(deviceKey), "/")
@@ -497,7 +506,7 @@ func barkPushEndpoint(serverURL string, deviceKey string) (string, error) {
 func buildSlackWebhookRequest(config map[string]interface{}, event SystemWebhookEvent) (string, map[string]interface{}, map[string]string, error) {
 	targetURL := firstConfigString(config, "webhook_url", "url")
 	if targetURL == "" {
-		return "", nil, nil, fmt.Errorf("%w: slack webhook_url is required", ErrWebhookDispatchConfig)
+		return "", nil, nil, newWebhookDispatchConfigError(webhookDispatchErrorKindConfigWebhookURL, "Slack Webhook URL required")
 	}
 	payload := map[string]interface{}{
 		"text": renderWebhookPlainText(event),
@@ -528,7 +537,7 @@ func buildSlackWebhookRequest(config map[string]interface{}, event SystemWebhook
 func buildTeamsWebhookRequest(config map[string]interface{}, event SystemWebhookEvent) (string, map[string]interface{}, map[string]string, error) {
 	targetURL := firstConfigString(config, "webhook_url", "url")
 	if targetURL == "" {
-		return "", nil, nil, fmt.Errorf("%w: teams webhook_url is required", ErrWebhookDispatchConfig)
+		return "", nil, nil, newWebhookDispatchConfigError(webhookDispatchErrorKindConfigWebhookURL, "Teams Webhook URL required")
 	}
 	return targetURL, map[string]interface{}{
 		"@type":      "MessageCard",
@@ -545,7 +554,7 @@ func buildMatrixWebhookRequest(config map[string]interface{}, event SystemWebhoo
 	roomID := firstConfigString(config, "room_id")
 	accessToken := firstConfigString(config, "access_token", "token")
 	if homeserverURL == "" || roomID == "" || accessToken == "" {
-		return "", nil, nil, fmt.Errorf("%w: matrix homeserver_url, room_id and access_token are required", ErrWebhookDispatchConfig)
+		return "", nil, nil, newWebhookDispatchConfigError(webhookDispatchErrorKindConfigMatrixCredentials, "Matrix credentials required")
 	}
 	txnID := firstConfigString(config, "txn_id", "transaction_id")
 	if txnID == "" {
@@ -565,7 +574,10 @@ func buildMatrixWebhookRequest(config map[string]interface{}, event SystemWebhoo
 func parseWebhookConfig(raw string) (map[string]interface{}, error) {
 	var config map[string]interface{}
 	if err := json.Unmarshal([]byte(raw), &config); err != nil {
-		return nil, fmt.Errorf("%w: parse config: %v", ErrWebhookDispatchConfig, err)
+		return nil, newWebhookDispatchError(
+			webhookDispatchErrorKindConfigParse,
+			fmt.Errorf("%w: parse config: %w", ErrWebhookDispatchConfig, err),
+		)
 	}
 	if config == nil {
 		config = map[string]interface{}{}
@@ -648,7 +660,7 @@ func parseWebhookColor(raw string) (int64, bool) {
 func signDingTalkWebhookURL(targetURL, secret string, timestamp time.Time) (string, error) {
 	parsedURL, err := url.Parse(targetURL)
 	if err != nil {
-		return "", fmt.Errorf("%w: invalid dingtalk webhook_url", ErrWebhookDispatchConfig)
+		return "", newWebhookDispatchConfigError(webhookDispatchErrorKindConfigWebhookURL, "invalid DingTalk Webhook URL")
 	}
 	timestampMillis := strconv.FormatInt(timestamp.UnixMilli(), 10)
 	message := timestampMillis + "\n" + secret

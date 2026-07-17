@@ -539,7 +539,7 @@ describe('SystemWebhooks', () => {
     expect(wrapper.get('[data-testid="webhook-delivery-item-del_after_test"]').attributes('aria-pressed')).toBe('true')
   })
 
-  it('refreshes logs and shows a helpful message when webhook test returns external 404', async () => {
+  it('refreshes logs and shows the backend localized message when a webhook test returns 404', async () => {
     const failedDeliveryPayload = {
       total: 1,
       items: [
@@ -560,7 +560,7 @@ describe('SystemWebhooks', () => {
       response: {
         status: 502,
         data: {
-          error: 'webhook dispatch failed: status 404',
+          error: '渠道地址不存在，请检查 Webhook 地址或 API 路径。',
           status_code: 404
         }
       }
@@ -571,7 +571,7 @@ describe('SystemWebhooks', () => {
     await wrapper.get('[data-testid="webhook-config-inline-test-button"]').trigger('click')
     await flushPromises()
 
-    expect(wrapper.get('[data-testid="webhook-test-error"]').text()).toContain('外部渠道返回 404，请检查 Webhook 地址、Bot Token 或设备 Key。')
+    expect(wrapper.get('[data-testid="webhook-test-error"]').text()).toContain('渠道地址不存在，请检查 Webhook 地址或 API 路径。')
     expect(mockedApiGet).toHaveBeenCalledWith('system/webhook-deliveries', {
       params: { page: 1, page_size: 20, channel_id: 'wh_existing' }
     })
@@ -681,7 +681,48 @@ describe('SystemWebhooks', () => {
     expect(wrapper.get('[data-testid="webhook-test-error"]').text()).toContain('签名校验失败')
   })
 
-  it('explains SSRF webhook target rejection without exposing the bot token', async () => {
+  it('shows the backend localized webhook test failure', async () => {
+    const unsafeTargetError = 'API 地址不安全，可能已被劫持，请配置好Fake-ip策略后重试'
+    mockedApiGet.mockImplementation((url: string) => {
+      if (url === 'system/webhook-deliveries') return Promise.resolve({ data: { total: 0, items: [] } })
+      return Promise.resolve({ data: structuredClone(listPayload) })
+    })
+    mockedApiPost.mockRejectedValueOnce({ response: { data: { error: unsafeTargetError } } })
+    const wrapper = mount(SystemWebhooks)
+    await flushPromises()
+
+    await wrapper.get('[data-testid="webhook-config-inline-test-button"]').trigger('click')
+    await flushPromises()
+
+    const expectedMessage = 'API 地址不安全，可能已被劫持，请配置好Fake-ip策略后重试'
+    expect(wrapper.get('[data-testid="webhook-test-error"]').text()).toBe(expectedMessage)
+    expect(toast.error).toHaveBeenCalledWith(expectedMessage)
+    expect(wrapper.text()).not.toContain('secret-token')
+    expect(wrapper.text()).not.toContain('unsafe webhook target')
+  })
+
+  it.each([
+    ['DNS', '无法解析渠道域名，请检查 DNS、域名或代理配置。'],
+    ['rate limit', '渠道请求过于频繁，请稍后重试。'],
+    ['server failure', '渠道服务暂时异常，请稍后重试。'],
+    ['configuration', '通用钩子地址不能为空。']
+  ])('shows the backend localized %s webhook failure', async (_category, backendMessage) => {
+    mockedApiGet.mockImplementation((url: string) => {
+      if (url === 'system/webhook-deliveries') return Promise.resolve({ data: { total: 0, items: [] } })
+      return Promise.resolve({ data: structuredClone(listPayload) })
+    })
+    mockedApiPost.mockRejectedValueOnce({ response: { data: { error: backendMessage } } })
+    const wrapper = mount(SystemWebhooks)
+    await flushPromises()
+
+    await wrapper.get('[data-testid="webhook-config-inline-test-button"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="webhook-test-error"]').text()).toBe(backendMessage)
+    expect(toast.error).toHaveBeenCalledWith(backendMessage)
+  })
+
+  it('falls back to a safe Chinese message for an unlocalized webhook test failure', async () => {
     const unsafeTargetError = 'webhook dispatch failed: Post "https://api.telegram.org/botsecret-token/sendMessage": unsafe webhook target: private address'
     mockedApiGet.mockImplementation((url: string) => {
       if (url === 'system/webhook-deliveries') return Promise.resolve({ data: { total: 0, items: [] } })
@@ -694,11 +735,73 @@ describe('SystemWebhooks', () => {
     await wrapper.get('[data-testid="webhook-config-inline-test-button"]').trigger('click')
     await flushPromises()
 
-    const expectedMessage = 'Telegram API 地址解析到了内网或保留 IP，出于安全保护已拦截。请修复服务器 DNS 或配置公网 Telegram 代理。'
+    const expectedMessage = '测试失败，请检查渠道配置后重试'
     expect(wrapper.get('[data-testid="webhook-test-error"]').text()).toBe(expectedMessage)
     expect(toast.error).toHaveBeenCalledWith(expectedMessage)
     expect(wrapper.text()).not.toContain('secret-token')
     expect(wrapper.text()).not.toContain('unsafe webhook target')
+  })
+
+  it('displays backend-sanitized errors in non-Telegram webhook logs', async () => {
+    const unsafeTargetError = 'API 地址不安全，可能已被劫持，请配置好Fake-ip策略后重试'
+    const failedDeliveryPayload = {
+      total: 1,
+      items: [
+        {
+          ...structuredClone(deliveryPayload.items[0]),
+          delivery_id: 'del_unsafe_target',
+          status: 'failed',
+          response_body_excerpt: '',
+          error_message: unsafeTargetError
+        }
+      ]
+    }
+    mockedApiGet.mockImplementation((url: string) => {
+      if (url === 'system/webhook-deliveries') return Promise.resolve({ data: structuredClone(failedDeliveryPayload) })
+      return Promise.resolve({ data: structuredClone(listPayload) })
+    })
+    const wrapper = mount(SystemWebhooks)
+    await flushPromises()
+
+    await wrapper.get('[data-testid="webhook-delivery-item-del_unsafe_target"]').trigger('click')
+    await flushAsyncComponents()
+    await wrapper.get('[data-testid="webhook-delivery-detail-response-tab"]').trigger('click')
+
+    const deliveryDialogText = wrapper.get('[data-testid="webhook-delivery-detail-dialog"]').text()
+    expect(deliveryDialogText).toContain('API 地址不安全，可能已被劫持，请配置好Fake-ip策略后重试')
+    expect(deliveryDialogText).not.toContain('api.telegram.org')
+    expect(deliveryDialogText).not.toContain('secret-token')
+    expect(deliveryDialogText).not.toContain('unsafe webhook target')
+  })
+
+  it('labels sanitized third-party response excerpts in webhook logs', async () => {
+    const unsafeTargetResponse = 'https://example.test/****: invalid request'
+    const failedDeliveryPayload = {
+      total: 1,
+      items: [
+        {
+          ...structuredClone(deliveryPayload.items[0]),
+          delivery_id: 'del_unsafe_response',
+          status: 'failed',
+          response_body_excerpt: unsafeTargetResponse,
+          error_message: '渠道返回 HTTP 400，请检查请求参数或消息格式。'
+        }
+      ]
+    }
+    mockedApiGet.mockImplementation((url: string) => {
+      if (url === 'system/webhook-deliveries') return Promise.resolve({ data: structuredClone(failedDeliveryPayload) })
+      return Promise.resolve({ data: structuredClone(listPayload) })
+    })
+    const wrapper = mount(SystemWebhooks)
+    await flushPromises()
+
+    await wrapper.get('[data-testid="webhook-delivery-item-del_unsafe_response"]').trigger('click')
+    await flushAsyncComponents()
+    await wrapper.get('[data-testid="webhook-delivery-detail-response-tab"]').trigger('click')
+
+    const deliveryDialogText = wrapper.get('[data-testid="webhook-delivery-detail-dialog"]').text()
+    expect(deliveryDialogText).toContain('第三方响应原文（已脱敏）')
+    expect(deliveryDialogText).toContain(unsafeTargetResponse)
   })
 
   it('persists a generic webhook channel with a required URL', async () => {

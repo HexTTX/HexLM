@@ -167,7 +167,7 @@ const formatDeliveryTime = (value?: string) => {
                 </div>
                 <div v-else class="space-y-2">
                     <Label class="text-xs text-muted-foreground"
-                        >响应内容</Label
+                        >第三方响应原文（已脱敏）</Label
                     >
                     <pre
                         class="max-h-72 overflow-auto whitespace-pre-wrap break-all rounded-lg bg-zinc-950 p-3 text-xs text-zinc-100"

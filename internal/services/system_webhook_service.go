@@ -3,6 +3,7 @@ package services
 import (
 	"encoding/json"
 	"errors"
+	"net/http"
 	"net/url"
 	"strings"
 	"time"
@@ -331,6 +332,7 @@ func (s *SystemWebhookService) TestChannel(channelID string, now time.Time) (Sys
 		},
 	}
 	result, dispatchErr := s.dispatcher.Dispatch(channel, event)
+	result.ResponseBodyExcerpt = sanitizeWebhookDiagnosticText(result.ResponseBodyExcerpt)
 	payload, payloadErr := json.Marshal(event)
 	if payloadErr != nil {
 		return result, payloadErr
@@ -341,7 +343,7 @@ func (s *SystemWebhookService) TestChannel(channelID string, now time.Time) (Sys
 	if dispatchErr != nil || !result.Success {
 		deliveryStatus = models.WebhookDeliveryStatusFailed
 		sentAt = nil
-		errorMessage = webhookDispatchErrorMessage(dispatchErr)
+		errorMessage = webhookDispatchErrorMessage(dispatchErr, result.StatusCode)
 	}
 	if err := s.db.Create(&models.WebhookDelivery{
 		ChannelID:           channel.ChannelID,
@@ -361,15 +363,18 @@ func (s *SystemWebhookService) TestChannel(channelID string, now time.Time) (Sys
 	values := map[string]interface{}{
 		"last_test_at": now,
 	}
-	if dispatchErr != nil {
-		values["last_error"] = webhookDispatchErrorMessage(dispatchErr)
+	if deliveryStatus == models.WebhookDeliveryStatusFailed {
+		values["last_error"] = errorMessage
 	} else {
 		values["last_error"] = ""
 	}
 	if err := s.db.Model(&channel).Updates(values).Error; err != nil {
 		return result, err
 	}
-	return result, dispatchErr
+	if dispatchErr != nil || !result.Success {
+		return result, newWebhookLocalizedError(dispatchErr, result.StatusCode)
+	}
+	return result, nil
 }
 
 func (s *SystemWebhookService) ListDeliveries(filters SystemWebhookDeliveryFilters, page, pageSize int) (*SystemWebhookDeliveryListResult, error) {
@@ -544,7 +549,7 @@ func (s *SystemWebhookService) processDelivery(delivery models.WebhookDelivery, 
 		"attempts":              attempts,
 		"request_summary":       result.RequestSummary,
 		"response_status":       result.StatusCode,
-		"response_body_excerpt": result.ResponseBodyExcerpt,
+		"response_body_excerpt": sanitizeWebhookDiagnosticText(result.ResponseBodyExcerpt),
 		"claim_token":           "",
 		"claimed_at":            nil,
 		"claim_expires_at":      nil,
@@ -555,7 +560,7 @@ func (s *SystemWebhookService) processDelivery(delivery models.WebhookDelivery, 
 		values["next_retry_at"] = nil
 		values["error_message"] = ""
 	} else {
-		values["error_message"] = webhookDispatchErrorMessage(dispatchErr)
+		values["error_message"] = webhookDispatchErrorMessage(dispatchErr, result.StatusCode)
 		if attempts >= webhookMaxRetries(channel) {
 			values["status"] = models.WebhookDeliveryStatusFailed
 			values["next_retry_at"] = nil
@@ -730,11 +735,14 @@ func normalizeWebhookRetryPolicy(channel *models.WebhookChannel) error {
 	return nil
 }
 
-func webhookDispatchErrorMessage(err error) string {
+func webhookDispatchErrorMessage(err error, statusCode int) string {
 	if err == nil {
-		return ""
+		if statusCode >= http.StatusBadRequest {
+			return webhookHTTPStatusErrorMessage(statusCode)
+		}
+		return "渠道投递失败，请检查渠道配置。"
 	}
-	return err.Error()
+	return webhookLocalizedErrorMessage(err, statusCode)
 }
 
 func normalizePage(page, pageSize int) (int, int) {
@@ -755,11 +763,14 @@ func maskWebhookChannels(items []models.WebhookChannel) {
 
 func maskWebhookChannel(channel *models.WebhookChannel) {
 	channel.ConfigJSON = maskWebhookConfig(channel.ConfigJSON)
+	channel.LastError = webhookStoredErrorMessage(channel.LastError, 0)
 }
 
 func maskWebhookDeliveries(items []models.WebhookDelivery) {
 	for index := range items {
 		items[index].RequestSummary = sanitizeWebhookRequestSummary(items[index].RequestSummary)
+		items[index].ResponseBodyExcerpt = sanitizeWebhookDiagnosticText(items[index].ResponseBodyExcerpt)
+		items[index].ErrorMessage = webhookStoredErrorMessage(items[index].ErrorMessage, items[index].ResponseStatus)
 	}
 }
 

@@ -1,0 +1,312 @@
+package services
+
+import (
+	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"errors"
+	"fmt"
+	"net"
+	"net/url"
+	"regexp"
+	"strconv"
+	"strings"
+	"syscall"
+)
+
+type webhookDispatchErrorKind string
+
+const (
+	webhookDispatchErrorKindConfigParse               webhookDispatchErrorKind = "config_parse"
+	webhookDispatchErrorKindConfigGenericURL          webhookDispatchErrorKind = "config_generic_url"
+	webhookDispatchErrorKindConfigTelegramCredentials webhookDispatchErrorKind = "config_telegram_credentials"
+	webhookDispatchErrorKindConfigWebhookURL          webhookDispatchErrorKind = "config_webhook_url"
+	webhookDispatchErrorKindConfigDiscordAPIBase      webhookDispatchErrorKind = "config_discord_api_base"
+	webhookDispatchErrorKindConfigBarkTarget          webhookDispatchErrorKind = "config_bark_target"
+	webhookDispatchErrorKindConfigMatrixCredentials   webhookDispatchErrorKind = "config_matrix_credentials"
+	webhookDispatchErrorKindConfigUnsupportedProvider webhookDispatchErrorKind = "config_unsupported_provider"
+	webhookDispatchErrorKindConfigRequestBuild        webhookDispatchErrorKind = "config_request_build"
+	webhookDispatchErrorKindTargetInvalidURL          webhookDispatchErrorKind = "target_invalid_url"
+	webhookDispatchErrorKindTargetUnsupportedScheme   webhookDispatchErrorKind = "target_unsupported_scheme"
+	webhookDispatchErrorKindTargetUserInfo            webhookDispatchErrorKind = "target_user_info"
+	webhookDispatchErrorKindTargetPrivateAddress      webhookDispatchErrorKind = "target_private_address"
+	webhookDispatchErrorKindTargetNoResolvedAddress   webhookDispatchErrorKind = "target_no_resolved_address"
+	webhookDispatchErrorKindDNS                       webhookDispatchErrorKind = "dns"
+	webhookDispatchErrorKindHTTPStatus                webhookDispatchErrorKind = "http_status"
+)
+
+type webhookDispatchError struct {
+	kind  webhookDispatchErrorKind
+	cause error
+}
+
+type webhookLocalizedError struct {
+	message string
+	cause   error
+}
+
+func (e *webhookDispatchError) Error() string {
+	if e == nil || e.cause == nil {
+		return string(e.kind)
+	}
+	return e.cause.Error()
+}
+
+func (e *webhookDispatchError) Unwrap() error {
+	if e == nil {
+		return nil
+	}
+	return e.cause
+}
+
+func (e *webhookLocalizedError) Error() string {
+	if e == nil {
+		return ""
+	}
+	return e.message
+}
+
+func (e *webhookLocalizedError) Unwrap() error {
+	if e == nil {
+		return nil
+	}
+	return e.cause
+}
+
+func newWebhookDispatchError(kind webhookDispatchErrorKind, cause error) error {
+	return &webhookDispatchError{kind: kind, cause: cause}
+}
+
+func newWebhookLocalizedError(err error, statusCode int) error {
+	if err == nil {
+		err = ErrWebhookDispatchFailed
+	}
+	return &webhookLocalizedError{
+		message: webhookLocalizedErrorMessage(err, statusCode),
+		cause:   err,
+	}
+}
+
+func newWebhookDispatchConfigError(kind webhookDispatchErrorKind, detail string) error {
+	return newWebhookDispatchError(kind, fmt.Errorf("%w: %s", ErrWebhookDispatchConfig, detail))
+}
+
+func newWebhookTargetError(kind webhookDispatchErrorKind, detail string) error {
+	return newWebhookDispatchError(kind, errors.New(detail))
+}
+
+func webhookLocalizedErrorMessage(err error, statusCode int) string {
+	if kind, ok := webhookDispatchErrorKindOf(err); ok {
+		switch kind {
+		case webhookDispatchErrorKindConfigParse:
+			return "渠道配置格式无效，请重新保存该渠道配置。"
+		case webhookDispatchErrorKindConfigGenericURL:
+			return "通用钩子地址不能为空。"
+		case webhookDispatchErrorKindConfigTelegramCredentials:
+			return "Telegram Bot Token 和 Chat ID 不能为空。"
+		case webhookDispatchErrorKindConfigWebhookURL:
+			return "Webhook 地址不能为空。"
+		case webhookDispatchErrorKindConfigDiscordAPIBase:
+			return "Discord API 地址格式无效。"
+		case webhookDispatchErrorKindConfigBarkTarget:
+			return "Bark 服务地址或设备 Key 无效。"
+		case webhookDispatchErrorKindConfigMatrixCredentials:
+			return "Matrix 服务器地址、房间 ID 和访问令牌不能为空。"
+		case webhookDispatchErrorKindConfigUnsupportedProvider:
+			return "不支持的钩子渠道。"
+		case webhookDispatchErrorKindConfigRequestBuild:
+			return "渠道请求构建失败，请检查渠道配置。"
+		case webhookDispatchErrorKindTargetInvalidURL:
+			return "渠道地址格式无效，请填写完整的 HTTP 或 HTTPS 地址。"
+		case webhookDispatchErrorKindTargetUnsupportedScheme:
+			return "渠道地址仅支持 HTTP 或 HTTPS。"
+		case webhookDispatchErrorKindTargetUserInfo:
+			return "渠道地址不得包含用户名或密码。"
+		case webhookDispatchErrorKindTargetPrivateAddress:
+			return "API 地址不安全，可能已被劫持，请配置好Fake-ip策略后重试"
+		case webhookDispatchErrorKindTargetNoResolvedAddress:
+			return "渠道地址未解析到可用公网 IP，请检查 DNS 或代理配置。"
+		case webhookDispatchErrorKindDNS:
+			return "无法解析渠道域名，请检查 DNS、域名或代理配置。"
+		case webhookDispatchErrorKindHTTPStatus:
+			return webhookHTTPStatusErrorMessage(statusCode)
+		}
+	}
+
+	if statusCode >= 400 {
+		return webhookHTTPStatusErrorMessage(statusCode)
+	}
+
+	message := ""
+	if err != nil {
+		message = strings.ToLower(err.Error())
+	}
+	switch {
+	case strings.Contains(message, "private address"):
+		return "API 地址不安全，可能已被劫持，请配置好Fake-ip策略后重试"
+	case strings.Contains(message, "no resolved address"):
+		return "渠道地址未解析到可用公网 IP，请检查 DNS 或代理配置。"
+	case strings.Contains(message, "resolve webhook target"), strings.Contains(message, "no such host"):
+		return "无法解析渠道域名，请检查 DNS、域名或代理配置。"
+	case strings.Contains(message, "timeout"):
+		return "连接渠道超时，请检查网络或代理配置。"
+	case strings.Contains(message, "unsupported scheme"):
+		return "渠道地址仅支持 HTTP 或 HTTPS。"
+	case strings.Contains(message, "user info is not allowed"):
+		return "渠道地址不得包含用户名或密码。"
+	case strings.Contains(message, "invalid url"):
+		return "渠道地址格式无效，请填写完整的 HTTP 或 HTTPS 地址。"
+	case strings.Contains(message, "invalid webhook dispatch config"):
+		return "渠道配置无效，请检查渠道配置。"
+	}
+
+	if errors.Is(err, context.DeadlineExceeded) || isWebhookTimeoutError(err) {
+		return "连接渠道超时，请检查网络或代理配置。"
+	}
+	if isWebhookDNSError(err) {
+		return "无法解析渠道域名，请检查 DNS、域名或代理配置。"
+	}
+	if isWebhookTLSError(err) {
+		return "渠道 TLS 证书校验或握手失败，请检查证书和代理配置。"
+	}
+	if errors.Is(err, syscall.ECONNREFUSED) {
+		return "渠道服务拒绝连接，请检查地址、端口或服务状态。"
+	}
+	if strings.Contains(message, "connection refused") {
+		return "渠道服务拒绝连接，请检查地址、端口或服务状态。"
+	}
+	return "无法连接渠道服务，请检查服务器网络或代理配置。"
+}
+
+func webhookDispatchErrorKindOf(err error) (webhookDispatchErrorKind, bool) {
+	var dispatchError *webhookDispatchError
+	if errors.As(err, &dispatchError) && dispatchError != nil {
+		return dispatchError.kind, true
+	}
+	return "", false
+}
+
+func webhookHTTPStatusErrorMessage(statusCode int) string {
+	switch statusCode {
+	case 400:
+		return "渠道返回 HTTP 400，请检查请求参数或消息格式。"
+	case 401, 403:
+		return "渠道认证或权限校验失败，请检查 Token、密钥或机器人权限。"
+	case 404:
+		return "渠道地址不存在，请检查 Webhook 地址或 API 路径。"
+	case 408:
+		return "渠道响应超时，请稍后重试。"
+	case 413:
+		return "渠道拒绝了过大的消息，请缩短消息内容。"
+	case 429:
+		return "渠道请求过于频繁，请稍后重试。"
+	}
+	if statusCode >= 500 && statusCode <= 599 {
+		return "渠道服务暂时异常，请稍后重试。"
+	}
+	return "渠道返回 HTTP 状态异常，请查看第三方响应原文。"
+}
+
+func isWebhookTimeoutError(err error) bool {
+	var netError net.Error
+	return errors.As(err, &netError) && netError.Timeout()
+}
+
+func isWebhookDNSError(err error) bool {
+	var dnsError *net.DNSError
+	return errors.As(err, &dnsError)
+}
+
+func isWebhookTLSError(err error) bool {
+	var certificateError x509.UnknownAuthorityError
+	if errors.As(err, &certificateError) {
+		return true
+	}
+	var verificationError *tls.CertificateVerificationError
+	if errors.As(err, &verificationError) {
+		return true
+	}
+	return strings.Contains(strings.ToLower(err.Error()), "tls handshake")
+}
+
+var (
+	webhookDiagnosticURLPattern               = regexp.MustCompile(`(?i)https?://[^\s"'<>]+`)
+	webhookDiagnosticUnicodeEscapePattern     = regexp.MustCompile(`(?i)\\u[0-9a-f]{4}`)
+	webhookDiagnosticJSONAuthorizationPattern = regexp.MustCompile(`(?i)("authorization"\s*:\s*")(?:(?:bearer|basic)\s+)?[^"]*(")`)
+	webhookDiagnosticAuthorizationPattern     = regexp.MustCompile(`(?i)(authorization\s*:\s*(?:bearer|basic)\s+)[^\s,;"'}]+`)
+	webhookDiagnosticSecretPattern            = regexp.MustCompile(`(?i)("?(?:bot_?token|token|secret|sign|timestamp|device_?key|access_?token|authorization)"?\s*[:=]\s*"?)([^\s,;"'}&]+)`)
+	webhookHistoricHTTPStatusPattern          = regexp.MustCompile(`(?i)\b(?:http(?:\s+status)?|status)\s*[:=]?\s*([45][0-9]{2})\b`)
+)
+
+func sanitizeWebhookDiagnosticText(value string) string {
+	value = webhookDiagnosticUnicodeEscapePattern.ReplaceAllStringFunc(value, func(escaped string) string {
+		codePoint, err := strconv.ParseInt(escaped[2:], 16, 32)
+		if err != nil {
+			return escaped
+		}
+		return string(rune(codePoint))
+	})
+	for strings.Contains(value, `\/`) {
+		value = strings.ReplaceAll(value, `\/`, "/")
+	}
+	value = webhookDiagnosticURLPattern.ReplaceAllStringFunc(value, sanitizeWebhookDiagnosticURL)
+	value = webhookDiagnosticJSONAuthorizationPattern.ReplaceAllString(value, "${1}****${2}")
+	value = webhookDiagnosticAuthorizationPattern.ReplaceAllString(value, "${1}****")
+	return webhookDiagnosticSecretPattern.ReplaceAllString(value, "${1}****")
+}
+
+func sanitizeWebhookDiagnosticURL(rawURL string) string {
+	parsedURL, err := url.Parse(rawURL)
+	if err != nil || parsedURL.Scheme == "" || parsedURL.Host == "" {
+		return "[已脱敏地址]"
+	}
+	return parsedURL.Scheme + "://" + parsedURL.Host + "/****"
+}
+
+func webhookStoredErrorMessage(value string, statusCode int) string {
+	if value == "" || isWebhookLocalizedErrorMessage(value) {
+		return value
+	}
+	if statusCode == 0 {
+		if matches := webhookHistoricHTTPStatusPattern.FindStringSubmatch(value); len(matches) == 2 {
+			statusCode, _ = strconv.Atoi(matches[1])
+		}
+	}
+	return webhookLocalizedErrorMessage(errors.New(value), statusCode)
+}
+
+func isWebhookLocalizedErrorMessage(value string) bool {
+	_, ok := webhookLocalizedErrorMessages[value]
+	return ok
+}
+
+var webhookLocalizedErrorMessages = map[string]struct{}{
+	"通用钩子地址不能为空。":                        {},
+	"Telegram Bot Token 和 Chat ID 不能为空。": {},
+	"Webhook 地址不能为空。":                    {},
+	"Discord API 地址格式无效。":                {},
+	"Bark 服务地址或设备 Key 无效。":               {},
+	"Matrix 服务器地址、房间 ID 和访问令牌不能为空。":      {},
+	"不支持的钩子渠道。":                          {},
+	"渠道请求构建失败，请检查渠道配置。":                  {},
+	"渠道配置格式无效，请重新保存该渠道配置。":               {},
+	"渠道配置无效，请检查渠道配置。":                    {},
+	"渠道地址格式无效，请填写完整的 HTTP 或 HTTPS 地址。":   {},
+	"渠道地址仅支持 HTTP 或 HTTPS。":              {},
+	"渠道地址不得包含用户名或密码。":                    {},
+	"API 地址不安全，可能已被劫持，请配置好Fake-ip策略后重试":  {},
+	"渠道地址未解析到可用公网 IP，请检查 DNS 或代理配置。":     {},
+	"无法解析渠道域名，请检查 DNS、域名或代理配置。":          {},
+	"连接渠道超时，请检查网络或代理配置。":                 {},
+	"渠道 TLS 证书校验或握手失败，请检查证书和代理配置。":       {},
+	"渠道服务拒绝连接，请检查地址、端口或服务状态。":            {},
+	"无法连接渠道服务，请检查服务器网络或代理配置。":            {},
+	"渠道返回 HTTP 400，请检查请求参数或消息格式。":        {},
+	"渠道认证或权限校验失败，请检查 Token、密钥或机器人权限。":    {},
+	"渠道地址不存在，请检查 Webhook 地址或 API 路径。":    {},
+	"渠道响应超时，请稍后重试。":                      {},
+	"渠道拒绝了过大的消息，请缩短消息内容。":                {},
+	"渠道请求过于频繁，请稍后重试。":                    {},
+	"渠道服务暂时异常，请稍后重试。":                    {},
+	"渠道返回 HTTP 状态异常，请查看第三方响应原文。":         {},
+}

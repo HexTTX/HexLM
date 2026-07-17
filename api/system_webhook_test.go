@@ -207,8 +207,8 @@ func TestSystemWebhookAPIListsDeliveryLogs(t *testing.T) {
 		Attempts:            2,
 		PayloadJSON:         `{"event_type":"payment.callback_failed","message":"large payload should stay server-side"}`,
 		RequestSummary:      "POST https://api.day.app/device-key",
-		ResponseBodyExcerpt: "timeout",
-		ErrorMessage:        "delivery failed",
+		ResponseBodyExcerpt: `Post "https://example.test/dingtalk?sign=sign-secret&timestamp=1784275414104": timeout`,
+		ErrorMessage:        `webhook dispatch failed: Post "https://example.test/dingtalk?sign=sign-secret&timestamp=1784275414104": status 504`,
 		ResponseStatus:      504,
 	}).Error)
 
@@ -220,9 +220,40 @@ func TestSystemWebhookAPIListsDeliveryLogs(t *testing.T) {
 	item := items[0].(map[string]any)
 	require.Equal(t, "webhook-api-delivery", item["delivery_id"])
 	require.Equal(t, "POST https://api.day.app/****", item["request_summary"])
-	require.Equal(t, "timeout", item["response_body_excerpt"])
+	require.Equal(t, `Post "https://example.test/****": timeout`, item["response_body_excerpt"])
+	require.Equal(t, "渠道服务暂时异常，请稍后重试。", item["error_message"])
+	require.NotContains(t, resp.Body.String(), "sign-secret")
+	require.NotContains(t, resp.Body.String(), "1784275414104")
 	_, hasPayload := item["payload"]
 	require.False(t, hasPayload)
+}
+
+func TestSystemWebhookAPIHidesHistoricChannelLastError(t *testing.T) {
+	db := setupSystemWebhookAPITestEnv(t)
+	channel := models.WebhookChannel{
+		ChannelID:  "webhook-historic-last-error",
+		Name:       "Historic Error",
+		Provider:   models.WebhookProviderDingTalk,
+		MinLevel:   models.WebhookLevelInfo,
+		ConfigJSON: `{"url":"https://example.test/webhook"}`,
+		LastError:  `webhook dispatch failed: Post "https://example.test/dingtalk?sign=historic-sign&timestamp=1784275414104": status 500`,
+	}
+	require.NoError(t, db.Create(&channel).Error)
+
+	listResp := invokeJSONHandler(t, GetSystemWebhookChannels, http.MethodGet, "/api/v1/system/webhooks", nil, withSystemWebhookAPIUser("admin-webhook"))
+	require.Equal(t, http.StatusOK, listResp.Code)
+	require.NotContains(t, listResp.Body.String(), "historic-sign")
+	require.NotContains(t, listResp.Body.String(), "1784275414104")
+	list := decodeJSONBody(t, listResp)
+	items := list["items"].([]any)
+	require.Equal(t, "渠道服务暂时异常，请稍后重试。", items[0].(map[string]any)["last_error"])
+
+	getResp := invokeJSONHandler(t, GetSystemWebhookChannel, http.MethodGet, "/api/v1/system/webhooks/"+channel.ChannelID, nil, withSystemWebhookAPIUser("admin-webhook", gin.Param{Key: "id", Value: channel.ChannelID}))
+	require.Equal(t, http.StatusOK, getResp.Code)
+	require.NotContains(t, getResp.Body.String(), "historic-sign")
+	require.NotContains(t, getResp.Body.String(), "1784275414104")
+	get := decodeJSONBody(t, getResp)
+	require.Equal(t, "渠道服务暂时异常，请稍后重试。", get["last_error"])
 }
 
 func TestSystemWebhookAPIReplaysFailedDeliveryAndAudits(t *testing.T) {
@@ -323,10 +354,15 @@ func TestSystemWebhookAPITestsChannel(t *testing.T) {
 	require.Equal(t, http.StatusBadGateway, resp.Code)
 	require.Empty(t, receivedPath)
 	require.Empty(t, receivedBody)
+	body := decodeJSONBody(t, resp)
+	require.Equal(t, "API 地址不安全，可能已被劫持，请配置好Fake-ip策略后重试", body["error"])
+	requestSummary := body["request"].(string)
+	require.Contains(t, requestSummary, "/****")
+	require.NotContains(t, requestSummary, "/push")
 
 	var stored models.WebhookChannel
 	require.NoError(t, db.Where("channel_id = ?", channel.ChannelID).First(&stored).Error)
 	require.NotNil(t, stored.LastTestAt)
 	require.WithinDuration(t, time.Now(), *stored.LastTestAt, time.Second)
-	require.Contains(t, stored.LastError, "unsafe")
+	require.Equal(t, "API 地址不安全，可能已被劫持，请配置好Fake-ip策略后重试", stored.LastError)
 }

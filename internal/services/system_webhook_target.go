@@ -2,7 +2,6 @@ package services
 
 import (
 	"context"
-	"fmt"
 	"net"
 	"net/http"
 	"net/netip"
@@ -72,34 +71,34 @@ func validateWebhookTargetURL(raw string) error {
 	}
 	parsed, err := url.ParseRequestURI(raw)
 	if err != nil || parsed.Scheme == "" || parsed.Hostname() == "" {
-		return fmt.Errorf("unsafe webhook target: invalid URL")
+		return newWebhookTargetError(webhookDispatchErrorKindTargetInvalidURL, "unsafe webhook target: invalid URL")
 	}
 	if parsed.Scheme != "https" && parsed.Scheme != "http" {
-		return fmt.Errorf("unsafe webhook target: unsupported scheme")
+		return newWebhookTargetError(webhookDispatchErrorKindTargetUnsupportedScheme, "unsafe webhook target: unsupported scheme")
 	}
 	if parsed.User != nil {
-		return fmt.Errorf("unsafe webhook target: user info is not allowed")
+		return newWebhookTargetError(webhookDispatchErrorKindTargetUserInfo, "unsafe webhook target: user info is not allowed")
 	}
 	if isUnsafeWebhookHost(parsed.Hostname()) {
-		return fmt.Errorf("unsafe webhook target: private address")
+		return newWebhookTargetError(webhookDispatchErrorKindTargetPrivateAddress, "unsafe webhook target: private address")
 	}
 	return nil
 }
 
 func validateWebhookTargetHost(ctx context.Context, host string) error {
 	if isUnsafeWebhookHost(host) {
-		return fmt.Errorf("unsafe webhook target: private address")
+		return newWebhookTargetError(webhookDispatchErrorKindTargetPrivateAddress, "unsafe webhook target: private address")
 	}
 	addresses, err := net.DefaultResolver.LookupIPAddr(ctx, host)
 	if err != nil {
-		return fmt.Errorf("resolve webhook target: %w", err)
+		return newWebhookDispatchError(webhookDispatchErrorKindDNS, err)
 	}
 	if len(addresses) == 0 {
-		return fmt.Errorf("unsafe webhook target: no resolved address")
+		return newWebhookTargetError(webhookDispatchErrorKindTargetNoResolvedAddress, "unsafe webhook target: no resolved address")
 	}
 	for _, address := range addresses {
 		if isUnsafeWebhookIP(address.IP) {
-			return fmt.Errorf("unsafe webhook target: private address")
+			return newWebhookTargetError(webhookDispatchErrorKindTargetPrivateAddress, "unsafe webhook target: private address")
 		}
 	}
 	return nil

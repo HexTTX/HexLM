@@ -1067,27 +1067,14 @@ const resolveWebhookTestError = (error: unknown) => {
         };
         message?: string;
     };
-    const responseStatus = maybeResponse.response?.data?.status_code;
     const responseMessage =
         maybeResponse.response?.data?.error ||
         maybeResponse.response?.data?.message ||
         maybeResponse.message ||
         "";
-    if (responseStatus === 404 || responseMessage.includes("status 404")) {
-        return "外部渠道返回 404，请检查 Webhook 地址、Bot Token 或设备 Key。";
-    }
-    if (
-        responseMessage.toLowerCase().includes("unsafe webhook target") ||
-        responseMessage.toLowerCase().includes("private address")
-    ) {
-        return "Telegram API 地址解析到了内网或保留 IP，出于安全保护已拦截。请修复服务器 DNS 或配置公网 Telegram 代理。";
-    }
-    return (
-        maybeResponse.response?.data?.error ||
-        maybeResponse.response?.data?.message ||
-        maybeResponse.message ||
-        "测试失败，请检查渠道配置后重试"
-    );
+    return /[\u3400-\u9FFF]/.test(responseMessage)
+        ? responseMessage
+        : "测试失败，请检查渠道配置后重试";
 };
 
 interface LoadWebhookDeliveriesOptions {

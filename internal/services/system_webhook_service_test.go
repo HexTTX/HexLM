@@ -2,6 +2,8 @@ package services
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -232,15 +234,18 @@ func TestSystemWebhookServiceTestChannelRecordsDeliveryLog(t *testing.T) {
 					Success:             false,
 					StatusCode:          404,
 					RequestSummary:      "POST https://example.test/webhook",
-					ResponseBodyExcerpt: "not found",
+					ResponseBodyExcerpt: `Post "https://example.test/dingtalk?sign=sign-secret&timestamp=1784275414104": invalid request`,
 				},
-				err: ErrWebhookDispatchFailed,
+				err: fmt.Errorf("%w: %w", ErrWebhookDispatchFailed, errors.New(`Post "https://example.test/dingtalk?sign=sign-secret&timestamp=1784275414104": resolve webhook target`)),
 			},
 		},
 	})
 
-	_, err := service.TestChannel(channel.ChannelID, time.Date(2026, 7, 2, 12, 0, 0, 0, time.UTC))
+	result, err := service.TestChannel(channel.ChannelID, time.Date(2026, 7, 2, 12, 0, 0, 0, time.UTC))
 	require.ErrorIs(t, err, ErrWebhookDispatchFailed)
+	require.Contains(t, result.ResponseBodyExcerpt, "https://example.test/****")
+	require.NotContains(t, result.ResponseBodyExcerpt, "sign-secret")
+	require.NotContains(t, result.ResponseBodyExcerpt, "1784275414104")
 
 	var delivery models.WebhookDelivery
 	require.NoError(t, db.Where("channel_id = ?", channel.ChannelID).First(&delivery).Error)
@@ -250,8 +255,35 @@ func TestSystemWebhookServiceTestChannelRecordsDeliveryLog(t *testing.T) {
 	require.Equal(t, 1, delivery.Attempts)
 	require.Equal(t, 404, delivery.ResponseStatus)
 	require.Equal(t, "POST https://example.test/webhook", delivery.RequestSummary)
-	require.Equal(t, "not found", delivery.ResponseBodyExcerpt)
-	require.Contains(t, delivery.ErrorMessage, "webhook dispatch failed")
+	require.Contains(t, delivery.ResponseBodyExcerpt, "https://example.test/****")
+	require.NotContains(t, delivery.ResponseBodyExcerpt, "sign-secret")
+	require.NotContains(t, delivery.ResponseBodyExcerpt, "1784275414104")
+	require.Equal(t, "渠道地址不存在，请检查 Webhook 地址或 API 路径。", delivery.ErrorMessage)
+}
+
+func TestSystemWebhookServiceTestChannelStoresErrorWhenDispatchReturnsFailedResult(t *testing.T) {
+	db := setupSystemWebhookServiceTestDB(t)
+	service := NewSystemWebhookService(db)
+	channel := models.WebhookChannel{
+		ChannelID:  "webhook-test-failed-result",
+		Name:       "Failed Result",
+		Provider:   models.WebhookProviderGeneric,
+		Enabled:    true,
+		Status:     models.WebhookChannelStatusActive,
+		MinLevel:   models.WebhookLevelInfo,
+		ConfigJSON: `{"url":"https://example.test/webhook"}`,
+	}
+	require.NoError(t, db.Create(&channel).Error)
+	service.SetDispatcher(&stubWebhookDispatcher{results: []stubWebhookDispatchResult{{
+		result: SystemWebhookDispatchResult{Success: false, StatusCode: 500},
+	}}})
+
+	_, err := service.TestChannel(channel.ChannelID, time.Date(2026, 7, 2, 12, 0, 0, 0, time.UTC))
+	require.Error(t, err)
+
+	var stored models.WebhookChannel
+	require.NoError(t, db.Where("channel_id = ?", channel.ChannelID).First(&stored).Error)
+	require.Equal(t, "渠道服务暂时异常，请稍后重试。", stored.LastError)
 }
 
 func TestSystemWebhookServiceDeliveryLogs(t *testing.T) {
@@ -283,7 +315,7 @@ func TestSystemWebhookServiceDeliveryLogs(t *testing.T) {
 	require.Equal(t, int64(1), result.Total)
 	require.Len(t, result.Items, 1)
 	require.Equal(t, "delivery-old", result.Items[0].DeliveryID)
-	require.Equal(t, "timeout", result.Items[0].ErrorMessage)
+	require.Equal(t, "连接渠道超时，请检查网络或代理配置。", result.Items[0].ErrorMessage)
 
 	all, err := service.ListDeliveries(SystemWebhookDeliveryFilters{ChannelID: channel.ChannelID}, 1, 10)
 	require.NoError(t, err)
