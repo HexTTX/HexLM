@@ -257,7 +257,16 @@ func RateLimitMiddleware(r rate.Limit, b int) gin.HandlerFunc {
 // GlobalRateLimitMiddleware 基于全局限流器的限流中间件
 // 优先复用 kit.GlobalRateLimiter，以便统一使用 Redis/内存双模式
 func GlobalRateLimitMiddleware(interval time.Duration, burst int) gin.HandlerFunc {
+	return GlobalRateLimitMiddlewareWithResolver(func(*gin.Context) (time.Duration, int) {
+		return interval, burst
+	})
+}
+
+// GlobalRateLimitMiddlewareWithResolver applies a request-specific rate limit
+// while preserving the global limiter's fail-closed behavior.
+func GlobalRateLimitMiddlewareWithResolver(resolve func(*gin.Context) (time.Duration, int)) gin.HandlerFunc {
 	return func(c *gin.Context) {
+		interval, burst := resolve(c)
 		// 路由显式声明不限流（参数无效）时放行
 		if interval <= 0 || burst <= 0 {
 			c.Next()

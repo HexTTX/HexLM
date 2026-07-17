@@ -13,21 +13,29 @@ import (
 )
 
 func TestClientRegisterRateLimitIsStrictPerIP(t *testing.T) {
-	rate, burst := clientRegisterRateLimit()
+	rate, burst := clientRegisterRateLimitFor("198.51.100.99")
 
 	require.Equal(t, time.Minute, rate)
 	require.Equal(t, 1, burst)
 }
 
-func TestClientRegisterRateLimitUsesPressureTestOverrideOnlyInPressureMode(t *testing.T) {
+func TestClientRegisterRateLimitUsesPressureTestOverrideOnlyForAllowedSource(t *testing.T) {
 	t.Setenv("APP_ENV", "pressure_test")
+	t.Setenv("PRESSURE_TEST_MODE", "capacity")
+	t.Setenv("PRESSURE_TEST_ENABLED", "true")
+	t.Setenv("PRESSURE_TEST_ALLOWED_IPS", "203.0.113.9")
 	t.Setenv("PRESSURE_TEST_CLIENT_RATE", "200")
 	t.Setenv("PRESSURE_TEST_CLIENT_BURST", "400")
+	t.Setenv("PRESSURE_TEST_RUN_ID", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
 
-	rate, burst := clientRegisterRateLimit()
+	rate, burst := clientRegisterRateLimitFor("203.0.113.9")
 
 	require.Equal(t, 5*time.Millisecond, rate)
 	require.Equal(t, 400, burst)
+
+	rate, burst = clientRegisterRateLimitFor("203.0.113.10")
+	require.Equal(t, time.Minute, rate)
+	require.Equal(t, 1, burst)
 }
 
 func TestClientRegisterRateLimitRejectsSecondRequestFromSameIP(t *testing.T) {
@@ -38,7 +46,7 @@ func TestClientRegisterRateLimitRejectsSecondRequestFromSameIP(t *testing.T) {
 	c, _ := gin.CreateTestContext(httptest.NewRecorder())
 	c.Request = httptest.NewRequest(http.MethodPost, "/client/register", nil)
 	c.Request.RemoteAddr = "198.51.100.99:1234"
-	rate, burst := clientRegisterRateLimit()
+	rate, burst := clientRegisterRateLimitFor(c.ClientIP())
 
 	allowed, errMsg := checkRateLimit(c, rate, burst)
 	require.True(t, allowed, errMsg)

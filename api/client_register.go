@@ -3,14 +3,13 @@ package api
 import (
 	"errors"
 	"net/http"
-	"os"
-	"strconv"
 	"strings"
 	"time"
 
 	"hexlm/database/models"
 	"hexlm/internal/kit"
 	"hexlm/internal/middleware"
+	"hexlm/internal/pressuretest"
 	"hexlm/internal/services"
 
 	"github.com/gin-gonic/gin"
@@ -33,32 +32,10 @@ type ClientRegisterRequest struct {
 
 const (
 	clientRegisterRateLimitBurst = 1
-	maxPressureTestClientRate    = 1000
-	maxPressureTestClientBurst   = 20000
 )
 
-func clientRegisterRateLimit() (time.Duration, int) {
-	if !strings.EqualFold(strings.TrimSpace(os.Getenv("APP_ENV")), "pressure_test") {
-		return time.Minute, clientRegisterRateLimitBurst
-	}
-
-	rps, err := strconv.Atoi(os.Getenv("PRESSURE_TEST_CLIENT_RATE"))
-	if err != nil || rps <= 0 {
-		return time.Minute, clientRegisterRateLimitBurst
-	}
-	if rps > maxPressureTestClientRate {
-		rps = maxPressureTestClientRate
-	}
-
-	burst := rps * 20
-	if configuredBurst, err := strconv.Atoi(os.Getenv("PRESSURE_TEST_CLIENT_BURST")); err == nil && configuredBurst > 0 {
-		burst = configuredBurst
-	}
-	if burst > maxPressureTestClientBurst {
-		burst = maxPressureTestClientBurst
-	}
-
-	return time.Second / time.Duration(rps), burst
+func clientRegisterRateLimitFor(sourceIP string) (time.Duration, int) {
+	return pressuretest.LoadConfig().RateLimitFor(sourceIP, time.Minute, clientRegisterRateLimitBurst)
 }
 
 func checkRegistrationIPDailyLimit(appID, ip string, now time.Time) (bool, string) {
@@ -108,7 +85,7 @@ func ClientRegister(c *gin.Context) {
 	}
 
 	// 注册是高成本写路径：同一 IP 每分钟只能提交一次，且不允许突发。
-	rate, burst := clientRegisterRateLimit()
+	rate, burst := clientRegisterRateLimitFor(c.ClientIP())
 	allowed, errMsg := checkRateLimit(c, rate, burst)
 	if !allowed {
 		kit.RateLimitedWithMessage(c, errMsg)

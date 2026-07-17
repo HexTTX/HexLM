@@ -14,6 +14,7 @@ import (
 	"hexlm/config"
 	"hexlm/database/core"
 	"hexlm/internal/middleware"
+	"hexlm/internal/pressuretest"
 
 	"github.com/gin-gonic/gin"
 )
@@ -60,6 +61,14 @@ func registerHealthRoutes(r *gin.Engine) {
 
 	// 存活探针：服务是否存活
 	r.GET("/health", middleware.GlobalRateLimitMiddleware(100*time.Millisecond, 30), func(c *gin.Context) {
+		pressureConfig := pressuretest.LoadConfig()
+		if pressureConfig.MatchesPreflightRunID(c.Query("pressure_preflight")) {
+			c.JSON(http.StatusOK, gin.H{
+				"status":    "ok",
+				"client_ip": c.ClientIP(),
+			})
+			return
+		}
 		c.JSON(200, gin.H{
 			"status":    "ok",
 			"timestamp": time.Now().Unix(),

@@ -13,55 +13,22 @@ import (
 	"go.uber.org/zap"
 )
 
-func TestClientAuthRateLimit(t *testing.T) {
-	t.Run("uses the production default without pressure test settings", func(t *testing.T) {
-		t.Setenv("APP_ENV", "production")
-		t.Setenv("PRESSURE_TEST_CLIENT_RATE", "")
-		t.Setenv("PRESSURE_TEST_CLIENT_BURST", "")
+func TestClientRouteRateLimitsApplyCapacityOverrideOnlyToTheAllowedSource(t *testing.T) {
+	t.Setenv("APP_ENV", "pressure_test")
+	t.Setenv("PRESSURE_TEST_MODE", "capacity")
+	t.Setenv("PRESSURE_TEST_ENABLED", "true")
+	t.Setenv("PRESSURE_TEST_ALLOWED_IPS", "203.0.113.9")
+	t.Setenv("PRESSURE_TEST_CLIENT_RATE", "200")
+	t.Setenv("PRESSURE_TEST_CLIENT_BURST", "400")
+	t.Setenv("PRESSURE_TEST_RUN_ID", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
 
-		rate, burst := clientAuthRateLimit()
-		require.Equal(t, 500*time.Millisecond, rate)
-		require.Equal(t, 20, burst)
-	})
+	authRate, authBurst := clientAuthRateLimitFor("203.0.113.9")
+	require.Equal(t, 5*time.Millisecond, authRate)
+	require.Equal(t, 400, authBurst)
 
-	t.Run("keeps the public client group production default", func(t *testing.T) {
-		t.Setenv("APP_ENV", "production")
-		t.Setenv("PRESSURE_TEST_CLIENT_RATE", "200")
-
-		rate, burst := clientPublicRateLimit()
-		require.Equal(t, time.Second, rate)
-		require.Equal(t, 60, burst)
-	})
-
-	t.Run("uses explicit pressure test settings", func(t *testing.T) {
-		t.Setenv("APP_ENV", "pressure_test")
-		t.Setenv("PRESSURE_TEST_CLIENT_RATE", "200")
-		t.Setenv("PRESSURE_TEST_CLIENT_BURST", "400")
-
-		rate, burst := clientAuthRateLimit()
-		require.Equal(t, 5*time.Millisecond, rate)
-		require.Equal(t, 400, burst)
-	})
-
-	t.Run("falls back for invalid settings", func(t *testing.T) {
-		t.Setenv("APP_ENV", "pressure_test")
-		t.Setenv("PRESSURE_TEST_CLIENT_RATE", "not-a-rate")
-		t.Setenv("PRESSURE_TEST_CLIENT_BURST", "-1")
-
-		rate, burst := clientAuthRateLimit()
-		require.Equal(t, 500*time.Millisecond, rate)
-		require.Equal(t, 20, burst)
-	})
-
-	t.Run("ignores pressure test settings outside pressure test mode", func(t *testing.T) {
-		t.Setenv("APP_ENV", "production")
-		t.Setenv("PRESSURE_TEST_CLIENT_RATE", "200")
-		t.Setenv("PRESSURE_TEST_CLIENT_BURST", "400")
-
-		rate, burst := clientAuthRateLimit()
-		require.Equal(t, 500*time.Millisecond, rate)
-		require.Equal(t, 20, burst)
-	})
+	publicRate, publicBurst := clientPublicRateLimitFor("203.0.113.10")
+	require.Equal(t, time.Second, publicRate)
+	require.Equal(t, 60, publicBurst)
 }
 
 // clientPublic 组应在应用认证之前应用 GlobalRateLimitMiddleware。
