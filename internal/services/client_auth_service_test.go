@@ -1,14 +1,19 @@
 package services
 
 import (
+	"encoding/json"
 	"errors"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"hexlm/config"
 	"hexlm/database/core"
 	"hexlm/database/models"
 	"hexlm/internal/biztime"
+	"hexlm/internal/kit"
+	"hexlm/internal/kit/queue"
 
 	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/require"
@@ -326,6 +331,87 @@ func TestClientAuthServiceCheckAccountLoginWrongPasswordIncrementsAndLocks(t *te
 	require.Equal(t, 3, storedUser.LoginFailCount)
 	require.NotNil(t, storedUser.LockedUntil)
 	require.True(t, storedUser.LockedUntil.Equal(now.Add(20*time.Minute)))
+}
+
+func TestClientAuthServiceCheckAccountLoginRejectsBusyAdmissionBeforeFailedCredentialWrite(t *testing.T) {
+	db := setupClientAuthServiceTestDB(t)
+	service := NewClientAuthService(db)
+	oldConfig := config.ConfigData
+	config.ConfigData = config.DefaultConfig()
+	config.ConfigData.Database.Type = "sqlite"
+	t.Cleanup(func() {
+		config.ConfigData = oldConfig
+	})
+
+	passwordHash, err := bcrypt.GenerateFromPassword([]byte("correct-password"), bcrypt.MinCost)
+	require.NoError(t, err)
+	app := &models.App{AppID: "app-account-login-failure-admission", ResetFailMaxAttempts: 3, ResetFailLockMinutes: 10}
+	user := &models.LicenseUser{
+		UserID:         "user-account-login-failure-admission",
+		AppID:          app.AppID,
+		Username:       "failure_admission_user",
+		PasswordHash:   string(passwordHash),
+		Status:         models.UserStatusActive,
+		LoginFailCount: 1,
+	}
+	require.NoError(t, db.Create(user).Error)
+
+	release, acquired := kit.TryAcquireSQLiteWriteAdmission()
+	require.True(t, acquired)
+	defer release()
+
+	result, err := service.CheckAccountLogin(AccountLoginCheckInput{
+		App:      app,
+		Username: user.Username,
+		Password: "wrong-password",
+		Now:      time.Date(2026, 7, 17, 16, 0, 0, 0, time.UTC),
+	})
+	require.Nil(t, result)
+	require.ErrorIs(t, err, ErrSQLiteWriteAdmissionBusy)
+
+	var storedUser models.LicenseUser
+	require.NoError(t, db.Where("user_id = ?", user.UserID).First(&storedUser).Error)
+	require.Equal(t, 1, storedUser.LoginFailCount)
+	require.Nil(t, storedUser.LockedUntil)
+}
+
+func TestClientAuthServiceCheckAccountLoginVerifiesCorrectPasswordWhileAdmissionIsBusy(t *testing.T) {
+	db := setupClientAuthServiceTestDB(t)
+	service := NewClientAuthService(db)
+	oldConfig := config.ConfigData
+	config.ConfigData = config.DefaultConfig()
+	config.ConfigData.Database.Type = "sqlite"
+	t.Cleanup(func() {
+		config.ConfigData = oldConfig
+	})
+
+	passwordHash, err := bcrypt.GenerateFromPassword([]byte("correct-password"), bcrypt.MinCost)
+	require.NoError(t, err)
+	app := &models.App{AppID: "app-account-login-read-admission"}
+	user := &models.LicenseUser{
+		UserID:       "user-account-login-read-admission",
+		AppID:        app.AppID,
+		Username:     "read_admission_user",
+		PasswordHash: string(passwordHash),
+		Status:       models.UserStatusActive,
+		BalanceTime:  1,
+	}
+	require.NoError(t, db.Create(user).Error)
+
+	release, acquired := kit.TryAcquireSQLiteWriteAdmission()
+	require.True(t, acquired)
+	defer release()
+
+	result, err := service.CheckAccountLogin(AccountLoginCheckInput{
+		App:      app,
+		Username: user.Username,
+		Password: "correct-password",
+		Now:      time.Date(2026, 7, 17, 16, 1, 0, 0, time.UTC),
+	})
+	require.NoError(t, err)
+	require.NotNil(t, result)
+	require.Empty(t, result.Failure)
+	require.Equal(t, user.UserID, result.User.UserID)
 }
 
 func TestClientAuthServiceCheckAccountLoginStatusAndSuccess(t *testing.T) {
@@ -1884,6 +1970,77 @@ func TestClientAuthServiceCreateLoginLogEnqueuesWhenQueueReady(t *testing.T) {
 	require.Equal(t, int64(0), count)
 }
 
+func TestClientAuthServiceCreateLoginLogRejectsBusySQLiteAdmissionWithoutQueue(t *testing.T) {
+	db := setupClientAuthServiceTestDB(t)
+	service := NewClientAuthService(db)
+	oldConfig := config.ConfigData
+	oldEnqueue := enqueueClientLoginLogTask
+	config.ConfigData = config.DefaultConfig()
+	config.ConfigData.Database.Type = "sqlite"
+	enqueueClientLoginLogTask = func(LoginLogInput) (bool, error) { return false, nil }
+	t.Cleanup(func() {
+		config.ConfigData = oldConfig
+		enqueueClientLoginLogTask = oldEnqueue
+	})
+
+	release, acquired := kit.TryAcquireSQLiteWriteAdmission()
+	require.True(t, acquired)
+	defer release()
+
+	input := LoginLogInput{AppID: "app-login-log-admission", UserID: "user-login-log-admission", Username: "admission_user", Status: "failed"}
+	require.ErrorIs(t, service.CreateLoginLog(input), ErrSQLiteWriteAdmissionBusy)
+
+	var count int64
+	require.NoError(t, db.Model(&models.LoginLog{}).Where("app_id = ?", input.AppID).Count(&count).Error)
+	require.Zero(t, count)
+}
+
+func TestClientAuthServiceLoginLogQueueHandlerRejectsBusySQLiteAdmission(t *testing.T) {
+	db := setupClientAuthServiceTestDB(t)
+	oldConfig := config.ConfigData
+	oldDB := core.DB
+	config.ConfigData = config.DefaultConfig()
+	config.ConfigData.Database.Type = "sqlite"
+	core.DB = db
+	t.Cleanup(func() {
+		config.ConfigData = oldConfig
+		core.DB = oldDB
+	})
+
+	input := LoginLogInput{AppID: "app-login-log-worker-admission", UserID: "user-login-log-worker-admission", Username: "worker_admission_user", Status: "failed"}
+	payload, err := json.Marshal(input)
+	require.NoError(t, err)
+	release, acquired := kit.TryAcquireSQLiteWriteAdmission()
+	require.True(t, acquired)
+	defer release()
+
+	require.ErrorIs(t, handleClientLoginLogTask(queue.Task{Payload: payload}), ErrSQLiteWriteAdmissionBusy)
+
+	var count int64
+	require.NoError(t, db.Model(&models.LoginLog{}).Where("app_id = ?", input.AppID).Count(&count).Error)
+	require.Zero(t, count)
+}
+
+func TestClientAuthServiceCreateLoginLogWritesWhenCallerOwnsSQLiteAdmission(t *testing.T) {
+	db := setupClientAuthServiceTestDB(t)
+	service := NewClientAuthService(db)
+	oldConfig := config.ConfigData
+	config.ConfigData = config.DefaultConfig()
+	config.ConfigData.Database.Type = "sqlite"
+	t.Cleanup(func() { config.ConfigData = oldConfig })
+
+	release, acquired := kit.TryAcquireSQLiteWriteAdmissionFor(kit.SQLiteWriteAdmissionOperationClientCardLogin)
+	require.True(t, acquired)
+	defer release()
+
+	input := LoginLogInput{AppID: "app-login-log-owned-admission", UserID: "user-login-log-owned-admission", Username: "owned_admission_user", Status: "success"}
+	require.NoError(t, service.CreateLoginLogWithSQLiteWriteAdmissionHeld(input))
+
+	var count int64
+	require.NoError(t, db.Model(&models.LoginLog{}).Where("app_id = ?", input.AppID).Count(&count).Error)
+	require.EqualValues(t, 1, count)
+}
+
 func TestClientAuthServiceCreateAuthQueryLog(t *testing.T) {
 	db := setupClientAuthServiceTestDB(t)
 	service := NewClientAuthService(db)
@@ -2273,6 +2430,58 @@ func TestClientAuthServiceCheckDeviceUnbindLimit(t *testing.T) {
 	require.True(t, allowed)
 }
 
+func TestClientAuthServiceFinalizeAccountLoginRechecksAutomaticRebindLimitInsideTransaction(t *testing.T) {
+	db := setupClientAuthServiceTestDB(t)
+	service := NewClientAuthService(db)
+	now := time.Date(2026, 7, 17, 12, 30, 0, 0, time.UTC)
+	app := &models.App{
+		AppID:            "app-account-login-rebind-limit",
+		BindDevice:       true,
+		MaxUnbindsDaily:  1,
+		UnbindCostTime:   10,
+		AllowMultiDevice: true,
+	}
+	storedUser := &models.LicenseUser{
+		UserID:        "user-account-login-rebind-limit",
+		AppID:         app.AppID,
+		Username:      "rebind_limit_user",
+		Status:        models.UserStatusActive,
+		DeviceID:      "device-old",
+		BalanceTime:   120,
+		BalancePoints: 30,
+	}
+	require.NoError(t, db.Create(storedUser).Error)
+	require.NoError(t, db.Create(&models.UnbindLog{
+		UnbindLogID:   "unbind-log-account-login-limit",
+		AppID:         app.AppID,
+		LicenseUserID: storedUser.UserID,
+		Username:      storedUser.Username,
+		CreatedAt:     now.Add(-time.Minute),
+	}).Error)
+
+	snapshot := *storedUser
+	result, err := service.FinalizeAccountLogin(AccountLoginFinalizeInput{
+		App:      app,
+		User:     &snapshot,
+		DeviceID: "device-new",
+		Now:      now,
+	})
+	require.Nil(t, result)
+	require.ErrorIs(t, err, ErrAccountLoginFinalizeDeviceRebindLimit)
+
+	var reloaded models.LicenseUser
+	require.NoError(t, db.Where("user_id = ?", storedUser.UserID).First(&reloaded).Error)
+	require.Equal(t, "device-old", reloaded.DeviceID)
+	require.Equal(t, 0, reloaded.UnbindQuota)
+	require.Equal(t, 120, reloaded.BalanceTime)
+	require.Equal(t, 30, reloaded.BalancePoints)
+	require.Equal(t, 0, reloaded.UnbindCountToday)
+
+	var sessionCount int64
+	require.NoError(t, db.Model(&models.Session{}).Where("user_id = ?", storedUser.UserID).Count(&sessionCount).Error)
+	require.Zero(t, sessionCount)
+}
+
 func TestClientAuthServiceFinalizeAccountLoginCreatesSessionAndUpdatesUser(t *testing.T) {
 	db := setupClientAuthServiceTestDB(t)
 	service := NewClientAuthService(db)
@@ -2288,6 +2497,7 @@ func TestClientAuthServiceFinalizeAccountLoginCreatesSessionAndUpdatesUser(t *te
 		AppID:          app.AppID,
 		Username:       "finalize_user",
 		Status:         models.UserStatusActive,
+		BalanceTime:    60,
 		LoginCount:     2,
 		LoginFailCount: 3,
 	}
@@ -2348,6 +2558,297 @@ func TestClientAuthServiceFinalizeAccountLoginCreatesSessionAndUpdatesUser(t *te
 	require.Equal(t, "127.0.0.10", storedUser.LastLoginIP)
 }
 
+func TestClientAuthServiceFinalizeAccountLoginRollsBackWhenSessionCreationFails(t *testing.T) {
+	db := setupClientAuthServiceTestDB(t)
+	service := NewClientAuthService(db)
+	now := time.Date(2026, 7, 17, 15, 30, 0, 0, time.UTC)
+	app := &models.App{
+		AppID:              "app-account-login-rollback",
+		BindDevice:         true,
+		AllowMultiInstance: false,
+		AllowMultiDevice:   false,
+	}
+	user := &models.LicenseUser{
+		UserID:         "user-account-login-rollback",
+		AppID:          app.AppID,
+		Username:       "rollback_user",
+		Status:         models.UserStatusActive,
+		BalanceTime:    60,
+		LoginCount:     4,
+		LoginFailCount: 2,
+	}
+	oldSession := &models.Session{
+		SessionID:       "session-account-login-rollback-old",
+		AppID:           app.AppID,
+		UserID:          user.UserID,
+		SessionToken:    "token-account-login-rollback-old",
+		Status:          models.SessionStatusOnline,
+		DeviceID:        "device-old",
+		LastHeartbeatAt: now.Add(-time.Minute),
+	}
+	require.NoError(t, db.Create(user).Error)
+	require.NoError(t, db.Create(oldSession).Error)
+
+	createErr := errors.New("injected session create failure")
+	require.NoError(t, db.Callback().Create().Before("gorm:create").Register("test:account-login-session-create-failure", func(tx *gorm.DB) {
+		if _, ok := tx.Statement.Model.(*models.Session); ok {
+			tx.AddError(createErr)
+		}
+	}))
+
+	result, err := service.FinalizeAccountLogin(AccountLoginFinalizeInput{
+		App:      app,
+		User:     user,
+		DeviceID: "device-new",
+		IP:       "127.0.0.40",
+		Now:      now,
+	})
+	require.ErrorIs(t, err, createErr)
+	require.Nil(t, result)
+
+	var storedUser models.LicenseUser
+	require.NoError(t, db.Where("user_id = ?", user.UserID).First(&storedUser).Error)
+	require.Empty(t, storedUser.DeviceID)
+	require.Equal(t, 4, storedUser.LoginCount)
+	require.Equal(t, 2, storedUser.LoginFailCount)
+	require.Nil(t, storedUser.LastLoginAt)
+
+	var storedOldSession models.Session
+	require.NoError(t, db.Where("session_id = ?", oldSession.SessionID).First(&storedOldSession).Error)
+	require.Equal(t, models.SessionStatusOnline, storedOldSession.Status)
+
+	var sessionCount int64
+	require.NoError(t, db.Model(&models.Session{}).Where("app_id = ? AND user_id = ?", app.AppID, user.UserID).Count(&sessionCount).Error)
+	require.Equal(t, int64(1), sessionCount)
+}
+
+func TestClientAuthServiceFinalizeAccountLoginFailsWhenSessionPolicyUpdateFails(t *testing.T) {
+	db := setupClientAuthServiceTestDB(t)
+	service := NewClientAuthService(db)
+	now := time.Date(2026, 7, 17, 15, 30, 30, 0, time.UTC)
+	app := &models.App{AppID: "app-account-login-policy-failure", AllowMultiInstance: false, AllowMultiDevice: false}
+	user := &models.LicenseUser{UserID: "user-account-login-policy-failure", AppID: app.AppID, Username: "policy_failure_user", Status: models.UserStatusActive, BalanceTime: 60}
+	oldSession := &models.Session{
+		SessionID:       "session-account-login-policy-failure-old",
+		AppID:           app.AppID,
+		UserID:          user.UserID,
+		SessionToken:    "token-account-login-policy-failure-old",
+		Status:          models.SessionStatusOnline,
+		DeviceID:        "device-old",
+		LastHeartbeatAt: now.Add(-time.Minute),
+	}
+	require.NoError(t, db.Create(user).Error)
+	require.NoError(t, db.Create(oldSession).Error)
+
+	policyErr := errors.New("injected session policy update failure")
+	const callbackName = "test:account-login-session-policy-update-failure"
+	require.NoError(t, db.Callback().Update().Before("gorm:update").Register(callbackName, func(tx *gorm.DB) {
+		if tx.Statement.Table == (&models.Session{}).TableName() {
+			tx.AddError(policyErr)
+		}
+	}))
+	t.Cleanup(func() {
+		require.NoError(t, db.Callback().Update().Remove(callbackName))
+	})
+
+	result, err := service.FinalizeAccountLogin(AccountLoginFinalizeInput{
+		App:      app,
+		User:     user,
+		DeviceID: "device-new",
+		Now:      now,
+	})
+	require.ErrorIs(t, err, policyErr)
+	require.Nil(t, result)
+
+	var storedOldSession models.Session
+	require.NoError(t, db.Where("session_id = ?", oldSession.SessionID).First(&storedOldSession).Error)
+	require.Equal(t, models.SessionStatusOnline, storedOldSession.Status)
+
+	var sessionCount int64
+	require.NoError(t, db.Model(&models.Session{}).Where("app_id = ? AND user_id = ?", app.AppID, user.UserID).Count(&sessionCount).Error)
+	require.Equal(t, int64(1), sessionCount)
+}
+
+func TestClientAuthServiceFinalizeAccountLoginRejectsBusySQLiteAdmission(t *testing.T) {
+	db := setupClientAuthServiceTestDB(t)
+	service := NewClientAuthService(db)
+	oldConfig := config.ConfigData
+	config.ConfigData = config.DefaultConfig()
+	config.ConfigData.Database.Type = "sqlite"
+	t.Cleanup(func() {
+		config.ConfigData = oldConfig
+	})
+
+	app := &models.App{AppID: "app-account-login-admission"}
+	user := &models.LicenseUser{UserID: "user-account-login-admission", AppID: app.AppID, Username: "admission_user", Status: models.UserStatusActive}
+	require.NoError(t, db.Create(user).Error)
+
+	release, acquired := kit.TryAcquireSQLiteWriteAdmission()
+	require.True(t, acquired)
+	defer release()
+
+	result, err := service.FinalizeAccountLogin(AccountLoginFinalizeInput{
+		App:  app,
+		User: user,
+		Now:  time.Date(2026, 7, 17, 15, 31, 0, 0, time.UTC),
+	})
+	require.Nil(t, result)
+	require.EqualError(t, err, "SQLite write admission busy")
+}
+
+func TestClientAuthServiceFinalizeAccountLoginRechecksDeviceBindingInsideAdmission(t *testing.T) {
+	db := setupClientAuthServiceTestDB(t)
+	service := NewClientAuthService(db)
+	now := time.Date(2026, 7, 17, 16, 1, 0, 0, time.UTC)
+	app := &models.App{AppID: "app-account-login-device-binding-race", BindDevice: true}
+	storedUser := &models.LicenseUser{
+		UserID:        "user-account-login-device-binding-race",
+		AppID:         app.AppID,
+		Username:      "device_binding_race_user",
+		Status:        models.UserStatusActive,
+		UnbindQuota:   1,
+		BalanceTime:   120,
+		BalancePoints: 30,
+	}
+	require.NoError(t, db.Create(storedUser).Error)
+
+	firstSnapshot := *storedUser
+	secondSnapshot := *storedUser
+	thirdSnapshot := *storedUser
+	_, err := service.FinalizeAccountLogin(AccountLoginFinalizeInput{
+		App:      app,
+		User:     &firstSnapshot,
+		DeviceID: "device-first",
+		Now:      now,
+	})
+	require.NoError(t, err)
+
+	_, err = service.FinalizeAccountLogin(AccountLoginFinalizeInput{
+		App:      app,
+		User:     &secondSnapshot,
+		DeviceID: "device-second",
+		Now:      now.Add(time.Second),
+	})
+	require.NoError(t, err)
+	app.UnbindCostTime = 10
+	_, err = service.FinalizeAccountLogin(AccountLoginFinalizeInput{
+		App:      app,
+		User:     &thirdSnapshot,
+		DeviceID: "device-third",
+		Now:      now.Add(2 * time.Second),
+	})
+	require.NoError(t, err)
+
+	var reloaded models.LicenseUser
+	require.NoError(t, db.Where("user_id = ?", storedUser.UserID).First(&reloaded).Error)
+	require.Equal(t, "device-third", reloaded.DeviceID)
+	require.Equal(t, 2, reloaded.UnbindCountToday)
+	require.Equal(t, 0, reloaded.UnbindQuota)
+	require.Equal(t, 110, reloaded.BalanceTime)
+	require.Equal(t, 30, reloaded.BalancePoints)
+}
+
+func TestClientAuthServiceFinalizeAccountLoginRechecksCurrentAuthorizationState(t *testing.T) {
+	now := time.Date(2026, 7, 17, 16, 3, 0, 0, time.UTC)
+	tests := []struct {
+		name    string
+		updates map[string]interface{}
+		wantErr error
+	}{
+		{name: "banned", updates: map[string]interface{}{"status": models.UserStatusBanned}, wantErr: ErrAccountLoginFinalizeUserBanned},
+		{name: "locked", updates: map[string]interface{}{"locked_until": now.Add(time.Minute)}, wantErr: ErrAccountLoginFinalizeUserLocked},
+		{name: "expired", updates: map[string]interface{}{"status": models.UserStatusExpired}, wantErr: ErrAccountLoginFinalizeUserExpired},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			db := setupClientAuthServiceTestDB(t)
+			service := NewClientAuthService(db)
+			app := &models.App{AppID: "app-account-login-state-" + tc.name, BindDevice: true}
+			storedUser := &models.LicenseUser{
+				UserID:      "user-account-login-state-" + tc.name,
+				AppID:       app.AppID,
+				Username:    "state_" + tc.name,
+				Status:      models.UserStatusActive,
+				BalanceTime: 120,
+			}
+			require.NoError(t, db.Create(storedUser).Error)
+			snapshot := *storedUser
+			require.NoError(t, db.Model(&models.LicenseUser{}).Where("user_id = ?", storedUser.UserID).Updates(tc.updates).Error)
+
+			result, err := service.FinalizeAccountLogin(AccountLoginFinalizeInput{
+				App:      app,
+				User:     &snapshot,
+				DeviceID: "device-state-" + tc.name,
+				Now:      now,
+			})
+			require.Nil(t, result)
+			require.ErrorIs(t, err, tc.wantErr)
+
+			var sessionCount int64
+			require.NoError(t, db.Model(&models.Session{}).Where("user_id = ?", storedUser.UserID).Count(&sessionCount).Error)
+			require.Zero(t, sessionCount)
+		})
+	}
+}
+
+func TestClientAuthServiceFinalizeAccountLoginReleasesAdmissionBeforeCacheUpdate(t *testing.T) {
+	db := setupClientAuthServiceTestDB(t)
+	service := NewClientAuthService(db)
+	oldConfig := config.ConfigData
+	oldCache := core.Cache
+	config.ConfigData = config.DefaultConfig()
+	config.ConfigData.Database.Type = "sqlite"
+	cache := &blockingSetCache{started: make(chan struct{}), release: make(chan struct{})}
+	core.Cache = cache
+	t.Cleanup(func() {
+		cache.releaseCacheSet()
+		config.ConfigData = oldConfig
+		core.Cache = oldCache
+	})
+
+	app := &models.App{AppID: "app-account-login-cache-release"}
+	user := &models.LicenseUser{UserID: "user-account-login-cache-release", AppID: app.AppID, Username: "cache_release_user", Status: models.UserStatusActive, BalanceTime: 60}
+	require.NoError(t, db.Create(user).Error)
+
+	resultErr := make(chan error, 1)
+	go func() {
+		_, err := service.FinalizeAccountLogin(AccountLoginFinalizeInput{
+			App:      app,
+			User:     user,
+			DeviceID: "device-cache-release",
+			Now:      time.Date(2026, 7, 17, 16, 2, 0, 0, time.UTC),
+		})
+		resultErr <- err
+	}()
+	<-cache.started
+
+	release, acquired := kit.TryAcquireSQLiteWriteAdmission()
+	require.True(t, acquired)
+	release()
+
+	cache.releaseCacheSet()
+	require.NoError(t, <-resultErr)
+}
+
+type blockingSetCache struct {
+	recordingCache
+	started     chan struct{}
+	release     chan struct{}
+	startedOnce sync.Once
+	releaseOnce sync.Once
+}
+
+func (c *blockingSetCache) Set(key string, value string, expiration time.Duration) error {
+	c.startedOnce.Do(func() { close(c.started) })
+	<-c.release
+	return c.recordingCache.Set(key, value, expiration)
+}
+
+func (c *blockingSetCache) releaseCacheSet() {
+	c.releaseOnce.Do(func() { close(c.release) })
+}
+
 func TestClientAuthServiceFinalizeAccountLoginSkipsRecentLoginStatsUpdate(t *testing.T) {
 	db := setupClientAuthServiceTestDB(t)
 	service := NewClientAuthService(db)
@@ -2363,6 +2864,7 @@ func TestClientAuthServiceFinalizeAccountLoginSkipsRecentLoginStatsUpdate(t *tes
 		AppID:          app.AppID,
 		Username:       "stats_throttle_user",
 		Status:         models.UserStatusActive,
+		BalanceTime:    60,
 		LoginCount:     7,
 		LastLoginAt:    &lastLoginAt,
 		LastLoginIP:    "127.0.0.20",
@@ -2414,6 +2916,7 @@ func TestClientAuthServiceFinalizeAccountLoginReusesRecentSameDeviceSession(t *t
 		Username:    "reuse_user",
 		Status:      models.UserStatusActive,
 		DeviceID:    "device-reuse",
+		BalanceTime: 60,
 		LoginCount:  4,
 		LastLoginAt: &lastLoginAt,
 		LastLoginIP: "127.0.0.30",

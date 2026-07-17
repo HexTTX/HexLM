@@ -111,3 +111,29 @@ func TestSQLiteWriteAdmissionDefersHeartbeatWriteAdmissionToService(t *testing.T
 	router.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/client/heartbeat", nil))
 	require.Equal(t, http.StatusNoContent, recorder.Code)
 }
+
+func TestSQLiteWriteAdmissionDefersClientLoginButProtectsOtherWritesWhenGateIsBusy(t *testing.T) {
+	oldConfig := config.ConfigData
+	config.ConfigData = config.DefaultConfig()
+	config.ConfigData.Database.Type = "sqlite"
+	t.Cleanup(func() {
+		config.ConfigData = oldConfig
+	})
+
+	release, acquired := kit.TryAcquireSQLiteWriteAdmission()
+	require.True(t, acquired)
+	defer release()
+
+	router := gin.New()
+	router.Use(SQLiteWriteAdmissionMiddleware())
+	router.POST("/client/login", func(c *gin.Context) { c.Status(http.StatusNoContent) })
+	router.POST("/unmigrated-write", func(c *gin.Context) { c.Status(http.StatusNoContent) })
+
+	loginRecorder := httptest.NewRecorder()
+	router.ServeHTTP(loginRecorder, httptest.NewRequest(http.MethodPost, "/client/login", nil))
+	require.Equal(t, http.StatusNoContent, loginRecorder.Code)
+
+	writeRecorder := httptest.NewRecorder()
+	router.ServeHTTP(writeRecorder, httptest.NewRequest(http.MethodPost, "/unmigrated-write", nil))
+	require.Equal(t, http.StatusServiceUnavailable, writeRecorder.Code)
+}

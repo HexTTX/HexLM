@@ -5,19 +5,23 @@ import (
 	"go/parser"
 	"go/token"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
 	"time"
 
+	"hexlm/config"
 	"hexlm/database/core"
 	"hexlm/database/models"
 	"hexlm/internal/kit"
+	"hexlm/internal/middleware"
 
 	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"
 	"github.com/mojocn/base64Captcha"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
 	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
 )
@@ -438,6 +442,10 @@ func TestClientCaptchaHandlersReturnConfigAndImage(t *testing.T) {
 }
 
 func TestClientCardLoginUsesServiceBeforeSessionAndKeepsResponseShape(t *testing.T) {
+	oldLogger := kit.Logger
+	kit.Logger = zap.NewNop()
+	t.Cleanup(func() { kit.Logger = oldLogger })
+
 	db, _, _, _ := setupClientAuthTestEnv(t)
 	app := models.App{
 		AppID:              "app-client-card-login",
@@ -537,6 +545,55 @@ func TestClientAccountLoginSuccessFinalizationDoesNotDirectlyUseCoreDB(t *testin
 	require.NotContains(t, body, "core.DB.Create(&session)")
 	require.NotContains(t, body, `"login_count":`)
 	require.NotContains(t, body, `Update("device_id", deviceID)`)
+}
+
+func TestClientAccountLoginMapsFinalizationAuthorizationErrors(t *testing.T) {
+	body := clientAuthFunctionBody(t, "clientAccountLogin")
+	require.Contains(t, body, "ErrAccountLoginFinalizeUserBanned")
+	require.Contains(t, body, "ErrAccountLoginFinalizeUserLocked")
+	require.Contains(t, body, "ErrAccountLoginFinalizeUserExpired")
+}
+
+func TestClientTrialLoginPersistsAuditWithGlobalSQLiteAdmissionHeld(t *testing.T) {
+	db, app, _, _ := setupClientAuthTestEnv(t)
+	app.AllowTrial = true
+	app.TrialTime = 60
+	app.TrialPoints = 10
+
+	oldConfig := config.ConfigData
+	oldLimiter := kit.GlobalRateLimiter
+	oldLogger := kit.Logger
+	config.ConfigData = config.DefaultConfig()
+	config.ConfigData.Database.Type = "sqlite"
+	kit.GlobalRateLimiter = kit.NewDisabledRateLimiter()
+	kit.Logger = zap.NewNop()
+	t.Cleanup(func() {
+		config.ConfigData = oldConfig
+		kit.GlobalRateLimiter = oldLimiter
+		kit.Logger = oldLogger
+	})
+
+	router := gin.New()
+	router.Use(middleware.SQLiteWriteAdmissionMiddleware())
+	router.Use(func(c *gin.Context) {
+		c.Set("app", &app)
+		c.Next()
+	})
+	router.POST("/client/trial-login", ClientTrialLogin)
+
+	recorder := httptest.NewRecorder()
+	request := httptest.NewRequest(http.MethodPost, "/client/trial-login", strings.NewReader(`{"device_id":"device-trial-admission","device_info":"Windows 11","client_version":"1.0.0"}`))
+	request.Header.Set("Content-Type", "application/json")
+	request.RemoteAddr = "127.0.0.80:12345"
+	router.ServeHTTP(recorder, request)
+
+	body := decodeJSONBody(t, recorder)
+	require.Equal(t, http.StatusOK, recorder.Code)
+	require.Equal(t, float64(100), body["code"])
+
+	var loginLog models.LoginLog
+	require.NoError(t, db.Where("app_id = ? AND login_method = ? AND status = ?", app.AppID, "trial", "success").First(&loginLog).Error)
+	require.Equal(t, "device-trial-admission", loginLog.DeviceID)
 }
 
 func TestClientRegisterUserCreationDoesNotDirectlyUseCoreDB(t *testing.T) {

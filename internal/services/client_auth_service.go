@@ -60,6 +60,17 @@ var (
 	ErrTrialLoginMetadataUpdate = errors.New("trial login metadata update failed")
 	// ErrTrialRecordCreate 表示创建试用记录失败。
 	ErrTrialRecordCreate = errors.New("trial record create failed")
+	// ErrSQLiteWriteAdmissionBusy distinguishes application admission saturation
+	// from an SQLite engine busy or locked error.
+	ErrSQLiteWriteAdmissionBusy = errors.New("SQLite write admission busy")
+	// ErrAccountLoginFinalizeUserBanned indicates a user was disabled after password verification.
+	ErrAccountLoginFinalizeUserBanned = errors.New("account login finalization user banned")
+	// ErrAccountLoginFinalizeUserLocked indicates a user was locked after password verification.
+	ErrAccountLoginFinalizeUserLocked = errors.New("account login finalization user locked")
+	// ErrAccountLoginFinalizeUserExpired indicates a user expired after password verification.
+	ErrAccountLoginFinalizeUserExpired = errors.New("account login finalization user expired")
+	// ErrAccountLoginFinalizeDeviceRebindLimit indicates automatic device rebind reached its daily limit after password verification.
+	ErrAccountLoginFinalizeDeviceRebindLimit = errors.New("account login finalization device rebind limit reached")
 )
 
 const AccountLoginStatsPersistInterval = 5 * time.Minute
@@ -143,6 +154,7 @@ type AccountLoginFinalizeInput struct {
 	IP         string
 	UserAgent  string
 	Now        time.Time
+	Challenge  *ConsumeVerificationCodeInput
 }
 
 // AccountLoginFinalizeResult 账密登录成功收尾结果。
@@ -157,6 +169,8 @@ type loginSessionCleanupTarget struct {
 }
 
 const accountLoginUserSelectColumns = "user_id, created_at, updated_at, app_id, username, password_hash, email, phone, status, vip_level, balance_time, balance_points, device_id, unbind_quota, unbind_count_today, last_unbind_at, admin_unbind_count, login_count, login_fail_count, locked_until, last_login_at, last_login_ip"
+
+const accountLoginFinalizeStateSelectColumns = "status, locked_until, device_id, unbind_quota, unbind_count_today, last_unbind_at, admin_unbind_count, balance_time, balance_points, login_count, login_fail_count, last_login_at, last_login_ip"
 
 // RegisterLicenseUserInput 客户端注册用户创建上下文。
 type RegisterLicenseUserInput struct {
@@ -533,6 +547,20 @@ type DeviceUnbindLimitInput struct {
 	Now    time.Time
 }
 
+var errDeviceUnbindLimitReached = errors.New("device unbind limit reached")
+
+type deviceUnbindLimitReachedError struct {
+	maxDaily int
+}
+
+func (err deviceUnbindLimitReachedError) Error() string {
+	return fmt.Sprintf("今日转绑次数已达上限（%d次）", err.maxDaily)
+}
+
+func (err deviceUnbindLimitReachedError) Is(target error) bool {
+	return target == errDeviceUnbindLimitReached
+}
+
 // ValidateAccountLogin 验证账密登录
 // 返回用户信息和验证结果
 func (s *ClientAuthService) ValidateAccountLogin(app *models.App, username, password, deviceID string) *AccountLoginResult {
@@ -586,26 +614,10 @@ func (s *ClientAuthService) CheckAccountLogin(input AccountLoginCheckInput) (*Ac
 	}
 
 	if err := bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(input.Password)); err != nil {
-		if err := s.db.Model(&user).Update("login_fail_count", gorm.Expr("login_fail_count + 1")).Error; err != nil {
+		if err := s.recordAccountLoginFailure(input.App, &user, now); err != nil {
 			return nil, err
 		}
-		var latest models.LicenseUser
-		if err := s.db.Model(&models.LicenseUser{}).
-			Select("login_fail_count").
-			Where("user_id = ?", user.UserID).
-			First(&latest).Error; err != nil {
-			return nil, err
-		}
-		user.LoginFailCount = latest.LoginFailCount
-
-		if user.LoginFailCount >= input.App.ResetFailMaxAttempts {
-			lockedUntil := now.Add(time.Duration(input.App.ResetFailLockMinutes) * time.Minute)
-			if err := s.db.Model(&user).Updates(map[string]interface{}{
-				"locked_until": lockedUntil,
-			}).Error; err != nil {
-				return nil, err
-			}
-			user.LockedUntil = &lockedUntil
+		if user.LockedUntil != nil {
 			return &AccountLoginCheckResult{
 				User:    &user,
 				Failure: AccountLoginCheckFailureLockedByFailures,
@@ -629,6 +641,48 @@ func (s *ClientAuthService) CheckAccountLogin(input AccountLoginCheckInput) (*Ac
 		User:      &user,
 		IsExpired: s.isUserExpired(&user, input.App),
 	}, nil
+}
+
+func (s *ClientAuthService) recordAccountLoginFailure(app *models.App, user *models.LicenseUser, now time.Time) error {
+	if app == nil || user == nil {
+		return gorm.ErrInvalidData
+	}
+
+	release, acquired := kit.TryAcquireSQLiteWriteAdmissionFor(kit.SQLiteWriteAdmissionOperationClientAccountLoginFailed)
+	if !acquired {
+		return ErrSQLiteWriteAdmissionBusy
+	}
+	defer release()
+
+	return s.db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Model(&models.LicenseUser{}).
+			Where("user_id = ? AND app_id = ?", user.UserID, user.AppID).
+			Update("login_fail_count", gorm.Expr("login_fail_count + 1")).Error; err != nil {
+			return err
+		}
+
+		var latest models.LicenseUser
+		if err := tx.Model(&models.LicenseUser{}).
+			Select("login_fail_count").
+			Where("user_id = ? AND app_id = ?", user.UserID, user.AppID).
+			First(&latest).Error; err != nil {
+			return err
+		}
+		user.LoginFailCount = latest.LoginFailCount
+
+		if user.LoginFailCount < app.ResetFailMaxAttempts {
+			return nil
+		}
+
+		lockedUntil := now.Add(time.Duration(app.ResetFailLockMinutes) * time.Minute)
+		if err := tx.Model(&models.LicenseUser{}).
+			Where("user_id = ? AND app_id = ?", user.UserID, user.AppID).
+			Update("locked_until", lockedUntil).Error; err != nil {
+			return err
+		}
+		user.LockedUntil = &lockedUntil
+		return nil
+	})
 }
 
 // CheckChangePassword 完成客户端改密前的用户查询和旧密码双重校验。
@@ -1085,9 +1139,18 @@ func (s *ClientAuthService) ConsumeVerificationCode(input ConsumeVerificationCod
 	if now.IsZero() {
 		now = time.Now()
 	}
+	return s.db.Transaction(func(tx *gorm.DB) error {
+		return consumeVerificationCodeInTransaction(tx, input, now)
+	})
+}
+
+func consumeVerificationCodeInTransaction(tx *gorm.DB, input ConsumeVerificationCodeInput, now time.Time) error {
+	if tx == nil || input.AppID == "" || input.CodeType == "" || input.Target == "" || input.Code == "" {
+		return ErrVerificationCodeInvalid
+	}
 
 	var verificationCode models.VerificationCode
-	if err := s.db.Where("app_id = ? AND type = ? AND target = ? AND code = ?",
+	if err := tx.Where("app_id = ? AND type = ? AND target = ? AND code = ?",
 		input.AppID, input.CodeType, input.Target, input.Code).
 		Order("created_at desc").
 		First(&verificationCode).Error; err != nil {
@@ -1100,7 +1163,7 @@ func (s *ClientAuthService) ConsumeVerificationCode(input ConsumeVerificationCod
 		return ErrVerificationCodeExpired
 	}
 
-	return s.db.Model(&verificationCode).Updates(map[string]interface{}{
+	return tx.Model(&verificationCode).Updates(map[string]interface{}{
 		"used":    true,
 		"used_at": &now,
 	}).Error
@@ -1785,10 +1848,25 @@ func (s *ClientAuthService) CreateLoginLog(input LoginLogInput) error {
 			zap.String("user_id", input.UserID),
 			zap.Error(err))
 	}
-	return s.createLoginLog(input)
+	return s.createLoginLogWithSQLiteWriteAdmission(input)
 }
 
-func (s *ClientAuthService) createLoginLog(input LoginLogInput) error {
+// CreateLoginLogWithSQLiteWriteAdmissionHeld writes a login audit entry while
+// the caller owns the shared SQLite permit for the enclosing mutation.
+func (s *ClientAuthService) CreateLoginLogWithSQLiteWriteAdmissionHeld(input LoginLogInput) error {
+	return s.persistLoginLog(input)
+}
+
+func (s *ClientAuthService) createLoginLogWithSQLiteWriteAdmission(input LoginLogInput) error {
+	release, acquired := kit.TryAcquireSQLiteWriteAdmissionFor(kit.SQLiteWriteAdmissionOperationClientLoginAudit)
+	if !acquired {
+		return ErrSQLiteWriteAdmissionBusy
+	}
+	defer release()
+	return s.persistLoginLog(input)
+}
+
+func (s *ClientAuthService) persistLoginLog(input LoginLogInput) error {
 	loginLog := models.LoginLog{
 		AppID:         input.AppID,
 		UserID:        input.UserID,
@@ -1804,7 +1882,10 @@ func (s *ClientAuthService) createLoginLog(input LoginLogInput) error {
 		ErrorMsg:      input.ErrorMsg,
 	}
 
-	return s.db.Create(&loginLog).Error
+	startedAt := time.Now()
+	err := s.db.Create(&loginLog).Error
+	kit.RecordSQLiteWriteAdmissionTransaction(kit.SQLiteWriteAdmissionOperationClientLoginAudit, time.Since(startedAt))
+	return err
 }
 
 // RegisterClientLoginLogQueueHandler registers the client login-log queue handler.
@@ -1817,7 +1898,7 @@ func handleClientLoginLogTask(task queue.Task) error {
 	if err := json.Unmarshal(task.Payload, &input); err != nil {
 		return err
 	}
-	return NewClientAuthService(selectServiceDB()).createLoginLog(input)
+	return NewClientAuthService(selectServiceDB()).createLoginLogWithSQLiteWriteAdmission(input)
 }
 
 // CreateAuthQueryLog 创建客户端授权查询日志。
@@ -1892,6 +1973,24 @@ func (s *ClientAuthService) UnbindDeviceInternal(input DeviceUnbindInput) error 
 		now = time.Now()
 	}
 
+	var sessionTokens []string
+	if err := s.db.Transaction(func(tx *gorm.DB) error {
+		var err error
+		sessionTokens, err = applyDeviceUnbindInTransaction(tx, input, now)
+		return err
+	}); err != nil {
+		return err
+	}
+	deleteSessionTokenCaches(sessionTokens)
+	invalidateSessionAuthUserCache(input.User.AppID, input.User.UserID)
+	return nil
+}
+
+func applyDeviceUnbindInTransaction(tx *gorm.DB, input DeviceUnbindInput, now time.Time) ([]string, error) {
+	if tx == nil || input.User == nil {
+		return nil, gorm.ErrInvalidData
+	}
+
 	input.User.DeviceID = input.NewDeviceID
 	input.User.UnbindCountToday++
 	input.User.LastUnbindAt = &now
@@ -1901,51 +2000,52 @@ func (s *ClientAuthService) UnbindDeviceInternal(input DeviceUnbindInput) error 
 	} else if input.App != nil {
 		if input.App.UnbindCostTime > 0 {
 			if input.User.BalanceTime < input.App.UnbindCostTime {
-				return fmt.Errorf("时长不足，需要 %d 分钟", input.App.UnbindCostTime)
+				return nil, fmt.Errorf("时长不足，需要 %d 分钟", input.App.UnbindCostTime)
 			}
 			input.User.BalanceTime -= input.App.UnbindCostTime
 		}
 		if input.App.UnbindCost > 0 {
 			if input.User.BalancePoints < input.App.UnbindCost {
-				return fmt.Errorf("点数不足，需要 %d 点", input.App.UnbindCost)
+				return nil, fmt.Errorf("点数不足，需要 %d 点", input.App.UnbindCost)
 			}
 			input.User.BalancePoints -= input.App.UnbindCost
 		}
 	}
 
-	var sessionTokens []string
-	if err := s.db.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Model(&models.LicenseUser{}).
-			Where("user_id = ? AND app_id = ?", input.User.UserID, input.User.AppID).
-			Updates(map[string]interface{}{
-				"device_id":          input.User.DeviceID,
-				"unbind_count_today": input.User.UnbindCountToday,
-				"last_unbind_at":     input.User.LastUnbindAt,
-				"unbind_quota":       input.User.UnbindQuota,
-				"balance_time":       input.User.BalanceTime,
-				"balance_points":     input.User.BalancePoints,
-			}).Error; err != nil {
-			return err
-		}
-		if err := tx.Model(&models.Session{}).
-			Where("app_id = ? AND user_id = ? AND status = ?", input.User.AppID, input.User.UserID, models.SessionStatusOnline).
-			Pluck("session_token", &sessionTokens).Error; err != nil {
-			return err
-		}
-		return tx.Model(&models.Session{}).
-			Where("app_id = ? AND user_id = ? AND status = ?", input.User.AppID, input.User.UserID, models.SessionStatusOnline).
-			Update("status", models.SessionStatusOffline).Error
-	}); err != nil {
-		return err
+	if err := tx.Model(&models.LicenseUser{}).
+		Where("user_id = ? AND app_id = ?", input.User.UserID, input.User.AppID).
+		Updates(map[string]interface{}{
+			"device_id":          input.User.DeviceID,
+			"unbind_count_today": input.User.UnbindCountToday,
+			"last_unbind_at":     input.User.LastUnbindAt,
+			"unbind_quota":       input.User.UnbindQuota,
+			"balance_time":       input.User.BalanceTime,
+			"balance_points":     input.User.BalancePoints,
+		}).Error; err != nil {
+		return nil, err
 	}
-	deleteSessionTokenCaches(sessionTokens)
-	invalidateSessionAuthUserCache(input.User.AppID, input.User.UserID)
-	return nil
+
+	var sessionTokens []string
+	if err := tx.Model(&models.Session{}).
+		Where("app_id = ? AND user_id = ? AND status = ?", input.User.AppID, input.User.UserID, models.SessionStatusOnline).
+		Pluck("session_token", &sessionTokens).Error; err != nil {
+		return nil, err
+	}
+	if err := tx.Model(&models.Session{}).
+		Where("app_id = ? AND user_id = ? AND status = ?", input.User.AppID, input.User.UserID, models.SessionStatusOnline).
+		Update("status", models.SessionStatusOffline).Error; err != nil {
+		return nil, err
+	}
+	return sessionTokens, nil
 }
 
 // CheckDeviceUnbindLimit 检查客户端设备转绑当日次数限制。
 func (s *ClientAuthService) CheckDeviceUnbindLimit(input DeviceUnbindLimitInput) (bool, error) {
-	if input.App == nil {
+	return checkDeviceUnbindLimit(s.db, input)
+}
+
+func checkDeviceUnbindLimit(db *gorm.DB, input DeviceUnbindLimitInput) (bool, error) {
+	if db == nil || input.App == nil {
 		return false, gorm.ErrInvalidData
 	}
 	if input.App.MaxUnbindsDaily <= 0 {
@@ -1958,13 +2058,13 @@ func (s *ClientAuthService) CheckDeviceUnbindLimit(input DeviceUnbindLimitInput)
 
 	todayStart := biztime.GetBizDayStart(now)
 	var count int64
-	if err := s.db.Model(&models.UnbindLog{}).
+	if err := db.Model(&models.UnbindLog{}).
 		Where("license_user_id = ? AND created_at >= ?", input.UserID, todayStart).
 		Count(&count).Error; err != nil {
 		return false, err
 	}
 	if count >= int64(input.App.MaxUnbindsDaily) {
-		return false, fmt.Errorf("今日转绑次数已达上限（%d次）", input.App.MaxUnbindsDaily)
+		return false, deviceUnbindLimitReachedError{maxDaily: input.App.MaxUnbindsDaily}
 	}
 
 	return true, nil
@@ -2025,75 +2125,169 @@ func (s *ClientAuthService) FinalizeAccountLogin(input AccountLoginFinalizeInput
 		now = time.Now()
 	}
 
-	if input.App.BindDevice && input.User.DeviceID == "" && input.DeviceID != "" {
-		if err := s.db.Model(input.User).Update("device_id", input.DeviceID).Error; err != nil {
-			kit.Logger.Error("账密登录首次绑定设备失败",
-				zap.String("app_id", input.App.AppID),
-				zap.String("user_id", input.User.UserID),
-				zap.String("device_id", input.DeviceID),
-				zap.Error(err))
-		} else {
-			input.User.DeviceID = input.DeviceID
+	release, acquired := kit.TryAcquireSQLiteWriteAdmissionFor(kit.SQLiteWriteAdmissionOperationClientAccountFinalize)
+	if !acquired {
+		return nil, ErrSQLiteWriteAdmissionBusy
+	}
+	defer release()
+
+	var result *AccountLoginFinalizeResult
+	var committedUser models.LicenseUser
+	var cleanupTokens []string
+	shouldInvalidateSessionAuthUserCache := false
+	transactionStartedAt := time.Now()
+	transactionErr := s.db.Transaction(func(tx *gorm.DB) error {
+		tx = tx.Session(&gorm.Session{SkipDefaultTransaction: true})
+		user := *input.User
+		if err := tx.Raw("SELECT "+accountLoginFinalizeStateSelectColumns+" FROM license_users WHERE user_id = ? AND app_id = ? AND deleted_at IS NULL LIMIT 1", input.User.UserID, input.App.AppID).
+			Row().Scan(
+			&user.Status,
+			&user.LockedUntil,
+			&user.DeviceID,
+			&user.UnbindQuota,
+			&user.UnbindCountToday,
+			&user.LastUnbindAt,
+			&user.AdminUnbindCount,
+			&user.BalanceTime,
+			&user.BalancePoints,
+			&user.LoginCount,
+			&user.LoginFailCount,
+			&user.LastLoginAt,
+			&user.LastLoginIP,
+		); err != nil {
+			return err
 		}
-	}
-
-	if session, err := s.findReusableAccountLoginSession(input.App, input.User, input.DeviceID, now); err != nil {
-		return nil, err
-	} else if session != nil {
-		session.LastHeartbeatAt = now
-		session.IP = input.IP
-		session.UserAgent = input.UserAgent
-		session.DeviceInfo = input.DeviceInfo
-		if err := core.UpdateSessionCache(session); err != nil {
-			kit.Logger.Warn("更新复用会话缓存失败",
-				zap.String("app_id", input.App.AppID),
-				zap.String("session_id", session.SessionID),
-				zap.Error(err),
-			)
+		if user.Status == models.UserStatusBanned {
+			return ErrAccountLoginFinalizeUserBanned
 		}
-		s.persistAccountLoginStats(input.App.AppID, input.User, input.IP, now)
-		return &AccountLoginFinalizeResult{
-			Session:      session,
-			SessionToken: session.SessionToken,
-		}, nil
-	}
+		if user.LockedUntil != nil && user.LockedUntil.After(now) {
+			return ErrAccountLoginFinalizeUserLocked
+		}
+		if s.isUserExpired(&user, input.App) && !input.App.AllowExpiredLogin {
+			return ErrAccountLoginFinalizeUserExpired
+		}
+		if input.Challenge != nil {
+			challenge := *input.Challenge
+			if challenge.AppID != input.App.AppID || challenge.CodeType != "login" {
+				return ErrVerificationCodeInvalid
+			}
+			if err := consumeVerificationCodeInTransaction(tx, challenge, now); err != nil {
+				return err
+			}
+		}
 
-	s.controlLoginSessions(input.App, input.User, input.DeviceID)
+		shouldAutoRebind := input.App.BindDevice && user.DeviceID != "" && input.DeviceID != "" && user.DeviceID != input.DeviceID
+		if shouldAutoRebind {
+			allowed, err := checkDeviceUnbindLimit(tx, DeviceUnbindLimitInput{
+				App:    input.App,
+				UserID: user.UserID,
+				Now:    now,
+			})
+			if err != nil {
+				if errors.Is(err, errDeviceUnbindLimitReached) {
+					return ErrAccountLoginFinalizeDeviceRebindLimit
+				}
+				return err
+			}
+			if !allowed {
+				return ErrAccountLoginFinalizeDeviceRebindLimit
+			}
+			rebindTokens, err := applyDeviceUnbindInTransaction(tx, DeviceUnbindInput{
+				App:         input.App,
+				User:        &user,
+				NewDeviceID: input.DeviceID,
+				UnbindType:  "auto",
+			}, now)
+			if err != nil {
+				return err
+			}
+			cleanupTokens = append(cleanupTokens, rebindTokens...)
+			shouldInvalidateSessionAuthUserCache = true
+		} else if input.App.BindDevice && user.DeviceID == "" && input.DeviceID != "" {
+			if err := tx.Model(&models.LicenseUser{}).
+				Where("user_id = ? AND app_id = ?", user.UserID, user.AppID).
+				Update("device_id", input.DeviceID).Error; err != nil {
+				return err
+			}
+			user.DeviceID = input.DeviceID
+		}
 
-	sessionToken, err := generateAccountSessionToken()
-	if err != nil {
-		return nil, err
-	}
-	session := &models.Session{
-		AppID:           input.App.AppID,
-		UserID:          input.User.UserID,
-		SessionToken:    sessionToken,
-		DeviceID:        input.DeviceID,
-		DeviceInfo:      input.DeviceInfo,
-		IP:              input.IP,
-		UserAgent:       input.UserAgent,
-		LastHeartbeatAt: now,
-		Status:          models.SessionStatusOnline,
-	}
-	if err := s.db.Create(session).Error; err != nil {
-		return nil, err
-	}
+		session, err := s.findReusableAccountLoginSession(tx, input.App, &user, input.DeviceID, now)
+		if err != nil {
+			return err
+		}
+		if session != nil {
+			session.LastHeartbeatAt = now
+			session.IP = input.IP
+			session.UserAgent = input.UserAgent
+			session.DeviceInfo = input.DeviceInfo
+			if err := s.persistAccountLoginStats(tx, input.App.AppID, &user, input.IP, now); err != nil {
+				return err
+			}
+			committedUser = user
+			result = &AccountLoginFinalizeResult{Session: session, SessionToken: session.SessionToken}
+			return nil
+		}
 
-	s.persistAccountLoginStats(input.App.AppID, input.User, input.IP, now)
+		sessionCleanupTokens, err := s.controlLoginSessionsInTransaction(tx, input.App, &user, input.DeviceID)
+		if err != nil {
+			return err
+		}
+		cleanupTokens = append(cleanupTokens, sessionCleanupTokens...)
 
-	return &AccountLoginFinalizeResult{
-		Session:      session,
-		SessionToken: sessionToken,
-	}, nil
+		sessionToken, err := generateAccountSessionToken()
+		if err != nil {
+			return err
+		}
+		session = &models.Session{
+			AppID:           input.App.AppID,
+			UserID:          user.UserID,
+			SessionToken:    sessionToken,
+			DeviceID:        input.DeviceID,
+			DeviceInfo:      input.DeviceInfo,
+			IP:              input.IP,
+			UserAgent:       input.UserAgent,
+			LastHeartbeatAt: now,
+			Status:          models.SessionStatusOnline,
+		}
+		if err := tx.Create(session).Error; err != nil {
+			return err
+		}
+		if err := s.persistAccountLoginStats(tx, input.App.AppID, &user, input.IP, now); err != nil {
+			return err
+		}
+
+		committedUser = user
+		result = &AccountLoginFinalizeResult{Session: session, SessionToken: sessionToken}
+		return nil
+	})
+	kit.RecordSQLiteWriteAdmissionTransaction(kit.SQLiteWriteAdmissionOperationClientAccountFinalize, time.Since(transactionStartedAt))
+	if transactionErr != nil {
+		return nil, transactionErr
+	}
+	release()
+
+	*input.User = committedUser
+	deleteSessionTokenCaches(cleanupTokens)
+	if shouldInvalidateSessionAuthUserCache {
+		invalidateSessionAuthUserCache(input.App.AppID, input.User.UserID)
+	}
+	if err := core.UpdateSessionCache(result.Session); err != nil {
+		kit.Logger.Warn("更新账密登录会话缓存失败",
+			zap.String("app_id", input.App.AppID),
+			zap.Error(err),
+		)
+	}
+	return result, nil
 }
 
-func (s *ClientAuthService) findReusableAccountLoginSession(app *models.App, user *models.LicenseUser, deviceID string, now time.Time) (*models.Session, error) {
+func (s *ClientAuthService) findReusableAccountLoginSession(db *gorm.DB, app *models.App, user *models.LicenseUser, deviceID string, now time.Time) (*models.Session, error) {
 	if app == nil || user == nil || deviceID == "" {
 		return nil, nil
 	}
 	cutoff := sessionOnlineCutoff(app.HeartbeatInterval, now)
 	var session models.Session
-	err := s.db.
+	err := db.
 		Select("session_id, created_at, app_id, user_id, session_token, device_id, device_info, ip, last_heartbeat_at, last_settled_at, status").
 		Where("app_id = ? AND user_id = ? AND device_id = ? AND status = ? AND last_heartbeat_at > ?",
 			app.AppID, user.UserID, deviceID, models.SessionStatusOnline, cutoff).
@@ -2108,26 +2302,25 @@ func (s *ClientAuthService) findReusableAccountLoginSession(app *models.App, use
 	return &session, nil
 }
 
-func (s *ClientAuthService) persistAccountLoginStats(appID string, user *models.LicenseUser, ip string, now time.Time) {
+func (s *ClientAuthService) persistAccountLoginStats(db *gorm.DB, appID string, user *models.LicenseUser, ip string, now time.Time) error {
 	if shouldPersistAccountLoginStats(user, ip, now) {
 		nextLoginCount := user.LoginCount + 1
-		if err := s.db.Model(user).Updates(map[string]interface{}{
-			"login_count":      nextLoginCount,
-			"login_fail_count": 0,
-			"last_login_at":    now,
-			"last_login_ip":    ip,
-		}).Error; err != nil {
-			kit.Logger.Error("账密登录更新登录信息失败",
-				zap.String("app_id", appID),
-				zap.String("user_id", user.UserID),
-				zap.Error(err))
-		} else {
-			user.LoginCount = nextLoginCount
-			user.LoginFailCount = 0
-			user.LastLoginAt = &now
-			user.LastLoginIP = ip
+		if err := db.Model(&models.LicenseUser{}).
+			Where("user_id = ? AND app_id = ?", user.UserID, user.AppID).
+			Updates(map[string]interface{}{
+				"login_count":      nextLoginCount,
+				"login_fail_count": 0,
+				"last_login_at":    now,
+				"last_login_ip":    ip,
+			}).Error; err != nil {
+			return fmt.Errorf("persist account login stats for app %s: %w", appID, err)
 		}
+		user.LoginCount = nextLoginCount
+		user.LoginFailCount = 0
+		user.LastLoginAt = &now
+		user.LastLoginIP = ip
 	}
+	return nil
 }
 
 func shouldPersistAccountLoginStats(user *models.LicenseUser, ip string, now time.Time) bool {
@@ -2213,6 +2406,106 @@ func (s *ClientAuthService) controlLoginSessions(app *models.App, user *models.L
 	}
 }
 
+func (s *ClientAuthService) controlLoginSessionsInTransaction(tx *gorm.DB, app *models.App, user *models.LicenseUser, deviceID string) ([]string, error) {
+	if tx == nil || app == nil || user == nil {
+		return nil, gorm.ErrInvalidData
+	}
+
+	cleanupTokens := make([]string, 0)
+	markTargetsOffline := func(targets []loginSessionCleanupTarget) error {
+		tokens, err := markLoginSessionTargetsOfflineInTransaction(tx, targets)
+		if err != nil {
+			return err
+		}
+		cleanupTokens = append(cleanupTokens, tokens...)
+		return nil
+	}
+
+	if !app.AllowMultiInstance && deviceID != "" {
+		targets, err := s.collectLoginSessionCleanupTargets(
+			tx.Model(&models.Session{}).Where("app_id = ? AND user_id = ? AND device_id = ? AND status = ?",
+				app.AppID, user.UserID, deviceID, models.SessionStatusOnline))
+		if err != nil {
+			return nil, err
+		}
+		if err := markTargetsOffline(targets); err != nil {
+			return nil, err
+		}
+	}
+
+	if app.AllowMultiInstance && app.MaxInstances > 0 {
+		var currentOnlineCount int64
+		if err := tx.Model(&models.Session{}).
+			Where("app_id = ? AND user_id = ? AND status = ?", app.AppID, user.UserID, models.SessionStatusOnline).
+			Count(&currentOnlineCount).Error; err != nil {
+			return nil, err
+		}
+
+		sessionsToKick := int(currentOnlineCount) - (app.MaxInstances - 1)
+		if sessionsToKick > 0 {
+			targets, err := s.collectLoginSessionCleanupTargets(tx.Model(&models.Session{}).
+				Where("app_id = ? AND user_id = ? AND status = ?", app.AppID, user.UserID, models.SessionStatusOnline).
+				Order("last_heartbeat_at ASC").
+				Limit(sessionsToKick))
+			if err != nil {
+				return nil, err
+			}
+			if err := markTargetsOffline(targets); err != nil {
+				return nil, err
+			}
+		}
+	}
+
+	if app.AllowMultiDevice && app.MaxDevices > 0 && deviceID != "" {
+		var currentDeviceCount int64
+		if err := tx.Model(&models.Session{}).
+			Where("app_id = ? AND user_id = ? AND status = ? AND device_id != ?",
+				app.AppID, user.UserID, models.SessionStatusOnline, deviceID).
+			Distinct("device_id").
+			Count(&currentDeviceCount).Error; err != nil {
+			return nil, err
+		}
+
+		if int(currentDeviceCount) >= app.MaxDevices {
+			var oldestDeviceIDs []string
+			if err := tx.Model(&models.Session{}).
+				Where("app_id = ? AND user_id = ? AND status = ? AND device_id != ?",
+					app.AppID, user.UserID, models.SessionStatusOnline, deviceID).
+				Order("last_heartbeat_at ASC").
+				Limit(1).
+				Pluck("device_id", &oldestDeviceIDs).Error; err != nil {
+				return nil, err
+			}
+
+			if len(oldestDeviceIDs) > 0 && oldestDeviceIDs[0] != "" {
+				targets, err := s.collectLoginSessionCleanupTargets(
+					tx.Model(&models.Session{}).Where("app_id = ? AND user_id = ? AND device_id = ? AND status = ?",
+						app.AppID, user.UserID, oldestDeviceIDs[0], models.SessionStatusOnline))
+				if err != nil {
+					return nil, err
+				}
+				if err := markTargetsOffline(targets); err != nil {
+					return nil, err
+				}
+			}
+		}
+	}
+
+	if !app.AllowMultiInstance && !app.AllowMultiDevice {
+		targets, err := s.collectLoginSessionCleanupTargets(
+			tx.Model(&models.Session{}).Where("app_id = ? AND user_id = ? AND status = ?",
+				app.AppID, user.UserID, models.SessionStatusOnline))
+		if err != nil {
+			return nil, err
+		}
+		if err := markTargetsOffline(targets); err != nil {
+			return nil, err
+		}
+	}
+
+	return cleanupTokens, nil
+}
+
 func (s *ClientAuthService) collectLoginSessionCleanupTargets(query *gorm.DB) ([]loginSessionCleanupTarget, error) {
 	var targets []loginSessionCleanupTarget
 	if err := query.Select("session_id, session_token").Scan(&targets).Error; err != nil {
@@ -2242,6 +2535,29 @@ func (s *ClientAuthService) markLoginSessionTargetsOffline(targets []loginSessio
 		return
 	}
 	deleteSessionTokenCaches(sessionTokens)
+}
+
+func markLoginSessionTargetsOfflineInTransaction(tx *gorm.DB, targets []loginSessionCleanupTarget) ([]string, error) {
+	if len(targets) == 0 {
+		return nil, nil
+	}
+	sessionIDs := make([]string, 0, len(targets))
+	sessionTokens := make([]string, 0, len(targets))
+	for _, target := range targets {
+		if target.SessionID != "" {
+			sessionIDs = append(sessionIDs, target.SessionID)
+		}
+		if target.SessionToken != "" {
+			sessionTokens = append(sessionTokens, target.SessionToken)
+		}
+	}
+	if len(sessionIDs) == 0 {
+		return sessionTokens, nil
+	}
+	if err := tx.Model(&models.Session{}).Where("session_id IN ?", sessionIDs).Update("status", models.SessionStatusOffline).Error; err != nil {
+		return nil, err
+	}
+	return sessionTokens, nil
 }
 
 func generateAccountSessionToken() (string, error) {

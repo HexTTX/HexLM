@@ -41,7 +41,7 @@ func ClientTrialLogin(c *gin.Context) {
 
 	allowed, errMsg := checkRateLimit(c, 5*time.Second, 5)
 	if !allowed {
-		CreateLoginLog(app.AppID, "", "", req.DeviceID, c.ClientIP(),
+		CreateLoginLogWithSQLiteWriteAdmissionHeld(app.AppID, "", "", req.DeviceID, c.ClientIP(),
 			c.GetHeader("User-Agent"), req.DeviceInfo, c.ClientIP(), req.ClientVersion, "trial", "failed", errMsg)
 		kit.RateLimitedWithMessage(c, errMsg)
 		return
@@ -49,7 +49,7 @@ func ClientTrialLogin(c *gin.Context) {
 
 	if app.ForceUpdate && req.ClientVersion != "" {
 		if err := ValidateClientVersion(app, req.ClientVersion); err != nil {
-			CreateLoginLog(app.AppID, "", "", req.DeviceID, c.ClientIP(),
+			CreateLoginLogWithSQLiteWriteAdmissionHeld(app.AppID, "", "", req.DeviceID, c.ClientIP(),
 				c.GetHeader("User-Agent"), req.DeviceInfo, c.ClientIP(), req.ClientVersion, "trial", "failed", err.Error())
 			kit.BusinessError(c, kit.CodeParamError, err.Error())
 			return
@@ -59,13 +59,13 @@ func ClientTrialLogin(c *gin.Context) {
 	if req.DeviceID != "" {
 		isBanned, err := CheckDeviceBlacklist(app.AppID, req.DeviceID)
 		if err != nil {
-			CreateLoginLog(app.AppID, "", "", req.DeviceID, c.ClientIP(),
+			CreateLoginLogWithSQLiteWriteAdmissionHeld(app.AppID, "", "", req.DeviceID, c.ClientIP(),
 				c.GetHeader("User-Agent"), req.DeviceInfo, c.ClientIP(), req.ClientVersion, "trial", "failed", "设备检查失败")
 			kit.DeviceCheckFailed(c)
 			return
 		}
 		if isBanned {
-			CreateLoginLog(app.AppID, "", "", req.DeviceID, c.ClientIP(),
+			CreateLoginLogWithSQLiteWriteAdmissionHeld(app.AppID, "", "", req.DeviceID, c.ClientIP(),
 				c.GetHeader("User-Agent"), req.DeviceInfo, c.ClientIP(), req.ClientVersion, "trial", "failed", "设备已被封禁")
 			kit.DeviceBanned(c)
 			return
@@ -79,7 +79,7 @@ func ClientTrialLogin(c *gin.Context) {
 			if err != nil && strings.TrimSpace(err.Error()) != "" {
 				errMessage = err.Error()
 			}
-			CreateLoginLog(app.AppID, "", "", req.DeviceID, c.ClientIP(),
+			CreateLoginLogWithSQLiteWriteAdmissionHeld(app.AppID, "", "", req.DeviceID, c.ClientIP(),
 				c.GetHeader("User-Agent"), req.DeviceInfo, c.ClientIP(), req.ClientVersion, "trial", "failed", errMessage)
 			kit.BusinessError(c, kit.CodeTrialLimitReached, errMessage)
 			return
@@ -105,14 +105,14 @@ func ClientTrialLogin(c *gin.Context) {
 			}
 		}
 		errMessage := trialLoginErrorMessage(err)
-		CreateLoginLog(app.AppID, userID, username, req.DeviceID, c.ClientIP(),
+		CreateLoginLogWithSQLiteWriteAdmissionHeld(app.AppID, userID, username, req.DeviceID, c.ClientIP(),
 			c.GetHeader("User-Agent"), req.DeviceInfo, c.ClientIP(), req.ClientVersion, "trial", "failed", errMessage)
 		kit.SystemError(c)
 		return
 	}
 	user := result.User
 
-	CreateLoginLog(app.AppID, user.UserID, user.Username, req.DeviceID, c.ClientIP(),
+	CreateLoginLogWithSQLiteWriteAdmissionHeld(app.AppID, user.UserID, user.Username, req.DeviceID, c.ClientIP(),
 		c.GetHeader("User-Agent"), req.DeviceInfo, c.ClientIP(), req.ClientVersion, "trial", "success", "")
 
 	c.JSON(http.StatusOK, gin.H{

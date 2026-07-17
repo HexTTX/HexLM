@@ -55,5 +55,5 @@ func requiresSQLiteWriteAdmission(c *gin.Context) bool {
 // database state or acquire the shared permit at their actual write boundary.
 // Unknown POST routes stay protected by default.
 func bypassesGlobalSQLiteWriteAdmission(c *gin.Context) bool {
-	return c.Request.Method == http.MethodPost && (c.FullPath() == "/client/access/decision" || c.FullPath() == "/client/heartbeat")
+	return c.Request.Method == http.MethodPost && (c.FullPath() == "/client/access/decision" || c.FullPath() == "/client/heartbeat" || c.FullPath() == "/client/login")
 }

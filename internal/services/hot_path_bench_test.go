@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"hexlm/config"
 	"hexlm/database/core"
 	"hexlm/database/models"
 	"hexlm/internal/kit"
@@ -13,6 +14,7 @@ import (
 	"go.uber.org/zap"
 	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
 )
 
 func setupHotPathBenchDB(b *testing.B, modelsToMigrate ...interface{}) *gorm.DB {
@@ -225,6 +227,7 @@ func BenchmarkClientAuthServiceFinalizeAccountLoginReuseSQLite(b *testing.B) {
 		Username:       "bench-login-reuse-user",
 		Status:         models.UserStatusActive,
 		DeviceID:       "bench-device",
+		BalanceTime:    3600,
 		LoginCount:     1,
 		LoginFailCount: 1,
 	}
@@ -262,6 +265,71 @@ func BenchmarkClientAuthServiceFinalizeAccountLoginReuseSQLite(b *testing.B) {
 		}
 		if result.SessionToken != session.SessionToken {
 			b.Fatalf("expected reused session token %s, got %s", session.SessionToken, result.SessionToken)
+		}
+	}
+}
+
+func BenchmarkClientAuthServiceFinalizeAccountLoginCreateSQLite(b *testing.B) {
+	db := setupHotPathBenchDB(b, &models.LicenseUser{}, &models.Session{})
+	oldConfig := config.ConfigData
+	config.ConfigData = config.DefaultConfig()
+	config.ConfigData.Database.Type = "sqlite"
+	b.Cleanup(func() { config.ConfigData = oldConfig })
+
+	service := NewClientAuthService(db.Session(&gorm.Session{Logger: logger.Default.LogMode(logger.Silent)}))
+	base := time.Now()
+	app := &models.App{
+		AppID:              "bench-login-create-app",
+		HeartbeatInterval:  60,
+		BindDevice:         true,
+		AllowMultiInstance: false,
+		AllowMultiDevice:   false,
+	}
+	users := make([]models.LicenseUser, b.N)
+	for i := range users {
+		users[i] = models.LicenseUser{
+			UserID:         fmt.Sprintf("bench-login-create-user-%d", i),
+			AppID:          app.AppID,
+			Username:       fmt.Sprintf("bench-login-create-user-%d", i),
+			Status:         models.UserStatusActive,
+			BalanceTime:    3600,
+			LoginFailCount: 1,
+		}
+		oldSession := &models.Session{
+			SessionID:       fmt.Sprintf("bench-login-create-old-session-%d", i),
+			SessionToken:    fmt.Sprintf("bench-login-create-old-token-%d", i),
+			AppID:           app.AppID,
+			UserID:          users[i].UserID,
+			DeviceID:        "bench-device-old",
+			Status:          models.SessionStatusOnline,
+			LastHeartbeatAt: base,
+			LastSettledAt:   base,
+		}
+		if err := db.Create(&users[i]).Error; err != nil {
+			b.Fatal(err)
+		}
+		if err := db.Create(oldSession).Error; err != nil {
+			b.Fatal(err)
+		}
+	}
+
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := range users {
+		result, err := service.FinalizeAccountLogin(AccountLoginFinalizeInput{
+			App:        app,
+			User:       &users[i],
+			DeviceID:   "bench-device-new",
+			DeviceInfo: "Windows 11",
+			IP:         "127.0.0.1",
+			UserAgent:  "HexLM-Bench",
+			Now:        base.Add(time.Duration(i) * time.Second),
+		})
+		if err != nil {
+			b.Fatal(err)
+		}
+		if result.Session == nil || result.Session.DeviceID != "bench-device-new" {
+			b.Fatal("expected a newly created session for the new device")
 		}
 	}
 }

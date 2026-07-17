@@ -2,23 +2,129 @@ package kit
 
 import (
 	"strings"
+	"sync"
+	"time"
 
 	"hexlm/config"
 )
 
 var sqliteWriteAdmission = make(chan struct{}, 1)
 
+const (
+	SQLiteWriteAdmissionOperationUnspecified              = "unspecified"
+	SQLiteWriteAdmissionOperationClientCardLogin          = "client_card_login"
+	SQLiteWriteAdmissionOperationClientAccountLoginFailed = "client_account_login_failed"
+	SQLiteWriteAdmissionOperationClientAccountFinalize    = "client_account_finalize"
+	SQLiteWriteAdmissionOperationClientLoginAudit         = "client_login_audit"
+)
+
+// SQLiteWriteAdmissionOperationStats aggregates only fixed operation labels.
+type SQLiteWriteAdmissionOperationStats struct {
+	Acquired              uint64 `json:"acquired"`
+	Rejected              uint64 `json:"rejected"`
+	HoldDurationUS        uint64 `json:"hold_duration_us"`
+	TransactionDurationUS uint64 `json:"transaction_duration_us"`
+}
+
+// SQLiteWriteAdmissionStats is a copy-safe admission snapshot for authenticated
+// administrator diagnostics. It never carries request-controlled values.
+type SQLiteWriteAdmissionStats struct {
+	Operations map[string]SQLiteWriteAdmissionOperationStats `json:"operations"`
+}
+
+var sqliteWriteAdmissionStats = struct {
+	sync.Mutex
+	operations map[string]SQLiteWriteAdmissionOperationStats
+}{operations: make(map[string]SQLiteWriteAdmissionOperationStats)}
+
 // TryAcquireSQLiteWriteAdmission immediately acquires the single SQLite write
 // permit. Non-SQLite deployments do not need admission control.
 func TryAcquireSQLiteWriteAdmission() (release func(), acquired bool) {
+	return TryAcquireSQLiteWriteAdmissionFor(SQLiteWriteAdmissionOperationUnspecified)
+}
+
+// TryAcquireSQLiteWriteAdmissionFor immediately acquires the single SQLite
+// write permit and records only a fixed operation label.
+func TryAcquireSQLiteWriteAdmissionFor(operation string) (release func(), acquired bool) {
 	if !strings.EqualFold(config.GetDatabaseType(), "sqlite") {
 		return func() {}, true
 	}
 
 	select {
 	case sqliteWriteAdmission <- struct{}{}:
-		return func() { <-sqliteWriteAdmission }, true
+		recordSQLiteWriteAdmissionAcquire(operation)
+		acquiredAt := time.Now()
+		var releaseOnce sync.Once
+		return func() {
+			releaseOnce.Do(func() {
+				<-sqliteWriteAdmission
+				recordSQLiteWriteAdmissionHold(operation, time.Since(acquiredAt))
+			})
+		}, true
 	default:
+		recordSQLiteWriteAdmissionReject(operation)
 		return func() {}, false
+	}
+}
+
+// RecordSQLiteWriteAdmissionTransaction records a bounded aggregate for a
+// known operation's mutation transaction.
+func RecordSQLiteWriteAdmissionTransaction(operation string, duration time.Duration) {
+	operation = normalizeSQLiteWriteAdmissionOperation(operation)
+	sqliteWriteAdmissionStats.Lock()
+	stats := sqliteWriteAdmissionStats.operations[operation]
+	stats.TransactionDurationUS += uint64(duration.Microseconds())
+	sqliteWriteAdmissionStats.operations[operation] = stats
+	sqliteWriteAdmissionStats.Unlock()
+}
+
+// GetSQLiteWriteAdmissionStats returns a copy of the current aggregate.
+func GetSQLiteWriteAdmissionStats() SQLiteWriteAdmissionStats {
+	sqliteWriteAdmissionStats.Lock()
+	defer sqliteWriteAdmissionStats.Unlock()
+
+	operations := make(map[string]SQLiteWriteAdmissionOperationStats, len(sqliteWriteAdmissionStats.operations))
+	for operation, stats := range sqliteWriteAdmissionStats.operations {
+		operations[operation] = stats
+	}
+	return SQLiteWriteAdmissionStats{Operations: operations}
+}
+
+func recordSQLiteWriteAdmissionAcquire(operation string) {
+	updateSQLiteWriteAdmissionStats(operation, func(stats *SQLiteWriteAdmissionOperationStats) {
+		stats.Acquired++
+	})
+}
+
+func recordSQLiteWriteAdmissionReject(operation string) {
+	updateSQLiteWriteAdmissionStats(operation, func(stats *SQLiteWriteAdmissionOperationStats) {
+		stats.Rejected++
+	})
+}
+
+func recordSQLiteWriteAdmissionHold(operation string, duration time.Duration) {
+	updateSQLiteWriteAdmissionStats(operation, func(stats *SQLiteWriteAdmissionOperationStats) {
+		stats.HoldDurationUS += uint64(duration.Microseconds())
+	})
+}
+
+func updateSQLiteWriteAdmissionStats(operation string, update func(*SQLiteWriteAdmissionOperationStats)) {
+	operation = normalizeSQLiteWriteAdmissionOperation(operation)
+	sqliteWriteAdmissionStats.Lock()
+	stats := sqliteWriteAdmissionStats.operations[operation]
+	update(&stats)
+	sqliteWriteAdmissionStats.operations[operation] = stats
+	sqliteWriteAdmissionStats.Unlock()
+}
+
+func normalizeSQLiteWriteAdmissionOperation(operation string) string {
+	switch operation {
+	case SQLiteWriteAdmissionOperationClientCardLogin,
+		SQLiteWriteAdmissionOperationClientAccountLoginFailed,
+		SQLiteWriteAdmissionOperationClientAccountFinalize,
+		SQLiteWriteAdmissionOperationClientLoginAudit:
+		return operation
+	default:
+		return SQLiteWriteAdmissionOperationUnspecified
 	}
 }

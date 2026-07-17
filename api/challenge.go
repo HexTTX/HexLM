@@ -2,6 +2,7 @@ package api
 
 import (
 	"hexlm/database/models"
+	"hexlm/internal/services"
 	"strings"
 )
 
@@ -69,16 +70,11 @@ func verifyAppChallengeForScene(app *models.App, scene, email, phone, code strin
 }
 
 func verifyChallengeCode(appID, scene, email, phone, code string) error {
-	if code == "" {
-		return &ValidationError{Field: "verification_code", Message: "当前场景需要验证码"}
+	input, err := prepareChallengeCodeConsumption(appID, scene, email, phone, code)
+	if err != nil {
+		return err
 	}
-
-	target := pickChallengeTarget(email, phone)
-	if target == "" {
-		return &ValidationError{Field: "verification_code", Message: "当前场景已启用验证码，但未配置可用的邮箱或短信验证"}
-	}
-
-	valid, err := VerifyVerificationCode(appID, scene, target, code)
+	valid, err := VerifyVerificationCode(input.AppID, input.CodeType, input.Target, input.Code)
 	if err != nil || !valid {
 		if err != nil {
 			return &ValidationError{Field: "verification_code", Message: err.Error()}
@@ -86,4 +82,23 @@ func verifyChallengeCode(appID, scene, email, phone, code string) error {
 		return &ValidationError{Field: "verification_code", Message: "验证码错误或已过期"}
 	}
 	return nil
+}
+
+func prepareAppChallengeForScene(app *models.App, scene, email, phone, code string) (*services.ConsumeVerificationCodeInput, error) {
+	if !appChallengeSceneEnabled(app, scene) {
+		return nil, nil
+	}
+	return prepareChallengeCodeConsumption(app.AppID, scene, email, phone, code)
+}
+
+func prepareChallengeCodeConsumption(appID, scene, email, phone, code string) (*services.ConsumeVerificationCodeInput, error) {
+	if code == "" {
+		return nil, &ValidationError{Field: "verification_code", Message: "当前场景需要验证码"}
+	}
+
+	target := pickChallengeTarget(email, phone)
+	if target == "" {
+		return nil, &ValidationError{Field: "verification_code", Message: "当前场景已启用验证码，但未配置可用的邮箱或短信验证"}
+	}
+	return &services.ConsumeVerificationCodeInput{AppID: appID, CodeType: scene, Target: target, Code: code}, nil
 }

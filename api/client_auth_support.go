@@ -80,6 +80,27 @@ func CreateLoginLog(appID, userID, username, deviceID, ip, userAgent, deviceInfo
 	}
 }
 
+// CreateLoginLogWithSQLiteWriteAdmissionHeld records a login audit entry in a
+// caller-owned SQLite mutation permit.
+func CreateLoginLogWithSQLiteWriteAdmissionHeld(appID, userID, username, deviceID, ip, userAgent, deviceInfo, clientIP, clientVersion, loginMethod, status, errorMsg string) {
+	if err := serviceProvider().ClientAuth().CreateLoginLogWithSQLiteWriteAdmissionHeld(services.LoginLogInput{
+		AppID:         appID,
+		UserID:        userID,
+		Username:      username,
+		DeviceID:      deviceID,
+		IP:            ip,
+		UserAgent:     userAgent,
+		DeviceInfo:    deviceInfo,
+		ClientIP:      clientIP,
+		ClientVersion: clientVersion,
+		LoginMethod:   loginMethod,
+		Status:        status,
+		ErrorMsg:      errorMsg,
+	}); err != nil {
+		kit.Logger.Warn("failed to persist client login audit log", zap.Error(err))
+	}
+}
+
 // CheckDeviceBlacklist 检查设备是否在黑名单中
 func CheckDeviceBlacklist(appID, deviceID string) (bool, error) {
 	return serviceProvider().ClientAuth().CheckDeviceBlacklist(appID, deviceID)

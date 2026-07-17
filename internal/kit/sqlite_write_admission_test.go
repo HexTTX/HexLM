@@ -2,6 +2,7 @@ package kit
 
 import (
 	"testing"
+	"time"
 
 	"hexlm/config"
 
@@ -25,4 +26,55 @@ func TestTryAcquireSQLiteWriteAdmissionRejectsConcurrentSQLiteWrite(t *testing.T
 
 	_, acquired = TryAcquireSQLiteWriteAdmission()
 	require.False(t, acquired)
+}
+
+func TestSQLiteWriteAdmissionStatsUseFixedOperationLabels(t *testing.T) {
+	oldConfig := config.ConfigData
+	oldAdmission := sqliteWriteAdmission
+	config.ConfigData = config.DefaultConfig()
+	config.ConfigData.Database.Type = "sqlite"
+	sqliteWriteAdmission = make(chan struct{}, 1)
+	resetSQLiteWriteAdmissionStatsForTest()
+	t.Cleanup(func() {
+		config.ConfigData = oldConfig
+		sqliteWriteAdmission = oldAdmission
+		resetSQLiteWriteAdmissionStatsForTest()
+	})
+
+	release, acquired := TryAcquireSQLiteWriteAdmissionFor(SQLiteWriteAdmissionOperationClientCardLogin)
+	require.True(t, acquired)
+	_, acquired = TryAcquireSQLiteWriteAdmissionFor(SQLiteWriteAdmissionOperationClientAccountFinalize)
+	require.False(t, acquired)
+	release()
+
+	RecordSQLiteWriteAdmissionTransaction(SQLiteWriteAdmissionOperationClientAccountFinalize, 3*time.Millisecond)
+	unknownRelease, acquired := TryAcquireSQLiteWriteAdmissionFor("request-controlled-operation")
+	require.True(t, acquired)
+	defer unknownRelease()
+
+	stats := GetSQLiteWriteAdmissionStats()
+	require.EqualValues(t, 1, stats.Operations[SQLiteWriteAdmissionOperationClientCardLogin].Acquired)
+	require.EqualValues(t, 1, stats.Operations[SQLiteWriteAdmissionOperationClientAccountFinalize].Rejected)
+	require.EqualValues(t, 3000, stats.Operations[SQLiteWriteAdmissionOperationClientAccountFinalize].TransactionDurationUS)
+	require.EqualValues(t, 1, stats.Operations[SQLiteWriteAdmissionOperationUnspecified].Acquired)
+	require.NotContains(t, stats.Operations, "request-controlled-operation")
+}
+
+func TestSQLiteWriteAdmissionStatsPreserveMicrosecondDurations(t *testing.T) {
+	resetSQLiteWriteAdmissionStatsForTest()
+	t.Cleanup(resetSQLiteWriteAdmissionStatsForTest)
+
+	recordSQLiteWriteAdmissionHold(SQLiteWriteAdmissionOperationClientAccountFinalize, 65*time.Microsecond)
+	RecordSQLiteWriteAdmissionTransaction(SQLiteWriteAdmissionOperationClientAccountFinalize, 65*time.Microsecond)
+
+	stats := GetSQLiteWriteAdmissionStats()
+	operation := stats.Operations[SQLiteWriteAdmissionOperationClientAccountFinalize]
+	require.EqualValues(t, 65, operation.HoldDurationUS)
+	require.EqualValues(t, 65, operation.TransactionDurationUS)
+}
+
+func resetSQLiteWriteAdmissionStatsForTest() {
+	sqliteWriteAdmissionStats.Lock()
+	sqliteWriteAdmissionStats.operations = make(map[string]SQLiteWriteAdmissionOperationStats)
+	sqliteWriteAdmissionStats.Unlock()
 }

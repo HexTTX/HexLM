@@ -219,6 +219,7 @@ func writeSystemMetrics(c *gin.Context, includeHeartbeatDiagnostics bool) {
 	}
 	if includeHeartbeatDiagnostics {
 		response["heartbeat_diagnostics"] = kit.GetHeartbeatDiagnosticsSnapshot()
+		response["sqlite_write_admission"] = kit.GetSQLiteWriteAdmissionStats()
 	}
 	c.JSON(http.StatusOK, response)
 }
