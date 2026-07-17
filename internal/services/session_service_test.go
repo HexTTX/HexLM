@@ -147,6 +147,9 @@ func setupSessionServiceTestDB(t *testing.T) *gorm.DB {
 	core.DB = db
 	core.Cache = nil
 	kit.Logger = zap.NewNop()
+	t.Cleanup(func() {
+		require.Eventually(t, heartbeatWriteBackIdle, 2*time.Second, 10*time.Millisecond)
+	})
 	return db
 }
 
@@ -963,12 +966,15 @@ func TestLogoutDiscardsDeferredHeartbeatPersistence(t *testing.T) {
 
 	release, acquired := kit.TryAcquireSQLiteWriteAdmission()
 	require.True(t, acquired)
+	var releaseOnce sync.Once
+	releaseAdmission := func() { releaseOnce.Do(release) }
+	defer releaseAdmission()
 	_, err := service.ProcessHeartbeat(app, session, user, "10.0.0.16", now)
 	require.NoError(t, err)
 	require.NoError(t, service.LogoutSession(session))
-	release()
+	releaseAdmission()
 
-	time.Sleep(100 * time.Millisecond)
+	require.Eventually(t, heartbeatWriteBackIdle, 2*time.Second, 10*time.Millisecond)
 	var stored models.Session
 	require.NoError(t, db.Where("session_id = ?", session.SessionID).First(&stored).Error)
 	require.Equal(t, models.SessionStatusOffline, stored.Status)
@@ -2198,7 +2204,10 @@ func withSessionMaxLifetime(t *testing.T, seconds int) {
 	t.Helper()
 	old := config.ConfigData
 	config.ConfigData = &config.Config{Session: config.SessionConfig{MaxLifetime: seconds}}
-	t.Cleanup(func() { config.ConfigData = old })
+	t.Cleanup(func() {
+		require.Eventually(t, heartbeatWriteBackIdle, 2*time.Second, 10*time.Millisecond)
+		config.ConfigData = old
+	})
 }
 
 func TestSessionServiceBuildSessionAuthContextEnforcesMaxLifetime(t *testing.T) {
@@ -2237,7 +2246,6 @@ func TestSessionServiceBuildSessionAuthContextEnforcesMaxLifetime(t *testing.T) 
 	require.True(t, deferHeartbeatPersistence(db, &session, time.Now().UTC()))
 	t.Cleanup(func() {
 		discardDeferredHeartbeatPersistence(session.SessionToken)
-		require.Eventually(t, heartbeatWriteBackIdle, 2*time.Second, 10*time.Millisecond)
 	})
 
 	result, err := service.BuildSessionAuthContext(session.SessionToken)
