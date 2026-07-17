@@ -86,10 +86,11 @@ const methodColors: Record<string, { text: string; bg: string }> = {
                         </div>
                         <div class="flex items-center space-x-1">
                             <TooltipButton
+                                data-testid="docs-history-item-delete-button"
                                 label="删除历史"
                                 variant="ghost"
                                 size="icon"
-                                class="h-5 w-5 opacity-0 transition-opacity group-hover:opacity-100"
+                                class="h-5 w-5 opacity-100 transition-opacity md:opacity-0 md:group-hover:opacity-100"
                                 @click.stop="emit('remove-history-item', item.id)"
                             >
                                 <Trash2 class="w-3 h-3" />

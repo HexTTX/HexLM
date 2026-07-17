@@ -358,6 +358,58 @@ describe('DocsTools', () => {
     expect(toast.success).toHaveBeenCalledWith('已复制')
   })
 
+  it('keeps the response copy control compact on mobile', async () => {
+    const wrapper = await mountDocsTools()
+
+    await buttonByText(wrapper, '发送').trigger('click')
+    await flushPromises()
+
+    const copyButton = wrapper.get('[data-testid="docs-response-copy-button"]')
+    expect(copyButton.attributes('aria-label')).toBe('复制响应')
+    expect(copyButton.classes()).toEqual(expect.arrayContaining(['h-7', 'w-7', 'sm:w-auto']))
+    expect(copyButton.get('[data-testid="docs-response-copy-label"]').classes()).toEqual(
+      expect.arrayContaining(['hidden', 'sm:inline'])
+    )
+  })
+
+  it('keeps response protocol status off the mobile header', async () => {
+    const wrapper = await mountDocsTools()
+
+    await buttonByText(wrapper, '发送').trigger('click')
+    await flushPromises()
+
+    const header = wrapper.get('[data-testid="docs-response-header"]')
+    const protocolStatus = wrapper.get('[data-testid="docs-response-protocol-status"]')
+    expect(header.classes()).toEqual(expect.arrayContaining(['h-7', 'justify-between']))
+    expect(protocolStatus.classes()).toEqual(expect.arrayContaining(['hidden', 'sm:flex']))
+  })
+
+  it('keeps the full response protocol controls in the desktop header', async () => {
+    const wrapper = await mountDocsTools()
+
+    await buttonByText(wrapper, '发送').trigger('click')
+    await flushPromises()
+
+    const header = wrapper.get('[data-testid="docs-response-header"]')
+    const protocolStatus = wrapper.get('[data-testid="docs-response-protocol-status"]')
+    expect(header.classes()).toEqual(expect.arrayContaining(['mb-3', 'justify-between']))
+    expect(protocolStatus.classes()).toEqual(expect.arrayContaining(['h-7', 'sm:flex']))
+  })
+
+  it('keeps individual history delete controls visible on mobile', async () => {
+    const wrapper = await mountDocsTools()
+
+    await buttonByText(wrapper, '发送').trigger('click')
+    await flushPromises()
+
+    const deleteButton = wrapper.get('[data-testid="docs-history-item-delete-button"]')
+    expect(deleteButton.classes()).toEqual(expect.arrayContaining([
+      'opacity-100',
+      'md:opacity-0',
+      'md:group-hover:opacity-100'
+    ]))
+  })
+
   it('shows the original path only when the sent path differs', async () => {
     const wrapper = await mountDocsTools()
 

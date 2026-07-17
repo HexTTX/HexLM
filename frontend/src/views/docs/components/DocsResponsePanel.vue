@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ArrowRight, CheckCircle, Clock, Copy, RefreshCw, XCircle } from 'lucide-vue-next';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
+import { TooltipButton } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { cn } from '@/lib/utils';
 
@@ -23,14 +23,14 @@ const emit = defineEmits<{
 <template>
     <Card class="shadow-none border-muted">
         <CardContent class="p-4">
-            <div class="flex items-center justify-between mb-3">
-                <div class="flex items-center space-x-2">
-                    <ArrowRight class="w-4 h-4 text-primary" />
-                    <span class="font-bold">响应结果</span>
+            <div data-testid="docs-response-header" class="mb-3 flex h-7 items-center justify-between gap-3">
+                <div class="flex min-w-0 items-center space-x-2">
+                    <ArrowRight class="h-4 w-4 shrink-0 text-primary" />
+                    <span class="whitespace-nowrap font-bold">响应结果</span>
                     <Badge
                         v-if="responseStatus"
                         :class="cn(
-                            'text-[10px]',
+                            'shrink-0 text-[10px]',
                             responseStatus === 'success'
                                 ? 'bg-green-500/10 text-green-500'
                                 : 'bg-red-500/10 text-red-500'
@@ -39,12 +39,12 @@ const emit = defineEmits<{
                         <component :is="responseStatus === 'success' ? CheckCircle : XCircle" class="w-3 h-3 mr-1" />
                         {{ responseStatusCode || '-' }}
                     </Badge>
-                    <span v-if="responseTime > 0" class="text-xs text-muted-foreground">
+                    <span v-if="responseTime > 0" class="shrink-0 whitespace-nowrap text-xs text-muted-foreground">
                         <Clock class="w-3 h-3 inline mr-1" />{{ responseTime }}ms
                     </span>
                 </div>
-                <div v-if="responseData" class="flex items-stretch gap-2">
-                    <div data-testid="docs-response-protocol-status" class="flex h-7 items-stretch gap-1">
+                <div v-if="responseData" class="flex shrink-0 items-stretch gap-2">
+                    <div data-testid="docs-response-protocol-status" class="hidden h-7 items-stretch gap-1 sm:flex">
                         <span class="relative flex items-center px-2 text-xs text-muted-foreground" :title="`请求${requestPayloadEncoding === 'ciphertext' ? '密文' : '明文'}`">
                             请求
                             <span
@@ -62,14 +62,17 @@ const emit = defineEmits<{
                             />
                         </span>
                     </div>
-                    <Button
+                    <TooltipButton
+                        data-testid="docs-response-copy-button"
+                        label="复制响应"
                         variant="outline"
-                        size="sm"
-                        class="h-7 text-xs"
+                        size="icon"
+                        class="h-7 w-7 shrink-0 text-xs sm:w-auto sm:px-3"
                         @click="emit('copy-response')"
                     >
-                        <Copy class="w-3 h-3 mr-1" /> 复制
-                    </Button>
+                        <Copy class="h-3 w-3 sm:mr-1" />
+                        <span data-testid="docs-response-copy-label" class="hidden sm:inline">复制</span>
+                    </TooltipButton>
                 </div>
             </div>
 
