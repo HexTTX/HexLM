@@ -2166,7 +2166,7 @@ onMounted(() => {
                             操作说明
                         </p>
                         <p class="text-xs text-muted-foreground/70">
-                            删除后该渠道将不再接收告警投递，相关配置会立即失效。
+                            删除后，渠道告警投递和配置立即失效。
                         </p>
                         <span
                             class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary sm:hidden"

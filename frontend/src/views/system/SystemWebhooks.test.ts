@@ -493,6 +493,7 @@ describe('SystemWebhooks', () => {
     const deleteDialog = wrapper.get('[data-testid="webhook-delete-dialog"]')
     expect(deleteDialog.text()).toContain('确认删除')
     expect(deleteDialog.text()).toContain('确定要删除「第一渠道」渠道吗？')
+    expect(deleteDialog.text()).toContain('删除后，渠道告警投递和配置立即失效。')
     expect(deleteDialog.get('[data-testid="webhook-delete-confirm-panel"]').classes()).toContain('sm:rounded-none')
     expect(deleteDialog.get('[data-testid="webhook-delete-confirm-actions"]').classes()).toContain('sm:ml-auto')
     expect(mockedApiDelete).not.toHaveBeenCalled()
