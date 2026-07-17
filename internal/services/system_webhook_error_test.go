@@ -81,7 +81,7 @@ func TestWebhookLocalizedErrorMessage(t *testing.T) {
 		{
 			name: "unsafe private address",
 			err:  webhookTestDispatchError(webhookDispatchErrorKindTargetPrivateAddress),
-			want: "API 地址不安全，可能已被劫持，请配置好Fake-ip策略后重试",
+			want: "API 地址不安全，疑似劫持，请检查后重试",
 		},
 		{
 			name: "target has no public address",

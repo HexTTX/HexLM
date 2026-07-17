@@ -355,7 +355,7 @@ func TestSystemWebhookAPITestsChannel(t *testing.T) {
 	require.Empty(t, receivedPath)
 	require.Empty(t, receivedBody)
 	body := decodeJSONBody(t, resp)
-	require.Equal(t, "API 地址不安全，可能已被劫持，请配置好Fake-ip策略后重试", body["error"])
+	require.Equal(t, "API 地址不安全，疑似劫持，请检查后重试", body["error"])
 	requestSummary := body["request"].(string)
 	require.Contains(t, requestSummary, "/****")
 	require.NotContains(t, requestSummary, "/push")
@@ -364,5 +364,5 @@ func TestSystemWebhookAPITestsChannel(t *testing.T) {
 	require.NoError(t, db.Where("channel_id = ?", channel.ChannelID).First(&stored).Error)
 	require.NotNil(t, stored.LastTestAt)
 	require.WithinDuration(t, time.Now(), *stored.LastTestAt, time.Second)
-	require.Equal(t, "API 地址不安全，可能已被劫持，请配置好Fake-ip策略后重试", stored.LastError)
+	require.Equal(t, "API 地址不安全，疑似劫持，请检查后重试", stored.LastError)
 }

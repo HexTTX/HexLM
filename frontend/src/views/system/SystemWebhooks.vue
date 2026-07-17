@@ -2,6 +2,7 @@
 import { computed, defineAsyncComponent, onMounted, ref } from "vue";
 import type { Component } from "vue";
 import {
+	AlertTriangle,
     Bell,
     Bot,
     Building2,
@@ -38,7 +39,6 @@ import {
     Dialog,
     DialogContent,
     DialogDescription,
-    DialogFooter,
     DialogHeader,
     DialogTitle,
 } from "@/components/ui/dialog";
@@ -2138,47 +2138,68 @@ onMounted(() => {
             @replay="replayWebhookDelivery"
         />
         <Dialog :open="deleteDialogOpen" @update:open="updateDeleteDialogOpen">
-            <DialogContent class="max-w-md" data-testid="webhook-delete-dialog">
-                <DialogHeader>
-                    <DialogTitle>确认删除网络钩子渠道</DialogTitle>
+            <DialogContent
+                class="max-w-[520px] sm:p-6"
+                data-testid="webhook-delete-dialog"
+            >
+                <DialogHeader class="sm:border-b sm:pb-4">
+                    <DialogTitle class="flex items-center text-destructive">
+                        <AlertTriangle class="mr-2 h-5 w-5" />
+                        确认删除
+                    </DialogTitle>
                     <DialogDescription>
-                        删除后该渠道将不再接收告警投递，相关配置会立即失效。
+                        确定要删除「{{
+                            deletingWebhookChannel?.name || "未命名渠道"
+                        }}」渠道吗？
                     </DialogDescription>
                 </DialogHeader>
                 <div
-                    class="rounded-md border border-destructive/25 bg-destructive/10 px-3 py-2 text-sm"
+                    class="flex flex-col gap-3 text-sm text-muted-foreground sm:flex-row sm:items-center sm:gap-4"
                 >
-                    <div class="text-xs font-medium text-muted-foreground">
-                        即将删除
+                    <div
+                        class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 sm:space-y-1 sm:rounded-none sm:border-0 sm:bg-transparent sm:px-0 sm:py-0"
+                        data-testid="webhook-delete-confirm-panel"
+                    >
+                        <p
+                            class="hidden text-xs font-semibold text-muted-foreground sm:block"
+                        >
+                            操作说明
+                        </p>
+                        <p class="text-xs text-muted-foreground/70">
+                            删除后该渠道将不再接收告警投递，相关配置会立即失效。
+                        </p>
+                        <span
+                            class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary sm:hidden"
+                        >
+                            操作说明
+                        </span>
                     </div>
-                    <div class="mt-1 truncate font-semibold text-foreground">
-                        {{ deletingWebhookChannel?.name || "未命名渠道" }}
+                    <div
+                        class="flex items-center justify-end gap-2 sm:ml-auto sm:shrink-0"
+                        data-testid="webhook-delete-confirm-actions"
+                    >
+                        <Button
+                            variant="outline"
+                            :disabled="deletingWebhookChannelId !== ''"
+                            data-testid="webhook-delete-cancel-button"
+                            @click="closeDeleteSavedWebhookChannelDialog"
+                        >
+                            取消
+                        </Button>
+                        <Button
+                            variant="destructive"
+                            :disabled="deletingWebhookChannelId !== ''"
+                            data-testid="webhook-delete-confirm-button"
+                            @click="confirmDeleteSavedWebhookChannel"
+                        >
+                            <Loader2
+                                v-if="deletingWebhookChannelId !== ''"
+                                class="mr-2 h-4 w-4 animate-spin"
+                            />
+                            确认删除
+                        </Button>
                     </div>
                 </div>
-                <DialogFooter>
-                    <Button
-                        variant="outline"
-                        class="h-9"
-                        :disabled="deletingWebhookChannelId !== ''"
-                        data-testid="webhook-delete-cancel-button"
-                        @click="closeDeleteSavedWebhookChannelDialog"
-                    >
-                        取消
-                    </Button>
-                    <Button
-                        variant="destructive"
-                        class="h-9"
-                        :disabled="deletingWebhookChannelId !== ''"
-                        data-testid="webhook-delete-confirm-button"
-                        @click="confirmDeleteSavedWebhookChannel"
-                    >
-                        <Loader2
-                            v-if="deletingWebhookChannelId !== ''"
-                            class="mr-2 h-4 w-4 animate-spin"
-                        />
-                        删除
-                    </Button>
-                </DialogFooter>
             </DialogContent>
         </Dialog>
     </div>

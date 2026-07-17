@@ -490,8 +490,11 @@ describe('SystemWebhooks', () => {
     await flushPromises()
 
     expect(window.confirm).not.toHaveBeenCalled()
-    expect(wrapper.get('[data-testid="webhook-delete-dialog"]').text()).toContain('确认删除网络钩子渠道')
-    expect(wrapper.get('[data-testid="webhook-delete-dialog"]').text()).toContain('第一渠道')
+    const deleteDialog = wrapper.get('[data-testid="webhook-delete-dialog"]')
+    expect(deleteDialog.text()).toContain('确认删除')
+    expect(deleteDialog.text()).toContain('确定要删除「第一渠道」渠道吗？')
+    expect(deleteDialog.get('[data-testid="webhook-delete-confirm-panel"]').classes()).toContain('sm:rounded-none')
+    expect(deleteDialog.get('[data-testid="webhook-delete-confirm-actions"]').classes()).toContain('sm:ml-auto')
     expect(mockedApiDelete).not.toHaveBeenCalled()
 
     await wrapper.get('[data-testid="webhook-delete-cancel-button"]').trigger('click')
@@ -658,6 +661,12 @@ describe('SystemWebhooks', () => {
 
     await wrapper.get('[data-testid="webhook-delivery-item-del_replay"]').trigger('click')
     await flushAsyncComponents()
+
+    const channelCard = wrapper.get('[data-testid="webhook-delivery-channel-card"]')
+    expect(channelCard.text()).toContain('渠道 ID')
+    expect(channelCard.text()).toContain('wh_existing')
+    expect(channelCard.get('[data-testid="webhook-delivery-replay-button"]').classes()).toContain('ml-auto')
+
     await wrapper.get('[data-testid="webhook-delivery-replay-button"]').trigger('click')
     await flushPromises()
 
@@ -682,7 +691,7 @@ describe('SystemWebhooks', () => {
   })
 
   it('shows the backend localized webhook test failure', async () => {
-    const unsafeTargetError = 'API 地址不安全，可能已被劫持，请配置好Fake-ip策略后重试'
+    const unsafeTargetError = 'API 地址不安全，疑似劫持，请检查后重试'
     mockedApiGet.mockImplementation((url: string) => {
       if (url === 'system/webhook-deliveries') return Promise.resolve({ data: { total: 0, items: [] } })
       return Promise.resolve({ data: structuredClone(listPayload) })
@@ -694,7 +703,7 @@ describe('SystemWebhooks', () => {
     await wrapper.get('[data-testid="webhook-config-inline-test-button"]').trigger('click')
     await flushPromises()
 
-    const expectedMessage = 'API 地址不安全，可能已被劫持，请配置好Fake-ip策略后重试'
+    const expectedMessage = 'API 地址不安全，疑似劫持，请检查后重试'
     expect(wrapper.get('[data-testid="webhook-test-error"]').text()).toBe(expectedMessage)
     expect(toast.error).toHaveBeenCalledWith(expectedMessage)
     expect(wrapper.text()).not.toContain('secret-token')
@@ -743,7 +752,7 @@ describe('SystemWebhooks', () => {
   })
 
   it('displays backend-sanitized errors in non-Telegram webhook logs', async () => {
-    const unsafeTargetError = 'API 地址不安全，可能已被劫持，请配置好Fake-ip策略后重试'
+    const unsafeTargetError = 'API 地址不安全，疑似劫持，请检查后重试'
     const failedDeliveryPayload = {
       total: 1,
       items: [
@@ -768,7 +777,7 @@ describe('SystemWebhooks', () => {
     await wrapper.get('[data-testid="webhook-delivery-detail-response-tab"]').trigger('click')
 
     const deliveryDialogText = wrapper.get('[data-testid="webhook-delivery-detail-dialog"]').text()
-    expect(deliveryDialogText).toContain('API 地址不安全，可能已被劫持，请配置好Fake-ip策略后重试')
+    expect(deliveryDialogText).toContain('API 地址不安全，疑似劫持，请检查后重试')
     expect(deliveryDialogText).not.toContain('api.telegram.org')
     expect(deliveryDialogText).not.toContain('secret-token')
     expect(deliveryDialogText).not.toContain('unsafe webhook target')

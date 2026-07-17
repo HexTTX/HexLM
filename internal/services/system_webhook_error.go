@@ -123,7 +123,7 @@ func webhookLocalizedErrorMessage(err error, statusCode int) string {
 		case webhookDispatchErrorKindTargetUserInfo:
 			return "渠道地址不得包含用户名或密码。"
 		case webhookDispatchErrorKindTargetPrivateAddress:
-			return "API 地址不安全，可能已被劫持，请配置好Fake-ip策略后重试"
+			return "API 地址不安全，疑似劫持，请检查后重试"
 		case webhookDispatchErrorKindTargetNoResolvedAddress:
 			return "渠道地址未解析到可用公网 IP，请检查 DNS 或代理配置。"
 		case webhookDispatchErrorKindDNS:
@@ -143,7 +143,7 @@ func webhookLocalizedErrorMessage(err error, statusCode int) string {
 	}
 	switch {
 	case strings.Contains(message, "private address"):
-		return "API 地址不安全，可能已被劫持，请配置好Fake-ip策略后重试"
+		return "API 地址不安全，疑似劫持，请检查后重试"
 	case strings.Contains(message, "no resolved address"):
 		return "渠道地址未解析到可用公网 IP，请检查 DNS 或代理配置。"
 	case strings.Contains(message, "resolve webhook target"), strings.Contains(message, "no such host"):
@@ -294,7 +294,7 @@ var webhookLocalizedErrorMessages = map[string]struct{}{
 	"渠道地址格式无效，请填写完整的 HTTP 或 HTTPS 地址。":   {},
 	"渠道地址仅支持 HTTP 或 HTTPS。":              {},
 	"渠道地址不得包含用户名或密码。":                    {},
-	"API 地址不安全，可能已被劫持，请配置好Fake-ip策略后重试":  {},
+	"API 地址不安全，疑似劫持，请检查后重试":              {},
 	"渠道地址未解析到可用公网 IP，请检查 DNS 或代理配置。":     {},
 	"无法解析渠道域名，请检查 DNS、域名或代理配置。":          {},
 	"连接渠道超时，请检查网络或代理配置。":                 {},

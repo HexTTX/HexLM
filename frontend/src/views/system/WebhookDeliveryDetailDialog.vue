@@ -4,7 +4,6 @@ import {
     Dialog,
     DialogContent,
     DialogDescription,
-    DialogFooter,
     DialogHeader,
     DialogTitle,
 } from "@/components/ui/dialog";
@@ -157,12 +156,32 @@ const formatDeliveryTime = (value?: string) => {
                         class="max-h-56 overflow-auto whitespace-pre-wrap break-all rounded-lg bg-zinc-950 p-3 text-xs text-zinc-100"
                     ><code>{{ delivery.request_summary || '无请求摘要' }}</code></pre>
                     <div
-                        class="rounded-md border border-border/60 bg-muted/30 px-2.5 py-2 text-xs"
+                        class="flex min-w-0 items-center gap-2 rounded-md border border-border/60 bg-muted/30 px-2.5 py-2 text-xs"
+                        data-testid="webhook-delivery-channel-card"
                     >
-                        <span class="text-muted-foreground">渠道 ID</span>
-                        <span class="ml-2 font-mono">{{
-                            delivery.channel_id
-                        }}</span>
+                        <div class="flex min-w-0 flex-1 items-center gap-2">
+                            <span class="shrink-0 text-muted-foreground"
+                                >渠道 ID</span
+                            >
+                            <span class="min-w-0 truncate font-mono">{{
+                                delivery.channel_id
+                            }}</span>
+                        </div>
+                        <Button
+                            v-if="delivery.status === 'failed'"
+                            type="button"
+                            class="ml-auto h-8 shrink-0"
+                            :disabled="replaying"
+                            data-testid="webhook-delivery-replay-button"
+                            @click="$emit('replay', delivery.delivery_id)"
+                        >
+                            <Loader2
+                                v-if="replaying"
+                                class="mr-2 h-3.5 w-3.5 animate-spin"
+                            />
+                            <RotateCcw v-else class="mr-2 h-3.5 w-3.5" />
+                            重放
+                        </Button>
                     </div>
                 </div>
                 <div v-else class="space-y-2">
@@ -174,22 +193,6 @@ const formatDeliveryTime = (value?: string) => {
                     ><code>{{ delivery.response_body_excerpt || delivery.error_message || '无响应内容' }}</code></pre>
                 </div>
             </div>
-            <DialogFooter v-if="delivery?.status === 'failed'">
-                <Button
-                    type="button"
-                    class="h-8"
-                    :disabled="replaying"
-                    data-testid="webhook-delivery-replay-button"
-                    @click="$emit('replay', delivery.delivery_id)"
-                >
-                    <Loader2
-                        v-if="replaying"
-                        class="mr-2 h-3.5 w-3.5 animate-spin"
-                    />
-                    <RotateCcw v-else class="mr-2 h-3.5 w-3.5" />
-                    重放
-                </Button>
-            </DialogFooter>
         </DialogContent>
     </Dialog>
 </template>
