@@ -909,6 +909,7 @@ func TestProcessHeartbeatQueuesDirectPersistenceFailure(t *testing.T) {
 		return stored.LastHeartbeatAt.Equal(now)
 	}, time.Second, 10*time.Millisecond)
 	require.GreaterOrEqual(t, updates.Load(), int32(2))
+	require.Eventually(t, heartbeatWriteBackIdle, 2*time.Second, 10*time.Millisecond)
 }
 
 func TestProcessHeartbeatRejectsFullDeferredPersistenceQueueWithoutRefreshingCache(t *testing.T) {
