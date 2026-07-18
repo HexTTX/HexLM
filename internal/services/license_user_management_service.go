@@ -428,8 +428,12 @@ func (s *LicenseUserManagementService) AdminResetPassword(user *models.LicenseUs
 
 // SaveManualResetCode 保存人工重置码。
 func (s *LicenseUserManagementService) SaveManualResetCode(user *models.LicenseUser, code string, expiresAt time.Time) error {
+	encodedCode, err := kit.EncodeCredentialVerifier("MANUAL", code)
+	if err != nil {
+		return err
+	}
 	return s.db.Model(user).Updates(map[string]interface{}{
-		"pending_verify_code":    "MANUAL:" + code,
+		"pending_verify_code":    encodedCode,
 		"pending_verify_expires": expiresAt,
 		"reset_fail_count":       0,
 		"reset_locked_until":     nil,

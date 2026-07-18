@@ -945,6 +945,15 @@ func (s *ClientAuthService) CheckResetVerifyGate(input ResetVerifyGateInput) (*R
 	return &ResetVerifyGateResult{User: &user}, nil
 }
 
+// VerifyManualResetCode verifies a stored manual reset credential without
+// exposing or reconstructing its plaintext value.
+func (s *ClientAuthService) VerifyManualResetCode(user *models.LicenseUser, code string) bool {
+	if user == nil {
+		return false
+	}
+	return kit.VerifyEncodedCredential(user.PendingVerifyCode, "MANUAL", code)
+}
+
 func resetVerificationMethodEnabled(app *models.App, method string) bool {
 	if method == "" {
 		return false
@@ -1005,7 +1014,10 @@ func (s *ClientAuthService) StoreResetToken(input StoreResetTokenInput) error {
 		return gorm.ErrInvalidData
 	}
 
-	pendingCode := "RESET:" + input.Token
+	pendingCode, err := kit.EncodeCredentialVerifier("RESET", input.Token)
+	if err != nil {
+		return err
+	}
 	if err := s.db.Model(input.User).Updates(map[string]interface{}{
 		"pending_verify_code":    pendingCode,
 		"pending_verify_expires": input.ExpiresAt,
@@ -1035,8 +1047,7 @@ func (s *ClientAuthService) CheckResetPassword(input ResetPasswordCheckInput) (*
 		return &ResetPasswordCheckResult{Failure: ResetPasswordFailureNotFound}, nil
 	}
 
-	expectedToken := "RESET:" + input.ResetToken
-	if user.PendingVerifyCode != expectedToken {
+	if !kit.VerifyEncodedCredential(user.PendingVerifyCode, "RESET", input.ResetToken) {
 		return &ResetPasswordCheckResult{
 			User:    &user,
 			Failure: ResetPasswordFailureTokenInvalid,
@@ -1139,14 +1150,21 @@ func (s *ClientAuthService) CheckVerificationCodeGate(input VerificationCodeGate
 
 // CreateVerificationCode 创建通用验证码记录。
 func (s *ClientAuthService) CreateVerificationCode(input CreateVerificationCodeInput) (*models.VerificationCode, error) {
+	salt, verifier, err := kit.NewCredentialVerifier(input.Code)
+	if err != nil {
+		return nil, err
+	}
+
 	verificationCode := &models.VerificationCode{
-		AppID:     input.AppID,
-		Code:      input.Code,
-		Type:      input.CodeType,
-		Target:    input.Target,
-		Used:      false,
-		ExpiresAt: input.ExpiresAt,
-		IP:        input.IP,
+		AppID:       input.AppID,
+		Code:        verifier,
+		CodeSalt:    salt,
+		CodeVersion: kit.CredentialVerifierVersion,
+		Type:        input.CodeType,
+		Target:      input.Target,
+		Used:        false,
+		ExpiresAt:   input.ExpiresAt,
+		IP:          input.IP,
 	}
 	if err := s.db.Create(verificationCode).Error; err != nil {
 		return nil, err
@@ -1170,11 +1188,22 @@ func consumeVerificationCodeInTransaction(tx *gorm.DB, input ConsumeVerification
 		return ErrVerificationCodeInvalid
 	}
 
-	var verificationCode models.VerificationCode
-	if err := tx.Where("app_id = ? AND type = ? AND target = ? AND code = ?",
-		input.AppID, input.CodeType, input.Target, input.Code).
+	var verificationCodes []models.VerificationCode
+	if err := tx.Where("app_id = ? AND type = ? AND target = ?",
+		input.AppID, input.CodeType, input.Target).
 		Order("created_at desc").
-		First(&verificationCode).Error; err != nil {
+		Find(&verificationCodes).Error; err != nil {
+		return ErrVerificationCodeInvalid
+	}
+
+	var verificationCode *models.VerificationCode
+	for i := range verificationCodes {
+		if verificationCodes[i].CodeVersion == kit.CredentialVerifierVersion && kit.VerifyCredentialVerifier(input.Code, verificationCodes[i].CodeSalt, verificationCodes[i].Code) {
+			verificationCode = &verificationCodes[i]
+			break
+		}
+	}
+	if verificationCode == nil {
 		return ErrVerificationCodeInvalid
 	}
 	if verificationCode.Used {
@@ -1184,7 +1213,7 @@ func consumeVerificationCodeInTransaction(tx *gorm.DB, input ConsumeVerification
 		return ErrVerificationCodeExpired
 	}
 
-	return tx.Model(&verificationCode).Updates(map[string]interface{}{
+	return tx.Model(verificationCode).Updates(map[string]interface{}{
 		"used":    true,
 		"used_at": &now,
 	}).Error
@@ -1924,10 +1953,15 @@ func handleClientLoginLogTask(task queue.Task) error {
 
 // CreateAuthQueryLog 创建客户端授权查询日志。
 func (s *ClientAuthService) CreateAuthQueryLog(input AuthQueryLogInput) error {
+	target := input.Target
+	if input.QueryType == "card" {
+		target = kit.MaskCardCredential(target)
+	}
+
 	queryLog := models.AuthQueryLog{
 		AppID:         input.AppID,
 		QueryType:     input.QueryType,
-		Target:        input.Target,
+		Target:        target,
 		DeviceID:      input.DeviceID,
 		DeviceInfo:    input.DeviceInfo,
 		IP:            input.IP,

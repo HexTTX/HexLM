@@ -238,7 +238,7 @@ func (s *RechargeService) CreateRechargeLog(appID, rechargeType, target, cardCod
 		AppID:         appID,
 		RechargeType:  rechargeType,
 		Target:        target,
-		CardCode:      cardCode,
+		CardCode:      kit.MaskCardCredential(cardCode),
 		DeviceID:      ctx.DeviceID,
 		DeviceInfo:    ctx.DeviceInfo,
 		IP:            ctx.IP,

@@ -380,12 +380,12 @@ func ClientVerifyReset(c *gin.Context) {
 		verified = true
 
 	case "manual":
-		// 人工重置码验证：pending_verify_code 存储为 MANUAL:<code>
+		// 人工重置码验证
 		if req.Code == "" {
 			kit.ResetCodeInvalid(c)
 			return
 		}
-		if user.PendingVerifyCode != "MANUAL:"+req.Code || user.PendingVerifyExpires == nil || user.PendingVerifyExpires.Before(time.Now()) {
+		if !authService.VerifyManualResetCode(&user, req.Code) || user.PendingVerifyExpires == nil || user.PendingVerifyExpires.Before(time.Now()) {
 			handleVerifyFail(app, &user)
 			kit.ResetCodeInvalid(c)
 			return

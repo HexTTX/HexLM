@@ -257,8 +257,12 @@ func (s *AgentPortalUserService) SetManualResetCode(agentID, userID, code string
 	if err != nil {
 		return err
 	}
+	encodedCode, err := kit.EncodeCredentialVerifier("MANUAL", code)
+	if err != nil {
+		return err
+	}
 	return s.db.Model(user).Updates(map[string]interface{}{
-		"pending_verify_code":    "MANUAL:" + code,
+		"pending_verify_code":    encodedCode,
 		"pending_verify_expires": expiresAt,
 		"reset_fail_count":       0,
 		"reset_locked_until":     nil,

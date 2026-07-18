@@ -47,6 +47,20 @@ func createLegacyVersionedMigrationTables(t *testing.T, db *gorm.DB) {
 	require.NoError(t, db.Exec(`CREATE TABLE announcement_tasks (
 		task_id TEXT PRIMARY KEY
 	)`).Error)
+	require.NoError(t, db.Exec(`CREATE TABLE verification_codes (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		created_at DATETIME,
+		updated_at DATETIME,
+		deleted_at DATETIME,
+		app_id TEXT NOT NULL,
+		code VARCHAR(10) NOT NULL,
+		type TEXT NOT NULL,
+		target TEXT NOT NULL,
+		used BOOLEAN NOT NULL DEFAULT FALSE,
+		used_at DATETIME,
+		expires_at DATETIME NOT NULL,
+		ip TEXT
+	)`).Error)
 }
 
 func TestApplyVersionedMigrationsCreatesBaseline(t *testing.T) {
@@ -58,7 +72,7 @@ func TestApplyVersionedMigrationsCreatesBaseline(t *testing.T) {
 
 	var records []SchemaMigration
 	require.NoError(t, db.Order("version ASC").Find(&records).Error)
-	require.Len(t, records, 6)
+	require.Len(t, records, 7)
 	require.EqualValues(t, 1, records[0].Version)
 	require.Equal(t, "baseline", records[0].Name)
 	require.NotEmpty(t, records[0].Checksum)
@@ -77,9 +91,13 @@ func TestApplyVersionedMigrationsCreatesBaseline(t *testing.T) {
 	require.Equal(t, "announcement_task_category", records[4].Name)
 	require.EqualValues(t, 6, records[5].Version)
 	require.Equal(t, "client_config_nonces", records[5].Name)
+	require.EqualValues(t, 7, records[6].Version)
+	require.Equal(t, "credential_verifier_storage", records[6].Name)
 	require.True(t, db.Migrator().HasTable(&models.ClientConfigNonce{}))
 	require.True(t, db.Migrator().HasIndex(&models.ClientConfigNonce{}, "idx_client_config_nonces_app_hash"))
 	require.True(t, db.Migrator().HasIndex(&models.ClientConfigNonce{}, "idx_client_config_nonces_expires_at"))
+	require.True(t, db.Migrator().HasColumn(&models.VerificationCode{}, "code_salt"))
+	require.True(t, db.Migrator().HasColumn(&models.VerificationCode{}, "code_version"))
 }
 
 func TestApplyVersionedMigrationsAddsWebhookDeliveryClaimExpiryToLegacyTable(t *testing.T) {
@@ -144,6 +162,16 @@ func TestMySQLClientConfigNonceMigrationSkipsAutoMigratedIndexes(t *testing.T) {
 	migration := VersionedMigration{Driver: "mysql", Version: 6, Name: "client_config_nonces"}
 	require.True(t, skipAlreadyAppliedMigrationStatement(db, migration, "CREATE UNIQUE INDEX idx_client_config_nonces_app_hash ON client_config_nonces(app_id, nonce_hash)"))
 	require.True(t, skipAlreadyAppliedMigrationStatement(db, migration, "CREATE INDEX idx_client_config_nonces_expires_at ON client_config_nonces(expires_at)"))
+}
+
+func TestCredentialVerifierStorageMigrationSkipsAutoMigratedColumns(t *testing.T) {
+	db := setupVersionedMigrationTestDB(t)
+	require.NoError(t, db.AutoMigrate(&models.VerificationCode{}))
+
+	migration := VersionedMigration{Driver: "mysql", Version: 7, Name: "credential_verifier_storage"}
+	require.True(t, skipAlreadyAppliedMigrationStatement(db, migration, "ALTER TABLE verification_codes MODIFY COLUMN code VARCHAR(64) NOT NULL"))
+	require.True(t, skipAlreadyAppliedMigrationStatement(db, migration, "ALTER TABLE verification_codes ADD COLUMN code_salt VARCHAR(32) NULL"))
+	require.True(t, skipAlreadyAppliedMigrationStatement(db, migration, "ALTER TABLE verification_codes ADD COLUMN code_version VARCHAR(10) NOT NULL DEFAULT 'v1'"))
 }
 
 func TestVersionedMigrationsSkipColumnsAlreadyCreatedByCurrentModels(t *testing.T) {
@@ -276,7 +304,7 @@ func TestCheckVersionedMigrationStatusDetectsChecksumMismatch(t *testing.T) {
 func TestLoadVersionedMigrationsSupportsMySQLBaseline(t *testing.T) {
 	migrations, err := LoadVersionedMigrations("mysql")
 	require.NoError(t, err)
-	require.Len(t, migrations, 6)
+	require.Len(t, migrations, 7)
 	require.EqualValues(t, 1, migrations[0].Version)
 	require.Equal(t, "baseline", migrations[0].Name)
 	require.Equal(t, "mysql", migrations[0].Driver)
@@ -291,13 +319,15 @@ func TestLoadVersionedMigrationsSupportsMySQLBaseline(t *testing.T) {
 	require.Equal(t, "announcement_task_category", migrations[4].Name)
 	require.EqualValues(t, 6, migrations[5].Version)
 	require.Equal(t, "client_config_nonces", migrations[5].Name)
+	require.EqualValues(t, 7, migrations[6].Version)
+	require.Equal(t, "credential_verifier_storage", migrations[6].Name)
 	require.Equal(t, "mysql", migrations[2].Driver)
 }
 
 func TestLoadVersionedMigrationsSupportsPostgresBaseline(t *testing.T) {
 	migrations, err := LoadVersionedMigrations("postgresql")
 	require.NoError(t, err)
-	require.Len(t, migrations, 6)
+	require.Len(t, migrations, 7)
 	require.EqualValues(t, 1, migrations[0].Version)
 	require.Equal(t, "baseline", migrations[0].Name)
 	require.Equal(t, "postgres", migrations[0].Driver)
@@ -312,6 +342,8 @@ func TestLoadVersionedMigrationsSupportsPostgresBaseline(t *testing.T) {
 	require.Equal(t, "announcement_task_category", migrations[4].Name)
 	require.EqualValues(t, 6, migrations[5].Version)
 	require.Equal(t, "client_config_nonces", migrations[5].Name)
+	require.EqualValues(t, 7, migrations[6].Version)
+	require.Equal(t, "credential_verifier_storage", migrations[6].Name)
 	require.Equal(t, "postgres", migrations[2].Driver)
 }
 
@@ -328,6 +360,32 @@ func TestClientConfigNonceMigrationResourcesDefineRecoveryIndexes(t *testing.T) 
 			require.Contains(t, sql, "idx_client_config_nonces_expires_at")
 		})
 	}
+}
+
+func TestCredentialVerifierStorageMigrationResourcesDefineSchemaUpgrade(t *testing.T) {
+	for _, driver := range []string{"sqlite", "mysql", "postgres"} {
+		t.Run(driver, func(t *testing.T) {
+			migrations, err := LoadVersionedMigrations(driver)
+			require.NoError(t, err)
+			require.EqualValues(t, 7, migrations[6].Version)
+			require.Contains(t, migrations[6].SQL, "code_salt")
+			require.Contains(t, migrations[6].SQL, "code_version")
+			switch driver {
+			case "mysql":
+				require.Contains(t, migrations[6].SQL, "MODIFY COLUMN code VARCHAR(64)")
+			case "postgres":
+				require.Contains(t, migrations[6].SQL, "ALTER COLUMN code TYPE VARCHAR(64)")
+			}
+		})
+	}
+}
+
+func TestRequireVersionedMigrationStatusRejectsPendingMigrations(t *testing.T) {
+	db := setupVersionedMigrationTestDB(t)
+
+	err := requireVersionedMigrationStatus(db, "sqlite")
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "run dbmigrate before starting")
 }
 
 func TestSplitMigrationStatementsIgnoresLineComments(t *testing.T) {

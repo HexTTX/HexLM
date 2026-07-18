@@ -471,7 +471,7 @@ func TestClientVerifyResetUsesServiceAndKeepsResponseShape(t *testing.T) {
 	env := setupManualResetTestEnv(t)
 	expiresAt := time.Now().Add(1 * time.Hour)
 	require.NoError(t, env.db.Model(&env.user).Updates(map[string]any{
-		"pending_verify_code":    "MANUAL:manual-code",
+		"pending_verify_code":    mustEncodePendingCredential(t, "MANUAL", "manual-code"),
 		"pending_verify_expires": expiresAt,
 		"reset_fail_count":       2,
 	}).Error)
@@ -497,7 +497,8 @@ func TestClientVerifyResetUsesServiceAndKeepsResponseShape(t *testing.T) {
 
 	var storedUser models.LicenseUser
 	require.NoError(t, env.db.Where("user_id = ?", env.user.UserID).First(&storedUser).Error)
-	require.Equal(t, "RESET:"+resetToken, storedUser.PendingVerifyCode)
+	require.NotContains(t, storedUser.PendingVerifyCode, resetToken)
+	require.True(t, kit.VerifyEncodedCredential(storedUser.PendingVerifyCode, "RESET", resetToken))
 	require.NotNil(t, storedUser.PendingVerifyExpires)
 	require.Zero(t, storedUser.ResetFailCount)
 }
@@ -506,8 +507,9 @@ func TestSEC002DisabledResetMethodDoesNotIssueToken(t *testing.T) {
 	env := setupManualResetTestEnv(t)
 	env.app.AuthMethods = "email"
 	expiresAt := time.Now().Add(time.Hour)
+	pendingCode := mustEncodePendingCredential(t, "MANUAL", "manual-code")
 	require.NoError(t, env.db.Model(&env.user).Updates(map[string]any{
-		"pending_verify_code":    "MANUAL:manual-code",
+		"pending_verify_code":    pendingCode,
 		"pending_verify_expires": expiresAt,
 		"reset_fail_count":       2,
 	}).Error)
@@ -527,7 +529,7 @@ func TestSEC002DisabledResetMethodDoesNotIssueToken(t *testing.T) {
 
 	var storedUser models.LicenseUser
 	require.NoError(t, env.db.Where("user_id = ?", env.user.UserID).First(&storedUser).Error)
-	require.Equal(t, "MANUAL:manual-code", storedUser.PendingVerifyCode)
+	require.Equal(t, pendingCode, storedUser.PendingVerifyCode)
 	require.NotNil(t, storedUser.PendingVerifyExpires)
 	require.Equal(t, 2, storedUser.ResetFailCount)
 }
@@ -535,8 +537,9 @@ func TestSEC002DisabledResetMethodDoesNotIssueToken(t *testing.T) {
 func TestSEC002EmptyResetMethodDoesNotIssueToken(t *testing.T) {
 	env := setupManualResetTestEnv(t)
 	expiresAt := time.Now().Add(time.Hour)
+	pendingCode := mustEncodePendingCredential(t, "MANUAL", "empty-method")
 	require.NoError(t, env.db.Model(&env.user).Updates(map[string]any{
-		"pending_verify_code":    "MANUAL:empty-method",
+		"pending_verify_code":    pendingCode,
 		"pending_verify_expires": expiresAt,
 		"reset_fail_count":       2,
 	}).Error)
@@ -555,7 +558,7 @@ func TestSEC002EmptyResetMethodDoesNotIssueToken(t *testing.T) {
 
 	var storedUser models.LicenseUser
 	require.NoError(t, env.db.Where("user_id = ?", env.user.UserID).First(&storedUser).Error)
-	require.Equal(t, "MANUAL:empty-method", storedUser.PendingVerifyCode)
+	require.Equal(t, pendingCode, storedUser.PendingVerifyCode)
 	require.NotNil(t, storedUser.PendingVerifyExpires)
 	require.WithinDuration(t, expiresAt, *storedUser.PendingVerifyExpires, time.Second)
 	require.Equal(t, 2, storedUser.ResetFailCount)
@@ -623,7 +626,7 @@ func TestClientResetPasswordUsesServiceAndKeepsResponseShape(t *testing.T) {
 	expiresAt := time.Now().Add(15 * time.Minute)
 	resetLockedUntil := time.Now().Add(30 * time.Minute)
 	require.NoError(t, env.db.Model(&env.user).Updates(map[string]any{
-		"pending_verify_code":    "RESET:valid-token",
+		"pending_verify_code":    mustEncodePendingCredential(t, "RESET", "valid-token"),
 		"pending_verify_expires": expiresAt,
 		"reset_fail_count":       2,
 		"reset_locked_until":     resetLockedUntil,
@@ -659,7 +662,7 @@ func TestClientResetPasswordRejectsWeakNewPassword(t *testing.T) {
 	env := setupManualResetTestEnv(t)
 	expiresAt := time.Now().Add(15 * time.Minute)
 	require.NoError(t, env.db.Model(&env.user).Updates(map[string]any{
-		"pending_verify_code":    "RESET:valid-token",
+		"pending_verify_code":    mustEncodePendingCredential(t, "RESET", "valid-token"),
 		"pending_verify_expires": expiresAt,
 	}).Error)
 
@@ -681,7 +684,7 @@ func TestClientResetPasswordInvalidTokenKeepsResponseShape(t *testing.T) {
 	env := setupManualResetTestEnv(t)
 	expiresAt := time.Now().Add(15 * time.Minute)
 	require.NoError(t, env.db.Model(&env.user).Updates(map[string]any{
-		"pending_verify_code":    "RESET:valid-token",
+		"pending_verify_code":    mustEncodePendingCredential(t, "RESET", "valid-token"),
 		"pending_verify_expires": expiresAt,
 	}).Error)
 

@@ -10,6 +10,7 @@ import (
 
 	"hexlm/database/core"
 	"hexlm/database/models"
+	"hexlm/internal/kit"
 
 	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"
@@ -140,7 +141,9 @@ func TestClientRechargeUsesRechargeServiceAndKeepsResponseShape(t *testing.T) {
 	require.Equal(t, models.CardStatusRecharged, storedCard.Status)
 
 	var log models.RechargeLog
-	require.NoError(t, db.Where("card_code = ?", card.Code).First(&log).Error)
+	require.NoError(t, db.Where("app_id = ? AND user_id = ?", app.AppID, user.UserID).First(&log).Error)
+	require.Equal(t, kit.MaskCardCredential(card.Code), log.CardCode)
+	require.NotContains(t, log.CardCode, card.Code)
 	require.Equal(t, "success", log.Status)
 	require.Equal(t, "device-recharge", log.DeviceID)
 	require.Equal(t, "recharge-test", log.UserAgent)

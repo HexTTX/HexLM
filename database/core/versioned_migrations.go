@@ -234,6 +234,33 @@ func skipAlreadyAppliedMigrationStatement(db *gorm.DB, migration VersionedMigrat
 		if strings.Contains(normalized, "add column category") {
 			return db.Migrator().HasColumn(&models.AnnouncementTask{}, "category")
 		}
+	case 7:
+		switch {
+		case strings.Contains(normalized, "add column code_salt"):
+			return db.Migrator().HasColumn(&models.VerificationCode{}, "code_salt")
+		case strings.Contains(normalized, "add column code_version"):
+			return db.Migrator().HasColumn(&models.VerificationCode{}, "code_version")
+		case strings.Contains(normalized, "modify column code") || strings.Contains(normalized, "alter column code type"):
+			return credentialVerifierCodeColumnHasCapacity(db)
+		}
+	}
+	return false
+}
+
+func credentialVerifierCodeColumnHasCapacity(db *gorm.DB) bool {
+	columnTypes, err := db.Migrator().ColumnTypes(&models.VerificationCode{})
+	if err != nil {
+		return false
+	}
+	for _, columnType := range columnTypes {
+		if !strings.EqualFold(columnType.Name(), "code") {
+			continue
+		}
+		if strings.Contains(strings.ToUpper(columnType.DatabaseTypeName()), "TEXT") {
+			return true
+		}
+		length, ok := columnType.Length()
+		return ok && length >= 64
 	}
 	return false
 }

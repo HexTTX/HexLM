@@ -117,6 +117,12 @@ func TestTransferServiceTransferCardSuccess(t *testing.T) {
 	require.NoError(t, db.Where("code = ?", toCard.Code).First(&storedTo).Error)
 	require.Equal(t, 30, storedTo.TimeValue)
 	require.Equal(t, 12, storedTo.PointsValue)
+
+	var transferLog models.TransferLog
+	require.NoError(t, db.Where("transfer_type = ?", "card").First(&transferLog).Error)
+	require.NotContains(t, transferLog.Source, fromCard.Code)
+	require.NotContains(t, transferLog.Target, toCard.Code)
+	require.NotContains(t, transferLog.CardCode, fromCard.Code)
 }
 
 func TestTransferServiceTransferCardErrors(t *testing.T) {

@@ -119,7 +119,8 @@ func TestRechargeServiceRechargeSuccessUpdatesBalancesCardAndLog(t *testing.T) {
 	require.NotNil(t, storedCard.UsedAt)
 
 	var log models.RechargeLog
-	require.NoError(t, db.Where("card_code = ?", card.Code).First(&log).Error)
+	require.NoError(t, db.Where("app_id = ? AND user_id = ?", app.AppID, user.UserID).First(&log).Error)
+	require.NotContains(t, log.CardCode, card.Code)
 	require.Equal(t, "success", log.Status)
 	require.Equal(t, user.UserID, log.UserID)
 	require.Equal(t, 60, log.AddedTime)
@@ -240,7 +241,8 @@ func TestRechargeServiceCreateRechargeLog(t *testing.T) {
 	require.NoError(t, err)
 
 	var log models.RechargeLog
-	require.NoError(t, db.Where("app_id = ? AND card_code = ?", "app-create-recharge-log", "LOG-CARD").First(&log).Error)
+	require.NoError(t, db.Where("app_id = ?", "app-create-recharge-log").First(&log).Error)
+	require.NotContains(t, log.CardCode, "LOG-CARD")
 	require.Equal(t, "recharge", log.RechargeType)
 	require.Equal(t, "target_user", log.Target)
 	require.Equal(t, "device-log", log.DeviceID)

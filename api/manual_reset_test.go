@@ -36,6 +36,14 @@ type manualResetTestEnv struct {
 	ownerID string
 }
 
+func mustEncodePendingCredential(t *testing.T, kind, credential string) string {
+	t.Helper()
+
+	encoded, err := kit.EncodeCredentialVerifier(kind, credential)
+	require.NoError(t, err)
+	return encoded
+}
+
 func setupManualResetTestEnv(t *testing.T) *manualResetTestEnv {
 	t.Helper()
 
@@ -463,7 +471,7 @@ func TestGenerateResetCodeStoresManualCode(t *testing.T) {
 	require.NotEmpty(t, resetCode)
 
 	user := reloadLicenseUser(t, env.db, env.user.UserID)
-	assert.Equal(t, "MANUAL:"+resetCode, user.PendingVerifyCode)
+	assert.NotContains(t, user.PendingVerifyCode, resetCode)
 	require.NotNil(t, user.PendingVerifyExpires)
 	assert.WithinDuration(t, time.Now().Add(2*time.Hour), *user.PendingVerifyExpires, 2*time.Minute)
 	assert.Zero(t, user.ResetFailCount)
@@ -537,7 +545,8 @@ func TestClientManualResetFlow(t *testing.T) {
 	require.NotEmpty(t, resetToken)
 
 	userAfterVerify := reloadLicenseUser(t, env.db, env.user.UserID)
-	assert.Equal(t, "RESET:"+resetToken, userAfterVerify.PendingVerifyCode)
+	assert.NotContains(t, userAfterVerify.PendingVerifyCode, resetToken)
+	assert.True(t, kit.VerifyEncodedCredential(userAfterVerify.PendingVerifyCode, "RESET", resetToken))
 	require.NotNil(t, userAfterVerify.PendingVerifyExpires)
 
 	reuseResp := invokeJSONHandler(t, ClientVerifyReset, http.MethodPost, "/client/reset/verify", map[string]any{
@@ -929,7 +938,7 @@ func TestClientVerifyResetManualWrongCodeLocksUser(t *testing.T) {
 	env := setupManualResetTestEnv(t)
 	expiresAt := time.Now().Add(10 * time.Minute)
 	require.NoError(t, env.db.Model(&models.LicenseUser{}).Where("user_id = ?", env.user.UserID).Updates(map[string]any{
-		"pending_verify_code":    "MANUAL:deadbeef",
+		"pending_verify_code":    mustEncodePendingCredential(t, "MANUAL", "deadbeef"),
 		"pending_verify_expires": expiresAt,
 		"reset_fail_count":       0,
 		"reset_locked_until":     nil,
@@ -966,7 +975,7 @@ func TestClientVerifyResetManualWrongCodeLocksUserIntegration(t *testing.T) {
 	router := buildManualResetTestRouter()
 	expiresAt := time.Now().Add(10 * time.Minute)
 	require.NoError(t, env.db.Model(&models.LicenseUser{}).Where("user_id = ?", env.user.UserID).Updates(map[string]any{
-		"pending_verify_code":    "MANUAL:deadbeef",
+		"pending_verify_code":    mustEncodePendingCredential(t, "MANUAL", "deadbeef"),
 		"pending_verify_expires": expiresAt,
 		"reset_fail_count":       0,
 		"reset_locked_until":     nil,
@@ -1018,7 +1027,7 @@ func TestClientResetMiddlewareGuardsIntegration(t *testing.T) {
 	t.Run("reused nonce", func(t *testing.T) {
 		expiresAt := time.Now().Add(10 * time.Minute)
 		require.NoError(t, env.db.Model(&models.LicenseUser{}).Where("user_id = ?", env.user.UserID).Updates(map[string]any{
-			"pending_verify_code":    "MANUAL:deadbeef",
+			"pending_verify_code":    mustEncodePendingCredential(t, "MANUAL", "deadbeef"),
 			"pending_verify_expires": expiresAt,
 			"reset_fail_count":       0,
 			"reset_locked_until":     nil,
@@ -1048,7 +1057,7 @@ func TestClientVerifyResetManualExpiredCode(t *testing.T) {
 	env := setupManualResetTestEnv(t)
 	expiresAt := time.Now().Add(-10 * time.Minute)
 	require.NoError(t, env.db.Model(&models.LicenseUser{}).Where("user_id = ?", env.user.UserID).Updates(map[string]any{
-		"pending_verify_code":    "MANUAL:expired01",
+		"pending_verify_code":    mustEncodePendingCredential(t, "MANUAL", "expired01"),
 		"pending_verify_expires": expiresAt,
 		"reset_fail_count":       0,
 		"reset_locked_until":     nil,
@@ -1067,14 +1076,14 @@ func TestClientVerifyResetManualExpiredCode(t *testing.T) {
 	user := reloadLicenseUser(t, env.db, env.user.UserID)
 	assert.Equal(t, 1, user.ResetFailCount)
 	assert.Nil(t, user.ResetLockedUntil)
-	assert.Equal(t, "MANUAL:expired01", user.PendingVerifyCode)
+	assert.True(t, kit.VerifyEncodedCredential(user.PendingVerifyCode, "MANUAL", "expired01"))
 }
 
 func TestClientVerifyResetManualEmptyCode(t *testing.T) {
 	env := setupManualResetTestEnv(t)
 	expiresAt := time.Now().Add(10 * time.Minute)
 	require.NoError(t, env.db.Model(&models.LicenseUser{}).Where("user_id = ?", env.user.UserID).Updates(map[string]any{
-		"pending_verify_code":    "MANUAL:manual01",
+		"pending_verify_code":    mustEncodePendingCredential(t, "MANUAL", "manual01"),
 		"pending_verify_expires": expiresAt,
 		"reset_fail_count":       0,
 		"reset_locked_until":     nil,
@@ -1093,14 +1102,14 @@ func TestClientVerifyResetManualEmptyCode(t *testing.T) {
 	user := reloadLicenseUser(t, env.db, env.user.UserID)
 	assert.Zero(t, user.ResetFailCount)
 	assert.Nil(t, user.ResetLockedUntil)
-	assert.Equal(t, "MANUAL:manual01", user.PendingVerifyCode)
+	assert.True(t, kit.VerifyEncodedCredential(user.PendingVerifyCode, "MANUAL", "manual01"))
 }
 
 func TestClientResetPasswordInvalidToken(t *testing.T) {
 	env := setupManualResetTestEnv(t)
 	expiresAt := time.Now().Add(15 * time.Minute)
 	require.NoError(t, env.db.Model(&models.LicenseUser{}).Where("user_id = ?", env.user.UserID).Updates(map[string]any{
-		"pending_verify_code":    "RESET:valid-token",
+		"pending_verify_code":    mustEncodePendingCredential(t, "RESET", "valid-token"),
 		"pending_verify_expires": expiresAt,
 		"reset_fail_count":       0,
 		"reset_locked_until":     nil,
@@ -1117,7 +1126,7 @@ func TestClientResetPasswordInvalidToken(t *testing.T) {
 	assertBusinessError(t, resp, kit.CodeResetTokenInvalid, "重置令牌无效")
 
 	user := reloadLicenseUser(t, env.db, env.user.UserID)
-	assert.Equal(t, "RESET:valid-token", user.PendingVerifyCode)
+	assert.True(t, kit.VerifyEncodedCredential(user.PendingVerifyCode, "RESET", "valid-token"))
 	require.NotNil(t, user.PendingVerifyExpires)
 	assert.Empty(t, user.LastResetAt)
 	require.NoError(t, bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte("OldPass123")))
@@ -1129,7 +1138,7 @@ func TestAdminResetPasswordClearsPendingStateAndSessions(t *testing.T) {
 	lockUntil := time.Now().Add(20 * time.Minute)
 	expiresAt := time.Now().Add(30 * time.Minute)
 	require.NoError(t, env.db.Model(&models.LicenseUser{}).Where("user_id = ?", env.user.UserID).Updates(map[string]any{
-		"pending_verify_code":    "MANUAL:abcd1234",
+		"pending_verify_code":    mustEncodePendingCredential(t, "MANUAL", "abcd1234"),
 		"pending_verify_expires": expiresAt,
 		"reset_fail_count":       1,
 		"reset_locked_until":     lockUntil,

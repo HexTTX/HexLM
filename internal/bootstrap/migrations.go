@@ -9,6 +9,8 @@
 package bootstrap
 
 import (
+	"time"
+
 	"hexlm/config"
 	"hexlm/database/core"
 	"hexlm/database/models"
@@ -26,6 +28,7 @@ func RunStartupMigrations() {
 	migrateAppX25519Keys()
 	migrateAppVersionKeys()
 	scrubPlaintextVerifyCodes()
+	migrateSensitiveCredentialStorage(time.Now())
 }
 
 // backfillAdminAccountAvatars 为旧后台账户补齐稳定头像元数据。

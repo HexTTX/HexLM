@@ -30,6 +30,22 @@ func setupClientAuthServiceTestDB(t *testing.T) *gorm.DB {
 	return db
 }
 
+func mustEncodeCredentialVerifier(t *testing.T, kind, credential string) string {
+	t.Helper()
+
+	encoded, err := kit.EncodeCredentialVerifier(kind, credential)
+	require.NoError(t, err)
+	return encoded
+}
+
+func mustCreateCredentialVerifier(t *testing.T, credential string) (string, string) {
+	t.Helper()
+
+	salt, verifier, err := kit.NewCredentialVerifier(credential)
+	require.NoError(t, err)
+	return salt, verifier
+}
+
 func cardLoginUsername(code string) string {
 	return "card_" + strings.ReplaceAll(code, "-", "")[:8]
 }
@@ -1389,14 +1405,14 @@ func TestClientAuthServiceStoreResetToken(t *testing.T) {
 		ExpiresAt: tokenExpires,
 	})
 	require.NoError(t, err)
-	require.Equal(t, "RESET:token-123", user.PendingVerifyCode)
+	require.NotContains(t, user.PendingVerifyCode, "token-123")
 	require.NotNil(t, user.PendingVerifyExpires)
 	require.True(t, user.PendingVerifyExpires.Equal(tokenExpires))
 	require.Zero(t, user.ResetFailCount)
 
 	var storedUser models.LicenseUser
 	require.NoError(t, db.Where("user_id = ?", user.UserID).First(&storedUser).Error)
-	require.Equal(t, "RESET:token-123", storedUser.PendingVerifyCode)
+	require.NotContains(t, storedUser.PendingVerifyCode, "token-123")
 	require.NotNil(t, storedUser.PendingVerifyExpires)
 	require.True(t, storedUser.PendingVerifyExpires.Equal(tokenExpires))
 	require.Zero(t, storedUser.ResetFailCount)
@@ -1409,6 +1425,8 @@ func TestClientAuthServiceCheckResetPasswordRejectsMissingInvalidAndExpiredToken
 	app := &models.App{AppID: "app-reset-password-check"}
 	validExpires := now.Add(15 * time.Minute)
 	expiredAt := now.Add(-1 * time.Minute)
+	expectedToken := mustEncodeCredentialVerifier(t, "RESET", "expected-token")
+	expiredToken := mustEncodeCredentialVerifier(t, "RESET", "expired-token")
 	passwordHash, err := bcrypt.GenerateFromPassword([]byte("OldPass123"), bcrypt.DefaultCost)
 	require.NoError(t, err)
 	require.NoError(t, db.Create(&[]models.LicenseUser{
@@ -1418,7 +1436,7 @@ func TestClientAuthServiceCheckResetPasswordRejectsMissingInvalidAndExpiredToken
 			Username:             "invalid_token_user",
 			PasswordHash:         string(passwordHash),
 			Status:               models.UserStatusActive,
-			PendingVerifyCode:    "RESET:expected-token",
+			PendingVerifyCode:    expectedToken,
 			PendingVerifyExpires: &validExpires,
 		},
 		{
@@ -1427,7 +1445,7 @@ func TestClientAuthServiceCheckResetPasswordRejectsMissingInvalidAndExpiredToken
 			Username:             "expired_token_user",
 			PasswordHash:         string(passwordHash),
 			Status:               models.UserStatusActive,
-			PendingVerifyCode:    "RESET:expired-token",
+			PendingVerifyCode:    expiredToken,
 			PendingVerifyExpires: &expiredAt,
 		},
 	}).Error)
@@ -1469,6 +1487,7 @@ func TestClientAuthServiceCheckResetPasswordAllowsValidToken(t *testing.T) {
 	now := time.Date(2026, 5, 12, 11, 0, 0, 0, time.UTC)
 	app := &models.App{AppID: "app-reset-password-valid-token"}
 	expiresAt := now.Add(15 * time.Minute)
+	pendingToken := mustEncodeCredentialVerifier(t, "RESET", "valid-token")
 	passwordHash, err := bcrypt.GenerateFromPassword([]byte("OldPass123"), bcrypt.DefaultCost)
 	require.NoError(t, err)
 	user := models.LicenseUser{
@@ -1477,7 +1496,7 @@ func TestClientAuthServiceCheckResetPasswordAllowsValidToken(t *testing.T) {
 		Username:             "valid_token_user",
 		PasswordHash:         string(passwordHash),
 		Status:               models.UserStatusActive,
-		PendingVerifyCode:    "RESET:valid-token",
+		PendingVerifyCode:    pendingToken,
 		PendingVerifyExpires: &expiresAt,
 	}
 	require.NoError(t, db.Create(&user).Error)
@@ -1699,11 +1718,14 @@ func TestClientAuthServiceCreateVerificationCode(t *testing.T) {
 	require.Equal(t, "app-create-verification-code", code.AppID)
 	require.Equal(t, "register", code.Type)
 	require.Equal(t, "create@example.com", code.Target)
-	require.Equal(t, "123456", code.Code)
+	require.NotContains(t, code.Code, "123456")
+	require.Equal(t, kit.CredentialVerifierVersion, code.CodeVersion)
 	require.False(t, code.Used)
 
 	var stored models.VerificationCode
 	require.NoError(t, db.Where("id = ?", code.ID).First(&stored).Error)
+	require.NotContains(t, stored.Code, "123456")
+	require.Equal(t, kit.CredentialVerifierVersion, stored.CodeVersion)
 	require.Equal(t, "127.0.0.1", stored.IP)
 	require.True(t, stored.ExpiresAt.Equal(expiresAt))
 }
@@ -1714,10 +1736,13 @@ func TestClientAuthServiceConsumeVerificationCodeRejectsInvalidUsedAndExpired(t 
 	now := time.Date(2026, 5, 12, 11, 0, 0, 0, time.UTC)
 	usedAt := now.Add(-2 * time.Minute)
 	appID := "app-consume-verification-code"
+	usedSalt, usedVerifier := mustCreateCredentialVerifier(t, "111111")
+	expiredSalt, expiredVerifier := mustCreateCredentialVerifier(t, "222222")
 	require.NoError(t, db.Create(&[]models.VerificationCode{
 		{
 			AppID:     appID,
-			Code:      "111111",
+			Code:      usedVerifier,
+			CodeSalt:  usedSalt,
 			Type:      "register",
 			Target:    "used@example.com",
 			Used:      true,
@@ -1727,7 +1752,8 @@ func TestClientAuthServiceConsumeVerificationCodeRejectsInvalidUsedAndExpired(t 
 		},
 		{
 			AppID:     appID,
-			Code:      "222222",
+			Code:      expiredVerifier,
+			CodeSalt:  expiredSalt,
 			Type:      "register",
 			Target:    "expired@example.com",
 			ExpiresAt: now.Add(-1 * time.Minute),
@@ -1768,10 +1794,13 @@ func TestClientAuthServiceConsumeVerificationCodeMarksLatestCodeUsed(t *testing.
 	service := NewClientAuthService(db)
 	now := time.Date(2026, 5, 12, 11, 0, 0, 0, time.UTC)
 	appID := "app-consume-verification-code-valid"
+	firstSalt, firstVerifier := mustCreateCredentialVerifier(t, "333333")
+	latestSalt, latestVerifier := mustCreateCredentialVerifier(t, "333333")
 	require.NoError(t, db.Create(&[]models.VerificationCode{
 		{
 			AppID:     appID,
-			Code:      "333333",
+			Code:      firstVerifier,
+			CodeSalt:  firstSalt,
 			Type:      "register",
 			Target:    "valid@example.com",
 			ExpiresAt: now.Add(10 * time.Minute),
@@ -1779,7 +1808,8 @@ func TestClientAuthServiceConsumeVerificationCodeMarksLatestCodeUsed(t *testing.
 		},
 		{
 			AppID:     appID,
-			Code:      "333333",
+			Code:      latestVerifier,
+			CodeSalt:  latestSalt,
 			Type:      "register",
 			Target:    "valid@example.com",
 			ExpiresAt: now.Add(10 * time.Minute),
@@ -2143,6 +2173,22 @@ func TestClientAuthServiceCreateAuthQueryLog(t *testing.T) {
 	require.Equal(t, 120, queryLog.BalanceTime)
 	require.Equal(t, 15, queryLog.BalancePoints)
 	require.NotEmpty(t, queryLog.LogID)
+}
+
+func TestClientAuthServiceCreateCardAuthQueryLogRedactsCardCode(t *testing.T) {
+	db := setupClientAuthServiceTestDB(t)
+	service := NewClientAuthService(db)
+
+	require.NoError(t, service.CreateAuthQueryLog(AuthQueryLogInput{
+		AppID:     "app-card-query-log",
+		QueryType: "card",
+		Target:    "CARD-QUERY-SECRET",
+		Status:    "success",
+	}))
+
+	var queryLog models.AuthQueryLog
+	require.NoError(t, db.Where("app_id = ?", "app-card-query-log").First(&queryLog).Error)
+	require.NotContains(t, queryLog.Target, "CARD-QUERY-SECRET")
 }
 
 func TestClientAuthServiceFindQueryAccount(t *testing.T) {

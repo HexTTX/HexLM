@@ -440,7 +440,7 @@ func GenerateAgentLicenseUserResetCode(c *gin.Context) {
 
 	expiry := time.Now().Add(24 * time.Hour)
 
-	// 保存人工重置码：pending_verify_code 存储为 MANUAL:<code>
+	// 保存人工重置码：服务层将其写为不可直接重放的 verifier。
 	if err := serviceProvider().AgentPortalUser().SetManualResetCode(agent.AgentID, userID, resetCode, expiry); err != nil {
 		if errors.Is(err, services.ErrAgentPortalUserNotFound) {
 			c.JSON(http.StatusNotFound, gin.H{"error": "用户不存在"})

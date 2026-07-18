@@ -736,7 +736,7 @@ func GenerateResetCode(c *gin.Context) {
 
 	expireAt := time.Now().Add(time.Duration(expireHours) * time.Hour)
 
-	// 保存人工重置码：pending_verify_code 存储为 MANUAL:<code>
+	// 保存人工重置码：服务层将其写为不可直接重放的 verifier。
 	if err := service.SaveManualResetCode(user, resetCode, expireAt); err != nil {
 		kit.Logger.Error("生成人工重置码失败",
 			zap.String("user_id", user.UserID),

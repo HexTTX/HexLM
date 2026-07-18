@@ -310,6 +310,9 @@ func InitDatabase() error {
 		}
 	} else {
 		kit.Logger.Info("auto_migrate disabled, skipping schema migration")
+		if err := requireVersionedMigrationStatus(DB, config.GetDatabaseType()); err != nil {
+			return err
+		}
 	}
 	LogVersionedMigrationStatus(DB, config.GetDatabaseType())
 
@@ -318,6 +321,13 @@ func InitDatabase() error {
 		seedAdminUser()
 	} else {
 		kit.Logger.Info("auto_seed disabled, skipping bootstrap data")
+	}
+	return nil
+}
+
+func requireVersionedMigrationStatus(db *gorm.DB, driver string) error {
+	if err := CheckVersionedMigrationStatus(db, driver); err != nil {
+		return fmt.Errorf("database migrations are not up to date; run dbmigrate before starting: %w", err)
 	}
 	return nil
 }

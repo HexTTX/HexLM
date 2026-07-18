@@ -241,7 +241,7 @@ func TestAgentPortalUserServicePasswordAndManualResetCode(t *testing.T) {
 	var user models.LicenseUser
 	require.NoError(t, db.Where("user_id = ?", "user-1").First(&user).Error)
 	require.Equal(t, "hash-value", user.PasswordHash)
-	require.Equal(t, "MANUAL:abcd1234", user.PendingVerifyCode)
+	require.NotContains(t, user.PendingVerifyCode, "abcd1234")
 	require.NotNil(t, user.PendingVerifyExpires)
 	require.Equal(t, expiresAt, *user.PendingVerifyExpires)
 	require.Equal(t, 0, user.ResetFailCount)

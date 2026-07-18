@@ -194,7 +194,9 @@ func TestClientQueryCardMasksCodeAndWritesSuccessLog(t *testing.T) {
 	require.NotContains(t, data, "expires_at")
 
 	var log models.AuthQueryLog
-	require.NoError(t, db.Where("query_type = ? AND target = ?", "card", card.Code).First(&log).Error)
+	require.NoError(t, db.Where("app_id = ? AND query_type = ?", app.AppID, "card").First(&log).Error)
+	require.Equal(t, kit.MaskCardCredential(card.Code), log.Target)
+	require.NotContains(t, log.Target, card.Code)
 	require.Equal(t, "success", log.Status)
 	require.Equal(t, "device-card-query", log.DeviceID)
 	require.Equal(t, "query-card-test", log.UserAgent)

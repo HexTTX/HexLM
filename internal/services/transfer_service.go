@@ -301,6 +301,12 @@ func (s *TransferService) TransferCard(app *models.App, user *models.LicenseUser
 // CreateTransferLog records a transfer audit event without changing the
 // result of an already-completed transfer transaction if logging fails.
 func (s *TransferService) CreateTransferLog(appID, transferType, source, target, cardCode string, ctx TransferRequestContext, status, errorMsg string, fromUserID, fromUsername, toUserID, toUsername string, transferredTime, transferredPoints, fromBeforeTime, fromBeforePoints, toBeforeTime, toBeforePoints, fromAfterTime, fromAfterPoints int) {
+	if transferType == "card" {
+		source = kit.MaskCardCredential(source)
+		target = kit.MaskCardCredential(target)
+		cardCode = kit.MaskCardCredential(cardCode)
+	}
+
 	transferLog := models.TransferLog{
 		AppID:             appID,
 		TransferType:      transferType,
