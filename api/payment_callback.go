@@ -1,11 +1,13 @@
 package api
 
 import (
+	"errors"
 	"io"
 	"net/http"
 
 	"hexlm/internal/kit"
 	"hexlm/internal/kit/alert"
+	"hexlm/internal/middleware"
 	"hexlm/payment"
 	"hexlm/payment/alipay"
 	"hexlm/payment/wxpay"
@@ -13,6 +15,8 @@ import (
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
 )
+
+const paymentCallbackBodyLimit = 1 << 20
 
 // PaymentCallbackRequest 支付回调请求
 type PaymentCallbackRequest struct {
@@ -24,6 +28,10 @@ func AlipayCallback(c *gin.Context) {
 	// 读取原始请求体
 	rawBody, err := io.ReadAll(c.Request.Body)
 	if err != nil {
+		if isRequestBodyTooLarge(err) {
+			c.Status(http.StatusRequestEntityTooLarge)
+			return
+		}
 		fields := append(paymentCallbackLogFields(c, "", nil, kit.CodePaymentFailed), zap.Error(err))
 		if kit.Logger != nil {
 			kit.Logger.Error("payment callback read body failed", fields...)
@@ -113,6 +121,10 @@ func WxpayCallback(c *gin.Context) {
 	// 读取原始请求体
 	rawBody, err := io.ReadAll(c.Request.Body)
 	if err != nil {
+		if isRequestBodyTooLarge(err) {
+			c.Status(http.StatusRequestEntityTooLarge)
+			return
+		}
 		fields := append(paymentCallbackLogFields(c, "", nil, kit.CodePaymentFailed), zap.Error(err))
 		if kit.Logger != nil {
 			kit.Logger.Error("payment callback read body failed", fields...)
@@ -265,10 +277,16 @@ func alertPaymentCallbackVerificationFailed(channelCode, provider string, err er
 // RegisterPaymentCallbackRoutes 注册支付回调路由
 func RegisterPaymentCallbackRoutes(r *gin.Engine) {
 	callback := r.Group("/payment/callback")
+	callback.Use(middleware.RequestBodyLimit(paymentCallbackBodyLimit))
 	{
 		callback.POST("/alipay/:channel_code", AlipayCallback)
 		callback.POST("/alipay", AlipayCallback)
 		callback.POST("/wxpay/:channel_code", WxpayCallback)
 		callback.POST("/wxpay", WxpayCallback)
 	}
+}
+
+func isRequestBodyTooLarge(err error) bool {
+	var maxBytesError *http.MaxBytesError
+	return errors.As(err, &maxBytesError)
 }

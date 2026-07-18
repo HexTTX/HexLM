@@ -3,6 +3,7 @@ package api
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -32,7 +33,8 @@ func ensureVersionUploadDir() error {
 
 // 文件上传安全配置
 const (
-	MaxVersionFileSize = 500 * 1024 * 1024 // 500MB 最大文件大小
+	MaxVersionFileSize       = 500 * 1024 * 1024 // 500MB 最大文件大小
+	MaxVersionUploadBodySize = MaxVersionFileSize + 1<<20
 )
 
 // 允许的文件扩展名白名单
@@ -289,6 +291,11 @@ func UploadVersion(c *gin.Context) {
 	// 获取上传的文件
 	file, header, err := c.Request.FormFile("file")
 	if err != nil {
+		var maxBytesError *http.MaxBytesError
+		if errors.As(err, &maxBytesError) {
+			c.Status(http.StatusRequestEntityTooLarge)
+			return
+		}
 		c.JSON(http.StatusBadRequest, gin.H{"error": "请选择要上传的文件"})
 		return
 	}

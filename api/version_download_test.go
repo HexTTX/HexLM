@@ -1,7 +1,10 @@
 package api
 
 import (
+	"bytes"
+	"mime/multipart"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
@@ -9,6 +12,7 @@ import (
 	"hexlm/config"
 	"hexlm/database/core"
 	"hexlm/database/models"
+	"hexlm/internal/middleware"
 
 	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"
@@ -44,6 +48,37 @@ func setupVersionDownloadAPITestEnv(t *testing.T) *gorm.DB {
 	})
 
 	return db
+}
+
+func TestUploadVersionReturns413ForMultipartBodyLimit(t *testing.T) {
+	db := setupVersionDownloadAPITestEnv(t)
+	require.NoError(t, db.Create(&models.App{
+		AppID:  "upload-limit-app",
+		UserID: "upload-limit-owner",
+		Name:   "Upload Limit",
+		Status: "active",
+	}).Error)
+
+	var body bytes.Buffer
+	writer := multipart.NewWriter(&body)
+	file, err := writer.CreateFormFile("file", "version.zip")
+	require.NoError(t, err)
+	_, err = file.Write(bytes.Repeat([]byte("x"), 256))
+	require.NoError(t, err)
+	require.NoError(t, writer.Close())
+
+	router := gin.New()
+	router.POST("/apps/:id/versions/upload", middleware.RequestBodyLimit(128), func(c *gin.Context) {
+		c.Set("user_id", "upload-limit-owner")
+		UploadVersion(c)
+	})
+	request := httptest.NewRequest(http.MethodPost, "/apps/upload-limit-app/versions/upload", &body)
+	request.Header.Set("Content-Type", writer.FormDataContentType())
+	response := httptest.NewRecorder()
+
+	router.ServeHTTP(response, request)
+
+	require.Equal(t, http.StatusRequestEntityTooLarge, response.Code)
 }
 
 func TestDownloadVersionRejectsOtherOwnerFile(t *testing.T) {

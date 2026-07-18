@@ -39,6 +39,7 @@ func SetupMiddleware(r *gin.Engine) {
 	r.Use(middleware.InstallGuard())
 	r.Use(middleware.RequestIDMiddleware())
 	r.Use(middleware.SecurityHeadersMiddleware())
+	r.Use(middleware.JSONRequestBodyLimit(middleware.DefaultJSONRequestBodyLimit))
 
 	// 日志中间件
 	if config.IsLoggingEnabled() {

@@ -6,7 +6,9 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
+	"io"
 	"net/http"
+	"net/http/httptest"
 	"sync"
 	"testing"
 	"time"
@@ -88,6 +90,50 @@ func setupPaymentCallbackAPITestEnv(t *testing.T) *gorm.DB {
 	})
 
 	return db
+}
+
+type unknownLengthBody struct {
+	remaining int
+	read      int
+}
+
+func (body *unknownLengthBody) Read(buffer []byte) (int, error) {
+	if body.remaining == 0 {
+		return 0, io.EOF
+	}
+	read := len(buffer)
+	if read > body.remaining {
+		read = body.remaining
+	}
+	for index := 0; index < read; index++ {
+		buffer[index] = 'x'
+	}
+	body.remaining -= read
+	body.read += read
+	return read, nil
+}
+
+func TestPaymentCallbacksRejectOversizedUnknownLengthBodies(t *testing.T) {
+	_ = setupPaymentCallbackAPITestEnv(t)
+	router := gin.New()
+	RegisterPaymentCallbackRoutes(router)
+
+	for _, requestPath := range []string{
+		"/payment/callback/alipay/missing-channel",
+		"/payment/callback/wxpay/missing-channel",
+	} {
+		t.Run(requestPath, func(t *testing.T) {
+			body := &unknownLengthBody{remaining: paymentCallbackBodyLimit * 2}
+			request := httptest.NewRequest(http.MethodPost, requestPath, body)
+			request.ContentLength = -1
+			response := httptest.NewRecorder()
+
+			router.ServeHTTP(response, request)
+
+			require.Equal(t, http.StatusRequestEntityTooLarge, response.Code)
+			require.LessOrEqual(t, body.read, paymentCallbackBodyLimit+1)
+		})
+	}
 }
 
 func TestAlipayCallbackReturnsFailWhenChannelConfigIsMissing(t *testing.T) {

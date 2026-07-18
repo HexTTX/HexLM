@@ -1,0 +1,54 @@
+package middleware
+
+import (
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"github.com/gin-gonic/gin"
+	"github.com/stretchr/testify/require"
+)
+
+type unknownLengthReader struct {
+	remaining int
+	read      int
+}
+
+func (reader *unknownLengthReader) Read(buffer []byte) (int, error) {
+	if reader.remaining == 0 {
+		return 0, io.EOF
+	}
+	read := len(buffer)
+	if read > reader.remaining {
+		read = reader.remaining
+	}
+	for index := 0; index < read; index++ {
+		buffer[index] = 'x'
+	}
+	reader.remaining -= read
+	reader.read += read
+	return read, nil
+}
+
+func TestJSONRequestBodyLimitRejectsUnknownLengthBodyBeforeHandler(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	router := gin.New()
+	handlerCalls := 0
+	router.POST("/write", JSONRequestBodyLimit(DefaultJSONRequestBodyLimit), func(c *gin.Context) {
+		handlerCalls++
+		c.Status(http.StatusNoContent)
+	})
+
+	body := &unknownLengthReader{remaining: int(DefaultJSONRequestBodyLimit * 2)}
+	request := httptest.NewRequest(http.MethodPost, "/write", body)
+	request.Header.Set("Content-Type", "application/json")
+	request.ContentLength = -1
+	response := httptest.NewRecorder()
+
+	router.ServeHTTP(response, request)
+
+	require.Equal(t, http.StatusRequestEntityTooLarge, response.Code)
+	require.Zero(t, handlerCalls)
+	require.LessOrEqual(t, body.read, int(DefaultJSONRequestBodyLimit+1))
+}

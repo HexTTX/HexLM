@@ -34,7 +34,7 @@ func registerAdminRoutes(r *gin.Engine) {
 		// 版本管理
 		appGroup.GET("/:id/versions", api.GetVersions)
 		appGroup.POST("/:id/versions", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.CreateVersion)
-		appGroup.POST("/:id/versions/upload", middleware.GlobalRateLimitMiddleware(20*time.Second, 3), api.UploadVersion)
+		appGroup.POST("/:id/versions/upload", middleware.RequestBodyLimit(api.MaxVersionUploadBodySize), middleware.GlobalRateLimitMiddleware(20*time.Second, 3), api.UploadVersion)
 		appGroup.POST("/versions/sort", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.SortVersions)
 		appGroup.GET("/versions/:id", api.GetVersion)
 		appGroup.PUT("/versions/:id", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.UpdateVersion)
