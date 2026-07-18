@@ -5,6 +5,7 @@ import (
 	"sync"
 	"time"
 
+	"hexlm/config"
 	"hexlm/database/models"
 	"hexlm/internal/kit"
 	"hexlm/internal/kit/alert"
@@ -36,6 +37,7 @@ type UsageSettlementRunResult struct {
 	Scanned      int
 	Settled      int
 	DeductedTime int
+	Deferred     int
 	Failed       int
 }
 
@@ -217,6 +219,7 @@ func RunUsageSettlementOnce(db *gorm.DB, now time.Time) (*UsageSettlementRunResu
 	if now.IsZero() {
 		now = time.Now()
 	}
+	isSQLite := config.GetDatabaseType() == "sqlite"
 
 	result := &UsageSettlementRunResult{}
 	batch, err := loadDueUsageSettlementBatch(selectedDB, now, UsageSettlementBatchSize)
@@ -236,7 +239,29 @@ func RunUsageSettlementOnce(db *gorm.DB, now time.Time) (*UsageSettlementRunResu
 	for i := range groups {
 		group := groups[i]
 		result.Scanned += len(group.sessions)
-		settlement, err := settlementService.SettleTimeUsageGroupWithTrigger(&group.app, group.sessions, &group.user, now, "scheduler")
+		release, acquired := kit.TryAcquireSQLiteWriteAdmissionFor(kit.SQLiteWriteAdmissionOperationUsageSettlement)
+		if !acquired {
+			result.Deferred += len(group.sessions)
+			continue
+		}
+
+		transactionStartedAt := time.Now()
+		released := false
+		releaseAfterTransaction := func() {
+			if released {
+				return
+			}
+			if isSQLite {
+				kit.RecordSQLiteWriteAdmissionTransaction(kit.SQLiteWriteAdmissionOperationUsageSettlement, time.Since(transactionStartedAt))
+			}
+			release()
+			released = true
+		}
+		var settlement *UsageSettlementResult
+		func() {
+			defer releaseAfterTransaction()
+			settlement, err = settlementService.settleTimeUsageGroupWithTriggerAfterCommit(&group.app, group.sessions, &group.user, now, "scheduler", releaseAfterTransaction)
+		}()
 		if err != nil {
 			result.Failed += len(group.sessions)
 			kit.SugaredLogger.Errorf("usage settlement failed for app/user %s/%s: %v", group.app.AppID, group.user.UserID, err)

@@ -28,6 +28,44 @@ func TestLoadConfigAcceptsOneDiscoveredAddressInCapacityMode(t *testing.T) {
 	require.True(t, config.MatchesPreflightRunID("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"))
 }
 
+func TestLoadConfigEnablesPrivateDiagnosticsOnlyForACompleteCapacityRunWithValidToken(t *testing.T) {
+	configureCapacityRun := func(t *testing.T) {
+		t.Setenv("APP_ENV", "pressure_test")
+		t.Setenv("PRESSURE_TEST_MODE", "capacity")
+		t.Setenv("PRESSURE_TEST_ENABLED", "true")
+		t.Setenv("PRESSURE_TEST_ALLOWED_IPS", "203.0.113.9")
+		t.Setenv("PRESSURE_TEST_CLIENT_RATE", "200")
+		t.Setenv("PRESSURE_TEST_CLIENT_BURST", "400")
+		t.Setenv("PRESSURE_TEST_RUN_ID", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+	}
+
+	for _, test := range []struct {
+		name  string
+		token string
+		mode  string
+		want  bool
+	}{
+		{name: "valid capacity token", token: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", mode: "capacity", want: true},
+		{name: "missing token", mode: "capacity", want: false},
+		{name: "malformed token", token: "not-hex", mode: "capacity", want: false},
+		{name: "protection mode", token: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", mode: "protection", want: false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			configureCapacityRun(t)
+			t.Setenv("PRESSURE_TEST_MODE", test.mode)
+			t.Setenv("PRESSURE_TEST_DIAGNOSTIC_TOKEN", test.token)
+
+			config := LoadConfig()
+			require.Equal(t, test.want, config.DiagnosticsEnabled)
+			if test.want {
+				require.Equal(t, test.token, config.DiagnosticsToken)
+			} else {
+				require.Empty(t, config.DiagnosticsToken)
+			}
+		})
+	}
+}
+
 func TestLoadConfigFailsClosedOutsideACompletePressureTestCapacityConfiguration(t *testing.T) {
 	tests := []struct {
 		name string

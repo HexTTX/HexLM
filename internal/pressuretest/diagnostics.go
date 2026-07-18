@@ -1,0 +1,134 @@
+package pressuretest
+
+import (
+	"context"
+	"crypto/subtle"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"time"
+
+	"hexlm/database/core"
+	"hexlm/internal/kit"
+	"hexlm/internal/services"
+)
+
+const (
+	diagnosticsLoopbackAddress = "127.0.0.1:6061"
+	diagnosticsTokenHeader     = "X-Pressure-Diagnostic-Token"
+)
+
+// RuntimeDiagnosticsSnapshot contains only bounded in-process counters.
+type RuntimeDiagnosticsSnapshot struct {
+	Database             core.DatabaseRuntimeStats           `json:"database"`
+	SQLiteWriteAdmission kit.SQLiteWriteAdmissionStats       `json:"sqlite_write_admission"`
+	HeartbeatDiagnostics kit.HeartbeatDiagnosticsSnapshot    `json:"heartbeat_diagnostics"`
+	HeartbeatWriteBack   services.HeartbeatWriteBackSnapshot `json:"heartbeat_write_back"`
+}
+
+type diagnosticsServerDependencies struct {
+	listen   func(network, address string) (net.Listener, error)
+	snapshot func() (RuntimeDiagnosticsSnapshot, error)
+}
+
+type diagnosticsServer struct {
+	server       *http.Server
+	token        string
+	dependencies diagnosticsServerDependencies
+	serveErrors  chan error
+}
+
+// StartDiagnosticsServer starts the private runtime diagnostics listener.
+func StartDiagnosticsServer(token string) (*diagnosticsServer, error) {
+	return startDiagnosticsServer(token, diagnosticsServerDependencies{})
+}
+
+func startDiagnosticsServer(token string, dependencies diagnosticsServerDependencies) (*diagnosticsServer, error) {
+	validatedToken, valid := parseDiagnosticsToken(token)
+	if !valid {
+		return nil, fmt.Errorf("invalid pressure diagnostics token")
+	}
+	dependencies = normalizeDiagnosticsServerDependencies(dependencies)
+	listener, err := dependencies.listen("tcp", diagnosticsLoopbackAddress)
+	if err != nil {
+		return nil, err
+	}
+
+	server := &diagnosticsServer{
+		token:        validatedToken,
+		dependencies: dependencies,
+		serveErrors:  make(chan error, 1),
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/snapshot", server.snapshot)
+	server.server = &http.Server{Handler: mux}
+	go func() {
+		err := server.server.Serve(listener)
+		if err != nil && !errors.Is(err, http.ErrServerClosed) {
+			server.serveErrors <- err
+		}
+		close(server.serveErrors)
+	}()
+	return server, nil
+}
+
+// ServeErrors reports an unexpected private-listener termination.
+func (server *diagnosticsServer) ServeErrors() <-chan error {
+	return server.serveErrors
+}
+
+func normalizeDiagnosticsServerDependencies(dependencies diagnosticsServerDependencies) diagnosticsServerDependencies {
+	if dependencies.listen == nil {
+		dependencies.listen = net.Listen
+	}
+	if dependencies.snapshot == nil {
+		dependencies.snapshot = runtimeDiagnosticsSnapshot
+	}
+	return dependencies
+}
+
+func runtimeDiagnosticsSnapshot() (RuntimeDiagnosticsSnapshot, error) {
+	return RuntimeDiagnosticsSnapshot{
+		Database:             core.GetDatabaseRuntimeStats(),
+		SQLiteWriteAdmission: kit.GetSQLiteWriteAdmissionStats(),
+		HeartbeatDiagnostics: kit.GetHeartbeatDiagnosticsSnapshot(),
+		HeartbeatWriteBack:   services.GetHeartbeatWriteBackSnapshot(time.Now()),
+	}, nil
+}
+
+func (server *diagnosticsServer) snapshot(response http.ResponseWriter, request *http.Request) {
+	if request.Method != http.MethodGet {
+		response.Header().Set("Allow", http.MethodGet)
+		http.Error(response, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if !matchesDiagnosticsToken(server.token, request.Header.Get(diagnosticsTokenHeader)) {
+		http.Error(response, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+
+	snapshot, err := server.dependencies.snapshot()
+	if err != nil {
+		http.Error(response, "snapshot unavailable", http.StatusInternalServerError)
+		return
+	}
+	response.Header().Set("Content-Type", "application/json")
+	if err := json.NewEncoder(response).Encode(snapshot); err != nil {
+		http.Error(response, "snapshot unavailable", http.StatusInternalServerError)
+	}
+}
+
+func matchesDiagnosticsToken(expected, actual string) bool {
+	if expected == "" || len(expected) != len(actual) {
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(expected), []byte(actual)) == 1
+}
+
+func (server *diagnosticsServer) Close() error {
+	shutdownContext, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	return server.server.Shutdown(shutdownContext)
+}

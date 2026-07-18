@@ -67,7 +67,7 @@ func TestShutdownServerAndHeartbeatPersistenceUsesFreshDrainContext(t *testing.T
 	var serverContext context.Context
 	var calls []string
 
-	shutdownErr, drainErr := shutdownServerAndHeartbeatPersistence(
+	shutdownErr, drainErr, pprofCloseErr := shutdownServerAndHeartbeatPersistence(
 		func(ctx context.Context) error {
 			serverContext = ctx
 			calls = append(calls, "shutdown")
@@ -80,6 +80,10 @@ func TestShutdownServerAndHeartbeatPersistenceUsesFreshDrainContext(t *testing.T
 			require.NoError(t, ctx.Err())
 			return context.DeadlineExceeded
 		},
+		func() error {
+			calls = append(calls, "pprof")
+			return nil
+		},
 		func() {
 			calls = append(calls, "close")
 		},
@@ -87,7 +91,8 @@ func TestShutdownServerAndHeartbeatPersistenceUsesFreshDrainContext(t *testing.T
 
 	require.NoError(t, shutdownErr)
 	require.ErrorIs(t, drainErr, context.DeadlineExceeded)
-	require.Equal(t, []string{"shutdown", "drain", "close"}, calls)
+	require.NoError(t, pprofCloseErr)
+	require.Equal(t, []string{"shutdown", "drain", "pprof", "close"}, calls)
 }
 
 func TestShutdownServerAndHeartbeatPersistenceSkipsDrainAndCloseOnShutdownError(t *testing.T) {
@@ -95,12 +100,15 @@ func TestShutdownServerAndHeartbeatPersistenceSkipsDrainAndCloseOnShutdownError(
 	drainCalls := 0
 	closeCalls := 0
 
-	shutdownErr, drainErr := shutdownServerAndHeartbeatPersistence(
+	shutdownErr, drainErr, pprofCloseErr := shutdownServerAndHeartbeatPersistence(
 		func(context.Context) error {
 			return shutdownFailure
 		},
 		func(context.Context) error {
 			drainCalls++
+			return nil
+		},
+		func() error {
 			return nil
 		},
 		func() {
@@ -110,6 +118,7 @@ func TestShutdownServerAndHeartbeatPersistenceSkipsDrainAndCloseOnShutdownError(
 
 	require.ErrorIs(t, shutdownErr, shutdownFailure)
 	require.NoError(t, drainErr)
+	require.NoError(t, pprofCloseErr)
 	require.Zero(t, drainCalls)
 	require.Zero(t, closeCalls)
 }

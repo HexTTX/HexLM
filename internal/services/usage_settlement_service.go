@@ -49,6 +49,12 @@ func (s *UsageSettlementService) SettleTimeUsage(app *models.App, session *model
 // SettleTimeUsageGroupWithTrigger deducts unsettled time usage for multiple sessions
 // owned by the same app/user pair in one transaction.
 func (s *UsageSettlementService) SettleTimeUsageGroupWithTrigger(app *models.App, sessions []*models.Session, user *models.LicenseUser, now time.Time, trigger string) (*UsageSettlementResult, error) {
+	return s.settleTimeUsageGroupWithTriggerAfterCommit(app, sessions, user, now, trigger, nil)
+}
+
+// settleTimeUsageGroupWithTriggerAfterCommit invokes afterCommit immediately
+// after its durable transaction commits and before cache or in-memory updates.
+func (s *UsageSettlementService) settleTimeUsageGroupWithTriggerAfterCommit(app *models.App, sessions []*models.Session, user *models.LicenseUser, now time.Time, trigger string, afterCommit func()) (*UsageSettlementResult, error) {
 	if app == nil || user == nil {
 		return nil, fmt.Errorf("缺少计时结算上下文")
 	}
@@ -232,6 +238,9 @@ func (s *UsageSettlementService) SettleTimeUsageGroupWithTrigger(app *models.App
 		return nil
 	}); err != nil {
 		return nil, err
+	}
+	if afterCommit != nil {
+		afterCommit()
 	}
 
 	user.BalanceTime = settledUser.BalanceTime

@@ -1,11 +1,14 @@
 package services
 
 import (
+	"reflect"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"hexlm/config"
 	"hexlm/database/models"
+	"hexlm/internal/kit"
 
 	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/require"
@@ -295,6 +298,45 @@ func TestGlobalUsageSettlementSchedulerSecondStopCancelsQueuedStart(t *testing.T
 	require.Nil(t, active, "second stop must cancel the queued restart")
 }
 
+func TestRunUsageSettlementOnceDoesNotRecordAdmissionStatsOutsideSQLite(t *testing.T) {
+	db := setupUsageSettlementSchedulerTestDB(t)
+	now := time.Date(2026, 7, 7, 12, 0, 0, 0, time.UTC)
+	app := models.App{AppID: "app-scheduled-non-sqlite", BillingMode: "time"}
+	user := models.LicenseUser{UserID: "user-scheduled-non-sqlite", AppID: app.AppID, Username: "scheduled_non_sqlite", Status: models.UserStatusActive, BalanceTime: 10}
+	session := models.Session{
+		SessionID:       "session-scheduled-non-sqlite",
+		AppID:           app.AppID,
+		UserID:          user.UserID,
+		SessionToken:    "token-scheduled-non-sqlite",
+		Status:          models.SessionStatusOnline,
+		LastHeartbeatAt: now,
+		LastSettledAt:   now.Add(-3 * time.Minute),
+	}
+	require.NoError(t, db.Create(&app).Error)
+	require.NoError(t, db.Create(&user).Error)
+	require.NoError(t, db.Create(&session).Error)
+
+	oldConfig := config.ConfigData
+	config.ConfigData = config.DefaultConfig()
+	config.ConfigData.Database.Type = "postgres"
+	t.Cleanup(func() { config.ConfigData = oldConfig })
+	require.NotContains(t, kit.GetSQLiteWriteAdmissionStats().Operations, "usage_settlement")
+
+	result, err := RunUsageSettlementOnce(db, now)
+	require.NoError(t, err)
+	require.Equal(t, 1, result.Settled)
+	require.Equal(t, 3, result.DeductedTime)
+
+	var storedUser models.LicenseUser
+	require.NoError(t, db.Where("user_id = ?", user.UserID).First(&storedUser).Error)
+	require.Equal(t, 7, storedUser.BalanceTime)
+
+	var storedSession models.Session
+	require.NoError(t, db.Where("session_id = ?", session.SessionID).First(&storedSession).Error)
+	require.True(t, storedSession.LastSettledAt.Equal(now))
+	require.NotContains(t, kit.GetSQLiteWriteAdmissionStats().Operations, "usage_settlement")
+}
+
 func TestRunUsageSettlementOnceSettlesOnlineTimeSessions(t *testing.T) {
 	db := setupUsageSettlementSchedulerTestDB(t)
 	now := time.Date(2026, 7, 7, 12, 0, 0, 0, time.UTC)
@@ -312,6 +354,14 @@ func TestRunUsageSettlementOnceSettlesOnlineTimeSessions(t *testing.T) {
 	require.NoError(t, db.Create(&app).Error)
 	require.NoError(t, db.Create(&user).Error)
 	require.NoError(t, db.Create(&session).Error)
+	oldConfig := config.ConfigData
+	config.ConfigData = config.DefaultConfig()
+	config.ConfigData.Database.Type = "sqlite"
+	t.Cleanup(func() { config.ConfigData = oldConfig })
+	beforeAdmission := kit.GetSQLiteWriteAdmissionStats().Operations["usage_settlement"]
+	require.NoError(t, db.Callback().Update().Before("gorm:update").Register("usage_settlement_transaction_duration", func(*gorm.DB) {
+		time.Sleep(time.Millisecond)
+	}))
 
 	result, err := RunUsageSettlementOnce(db, now)
 	require.NoError(t, err)
@@ -326,6 +376,10 @@ func TestRunUsageSettlementOnceSettlesOnlineTimeSessions(t *testing.T) {
 	var storedSession models.Session
 	require.NoError(t, db.Where("session_id = ?", session.SessionID).First(&storedSession).Error)
 	require.True(t, storedSession.LastSettledAt.Equal(now))
+
+	afterAdmission := kit.GetSQLiteWriteAdmissionStats().Operations["usage_settlement"]
+	require.Equal(t, beforeAdmission.Acquired+1, afterAdmission.Acquired)
+	require.Greater(t, afterAdmission.TransactionDurationUS, beforeAdmission.TransactionDurationUS)
 }
 
 func TestRunUsageSettlementOnceAggregatesSameUserSessions(t *testing.T) {
@@ -369,6 +423,190 @@ func TestRunUsageSettlementOnceAggregatesSameUserSessions(t *testing.T) {
 	require.NoError(t, db.Where("related_type = ? AND related_id = ?", "usage_settlement_group", user.UserID).Find(&balanceLogs).Error)
 	require.Len(t, balanceLogs, 1)
 	require.Equal(t, -5, balanceLogs[0].TimeChange)
+}
+
+func TestRunUsageSettlementOnceDefersGroupWhenSQLiteAdmissionIsBusy(t *testing.T) {
+	db := setupUsageSettlementSchedulerTestDB(t)
+	now := time.Date(2026, 7, 8, 12, 0, 0, 0, time.UTC)
+	app := models.App{AppID: "app-scheduled-deferred", BillingMode: "time"}
+	user := models.LicenseUser{UserID: "user-scheduled-deferred", AppID: app.AppID, Username: "scheduled_deferred", Status: models.UserStatusActive, BalanceTime: 10}
+	session := models.Session{
+		SessionID:       "session-scheduled-deferred",
+		AppID:           app.AppID,
+		UserID:          user.UserID,
+		SessionToken:    "token-scheduled-deferred",
+		Status:          models.SessionStatusOnline,
+		LastHeartbeatAt: now,
+		LastSettledAt:   now.Add(-3 * time.Minute),
+	}
+	require.NoError(t, db.Create(&app).Error)
+	require.NoError(t, db.Create(&user).Error)
+	require.NoError(t, db.Create(&session).Error)
+
+	oldConfig := config.ConfigData
+	config.ConfigData = config.DefaultConfig()
+	config.ConfigData.Database.Type = "sqlite"
+	t.Cleanup(func() { config.ConfigData = oldConfig })
+
+	release, acquired := kit.TryAcquireSQLiteWriteAdmissionFor("scheduler-test")
+	require.True(t, acquired)
+	t.Cleanup(release)
+
+	result, err := RunUsageSettlementOnce(db, now)
+	require.NoError(t, err)
+	require.Equal(t, 1, result.Scanned)
+	require.Equal(t, 1, usageSettlementDeferredSessions(t, result))
+	require.Equal(t, 0, result.Failed)
+	require.Equal(t, 0, result.Settled)
+	require.Equal(t, 0, result.DeductedTime)
+
+	var storedUser models.LicenseUser
+	require.NoError(t, db.Where("user_id = ?", user.UserID).First(&storedUser).Error)
+	require.Equal(t, 10, storedUser.BalanceTime)
+	require.Equal(t, models.UserStatusActive, storedUser.Status)
+
+	var storedSession models.Session
+	require.NoError(t, db.Where("session_id = ?", session.SessionID).First(&storedSession).Error)
+	require.True(t, storedSession.LastSettledAt.Equal(session.LastSettledAt))
+	require.Equal(t, models.SessionStatusOnline, storedSession.Status)
+
+	var balanceLogCount int64
+	require.NoError(t, db.Model(&models.BalanceLog{}).Count(&balanceLogCount).Error)
+	require.Zero(t, balanceLogCount)
+}
+
+func TestRunUsageSettlementOnceSettlesDeferredGroupOnNextPassExactlyOnce(t *testing.T) {
+	db := setupUsageSettlementSchedulerTestDB(t)
+	now := time.Date(2026, 7, 8, 12, 0, 0, 0, time.UTC)
+	app := models.App{AppID: "app-scheduled-deferred-retry", BillingMode: "time"}
+	user := models.LicenseUser{UserID: "user-scheduled-deferred-retry", AppID: app.AppID, Username: "scheduled_deferred_retry", Status: models.UserStatusActive, BalanceTime: 10}
+	session := models.Session{
+		SessionID:       "session-scheduled-deferred-retry",
+		AppID:           app.AppID,
+		UserID:          user.UserID,
+		SessionToken:    "token-scheduled-deferred-retry",
+		Status:          models.SessionStatusOnline,
+		LastHeartbeatAt: now,
+		LastSettledAt:   now.Add(-3 * time.Minute),
+	}
+	require.NoError(t, db.Create(&app).Error)
+	require.NoError(t, db.Create(&user).Error)
+	require.NoError(t, db.Create(&session).Error)
+
+	oldConfig := config.ConfigData
+	config.ConfigData = config.DefaultConfig()
+	config.ConfigData.Database.Type = "sqlite"
+	t.Cleanup(func() { config.ConfigData = oldConfig })
+
+	release, acquired := kit.TryAcquireSQLiteWriteAdmissionFor("scheduler-test")
+	require.True(t, acquired)
+
+	deferred, err := RunUsageSettlementOnce(db, now)
+	require.NoError(t, err)
+	require.Equal(t, 1, usageSettlementDeferredSessions(t, deferred))
+	release()
+
+	settled, err := RunUsageSettlementOnce(db, now)
+	require.NoError(t, err)
+	require.Equal(t, 0, usageSettlementDeferredSessions(t, settled))
+	require.Equal(t, 1, settled.Settled)
+	require.Equal(t, 3, settled.DeductedTime)
+
+	var storedUser models.LicenseUser
+	require.NoError(t, db.Where("user_id = ?", user.UserID).First(&storedUser).Error)
+	require.Equal(t, 7, storedUser.BalanceTime)
+
+	var balanceLogs []models.BalanceLog
+	require.NoError(t, db.Where("related_type = ? AND related_id = ?", "usage_settlement_group", user.UserID).Find(&balanceLogs).Error)
+	require.Len(t, balanceLogs, 1)
+	require.Equal(t, -3, balanceLogs[0].TimeChange)
+}
+
+func TestRunUsageSettlementOnceCountsSQLiteTransactionErrorAsFailed(t *testing.T) {
+	db := setupUsageSettlementSchedulerTestDB(t)
+	now := time.Date(2026, 7, 8, 12, 0, 0, 0, time.UTC)
+	app := models.App{AppID: "app-scheduled-transaction-error", BillingMode: "time"}
+	user := models.LicenseUser{UserID: "user-scheduled-transaction-error", AppID: app.AppID, Username: "scheduled_transaction_error", Status: models.UserStatusActive, BalanceTime: 10}
+	session := models.Session{
+		SessionID:       "session-scheduled-transaction-error",
+		AppID:           app.AppID,
+		UserID:          user.UserID,
+		SessionToken:    "token-scheduled-transaction-error",
+		Status:          models.SessionStatusOnline,
+		LastHeartbeatAt: now,
+		LastSettledAt:   now.Add(-3 * time.Minute),
+	}
+	require.NoError(t, db.Create(&app).Error)
+	require.NoError(t, db.Create(&user).Error)
+	require.NoError(t, db.Create(&session).Error)
+	require.NoError(t, db.Exec(`
+		CREATE TRIGGER usage_settlement_abort_cursor_update
+		BEFORE UPDATE OF last_settled_at ON sessions
+		BEGIN
+			SELECT RAISE(ABORT, 'forced usage settlement transaction failure');
+		END;
+	`).Error)
+
+	result, err := RunUsageSettlementOnce(db, now)
+	require.NoError(t, err)
+	require.Equal(t, 1, result.Scanned)
+	require.Equal(t, 1, result.Failed)
+	require.Zero(t, result.Settled)
+	require.Zero(t, result.DeductedTime)
+
+	var storedUser models.LicenseUser
+	require.NoError(t, db.Where("user_id = ?", user.UserID).First(&storedUser).Error)
+	require.Equal(t, 10, storedUser.BalanceTime)
+
+	var storedSession models.Session
+	require.NoError(t, db.Where("session_id = ?", session.SessionID).First(&storedSession).Error)
+	require.True(t, storedSession.LastSettledAt.Equal(session.LastSettledAt))
+
+	var balanceLogCount int64
+	require.NoError(t, db.Model(&models.BalanceLog{}).Count(&balanceLogCount).Error)
+	require.Zero(t, balanceLogCount)
+}
+
+func TestRunUsageSettlementOnceReleasesSQLiteAdmissionAfterGroupPanic(t *testing.T) {
+	db := setupUsageSettlementSchedulerTestDB(t)
+	now := time.Date(2026, 7, 8, 12, 0, 0, 0, time.UTC)
+	app := models.App{AppID: "app-scheduled-panic-release", BillingMode: "time"}
+	user := models.LicenseUser{UserID: "user-scheduled-panic-release", AppID: app.AppID, Username: "scheduled_panic_release", Status: models.UserStatusActive, BalanceTime: 10}
+	session := models.Session{
+		SessionID:       "session-scheduled-panic-release",
+		AppID:           app.AppID,
+		UserID:          user.UserID,
+		SessionToken:    "token-scheduled-panic-release",
+		Status:          models.SessionStatusOnline,
+		LastHeartbeatAt: now,
+		LastSettledAt:   now.Add(-3 * time.Minute),
+	}
+	require.NoError(t, db.Create(&app).Error)
+	require.NoError(t, db.Create(&user).Error)
+	require.NoError(t, db.Create(&session).Error)
+
+	oldConfig := config.ConfigData
+	config.ConfigData = config.DefaultConfig()
+	config.ConfigData.Database.Type = "sqlite"
+	t.Cleanup(func() { config.ConfigData = oldConfig })
+	require.NoError(t, db.Callback().Update().Before("gorm:update").Register("usage_settlement_panic", func(*gorm.DB) {
+		panic("forced usage settlement group panic")
+	}))
+
+	require.PanicsWithValue(t, "forced usage settlement group panic", func() {
+		_, _ = RunUsageSettlementOnce(db, now)
+	})
+
+	release, acquired := kit.TryAcquireSQLiteWriteAdmissionFor(kit.SQLiteWriteAdmissionOperationUsageSettlement)
+	require.True(t, acquired, "group panic must not retain the SQLite write-admission permit")
+	release()
+}
+
+func usageSettlementDeferredSessions(t *testing.T, result *UsageSettlementRunResult) int {
+	t.Helper()
+	field := reflect.ValueOf(result).Elem().FieldByName("Deferred")
+	require.True(t, field.IsValid(), "usage settlement run result must expose deferred sessions")
+	return int(field.Int())
 }
 
 func TestLoadDueUsageSettlementBatchLoadsRelatedAppsAndUsers(t *testing.T) {

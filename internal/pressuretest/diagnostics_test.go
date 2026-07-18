@@ -1,0 +1,160 @@
+package pressuretest
+
+import (
+	"errors"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	"hexlm/database/core"
+	"hexlm/internal/kit"
+
+	"github.com/stretchr/testify/require"
+)
+
+func TestDiagnosticsServerUsesLoopbackAndRequiresItsDedicatedToken(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+
+	snapshotCalls := 0
+	server, err := startDiagnosticsServer("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", diagnosticsServerDependencies{
+		listen: func(network, address string) (net.Listener, error) {
+			require.Equal(t, "tcp", network)
+			require.Equal(t, diagnosticsLoopbackAddress, address)
+			return listener, nil
+		},
+		snapshot: func() (RuntimeDiagnosticsSnapshot, error) {
+			snapshotCalls++
+			return RuntimeDiagnosticsSnapshot{
+				Database:             core.DatabaseRuntimeStats{Available: true, OpenConnections: 1},
+				SQLiteWriteAdmission: kit.SQLiteWriteAdmissionStats{Operations: map[string]kit.SQLiteWriteAdmissionOperationStats{}},
+				HeartbeatDiagnostics: kit.HeartbeatDiagnosticsSnapshot{},
+			}, nil
+		},
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, server.Close()) })
+
+	baseURL := "http://" + listener.Addr().String() + "/snapshot"
+	for _, test := range []struct {
+		name   string
+		method string
+		token  string
+		status int
+	}{
+		{name: "missing token", method: http.MethodGet, status: http.StatusUnauthorized},
+		{name: "wrong token", method: http.MethodGet, token: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", status: http.StatusUnauthorized},
+		{name: "wrong method", method: http.MethodPost, token: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", status: http.StatusMethodNotAllowed},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			request, err := http.NewRequest(test.method, baseURL, nil)
+			require.NoError(t, err)
+			if test.token != "" {
+				request.Header.Set(diagnosticsTokenHeader, test.token)
+			}
+			response, err := http.DefaultClient.Do(request)
+			require.NoError(t, err)
+			require.Equal(t, test.status, response.StatusCode)
+			require.NoError(t, response.Body.Close())
+		})
+	}
+	require.Zero(t, snapshotCalls)
+
+	request, err := http.NewRequest(http.MethodGet, baseURL, nil)
+	require.NoError(t, err)
+	request.Header.Set(diagnosticsTokenHeader, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+	response, err := http.DefaultClient.Do(request)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, response.StatusCode)
+	body, err := io.ReadAll(response.Body)
+	require.NoError(t, err)
+	require.Contains(t, string(body), `"open_connections":1`)
+	require.NotContains(t, string(body), request.Header.Get(diagnosticsTokenHeader))
+	require.NoError(t, response.Body.Close())
+	require.Equal(t, 1, snapshotCalls)
+}
+
+func TestDiagnosticsServerFailsClosedForInvalidTokenAndListenerFailure(t *testing.T) {
+	_, err := startDiagnosticsServer("not-a-256-bit-token", diagnosticsServerDependencies{})
+	require.Error(t, err)
+
+	conflict := errors.New("address already in use")
+	_, err = startDiagnosticsServer("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", diagnosticsServerDependencies{
+		listen: func(string, string) (net.Listener, error) { return nil, conflict },
+	})
+	require.ErrorIs(t, err, conflict)
+}
+
+func TestDiagnosticsServerReportsUnexpectedServeFailure(t *testing.T) {
+	serveFailure := errors.New("listener accept failed")
+	server, err := startDiagnosticsServer("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", diagnosticsServerDependencies{
+		listen: func(string, string) (net.Listener, error) {
+			return failingDiagnosticsListener{err: serveFailure}, nil
+		},
+	})
+	require.NoError(t, err)
+
+	select {
+	case err, ok := <-server.ServeErrors():
+		require.True(t, ok)
+		require.ErrorIs(t, err, serveFailure)
+	case <-time.After(time.Second):
+		t.Fatal("diagnostics serve failure was not reported")
+	}
+}
+
+func TestDiagnosticsServerRejectsSnapshotFailureWithoutReturningPartialData(t *testing.T) {
+	server := &diagnosticsServer{
+		token: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+		dependencies: normalizeDiagnosticsServerDependencies(diagnosticsServerDependencies{
+			snapshot: func() (RuntimeDiagnosticsSnapshot, error) {
+				return RuntimeDiagnosticsSnapshot{Database: core.DatabaseRuntimeStats{Available: true}}, errors.New("snapshot failed")
+			},
+		}),
+	}
+
+	request := httptest.NewRequest(http.MethodGet, "/snapshot", nil)
+	request.Header.Set(diagnosticsTokenHeader, server.token)
+	response := httptest.NewRecorder()
+	server.snapshot(response, request)
+
+	require.Equal(t, http.StatusInternalServerError, response.Code)
+	require.NotContains(t, response.Body.String(), `"available":true`)
+}
+
+func TestRuntimeDiagnosticsSnapshotHandlerDoesNotNeedAnHTTPRequestContext(t *testing.T) {
+	server := &diagnosticsServer{
+		token: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+		dependencies: normalizeDiagnosticsServerDependencies(diagnosticsServerDependencies{
+			snapshot: func() (RuntimeDiagnosticsSnapshot, error) {
+				return RuntimeDiagnosticsSnapshot{}, nil
+			},
+		}),
+	}
+
+	request := httptest.NewRequest(http.MethodGet, "/snapshot", nil)
+	request.Header.Set(diagnosticsTokenHeader, server.token)
+	response := httptest.NewRecorder()
+	server.snapshot(response, request)
+
+	require.Equal(t, http.StatusOK, response.Code)
+}
+
+type failingDiagnosticsListener struct {
+	err error
+}
+
+func (listener failingDiagnosticsListener) Accept() (net.Conn, error) {
+	return nil, listener.err
+}
+
+func (failingDiagnosticsListener) Close() error {
+	return nil
+}
+
+func (failingDiagnosticsListener) Addr() net.Addr {
+	return &net.TCPAddr{IP: net.ParseIP("127.0.0.1"), Port: 6061}
+}

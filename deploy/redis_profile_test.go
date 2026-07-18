@@ -45,7 +45,7 @@ func TestPostgresComposeProfileUsesHealthyPostgresAndRedis(t *testing.T) {
 	postgres := services["postgres"].(map[string]interface{})
 
 	for name, service := range map[string]map[string]interface{}{
-		"hexlm":    hexlm,
+		"hexlm":     hexlm,
 		"dbmigrate": migration,
 	} {
 		env := service["environment"].(map[string]interface{})

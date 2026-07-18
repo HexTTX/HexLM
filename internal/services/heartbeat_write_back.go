@@ -18,11 +18,18 @@ const (
 )
 
 type pendingHeartbeatWrite struct {
-	db        *gorm.DB
-	sessionID string
-	token     string
-	ip        string
-	at        time.Time
+	db         *gorm.DB
+	sessionID  string
+	token      string
+	ip         string
+	at         time.Time
+	enqueuedAt time.Time
+}
+
+type HeartbeatWriteBackSnapshot struct {
+	PendingCount       int   `json:"pending_count"`
+	OldestPendingAgeMS int64 `json:"oldest_pending_age_ms"`
+	Running            bool  `json:"running"`
 }
 
 type heartbeatWriteBackResult uint8
@@ -63,7 +70,11 @@ func deferHeartbeatPersistence(db *gorm.DB, session *models.Session, at time.Tim
 		kit.RecordHeartbeatDiagnostic(kit.HeartbeatDiagnosticStageHandler, kit.HeartbeatDiagnosticReasonHandlerPersistenceQueueFull)
 		return false
 	}
-	buffer.pending[session.SessionID] = pendingHeartbeatWrite{db: db, sessionID: session.SessionID, token: session.SessionToken, ip: session.IP, at: at}
+	enqueuedAt := time.Now()
+	if current, exists := buffer.pending[session.SessionID]; exists && !current.enqueuedAt.IsZero() {
+		enqueuedAt = current.enqueuedAt
+	}
+	buffer.pending[session.SessionID] = pendingHeartbeatWrite{db: db, sessionID: session.SessionID, token: session.SessionToken, ip: session.IP, at: at, enqueuedAt: enqueuedAt}
 	start := !buffer.running
 	if start {
 		buffer.startRunLocked()
@@ -74,6 +85,21 @@ func deferHeartbeatPersistence(db *gorm.DB, session *models.Session, at time.Tim
 	}
 	kit.RecordHeartbeatDiagnostic(kit.HeartbeatDiagnosticStageHandler, kit.HeartbeatDiagnosticReasonHandlerPersistenceEnqueued)
 	return true
+}
+
+func GetHeartbeatWriteBackSnapshot(now time.Time) HeartbeatWriteBackSnapshot {
+	buffer := &globalHeartbeatWriteBack
+	buffer.mu.Lock()
+	defer buffer.mu.Unlock()
+
+	snapshot := HeartbeatWriteBackSnapshot{PendingCount: len(buffer.pending), Running: buffer.running}
+	for _, write := range buffer.pending {
+		age := now.Sub(write.enqueuedAt)
+		if !write.enqueuedAt.IsZero() && age > 0 && age.Milliseconds() > snapshot.OldestPendingAgeMS {
+			snapshot.OldestPendingAgeMS = age.Milliseconds()
+		}
+	}
+	return snapshot
 }
 
 // DrainDeferredHeartbeatPersistence waits for the accepted deferred writes to

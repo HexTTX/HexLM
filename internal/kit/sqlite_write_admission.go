@@ -16,6 +16,7 @@ const (
 	SQLiteWriteAdmissionOperationClientAccountLoginFailed = "client_account_login_failed"
 	SQLiteWriteAdmissionOperationClientAccountFinalize    = "client_account_finalize"
 	SQLiteWriteAdmissionOperationClientLoginAudit         = "client_login_audit"
+	SQLiteWriteAdmissionOperationUsageSettlement          = "usage_settlement"
 )
 
 // SQLiteWriteAdmissionOperationStats aggregates only fixed operation labels.
@@ -122,7 +123,8 @@ func normalizeSQLiteWriteAdmissionOperation(operation string) string {
 	case SQLiteWriteAdmissionOperationClientCardLogin,
 		SQLiteWriteAdmissionOperationClientAccountLoginFailed,
 		SQLiteWriteAdmissionOperationClientAccountFinalize,
-		SQLiteWriteAdmissionOperationClientLoginAudit:
+		SQLiteWriteAdmissionOperationClientLoginAudit,
+		SQLiteWriteAdmissionOperationUsageSettlement:
 		return operation
 	default:
 		return SQLiteWriteAdmissionOperationUnspecified

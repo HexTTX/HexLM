@@ -73,6 +73,41 @@ func TestSQLiteWriteAdmissionStatsPreserveMicrosecondDurations(t *testing.T) {
 	require.EqualValues(t, 65, operation.TransactionDurationUS)
 }
 
+func TestSQLiteWriteAdmissionStatsRecognizeUsageSettlementOperation(t *testing.T) {
+	oldConfig := config.ConfigData
+	oldAdmission := sqliteWriteAdmission
+	config.ConfigData = config.DefaultConfig()
+	config.ConfigData.Database.Type = "sqlite"
+	sqliteWriteAdmission = make(chan struct{}, 1)
+	resetSQLiteWriteAdmissionStatsForTest()
+	t.Cleanup(func() {
+		config.ConfigData = oldConfig
+		sqliteWriteAdmission = oldAdmission
+		resetSQLiteWriteAdmissionStatsForTest()
+	})
+
+	release, acquired := TryAcquireSQLiteWriteAdmissionFor("usage_settlement")
+	require.True(t, acquired)
+	_, acquired = TryAcquireSQLiteWriteAdmissionFor("usage_settlement")
+	require.False(t, acquired)
+	release()
+
+	recordSQLiteWriteAdmissionHold("usage_settlement", 65*time.Microsecond)
+	RecordSQLiteWriteAdmissionTransaction("usage_settlement", 65*time.Microsecond)
+	unknownRelease, acquired := TryAcquireSQLiteWriteAdmissionFor("usage_settlement:request-controlled")
+	require.True(t, acquired)
+	unknownRelease()
+
+	stats := GetSQLiteWriteAdmissionStats()
+	operation := stats.Operations["usage_settlement"]
+	require.EqualValues(t, 1, operation.Acquired)
+	require.EqualValues(t, 1, operation.Rejected)
+	require.GreaterOrEqual(t, operation.HoldDurationUS, uint64(65))
+	require.EqualValues(t, 65, operation.TransactionDurationUS)
+	require.EqualValues(t, 1, stats.Operations[SQLiteWriteAdmissionOperationUnspecified].Acquired)
+	require.NotContains(t, stats.Operations, "usage_settlement:request-controlled")
+}
+
 func resetSQLiteWriteAdmissionStatsForTest() {
 	sqliteWriteAdmissionStats.Lock()
 	sqliteWriteAdmissionStats.operations = make(map[string]SQLiteWriteAdmissionOperationStats)

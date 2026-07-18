@@ -30,13 +30,15 @@ const (
 
 // Config contains a validated, fail-closed pressure-test override.
 type Config struct {
-	Mode      Mode
-	Enabled   bool
-	AllowedIP netip.Addr
-	Rate      int
-	Burst     int
-	TTL       time.Duration
-	RunID     string
+	Mode               Mode
+	Enabled            bool
+	DiagnosticsEnabled bool
+	DiagnosticsToken   string
+	AllowedIP          netip.Addr
+	Rate               int
+	Burst              int
+	TTL                time.Duration
+	RunID              string
 }
 
 // LoadConfig reads the pressure-test environment contract. Invalid or partial
@@ -94,6 +96,10 @@ func LoadConfig() Config {
 	config.Rate = rate
 	config.Burst = burst
 	config.TTL = runTTL
+	if token, valid := parseDiagnosticsToken(os.Getenv("PRESSURE_TEST_DIAGNOSTIC_TOKEN")); valid {
+		config.DiagnosticsEnabled = true
+		config.DiagnosticsToken = token
+	}
 	return config
 }
 
@@ -152,6 +158,10 @@ func parseRunID(value string) (string, bool) {
 		return "", false
 	}
 	return runID, true
+}
+
+func parseDiagnosticsToken(value string) (string, bool) {
+	return parseRunID(value)
 }
 
 func parseBoundedInt(value string, minimum, maximum int) (int, bool) {

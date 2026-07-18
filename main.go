@@ -12,6 +12,7 @@ import (
 	"hexlm/internal/kit"
 	"hexlm/internal/kit/queue"
 	"hexlm/internal/maintenance"
+	"hexlm/internal/pressuretest"
 	"hexlm/internal/services"
 	"io/fs"
 	"log"
@@ -66,20 +67,43 @@ func httpsRedirectTarget(r *http.Request) (string, error) {
 func shutdownServerAndHeartbeatPersistence(
 	serverShutdown func(context.Context) error,
 	heartbeatDrain func(context.Context) error,
+	closeDiagnostics func() error,
 	closeDatabase func(),
-) (shutdownErr, drainErr error) {
+) (shutdownErr, drainErr, diagnosticsCloseErr error) {
 	shutdownCtx, cancelShutdown := context.WithTimeout(context.Background(), 30*time.Second)
 	shutdownErr = serverShutdown(shutdownCtx)
 	cancelShutdown()
 	if shutdownErr != nil {
-		return shutdownErr, nil
+		return shutdownErr, nil, nil
 	}
 
 	drainCtx, cancelDrain := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancelDrain()
 	drainErr = heartbeatDrain(drainCtx)
+	if closeDiagnostics != nil {
+		diagnosticsCloseErr = closeDiagnostics()
+	}
 	closeDatabase()
-	return nil, drainErr
+	return nil, drainErr, diagnosticsCloseErr
+}
+
+type privatePressureListener interface {
+	Close() error
+	ServeErrors() <-chan error
+}
+
+func startPrivatePressureDiagnostics(enabled bool, start func() (privatePressureListener, error)) (privatePressureListener, error) {
+	if !enabled {
+		return nil, nil
+	}
+	return start()
+}
+
+func closePrivatePressureListener(listener privatePressureListener) error {
+	if listener == nil {
+		return nil
+	}
+	return listener.Close()
 }
 
 func main() {
@@ -159,6 +183,8 @@ func main() {
 	// 初始化日志系统（封装到 bootstrap，行为保持一致）
 	_ = bootstrap.InitLogger()
 	defer kit.SyncLogger()
+	pressureConfig := pressuretest.LoadConfig()
+	var privateDiagnostics privatePressureListener
 
 	installReady := bootstrap.CheckInstallStatus()
 
@@ -179,6 +205,19 @@ func main() {
 		if err := bootstrap.InitDatabase(); err != nil {
 			kit.SugaredLogger.Fatalf("[数据库] 初始化失败: %v", err)
 		}
+
+		privateDiagnostics, pressureListenerErr := startPrivatePressureDiagnostics(
+			pressureConfig.DiagnosticsEnabled,
+			func() (privatePressureListener, error) {
+				return pressuretest.StartDiagnosticsServer(pressureConfig.DiagnosticsToken)
+			},
+		)
+		if pressureListenerErr != nil {
+			kit.SugaredLogger.Fatalw("[压测] 私有压力诊断 listener 启动失败", "event", "pressure_listener_start_failed")
+		}
+		watchPrivatePressureListener("diagnostics", privateDiagnostics, func(err error) {
+			kit.SugaredLogger.Fatalw("[压测] 私有压力诊断 listener 异常停止", "event", "pressure_listener_serve_failed", "listener", "diagnostics", "error", err)
+		})
 
 		bootstrap.RunStartupMigrations()
 
@@ -311,9 +350,12 @@ func main() {
 		kit.SugaredLogger.Warnf("[服务器] 关闭任务队列失败: %v", err)
 	}
 
-	shutdownErr, drainErr := shutdownServerAndHeartbeatPersistence(
+	shutdownErr, drainErr, privateListenersCloseErr := shutdownServerAndHeartbeatPersistence(
 		srv.Shutdown,
 		services.DrainDeferredHeartbeatPersistence,
+		func() error {
+			return closePrivatePressureListener(privateDiagnostics)
+		},
 		func() {
 			if core.DB != nil {
 				if sqlDB, err := core.DB.DB(); err == nil {
@@ -329,6 +371,26 @@ func main() {
 	} else if drainErr != nil {
 		kit.SugaredLogger.Warnf("[服务器] 延后心跳回写未在关闭期限内完成: %v", drainErr)
 	}
+	if privateListenersCloseErr != nil {
+		kit.SugaredLogger.Warnw("[压测] 私有压力诊断 listener 关闭失败", "event", "pressure_listener_close_failed")
+	}
 
 	kit.SugaredLogger.Info("[服务器] 服务已关闭")
+}
+
+func watchPrivatePressureListener(name string, listener privatePressureListener, onFailure func(error)) {
+	if listener == nil {
+		return
+	}
+
+	kit.SugaredLogger.Infow("[压测] 私有压力诊断 listener 已启动", "event", "pressure_listener_started", "listener", name, "address", "container_loopback")
+	go func() {
+		if err, ok := <-listener.ServeErrors(); ok && err != nil {
+			if onFailure != nil {
+				onFailure(err)
+				return
+			}
+			kit.SugaredLogger.Errorw("[压测] 私有压力诊断 listener 异常停止", "event", "pressure_listener_serve_failed", "listener", name, "error", err)
+		}
+	}()
 }
