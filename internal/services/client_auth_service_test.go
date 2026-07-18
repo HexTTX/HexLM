@@ -995,7 +995,7 @@ func TestClientAuthServiceCheckResetCodeGateRejectsMissingBannedAndLocked(t *tes
 	db := setupClientAuthServiceTestDB(t)
 	service := NewClientAuthService(db)
 	now := time.Date(2026, 5, 12, 11, 0, 0, 0, time.UTC)
-	app := &models.App{AppID: "app-reset-code-gate-rejects", ResetCodeCooldown: 60, ResetCodeDailyLimit: 3}
+	app := &models.App{AppID: "app-reset-code-gate-rejects", AuthMethods: "email", ResetCodeCooldown: 60, ResetCodeDailyLimit: 3}
 	passwordHash, err := bcrypt.GenerateFromPassword([]byte("Secret123"), bcrypt.DefaultCost)
 	require.NoError(t, err)
 	lockedUntil := now.Add(20 * time.Minute)
@@ -1053,7 +1053,7 @@ func TestClientAuthServiceCheckResetCodeGateRejectsCooldownAndDailyLimit(t *test
 	db := setupClientAuthServiceTestDB(t)
 	service := NewClientAuthService(db)
 	now := time.Date(2026, 5, 12, 11, 0, 0, 0, time.UTC)
-	app := &models.App{AppID: "app-reset-code-gate-limits", ResetCodeCooldown: 60, ResetCodeDailyLimit: 2}
+	app := &models.App{AppID: "app-reset-code-gate-limits", AuthMethods: "email", ResetCodeCooldown: 60, ResetCodeDailyLimit: 2}
 	passwordHash, err := bcrypt.GenerateFromPassword([]byte("Secret123"), bcrypt.DefaultCost)
 	require.NoError(t, err)
 	cooldownUser := models.LicenseUser{
@@ -1129,7 +1129,7 @@ func TestClientAuthServiceCheckResetCodeGateAllowsValidUser(t *testing.T) {
 	db := setupClientAuthServiceTestDB(t)
 	service := NewClientAuthService(db)
 	now := time.Date(2026, 5, 12, 11, 0, 0, 0, time.UTC)
-	app := &models.App{AppID: "app-reset-code-gate-valid", ResetCodeCooldown: 60, ResetCodeDailyLimit: 3}
+	app := &models.App{AppID: "app-reset-code-gate-valid", AuthMethods: "email", ResetCodeCooldown: 60, ResetCodeDailyLimit: 3}
 	passwordHash, err := bcrypt.GenerateFromPassword([]byte("Secret123"), bcrypt.DefaultCost)
 	require.NoError(t, err)
 	user := models.LicenseUser{
@@ -1162,11 +1162,73 @@ func TestClientAuthServiceCheckResetCodeGateAllowsValidUser(t *testing.T) {
 	require.Equal(t, user.UserID, result.User.UserID)
 }
 
+func TestClientAuthServiceResetGatesRejectMethodDisabledByPolicy(t *testing.T) {
+	db := setupClientAuthServiceTestDB(t)
+	service := NewClientAuthService(db)
+	now := time.Date(2026, 5, 12, 11, 0, 0, 0, time.UTC)
+	app := &models.App{
+		AppID:               "app-reset-code-gate-policy",
+		AuthMethods:         "manual, email",
+		ResetCodeCooldown:   60,
+		ResetCodeDailyLimit: 3,
+	}
+	passwordHash, err := bcrypt.GenerateFromPassword([]byte("Secret123"), bcrypt.DefaultCost)
+	require.NoError(t, err)
+	user := models.LicenseUser{
+		UserID:       "user-reset-code-gate-policy",
+		AppID:        app.AppID,
+		Username:     "policy_code_user",
+		PasswordHash: string(passwordHash),
+		Status:       models.UserStatusActive,
+	}
+	require.NoError(t, db.Create(&user).Error)
+
+	disabledResult, err := service.CheckResetCodeGate(ResetCodeGateInput{
+		App:      app,
+		Username: user.Username,
+		Method:   "device",
+		Now:      now,
+	})
+	require.NoError(t, err)
+	require.Equal(t, ResetCodeGateFailure("method_disabled"), disabledResult.Failure)
+	require.Nil(t, disabledResult.User)
+
+	enabledResult, err := service.CheckResetCodeGate(ResetCodeGateInput{
+		App:      app,
+		Username: user.Username,
+		Method:   "email",
+		Now:      now,
+	})
+	require.NoError(t, err)
+	require.Equal(t, ResetCodeGateFailureNone, enabledResult.Failure)
+	require.Equal(t, user.UserID, enabledResult.User.UserID)
+
+	verifyDisabledResult, err := service.CheckResetVerifyGate(ResetVerifyGateInput{
+		App:      app,
+		Username: user.Username,
+		Method:   "device",
+		Now:      now,
+	})
+	require.NoError(t, err)
+	require.Equal(t, ResetVerifyGateFailure("method_disabled"), verifyDisabledResult.Failure)
+	require.Nil(t, verifyDisabledResult.User)
+
+	verifyEnabledResult, err := service.CheckResetVerifyGate(ResetVerifyGateInput{
+		App:      app,
+		Username: user.Username,
+		Method:   "manual",
+		Now:      now,
+	})
+	require.NoError(t, err)
+	require.Equal(t, ResetVerifyGateFailureNone, verifyEnabledResult.Failure)
+	require.Equal(t, user.UserID, verifyEnabledResult.User.UserID)
+}
+
 func TestClientAuthServiceCheckResetVerifyGateRejectsMissingBannedAndResetLocked(t *testing.T) {
 	db := setupClientAuthServiceTestDB(t)
 	service := NewClientAuthService(db)
 	now := time.Date(2026, 5, 12, 11, 0, 0, 0, time.UTC)
-	app := &models.App{AppID: "app-reset-verify-gate-rejects"}
+	app := &models.App{AppID: "app-reset-verify-gate-rejects", AuthMethods: "manual"}
 	passwordHash, err := bcrypt.GenerateFromPassword([]byte("Secret123"), bcrypt.DefaultCost)
 	require.NoError(t, err)
 	resetLockedUntil := now.Add(20 * time.Minute)
@@ -1192,6 +1254,7 @@ func TestClientAuthServiceCheckResetVerifyGateRejectsMissingBannedAndResetLocked
 	missingResult, err := service.CheckResetVerifyGate(ResetVerifyGateInput{
 		App:      app,
 		Username: "missing_user",
+		Method:   "manual",
 		Now:      now,
 	})
 	require.NoError(t, err)
@@ -1201,6 +1264,7 @@ func TestClientAuthServiceCheckResetVerifyGateRejectsMissingBannedAndResetLocked
 	bannedResult, err := service.CheckResetVerifyGate(ResetVerifyGateInput{
 		App:      app,
 		Username: "banned_verify_user",
+		Method:   "manual",
 		Now:      now,
 	})
 	require.NoError(t, err)
@@ -1210,6 +1274,7 @@ func TestClientAuthServiceCheckResetVerifyGateRejectsMissingBannedAndResetLocked
 	lockedResult, err := service.CheckResetVerifyGate(ResetVerifyGateInput{
 		App:      app,
 		Username: "locked_verify_user",
+		Method:   "manual",
 		Now:      now,
 	})
 	require.NoError(t, err)

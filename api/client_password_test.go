@@ -360,8 +360,59 @@ func TestClientSendResetCodeUsesServiceAndKeepsResponseShape(t *testing.T) {
 	require.NotEmpty(t, emailLog.VerifyCode)
 }
 
+func TestSEC002DisabledResetMethodDoesNotSendCode(t *testing.T) {
+	env := setupManualResetTestEnv(t)
+
+	resp := invokeJSONHandler(t, ClientSendResetCode, http.MethodPost, "/client/reset/send-code", map[string]any{
+		"username": env.user.Username,
+		"method":   "email",
+	}, func(c *gin.Context, req *http.Request) {
+		c.Set("app", &env.app)
+	})
+
+	body := decodeJSONBody(t, resp)
+	require.Equal(t, http.StatusOK, resp.Code)
+	require.Equal(t, float64(kit.CodeUnsupportedVerification), body["code"])
+	require.Equal(t, "不支持的验证方式", body["message"])
+
+	var emailLogCount int64
+	require.NoError(t, env.db.Model(&models.EmailLog{}).
+		Where("app_id = ? AND to_user_id = ?", env.app.AppID, env.user.UserID).
+		Count(&emailLogCount).Error)
+	require.Zero(t, emailLogCount)
+}
+
+func TestSEC002EmptyResetMethodDoesNotSendCode(t *testing.T) {
+	env := setupManualResetTestEnv(t)
+
+	resp := invokeJSONHandler(t, ClientSendResetCode, http.MethodPost, "/client/reset/send-code", map[string]any{
+		"username": env.user.Username,
+		"method":   "",
+	}, func(c *gin.Context, req *http.Request) {
+		c.Set("app", &env.app)
+	})
+
+	body := decodeJSONBody(t, resp)
+	require.Equal(t, http.StatusOK, resp.Code)
+	require.Equal(t, float64(kit.CodeUnsupportedVerification), body["code"])
+	require.Equal(t, "不支持的验证方式", body["message"])
+
+	var emailLogCount int64
+	require.NoError(t, env.db.Model(&models.EmailLog{}).
+		Where("app_id = ? AND to_user_id = ?", env.app.AppID, env.user.UserID).
+		Count(&emailLogCount).Error)
+	require.Zero(t, emailLogCount)
+
+	var smsLogCount int64
+	require.NoError(t, env.db.Model(&models.SMSLog{}).
+		Where("app_id = ? AND to_user_id = ?", env.app.AppID, env.user.UserID).
+		Count(&smsLogCount).Error)
+	require.Zero(t, smsLogCount)
+}
+
 func TestClientSendResetCodeCooldownKeepsResponseShape(t *testing.T) {
 	env := setupManualResetTestEnv(t)
+	env.app.AuthMethods = "email"
 	env.app.ResetCodeCooldown = 60
 	require.NoError(t, env.db.Create(&models.EmailLog{
 		AppID:      env.app.AppID,
@@ -391,6 +442,7 @@ func TestClientSendResetCodeCooldownKeepsResponseShape(t *testing.T) {
 
 func TestClientSendResetCodeMissingUserKeepsResponseShape(t *testing.T) {
 	env := setupManualResetTestEnv(t)
+	env.app.AuthMethods = "email"
 
 	resp := invokeJSONHandler(t, ClientSendResetCode, http.MethodPost, "/client/reset/send-code", map[string]any{
 		"username": "missing_user",
@@ -450,6 +502,65 @@ func TestClientVerifyResetUsesServiceAndKeepsResponseShape(t *testing.T) {
 	require.Zero(t, storedUser.ResetFailCount)
 }
 
+func TestSEC002DisabledResetMethodDoesNotIssueToken(t *testing.T) {
+	env := setupManualResetTestEnv(t)
+	env.app.AuthMethods = "email"
+	expiresAt := time.Now().Add(time.Hour)
+	require.NoError(t, env.db.Model(&env.user).Updates(map[string]any{
+		"pending_verify_code":    "MANUAL:manual-code",
+		"pending_verify_expires": expiresAt,
+		"reset_fail_count":       2,
+	}).Error)
+
+	resp := invokeJSONHandler(t, ClientVerifyReset, http.MethodPost, "/client/reset/verify", map[string]any{
+		"username": env.user.Username,
+		"method":   "manual",
+		"code":     "manual-code",
+	}, func(c *gin.Context, req *http.Request) {
+		c.Set("app", &env.app)
+	})
+
+	body := decodeJSONBody(t, resp)
+	require.Equal(t, http.StatusOK, resp.Code)
+	require.Equal(t, float64(kit.CodeUnsupportedVerification), body["code"])
+	require.Equal(t, "不支持的验证方式", body["message"])
+
+	var storedUser models.LicenseUser
+	require.NoError(t, env.db.Where("user_id = ?", env.user.UserID).First(&storedUser).Error)
+	require.Equal(t, "MANUAL:manual-code", storedUser.PendingVerifyCode)
+	require.NotNil(t, storedUser.PendingVerifyExpires)
+	require.Equal(t, 2, storedUser.ResetFailCount)
+}
+
+func TestSEC002EmptyResetMethodDoesNotIssueToken(t *testing.T) {
+	env := setupManualResetTestEnv(t)
+	expiresAt := time.Now().Add(time.Hour)
+	require.NoError(t, env.db.Model(&env.user).Updates(map[string]any{
+		"pending_verify_code":    "MANUAL:empty-method",
+		"pending_verify_expires": expiresAt,
+		"reset_fail_count":       2,
+	}).Error)
+
+	resp := invokeJSONHandler(t, ClientVerifyReset, http.MethodPost, "/client/reset/verify", map[string]any{
+		"username": env.user.Username,
+		"method":   "",
+	}, func(c *gin.Context, req *http.Request) {
+		c.Set("app", &env.app)
+	})
+
+	body := decodeJSONBody(t, resp)
+	require.Equal(t, http.StatusOK, resp.Code)
+	require.Equal(t, float64(kit.CodeUnsupportedVerification), body["code"])
+	require.Equal(t, "不支持的验证方式", body["message"])
+
+	var storedUser models.LicenseUser
+	require.NoError(t, env.db.Where("user_id = ?", env.user.UserID).First(&storedUser).Error)
+	require.Equal(t, "MANUAL:empty-method", storedUser.PendingVerifyCode)
+	require.NotNil(t, storedUser.PendingVerifyExpires)
+	require.WithinDuration(t, expiresAt, *storedUser.PendingVerifyExpires, time.Second)
+	require.Equal(t, 2, storedUser.ResetFailCount)
+}
+
 func TestClientVerifyResetMissingUserKeepsResponseShape(t *testing.T) {
 	env := setupManualResetTestEnv(t)
 
@@ -469,6 +580,7 @@ func TestClientVerifyResetMissingUserKeepsResponseShape(t *testing.T) {
 
 func TestClientVerifyResetCardInvalidKeepsResponseShape(t *testing.T) {
 	env := setupManualResetTestEnv(t)
+	env.app.AuthMethods = "card"
 	otherUserID := "other-card-owner"
 	require.NoError(t, env.db.Create(&models.Card{
 		AppID:     env.app.AppID,

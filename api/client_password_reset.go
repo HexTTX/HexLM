@@ -142,7 +142,7 @@ func ClientResetRequest(c *gin.Context) {
 // SendCodeRequest 发送验证码请求
 type SendCodeRequest struct {
 	Username string `json:"username" binding:"required"`
-	Method   string `json:"method" binding:"required"` // email 或 sms
+	Method   string `json:"method"` // email 或 sms
 }
 
 // ClientSendResetCode 发送验证码
@@ -179,6 +179,10 @@ func ClientSendResetCode(c *gin.Context) {
 	}
 	if codeGate == nil {
 		kit.UserNotExist(c)
+		return
+	}
+	if codeGate.Failure == services.ResetCodeGateFailureMethodDisabled {
+		kit.UnsupportedVerification(c)
 		return
 	}
 	if codeGate.Failure == services.ResetCodeGateFailureNotFound {
@@ -251,12 +255,12 @@ func ClientSendResetCode(c *gin.Context) {
 // VerifyResetRequest 验证身份请求
 type VerifyResetRequest struct {
 	Username string `json:"username" binding:"required"`
-	Method   string `json:"method" binding:"required"` // email, sms, security, device, card, manual
-	Code     string `json:"code"`                      // 验证码（email/sms/manual）
-	Answer1  string `json:"answer1"`                   // 密保答案1
-	Answer2  string `json:"answer2"`                   // 密保答案2
-	DeviceID string `json:"device_id"`                 // 设备ID
-	CardCode string `json:"card_code"`                 // 卡密
+	Method   string `json:"method"`    // email, sms, security, device, card, manual
+	Code     string `json:"code"`      // 验证码（email/sms/manual）
+	Answer1  string `json:"answer1"`   // 密保答案1
+	Answer2  string `json:"answer2"`   // 密保答案2
+	DeviceID string `json:"device_id"` // 设备ID
+	CardCode string `json:"card_code"` // 卡密
 }
 
 // ClientVerifyReset 验证身份
@@ -284,12 +288,16 @@ func ClientVerifyReset(c *gin.Context) {
 	gateResult, err := authService.CheckResetVerifyGate(services.ResetVerifyGateInput{
 		App:      app,
 		Username: req.Username,
+		Method:   req.Method,
 	})
 	if err != nil {
 		kit.SystemError(c)
 		return
 	}
 	switch gateResult.Failure {
+	case services.ResetVerifyGateFailureMethodDisabled:
+		kit.UnsupportedVerification(c)
+		return
 	case services.ResetVerifyGateFailureNotFound:
 		kit.UserNotExist(c)
 		return

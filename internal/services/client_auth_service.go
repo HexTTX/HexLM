@@ -327,12 +327,13 @@ type ResetRequestCheckResult struct {
 type ResetCodeGateFailure string
 
 const (
-	ResetCodeGateFailureNone       ResetCodeGateFailure = ""
-	ResetCodeGateFailureNotFound   ResetCodeGateFailure = "not_found"
-	ResetCodeGateFailureBanned     ResetCodeGateFailure = "banned"
-	ResetCodeGateFailureLocked     ResetCodeGateFailure = "locked"
-	ResetCodeGateFailureCooldown   ResetCodeGateFailure = "cooldown"
-	ResetCodeGateFailureDailyLimit ResetCodeGateFailure = "daily_limit"
+	ResetCodeGateFailureNone           ResetCodeGateFailure = ""
+	ResetCodeGateFailureMethodDisabled ResetCodeGateFailure = "method_disabled"
+	ResetCodeGateFailureNotFound       ResetCodeGateFailure = "not_found"
+	ResetCodeGateFailureBanned         ResetCodeGateFailure = "banned"
+	ResetCodeGateFailureLocked         ResetCodeGateFailure = "locked"
+	ResetCodeGateFailureCooldown       ResetCodeGateFailure = "cooldown"
+	ResetCodeGateFailureDailyLimit     ResetCodeGateFailure = "daily_limit"
 )
 
 // ResetCodeGateInput 客户端重置验证码发送前门禁上下文。
@@ -353,16 +354,18 @@ type ResetCodeGateResult struct {
 type ResetVerifyGateFailure string
 
 const (
-	ResetVerifyGateFailureNone     ResetVerifyGateFailure = ""
-	ResetVerifyGateFailureNotFound ResetVerifyGateFailure = "not_found"
-	ResetVerifyGateFailureBanned   ResetVerifyGateFailure = "banned"
-	ResetVerifyGateFailureLocked   ResetVerifyGateFailure = "locked"
+	ResetVerifyGateFailureNone           ResetVerifyGateFailure = ""
+	ResetVerifyGateFailureMethodDisabled ResetVerifyGateFailure = "method_disabled"
+	ResetVerifyGateFailureNotFound       ResetVerifyGateFailure = "not_found"
+	ResetVerifyGateFailureBanned         ResetVerifyGateFailure = "banned"
+	ResetVerifyGateFailureLocked         ResetVerifyGateFailure = "locked"
 )
 
 // ResetVerifyGateInput 客户端重置身份验证门禁上下文。
 type ResetVerifyGateInput struct {
 	App      *models.App
 	Username string
+	Method   string
 	Now      time.Time
 }
 
@@ -854,6 +857,9 @@ func (s *ClientAuthService) CheckResetCodeGate(input ResetCodeGateInput) (*Reset
 	if input.App == nil {
 		return nil, gorm.ErrInvalidData
 	}
+	if !resetVerificationMethodEnabled(input.App, input.Method) {
+		return &ResetCodeGateResult{Failure: ResetCodeGateFailureMethodDisabled}, nil
+	}
 	now := input.Now
 	if now.IsZero() {
 		now = time.Now()
@@ -909,6 +915,9 @@ func (s *ClientAuthService) CheckResetVerifyGate(input ResetVerifyGateInput) (*R
 	if input.App == nil {
 		return nil, gorm.ErrInvalidData
 	}
+	if !resetVerificationMethodEnabled(input.App, input.Method) {
+		return &ResetVerifyGateResult{Failure: ResetVerifyGateFailureMethodDisabled}, nil
+	}
 	now := input.Now
 	if now.IsZero() {
 		now = time.Now()
@@ -934,6 +943,18 @@ func (s *ClientAuthService) CheckResetVerifyGate(input ResetVerifyGateInput) (*R
 	}
 
 	return &ResetVerifyGateResult{User: &user}, nil
+}
+
+func resetVerificationMethodEnabled(app *models.App, method string) bool {
+	if method == "" {
+		return false
+	}
+	for _, configuredMethod := range strings.Split(app.AuthMethods, ",") {
+		if strings.TrimSpace(configuredMethod) == method {
+			return true
+		}
+	}
+	return false
 }
 
 // ValidateResetVerifyCard 校验重置身份验证卡密是否属于当前用户。
