@@ -2,14 +2,18 @@ package api
 
 import (
 	"bytes"
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
+	"crypto/tls"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/netip"
 	"net/smtp"
 	"net/url"
 	"strconv"
@@ -20,11 +24,13 @@ import (
 	dysmsapi "github.com/alibabacloud-go/dysmsapi-20170525/v5/client"
 	"github.com/alibabacloud-go/tea/tea"
 	"github.com/gin-gonic/gin"
+	"go.uber.org/zap"
 	"hexlm/database/models"
+	"hexlm/internal/kit"
 	"hexlm/internal/services"
 )
 
-var smtpSendMail = smtp.SendMail
+var smtpSendMail = sendSystemDeliverySMTPMail
 
 var errEmailConfigIncomplete = errors.New("邮件配置不完整")
 var errSMSConfigIncomplete = errors.New("短信配置不完整")
@@ -36,7 +42,7 @@ type juheSMSSender func(config smsProviderConfig, phone, code string) (string, e
 var sendAliyunSMSMessage aliyunSMSSender = sendAliyunSMSMessageViaAPI
 var sendTencentSMSMessage tencentSMSSender = sendTencentSMSMessageViaAPI
 var sendJuheSMSMessage juheSMSSender = sendJuheSMSMessageViaAPI
-var smsHTTPClient = &http.Client{Timeout: 10 * time.Second}
+var smsHTTPClient = services.NewSafeSystemDeliveryHTTPClient()
 
 type smsProviderConfig struct {
 	Provider    string
@@ -92,6 +98,10 @@ type UpdateSystemConfigRequest struct {
 
 // UpdateSystemConfigs 批量更新系统配置
 func UpdateSystemConfigs(c *gin.Context) {
+	if !requireSystemDeliverySuperAdmin(c) {
+		return
+	}
+
 	category := c.Param("category") // email, sms
 
 	var req UpdateSystemConfigRequest
@@ -103,6 +113,10 @@ func UpdateSystemConfigs(c *gin.Context) {
 	if err := serviceProvider().SystemConfig().SaveCategoryConfigs(category, req.Configs); err != nil {
 		if errors.Is(err, services.ErrInvalidSystemConfigCategory) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "无效的配置类别"})
+			return
+		}
+		if errors.Is(err, services.ErrUnsafeSystemDeliveryTarget) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "投递目标不安全或格式无效"})
 			return
 		}
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "保存配置失败"})
@@ -126,6 +140,10 @@ type TestEmailRequest struct {
 
 // TestEmail 测试邮件发送
 func TestEmail(c *gin.Context) {
+	if !requireSystemDeliverySuperAdmin(c) {
+		return
+	}
+
 	var req TestEmailRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "请输入有效的邮箱地址"})
@@ -160,6 +178,10 @@ type TestSMSRequest struct {
 
 // TestSMS 测试短信发送
 func TestSMS(c *gin.Context) {
+	if !requireSystemDeliverySuperAdmin(c) {
+		return
+	}
+
 	var req TestSMSRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "请输入有效的手机号"})
@@ -216,13 +238,101 @@ func sendEmailMessage(to, subject, body string) error {
 	if host == "" || port == "" || username == "" || password == "" {
 		return errEmailConfigIncomplete
 	}
+	if err := services.ValidateSystemDeliverySMTPHost(host); err != nil {
+		return err
+	}
+	if err := services.ValidateSystemDeliverySMTPPort(port); err != nil {
+		return err
+	}
+	smtpHost := normalizeSystemDeliverySMTPHost(host)
 
 	msg := fmt.Sprintf("From: %s <%s>\r\nTo: %s\r\nSubject: %s\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\n%s",
 		fromName, username, to, subject, body)
-	auth := smtp.PlainAuth("", username, password, host)
-	addr := fmt.Sprintf("%s:%s", host, port)
+	auth := smtp.PlainAuth("", username, password, smtpHost)
+	addr := net.JoinHostPort(smtpHost, port)
 
 	return smtpSendMail(addr, auth, username, []string{to}, []byte(msg))
+}
+
+func normalizeSystemDeliverySMTPHost(host string) string {
+	if !strings.HasPrefix(host, "[") || !strings.HasSuffix(host, "]") {
+		return host
+	}
+
+	address := strings.TrimSuffix(strings.TrimPrefix(host, "["), "]")
+	if _, err := netip.ParseAddr(address); err != nil {
+		return host
+	}
+	return address
+}
+
+func requireSystemDeliverySuperAdmin(c *gin.Context) bool {
+	userID, err := getUserID(c)
+	if err != nil {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "登录已过期，请重新登录"})
+		return false
+	}
+	if err := serviceProvider().AdminAccount().RequireSuperAdmin(userID); err != nil {
+		if errors.Is(err, services.ErrAdminAccountForbidden) {
+			c.JSON(http.StatusForbidden, gin.H{"error": "无权操作系统投递配置"})
+			return false
+		}
+		kit.Logger.Error("验证系统投递配置权限失败", zap.Error(err))
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "验证权限失败"})
+		return false
+	}
+	return true
+}
+
+func sendSystemDeliverySMTPMail(addr string, auth smtp.Auth, from string, recipients []string, message []byte) error {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return err
+	}
+	connection, err := services.DialSystemDeliveryContext(context.Background(), "tcp", addr)
+	if err != nil {
+		return err
+	}
+	client, err := smtp.NewClient(connection, host)
+	if err != nil {
+		_ = connection.Close()
+		return err
+	}
+	defer func() { _ = client.Close() }()
+
+	if ok, _ := client.Extension("STARTTLS"); ok {
+		if err := client.StartTLS(&tls.Config{ServerName: host}); err != nil {
+			return err
+		}
+	}
+	if auth != nil {
+		if ok, _ := client.Extension("AUTH"); !ok {
+			return errors.New("smtp: server doesn't support AUTH")
+		}
+		if err := client.Auth(auth); err != nil {
+			return err
+		}
+	}
+	if err := client.Mail(from); err != nil {
+		return err
+	}
+	for _, recipient := range recipients {
+		if err := client.Rcpt(recipient); err != nil {
+			return err
+		}
+	}
+	writer, err := client.Data()
+	if err != nil {
+		return err
+	}
+	if _, err := writer.Write(message); err != nil {
+		_ = writer.Close()
+		return err
+	}
+	if err := writer.Close(); err != nil {
+		return err
+	}
+	return client.Quit()
 }
 
 // ========== 短信发送实现（占位，需要根据实际 SDK 实现）==========
@@ -331,6 +441,10 @@ func sendTencentSMSMessageViaAPI(config smsProviderConfig, phone, code string) (
 	if endpoint == "" {
 		endpoint = "sms.tencentcloudapi.com"
 	}
+	endpoint, err := services.NormalizeSystemDeliverySMSEndpoint(models.SMSProviderTencent, endpoint)
+	if err != nil {
+		return "", err
+	}
 	requestURL, host := tencentSMSURLAndHost(endpoint)
 
 	payload := map[string]interface{}{
@@ -411,6 +525,10 @@ func sendJuheSMSMessageViaAPI(config smsProviderConfig, phone, code string) (str
 	endpoint := config.Endpoint
 	if endpoint == "" {
 		endpoint = "https://v.juhe.cn/sms/send"
+	}
+	endpoint, err := services.NormalizeSystemDeliverySMSEndpoint(models.SMSProviderJuhe, endpoint)
+	if err != nil {
+		return "", err
 	}
 	templateVar := config.TemplateVar
 	if templateVar == "" {

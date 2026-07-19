@@ -1,8 +1,10 @@
 package api
 
 import (
+	"io"
 	"net/http"
-	"net/http/httptest"
+	"net/smtp"
+	"strings"
 	"testing"
 
 	"hexlm/database/core"
@@ -15,6 +17,14 @@ import (
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 )
+
+const systemConfigTestSuperAdminID = "system-config-super-admin"
+
+type systemConfigRoundTripperFunc func(*http.Request) (*http.Response, error)
+
+func (fn systemConfigRoundTripperFunc) RoundTrip(request *http.Request) (*http.Response, error) {
+	return fn(request)
+}
 
 func setupSystemConfigTestEnv(t *testing.T) *gorm.DB {
 	t.Helper()
@@ -38,10 +48,30 @@ func setupSystemConfigTestEnv(t *testing.T) *gorm.DB {
 
 	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&models.SystemConfig{}, &models.OperationLog{}))
+	require.NoError(t, db.AutoMigrate(&models.SystemConfig{}, &models.OperationLog{}, &models.User{}))
 	core.DB = db
+	require.NoError(t, db.Create(&models.User{
+		UserID:       systemConfigTestSuperAdminID,
+		Username:     "system-config-root",
+		PasswordHash: "test-password-hash",
+		Role:         models.UserRoleSuperAdmin,
+		Status:       models.AdminAccountStatusEnabled,
+	}).Error)
 
 	return db
+}
+
+func withSystemConfigTestUser(userID string) func(*gin.Context, *http.Request) {
+	return func(c *gin.Context, _ *http.Request) {
+		c.Set("user_id", userID)
+	}
+}
+
+func withSystemConfigTestCategory(userID, category string) func(*gin.Context, *http.Request) {
+	return func(c *gin.Context, _ *http.Request) {
+		c.Set("user_id", userID)
+		c.Params = gin.Params{{Key: "category", Value: category}}
+	}
 }
 
 func seedSMSConfig(t *testing.T, db *gorm.DB, provider string) {
@@ -106,6 +136,225 @@ func TestGetSystemConfigsAlwaysMasksSensitiveCredentialKeys(t *testing.T) {
 	require.Equal(t, "****", smsConfig["value"])
 }
 
+func TestUpdateSystemConfigsRejectsNormalAdminBeforePersistence(t *testing.T) {
+	db := setupSystemConfigTestEnv(t)
+	normalAdminID := "system-config-normal-admin"
+	require.NoError(t, db.Create(&models.User{
+		UserID:       normalAdminID,
+		Username:     "system-config-operator",
+		PasswordHash: "test-password-hash",
+		Role:         models.UserRoleAdmin,
+		Status:       models.AdminAccountStatusEnabled,
+	}).Error)
+
+	resp := invokeJSONHandler(t, UpdateSystemConfigs, http.MethodPut, "/system/configs/email", map[string]any{
+		"configs": map[string]string{models.ConfigEmailSMTPHost: "smtp.example.com"},
+	}, withSystemConfigTestCategory(normalAdminID, "email"))
+
+	require.Equal(t, http.StatusForbidden, resp.Code)
+	var configCount int64
+	require.NoError(t, db.Model(&models.SystemConfig{}).Count(&configCount).Error)
+	require.Zero(t, configCount)
+	var auditCount int64
+	require.NoError(t, db.Model(&models.OperationLog{}).Count(&auditCount).Error)
+	require.Zero(t, auditCount)
+}
+
+func TestTestEmailRejectsNormalAdminBeforeSMTPDelivery(t *testing.T) {
+	db := setupSystemConfigTestEnv(t)
+	normalAdminID := "system-email-normal-admin"
+	require.NoError(t, db.Create(&models.User{
+		UserID:       normalAdminID,
+		Username:     "system-email-operator",
+		PasswordHash: "test-password-hash",
+		Role:         models.UserRoleAdmin,
+		Status:       models.AdminAccountStatusEnabled,
+	}).Error)
+	require.NoError(t, db.Create([]models.SystemConfig{
+		{ID: "email-host", Key: models.ConfigEmailSMTPHost, Value: "smtp.example.com", Category: "email"},
+		{ID: "email-port", Key: models.ConfigEmailSMTPPort, Value: "587", Category: "email"},
+		{ID: "email-user", Key: models.ConfigEmailUsername, Value: "sender@example.com", Category: "email"},
+		{ID: "email-password", Key: models.ConfigEmailPassword, Value: encryptedSystemConfigAPITestValue(t, "smtp-password"), Category: "email", Encrypted: true},
+	}).Error)
+
+	called := false
+	oldSendMail := smtpSendMail
+	smtpSendMail = func(string, smtp.Auth, string, []string, []byte) error {
+		called = true
+		return nil
+	}
+	t.Cleanup(func() { smtpSendMail = oldSendMail })
+
+	resp := invokeJSONHandler(t, TestEmail, http.MethodPost, "/system/config/test-email", map[string]any{
+		"to": "recipient@example.com",
+	}, withSystemConfigTestUser(normalAdminID))
+
+	require.Equal(t, http.StatusForbidden, resp.Code)
+	require.False(t, called, "normal admin must be rejected before SMTP delivery")
+	var auditCount int64
+	require.NoError(t, db.Model(&models.OperationLog{}).Count(&auditCount).Error)
+	require.Zero(t, auditCount)
+}
+
+func TestTestEmailAllowsSuperAdminAndRecordsSuccessfulDelivery(t *testing.T) {
+	db := setupSystemConfigTestEnv(t)
+	require.NoError(t, db.Create([]models.SystemConfig{
+		{ID: "email-host", Key: models.ConfigEmailSMTPHost, Value: "smtp.example.com", Category: "email"},
+		{ID: "email-port", Key: models.ConfigEmailSMTPPort, Value: "587", Category: "email"},
+		{ID: "email-user", Key: models.ConfigEmailUsername, Value: "sender@example.com", Category: "email"},
+		{ID: "email-password", Key: models.ConfigEmailPassword, Value: encryptedSystemConfigAPITestValue(t, "smtp-password"), Category: "email", Encrypted: true},
+	}).Error)
+
+	called := false
+	oldSendMail := smtpSendMail
+	smtpSendMail = func(string, smtp.Auth, string, []string, []byte) error {
+		called = true
+		return nil
+	}
+	t.Cleanup(func() { smtpSendMail = oldSendMail })
+
+	resp := invokeJSONHandler(t, TestEmail, http.MethodPost, "/system/config/test-email", map[string]any{
+		"to": "recipient@example.com",
+	}, withSystemConfigTestUser(systemConfigTestSuperAdminID))
+
+	require.Equal(t, http.StatusOK, resp.Code)
+	require.True(t, called)
+	var auditCount int64
+	require.NoError(t, db.Model(&models.OperationLog{}).Where("module = ? AND action = ? AND success = ?", "system_config", "test_email", true).Count(&auditCount).Error)
+	require.Equal(t, int64(1), auditCount)
+}
+
+func TestTestSMSRejectsNormalAdminBeforeProviderDelivery(t *testing.T) {
+	db := setupSystemConfigTestEnv(t)
+	normalAdminID := "system-sms-normal-admin"
+	require.NoError(t, db.Create(&models.User{
+		UserID:       normalAdminID,
+		Username:     "system-sms-operator",
+		PasswordHash: "test-password-hash",
+		Role:         models.UserRoleAdmin,
+		Status:       models.AdminAccountStatusEnabled,
+	}).Error)
+	seedSMSConfig(t, db, models.SMSProviderTencent)
+
+	called := false
+	oldSender := sendTencentSMSMessage
+	sendTencentSMSMessage = func(smsProviderConfig, string, string) (string, error) {
+		called = true
+		return "message-id", nil
+	}
+	t.Cleanup(func() { sendTencentSMSMessage = oldSender })
+
+	resp := invokeJSONHandler(t, TestSMS, http.MethodPost, "/system/config/test-sms", map[string]any{
+		"phone": "13800000000",
+	}, withSystemConfigTestUser(normalAdminID))
+
+	require.Equal(t, http.StatusForbidden, resp.Code)
+	require.False(t, called, "normal admin must be rejected before SMS delivery")
+	var auditCount int64
+	require.NoError(t, db.Model(&models.OperationLog{}).Count(&auditCount).Error)
+	require.Zero(t, auditCount)
+}
+
+func TestSystemConfigDeliveryAdaptersRejectUnsafeTargetsBeforeOutboundRequest(t *testing.T) {
+	tests := []struct {
+		name string
+		send func(smsProviderConfig) error
+	}{
+		{
+			name: "tencent",
+			send: func(config smsProviderConfig) error {
+				_, err := sendTencentSMSMessageViaAPI(config, "13800000000", "123456")
+				return err
+			},
+		},
+		{
+			name: "juhe",
+			send: func(config smsProviderConfig) error {
+				_, err := sendJuheSMSMessageViaAPI(config, "13800000000", "123456")
+				return err
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			outboundCalled := false
+			oldClient := smsHTTPClient
+			smsHTTPClient = &http.Client{Transport: systemConfigRoundTripperFunc(func(*http.Request) (*http.Response, error) {
+				outboundCalled = true
+				return &http.Response{
+					StatusCode: http.StatusOK,
+					Header:     make(http.Header),
+					Body:       io.NopCloser(strings.NewReader(`{"error_code":0,"reason":"success","result":{"sid":"message-id"},"Response":{"RequestId":"message-id","SendStatusSet":[{"Code":"Ok"}]}}`)),
+				}, nil
+			})}
+			t.Cleanup(func() { smsHTTPClient = oldClient })
+
+			err := tt.send(smsProviderConfig{
+				Provider:   tt.name,
+				AccessKey:  "sms-access-key",
+				SecretKey:  "sms-secret-key",
+				SignName:   "HexLM",
+				TemplateID: "template-id",
+				AppID:      "app-id",
+				Endpoint:   "http://127.0.0.1:8080/sms",
+			})
+
+			require.Error(t, err)
+			require.False(t, outboundCalled, "unsafe target must not receive SMS credentials")
+		})
+	}
+}
+
+func TestSendEmailMessageRejectsUnsafeHostBeforeSMTPAuthentication(t *testing.T) {
+	db := setupSystemConfigTestEnv(t)
+	require.NoError(t, db.Create([]models.SystemConfig{
+		{ID: "email-host", Key: models.ConfigEmailSMTPHost, Value: "127.0.0.1", Category: "email"},
+		{ID: "email-port", Key: models.ConfigEmailSMTPPort, Value: "2525", Category: "email"},
+		{ID: "email-user", Key: models.ConfigEmailUsername, Value: "sender@example.com", Category: "email"},
+		{ID: "email-password", Key: models.ConfigEmailPassword, Value: encryptedSystemConfigAPITestValue(t, "smtp-password"), Category: "email", Encrypted: true},
+	}).Error)
+
+	called := false
+	oldSendMail := smtpSendMail
+	smtpSendMail = func(string, smtp.Auth, string, []string, []byte) error {
+		called = true
+		return nil
+	}
+	t.Cleanup(func() { smtpSendMail = oldSendMail })
+
+	err := sendEmailMessage("recipient@example.com", "subject", "body")
+	require.Error(t, err)
+	require.False(t, called, "unsafe SMTP host must not receive authentication")
+}
+
+func TestSendEmailMessageNormalizesBracketedIPv6SMTPHost(t *testing.T) {
+	db := setupSystemConfigTestEnv(t)
+	require.NoError(t, db.Create([]models.SystemConfig{
+		{ID: "email-host", Key: models.ConfigEmailSMTPHost, Value: "[2001:4860:4860::8888]", Category: "email"},
+		{ID: "email-port", Key: models.ConfigEmailSMTPPort, Value: "587", Category: "email"},
+		{ID: "email-user", Key: models.ConfigEmailUsername, Value: "sender@example.com", Category: "email"},
+		{ID: "email-password", Key: models.ConfigEmailPassword, Value: encryptedSystemConfigAPITestValue(t, "smtp-password"), Category: "email", Encrypted: true},
+	}).Error)
+
+	var deliveredAddr string
+	var deliveredAuth smtp.Auth
+	oldSendMail := smtpSendMail
+	smtpSendMail = func(addr string, auth smtp.Auth, _ string, _ []string, _ []byte) error {
+		deliveredAddr = addr
+		deliveredAuth = auth
+		return nil
+	}
+	t.Cleanup(func() { smtpSendMail = oldSendMail })
+
+	err := sendEmailMessage("recipient@example.com", "subject", "body")
+	require.NoError(t, err)
+	require.Equal(t, "[2001:4860:4860::8888]:587", deliveredAddr)
+	require.NotNil(t, deliveredAuth)
+	_, _, err = deliveredAuth.Start(&smtp.ServerInfo{Name: "2001:4860:4860::8888", TLS: true})
+	require.NoError(t, err)
+}
+
 func TestSystemConfigTestSMSRejectsMalformedEncryptedCredential(t *testing.T) {
 	db := setupSystemConfigTestEnv(t)
 	seedSMSConfig(t, db, models.SMSProviderTencent)
@@ -119,7 +368,7 @@ func TestSystemConfigTestSMSRejectsMalformedEncryptedCredential(t *testing.T) {
 
 	resp := invokeJSONHandler(t, TestSMS, http.MethodPost, "/system/config/test-sms", map[string]any{
 		"phone": "13800000000",
-	}, nil)
+	}, withSystemConfigTestUser(systemConfigTestSuperAdminID))
 
 	require.Equal(t, http.StatusBadRequest, resp.Code)
 	body := decodeJSONBody(t, resp)
@@ -187,7 +436,7 @@ func TestSystemConfigTestSMSTencentAndJuheSendSuccessfully(t *testing.T) {
 
 			resp := invokeJSONHandler(t, TestSMS, http.MethodPost, "/system/config/test-sms", map[string]any{
 				"phone": "13800000000",
-			}, nil)
+			}, withSystemConfigTestUser(systemConfigTestSuperAdminID))
 
 			require.Equal(t, http.StatusOK, resp.Code)
 			body := decodeJSONBody(t, resp)
@@ -234,7 +483,7 @@ func TestSystemConfigTestSMSTencentAndJuheFailures(t *testing.T) {
 
 			resp := invokeJSONHandler(t, TestSMS, http.MethodPost, "/system/config/test-sms", map[string]any{
 				"phone": "13800000000",
-			}, nil)
+			}, withSystemConfigTestUser(systemConfigTestSuperAdminID))
 
 			require.Equal(t, http.StatusInternalServerError, resp.Code)
 			body := decodeJSONBody(t, resp)
@@ -250,7 +499,7 @@ func TestSystemConfigTestSMSRejectsIncompleteConfig(t *testing.T) {
 
 	resp := invokeJSONHandler(t, TestSMS, http.MethodPost, "/system/config/test-sms", map[string]any{
 		"phone": "13800000000",
-	}, nil)
+	}, withSystemConfigTestUser(systemConfigTestSuperAdminID))
 
 	require.Equal(t, http.StatusBadRequest, resp.Code)
 	body := decodeJSONBody(t, resp)
@@ -260,14 +509,17 @@ func TestSystemConfigTestSMSRejectsIncompleteConfig(t *testing.T) {
 func TestTencentSMSHTTPAdapterParsesSuccessAndFailure(t *testing.T) {
 	var action string
 	var authorization string
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		action = r.Header.Get("X-TC-Action")
-		authorization = r.Header.Get("Authorization")
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"Response":{"RequestId":"req-1","SendStatusSet":[{"SerialNo":"serial-1","Code":"Ok","Message":"send success"}]}}`))
-	}))
-	defer server.Close()
-
+	oldClient := smsHTTPClient
+	smsHTTPClient = &http.Client{Transport: systemConfigRoundTripperFunc(func(request *http.Request) (*http.Response, error) {
+		action = request.Header.Get("X-TC-Action")
+		authorization = request.Header.Get("Authorization")
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Header:     make(http.Header),
+			Body:       io.NopCloser(strings.NewReader(`{"Response":{"RequestId":"req-1","SendStatusSet":[{"SerialNo":"serial-1","Code":"Ok","Message":"send success"}]}}`)),
+		}, nil
+	})}
+	t.Cleanup(func() { smsHTTPClient = oldClient })
 	config := smsProviderConfig{
 		Provider:   models.SMSProviderTencent,
 		AccessKey:  "secret-id",
@@ -275,11 +527,8 @@ func TestTencentSMSHTTPAdapterParsesSuccessAndFailure(t *testing.T) {
 		SignName:   "HexLM",
 		TemplateID: "123456",
 		AppID:      "1400000000",
-		Endpoint:   server.URL,
+		Endpoint:   "https://api.example.test/tencent",
 	}
-	oldClient := smsHTTPClient
-	smsHTTPClient = server.Client()
-	t.Cleanup(func() { smsHTTPClient = oldClient })
 
 	messageID, err := sendTencentSMSMessageViaAPI(config, "13800000000", "123456")
 	require.NoError(t, err)
@@ -288,13 +537,13 @@ func TestTencentSMSHTTPAdapterParsesSuccessAndFailure(t *testing.T) {
 	assert.Contains(t, authorization, "TC3-HMAC-SHA256")
 	assert.Contains(t, authorization, "Credential=secret-id/")
 
-	failServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"Response":{"RequestId":"req-2","SendStatusSet":[{"Code":"FailedOperation.SignatureIncorrect","Message":"bad sign"}]}}`))
-	}))
-	defer failServer.Close()
-	config.Endpoint = failServer.URL
-	smsHTTPClient = failServer.Client()
+	smsHTTPClient = &http.Client{Transport: systemConfigRoundTripperFunc(func(*http.Request) (*http.Response, error) {
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Header:     make(http.Header),
+			Body:       io.NopCloser(strings.NewReader(`{"Response":{"RequestId":"req-2","SendStatusSet":[{"Code":"FailedOperation.SignatureIncorrect","Message":"bad sign"}]}}`)),
+		}, nil
+	})}
 
 	messageID, err = sendTencentSMSMessageViaAPI(config, "13800000000", "123456")
 	require.Error(t, err)
@@ -304,37 +553,37 @@ func TestTencentSMSHTTPAdapterParsesSuccessAndFailure(t *testing.T) {
 
 func TestJuheSMSHTTPAdapterParsesSuccessAndFailure(t *testing.T) {
 	var formTemplateValue string
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		require.NoError(t, r.ParseForm())
-		formTemplateValue = r.FormValue("tpl_value")
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"error_code":0,"reason":"success","result":{"sid":"juhe-sid","fee":1,"count":1}}`))
-	}))
-	defer server.Close()
-
+	oldClient := smsHTTPClient
+	smsHTTPClient = &http.Client{Transport: systemConfigRoundTripperFunc(func(request *http.Request) (*http.Response, error) {
+		require.NoError(t, request.ParseForm())
+		formTemplateValue = request.FormValue("tpl_value")
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Header:     make(http.Header),
+			Body:       io.NopCloser(strings.NewReader(`{"error_code":0,"reason":"success","result":{"sid":"juhe-sid","fee":1,"count":1}}`)),
+		}, nil
+	})}
+	t.Cleanup(func() { smsHTTPClient = oldClient })
 	config := smsProviderConfig{
 		Provider:    models.SMSProviderJuhe,
 		AccessKey:   "juhe-key",
 		TemplateID:  "12345",
-		Endpoint:    server.URL,
+		Endpoint:    "https://api.example.test/juhe",
 		TemplateVar: "#code#",
 	}
-	oldClient := smsHTTPClient
-	smsHTTPClient = server.Client()
-	t.Cleanup(func() { smsHTTPClient = oldClient })
 
 	messageID, err := sendJuheSMSMessageViaAPI(config, "13800000000", "123456")
 	require.NoError(t, err)
 	assert.Equal(t, "juhe-sid", messageID)
 	assert.Equal(t, "#code#=123456", formTemplateValue)
 
-	failServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"error_code":205401,"reason":"invalid template"}`))
-	}))
-	defer failServer.Close()
-	config.Endpoint = failServer.URL
-	smsHTTPClient = failServer.Client()
+	smsHTTPClient = &http.Client{Transport: systemConfigRoundTripperFunc(func(*http.Request) (*http.Response, error) {
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Header:     make(http.Header),
+			Body:       io.NopCloser(strings.NewReader(`{"error_code":205401,"reason":"invalid template"}`)),
+		}, nil
+	})}
 
 	messageID, err = sendJuheSMSMessageViaAPI(config, "13800000000", "123456")
 	require.Error(t, err)

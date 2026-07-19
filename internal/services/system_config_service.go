@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 	"go.uber.org/zap"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 var ErrInvalidSystemConfigCategory = errors.New("invalid system config category")
@@ -106,6 +107,18 @@ func (s *SystemConfigService) SaveCategoryConfigs(category string, values map[st
 		allowedSet[key] = true
 	}
 
+	mergedValues := s.MapByCategory(category)
+	for key, value := range values {
+		if !allowedSet[key] || (models.IsSensitiveSystemConfigKey(key) && isMaskedConfigValue(value)) {
+			continue
+		}
+		mergedValues[key] = value
+	}
+	if err := ValidateSystemDeliveryConfig(category, mergedValues); err != nil {
+		return err
+	}
+
+	configs := make([]models.SystemConfig, 0, len(values))
 	for key, value := range values {
 		if !allowedSet[key] {
 			continue
@@ -118,21 +131,26 @@ func (s *SystemConfigService) SaveCategoryConfigs(category string, values map[st
 			return fmt.Errorf("encrypt system config %q: %w", key, err)
 		}
 
-		config := models.SystemConfig{
-			ID:  uuid.New().String(),
-			Key: key,
-		}
-		updates := models.SystemConfig{
+		configs = append(configs, models.SystemConfig{
+			ID:        uuid.New().String(),
+			Key:       key,
 			Value:     storedValue,
 			Category:  category,
 			Encrypted: models.IsSensitiveSystemConfigKey(key),
-		}
-		if err := s.db.Where("key = ?", key).Assign(updates).FirstOrCreate(&config).Error; err != nil {
-			return err
-		}
+		})
 	}
 
-	return nil
+	return s.db.Transaction(func(tx *gorm.DB) error {
+		for index := range configs {
+			if err := tx.Clauses(clause.OnConflict{
+				Columns:   []clause.Column{{Name: "key"}},
+				DoUpdates: clause.AssignmentColumns([]string{"value", "category", "encrypted", "updated_at"}),
+			}).Create(&configs[index]).Error; err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 func storageSystemConfigValue(key, value string) (string, error) {

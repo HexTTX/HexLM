@@ -1,7 +1,11 @@
 package services
 
 import (
+	"context"
 	"errors"
+	"net"
+	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"testing"
@@ -79,6 +83,125 @@ func TestSystemConfigServiceSaveCategoryConfigs(t *testing.T) {
 	var count int64
 	require.NoError(t, db.Model(&models.SystemConfig{}).Where("key = ?", "unsupported_key").Count(&count).Error)
 	require.Zero(t, count)
+}
+
+func TestSystemConfigServiceSaveCategoryConfigsRollsBackOnSecondWriteFailure(t *testing.T) {
+	db := setupSystemConfigServiceTestDB(t)
+	serviceDB := db.Session(&gorm.Session{SkipDefaultTransaction: true})
+	service := NewSystemConfigService(serviceDB)
+
+	injected := errors.New("injected system config write failure")
+	callbackName := "test:fail_system_config_second_write"
+	createCount := 0
+	require.NoError(t, serviceDB.Callback().Create().Before("gorm:create").Register(callbackName, func(tx *gorm.DB) {
+		if _, ok := tx.Statement.Dest.(*models.SystemConfig); !ok {
+			return
+		}
+		createCount++
+		if createCount == 2 {
+			tx.AddError(injected)
+		}
+	}))
+	t.Cleanup(func() {
+		require.NoError(t, serviceDB.Callback().Create().Remove(callbackName))
+	})
+
+	err := service.SaveCategoryConfigs("email", map[string]string{
+		models.ConfigEmailSMTPHost: "smtp.example.com",
+		models.ConfigEmailFromName: "HexLM",
+	})
+	require.ErrorIs(t, err, injected)
+
+	var count int64
+	require.NoError(t, db.Model(&models.SystemConfig{}).Where("category = ?", "email").Count(&count).Error)
+	require.Zero(t, count)
+}
+
+func TestSystemConfigServiceRejectsUnsafeDeliveryTargetsBeforeWriting(t *testing.T) {
+	tests := []struct {
+		name       string
+		category   string
+		values     map[string]string
+		checkedKey string
+	}{
+		{
+			name:     "email loopback host",
+			category: "email",
+			values: map[string]string{
+				models.ConfigEmailSMTPHost: "127.0.0.1",
+				models.ConfigEmailFromName: "must-not-persist",
+			},
+			checkedKey: models.ConfigEmailFromName,
+		},
+		{
+			name:     "sms insecure endpoint",
+			category: "sms",
+			values: map[string]string{
+				models.ConfigSMSProvider: "tencent",
+				models.ConfigSMSEndpoint: "http://127.0.0.1:8080/sms",
+			},
+			checkedKey: models.ConfigSMSProvider,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			db := setupSystemConfigServiceTestDB(t)
+			service := NewSystemConfigService(db)
+
+			err := service.SaveCategoryConfigs(tt.category, tt.values)
+			require.Error(t, err)
+
+			var count int64
+			require.NoError(t, db.Model(&models.SystemConfig{}).Where("key = ?", tt.checkedKey).Count(&count).Error)
+			require.Zero(t, count, "unsafe config must not partially persist")
+		})
+	}
+}
+
+func TestSystemDeliveryTargetPolicyHasRuntimeDialGuard(t *testing.T) {
+	source, err := os.ReadFile("system_delivery_target.go")
+	if err != nil {
+		t.Fatal("system delivery target policy must exist")
+	}
+	contents := string(source)
+	for _, required := range []string{"DialContext", "LookupIPAddr", "CheckRedirect"} {
+		if !strings.Contains(contents, required) {
+			t.Fatalf("system delivery target policy must include %s", required)
+		}
+	}
+}
+
+func TestSystemDeliveryRuntimePolicyRejectsReboundHostsAndRedirectsBeforeDial(t *testing.T) {
+	oldLookupIPAddr := systemDeliveryLookupIPAddr
+	oldDialContext := systemDeliveryDialContext
+	dialed := false
+	systemDeliveryLookupIPAddr = func(context.Context, string) ([]net.IPAddr, error) {
+		return []net.IPAddr{{IP: net.ParseIP("127.0.0.1")}}, nil
+	}
+	systemDeliveryDialContext = func(context.Context, string, string) (net.Conn, error) {
+		dialed = true
+		return nil, errors.New("dial must not occur")
+	}
+	t.Cleanup(func() {
+		systemDeliveryLookupIPAddr = oldLookupIPAddr
+		systemDeliveryDialContext = oldDialContext
+	})
+
+	client := NewSafeSystemDeliveryHTTPClient()
+	request, err := http.NewRequest(http.MethodPost, "https://delivery.example.test/send", nil)
+	require.NoError(t, err)
+	_, err = client.Do(request)
+	require.Error(t, err)
+	require.False(t, dialed, "DNS-rebound HTTP target must not be dialed")
+
+	_, err = DialSystemDeliveryContext(context.Background(), "tcp", "smtp.example.test:587")
+	require.Error(t, err)
+	require.False(t, dialed, "DNS-rebound SMTP target must not be dialed")
+
+	redirectURL, err := url.Parse("https://127.0.0.1/redirect")
+	require.NoError(t, err)
+	require.Error(t, client.CheckRedirect(&http.Request{URL: redirectURL}, nil))
 }
 
 func TestSystemConfigServiceSaveCategoryConfigsSkipsMaskedEncryptedValues(t *testing.T) {
