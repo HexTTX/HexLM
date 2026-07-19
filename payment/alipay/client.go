@@ -1,6 +1,11 @@
 package alipay
 
 import (
+	"crypto"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -8,6 +13,7 @@ import (
 	"net/url"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	"hexlm/payment"
@@ -33,21 +39,14 @@ func NewClient(appID, gatewayURL string) *Client {
 
 // Execute 执行API请求
 func (c *Client) Execute(params map[string]string, privateKey interface{}) (*Response, error) {
-	// 添加公共参数
-	params["app_id"] = c.appID
-	params["format"] = "JSON"
-	params["charset"] = "utf-8"
-	params["sign_type"] = "RSA2"
-	params["timestamp"] = time.Now().Format("2006-01-02 15:04:05")
-	params["version"] = "1.0"
-
-	// 签名
-	sign := c.sign(params, privateKey)
-	params["sign"] = sign
+	requestParams, err := c.prepareRequestParams(params, privateKey)
+	if err != nil {
+		return nil, err
+	}
 
 	// 构建请求
 	formData := url.Values{}
-	for k, v := range params {
+	for k, v := range requestParams {
 		formData.Set(k, v)
 	}
 
@@ -75,29 +74,55 @@ func (c *Client) Execute(params map[string]string, privateKey interface{}) (*Res
 
 // BuildPayURL 构建支付URL
 func (c *Client) BuildPayURL(params map[string]string, privateKey interface{}) (string, error) {
-	// 添加公共参数
-	params["app_id"] = c.appID
-	params["format"] = "JSON"
-	params["charset"] = "utf-8"
-	params["sign_type"] = "RSA2"
-	params["timestamp"] = time.Now().Format("2006-01-02 15:04:05")
-	params["version"] = "1.0"
-
-	// 签名
-	sign := c.sign(params, privateKey)
-	params["sign"] = sign
+	requestParams, err := c.prepareRequestParams(params, privateKey)
+	if err != nil {
+		return "", err
+	}
 
 	// 构建URL
 	values := url.Values{}
-	for k, v := range params {
+	for k, v := range requestParams {
 		values.Set(k, v)
 	}
 
 	return c.gatewayURL + "?" + values.Encode(), nil
 }
 
-// sign 对参数进行签名
-func (c *Client) sign(params map[string]string, key interface{}) string {
+func (c *Client) prepareRequestParams(params map[string]string, privateKey interface{}) (map[string]string, error) {
+	if params == nil {
+		return nil, payment.NewPaymentError(payment.ErrCodeRequestFailed, "request parameters are required")
+	}
+
+	requestParams := make(map[string]string, len(params)+7)
+	for k, v := range params {
+		requestParams[k] = v
+	}
+
+	// 添加公共参数
+	requestParams["app_id"] = c.appID
+	requestParams["format"] = "JSON"
+	requestParams["charset"] = "utf-8"
+	requestParams["sign_type"] = "RSA2"
+	requestParams["timestamp"] = time.Now().Format("2006-01-02 15:04:05")
+	requestParams["version"] = "1.0"
+
+	// 签名
+	sign, err := c.sign(requestParams, privateKey)
+	if err != nil {
+		return nil, err
+	}
+	requestParams["sign"] = sign
+
+	return requestParams, nil
+}
+
+// sign 对参数进行 RSA2 签名
+func (c *Client) sign(params map[string]string, key interface{}) (string, error) {
+	privateKey, ok := key.(*rsa.PrivateKey)
+	if !ok || privateKey == nil {
+		return "", payment.NewPaymentError(payment.ErrCodeSignFailed, "invalid RSA private key")
+	}
+
 	// 获取签名字符串
 	var keys []string
 	for k := range params {
@@ -107,15 +132,19 @@ func (c *Client) sign(params map[string]string, key interface{}) string {
 	}
 	sort.Strings(keys)
 
-	// var parts []string
-	// for _, k := range keys {
-	// 	parts = append(parts, k+"="+params[k])
-	// }
-	// signStr := strings.Join(parts, "&")
+	parts := make([]string, 0, len(keys))
+	for _, k := range keys {
+		parts = append(parts, k+"="+params[k])
+	}
+	signStr := strings.Join(parts, "&")
 
-	// 这里简化处理，实际需要RSA签名
-	// 调用者应该提供签名方法
-	return ""
+	hashed := sha256.Sum256([]byte(signStr))
+	signature, err := rsa.SignPKCS1v15(rand.Reader, privateKey, crypto.SHA256, hashed[:])
+	if err != nil {
+		return "", payment.NewPaymentError(payment.ErrCodeSignFailed, "failed to sign request", err)
+	}
+
+	return base64.StdEncoding.EncodeToString(signature), nil
 }
 
 // Response 响应结构

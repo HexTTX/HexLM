@@ -1,23 +1,33 @@
 package alipay
 
 import (
+	"crypto"
+	"crypto/rsa"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"sort"
+	"strings"
+	"sync"
 	"testing"
+
+	"hexlm/payment"
 
 	"github.com/stretchr/testify/require"
 )
 
 func TestClientBuildPayURLAddsCommonParameters(t *testing.T) {
+	_, _, privateKey, _ := generateAlipayTestKeys(t)
 	client := NewClient("app-id", "https://gateway.example/pay")
 
 	payURL, err := client.BuildPayURL(map[string]string{
 		"method":      "alipay.trade.wap.pay",
 		"return_url":  "https://return.example",
 		"biz_content": `{"subject":"Order"}`,
-	}, nil)
+	}, privateKey)
 	require.NoError(t, err)
 
 	parsed, err := url.Parse(payURL)
@@ -36,7 +46,8 @@ func TestClientBuildPayURLAddsCommonParameters(t *testing.T) {
 	require.Contains(t, query, "sign")
 }
 
-func TestClientExecutePostsCommonParametersAndDecodesResponse(t *testing.T) {
+func TestFUL012ClientExecutePostsCommonParametersAndVerifiableSignature(t *testing.T) {
+	_, _, privateKey, publicKey := generateAlipayTestKeys(t)
 	var received url.Values
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		require.Equal(t, http.MethodPost, r.Method)
@@ -55,7 +66,7 @@ func TestClientExecutePostsCommonParametersAndDecodesResponse(t *testing.T) {
 	response, err := client.Execute(map[string]string{
 		"method":      "alipay.trade.query",
 		"biz_content": `{"out_trade_no":"ORDER-1"}`,
-	}, nil)
+	}, privateKey)
 	require.NoError(t, err)
 
 	require.Equal(t, "app-id", received.Get("app_id"))
@@ -64,18 +75,156 @@ func TestClientExecutePostsCommonParametersAndDecodesResponse(t *testing.T) {
 	require.Equal(t, "alipay.trade.query", received.Get("method"))
 	require.Contains(t, received, "timestamp")
 	require.Contains(t, received, "sign")
+	signature, err := base64.StdEncoding.DecodeString(received.Get("sign"))
+	require.NoError(t, err)
+	hashed := sha256.Sum256([]byte(clientSigningString(received)))
+	require.NoError(t, rsa.VerifyPKCS1v15(publicKey, crypto.SHA256, hashed[:], signature))
 	require.Contains(t, response.Data, "alipay_trade_query_response")
 }
 
 func TestClientExecuteRejectsInvalidJSONResponse(t *testing.T) {
+	_, _, privateKey, _ := generateAlipayTestKeys(t)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte("{bad-json"))
 	}))
 	defer server.Close()
 
 	client := NewClient("app-id", server.URL)
-	_, err := client.Execute(map[string]string{"method": "alipay.trade.query"}, nil)
+	_, err := client.Execute(map[string]string{"method": "alipay.trade.query"}, privateKey)
 
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "failed to parse response")
+}
+
+func TestFUL012ClientBuildPayURLSignsCanonicalParameters(t *testing.T) {
+	_, _, privateKey, publicKey := generateAlipayTestKeys(t)
+	client := NewClient("app-id", "https://gateway.example/pay")
+
+	payURL, err := client.BuildPayURL(map[string]string{
+		"method":      "alipay.trade.wap.pay",
+		"biz_content": `{"subject":"Order"}`,
+		"a":           "first",
+		"z":           "last",
+		"empty":       "",
+		"sign":        "stale-signature",
+	}, privateKey)
+	require.NoError(t, err)
+
+	parsed, err := url.Parse(payURL)
+	require.NoError(t, err)
+	query := parsed.Query()
+	signature, err := base64.StdEncoding.DecodeString(query.Get("sign"))
+	require.NoError(t, err)
+	require.NotEmpty(t, signature)
+
+	canonical := clientSigningString(query)
+	require.NotContains(t, canonical, "sign=")
+	require.Contains(t, canonical, "sign_type=RSA2")
+	hashed := sha256.Sum256([]byte(canonical))
+	require.NoError(t, rsa.VerifyPKCS1v15(publicKey, crypto.SHA256, hashed[:], signature))
+}
+
+func TestFUL012ClientBuildPayURLDoesNotMutateInput(t *testing.T) {
+	_, _, privateKey, _ := generateAlipayTestKeys(t)
+	client := NewClient("app-id", "https://gateway.example/pay")
+	params := map[string]string{
+		"method": "alipay.trade.wap.pay",
+		"sign":   "stale-signature",
+	}
+
+	_, err := client.BuildPayURL(params, privateKey)
+
+	require.NoError(t, err)
+	require.Equal(t, map[string]string{
+		"method": "alipay.trade.wap.pay",
+		"sign":   "stale-signature",
+	}, params)
+}
+
+func TestFUL012ClientExecuteRejectsNilParametersBeforeDispatch(t *testing.T) {
+	_, _, privateKey, _ := generateAlipayTestKeys(t)
+	requestCount := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requestCount++
+	}))
+	defer server.Close()
+
+	client := NewClient("app-id", server.URL)
+	var response *Response
+	var err error
+	require.NotPanics(t, func() {
+		response, err = client.Execute(nil, privateKey)
+	})
+
+	require.Nil(t, response)
+	requirePaymentErrorCode(t, err, payment.ErrCodeRequestFailed)
+	require.Zero(t, requestCount)
+}
+
+func TestFUL012ClientBuildPayURLSupportsConcurrentReadOnlyParameters(t *testing.T) {
+	_, _, privateKey, _ := generateAlipayTestKeys(t)
+	client := NewClient("app-id", "https://gateway.example/pay")
+	params := map[string]string{"method": "alipay.trade.wap.pay"}
+
+	start := make(chan struct{})
+	errs := make(chan error, 2)
+	var wg sync.WaitGroup
+	for range 2 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			_, err := client.BuildPayURL(params, privateKey)
+			errs <- err
+		}()
+	}
+	close(start)
+	wg.Wait()
+	close(errs)
+
+	for err := range errs {
+		require.NoError(t, err)
+	}
+	require.Equal(t, map[string]string{"method": "alipay.trade.wap.pay"}, params)
+}
+
+func TestFUL012ClientExecuteDoesNotDispatchOnInvalidSigningKey(t *testing.T) {
+	requestCount := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requestCount++
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"alipay_trade_query_response":{"code":"10000"}}`))
+	}))
+	defer server.Close()
+
+	client := NewClient("app-id", server.URL)
+	_, err := client.Execute(map[string]string{"method": "alipay.trade.query"}, nil)
+
+	requirePaymentErrorCode(t, err, payment.ErrCodeSignFailed)
+	require.Zero(t, requestCount)
+}
+
+func TestFUL012ClientBuildPayURLRejectsInvalidSigningKey(t *testing.T) {
+	client := NewClient("app-id", "https://gateway.example/pay")
+
+	payURL, err := client.BuildPayURL(map[string]string{"method": "alipay.trade.wap.pay"}, "not-an-rsa-key")
+
+	require.Empty(t, payURL)
+	requirePaymentErrorCode(t, err, payment.ErrCodeSignFailed)
+}
+
+func clientSigningString(values url.Values) string {
+	keys := make([]string, 0, len(values))
+	for key := range values {
+		if values.Get(key) != "" && key != "sign" {
+			keys = append(keys, key)
+		}
+	}
+	sort.Strings(keys)
+
+	parts := make([]string, 0, len(keys))
+	for _, key := range keys {
+		parts = append(parts, key+"="+values.Get(key))
+	}
+	return strings.Join(parts, "&")
 }
