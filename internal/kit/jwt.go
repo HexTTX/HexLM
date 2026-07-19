@@ -139,7 +139,8 @@ func AddTokenToBlacklist(token string, expireAt time.Time) {
 }
 
 // IsTokenBlacklisted 检查 token 是否在黑名单中
-// 优先从 Redis 检查，Redis 不可用时从内存检查
+// 优先从 Redis 检查；Redis 未启用或 client 不存在时从内存检查。
+// Redis 已启用但读取失败时按 fail-closed 视为已拉黑。
 func IsTokenBlacklisted(token string) bool {
 	if redisEnabled && redisClient != nil {
 		// 从 Redis 检查
@@ -148,7 +149,10 @@ func IsTokenBlacklisted(token string) bool {
 
 		key := jwtBlacklistKeyPrefix + token
 		_, err := redisClient.Get(ctx, key).Result()
-		return err == nil
+		if err == nil {
+			return true
+		}
+		return !errors.Is(err, redis.Nil)
 	}
 
 	// 从内存检查

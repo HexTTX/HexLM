@@ -283,6 +283,120 @@ func TestLogoutBlacklistsAccessAndRefreshTokens(t *testing.T) {
 	}
 }
 
+func TestSEC015RedisBlacklistReadFailureFailsClosed(t *testing.T) {
+	setupJWTSecret(t)
+
+	oldRedisEnabled := redisEnabled
+	oldRedisClient := redisClient
+	t.Cleanup(func() {
+		redisEnabled = oldRedisEnabled
+		redisClient = oldRedisClient
+	})
+
+	server := miniredis.RunT(t)
+	client := redis.NewClient(&redis.Options{Addr: server.Addr()})
+	redisEnabled = true
+	redisClient = client
+	t.Cleanup(func() { _ = client.Close() })
+
+	token, err := GenerateToken("sec015-read-failure-user", "sec015-read-failure", "admin")
+	if err != nil {
+		t.Fatalf("GenerateToken err: %v", err)
+	}
+	if _, err := ParseToken(token); err != nil {
+		t.Fatalf("ParseToken with missing Redis blacklist key err: %v", err)
+	}
+
+	if err := client.Set(context.Background(), jwtBlacklistKeyPrefix+token, "1", time.Hour).Err(); err != nil {
+		t.Fatalf("write Redis blacklist key: %v", err)
+	}
+	if !IsTokenBlacklisted(token) {
+		t.Fatal("Redis blacklist key must mark token as blacklisted")
+	}
+
+	if err := client.Close(); err != nil {
+		t.Fatalf("close Redis client: %v", err)
+	}
+	if !IsTokenBlacklisted(token) {
+		t.Fatal("token must remain blacklisted when Redis blacklist read fails")
+	}
+	if _, err := ParseToken(token); err == nil {
+		t.Fatal("ParseToken must reject token when Redis blacklist read fails")
+	}
+}
+
+func TestSEC015RedisBlacklistConnectionFailureFailsClosed(t *testing.T) {
+	setupJWTSecret(t)
+
+	oldRedisEnabled := redisEnabled
+	oldRedisClient := redisClient
+	t.Cleanup(func() {
+		redisEnabled = oldRedisEnabled
+		redisClient = oldRedisClient
+	})
+
+	server := miniredis.RunT(t)
+	healthyClient := redis.NewClient(&redis.Options{Addr: server.Addr()})
+	redisEnabled = true
+	redisClient = healthyClient
+	t.Cleanup(func() { _ = healthyClient.Close() })
+
+	token, err := GenerateToken("sec015-connection-failure-user", "sec015-connection-failure", "admin")
+	if err != nil {
+		t.Fatalf("GenerateToken err: %v", err)
+	}
+	if err := healthyClient.Set(context.Background(), jwtBlacklistKeyPrefix+token, "1", time.Hour).Err(); err != nil {
+		t.Fatalf("write Redis blacklist key: %v", err)
+	}
+	if !IsTokenBlacklisted(token) {
+		t.Fatal("Redis blacklist key must mark token as blacklisted")
+	}
+
+	failedReadClient := redis.NewClient(&redis.Options{
+		Addr:          server.Addr(),
+		MaxRetries:    -1,
+		DialerRetries: 1,
+	})
+	t.Cleanup(func() { _ = failedReadClient.Close() })
+	server.Close()
+	redisClient = failedReadClient
+
+	if !IsTokenBlacklisted(token) {
+		t.Fatal("token must remain blacklisted when Redis blacklist connection fails")
+	}
+	if _, err := ParseToken(token); err == nil {
+		t.Fatal("ParseToken must reject token when Redis blacklist connection fails")
+	}
+}
+
+func TestSEC015RedisMissingBlacklistKeyRemainsAllowed(t *testing.T) {
+	setupJWTSecret(t)
+
+	oldRedisEnabled := redisEnabled
+	oldRedisClient := redisClient
+	t.Cleanup(func() {
+		redisEnabled = oldRedisEnabled
+		redisClient = oldRedisClient
+	})
+
+	server := miniredis.RunT(t)
+	client := redis.NewClient(&redis.Options{Addr: server.Addr()})
+	redisEnabled = true
+	redisClient = client
+	t.Cleanup(func() { _ = client.Close() })
+
+	token, err := GenerateToken("sec015-missing-key-user", "sec015-missing-key", "admin")
+	if err != nil {
+		t.Fatalf("GenerateToken err: %v", err)
+	}
+	if IsTokenBlacklisted(token) {
+		t.Fatal("missing Redis blacklist key must not mark token as blacklisted")
+	}
+	if _, err := ParseToken(token); err != nil {
+		t.Fatalf("ParseToken with missing Redis blacklist key err: %v", err)
+	}
+}
+
 func TestRotateRefreshTokenBlacklistsOldAndIssuesNew(t *testing.T) {
 	setupJWTSecret(t)
 
