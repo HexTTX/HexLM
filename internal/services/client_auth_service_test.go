@@ -1,6 +1,7 @@
 package services
 
 import (
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"strings"
@@ -19,6 +20,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 func setupClientAuthServiceTestDB(t *testing.T) *gorm.DB {
@@ -1417,6 +1419,190 @@ func TestClientAuthServiceRecordResetVerifyFailureLocksAtMaxAttempts(t *testing.
 	require.Zero(t, storedUser.ResetFailCount)
 	require.NotNil(t, storedUser.ResetLockedUntil)
 	require.True(t, storedUser.ResetLockedUntil.Equal(now.Add(20*time.Minute)))
+}
+
+func TestSEC014RecordResetVerifyFailureUsesLatestCountForStaleSnapshots(t *testing.T) {
+	db := setupClientAuthServiceTestDB(t)
+	service := NewClientAuthService(db)
+	now := time.Date(2026, 7, 19, 10, 0, 0, 0, time.UTC)
+	app := &models.App{
+		AppID:                "app-sec014-stale-count",
+		ResetFailMaxAttempts: 3,
+		ResetFailLockMinutes: 15,
+	}
+	user := models.LicenseUser{
+		UserID:       "user-sec014-stale-count",
+		AppID:        app.AppID,
+		Username:     "sec014_stale_count_user",
+		PasswordHash: "hash",
+		Status:       models.UserStatusActive,
+	}
+	require.NoError(t, db.Create(&user).Error)
+
+	firstSnapshot := user
+	secondSnapshot := user
+	require.NoError(t, service.RecordResetVerifyFailure(app, &firstSnapshot, now))
+	require.NoError(t, service.RecordResetVerifyFailure(app, &secondSnapshot, now))
+
+	var storedUser models.LicenseUser
+	require.NoError(t, db.Where("user_id = ?", user.UserID).First(&storedUser).Error)
+	require.Equal(t, 2, storedUser.ResetFailCount)
+	require.Nil(t, storedUser.ResetLockedUntil)
+	require.Equal(t, 2, secondSnapshot.ResetFailCount)
+	require.Nil(t, secondSnapshot.ResetLockedUntil)
+}
+
+func TestSEC014RecordResetVerifyFailureLocksFromLatestCountForStaleSnapshots(t *testing.T) {
+	db := setupClientAuthServiceTestDB(t)
+	service := NewClientAuthService(db)
+	now := time.Date(2026, 7, 19, 10, 0, 0, 0, time.UTC)
+	app := &models.App{
+		AppID:                "app-sec014-stale-lock",
+		ResetFailMaxAttempts: 2,
+		ResetFailLockMinutes: 20,
+	}
+	user := models.LicenseUser{
+		UserID:       "user-sec014-stale-lock",
+		AppID:        app.AppID,
+		Username:     "sec014_stale_lock_user",
+		PasswordHash: "hash",
+		Status:       models.UserStatusActive,
+	}
+	require.NoError(t, db.Create(&user).Error)
+
+	firstSnapshot := user
+	secondSnapshot := user
+	require.NoError(t, service.RecordResetVerifyFailure(app, &firstSnapshot, now))
+	require.NoError(t, service.RecordResetVerifyFailure(app, &secondSnapshot, now))
+
+	lockedUntil := now.Add(20 * time.Minute)
+	var storedUser models.LicenseUser
+	require.NoError(t, db.Where("user_id = ?", user.UserID).First(&storedUser).Error)
+	require.Zero(t, storedUser.ResetFailCount)
+	require.NotNil(t, storedUser.ResetLockedUntil)
+	require.True(t, storedUser.ResetLockedUntil.Equal(lockedUntil))
+	require.Zero(t, secondSnapshot.ResetFailCount)
+	require.NotNil(t, secondSnapshot.ResetLockedUntil)
+	require.True(t, secondSnapshot.ResetLockedUntil.Equal(lockedUntil))
+}
+
+func TestSEC014RecordResetVerifyFailureReadsLockedStateAndUpdatesInSameTransaction(t *testing.T) {
+	db := setupClientAuthServiceTestDB(t)
+	service := NewClientAuthService(db)
+	now := time.Date(2026, 7, 19, 10, 0, 0, 0, time.UTC)
+	app := &models.App{
+		AppID:                "app-sec014-transaction-lock",
+		ResetFailMaxAttempts: 3,
+		ResetFailLockMinutes: 15,
+	}
+	user := models.LicenseUser{
+		UserID:       "user-sec014-transaction-lock",
+		AppID:        app.AppID,
+		Username:     "sec014_transaction_lock_user",
+		PasswordHash: "hash",
+		Status:       models.UserStatusActive,
+	}
+	require.NoError(t, db.Create(&user).Error)
+
+	const queryCallbackName = "test:sec014-reset-verify-failure-locked-query"
+	const updateCallbackName = "test:sec014-reset-verify-failure-transactional-update"
+	var lockedReadTx *sql.Tx
+	updatedInLockedReadTx := false
+	require.NoError(t, db.Callback().Query().After("gorm:query").Register(queryCallbackName, func(tx *gorm.DB) {
+		if tx.Statement == nil || tx.Statement.Schema == nil || tx.Statement.Schema.Name != "LicenseUser" {
+			return
+		}
+
+		locking, ok := tx.Statement.Clauses["FOR"].Expression.(clause.Locking)
+		if !ok || locking.Strength != "UPDATE" {
+			return
+		}
+
+		whereClause, ok := tx.Statement.Clauses["WHERE"].Expression.(clause.Where)
+		if !ok {
+			return
+		}
+		matchesTarget := false
+		for _, whereExpr := range whereClause.Exprs {
+			expr, ok := whereExpr.(clause.Expr)
+			if !ok || len(expr.Vars) != 2 {
+				continue
+			}
+
+			firstVar, firstVarOK := expr.Vars[0].(string)
+			secondVar, secondVarOK := expr.Vars[1].(string)
+			if !firstVarOK || !secondVarOK {
+				continue
+			}
+
+			if (strings.Contains(expr.SQL, "user_id = ? AND app_id = ?") && firstVar == user.UserID && secondVar == app.AppID) ||
+				(strings.Contains(expr.SQL, "app_id = ? AND user_id = ?") && firstVar == app.AppID && secondVar == user.UserID) {
+				matchesTarget = true
+				break
+			}
+		}
+		if !matchesTarget {
+			return
+		}
+
+		sqlTx, ok := tx.Statement.ConnPool.(*sql.Tx)
+		if ok {
+			lockedReadTx = sqlTx
+		}
+	}))
+	require.NoError(t, db.Callback().Update().Before("gorm:update").Register(updateCallbackName, func(tx *gorm.DB) {
+		if lockedReadTx == nil || tx.Statement == nil || tx.Statement.Schema == nil || tx.Statement.Schema.Name != "LicenseUser" {
+			return
+		}
+
+		sqlTx, ok := tx.Statement.ConnPool.(*sql.Tx)
+		updatedInLockedReadTx = ok && sqlTx == lockedReadTx
+	}))
+
+	err := service.RecordResetVerifyFailure(app, &user, now)
+	require.NoError(t, err)
+	require.NotNil(t, lockedReadTx, "expected the latest reset failure state to be read with a FOR UPDATE lock in a transaction")
+	require.True(t, updatedInLockedReadTx, "expected the reset failure update to use the transaction that read the locked state")
+}
+
+func TestSEC014RecordResetVerifyFailurePreservesExistingLockForStaleSnapshot(t *testing.T) {
+	db := setupClientAuthServiceTestDB(t)
+	service := NewClientAuthService(db)
+	now := time.Date(2026, 7, 19, 10, 0, 0, 0, time.UTC)
+	app := &models.App{
+		AppID:                "app-sec014-stale-existing-lock",
+		ResetFailMaxAttempts: 3,
+		ResetFailLockMinutes: 20,
+	}
+	user := models.LicenseUser{
+		UserID:         "user-sec014-stale-existing-lock",
+		AppID:          app.AppID,
+		Username:       "sec014_stale_existing_lock_user",
+		PasswordHash:   "hash",
+		Status:         models.UserStatusActive,
+		ResetFailCount: 0,
+	}
+	require.NoError(t, db.Create(&user).Error)
+
+	staleSnapshot := user
+	lockedUntil := now.Add(5 * time.Minute)
+	require.NoError(t, db.Model(&models.LicenseUser{}).
+		Where("user_id = ?", user.UserID).
+		Updates(map[string]any{
+			"reset_fail_count":   0,
+			"reset_locked_until": lockedUntil,
+		}).Error)
+
+	require.NoError(t, service.RecordResetVerifyFailure(app, &staleSnapshot, now))
+
+	var storedUser models.LicenseUser
+	require.NoError(t, db.Where("user_id = ?", user.UserID).First(&storedUser).Error)
+	require.Zero(t, storedUser.ResetFailCount)
+	require.NotNil(t, storedUser.ResetLockedUntil)
+	require.True(t, storedUser.ResetLockedUntil.Equal(lockedUntil))
+	require.Zero(t, staleSnapshot.ResetFailCount)
+	require.NotNil(t, staleSnapshot.ResetLockedUntil)
+	require.True(t, staleSnapshot.ResetLockedUntil.Equal(lockedUntil))
 }
 
 func TestClientAuthServiceStoreResetToken(t *testing.T) {

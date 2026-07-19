@@ -1137,27 +1137,53 @@ func (s *ClientAuthService) RecordResetVerifyFailure(app *models.App, user *mode
 		now = time.Now()
 	}
 
-	failCount := user.ResetFailCount + 1
-	updates := map[string]interface{}{
-		"reset_fail_count": failCount,
-	}
+	var finalFailCount int
+	var finalLockedUntil *time.Time
+	if err := s.db.Transaction(func(tx *gorm.DB) error {
+		var current models.LicenseUser
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("user_id = ? AND app_id = ?", user.UserID, app.AppID).
+			First(&current).Error; err != nil {
+			return err
+		}
 
-	if failCount >= app.ResetFailMaxAttempts {
-		lockUntil := now.Add(time.Duration(app.ResetFailLockMinutes) * time.Minute)
-		updates["reset_locked_until"] = lockUntil
-		updates["reset_fail_count"] = 0
-	}
+		if current.ResetLockedUntil != nil && current.ResetLockedUntil.After(now) {
+			finalFailCount = current.ResetFailCount
+			lockedUntil := *current.ResetLockedUntil
+			finalLockedUntil = &lockedUntil
+			return nil
+		}
 
-	if err := s.db.Model(user).Updates(updates).Error; err != nil {
+		failCount := current.ResetFailCount + 1
+		updates := map[string]interface{}{
+			"reset_fail_count": failCount,
+		}
+		if failCount >= app.ResetFailMaxAttempts {
+			lockUntil := now.Add(time.Duration(app.ResetFailLockMinutes) * time.Minute)
+			updates["reset_locked_until"] = lockUntil
+			updates["reset_fail_count"] = 0
+		}
+
+		if err := tx.Model(&current).Updates(updates).Error; err != nil {
+			return err
+		}
+
+		finalFailCount = failCount
+		if current.ResetLockedUntil != nil {
+			lockedUntil := *current.ResetLockedUntil
+			finalLockedUntil = &lockedUntil
+		}
+		if lockUntil, ok := updates["reset_locked_until"].(time.Time); ok {
+			finalFailCount = 0
+			finalLockedUntil = &lockUntil
+		}
+		return nil
+	}); err != nil {
 		return err
 	}
 
-	if lockedUntil, ok := updates["reset_locked_until"].(time.Time); ok {
-		user.ResetLockedUntil = &lockedUntil
-		user.ResetFailCount = 0
-	} else {
-		user.ResetFailCount = failCount
-	}
+	user.ResetFailCount = finalFailCount
+	user.ResetLockedUntil = finalLockedUntil
 	return nil
 }
 
