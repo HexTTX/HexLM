@@ -3,6 +3,7 @@ package kit
 import (
 	"context"
 	"crypto/subtle"
+	"errors"
 	"fmt"
 	"hexlm/config"
 	"strings"
@@ -18,6 +19,8 @@ var SecretKey = []byte("") // 移除硬编码密钥，必须从配置读取
 
 // JWT 黑名单键前缀
 const jwtBlacklistKeyPrefix = "jwt:blacklist:"
+
+var errRefreshTokenAlreadyUsed = errors.New("refresh token has already been used")
 
 // JWT 黑名单（内存存储，用于 Redis 不可用时）
 var jwtBlacklist = struct {
@@ -409,6 +412,45 @@ func RefreshToken(refreshTokenString string) (string, error) {
 	return GenerateTokenWithSession(claims.UserID, claims.Username, claims.Role, claims.ID)
 }
 
+// claimRefreshToken atomically revokes a refresh token before it is rotated.
+// Redis failures are deliberately not downgraded to process-local storage because
+// a distributed refresh token must not be replaced without durable revocation.
+func claimRefreshToken(token string, expireAt time.Time) error {
+	expiration := time.Until(expireAt)
+	if expiration <= 0 {
+		return errors.New("refresh token has expired")
+	}
+
+	if redisEnabled {
+		if redisClient == nil {
+			return errors.New("refresh token claim store is unavailable")
+		}
+
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+
+		claimed, err := redisClient.SetNX(ctx, jwtBlacklistKeyPrefix+token, "1", expiration).Result()
+		if err != nil {
+			return fmt.Errorf("claim refresh token in redis: %w", err)
+		}
+		if !claimed {
+			return errRefreshTokenAlreadyUsed
+		}
+		return nil
+	}
+
+	jwtBlacklist.Lock()
+	defer jwtBlacklist.Unlock()
+	if existingExpiration, exists := jwtBlacklist.tokens[token]; exists {
+		if time.Now().Before(existingExpiration) {
+			return errRefreshTokenAlreadyUsed
+		}
+		delete(jwtBlacklist.tokens, token)
+	}
+	jwtBlacklist.tokens[token] = expireAt
+	return nil
+}
+
 // RotateRefreshToken 使用刷新令牌轮换新的 token 对
 func RotateRefreshToken(refreshTokenString string) (string, string, error) {
 	claims, err := ParseToken(refreshTokenString)
@@ -419,7 +461,9 @@ func RotateRefreshToken(refreshTokenString string) (string, string, error) {
 		return "", "", jwt.ErrTokenInvalidClaims
 	}
 
-	AddTokenToBlacklist(refreshTokenString, claims.ExpiresAt.Time)
+	if err := claimRefreshToken(refreshTokenString, claims.ExpiresAt.Time); err != nil {
+		return "", "", err
+	}
 	return GenerateTokenPair(claims.UserID, claims.Username, claims.Role)
 }
 

@@ -14,6 +14,7 @@ import (
 	"hexlm/internal/kit"
 	"hexlm/internal/middleware"
 
+	"github.com/alicebob/miniredis/v2"
 	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/assert"
@@ -524,6 +525,71 @@ func TestRefreshToken(t *testing.T) {
 	require.NoError(t, env.db.Where("session_id = ?", sessionBefore.SessionID).First(&sessionAfter).Error)
 	require.Equal(t, newRefreshClaims.ID, sessionAfter.SessionToken)
 	require.Equal(t, models.SessionStatusOnline, sessionAfter.Status)
+}
+
+func TestRefreshTokenKeepsAdminSessionWhenRotationClaimFails(t *testing.T) {
+	originalConfig := config.ConfigData
+	var originalRedisConfig config.RedisConfig
+	if originalConfig != nil {
+		originalRedisConfig = originalConfig.Redis
+	}
+	t.Cleanup(func() {
+		if originalConfig != nil && config.ConfigData != nil {
+			config.ConfigData.Redis = originalRedisConfig
+		}
+		require.NoError(t, kit.InitJWTBlacklist())
+	})
+
+	env := setupAuthTestEnv(t)
+
+	r := gin.New()
+	r.POST("/auth/login", Login)
+	r.POST("/auth/refresh", RefreshToken)
+
+	loginBody, err := json.Marshal(map[string]any{
+		"username": "admin",
+		"password": "Admin123",
+	})
+	require.NoError(t, err)
+	loginRequest := httptest.NewRequest(http.MethodPost, "/auth/login", bytes.NewReader(loginBody))
+	loginRequest.Header.Set("Content-Type", "application/json")
+	loginResponse := httptest.NewRecorder()
+	r.ServeHTTP(loginResponse, loginRequest)
+	require.Equal(t, http.StatusOK, loginResponse.Code)
+
+	refreshToken := requireRefreshTokenCookie(t, loginResponse.Result())
+	refreshClaims, err := kit.ParseToken(refreshToken)
+	require.NoError(t, err)
+	var sessionBefore models.Session
+	require.NoError(t, env.db.Where("app_id = ? AND user_id = ? AND session_token = ?", models.AdminConsoleAppID, env.admin.UserID, refreshClaims.ID).First(&sessionBefore).Error)
+
+	server := miniredis.RunT(t)
+	config.ConfigData.Redis.Enabled = true
+	config.ConfigData.Redis.Addr = server.Addr()
+	require.NoError(t, kit.InitJWTBlacklist())
+	server.RequireAuth("rotation-claim-failure")
+
+	refreshBody, err := json.Marshal(map[string]any{"refresh_token": refreshToken})
+	require.NoError(t, err)
+	refreshRequest := httptest.NewRequest(http.MethodPost, "/auth/refresh", bytes.NewReader(refreshBody))
+	refreshRequest.Header.Set("Content-Type", "application/json")
+	refreshResponse := httptest.NewRecorder()
+	r.ServeHTTP(refreshResponse, refreshRequest)
+
+	require.Equal(t, http.StatusUnauthorized, refreshResponse.Code)
+	var sessionAfter models.Session
+	require.NoError(t, env.db.Where("session_id = ?", sessionBefore.SessionID).First(&sessionAfter).Error)
+	require.Equal(t, sessionBefore.SessionToken, sessionAfter.SessionToken)
+
+	cookieCleared := false
+	for _, cookie := range refreshResponse.Result().Cookies() {
+		if cookie.Name == refreshTokenCookieName {
+			cookieCleared = true
+			require.Empty(t, cookie.Value)
+			require.Negative(t, cookie.MaxAge)
+		}
+	}
+	require.True(t, cookieCleared, "failed refresh must clear the refresh token cookie")
 }
 
 func TestRefreshTokenRejectsInactiveAgent(t *testing.T) {

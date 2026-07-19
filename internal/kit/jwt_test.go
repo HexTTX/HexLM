@@ -1,8 +1,10 @@
 package kit
 
 import (
+	"context"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -297,6 +299,210 @@ func TestRotateRefreshTokenBlacklistsOldAndIssuesNew(t *testing.T) {
 	}
 	if !IsTokenBlacklisted(oldRefresh) {
 		t.Fatalf("old refresh token should be blacklisted after rotation")
+	}
+}
+
+func TestRotateRefreshTokenRejectsRedisClaimWriteFailure(t *testing.T) {
+	setupJWTSecret(t)
+
+	oldRedisEnabled := redisEnabled
+	oldRedisClient := redisClient
+	t.Cleanup(func() {
+		redisEnabled = oldRedisEnabled
+		redisClient = oldRedisClient
+	})
+
+	server := miniredis.RunT(t)
+	client := redis.NewClient(&redis.Options{Addr: server.Addr()})
+	redisEnabled = true
+	redisClient = client
+	t.Cleanup(func() { _ = client.Close() })
+
+	_, oldRefresh, err := GenerateTokenPair("rotate-redis-write-failure", "frank", "admin")
+	if err != nil {
+		t.Fatalf("GenerateTokenPair err: %v", err)
+	}
+	if err := client.Close(); err != nil {
+		t.Fatalf("close redis client: %v", err)
+	}
+
+	newAccess, newRefresh, err := RotateRefreshToken(oldRefresh)
+	if err == nil {
+		t.Fatal("RotateRefreshToken must fail when the Redis claim cannot be written")
+	}
+	if newAccess != "" || newRefresh != "" {
+		t.Fatalf("failed rotation returned replacement tokens: access=%q refresh=%q", newAccess, newRefresh)
+	}
+}
+
+func TestRotateRefreshTokenAllowsAtMostOneMemoryClaim(t *testing.T) {
+	setupJWTSecret(t)
+
+	oldRedisEnabled := redisEnabled
+	oldRedisClient := redisClient
+	redisEnabled = false
+	redisClient = nil
+	t.Cleanup(func() {
+		redisEnabled = oldRedisEnabled
+		redisClient = oldRedisClient
+	})
+
+	_, oldRefresh, err := GenerateTokenPair("rotate-memory-race", "frank", "admin")
+	if err != nil {
+		t.Fatalf("GenerateTokenPair err: %v", err)
+	}
+
+	type rotationResult struct {
+		access  string
+		refresh string
+		err     error
+	}
+	const attempts = 32
+	start := make(chan struct{})
+	results := make(chan rotationResult, attempts)
+	var wg sync.WaitGroup
+	for range attempts {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			access, refresh, rotateErr := RotateRefreshToken(oldRefresh)
+			results <- rotationResult{access: access, refresh: refresh, err: rotateErr}
+		}()
+	}
+	close(start)
+	wg.Wait()
+	close(results)
+
+	successes := 0
+	for result := range results {
+		if result.err == nil {
+			if result.access == "" || result.refresh == "" {
+				t.Fatal("successful rotation must return a complete replacement token pair")
+			}
+			successes++
+			continue
+		}
+		if result.access != "" || result.refresh != "" {
+			t.Fatalf("rejected rotation returned replacement tokens: access=%q refresh=%q", result.access, result.refresh)
+		}
+	}
+	if successes != 1 {
+		t.Fatalf("successful memory rotations = %d, want exactly 1", successes)
+	}
+}
+
+func TestClaimRefreshTokenAllowsAtMostOneRedisClaimAndSetsExpiration(t *testing.T) {
+	setupJWTSecret(t)
+
+	oldRedisEnabled := redisEnabled
+	oldRedisClient := redisClient
+	t.Cleanup(func() {
+		redisEnabled = oldRedisEnabled
+		redisClient = oldRedisClient
+	})
+
+	server := miniredis.RunT(t)
+	client := redis.NewClient(&redis.Options{Addr: server.Addr()})
+	redisEnabled = true
+	redisClient = client
+	t.Cleanup(func() { _ = client.Close() })
+
+	const attempts = 32
+	const refreshToken = "redis-refresh-token-claim"
+	expiresAt := time.Now().Add(time.Hour)
+	start := make(chan struct{})
+	results := make(chan error, attempts)
+	var wg sync.WaitGroup
+	for range attempts {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			results <- claimRefreshToken(refreshToken, expiresAt)
+		}()
+	}
+	close(start)
+	wg.Wait()
+	close(results)
+
+	successes := 0
+	for claimErr := range results {
+		if claimErr == nil {
+			successes++
+		}
+	}
+	if successes != 1 {
+		t.Fatalf("successful Redis claims = %d, want exactly 1", successes)
+	}
+
+	ttl, err := client.TTL(context.Background(), jwtBlacklistKeyPrefix+refreshToken).Result()
+	if err != nil {
+		t.Fatalf("read Redis claim TTL: %v", err)
+	}
+	if ttl <= 0 || ttl > time.Hour {
+		t.Fatalf("Redis claim TTL = %s, want a positive duration no longer than %s", ttl, time.Hour)
+	}
+}
+
+func TestRotateRefreshTokenAllowsAtMostOneRedisClaim(t *testing.T) {
+	setupJWTSecret(t)
+
+	oldRedisEnabled := redisEnabled
+	oldRedisClient := redisClient
+	t.Cleanup(func() {
+		redisEnabled = oldRedisEnabled
+		redisClient = oldRedisClient
+	})
+
+	server := miniredis.RunT(t)
+	client := redis.NewClient(&redis.Options{Addr: server.Addr()})
+	redisEnabled = true
+	redisClient = client
+	t.Cleanup(func() { _ = client.Close() })
+
+	_, oldRefresh, err := GenerateTokenPair("rotate-redis-race", "frank", "admin")
+	if err != nil {
+		t.Fatalf("GenerateTokenPair err: %v", err)
+	}
+
+	type rotationResult struct {
+		access  string
+		refresh string
+		err     error
+	}
+	const attempts = 32
+	start := make(chan struct{})
+	results := make(chan rotationResult, attempts)
+	var wg sync.WaitGroup
+	for range attempts {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			access, refresh, rotateErr := RotateRefreshToken(oldRefresh)
+			results <- rotationResult{access: access, refresh: refresh, err: rotateErr}
+		}()
+	}
+	close(start)
+	wg.Wait()
+	close(results)
+
+	successes := 0
+	for result := range results {
+		if result.err == nil {
+			if result.access == "" || result.refresh == "" {
+				t.Fatal("successful rotation must return a complete replacement token pair")
+			}
+			successes++
+			continue
+		}
+		if result.access != "" || result.refresh != "" {
+			t.Fatalf("rejected rotation returned replacement tokens: access=%q refresh=%q", result.access, result.refresh)
+		}
+	}
+	if successes != 1 {
+		t.Fatalf("successful Redis rotations = %d, want exactly 1", successes)
 	}
 }
 
