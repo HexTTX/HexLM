@@ -166,12 +166,22 @@ func ClientSendResetCode(c *gin.Context) {
 		return
 	}
 
+	now := time.Now()
+	code := generateVerifyCode()
+	provider := ""
+	if req.Method == "sms" {
+		provider = GetConfigValue(models.ConfigSMSProvider)
+	}
+
 	authService := serviceProvider().ClientAuth()
-	codeGate, err := authService.CheckResetCodeGate(services.ResetCodeGateInput{
-		App:      app,
-		Username: req.Username,
-		Method:   req.Method,
-		Now:      time.Now(),
+	codeGate, err := authService.ReserveResetCodeSend(services.ReserveResetCodeInput{
+		App:       app,
+		Username:  req.Username,
+		Method:    req.Method,
+		Code:      code,
+		Provider:  provider,
+		ExpiresAt: now.Add(10 * time.Minute),
+		Now:       now,
 	})
 	if err != nil {
 		kit.SystemError(c)
@@ -215,9 +225,6 @@ func ClientSendResetCode(c *gin.Context) {
 	}
 	user := *codeGate.User
 
-	// 生成验证码
-	code := generateVerifyCode()
-
 	// 发送验证码
 	var sendErr error
 	switch req.Method {
@@ -226,13 +233,21 @@ func ClientSendResetCode(c *gin.Context) {
 			kit.EmailNotBound(c)
 			return
 		}
-		sendErr = sendEmailCodeRecord(app, &user, code)
+		if codeGate.EmailLog == nil {
+			kit.SystemError(c)
+			return
+		}
+		sendErr = sendReservedEmailCode(app, &user, code, codeGate.EmailLog)
 	case "sms":
 		if user.Phone == "" {
 			kit.PhoneNotBound(c)
 			return
 		}
-		sendErr = sendSMSCodeRecord(app, &user, code)
+		if codeGate.SMSLog == nil {
+			kit.SystemError(c)
+			return
+		}
+		sendErr = sendReservedSMSCode(app, &user, code, codeGate.SMSLog)
 	default:
 		kit.UnsupportedVerification(c)
 		return
@@ -455,16 +470,17 @@ func ClientResetPassword(c *gin.Context) {
 	}
 
 	authService := serviceProvider().ClientAuth()
-	checkResult, err := authService.CheckResetPassword(services.ResetPasswordCheckInput{
-		App:        app,
-		Username:   req.Username,
-		ResetToken: req.ResetToken,
+	resetResult, err := authService.ResetPassword(services.ResetPasswordInput{
+		App:         app,
+		Username:    req.Username,
+		ResetToken:  req.ResetToken,
+		NewPassword: req.NewPassword,
 	})
 	if err != nil {
 		kit.SystemError(c)
 		return
 	}
-	switch checkResult.Failure {
+	switch resetResult.Failure {
 	case services.ResetPasswordFailureNotFound:
 		kit.UserNotExist(c)
 		return
@@ -475,19 +491,8 @@ func ClientResetPassword(c *gin.Context) {
 		kit.ResetTokenExpired(c)
 		return
 	}
-	user := checkResult.User
-
-	if err := kit.ValidateAccountPassword(req.NewPassword); err != nil {
-		kit.ParamErrorWithMessage(c, err.Error())
-		return
-	}
-
-	if err := authService.CommitResetPassword(services.ResetPasswordCommitInput{
-		App:         app,
-		User:        user,
-		NewPassword: req.NewPassword,
-	}); err != nil {
-		kit.SystemError(c)
+	if resetResult.PasswordValidationError != "" {
+		kit.ParamErrorWithMessage(c, resetResult.PasswordValidationError)
 		return
 	}
 

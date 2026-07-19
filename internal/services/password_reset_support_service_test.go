@@ -159,6 +159,83 @@ func TestPasswordResetSupportServiceVerifyCodeMarksUsed(t *testing.T) {
 	require.Empty(t, smsLog.VerifyCodeSalt)
 }
 
+func TestPasswordResetSupportServiceVerifyCodeRejectsCompetingCredentialClaim(t *testing.T) {
+	now := time.Date(2026, 5, 15, 10, 0, 0, 0, time.UTC)
+	expiresAt := now.Add(10 * time.Minute)
+
+	t.Run("email", func(t *testing.T) {
+		db := setupPasswordResetSupportServiceTestDB(t)
+		service := NewPasswordResetSupportService(db)
+		salt := models.GenerateSalt()
+		emailLog := models.EmailLog{
+			AppID:               "app-verify-race-email",
+			ToUserID:            "user-verify-race-email",
+			ToEmail:             "race@example.com",
+			Subject:             "subject",
+			VerifyCode:          models.HashAnswer("111111", salt),
+			VerifyCodeSalt:      salt,
+			VerifyCodeExpiresAt: &expiresAt,
+			Status:              models.EmailStatusSuccess,
+			CreatedAt:           now,
+		}
+		require.NoError(t, db.Create(&emailLog).Error)
+
+		claimed := false
+		var claimErr error
+		callbackName := "test:claim_email_verification_code"
+		require.NoError(t, db.Callback().Update().Before("gorm:update").Register(callbackName, func(tx *gorm.DB) {
+			if claimed || tx.Statement.Table != emailLog.TableName() {
+				return
+			}
+			claimed = true
+			claimErr = tx.Session(&gorm.Session{NewDB: true}).Exec("UPDATE email_logs SET verify_code = '', verify_code_salt = '' WHERE log_id = ?", emailLog.LogID).Error
+		}))
+		t.Cleanup(func() { db.Callback().Update().Remove(callbackName) })
+
+		ok, err := service.VerifyEmailCode(emailLog.ToUserID, emailLog.ToEmail, "111111", now)
+		require.NoError(t, claimErr)
+		require.NoError(t, err)
+		require.True(t, claimed)
+		require.False(t, ok)
+	})
+
+	t.Run("sms", func(t *testing.T) {
+		db := setupPasswordResetSupportServiceTestDB(t)
+		service := NewPasswordResetSupportService(db)
+		salt := models.GenerateSalt()
+		smsLog := models.SMSLog{
+			AppID:               "app-verify-race-sms",
+			ToUserID:            "user-verify-race-sms",
+			ToPhone:             "13800138001",
+			Content:             "content",
+			VerifyCode:          models.HashAnswer("222222", salt),
+			VerifyCodeSalt:      salt,
+			VerifyCodeExpiresAt: &expiresAt,
+			Status:              models.SMSStatusSuccess,
+			CreatedAt:           now,
+		}
+		require.NoError(t, db.Create(&smsLog).Error)
+
+		claimed := false
+		var claimErr error
+		callbackName := "test:claim_sms_verification_code"
+		require.NoError(t, db.Callback().Update().Before("gorm:update").Register(callbackName, func(tx *gorm.DB) {
+			if claimed || tx.Statement.Table != smsLog.TableName() {
+				return
+			}
+			claimed = true
+			claimErr = tx.Session(&gorm.Session{NewDB: true}).Exec("UPDATE sms_logs SET verify_code = '', verify_code_salt = '' WHERE log_id = ?", smsLog.LogID).Error
+		}))
+		t.Cleanup(func() { db.Callback().Update().Remove(callbackName) })
+
+		ok, err := service.VerifySMSCode(smsLog.ToUserID, smsLog.ToPhone, "222222", now)
+		require.NoError(t, claimErr)
+		require.NoError(t, err)
+		require.True(t, claimed)
+		require.False(t, ok)
+	})
+}
+
 // TestPasswordResetSupportServiceStoresVerifyCodeHashed 验证验证码不得以明文存储：
 // 入库后 verify_code 字段应为加盐哈希，且通过服务层创建的记录可被正确校验、
 // 错误验证码应被拒绝。
@@ -213,7 +290,6 @@ func TestPasswordResetSupportServiceStoresVerifyCodeHashed(t *testing.T) {
 		require.True(t, ok)
 	})
 }
-
 
 func TestPasswordResetSupportServiceCooldownAndDailyLimit(t *testing.T) {
 	db := setupPasswordResetSupportServiceTestDB(t)

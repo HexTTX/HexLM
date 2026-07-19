@@ -212,11 +212,18 @@ func (s *PasswordResetSupportService) VerifyEmailCode(userID, email, code string
 	if !verifyVerifyCode(code, emailLog.VerifyCodeSalt, emailLog.VerifyCode) {
 		return false, nil
 	}
-	if err := s.db.Model(&emailLog).Updates(map[string]interface{}{
-		"verify_code":       "",
-		"verify_code_salt":  "",
-	}).Error; err != nil {
-		return false, err
+	result := s.db.Model(&models.EmailLog{}).
+		Where("log_id = ? AND verify_code = ? AND verify_code_salt = ? AND status = ? AND verify_code_expires_at > ?",
+			emailLog.LogID, emailLog.VerifyCode, emailLog.VerifyCodeSalt, models.EmailStatusSuccess, now).
+		Updates(map[string]interface{}{
+			"verify_code":      "",
+			"verify_code_salt": "",
+		})
+	if result.Error != nil {
+		return false, result.Error
+	}
+	if result.RowsAffected != 1 {
+		return false, nil
 	}
 	return true, nil
 }
@@ -237,11 +244,18 @@ func (s *PasswordResetSupportService) VerifySMSCode(userID, phone, code string, 
 	if !verifyVerifyCode(code, smsLog.VerifyCodeSalt, smsLog.VerifyCode) {
 		return false, nil
 	}
-	if err := s.db.Model(&smsLog).Updates(map[string]interface{}{
-		"verify_code":      "",
-		"verify_code_salt": "",
-	}).Error; err != nil {
-		return false, err
+	result := s.db.Model(&models.SMSLog{}).
+		Where("log_id = ? AND verify_code = ? AND verify_code_salt = ? AND status = ? AND verify_code_expires_at > ?",
+			smsLog.LogID, smsLog.VerifyCode, smsLog.VerifyCodeSalt, models.SMSStatusSuccess, now).
+		Updates(map[string]interface{}{
+			"verify_code":      "",
+			"verify_code_salt": "",
+		})
+	if result.Error != nil {
+		return false, result.Error
+	}
+	if result.RowsAffected != 1 {
+		return false, nil
 	}
 	return true, nil
 }

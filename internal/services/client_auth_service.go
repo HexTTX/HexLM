@@ -19,6 +19,7 @@ import (
 	"go.uber.org/zap"
 	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 var (
@@ -44,6 +45,8 @@ var (
 	ErrResetVerifyCardInvalid = errors.New("reset verify card invalid for user")
 	// ErrResetPasswordHashFailed 表示正式重置密码 hash 生成失败。
 	ErrResetPasswordHashFailed = errors.New("reset password hash failed")
+	// ErrResetPasswordCredentialConsumed 表示 reset token 已被其他请求消费。
+	ErrResetPasswordCredentialConsumed = errors.New("reset password credential consumed")
 	// ErrVerificationCodeInvalid 表示验证码不存在或不匹配。
 	ErrVerificationCodeInvalid = errors.New("验证码错误")
 	// ErrVerificationCodeUsed 表示验证码已使用。
@@ -351,6 +354,26 @@ type ResetCodeGateResult struct {
 	CooldownRemaining int
 }
 
+// ReserveResetCodeInput 客户端重置验证码的预约上下文。
+type ReserveResetCodeInput struct {
+	App       *models.App
+	Username  string
+	Method    string
+	Code      string
+	Provider  string
+	ExpiresAt time.Time
+	Now       time.Time
+}
+
+// ReserveResetCodeResult 客户端重置验证码预约结果。
+type ReserveResetCodeResult struct {
+	User              *models.LicenseUser
+	Failure           ResetCodeGateFailure
+	CooldownRemaining int
+	EmailLog          *models.EmailLog
+	SMSLog            *models.SMSLog
+}
+
 type ResetVerifyGateFailure string
 
 const (
@@ -411,6 +434,21 @@ type ResetPasswordCommitInput struct {
 	User        *models.LicenseUser
 	NewPassword string
 	Now         time.Time
+}
+
+// ResetPasswordInput 客户端原子重置密码上下文。
+type ResetPasswordInput struct {
+	App         *models.App
+	Username    string
+	ResetToken  string
+	NewPassword string
+	Now         time.Time
+}
+
+// ResetPasswordResult 客户端原子重置密码结果。
+type ResetPasswordResult struct {
+	Failure                 ResetPasswordFailure
+	PasswordValidationError string
 }
 
 type VerificationCodeGateFailure string
@@ -910,6 +948,121 @@ func (s *ClientAuthService) CheckResetCodeGate(input ResetCodeGateInput) (*Reset
 	return &ResetCodeGateResult{User: &user}, nil
 }
 
+// ReserveResetCodeSend 在数据库事务中检查重置验证码门禁并创建待发送记录。
+// 外部邮件和短信提供商必须在本方法返回后调用，避免网络请求持有数据库锁。
+func (s *ClientAuthService) ReserveResetCodeSend(input ReserveResetCodeInput) (*ReserveResetCodeResult, error) {
+	if input.App == nil || input.Code == "" {
+		return nil, gorm.ErrInvalidData
+	}
+	if !resetVerificationMethodEnabled(input.App, input.Method) {
+		return &ReserveResetCodeResult{Failure: ResetCodeGateFailureMethodDisabled}, nil
+	}
+
+	now := input.Now
+	if now.IsZero() {
+		now = time.Now()
+	}
+	expiresAt := input.ExpiresAt
+	if expiresAt.IsZero() {
+		expiresAt = now.Add(10 * time.Minute)
+	}
+
+	result := &ReserveResetCodeResult{}
+	err := s.db.Transaction(func(tx *gorm.DB) error {
+		var user models.LicenseUser
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("app_id = ? AND username = ?", input.App.AppID, input.Username).
+			First(&user).Error; err != nil {
+			result.Failure = ResetCodeGateFailureNotFound
+			return nil
+		}
+
+		result.User = &user
+		if user.Status == models.UserStatusBanned {
+			result.Failure = ResetCodeGateFailureBanned
+			return nil
+		}
+		if user.LockedUntil != nil && user.LockedUntil.After(now) {
+			result.Failure = ResetCodeGateFailureLocked
+			return nil
+		}
+
+		cooldownOK, remaining, err := checkResetCodeSendCooldownWithDB(tx, user.UserID, input.App.AppID, input.Method, input.App.ResetCodeCooldown, now)
+		if err != nil {
+			return err
+		}
+		if !cooldownOK {
+			result.Failure = ResetCodeGateFailureCooldown
+			result.CooldownRemaining = remaining
+			return nil
+		}
+
+		limitOK, err := checkResetCodeDailyLimitWithDB(tx, user.UserID, input.App.AppID, input.Method, input.App.ResetCodeDailyLimit, now)
+		if err != nil {
+			return err
+		}
+		if !limitOK {
+			result.Failure = ResetCodeGateFailureDailyLimit
+			return nil
+		}
+
+		codeSalt := models.GenerateSalt()
+		codeHash := models.HashAnswer(input.Code, codeSalt)
+		switch input.Method {
+		case "email":
+			if user.Email == "" {
+				return nil
+			}
+			emailLog := &models.EmailLog{
+				AppID:               input.App.AppID,
+				ToUserID:            user.UserID,
+				ToUsername:          user.Username,
+				ToEmail:             user.Email,
+				Subject:             input.App.Name + " - 验证码",
+				Content:             "您的验证码是：" + input.Code + "，10分钟内有效。请勿泄露给他人。",
+				Template:            "password_reset",
+				VerifyCode:          codeHash,
+				VerifyCodeSalt:      codeSalt,
+				VerifyCodeExpiresAt: &expiresAt,
+				Status:              models.EmailStatusPending,
+				Provider:            "smtp",
+				CreatedAt:           now,
+			}
+			if err := tx.Create(emailLog).Error; err != nil {
+				return err
+			}
+			result.EmailLog = emailLog
+		case "sms":
+			if user.Phone == "" {
+				return nil
+			}
+			smsLog := &models.SMSLog{
+				AppID:               input.App.AppID,
+				ToUserID:            user.UserID,
+				ToUsername:          user.Username,
+				ToPhone:             user.Phone,
+				Content:             input.App.Name + "验证码：" + input.Code + "，10分钟内有效。请勿泄露给他人。",
+				Template:            "password_reset",
+				VerifyCode:          codeHash,
+				VerifyCodeSalt:      codeSalt,
+				VerifyCodeExpiresAt: &expiresAt,
+				Status:              models.SMSStatusPending,
+				Provider:            input.Provider,
+				CreatedAt:           now,
+			}
+			if err := tx.Create(smsLog).Error; err != nil {
+				return err
+			}
+			result.SMSLog = smsLog
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return result, nil
+}
+
 // CheckResetVerifyGate 完成客户端重置身份验证前的用户查询和门禁检查。
 func (s *ClientAuthService) CheckResetVerifyGate(input ResetVerifyGateInput) (*ResetVerifyGateResult, error) {
 	if input.App == nil {
@@ -1080,26 +1233,9 @@ func (s *ClientAuthService) CommitResetPassword(input ResetPasswordCommitInput) 
 
 	var sessionTokens []string
 	if err := s.db.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Model(input.User).Updates(map[string]interface{}{
-			"password_hash":          string(hashedPassword),
-			"pending_verify_code":    "",
-			"pending_verify_expires": nil,
-			"reset_fail_count":       0,
-			"reset_locked_until":     nil,
-			"last_reset_at":          now,
-		}).Error; err != nil {
-			return err
-		}
-
-		if err := tx.Model(&models.Session{}).
-			Where("app_id = ? AND user_id = ?", input.App.AppID, input.User.UserID).
-			Pluck("session_token", &sessionTokens).Error; err != nil {
-			return err
-		}
-
-		return tx.Model(&models.Session{}).
-			Where("app_id = ? AND user_id = ?", input.App.AppID, input.User.UserID).
-			Update("status", models.SessionStatusOffline).Error
+		var err error
+		sessionTokens, err = commitResetPasswordInTransaction(tx, input.App, input.User, string(hashedPassword), now)
+		return err
 	}); err != nil {
 		return err
 	}
@@ -1112,6 +1248,97 @@ func (s *ClientAuthService) CommitResetPassword(input ResetPasswordCommitInput) 
 	input.User.ResetLockedUntil = nil
 	input.User.LastResetAt = &now
 	return nil
+}
+
+// ResetPassword 在同一个服务事务中校验并消费 reset token、更新密码及下线 session。
+func (s *ClientAuthService) ResetPassword(input ResetPasswordInput) (*ResetPasswordResult, error) {
+	if input.App == nil {
+		return nil, gorm.ErrInvalidData
+	}
+	now := input.Now
+	if now.IsZero() {
+		now = time.Now()
+	}
+
+	result := &ResetPasswordResult{}
+	var sessionTokens []string
+	err := s.db.Transaction(func(tx *gorm.DB) error {
+		var user models.LicenseUser
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("app_id = ? AND username = ?", input.App.AppID, input.Username).
+			First(&user).Error; err != nil {
+			result.Failure = ResetPasswordFailureNotFound
+			return nil
+		}
+
+		if !kit.VerifyEncodedCredential(user.PendingVerifyCode, "RESET", input.ResetToken) {
+			result.Failure = ResetPasswordFailureTokenInvalid
+			return nil
+		}
+		if user.PendingVerifyExpires == nil || user.PendingVerifyExpires.Before(now) {
+			result.Failure = ResetPasswordFailureTokenExpired
+			return nil
+		}
+		if err := kit.ValidateAccountPassword(input.NewPassword); err != nil {
+			result.PasswordValidationError = err.Error()
+			return nil
+		}
+
+		hashedPassword, err := bcrypt.GenerateFromPassword([]byte(input.NewPassword), bcrypt.DefaultCost)
+		if err != nil {
+			return fmt.Errorf("%w: %v", ErrResetPasswordHashFailed, err)
+		}
+		sessionTokens, err = commitResetPasswordInTransaction(tx, input.App, &user, string(hashedPassword), now)
+		if errors.Is(err, ErrResetPasswordCredentialConsumed) {
+			result.Failure = ResetPasswordFailureTokenInvalid
+			return nil
+		}
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	if result.Failure == ResetPasswordFailureNone {
+		deleteSessionTokenCaches(sessionTokens)
+	}
+	return result, nil
+}
+
+func commitResetPasswordInTransaction(tx *gorm.DB, app *models.App, user *models.LicenseUser, passwordHash string, now time.Time) ([]string, error) {
+	if tx == nil || app == nil || user == nil {
+		return nil, gorm.ErrInvalidData
+	}
+
+	result := tx.Model(&models.LicenseUser{}).
+		Where("user_id = ? AND app_id = ? AND pending_verify_code = ? AND pending_verify_expires >= ?",
+			user.UserID, app.AppID, user.PendingVerifyCode, now).
+		Updates(map[string]interface{}{
+			"password_hash":          passwordHash,
+			"pending_verify_code":    "",
+			"pending_verify_expires": nil,
+			"reset_fail_count":       0,
+			"reset_locked_until":     nil,
+			"last_reset_at":          now,
+		})
+	if result.Error != nil {
+		return nil, result.Error
+	}
+	if result.RowsAffected != 1 {
+		return nil, ErrResetPasswordCredentialConsumed
+	}
+
+	var sessionTokens []string
+	if err := tx.Model(&models.Session{}).
+		Where("app_id = ? AND user_id = ?", app.AppID, user.UserID).
+		Pluck("session_token", &sessionTokens).Error; err != nil {
+		return nil, err
+	}
+	if err := tx.Model(&models.Session{}).
+		Where("app_id = ? AND user_id = ?", app.AppID, user.UserID).
+		Update("status", models.SessionStatusOffline).Error; err != nil {
+		return nil, err
+	}
+	return sessionTokens, nil
 }
 
 // CheckVerificationCodeGate 完成通用验证码发送前的冷却和日限门禁检查。
@@ -1213,25 +1440,47 @@ func consumeVerificationCodeInTransaction(tx *gorm.DB, input ConsumeVerification
 		return ErrVerificationCodeExpired
 	}
 
-	return tx.Model(verificationCode).Updates(map[string]interface{}{
-		"used":    true,
-		"used_at": &now,
-	}).Error
+	result := tx.Model(&models.VerificationCode{}).
+		Where("id = ? AND used = ? AND expires_at >= ?", verificationCode.ID, false, now).
+		Updates(map[string]interface{}{
+			"used":    true,
+			"used_at": &now,
+		})
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 1 {
+		return nil
+	}
+
+	var current models.VerificationCode
+	if err := tx.Select("used", "expires_at").Where("id = ?", verificationCode.ID).First(&current).Error; err != nil {
+		return ErrVerificationCodeInvalid
+	}
+	if current.ExpiresAt.Before(now) {
+		return ErrVerificationCodeExpired
+	}
+	return ErrVerificationCodeUsed
 }
 
 func (s *ClientAuthService) checkResetCodeSendCooldown(userID, appID, method string, cooldown int, now time.Time) (bool, int, error) {
+	return checkResetCodeSendCooldownWithDB(s.db, userID, appID, method, cooldown, now)
+}
+
+func checkResetCodeSendCooldownWithDB(db *gorm.DB, userID, appID, method string, cooldown int, now time.Time) (bool, int, error) {
 	var lastSentAt time.Time
 	var err error
+	countedStatuses := []string{models.EmailStatusPending, models.EmailStatusSending, models.EmailStatusSuccess}
 
 	switch method {
 	case "email":
-		err = s.db.Model(&models.EmailLog{}).
-			Where("to_user_id = ? AND app_id = ? AND status = ?", userID, appID, models.EmailStatusSuccess).
+		err = db.Model(&models.EmailLog{}).
+			Where("to_user_id = ? AND app_id = ? AND status IN ?", userID, appID, countedStatuses).
 			Order("created_at DESC").
 			Pluck("created_at", &lastSentAt).Error
 	case "sms":
-		err = s.db.Model(&models.SMSLog{}).
-			Where("to_user_id = ? AND app_id = ? AND status = ?", userID, appID, models.SMSStatusSuccess).
+		err = db.Model(&models.SMSLog{}).
+			Where("to_user_id = ? AND app_id = ? AND status IN ?", userID, appID, countedStatuses).
 			Order("created_at DESC").
 			Pluck("created_at", &lastSentAt).Error
 	default:
@@ -1249,18 +1498,23 @@ func (s *ClientAuthService) checkResetCodeSendCooldown(userID, appID, method str
 }
 
 func (s *ClientAuthService) checkResetCodeDailyLimit(userID, appID, method string, limit int, now time.Time) (bool, error) {
+	return checkResetCodeDailyLimitWithDB(s.db, userID, appID, method, limit, now)
+}
+
+func checkResetCodeDailyLimitWithDB(db *gorm.DB, userID, appID, method string, limit int, now time.Time) (bool, error) {
 	today := biztime.GetBizDayStart(now)
 	var count int64
 	var err error
+	countedStatuses := []string{models.EmailStatusPending, models.EmailStatusSending, models.EmailStatusSuccess}
 
 	switch method {
 	case "email":
-		err = s.db.Model(&models.EmailLog{}).
-			Where("to_user_id = ? AND app_id = ? AND created_at >= ?", userID, appID, today).
+		err = db.Model(&models.EmailLog{}).
+			Where("to_user_id = ? AND app_id = ? AND created_at >= ? AND status IN ?", userID, appID, today, countedStatuses).
 			Count(&count).Error
 	case "sms":
-		err = s.db.Model(&models.SMSLog{}).
-			Where("to_user_id = ? AND app_id = ? AND created_at >= ?", userID, appID, today).
+		err = db.Model(&models.SMSLog{}).
+			Where("to_user_id = ? AND app_id = ? AND created_at >= ? AND status IN ?", userID, appID, today, countedStatuses).
 			Count(&count).Error
 	default:
 		return true, nil

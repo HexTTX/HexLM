@@ -24,14 +24,9 @@ func logSecurityQuestionUse(userID, appID, action string, questionID int, succes
 
 // ========== 验证码相关函数 ==========
 
-// sendEmailCodeRecord 记录并发送邮件验证码
-func sendEmailCodeRecord(app *models.App, user *models.LicenseUser, code string) error {
-	expiresAt := time.Now().Add(10 * time.Minute)
+// sendReservedEmailCode 发送已经预约的邮件验证码并更新交付结果。
+func sendReservedEmailCode(app *models.App, user *models.LicenseUser, code string, emailLog *models.EmailLog) error {
 	resetService := serviceProvider().PasswordResetSupport()
-	emailLog, err := resetService.CreateEmailCodeLog(app, user, code, expiresAt)
-	if err != nil {
-		return err
-	}
 
 	if err := sendEmailCode(user.Email, code, app.Name); err != nil {
 		_ = resetService.MarkEmailCodeLogFailed(emailLog, err)
@@ -45,14 +40,9 @@ func sendEmailCodeRecord(app *models.App, user *models.LicenseUser, code string)
 	return nil
 }
 
-// sendSMSCodeRecord 记录并发送短信验证码
-func sendSMSCodeRecord(app *models.App, user *models.LicenseUser, code string) error {
-	expiresAt := time.Now().Add(10 * time.Minute)
+// sendReservedSMSCode 发送已经预约的短信验证码并更新交付结果。
+func sendReservedSMSCode(app *models.App, user *models.LicenseUser, code string, smsLog *models.SMSLog) error {
 	resetService := serviceProvider().PasswordResetSupport()
-	smsLog, err := resetService.CreateSMSCodeLog(app, user, code, GetConfigValue(models.ConfigSMSProvider), expiresAt)
-	if err != nil {
-		return err
-	}
 
 	configs := getConfigsByCategory("sms")
 	var messageID string

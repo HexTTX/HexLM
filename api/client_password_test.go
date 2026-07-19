@@ -5,6 +5,8 @@ import (
 	"go/parser"
 	"go/token"
 	"net/http"
+	"net/http/httptest"
+	"net/smtp"
 	"os"
 	"testing"
 	"time"
@@ -360,6 +362,55 @@ func TestClientSendResetCodeUsesServiceAndKeepsResponseShape(t *testing.T) {
 	require.NotEmpty(t, emailLog.VerifyCode)
 }
 
+func TestClientSendResetCodeReservesPendingDeliveryBeforeCallingProvider(t *testing.T) {
+	env := setupManualResetTestEnv(t)
+	configureEmailResetTest(t, env, nil)
+	env.app.ResetCodeCooldown = 60
+
+	providerEntered := make(chan struct{}, 2)
+	releaseProvider := make(chan struct{})
+	previousSendMail := smtpSendMail
+	smtpSendMail = func(addr string, auth smtp.Auth, from string, to []string, msg []byte) error {
+		providerEntered <- struct{}{}
+		<-releaseProvider
+		return previousSendMail(addr, auth, from, to, msg)
+	}
+	t.Cleanup(func() { smtpSendMail = previousSendMail })
+
+	responses := make(chan *httptest.ResponseRecorder, 2)
+	invokeSend := func() {
+		responses <- invokeJSONHandler(t, ClientSendResetCode, http.MethodPost, "/client/reset/send-code", map[string]any{
+			"username": env.user.Username,
+			"method":   "email",
+		}, func(c *gin.Context, req *http.Request) {
+			c.Set("app", &env.app)
+		})
+	}
+
+	go invokeSend()
+	select {
+	case <-providerEntered:
+	case <-time.After(time.Second):
+		t.Fatal("first reset-code request did not reach the provider")
+	}
+
+	go invokeSend()
+	select {
+	case <-providerEntered:
+		close(releaseProvider)
+		<-responses
+		<-responses
+		t.Fatal("second reset-code request reached the provider despite the pending reservation")
+	case secondResponse := <-responses:
+		secondBody := decodeJSONBody(t, secondResponse)
+		require.Equal(t, http.StatusTooManyRequests, secondResponse.Code)
+		require.Equal(t, float64(kit.CodeRateLimited), secondBody["code"])
+		close(releaseProvider)
+		firstResponse := <-responses
+		require.Equal(t, http.StatusOK, firstResponse.Code)
+	}
+}
+
 func TestSEC002DisabledResetMethodDoesNotSendCode(t *testing.T) {
 	env := setupManualResetTestEnv(t)
 
@@ -459,12 +510,19 @@ func TestClientSendResetCodeMissingUserKeepsResponseShape(t *testing.T) {
 
 func TestClientSendResetCodeDoesNotDirectlyUseCoreDBForServiceWork(t *testing.T) {
 	body := clientPasswordFunctionBody(t, "ClientSendResetCode")
-	require.Contains(t, body, "CheckResetCodeGate")
+	require.Contains(t, body, "ReserveResetCodeSend")
 	require.NotContains(t, body, `core.DB.Where("app_id = ? AND username = ?"`)
 	require.NotContains(t, body, "models.UserStatusBanned")
 	require.NotContains(t, body, "LockedUntil")
 	require.NotContains(t, body, "checkSendCooldown")
 	require.NotContains(t, body, "checkDailyLimit")
+}
+
+func TestClientResetPasswordDelegatesAtomicTokenClaimToService(t *testing.T) {
+	body := clientPasswordFunctionBody(t, "ClientResetPassword")
+	require.Contains(t, body, "authService.ResetPassword(")
+	require.NotContains(t, body, "CheckResetPassword(")
+	require.NotContains(t, body, "CommitResetPassword(")
 }
 
 func TestClientVerifyResetUsesServiceAndKeepsResponseShape(t *testing.T) {
@@ -702,11 +760,34 @@ func TestClientResetPasswordInvalidTokenKeepsResponseShape(t *testing.T) {
 	require.Equal(t, "重置令牌无效", body["message"])
 }
 
+func TestClientResetPasswordPrioritizesInvalidTokenOverPasswordValidation(t *testing.T) {
+	env := setupManualResetTestEnv(t)
+	expiresAt := time.Now().Add(15 * time.Minute)
+	require.NoError(t, env.db.Model(&models.LicenseUser{}).Where("user_id = ?", env.user.UserID).Updates(map[string]any{
+		"pending_verify_code":    mustEncodePendingCredential(t, "RESET", "valid-token"),
+		"pending_verify_expires": expiresAt,
+	}).Error)
+
+	resp := invokeJSONHandler(t, ClientResetPassword, http.MethodPost, "/client/reset/password", map[string]any{
+		"username":     env.user.Username,
+		"reset_token":  "wrong-token",
+		"new_password": "weak",
+	}, func(c *gin.Context, req *http.Request) {
+		c.Set("app", &env.app)
+	})
+
+	body := decodeJSONBody(t, resp)
+	require.Equal(t, http.StatusOK, resp.Code)
+	require.Equal(t, float64(kit.CodeResetTokenInvalid), body["code"])
+	require.Equal(t, "重置令牌无效", body["message"])
+}
+
 func TestClientResetPasswordDoesNotDirectlyUseCoreDBForServiceWork(t *testing.T) {
 	body := clientPasswordFunctionBody(t, "ClientResetPassword")
-	require.Contains(t, body, "CheckResetPassword")
-	require.Contains(t, body, "CommitResetPassword")
-	require.Contains(t, body, "ValidateAccountPassword")
+	require.Contains(t, body, "ResetPassword")
+	require.NotContains(t, body, "CheckResetPassword")
+	require.NotContains(t, body, "CommitResetPassword")
+	require.NotContains(t, body, "ValidateAccountPassword")
 	require.NotContains(t, body, `core.DB.Where("app_id = ? AND username = ?"`)
 	require.NotContains(t, body, `"password_hash":`)
 	require.NotContains(t, body, `"pending_verify_code":`)

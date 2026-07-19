@@ -1069,7 +1069,7 @@ func TestClientAuthServiceCheckResetCodeGateRejectsCooldownAndDailyLimit(t *test
 	db := setupClientAuthServiceTestDB(t)
 	service := NewClientAuthService(db)
 	now := time.Date(2026, 5, 12, 11, 0, 0, 0, time.UTC)
-	app := &models.App{AppID: "app-reset-code-gate-limits", AuthMethods: "email", ResetCodeCooldown: 60, ResetCodeDailyLimit: 2}
+	app := &models.App{AppID: "app-reset-code-gate-limits", AuthMethods: "email", ResetCodeCooldown: 60, ResetCodeDailyLimit: 1}
 	passwordHash, err := bcrypt.GenerateFromPassword([]byte("Secret123"), bcrypt.DefaultCost)
 	require.NoError(t, err)
 	cooldownUser := models.LicenseUser{
@@ -1165,6 +1165,43 @@ func TestClientAuthServiceCheckResetCodeGateAllowsValidUser(t *testing.T) {
 		Subject:    "code",
 		Status:     models.EmailStatusSuccess,
 		CreatedAt:  now.Add(-2 * time.Hour),
+	}).Error)
+
+	result, err := service.CheckResetCodeGate(ResetCodeGateInput{
+		App:      app,
+		Username: user.Username,
+		Method:   "email",
+		Now:      now,
+	})
+	require.NoError(t, err)
+	require.Equal(t, ResetCodeGateFailureNone, result.Failure)
+	require.Equal(t, user.UserID, result.User.UserID)
+}
+
+func TestClientAuthServiceCheckResetCodeGateAllowsRetryAfterFailedDelivery(t *testing.T) {
+	db := setupClientAuthServiceTestDB(t)
+	service := NewClientAuthService(db)
+	now := time.Date(2026, 5, 12, 11, 0, 0, 0, time.UTC)
+	app := &models.App{AppID: "app-reset-code-gate-failed-retry", AuthMethods: "email", ResetCodeCooldown: 60, ResetCodeDailyLimit: 1}
+	passwordHash, err := bcrypt.GenerateFromPassword([]byte("Secret123"), bcrypt.DefaultCost)
+	require.NoError(t, err)
+	user := models.LicenseUser{
+		UserID:       "user-reset-code-gate-failed-retry",
+		AppID:        app.AppID,
+		Username:     "failed_delivery_user",
+		PasswordHash: string(passwordHash),
+		Status:       models.UserStatusActive,
+		Email:        "failed-delivery@example.com",
+	}
+	require.NoError(t, db.Create(&user).Error)
+	require.NoError(t, db.Create(&models.EmailLog{
+		AppID:      app.AppID,
+		ToUserID:   user.UserID,
+		ToUsername: user.Username,
+		ToEmail:    user.Email,
+		Subject:    "code",
+		Status:     models.EmailStatusFailed,
+		CreatedAt:  now.Add(-10 * time.Second),
 	}).Error)
 
 	result, err := service.CheckResetCodeGate(ResetCodeGateInput{
@@ -1603,6 +1640,136 @@ func TestClientAuthServiceCommitResetPasswordUpdatesUserAndSessions(t *testing.T
 	require.Equal(t, models.SessionStatusOnline, otherUserSession.Status)
 }
 
+func TestClientAuthServiceCommitResetPasswordRejectsStaleVerifiedCredential(t *testing.T) {
+	db := setupClientAuthServiceTestDB(t)
+	oldCache := core.Cache
+	cache := &recordingCache{}
+	core.Cache = cache
+	t.Cleanup(func() {
+		core.Cache = oldCache
+	})
+
+	service := NewClientAuthService(db)
+	now := time.Date(2026, 5, 12, 11, 0, 0, 0, time.UTC)
+	app := &models.App{AppID: "app-reset-password-stale-credential"}
+	expiresAt := now.Add(15 * time.Minute)
+	oldPasswordHash, err := bcrypt.GenerateFromPassword([]byte("OldPass123"), bcrypt.DefaultCost)
+	require.NoError(t, err)
+	user := models.LicenseUser{
+		UserID:               "user-reset-password-stale-credential",
+		AppID:                app.AppID,
+		Username:             "stale_credential_user",
+		PasswordHash:         string(oldPasswordHash),
+		Status:               models.UserStatusActive,
+		PendingVerifyCode:    mustEncodeCredentialVerifier(t, "RESET", "valid-token"),
+		PendingVerifyExpires: &expiresAt,
+	}
+	require.NoError(t, db.Create(&user).Error)
+	require.NoError(t, db.Create(&models.Session{
+		SessionID:    "session-reset-password-stale-credential",
+		AppID:        app.AppID,
+		UserID:       user.UserID,
+		SessionToken: "token-reset-password-stale-credential",
+		Status:       models.SessionStatusOnline,
+	}).Error)
+
+	firstCheck, err := service.CheckResetPassword(ResetPasswordCheckInput{
+		App:        app,
+		Username:   user.Username,
+		ResetToken: "valid-token",
+		Now:        now,
+	})
+	require.NoError(t, err)
+	require.Equal(t, ResetPasswordFailureNone, firstCheck.Failure)
+	secondCheck, err := service.CheckResetPassword(ResetPasswordCheckInput{
+		App:        app,
+		Username:   user.Username,
+		ResetToken: "valid-token",
+		Now:        now,
+	})
+	require.NoError(t, err)
+	require.Equal(t, ResetPasswordFailureNone, secondCheck.Failure)
+
+	require.NoError(t, service.CommitResetPassword(ResetPasswordCommitInput{
+		App:         app,
+		User:        firstCheck.User,
+		NewPassword: "FirstPass123",
+		Now:         now,
+	}))
+	require.Error(t, service.CommitResetPassword(ResetPasswordCommitInput{
+		App:         app,
+		User:        secondCheck.User,
+		NewPassword: "SecondPass123",
+		Now:         now,
+	}))
+
+	var storedUser models.LicenseUser
+	require.NoError(t, db.Where("user_id = ?", user.UserID).First(&storedUser).Error)
+	require.NoError(t, bcrypt.CompareHashAndPassword([]byte(storedUser.PasswordHash), []byte("FirstPass123")))
+	require.Error(t, bcrypt.CompareHashAndPassword([]byte(storedUser.PasswordHash), []byte("SecondPass123")))
+	require.Len(t, cache.deleted, 2)
+}
+
+func TestClientAuthServiceResetPasswordConsumesTokenOnlyOnce(t *testing.T) {
+	db := setupClientAuthServiceTestDB(t)
+	oldCache := core.Cache
+	cache := &recordingCache{}
+	core.Cache = cache
+	t.Cleanup(func() {
+		core.Cache = oldCache
+	})
+
+	service := NewClientAuthService(db)
+	now := time.Date(2026, 5, 12, 11, 0, 0, 0, time.UTC)
+	app := &models.App{AppID: "app-reset-password-atomic-consume"}
+	expiresAt := now.Add(15 * time.Minute)
+	oldPasswordHash, err := bcrypt.GenerateFromPassword([]byte("OldPass123"), bcrypt.DefaultCost)
+	require.NoError(t, err)
+	user := models.LicenseUser{
+		UserID:               "user-reset-password-atomic-consume",
+		AppID:                app.AppID,
+		Username:             "atomic_consume_user",
+		PasswordHash:         string(oldPasswordHash),
+		Status:               models.UserStatusActive,
+		PendingVerifyCode:    mustEncodeCredentialVerifier(t, "RESET", "valid-token"),
+		PendingVerifyExpires: &expiresAt,
+	}
+	require.NoError(t, db.Create(&user).Error)
+	require.NoError(t, db.Create(&models.Session{
+		SessionID:    "session-reset-password-atomic-consume",
+		AppID:        app.AppID,
+		UserID:       user.UserID,
+		SessionToken: "token-reset-password-atomic-consume",
+		Status:       models.SessionStatusOnline,
+	}).Error)
+
+	first, err := service.ResetPassword(ResetPasswordInput{
+		App:         app,
+		Username:    user.Username,
+		ResetToken:  "valid-token",
+		NewPassword: "FirstPass123",
+		Now:         now,
+	})
+	require.NoError(t, err)
+	require.Equal(t, ResetPasswordFailureNone, first.Failure)
+
+	second, err := service.ResetPassword(ResetPasswordInput{
+		App:         app,
+		Username:    user.Username,
+		ResetToken:  "valid-token",
+		NewPassword: "SecondPass123",
+		Now:         now,
+	})
+	require.NoError(t, err)
+	require.Equal(t, ResetPasswordFailureTokenInvalid, second.Failure)
+
+	var storedUser models.LicenseUser
+	require.NoError(t, db.Where("user_id = ?", user.UserID).First(&storedUser).Error)
+	require.NoError(t, bcrypt.CompareHashAndPassword([]byte(storedUser.PasswordHash), []byte("FirstPass123")))
+	require.Error(t, bcrypt.CompareHashAndPassword([]byte(storedUser.PasswordHash), []byte("SecondPass123")))
+	require.Len(t, cache.deleted, 2)
+}
+
 func TestClientAuthServiceCheckVerificationCodeGateRejectsCooldownAndDailyLimit(t *testing.T) {
 	db := setupClientAuthServiceTestDB(t)
 	service := NewClientAuthService(db)
@@ -1833,6 +2000,44 @@ func TestClientAuthServiceConsumeVerificationCodeMarksLatestCodeUsed(t *testing.
 	require.True(t, codes[1].Used)
 	require.NotNil(t, codes[1].UsedAt)
 	require.True(t, codes[1].UsedAt.Equal(now))
+}
+
+func TestClientAuthServiceConsumeVerificationCodeRejectsCompetingCredentialClaim(t *testing.T) {
+	db := setupClientAuthServiceTestDB(t)
+	service := NewClientAuthService(db)
+	now := time.Date(2026, 5, 12, 11, 0, 0, 0, time.UTC)
+	verificationCode, err := service.CreateVerificationCode(CreateVerificationCodeInput{
+		AppID:     "app-consume-verification-code-race",
+		CodeType:  "register",
+		Target:    "race@example.com",
+		Code:      "333333",
+		ExpiresAt: now.Add(10 * time.Minute),
+	})
+	require.NoError(t, err)
+
+	claimed := false
+	var claimErr error
+	callbackName := "test:claim_general_verification_code"
+	require.NoError(t, db.Callback().Update().Before("gorm:update").Register(callbackName, func(tx *gorm.DB) {
+		if claimed || tx.Statement.Table != verificationCode.TableName() {
+			return
+		}
+		claimed = true
+		claimErr = tx.Session(&gorm.Session{NewDB: true}).
+			Exec("UPDATE verification_codes SET used = ?, used_at = ? WHERE id = ?", true, now, verificationCode.ID).Error
+	}))
+	t.Cleanup(func() { db.Callback().Update().Remove(callbackName) })
+
+	err = service.ConsumeVerificationCode(ConsumeVerificationCodeInput{
+		AppID:    verificationCode.AppID,
+		CodeType: verificationCode.Type,
+		Target:   verificationCode.Target,
+		Code:     "333333",
+		Now:      now,
+	})
+	require.NoError(t, claimErr)
+	require.True(t, claimed)
+	require.ErrorIs(t, err, ErrVerificationCodeUsed)
 }
 
 func TestClientAuthServiceCheckTrialLimit(t *testing.T) {
