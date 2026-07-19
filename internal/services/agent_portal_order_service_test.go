@@ -171,3 +171,39 @@ func TestAgentPortalOrderServiceCreateSupplyOrderCreatesOrderAndBalanceLog(t *te
 	require.Equal(t, 340.0, balanceLog.AfterMoney)
 	require.Equal(t, "agent_supply_order", balanceLog.RelatedType)
 }
+
+func TestFUL017AgentPortalOrderServiceRejectsOutOfRangeQuantityWithoutSideEffects(t *testing.T) {
+	db := setupAgentPortalOrderServiceTestDB(t)
+	service := NewAgentPortalOrderService(db)
+	require.NoError(t, db.Create(&models.Product{ProductID: "product-ful017", AppID: "app-ful017", Name: "Month", Type: models.ProductTypeTime, Price: 1, Status: models.ProductStatusActive}).Error)
+	require.NoError(t, db.Create(&models.Agent{AgentID: "agent-ful017", UserID: "owner-ful017", Name: "Agent FUL-017", Balance: 2000, DiscountRate: 100}).Error)
+
+	agent := &models.Agent{AgentID: "agent-ful017", UserID: "owner-ful017", Name: "Agent FUL-017", Balance: 2000, DiscountRate: 100}
+	for _, quantity := range []int{1001, 0} {
+		order, err := service.CreateSupplyOrder(agent, AgentPortalCreateSupplyOrderRequest{
+			AppID:     "app-ful017",
+			ProductID: "product-ful017",
+			Quantity:  quantity,
+		})
+		require.Nil(t, order)
+		require.EqualError(t, err, "supply order quantity exceeds limit")
+	}
+
+	var orderCount, balanceLogCount int64
+	require.NoError(t, db.Model(&models.SupplyOrder{}).Count(&orderCount).Error)
+	require.NoError(t, db.Model(&models.BalanceLog{}).Count(&balanceLogCount).Error)
+	require.Zero(t, orderCount)
+	require.Zero(t, balanceLogCount)
+
+	var storedAgent models.Agent
+	require.NoError(t, db.Where("agent_id = ?", "agent-ful017").First(&storedAgent).Error)
+	require.Equal(t, 2000.0, storedAgent.Balance)
+
+	order, err := service.CreateSupplyOrder(agent, AgentPortalCreateSupplyOrderRequest{
+		AppID:     "app-ful017",
+		ProductID: "product-ful017",
+		Quantity:  1000,
+	})
+	require.NoError(t, err)
+	require.Equal(t, 1000, order.Quantity)
+}

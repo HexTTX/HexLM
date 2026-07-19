@@ -109,6 +109,10 @@ func CreateSupplyOrder(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "参数错误: " + err.Error()})
 		return
 	}
+	if err := services.ValidateSupplyOrderQuantity(req.Quantity); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "供货数量必须在 1 到 1000 之间"})
+		return
+	}
 
 	userID, _ := getUserID(c)
 	supplyOrderService := serviceProvider().AdminSupplyOrder()
@@ -170,6 +174,10 @@ func CreateSupplyOrder(c *gin.Context) {
 		Remark:      req.Remark,
 	})
 	if err != nil {
+		if errors.Is(err, services.ErrSupplyOrderQuantityExceeded) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "供货数量必须在 1 到 1000 之间"})
+			return
+		}
 		if services.IsDuplicateSupplyOrderNoError(err) {
 			c.JSON(http.StatusConflict, gin.H{"error": "订单号冲突，请重试"})
 			return
@@ -205,6 +213,10 @@ func ProcessSupplyOrder(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "订单状态不允许处理"})
 		return
 	}
+	if err := services.ValidateSupplyOrderQuantity(order.Quantity); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "供货数量必须在 1 到 1000 之间"})
+		return
+	}
 
 	cards := make([]string, order.Quantity)
 	for i := 0; i < order.Quantity; i++ {
@@ -218,6 +230,10 @@ func ProcessSupplyOrder(c *gin.Context) {
 
 	cards, err = supplyOrderService.ProcessSupplyOrder(order, cards, time.Now())
 	if err != nil {
+		if errors.Is(err, services.ErrSupplyOrderQuantityExceeded) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "供货数量必须在 1 到 1000 之间"})
+			return
+		}
 		if errors.Is(err, services.ErrSupplyOrderNotPending) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "订单状态不允许处理"})
 			return

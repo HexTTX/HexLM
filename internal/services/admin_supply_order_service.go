@@ -13,9 +13,23 @@ import (
 	"gorm.io/gorm"
 )
 
-var ErrSupplyOrderNotPending = errors.New("supply order not pending")
+var (
+	ErrSupplyOrderNotPending       = errors.New("supply order not pending")
+	ErrSupplyOrderQuantityExceeded = errors.New("supply order quantity exceeds limit")
+)
 
-const createSupplyOrderMaxAttempts = 5
+const (
+	createSupplyOrderMaxAttempts = 5
+	MaxSupplyOrderQuantity       = 1000
+)
+
+// ValidateSupplyOrderQuantity validates the permitted quantity for a single supply order.
+func ValidateSupplyOrderQuantity(quantity int) error {
+	if quantity < 1 || quantity > MaxSupplyOrderQuantity {
+		return ErrSupplyOrderQuantityExceeded
+	}
+	return nil
+}
 
 var GenerateSupplyOrderNoForService = models.GenerateSupplyOrderNo
 
@@ -156,6 +170,10 @@ func (s *AdminSupplyOrderService) FindProduct(productID string) (*models.Product
 
 // CreateSupplyOrder 创建供货订单，并扣减代理商余额。
 func (s *AdminSupplyOrderService) CreateSupplyOrder(userID string, input AdminCreateSupplyOrderInput) (*models.SupplyOrder, error) {
+	if err := ValidateSupplyOrderQuantity(input.Quantity); err != nil {
+		return nil, err
+	}
+
 	agent, err := s.FindAgentForUser(input.AgentID, userID)
 	if err != nil {
 		return nil, err
@@ -239,6 +257,10 @@ func (s *AdminSupplyOrderService) CreateSupplyOrder(userID string, input AdminCr
 
 // ProcessSupplyOrder 处理供货订单，生成卡密和审计记录。
 func (s *AdminSupplyOrderService) ProcessSupplyOrder(order *models.SupplyOrder, cardCodes []string, now time.Time) ([]string, error) {
+	if err := ValidateSupplyOrderQuantity(order.Quantity); err != nil {
+		return nil, err
+	}
+
 	cards := make([]string, order.Quantity)
 	processErr := s.db.Transaction(func(tx *gorm.DB) error {
 		claim := tx.Model(&models.SupplyOrder{}).

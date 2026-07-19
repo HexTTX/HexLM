@@ -98,6 +98,46 @@ func TestAdminSupplyOrderServiceCreateSupplyOrderDeductsBalanceAndWritesLog(t *t
 	require.Equal(t, "创建供货订单: manual", balanceLog.Remark)
 }
 
+func TestFUL017AdminSupplyOrderServiceRejectsOutOfRangeQuantityWithoutSideEffects(t *testing.T) {
+	db := setupAdminSupplyOrderServiceTestDB(t)
+	service := NewAdminSupplyOrderService(db)
+	require.NoError(t, db.Create(&models.Agent{AgentID: "agent-ful017", UserID: "owner-ful017", Name: "Agent FUL-017", Status: models.AgentStatusActive, DiscountRate: 100, Balance: 2000}).Error)
+
+	for _, quantity := range []int{1001, 0} {
+		order, err := service.CreateSupplyOrder("owner-ful017", AdminCreateSupplyOrderInput{
+			AppID:       "app-ful017",
+			AgentID:     "agent-ful017",
+			ProductName: "Manual",
+			ProductType: models.ProductTypeTime,
+			Quantity:    quantity,
+			UnitPrice:   1,
+		})
+		require.Nil(t, order)
+		require.EqualError(t, err, "supply order quantity exceeds limit")
+	}
+
+	var orderCount, balanceLogCount int64
+	require.NoError(t, db.Model(&models.SupplyOrder{}).Count(&orderCount).Error)
+	require.NoError(t, db.Model(&models.BalanceLog{}).Count(&balanceLogCount).Error)
+	require.Zero(t, orderCount)
+	require.Zero(t, balanceLogCount)
+
+	var agent models.Agent
+	require.NoError(t, db.Where("agent_id = ?", "agent-ful017").First(&agent).Error)
+	require.Equal(t, 2000.0, agent.Balance)
+
+	order, err := service.CreateSupplyOrder("owner-ful017", AdminCreateSupplyOrderInput{
+		AppID:       "app-ful017",
+		AgentID:     "agent-ful017",
+		ProductName: "Manual",
+		ProductType: models.ProductTypeTime,
+		Quantity:    1000,
+		UnitPrice:   1,
+	})
+	require.NoError(t, err)
+	require.Equal(t, 1000, order.Quantity)
+}
+
 func TestAdminSupplyOrderServiceCreateSupplyOrderRetriesDuplicateOrderNo(t *testing.T) {
 	db := setupAdminSupplyOrderServiceTestDB(t)
 	service := NewAdminSupplyOrderService(db)
@@ -178,6 +218,41 @@ func TestAdminSupplyOrderServiceProcessSupplyOrderCreatesCardsAuditAndStats(t *t
 	require.Equal(t, 160.0, agent.TotalSales)
 	require.Equal(t, 1, agent.TotalOrders)
 	require.NotNil(t, agent.LastActive)
+}
+
+func TestFUL017AdminSupplyOrderServiceRejectsOversizedStoredOrderBeforeAllocation(t *testing.T) {
+	db := setupAdminSupplyOrderServiceTestDB(t)
+	service := NewAdminSupplyOrderService(db)
+	order := &models.SupplyOrder{
+		OrderNo:     "SUP-FUL017-OVERSIZED",
+		UserID:      "owner-ful017",
+		AppID:       "app-ful017",
+		AgentID:     "agent-ful017",
+		AgentName:   "Agent FUL-017",
+		ProductName: "Month",
+		ProductType: models.ProductTypeTime,
+		Quantity:    1001,
+		Status:      models.SupplyOrderStatusPending,
+	}
+	require.NoError(t, db.Create(order).Error)
+
+	var cards []string
+	var processErr error
+	require.NotPanics(t, func() {
+		cards, processErr = service.ProcessSupplyOrder(order, nil, time.Now())
+	})
+	require.Nil(t, cards)
+	require.EqualError(t, processErr, "supply order quantity exceeds limit")
+
+	var cardCount, auditCount int64
+	require.NoError(t, db.Model(&models.Card{}).Count(&cardCount).Error)
+	require.NoError(t, db.Model(&models.AgentAuditRecord{}).Count(&auditCount).Error)
+	require.Zero(t, cardCount)
+	require.Zero(t, auditCount)
+
+	var stored models.SupplyOrder
+	require.NoError(t, db.Where("supply_order_id = ?", order.ID).First(&stored).Error)
+	require.Equal(t, models.SupplyOrderStatusPending, stored.Status)
 }
 
 func TestAdminSupplyOrderServiceProcessSupplyOrderRejectsAlreadyClaimedOrder(t *testing.T) {

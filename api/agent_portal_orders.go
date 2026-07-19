@@ -218,8 +218,8 @@ func CreateAgentSupplyOrder(c *gin.Context) {
 		return
 	}
 
-	if req.Quantity < 1 {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "供货数量必须大于 0"})
+	if err := services.ValidateSupplyOrderQuantity(req.Quantity); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "供货数量必须在 1 到 1000 之间"})
 		return
 	}
 
@@ -235,6 +235,10 @@ func CreateAgentSupplyOrder(c *gin.Context) {
 		Remark:    req.Remark,
 	})
 	if err != nil {
+		if errors.Is(err, services.ErrSupplyOrderQuantityExceeded) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "供货数量必须在 1 到 1000 之间"})
+			return
+		}
 		if errors.Is(err, services.ErrAgentPortalOrderProductUnavailable) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "商品不存在或不可下单"})
 			return

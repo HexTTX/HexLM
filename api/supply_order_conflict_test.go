@@ -31,7 +31,7 @@ func setupSupplyOrderConflictAPITest(t *testing.T) *gorm.DB {
 
 	db, err := gorm.Open(sqlite.Open("file:"+strings.NewReplacer("/", "_", " ", "_").Replace(t.Name())+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&models.Agent{}, &models.App{}, &models.Product{}, &models.SupplyOrder{}, &models.BalanceLog{}))
+	require.NoError(t, db.AutoMigrate(&models.Agent{}, &models.App{}, &models.Product{}, &models.SupplyOrder{}, &models.BalanceLog{}, &models.Card{}, &models.AgentAuditRecord{}, &models.OperationLog{}))
 	core.DB = db
 
 	t.Cleanup(func() {
@@ -111,4 +111,138 @@ func TestCreateAgentSupplyOrderReturnsConflictWhenOrderNoRetriesExhausted(t *tes
 	var storedAgent models.Agent
 	require.NoError(t, db.Where("agent_id = ?", agent.AgentID).First(&storedAgent).Error)
 	require.Equal(t, 500.0, storedAgent.Balance)
+}
+
+func TestFUL017CreateSupplyOrderRejectsOversizedQuantity(t *testing.T) {
+	db := setupSupplyOrderConflictAPITest(t)
+	require.NoError(t, db.Create(&models.App{AppID: "app-ful017-admin", UserID: "owner-ful017-admin", Name: "App"}).Error)
+	require.NoError(t, db.Create(&models.Agent{AgentID: "agent-ful017-admin", UserID: "owner-ful017-admin", Name: "Agent", Status: models.AgentStatusActive, DiscountRate: 100, Balance: 2000}).Error)
+
+	resp := invokeJSONHandler(t, CreateSupplyOrder, http.MethodPost, "/api/v1/agents/supply", map[string]any{
+		"app_id":       "app-ful017-admin",
+		"agent_id":     "agent-ful017-admin",
+		"product_name": "Manual",
+		"product_type": models.ProductTypeTime,
+		"quantity":     1001,
+		"unit_price":   1,
+	}, func(c *gin.Context, _ *http.Request) {
+		c.Set("user_id", "owner-ful017-admin")
+	})
+
+	require.Equal(t, http.StatusBadRequest, resp.Code)
+
+	var orderCount, balanceLogCount int64
+	require.NoError(t, db.Model(&models.SupplyOrder{}).Count(&orderCount).Error)
+	require.NoError(t, db.Model(&models.BalanceLog{}).Count(&balanceLogCount).Error)
+	require.Zero(t, orderCount)
+	require.Zero(t, balanceLogCount)
+}
+
+func TestFUL017CreateSupplyOrderValidatesQuantityBeforeAgentOrAppLookup(t *testing.T) {
+	db := setupSupplyOrderConflictAPITest(t)
+
+	resp := invokeJSONHandler(t, CreateSupplyOrder, http.MethodPost, "/api/v1/agents/supply", map[string]any{
+		"app_id":       "app-ful017-missing",
+		"agent_id":     "agent-ful017-missing",
+		"product_name": "Manual",
+		"product_type": models.ProductTypeTime,
+		"quantity":     1001,
+		"unit_price":   1,
+	}, func(c *gin.Context, _ *http.Request) {
+		c.Set("user_id", "owner-ful017-missing")
+	})
+
+	require.Equal(t, http.StatusBadRequest, resp.Code)
+	require.Contains(t, resp.Body.String(), "供货数量必须在 1 到 1000 之间")
+
+	var orderCount, balanceLogCount int64
+	require.NoError(t, db.Model(&models.SupplyOrder{}).Count(&orderCount).Error)
+	require.NoError(t, db.Model(&models.BalanceLog{}).Count(&balanceLogCount).Error)
+	require.Zero(t, orderCount)
+	require.Zero(t, balanceLogCount)
+}
+
+func TestFUL017CreateAgentSupplyOrderRejectsOversizedQuantity(t *testing.T) {
+	db := setupSupplyOrderConflictAPITest(t)
+	agent := models.Agent{
+		AgentID:        "agent-ful017-portal",
+		UserID:         "owner-ful017-portal",
+		Name:           "Agent Portal",
+		Status:         models.AgentStatusActive,
+		DiscountRate:   100,
+		Balance:        2000,
+		AuthorizedApps: models.StringArray{"app-ful017-portal"},
+	}
+	require.NoError(t, db.Create(&models.App{AppID: "app-ful017-portal", UserID: "owner-ful017-portal", Name: "App", Status: "active"}).Error)
+	require.NoError(t, db.Create(&agent).Error)
+	require.NoError(t, db.Create(&models.Product{ProductID: "product-ful017-portal", AppID: "app-ful017-portal", Name: "Month", Type: models.ProductTypeTime, Price: 1, Status: models.ProductStatusActive}).Error)
+
+	resp := invokeJSONHandler(t, CreateAgentSupplyOrder, http.MethodPost, "/api/v1/agent/supply", map[string]any{
+		"app_id":     "app-ful017-portal",
+		"product_id": "product-ful017-portal",
+		"quantity":   1001,
+	}, func(c *gin.Context, _ *http.Request) {
+		c.Set("agent", &agent)
+	})
+
+	require.Equal(t, http.StatusBadRequest, resp.Code)
+
+	var orderCount, balanceLogCount int64
+	require.NoError(t, db.Model(&models.SupplyOrder{}).Count(&orderCount).Error)
+	require.NoError(t, db.Model(&models.BalanceLog{}).Count(&balanceLogCount).Error)
+	require.Zero(t, orderCount)
+	require.Zero(t, balanceLogCount)
+}
+
+func TestFUL017CreateAgentSupplyOrderValidatesQuantityBeforeAppAuthorization(t *testing.T) {
+	db := setupSupplyOrderConflictAPITest(t)
+	agent := &models.Agent{AgentID: "agent-ful017-unauthorized", UserID: "owner-ful017-unauthorized"}
+
+	resp := invokeJSONHandler(t, CreateAgentSupplyOrder, http.MethodPost, "/api/v1/agent/supply", map[string]any{
+		"app_id":     "app-ful017-unauthorized",
+		"product_id": "product-ful017-unauthorized",
+		"quantity":   1001,
+	}, func(c *gin.Context, _ *http.Request) {
+		c.Set("agent", agent)
+	})
+
+	require.Equal(t, http.StatusBadRequest, resp.Code)
+	require.Contains(t, resp.Body.String(), "供货数量必须在 1 到 1000 之间")
+
+	var orderCount, balanceLogCount int64
+	require.NoError(t, db.Model(&models.SupplyOrder{}).Count(&orderCount).Error)
+	require.NoError(t, db.Model(&models.BalanceLog{}).Count(&balanceLogCount).Error)
+	require.Zero(t, orderCount)
+	require.Zero(t, balanceLogCount)
+}
+
+func TestFUL017ProcessSupplyOrderRejectsOversizedOrderBeforeCardCodeGeneration(t *testing.T) {
+	db := setupSupplyOrderConflictAPITest(t)
+	order := &models.SupplyOrder{
+		OrderNo:     "SUP-FUL017-API",
+		UserID:      "owner-ful017-process",
+		AppID:       "app-ful017-process",
+		AgentID:     "agent-ful017-process",
+		AgentName:   "Agent",
+		ProductName: "Month",
+		ProductType: models.ProductTypeTime,
+		Quantity:    1001,
+		Status:      models.SupplyOrderStatusPending,
+	}
+	require.NoError(t, db.Create(order).Error)
+
+	resp := invokeJSONHandler(t, ProcessSupplyOrder, http.MethodPost, "/api/v1/agents/supply/"+order.OrderNo+"/process", nil, func(c *gin.Context, _ *http.Request) {
+		c.Set("user_id", order.UserID)
+		c.Params = gin.Params{{Key: "id", Value: order.OrderNo}}
+	})
+
+	require.Equal(t, http.StatusBadRequest, resp.Code)
+
+	var cardCount, auditCount, successfulOperationLogCount int64
+	require.NoError(t, db.Model(&models.Card{}).Count(&cardCount).Error)
+	require.NoError(t, db.Model(&models.AgentAuditRecord{}).Count(&auditCount).Error)
+	require.NoError(t, db.Model(&models.OperationLog{}).Where("success = ?", true).Count(&successfulOperationLogCount).Error)
+	require.Zero(t, cardCount)
+	require.Zero(t, auditCount)
+	require.Zero(t, successfulOperationLogCount)
 }

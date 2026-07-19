@@ -140,6 +140,10 @@ func (s *AgentPortalOrderService) GetSupplyOrderStats(userID, agentID string, ap
 
 // CreateSupplyOrder 创建代理供货订单并扣减余额。
 func (s *AgentPortalOrderService) CreateSupplyOrder(agent *models.Agent, req AgentPortalCreateSupplyOrderRequest) (*models.SupplyOrder, error) {
+	if err := ValidateSupplyOrderQuantity(req.Quantity); err != nil {
+		return nil, err
+	}
+
 	var product models.Product
 	if err := s.db.Where("product_id = ? AND app_id = ? AND status = ?", req.ProductID, req.AppID, models.ProductStatusActive).First(&product).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
