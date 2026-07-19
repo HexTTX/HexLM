@@ -1,9 +1,13 @@
 package kit
 
 import (
+	"os"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/alicebob/miniredis/v2"
+	"github.com/redis/go-redis/v9"
 )
 
 // 测试 JWT 相关函数。这些函数依赖包级 SecretKey，且共享内存级
@@ -16,6 +20,109 @@ func setupJWTSecret(t *testing.T) {
 	prev := SecretKey
 	SecretKey = []byte(testJWTSecret)
 	t.Cleanup(func() { SecretKey = prev })
+}
+
+func TestValidateSecretSessionTokenUsesConstantTimeComparator(t *testing.T) {
+	source, err := os.ReadFile("jwt.go")
+	if err != nil {
+		t.Fatalf("read jwt source: %v", err)
+	}
+	contents := string(source)
+	comparatorStart := strings.Index(contents, "func constantTimeSecretSessionTokenEqual")
+	comparatorEnd := strings.Index(contents, "// ValidateSecretSessionToken")
+	if comparatorStart == -1 || comparatorEnd == -1 || comparatorStart >= comparatorEnd {
+		t.Fatal("secret-session validation must use a dedicated constant-time comparator")
+	}
+	comparatorBody := contents[comparatorStart:comparatorEnd]
+	if !strings.Contains(comparatorBody, "len(storedToken) != len(token)") || !strings.Contains(comparatorBody, "subtle.ConstantTimeCompare") {
+		t.Fatal("secret-session comparator must use subtle.ConstantTimeCompare")
+	}
+	validationStart := strings.Index(contents, "func ValidateSecretSessionToken")
+	validationEnd := strings.Index(contents, "// InvalidateSecretSession")
+	if validationStart == -1 || validationEnd == -1 || validationStart >= validationEnd {
+		t.Fatal("secret-session validation function is missing")
+	}
+	validationBody := contents[validationStart:validationEnd]
+	if !strings.Contains(validationBody, "return err == nil && constantTimeSecretSessionTokenEqual(storedToken, token)") {
+		t.Fatal("redis validation path must call the constant-time comparator")
+	}
+	if !strings.Contains(validationBody, "return constantTimeSecretSessionTokenEqual(session.token, token)") {
+		t.Fatal("memory validation path must call the constant-time comparator")
+	}
+	if strings.Contains(validationBody, "storedToken == token") || strings.Contains(validationBody, "session.token == token") {
+		t.Fatal("secret-session validation must not compare tokens with string equality")
+	}
+}
+
+func TestValidateSecretSessionTokenPreservesStoragePathResults(t *testing.T) {
+	oldRedisEnabled := redisEnabled
+	oldRedisClient := redisClient
+	t.Cleanup(func() {
+		redisEnabled = oldRedisEnabled
+		redisClient = oldRedisClient
+	})
+
+	t.Run("memory", func(t *testing.T) {
+		redisEnabled = false
+		redisClient = nil
+		userID := "secret-session-memory-user"
+		appID := "secret-session-memory-app"
+		InvalidateSecretSession(userID, appID)
+		t.Cleanup(func() { InvalidateSecretSession(userID, appID) })
+
+		token := GenerateSecretSessionToken(userID, appID, time.Minute)
+		if !ValidateSecretSessionToken(userID, appID, token) {
+			t.Fatal("memory session must accept its generated token")
+		}
+		if ValidateSecretSessionToken(userID, appID, strings.Repeat("x", len(token))) {
+			t.Fatal("memory session must reject an equal-length wrong token")
+		}
+		if ValidateSecretSessionToken(userID, appID, "short") {
+			t.Fatal("memory session must reject a different-length token")
+		}
+
+		expiredAppID := "secret-session-memory-expired-app"
+		t.Cleanup(func() { InvalidateSecretSession(userID, expiredAppID) })
+		expiredToken := GenerateSecretSessionToken(userID, expiredAppID, -time.Second)
+		if ValidateSecretSessionToken(userID, expiredAppID, expiredToken) {
+			t.Fatal("expired memory session must remain rejected")
+		}
+	})
+
+	t.Run("redis", func(t *testing.T) {
+		server := miniredis.RunT(t)
+		client := redis.NewClient(&redis.Options{Addr: server.Addr()})
+		t.Cleanup(func() { _ = client.Close() })
+		redisEnabled = true
+		redisClient = client
+		userID := "secret-session-redis-user"
+		appID := "secret-session-redis-app"
+
+		token := GenerateSecretSessionToken(userID, appID, time.Minute)
+		if !ValidateSecretSessionToken(userID, appID, token) {
+			t.Fatal("redis session must accept its generated token")
+		}
+		if ValidateSecretSessionToken(userID, appID, strings.Repeat("x", len(token))) {
+			t.Fatal("redis session must reject an equal-length wrong token")
+		}
+		if ValidateSecretSessionToken(userID, appID, "short") {
+			t.Fatal("redis session must reject a different-length token")
+		}
+
+		expiredAppID := "secret-session-redis-expired-app"
+		expiredToken := GenerateSecretSessionToken(userID, expiredAppID, time.Minute)
+		server.FastForward(2 * time.Minute)
+		if ValidateSecretSessionToken(userID, expiredAppID, expiredToken) {
+			t.Fatal("expired redis session must remain rejected")
+		}
+
+		if err := client.Close(); err != nil {
+			t.Fatalf("close redis client: %v", err)
+		}
+		if ValidateSecretSessionToken(userID, appID, token) {
+			t.Fatal("redis read failure must remain rejected")
+		}
+	})
 }
 
 func TestValidateSecretKey(t *testing.T) {

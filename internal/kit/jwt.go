@@ -2,6 +2,7 @@ package kit
 
 import (
 	"context"
+	"crypto/subtle"
 	"fmt"
 	"hexlm/config"
 	"strings"
@@ -452,6 +453,13 @@ func GenerateSecretSessionToken(userID, appID string, expiresIn time.Duration) s
 	return token
 }
 
+func constantTimeSecretSessionTokenEqual(storedToken, token string) bool {
+	if len(storedToken) != len(token) {
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(storedToken), []byte(token)) == 1
+}
+
 // ValidateSecretSessionToken 验证密钥访问会话token
 func ValidateSecretSessionToken(userID, appID, token string) bool {
 	key := fmt.Sprintf("secret_session:%s:%s", userID, appID)
@@ -461,7 +469,7 @@ func ValidateSecretSessionToken(userID, appID, token string) bool {
 		defer cancel()
 
 		storedToken, err := redisClient.Get(ctx, key).Result()
-		return err == nil && storedToken == token
+		return err == nil && constantTimeSecretSessionTokenEqual(storedToken, token)
 	}
 
 	secretSessions.RLock()
@@ -477,7 +485,7 @@ func ValidateSecretSessionToken(userID, appID, token string) bool {
 			secretSessions.RLock()
 			return false
 		}
-		return session.token == token
+		return constantTimeSecretSessionTokenEqual(session.token, token)
 	}
 	return false
 }
