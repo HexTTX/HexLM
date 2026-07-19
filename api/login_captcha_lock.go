@@ -9,6 +9,7 @@ import (
 	"hexlm/database/models"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -40,6 +41,8 @@ type loginCaptchaLockResult struct {
 type loginCaptchaFailCounter struct {
 	Count int `json:"count"`
 }
+
+var loginCaptchaFailCounterMemoryMu sync.Mutex
 
 func normalizeLoginCaptchaUsername(username string) string {
 	return strings.ToLower(strings.TrimSpace(username))
@@ -200,6 +203,9 @@ func incrementLoginCaptchaFailCounterRedis(key string, expiration time.Duration)
 }
 
 func incrementLoginCaptchaFailCounterMemory(key string, expiration time.Duration) int {
+	loginCaptchaFailCounterMemoryMu.Lock()
+	defer loginCaptchaFailCounterMemoryMu.Unlock()
+
 	counter := loginCaptchaFailCounter{}
 	if err := core.CacheGet(key, &counter); err != nil {
 		counter.Count = 0
