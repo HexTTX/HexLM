@@ -8,6 +8,7 @@ import (
 	"hexlm/database/models"
 
 	"github.com/glebarez/sqlite"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 )
@@ -254,4 +255,39 @@ func TestOrderServiceRechargeUserFromOrderManualRemark(t *testing.T) {
 	require.Equal(t, 3, balanceLog.AfterTime)
 	require.Equal(t, 1, balanceLog.BeforePoints)
 	require.Equal(t, 5, balanceLog.AfterPoints)
+}
+
+func TestFUL005OrderServiceRechargeRejectsCrossAppUser(t *testing.T) {
+	db := setupOrderServiceTestDB(t)
+	service := NewOrderService(db)
+	userB := models.LicenseUser{
+		UserID:        "user-ful005-b",
+		AppID:         "app-ful005-b",
+		Username:      "ful005_user_b",
+		BalanceTime:   17,
+		BalancePoints: 4,
+	}
+	require.NoError(t, db.Create(&userB).Error)
+
+	order := &models.Order{
+		OrderID:     "order-ful005-cross-app",
+		OrderNo:     "ORD-FUL005-CROSS-APP",
+		AppID:       "app-ful005-a",
+		UserID:      userB.UserID,
+		Username:    userB.Username,
+		TimeValue:   3,
+		PointsValue: 2,
+	}
+
+	err := service.RechargeUserFromOrder(order, "FUL005 cross-app recharge")
+	assert.Error(t, err)
+
+	var storedUser models.LicenseUser
+	require.NoError(t, db.Where("user_id = ? AND app_id = ?", userB.UserID, userB.AppID).First(&storedUser).Error)
+	assert.Equal(t, userB.BalanceTime, storedUser.BalanceTime)
+	assert.Equal(t, userB.BalancePoints, storedUser.BalancePoints)
+
+	var balanceLogCount int64
+	require.NoError(t, db.Model(&models.BalanceLog{}).Count(&balanceLogCount).Error)
+	assert.Zero(t, balanceLogCount)
 }

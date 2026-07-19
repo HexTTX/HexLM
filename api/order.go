@@ -9,6 +9,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
+	"gorm.io/gorm"
 	"hexlm/database/core"
 	"hexlm/database/models"
 	"hexlm/internal/kit"
@@ -207,28 +208,52 @@ func CreateOrder(c *gin.Context) {
 
 	// 如果指定了商品 ID，获取商品信息
 	if req.ProductID != "" {
-		if product, err := orderService.FindProduct(req.ProductID); err == nil {
-			if req.ProductName == "" {
-				req.ProductName = product.Name
+		product, err := orderService.FindProductForApp(req.AppID, req.ProductID)
+		if err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				c.JSON(http.StatusBadRequest, gin.H{"error": "商品不存在"})
+				return
 			}
-			if req.ProductType == "" {
-				req.ProductType = product.Type
-			}
-			if req.TimeValue == 0 {
-				req.TimeValue = product.TimeValue
-			}
-			if req.PointsValue == 0 {
-				req.PointsValue = product.PointsValue
-			}
-			if req.UnitPrice == 0 {
-				req.UnitPrice = product.Price
-			}
+			kit.Logger.Error("查询订单商品失败",
+				zap.String("app_id", req.AppID),
+				zap.String("product_id", req.ProductID),
+				zap.Error(err))
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "查询商品失败，请稍后再试"})
+			return
+		}
+		if req.ProductName == "" {
+			req.ProductName = product.Name
+		}
+		if req.ProductType == "" {
+			req.ProductType = product.Type
+		}
+		if req.TimeValue == 0 {
+			req.TimeValue = product.TimeValue
+		}
+		if req.PointsValue == 0 {
+			req.PointsValue = product.PointsValue
+		}
+		if req.UnitPrice == 0 {
+			req.UnitPrice = product.Price
 		}
 	}
 
 	// 如果指定了用户 ID，获取用户名
-	if req.UserID != "" && req.Username == "" {
-		if user, err := orderService.FindLicenseUser(req.UserID); err == nil {
+	if req.UserID != "" {
+		user, err := orderService.FindLicenseUserForApp(req.AppID, req.UserID)
+		if err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				c.JSON(http.StatusBadRequest, gin.H{"error": "用户不存在"})
+				return
+			}
+			kit.Logger.Error("查询订单用户失败",
+				zap.String("app_id", req.AppID),
+				zap.String("user_id", req.UserID),
+				zap.Error(err))
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "查询用户失败，请稍后再试"})
+			return
+		}
+		if req.Username == "" {
 			req.Username = user.Username
 		}
 	}

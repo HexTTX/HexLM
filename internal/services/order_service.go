@@ -296,7 +296,7 @@ func (s *OrderService) RechargeUserFromOrder(order *models.Order, remark string)
 
 func (s *OrderService) rechargeUserFromOrderTx(tx *gorm.DB, order *models.Order, remark string) error {
 	var user models.LicenseUser
-	if err := tx.Where("user_id = ?", order.UserID).First(&user).Error; err != nil {
+	if err := tx.Where("user_id = ? AND app_id = ?", order.UserID, order.AppID).First(&user).Error; err != nil {
 		return err
 	}
 
@@ -384,10 +384,28 @@ func (s *OrderService) FindProduct(productID string) (*models.Product, error) {
 	return &product, nil
 }
 
+// FindProductForApp 按应用 ID 和商品 ID 查询商品。
+func (s *OrderService) FindProductForApp(appID, productID string) (*models.Product, error) {
+	var product models.Product
+	if err := s.db.Where("app_id = ? AND product_id = ?", appID, productID).First(&product).Error; err != nil {
+		return nil, err
+	}
+	return &product, nil
+}
+
 // FindLicenseUser 按授权用户 ID 查询用户。
 func (s *OrderService) FindLicenseUser(userID string) (*models.LicenseUser, error) {
 	var user models.LicenseUser
 	if err := s.db.Where("user_id = ?", userID).First(&user).Error; err != nil {
+		return nil, err
+	}
+	return &user, nil
+}
+
+// FindLicenseUserForApp 按应用 ID 和授权用户 ID 查询用户。
+func (s *OrderService) FindLicenseUserForApp(appID, userID string) (*models.LicenseUser, error) {
+	var user models.LicenseUser
+	if err := s.db.Where("app_id = ? AND user_id = ?", appID, userID).First(&user).Error; err != nil {
 		return nil, err
 	}
 	return &user, nil
