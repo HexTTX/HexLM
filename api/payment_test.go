@@ -29,7 +29,7 @@ func setupPaymentAPITestEnv(t *testing.T) *gorm.DB {
 
 	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&models.PaymentChannel{}, &models.Promotion{}, &models.OperationLog{}))
+	require.NoError(t, db.AutoMigrate(&models.App{}, &models.PaymentChannel{}, &models.Promotion{}, &models.OperationLog{}))
 	core.DB = db
 
 	t.Cleanup(func() {
@@ -275,6 +275,11 @@ func TestPaymentConfigValueSupportsFrontendAliases(t *testing.T) {
 
 func TestPromotionAPICreateUpdateStatusAndDelete(t *testing.T) {
 	db := setupPaymentAPITestEnv(t)
+	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&models.App{
+		AppID:  "app-promo",
+		UserID: "owner-payment",
+		Name:   "Promotion App",
+	}).Error)
 
 	createResp := invokeJSONHandler(t, CreatePromotion, http.MethodPost, "/api/v1/promotions", map[string]any{
 		"app_id":         "app-promo",
@@ -309,6 +314,127 @@ func TestPromotionAPICreateUpdateStatusAndDelete(t *testing.T) {
 	var remaining int64
 	require.NoError(t, db.Model(&models.Promotion{}).Where("user_id = ?", "owner-payment").Count(&remaining).Error)
 	require.Equal(t, int64(0), remaining)
+}
+
+func TestFUL008CreatePromotionEnforcesApplicationOwnership(t *testing.T) {
+	t.Run("rejects cross-application creation without successful writes", func(t *testing.T) {
+		db := setupPaymentAPITestEnv(t)
+		require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&[]models.App{
+			{AppID: "app-ful008-owned", UserID: "owner-payment", Name: "Owned App", Status: "active", PromotionEnabled: true},
+			{AppID: "app-ful008-other", UserID: "owner-other", Name: "Other App", Status: "active", PromotionEnabled: true},
+		}).Error)
+
+		response := invokeJSONHandler(t, CreatePromotion, http.MethodPost, "/api/v1/promotions", map[string]any{
+			"app_id":         "app-ful008-other",
+			"name":           "Cross Application Promotion",
+			"type":           models.PromotionTypeDiscount,
+			"discount_type":  "percent",
+			"discount_value": 15,
+		}, withPaymentAPIUser("owner-payment"))
+		require.Equal(t, http.StatusForbidden, response.Code)
+
+		var promotionCount, successfulAuditCount int64
+		require.NoError(t, db.Model(&models.Promotion{}).Count(&promotionCount).Error)
+		require.NoError(t, db.Model(&models.OperationLog{}).Where("success = ?", true).Count(&successfulAuditCount).Error)
+		require.Equal(t, int64(0), promotionCount)
+		require.Equal(t, int64(0), successfulAuditCount)
+
+		var ownedApp, otherApp models.App
+		require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Where("app_id = ?", "app-ful008-owned").First(&ownedApp).Error)
+		require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Where("app_id = ?", "app-ful008-other").First(&otherApp).Error)
+		require.Equal(t, "app-ful008-owned", ownedApp.AppID)
+		require.Equal(t, "owner-payment", ownedApp.UserID)
+		require.Equal(t, "Owned App", ownedApp.Name)
+		require.Equal(t, "active", ownedApp.Status)
+		require.True(t, ownedApp.PromotionEnabled)
+		require.Equal(t, "app-ful008-other", otherApp.AppID)
+		require.Equal(t, "owner-other", otherApp.UserID)
+		require.Equal(t, "Other App", otherApp.Name)
+		require.Equal(t, "active", otherApp.Status)
+		require.True(t, otherApp.PromotionEnabled)
+	})
+
+	t.Run("preserves date validation before application ownership rejection", func(t *testing.T) {
+		db := setupPaymentAPITestEnv(t)
+		require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&[]models.App{
+			{AppID: "app-ful008-date-owned", UserID: "owner-payment", Name: "Owned App"},
+			{AppID: "app-ful008-date-other", UserID: "owner-other", Name: "Other App"},
+		}).Error)
+
+		response := invokeJSONHandler(t, CreatePromotion, http.MethodPost, "/api/v1/promotions", map[string]any{
+			"app_id":         "app-ful008-date-other",
+			"name":           "Invalid Date Promotion",
+			"type":           models.PromotionTypeDiscount,
+			"discount_type":  "percent",
+			"discount_value": 15,
+			"start_at":       "2026-05-15",
+			"end_at":         "invalid-end-date",
+		}, withPaymentAPIUser("owner-payment"))
+		require.Equal(t, http.StatusBadRequest, response.Code)
+		require.Equal(t, "结束时间格式错误", decodeJSONBody(t, response)["error"])
+
+		var promotionCount, successfulAuditCount int64
+		require.NoError(t, db.Model(&models.Promotion{}).Count(&promotionCount).Error)
+		require.NoError(t, db.Model(&models.OperationLog{}).Where("success = ?", true).Count(&successfulAuditCount).Error)
+		require.Equal(t, int64(0), promotionCount)
+		require.Equal(t, int64(0), successfulAuditCount)
+	})
+
+	t.Run("preserves global promotion creation and successful audit", func(t *testing.T) {
+		db := setupPaymentAPITestEnv(t)
+
+		response := invokeJSONHandler(t, CreatePromotion, http.MethodPost, "/api/v1/promotions", map[string]any{
+			"name":           "Global Promotion",
+			"type":           models.PromotionTypeDiscount,
+			"discount_type":  "percent",
+			"discount_value": 15,
+		}, withPaymentAPIUser("owner-payment"))
+		require.Equal(t, http.StatusOK, response.Code)
+
+		var promotions []models.Promotion
+		require.NoError(t, db.Find(&promotions).Error)
+		require.Len(t, promotions, 1)
+		require.Equal(t, "owner-payment", promotions[0].UserID)
+		require.Empty(t, promotions[0].AppID)
+
+		var successfulAudits []models.OperationLog
+		require.NoError(t, db.Where("success = ?", true).Find(&successfulAudits).Error)
+		require.Len(t, successfulAudits, 1)
+		require.Equal(t, "promotion", successfulAudits[0].Module)
+		require.Equal(t, "create", successfulAudits[0].Action)
+		require.Empty(t, successfulAudits[0].AppID)
+	})
+
+	t.Run("creates promotion for owned application and records successful audit", func(t *testing.T) {
+		db := setupPaymentAPITestEnv(t)
+		require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&models.App{
+			AppID:  "app-ful008-owned",
+			UserID: "owner-payment",
+			Name:   "Owned App",
+		}).Error)
+
+		response := invokeJSONHandler(t, CreatePromotion, http.MethodPost, "/api/v1/promotions", map[string]any{
+			"app_id":         "app-ful008-owned",
+			"name":           "Owned Application Promotion",
+			"type":           models.PromotionTypeDiscount,
+			"discount_type":  "percent",
+			"discount_value": 15,
+		}, withPaymentAPIUser("owner-payment"))
+		require.Equal(t, http.StatusOK, response.Code)
+
+		var promotions []models.Promotion
+		require.NoError(t, db.Find(&promotions).Error)
+		require.Len(t, promotions, 1)
+		require.Equal(t, "owner-payment", promotions[0].UserID)
+		require.Equal(t, "app-ful008-owned", promotions[0].AppID)
+
+		var successfulAudits []models.OperationLog
+		require.NoError(t, db.Where("success = ?", true).Find(&successfulAudits).Error)
+		require.Len(t, successfulAudits, 1)
+		require.Equal(t, "promotion", successfulAudits[0].Module)
+		require.Equal(t, "create", successfulAudits[0].Action)
+		require.Equal(t, "app-ful008-owned", successfulAudits[0].AppID)
+	})
 }
 
 func TestGetPaymentChannelCertStatusReportsWxpayCertificateValidity(t *testing.T) {

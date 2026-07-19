@@ -620,6 +620,11 @@ func CreatePromotion(c *gin.Context) {
 		return
 	}
 
+	if req.AppID != "" && !verifyAppOwnershipByAppID(c, req.AppID) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "无权操作此应用"})
+		return
+	}
+
 	item := models.Promotion{
 		UserID:          userID,
 		AppID:           req.AppID,
