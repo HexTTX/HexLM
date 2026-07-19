@@ -70,7 +70,7 @@ func TestSystemAccountAPICreateGetUpdateAndDelete(t *testing.T) {
 		UserID:       "admin-root",
 		Username:     "root",
 		PasswordHash: "hash",
-		Role:         models.UserRoleAdmin,
+		Role:         models.UserRoleSuperAdmin,
 		Status:       models.AdminAccountStatusEnabled,
 	}).Error)
 
@@ -115,6 +115,136 @@ func TestSystemAccountAPICreateGetUpdateAndDelete(t *testing.T) {
 	var logCount int64
 	require.NoError(t, db.Model(&models.OperationLog{}).Where("module = ? AND target_id = ?", "account", accountID).Count(&logCount).Error)
 	require.Equal(t, int64(3), logCount)
+}
+
+func TestSystemAccountAPIRejectsNonSuperAdminWriteOperations(t *testing.T) {
+	cases := []struct {
+		name    string
+		handler gin.HandlerFunc
+		method  string
+		path    string
+		body    any
+		params  []gin.Param
+		verify  func(t *testing.T, db *gorm.DB)
+	}{
+		{
+			name:    "create",
+			handler: CreateSystemAccount,
+			method:  http.MethodPost,
+			path:    "/api/v1/system/accounts",
+			body: map[string]any{
+				"username": "forbidden-created", "password": "Secret123", "role": models.UserRoleAdmin, "status": models.AdminAccountStatusEnabled,
+			},
+			verify: func(t *testing.T, db *gorm.DB) {
+				var count int64
+				require.NoError(t, db.Model(&models.User{}).Where("username = ?", "forbidden-created").Count(&count).Error)
+				require.Zero(t, count)
+			},
+		},
+		{
+			name:    "update",
+			handler: UpdateSystemAccount,
+			method:  http.MethodPut,
+			path:    "/api/v1/system/accounts/account-target",
+			body:    map[string]any{"display_name": "Forbidden Update"},
+			params:  []gin.Param{{Key: "id", Value: "account-target"}},
+		},
+		{
+			name:    "delete",
+			handler: DeleteSystemAccount,
+			method:  http.MethodDelete,
+			path:    "/api/v1/system/accounts/account-target",
+			params:  []gin.Param{{Key: "id", Value: "account-target"}},
+		},
+		{
+			name:    "reset password",
+			handler: ResetSystemAccountPassword,
+			method:  http.MethodPost,
+			path:    "/api/v1/system/accounts/account-target/reset-password",
+			body:    map[string]any{"new_password": "NewSecret123"},
+			params:  []gin.Param{{Key: "id", Value: "account-target"}},
+		},
+		{
+			name:    "force password change",
+			handler: SetSystemAccountForcePasswordChange,
+			method:  http.MethodPost,
+			path:    "/api/v1/system/accounts/account-target/force-password-change",
+			body:    map[string]any{"force": false},
+			params:  []gin.Param{{Key: "id", Value: "account-target"}},
+		},
+		{
+			name:    "unlock",
+			handler: UnlockSystemAccount,
+			method:  http.MethodPost,
+			path:    "/api/v1/system/accounts/account-target/unlock",
+			params:  []gin.Param{{Key: "id", Value: "account-target"}},
+		},
+		{
+			name:    "send verification email",
+			handler: SendSystemAccountVerificationEmail,
+			method:  http.MethodPost,
+			path:    "/api/v1/system/accounts/account-target/send-verification-email",
+			params:  []gin.Param{{Key: "id", Value: "account-target"}},
+		},
+		{
+			name:    "revoke all sessions",
+			handler: RevokeSystemAccountSessions,
+			method:  http.MethodPost,
+			path:    "/api/v1/system/accounts/account-target/sessions/revoke",
+			params:  []gin.Param{{Key: "id", Value: "account-target"}},
+		},
+		{
+			name:    "revoke one session",
+			handler: RevokeSystemAccountSession,
+			method:  http.MethodPost,
+			path:    "/api/v1/system/accounts/account-target/sessions/session-target/revoke",
+			params:  []gin.Param{{Key: "id", Value: "account-target"}, {Key: "session_id", Value: "session-target"}},
+		},
+	}
+
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			db := setupSystemAccountAPITestEnv(t)
+			seedSystemAccountAuthorizationTestData(t, db)
+
+			resp := invokeJSONHandler(t, testCase.handler, testCase.method, testCase.path, testCase.body, withSystemWebhookAPIUser("admin-operator", testCase.params...))
+			require.Equal(t, http.StatusForbidden, resp.Code)
+			assertSystemAccountAuthorizationTargetUnchanged(t, db)
+			if testCase.verify != nil {
+				testCase.verify(t, db)
+			}
+		})
+	}
+}
+
+func seedSystemAccountAuthorizationTestData(t *testing.T, db *gorm.DB) {
+	t.Helper()
+	require.NoError(t, db.Create(&[]models.User{
+		{UserID: "admin-operator", Username: "operator", PasswordHash: "operator-hash", Role: models.UserRoleAdmin, Status: models.AdminAccountStatusEnabled},
+		{UserID: "account-target", Username: "target", Email: "target@example.test", PasswordHash: "target-hash", Role: models.UserRoleSuperAdmin, Status: models.AdminAccountStatusLocked, ForcePasswordChange: true, FailedLoginCount: 3, LockedReason: "manual"},
+	}).Error)
+	require.NoError(t, db.Create(&models.Session{
+		SessionID: "session-target", AppID: models.AdminConsoleAppID, UserID: "account-target", SessionToken: "session-target-token", Status: models.SessionStatusOnline, LastHeartbeatAt: time.Now(),
+	}).Error)
+}
+
+func assertSystemAccountAuthorizationTargetUnchanged(t *testing.T, db *gorm.DB) {
+	t.Helper()
+	var target models.User
+	require.NoError(t, db.Where("user_id = ?", "account-target").First(&target).Error)
+	require.Equal(t, "target-hash", target.PasswordHash)
+	require.Equal(t, models.UserRoleSuperAdmin, target.Role)
+	require.Equal(t, models.AdminAccountStatusLocked, target.Status)
+	require.True(t, target.ForcePasswordChange)
+	require.Equal(t, 3, target.FailedLoginCount)
+
+	var session models.Session
+	require.NoError(t, db.Where("session_id = ?", "session-target").First(&session).Error)
+	require.Equal(t, models.SessionStatusOnline, session.Status)
+
+	var logCount int64
+	require.NoError(t, db.Model(&models.OperationLog{}).Where("module = ?", "account").Count(&logCount).Error)
+	require.Zero(t, logCount)
 }
 
 func TestGetSystemAccountAuditLogsReturnsTargetAccountLogs(t *testing.T) {
@@ -170,7 +300,7 @@ func TestSystemAccountAPIDeleteSelfReturnsConflict(t *testing.T) {
 		UserID:       "admin-root",
 		Username:     "root",
 		PasswordHash: "hash",
-		Role:         models.UserRoleAdmin,
+		Role:         models.UserRoleSuperAdmin,
 		Status:       models.AdminAccountStatusEnabled,
 	}).Error)
 
@@ -182,6 +312,13 @@ func TestSystemAccountAPISecurityAndSessionActions(t *testing.T) {
 	db := setupSystemAccountAPITestEnv(t)
 	oldHash, err := bcrypt.GenerateFromPassword([]byte("OldSecret123"), bcrypt.DefaultCost)
 	require.NoError(t, err)
+	require.NoError(t, db.Create(&models.User{
+		UserID:       "admin-root",
+		Username:     "root",
+		PasswordHash: "hash",
+		Role:         models.UserRoleSuperAdmin,
+		Status:       models.AdminAccountStatusEnabled,
+	}).Error)
 	require.NoError(t, db.Create(&models.User{
 		UserID:              "admin-action",
 		Username:            "action",

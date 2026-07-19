@@ -72,6 +72,9 @@ func GetSystemAccountAuditLogs(c *gin.Context) {
 }
 
 func CreateSystemAccount(c *gin.Context) {
+	if _, ok := requireSystemAccountSuperAdmin(c); !ok {
+		return
+	}
 	var req systemAccountCreateRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "请求参数无效"})
@@ -96,6 +99,9 @@ func CreateSystemAccount(c *gin.Context) {
 }
 
 func UpdateSystemAccount(c *gin.Context) {
+	if _, ok := requireSystemAccountSuperAdmin(c); !ok {
+		return
+	}
 	var req systemAccountUpdateRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "请求参数无效"})
@@ -118,13 +124,12 @@ func UpdateSystemAccount(c *gin.Context) {
 }
 
 func DeleteSystemAccount(c *gin.Context) {
-	currentUserID, err := getUserID(c)
-	if err != nil {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "登录已过期，请重新登录"})
+	_, ok := requireSystemAccountSuperAdmin(c)
+	if !ok {
 		return
 	}
 
-	if err := serviceProvider().AdminAccount().DeleteAccount(c.Param("id"), currentUserID, systemAccountOperationContext(c)); err != nil {
+	if err := serviceProvider().AdminAccount().DeleteAccount(c.Param("id"), systemAccountOperationContext(c)); err != nil {
 		writeSystemAccountError(c, err, "删除账户失败")
 		return
 	}
@@ -133,6 +138,9 @@ func DeleteSystemAccount(c *gin.Context) {
 }
 
 func ResetSystemAccountPassword(c *gin.Context) {
+	if _, ok := requireSystemAccountSuperAdmin(c); !ok {
+		return
+	}
 	var req systemAccountResetPasswordRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "请求参数无效"})
@@ -148,6 +156,9 @@ func ResetSystemAccountPassword(c *gin.Context) {
 }
 
 func SetSystemAccountForcePasswordChange(c *gin.Context) {
+	if _, ok := requireSystemAccountSuperAdmin(c); !ok {
+		return
+	}
 	var req systemAccountForcePasswordChangeRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "请求参数无效"})
@@ -163,6 +174,9 @@ func SetSystemAccountForcePasswordChange(c *gin.Context) {
 }
 
 func UnlockSystemAccount(c *gin.Context) {
+	if _, ok := requireSystemAccountSuperAdmin(c); !ok {
+		return
+	}
 	if err := serviceProvider().AdminAccount().UnlockAccount(c.Param("id"), systemAccountOperationContext(c)); err != nil {
 		writeSystemAccountError(c, err, "解锁账户失败")
 		return
@@ -172,6 +186,9 @@ func UnlockSystemAccount(c *gin.Context) {
 }
 
 func SendSystemAccountVerificationEmail(c *gin.Context) {
+	if _, ok := requireSystemAccountSuperAdmin(c); !ok {
+		return
+	}
 	if err := serviceProvider().AdminAccount().SendVerificationEmail(c.Param("id"), systemAccountOperationContext(c)); err != nil {
 		writeSystemAccountError(c, err, "发送验证邮件失败")
 		return
@@ -191,6 +208,9 @@ func GetSystemAccountSessions(c *gin.Context) {
 }
 
 func RevokeSystemAccountSessions(c *gin.Context) {
+	if _, ok := requireSystemAccountSuperAdmin(c); !ok {
+		return
+	}
 	revoked, err := serviceProvider().AdminAccount().RevokeAllAccountSessions(c.Param("id"), systemAccountOperationContext(c))
 	if err != nil {
 		writeSystemAccountError(c, err, "撤销账户会话失败")
@@ -201,12 +221,28 @@ func RevokeSystemAccountSessions(c *gin.Context) {
 }
 
 func RevokeSystemAccountSession(c *gin.Context) {
+	if _, ok := requireSystemAccountSuperAdmin(c); !ok {
+		return
+	}
 	if err := serviceProvider().AdminAccount().RevokeAccountSession(c.Param("id"), c.Param("session_id"), systemAccountOperationContext(c)); err != nil {
 		writeSystemAccountError(c, err, "撤销账户会话失败")
 		return
 	}
 
 	c.JSON(http.StatusOK, gin.H{"success": true})
+}
+
+func requireSystemAccountSuperAdmin(c *gin.Context) (string, bool) {
+	userID, err := getUserID(c)
+	if err != nil {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "登录已过期，请重新登录"})
+		return "", false
+	}
+	if err := serviceProvider().AdminAccount().RequireSuperAdmin(userID); err != nil {
+		writeSystemAccountError(c, err, "验证账户管理权限失败")
+		return "", false
+	}
+	return userID, true
 }
 
 func systemAccountOperationContext(c *gin.Context) services.AdminAccountOperationContext {
@@ -222,12 +258,16 @@ func writeSystemAccountError(c *gin.Context, err error, fallback string) {
 	switch {
 	case errors.Is(err, services.ErrAdminAccountNotFound):
 		c.JSON(http.StatusNotFound, gin.H{"error": "账户不存在"})
+	case errors.Is(err, services.ErrAdminAccountForbidden):
+		c.JSON(http.StatusForbidden, gin.H{"error": "仅超级管理员可管理系统账户"})
 	case errors.Is(err, services.ErrAdminAccountInvalidInput):
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 	case errors.Is(err, services.ErrAdminAccountCannotDeleteSelf):
 		c.JSON(http.StatusConflict, gin.H{"error": "不能删除当前登录账户"})
 	case errors.Is(err, services.ErrAdminAccountCannotDeleteLastAdmin):
 		c.JSON(http.StatusConflict, gin.H{"error": "不能删除最后一个可登录管理员账户"})
+	case errors.Is(err, services.ErrAdminAccountCannotRemoveLastSuperAdmin):
+		c.JSON(http.StatusConflict, gin.H{"error": "不能移除最后一个可登录超级管理员"})
 	case errors.Is(err, services.ErrAdminAccountEmailMissing):
 		c.JSON(http.StatusBadRequest, gin.H{"error": "账户邮箱未配置"})
 	case errors.Is(err, services.ErrAdminAccountEmailVerificationUnavailable):

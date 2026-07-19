@@ -2810,7 +2810,7 @@ func BuildApiDocs() gin.H {
 					),
 				}),
 				endpoint("GET", "/api/v1/system/accounts/:id", "获取后台账户详情", "根据账户 ID 返回账户管理抽屉使用的账户详情", true, mergeParams(adminAuthHeader, idPathParam), `{"id":"admin","username":"admin","display_name":"系统管理员","email":"admin@hexlm.local","role":"super_admin","status":"enabled","email_state":"verified","active_sessions":1,"created_at":"2026-07-01T10:18:00Z","last_login_at":"2026-07-05T01:48:00Z","last_changed_at":"2026-07-04T23:16:00Z","two_factor_enabled":false,"password_state":"正常","failed_login_count":0,"locked_reason":"无","last_success_login":"2026-07-05 01:48","last_failed_login":"无","note":"","force_password_change":false,"last_login_ip":"127.0.0.1","last_failed_login_ip":"","locked_at":null,"password_changed_at":"2026-07-01T10:18:00Z","avatar":{"seed":"admin","color":"#2563eb","initials":"A"}}`),
-				endpoint("POST", "/api/v1/system/accounts", "创建后台账户", "创建账户管理中的后台账户，并写入账户操作日志", true, mergeParams(adminAuthHeader, []gin.H{
+				endpoint("POST", "/api/v1/system/accounts", "创建后台账户", "仅 super-admin 可创建账户管理中的后台账户，并写入账户操作日志", true, mergeParams(adminAuthHeader, []gin.H{
 					{"name": "username", "type": "string", "required": true, "desc": "登录用户名"},
 					{"name": "password", "type": "string", "required": true, "desc": "初始密码，需满足账户密码规则"},
 					{"name": "display_name", "type": "string", "required": false, "desc": "显示名，留空时按用户名生成"},
@@ -2819,28 +2819,28 @@ func BuildApiDocs() gin.H {
 					{"name": "status", "type": "string", "required": false, "desc": "账户状态，支持 enabled/disabled/locked/pending"},
 					{"name": "note", "type": "string", "required": false, "desc": "备注"},
 				}), `{"id":"admin_002","username":"operator","display_name":"运维账户","email":"ops@example.test","role":"admin","status":"enabled","email_state":"verified","active_sessions":0,"created_at":"2026-07-06T01:00:00Z","last_login_at":null,"last_changed_at":"2026-07-06T01:00:00Z","two_factor_enabled":false,"password_state":"正常","failed_login_count":0,"locked_reason":"无","last_success_login":"无","last_failed_login":"无","note":"值班账户","avatar":{"seed":"admin_002","color":"#0891b2","initials":"O"}}`),
-				endpoint("PUT", "/api/v1/system/accounts/:id", "更新后台账户", "更新账户基础信息、角色、状态和备注，并写入账户操作日志", true, mergeParams(adminAuthHeader, idPathParam, []gin.H{
+				endpoint("PUT", "/api/v1/system/accounts/:id", "更新后台账户", "仅 super-admin 可更新账户基础信息、角色、状态和备注，并写入账户操作日志", true, mergeParams(adminAuthHeader, idPathParam, []gin.H{
 					{"name": "display_name", "type": "string", "required": false, "desc": "显示名"},
 					{"name": "email", "type": "string", "required": false, "desc": "账户邮箱"},
 					{"name": "role", "type": "string", "required": false, "desc": "权限角色，支持 super_admin/admin/auditor/readonly_ops"},
 					{"name": "status", "type": "string", "required": false, "desc": "账户状态，支持 enabled/disabled/locked/pending"},
 					{"name": "note", "type": "string", "required": false, "desc": "备注"},
 				}), `{"id":"admin_002","username":"operator","display_name":"运维账户","email":"ops@example.test","role":"admin","status":"locked","email_state":"verified","active_sessions":0,"created_at":"2026-07-06T01:00:00Z","last_login_at":null,"last_changed_at":"2026-07-06T01:10:00Z","two_factor_enabled":false,"password_state":"正常","failed_login_count":0,"locked_reason":"无","last_success_login":"无","last_failed_login":"无","note":"临时锁定","avatar":{"seed":"admin_002","color":"#0891b2","initials":"O"}}`),
-				endpoint("DELETE", "/api/v1/system/accounts/:id", "删除后台账户", "软删除指定后台账户；不能删除当前账户或最后一个可登录管理员账户", true, mergeParams(adminAuthHeader, idPathParam), `{"success":true}`),
-				endpoint("POST", "/api/v1/system/accounts/:id/reset-password", "重置后台账户密码", "管理员为指定后台账户设置新密码，并清除失败登录计数", true, mergeParams(adminAuthHeader, idPathParam, []gin.H{
+				endpoint("DELETE", "/api/v1/system/accounts/:id", "删除后台账户", "仅 super-admin 可软删除指定后台账户；不能删除当前账户或最后一个可登录 super-admin", true, mergeParams(adminAuthHeader, idPathParam), `{"success":true}`),
+				endpoint("POST", "/api/v1/system/accounts/:id/reset-password", "重置后台账户密码", "仅 super-admin 可为指定后台账户设置新密码，并清除失败登录计数", true, mergeParams(adminAuthHeader, idPathParam, []gin.H{
 					{"name": "new_password", "type": "string", "required": true, "desc": "新密码，需满足账户密码规则"},
 				}), `{"success":true}`),
-				endpoint("POST", "/api/v1/system/accounts/:id/force-password-change", "设置强制改密", "开启或关闭指定后台账户下次登录后的强制改密标记", true, mergeParams(adminAuthHeader, idPathParam, []gin.H{
+				endpoint("POST", "/api/v1/system/accounts/:id/force-password-change", "设置强制改密", "仅 super-admin 可开启或关闭指定后台账户下次登录后的强制改密标记", true, mergeParams(adminAuthHeader, idPathParam, []gin.H{
 					{"name": "force", "type": "boolean", "required": true, "desc": "是否强制改密"},
 				}), `{"success":true}`),
-				endpoint("POST", "/api/v1/system/accounts/:id/unlock", "解锁后台账户", "将锁定账户恢复为 enabled，并清除失败登录计数和锁定原因", true, mergeParams(adminAuthHeader, idPathParam), `{"success":true}`),
-				endpoint("POST", "/api/v1/system/accounts/:id/send-verification-email", "发送账户邮箱验证", "尝试向账户邮箱发送验证邮件；当前未接入时返回明确错误", true, mergeParams(adminAuthHeader, idPathParam), `{"success":true}`),
+				endpoint("POST", "/api/v1/system/accounts/:id/unlock", "解锁后台账户", "仅 super-admin 可将锁定账户恢复为 enabled，并清除失败登录计数和锁定原因", true, mergeParams(adminAuthHeader, idPathParam), `{"success":true}`),
+				endpoint("POST", "/api/v1/system/accounts/:id/send-verification-email", "发送账户邮箱验证", "仅 super-admin 可尝试向账户邮箱发送验证邮件；当前未接入时返回明确错误", true, mergeParams(adminAuthHeader, idPathParam), `{"success":true}`),
 				endpoint("GET", "/api/v1/system/accounts/:id/audit", "获取后台账户审计", "返回指定后台账户最近的敏感操作日志", true, mergeParams(adminAuthHeader, idPathParam, []gin.H{
 					{"name": "limit", "type": "query", "required": false, "desc": "返回条数，范围 1-50，默认 10"},
 				}), `{"total":1,"items":[{"log_id":"log_001","created_at":"2026-07-06T01:12:00Z","app_id":"","user_id":"admin","module":"account","action":"update","target_id":"admin_002","detail":"更新账户: operator","ip":"127.0.0.1","user_agent":"Mozilla/5.0","success":true,"error":""}]}`),
 				endpoint("GET", "/api/v1/system/accounts/:id/sessions", "获取后台账户会话", "返回指定后台账户关联的会话记录", true, mergeParams(adminAuthHeader, idPathParam), `{"total":1,"items":[{"id":"session_001","app_id":"admin","device_id":"DEVICE001","device_info":"Windows 11","ip":"127.0.0.1","user_agent":"Mozilla/5.0","status":"online","created_at":"2026-07-06T01:00:00Z","updated_at":"2026-07-06T01:10:00Z","last_heartbeat_at":"2026-07-06T01:10:00Z"}]}`),
-				endpoint("POST", "/api/v1/system/accounts/:id/sessions/revoke", "撤销后台账户会话", "将指定后台账户的在线会话全部置为离线", true, mergeParams(adminAuthHeader, idPathParam), `{"success":true,"revoked":1}`),
-				endpoint("POST", "/api/v1/system/accounts/:id/sessions/:session_id/revoke", "撤销后台账户单个会话", "将指定后台账户的一条在线会话置为离线", true, mergeParams(adminAuthHeader, idPathParam, []gin.H{
+				endpoint("POST", "/api/v1/system/accounts/:id/sessions/revoke", "撤销后台账户会话", "仅 super-admin 可将指定后台账户的在线会话全部置为离线", true, mergeParams(adminAuthHeader, idPathParam), `{"success":true,"revoked":1}`),
+				endpoint("POST", "/api/v1/system/accounts/:id/sessions/:session_id/revoke", "撤销后台账户单个会话", "仅 super-admin 可将指定后台账户的一条在线会话置为离线", true, mergeParams(adminAuthHeader, idPathParam, []gin.H{
 					{"name": "session_id", "type": "path", "required": true, "desc": "会话 ID"},
 				}), `{"success":true}`),
 				endpoint("GET", "/api/v1/system/security", "获取安全中心状态", "返回 JWT、验证码和验证场景配置状态", true, mergeParams(adminAuthHeader), `{"jwt":{"version":3,"secret_preview":"abc***xyz","access_token_expire":7200,"refresh_token_expire":604800},"captcha":{"enabled":true,"complexity":"medium","lock_enabled":true,"userip_window_seconds":300,"userip_max_fails":5,"userip_lock_seconds":600,"ip_window_seconds":300,"ip_max_fails":20,"ip_lock_seconds":600,"registration_ip_daily_limit":0},"challenges":{"email_enabled":true,"sms_enabled":false,"scenes":["login","reset_pwd"]}}`),

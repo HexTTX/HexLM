@@ -1,6 +1,7 @@
 package services
 
 import (
+	"database/sql"
 	"errors"
 	"fmt"
 	"strings"
@@ -15,9 +16,11 @@ import (
 
 var (
 	ErrAdminAccountNotFound                     = errors.New("admin account not found")
+	ErrAdminAccountForbidden                    = errors.New("admin account management requires super-admin")
 	ErrAdminAccountInvalidInput                 = errors.New("invalid admin account input")
 	ErrAdminAccountCannotDeleteSelf             = errors.New("cannot delete current admin account")
 	ErrAdminAccountCannotDeleteLastAdmin        = errors.New("cannot delete last login-capable admin account")
+	ErrAdminAccountCannotRemoveLastSuperAdmin   = errors.New("cannot remove last enabled super-admin")
 	ErrAdminAccountEmailMissing                 = errors.New("admin account email is missing")
 	ErrAdminAccountEmailVerificationUnavailable = errors.New("admin account email verification is unavailable")
 )
@@ -170,7 +173,16 @@ func (s *AdminAccountService) GetAccount(id string) (AdminAccountDTO, error) {
 	return newAdminAccountDTO(user, sessionCounts[user.UserID]), nil
 }
 
+// RequireSuperAdmin confirms that the current persisted account can manage system accounts.
+func (s *AdminAccountService) RequireSuperAdmin(userID string) error {
+	return requireAdminAccountSuperAdmin(s.db, userID)
+}
+
 func (s *AdminAccountService) CreateAccount(input AdminAccountCreateInput, ctx AdminAccountOperationContext) (AdminAccountDTO, error) {
+	if err := s.RequireSuperAdmin(ctx.UserID); err != nil {
+		return AdminAccountDTO{}, err
+	}
+
 	username := strings.TrimSpace(input.Username)
 	if username == "" {
 		return AdminAccountDTO{}, fmt.Errorf("%w: username is required", ErrAdminAccountInvalidInput)
@@ -212,6 +224,9 @@ func (s *AdminAccountService) CreateAccount(input AdminAccountCreateInput, ctx A
 	user.EnsureAvatarMetadata()
 
 	if err := s.db.Transaction(func(tx *gorm.DB) error {
+		if err := requireAdminAccountSuperAdmin(tx, ctx.UserID); err != nil {
+			return err
+		}
 		if err := tx.Create(&user).Error; err != nil {
 			return err
 		}
@@ -224,42 +239,51 @@ func (s *AdminAccountService) CreateAccount(input AdminAccountCreateInput, ctx A
 }
 
 func (s *AdminAccountService) UpdateAccount(id string, input AdminAccountUpdateInput, ctx AdminAccountOperationContext) (AdminAccountDTO, error) {
-	var user models.User
-	if err := s.db.Where("user_id = ?", id).First(&user).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return AdminAccountDTO{}, ErrAdminAccountNotFound
-		}
-		return AdminAccountDTO{}, err
-	}
-
-	if input.DisplayName != nil {
-		user.DisplayName = strings.TrimSpace(*input.DisplayName)
-	}
-	if input.Email != nil {
-		user.Email = strings.TrimSpace(*input.Email)
-		user.EmailState = models.GenerateAdminAccountEmailState(user.Email)
-	}
-	if input.Role != nil {
-		role := normalizeStoredAdminAccountRole(*input.Role)
-		if !models.IsValidAdminAccountRole(role) {
-			return AdminAccountDTO{}, fmt.Errorf("%w: invalid role", ErrAdminAccountInvalidInput)
-		}
-		user.Role = role
-	}
-	if input.Status != nil {
-		status := normalizeAdminAccountStatus(*input.Status)
-		if !isValidAdminAccountStatus(status) {
-			return AdminAccountDTO{}, fmt.Errorf("%w: invalid status", ErrAdminAccountInvalidInput)
-		}
-		user.Status = status
-	}
-	if input.Note != nil {
-		user.Note = strings.TrimSpace(*input.Note)
-	}
-	user.EnsureAccountManagementMetadata()
-	securityChanged := input.Role != nil || input.Status != nil
-
+	var updatedUser models.User
 	if err := s.db.Transaction(func(tx *gorm.DB) error {
+		if err := requireAdminAccountSuperAdmin(tx, ctx.UserID); err != nil {
+			return err
+		}
+
+		var user models.User
+		if err := tx.Where("user_id = ?", id).First(&user).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return ErrAdminAccountNotFound
+			}
+			return err
+		}
+		original := user
+		if input.DisplayName != nil {
+			user.DisplayName = strings.TrimSpace(*input.DisplayName)
+		}
+		if input.Email != nil {
+			user.Email = strings.TrimSpace(*input.Email)
+			user.EmailState = models.GenerateAdminAccountEmailState(user.Email)
+		}
+		if input.Role != nil {
+			role := normalizeStoredAdminAccountRole(*input.Role)
+			if !models.IsValidAdminAccountRole(role) {
+				return fmt.Errorf("%w: invalid role", ErrAdminAccountInvalidInput)
+			}
+			user.Role = role
+		}
+		if input.Status != nil {
+			status := normalizeAdminAccountStatus(*input.Status)
+			if !isValidAdminAccountStatus(status) {
+				return fmt.Errorf("%w: invalid status", ErrAdminAccountInvalidInput)
+			}
+			user.Status = status
+		}
+		if input.Note != nil {
+			user.Note = strings.TrimSpace(*input.Note)
+		}
+		user.EnsureAccountManagementMetadata()
+		if isEnabledSuperAdmin(original) && !isEnabledSuperAdmin(user) {
+			if err := ensureEnabledSuperAdminRemains(tx, user.UserID); err != nil {
+				return err
+			}
+		}
+		securityChanged := input.Role != nil || input.Status != nil
 		if err := tx.Save(&user).Error; err != nil {
 			return err
 		}
@@ -268,27 +292,30 @@ func (s *AdminAccountService) UpdateAccount(id string, input AdminAccountUpdateI
 				return err
 			}
 		}
+		updatedUser = user
 		return createAdminAccountOperationLog(tx, ctx, "update", user.UserID, fmt.Sprintf("更新账户: %s", user.Username))
-	}); err != nil {
+	}, &sql.TxOptions{Isolation: sql.LevelSerializable}); err != nil {
 		return AdminAccountDTO{}, err
 	}
-	core.RefreshAdminCache(user.UserID)
-	if input.Status != nil && user.Status == models.AdminAccountStatusDisabled {
+	core.RefreshAdminCache(updatedUser.UserID)
+	if input.Status != nil && updatedUser.Status == models.AdminAccountStatusDisabled {
 		_ = NewSystemWebhookService(s.db).PublishBusinessEvent(NewSystemWebhookBusinessEvent(
-			SystemWebhookEventUserDisabled, user.UserID, "管理员账户已停用", "管理员账户已被停用",
-			map[string]string{"user_id": user.UserID, "username": user.Username, "role": user.Role},
+			SystemWebhookEventUserDisabled, updatedUser.UserID, "管理员账户已停用", "管理员账户已被停用",
+			map[string]string{"user_id": updatedUser.UserID, "username": updatedUser.Username, "role": updatedUser.Role},
 		))
 	}
 
-	return s.GetAccount(user.UserID)
+	return s.GetAccount(updatedUser.UserID)
 }
 
-func (s *AdminAccountService) DeleteAccount(id, currentUserID string, ctx AdminAccountOperationContext) error {
-	if id == currentUserID {
-		return ErrAdminAccountCannotDeleteSelf
-	}
-
+func (s *AdminAccountService) DeleteAccount(id string, ctx AdminAccountOperationContext) error {
 	err := s.db.Transaction(func(tx *gorm.DB) error {
+		if err := requireAdminAccountSuperAdmin(tx, ctx.UserID); err != nil {
+			return err
+		}
+		if id == ctx.UserID {
+			return ErrAdminAccountCannotDeleteSelf
+		}
 		var user models.User
 		if err := tx.Where("user_id = ?", id).First(&user).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -297,6 +324,11 @@ func (s *AdminAccountService) DeleteAccount(id, currentUserID string, ctx AdminA
 			return err
 		}
 
+		if isEnabledSuperAdmin(user) {
+			if err := ensureEnabledSuperAdminRemains(tx, user.UserID); err != nil {
+				return err
+			}
+		}
 		if models.IsLoginCapableAdminRole(user.Role) {
 			var remaining int64
 			if err := tx.Model(&models.User{}).
@@ -316,7 +348,7 @@ func (s *AdminAccountService) DeleteAccount(id, currentUserID string, ctx AdminA
 			return err
 		}
 		return createAdminAccountOperationLog(tx, ctx, "delete", user.UserID, fmt.Sprintf("删除账户: %s", user.Username))
-	})
+	}, &sql.TxOptions{Isolation: sql.LevelSerializable})
 	if err != nil {
 		return err
 	}
@@ -325,6 +357,10 @@ func (s *AdminAccountService) DeleteAccount(id, currentUserID string, ctx AdminA
 }
 
 func (s *AdminAccountService) ResetPassword(id, newPassword string, ctx AdminAccountOperationContext) error {
+	if err := s.RequireSuperAdmin(ctx.UserID); err != nil {
+		return err
+	}
+
 	authService := NewAuthService(s.db)
 	if ok, message := authService.ValidatePassword(newPassword); !ok {
 		return fmt.Errorf("%w: %s", ErrAdminAccountInvalidInput, message)
@@ -336,6 +372,9 @@ func (s *AdminAccountService) ResetPassword(id, newPassword string, ctx AdminAcc
 	}
 
 	err = s.db.Transaction(func(tx *gorm.DB) error {
+		if err := requireAdminAccountSuperAdmin(tx, ctx.UserID); err != nil {
+			return err
+		}
 		var user models.User
 		if err := tx.Where("user_id = ?", id).First(&user).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -367,6 +406,9 @@ func (s *AdminAccountService) ResetPassword(id, newPassword string, ctx AdminAcc
 
 func (s *AdminAccountService) SetForcePasswordChange(id string, force bool, ctx AdminAccountOperationContext) error {
 	if err := s.db.Transaction(func(tx *gorm.DB) error {
+		if err := requireAdminAccountSuperAdmin(tx, ctx.UserID); err != nil {
+			return err
+		}
 		var user models.User
 		if err := tx.Where("user_id = ?", id).First(&user).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -388,6 +430,9 @@ func (s *AdminAccountService) SetForcePasswordChange(id string, force bool, ctx 
 
 func (s *AdminAccountService) UnlockAccount(id string, ctx AdminAccountOperationContext) error {
 	return s.db.Transaction(func(tx *gorm.DB) error {
+		if err := requireAdminAccountSuperAdmin(tx, ctx.UserID); err != nil {
+			return err
+		}
 		var user models.User
 		if err := tx.Where("user_id = ?", id).First(&user).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -409,6 +454,9 @@ func (s *AdminAccountService) UnlockAccount(id string, ctx AdminAccountOperation
 }
 
 func (s *AdminAccountService) SendVerificationEmail(id string, ctx AdminAccountOperationContext) error {
+	if err := requireAdminAccountSuperAdmin(s.db, ctx.UserID); err != nil {
+		return err
+	}
 	user, err := s.findAccount(id)
 	if err != nil {
 		return err
@@ -466,6 +514,9 @@ func revokeAdminAccountSessionsInTx(tx *gorm.DB, userID string) error {
 func (s *AdminAccountService) RevokeAllAccountSessions(id string, ctx AdminAccountOperationContext) (int64, error) {
 	returning := int64(0)
 	err := s.db.Transaction(func(tx *gorm.DB) error {
+		if err := requireAdminAccountSuperAdmin(tx, ctx.UserID); err != nil {
+			return err
+		}
 		user, err := findAdminAccountByID(tx, id)
 		if err != nil {
 			return err
@@ -485,6 +536,9 @@ func (s *AdminAccountService) RevokeAllAccountSessions(id string, ctx AdminAccou
 
 func (s *AdminAccountService) RevokeAccountSession(id, sessionID string, ctx AdminAccountOperationContext) error {
 	return s.db.Transaction(func(tx *gorm.DB) error {
+		if err := requireAdminAccountSuperAdmin(tx, ctx.UserID); err != nil {
+			return err
+		}
 		user, err := findAdminAccountByID(tx, id)
 		if err != nil {
 			return err
@@ -523,6 +577,39 @@ func findAdminAccountByID(db *gorm.DB, id string) (models.User, error) {
 		return models.User{}, err
 	}
 	return user, nil
+}
+
+func requireAdminAccountSuperAdmin(db *gorm.DB, userID string) error {
+	var user models.User
+	if err := db.Where("user_id = ?", strings.TrimSpace(userID)).First(&user).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return ErrAdminAccountForbidden
+		}
+		return err
+	}
+	if !isEnabledSuperAdmin(user) {
+		return ErrAdminAccountForbidden
+	}
+	return nil
+}
+
+func isEnabledSuperAdmin(user models.User) bool {
+	return normalizeAdminAccountRole(user) == models.UserRoleSuperAdmin &&
+		normalizeAdminAccountStatus(user.Status) == models.AdminAccountStatusEnabled &&
+		models.IsLoginCapableAdminRole(normalizeAdminAccountRole(user))
+}
+
+func ensureEnabledSuperAdminRemains(tx *gorm.DB, excludedUserID string) error {
+	var remaining int64
+	if err := tx.Model(&models.User{}).
+		Where("user_id <> ? AND (role = ? OR (role = ? AND username = ?)) AND (status = ? OR status = '')", excludedUserID, models.UserRoleSuperAdmin, models.UserRoleAdmin, "admin", models.AdminAccountStatusEnabled).
+		Count(&remaining).Error; err != nil {
+		return err
+	}
+	if remaining == 0 {
+		return ErrAdminAccountCannotRemoveLastSuperAdmin
+	}
+	return nil
 }
 
 func (s *AdminAccountService) countActiveSessionsByUser() (map[string]int64, error) {

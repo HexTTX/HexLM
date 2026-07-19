@@ -183,7 +183,7 @@ func TestAdminAccountServiceCreateUpdateDeleteWritesOperationLogs(t *testing.T) 
 		UserID:       "admin-root",
 		Username:     "root",
 		PasswordHash: "hash",
-		Role:         models.UserRoleAdmin,
+		Role:         models.UserRoleSuperAdmin,
 		Status:       models.AdminAccountStatusEnabled,
 	}).Error)
 
@@ -218,12 +218,204 @@ func TestAdminAccountServiceCreateUpdateDeleteWritesOperationLogs(t *testing.T) 
 	require.Equal(t, status, updated.Status)
 	require.Equal(t, note, updated.Note)
 
-	require.NoError(t, service.DeleteAccount(created.ID, "admin-root", AdminAccountOperationContext{UserID: "admin-root", IP: "127.0.0.1", UserAgent: "test"}))
+	require.NoError(t, service.DeleteAccount(created.ID, AdminAccountOperationContext{UserID: "admin-root", IP: "127.0.0.1", UserAgent: "test"}))
 	require.Error(t, db.Where("user_id = ?", created.ID).First(&models.User{}).Error)
 
 	var logCount int64
 	require.NoError(t, db.Model(&models.OperationLog{}).Where("module = ? AND target_id = ?", "account", created.ID).Count(&logCount).Error)
 	require.Equal(t, int64(3), logCount)
+}
+
+func TestAdminAccountServiceRejectsNonSuperAdminWriteOperations(t *testing.T) {
+	cases := []struct {
+		name   string
+		action func(service *AdminAccountService, ctx AdminAccountOperationContext) error
+	}{
+		{
+			name: "create",
+			action: func(service *AdminAccountService, ctx AdminAccountOperationContext) error {
+				_, err := service.CreateAccount(AdminAccountCreateInput{Username: "forbidden-created", Password: "Secret123", Role: models.UserRoleAdmin, Status: models.AdminAccountStatusEnabled}, ctx)
+				return err
+			},
+		},
+		{
+			name: "update",
+			action: func(service *AdminAccountService, ctx AdminAccountOperationContext) error {
+				name := "Forbidden Update"
+				_, err := service.UpdateAccount("account-target", AdminAccountUpdateInput{DisplayName: &name}, ctx)
+				return err
+			},
+		},
+		{
+			name: "delete",
+			action: func(service *AdminAccountService, ctx AdminAccountOperationContext) error {
+				return service.DeleteAccount("account-target", ctx)
+			},
+		},
+		{
+			name: "reset password",
+			action: func(service *AdminAccountService, ctx AdminAccountOperationContext) error {
+				return service.ResetPassword("account-target", "NewSecret123", ctx)
+			},
+		},
+		{
+			name: "force password change",
+			action: func(service *AdminAccountService, ctx AdminAccountOperationContext) error {
+				return service.SetForcePasswordChange("account-target", false, ctx)
+			},
+		},
+		{
+			name: "unlock",
+			action: func(service *AdminAccountService, ctx AdminAccountOperationContext) error {
+				return service.UnlockAccount("account-target", ctx)
+			},
+		},
+		{
+			name: "send verification email",
+			action: func(service *AdminAccountService, ctx AdminAccountOperationContext) error {
+				return service.SendVerificationEmail("account-target", ctx)
+			},
+		},
+		{
+			name: "revoke all sessions",
+			action: func(service *AdminAccountService, ctx AdminAccountOperationContext) error {
+				_, err := service.RevokeAllAccountSessions("account-target", ctx)
+				return err
+			},
+		},
+		{
+			name: "revoke one session",
+			action: func(service *AdminAccountService, ctx AdminAccountOperationContext) error {
+				return service.RevokeAccountSession("account-target", "session-target", ctx)
+			},
+		},
+	}
+
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			db := setupAdminAccountServiceTestDB(t)
+			service := NewAdminAccountService(db)
+			seedAdminAccountAuthorizationServiceTestData(t, db)
+
+			err := testCase.action(service, AdminAccountOperationContext{UserID: "admin-operator"})
+			require.EqualError(t, err, "admin account management requires super-admin")
+			assertAdminAccountAuthorizationServiceTargetUnchanged(t, db)
+		})
+	}
+}
+
+func TestAdminAccountServiceRejectsNonSuperAdminBeforeInputValidation(t *testing.T) {
+	db := setupAdminAccountServiceTestDB(t)
+	service := NewAdminAccountService(db)
+	seedAdminAccountAuthorizationServiceTestData(t, db)
+	ctx := AdminAccountOperationContext{UserID: "admin-operator"}
+
+	_, err := service.CreateAccount(AdminAccountCreateInput{Username: "", Password: "weak"}, ctx)
+	require.ErrorIs(t, err, ErrAdminAccountForbidden)
+
+	err = service.ResetPassword("account-target", "weak", ctx)
+	require.ErrorIs(t, err, ErrAdminAccountForbidden)
+	assertAdminAccountAuthorizationServiceTargetUnchanged(t, db)
+}
+
+func TestAdminAccountServicePreservesLastEnabledSuperAdmin(t *testing.T) {
+	db := setupAdminAccountServiceTestDB(t)
+	service := NewAdminAccountService(db)
+	require.NoError(t, db.Create(&models.User{
+		UserID: "admin-root", Username: "root", PasswordHash: "root-hash", Role: models.UserRoleSuperAdmin, Status: models.AdminAccountStatusEnabled,
+	}).Error)
+
+	role := models.UserRoleAdmin
+	_, err := service.UpdateAccount("admin-root", AdminAccountUpdateInput{Role: &role}, AdminAccountOperationContext{UserID: "admin-root"})
+	require.EqualError(t, err, "cannot remove last enabled super-admin")
+
+	status := models.AdminAccountStatusDisabled
+	_, err = service.UpdateAccount("admin-root", AdminAccountUpdateInput{Status: &status}, AdminAccountOperationContext{UserID: "admin-root"})
+	require.EqualError(t, err, "cannot remove last enabled super-admin")
+
+	var stored models.User
+	require.NoError(t, db.Where("user_id = ?", "admin-root").First(&stored).Error)
+	require.Equal(t, models.UserRoleSuperAdmin, stored.Role)
+	require.Equal(t, models.AdminAccountStatusEnabled, stored.Status)
+
+	var logCount int64
+	require.NoError(t, db.Model(&models.OperationLog{}).Where("module = ?", "account").Count(&logCount).Error)
+	require.Zero(t, logCount)
+}
+
+func TestAdminAccountServicePreservesLegacyRootSuperAdmin(t *testing.T) {
+	db := setupAdminAccountServiceTestDB(t)
+	service := NewAdminAccountService(db)
+	require.NoError(t, db.Create(&models.User{
+		UserID: "legacy-root", Username: "admin", PasswordHash: "root-hash", Role: models.UserRoleAdmin, Status: models.AdminAccountStatusEnabled,
+	}).Error)
+
+	disabled := models.AdminAccountStatusDisabled
+	_, err := service.UpdateAccount("legacy-root", AdminAccountUpdateInput{Status: &disabled}, AdminAccountOperationContext{UserID: "legacy-root"})
+	require.ErrorIs(t, err, ErrAdminAccountCannotRemoveLastSuperAdmin)
+
+	var stored models.User
+	require.NoError(t, db.Where("user_id = ?", "legacy-root").First(&stored).Error)
+	require.Equal(t, models.AdminAccountStatusEnabled, stored.Status)
+}
+
+func TestAdminAccountServiceRequireSuperAdminUsesPersistedStatus(t *testing.T) {
+	db := setupAdminAccountServiceTestDB(t)
+	service := NewAdminAccountService(db)
+	require.NoError(t, db.Create(&[]models.User{
+		{UserID: "super-disabled", Username: "disabled", PasswordHash: "hash", Role: models.UserRoleSuperAdmin, Status: models.AdminAccountStatusDisabled},
+		{UserID: "super-locked", Username: "locked", PasswordHash: "hash", Role: models.UserRoleSuperAdmin, Status: models.AdminAccountStatusLocked},
+		{UserID: "legacy-root", Username: "admin", PasswordHash: "hash", Role: models.UserRoleAdmin, Status: models.AdminAccountStatusEnabled},
+	}).Error)
+
+	require.ErrorIs(t, service.RequireSuperAdmin("super-disabled"), ErrAdminAccountForbidden)
+	require.ErrorIs(t, service.RequireSuperAdmin("super-locked"), ErrAdminAccountForbidden)
+	require.NoError(t, service.RequireSuperAdmin("legacy-root"))
+}
+
+func TestAdminAccountServicePreventsSelfDeleteUsingOperationContext(t *testing.T) {
+	db := setupAdminAccountServiceTestDB(t)
+	service := NewAdminAccountService(db)
+	require.NoError(t, db.Create(&[]models.User{
+		{UserID: "admin-root", Username: "root", PasswordHash: "root-hash", Role: models.UserRoleSuperAdmin, Status: models.AdminAccountStatusEnabled},
+		{UserID: "admin-other", Username: "other", PasswordHash: "other-hash", Role: models.UserRoleSuperAdmin, Status: models.AdminAccountStatusEnabled},
+	}).Error)
+
+	err := service.DeleteAccount("admin-root", AdminAccountOperationContext{UserID: "admin-root"})
+	require.ErrorIs(t, err, ErrAdminAccountCannotDeleteSelf)
+
+	var root models.User
+	require.NoError(t, db.Where("user_id = ?", "admin-root").First(&root).Error)
+}
+
+func seedAdminAccountAuthorizationServiceTestData(t *testing.T, db *gorm.DB) {
+	t.Helper()
+	require.NoError(t, db.Create(&[]models.User{
+		{UserID: "admin-operator", Username: "operator", PasswordHash: "operator-hash", Role: models.UserRoleAdmin, Status: models.AdminAccountStatusEnabled},
+		{UserID: "account-target", Username: "target", Email: "target@example.test", PasswordHash: "target-hash", Role: models.UserRoleSuperAdmin, Status: models.AdminAccountStatusLocked, ForcePasswordChange: true, FailedLoginCount: 3, LockedReason: "manual"},
+	}).Error)
+	require.NoError(t, db.Create(&models.Session{
+		SessionID: "session-target", AppID: models.AdminConsoleAppID, UserID: "account-target", SessionToken: "session-target-token", Status: models.SessionStatusOnline, LastHeartbeatAt: time.Now(),
+	}).Error)
+}
+
+func assertAdminAccountAuthorizationServiceTargetUnchanged(t *testing.T, db *gorm.DB) {
+	t.Helper()
+	var target models.User
+	require.NoError(t, db.Where("user_id = ?", "account-target").First(&target).Error)
+	require.Equal(t, "target-hash", target.PasswordHash)
+	require.Equal(t, models.UserRoleSuperAdmin, target.Role)
+	require.Equal(t, models.AdminAccountStatusLocked, target.Status)
+	require.True(t, target.ForcePasswordChange)
+	require.Equal(t, 3, target.FailedLoginCount)
+
+	var session models.Session
+	require.NoError(t, db.Where("session_id = ?", "session-target").First(&session).Error)
+	require.Equal(t, models.SessionStatusOnline, session.Status)
+
+	var logCount int64
+	require.NoError(t, db.Model(&models.OperationLog{}).Where("module = ?", "account").Count(&logCount).Error)
+	require.Zero(t, logCount)
 }
 
 func TestAdminAccountServiceListAccountAuditLogsFiltersTargetAccount(t *testing.T) {
@@ -294,6 +486,9 @@ func TestAdminAccountServiceListAccountAuditLogsFiltersTargetAccount(t *testing.
 func TestAdminAccountServiceRejectsWeakAccountPasswords(t *testing.T) {
 	db := setupAdminAccountServiceTestDB(t)
 	service := NewAdminAccountService(db)
+	require.NoError(t, db.Create(&models.User{
+		UserID: "admin-root", Username: "root", PasswordHash: "root-hash", Role: models.UserRoleSuperAdmin, Status: models.AdminAccountStatusEnabled,
+	}).Error)
 
 	_, err := service.CreateAccount(AdminAccountCreateInput{
 		Username: "weak-operator",
@@ -322,22 +517,17 @@ func TestAdminAccountServiceDeleteAccountProtections(t *testing.T) {
 	service := NewAdminAccountService(db)
 
 	require.NoError(t, db.Create(&[]models.User{
+		{UserID: "admin-root", Username: "root", PasswordHash: "hash", Role: models.UserRoleSuperAdmin, Status: models.AdminAccountStatusEnabled},
 		{UserID: "admin-one", Username: "one", PasswordHash: "hash", Role: models.UserRoleAdmin, Status: models.AdminAccountStatusEnabled},
 		{UserID: "audit-one", Username: "audit", PasswordHash: "hash", Role: models.UserRoleAuditor, Status: models.AdminAccountStatusEnabled},
 	}).Error)
 
-	err := service.DeleteAccount("admin-one", "admin-one", AdminAccountOperationContext{UserID: "admin-one"})
+	err := service.DeleteAccount("admin-root", AdminAccountOperationContext{UserID: "admin-root"})
 	require.ErrorIs(t, err, ErrAdminAccountCannotDeleteSelf)
 
-	err = service.DeleteAccount("admin-one", "other-admin", AdminAccountOperationContext{UserID: "other-admin"})
-	require.ErrorIs(t, err, ErrAdminAccountCannotDeleteLastAdmin)
+	require.NoError(t, service.DeleteAccount("admin-one", AdminAccountOperationContext{UserID: "admin-root"}))
 
-	require.NoError(t, db.Create(&models.User{
-		UserID: "admin-two", Username: "two", PasswordHash: "hash", Role: models.UserRoleAdmin, Status: models.AdminAccountStatusEnabled,
-	}).Error)
-	require.NoError(t, service.DeleteAccount("admin-one", "admin-two", AdminAccountOperationContext{UserID: "admin-two"}))
-
-	err = service.DeleteAccount("missing", "admin-two", AdminAccountOperationContext{UserID: "admin-two"})
+	err = service.DeleteAccount("missing", AdminAccountOperationContext{UserID: "admin-root"})
 	require.True(t, errors.Is(err, ErrAdminAccountNotFound))
 }
 
@@ -345,6 +535,13 @@ func TestAdminAccountServiceSecurityActions(t *testing.T) {
 	db := setupAdminAccountServiceTestDB(t)
 	service := NewAdminAccountService(db)
 
+	require.NoError(t, db.Create(&models.User{
+		UserID:       "admin-root",
+		Username:     "root",
+		PasswordHash: "hash",
+		Role:         models.UserRoleSuperAdmin,
+		Status:       models.AdminAccountStatusEnabled,
+	}).Error)
 	require.NoError(t, db.Create(&models.User{
 		UserID:              "admin-security",
 		Username:            "security",
@@ -381,6 +578,13 @@ func TestAdminAccountServiceSendVerificationEmailReturnsExplicitStatus(t *testin
 	service := NewAdminAccountService(db)
 
 	require.NoError(t, db.Create(&models.User{
+		UserID:       "admin-root",
+		Username:     "root",
+		PasswordHash: "hash",
+		Role:         models.UserRoleSuperAdmin,
+		Status:       models.AdminAccountStatusEnabled,
+	}).Error)
+	require.NoError(t, db.Create(&models.User{
 		UserID:       "admin-no-email",
 		Username:     "no_email",
 		PasswordHash: "hash",
@@ -405,6 +609,13 @@ func TestAdminAccountServiceAccountSessions(t *testing.T) {
 	service := NewAdminAccountService(db)
 	now := time.Date(2026, 7, 6, 2, 0, 0, 0, time.UTC)
 
+	require.NoError(t, db.Create(&models.User{
+		UserID:       "admin-root",
+		Username:     "root",
+		PasswordHash: "hash",
+		Role:         models.UserRoleSuperAdmin,
+		Status:       models.AdminAccountStatusEnabled,
+	}).Error)
 	require.NoError(t, db.Create(&models.User{
 		UserID:       "admin-sessions",
 		Username:     "sessions",
@@ -490,7 +701,7 @@ func TestAdminAccountServiceSecurityChangesRevokeAdminSessions(t *testing.T) {
 
 	require.NoError(t, db.Model(&adminSession).Update("status", models.SessionStatusOnline).Error)
 	cache.deleted = nil
-	require.NoError(t, service.DeleteAccount("admin-security-revoke", "admin-root", AdminAccountOperationContext{UserID: "admin-root"}))
+	require.NoError(t, service.DeleteAccount("admin-security-revoke", AdminAccountOperationContext{UserID: "admin-root"}))
 	var remainingSessions int64
 	require.NoError(t, db.Model(&models.Session{}).Where("app_id = ? AND user_id = ?", models.AdminConsoleAppID, "admin-security-revoke").Count(&remainingSessions).Error)
 	require.Zero(t, remainingSessions)
