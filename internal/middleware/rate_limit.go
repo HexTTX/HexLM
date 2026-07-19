@@ -262,9 +262,20 @@ func GlobalRateLimitMiddleware(interval time.Duration, burst int) gin.HandlerFun
 	})
 }
 
+// GlobalRateLimitMiddlewareWithHTTPStatus uses the global limiter but returns HTTP 429 when it rejects a request.
+func GlobalRateLimitMiddlewareWithHTTPStatus(interval time.Duration, burst int) gin.HandlerFunc {
+	return globalRateLimitMiddleware(func(*gin.Context) (time.Duration, int) {
+		return interval, burst
+	}, kit.RateLimitedWithHTTPStatus)
+}
+
 // GlobalRateLimitMiddlewareWithResolver applies a request-specific rate limit
 // while preserving the global limiter's fail-closed behavior.
 func GlobalRateLimitMiddlewareWithResolver(resolve func(*gin.Context) (time.Duration, int)) gin.HandlerFunc {
+	return globalRateLimitMiddleware(resolve, kit.RateLimitedWithMessage)
+}
+
+func globalRateLimitMiddleware(resolve func(*gin.Context) (time.Duration, int), reject func(*gin.Context, string)) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		interval, burst := resolve(c)
 		// 路由显式声明不限流（参数无效）时放行
@@ -278,7 +289,7 @@ func GlobalRateLimitMiddlewareWithResolver(resolve func(*gin.Context) (time.Dura
 			kit.Logger.Error("全局限流器未初始化，拒绝请求",
 				zap.String("path", c.FullPath()),
 				zap.String("ip", c.ClientIP()))
-			kit.RateLimitedWithMessage(c, "限流服务未就绪")
+			reject(c, "限流服务未就绪")
 			c.Abort()
 			return
 		}
@@ -289,7 +300,7 @@ func GlobalRateLimitMiddlewareWithResolver(resolve func(*gin.Context) (time.Dura
 				zap.String("path", c.FullPath()),
 				zap.String("ip", c.ClientIP()),
 				zap.Error(err))
-			kit.RateLimitedWithMessage(c, "限流检查失败")
+			reject(c, "限流检查失败")
 			c.Abort()
 			return
 		}
@@ -309,7 +320,7 @@ func GlobalRateLimitMiddlewareWithResolver(resolve func(*gin.Context) (time.Dura
 				alert.Field{Key: "ip", Value: ip},
 				alert.Field{Key: "path", Value: c.FullPath()},
 			)
-			kit.RateLimited(c)
+			reject(c, kit.GetErrorMessage(kit.CodeRateLimited))
 			c.Abort()
 			return
 		}

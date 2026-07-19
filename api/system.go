@@ -174,6 +174,12 @@ type Incident struct {
 	Time   string `json:"time"`
 }
 
+type AgentPortalServiceStatus struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Status string `json:"status"`
+}
+
 // GetSystemStatus 获取系统状态（兼容旧接口）
 func GetSystemStatus(c *gin.Context) {
 	// 获取服务状态
@@ -198,9 +204,27 @@ func GetSystemMetrics(c *gin.Context) {
 	writeSystemMetrics(c, true)
 }
 
-// GetAgentSystemMetrics returns the host and database metrics available to agents.
+func agentPortalServices() []AgentPortalServiceStatus {
+	return []AgentPortalServiceStatus{{
+		ID:     "agent_portal",
+		Name:   "代理门户",
+		Status: "operational",
+	}}
+}
+
+// GetAgentSystemStatus returns only the authenticated agent portal availability.
+func GetAgentSystemStatus(c *gin.Context) {
+	c.JSON(http.StatusOK, gin.H{"services": agentPortalServices()})
+}
+
+// GetAgentSystemMetrics preserves the endpoint while withholding infrastructure metrics.
 func GetAgentSystemMetrics(c *gin.Context) {
-	writeSystemMetrics(c, false)
+	c.JSON(http.StatusOK, gin.H{"metrics": []SystemMetric{}})
+}
+
+// GetAgentSystemServices returns only the authenticated agent portal availability.
+func GetAgentSystemServices(c *gin.Context) {
+	c.JSON(http.StatusOK, gin.H{"services": agentPortalServices()})
 }
 
 func writeSystemMetrics(c *gin.Context, includeHeartbeatDiagnostics bool) {

@@ -39,10 +39,10 @@ interface RawServiceStatus {
     id: string;
     name: string;
     status: OverallStatusKey;
-    latency: number;
-    uptime: string;
-    uptime_seconds: number;
-    start_time: string;
+    latency?: number;
+    uptime?: string;
+    uptime_seconds?: number;
+    start_time?: string;
 }
 
 interface ServiceStatus extends RawServiceStatus {
@@ -247,6 +247,12 @@ const formattedTime = computed(() => {
 
 // 加载系统指标（高频）
 const loadMetrics = async (): Promise<boolean> => {
+    if (isAgent.value) {
+        metrics.value = [];
+        metricsLoadError.value = '';
+        return true;
+    }
+
     loadingMetrics.value = true;
     try {
         const res = await api.get<MetricsResponse>(`${apiBase.value}/metrics`);
@@ -280,8 +286,10 @@ const loadServices = async (): Promise<boolean> => {
                 icon: serviceIcons[s.id] || Server
             }));
         }
-        if (res.data.incidents) {
+        if (!isAgent.value && res.data.incidents) {
             recentIncidents.value = res.data.incidents;
+        } else if (isAgent.value) {
+            recentIncidents.value = [];
         }
         servicesLoadError.value = '';
         lastUpdated.value = new Date();
@@ -299,7 +307,9 @@ const loadServices = async (): Promise<boolean> => {
 const refreshAll = async () => {
     isRefreshing.value = true;
     try {
-        const results = await Promise.all([loadMetrics(), loadServices()]);
+        const requests = [loadServices()];
+        if (!isAgent.value) requests.unshift(loadMetrics());
+        const results = await Promise.all(requests);
         const successCount = results.filter(Boolean).length;
 
         if (successCount === results.length) {
@@ -337,14 +347,14 @@ const overallStatus = computed<OverallStatusKey>(() => {
 // 平均延迟
 const avgLatency = computed(() => {
     if (services.value.length === 0) return 0;
-    const total = services.value.reduce((sum, s) => sum + s.latency, 0);
+    const total = services.value.reduce((sum, s) => sum + (s.latency ?? 0), 0);
     return Math.round(total / services.value.length);
 });
 
 // 平均运行时间
 const avgUptime = computed(() => {
     if (services.value.length === 0) return 0;
-    const total = services.value.reduce((sum, s) => sum + s.uptime_seconds, 0);
+    const total = services.value.reduce((sum, s) => sum + (s.uptime_seconds ?? 0), 0);
     return Math.round(total / services.value.length);
 });
 
@@ -386,10 +396,11 @@ const startTimers = () => {
 
     const mode = currentMode.value;
 
-    // 启动 Metrics 定时器
-    metricsTimer.value = window.setInterval(() => {
-        if (!isRefreshing.value) loadMetrics();
-    }, mode.metricsInterval);
+    if (!isAgent.value) {
+        metricsTimer.value = window.setInterval(() => {
+            if (!isRefreshing.value) loadMetrics();
+        }, mode.metricsInterval);
+    }
 
     // 启动 Services 定时器
     servicesTimer.value = window.setInterval(() => {
@@ -414,7 +425,10 @@ watch(selectedMode, (newMode) => {
     startTimers();
     const mode = refreshModes.find(m => m.value === newMode);
     if (mode) {
-        toast.show(`已切换至${mode.label}，指标 ${mode.metricsInterval / 1000}s / 服务 ${mode.servicesInterval / 1000}s`, mode.toastType);
+        const detail = isAgent.value
+            ? `服务 ${mode.servicesInterval / 1000}s`
+            : `指标 ${mode.metricsInterval / 1000}s / 服务 ${mode.servicesInterval / 1000}s`;
+        toast.show(`已切换至${mode.label}，${detail}`, mode.toastType);
     }
 });
 
@@ -430,8 +444,9 @@ watch(overallStatus, (status, previousStatus) => {
 });
 
 onMounted(async () => {
-    // 初始加载
-    await Promise.all([loadMetrics(), loadServices(), hydrateCurrentUserEmail()]);
+    const initialLoads = [loadServices(), hydrateCurrentUserEmail()];
+    if (!isAgent.value) initialLoads.unshift(loadMetrics());
+    await Promise.all(initialLoads);
     // 启动定时器
     startTimers();
     // 初始化状态显示
@@ -449,7 +464,7 @@ onUnmounted(() => {
         <Teleport to="#page-header-actions" defer>
             <div data-testid="system-status-header-actions" class="grid w-full grid-cols-[minmax(0,1fr)_auto] gap-2 md:flex md:w-auto md:items-center">
             <!-- 刷新模式选择 -->
-            <Select v-model="selectedMode">
+            <Select v-if="!isAgent" v-model="selectedMode">
                 <SelectTrigger class="h-8 w-full text-xs bg-background/50 border-muted hover:border-primary/50 hover:bg-background/80 transition-all md:w-32">
                     <div class="flex items-center">
                         <span :class="cn('w-2 h-2 rounded-full mr-2', currentMode.dotClass)"></span>
@@ -562,21 +577,21 @@ onUnmounted(() => {
                                 class="w-4 h-4 text-muted-foreground transition-transform duration-300 md:hidden"
                             />
                         </div>
-                        <div data-testid="system-services-mobile-summary" class="grid grid-cols-3 gap-2 text-xs md:hidden">
+                        <div data-testid="system-services-mobile-summary" :class="['grid gap-2 text-xs md:hidden', isAgent ? 'grid-cols-1' : 'grid-cols-3']">
                             <div data-testid="system-services-mobile-services" class="flex items-center justify-between rounded-md bg-background/70 px-2 py-1.5">
                                 <p class="text-muted-foreground">服务</p>
                                 <p class="font-medium">{{ services.length }} 个</p>
                             </div>
-                            <div data-testid="system-services-mobile-latency" class="flex items-center justify-between rounded-md bg-background/70 px-2 py-1.5">
+                            <div v-if="!isAgent" data-testid="system-services-mobile-latency" class="flex items-center justify-between rounded-md bg-background/70 px-2 py-1.5">
                                 <p class="text-muted-foreground">延迟</p>
                                 <p class="font-medium">{{ avgLatency }}ms</p>
                             </div>
-                            <div data-testid="system-services-mobile-uptime" class="flex items-center justify-between rounded-md bg-background/70 px-2 py-1.5">
+                            <div v-if="!isAgent" data-testid="system-services-mobile-uptime" class="flex items-center justify-between rounded-md bg-background/70 px-2 py-1.5">
                                 <p class="text-muted-foreground">运行</p>
                                 <p data-testid="system-services-mobile-uptime-value" class="font-medium">{{ formatCompactServiceUptime(avgUptime) }}</p>
                             </div>
                         </div>
-                        <div data-testid="system-services-desktop-summary" class="hidden items-center space-x-3 text-xs text-muted-foreground md:flex">
+                        <div v-if="!isAgent" data-testid="system-services-desktop-summary" class="hidden items-center space-x-3 text-xs text-muted-foreground md:flex">
                             <span>平均:</span>
                             <div class="flex items-center space-x-1">
                                 <Activity class="w-3.5 h-3.5" />
@@ -616,8 +631,7 @@ onUnmounted(() => {
                                             </div>
                                             <component :is="statusConfig[service.status]?.icon || CheckCircle" :class="cn('w-4 h-4', statusConfig[service.status]?.color || 'text-green-500')" />
                                         </div>
-                                        <!-- 延迟 + 心跳指示 -->
-                                        <div class="flex items-center justify-between text-xs text-muted-foreground mb-1.5">
+                                        <div v-if="!isAgent" class="flex items-center justify-between text-xs text-muted-foreground mb-1.5">
                                             <div class="flex items-center space-x-1.5">
                                                 <span>延迟: {{ service.latency }}ms</span>
                                                 <span
@@ -628,14 +642,13 @@ onUnmounted(() => {
                                                 {{ servicePulseConfig[service.status]?.text || '状态未知' }}
                                             </span>
                                         </div>
-                                        <!-- 运行时间 -->
-                                        <div class="text-xs text-muted-foreground">
-                                            {{ formatServiceUptime(service.uptime_seconds) }}
+                                        <div v-if="!isAgent" class="text-xs text-muted-foreground">
+                                            {{ formatServiceUptime(service.uptime_seconds ?? 0) }}
                                         </div>
                                     </div>
                                 </TooltipTrigger>
-                                <TooltipContent side="bottom" class="text-xs">
-                                    <p>启动时间: {{ formatDateTime(service.start_time) }}</p>
+                                <TooltipContent v-if="!isAgent" side="bottom" class="text-xs">
+                                    <p>启动时间: {{ formatDateTime(service.start_time || '') }}</p>
                                 </TooltipContent>
                             </Tooltip>
                         </div>
@@ -648,7 +661,7 @@ onUnmounted(() => {
         </Card>
 
         <!-- 系统指标 -->
-        <Card class="shadow-none border-muted">
+        <Card v-if="!isAgent" class="shadow-none border-muted">
             <CardContent class="p-4">
                 <h3 class="font-bold mb-4 flex items-center">
                     <Cpu class="w-4 h-4 mr-2 text-primary" /> 系统指标
@@ -686,7 +699,7 @@ onUnmounted(() => {
         </Card>
 
         <!-- 最近事件 -->
-        <Card class="shadow-none border-muted">
+        <Card v-if="!isAgent" class="shadow-none border-muted">
             <CardContent class="p-4">
                 <h3 class="font-bold mb-4 flex items-center">
                     <AlertTriangle class="w-4 h-4 mr-2 text-primary" /> 最近事件

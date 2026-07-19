@@ -82,25 +82,11 @@ func TestGetSystemMetricsIncludesDatabaseRuntimeSnapshot(t *testing.T) {
 	require.Contains(t, body, "sqlite_write_admission")
 }
 
-func TestGetAgentSystemMetricsOmitsHeartbeatDiagnostics(t *testing.T) {
-	oldDB := core.DB
-	db, err := gorm.Open(sqlite.Open("file:agent-system-runtime-stats?mode=memory&cache=shared"), &gorm.Config{})
-	require.NoError(t, err)
-	sqlDB, err := db.DB()
-	require.NoError(t, err)
-	core.DB = db
-	t.Cleanup(func() {
-		core.DB = oldDB
-		require.NoError(t, sqlDB.Close())
-	})
-
+func TestGetAgentSystemMetricsReturnsAnEmptyMetricSet(t *testing.T) {
 	response := invokeJSONHandler(t, GetAgentSystemMetrics, http.MethodGet, "/api/v1/agent/system/metrics", nil, nil)
 	require.Equal(t, http.StatusOK, response.Code)
 
-	body := decodeJSONBody(t, response)
-	database, ok := body["database"].(map[string]interface{})
-	require.True(t, ok)
-	require.Equal(t, true, database["available"])
-	require.NotContains(t, body, "heartbeat_diagnostics")
-	require.NotContains(t, body, "sqlite_write_admission")
+	require.Equal(t, map[string]any{
+		"metrics": []any{},
+	}, decodeJSONBody(t, response))
 }

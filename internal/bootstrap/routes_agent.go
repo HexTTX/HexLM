@@ -56,8 +56,10 @@ func registerAgentRoutes(r *gin.Engine) {
 	agentAPI.GET("/balance/stats", api.GetAgentBalanceStats)
 	agentAPI.GET("/balance/records", api.GetAgentBalanceRecords)
 
-	// 系统状态（只读）
-	agentAPI.GET("/system/status", api.GetSystemStatus)
-	agentAPI.GET("/system/metrics", api.GetAgentSystemMetrics)
-	agentAPI.GET("/system/services", api.GetSystemServices)
+	// 代理诊断仅暴露门户可用性，并以独立限流器保护枚举边界。
+	agentSystem := agentAPI.Group("/system")
+	agentSystem.Use(middleware.GlobalRateLimitMiddlewareWithHTTPStatus(10*time.Second, 6))
+	agentSystem.GET("/status", api.GetAgentSystemStatus)
+	agentSystem.GET("/metrics", api.GetAgentSystemMetrics)
+	agentSystem.GET("/services", api.GetAgentSystemServices)
 }

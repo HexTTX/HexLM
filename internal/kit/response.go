@@ -522,6 +522,15 @@ func RateLimitedWithMessage(c *gin.Context, message string) {
 	BusinessError(c, CodeRateLimited, message)
 }
 
+// RateLimitedWithHTTPStatus returns a semantic HTTP 429 while preserving the business error body.
+func RateLimitedWithHTTPStatus(c *gin.Context, message string) {
+	message = renderBusinessErrorMessage(c, CodeRateLimited, message)
+	c.JSON(http.StatusTooManyRequests, BusinessResponse{
+		Code:    CodeRateLimited,
+		Message: message,
+	})
+}
+
 // VersionNotExist 版本不存在
 func VersionNotExist(c *gin.Context) {
 	BusinessError(c, CodeVersionNotExist, GetErrorMessage(CodeVersionNotExist))

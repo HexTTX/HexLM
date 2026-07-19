@@ -114,10 +114,17 @@ function setupUser(role: 'admin' | 'agent' = 'admin') {
 
 function mockSystemResponses() {
   mockedApiGet.mockImplementation((url: string) => {
-    if (url === '/system/metrics' || url === '/agent/system/metrics') {
+    if (url === '/system/metrics') {
       return Promise.resolve({ data: { metrics: metrics.map(item => ({ ...item })) } })
     }
-    if (url === '/system/services' || url === '/agent/system/services') {
+    if (url === '/agent/system/services') {
+      return Promise.resolve({
+        data: {
+          services: [{ id: 'agent_portal', name: '代理门户', status: 'operational' }]
+        }
+      })
+    }
+    if (url === '/system/services') {
       return Promise.resolve({
         data: {
           services: services.map(item => ({ ...item })),
@@ -298,15 +305,18 @@ describe('SystemStatus', () => {
     expect(routerMocks.push).toHaveBeenCalledWith('/login')
   })
 
-  it('uses agent endpoints and hides security config for agents', async () => {
+  it('limits agents to the portal availability view', async () => {
     setupUser('agent')
     const wrapper = await mountSystemStatus()
 
-    expect(mockedApiGet).toHaveBeenCalledWith('/agent/system/metrics')
     expect(mockedApiGet).toHaveBeenCalledWith('/agent/system/services')
+    expect(mockedApiGet).not.toHaveBeenCalledWith('/agent/system/metrics')
     expect(mockedApiGet).not.toHaveBeenCalledWith('system/security')
     expect(wrapper.text()).toContain('服务状态')
-    expect(wrapper.text()).toContain('系统指标')
+    expect(wrapper.text()).toContain('代理门户')
+    expect(wrapper.text()).not.toContain('系统指标')
+    expect(wrapper.text()).not.toContain('CPU')
+    expect(wrapper.text()).not.toContain('数据库延迟升高')
     expect(wrapper.text()).not.toContain('安全配置')
   })
 
