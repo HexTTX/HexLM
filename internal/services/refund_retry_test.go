@@ -40,8 +40,19 @@ func setupRefundRetryTestDB(t *testing.T) *gorm.DB {
 		&models.Order{},
 		&models.OrderAuditLog{},
 		&models.PaymentChannel{},
+		&models.App{},
 	))
+	createRefundRetryTestApp(t, db, models.App{
+		AppID:  "app-refund",
+		UserID: "admin-refund",
+		Name:   "Refund Test App",
+	})
 	return db
+}
+
+func createRefundRetryTestApp(t *testing.T, db *gorm.DB, app models.App) {
+	t.Helper()
+	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&app).Error)
 }
 
 func TestRefundRetryServiceProcessRefundRetriesEmptyQueue(t *testing.T) {
@@ -289,7 +300,7 @@ func TestRefundRetryServiceGetPaymentProviderNotFound(t *testing.T) {
 	db := setupRefundRetryTestDB(t)
 	service := NewRefundRetryService(db)
 
-	_, err := service.getPaymentProvider("missing-channel")
+	_, err := service.getPaymentProviderForApp("app-refund", "missing-channel")
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "payment channel not found: missing-channel")
 }
@@ -306,7 +317,7 @@ func TestRefundRetryServiceGetPaymentProviderRequiresActiveChannel(t *testing.T)
 		UserID: "admin-refund",
 	}).Error)
 
-	_, err := service.getPaymentProvider("alipay")
+	_, err := service.getPaymentProviderForApp("app-refund", "alipay")
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "payment channel not found: alipay")
 }
@@ -323,7 +334,7 @@ func TestRefundRetryServiceGetPaymentProviderRejectsUnsupportedChannel(t *testin
 		UserID: "admin-refund",
 	}).Error)
 
-	_, err := service.getPaymentProvider("manual")
+	_, err := service.getPaymentProviderForApp("app-refund", "manual")
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "unsupported payment channel: manual")
 }
@@ -342,9 +353,131 @@ func TestRefundRetryServiceGetPaymentProviderParsesAlipayConfig(t *testing.T) {
 		UserID: "admin-refund",
 	}).Error)
 
-	provider, err := service.getPaymentProvider("alipay")
+	provider, err := service.getPaymentProviderForApp("app-refund", "alipay")
 	require.NoError(t, err)
 	require.Equal(t, "alipay", provider.Code())
+}
+
+func TestFUL014PaymentProviderSelectionUsesOrderAppOwner(t *testing.T) {
+	db := setupRefundRetryTestDB(t)
+	service := NewRefundRetryService(db)
+	privateKey, publicKey := refundRetryTestRSAKeys(t)
+
+	createRefundRetryTestApp(t, db, models.App{
+		AppID:  "app-foreign",
+		UserID: "admin-foreign",
+		Name:   "Foreign App",
+	})
+	require.NoError(t, db.Create(&models.PaymentChannel{
+		ID:     "a-foreign-alipay",
+		Name:   "Foreign Invalid Alipay",
+		Code:   "alipay",
+		Type:   "online",
+		Status: models.PaymentChannelStatusActive,
+		Config: `{"app_id":"foreign-only"}`,
+		UserID: "admin-foreign",
+	}).Error)
+	require.NoError(t, db.Create(&models.PaymentChannel{
+		ID:     "z-owner-alipay",
+		Name:   "Owner Alipay",
+		Code:   "alipay",
+		Type:   "online",
+		Status: models.PaymentChannelStatusActive,
+		Config: `{"app_id":"app-refund","private_key":` + quoteJSON(privateKey) + `,"public_key":` + quoteJSON(publicKey) + `}`,
+		UserID: "admin-refund",
+	}).Error)
+
+	provider, err := service.getPaymentProviderForApp("app-refund", "alipay")
+
+	require.NoError(t, err)
+	require.Equal(t, "alipay", provider.Code())
+}
+
+func TestFUL014PaymentProviderSelectionRejectsMissingApplication(t *testing.T) {
+	db := setupRefundRetryTestDB(t)
+	service := NewRefundRetryService(db)
+
+	_, err := service.getPaymentProviderForApp("missing-app", "alipay")
+
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "refund application not found: missing-app")
+}
+
+func TestFUL014PaymentProviderSelectionDoesNotFallbackToForeignChannel(t *testing.T) {
+	db := setupRefundRetryTestDB(t)
+	service := NewRefundRetryService(db)
+	privateKey, publicKey := refundRetryTestRSAKeys(t)
+
+	createRefundRetryTestApp(t, db, models.App{
+		AppID:  "app-foreign",
+		UserID: "admin-foreign",
+		Name:   "Foreign App",
+	})
+	require.NoError(t, db.Create(&models.PaymentChannel{
+		ID:     "foreign-valid-alipay",
+		Name:   "Foreign Valid Alipay",
+		Code:   "alipay",
+		Type:   "online",
+		Status: models.PaymentChannelStatusActive,
+		Config: `{"app_id":"foreign-only","private_key":` + quoteJSON(privateKey) + `,"public_key":` + quoteJSON(publicKey) + `}`,
+		UserID: "admin-foreign",
+	}).Error)
+
+	_, err := service.getPaymentProviderForApp("app-refund", "alipay")
+
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "payment channel not found: alipay")
+}
+
+func TestFUL014RetryRefundRejectsForeignChannelAndSchedulesRetry(t *testing.T) {
+	db := setupRefundRetryTestDB(t)
+	service := NewRefundRetryService(db)
+	nextRetry := time.Now().Add(-time.Minute)
+	order := models.Order{
+		OrderID:       "order-ful014",
+		OrderNo:       "ORD-FUL014",
+		AppID:         "app-refund",
+		Status:        models.OrderStatusRefunding,
+		PaymentMethod: "manual",
+	}
+	refund := models.Refund{
+		RefundID:     "refund-ful014",
+		OrderID:      order.OrderID,
+		OrderNo:      order.OrderNo,
+		AppID:        order.AppID,
+		RefundNo:     "REF-FUL014",
+		RefundAmount: 10,
+		Status:       models.RefundStatusFailed,
+		RetryCount:   0,
+		MaxRetry:     3,
+		NextRetryAt:  &nextRetry,
+	}
+
+	createRefundRetryTestApp(t, db, models.App{
+		AppID:  "app-foreign",
+		UserID: "admin-foreign",
+		Name:   "Foreign App",
+	})
+	require.NoError(t, db.Create(&models.PaymentChannel{
+		ID:     "foreign-manual",
+		Name:   "Foreign Manual",
+		Code:   "manual",
+		Type:   "offline",
+		Status: models.PaymentChannelStatusActive,
+		UserID: "admin-foreign",
+	}).Error)
+	require.NoError(t, db.Create(&order).Error)
+	require.NoError(t, db.Create(&refund).Error)
+
+	require.NoError(t, service.ProcessRefundRetries())
+
+	var stored models.Refund
+	require.NoError(t, db.Where("refund_id = ?", refund.RefundID).First(&stored).Error)
+	require.Equal(t, models.RefundStatusFailed, stored.Status)
+	require.Equal(t, 1, stored.RetryCount)
+	require.Contains(t, stored.LastError, "provider not found: payment channel not found: manual")
+	require.NotNil(t, stored.NextRetryAt)
+	require.True(t, stored.NextRetryAt.After(time.Now()))
 }
 
 func TestRefundRetryServiceGetPaymentProviderParsesWxpayAlias(t *testing.T) {
@@ -361,7 +494,7 @@ func TestRefundRetryServiceGetPaymentProviderParsesWxpayAlias(t *testing.T) {
 		UserID: "admin-refund",
 	}).Error)
 
-	provider, err := service.getPaymentProvider("wechat")
+	provider, err := service.getPaymentProviderForApp("app-refund", "wechat")
 	require.NoError(t, err)
 	require.Equal(t, "wxpay", provider.Code())
 }
@@ -378,12 +511,12 @@ func TestRefundRetryServiceGetPaymentProviderRejectsMissingAndInvalidConfig(t *t
 		UserID: "admin-refund",
 	}).Error)
 
-	_, err := service.getPaymentProvider("alipay")
+	_, err := service.getPaymentProviderForApp("app-refund", "alipay")
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "payment channel config missing")
 
 	require.NoError(t, db.Model(&models.PaymentChannel{}).Where("id = ?", "channel-empty-config").Update("config", `{"app_id":"app-refund"}`).Error)
-	_, err = service.getPaymentProvider("alipay")
+	_, err = service.getPaymentProviderForApp("app-refund", "alipay")
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "payment channel config invalid")
 	require.NotContains(t, err.Error(), "private_key_value")
