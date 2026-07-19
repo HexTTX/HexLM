@@ -1,14 +1,18 @@
 package bootstrap
 
 import (
+	"errors"
 	"strings"
 	"time"
 
+	"hexlm/config"
 	"hexlm/database/core"
 	"hexlm/database/models"
 	"hexlm/internal/kit"
 
 	"go.uber.org/zap"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 const credentialMigrationPageSize = 100
@@ -38,6 +42,22 @@ func migrateSensitiveCredentialStorage(now time.Time) {
 	if hasCredentialMigrationColumns(&models.TransferLog{}, "transfer_type", "source", "target", "card_code") {
 		migrateLegacyTransferLogs()
 	}
+	if hasCredentialMigrationColumns(&models.SystemConfig{}, "id", "key", "value", "category", "encrypted") {
+		if systemCredentialMigrationKeyReady() {
+			migrateLegacySystemConfigCredentials()
+		}
+	}
+}
+
+func systemCredentialMigrationKeyReady() bool {
+	if !strings.EqualFold(config.GetAppEnvironment(), "production") {
+		return true
+	}
+	if err := kit.ValidateConfiguredMasterSalt(); err != nil {
+		kit.Logger.Error("skip system credential migration without a valid production master salt", zap.Error(err))
+		return false
+	}
+	return true
 }
 
 func hasCredentialMigrationColumns(model any, columns ...string) bool {
@@ -51,6 +71,50 @@ func hasCredentialMigrationColumns(model any, columns ...string) bool {
 		}
 	}
 	return true
+}
+
+func migrateLegacySystemConfigCredentials() {
+	var configs []models.SystemConfig
+	if err := core.DB.Where("encrypted = ? AND key IN ? AND value <> ''", true, []string{
+		models.ConfigEmailPassword,
+		models.ConfigSMSAccessKey,
+		models.ConfigSMSSecretKey,
+	}).Find(&configs).Error; err != nil {
+		kit.Logger.Warn("migrate legacy system credentials failed", zap.Error(err))
+		return
+	}
+
+	for _, config := range configs {
+		if strings.HasPrefix(config.Value, models.SystemConfigEncryptedValuePrefix) {
+			continue
+		}
+		migrateLegacySystemConfigCredential(config)
+	}
+}
+
+func migrateLegacySystemConfigCredential(snapshot models.SystemConfig) {
+	err := core.DB.Transaction(func(tx *gorm.DB) error {
+		var current models.SystemConfig
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", snapshot.ID).First(&current).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return nil
+			}
+			return err
+		}
+		if current.Value != snapshot.Value {
+			kit.Logger.Info("skip concurrently updated system credential", zap.String("key", snapshot.Key))
+			return nil
+		}
+
+		ciphertext, err := kit.EncryptKey(current.Value)
+		if err != nil {
+			return err
+		}
+		return tx.Model(&models.SystemConfig{}).Where("id = ?", current.ID).Update("value", models.SystemConfigEncryptedValuePrefix+ciphertext).Error
+	})
+	if err != nil {
+		kit.Logger.Warn("migrate legacy system credential failed", zap.String("key", snapshot.Key), zap.Error(err))
+	}
 }
 
 func migrateLegacyVerificationCodes(now time.Time) {

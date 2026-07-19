@@ -7,6 +7,7 @@ import (
 
 	"hexlm/database/core"
 	"hexlm/database/models"
+	"hexlm/internal/kit"
 
 	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"
@@ -21,6 +22,9 @@ func setupSystemConfigTestEnv(t *testing.T) *gorm.DB {
 	gin.SetMode(gin.TestMode)
 
 	oldDB := core.DB
+	oldLogger := kit.Logger
+	oldSugaredLogger := kit.SugaredLogger
+	require.NoError(t, kit.InitLogger("", "error", false))
 	t.Cleanup(func() {
 		if core.DB != nil {
 			if sqlDB, err := core.DB.DB(); err == nil {
@@ -28,11 +32,13 @@ func setupSystemConfigTestEnv(t *testing.T) *gorm.DB {
 			}
 		}
 		core.DB = oldDB
+		kit.Logger = oldLogger
+		kit.SugaredLogger = oldSugaredLogger
 	})
 
 	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&models.SystemConfig{}))
+	require.NoError(t, db.AutoMigrate(&models.SystemConfig{}, &models.OperationLog{}))
 	core.DB = db
 
 	return db
@@ -44,8 +50,8 @@ func seedSMSConfig(t *testing.T, db *gorm.DB, provider string) {
 	configs := []models.SystemConfig{
 		{ID: models.ConfigSMSEnabled, Key: models.ConfigSMSEnabled, Value: "true", Category: "sms"},
 		{ID: models.ConfigSMSProvider, Key: models.ConfigSMSProvider, Value: provider, Category: "sms"},
-		{ID: models.ConfigSMSAccessKey, Key: models.ConfigSMSAccessKey, Value: "sms-access-key", Category: "sms", Encrypted: true},
-		{ID: models.ConfigSMSSecretKey, Key: models.ConfigSMSSecretKey, Value: "sms-secret-key", Category: "sms", Encrypted: true},
+		{ID: models.ConfigSMSAccessKey, Key: models.ConfigSMSAccessKey, Value: encryptedSystemConfigAPITestValue(t, "sms-access-key"), Category: "sms", Encrypted: true},
+		{ID: models.ConfigSMSSecretKey, Key: models.ConfigSMSSecretKey, Value: encryptedSystemConfigAPITestValue(t, "sms-secret-key"), Category: "sms", Encrypted: true},
 		{ID: models.ConfigSMSSignName, Key: models.ConfigSMSSignName, Value: "HexLM", Category: "sms"},
 		{ID: models.ConfigSMSTemplateID, Key: models.ConfigSMSTemplateID, Value: "SMS_123456789", Category: "sms"},
 		{ID: models.ConfigSMSAppID, Key: models.ConfigSMSAppID, Value: "1400000000", Category: "sms"},
@@ -56,6 +62,76 @@ func seedSMSConfig(t *testing.T, db *gorm.DB, provider string) {
 	for _, cfg := range configs {
 		require.NoError(t, db.Where("key = ?", cfg.Key).Assign(cfg).FirstOrCreate(&cfg).Error)
 	}
+}
+
+func TestGetSystemConfigsMasksStoredCredentialCiphertext(t *testing.T) {
+	db := setupSystemConfigTestEnv(t)
+	stored := encryptedSystemConfigAPITestValue(t, "smtp-password")
+	require.NoError(t, db.Create(&models.SystemConfig{
+		ID:        "cfg-email-password",
+		Key:       models.ConfigEmailPassword,
+		Value:     stored,
+		Category:  "email",
+		Encrypted: true,
+	}).Error)
+
+	resp := invokeJSONHandler(t, GetSystemConfigs, http.MethodGet, "/system/config?category=email", nil, nil)
+	require.Equal(t, http.StatusOK, resp.Code)
+	require.NotContains(t, resp.Body.String(), "smtp-password")
+	require.NotContains(t, resp.Body.String(), stored)
+
+	body := decodeJSONBody(t, resp)
+	config := body[models.ConfigEmailPassword].(map[string]any)
+	value := config["value"].(string)
+	require.Equal(t, "****", value)
+}
+
+func TestGetSystemConfigsAlwaysMasksSensitiveCredentialKeys(t *testing.T) {
+	db := setupSystemConfigTestEnv(t)
+	require.NoError(t, db.Create([]models.SystemConfig{
+		{ID: "cfg-short-password", Key: models.ConfigEmailPassword, Value: "abc", Category: "email", Encrypted: true},
+		{ID: "cfg-unmarked-secret", Key: models.ConfigSMSSecretKey, Value: "unmarked-secret", Category: "sms", Encrypted: false},
+	}).Error)
+
+	emailResp := invokeJSONHandler(t, GetSystemConfigs, http.MethodGet, "/system/config?category=email", nil, nil)
+	require.Equal(t, http.StatusOK, emailResp.Code)
+	require.NotContains(t, emailResp.Body.String(), "abc")
+	emailConfig := decodeJSONBody(t, emailResp)[models.ConfigEmailPassword].(map[string]any)
+	require.Equal(t, "****", emailConfig["value"])
+
+	smsResp := invokeJSONHandler(t, GetSystemConfigs, http.MethodGet, "/system/config?category=sms", nil, nil)
+	require.Equal(t, http.StatusOK, smsResp.Code)
+	require.NotContains(t, smsResp.Body.String(), "unmarked-secret")
+	smsConfig := decodeJSONBody(t, smsResp)[models.ConfigSMSSecretKey].(map[string]any)
+	require.Equal(t, "****", smsConfig["value"])
+}
+
+func TestSystemConfigTestSMSRejectsMalformedEncryptedCredential(t *testing.T) {
+	db := setupSystemConfigTestEnv(t)
+	seedSMSConfig(t, db, models.SMSProviderTencent)
+	require.NoError(t, db.Model(&models.SystemConfig{}).Where("key = ?", models.ConfigSMSSecretKey).Update("value", "enc:v1:malformed").Error)
+	oldSender := sendTencentSMSMessage
+	sendTencentSMSMessage = func(config smsProviderConfig, phone, code string) (string, error) {
+		t.Fatalf("malformed encrypted credentials must not reach the provider")
+		return "", nil
+	}
+	t.Cleanup(func() { sendTencentSMSMessage = oldSender })
+
+	resp := invokeJSONHandler(t, TestSMS, http.MethodPost, "/system/config/test-sms", map[string]any{
+		"phone": "13800000000",
+	}, nil)
+
+	require.Equal(t, http.StatusBadRequest, resp.Code)
+	body := decodeJSONBody(t, resp)
+	require.Equal(t, "短信配置不完整", body["error"])
+}
+
+func encryptedSystemConfigAPITestValue(t *testing.T, plaintext string) string {
+	t.Helper()
+
+	ciphertext, err := kit.EncryptKey(plaintext)
+	require.NoError(t, err)
+	return "enc:v1:" + ciphertext
 }
 
 func TestSystemConfigTestSMSTencentAndJuheSendSuccessfully(t *testing.T) {

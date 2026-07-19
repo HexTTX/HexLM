@@ -43,6 +43,20 @@ const (
 	ConfigSMSEnabled     = "sms_enabled"
 )
 
+// SystemConfigEncryptedValuePrefix 标识可由系统运行时解密的版本化配置密文。
+const SystemConfigEncryptedValuePrefix = "enc:v1:"
+
+// IsSensitiveSystemConfigKey reports whether a system configuration key stores
+// a credential that must not be persisted or supplied at runtime in plaintext.
+func IsSensitiveSystemConfigKey(key string) bool {
+	switch key {
+	case ConfigEmailPassword, ConfigSMSAccessKey, ConfigSMSSecretKey:
+		return true
+	default:
+		return false
+	}
+}
+
 // 配置键常量 - 安全中心
 const (
 	ConfigChallengeScenes                     = "challenge_scenes"

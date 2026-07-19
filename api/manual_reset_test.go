@@ -314,7 +314,7 @@ func configureEmailResetTest(t *testing.T, env *manualResetTestEnv, sendErr erro
 		{Key: models.ConfigEmailSMTPHost, Value: "smtp.example.com", Category: "email"},
 		{Key: models.ConfigEmailSMTPPort, Value: "587", Category: "email"},
 		{Key: models.ConfigEmailUsername, Value: "noreply@example.com", Category: "email"},
-		{Key: models.ConfigEmailPassword, Value: "smtp-password", Category: "email", Encrypted: true},
+		{Key: models.ConfigEmailPassword, Value: encryptedSystemConfigAPITestValue(t, "smtp-password"), Category: "email", Encrypted: true},
 		{Key: models.ConfigEmailFromName, Value: "HexLM", Category: "email"},
 	}
 	for _, cfg := range configs {
@@ -382,8 +382,8 @@ func configureSMSResetTest(t *testing.T, env *manualResetTestEnv, provider strin
 	configs := []models.SystemConfig{
 		{Key: models.ConfigSMSEnabled, Value: "true", Category: "sms"},
 		{Key: models.ConfigSMSProvider, Value: provider, Category: "sms"},
-		{Key: models.ConfigSMSAccessKey, Value: "aliyun-access-key", Category: "sms", Encrypted: true},
-		{Key: models.ConfigSMSSecretKey, Value: "aliyun-secret-key", Category: "sms", Encrypted: true},
+		{Key: models.ConfigSMSAccessKey, Value: encryptedSystemConfigAPITestValue(t, "aliyun-access-key"), Category: "sms", Encrypted: true},
+		{Key: models.ConfigSMSSecretKey, Value: encryptedSystemConfigAPITestValue(t, "aliyun-secret-key"), Category: "sms", Encrypted: true},
 		{Key: models.ConfigSMSSignName, Value: "HexLM", Category: "sms"},
 		{Key: models.ConfigSMSTemplateID, Value: "SMS_123456789", Category: "sms"},
 		{Key: models.ConfigSMSAppID, Value: "1400000000", Category: "sms"},

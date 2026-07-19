@@ -65,8 +65,8 @@ func GetSystemConfigs(c *gin.Context) {
 	for _, cfg := range configs {
 		// 敏感字段脱敏
 		value := cfg.Value
-		if cfg.Encrypted && len(value) > 4 {
-			value = value[:2] + "****" + value[len(value)-2:]
+		if cfg.Encrypted || models.IsSensitiveSystemConfigKey(cfg.Key) {
+			value = maskSystemConfigValue(value)
 		}
 		result[cfg.Key] = gin.H{
 			"value":     value,
@@ -76,6 +76,13 @@ func GetSystemConfigs(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, result)
+}
+
+func maskSystemConfigValue(value string) string {
+	if value == "" {
+		return ""
+	}
+	return "****"
 }
 
 // UpdateSystemConfigRequest 更新系统配置请求

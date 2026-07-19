@@ -205,6 +205,16 @@ func main() {
 		if err := bootstrap.InitDatabase(); err != nil {
 			kit.SugaredLogger.Fatalf("[数据库] 初始化失败: %v", err)
 		}
+		if report, err := bootstrap.RunStartupSecurityDiagnostics(installReady); err != nil {
+			kit.SugaredLogger.Fatalf("[安全] 生产安全预检失败: %v", err)
+		} else if report.Production && !report.PreflightBypassed {
+			if err := kit.ValidateSecretKey(); err != nil {
+				kit.SugaredLogger.Fatalf("JWT 密钥验证失败: %v", err)
+			}
+			if config.GetLoggingLevel() == "debug" {
+				kit.SugaredLogger.Debug("[安全] JWT 密钥验证通过")
+			}
+		}
 
 		privateDiagnostics, pressureListenerErr := startPrivatePressureDiagnostics(
 			pressureConfig.DiagnosticsEnabled,
@@ -228,16 +238,8 @@ func main() {
 		bootstrap.InitIPRegion()
 	} else {
 		kit.SugaredLogger.Warn("[安装] 系统尚未完成初始化，进入安装模式")
-	}
-
-	if report, err := bootstrap.RunStartupSecurityDiagnostics(installReady); err != nil {
-		kit.SugaredLogger.Fatalf("[安全] 生产安全预检失败: %v", err)
-	} else if installReady && report.Production && !report.PreflightBypassed {
-		if err := kit.ValidateSecretKey(); err != nil {
-			kit.SugaredLogger.Fatalf("JWT 密钥验证失败: %v", err)
-		}
-		if config.GetLoggingLevel() == "debug" {
-			kit.SugaredLogger.Debug("[安全] JWT 密钥验证通过")
+		if _, err := bootstrap.RunStartupSecurityDiagnostics(installReady); err != nil {
+			kit.SugaredLogger.Fatalf("[安全] 生产安全预检失败: %v", err)
 		}
 	}
 

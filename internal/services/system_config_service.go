@@ -2,10 +2,15 @@ package services
 
 import (
 	"errors"
+	"fmt"
+	"strings"
 
+	"hexlm/config"
 	"hexlm/database/models"
+	"hexlm/internal/kit"
 
 	"github.com/google/uuid"
+	"go.uber.org/zap"
 	"gorm.io/gorm"
 )
 
@@ -32,12 +37,6 @@ var systemConfigAllowedKeys = map[string][]string{
 		models.ConfigSMSTemplateVar,
 		models.ConfigSMSEnabled,
 	},
-}
-
-var systemConfigEncryptedKeys = map[string]bool{
-	models.ConfigEmailPassword: true,
-	models.ConfigSMSAccessKey:  true,
-	models.ConfigSMSSecretKey:  true,
 }
 
 // SystemConfigService 管理系统配置读写。
@@ -73,7 +72,11 @@ func (s *SystemConfigService) MapByCategory(category string) map[string]string {
 
 	result := make(map[string]string)
 	for _, cfg := range configs {
-		result[cfg.Key] = cfg.Value
+		value, ok := runtimeSystemConfigValue(cfg)
+		if !ok {
+			continue
+		}
+		result[cfg.Key] = value
 	}
 	return result
 }
@@ -84,7 +87,11 @@ func (s *SystemConfigService) GetValue(key string) string {
 	if err := s.db.Where("key = ?", key).First(&config).Error; err != nil {
 		return ""
 	}
-	return config.Value
+	value, ok := runtimeSystemConfigValue(config)
+	if !ok {
+		return ""
+	}
+	return value
 }
 
 // SaveCategoryConfigs 保存指定类别的配置。未知 key 会被忽略。
@@ -103,8 +110,12 @@ func (s *SystemConfigService) SaveCategoryConfigs(category string, values map[st
 		if !allowedSet[key] {
 			continue
 		}
-		if systemConfigEncryptedKeys[key] && isMaskedConfigValue(value) {
+		if models.IsSensitiveSystemConfigKey(key) && isMaskedConfigValue(value) {
 			continue
+		}
+		storedValue, err := storageSystemConfigValue(key, value)
+		if err != nil {
+			return fmt.Errorf("encrypt system config %q: %w", key, err)
 		}
 
 		config := models.SystemConfig{
@@ -112,9 +123,9 @@ func (s *SystemConfigService) SaveCategoryConfigs(category string, values map[st
 			Key: key,
 		}
 		updates := models.SystemConfig{
-			Value:     value,
+			Value:     storedValue,
 			Category:  category,
-			Encrypted: systemConfigEncryptedKeys[key],
+			Encrypted: models.IsSensitiveSystemConfigKey(key),
 		}
 		if err := s.db.Where("key = ?", key).Assign(updates).FirstOrCreate(&config).Error; err != nil {
 			return err
@@ -124,6 +135,51 @@ func (s *SystemConfigService) SaveCategoryConfigs(category string, values map[st
 	return nil
 }
 
+func storageSystemConfigValue(key, value string) (string, error) {
+	if !models.IsSensitiveSystemConfigKey(key) || value == "" {
+		return value, nil
+	}
+	if strings.EqualFold(config.GetAppEnvironment(), "production") {
+		if err := kit.ValidateConfiguredMasterSalt(); err != nil {
+			return "", err
+		}
+	}
+
+	ciphertext, err := kit.EncryptKey(value)
+	if err != nil {
+		return "", err
+	}
+	return models.SystemConfigEncryptedValuePrefix + ciphertext, nil
+}
+
+func runtimeSystemConfigValue(config models.SystemConfig) (string, bool) {
+	if !models.IsSensitiveSystemConfigKey(config.Key) || config.Value == "" {
+		return config.Value, true
+	}
+	if !strings.HasPrefix(config.Value, models.SystemConfigEncryptedValuePrefix) {
+		logUnavailableSystemConfigCredential(config, errors.New("credential is not versioned ciphertext"))
+		return "", false
+	}
+
+	plaintext, err := kit.DecryptKey(strings.TrimPrefix(config.Value, models.SystemConfigEncryptedValuePrefix))
+	if err != nil {
+		logUnavailableSystemConfigCredential(config, err)
+		return "", false
+	}
+	return plaintext, true
+}
+
+func logUnavailableSystemConfigCredential(config models.SystemConfig, err error) {
+	if kit.Logger == nil {
+		return
+	}
+	kit.Logger.Warn("system config credential unavailable",
+		zap.String("key", config.Key),
+		zap.String("category", config.Category),
+		zap.Error(err),
+	)
+}
+
 func isMaskedConfigValue(value string) bool {
-	return len(value) > 4 && value[2:len(value)-2] == "****"
+	return value == "****"
 }

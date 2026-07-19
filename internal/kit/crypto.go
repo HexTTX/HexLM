@@ -6,9 +6,11 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"os"
 	"runtime"
+	"strings"
 	"sync"
 
 	"golang.org/x/crypto/argon2"
@@ -20,6 +22,8 @@ var (
 	masterKeyMutex  sync.RWMutex
 	lastSaltHash    string
 )
+
+const developmentMasterSalt = "HexLm-Dev-Salt-Change-In-Production-2026"
 
 // 计算盐值的哈希，用于检测盐值是否变化
 func getSaltHash(salt string) string {
@@ -133,7 +137,7 @@ func GetMasterKey() ([]byte, error) {
 	salt := os.Getenv("HEXLM_MASTER_SALT")
 	if salt == "" {
 		// 开发环境使用默认盐值（仅用于开发）
-		salt = "HexLm-Dev-Salt-Change-In-Production-2026"
+		salt = developmentMasterSalt
 	}
 
 	// 计算当前盐值的哈希
@@ -160,6 +164,22 @@ func GetMasterKey() ([]byte, error) {
 	masterKeyMutex.Unlock()
 
 	return masterKey, nil
+}
+
+// ValidateConfiguredMasterSalt requires an explicit, non-development master salt.
+// Callers that permit development defaults must make that decision before calling it.
+func ValidateConfiguredMasterSalt() error {
+	salt := os.Getenv("HEXLM_MASTER_SALT")
+	if strings.TrimSpace(salt) == "" {
+		return errors.New("HEXLM_MASTER_SALT is not configured")
+	}
+	if salt == developmentMasterSalt {
+		return errors.New("HEXLM_MASTER_SALT uses the development default")
+	}
+	if err := ValidateMasterSalt(salt); err != nil {
+		return fmt.Errorf("invalid HEXLM_MASTER_SALT: %w", err)
+	}
+	return nil
 }
 
 // EncryptKey 加密密钥

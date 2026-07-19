@@ -1,9 +1,12 @@
 package bootstrap
 
 import (
+	"os"
+	"strings"
 	"testing"
 	"time"
 
+	"hexlm/config"
 	"hexlm/database/core"
 	"hexlm/database/models"
 	"hexlm/internal/kit"
@@ -174,6 +177,131 @@ func TestMigrateSensitiveCredentialStorageConvertsOrClearsLegacyValuesIdempotent
 	require.Equal(t, migratedValidCode.CodeSalt, repeatedValidCode.CodeSalt)
 	require.Equal(t, manualUser.PendingVerifyCode, repeatedManualUser.PendingVerifyCode)
 	require.Equal(t, migratedAuthLog.Target, repeatedAuthLog.Target)
+}
+
+func TestMigrateSensitiveCredentialStorageEncryptsLegacySystemCredentialsIdempotently(t *testing.T) {
+	require.NoError(t, kit.InitLogger("", "error", false))
+	prevDB := core.DB
+	previousConfig := config.ConfigData
+	defer func() {
+		core.DB = prevDB
+		config.ConfigData = previousConfig
+	}()
+	config.ConfigData = config.DefaultConfig()
+	config.ConfigData.App.Environment = "development"
+
+	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(&models.SystemConfig{}))
+	core.DB = db
+
+	legacy := models.SystemConfig{
+		ID:        "legacy-email-password",
+		Key:       models.ConfigEmailPassword,
+		Value:     "legacy-smtp-password",
+		Category:  "email",
+		Encrypted: true,
+	}
+	alreadyEncrypted := models.SystemConfig{
+		ID:        "current-sms-secret",
+		Key:       models.ConfigSMSSecretKey,
+		Value:     "enc:v1:already-encrypted",
+		Category:  "sms",
+		Encrypted: true,
+	}
+	require.NoError(t, db.Create(&legacy).Error)
+	require.NoError(t, db.Create(&alreadyEncrypted).Error)
+
+	migrateSensitiveCredentialStorage(time.Now())
+
+	var migrated models.SystemConfig
+	var retained models.SystemConfig
+	require.NoError(t, db.Where("id = ?", legacy.ID).First(&migrated).Error)
+	require.NoError(t, db.Where("id = ?", alreadyEncrypted.ID).First(&retained).Error)
+	require.True(t, strings.HasPrefix(migrated.Value, "enc:v1:"))
+	require.NotContains(t, migrated.Value, legacy.Value)
+	require.True(t, migrated.Encrypted)
+	decrypted, err := kit.DecryptKey(strings.TrimPrefix(migrated.Value, models.SystemConfigEncryptedValuePrefix))
+	require.NoError(t, err)
+	require.Equal(t, legacy.Value, decrypted)
+	require.Equal(t, alreadyEncrypted.Value, retained.Value)
+	firstMigrationValue := migrated.Value
+
+	migrateSensitiveCredentialStorage(time.Now())
+	require.NoError(t, db.Where("id = ?", legacy.ID).First(&migrated).Error)
+	require.Equal(t, firstMigrationValue, migrated.Value)
+}
+
+func TestMigrateSensitiveCredentialStorageLeavesLegacySystemCredentialUnchangedWithoutProductionMasterSalt(t *testing.T) {
+	require.NoError(t, kit.InitLogger("", "error", false))
+	previousDB := core.DB
+	previousConfig := config.ConfigData
+	previousSalt, saltWasSet := os.LookupEnv("HEXLM_MASTER_SALT")
+	defer func() {
+		core.DB = previousDB
+		config.ConfigData = previousConfig
+		if saltWasSet {
+			require.NoError(t, os.Setenv("HEXLM_MASTER_SALT", previousSalt))
+		} else {
+			require.NoError(t, os.Unsetenv("HEXLM_MASTER_SALT"))
+		}
+	}()
+	config.ConfigData = config.DefaultConfig()
+	config.ConfigData.App.Environment = "production"
+	config.ConfigData.Preflight.Bypass = true
+	require.NoError(t, os.Unsetenv("HEXLM_MASTER_SALT"))
+
+	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(&models.SystemConfig{}))
+	core.DB = db
+	legacy := models.SystemConfig{
+		ID:        "production-legacy-email-password",
+		Key:       models.ConfigEmailPassword,
+		Value:     "legacy-smtp-password",
+		Category:  "email",
+		Encrypted: true,
+	}
+	require.NoError(t, db.Create(&legacy).Error)
+
+	migrateSensitiveCredentialStorage(time.Now())
+
+	var stored models.SystemConfig
+	require.NoError(t, db.Where("id = ?", legacy.ID).First(&stored).Error)
+	require.Equal(t, legacy.Value, stored.Value)
+}
+
+func TestMigrateLegacySystemConfigCredentialDoesNotOverwriteCaseChangedValue(t *testing.T) {
+	require.NoError(t, kit.InitLogger("", "error", false))
+	previousDB := core.DB
+	previousConfig := config.ConfigData
+	defer func() {
+		core.DB = previousDB
+		config.ConfigData = previousConfig
+	}()
+	config.ConfigData = config.DefaultConfig()
+	config.ConfigData.App.Environment = "development"
+
+	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(&models.SystemConfig{}))
+	core.DB = db
+	legacy := models.SystemConfig{
+		ID:        "concurrent-legacy-email-password",
+		Key:       models.ConfigEmailPassword,
+		Value:     "legacy-smtp-password",
+		Category:  "email",
+		Encrypted: true,
+	}
+	require.NoError(t, db.Create(&legacy).Error)
+	concurrentValue := "LEGACY-SMTP-PASSWORD"
+	require.NoError(t, db.Model(&models.SystemConfig{}).Where("id = ?", legacy.ID).Update("value", concurrentValue).Error)
+
+	migrateLegacySystemConfigCredential(legacy)
+
+	var stored models.SystemConfig
+	require.NoError(t, db.Where("id = ?", legacy.ID).First(&stored).Error)
+	require.Equal(t, concurrentValue, stored.Value)
 }
 
 func TestMigrateSensitiveCredentialStorageSkipsVerificationCodesWithoutSchemaMigration(t *testing.T) {
