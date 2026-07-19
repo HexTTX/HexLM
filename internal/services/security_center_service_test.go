@@ -1,6 +1,7 @@
 package services
 
 import (
+	"errors"
 	"testing"
 	"time"
 
@@ -72,6 +73,48 @@ func TestSecurityCenterServiceSaveConfigs(t *testing.T) {
 	var count int64
 	require.NoError(t, db.Model(&models.SystemConfig{}).Where("category = ?", "security").Count(&count).Error)
 	require.Equal(t, int64(2), count)
+}
+
+func TestSecurityCenterServiceSaveConfigsRollsBackOnMiddleWriteFailure(t *testing.T) {
+	db := setupSecurityCenterServiceTestDB(t)
+	serviceDB := db.Session(&gorm.Session{SkipDefaultTransaction: true})
+	service := NewSecurityCenterService(serviceDB)
+	before := time.Date(2026, 7, 19, 9, 30, 0, 0, time.UTC)
+	require.NoError(t, db.Create(&models.SystemConfig{
+		ID:        "cfg-existing",
+		Key:       models.ConfigLoginCaptchaEnabled,
+		Value:     "false",
+		Category:  "security",
+		Encrypted: false,
+		UpdatedAt: before,
+	}).Error)
+
+	injected := errors.New("injected security config write failure")
+	callbackName := "test:fail_security_config_middle_write"
+	require.NoError(t, serviceDB.Callback().Create().Before("gorm:create").Register(callbackName, func(tx *gorm.DB) {
+		cfg, ok := tx.Statement.Dest.(*models.SystemConfig)
+		if ok && cfg.Key == models.ConfigLoginCaptchaLockEnabled {
+			tx.AddError(injected)
+		}
+	}))
+	t.Cleanup(func() {
+		require.NoError(t, serviceDB.Callback().Create().Remove(callbackName))
+	})
+
+	err := service.SaveConfigs([]SecurityCenterConfigInput{
+		{Key: models.ConfigLoginCaptchaEnabled, Value: "true"},
+		{Key: models.ConfigLoginCaptchaLockEnabled, Value: "true"},
+	}, before.Add(time.Minute))
+	require.ErrorIs(t, err, injected)
+
+	var existing models.SystemConfig
+	require.NoError(t, db.Where("key = ?", models.ConfigLoginCaptchaEnabled).First(&existing).Error)
+	require.Equal(t, "false", existing.Value)
+	require.True(t, existing.UpdatedAt.Equal(before))
+
+	var created int64
+	require.NoError(t, db.Model(&models.SystemConfig{}).Where("key = ?", models.ConfigLoginCaptchaLockEnabled).Count(&created).Error)
+	require.Zero(t, created)
 }
 
 func TestSecurityCenterServiceCreateJWTActionLog(t *testing.T) {

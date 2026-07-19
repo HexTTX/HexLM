@@ -3,6 +3,7 @@ package api
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -27,14 +28,19 @@ func setupSecurityCenterAPITest(t *testing.T) *gorm.DB {
 	tempDir := t.TempDir()
 	previousConfig := config.ConfigData
 	previousPath := config.ConfigPath
+	previousLogger := kit.Logger
+	previousSugaredLogger := kit.SugaredLogger
 	config.ConfigData = config.DefaultConfig()
 	config.ConfigPath = filepath.Join(tempDir, "config.yaml")
 	config.ConfigData.Database.Path = filepath.Join(tempDir, "data", "test.db")
 	require.NoError(t, os.MkdirAll(filepath.Dir(config.ConfigData.Database.Path), 0755))
 	require.NoError(t, kit.InitKeyPair())
+	require.NoError(t, kit.InitLogger("", "error", false))
 	t.Cleanup(func() {
 		config.ConfigData = previousConfig
 		config.ConfigPath = previousPath
+		kit.Logger = previousLogger
+		kit.SugaredLogger = previousSugaredLogger
 		_ = kit.ReloadKeyPair()
 	})
 
@@ -90,6 +96,43 @@ func TestUpdateSecurityCenterSavesRegistrationIPDailyLimit(t *testing.T) {
 	recorder = performUpdateSecurityCenterRequest(map[string]interface{}{"registration_ip_daily_limit": -1})
 	require.Equal(t, http.StatusBadRequest, recorder.Code)
 	require.Contains(t, recorder.Body.String(), "每日成功注册上限不能小于 0")
+}
+
+func TestUpdateSecurityCenterRollsBackConfigBatchAndSkipsAuditOnWriteFailure(t *testing.T) {
+	db := setupSecurityCenterAPITest(t)
+	require.NoError(t, db.Create(&models.SystemConfig{
+		ID: "cfg-existing", Key: models.ConfigLoginCaptchaEnabled, Value: "false", Category: "security", Encrypted: false,
+	}).Error)
+
+	injected := errors.New("injected security config write failure")
+	callbackName := "test:fail_security_center_api_middle_write"
+	require.NoError(t, db.Callback().Create().Before("gorm:create").Register(callbackName, func(tx *gorm.DB) {
+		cfg, ok := tx.Statement.Dest.(*models.SystemConfig)
+		if ok && cfg.Key == models.ConfigLoginCaptchaLockEnabled {
+			tx.AddError(injected)
+		}
+	}))
+	t.Cleanup(func() {
+		require.NoError(t, db.Callback().Create().Remove(callbackName))
+	})
+
+	recorder := performUpdateSecurityCenterRequest(map[string]interface{}{
+		"captcha_enabled":      true,
+		"captcha_lock_enabled": true,
+	})
+	require.Equal(t, http.StatusInternalServerError, recorder.Code)
+
+	var existing models.SystemConfig
+	require.NoError(t, db.Where("key = ?", models.ConfigLoginCaptchaEnabled).First(&existing).Error)
+	require.Equal(t, "false", existing.Value)
+
+	var created int64
+	require.NoError(t, db.Model(&models.SystemConfig{}).Where("key = ?", models.ConfigLoginCaptchaLockEnabled).Count(&created).Error)
+	require.Zero(t, created)
+
+	var logs int64
+	require.NoError(t, db.Model(&models.OperationLog{}).Where("module = ? AND action = ?", "security_center", "update_config").Count(&logs).Error)
+	require.Zero(t, logs)
 }
 
 func TestExecuteAppKeyReencryptionRejectsInvalidJSON(t *testing.T) {

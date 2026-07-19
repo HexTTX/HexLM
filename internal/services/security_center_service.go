@@ -48,23 +48,25 @@ func (s *SecurityCenterService) SaveConfigs(configs []SecurityCenterConfigInput,
 		now = time.Now()
 	}
 
-	for _, input := range configs {
-		cfg := models.SystemConfig{
-			ID:        uuid.New().String(),
-			Key:       input.Key,
-			Value:     input.Value,
-			Category:  "security",
-			Encrypted: false,
-			UpdatedAt: now,
+	return s.db.Transaction(func(tx *gorm.DB) error {
+		for _, input := range configs {
+			cfg := models.SystemConfig{
+				ID:        uuid.New().String(),
+				Key:       input.Key,
+				Value:     input.Value,
+				Category:  "security",
+				Encrypted: false,
+				UpdatedAt: now,
+			}
+			if err := tx.Clauses(clause.OnConflict{
+				Columns:   []clause.Column{{Name: "key"}},
+				DoUpdates: clause.AssignmentColumns([]string{"value", "category", "updated_at"}),
+			}).Create(&cfg).Error; err != nil {
+				return err
+			}
 		}
-		if err := s.db.Clauses(clause.OnConflict{
-			Columns:   []clause.Column{{Name: "key"}},
-			DoUpdates: clause.AssignmentColumns([]string{"value", "category", "updated_at"}),
-		}).Create(&cfg).Error; err != nil {
-			return err
-		}
-	}
-	return nil
+		return nil
+	})
 }
 
 // CreateJWTActionLog 写入 JWT 操作日志。
