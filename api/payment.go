@@ -17,8 +17,24 @@ import (
 
 // PaymentChannelListResponse 支付渠道列表响应
 type PaymentChannelListResponse struct {
-	Total int64                   `json:"total"`
-	Items []models.PaymentChannel `json:"items"`
+	Total int64                    `json:"total"`
+	Items []PaymentChannelResponse `json:"items"`
+}
+
+// PaymentChannelResponse is the management API representation of a payment channel.
+type PaymentChannelResponse models.PaymentChannel
+
+func paymentChannelResponse(channel models.PaymentChannel) PaymentChannelResponse {
+	channel.Config = services.MaskPaymentChannelConfig(channel.Config)
+	return PaymentChannelResponse(channel)
+}
+
+func paymentChannelResponses(channels []models.PaymentChannel) []PaymentChannelResponse {
+	responses := make([]PaymentChannelResponse, len(channels))
+	for index, channel := range channels {
+		responses[index] = paymentChannelResponse(channel)
+	}
+	return responses
 }
 
 // GetPaymentChannels 获取支付渠道列表
@@ -45,7 +61,7 @@ func GetPaymentChannels(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, PaymentChannelListResponse{Total: result.Total, Items: result.Items})
+	c.JSON(http.StatusOK, PaymentChannelListResponse{Total: result.Total, Items: paymentChannelResponses(result.Items)})
 }
 
 // GetPaymentChannel 获取单个支付渠道
@@ -59,7 +75,7 @@ func GetPaymentChannel(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, *item)
+	c.JSON(http.StatusOK, paymentChannelResponse(*item))
 }
 
 // CreatePaymentChannel 创建支付渠道
@@ -117,7 +133,7 @@ func CreatePaymentChannel(c *gin.Context) {
 		Detail:   "创建支付渠道: " + item.Name,
 	})
 
-	c.JSON(http.StatusOK, item)
+	c.JSON(http.StatusOK, paymentChannelResponse(item))
 }
 
 // UpdatePaymentChannel 更新支付渠道
@@ -150,7 +166,7 @@ func UpdatePaymentChannel(c *gin.Context) {
 		Detail:   "更新支付渠道: " + item.Name,
 	})
 
-	c.JSON(http.StatusOK, *item)
+	c.JSON(http.StatusOK, paymentChannelResponse(*item))
 }
 
 // DeletePaymentChannel 删除支付渠道

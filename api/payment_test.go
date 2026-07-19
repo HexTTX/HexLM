@@ -87,6 +87,74 @@ func TestCreateAndListPaymentChannelsUsesCurrentUserScope(t *testing.T) {
 	require.Equal(t, "owner-payment", item["user_id"])
 }
 
+func TestPaymentChannelAPIResponsesRedactConfiguredSecrets(t *testing.T) {
+	db := setupPaymentAPITestEnv(t)
+	const existingConfig = `{"api_key":"api-key-existing","private_key":"private-key-existing","callback_token":"token-existing","credentials":{"api_key":"api-key-nested","access_token":"token-nested"},"credential_sets":[{"api_key":"api-key-array","access_token":"token-array"}],"merchant_id":"merchant-existing"}`
+	require.NoError(t, db.Create(&models.PaymentChannel{
+		ID:     "channel-redacted",
+		UserID: "owner-payment",
+		Name:   "Redacted Channel",
+		Code:   "stripe",
+		Type:   "online",
+		Status: models.PaymentChannelStatusActive,
+		Config: existingConfig,
+	}).Error)
+	require.NoError(t, db.Create(&models.PaymentChannel{
+		ID:     "channel-invalid-redacted",
+		UserID: "owner-payment",
+		Name:   "Invalid Config Channel",
+		Code:   "manual",
+		Type:   "offline",
+		Status: models.PaymentChannelStatusActive,
+		Config: "raw-config-should-not-leak",
+	}).Error)
+
+	listResp := invokeJSONHandler(t, GetPaymentChannels, http.MethodGet, "/api/v1/payment/channels", nil, withPaymentAPIUser("owner-payment"))
+	require.Equal(t, http.StatusOK, listResp.Code)
+	assertPaymentChannelResponseDoesNotContainSecrets(t, listResp.Body.String(), "api-key-existing", "private-key-existing", "token-existing", "api-key-nested", "token-nested", "api-key-array", "token-array", "raw-config-should-not-leak")
+
+	getResp := invokeJSONHandler(t, GetPaymentChannel, http.MethodGet, "/api/v1/payment/channels/channel-redacted", nil, withPaymentAPIUser("owner-payment", gin.Param{Key: "id", Value: "channel-redacted"}))
+	require.Equal(t, http.StatusOK, getResp.Code)
+	assertPaymentChannelResponseDoesNotContainSecrets(t, getResp.Body.String(), "api-key-existing", "private-key-existing", "token-existing", "api-key-nested", "token-nested", "api-key-array", "token-array")
+
+	invalidConfigResp := invokeJSONHandler(t, GetPaymentChannel, http.MethodGet, "/api/v1/payment/channels/channel-invalid-redacted", nil, withPaymentAPIUser("owner-payment", gin.Param{Key: "id", Value: "channel-invalid-redacted"}))
+	require.Equal(t, http.StatusOK, invalidConfigResp.Code)
+	invalidConfigBody := decodeJSONBody(t, invalidConfigResp)
+	require.Equal(t, "{}", invalidConfigBody["config"])
+
+	createResp := invokeJSONHandler(t, CreatePaymentChannel, http.MethodPost, "/api/v1/payment/channels", map[string]any{
+		"name":   "Created Channel",
+		"code":   "stripe",
+		"type":   "online",
+		"config": `{"api_key":"api-key-created","private_key":"private-key-created","callback_token":"token-created","credentials":{"api_key":"api-key-created-nested","access_token":"token-created-nested"},"credential_sets":[{"api_key":"api-key-created-array","access_token":"token-created-array"}]}`,
+	}, withPaymentAPIUser("owner-payment"))
+	require.Equal(t, http.StatusOK, createResp.Code)
+	assertPaymentChannelResponseDoesNotContainSecrets(t, createResp.Body.String(), "api-key-created", "private-key-created", "token-created", "api-key-created-nested", "token-created-nested", "api-key-created-array", "token-created-array")
+
+	updateResp := invokeJSONHandler(t, UpdatePaymentChannel, http.MethodPut, "/api/v1/payment/channels/channel-redacted", map[string]any{
+		"config": `{"api_key":"api-key-updated","private_key":"private-key-updated","callback_token":"token-updated","credentials":{"api_key":"api-key-updated-nested","access_token":"token-updated-nested"},"credential_sets":[{"api_key":"api-key-updated-array","access_token":"token-updated-array"}],"merchant_id":"merchant-updated"}`,
+	}, withPaymentAPIUser("owner-payment", gin.Param{Key: "id", Value: "channel-redacted"}))
+	require.Equal(t, http.StatusOK, updateResp.Code)
+	assertPaymentChannelResponseDoesNotContainSecrets(t, updateResp.Body.String(), "api-key-updated", "private-key-updated", "token-updated", "api-key-updated-nested", "token-updated-nested", "api-key-updated-array", "token-updated-array")
+
+	var stored models.PaymentChannel
+	require.NoError(t, db.Where("id = ?", "channel-redacted").First(&stored).Error)
+	require.Contains(t, stored.Config, "api-key-updated")
+	require.Contains(t, stored.Config, "private-key-updated")
+	require.Contains(t, stored.Config, "token-updated")
+	require.Contains(t, stored.Config, "api-key-updated-nested")
+	require.Contains(t, stored.Config, "token-updated-nested")
+	require.Contains(t, stored.Config, "api-key-updated-array")
+	require.Contains(t, stored.Config, "token-updated-array")
+}
+
+func assertPaymentChannelResponseDoesNotContainSecrets(t *testing.T, response string, secrets ...string) {
+	t.Helper()
+	for _, secret := range secrets {
+		require.NotContains(t, response, secret)
+	}
+}
+
 func TestDeletePaymentChannelRemovesItFromAPIResults(t *testing.T) {
 	db := setupPaymentAPITestEnv(t)
 	require.NoError(t, db.Create(&models.PaymentChannel{

@@ -101,6 +101,9 @@ func (s *AdminPaymentService) CreatePaymentChannel(channel *models.PaymentChanne
 
 // UpdatePaymentChannel 更新支付渠道并重新读取。
 func (s *AdminPaymentService) UpdatePaymentChannel(channel *models.PaymentChannel, updates map[string]interface{}) (*models.PaymentChannel, error) {
+	if config, ok := updates["config"].(string); ok {
+		updates["config"] = mergePaymentChannelConfig(channel.Config, config)
+	}
 	if err := s.db.Model(channel).Updates(updates).Error; err != nil {
 		return nil, err
 	}

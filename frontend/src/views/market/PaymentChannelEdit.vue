@@ -24,14 +24,12 @@ const router = useRouter();
 const route = useRoute();
 const toast = useToast();
 
-type PaymentConfigValue = string | number | boolean;
-type PaymentConfig = Record<string, PaymentConfigValue>;
+type PaymentConfig = Record<string, unknown>;
 
 function isPaymentConfig(value: unknown): value is PaymentConfig {
     return typeof value === 'object'
         && value !== null
-        && !Array.isArray(value)
-        && Object.values(value).every(item => ['string', 'number', 'boolean'].includes(typeof item));
+        && !Array.isArray(value);
 }
 
 function parsePaymentConfig(value: unknown): PaymentConfig {
@@ -168,13 +166,28 @@ const copyText = (text: string) => { navigator.clipboard.writeText(text); toast.
 
 const getConfigInputValue = (key: string): string | number => {
     const value = form.value.config[key];
-    return typeof value === 'boolean' ? String(value) : value ?? '';
+    if (typeof value === 'boolean') return String(value);
+    return typeof value === 'string' || typeof value === 'number' ? value : '';
 };
 
 const setConfigInputValue = (key: string, value: string | number) => {
     const current = form.value.config[key];
     form.value.config[key] = typeof current === 'boolean' ? value === 'true' : value;
 };
+
+const isEditableConfigValue = (value: unknown): value is string | number | boolean => {
+    return ['string', 'number', 'boolean'].includes(typeof value);
+};
+
+const editableConfigEntries = computed(() => Object.entries(form.value.config)
+    .filter(([, value]) => isEditableConfigValue(value))
+    .map(([key, value]) => ({ key, value })));
+
+const structuredConfigEntries = computed(() => Object.entries(form.value.config)
+    .filter(([, value]) => !isEditableConfigValue(value))
+    .map(([key, value]) => ({ key, value })));
+
+const structuredConfigValue = (value: unknown) => JSON.stringify(value, null, 2);
 
 const autoFillNotifyUrl = () => {
     const base = window.location.origin;
@@ -251,7 +264,12 @@ const configLabels: Record<string, string> = {
 
 // 判断是否为敏感字段
 const isSensitiveField = (key: string) => {
-    return key.includes('key') || key.includes('private') || key.includes('secret');
+    const normalized = key.toLowerCase();
+    return normalized.includes('key') ||
+        normalized.includes('private') ||
+        normalized.includes('secret') ||
+        normalized.includes('token') ||
+        normalized.includes('password');
 };
 
 // 当前渠道类型配置
@@ -425,24 +443,33 @@ watch(() => route.params.id, (newId) => {
                     </div>
                     <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
                         <div class="space-y-3">
-                            <div v-for="(value, key) in form.config" :key="key" class="rounded-md border border-border/50 bg-background/70 p-3 space-y-2">
+                            <div v-for="entry in editableConfigEntries" :key="entry.key" class="rounded-md border border-border/50 bg-background/70 p-3 space-y-2">
                                 <Label class="text-xs font-bold opacity-70 uppercase flex items-center justify-between gap-2">
-                                    <span class="truncate">{{ configLabels[key] || key }}</span>
-                                    <StableTooltipButton label="复制配置值" variant="ghost" size="icon" class="h-5 w-5 shrink-0" @click="copyText(String(value))">
+                                    <span class="truncate">{{ configLabels[entry.key] || entry.key }}</span>
+                                    <StableTooltipButton label="复制配置值" variant="ghost" size="icon" class="h-5 w-5 shrink-0" @click="copyText(String(entry.value))">
                                         <Copy class="w-3 h-3" />
                                     </StableTooltipButton>
                                 </Label>
                                 <div class="flex items-center gap-2">
                                     <Input
-                                        :model-value="getConfigInputValue(key)"
-                                        @update:model-value="value => setConfigInputValue(key, value)"
-                                        v-bind="getSecretFieldAttrs(String(key))"
-                                        :class="cn('h-9 w-full min-w-0 rounded-md font-mono text-xs', dialogInputClass, isSensitiveField(String(key)) && !showSecrets[key] ? 'text-security-disc' : '')"
+                                        :model-value="getConfigInputValue(entry.key)"
+                                        @update:model-value="value => setConfigInputValue(entry.key, value)"
+                                        v-bind="getSecretFieldAttrs(entry.key)"
+                                        :class="cn('h-9 w-full min-w-0 rounded-md font-mono text-xs', dialogInputClass, isSensitiveField(entry.key) && !showSecrets[entry.key] ? 'text-security-disc' : '')"
                                     />
-                                    <StableTooltipButton v-if="isSensitiveField(key)" :label="showSecrets[key] ? '隐藏密钥' : '显示密钥'" variant="ghost" size="icon" class="h-9 w-9 shrink-0" @click="toggleSecret(key)">
-                                        <component :is="showSecrets[key] ? Eye : EyeOff" class="w-4 h-4" />
+                                    <StableTooltipButton v-if="isSensitiveField(entry.key)" :label="showSecrets[entry.key] ? '隐藏密钥' : '显示密钥'" variant="ghost" size="icon" class="h-9 w-9 shrink-0" @click="toggleSecret(entry.key)">
+                                        <component :is="showSecrets[entry.key] ? Eye : EyeOff" class="w-4 h-4" />
                                     </StableTooltipButton>
                                 </div>
+                            </div>
+                            <div v-for="entry in structuredConfigEntries" :key="entry.key" class="rounded-md border border-border/50 bg-background/70 p-3 space-y-2">
+                                <Label class="text-xs font-bold opacity-70 uppercase flex items-center justify-between gap-2">
+                                    <span class="truncate">{{ configLabels[entry.key] || entry.key }}</span>
+                                    <StableTooltipButton label="复制配置值" variant="ghost" size="icon" class="h-5 w-5 shrink-0" @click="copyText(structuredConfigValue(entry.value))">
+                                        <Copy class="w-3 h-3" />
+                                    </StableTooltipButton>
+                                </Label>
+                                <pre class="max-h-40 overflow-auto rounded-md bg-muted/50 p-2 font-mono text-xs whitespace-pre-wrap break-words">{{ structuredConfigValue(entry.value) }}</pre>
                             </div>
                             <div v-if="Object.keys(form.config).length === 0" class="text-center py-8 text-muted-foreground text-sm">
                                 暂无配置项

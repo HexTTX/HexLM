@@ -64,7 +64,7 @@ const channelDetail = {
     config: JSON.stringify({
       wechat_app_id: 'wx-app',
       wechat_mch_id: 'mch-1',
-      wechat_api_key: 'api-key',
+      wechat_api_key: 'ap****ey',
       wechat_notify_url: 'https://old.test/callback',
       channel_daily_limit: 120000
     })
@@ -322,13 +322,70 @@ describe('PaymentChannelEdit', () => {
   it('masks payment secrets without using browser password fields', async () => {
     const wrapper = await mountEdit()
 
-    const apiKeyInput = inputByValue(wrapper, 'api-key')
+    const apiKeyInput = inputByValue(wrapper, 'ap****ey')
     expect(apiKeyInput.attributes('type')).toBe('text')
     expect(apiKeyInput.attributes('autocomplete')).toBe('off')
     expect(apiKeyInput.attributes('data-lpignore')).toBe('true')
     expect(apiKeyInput.attributes('data-1p-ignore')).toBe('true')
     expect(apiKeyInput.classes()).toContain('text-security-disc')
 
+  })
+
+  it('submits masked secrets unchanged when saving a non-secret edit', async () => {
+    const wrapper = await mountEdit()
+
+    expect(wrapper.text()).not.toContain('api-key-original')
+    await inputByValue(wrapper, 'wx-app').setValue('wx-app-updated')
+    await exactButtonByText(wrapper, '保存配置').trigger('click')
+    await flushPromises()
+
+    const firstCall = mockedApiPut.mock.calls[0]
+    expect(firstCall).toBeDefined()
+    const payload = firstCall![1] as { config: string }
+    expect(JSON.parse(payload.config)).toEqual(expect.objectContaining({
+      wechat_api_key: 'ap****ey',
+      wechat_app_id: 'wx-app-updated'
+    }))
+    expect(wrapper.text()).not.toContain('api-key-original')
+  })
+
+  it('preserves nested masked configuration when saving channel changes', async () => {
+    mockDetail({
+      ...channelDetail,
+      config: JSON.stringify({
+        wechat_app_id: 'wx-app',
+        wechat_api_key: 'ap****ey',
+        credentials: {
+          api_key: 'ne****ed',
+          access_token: 'to****ed'
+        },
+        credential_sets: [{
+          api_key: 'ar****ey',
+          access_token: 'at****en'
+        }]
+      })
+    })
+    const wrapper = await mountEdit()
+
+    await inputByValue(wrapper, '微信主渠道').setValue('微信嵌套配置渠道')
+    await exactButtonByText(wrapper, '保存配置').trigger('click')
+    await flushPromises()
+
+    const firstCall = mockedApiPut.mock.calls[0]
+    expect(firstCall).toBeDefined()
+    const payload = firstCall![1] as { config: string }
+    expect(JSON.parse(payload.config)).toEqual(expect.objectContaining({
+      wechat_api_key: 'ap****ey',
+      credentials: {
+        api_key: 'ne****ed',
+        access_token: 'to****ed'
+      },
+      credential_sets: [{
+        api_key: 'ar****ey',
+        access_token: 'at****en'
+      }]
+    }))
+    expect(wrapper.text()).not.toContain('api-key-original')
   })
 
   it('deletes channel after confirmation and returns to list', async () => {

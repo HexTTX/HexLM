@@ -110,6 +110,63 @@ func TestAdminPaymentServiceUpdateDeleteSortAndHealthChannels(t *testing.T) {
 	require.Equal(t, "channel-2", listResult.Items[0].ID)
 }
 
+func TestAdminPaymentServiceUpdatePaymentChannelPreservesMaskedConfigSecrets(t *testing.T) {
+	db := setupAdminPaymentServiceTestDB(t)
+	service := NewAdminPaymentService(db)
+	require.NoError(t, db.Create(&models.PaymentChannel{
+		ID:     "channel-secret-merge",
+		UserID: "owner-1",
+		Name:   "Secret Merge",
+		Code:   "stripe",
+		Type:   "online",
+		Status: models.PaymentChannelStatusActive,
+		Config: `{"api_key":"api-key-original","private_key":"private-key-original","callback_token":"token-original","credentials":{"api_key":"api-key-nested-original","access_token":"token-nested-original"},"credential_sets":[{"api_key":"api-key-array-original","access_token":"token-array-original"}],"legacy_setting":"remove-me","merchant_id":"merchant-original"}`,
+	}).Error)
+
+	channel, err := service.GetPaymentChannelForUser("channel-secret-merge", "owner-1")
+	require.NoError(t, err)
+	updated, err := service.UpdatePaymentChannel(channel, map[string]interface{}{
+		"config": `{"api_key":"ap****al","private_key":"pr****al","callback_token":"to****al","credentials":{"api_key":"ap****al","access_token":"to****al"},"credential_sets":[{"api_key":"ap****al","access_token":"to****al"}],"merchant_id":"merchant-updated"}`,
+	})
+	require.NoError(t, err)
+	require.Contains(t, updated.Config, "api-key-original")
+	require.Contains(t, updated.Config, "private-key-original")
+	require.Contains(t, updated.Config, "token-original")
+	require.Contains(t, updated.Config, "api-key-nested-original")
+	require.Contains(t, updated.Config, "token-nested-original")
+	require.Contains(t, updated.Config, "api-key-array-original")
+	require.Contains(t, updated.Config, "token-array-original")
+	require.NotContains(t, updated.Config, "remove-me")
+	require.Contains(t, updated.Config, "merchant-updated")
+
+	updated, err = service.UpdatePaymentChannel(updated, map[string]interface{}{
+		"config": `{"api_key":"new****secret","private_key":"pr****al","callback_token":"to****al","credentials":{"api_key":"api-key-nested-rotated","access_token":"to****al"},"credential_sets":[{"api_key":"ap****al","access_token":"to****al"}],"merchant_id":"merchant-rotated"}`,
+	})
+	require.NoError(t, err)
+	require.Contains(t, updated.Config, "new****secret")
+	require.Contains(t, updated.Config, "private-key-original")
+	require.Contains(t, updated.Config, "token-original")
+	require.Contains(t, updated.Config, "api-key-nested-rotated")
+	require.Contains(t, updated.Config, "token-nested-original")
+	require.Contains(t, updated.Config, "api-key-array-original")
+	require.Contains(t, updated.Config, "token-array-original")
+	require.Contains(t, updated.Config, "merchant-rotated")
+
+	var stored models.PaymentChannel
+	require.NoError(t, db.Where("id = ?", "channel-secret-merge").First(&stored).Error)
+	require.Contains(t, stored.Config, "new****secret")
+	require.Contains(t, stored.Config, "private-key-original")
+	require.Contains(t, stored.Config, "token-original")
+	require.Contains(t, stored.Config, "api-key-nested-rotated")
+	require.Contains(t, stored.Config, "token-nested-original")
+	require.Contains(t, stored.Config, "api-key-array-original")
+	require.Contains(t, stored.Config, "token-array-original")
+
+	updated, err = service.UpdatePaymentChannel(updated, map[string]interface{}{"config": `{}`})
+	require.NoError(t, err)
+	require.JSONEq(t, `{}`, updated.Config)
+}
+
 func TestAdminPaymentServiceListAndStatsPromotions(t *testing.T) {
 	db := setupAdminPaymentServiceTestDB(t)
 	service := NewAdminPaymentService(db)
