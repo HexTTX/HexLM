@@ -797,28 +797,19 @@ describe('AppInfo', () => {
     expect(firstTitleButton(wrapper, '重置密钥', versionsArea).attributes('disabled')).toBeUndefined()
   })
 
-  it('disables app id regeneration while request is pending and prevents duplicate submissions', async () => {
-    let resolveRegenerate: (value: { data: { updates: Record<string, string> } }) => void = () => undefined
+  it('keeps app id readable and copyable without a regeneration path', async () => {
     const wrapper = await mountAppInfo()
     const businessArea = sectionByText(wrapper, '业务配置', '软件 ID', '收费模式')
     mockedApiPost.mockClear()
-    mockedApiPost.mockReturnValue(new Promise(resolve => {
-      resolveRegenerate = resolve
-    }))
 
-    await firstTitleButton(wrapper, '重置', businessArea).trigger('click')
-    await flushPromises()
-    await firstTitleButton(wrapper, '重置', businessArea).trigger('click')
+    expect(titleButtons(wrapper, '复制', businessArea)).toHaveLength(1)
+    expect(titleButtons(wrapper, '重置', businessArea)).toHaveLength(0)
+
+    await firstTitleButton(wrapper, '复制', businessArea).trigger('click')
     await flushPromises()
 
-    expect(mockedApiPost).toHaveBeenCalledTimes(1)
-    expect(mockedApiPost).toHaveBeenCalledWith('/apps/app-1/regenerate', { type: 'app_id' })
-    expect(firstTitleButton(wrapper, '重置', businessArea).attributes('disabled')).toBeDefined()
-
-    resolveRegenerate({ data: { updates: { app_id: 'app-2' } } })
-    await flushPromises()
-
-    expect(firstTitleButton(wrapper, '重置', businessArea).attributes('disabled')).toBeUndefined()
+    expect(copy).toHaveBeenCalledWith('app-1')
+    expect(mockedApiPost).not.toHaveBeenCalledWith('/apps/app-1/regenerate', { type: 'app_id' })
   })
 
   it('saves version drag sort order', async () => {

@@ -4,7 +4,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { cn } from '@/lib/utils';
-import { Clock, Coins, Copy, Key, Lightbulb, RotateCw, Settings2, Ticket, UserCircle } from 'lucide-vue-next';
+import { Clock, Coins, Copy, Key, Lightbulb, Settings2, Ticket, UserCircle } from 'lucide-vue-next';
 
 type BillingMode = 'time' | 'point';
 type LoginMode = 'account' | 'card';
@@ -18,13 +18,11 @@ interface Props {
     loginModes: string[];
     loginModeWarning: string;
     loginModeAnimation: string;
-    regeneratingAppId?: boolean;
 }
 
 interface Emits {
     (e: 'show-help'): void;
     (e: 'update:name', value: string): void;
-    (e: 'regenerate-app-id'): void;
     (e: 'copy-app-id'): void;
     (e: 'switch-billing-mode', value: BillingMode): void;
     (e: 'toggle-login-mode', value: LoginMode): void;
@@ -59,9 +57,6 @@ const emit = defineEmits<Emits>();
                     </div>
                     <div class="flex gap-1">
                         <Input :model-value="props.appId" readonly class="h-9 font-mono text-[10px] tracking-tight flex-1 bg-muted/10" />
-                        <TooltipButton label="重置" variant="outline" size="icon" class="h-9 w-9 shrink-0 border-border/50 bg-background/70 hover:border-primary/20 hover:bg-background/90" :disabled="props.regeneratingAppId" @click="emit('regenerate-app-id')">
-                            <RotateCw class="w-3.5 h-3.5" />
-                        </TooltipButton>
                         <TooltipButton label="复制" variant="outline" size="icon" class="h-9 w-9 shrink-0 border-border/50 bg-background/70 hover:border-primary/20 hover:bg-background/90" @click="emit('copy-app-id')">
                             <Copy class="w-3.5 h-3.5" />
                         </TooltipButton>

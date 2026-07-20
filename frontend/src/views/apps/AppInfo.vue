@@ -1266,7 +1266,6 @@ const handleRegenerate = async (type: string) => {
     if (!app.value) return;
     if (regeneratingKeyType.value) return;
     const typeLabels: Record<string, string> = {
-        app_id: '软件 ID',
         efficient: '高效模式密钥',
         obfuscation: '混淆模式密钥',
         static: '协商公钥',
@@ -1290,7 +1289,6 @@ const handleRegenerate = async (type: string) => {
         const res = await api.post(`/apps/${app.value.app_id}/regenerate`, { type });
         if (res.data.updates) {
             Object.assign(form, res.data.updates);
-            if (res.data.updates.app_id) app.value.app_id = res.data.updates.app_id;
             if (res.data.updates.secret_key) app.value.secret_key = res.data.updates.secret_key;
             if (res.data.updates.obfuscation_key) app.value.obfuscation_key = res.data.updates.obfuscation_key;
         }
@@ -1403,10 +1401,8 @@ onUnmounted(() => {
                             :login-modes="loginModeList"
                             :login-mode-warning="loginModeWarning"
                             :login-mode-animation="loginModeAnimation"
-                            :regenerating-app-id="regeneratingKeyType === 'app_id'"
                             @show-help="showHelp('business')"
                             @update:name="form.name = $event"
-                            @regenerate-app-id="handleRegenerate('app_id')"
                             @copy-app-id="handleCopyAppId"
                             @switch-billing-mode="switchBillingMode"
                             @toggle-login-mode="toggleLoginMode"

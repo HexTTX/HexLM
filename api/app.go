@@ -791,6 +791,10 @@ func RegenerateSecrets(c *gin.Context) {
 		kit.ParamError(c)
 		return
 	}
+	if req.Type == "appid" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "应用标识不可重新生成"})
+		return
+	}
 
 	// 先获取应用
 	appService := serviceProvider().AdminApp()
@@ -835,11 +839,6 @@ func RegenerateSecrets(c *gin.Context) {
 		app.X25519PublicKey = x25519Pub
 		app.X25519PrivateKey = x25519Priv
 		updates["x25519_public_key"] = x25519Pub
-
-	case "appid":
-		newAppID := kit.GenerateAppID()
-		app.AppID = newAppID
-		updates["app_id"] = newAppID
 
 	default:
 		c.JSON(http.StatusBadRequest, gin.H{"error": "不支持的操作类型"})
