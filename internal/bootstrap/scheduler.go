@@ -2,6 +2,7 @@
 package bootstrap
 
 import (
+	"context"
 	"fmt"
 	"hexlm/api"
 	"hexlm/config"
@@ -17,21 +18,29 @@ import (
 type appScheduler struct {
 	name  string
 	start func()
+	stop  func()
+	wait  func(context.Context) error
 }
 
 var appSchedulers = []appScheduler{
-	{name: "load_monitor", start: core.StartLoadMonitorTask},
-	{name: "session_count", start: core.StartSessionCountTask},
-	{name: "sqlite_capacity_guardrail", start: services.StartSQLiteCapacityGuardrailScheduler},
-	{name: "usage_settlement", start: services.StartUsageSettlementScheduler},
-	{name: "order_timeout", start: services.StartOrderTimeoutScheduler},
-	{name: "refund_retry", start: services.StartRefundRetryScheduler},
-	{name: "cloud_push", start: services.StartCloudPushScheduler},
-	{name: "system_webhook_delivery", start: func() { services.StartSystemWebhookDeliveryScheduler(core.DB) }},
-	{name: "client_config_nonce_cleanup", start: func() { middleware.StartClientConfigNonceCleanupTask(core.DB) }},
-	{name: "health_check", start: services.StartHealthCheckScheduler},
-	{name: "reconciliation", start: services.StartReconciliationScheduler},
-	{name: "wxpay_platform_cert", start: func() { wxpay.StartPlatformCertScheduler() }},
+	{name: "load_monitor", start: core.StartLoadMonitorTask, stop: core.StopLoadMonitorTask, wait: core.WaitLoadMonitorTask},
+	{name: "session_count", start: core.StartSessionCountTask, stop: core.StopSessionCountTask, wait: core.WaitSessionCountTask},
+	{name: "sqlite_capacity_guardrail", start: services.StartSQLiteCapacityGuardrailScheduler, stop: services.StopSQLiteCapacityGuardrailScheduler, wait: services.WaitSQLiteCapacityGuardrailScheduler},
+	{name: "usage_settlement", start: services.StartUsageSettlementScheduler, stop: services.StopUsageSettlementScheduler, wait: services.WaitUsageSettlementScheduler},
+	{name: "order_timeout", start: services.StartOrderTimeoutScheduler, stop: services.StopOrderTimeoutScheduler, wait: services.WaitOrderTimeoutScheduler},
+	{name: "refund_retry", start: services.StartRefundRetryScheduler, stop: services.StopRefundRetryScheduler, wait: services.WaitRefundRetryScheduler},
+	{name: "cloud_push", start: services.StartCloudPushScheduler, stop: services.StopCloudPushScheduler, wait: services.WaitCloudPushScheduler},
+	{name: "system_webhook_delivery", start: func() { services.StartSystemWebhookDeliveryScheduler(core.DB) }, stop: services.StopSystemWebhookDeliveryScheduler, wait: services.WaitSystemWebhookDeliveryScheduler},
+	{name: "client_config_nonce_cleanup", start: func() { middleware.StartClientConfigNonceCleanupTask(core.DB) }, stop: middleware.StopClientConfigNonceCleanupTask, wait: middleware.WaitClientConfigNonceCleanupTask},
+	{name: "health_check", start: services.StartHealthCheckScheduler, stop: services.StopHealthCheckScheduler, wait: services.WaitHealthCheckScheduler},
+	{name: "reconciliation", start: services.StartReconciliationScheduler, stop: services.StopReconciliationScheduler, wait: services.WaitReconciliationScheduler},
+	{name: "wxpay_platform_cert", start: func() { wxpay.StartPlatformCertScheduler() }, stop: wxpay.StopPlatformCertScheduler, wait: wxpay.WaitPlatformCertScheduler},
+}
+
+var appLifecycleRegistry = NewAppLifecycleRegistry()
+
+func RegisterAppLifecycle(lifecycle AppLifecycle) {
+	appLifecycleRegistry.Register(lifecycle)
 }
 
 // StartBackgroundTasks 启动所有后台定时任务
@@ -39,8 +48,13 @@ func StartBackgroundTasks() {
 	// JWT 黑名单清理任务
 	startJWTCleanupTask()
 
-	// 状态检查任务
-	startStatusCheckTask()
+	// 状态检查任务（依赖数据库，纳入统一生命周期）
+	appLifecycleRegistry.Register(newTickerSchedulerLifecycle("status_check", time.Hour, func() {
+		api.CheckCardStatus()
+		api.CheckUserStatus()
+		kit.SugaredLogger.Debug("[任务] 状态检查完成")
+	}))
+	appLifecycleRegistry.Start()
 
 	// Nonce 缓存清理任务
 	middleware.StartNonceCleanupTask()
@@ -52,11 +66,30 @@ func StartBackgroundTasks() {
 
 // StartAppSchedulers 启动应用相关的定时任务（依赖数据库）
 func StartAppSchedulers() {
-	startAppSchedulers(appSchedulers)
+	for _, scheduler := range appSchedulers {
+		scheduler := scheduler
+		appLifecycleRegistry.Register(newFunctionLifecycle(scheduler.name, func() {
+			startAppScheduler(scheduler)
+		}, scheduler.stop, scheduler.wait))
+	}
+	appLifecycleRegistry.Start()
 
 	if config.GetLoggingLevel() == "debug" {
 		kit.SugaredLogger.Debug("[任务] 应用调度器已启动")
 	}
+}
+
+func StopAppSchedulers(ctx context.Context) error {
+	return appLifecycleRegistry.StopAndWait(ctx)
+}
+
+func appSchedulerLifecycleNames() []string {
+	names := make([]string, 0, len(appSchedulers)+1)
+	for _, scheduler := range appSchedulers {
+		names = append(names, scheduler.name)
+	}
+	names = append(names, "status_check")
+	return names
 }
 
 func startAppSchedulers(schedulers []appScheduler) {
@@ -95,21 +128,5 @@ func startJWTCleanupTask() {
 	}()
 	if config.GetLoggingLevel() == "debug" {
 		kit.SugaredLogger.Debug("[任务] JWT 黑名单清理任务已启动")
-	}
-}
-
-// startStatusCheckTask 状态检查任务
-func startStatusCheckTask() {
-	go func() {
-		ticker := time.NewTicker(1 * time.Hour)
-		defer ticker.Stop()
-		for range ticker.C {
-			api.CheckCardStatus()
-			api.CheckUserStatus()
-			kit.SugaredLogger.Debug("[任务] 状态检查完成")
-		}
-	}()
-	if config.GetLoggingLevel() == "debug" {
-		kit.SugaredLogger.Debug("[任务] 状态检查任务已启动")
 	}
 }

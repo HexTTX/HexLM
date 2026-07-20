@@ -1,6 +1,7 @@
 package services
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -26,9 +27,8 @@ const (
 
 // RefundRetryScheduler 退款重试调度器
 type RefundRetryScheduler struct {
-	ticker    *time.Ticker
-	stopChan  chan struct{}
-	isRunning bool
+	ticker   *time.Ticker
+	stopChan chan struct{}
 }
 
 // RefundRetryService 管理退款重试 DB 访问。
@@ -46,32 +46,35 @@ var globalRefundScheduler *RefundRetryScheduler
 
 // StartRefundRetryScheduler 启动退款重试调度器
 func StartRefundRetryScheduler() {
-	if globalRefundScheduler != nil && globalRefundScheduler.isRunning {
-		kit.SugaredLogger.Warn("refund retry scheduler already running")
-		return
-	}
-
-	globalRefundScheduler = &RefundRetryScheduler{
+	scheduler := &RefundRetryScheduler{
 		ticker:   time.NewTicker(RefundRetryCheckInterval),
 		stopChan: make(chan struct{}),
 	}
+	if !serviceSchedulerWaits.begin("refund_retry", func() { close(scheduler.stopChan) }) {
+		kit.SugaredLogger.Warn("refund retry scheduler already running")
+		return
+	}
+	globalRefundScheduler = scheduler
 
-	go globalRefundScheduler.run()
+	go func() {
+		defer serviceSchedulerWaits.finish("refund_retry")
+		scheduler.run()
+	}()
 	kit.SugaredLogger.Info("refund retry scheduler started, interval: %v", RefundRetryCheckInterval)
 }
 
 // StopRefundRetryScheduler 停止退款重试调度器
 func StopRefundRetryScheduler() {
-	if globalRefundScheduler != nil && globalRefundScheduler.isRunning {
-		close(globalRefundScheduler.stopChan)
-		globalRefundScheduler.isRunning = false
-		kit.SugaredLogger.Info("refund retry scheduler stopped")
-	}
+	serviceSchedulerWaits.stop("refund_retry")
+	kit.SugaredLogger.Info("refund retry scheduler stopped")
+}
+
+func WaitRefundRetryScheduler(ctx context.Context) error {
+	return serviceSchedulerWaits.wait("refund_retry", ctx)
 }
 
 // run 运行调度器
 func (s *RefundRetryScheduler) run() {
-	s.isRunning = true
 	defer func() {
 		// recover 防止 panic 让退款重试永久停摆且无人察觉
 		if r := recover(); r != nil {
@@ -82,13 +85,17 @@ func (s *RefundRetryScheduler) run() {
 				fmt.Sprintf("退款重试调度器 goroutine panic，已停止，需运维介入: %v", r),
 			)
 		}
-		s.isRunning = false
 		s.ticker.Stop()
 	}()
 
 	for {
 		select {
 		case <-s.ticker.C:
+			select {
+			case <-s.stopChan:
+				return
+			default:
+			}
 			if err := ProcessRefundRetries(); err != nil {
 				kit.SugaredLogger.Error("failed to process refund retries: %v", err)
 			}

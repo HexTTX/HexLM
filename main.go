@@ -70,21 +70,38 @@ func shutdownServerAndHeartbeatPersistence(
 	closeDiagnostics func() error,
 	closeDatabase func(),
 ) (shutdownErr, drainErr, diagnosticsCloseErr error) {
+	shutdownErr, _, drainErr, diagnosticsCloseErr = shutdownApplication(
+		nil,
+		serverShutdown,
+		heartbeatDrain,
+		closeDiagnostics,
+		closeDatabase,
+	)
+	return shutdownErr, drainErr, diagnosticsCloseErr
+}
+
+func shutdownApplication(
+	lifecycleShutdown func(context.Context) error,
+	serverShutdown func(context.Context) error,
+	heartbeatDrain func(context.Context) error,
+	closeDiagnostics func() error,
+	closeDatabase func(),
+) (shutdownErr, lifecycleErr, drainErr, diagnosticsCloseErr error) {
 	shutdownCtx, cancelShutdown := context.WithTimeout(context.Background(), 30*time.Second)
+	if lifecycleShutdown != nil {
+		lifecycleErr = lifecycleShutdown(shutdownCtx)
+	}
 	shutdownErr = serverShutdown(shutdownCtx)
 	cancelShutdown()
-	if shutdownErr != nil {
-		return shutdownErr, nil, nil
-	}
 
 	drainCtx, cancelDrain := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancelDrain()
 	drainErr = heartbeatDrain(drainCtx)
+	cancelDrain()
 	if closeDiagnostics != nil {
 		diagnosticsCloseErr = closeDiagnostics()
 	}
 	closeDatabase()
-	return nil, drainErr, diagnosticsCloseErr
+	return shutdownErr, lifecycleErr, drainErr, diagnosticsCloseErr
 }
 
 type privatePressureListener interface {
@@ -279,6 +296,19 @@ func main() {
 
 	// 创建主服务器
 	srv := newHTTPServer(fmt.Sprintf("%s:%d", serverHost, serverPort), r)
+	var redirectServer *http.Server
+	if tlsEnabled {
+		httpPort := config.GetHTTPPort()
+		redirectServer = newHTTPServer(fmt.Sprintf("%s:%d", serverHost, httpPort), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			target, err := httpsRedirectTarget(r)
+			if err != nil {
+				http.Error(w, "HTTPS redirect is not configured", http.StatusServiceUnavailable)
+				return
+			}
+			http.Redirect(w, r, target, http.StatusPermanentRedirect) // #nosec G710 -- httpsRedirectTarget fixes the host to validated app.public_base_url
+		}))
+		bootstrap.RegisterAppLifecycle(bootstrap.NewHTTPServerLifecycle("https_redirect_server", redirectServer))
+	}
 
 	// 启动服务器（非阻塞）
 	go func() {
@@ -301,21 +331,12 @@ func main() {
 			}
 
 			// 启动 HTTP 到 HTTPS 重定向服务
-			httpPort := config.GetHTTPPort()
 			go func() {
-				httpServer := newHTTPServer(fmt.Sprintf("%s:%d", serverHost, httpPort), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-					// Redirect only to the configured external origin, never a request-controlled Host header.
-					target, err := httpsRedirectTarget(r)
-					if err != nil {
-						http.Error(w, "HTTPS redirect is not configured", http.StatusServiceUnavailable)
-						return
-					}
-					http.Redirect(w, r, target, http.StatusPermanentRedirect) // #nosec G710 -- httpsRedirectTarget fixes the host to validated app.public_base_url
-				}))
+				httpPort := config.GetHTTPPort()
 				if config.GetLoggingLevel() == "debug" {
 					kit.SugaredLogger.Debugf("[服务器] HTTP 重定向服务启动于 %s:%d -> HTTPS", serverHost, httpPort)
 				}
-				if err := httpServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+				if err := redirectServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 					kit.SugaredLogger.Warnf("[服务器] HTTP 重定向服务错误: %v", err)
 				}
 			}()
@@ -344,15 +365,14 @@ func main() {
 
 	kit.SugaredLogger.Info("[服务器] 正在关闭服务...")
 
-	// 停止订单超时调度器
-	services.StopOrderTimeoutScheduler()
-
-	// 关闭全局任务队列
-	if err := queue.Shutdown(); err != nil {
-		kit.SugaredLogger.Warnf("[服务器] 关闭任务队列失败: %v", err)
-	}
-
-	shutdownErr, drainErr, privateListenersCloseErr := shutdownServerAndHeartbeatPersistence(
+	shutdownErr, lifecycleErr, drainErr, privateListenersCloseErr := shutdownApplication(
+		func(ctx context.Context) error {
+			lifecycleErr := bootstrap.StopAppSchedulers(ctx)
+			if err := queue.Shutdown(); err != nil {
+				kit.SugaredLogger.Warnf("[服务器] 关闭任务队列失败: %v", err)
+			}
+			return lifecycleErr
+		},
 		srv.Shutdown,
 		services.DrainDeferredHeartbeatPersistence,
 		func() error {
@@ -370,7 +390,11 @@ func main() {
 	)
 	if shutdownErr != nil {
 		kit.SugaredLogger.Warnf("[服务器] 强制关闭: %v", shutdownErr)
-	} else if drainErr != nil {
+	}
+	if lifecycleErr != nil {
+		kit.SugaredLogger.Warnf("[服务器] 后台任务关闭失败: %v", lifecycleErr)
+	}
+	if drainErr != nil {
 		kit.SugaredLogger.Warnf("[服务器] 延后心跳回写未在关闭期限内完成: %v", drainErr)
 	}
 	if privateListenersCloseErr != nil {

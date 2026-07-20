@@ -1,6 +1,7 @@
 package services
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"time"
@@ -27,9 +28,8 @@ const (
 
 // OrderTimeoutScheduler 订单超时调度器
 type OrderTimeoutScheduler struct {
-	ticker    *time.Ticker
-	stopChan  chan struct{}
-	isRunning bool
+	ticker   *time.Ticker
+	stopChan chan struct{}
 }
 
 // OrderTimeoutService 管理订单超时与取消 DB 访问。
@@ -47,31 +47,35 @@ var globalOrderScheduler *OrderTimeoutScheduler
 
 // StartOrderTimeoutScheduler 启动订单超时调度器
 func StartOrderTimeoutScheduler() {
-	if globalOrderScheduler != nil && globalOrderScheduler.isRunning {
-		kit.SugaredLogger.Warn("order timeout scheduler already running")
-		return
-	}
-
-	globalOrderScheduler = &OrderTimeoutScheduler{
+	scheduler := &OrderTimeoutScheduler{
 		ticker:   time.NewTicker(OrderExpireCheckInterval),
 		stopChan: make(chan struct{}),
 	}
+	if !serviceSchedulerWaits.begin("order_timeout", func() { close(scheduler.stopChan) }) {
+		kit.SugaredLogger.Warn("order timeout scheduler already running")
+		return
+	}
+	globalOrderScheduler = scheduler
 
-	go globalOrderScheduler.run()
+	go func() {
+		defer serviceSchedulerWaits.finish("order_timeout")
+		scheduler.run()
+	}()
 	kit.SugaredLogger.Info("order timeout scheduler started, interval: %v", OrderExpireCheckInterval)
 }
 
 // StopOrderTimeoutScheduler 停止订单超时调度器
 func StopOrderTimeoutScheduler() {
-	if globalOrderScheduler != nil && globalOrderScheduler.isRunning {
-		globalOrderScheduler.stop()
-		kit.SugaredLogger.Info("order timeout scheduler stopped")
-	}
+	serviceSchedulerWaits.stop("order_timeout")
+	kit.SugaredLogger.Info("order timeout scheduler stopped")
+}
+
+func WaitOrderTimeoutScheduler(ctx context.Context) error {
+	return serviceSchedulerWaits.wait("order_timeout", ctx)
 }
 
 // run 运行调度器
 func (s *OrderTimeoutScheduler) run() {
-	s.isRunning = true
 	defer func() {
 		// recover 防止 panic 让订单超时取消永久停摆且无人察觉
 		if r := recover(); r != nil {
@@ -82,13 +86,17 @@ func (s *OrderTimeoutScheduler) run() {
 				fmt.Sprintf("订单超时调度器 goroutine panic，已停止，pending 订单将堆积，需运维介入: %v", r),
 			)
 		}
-		s.isRunning = false
 		s.ticker.Stop()
 	}()
 
 	for {
 		select {
 		case <-s.ticker.C:
+			select {
+			case <-s.stopChan:
+				return
+			default:
+			}
 			if err := ExpirePendingOrders(); err != nil {
 				kit.SugaredLogger.Error("failed to expire pending orders: %v", err)
 			}
@@ -100,7 +108,11 @@ func (s *OrderTimeoutScheduler) run() {
 
 // stop 停止调度器
 func (s *OrderTimeoutScheduler) stop() {
-	close(s.stopChan)
+	select {
+	case <-s.stopChan:
+	default:
+		close(s.stopChan)
+	}
 }
 
 // ExpirePendingOrders 处理过期订单

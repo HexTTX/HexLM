@@ -1,6 +1,7 @@
 package wxpay
 
 import (
+	"context"
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/rsa"
@@ -12,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"sync"
 	"time"
 
 	"hexlm/database/models"
@@ -211,18 +213,24 @@ func ParseCertificate(certPEM string) (*x509.Certificate, *rsa.PublicKey, error)
 
 // PlatformCertScheduler 平台证书调度器
 type PlatformCertScheduler struct {
-	ticker    *time.Ticker
-	stopChan  chan struct{}
-	isRunning bool
-	db        *gorm.DB
+	ticker   *time.Ticker
+	stopChan chan struct{}
+	stopOnce sync.Once
+	done     chan struct{}
+	db       *gorm.DB
 }
 
 // globalCertScheduler 全局证书调度器
-var globalCertScheduler *PlatformCertScheduler
+var (
+	globalCertScheduler *PlatformCertScheduler
+	certSchedulerMu     sync.Mutex
+)
 
 // StartPlatformCertScheduler 启动平台证书调度器
 func StartPlatformCertScheduler(db ...*gorm.DB) {
-	if globalCertScheduler != nil && globalCertScheduler.isRunning {
+	certSchedulerMu.Lock()
+	if globalCertScheduler != nil {
+		certSchedulerMu.Unlock()
 		kit.SugaredLogger.Warn("platform cert scheduler already running")
 		return
 	}
@@ -230,31 +238,50 @@ func StartPlatformCertScheduler(db ...*gorm.DB) {
 	globalCertScheduler = &PlatformCertScheduler{
 		ticker:   time.NewTicker(24 * time.Hour), // 每24小时检查一次
 		stopChan: make(chan struct{}),
+		done:     make(chan struct{}),
 		db:       selectWxpayDB(db...),
 	}
+	scheduler := globalCertScheduler
+	certSchedulerMu.Unlock()
 
-	go globalCertScheduler.run()
+	go scheduler.run()
 	kit.SugaredLogger.Info("platform cert scheduler started")
 }
 
 // StopPlatformCertScheduler 停止平台证书调度器
 func StopPlatformCertScheduler() {
-	if globalCertScheduler != nil && globalCertScheduler.isRunning {
-		close(globalCertScheduler.stopChan)
-		globalCertScheduler.isRunning = false
+	certSchedulerMu.Lock()
+	scheduler := globalCertScheduler
+	certSchedulerMu.Unlock()
+	if scheduler != nil {
+		scheduler.stopOnce.Do(func() { close(scheduler.stopChan) })
 		kit.SugaredLogger.Info("platform cert scheduler stopped")
+	}
+}
+
+func WaitPlatformCertScheduler(ctx context.Context) error {
+	certSchedulerMu.Lock()
+	scheduler := globalCertScheduler
+	certSchedulerMu.Unlock()
+	if scheduler == nil {
+		return nil
+	}
+	select {
+	case <-scheduler.done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
 	}
 }
 
 // run 运行调度器
 func (s *PlatformCertScheduler) run() {
-	s.isRunning = true
 	defer func() {
 		if r := recover(); r != nil {
 			s.handlePanic(r)
 		}
-		s.isRunning = false
 		s.ticker.Stop()
+		close(s.done)
 	}()
 
 	// 启动时立即执行一次
@@ -263,6 +290,11 @@ func (s *PlatformCertScheduler) run() {
 	for {
 		select {
 		case <-s.ticker.C:
+			select {
+			case <-s.stopChan:
+				return
+			default:
+			}
 			s.refreshAllCerts()
 		case <-s.stopChan:
 			return

@@ -1,6 +1,7 @@
 package services
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -434,8 +435,13 @@ func parseConfig(configStr string, config interface{}) error {
 
 // StartReconciliationScheduler 启动对账定时任务（每5分钟）
 func StartReconciliationScheduler() {
+	stop := make(chan struct{})
+	if !serviceSchedulerWaits.begin("reconciliation", func() { close(stop) }) {
+		return
+	}
 	ticker := time.NewTicker(5 * time.Minute)
 	go func() {
+		defer serviceSchedulerWaits.finish("reconciliation")
 		// recover 防止 panic 让对账（支付补单兜底）永久停摆且无人察觉
 		defer func() {
 			if r := recover(); r != nil {
@@ -448,18 +454,52 @@ func StartReconciliationScheduler() {
 			}
 		}()
 		// 启动后延迟1分钟执行第一次
-		time.Sleep(1 * time.Minute)
+		delay := time.NewTimer(1 * time.Minute)
+		select {
+		case <-stop:
+			if !delay.Stop() {
+				select {
+				case <-delay.C:
+				default:
+				}
+			}
+			return
+		case <-delay.C:
+		}
+		select {
+		case <-stop:
+			return
+		default:
+		}
 		if _, err := GetReconciliationService().ReconcileOrders(); err != nil {
 			kit.SugaredLogger.Warnf("order reconciliation failed: %v", err)
 		}
 
-		for range ticker.C {
-			kit.SugaredLogger.Info("starting order reconciliation...")
-			if _, err := GetReconciliationService().ReconcileOrders(); err != nil {
-				kit.SugaredLogger.Warnf("order reconciliation failed: %v", err)
+		for {
+			select {
+			case <-stop:
+				return
+			case <-ticker.C:
+				select {
+				case <-stop:
+					return
+				default:
+				}
+				kit.SugaredLogger.Info("starting order reconciliation...")
+				if _, err := GetReconciliationService().ReconcileOrders(); err != nil {
+					kit.SugaredLogger.Warnf("order reconciliation failed: %v", err)
+				}
 			}
 		}
 	}()
+}
+
+func StopReconciliationScheduler() {
+	serviceSchedulerWaits.stop("reconciliation")
+}
+
+func WaitReconciliationScheduler(ctx context.Context) error {
+	return serviceSchedulerWaits.wait("reconciliation", ctx)
 }
 
 // ReconcileSingleOrder 对账单个订单（手动触发）

@@ -1,11 +1,13 @@
 package services
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"hexlm/database/models"
@@ -43,6 +45,9 @@ type SystemWebhookDeliveryScheduler struct {
 	service   *SystemWebhookService
 	interval  time.Duration
 	stopChan  chan struct{}
+	stopOnce  sync.Once
+	done      chan struct{}
+	mu        sync.Mutex
 	isRunning bool
 }
 
@@ -70,6 +75,7 @@ type SystemWebhookDeliveryListResult struct {
 }
 
 var globalSystemWebhookDeliveryScheduler *SystemWebhookDeliveryScheduler
+var systemWebhookDeliverySchedulerMu sync.Mutex
 
 type WebhookChannelUpdates struct {
 	Name                 *string
@@ -116,11 +122,14 @@ func NewSystemWebhookDeliveryScheduler(service *SystemWebhookService, interval t
 		service:  service,
 		interval: interval,
 		stopChan: make(chan struct{}),
+		done:     make(chan struct{}),
 	}
 }
 
 func StartSystemWebhookDeliveryScheduler(db *gorm.DB) {
-	if globalSystemWebhookDeliveryScheduler != nil && globalSystemWebhookDeliveryScheduler.isRunning {
+	systemWebhookDeliverySchedulerMu.Lock()
+	if globalSystemWebhookDeliveryScheduler != nil {
+		systemWebhookDeliverySchedulerMu.Unlock()
 		kit.SugaredLogger.Warn("system webhook delivery scheduler already running")
 		return
 	}
@@ -128,39 +137,84 @@ func StartSystemWebhookDeliveryScheduler(db *gorm.DB) {
 		NewSystemWebhookService(db),
 		SystemWebhookDeliveryCheckInterval,
 	)
-	globalSystemWebhookDeliveryScheduler.Start()
+	scheduler := globalSystemWebhookDeliveryScheduler
+	systemWebhookDeliverySchedulerMu.Unlock()
+	scheduler.Start()
 }
 
 func StopSystemWebhookDeliveryScheduler() {
-	if globalSystemWebhookDeliveryScheduler != nil && globalSystemWebhookDeliveryScheduler.isRunning {
-		globalSystemWebhookDeliveryScheduler.Stop()
+	systemWebhookDeliverySchedulerMu.Lock()
+	scheduler := globalSystemWebhookDeliveryScheduler
+	systemWebhookDeliverySchedulerMu.Unlock()
+	if scheduler != nil {
+		scheduler.Stop()
 		kit.SugaredLogger.Info("system webhook delivery scheduler stopped")
 	}
 }
 
+func WaitSystemWebhookDeliveryScheduler(ctx context.Context) error {
+	systemWebhookDeliverySchedulerMu.Lock()
+	scheduler := globalSystemWebhookDeliveryScheduler
+	systemWebhookDeliverySchedulerMu.Unlock()
+	if scheduler == nil {
+		return nil
+	}
+	return scheduler.Wait(ctx)
+}
+
 func (s *SystemWebhookDeliveryScheduler) Start() {
-	if s == nil || s.service == nil || s.isRunning {
+	if s == nil || s.service == nil {
+		return
+	}
+	s.mu.Lock()
+	if s.isRunning {
+		s.mu.Unlock()
 		return
 	}
 	s.isRunning = true
+	s.mu.Unlock()
 	go s.run()
 	kit.SugaredLogger.Info("system webhook delivery scheduler started, interval: %v", s.interval)
 }
 
 func (s *SystemWebhookDeliveryScheduler) Stop() {
-	if s == nil || !s.isRunning {
+	if s == nil {
 		return
 	}
-	close(s.stopChan)
+	s.mu.Lock()
+	running := s.isRunning
 	s.isRunning = false
+	s.mu.Unlock()
+	if !running {
+		return
+	}
+	s.stopOnce.Do(func() { close(s.stopChan) })
+}
+
+func (s *SystemWebhookDeliveryScheduler) Wait(ctx context.Context) error {
+	if s == nil {
+		return nil
+	}
+	select {
+	case <-s.done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 func (s *SystemWebhookDeliveryScheduler) run() {
 	ticker := time.NewTicker(s.interval)
 	defer ticker.Stop()
+	defer close(s.done)
 	for {
 		select {
 		case <-ticker.C:
+			select {
+			case <-s.stopChan:
+				return
+			default:
+			}
 			if _, err := s.service.ProcessPendingDeliveries(SystemWebhookDeliveryBatchSize); err != nil {
 				kit.SugaredLogger.Error("failed to process system webhook deliveries: %v", err)
 			}

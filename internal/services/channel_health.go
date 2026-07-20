@@ -1,6 +1,7 @@
 package services
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -308,8 +309,13 @@ func isBlockedExternalAPIHost(host string) bool {
 
 // StartHealthCheckScheduler 启动定时健康检查（每5分钟）
 func StartHealthCheckScheduler() {
+	stop := make(chan struct{})
+	if !serviceSchedulerWaits.begin("health_check", func() { close(stop) }) {
+		return
+	}
 	ticker := time.NewTicker(5 * time.Minute)
 	go func() {
+		defer serviceSchedulerWaits.finish("health_check")
 		defer func() {
 			ticker.Stop()
 			if r := recover(); r != nil {
@@ -317,27 +323,50 @@ func StartHealthCheckScheduler() {
 			}
 		}()
 
+		select {
+		case <-stop:
+			return
+		default:
+		}
 		// 启动时先检查一次
 		GetChannelHealthService().CheckAllChannels()
 
-		for range ticker.C {
-			kit.SugaredLogger.Info("starting channel health check...")
-			results := GetChannelHealthService().CheckAllChannels()
-
-			// 统计健康/不健康数量
-			healthy := 0
-			unhealthy := 0
-			for _, r := range results {
-				switch r.Status {
-				case HealthStatusHealthy:
-					healthy++
-				case HealthStatusUnhealthy:
-					unhealthy++
+		for {
+			select {
+			case <-stop:
+				return
+			case <-ticker.C:
+				select {
+				case <-stop:
+					return
+				default:
 				}
+				kit.SugaredLogger.Info("starting channel health check...")
+				results := GetChannelHealthService().CheckAllChannels()
+
+				// 统计健康/不健康数量
+				healthy := 0
+				unhealthy := 0
+				for _, r := range results {
+					switch r.Status {
+					case HealthStatusHealthy:
+						healthy++
+					case HealthStatusUnhealthy:
+						unhealthy++
+					}
+				}
+				kit.SugaredLogger.Infof("channel health check completed: %d healthy, %d unhealthy", healthy, unhealthy)
 			}
-			kit.SugaredLogger.Infof("channel health check completed: %d healthy, %d unhealthy", healthy, unhealthy)
 		}
 	}()
+}
+
+func StopHealthCheckScheduler() {
+	serviceSchedulerWaits.stop("health_check")
+}
+
+func WaitHealthCheckScheduler(ctx context.Context) error {
+	return serviceSchedulerWaits.wait("health_check", ctx)
 }
 
 func handleHealthCheckSchedulerPanic(r interface{}) {

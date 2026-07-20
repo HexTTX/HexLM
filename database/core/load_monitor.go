@@ -1,6 +1,7 @@
 package core
 
 import (
+	"context"
 	"math"
 	"runtime"
 	"sync"
@@ -466,44 +467,145 @@ func (m *HeartbeatManager) UpdateAllIntervals() {
 
 // ========== 后台任务 ==========
 
+type taskControl struct {
+	stop     chan struct{}
+	done     chan struct{}
+	stopOnce sync.Once
+}
+
+var (
+	loadMonitorTaskMu  sync.Mutex
+	loadMonitorTask    *taskControl
+	sessionCountTaskMu sync.Mutex
+	sessionCountTask   *taskControl
+)
+
 // StartLoadMonitorTask 启动负载监控后台任务
 func StartLoadMonitorTask() {
+	loadMonitorTaskMu.Lock()
+	if loadMonitorTask != nil {
+		loadMonitorTaskMu.Unlock()
+		return
+	}
+	task := &taskControl{stop: make(chan struct{}), done: make(chan struct{})}
+	loadMonitorTask = task
+	loadMonitorTaskMu.Unlock()
+
 	monitor := GetLoadMonitor()
 	hbManager := GetHeartbeatManager()
 
 	go func() {
+		defer close(task.done)
 		ticker := time.NewTicker(monitor.config.CheckInterval)
 		defer ticker.Stop()
 
-		for range ticker.C {
-			// 计算负载
-			monitor.Calculate()
+		for {
+			select {
+			case <-task.stop:
+				return
+			case <-ticker.C:
+				select {
+				case <-task.stop:
+					return
+				default:
+				}
+				// 计算负载
+				monitor.Calculate()
 
-			// 更新心跳间隔
-			hbManager.UpdateAllIntervals()
+				// 更新心跳间隔
+				hbManager.UpdateAllIntervals()
+			}
 		}
 	}()
 }
 
+func StopLoadMonitorTask() {
+	loadMonitorTaskMu.Lock()
+	task := loadMonitorTask
+	loadMonitorTaskMu.Unlock()
+	if task != nil {
+		task.stopOnce.Do(func() { close(task.stop) })
+	}
+}
+
+func WaitLoadMonitorTask(ctx context.Context) error {
+	loadMonitorTaskMu.Lock()
+	task := loadMonitorTask
+	loadMonitorTaskMu.Unlock()
+	if task == nil {
+		return nil
+	}
+	select {
+	case <-task.done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
 // StartSessionCountTask 启动会话计数任务
 func StartSessionCountTask() {
+	sessionCountTaskMu.Lock()
+	if sessionCountTask != nil {
+		sessionCountTaskMu.Unlock()
+		return
+	}
+	task := &taskControl{stop: make(chan struct{}), done: make(chan struct{})}
+	sessionCountTask = task
+	sessionCountTaskMu.Unlock()
+
 	go func() {
+		defer close(task.done)
 		ticker := time.NewTicker(30 * time.Second)
 		defer ticker.Stop()
 
-		for range ticker.C {
-			now := time.Now()
-			if _, err := ExpireStaleOnlineSessions(DB, config.GetDatabaseType(), now); err != nil {
-				kit.SugaredLogger.Warnf("expire stale sessions failed: %v", err)
-				continue
-			}
-			count, err := CountLiveOnlineSessions(DB, config.GetDatabaseType(), now)
-			if err != nil {
-				kit.SugaredLogger.Warnf("count live sessions failed: %v", err)
-				continue
-			}
+		for {
+			select {
+			case <-task.stop:
+				return
+			case <-ticker.C:
+				select {
+				case <-task.stop:
+					return
+				default:
+				}
+				now := time.Now()
+				if _, err := ExpireStaleOnlineSessions(DB, config.GetDatabaseType(), now); err != nil {
+					kit.SugaredLogger.Warnf("expire stale sessions failed: %v", err)
+					continue
+				}
+				count, err := CountLiveOnlineSessions(DB, config.GetDatabaseType(), now)
+				if err != nil {
+					kit.SugaredLogger.Warnf("count live sessions failed: %v", err)
+					continue
+				}
 
-			GetLoadMonitor().SetOnlineSessions(count)
+				GetLoadMonitor().SetOnlineSessions(count)
+			}
 		}
 	}()
+}
+
+func StopSessionCountTask() {
+	sessionCountTaskMu.Lock()
+	task := sessionCountTask
+	sessionCountTaskMu.Unlock()
+	if task != nil {
+		task.stopOnce.Do(func() { close(task.stop) })
+	}
+}
+
+func WaitSessionCountTask(ctx context.Context) error {
+	sessionCountTaskMu.Lock()
+	task := sessionCountTask
+	sessionCountTaskMu.Unlock()
+	if task == nil {
+		return nil
+	}
+	select {
+	case <-task.done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }

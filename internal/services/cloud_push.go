@@ -1,6 +1,7 @@
 package services
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -24,9 +25,8 @@ var (
 )
 
 type CloudPushScheduler struct {
-	ticker    *time.Ticker
-	stopChan  chan struct{}
-	isRunning bool
+	ticker   *time.Ticker
+	stopChan chan struct{}
 }
 
 // CloudPushDispatchService 管理云推送定时扫描与派发 DB 访问。
@@ -42,41 +42,48 @@ func NewCloudPushDispatchService(db ...*gorm.DB) *CloudPushDispatchService {
 var globalCloudPushScheduler *CloudPushScheduler
 
 func StartCloudPushScheduler() {
-	if globalCloudPushScheduler != nil && globalCloudPushScheduler.isRunning {
-		kit.SugaredLogger.Warn("cloud push scheduler already running")
-		return
-	}
-
-	globalCloudPushScheduler = &CloudPushScheduler{
+	scheduler := &CloudPushScheduler{
 		ticker:   time.NewTicker(CloudPushCheckInterval),
 		stopChan: make(chan struct{}),
 	}
+	if !serviceSchedulerWaits.begin("cloud_push", func() { close(scheduler.stopChan) }) {
+		kit.SugaredLogger.Warn("cloud push scheduler already running")
+		return
+	}
+	globalCloudPushScheduler = scheduler
 
-	go globalCloudPushScheduler.run()
+	go func() {
+		defer serviceSchedulerWaits.finish("cloud_push")
+		scheduler.run()
+	}()
 	kit.SugaredLogger.Info("cloud push scheduler started, interval: %v", CloudPushCheckInterval)
 }
 
 func StopCloudPushScheduler() {
-	if globalCloudPushScheduler != nil && globalCloudPushScheduler.isRunning {
-		close(globalCloudPushScheduler.stopChan)
-		globalCloudPushScheduler.isRunning = false
-		kit.SugaredLogger.Info("cloud push scheduler stopped")
-	}
+	serviceSchedulerWaits.stop("cloud_push")
+	kit.SugaredLogger.Info("cloud push scheduler stopped")
+}
+
+func WaitCloudPushScheduler(ctx context.Context) error {
+	return serviceSchedulerWaits.wait("cloud_push", ctx)
 }
 
 func (s *CloudPushScheduler) run() {
-	s.isRunning = true
 	defer func() {
 		if r := recover(); r != nil {
 			s.handlePanic(r)
 		}
-		s.isRunning = false
 		s.ticker.Stop()
 	}()
 
 	for {
 		select {
 		case <-s.ticker.C:
+			select {
+			case <-s.stopChan:
+				return
+			default:
+			}
 			if err := ProcessDueCloudPushes(); err != nil {
 				kit.SugaredLogger.Error("failed to process scheduled cloud pushes: %v", err)
 			}

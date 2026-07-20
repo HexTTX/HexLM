@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"sync"
 	"time"
 
 	"hexlm/database/models"
@@ -162,23 +163,78 @@ func clientConfigNonceHash(appID, nonce string) string {
 // StartClientConfigNonceCleanupTask starts time-bounded expiration cleanup after
 // the database-backed application schedulers are available.
 func StartClientConfigNonceCleanupTask(db *gorm.DB) {
+	clientConfigNonceCleanupMu.Lock()
+	if clientConfigNonceCleanupTask != nil {
+		clientConfigNonceCleanupMu.Unlock()
+		return
+	}
+	task := &clientConfigNonceCleanupControl{stop: make(chan struct{}), done: make(chan struct{})}
+	clientConfigNonceCleanupTask = task
+	clientConfigNonceCleanupMu.Unlock()
+
 	go func() {
+		defer close(task.done)
 		ticker := time.NewTicker(ClientConfigNonceCleanupInterval)
 		defer ticker.Stop()
-		for range ticker.C {
-			result, err := CleanupExpiredClientConfigNonces(context.Background(), db, time.Now())
-			if err != nil {
-				kit.Logger.Error("failed to clean expired client configuration nonces", zap.Error(err))
-				continue
-			}
-			if result.Deleted > 0 || result.Backlog {
-				kit.Logger.Info("cleaned expired client configuration nonces",
-					zap.Int64("deleted", result.Deleted),
-					zap.Int("batches", result.Batches),
-					zap.Bool("backlog_remaining", result.Backlog),
-					zap.Duration("duration", result.Duration),
-				)
+		for {
+			select {
+			case <-task.stop:
+				return
+			case <-ticker.C:
+				select {
+				case <-task.stop:
+					return
+				default:
+				}
+				result, err := CleanupExpiredClientConfigNonces(context.Background(), db, time.Now())
+				if err != nil {
+					kit.Logger.Error("failed to clean expired client configuration nonces", zap.Error(err))
+					continue
+				}
+				if result.Deleted > 0 || result.Backlog {
+					kit.Logger.Info("cleaned expired client configuration nonces",
+						zap.Int64("deleted", result.Deleted),
+						zap.Int("batches", result.Batches),
+						zap.Bool("backlog_remaining", result.Backlog),
+						zap.Duration("duration", result.Duration),
+					)
+				}
 			}
 		}
 	}()
+}
+
+type clientConfigNonceCleanupControl struct {
+	stop     chan struct{}
+	done     chan struct{}
+	stopOnce sync.Once
+}
+
+var (
+	clientConfigNonceCleanupMu   sync.Mutex
+	clientConfigNonceCleanupTask *clientConfigNonceCleanupControl
+)
+
+func StopClientConfigNonceCleanupTask() {
+	clientConfigNonceCleanupMu.Lock()
+	task := clientConfigNonceCleanupTask
+	clientConfigNonceCleanupMu.Unlock()
+	if task != nil {
+		task.stopOnce.Do(func() { close(task.stop) })
+	}
+}
+
+func WaitClientConfigNonceCleanupTask(ctx context.Context) error {
+	clientConfigNonceCleanupMu.Lock()
+	task := clientConfigNonceCleanupTask
+	clientConfigNonceCleanupMu.Unlock()
+	if task == nil {
+		return nil
+	}
+	select {
+	case <-task.done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }

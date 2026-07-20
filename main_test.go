@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"hexlm/config"
+	"hexlm/internal/bootstrap"
 
 	"github.com/stretchr/testify/require"
 )
@@ -95,7 +96,7 @@ func TestShutdownServerAndHeartbeatPersistenceUsesFreshDrainContext(t *testing.T
 	require.Equal(t, []string{"shutdown", "drain", "pprof", "close"}, calls)
 }
 
-func TestShutdownServerAndHeartbeatPersistenceSkipsDrainAndCloseOnShutdownError(t *testing.T) {
+func TestShutdownServerAndHeartbeatPersistenceContinuesDrainAndCloseOnShutdownError(t *testing.T) {
 	shutdownFailure := errors.New("server shutdown failed")
 	drainCalls := 0
 	closeCalls := 0
@@ -119,6 +120,63 @@ func TestShutdownServerAndHeartbeatPersistenceSkipsDrainAndCloseOnShutdownError(
 	require.ErrorIs(t, shutdownErr, shutdownFailure)
 	require.NoError(t, drainErr)
 	require.NoError(t, pprofCloseErr)
-	require.Zero(t, drainCalls)
-	require.Zero(t, closeCalls)
+	require.Equal(t, 1, drainCalls)
+	require.Equal(t, 1, closeCalls)
+}
+
+func TestShutdownApplicationStopsAndWaitsLifecyclesBeforeDependentCleanup(t *testing.T) {
+	serverShutdownFailure := errors.New("server shutdown failed")
+	var calls []string
+	registry := bootstrap.NewAppLifecycleRegistry()
+	registry.Register(&recordingLifecycle{name: "scheduler", calls: &calls})
+	redirectServer := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	t.Cleanup(redirectServer.Close)
+	registry.Register(bootstrap.NewHTTPServerLifecycle("https_redirect_server", redirectServer.Config))
+
+	shutdownErr, lifecycleErr, drainErr, diagnosticsErr := shutdownApplication(
+		registry.StopAndWait,
+		func(context.Context) error {
+			calls = append(calls, "server.shutdown")
+			return serverShutdownFailure
+		},
+		func(context.Context) error {
+			calls = append(calls, "heartbeat.drain")
+			return nil
+		},
+		func() error {
+			calls = append(calls, "diagnostics.close")
+			return nil
+		},
+		func() {
+			calls = append(calls, "database.close")
+		},
+	)
+
+	require.ErrorIs(t, shutdownErr, serverShutdownFailure)
+	require.NoError(t, lifecycleErr)
+	require.NoError(t, drainErr)
+	require.NoError(t, diagnosticsErr)
+	require.Equal(t, []string{
+		"scheduler.stop",
+		"scheduler.wait",
+		"server.shutdown",
+		"heartbeat.drain",
+		"diagnostics.close",
+		"database.close",
+	}, calls)
+	_, err := redirectServer.Client().Get(redirectServer.URL)
+	require.Error(t, err, "redirect server must be stopped by the lifecycle registry")
+}
+
+type recordingLifecycle struct {
+	name  string
+	calls *[]string
+}
+
+func (l *recordingLifecycle) Name() string { return l.name }
+func (l *recordingLifecycle) Start()       {}
+func (l *recordingLifecycle) Stop()        { *l.calls = append(*l.calls, l.name+".stop") }
+func (l *recordingLifecycle) Wait(context.Context) error {
+	*l.calls = append(*l.calls, l.name+".wait")
+	return nil
 }

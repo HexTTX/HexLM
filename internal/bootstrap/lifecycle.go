@@ -1,0 +1,264 @@
+package bootstrap
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"sync"
+	"time"
+)
+
+// AppLifecycle is the ownership contract for application background work.
+type AppLifecycle interface {
+	Name() string
+	Start()
+	Stop()
+	Wait(context.Context) error
+}
+
+type functionLifecycle struct {
+	name  string
+	start func()
+	stop  func()
+	wait  func(context.Context) error
+}
+
+func newFunctionLifecycle(name string, start, stop func(), wait func(context.Context) error) AppLifecycle {
+	return &functionLifecycle{name: name, start: start, stop: stop, wait: wait}
+}
+
+func (l *functionLifecycle) Name() string { return l.name }
+func (l *functionLifecycle) Start() {
+	if l.start != nil {
+		l.start()
+	}
+}
+func (l *functionLifecycle) Stop() {
+	if l.stop != nil {
+		l.stop()
+	}
+}
+func (l *functionLifecycle) Wait(ctx context.Context) error {
+	if l.wait == nil {
+		return nil
+	}
+	return l.wait(ctx)
+}
+
+// AppLifecycleRegistry owns the application lifecycle handles and shuts them
+// down in registration order after requesting every handle to stop.
+type AppLifecycleRegistry struct {
+	mu         sync.Mutex
+	lifecycles []AppLifecycle
+	names      map[string]struct{}
+	started    bool
+	stopped    bool
+}
+
+func NewAppLifecycleRegistry() *AppLifecycleRegistry {
+	return &AppLifecycleRegistry{names: make(map[string]struct{})}
+}
+
+func (r *AppLifecycleRegistry) Register(lifecycle AppLifecycle) {
+	if r == nil || lifecycle == nil {
+		return
+	}
+	r.mu.Lock()
+	if r.stopped {
+		r.mu.Unlock()
+		return
+	}
+	if _, exists := r.names[lifecycle.Name()]; exists {
+		r.mu.Unlock()
+		return
+	}
+	r.lifecycles = append(r.lifecycles, lifecycle)
+	r.names[lifecycle.Name()] = struct{}{}
+	if r.started {
+		lifecycle.Start()
+	}
+	r.mu.Unlock()
+}
+
+func (r *AppLifecycleRegistry) Start() {
+	if r == nil {
+		return
+	}
+	r.mu.Lock()
+	if r.started || r.stopped {
+		r.mu.Unlock()
+		return
+	}
+	r.started = true
+	for _, lifecycle := range r.lifecycles {
+		lifecycle.Start()
+	}
+	r.mu.Unlock()
+}
+
+func (r *AppLifecycleRegistry) StopAndWait(ctx context.Context) error {
+	if r == nil {
+		return nil
+	}
+	r.mu.Lock()
+	if r.stopped {
+		lifecycles := append([]AppLifecycle(nil), r.lifecycles...)
+		r.mu.Unlock()
+		return r.waitAll(ctx, lifecycles)
+	}
+	r.stopped = true
+	lifecycles := append([]AppLifecycle(nil), r.lifecycles...)
+	for _, lifecycle := range lifecycles {
+		lifecycle.Stop()
+	}
+	r.mu.Unlock()
+	return r.waitAll(ctx, lifecycles)
+}
+
+func (r *AppLifecycleRegistry) waitAll(ctx context.Context, lifecycles []AppLifecycle) error {
+	var errs []error
+	for _, lifecycle := range lifecycles {
+		if err := lifecycle.Wait(ctx); err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", lifecycle.Name(), err))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+type tickerSchedulerLifecycle struct {
+	name     string
+	interval time.Duration
+	work     func()
+	mu       sync.Mutex
+	started  bool
+	stopped  bool
+	stop     chan struct{}
+	done     chan struct{}
+}
+
+func newTickerSchedulerLifecycle(name string, interval time.Duration, work func()) *tickerSchedulerLifecycle {
+	if interval <= 0 {
+		interval = time.Second
+	}
+	if work == nil {
+		work = func() {}
+	}
+	return &tickerSchedulerLifecycle{
+		name: name, interval: interval, work: work,
+		stop: make(chan struct{}), done: make(chan struct{}),
+	}
+}
+
+func (s *tickerSchedulerLifecycle) Name() string { return s.name }
+
+func (s *tickerSchedulerLifecycle) Start() {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	if s.started || s.stopped {
+		s.mu.Unlock()
+		return
+	}
+	s.started = true
+	s.mu.Unlock()
+	go s.run()
+}
+
+func (s *tickerSchedulerLifecycle) Stop() {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	if s.stopped {
+		s.mu.Unlock()
+		return
+	}
+	s.stopped = true
+	close(s.stop)
+	started := s.started
+	s.mu.Unlock()
+	if !started {
+		close(s.done)
+	}
+}
+
+func (s *tickerSchedulerLifecycle) Wait(ctx context.Context) error {
+	if s == nil {
+		return nil
+	}
+	select {
+	case <-s.done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (s *tickerSchedulerLifecycle) run() {
+	ticker := time.NewTicker(s.interval)
+	defer ticker.Stop()
+	defer close(s.done)
+	for {
+		select {
+		case <-s.stop:
+			return
+		case <-ticker.C:
+			select {
+			case <-s.stop:
+				return
+			default:
+			}
+			s.work()
+		}
+	}
+}
+
+type httpServerLifecycle struct {
+	name      string
+	server    *http.Server
+	startOnce sync.Once
+	stopOnce  sync.Once
+	done      chan struct{}
+	stopErr   error
+	mu        sync.Mutex
+}
+
+func NewHTTPServerLifecycle(name string, server *http.Server) AppLifecycle {
+	return &httpServerLifecycle{name: name, server: server, done: make(chan struct{})}
+}
+
+func (s *httpServerLifecycle) Name() string { return s.name }
+func (s *httpServerLifecycle) Start()       { s.startOnce.Do(func() {}) }
+
+func (s *httpServerLifecycle) Stop() {
+	if s == nil {
+		return
+	}
+	s.stopOnce.Do(func() {
+		go func() {
+			if s.server != nil {
+				s.mu.Lock()
+				s.stopErr = s.server.Shutdown(context.Background())
+				s.mu.Unlock()
+			}
+			close(s.done)
+		}()
+	})
+}
+
+func (s *httpServerLifecycle) Wait(ctx context.Context) error {
+	if s == nil {
+		return nil
+	}
+	select {
+	case <-s.done:
+		s.mu.Lock()
+		err := s.stopErr
+		s.mu.Unlock()
+		return err
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}

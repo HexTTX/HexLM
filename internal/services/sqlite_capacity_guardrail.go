@@ -1,10 +1,12 @@
 package services
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"hexlm/config"
@@ -25,10 +27,10 @@ const (
 
 // SQLiteCapacityGuardrailScheduler periodically emits SQLite capacity warning alerts.
 type SQLiteCapacityGuardrailScheduler struct {
-	interval  time.Duration
-	stopChan  chan struct{}
-	isRunning bool
-	runOnce   func(time.Time) error
+	interval time.Duration
+	stopChan chan struct{}
+	stopOnce sync.Once
+	runOnce  func(time.Time) error
 }
 
 var globalSQLiteCapacityGuardrailScheduler *SQLiteCapacityGuardrailScheduler
@@ -95,26 +97,27 @@ func StartSQLiteCapacityGuardrailScheduler() {
 	if strings.ToLower(strings.TrimSpace(config.GetDatabaseType())) != "sqlite" {
 		return
 	}
-	if globalSQLiteCapacityGuardrailScheduler != nil && globalSQLiteCapacityGuardrailScheduler.isRunning {
+	scheduler := newSQLiteCapacityGuardrailScheduler(SQLiteCapacityGuardrailCheckInterval, nil)
+	if !serviceSchedulerWaits.begin("sqlite_capacity_guardrail", func() { scheduler.stop() }) {
 		return
 	}
-	globalSQLiteCapacityGuardrailScheduler = newSQLiteCapacityGuardrailScheduler(SQLiteCapacityGuardrailCheckInterval, nil)
-	go globalSQLiteCapacityGuardrailScheduler.run()
+	globalSQLiteCapacityGuardrailScheduler = scheduler
+	go func() {
+		defer serviceSchedulerWaits.finish("sqlite_capacity_guardrail")
+		scheduler.run()
+	}()
 }
 
 // StopSQLiteCapacityGuardrailScheduler stops runtime SQLite capacity checks.
 func StopSQLiteCapacityGuardrailScheduler() {
-	if globalSQLiteCapacityGuardrailScheduler != nil {
-		globalSQLiteCapacityGuardrailScheduler.stop()
-	}
+	serviceSchedulerWaits.stop("sqlite_capacity_guardrail")
+}
+
+func WaitSQLiteCapacityGuardrailScheduler(ctx context.Context) error {
+	return serviceSchedulerWaits.wait("sqlite_capacity_guardrail", ctx)
 }
 
 func (s *SQLiteCapacityGuardrailScheduler) run() {
-	s.isRunning = true
-	defer func() {
-		s.isRunning = false
-	}()
-
 	s.runAndLog(time.Now())
 	ticker := time.NewTicker(s.interval)
 	defer ticker.Stop()
@@ -122,6 +125,11 @@ func (s *SQLiteCapacityGuardrailScheduler) run() {
 	for {
 		select {
 		case <-ticker.C:
+			select {
+			case <-s.stopChan:
+				return
+			default:
+			}
 			s.runAndLog(time.Now())
 		case <-s.stopChan:
 			return
@@ -136,10 +144,7 @@ func (s *SQLiteCapacityGuardrailScheduler) runAndLog(now time.Time) {
 }
 
 func (s *SQLiteCapacityGuardrailScheduler) stop() {
-	if s.isRunning {
-		close(s.stopChan)
-		s.isRunning = false
-	}
+	s.stopOnce.Do(func() { close(s.stopChan) })
 }
 
 // BuildSQLiteCapacitySnapshot counts the DB-backed pressure signals used by SQLite guardrails.

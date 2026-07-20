@@ -1,6 +1,7 @@
 package services
 
 import (
+	"context"
 	"fmt"
 	"sync"
 	"time"
@@ -120,6 +121,21 @@ func StopUsageSettlementScheduler() {
 		return
 	}
 	usageSettlementRestartRequested = false
+}
+
+func WaitUsageSettlementScheduler(ctx context.Context) error {
+	usageSettlementSchedulerMu.Lock()
+	scheduler := globalUsageSettlementScheduler
+	usageSettlementSchedulerMu.Unlock()
+	if scheduler == nil {
+		return nil
+	}
+	select {
+	case <-scheduler.done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 func (s *UsageSettlementScheduler) stop() {
