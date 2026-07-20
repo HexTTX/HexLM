@@ -9,8 +9,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
+	"gorm.io/gorm"
 )
 
 // setupTestConfigDir 设置隔离的配置目录，备份会写到其 data/backups 下。
@@ -34,14 +36,26 @@ func setupTestConfigDir(t *testing.T) string {
 	return dir
 }
 
-// writeDummyDB 在配置目录下创建一个假的 SQLite 文件并返回其路径
-func writeDummyDB(t *testing.T, dir, content string) string {
+// openSQLiteBackupSource 创建并保持打开的 SQLite 文件数据库，同时把它设为当前活动连接。
+func openSQLiteBackupSource(t *testing.T, dir, filename string) (*gorm.DB, string) {
 	t.Helper()
 	dataDir := filepath.Join(dir, "data")
 	require.NoError(t, os.MkdirAll(dataDir, 0755))
-	dbPath := filepath.Join(dataDir, "test.db")
-	require.NoError(t, os.WriteFile(dbPath, []byte(content), 0644))
-	return dbPath
+	dbPath := filepath.Join(dataDir, filename)
+	db, err := gorm.Open(sqlite.Open(dbPath), &gorm.Config{})
+	require.NoError(t, err)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		require.NoError(t, sqlDB.Close())
+	})
+
+	oldDB := DB
+	DB = db
+	t.Cleanup(func() {
+		DB = oldDB
+	})
+	return db, dbPath
 }
 
 func TestBackupDatabaseBeforeMigration_CreatesBackupForSQLiteFile(t *testing.T) {
@@ -50,7 +64,9 @@ func TestBackupDatabaseBeforeMigration_CreatesBackupForSQLiteFile(t *testing.T) 
 	// 配置 SQLite 指向配置目录下的文件
 	config.ConfigData.Database.Type = "sqlite"
 	config.ConfigData.Database.Path = filepath.Join("data", "test.db")
-	dbPath := writeDummyDB(t, dir, "dummy-db-content")
+	sourceDB, dbPath := openSQLiteBackupSource(t, dir, "test.db")
+	require.NoError(t, sourceDB.Exec(`CREATE TABLE backup_records (id INTEGER PRIMARY KEY, value TEXT NOT NULL)`).Error)
+	require.NoError(t, sourceDB.Exec(`INSERT INTO backup_records (value) VALUES (?)`, "snapshot-content").Error)
 
 	BackupDatabaseBeforeMigration()
 
@@ -66,16 +82,160 @@ func TestBackupDatabaseBeforeMigration_CreatesBackupForSQLiteFile(t *testing.T) 
 	}
 	require.Len(t, backups, 1, "应创建一个 pre-migration 备份")
 
-	// 备份内容应与源一致
+	// 备份应可独立打开并读取源库的已提交数据。
 	backupPath := filepath.Join(backupDir, backups[0].Name())
-	got, err := os.ReadFile(backupPath)
+	backupDB, err := gorm.Open(sqlite.Open(backupPath), &gorm.Config{})
 	require.NoError(t, err)
-	require.Equal(t, "dummy-db-content", string(got))
+	backupSQLDB, err := backupDB.DB()
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		require.NoError(t, backupSQLDB.Close())
+	})
+	var recordCount int64
+	require.NoError(t, backupDB.Raw("SELECT COUNT(*) FROM backup_records WHERE value = ?", "snapshot-content").Scan(&recordCount).Error)
+	require.Equal(t, int64(1), recordCount)
 
 	// 源文件未被改动
-	src, err := os.ReadFile(dbPath)
+	info, err := os.Stat(dbPath)
 	require.NoError(t, err)
-	require.Equal(t, "dummy-db-content", string(src))
+	require.Greater(t, info.Size(), int64(0))
+}
+
+func TestDAT001BackupDatabaseBeforeMigrationSnapshotsCommittedWALData(t *testing.T) {
+	dir := setupTestConfigDir(t)
+	dbPath := filepath.Join(dir, "data", "wal-backup.db")
+	require.NoError(t, os.MkdirAll(filepath.Dir(dbPath), 0755))
+
+	sourceDB, err := gorm.Open(sqlite.Open(dbPath), &gorm.Config{})
+	require.NoError(t, err)
+	sourceSQLDB, err := sourceDB.DB()
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		require.NoError(t, sourceSQLDB.Close())
+	})
+
+	require.NoError(t, sourceDB.Exec("PRAGMA journal_mode = WAL").Error)
+	require.NoError(t, sourceDB.Exec("PRAGMA wal_autocheckpoint = 0").Error)
+	require.NoError(t, sourceDB.Exec(`CREATE TABLE wal_snapshot_records (id INTEGER PRIMARY KEY, value TEXT NOT NULL)`).Error)
+	require.NoError(t, sourceDB.Exec("PRAGMA wal_checkpoint(TRUNCATE)").Error)
+	require.NoError(t, sourceDB.Exec(`INSERT INTO wal_snapshot_records (value) VALUES (?)`, "committed-in-wal").Error)
+
+	walInfo, err := os.Stat(dbPath + "-wal")
+	require.NoError(t, err)
+	require.Greater(t, walInfo.Size(), int64(0), "committed write must remain in the WAL sidecar")
+
+	oldDB := DB
+	DB = sourceDB
+	t.Cleanup(func() {
+		DB = oldDB
+	})
+	config.ConfigData.Database.Type = "sqlite"
+	config.ConfigData.Database.Path = filepath.Join("data", "wal-backup.db")
+
+	BackupDatabaseBeforeMigration()
+
+	backupDir := filepath.Join(dir, "data", "backups")
+	entries, err := os.ReadDir(backupDir)
+	require.NoError(t, err)
+	require.Len(t, entries, 1)
+	backupPath := filepath.Join(backupDir, entries[0].Name())
+
+	backupDB, err := gorm.Open(sqlite.Open(backupPath), &gorm.Config{})
+	require.NoError(t, err)
+	backupSQLDB, err := backupDB.DB()
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		require.NoError(t, backupSQLDB.Close())
+	})
+
+	var recordCount int64
+	require.NoError(t, backupDB.Raw("SELECT COUNT(*) FROM wal_snapshot_records WHERE value = ?", "committed-in-wal").Scan(&recordCount).Error)
+	require.Equal(t, int64(1), recordCount, "an independently opened backup must include committed WAL data")
+}
+
+func TestDAT001SQLiteSnapshotFailureDoesNotPublishBackupArtifacts(t *testing.T) {
+	dir := setupTestConfigDir(t)
+	dbPath := filepath.Join(dir, "data", "snapshot-failure.db")
+	require.NoError(t, os.MkdirAll(filepath.Dir(dbPath), 0755))
+
+	sourceDB, err := gorm.Open(sqlite.Open(dbPath), &gorm.Config{})
+	require.NoError(t, err)
+	sourceSQLDB, err := sourceDB.DB()
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		require.NoError(t, sourceSQLDB.Close())
+	})
+
+	config.ConfigData.Database.Type = "sqlite"
+	config.ConfigData.Database.Path = filepath.Join("data", "snapshot-failure.db")
+
+	snapshotCalled := false
+	backupSQLiteDatabaseBeforeMigration(sourceDB, func(_ *gorm.DB, tmpPath string) error {
+		snapshotCalled = true
+		require.NoError(t, os.WriteFile(tmpPath, []byte("partial snapshot"), 0600))
+		return fmt.Errorf("forced snapshot failure")
+	})
+	require.True(t, snapshotCalled)
+
+	backupDir := filepath.Join(dir, "data", "backups")
+	entries, err := os.ReadDir(backupDir)
+	if os.IsNotExist(err) {
+		return
+	}
+	require.NoError(t, err)
+	require.Empty(t, entries, "failed snapshots must leave neither final pre-migration backups nor temporary artifacts")
+}
+
+func TestDAT001SQLitePublishFailureDoesNotPublishBackupArtifacts(t *testing.T) {
+	dir := setupTestConfigDir(t)
+	sourceDB, _ := openSQLiteBackupSource(t, dir, "publish-failure.db")
+	config.ConfigData.Database.Type = "sqlite"
+	config.ConfigData.Database.Path = filepath.Join("data", "publish-failure.db")
+
+	backupSQLiteDatabaseBeforeMigrationWithPublisher(
+		sourceDB,
+		func(_ *gorm.DB, tmpPath string) error {
+			return os.WriteFile(tmpPath, []byte("complete snapshot"), 0600)
+		},
+		func(_, _ string) error {
+			return fmt.Errorf("forced publish failure")
+		},
+	)
+
+	backupDir := filepath.Join(dir, "data", "backups")
+	entries, err := os.ReadDir(backupDir)
+	require.NoError(t, err)
+	require.Empty(t, entries, "failed publishes must leave neither final pre-migration backups nor temporary artifacts")
+}
+
+func TestDAT001TemporarySnapshotPathsAreUnique(t *testing.T) {
+	dir := setupTestConfigDir(t)
+	backupDir := filepath.Join(dir, "data", "backups")
+	require.NoError(t, os.MkdirAll(backupDir, 0700))
+
+	firstPath, err := newSQLiteSnapshotTempPath(backupDir)
+	require.NoError(t, err)
+	secondPath, err := newSQLiteSnapshotTempPath(backupDir)
+	require.NoError(t, err)
+	require.NotEqual(t, firstPath, secondPath)
+	require.NoFileExists(t, firstPath)
+	require.NoFileExists(t, secondPath)
+}
+
+func TestDAT001PublishSQLiteSnapshotDoesNotOverwriteExistingBackup(t *testing.T) {
+	dir := setupTestConfigDir(t)
+	backupDir := filepath.Join(dir, "data", "backups")
+	require.NoError(t, os.MkdirAll(backupDir, 0700))
+
+	tmpPath := filepath.Join(backupDir, ".snapshot.tmp")
+	dstPath := filepath.Join(backupDir, "pre-migration-20260720-000000.db")
+	require.NoError(t, os.WriteFile(tmpPath, []byte("new snapshot"), 0600))
+	require.NoError(t, os.WriteFile(dstPath, []byte("existing recovery point"), 0600))
+
+	require.Error(t, publishSQLiteSnapshot(tmpPath, dstPath))
+	data, err := os.ReadFile(dstPath)
+	require.NoError(t, err)
+	require.Equal(t, "existing recovery point", string(data))
 }
 
 func TestBackupDatabaseBeforeMigration_SkipsMemoryDatabase(t *testing.T) {
@@ -123,7 +283,9 @@ func TestBackupDatabaseBeforeMigration_KeepsOnlyRecentBackups(t *testing.T) {
 	dir := setupTestConfigDir(t)
 	config.ConfigData.Database.Type = "sqlite"
 	config.ConfigData.Database.Path = filepath.Join("data", "test.db")
-	writeDummyDB(t, dir, "content")
+	sourceDB, _ := openSQLiteBackupSource(t, dir, "test.db")
+	require.NoError(t, sourceDB.Exec(`CREATE TABLE retention_records (id INTEGER PRIMARY KEY, value TEXT NOT NULL)`).Error)
+	require.NoError(t, sourceDB.Exec(`INSERT INTO retention_records (value) VALUES (?)`, "latest-snapshot").Error)
 
 	backupDir := filepath.Join(dir, "data", "backups")
 	require.NoError(t, os.MkdirAll(backupDir, 0755))
@@ -150,8 +312,9 @@ func TestBackupDatabaseBeforeMigration_KeepsOnlyRecentBackups(t *testing.T) {
 	}
 	require.Equal(t, preMigrationBackupKeep, count, "应保留最近 N 个（新增后清理最旧，总数保持上限）")
 
-	// 本次新增的备份（内容为 "content"）应被保留，被清理的应是时间最早的旧备份
-	keptNew := false
+	// 本次新增的备份应被保留，被清理的应是时间最早的旧备份。
+	var newestBackupPath string
+	var newestBackupModTime time.Time
 	for _, e := range entries {
 		if e.IsDir() {
 			continue
@@ -159,13 +322,24 @@ func TestBackupDatabaseBeforeMigration_KeepsOnlyRecentBackups(t *testing.T) {
 		if len(e.Name()) < len("pre-migration-") || e.Name()[:len("pre-migration-")] != "pre-migration-" {
 			continue
 		}
-		data, err := os.ReadFile(filepath.Join(backupDir, e.Name()))
+		info, err := e.Info()
 		require.NoError(t, err)
-		if string(data) == "content" {
-			keptNew = true
+		if info.ModTime().After(newestBackupModTime) {
+			newestBackupModTime = info.ModTime()
+			newestBackupPath = filepath.Join(backupDir, e.Name())
 		}
 	}
-	require.True(t, keptNew, "本次新增的备份应被保留")
+	require.NotEmpty(t, newestBackupPath)
+	backupDB, err := gorm.Open(sqlite.Open(newestBackupPath), &gorm.Config{})
+	require.NoError(t, err)
+	backupSQLDB, err := backupDB.DB()
+	require.NoError(t, err)
+	defer func() {
+		require.NoError(t, backupSQLDB.Close())
+	}()
+	var recordCount int64
+	require.NoError(t, backupDB.Raw("SELECT COUNT(*) FROM retention_records WHERE value = ?", "latest-snapshot").Scan(&recordCount).Error)
+	require.Equal(t, int64(1), recordCount, "本次新增的备份应被保留")
 }
 
 func TestBackupFilename_HasTimestampAndExtension(t *testing.T) {

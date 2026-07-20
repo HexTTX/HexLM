@@ -129,8 +129,16 @@ func TestPreMigrationBackupCreatedBeforeSchemaChange(t *testing.T) {
 	require.NoError(t, db.Create(&models.User{
 		Username: "pre-backup-test", PasswordHash: "h", Role: "admin",
 	}).Error)
-	sqlDB, _ := db.DB()
-	require.NoError(t, sqlDB.Close())
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		require.NoError(t, sqlDB.Close())
+	})
+	oldDB := DB
+	DB = db
+	t.Cleanup(func() {
+		DB = oldDB
+	})
 
 	// 配置指向这个库
 	config.ConfigData.Database.Type = "sqlite"
