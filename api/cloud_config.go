@@ -1,6 +1,7 @@
 package api
 
 import (
+	"errors"
 	"net/http"
 	"strconv"
 
@@ -157,17 +158,18 @@ func UpdateCloudConfig(c *gin.Context) {
 		return
 	}
 
-	var req map[string]interface{}
-	if err := c.ShouldBindJSON(&req); err != nil {
+	var req cloudConfigUpdateRequest
+	if err := bindStrictJSON(c, &req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "参数错误"})
 		return
 	}
 
-	// 更新版本号
-	req["version"] = item.Version + 1
-
-	updated, err := cloudService.UpdateCloudConfig(item, req)
+	updated, err := cloudService.UpdateCloudConfig(item, req.updates())
 	if err != nil {
+		if errors.Is(err, services.ErrUnsupportedUpdateField) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "参数错误"})
+			return
+		}
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "更新失败"})
 		return
 	}

@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -148,14 +149,18 @@ func UpdatePaymentChannel(c *gin.Context) {
 		return
 	}
 
-	var req map[string]interface{}
-	if err := c.ShouldBindJSON(&req); err != nil {
+	var req paymentChannelUpdateRequest
+	if err := bindStrictJSON(c, &req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "参数错误"})
 		return
 	}
 
-	item, err = paymentService.UpdatePaymentChannel(item, req)
+	item, err = paymentService.UpdatePaymentChannel(item, req.updates())
 	if err != nil {
+		if errors.Is(err, services.ErrUnsupportedUpdateField) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "参数错误"})
+			return
+		}
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "更新失败"})
 		return
 	}
@@ -674,40 +679,23 @@ func UpdatePromotion(c *gin.Context) {
 		return
 	}
 
-	var req map[string]interface{}
-	if err := c.ShouldBindJSON(&req); err != nil {
+	var req promotionUpdateRequest
+	if err := bindStrictJSON(c, &req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "参数错误"})
 		return
 	}
-	if raw, ok := req["start_at"]; ok {
-		value, ok := raw.(string)
-		if !ok && raw != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "开始时间格式错误"})
-			return
-		}
-		parsed, err := parsePromotionDate(value)
-		if err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "开始时间格式错误"})
-			return
-		}
-		req["start_at"] = parsed
-	}
-	if raw, ok := req["end_at"]; ok {
-		value, ok := raw.(string)
-		if !ok && raw != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "结束时间格式错误"})
-			return
-		}
-		parsed, err := parsePromotionDate(value)
-		if err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "结束时间格式错误"})
-			return
-		}
-		req["end_at"] = parsed
+	updates, err := req.updates()
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "参数错误"})
+		return
 	}
 
-	item, err = paymentService.UpdatePromotion(item, req)
+	item, err = paymentService.UpdatePromotion(item, updates)
 	if err != nil {
+		if errors.Is(err, services.ErrUnsupportedUpdateField) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "参数错误"})
+			return
+		}
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "更新失败"})
 		return
 	}

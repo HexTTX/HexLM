@@ -133,6 +133,11 @@ func (s *CloudManagementService) CreateCloudConfig(item *models.CloudConfig) err
 
 // UpdateCloudConfig 更新云配置并重新读取。
 func (s *CloudManagementService) UpdateCloudConfig(item *models.CloudConfig, updates map[string]interface{}) (*models.CloudConfig, error) {
+	updates, err := allowUpdateFields(updates, "key", "value", "type", "description", "status")
+	if err != nil {
+		return nil, err
+	}
+	updates["version"] = item.Version + 1
 	if err := s.db.Model(item).Updates(updates).Error; err != nil {
 		return nil, err
 	}
@@ -212,6 +217,10 @@ func (s *CloudManagementService) CreateCloudFunction(item *models.CloudFunction)
 
 // UpdateCloudFunction 更新云函数并重新读取。
 func (s *CloudManagementService) UpdateCloudFunction(item *models.CloudFunction, updates map[string]interface{}) (*models.CloudFunction, error) {
+	updates, err := allowUpdateFields(updates, "name", "description", "code", "runtime", "timeout", "trigger_type", "trigger_config", "status")
+	if err != nil {
+		return nil, err
+	}
 	if err := s.db.Model(item).Updates(updates).Error; err != nil {
 		return nil, err
 	}

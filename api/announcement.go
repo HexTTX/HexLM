@@ -179,20 +179,24 @@ func UpdateAnnouncement(c *gin.Context) {
 		return
 	}
 
-	var req map[string]interface{}
-	if err := c.ShouldBindJSON(&req); err != nil {
+	var req announcementUpdateRequest
+	if err := bindStrictJSON(c, &req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "参数错误"})
 		return
 	}
 
-	// 如果状态变为已发布，设置发布时间
-	if status, ok := req["status"].(string); ok && status == models.AnnouncementStatusPublished && item.PublishedAt == nil {
-		now := time.Now()
-		req["published_at"] = now
+	updates, err := req.updates()
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "参数错误"})
+		return
 	}
 
-	item, err = announcementService.UpdateAnnouncement(item, req)
+	item, err = announcementService.UpdateAnnouncement(item, updates)
 	if err != nil {
+		if errors.Is(err, services.ErrUnsupportedUpdateField) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "参数错误"})
+			return
+		}
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "更新失败"})
 		return
 	}

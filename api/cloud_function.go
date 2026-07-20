@@ -254,34 +254,31 @@ func UpdateCloudFunction(c *gin.Context) {
 		return
 	}
 
-	var req map[string]interface{}
-	if err := c.ShouldBindJSON(&req); err != nil {
+	var req cloudFunctionUpdateRequest
+	if err := bindStrictJSON(c, &req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "参数错误"})
 		return
 	}
 
 	code := item.Code
-	if rawCode, ok := req["code"]; ok {
-		if codeValue, ok := rawCode.(string); ok {
-			code = codeValue
-		}
+	if req.Code != nil {
+		code = *req.Code
 	}
 	timeout := item.Timeout
-	if rawTimeout, ok := req["timeout"]; ok {
-		switch value := rawTimeout.(type) {
-		case float64:
-			timeout = int(value)
-		case int:
-			timeout = value
-		}
+	if req.Timeout != nil {
+		timeout = *req.Timeout
 	}
 	if err := validateCloudFunctionResources(code, nil, timeout); err != nil {
 		c.JSON(http.StatusBadRequest, cloudFunctionErrorPayload(err))
 		return
 	}
 
-	updated, err := cloudService.UpdateCloudFunction(item, req)
+	updated, err := cloudService.UpdateCloudFunction(item, req.updates())
 	if err != nil {
+		if errors.Is(err, services.ErrUnsupportedUpdateField) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "参数错误"})
+			return
+		}
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "更新失败"})
 		return
 	}

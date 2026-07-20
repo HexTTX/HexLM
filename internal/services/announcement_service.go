@@ -85,6 +85,16 @@ func (s *AnnouncementService) CreateAnnouncement(item *models.Announcement) erro
 
 // UpdateAnnouncement 更新公告并重新读取。
 func (s *AnnouncementService) UpdateAnnouncement(item *models.Announcement, updates map[string]interface{}) (*models.Announcement, error) {
+	updates, err := allowUpdateFields(updates,
+		"title", "content", "type", "priority", "status", "expires_at", "pinned",
+		"target_users", "target_version", "trigger_type", "trigger_value", "idle_minutes", "category",
+	)
+	if err != nil {
+		return nil, err
+	}
+	if status, ok := updates["status"].(string); ok && status == models.AnnouncementStatusPublished && item.PublishedAt == nil {
+		updates["published_at"] = time.Now()
+	}
 	if err := s.db.Model(item).Updates(updates).Error; err != nil {
 		return nil, err
 	}

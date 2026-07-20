@@ -57,7 +57,7 @@ func TestCloudManagementServiceCloudConfigListStatsCRUDAndClientReads(t *testing
 	require.NoError(t, service.CreateCloudConfig(created))
 	stored, err := service.GetCloudConfigForUser("cfg-created", "owner-1")
 	require.NoError(t, err)
-	updated, err := service.UpdateCloudConfig(stored, map[string]interface{}{"value": "updated", "version": stored.Version + 1})
+	updated, err := service.UpdateCloudConfig(stored, map[string]interface{}{"value": "updated"})
 	require.NoError(t, err)
 	require.Equal(t, "updated", updated.Value)
 	require.Equal(t, 2, updated.Version)

@@ -101,6 +101,13 @@ func (s *AdminPaymentService) CreatePaymentChannel(channel *models.PaymentChanne
 
 // UpdatePaymentChannel 更新支付渠道并重新读取。
 func (s *AdminPaymentService) UpdatePaymentChannel(channel *models.PaymentChannel, updates map[string]interface{}) (*models.PaymentChannel, error) {
+	updates, err := allowUpdateFields(updates,
+		"name", "code", "type", "icon", "remark", "config", "fee_rate", "fixed_fee",
+		"min_amount", "max_amount", "status", "sort_order",
+	)
+	if err != nil {
+		return nil, err
+	}
 	if config, ok := updates["config"].(string); ok {
 		updates["config"] = mergePaymentChannelConfig(channel.Config, config)
 	}
@@ -200,6 +207,13 @@ func (s *AdminPaymentService) CreatePromotion(promotion *models.Promotion) error
 
 // UpdatePromotion 更新促销活动并重新读取。
 func (s *AdminPaymentService) UpdatePromotion(promotion *models.Promotion, updates map[string]interface{}) (*models.Promotion, error) {
+	updates, err := allowUpdateFields(updates,
+		"name", "description", "banner", "type", "discount_type", "discount_value", "gift_time", "gift_points",
+		"min_purchase", "max_usage_total", "max_usage_user", "apply_to_products", "apply_to_users", "start_at", "end_at", "status",
+	)
+	if err != nil {
+		return nil, err
+	}
 	if err := s.db.Model(promotion).Updates(updates).Error; err != nil {
 		return nil, err
 	}
