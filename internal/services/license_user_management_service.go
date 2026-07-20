@@ -290,6 +290,9 @@ func (s *LicenseUserManagementService) UpdateLicenseUser(user *models.LicenseUse
 func (s *LicenseUserManagementService) DeleteLicenseUser(user *models.LicenseUser) error {
 	var sessionTokens []string
 	if err := s.db.Transaction(func(tx *gorm.DB) error {
+		if err := lockLicenseUsersBeforeSessionMutation(tx, "user_id = ?", user.UserID); err != nil {
+			return err
+		}
 		if err := tx.Model(&models.Session{}).
 			Where("user_id = ?", user.UserID).
 			Pluck("session_token", &sessionTokens).Error; err != nil {
@@ -494,6 +497,9 @@ func (s *LicenseUserManagementService) batchUpdateStatus(userIDs []string, statu
 func (s *LicenseUserManagementService) batchDeleteUsers(userIDs []string) error {
 	var sessionTokens []string
 	err := s.db.Transaction(func(tx *gorm.DB) error {
+		if err := lockLicenseUsersBeforeSessionMutation(tx, "user_id IN ?", userIDs); err != nil {
+			return err
+		}
 		if err := tx.Model(&models.Session{}).
 			Where("user_id IN ?", userIDs).
 			Pluck("session_token", &sessionTokens).Error; err != nil {

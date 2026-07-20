@@ -7,6 +7,7 @@ import (
 	"hexlm/database/models"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // UsageSettlementService settles billable usage outside the heartbeat hot path.
@@ -77,7 +78,7 @@ func (s *UsageSettlementService) settleTimeUsageGroupWithTriggerAfterCommit(app 
 	var offlineTokens []string
 	if err := s.db.Transaction(func(tx *gorm.DB) error {
 		var lockedUser models.LicenseUser
-		if err := tx.Where("user_id = ? AND app_id = ?", user.UserID, app.AppID).First(&lockedUser).Error; err != nil {
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("user_id = ? AND app_id = ?", user.UserID, app.AppID).First(&lockedUser).Error; err != nil {
 			return err
 		}
 
@@ -344,7 +345,7 @@ func (s *UsageSettlementService) SettleTimeUsageWithTrigger(app *models.App, ses
 		}
 
 		var lockedUser models.LicenseUser
-		if err := tx.Where("user_id = ? AND app_id = ?", user.UserID, app.AppID).First(&lockedUser).Error; err != nil {
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("user_id = ? AND app_id = ?", user.UserID, app.AppID).First(&lockedUser).Error; err != nil {
 			return err
 		}
 

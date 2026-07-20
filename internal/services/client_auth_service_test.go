@@ -1,9 +1,12 @@
 package services
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -19,8 +22,11 @@ import (
 	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/crypto/bcrypt"
+	"gorm.io/driver/mysql"
+	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
+	"gorm.io/gorm/logger"
 )
 
 func setupClientAuthServiceTestDB(t *testing.T) *gorm.DB {
@@ -30,6 +36,161 @@ func setupClientAuthServiceTestDB(t *testing.T) *gorm.DB {
 	require.NoError(t, err)
 	require.NoError(t, db.AutoMigrate(&models.LicenseUser{}, &models.Session{}, &models.Card{}, &models.ChangePasswordLog{}, &models.ForgetPasswordLog{}, &models.EmailLog{}, &models.SMSLog{}, &models.VerificationCode{}, &models.TrialRecord{}, &models.RegisterLog{}, &models.LoginLog{}, &models.AuthQueryLog{}, &models.DeviceBlacklist{}, &models.UnbindLog{}))
 	return db
+}
+
+const sec016MySQLDSNEnv = "HEXLM_SEC016_MYSQL_DSN"
+
+type sec016MySQLTestDBs struct {
+	first  *gorm.DB
+	second *gorm.DB
+}
+
+type sec016SQLCaptureLogger struct {
+	logger.Interface
+	sql string
+}
+
+func (l *sec016SQLCaptureLogger) Trace(_ context.Context, _ time.Time, fc func() (string, int64), _ error) {
+	l.sql, _ = fc()
+}
+
+func setupSEC016MySQLTestDBs(t *testing.T) sec016MySQLTestDBs {
+	t.Helper()
+
+	dsn := strings.TrimSpace(os.Getenv(sec016MySQLDSNEnv))
+	if dsn == "" {
+		t.Skipf("%s is required for MySQL concurrency coverage", sec016MySQLDSNEnv)
+	}
+
+	open := func() *gorm.DB {
+		db, err := gorm.Open(mysql.Open(dsn), &gorm.Config{})
+		require.NoError(t, err)
+		return db
+	}
+	first := open()
+	second := open()
+	require.NoError(t, first.AutoMigrate(&models.LicenseUser{}, &models.Session{}))
+
+	for _, db := range []*gorm.DB{first, second} {
+		sqlDB, err := db.DB()
+		require.NoError(t, err)
+		t.Cleanup(func() {
+			_ = sqlDB.Close()
+		})
+	}
+
+	return sec016MySQLTestDBs{first: first, second: second}
+}
+
+func installSEC016MySQLSessionInsertDelay(t *testing.T, db *gorm.DB) {
+	t.Helper()
+
+	triggerName := fmt.Sprintf("sec016_delay_%d", time.Now().UnixNano())
+	createSQL := "CREATE TRIGGER `" + triggerName + "` BEFORE INSERT ON sessions FOR EACH ROW BEGIN DO SLEEP(0.4); END"
+	require.NoError(t, db.Exec(createSQL).Error)
+	t.Cleanup(func() {
+		require.NoError(t, db.Exec("DROP TRIGGER IF EXISTS `"+triggerName+"`").Error)
+	})
+}
+
+func installSEC016MySQLUnlockedPolicyBarrier(t *testing.T, dbs sec016MySQLTestDBs) {
+	t.Helper()
+
+	barrier := struct {
+		mu      sync.Mutex
+		arrived int
+	}{}
+	release := make(chan struct{})
+
+	for index, db := range []*gorm.DB{dbs.first, dbs.second} {
+		state := struct {
+			mu                  sync.Mutex
+			observedUserLock    bool
+			blockedSessionQuery bool
+		}{}
+		callbackName := fmt.Sprintf("test:sec016-unlocked-policy-barrier-%d", index)
+		require.NoError(t, db.Callback().Query().Before("gorm:query").Register(callbackName, func(tx *gorm.DB) {
+			state.mu.Lock()
+			if tx.Statement.Table == "license_users" {
+				_, state.observedUserLock = tx.Statement.Clauses["FOR"]
+			}
+			block := tx.Statement.Table == "sessions" && !state.observedUserLock && !state.blockedSessionQuery
+			if block {
+				state.blockedSessionQuery = true
+			}
+			state.mu.Unlock()
+
+			if block {
+				barrier.mu.Lock()
+				barrier.arrived++
+				if barrier.arrived == 2 {
+					close(release)
+				}
+				barrier.mu.Unlock()
+				<-release
+			}
+		}))
+		t.Cleanup(func() {
+			require.NoError(t, db.Callback().Query().Remove(callbackName))
+		})
+	}
+}
+
+func setupSEC016MySQLLoginState(t *testing.T, db *gorm.DB, suffix string) (*models.App, *models.LicenseUser) {
+	t.Helper()
+
+	lastLoginAt := time.Now().Add(-time.Hour)
+	app := &models.App{
+		AppID:              "app-sec016-" + suffix,
+		AllowMultiInstance: true,
+		AllowMultiDevice:   true,
+		MaxInstances:       2,
+		MaxDevices:         2,
+	}
+	user := &models.LicenseUser{
+		UserID:      "user-sec016-" + suffix,
+		AppID:       app.AppID,
+		Username:    "sec016_" + suffix,
+		Status:      models.UserStatusActive,
+		BalanceTime: 60,
+		LoginCount:  1,
+		LastLoginAt: &lastLoginAt,
+	}
+	oldSession := &models.Session{
+		SessionID:       "session-sec016-" + suffix,
+		AppID:           app.AppID,
+		UserID:          user.UserID,
+		SessionToken:    "token-sec016-" + suffix,
+		Status:          models.SessionStatusOnline,
+		DeviceID:        "device-a",
+		LastHeartbeatAt: time.Now().Add(-time.Minute),
+	}
+	require.NoError(t, db.Unscoped().Where("user_id = ?", user.UserID).Delete(&models.Session{}).Error)
+	require.NoError(t, db.Unscoped().Where("user_id = ?", user.UserID).Delete(&models.LicenseUser{}).Error)
+	require.NoError(t, db.Create(user).Error)
+	require.NoError(t, db.Create(oldSession).Error)
+	t.Cleanup(func() {
+		require.NoError(t, db.Unscoped().Where("user_id = ?", user.UserID).Delete(&models.Session{}).Error)
+		require.NoError(t, db.Unscoped().Where("user_id = ?", user.UserID).Delete(&models.LicenseUser{}).Error)
+	})
+
+	return app, user
+}
+
+func runSEC016ConcurrentLoginCalls(t *testing.T, first, second func() error) {
+	t.Helper()
+
+	start := make(chan struct{})
+	errs := make(chan error, 2)
+	for _, call := range []func() error{first, second} {
+		go func(login func() error) {
+			<-start
+			errs <- login()
+		}(call)
+	}
+	close(start)
+	require.NoError(t, <-errs)
+	require.NoError(t, <-errs)
 }
 
 func mustEncodeCredentialVerifier(t *testing.T, kind, credential string) string {
@@ -3921,6 +4082,556 @@ func TestClientAuthServiceCreateCardLoginSessionLimitsMultiDevice(t *testing.T) 
 		Where("app_id = ? AND user_id = ? AND status = ?", app.AppID, user.UserID, models.SessionStatusOnline).
 		Count(&onlineCount).Error)
 	require.Equal(t, int64(2), onlineCount)
+}
+
+func TestSEC016CreateCardLoginSessionRollsBackPolicyWhenSessionCreationFails(t *testing.T) {
+	db := setupClientAuthServiceTestDB(t)
+	oldCache := core.Cache
+	cache := &recordingCache{}
+	core.Cache = cache
+	t.Cleanup(func() { core.Cache = oldCache })
+	service := NewClientAuthService(db)
+	now := time.Date(2026, 7, 20, 6, 30, 0, 0, time.UTC)
+	app := &models.App{AppID: "app-sec016-card-rollback", AllowMultiInstance: false, AllowMultiDevice: false}
+	user := &models.LicenseUser{UserID: "user-sec016-card-rollback", AppID: app.AppID, Username: "sec016_card_rollback", Status: models.UserStatusActive}
+	oldSession := &models.Session{
+		SessionID:       "session-sec016-card-rollback-old",
+		AppID:           app.AppID,
+		UserID:          user.UserID,
+		SessionToken:    "token-sec016-card-rollback-old",
+		Status:          models.SessionStatusOnline,
+		DeviceID:        "device-old",
+		LastHeartbeatAt: now.Add(-time.Minute),
+	}
+	require.NoError(t, db.Create(user).Error)
+	require.NoError(t, db.Create(oldSession).Error)
+
+	createErr := errors.New("injected card session create failure")
+	callbackName := "test:sec016-card-session-create-failure"
+	require.NoError(t, db.Callback().Create().Before("gorm:create").Register(callbackName, func(tx *gorm.DB) {
+		if _, ok := tx.Statement.Model.(*models.Session); ok {
+			tx.AddError(createErr)
+		}
+	}))
+	t.Cleanup(func() {
+		require.NoError(t, db.Callback().Create().Remove(callbackName))
+	})
+
+	result, err := service.CreateCardLoginSession(CreateCardLoginSessionInput{
+		App:      app,
+		User:     user,
+		DeviceID: "device-new",
+		Now:      now,
+	})
+	require.ErrorIs(t, err, createErr)
+	require.Nil(t, result)
+
+	var storedOldSession models.Session
+	require.NoError(t, db.Where("session_id = ?", oldSession.SessionID).First(&storedOldSession).Error)
+	require.Equal(t, models.SessionStatusOnline, storedOldSession.Status)
+
+	var sessionCount int64
+	require.NoError(t, db.Model(&models.Session{}).Where("app_id = ? AND user_id = ?", app.AppID, user.UserID).Count(&sessionCount).Error)
+	require.Equal(t, int64(1), sessionCount)
+	require.Empty(t, cache.deleted)
+}
+
+func TestSEC016LockedSessionUserReloadUsesDialectAppropriateSQL(t *testing.T) {
+	openMySQL := func(t *testing.T, capture *sec016SQLCaptureLogger) *gorm.DB {
+		t.Helper()
+		db, err := gorm.Open(mysql.New(mysql.Config{
+			DSN:                       "root:password@tcp(127.0.0.1:1)/hexlm",
+			SkipInitializeWithVersion: true,
+		}), &gorm.Config{DryRun: true, DisableAutomaticPing: true, SkipDefaultTransaction: true, Logger: capture})
+		require.NoError(t, err)
+		return db
+	}
+	openPostgres := func(t *testing.T, capture *sec016SQLCaptureLogger) *gorm.DB {
+		t.Helper()
+		sqlDB, err := sql.Open("pgx", "host=127.0.0.1 port=1 user=postgres password=password dbname=hexlm sslmode=disable")
+		require.NoError(t, err)
+		t.Cleanup(func() { require.NoError(t, sqlDB.Close()) })
+		db, err := gorm.Open(postgres.New(postgres.Config{
+			Conn:                 sqlDB,
+			PreferSimpleProtocol: true,
+		}), &gorm.Config{DryRun: true, DisableAutomaticPing: true, SkipDefaultTransaction: true, Logger: capture})
+		require.NoError(t, err)
+		return db
+	}
+
+	for _, test := range []struct {
+		name string
+		open func(*testing.T, *sec016SQLCaptureLogger) *gorm.DB
+	}{
+		{name: "mysql", open: openMySQL},
+		{name: "postgres", open: openPostgres},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			capture := &sec016SQLCaptureLogger{Interface: logger.Default}
+			db := test.open(t, capture)
+			err := NewClientAuthService(db).lockLoginSessionUser(db, "app-sec016-lock", "user-sec016-lock", &models.LicenseUser{})
+			require.NoError(t, err)
+			require.Contains(t, strings.ToUpper(capture.sql), "FOR UPDATE")
+		})
+	}
+
+	t.Run("sqlite", func(t *testing.T) {
+		capture := &sec016SQLCaptureLogger{Interface: logger.Default}
+		db := setupClientAuthServiceTestDB(t).Session(&gorm.Session{Logger: capture})
+		user := &models.LicenseUser{UserID: "user-sec016-lock", AppID: "app-sec016-lock", Username: "sec016_lock", Status: models.UserStatusActive}
+		require.NoError(t, db.Create(user).Error)
+
+		lockedUser := models.LicenseUser{}
+		err := NewClientAuthService(db).lockLoginSessionUser(db, user.AppID, user.UserID, &lockedUser)
+		require.NoError(t, err)
+		require.Equal(t, user.Status, lockedUser.Status)
+		require.NotContains(t, strings.ToUpper(capture.sql), "FOR UPDATE")
+		require.Contains(t, strings.ToUpper(capture.sql), "SELECT")
+	})
+}
+
+func TestSEC016MySQLConcurrentAccountLoginRespectsInstanceLimit(t *testing.T) {
+	dbs := setupSEC016MySQLTestDBs(t)
+	oldConfig := config.ConfigData
+	config.ConfigData = config.DefaultConfig()
+	config.ConfigData.Database.Type = "mysql"
+	t.Cleanup(func() { config.ConfigData = oldConfig })
+
+	app, user := setupSEC016MySQLLoginState(t, dbs.first, "account-instance")
+	installSEC016MySQLSessionInsertDelay(t, dbs.first)
+	installSEC016MySQLUnlockedPolicyBarrier(t, dbs)
+	firstService := NewClientAuthService(dbs.first)
+	secondService := NewClientAuthService(dbs.second)
+	firstUser := *user
+	secondUser := *user
+	now := time.Date(2026, 7, 20, 6, 31, 0, 0, time.UTC)
+
+	runSEC016ConcurrentLoginCalls(t,
+		func() error {
+			_, err := firstService.FinalizeAccountLogin(AccountLoginFinalizeInput{App: app, User: &firstUser, DeviceID: "device-b", IP: "127.0.0.1", Now: now})
+			return err
+		},
+		func() error {
+			_, err := secondService.FinalizeAccountLogin(AccountLoginFinalizeInput{App: app, User: &secondUser, DeviceID: "device-c", IP: "127.0.0.2", Now: now})
+			return err
+		},
+	)
+
+	var onlineCount int64
+	require.NoError(t, dbs.first.Model(&models.Session{}).Where("app_id = ? AND user_id = ? AND status = ?", app.AppID, user.UserID, models.SessionStatusOnline).Count(&onlineCount).Error)
+	require.Equal(t, int64(2), onlineCount)
+}
+
+func TestSEC016MySQLConcurrentCardLoginRespectsInstanceLimit(t *testing.T) {
+	dbs := setupSEC016MySQLTestDBs(t)
+	oldConfig := config.ConfigData
+	config.ConfigData = config.DefaultConfig()
+	config.ConfigData.Database.Type = "mysql"
+	t.Cleanup(func() { config.ConfigData = oldConfig })
+
+	app, user := setupSEC016MySQLLoginState(t, dbs.first, "card-instance")
+	installSEC016MySQLSessionInsertDelay(t, dbs.first)
+	installSEC016MySQLUnlockedPolicyBarrier(t, dbs)
+	firstService := NewClientAuthService(dbs.first)
+	secondService := NewClientAuthService(dbs.second)
+	now := time.Date(2026, 7, 20, 6, 32, 0, 0, time.UTC)
+
+	runSEC016ConcurrentLoginCalls(t,
+		func() error {
+			_, err := firstService.CreateCardLoginSession(CreateCardLoginSessionInput{App: app, User: user, DeviceID: "device-b", Now: now})
+			return err
+		},
+		func() error {
+			_, err := secondService.CreateCardLoginSession(CreateCardLoginSessionInput{App: app, User: user, DeviceID: "device-c", Now: now})
+			return err
+		},
+	)
+
+	var onlineCount int64
+	require.NoError(t, dbs.first.Model(&models.Session{}).Where("app_id = ? AND user_id = ? AND status = ?", app.AppID, user.UserID, models.SessionStatusOnline).Count(&onlineCount).Error)
+	require.Equal(t, int64(2), onlineCount)
+}
+
+func TestSEC016MySQLConcurrentAccountLoginRespectsDeviceLimit(t *testing.T) {
+	dbs := setupSEC016MySQLTestDBs(t)
+	oldConfig := config.ConfigData
+	config.ConfigData = config.DefaultConfig()
+	config.ConfigData.Database.Type = "mysql"
+	t.Cleanup(func() { config.ConfigData = oldConfig })
+
+	app, user := setupSEC016MySQLLoginState(t, dbs.first, "account-device")
+	app.MaxInstances = 10
+	installSEC016MySQLSessionInsertDelay(t, dbs.first)
+	installSEC016MySQLUnlockedPolicyBarrier(t, dbs)
+	firstService := NewClientAuthService(dbs.first)
+	secondService := NewClientAuthService(dbs.second)
+	firstUser := *user
+	secondUser := *user
+	now := time.Date(2026, 7, 20, 6, 33, 0, 0, time.UTC)
+
+	runSEC016ConcurrentLoginCalls(t,
+		func() error {
+			_, err := firstService.FinalizeAccountLogin(AccountLoginFinalizeInput{App: app, User: &firstUser, DeviceID: "device-b", IP: "127.0.0.1", Now: now})
+			return err
+		},
+		func() error {
+			_, err := secondService.FinalizeAccountLogin(AccountLoginFinalizeInput{App: app, User: &secondUser, DeviceID: "device-c", IP: "127.0.0.2", Now: now})
+			return err
+		},
+	)
+
+	var onlineDeviceCount int64
+	require.NoError(t, dbs.first.Model(&models.Session{}).Where("app_id = ? AND user_id = ? AND status = ? AND device_id != ?", app.AppID, user.UserID, models.SessionStatusOnline, "").Distinct("device_id").Count(&onlineDeviceCount).Error)
+	require.Equal(t, int64(2), onlineDeviceCount)
+}
+
+func TestSEC016MySQLLoginAndSingleSessionSettlementCompleteWithoutDeadlock(t *testing.T) {
+	runSEC016MySQLLoginAndSettlementDeadlockRegression(t, "single-settlement", func(service *UsageSettlementService, app *models.App, session *models.Session, user *models.LicenseUser, now time.Time) error {
+		_, err := service.SettleTimeUsage(app, session, user, now)
+		return err
+	})
+}
+
+func TestSEC016MySQLLoginAndGroupSettlementCompleteWithoutDeadlock(t *testing.T) {
+	runSEC016MySQLLoginAndSettlementDeadlockRegression(t, "group-settlement", func(service *UsageSettlementService, app *models.App, session *models.Session, user *models.LicenseUser, now time.Time) error {
+		_, err := service.SettleTimeUsageGroupWithTrigger(app, []*models.Session{session}, user, now, "sec016_deadlock_regression")
+		return err
+	})
+}
+
+func runSEC016MySQLLoginAndSettlementDeadlockRegression(t *testing.T, suffix string, settle func(*UsageSettlementService, *models.App, *models.Session, *models.LicenseUser, time.Time) error) {
+	t.Helper()
+
+	dbs := setupSEC016MySQLTestDBs(t)
+	require.NoError(t, dbs.first.AutoMigrate(&models.BalanceLog{}))
+	oldConfig := config.ConfigData
+	config.ConfigData = config.DefaultConfig()
+	config.ConfigData.Database.Type = "mysql"
+	t.Cleanup(func() { config.ConfigData = oldConfig })
+
+	now := time.Date(2026, 7, 20, 6, 34, 0, 0, time.UTC)
+	app, user := setupSEC016MySQLLoginState(t, dbs.first, suffix)
+	app.BillingMode = "time"
+	app.MaxInstances = 1
+	user.BalanceTime = 60
+	require.NoError(t, dbs.first.Model(&models.LicenseUser{}).Where("user_id = ?", user.UserID).Update("balance_time", user.BalanceTime).Error)
+	require.NoError(t, dbs.first.Model(&models.Session{}).Where("user_id = ?", user.UserID).Updates(map[string]interface{}{
+		"last_heartbeat_at": now,
+		"last_settled_at":   now.Add(-2 * time.Minute),
+	}).Error)
+	var settlementSession models.Session
+	require.NoError(t, dbs.first.Where("app_id = ? AND user_id = ?", app.AppID, user.UserID).First(&settlementSession).Error)
+
+	loginUserLocked := make(chan struct{})
+	settlementUserLockAttempted := make(chan struct{}, 1)
+	settlementSessionLocked := make(chan struct{}, 1)
+	releaseLogin := make(chan struct{})
+	var releaseLoginOnce sync.Once
+	release := func() { releaseLoginOnce.Do(func() { close(releaseLogin) }) }
+	t.Cleanup(release)
+
+	loginCallbackName := "test:sec016-login-user-lock-" + suffix
+	var pauseLogin sync.Once
+	require.NoError(t, dbs.first.Callback().Query().After("gorm:query").Register(loginCallbackName, func(tx *gorm.DB) {
+		if tx.Statement.Table != "license_users" {
+			return
+		}
+		if _, locked := tx.Statement.Clauses["FOR"]; !locked {
+			return
+		}
+		pauseLogin.Do(func() {
+			close(loginUserLocked)
+			<-releaseLogin
+		})
+	}))
+	t.Cleanup(func() { require.NoError(t, dbs.first.Callback().Query().Remove(loginCallbackName)) })
+
+	settlementQueryCallbackName := "test:sec016-settlement-user-lock-" + suffix
+	require.NoError(t, dbs.second.Callback().Query().Before("gorm:query").Register(settlementQueryCallbackName, func(tx *gorm.DB) {
+		if tx.Statement.Table != "license_users" {
+			return
+		}
+		if _, locked := tx.Statement.Clauses["FOR"]; locked {
+			select {
+			case settlementUserLockAttempted <- struct{}{}:
+			default:
+			}
+		}
+	}))
+	t.Cleanup(func() { require.NoError(t, dbs.second.Callback().Query().Remove(settlementQueryCallbackName)) })
+
+	settlementUpdateCallbackName := "test:sec016-settlement-session-lock-" + suffix
+	require.NoError(t, dbs.second.Callback().Update().After("gorm:update").Register(settlementUpdateCallbackName, func(tx *gorm.DB) {
+		if tx.Statement.Table != "sessions" {
+			return
+		}
+		select {
+		case settlementSessionLocked <- struct{}{}:
+		default:
+		}
+	}))
+	t.Cleanup(func() { require.NoError(t, dbs.second.Callback().Update().Remove(settlementUpdateCallbackName)) })
+
+	loginErr := make(chan error, 1)
+	loginUser := *user
+	go func() {
+		_, err := NewClientAuthService(dbs.first).FinalizeAccountLogin(AccountLoginFinalizeInput{
+			App:      app,
+			User:     &loginUser,
+			DeviceID: "device-login",
+			IP:       "127.0.0.1",
+			Now:      now,
+		})
+		loginErr <- err
+	}()
+
+	select {
+	case <-loginUserLocked:
+	case <-time.After(3 * time.Second):
+		t.Fatal("login did not acquire the application-user update lock")
+	}
+
+	settlementErr := make(chan error, 1)
+	settlementUser := *user
+	go func() {
+		settlementErr <- settle(NewUsageSettlementService(dbs.second), app, &settlementSession, &settlementUser, now)
+	}()
+
+	select {
+	case <-settlementUserLockAttempted:
+	case <-settlementSessionLocked:
+	case <-time.After(3 * time.Second):
+		t.Fatal("settlement did not attempt a user lock or acquire the session update lock")
+	}
+	release()
+
+	require.NoError(t, <-loginErr)
+	require.NoError(t, <-settlementErr)
+}
+
+func TestSEC016MySQLLoginAndLicenseUserDeletionCompleteWithoutDeadlock(t *testing.T) {
+	dbs := setupSEC016MySQLTestDBs(t)
+	require.NoError(t, dbs.first.AutoMigrate(&models.UserStorage{}))
+	oldConfig := config.ConfigData
+	config.ConfigData = config.DefaultConfig()
+	config.ConfigData.Database.Type = "mysql"
+	t.Cleanup(func() { config.ConfigData = oldConfig })
+
+	now := time.Date(2026, 7, 20, 6, 35, 0, 0, time.UTC)
+	app, user := setupSEC016MySQLLoginState(t, dbs.first, "delete-user")
+	app.MaxInstances = 1
+
+	loginUserLocked := make(chan struct{})
+	cleanupUserLockAttempted := make(chan struct{}, 1)
+	cleanupSessionDeleted := make(chan struct{}, 1)
+	releaseLogin := make(chan struct{})
+	var releaseLoginOnce sync.Once
+	release := func() { releaseLoginOnce.Do(func() { close(releaseLogin) }) }
+	t.Cleanup(release)
+
+	loginCallbackName := "test:sec016-login-user-lock-delete-user"
+	var pauseLogin sync.Once
+	require.NoError(t, dbs.first.Callback().Query().After("gorm:query").Register(loginCallbackName, func(tx *gorm.DB) {
+		if tx.Statement.Table != "license_users" {
+			return
+		}
+		if _, locked := tx.Statement.Clauses["FOR"]; !locked {
+			return
+		}
+		pauseLogin.Do(func() {
+			close(loginUserLocked)
+			<-releaseLogin
+		})
+	}))
+	t.Cleanup(func() { require.NoError(t, dbs.first.Callback().Query().Remove(loginCallbackName)) })
+
+	cleanupQueryCallbackName := "test:sec016-cleanup-user-lock-delete-user"
+	require.NoError(t, dbs.second.Callback().Query().Before("gorm:query").Register(cleanupQueryCallbackName, func(tx *gorm.DB) {
+		if tx.Statement.Table != "license_users" {
+			return
+		}
+		if _, locked := tx.Statement.Clauses["FOR"]; locked {
+			select {
+			case cleanupUserLockAttempted <- struct{}{}:
+			default:
+			}
+		}
+	}))
+	t.Cleanup(func() { require.NoError(t, dbs.second.Callback().Query().Remove(cleanupQueryCallbackName)) })
+
+	cleanupDeleteCallbackName := "test:sec016-cleanup-session-delete-delete-user"
+	require.NoError(t, dbs.second.Callback().Delete().After("gorm:delete").Register(cleanupDeleteCallbackName, func(tx *gorm.DB) {
+		if tx.Statement.Table != "sessions" {
+			return
+		}
+		select {
+		case cleanupSessionDeleted <- struct{}{}:
+		default:
+		}
+	}))
+	t.Cleanup(func() { require.NoError(t, dbs.second.Callback().Delete().Remove(cleanupDeleteCallbackName)) })
+
+	loginErr := make(chan error, 1)
+	loginUser := *user
+	go func() {
+		_, err := NewClientAuthService(dbs.first).FinalizeAccountLogin(AccountLoginFinalizeInput{
+			App:      app,
+			User:     &loginUser,
+			DeviceID: "device-login",
+			IP:       "127.0.0.1",
+			Now:      now,
+		})
+		loginErr <- err
+	}()
+
+	select {
+	case <-loginUserLocked:
+	case <-time.After(3 * time.Second):
+		t.Fatal("login did not acquire the application-user update lock")
+	}
+
+	deleteErr := make(chan error, 1)
+	deleteUser := *user
+	go func() {
+		deleteErr <- NewLicenseUserManagementService(dbs.second).DeleteLicenseUser(&deleteUser)
+	}()
+
+	select {
+	case <-cleanupUserLockAttempted:
+	case <-cleanupSessionDeleted:
+	case <-time.After(3 * time.Second):
+		t.Fatal("user deletion did not attempt a user lock or delete the session")
+	}
+	release()
+
+	require.NoError(t, <-loginErr)
+	require.NoError(t, <-deleteErr)
+}
+
+func TestSEC016MySQLDestructiveSessionCleanupLocksUsersBeforeSessions(t *testing.T) {
+	testCases := []struct {
+		suffix  string
+		name    string
+		prepare func(*testing.T, *gorm.DB, *models.App, *models.LicenseUser)
+		cleanup func(*testing.T, *gorm.DB, *models.App, *models.LicenseUser) error
+	}{
+		{
+			suffix: "cleanup-license",
+			name:   "license user deletion",
+			cleanup: func(_ *testing.T, db *gorm.DB, _ *models.App, user *models.LicenseUser) error {
+				return NewLicenseUserManagementService(db).DeleteLicenseUser(user)
+			},
+		},
+		{
+			suffix: "cleanup-batch",
+			name:   "license user batch deletion",
+			cleanup: func(_ *testing.T, db *gorm.DB, _ *models.App, user *models.LicenseUser) error {
+				return NewLicenseUserManagementService(db).batchDeleteUsers([]string{user.UserID})
+			},
+		},
+		{
+			suffix: "cleanup-agent",
+			name:   "agent portal user deletion",
+			prepare: func(t *testing.T, db *gorm.DB, _ *models.App, user *models.LicenseUser) {
+				user.AgentID = "agent-sec016"
+				require.NoError(t, db.Model(&models.LicenseUser{}).Where("user_id = ?", user.UserID).Update("agent_id", user.AgentID).Error)
+			},
+			cleanup: func(_ *testing.T, db *gorm.DB, _ *models.App, user *models.LicenseUser) error {
+				return NewAgentPortalUserService(db).DeleteUser(user.AgentID, user.UserID)
+			},
+		},
+		{
+			suffix: "cleanup-agent-batch",
+			name:   "agent portal batch deletion",
+			prepare: func(t *testing.T, db *gorm.DB, _ *models.App, user *models.LicenseUser) {
+				user.AgentID = "agent-sec016"
+				require.NoError(t, db.Model(&models.LicenseUser{}).Where("user_id = ?", user.UserID).Update("agent_id", user.AgentID).Error)
+			},
+			cleanup: func(_ *testing.T, db *gorm.DB, _ *models.App, user *models.LicenseUser) error {
+				return NewAgentPortalUserService(db).deleteUsers(user.AgentID, []string{user.UserID})
+			},
+		},
+		{
+			suffix: "cleanup-app-two",
+			name:   "application cascade deletion",
+			prepare: func(t *testing.T, db *gorm.DB, app *models.App, _ *models.LicenseUser) {
+				require.NoError(t, db.AutoMigrate(&models.App{}))
+				require.NoError(t, db.Create(app).Error)
+			},
+			cleanup: func(_ *testing.T, db *gorm.DB, app *models.App, _ *models.LicenseUser) error {
+				return NewAdminAppService(db).DeleteAppCascade(app)
+			},
+		},
+	}
+
+	for _, test := range testCases {
+		t.Run(test.name, func(t *testing.T) {
+			dbs := setupSEC016MySQLTestDBs(t)
+			require.NoError(t, dbs.first.AutoMigrate(&models.UserStorage{}))
+			app, user := setupSEC016MySQLLoginState(t, dbs.first, test.suffix)
+			t.Cleanup(func() {
+				if dbs.first.Migrator().HasTable(&models.App{}) {
+					_ = dbs.first.Unscoped().Where("app_id = ?", app.AppID).Delete(&models.App{}).Error
+				}
+			})
+			if test.prepare != nil {
+				test.prepare(t, dbs.first, app, user)
+			}
+
+			var events []string
+			var eventsMu sync.Mutex
+			queryCallbackName := "test:sec016-cleanup-order-query-" + strings.ReplaceAll(test.name, " ", "-")
+			require.NoError(t, dbs.first.Callback().Query().Before("gorm:query").Register(queryCallbackName, func(tx *gorm.DB) {
+				if tx.Statement.Table != "license_users" {
+					return
+				}
+				if _, locked := tx.Statement.Clauses["FOR"]; !locked {
+					return
+				}
+				eventsMu.Lock()
+				events = append(events, "user")
+				eventsMu.Unlock()
+			}))
+			t.Cleanup(func() { require.NoError(t, dbs.first.Callback().Query().Remove(queryCallbackName)) })
+
+			deleteCallbackName := "test:sec016-cleanup-order-delete-" + strings.ReplaceAll(test.name, " ", "-")
+			require.NoError(t, dbs.first.Callback().Delete().Before("gorm:delete").Register(deleteCallbackName, func(tx *gorm.DB) {
+				if tx.Statement.Table != "sessions" {
+					return
+				}
+				eventsMu.Lock()
+				events = append(events, "session")
+				eventsMu.Unlock()
+			}))
+			t.Cleanup(func() { require.NoError(t, dbs.first.Callback().Delete().Remove(deleteCallbackName)) })
+
+			require.NoError(t, test.cleanup(t, dbs.first, app, user))
+			require.Equal(t, []string{"user", "session"}, events)
+		})
+	}
+}
+
+func TestSEC016MySQLBatchCleanupLocksUsersInStableOrder(t *testing.T) {
+	dbs := setupSEC016MySQLTestDBs(t)
+	firstUser := &models.LicenseUser{UserID: "user-sec016-order-a", AppID: "app-sec016-order", Username: "sec016_order_a", Status: models.UserStatusActive}
+	secondUser := &models.LicenseUser{UserID: "user-sec016-order-b", AppID: firstUser.AppID, Username: "sec016_order_b", Status: models.UserStatusActive}
+	for _, user := range []*models.LicenseUser{firstUser, secondUser} {
+		require.NoError(t, dbs.first.Unscoped().Where("user_id = ?", user.UserID).Delete(&models.LicenseUser{}).Error)
+		require.NoError(t, dbs.first.Create(user).Error)
+	}
+	t.Cleanup(func() {
+		for _, user := range []*models.LicenseUser{firstUser, secondUser} {
+			require.NoError(t, dbs.first.Unscoped().Where("user_id = ?", user.UserID).Delete(&models.LicenseUser{}).Error)
+		}
+	})
+
+	capture := &sec016SQLCaptureLogger{Interface: logger.Default}
+	require.NoError(t, dbs.first.Session(&gorm.Session{Logger: capture}).Transaction(func(tx *gorm.DB) error {
+		return lockLicenseUsersBeforeSessionMutation(tx, "user_id IN ?", []string{secondUser.UserID, firstUser.UserID})
+	}))
+	sql := strings.ToUpper(capture.sql)
+	require.Contains(t, sql, "ORDER BY USER_ID ASC")
+	require.Contains(t, sql, "FOR UPDATE")
 }
 
 func TestGenerateAccountSessionTokenProducesUniqueTokens(t *testing.T) {

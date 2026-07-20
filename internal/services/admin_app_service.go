@@ -303,6 +303,12 @@ func (s *AdminAppService) CountDeleteBlockers(appID string) (AdminAppDeleteBlock
 }
 
 func deleteAppLinkedRecords(tx *gorm.DB, appID string) error {
+	if tx.Migrator().HasTable(&models.LicenseUser{}) {
+		if err := lockLicenseUsersBeforeSessionMutation(tx, "app_id = ?", appID); err != nil {
+			return err
+		}
+	}
+
 	modelsToDelete := []interface{}{
 		&models.UserStorage{},
 		&models.AppVersion{},

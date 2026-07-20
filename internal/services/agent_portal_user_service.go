@@ -146,6 +146,9 @@ func (s *AgentPortalUserService) DeleteUser(agentID, userID string) error {
 
 	var sessionTokens []string
 	if err := s.db.Transaction(func(tx *gorm.DB) error {
+		if err := lockLicenseUsersBeforeSessionMutation(tx, "user_id = ? AND agent_id = ?", user.UserID, agentID); err != nil {
+			return err
+		}
 		if err := tx.Model(&models.Session{}).
 			Where("user_id = ?", user.UserID).
 			Pluck("session_token", &sessionTokens).Error; err != nil {
@@ -295,6 +298,9 @@ func (s *AgentPortalUserService) updateUsersStatus(agentID string, userIDs []str
 func (s *AgentPortalUserService) deleteUsers(agentID string, userIDs []string) error {
 	var sessionTokens []string
 	err := s.db.Transaction(func(tx *gorm.DB) error {
+		if err := lockLicenseUsersBeforeSessionMutation(tx, "user_id IN ? AND agent_id = ?", userIDs, agentID); err != nil {
+			return err
+		}
 		if err := tx.Model(&models.Session{}).
 			Where("user_id IN ?", userIDs).
 			Pluck("session_token", &sessionTokens).Error; err != nil {

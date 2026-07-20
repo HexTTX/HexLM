@@ -1887,36 +1887,51 @@ func (s *ClientAuthService) CreateCardLoginSession(input CreateCardLoginSessionI
 		now = time.Now()
 	}
 
-	s.controlLoginSessions(input.App, input.User, input.DeviceID)
+	var result *CreateCardLoginSessionResult
+	var cleanupTokens []string
+	if err := s.db.Transaction(func(tx *gorm.DB) error {
+		user := *input.User
+		if err := s.lockLoginSessionUser(tx, input.App.AppID, user.UserID, &user); err != nil {
+			return err
+		}
 
-	sessionToken, err := generateAccountSessionToken()
-	if err != nil {
-		return nil, err
-	}
-	sessionID, err := kit.GenerateSessionID()
-	if err != nil {
-		return nil, err
-	}
-	session := &models.Session{
-		SessionID:       sessionID,
-		SessionToken:    sessionToken,
-		UserID:          input.User.UserID,
-		AppID:           input.User.AppID,
-		Status:          models.SessionStatusOnline,
-		LastHeartbeatAt: now,
-		DeviceID:        input.DeviceID,
-		DeviceInfo:      input.DeviceInfo,
-		IP:              input.IP,
-		UserAgent:       input.UserAgent,
-	}
-	if err := s.db.Create(session).Error; err != nil {
+		var err error
+		cleanupTokens, err = s.controlLoginSessionsInTransaction(tx, input.App, &user, input.DeviceID)
+		if err != nil {
+			return err
+		}
+
+		sessionToken, err := generateAccountSessionToken()
+		if err != nil {
+			return err
+		}
+		sessionID, err := kit.GenerateSessionID()
+		if err != nil {
+			return err
+		}
+		session := &models.Session{
+			SessionID:       sessionID,
+			SessionToken:    sessionToken,
+			UserID:          user.UserID,
+			AppID:           input.App.AppID,
+			Status:          models.SessionStatusOnline,
+			LastHeartbeatAt: now,
+			DeviceID:        input.DeviceID,
+			DeviceInfo:      input.DeviceInfo,
+			IP:              input.IP,
+			UserAgent:       input.UserAgent,
+		}
+		if err := tx.Create(session).Error; err != nil {
+			return err
+		}
+		result = &CreateCardLoginSessionResult{Session: session, SessionToken: sessionToken}
+		return nil
+	}); err != nil {
 		return nil, err
 	}
 
-	return &CreateCardLoginSessionResult{
-		Session:      session,
-		SessionToken: sessionToken,
-	}, nil
+	deleteSessionTokenCaches(cleanupTokens)
+	return result, nil
 }
 
 // CheckDeviceBinding 检查设备绑定
@@ -2474,22 +2489,7 @@ func (s *ClientAuthService) FinalizeAccountLogin(input AccountLoginFinalizeInput
 	transactionErr := s.db.Transaction(func(tx *gorm.DB) error {
 		tx = tx.Session(&gorm.Session{SkipDefaultTransaction: true})
 		user := *input.User
-		if err := tx.Raw("SELECT "+accountLoginFinalizeStateSelectColumns+" FROM license_users WHERE user_id = ? AND app_id = ? AND deleted_at IS NULL LIMIT 1", input.User.UserID, input.App.AppID).
-			Row().Scan(
-			&user.Status,
-			&user.LockedUntil,
-			&user.DeviceID,
-			&user.UnbindQuota,
-			&user.UnbindCountToday,
-			&user.LastUnbindAt,
-			&user.AdminUnbindCount,
-			&user.BalanceTime,
-			&user.BalancePoints,
-			&user.LoginCount,
-			&user.LoginFailCount,
-			&user.LastLoginAt,
-			&user.LastLoginIP,
-		); err != nil {
+		if err := s.lockLoginSessionUser(tx, input.App.AppID, user.UserID, &user); err != nil {
 			return err
 		}
 		if user.Status == models.UserStatusBanned {
@@ -2635,6 +2635,36 @@ func (s *ClientAuthService) findReusableAccountLoginSession(db *gorm.DB, app *mo
 		return nil, err
 	}
 	return &session, nil
+}
+
+func (s *ClientAuthService) lockLoginSessionUser(tx *gorm.DB, appID, userID string, user *models.LicenseUser) error {
+	if tx == nil || user == nil || appID == "" || userID == "" {
+		return gorm.ErrInvalidData
+	}
+	if tx.Dialector.Name() == "sqlite" {
+		// SQLite has no row-level FOR UPDATE; the existing write-admission gate serializes production login mutations.
+		return tx.Raw("SELECT "+accountLoginFinalizeStateSelectColumns+" FROM license_users WHERE user_id = ? AND app_id = ? AND deleted_at IS NULL LIMIT 1", userID, appID).
+			Row().Scan(
+			&user.Status,
+			&user.LockedUntil,
+			&user.DeviceID,
+			&user.UnbindQuota,
+			&user.UnbindCountToday,
+			&user.LastUnbindAt,
+			&user.AdminUnbindCount,
+			&user.BalanceTime,
+			&user.BalancePoints,
+			&user.LoginCount,
+			&user.LoginFailCount,
+			&user.LastLoginAt,
+			&user.LastLoginIP,
+		)
+	}
+
+	return tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+		Select(accountLoginFinalizeStateSelectColumns).
+		Where("user_id = ? AND app_id = ? AND deleted_at IS NULL", userID, appID).
+		First(user).Error
 }
 
 func (s *ClientAuthService) persistAccountLoginStats(db *gorm.DB, appID string, user *models.LicenseUser, ip string, now time.Time) error {
