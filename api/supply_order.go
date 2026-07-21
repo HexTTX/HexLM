@@ -178,6 +178,10 @@ func CreateSupplyOrder(c *gin.Context) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "供货数量必须在 1 到 1000 之间"})
 			return
 		}
+		if errors.Is(err, services.ErrSupplyOrderInsufficientFunds) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "代理商余额不足"})
+			return
+		}
 		if services.IsDuplicateSupplyOrderNoError(err) {
 			c.JSON(http.StatusConflict, gin.H{"error": "订单号冲突，请重试"})
 			return

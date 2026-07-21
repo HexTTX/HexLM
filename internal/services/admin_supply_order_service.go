@@ -14,8 +14,9 @@ import (
 )
 
 var (
-	ErrSupplyOrderNotPending       = errors.New("supply order not pending")
-	ErrSupplyOrderQuantityExceeded = errors.New("supply order quantity exceeds limit")
+	ErrSupplyOrderNotPending        = errors.New("supply order not pending")
+	ErrSupplyOrderQuantityExceeded  = errors.New("supply order quantity exceeds limit")
+	ErrSupplyOrderInsufficientFunds = errors.New("supply order insufficient funds")
 )
 
 const (
@@ -197,14 +198,23 @@ func (s *AdminSupplyOrderService) CreateSupplyOrder(userID string, input AdminCr
 	}
 
 	totalPrice := unitPrice * float64(input.Quantity)
-	beforeBalance := agent.Balance
-	newBalance := beforeBalance - totalPrice
 
 	var order models.SupplyOrder
 	for attempt := 0; attempt < createSupplyOrderMaxAttempts; attempt++ {
 		order = models.SupplyOrder{}
 		err = s.db.Transaction(func(tx *gorm.DB) error {
-			if err := tx.Model(agent).Update("balance", newBalance).Error; err != nil {
+			result := tx.Model(&models.Agent{}).
+				Where("agent_id = ? AND user_id = ? AND balance >= ?", agent.AgentID, userID, totalPrice).
+				Update("balance", gorm.Expr("balance - ?", totalPrice))
+			if result.Error != nil {
+				return result.Error
+			}
+			if result.RowsAffected == 0 {
+				return ErrSupplyOrderInsufficientFunds
+			}
+
+			var updatedAgent models.Agent
+			if err := tx.Where("agent_id = ? AND user_id = ?", agent.AgentID, userID).First(&updatedAgent).Error; err != nil {
 				return err
 			}
 
@@ -217,8 +227,8 @@ func (s *AdminSupplyOrderService) CreateSupplyOrder(userID string, input AdminCr
 				TimeChange:    0,
 				PointsChange:  0,
 				MoneyChange:   -totalPrice,
-				BeforeMoney:   beforeBalance,
-				AfterMoney:    newBalance,
+				BeforeMoney:   updatedAgent.Balance + totalPrice,
+				AfterMoney:    updatedAgent.Balance,
 				RelatedType:   "supply_order",
 				RelatedID:     input.AgentID,
 				Remark:        fmt.Sprintf("创建供货订单: %s", input.Remark),

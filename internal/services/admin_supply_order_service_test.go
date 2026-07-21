@@ -98,6 +98,34 @@ func TestAdminSupplyOrderServiceCreateSupplyOrderDeductsBalanceAndWritesLog(t *t
 	require.Equal(t, "创建供货订单: manual", balanceLog.Remark)
 }
 
+func TestFUL002AdminSupplyOrderServiceRejectsInsufficientBalanceWithoutSideEffects(t *testing.T) {
+	db := setupAdminSupplyOrderServiceTestDB(t)
+	service := NewAdminSupplyOrderService(db)
+	require.NoError(t, db.Create(&models.Agent{AgentID: "agent-ful002", UserID: "owner-ful002", Name: "Agent FUL-002", Status: models.AgentStatusActive, DiscountRate: 100, Balance: 50}).Error)
+
+	order, err := service.CreateSupplyOrder("owner-ful002", AdminCreateSupplyOrderInput{
+		AppID:       "app-ful002",
+		AgentID:     "agent-ful002",
+		ProductName: "Manual",
+		ProductType: models.ProductTypeTime,
+		Quantity:    1,
+		UnitPrice:   60,
+	})
+	require.Nil(t, order)
+	require.ErrorIs(t, err, ErrSupplyOrderInsufficientFunds)
+	require.EqualError(t, err, "supply order insufficient funds")
+
+	var agent models.Agent
+	require.NoError(t, db.Where("agent_id = ?", "agent-ful002").First(&agent).Error)
+	require.Equal(t, 50.0, agent.Balance)
+
+	var orderCount, balanceLogCount int64
+	require.NoError(t, db.Model(&models.SupplyOrder{}).Count(&orderCount).Error)
+	require.NoError(t, db.Model(&models.BalanceLog{}).Count(&balanceLogCount).Error)
+	require.Zero(t, orderCount)
+	require.Zero(t, balanceLogCount)
+}
+
 func TestFUL017AdminSupplyOrderServiceRejectsOutOfRangeQuantityWithoutSideEffects(t *testing.T) {
 	db := setupAdminSupplyOrderServiceTestDB(t)
 	service := NewAdminSupplyOrderService(db)
