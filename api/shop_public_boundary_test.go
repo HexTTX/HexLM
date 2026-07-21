@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"hexlm/config"
 	"hexlm/database/core"
@@ -127,6 +128,72 @@ func TestShopPublicReadsResolveLegacyLongShopKey(t *testing.T) {
 	products := body["products"].([]any)
 	require.Len(t, products, 1)
 	require.Equal(t, "product-legacy", products[0].(map[string]any)["id"])
+}
+
+func TestFUL009PercentPromotionDisplaysTheCheckoutAmount(t *testing.T) {
+	db := setupShopPublicBoundaryAPITestEnv(t)
+	config.ConfigData.App.PublicBaseURL = "http://localhost:5173"
+	now := time.Now()
+	startAt := now.Add(-time.Hour)
+	endAt := now.Add(time.Hour)
+	require.NoError(t, db.Create(&models.App{
+		AppID:         "shop-ful009",
+		UserID:        "owner-ful009",
+		Name:          "Promotion Shop",
+		Status:        "active",
+		MarketEnabled: true,
+	}).Error)
+	require.NoError(t, db.Create(&models.Product{
+		ProductID: "product-ful009",
+		AppID:     "shop-ful009",
+		Name:      "Promotion Product",
+		Type:      models.ProductTypeTime,
+		Price:     100,
+		Status:    models.ProductStatusActive,
+	}).Error)
+	require.NoError(t, db.Create(&models.Promotion{
+		ChannelID:       "promotion-ful009",
+		AppID:           "shop-ful009",
+		UserID:          "owner-ful009",
+		Name:            "Twenty Percent Off",
+		Type:            models.PromotionTypeDiscount,
+		DiscountType:    "percent",
+		DiscountValue:   20,
+		ApplyToProducts: "all",
+		StartAt:         &startAt,
+		EndAt:           &endAt,
+		Status:          models.PromotionStatusActive,
+	}).Error)
+	require.NoError(t, db.Create(&models.PaymentChannel{
+		ID:     "channel-ful009",
+		UserID: "owner-ful009",
+		Name:   "Broken Alipay",
+		Code:   "alipay",
+		Type:   "online",
+		Status: models.PaymentChannelStatusActive,
+		Config: `{"app_id":""}`,
+	}).Error)
+
+	router := gin.New()
+	RegisterShopRoutes(router)
+	productsResponse := performJSONRequest(t, router, http.MethodGet, "/api/shop/products?app_id=shop-ful009", nil, nil)
+	require.Equal(t, http.StatusOK, productsResponse.Code)
+	products := decodeJSONBody(t, productsResponse)["products"].([]any)
+	require.Len(t, products, 1)
+	require.Equal(t, float64(80), products[0].(map[string]any)["price"])
+
+	orderResponse := invokeJSONHandler(t, CreateShopOrder, http.MethodPost, "/api/shop/orders", map[string]any{
+		"app_id":       "shop-ful009",
+		"product_id":   "product-ful009",
+		"payment_code": "channel-ful009",
+		"promotion_id": "promotion-ful009",
+	}, nil)
+	require.Equal(t, http.StatusInternalServerError, orderResponse.Code)
+
+	var order models.Order
+	require.NoError(t, db.Where("product_id = ?", "product-ful009").First(&order).Error)
+	require.Equal(t, 80.0, order.TotalAmount)
+	require.Equal(t, 20.0, order.DiscountAmount)
 }
 
 func TestCreateShopOrderUsesShopKeyWithoutPublicAppID(t *testing.T) {

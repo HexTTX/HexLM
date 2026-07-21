@@ -205,17 +205,13 @@ func GetShopProducts(c *gin.Context) {
 
 		// 计算折扣
 		if promo, ok := promotionMap[p.ProductID]; ok {
-			item.HasDiscount = true
-			switch promo.DiscountType {
-			case "percent":
-				item.DiscountRate = promo.DiscountValue / 100
-				item.Price = p.Price * item.DiscountRate
-			case "fixed":
-				item.Price = p.Price - promo.DiscountValue
-				if item.Price < 0 {
-					item.Price = 0
+			discountAmount := promotionDiscountAmount(p.Price, promo)
+			if discountAmount > 0 {
+				item.HasDiscount = true
+				item.Price = p.Price - discountAmount
+				if p.Price > 0 {
+					item.DiscountRate = discountAmount / p.Price
 				}
-				item.DiscountRate = item.Price / p.Price
 			}
 		}
 
@@ -357,13 +353,7 @@ func CreateShopOrder(c *gin.Context) {
 				return
 			}
 
-			// 计算折扣
-			switch promo.DiscountType {
-			case "percent":
-				discountAmount = totalAmount * (promo.DiscountValue / 100)
-			case "fixed":
-				discountAmount = promo.DiscountValue
-			}
+			discountAmount = promotionDiscountAmount(totalAmount, *promo)
 
 			// 检查最低消费
 			if promo.MinPurchase > 0 && totalAmount < promo.MinPurchase {
@@ -606,6 +596,23 @@ func initiatePayment(order *models.Order, channel *models.PaymentChannel, notify
 	default:
 		return "", "", fmt.Errorf("unsupported payment channel: %s", channel.Code)
 	}
+}
+
+func promotionDiscountAmount(totalAmount float64, promotion models.Promotion) float64 {
+	var discountAmount float64
+	switch promotion.DiscountType {
+	case "percent":
+		discountAmount = totalAmount * promotion.DiscountValue / 100
+	case "fixed":
+		discountAmount = promotion.DiscountValue
+	}
+	if discountAmount < 0 {
+		return 0
+	}
+	if discountAmount > totalAmount {
+		return totalAmount
+	}
+	return discountAmount
 }
 
 // formatAmount 格式化金额显示
