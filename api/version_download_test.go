@@ -7,16 +7,19 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"hexlm/config"
 	"hexlm/database/core"
 	"hexlm/database/models"
+	"hexlm/internal/kit"
 	"hexlm/internal/middleware"
 
 	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
 	"gorm.io/gorm"
 )
 
@@ -27,6 +30,8 @@ func setupVersionDownloadAPITestEnv(t *testing.T) *gorm.DB {
 	oldDB := core.DB
 	oldConfig := config.ConfigData
 	oldConfigPath := config.ConfigPath
+	oldLogger := kit.Logger
+	oldSugaredLogger := kit.SugaredLogger
 
 	tempDir := t.TempDir()
 	config.ConfigPath = filepath.Join(tempDir, "config.yaml")
@@ -35,8 +40,10 @@ func setupVersionDownloadAPITestEnv(t *testing.T) *gorm.DB {
 
 	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&models.App{}, &models.AppVersion{}))
+	require.NoError(t, db.AutoMigrate(&models.App{}, &models.AppVersion{}, &models.OperationLog{}))
 	core.DB = db
+	kit.Logger = zap.NewNop()
+	kit.SugaredLogger = kit.Logger.Sugar()
 
 	t.Cleanup(func() {
 		if sqlDB, err := db.DB(); err == nil {
@@ -45,6 +52,8 @@ func setupVersionDownloadAPITestEnv(t *testing.T) *gorm.DB {
 		core.DB = oldDB
 		config.ConfigData = oldConfig
 		config.ConfigPath = oldConfigPath
+		kit.Logger = oldLogger
+		kit.SugaredLogger = oldSugaredLogger
 	})
 
 	return db
@@ -79,6 +88,123 @@ func TestUploadVersionReturns413ForMultipartBodyLimit(t *testing.T) {
 	router.ServeHTTP(response, request)
 
 	require.Equal(t, http.StatusRequestEntityTooLarge, response.Code)
+}
+
+func TestUploadVersionRejectsUnsafeMetadata(t *testing.T) {
+	tests := []struct {
+		name          string
+		version       string
+		platform      string
+		expectedError string
+	}{
+		{name: "empty version", version: "", platform: "all", expectedError: "版本号不能为空"},
+		{name: "parent traversal", version: "../escape", platform: "all", expectedError: "版本号格式无效"},
+		{name: "backslash traversal", version: `..\escape`, platform: "all", expectedError: "版本号格式无效"},
+		{name: "absolute path", version: `C:\escape`, platform: "all", expectedError: "版本号格式无效"},
+		{name: "unsupported platform", version: "1.2.3", platform: "../escape", expectedError: "平台参数无效"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			db := setupVersionDownloadAPITestEnv(t)
+			appID := "unsafe-metadata-" + strings.ReplaceAll(tc.name, " ", "-")
+			ownerID := "unsafe-metadata-owner"
+			require.NoError(t, db.Create(&models.App{
+				AppID:  appID,
+				UserID: ownerID,
+				Name:   "Unsafe Metadata Test",
+				Status: "active",
+			}).Error)
+
+			var body bytes.Buffer
+			writer := multipart.NewWriter(&body)
+			file, err := writer.CreateFormFile("file", "version.zip")
+			require.NoError(t, err)
+			_, err = file.Write([]byte("package"))
+			require.NoError(t, err)
+			require.NoError(t, writer.WriteField("version", tc.version))
+			require.NoError(t, writer.WriteField("platform", tc.platform))
+			require.NoError(t, writer.Close())
+
+			router := gin.New()
+			router.POST("/apps/:id/versions/upload", func(c *gin.Context) {
+				c.Set("user_id", ownerID)
+				UploadVersion(c)
+			})
+			request := httptest.NewRequest(http.MethodPost, "/apps/"+appID+"/versions/upload", &body)
+			request.Header.Set("Content-Type", writer.FormDataContentType())
+			response := httptest.NewRecorder()
+
+			router.ServeHTTP(response, request)
+
+			require.Equal(t, http.StatusBadRequest, response.Code)
+			require.Contains(t, response.Body.String(), tc.expectedError)
+
+			var count int64
+			require.NoError(t, db.Model(&models.AppVersion{}).Where("app_id = ?", appID).Count(&count).Error)
+			require.Zero(t, count)
+
+			entries, err := os.ReadDir(getVersionUploadDir())
+			if err != nil && !os.IsNotExist(err) {
+				require.NoError(t, err)
+			}
+			require.Empty(t, entries)
+		})
+	}
+
+	validUploads := []struct {
+		name             string
+		platform         string
+		expectedPlatform string
+	}{
+		{name: "valid metadata", platform: "windows", expectedPlatform: "windows"},
+		{name: "defaults empty platform", platform: "", expectedPlatform: "all"},
+	}
+
+	for _, tc := range validUploads {
+		t.Run(tc.name, func(t *testing.T) {
+			db := setupVersionDownloadAPITestEnv(t)
+			appID := "valid-metadata-" + strings.ReplaceAll(tc.name, " ", "-")
+			ownerID := "valid-metadata-owner"
+			require.NoError(t, db.Create(&models.App{
+				AppID:  appID,
+				UserID: ownerID,
+				Name:   "Valid Metadata Test",
+				Status: "active",
+			}).Error)
+
+			var body bytes.Buffer
+			writer := multipart.NewWriter(&body)
+			file, err := writer.CreateFormFile("file", "version.zip")
+			require.NoError(t, err)
+			_, err = file.Write([]byte("package"))
+			require.NoError(t, err)
+			require.NoError(t, writer.WriteField("version", "1.2.3-beta.1"))
+			require.NoError(t, writer.WriteField("platform", tc.platform))
+			require.NoError(t, writer.Close())
+
+			router := gin.New()
+			router.POST("/apps/:id/versions/upload", func(c *gin.Context) {
+				c.Set("user_id", ownerID)
+				UploadVersion(c)
+			})
+			request := httptest.NewRequest(http.MethodPost, "/apps/"+appID+"/versions/upload", &body)
+			request.Header.Set("Content-Type", writer.FormDataContentType())
+			response := httptest.NewRecorder()
+
+			router.ServeHTTP(response, request)
+
+			require.Equal(t, http.StatusOK, response.Code)
+
+			var version models.AppVersion
+			require.NoError(t, db.Where("app_id = ?", appID).First(&version).Error)
+			require.Equal(t, tc.expectedPlatform, version.Platform)
+
+			entries, err := os.ReadDir(filepath.Join(getVersionUploadDir(), appID))
+			require.NoError(t, err)
+			require.Len(t, entries, 1)
+		})
+	}
 }
 
 func TestDownloadVersionRejectsOtherOwnerFile(t *testing.T) {

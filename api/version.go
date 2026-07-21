@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -54,6 +55,17 @@ var allowedVersionExtensions = map[string]bool{
 	".7z":     true,
 }
 
+var versionUploadVersionPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,49}$`)
+
+var allowedVersionUploadPlatforms = map[string]struct{}{
+	"all":     {},
+	"windows": {},
+	"macos":   {},
+	"linux":   {},
+	"android": {},
+	"ios":     {},
+}
+
 // isSafeExtension 检查文件扩展名是否安全
 func isSafeExtension(filename string) bool {
 	// 获取扩展名并转为小写
@@ -73,6 +85,24 @@ func isSafeExtension(filename string) bool {
 	}
 
 	return false
+}
+
+func isSafeVersionUploadVersion(version string) bool {
+	return versionUploadVersionPattern.MatchString(version)
+}
+
+func isAllowedVersionUploadPlatform(platform string) bool {
+	_, allowed := allowedVersionUploadPlatforms[platform]
+	return allowed
+}
+
+func isPathWithinDirectory(directory, path string) bool {
+	relativePath, err := filepath.Rel(directory, path)
+	if err != nil {
+		return false
+	}
+
+	return !filepath.IsAbs(relativePath) && relativePath != ".." && !strings.HasPrefix(relativePath, ".."+string(filepath.Separator))
 }
 
 // ========== DTO ==========
@@ -332,6 +362,17 @@ func UploadVersion(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "版本号不能为空"})
 		return
 	}
+	if !isSafeVersionUploadVersion(versionNum) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "版本号格式无效"})
+		return
+	}
+	if platform == "" {
+		platform = "all"
+	}
+	if !isAllowedVersionUploadPlatform(platform) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "平台参数无效"})
+		return
+	}
 
 	// 检查版本号是否已存在
 	versionService := serviceProvider().AppVersion()
@@ -382,16 +423,17 @@ func UploadVersion(c *gin.Context) {
 		return
 	}
 
-	// 生成文件名：版本号_平台_原文件名
-	if platform == "" {
-		platform = "all"
-	}
+	// 生成文件名：版本号_平台_时间戳_扩展名
 	ext := filepath.Ext(header.Filename)
 	filename := fmt.Sprintf("%s_%s_%d%s", versionNum, platform, time.Now().Unix(), ext)
 	filePath := filepath.Join(appDir, filename)
+	if !isPathWithinDirectory(appDir, filePath) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "无效的上传路径"})
+		return
+	}
 
 	// 保存文件
-	dst, err := os.Create(filePath) // #nosec G304 -- upload path is constructed below the validated version upload root
+	dst, err := os.Create(filePath) // #nosec G304 -- metadata and final path containment are validated above
 	if err != nil {
 		kit.Logger.Error("创建文件失败", zap.Error(err))
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "文件保存失败"})
