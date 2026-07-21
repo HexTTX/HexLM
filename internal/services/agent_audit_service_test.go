@@ -1,6 +1,7 @@
 package services
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -142,14 +143,15 @@ func TestAgentAuditServiceExportRecordsAndLog(t *testing.T) {
 	createAgentAuditRecord(t, db, models.AgentAuditRecord{RecordID: "record-new", UserID: "owner-1", AppID: "app-1", AgentID: "agent-1", CardID: "card-new", CardCode: "CARD-NEW", Status: models.AuditRecordStatusUnused, FetchTime: now})
 	createAgentAuditRecord(t, db, models.AgentAuditRecord{RecordID: "record-used", UserID: "owner-1", AppID: "app-1", AgentID: "agent-1", CardID: "card-used", CardCode: "CARD-USED", Status: models.AuditRecordStatusUsed, FetchTime: now.Add(time.Hour)})
 
-	records, err := service.ExportRecords("owner-1", AgentAuditExportFilters{
+	result, err := service.ExportRecords("owner-1", AgentAuditExportFilters{
 		AppID:   "app-1",
 		AgentID: "agent-1",
 		Status:  models.AuditRecordStatusUnused,
 	})
 	require.NoError(t, err)
-	require.Len(t, records, 2)
-	require.Equal(t, "record-new", records[0].RecordID)
+	require.Len(t, result.Records, 2)
+	require.False(t, result.Truncated)
+	require.Equal(t, "record-new", result.Records[0].RecordID)
 
 	err = service.CreateExportLog(AgentAuditExportLogInput{
 		AppID:     "app-1",
@@ -165,4 +167,81 @@ func TestAgentAuditServiceExportRecordsAndLog(t *testing.T) {
 	require.NotEmpty(t, log.LogID)
 	require.Equal(t, "owner-1", log.UserID)
 	require.True(t, log.Success)
+}
+
+func TestAPI007AgentAuditServiceExportBoundsAndFilters(t *testing.T) {
+	db := setupAgentAuditServiceTestDB(t)
+	service := NewAgentAuditService(db)
+	now := time.Date(2026, 7, 22, 10, 0, 0, 0, time.UTC)
+
+	matching := make([]models.AgentAuditRecord, AgentAuditExportLimit+1)
+	for i := range matching {
+		matching[i] = models.AgentAuditRecord{
+			RecordID:  fmt.Sprintf("record-%05d", i),
+			UserID:    "owner-1",
+			AppID:     "app-1",
+			AgentID:   "agent-1",
+			CardID:    fmt.Sprintf("card-%05d", i),
+			CardCode:  fmt.Sprintf("CARD-CODE-%05d", i),
+			Status:    models.AuditRecordStatusUnused,
+			FetchTime: now.Add(time.Duration(i) * time.Second),
+		}
+	}
+	require.NoError(t, db.CreateInBatches(&matching, 100).Error)
+	require.NoError(t, db.Create(&models.AgentAuditRecord{
+		RecordID:  "foreign-owner",
+		UserID:    "owner-2",
+		AppID:     "app-1",
+		AgentID:   "agent-1",
+		CardID:    "foreign-card",
+		CardCode:  "FOREIGN-CARD",
+		Status:    models.AuditRecordStatusUnused,
+		FetchTime: now.Add(2 * time.Hour),
+	}).Error)
+	require.NoError(t, db.Create(&models.AgentAuditRecord{
+		RecordID:  "different-status",
+		UserID:    "owner-1",
+		AppID:     "app-1",
+		AgentID:   "agent-1",
+		CardID:    "used-card",
+		CardCode:  "USED-CARD",
+		Status:    models.AuditRecordStatusUsed,
+		FetchTime: now.Add(2 * time.Hour),
+	}).Error)
+
+	result, err := service.ExportRecords("owner-1", AgentAuditExportFilters{
+		AppID:   "app-1",
+		AgentID: "agent-1",
+		Status:  models.AuditRecordStatusUnused,
+	})
+	require.NoError(t, err)
+	require.Len(t, result.Records, AgentAuditExportLimit)
+	require.True(t, result.Truncated)
+	require.Equal(t, "record-10000", result.Records[0].RecordID)
+	require.Equal(t, "record-00001", result.Records[AgentAuditExportLimit-1].RecordID)
+
+	exact := make([]models.AgentAuditRecord, AgentAuditExportLimit)
+	for i := range exact {
+		exact[i] = models.AgentAuditRecord{
+			RecordID:  fmt.Sprintf("exact-%05d", i),
+			UserID:    "owner-1",
+			AppID:     "app-1",
+			AgentID:   "agent-exact",
+			CardID:    fmt.Sprintf("exact-card-%05d", i),
+			CardCode:  fmt.Sprintf("EXACT-CARD-%05d", i),
+			Status:    models.AuditRecordStatusUnused,
+			FetchTime: now.Add(time.Duration(i) * time.Second),
+		}
+	}
+	require.NoError(t, db.CreateInBatches(&exact, 100).Error)
+
+	exactResult, err := service.ExportRecords("owner-1", AgentAuditExportFilters{
+		AppID:   "app-1",
+		AgentID: "agent-exact",
+		Status:  models.AuditRecordStatusUnused,
+	})
+	require.NoError(t, err)
+	require.Len(t, exactResult.Records, AgentAuditExportLimit)
+	require.False(t, exactResult.Truncated)
+	require.Equal(t, "exact-09999", exactResult.Records[0].RecordID)
 }

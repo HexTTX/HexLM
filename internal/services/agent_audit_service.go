@@ -44,6 +44,14 @@ type AgentAuditExportFilters struct {
 	Status  string
 }
 
+const AgentAuditExportLimit = 10000
+
+// AgentAuditExportResult 是受上限约束的审计导出结果。
+type AgentAuditExportResult struct {
+	Records   []models.AgentAuditRecord
+	Truncated bool
+}
+
 // AgentAuditExportLogInput 是管理员代理审计导出日志参数。
 type AgentAuditExportLogInput struct {
 	AppID     string
@@ -131,12 +139,24 @@ func (s *AgentAuditService) SyncStatuses(userID string, now time.Time) int {
 }
 
 // ExportRecords 获取导出审计记录。
-func (s *AgentAuditService) ExportRecords(userID string, filters AgentAuditExportFilters) ([]models.AgentAuditRecord, error) {
+func (s *AgentAuditService) ExportRecords(userID string, filters AgentAuditExportFilters) (*AgentAuditExportResult, error) {
 	var records []models.AgentAuditRecord
-	if err := s.auditScopeQuery(userID, filters).Order("fetch_time DESC").Find(&records).Error; err != nil {
+	if err := s.auditScopeQuery(userID, filters).
+		Order("fetch_time DESC").
+		Limit(AgentAuditExportLimit + 1).
+		Find(&records).Error; err != nil {
 		return nil, err
 	}
-	return records, nil
+
+	truncated := len(records) > AgentAuditExportLimit
+	if truncated {
+		records = records[:AgentAuditExportLimit]
+	}
+
+	return &AgentAuditExportResult{
+		Records:   records,
+		Truncated: truncated,
+	}, nil
 }
 
 // CreateExportLog 写入导出操作日志。

@@ -1225,6 +1225,10 @@ var endpointDocumentationByPath = map[string]endpointDocumentation{
 		responseDescriptions: map[string]string{"delivery_id": "新建的重放投递记录标识", "status": "新投递记录状态", "attempts": "新投递记录已尝试次数"},
 		responseHelp:         map[string]string{"delivery_id": "重放会保留原失败记录，并创建一条新的待投递记录。", "status": "新建记录初始为 pending。", "attempts": "新建记录从 0 次尝试开始。"},
 	},
+	"/api/v1/agents/audit/export": {
+		responseDescriptions: map[string]string{"count": "本次实际导出记录数", "limit": "单次导出最大记录数", "truncated": "导出结果是否已截断", "records": "本次导出的代理审计记录", "records.card_code": "脱敏后的卡密标识", "records.agent_name": "提取卡密的代理商名称", "records.product_name": "关联商品名称", "records.fetch_time": "卡密提取时间", "records.status": "审计记录当前状态", "records.use_user": "卡密使用用户"},
+		responseHelp:         map[string]string{"count": "等于 records 中实际返回的条数。", "limit": "固定为 10000；筛选结果超过此值时不会返回更多记录。", "truncated": "为 true 时仍有匹配记录未包含在本次导出中。", "records": "卡密字段已经脱敏，可直接用于 CSV 审计但不能用于充值或登录。", "records.card_code": "该值保留稳定前后缀，不能恢复或使用原始卡密。", "records.agent_name": "用于按代理商核查卡密发放记录。", "records.product_name": "用于识别该卡密对应的商品。", "records.fetch_time": "采用服务端格式化后的提取时间。", "records.status": "用于区分未使用、已使用或已过期记录。", "records.use_user": "未使用时为空字符串。"},
+	},
 	"/api/v1/compensations": {
 		responseDescriptions: map[string]string{"items": "用户补偿记录", "items.record_id": "补偿记录标识", "items.time_value": "补偿时长", "items.points_value": "补偿点数", "items.processed_at": "处理时间", "items.operator_id": "处理人标识", "items.operator_name": "处理人名称"},
 		responseHelp:         map[string]string{"total": "符合筛选条件的补偿记录总数。", "items": "pending 记录尚未影响用户余额，只有批准后才会写入权益。", "items.time_value": "本次补偿的时长权益，实际单位由应用计费规则定义。", "items.points_value": "本次补偿的点数权益。", "items.status": "pending 可批准或拒绝；approved 已执行且不应重复批准。", "items.processed_at": "审批或拒绝完成的服务端时间。", "items.operator_id": "执行审批操作的后台账户标识。", "items.operator_name": "执行审批操作的后台账户显示名。"},
@@ -2640,7 +2644,7 @@ func BuildApiDocs() gin.H {
 				endpoint("GET", "/api/v1/agents/audit/stats", "获取审计记录统计", "返回审计记录总数、未使用、已使用和已过期数量", true, mergeParams(adminAuthHeader, appIDQueryParam, agentIDQueryParam), `{"total":120,"unused":48,"used":65,"expired":7}`),
 				endpoint("GET", "/api/v1/agents/audit/:id", "获取单个审计记录", "根据审计记录 ID 获取详情", true, mergeParams(adminAuthHeader, idPathParam), `{"id":"audit_001","card_id":"card_001","card_code":"ABCD-EFGH-IJKL-MNOP","app_id":"app_001","agent_id":"agent_001","agent_name":"华东总代","product_name":"月卡","supply_order_id":"1","supply_order":"SUP202604211000000001","fetch_time":"2026-04-21T10:05:00Z","use_time":"2026-04-21T10:20:00Z","use_user":"alice","status":"used","user_id":"admin_001","created_at":"2026-04-21T10:05:00Z","updated_at":"2026-04-21T10:20:00Z"}`),
 				endpoint("POST", "/api/v1/agents/audit/sync", "同步审计记录状态", "从卡密实际状态同步代理审计记录状态", true, mergeParams(adminAuthHeader), `{"message":"同步完成","updated":18}`),
-				endpoint("GET", "/api/v1/agents/audit/export", "导出审计记录", "导出筛选后的代理审计记录简化数据", true, mergeParams(adminAuthHeader, appIDQueryParam, agentIDQueryParam, statusQueryParam), `{"count":2,"records":[{"card_code":"ABCD-EFGH-IJKL-MNOP","agent_name":"华东总代","product_name":"月卡","fetch_time":"2026-04-21 10:05:00","status":"used","use_user":"alice"}]}`),
+				endpoint("GET", "/api/v1/agents/audit/export", "导出审计记录", "导出最多 10000 条筛选后的代理审计记录简化数据；卡密字段为脱敏值，truncated 表示仍有匹配记录未导出", true, mergeParams(adminAuthHeader, appIDQueryParam, agentIDQueryParam, statusQueryParam), `{"count":2,"limit":10000,"truncated":false,"records":[{"card_code":"ABCD****MNOP","agent_name":"华东总代","product_name":"月卡","fetch_time":"2026-04-21 10:05:00","status":"used","use_user":"alice"}]}`),
 			},
 		},
 		{

@@ -129,7 +129,7 @@ func ExportAgentAuditRecords(c *gin.Context) {
 	userID, _ := getUserID(c)
 
 	auditService := serviceProvider().AgentAudit()
-	records, err := auditService.ExportRecords(userID, services.AgentAuditExportFilters{
+	result, err := auditService.ExportRecords(userID, services.AgentAuditExportFilters{
 		AppID:   appID,
 		AgentID: agentID,
 		Status:  status,
@@ -140,7 +140,7 @@ func ExportAgentAuditRecords(c *gin.Context) {
 	}
 
 	// 记录敏感操作日志
-	detail := fmt.Sprintf("导出代理审计记录 %d 条", len(records))
+	detail := fmt.Sprintf("导出代理审计记录 %d 条，截断: %t", len(result.Records), result.Truncated)
 	if appID != "" {
 		detail += fmt.Sprintf(", 应用: %s", appID)
 	}
@@ -163,7 +163,8 @@ func ExportAgentAuditRecords(c *gin.Context) {
 	kit.Logger.Info("导出代理审计记录",
 		zap.String("user_id", userID),
 		zap.String("app_id", appID),
-		zap.Int("count", len(records)),
+		zap.Int("count", len(result.Records)),
+		zap.Bool("truncated", result.Truncated),
 		zap.String("ip", c.ClientIP()))
 
 	// 返回简化数据
@@ -176,10 +177,10 @@ func ExportAgentAuditRecords(c *gin.Context) {
 		UseUser     string `json:"use_user"`
 	}
 
-	exports := make([]ExportRecord, len(records))
-	for i, r := range records {
+	exports := make([]ExportRecord, len(result.Records))
+	for i, r := range result.Records {
 		exports[i] = ExportRecord{
-			CardCode:    r.CardCode,
+			CardCode:    kit.MaskCardCredential(r.CardCode),
 			AgentName:   r.AgentName,
 			ProductName: r.ProductName,
 			FetchTime:   r.FetchTime.Format("2006-01-02 15:04:05"),
@@ -189,7 +190,9 @@ func ExportAgentAuditRecords(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, gin.H{
-		"count":   len(exports),
-		"records": exports,
+		"count":     len(exports),
+		"limit":     services.AgentAuditExportLimit,
+		"truncated": result.Truncated,
+		"records":   exports,
 	})
 }

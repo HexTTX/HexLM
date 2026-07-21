@@ -61,6 +61,12 @@ interface AgentAuditExportRecord {
     status: AuditRecordStatus;
     use_user: string;
 }
+interface AgentAuditExportResponse {
+    count: number;
+    limit: number;
+    truncated: boolean;
+    records: AgentAuditExportRecord[];
+}
 const statusOptions: Array<{ v: AuditStatusFilter; l: string }> = [
     { v: 'all', l: '全部' },
     { v: 'unused', l: '未使用' },
@@ -260,7 +266,8 @@ const exportRecords = async () => {
         if (statusFilter.value !== 'all') params.status = statusFilter.value;
 
         const res = await api.get('agents/audit/export', { params });
-        const exportData: AgentAuditExportRecord[] = res.data.records || [];
+        const exportResponse: AgentAuditExportResponse = res.data;
+        const exportData = exportResponse.records || [];
         if (exportData.length === 0) {
             toast.warning('没有可导出的提卡审计记录');
             return;
@@ -282,7 +289,11 @@ const exportRecords = async () => {
         link.download = `提卡审计_${new Date().toISOString().slice(0, 10)}.csv`;
         link.click();
         URL.revokeObjectURL(link.href);
-        toast.success(`已导出 ${exportData.length} 条提卡审计记录`);
+        if (exportResponse.truncated) {
+            toast.warning(`已导出前 ${exportResponse.limit} 条提卡审计记录，结果已截断`);
+        } else {
+            toast.success(`已导出 ${exportData.length} 条提卡审计记录`);
+        }
     } catch (err: unknown) {
         toast.error(getErrorMessage(err, '导出提卡审计失败'));
     } finally {

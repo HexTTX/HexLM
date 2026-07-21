@@ -67,6 +67,7 @@ const mockedApiGet = vi.mocked(api.get)
 let createObjectURL: ReturnType<typeof vi.fn>
 let revokeObjectURL: ReturnType<typeof vi.fn>
 let clickSpy: ReturnType<typeof vi.spyOn>
+let exportedBlob: Blob | null
 
 const records: AgentAuditRecord[] = [
   {
@@ -123,6 +124,8 @@ function mockAuditResponses(items = records) {
       return Promise.resolve({
         data: {
           count: items.length,
+          limit: 10000,
+          truncated: false,
           records: items.map(item => ({
             card_code: item.card_code,
             agent_name: item.agent_name,
@@ -162,6 +165,15 @@ function filterActionButtonByLabel(label: string) {
   return button
 }
 
+function readBlobText(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.addEventListener('load', () => resolve(String(reader.result)))
+    reader.addEventListener('error', () => reject(reader.error))
+    reader.readAsText(blob)
+  })
+}
+
 describe('AgentAudit', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
@@ -171,7 +183,11 @@ describe('AgentAudit', () => {
     moduleLoading.value = false
     vi.clearAllMocks()
     vi.spyOn(console, 'error').mockImplementation(() => undefined)
-    createObjectURL = vi.fn(() => 'blob:audit')
+    exportedBlob = null
+    createObjectURL = vi.fn((blob: Blob) => {
+      exportedBlob = blob
+      return 'blob:audit'
+    })
     revokeObjectURL = vi.fn()
     Object.defineProperty(URL, 'createObjectURL', { value: createObjectURL, writable: true })
     Object.defineProperty(URL, 'revokeObjectURL', { value: revokeObjectURL, writable: true })
@@ -361,6 +377,45 @@ describe('AgentAudit', () => {
         status: 'used'
       }
     })
+  })
+
+  it('warns when the audit export is truncated and keeps the server-masked card code', async () => {
+    setupAppStore()
+    await mountAgentAudit()
+    mockedApiGet.mockImplementation((url: string) => {
+      if (url === 'agents/audit') {
+        return Promise.resolve({ data: { items: records } })
+      }
+      if (url === 'agents/audit/export') {
+        return Promise.resolve({
+          data: {
+            count: 10000,
+            limit: 10000,
+            truncated: true,
+            records: [{
+              card_code: 'CARD****1234',
+              agent_name: 'Gold Agent',
+              product_name: '月度会员',
+              fetch_time: '2026-05-17T10:05:00Z',
+              status: 'used',
+              use_user: 'alice'
+            }]
+          }
+        })
+      }
+      return Promise.resolve({ data: {} })
+    })
+
+    teleportedButtonByText('导出').click()
+    await flushPromises()
+
+    expect(exportedBlob).not.toBeNull()
+    if (!exportedBlob) throw new Error('Expected export blob')
+    const csv = await readBlobText(exportedBlob)
+    expect(csv).toContain('CARD****1234')
+    expect(csv).not.toContain('CARD-CODE-1234')
+    expect(toast.warning).toHaveBeenCalledWith('已导出前 10000 条提卡审计记录，结果已截断')
+    expect(toast.success).not.toHaveBeenCalledWith(expect.stringContaining('已导出'))
   })
 
   it('shows export error when audit export fails', async () => {
