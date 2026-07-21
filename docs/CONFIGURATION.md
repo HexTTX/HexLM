@@ -32,6 +32,8 @@ HexLM 常见配置来源包括：
 | `BIND_HOST` | Docker Compose 端口绑定地址 |
 | `HEXLM_PORT` | Docker Compose 暴露的 HTTP 端口 |
 | `HEXLM_IMAGE` | 镜像部署使用的 Docker 镜像 |
+| `HEXLM_LOG_MAX_SIZE` | 生产 Compose 长驻服务的单个 json-file 日志最大大小，默认 `10m` |
+| `HEXLM_LOG_MAX_FILE` | 生产 Compose 长驻服务保留的 json-file 文件数，默认 `3` |
 | `CONFIG_PATH` | 后端运行配置文件路径 |
 | `GIN_MODE` | Gin 运行模式 |
 | `APP_ENV` | 应用运行环境 |
@@ -45,6 +47,12 @@ HexLM 常见配置来源包括：
 生产 Compose profile 使用 `HEXLM_MEM_LIMIT` 限制 `hexlm` 应用容器：MySQL 和 PostgreSQL 默认 `512m`，SQLite 默认 `640m`。可在根目录 `.env` 中按实际工作负载覆盖该值；Compose 文件保留相同的内联默认值，避免遗漏变量时失去边界。
 
 这个限制只作用于 `hexlm`，不限制 MySQL、PostgreSQL、Redis 或一次性 `dbmigrate` 任务；SQLite profile 的嵌入式数据库 pager/page cache 与应用同在 `hexlm` cgroup 内，会计入该限制。Redis 仍由 `REDIS_MEM_LIMIT` 和 `REDIS_MAX_MEMORY` 单独配置。持续接近限制的 RSS、缓存压力、宿主机换页或容器重启循环表示需要扩容、调整缓存或迁移部署形态，而不是把限制无限调高。默认值是故障隔离边界，不是任何工作负载下的容量 SLA。
+
+## Compose 容器日志轮转
+
+生产 Compose profile 对所有长驻服务使用 Docker `json-file` 日志驱动。`HEXLM_LOG_MAX_SIZE` 默认 `10m`，`HEXLM_LOG_MAX_FILE` 默认 `3`：SQLite profile 覆盖 `hexlm`，MySQL/PostgreSQL profile 同时覆盖 `hexlm`、数据库和 Redis。可在根目录 `.env` 覆盖这两个变量，Compose 文件保留相同的内联默认值。
+
+这两个变量只限制 Docker 本地 json-file 日志，不限制应用、数据库或 Redis 的数据卷，也不提供集中日志、审计归档或容量 SLA。需要更长的诊断或审计窗口时，应根据宿主机磁盘余量调整保留边界，或接入集中日志收集；不能依赖无限增长的 `docker logs` 历史。
 
 ## Redis 配置
 
