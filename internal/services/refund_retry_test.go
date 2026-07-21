@@ -62,6 +62,45 @@ func TestRefundRetryServiceProcessRefundRetriesEmptyQueue(t *testing.T) {
 	require.NoError(t, service.ProcessRefundRetries())
 }
 
+func TestFUL003ProcessRefundRetriesReclaimsExpiredProcessingRefund(t *testing.T) {
+	db := setupRefundRetryTestDB(t)
+	service := NewRefundRetryService(db)
+	now := time.Now()
+	staleProcessing := now.Add(-10 * time.Minute)
+	pastRetry := now.Add(-time.Minute)
+	order := models.Order{
+		OrderID:       "order-ful003",
+		OrderNo:       "ORD-FUL003",
+		AppID:         "app-refund",
+		PaymentMethod: "manual",
+		Status:        models.OrderStatusPaid,
+	}
+	refund := models.Refund{
+		RefundID:     "refund-ful003",
+		OrderID:      order.OrderID,
+		OrderNo:      order.OrderNo,
+		AppID:        order.AppID,
+		RefundNo:     "REF-FUL003",
+		RefundAmount: 10,
+		Status:       models.RefundStatusProcessing,
+		RetryCount:   0,
+		MaxRetry:     3,
+		NextRetryAt:  &pastRetry,
+		UpdatedAt:    staleProcessing,
+	}
+	require.NoError(t, db.Create(&order).Error)
+	require.NoError(t, db.Create(&refund).Error)
+
+	require.NoError(t, service.ProcessRefundRetries())
+
+	var stored models.Refund
+	require.NoError(t, db.Where("refund_id = ?", refund.RefundID).First(&stored).Error)
+	require.Equal(t, models.RefundStatusFailed, stored.Status)
+	require.Equal(t, 1, stored.RetryCount)
+	require.NotNil(t, stored.NextRetryAt)
+	require.True(t, stored.NextRetryAt.After(now))
+}
+
 func TestRefundRetryServiceManualRetryRefund(t *testing.T) {
 	db := setupRefundRetryTestDB(t)
 	service := NewRefundRetryService(db)

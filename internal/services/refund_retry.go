@@ -23,6 +23,8 @@ const (
 	RefundRetryCheckInterval = 1 * time.Minute
 	// RefundRetryBatchSize 每批次处理的退款数量
 	RefundRetryBatchSize = 50
+	// RefundRetryLeaseDuration processing 状态在未刷新前可被重新领取的最长时间。
+	RefundRetryLeaseDuration = 5 * time.Minute
 )
 
 // RefundRetryScheduler 退款重试调度器
@@ -112,10 +114,13 @@ func ProcessRefundRetries() error {
 
 // ProcessRefundRetries 处理待重试的退款。
 func (s *RefundRetryService) ProcessRefundRetries() error {
+	now := time.Now()
+	leaseExpiredAt := now.Add(-RefundRetryLeaseDuration)
+
 	// 查询需要重试的退款
 	var refunds []models.Refund
-	result := s.db.Where("status = ? AND next_retry_at <= ?",
-		models.RefundStatusFailed, time.Now()).
+	result := s.db.Where("((status = ? AND next_retry_at <= ?) OR (status = ? AND updated_at <= ?)) AND retry_count < max_retry",
+		models.RefundStatusFailed, now, models.RefundStatusProcessing, leaseExpiredAt).
 		Limit(RefundRetryBatchSize).
 		Order("next_retry_at ASC").
 		Find(&refunds)
@@ -133,12 +138,17 @@ func (s *RefundRetryService) ProcessRefundRetries() error {
 	// 逐个处理退款
 	successCount := 0
 	for _, refund := range refunds {
-		if !refund.CanRetry() {
+		claimed, err := s.claimRefund(refund.RefundID, now)
+		if err != nil {
+			kit.SugaredLogger.Error("failed to claim refund retry: %s, error: %v", refund.RefundNo, err)
+			continue
+		}
+		if claimed == nil {
 			continue
 		}
 
-		if err := s.retryRefund(&refund); err != nil {
-			kit.SugaredLogger.Error("refund retry failed: %s, error: %v", refund.RefundNo, err)
+		if err := s.retryRefund(claimed); err != nil {
+			kit.SugaredLogger.Error("refund retry failed: %s, error: %v", claimed.RefundNo, err)
 		} else {
 			successCount++
 		}
@@ -151,20 +161,44 @@ func (s *RefundRetryService) ProcessRefundRetries() error {
 	return nil
 }
 
+// claimRefund atomically transitions an eligible retry into the processing lease.
+func (s *RefundRetryService) claimRefund(refundID string, now time.Time) (*models.Refund, error) {
+	leaseExpiredAt := now.Add(-RefundRetryLeaseDuration)
+	var claimed models.Refund
+
+	err := s.db.Transaction(func(tx *gorm.DB) error {
+		result := tx.Model(&models.Refund{}).
+			Where("refund_id = ? AND retry_count < max_retry AND ((status = ? AND next_retry_at <= ?) OR (status = ? AND updated_at <= ?))",
+				refundID, models.RefundStatusFailed, now, models.RefundStatusProcessing, leaseExpiredAt).
+			Updates(map[string]interface{}{
+				"status":      models.RefundStatusProcessing,
+				"retry_count": gorm.Expr("retry_count + ?", 1),
+				"updated_at":  now,
+			})
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected == 0 {
+			return nil
+		}
+
+		return tx.Where("refund_id = ?", refundID).First(&claimed).Error
+	})
+	if err != nil {
+		return nil, err
+	}
+	if claimed.RefundID == "" {
+		return nil, nil
+	}
+	return &claimed, nil
+}
+
 // retryRefund 重试单个退款
 func (s *RefundRetryService) retryRefund(refund *models.Refund) error {
 	// 获取关联订单
 	var order models.Order
 	if err := s.db.Where("order_id = ?", refund.OrderID).First(&order).Error; err != nil {
-		return fmt.Errorf("order not found: %w", err)
-	}
-
-	// 更新重试次数和状态
-	refund.RetryCount++
-	refund.Status = models.RefundStatusProcessing
-
-	if err := s.db.Save(refund).Error; err != nil {
-		return err
+		return s.handleRefundFailure(refund, fmt.Errorf("order not found: %w", err))
 	}
 
 	// 获取支付渠道配置
