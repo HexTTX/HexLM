@@ -50,8 +50,14 @@
 
 - SQLite 单写者模型：突发登录、扣点、会话更新和结算会排队。
 - 单核 CPU：签名校验、JSON、GORM、日志和 TLS 共享同一个核心。
-- 1G 内存：缓存、连接、Go runtime、SQLite page cache 和前后端进程共同占用。
+- 1G 内存：缓存、连接、Go runtime、SQLite page cache 和前后端进程共同占用；SQLite production Compose 默认将 `hexlm` 容器限制为 `640m`。
 - 内存缓存一致性：除数据库保存的 `/public/client/config` nonce 外，单实例可用，多实例不可共享认证 nonce、限流和 session 热状态。
+
+## 应用容器内存上限
+
+SQLite production Compose 的 `HEXLM_MEM_LIMIT` 默认值为 `640m`，限制 `hexlm` 应用容器；嵌入式 SQLite 的 pager/page cache 与应用同在该 cgroup 内，会计入这个上限。它不为外部数据库、Redis 或宿主机设置独立限制，也不是本节容量结论的 SLA。达到 cgroup 上限时 Docker 可能终止应用容器，并按既有 `unless-stopped` 策略尝试恢复。
+
+应用 RSS 持续接近该限制、内存缓存持续处于压力线、宿主机频繁换页或出现重启循环时，应扩容、降低缓存压力或迁移到外部数据库和 Redis；不要仅通过无限提高 `HEXLM_MEM_LIMIT` 掩盖问题。
 
 ## 升级触发条件
 
@@ -60,7 +66,7 @@
 - 峰值在线接近或持续超过 400。
 - 登录或心跳高峰出现 SQLite `database is locked`、busy timeout 或明显慢查询。
 - 工作日开工后 10 分钟内 CPU 长时间超过 70%。
-- 进程 RSS 接近 700MB，或系统开始频繁换页。
+- 应用 RSS 持续接近 `HEXLM_MEM_LIMIT`，或系统开始频繁换页、出现容器重启循环。
 - 需要多实例部署、跨机容灾或滚动升级。
 - 扣点、充值、转账、订单等写路径成为主要流量。
 

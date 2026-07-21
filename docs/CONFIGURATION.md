@@ -40,6 +40,12 @@ HexLM 常见配置来源包括：
 | `LOG_LEVEL` | 日志级别 |
 | `TZ` | 时区 |
 
+## Compose 应用容器内存限制
+
+生产 Compose profile 使用 `HEXLM_MEM_LIMIT` 限制 `hexlm` 应用容器：MySQL 和 PostgreSQL 默认 `512m`，SQLite 默认 `640m`。可在根目录 `.env` 中按实际工作负载覆盖该值；Compose 文件保留相同的内联默认值，避免遗漏变量时失去边界。
+
+这个限制只作用于 `hexlm`，不限制 MySQL、PostgreSQL、Redis 或一次性 `dbmigrate` 任务；SQLite profile 的嵌入式数据库 pager/page cache 与应用同在 `hexlm` cgroup 内，会计入该限制。Redis 仍由 `REDIS_MEM_LIMIT` 和 `REDIS_MAX_MEMORY` 单独配置。持续接近限制的 RSS、缓存压力、宿主机换页或容器重启循环表示需要扩容、调整缓存或迁移部署形态，而不是把限制无限调高。默认值是故障隔离边界，不是任何工作负载下的容量 SLA。
+
 ## Redis 配置
 
 | 变量 | 说明 |

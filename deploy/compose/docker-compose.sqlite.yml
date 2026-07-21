@@ -19,6 +19,7 @@ services:
     image: ${HEXLM_IMAGE:-ghcr.io/hexttx/hexlm:latest}
     container_name: hexlm-sqlite
     restart: unless-stopped
+    mem_limit: ${HEXLM_MEM_LIMIT:-640m}
     ports:
       - "${BIND_HOST:-127.0.0.1}:${HEXLM_PORT:-8080}:8080"
     env_file:
