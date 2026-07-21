@@ -85,6 +85,11 @@ func (p Provider) AdminApp() *AdminAppService {
 	return NewAdminAppService(p.DB())
 }
 
+// AppFileCleanup creates an application file cleanup service with the provider DB.
+func (p Provider) AppFileCleanup() *AppFileCleanupService {
+	return NewAppFileCleanupService(p.DB())
+}
+
 // PasswordResetSupport creates a password reset support service with the provider DB.
 func (p Provider) PasswordResetSupport() *PasswordResetSupportService {
 	return NewPasswordResetSupportService(p.DB())

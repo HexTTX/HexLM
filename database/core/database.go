@@ -276,6 +276,7 @@ func InitDatabase() error {
 			&models.CloudStorage{},
 			&models.UserStorage{},
 			&models.AppVersion{},
+			&models.AppFileCleanupTask{},
 			// 系统
 			&models.Changelog{},
 			&models.SystemConfig{},

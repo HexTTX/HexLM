@@ -940,7 +940,6 @@ func DeleteApp(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "删除应用失败，请稍后再试"})
 		return
 	}
-
 	kit.Logger.Warn("删除应用成功",
 		zap.String("user_id", userID),
 		zap.String("app_id", appID),

@@ -243,6 +243,16 @@ func skipAlreadyAppliedMigrationStatement(db *gorm.DB, migration VersionedMigrat
 		case strings.Contains(normalized, "modify column code") || strings.Contains(normalized, "alter column code type"):
 			return credentialVerifierCodeColumnHasCapacity(db)
 		}
+	case 8:
+		if normalizeMigrationDriver(migration.Driver) != "mysql" {
+			return false
+		}
+		switch {
+		case strings.Contains(normalized, "create unique index idx_app_file_cleanup_tasks_app_resource"):
+			return db.Migrator().HasIndex(&models.AppFileCleanupTask{}, "idx_app_file_cleanup_tasks_app_resource")
+		case strings.Contains(normalized, "create index idx_app_file_cleanup_tasks_due"):
+			return db.Migrator().HasIndex(&models.AppFileCleanupTask{}, "idx_app_file_cleanup_tasks_due")
+		}
 	}
 	return false
 }

@@ -62,7 +62,7 @@ func setupCacheInvalidationAPITest(t *testing.T) (*gorm.DB, *apiCacheRecorder) {
 
 	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&models.App{}, &models.ShopLink{}, &models.AppVersion{}, &models.Announcement{}, &models.OperationLog{}))
+	require.NoError(t, db.AutoMigrate(&models.App{}, &models.ShopLink{}, &models.AppVersion{}, &models.AppFileCleanupTask{}, &models.Announcement{}, &models.OperationLog{}))
 	core.DB = db
 	core.Cache = cache
 	return db, cache

@@ -29,9 +29,12 @@ func setupAdminAppServiceTestDB(t *testing.T) *gorm.DB {
 		&models.CloudConfig{},
 		&models.Announcement{},
 		&models.AnnouncementTask{},
+		&models.AnnouncementReceipt{},
+		&models.BillingOperation{},
 		&models.IPBlacklist{},
 		&models.UserBlacklist{},
 		&models.DeviceBlacklist{},
+		&models.ClientConfigNonce{},
 		&models.Coupon{},
 		&models.UserCoupon{},
 		&models.InviteCode{},
@@ -43,6 +46,11 @@ func setupAdminAppServiceTestDB(t *testing.T) *gorm.DB {
 		&models.EmailLog{},
 		&models.SMSLog{},
 		&models.CloudPushReceipt{},
+		&models.CloudFunction{},
+		&models.CloudPush{},
+		&models.CloudStorage{},
+		&models.Promotion{},
+		&models.AppFileCleanupTask{},
 		&models.ErrorCodeMapping{},
 		&models.AgentAuditRecord{},
 		&models.SupplyOrder{},
@@ -58,6 +66,10 @@ func setupAdminAppServiceTestDB(t *testing.T) *gorm.DB {
 		&models.RechargeLog{},
 		&models.TransferLog{},
 		&models.BalanceLog{},
+		&models.ActivationLog{},
+		&models.UnbindLog{},
+		&models.CompensationRecord{},
+		&models.SalesRecord{},
 		&models.OrderAuditLog{},
 		&models.VerificationCode{},
 		&models.OperationLog{},
@@ -331,6 +343,76 @@ func TestAdminAppServiceDeleteBlockersAndCascade(t *testing.T) {
 	require.Equal(t, int64(0), logCount)
 }
 
+func TestAdminAppServiceDeleteAppCascadeRemovesCloudResourcesAndCreatesCleanupTasks(t *testing.T) {
+	db := setupAdminAppServiceTestDB(t)
+	service := NewAdminAppService(db)
+	app := &models.App{AppID: "app-delete-cloud-resources", UserID: "admin-delete-cloud", Name: "Delete Cloud Resources", Status: "active"}
+	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(app).Error)
+	require.NoError(t, db.Create(&models.CloudFunction{ID: "function-delete-cloud", AppID: app.AppID, UserID: app.UserID, Name: "cleanup", Status: models.CloudFunctionStatusActive}).Error)
+	require.NoError(t, db.Create(&models.CloudPush{ID: "push-delete-cloud", AppID: app.AppID, UserID: app.UserID, Title: "cleanup", TargetType: "all", Status: models.CloudPushStatusPending}).Error)
+	require.NoError(t, db.Create(&models.CloudStorage{ID: "storage-delete-cloud", AppID: app.AppID, UserID: app.UserID, Name: "cleanup.txt", Path: "apps/" + app.AppID + "/cleanup.txt"}).Error)
+	require.NoError(t, db.Create(&models.ShopLink{ID: "shop-delete-cloud", AppID: app.AppID, OwnerType: models.ShopLinkOwnerAdmin, OwnerID: app.UserID, Sequence: 1, RawKey: "shop-delete-cloud-raw", PublicCode: "shop-delete-cloud-public"}).Error)
+	require.NoError(t, db.Create(&models.AnnouncementReceipt{ReceiptID: "receipt-delete-cloud", AppID: app.AppID, AnnouncementID: "announcement-delete-cloud", UserID: "user-delete-cloud"}).Error)
+	require.NoError(t, db.Create(&models.BillingOperation{OperationID: "billing-delete-cloud", AppID: app.AppID, UserID: "user-delete-cloud", IdempotencyKey: "delete-cloud", Type: models.BillingOperationTypeDeductPoints, Status: models.BillingOperationStatusSuccess}).Error)
+	require.NoError(t, db.Create(&models.ClientConfigNonce{ID: "nonce-delete-cloud", AppID: app.AppID, NonceHash: "delete-cloud-nonce"}).Error)
+	require.NoError(t, db.Create(&models.Promotion{ChannelID: "promotion-delete-cloud", AppID: app.AppID, Name: "Delete Cloud Promotion", Type: models.PromotionTypeDiscount, UserID: app.UserID}).Error)
+	require.NoError(t, db.Create(&models.ActivationLog{LogID: "activation-delete-cloud", AppID: app.AppID, CardID: "card-delete-cloud", LicenseUserID: "user-delete-cloud", UserID: app.UserID}).Error)
+	require.NoError(t, db.Create(&models.UnbindLog{UnbindLogID: "unbind-delete-cloud", AppID: app.AppID, LicenseUserID: "user-delete-cloud", UserID: app.UserID}).Error)
+	require.NoError(t, db.Create(&models.CompensationRecord{RecordID: "compensation-delete-cloud", AppID: app.AppID, LicenseUserID: "user-delete-cloud", UserID: app.UserID}).Error)
+	require.NoError(t, db.Create(&models.SalesRecord{RecordID: "sales-delete-cloud", AppID: app.AppID, UserID: app.UserID}).Error)
+
+	require.NoError(t, service.DeleteAppCascade(app))
+
+	for name, model := range map[string]any{
+		"cloud_functions":       &models.CloudFunction{},
+		"cloud_pushes":          &models.CloudPush{},
+		"cloud_storage":         &models.CloudStorage{},
+		"shop_links":            &models.ShopLink{},
+		"announcement_receipts": &models.AnnouncementReceipt{},
+		"billing_operations":    &models.BillingOperation{},
+		"client_config_nonces":  &models.ClientConfigNonce{},
+		"promotions":            &models.Promotion{},
+		"activation_logs":       &models.ActivationLog{},
+		"unbind_logs":           &models.UnbindLog{},
+		"compensation_records":  &models.CompensationRecord{},
+		"sales_records":         &models.SalesRecord{},
+	} {
+		var count int64
+		require.NoError(t, db.Model(model).Where("app_id = ?", app.AppID).Count(&count).Error, name)
+		require.Zero(t, count, name)
+	}
+
+	var tasks []models.AppFileCleanupTask
+	require.NoError(t, db.Where("app_id = ?", app.AppID).Order("resource_type ASC").Find(&tasks).Error)
+	require.Len(t, tasks, 2)
+	require.Equal(t, []string{
+		models.AppFileCleanupResourceCloudStorage,
+		models.AppFileCleanupResourceVersionUpload,
+	}, []string{tasks[0].ResourceType, tasks[1].ResourceType})
+	for _, task := range tasks {
+		require.Equal(t, models.AppFileCleanupStatusCompleted, task.Status)
+	}
+}
+
+func TestAdminAppServiceDeleteAppCascadeRollsBackWhenCleanupTasksCannotPersist(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(&models.App{}, &models.CloudFunction{}))
+	service := NewAdminAppService(db)
+	app := &models.App{AppID: "app-delete-rollback", UserID: "admin-delete-rollback", Name: "Delete Rollback", Status: "active"}
+	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(app).Error)
+	require.NoError(t, db.Create(&models.CloudFunction{ID: "function-delete-rollback", AppID: app.AppID, UserID: app.UserID, Name: "cleanup", Status: models.CloudFunctionStatusActive}).Error)
+
+	require.Error(t, service.DeleteAppCascade(app))
+
+	var appCount int64
+	require.NoError(t, db.Model(&models.App{}).Where("app_id = ?", app.AppID).Count(&appCount).Error)
+	require.EqualValues(t, 1, appCount)
+	var functionCount int64
+	require.NoError(t, db.Model(&models.CloudFunction{}).Where("app_id = ?", app.AppID).Count(&functionCount).Error)
+	require.EqualValues(t, 1, functionCount)
+}
+
 func TestAdminAppServiceForceDeleteAppCascadeRemovesLinkedRecords(t *testing.T) {
 	db := setupAdminAppServiceTestDB(t)
 	service := NewAdminAppService(db)
@@ -348,6 +430,10 @@ func TestAdminAppServiceForceDeleteAppCascadeRemovesLinkedRecords(t *testing.T) 
 	require.NoError(t, db.Create(&models.SupplyOrder{AppID: app.AppID, UserID: app.UserID, AgentID: "force-agent", AgentName: "Agent", ProductID: "force-product", ProductName: "Product", ProductType: models.ProductTypeTime, Quantity: 1, Status: models.SupplyOrderStatusPending}).Error)
 	require.NoError(t, db.Create(&models.AuthQueryLog{LogID: "force-auth-log", AppID: app.AppID, QueryType: "account", Target: "force", Status: "success"}).Error)
 	require.NoError(t, db.Create(&models.OperationLog{LogID: "force-operation-log", AppID: app.AppID, UserID: app.UserID, Module: "app", Action: "delete", Success: true}).Error)
+	require.NoError(t, db.Create(&models.CloudFunction{ID: "force-function", AppID: app.AppID, UserID: app.UserID, Name: "cleanup", Status: models.CloudFunctionStatusActive}).Error)
+	require.NoError(t, db.Create(&models.CloudPush{ID: "force-push", AppID: app.AppID, UserID: app.UserID, Title: "cleanup", TargetType: "all", Status: models.CloudPushStatusPending}).Error)
+	require.NoError(t, db.Create(&models.CloudStorage{ID: "force-storage", AppID: app.AppID, UserID: app.UserID, Name: "cleanup.txt", Path: "apps/" + app.AppID + "/cleanup.txt"}).Error)
+	require.NoError(t, db.Create(&models.ShopLink{ID: "force-shop", AppID: app.AppID, OwnerType: models.ShopLinkOwnerAdmin, OwnerID: app.UserID, Sequence: 1, RawKey: "force-shop-raw", PublicCode: "force-shop-public"}).Error)
 
 	summary, err := service.ForceDeleteAppCascade(app)
 	require.NoError(t, err)
@@ -364,6 +450,10 @@ func TestAdminAppServiceForceDeleteAppCascadeRemovesLinkedRecords(t *testing.T) 
 		"orders":          &models.Order{},
 		"sessions":        &models.Session{},
 		"cloud_configs":   &models.CloudConfig{},
+		"cloud_functions": &models.CloudFunction{},
+		"cloud_pushes":    &models.CloudPush{},
+		"cloud_storage":   &models.CloudStorage{},
+		"shop_links":      &models.ShopLink{},
 		"announcements":   &models.Announcement{},
 		"products":        &models.Product{},
 		"refunds":         &models.Refund{},
@@ -375,6 +465,13 @@ func TestAdminAppServiceForceDeleteAppCascadeRemovesLinkedRecords(t *testing.T) 
 		require.NoError(t, db.Model(model).Where("app_id = ?", app.AppID).Count(&count).Error, name)
 		require.Equal(t, int64(0), count, name)
 	}
+
+	var cleanupTaskCount int64
+	require.NoError(t, db.Model(&models.AppFileCleanupTask{}).Where("app_id = ?", app.AppID).Count(&cleanupTaskCount).Error)
+	require.EqualValues(t, 2, cleanupTaskCount)
+	var completedCleanupTaskCount int64
+	require.NoError(t, db.Model(&models.AppFileCleanupTask{}).Where("app_id = ? AND status = ?", app.AppID, models.AppFileCleanupStatusCompleted).Count(&completedCleanupTaskCount).Error)
+	require.EqualValues(t, 2, completedCleanupTaskCount)
 }
 
 func TestAdminAppServiceForceDeleteAppCascadeSkipsMissingOptionalTables(t *testing.T) {
@@ -382,6 +479,7 @@ func TestAdminAppServiceForceDeleteAppCascadeSkipsMissingOptionalTables(t *testi
 	require.NoError(t, err)
 	require.NoError(t, db.AutoMigrate(
 		&models.App{},
+		&models.AppFileCleanupTask{},
 		&models.LicenseUser{},
 		&models.Card{},
 		&models.Order{},

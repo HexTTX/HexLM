@@ -72,7 +72,7 @@ func TestApplyVersionedMigrationsCreatesBaseline(t *testing.T) {
 
 	var records []SchemaMigration
 	require.NoError(t, db.Order("version ASC").Find(&records).Error)
-	require.Len(t, records, 7)
+	require.Len(t, records, 8)
 	require.EqualValues(t, 1, records[0].Version)
 	require.Equal(t, "baseline", records[0].Name)
 	require.NotEmpty(t, records[0].Checksum)
@@ -93,11 +93,14 @@ func TestApplyVersionedMigrationsCreatesBaseline(t *testing.T) {
 	require.Equal(t, "client_config_nonces", records[5].Name)
 	require.EqualValues(t, 7, records[6].Version)
 	require.Equal(t, "credential_verifier_storage", records[6].Name)
+	require.EqualValues(t, 8, records[7].Version)
+	require.Equal(t, "app_file_cleanup_tasks", records[7].Name)
 	require.True(t, db.Migrator().HasTable(&models.ClientConfigNonce{}))
 	require.True(t, db.Migrator().HasIndex(&models.ClientConfigNonce{}, "idx_client_config_nonces_app_hash"))
 	require.True(t, db.Migrator().HasIndex(&models.ClientConfigNonce{}, "idx_client_config_nonces_expires_at"))
 	require.True(t, db.Migrator().HasColumn(&models.VerificationCode{}, "code_salt"))
 	require.True(t, db.Migrator().HasColumn(&models.VerificationCode{}, "code_version"))
+	require.True(t, db.Migrator().HasTable("app_file_cleanup_tasks"))
 }
 
 func TestApplyVersionedMigrationsAddsWebhookDeliveryClaimExpiryToLegacyTable(t *testing.T) {
@@ -172,6 +175,15 @@ func TestCredentialVerifierStorageMigrationSkipsAutoMigratedColumns(t *testing.T
 	require.True(t, skipAlreadyAppliedMigrationStatement(db, migration, "ALTER TABLE verification_codes MODIFY COLUMN code VARCHAR(64) NOT NULL"))
 	require.True(t, skipAlreadyAppliedMigrationStatement(db, migration, "ALTER TABLE verification_codes ADD COLUMN code_salt VARCHAR(32) NULL"))
 	require.True(t, skipAlreadyAppliedMigrationStatement(db, migration, "ALTER TABLE verification_codes ADD COLUMN code_version VARCHAR(10) NOT NULL DEFAULT 'v1'"))
+}
+
+func TestAppFileCleanupTaskMigrationSkipsAutoMigratedIndexes(t *testing.T) {
+	db := setupVersionedMigrationTestDB(t)
+	require.NoError(t, db.AutoMigrate(&models.AppFileCleanupTask{}))
+
+	migration := VersionedMigration{Driver: "mysql", Version: 8, Name: "app_file_cleanup_tasks"}
+	require.True(t, skipAlreadyAppliedMigrationStatement(db, migration, "CREATE UNIQUE INDEX idx_app_file_cleanup_tasks_app_resource ON app_file_cleanup_tasks(app_id, resource_type)"))
+	require.True(t, skipAlreadyAppliedMigrationStatement(db, migration, "CREATE INDEX idx_app_file_cleanup_tasks_due ON app_file_cleanup_tasks(status, next_attempt_at)"))
 }
 
 func TestVersionedMigrationsSkipColumnsAlreadyCreatedByCurrentModels(t *testing.T) {
@@ -304,7 +316,7 @@ func TestCheckVersionedMigrationStatusDetectsChecksumMismatch(t *testing.T) {
 func TestLoadVersionedMigrationsSupportsMySQLBaseline(t *testing.T) {
 	migrations, err := LoadVersionedMigrations("mysql")
 	require.NoError(t, err)
-	require.Len(t, migrations, 7)
+	require.Len(t, migrations, 8)
 	require.EqualValues(t, 1, migrations[0].Version)
 	require.Equal(t, "baseline", migrations[0].Name)
 	require.Equal(t, "mysql", migrations[0].Driver)
@@ -321,13 +333,15 @@ func TestLoadVersionedMigrationsSupportsMySQLBaseline(t *testing.T) {
 	require.Equal(t, "client_config_nonces", migrations[5].Name)
 	require.EqualValues(t, 7, migrations[6].Version)
 	require.Equal(t, "credential_verifier_storage", migrations[6].Name)
+	require.EqualValues(t, 8, migrations[7].Version)
+	require.Equal(t, "app_file_cleanup_tasks", migrations[7].Name)
 	require.Equal(t, "mysql", migrations[2].Driver)
 }
 
 func TestLoadVersionedMigrationsSupportsPostgresBaseline(t *testing.T) {
 	migrations, err := LoadVersionedMigrations("postgresql")
 	require.NoError(t, err)
-	require.Len(t, migrations, 7)
+	require.Len(t, migrations, 8)
 	require.EqualValues(t, 1, migrations[0].Version)
 	require.Equal(t, "baseline", migrations[0].Name)
 	require.Equal(t, "postgres", migrations[0].Driver)
@@ -344,6 +358,8 @@ func TestLoadVersionedMigrationsSupportsPostgresBaseline(t *testing.T) {
 	require.Equal(t, "client_config_nonces", migrations[5].Name)
 	require.EqualValues(t, 7, migrations[6].Version)
 	require.Equal(t, "credential_verifier_storage", migrations[6].Name)
+	require.EqualValues(t, 8, migrations[7].Version)
+	require.Equal(t, "app_file_cleanup_tasks", migrations[7].Name)
 	require.Equal(t, "postgres", migrations[2].Driver)
 }
 
@@ -376,6 +392,21 @@ func TestCredentialVerifierStorageMigrationResourcesDefineSchemaUpgrade(t *testi
 			case "postgres":
 				require.Contains(t, migrations[6].SQL, "ALTER COLUMN code TYPE VARCHAR(64)")
 			}
+		})
+	}
+}
+
+func TestAppFileCleanupTasksMigrationResourcesDefineDurableRetryState(t *testing.T) {
+	for _, driver := range []string{"sqlite", "mysql", "postgres"} {
+		t.Run(driver, func(t *testing.T) {
+			migrations, err := LoadVersionedMigrations(driver)
+			require.NoError(t, err)
+			require.Len(t, migrations, 8)
+			require.EqualValues(t, 8, migrations[7].Version)
+			require.Equal(t, "app_file_cleanup_tasks", migrations[7].Name)
+			require.Contains(t, migrations[7].SQL, "app_file_cleanup_tasks")
+			require.Contains(t, migrations[7].SQL, "next_attempt_at")
+			require.Contains(t, migrations[7].SQL, "idx_app_file_cleanup_tasks_due")
 		})
 	}
 }

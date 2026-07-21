@@ -30,6 +30,7 @@ var appSchedulers = []appScheduler{
 	{name: "order_timeout", start: services.StartOrderTimeoutScheduler, stop: services.StopOrderTimeoutScheduler, wait: services.WaitOrderTimeoutScheduler},
 	{name: "refund_retry", start: services.StartRefundRetryScheduler, stop: services.StopRefundRetryScheduler, wait: services.WaitRefundRetryScheduler},
 	{name: "cloud_push", start: services.StartCloudPushScheduler, stop: services.StopCloudPushScheduler, wait: services.WaitCloudPushScheduler},
+	{name: "app_file_cleanup", start: services.StartAppFileCleanupScheduler, stop: services.StopAppFileCleanupScheduler, wait: services.WaitAppFileCleanupScheduler},
 	{name: "system_webhook_delivery", start: func() { services.StartSystemWebhookDeliveryScheduler(core.DB) }, stop: services.StopSystemWebhookDeliveryScheduler, wait: services.WaitSystemWebhookDeliveryScheduler},
 	{name: "client_config_nonce_cleanup", start: func() { middleware.StartClientConfigNonceCleanupTask(core.DB) }, stop: middleware.StopClientConfigNonceCleanupTask, wait: middleware.WaitClientConfigNonceCleanupTask},
 	{name: "health_check", start: services.StartHealthCheckScheduler, stop: services.StopHealthCheckScheduler, wait: services.WaitHealthCheckScheduler},

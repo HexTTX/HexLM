@@ -5,7 +5,9 @@ import (
 	"time"
 
 	"hexlm/database/models"
+	"hexlm/internal/kit"
 
+	"go.uber.org/zap"
 	"gorm.io/gorm"
 )
 
@@ -51,13 +53,17 @@ type AdminAppDeleteSummary struct {
 
 // AdminAppService 管理后台应用 DB 访问。
 type AdminAppService struct {
-	db *gorm.DB
+	db                 *gorm.DB
+	fileCleanupService *AppFileCleanupService
 }
 
 // NewAdminAppService 创建管理后台应用服务实例。允许注入 DB，便于测试；无参时使用默认 DB。
 func NewAdminAppService(db ...*gorm.DB) *AdminAppService {
 	selectedDB := selectServiceDB(db...)
-	return &AdminAppService{db: selectedDB}
+	return &AdminAppService{
+		db:                 selectedDB,
+		fileCleanupService: NewAppFileCleanupService(selectedDB),
+	}
 }
 
 // CreateApp 创建应用。
@@ -320,9 +326,12 @@ func deleteAppLinkedRecords(tx *gorm.DB, appID string) error {
 		&models.CloudConfig{},
 		&models.Announcement{},
 		&models.AnnouncementTask{},
+		&models.AnnouncementReceipt{},
+		&models.BillingOperation{},
 		&models.IPBlacklist{},
 		&models.UserBlacklist{},
 		&models.DeviceBlacklist{},
+		&models.ClientConfigNonce{},
 		&models.Coupon{},
 		&models.UserCoupon{},
 		&models.InviteCode{},
@@ -334,6 +343,11 @@ func deleteAppLinkedRecords(tx *gorm.DB, appID string) error {
 		&models.EmailLog{},
 		&models.SMSLog{},
 		&models.CloudPushReceipt{},
+		&models.CloudFunction{},
+		&models.CloudPush{},
+		&models.CloudStorage{},
+		&models.Promotion{},
+		&models.ShopLink{},
 		&models.ErrorCodeMapping{},
 		&models.AgentAuditRecord{},
 		&models.SupplyOrder{},
@@ -349,6 +363,10 @@ func deleteAppLinkedRecords(tx *gorm.DB, appID string) error {
 		&models.RechargeLog{},
 		&models.TransferLog{},
 		&models.BalanceLog{},
+		&models.ActivationLog{},
+		&models.UnbindLog{},
+		&models.CompensationRecord{},
+		&models.SalesRecord{},
 		&models.OrderAuditLog{},
 		&models.VerificationCode{},
 		&models.OperationLog{},
@@ -367,13 +385,25 @@ func deleteAppLinkedRecords(tx *gorm.DB, appID string) error {
 
 // DeleteAppCascade 级联删除应用及其关联数据。
 func (s *AdminAppService) DeleteAppCascade(app *models.App) error {
-	return s.db.Transaction(func(tx *gorm.DB) error {
-		if err := deleteAppLinkedRecords(tx, app.AppID); err != nil {
-			return err
-		}
+	if err := s.deleteAppCascadeTransaction(app); err != nil {
+		return err
+	}
+	s.processAppFileCleanupTasksAfterCommit(app.AppID)
+	return nil
+}
 
-		return tx.Delete(app).Error
-	})
+// ProcessAppFileCleanupTasks performs the immediate post-commit cleanup attempt.
+func (s *AdminAppService) ProcessAppFileCleanupTasks(appID string) error {
+	return s.fileCleanupService.ProcessTasksForApp(appID)
+}
+
+func (s *AdminAppService) processAppFileCleanupTasksAfterCommit(appID string) {
+	if err := s.ProcessAppFileCleanupTasks(appID); err != nil && kit.Logger != nil {
+		kit.Logger.Warn("application file cleanup execution failed after deletion commit; scheduler will retry",
+			zap.String("app_id", appID),
+			zap.Error(err),
+		)
+	}
 }
 
 // ForceDeleteAppCascade 强制删除应用及关联数据，并返回核心阻断数据摘要。
@@ -390,16 +420,24 @@ func (s *AdminAppService) ForceDeleteAppCascade(app *models.App) (AdminAppDelete
 		CardCount:  blockers.CardCount,
 		OrderCount: blockers.OrderCount,
 	}
-	err = s.db.Transaction(func(tx *gorm.DB) error {
+	err = s.deleteAppCascadeTransaction(app)
+	if err != nil {
+		return AdminAppDeleteSummary{}, err
+	}
+	s.processAppFileCleanupTasksAfterCommit(app.AppID)
+	return summary, nil
+}
+
+func (s *AdminAppService) deleteAppCascadeTransaction(app *models.App) error {
+	return s.db.Transaction(func(tx *gorm.DB) error {
 		if err := deleteAppLinkedRecords(tx, app.AppID); err != nil {
+			return err
+		}
+		if _, err := s.fileCleanupService.CreateTasks(tx, app.AppID); err != nil {
 			return err
 		}
 		return tx.Delete(app).Error
 	})
-	if err != nil {
-		return AdminAppDeleteSummary{}, err
-	}
-	return summary, nil
 }
 
 // CreateOperationLog 写入操作日志。

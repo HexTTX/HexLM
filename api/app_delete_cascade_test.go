@@ -6,12 +6,17 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"runtime"
 	"testing"
+	"time"
 
 	"hexlm/config"
 	"hexlm/database/core"
 	"hexlm/database/models"
 	"hexlm/internal/kit"
+	"hexlm/internal/services"
 
 	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"
@@ -20,8 +25,9 @@ import (
 )
 
 type appForceDeleteTestEnv struct {
-	app *models.App
-	db  *gorm.DB
+	app         *models.App
+	db          *gorm.DB
+	storageRoot string
 }
 
 func setupAppForceDeleteTestEnv(t *testing.T) *appForceDeleteTestEnv {
@@ -31,6 +37,7 @@ func setupAppForceDeleteTestEnv(t *testing.T) *appForceDeleteTestEnv {
 
 	oldDB := core.DB
 	oldConfig := config.ConfigData
+	oldConfigPath := config.ConfigPath
 	oldSecret := kit.SecretKey
 	oldInstalled := core.IsRuntimeInstalled()
 
@@ -42,10 +49,13 @@ func setupAppForceDeleteTestEnv(t *testing.T) *appForceDeleteTestEnv {
 		}
 		core.DB = oldDB
 		config.ConfigData = oldConfig
+		config.ConfigPath = oldConfigPath
 		kit.SecretKey = oldSecret
 		core.SetRuntimeInstalled(oldInstalled)
 	})
 
+	tempDir := t.TempDir()
+	config.ConfigPath = filepath.Join(tempDir, "config.yaml")
 	config.ConfigData = config.DefaultConfig()
 	config.ConfigData.JWT.Secret = "0123456789abcdef0123456789abcdef"
 	kit.SecretKey = []byte(config.ConfigData.JWT.Secret)
@@ -81,6 +91,10 @@ func setupAppForceDeleteTestEnv(t *testing.T) *appForceDeleteTestEnv {
 		&models.EmailLog{},
 		&models.SMSLog{},
 		&models.CloudPushReceipt{},
+		&models.CloudFunction{},
+		&models.CloudPush{},
+		&models.CloudStorage{},
+		&models.AppFileCleanupTask{},
 		&models.ErrorCodeMapping{},
 		&models.AgentAuditRecord{},
 		&models.SupplyOrder{},
@@ -101,6 +115,8 @@ func setupAppForceDeleteTestEnv(t *testing.T) *appForceDeleteTestEnv {
 		&models.OperationLog{},
 	))
 	core.DB = db
+	storageRoot := filepath.Join(tempDir, "storage")
+	t.Setenv("STORAGE_PATH", storageRoot)
 
 	app := &models.App{
 		AppID:          "app-force-delete",
@@ -114,7 +130,7 @@ func setupAppForceDeleteTestEnv(t *testing.T) *appForceDeleteTestEnv {
 	require.NoError(t, db.Create(&models.Card{CardID: "force-card", AppID: app.AppID, Code: "FORCE-CARD", Type: "month", Status: models.CardStatusUnused}).Error)
 	require.NoError(t, db.Create(&models.Order{OrderID: "force-order", AppID: app.AppID, OrderNo: "FORCE-ORDER", UserID: "force-user", Username: "force", Status: models.OrderStatusPaid}).Error)
 
-	return &appForceDeleteTestEnv{app: app, db: db}
+	return &appForceDeleteTestEnv{app: app, db: db, storageRoot: storageRoot}
 }
 
 func invokeDeleteAppRequest(t *testing.T, appID string, force bool, body any) *httptest.ResponseRecorder {
@@ -162,4 +178,83 @@ func TestDeleteAppCascadesLinkedRecordsWhenBlockersExist(t *testing.T) {
 		require.NoError(t, env.db.Model(model).Where("app_id = ?", env.app.AppID).Count(&count).Error, name)
 		require.Equal(t, int64(0), count, name)
 	}
+}
+
+func TestDeleteAppCleansCloudResourcesAndApplicationDirectoriesAfterCommit(t *testing.T) {
+	env := setupAppForceDeleteTestEnv(t)
+	appID := env.app.AppID
+	require.NoError(t, env.db.Create(&models.CloudFunction{ID: "api-delete-function", AppID: appID, UserID: env.app.UserID, Name: "cleanup", Status: models.CloudFunctionStatusActive}).Error)
+	require.NoError(t, env.db.Create(&models.CloudPush{ID: "api-delete-push", AppID: appID, UserID: env.app.UserID, Title: "cleanup", TargetType: "all", Status: models.CloudPushStatusPending}).Error)
+	require.NoError(t, env.db.Create(&models.CloudStorage{ID: "api-delete-storage", AppID: appID, UserID: env.app.UserID, Name: "cleanup.txt", Path: "apps/" + appID + "/cleanup.txt"}).Error)
+	require.NoError(t, env.db.Create(&models.ShopLink{ID: "api-delete-shop", AppID: appID, OwnerType: models.ShopLinkOwnerAdmin, OwnerID: env.app.UserID, Sequence: 1, RawKey: "api-delete-shop-raw", PublicCode: "api-delete-shop-public"}).Error)
+	require.NoError(t, env.db.Create(&models.AppVersion{ID: "api-delete-version", AppID: appID, UserID: env.app.UserID, Version: "1.0.0", VersionCode: 10000, VersionKey: "api-delete-version-key", Status: models.AppVersionStatusActive}).Error)
+
+	versionDir := filepath.Join(getVersionUploadDir(), appID)
+	storageDir := filepath.Join(env.storageRoot, "apps", appID)
+	require.NoError(t, os.MkdirAll(versionDir, 0750))
+	require.NoError(t, os.MkdirAll(storageDir, 0750))
+	require.NoError(t, os.WriteFile(filepath.Join(versionDir, "release.zip"), []byte("version"), 0600))
+	require.NoError(t, os.WriteFile(filepath.Join(storageDir, "cleanup.txt"), []byte("storage"), 0600))
+
+	response := invokeDeleteAppRequest(t, appID, false, nil)
+	require.Equal(t, http.StatusOK, response.Code)
+	require.NoDirExists(t, versionDir)
+	require.NoDirExists(t, storageDir)
+
+	for name, model := range map[string]any{
+		"cloud_functions": &models.CloudFunction{},
+		"cloud_pushes":    &models.CloudPush{},
+		"cloud_storage":   &models.CloudStorage{},
+		"shop_links":      &models.ShopLink{},
+		"app_versions":    &models.AppVersion{},
+	} {
+		var count int64
+		require.NoError(t, env.db.Model(model).Where("app_id = ?", appID).Count(&count).Error, name)
+		require.Zero(t, count, name)
+	}
+
+	var cleanupTasks []models.AppFileCleanupTask
+	require.NoError(t, env.db.Where("app_id = ?", appID).Find(&cleanupTasks).Error)
+	require.Len(t, cleanupTasks, 2)
+	for _, task := range cleanupTasks {
+		require.Equal(t, models.AppFileCleanupStatusCompleted, task.Status)
+	}
+	_, _, err := services.NewShopLinkService(env.db).Resolve("api-delete-shop-public")
+	require.Error(t, err)
+}
+
+func TestDeleteAppKeepsLogicalDeletionWhenPostCommitCleanupExecutionFails(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("the real filesystem lock regression is specific to Windows delete sharing")
+	}
+
+	env := setupAppForceDeleteTestEnv(t)
+	appID := env.app.AppID
+	storageDirectory := filepath.Join(env.storageRoot, "apps", appID)
+	require.NoError(t, os.MkdirAll(storageDirectory, 0750))
+	lockedFilePath := filepath.Join(storageDirectory, "locked.txt")
+	require.NoError(t, os.WriteFile(lockedFilePath, []byte("locked"), 0600))
+	lockedFile, err := os.Open(lockedFilePath)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = lockedFile.Close() })
+
+	response := invokeDeleteAppRequest(t, appID, false, nil)
+	require.Equal(t, http.StatusOK, response.Code)
+
+	var appCount int64
+	require.NoError(t, env.db.Model(&models.App{}).Where("app_id = ?", appID).Count(&appCount).Error)
+	require.Zero(t, appCount)
+
+	var failed models.AppFileCleanupTask
+	require.NoError(t, env.db.Where("app_id = ? AND resource_type = ?", appID, models.AppFileCleanupResourceCloudStorage).First(&failed).Error)
+	require.Equal(t, models.AppFileCleanupStatusFailed, failed.Status)
+	require.Equal(t, 1, failed.AttemptCount)
+	require.NotEmpty(t, failed.LastError)
+	require.True(t, failed.NextAttemptAt.After(failed.CreatedAt))
+
+	require.NoError(t, lockedFile.Close())
+	require.NoError(t, env.db.Model(&models.AppFileCleanupTask{}).Where("id = ?", failed.ID).Update("next_attempt_at", time.Now().UTC()).Error)
+	require.NoError(t, services.NewAppFileCleanupService(env.db).ProcessTasksForApp(appID))
+	require.NoError(t, env.db.First(&failed, "id = ?", failed.ID).Error)
+	require.Equal(t, models.AppFileCleanupStatusCompleted, failed.Status)
 }
