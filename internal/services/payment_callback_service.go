@@ -107,9 +107,6 @@ func (s *PaymentCallbackService) HandlePaymentSuccess(notification *payment.Paym
 	}
 
 	targetStatus := models.OrderStatusPaid
-	if autoDeliver {
-		targetStatus = models.OrderStatusDelivered
-	}
 
 	tx := s.db.Begin()
 	defer func() {
@@ -118,16 +115,11 @@ func (s *PaymentCallbackService) HandlePaymentSuccess(notification *payment.Paym
 		}
 	}()
 
-	now := time.Now()
 	updates := map[string]interface{}{
 		"status":     targetStatus,
 		"payment_no": notification.TradeNo,
 		"paid_at":    paidAt,
 	}
-	if autoDeliver {
-		updates["delivered_at"] = now
-	}
-
 	result := tx.Model(&models.Order{}).
 		Where("order_no = ? AND status = ?", order.OrderNo, models.OrderStatusPending).
 		Updates(updates)
@@ -166,9 +158,25 @@ func (s *PaymentCallbackService) HandlePaymentSuccess(notification *payment.Paym
 	if autoDeliver && order.UserID != "" {
 		if err := s.rechargeUserFromOrder(tx, &order); err != nil {
 			logPaymentCallbackError("auto deliver failed: %v", err)
-			tx.Model(&order).Update("status", models.OrderStatusPaid)
-			order.Status = models.OrderStatusPaid
 		} else {
+			deliveredAt := time.Now()
+			result := tx.Model(&models.Order{}).
+				Where("order_no = ? AND status = ?", order.OrderNo, models.OrderStatusPaid).
+				Updates(map[string]interface{}{
+					"status":       models.OrderStatusDelivered,
+					"delivered_at": deliveredAt,
+				})
+			if result.Error != nil {
+				tx.Rollback()
+				return result.Error
+			}
+			if result.RowsAffected == 0 {
+				tx.Rollback()
+				return nil
+			}
+			order.Status = models.OrderStatusDelivered
+			order.DeliveredAt = &deliveredAt
+
 			deliverLog := &models.OrderAuditLog{
 				OrderID:      order.OrderID,
 				OrderNo:      order.OrderNo,

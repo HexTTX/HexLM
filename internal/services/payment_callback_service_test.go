@@ -355,7 +355,7 @@ func TestPaymentCallbackServiceHandlePaymentSuccessAutoDeliverFailureRollsBackTo
 	var order models.Order
 	require.NoError(t, db.Where("order_no = ?", "ORD-PAYMENT-DELIVER-FAIL").First(&order).Error)
 	require.Equal(t, models.OrderStatusPaid, order.Status)
-	require.NotNil(t, order.DeliveredAt)
+	require.Nil(t, order.DeliveredAt)
 
 	var balanceLogCount int64
 	require.NoError(t, db.Model(&models.BalanceLog{}).Where("related_id = ?", "order-payment-deliver-fail").Count(&balanceLogCount).Error)
