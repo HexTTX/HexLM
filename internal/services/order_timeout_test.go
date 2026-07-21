@@ -25,7 +25,7 @@ func setupOrderTimeoutServiceTestDB(t *testing.T) *gorm.DB {
 
 	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&models.Order{}))
+	require.NoError(t, db.AutoMigrate(&models.Order{}, &models.Product{}))
 	return db
 }
 
@@ -64,6 +64,41 @@ func TestOrderTimeoutServiceExpirePendingOrders(t *testing.T) {
 	require.NoError(t, db.Where("order_id = ?", "order-paid").First(&paid).Error)
 	require.Equal(t, models.OrderStatusPaid, paid.Status)
 	require.Nil(t, paid.CancelledAt)
+}
+
+func TestFUL006TimeoutAndCancellationReleaseReservedStock(t *testing.T) {
+	db := setupOrderTimeoutServiceTestDB(t)
+	service := NewOrderTimeoutService(db)
+	expiredAt := time.Now().Add(-DefaultOrderExpireDuration - time.Minute)
+	product := models.Product{
+		ProductID: "product-ful006",
+		AppID:     "app-ful006",
+		Name:      "Reserved Stock",
+		Type:      models.ProductTypeTime,
+		Status:    models.ProductStatusActive,
+		Stock:     3,
+		Sold:      3,
+	}
+	orders := []models.Order{
+		{OrderID: "order-ful006-expired", OrderNo: "ORD-FUL006-EXPIRED", AppID: product.AppID, ProductID: product.ProductID, Quantity: 1, Status: models.OrderStatusPending, Source: "shop", CreatedAt: expiredAt},
+		{OrderID: "order-ful006-cancelled", OrderNo: "ORD-FUL006-CANCELLED", AppID: product.AppID, ProductID: product.ProductID, Quantity: 1, Status: models.OrderStatusPending, Source: "shop"},
+		{OrderID: "order-ful006-user-cancelled", OrderNo: "ORD-FUL006-USER-CANCELLED", AppID: product.AppID, ProductID: product.ProductID, Quantity: 1, UserID: "user-ful006", Status: models.OrderStatusPending, Source: "shop"},
+	}
+	require.NoError(t, db.Create(&product).Error)
+	require.NoError(t, db.Create(&orders).Error)
+
+	require.NoError(t, service.ExpirePendingOrders())
+	require.NoError(t, service.CancelOrder("order-ful006-cancelled", "cancelled"))
+	require.NoError(t, service.CancelOrderByUser("order-ful006-user-cancelled", "user-ful006"))
+
+	var stored models.Product
+	require.NoError(t, db.Where("product_id = ?", product.ProductID).First(&stored).Error)
+	require.Equal(t, 0, stored.Sold)
+
+	require.NoError(t, service.ExpirePendingOrders())
+	require.NoError(t, service.CancelOrder("order-ful006-cancelled", "repeat cancel"))
+	require.NoError(t, db.Where("product_id = ?", product.ProductID).First(&stored).Error)
+	require.Equal(t, 0, stored.Sold)
 }
 
 func TestOrderTimeoutServiceCancelOrder(t *testing.T) {

@@ -183,6 +183,9 @@ func (s *OrderTimeoutService) expireOrder(order *models.Order) error {
 			return nil
 		}
 		changed = true
+		if err := releaseReservedOrderProductStock(tx, order); err != nil {
+			return err
+		}
 
 		// 记录日志
 		kit.SugaredLogger.Info("order %s expired and cancelled", order.OrderNo)
@@ -194,6 +197,9 @@ func (s *OrderTimeoutService) expireOrder(order *models.Order) error {
 	}
 	if changed {
 		NewOrderService(s.db).ClearOrderStatsCache(order.AppID)
+		if hasReservedOrderProductStock(order) {
+			invalidateScopedProductListCache()
+		}
 	}
 	return nil
 }
@@ -216,24 +222,37 @@ func CancelOrder(orderID string, reason string) error {
 // CancelOrder 取消订单。
 func (s *OrderTimeoutService) CancelOrder(orderID string, reason string) error {
 	var order models.Order
-	if err := s.db.Model(&models.Order{}).Select("app_id").Where("order_id = ?", orderID).First(&order).Error; err != nil {
+	if err := s.db.Model(&models.Order{}).Select("app_id", "product_id", "quantity", "source").Where("order_id = ?", orderID).First(&order).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil
 		}
 		return err
 	}
-	result := s.db.Model(&models.Order{}).
-		Where("order_id = ? AND status = ?", orderID, models.OrderStatusPending).
-		Updates(map[string]interface{}{
-			"status":       models.OrderStatusCancelled,
-			"cancelled_at": time.Now(),
-			"remark":       reason,
-		})
-	if result.Error != nil {
-		return result.Error
+	changed := false
+	if err := s.db.Transaction(func(tx *gorm.DB) error {
+		result := tx.Model(&models.Order{}).
+			Where("order_id = ? AND status = ?", orderID, models.OrderStatusPending).
+			Updates(map[string]interface{}{
+				"status":       models.OrderStatusCancelled,
+				"cancelled_at": time.Now(),
+				"remark":       reason,
+			})
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected == 0 {
+			return nil
+		}
+		changed = true
+		return releaseReservedOrderProductStock(tx, &order)
+	}); err != nil {
+		return err
 	}
-	if result.RowsAffected > 0 {
+	if changed {
 		NewOrderService(s.db).ClearOrderStatsCache(order.AppID)
+		if hasReservedOrderProductStock(&order) {
+			invalidateScopedProductListCache()
+		}
 	}
 	return nil
 }
@@ -246,7 +265,7 @@ func CancelOrderByUser(orderID, userID string) error {
 // CancelOrderByUser 用户取消订单。
 func (s *OrderTimeoutService) CancelOrderByUser(orderID, userID string) error {
 	var order models.Order
-	if err := s.db.Model(&models.Order{}).Select("app_id").
+	if err := s.db.Model(&models.Order{}).Select("app_id", "product_id", "quantity", "source").
 		Where("order_id = ? AND user_id = ? AND status = ?", orderID, userID, models.OrderStatusPending).
 		First(&order).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -254,23 +273,49 @@ func (s *OrderTimeoutService) CancelOrderByUser(orderID, userID string) error {
 		}
 		return err
 	}
-	result := s.db.Model(&models.Order{}).
-		Where("order_id = ? AND user_id = ? AND status = ?",
-			orderID, userID, models.OrderStatusPending).
-		Updates(map[string]interface{}{
-			"status":       models.OrderStatusCancelled,
-			"cancelled_at": time.Now(),
-			"remark":       "用户取消",
-		})
-
-	if result.Error != nil {
-		return result.Error
+	changed := false
+	if err := s.db.Transaction(func(tx *gorm.DB) error {
+		result := tx.Model(&models.Order{}).
+			Where("order_id = ? AND user_id = ? AND status = ?",
+				orderID, userID, models.OrderStatusPending).
+			Updates(map[string]interface{}{
+				"status":       models.OrderStatusCancelled,
+				"cancelled_at": time.Now(),
+				"remark":       "用户取消",
+			})
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected == 0 {
+			return nil
+		}
+		changed = true
+		return releaseReservedOrderProductStock(tx, &order)
+	}); err != nil {
+		return err
 	}
 
-	if result.RowsAffected == 0 {
+	if !changed {
 		return ErrOrderNotFound
 	}
 	NewOrderService(s.db).ClearOrderStatsCache(order.AppID)
+	if hasReservedOrderProductStock(&order) {
+		invalidateScopedProductListCache()
+	}
 
 	return nil
+}
+
+func hasReservedOrderProductStock(order *models.Order) bool {
+	return order.Source == "shop" && order.ProductID != ""
+}
+
+func releaseReservedOrderProductStock(tx *gorm.DB, order *models.Order) error {
+	if !hasReservedOrderProductStock(order) {
+		return nil
+	}
+	return releaseReservedProductStock(tx, &models.Product{
+		ProductID: order.ProductID,
+		AppID:     order.AppID,
+	}, normalizeOrderQuantity(order.Quantity))
 }
