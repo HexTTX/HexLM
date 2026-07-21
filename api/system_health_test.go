@@ -1,0 +1,226 @@
+package api
+
+import (
+	"bytes"
+	"errors"
+	"net/http"
+	"testing"
+	"time"
+
+	"hexlm/config"
+	"hexlm/database/core"
+	"hexlm/internal/kit"
+
+	"github.com/stretchr/testify/require"
+)
+
+type systemHealthCache struct {
+	entries        map[string]string
+	setErr         error
+	getErr         error
+	deleteErr      error
+	returnMismatch bool
+	deleteCalls    int
+}
+
+func (c *systemHealthCache) Set(key string, value string, _ time.Duration) error {
+	if c.setErr != nil {
+		return c.setErr
+	}
+	if c.entries == nil {
+		c.entries = make(map[string]string)
+	}
+	c.entries[key] = value
+	return nil
+}
+
+func (c *systemHealthCache) Get(key string) (string, error) {
+	if c.getErr != nil {
+		return "", c.getErr
+	}
+	value, ok := c.entries[key]
+	if !ok {
+		return "", errors.New("health probe key not found")
+	}
+	if c.returnMismatch {
+		return "\"unexpected\"", nil
+	}
+	return value, nil
+}
+
+func (c *systemHealthCache) Delete(key string) error {
+	c.deleteCalls++
+	if c.deleteErr != nil {
+		return c.deleteErr
+	}
+	delete(c.entries, key)
+	return nil
+}
+
+func setupSystemHealthTest(t *testing.T) {
+	t.Helper()
+
+	oldSecretKey := append([]byte(nil), kit.SecretKey...)
+	oldCache := core.Cache
+	oldRedisEnabled := core.RedisEnabled
+	oldRedisClient := core.RedisClient
+	oldConfig := config.ConfigData
+
+	config.ConfigData = config.DefaultConfig()
+	t.Cleanup(func() {
+		kit.SecretKey = oldSecretKey
+		core.Cache = oldCache
+		core.RedisEnabled = oldRedisEnabled
+		core.RedisClient = oldRedisClient
+		config.ConfigData = oldConfig
+	})
+}
+
+func requireServiceStatus(t *testing.T, services []ServiceStatus, serviceID string) ServiceStatus {
+	t.Helper()
+
+	for _, service := range services {
+		if service.ID == serviceID {
+			return service
+		}
+	}
+
+	t.Fatalf("service %q not found", serviceID)
+	return ServiceStatus{}
+}
+
+func TestAuthHealthReportsOutageForMissingSecretKey(t *testing.T) {
+	setupSystemHealthTest(t)
+	kit.SecretKey = nil
+
+	auth := requireServiceStatus(t, getServiceStatuses(), "auth")
+
+	require.Equal(t, "outage", auth.Status)
+}
+
+func TestAuthHealthReportsOperationalForValidSecretKey(t *testing.T) {
+	setupSystemHealthTest(t)
+	kit.SecretKey = bytes.Repeat([]byte("a"), 32)
+
+	auth := requireServiceStatus(t, getServiceStatuses(), "auth")
+
+	require.Equal(t, "operational", auth.Status)
+	require.GreaterOrEqual(t, auth.Latency, 1)
+}
+
+func TestCacheHealthReportsRuntimeAvailability(t *testing.T) {
+	tests := []struct {
+		name            string
+		cache           *systemHealthCache
+		redisConfigured bool
+		redisRequired   bool
+		redisEnabled    bool
+		wantStatus      string
+		wantDeleteCalls int
+	}{
+		{
+			name:       "missing cache facade",
+			wantStatus: "outage",
+		},
+		{
+			name:            "cache write fails",
+			cache:           &systemHealthCache{setErr: errors.New("write failed")},
+			wantStatus:      "outage",
+			wantDeleteCalls: 0,
+		},
+		{
+			name:            "cache read fails after write",
+			cache:           &systemHealthCache{getErr: errors.New("read failed")},
+			wantStatus:      "outage",
+			wantDeleteCalls: 1,
+		},
+		{
+			name:            "cache value mismatch",
+			cache:           &systemHealthCache{returnMismatch: true},
+			wantStatus:      "outage",
+			wantDeleteCalls: 1,
+		},
+		{
+			name:            "cache delete fails",
+			cache:           &systemHealthCache{deleteErr: errors.New("delete failed")},
+			wantStatus:      "outage",
+			wantDeleteCalls: 1,
+		},
+		{
+			name:            "memory cache is operational when redis disabled",
+			cache:           &systemHealthCache{},
+			wantStatus:      "operational",
+			wantDeleteCalls: 1,
+		},
+		{
+			name:            "optional redis fallback is degraded",
+			cache:           &systemHealthCache{},
+			redisConfigured: true,
+			wantStatus:      "degraded",
+			wantDeleteCalls: 1,
+		},
+		{
+			name:            "required redis without client is outage",
+			cache:           &systemHealthCache{},
+			redisConfigured: true,
+			redisRequired:   true,
+			wantStatus:      "outage",
+			wantDeleteCalls: 1,
+		},
+		{
+			name:            "enabled redis without client is outage",
+			cache:           &systemHealthCache{},
+			redisConfigured: true,
+			redisEnabled:    true,
+			wantStatus:      "outage",
+			wantDeleteCalls: 1,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			setupSystemHealthTest(t)
+			config.ConfigData.Redis.Enabled = tt.redisConfigured
+			config.ConfigData.Redis.Required = tt.redisRequired
+			if tt.cache == nil {
+				core.Cache = nil
+			} else {
+				core.Cache = tt.cache
+			}
+			core.RedisEnabled = tt.redisEnabled
+			core.RedisClient = nil
+
+			cache := requireServiceStatus(t, getServiceStatuses(), "cache")
+
+			require.Equal(t, tt.wantStatus, cache.Status)
+			if tt.cache != nil {
+				require.Equal(t, tt.wantDeleteCalls, tt.cache.deleteCalls)
+			}
+		})
+	}
+}
+
+func TestGetSystemServicesReportsDependencyProbeStatuses(t *testing.T) {
+	setupSystemHealthTest(t)
+	kit.SecretKey = bytes.Repeat([]byte("a"), 32)
+	core.Cache = &systemHealthCache{}
+
+	response := invokeJSONHandler(t, GetSystemServices, http.MethodGet, "/api/v1/admin/system/services", nil, nil)
+	require.Equal(t, http.StatusOK, response.Code)
+
+	services, ok := decodeJSONBody(t, response)["services"].([]any)
+	require.True(t, ok)
+	statuses := make(map[string]string, len(services))
+	for _, rawService := range services {
+		service, ok := rawService.(map[string]any)
+		require.True(t, ok)
+		id, ok := service["id"].(string)
+		require.True(t, ok)
+		status, ok := service["status"].(string)
+		require.True(t, ok)
+		statuses[id] = status
+	}
+
+	require.Equal(t, "operational", statuses["auth"])
+	require.Equal(t, "operational", statuses["cache"])
+}

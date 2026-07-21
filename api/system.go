@@ -8,10 +8,10 @@ import (
 	"path/filepath"
 	"runtime"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
 
+	"hexlm/config"
 	"hexlm/database/core"
 	"hexlm/internal/kit"
 
@@ -263,6 +263,7 @@ func GetSystemServices(c *gin.Context) {
 func getServiceStatuses() []ServiceStatus {
 	// 并行测量各服务延迟
 	var apiLatency, dbLatency, authLatency, cacheLatency int
+	var authStatus, cacheStatus string
 	var wg sync.WaitGroup
 	wg.Add(4)
 
@@ -276,11 +277,11 @@ func getServiceStatuses() []ServiceStatus {
 	}()
 	go func() {
 		defer wg.Done()
-		authLatency = measureAuthLatency()
+		authStatus, authLatency = measureAuthHealth()
 	}()
 	go func() {
 		defer wg.Done()
-		cacheLatency = measureCacheLatency()
+		cacheStatus, cacheLatency = measureCacheHealth()
 	}()
 
 	wg.Wait()
@@ -289,8 +290,8 @@ func getServiceStatuses() []ServiceStatus {
 	services := []ServiceStatus{
 		buildServiceStatus("api", "API 服务", getAPIStatus(apiLatency), apiLatency),
 		buildServiceStatus("db", "数据库", getDatabaseStatus(), dbLatency),
-		buildServiceStatus("auth", "认证服务", getServiceStatusByLatency(authLatency, 50, 200), authLatency),
-		buildServiceStatus("cache", "缓存服务", getServiceStatusByLatency(cacheLatency, 10, 50), cacheLatency),
+		buildServiceStatus("auth", "认证服务", authStatus, authLatency),
+		buildServiceStatus("cache", "缓存服务", cacheStatus, cacheLatency),
 	}
 
 	return services
@@ -597,40 +598,86 @@ func markDBUnhealthy() {
 	dbHealthMutex.Unlock()
 }
 
-// measureAuthLatency 测量认证服务延迟（模拟 JWT 验证操作）
-func measureAuthLatency() int {
+// measureAuthHealth verifies that the active JWT key can serve authentication.
+func measureAuthHealth() (string, int) {
 	start := time.Now()
-
-	// 模拟 JWT 解析操作：执行一些加密相关的计算
-	testData := "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0"
-	for i := 0; i < 100; i++ {
-		_ = strings.Contains(testData, "sub")
+	finish := func(status string) (string, int) {
+		latency := int(time.Since(start).Microseconds()) / 1000
+		if latency < 1 {
+			latency = 1
+		}
+		return status, latency
 	}
 
-	latency := int(time.Since(start).Microseconds()) / 1000 // 转换为毫秒
-	if latency < 1 {
-		latency = 1
+	if len(kit.SecretKey) == 0 {
+		return finish("outage")
 	}
-	return latency
+
+	probeID := fmt.Sprintf("system-health-probe-%d", time.Now().UnixNano())
+	token, err := kit.GenerateTokenWithSession(probeID, "system-health-probe", "health", "")
+	if err != nil {
+		return finish("outage")
+	}
+
+	claims, err := kit.ParseToken(token)
+	if err != nil || claims.UserID != probeID {
+		return finish("outage")
+	}
+
+	return finish("operational")
 }
 
-// measureCacheLatency 测量缓存服务延迟（内存读写操作）
-func measureCacheLatency() int {
+// measureCacheHealth verifies that the active cache facade can serve a round trip.
+func measureCacheHealth() (string, int) {
 	start := time.Now()
-
-	// 模拟缓存操作：内存读写
-	cache := make(map[string]string)
-	for i := 0; i < 1000; i++ {
-		key := fmt.Sprintf("key_%d", i)
-		cache[key] = "test_value"
-		_ = cache[key]
+	finish := func(status string) (string, int) {
+		latency := int(time.Since(start).Microseconds()) / 1000
+		if latency < 1 {
+			latency = 1
+		}
+		return status, latency
 	}
 
-	latency := int(time.Since(start).Microseconds()) / 1000 // 转换为毫秒
-	if latency < 1 {
-		latency = 1
+	if core.Cache == nil {
+		return finish("outage")
 	}
-	return latency
+
+	probeID := fmt.Sprintf("%d", time.Now().UnixNano())
+	key := "system-health-probe:" + probeID
+	value := fmt.Sprintf("%q", "system-health-probe:"+probeID)
+	if err := core.Cache.Set(key, value, time.Minute); err != nil {
+		return finish("outage")
+	}
+
+	cleanupNeeded := true
+	defer func() {
+		if cleanupNeeded {
+			_ = core.Cache.Delete(key)
+		}
+	}()
+
+	stored, err := core.Cache.Get(key)
+	if err != nil || stored != value {
+		return finish("outage")
+	}
+
+	if err := core.Cache.Delete(key); err != nil {
+		cleanupNeeded = false
+		return finish("outage")
+	}
+	cleanupNeeded = false
+
+	if config.IsRedisRequired() && (!core.RedisEnabled || core.RedisClient == nil) {
+		return finish("outage")
+	}
+	if core.RedisEnabled && core.RedisClient == nil {
+		return finish("outage")
+	}
+	if config.IsRedisEnabled() && !core.RedisEnabled {
+		return finish("degraded")
+	}
+
+	return finish("operational")
 }
 
 // formatUptime 格式化运行时间
