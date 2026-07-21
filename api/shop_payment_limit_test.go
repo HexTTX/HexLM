@@ -14,6 +14,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
 	"gorm.io/gorm"
 )
 
@@ -24,6 +25,8 @@ func setupShopPaymentLimitTestEnv(t *testing.T) *gorm.DB {
 	oldDB := core.DB
 	oldLimiter := kit.GlobalRateLimiter
 	oldConfig := config.ConfigData
+	oldLogger := kit.Logger
+	oldSugaredLogger := kit.SugaredLogger
 
 	t.Cleanup(func() {
 		if core.DB != nil {
@@ -34,9 +37,13 @@ func setupShopPaymentLimitTestEnv(t *testing.T) *gorm.DB {
 		core.DB = oldDB
 		kit.GlobalRateLimiter = oldLimiter
 		config.ConfigData = oldConfig
+		kit.Logger = oldLogger
+		kit.SugaredLogger = oldSugaredLogger
 	})
 
 	kit.GlobalRateLimiter = kit.NewDisabledRateLimiter()
+	kit.Logger = zap.NewNop()
+	kit.SugaredLogger = kit.Logger.Sugar()
 	config.ConfigData = config.DefaultConfig()
 	config.ConfigData.App.PublicBaseURL = "http://localhost:5173"
 
@@ -241,6 +248,44 @@ func TestCreateShopOrderReleasesReservedStockWhenPaymentInitiationFails(t *testi
 	var product models.Product
 	require.NoError(t, db.Where("product_id = ?", "product-payment-fails").First(&product).Error)
 	require.Equal(t, 2, product.Sold)
+}
+
+func TestFUL007CreateShopOrderEnforcesProductLimitPerUsername(t *testing.T) {
+	db := setupShopPaymentLimitTestEnv(t)
+	require.NoError(t, db.Create(&models.Product{
+		ProductID:    "product-ful007",
+		AppID:        "shop-limit-app",
+		Name:         "Limited Product",
+		Type:         models.ProductTypeTime,
+		Price:        20,
+		Status:       models.ProductStatusActive,
+		LimitPerUser: 1,
+	}).Error)
+	require.NoError(t, db.Create(&models.PaymentChannel{
+		ID:     "channel-ful007",
+		UserID: "admin-shop-limit",
+		Name:   "Broken Alipay",
+		Code:   "alipay",
+		Type:   "online",
+		Status: models.PaymentChannelStatusActive,
+		Config: `{"app_id":""}`,
+	}).Error)
+
+	request := map[string]any{
+		"app_id":       "shop-limit-app",
+		"product_id":   "product-ful007",
+		"payment_code": "channel-ful007",
+		"username":     "buyer-ful007",
+	}
+	require.Equal(t, http.StatusInternalServerError, invokeJSONHandler(t, CreateShopOrder, http.MethodPost, "/api/shop/orders", request, nil).Code)
+
+	response := invokeJSONHandler(t, CreateShopOrder, http.MethodPost, "/api/shop/orders", request, nil)
+	require.Equal(t, http.StatusBadRequest, response.Code)
+	require.Equal(t, "已达到商品限购数量", decodeJSONBody(t, response)["error"])
+
+	var orderCount int64
+	require.NoError(t, db.Model(&models.Order{}).Where("product_id = ? AND username = ?", "product-ful007", "buyer-ful007").Count(&orderCount).Error)
+	require.Equal(t, int64(1), orderCount)
 }
 
 func TestCreateShopOrderRejectsUntrustedHostBeforeCreatingOrder(t *testing.T) {

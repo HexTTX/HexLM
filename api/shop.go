@@ -420,6 +420,14 @@ func CreateShopOrder(c *gin.Context) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "商品已售罄"})
 			return
 		}
+		if errors.Is(err, services.ErrShopProductBuyerRequired) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "限购商品需要提供用户名"})
+			return
+		}
+		if errors.Is(err, services.ErrShopProductPurchaseLimit) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "已达到商品限购数量"})
+			return
+		}
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "创建订单失败"})
 		return
 	}

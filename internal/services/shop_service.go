@@ -15,7 +15,11 @@ const createOrderMaxAttempts = 5
 
 var generateOrderNo = models.GenerateOrderNo
 
-var ErrShopProductSoldOut = errors.New("shop product sold out")
+var (
+	ErrShopProductSoldOut       = errors.New("shop product sold out")
+	ErrShopProductPurchaseLimit = errors.New("shop product purchase limit reached")
+	ErrShopProductBuyerRequired = errors.New("shop product buyer identity required")
+)
 
 // ShopService 管理公开商城 DB 访问。
 type ShopService struct {
@@ -136,9 +140,21 @@ func (s *ShopService) CreateOrderAndReserveProduct(order *models.Order, product 
 		return gorm.ErrRecordNotFound
 	}
 	quantity := normalizeOrderQuantity(order.Quantity)
+	if product.LimitPerUser > 0 {
+		order.Username = strings.TrimSpace(order.Username)
+		if order.Username == "" {
+			return ErrShopProductBuyerRequired
+		}
+	}
+	reservedProduct := *product
 
 	err := s.db.Transaction(func(tx *gorm.DB) error {
-		if err := reserveProductStock(tx, product, quantity); err != nil {
+		// The conditional stock update serializes checkout attempts for this product
+		// before the buyer-specific count and order creation are evaluated.
+		if err := reserveProductStock(tx, &reservedProduct, quantity); err != nil {
+			return err
+		}
+		if err := checkProductPurchaseLimit(tx, order, product); err != nil {
 			return err
 		}
 		if err := createOrderWithRetry(tx, order); err != nil {
@@ -149,8 +165,36 @@ func (s *ShopService) CreateOrderAndReserveProduct(order *models.Order, product 
 	if err != nil {
 		return err
 	}
+	product.Sold = reservedProduct.Sold
 	NewOrderService(s.db).ClearOrderStatsCache(order.AppID)
 	invalidateScopedProductListCache()
+	return nil
+}
+
+func checkProductPurchaseLimit(tx *gorm.DB, order *models.Order, product *models.Product) error {
+	if product.LimitPerUser <= 0 {
+		return nil
+	}
+
+	var orderCount int64
+	err := tx.Model(&models.Order{}).
+		Where("app_id = ? AND product_id = ? AND source = ? AND username = ? AND status IN ?",
+			order.AppID, product.ProductID, "shop", order.Username,
+			[]string{
+				models.OrderStatusPending,
+				models.OrderStatusPaid,
+				models.OrderStatusRecharging,
+				models.OrderStatusDelivered,
+				models.OrderStatusCompleted,
+				models.OrderStatusRefunding,
+			}).
+		Count(&orderCount).Error
+	if err != nil {
+		return err
+	}
+	if orderCount >= int64(product.LimitPerUser) {
+		return ErrShopProductPurchaseLimit
+	}
 	return nil
 }
 
