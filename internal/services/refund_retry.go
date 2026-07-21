@@ -239,10 +239,18 @@ func (s *RefundRetryService) handleRefundSuccess(refund *models.Refund, resp *pa
 	// 更新订单状态
 	var order models.Order
 	if err := s.db.Where("order_id = ?", refund.OrderID).First(&order).Error; err == nil {
-		s.db.Model(&order).Updates(map[string]interface{}{
+		result := s.db.Model(&order).Updates(map[string]interface{}{
 			"status":      models.OrderStatusRefunded,
 			"refunded_at": now,
 		})
+		if result.Error != nil {
+			kit.Logger.Error("更新退款订单状态失败",
+				zap.String("refund_no", refund.RefundNo),
+				zap.Error(result.Error),
+			)
+		} else if result.RowsAffected > 0 {
+			NewOrderService(s.db).ClearOrderStatsCache(order.AppID)
+		}
 
 		// 记录审计日志
 		if err := models.CreateOrderAuditLogWithStatusChange(

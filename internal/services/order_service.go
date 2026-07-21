@@ -196,12 +196,23 @@ func (s *OrderService) GetOrderStats(appIDs []string, today time.Time) (AdminOrd
 // StartRecharging 开始充值处理（防止并发充值）
 // 使用 CAS 更新确保只有一个请求能成功
 func (s *OrderService) StartRecharging(orderID string) (bool, error) {
+	appID, found, err := s.orderAppIDWithStatus(orderID, models.OrderStatusPaid)
+	if err != nil {
+		return false, err
+	}
+	if !found {
+		return false, nil
+	}
+
 	result := s.db.Model(&models.Order{}).
 		Where("order_id = ? AND status = ?", orderID, models.OrderStatusPaid).
 		Update("status", models.OrderStatusRecharging)
 
 	if result.Error != nil {
 		return false, result.Error
+	}
+	if result.RowsAffected > 0 {
+		s.ClearOrderStatsCache(appID)
 	}
 
 	return result.RowsAffected > 0, nil
@@ -216,9 +227,24 @@ func (s *OrderService) FinishRecharging(orderID string, success bool) error {
 		newStatus = models.OrderStatusPaid // 充值失败，回退到已支付状态
 	}
 
-	return s.db.Model(&models.Order{}).
+	appID, found, err := s.orderAppIDWithStatus(orderID, models.OrderStatusRecharging)
+	if err != nil {
+		return err
+	}
+	if !found {
+		return nil
+	}
+
+	result := s.db.Model(&models.Order{}).
 		Where("order_id = ? AND status = ?", orderID, models.OrderStatusRecharging).
-		Update("status", newStatus).Error
+		Update("status", newStatus)
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected > 0 {
+		s.ClearOrderStatsCache(appID)
+	}
+	return nil
 }
 
 // DeliverOrder 发货订单
@@ -360,9 +386,6 @@ func (s *OrderService) UpdateOrderStatus(order *models.Order, newStatus, adminRe
 		zap.String("old_status", order.Status),
 		zap.String("new_status", newStatus))
 
-	// 清除订单统计缓存
-	s.ClearOrderStatsCache(order.AppID)
-
 	return nil
 }
 
@@ -413,7 +436,11 @@ func (s *OrderService) FindLicenseUserForApp(appID, userID string) (*models.Lice
 
 // CreateOrder 创建订单。
 func (s *OrderService) CreateOrder(order *models.Order) error {
-	return createOrderWithRetry(s.db, order)
+	if err := createOrderWithRetry(s.db, order); err != nil {
+		return err
+	}
+	s.ClearOrderStatsCache(order.AppID)
+	return nil
 }
 
 // FindApp 按应用 ID 查询应用。
@@ -427,7 +454,14 @@ func (s *OrderService) FindApp(appID string) (*models.App, error) {
 
 // UpdateOrder 更新订单字段。
 func (s *OrderService) UpdateOrder(order *models.Order, updates map[string]interface{}) error {
-	return s.db.Model(order).Updates(updates).Error
+	result := s.db.Model(order).Updates(updates)
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected > 0 {
+		s.ClearOrderStatsCache(order.AppID)
+	}
+	return nil
 }
 
 // UpdateOrderWithExpectedStatus updates an order only if its current status matches expectedStatus.
@@ -441,6 +475,7 @@ func (s *OrderService) UpdateOrderWithExpectedStatus(order *models.Order, expect
 	if result.RowsAffected == 0 {
 		return ErrOrderStatusChanged
 	}
+	s.ClearOrderStatsCache(order.AppID)
 	return nil
 }
 
@@ -451,7 +486,14 @@ func (s *OrderService) UpdateOrderRemark(order *models.Order, remark string) err
 
 // DeleteOrder 删除订单。
 func (s *OrderService) DeleteOrder(order *models.Order) error {
-	return s.db.Delete(order).Error
+	result := s.db.Delete(order)
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected > 0 {
+		s.ClearOrderStatsCache(order.AppID)
+	}
+	return nil
 }
 
 // CanDeliver 检查订单是否可以发货
@@ -467,6 +509,23 @@ func (s *OrderService) ClearOrderStatsCache(appID string) {
 	if err := core.CacheDelete(fmt.Sprintf("order_stats:%s", appID)); err != nil {
 		kit.Logger.Warn("failed to invalidate order statistics cache", zap.Error(err))
 	}
+	if err := core.CacheDeleteByPattern("order_stats:scope:*"); err != nil {
+		kit.Logger.Warn("failed to invalidate scoped order statistics cache", zap.Error(err))
+	}
+}
+
+func (s *OrderService) orderAppIDWithStatus(orderID, status string) (string, bool, error) {
+	var order models.Order
+	result := s.db.Select("app_id").
+		Where("order_id = ? AND status = ?", orderID, status).
+		First(&order)
+	if errors.Is(result.Error, gorm.ErrRecordNotFound) {
+		return "", false, nil
+	}
+	if result.Error != nil {
+		return "", false, result.Error
+	}
+	return order.AppID, true, nil
 }
 
 func (s *OrderService) applyAdminOrderFilters(query *gorm.DB, params AdminOrderListParams) *gorm.DB {

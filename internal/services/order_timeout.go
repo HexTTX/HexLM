@@ -162,8 +162,9 @@ func (s *OrderTimeoutService) ExpirePendingOrders() error {
 
 // expireOrder 将单个订单标记为过期
 func (s *OrderTimeoutService) expireOrder(order *models.Order) error {
+	changed := false
 	// 使用事务保证原子性
-	return s.db.Transaction(func(tx *gorm.DB) error {
+	err := s.db.Transaction(func(tx *gorm.DB) error {
 		// CAS 更新：只有当前状态为 pending 时才更新
 		result := tx.Model(&models.Order{}).
 			Where("order_id = ? AND status = ?", order.OrderID, models.OrderStatusPending).
@@ -181,12 +182,20 @@ func (s *OrderTimeoutService) expireOrder(order *models.Order) error {
 			// 订单状态已变更，跳过
 			return nil
 		}
+		changed = true
 
 		// 记录日志
 		kit.SugaredLogger.Info("order %s expired and cancelled", order.OrderNo)
 
 		return nil
 	})
+	if err != nil {
+		return err
+	}
+	if changed {
+		NewOrderService(s.db).ClearOrderStatsCache(order.AppID)
+	}
+	return nil
 }
 
 // GetOrderExpireTime 获取订单过期时间
@@ -206,13 +215,27 @@ func CancelOrder(orderID string, reason string) error {
 
 // CancelOrder 取消订单。
 func (s *OrderTimeoutService) CancelOrder(orderID string, reason string) error {
-	return s.db.Model(&models.Order{}).
+	var order models.Order
+	if err := s.db.Model(&models.Order{}).Select("app_id").Where("order_id = ?", orderID).First(&order).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil
+		}
+		return err
+	}
+	result := s.db.Model(&models.Order{}).
 		Where("order_id = ? AND status = ?", orderID, models.OrderStatusPending).
 		Updates(map[string]interface{}{
 			"status":       models.OrderStatusCancelled,
 			"cancelled_at": time.Now(),
 			"remark":       reason,
-		}).Error
+		})
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected > 0 {
+		NewOrderService(s.db).ClearOrderStatsCache(order.AppID)
+	}
+	return nil
 }
 
 // CancelOrderByUser 用户取消订单
@@ -222,6 +245,15 @@ func CancelOrderByUser(orderID, userID string) error {
 
 // CancelOrderByUser 用户取消订单。
 func (s *OrderTimeoutService) CancelOrderByUser(orderID, userID string) error {
+	var order models.Order
+	if err := s.db.Model(&models.Order{}).Select("app_id").
+		Where("order_id = ? AND user_id = ? AND status = ?", orderID, userID, models.OrderStatusPending).
+		First(&order).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return ErrOrderNotFound
+		}
+		return err
+	}
 	result := s.db.Model(&models.Order{}).
 		Where("order_id = ? AND user_id = ? AND status = ?",
 			orderID, userID, models.OrderStatusPending).
@@ -238,6 +270,7 @@ func (s *OrderTimeoutService) CancelOrderByUser(orderID, userID string) error {
 	if result.RowsAffected == 0 {
 		return ErrOrderNotFound
 	}
+	NewOrderService(s.db).ClearOrderStatsCache(order.AppID)
 
 	return nil
 }

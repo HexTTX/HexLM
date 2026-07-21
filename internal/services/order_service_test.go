@@ -5,7 +5,9 @@ import (
 	"testing"
 	"time"
 
+	"hexlm/database/core"
 	"hexlm/database/models"
+	"hexlm/internal/kit"
 
 	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/assert"
@@ -290,4 +292,45 @@ func TestFUL005OrderServiceRechargeRejectsCrossAppUser(t *testing.T) {
 	var balanceLogCount int64
 	require.NoError(t, db.Model(&models.BalanceLog{}).Count(&balanceLogCount).Error)
 	assert.Zero(t, balanceLogCount)
+}
+
+func TestAPI006ClearOrderStatsCacheInvalidatesScopedStatsCache(t *testing.T) {
+	service := NewOrderService(setupOrderServiceTestDB(t))
+	oldGlobalCache := kit.GlobalCache
+	kit.GlobalCache = nil
+	t.Cleanup(func() { kit.GlobalCache = oldGlobalCache })
+	core.InitMemoryCache()
+
+	require.NoError(t, core.MemoryCacheSet("order_stats:api006-order-app", map[string]any{"total": 1}, time.Minute))
+	require.NoError(t, core.MemoryCacheSet("order_stats:scope:api006-owner-scope", map[string]any{"total": 2}, time.Minute))
+
+	service.ClearOrderStatsCache("api006-order-app")
+
+	legacyExists, err := core.MemoryCacheExists("order_stats:api006-order-app")
+	require.NoError(t, err)
+	require.False(t, legacyExists)
+	scopedExists, err := core.MemoryCacheExists("order_stats:scope:api006-owner-scope")
+	require.NoError(t, err)
+	require.False(t, scopedExists)
+}
+
+func TestAPI006DeleteOrderSkipsCacheInvalidationWhenNoRowChanges(t *testing.T) {
+	service := NewOrderService(setupOrderServiceTestDB(t))
+	oldGlobalCache := kit.GlobalCache
+	kit.GlobalCache = nil
+	t.Cleanup(func() { kit.GlobalCache = oldGlobalCache })
+	core.InitMemoryCache()
+
+	const appID = "api006-order-delete-missing-app"
+	require.NoError(t, core.MemoryCacheSet("order_stats:"+appID, map[string]any{"total": 1}, time.Minute))
+	require.NoError(t, core.MemoryCacheSet("order_stats:scope:api006-order-delete-missing", map[string]any{"total": 1}, time.Minute))
+
+	require.NoError(t, service.DeleteOrder(&models.Order{OrderID: "api006-order-delete-missing", AppID: appID}))
+
+	legacyExists, err := core.MemoryCacheExists("order_stats:" + appID)
+	require.NoError(t, err)
+	require.True(t, legacyExists)
+	scopedExists, err := core.MemoryCacheExists("order_stats:scope:api006-order-delete-missing")
+	require.NoError(t, err)
+	require.True(t, scopedExists)
 }

@@ -350,7 +350,8 @@ func (s *ReconciliationService) getProvider(channel *models.PaymentChannel) (pay
 
 // markOrderPaid 标记订单已支付
 func (s *ReconciliationService) markOrderPaid(order *models.Order, queryResp *payment.QueryOrderResponse) error {
-	return s.db.Transaction(func(tx *gorm.DB) error {
+	updated := false
+	err := s.db.Transaction(func(tx *gorm.DB) error {
 		var paidAt time.Time
 		if queryResp.PaidAt != nil {
 			paidAt = *queryResp.PaidAt
@@ -386,16 +387,26 @@ func (s *ReconciliationService) markOrderPaid(order *models.Order, queryResp *pa
 		if result.RowsAffected == 0 {
 			return nil
 		}
+		updated = true
 
 		// 记录审计日志
 		return models.CreateOrderAuditLog(tx, order, models.OrderAuditPaid,
 			"对账系统自动补单", "system", "reconciliation", "system", "reconciliation", "127.0.0.1")
 	})
+	if err != nil {
+		return err
+	}
+	if updated {
+		NewOrderService(s.db).ClearOrderStatsCache(order.AppID)
+	}
+	return nil
 }
 
 // markOrderClosed 标记订单已关闭
 func (s *ReconciliationService) markOrderClosed(order *models.Order, reason string) error {
-	return s.db.Transaction(func(tx *gorm.DB) error {
+	updated := false
+	productSoldChanged := false
+	err := s.db.Transaction(func(tx *gorm.DB) error {
 		updates := map[string]interface{}{
 			"status": models.OrderStatusCancelled,
 		}
@@ -409,16 +420,21 @@ func (s *ReconciliationService) markOrderClosed(order *models.Order, reason stri
 		if result.RowsAffected == 0 {
 			return nil
 		}
+		updated = true
 
 		if order.ProductID != "" {
 			quantity := int(order.Quantity)
 			if quantity <= 0 {
 				quantity = 1
 			}
-			if err := tx.Model(&models.Product{}).
+			productResult := tx.Model(&models.Product{}).
 				Where("product_id = ? AND app_id = ? AND sold >= ?", order.ProductID, order.AppID, quantity).
-				UpdateColumn("sold", gorm.Expr("sold - ?", quantity)).Error; err != nil {
-				return err
+				UpdateColumn("sold", gorm.Expr("sold - ?", quantity))
+			if productResult.Error != nil {
+				return productResult.Error
+			}
+			if productResult.RowsAffected > 0 {
+				productSoldChanged = true
 			}
 		}
 
@@ -426,6 +442,16 @@ func (s *ReconciliationService) markOrderClosed(order *models.Order, reason stri
 		return models.CreateOrderAuditLog(tx, order, models.OrderAuditExpired,
 			reason, "system", "reconciliation", "system", "reconciliation", "127.0.0.1")
 	})
+	if err != nil {
+		return err
+	}
+	if updated {
+		NewOrderService(s.db).ClearOrderStatsCache(order.AppID)
+	}
+	if productSoldChanged {
+		invalidateScopedProductListCache()
+	}
+	return nil
 }
 
 // parseConfig 解析配置

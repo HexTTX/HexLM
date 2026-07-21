@@ -1,9 +1,11 @@
 package api
 
 import (
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"net/http"
+	"sort"
 	"strconv"
 	"time"
 
@@ -115,8 +117,10 @@ func GetOrderStats(c *gin.Context) {
 		return
 	}
 
-	// 生成缓存键
 	cacheKey := fmt.Sprintf("order_stats:%s", appID)
+	if appID == "" {
+		cacheKey = orderStatsScopeCacheKey(userID, appIDs)
+	}
 
 	// 尝试从缓存获取数据
 	var cachedStats map[string]interface{}
@@ -325,11 +329,6 @@ func CreateOrder(c *gin.Context) {
 		zap.String("status", order.Status),
 		zap.String("source", order.Source))
 
-	// 清除订单统计缓存
-	if err := core.CacheDelete(fmt.Sprintf("order_stats:%s", order.AppID)); err != nil {
-		kit.Logger.Warn("清除订单统计缓存失败", zap.Error(err))
-	}
-
 	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
 		AppID:    order.AppID,
 		Module:   "order",
@@ -480,11 +479,6 @@ func UpdateOrderStatus(c *gin.Context) {
 		zap.String("admin_remark", req.AdminRemark),
 		zap.Bool("auto_deliver", autoDeliver))
 
-	// 清除订单统计缓存
-	if err := core.CacheDelete(fmt.Sprintf("order_stats:%s", order.AppID)); err != nil {
-		kit.Logger.Warn("清除订单统计缓存失败", zap.Error(err))
-	}
-
 	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
 		AppID:    order.AppID,
 		Module:   "order",
@@ -494,6 +488,13 @@ func UpdateOrderStatus(c *gin.Context) {
 	})
 
 	c.JSON(http.StatusOK, gin.H{"message": "状态更新成功"})
+}
+
+func orderStatsScopeCacheKey(userID string, appIDs []string) string {
+	canonicalScope := append([]string(nil), appIDs...)
+	sort.Strings(canonicalScope)
+	digest := sha256.Sum256([]byte(fmt.Sprintf("%q:%q", userID, canonicalScope)))
+	return fmt.Sprintf("order_stats:scope:%x", digest)
 }
 
 // UpdateOrderRemark 更新订单备注

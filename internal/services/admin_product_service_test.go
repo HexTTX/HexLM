@@ -6,6 +6,7 @@ import (
 
 	"hexlm/database/core"
 	"hexlm/database/models"
+	"hexlm/internal/kit"
 
 	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/require"
@@ -203,4 +204,128 @@ func TestAdminProductServiceClearsProductListCacheAfterWrites(t *testing.T) {
 	exists, err = core.MemoryCacheExists("products:app-product-cache::all:keyword:1:20")
 	require.NoError(t, err)
 	require.False(t, exists)
+}
+
+func TestAPI006ListProductsWithCacheScopesByOwnerAndCurrentApps(t *testing.T) {
+	db := setupAdminProductServiceTestDB(t)
+	service := NewAdminProductService(db)
+	oldGlobalCache := kit.GlobalCache
+	kit.GlobalCache = nil
+	t.Cleanup(func() { kit.GlobalCache = oldGlobalCache })
+	core.InitMemoryCache()
+
+	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&[]models.App{
+		{AppID: "api006-product-owner-a", UserID: "api006-product-owner-a", Name: "Owner A"},
+		{AppID: "api006-product-owner-b", UserID: "api006-product-owner-b", Name: "Owner B"},
+	}).Error)
+	require.NoError(t, db.Create(&[]models.Product{
+		{ProductID: "api006-product-a-1", AppID: "api006-product-owner-a", Name: "Owner A Product", Type: models.ProductTypeTime, Price: 10, Status: models.ProductStatusActive},
+		{ProductID: "api006-product-b-1", AppID: "api006-product-owner-b", Name: "Owner B Product 1", Type: models.ProductTypeTime, Price: 10, Status: models.ProductStatusActive},
+		{ProductID: "api006-product-b-2", AppID: "api006-product-owner-b", Name: "Owner B Product 2", Type: models.ProductTypeTime, Price: 10, Status: models.ProductStatusActive},
+	}).Error)
+
+	ownerAResult, err := service.ListProductsWithCache("api006-product-owner-a", AdminProductFilters{}, 1, 20)
+	require.NoError(t, err)
+	require.Equal(t, int64(1), ownerAResult.Total)
+
+	ownerBResult, err := service.ListProductsWithCache("api006-product-owner-b", AdminProductFilters{}, 1, 20)
+	require.NoError(t, err)
+	require.Equal(t, int64(2), ownerBResult.Total)
+
+	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&models.App{AppID: "api006-product-owner-a-new", UserID: "api006-product-owner-a", Name: "Owner A New"}).Error)
+	require.NoError(t, db.Create(&models.Product{ProductID: "api006-product-a-2", AppID: "api006-product-owner-a-new", Name: "Owner A Product 2", Type: models.ProductTypeTime, Price: 10, Status: models.ProductStatusActive}).Error)
+
+	changedScopeResult, err := service.ListProductsWithCache("api006-product-owner-a", AdminProductFilters{}, 1, 20)
+	require.NoError(t, err)
+	require.Equal(t, int64(2), changedScopeResult.Total)
+}
+
+func TestAPI006ListProductsWithCacheRejectsForeignAppAndDoesNotCacheEmptyScope(t *testing.T) {
+	db := setupAdminProductServiceTestDB(t)
+	service := NewAdminProductService(db)
+	oldGlobalCache := kit.GlobalCache
+	kit.GlobalCache = nil
+	t.Cleanup(func() { kit.GlobalCache = oldGlobalCache })
+	core.InitMemoryCache()
+
+	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&models.App{AppID: "api006-product-foreign", UserID: "api006-product-other-owner", Name: "Other Owner"}).Error)
+	require.NoError(t, db.Create(&models.Product{ProductID: "api006-product-foreign-product", AppID: "api006-product-foreign", Name: "Foreign Product", Type: models.ProductTypeTime, Price: 10, Status: models.ProductStatusActive}).Error)
+
+	foreignUncachedResult, err := service.ListProducts("api006-product-requester", AdminProductFilters{AppID: "api006-product-foreign"}, 1, 20)
+	require.NoError(t, err)
+	require.Zero(t, foreignUncachedResult.Total)
+	require.Empty(t, foreignUncachedResult.Items)
+
+	foreignResult, err := service.ListProductsWithCache("api006-product-requester", AdminProductFilters{AppID: "api006-product-foreign"}, 1, 20)
+	require.NoError(t, err)
+	require.Zero(t, foreignResult.Total)
+	require.Empty(t, foreignResult.Items)
+
+	emptyScopeResult, err := service.ListProductsWithCache("api006-product-new-owner", AdminProductFilters{}, 1, 20)
+	require.NoError(t, err)
+	require.Zero(t, emptyScopeResult.Total)
+	require.Empty(t, emptyScopeResult.Items)
+	cachePressure := core.GetMemoryCachePressureStats("products:scope:")
+	require.Zero(t, cachePressure.PrefixCounts["products:scope:"])
+
+	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&models.App{AppID: "api006-product-new-owner-app", UserID: "api006-product-new-owner", Name: "New Owner App"}).Error)
+	require.NoError(t, db.Create(&models.Product{ProductID: "api006-product-new-owner-product", AppID: "api006-product-new-owner-app", Name: "New Owner Product", Type: models.ProductTypeTime, Price: 10, Status: models.ProductStatusActive}).Error)
+
+	populatedScopeResult, err := service.ListProductsWithCache("api006-product-new-owner", AdminProductFilters{}, 1, 20)
+	require.NoError(t, err)
+	require.Equal(t, int64(1), populatedScopeResult.Total)
+}
+
+func TestAPI006ProductWritesInvalidateScopedListCache(t *testing.T) {
+	db := setupAdminProductServiceTestDB(t)
+	service := NewAdminProductService(db)
+	oldGlobalCache := kit.GlobalCache
+	kit.GlobalCache = nil
+	t.Cleanup(func() { kit.GlobalCache = oldGlobalCache })
+	core.InitMemoryCache()
+
+	const ownerID = "api006-product-write-owner"
+	const appID = "api006-product-write-app"
+	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&models.App{AppID: appID, UserID: ownerID, Name: "Write App"}).Error)
+	product := &models.Product{ProductID: "api006-product-write-existing", AppID: appID, Name: "API006 Old Product", Type: models.ProductTypeTime, Price: 10, Status: models.ProductStatusActive}
+	require.NoError(t, db.Create(product).Error)
+
+	createdFilter := AdminProductFilters{Keyword: "Created"}
+	beforeCreate, err := service.ListProductsWithCache(ownerID, createdFilter, 1, 20)
+	require.NoError(t, err)
+	require.Zero(t, beforeCreate.Total)
+	_, err = service.CreateProduct(AdminProductCreateInput{AppID: appID, Name: "API006 Created Product", Type: models.ProductTypeTime, Price: 10})
+	require.NoError(t, err)
+	afterCreate, err := service.ListProductsWithCache(ownerID, createdFilter, 1, 20)
+	require.NoError(t, err)
+	require.Equal(t, int64(1), afterCreate.Total)
+
+	oldNameFilter := AdminProductFilters{Keyword: "Old"}
+	beforeUpdate, err := service.ListProductsWithCache(ownerID, oldNameFilter, 1, 20)
+	require.NoError(t, err)
+	require.Equal(t, int64(1), beforeUpdate.Total)
+	newName := "API006 Updated Product"
+	updatedProduct, err := service.UpdateProduct(product, AdminProductUpdateInput{Name: &newName})
+	require.NoError(t, err)
+	afterUpdate, err := service.ListProductsWithCache(ownerID, oldNameFilter, 1, 20)
+	require.NoError(t, err)
+	require.Zero(t, afterUpdate.Total)
+
+	activeFilter := AdminProductFilters{Status: models.ProductStatusActive}
+	beforeStatusChange, err := service.ListProductsWithCache(ownerID, activeFilter, 1, 20)
+	require.NoError(t, err)
+	require.Equal(t, int64(2), beforeStatusChange.Total)
+	require.NoError(t, service.UpdateProductStatus(updatedProduct, models.ProductStatusInactive))
+	afterStatusChange, err := service.ListProductsWithCache(ownerID, activeFilter, 1, 20)
+	require.NoError(t, err)
+	require.Equal(t, int64(1), afterStatusChange.Total)
+
+	allProducts := AdminProductFilters{}
+	beforeDelete, err := service.ListProductsWithCache(ownerID, allProducts, 1, 20)
+	require.NoError(t, err)
+	require.Equal(t, int64(2), beforeDelete.Total)
+	require.NoError(t, service.DeleteProduct(updatedProduct))
+	afterDelete, err := service.ListProductsWithCache(ownerID, allProducts, 1, 20)
+	require.NoError(t, err)
+	require.Equal(t, int64(1), afterDelete.Total)
 }

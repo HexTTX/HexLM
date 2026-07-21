@@ -123,7 +123,11 @@ func (s *ShopService) GetActivePaymentChannel(channelID, userID string) (*models
 
 // CreateOrder 创建商城订单。
 func (s *ShopService) CreateOrder(order *models.Order) error {
-	return createOrderWithRetry(s.db, order)
+	if err := createOrderWithRetry(s.db, order); err != nil {
+		return err
+	}
+	NewOrderService(s.db).ClearOrderStatsCache(order.AppID)
+	return nil
 }
 
 // CreateOrderAndReserveProduct 在同一事务内预占商品库存并创建商城订单。
@@ -133,7 +137,7 @@ func (s *ShopService) CreateOrderAndReserveProduct(order *models.Order, product 
 	}
 	quantity := normalizeOrderQuantity(order.Quantity)
 
-	return s.db.Transaction(func(tx *gorm.DB) error {
+	err := s.db.Transaction(func(tx *gorm.DB) error {
 		if err := reserveProductStock(tx, product, quantity); err != nil {
 			return err
 		}
@@ -142,16 +146,30 @@ func (s *ShopService) CreateOrderAndReserveProduct(order *models.Order, product 
 		}
 		return nil
 	})
+	if err != nil {
+		return err
+	}
+	NewOrderService(s.db).ClearOrderStatsCache(order.AppID)
+	invalidateScopedProductListCache()
+	return nil
 }
 
 // IncrementProductSold 递增商品销量。
 func (s *ShopService) IncrementProductSold(product *models.Product) error {
-	return reserveProductStock(s.db, product, 1)
+	if err := reserveProductStock(s.db, product, 1); err != nil {
+		return err
+	}
+	invalidateScopedProductListCache()
+	return nil
 }
 
 // ReleaseReservedProductStock 释放已预占但未完成支付的商品库存。
 func (s *ShopService) ReleaseReservedProductStock(product *models.Product, quantity int) error {
-	return releaseReservedProductStock(s.db, product, quantity)
+	if err := releaseReservedProductStock(s.db, product, quantity); err != nil {
+		return err
+	}
+	invalidateScopedProductListCache()
+	return nil
 }
 
 func reserveProductStock(db *gorm.DB, product *models.Product, quantity int) error {

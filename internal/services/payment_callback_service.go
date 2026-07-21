@@ -193,6 +193,7 @@ func (s *PaymentCallbackService) HandlePaymentSuccess(notification *payment.Paym
 	if err := tx.Commit().Error; err != nil {
 		return err
 	}
+	NewOrderService(s.db).ClearOrderStatsCache(order.AppID)
 
 	logPaymentCallbackInfo("payment success: order_no=%s, trade_no=%s, amount=%.2f, auto_deliver=%v",
 		order.OrderNo, notification.TradeNo, notification.Amount, autoDeliver)

@@ -1,7 +1,9 @@
 package services
 
 import (
+	"crypto/sha256"
 	"fmt"
+	"sort"
 	"time"
 
 	"hexlm/database/core"
@@ -78,7 +80,15 @@ func NewAdminProductService(db ...*gorm.DB) *AdminProductService {
 // ListProductsWithCache 查询商品列表，并保留旧商品列表缓存行为。
 func (s *AdminProductService) ListProductsWithCache(userID string, filters AdminProductFilters, page, pageSize int) (*AdminProductListResult, error) {
 	filters = normalizeAdminProductFilters(filters)
-	cacheKey := fmt.Sprintf("products:%s:%s:%s:%s:%d:%d", filters.AppID, filters.Status, filters.Type, filters.Keyword, page, pageSize)
+	page, pageSize = normalizeAdminProductPagination(page, pageSize)
+	appIDs, err := s.adminProductAppIDs(userID, filters.AppID)
+	if err != nil {
+		return nil, err
+	}
+	if len(appIDs) == 0 {
+		return &AdminProductListResult{Items: []models.Product{}}, nil
+	}
+	cacheKey := productScopeCacheKey(userID, appIDs, filters, page, pageSize)
 
 	var cachedResponse AdminProductListResult
 	if err := core.CacheGet(cacheKey, &cachedResponse); err == nil {
@@ -88,7 +98,7 @@ func (s *AdminProductService) ListProductsWithCache(userID string, filters Admin
 		return &cachedResponse, nil
 	}
 
-	result, err := s.ListProducts(userID, filters, page, pageSize)
+	result, err := s.listProductsByAppIDs(appIDs, filters, page, pageSize)
 	if err != nil {
 		return nil, err
 	}
@@ -99,14 +109,8 @@ func (s *AdminProductService) ListProductsWithCache(userID string, filters Admin
 
 // ListProducts 查询管理后台可见商品列表。
 func (s *AdminProductService) ListProducts(userID string, filters AdminProductFilters, page, pageSize int) (*AdminProductListResult, error) {
-	if page < 1 {
-		page = 1
-	}
-	if pageSize < 1 {
-		pageSize = 20
-	}
-
 	filters = normalizeAdminProductFilters(filters)
+	page, pageSize = normalizeAdminProductPagination(page, pageSize)
 	appIDs, err := s.adminProductAppIDs(userID, filters.AppID)
 	if err != nil {
 		return nil, err
@@ -115,6 +119,10 @@ func (s *AdminProductService) ListProducts(userID string, filters AdminProductFi
 		return &AdminProductListResult{Items: []models.Product{}}, nil
 	}
 
+	return s.listProductsByAppIDs(appIDs, filters, page, pageSize)
+}
+
+func (s *AdminProductService) listProductsByAppIDs(appIDs []string, filters AdminProductFilters, page, pageSize int) (*AdminProductListResult, error) {
 	query := s.applyProductFilters(s.db.Model(&models.Product{}).Where("app_id IN ?", appIDs), filters)
 
 	var total int64
@@ -195,60 +203,85 @@ func (s *AdminProductService) CreateProduct(input AdminProductCreateInput) (*mod
 		LimitPerUser:  input.LimitPerUser,
 	}
 
-	if err := s.db.Create(product).Error; err != nil {
-		return nil, err
+	result := s.db.Create(product)
+	if result.Error != nil {
+		return nil, result.Error
 	}
-	s.ClearProductListCache(input.AppID)
+	if result.RowsAffected > 0 {
+		s.ClearProductListCache(input.AppID)
+	}
 	return product, nil
 }
 
 // UpdateProduct 更新商品字段。
 func (s *AdminProductService) UpdateProduct(product *models.Product, input AdminProductUpdateInput) (*models.Product, error) {
 	updates := buildAdminProductUpdates(input)
+	changed := false
 	if len(updates) > 0 {
-		if err := s.db.Model(product).Updates(updates).Error; err != nil {
-			return nil, err
+		result := s.db.Model(product).Updates(updates)
+		if result.Error != nil {
+			return nil, result.Error
 		}
+		changed = result.RowsAffected > 0
+	}
+	if changed {
+		s.ClearProductListCache(product.AppID)
 	}
 	if err := s.db.Where("product_id = ?", product.ProductID).First(product).Error; err != nil {
 		return nil, err
 	}
-	s.ClearProductListCache(product.AppID)
 	return product, nil
 }
 
 // DeleteProduct 删除商品。
 func (s *AdminProductService) DeleteProduct(product *models.Product) error {
-	if err := s.db.Delete(product).Error; err != nil {
-		return err
+	result := s.db.Delete(product)
+	if result.Error != nil {
+		return result.Error
 	}
-	s.ClearProductListCache(product.AppID)
+	if result.RowsAffected > 0 {
+		s.ClearProductListCache(product.AppID)
+	}
 	return nil
 }
 
 // UpdateProductStatus 更新商品状态。
 func (s *AdminProductService) UpdateProductStatus(product *models.Product, status string) error {
-	if err := s.db.Model(product).Update("status", status).Error; err != nil {
-		return err
+	result := s.db.Model(product).Update("status", status)
+	if result.Error != nil {
+		return result.Error
 	}
 	product.Status = status
-	s.ClearProductListCache(product.AppID)
+	if result.RowsAffected > 0 {
+		s.ClearProductListCache(product.AppID)
+	}
 	return nil
 }
 
 // ClearProductListCache 清除指定应用商品列表缓存。
 func (s *AdminProductService) ClearProductListCache(appID string) {
 	_ = core.CacheDeleteByPattern(fmt.Sprintf("products:%s:*", appID))
+	invalidateScopedProductListCache()
+}
+
+func invalidateScopedProductListCache() {
+	_ = core.CacheDeleteByPattern("products:scope:*")
 }
 
 func (s *AdminProductService) adminProductAppIDs(userID, appID string) ([]string, error) {
-	if appID != "" {
-		return []string{appID}, nil
-	}
-
 	var appIDs []string
-	err := s.db.Model(&models.App{}).Where("user_id = ?", userID).Pluck("app_id", &appIDs).Error
-	return appIDs, err
+	if err := s.db.Model(&models.App{}).Where("user_id = ?", userID).Pluck("app_id", &appIDs).Error; err != nil {
+		return nil, err
+	}
+	if appID == "" {
+		return appIDs, nil
+	}
+	for _, ownedAppID := range appIDs {
+		if ownedAppID == appID {
+			return []string{appID}, nil
+		}
+	}
+	return []string{}, nil
 }
 
 func (s *AdminProductService) applyProductFilters(query *gorm.DB, filters AdminProductFilters) *gorm.DB {
@@ -269,6 +302,23 @@ func normalizeAdminProductFilters(filters AdminProductFilters) AdminProductFilte
 		filters.Keyword = kit.SanitizeSearchKeyword(filters.Keyword)
 	}
 	return filters
+}
+
+func normalizeAdminProductPagination(page, pageSize int) (int, int) {
+	if page < 1 {
+		page = 1
+	}
+	if pageSize < 1 {
+		pageSize = 20
+	}
+	return page, pageSize
+}
+
+func productScopeCacheKey(userID string, appIDs []string, filters AdminProductFilters, page, pageSize int) string {
+	canonicalScope := append([]string(nil), appIDs...)
+	sort.Strings(canonicalScope)
+	digest := sha256.Sum256([]byte(fmt.Sprintf("%q:%q", userID, canonicalScope)))
+	return fmt.Sprintf("products:scope:%x:%s:%s:%s:%s:%d:%d", digest, filters.AppID, filters.Status, filters.Type, filters.Keyword, page, pageSize)
 }
 
 func buildAdminProductUpdates(input AdminProductUpdateInput) map[string]interface{} {
