@@ -109,6 +109,9 @@ temp/
 *.swo
 *~
 
+# Agent-generated design and planning notes
+docs/superpowers/
+
 # SDK build outputs
 sdk/cpp/build/
 sdk/cpp/build-x86/
