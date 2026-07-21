@@ -221,6 +221,25 @@ func TestNonceDocumentationDistinguishesConfigAndClientAuthProtection(t *testing
 	t.Fatal("全局接口文档缺少 X-Nonce")
 }
 
+func TestCloudStorageDocumentationRequiresApplicationScope(t *testing.T) {
+	t.Parallel()
+
+	for _, endpoint := range []struct {
+		method string
+		path   string
+	}{
+		{method: http.MethodGet, path: "/api/v1/cloud/storage"},
+		{method: http.MethodGet, path: "/api/v1/cloud/storage/stats"},
+		{method: http.MethodPost, path: "/api/v1/cloud/storage/sync"},
+	} {
+		appID := requireApiDocsParam(t, findDocumentedApiEndpoint(t, endpoint.method, endpoint.path), "app_id")
+		require.Equal(t, "required", appID.Requirement, "%s %s must require app_id", endpoint.method, endpoint.path)
+	}
+
+	sync := findDocumentedApiEndpoint(t, http.MethodPost, "/api/v1/cloud/storage/sync")
+	require.Contains(t, sync.Desc, "指定应用")
+}
+
 func TestApiDocsWorkflowLinksReferenceDocumentedEndpoints(t *testing.T) {
 	t.Parallel()
 

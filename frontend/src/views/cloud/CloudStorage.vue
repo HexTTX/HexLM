@@ -341,11 +341,14 @@ const openFileUrl = (file: CloudStorageFile) => {
 };
 
 const refreshAll = async () => {
+    const appID = appStore.currentAppId;
+    if (!appID) return;
+
     syncing.value = true;
     toast.processing('正在同步文件索引...');
     try {
         await api.post('cloud/storage/sync', {}, {
-            params: appStore.currentAppId ? { app_id: appStore.currentAppId } : {},
+            params: { app_id: appID },
         });
         const loaded = await loadFiles(true);
         if (loaded) {

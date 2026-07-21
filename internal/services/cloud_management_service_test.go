@@ -181,6 +181,15 @@ func TestCloudManagementServiceCloudStorageListStatsDeleteUpdatePathCreateAndLis
 		{ID: "file-other-owner", UserID: "owner-2", AppID: "app-1", Name: "other-owner.png", Path: "apps/app-1/other-owner.png", Category: "image", Size: 70, CreatedAt: now},
 	}
 	require.NoError(t, db.Create(&files).Error)
+	require.NoError(t, db.Create(&models.CloudStorage{
+		ID:       "file-a-foreign-path",
+		UserID:   "owner-2",
+		AppID:    "app-2",
+		Name:     "foreign-duplicate.pdf",
+		Path:     "apps/app-1/new.pdf",
+		Category: "document",
+		Size:     1,
+	}).Error)
 
 	result, err := service.ListCloudStorageFiles("owner-1", CloudStorageFilters{AppID: "app-1", Category: "all", Keyword: "pdf"}, 1, 10)
 	require.NoError(t, err)
@@ -197,15 +206,17 @@ func TestCloudManagementServiceCloudStorageListStatsDeleteUpdatePathCreateAndLis
 	require.Equal(t, int64(2), stats.TotalCount)
 	require.Equal(t, int64(40), stats.TotalSize)
 
-	pathItem, err := service.GetCloudStorageByPath("apps/app-1/new.pdf")
+	pathItem, err := service.GetCloudStorageByPath("owner-1", "app-1", "apps/app-1/new.pdf")
 	require.NoError(t, err)
 	require.Equal(t, "file-new", pathItem.ID)
+	require.Equal(t, "owner-1", pathItem.UserID)
+	require.Equal(t, "app-1", pathItem.AppID)
 
 	created := &models.CloudStorage{ID: "file-created", UserID: "owner-1", AppID: "app-1", Name: "created.txt", Path: "apps/app-1/created.txt", Category: "document", Size: 5}
 	require.NoError(t, service.CreateCloudStorageFile(created))
-	appFiles, err := service.ListCloudStorageByApp("app-1")
+	appFiles, err := service.ListCloudStorageByApp("owner-1", "app-1")
 	require.NoError(t, err)
-	require.Len(t, appFiles, 4)
+	require.Len(t, appFiles, 3)
 
 	stored, err := service.GetCloudStorageFileForUser("file-created", "owner-1")
 	require.NoError(t, err)

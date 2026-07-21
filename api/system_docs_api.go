@@ -1359,6 +1359,9 @@ func BuildApiDocs() gin.H {
 	appIDQueryParam := []gin.H{
 		{"name": "app_id", "type": "query", "required": false, "desc": "按应用 ID 过滤"},
 	}
+	requiredAppIDQueryParam := []gin.H{
+		{"name": "app_id", "type": "query", "required": true, "desc": "已授权的应用 ID"},
+	}
 	statusQueryParam := []gin.H{
 		{"name": "status", "type": "query", "required": false, "desc": "按状态过滤，支持 active/inactive/pending/sent/cancelled/failed"},
 	}
@@ -2374,13 +2377,13 @@ func BuildApiDocs() gin.H {
 			"name": "管理端云文件",
 			"desc": "管理后台 `/api/v1/cloud/storage` 的真实接口，用于同步和维护云文件索引",
 			"endpoints": []gin.H{
-				endpoint("GET", "/api/v1/cloud/storage", "获取云文件列表", "按应用、分类和关键字检索云文件索引", true, mergeParams(adminAuthHeader, appIDQueryParam, categoryQueryParam, keywordQueryParam, pagingQueryParams), `{"total":1,"items":[{"id":"file_001","app_id":"app_001","name":"logo.png","path":"apps/app_001/assets/logo.png","url":"/storage/apps/app_001/assets/logo.png","type":"image/png","size":18243,"hash":"b1946ac92492d2347c6235b4d2611184","category":"image","is_public":true,"download_count":6,"created_at":"2026-04-21T10:00:00Z","updated_at":"2026-04-21T10:00:00Z","user_id":"admin_001"}]}`),
-				endpoint("GET", "/api/v1/cloud/storage/stats", "获取云文件统计", "返回云文件总数和总占用大小", true, mergeParams(adminAuthHeader, appIDQueryParam), `{"total_count":42,"total_size":10485760}`),
+				endpoint("GET", "/api/v1/cloud/storage", "获取云文件列表", "按指定应用、分类和关键字检索云文件索引", true, mergeParams(adminAuthHeader, requiredAppIDQueryParam, categoryQueryParam, keywordQueryParam, pagingQueryParams), `{"total":1,"items":[{"id":"file_001","app_id":"app_001","name":"logo.png","path":"apps/app_001/assets/logo.png","url":"/storage/apps/app_001/assets/logo.png","type":"image/png","size":18243,"hash":"b1946ac92492d2347c6235b4d2611184","category":"image","is_public":true,"download_count":6,"created_at":"2026-04-21T10:00:00Z","updated_at":"2026-04-21T10:00:00Z","user_id":"admin_001"}]}`),
+				endpoint("GET", "/api/v1/cloud/storage/stats", "获取云文件统计", "返回指定应用的云文件总数和总占用大小", true, mergeParams(adminAuthHeader, requiredAppIDQueryParam), `{"total_count":42,"total_size":10485760}`),
 				endpoint("PUT", "/api/v1/cloud/storage/:id", "更新云文件信息", "更新云文件展示名称或分类", true, mergeParams(adminAuthHeader, idPathParam, []gin.H{
 					{"name": "name", "type": "string", "required": false, "desc": "新的文件名称"},
 					{"name": "category", "type": "string", "required": false, "desc": "新的分类"},
 				}), `{"id":"file_001","app_id":"app_001","name":"brand-logo.png","path":"apps/app_001/assets/logo.png","url":"/storage/apps/app_001/assets/logo.png","type":"image/png","size":18243,"hash":"b1946ac92492d2347c6235b4d2611184","category":"image","is_public":true,"download_count":6,"created_at":"2026-04-21T10:00:00Z","updated_at":"2026-04-21T10:10:00Z","user_id":"admin_001"}`),
-				endpoint("POST", "/api/v1/cloud/storage/sync", "同步云文件索引", "扫描存储目录并同步新增或缺失的文件记录", true, mergeParams(adminAuthHeader, appIDQueryParam), `{"success":true,"message":"同步完成","synced_at":"2026-04-21T10:20:00Z","files_added":3,"files_removed":1}`),
+				endpoint("POST", "/api/v1/cloud/storage/sync", "同步云文件索引", "扫描指定应用的存储目录并同步新增或缺失的文件记录", true, mergeParams(adminAuthHeader, requiredAppIDQueryParam), `{"success":true,"message":"同步完成","synced_at":"2026-04-21T10:20:00Z","files_added":3,"files_removed":1}`),
 				endpoint("DELETE", "/api/v1/cloud/storage/:id", "删除云文件", "删除云文件记录并尝试移除实际文件", true, mergeParams(adminAuthHeader, idPathParam), `{"message":"删除成功"}`),
 			},
 		},

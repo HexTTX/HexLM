@@ -60,6 +60,7 @@ func setupCloudStorageAPITestEnv(t *testing.T) *cloudStorageAPITestEnv {
 	require.NoError(t, db.AutoMigrate(
 		&models.App{},
 		&models.CloudStorage{},
+		&models.OperationLog{},
 	))
 	core.DB = db
 
@@ -149,7 +150,7 @@ func TestSyncCloudStorageStoresOnlySafeRelativePaths(t *testing.T) {
 	require.NoError(t, os.MkdirAll(filepath.Dir(filePath), 0755))
 	require.NoError(t, os.WriteFile(filePath, []byte("logo"), 0644))
 
-	recorder := invokeHandler(t, SyncCloudStorage, http.MethodPost, "/cloud/storage/sync", nil, func(c *gin.Context) {
+	recorder := invokeHandler(t, SyncCloudStorage, http.MethodPost, "/cloud/storage/sync?app_id=app-cloud-storage", nil, func(c *gin.Context) {
 		c.Set("user_id", env.ownerID)
 	})
 
@@ -163,4 +164,120 @@ func TestSyncCloudStorageStoresOnlySafeRelativePaths(t *testing.T) {
 	require.Equal(t, "apps/app-cloud-storage/assets/logo.txt", item.Path)
 	require.NotContains(t, item.Path, "..")
 	require.False(t, filepath.IsAbs(item.Path))
+	require.Equal(t, "app-cloud-storage", item.AppID)
+	require.Equal(t, env.ownerID, item.UserID)
+}
+
+func TestCloudStorageRequiresAppScopeBeforeReadOrSync(t *testing.T) {
+	tests := []struct {
+		name    string
+		handler gin.HandlerFunc
+		method  string
+		path    string
+	}{
+		{name: "list", handler: GetCloudStorageFiles, method: http.MethodGet, path: "/cloud/storage"},
+		{name: "stats", handler: GetCloudStorageStats, method: http.MethodGet, path: "/cloud/storage/stats"},
+		{name: "sync", handler: SyncCloudStorage, method: http.MethodPost, path: "/cloud/storage/sync"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			env := setupCloudStorageAPITestEnv(t)
+			filePath := filepath.Join(env.storageRoot, "apps", "app-cloud-storage", "assets", "scope.txt")
+			require.NoError(t, os.MkdirAll(filepath.Dir(filePath), 0755))
+			require.NoError(t, os.WriteFile(filePath, []byte("scope"), 0600))
+
+			response := invokeHandler(t, tc.handler, tc.method, tc.path, nil, func(c *gin.Context) {
+				c.Set("user_id", env.ownerID)
+			})
+			require.Equal(t, http.StatusBadRequest, response.Code)
+
+			var storageCount int64
+			require.NoError(t, env.db.Model(&models.CloudStorage{}).Count(&storageCount).Error)
+			require.Zero(t, storageCount)
+
+			var operationCount int64
+			require.NoError(t, env.db.Model(&models.OperationLog{}).Count(&operationCount).Error)
+			require.Zero(t, operationCount)
+		})
+	}
+}
+
+func TestSyncCloudStorageStaysWithinOwnedApplication(t *testing.T) {
+	env := setupCloudStorageAPITestEnv(t)
+	foreignAppID := "foreign-cloud-storage-app"
+	require.NoError(t, env.db.Create(&models.App{
+		AppID:  foreignAppID,
+		UserID: "foreign-cloud-storage-owner",
+		Name:   "Foreign Cloud Storage App",
+		Status: "active",
+	}).Error)
+
+	ownedPath := filepath.Join(env.storageRoot, "apps", "app-cloud-storage", "assets", "owned.txt")
+	foreignPath := filepath.Join(env.storageRoot, "apps", foreignAppID, "assets", "foreign.txt")
+	require.NoError(t, os.MkdirAll(filepath.Dir(ownedPath), 0755))
+	require.NoError(t, os.MkdirAll(filepath.Dir(foreignPath), 0755))
+	require.NoError(t, os.WriteFile(ownedPath, []byte("owned"), 0600))
+	require.NoError(t, os.WriteFile(foreignPath, []byte("foreign"), 0600))
+
+	foreignResponse := invokeHandler(t, SyncCloudStorage, http.MethodPost, "/cloud/storage/sync?app_id="+foreignAppID, nil, func(c *gin.Context) {
+		c.Set("user_id", env.ownerID)
+	})
+	require.Equal(t, http.StatusForbidden, foreignResponse.Code)
+
+	ownedResponse := invokeHandler(t, SyncCloudStorage, http.MethodPost, "/cloud/storage/sync?app_id=app-cloud-storage", nil, func(c *gin.Context) {
+		c.Set("user_id", env.ownerID)
+	})
+	require.Equal(t, http.StatusOK, ownedResponse.Code)
+
+	var ownedCount int64
+	require.NoError(t, env.db.Model(&models.CloudStorage{}).
+		Where("user_id = ? AND app_id = ? AND path = ?", env.ownerID, "app-cloud-storage", "apps/app-cloud-storage/assets/owned.txt").
+		Count(&ownedCount).Error)
+	require.EqualValues(t, 1, ownedCount)
+
+	var foreignCount int64
+	require.NoError(t, env.db.Model(&models.CloudStorage{}).Where("path = ?", "apps/"+foreignAppID+"/assets/foreign.txt").Count(&foreignCount).Error)
+	require.Zero(t, foreignCount)
+}
+
+func TestCloudStorageRejectsLegacyUnscopedMutations(t *testing.T) {
+	tests := []struct {
+		name    string
+		handler gin.HandlerFunc
+		method  string
+		body    any
+	}{
+		{name: "update", handler: UpdateCloudStorage, method: http.MethodPut, body: map[string]string{"name": "changed.txt"}},
+		{name: "delete", handler: DeleteCloudStorageFile, method: http.MethodDelete},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			env := setupCloudStorageAPITestEnv(t)
+			foreignPath := filepath.Join(env.storageRoot, "apps", "foreign-app", "legacy.txt")
+			require.NoError(t, os.MkdirAll(filepath.Dir(foreignPath), 0755))
+			require.NoError(t, os.WriteFile(foreignPath, []byte("foreign"), 0600))
+
+			item := models.CloudStorage{
+				ID:     "legacy-unscoped-" + tc.name,
+				UserID: env.ownerID,
+				AppID:  "",
+				Name:   "legacy.txt",
+				Path:   "apps/foreign-app/legacy.txt",
+			}
+			require.NoError(t, env.db.Create(&item).Error)
+
+			response := invokeHandler(t, tc.handler, tc.method, "/cloud/storage/"+item.ID, tc.body, func(c *gin.Context) {
+				c.Set("user_id", env.ownerID)
+				c.Params = gin.Params{{Key: "id", Value: item.ID}}
+			})
+			require.Equal(t, http.StatusBadRequest, response.Code)
+			require.FileExists(t, foreignPath)
+
+			var stored models.CloudStorage
+			require.NoError(t, env.db.First(&stored, "id = ?", item.ID).Error)
+			require.Equal(t, "legacy.txt", stored.Name)
+		})
+	}
 }

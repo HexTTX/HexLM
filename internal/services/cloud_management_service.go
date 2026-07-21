@@ -388,10 +388,10 @@ func (s *CloudManagementService) UpdateCloudStorageFile(item *models.CloudStorag
 	return item, nil
 }
 
-// GetCloudStorageByPath 按路径读取云存储文件。
-func (s *CloudManagementService) GetCloudStorageByPath(path string) (*models.CloudStorage, error) {
+// GetCloudStorageByPath 按所有者、应用和路径读取云存储文件。
+func (s *CloudManagementService) GetCloudStorageByPath(userID, appID, path string) (*models.CloudStorage, error) {
 	var item models.CloudStorage
-	if err := s.db.Where("path = ?", path).First(&item).Error; err != nil {
+	if err := s.db.Where("user_id = ? AND app_id = ? AND path = ?", userID, appID, path).First(&item).Error; err != nil {
 		return nil, err
 	}
 	return &item, nil
@@ -402,15 +402,10 @@ func (s *CloudManagementService) CreateCloudStorageFile(item *models.CloudStorag
 	return s.db.Create(item).Error
 }
 
-// ListCloudStorageByApp 查询指定应用云存储记录，用于本地文件同步。
-func (s *CloudManagementService) ListCloudStorageByApp(appID string) ([]models.CloudStorage, error) {
-	query := s.db.Model(&models.CloudStorage{})
-	if appID != "" {
-		query = query.Where("app_id = ?", appID)
-	}
-
+// ListCloudStorageByApp 查询指定所有者和应用的云存储记录，用于本地文件同步。
+func (s *CloudManagementService) ListCloudStorageByApp(userID, appID string) ([]models.CloudStorage, error) {
 	var items []models.CloudStorage
-	if err := query.Limit(50000).Find(&items).Error; err != nil {
+	if err := s.db.Where("user_id = ? AND app_id = ?", userID, appID).Limit(50000).Find(&items).Error; err != nil {
 		return nil, err
 	}
 	return items, nil

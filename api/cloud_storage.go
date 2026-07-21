@@ -30,6 +30,18 @@ type CloudStorageListResponse struct {
 	Items []models.CloudStorage `json:"items"`
 }
 
+func requireCloudStorageAppScope(c *gin.Context, appID string) bool {
+	if appID == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "请指定应用"})
+		return false
+	}
+	if !verifyAppOwnership(c, appID) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "无权访问此应用"})
+		return false
+	}
+	return true
+}
+
 // GetCloudStorageFiles 获取云存储文件列表
 func GetCloudStorageFiles(c *gin.Context) {
 	appID := c.Query("app_id")
@@ -47,8 +59,7 @@ func GetCloudStorageFiles(c *gin.Context) {
 
 	userID, _ := getUserID(c)
 
-	if appID != "" && !verifyAppOwnership(c, appID) {
-		c.JSON(http.StatusForbidden, gin.H{"error": "无权访问此应用"})
+	if !requireCloudStorageAppScope(c, appID) {
 		return
 	}
 
@@ -69,6 +80,9 @@ func GetCloudStorageFiles(c *gin.Context) {
 func GetCloudStorageStats(c *gin.Context) {
 	appID := c.Query("app_id")
 	userID, _ := getUserID(c)
+	if !requireCloudStorageAppScope(c, appID) {
+		return
+	}
 
 	stats, err := serviceProvider().CloudManagement().GetCloudStorageStats(userID, appID)
 	if err != nil {
@@ -91,6 +105,14 @@ func DeleteCloudStorageFile(c *gin.Context) {
 	item, err := cloudService.GetCloudStorageFileForUser(id, userID)
 	if err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "文件不存在"})
+		return
+	}
+	if item.AppID == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "云存储记录缺少应用范围"})
+		return
+	}
+	if !verifyAppOwnership(c, item.AppID) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "无权访问此应用"})
 		return
 	}
 
@@ -224,6 +246,14 @@ func UpdateCloudStorage(c *gin.Context) {
 		c.JSON(http.StatusNotFound, gin.H{"error": "文件不存在"})
 		return
 	}
+	if item.AppID == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "云存储记录缺少应用范围"})
+		return
+	}
+	if !verifyAppOwnership(c, item.AppID) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "无权访问此应用"})
+		return
+	}
 
 	var req struct {
 		Name     string `json:"name"`
@@ -264,8 +294,7 @@ func SyncCloudStorage(c *gin.Context) {
 	appID := c.Query("app_id")
 	userID, _ := getUserID(c)
 
-	if appID != "" && !verifyAppOwnership(c, appID) {
-		c.JSON(http.StatusForbidden, gin.H{"error": "无权访问此应用"})
+	if !requireCloudStorageAppScope(c, appID) {
 		return
 	}
 
@@ -275,16 +304,11 @@ func SyncCloudStorage(c *gin.Context) {
 		return
 	}
 
-	// 确定要扫描的目录
-	var scanDir string
-	if appID != "" {
-		scanDir, err = resolveCloudStoragePath(filepath.Join("apps", appID))
-		if err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "存储路径无效"})
-			return
-		}
-	} else {
-		scanDir = baseDir
+	// 只扫描已授权应用的目录。
+	scanDir, err := resolveCloudStoragePath(filepath.Join("apps", appID))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "存储路径无效"})
+		return
 	}
 
 	// 确保目录存在
@@ -330,7 +354,7 @@ func SyncCloudStorage(c *gin.Context) {
 		foundPaths = append(foundPaths, relativePath)
 
 		// 检查文件是否已在数据库中
-		if _, err := cloudService.GetCloudStorageByPath(relativePath); err != nil {
+		if _, err := cloudService.GetCloudStorageByPath(userID, appID, relativePath); err != nil {
 			if !errors.Is(err, gorm.ErrRecordNotFound) {
 				return fmt.Errorf("find cloud storage file: %w", err)
 			}
@@ -359,7 +383,7 @@ func SyncCloudStorage(c *gin.Context) {
 	}
 
 	// 检查数据库中是否有已删除的文件
-	dbFiles, err := cloudService.ListCloudStorageByApp(appID)
+	dbFiles, err := cloudService.ListCloudStorageByApp(userID, appID)
 	if err != nil {
 		kit.Logger.Error("查询云存储记录失败", zap.String("app_id", appID), zap.Error(err))
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "同步云存储失败"})

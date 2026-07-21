@@ -239,6 +239,22 @@ describe('CloudStorage', () => {
     expect(searchInput(wrapper).attributes('disabled')).toBeDefined()
   })
 
+  it('does not synchronize when the application scope clears before the next render', async () => {
+    setupCurrentApp()
+    mockStorageResponses([])
+    const wrapper = await mountCloudStorage()
+    const syncButton = exactButtonByText(wrapper, '同步')
+    const appStore = useAppStore()
+
+    appStore.setCurrentApp(null)
+    mockedApiPost.mockClear()
+
+    await syncButton.trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPost).not.toHaveBeenCalled()
+  })
+
   it('shows module disabled state and routes to app config', async () => {
     setupCurrentApp()
     moduleDisabled.value = true
