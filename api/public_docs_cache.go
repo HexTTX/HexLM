@@ -1,0 +1,34 @@
+package api
+
+import (
+	"sync"
+
+	"github.com/gin-gonic/gin"
+	ginjson "github.com/gin-gonic/gin/codec/json"
+)
+
+type apiDocsSnapshot struct {
+	mu    sync.Mutex
+	ready bool
+	body  []byte
+}
+
+func (snapshot *apiDocsSnapshot) get(build func() gin.H) ([]byte, error) {
+	snapshot.mu.Lock()
+	defer snapshot.mu.Unlock()
+
+	if snapshot.ready {
+		return snapshot.body, nil
+	}
+
+	body, err := ginjson.API.Marshal(build())
+	if err != nil {
+		return nil, err
+	}
+
+	snapshot.body = body
+	snapshot.ready = true
+	return snapshot.body, nil
+}
+
+var publicAPIDocsSnapshot = &apiDocsSnapshot{}

@@ -3182,5 +3182,11 @@ func BuildApiDocs() gin.H {
 
 // GetApiDocs 获取接口文档
 func GetApiDocs(c *gin.Context) {
-	c.JSON(http.StatusOK, BuildApiDocs())
+	body, err := publicAPIDocsSnapshot.get(BuildApiDocs)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "接口文档生成失败"})
+		return
+	}
+
+	c.Data(http.StatusOK, "application/json; charset=utf-8", body)
 }

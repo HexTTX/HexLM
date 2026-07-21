@@ -1,0 +1,134 @@
+package api
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"sync"
+	"sync/atomic"
+	"testing"
+
+	"github.com/gin-gonic/gin"
+	ginjson "github.com/gin-gonic/gin/codec/json"
+	"github.com/stretchr/testify/require"
+)
+
+func TestAPI005SnapshotSequentialReadsBuildOnce(t *testing.T) {
+	snapshot := &apiDocsSnapshot{}
+	var builds atomic.Int32
+	builder := func() gin.H {
+		builds.Add(1)
+		return gin.H{"groups": []gin.H{{"id": "public"}}}
+	}
+
+	first, err := snapshot.get(builder)
+	require.NoError(t, err)
+	second, err := snapshot.get(builder)
+	require.NoError(t, err)
+
+	require.Equal(t, int32(1), builds.Load())
+	require.JSONEq(t, string(first), string(second))
+}
+
+func TestAPI005SnapshotConcurrentColdCacheBuildsOnce(t *testing.T) {
+	snapshot := &apiDocsSnapshot{}
+	var builds atomic.Int32
+	builder := func() gin.H {
+		builds.Add(1)
+		return gin.H{"groups": []gin.H{{"id": "public"}}}
+	}
+
+	const requests = 16
+	start := make(chan struct{})
+	errs := make(chan error, requests)
+	var wg sync.WaitGroup
+	for range requests {
+		wg.Go(func() {
+			<-start
+			_, err := snapshot.get(builder)
+			errs <- err
+		})
+	}
+	close(start)
+	wg.Wait()
+	close(errs)
+
+	for err := range errs {
+		require.NoError(t, err)
+	}
+	require.Equal(t, int32(1), builds.Load())
+}
+
+func TestAPI005SnapshotRetriesAfterMarshalFailure(t *testing.T) {
+	snapshot := &apiDocsSnapshot{}
+	var builds atomic.Int32
+	builder := func() gin.H {
+		if builds.Add(1) == 1 {
+			return gin.H{"invalid": make(chan struct{})}
+		}
+		return gin.H{"groups": []gin.H{{"id": "public"}}}
+	}
+
+	_, err := snapshot.get(builder)
+	require.Error(t, err)
+	body, err := snapshot.get(builder)
+	require.NoError(t, err)
+
+	require.Equal(t, int32(2), builds.Load())
+	require.JSONEq(t, `{"groups":[{"id":"public"}]}`, string(body))
+}
+
+func TestAPI005HandlerUsesPublishedSnapshot(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	previous := publicAPIDocsSnapshot
+	publicAPIDocsSnapshot = &apiDocsSnapshot{}
+	t.Cleanup(func() {
+		publicAPIDocsSnapshot = previous
+	})
+
+	_, err := publicAPIDocsSnapshot.get(func() gin.H {
+		return gin.H{"groups": []gin.H{{"id": "cached-marker"}}}
+	})
+	require.NoError(t, err)
+
+	recorder := httptest.NewRecorder()
+	context, _ := gin.CreateTestContext(recorder)
+	GetApiDocs(context)
+
+	require.Equal(t, http.StatusOK, recorder.Code)
+	require.Equal(t, "application/json; charset=utf-8", recorder.Header().Get("Content-Type"))
+	require.JSONEq(t, `{"groups":[{"id":"cached-marker"}]}`, recorder.Body.String())
+}
+
+func TestAPI005HandlerKeepsPublicJSONContract(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	previous := publicAPIDocsSnapshot
+	publicAPIDocsSnapshot = &apiDocsSnapshot{}
+	t.Cleanup(func() {
+		publicAPIDocsSnapshot = previous
+	})
+
+	expected, err := ginjson.API.Marshal(BuildApiDocs())
+	require.NoError(t, err)
+
+	responses := make([]*httptest.ResponseRecorder, 0, 2)
+	for range 2 {
+		recorder := httptest.NewRecorder()
+		context, _ := gin.CreateTestContext(recorder)
+		GetApiDocs(context)
+		responses = append(responses, recorder)
+	}
+
+	for _, response := range responses {
+		require.Equal(t, http.StatusOK, response.Code)
+		require.Equal(t, "application/json; charset=utf-8", response.Header().Get("Content-Type"))
+		require.JSONEq(t, string(expected), response.Body.String())
+
+		var payload map[string]json.RawMessage
+		require.NoError(t, json.Unmarshal(response.Body.Bytes(), &payload))
+		require.Contains(t, payload, "groups")
+	}
+	require.JSONEq(t, responses[0].Body.String(), responses[1].Body.String())
+}
