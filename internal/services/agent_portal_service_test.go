@@ -1,6 +1,7 @@
 package services
 
 import (
+	"errors"
 	"testing"
 	"time"
 
@@ -109,12 +110,29 @@ func TestAgentPortalServiceBuildAppSummariesAggregatesUserCounts(t *testing.T) {
 		require.NoError(t, db.Create(&session).Error)
 	}
 
-	summaries := service.BuildAppSummaries(agent, apps, now)
+	summaries, err := service.BuildAppSummaries(agent, apps, now)
+	require.NoError(t, err)
 	require.Len(t, summaries, 2)
 	require.Equal(t, int64(2), summaries[0].UserCount)
 	require.Equal(t, int64(1), summaries[0].OnlineCount)
 	require.Equal(t, int64(1), summaries[1].UserCount)
 	require.Equal(t, int64(1), summaries[1].OnlineCount)
+}
+
+func TestAgentPortalServiceBuildAppSummariesReturnsErrorWhenAggregateQueryFails(t *testing.T) {
+	db := setupAgentPortalServiceTestDB(t)
+	service := NewAgentPortalService(db)
+	agent := &models.Agent{AgentID: "agent-query-error", UserID: "owner-query-error"}
+	apps := []models.App{{AppID: "app-query-error", Name: "Query Error App", Status: "active"}}
+
+	require.NoError(t, db.Callback().Row().Before("gorm:row").Register("agent-summary-license-user-query-failure", func(tx *gorm.DB) {
+		if tx.Statement.Schema != nil && tx.Statement.Schema.Table == "license_users" {
+			tx.AddError(errors.New("license user aggregate unavailable"))
+		}
+	}))
+
+	_, err := service.BuildAppSummaries(agent, apps, time.Date(2026, 5, 14, 10, 0, 0, 0, time.UTC))
+	require.Error(t, err)
 }
 
 func TestAgentPortalServiceGetDashboardStats(t *testing.T) {
@@ -142,7 +160,8 @@ func TestAgentPortalServiceGetDashboardStats(t *testing.T) {
 	require.NoError(t, db.Create(&models.Card{CardID: "card-2", AppID: "app-2", AgentID: "agent-1", Code: "CARD-2", Type: "month"}).Error)
 	require.NoError(t, db.Create(&models.Card{CardID: "card-3", AppID: "app-1", AgentID: "agent-2", Code: "CARD-3", Type: "month"}).Error)
 
-	stats := service.GetDashboardStats(agent, []string{"app-1", "app-2"}, now)
+	stats, err := service.GetDashboardStats(agent, []string{"app-1", "app-2"}, now)
+	require.NoError(t, err)
 	require.Equal(t, 2, stats.AppCount)
 	require.Equal(t, int64(4), stats.TotalOrders)
 	require.Equal(t, int64(1), stats.PendingOrders)

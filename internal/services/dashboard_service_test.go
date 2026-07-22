@@ -1,6 +1,7 @@
 package services
 
 import (
+	"errors"
 	"testing"
 	"time"
 
@@ -31,8 +32,9 @@ func TestDashboardServiceGetDashboardStatsNoApps(t *testing.T) {
 	db := setupDashboardServiceTestDB(t)
 	service := NewDashboardService(db)
 
-	stats := service.GetDashboardStats("owner-empty", time.Date(2026, 5, 15, 10, 0, 0, 0, time.UTC))
+	stats, err := service.GetDashboardStats("owner-empty", time.Date(2026, 5, 15, 10, 0, 0, 0, time.UTC))
 
+	require.NoError(t, err)
 	require.Equal(t, DashboardStats{}, stats)
 }
 
@@ -67,8 +69,9 @@ func TestDashboardServiceGetDashboardStats(t *testing.T) {
 	}
 	require.NoError(t, db.Create(&sessions).Error)
 
-	stats := service.GetDashboardStats("owner-dashboard", now)
+	stats, err := service.GetDashboardStats("owner-dashboard", now)
 
+	require.NoError(t, err)
 	require.Equal(t, int64(2), stats.TotalApps)
 	require.Equal(t, int64(1), stats.ActiveApps)
 	require.Equal(t, int64(4), stats.TotalUsers)
@@ -132,7 +135,8 @@ func TestDashboardServiceGetDashboardStatsV2(t *testing.T) {
 	}
 	require.NoError(t, db.Create(&logs).Error)
 
-	stats := service.GetDashboardStatsV2("owner-dashboard-v2", now)
+	stats, err := service.GetDashboardStatsV2("owner-dashboard-v2", now)
+	require.NoError(t, err)
 
 	require.Equal(t, int64(2), stats.TotalApps)
 	require.Equal(t, int64(1), stats.ActiveApps)
@@ -161,6 +165,26 @@ func TestDashboardServiceGetDashboardStatsV2(t *testing.T) {
 	require.Equal(t, ChannelStat{ChannelCode: models.PaymentMethodWechat, TotalAmount: 30, TodayAmount: 0, TotalCount: 1, TodayCount: 0}, channelStats[models.PaymentMethodWechat])
 }
 
+func TestDashboardServiceGetDashboardStatsV2ReturnsErrorWhenAggregateQueryFails(t *testing.T) {
+	db := setupDashboardServiceTestDB(t)
+	service := NewDashboardService(db)
+	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&models.App{
+		AppID:  "app-dashboard-v2-query-error",
+		UserID: "owner-dashboard-v2-query-error",
+		Name:   "Query Error App",
+		Status: "active",
+	}).Error)
+
+	require.NoError(t, db.Callback().Query().Before("gorm:query").Register("dashboard-v2-license-user-query-failure", func(tx *gorm.DB) {
+		if tx.Statement.Schema != nil && tx.Statement.Schema.Table == "license_users" {
+			tx.AddError(errors.New("license user aggregate unavailable"))
+		}
+	}))
+
+	_, err := service.GetDashboardStatsV2("owner-dashboard-v2-query-error", time.Date(2026, 5, 15, 10, 0, 0, 0, time.UTC))
+	require.Error(t, err)
+}
+
 func TestDashboardServiceGetRealtimeStats(t *testing.T) {
 	db := setupDashboardServiceTestDB(t)
 	service := NewDashboardService(db)
@@ -183,12 +207,27 @@ func TestDashboardServiceGetRealtimeStats(t *testing.T) {
 	}
 	require.NoError(t, db.Create(&sessions).Error)
 
-	stats := service.GetRealtimeStats("owner-dashboard-realtime", now)
+	stats, err := service.GetRealtimeStats("owner-dashboard-realtime", now)
 
+	require.NoError(t, err)
 	require.Equal(t, int64(2), stats.OnlineUsers)
 	require.Len(t, stats.AppStats, 2)
 	require.Equal(t, AppOnlineStats{AppID: "app-dashboard-realtime-a", AppName: "App A", OnlineCount: 1}, stats.AppStats[0])
 	require.Equal(t, AppOnlineStats{AppID: "app-dashboard-realtime-b", AppName: "App B", OnlineCount: 1}, stats.AppStats[1])
+}
+
+func TestDashboardServiceGetFinanceStatsReturnsErrorWhenAggregateQueryFails(t *testing.T) {
+	db := setupDashboardServiceTestDB(t)
+	service := NewDashboardService(db)
+
+	require.NoError(t, db.Callback().Row().Before("gorm:row").Register("dashboard-finance-order-query-failure", func(tx *gorm.DB) {
+		if tx.Statement.Schema != nil && tx.Statement.Schema.Table == "orders" {
+			tx.AddError(errors.New("order aggregate unavailable"))
+		}
+	}))
+
+	_, err := service.GetFinanceStats([]string{"app-dashboard-finance-query-error"}, "24h", time.Date(2026, 5, 15, 10, 0, 0, 0, time.UTC))
+	require.Error(t, err)
 }
 
 func TestDashboardServiceGetTrendsSupportsSQLite(t *testing.T) {

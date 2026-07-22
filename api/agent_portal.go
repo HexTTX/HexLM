@@ -44,7 +44,14 @@ func GetAgentApps(c *gin.Context) {
 		return
 	}
 
-	result := serviceProvider().AgentPortal().BuildAppSummaries(agent, apps, time.Now())
+	result, err := serviceProvider().AgentPortal().BuildAppSummaries(agent, apps, time.Now())
+	if err != nil {
+		kit.Logger.Error("获取代理应用概览失败",
+			zap.String("agent_id", agent.AgentID),
+			zap.Error(err))
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "加载应用列表失败，请稍后再试"})
+		return
+	}
 	c.JSON(http.StatusOK, result)
 }
 
@@ -70,7 +77,14 @@ func GetAgentDashboardStats(c *gin.Context) {
 		allowedAppIDs = append(allowedAppIDs, app.AppID)
 	}
 
-	stats := serviceProvider().AgentPortal().GetDashboardStats(agent, allowedAppIDs, time.Now())
+	stats, err := serviceProvider().AgentPortal().GetDashboardStats(agent, allowedAppIDs, time.Now())
+	if err != nil {
+		kit.Logger.Error("获取代理仪表盘统计失败",
+			zap.String("agent_id", agent.AgentID),
+			zap.Error(err))
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "加载统计数据失败"})
+		return
+	}
 
 	c.JSON(http.StatusOK, gin.H{
 		// 代理商基础信息

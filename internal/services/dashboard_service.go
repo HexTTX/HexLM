@@ -87,15 +87,19 @@ func (s *DashboardService) DB() *gorm.DB {
 }
 
 // GetDashboardStats 获取基础仪表盘统计。
-func (s *DashboardService) GetDashboardStats(userID string, now time.Time) DashboardStats {
+func (s *DashboardService) GetDashboardStats(userID string, now time.Time) (DashboardStats, error) {
 	var stats DashboardStats
-	appIDs := s.appIDsForUser(userID)
+	appIDs, err := s.appIDsForUser(userID)
+	if err != nil {
+		return DashboardStats{}, fmt.Errorf("query dashboard applications: %w", err)
+	}
 	if len(appIDs) == 0 {
-		return stats
+		return stats, nil
 	}
 
 	var wg sync.WaitGroup
 	var mu sync.Mutex
+	var queryErr error
 
 	today := now.Format("2006-01-02")
 	yesterday := now.AddDate(0, 0, -1).Format("2006-01-02")
@@ -106,10 +110,14 @@ func (s *DashboardService) GetDashboardStats(userID string, now time.Time) Dashb
 		go func() {
 			defer wg.Done()
 			var result int64
-			s.db.Raw(query, args...).Scan(&result)
+			resultQuery := s.db.Raw(query, args...).Scan(&result)
 
 			mu.Lock()
-			*target = result
+			if resultQuery.Error != nil && queryErr == nil {
+				queryErr = resultQuery.Error
+			} else if resultQuery.Error == nil {
+				*target = result
+			}
 			mu.Unlock()
 		}()
 	}
@@ -128,20 +136,26 @@ func (s *DashboardService) GetDashboardStats(userID string, now time.Time) Dashb
 	queryInt64(&stats.YesterdayNewUsers, "SELECT COUNT(*) FROM license_users WHERE app_id IN ? AND deleted_at IS NULL AND DATE(created_at) = ?", appIDs, yesterday)
 
 	wg.Wait()
+	if queryErr != nil {
+		return DashboardStats{}, fmt.Errorf("query dashboard statistics: %w", queryErr)
+	}
 
 	if stats.YesterdayNewUsers > 0 {
 		stats.UserGrowth = float64(stats.TodayNewUsers-stats.YesterdayNewUsers) / float64(stats.YesterdayNewUsers) * 100
 	}
 
-	return stats
+	return stats, nil
 }
 
 // GetDashboardStatsV2 获取增强版仪表盘统计。
-func (s *DashboardService) GetDashboardStatsV2(userID string, now time.Time) DashboardStatsV2 {
+func (s *DashboardService) GetDashboardStatsV2(userID string, now time.Time) (DashboardStatsV2, error) {
 	var stats DashboardStatsV2
-	appIDs := s.appIDsForUser(userID)
+	appIDs, err := s.appIDsForUser(userID)
+	if err != nil {
+		return DashboardStatsV2{}, fmt.Errorf("query dashboard applications: %w", err)
+	}
 	if len(appIDs) == 0 {
-		return stats
+		return stats, nil
 	}
 
 	today := now.Format("2006-01-02")
@@ -151,28 +165,54 @@ func (s *DashboardService) GetDashboardStatsV2(userID string, now time.Time) Das
 
 	var wg sync.WaitGroup
 	var mu sync.Mutex
+	var queryErr error
+	recordQueryError := func(err error) {
+		if err == nil {
+			return
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		if queryErr == nil {
+			queryErr = err
+		}
+	}
 
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		s.db.Model(&models.App{}).Where("user_id = ?", userID).Count(&stats.TotalApps)
-		s.db.Model(&models.App{}).Where("user_id = ? AND status = ?", userID, "active").Count(&stats.ActiveApps)
+		if err := s.db.Model(&models.App{}).Where("user_id = ?", userID).Count(&stats.TotalApps).Error; err != nil {
+			recordQueryError(err)
+			return
+		}
+		if err := s.db.Model(&models.App{}).Where("user_id = ? AND status = ?", userID, "active").Count(&stats.ActiveApps).Error; err != nil {
+			recordQueryError(err)
+		}
 	}()
 
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		s.db.Model(&models.LicenseUser{}).Where("app_id IN ?", appIDs).Count(&stats.TotalUsers)
-		s.db.Model(&models.LicenseUser{}).Where("app_id IN ? AND DATE(created_at) = ?", appIDs, today).Count(&stats.TodayNewUsers)
-		s.db.Model(&models.LicenseUser{}).Where("app_id IN ? AND DATE(last_login_at) = ?", appIDs, today).Count(&stats.TodayActiveUsers)
+		if err := s.db.Model(&models.LicenseUser{}).Where("app_id IN ?", appIDs).Count(&stats.TotalUsers).Error; err != nil {
+			recordQueryError(err)
+			return
+		}
+		if err := s.db.Model(&models.LicenseUser{}).Where("app_id IN ? AND DATE(created_at) = ?", appIDs, today).Count(&stats.TodayNewUsers).Error; err != nil {
+			recordQueryError(err)
+			return
+		}
+		if err := s.db.Model(&models.LicenseUser{}).Where("app_id IN ? AND DATE(last_login_at) = ?", appIDs, today).Count(&stats.TodayActiveUsers).Error; err != nil {
+			recordQueryError(err)
+		}
 	}()
 
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		s.db.Model(&models.Session{}).
+		if err := s.db.Model(&models.Session{}).
 			Where("app_id IN ? AND status = ? AND last_heartbeat_at > ?", appIDs, models.SessionStatusOnline, cutoff).
-			Distinct("user_id").Count(&stats.OnlineUsers)
+			Distinct("user_id").Count(&stats.OnlineUsers).Error; err != nil {
+			recordQueryError(err)
+		}
 	}()
 
 	wg.Add(1)
@@ -181,44 +221,78 @@ func (s *DashboardService) GetDashboardStatsV2(userID string, now time.Time) Das
 		paidStatuses := GetPaidStatuses()
 		successStatuses := GetSuccessStatuses()
 
-		s.db.Model(&models.Order{}).Where("app_id IN ?", appIDs).Count(&stats.TotalOrders)
-		s.db.Model(&models.Order{}).Where("app_id IN ? AND created_at >= ? AND created_at < ?", appIDs, todayStart, todayEnd).Count(&stats.TodayOrders)
-		s.db.Model(&models.Order{}).Where("app_id IN ? AND status = ?", appIDs, models.OrderStatusPending).Count(&stats.PendingOrders)
+		if err := s.db.Model(&models.Order{}).Where("app_id IN ?", appIDs).Count(&stats.TotalOrders).Error; err != nil {
+			recordQueryError(err)
+			return
+		}
+		if err := s.db.Model(&models.Order{}).Where("app_id IN ? AND created_at >= ? AND created_at < ?", appIDs, todayStart, todayEnd).Count(&stats.TodayOrders).Error; err != nil {
+			recordQueryError(err)
+			return
+		}
+		if err := s.db.Model(&models.Order{}).Where("app_id IN ? AND status = ?", appIDs, models.OrderStatusPending).Count(&stats.PendingOrders).Error; err != nil {
+			recordQueryError(err)
+			return
+		}
 
-		s.db.Model(&models.Order{}).
+		if err := s.db.Model(&models.Order{}).
 			Where("app_id IN ? AND status IN ?", appIDs, paidStatuses).
-			Select("COALESCE(SUM(total_amount), 0)").Scan(&stats.TotalRevenue)
+			Select("COALESCE(SUM(total_amount), 0)").Scan(&stats.TotalRevenue).Error; err != nil {
+			recordQueryError(err)
+			return
+		}
 
-		s.db.Model(&models.Order{}).
+		if err := s.db.Model(&models.Order{}).
 			Where("app_id IN ? AND status IN ? AND paid_at >= ? AND paid_at < ?", appIDs, successStatuses, todayStart, todayEnd).
-			Select("COALESCE(SUM(total_amount), 0)").Scan(&stats.TodayRevenue)
+			Select("COALESCE(SUM(total_amount), 0)").Scan(&stats.TodayRevenue).Error; err != nil {
+			recordQueryError(err)
+		}
 	}()
 
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
 		usedStatuses := []string{models.CardStatusBound, models.CardStatusRecharged}
-		s.db.Model(&models.Card{}).Where("app_id IN ?", appIDs).Count(&stats.TotalCards)
-		s.db.Model(&models.Card{}).Where("app_id IN ? AND status = ?", appIDs, models.CardStatusUnused).Count(&stats.UnusedCards)
-		s.db.Model(&models.Card{}).Where("app_id IN ? AND status IN ?", appIDs, usedStatuses).Count(&stats.UsedCards)
-		s.db.Model(&models.Card{}).Where("app_id IN ? AND status IN ? AND DATE(updated_at) = ?", appIDs, usedStatuses, today).Count(&stats.TodayUsedCards)
+		if err := s.db.Model(&models.Card{}).Where("app_id IN ?", appIDs).Count(&stats.TotalCards).Error; err != nil {
+			recordQueryError(err)
+			return
+		}
+		if err := s.db.Model(&models.Card{}).Where("app_id IN ? AND status = ?", appIDs, models.CardStatusUnused).Count(&stats.UnusedCards).Error; err != nil {
+			recordQueryError(err)
+			return
+		}
+		if err := s.db.Model(&models.Card{}).Where("app_id IN ? AND status IN ?", appIDs, usedStatuses).Count(&stats.UsedCards).Error; err != nil {
+			recordQueryError(err)
+			return
+		}
+		if err := s.db.Model(&models.Card{}).Where("app_id IN ? AND status IN ? AND DATE(updated_at) = ?", appIDs, usedStatuses, today).Count(&stats.TodayUsedCards).Error; err != nil {
+			recordQueryError(err)
+		}
 	}()
 
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		s.db.Model(&models.Session{}).
+		if err := s.db.Model(&models.Session{}).
 			Where("app_id IN ? AND status = ?", appIDs, models.SessionStatusOnline).
-			Count(&stats.ActiveSessions)
-		s.db.Model(&models.LoginLog{}).
+			Count(&stats.ActiveSessions).Error; err != nil {
+			recordQueryError(err)
+			return
+		}
+		if err := s.db.Model(&models.LoginLog{}).
 			Where("app_id IN ? AND DATE(created_at) = ?", appIDs, today).
-			Count(&stats.TodayLogins)
+			Count(&stats.TodayLogins).Error; err != nil {
+			recordQueryError(err)
+		}
 	}()
 
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		channelStats := s.getChannelStats(appIDs, GetPaidStatuses(), todayStart, todayEnd)
+		channelStats, err := s.getChannelStats(appIDs, GetPaidStatuses(), todayStart, todayEnd)
+		if err != nil {
+			recordQueryError(err)
+			return
+		}
 
 		mu.Lock()
 		stats.ChannelStats = channelStats
@@ -226,8 +300,11 @@ func (s *DashboardService) GetDashboardStatsV2(userID string, now time.Time) Das
 	}()
 
 	wg.Wait()
+	if queryErr != nil {
+		return DashboardStatsV2{}, fmt.Errorf("query dashboard statistics: %w", queryErr)
+	}
 
-	return stats
+	return stats, nil
 }
 
 // TrendPoint 趋势图单个数据点。
@@ -318,31 +395,38 @@ func (s *DashboardService) GetTrends(appIDs []string, period string, now time.Ti
 }
 
 // GetTotalOnlineCount 获取所有应用的总在线人数。
-func (s *DashboardService) GetTotalOnlineCount(appIDs []string, now time.Time) int64 {
+func (s *DashboardService) GetTotalOnlineCount(appIDs []string, now time.Time) (int64, error) {
 	if len(appIDs) == 0 {
-		return 0
+		return 0, nil
 	}
 
 	var count int64
 	cutoff := now.Add(-120 * time.Second)
-	s.db.Model(&models.Session{}).
+	if err := s.db.Model(&models.Session{}).
 		Where("app_id IN ? AND status = ? AND last_heartbeat_at > ?",
 			appIDs, models.SessionStatusOnline, cutoff).
-		Count(&count)
-	return count
+		Count(&count).Error; err != nil {
+		return 0, err
+	}
+	return count, nil
 }
 
 // GetRealtimeStats 获取实时应用在线统计。
-func (s *DashboardService) GetRealtimeStats(userID string, now time.Time) RealtimeStats {
+func (s *DashboardService) GetRealtimeStats(userID string, now time.Time) (RealtimeStats, error) {
 	var apps []models.App
-	s.db.Where("user_id = ? AND status = ?", userID, "active").Find(&apps)
+	if err := s.db.Where("user_id = ? AND status = ?", userID, "active").Find(&apps).Error; err != nil {
+		return RealtimeStats{}, fmt.Errorf("query active applications: %w", err)
+	}
 
 	stats := RealtimeStats{
 		AppStats: make([]AppOnlineStats, len(apps)),
 	}
 
 	for i, app := range apps {
-		onlineCount := s.getOnlineCount(app.AppID, app.HeartbeatInterval, now)
+		onlineCount, err := s.getOnlineCount(app.AppID, app.HeartbeatInterval, now)
+		if err != nil {
+			return RealtimeStats{}, fmt.Errorf("query application online users: %w", err)
+		}
 		stats.AppStats[i] = AppOnlineStats{
 			AppID:       app.AppID,
 			AppName:     app.Name,
@@ -351,16 +435,18 @@ func (s *DashboardService) GetRealtimeStats(userID string, now time.Time) Realti
 		stats.OnlineUsers += onlineCount
 	}
 
-	return stats
+	return stats, nil
 }
 
-func (s *DashboardService) appIDsForUser(userID string) []string {
+func (s *DashboardService) appIDsForUser(userID string) ([]string, error) {
 	var appIDs []string
-	s.db.Model(&models.App{}).Where("user_id = ?", userID).Pluck("app_id", &appIDs)
-	return appIDs
+	if err := s.db.Model(&models.App{}).Where("user_id = ?", userID).Pluck("app_id", &appIDs).Error; err != nil {
+		return nil, err
+	}
+	return appIDs, nil
 }
 
-func (s *DashboardService) getOnlineCount(appID string, heartbeatInterval int, now time.Time) int64 {
+func (s *DashboardService) getOnlineCount(appID string, heartbeatInterval int, now time.Time) (int64, error) {
 	if heartbeatInterval <= 0 {
 		heartbeatInterval = 60
 	}
@@ -368,11 +454,13 @@ func (s *DashboardService) getOnlineCount(appID string, heartbeatInterval int, n
 	var count int64
 	timeout := heartbeatInterval * 2
 	cutoff := now.Add(-time.Duration(timeout) * time.Second)
-	s.db.Model(&models.Session{}).
+	if err := s.db.Model(&models.Session{}).
 		Where("app_id = ? AND status = ? AND last_heartbeat_at > ?",
 			appID, models.SessionStatusOnline, cutoff).
-		Count(&count)
-	return count
+		Count(&count).Error; err != nil {
+		return 0, err
+	}
+	return count, nil
 }
 
 // RegionItem 地区分布项。
@@ -482,9 +570,9 @@ type UserStatsResponse struct {
 }
 
 // GetUserStats 获取用户统计数据。
-func (s *DashboardService) GetUserStats(appIDs []string, period string, now time.Time) UserStatsResponse {
+func (s *DashboardService) GetUserStats(appIDs []string, period string, now time.Time) (UserStatsResponse, error) {
 	if len(appIDs) == 0 {
-		return UserStatsResponse{}
+		return UserStatsResponse{}, nil
 	}
 
 	cfg, ok := periodConfigs[period]
@@ -497,15 +585,20 @@ func (s *DashboardService) GetUserStats(appIDs []string, period string, now time
 	var stats UserStatsResponse
 	var wg sync.WaitGroup
 	var mu sync.Mutex
+	var queryErr error
 
 	queryInt64 := func(target *int64, query string, args ...interface{}) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
 			var result int64
-			s.db.Raw(query, args...).Scan(&result)
+			resultQuery := s.db.Raw(query, args...).Scan(&result)
 			mu.Lock()
-			*target = result
+			if resultQuery.Error != nil && queryErr == nil {
+				queryErr = resultQuery.Error
+			} else if resultQuery.Error == nil {
+				*target = result
+			}
 			mu.Unlock()
 		}()
 	}
@@ -524,7 +617,10 @@ func (s *DashboardService) GetUserStats(appIDs []string, period string, now time
 	`, appIDs, models.SessionStatusOnline, cutoff)
 
 	wg.Wait()
-	return stats
+	if queryErr != nil {
+		return UserStatsResponse{}, fmt.Errorf("query user statistics: %w", queryErr)
+	}
+	return stats, nil
 }
 
 // FinanceStatsResponse 财务统计响应。
@@ -619,9 +715,9 @@ func trendBucketExpression(db *gorm.DB, column string) string {
 }
 
 // GetFinanceStats 获取财务统计数据。
-func (s *DashboardService) GetFinanceStats(appIDs []string, period string, now time.Time) FinanceStatsResponse {
+func (s *DashboardService) GetFinanceStats(appIDs []string, period string, now time.Time) (FinanceStatsResponse, error) {
 	if len(appIDs) == 0 {
-		return FinanceStatsResponse{}
+		return FinanceStatsResponse{}, nil
 	}
 
 	cfg, ok := periodConfigs[period]
@@ -634,14 +730,28 @@ func (s *DashboardService) GetFinanceStats(appIDs []string, period string, now t
 	var stats FinanceStatsResponse
 	var wg sync.WaitGroup
 	var mu sync.Mutex
+	var queryErr error
+	recordQueryError := func(err error) {
+		if err == nil {
+			return
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		if queryErr == nil {
+			queryErr = err
+		}
+	}
 
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
 		var revenue float64
-		s.db.Model(&models.Order{}).
+		if err := s.db.Model(&models.Order{}).
 			Where("app_id IN ? AND status IN ? AND paid_at >= ? AND paid_at < ?", appIDs, successStatuses, start, now).
-			Select("COALESCE(SUM(total_amount), 0)").Scan(&revenue)
+			Select("COALESCE(SUM(total_amount), 0)").Scan(&revenue).Error; err != nil {
+			recordQueryError(err)
+			return
+		}
 		mu.Lock()
 		stats.Revenue = revenue
 		mu.Unlock()
@@ -651,9 +761,12 @@ func (s *DashboardService) GetFinanceStats(appIDs []string, period string, now t
 	go func() {
 		defer wg.Done()
 		var count int64
-		s.db.Model(&models.Order{}).
+		if err := s.db.Model(&models.Order{}).
 			Where("app_id IN ? AND created_at >= ? AND created_at < ?", appIDs, start, now).
-			Count(&count)
+			Count(&count).Error; err != nil {
+			recordQueryError(err)
+			return
+		}
 		mu.Lock()
 		stats.OrderCount = count
 		mu.Unlock()
@@ -663,9 +776,12 @@ func (s *DashboardService) GetFinanceStats(appIDs []string, period string, now t
 	go func() {
 		defer wg.Done()
 		var count int64
-		s.db.Model(&models.Order{}).
+		if err := s.db.Model(&models.Order{}).
 			Where("app_id IN ? AND status IN ? AND paid_at >= ? AND paid_at < ?", appIDs, successStatuses, start, now).
-			Count(&count)
+			Count(&count).Error; err != nil {
+			recordQueryError(err)
+			return
+		}
 		mu.Lock()
 		stats.PaidCount = count
 		mu.Unlock()
@@ -675,19 +791,25 @@ func (s *DashboardService) GetFinanceStats(appIDs []string, period string, now t
 	go func() {
 		defer wg.Done()
 		var count int64
-		s.db.Model(&models.Order{}).
+		if err := s.db.Model(&models.Order{}).
 			Where("app_id IN ? AND status = ?", appIDs, models.OrderStatusPending).
-			Count(&count)
+			Count(&count).Error; err != nil {
+			recordQueryError(err)
+			return
+		}
 		mu.Lock()
 		stats.PendingCount = count
 		mu.Unlock()
 	}()
 
 	wg.Wait()
-	return stats
+	if queryErr != nil {
+		return FinanceStatsResponse{}, fmt.Errorf("query finance statistics: %w", queryErr)
+	}
+	return stats, nil
 }
 
-func (s *DashboardService) getChannelStats(appIDs []string, paidStatuses []string, todayStart, todayEnd time.Time) []ChannelStat {
+func (s *DashboardService) getChannelStats(appIDs []string, paidStatuses []string, todayStart, todayEnd time.Time) ([]ChannelStat, error) {
 	type channelAgg struct {
 		PaymentMethod string
 		TotalAmount   float64
@@ -695,18 +817,22 @@ func (s *DashboardService) getChannelStats(appIDs []string, paidStatuses []strin
 	}
 
 	var channelAggs []channelAgg
-	s.db.Model(&models.Order{}).
+	if err := s.db.Model(&models.Order{}).
 		Select("payment_method, SUM(total_amount) as total_amount, COUNT(*) as total_count").
 		Where("app_id IN ? AND status IN ?", appIDs, paidStatuses).
 		Group("payment_method").
-		Scan(&channelAggs)
+		Scan(&channelAggs).Error; err != nil {
+		return nil, err
+	}
 
 	var todayChannelAggs []channelAgg
-	s.db.Model(&models.Order{}).
+	if err := s.db.Model(&models.Order{}).
 		Select("payment_method, SUM(total_amount) as total_amount, COUNT(*) as total_count").
 		Where("app_id IN ? AND status IN ? AND paid_at >= ? AND paid_at < ?", appIDs, paidStatuses, todayStart, todayEnd).
 		Group("payment_method").
-		Scan(&todayChannelAggs)
+		Scan(&todayChannelAggs).Error; err != nil {
+		return nil, err
+	}
 
 	todayMap := make(map[string]channelAgg)
 	for _, agg := range todayChannelAggs {
@@ -727,5 +853,5 @@ func (s *DashboardService) getChannelStats(appIDs []string, paidStatuses []strin
 		stats = append(stats, channelStat)
 	}
 
-	return stats
+	return stats, nil
 }

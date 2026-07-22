@@ -1,6 +1,7 @@
 package services
 
 import (
+	"fmt"
 	"strings"
 	"time"
 
@@ -79,18 +80,24 @@ func (s *AgentPortalService) GetAuthorizedApp(agent *models.Agent, appID string)
 }
 
 // BuildAppSummaries 生成代理门户应用概览，包含用户数和在线数。
-func (s *AgentPortalService) BuildAppSummaries(agent *models.Agent, apps []models.App, now time.Time) []AgentAppSummary {
+func (s *AgentPortalService) BuildAppSummaries(agent *models.Agent, apps []models.App, now time.Time) ([]AgentAppSummary, error) {
 	if agent == nil || len(apps) == 0 {
-		return []AgentAppSummary{}
+		return []AgentAppSummary{}, nil
 	}
 	if now.IsZero() {
 		now = time.Now()
 	}
 
 	appIDs := appIDsFromApps(apps)
-	userCountMap := s.countLicenseUsersByApp(appIDs, agent.AgentID)
+	userCountMap, err := s.countLicenseUsersByApp(appIDs, agent.AgentID)
+	if err != nil {
+		return nil, fmt.Errorf("count agent license users: %w", err)
+	}
 	fiveMinAgo := now.Add(-5 * time.Minute)
-	onlineCountMap := s.countOnlineSessionsByApp(appIDs, agent.AgentID, fiveMinAgo)
+	onlineCountMap, err := s.countOnlineSessionsByApp(appIDs, agent.AgentID, fiveMinAgo)
+	if err != nil {
+		return nil, fmt.Errorf("count agent online sessions: %w", err)
+	}
 
 	result := make([]AgentAppSummary, 0, len(apps))
 	for _, app := range apps {
@@ -102,13 +109,13 @@ func (s *AgentPortalService) BuildAppSummaries(agent *models.Agent, apps []model
 			OnlineCount: onlineCountMap[app.AppID],
 		})
 	}
-	return result
+	return result, nil
 }
 
 // GetDashboardStats 获取代理门户仪表盘统计。
-func (s *AgentPortalService) GetDashboardStats(agent *models.Agent, appIDs []string, now time.Time) AgentPortalDashboardStats {
+func (s *AgentPortalService) GetDashboardStats(agent *models.Agent, appIDs []string, now time.Time) (AgentPortalDashboardStats, error) {
 	if agent == nil {
-		return AgentPortalDashboardStats{}
+		return AgentPortalDashboardStats{}, nil
 	}
 	if now.IsZero() {
 		now = time.Now()
@@ -116,32 +123,46 @@ func (s *AgentPortalService) GetDashboardStats(agent *models.Agent, appIDs []str
 
 	var stats AgentPortalDashboardStats
 	stats.AppCount = len(appIDs)
-	s.dashboardOrderQuery(agent, appIDs).Count(&stats.TotalOrders)
-	s.dashboardOrderQuery(agent, appIDs).Where("status = ?", models.SupplyOrderStatusPending).Count(&stats.PendingOrders)
-	s.dashboardOrderQuery(agent, appIDs).Where("status = ?", models.SupplyOrderStatusCompleted).Count(&stats.CompletedOrders)
+	if err := s.dashboardOrderQuery(agent, appIDs).Count(&stats.TotalOrders).Error; err != nil {
+		return AgentPortalDashboardStats{}, fmt.Errorf("count agent orders: %w", err)
+	}
+	if err := s.dashboardOrderQuery(agent, appIDs).Where("status = ?", models.SupplyOrderStatusPending).Count(&stats.PendingOrders).Error; err != nil {
+		return AgentPortalDashboardStats{}, fmt.Errorf("count pending agent orders: %w", err)
+	}
+	if err := s.dashboardOrderQuery(agent, appIDs).Where("status = ?", models.SupplyOrderStatusCompleted).Count(&stats.CompletedOrders).Error; err != nil {
+		return AgentPortalDashboardStats{}, fmt.Errorf("count completed agent orders: %w", err)
+	}
 
 	firstOfMonth := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, now.Location())
-	s.db.Model(&models.SupplyOrder{}).
+	if err := s.db.Model(&models.SupplyOrder{}).
 		Where("user_id = ? AND agent_id = ? AND status = ? AND created_at >= ?",
 			agent.UserID, agent.AgentID, models.SupplyOrderStatusCompleted, firstOfMonth).
 		Select("COALESCE(SUM(total_price), 0)").
-		Scan(&stats.MonthSales)
-
-	if len(appIDs) > 0 {
-		s.db.Model(&models.LicenseUser{}).
-			Where("app_id IN ? AND agent_id = ?", appIDs, agent.AgentID).
-			Count(&stats.UserCount)
-		s.db.Model(&models.Card{}).
-			Where("app_id IN ? AND agent_id = ?", appIDs, agent.AgentID).
-			Count(&stats.CardCount)
+		Scan(&stats.MonthSales).Error; err != nil {
+		return AgentPortalDashboardStats{}, fmt.Errorf("sum agent monthly sales: %w", err)
 	}
 
-	s.db.Where("user_id = ? AND agent_id = ?", agent.UserID, agent.AgentID).
+	if len(appIDs) > 0 {
+		if err := s.db.Model(&models.LicenseUser{}).
+			Where("app_id IN ? AND agent_id = ?", appIDs, agent.AgentID).
+			Count(&stats.UserCount).Error; err != nil {
+			return AgentPortalDashboardStats{}, fmt.Errorf("count agent users: %w", err)
+		}
+		if err := s.db.Model(&models.Card{}).
+			Where("app_id IN ? AND agent_id = ?", appIDs, agent.AgentID).
+			Count(&stats.CardCount).Error; err != nil {
+			return AgentPortalDashboardStats{}, fmt.Errorf("count agent cards: %w", err)
+		}
+	}
+
+	if err := s.db.Where("user_id = ? AND agent_id = ?", agent.UserID, agent.AgentID).
 		Order("created_at DESC").
 		Limit(5).
-		Find(&stats.RecentOrders)
+		Find(&stats.RecentOrders).Error; err != nil {
+		return AgentPortalDashboardStats{}, fmt.Errorf("list recent agent orders: %w", err)
+	}
 
-	return stats
+	return stats, nil
 }
 
 func agentHasAuthorizedApp(agent *models.Agent, appID string) bool {
@@ -161,7 +182,7 @@ func appIDsFromApps(apps []models.App) []string {
 	return appIDs
 }
 
-func (s *AgentPortalService) countLicenseUsersByApp(appIDs []string, agentID string) map[string]int64 {
+func (s *AgentPortalService) countLicenseUsersByApp(appIDs []string, agentID string) (map[string]int64, error) {
 	type userCountAgg struct {
 		AppID string
 		Count int64
@@ -169,7 +190,7 @@ func (s *AgentPortalService) countLicenseUsersByApp(appIDs []string, agentID str
 
 	result := make(map[string]int64)
 	if len(appIDs) == 0 || agentID == "" {
-		return result
+		return result, nil
 	}
 
 	query := s.db.Model(&models.LicenseUser{}).
@@ -177,14 +198,16 @@ func (s *AgentPortalService) countLicenseUsersByApp(appIDs []string, agentID str
 		Where("app_id IN ? AND agent_id = ?", appIDs, agentID)
 
 	var aggs []userCountAgg
-	query.Group("app_id").Scan(&aggs)
+	if err := query.Group("app_id").Scan(&aggs).Error; err != nil {
+		return nil, err
+	}
 	for _, agg := range aggs {
 		result[agg.AppID] = agg.Count
 	}
-	return result
+	return result, nil
 }
 
-func (s *AgentPortalService) countOnlineSessionsByApp(appIDs []string, agentID string, heartbeatAfter time.Time) map[string]int64 {
+func (s *AgentPortalService) countOnlineSessionsByApp(appIDs []string, agentID string, heartbeatAfter time.Time) (map[string]int64, error) {
 	type sessionCountAgg struct {
 		AppID string
 		Count int64
@@ -192,22 +215,24 @@ func (s *AgentPortalService) countOnlineSessionsByApp(appIDs []string, agentID s
 
 	result := make(map[string]int64)
 	if len(appIDs) == 0 || agentID == "" {
-		return result
+		return result, nil
 	}
 
 	var aggs []sessionCountAgg
-	s.db.Model(&models.Session{}).
+	if err := s.db.Model(&models.Session{}).
 		Select("sessions.app_id, COUNT(DISTINCT sessions.user_id) as count").
 		Joins("INNER JOIN license_users ON sessions.user_id = license_users.user_id AND sessions.app_id = license_users.app_id").
 		Where("sessions.app_id IN ? AND license_users.agent_id = ?", appIDs, agentID).
 		Where("sessions.status = ? AND sessions.last_heartbeat_at > ?", models.SessionStatusOnline, heartbeatAfter).
 		Where("license_users.deleted_at IS NULL").
 		Group("sessions.app_id").
-		Scan(&aggs)
+		Scan(&aggs).Error; err != nil {
+		return nil, err
+	}
 	for _, agg := range aggs {
 		result[agg.AppID] = agg.Count
 	}
-	return result
+	return result, nil
 }
 
 func (s *AgentPortalService) dashboardOrderQuery(agent *models.Agent, appIDs []string) *gorm.DB {
