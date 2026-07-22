@@ -39,6 +39,7 @@ const (
 	SystemWebhookDeliveryCheckInterval = 5 * time.Second
 	SystemWebhookDeliveryBatchSize     = 20
 	SystemWebhookDeliveryClaimTTL      = 2 * time.Minute
+	webhookChannelDeletedMessage       = "Webhook channel deleted"
 )
 
 type SystemWebhookDeliveryScheduler struct {
@@ -343,14 +344,22 @@ func (s *SystemWebhookService) UpdateChannel(channelID string, updates WebhookCh
 }
 
 func (s *SystemWebhookService) DeleteChannel(channelID string) error {
-	result := s.db.Where("channel_id = ?", channelID).Delete(&models.WebhookChannel{})
-	if result.Error != nil {
-		return result.Error
-	}
-	if result.RowsAffected == 0 {
-		return gorm.ErrRecordNotFound
-	}
-	return nil
+	return s.db.Transaction(func(tx *gorm.DB) error {
+		result := tx.Where("channel_id = ?", channelID).Delete(&models.WebhookChannel{})
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected == 0 {
+			return gorm.ErrRecordNotFound
+		}
+		return tx.Model(&models.WebhookDelivery{}).
+			Where("channel_id = ? AND status IN ?", channelID, []string{
+				models.WebhookDeliveryStatusPending,
+				models.WebhookDeliveryStatusRetrying,
+				models.WebhookDeliveryStatusProcessing,
+			}).
+			Updates(webhookChannelDeletedDeliveryValues()).Error
+	})
 }
 
 func (s *SystemWebhookService) SortChannels(orders []WebhookChannelSortOrder) error {
@@ -590,6 +599,9 @@ func (s *SystemWebhookService) claimDelivery(delivery models.WebhookDelivery, no
 func (s *SystemWebhookService) processDelivery(delivery models.WebhookDelivery, now time.Time) (models.WebhookDelivery, error) {
 	var channel models.WebhookChannel
 	if err := s.db.Where("channel_id = ?", delivery.ChannelID).First(&channel).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return s.finalizeClaimedDeliveryForDeletedChannel(delivery)
+		}
 		return delivery, err
 	}
 	event, err := parseWebhookDeliveryEvent(delivery.PayloadJSON)
@@ -640,6 +652,36 @@ func (s *SystemWebhookService) processDelivery(delivery models.WebhookDelivery, 
 		return delivery, err
 	}
 	return delivery, nil
+}
+
+func (s *SystemWebhookService) finalizeClaimedDeliveryForDeletedChannel(delivery models.WebhookDelivery) (models.WebhookDelivery, error) {
+	update := s.db.Model(&models.WebhookDelivery{}).Where(
+		"delivery_id = ? AND status = ? AND claim_token = ?",
+		delivery.DeliveryID,
+		models.WebhookDeliveryStatusProcessing,
+		delivery.ClaimToken,
+	).Updates(webhookChannelDeletedDeliveryValues())
+	if update.Error != nil {
+		return delivery, update.Error
+	}
+	if update.RowsAffected == 0 {
+		return delivery, ErrWebhookDeliveryClaimLost
+	}
+	if err := s.db.Where("delivery_id = ?", delivery.DeliveryID).First(&delivery).Error; err != nil {
+		return delivery, err
+	}
+	return delivery, nil
+}
+
+func webhookChannelDeletedDeliveryValues() map[string]interface{} {
+	return map[string]interface{}{
+		"status":           models.WebhookDeliveryStatusFailed,
+		"next_retry_at":    nil,
+		"claim_token":      "",
+		"claimed_at":       nil,
+		"claim_expires_at": nil,
+		"error_message":    webhookChannelDeletedMessage,
+	}
 }
 
 func (s *SystemWebhookService) applyChannelFilters(query *gorm.DB, filters SystemWebhookChannelFilters) *gorm.DB {

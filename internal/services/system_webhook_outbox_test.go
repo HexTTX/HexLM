@@ -228,6 +228,76 @@ func TestSystemWebhookServiceProcessPendingDeliveriesUpdatesResults(t *testing.T
 	require.Equal(t, "渠道服务暂时异常，请稍后重试。", storedFailure.ErrorMessage)
 }
 
+func TestSystemWebhookServiceDeleteChannelFinalizesActiveDeliveries(t *testing.T) {
+	db := setupSystemWebhookServiceTestDB(t)
+	service := NewSystemWebhookService(db)
+	now := time.Now()
+	retryAt := now.Add(time.Minute)
+	claimExpiresAt := now.Add(SystemWebhookDeliveryClaimTTL)
+	channel := models.WebhookChannel{ChannelID: "webhook-delete", Name: "Delete", Provider: models.WebhookProviderGeneric, Enabled: true, Status: models.WebhookChannelStatusActive, MinLevel: models.WebhookLevelInfo, ConfigJSON: `{"url":"https://example.test"}`}
+	require.NoError(t, db.Create(&channel).Error)
+
+	deliveries := []models.WebhookDelivery{
+		{DeliveryID: "delivery-delete-pending", ChannelID: channel.ChannelID, EventType: "system.pending", Level: models.WebhookLevelInfo, Status: models.WebhookDeliveryStatusPending, PayloadJSON: `{"event_type":"system.pending"}`},
+		{DeliveryID: "delivery-delete-retrying", ChannelID: channel.ChannelID, EventType: "system.retrying", Level: models.WebhookLevelInfo, Status: models.WebhookDeliveryStatusRetrying, PayloadJSON: `{"event_type":"system.retrying"}`, NextRetryAt: &retryAt},
+		{DeliveryID: "delivery-delete-processing", ChannelID: channel.ChannelID, EventType: "system.processing", Level: models.WebhookLevelInfo, Status: models.WebhookDeliveryStatusProcessing, PayloadJSON: `{"event_type":"system.processing"}`, ClaimToken: "active-worker", ClaimedAt: &now, ClaimExpiresAt: &claimExpiresAt},
+		{DeliveryID: "delivery-delete-success", ChannelID: channel.ChannelID, EventType: "system.success", Level: models.WebhookLevelInfo, Status: models.WebhookDeliveryStatusSuccess, PayloadJSON: `{"event_type":"system.success"}`, SentAt: &now, ErrorMessage: "prior success"},
+		{DeliveryID: "delivery-delete-failed", ChannelID: channel.ChannelID, EventType: "system.failed", Level: models.WebhookLevelInfo, Status: models.WebhookDeliveryStatusFailed, PayloadJSON: `{"event_type":"system.failed"}`, ErrorMessage: "prior failure"},
+	}
+	require.NoError(t, db.Create(&deliveries).Error)
+
+	require.NoError(t, service.DeleteChannel(channel.ChannelID))
+
+	for _, deliveryID := range []string{"delivery-delete-pending", "delivery-delete-retrying", "delivery-delete-processing"} {
+		var stored models.WebhookDelivery
+		require.NoError(t, db.Where("delivery_id = ?", deliveryID).First(&stored).Error)
+		require.Equal(t, models.WebhookDeliveryStatusFailed, stored.Status)
+		require.Equal(t, "Webhook channel deleted", stored.ErrorMessage)
+		require.Nil(t, stored.NextRetryAt)
+		require.Empty(t, stored.ClaimToken)
+		require.Nil(t, stored.ClaimedAt)
+		require.Nil(t, stored.ClaimExpiresAt)
+	}
+
+	var success models.WebhookDelivery
+	require.NoError(t, db.Where("delivery_id = ?", "delivery-delete-success").First(&success).Error)
+	require.Equal(t, models.WebhookDeliveryStatusSuccess, success.Status)
+	require.Equal(t, "prior success", success.ErrorMessage)
+
+	var failed models.WebhookDelivery
+	require.NoError(t, db.Where("delivery_id = ?", "delivery-delete-failed").First(&failed).Error)
+	require.Equal(t, models.WebhookDeliveryStatusFailed, failed.Status)
+	require.Equal(t, "prior failure", failed.ErrorMessage)
+}
+
+func TestSystemWebhookServiceProcessDeliveryFinalizesClaimWhenChannelDeleted(t *testing.T) {
+	db := setupSystemWebhookServiceTestDB(t)
+	service := NewSystemWebhookService(db)
+	dispatcher := &stubWebhookDispatcher{}
+	service.SetDispatcher(dispatcher)
+	now := time.Now()
+	claimExpiresAt := now.Add(SystemWebhookDeliveryClaimTTL)
+	channel := models.WebhookChannel{ChannelID: "webhook-deleted-while-claimed", Name: "Deleted While Claimed", Provider: models.WebhookProviderGeneric, Enabled: true, Status: models.WebhookChannelStatusActive, MinLevel: models.WebhookLevelInfo, ConfigJSON: `{"url":"https://example.test"}`}
+	delivery := models.WebhookDelivery{DeliveryID: "delivery-deleted-while-claimed", ChannelID: channel.ChannelID, EventType: "system.claimed", Level: models.WebhookLevelInfo, Status: models.WebhookDeliveryStatusProcessing, PayloadJSON: `{"event_type":"system.claimed"}`, ClaimToken: "claimed-worker", ClaimedAt: &now, ClaimExpiresAt: &claimExpiresAt}
+	require.NoError(t, db.Create(&channel).Error)
+	require.NoError(t, db.Create(&delivery).Error)
+	require.NoError(t, db.Delete(&channel).Error)
+
+	processed, err := service.processDelivery(delivery, now)
+	require.NoError(t, err)
+	require.Equal(t, models.WebhookDeliveryStatusFailed, processed.Status)
+	require.Empty(t, dispatcher.events)
+
+	var stored models.WebhookDelivery
+	require.NoError(t, db.Where("delivery_id = ?", delivery.DeliveryID).First(&stored).Error)
+	require.Equal(t, models.WebhookDeliveryStatusFailed, stored.Status)
+	require.Equal(t, "Webhook channel deleted", stored.ErrorMessage)
+	require.Nil(t, stored.NextRetryAt)
+	require.Empty(t, stored.ClaimToken)
+	require.Nil(t, stored.ClaimedAt)
+	require.Nil(t, stored.ClaimExpiresAt)
+}
+
 func TestSystemWebhookServiceProcessPendingDeliveriesMarksFailedAfterMaxAttempts(t *testing.T) {
 	db := setupSystemWebhookServiceTestDB(t)
 	stub := &stubWebhookDispatcher{
