@@ -33,8 +33,6 @@ type SQLiteCapacityGuardrailScheduler struct {
 	runOnce  func(time.Time) error
 }
 
-var globalSQLiteCapacityGuardrailScheduler *SQLiteCapacityGuardrailScheduler
-
 // SQLiteCapacityThresholds defines lightweight SQLite capacity warning thresholds.
 type SQLiteCapacityThresholds struct {
 	OnlineSessionsWarning             int64
@@ -101,7 +99,6 @@ func StartSQLiteCapacityGuardrailScheduler() {
 	if !serviceSchedulerWaits.begin("sqlite_capacity_guardrail", func() { scheduler.stop() }) {
 		return
 	}
-	globalSQLiteCapacityGuardrailScheduler = scheduler
 	go func() {
 		defer serviceSchedulerWaits.finish("sqlite_capacity_guardrail")
 		scheduler.run()

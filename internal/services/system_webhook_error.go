@@ -23,7 +23,7 @@ const (
 	webhookDispatchErrorKindConfigWebhookURL          webhookDispatchErrorKind = "config_webhook_url"
 	webhookDispatchErrorKindConfigDiscordAPIBase      webhookDispatchErrorKind = "config_discord_api_base"
 	webhookDispatchErrorKindConfigBarkTarget          webhookDispatchErrorKind = "config_bark_target"
-	webhookDispatchErrorKindConfigMatrixCredentials   webhookDispatchErrorKind = "config_matrix_credentials"
+	webhookDispatchErrorKindConfigMatrixCredentials   webhookDispatchErrorKind = "config_matrix_credentials" // #nosec G101 -- error kind label, not a credential.
 	webhookDispatchErrorKindConfigUnsupportedProvider webhookDispatchErrorKind = "config_unsupported_provider"
 	webhookDispatchErrorKindConfigRequestBuild        webhookDispatchErrorKind = "config_request_build"
 	webhookDispatchErrorKindTargetInvalidURL          webhookDispatchErrorKind = "target_invalid_url"

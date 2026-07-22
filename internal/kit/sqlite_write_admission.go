@@ -74,7 +74,7 @@ func RecordSQLiteWriteAdmissionTransaction(operation string, duration time.Durat
 	operation = normalizeSQLiteWriteAdmissionOperation(operation)
 	sqliteWriteAdmissionStats.Lock()
 	stats := sqliteWriteAdmissionStats.operations[operation]
-	stats.TransactionDurationUS += uint64(duration.Microseconds())
+	stats.TransactionDurationUS += sqliteWriteAdmissionMicroseconds(duration)
 	sqliteWriteAdmissionStats.operations[operation] = stats
 	sqliteWriteAdmissionStats.Unlock()
 }
@@ -105,8 +105,15 @@ func recordSQLiteWriteAdmissionReject(operation string) {
 
 func recordSQLiteWriteAdmissionHold(operation string, duration time.Duration) {
 	updateSQLiteWriteAdmissionStats(operation, func(stats *SQLiteWriteAdmissionOperationStats) {
-		stats.HoldDurationUS += uint64(duration.Microseconds())
+		stats.HoldDurationUS += sqliteWriteAdmissionMicroseconds(duration)
 	})
+}
+
+func sqliteWriteAdmissionMicroseconds(duration time.Duration) uint64 {
+	if duration <= 0 {
+		return 0
+	}
+	return uint64(duration.Microseconds()) // #nosec G115 -- non-positive durations return above.
 }
 
 func updateSQLiteWriteAdmissionStats(operation string, update func(*SQLiteWriteAdmissionOperationStats)) {

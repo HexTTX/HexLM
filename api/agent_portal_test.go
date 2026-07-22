@@ -16,7 +16,7 @@ func TestGetAgentAppsRejectsAggregateQueryFailure(t *testing.T) {
 
 	require.NoError(t, env.db.Callback().Row().Before("gorm:row").Register("agent-apps-license-user-query-failure", func(tx *gorm.DB) {
 		if tx.Statement.Schema != nil && tx.Statement.Schema.Table == "license_users" {
-			tx.AddError(errors.New("license user aggregate unavailable"))
+			_ = tx.AddError(errors.New("license user aggregate unavailable"))
 		}
 	}))
 
@@ -35,7 +35,7 @@ func TestGetAgentDashboardStatsRejectsAggregateQueryFailure(t *testing.T) {
 
 	require.NoError(t, env.db.Callback().Query().Before("gorm:query").Register("agent-dashboard-order-query-failure", func(tx *gorm.DB) {
 		if tx.Statement.Schema != nil && tx.Statement.Schema.Table == "supply_orders" {
-			tx.AddError(errors.New("supply order aggregate unavailable"))
+			_ = tx.AddError(errors.New("supply order aggregate unavailable"))
 		}
 	}))
 

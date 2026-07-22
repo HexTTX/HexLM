@@ -2641,7 +2641,7 @@ func (s *ClientAuthService) lockLoginSessionUser(tx *gorm.DB, appID, userID stri
 	if tx == nil || user == nil || appID == "" || userID == "" {
 		return gorm.ErrInvalidData
 	}
-	if tx.Dialector.Name() == "sqlite" {
+	if tx.Name() == "sqlite" {
 		// SQLite has no row-level FOR UPDATE; the existing write-admission gate serializes production login mutations.
 		return tx.Raw("SELECT "+accountLoginFinalizeStateSelectColumns+" FROM license_users WHERE user_id = ? AND app_id = ? AND deleted_at IS NULL LIMIT 1", userID, appID).
 			Row().Scan(

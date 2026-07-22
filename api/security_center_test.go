@@ -109,7 +109,7 @@ func TestUpdateSecurityCenterRollsBackConfigBatchAndSkipsAuditOnWriteFailure(t *
 	require.NoError(t, db.Callback().Create().Before("gorm:create").Register(callbackName, func(tx *gorm.DB) {
 		cfg, ok := tx.Statement.Dest.(*models.SystemConfig)
 		if ok && cfg.Key == models.ConfigLoginCaptchaLockEnabled {
-			tx.AddError(injected)
+			_ = tx.AddError(injected)
 		}
 	}))
 	t.Cleanup(func() {

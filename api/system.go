@@ -323,16 +323,6 @@ func getAPIStatus(latency int) string {
 	return "operational"
 }
 
-// getServiceStatusByLatency 根据延迟判断服务状态
-func getServiceStatusByLatency(latency, warnThreshold, errorThreshold int) string {
-	if latency >= errorThreshold {
-		return "degraded"
-	} else if latency >= warnThreshold {
-		return "degraded"
-	}
-	return "operational"
-}
-
 // getSystemMetrics 获取系统指标
 func getSystemMetrics() []SystemMetric {
 	metrics := []SystemMetric{}

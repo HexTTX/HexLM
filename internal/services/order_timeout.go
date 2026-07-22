@@ -42,9 +42,6 @@ func NewOrderTimeoutService(db ...*gorm.DB) *OrderTimeoutService {
 	return &OrderTimeoutService{db: selectServiceDB(db...)}
 }
 
-// globalOrderScheduler 全局订单超时调度器
-var globalOrderScheduler *OrderTimeoutScheduler
-
 // StartOrderTimeoutScheduler 启动订单超时调度器
 func StartOrderTimeoutScheduler() {
 	scheduler := &OrderTimeoutScheduler{
@@ -55,8 +52,6 @@ func StartOrderTimeoutScheduler() {
 		kit.SugaredLogger.Warn("order timeout scheduler already running")
 		return
 	}
-	globalOrderScheduler = scheduler
-
 	go func() {
 		defer serviceSchedulerWaits.finish("order_timeout")
 		scheduler.run()
@@ -103,15 +98,6 @@ func (s *OrderTimeoutScheduler) run() {
 		case <-s.stopChan:
 			return
 		}
-	}
-}
-
-// stop 停止调度器
-func (s *OrderTimeoutScheduler) stop() {
-	select {
-	case <-s.stopChan:
-	default:
-		close(s.stopChan)
 	}
 }
 

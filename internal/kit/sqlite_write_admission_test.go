@@ -73,6 +73,18 @@ func TestSQLiteWriteAdmissionStatsPreserveMicrosecondDurations(t *testing.T) {
 	require.EqualValues(t, 65, operation.TransactionDurationUS)
 }
 
+func TestSQLiteWriteAdmissionStatsIgnoreNegativeDurations(t *testing.T) {
+	resetSQLiteWriteAdmissionStatsForTest()
+	t.Cleanup(resetSQLiteWriteAdmissionStatsForTest)
+
+	recordSQLiteWriteAdmissionHold(SQLiteWriteAdmissionOperationClientAccountFinalize, -time.Microsecond)
+	RecordSQLiteWriteAdmissionTransaction(SQLiteWriteAdmissionOperationClientAccountFinalize, -time.Microsecond)
+
+	operation := GetSQLiteWriteAdmissionStats().Operations[SQLiteWriteAdmissionOperationClientAccountFinalize]
+	require.Zero(t, operation.HoldDurationUS)
+	require.Zero(t, operation.TransactionDurationUS)
+}
+
 func TestSQLiteWriteAdmissionStatsRecognizeUsageSettlementOperation(t *testing.T) {
 	oldConfig := config.ConfigData
 	oldAdmission := sqliteWriteAdmission

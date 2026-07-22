@@ -2373,7 +2373,9 @@ func TestClientAuthServiceConsumeVerificationCodeRejectsCompetingCredentialClaim
 		claimErr = tx.Session(&gorm.Session{NewDB: true}).
 			Exec("UPDATE verification_codes SET used = ?, used_at = ? WHERE id = ?", true, now, verificationCode.ID).Error
 	}))
-	t.Cleanup(func() { db.Callback().Update().Remove(callbackName) })
+	t.Cleanup(func() {
+		require.NoError(t, db.Callback().Update().Remove(callbackName))
+	})
 
 	err = service.ConsumeVerificationCode(ConsumeVerificationCodeInput{
 		AppID:    verificationCode.AppID,
@@ -3255,7 +3257,7 @@ func TestClientAuthServiceFinalizeAccountLoginRollsBackWhenSessionCreationFails(
 	createErr := errors.New("injected session create failure")
 	require.NoError(t, db.Callback().Create().Before("gorm:create").Register("test:account-login-session-create-failure", func(tx *gorm.DB) {
 		if _, ok := tx.Statement.Model.(*models.Session); ok {
-			tx.AddError(createErr)
+			_ = tx.AddError(createErr)
 		}
 	}))
 
@@ -3307,7 +3309,7 @@ func TestClientAuthServiceFinalizeAccountLoginFailsWhenSessionPolicyUpdateFails(
 	const callbackName = "test:account-login-session-policy-update-failure"
 	require.NoError(t, db.Callback().Update().Before("gorm:update").Register(callbackName, func(tx *gorm.DB) {
 		if tx.Statement.Table == (&models.Session{}).TableName() {
-			tx.AddError(policyErr)
+			_ = tx.AddError(policyErr)
 		}
 	}))
 	t.Cleanup(func() {
@@ -4110,7 +4112,7 @@ func TestSEC016CreateCardLoginSessionRollsBackPolicyWhenSessionCreationFails(t *
 	callbackName := "test:sec016-card-session-create-failure"
 	require.NoError(t, db.Callback().Create().Before("gorm:create").Register(callbackName, func(tx *gorm.DB) {
 		if _, ok := tx.Statement.Model.(*models.Session); ok {
-			tx.AddError(createErr)
+			_ = tx.AddError(createErr)
 		}
 	}))
 	t.Cleanup(func() {

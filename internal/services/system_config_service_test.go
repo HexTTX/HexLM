@@ -99,7 +99,7 @@ func TestSystemConfigServiceSaveCategoryConfigsRollsBackOnSecondWriteFailure(t *
 		}
 		createCount++
 		if createCount == 2 {
-			tx.AddError(injected)
+			_ = tx.AddError(injected)
 		}
 	}))
 	t.Cleanup(func() {

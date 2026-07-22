@@ -94,7 +94,7 @@ func TestSecurityCenterServiceSaveConfigsRollsBackOnMiddleWriteFailure(t *testin
 	require.NoError(t, serviceDB.Callback().Create().Before("gorm:create").Register(callbackName, func(tx *gorm.DB) {
 		cfg, ok := tx.Statement.Dest.(*models.SystemConfig)
 		if ok && cfg.Key == models.ConfigLoginCaptchaLockEnabled {
-			tx.AddError(injected)
+			_ = tx.AddError(injected)
 		}
 	}))
 	t.Cleanup(func() {

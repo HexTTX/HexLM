@@ -42,9 +42,6 @@ func NewRefundRetryService(db ...*gorm.DB) *RefundRetryService {
 	return &RefundRetryService{db: selectServiceDB(db...)}
 }
 
-// globalRefundScheduler 全局退款重试调度器
-var globalRefundScheduler *RefundRetryScheduler
-
 // StartRefundRetryScheduler 启动退款重试调度器
 func StartRefundRetryScheduler() {
 	scheduler := &RefundRetryScheduler{
@@ -55,8 +52,6 @@ func StartRefundRetryScheduler() {
 		kit.SugaredLogger.Warn("refund retry scheduler already running")
 		return
 	}
-	globalRefundScheduler = scheduler
-
 	go func() {
 		defer serviceSchedulerWaits.finish("refund_retry")
 		scheduler.run()

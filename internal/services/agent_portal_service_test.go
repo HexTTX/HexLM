@@ -127,7 +127,7 @@ func TestAgentPortalServiceBuildAppSummariesReturnsErrorWhenAggregateQueryFails(
 
 	require.NoError(t, db.Callback().Row().Before("gorm:row").Register("agent-summary-license-user-query-failure", func(tx *gorm.DB) {
 		if tx.Statement.Schema != nil && tx.Statement.Schema.Table == "license_users" {
-			tx.AddError(errors.New("license user aggregate unavailable"))
+			_ = tx.AddError(errors.New("license user aggregate unavailable"))
 		}
 	}))
 

@@ -182,7 +182,7 @@ func TestAPI002AdministrativeWriteFailureReturns500WithoutSuccessAudit(t *testin
 			test.seed(t, db)
 			require.NoError(t, test.register(db, test.callback, func(tx *gorm.DB) {
 				if tx.Statement.Schema != nil && tx.Statement.Schema.Table == test.table {
-					tx.AddError(errors.New("forced administrative write failure"))
+					_ = tx.AddError(errors.New("forced administrative write failure"))
 				}
 			}))
 

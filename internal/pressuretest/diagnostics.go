@@ -16,8 +16,9 @@ import (
 )
 
 const (
-	diagnosticsLoopbackAddress = "127.0.0.1:6061"
-	diagnosticsTokenHeader     = "X-Pressure-Diagnostic-Token"
+	diagnosticsLoopbackAddress   = "127.0.0.1:6061"
+	diagnosticsTokenHeader       = "X-Pressure-Diagnostic-Token" // #nosec G101 -- header name, not a credential.
+	diagnosticsReadHeaderTimeout = 5 * time.Second
 )
 
 // RuntimeDiagnosticsSnapshot contains only bounded in-process counters.
@@ -63,7 +64,10 @@ func startDiagnosticsServer(token string, dependencies diagnosticsServerDependen
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/snapshot", server.snapshot)
-	server.server = &http.Server{Handler: mux}
+	server.server = &http.Server{
+		Handler:           mux,
+		ReadHeaderTimeout: diagnosticsReadHeaderTimeout,
+	}
 	go func() {
 		err := server.server.Serve(listener)
 		if err != nil && !errors.Is(err, http.ErrServerClosed) {

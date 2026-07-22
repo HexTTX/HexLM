@@ -27,3 +27,8 @@ ff695b852f08b9f4c835f015f56ae05097186bd1:config/config_test.go:generic-api-key:7
 8a1573b1fd6243e3e1b49d37a5e9293a68752b19:internal/bootstrap/security_diagnostics.go:generic-api-key:27
 8a1573b1fd6243e3e1b49d37a5e9293a68752b19:internal/middleware/client.go:generic-api-key:726
 8a1573b1fd6243e3e1b49d37a5e9293a68752b19:internal/middleware/client.go:generic-api-key:788
+# Historical test-only JWT and reset-flow fixture values.
+3915219670dfad390275484e5dd837f6ed100a76:api/app_identifier_immutability_test.go:generic-api-key:59
+ad84643d2de0a05a2f669fd28fb1f4fa9f46a301:internal/kit/jwt_test.go:generic-api-key:388
+33b1822e77cdb39f6be5f595e8b45b03f7056fe3:internal/services/client_auth_service_test.go:generic-api-key:1702
+33b1822e77cdb39f6be5f595e8b45b03f7056fe3:internal/services/client_auth_service_test.go:generic-api-key:1760

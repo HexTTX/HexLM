@@ -177,7 +177,7 @@ func TestDashboardServiceGetDashboardStatsV2ReturnsErrorWhenAggregateQueryFails(
 
 	require.NoError(t, db.Callback().Query().Before("gorm:query").Register("dashboard-v2-license-user-query-failure", func(tx *gorm.DB) {
 		if tx.Statement.Schema != nil && tx.Statement.Schema.Table == "license_users" {
-			tx.AddError(errors.New("license user aggregate unavailable"))
+			_ = tx.AddError(errors.New("license user aggregate unavailable"))
 		}
 	}))
 
@@ -222,7 +222,7 @@ func TestDashboardServiceGetFinanceStatsReturnsErrorWhenAggregateQueryFails(t *t
 
 	require.NoError(t, db.Callback().Row().Before("gorm:row").Register("dashboard-finance-order-query-failure", func(tx *gorm.DB) {
 		if tx.Statement.Schema != nil && tx.Statement.Schema.Table == "orders" {
-			tx.AddError(errors.New("order aggregate unavailable"))
+			_ = tx.AddError(errors.New("order aggregate unavailable"))
 		}
 	}))
 

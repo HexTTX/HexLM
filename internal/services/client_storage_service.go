@@ -158,7 +158,7 @@ func (s *ClientStorageService) Delete(appID, licenseUserID, key string) error {
 }
 
 func (s *ClientStorageService) withWriteTransaction(appID, licenseUserID string, operation func(*gorm.DB) error) error {
-	if s.db.Dialector.Name() == "sqlite" {
+	if s.db.Name() == "sqlite" {
 		return s.withSQLiteImmediateTransaction(operation)
 	}
 

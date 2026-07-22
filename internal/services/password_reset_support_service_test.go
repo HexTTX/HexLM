@@ -190,7 +190,9 @@ func TestPasswordResetSupportServiceVerifyCodeRejectsCompetingCredentialClaim(t 
 			claimed = true
 			claimErr = tx.Session(&gorm.Session{NewDB: true}).Exec("UPDATE email_logs SET verify_code = '', verify_code_salt = '' WHERE log_id = ?", emailLog.LogID).Error
 		}))
-		t.Cleanup(func() { db.Callback().Update().Remove(callbackName) })
+		t.Cleanup(func() {
+			require.NoError(t, db.Callback().Update().Remove(callbackName))
+		})
 
 		ok, err := service.VerifyEmailCode(emailLog.ToUserID, emailLog.ToEmail, "111111", now)
 		require.NoError(t, claimErr)
@@ -226,7 +228,9 @@ func TestPasswordResetSupportServiceVerifyCodeRejectsCompetingCredentialClaim(t 
 			claimed = true
 			claimErr = tx.Session(&gorm.Session{NewDB: true}).Exec("UPDATE sms_logs SET verify_code = '', verify_code_salt = '' WHERE log_id = ?", smsLog.LogID).Error
 		}))
-		t.Cleanup(func() { db.Callback().Update().Remove(callbackName) })
+		t.Cleanup(func() {
+			require.NoError(t, db.Callback().Update().Remove(callbackName))
+		})
 
 		ok, err := service.VerifySMSCode(smsLog.ToUserID, smsLog.ToPhone, "222222", now)
 		require.NoError(t, claimErr)

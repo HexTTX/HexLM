@@ -165,7 +165,7 @@ func TestErrorCodeMappingServiceBatchSaveMappingsRollsBackOnWriteFailure(t *test
 		}
 		createCount++
 		if createCount == 2 {
-			tx.AddError(errors.New("forced error-code mapping create failure"))
+			_ = tx.AddError(errors.New("forced error-code mapping create failure"))
 		}
 	}))
 	t.Cleanup(func() {

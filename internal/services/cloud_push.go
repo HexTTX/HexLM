@@ -39,8 +39,6 @@ func NewCloudPushDispatchService(db ...*gorm.DB) *CloudPushDispatchService {
 	return &CloudPushDispatchService{db: selectServiceDB(db...)}
 }
 
-var globalCloudPushScheduler *CloudPushScheduler
-
 func StartCloudPushScheduler() {
 	scheduler := &CloudPushScheduler{
 		ticker:   time.NewTicker(CloudPushCheckInterval),
@@ -50,8 +48,6 @@ func StartCloudPushScheduler() {
 		kit.SugaredLogger.Warn("cloud push scheduler already running")
 		return
 	}
-	globalCloudPushScheduler = scheduler
-
 	go func() {
 		defer serviceSchedulerWaits.finish("cloud_push")
 		scheduler.run()

@@ -149,7 +149,7 @@ func TestClientLoginRollsBackChallengeAndAutoRebindWhenFinalizationFails(t *test
 	const callbackName = "test:client-login-session-create-failure"
 	require.NoError(t, db.Callback().Create().Before("gorm:create").Register(callbackName, func(tx *gorm.DB) {
 		if _, ok := tx.Statement.Model.(*models.Session); ok {
-			tx.AddError(createErr)
+			_ = tx.AddError(createErr)
 		}
 	}))
 	t.Cleanup(func() {
