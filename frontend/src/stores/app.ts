@@ -15,6 +15,7 @@ export const useAppStore = defineStore('app', () => {
     const currentAppId = ref<string | null>(null);
     const loading = ref(false);
     const loadedForCacheKey = ref('');
+    let appsRequestGeneration = 0;
 
     // 安装状态缓存
     const installed = ref<boolean | null>(null);
@@ -26,6 +27,7 @@ export const useAppStore = defineStore('app', () => {
     };
 
     const reset = () => {
+        appsRequestGeneration += 1;
         apps.value = [];
         currentAppId.value = null;
         loading.value = false;
@@ -66,34 +68,34 @@ export const useAppStore = defineStore('app', () => {
         }
     };
 
-    const fetchApps = async () => {
+    const isCurrentAppsRequest = (requestGeneration: number, cacheKey: string) => {
+        return requestGeneration === appsRequestGeneration && cacheKey === getAppsCacheKey();
+    };
+
+    const loadApps = async (forceRefresh: boolean) => {
         const cacheKey = getAppsCacheKey();
-        if (apps.value.length > 0 && loadedForCacheKey.value === cacheKey) return;
+        if (!forceRefresh && apps.value.length > 0 && loadedForCacheKey.value === cacheKey) return;
+        const requestGeneration = ++appsRequestGeneration;
         loading.value = true;
         try {
             const res = await api.get(getAppsEndpoint());
+            if (!isCurrentAppsRequest(requestGeneration, cacheKey)) return;
             applyApps(res.data || []);
             loadedForCacheKey.value = cacheKey;
         } catch (error) {
-            console.error('Failed to fetch apps', error);
+            if (isCurrentAppsRequest(requestGeneration, cacheKey)) {
+                console.error('Failed to fetch apps', error);
+            }
         } finally {
-            loading.value = false;
+            if (isCurrentAppsRequest(requestGeneration, cacheKey)) {
+                loading.value = false;
+            }
         }
     };
 
-    const refreshApps = async () => {
-        const cacheKey = getAppsCacheKey();
-        loading.value = true;
-        try {
-            const res = await api.get(getAppsEndpoint());
-            applyApps(res.data || []);
-            loadedForCacheKey.value = cacheKey;
-        } catch (error) {
-            console.error('Failed to refresh apps', error);
-        } finally {
-            loading.value = false;
-        }
-    };
+    const fetchApps = () => loadApps(false);
+
+    const refreshApps = () => loadApps(true);
 
     // 删除应用后调用
     const removeApp = (appId: string) => {

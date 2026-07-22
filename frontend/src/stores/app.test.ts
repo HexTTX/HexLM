@@ -101,6 +101,30 @@ describe('useAppStore', () => {
     expect(store.installed).toBeNull()
   })
 
+  it('discards an app response from a session reset before another user logs in', async () => {
+    const userStore = useUserStore()
+    userStore.setLogin('account-a-token', { username: 'account-a', role: 'admin' })
+    let resolveAccountA!: (value: { data: App[] }) => void
+    mockedApiGet.mockReturnValueOnce(new Promise(resolve => {
+      resolveAccountA = resolve
+    }))
+    mockedApiGet.mockResolvedValueOnce({ data: [activeApp] })
+    const store = useAppStore()
+
+    const accountARequest = store.fetchApps()
+    store.reset()
+    userStore.logout()
+    userStore.setLogin('account-b-token', { username: 'account-b', role: 'admin' })
+    await store.fetchApps()
+
+    resolveAccountA({ data: [maintenanceApp] })
+    await accountARequest
+
+    expect(store.apps).toEqual([activeApp])
+    expect(store.currentAppId).toBe(activeApp.app_id)
+    expect(store.loading).toBe(false)
+  })
+
   it('checks install status once and reuses cached value', async () => {
     mockedPublicApiGet.mockResolvedValue({ data: { installed: false } })
     const store = useAppStore()
