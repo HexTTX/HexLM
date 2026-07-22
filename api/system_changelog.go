@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"hexlm/config"
 	"hexlm/database/models"
 	"net/http"
@@ -9,6 +10,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -21,6 +23,11 @@ type changelogFileItem struct {
 	Tag     string              `json:"tag,omitempty"`
 	Changes []models.ChangeItem `json:"changes"`
 }
+
+var (
+	changelogFileMu           sync.Mutex
+	errChangelogVersionExists = errors.New("changelog version already exists")
+)
 
 // GetChangelogFilePath 返回更新日志文件路径
 func GetChangelogFilePath() string {
@@ -69,6 +76,34 @@ func loadChangelogFileItems() ([]changelogFileItem, error) {
 	return migrateChangelogFileItemsFromDB()
 }
 
+func readChangelogFileItems() ([]changelogFileItem, error) {
+	changelogFileMu.Lock()
+	defer changelogFileMu.Unlock()
+
+	return loadChangelogFileItems()
+}
+
+func modifyChangelogFileItems(modify func([]changelogFileItem) ([]changelogFileItem, error)) ([]changelogFileItem, error) {
+	changelogFileMu.Lock()
+	defer changelogFileMu.Unlock()
+
+	items, err := loadChangelogFileItems()
+	if err != nil {
+		return nil, err
+	}
+
+	items, err = modify(items)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := writeChangelogFileItems(items); err != nil {
+		return nil, err
+	}
+
+	return items, nil
+}
+
 func migrateChangelogFileItemsFromDB() ([]changelogFileItem, error) {
 	legacyItems, err := serviceProvider().SystemChangelog().LoadLegacyDBItems()
 	if err != nil {
@@ -106,7 +141,34 @@ func writeChangelogFileItems(items []changelogFileItem) error {
 	}
 
 	data = append(data, '\n')
-	return os.WriteFile(GetChangelogFilePath(), data, 0600)
+	tempFile, err := os.CreateTemp(config.GetDataDir(), ".changelogs-*.tmp")
+	if err != nil {
+		return err
+	}
+	tempPath := tempFile.Name()
+	closed := false
+	defer func() {
+		if !closed {
+			_ = tempFile.Close()
+		}
+		_ = os.Remove(tempPath)
+	}()
+
+	if err := tempFile.Chmod(0600); err != nil {
+		return err
+	}
+	if _, err := tempFile.Write(data); err != nil {
+		return err
+	}
+	if err := tempFile.Sync(); err != nil {
+		return err
+	}
+	if err := tempFile.Close(); err != nil {
+		return err
+	}
+	closed = true
+
+	return os.Rename(tempPath, GetChangelogFilePath())
 }
 
 func normalizeChangelogLatestTag(items []changelogFileItem) {
@@ -140,7 +202,7 @@ func paginateChangelogItems(items []changelogFileItem, page, pageSize int) []cha
 
 // GetSystemChangelog 获取系统更新日志
 func GetSystemChangelog(c *gin.Context) {
-	items, err := loadChangelogFileItems()
+	items, err := readChangelogFileItems()
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "获取更新日志失败"})
 		return
@@ -179,19 +241,6 @@ func CreateChangelog(c *gin.Context) {
 		return
 	}
 
-	items, err := loadChangelogFileItems()
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "创建失败: 读取更新日志文件失败"})
-		return
-	}
-
-	for _, item := range items {
-		if item.Version == req.Version {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "版本号已存在"})
-			return
-		}
-	}
-
 	newItem := changelogFileItem{
 		ID:      uuid.NewString(),
 		Version: req.Version,
@@ -200,9 +249,21 @@ func CreateChangelog(c *gin.Context) {
 		Changes: req.Changes,
 	}
 
-	items = append([]changelogFileItem{newItem}, items...)
-	if err := writeChangelogFileItems(items); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "创建失败: 写入更新日志文件失败"})
+	_, err := modifyChangelogFileItems(func(items []changelogFileItem) ([]changelogFileItem, error) {
+		for _, item := range items {
+			if item.Version == req.Version {
+				return nil, errChangelogVersionExists
+			}
+		}
+
+		return append([]changelogFileItem{newItem}, items...), nil
+	})
+	if errors.Is(err, errChangelogVersionExists) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "版本号已存在"})
+		return
+	}
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "创建失败: 读写更新日志文件失败"})
 		return
 	}
 
@@ -227,24 +288,21 @@ func DeleteChangelog(c *gin.Context) {
 	}
 
 	id := c.Param("id")
-	items, err := loadChangelogFileItems()
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "删除失败: 读取更新日志文件失败"})
-		return
-	}
-
-	filtered := make([]changelogFileItem, 0, len(items))
 	deletedVersion := ""
-	for _, item := range items {
-		if item.ID != id {
-			filtered = append(filtered, item)
-		} else {
-			deletedVersion = item.Version
+	_, err := modifyChangelogFileItems(func(items []changelogFileItem) ([]changelogFileItem, error) {
+		filtered := make([]changelogFileItem, 0, len(items))
+		for _, item := range items {
+			if item.ID != id {
+				filtered = append(filtered, item)
+			} else {
+				deletedVersion = item.Version
+			}
 		}
-	}
 
-	if err := writeChangelogFileItems(filtered); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "删除失败: 写入更新日志文件失败"})
+		return filtered, nil
+	})
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "删除失败: 读写更新日志文件失败"})
 		return
 	}
 

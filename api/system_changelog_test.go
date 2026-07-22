@@ -1,7 +1,12 @@
 package api
 
 import (
+	"path/filepath"
+	"sync"
 	"testing"
+
+	"hexlm/config"
+	"hexlm/database/models"
 
 	"github.com/stretchr/testify/require"
 )
@@ -18,4 +23,73 @@ func TestNormalizeChangelogLatestTagKeepsOnlyFirstLatest(t *testing.T) {
 	require.Equal(t, "latest", items[0].Tag)
 	require.Equal(t, "stable", items[1].Tag)
 	require.Equal(t, "beta", items[2].Tag)
+}
+
+func setupChangelogFileTestEnv(t *testing.T) {
+	t.Helper()
+
+	oldConfig := config.ConfigData
+	oldConfigPath := config.ConfigPath
+	tempDir := t.TempDir()
+	config.ConfigPath = filepath.Join(tempDir, "config.yaml")
+	config.ConfigData = config.DefaultConfig()
+	config.ConfigData.Database.Path = filepath.Join(tempDir, "data", "test.db")
+
+	t.Cleanup(func() {
+		config.ConfigData = oldConfig
+		config.ConfigPath = oldConfigPath
+	})
+}
+
+func TestModifyChangelogFileItemsSerializesConcurrentMutations(t *testing.T) {
+	setupChangelogFileTestEnv(t)
+	require.NoError(t, writeChangelogFileItems([]changelogFileItem{}))
+
+	firstEntered := make(chan struct{})
+	releaseFirst := make(chan struct{})
+	firstDone := make(chan error, 1)
+	secondDone := make(chan error, 1)
+	var start sync.WaitGroup
+	start.Add(2)
+
+	go func() {
+		start.Done()
+		_, err := modifyChangelogFileItems(func(items []changelogFileItem) ([]changelogFileItem, error) {
+			close(firstEntered)
+			<-releaseFirst
+			return append(items, changelogFileItem{
+				Version: "1.0.0",
+				Changes: []models.ChangeItem{{Type: "fix", Desc: "first"}},
+			}), nil
+		})
+		firstDone <- err
+	}()
+
+	<-firstEntered
+	go func() {
+		start.Done()
+		_, err := modifyChangelogFileItems(func(items []changelogFileItem) ([]changelogFileItem, error) {
+			return append(items, changelogFileItem{
+				Version: "2.0.0",
+				Changes: []models.ChangeItem{{Type: "fix", Desc: "second"}},
+			}), nil
+		})
+		secondDone <- err
+	}()
+	start.Wait()
+
+	select {
+	case err := <-secondDone:
+		t.Fatalf("second mutation completed while the first held the changelog lock: %v", err)
+	default:
+	}
+
+	close(releaseFirst)
+	require.NoError(t, <-firstDone)
+	require.NoError(t, <-secondDone)
+
+	items, err := loadChangelogFileItems()
+	require.NoError(t, err)
+	require.Len(t, items, 2)
+	require.ElementsMatch(t, []string{"1.0.0", "2.0.0"}, []string{items[0].Version, items[1].Version})
 }
