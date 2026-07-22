@@ -220,6 +220,53 @@ func TestSQLiteQueue_EnqueueAndProcess(t *testing.T) {
 	mu.Unlock()
 }
 
+func TestSQLiteQueue_ProcessOneClaimsPendingTaskOnce(t *testing.T) {
+	db := setupSQLiteDB(t)
+	q := NewSQLiteQueue(db, time.Minute)
+	record := models.QueueTask{
+		ID:        "sqlite-claim-once",
+		Type:      "test",
+		Status:    string(TaskStatusPending),
+		MaxRetry:  0,
+		CreatedAt: time.Now(),
+		UpdatedAt: time.Now(),
+	}
+	if err := db.Create(&record).Error; err != nil {
+		t.Fatalf("create queue task: %v", err)
+	}
+
+	firstRead, err := q.fetchPending()
+	if err != nil {
+		t.Fatalf("first pending read: %v", err)
+	}
+	secondRead, err := q.fetchPending()
+	if err != nil {
+		t.Fatalf("second pending read: %v", err)
+	}
+	if len(firstRead) != 1 || len(secondRead) != 1 {
+		t.Fatalf("expected both reads to see one pending task, got %d and %d", len(firstRead), len(secondRead))
+	}
+
+	var handled int32
+	handler := func(Task) error {
+		atomic.AddInt32(&handled, 1)
+		return nil
+	}
+	q.processOne(firstRead[0], handler)
+	q.processOne(secondRead[0], handler)
+
+	if got := atomic.LoadInt32(&handled); got != 1 {
+		t.Fatalf("expected exactly one handler execution, got %d", got)
+	}
+	var stored models.QueueTask
+	if err := db.Where("id = ?", record.ID).First(&stored).Error; err != nil {
+		t.Fatalf("load queue task: %v", err)
+	}
+	if stored.Status != string(TaskStatusDone) {
+		t.Fatalf("expected done task, got %s", stored.Status)
+	}
+}
+
 func TestSQLiteQueue_Persistence(t *testing.T) {
 	db := setupSQLiteDB(t)
 	q := NewSQLiteQueue(db, 50*time.Millisecond)

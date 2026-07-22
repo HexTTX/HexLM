@@ -156,12 +156,17 @@ func (q *SQLiteQueue) processOne(record models.QueueTask, handler func(Task) err
 	}
 	now := time.Now()
 
-	// 标记 processing
-	if err := q.db.Model(&record).Updates(map[string]interface{}{
+	// Claim only a task that is still pending. Other workers may have read the
+	// same record before this update, but only one may run its handler.
+	claim := q.db.Model(&models.QueueTask{}).Where("id = ? AND status = ?", record.ID, string(TaskStatusPending)).Updates(map[string]interface{}{
 		"status":     string(TaskStatusProcessing),
 		"updated_at": now,
-	}).Error; err != nil {
-		log.Printf("[queue] mark processing %s: %v", record.ID, err)
+	})
+	if claim.Error != nil {
+		log.Printf("[queue] mark processing %s: %v", record.ID, claim.Error)
+		return
+	}
+	if claim.RowsAffected == 0 {
 		return
 	}
 
