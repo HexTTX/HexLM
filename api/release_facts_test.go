@@ -91,6 +91,16 @@ func TestReleaseFactsStayInSync(t *testing.T) {
 	}
 }
 
+func TestReleasePreflightRunsFrontendTestsSerially(t *testing.T) {
+	root := releaseFactsRepoRoot(t)
+	makefile := readReleaseText(t, filepath.Join(root, "Makefile"))
+	const frontendTestTarget = "test-frontend:\n\tcd frontend && npm run test -- --run --maxWorkers=1 --no-file-parallelism"
+
+	if !strings.Contains(makefile, frontendTestTarget) {
+		t.Fatalf("Makefile test-frontend target must use the stable serial Vitest mode: %q", frontendTestTarget)
+	}
+}
+
 func TestReadOptionalReleaseTextAllowsMissingFile(t *testing.T) {
 	content, ok := readOptionalReleaseText(t, filepath.Join(t.TempDir(), "missing.md"))
 	if ok {

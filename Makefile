@@ -35,7 +35,7 @@ test-backend: frontend
 	go test ./...
 
 test-frontend:
-	cd frontend && npm run test -- --run
+	cd frontend && npm run test -- --run --maxWorkers=1 --no-file-parallelism
 
 test-release-facts:
 	go test ./api -run TestReleaseFactsStayInSync -count=1
