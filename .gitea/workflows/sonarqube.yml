@@ -8,6 +8,10 @@ on:
     types: [opened, synchronize, reopened]
   workflow_dispatch:
 
+concurrency:
+  group: sonarqube-analysis
+  cancel-in-progress: false
+
 jobs:
   sonar-scan:
     name: Code Quality
@@ -25,9 +29,132 @@ jobs:
           npm ci
           npm run build
 
+      - name: Configure SonarQube controller
+        shell: bash
+        env:
+          SONAR_CONTROL_SSH_KEY: ${{ secrets.SONAR_CONTROL_SSH_KEY }}
+          SONAR_CONTROL_KNOWN_HOSTS: ${{ secrets.SONAR_CONTROL_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          control_dir="${RUNNER_TEMP:?RUNNER_TEMP is required}/sonar-control"
+          umask 077
+          mkdir -p "$control_dir"
+          printf '%s' "$SONAR_CONTROL_SSH_KEY" > "$control_dir/id_ed25519"
+          printf '%s' "$SONAR_CONTROL_KNOWN_HOSTS" > "$control_dir/known_hosts"
+          chmod 0600 "$control_dir/id_ed25519" "$control_dir/known_hosts"
+
+      - name: Start SonarQube
+        shell: bash
+        env:
+          SONAR_CONTROL_HOST: ${{ secrets.SONAR_CONTROL_HOST }}
+          SONAR_CONTROL_PORT: ${{ secrets.SONAR_CONTROL_PORT }}
+        run: |
+          set -euo pipefail
+          control_dir="${RUNNER_TEMP:?RUNNER_TEMP is required}/sonar-control"
+          start_result="$(timeout 20s ssh \
+            -i "$control_dir/id_ed25519" \
+            -p "$SONAR_CONTROL_PORT" \
+            -o BatchMode=yes \
+            -o ClearAllForwardings=yes \
+            -o ForwardAgent=no \
+            -o GlobalKnownHostsFile=/dev/null \
+            -o IdentitiesOnly=yes \
+            -o KbdInteractiveAuthentication=no \
+            -o PasswordAuthentication=no \
+            -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="$control_dir/known_hosts" \
+            "sonar-control@$SONAR_CONTROL_HOST" start)"
+          case "$start_result" in
+            started)
+              touch "$control_dir/sonarqube-control-started"
+              ;;
+            already-running)
+              ;;
+            *)
+              printf 'Unexpected SonarQube start result: %s\n' "$start_result" >&2
+              exit 1
+              ;;
+          esac
+
+      - name: Wait for SonarQube health
+        shell: bash
+        env:
+          SONAR_CONTROL_HOST: ${{ secrets.SONAR_CONTROL_HOST }}
+          SONAR_CONTROL_PORT: ${{ secrets.SONAR_CONTROL_PORT }}
+        run: |
+          set -euo pipefail
+          control_dir="${RUNNER_TEMP:?RUNNER_TEMP is required}/sonar-control"
+          deadline=$((SECONDS + 480))
+          while [ "$SECONDS" -lt "$deadline" ]; do
+            remaining=$((deadline - SECONDS))
+            if [ "$remaining" -le 0 ]; then
+              break
+            fi
+            timeout_seconds=$((remaining < 20 ? remaining : 20))
+            if status="$(timeout "${timeout_seconds}s" ssh \
+              -i "$control_dir/id_ed25519" \
+              -p "$SONAR_CONTROL_PORT" \
+              -o BatchMode=yes \
+              -o ClearAllForwardings=yes \
+              -o ForwardAgent=no \
+              -o GlobalKnownHostsFile=/dev/null \
+              -o IdentitiesOnly=yes \
+              -o KbdInteractiveAuthentication=no \
+              -o PasswordAuthentication=no \
+              -o StrictHostKeyChecking=yes \
+              -o UserKnownHostsFile="$control_dir/known_hosts" \
+              "sonar-control@$SONAR_CONTROL_HOST" status)"; then
+              if [ "$status" = 'healthy' ]; then
+                exit 0
+              fi
+            else
+              status='unavailable'
+            fi
+            printf 'SonarQube status: %s\n' "$status"
+            sleep_seconds=$((deadline - SECONDS))
+            if [ "$sleep_seconds" -le 0 ]; then
+              break
+            fi
+            if [ "$sleep_seconds" -gt 5 ]; then
+              sleep_seconds=5
+            fi
+            sleep "$sleep_seconds"
+          done
+          printf '%s\n' 'SonarQube did not become healthy within eight minutes' >&2
+          exit 1
+
       - name: SonarQube scan
         shell: bash
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
           SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL }}
         run: sonar-scanner -Dsonar.projectKey=HexLM -Dsonar.sources=.
+
+      - name: Stop SonarQube started by this run
+        if: always()
+        shell: bash
+        env:
+          SONAR_CONTROL_HOST: ${{ secrets.SONAR_CONTROL_HOST }}
+          SONAR_CONTROL_PORT: ${{ secrets.SONAR_CONTROL_PORT }}
+        run: |
+          set -euo pipefail
+          control_dir="${RUNNER_TEMP:?RUNNER_TEMP is required}/sonar-control"
+          cleanup() {
+            rm -rf "$control_dir"
+          }
+          trap cleanup EXIT
+          if [ -f "$control_dir/sonarqube-control-started" ]; then
+            timeout 20s ssh \
+              -i "$control_dir/id_ed25519" \
+              -p "$SONAR_CONTROL_PORT" \
+              -o BatchMode=yes \
+              -o ClearAllForwardings=yes \
+              -o ForwardAgent=no \
+              -o GlobalKnownHostsFile=/dev/null \
+              -o IdentitiesOnly=yes \
+              -o KbdInteractiveAuthentication=no \
+              -o PasswordAuthentication=no \
+              -o StrictHostKeyChecking=yes \
+              -o UserKnownHostsFile="$control_dir/known_hosts" \
+              "sonar-control@$SONAR_CONTROL_HOST" stop
+          fi
