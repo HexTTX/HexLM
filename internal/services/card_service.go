@@ -17,6 +17,23 @@ import (
 
 var cardRandomReader io.Reader = rand.Reader
 
+// persistExpiredUnusedCard records an observed expiration without overwriting a concurrent card mutation.
+func persistExpiredUnusedCard(db *gorm.DB, card *models.Card, now time.Time) (bool, error) {
+	result := db.Model(&models.Card{}).
+		Where("card_id = ? AND status = ? AND expires_at IS NOT NULL AND expires_at < ?", card.CardID, models.CardStatusUnused, now).
+		Update("status", models.CardStatusExpired)
+	if result.Error != nil {
+		return false, result.Error
+	}
+	if result.RowsAffected == 0 {
+		return false, nil
+	}
+
+	card.Status = models.CardStatusExpired
+	invalidateClientQueryCardCache(card.AppID, card.Code)
+	return true, nil
+}
+
 // CardService 卡密服务
 type CardService struct {
 	db *gorm.DB

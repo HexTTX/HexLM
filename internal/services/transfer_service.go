@@ -216,8 +216,16 @@ func (s *TransferService) TransferCard(app *models.App, user *models.LicenseUser
 		return nil, ErrTransferCardForbidden
 	}
 	if fromCard.ExpiresAt != nil && fromCard.ExpiresAt.Before(now) {
-		tx.Model(&fromCard).Update("status", models.CardStatusExpired)
 		tx.Rollback()
+		persisted, err := persistExpiredUnusedCard(s.db, &fromCard, now)
+		if err != nil {
+			s.CreateTransferLog(app.AppID, "card", fromCode, toCode, fromCode, ctx, "failed", "标记源卡密过期状态失败", "", "", "", "", 0, 0, 0, 0, 0, 0, 0, 0)
+			return nil, err
+		}
+		if !persisted {
+			s.CreateTransferLog(app.AppID, "card", fromCode, toCode, fromCode, ctx, "failed", "源卡密已使用或已过期", "", "", "", "", 0, 0, 0, 0, 0, 0, 0, 0)
+			return nil, ErrTransferCardAlreadyUsed
+		}
 		s.CreateTransferLog(app.AppID, "card", fromCode, toCode, fromCode, ctx, "failed", "源卡密已过期", "", "", "", "", 0, 0, 0, 0, 0, 0, 0, 0)
 		return nil, ErrTransferCardExpired
 	}
@@ -234,8 +242,16 @@ func (s *TransferService) TransferCard(app *models.App, user *models.LicenseUser
 		return nil, ErrTransferCardAlreadyUsed
 	}
 	if toCard.ExpiresAt != nil && toCard.ExpiresAt.Before(now) {
-		tx.Model(&toCard).Update("status", models.CardStatusExpired)
 		tx.Rollback()
+		persisted, err := persistExpiredUnusedCard(s.db, &toCard, now)
+		if err != nil {
+			s.CreateTransferLog(app.AppID, "card", fromCode, toCode, fromCode, ctx, "failed", "标记目标卡密过期状态失败", "", "", "", "", 0, 0, 0, 0, 0, 0, 0, 0)
+			return nil, err
+		}
+		if !persisted {
+			s.CreateTransferLog(app.AppID, "card", fromCode, toCode, fromCode, ctx, "failed", "目标卡密已使用或已过期", "", "", "", "", 0, 0, 0, 0, 0, 0, 0, 0)
+			return nil, ErrTransferCardAlreadyUsed
+		}
 		s.CreateTransferLog(app.AppID, "card", fromCode, toCode, fromCode, ctx, "failed", "目标卡密已过期", "", "", "", "", 0, 0, 0, 0, 0, 0, 0, 0)
 		return nil, ErrTransferCardExpired
 	}

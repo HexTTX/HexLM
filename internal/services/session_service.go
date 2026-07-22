@@ -1330,8 +1330,14 @@ func (s *SessionService) SwitchUserDevice(app *models.App, user *models.LicenseU
 			return nil, fmt.Errorf("解绑卡已使用或不可用")
 		}
 		if card.ExpiresAt != nil && card.ExpiresAt.Before(now) {
-			tx.Model(&card).Update("status", models.CardStatusExpired)
 			tx.Rollback()
+			persisted, err := persistExpiredUnusedCard(s.db, &card, now)
+			if err != nil {
+				return nil, fmt.Errorf("更新解绑卡过期状态失败: %w", err)
+			}
+			if !persisted {
+				return nil, fmt.Errorf("解绑卡已使用或不可用")
+			}
 			return nil, fmt.Errorf("解绑卡已过期")
 		}
 		claim := tx.Model(&models.Card{}).

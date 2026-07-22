@@ -151,8 +151,16 @@ func (s *RechargeService) Recharge(app *models.App, user *models.LicenseUser, ca
 	}
 
 	if card.ExpiresAt != nil && card.ExpiresAt.Before(now) {
-		tx.Model(&card).Update("status", models.CardStatusExpired)
 		tx.Rollback()
+		persisted, err := persistExpiredUnusedCard(s.db, &card, now)
+		if err != nil {
+			s.createRechargeLog(app.AppID, "recharge", user.Username, cardCode, ctx, "failed", "标记过期卡密失败", "", "", 0, 0, 0, 0, 0, 0)
+			return nil, err
+		}
+		if !persisted {
+			s.createRechargeLog(app.AppID, "recharge", user.Username, cardCode, ctx, "failed", "卡密已使用或已过期", "", "", 0, 0, 0, 0, 0, 0)
+			return nil, ErrRechargeCardAlreadyUsed
+		}
 		s.createRechargeLog(app.AppID, "recharge", user.Username, cardCode, ctx, "failed", "卡密已过期", "", "", 0, 0, 0, 0, 0, 0)
 		return nil, ErrRechargeCardExpired
 	}
