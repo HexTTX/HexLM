@@ -1,11 +1,15 @@
 package services
 
 import (
+	"errors"
+
 	"hexlm/database/core"
 	"hexlm/database/models"
 
 	"gorm.io/gorm"
 )
+
+var errAdminAgentBalanceChanged = errors.New("agent balance changed concurrently")
 
 // AdminAgentListParams 描述管理后台代理商列表查询条件。
 type AdminAgentListParams struct {
@@ -192,31 +196,54 @@ func (s *AdminAgentService) UpdateAgentStatus(agent *models.Agent, status string
 
 // RechargeAgent 给代理商充值并写入余额日志。
 func (s *AdminAgentService) RechargeAgent(agent *models.Agent, userID string, amount float64, remark string) (AdminAgentRechargeResult, error) {
-	result := AdminAgentRechargeResult{
-		OldBalance: agent.Balance,
-		NewBalance: agent.Balance + amount,
+	for attempt := 0; attempt < 3; attempt++ {
+		var result AdminAgentRechargeResult
+		err := s.db.Transaction(func(tx *gorm.DB) error {
+			var current models.Agent
+			if err := tx.Where("agent_id = ?", agent.AgentID).First(&current).Error; err != nil {
+				return err
+			}
+
+			result = AdminAgentRechargeResult{
+				OldBalance: current.Balance,
+				NewBalance: current.Balance + amount,
+			}
+			balanceUpdate := tx.Model(&models.Agent{}).
+				Where("agent_id = ? AND balance = ?", current.AgentID, current.Balance).
+				Update("balance", result.NewBalance)
+			if balanceUpdate.Error != nil {
+				return balanceUpdate.Error
+			}
+			if balanceUpdate.RowsAffected == 0 {
+				return errAdminAgentBalanceChanged
+			}
+
+			return tx.Create(&models.BalanceLog{
+				UserID:        userID,
+				AppID:         "",
+				LicenseUserID: current.AgentID,
+				Username:      current.Name,
+				Type:          models.BalanceLogTypeRecharge,
+				TimeChange:    0,
+				PointsChange:  0,
+				MoneyChange:   amount,
+				BeforeMoney:   result.OldBalance,
+				AfterMoney:    result.NewBalance,
+				Remark:        remark,
+			}).Error
+		})
+		if errors.Is(err, errAdminAgentBalanceChanged) {
+			continue
+		}
+		if err != nil {
+			return AdminAgentRechargeResult{}, err
+		}
+
+		agent.Balance = result.NewBalance
+		return result, nil
 	}
 
-	err := s.db.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Model(agent).Update("balance", result.NewBalance).Error; err != nil {
-			return err
-		}
-		balanceLog := models.BalanceLog{
-			UserID:        userID,
-			AppID:         "",
-			LicenseUserID: agent.AgentID,
-			Username:      agent.Name,
-			Type:          models.BalanceLogTypeRecharge,
-			TimeChange:    0,
-			PointsChange:  0,
-			MoneyChange:   amount,
-			BeforeMoney:   result.OldBalance,
-			AfterMoney:    result.NewBalance,
-			Remark:        remark,
-		}
-		return tx.Create(&balanceLog).Error
-	})
-	return result, err
+	return AdminAgentRechargeResult{}, errAdminAgentBalanceChanged
 }
 
 // CreateOperationLog 写入操作日志。

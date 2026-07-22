@@ -221,3 +221,34 @@ func TestAdminAgentServiceRechargeAndOperationLog(t *testing.T) {
 	require.NoError(t, db.Where("log_id = ?", "operation-agent-recharge").First(&operationLog).Error)
 	require.Equal(t, "recharge", operationLog.Action)
 }
+
+func TestFUL018StaleAgentRechargePreservesAllCredits(t *testing.T) {
+	db := setupAdminAgentServiceTestDB(t)
+	service := NewAdminAgentService(db)
+	agent := &models.Agent{
+		AgentID:  "agent-ful018",
+		UserID:   "admin-agent",
+		Name:     "FUL018 Recharge",
+		Username: "agent_ful018",
+		Status:   models.AgentStatusActive,
+		Balance:  20,
+	}
+	require.NoError(t, db.Create(agent).Error)
+
+	staleSnapshot := *agent
+	_, err := service.RechargeAgent(agent, "admin-agent", 30, "first credit")
+	require.NoError(t, err)
+	_, err = service.RechargeAgent(&staleSnapshot, "admin-agent", 30, "second credit")
+	require.NoError(t, err)
+
+	var storedAgent models.Agent
+	require.NoError(t, db.Where("agent_id = ?", agent.AgentID).First(&storedAgent).Error)
+	require.Equal(t, 80.0, storedAgent.Balance)
+
+	var balanceLogs []models.BalanceLog
+	require.NoError(t, db.Where("license_user_id = ?", agent.AgentID).Order("created_at ASC").Find(&balanceLogs).Error)
+	require.Len(t, balanceLogs, 2)
+	require.Equal(t, 60.0, balanceLogs[0].MoneyChange+balanceLogs[1].MoneyChange)
+	require.ElementsMatch(t, []float64{20, 50}, []float64{balanceLogs[0].BeforeMoney, balanceLogs[1].BeforeMoney})
+	require.ElementsMatch(t, []float64{50, 80}, []float64{balanceLogs[0].AfterMoney, balanceLogs[1].AfterMoney})
+}
