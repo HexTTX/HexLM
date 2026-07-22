@@ -23,6 +23,7 @@ import { cn } from '@/lib/utils';
 import { dialogInputClass, dialogSelectTriggerClass, dialogTextareaClass } from '@/lib/dialogFormStyles';
 import { useToast } from '@/composables/useToast';
 import { useAppStore } from '@/stores/app';
+import { useLatestAppRequest } from '@/composables/useLatestAppRequest';
 import { formatDateTime } from '@/utils/formatters';
 import ModuleDisabledState from '@/components/ModuleDisabledState.vue';
 import ListSearchToolbar from '@/components/ListSearchToolbar.vue';
@@ -36,6 +37,7 @@ import { getErrorMessage } from '@/utils/errors';
 
 const toast = useToast();
 const appStore = useAppStore();
+const latestAppRequest = useLatestAppRequest(() => appStore.currentAppId);
 const hasAppHeaderActions = typeof document !== 'undefined' && document.getElementById('app-header-actions') !== null;
 const hasAppFilterActions = typeof document !== 'undefined' && document.getElementById('app-filter-actions') !== null;
 
@@ -101,7 +103,8 @@ const statusOptions: Array<{ value: ConfigStatusFilter; label: string }> = [
 
 // 加载配置
 const loadConfigs = async (refresh = false) => {
-    if (!appStore.currentAppId) {
+    const request = latestAppRequest.start();
+    if (!request.appId) {
         configs.value = [];
         loadError.value = '';
         loading.value = false;
@@ -118,11 +121,12 @@ const loadConfigs = async (refresh = false) => {
     loadError.value = '';
     try {
         const params: CloudConfigParams = { page_size: 100 };
-        if (appStore.currentAppId) params.app_id = appStore.currentAppId;
+        params.app_id = request.appId;
         if (statusFilter.value !== 'all') params.status = statusFilter.value;
         if (searchQuery.value.trim()) params.keyword = searchQuery.value.trim();
 
         const res = await api.get<CloudConfigResponse>('cloud/configs', { params });
+        if (!request.isCurrent()) return false;
         configs.value = (res.data.items || []).map((c) => ({
             id: String(c.id ?? ''),
             key: c.key || '',
@@ -135,12 +139,15 @@ const loadConfigs = async (refresh = false) => {
         }));
         return true;
     } catch (err: unknown) {
+        if (!request.isCurrent()) return false;
         loadError.value = getErrorMessage(err, '加载配置失败，请稍后重试');
         toast.error(loadError.value);
         return false;
     } finally {
-        loading.value = false;
-        isRefreshing.value = false;
+        if (request.isCurrent()) {
+            loading.value = false;
+            isRefreshing.value = false;
+        }
     }
 };
 

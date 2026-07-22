@@ -605,6 +605,33 @@ describe('OrderList', () => {
     })
   })
 
+  it('keeps the newer app orders when an earlier app request resolves late', async () => {
+    setupCurrentApp()
+    const appBOrders = [{ ...orders[0], id: 'order-b', app_id: 'app-2', order_no: 'ORD-B' }]
+    let resolveAppA: (value: unknown) => void = () => undefined
+    mockedApiGet.mockReset()
+    mockedApiGet
+      .mockImplementationOnce(() => new Promise(resolve => {
+        resolveAppA = resolve
+      }) as never)
+      .mockResolvedValueOnce({ data: { items: appBOrders, total: appBOrders.length } })
+
+    const wrapper = mount(OrderList, { attachTo: document.body })
+    await flushPromises()
+
+    const appStore = useAppStore()
+    appStore.setCurrentApp('app-2')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('ORD-B')
+
+    resolveAppA({ data: { items: orders, total: orders.length } })
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('ORD-B')
+    expect(wrapper.text()).not.toContain('ORD-002')
+  })
+
   it('clears cached orders when current app is cleared', async () => {
     setupCurrentApp()
     const wrapper = await mountOrderList()

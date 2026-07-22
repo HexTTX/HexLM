@@ -231,6 +231,7 @@ import {
   Download, Lightbulb, HelpCircle, Loader2
 } from 'lucide-vue-next';
 import { useAppStore } from '@/stores/app';
+import { useLatestAppRequest } from '@/composables/useLatestAppRequest';
 import { useUserStore } from '@/stores/user';
 import { formatDateTime } from '@/utils/formatters';
 import { collectPagedCsvRows, downloadCsv } from '@/utils/pagedCsvExport';
@@ -250,6 +251,7 @@ import { getOrderSourceLabel } from '@/utils/displayLabels';
 
 const toast = useToast();
 const appStore = useAppStore();
+const latestAppRequest = useLatestAppRequest(() => appStore.currentAppId);
 const userStore = useUserStore();
 const hasAppHeaderActions = typeof document !== 'undefined' && document.getElementById('app-header-actions') !== null;
 const hasAppFilterActions = typeof document !== 'undefined' && document.getElementById('app-filter-actions') !== null;
@@ -380,7 +382,8 @@ const syncAndObserveOrderDesktopGrid = () => {
 
 // 加载订单
 const loadOrders = async (refresh = false) => {
-  if (!appStore.currentAppId) {
+  const request = latestAppRequest.start();
+  if (!request.appId) {
     orders.value = [];
     total.value = 0;
     loadError.value = '';
@@ -400,22 +403,26 @@ const loadOrders = async (refresh = false) => {
   loadError.value = '';
   try {
     const params: QueryParams = { page: page.value, page_size: pageSize };
-    if (appStore.currentAppId) params.app_id = appStore.currentAppId;
+    params.app_id = request.appId;
     if (statusFilter.value !== 'all') params.status = statusFilter.value;
     if (searchQuery.value.trim()) params.keyword = searchQuery.value.trim();
 
     const endpoint = isAgent.value ? '/agent/supply/orders' : '/market/orders';
     const res = await api.get(endpoint, { params });
+    if (!request.isCurrent()) return false;
     orders.value = res.data.items || [];
     total.value = res.data.total || 0;
     return true;
   } catch (err: unknown) {
+    if (!request.isCurrent()) return false;
     loadError.value = getErrorMessage(err, '加载订单失败，请稍后重试');
     toast.error(loadError.value);
     return false;
   } finally {
-    loading.value = false;
-    isRefreshing.value = false;
+    if (request.isCurrent()) {
+      loading.value = false;
+      isRefreshing.value = false;
+    }
   }
 };
 

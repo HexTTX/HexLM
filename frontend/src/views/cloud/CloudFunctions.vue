@@ -19,6 +19,7 @@ import { cn } from '@/lib/utils';
 import { dialogInputClass, dialogSelectTriggerClass } from '@/lib/dialogFormStyles';
 import { useToast } from '@/composables/useToast';
 import { useAppStore } from '@/stores/app';
+import { useLatestAppRequest } from '@/composables/useLatestAppRequest';
 import { formatDateTime } from '@/utils/formatters';
 import ModuleDisabledState from '@/components/ModuleDisabledState.vue';
 import ListSearchToolbar from '@/components/ListSearchToolbar.vue';
@@ -33,6 +34,7 @@ import type { Component } from 'vue';
 
 const toast = useToast();
 const appStore = useAppStore();
+const latestAppRequest = useLatestAppRequest(() => appStore.currentAppId);
 const hasAppHeaderActions = typeof document !== 'undefined' && document.getElementById('app-header-actions') !== null;
 const hasAppFilterActions = typeof document !== 'undefined' && document.getElementById('app-filter-actions') !== null;
 
@@ -129,7 +131,8 @@ const toggleDesktopFunction = (functionId: string) => {
 
 // 加载函数列表
 const loadFunctions = async (refresh = false) => {
-    if (!appStore.currentAppId) {
+    const request = latestAppRequest.start();
+    if (!request.appId) {
         functions.value = [];
         loadError.value = '';
         loading.value = false;
@@ -147,10 +150,11 @@ const loadFunctions = async (refresh = false) => {
     loadError.value = '';
     try {
         const params: CloudFunctionParams = { page_size: 100 };
-        if (appStore.currentAppId) params.app_id = appStore.currentAppId;
+        params.app_id = request.appId;
         if (statusFilter.value !== 'all') params.status = statusFilter.value;
 
         const res = await api.get<CloudFunctionsResponse>('cloud/functions', { params });
+        if (!request.isCurrent()) return false;
         functions.value = (res.data.items || []).map((f) => ({
             id: String(f.id ?? ''),
             name: f.name || '',
@@ -169,12 +173,15 @@ const loadFunctions = async (refresh = false) => {
         }));
         return true;
     } catch (err: unknown) {
+        if (!request.isCurrent()) return false;
         loadError.value = getErrorMessage(err, '加载云函数失败，请稍后重试');
         toast.error(loadError.value);
         return false;
     } finally {
-        loading.value = false;
-        isRefreshing.value = false;
+        if (request.isCurrent()) {
+            loading.value = false;
+            isRefreshing.value = false;
+        }
     }
 };
 

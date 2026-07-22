@@ -28,6 +28,7 @@ import UserListRowItem from './components/UserListRowItem.vue';
 import UserListToolbar from './components/UserListToolbar.vue';
 import UserResetPasswordDialog from './components/UserResetPasswordDialog.vue';
 import { useAppStore } from '@/stores/app';
+import { useLatestAppRequest } from '@/composables/useLatestAppRequest';
 import { useUserStore } from '@/stores/user';
 import { formatDateTime } from '@/utils/formatters';
 import { getErrorMessage } from '@/utils/errors';
@@ -38,6 +39,7 @@ import api from '@/lib/axios';
 
 const toast = useToast();
 const appStore = useAppStore();
+const latestAppRequest = useLatestAppRequest(() => appStore.currentAppId);
 const userStore = useUserStore();
 
 // 判断是否为代理商
@@ -230,7 +232,8 @@ const copyCreatedPassword = () => {
 
 // 加载用户列表
 const loadUsers = async (refresh = false) => {
-    if (!appStore.currentAppId) {
+    const request = latestAppRequest.start();
+    if (!request.appId) {
         users.value = [];
         total.value = 0;
         loadError.value = '';
@@ -253,9 +256,7 @@ const loadUsers = async (refresh = false) => {
             page: page.value,
             page_size: pageSize.value,
         };
-        if (appStore.currentAppId) {
-            params.app_id = appStore.currentAppId;
-        }
+        params.app_id = request.appId;
         if (statusFilter.value !== 'all') {
             params.status = statusFilter.value;
         }
@@ -264,16 +265,20 @@ const loadUsers = async (refresh = false) => {
         }
 
         const res = await api.get(apiBase.value, { params });
+        if (!request.isCurrent()) return false;
         users.value = res.data.items || [];
         total.value = res.data.total || 0;
         return true;
     } catch (err: unknown) {
+        if (!request.isCurrent()) return false;
         loadError.value = getErrorMessage(err, '加载用户列表失败，请稍后重试');
         toast.error(loadError.value);
         return false;
     } finally {
-        loading.value = false;
-        isRefreshing.value = false;
+        if (request.isCurrent()) {
+            loading.value = false;
+            isRefreshing.value = false;
+        }
     }
 };
 

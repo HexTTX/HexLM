@@ -247,6 +247,33 @@ describe('UserList', () => {
     ]))
   })
 
+  it('keeps the newer app users when an earlier app request resolves late', async () => {
+    setupStores('admin', 'app-1')
+    const appBUsers = [{ ...users[0], id: 'user-b', app_id: 'app-2', username: 'bravo' }]
+    let resolveAppA: (value: unknown) => void = () => undefined
+    mockedApiGet.mockReset()
+    mockedApiGet
+      .mockImplementationOnce(() => new Promise(resolve => {
+        resolveAppA = resolve
+      }) as never)
+      .mockResolvedValueOnce({ data: { items: appBUsers, total: appBUsers.length } })
+
+    const wrapper = mount(UserList, { attachTo: document.body })
+    await flushPromises()
+
+    const appStore = useAppStore()
+    appStore.setCurrentApp('app-2')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('bravo')
+
+    resolveAppA({ data: { items: users, total: users.length } })
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('bravo')
+    expect(wrapper.text()).not.toContain('card_demo')
+  })
+
   it('keeps a single mobile user summary expanded', async () => {
     setupStores('admin', 'app-1')
     const wrapper = await mountUserList()

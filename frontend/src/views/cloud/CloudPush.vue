@@ -20,6 +20,7 @@ import { cn } from '@/lib/utils';
 import { dialogInputClass, dialogSelectTriggerClass, dialogTextareaClass } from '@/lib/dialogFormStyles';
 import { useToast } from '@/composables/useToast';
 import { useAppStore } from '@/stores/app';
+import { useLatestAppRequest } from '@/composables/useLatestAppRequest';
 import { formatDateTime } from '@/utils/formatters';
 import ModuleDisabledState from '@/components/ModuleDisabledState.vue';
 import ListSearchToolbar from '@/components/ListSearchToolbar.vue';
@@ -34,6 +35,7 @@ import type { Component } from 'vue';
 
 const toast = useToast();
 const appStore = useAppStore();
+const latestAppRequest = useLatestAppRequest(() => appStore.currentAppId);
 const hasAppHeaderActions = typeof document !== 'undefined' && document.getElementById('app-header-actions') !== null;
 const hasAppFilterActions = typeof document !== 'undefined' && document.getElementById('app-filter-actions') !== null;
 
@@ -142,7 +144,8 @@ const normalizePushStatus = (status?: string, scheduledAt?: string | null): Push
 
 // 加载推送列表
 const loadMessages = async (refresh = false) => {
-    if (!appStore.currentAppId) {
+    const request = latestAppRequest.start();
+    if (!request.appId) {
         messages.value = [];
         loadError.value = '';
         loading.value = false;
@@ -160,9 +163,10 @@ const loadMessages = async (refresh = false) => {
     loadError.value = '';
     try {
         const params: CloudPushParams = { page_size: 100 };
-        if (appStore.currentAppId) params.app_id = appStore.currentAppId;
+        params.app_id = request.appId;
 
         const res = await api.get<CloudPushResponse>('cloud/pushes', { params });
+        if (!request.isCurrent()) return false;
         messages.value = (res.data.items || []).map((m) => ({
             id: String(m.id ?? ''),
             title: m.title || '',
@@ -184,12 +188,15 @@ const loadMessages = async (refresh = false) => {
         }));
         return true;
     } catch (err: unknown) {
+        if (!request.isCurrent()) return false;
         loadError.value = getErrorMessage(err, '加载推送记录失败，请稍后重试');
         toast.error(loadError.value);
         return false;
     } finally {
-        loading.value = false;
-        isRefreshing.value = false;
+        if (request.isCurrent()) {
+            loading.value = false;
+            isRefreshing.value = false;
+        }
     }
 };
 
