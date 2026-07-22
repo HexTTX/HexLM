@@ -437,7 +437,17 @@ func UpdateOrderStatus(c *gin.Context) {
 		updates["delivered_at"] = now
 	}
 
-	if err := orderService.UpdateOrderWithExpectedStatus(order, order.Status, updates); err != nil {
+	manualDelivery := order.Status == models.OrderStatusPaid && req.Status == models.OrderStatusDelivered
+	if manualDelivery {
+		if err := orderService.DeliverOrderWithAdminRemark(order, req.AdminRemark); err != nil {
+			kit.Logger.Error("订单发货失败",
+				zap.String("order_no", order.OrderID),
+				zap.String("user_id", order.UserID),
+				zap.Error(err))
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "订单发货失败，请稍后再试"})
+			return
+		}
+	} else if err := orderService.UpdateOrderWithExpectedStatus(order, order.Status, updates); err != nil {
 		kit.Logger.Error("更新订单状态失败",
 			zap.String("order_no", order.OrderID),
 			zap.String("old_status", order.Status),

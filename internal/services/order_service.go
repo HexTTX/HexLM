@@ -250,6 +250,15 @@ func (s *OrderService) FinishRecharging(orderID string, success bool) error {
 // DeliverOrder 发货订单
 // 如果订单关联用户，为用户充值余额
 func (s *OrderService) DeliverOrder(order *models.Order) error {
+	return s.deliverOrder(order, "")
+}
+
+// DeliverOrderWithAdminRemark 发货订单并在同一事务内保存管理员备注。
+func (s *OrderService) DeliverOrderWithAdminRemark(order *models.Order, adminRemark string) error {
+	return s.deliverOrder(order, adminRemark)
+}
+
+func (s *OrderService) deliverOrder(order *models.Order, adminRemark string) error {
 	if canDeliver, msg := s.CanDeliver(order); !canDeliver {
 		return fmt.Errorf("%s", msg)
 	}
@@ -266,12 +275,17 @@ func (s *OrderService) DeliverOrder(order *models.Order) error {
 			}
 		}
 
+		updates := map[string]interface{}{
+			"status":       models.OrderStatusDelivered,
+			"delivered_at": now,
+		}
+		if adminRemark != "" {
+			updates["admin_remark"] = adminRemark
+		}
+
 		result := tx.Model(&models.Order{}).
 			Where("order_id = ? AND status = ?", order.OrderID, models.OrderStatusPaid).
-			Updates(map[string]interface{}{
-				"status":       models.OrderStatusDelivered,
-				"delivered_at": now,
-			})
+			Updates(updates)
 		if result.Error != nil {
 			return result.Error
 		}
@@ -291,6 +305,9 @@ func (s *OrderService) DeliverOrder(order *models.Order) error {
 	s.ClearOrderStatsCache(order.AppID)
 	order.Status = models.OrderStatusDelivered
 	order.DeliveredAt = &now
+	if adminRemark != "" {
+		order.AdminRemark = adminRemark
+	}
 
 	if order.UserID == "" {
 		kit.Logger.Info("匿名订单发货成功",
