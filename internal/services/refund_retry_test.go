@@ -331,8 +331,57 @@ func TestRefundRetryServiceHandleRefundSuccess(t *testing.T) {
 
 	var audit models.OrderAuditLog
 	require.NoError(t, db.Where("order_id = ? AND action = ?", order.OrderID, models.OrderAuditRefundCompleted).First(&audit).Error)
-	require.Equal(t, models.OrderStatusRefunded, audit.BeforeStatus)
+	require.Equal(t, models.OrderStatusPaid, audit.BeforeStatus)
 	require.Equal(t, models.OrderStatusRefunded, audit.AfterStatus)
+}
+
+func TestFUL016RefundSuccessRollsBackWhenOrderTransitionFails(t *testing.T) {
+	db := setupRefundRetryTestDB(t)
+	service := NewRefundRetryService(db)
+	order := models.Order{
+		OrderID: "order-ful016",
+		OrderNo: "ORD-FUL016",
+		AppID:   "app-refund",
+		Status:  models.OrderStatusRefunding,
+	}
+	refund := models.Refund{
+		RefundID:     "refund-ful016",
+		OrderID:      order.OrderID,
+		OrderNo:      order.OrderNo,
+		AppID:        order.AppID,
+		RefundNo:     "REF-FUL016",
+		RefundAmount: 10,
+		Status:       models.RefundStatusProcessing,
+	}
+	require.NoError(t, db.Create(&order).Error)
+	require.NoError(t, db.Create(&refund).Error)
+
+	callbackName := t.Name()
+	require.NoError(t, db.Callback().Update().Before("gorm:update").Register(callbackName, func(tx *gorm.DB) {
+		if tx.Statement != nil && tx.Statement.Table == (models.Order{}).TableName() {
+			_ = tx.AddError(errors.New("forced order update failure"))
+		}
+	}))
+	t.Cleanup(func() {
+		require.NoError(t, db.Callback().Update().Remove(callbackName))
+	})
+
+	err := service.handleRefundSuccess(&refund, &payment.RefundResponse{RefundTradeNo: "third-party-ful016"})
+	require.ErrorContains(t, err, "forced order update failure")
+
+	var storedRefund models.Refund
+	require.NoError(t, db.Where("refund_id = ?", refund.RefundID).First(&storedRefund).Error)
+	require.Equal(t, models.RefundStatusProcessing, storedRefund.Status)
+	require.Empty(t, storedRefund.ThirdPartyNo)
+	require.Nil(t, storedRefund.CompletedAt)
+
+	var storedOrder models.Order
+	require.NoError(t, db.Where("order_id = ?", order.OrderID).First(&storedOrder).Error)
+	require.Equal(t, models.OrderStatusRefunding, storedOrder.Status)
+
+	var auditCount int64
+	require.NoError(t, db.Model(&models.OrderAuditLog{}).Where("order_id = ? AND action = ?", order.OrderID, models.OrderAuditRefundCompleted).Count(&auditCount).Error)
+	require.Zero(t, auditCount)
 }
 
 func TestRefundRetryServiceGetPaymentProviderNotFound(t *testing.T) {

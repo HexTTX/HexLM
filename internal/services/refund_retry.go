@@ -12,7 +12,6 @@ import (
 	"hexlm/internal/kit/alert"
 	"hexlm/payment"
 
-	"go.uber.org/zap"
 	"gorm.io/gorm"
 )
 
@@ -266,46 +265,59 @@ func (s *RefundRetryService) handleRefundSuccess(refund *models.Refund, resp *pa
 		"next_retry_at":  nil,
 	}
 
-	if err := s.db.Model(refund).Updates(updates).Error; err != nil {
-		return err
-	}
-
-	// 更新订单状态
 	var order models.Order
-	if err := s.db.Where("order_id = ?", refund.OrderID).First(&order).Error; err == nil {
-		result := s.db.Model(&order).Updates(map[string]interface{}{
-			"status":      models.OrderStatusRefunded,
-			"refunded_at": now,
-		})
-		if result.Error != nil {
-			kit.Logger.Error("更新退款订单状态失败",
-				zap.String("refund_no", refund.RefundNo),
-				zap.Error(result.Error),
-			)
-		} else if result.RowsAffected > 0 {
-			NewOrderService(s.db).ClearOrderStatsCache(order.AppID)
+	if err := s.db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Where("order_id = ?", refund.OrderID).First(&order).Error; err != nil {
+			return err
 		}
 
-		// 记录审计日志
-		if err := models.CreateOrderAuditLogWithStatusChange(
-			s.db,
+		refundResult := tx.Model(&models.Refund{}).
+			Where("refund_id = ? AND status = ?", refund.RefundID, models.RefundStatusProcessing).
+			Updates(updates)
+		if refundResult.Error != nil {
+			return refundResult.Error
+		}
+		if refundResult.RowsAffected == 0 {
+			return fmt.Errorf("refund status changed before completion")
+		}
+
+		beforeStatus := order.Status
+		orderResult := tx.Model(&models.Order{}).
+			Where("order_id = ? AND status = ?", order.OrderID, beforeStatus).
+			Updates(map[string]interface{}{
+				"status":      models.OrderStatusRefunded,
+				"refunded_at": now,
+			})
+		if orderResult.Error != nil {
+			return orderResult.Error
+		}
+		if orderResult.RowsAffected == 0 {
+			return fmt.Errorf("order status changed before refund completion")
+		}
+
+		return models.CreateOrderAuditLogWithStatusChange(
+			tx,
 			&order,
 			models.OrderAuditRefundCompleted,
 			fmt.Sprintf("退款成功，金额: %.2f", refund.RefundAmount),
-			order.Status,
+			beforeStatus,
 			models.OrderStatusRefunded,
 			"system",
 			"系统",
 			"system",
 			"cron",
 			"",
-		); err != nil {
-			kit.Logger.Error("记录退款完成审计日志失败",
-				zap.String("refund_no", refund.RefundNo),
-				zap.Error(err),
-			)
-		}
+		)
+	}); err != nil {
+		return err
 	}
+
+	refund.Status = models.RefundStatusSuccess
+	refund.ThirdPartyNo = resp.RefundTradeNo
+	refund.CompletedAt = &now
+	refund.LastError = ""
+	refund.NextRetryAt = nil
+	NewOrderService(s.db).ClearOrderStatsCache(order.AppID)
 
 	kit.SugaredLogger.Info("refund completed: %s", refund.RefundNo)
 	return nil
