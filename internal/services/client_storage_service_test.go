@@ -2,6 +2,8 @@ package services
 
 import (
 	"errors"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -15,7 +17,7 @@ import (
 func setupClientStorageServiceTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
 
-	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
+	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared&_pragma=busy_timeout%3D5000"), &gorm.Config{})
 	require.NoError(t, err)
 	require.NoError(t, db.AutoMigrate(&models.UserStorage{}))
 	return db
@@ -110,6 +112,81 @@ func TestClientStorageServiceSetRejectsQuotaExceededButExcludesCurrentKey(t *tes
 		Value:         "1",
 	})
 	require.True(t, errors.Is(err, ErrClientStorageQuotaExceeded))
+}
+
+func TestClientStorageServiceConcurrentSetDoesNotExceedQuota(t *testing.T) {
+	db := setupClientStorageServiceTestDB(t)
+	service := NewClientStorageService(db)
+	appID := "app-storage-concurrent-quota"
+	userID := "user-storage-concurrent-quota"
+	value := strings.Repeat("x", int(ClientStorageMaxValueSize))
+	require.NoError(t, db.Create(&models.UserStorage{
+		AppID:         appID,
+		LicenseUserID: userID,
+		Key:           "existing",
+		Size:          ClientStorageMaxTotalSize - 2*ClientStorageMaxValueSize + 1,
+	}).Error)
+
+	callbackName := "test:client-storage-quota-read-barrier"
+	arrived := make(chan struct{}, 2)
+	release := make(chan struct{})
+	var barrier sync.Mutex
+	blockedReads := 0
+	require.NoError(t, db.Callback().Row().After("gorm:row").Register(callbackName, func(tx *gorm.DB) {
+		if tx.Statement.Table != "user_storage" || len(tx.Statement.Selects) != 1 || tx.Statement.Selects[0] != "COALESCE(SUM(size), 0)" {
+			return
+		}
+
+		barrier.Lock()
+		if blockedReads >= 2 {
+			barrier.Unlock()
+			return
+		}
+		blockedReads++
+		arrived <- struct{}{}
+		barrier.Unlock()
+		<-release
+	}))
+	t.Cleanup(func() {
+		require.NoError(t, db.Callback().Row().Remove(callbackName))
+	})
+
+	start := make(chan struct{})
+	errs := make(chan error, 2)
+	for _, key := range []string{"first", "second"} {
+		go func(key string) {
+			<-start
+			_, err := service.Set(ClientStorageSetInput{
+				AppID:         appID,
+				LicenseUserID: userID,
+				Key:           key,
+				Value:         value,
+			})
+			errs <- err
+		}(key)
+	}
+	close(start)
+
+	<-arrived
+	select {
+	case <-arrived:
+	case <-time.After(100 * time.Millisecond):
+	}
+	close(release)
+
+	successes := 0
+	for range 2 {
+		if err := <-errs; err == nil {
+			successes++
+		} else {
+			require.ErrorIs(t, err, ErrClientStorageQuotaExceeded)
+		}
+	}
+	require.Equal(t, 1, successes)
+
+	stored, err := service.List(appID, userID)
+	require.NoError(t, err)
+	require.LessOrEqual(t, stored.TotalSize, ClientStorageMaxTotalSize)
 }
 
 func TestClientStorageServiceGetAndDeleteReturnNotFound(t *testing.T) {

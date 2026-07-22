@@ -7,6 +7,7 @@ import (
 	"hexlm/database/models"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 const (
@@ -71,49 +72,57 @@ func (s *ClientStorageService) Set(input ClientStorageSetInput) (*ClientStorageS
 		return nil, ErrClientStorageValueTooLarge
 	}
 
-	var totalSize int64
-	if err := s.db.Model(&models.UserStorage{}).
-		Where("app_id = ? AND license_user_id = ? AND `key` != ?", input.AppID, input.LicenseUserID, input.Key).
-		Select("COALESCE(SUM(size), 0)").Scan(&totalSize).Error; err != nil {
-		return nil, err
-	}
-	if totalSize+valueSize > ClientStorageMaxTotalSize {
-		return nil, ErrClientStorageQuotaExceeded
-	}
-
-	var storage models.UserStorage
-	err := s.db.Where("app_id = ? AND license_user_id = ? AND `key` = ?", input.AppID, input.LicenseUserID, input.Key).First(&storage).Error
-	switch {
-	case errors.Is(err, gorm.ErrRecordNotFound):
-		storage = models.UserStorage{
-			AppID:         input.AppID,
-			LicenseUserID: input.LicenseUserID,
-			Key:           input.Key,
-			Value:         input.Value,
-			Size:          valueSize,
-		}
-		if err := s.db.Create(&storage).Error; err != nil {
-			return nil, err
-		}
-	case err != nil:
-		return nil, err
-	default:
-		storage.Value = input.Value
-		storage.Size = valueSize
-		if err := s.db.Save(&storage).Error; err != nil {
-			return nil, err
-		}
-	}
-
 	updatedAt := input.Now
 	if updatedAt.IsZero() {
 		updatedAt = time.Now()
 	}
-	return &ClientStorageSetResult{
-		Key:       storage.Key,
-		Size:      storage.Size,
-		UpdatedAt: updatedAt,
-	}, nil
+
+	var result *ClientStorageSetResult
+	if err := s.withWriteTransaction(input.AppID, input.LicenseUserID, func(tx *gorm.DB) error {
+		var totalSize int64
+		if err := tx.Model(&models.UserStorage{}).
+			Where("app_id = ? AND license_user_id = ? AND `key` != ?", input.AppID, input.LicenseUserID, input.Key).
+			Select("COALESCE(SUM(size), 0)").Scan(&totalSize).Error; err != nil {
+			return err
+		}
+		if totalSize+valueSize > ClientStorageMaxTotalSize {
+			return ErrClientStorageQuotaExceeded
+		}
+
+		var storage models.UserStorage
+		err := tx.Where("app_id = ? AND license_user_id = ? AND `key` = ?", input.AppID, input.LicenseUserID, input.Key).First(&storage).Error
+		switch {
+		case errors.Is(err, gorm.ErrRecordNotFound):
+			storage = models.UserStorage{
+				AppID:         input.AppID,
+				LicenseUserID: input.LicenseUserID,
+				Key:           input.Key,
+				Value:         input.Value,
+				Size:          valueSize,
+			}
+			if err := tx.Create(&storage).Error; err != nil {
+				return err
+			}
+		case err != nil:
+			return err
+		default:
+			storage.Value = input.Value
+			storage.Size = valueSize
+			if err := tx.Save(&storage).Error; err != nil {
+				return err
+			}
+		}
+
+		result = &ClientStorageSetResult{
+			Key:       storage.Key,
+			Size:      storage.Size,
+			UpdatedAt: updatedAt,
+		}
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	return result, nil
 }
 
 // Get 读取用户云存储键值。
@@ -136,14 +145,58 @@ func (s *ClientStorageService) Get(appID, licenseUserID, key string) (*ClientSto
 
 // Delete 删除用户云存储键值。
 func (s *ClientStorageService) Delete(appID, licenseUserID, key string) error {
-	result := s.db.Where("app_id = ? AND license_user_id = ? AND `key` = ?", appID, licenseUserID, key).Delete(&models.UserStorage{})
-	if result.Error != nil {
-		return result.Error
+	return s.withWriteTransaction(appID, licenseUserID, func(tx *gorm.DB) error {
+		result := tx.Where("app_id = ? AND license_user_id = ? AND `key` = ?", appID, licenseUserID, key).Delete(&models.UserStorage{})
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected == 0 {
+			return ErrClientStorageNotFound
+		}
+		return nil
+	})
+}
+
+func (s *ClientStorageService) withWriteTransaction(appID, licenseUserID string, operation func(*gorm.DB) error) error {
+	if s.db.Dialector.Name() == "sqlite" {
+		return s.withSQLiteImmediateTransaction(operation)
 	}
-	if result.RowsAffected == 0 {
-		return ErrClientStorageNotFound
-	}
-	return nil
+
+	return s.db.Transaction(func(tx *gorm.DB) error {
+		var user models.LicenseUser
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("app_id = ? AND user_id = ?", appID, licenseUserID).
+			First(&user).Error; err != nil {
+			return err
+		}
+		return operation(tx)
+	})
+}
+
+func (s *ClientStorageService) withSQLiteImmediateTransaction(operation func(*gorm.DB) error) error {
+	return s.db.Connection(func(connection *gorm.DB) error {
+		tx := connection.Session(&gorm.Session{SkipDefaultTransaction: true})
+		// SQLite has no row-level FOR UPDATE; its write transaction serializes quota checks and mutations.
+		if err := tx.Exec("BEGIN IMMEDIATE").Error; err != nil {
+			return err
+		}
+
+		committed := false
+		defer func() {
+			if !committed {
+				_ = tx.Exec("ROLLBACK").Error
+			}
+		}()
+
+		if err := operation(tx); err != nil {
+			return err
+		}
+		if err := tx.Exec("COMMIT").Error; err != nil {
+			return err
+		}
+		committed = true
+		return nil
+	})
 }
 
 // List 列出用户云存储键并汇总已用容量。
