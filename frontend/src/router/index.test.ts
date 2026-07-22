@@ -25,6 +25,14 @@ vi.mock('@/stores/app', () => ({
   }),
 }))
 
+vi.mock('@/views/agent/AgentSupply.vue', () => ({
+  default: { name: 'AgentSupply' },
+}))
+
+vi.mock('@/views/market/OrderList.vue', () => ({
+  default: { name: 'OrderList' },
+}))
+
 describe('router public shop routes', () => {
   beforeEach(() => {
     vi.resetModules()
@@ -106,5 +114,16 @@ describe('router public shop routes', () => {
     await router.isReady()
 
     expect(router.currentRoute.value.fullPath).toBe('/install?preview=1')
+  })
+
+  it('maps the agent supply route to the supply-order page', async () => {
+    const { default: router } = await import('./index')
+    const route = router.resolve('/agent-portal/supply')
+    const componentLoader = route.matched[route.matched.length - 1]?.components?.default
+
+    expect(componentLoader).toBeTypeOf('function')
+    const component = await (componentLoader as () => Promise<{ default: { name: string } }>)()
+
+    expect(component.default.name).toBe('AgentSupply')
   })
 })
