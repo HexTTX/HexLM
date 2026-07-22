@@ -137,6 +137,52 @@ func TestErrorCodeMappingServiceBatchSaveMappingsValidatesAndUpserts(t *testing.
 	require.ErrorIs(t, err, ErrErrorCodeMappedDuplicate)
 }
 
+func TestErrorCodeMappingServiceBatchSaveMappingsRejectsInvalidOriginalCode(t *testing.T) {
+	db := setupErrorCodeMappingServiceTestDB(t)
+	service := NewErrorCodeMappingService(db)
+	createErrorCodeApp(t, db, models.App{AppID: "app-1", UserID: "owner-1", Name: "App 1", Status: "active"})
+
+	err := service.BatchSaveMappings("owner-1", "app-1", map[string]int{
+		"invalid": 9100,
+	}, time.Date(2026, 5, 14, 10, 0, 0, 0, time.UTC))
+	require.ErrorIs(t, err, ErrErrorCodeInvalidOriginalCode)
+
+	var count int64
+	require.NoError(t, db.Model(&models.ErrorCodeMapping{}).Where("app_id = ?", "app-1").Count(&count).Error)
+	require.Zero(t, count)
+}
+
+func TestErrorCodeMappingServiceBatchSaveMappingsRollsBackOnWriteFailure(t *testing.T) {
+	db := setupErrorCodeMappingServiceTestDB(t)
+	service := NewErrorCodeMappingService(db)
+	createErrorCodeApp(t, db, models.App{AppID: "app-1", UserID: "owner-1", Name: "App 1", Status: "active"})
+
+	callbackName := "test:error-code-mapping-second-create-failure"
+	createCount := 0
+	require.NoError(t, db.Callback().Create().Before("gorm:create").Register(callbackName, func(tx *gorm.DB) {
+		if _, ok := tx.Statement.Dest.(*models.ErrorCodeMapping); !ok {
+			return
+		}
+		createCount++
+		if createCount == 2 {
+			tx.AddError(errors.New("forced error-code mapping create failure"))
+		}
+	}))
+	t.Cleanup(func() {
+		require.NoError(t, db.Callback().Create().Remove(callbackName))
+	})
+
+	err := service.BatchSaveMappings("owner-1", "app-1", map[string]int{
+		"100": 9100,
+		"101": 9101,
+	}, time.Date(2026, 5, 14, 10, 0, 0, 0, time.UTC))
+	require.Error(t, err)
+
+	var count int64
+	require.NoError(t, db.Model(&models.ErrorCodeMapping{}).Where("app_id = ?", "app-1").Count(&count).Error)
+	require.Zero(t, count)
+}
+
 func TestErrorCodeMappingServiceGenerateRandomMappingsReusesExistingAndCreatesDefaults(t *testing.T) {
 	db := setupErrorCodeMappingServiceTestDB(t)
 	service := NewErrorCodeMappingService(db)

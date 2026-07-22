@@ -3,6 +3,7 @@ package services
 import (
 	"errors"
 	"fmt"
+	"sort"
 	"strconv"
 	"time"
 
@@ -12,9 +13,10 @@ import (
 )
 
 var (
-	ErrErrorCodeAppNotFound       = errors.New("error code app not found")
-	ErrErrorCodeActiveAppNotFound = errors.New("active error code app not found")
-	ErrErrorCodeMappedDuplicate   = errors.New("mapped code duplicate in request")
+	ErrErrorCodeAppNotFound         = errors.New("error code app not found")
+	ErrErrorCodeActiveAppNotFound   = errors.New("active error code app not found")
+	ErrErrorCodeMappedDuplicate     = errors.New("mapped code duplicate in request")
+	ErrErrorCodeInvalidOriginalCode = errors.New("invalid original error code")
 )
 
 // ErrorCodeMappedConflictError 表示 mapped code 与其它 original code 冲突。
@@ -31,6 +33,11 @@ type SaveErrorCodeMappingInput struct {
 	AppID        string
 	OriginalCode int
 	MappedCode   int
+}
+
+type batchErrorCodeMapping struct {
+	originalCode int
+	mappedCode   int
 }
 
 // ErrorCodeMappingService 管理状态码映射 DB 访问。
@@ -94,19 +101,28 @@ func (s *ErrorCodeMappingService) BatchSaveMappings(userID, appID string, mappin
 	if err := s.ensureOwnedApp(userID, appID); err != nil {
 		return err
 	}
-	if err := ensureNoDuplicateMappedCodes(mappings); err != nil {
+	entries, err := normalizeBatchMappings(mappings)
+	if err != nil {
 		return err
 	}
-	if err := s.ensureBatchMappedCodesAvailable(appID, mappings); err != nil {
+	if err := ensureNoDuplicateMappedCodes(entries); err != nil {
+		return err
+	}
+	if err := s.ensureBatchMappedCodesAvailable(appID, entries); err != nil {
 		return err
 	}
 
+	return s.db.Transaction(func(tx *gorm.DB) error {
+		return saveBatchMappings(tx, appID, entries, now)
+	})
+}
+
+func saveBatchMappings(db *gorm.DB, appID string, entries []batchErrorCodeMapping, now time.Time) error {
 	idBase := uint(time.Now().UnixNano())
 	idOffset := uint(0)
-	for originalStr, mapped := range mappings {
-		original := parseOriginalCode(originalStr)
+	for _, entry := range entries {
 		var mapping models.ErrorCodeMapping
-		err := s.db.Where("app_id = ? AND original_code = ?", appID, original).First(&mapping).Error
+		err := db.Where("app_id = ? AND original_code = ?", appID, entry.originalCode).First(&mapping).Error
 		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 			return err
 		}
@@ -115,18 +131,18 @@ func (s *ErrorCodeMappingService) BatchSaveMappings(userID, appID string, mappin
 			mapping = models.ErrorCodeMapping{
 				ID:           idBase + idOffset,
 				AppID:        appID,
-				OriginalCode: original,
-				MappedCode:   mapped,
+				OriginalCode: entry.originalCode,
+				MappedCode:   entry.mappedCode,
 				CreatedAt:    now,
 			}
-			if err := s.db.Create(&mapping).Error; err != nil {
+			if err := db.Create(&mapping).Error; err != nil {
 				return err
 			}
 			continue
 		}
-		mapping.MappedCode = mapped
+		mapping.MappedCode = entry.mappedCode
 		mapping.UpdatedAt = now
-		if err := s.db.Save(&mapping).Error; err != nil {
+		if err := db.Save(&mapping).Error; err != nil {
 			return err
 		}
 	}
@@ -243,32 +259,52 @@ func (s *ErrorCodeMappingService) ensureMappedCodeAvailable(appID string, mapped
 	return err
 }
 
-func (s *ErrorCodeMappingService) ensureBatchMappedCodesAvailable(appID string, mappings map[string]int) error {
-	for originalStr, mapped := range mappings {
-		if err := s.ensureMappedCodeAvailable(appID, mapped, parseOriginalCode(originalStr)); err != nil {
+func (s *ErrorCodeMappingService) ensureBatchMappedCodesAvailable(appID string, mappings []batchErrorCodeMapping) error {
+	for _, mapping := range mappings {
+		if err := s.ensureMappedCodeAvailable(appID, mapping.mappedCode, mapping.originalCode); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func ensureNoDuplicateMappedCodes(mappings map[string]int) error {
+func ensureNoDuplicateMappedCodes(mappings []batchErrorCodeMapping) error {
 	mappedCodes := make(map[int]bool)
-	for _, mapped := range mappings {
-		if mappedCodes[mapped] {
+	for _, mapping := range mappings {
+		if mappedCodes[mapping.mappedCode] {
 			return ErrErrorCodeMappedDuplicate
 		}
-		mappedCodes[mapped] = true
+		mappedCodes[mapping.mappedCode] = true
 	}
 	return nil
 }
 
-func parseOriginalCode(value string) int {
+func normalizeBatchMappings(mappings map[string]int) ([]batchErrorCodeMapping, error) {
+	entries := make([]batchErrorCodeMapping, 0, len(mappings))
+	originalCodes := make(map[int]bool, len(mappings))
+	for originalStr, mappedCode := range mappings {
+		originalCode, err := parseOriginalCode(originalStr)
+		if err != nil {
+			return nil, err
+		}
+		if originalCodes[originalCode] {
+			return nil, ErrErrorCodeInvalidOriginalCode
+		}
+		originalCodes[originalCode] = true
+		entries = append(entries, batchErrorCodeMapping{originalCode: originalCode, mappedCode: mappedCode})
+	}
+	sort.Slice(entries, func(i, j int) bool {
+		return entries[i].originalCode < entries[j].originalCode
+	})
+	return entries, nil
+}
+
+func parseOriginalCode(value string) (int, error) {
 	original, err := strconv.Atoi(value)
 	if err != nil {
-		return 0
+		return 0, ErrErrorCodeInvalidOriginalCode
 	}
-	return original
+	return original, nil
 }
 
 func generateAvailableMappedCode(mappedSet map[int]bool) int {

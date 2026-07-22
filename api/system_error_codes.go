@@ -115,6 +115,10 @@ func BatchSaveErrorCodeMappings(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "映射状态码存在重复"})
 		return
 	}
+	if errors.Is(err, services.ErrErrorCodeInvalidOriginalCode) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "原始状态码格式错误"})
+		return
+	}
 	var conflict *services.ErrorCodeMappedConflictError
 	if errors.As(err, &conflict) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("映射状态码 %d 已被其他状态码使用", conflict.MappedCode)})
