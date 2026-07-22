@@ -343,8 +343,14 @@ const breadcrumbChain = computed(() => {
               </div>
             </div>
           </div>
-          <div class="flex-1 overflow-hidden flex flex-col">
-            <router-view></router-view>
+          <div data-testid="admin-route-stage" class="relative flex-1 min-h-0 overflow-hidden">
+            <RouterView v-slot="{ Component, route: routeRecord }">
+              <Transition name="admin-route" mode="in-out">
+                <div :key="routeRecord.fullPath" data-testid="admin-route-layer" class="absolute inset-0 flex min-h-0 flex-col">
+                  <component :is="Component" />
+                </div>
+              </Transition>
+            </RouterView>
           </div>
         </div>
 
@@ -391,6 +397,24 @@ const breadcrumbChain = computed(() => {
   transform: translateZ(0);
   backface-visibility: hidden;
   will-change: transform;
+}
+
+.admin-route-enter-active,
+.admin-route-leave-active {
+  transition: opacity 160ms ease;
+}
+
+.admin-route-enter-active {
+  z-index: 1;
+}
+
+.admin-route-leave-active {
+  z-index: 0;
+}
+
+.admin-route-enter-from,
+.admin-route-leave-to {
+  opacity: 0;
 }
 
 /* 心跳动画 */

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
+import { markRaw } from 'vue'
 import MainLayout from './MainLayout.vue'
 import api from '@/lib/axios'
 import { useAppStore } from '@/stores/app'
@@ -97,13 +98,26 @@ vi.mock('@/components/ui/tooltip', () => ({
 }))
 
 const mockedApiGet = vi.mocked(api.get)
+const TestRouteComponent = {
+  template: '<section data-route-content>page content</section>'
+}
 
 async function mountMainLayout() {
   const wrapper = mount(MainLayout, {
     attachTo: document.body,
     global: {
       stubs: {
-        RouterView: { template: '<main data-router-view>page content</main>' }
+        RouterView: {
+          data: () => ({
+            route: { fullPath: '/license/users' },
+            routeComponent: markRaw(TestRouteComponent)
+          }),
+          template: '<main data-router-view><slot v-bind="{ Component: routeComponent, route }" /></main>'
+        },
+        transition: {
+          props: ['mode'],
+          template: '<div data-testid="admin-route-transition" :data-mode="mode"><slot /></div>'
+        }
       }
     }
   })
@@ -218,6 +232,18 @@ describe('MainLayout', () => {
     const footerBadge = wrapper.get('[data-testid="admin-layout-footer-badge"]')
     expect(footerBadge.classes()).toContain('hidden')
     expect(footerBadge.classes()).toContain('sm:flex')
+  })
+
+  it('keeps the admin route surface covered while child routes transition', async () => {
+    const wrapper = await mountMainLayout()
+
+    expect(wrapper.get('[data-testid="admin-route-stage"]').classes()).toEqual(expect.arrayContaining([
+      'relative', 'flex-1', 'min-h-0', 'overflow-hidden'
+    ]))
+    expect(wrapper.get('[data-testid="admin-route-layer"]').classes()).toEqual(expect.arrayContaining([
+      'absolute', 'inset-0', 'flex', 'min-h-0', 'flex-col'
+    ]))
+    expect(wrapper.get('[data-testid="admin-route-transition"]').attributes('data-mode')).toBe('in-out')
   })
 
   it('navigates through sidebar parent items and child tabs', async () => {
