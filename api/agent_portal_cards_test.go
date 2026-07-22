@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"net/http"
 	"testing"
 
@@ -39,7 +40,7 @@ func setupAgentPortalCardsTestEnv(t *testing.T) *agentPortalCardsTestEnv {
 
 	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&models.Agent{}, &models.App{}, &models.Card{}, &models.BalanceLog{}, &models.LicenseUser{}))
+	require.NoError(t, db.AutoMigrate(&models.Agent{}, &models.App{}, &models.Card{}, &models.AgentAuditRecord{}, &models.BalanceLog{}, &models.LicenseUser{}))
 	core.DB = db
 
 	app := models.App{
@@ -127,4 +128,23 @@ func TestBatchCreateAgentCardsRejectsDirectCreation(t *testing.T) {
 	var balanceLogCount int64
 	require.NoError(t, env.db.Model(&models.BalanceLog{}).Where("license_user_id = ?", env.agent.AgentID).Count(&balanceLogCount).Error)
 	assert.Equal(t, int64(0), balanceLogCount)
+}
+
+func TestDeleteAgentCardDoesNotPersistAfterRequestCancellation(t *testing.T) {
+	env := setupAgentPortalCardsTestEnv(t)
+	card := models.Card{CardID: "card-cancelled-delete", AppID: env.app.AppID, AgentID: env.agent.AgentID, Code: "CARD-CANCELLED-DELETE", Type: "month", Status: models.CardStatusUnused}
+	require.NoError(t, env.db.Create(&card).Error)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	response := invokeJSONHandler(t, DeleteAgentCard, http.MethodDelete, "/agent/cards/"+card.CardID, nil, func(c *gin.Context, req *http.Request) {
+		c.Set("agent", &env.agent)
+		c.Params = gin.Params{{Key: "id", Value: card.CardID}}
+		c.Request = req.WithContext(ctx)
+	})
+
+	require.Equal(t, http.StatusInternalServerError, response.Code)
+	var count int64
+	require.NoError(t, env.db.Model(&models.Card{}).Where("card_id = ?", card.CardID).Count(&count).Error)
+	require.Equal(t, int64(1), count)
 }

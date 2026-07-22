@@ -95,7 +95,7 @@ func DeleteAgentCard(c *gin.Context) {
 
 	cardID := c.Param("id")
 
-	if _, err := serviceProvider().AgentPortalCard().DeleteCard(agent.AgentID, cardID); err != nil {
+	if _, err := serviceProvider().AgentPortalCard().DeleteCard(c.Request.Context(), agent.AgentID, cardID); err != nil {
 		if errors.Is(err, services.ErrAgentPortalCardNotFound) {
 			c.JSON(http.StatusNotFound, gin.H{"error": "卡密不存在"})
 			return
@@ -147,7 +147,7 @@ func UpdateAgentCardStatus(c *gin.Context) {
 		return
 	}
 
-	card, err := serviceProvider().AgentPortalCard().UpdateCardStatus(agent.AgentID, cardID, req.Status)
+	card, err := serviceProvider().AgentPortalCard().UpdateCardStatus(c.Request.Context(), agent.AgentID, cardID, req.Status)
 	if err != nil {
 		if errors.Is(err, services.ErrAgentPortalCardNotFound) {
 			c.JSON(http.StatusNotFound, gin.H{"error": "卡密不存在"})

@@ -1,6 +1,7 @@
 package services
 
 import (
+	"context"
 	"errors"
 
 	"hexlm/database/models"
@@ -34,8 +35,9 @@ func (s *AgentPortalCardService) CreateCards(cards []models.Card) error {
 }
 
 // DeleteCard 删除代理卡密及关联审计记录。
-func (s *AgentPortalCardService) DeleteCard(agentID, cardID string) (*models.Card, error) {
-	card, err := s.getOwnedCard(agentID, cardID)
+func (s *AgentPortalCardService) DeleteCard(ctx context.Context, agentID, cardID string) (*models.Card, error) {
+	db := s.db.WithContext(ctx)
+	card, err := s.getOwnedCard(db, agentID, cardID)
 	if err != nil {
 		return nil, err
 	}
@@ -43,7 +45,7 @@ func (s *AgentPortalCardService) DeleteCard(agentID, cardID string) (*models.Car
 		return nil, ErrAgentPortalCardImmutable
 	}
 
-	if err := s.db.Transaction(func(tx *gorm.DB) error {
+	if err := db.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Where("card_id = ?", cardID).Delete(&models.Card{}).Error; err != nil {
 			return err
 		}
@@ -60,8 +62,9 @@ func (s *AgentPortalCardService) DeleteCard(agentID, cardID string) (*models.Car
 }
 
 // UpdateCardStatus 更新代理卡密状态。
-func (s *AgentPortalCardService) UpdateCardStatus(agentID, cardID, status string) (*models.Card, error) {
-	card, err := s.getOwnedCard(agentID, cardID)
+func (s *AgentPortalCardService) UpdateCardStatus(ctx context.Context, agentID, cardID, status string) (*models.Card, error) {
+	db := s.db.WithContext(ctx)
+	card, err := s.getOwnedCard(db, agentID, cardID)
 	if err != nil {
 		return nil, err
 	}
@@ -69,7 +72,7 @@ func (s *AgentPortalCardService) UpdateCardStatus(agentID, cardID, status string
 		return nil, ErrAgentPortalCardImmutable
 	}
 
-	if err := s.db.Model(card).Update("status", status).Error; err != nil {
+	if err := db.Model(card).Update("status", status).Error; err != nil {
 		return nil, err
 	}
 	invalidateClientQueryCardCache(card.AppID, card.Code)
@@ -77,9 +80,9 @@ func (s *AgentPortalCardService) UpdateCardStatus(agentID, cardID, status string
 	return card, nil
 }
 
-func (s *AgentPortalCardService) getOwnedCard(agentID, cardID string) (*models.Card, error) {
+func (s *AgentPortalCardService) getOwnedCard(db *gorm.DB, agentID, cardID string) (*models.Card, error) {
 	var card models.Card
-	if err := s.db.Where("card_id = ?", cardID).First(&card).Error; err != nil {
+	if err := db.Where("card_id = ?", cardID).First(&card).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, ErrAgentPortalCardNotFound
 		}
@@ -94,7 +97,7 @@ func (s *AgentPortalCardService) getOwnedCard(agentID, cardID string) (*models.C
 	}
 
 	var auditRecord models.AgentAuditRecord
-	if err := s.db.Where("card_id = ? AND agent_id = ?", cardID, agentID).First(&auditRecord).Error; err != nil {
+	if err := db.Where("card_id = ? AND agent_id = ?", cardID, agentID).First(&auditRecord).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, ErrAgentPortalCardForbidden
 		}

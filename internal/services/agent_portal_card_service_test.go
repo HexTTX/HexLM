@@ -1,6 +1,7 @@
 package services
 
 import (
+	"context"
 	"errors"
 	"testing"
 
@@ -42,11 +43,11 @@ func TestAgentPortalCardServiceDeleteCardChecksAgentIDOwnership(t *testing.T) {
 	require.NoError(t, db.Create(&models.Card{CardID: "card-owned", AppID: "app-1", AgentID: "agent-1", Code: "CARD-OWNED", Type: "month", Status: models.CardStatusUnused}).Error)
 	require.NoError(t, db.Create(&models.Card{CardID: "card-other", AppID: "app-1", AgentID: "agent-2", Code: "CARD-OTHER", Type: "month", Status: models.CardStatusUnused}).Error)
 
-	deleted, err := service.DeleteCard("agent-1", "card-owned")
+	deleted, err := service.DeleteCard(context.Background(), "agent-1", "card-owned")
 	require.NoError(t, err)
 	require.Equal(t, "card-owned", deleted.CardID)
 
-	_, err = service.DeleteCard("agent-1", "card-other")
+	_, err = service.DeleteCard(context.Background(), "agent-1", "card-other")
 	require.ErrorIs(t, err, ErrAgentPortalCardForbidden)
 }
 
@@ -64,11 +65,11 @@ func TestAgentPortalCardServiceUsesAuditRecordFallbackForLegacyCards(t *testing.
 		Status:   models.AuditRecordStatusUnused,
 	}).Error)
 
-	updated, err := service.UpdateCardStatus("agent-1", "legacy-card", models.CardStatusDisabled)
+	updated, err := service.UpdateCardStatus(context.Background(), "agent-1", "legacy-card", models.CardStatusDisabled)
 	require.NoError(t, err)
 	require.Equal(t, models.CardStatusDisabled, updated.Status)
 
-	_, err = service.UpdateCardStatus("agent-2", "legacy-card", models.CardStatusExpired)
+	_, err = service.UpdateCardStatus(context.Background(), "agent-2", "legacy-card", models.CardStatusExpired)
 	require.ErrorIs(t, err, ErrAgentPortalCardForbidden)
 }
 
@@ -78,9 +79,9 @@ func TestAgentPortalCardServiceRejectsImmutableCards(t *testing.T) {
 	require.NoError(t, db.Create(&models.Card{CardID: "card-bound", AppID: "app-1", AgentID: "agent-1", Code: "CARD-BOUND", Type: "month", Status: models.CardStatusBound}).Error)
 	require.NoError(t, db.Create(&models.Card{CardID: "card-recharged", AppID: "app-1", AgentID: "agent-1", Code: "CARD-RECHARGED", Type: "month", Status: models.CardStatusRecharged}).Error)
 
-	_, err := service.DeleteCard("agent-1", "card-bound")
+	_, err := service.DeleteCard(context.Background(), "agent-1", "card-bound")
 	require.ErrorIs(t, err, ErrAgentPortalCardImmutable)
-	_, err = service.UpdateCardStatus("agent-1", "card-recharged", models.CardStatusDisabled)
+	_, err = service.UpdateCardStatus(context.Background(), "agent-1", "card-recharged", models.CardStatusDisabled)
 	require.ErrorIs(t, err, ErrAgentPortalCardImmutable)
 }
 
@@ -98,7 +99,7 @@ func TestAgentPortalCardServiceDeleteCardRemovesAuditRecord(t *testing.T) {
 		Status:   models.AuditRecordStatusUnused,
 	}).Error)
 
-	_, err := service.DeleteCard("agent-1", "card-delete")
+	_, err := service.DeleteCard(context.Background(), "agent-1", "card-delete")
 	require.NoError(t, err)
 
 	var cardCount int64
@@ -117,7 +118,7 @@ func TestAgentPortalCardServiceUpdateCardStatus(t *testing.T) {
 	service := NewAgentPortalCardService(db)
 	require.NoError(t, db.Create(&models.Card{CardID: "card-status", AppID: "app-1", AgentID: "agent-1", Code: "CARD-STATUS", Type: "month", Status: models.CardStatusUnused}).Error)
 
-	card, err := service.UpdateCardStatus("agent-1", "card-status", models.CardStatusExpired)
+	card, err := service.UpdateCardStatus(context.Background(), "agent-1", "card-status", models.CardStatusExpired)
 	require.NoError(t, err)
 	require.Equal(t, models.CardStatusExpired, card.Status)
 
@@ -125,6 +126,6 @@ func TestAgentPortalCardServiceUpdateCardStatus(t *testing.T) {
 	require.NoError(t, db.Where("card_id = ?", "card-status").First(&stored).Error)
 	require.Equal(t, models.CardStatusExpired, stored.Status)
 
-	_, err = service.UpdateCardStatus("agent-1", "missing-card", models.CardStatusExpired)
+	_, err = service.UpdateCardStatus(context.Background(), "agent-1", "missing-card", models.CardStatusExpired)
 	require.True(t, errors.Is(err, ErrAgentPortalCardNotFound))
 }
