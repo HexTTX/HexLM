@@ -1,6 +1,7 @@
 package services
 
 import (
+	"sync"
 	"testing"
 	"time"
 
@@ -20,6 +21,8 @@ func setupShopServiceTestDB(t *testing.T) *gorm.DB {
 		&models.App{},
 		&models.Product{},
 		&models.Promotion{},
+		&models.PromotionUsage{},
+		&models.LicenseUser{},
 		&models.PaymentChannel{},
 		&models.Order{},
 	))
@@ -293,4 +296,933 @@ func TestShopServiceGetOrderByNo(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, models.OrderStatusPaid, order.Status)
 	require.Equal(t, "Status Product", order.ProductName)
+}
+
+func TestShopServicePromotionCheckoutRejectsProductOutsideScope(t *testing.T) {
+	db := setupShopServiceTestDB(t)
+	service := NewShopService(db)
+	now := time.Now()
+	startAt := now.Add(-time.Hour)
+	endAt := now.Add(time.Hour)
+
+	require.NoError(t, db.Create(&models.Product{
+		ProductID: "product-promotion-scope",
+		AppID:     "shop-app",
+		Name:      "Scoped Product",
+		Type:      models.ProductTypeTime,
+		Price:     20,
+		Status:    models.ProductStatusActive,
+		Stock:     1,
+	}).Error)
+	require.NoError(t, db.Create(&models.Promotion{
+		ChannelID:       "promotion-product-scope",
+		AppID:           "shop-app",
+		UserID:          "admin-shop",
+		Name:            "Other Product Only",
+		Type:            models.PromotionTypeDiscount,
+		DiscountType:    "fixed",
+		DiscountValue:   5,
+		ApplyToProducts: `["another-product"]`,
+		Status:          models.PromotionStatusActive,
+		StartAt:         &startAt,
+		EndAt:           &endAt,
+	}).Error)
+
+	order := &models.Order{
+		AppID:         "shop-app",
+		ProductID:     "product-promotion-scope",
+		Quantity:      1,
+		PaymentMethod: models.PaymentMethodAlipay,
+		Status:        models.OrderStatusPending,
+		Source:        "shop",
+	}
+
+	err := service.CreateOrderAndReserveProductWithPromotion(order, "promotion-product-scope", now)
+	require.ErrorIs(t, err, ErrShopPromotionProductNotEligible)
+
+	var orderCount int64
+	require.NoError(t, db.Model(&models.Order{}).Count(&orderCount).Error)
+	require.Zero(t, orderCount)
+
+	var product models.Product
+	require.NoError(t, db.Where("product_id = ?", "product-promotion-scope").First(&product).Error)
+	require.Zero(t, product.Sold)
+}
+
+func TestShopServicePromotionCheckoutRequiresBuyerForVIPScope(t *testing.T) {
+	db := setupShopServiceTestDB(t)
+	service := NewShopService(db)
+	now := time.Now()
+	startAt := now.Add(-time.Hour)
+	endAt := now.Add(time.Hour)
+
+	require.NoError(t, db.Create(&models.Product{
+		ProductID: "product-promotion-vip",
+		AppID:     "shop-app",
+		Name:      "VIP Product",
+		Type:      models.ProductTypeTime,
+		Price:     20,
+		Status:    models.ProductStatusActive,
+		Stock:     1,
+	}).Error)
+	require.NoError(t, db.Create(&models.Promotion{
+		ChannelID:       "promotion-vip",
+		AppID:           "shop-app",
+		UserID:          "admin-shop",
+		Name:            "VIP Only",
+		Type:            models.PromotionTypeDiscount,
+		DiscountType:    "fixed",
+		DiscountValue:   5,
+		ApplyToProducts: "all",
+		ApplyToUsers:    "vip",
+		Status:          models.PromotionStatusActive,
+		StartAt:         &startAt,
+		EndAt:           &endAt,
+	}).Error)
+
+	err := service.CreateOrderAndReserveProductWithPromotion(&models.Order{
+		AppID:         "shop-app",
+		ProductID:     "product-promotion-vip",
+		Quantity:      1,
+		PaymentMethod: models.PaymentMethodAlipay,
+		Status:        models.OrderStatusPending,
+		Source:        "shop",
+	}, "promotion-vip", now)
+	require.ErrorIs(t, err, ErrShopPromotionBuyerRequired)
+}
+
+func TestShopServicePromotionCheckoutStoresUsageAndGifts(t *testing.T) {
+	db := setupShopServiceTestDB(t)
+	service := NewShopService(db)
+	now := time.Now()
+	startAt := now.Add(-time.Hour)
+	endAt := now.Add(time.Hour)
+
+	require.NoError(t, db.Create(&models.Product{
+		ProductID:   "product-promotion-gift",
+		AppID:       "shop-app",
+		Name:        "Gift Product",
+		Type:        models.ProductTypeTime,
+		Price:       20,
+		TimeValue:   30,
+		PointsValue: 10,
+		Status:      models.ProductStatusActive,
+		Stock:       2,
+	}).Error)
+	require.NoError(t, db.Create(&models.Promotion{
+		ChannelID:       "promotion-gift",
+		AppID:           "shop-app",
+		UserID:          "admin-shop",
+		Name:            "Gift Promotion",
+		Type:            models.PromotionTypeDiscount,
+		DiscountType:    "fixed",
+		DiscountValue:   5,
+		GiftTime:        7,
+		GiftPoints:      11,
+		ApplyToProducts: "all",
+		ApplyToUsers:    "all",
+		MaxUsageTotal:   1,
+		Status:          models.PromotionStatusActive,
+		StartAt:         &startAt,
+		EndAt:           &endAt,
+	}).Error)
+
+	order := &models.Order{
+		AppID:         "shop-app",
+		ProductID:     "product-promotion-gift",
+		Quantity:      1,
+		PaymentMethod: models.PaymentMethodAlipay,
+		Status:        models.OrderStatusPending,
+		Source:        "shop",
+	}
+	require.NoError(t, service.CreateOrderAndReserveProductWithPromotion(order, "promotion-gift", now))
+
+	require.Equal(t, 15.0, order.TotalAmount)
+	require.Equal(t, 5.0, order.DiscountAmount)
+	require.Equal(t, 37, order.TimeValue)
+	require.Equal(t, 21, order.PointsValue)
+	require.NotEmpty(t, order.OrderID)
+
+	var usage models.PromotionUsage
+	require.NoError(t, db.Where("order_id = ?", order.OrderID).First(&usage).Error)
+	require.Equal(t, "promotion-gift", usage.PromotionID)
+	require.Equal(t, 5.0, usage.DiscountAmount)
+	require.Equal(t, 7, usage.GiftTime)
+	require.Equal(t, 11, usage.GiftPoints)
+	require.Equal(t, models.PromotionUsageStatusReserved, usage.Status)
+
+	var promotion models.Promotion
+	require.NoError(t, db.Where("channel_id = ?", "promotion-gift").First(&promotion).Error)
+	require.Equal(t, 1, promotion.UsageCount)
+	require.Equal(t, 5.0, promotion.TotalSaving)
+
+	var product models.Product
+	require.NoError(t, db.Where("product_id = ?", "product-promotion-gift").First(&product).Error)
+	require.Equal(t, 1, product.Sold)
+}
+
+func TestShopServiceQuotePromotionCheckoutReturnsDiscountedTotal(t *testing.T) {
+	db := setupShopServiceTestDB(t)
+	service := NewShopService(db)
+	now := time.Now()
+	startAt := now.Add(-time.Hour)
+	endAt := now.Add(time.Hour)
+
+	require.NoError(t, db.Create(&models.Product{
+		ProductID: "product-promotion-quote",
+		AppID:     "shop-app",
+		Name:      "Quoted Promotion Product",
+		Type:      models.ProductTypeTime,
+		Price:     20,
+		Status:    models.ProductStatusActive,
+	}).Error)
+	require.NoError(t, db.Create(&models.Promotion{
+		ChannelID:       "promotion-quote",
+		AppID:           "shop-app",
+		UserID:          "admin-shop",
+		Name:            "Quoted Promotion",
+		Type:            models.PromotionTypeDiscount,
+		DiscountType:    "fixed",
+		DiscountValue:   5,
+		ApplyToProducts: "all",
+		ApplyToUsers:    "all",
+		Status:          models.PromotionStatusActive,
+		StartAt:         &startAt,
+		EndAt:           &endAt,
+	}).Error)
+
+	total, err := service.QuotePromotionCheckout(&models.Order{
+		AppID:     "shop-app",
+		ProductID: "product-promotion-quote",
+	}, "promotion-quote", now)
+	require.NoError(t, err)
+	require.Equal(t, 15.0, total)
+}
+
+func TestShopServicePromotionCheckoutRejectsNonVIPBuyer(t *testing.T) {
+	db := setupShopServiceTestDB(t)
+	service := NewShopService(db)
+	now := time.Now()
+	startAt := now.Add(-time.Hour)
+	endAt := now.Add(time.Hour)
+
+	require.NoError(t, db.Create(&models.Product{
+		ProductID: "product-non-vip",
+		AppID:     "shop-app",
+		Name:      "VIP Product",
+		Type:      models.ProductTypeTime,
+		Price:     20,
+		Status:    models.ProductStatusActive,
+		Stock:     1,
+	}).Error)
+	require.NoError(t, db.Create(&models.LicenseUser{
+		UserID:   "buyer-non-vip",
+		AppID:    "shop-app",
+		Username: "buyer-non-vip",
+		VipLevel: 0,
+		Status:   models.UserStatusActive,
+	}).Error)
+	require.NoError(t, db.Create(&models.Promotion{
+		ChannelID:       "promotion-vip-eligibility",
+		AppID:           "shop-app",
+		UserID:          "admin-shop",
+		Name:            "VIP Eligibility",
+		Type:            models.PromotionTypeDiscount,
+		DiscountType:    "fixed",
+		DiscountValue:   5,
+		ApplyToProducts: "all",
+		ApplyToUsers:    "vip",
+		Status:          models.PromotionStatusActive,
+		StartAt:         &startAt,
+		EndAt:           &endAt,
+	}).Error)
+
+	err := service.CreateOrderAndReserveProductWithPromotion(&models.Order{
+		AppID:         "shop-app",
+		ProductID:     "product-non-vip",
+		Username:      "buyer-non-vip",
+		Quantity:      1,
+		PaymentMethod: models.PaymentMethodAlipay,
+		Status:        models.OrderStatusPending,
+		Source:        "shop",
+	}, "promotion-vip-eligibility", now)
+	require.ErrorIs(t, err, ErrShopPromotionUserNotEligible)
+
+	var orderCount int64
+	require.NoError(t, db.Model(&models.Order{}).Count(&orderCount).Error)
+	require.Zero(t, orderCount)
+}
+
+func TestShopServicePromotionCheckoutAllowsVIPBuyer(t *testing.T) {
+	db := setupShopServiceTestDB(t)
+	service := NewShopService(db)
+	now := time.Now()
+	startAt := now.Add(-time.Hour)
+	endAt := now.Add(time.Hour)
+
+	require.NoError(t, db.Create(&models.Product{
+		ProductID: "product-vip-buyer",
+		AppID:     "shop-app",
+		Name:      "VIP Buyer Product",
+		Type:      models.ProductTypeTime,
+		Price:     20,
+		Status:    models.ProductStatusActive,
+		Stock:     1,
+	}).Error)
+	require.NoError(t, db.Create(&models.LicenseUser{
+		UserID:   "vip-buyer",
+		AppID:    "shop-app",
+		Username: "vip-buyer",
+		VipLevel: 1,
+		Status:   models.UserStatusActive,
+	}).Error)
+	require.NoError(t, db.Create(&models.Promotion{
+		ChannelID:       "promotion-vip-buyer",
+		AppID:           "shop-app",
+		UserID:          "admin-shop",
+		Name:            "VIP Buyer Promotion",
+		Type:            models.PromotionTypeDiscount,
+		DiscountType:    "fixed",
+		DiscountValue:   5,
+		ApplyToProducts: "all",
+		ApplyToUsers:    "vip",
+		Status:          models.PromotionStatusActive,
+		StartAt:         &startAt,
+		EndAt:           &endAt,
+	}).Error)
+
+	order := &models.Order{
+		AppID:         "shop-app",
+		ProductID:     "product-vip-buyer",
+		Username:      "vip-buyer",
+		Quantity:      1,
+		PaymentMethod: models.PaymentMethodAlipay,
+		Status:        models.OrderStatusPending,
+		Source:        "shop",
+	}
+	require.NoError(t, service.CreateOrderAndReserveProductWithPromotion(order, "promotion-vip-buyer", now))
+	require.Equal(t, 15.0, order.TotalAmount)
+}
+
+func TestShopServicePromotionCheckoutRejectsExistingPaidBuyerForNewScope(t *testing.T) {
+	db := setupShopServiceTestDB(t)
+	service := NewShopService(db)
+	now := time.Now()
+	startAt := now.Add(-time.Hour)
+	endAt := now.Add(time.Hour)
+
+	require.NoError(t, db.Create(&models.Product{
+		ProductID: "product-new-buyer",
+		AppID:     "shop-app",
+		Name:      "New Buyer Product",
+		Type:      models.ProductTypeTime,
+		Price:     20,
+		Status:    models.ProductStatusActive,
+		Stock:     1,
+	}).Error)
+	require.NoError(t, db.Create(&models.Order{
+		OrderID:       "existing-paid-shop-order",
+		OrderNo:       "ORD-EXISTING-PAID",
+		AppID:         "shop-app",
+		Username:      "returning-buyer",
+		ProductID:     "old-product",
+		ProductName:   "Old Product",
+		Quantity:      1,
+		UnitPrice:     20,
+		TotalAmount:   20,
+		PaymentMethod: models.PaymentMethodAlipay,
+		Status:        models.OrderStatusRefunded,
+		Source:        "shop",
+	}).Error)
+	require.NoError(t, db.Create(&models.Promotion{
+		ChannelID:       "promotion-new-buyer",
+		AppID:           "shop-app",
+		UserID:          "admin-shop",
+		Name:            "New Buyer Only",
+		Type:            models.PromotionTypeDiscount,
+		DiscountType:    "fixed",
+		DiscountValue:   5,
+		ApplyToProducts: "all",
+		ApplyToUsers:    "new",
+		Status:          models.PromotionStatusActive,
+		StartAt:         &startAt,
+		EndAt:           &endAt,
+	}).Error)
+
+	err := service.CreateOrderAndReserveProductWithPromotion(&models.Order{
+		AppID:         "shop-app",
+		ProductID:     "product-new-buyer",
+		Username:      "returning-buyer",
+		Quantity:      1,
+		PaymentMethod: models.PaymentMethodAlipay,
+		Status:        models.OrderStatusPending,
+		Source:        "shop",
+	}, "promotion-new-buyer", now)
+	require.ErrorIs(t, err, ErrShopPromotionUserNotEligible)
+
+	var orderCount int64
+	require.NoError(t, db.Model(&models.Order{}).Where("product_id = ?", "product-new-buyer").Count(&orderCount).Error)
+	require.Zero(t, orderCount)
+}
+
+func TestShopServicePromotionCheckoutAllowsBuyerWithOnlyCancelledShopOrdersForNewScope(t *testing.T) {
+	db := setupShopServiceTestDB(t)
+	service := NewShopService(db)
+	now := time.Now()
+	startAt := now.Add(-time.Hour)
+	endAt := now.Add(time.Hour)
+
+	require.NoError(t, db.Create(&models.Product{
+		ProductID: "product-new-cancelled-buyer",
+		AppID:     "shop-app",
+		Name:      "New Buyer Product",
+		Type:      models.ProductTypeTime,
+		Price:     20,
+		Status:    models.ProductStatusActive,
+		Stock:     1,
+	}).Error)
+	require.NoError(t, db.Create(&models.Order{
+		OrderID:       "cancelled-shop-order",
+		OrderNo:       "ORD-CANCELLED-SHOP",
+		AppID:         "shop-app",
+		Username:      "new-after-cancel",
+		ProductID:     "old-product",
+		ProductName:   "Old Product",
+		Quantity:      1,
+		UnitPrice:     20,
+		TotalAmount:   20,
+		PaymentMethod: models.PaymentMethodAlipay,
+		Status:        models.OrderStatusCancelled,
+		Source:        "shop",
+	}).Error)
+	require.NoError(t, db.Create(&models.Promotion{
+		ChannelID:       "promotion-new-cancelled-buyer",
+		AppID:           "shop-app",
+		UserID:          "admin-shop",
+		Name:            "New Buyer After Cancellation",
+		Type:            models.PromotionTypeDiscount,
+		DiscountType:    "fixed",
+		DiscountValue:   5,
+		ApplyToProducts: "all",
+		ApplyToUsers:    "new",
+		Status:          models.PromotionStatusActive,
+		StartAt:         &startAt,
+		EndAt:           &endAt,
+	}).Error)
+
+	order := &models.Order{
+		AppID:         "shop-app",
+		ProductID:     "product-new-cancelled-buyer",
+		Username:      "new-after-cancel",
+		Quantity:      1,
+		PaymentMethod: models.PaymentMethodAlipay,
+		Status:        models.OrderStatusPending,
+		Source:        "shop",
+	}
+	require.NoError(t, service.CreateOrderAndReserveProductWithPromotion(order, "promotion-new-cancelled-buyer", now))
+	require.Equal(t, 15.0, order.TotalAmount)
+}
+
+func TestShopServicePromotionCheckoutRejectsUnknownUserScope(t *testing.T) {
+	db := setupShopServiceTestDB(t)
+	service := NewShopService(db)
+	now := time.Now()
+	startAt := now.Add(-time.Hour)
+	endAt := now.Add(time.Hour)
+
+	require.NoError(t, db.Create(&models.Product{
+		ProductID: "product-invalid-user-scope",
+		AppID:     "shop-app",
+		Name:      "Invalid User Scope Product",
+		Type:      models.ProductTypeTime,
+		Price:     20,
+		Status:    models.ProductStatusActive,
+		Stock:     1,
+	}).Error)
+	require.NoError(t, db.Create(&models.Promotion{
+		ChannelID:       "promotion-invalid-user-scope",
+		AppID:           "shop-app",
+		UserID:          "admin-shop",
+		Name:            "Invalid User Scope Promotion",
+		Type:            models.PromotionTypeDiscount,
+		DiscountType:    "fixed",
+		DiscountValue:   5,
+		ApplyToProducts: "all",
+		ApplyToUsers:    "staff",
+		Status:          models.PromotionStatusActive,
+		StartAt:         &startAt,
+		EndAt:           &endAt,
+	}).Error)
+
+	err := service.CreateOrderAndReserveProductWithPromotion(&models.Order{
+		AppID:         "shop-app",
+		ProductID:     "product-invalid-user-scope",
+		Quantity:      1,
+		PaymentMethod: models.PaymentMethodAlipay,
+		Status:        models.OrderStatusPending,
+		Source:        "shop",
+	}, "promotion-invalid-user-scope", now)
+	require.ErrorIs(t, err, ErrShopPromotionInvalidUserScope)
+}
+
+func TestShopServicePromotionCheckoutRejectsUnavailableTimeAndMinimumPurchase(t *testing.T) {
+	cases := []struct {
+		name        string
+		startOffset time.Duration
+		endOffset   time.Duration
+		minPurchase float64
+	}{
+		{name: "not started", startOffset: time.Hour, endOffset: 2 * time.Hour},
+		{name: "expired", startOffset: -2 * time.Hour, endOffset: -time.Hour},
+		{name: "below minimum purchase", startOffset: -time.Hour, endOffset: time.Hour, minPurchase: 21},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			db := setupShopServiceTestDB(t)
+			service := NewShopService(db)
+			now := time.Now()
+			startAt := now.Add(tc.startOffset)
+			endAt := now.Add(tc.endOffset)
+
+			require.NoError(t, db.Create(&models.Product{
+				ProductID: "product-unavailable-promotion-" + tc.name,
+				AppID:     "shop-app",
+				Name:      "Unavailable Promotion Product",
+				Type:      models.ProductTypeTime,
+				Price:     20,
+				Status:    models.ProductStatusActive,
+				Stock:     1,
+			}).Error)
+			require.NoError(t, db.Create(&models.Promotion{
+				ChannelID:       "promotion-unavailable-" + tc.name,
+				AppID:           "shop-app",
+				UserID:          "admin-shop",
+				Name:            "Unavailable Promotion",
+				Type:            models.PromotionTypeDiscount,
+				DiscountType:    "fixed",
+				DiscountValue:   5,
+				ApplyToProducts: "all",
+				ApplyToUsers:    "all",
+				MinPurchase:     tc.minPurchase,
+				Status:          models.PromotionStatusActive,
+				StartAt:         &startAt,
+				EndAt:           &endAt,
+			}).Error)
+
+			err := service.CreateOrderAndReserveProductWithPromotion(&models.Order{
+				AppID:         "shop-app",
+				ProductID:     "product-unavailable-promotion-" + tc.name,
+				Quantity:      1,
+				PaymentMethod: models.PaymentMethodAlipay,
+				Status:        models.OrderStatusPending,
+				Source:        "shop",
+			}, "promotion-unavailable-"+tc.name, now)
+			require.ErrorIs(t, err, ErrShopPromotionUsageLimit)
+
+			var orderCount int64
+			require.NoError(t, db.Model(&models.Order{}).Count(&orderCount).Error)
+			require.Zero(t, orderCount)
+		})
+	}
+}
+
+func TestShopServicePromotionCheckoutEnforcesPerBuyerUsageLimit(t *testing.T) {
+	db := setupShopServiceTestDB(t)
+	service := NewShopService(db)
+	now := time.Now()
+	startAt := now.Add(-time.Hour)
+	endAt := now.Add(time.Hour)
+
+	require.NoError(t, db.Create(&models.Product{
+		ProductID: "product-per-buyer-limit",
+		AppID:     "shop-app",
+		Name:      "Per Buyer Limit Product",
+		Type:      models.ProductTypeTime,
+		Price:     20,
+		Status:    models.ProductStatusActive,
+		Stock:     2,
+	}).Error)
+	require.NoError(t, db.Create(&models.Promotion{
+		ChannelID:       "promotion-per-buyer-limit",
+		AppID:           "shop-app",
+		UserID:          "admin-shop",
+		Name:            "One Per Buyer",
+		Type:            models.PromotionTypeDiscount,
+		DiscountType:    "fixed",
+		DiscountValue:   5,
+		ApplyToProducts: "all",
+		ApplyToUsers:    "all",
+		MaxUsageUser:    1,
+		Status:          models.PromotionStatusActive,
+		StartAt:         &startAt,
+		EndAt:           &endAt,
+	}).Error)
+
+	createOrder := func(orderNo string) *models.Order {
+		return &models.Order{
+			OrderNo:       orderNo,
+			AppID:         "shop-app",
+			ProductID:     "product-per-buyer-limit",
+			Username:      "limited-buyer",
+			Quantity:      1,
+			PaymentMethod: models.PaymentMethodAlipay,
+			Status:        models.OrderStatusPending,
+			Source:        "shop",
+		}
+	}
+	require.NoError(t, service.CreateOrderAndReserveProductWithPromotion(createOrder("ORD-PER-BUYER-ONE"), "promotion-per-buyer-limit", now))
+	require.ErrorIs(t, service.CreateOrderAndReserveProductWithPromotion(createOrder("ORD-PER-BUYER-TWO"), "promotion-per-buyer-limit", now), ErrShopPromotionBuyerUsageLimit)
+
+	var usageCount int64
+	require.NoError(t, db.Model(&models.PromotionUsage{}).Count(&usageCount).Error)
+	require.Equal(t, int64(1), usageCount)
+
+	var promotion models.Promotion
+	require.NoError(t, db.Where("channel_id = ?", "promotion-per-buyer-limit").First(&promotion).Error)
+	require.Equal(t, 1, promotion.UsageCount)
+
+	var product models.Product
+	require.NoError(t, db.Where("product_id = ?", "product-per-buyer-limit").First(&product).Error)
+	require.Equal(t, 1, product.Sold)
+}
+
+func TestShopServicePromotionCheckoutAtomicallyEnforcesTotalUsageLimit(t *testing.T) {
+	db := setupShopServiceTestDB(t)
+	service := NewShopService(db)
+	now := time.Now()
+	startAt := now.Add(-time.Hour)
+	endAt := now.Add(time.Hour)
+	require.NoError(t, db.Create(&models.Product{
+		ProductID: "product-total-limit",
+		AppID:     "shop-app",
+		Name:      "Total Limit Product",
+		Type:      models.ProductTypeTime,
+		Price:     20,
+		Status:    models.ProductStatusActive,
+		Stock:     2,
+	}).Error)
+	require.NoError(t, db.Create(&models.Promotion{
+		ChannelID:       "promotion-total-limit",
+		AppID:           "shop-app",
+		UserID:          "admin-shop",
+		Name:            "One Total Use",
+		Type:            models.PromotionTypeDiscount,
+		DiscountType:    "fixed",
+		DiscountValue:   5,
+		ApplyToProducts: "all",
+		ApplyToUsers:    "all",
+		MaxUsageTotal:   1,
+		Status:          models.PromotionStatusActive,
+		StartAt:         &startAt,
+		EndAt:           &endAt,
+	}).Error)
+
+	orders := []*models.Order{
+		{OrderNo: "ORD-TOTAL-LIMIT-ONE", AppID: "shop-app", ProductID: "product-total-limit", Username: "buyer-one", Quantity: 1, PaymentMethod: models.PaymentMethodAlipay, Status: models.OrderStatusPending, Source: "shop"},
+		{OrderNo: "ORD-TOTAL-LIMIT-TWO", AppID: "shop-app", ProductID: "product-total-limit", Username: "buyer-two", Quantity: 1, PaymentMethod: models.PaymentMethodAlipay, Status: models.OrderStatusPending, Source: "shop"},
+	}
+
+	start := make(chan struct{})
+	errs := make(chan error, len(orders))
+	var wg sync.WaitGroup
+	for _, order := range orders {
+		wg.Add(1)
+		go func(order *models.Order) {
+			defer wg.Done()
+			<-start
+			errs <- service.CreateOrderAndReserveProductWithPromotion(order, "promotion-total-limit", now)
+		}(order)
+	}
+	close(start)
+	wg.Wait()
+	close(errs)
+
+	successCount := 0
+	for err := range errs {
+		if err == nil {
+			successCount++
+			continue
+		}
+		require.ErrorIs(t, err, ErrShopPromotionTotalUsageLimit)
+	}
+	require.Equal(t, 1, successCount)
+
+	var orderCount int64
+	require.NoError(t, db.Model(&models.Order{}).Count(&orderCount).Error)
+	require.Equal(t, int64(1), orderCount)
+
+	var usageCount int64
+	require.NoError(t, db.Model(&models.PromotionUsage{}).Count(&usageCount).Error)
+	require.Equal(t, int64(1), usageCount)
+
+	var promotion models.Promotion
+	require.NoError(t, db.Where("channel_id = ?", "promotion-total-limit").First(&promotion).Error)
+	require.Equal(t, 1, promotion.UsageCount)
+	require.Equal(t, 5.0, promotion.TotalSaving)
+
+	var product models.Product
+	require.NoError(t, db.Where("product_id = ?", "product-total-limit").First(&product).Error)
+	require.Equal(t, 1, product.Sold)
+}
+
+func TestShopServicePromotionCheckoutAtomicallyEnforcesPerBuyerUsageLimit(t *testing.T) {
+	db := setupShopServiceTestDB(t)
+	service := NewShopService(db)
+	now := time.Now()
+	startAt := now.Add(-time.Hour)
+	endAt := now.Add(time.Hour)
+	require.NoError(t, db.Create(&models.Product{
+		ProductID: "product-concurrent-buyer-limit",
+		AppID:     "shop-app",
+		Name:      "Concurrent Buyer Limit Product",
+		Type:      models.ProductTypeTime,
+		Price:     20,
+		Status:    models.ProductStatusActive,
+		Stock:     2,
+	}).Error)
+	require.NoError(t, db.Create(&models.Promotion{
+		ChannelID:       "promotion-concurrent-buyer-limit",
+		AppID:           "shop-app",
+		UserID:          "admin-shop",
+		Name:            "One Per Concurrent Buyer",
+		Type:            models.PromotionTypeDiscount,
+		DiscountType:    "fixed",
+		DiscountValue:   5,
+		ApplyToProducts: "all",
+		ApplyToUsers:    "all",
+		MaxUsageUser:    1,
+		Status:          models.PromotionStatusActive,
+		StartAt:         &startAt,
+		EndAt:           &endAt,
+	}).Error)
+
+	orders := []*models.Order{
+		{OrderNo: "ORD-CONCURRENT-BUYER-ONE", AppID: "shop-app", ProductID: "product-concurrent-buyer-limit", Username: "same-buyer", Quantity: 1, PaymentMethod: models.PaymentMethodAlipay, Status: models.OrderStatusPending, Source: "shop"},
+		{OrderNo: "ORD-CONCURRENT-BUYER-TWO", AppID: "shop-app", ProductID: "product-concurrent-buyer-limit", Username: "same-buyer", Quantity: 1, PaymentMethod: models.PaymentMethodAlipay, Status: models.OrderStatusPending, Source: "shop"},
+	}
+
+	start := make(chan struct{})
+	errs := make(chan error, len(orders))
+	var wg sync.WaitGroup
+	for _, order := range orders {
+		wg.Add(1)
+		go func(order *models.Order) {
+			defer wg.Done()
+			<-start
+			errs <- service.CreateOrderAndReserveProductWithPromotion(order, "promotion-concurrent-buyer-limit", now)
+		}(order)
+	}
+	close(start)
+	wg.Wait()
+	close(errs)
+
+	successCount := 0
+	for err := range errs {
+		if err == nil {
+			successCount++
+			continue
+		}
+		require.ErrorIs(t, err, ErrShopPromotionUsageLimit)
+	}
+	require.Equal(t, 1, successCount)
+
+	var usageCount int64
+	require.NoError(t, db.Model(&models.PromotionUsage{}).Where("buyer_key = ?", "same-buyer").Count(&usageCount).Error)
+	require.Equal(t, int64(1), usageCount)
+}
+
+func TestShopServicePromotionCheckoutRejectsMalformedProductScope(t *testing.T) {
+	db := setupShopServiceTestDB(t)
+	service := NewShopService(db)
+	now := time.Now()
+	startAt := now.Add(-time.Hour)
+	endAt := now.Add(time.Hour)
+
+	require.NoError(t, db.Create(&models.Product{
+		ProductID: "product-malformed-promotion-scope",
+		AppID:     "shop-app",
+		Name:      "Malformed Scope Product",
+		Type:      models.ProductTypeTime,
+		Price:     20,
+		Status:    models.ProductStatusActive,
+		Stock:     1,
+	}).Error)
+	require.NoError(t, db.Create(&models.Promotion{
+		ChannelID:       "promotion-malformed-product-scope",
+		AppID:           "shop-app",
+		UserID:          "admin-shop",
+		Name:            "Malformed Product Scope",
+		Type:            models.PromotionTypeDiscount,
+		DiscountType:    "fixed",
+		DiscountValue:   5,
+		ApplyToProducts: `not-json`,
+		ApplyToUsers:    "all",
+		Status:          models.PromotionStatusActive,
+		StartAt:         &startAt,
+		EndAt:           &endAt,
+	}).Error)
+
+	err := service.CreateOrderAndReserveProductWithPromotion(&models.Order{
+		AppID:         "shop-app",
+		ProductID:     "product-malformed-promotion-scope",
+		Quantity:      1,
+		PaymentMethod: models.PaymentMethodAlipay,
+		Status:        models.OrderStatusPending,
+		Source:        "shop",
+	}, "promotion-malformed-product-scope", now)
+	require.ErrorIs(t, err, ErrShopPromotionInvalidProductScope)
+
+	var orderCount int64
+	require.NoError(t, db.Model(&models.Order{}).Count(&orderCount).Error)
+	require.Zero(t, orderCount)
+
+	var product models.Product
+	require.NoError(t, db.Where("product_id = ?", "product-malformed-promotion-scope").First(&product).Error)
+	require.Zero(t, product.Sold)
+}
+
+func TestShopServicePromotionCheckoutRejectsNonStringProductScope(t *testing.T) {
+	db := setupShopServiceTestDB(t)
+	service := NewShopService(db)
+	now := time.Now()
+	startAt := now.Add(-time.Hour)
+	endAt := now.Add(time.Hour)
+
+	require.NoError(t, db.Create(&models.Product{
+		ProductID: "product-non-string-promotion-scope",
+		AppID:     "shop-app",
+		Name:      "Non-String Scope Product",
+		Type:      models.ProductTypeTime,
+		Price:     20,
+		Status:    models.ProductStatusActive,
+		Stock:     1,
+	}).Error)
+	require.NoError(t, db.Create(&models.Promotion{
+		ChannelID:       "promotion-non-string-product-scope",
+		AppID:           "shop-app",
+		UserID:          "admin-shop",
+		Name:            "Non-String Product Scope",
+		Type:            models.PromotionTypeDiscount,
+		DiscountType:    "fixed",
+		DiscountValue:   5,
+		ApplyToProducts: `[42]`,
+		ApplyToUsers:    "all",
+		Status:          models.PromotionStatusActive,
+		StartAt:         &startAt,
+		EndAt:           &endAt,
+	}).Error)
+
+	err := service.CreateOrderAndReserveProductWithPromotion(&models.Order{
+		AppID:         "shop-app",
+		ProductID:     "product-non-string-promotion-scope",
+		Quantity:      1,
+		PaymentMethod: models.PaymentMethodAlipay,
+		Status:        models.OrderStatusPending,
+		Source:        "shop",
+	}, "promotion-non-string-product-scope", now)
+	require.ErrorIs(t, err, ErrShopPromotionInvalidProductScope)
+}
+
+func TestShopServicePromotionCheckoutEnforcesProductBuyerLimit(t *testing.T) {
+	db := setupShopServiceTestDB(t)
+	service := NewShopService(db)
+	now := time.Now()
+	startAt := now.Add(-time.Hour)
+	endAt := now.Add(time.Hour)
+
+	require.NoError(t, db.Create(&models.Product{
+		ProductID:    "product-promotion-buyer-limit",
+		AppID:        "shop-app",
+		Name:         "Promotion Buyer Limit Product",
+		Type:         models.ProductTypeTime,
+		Price:        20,
+		Status:       models.ProductStatusActive,
+		Stock:        3,
+		Sold:         1,
+		LimitPerUser: 1,
+	}).Error)
+	require.NoError(t, db.Create(&models.Order{
+		OrderID:       "existing-promotion-buyer-limit-order",
+		OrderNo:       "ORD-EXISTING-PROMOTION-BUYER-LIMIT",
+		AppID:         "shop-app",
+		Username:      "limited-promotion-buyer",
+		ProductID:     "product-promotion-buyer-limit",
+		ProductName:   "Promotion Buyer Limit Product",
+		Quantity:      1,
+		UnitPrice:     20,
+		TotalAmount:   20,
+		PaymentMethod: models.PaymentMethodAlipay,
+		Status:        models.OrderStatusPending,
+		Source:        "shop",
+	}).Error)
+	require.NoError(t, db.Create(&models.Promotion{
+		ChannelID:       "promotion-product-buyer-limit",
+		AppID:           "shop-app",
+		UserID:          "admin-shop",
+		Name:            "Promotion With Product Buyer Limit",
+		Type:            models.PromotionTypeDiscount,
+		DiscountType:    "fixed",
+		DiscountValue:   5,
+		ApplyToProducts: "all",
+		ApplyToUsers:    "all",
+		Status:          models.PromotionStatusActive,
+		StartAt:         &startAt,
+		EndAt:           &endAt,
+	}).Error)
+
+	err := service.CreateOrderAndReserveProductWithPromotion(&models.Order{
+		AppID:         "shop-app",
+		ProductID:     "product-promotion-buyer-limit",
+		Username:      "limited-promotion-buyer",
+		Quantity:      1,
+		PaymentMethod: models.PaymentMethodAlipay,
+		Status:        models.OrderStatusPending,
+		Source:        "shop",
+	}, "promotion-product-buyer-limit", now)
+	require.ErrorIs(t, err, ErrShopProductPurchaseLimit)
+
+	var promotion models.Promotion
+	require.NoError(t, db.Where("channel_id = ?", "promotion-product-buyer-limit").First(&promotion).Error)
+	require.Zero(t, promotion.UsageCount)
+
+	var product models.Product
+	require.NoError(t, db.Where("product_id = ?", "product-promotion-buyer-limit").First(&product).Error)
+	require.Equal(t, 1, product.Sold)
+}
+
+func TestShopServiceCancelPendingOrderRollsBackWhenReservedStockIsMissing(t *testing.T) {
+	db := setupShopServiceTestDB(t)
+	service := NewShopService(db)
+	require.NoError(t, db.Create(&models.Product{
+		ProductID: "product-missing-reservation",
+		AppID:     "shop-app",
+		Name:      "Missing Reservation Product",
+		Type:      models.ProductTypeTime,
+		Price:     20,
+		Status:    models.ProductStatusActive,
+		Stock:     1,
+		Sold:      0,
+	}).Error)
+	order := &models.Order{
+		OrderID:       "order-missing-reservation",
+		OrderNo:       "ORD-MISSING-RESERVATION",
+		AppID:         "shop-app",
+		ProductID:     "product-missing-reservation",
+		ProductName:   "Missing Reservation Product",
+		Quantity:      1,
+		UnitPrice:     20,
+		TotalAmount:   20,
+		PaymentMethod: models.PaymentMethodAlipay,
+		Status:        models.OrderStatusPending,
+		Source:        "shop",
+	}
+	require.NoError(t, db.Create(order).Error)
+
+	require.ErrorIs(t, service.CancelPendingOrderAndReleaseReservations(order), ErrShopProductSoldOut)
+
+	var storedOrder models.Order
+	require.NoError(t, db.Where("order_id = ?", order.OrderID).First(&storedOrder).Error)
+	require.Equal(t, models.OrderStatusPending, storedOrder.Status)
+	require.Nil(t, storedOrder.CancelledAt)
 }

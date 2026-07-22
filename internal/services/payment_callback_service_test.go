@@ -30,6 +30,7 @@ func setupPaymentCallbackServiceTestDB(t *testing.T) *gorm.DB {
 		&models.LicenseUser{},
 		&models.BalanceLog{},
 		&models.OrderAuditLog{},
+		&models.PromotionUsage{},
 	))
 	return db
 }
@@ -112,6 +113,64 @@ func TestPaymentCallbackServiceHandlePaymentSuccessMarksPaid(t *testing.T) {
 
 	var auditCount int64
 	require.NoError(t, db.Model(&models.OrderAuditLog{}).Where("order_no = ?", "ORD-PAYMENT-PAID").Count(&auditCount).Error)
+	require.Equal(t, int64(1), auditCount)
+}
+
+func TestFUL010PaymentCallbackConsumesPromotionUsage(t *testing.T) {
+	db := setupPaymentCallbackServiceTestDB(t)
+	service := NewPaymentCallbackService(db)
+	paidAt := time.Date(2026, 7, 22, 10, 0, 0, 0, time.UTC)
+	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&models.App{
+		AppID:             "app-ful010-payment",
+		UserID:            "owner-ful010-payment",
+		Name:              "Promotion Payment App",
+		MarketAutoDeliver: false,
+	}).Error)
+	require.NoError(t, db.Create(&models.Order{
+		OrderID:     "order-ful010-payment",
+		OrderNo:     "ORD-FUL010-PAYMENT",
+		AppID:       "app-ful010-payment",
+		Username:    "promotion-buyer",
+		Status:      models.OrderStatusPending,
+		TotalAmount: 15,
+		Source:      "shop",
+	}).Error)
+	require.NoError(t, db.Create(&models.PromotionUsage{
+		UsageID:        "usage-ful010-payment",
+		PromotionID:    "promotion-ful010-payment",
+		AppID:          "app-ful010-payment",
+		OrderID:        "order-ful010-payment",
+		DiscountAmount: 5,
+		Status:         models.PromotionUsageStatusReserved,
+	}).Error)
+
+	require.NoError(t, service.HandlePaymentSuccess(&payment.PaymentNotification{
+		OrderNo: "ORD-FUL010-PAYMENT",
+		TradeNo: "TRADE-FUL010-PAYMENT",
+		Amount:  15,
+		Status:  payment.PaymentStatusPaid,
+		PaidAt:  &paidAt,
+	}))
+
+	var usage models.PromotionUsage
+	require.NoError(t, db.Where("usage_id = ?", "usage-ful010-payment").First(&usage).Error)
+	require.Equal(t, models.PromotionUsageStatusConsumed, usage.Status)
+	require.NotNil(t, usage.ConsumedAt)
+	consumedAt := *usage.ConsumedAt
+
+	require.NoError(t, service.HandlePaymentSuccess(&payment.PaymentNotification{
+		OrderNo: "ORD-FUL010-PAYMENT",
+		TradeNo: "TRADE-FUL010-PAYMENT",
+		Amount:  15,
+		Status:  payment.PaymentStatusPaid,
+		PaidAt:  &paidAt,
+	}))
+	require.NoError(t, db.Where("usage_id = ?", "usage-ful010-payment").First(&usage).Error)
+	require.Equal(t, models.PromotionUsageStatusConsumed, usage.Status)
+	require.Equal(t, consumedAt, *usage.ConsumedAt)
+
+	var auditCount int64
+	require.NoError(t, db.Model(&models.OrderAuditLog{}).Where("order_id = ?", "order-ful010-payment").Count(&auditCount).Error)
 	require.Equal(t, int64(1), auditCount)
 }
 

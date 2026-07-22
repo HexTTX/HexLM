@@ -34,6 +34,7 @@ func setupCommerceLicenseE2ETestDB(t *testing.T) *gorm.DB {
 		&models.Product{},
 		&models.PaymentChannel{},
 		&models.Order{},
+		&models.PromotionUsage{},
 		&models.LicenseUser{},
 		&models.BalanceLog{},
 		&models.OrderAuditLog{},

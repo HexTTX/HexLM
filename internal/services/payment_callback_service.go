@@ -136,6 +136,10 @@ func (s *PaymentCallbackService) HandlePaymentSuccess(notification *payment.Paym
 	order.Status = targetStatus
 	order.PaymentNo = notification.TradeNo
 	order.PaidAt = paidAt
+	if err := consumePromotionUsageReservation(tx, &order, *paidAt); err != nil {
+		tx.Rollback()
+		return err
+	}
 
 	auditLog := &models.OrderAuditLog{
 		OrderID:      order.OrderID,

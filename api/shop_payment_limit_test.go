@@ -49,7 +49,7 @@ func setupShopPaymentLimitTestEnv(t *testing.T) *gorm.DB {
 
 	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&models.App{}, &models.Product{}, &models.PaymentChannel{}, &models.Order{}))
+	require.NoError(t, db.AutoMigrate(&models.App{}, &models.Product{}, &models.PaymentChannel{}, &models.Promotion{}, &models.PromotionUsage{}, &models.Order{}))
 	core.DB = db
 
 	require.NoError(t, db.Create(&models.App{
@@ -248,6 +248,78 @@ func TestCreateShopOrderReleasesReservedStockWhenPaymentInitiationFails(t *testi
 	var product models.Product
 	require.NoError(t, db.Where("product_id = ?", "product-payment-fails").First(&product).Error)
 	require.Equal(t, 2, product.Sold)
+
+	var order models.Order
+	require.NoError(t, db.Where("product_id = ?", "product-payment-fails").First(&order).Error)
+	require.Equal(t, models.OrderStatusCancelled, order.Status)
+	require.NotNil(t, order.CancelledAt)
+}
+
+func TestFUL010CreateShopOrderReleasesPromotionUsageWhenPaymentInitiationFails(t *testing.T) {
+	db := setupShopPaymentLimitTestEnv(t)
+	now := time.Now()
+	startAt := now.Add(-time.Hour)
+	endAt := now.Add(time.Hour)
+	require.NoError(t, db.Create(&models.Product{
+		ProductID: "product-ful010-payment-fails",
+		AppID:     "shop-limit-app",
+		Name:      "Promotion Payment Fails Product",
+		Type:      models.ProductTypeTime,
+		Price:     20,
+		Status:    models.ProductStatusActive,
+		Stock:     5,
+		Sold:      2,
+	}).Error)
+	require.NoError(t, db.Create(&models.Promotion{
+		ChannelID:       "promotion-ful010-payment-fails",
+		AppID:           "shop-limit-app",
+		UserID:          "admin-shop-limit",
+		Name:            "Payment Fails Promotion",
+		Type:            models.PromotionTypeDiscount,
+		DiscountType:    "fixed",
+		DiscountValue:   5,
+		ApplyToProducts: "all",
+		ApplyToUsers:    "all",
+		MaxUsageTotal:   1,
+		Status:          models.PromotionStatusActive,
+		StartAt:         &startAt,
+		EndAt:           &endAt,
+	}).Error)
+	require.NoError(t, db.Create(&models.PaymentChannel{
+		ID:     "channel-ful010-payment-fails",
+		UserID: "admin-shop-limit",
+		Name:   "Broken Alipay",
+		Code:   "alipay",
+		Type:   "online",
+		Status: models.PaymentChannelStatusActive,
+		Config: `{"app_id":""}`,
+	}).Error)
+	resp := invokeJSONHandler(t, CreateShopOrder, http.MethodPost, "/api/shop/orders", map[string]any{
+		"app_id":       "shop-limit-app",
+		"product_id":   "product-ful010-payment-fails",
+		"payment_code": "channel-ful010-payment-fails",
+		"promotion_id": "promotion-ful010-payment-fails",
+	}, nil)
+	require.Equal(t, http.StatusInternalServerError, resp.Code)
+
+	var order models.Order
+	require.NoError(t, db.Where("product_id = ?", "product-ful010-payment-fails").First(&order).Error)
+	require.Equal(t, models.OrderStatusCancelled, order.Status)
+	require.NotNil(t, order.CancelledAt)
+
+	var usage models.PromotionUsage
+	require.NoError(t, db.Where("order_id = ?", order.OrderID).First(&usage).Error)
+	require.Equal(t, models.PromotionUsageStatusReleased, usage.Status)
+	require.NotNil(t, usage.ReleasedAt)
+
+	var promotion models.Promotion
+	require.NoError(t, db.Where("channel_id = ?", "promotion-ful010-payment-fails").First(&promotion).Error)
+	require.Zero(t, promotion.UsageCount)
+	require.Zero(t, promotion.TotalSaving)
+
+	var product models.Product
+	require.NoError(t, db.Where("product_id = ?", "product-ful010-payment-fails").First(&product).Error)
+	require.Equal(t, 2, product.Sold)
 }
 
 func TestFUL007CreateShopOrderEnforcesProductLimitPerUsername(t *testing.T) {
@@ -270,6 +342,20 @@ func TestFUL007CreateShopOrderEnforcesProductLimitPerUsername(t *testing.T) {
 		Status: models.PaymentChannelStatusActive,
 		Config: `{"app_id":""}`,
 	}).Error)
+	require.NoError(t, db.Create(&models.Order{
+		OrderID:       "order-ful007-pending",
+		OrderNo:       "ORD-FUL007-PENDING",
+		AppID:         "shop-limit-app",
+		Username:      "buyer-ful007",
+		ProductID:     "product-ful007",
+		ProductName:   "Limited Product",
+		Quantity:      1,
+		UnitPrice:     20,
+		TotalAmount:   20,
+		PaymentMethod: models.PaymentMethodAlipay,
+		Status:        models.OrderStatusPending,
+		Source:        "shop",
+	}).Error)
 
 	request := map[string]any{
 		"app_id":       "shop-limit-app",
@@ -277,8 +363,6 @@ func TestFUL007CreateShopOrderEnforcesProductLimitPerUsername(t *testing.T) {
 		"payment_code": "channel-ful007",
 		"username":     "buyer-ful007",
 	}
-	require.Equal(t, http.StatusInternalServerError, invokeJSONHandler(t, CreateShopOrder, http.MethodPost, "/api/shop/orders", request, nil).Code)
-
 	response := invokeJSONHandler(t, CreateShopOrder, http.MethodPost, "/api/shop/orders", request, nil)
 	require.Equal(t, http.StatusBadRequest, response.Code)
 	require.Equal(t, "已达到商品限购数量", decodeJSONBody(t, response)["error"])

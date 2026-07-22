@@ -265,6 +265,7 @@ func InitDatabase() error {
 			// 支付与促销
 			&models.PaymentChannel{},
 			&models.Promotion{},
+			&models.PromotionUsage{},
 			&models.OrderAuditLog{},              // 订单审计日志
 			&models.Refund{},                     // 退款记录
 			&models.PaymentReconciliationState{}, // 支付对账状态

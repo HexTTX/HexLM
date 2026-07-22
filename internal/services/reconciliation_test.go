@@ -74,6 +74,8 @@ func setupReconciliationTestDB(t *testing.T) *gorm.DB {
 		&models.Order{},
 		&models.OrderAuditLog{},
 		&models.Product{},
+		&models.Promotion{},
+		&models.PromotionUsage{},
 		&models.PaymentChannel{},
 		&models.PaymentReconciliationState{},
 	))
@@ -234,6 +236,37 @@ func TestReconciliationServiceMarkOrderPaid(t *testing.T) {
 	require.Equal(t, "system", audit.OperatorType)
 }
 
+func TestFUL010ReconciliationMarkPaidConsumesPromotionUsage(t *testing.T) {
+	db := setupReconciliationTestDB(t)
+	service := NewReconciliationService(db)
+	order := models.Order{
+		OrderID: "order-ful010-reconciliation-paid",
+		OrderNo: "ORD-FUL010-RECONCILIATION-PAID",
+		AppID:   "app-reconciliation",
+		Status:  models.OrderStatusPending,
+		Source:  "shop",
+	}
+	require.NoError(t, db.Create(&order).Error)
+	require.NoError(t, db.Create(&models.PromotionUsage{
+		UsageID:     "usage-ful010-reconciliation-paid",
+		PromotionID: "promotion-ful010-reconciliation-paid",
+		AppID:       "app-reconciliation",
+		OrderID:     order.OrderID,
+		Status:      models.PromotionUsageStatusReserved,
+	}).Error)
+	paidAt := time.Now()
+
+	require.NoError(t, service.markOrderPaid(&order, &payment.QueryOrderResponse{
+		TradeNo: "trade-ful010-reconciliation-paid",
+		PaidAt:  &paidAt,
+	}))
+
+	var usage models.PromotionUsage
+	require.NoError(t, db.Where("usage_id = ?", "usage-ful010-reconciliation-paid").First(&usage).Error)
+	require.Equal(t, models.PromotionUsageStatusConsumed, usage.Status)
+	require.NotNil(t, usage.ConsumedAt)
+}
+
 func TestReconciliationServiceMarkOrderPaidRejectsTradeNoAlreadyUsedByAnotherOrder(t *testing.T) {
 	db := setupReconciliationTestDB(t)
 	service := NewReconciliationService(db)
@@ -302,6 +335,74 @@ func TestReconciliationServiceMarkOrderClosed(t *testing.T) {
 	var product models.Product
 	require.NoError(t, db.Where("product_id = ?", "product-closed").First(&product).Error)
 	require.Equal(t, 1, product.Sold)
+}
+
+func TestFUL010ReconciliationCloseReleasesPromotionUsage(t *testing.T) {
+	db := setupReconciliationTestDB(t)
+	service := NewReconciliationService(db)
+	now := time.Now()
+	startAt := now.Add(-time.Hour)
+	endAt := now.Add(time.Hour)
+	require.NoError(t, db.Create(&models.Product{
+		ProductID: "product-ful010-close",
+		AppID:     "app-reconciliation",
+		Name:      "Promotion Close Product",
+		Type:      models.ProductTypeTime,
+		Status:    models.ProductStatusActive,
+		Stock:     1,
+		Sold:      1,
+	}).Error)
+	require.NoError(t, db.Create(&models.Promotion{
+		ChannelID:   "promotion-ful010-close",
+		AppID:       "app-reconciliation",
+		UserID:      "admin-reconciliation",
+		Name:        "Close Promotion",
+		Type:        models.PromotionTypeDiscount,
+		Status:      models.PromotionStatusActive,
+		UsageCount:  1,
+		TotalSaving: 5,
+		StartAt:     &startAt,
+		EndAt:       &endAt,
+	}).Error)
+	order := models.Order{
+		OrderID:   "order-ful010-close",
+		OrderNo:   "ORD-FUL010-CLOSE",
+		AppID:     "app-reconciliation",
+		ProductID: "product-ful010-close",
+		Quantity:  1,
+		Status:    models.OrderStatusPending,
+		Source:    "shop",
+	}
+	require.NoError(t, db.Create(&order).Error)
+	require.NoError(t, db.Create(&models.PromotionUsage{
+		UsageID:        "usage-ful010-close",
+		PromotionID:    "promotion-ful010-close",
+		AppID:          "app-reconciliation",
+		OrderID:        order.OrderID,
+		DiscountAmount: 5,
+		Status:         models.PromotionUsageStatusReserved,
+	}).Error)
+
+	require.NoError(t, service.markOrderClosed(&order, "渠道订单已关闭"))
+	require.NoError(t, service.markOrderClosed(&order, "渠道订单已关闭"))
+
+	var usage models.PromotionUsage
+	require.NoError(t, db.Where("usage_id = ?", "usage-ful010-close").First(&usage).Error)
+	require.Equal(t, models.PromotionUsageStatusReleased, usage.Status)
+	require.NotNil(t, usage.ReleasedAt)
+
+	var promotion models.Promotion
+	require.NoError(t, db.Where("channel_id = ?", "promotion-ful010-close").First(&promotion).Error)
+	require.Zero(t, promotion.UsageCount)
+	require.Zero(t, promotion.TotalSaving)
+
+	var product models.Product
+	require.NoError(t, db.Where("product_id = ?", "product-ful010-close").First(&product).Error)
+	require.Zero(t, product.Sold)
+
+	var auditCount int64
+	require.NoError(t, db.Model(&models.OrderAuditLog{}).Where("order_id = ? AND action = ?", order.OrderID, models.OrderAuditExpired).Count(&auditCount).Error)
+	require.Equal(t, int64(1), auditCount)
 }
 
 func TestReconciliationServiceMarkOrderPaidSkipsNonPending(t *testing.T) {

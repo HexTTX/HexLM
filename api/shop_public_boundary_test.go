@@ -31,7 +31,7 @@ func setupShopPublicBoundaryAPITestEnv(t *testing.T) *gorm.DB {
 
 	db, err := gorm.Open(sqlite.Open("file:"+strings.NewReplacer("/", "_", " ", "_").Replace(t.Name())+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&models.App{}, &models.ShopLink{}, &models.Product{}, &models.PaymentChannel{}, &models.Promotion{}, &models.Order{}))
+	require.NoError(t, db.AutoMigrate(&models.App{}, &models.ShopLink{}, &models.Product{}, &models.PaymentChannel{}, &models.Promotion{}, &models.PromotionUsage{}, &models.Order{}))
 	core.DB = db
 
 	t.Cleanup(func() {
@@ -194,6 +194,173 @@ func TestFUL009PercentPromotionDisplaysTheCheckoutAmount(t *testing.T) {
 	require.NoError(t, db.Where("product_id = ?", "product-ful009").First(&order).Error)
 	require.Equal(t, 80.0, order.TotalAmount)
 	require.Equal(t, 20.0, order.DiscountAmount)
+}
+
+func TestFUL010CreateShopOrderRejectsPromotionOutsideProductScope(t *testing.T) {
+	db := setupShopPublicBoundaryAPITestEnv(t)
+	config.ConfigData.App.PublicBaseURL = "http://localhost:5173"
+	now := time.Now()
+	startAt := now.Add(-time.Hour)
+	endAt := now.Add(time.Hour)
+
+	require.NoError(t, db.Create(&models.App{
+		AppID:         "shop-ful010",
+		UserID:        "owner-ful010",
+		Name:          "Promotion Eligibility Shop",
+		Status:        "active",
+		MarketEnabled: true,
+	}).Error)
+	require.NoError(t, db.Create(&models.Product{
+		ProductID: "product-ful010",
+		AppID:     "shop-ful010",
+		Name:      "Scoped Product",
+		Type:      models.ProductTypeTime,
+		Price:     20,
+		Status:    models.ProductStatusActive,
+		Stock:     1,
+	}).Error)
+	require.NoError(t, db.Create(&models.Promotion{
+		ChannelID:       "promotion-ful010",
+		AppID:           "shop-ful010",
+		UserID:          "owner-ful010",
+		Name:            "Other Product Promotion",
+		Type:            models.PromotionTypeDiscount,
+		DiscountType:    "fixed",
+		DiscountValue:   5,
+		ApplyToProducts: `["other-product"]`,
+		Status:          models.PromotionStatusActive,
+		StartAt:         &startAt,
+		EndAt:           &endAt,
+	}).Error)
+	require.NoError(t, db.Create(&models.PaymentChannel{
+		ID:     "channel-ful010",
+		UserID: "owner-ful010",
+		Name:   "Broken Alipay",
+		Code:   "alipay",
+		Type:   "online",
+		Status: models.PaymentChannelStatusActive,
+		Config: `{"app_id":""}`,
+	}).Error)
+
+	resp := invokeJSONHandler(t, CreateShopOrder, http.MethodPost, "/api/shop/orders", map[string]any{
+		"app_id":       "shop-ful010",
+		"product_id":   "product-ful010",
+		"payment_code": "channel-ful010",
+		"promotion_id": "promotion-ful010",
+	}, nil)
+	require.Equal(t, http.StatusBadRequest, resp.Code)
+	require.Equal(t, "优惠活动不适用于当前商品", decodeJSONBody(t, resp)["error"])
+
+	var orderCount int64
+	require.NoError(t, db.Model(&models.Order{}).Count(&orderCount).Error)
+	require.Zero(t, orderCount)
+
+	var usageCount int64
+	require.NoError(t, db.Model(&models.PromotionUsage{}).Count(&usageCount).Error)
+	require.Zero(t, usageCount)
+}
+
+func TestFUL010CreateShopOrderRejectsMalformedPromotionProductScope(t *testing.T) {
+	db := setupShopPublicBoundaryAPITestEnv(t)
+	config.ConfigData.App.PublicBaseURL = "http://localhost:5173"
+	now := time.Now()
+	startAt := now.Add(-time.Hour)
+	endAt := now.Add(time.Hour)
+
+	require.NoError(t, db.Create(&models.App{
+		AppID:         "shop-ful010-malformed-scope",
+		UserID:        "owner-ful010-malformed-scope",
+		Name:          "Malformed Promotion Scope Shop",
+		Status:        "active",
+		MarketEnabled: true,
+	}).Error)
+	require.NoError(t, db.Create(&models.Product{
+		ProductID: "product-ful010-malformed-scope",
+		AppID:     "shop-ful010-malformed-scope",
+		Name:      "Promotion Product",
+		Type:      models.ProductTypeTime,
+		Price:     20,
+		Status:    models.ProductStatusActive,
+		Stock:     1,
+	}).Error)
+	require.NoError(t, db.Create(&models.Promotion{
+		ChannelID:       "promotion-ful010-malformed-scope",
+		AppID:           "shop-ful010-malformed-scope",
+		UserID:          "owner-ful010-malformed-scope",
+		Name:            "Malformed Product Scope Promotion",
+		Type:            models.PromotionTypeDiscount,
+		DiscountType:    "fixed",
+		DiscountValue:   5,
+		ApplyToProducts: `not-json`,
+		Status:          models.PromotionStatusActive,
+		StartAt:         &startAt,
+		EndAt:           &endAt,
+	}).Error)
+	require.NoError(t, db.Create(&models.PaymentChannel{
+		ID:     "channel-ful010-malformed-scope",
+		UserID: "owner-ful010-malformed-scope",
+		Name:   "Broken Alipay",
+		Code:   "alipay",
+		Type:   "online",
+		Status: models.PaymentChannelStatusActive,
+		Config: `{"app_id":""}`,
+	}).Error)
+
+	resp := invokeJSONHandler(t, CreateShopOrder, http.MethodPost, "/api/shop/orders", map[string]any{
+		"app_id":       "shop-ful010-malformed-scope",
+		"product_id":   "product-ful010-malformed-scope",
+		"payment_code": "channel-ful010-malformed-scope",
+		"promotion_id": "promotion-ful010-malformed-scope",
+	}, nil)
+	require.Equal(t, http.StatusBadRequest, resp.Code)
+	require.Equal(t, "优惠活动商品范围配置无效", decodeJSONBody(t, resp)["error"])
+
+	var orderCount int64
+	require.NoError(t, db.Model(&models.Order{}).Count(&orderCount).Error)
+	require.Zero(t, orderCount)
+}
+
+func TestFUL010CreateShopOrderRejectsUnavailablePromotion(t *testing.T) {
+	db := setupShopPublicBoundaryAPITestEnv(t)
+	config.ConfigData.App.PublicBaseURL = "http://localhost:5173"
+	require.NoError(t, db.Create(&models.App{
+		AppID:         "shop-ful010-unavailable",
+		UserID:        "owner-ful010-unavailable",
+		Name:          "Unavailable Promotion Shop",
+		Status:        "active",
+		MarketEnabled: true,
+	}).Error)
+	require.NoError(t, db.Create(&models.Product{
+		ProductID: "product-ful010-unavailable",
+		AppID:     "shop-ful010-unavailable",
+		Name:      "Promotion Product",
+		Type:      models.ProductTypeTime,
+		Price:     20,
+		Status:    models.ProductStatusActive,
+		Stock:     1,
+	}).Error)
+	require.NoError(t, db.Create(&models.PaymentChannel{
+		ID:     "channel-ful010-unavailable",
+		UserID: "owner-ful010-unavailable",
+		Name:   "Broken Alipay",
+		Code:   "alipay",
+		Type:   "online",
+		Status: models.PaymentChannelStatusActive,
+		Config: `{"app_id":""}`,
+	}).Error)
+
+	resp := invokeJSONHandler(t, CreateShopOrder, http.MethodPost, "/api/shop/orders", map[string]any{
+		"app_id":       "shop-ful010-unavailable",
+		"product_id":   "product-ful010-unavailable",
+		"payment_code": "channel-ful010-unavailable",
+		"promotion_id": "promotion-not-found",
+	}, nil)
+	require.Equal(t, http.StatusBadRequest, resp.Code)
+	require.Equal(t, "优惠活动不存在或当前不可用", decodeJSONBody(t, resp)["error"])
+
+	var orderCount int64
+	require.NoError(t, db.Model(&models.Order{}).Count(&orderCount).Error)
+	require.Zero(t, orderCount)
 }
 
 func TestCreateShopOrderUsesShopKeyWithoutPublicAppID(t *testing.T) {

@@ -388,6 +388,9 @@ func (s *ReconciliationService) markOrderPaid(order *models.Order, queryResp *pa
 			return nil
 		}
 		updated = true
+		if err := consumePromotionUsageReservation(tx, order, paidAt); err != nil {
+			return err
+		}
 
 		// 记录审计日志
 		return models.CreateOrderAuditLog(tx, order, models.OrderAuditPaid,
@@ -407,8 +410,10 @@ func (s *ReconciliationService) markOrderClosed(order *models.Order, reason stri
 	updated := false
 	productSoldChanged := false
 	err := s.db.Transaction(func(tx *gorm.DB) error {
+		now := time.Now()
 		updates := map[string]interface{}{
-			"status": models.OrderStatusCancelled,
+			"status":       models.OrderStatusCancelled,
+			"cancelled_at": now,
 		}
 
 		result := tx.Model(&models.Order{}).
@@ -436,6 +441,9 @@ func (s *ReconciliationService) markOrderClosed(order *models.Order, reason stri
 			if productResult.RowsAffected > 0 {
 				productSoldChanged = true
 			}
+		}
+		if err := releasePromotionUsageReservation(tx, order, now); err != nil {
+			return err
 		}
 
 		// 记录审计日志

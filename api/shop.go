@@ -334,38 +334,20 @@ func CreateShopOrder(c *gin.Context) {
 		return
 	}
 
-	// 计算价格
-	totalAmount := product.Price
-	var discountAmount float64 = 0
-
-	// 应用优惠
+	finalAmount := product.Price
 	if req.PromotionID != "" {
-		promo, err := shopService.GetActivePromotion(req.PromotionID, app.AppID)
-		if err == nil {
-			// 验证时间
-			now := time.Now()
-			if promo.StartAt != nil && promo.StartAt.After(now) {
-				c.JSON(http.StatusBadRequest, gin.H{"error": "优惠活动尚未开始"})
+		finalAmount, err = shopService.QuotePromotionCheckout(&models.Order{
+			AppID:     app.AppID,
+			ProductID: req.ProductID,
+			Username:  req.Username,
+		}, req.PromotionID, time.Now())
+		if err != nil {
+			if writeShopPromotionCheckoutError(c, err) {
 				return
 			}
-			if promo.EndAt != nil && promo.EndAt.Before(now) {
-				c.JSON(http.StatusBadRequest, gin.H{"error": "优惠活动已结束"})
-				return
-			}
-
-			discountAmount = promotionDiscountAmount(totalAmount, *promo)
-
-			// 检查最低消费
-			if promo.MinPurchase > 0 && totalAmount < promo.MinPurchase {
-				c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("最低消费 %.2f 元", promo.MinPurchase)})
-				return
-			}
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "校验优惠活动失败"})
+			return
 		}
-	}
-
-	finalAmount := totalAmount - discountAmount
-	if finalAmount < 0 {
-		finalAmount = 0
 	}
 
 	// 获取支付渠道
@@ -387,25 +369,29 @@ func CreateShopOrder(c *gin.Context) {
 
 	// 创建订单
 	order := models.Order{
-		AppID:          app.AppID,
-		UserID:         "",
-		Username:       req.Username,
-		ProductID:      product.ProductID,
-		ProductName:    product.Name,
-		ProductType:    product.Type,
-		TimeValue:      product.TimeValue,
-		PointsValue:    product.PointsValue,
-		Quantity:       1,
-		UnitPrice:      product.Price,
-		TotalAmount:    finalAmount,
-		DiscountAmount: discountAmount,
-		PaymentMethod:  channel.Code,
-		Status:         models.OrderStatusPending,
-		Source:         "shop",
-		IP:             c.ClientIP(),
+		AppID:         app.AppID,
+		UserID:        "",
+		Username:      req.Username,
+		ProductID:     product.ProductID,
+		ProductName:   product.Name,
+		ProductType:   product.Type,
+		TimeValue:     product.TimeValue,
+		PointsValue:   product.PointsValue,
+		Quantity:      1,
+		UnitPrice:     product.Price,
+		TotalAmount:   finalAmount,
+		PaymentMethod: channel.Code,
+		Status:        models.OrderStatusPending,
+		Source:        "shop",
+		IP:            c.ClientIP(),
 	}
 
-	if err := shopService.CreateOrderAndReserveProduct(&order, product); err != nil {
+	if req.PromotionID != "" {
+		err = shopService.CreateOrderAndReserveProductWithPromotion(&order, req.PromotionID, time.Now())
+	} else {
+		err = shopService.CreateOrderAndReserveProduct(&order, product)
+	}
+	if err != nil {
 		if errors.Is(err, services.ErrShopProductSoldOut) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "商品已售罄"})
 			return
@@ -418,9 +404,13 @@ func CreateShopOrder(c *gin.Context) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "已达到商品限购数量"})
 			return
 		}
+		if writeShopPromotionCheckoutError(c, err) {
+			return
+		}
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "创建订单失败"})
 		return
 	}
+	finalAmount = order.TotalAmount
 
 	// 发起支付
 	payURL, qrCode, err := initiatePayment(&order, channel, notifyURLBase, req.ReturnURL)
@@ -436,8 +426,8 @@ func CreateShopOrder(c *gin.Context) {
 		if kit.Logger != nil {
 			kit.Logger.Error("shop order payment initiation failed", fields...)
 		}
-		if releaseErr := shopService.ReleaseReservedProductStock(product, int(order.Quantity)); releaseErr != nil && kit.Logger != nil {
-			kit.Logger.Warn("shop order reserved stock release failed",
+		if releaseErr := shopService.CancelPendingOrderAndReleaseReservations(&order); releaseErr != nil && kit.Logger != nil {
+			kit.Logger.Warn("shop order reservation release failed",
 				zap.String(kit.LogFieldAppID, app.AppID),
 				zap.String(kit.LogFieldProductID, product.ProductID),
 				zap.String(kit.LogFieldOrderNo, order.OrderNo),
@@ -613,6 +603,28 @@ func promotionDiscountAmount(totalAmount float64, promotion models.Promotion) fl
 		return totalAmount
 	}
 	return discountAmount
+}
+
+func writeShopPromotionCheckoutError(c *gin.Context, err error) bool {
+	switch {
+	case errors.Is(err, services.ErrShopPromotionUnavailable):
+		c.JSON(http.StatusBadRequest, gin.H{"error": "优惠活动不存在或当前不可用"})
+	case errors.Is(err, services.ErrShopPromotionInvalidProductScope):
+		c.JSON(http.StatusBadRequest, gin.H{"error": "优惠活动商品范围配置无效"})
+	case errors.Is(err, services.ErrShopPromotionProductNotEligible):
+		c.JSON(http.StatusBadRequest, gin.H{"error": "优惠活动不适用于当前商品"})
+	case errors.Is(err, services.ErrShopPromotionBuyerRequired):
+		c.JSON(http.StatusBadRequest, gin.H{"error": "该优惠活动需要提供用户名"})
+	case errors.Is(err, services.ErrShopPromotionUserNotEligible):
+		c.JSON(http.StatusBadRequest, gin.H{"error": "当前用户不满足优惠活动条件"})
+	case errors.Is(err, services.ErrShopPromotionInvalidUserScope):
+		c.JSON(http.StatusBadRequest, gin.H{"error": "优惠活动用户范围配置无效"})
+	case errors.Is(err, services.ErrShopPromotionUsageLimit):
+		c.JSON(http.StatusBadRequest, gin.H{"error": "优惠活动已达到使用上限或当前不可用"})
+	default:
+		return false
+	}
+	return true
 }
 
 // formatAmount 格式化金额显示

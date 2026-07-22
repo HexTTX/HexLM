@@ -1,7 +1,9 @@
 package services
 
 import (
+	"encoding/json"
 	"errors"
+	"fmt"
 	"math"
 	"strings"
 	"time"
@@ -11,14 +13,26 @@ import (
 	"gorm.io/gorm"
 )
 
-const createOrderMaxAttempts = 5
+const (
+	createOrderMaxAttempts               = 5
+	promotionCheckoutTransactionAttempts = 5
+)
 
 var generateOrderNo = models.GenerateOrderNo
 
 var (
-	ErrShopProductSoldOut       = errors.New("shop product sold out")
-	ErrShopProductPurchaseLimit = errors.New("shop product purchase limit reached")
-	ErrShopProductBuyerRequired = errors.New("shop product buyer identity required")
+	ErrShopProductSoldOut               = errors.New("shop product sold out")
+	ErrShopProductPurchaseLimit         = errors.New("shop product purchase limit reached")
+	ErrShopProductBuyerRequired         = errors.New("shop product buyer identity required")
+	ErrShopPromotionUnavailable         = errors.New("shop promotion is unavailable")
+	ErrShopPromotionInvalidProductScope = errors.New("shop promotion has an invalid product scope")
+	ErrShopPromotionProductNotEligible  = errors.New("shop promotion does not apply to product")
+	ErrShopPromotionBuyerRequired       = errors.New("shop promotion buyer identity required")
+	ErrShopPromotionUserNotEligible     = errors.New("shop promotion buyer is not eligible")
+	ErrShopPromotionInvalidUserScope    = errors.New("shop promotion has an invalid user scope")
+	ErrShopPromotionUsageLimit          = errors.New("shop promotion usage limit reached")
+	ErrShopPromotionTotalUsageLimit     = fmt.Errorf("shop promotion total usage limit reached: %w", ErrShopPromotionUsageLimit)
+	ErrShopPromotionBuyerUsageLimit     = fmt.Errorf("shop promotion buyer usage limit reached: %w", ErrShopPromotionUsageLimit)
 )
 
 // ShopService 管理公开商城 DB 访问。
@@ -171,6 +185,234 @@ func (s *ShopService) CreateOrderAndReserveProduct(order *models.Order, product 
 	return nil
 }
 
+// CreateOrderAndReserveProductWithPromotion validates the requested promotion
+// before the promotional checkout flow reserves stock and creates an order.
+func (s *ShopService) CreateOrderAndReserveProductWithPromotion(order *models.Order, promotionID string, now time.Time) error {
+	if order == nil {
+		return gorm.ErrRecordNotFound
+	}
+	order.Username = strings.TrimSpace(order.Username)
+
+	var err error
+	for attempt := 0; attempt < promotionCheckoutTransactionAttempts; attempt++ {
+		err = s.db.Transaction(func(tx *gorm.DB) error {
+			product, promotion, err := loadPromotionCheckoutContext(tx, order, promotionID, now)
+			if err != nil {
+				return err
+			}
+
+			quantity := normalizeOrderQuantity(order.Quantity)
+			if err := reserveProductStock(tx, &product, quantity); err != nil {
+				return err
+			}
+			if err := checkProductPurchaseLimit(tx, order, &product); err != nil {
+				return err
+			}
+
+			discountAmount := shopPromotionDiscountAmount(product.Price, promotion)
+			usageResult := tx.Model(&models.Promotion{}).
+				Where("channel_id = ? AND app_id = ? AND status = ? AND (start_at IS NULL OR start_at <= ?) AND (end_at IS NULL OR end_at >= ?) AND (max_usage_total = 0 OR usage_count < max_usage_total)",
+					promotion.ChannelID, order.AppID, models.PromotionStatusActive, now, now).
+				Updates(map[string]interface{}{
+					"usage_count":  gorm.Expr("usage_count + ?", 1),
+					"total_saving": gorm.Expr("total_saving + ?", discountAmount),
+				})
+			if usageResult.Error != nil {
+				return usageResult.Error
+			}
+			if usageResult.RowsAffected == 0 {
+				return ErrShopPromotionTotalUsageLimit
+			}
+			if promotion.MaxUsageUser > 0 {
+				var buyerUsageCount int64
+				if err := tx.Model(&models.PromotionUsage{}).
+					Where("promotion_id = ? AND buyer_key = ? AND status IN ?", promotion.ChannelID, order.Username,
+						[]string{models.PromotionUsageStatusReserved, models.PromotionUsageStatusConsumed}).
+					Count(&buyerUsageCount).Error; err != nil {
+					return err
+				}
+				if buyerUsageCount >= int64(promotion.MaxUsageUser) {
+					return ErrShopPromotionBuyerUsageLimit
+				}
+			}
+
+			order.ProductID = product.ProductID
+			order.ProductName = product.Name
+			order.ProductType = product.Type
+			order.Quantity = float64(quantity)
+			order.UnitPrice = product.Price
+			order.DiscountAmount = discountAmount
+			order.TotalAmount = math.Max(0, product.Price-discountAmount)
+			order.TimeValue = product.TimeValue + promotion.GiftTime
+			order.PointsValue = product.PointsValue + promotion.GiftPoints
+			if err := createOrderWithRetry(tx, order); err != nil {
+				return err
+			}
+
+			return tx.Create(&models.PromotionUsage{
+				PromotionID:    promotion.ChannelID,
+				AppID:          order.AppID,
+				OrderID:        order.OrderID,
+				BuyerKey:       order.Username,
+				DiscountAmount: discountAmount,
+				GiftTime:       promotion.GiftTime,
+				GiftPoints:     promotion.GiftPoints,
+				Status:         models.PromotionUsageStatusReserved,
+			}).Error
+		})
+		if err == nil || !isShopSQLiteLockError(err) || attempt == promotionCheckoutTransactionAttempts-1 {
+			break
+		}
+		time.Sleep(time.Duration(attempt+1) * time.Millisecond)
+	}
+	if err != nil {
+		return err
+	}
+	NewOrderService(s.db).ClearOrderStatsCache(order.AppID)
+	invalidateScopedProductListCache()
+	return nil
+}
+
+// QuotePromotionCheckout returns the final amount after validating the
+// promotion's non-reservation conditions. The checkout transaction repeats
+// this validation before it reserves stock and promotion capacity.
+func (s *ShopService) QuotePromotionCheckout(order *models.Order, promotionID string, now time.Time) (float64, error) {
+	if order == nil {
+		return 0, gorm.ErrRecordNotFound
+	}
+	quote := *order
+	quote.Username = strings.TrimSpace(quote.Username)
+	product, promotion, err := loadPromotionCheckoutContext(s.db, &quote, promotionID, now)
+	if err != nil {
+		return 0, err
+	}
+	return math.Max(0, product.Price-shopPromotionDiscountAmount(product.Price, promotion)), nil
+}
+
+func loadPromotionCheckoutContext(db *gorm.DB, order *models.Order, promotionID string, now time.Time) (models.Product, models.Promotion, error) {
+	var product models.Product
+	if err := db.Where("product_id = ? AND app_id = ? AND status = ?", order.ProductID, order.AppID, models.ProductStatusActive).
+		First(&product).Error; err != nil {
+		return models.Product{}, models.Promotion{}, err
+	}
+
+	var promotion models.Promotion
+	if err := db.Where("channel_id = ? AND app_id = ? AND status = ?", promotionID, order.AppID, models.PromotionStatusActive).
+		First(&promotion).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return models.Product{}, models.Promotion{}, ErrShopPromotionUnavailable
+		}
+		return models.Product{}, models.Promotion{}, err
+	}
+	applies, err := promotionAppliesToProduct(promotion, product.ProductID)
+	if err != nil {
+		return models.Product{}, models.Promotion{}, err
+	}
+	if !applies {
+		return models.Product{}, models.Promotion{}, ErrShopPromotionProductNotEligible
+	}
+	if err := validatePromotionBuyerScope(db, promotion, order); err != nil {
+		return models.Product{}, models.Promotion{}, err
+	}
+	if promotion.StartAt != nil && promotion.StartAt.After(now) {
+		return models.Product{}, models.Promotion{}, ErrShopPromotionUsageLimit
+	}
+	if promotion.EndAt != nil && promotion.EndAt.Before(now) {
+		return models.Product{}, models.Promotion{}, ErrShopPromotionUsageLimit
+	}
+	if promotion.MinPurchase > 0 && product.Price < promotion.MinPurchase {
+		return models.Product{}, models.Promotion{}, ErrShopPromotionUsageLimit
+	}
+	if promotion.MaxUsageUser > 0 && order.Username == "" {
+		return models.Product{}, models.Promotion{}, ErrShopPromotionBuyerRequired
+	}
+	return product, promotion, nil
+}
+
+func shopPromotionDiscountAmount(totalAmount float64, promotion models.Promotion) float64 {
+	var discountAmount float64
+	switch promotion.DiscountType {
+	case "percent":
+		discountAmount = totalAmount * promotion.DiscountValue / 100
+	case "fixed":
+		discountAmount = promotion.DiscountValue
+	}
+	return math.Max(0, math.Min(discountAmount, totalAmount))
+}
+
+func isShopSQLiteLockError(err error) bool {
+	if err == nil {
+		return false
+	}
+	message := strings.ToLower(err.Error())
+	return strings.Contains(message, "database is locked") ||
+		strings.Contains(message, "database table is locked") ||
+		strings.Contains(message, "database is busy") ||
+		strings.Contains(message, "database is deadlocked")
+}
+
+func validatePromotionBuyerScope(tx *gorm.DB, promotion models.Promotion, order *models.Order) error {
+	switch strings.TrimSpace(promotion.ApplyToUsers) {
+	case "", "all":
+		return nil
+	case "vip":
+		if order.Username == "" {
+			return ErrShopPromotionBuyerRequired
+		}
+
+		var vipUserCount int64
+		if err := tx.Model(&models.LicenseUser{}).
+			Where("app_id = ? AND username = ? AND vip_level > 0", order.AppID, order.Username).
+			Count(&vipUserCount).Error; err != nil {
+			return err
+		}
+		if vipUserCount == 0 {
+			return ErrShopPromotionUserNotEligible
+		}
+		return nil
+	case "new":
+		if order.Username == "" {
+			return ErrShopPromotionBuyerRequired
+		}
+
+		paidStatuses := append([]string{}, GetPaidStatuses()...)
+		paidStatuses = append(paidStatuses, models.OrderStatusRefundFailed)
+		var paidOrderCount int64
+		if err := tx.Model(&models.Order{}).
+			Where("app_id = ? AND username = ? AND source = ? AND status IN ?", order.AppID, order.Username, "shop", paidStatuses).
+			Count(&paidOrderCount).Error; err != nil {
+			return err
+		}
+		if paidOrderCount > 0 {
+			return ErrShopPromotionUserNotEligible
+		}
+		return nil
+	default:
+		return ErrShopPromotionInvalidUserScope
+	}
+}
+
+func promotionAppliesToProduct(promotion models.Promotion, productID string) (bool, error) {
+	scope := strings.TrimSpace(promotion.ApplyToProducts)
+	if scope == "" || scope == "all" {
+		return true, nil
+	}
+
+	var productIDs []string
+	if err := json.Unmarshal([]byte(scope), &productIDs); err != nil {
+		return false, ErrShopPromotionInvalidProductScope
+	}
+	if productIDs == nil {
+		return false, ErrShopPromotionInvalidProductScope
+	}
+	for _, candidate := range productIDs {
+		if candidate == productID {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 func checkProductPurchaseLimit(tx *gorm.DB, order *models.Order, product *models.Product) error {
 	if product.LimitPerUser <= 0 {
 		return nil
@@ -214,6 +456,97 @@ func (s *ShopService) ReleaseReservedProductStock(product *models.Product, quant
 	}
 	invalidateScopedProductListCache()
 	return nil
+}
+
+// CancelPendingOrderAndReleaseReservations cancels a still-pending shop order
+// and releases its product and promotion reservations in one transaction.
+func (s *ShopService) CancelPendingOrderAndReleaseReservations(order *models.Order) error {
+	if order == nil || order.OrderID == "" {
+		return gorm.ErrRecordNotFound
+	}
+
+	cancelled := false
+	err := s.db.Transaction(func(tx *gorm.DB) error {
+		now := time.Now()
+		result := tx.Model(&models.Order{}).
+			Where("order_id = ? AND status = ?", order.OrderID, models.OrderStatusPending).
+			Updates(map[string]interface{}{
+				"status":       models.OrderStatusCancelled,
+				"cancelled_at": now,
+			})
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected == 0 {
+			return nil
+		}
+		cancelled = true
+
+		if order.ProductID != "" {
+			quantity := normalizeOrderQuantity(order.Quantity)
+			result := tx.Model(&models.Product{}).
+				Where("product_id = ? AND app_id = ? AND sold >= ?", order.ProductID, order.AppID, quantity).
+				UpdateColumn("sold", gorm.Expr("sold - ?", quantity))
+			if result.Error != nil {
+				return result.Error
+			}
+			if result.RowsAffected == 0 {
+				return ErrShopProductSoldOut
+			}
+		}
+
+		return releasePromotionUsageReservation(tx, order, now)
+	})
+	if err != nil {
+		return err
+	}
+	if cancelled {
+		order.Status = models.OrderStatusCancelled
+		NewOrderService(s.db).ClearOrderStatsCache(order.AppID)
+		invalidateScopedProductListCache()
+	}
+	return nil
+}
+
+func releasePromotionUsageReservation(tx *gorm.DB, order *models.Order, now time.Time) error {
+	var usage models.PromotionUsage
+	err := tx.Where("order_id = ? AND status = ?", order.OrderID, models.PromotionUsageStatusReserved).
+		First(&usage).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+
+	result := tx.Model(&models.PromotionUsage{}).
+		Where("usage_id = ? AND status = ?", usage.UsageID, models.PromotionUsageStatusReserved).
+		Updates(map[string]interface{}{
+			"status":      models.PromotionUsageStatusReleased,
+			"released_at": now,
+		})
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 0 {
+		return nil
+	}
+
+	return tx.Model(&models.Promotion{}).
+		Where("channel_id = ? AND app_id = ?", usage.PromotionID, usage.AppID).
+		Updates(map[string]interface{}{
+			"usage_count":  gorm.Expr("CASE WHEN usage_count > 0 THEN usage_count - 1 ELSE 0 END"),
+			"total_saving": gorm.Expr("CASE WHEN total_saving >= ? THEN total_saving - ? ELSE 0 END", usage.DiscountAmount, usage.DiscountAmount),
+		}).Error
+}
+
+func consumePromotionUsageReservation(tx *gorm.DB, order *models.Order, now time.Time) error {
+	return tx.Model(&models.PromotionUsage{}).
+		Where("order_id = ? AND status = ?", order.OrderID, models.PromotionUsageStatusReserved).
+		Updates(map[string]interface{}{
+			"status":      models.PromotionUsageStatusConsumed,
+			"consumed_at": now,
+		}).Error
 }
 
 func reserveProductStock(db *gorm.DB, product *models.Product, quantity int) error {
