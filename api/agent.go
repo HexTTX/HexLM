@@ -329,16 +329,7 @@ func UpdateAgent(c *gin.Context) {
 		updates["commission_rate"] = *req.CommissionRate
 	}
 	if req.AuthorizedApps != nil {
-		agent.AuthorizedApps = *req.AuthorizedApps
-		if err := agentService.SaveAgent(agent); err != nil {
-			kit.Logger.Error("更新代理授权应用失败",
-				zap.String("user_id", userID),
-				zap.String("agent_id", agent.AgentID),
-				zap.Any("authorized_apps", *req.AuthorizedApps),
-				zap.Error(err))
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "更新代理商失败"})
-			return
-		}
+		updates["authorized_apps"] = models.StringArray(*req.AuthorizedApps)
 	}
 	if req.Username != nil {
 		username := strings.TrimSpace(*req.Username)

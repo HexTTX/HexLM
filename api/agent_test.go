@@ -61,10 +61,14 @@ func TestUpdateAgentRejectsWeakPassword(t *testing.T) {
 		Username:     "agent_weak_update",
 		PasswordHash: string(passwordHash),
 		Status:       models.AgentStatusActive,
+		AuthorizedApps: models.StringArray{
+			env.app1.AppID,
+		},
 	}).Error)
 
 	w := invokeAdminAgentHandler(t, env, http.MethodPut, "/agents/:id", "/agents/agent-weak-update", map[string]any{
-		"password": "Secret12345678901",
+		"authorized_apps": []string{env.app2.AppID},
+		"password":        "Secret12345678901",
 	}, UpdateAgent)
 
 	require.Equal(t, http.StatusBadRequest, w.Code)
@@ -73,4 +77,5 @@ func TestUpdateAgentRejectsWeakPassword(t *testing.T) {
 	var agent models.Agent
 	require.NoError(t, env.db.Where("agent_id = ?", "agent-weak-update").First(&agent).Error)
 	require.NoError(t, bcrypt.CompareHashAndPassword([]byte(agent.PasswordHash), []byte("Agent123")))
+	require.Equal(t, models.StringArray{env.app1.AppID}, agent.AuthorizedApps)
 }
