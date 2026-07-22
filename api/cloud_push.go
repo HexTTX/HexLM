@@ -220,6 +220,10 @@ func CancelCloudPush(c *gin.Context) {
 			Success:  false,
 			Error:    err.Error(),
 		})
+		if errors.Is(err, services.ErrCloudPushStatusInvalid) {
+			c.JSON(http.StatusConflict, gin.H{"error": "推送状态已变化，请刷新后重试"})
+			return
+		}
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "取消失败"})
 		return
 	}

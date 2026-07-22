@@ -308,7 +308,17 @@ func (s *CloudManagementService) CreateCloudPush(item *models.CloudPush) error {
 
 // CancelCloudPush 取消云推送。
 func (s *CloudManagementService) CancelCloudPush(item *models.CloudPush) error {
-	return s.db.Model(item).Update("status", models.CloudPushStatusCancelled).Error
+	result := s.db.Model(&models.CloudPush{}).
+		Where("id = ? AND user_id = ? AND status = ?", item.ID, item.UserID, models.CloudPushStatusPending).
+		Update("status", models.CloudPushStatusCancelled)
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 0 {
+		return ErrCloudPushStatusInvalid
+	}
+	item.Status = models.CloudPushStatusCancelled
+	return nil
 }
 
 // DeleteCloudPush 删除云推送。

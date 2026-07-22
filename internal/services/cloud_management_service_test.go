@@ -1,6 +1,7 @@
 package services
 
 import (
+	"errors"
 	"testing"
 	"time"
 
@@ -167,6 +168,31 @@ func TestCloudManagementServiceCloudPushListStatsCreateCancelDeleteAndRetry(t *t
 	require.NoError(t, service.DeleteCloudPush(stored))
 	_, err = service.GetCloudPushForUser("push-created", "owner-1")
 	require.Error(t, err)
+}
+
+func TestCloudManagementServiceCancelCloudPushDoesNotOverwriteCompletedPush(t *testing.T) {
+	db := setupCloudManagementServiceTestDB(t)
+	service := NewCloudManagementService(db)
+
+	stalePush := &models.CloudPush{
+		ID:         "push-cancel-conflict",
+		UserID:     "owner-1",
+		AppID:      "app-1",
+		Title:      "pending push",
+		TargetType: "all",
+		Status:     models.CloudPushStatusPending,
+	}
+	require.NoError(t, db.Create(stalePush).Error)
+	require.NoError(t, db.Model(&models.CloudPush{}).
+		Where("id = ?", stalePush.ID).
+		Update("status", models.CloudPushStatusSent).Error)
+
+	err := service.CancelCloudPush(stalePush)
+	require.True(t, errors.Is(err, ErrCloudPushStatusInvalid))
+
+	var stored models.CloudPush
+	require.NoError(t, db.First(&stored, "id = ?", stalePush.ID).Error)
+	require.Equal(t, models.CloudPushStatusSent, stored.Status)
 }
 
 func TestCloudManagementServiceCloudStorageListStatsDeleteUpdatePathCreateAndListByApp(t *testing.T) {
