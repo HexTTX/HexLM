@@ -35,6 +35,7 @@ import { cardStatusConfig, cardTypes } from '@/types';
 import ModuleDisabledState from '@/components/ModuleDisabledState.vue';
 import { useModuleGate } from '@/composables/useModuleGate';
 import api from '@/lib/axios';
+import { takeAdminRoutePrefetch } from '@/lib/adminRoutePrefetch';
 
 const toast = useToast();
 const { copy } = useClipboard();
@@ -47,10 +48,16 @@ const isAgent = computed(() => userStore.user?.role === 'agent');
 // API 基础路径
 const apiBase = computed(() => isAgent.value ? '/agent/cards' : '/license/cards');
 
+const initialPrefetchAppId = !isAgent.value ? appStore.currentAppId : null;
+const initialCardPrefetch = initialPrefetchAppId
+    ? takeAdminRoutePrefetch('/license/cards', initialPrefetchAppId)
+    : null;
+
 const { moduleDisabled, moduleLoading, checkModuleStatus, goToAppConfig } = useModuleGate({
     disabledWhen: app => !String(app.login_mode || '').includes('card'),
     configTab: 'basic',
-    skipForAgent: true
+    skipForAgent: true,
+    initialAppConfig: initialCardPrefetch?.appConfig
 });
 
 // 数据状态
@@ -384,10 +391,31 @@ watch([statusFilter, searchQuery], () => {
     debouncedLoadCards();
 });
 
+const applyInitialPrefetchedCards = () => {
+    const list = initialCardPrefetch?.list;
+    if (!list ||
+        !initialPrefetchAppId ||
+        appStore.currentAppId !== initialPrefetchAppId ||
+        page.value !== 1 ||
+        statusFilter.value !== 'all' ||
+        searchQuery.value !== '') {
+        return false;
+    }
+
+    cards.value = list.items as CardItem[];
+    total.value = list.total;
+    loadError.value = '';
+    loading.value = false;
+    isRefreshing.value = false;
+    return true;
+};
+
 // 初始加载
 onMounted(async () => {
     await checkModuleStatus();
-    loadCards();
+    if (!moduleDisabled.value && !applyInitialPrefetchedCards()) {
+        loadCards();
+    }
     window.addEventListener('resize', syncCardDesktopGrid);
     void nextTick(syncCardDesktopGrid);
 });

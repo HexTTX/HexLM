@@ -33,6 +33,7 @@ import Profile from '@/views/Profile.vue';
 import { useUserStore } from '@/stores/user';
 import { useAppStore } from '@/stores/app';
 import { cn } from '@/lib/utils';
+import { clearAdminRoutePrefetch, prefetchAdminRoute } from '@/lib/adminRoutePrefetch';
 import { getActiveChildMenuPath, getActiveParentMenu, needsAppFilterForPath } from '@/layout/navigation';
 import { pageHeaderActionsClass, pageHeaderControlsClass, pageTabsListClass, pageTabsTriggerClass } from '@/layout/pageActions';
 
@@ -40,6 +41,12 @@ const router = useRouter();
 const route = useRoute();
 const userStore = useUserStore();
 const appStore = useAppStore();
+
+watch(() => appStore.currentAppId, (currentAppId, previousAppId) => {
+  if (currentAppId !== previousAppId) {
+    clearAdminRoutePrefetch();
+  }
+});
 
 // 需要显示应用筛选器的模块
 const needsAppFilter = computed(() => {
@@ -86,6 +93,7 @@ const handleLogout = async () => {
   } catch (error) {
     console.error('Logout request failed:', error);
   } finally {
+    clearAdminRoutePrefetch();
     userStore.logout();
     appStore.reset();
     router.push('/login');
@@ -123,6 +131,14 @@ const activeParentMenu = computed(() => {
 const activeChildMenuPath = computed(() => {
   return getActiveChildMenuPath(activeParentMenu.value?.children, route.path);
 });
+
+const handleRouteIntent = (path: string) => {
+  prefetchAdminRoute(path, appStore.currentAppId);
+};
+
+const handleSidebarIntent = (item: MenuItem) => {
+  handleRouteIntent(item.children?.[0]?.path || item.path);
+};
 
 const handleSidebarClick = async (item: MenuItem) => {
   try {
@@ -215,7 +231,7 @@ const breadcrumbChain = computed(() => {
             <div v-for="item in menuItems" :key="item.path">
               <Tooltip :key="`tooltip-${item.path}`" :delay-duration="0" :disabled="!isCollapsed">
                 <TooltipTrigger as-child>
-                  <button @click="handleSidebarClick(item)" :aria-label="item.title" :class="cn('w-full flex items-center rounded-md transition-all duration-200 group h-9 justify-center', activeParentMenu?.path === item.path ? 'bg-primary text-primary-foreground shadow-sm' : 'text-muted-foreground hover:bg-secondary/80 hover:text-foreground')">
+                  <button @click="handleSidebarClick(item)" @pointerenter="handleSidebarIntent(item)" @focus="handleSidebarIntent(item)" @pointerdown="handleSidebarIntent(item)" :aria-label="item.title" :class="cn('w-full flex items-center rounded-md transition-all duration-200 group h-9 justify-center', activeParentMenu?.path === item.path ? 'bg-primary text-primary-foreground shadow-sm' : 'text-muted-foreground hover:bg-secondary/80 hover:text-foreground')">
                     <component :is="item.icon" :class="cn('w-4 h-4 flex-shrink-0', !isCollapsed && 'mr-2')" />
                     <span v-if="!isCollapsed" class="text-sm font-medium whitespace-nowrap overflow-hidden">{{ item.title }}</span>
                   </button>
@@ -300,6 +316,9 @@ const breadcrumbChain = computed(() => {
                     :key="sub.path"
                     :value="sub.path"
                     @click="() => { try { router.push(sub.path) } catch (e) { console.error(e) } }"
+                    @pointerenter="handleRouteIntent(sub.path)"
+                    @focus="handleRouteIntent(sub.path)"
+                    @pointerdown="handleRouteIntent(sub.path)"
                     :class="pageTabsTriggerClass"
                   >
                     <component :is="sub.icon" class="w-4 h-4 mr-1 sm:mr-2" />

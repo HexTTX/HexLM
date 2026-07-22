@@ -13,6 +13,10 @@ import { useAppStore } from '@/stores/app'
 import { useUserStore } from '@/stores/user'
 import type { LicenseUser } from '@/types'
 
+const prefetchMocks = vi.hoisted(() => ({
+  takeAdminRoutePrefetch: vi.fn()
+}))
+
 const toast = {
   success: vi.fn(),
   error: vi.fn(),
@@ -35,6 +39,8 @@ vi.mock('@/lib/axios', () => ({
 vi.mock('@/composables/useToast', () => ({
   useToast: () => toast
 }))
+
+vi.mock('@/lib/adminRoutePrefetch', () => prefetchMocks)
 
 vi.mock('@vueuse/core', async () => {
   const actual = await vi.importActual<typeof import('@vueuse/core')>('@vueuse/core')
@@ -191,6 +197,7 @@ describe('UserList', () => {
     localStorage.clear()
     document.body.innerHTML = '<div id="page-header-actions"></div><div id="page-footer-actions"></div>'
     vi.clearAllMocks()
+    prefetchMocks.takeAdminRoutePrefetch.mockReturnValue(null)
     vi.spyOn(console, 'error').mockImplementation(() => undefined)
     mockUsersResponse()
   })
@@ -208,6 +215,20 @@ describe('UserList', () => {
     expect(wrapper.text()).toContain('未找到匹配的用户，请先创建应用')
     expect(wrapper.find('.shadow-none.border-muted').exists()).toBe(false)
     expect(searchInput(wrapper).attributes('disabled')).toBeDefined()
+  })
+
+  it('uses matching prefetched users for the initial default list without requesting again', async () => {
+    setupStores('admin', 'app-1')
+    prefetchMocks.takeAdminRoutePrefetch.mockReturnValue({
+      list: { items: users.map(user => ({ ...user })), total: users.length }
+    })
+
+    const wrapper = await mountUserList()
+
+    expect(prefetchMocks.takeAdminRoutePrefetch).toHaveBeenCalledWith('/license/users', 'app-1')
+    expect(mockedApiGet).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('alpha')
+    expect(wrapper.findAll('[data-testid="license-user-row"]')).toHaveLength(2)
   })
 
   it('loads admin users with current app and renders list rows', async () => {

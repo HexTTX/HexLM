@@ -36,6 +36,7 @@ import { collectPagedCsvRows, downloadCsv } from '@/utils/pagedCsvExport';
 import type { LicenseUser } from '@/types';
 import { userStatusConfig } from '@/types';
 import api from '@/lib/axios';
+import { takeAdminRoutePrefetch } from '@/lib/adminRoutePrefetch';
 
 const toast = useToast();
 const appStore = useAppStore();
@@ -72,6 +73,10 @@ interface UserListQueryParams {
 }
 
 const statusFilter = ref<UserStatusFilter>('all');
+const initialPrefetchAppId = !isAgent.value ? appStore.currentAppId : null;
+const initialPrefetchedList = initialPrefetchAppId
+    ? takeAdminRoutePrefetch('/license/users', initialPrefetchAppId)?.list
+    : undefined;
 const selectedUser = ref<LicenseUser | null>(null);
 const detailDialogOpen = ref(false);
 
@@ -306,8 +311,27 @@ watch([statusFilter, searchQuery], () => {
     debouncedLoadUsers();
 });
 
+const applyInitialPrefetchedUsers = () => {
+    if (!initialPrefetchedList ||
+        !initialPrefetchAppId ||
+        appStore.currentAppId !== initialPrefetchAppId ||
+        page.value !== 1 ||
+        statusFilter.value !== 'all' ||
+        searchQuery.value !== '') {
+        return false;
+    }
+
+    users.value = initialPrefetchedList.items as LicenseUser[];
+    total.value = initialPrefetchedList.total;
+    loadError.value = '';
+    loading.value = false;
+    isRefreshing.value = false;
+    return true;
+};
+
 // 初始加载
 onMounted(() => {
+    if (applyInitialPrefetchedUsers()) return;
     loadUsers();
 });
 

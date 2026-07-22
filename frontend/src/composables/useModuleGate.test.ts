@@ -73,6 +73,27 @@ describe('useModuleGate', () => {
     expect(gate.moduleLoading.value).toBe(false)
   })
 
+  it('consumes an initial app config once before fetching on a later application check', async () => {
+    const appStore = useAppStore()
+    appStore.setCurrentApp('app-1')
+    const gate = useModuleGate({
+      initialAppConfig: { login_mode: 'card' },
+      disabledWhen: appConfig => !String(appConfig.login_mode || '').includes('card')
+    })
+
+    await gate.checkModuleStatus()
+
+    expect(mockedApiGet).not.toHaveBeenCalled()
+    expect(gate.moduleDisabled.value).toBe(false)
+
+    appStore.setCurrentApp('app-2')
+    mockedApiGet.mockResolvedValue({ data: { login_mode: 'account' } })
+    await gate.checkModuleStatus()
+
+    expect(mockedApiGet).toHaveBeenCalledWith('/apps/app-2')
+    expect(gate.moduleDisabled.value).toBe(true)
+  })
+
   it('keeps module enabled and clears loading when request fails', async () => {
     const appStore = useAppStore()
     appStore.setCurrentApp('app-1')

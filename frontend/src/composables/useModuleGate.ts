@@ -16,6 +16,7 @@ interface UseModuleGateOptions {
     disabledWhen: (appConfig: ModuleGateAppConfig) => boolean;
     configTab?: string;
     skipForAgent?: boolean;
+    initialAppConfig?: ModuleGateAppConfig;
 }
 
 export function useModuleGate(options: UseModuleGateOptions) {
@@ -26,6 +27,7 @@ export function useModuleGate(options: UseModuleGateOptions) {
     const moduleDisabled = ref(false);
     const moduleLoading = ref(true);
     const isAgent = computed(() => userStore.user?.role === 'agent');
+    let initialAppConfig = options.initialAppConfig;
 
     const checkModuleStatus = async () => {
         moduleLoading.value = true;
@@ -42,8 +44,13 @@ export function useModuleGate(options: UseModuleGateOptions) {
         }
 
         try {
-            const res = await api.get(`/apps/${appStore.currentAppId}`);
-            moduleDisabled.value = options.disabledWhen((res.data || {}) as ModuleGateAppConfig);
+            if (initialAppConfig) {
+                moduleDisabled.value = options.disabledWhen(initialAppConfig);
+                initialAppConfig = undefined;
+            } else {
+                const res = await api.get(`/apps/${appStore.currentAppId}`);
+                moduleDisabled.value = options.disabledWhen((res.data || {}) as ModuleGateAppConfig);
+            }
         } catch (error) {
             console.error('检查模块状态失败:', error);
         } finally {

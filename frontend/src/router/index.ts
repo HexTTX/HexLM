@@ -92,6 +92,10 @@ const componentMap: Record<string, LazyComponent> = {
   '/system/about': () => import('@/views/system/SystemAbout.vue'),
 };
 
+export function getAdminRouteLoader(path: string): LazyComponent | undefined {
+  return componentMap[path];
+}
+
 // 路由组件映射 - 代理商（复用后台组件）
 const agentComponentMap: Record<string, LazyComponent> = {
   '/agent-portal/dashboard': () => import('@/views/dashboard/DashboardOverview.vue'),

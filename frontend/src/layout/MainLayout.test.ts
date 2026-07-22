@@ -7,6 +7,11 @@ import api from '@/lib/axios'
 import { useAppStore } from '@/stores/app'
 import { useUserStore } from '@/stores/user'
 
+const prefetchMocks = vi.hoisted(() => ({
+  prefetchAdminRoute: vi.fn(),
+  clearAdminRoutePrefetch: vi.fn()
+}))
+
 const routerMocks = vi.hoisted(() => ({
   route: {
     path: '/license/users',
@@ -30,6 +35,8 @@ vi.mock('@/lib/axios', () => ({
     get: vi.fn()
   }
 }))
+
+vi.mock('@/lib/adminRoutePrefetch', () => prefetchMocks)
 
 vi.mock('@/components/IdenticonAvatar.vue', () => ({
   default: {
@@ -149,6 +156,8 @@ describe('MainLayout', () => {
     routerMocks.route.path = '/license/users'
     routerMocks.route.meta = { title: '用户档案' }
     routerMocks.push.mockClear()
+    prefetchMocks.prefetchAdminRoute.mockClear()
+    prefetchMocks.clearAdminRoutePrefetch.mockClear()
     mockedApiGet.mockResolvedValue({
       data: [
         { app_id: 'app-1', name: 'Main App', status: 'active' },
@@ -254,6 +263,23 @@ describe('MainLayout', () => {
     expect(routerMocks.push).toHaveBeenCalledWith('/market/products')
 
     await buttonByText(wrapper, '卡密管理').trigger('click')
+    expect(routerMocks.push).toHaveBeenCalledWith('/license/cards')
+  })
+
+  it('preloads management routes on intent without delaying tab navigation', async () => {
+    const wrapper = await mountMainLayout()
+    const cardTab = buttonByText(wrapper, '卡密管理')
+
+    await cardTab.trigger('pointerenter')
+    await cardTab.trigger('focus')
+    await cardTab.trigger('pointerdown')
+
+    expect(prefetchMocks.prefetchAdminRoute).toHaveBeenNthCalledWith(1, '/license/cards', 'app-1')
+    expect(prefetchMocks.prefetchAdminRoute).toHaveBeenNthCalledWith(2, '/license/cards', 'app-1')
+    expect(prefetchMocks.prefetchAdminRoute).toHaveBeenNthCalledWith(3, '/license/cards', 'app-1')
+
+    await cardTab.trigger('click')
+
     expect(routerMocks.push).toHaveBeenCalledWith('/license/cards')
   })
 

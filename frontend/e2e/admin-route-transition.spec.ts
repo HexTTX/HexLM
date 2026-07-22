@@ -1,7 +1,20 @@
 import { expect, test } from '@playwright/test';
 import { mockAuthenticatedAdminSession } from './helpers/auth';
 
+let cardRequestCount = 0;
+let cardRequestObserved: Promise<void>;
+let observeCardRequest: () => void;
+let cardResponseReleased: Promise<void>;
+let releaseCardResponse: () => void;
+
 test.beforeEach(async ({ page }) => {
+  cardRequestCount = 0;
+  cardRequestObserved = new Promise(resolve => {
+    observeCardRequest = resolve;
+  });
+  cardResponseReleased = new Promise(resolve => {
+    releaseCardResponse = resolve;
+  });
   await mockAuthenticatedAdminSession(page);
 
   await page.route('**/api/**', async route => {
@@ -48,6 +61,9 @@ test.beforeEach(async ({ page }) => {
     }
 
     if (path === '/api/v1/license/cards') {
+      cardRequestCount += 1;
+      observeCardRequest();
+      await cardResponseReleased;
       await route.fulfill({
         json: {
           items: [{
@@ -89,9 +105,21 @@ test('keeps the admin route stage covered while license pages switch', async ({ 
   await expect(routeStage).toBeVisible();
   await expect(page.getByTestId('license-user-page')).toBeVisible();
   await expect(page.getByText('E2E App', { exact: true })).toBeVisible();
-  await routeStage.screenshot({ path: testInfo.outputPath('users-before-navigation.png') });
+  await routeStage.screenshot({ path: testInfo.outputPath('users-before-intent.png') });
 
-  await page.locator('[data-page-tabs-list]').getByRole('tab', { name: '卡密管理' }).click();
+  const cardTab = page.locator('[data-page-tabs-list]').getByRole('tab', { name: '卡密管理' });
+  await cardTab.hover();
+  await cardRequestObserved;
+  expect(cardRequestCount).toBe(1);
+  await expect(page).toHaveURL(/\/license\/users$/);
+
+  const prefetchedCardsResponse = page.waitForResponse(response =>
+    new URL(response.url()).pathname === '/api/v1/license/cards' && response.status() === 200,
+  );
+  releaseCardResponse();
+  await prefetchedCardsResponse;
+
+  await cardTab.click();
   await expect(routeStage).toBeVisible();
   await page.waitForTimeout(80);
   await routeStage.screenshot({ path: testInfo.outputPath('cards-during-transition.png') });

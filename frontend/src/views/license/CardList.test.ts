@@ -22,6 +22,12 @@ const moduleDisabled = ref(false)
 const moduleLoading = ref(false)
 const checkModuleStatus = vi.fn()
 const goToAppConfig = vi.fn()
+const moduleGateMocks = vi.hoisted(() => ({
+  useModuleGate: vi.fn()
+}))
+const prefetchMocks = vi.hoisted(() => ({
+  takeAdminRoutePrefetch: vi.fn()
+}))
 
 vi.mock('@/lib/axios', () => ({
   default: {
@@ -37,13 +43,10 @@ vi.mock('@/composables/useToast', () => ({
 }))
 
 vi.mock('@/composables/useModuleGate', () => ({
-  useModuleGate: () => ({
-    moduleDisabled,
-    moduleLoading,
-    checkModuleStatus,
-    goToAppConfig
-  })
+  useModuleGate: moduleGateMocks.useModuleGate
 }))
+
+vi.mock('@/lib/adminRoutePrefetch', () => prefetchMocks)
 
 vi.mock('@vueuse/core', async () => {
   const actual = await vi.importActual<typeof import('@vueuse/core')>('@vueuse/core')
@@ -209,6 +212,13 @@ describe('CardList', () => {
     moduleDisabled.value = false
     moduleLoading.value = false
     vi.clearAllMocks()
+    moduleGateMocks.useModuleGate.mockReturnValue({
+      moduleDisabled,
+      moduleLoading,
+      checkModuleStatus,
+      goToAppConfig
+    })
+    prefetchMocks.takeAdminRoutePrefetch.mockReturnValue(null)
     vi.spyOn(console, 'error').mockImplementation(() => undefined)
     setMobileViewport(false)
     mockCardsResponse()
@@ -228,6 +238,24 @@ describe('CardList', () => {
     expect(wrapper.text()).toContain('未找到匹配的卡密，请先创建应用')
     expect(wrapper.find('.shadow-none.border-muted').exists()).toBe(false)
     expect(searchInput(wrapper).attributes('disabled')).toBeDefined()
+  })
+
+  it('uses one matching card prefetch bundle for the module gate and initial list', async () => {
+    setupStores('admin', 'app-1')
+    prefetchMocks.takeAdminRoutePrefetch.mockReturnValue({
+      list: { items: cards.map(card => ({ ...card })), total: cards.length },
+      appConfig: { login_mode: 'card' }
+    })
+
+    const wrapper = await mountCardList()
+
+    expect(prefetchMocks.takeAdminRoutePrefetch).toHaveBeenCalledWith('/license/cards', 'app-1')
+    expect(moduleGateMocks.useModuleGate).toHaveBeenCalledWith(expect.objectContaining({
+      initialAppConfig: { login_mode: 'card' }
+    }))
+    expect(checkModuleStatus).toHaveBeenCalled()
+    expect(mockedApiGet).not.toHaveBeenCalled()
+    expect(wrapper.findAll('[data-testid="license-card-row"]')).toHaveLength(2)
   })
 
   it('loads admin cards with current app and renders list rows', async () => {
