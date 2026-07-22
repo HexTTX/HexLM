@@ -24,7 +24,6 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  REGISTRY: gitea:3000
   IMAGE_NAME: hexttx/hexlm
 
 jobs:
@@ -32,6 +31,8 @@ jobs:
     name: Build and Publish
     runs-on: security
     timeout-minutes: 45
+    env:
+      REGISTRY: ${{ secrets.REGISTRY }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -100,15 +101,9 @@ jobs:
           minor_version="${VERSION%.*}"
           revision="$(git rev-parse HEAD)"
           builder="hexlm-${GITHUB_RUN_ID}"
-          buildkitd_config="$(mktemp)"
 
-          cat > "$buildkitd_config" <<EOF
-          [registry."${REGISTRY}"]
-            http = true
-          EOF
-
-          docker buildx create --name "$builder" --driver docker-container --driver-opt network=gitea_default --buildkitd-config "$buildkitd_config" --use
-          trap 'docker buildx rm "$builder" >/dev/null 2>&1 || true; rm -f "$buildkitd_config"' EXIT
+          docker buildx create --name "$builder" --driver docker-container --use
+          trap 'docker buildx rm "$builder" >/dev/null 2>&1 || true' EXIT
           docker buildx inspect --bootstrap
           docker buildx build \
             --file ./Dockerfile \
