@@ -306,7 +306,19 @@ func DeleteCloudFunction(c *gin.Context) {
 		return
 	}
 
-	_ = cloudService.DeleteCloudFunction(item)
+	if err := cloudService.DeleteCloudFunction(item); err != nil {
+		recordAdminOperation(c, adminOperationAuditInput{
+			AppID:    item.AppID,
+			Module:   "cloud_function",
+			Action:   "delete",
+			TargetID: item.ID,
+			Detail:   "删除云函数失败: " + item.Name,
+			Success:  false,
+			Error:    err.Error(),
+		})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "删除失败"})
+		return
+	}
 	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
 		AppID:    item.AppID,
 		Module:   "cloud_function",
@@ -372,8 +384,12 @@ func RunCloudFunction(c *gin.Context) {
 	duration := time.Since(startTime)
 	now := time.Now()
 
-	// 更新调用统计
-	_ = cloudService.RecordCloudFunctionRun(item, float64(duration.Milliseconds()), now)
+	// The function result is authoritative; invocation metrics are best effort.
+	if statsErr := cloudService.RecordCloudFunctionRun(item, float64(duration.Milliseconds()), now); statsErr != nil && kit.Logger != nil {
+		kit.Logger.Error("更新云函数运行统计失败",
+			zap.String("cloud_function_id", item.ID),
+			zap.Error(statsErr))
+	}
 
 	if err != nil {
 		logCloudFunctionResourceRejection(c, item, err)
@@ -520,7 +536,19 @@ func UpdateCloudFunctionStatus(c *gin.Context) {
 		return
 	}
 
-	_ = cloudService.UpdateCloudFunctionStatus(item, req.Status)
+	if err := cloudService.UpdateCloudFunctionStatus(item, req.Status); err != nil {
+		recordAdminOperation(c, adminOperationAuditInput{
+			AppID:    item.AppID,
+			Module:   "cloud_function",
+			Action:   "status_change",
+			TargetID: item.ID,
+			Detail:   "更新云函数状态失败: " + item.Name + " -> " + req.Status,
+			Success:  false,
+			Error:    err.Error(),
+		})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "状态更新失败"})
+		return
+	}
 	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
 		AppID:    item.AppID,
 		Module:   "cloud_function",

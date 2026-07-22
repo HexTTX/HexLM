@@ -184,7 +184,23 @@ func NewLogManagementService(db ...*gorm.DB) *LogManagementService {
 }
 
 func (s *LogManagementService) CreateOperationLog(log *models.OperationLog) error {
-	return s.db.Create(log).Error
+	if log.CreatedAt.IsZero() {
+		log.CreatedAt = time.Now()
+	}
+	return s.db.Model(&models.OperationLog{}).Create(map[string]interface{}{
+		"log_id":     log.LogID,
+		"created_at": log.CreatedAt,
+		"app_id":     log.AppID,
+		"user_id":    log.UserID,
+		"module":     log.Module,
+		"action":     log.Action,
+		"target_id":  log.TargetID,
+		"detail":     log.Detail,
+		"ip":         log.IP,
+		"user_agent": log.UserAgent,
+		"success":    log.Success,
+		"error":      log.Error,
+	}).Error
 }
 
 func (s *LogManagementService) ListOperationLogs(userID string, filters OperationLogFilters, page, pageSize int) (*OperationLogListResult, error) {

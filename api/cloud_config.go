@@ -197,7 +197,19 @@ func DeleteCloudConfig(c *gin.Context) {
 		return
 	}
 
-	_ = cloudService.DeleteCloudConfig(item)
+	if err := cloudService.DeleteCloudConfig(item); err != nil {
+		recordAdminOperation(c, adminOperationAuditInput{
+			AppID:    item.AppID,
+			Module:   "cloud_config",
+			Action:   "delete",
+			TargetID: item.ID,
+			Detail:   "删除云配置失败: " + item.Key,
+			Success:  false,
+			Error:    err.Error(),
+		})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "删除失败"})
+		return
+	}
 	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
 		AppID:    item.AppID,
 		Module:   "cloud_config",

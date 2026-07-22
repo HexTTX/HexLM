@@ -61,6 +61,25 @@ func TestLogManagementServiceOperationLogFiltersLevelKeywordDateAndPagination(t 
 	require.Equal(t, "op-error", page.Items[0].LogID)
 }
 
+func TestLogManagementServiceCreateOperationLogPersistsExplicitFailure(t *testing.T) {
+	db := setupLogManagementServiceTestDB(t)
+	service := NewLogManagementService(db)
+
+	require.NoError(t, service.CreateOperationLog(&models.OperationLog{
+		LogID:   "operation-explicit-failure",
+		UserID:  "owner",
+		Module:  "cloud_push",
+		Action:  "cancel",
+		Success: false,
+		Error:   "persistence failed",
+	}))
+
+	var log models.OperationLog
+	require.NoError(t, db.First(&log, "log_id = ?", "operation-explicit-failure").Error)
+	require.False(t, log.Success)
+	require.NotZero(t, log.CreatedAt)
+}
+
 func TestLogManagementServiceOperationLogScopeFilters(t *testing.T) {
 	db := setupLogManagementServiceTestDB(t)
 	service := NewLogManagementService(db)

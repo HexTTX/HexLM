@@ -210,7 +210,19 @@ func CancelCloudPush(c *gin.Context) {
 		return
 	}
 
-	_ = cloudService.CancelCloudPush(item)
+	if err := cloudService.CancelCloudPush(item); err != nil {
+		recordAdminOperation(c, adminOperationAuditInput{
+			AppID:    item.AppID,
+			Module:   "cloud_push",
+			Action:   "cancel",
+			TargetID: item.ID,
+			Detail:   "取消云推送失败: " + item.Title,
+			Success:  false,
+			Error:    err.Error(),
+		})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "取消失败"})
+		return
+	}
 	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
 		AppID:    item.AppID,
 		Module:   "cloud_push",
@@ -233,7 +245,19 @@ func DeleteCloudPush(c *gin.Context) {
 		return
 	}
 
-	_ = cloudService.DeleteCloudPush(item)
+	if err := cloudService.DeleteCloudPush(item); err != nil {
+		recordAdminOperation(c, adminOperationAuditInput{
+			AppID:    item.AppID,
+			Module:   "cloud_push",
+			Action:   "delete",
+			TargetID: item.ID,
+			Detail:   "删除云推送失败: " + item.Title,
+			Success:  false,
+			Error:    err.Error(),
+		})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "删除失败"})
+		return
+	}
 	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
 		AppID:    item.AppID,
 		Module:   "cloud_push",
@@ -263,7 +287,19 @@ func RetryCloudPush(c *gin.Context) {
 	}
 
 	// 重置状态为待发送
-	_ = cloudService.RetryCloudPush(item)
+	if err := cloudService.RetryCloudPush(item); err != nil {
+		recordAdminOperation(c, adminOperationAuditInput{
+			AppID:    item.AppID,
+			Module:   "cloud_push",
+			Action:   "retry",
+			TargetID: item.ID,
+			Detail:   "重试云推送失败: " + item.Title,
+			Success:  false,
+			Error:    err.Error(),
+		})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "重试失败"})
+		return
+	}
 
 	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
 		AppID:    item.AppID,
