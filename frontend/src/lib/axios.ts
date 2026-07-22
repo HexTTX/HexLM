@@ -49,7 +49,12 @@ export const toolApi = axios.create({
 // ==================== Token 刷新状态管理 ====================
 
 let isRefreshing = false;
-let refreshSubscribers: ((token: string, expiresIn?: number) => void)[] = [];
+type RefreshSubscriber = {
+  resolve: (token: string, expiresIn?: number) => void;
+  reject: (error: ApiError) => void;
+};
+
+let refreshSubscribers: RefreshSubscriber[] = [];
 let authRedirectHandler: (() => unknown | Promise<unknown>) | null = null;
 let sessionRestorePromise: Promise<boolean> | null = null;
 
@@ -57,16 +62,17 @@ export function setAuthRedirectHandler(handler: () => unknown | Promise<unknown>
   authRedirectHandler = handler;
 }
 
-function subscribeTokenRefresh(cb: (token: string, expiresIn?: number) => void) {
-  refreshSubscribers.push(cb);
+function subscribeTokenRefresh(subscriber: RefreshSubscriber) {
+  refreshSubscribers.push(subscriber);
 }
 
 function onRefreshed(token: string, expiresIn?: number) {
-  refreshSubscribers.forEach(cb => cb(token, expiresIn));
+  refreshSubscribers.forEach(subscriber => subscriber.resolve(token, expiresIn));
   refreshSubscribers = [];
 }
 
-function onRefreshFailed() {
+function onRefreshFailed(error: ApiError) {
+  refreshSubscribers.forEach(subscriber => subscriber.reject(error));
   refreshSubscribers = [];
 }
 
@@ -191,18 +197,22 @@ api.interceptors.request.use(async (config) => {
           const { token, expiresIn } = await refreshToken();
           onRefreshed(token, expiresIn);
           config.headers.Authorization = `Bearer ${token}`;
-        } catch (error) {
-          onRefreshFailed();
-          return Promise.reject(error);
+        } catch {
+          const refreshError = createApiError(401, 'TOKEN_REFRESH_FAILED', '登录已过期，请重新登录');
+          onRefreshFailed(refreshError);
+          return Promise.reject(refreshError);
         } finally {
           isRefreshing = false;
         }
       } else {
         // 如果正在刷新，等待刷新完成
-        return new Promise((resolve) => {
-          subscribeTokenRefresh((token: string) => {
-            config.headers.Authorization = `Bearer ${token}`;
-            resolve(config);
+        return new Promise((resolve, reject) => {
+          subscribeTokenRefresh({
+            resolve: (token: string) => {
+              config.headers.Authorization = `Bearer ${token}`;
+              resolve(config);
+            },
+            reject,
           });
         });
       }
@@ -252,20 +262,22 @@ api.interceptors.response.use(
           onRefreshed(token, expiresIn);
           originalRequest.headers.Authorization = `Bearer ${token}`;
           return api(originalRequest);
-        } catch (refreshError) {
-          onRefreshFailed();
-          userStore.logout();
-          await redirectToLogin();
-          return Promise.reject(createApiError(401, 'TOKEN_REFRESH_FAILED', '登录已过期，请重新登录'));
+        } catch {
+          const refreshError = createApiError(401, 'TOKEN_REFRESH_FAILED', '登录已过期，请重新登录');
+          onRefreshFailed(refreshError);
+          return Promise.reject(refreshError);
         } finally {
           isRefreshing = false;
         }
       } else if (isRefreshing) {
         // 如果正在刷新，等待刷新完成
-        return new Promise((resolve) => {
-          subscribeTokenRefresh((token: string) => {
-            originalRequest.headers.Authorization = `Bearer ${token}`;
-            resolve(api(originalRequest));
+        return new Promise((resolve, reject) => {
+          subscribeTokenRefresh({
+            resolve: (token: string) => {
+              originalRequest.headers.Authorization = `Bearer ${token}`;
+              resolve(api(originalRequest));
+            },
+            reject,
           });
         });
       } else {
