@@ -17,7 +17,7 @@ ARG NODE_VERSION=22.14.0
 ARG TEA_VERSION=0.14.2
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates curl git make xz-utils zip \
+    && apt-get install -y --no-install-recommends ca-certificates curl git make openssh-client xz-utils zip \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=docker-cli /usr/local/bin/docker /usr/local/bin/docker
@@ -66,4 +66,5 @@ RUN docker --version \
     && trivy --version \
     && hadolint --version \
     && gitleaks version \
-    && sonar-scanner --version
+    && sonar-scanner --version \
+    && ssh -V
