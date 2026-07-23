@@ -1,14 +1,111 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { mockAuthenticatedAdminSession } from './helpers/auth';
+
+type RouteObservation = {
+  minLayerCount: number;
+  minOpaqueLayerCount: number;
+  maxLayerCount: number;
+  longTaskCount: number;
+  longTaskDuration: number;
+};
+
+type CardResponseMode = 'data' | 'empty' | 'fail-once';
+
+async function startRouteObservation(page: Page) {
+  await page.evaluate(() => {
+    const host = window as typeof window & {
+      __adminRouteObservation?: {
+        minLayerCount: number;
+        minOpaqueLayerCount: number;
+        maxLayerCount: number;
+        longTasks: number[];
+      };
+      __adminRouteLayerObserver?: MutationObserver;
+      __adminRouteLongTaskObserver?: PerformanceObserver;
+      __adminRouteFrame?: number;
+    };
+    const stage = document.querySelector('[data-testid="admin-route-stage"]');
+    if (!stage) throw new Error('admin route stage is unavailable');
+
+    const observation = {
+      minLayerCount: Number.POSITIVE_INFINITY,
+      minOpaqueLayerCount: Number.POSITIVE_INFINITY,
+      maxLayerCount: 0,
+      longTasks: [] as number[],
+    };
+    const sampleLayers = () => {
+      const layers = Array.from(stage.querySelectorAll<HTMLElement>('[data-testid="admin-route-layer"]'));
+      const layerCount = layers.length;
+      const opaqueLayerCount = layers.filter(layer => Number.parseFloat(getComputedStyle(layer).opacity) >= 0.99).length;
+      observation.minLayerCount = Math.min(observation.minLayerCount, layerCount);
+      observation.minOpaqueLayerCount = Math.min(observation.minOpaqueLayerCount, opaqueLayerCount);
+      observation.maxLayerCount = Math.max(observation.maxLayerCount, layerCount);
+    };
+
+    sampleLayers();
+    host.__adminRouteObservation = observation;
+    host.__adminRouteLayerObserver?.disconnect();
+    host.__adminRouteLayerObserver = new MutationObserver(sampleLayers);
+    host.__adminRouteLayerObserver.observe(stage, { childList: true, subtree: true });
+    if (host.__adminRouteFrame) cancelAnimationFrame(host.__adminRouteFrame);
+    const sampleFrame = () => {
+      sampleLayers();
+      host.__adminRouteFrame = requestAnimationFrame(sampleFrame);
+    };
+    sampleFrame();
+    host.__adminRouteLongTaskObserver?.disconnect();
+    host.__adminRouteLongTaskObserver = new PerformanceObserver(list => {
+      observation.longTasks.push(...list.getEntries().map(entry => entry.duration));
+    });
+    host.__adminRouteLongTaskObserver.observe({ type: 'longtask', buffered: true });
+  });
+}
+
+async function readRouteObservation(page: Page): Promise<RouteObservation> {
+  return page.evaluate(() => {
+    const host = window as typeof window & {
+      __adminRouteObservation?: { maxLayerCount: number; longTasks: number[] };
+    };
+    const observation = host.__adminRouteObservation;
+    if (!observation) throw new Error('route observation was not started');
+
+    return {
+      minLayerCount: observation.minLayerCount,
+      minOpaqueLayerCount: observation.minOpaqueLayerCount,
+      maxLayerCount: observation.maxLayerCount,
+      longTaskCount: observation.longTasks.length,
+      longTaskDuration: observation.longTasks.reduce((total, duration) => total + duration, 0),
+    };
+  });
+}
+
+function expectContinuousRouteStage(observation: RouteObservation) {
+  expect(observation.minLayerCount).toBeGreaterThanOrEqual(1);
+  expect(observation.minOpaqueLayerCount).toBeGreaterThanOrEqual(1);
+  expect(observation.maxLayerCount).toBe(1);
+}
 
 let cardRequestCount = 0;
 let cardRequestObserved: Promise<void>;
 let observeCardRequest: () => void;
 let cardResponseReleased: Promise<void>;
 let releaseCardResponse: () => void;
+let cardResponseMode: CardResponseMode = 'data';
+let delayCardResponse = true;
+
+function collectBrowserErrors(page: Page) {
+  const browserErrors: string[] = [];
+  page.on('console', message => {
+    if (message.type() === 'error') browserErrors.push(message.text());
+  });
+  page.on('pageerror', error => browserErrors.push(error.message));
+  return browserErrors;
+}
 
 test.beforeEach(async ({ page }) => {
   cardRequestCount = 0;
+  cardResponseMode = 'data';
+  delayCardResponse = true;
   cardRequestObserved = new Promise(resolve => {
     observeCardRequest = resolve;
   });
@@ -34,7 +131,7 @@ test.beforeEach(async ({ page }) => {
 
     if (path === '/api/v1/apps/e2e-app') {
       await route.fulfill({
-        json: { app_id: 'e2e-app', name: 'E2E App', login_mode: 'card' },
+        json: { app_id: 'e2e-app', name: 'E2E App', login_mode: 'card', market_enabled: true },
       });
       return;
     }
@@ -63,7 +160,15 @@ test.beforeEach(async ({ page }) => {
     if (path === '/api/v1/license/cards') {
       cardRequestCount += 1;
       observeCardRequest();
-      await cardResponseReleased;
+      if (cardResponseMode === 'fail-once' && cardRequestCount === 1) {
+        await route.fulfill({ status: 500, json: { message: '加载卡密列表失败' } });
+        return;
+      }
+      if (cardResponseMode === 'empty') {
+        await route.fulfill({ json: { items: [], total: 0 } });
+        return;
+      }
+      if (delayCardResponse) await cardResponseReleased;
       await route.fulfill({
         json: {
           items: [{
@@ -83,16 +188,35 @@ test.beforeEach(async ({ page }) => {
       return;
     }
 
+    if (path === '/api/v1/payment/channels') {
+      await route.fulfill({
+        json: {
+          items: [{
+            id: 'e2e-channel',
+            name: 'E2E Channel',
+            code: 'e2e-channel',
+            type: 'wechat',
+            icon: 'CreditCard',
+            status: 'enabled',
+            fee_rate: 0,
+            fixed_fee: 0,
+            min_amount: 0,
+            max_amount: 0,
+            sort_order: 0,
+            stats: {},
+            health_status: 'healthy',
+          }],
+        },
+      });
+      return;
+    }
+
     await route.fulfill({ json: {} });
   });
 });
 
 test('keeps the admin route stage covered while license pages switch', async ({ page }, testInfo) => {
-  const browserErrors: string[] = [];
-  page.on('console', message => {
-    if (message.type() === 'error') browserErrors.push(message.text());
-  });
-  page.on('pageerror', error => browserErrors.push(error.message));
+  const browserErrors = collectBrowserErrors(page);
 
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/license/users');
@@ -105,6 +229,7 @@ test('keeps the admin route stage covered while license pages switch', async ({ 
   await expect(routeStage).toBeVisible();
   await expect(page.getByTestId('license-user-page')).toBeVisible();
   await expect(page.getByText('E2E App', { exact: true })).toBeVisible();
+  await startRouteObservation(page);
   await routeStage.screenshot({ path: testInfo.outputPath('users-before-intent.png') });
 
   const cardTab = page.locator('[data-page-tabs-list]').getByRole('tab', { name: '卡密管理' });
@@ -145,5 +270,72 @@ test('keeps the admin route stage covered while license pages switch', async ({ 
   await expect(headerActions.getByRole('button')).toHaveCount(2);
   await expect(footerActions).toContainText('1 人');
   await expect(footerActions).not.toContainText('张');
+  const observation = await readRouteObservation(page);
+  console.log('admin route observation', observation);
+  expectContinuousRouteStage(observation);
+  expect(browserErrors).toEqual([]);
+});
+
+test('keeps the route stage continuously covered through a list-detail-list path', async ({ page }) => {
+  const browserErrors = collectBrowserErrors(page);
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/license/users');
+  await expect(page.getByTestId('license-user-page')).toBeVisible();
+  await startRouteObservation(page);
+
+  await page.locator('button[aria-label="营销商城"]').click();
+  await expect(page).toHaveURL(/\/market\/products$/);
+  await page.locator('[data-page-tabs-list]').getByRole('tab', { name: '支付渠道' }).click();
+  await expect(page).toHaveURL(/\/market\/payment$/);
+  await expect(page.getByTestId('payment-channel-page')).toBeVisible();
+
+  await page.getByTestId('payment-channel-desktop-add-button').click();
+  await expect(page).toHaveURL(/\/market\/payment\/add$/);
+  await expect(page.getByTestId('payment-channel-add-page')).toBeVisible();
+  await page.getByRole('button', { name: '返回列表' }).click();
+  await expect(page).toHaveURL(/\/market\/payment$/);
+  await expect(page.getByTestId('payment-channel-page')).toBeVisible();
+
+  expectContinuousRouteStage(await readRouteObservation(page));
+  expect(browserErrors).toEqual([]);
+});
+
+test('keeps the target list usable when it is empty or retries after a failure', async ({ page }) => {
+  const browserErrors = collectBrowserErrors(page);
+  cardResponseMode = 'empty';
+  delayCardResponse = false;
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/license/users');
+  await expect(page.getByTestId('license-user-page')).toBeVisible();
+  await startRouteObservation(page);
+  await page.locator('[data-page-tabs-list]').getByRole('tab', { name: '卡密管理' }).click();
+  await expect(page.getByText('未找到匹配的卡密')).toBeVisible();
+  expectContinuousRouteStage(await readRouteObservation(page));
+
+  cardResponseMode = 'fail-once';
+  cardRequestCount = 0;
+  await page.goto('/license/cards');
+  await expect(page.getByText('卡密列表暂时不可用')).toBeVisible();
+  await page.getByRole('button', { name: '重新加载' }).click();
+  await expect(page.getByTestId('license-card-page')).toBeVisible();
+  await expect(page.getByTestId('license-card-row')).toHaveCount(1);
+  expect(browserErrors.filter(message => !message.includes('status of 500'))).toEqual([]);
+});
+
+test('preserves continuous routing when reduced motion is enabled', async ({ page }) => {
+  const browserErrors = collectBrowserErrors(page);
+  delayCardResponse = false;
+
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/license/users');
+  await expect(page.getByTestId('license-user-page')).toBeVisible();
+  await startRouteObservation(page);
+  await page.locator('[data-page-tabs-list]').getByRole('tab', { name: '卡密管理' }).click();
+  await expect(page.getByTestId('license-card-page')).toBeVisible();
+
+  expectContinuousRouteStage(await readRouteObservation(page));
   expect(browserErrors).toEqual([]);
 });

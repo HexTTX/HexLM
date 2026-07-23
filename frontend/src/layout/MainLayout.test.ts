@@ -247,7 +247,7 @@ describe('MainLayout', () => {
     expect(footerBadge.classes()).toContain('sm:flex')
   })
 
-  it('keeps the admin route surface covered while child routes transition', async () => {
+  it('swaps child route layers without exposing the shared stage', async () => {
     const wrapper = await mountMainLayout()
 
     expect(wrapper.get('[data-testid="admin-route-stage"]').classes()).toEqual(expect.arrayContaining([
@@ -256,7 +256,7 @@ describe('MainLayout', () => {
     expect(wrapper.get('[data-testid="admin-route-layer"]').classes()).toEqual(expect.arrayContaining([
       'absolute', 'inset-0', 'flex', 'min-h-0', 'flex-col'
     ]))
-    expect(wrapper.get('[data-testid="admin-route-transition"]').attributes('data-mode')).toBe('in-out')
+    expect(wrapper.get('[data-testid="admin-route-transition"]').attributes('data-mode')).toBe('out-in')
   })
 
   it('navigates through sidebar parent items and child tabs', async () => {
