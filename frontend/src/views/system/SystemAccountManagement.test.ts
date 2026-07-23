@@ -1,5 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { setListViewport } from '@/test/listViewport'
 import { createPinia, setActivePinia } from 'pinia'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -212,6 +213,7 @@ const mockDefaultAccountApi = () => {
 
 describe('SystemAccountManagement', () => {
   beforeEach(() => {
+    setListViewport(true, 768)
     setActivePinia(createPinia())
     localStorage.clear()
     vi.spyOn(console, 'error').mockImplementation(() => undefined)
@@ -283,13 +285,7 @@ describe('SystemAccountManagement', () => {
     expect(wrapper.get('[data-testid="account-management-create-button"]').classes()).not.toContain('h-9')
     expect(wrapper.get('[data-testid="account-management-create-button"]').text()).toContain('新建账户')
 
-    expect(wrapper.get('[data-testid="account-management-mobile-list"]').classes()).toEqual(expect.arrayContaining(['md:hidden']))
-    expect(wrapper.get('[data-testid="account-management-mobile-list"]').classes()).toEqual(expect.arrayContaining(['w-full', 'min-w-0']))
-    expect(wrapper.get('[data-testid="account-mobile-card-admin"]').text()).toContain('admin')
-    expect(wrapper.get('[data-testid="account-mobile-card-admin"]').classes()).toEqual(expect.arrayContaining(['w-full', 'min-w-0']))
-    expect(wrapper.find('[data-testid="account-mobile-card-details-admin"]').exists()).toBe(false)
-    expect(wrapper.get('[data-testid="account-mobile-card-actions-admin"]').classes()).toEqual(expect.arrayContaining(['grid', 'grid-cols-3']))
-    expect(wrapper.get('[data-testid="account-mobile-card-action-admin-detail"]').attributes('aria-label')).toBe('查看详情')
+    expect(wrapper.find('[data-testid="account-management-mobile-list"]').exists()).toBe(false)
     expect(wrapper.get('[data-testid="account-management-table"]').classes()).toEqual(expect.arrayContaining(['hidden', 'md:block']))
     expect(wrapper.get('[data-testid="account-management-table"]').text()).toContain('账户')
     expect(wrapper.get('[data-testid="account-row-admin"]').text()).toContain('admin')
@@ -301,6 +297,7 @@ describe('SystemAccountManagement', () => {
   })
 
   it('uses an accordion for mobile account metadata without collapsing its actions', async () => {
+    setListViewport(false, 768)
     const wrapper = mount(SystemAccountManagement)
     await flushPromises()
 
@@ -318,6 +315,7 @@ describe('SystemAccountManagement', () => {
   })
 
   it('updates an account status from the mobile quick action', async () => {
+    setListViewport(false, 768)
     const wrapper = mount(SystemAccountManagement)
     await flushPromises()
 

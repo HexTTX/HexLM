@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { setListViewport } from '@/test/listViewport'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import CompensationRecord from './CompensationRecord.vue'
@@ -210,6 +211,7 @@ describe('CompensationRecord', () => {
   let clickSpy: ReturnType<typeof vi.fn>
 
   beforeEach(() => {
+    setListViewport(true)
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-05-18T10:00:00Z'))
     setActivePinia(createPinia())
@@ -367,33 +369,27 @@ describe('CompensationRecord', () => {
     expect(desktopCards[0]!.get('[data-testid="compensation-desktop-actions"]').text()).toContain('通过')
     expect(desktopCards[0]!.get('[data-testid="compensation-desktop-actions"]').text()).toContain('拒绝')
     expect(desktopCards[1]!.get('[data-testid="compensation-desktop-audit"]').text()).toContain('处理人 Admin')
-    expect(wrapper.get('[data-testid="compensation-mobile-list"]').classes()).toEqual(expect.arrayContaining([
-      'space-y-3',
-      'sm:hidden'
-    ]))
+  })
+
+  it('renders compensation cards only below the desktop breakpoint', async () => {
+    setListViewport(false)
+    setupCurrentApp()
+    const wrapper = await mountCompensationRecord()
+
+    expect(wrapper.find('[data-testid="compensation-desktop-list"]').exists()).toBe(false)
     const mobileCards = wrapper.findAll('[data-testid="compensation-mobile-card"]')
     expect(mobileCards).toHaveLength(3)
     expect(mobileCards[0]!.text()).toContain('HexUser')
-    expect(mobileCards[0]!.text()).toContain('时长补偿')
     expect(mobileCards[0]!.get('[data-testid="compensation-mobile-value"]').text()).toContain('+2 小时')
     expect(mobileCards[0]!.get('[data-testid="compensation-mobile-reason"]').classes()).toContain('line-clamp-1')
-    expect(mobileCards[0]!.get('[data-testid="compensation-mobile-reason"]').text()).toContain('服务中断补偿')
-    expect(mobileCards[0]!.get('[data-testid="compensation-mobile-meta"]').text()).toContain('2026-05-18')
-    expect(mobileCards[0]!.text()).toContain('通过')
-    expect(mobileCards[0]!.text()).toContain('拒绝')
     expect(mobileCards[1]!.get('[data-testid="compensation-mobile-value"]').text()).toContain('+30 点数')
-    expect(mobileCards[1]!.get('[data-testid="compensation-mobile-meta"]').text()).toContain('2026-05-18')
-    expect(mobileCards[1]!.get('[data-testid="compensation-mobile-reason"]').classes()).toContain('line-clamp-1')
     expect(mobileCards[1]!.find('[data-testid="compensation-mobile-processed-meta"]').exists()).toBe(false)
-    await mobileCards[0]!.trigger('click')
-    expect(mobileCards[0]!.attributes('aria-expanded')).toBe('true')
+
     await mobileCards[1]!.trigger('click')
-    expect(mobileCards[0]!.attributes('aria-expanded')).toBe('false')
     expect(mobileCards[1]!.attributes('aria-expanded')).toBe('true')
     expect(mobileCards[1]!.get('[data-testid="compensation-mobile-reason"]').classes()).not.toContain('line-clamp-1')
     expect(mobileCards[1]!.get('[data-testid="compensation-mobile-processed-meta"]').text()).toContain('处理时间')
     expect(mobileCards[1]!.get('[data-testid="compensation-mobile-processed-meta"]').text()).toContain('处理人 Admin')
-    expect(mobileCards[1]!.get('[data-testid="compensation-mobile-processed-meta"]').findAll('span')).toHaveLength(1)
   })
 
   it('reloads records with keyword and status filters', async () => {

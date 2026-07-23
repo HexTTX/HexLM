@@ -4,9 +4,10 @@ import { useDebounceFn } from '@vueuse/core';
 import { Button, TooltipButton } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import ListEmptyState from '@/components/ListEmptyState.vue';
+import ListErrorState from '@/components/ListErrorState.vue';
+import ListLoadingState from '@/components/ListLoadingState.vue';
 import ListSearchToolbar from '@/components/ListSearchToolbar.vue';
 import ModuleDisabledState from '@/components/ModuleDisabledState.vue';
-import TableStatusRow from '@/components/TableStatusRow.vue';
 import StaleDataAlert from '@/components/StaleDataAlert.vue';
 import UserIdentity from '@/components/UserIdentity.vue';
 import {
@@ -20,11 +21,11 @@ import {
     Lightbulb,
     RefreshCw,
     Wallet,
-    XCircle,
 } from 'lucide-vue-next';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { cn } from '@/lib/utils';
 import { useAppStore } from '@/stores/app';
+import { useListViewport } from '@/composables/useListViewport';
 import { useModuleGate } from '@/composables/useModuleGate';
 import { useToast } from '@/composables/useToast';
 import { formatDateTime } from '@/utils/formatters';
@@ -34,6 +35,7 @@ import api from '@/lib/axios';
 
 const appStore = useAppStore();
 const toast = useToast();
+const { isDesktopListViewport } = useListViewport();
 const hasAppHeaderActions = typeof document !== 'undefined' && document.getElementById('app-header-actions') !== null;
 const hasAppFilterActions = typeof document !== 'undefined' && document.getElementById('app-filter-actions') !== null;
 const { moduleDisabled, moduleLoading, checkModuleStatus, goToAppConfig } = useModuleGate({
@@ -390,10 +392,15 @@ onUnmounted(() => {
         />
 
         <ListEmptyState v-if="!appStore.currentAppId" :icon="Wallet" message="暂无代理流水，请先创建应用" compact />
-
-        <div v-else-if="records.length > 0" class="space-y-3 sm:hidden"><div v-for="record in records" :key="record.log_id || `${record.license_user_id}-${record.created_at}`" class="rounded-lg border border-border bg-card p-3" :aria-expanded="expandedMobileLedgerId === (record.log_id || `${record.license_user_id}-${record.created_at}`)" @click="toggleMobileLedger(record)"><div class="flex min-w-0 items-start justify-between gap-2"><div class="min-w-0"><p class="truncate text-sm">{{ typeConfig[record.type]?.label || record.type }} · {{ record.username }}</p><p class="mt-1 truncate text-xs text-muted-foreground">{{ formatDateTime(record.created_at) }}</p></div><b :class="cn('shrink-0 text-sm', record.money_change >= 0 ? 'text-green-600' : 'text-red-600')">{{ record.money_change >= 0 ? '+' : '' }}{{ formatMoney(record.money_change) }}</b></div><div v-if="expandedMobileLedgerId === (record.log_id || `${record.license_user_id}-${record.created_at}`)" class="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 rounded-md bg-background/35 px-2.5 py-2 text-xs text-muted-foreground"><span>变动前 {{ formatMoney(record.before_money) }}</span><span class="text-right">变动后 {{ formatMoney(record.after_money) }}</span><span class="col-span-2 truncate">关联 {{ relatedLabel(record) }}</span><span class="col-span-2 break-words">备注 {{ record.remark || '-' }}</span></div></div></div>
-        <div v-else-if="!loading && !loadError" class="py-12 text-center text-sm text-muted-foreground sm:hidden">暂无代理流水<br /><span class="text-xs">当前筛选条件下没有代理商资金变动记录</span></div>
-        <div v-if="records.length > 0" class="hidden overflow-hidden rounded-lg border border-border bg-card sm:block">
+        <ListLoadingState v-else-if="loading" />
+        <ListErrorState
+            v-else-if="loadError && records.length === 0"
+            title="代理流水暂时不可用"
+            :message="loadError"
+            @retry="refreshRecords"
+        />
+        <div v-else-if="records.length > 0 && !isDesktopListViewport" class="space-y-3 sm:hidden"><div v-for="record in records" :key="record.log_id || `${record.license_user_id}-${record.created_at}`" class="rounded-lg border border-border bg-card p-3" :aria-expanded="expandedMobileLedgerId === (record.log_id || `${record.license_user_id}-${record.created_at}`)" @click="toggleMobileLedger(record)"><div class="flex min-w-0 items-start justify-between gap-2"><div class="min-w-0"><p class="truncate text-sm">{{ typeConfig[record.type]?.label || record.type }} · {{ record.username }}</p><p class="mt-1 truncate text-xs text-muted-foreground">{{ formatDateTime(record.created_at) }}</p></div><b :class="cn('shrink-0 text-sm', record.money_change >= 0 ? 'text-green-600' : 'text-red-600')">{{ record.money_change >= 0 ? '+' : '' }}{{ formatMoney(record.money_change) }}</b></div><div v-if="expandedMobileLedgerId === (record.log_id || `${record.license_user_id}-${record.created_at}`)" class="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 rounded-md bg-background/35 px-2.5 py-2 text-xs text-muted-foreground"><span>变动前 {{ formatMoney(record.before_money) }}</span><span class="text-right">变动后 {{ formatMoney(record.after_money) }}</span><span class="col-span-2 truncate">关联 {{ relatedLabel(record) }}</span><span class="col-span-2 break-words">备注 {{ record.remark || '-' }}</span></div></div></div>
+        <div v-else-if="isDesktopListViewport && records.length > 0" class="hidden overflow-hidden rounded-lg border border-border bg-card sm:block">
             <div class="divide-y">
                 <div v-for="record in records" :key="desktopLedgerId(record)" data-testid="agent-ledger-desktop-row" :data-grid-template="ledgerDesktopGridStyle.gridTemplateColumns || ''" :aria-expanded="expandedDesktopLedgerId === desktopLedgerId(record)" class="hidden cursor-pointer items-center transition-colors hover:bg-muted/30 sm:grid sm:grid-cols-[minmax(0,1.35fr)_minmax(0,1.15fr)_110px_104px_104px_96px_148px] sm:py-0" :style="ledgerDesktopGridStyle" @click="toggleDesktopLedger(record)">
                     <div class="min-w-0 px-3 py-2"><UserIdentity :seed="record.license_user_id" kind="agent" :name="record.username" :id-text="record.license_user_id" /></div>
@@ -407,60 +414,12 @@ onUnmounted(() => {
                 </div>
             </div>
         </div>
-        <div v-if="records.length > 0 || loading || loadError" class="hidden">
-            <div class="overflow-x-auto">
-                <table class="w-full">
-                    <thead class="bg-muted/40">
-                        <tr class="text-xs text-muted-foreground">
-                            <th class="text-left p-3 font-medium">类型</th>
-                            <th class="text-left p-3 font-medium">代理商</th>
-                            <th class="text-right p-3 font-medium">金额变化</th>
-                            <th class="text-right p-3 font-medium">变动前</th>
-                            <th class="text-right p-3 font-medium">变动后</th>
-                            <th class="text-left p-3 font-medium">关联对象</th>
-                            <th class="text-left p-3 font-medium">备注</th>
-                            <th class="text-center p-3 font-medium">时间</th>
-                        </tr>
-                    </thead>
-                    <tbody class="divide-y">
-                        <TableStatusRow v-if="loading" :col-span="8" loading />
-                        <TableStatusRow v-else-if="loadError && records.length === 0" :col-span="8" :icon="XCircle" title="代理流水暂时不可用" :message="loadError">
-                            <Button variant="outline" size="sm" @click="refreshRecords">
-                                <RefreshCw class="w-3.5 h-3.5 mr-1.5" />
-                                重新加载
-                            </Button>
-                        </TableStatusRow>
-                        <TableStatusRow v-else-if="records.length === 0" :col-span="8" :icon="Wallet" title="暂无代理流水" message="当前筛选条件下没有代理商资金变动记录" />
-                        <template v-else>
-                            <tr v-for="record in records" :key="record.log_id || `${record.license_user_id}-${record.created_at}`" class="hover:bg-muted/30 transition-colors">
-                                <td class="p-3">
-                                    <div class="flex items-center space-x-2">
-                                        <div :class="cn('p-1.5 rounded-lg', typeConfig[record.type]?.bg || 'bg-muted')">
-                                            <component :is="typeConfig[record.type]?.icon || Wallet" :class="cn('w-4 h-4', typeConfig[record.type]?.color || 'text-muted-foreground')" />
-                                        </div>
-                                        <span class="text-sm">{{ typeConfig[record.type]?.label || record.type }}</span>
-                                    </div>
-                                </td>
-                                <td class="p-3">
-                                    <UserIdentity :seed="record.license_user_id" kind="agent" :name="record.username" :id-text="record.license_user_id" />
-                                </td>
-                                <td class="p-3 text-right">
-                                    <span :class="cn('text-sm font-bold tabular-nums', record.money_change >= 0 ? 'text-green-600' : 'text-red-600')">
-                                        {{ record.money_change >= 0 ? '+' : '' }}{{ formatMoney(record.money_change) }}
-                                    </span>
-                                </td>
-                                <td class="p-3 text-right text-sm tabular-nums text-muted-foreground">{{ formatMoney(record.before_money) }}</td>
-                                <td class="p-3 text-right text-sm tabular-nums text-foreground">{{ formatMoney(record.after_money) }}</td>
-                                <td class="p-3 text-sm text-muted-foreground">{{ relatedLabel(record) }}</td>
-                                <td class="p-3 text-sm text-muted-foreground max-w-[220px] truncate">{{ record.remark || '-' }}</td>
-                                <td class="p-3 text-center text-xs text-muted-foreground whitespace-nowrap">{{ formatDateTime(record.created_at) }}</td>
-                            </tr>
-                        </template>
-                    </tbody>
-                </table>
-            </div>
-        </div>
-
+        <ListEmptyState
+            v-else
+            :icon="Wallet"
+            message="暂无代理流水，当前筛选条件下没有代理商资金变动记录"
+            compact
+        />
         <Dialog :open="infoDialog.open" @update:open="v => infoDialog.open = v">
             <DialogContent class="max-w-[620px] sm:max-w-[520px] sm:gap-3">
                 <DialogHeader>

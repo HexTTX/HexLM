@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { setListViewport } from '@/test/listViewport'
 import { defineComponent, h, inject, provide, ref } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
@@ -288,6 +289,7 @@ function menuButton(card: ReturnType<typeof cardByText>, text: string) {
 
 describe('CloudPush', () => {
   beforeEach(() => {
+    setListViewport(false)
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-05-18T00:00:00Z'))
     setActivePinia(createPinia())
@@ -398,11 +400,7 @@ describe('CloudPush', () => {
   })
 
   it('uses a single-expand mobile push card while keeping card actions isolated', async () => {
-    vi.stubGlobal('matchMedia', vi.fn().mockImplementation(() => ({
-      matches: true,
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn()
-    })))
+    setListViewport(false)
     setupCurrentApp()
     const wrapper = await mountCloudPush()
 
@@ -436,6 +434,7 @@ describe('CloudPush', () => {
   })
 
   it('uses compact desktop accordion rows with an aligned action divider', async () => {
+    setListViewport(true)
     setupCurrentApp()
     Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1280 })
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
@@ -476,6 +475,7 @@ describe('CloudPush', () => {
   })
 
   it('places an icon-only create action after the app selector on mobile', async () => {
+    setListViewport(false)
     setupCurrentApp()
     const wrapper = await mountCloudPush()
 
@@ -496,6 +496,7 @@ describe('CloudPush', () => {
   })
 
   it('uses a compact desktop create form with collapsed optional sections', async () => {
+    setListViewport(true)
     setupCurrentApp()
     await mountCloudPush()
 

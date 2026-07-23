@@ -19,6 +19,7 @@ import { cn } from '@/lib/utils';
 import { dialogInputClass, dialogSelectTriggerClass } from '@/lib/dialogFormStyles';
 import { useToast } from '@/composables/useToast';
 import { useAppStore } from '@/stores/app';
+import { useListViewport } from '@/composables/useListViewport';
 import { useLatestAppRequest } from '@/composables/useLatestAppRequest';
 import { formatDateTime } from '@/utils/formatters';
 import ModuleDisabledState from '@/components/ModuleDisabledState.vue';
@@ -34,6 +35,7 @@ import type { Component } from 'vue';
 
 const toast = useToast();
 const appStore = useAppStore();
+const { isDesktopListViewport } = useListViewport();
 const latestAppRequest = useLatestAppRequest(() => appStore.currentAppId);
 const hasAppHeaderActions = typeof document !== 'undefined' && document.getElementById('app-header-actions') !== null;
 const hasAppFilterActions = typeof document !== 'undefined' && document.getElementById('app-filter-actions') !== null;
@@ -641,7 +643,7 @@ onUnmounted(() => {
                 @retry="refreshFunctions"
             />
 
-            <div class="grid gap-4 sm:hidden">
+            <div v-if="!isDesktopListViewport" class="grid gap-4 sm:hidden">
             <Card v-for="func in filteredFunctions" :key="func.id"
                 data-testid="cloud-function-card"
                 :class="cn(
@@ -775,7 +777,7 @@ onUnmounted(() => {
             </Card>
             </div>
 
-            <Card class="hidden shadow-none border-muted sm:block">
+            <Card v-if="isDesktopListViewport" class="hidden shadow-none border-muted sm:block">
                 <CardContent class="p-0">
                     <div ref="cloudFunctionsDesktopGridContainerRef" data-testid="cloud-functions-desktop-grid-container" class="divide-y">
                         <div

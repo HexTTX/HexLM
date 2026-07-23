@@ -2,6 +2,7 @@
 import { ref, computed, nextTick, onMounted, onUnmounted, onUpdated, watch } from 'vue';
 import { useDebounceFn } from '@vueuse/core';
 import { useAppStore } from '@/stores/app';
+import { useListViewport } from '@/composables/useListViewport';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button, TooltipButton } from '@/components/ui/button';
@@ -28,6 +29,7 @@ import { formatDateTime } from '@/utils/formatters';
 
 const toast = useToast();
 const appStore = useAppStore();
+const { isDesktopListViewport } = useListViewport();
 const hasAppHeaderActions = typeof document !== 'undefined' && document.getElementById('app-header-actions') !== null;
 const hasAppFilterActions = typeof document !== 'undefined' && document.getElementById('app-filter-actions') !== null;
 
@@ -408,9 +410,9 @@ const showHelp = () => {
 
         <ListEmptyState v-if="!appStore.currentAppId" :icon="CreditCard" message="暂无提卡审计，请先创建应用" compact />
 
-        <div v-else-if="filteredRecords.length > 0" class="space-y-3 sm:hidden"><Card v-for="record in filteredRecords" :key="record.record_id" data-testid="agent-audit-mobile-card" class="border-muted shadow-none sm:hidden"><CardContent class="p-3"><div class="flex min-w-0 items-start justify-between gap-2"><div class="min-w-0"><code class="block truncate text-sm font-mono">{{ record.card_code }}</code><p class="mt-1 truncate text-xs text-muted-foreground">{{ record.agent_name }} · {{ record.product_name }}</p></div><Badge :class="cn('shrink-0 text-[10px]', auditRecordStatusConfig[record.status].bg, auditRecordStatusConfig[record.status].color)">{{ auditRecordStatusConfig[record.status].label }}</Badge></div><div class="mt-2 flex justify-between text-xs text-muted-foreground"><span>{{ formatDateTime(record.fetch_time) }}</span><span>{{ record.use_user || '未使用' }}</span></div></CardContent></Card></div>
-        <div v-else-if="!loading && !loadError" class="py-10 text-center text-sm text-muted-foreground">暂无提卡审计记录<br /><span class="text-xs">当前筛选条件下没有提卡审计记录</span></div>
-        <Card v-if="filteredRecords.length > 0 || loading || loadError" class="hidden shadow-none border-muted sm:block">
+        <div v-else-if="filteredRecords.length > 0 && !isDesktopListViewport" class="space-y-3 sm:hidden"><Card v-for="record in filteredRecords" :key="record.record_id" data-testid="agent-audit-mobile-card" class="border-muted shadow-none sm:hidden"><CardContent class="p-3"><div class="flex min-w-0 items-start justify-between gap-2"><div class="min-w-0"><code class="block truncate text-sm font-mono">{{ record.card_code }}</code><p class="mt-1 truncate text-xs text-muted-foreground">{{ record.agent_name }} · {{ record.product_name }}</p></div><Badge :class="cn('shrink-0 text-[10px]', auditRecordStatusConfig[record.status].bg, auditRecordStatusConfig[record.status].color)">{{ auditRecordStatusConfig[record.status].label }}</Badge></div><div class="mt-2 flex justify-between text-xs text-muted-foreground"><span>{{ formatDateTime(record.fetch_time) }}</span><span>{{ record.use_user || '未使用' }}</span></div></CardContent></Card></div>
+        <div v-else-if="!loading && !loadError && (!isDesktopListViewport || filteredRecords.length === 0)" class="py-10 text-center text-sm text-muted-foreground">暂无提卡审计记录<br /><span class="text-xs">当前筛选条件下没有提卡审计记录</span></div>
+        <Card v-if="isDesktopListViewport && (filteredRecords.length > 0 || loading || loadError)" class="hidden shadow-none border-muted sm:block">
             <CardContent class="p-0">
                 <div v-if="loading" class="py-8 text-center text-sm text-muted-foreground">正在加载提卡审计记录...</div>
                 <div v-else-if="loadError && filteredRecords.length === 0" class="py-8 text-center text-sm text-muted-foreground"><p>提卡审计加载失败</p><p class="mt-1 text-xs">{{ loadError }}</p><Button variant="outline" size="sm" class="mt-3 h-8 text-xs" @click="refreshRecords"><RefreshCw class="mr-1.5 h-3.5 w-3.5" />重新加载</Button></div>

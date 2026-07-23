@@ -24,6 +24,7 @@ import ListEmptyState from '@/components/ListEmptyState.vue';
 import ListErrorState from '@/components/ListErrorState.vue';
 import StaleDataAlert from '@/components/StaleDataAlert.vue';
 import { useAppStore } from '@/stores/app';
+import { useListViewport } from '@/composables/useListViewport';
 import { useUserStore } from '@/stores/user';
 import { formatTime } from '@/utils/formatters';
 import type { Product, ProductType } from '@/types';
@@ -35,6 +36,7 @@ import { getErrorMessage, getErrorStatus } from '@/utils/errors';
 
 const toast = useToast();
 const appStore = useAppStore();
+const { isDesktopListViewport } = useListViewport();
 const userStore = useUserStore();
 const hasAppHeaderActions = typeof document !== 'undefined' && document.getElementById('app-header-actions') !== null;
 const hasAppFilterActions = typeof document !== 'undefined' && document.getElementById('app-filter-actions') !== null;
@@ -511,7 +513,7 @@ const showHelp = () => {
                 @retry="refreshProducts"
             />
 
-            <Card class="hidden border-muted shadow-none sm:block">
+            <Card v-if="isDesktopListViewport" class="hidden border-muted shadow-none sm:block">
                 <CardContent class="p-0">
                     <div class="divide-y">
                         <div
@@ -554,7 +556,7 @@ const showHelp = () => {
                                 </Badge>
                             </div>
                             <div data-testid="product-desktop-actions" class="flex min-w-0 items-center justify-end gap-1 border-l border-border px-2 py-2" @click.stop>
-                                <DropdownMenu>
+                                <DropdownMenu v-if="!isAgent">
                                     <TooltipDropdownMenuTriggerButton label="更多操作" class="h-8 w-8 text-muted-foreground hover:text-foreground">
                                         <MoreHorizontal class="w-4 h-4" />
                                     </TooltipDropdownMenuTriggerButton>
@@ -593,7 +595,7 @@ const showHelp = () => {
                 </CardContent>
             </Card>
 
-            <div class="grid gap-4 sm:hidden">
+            <div v-if="!isDesktopListViewport" class="grid gap-4 sm:hidden">
             <Card v-for="product in filteredProducts" :key="product.id"
                 data-testid="product-mobile-card"
                 :class="cn(

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { setListViewport } from '@/test/listViewport'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { ref } from 'vue'
@@ -176,6 +177,7 @@ function readBlobText(blob: Blob): Promise<string> {
 
 describe('AgentAudit', () => {
   beforeEach(() => {
+    setListViewport(true)
     setActivePinia(createPinia())
     localStorage.clear()
     document.body.innerHTML = '<div id="page-header-actions"></div><div id="app-filter-actions"></div>'
@@ -288,7 +290,9 @@ describe('AgentAudit', () => {
     expect(wrapper.text()).toContain('月度会员')
     expect(wrapper.text()).toMatch(/\d{4}-\d{2}-\d{2} \d{2}:\d{2}/)
     expect(wrapper.text()).not.toContain('2026-05-17T10:05:00Z')
-    expect(wrapper.text()).toContain('alice')
+    expect(wrapper.text()).not.toContain('当前筛选条件下没有提卡审计记录')
+    await wrapper.get('[data-testid="agent-audit-desktop-row"]').trigger('click')
+    expect(wrapper.get('[data-testid="agent-audit-desktop-details"]').text()).toContain('alice')
     expect(wrapper.text()).not.toContain('2026-05-17T10:20:00Z')
     expect(wrapper.text()).toContain('已使用')
     expect(wrapper.text()).toContain('CARD-UNUSED-002')

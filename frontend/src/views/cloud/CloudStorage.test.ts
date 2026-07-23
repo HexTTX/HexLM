@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { setListViewport } from '@/test/listViewport'
 import { ref } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
@@ -187,6 +188,7 @@ function menuButton(row: ReturnType<typeof rowByText>, text: string) {
 
 describe('CloudStorage', () => {
   beforeEach(() => {
+    setListViewport(true)
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-05-17T00:00:00Z'))
     setActivePinia(createPinia())
@@ -323,6 +325,7 @@ describe('CloudStorage', () => {
   })
 
   it('uses single-expand file cards on mobile without replacing the desktop table', async () => {
+    setListViewport(false)
     setupCurrentApp()
     const wrapper = await mountCloudStorage()
 
@@ -345,7 +348,7 @@ describe('CloudStorage', () => {
     await firstCard.trigger('click')
     await firstCard.get('[data-testid="cloud-storage-mobile-actions"]').find('button').trigger('click')
     expect(firstCard.find('[data-testid="cloud-storage-mobile-details"]').exists()).toBe(true)
-    expect(wrapper.get('[data-testid="cloud-storage-desktop-table"]').classes()).toEqual(expect.arrayContaining(['hidden', 'sm:block']))
+    expect(wrapper.find('[data-testid="cloud-storage-desktop-table"]').exists()).toBe(false)
   })
 
   it('filters files by keyword and category', async () => {

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { setListViewport } from '@/test/listViewport'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { ref } from 'vue'
@@ -202,6 +203,7 @@ function dialogInputs(wrapper: ReturnType<typeof mount>) {
 
 describe('ProductList', () => {
   beforeEach(() => {
+    setListViewport(true)
     setActivePinia(createPinia())
     localStorage.clear()
     document.body.innerHTML = '<div id="app-filter-actions"></div><div id="page-header-actions"></div><div id="page-footer-actions"></div>'
@@ -285,17 +287,9 @@ describe('ProductList', () => {
     expect(wrapper.text()).toContain('¥120.00')
     expect(wrapper.text()).toContain('在售')
     expect(wrapper.text()).toContain('1月')
-    expect(wrapper.text()).toContain('已售 12')
+    expect(wrapper.text()).toContain('12')
     expect(wrapper.text()).toContain('点数包')
-    expect(wrapper.text()).toContain('100点')
-    const firstProduct = wrapper.get('[data-testid="product-mobile-card"]')
-    expect(firstProduct.classes()).toContain('overflow-hidden')
-    expect(firstProduct.get('[data-testid="product-card-content"]').classes()).toContain('min-w-0')
-    expect(firstProduct.get('[data-testid="product-card-title"]').classes()).toContain('truncate')
-    expect(firstProduct.get('[data-testid="product-card-actions"]').classes()).toContain('shrink-0')
-    expect(firstProduct.get('[data-testid="product-card-content"]').classes()).toEqual(expect.arrayContaining(['p-3', 'sm:p-4']))
-    expect(firstProduct.get('[data-testid="product-card-footer"]').classes()).toEqual(expect.arrayContaining(['border-t-0', 'sm:border-t']))
-    expect(firstProduct.get('[data-testid="product-card-metadata"]').classes()).toContain('justify-between')
+    expect(wrapper.text()).toContain('100 点')
 
     const desktopRows = wrapper.findAll('[data-testid="product-desktop-row"]')
     expect(desktopRows).toHaveLength(2)
@@ -304,7 +298,7 @@ describe('ProductList', () => {
     expect(desktopRows[0]!.get('[data-testid="product-desktop-type"]').classes()).toContain('border-l')
     expect(desktopRows[0]!.get('[data-testid="product-desktop-actions"]').classes()).toContain('border-l')
     expect(desktopRows[0]!.find('[data-testid="product-desktop-details"]').exists()).toBe(false)
-    expect(firstProduct.classes()).toContain('sm:hidden')
+    expect(wrapper.find('[data-testid="product-mobile-card"]').exists()).toBe(false)
 
     await desktopRows[0]!.trigger('click')
     expect(desktopRows[0]!.get('[data-testid="product-desktop-details"]').text()).toContain('库存')

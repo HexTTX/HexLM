@@ -110,6 +110,7 @@ const mockedApiGet = vi.mocked(api.get)
 const TestRouteComponent = {
   template: '<section data-route-content>page content</section>'
 }
+const mountedLayouts: ReturnType<typeof mount>[] = []
 
 async function mountMainLayout() {
   const wrapper = mount(MainLayout, {
@@ -130,6 +131,7 @@ async function mountMainLayout() {
       }
     }
   })
+  mountedLayouts.push(wrapper)
   await flushPromises()
   return wrapper
 }
@@ -174,6 +176,8 @@ describe('MainLayout', () => {
   })
 
   afterEach(() => {
+    mountedLayouts.splice(0).forEach(wrapper => wrapper.unmount())
+    vi.useRealTimers()
     document.body.innerHTML = ''
     vi.restoreAllMocks()
     vi.unstubAllGlobals()

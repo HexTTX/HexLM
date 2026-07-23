@@ -20,6 +20,7 @@ import { cn } from '@/lib/utils';
 import { dialogInputClass, dialogSelectTriggerClass, dialogTextareaClass } from '@/lib/dialogFormStyles';
 import { useToast } from '@/composables/useToast';
 import { useAppStore } from '@/stores/app';
+import { useListViewport } from '@/composables/useListViewport';
 import { useLatestAppRequest } from '@/composables/useLatestAppRequest';
 import { formatDateTime } from '@/utils/formatters';
 import ModuleDisabledState from '@/components/ModuleDisabledState.vue';
@@ -35,6 +36,7 @@ import type { Component } from 'vue';
 
 const toast = useToast();
 const appStore = useAppStore();
+const { isDesktopListViewport } = useListViewport();
 const latestAppRequest = useLatestAppRequest(() => appStore.currentAppId);
 const hasAppHeaderActions = typeof document !== 'undefined' && document.getElementById('app-header-actions') !== null;
 const hasAppFilterActions = typeof document !== 'undefined' && document.getElementById('app-filter-actions') !== null;
@@ -649,7 +651,7 @@ onUnmounted(() => {
                 @retry="refreshMessages"
             />
 
-            <div class="space-y-3 sm:hidden">
+            <div v-if="!isDesktopListViewport" class="space-y-3 sm:hidden">
             <Card v-for="msg in filteredMessages" :key="msg.id"
                 data-testid="cloud-push-card"
                 :class="cn('overflow-hidden shadow-none border-muted hover:border-primary/30 transition-all cursor-pointer', msg.status === 'failed' && 'border-red-500/30')"
@@ -816,7 +818,7 @@ onUnmounted(() => {
             </Card>
             </div>
 
-            <Card class="hidden border-muted shadow-none sm:block">
+            <Card v-if="isDesktopListViewport" class="hidden border-muted shadow-none sm:block">
                 <CardContent class="p-0">
                     <div ref="cloudPushDesktopGridContainerRef" data-testid="cloud-push-desktop-grid-container" class="divide-y">
                         <div

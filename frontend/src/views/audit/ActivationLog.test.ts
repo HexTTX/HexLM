@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { setListViewport } from '@/test/listViewport'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import ActivationLog from './ActivationLog.vue'
@@ -169,6 +170,7 @@ describe('ActivationLog', () => {
   let clickSpy: ReturnType<typeof vi.fn>
 
   beforeEach(() => {
+    setListViewport(true)
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-05-18T10:00:00Z'))
     setActivePinia(createPinia())
@@ -234,6 +236,7 @@ describe('ActivationLog', () => {
   })
 
   it('renders mobile activation cards with balance and location details on demand', async () => {
+    setListViewport(false)
     setupCurrentApp()
     const wrapper = await mountActivationLog()
 

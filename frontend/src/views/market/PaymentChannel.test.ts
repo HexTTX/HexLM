@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { setListViewport } from '@/test/listViewport'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { ref } from 'vue'
@@ -165,6 +166,7 @@ function channelCard(wrapper: ReturnType<typeof mount>, text: string) {
 
 describe('PaymentChannel', () => {
   beforeEach(() => {
+    setListViewport(true)
     setActivePinia(createPinia())
     localStorage.clear()
     document.body.innerHTML = '<div id="app-filter-actions"></div><div id="page-header-actions"></div><div id="page-footer-actions"></div>'
@@ -207,6 +209,7 @@ describe('PaymentChannel', () => {
   })
 
   it('loads channels with current app and renders channel data', async () => {
+    setListViewport(false)
     setupCurrentApp()
     const wrapper = await mountPaymentChannel()
 
@@ -235,12 +238,11 @@ describe('PaymentChannel', () => {
     expect(firstChannel.get('[data-testid="payment-channel-mobile-stats"]').classes()).toContain('grid-cols-[minmax(0,1fr)_minmax(0,1fr)]')
     expect(firstChannel.get('[data-testid="payment-channel-delete-button"]').classes()).toContain('w-8')
     expect(firstChannel.get('[data-testid="payment-channel-delete-button"]').classes()).toContain('justify-center')
-    const desktopRows = wrapper.findAll('[data-testid="payment-channel-desktop-row"]')
-    expect(desktopRows).toHaveLength(2)
-    expect(desktopRows[0]!.classes()).toEqual(expect.arrayContaining(['hidden', 'sm:grid', 'sm:py-0']))
+    expect(wrapper.find('[data-testid="payment-channel-desktop-row"]').exists()).toBe(false)
   })
 
   it('places an icon-only add action after the app selector on mobile', async () => {
+    setListViewport(false)
     setupCurrentApp()
     await mountPaymentChannel()
 
@@ -274,6 +276,7 @@ describe('PaymentChannel', () => {
   })
 
   it('toggles a channel status optimistically and syncs backend', async () => {
+    setListViewport(false)
     setupCurrentApp()
     const wrapper = await mountPaymentChannel()
 
@@ -286,6 +289,7 @@ describe('PaymentChannel', () => {
   })
 
   it('rolls back channel status when backend sync fails', async () => {
+    setListViewport(false)
     setupCurrentApp()
     mockedApiPut.mockRejectedValueOnce({ response: { data: { message: '同步失败' } } })
     const wrapper = await mountPaymentChannel()
@@ -299,6 +303,7 @@ describe('PaymentChannel', () => {
   })
 
   it('handles channel test and route actions', async () => {
+    setListViewport(false)
     setupCurrentApp()
     const wrapper = await mountPaymentChannel()
 
@@ -315,6 +320,7 @@ describe('PaymentChannel', () => {
   })
 
   it('disables channel test action while request is in flight', async () => {
+    setListViewport(false)
     setupCurrentApp()
     let resolveTest: (value: unknown) => void = () => undefined
     mockedApiPost.mockImplementationOnce(() => new Promise(resolve => {
@@ -335,6 +341,7 @@ describe('PaymentChannel', () => {
   })
 
   it('confirms channel deletion with impact text and disables confirm while deleting', async () => {
+    setListViewport(false)
     setupCurrentApp()
     let resolveDelete: (value: unknown) => void = () => undefined
     mockedApiDelete.mockImplementationOnce(() => new Promise(resolve => {
@@ -363,6 +370,7 @@ describe('PaymentChannel', () => {
   })
 
   it('shows channel test error when backend test request fails', async () => {
+    setListViewport(false)
     setupCurrentApp()
     const wrapper = await mountPaymentChannel()
     mockedApiPost.mockRejectedValueOnce({ response: { data: { message: '渠道测试失败' } } })
@@ -377,6 +385,7 @@ describe('PaymentChannel', () => {
   })
 
   it('shows channel test failure when backend returns success false', async () => {
+    setListViewport(false)
     setupCurrentApp()
     const wrapper = await mountPaymentChannel()
     mockedApiPost.mockResolvedValueOnce({ data: { success: false, message: '配置格式错误' } })

@@ -284,6 +284,34 @@ test.beforeEach(async ({ page }) => {
       return;
     }
 
+    if (path === '/api/v1/logs/operation') {
+      await route.fulfill({
+        json: {
+          items: [{
+            log_id: 'e2e-operation-log',
+            created_at: '2026-07-23T00:00:00Z',
+            app_id: 'e2e-app',
+            user_id: 'e2e-admin',
+            operator_username: 'e2e-admin',
+            operator_display_name: 'E2E Admin',
+            operator_role: 'admin',
+            module: 'card',
+            action: 'generate',
+            target_id: 'e2e-card',
+            detail: '生成测试卡密',
+            ip: '127.0.0.1',
+            location: '本地测试',
+            carrier: '',
+            user_agent: 'Playwright',
+            success: true,
+            error: '',
+          }],
+          total: 32,
+        },
+      });
+      return;
+    }
+
     await route.fulfill({ json: {} });
   });
 });
@@ -436,6 +464,31 @@ test('keeps restored desktop list routes free of horizontal overflow', async ({ 
     }));
     expect(viewport.scrollWidth, path).toBe(viewport.clientWidth);
   }
+});
+
+test('mounts only the mobile operation-log list at a narrow viewport', async ({ page }) => {
+  const browserErrors = collectBrowserErrors(page);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/audit/logs');
+
+  await expect(page.getByTestId('operation-log-page')).toBeVisible();
+  await expect(page.getByTestId('operation-log-mobile-card')).toHaveCount(1);
+  await expect(page.getByTestId('operation-log-desktop-row')).toHaveCount(0);
+  await expect(page.getByTestId('operation-log-scope-filter-select')).toBeVisible();
+  await expect(page.getByTestId('operation-log-module-filter-select')).toBeVisible();
+  const mobilePagination = page.getByText('第 1 / 3 页').locator('..');
+  await expect(mobilePagination.getByRole('button')).toHaveCount(2);
+
+  await page.getByTestId('operation-log-mobile-detail-button').click();
+  await expect(page.getByRole('heading', { name: '操作详情' })).toBeVisible();
+
+  const viewport = await page.evaluate(() => ({
+    clientWidth: document.documentElement.clientWidth,
+    scrollWidth: document.documentElement.scrollWidth,
+  }));
+  expect(viewport.scrollWidth).toBe(viewport.clientWidth);
+  expect(browserErrors).toEqual([]);
 });
 
 test('preserves continuous routing when reduced motion is enabled', async ({ page }) => {

@@ -3,6 +3,7 @@ import { ref, watch, onMounted, type Component } from 'vue';
 import { useRouter } from 'vue-router';
 import api from '@/lib/axios';
 import { useAppStore } from '@/stores/app';
+import { useListViewport } from '@/composables/useListViewport';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button, TooltipButton } from '@/components/ui/button';
@@ -28,6 +29,7 @@ import { getErrorMessage } from '@/utils/errors';
 const router = useRouter();
 const toast = useToast();
 const appStore = useAppStore();
+const { isDesktopListViewport } = useListViewport();
 const hasAppHeaderActions = typeof document !== 'undefined' && document.getElementById('app-header-actions') !== null;
 const hasAppFilterActions = typeof document !== 'undefined' && document.getElementById('app-filter-actions') !== null;
 
@@ -433,7 +435,7 @@ const showHelp = () => {
                 @retry="refreshChannels"
             />
 
-            <Card class="hidden border-muted shadow-none sm:block">
+            <Card v-if="isDesktopListViewport" class="hidden border-muted shadow-none sm:block">
                 <CardContent class="p-0">
                     <div class="divide-y">
                         <div v-for="channel in channels" :key="channel.id" data-testid="payment-channel-desktop-row" class="hidden items-center sm:grid sm:grid-cols-[minmax(0,1.5fr)_90px_120px_90px_76px_112px] sm:py-0">
@@ -448,7 +450,7 @@ const showHelp = () => {
                 </CardContent>
             </Card>
 
-            <div class="grid gap-4 sm:hidden">
+            <div v-if="!isDesktopListViewport" class="grid gap-4 sm:hidden">
             <Card v-for="(channel, index) in channels" :key="channel.id"
                 data-testid="payment-channel-mobile-card"
                 @click="toggleChannel(channel, index)"

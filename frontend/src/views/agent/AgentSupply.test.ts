@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { setListViewport } from '@/test/listViewport'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { ref } from 'vue'
@@ -269,6 +270,7 @@ function filterActionButtonByLabel(label: string) {
 
 describe('AgentSupply', () => {
   beforeEach(() => {
+    setListViewport(true)
     setActivePinia(createPinia())
     localStorage.clear()
     document.body.innerHTML = '<div id="app-filter-actions"></div><div id="page-header-actions"></div>'
@@ -328,7 +330,7 @@ describe('AgentSupply', () => {
     )
   })
 
-  it('uses compact expandable rows for desktop supply management while preserving mobile cards', async () => {
+  it('uses compact expandable rows for desktop supply management', async () => {
     setupAppStore()
     const wrapper = await mountAgentSupply()
 
@@ -346,6 +348,15 @@ describe('AgentSupply', () => {
     await desktopRows[0]!.trigger('click')
     expect(desktopRows[0]!.get('[data-testid="agent-supply-desktop-details"]').text()).toContain('单价')
 
+    expect(wrapper.find('[data-testid="agent-supply-mobile-card"]').exists()).toBe(false)
+  })
+
+  it('mounts supply cards only below the desktop breakpoint', async () => {
+    setListViewport(false)
+    setupAppStore()
+    const wrapper = await mountAgentSupply()
+
+    expect(wrapper.find('[data-testid="agent-supply-desktop-row"]').exists()).toBe(false)
     const mobileCards = wrapper.findAll('[data-testid="agent-supply-mobile-card"]')
     expect(mobileCards).toHaveLength(2)
     expect(mobileCards[0]!.classes()).toContain('sm:hidden')

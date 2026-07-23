@@ -14,6 +14,7 @@ const toast = {
 
 const moduleDisabled = ref(false)
 const moduleLoading = ref(false)
+const isDesktopListViewport = ref(true)
 const checkModuleStatus = vi.fn()
 const goToAppConfig = vi.fn()
 
@@ -49,6 +50,10 @@ vi.mock('@/components/ui/dialog', () => ({
   DialogContent: { template: '<div><slot /></div>' },
   DialogHeader: { template: '<div><slot /></div>' },
   DialogTitle: { template: '<div><slot /></div>' },
+}))
+
+vi.mock('@/composables/useListViewport', () => ({
+  useListViewport: () => ({ isDesktopListViewport })
 }))
 
 vi.mock('@/components/ui/select', () => ({
@@ -180,7 +185,6 @@ describe('AgentLedger', () => {
     expect(wrapper.text()).toContain('+100.00')
     expect(wrapper.text()).toContain('-35.00')
     expect(wrapper.text()).toContain('供货单 SUP-001')
-    expect(wrapper.text()).toContain('后台充值')
     expect(teleportedButtonByText('导出').classList.contains('hidden')).toBe(true)
     expect(teleportedButtonByText('导出').classList.contains('sm:inline-flex')).toBe(true)
     const mobileExportButton = filterActionButtonByLabel('导出代理流水')
@@ -202,6 +206,9 @@ describe('AgentLedger', () => {
     expect(wrapper.get('[data-testid="agent-ledger-type-filter-chip-consume"]').classes()).toEqual(
       expect.arrayContaining(['hidden', 'rounded', 'sm:inline-flex'])
     )
+
+    await wrapper.get('[data-testid="agent-ledger-desktop-row"]').trigger('click')
+    expect(wrapper.get('[data-testid="agent-ledger-desktop-details"]').text()).toContain('后台充值')
   })
 
   it('shows the related object before balance before, money change, and balance after in desktop ledger rows', async () => {

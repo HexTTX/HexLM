@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { setListViewport } from '@/test/listViewport'
 import { DOMWrapper, flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import SalesFlow from './SalesFlow.vue'
@@ -226,6 +227,7 @@ describe('SalesFlow', () => {
   let writeText: ReturnType<typeof vi.fn>
 
   beforeEach(() => {
+    setListViewport(true)
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-05-18T10:00:00Z'))
     setActivePinia(createPinia())
@@ -312,6 +314,7 @@ describe('SalesFlow', () => {
   })
 
   it('renders mobile admin sales cards with transaction details on demand', async () => {
+    setListViewport(false)
     setupUser('admin')
     setupCurrentApp()
     const wrapper = await mountSalesFlow()
@@ -453,6 +456,7 @@ describe('SalesFlow', () => {
   })
 
   it('renders mobile agent supply cards with purchase details on demand', async () => {
+    setListViewport(false)
     setupUser('agent')
     setupCurrentApp()
     const wrapper = await mountSalesFlow()

@@ -20,6 +20,7 @@ import { cn } from '@/lib/utils';
 import { dialogInputClass, dialogSelectTriggerClass, dialogTextareaClass } from '@/lib/dialogFormStyles';
 import { useToast } from '@/composables/useToast';
 import { useAppStore } from '@/stores/app';
+import { useListViewport } from '@/composables/useListViewport';
 import { formatDateTime } from '@/utils/formatters';
 import { getErrorMessage } from '@/utils/errors';
 import { getLicenseUserStatusLabel } from '@/utils/displayLabels';
@@ -29,6 +30,7 @@ import api from '@/lib/axios';
 
 const toast = useToast();
 const appStore = useAppStore();
+const { isDesktopListViewport } = useListViewport();
 
 // 接口（匹配后端 Compensation 模型）
 interface CompensationRecord {
@@ -510,7 +512,7 @@ onUnmounted(() => {
         </ListEmptyState>
 
         <template v-else>
-            <Card data-testid="compensation-desktop-list" class="hidden overflow-hidden shadow-none border-muted sm:block">
+            <Card v-if="isDesktopListViewport" data-testid="compensation-desktop-list" class="hidden overflow-hidden shadow-none border-muted sm:block">
                 <CardContent class="p-0">
                     <div ref="compensationDesktopGridContainerRef" data-testid="compensation-desktop-grid-container">
                     <div v-if="loading" class="p-6 text-center text-sm text-muted-foreground">正在加载补偿记录...</div>
@@ -586,7 +588,7 @@ onUnmounted(() => {
                 </CardContent>
             </Card>
 
-            <div data-testid="compensation-mobile-list" class="space-y-3 sm:hidden">
+            <div v-if="!isDesktopListViewport" data-testid="compensation-mobile-list" class="space-y-3 sm:hidden">
                 <Card v-if="loading" class="shadow-none border-muted">
                     <CardContent class="p-6 text-center text-sm text-muted-foreground">正在加载补偿记录...</CardContent>
                 </Card>

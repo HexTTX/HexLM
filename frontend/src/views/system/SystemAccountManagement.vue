@@ -27,6 +27,7 @@ import IPLocationText from '@/components/IPLocationText.vue';
 import api from '@/lib/axios';
 import { cn } from '@/lib/utils';
 import { useUserStore } from '@/stores/user';
+import { useListViewport } from '@/composables/useListViewport';
 import { accountPasswordMaxLength, accountPasswordPolicyHint, validateAccountPassword } from '@/utils/passwordPolicy';
 import { useToast } from '@/composables/useToast';
 
@@ -130,6 +131,7 @@ const roleFilter = ref<AccountRole | 'all'>('all');
 const selectedAccount = ref<AdminAccount | null>(null);
 const userStore = useUserStore();
 const toast = useToast();
+const { isDesktopListViewport } = useListViewport('(min-width: 768px)');
 const drawerMode = ref<'create' | 'detail' | null>(null);
 const activeDetailTab = ref<DetailTab>('profile');
 const forcePasswordChange = ref(true);
@@ -700,7 +702,7 @@ onMounted(loadAccounts);
             </Select>
         </div>
 
-        <div class="grid w-full min-w-0 gap-2 md:hidden" data-testid="account-management-mobile-list">
+        <div v-if="!isDesktopListViewport" class="grid w-full min-w-0 gap-2 md:hidden" data-testid="account-management-mobile-list">
             <div v-if="filteredAccounts.length === 0" class="flex min-h-[150px] items-center justify-center rounded-lg border border-border/70 bg-background/60 px-4 py-8 text-sm text-muted-foreground">
                 <span v-if="accountsLoading">正在加载账户...</span>
                 <span v-else-if="accountsError">{{ accountsError }}</span>
@@ -797,7 +799,7 @@ onMounted(loadAccounts);
             </article>
         </div>
 
-        <div class="hidden overflow-x-auto rounded-lg border border-border/70 bg-background/60 md:block" data-testid="account-management-table">
+        <div v-if="isDesktopListViewport" class="hidden overflow-x-auto rounded-lg border border-border/70 bg-background/60 md:block" data-testid="account-management-table">
             <div class="grid min-w-[680px] grid-cols-[minmax(150px,1fr)_76px_64px_48px_84px_84px_108px] gap-2 border-b border-border/70 bg-muted/40 px-3 py-2 text-xs font-medium text-muted-foreground xl:min-w-[920px] xl:grid-cols-[minmax(220px,1.35fr)_120px_92px_80px_110px_130px_170px] xl:gap-3 xl:px-4">
                 <span>账户</span>
                 <span class="text-center">角色</span>

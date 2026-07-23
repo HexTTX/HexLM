@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { setListViewport } from '@/test/listViewport'
 import { DOMWrapper, flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import ScriptErrorLog from './ScriptErrorLog.vue'
@@ -190,6 +191,7 @@ describe('ScriptErrorLog', () => {
   let clickSpy: ReturnType<typeof vi.fn>
 
   beforeEach(() => {
+    setListViewport(true)
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-05-18T10:00:00Z'))
     setActivePinia(createPinia())
@@ -275,6 +277,7 @@ describe('ScriptErrorLog', () => {
 
   it('renders compact mobile error cards with a single expanded detail', async () => {
     setupCurrentApp()
+    setListViewport(false)
     const wrapper = await mountScriptErrorLog()
 
     const cards = wrapper.findAll('[data-testid="script-error-mobile-card"]')

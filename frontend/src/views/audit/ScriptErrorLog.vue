@@ -29,6 +29,7 @@ import {
 import { cn } from '@/lib/utils';
 import { useToast } from '@/composables/useToast';
 import { useAppStore } from '@/stores/app';
+import { useListViewport } from '@/composables/useListViewport';
 import { formatDateTime } from '@/utils/formatters';
 import { getErrorMessage } from '@/utils/errors';
 import api from '@/lib/axios';
@@ -72,6 +73,7 @@ const PAGE_SIZE = 20;
 
 const toast = useToast();
 const appStore = useAppStore();
+const { isDesktopListViewport } = useListViewport();
 const hasAppHeaderActions = typeof document !== 'undefined' && document.getElementById('app-header-actions') !== null;
 const hasAppFilterActions = typeof document !== 'undefined' && document.getElementById('app-filter-actions') !== null;
 
@@ -385,7 +387,7 @@ onMounted(async () => {
 
     <ListEmptyState v-else-if="logs.length === 0" :icon="AlertTriangle" message="暂无脚本错误日志" compact class="sm:hidden" />
 
-    <div v-else class="space-y-2 sm:hidden">
+    <div v-else-if="!isDesktopListViewport" class="space-y-2 sm:hidden">
       <div
         v-for="log in logs"
         :key="log.id"
@@ -451,7 +453,7 @@ onMounted(async () => {
       </div>
     </div>
 
-    <Card v-if="loading || loadError || logs.length > 0" class="hidden shadow-none border-muted sm:block">
+    <Card v-if="isDesktopListViewport && (loading || loadError || logs.length > 0)" class="hidden shadow-none border-muted sm:block">
       <CardContent class="p-0">
         <div class="overflow-x-auto">
         <table data-testid="script-error-desktop-table" class="w-full">

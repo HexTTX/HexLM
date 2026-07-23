@@ -19,6 +19,7 @@ import { cn } from '@/lib/utils';
 import { dialogInputClass, dialogSelectTriggerClass } from '@/lib/dialogFormStyles';
 import { useToast } from '@/composables/useToast';
 import { useAppStore } from '@/stores/app';
+import { useListViewport } from '@/composables/useListViewport';
 import { formatMoneyShort, formatDateTime } from '@/utils/formatters';
 import type { Agent, AgentStatus } from '@/types';
 import { agentLevelConfig, agentStatusConfig } from '@/types';
@@ -36,6 +37,7 @@ import { accountPasswordMaxLength, validateAccountPassword } from '@/utils/passw
 
 const toast = useToast();
 const appStore = useAppStore();
+const { isDesktopListViewport } = useListViewport();
 const hasAppHeaderActions = typeof document !== 'undefined' && document.getElementById('app-header-actions') !== null;
 
 const { moduleDisabled, moduleLoading, checkModuleStatus, goToAppConfig } = useModuleGate({
@@ -482,7 +484,7 @@ const showHelp = () => {
                 @retry="refreshAgents"
             />
 
-            <div class="grid gap-4 sm:hidden">
+            <div v-if="!isDesktopListViewport" class="grid gap-4 sm:hidden">
             <Card v-for="agent in filteredAgents" :key="agent.id"
                 data-testid="agent-mobile-card"
                 :class="cn('shadow-none border-muted hover:border-primary/30 hover:shadow-md hover:shadow-primary/5 hover:scale-[1.01] transition-all duration-200 cursor-pointer sm:hidden', agent.status === 'inactive' && 'opacity-60')"
@@ -547,7 +549,7 @@ const showHelp = () => {
                 </CardContent>
             </Card>
             </div>
-            <Card class="hidden border-muted shadow-none sm:block">
+            <Card v-if="isDesktopListViewport" class="hidden border-muted shadow-none sm:block">
                 <CardContent class="p-0">
                     <div class="divide-y">
                         <div

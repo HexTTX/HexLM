@@ -106,6 +106,23 @@ const logs = [
 const todayStartDate = '2026-05-18'
 const todayEndDate = '2026-05-18'
 
+function setListViewport(isDesktop: boolean) {
+  Object.defineProperty(window, 'matchMedia', {
+    configurable: true,
+    writable: true,
+    value: vi.fn((query: string) => ({
+      matches: query === '(min-width: 640px)' ? isDesktop : query === '(max-width: 639px)' ? !isDesktop : false,
+      media: query,
+      onchange: null,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+      addListener: () => undefined,
+      removeListener: () => undefined,
+      dispatchEvent: () => false,
+    })),
+  })
+}
+
 function setupCurrentApp(currentAppId: string | null = 'app-1') {
   const appStore = useAppStore()
   appStore.apps = [
@@ -189,6 +206,7 @@ describe('OperationLog', () => {
   beforeEach(() => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-05-18T10:00:00Z'))
+    setListViewport(true)
     setActivePinia(createPinia())
     localStorage.clear()
     document.body.innerHTML = '<div id="page-header-actions"></div><div id="app-filter-actions"></div>'
@@ -304,6 +322,7 @@ describe('OperationLog', () => {
 
   it('renders compact mobile operation cards with a single expanded detail', async () => {
     setupCurrentApp()
+    setListViewport(false)
     const wrapper = await mountOperationLog()
 
     const cards = wrapper.findAll('[data-testid="operation-log-mobile-card"]')
@@ -327,6 +346,21 @@ describe('OperationLog', () => {
     await secondCard.trigger('click')
     expect(firstCard.text()).not.toContain('目标 ID')
     expect(secondCard.text()).toContain('权限不足')
+  })
+
+  it('mounts only the list structure for the active viewport', async () => {
+    setupCurrentApp()
+    const desktopWrapper = await mountOperationLog()
+
+    expect(desktopWrapper.findAll('tbody tr')).toHaveLength(logs.length)
+    expect(desktopWrapper.findAll('[data-testid="operation-log-mobile-card"]')).toHaveLength(0)
+
+    desktopWrapper.unmount()
+    setListViewport(false)
+    const mobileWrapper = await mountOperationLog()
+
+    expect(mobileWrapper.findAll('[data-testid="operation-log-mobile-card"]')).toHaveLength(logs.length)
+    expect(mobileWrapper.findAll('tbody tr')).toHaveLength(0)
   })
 
   it('adapts operation log toolbar actions and filters for mobile only', async () => {

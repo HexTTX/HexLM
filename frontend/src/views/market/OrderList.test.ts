@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { setListViewport } from '@/test/listViewport'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { ref } from 'vue'
@@ -215,6 +216,7 @@ describe('OrderList', () => {
   let clickSpy: ReturnType<typeof vi.fn>
 
   beforeEach(() => {
+    setListViewport(true)
     setActivePinia(createPinia())
     localStorage.clear()
     document.body.innerHTML = '<div id="page-header-actions"></div><div id="app-filter-actions"></div>'

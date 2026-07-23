@@ -18,6 +18,7 @@ import { cn } from '@/lib/utils';
 import { dialogInputClass, dialogSelectTriggerClass } from '@/lib/dialogFormStyles';
 import { useToast } from '@/composables/useToast';
 import { useAppStore } from '@/stores/app';
+import { useListViewport } from '@/composables/useListViewport';
 import { useLatestAppRequest } from '@/composables/useLatestAppRequest';
 import { formatDateTime } from '@/utils/formatters';
 import ModuleDisabledState from '@/components/ModuleDisabledState.vue';
@@ -33,6 +34,7 @@ import type { Component } from 'vue';
 
 const toast = useToast();
 const appStore = useAppStore();
+const { isDesktopListViewport } = useListViewport();
 const latestAppRequest = useLatestAppRequest(() => appStore.currentAppId);
 const hasAppHeaderActions = typeof document !== 'undefined' && document.getElementById('app-header-actions') !== null;
 const hasAppFilterActions = typeof document !== 'undefined' && document.getElementById('app-filter-actions') !== null;
@@ -520,7 +522,7 @@ onUnmounted(() => {
                 @retry="refreshFiles"
             />
 
-            <div class="space-y-3 sm:hidden">
+            <div v-if="!isDesktopListViewport" class="space-y-3 sm:hidden">
                 <Card
                     v-for="file in filteredFiles"
                     :key="file.id"
@@ -590,7 +592,7 @@ onUnmounted(() => {
                 </Card>
             </div>
 
-            <Card data-testid="cloud-storage-desktop-table" class="hidden border-muted shadow-none sm:block">
+            <Card v-if="isDesktopListViewport" data-testid="cloud-storage-desktop-table" class="hidden border-muted shadow-none sm:block">
             <CardContent class="p-0">
                 <div ref="cloudStorageDesktopGridContainerRef" class="divide-y">
                         <div v-for="file in filteredFiles" :key="file.id" data-testid="cloud-storage-desktop-row" :style="cloudStorageDesktopGridStyle" class="grid items-center transition-colors hover:bg-muted/30 sm:grid-cols-[320px_140px_minmax(180px,1fr)_70px_74px_122px_76px]">

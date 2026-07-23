@@ -1,6 +1,7 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { setListViewport } from '@/test/listViewport'
 import SystemSettings from './SystemSettings.vue'
 import api from '@/lib/axios'
 
@@ -116,6 +117,7 @@ const accountsPayload = {
 describe('SystemSettings', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    setListViewport(true, 768)
     setActivePinia(createPinia())
     document.body.innerHTML = '<div id="page-header-actions"></div>'
     mockedApiGet.mockImplementation((url: string) => {

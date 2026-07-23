@@ -105,7 +105,7 @@
 
     <ListEmptyState v-if="!appStore.currentAppId" :icon="Wallet" message="暂无销售记录，请先创建应用" compact />
 
-    <div v-else-if="records.length > 0" class="space-y-2 sm:hidden">
+    <div v-else-if="records.length > 0 && !isDesktopListViewport" class="space-y-2 sm:hidden">
       <div
         v-for="record in records"
         :key="getRecordKey(record)"
@@ -198,7 +198,7 @@
       </div>
     </div>
     <div v-else-if="!loading && !loadError" class="py-12 text-center text-sm text-muted-foreground sm:hidden">暂无销售记录<br /><span class="text-xs">当前筛选条件下没有销售记录</span></div>
-    <div v-if="records.length > 0 || loading || loadError" class="hidden bg-card border border-border rounded-xl overflow-hidden sm:block">
+    <div v-if="isDesktopListViewport && (records.length > 0 || loading || loadError)" class="hidden bg-card border border-border rounded-xl overflow-hidden sm:block">
       <div class="overflow-x-auto">
         <table class="w-full">
           <thead class="bg-muted/50">
@@ -563,6 +563,7 @@ import StaleDataAlert from '@/components/StaleDataAlert.vue';
 import TableStatusRow from '@/components/TableStatusRow.vue';
 import { cn } from '@/lib/utils';
 import { useAppStore } from '@/stores/app';
+import { useListViewport } from '@/composables/useListViewport';
 import { useUserStore } from '@/stores/user';
 import { useToast } from '@/composables/useToast';
 import api from '@/lib/axios';
@@ -651,6 +652,7 @@ interface OrderTypeStyle {
 
 const toast = useToast();
 const appStore = useAppStore();
+const { isDesktopListViewport } = useListViewport();
 const userStore = useUserStore();
 const hasAppHeaderActions = typeof document !== 'undefined' && document.getElementById('app-header-actions') !== null;
 const hasAppFilterActions = typeof document !== 'undefined' && document.getElementById('app-filter-actions') !== null;

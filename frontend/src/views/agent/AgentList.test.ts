@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { setListViewport } from '@/test/listViewport'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { ref } from 'vue'
@@ -197,6 +198,7 @@ function headerButtonByText(text: string) {
 
 describe('AgentList', () => {
   beforeEach(() => {
+    setListViewport(true)
     setActivePinia(createPinia())
     localStorage.clear()
     document.body.innerHTML = '<div id="page-header-actions"></div>'
@@ -253,10 +255,7 @@ describe('AgentList', () => {
     expect(desktopRows[0]!.get('[data-testid="agent-desktop-actions"]').classes()).toContain('border-l')
     expect(desktopRows[0]!.find('[data-testid="agent-desktop-details"]').exists()).toBe(false)
     expect(desktopRows[0]!.getComponent(IdenticonAvatar).props('kind')).toBe('agent')
-    const mobileCards = wrapper.findAll('[data-testid="agent-mobile-card"]')
-    expect(mobileCards).toHaveLength(2)
-    expect(mobileCards[0]!.classes()).toContain('sm:hidden')
-    expect(mobileCards[0]!.getComponent(IdenticonAvatar).props('kind')).toBe('agent')
+    expect(wrapper.find('[data-testid="agent-mobile-card"]').exists()).toBe(false)
   })
 
   it('uses a full-width add agent action in the mobile header', async () => {
@@ -306,6 +305,7 @@ describe('AgentList', () => {
   })
 
   it('renders agent level status and business fields', async () => {
+    setListViewport(false)
     setupAppStore()
     const wrapper = await mountAgentList()
 
@@ -448,6 +448,7 @@ describe('AgentList', () => {
   })
 
   it('opens agent detail dialog from card click', async () => {
+    setListViewport(false)
     setupAppStore()
     const wrapper = await mountAgentList()
 

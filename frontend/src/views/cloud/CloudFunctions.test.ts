@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { setListViewport } from '@/test/listViewport'
 import { ref } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
@@ -186,6 +187,7 @@ function menuButton(card: ReturnType<typeof cardByText>, text: string) {
 
 describe('CloudFunctions', () => {
   beforeEach(() => {
+    setListViewport(false)
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-05-17T00:00:00Z'))
     setActivePinia(createPinia())
@@ -278,6 +280,7 @@ describe('CloudFunctions', () => {
   })
 
   it('uses a single-expand mobile summary card without toggling from actions', async () => {
+    setListViewport(false)
     setupCurrentApp()
     const wrapper = await mountCloudFunctions()
 
@@ -322,6 +325,7 @@ describe('CloudFunctions', () => {
   })
 
   it('uses compact desktop accordion rows with an aligned action divider', async () => {
+    setListViewport(true)
     setupCurrentApp()
     Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1280 })
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
@@ -362,6 +366,7 @@ describe('CloudFunctions', () => {
   })
 
   it('places an icon-only create action after the app selector on mobile', async () => {
+    setListViewport(false)
     setupCurrentApp()
     const wrapper = await mountCloudFunctions()
 
