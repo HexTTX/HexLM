@@ -482,19 +482,9 @@ const breadcrumbChain = computed(() => {
   will-change: transform;
 }
 
-.admin-route-enter-active {
-  transition: transform 120ms cubic-bezier(0.2, 0.8, 0.2, 1);
-  will-change: transform;
-}
-
-.admin-route-enter-from {
-  transform: translateY(4px);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .admin-route-enter-active {
-    transition-duration: 0ms;
-  }
+/* 路由舞台已负责页面交接，禁止直属页面重复淡入，避免整页额外合成。 */
+:global([data-testid="admin-route-layer"] > .animate-in.fade-in) {
+  animation: none !important;
 }
 
 /* 心跳动画 */

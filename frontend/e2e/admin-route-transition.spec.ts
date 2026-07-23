@@ -317,6 +317,8 @@ test('keeps the admin route stage covered while license pages switch', async ({ 
   releaseCardResponse();
   await prefetchedCardsResponse;
 
+  expect(await page.getByTestId('license-user-page').evaluate(element => getComputedStyle(element).animation)).toBe('none');
+
   await startFrameCadenceObservation(page);
   await cardTab.click();
   await expect(routeStage).toBeVisible();
@@ -324,13 +326,15 @@ test('keeps the admin route stage covered while license pages switch', async ({ 
   await routeStage.screenshot({ path: testInfo.outputPath('cards-during-transition.png') });
 
   await expect(page.getByTestId('license-card-page')).toBeVisible();
+  expect(await page.getByTestId('license-card-page').evaluate(element => getComputedStyle(element).animation)).toBe('none');
   await expect(routeLayer).toHaveCount(1);
   await routeStage.screenshot({ path: testInfo.outputPath('cards-after-transition.png') });
   await expect(headerActions.getByRole('button', { name: '导出' })).toBeVisible();
   await expect(headerActions.getByRole('button', { name: '刷新' })).toBeVisible();
   await expect(headerActions.getByRole('button')).toHaveCount(2);
   await expect(footerActions).toContainText('1 张');
-  console.info('admin route frame cadence: users -> cards', await readFrameCadenceObservation(page));
+  const usersToCardsCadence = await readFrameCadenceObservation(page);
+  console.info('admin route frame cadence: users -> cards', usersToCardsCadence);
 
   await startFrameCadenceObservation(page);
   await page.locator('[data-page-tabs-list]').getByRole('tab', { name: '用户档案' }).click();
@@ -344,7 +348,8 @@ test('keeps the admin route stage covered while license pages switch', async ({ 
   await expect(headerActions.getByRole('button')).toHaveCount(2);
   await expect(footerActions).toContainText('1 人');
   await expect(footerActions).not.toContainText('张');
-  console.info('admin route frame cadence: cards -> users', await readFrameCadenceObservation(page));
+  const cardsToUsersCadence = await readFrameCadenceObservation(page);
+  console.info('admin route frame cadence: cards -> users', cardsToUsersCadence);
   const observation = await readRouteObservation(page);
   console.log('admin route observation', observation);
   expectContinuousRouteStage(observation);
