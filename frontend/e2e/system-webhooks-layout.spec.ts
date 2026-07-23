@@ -1,0 +1,79 @@
+import { expect, test, type Page } from '@playwright/test';
+import { mockAuthenticatedAdminSession } from './helpers/auth';
+
+type PanelPosition = {
+  x: number;
+  y: number;
+};
+
+async function mockSystemWebhookApi(page: Page) {
+  await page.route('**/api/**', async route => {
+    const { pathname } = new URL(route.request().url());
+
+    if (pathname === '/api/install/status') {
+      await route.fulfill({ json: { installed: true } });
+      return;
+    }
+
+    if (pathname === '/api/v1/system/webhooks') {
+      await route.fulfill({ json: { total: 0, items: [] } });
+      return;
+    }
+
+    if (pathname === '/api/v1/system/webhook-deliveries') {
+      await route.fulfill({ json: { total: 0, items: [] } });
+      return;
+    }
+
+    await route.fulfill({ json: {} });
+  });
+}
+
+async function readWebhooksLayout(page: Page) {
+  return page.evaluate(() => {
+    const channel = document.querySelector<HTMLElement>('[data-testid="webhook-channel-panel"]');
+    const config = document.querySelector<HTMLElement>('[data-testid="webhook-config-panel"]');
+    const logs = document.querySelector<HTMLElement>('[data-testid="webhook-log-panel"]');
+
+    if (!channel || !config || !logs || !channel.parentElement) {
+      throw new Error('网络钩子布局面板未就绪');
+    }
+
+    const position = (element: HTMLElement): PanelPosition => {
+      const rect = element.getBoundingClientRect();
+      return { x: Math.round(rect.x), y: Math.round(rect.y) };
+    };
+
+    return {
+      direction: getComputedStyle(channel.parentElement).flexDirection,
+      channel: position(channel),
+      config: position(config),
+      logs: position(logs),
+      clientWidth: document.documentElement.clientWidth,
+      scrollWidth: document.documentElement.scrollWidth,
+    };
+  });
+}
+
+test.beforeEach(async ({ page }) => {
+  await mockSystemWebhookApi(page);
+  await mockAuthenticatedAdminSession(page);
+});
+
+test('keeps the webhooks workspace desktop-only at the xl breakpoint', async ({ page }) => {
+  await page.setViewportSize({ width: 1279, height: 900 });
+  await page.goto('/system/settings?tab=webhooks');
+  await expect(page.getByTestId('webhook-channel-panel')).toBeVisible();
+
+  expect((await readWebhooksLayout(page)).direction).toBe('column');
+
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const desktopLayout = await readWebhooksLayout(page);
+
+  expect(desktopLayout.direction).toBe('row');
+  expect(desktopLayout.channel.y).toBe(desktopLayout.config.y);
+  expect(desktopLayout.config.y).toBe(desktopLayout.logs.y);
+  expect(desktopLayout.channel.x).toBeLessThan(desktopLayout.config.x);
+  expect(desktopLayout.config.x).toBeLessThan(desktopLayout.logs.x);
+  expect(desktopLayout.scrollWidth).toBe(desktopLayout.clientWidth);
+});

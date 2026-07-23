@@ -1189,9 +1189,9 @@ onMounted(() => {
                 class="flex min-w-0 flex-1 rounded-lg border border-border/70 bg-card p-2 text-card-foreground shadow-sm"
                 data-testid="system-settings-content-card"
             >
-                <div class="flex h-full w-full flex-col gap-3 2xl:flex-row">
+                <div class="flex h-full w-full flex-col gap-3 xl:flex-row">
                     <div
-                        class="flex w-full shrink-0 flex-col 2xl:h-full 2xl:w-48"
+                        class="flex w-full shrink-0 flex-col xl:h-full xl:w-48"
                         data-testid="webhook-channel-panel"
                     >
                         <div
