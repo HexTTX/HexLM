@@ -2,7 +2,10 @@ import api from '@/lib/axios';
 import { getAdminRouteLoader } from '@/router';
 
 const PREFETCH_TTL_MS = 10_000;
+const DEFERRED_PREFETCH_DELAY_MS = 100;
 const DEFAULT_LIST_PARAMS = { page: 1, page_size: 20 };
+
+export type AdminRoutePrefetchPriority = 'deferred' | 'immediate';
 
 export type AdminRoutePrefetch = {
   list?: { items: unknown[]; total: number };
@@ -10,8 +13,10 @@ export type AdminRoutePrefetch = {
 };
 
 interface PrefetchEntry {
-  createdAt: number;
+  createdAt?: number;
   bundle?: AdminRoutePrefetch;
+  timer?: ReturnType<typeof setTimeout>;
+  controller?: AbortController;
 }
 
 interface PagedResponse {
@@ -44,9 +49,10 @@ function preloadComponent(path: string) {
   });
 }
 
-async function fetchDefaultList(path: string, appId: string) {
+async function fetchDefaultList(path: string, appId: string, signal: AbortSignal) {
   const response = await api.get<PagedResponse>(path, {
-    params: { ...DEFAULT_LIST_PARAMS, app_id: appId }
+    params: { ...DEFAULT_LIST_PARAMS, app_id: appId },
+    signal
   });
 
   return {
@@ -55,11 +61,11 @@ async function fetchDefaultList(path: string, appId: string) {
   };
 }
 
-async function fetchBundle(path: string, appId: string): Promise<AdminRoutePrefetch> {
+async function fetchBundle(path: string, appId: string, signal: AbortSignal): Promise<AdminRoutePrefetch> {
   if (path === '/license/cards') {
     const [list, appConfig] = await Promise.all([
-      fetchDefaultList(path, appId),
-      api.get<AppConfigResponse>(`/apps/${appId}`)
+      fetchDefaultList(path, appId, signal),
+      api.get<AppConfigResponse>(`/apps/${appId}`, { signal })
     ]);
 
     return {
@@ -68,25 +74,37 @@ async function fetchBundle(path: string, appId: string): Promise<AdminRoutePrefe
     };
   }
 
-  return { list: await fetchDefaultList(path, appId) };
+  return { list: await fetchDefaultList(path, appId, signal) };
 }
 
-export function prefetchAdminRoute(path: string, appId: string | null): void {
-  preloadComponent(path);
+function isEntryFresh(entry: PrefetchEntry) {
+  return entry.createdAt !== undefined && Date.now() - entry.createdAt <= PREFETCH_TTL_MS;
+}
 
-  if (!appId || !isDataPrefetchPath(path)) return;
+function discardPrefetchEntry(entry: PrefetchEntry) {
+  if (entry.timer) {
+    clearTimeout(entry.timer);
+  }
+  entry.controller?.abort();
+}
 
-  const key = getPrefetchKey(path, appId);
-  const existing = prefetchEntries.get(key);
-  if (existing && Date.now() - existing.createdAt <= PREFETCH_TTL_MS) return;
+function startDataPrefetch(path: string, appId: string, key: string, entry: PrefetchEntry) {
+  if (prefetchEntries.get(key) !== entry || entry.controller || entry.bundle) return;
 
-  const entry: PrefetchEntry = { createdAt: Date.now() };
-  prefetchEntries.set(key, entry);
+  if (entry.timer) {
+    clearTimeout(entry.timer);
+    entry.timer = undefined;
+  }
 
-  void fetchBundle(path, appId)
+  entry.createdAt = Date.now();
+  entry.controller = new AbortController();
+  const { signal } = entry.controller;
+
+  void fetchBundle(path, appId, signal)
     .then(bundle => {
-      if (prefetchEntries.get(key) === entry) {
+      if (prefetchEntries.get(key) === entry && !signal.aborted) {
         entry.bundle = bundle;
+        entry.controller = undefined;
       }
     })
     .catch(() => {
@@ -96,6 +114,54 @@ export function prefetchAdminRoute(path: string, appId: string | null): void {
     });
 }
 
+export function prefetchAdminRoute(
+  path: string,
+  appId: string | null,
+  priority: AdminRoutePrefetchPriority = 'immediate'
+): void {
+  preloadComponent(path);
+
+  if (!appId || !isDataPrefetchPath(path)) return;
+
+  const key = getPrefetchKey(path, appId);
+  const existing = prefetchEntries.get(key);
+  if (existing) {
+    if ((existing.bundle || existing.controller) && isEntryFresh(existing)) return;
+    if (existing.timer) {
+      if (priority === 'immediate') {
+        startDataPrefetch(path, appId, key, existing);
+      }
+      return;
+    }
+    discardPrefetchEntry(existing);
+    prefetchEntries.delete(key);
+  }
+
+  const entry: PrefetchEntry = {};
+  prefetchEntries.set(key, entry);
+
+  if (priority === 'deferred') {
+    entry.timer = setTimeout(() => {
+      entry.timer = undefined;
+      startDataPrefetch(path, appId, key, entry);
+    }, DEFERRED_PREFETCH_DELAY_MS);
+    return;
+  }
+
+  startDataPrefetch(path, appId, key, entry);
+}
+
+export function cancelAdminRoutePrefetch(path: string, appId: string | null): void {
+  if (!appId) return;
+
+  const key = getPrefetchKey(path, appId);
+  const entry = prefetchEntries.get(key);
+  if (!entry?.timer) return;
+
+  clearTimeout(entry.timer);
+  prefetchEntries.delete(key);
+}
+
 export function takeAdminRoutePrefetch(path: string, appId: string | null): AdminRoutePrefetch | null {
   if (!appId) return null;
 
@@ -103,7 +169,8 @@ export function takeAdminRoutePrefetch(path: string, appId: string | null): Admi
   const entry = prefetchEntries.get(key);
   if (!entry) return null;
 
-  if (Date.now() - entry.createdAt > PREFETCH_TTL_MS) {
+  if (!isEntryFresh(entry)) {
+    discardPrefetchEntry(entry);
     prefetchEntries.delete(key);
     return null;
   }
@@ -115,5 +182,6 @@ export function takeAdminRoutePrefetch(path: string, appId: string | null): Admi
 }
 
 export function clearAdminRoutePrefetch(): void {
+  prefetchEntries.forEach(discardPrefetchEntry);
   prefetchEntries.clear();
 }

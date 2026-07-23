@@ -109,6 +109,8 @@ test('keeps the admin route stage covered while license pages switch', async ({ 
 
   const cardTab = page.locator('[data-page-tabs-list]').getByRole('tab', { name: '卡密管理' });
   await cardTab.hover();
+  await page.waitForTimeout(80);
+  expect(cardRequestCount).toBe(0);
   await cardRequestObserved;
   expect(cardRequestCount).toBe(1);
   await expect(page).toHaveURL(/\/license\/users$/);

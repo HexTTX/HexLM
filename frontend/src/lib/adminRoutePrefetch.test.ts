@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { GenericAbortSignal } from 'axios'
 import api from '@/lib/axios'
 import {
+  cancelAdminRoutePrefetch,
   clearAdminRoutePrefetch,
   prefetchAdminRoute,
   takeAdminRoutePrefetch
@@ -50,9 +52,9 @@ describe('adminRoutePrefetch', () => {
 
     expect(loader).toHaveBeenCalledTimes(1)
     expect(mockedApiGet).toHaveBeenCalledTimes(1)
-    expect(mockedApiGet).toHaveBeenCalledWith('/license/users', {
+    expect(mockedApiGet).toHaveBeenCalledWith('/license/users', expect.objectContaining({
       params: { page: 1, page_size: 20, app_id: 'app-1' }
-    })
+    }))
   })
 
   it('only preloads component code without an active app or a registered list prefetcher', async () => {
@@ -82,7 +84,9 @@ describe('adminRoutePrefetch', () => {
     prefetchAdminRoute('/license/cards', 'app-1')
     await flushPrefetch()
 
-    expect(mockedApiGet).toHaveBeenCalledWith('/apps/app-1')
+    expect(mockedApiGet).toHaveBeenCalledWith('/apps/app-1', expect.objectContaining({
+      signal: expect.anything()
+    }))
     expect(takeAdminRoutePrefetch('/license/cards', 'app-2')).toBeNull()
     expect(takeAdminRoutePrefetch('/license/cards', 'app-1')).toEqual({
       list: { items: [{ id: 'card-1' }], total: 1 },
@@ -107,5 +111,158 @@ describe('adminRoutePrefetch', () => {
     await flushPrefetch()
 
     expect(takeAdminRoutePrefetch('/license/users', 'app-1')).toBeNull()
+  })
+
+  it('delays hover data prefetch for 100ms', async () => {
+    vi.useFakeTimers()
+    const loader = vi.fn().mockResolvedValue({})
+    routeLoaders.set('/license/users', loader)
+    mockedApiGet.mockResolvedValue({ data: { items: [{ id: 'user-1' }], total: 1 } })
+
+    prefetchAdminRoute('/license/users', 'app-1', 'deferred')
+
+    expect(mockedApiGet).not.toHaveBeenCalled()
+
+    vi.advanceTimersByTime(99)
+    await flushPrefetch()
+    expect(mockedApiGet).not.toHaveBeenCalled()
+
+    vi.advanceTimersByTime(1)
+    await flushPrefetch()
+    expect(mockedApiGet).toHaveBeenCalledWith('/license/users', expect.objectContaining({
+      params: { page: 1, page_size: 20, app_id: 'app-1' }
+    }))
+  })
+
+  it('escalates deferred prefetches immediately and cancels data that has not started', async () => {
+    vi.useFakeTimers()
+    routeLoaders.set('/license/users', vi.fn().mockResolvedValue({}))
+    routeLoaders.set('/license/cards', vi.fn().mockResolvedValue({}))
+    mockedApiGet.mockResolvedValue({ data: { items: [], total: 0 } })
+
+    prefetchAdminRoute('/license/users', 'app-1', 'deferred')
+    prefetchAdminRoute('/license/users', 'app-1', 'immediate')
+    await flushPrefetch()
+
+    expect(mockedApiGet).toHaveBeenCalledTimes(1)
+
+    prefetchAdminRoute('/license/cards', 'app-1', 'deferred')
+    cancelAdminRoutePrefetch('/license/cards', 'app-1')
+    vi.runAllTimers()
+    await flushPrefetch()
+
+    expect(mockedApiGet).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not abort data that has already started when intent is cancelled', async () => {
+    const signals: GenericAbortSignal[] = []
+    routeLoaders.set('/license/users', vi.fn().mockResolvedValue({}))
+    mockedApiGet.mockImplementation((_url, config) => {
+      if (config?.signal) signals.push(config.signal)
+      return new Promise(() => undefined) as never
+    })
+
+    prefetchAdminRoute('/license/users', 'app-1')
+    await flushPrefetch()
+    cancelAdminRoutePrefetch('/license/users', 'app-1')
+
+    expect(signals).toHaveLength(1)
+    const signal = signals[0]
+    if (!signal) throw new Error('Prefetch signal not captured')
+    expect(signal.aborted).toBe(false)
+
+    clearAdminRoutePrefetch()
+    expect(signal.aborted).toBe(true)
+  })
+
+  it('aborts expired in-flight data before starting a replacement prefetch', async () => {
+    vi.useFakeTimers()
+    const signals: GenericAbortSignal[] = []
+    routeLoaders.set('/license/users', vi.fn().mockResolvedValue({}))
+    mockedApiGet.mockImplementation((_url, config) => {
+      if (config?.signal) signals.push(config.signal)
+      return new Promise(() => undefined) as never
+    })
+
+    prefetchAdminRoute('/license/users', 'app-1')
+    await flushPrefetch()
+    const staleSignal = signals[0]
+    if (!staleSignal) throw new Error('Stale prefetch signal not captured')
+    vi.advanceTimersByTime(10_001)
+
+    expect(takeAdminRoutePrefetch('/license/users', 'app-1')).toBeNull()
+    expect(staleSignal.aborted).toBe(true)
+
+    prefetchAdminRoute('/license/users', 'app-1')
+
+    expect(signals).toHaveLength(2)
+    const replacementSignal = signals[1]
+    if (!replacementSignal) throw new Error('Replacement prefetch signal not captured')
+
+    clearAdminRoutePrefetch()
+    expect(replacementSignal.aborted).toBe(true)
+  })
+
+  it('keeps an in-flight prefetch available for one-time consumption after an early read', async () => {
+    let resolveUserRequest: ((value: unknown) => void) | undefined
+    routeLoaders.set('/license/users', vi.fn().mockResolvedValue({}))
+    mockedApiGet.mockImplementation(() => new Promise(resolve => {
+      resolveUserRequest = resolve
+    }) as never)
+
+    prefetchAdminRoute('/license/users', 'app-1')
+    await flushPrefetch()
+
+    expect(takeAdminRoutePrefetch('/license/users', 'app-1')).toBeNull()
+
+    resolveUserRequest?.({ data: { items: [{ id: 'user-1' }], total: 1 } })
+    await flushPrefetch()
+
+    expect(takeAdminRoutePrefetch('/license/users', 'app-1')).toEqual({
+      list: { items: [{ id: 'user-1' }], total: 1 }
+    })
+  })
+
+  it('aborts in-flight prefetches on cleanup and prevents late responses from being cached', async () => {
+    let resolveUserRequest: ((value: unknown) => void) | undefined
+    let userSignal: GenericAbortSignal | undefined
+    routeLoaders.set('/license/users', vi.fn().mockResolvedValue({}))
+    mockedApiGet.mockImplementation((_url, config) => {
+      userSignal = config?.signal
+      return new Promise(resolve => {
+        resolveUserRequest = resolve
+      }) as never
+    })
+
+    prefetchAdminRoute('/license/users', 'app-1')
+    await flushPrefetch()
+
+    expect(userSignal?.aborted).toBe(false)
+    clearAdminRoutePrefetch()
+    expect(userSignal?.aborted).toBe(true)
+
+    resolveUserRequest?.({ data: { items: [{ id: 'late-user' }], total: 1 } })
+    await flushPrefetch()
+
+    expect(takeAdminRoutePrefetch('/license/users', 'app-1')).toBeNull()
+  })
+
+  it('aborts both in-flight card prefetch requests on cleanup', async () => {
+    const signals: GenericAbortSignal[] = []
+    routeLoaders.set('/license/cards', vi.fn().mockResolvedValue({}))
+    mockedApiGet.mockImplementation((_url, config) => {
+      if (config?.signal) signals.push(config.signal)
+      return new Promise(() => undefined) as never
+    })
+
+    prefetchAdminRoute('/license/cards', 'app-1')
+    await flushPrefetch()
+
+    expect(signals).toHaveLength(2)
+    expect(signals.every(signal => !signal.aborted)).toBe(true)
+
+    clearAdminRoutePrefetch()
+
+    expect(signals.every(signal => signal.aborted)).toBe(true)
   })
 })

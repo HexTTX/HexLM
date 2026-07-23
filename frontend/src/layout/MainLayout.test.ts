@@ -9,6 +9,7 @@ import { useUserStore } from '@/stores/user'
 
 const prefetchMocks = vi.hoisted(() => ({
   prefetchAdminRoute: vi.fn(),
+  cancelAdminRoutePrefetch: vi.fn(),
   clearAdminRoutePrefetch: vi.fn()
 }))
 
@@ -157,6 +158,7 @@ describe('MainLayout', () => {
     routerMocks.route.meta = { title: '用户档案' }
     routerMocks.push.mockClear()
     prefetchMocks.prefetchAdminRoute.mockClear()
+    prefetchMocks.cancelAdminRoutePrefetch.mockClear()
     prefetchMocks.clearAdminRoutePrefetch.mockClear()
     mockedApiGet.mockResolvedValue({
       data: [
@@ -221,8 +223,10 @@ describe('MainLayout', () => {
     ]))
     expect(appStore.currentAppId).toBe('app-1')
 
+    prefetchMocks.clearAdminRoutePrefetch.mockClear()
     await wrapper.get('[data-select-app]').trigger('click')
     expect(appStore.currentAppId).toBe('app-2')
+    expect(prefetchMocks.clearAdminRoutePrefetch).toHaveBeenCalledTimes(1)
   })
 
   it('uses the active module switcher as the phone portrait navigation entry', async () => {
@@ -266,21 +270,47 @@ describe('MainLayout', () => {
     expect(routerMocks.push).toHaveBeenCalledWith('/license/cards')
   })
 
-  it('preloads management routes on intent without delaying tab navigation', async () => {
+  it('classifies management navigation intent without delaying tab navigation', async () => {
     const wrapper = await mountMainLayout()
     const cardTab = buttonByText(wrapper, '卡密管理')
+    const marketSidebarItem = wrapper.get('button[aria-label="营销商城"]')
 
     await cardTab.trigger('pointerenter')
     await cardTab.trigger('focus')
     await cardTab.trigger('pointerdown')
+    await cardTab.trigger('pointerleave')
+    await marketSidebarItem.trigger('pointerenter')
+    await marketSidebarItem.trigger('pointerleave')
 
-    expect(prefetchMocks.prefetchAdminRoute).toHaveBeenNthCalledWith(1, '/license/cards', 'app-1')
-    expect(prefetchMocks.prefetchAdminRoute).toHaveBeenNthCalledWith(2, '/license/cards', 'app-1')
-    expect(prefetchMocks.prefetchAdminRoute).toHaveBeenNthCalledWith(3, '/license/cards', 'app-1')
+    expect(prefetchMocks.prefetchAdminRoute).toHaveBeenNthCalledWith(1, '/license/cards', 'app-1', 'deferred')
+    expect(prefetchMocks.prefetchAdminRoute).toHaveBeenNthCalledWith(2, '/license/cards', 'app-1', 'immediate')
+    expect(prefetchMocks.prefetchAdminRoute).toHaveBeenNthCalledWith(3, '/license/cards', 'app-1', 'immediate')
+    expect(prefetchMocks.cancelAdminRoutePrefetch).toHaveBeenNthCalledWith(1, '/license/cards', 'app-1')
+    expect(prefetchMocks.prefetchAdminRoute).toHaveBeenNthCalledWith(4, '/market/products', 'app-1', 'deferred')
+    expect(prefetchMocks.cancelAdminRoutePrefetch).toHaveBeenNthCalledWith(2, '/market/products', 'app-1')
 
     await cardTab.trigger('click')
 
     expect(routerMocks.push).toHaveBeenCalledWith('/license/cards')
+  })
+
+  it('classifies mobile module switcher intent without delaying navigation', async () => {
+    const wrapper = await mountMainLayout()
+    const marketModuleItem = wrapper.findAll('button').find(item => item.text() === '营销商城')
+    if (!marketModuleItem) throw new Error('Mobile module item not found')
+
+    await marketModuleItem.trigger('pointerenter')
+    await marketModuleItem.trigger('focus')
+    await marketModuleItem.trigger('pointerdown')
+    await marketModuleItem.trigger('pointerleave')
+
+    expect(prefetchMocks.prefetchAdminRoute).toHaveBeenNthCalledWith(1, '/market/products', 'app-1', 'deferred')
+    expect(prefetchMocks.prefetchAdminRoute).toHaveBeenNthCalledWith(2, '/market/products', 'app-1', 'immediate')
+    expect(prefetchMocks.prefetchAdminRoute).toHaveBeenNthCalledWith(3, '/market/products', 'app-1', 'immediate')
+    expect(prefetchMocks.cancelAdminRoutePrefetch).toHaveBeenCalledWith('/market/products', 'app-1')
+
+    await marketModuleItem.trigger('click')
+    expect(routerMocks.push).toHaveBeenCalledWith('/market/products')
   })
 
   it('opens profile dialog from profile route and returns to dashboard when closed', async () => {
@@ -300,6 +330,7 @@ describe('MainLayout', () => {
     const userStore = useUserStore()
     const appStore = useAppStore()
 
+    prefetchMocks.clearAdminRoutePrefetch.mockClear()
     await buttonByText(wrapper, '退出登录').trigger('click')
     await flushPromises()
 
@@ -314,6 +345,7 @@ describe('MainLayout', () => {
     expect(userStore.token).toBe('')
     expect(userStore.user).toBeNull()
     expect(appStore.apps).toEqual([])
+    expect(prefetchMocks.clearAdminRoutePrefetch).toHaveBeenCalled()
     expect(routerMocks.push).toHaveBeenCalledWith('/login')
   })
 })

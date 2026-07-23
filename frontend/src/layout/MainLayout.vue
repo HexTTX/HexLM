@@ -33,7 +33,12 @@ import Profile from '@/views/Profile.vue';
 import { useUserStore } from '@/stores/user';
 import { useAppStore } from '@/stores/app';
 import { cn } from '@/lib/utils';
-import { clearAdminRoutePrefetch, prefetchAdminRoute } from '@/lib/adminRoutePrefetch';
+import {
+  cancelAdminRoutePrefetch,
+  clearAdminRoutePrefetch,
+  prefetchAdminRoute,
+  type AdminRoutePrefetchPriority
+} from '@/lib/adminRoutePrefetch';
 import { getActiveChildMenuPath, getActiveParentMenu, needsAppFilterForPath } from '@/layout/navigation';
 import { pageHeaderActionsClass, pageHeaderControlsClass, pageTabsListClass, pageTabsTriggerClass } from '@/layout/pageActions';
 
@@ -132,12 +137,20 @@ const activeChildMenuPath = computed(() => {
   return getActiveChildMenuPath(activeParentMenu.value?.children, route.path);
 });
 
-const handleRouteIntent = (path: string) => {
-  prefetchAdminRoute(path, appStore.currentAppId);
+const handleRouteIntent = (path: string, priority: AdminRoutePrefetchPriority) => {
+  prefetchAdminRoute(path, appStore.currentAppId, priority);
 };
 
-const handleSidebarIntent = (item: MenuItem) => {
-  handleRouteIntent(item.children?.[0]?.path || item.path);
+const handleRouteIntentLeave = (path: string) => {
+  cancelAdminRoutePrefetch(path, appStore.currentAppId);
+};
+
+const handleSidebarIntent = (item: MenuItem, priority: AdminRoutePrefetchPriority) => {
+  handleRouteIntent(item.children?.[0]?.path || item.path, priority);
+};
+
+const handleSidebarIntentLeave = (item: MenuItem) => {
+  handleRouteIntentLeave(item.children?.[0]?.path || item.path);
 };
 
 const handleSidebarClick = async (item: MenuItem) => {
@@ -231,7 +244,7 @@ const breadcrumbChain = computed(() => {
             <div v-for="item in menuItems" :key="item.path">
               <Tooltip :key="`tooltip-${item.path}`" :delay-duration="0" :disabled="!isCollapsed">
                 <TooltipTrigger as-child>
-                  <button @click="handleSidebarClick(item)" @pointerenter="handleSidebarIntent(item)" @focus="handleSidebarIntent(item)" @pointerdown="handleSidebarIntent(item)" :aria-label="item.title" :class="cn('w-full flex items-center rounded-md transition-all duration-200 group h-9 justify-center', activeParentMenu?.path === item.path ? 'bg-primary text-primary-foreground shadow-sm' : 'text-muted-foreground hover:bg-secondary/80 hover:text-foreground')">
+                  <button @click="handleSidebarClick(item)" @pointerenter="handleSidebarIntent(item, 'deferred')" @focus="handleSidebarIntent(item, 'immediate')" @pointerdown="handleSidebarIntent(item, 'immediate')" @pointerleave="handleSidebarIntentLeave(item)" :aria-label="item.title" :class="cn('w-full flex items-center rounded-md transition-all duration-200 group h-9 justify-center', activeParentMenu?.path === item.path ? 'bg-primary text-primary-foreground shadow-sm' : 'text-muted-foreground hover:bg-secondary/80 hover:text-foreground')">
                     <component :is="item.icon" :class="cn('w-4 h-4 flex-shrink-0', !isCollapsed && 'mr-2')" />
                     <span v-if="!isCollapsed" class="text-sm font-medium whitespace-nowrap overflow-hidden">{{ item.title }}</span>
                   </button>
@@ -282,7 +295,7 @@ const breadcrumbChain = computed(() => {
                     </button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="start" class="w-35">
-                    <DropdownMenuItem v-for="item in menuItems" :key="item.path" @click="handleSidebarClick(item)" :class="cn('flex justify-center w-full items-center gap-2', {'bg-secondary/50': activeParentMenu?.path === item.path})">
+                    <DropdownMenuItem v-for="item in menuItems" :key="item.path" @click="handleSidebarClick(item)" @pointerenter="handleSidebarIntent(item, 'deferred')" @focus="handleSidebarIntent(item, 'immediate')" @pointerdown="handleSidebarIntent(item, 'immediate')" @pointerleave="handleSidebarIntentLeave(item)" :class="cn('flex justify-center w-full items-center gap-2', {'bg-secondary/50': activeParentMenu?.path === item.path})">
                        <component :is="item.icon" class="w-4 h-4" />
                        <span>{{ item.title }}</span>
                     </DropdownMenuItem>
@@ -316,9 +329,10 @@ const breadcrumbChain = computed(() => {
                     :key="sub.path"
                     :value="sub.path"
                     @click="() => { try { router.push(sub.path) } catch (e) { console.error(e) } }"
-                    @pointerenter="handleRouteIntent(sub.path)"
-                    @focus="handleRouteIntent(sub.path)"
-                    @pointerdown="handleRouteIntent(sub.path)"
+                    @pointerenter="handleRouteIntent(sub.path, 'deferred')"
+                    @focus="handleRouteIntent(sub.path, 'immediate')"
+                    @pointerdown="handleRouteIntent(sub.path, 'immediate')"
+                    @pointerleave="handleRouteIntentLeave(sub.path)"
                     :class="pageTabsTriggerClass"
                   >
                     <component :is="sub.icon" class="w-4 h-4 mr-1 sm:mr-2" />
