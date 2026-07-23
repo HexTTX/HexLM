@@ -72,6 +72,26 @@ describe('adminRoutePrefetch', () => {
     expect(mockedApiGet).not.toHaveBeenCalled()
   })
 
+  it('preloads sibling component code once without requesting business data', async () => {
+    const usersLoader = vi.fn().mockResolvedValue({})
+    const cardsLoader = vi.fn().mockResolvedValue({})
+    routeLoaders.set('/preload-sibling-one', usersLoader)
+    routeLoaders.set('/preload-sibling-two', cardsLoader)
+
+    const module = await import('./adminRoutePrefetch')
+    const preloadRouteComponents = Reflect.get(module, 'preloadAdminRouteComponents') as undefined | ((paths: string[]) => void)
+
+    expect(preloadRouteComponents).toEqual(expect.any(Function))
+    if (!preloadRouteComponents) return
+
+    preloadRouteComponents(['/preload-sibling-one', '/preload-sibling-two', '/preload-sibling-one'])
+    await flushPrefetch()
+
+    expect(usersLoader).toHaveBeenCalledTimes(1)
+    expect(cardsLoader).toHaveBeenCalledTimes(1)
+    expect(mockedApiGet).not.toHaveBeenCalled()
+  })
+
   it('takes a matching successful card bundle once and keeps application data isolated', async () => {
     routeLoaders.set('/license/cards', vi.fn().mockResolvedValue({}))
     mockedApiGet.mockImplementation((url: string) => {

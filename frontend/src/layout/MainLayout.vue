@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch, nextTick, onErrorCaptured } from 'vue';
+import { computed, ref, watch, nextTick, onErrorCaptured, onUnmounted } from 'vue';
 import { useRouter, useRoute } from 'vue-router';
 import { menuItems, type MenuItem } from '@/config/menu';
 import {
@@ -36,6 +36,7 @@ import { cn } from '@/lib/utils';
 import {
   cancelAdminRoutePrefetch,
   clearAdminRoutePrefetch,
+  preloadAdminRouteComponents,
   prefetchAdminRoute,
   type AdminRoutePrefetchPriority
 } from '@/lib/adminRoutePrefetch';
@@ -137,11 +138,60 @@ const activeChildMenuPath = computed(() => {
   return getActiveChildMenuPath(activeParentMenu.value?.children, route.path);
 });
 
+type IdleCallbackHost = Window & {
+  requestIdleCallback?: (callback: () => void, options?: { timeout: number }) => number;
+  cancelIdleCallback?: (handle: number) => void;
+};
+
+let siblingRoutePreloadHandle: number | undefined;
+let siblingRoutePreloadUsesIdleCallback = false;
+
+const cancelSiblingRoutePreload = () => {
+  if (siblingRoutePreloadHandle === undefined || typeof window === 'undefined') return;
+
+  const idleHost = window as IdleCallbackHost;
+  if (siblingRoutePreloadUsesIdleCallback && idleHost.cancelIdleCallback) {
+    idleHost.cancelIdleCallback(siblingRoutePreloadHandle);
+  } else {
+    window.clearTimeout(siblingRoutePreloadHandle);
+  }
+  siblingRoutePreloadHandle = undefined;
+  siblingRoutePreloadUsesIdleCallback = false;
+};
+
+const scheduleSiblingRoutePreload = () => {
+  if (typeof window === 'undefined') return;
+
+  cancelSiblingRoutePreload();
+  const siblingPaths = activeParentMenu.value?.children
+    ?.map(item => item.path)
+    .filter(path => path !== route.path) ?? [];
+  if (siblingPaths.length === 0) return;
+
+  const preload = () => {
+    siblingRoutePreloadHandle = undefined;
+    siblingRoutePreloadUsesIdleCallback = false;
+    preloadAdminRouteComponents(siblingPaths);
+  };
+  const idleHost = window as IdleCallbackHost;
+  if (idleHost.requestIdleCallback) {
+    siblingRoutePreloadUsesIdleCallback = true;
+    siblingRoutePreloadHandle = idleHost.requestIdleCallback(preload, { timeout: 1_000 });
+    return;
+  }
+  siblingRoutePreloadHandle = window.setTimeout(preload, 150);
+};
+
+watch(() => [activeParentMenu.value?.path, route.path], scheduleSiblingRoutePreload, { immediate: true });
+onUnmounted(cancelSiblingRoutePreload);
+
 const handleRouteIntent = (path: string, priority: AdminRoutePrefetchPriority) => {
+  if (path === route.path) return;
   prefetchAdminRoute(path, appStore.currentAppId, priority);
 };
 
 const handleRouteIntentLeave = (path: string) => {
+  if (path === route.path) return;
   cancelAdminRoutePrefetch(path, appStore.currentAppId);
 };
 
@@ -244,7 +294,7 @@ const breadcrumbChain = computed(() => {
             <div v-for="item in menuItems" :key="item.path">
               <Tooltip :key="`tooltip-${item.path}`" :delay-duration="0" :disabled="!isCollapsed">
                 <TooltipTrigger as-child>
-                  <button @click="handleSidebarClick(item)" @pointerenter="handleSidebarIntent(item, 'deferred')" @focus="handleSidebarIntent(item, 'immediate')" @pointerdown="handleSidebarIntent(item, 'immediate')" @pointerleave="handleSidebarIntentLeave(item)" :aria-label="item.title" :class="cn('w-full flex items-center rounded-md transition-all duration-200 group h-9 justify-center', activeParentMenu?.path === item.path ? 'bg-primary text-primary-foreground shadow-sm' : 'text-muted-foreground hover:bg-secondary/80 hover:text-foreground')">
+                  <button @click="handleSidebarClick(item)" @pointerenter="handleSidebarIntent(item, 'immediate')" @focus="handleSidebarIntent(item, 'immediate')" @pointerdown="handleSidebarIntent(item, 'immediate')" @pointerleave="handleSidebarIntentLeave(item)" :aria-label="item.title" :class="cn('w-full flex items-center rounded-md transition-all duration-200 group h-9 justify-center', activeParentMenu?.path === item.path ? 'bg-primary text-primary-foreground shadow-sm' : 'text-muted-foreground hover:bg-secondary/80 hover:text-foreground')">
                     <component :is="item.icon" :class="cn('w-4 h-4 flex-shrink-0', !isCollapsed && 'mr-2')" />
                     <span v-if="!isCollapsed" class="text-sm font-medium whitespace-nowrap overflow-hidden">{{ item.title }}</span>
                   </button>
@@ -295,7 +345,7 @@ const breadcrumbChain = computed(() => {
                     </button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="start" class="w-35">
-                    <DropdownMenuItem v-for="item in menuItems" :key="item.path" @click="handleSidebarClick(item)" @pointerenter="handleSidebarIntent(item, 'deferred')" @focus="handleSidebarIntent(item, 'immediate')" @pointerdown="handleSidebarIntent(item, 'immediate')" @pointerleave="handleSidebarIntentLeave(item)" :class="cn('flex justify-center w-full items-center gap-2', {'bg-secondary/50': activeParentMenu?.path === item.path})">
+                    <DropdownMenuItem v-for="item in menuItems" :key="item.path" @click="handleSidebarClick(item)" @pointerenter="handleSidebarIntent(item, 'immediate')" @focus="handleSidebarIntent(item, 'immediate')" @pointerdown="handleSidebarIntent(item, 'immediate')" @pointerleave="handleSidebarIntentLeave(item)" :class="cn('flex justify-center w-full items-center gap-2', {'bg-secondary/50': activeParentMenu?.path === item.path})">
                        <component :is="item.icon" class="w-4 h-4" />
                        <span>{{ item.title }}</span>
                     </DropdownMenuItem>
@@ -329,7 +379,7 @@ const breadcrumbChain = computed(() => {
                     :key="sub.path"
                     :value="sub.path"
                     @click="() => { try { router.push(sub.path) } catch (e) { console.error(e) } }"
-                    @pointerenter="handleRouteIntent(sub.path, 'deferred')"
+                    @pointerenter="handleRouteIntent(sub.path, 'immediate')"
                     @focus="handleRouteIntent(sub.path, 'immediate')"
                     @pointerdown="handleRouteIntent(sub.path, 'immediate')"
                     @pointerleave="handleRouteIntentLeave(sub.path)"

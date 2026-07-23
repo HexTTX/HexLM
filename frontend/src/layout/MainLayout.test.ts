@@ -9,6 +9,7 @@ import { useUserStore } from '@/stores/user'
 
 const prefetchMocks = vi.hoisted(() => ({
   prefetchAdminRoute: vi.fn(),
+  preloadAdminRouteComponents: vi.fn(),
   cancelAdminRoutePrefetch: vi.fn(),
   clearAdminRoutePrefetch: vi.fn()
 }))
@@ -158,6 +159,7 @@ describe('MainLayout', () => {
     routerMocks.route.meta = { title: '用户档案' }
     routerMocks.push.mockClear()
     prefetchMocks.prefetchAdminRoute.mockClear()
+    prefetchMocks.preloadAdminRouteComponents.mockClear()
     prefetchMocks.cancelAdminRoutePrefetch.mockClear()
     prefetchMocks.clearAdminRoutePrefetch.mockClear()
     mockedApiGet.mockResolvedValue({
@@ -282,16 +284,29 @@ describe('MainLayout', () => {
     await marketSidebarItem.trigger('pointerenter')
     await marketSidebarItem.trigger('pointerleave')
 
-    expect(prefetchMocks.prefetchAdminRoute).toHaveBeenNthCalledWith(1, '/license/cards', 'app-1', 'deferred')
+    expect(prefetchMocks.prefetchAdminRoute).toHaveBeenNthCalledWith(1, '/license/cards', 'app-1', 'immediate')
     expect(prefetchMocks.prefetchAdminRoute).toHaveBeenNthCalledWith(2, '/license/cards', 'app-1', 'immediate')
     expect(prefetchMocks.prefetchAdminRoute).toHaveBeenNthCalledWith(3, '/license/cards', 'app-1', 'immediate')
     expect(prefetchMocks.cancelAdminRoutePrefetch).toHaveBeenNthCalledWith(1, '/license/cards', 'app-1')
-    expect(prefetchMocks.prefetchAdminRoute).toHaveBeenNthCalledWith(4, '/market/products', 'app-1', 'deferred')
+    expect(prefetchMocks.prefetchAdminRoute).toHaveBeenNthCalledWith(4, '/market/products', 'app-1', 'immediate')
     expect(prefetchMocks.cancelAdminRoutePrefetch).toHaveBeenNthCalledWith(2, '/market/products', 'app-1')
 
     await cardTab.trigger('click')
 
     expect(routerMocks.push).toHaveBeenCalledWith('/license/cards')
+  })
+
+  it('does not prefetch the active child route', async () => {
+    const wrapper = await mountMainLayout()
+    const usersTab = buttonByText(wrapper, '用户档案')
+
+    await usersTab.trigger('pointerenter')
+    await usersTab.trigger('focus')
+    await usersTab.trigger('pointerdown')
+    await usersTab.trigger('pointerleave')
+
+    expect(prefetchMocks.prefetchAdminRoute).not.toHaveBeenCalled()
+    expect(prefetchMocks.cancelAdminRoutePrefetch).not.toHaveBeenCalled()
   })
 
   it('classifies mobile module switcher intent without delaying navigation', async () => {
@@ -304,13 +319,38 @@ describe('MainLayout', () => {
     await marketModuleItem.trigger('pointerdown')
     await marketModuleItem.trigger('pointerleave')
 
-    expect(prefetchMocks.prefetchAdminRoute).toHaveBeenNthCalledWith(1, '/market/products', 'app-1', 'deferred')
+    expect(prefetchMocks.prefetchAdminRoute).toHaveBeenNthCalledWith(1, '/market/products', 'app-1', 'immediate')
     expect(prefetchMocks.prefetchAdminRoute).toHaveBeenNthCalledWith(2, '/market/products', 'app-1', 'immediate')
     expect(prefetchMocks.prefetchAdminRoute).toHaveBeenNthCalledWith(3, '/market/products', 'app-1', 'immediate')
     expect(prefetchMocks.cancelAdminRoutePrefetch).toHaveBeenCalledWith('/market/products', 'app-1')
 
     await marketModuleItem.trigger('click')
     expect(routerMocks.push).toHaveBeenCalledWith('/market/products')
+  })
+
+  it('preloads sibling route components after the current module becomes idle', async () => {
+    vi.useFakeTimers()
+    await mountMainLayout()
+
+    expect(prefetchMocks.preloadAdminRouteComponents).not.toHaveBeenCalled()
+
+    vi.runOnlyPendingTimers()
+
+    expect(prefetchMocks.preloadAdminRouteComponents).toHaveBeenCalledWith([
+      '/license/cards',
+      '/license/compensations',
+      '/license/monitor'
+    ])
+  })
+
+  it('cancels an idle sibling preload when the layout unmounts', async () => {
+    vi.useFakeTimers()
+    const wrapper = await mountMainLayout()
+
+    wrapper.unmount()
+    vi.runOnlyPendingTimers()
+
+    expect(prefetchMocks.preloadAdminRouteComponents).not.toHaveBeenCalled()
   })
 
   it('opens profile dialog from profile route and returns to dashboard when closed', async () => {

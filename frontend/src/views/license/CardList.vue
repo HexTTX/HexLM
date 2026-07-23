@@ -1,5 +1,5 @@
 ﻿<script setup lang="ts">
-import { ref, computed, onMounted, watch, shallowRef, type Component } from 'vue';
+import { ref, computed, nextTick, onMounted, onUnmounted, watch, shallowRef, type Component } from 'vue';
 import { useDebounceFn } from '@vueuse/core';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -96,7 +96,9 @@ const hasAppHeaderActions = typeof document !== 'undefined' && document.getEleme
 const hasAppFilterActions = typeof document !== 'undefined' && document.getElementById('app-filter-actions') !== null;
 const managementButtonClass = 'h-8 w-full sm:w-20 shrink-0 border-primary/30 bg-primary/5 text-xs text-primary shadow-sm hover:bg-primary/10 hover:text-primary';
 const manageActionButtonClass = 'h-8 w-full justify-start text-xs';
-const cardDesktopGridClass = 'sm:grid-cols-[minmax(260px,1.45fr)_minmax(150px,0.8fr)_72px_minmax(200px,1fr)_80px]';
+const cardDesktopGridClass = 'sm:grid-cols-[minmax(260px,1.45fr)_minmax(150px,0.8fr)_minmax(160px,0.85fr)_minmax(200px,1fr)_40px]';
+const cardListRowsRef = ref<HTMLElement | null>(null);
+const cardDesktopGridStyle = ref<Record<string, string>>({});
 const dialogFieldLabelClass = 'block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100 sm:text-muted-foreground';
 const generateDialogOpen = ref(false);
 const generating = ref(false);
@@ -107,6 +109,45 @@ const generateForm = ref({
     prefix: 'HEXLM',
     expires_days: 365
 });
+
+const syncCardDesktopGrid = () => {
+    if (typeof window === 'undefined' || window.innerWidth < 1024 || !cardListRowsRef.value) {
+        cardDesktopGridStyle.value = {};
+        return;
+    }
+
+    const searchField = document.querySelector<HTMLElement>('[data-testid="list-search-field"]');
+    const filters = document.querySelector<HTMLElement>('[data-testid="list-search-filters"]');
+    const manageButton = document.querySelector<HTMLElement>('[data-testid="card-desktop-manage-button"]');
+    if (!searchField || !filters || !manageButton) return;
+
+    const listRect = cardListRowsRef.value.getBoundingClientRect();
+    const searchRect = searchField.getBoundingClientRect();
+    const filterRect = filters.getBoundingClientRect();
+    const manageRect = manageButton.getBoundingClientRect();
+    const controlsShareARow = Math.abs(searchRect.top - filterRect.top) < 2 && Math.abs(filterRect.top - manageRect.top) < 2;
+    if (!controlsShareARow || listRect.width === 0) {
+        cardDesktopGridStyle.value = {};
+        return;
+    }
+
+    const statusDivider = (searchRect.right + filterRect.left) / 2 - listRect.left;
+    const actionDivider = (filterRect.right + manageRect.left) / 2 - listRect.left;
+    const statusWidth = 72;
+    const variableWidth = statusDivider - statusWidth;
+    if (variableWidth < 380 || actionDivider <= statusDivider || listRect.right <= listRect.left + actionDivider) {
+        cardDesktopGridStyle.value = {};
+        return;
+    }
+
+    const identityWidth = Math.round(variableWidth * (1.45 / 2.25));
+    const benefitWidth = variableWidth - identityWidth;
+    const lifecycleWidth = actionDivider - statusDivider;
+    const actionsWidth = listRect.width - actionDivider;
+    cardDesktopGridStyle.value = {
+        gridTemplateColumns: `${identityWidth}px ${benefitWidth}px ${statusWidth}px ${lifecycleWidth}px ${actionsWidth}px`
+    };
+};
 
 // 管理模式
 const isManageMode = ref(false);
@@ -375,6 +416,12 @@ onMounted(async () => {
     if (!moduleDisabled.value && !applyInitialPrefetchedCards()) {
         loadCards();
     }
+    window.addEventListener('resize', syncCardDesktopGrid);
+    void nextTick(syncCardDesktopGrid);
+});
+
+onUnmounted(() => {
+    window.removeEventListener('resize', syncCardDesktopGrid);
 });
 
 // 分页
@@ -644,6 +691,10 @@ watch([cards, selectedCount], () => {
     }
 }, { immediate: true });
 
+watch(cards, () => {
+    void nextTick(syncCardDesktopGrid);
+}, { flush: 'post' });
+
 // ========== 确认弹窗 ==========
 interface ConfirmAction {
     type: 'delete' | 'expired' | 'disabled' | 'enable';
@@ -800,7 +851,7 @@ const exportCards = async () => {
     />
 
     <!-- 正常内容 -->
-    <div v-else data-testid="license-card-page" class="flex-1 overflow-y-auto p-3 md:p-4 space-y-3 md:space-y-4 animate-in fade-in duration-300 sm:grid sm:grid-cols-[minmax(260px,1.45fr)_minmax(150px,0.8fr)_72px_minmax(200px,1fr)_80px] sm:gap-y-4 sm:space-y-0">
+    <div v-else data-testid="license-card-page" class="flex-1 overflow-y-auto p-3 md:p-4 space-y-3 md:space-y-4 animate-in fade-in duration-300">
 
         <!-- 页面头部：导出和刷新 -->
         <Teleport to="#page-header-actions" defer>
@@ -971,7 +1022,6 @@ const exportCards = async () => {
             :disabled="!appStore.currentAppId"
             filter-variant="chips"
             mobile-inline-controls
-            :desktop-grid="{ search: '1 / 3', filters: '3 / 5', actions: '5 / 6' }"
         >
             <template #filters>
                 <Select :model-value="statusFilter" @update:model-value="value => statusFilter = value as CardStatusFilter">
@@ -1024,21 +1074,20 @@ const exportCards = async () => {
         </ListSearchToolbar>
 
         <!-- 加载状态 -->
-        <ListLoadingState v-if="loading" class="sm:col-span-full" />
+        <ListLoadingState v-if="loading" />
 
         <!-- 无应用时的空状态 -->
-        <ListEmptyState v-else-if="!appStore.currentAppId" :icon="AlertTriangle" message="未找到匹配的卡密，请先创建应用" compact class="sm:col-span-full" />
+        <ListEmptyState v-else-if="!appStore.currentAppId" :icon="AlertTriangle" message="未找到匹配的卡密，请先创建应用" compact />
 
         <ListErrorState
             v-else-if="loadError && cards.length === 0"
             title="卡密列表暂时不可用"
             :message="loadError"
             @retry="loadCards"
-            class="sm:col-span-full"
         />
 
         <!-- 卡密列表 -->
-        <div v-else class="space-y-4 sm:col-span-full">
+        <div v-else class="space-y-4">
             <StaleDataAlert
                 v-if="loadError"
                 title="当前显示的是上次成功加载的卡密列表"
@@ -1049,7 +1098,7 @@ const exportCards = async () => {
             <Card class="shadow-none border-muted">
             <CardContent class="p-0">
                 <ListEmptyState v-if="cards.length === 0" :icon="CreditCard" message="未找到匹配的卡密" compact />
-                <div v-else data-testid="card-list-rows" class="divide-y">
+                <div v-else ref="cardListRowsRef" data-testid="card-list-rows" class="divide-y">
                     <div v-for="card in cards" :key="card.id"
                         data-testid="license-card-row"
                         @click="handleCardRowClick(card)"
@@ -1060,7 +1109,7 @@ const exportCards = async () => {
                             !isManageMode && 'max-sm:cursor-pointer',
                             isManageMode && isCardSelected(card.id) && 'bg-primary/5 border-l-4 border-l-primary first:rounded-tl-xl last:rounded-bl-xl'
                         )">
-                        <div data-testid="card-row-grid" :class="cn('grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-3 text-sm sm:divide-x sm:divide-border/60 sm:gap-0 max-sm:items-start max-sm:gap-y-2', cardDesktopGridClass)">
+                        <div data-testid="card-row-grid" :style="cardDesktopGridStyle" :class="cn('grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-3 text-sm sm:divide-x sm:divide-border/60 sm:gap-0 max-sm:items-start max-sm:gap-y-2', cardDesktopGridClass)">
                             <div data-testid="card-desktop-identity" class="hidden min-w-0 items-center gap-2 p-3 sm:flex sm:py-[5px]">
                                 <div :class="cn('flex h-8 w-8 shrink-0 items-center justify-center rounded-md', cardStatusConfig[card.status]?.bg || 'bg-muted')">
                                     <component :is="statusIcons[card.status] || CreditCard" :class="cn('w-4 h-4', cardStatusConfig[card.status]?.color || 'text-muted-foreground')" />

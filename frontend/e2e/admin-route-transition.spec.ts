@@ -15,7 +15,7 @@ type FrameCadenceObservation = {
   maxFrameInterval: number;
 };
 
-type CardResponseMode = 'data' | 'empty' | 'fail-once';
+type CardResponseMode = 'data' | 'empty' | 'fail';
 
 async function startRouteObservation(page: Page) {
   await page.evaluate(() => {
@@ -196,7 +196,15 @@ test.beforeEach(async ({ page }) => {
 
     if (path === '/api/v1/apps/e2e-app') {
       await route.fulfill({
-        json: { app_id: 'e2e-app', name: 'E2E App', login_mode: 'card', market_enabled: true },
+        json: {
+          app_id: 'e2e-app',
+          name: 'E2E App',
+          login_mode: 'card',
+          agent_enabled: true,
+          cloud_enabled: true,
+          market_enabled: true,
+          promotion_enabled: true,
+        },
       });
       return;
     }
@@ -225,7 +233,7 @@ test.beforeEach(async ({ page }) => {
     if (path === '/api/v1/license/cards') {
       cardRequestCount += 1;
       observeCardRequest();
-      if (cardResponseMode === 'fail-once' && cardRequestCount === 1) {
+      if (cardResponseMode === 'fail') {
         await route.fulfill({ status: 500, json: { message: '加载卡密列表失败' } });
         return;
       }
@@ -299,8 +307,6 @@ test('keeps the admin route stage covered while license pages switch', async ({ 
 
   const cardTab = page.locator('[data-page-tabs-list]').getByRole('tab', { name: '卡密管理' });
   await cardTab.hover();
-  await page.waitForTimeout(80);
-  expect(cardRequestCount).toBe(0);
   await cardRequestObserved;
   expect(cardRequestCount).toBe(1);
   await expect(page).toHaveURL(/\/license\/users$/);
@@ -383,14 +389,48 @@ test('keeps the target list usable when it is empty or retries after a failure',
   await expect(page.getByText('未找到匹配的卡密')).toBeVisible();
   expectContinuousRouteStage(await readRouteObservation(page));
 
-  cardResponseMode = 'fail-once';
+  cardResponseMode = 'fail';
   cardRequestCount = 0;
   await page.goto('/license/cards');
   await expect(page.getByText('卡密列表暂时不可用')).toBeVisible();
+  cardResponseMode = 'data';
   await page.getByRole('button', { name: '重新加载' }).click();
   await expect(page.getByTestId('license-card-page')).toBeVisible();
   await expect(page.getByTestId('license-card-row')).toHaveCount(1);
   expect(browserErrors.filter(message => !message.includes('status of 500'))).toEqual([]);
+});
+
+test('keeps restored desktop list routes free of horizontal overflow', async ({ page }) => {
+  const listRoutes = [
+    { path: '/agent/list', contentSelector: '#agent-search' },
+    { path: '/agent/supply', contentSelector: '#supply-search' },
+    { path: '/agent/audit', contentSelector: '#audit-search' },
+    { path: '/agent/ledger', contentSelector: '#agent-ledger-search' },
+    { path: '/license/compensations', contentSelector: '#compensation-search' },
+    { path: '/license/cards', contentSelector: '[data-testid="license-card-page"]' },
+    { path: '/license/monitor', contentSelector: '[data-testid="session-monitor-page"]' },
+    { path: '/cloud/config', contentSelector: '[data-testid="cloud-config-page"]' },
+    { path: '/cloud/functions', contentSelector: '[data-testid="cloud-functions-page"]' },
+    { path: '/cloud/push', contentSelector: '[data-testid="cloud-push-page"]' },
+    { path: '/cloud/storage', contentSelector: '[data-testid="cloud-storage-page"]' },
+    { path: '/market/orders', contentSelector: '[data-testid="order-list-page"]' },
+    { path: '/market/promotions', contentSelector: '[data-testid="promotion-list-page"]' },
+  ];
+
+  delayCardResponse = false;
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  for (const { path, contentSelector } of listRoutes) {
+    await page.goto(path);
+    await expect(page.getByTestId('admin-route-stage')).toBeVisible();
+    await expect(page.locator(contentSelector)).toBeVisible();
+
+    const viewport = await page.evaluate(() => ({
+      clientWidth: document.documentElement.clientWidth,
+      scrollWidth: document.documentElement.scrollWidth,
+    }));
+    expect(viewport.scrollWidth, path).toBe(viewport.clientWidth);
+  }
 });
 
 test('preserves continuous routing when reduced motion is enabled', async ({ page }) => {

@@ -453,7 +453,9 @@ describe('CloudPush', () => {
 
     expect(rows).toHaveLength(messages.length)
     expect(rows[0]!.classes()).toEqual(expect.arrayContaining(['hidden', 'sm:grid', 'sm:py-0']))
-    expect(rows[0]!.classes()).toContain('sm:grid-cols-[minmax(200px,1.5fr)_minmax(110px,0.8fr)_88px_64px_64px_64px_64px_104px]')
+    expect(rows[0]!.attributes('style')).toContain(
+      'grid-template-columns: 503.6px 312.4px 88px 52px 52px 52px 52px 87px;'
+    )
     expect(rows[0]!.get('[data-testid="cloud-push-desktop-actions"]').classes()).toContain('border-l')
     expect(rows[0]!.get('[data-testid="cloud-push-desktop-target"]').text()).toContain('全体用户')
     expect(rows[0]!.get('[data-testid="cloud-push-desktop-status"]').text()).toContain('已发送')

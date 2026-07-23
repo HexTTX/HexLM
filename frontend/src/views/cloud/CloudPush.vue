@@ -1,6 +1,6 @@
 ﻿<script setup lang="ts">
 import { useRouter } from 'vue-router';
-import { computed, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button, TooltipButton } from '@/components/ui/button';
@@ -108,6 +108,12 @@ const goNotifyConfig = () => router.push('/cloud/push/settings');
 const statusFilter = ref<PushStatusFilter>('all');
 const expandedMobileMessageId = ref<string | null>(null);
 const expandedDesktopMessageId = ref<string | null>(null);
+const cloudPushDesktopGridContainerRef = ref<HTMLElement | null>(null);
+const cloudPushDesktopGridStyle = ref<Record<string, string>>({});
+const cloudPushDesktopBreakpoint = 640;
+let cloudPushDesktopGridObserver: ResizeObserver | null = null;
+let cloudPushDesktopGridObservedTargets: HTMLElement[] = [];
+let cloudPushDesktopGridFrame: number | null = null;
 
 const statusOptions: Array<{ v: PushStatusFilter; l: string }> = [
     { v: 'all', l: '全部' },
@@ -251,6 +257,75 @@ const filteredMessages = computed(() => {
 
 const toggleDesktopMessage = (messageId: string) => {
     expandedDesktopMessageId.value = expandedDesktopMessageId.value === messageId ? null : messageId;
+};
+
+const syncCloudPushDesktopGrid = () => {
+    if (typeof window === 'undefined' || window.innerWidth < cloudPushDesktopBreakpoint || !cloudPushDesktopGridContainerRef.value) {
+        cloudPushDesktopGridStyle.value = {};
+        return;
+    }
+
+    const searchField = document.querySelector<HTMLElement>('[data-testid="list-search-field"]');
+    const filters = document.querySelector<HTMLElement>('[data-testid="list-search-filters"]');
+    const configButton = document.querySelector<HTMLElement>('[data-testid="cloud-push-config-button"]');
+    if (!searchField || !filters || !configButton) return;
+
+    const listRect = cloudPushDesktopGridContainerRef.value.getBoundingClientRect();
+    const searchRect = searchField.getBoundingClientRect();
+    const filterRect = filters.getBoundingClientRect();
+    const configRect = configButton.getBoundingClientRect();
+    if (Math.abs(searchRect.top - filterRect.top) >= 2 || Math.abs(filterRect.top - configRect.top) >= 2 || listRect.width === 0) return;
+
+    const statsDivider = (searchRect.right + filterRect.left) / 2 - listRect.left;
+    const actionDivider = (filterRect.right + configRect.left) / 2 - listRect.left;
+    const compactInformationWidth = 200;
+    const compactStatusWidth = 88;
+    const compactTargetWidth = 110;
+    const compactColumnsWidth = compactInformationWidth + compactStatusWidth + compactTargetWidth;
+    const remainingWidth = statsDivider - compactColumnsWidth;
+    const actionsWidth = listRect.width - actionDivider;
+    const statWidth = (actionDivider - statsDivider) / 4;
+    if (remainingWidth < -40 || statWidth < 48 || actionsWidth < 80) return;
+
+    const distributableWidth = Math.max(remainingWidth, 0);
+    const informationWidth = remainingWidth < 0 ? compactInformationWidth + remainingWidth : compactInformationWidth + distributableWidth * 0.6;
+    const statusWidth = compactStatusWidth;
+    const targetWidth = compactTargetWidth + distributableWidth * 0.4;
+    const gridWidth = (value: number) => Math.round(value * 100) / 100;
+    cloudPushDesktopGridStyle.value = {
+        gridTemplateColumns: `${gridWidth(informationWidth)}px ${gridWidth(targetWidth)}px ${gridWidth(statusWidth)}px ${gridWidth(statWidth)}px ${gridWidth(statWidth)}px ${gridWidth(statWidth)}px ${gridWidth(statWidth)}px ${gridWidth(actionsWidth)}px`
+    };
+};
+
+const scheduleCloudPushDesktopGridSync = () => {
+    if (typeof window === 'undefined' || cloudPushDesktopGridFrame !== null) return;
+    cloudPushDesktopGridFrame = window.requestAnimationFrame(() => {
+        cloudPushDesktopGridFrame = null;
+        syncCloudPushDesktopGrid();
+    });
+};
+
+const observeCloudPushDesktopGrid = () => {
+    if (typeof window === 'undefined' || window.innerWidth < cloudPushDesktopBreakpoint || typeof ResizeObserver === 'undefined' || !cloudPushDesktopGridContainerRef.value) return;
+    const searchField = document.querySelector<HTMLElement>('[data-testid="list-search-field"]');
+    const filters = document.querySelector<HTMLElement>('[data-testid="list-search-filters"]');
+    const configButton = document.querySelector<HTMLElement>('[data-testid="cloud-push-config-button"]');
+    if (!searchField || !filters || !configButton) return;
+    const targets = [cloudPushDesktopGridContainerRef.value, searchField, filters, configButton];
+    if (cloudPushDesktopGridObserver && targets.every(target => cloudPushDesktopGridObservedTargets.includes(target))) return;
+    cloudPushDesktopGridObserver?.disconnect();
+    cloudPushDesktopGridObservedTargets = targets;
+    cloudPushDesktopGridObserver = new ResizeObserver(() => {
+        syncCloudPushDesktopGrid();
+        scheduleCloudPushDesktopGridSync();
+    });
+    targets.forEach(target => cloudPushDesktopGridObserver?.observe(target));
+};
+
+const syncAndObserveCloudPushDesktopGrid = () => {
+    observeCloudPushDesktopGrid();
+    syncCloudPushDesktopGrid();
+    scheduleCloudPushDesktopGridSync();
 };
 
 const dataPlaceholder = computed(() =>
@@ -428,9 +503,29 @@ watch(() => appStore.currentAppId, () => {
     checkModuleStatus();
     loadMessages();
 });
+watch(messages, () => {
+    void nextTick(syncAndObserveCloudPushDesktopGrid);
+}, { flush: 'post' });
+watch([moduleLoading, moduleDisabled], ([isLoading, isDisabled]) => {
+    if (!isLoading && !isDisabled) {
+        void nextTick(syncAndObserveCloudPushDesktopGrid);
+    }
+});
 onMounted(() => {
     checkModuleStatus();
     loadMessages();
+    window.addEventListener('resize', syncAndObserveCloudPushDesktopGrid);
+    void nextTick(syncAndObserveCloudPushDesktopGrid);
+});
+onUnmounted(() => {
+    window.removeEventListener('resize', syncAndObserveCloudPushDesktopGrid);
+    cloudPushDesktopGridObserver?.disconnect();
+    cloudPushDesktopGridObserver = null;
+    cloudPushDesktopGridObservedTargets = [];
+    if (cloudPushDesktopGridFrame !== null) {
+        window.cancelAnimationFrame(cloudPushDesktopGridFrame);
+        cloudPushDesktopGridFrame = null;
+    }
 });
 </script>
 
@@ -494,16 +589,14 @@ onMounted(() => {
 
 
         <!-- 搜索和筛选 -->
-        <div class="sm:grid sm:grid-cols-[minmax(200px,1.5fr)_minmax(110px,0.8fr)_88px_64px_64px_64px_64px_104px]">
-            <ListSearchToolbar
-                v-model="searchQuery"
-                search-id="push-search"
-                search-label="搜索推送"
-                search-placeholder="搜索推送标题或内容..."
-                :disabled="!appStore.currentAppId"
-                mobile-inline-controls
-                :desktop-grid="{ search: '1 / 4', filters: '4 / 8', actions: '8 / 9' }"
-            >
+        <ListSearchToolbar
+            v-model="searchQuery"
+            search-id="push-search"
+            search-label="搜索推送"
+            search-placeholder="搜索推送标题或内容..."
+            :disabled="!appStore.currentAppId"
+            mobile-inline-controls
+        >
             <template #filters>
                 <Select :model-value="statusFilter" @update:model-value="value => statusFilter = value as PushStatusFilter">
                     <SelectTrigger
@@ -530,8 +623,7 @@ onMounted(() => {
                 <Button data-testid="cloud-push-config-button" variant="outline" size="sm" class="h-8 text-xs" @click="goNotifyConfig"><Settings2 class="w-3.5 h-3.5 mr-1.5" /> 配置
                 </Button>
             </template>
-            </ListSearchToolbar>
-        </div>
+        </ListSearchToolbar>
 
         <ListLoadingState v-if="loading" />
 
@@ -726,13 +818,14 @@ onMounted(() => {
 
             <Card class="hidden border-muted shadow-none sm:block">
                 <CardContent class="p-0">
-                    <div data-testid="cloud-push-desktop-grid-container" class="divide-y">
+                    <div ref="cloudPushDesktopGridContainerRef" data-testid="cloud-push-desktop-grid-container" class="divide-y">
                         <div
                             v-for="msg in filteredMessages"
                             :key="msg.id"
                             data-testid="cloud-push-desktop-row"
+                            :style="cloudPushDesktopGridStyle"
                             :aria-expanded="expandedDesktopMessageId === msg.id"
-                            :class="cn('group hidden cursor-pointer items-center transition-colors hover:bg-muted/30 sm:grid sm:grid-cols-[minmax(200px,1.5fr)_minmax(110px,0.8fr)_88px_64px_64px_64px_64px_104px] sm:py-0', msg.status === 'failed' && 'bg-destructive/[0.02]')"
+                            :class="cn('group hidden cursor-pointer items-center transition-colors hover:bg-muted/30 sm:grid sm:py-0', msg.status === 'failed' && 'bg-destructive/[0.02]')"
                             @click="toggleDesktopMessage(msg.id)"
                         >
                             <div class="min-w-0 px-3 py-2">
@@ -766,7 +859,7 @@ onMounted(() => {
                                 </DropdownMenu>
                                 <TooltipButton :label="expandedDesktopMessageId === msg.id ? '收起详情' : '展开详情'" variant="ghost" size="icon" class="h-8 w-8" @click="toggleDesktopMessage(msg.id)"><ChevronDown :class="cn('h-4 w-4 transition-transform', expandedDesktopMessageId === msg.id && 'rotate-180')" /></TooltipButton>
                             </div>
-                            <div v-if="expandedDesktopMessageId === msg.id" data-testid="cloud-push-desktop-details" class="col-span-full grid border-t border-border/60 bg-muted/10 py-2 text-xs text-muted-foreground sm:grid-cols-[minmax(200px,1.5fr)_minmax(110px,0.8fr)_88px_64px_64px_64px_64px_104px]">
+                            <div v-if="expandedDesktopMessageId === msg.id" data-testid="cloud-push-desktop-details" :style="cloudPushDesktopGridStyle" class="col-span-full grid border-t border-border/60 bg-muted/10 py-2 text-xs text-muted-foreground">
                                 <p class="min-w-0 truncate px-3" :title="msg.id"><span class="mr-1 text-muted-foreground/70">推送 ID</span>{{ msg.id }}</p>
                                 <p data-testid="cloud-push-desktop-created-at" class="min-w-0 truncate px-2 text-center text-[10px]"><span class="mr-1 text-muted-foreground/70">创建时间</span>{{ formatDateTime(msg.created_at) }}</p>
                                 <div aria-hidden="true" />

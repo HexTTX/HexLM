@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref, watch, type Component } from 'vue';
+import { nextTick, onMounted, onUnmounted, ref, watch, type Component } from 'vue';
 import { useDebounceFn } from '@vueuse/core';
 import { Button, TooltipButton } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -129,6 +129,7 @@ const loadRecords = async (refresh = false) => {
     } finally {
         loading.value = false;
         isRefreshing.value = false;
+        void nextTick(syncAndObserveLedgerDesktopGrid);
     }
 };
 
@@ -196,10 +197,86 @@ const toggleDesktopLedger = (record: AgentLedgerRecord) => {
     const recordId = desktopLedgerId(record);
     expandedDesktopLedgerId.value = expandedDesktopLedgerId.value === recordId ? null : recordId;
 };
+const ledgerDesktopGridStyle = ref<Record<string, string>>({});
+const ledgerDesktopBreakpoint = 640;
+let ledgerDesktopGridObserver: ResizeObserver | null = null;
+let ledgerDesktopGridObservedTargets: HTMLElement[] = [];
+let ledgerDesktopGridFrame: number | null = null;
+
+const syncLedgerDesktopGrid = () => {
+    if (typeof window === 'undefined' || window.innerWidth < ledgerDesktopBreakpoint) {
+        if (Object.keys(ledgerDesktopGridStyle.value).length > 0) {
+            ledgerDesktopGridStyle.value = {};
+        }
+        return;
+    }
+
+    const searchField = document.querySelector<HTMLElement>('[data-testid="list-search-field"]');
+    const filters = document.querySelector<HTMLElement>('[data-testid="list-search-filters"]');
+    const firstDesktopRow = document.querySelector<HTMLElement>('[data-testid="agent-ledger-desktop-row"]');
+    if (!searchField || !filters || !firstDesktopRow) return;
+
+    const contentRect = firstDesktopRow.getBoundingClientRect();
+    const searchRect = searchField.getBoundingClientRect();
+    const filterRect = filters.getBoundingClientRect();
+    if (Math.abs(searchRect.top - filterRect.top) >= 2 || contentRect.width === 0) return;
+
+    const typeDivider = (searchRect.right + filterRect.left) / 2 - contentRect.left;
+    const beforeMoneyWidth = 110;
+    const moneyChangeWidth = 104;
+    const afterMoneyWidth = 104;
+    const typeWidth = 96;
+    const flexibleWidth = typeDivider - beforeMoneyWidth - moneyChangeWidth - afterMoneyWidth;
+    const timeWidth = contentRect.width - typeDivider - typeWidth;
+    if (flexibleWidth < 360 || timeWidth < 148) return;
+
+    const roundWidth = (width: number) => Math.round(width * 100) / 100;
+    const gridTemplateColumns = `${roundWidth(flexibleWidth * 1.35 / 2.5)}px ${roundWidth(flexibleWidth * 1.15 / 2.5)}px ${beforeMoneyWidth}px ${moneyChangeWidth}px ${afterMoneyWidth}px ${typeWidth}px ${timeWidth}px`;
+    if (ledgerDesktopGridStyle.value.gridTemplateColumns !== gridTemplateColumns) {
+        ledgerDesktopGridStyle.value = { gridTemplateColumns };
+    }
+};
+
+const scheduleLedgerDesktopGridSync = () => {
+    if (typeof window === 'undefined' || ledgerDesktopGridFrame !== null) return;
+    ledgerDesktopGridFrame = window.requestAnimationFrame(() => {
+        ledgerDesktopGridFrame = null;
+        syncLedgerDesktopGrid();
+    });
+};
+
+const syncAndObserveLedgerDesktopGrid = () => {
+    if (typeof window === 'undefined' || window.innerWidth < ledgerDesktopBreakpoint) return;
+    const searchField = document.querySelector<HTMLElement>('[data-testid="list-search-field"]');
+    const filters = document.querySelector<HTMLElement>('[data-testid="list-search-filters"]');
+    if (!searchField || !filters) return;
+
+    syncLedgerDesktopGrid();
+    scheduleLedgerDesktopGridSync();
+    if (typeof ResizeObserver === 'undefined') return;
+
+    const firstDesktopRow = document.querySelector<HTMLElement>('[data-testid="agent-ledger-desktop-row"]');
+    if (!firstDesktopRow) return;
+    const targets = [firstDesktopRow, searchField, filters];
+    if (!ledgerDesktopGridObserver || !targets.every(target => ledgerDesktopGridObservedTargets.includes(target))) {
+        ledgerDesktopGridObserver?.disconnect();
+        ledgerDesktopGridObservedTargets = targets;
+        ledgerDesktopGridObserver = new ResizeObserver(() => {
+            syncLedgerDesktopGrid();
+            scheduleLedgerDesktopGridSync();
+        });
+        targets.forEach(target => ledgerDesktopGridObserver?.observe(target));
+    }
+};
+
 watch(() => appStore.currentAppId, async () => {
     await checkModuleStatus();
     loadRecords();
 });
+
+watch(records, () => {
+    void nextTick(syncAndObserveLedgerDesktopGrid);
+}, { flush: 'post' });
 
 const debouncedLoadRecords = useDebounceFn(() => {
     loadRecords();
@@ -212,6 +289,19 @@ watch([searchQuery, typeFilter], () => {
 onMounted(async () => {
     await checkModuleStatus();
     loadRecords();
+    window.addEventListener('resize', syncAndObserveLedgerDesktopGrid);
+    void nextTick(syncAndObserveLedgerDesktopGrid);
+});
+
+onUnmounted(() => {
+    window.removeEventListener('resize', syncAndObserveLedgerDesktopGrid);
+    ledgerDesktopGridObserver?.disconnect();
+    ledgerDesktopGridObserver = null;
+    ledgerDesktopGridObservedTargets = [];
+    if (ledgerDesktopGridFrame !== null) {
+        window.cancelAnimationFrame(ledgerDesktopGridFrame);
+        ledgerDesktopGridFrame = null;
+    }
 });
 
 </script>
@@ -257,16 +347,14 @@ onMounted(async () => {
             </TooltipButton>
         </Teleport>
 
-        <div class="sm:grid sm:grid-cols-[minmax(0,1.35fr)_minmax(0,1.15fr)_110px_104px_104px_96px_148px]">
-            <ListSearchToolbar
-                v-model="searchQuery"
-                search-id="agent-ledger-search"
-                search-label="搜索代理流水"
-                search-placeholder="搜索代理商、流水号、备注..."
-                :disabled="!appStore.currentAppId"
-                mobile-inline-controls
-                :desktop-grid="{ search: '1 / 4', filters: '4 / 8' }"
-            >
+        <ListSearchToolbar
+            v-model="searchQuery"
+            search-id="agent-ledger-search"
+            search-label="搜索代理流水"
+            search-placeholder="搜索代理商、流水号、备注..."
+            :disabled="!appStore.currentAppId"
+            mobile-inline-controls
+        >
             <template #filters>
                 <Select :model-value="typeFilter" @update:model-value="value => typeFilter = value as LedgerTypeFilter">
                     <SelectTrigger
@@ -292,8 +380,7 @@ onMounted(async () => {
                     {{ opt.l }}
                 </button>
             </template>
-            </ListSearchToolbar>
-        </div>
+        </ListSearchToolbar>
 
         <StaleDataAlert
             v-if="loadError && records.length > 0"
@@ -308,7 +395,7 @@ onMounted(async () => {
         <div v-else-if="!loading && !loadError" class="py-12 text-center text-sm text-muted-foreground sm:hidden">暂无代理流水<br /><span class="text-xs">当前筛选条件下没有代理商资金变动记录</span></div>
         <div v-if="records.length > 0" class="hidden overflow-hidden rounded-lg border border-border bg-card sm:block">
             <div class="divide-y">
-                <div v-for="record in records" :key="desktopLedgerId(record)" data-testid="agent-ledger-desktop-row" :aria-expanded="expandedDesktopLedgerId === desktopLedgerId(record)" class="hidden cursor-pointer items-center transition-colors hover:bg-muted/30 sm:grid sm:grid-cols-[minmax(0,1.35fr)_minmax(0,1.15fr)_110px_104px_104px_96px_148px] sm:py-0" @click="toggleDesktopLedger(record)">
+                <div v-for="record in records" :key="desktopLedgerId(record)" data-testid="agent-ledger-desktop-row" :data-grid-template="ledgerDesktopGridStyle.gridTemplateColumns || ''" :aria-expanded="expandedDesktopLedgerId === desktopLedgerId(record)" class="hidden cursor-pointer items-center transition-colors hover:bg-muted/30 sm:grid sm:grid-cols-[minmax(0,1.35fr)_minmax(0,1.15fr)_110px_104px_104px_96px_148px] sm:py-0" :style="ledgerDesktopGridStyle" @click="toggleDesktopLedger(record)">
                     <div class="min-w-0 px-3 py-2"><UserIdentity :seed="record.license_user_id" kind="agent" :name="record.username" :id-text="record.license_user_id" /></div>
                     <div class="min-w-0 border-l border-border/60 px-3 py-2 text-sm text-muted-foreground"><p class="truncate">{{ relatedLabel(record) }}</p></div>
                     <div class="border-l border-border/60 px-2 py-2 text-center text-sm tabular-nums text-muted-foreground">{{ formatMoney(record.before_money) }}</div>
@@ -316,7 +403,7 @@ onMounted(async () => {
                     <div class="border-l border-border/60 px-2 py-2 text-center text-sm font-medium tabular-nums">{{ formatMoney(record.after_money) }}</div>
                     <div class="min-w-0 border-l border-border/60 px-2 py-2 text-center"><p class="truncate text-sm font-medium">{{ typeConfig[record.type]?.label || record.type }}</p><p class="mt-0.5 truncate text-[10px] text-muted-foreground">流水类型</p></div>
                     <div class="border-l border-border/60 py-2 pl-2 pr-3 text-right text-xs text-muted-foreground">{{ formatDateTime(record.created_at) }}</div>
-                    <div v-if="expandedDesktopLedgerId === desktopLedgerId(record)" data-testid="agent-ledger-desktop-details" class="col-span-full hidden border-t border-border/60 bg-muted/10 py-2 text-xs text-muted-foreground sm:grid sm:grid-cols-[minmax(0,1.35fr)_minmax(0,1.15fr)_110px_104px_104px_96px_148px]"><p class="col-span-2 min-w-0 truncate px-3"><span class="mr-1 text-muted-foreground/70">备注</span>{{ record.remark || '-' }}</p><div aria-hidden="true" /><div aria-hidden="true" /><div aria-hidden="true" /><div aria-hidden="true" /><div aria-hidden="true" /></div>
+                    <div v-if="expandedDesktopLedgerId === desktopLedgerId(record)" data-testid="agent-ledger-desktop-details" class="col-span-full hidden border-t border-border/60 bg-muted/10 py-2 text-xs text-muted-foreground sm:grid sm:grid-cols-[minmax(0,1.35fr)_minmax(0,1.15fr)_110px_104px_104px_96px_148px]" :style="ledgerDesktopGridStyle"><p class="col-span-2 min-w-0 truncate px-3"><span class="mr-1 text-muted-foreground/70">备注</span>{{ record.remark || '-' }}</p><div aria-hidden="true" /><div aria-hidden="true" /><div aria-hidden="true" /><div aria-hidden="true" /><div aria-hidden="true" /></div>
                 </div>
             </div>
         </div>

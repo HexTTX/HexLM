@@ -49,6 +49,10 @@ function preloadComponent(path: string) {
   });
 }
 
+export function preloadAdminRouteComponents(paths: string[]): void {
+  paths.forEach(preloadComponent);
+}
+
 async function fetchDefaultList(path: string, appId: string, signal: AbortSignal) {
   const response = await api.get<PagedResponse>(path, {
     params: { ...DEFAULT_LIST_PARAMS, app_id: appId },

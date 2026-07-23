@@ -1,5 +1,5 @@
 ﻿<script setup lang="ts">
-import { ref, computed, onMounted, watch } from 'vue';
+import { ref, computed, nextTick, onMounted, onUnmounted, onUpdated, watch } from 'vue';
 import { useDebounceFn } from '@vueuse/core';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -99,6 +99,7 @@ const loadAgents = async (refresh = false) => {
     } finally {
         loading.value = false;
         isRefreshing.value = false;
+        void nextTick(syncAndObserveAgentDesktopGrid);
     }
 };
 
@@ -115,6 +116,23 @@ onMounted(async () => {
     await checkModuleStatus();
     appStore.fetchApps();
     loadAgents();
+    window.addEventListener('resize', syncAndObserveAgentDesktopGrid);
+    void nextTick(syncAndObserveAgentDesktopGrid);
+});
+
+onUnmounted(() => {
+    window.removeEventListener('resize', syncAndObserveAgentDesktopGrid);
+    agentDesktopGridObserver?.disconnect();
+    agentDesktopGridObserver = null;
+    agentDesktopGridObservedTargets = [];
+    if (agentDesktopGridFrame !== null) {
+        window.cancelAnimationFrame(agentDesktopGridFrame);
+        agentDesktopGridFrame = null;
+    }
+});
+
+onUpdated(() => {
+    syncAndObserveAgentDesktopGrid();
 });
 
 // 监听应用切换
@@ -134,6 +152,10 @@ watch([statusFilter, searchQuery], () => {
 
 const filteredAgents = computed(() => agents.value);
 
+watch(agents, () => {
+    void nextTick(syncAndObserveAgentDesktopGrid);
+}, { flush: 'post' });
+
 // 编辑弹窗
 const editDialogOpen = ref(false);
 const detailDialogOpen = ref(false);
@@ -142,11 +164,80 @@ const editingAgent = ref<Partial<Agent> & { password?: string }>({});
 const viewingAgent = ref<Agent | null>(null);
 const saving = ref(false);
 const expandedDesktopAgentId = ref<string | null>(null);
+const agentDesktopGridStyle = ref<Record<string, string>>({});
+const agentDesktopBreakpoint = 640;
+let agentDesktopGridObserver: ResizeObserver | null = null;
+let agentDesktopGridObservedTargets: HTMLElement[] = [];
+let agentDesktopGridFrame: number | null = null;
 
 const toggleDesktopAgent = (agentId: string) => {
     expandedDesktopAgentId.value = expandedDesktopAgentId.value === agentId ? null : agentId;
 };
 
+
+const syncAgentDesktopGrid = () => {
+    if (typeof window === 'undefined' || window.innerWidth < agentDesktopBreakpoint) {
+        agentDesktopGridStyle.value = {};
+        return;
+    }
+
+    const searchField = document.querySelector<HTMLElement>('[data-testid="list-search-field"]');
+    const filters = document.querySelector<HTMLElement>('[data-testid="list-search-filters"]');
+    const firstDesktopRow = document.querySelector<HTMLElement>('[data-testid="agent-desktop-row"]');
+    if (!searchField || !filters || !firstDesktopRow) return;
+
+    const contentRect = firstDesktopRow.getBoundingClientRect();
+    const searchRect = searchField.getBoundingClientRect();
+    const filterRect = filters.getBoundingClientRect();
+    if (Math.abs(searchRect.top - filterRect.top) >= 2 || contentRect.width === 0) return;
+
+    const balanceDivider = (searchRect.right + filterRect.left) / 2 - contentRect.left;
+    const levelWidth = 72;
+    const discountWidth = 76;
+    const commissionWidth = 76;
+    const balanceWidth = 104;
+    const statusWidth = 76;
+    const primaryWidth = balanceDivider - levelWidth - discountWidth - commissionWidth;
+    const actionsWidth = contentRect.width - balanceDivider - balanceWidth - statusWidth;
+    if (primaryWidth < 180 || actionsWidth < 56) return;
+
+    const roundWidth = (width: number) => Math.round(width * 100) / 100;
+    agentDesktopGridStyle.value = {
+        gridTemplateColumns: `${roundWidth(primaryWidth)}px ${levelWidth}px ${discountWidth}px ${commissionWidth}px ${balanceWidth}px ${statusWidth}px ${roundWidth(actionsWidth)}px`
+    };
+};
+
+const scheduleAgentDesktopGridSync = () => {
+    if (typeof window === 'undefined' || agentDesktopGridFrame !== null) return;
+    agentDesktopGridFrame = window.requestAnimationFrame(() => {
+        agentDesktopGridFrame = null;
+        syncAgentDesktopGrid();
+    });
+};
+
+const syncAndObserveAgentDesktopGrid = () => {
+    if (typeof window === 'undefined' || window.innerWidth < agentDesktopBreakpoint) return;
+    const searchField = document.querySelector<HTMLElement>('[data-testid="list-search-field"]');
+    const filters = document.querySelector<HTMLElement>('[data-testid="list-search-filters"]');
+    if (!searchField || !filters) return;
+
+    syncAgentDesktopGrid();
+    scheduleAgentDesktopGridSync();
+    if (typeof ResizeObserver === 'undefined') return;
+
+    const firstDesktopRow = document.querySelector<HTMLElement>('[data-testid="agent-desktop-row"]');
+    if (!firstDesktopRow) return;
+    const targets = [firstDesktopRow, searchField, filters];
+    if (!agentDesktopGridObserver || !targets.every(target => agentDesktopGridObservedTargets.includes(target))) {
+        agentDesktopGridObserver?.disconnect();
+        agentDesktopGridObservedTargets = targets;
+        agentDesktopGridObserver = new ResizeObserver(() => {
+            syncAgentDesktopGrid();
+            scheduleAgentDesktopGridSync();
+        });
+        targets.forEach(target => agentDesktopGridObserver?.observe(target));
+    }
+};
 
 const openEditDialog = (agent?: Agent) => {
     if (agent) {
@@ -340,16 +431,14 @@ const showHelp = () => {
         </Teleport>
 
         <!-- 搜索和筛选 -->
-        <div class="sm:grid sm:grid-cols-[minmax(0,1.65fr)_72px_76px_76px_104px_76px_94px]">
-            <ListSearchToolbar
-                v-model="searchQuery"
-                search-id="agent-search"
-                search-label="搜索代理商"
-                search-placeholder="搜索代理商名称或联系人..."
-                :disabled="!appStore.currentAppId"
-                mobile-inline-controls
-                :desktop-grid="{ search: '1 / 5', filters: '5 / 8' }"
-            >
+        <ListSearchToolbar
+            v-model="searchQuery"
+            search-id="agent-search"
+            search-label="搜索代理商"
+            search-placeholder="搜索代理商名称或联系人..."
+            :disabled="!appStore.currentAppId"
+            mobile-inline-controls
+        >
             <template #filters>
                 <Select :model-value="statusFilter" @update:model-value="value => statusFilter = value as AgentStatusFilter">
                     <SelectTrigger
@@ -372,8 +461,7 @@ const showHelp = () => {
                     {{ opt.l }}
                 </button>
             </template>
-            </ListSearchToolbar>
-        </div>
+        </ListSearchToolbar>
 
         <!-- 加载状态 -->
         <ListLoadingState v-if="loading" />
@@ -466,8 +554,10 @@ const showHelp = () => {
                             v-for="agent in filteredAgents"
                             :key="agent.id"
                             data-testid="agent-desktop-row"
+                            :data-grid-template="agentDesktopGridStyle.gridTemplateColumns || ''"
                             :aria-expanded="expandedDesktopAgentId === agent.id"
                             :class="cn('group hidden cursor-pointer items-center transition-colors hover:bg-muted/30 sm:grid sm:grid-cols-[minmax(0,1.65fr)_72px_76px_76px_104px_76px_94px] sm:py-0', agent.status === 'inactive' && 'opacity-60')"
+                            :style="agentDesktopGridStyle"
                             @click="toggleDesktopAgent(agent.id)"
                         >
                             <div class="min-w-0 px-3 py-2">
@@ -497,7 +587,7 @@ const showHelp = () => {
                                     </DropdownMenuContent>
                                 </DropdownMenu>
                             </div>
-                            <div v-if="expandedDesktopAgentId === agent.id" data-testid="agent-desktop-details" class="col-span-full hidden border-t border-border/60 bg-muted/10 py-2 text-xs text-muted-foreground sm:grid sm:grid-cols-[minmax(0,1.65fr)_72px_76px_76px_104px_76px_94px]">
+                            <div v-if="expandedDesktopAgentId === agent.id" data-testid="agent-desktop-details" class="col-span-full hidden border-t border-border/60 bg-muted/10 py-2 text-xs text-muted-foreground sm:grid sm:grid-cols-[minmax(0,1.65fr)_72px_76px_76px_104px_76px_94px]" :style="agentDesktopGridStyle">
                                 <p class="min-w-0 truncate px-3"><span class="mr-1 text-muted-foreground/70">账号</span>{{ agent.username || '-' }}</p>
                                 <p class="min-w-0 truncate px-1 text-center"><span class="mr-1 text-muted-foreground/70">应用</span>{{ agent.authorized_apps?.length || 0 }}</p>
                                 <p class="min-w-0 truncate px-1 text-center"><span class="mr-1 text-muted-foreground/70">订单</span>{{ agent.total_orders || 0 }}</p>

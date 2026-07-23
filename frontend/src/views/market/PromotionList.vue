@@ -1,5 +1,5 @@
 ﻿<script setup lang="ts">
-import { ref, computed, watch, onMounted, type Component } from 'vue';
+import { ref, computed, nextTick, watch, onMounted, onUnmounted, type Component } from 'vue';
 import { useDebounceFn } from '@vueuse/core';
 import api from '@/lib/axios';
 import { useAppStore } from '@/stores/app';
@@ -81,6 +81,12 @@ type QueryParams = Record<string, QueryParamValue>;
 
 const statusFilter = ref<PromotionStatusFilter>('all');
 const expandedMobilePromotionId = ref<string | null>(null);
+const promotionDesktopGridContainerRef = ref<HTMLElement | null>(null);
+const promotionDesktopGridStyle = ref<Record<string, string>>({});
+const promotionDesktopBreakpoint = 640;
+let promotionDesktopGridObserver: ResizeObserver | null = null;
+let promotionDesktopGridObservedTargets: HTMLElement[] = [];
+let promotionDesktopGridFrame: number | null = null;
 
 const toggleMobilePromotion = (promotionId: string) => {
     expandedMobilePromotionId.value = expandedMobilePromotionId.value === promotionId ? null : promotionId;
@@ -110,6 +116,76 @@ const statusConfig: Record<PromotionStatus, { label: string; color: string; bg: 
 };
 
 const filteredPromotions = computed(() => promotions.value);
+
+const syncPromotionDesktopGrid = () => {
+    if (typeof window === 'undefined' || window.innerWidth < promotionDesktopBreakpoint || !promotionDesktopGridContainerRef.value) {
+        promotionDesktopGridStyle.value = {};
+        return;
+    }
+
+    const searchField = document.querySelector<HTMLElement>('[data-testid="list-search-field"]');
+    const filters = document.querySelector<HTMLElement>('[data-testid="list-search-filters"]');
+    if (!searchField || !filters) return;
+
+    const listRect = promotionDesktopGridContainerRef.value.getBoundingClientRect();
+    const firstDesktopCard = promotionDesktopGridContainerRef.value.querySelector<HTMLElement>('[data-testid="promotion-desktop-card"]');
+    const gridRect = firstDesktopCard?.getBoundingClientRect();
+    const searchRect = searchField.getBoundingClientRect();
+    const filterRect = filters.getBoundingClientRect();
+    const controlsShareARow = Math.abs(searchRect.top - filterRect.top) < 2;
+    const contentRect = gridRect && gridRect.width > 0 ? gridRect : listRect;
+    if (!controlsShareARow || contentRect.width === 0) return;
+
+    const amountDivider = (searchRect.right + filterRect.left) / 2 - contentRect.left;
+    const typeWidth = 72;
+    const ruleWidth = 150;
+    const periodWidth = 155;
+    const usageWidth = 84;
+    const amountWidth = 104;
+    const statusWidth = 76;
+    const primaryWidth = amountDivider - typeWidth - ruleWidth - periodWidth - usageWidth;
+    const actionsWidth = contentRect.width - amountDivider - amountWidth - statusWidth;
+    if (primaryWidth < 180 || actionsWidth < 96) return;
+
+    const roundWidth = (width: number) => Math.round(width * 100) / 100;
+    promotionDesktopGridStyle.value = {
+        gridTemplateColumns: `${roundWidth(primaryWidth)}px ${typeWidth}px ${ruleWidth}px ${periodWidth}px ${usageWidth}px ${amountWidth}px ${statusWidth}px ${roundWidth(actionsWidth)}px`
+    };
+};
+
+const schedulePromotionDesktopGridSync = () => {
+    if (typeof window === 'undefined' || promotionDesktopGridFrame !== null) return;
+
+    promotionDesktopGridFrame = window.requestAnimationFrame(() => {
+        promotionDesktopGridFrame = null;
+        syncPromotionDesktopGrid();
+    });
+};
+
+const observePromotionDesktopGrid = () => {
+    if (typeof window === 'undefined' || window.innerWidth < promotionDesktopBreakpoint || typeof ResizeObserver === 'undefined' || !promotionDesktopGridContainerRef.value) return;
+
+    const searchField = document.querySelector<HTMLElement>('[data-testid="list-search-field"]');
+    const filters = document.querySelector<HTMLElement>('[data-testid="list-search-filters"]');
+    if (!searchField || !filters) return;
+
+    const targets = [promotionDesktopGridContainerRef.value, searchField, filters];
+    if (promotionDesktopGridObserver && targets.every(target => promotionDesktopGridObservedTargets.includes(target))) return;
+
+    promotionDesktopGridObserver?.disconnect();
+    promotionDesktopGridObservedTargets = targets;
+    promotionDesktopGridObserver = new ResizeObserver(() => {
+        syncPromotionDesktopGrid();
+        schedulePromotionDesktopGridSync();
+    });
+    targets.forEach(target => promotionDesktopGridObserver?.observe(target));
+};
+
+const syncAndObservePromotionDesktopGrid = () => {
+    observePromotionDesktopGrid();
+    syncPromotionDesktopGrid();
+    schedulePromotionDesktopGridSync();
+};
 
 const sortPromotions = (items: Promotion[]) => {
     return [...items].sort((left, right) => {
@@ -259,9 +335,32 @@ watch([statusFilter, searchQuery], () => {
     debouncedLoadPromotions();
 });
 
+watch(promotions, () => {
+    void nextTick(syncAndObservePromotionDesktopGrid);
+}, { flush: 'post' });
+
+watch([moduleLoading, moduleDisabled], ([isLoading, isDisabled]) => {
+    if (!isLoading && !isDisabled) {
+        void nextTick(syncAndObservePromotionDesktopGrid);
+    }
+});
+
 onMounted(() => {
     checkModuleStatus();
     loadPromotions();
+    window.addEventListener('resize', syncAndObservePromotionDesktopGrid);
+    void nextTick(syncAndObservePromotionDesktopGrid);
+});
+
+onUnmounted(() => {
+    window.removeEventListener('resize', syncAndObservePromotionDesktopGrid);
+    promotionDesktopGridObserver?.disconnect();
+    promotionDesktopGridObserver = null;
+    promotionDesktopGridObservedTargets = [];
+    if (promotionDesktopGridFrame !== null) {
+        window.cancelAnimationFrame(promotionDesktopGridFrame);
+        promotionDesktopGridFrame = null;
+    }
 });
 
 // 编辑弹窗
@@ -531,16 +630,14 @@ const showHelp = () => {
         </Teleport>
 
         <!-- 搜索和筛选 -->
-        <div class="sm:grid sm:grid-cols-[minmax(0,1.5fr)_72px_minmax(150px,.85fr)_minmax(155px,.9fr)_84px_104px_76px_112px]">
-            <ListSearchToolbar
-                v-model="searchQuery"
-                search-id="promotion-search"
-                search-label="搜索促销活动"
-                search-placeholder="搜索活动名称、描述或活动ID..."
-                :disabled="!appStore.currentAppId"
-                mobile-inline-controls
-                :desktop-grid="{ search: '1 / 5', filters: '5 / 9' }"
-            >
+        <ListSearchToolbar
+            v-model="searchQuery"
+            search-id="promotion-search"
+            search-label="搜索促销活动"
+            search-placeholder="搜索活动名称、描述或活动ID..."
+            :disabled="!appStore.currentAppId"
+            mobile-inline-controls
+        >
             <template #filters>
                 <Select :model-value="statusFilter" @update:model-value="value => statusFilter = value as PromotionStatusFilter">
                     <SelectTrigger
@@ -563,8 +660,7 @@ const showHelp = () => {
                     {{ opt.l }}
                 </button>
             </template>
-            </ListSearchToolbar>
-        </div>
+        </ListSearchToolbar>
 
         <ListLoadingState v-if="loading" />
 
@@ -590,7 +686,7 @@ const showHelp = () => {
                 @retry="refreshPromotions"
             />
 
-            <div data-testid="promotion-desktop-grid-container" class="space-y-3">
+            <div ref="promotionDesktopGridContainerRef" data-testid="promotion-desktop-grid-container" class="space-y-3">
             <Card v-for="promotion in filteredPromotions" :key="promotion.channel_id"
                 data-testid="promotion-mobile-card"
                 :class="cn(
@@ -633,6 +729,7 @@ const showHelp = () => {
                     <div
                         data-testid="promotion-desktop-card"
                         :aria-expanded="expandedDesktopPromotionId === promotion.channel_id"
+                        :style="promotionDesktopGridStyle"
                         :class="cn('group hidden cursor-pointer items-center transition-colors hover:bg-muted/30 sm:grid sm:grid-cols-[minmax(0,1.5fr)_72px_minmax(150px,.85fr)_minmax(155px,.9fr)_84px_104px_76px_112px] sm:py-0', promotion.status === 'ended' && 'opacity-50')"
                         @click.stop="toggleDesktopPromotion(promotion.channel_id)"
                     >
@@ -686,7 +783,7 @@ const showHelp = () => {
                                 <ChevronDown :class="cn('h-4 w-4 transition-transform', expandedDesktopPromotionId === promotion.channel_id && 'rotate-180')" />
                             </TooltipButton>
                         </div>
-                        <div v-if="expandedDesktopPromotionId === promotion.channel_id" data-testid="promotion-desktop-details" class="col-span-full hidden border-t border-border/60 bg-muted/10 py-2 text-xs text-muted-foreground sm:grid sm:grid-cols-[minmax(0,1.5fr)_72px_minmax(150px,.85fr)_minmax(155px,.9fr)_84px_104px_76px_112px]">
+                        <div v-if="expandedDesktopPromotionId === promotion.channel_id" data-testid="promotion-desktop-details" :style="promotionDesktopGridStyle" class="col-span-full hidden border-t border-border/60 bg-muted/10 py-2 text-xs text-muted-foreground sm:grid sm:grid-cols-[minmax(0,1.5fr)_72px_minmax(150px,.85fr)_minmax(155px,.9fr)_84px_104px_76px_112px]">
                             <p class="min-w-0 truncate px-3"><span class="mr-1 text-muted-foreground/70">活动 ID</span>{{ promotion.channel_id }}</p>
                             <div aria-hidden="true" />
                             <p class="min-w-0 truncate px-2 text-center"><span class="mr-1 text-muted-foreground/70">总次数</span>{{ promotion.max_usage_total || '不限' }}</p>
