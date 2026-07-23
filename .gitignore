@@ -17,6 +17,7 @@ coverage/
 .vitest/
 
 # Playwright artifacts and local authentication state
+test-results/
 frontend/test-results/
 frontend/playwright-report/
 frontend/blob-report/
