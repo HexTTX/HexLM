@@ -249,23 +249,12 @@ describe('CompensationRecord', () => {
     expect(teleportedButtonByText('刷新').hasAttribute('disabled')).toBe(true)
   })
 
-  it('aligns the desktop status action divider to the search and filter midpoint', async () => {
+  it('uses declarative desktop compensation tracks', async () => {
     setupCurrentApp('app-1')
-    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1280 })
-    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
-      const rects: Record<string, DOMRect> = {
-        'compensation-search-field': DOMRect.fromRect({ x: 64, y: 121, width: 900, height: 36 }),
-        'compensation-status-filters': DOMRect.fromRect({ x: 972, y: 121, width: 291, height: 36 }),
-        'compensation-desktop-grid-container': DOMRect.fromRect({ x: 64, y: 174, width: 1199, height: 110 })
-      }
-      return rects[this.dataset.testid || ''] || DOMRect.fromRect()
-    })
-
     const wrapper = await mountCompensationRecord()
 
-    expect(wrapper.get('[data-testid="compensation-desktop-main"]').attributes('style')).toContain(
-      'grid-template-columns: 314px 201px 301px 88px 295px;'
-    )
+    expect(wrapper.get('[data-testid="compensation-desktop-main"]').attributes('style')).toBeUndefined()
+    expect(wrapper.get('[data-testid="compensation-desktop-main"]').classes()).toContain('sm:grid-cols-[minmax(260px,1.25fr)_minmax(180px,0.8fr)_minmax(260px,1.2fr)_88px_132px]')
   })
 
   it('loads compensation records and renders rows', async () => {
@@ -292,12 +281,13 @@ describe('CompensationRecord', () => {
     expect(wrapper.get('[data-testid="compensation-toolbar"]').classes()).toEqual(expect.arrayContaining([
       'items-center',
       'gap-2',
-      'sm:flex-row'
+      'sm:grid',
+      'sm:grid-cols-[minmax(260px,1.25fr)_minmax(180px,0.8fr)_minmax(260px,1.2fr)_88px_132px]'
     ]))
     expect(wrapper.get('[data-testid="compensation-search-field"]').classes()).toEqual(expect.arrayContaining([
       'flex-1',
       'min-w-0',
-      'sm:flex-1'
+      'sm:col-span-3'
     ]))
     expect(wrapper.get('[data-testid="compensation-search-field"]').classes()).not.toContain('w-full')
     expect(wrapper.get('[data-testid="compensation-status-filters"]').classes()).toEqual(expect.arrayContaining([

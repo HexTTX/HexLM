@@ -3,6 +3,12 @@ import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { Search } from 'lucide-vue-next';
 import { Input } from '@/components/ui/input';
 
+interface DesktopGridPlacement {
+    search: string;
+    filters?: string;
+    actions?: string;
+}
+
 const props = withDefaults(defineProps<{
     modelValue: string;
     searchId: string;
@@ -12,6 +18,7 @@ const props = withDefaults(defineProps<{
     disabled?: boolean;
     filterVariant?: 'segmented' | 'chips';
     mobileInlineControls?: boolean;
+    desktopGrid?: DesktopGridPlacement;
 }>(), {
     disabled: false,
     filterVariant: 'segmented',
@@ -51,6 +58,11 @@ const searchPlaceholderText = computed(() => (
         : props.searchPlaceholder
 ));
 
+const toolbarClasses = computed(() => [
+    'flex flex-wrap items-stretch gap-2 sm:items-center',
+    props.desktopGrid && 'sm:col-span-full sm:grid sm:grid-cols-subgrid',
+]);
+
 const searchFieldClasses = computed(() => [
     'relative min-w-0 sm:min-w-[220px] sm:flex-1',
     props.mobileInlineControls ? 'flex-1' : 'w-full flex-none',
@@ -79,8 +91,8 @@ const filterClasses = computed(() => {
 </script>
 
 <template>
-    <div class="flex flex-wrap items-stretch gap-2 sm:items-center" :class="{ 'opacity-50 pointer-events-none': disabled }">
-        <div data-testid="list-search-field" :class="searchFieldClasses">
+    <div :class="[toolbarClasses, { 'opacity-50 pointer-events-none': disabled }]">
+        <div data-testid="list-search-field" :class="searchFieldClasses" :style="desktopGrid ? { gridColumn: desktopGrid.search } : undefined">
             <Search class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
             <Input
                 :id="searchId"
@@ -95,9 +107,18 @@ const filterClasses = computed(() => {
             v-if="$slots.filters"
             data-testid="list-search-filters"
             :class="filterClasses"
+            :style="desktopGrid?.filters ? { gridColumn: desktopGrid.filters } : undefined"
         >
             <slot name="filters" />
         </div>
-        <slot name="actions" />
+        <div
+            v-if="desktopGrid && $slots.actions"
+            data-testid="list-search-actions"
+            class="min-w-0 sm:flex sm:justify-end"
+            :style="desktopGrid.actions ? { gridColumn: desktopGrid.actions } : undefined"
+        >
+            <slot name="actions" />
+        </div>
+        <slot v-else name="actions" />
     </div>
 </template>

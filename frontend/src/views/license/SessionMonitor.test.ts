@@ -329,23 +329,12 @@ describe('SessionMonitor', () => {
     expect(secondSessionCard.find('[data-testid="session-card-expanded-details"]').exists()).toBe(true)
   })
 
-  it('aligns the desktop status and action divider to the search and filter midpoint', async () => {
+  it('uses declarative desktop session tracks', async () => {
     setupCurrentApp('app-1')
-    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1280 })
-    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
-      const rects: Record<string, DOMRect> = {
-        'list-search-field': DOMRect.fromRect({ x: 64, y: 121, width: 900, height: 36 }),
-        'list-search-filters': DOMRect.fromRect({ x: 972, y: 121, width: 291, height: 36 }),
-        'session-desktop-grid-container': DOMRect.fromRect({ x: 64, y: 174, width: 1199, height: 88 })
-      }
-      return rects[this.dataset.testid || ''] || DOMRect.fromRect()
-    })
-
     const wrapper = await mountSessionMonitor()
 
-    expect(wrapper.get('[data-testid="session-card-main"]').attributes('style')).toContain(
-      'grid-template-columns: 281px 204px 178px 153px 88px 295px;'
-    )
+    expect(wrapper.get('[data-testid="session-card-main"]').attributes('style')).toBeUndefined()
+    expect(wrapper.get('[data-testid="session-card-main"]').classes()).toContain('sm:grid-cols-[minmax(260px,1.1fr)_minmax(180px,0.8fr)_minmax(150px,0.7fr)_minmax(132px,0.6fr)_88px_40px]')
   })
 
   it('reloads sessions with keyword and status filters', async () => {

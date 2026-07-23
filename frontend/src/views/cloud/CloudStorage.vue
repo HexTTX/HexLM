@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button, TooltipButton } from '@/components/ui/button';
@@ -93,11 +93,6 @@ const isRefreshing = ref(false);
 const syncing = ref(false);
 const searchQuery = ref('');
 const categoryFilter = ref<FileCategoryFilter>('all');
-const cloudStorageDesktopGridContainerRef = ref<HTMLElement | null>(null);
-const cloudStorageDesktopGridStyle = ref<Record<string, string>>({});
-let cloudStorageDesktopGridFrame: number | null = null;
-let cloudStorageDesktopGridObserver: ResizeObserver | null = null;
-let cloudStorageDesktopGridObservedTargets: HTMLElement[] = [];
 const expandedMobileFileId = ref<string | null>(null);
 
 const toggleMobileFile = (fileId: string) => {
@@ -217,55 +212,6 @@ const filteredFiles = computed(() => {
         ].some(field => field.toLowerCase().includes(keyword));
     });
 });
-
-const syncCloudStorageDesktopGrid = () => {
-    if (typeof window === 'undefined' || window.innerWidth < 640 || !cloudStorageDesktopGridContainerRef.value) {
-        cloudStorageDesktopGridStyle.value = {};
-        return;
-    }
-    const searchField = document.querySelector<HTMLElement>('[data-testid="list-search-field"]');
-    const filters = document.querySelector<HTMLElement>('[data-testid="list-search-filters"]');
-    if (!searchField || !filters) return;
-    const listRect = cloudStorageDesktopGridContainerRef.value.getBoundingClientRect();
-    const searchRect = searchField.getBoundingClientRect();
-    const filterRect = filters.getBoundingClientRect();
-    if (listRect.width === 0) return;
-    const categoryDivider = (searchRect.right + filterRect.left) / 2 - listRect.left;
-    const fileWidth = 320;
-    const typeWidth = 140;
-    const categoryWidth = 70;
-    const sizeWidth = 74;
-    const updatedWidth = 122;
-    const pathWidth = categoryDivider - fileWidth - typeWidth;
-    const actionsWidth = listRect.width - categoryDivider - categoryWidth - sizeWidth - updatedWidth;
-    if (pathWidth < 180 || actionsWidth < 56) return;
-    cloudStorageDesktopGridStyle.value = { gridTemplateColumns: `${fileWidth}px ${typeWidth}px ${Math.round(pathWidth * 100) / 100}px ${categoryWidth}px ${sizeWidth}px ${updatedWidth}px ${actionsWidth}px` };
-};
-
-const scheduleCloudStorageDesktopGridSync = () => {
-    if (typeof window === 'undefined' || cloudStorageDesktopGridFrame !== null) return;
-    observeCloudStorageDesktopGrid();
-    cloudStorageDesktopGridFrame = window.requestAnimationFrame(() => {
-        cloudStorageDesktopGridFrame = null;
-        syncCloudStorageDesktopGrid();
-    });
-};
-
-const observeCloudStorageDesktopGrid = () => {
-    if (typeof window === 'undefined' || window.innerWidth < 640 || typeof ResizeObserver === 'undefined' || !cloudStorageDesktopGridContainerRef.value) return;
-    const searchField = document.querySelector<HTMLElement>('[data-testid="list-search-field"]');
-    const filters = document.querySelector<HTMLElement>('[data-testid="list-search-filters"]');
-    if (!searchField || !filters) return;
-    const targets = [cloudStorageDesktopGridContainerRef.value, searchField, filters];
-    if (cloudStorageDesktopGridObserver && targets.every(target => cloudStorageDesktopGridObservedTargets.includes(target))) return;
-    cloudStorageDesktopGridObserver?.disconnect();
-    cloudStorageDesktopGridObservedTargets = targets;
-    cloudStorageDesktopGridObserver = new ResizeObserver(() => {
-        syncCloudStorageDesktopGrid();
-        scheduleCloudStorageDesktopGridSync();
-    });
-    targets.forEach(target => cloudStorageDesktopGridObserver?.observe(target));
-};
 
 const detailDialogOpen = ref(false);
 const editDialogOpen = ref(false);
@@ -394,26 +340,9 @@ watch(() => appStore.currentAppId, () => {
     loadFiles();
 });
 
-watch(files, () => {
-    void nextTick(scheduleCloudStorageDesktopGridSync);
-}, { flush: 'post' });
-
 onMounted(() => {
     checkModuleStatus();
     loadFiles();
-    window.addEventListener('resize', scheduleCloudStorageDesktopGridSync);
-    void nextTick(scheduleCloudStorageDesktopGridSync);
-});
-
-onUnmounted(() => {
-    window.removeEventListener('resize', scheduleCloudStorageDesktopGridSync);
-    cloudStorageDesktopGridObserver?.disconnect();
-    cloudStorageDesktopGridObserver = null;
-    cloudStorageDesktopGridObservedTargets = [];
-    if (cloudStorageDesktopGridFrame !== null) {
-        window.cancelAnimationFrame(cloudStorageDesktopGridFrame);
-        cloudStorageDesktopGridFrame = null;
-    }
 });
 </script>
 
@@ -467,14 +396,16 @@ onUnmounted(() => {
         </Teleport>
 
 
-        <ListSearchToolbar
-            v-model="searchQuery"
-            search-id="storage-search"
-            search-label="搜索文件"
-            search-placeholder="搜索文件名、路径或哈希..."
-            :disabled="!appStore.currentAppId"
-            mobile-inline-controls
-        >
+        <div class="sm:grid sm:grid-cols-[320px_140px_minmax(180px,1fr)_70px_74px_122px_76px]">
+            <ListSearchToolbar
+                v-model="searchQuery"
+                search-id="storage-search"
+                search-label="搜索文件"
+                search-placeholder="搜索文件名、路径或哈希..."
+                :disabled="!appStore.currentAppId"
+                mobile-inline-controls
+                :desktop-grid="{ search: '1 / 4', filters: '4 / 8' }"
+            >
             <template #filters>
                 <Select :model-value="categoryFilter" @update:model-value="value => categoryFilter = value as FileCategoryFilter">
                     <SelectTrigger
@@ -499,7 +430,8 @@ onUnmounted(() => {
                     {{ option.label }}
                 </button>
             </template>
-        </ListSearchToolbar>
+            </ListSearchToolbar>
+        </div>
 
         <ListLoadingState v-if="loading" />
 
@@ -592,8 +524,8 @@ onUnmounted(() => {
 
             <Card data-testid="cloud-storage-desktop-table" class="hidden border-muted shadow-none sm:block">
             <CardContent class="p-0">
-                <div ref="cloudStorageDesktopGridContainerRef" class="divide-y">
-                        <div v-for="file in filteredFiles" :key="file.id" data-testid="cloud-storage-desktop-row" :style="cloudStorageDesktopGridStyle" class="grid items-center transition-colors hover:bg-muted/30 sm:grid-cols-[320px_140px_minmax(180px,1fr)_70px_74px_122px_76px]">
+                <div class="divide-y">
+                        <div v-for="file in filteredFiles" :key="file.id" data-testid="cloud-storage-desktop-row" class="grid items-center transition-colors hover:bg-muted/30 sm:grid-cols-[320px_140px_minmax(180px,1fr)_70px_74px_122px_76px]">
                             <div class="min-w-0 px-3 py-2">
                                 <div class="flex min-w-0 items-center gap-2.5">
                                     <div :class="cn('flex h-8 w-8 shrink-0 items-center justify-center rounded-md', getCategoryMeta(file.category).bg)">

@@ -338,9 +338,7 @@ describe('CloudFunctions', () => {
 
     expect(rows).toHaveLength(2)
     expect(rows[0]!.classes()).toEqual(expect.arrayContaining(['hidden', 'sm:grid', 'sm:py-0']))
-    expect(rows[0]!.attributes('style')).toContain(
-      'grid-template-columns: 298.68px 126.64px 144.16px 121.26px 125.26px 88px 295px;'
-    )
+    expect(rows[0]!.classes()).toContain('sm:grid-cols-[minmax(180px,1.6fr)_88px_100px_84px_88px_88px_104px]')
     expect(rows[0]!.get('[data-testid="cloud-function-desktop-actions"]').classes()).toContain('border-l')
     expect(rows[0]!.find('[data-testid="cloud-function-desktop-details"]').exists()).toBe(false)
 
@@ -352,9 +350,7 @@ describe('CloudFunctions', () => {
       .toBeLessThan(desktopCells.findIndex(cell => cell.textContent?.includes('运行中')))
     const details = rows[0]!.get('[data-testid="cloud-function-desktop-details"]')
     expect(details.element.children[1]?.textContent).toContain('创建时间')
-    expect(rows[0]!.get('[data-testid="cloud-function-desktop-details"]').attributes('style')).toContain(
-      'grid-template-columns: 298.68px 126.64px 144.16px 121.26px 125.26px 88px 295px;'
-    )
+    expect(rows[0]!.get('[data-testid="cloud-function-desktop-details"]').classes()).toContain('sm:grid-cols-[minmax(180px,1.6fr)_88px_100px_84px_88px_88px_104px]')
 
     await rows[1]!.trigger('click')
     expect(rows[0]!.find('[data-testid="cloud-function-desktop-details"]').exists()).toBe(false)

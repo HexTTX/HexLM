@@ -9,6 +9,12 @@ type RouteObservation = {
   longTaskDuration: number;
 };
 
+type FrameCadenceObservation = {
+  switchWindowDuration: number;
+  framesOver34ms: number;
+  maxFrameInterval: number;
+};
+
 type CardResponseMode = 'data' | 'empty' | 'fail-once';
 
 async function startRouteObservation(page: Page) {
@@ -54,10 +60,12 @@ async function startRouteObservation(page: Page) {
     };
     sampleFrame();
     host.__adminRouteLongTaskObserver?.disconnect();
-    host.__adminRouteLongTaskObserver = new PerformanceObserver(list => {
-      observation.longTasks.push(...list.getEntries().map(entry => entry.duration));
-    });
-    host.__adminRouteLongTaskObserver.observe({ type: 'longtask', buffered: true });
+    if (PerformanceObserver.supportedEntryTypes?.includes('longtask')) {
+      host.__adminRouteLongTaskObserver = new PerformanceObserver(list => {
+        observation.longTasks.push(...list.getEntries().map(entry => entry.duration));
+      });
+      host.__adminRouteLongTaskObserver.observe({ type: 'longtask', buffered: true });
+    }
   });
 }
 
@@ -83,6 +91,63 @@ function expectContinuousRouteStage(observation: RouteObservation) {
   expect(observation.minLayerCount).toBeGreaterThanOrEqual(1);
   expect(observation.minOpaqueLayerCount).toBeGreaterThanOrEqual(1);
   expect(observation.maxLayerCount).toBe(1);
+}
+
+async function startFrameCadenceObservation(page: Page) {
+  await page.evaluate(() => {
+    const host = window as typeof window & {
+      __adminFrameCadenceObservation?: {
+        startedAt: number;
+        previousFrameAt?: number;
+        framesOver34ms: number;
+        maxFrameInterval: number;
+      };
+      __adminFrameCadenceFrame?: number;
+    };
+
+    if (host.__adminFrameCadenceFrame) cancelAnimationFrame(host.__adminFrameCadenceFrame);
+    const observation = {
+      startedAt: performance.now(),
+      previousFrameAt: undefined as number | undefined,
+      framesOver34ms: 0,
+      maxFrameInterval: 0,
+    };
+    const sampleFrame = (timestamp: number) => {
+      if (observation.previousFrameAt !== undefined) {
+        const frameInterval = timestamp - observation.previousFrameAt;
+        observation.maxFrameInterval = Math.max(observation.maxFrameInterval, frameInterval);
+        if (frameInterval > 34) observation.framesOver34ms += 1;
+      }
+      observation.previousFrameAt = timestamp;
+      host.__adminFrameCadenceFrame = requestAnimationFrame(sampleFrame);
+    };
+
+    host.__adminFrameCadenceObservation = observation;
+    host.__adminFrameCadenceFrame = requestAnimationFrame(sampleFrame);
+  });
+}
+
+async function readFrameCadenceObservation(page: Page): Promise<FrameCadenceObservation> {
+  return page.evaluate(() => {
+    const host = window as typeof window & {
+      __adminFrameCadenceObservation?: {
+        startedAt: number;
+        framesOver34ms: number;
+        maxFrameInterval: number;
+      };
+      __adminFrameCadenceFrame?: number;
+    };
+    const observation = host.__adminFrameCadenceObservation;
+    if (!observation) throw new Error('frame cadence observation was not started');
+
+    if (host.__adminFrameCadenceFrame) cancelAnimationFrame(host.__adminFrameCadenceFrame);
+    host.__adminFrameCadenceFrame = undefined;
+    return {
+      switchWindowDuration: performance.now() - observation.startedAt,
+      framesOver34ms: observation.framesOver34ms,
+      maxFrameInterval: observation.maxFrameInterval,
+    };
+  });
 }
 
 let cardRequestCount = 0;
@@ -246,6 +311,7 @@ test('keeps the admin route stage covered while license pages switch', async ({ 
   releaseCardResponse();
   await prefetchedCardsResponse;
 
+  await startFrameCadenceObservation(page);
   await cardTab.click();
   await expect(routeStage).toBeVisible();
   await page.waitForTimeout(80);
@@ -258,7 +324,9 @@ test('keeps the admin route stage covered while license pages switch', async ({ 
   await expect(headerActions.getByRole('button', { name: '刷新' })).toBeVisible();
   await expect(headerActions.getByRole('button')).toHaveCount(2);
   await expect(footerActions).toContainText('1 张');
+  console.info('admin route frame cadence: users -> cards', await readFrameCadenceObservation(page));
 
+  await startFrameCadenceObservation(page);
   await page.locator('[data-page-tabs-list]').getByRole('tab', { name: '用户档案' }).click();
   await expect(routeStage).toBeVisible();
   await page.waitForTimeout(80);
@@ -270,6 +338,7 @@ test('keeps the admin route stage covered while license pages switch', async ({ 
   await expect(headerActions.getByRole('button')).toHaveCount(2);
   await expect(footerActions).toContainText('1 人');
   await expect(footerActions).not.toContainText('张');
+  console.info('admin route frame cadence: cards -> users', await readFrameCadenceObservation(page));
   const observation = await readRouteObservation(page);
   console.log('admin route observation', observation);
   expectContinuousRouteStage(observation);

@@ -324,24 +324,12 @@ describe('PromotionList', () => {
     expect(firstCard.get('[data-testid="promotion-mobile-actions"]').classes()).toContain('shrink-0')
   })
 
-  it('aligns the desktop promotion amount divider to the search and filter midpoint', async () => {
+  it('uses declarative desktop promotion tracks', async () => {
     setupCurrentApp()
-    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1280 })
-    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
-      const rects: Record<string, DOMRect> = {
-        'list-search-field': DOMRect.fromRect({ x: 64, y: 121, width: 900, height: 36 }),
-        'list-search-filters': DOMRect.fromRect({ x: 972, y: 121, width: 291, height: 36 }),
-        'promotion-desktop-grid-container': DOMRect.fromRect({ x: 64, y: 174, width: 1199, height: 96 })
-      }
-      return rects[this.dataset.testid || ''] || DOMRect.fromRect()
-    })
-
     const wrapper = await mountPromotionList()
-    await flushPromises()
 
-    expect(wrapper.get('[data-testid="promotion-desktop-card"]').attributes('style')).toContain(
-      'grid-template-columns: 443px 72px 150px 155px 84px 104px 76px 115px;'
-    )
+    expect(wrapper.get('[data-testid="promotion-desktop-card"]').attributes('style')).toBeUndefined()
+    expect(wrapper.get('[data-testid="promotion-desktop-card"]').classes()).toContain('sm:grid-cols-[minmax(0,1.5fr)_72px_minmax(150px,.85fr)_minmax(155px,.9fr)_84px_104px_76px_112px]')
   })
 
   it('places an icon-only create action after the app selector on mobile', async () => {

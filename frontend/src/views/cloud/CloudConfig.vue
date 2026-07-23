@@ -1,5 +1,5 @@
 ﻿<script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button, TooltipButton } from '@/components/ui/button';
@@ -89,12 +89,6 @@ const loadError = ref('');
 const isRefreshing = ref(false);
 const searchQuery = ref('');
 const statusFilter = ref<ConfigStatusFilter>('all');
-const cloudConfigDesktopGridContainerRef = ref<HTMLElement | null>(null);
-const cloudConfigDesktopGridStyle = ref<Record<string, string>>({});
-const cloudConfigDesktopBreakpoint = 640;
-let cloudConfigDesktopGridObserver: ResizeObserver | null = null;
-let cloudConfigDesktopGridObservedTargets: HTMLElement[] = [];
-let cloudConfigDesktopGridFrame: number | null = null;
 const statusOptions: Array<{ value: ConfigStatusFilter; label: string }> = [
     { value: 'all', label: '全部' },
     { value: 'active', label: '启用' },
@@ -194,85 +188,6 @@ const filteredConfigs = computed(() => {
         );
     });
 });
-
-const syncCloudConfigDesktopGrid = () => {
-    if (typeof window === 'undefined' || window.innerWidth < cloudConfigDesktopBreakpoint || !cloudConfigDesktopGridContainerRef.value) {
-        cloudConfigDesktopGridStyle.value = {};
-        return;
-    }
-
-    const searchField = document.querySelector<HTMLElement>('[data-testid="list-search-field"]');
-    const filters = document.querySelector<HTMLElement>('[data-testid="list-search-filters"]');
-    if (!searchField || !filters) {
-        return;
-    }
-
-    const listRect = cloudConfigDesktopGridContainerRef.value.getBoundingClientRect();
-    const searchRect = searchField.getBoundingClientRect();
-    const filterRect = filters.getBoundingClientRect();
-    const controlsShareARow = Math.abs(searchRect.top - filterRect.top) < 2;
-    if (!controlsShareARow || listRect.width === 0) {
-        return;
-    }
-
-    const typeDivider = (searchRect.right + filterRect.left) / 2 - listRect.left;
-    const statusWidth = 88;
-    const typeWidth = 88;
-    const informationWidth = typeDivider - statusWidth - typeWidth;
-    const actionsWidth = listRect.width - typeDivider;
-    if (informationWidth < 420 || actionsWidth < 64) {
-        return;
-    }
-
-    const keyWidth = Math.round(informationWidth * (1.25 / 3));
-    const descriptionWidth = Math.round(informationWidth * (1 / 3));
-    const valueWidth = informationWidth - keyWidth - descriptionWidth;
-    cloudConfigDesktopGridStyle.value = {
-        gridTemplateColumns: `${keyWidth}px ${descriptionWidth}px ${valueWidth}px ${statusWidth}px ${typeWidth}px ${actionsWidth}px`
-    };
-};
-
-const scheduleCloudConfigDesktopGridSync = () => {
-    if (typeof window === 'undefined' || cloudConfigDesktopGridFrame !== null) {
-        return;
-    }
-
-    cloudConfigDesktopGridFrame = window.requestAnimationFrame(() => {
-        cloudConfigDesktopGridFrame = null;
-        syncCloudConfigDesktopGrid();
-    });
-};
-
-const observeCloudConfigDesktopGrid = () => {
-    if (typeof window === 'undefined' || window.innerWidth < cloudConfigDesktopBreakpoint || typeof ResizeObserver === 'undefined' || !cloudConfigDesktopGridContainerRef.value) {
-        return;
-    }
-
-    const searchField = document.querySelector<HTMLElement>('[data-testid="list-search-field"]');
-    const filters = document.querySelector<HTMLElement>('[data-testid="list-search-filters"]');
-    if (!searchField || !filters) {
-        return;
-    }
-
-    const targets = [cloudConfigDesktopGridContainerRef.value, searchField, filters];
-    if (cloudConfigDesktopGridObserver && targets.every(target => cloudConfigDesktopGridObservedTargets.includes(target))) {
-        return;
-    }
-
-    cloudConfigDesktopGridObserver?.disconnect();
-    cloudConfigDesktopGridObservedTargets = targets;
-    cloudConfigDesktopGridObserver = new ResizeObserver(() => {
-        syncCloudConfigDesktopGrid();
-        scheduleCloudConfigDesktopGridSync();
-    });
-    targets.forEach(target => cloudConfigDesktopGridObserver?.observe(target));
-};
-
-const syncAndObserveCloudConfigDesktopGrid = () => {
-    observeCloudConfigDesktopGrid();
-    syncCloudConfigDesktopGrid();
-    scheduleCloudConfigDesktopGridSync();
-};
 
 const openEditDialog = (config?: ConfigItem) => {
     if (config) {
@@ -377,29 +292,9 @@ watch(() => appStore.currentAppId, () => {
     checkModuleStatus();
     loadConfigs();
 });
-watch(configs, () => {
-    void nextTick(syncAndObserveCloudConfigDesktopGrid);
-}, { flush: 'post' });
-watch([moduleLoading, moduleDisabled], ([isLoading, isDisabled]) => {
-    if (!isLoading && !isDisabled) {
-        void nextTick(syncAndObserveCloudConfigDesktopGrid);
-    }
-});
 onMounted(() => {
     checkModuleStatus();
     loadConfigs();
-    window.addEventListener('resize', syncAndObserveCloudConfigDesktopGrid);
-    void nextTick(syncAndObserveCloudConfigDesktopGrid);
-});
-onUnmounted(() => {
-    window.removeEventListener('resize', syncAndObserveCloudConfigDesktopGrid);
-    cloudConfigDesktopGridObserver?.disconnect();
-    cloudConfigDesktopGridObserver = null;
-    cloudConfigDesktopGridObservedTargets = [];
-    if (cloudConfigDesktopGridFrame !== null) {
-        window.cancelAnimationFrame(cloudConfigDesktopGridFrame);
-        cloudConfigDesktopGridFrame = null;
-    }
 });
 </script>
 
@@ -462,15 +357,17 @@ onUnmounted(() => {
         </Teleport>
 
         <!-- 搜索和筛选 -->
-        <ListSearchToolbar
-            v-model="searchQuery"
-            search-id="config-search"
-            search-label="搜索配置"
-            search-placeholder="搜索配置键名或描述..."
-            mobile-search-placeholder="搜索配置..."
-            :disabled="!appStore.currentAppId"
-            mobile-inline-controls
-        >
+        <div class="sm:grid sm:grid-cols-[minmax(260px,1.25fr)_minmax(200px,1fr)_minmax(180px,0.75fr)_88px_88px_80px]">
+            <ListSearchToolbar
+                v-model="searchQuery"
+                search-id="config-search"
+                search-label="搜索配置"
+                search-placeholder="搜索配置键名或描述..."
+                mobile-search-placeholder="搜索配置..."
+                :disabled="!appStore.currentAppId"
+                mobile-inline-controls
+                :desktop-grid="{ search: '1 / 4', filters: '4 / 7' }"
+            >
             <template #filters>
                 <Select :model-value="statusFilter" @update:model-value="value => statusFilter = value as ConfigStatusFilter">
                     <SelectTrigger
@@ -497,7 +394,8 @@ onUnmounted(() => {
                     {{ option.label }}
                 </button>
             </template>
-        </ListSearchToolbar>
+            </ListSearchToolbar>
+        </div>
 
         <ListLoadingState v-if="loading" />
 
@@ -524,12 +422,11 @@ onUnmounted(() => {
         />
         <Card class="shadow-none border-muted">
             <CardContent class="p-0">
-                <div ref="cloudConfigDesktopGridContainerRef" data-testid="cloud-config-desktop-grid-container" class="divide-y">
+                <div data-testid="cloud-config-desktop-grid-container" class="divide-y">
                     <div
                         v-for="config in filteredConfigs"
                         :key="config.id"
                         data-testid="cloud-config-row"
-                        :style="cloudConfigDesktopGridStyle"
                         class="group relative flex flex-col items-stretch justify-between gap-2 p-3 pr-11 transition-colors hover:bg-muted/30 sm:grid sm:grid-cols-[minmax(260px,1.25fr)_minmax(200px,1fr)_minmax(180px,0.75fr)_88px_88px_80px] sm:items-center sm:gap-0 sm:p-0"
                     >
                         <div class="min-w-0 space-y-1.5 sm:hidden">

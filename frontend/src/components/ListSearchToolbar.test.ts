@@ -158,4 +158,35 @@ describe('ListSearchToolbar', () => {
     expect(wrapper.get('[data-testid="list-search-filters"]').classes()).not.toContain('w-full')
     expect(wrapper.get('[data-testid="list-search-filters"]').classes()).not.toContain('py-0.5')
   })
+
+  it('can participate in a shared desktop grid without changing its mobile structure', () => {
+    const wrapper = mount(ListSearchToolbar, {
+      props: {
+        modelValue: '',
+        searchId: 'grid-search',
+        searchLabel: '共享网格搜索',
+        searchPlaceholder: '输入关键词',
+        desktopGrid: {
+          search: '1 / 3',
+          filters: '3 / 4',
+          actions: '4 / -1'
+        }
+      },
+      slots: {
+        filters: '<button data-testid="grid-filter">筛选</button>',
+        actions: '<button data-testid="grid-action">新增</button>'
+      }
+    })
+
+    expect(wrapper.classes()).toEqual(expect.arrayContaining([
+      'sm:col-span-full',
+      'sm:grid',
+      'sm:grid-cols-subgrid'
+    ]))
+    expect(wrapper.get('[data-testid="list-search-field"]').attributes('style')).toContain('grid-column: 1 / 3;')
+    expect(wrapper.get('[data-testid="list-search-filters"]').attributes('style')).toContain('grid-column: 3 / 4;')
+    expect(wrapper.get('[data-testid="list-search-actions"]').attributes('style')).toContain('grid-column: 4 / -1;')
+    expect(wrapper.get('[data-testid="grid-action"]').text()).toBe('新增')
+    expect(wrapper.get('[data-testid="list-search-field"]').classes()).toContain('w-full')
+  })
 })

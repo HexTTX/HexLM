@@ -1,5 +1,5 @@
 ﻿<script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useDebounceFn } from '@vueuse/core';
 import { useRoute, useRouter } from 'vue-router';
 import api from '@/lib/axios';
@@ -103,8 +103,6 @@ interface SessionQueryParams {
 const sessions = ref<Session[]>([]);
 const loading = ref(false);
 const loadError = ref('');
-const sessionDesktopGridContainerRef = ref<HTMLElement | null>(null);
-const sessionDesktopGridStyle = ref<Record<string, string>>({});
 
 const normalizeStatusFilter = (value: unknown): SessionStatusFilter => {
     return value === 'online' || value === 'offline' ? value : 'all';
@@ -139,46 +137,6 @@ const toggleMobileSession = (sessionId: string) => {
 };
 
 const isMobileSessionExpanded = (sessionId: string) => expandedMobileSessionId.value === sessionId;
-
-const syncSessionDesktopGrid = () => {
-    if (typeof window === 'undefined' || window.innerWidth < 1024 || !sessionDesktopGridContainerRef.value) {
-        sessionDesktopGridStyle.value = {};
-        return;
-    }
-
-    const searchField = document.querySelector<HTMLElement>('[data-testid="list-search-field"]');
-    const filters = document.querySelector<HTMLElement>('[data-testid="list-search-filters"]');
-    if (!searchField || !filters) {
-        sessionDesktopGridStyle.value = {};
-        return;
-    }
-
-    const listRect = sessionDesktopGridContainerRef.value.getBoundingClientRect();
-    const searchRect = searchField.getBoundingClientRect();
-    const filterRect = filters.getBoundingClientRect();
-    const controlsShareARow = Math.abs(searchRect.top - filterRect.top) < 2;
-    if (!controlsShareARow || listRect.width === 0) {
-        sessionDesktopGridStyle.value = {};
-        return;
-    }
-
-    const statusDivider = (searchRect.right + filterRect.left) / 2 - listRect.left;
-    const statusWidth = 88;
-    const informationWidth = statusDivider - statusWidth;
-    const actionsWidth = listRect.width - statusDivider;
-    if (informationWidth < 700 || actionsWidth < 40) {
-        sessionDesktopGridStyle.value = {};
-        return;
-    }
-
-    const userWidth = Math.round(informationWidth * (1.1 / 3.2));
-    const deviceWidth = Math.round(informationWidth * (0.8 / 3.2));
-    const durationWidth = Math.round(informationWidth * (0.7 / 3.2));
-    const versionWidth = informationWidth - userWidth - deviceWidth - durationWidth;
-    sessionDesktopGridStyle.value = {
-        gridTemplateColumns: `${userWidth}px ${deviceWidth}px ${durationWidth}px ${versionWidth}px ${statusWidth}px ${actionsWidth}px`
-    };
-};
 
 const loadSessions = async (refresh = false) => {
     if (!appStore.currentAppId) {
@@ -220,15 +178,12 @@ let refreshInterval: number | null = null;
 onMounted(() => {
     checkBindDeviceStatus();
     loadSessions();
-    window.addEventListener('resize', syncSessionDesktopGrid);
-    void nextTick(syncSessionDesktopGrid);
     refreshInterval = window.setInterval(() => {
         loadSessions(true);
     }, 60000);
 });
 onUnmounted(() => {
     if (refreshInterval) clearInterval(refreshInterval);
-    window.removeEventListener('resize', syncSessionDesktopGrid);
 });
 
 watch(() => appStore.currentAppId, () => {
@@ -251,10 +206,6 @@ const debouncedLoadSessions = useDebounceFn(() => {
 watch([statusFilter, searchQuery], () => {
     debouncedLoadSessions();
 });
-
-watch(sessions, () => {
-    void nextTick(syncSessionDesktopGrid);
-}, { flush: 'post' });
 
 const statusConfig = {
     online: { label: '在线', color: 'text-green-600', bg: 'bg-green-500/10', dot: 'bg-green-500' },
@@ -458,16 +409,18 @@ const showHelp = () => {
         </div>
 
         <!-- 搜索和筛选 -->
-        <ListSearchToolbar
-            v-model="searchQuery"
-            search-id="session-search"
-            search-label="搜索会话"
-            search-placeholder="搜索用户名、设备、IP地址..."
-            mobile-search-placeholder="搜索会话..."
-            :disabled="!appStore.currentAppId"
-            filter-variant="chips"
-            mobile-inline-controls
-        >
+        <div class="sm:grid sm:grid-cols-[minmax(260px,1.1fr)_minmax(180px,0.8fr)_minmax(150px,0.7fr)_minmax(132px,0.6fr)_88px_40px]">
+            <ListSearchToolbar
+                v-model="searchQuery"
+                search-id="session-search"
+                search-label="搜索会话"
+                search-placeholder="搜索用户名、设备、IP地址..."
+                mobile-search-placeholder="搜索会话..."
+                :disabled="!appStore.currentAppId"
+                filter-variant="chips"
+                mobile-inline-controls
+                :desktop-grid="{ search: '1 / 5', filters: '5 / 7' }"
+            >
             <template #filters>
                 <Select :model-value="statusFilter" @update:model-value="value => statusFilter = value as SessionStatusFilter">
                     <SelectTrigger
@@ -490,7 +443,8 @@ const showHelp = () => {
                     {{ opt.l }}
                 </button>
             </template>
-        </ListSearchToolbar>
+            </ListSearchToolbar>
+        </div>
 
         <ListLoadingState v-if="loading" />
 
@@ -514,7 +468,7 @@ const showHelp = () => {
 
             <Card class="shadow-none border-muted">
                 <CardContent class="p-0">
-                    <div ref="sessionDesktopGridContainerRef" data-testid="session-desktop-grid-container">
+                    <div data-testid="session-desktop-grid-container">
                     <div
                         v-for="session in filteredSessions"
                         :key="session.id"
@@ -529,7 +483,6 @@ const showHelp = () => {
                     >
                         <div
                             data-testid="session-card-main"
-                            :style="sessionDesktopGridStyle"
                             class="flex flex-col gap-2 sm:grid sm:grid-cols-[minmax(260px,1.1fr)_minmax(180px,0.8fr)_minmax(150px,0.7fr)_minmax(132px,0.6fr)_88px_40px] sm:items-center sm:gap-0"
                         >
                             <div data-testid="session-card-body" class="w-full min-w-0 sm:contents">

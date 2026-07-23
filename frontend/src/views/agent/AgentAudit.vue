@@ -1,5 +1,5 @@
 ﻿<script setup lang="ts">
-import { ref, computed, nextTick, onMounted, onUnmounted, onUpdated, watch } from 'vue';
+import { ref, computed, onMounted, watch } from 'vue';
 import { useDebounceFn } from '@vueuse/core';
 import { useAppStore } from '@/stores/app';
 import { Card, CardContent } from '@/components/ui/card';
@@ -117,7 +117,6 @@ const loadRecords = async (refresh = false) => {
     } finally {
         loading.value = false;
         isRefreshing.value = false;
-        void nextTick(syncAndObserveAuditDesktopGrid);
     }
 };
 
@@ -147,102 +146,14 @@ watch([statusFilter, searchQuery], () => {
 onMounted(async () => {
     await checkModuleStatus();
     loadRecords();
-    window.addEventListener('resize', syncAndObserveAuditDesktopGrid);
-    void nextTick(syncAndObserveAuditDesktopGrid);
-});
-
-onUnmounted(() => {
-    window.removeEventListener('resize', syncAndObserveAuditDesktopGrid);
-    auditDesktopGridObserver?.disconnect();
-    auditDesktopGridObserver = null;
-    auditDesktopGridObservedTargets = [];
-    if (auditDesktopGridFrame !== null) {
-        window.cancelAnimationFrame(auditDesktopGridFrame);
-        auditDesktopGridFrame = null;
-    }
-});
-
-onUpdated(() => {
-    syncAndObserveAuditDesktopGrid();
 });
 
 const filteredRecords = computed(() => records.value);
-
-watch(records, () => {
-    void nextTick(syncAndObserveAuditDesktopGrid);
-}, { flush: 'post' });
 
 const detailDialogOpen = ref(false);
 const viewingRecord = ref<AgentAuditRecord | null>(null);
 const expandedDesktopRecordId = ref<string | null>(null);
 const exporting = ref(false);
-const auditDesktopGridStyle = ref<Record<string, string>>({});
-const auditDesktopBreakpoint = 640;
-let auditDesktopGridObserver: ResizeObserver | null = null;
-let auditDesktopGridObservedTargets: HTMLElement[] = [];
-let auditDesktopGridFrame: number | null = null;
-
-const syncAuditDesktopGrid = () => {
-    if (typeof window === 'undefined' || window.innerWidth < auditDesktopBreakpoint) {
-        auditDesktopGridStyle.value = {};
-        return;
-    }
-
-    const searchField = document.querySelector<HTMLElement>('[data-testid="list-search-field"]');
-    const filters = document.querySelector<HTMLElement>('[data-testid="list-search-filters"]');
-    const firstDesktopRow = document.querySelector<HTMLElement>('[data-testid="agent-audit-desktop-row"]');
-    if (!searchField || !filters || !firstDesktopRow) return;
-
-    const contentRect = firstDesktopRow.getBoundingClientRect();
-    const searchRect = searchField.getBoundingClientRect();
-    const filterRect = filters.getBoundingClientRect();
-    if (Math.abs(searchRect.top - filterRect.top) >= 2 || contentRect.width === 0) return;
-
-    const statusDivider = (searchRect.right + filterRect.left) / 2 - contentRect.left;
-    const statusWidth = 76;
-    const timeWidth = 124;
-    const flexibleWidth = statusDivider;
-    const actionsWidth = contentRect.width - statusDivider - statusWidth - timeWidth;
-    if (flexibleWidth < 360 || actionsWidth < 44) return;
-
-    const roundWidth = (width: number) => Math.round(width * 100) / 100;
-    auditDesktopGridStyle.value = {
-        gridTemplateColumns: `${roundWidth(flexibleWidth * 1.55 / 3.55)}px ${roundWidth(flexibleWidth / 3.55)}px ${roundWidth(flexibleWidth / 3.55)}px ${statusWidth}px ${timeWidth}px ${roundWidth(actionsWidth)}px`
-    };
-};
-
-const scheduleAuditDesktopGridSync = () => {
-    if (typeof window === 'undefined' || auditDesktopGridFrame !== null) return;
-    auditDesktopGridFrame = window.requestAnimationFrame(() => {
-        auditDesktopGridFrame = null;
-        syncAuditDesktopGrid();
-    });
-};
-
-const syncAndObserveAuditDesktopGrid = () => {
-    if (typeof window === 'undefined' || window.innerWidth < auditDesktopBreakpoint) return;
-    const searchField = document.querySelector<HTMLElement>('[data-testid="list-search-field"]');
-    const filters = document.querySelector<HTMLElement>('[data-testid="list-search-filters"]');
-    if (!searchField || !filters) return;
-
-    syncAuditDesktopGrid();
-    scheduleAuditDesktopGridSync();
-    if (typeof ResizeObserver === 'undefined') return;
-
-    const firstDesktopRow = document.querySelector<HTMLElement>('[data-testid="agent-audit-desktop-row"]');
-    if (!firstDesktopRow) return;
-    const targets = [firstDesktopRow, searchField, filters];
-    if (!auditDesktopGridObserver || !targets.every(target => auditDesktopGridObservedTargets.includes(target))) {
-        auditDesktopGridObserver?.disconnect();
-        auditDesktopGridObservedTargets = targets;
-        auditDesktopGridObserver = new ResizeObserver(() => {
-            syncAuditDesktopGrid();
-            scheduleAuditDesktopGridSync();
-        });
-        targets.forEach(target => auditDesktopGridObserver?.observe(target));
-    }
-};
-
 const viewDetail = (record: AgentAuditRecord) => {
     viewingRecord.value = record;
     detailDialogOpen.value = true;
@@ -367,14 +278,16 @@ const showHelp = () => {
             </TooltipButton>
         </Teleport>
 
-        <ListSearchToolbar
-            v-model="searchQuery"
-            search-id="audit-search"
-            search-label="搜索审计记录"
-            search-placeholder="搜索卡密、代理商或订单号..."
-            :disabled="!appStore.currentAppId"
-            mobile-inline-controls
-        >
+        <div class="sm:grid sm:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)_minmax(0,1fr)_76px_104px_52px]">
+            <ListSearchToolbar
+                v-model="searchQuery"
+                search-id="audit-search"
+                search-label="搜索审计记录"
+                search-placeholder="搜索卡密、代理商或订单号..."
+                :disabled="!appStore.currentAppId"
+                mobile-inline-controls
+                :desktop-grid="{ search: '1 / 4', filters: '4 / 7' }"
+            >
             <template #filters>
                 <Select :model-value="statusFilter" @update:model-value="value => statusFilter = value as AuditStatusFilter">
                     <SelectTrigger
@@ -397,7 +310,8 @@ const showHelp = () => {
                     {{ opt.l }}
                 </button>
             </template>
-        </ListSearchToolbar>
+            </ListSearchToolbar>
+        </div>
 
         <StaleDataAlert
             v-if="loadError && filteredRecords.length > 0"
@@ -416,14 +330,14 @@ const showHelp = () => {
                 <div v-else-if="loadError && filteredRecords.length === 0" class="py-8 text-center text-sm text-muted-foreground"><p>提卡审计加载失败</p><p class="mt-1 text-xs">{{ loadError }}</p><Button variant="outline" size="sm" class="mt-3 h-8 text-xs" @click="refreshRecords"><RefreshCw class="mr-1.5 h-3.5 w-3.5" />重新加载</Button></div>
                 <div v-else-if="filteredRecords.length === 0" class="py-8 text-center text-sm text-muted-foreground">暂无提卡审计记录</div>
                 <div v-else class="divide-y">
-                    <div v-for="record in filteredRecords" :key="record.record_id" data-testid="agent-audit-desktop-row" :data-grid-template="auditDesktopGridStyle.gridTemplateColumns || ''" :aria-expanded="expandedDesktopRecordId === record.record_id" class="group hidden cursor-pointer items-center transition-colors hover:bg-muted/30 sm:grid sm:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)_minmax(0,1fr)_76px_104px_52px] sm:py-0" :style="auditDesktopGridStyle" @click="toggleDesktopRecord(record.record_id)">
+                    <div v-for="record in filteredRecords" :key="record.record_id" data-testid="agent-audit-desktop-row" :aria-expanded="expandedDesktopRecordId === record.record_id" class="group hidden cursor-pointer items-center transition-colors hover:bg-muted/30 sm:grid sm:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)_minmax(0,1fr)_76px_104px_52px] sm:py-0" @click="toggleDesktopRecord(record.record_id)">
                         <div data-testid="agent-audit-desktop-agent" class="min-w-0 px-3 py-2"><div class="flex min-w-0 items-center gap-2"><IdenticonAvatar :seed="record.agent_id || record.agent_name" kind="agent" size="sm" :label="`${record.agent_name || '代理商'}头像`" /><div class="min-w-0"><p class="truncate text-sm font-medium">{{ record.agent_name }}</p><p class="mt-0.5 text-[10px] text-muted-foreground">代理商</p></div></div></div>
                         <div data-testid="agent-audit-desktop-card" class="min-w-0 border-l border-border/60 px-2 py-2"><code class="block truncate text-sm font-semibold">{{ record.card_code }}</code><p class="mt-0.5 text-[10px] text-muted-foreground">卡密</p></div>
                         <div class="min-w-0 border-l border-border/60 px-2 py-2 text-center"><p class="truncate text-sm font-medium">{{ record.product_name }}</p><p class="mt-0.5 text-[10px] text-muted-foreground">商品</p></div>
                         <div class="flex min-w-0 items-center justify-center border-l border-border/60 py-2"><Badge :class="cn('h-5 shrink-0 text-[10px]', auditRecordStatusConfig[record.status].bg, auditRecordStatusConfig[record.status].color)">{{ auditRecordStatusConfig[record.status].label }}</Badge></div>
                         <div class="min-w-0 truncate border-l border-border/60 px-2 py-2 text-center text-xs text-muted-foreground">{{ formatDateTime(record.fetch_time) }}</div>
                         <div data-testid="agent-audit-desktop-actions" class="flex items-center justify-end border-l border-border px-2 py-2" @click.stop><TooltipButton label="查看详情" variant="ghost" size="icon" class="h-7 w-7" @click="viewDetail(record)"><Eye class="h-4 w-4" /></TooltipButton></div>
-                        <div v-if="expandedDesktopRecordId === record.record_id" data-testid="agent-audit-desktop-details" class="col-span-full hidden border-t border-border/60 bg-muted/10 py-2 text-xs text-muted-foreground sm:grid sm:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)_minmax(0,1fr)_76px_104px_52px]" :style="auditDesktopGridStyle"><p class="min-w-0 truncate px-3"><span class="mr-1 text-muted-foreground/70">供货单</span>{{ record.supply_order || '-' }}</p><p class="min-w-0 truncate px-2"><span class="mr-1 text-muted-foreground/70">使用用户</span>{{ record.use_user || '-' }}</p><div aria-hidden="true" /><p class="col-span-2 min-w-0 truncate px-2 text-center"><span class="mr-1 text-muted-foreground/70">使用时间</span>{{ record.use_time ? formatDateTime(record.use_time) : '-' }}</p><div aria-hidden="true" /></div>
+                        <div v-if="expandedDesktopRecordId === record.record_id" data-testid="agent-audit-desktop-details" class="col-span-full hidden border-t border-border/60 bg-muted/10 py-2 text-xs text-muted-foreground sm:grid sm:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)_minmax(0,1fr)_76px_104px_52px]"><p class="min-w-0 truncate px-3"><span class="mr-1 text-muted-foreground/70">供货单</span>{{ record.supply_order || '-' }}</p><p class="min-w-0 truncate px-2"><span class="mr-1 text-muted-foreground/70">使用用户</span>{{ record.use_user || '-' }}</p><div aria-hidden="true" /><p class="col-span-2 min-w-0 truncate px-2 text-center"><span class="mr-1 text-muted-foreground/70">使用时间</span>{{ record.use_time ? formatDateTime(record.use_time) : '-' }}</p><div aria-hidden="true" /></div>
                     </div>
                 </div>
             </CardContent>

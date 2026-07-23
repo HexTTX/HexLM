@@ -289,7 +289,7 @@ describe('CardList', () => {
       'sm:py-0'
     ]))
     expect(rows[0]!.get('[data-testid="card-row-grid"]').classes()).toEqual(expect.arrayContaining([
-      'sm:grid-cols-[minmax(260px,1.45fr)_minmax(150px,0.8fr)_minmax(160px,0.85fr)_minmax(200px,1fr)_40px]',
+      'sm:grid-cols-[minmax(260px,1.45fr)_minmax(150px,0.8fr)_72px_minmax(200px,1fr)_80px]',
       'sm:divide-x',
       'max-sm:items-start',
       'max-sm:gap-y-2'
@@ -431,24 +431,14 @@ describe('CardList', () => {
     ]))
   })
 
-  it('aligns desktop card dividers to the toolbar midpoint anchors', async () => {
+  it('uses declarative desktop card tracks without a geometry pass', async () => {
     setupStores('admin', 'app-1')
-    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1280 })
-    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
-      const rects: Record<string, DOMRect> = {
-        'list-search-field': DOMRect.fromRect({ x: 64, y: 121, width: 706, height: 36 }),
-        'list-search-filters': DOMRect.fromRect({ x: 778, y: 121, width: 398, height: 36 }),
-        'card-desktop-manage-button': DOMRect.fromRect({ x: 1185, y: 121, width: 78, height: 36 }),
-        'card-list-rows': DOMRect.fromRect({ x: 64, y: 174, width: 1199, height: 96 })
-      }
-      return rects[this.dataset.testid || ''] || DOMRect.fromRect()
-    })
-
     const wrapper = await mountCardList()
 
-    expect(wrapper.get('[data-testid="card-row-grid"]').attributes('style')).toContain(
-      'grid-template-columns: 411px 227px 72px 406.5px 82.5px;'
-    )
+    expect(wrapper.get('[data-testid="card-row-grid"]').attributes('style')).toBeUndefined()
+    expect(wrapper.get('[data-testid="list-search-field"]').attributes('style')).toContain('grid-column: 1 / 3;')
+    expect(wrapper.get('[data-testid="list-search-filters"]').attributes('style')).toContain('grid-column: 3 / 5;')
+    expect(wrapper.get('[data-testid="list-search-actions"]').attributes('style')).toContain('grid-column: 5 / 6;')
   })
 
   it('wraps card list management inline controls in transitions', async () => {

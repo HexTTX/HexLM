@@ -1,5 +1,5 @@
 ﻿<script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button, TooltipButton } from '@/components/ui/button';
@@ -112,12 +112,6 @@ const statusOptions: Array<{ v: StatusFilter; l: string }> = [
 const statusFilter = ref<StatusFilter>('all');
 const expandedMobileFunctionId = ref<string | null>(null);
 const expandedDesktopFunctionId = ref<string | null>(null);
-const cloudFunctionsDesktopGridContainerRef = ref<HTMLElement | null>(null);
-const cloudFunctionsDesktopGridStyle = ref<Record<string, string>>({});
-const cloudFunctionsDesktopBreakpoint = 640;
-let cloudFunctionsDesktopGridObserver: ResizeObserver | null = null;
-let cloudFunctionsDesktopGridObservedTargets: HTMLElement[] = [];
-let cloudFunctionsDesktopGridFrame: number | null = null;
 
 const toggleMobileFunction = (functionId: string) => {
     expandedMobileFunctionId.value = expandedMobileFunctionId.value === functionId ? null : functionId;
@@ -229,99 +223,6 @@ const filteredFunctions = computed(() => {
         ].some(field => field.toLowerCase().includes(keyword));
     });
 });
-
-const syncCloudFunctionsDesktopGrid = () => {
-    if (typeof window === 'undefined' || window.innerWidth < cloudFunctionsDesktopBreakpoint || !cloudFunctionsDesktopGridContainerRef.value) {
-        cloudFunctionsDesktopGridStyle.value = {};
-        return;
-    }
-
-    const searchField = document.querySelector<HTMLElement>('[data-testid="list-search-field"]');
-    const filters = document.querySelector<HTMLElement>('[data-testid="list-search-filters"]');
-    if (!searchField || !filters) {
-        return;
-    }
-
-    const listRect = cloudFunctionsDesktopGridContainerRef.value.getBoundingClientRect();
-    const searchRect = searchField.getBoundingClientRect();
-    const filterRect = filters.getBoundingClientRect();
-    const controlsShareARow = Math.abs(searchRect.top - filterRect.top) < 2;
-    if (!controlsShareARow || listRect.width === 0) {
-        return;
-    }
-
-    const actionDivider = (searchRect.right + filterRect.left) / 2 - listRect.left;
-    const compactRuntimeWidth = 88;
-    const compactTriggerWidth = 100;
-    const compactCallsWidth = 84;
-    const compactDurationWidth = 88;
-    const compactStatusWidth = 88;
-    const compactInformationWidth = 180;
-    const compactColumnsWidth = compactInformationWidth + compactStatusWidth + compactRuntimeWidth + compactTriggerWidth + compactCallsWidth + compactDurationWidth;
-    const remainingInformationWidth = actionDivider - compactColumnsWidth;
-    const actionsWidth = listRect.width - actionDivider;
-    if (remainingInformationWidth < -20 || actionsWidth < 104) {
-        return;
-    }
-
-    // Keep the status badge compact while distributing spare room across the
-    // informational columns, so its divider remains close to the badge.
-    const distributableWidth = Math.max(remainingInformationWidth, 0);
-    const informationWidth = remainingInformationWidth < 0
-        ? compactInformationWidth + remainingInformationWidth
-        : compactInformationWidth + distributableWidth * 0.43;
-    const runtimeWidth = compactRuntimeWidth + distributableWidth * 0.14;
-    const triggerWidth = compactTriggerWidth + distributableWidth * 0.16;
-    const callsWidth = compactCallsWidth + distributableWidth * 0.135;
-    const durationWidth = compactDurationWidth + distributableWidth * 0.135;
-    const statusWidth = compactStatusWidth;
-
-    cloudFunctionsDesktopGridStyle.value = {
-        gridTemplateColumns: `${informationWidth}px ${runtimeWidth}px ${triggerWidth}px ${callsWidth}px ${durationWidth}px ${statusWidth}px ${actionsWidth}px`
-    };
-};
-
-const scheduleCloudFunctionsDesktopGridSync = () => {
-    if (typeof window === 'undefined' || cloudFunctionsDesktopGridFrame !== null) {
-        return;
-    }
-
-    cloudFunctionsDesktopGridFrame = window.requestAnimationFrame(() => {
-        cloudFunctionsDesktopGridFrame = null;
-        syncCloudFunctionsDesktopGrid();
-    });
-};
-
-const observeCloudFunctionsDesktopGrid = () => {
-    if (typeof window === 'undefined' || window.innerWidth < cloudFunctionsDesktopBreakpoint || typeof ResizeObserver === 'undefined' || !cloudFunctionsDesktopGridContainerRef.value) {
-        return;
-    }
-
-    const searchField = document.querySelector<HTMLElement>('[data-testid="list-search-field"]');
-    const filters = document.querySelector<HTMLElement>('[data-testid="list-search-filters"]');
-    if (!searchField || !filters) {
-        return;
-    }
-
-    const targets = [cloudFunctionsDesktopGridContainerRef.value, searchField, filters];
-    if (cloudFunctionsDesktopGridObserver && targets.every(target => cloudFunctionsDesktopGridObservedTargets.includes(target))) {
-        return;
-    }
-
-    cloudFunctionsDesktopGridObserver?.disconnect();
-    cloudFunctionsDesktopGridObservedTargets = targets;
-    cloudFunctionsDesktopGridObserver = new ResizeObserver(() => {
-        syncCloudFunctionsDesktopGrid();
-        scheduleCloudFunctionsDesktopGridSync();
-    });
-    targets.forEach(target => cloudFunctionsDesktopGridObserver?.observe(target));
-};
-
-const syncAndObserveCloudFunctionsDesktopGrid = () => {
-    observeCloudFunctionsDesktopGrid();
-    syncCloudFunctionsDesktopGrid();
-    scheduleCloudFunctionsDesktopGridSync();
-};
 
 // 编辑弹窗
 const editDialogOpen = ref(false);
@@ -499,29 +400,9 @@ watch(() => appStore.currentAppId, () => {
     checkModuleStatus();
     loadFunctions();
 });
-watch(functions, () => {
-    void nextTick(syncAndObserveCloudFunctionsDesktopGrid);
-}, { flush: 'post' });
-watch([moduleLoading, moduleDisabled], ([isLoading, isDisabled]) => {
-    if (!isLoading && !isDisabled) {
-        void nextTick(syncAndObserveCloudFunctionsDesktopGrid);
-    }
-});
 onMounted(() => {
     checkModuleStatus();
     loadFunctions();
-    window.addEventListener('resize', syncAndObserveCloudFunctionsDesktopGrid);
-    void nextTick(syncAndObserveCloudFunctionsDesktopGrid);
-});
-onUnmounted(() => {
-    window.removeEventListener('resize', syncAndObserveCloudFunctionsDesktopGrid);
-    cloudFunctionsDesktopGridObserver?.disconnect();
-    cloudFunctionsDesktopGridObserver = null;
-    cloudFunctionsDesktopGridObservedTargets = [];
-    if (cloudFunctionsDesktopGridFrame !== null) {
-        window.cancelAnimationFrame(cloudFunctionsDesktopGridFrame);
-        cloudFunctionsDesktopGridFrame = null;
-    }
 });
 </script>
 
@@ -585,14 +466,16 @@ onUnmounted(() => {
 
 
         <!-- 搜索和筛选 -->
-        <ListSearchToolbar
-            v-model="searchQuery"
-            search-id="function-search"
-            search-label="搜索函数"
-            search-placeholder="搜索函数名称..."
-            :disabled="!appStore.currentAppId"
-            mobile-inline-controls
-        >
+        <div class="sm:grid sm:grid-cols-[minmax(180px,1.6fr)_88px_100px_84px_88px_88px_104px]">
+            <ListSearchToolbar
+                v-model="searchQuery"
+                search-id="function-search"
+                search-label="搜索函数"
+                search-placeholder="搜索函数名称..."
+                :disabled="!appStore.currentAppId"
+                mobile-inline-controls
+                :desktop-grid="{ search: '1 / 4', filters: '4 / 8' }"
+            >
             <template #filters>
                 <Select :model-value="statusFilter" @update:model-value="value => statusFilter = value as StatusFilter">
                     <SelectTrigger
@@ -615,7 +498,8 @@ onUnmounted(() => {
                     {{ opt.l }}
                 </button>
             </template>
-        </ListSearchToolbar>
+            </ListSearchToolbar>
+        </div>
 
         <ListLoadingState v-if="loading" />
 
@@ -777,15 +661,14 @@ onUnmounted(() => {
 
             <Card class="hidden shadow-none border-muted sm:block">
                 <CardContent class="p-0">
-                    <div ref="cloudFunctionsDesktopGridContainerRef" data-testid="cloud-functions-desktop-grid-container" class="divide-y">
+                    <div data-testid="cloud-functions-desktop-grid-container" class="divide-y">
                         <div
                             v-for="func in filteredFunctions"
                             :key="func.id"
                             data-testid="cloud-function-desktop-row"
-                            :style="cloudFunctionsDesktopGridStyle"
                             :aria-expanded="expandedDesktopFunctionId === func.id"
                             :class="cn(
-                                'group hidden cursor-pointer items-center transition-colors hover:bg-muted/30 sm:grid sm:py-0',
+                                'group hidden cursor-pointer items-center transition-colors hover:bg-muted/30 sm:grid sm:grid-cols-[minmax(180px,1.6fr)_88px_100px_84px_88px_88px_104px] sm:py-0',
                                 func.status === 'inactive' && 'opacity-60'
                             )"
                             @click="toggleDesktopFunction(func.id)"
@@ -847,8 +730,7 @@ onUnmounted(() => {
                             <div
                                 v-if="expandedDesktopFunctionId === func.id"
                                 data-testid="cloud-function-desktop-details"
-                                :style="cloudFunctionsDesktopGridStyle"
-                                class="col-span-full grid border-t border-border/60 bg-muted/10 py-2 text-xs text-muted-foreground"
+                                class="col-span-full grid border-t border-border/60 bg-muted/10 py-2 text-xs text-muted-foreground sm:grid-cols-[minmax(180px,1.6fr)_88px_100px_84px_88px_88px_104px]"
                             >
                                 <p class="min-w-0 truncate px-3" :title="func.id"><span class="mr-1 text-muted-foreground/70">函数 ID</span>{{ func.id }}</p>
                                 <p class="min-w-0 truncate px-2 text-center text-[10px]" :title="formatDateTime(func.created_at)"><span class="mr-1 text-muted-foreground/70">创建时间</span>{{ formatDateTime(func.created_at) }}</p>
