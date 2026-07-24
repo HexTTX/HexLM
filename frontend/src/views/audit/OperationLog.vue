@@ -202,7 +202,7 @@
     />
 
     <div data-testid="operation-log-list-shell" class="min-h-0 flex-1 -mr-4 pr-4">
-      <div v-if="!isDesktopListViewport" class="flex h-full min-h-0 flex-col sm:hidden">
+      <div v-if="!isWideDesktopViewport" class="flex h-full min-h-0 flex-col xl:hidden">
         <div class="min-h-0 flex-1 space-y-2 overflow-y-auto pr-1">
           <div v-if="loading" class="flex min-h-40 items-center justify-center text-sm text-muted-foreground">
             正在加载操作日志
@@ -226,7 +226,7 @@
             data-testid="operation-log-mobile-card"
             role="button"
             tabindex="0"
-            class="overflow-hidden rounded-lg border bg-card p-3 text-left transition-colors hover:bg-muted/30 sm:hidden"
+            class="overflow-hidden rounded-lg border bg-card p-3 text-left transition-colors hover:bg-muted/30 xl:hidden"
             :class="{ 'border-red-500/30 bg-red-500/5': !log.success }"
             @click="toggleLogDetail(log.log_id)"
             @keydown.enter.prevent="toggleLogDetail(log.log_id)"
@@ -294,7 +294,7 @@
         </div>
       </div>
 
-      <div v-if="isDesktopListViewport" class="hidden h-full min-h-0 flex-col overflow-hidden rounded-xl border border-border bg-card sm:flex">
+      <div v-if="isWideDesktopViewport" class="hidden h-full min-h-0 flex-col overflow-hidden rounded-xl border border-border bg-card xl:flex">
         <div data-testid="operation-log-table-header" class="overflow-x-auto pr-[6px] bg-muted/50">
           <table class="w-full table-fixed">
             <colgroup>
@@ -609,7 +609,6 @@ import IPLocationText from '@/components/IPLocationText.vue';
 import ThemedTooltipText from '@/components/ThemedTooltipText.vue';
 import { cn } from '@/lib/utils';
 import { useAppStore } from '@/stores/app';
-import { useListViewport } from '@/composables/useListViewport';
 import { useAdminViewport } from '@/composables/useAdminViewport';
 import { useToast } from '@/composables/useToast';
 import api from '@/lib/axios';
@@ -682,8 +681,7 @@ type OperationLogScope = 'all' | 'app' | 'global';
 
 const appStore = useAppStore();
 const toast = useToast();
-const { isDesktopListViewport } = useListViewport();
-const { isCompactDesktopViewport } = useAdminViewport();
+const { isCompactDesktopViewport, isWideDesktopViewport } = useAdminViewport();
 const hasAppHeaderActions = typeof document !== 'undefined' && document.getElementById('app-header-actions') !== null;
 const hasAppFilterActions = typeof document !== 'undefined' && document.getElementById('app-filter-actions') !== null;
 

@@ -707,6 +707,43 @@ test('uses script error cards on compact desktop', async ({ page }) => {
   await expectNoPageHorizontalOverflow(page);
 });
 
+test('uses operation cards on compact desktop', async ({ page }) => {
+  await page.setViewportSize({ width: 990, height: 1560 });
+  await page.route('**/api/v1/logs/operation*', route => route.fulfill({
+    json: {
+      items: [{
+        log_id: 'compact-operation-001',
+        app_id: 'e2e-app',
+        user_id: 'compact-admin-001',
+        operator_username: 'compact-admin',
+        operator_display_name: 'Compact Admin',
+        operator_role: 'admin',
+        module: 'account',
+        action: 'reset_password',
+        target_id: 'compact-user-001',
+        detail: 'Reset a user password from compact desktop verification',
+        ip: '127.0.0.1',
+        success: true,
+        error: '',
+        created_at: '2026-07-24T03:28:00Z',
+      }],
+      total: 1,
+    },
+  }));
+  await page.goto('/audit/logs');
+
+  const cards = page.getByTestId('operation-log-mobile-card');
+  await expect(cards).toHaveCount(1);
+  await expect(cards).toContainText('Reset a user password from compact desktop verification');
+  await expect(page.getByTestId('operation-log-table-header')).toHaveCount(0);
+  await expectNoPageHorizontalOverflow(page);
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(cards).toHaveCount(0);
+  await expect(page.getByTestId('operation-log-table-header')).toBeVisible();
+  await expectNoPageHorizontalOverflow(page);
+});
+
 test('uses available compact desktop width for documentation header selectors', async ({ page }) => {
   await page.setViewportSize({ width: 990, height: 1560 });
   await page.goto('/docs/api');

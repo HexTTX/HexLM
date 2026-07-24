@@ -338,7 +338,7 @@ describe('OperationLog', () => {
     expect(cards).toHaveLength(2)
     const firstCard = cards[0]!
     const secondCard = cards[1]!
-    expect(firstCard.classes()).toContain('sm:hidden')
+    expect(firstCard.classes()).toContain('xl:hidden')
     expect(firstCard.text()).toContain('重置账户密码')
     expect(firstCard.text()).toContain('超级管理')
     expect(firstCard.text()).toContain('重置密码')
@@ -370,6 +370,23 @@ describe('OperationLog', () => {
 
     expect(mobileWrapper.findAll('[data-testid="operation-log-mobile-card"]')).toHaveLength(logs.length)
     expect(mobileWrapper.findAll('tbody tr')).toHaveLength(0)
+  })
+
+  it('uses operation cards on compact desktop while retaining the wide table', async () => {
+    setListViewport(true, 640, 990)
+    setupCurrentApp()
+    const compactWrapper = await mountOperationLog()
+
+    expect(compactWrapper.findAll('[data-testid="operation-log-mobile-card"]')).toHaveLength(logs.length)
+    expect(compactWrapper.findAll('tbody tr')).toHaveLength(0)
+    compactWrapper.unmount()
+
+    setListViewport(true, 640, 1280)
+    setupCurrentApp()
+    const wideWrapper = await mountOperationLog()
+
+    expect(wideWrapper.findAll('[data-testid="operation-log-mobile-card"]')).toHaveLength(0)
+    expect(wideWrapper.findAll('tbody tr')).toHaveLength(logs.length)
   })
 
   it('adapts operation log toolbar actions and filters by viewport', async () => {
