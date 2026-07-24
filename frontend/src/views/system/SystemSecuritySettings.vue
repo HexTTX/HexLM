@@ -162,7 +162,7 @@ defineExpose({
 </script>
 
 <template>
-    <div class="grid md:grid-cols-2 gap-3 h-full" data-testid="system-security-settings">
+    <div class="grid gap-3 h-full xl:grid-cols-2" data-testid="system-security-settings">
 
         <!-- ===== Left: Captcha Settings ===== -->
         <div class="rounded-lg border border-border/60 bg-muted/10 p-3 space-y-3">

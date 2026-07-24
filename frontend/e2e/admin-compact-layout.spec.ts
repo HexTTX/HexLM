@@ -370,6 +370,50 @@ test('removes the empty compact toolbar gap before system settings navigation', 
   await expectNoPageHorizontalOverflow(page);
 });
 
+test('stacks system security settings panels on compact desktop', async ({ page }) => {
+  const securitySettings = page.getByTestId('system-security-settings');
+  const captchaPanel = securitySettings.locator(':scope > div').nth(0);
+  const jwtPanel = securitySettings.locator(':scope > div').nth(1);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/system/settings?tab=security');
+  await expect(captchaPanel).toBeVisible();
+  await expect(jwtPanel).toBeVisible();
+
+  const [mobileCaptchaBox, mobileJwtBox] = await Promise.all([
+    captchaPanel.boundingBox(),
+    jwtPanel.boundingBox(),
+  ]);
+  expect(mobileCaptchaBox).not.toBeNull();
+  expect(mobileJwtBox).not.toBeNull();
+  expect(mobileJwtBox!.x).toBeCloseTo(mobileCaptchaBox!.x, 0);
+  expect(mobileJwtBox!.y).toBeGreaterThanOrEqual(mobileCaptchaBox!.y + mobileCaptchaBox!.height);
+  await expectNoPageHorizontalOverflow(page);
+
+  await page.setViewportSize({ width: 990, height: 1560 });
+
+  const [compactCaptchaBox, compactJwtBox] = await Promise.all([
+    captchaPanel.boundingBox(),
+    jwtPanel.boundingBox(),
+  ]);
+  expect(compactCaptchaBox).not.toBeNull();
+  expect(compactJwtBox).not.toBeNull();
+  expect(compactJwtBox!.x).toBeCloseTo(compactCaptchaBox!.x, 0);
+  expect(compactJwtBox!.y).toBeGreaterThanOrEqual(compactCaptchaBox!.y + compactCaptchaBox!.height);
+  await expectNoPageHorizontalOverflow(page);
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const [wideCaptchaBox, wideJwtBox] = await Promise.all([
+    captchaPanel.boundingBox(),
+    jwtPanel.boundingBox(),
+  ]);
+  expect(wideCaptchaBox).not.toBeNull();
+  expect(wideJwtBox).not.toBeNull();
+  expect(wideJwtBox!.x).toBeGreaterThanOrEqual(wideCaptchaBox!.x + wideCaptchaBox!.width);
+  expect(Math.abs(wideJwtBox!.y - wideCaptchaBox!.y)).toBeLessThanOrEqual(1);
+  await expectNoPageHorizontalOverflow(page);
+});
+
 test('moves compact changelog refresh before the theme control', async ({ page }) => {
   await page.setViewportSize({ width: 990, height: 1560 });
   await page.goto('/system/changelog');

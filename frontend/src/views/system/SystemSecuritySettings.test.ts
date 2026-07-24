@@ -94,6 +94,7 @@ describe('SystemSecuritySettings', () => {
     const wrapper = await mountSecuritySettings()
 
     expect(mockedApiGet).toHaveBeenCalledWith('system/security')
+    expect(wrapper.get('[data-testid="system-security-settings"]').classes()).toEqual(expect.arrayContaining(['xl:grid-cols-2']))
     expect(wrapper.text()).toContain('v7')
     expect(wrapper.text()).toContain('jwt-secret-preview')
     const numberInputs = wrapper.findAll('input[type="number"]')
