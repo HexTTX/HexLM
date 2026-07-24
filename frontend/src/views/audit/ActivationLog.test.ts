@@ -286,7 +286,7 @@ describe('ActivationLog', () => {
     expect(mobileExportButton.classList.contains('w-8')).toBe(true)
     expect(mobileExportButton.textContent?.trim()).toBe('')
 
-    expect(wrapper.get('[data-testid="activation-source-filter-select"]').classes()).toEqual(expect.arrayContaining(['xl:hidden', 'w-24']))
+    expect(wrapper.get('[data-testid="activation-source-filter-select"]').classes()).toEqual(expect.arrayContaining(['xl:hidden', 'w-24', 'sm:w-20']))
     expect(wrapper.get('[data-testid="activation-source-filter-chip-client"]').classes()).toEqual(expect.arrayContaining(['hidden', 'xl:inline-flex']))
     expect(wrapper.get('[data-testid="activation-source-filter-content"]').classes()).toContain('min-w-32')
     expect(wrapper.get('[data-testid="activation-source-filter-option-payment_callback"]').classes()).toContain('whitespace-nowrap')

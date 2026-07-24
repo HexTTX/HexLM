@@ -454,21 +454,26 @@ test('keeps activation log search and source filter aligned on compact desktop',
   const search = page.getByLabel('搜索激活记录');
   const sourceSelect = page.getByTestId('activation-source-filter-select');
   const sourceChip = page.getByTestId('activation-source-filter-chip-client');
+  const exportButton = page.locator('#page-header-actions button').filter({ hasText: '导出' });
   await expect(page.getByTestId('activation-log-page')).toBeVisible();
   await expect(search).toBeVisible();
   await expect(sourceSelect).toBeVisible();
   await expect(sourceChip).toBeHidden();
+  await expect(exportButton).toBeVisible();
 
-  const [searchBox, sourceSelectBox] = await Promise.all([
+  const [searchBox, sourceSelectBox, exportBox] = await Promise.all([
     search.boundingBox(),
     sourceSelect.boundingBox(),
+    exportButton.boundingBox(),
   ]);
   expect(searchBox).not.toBeNull();
   expect(sourceSelectBox).not.toBeNull();
+  expect(exportBox).not.toBeNull();
   expect(Math.abs(
     searchBox!.y + searchBox!.height / 2 - (sourceSelectBox!.y + sourceSelectBox!.height / 2),
   )).toBeLessThanOrEqual(1);
   expect(sourceSelectBox!.x).toBeGreaterThanOrEqual(searchBox!.x + searchBox!.width);
+  expect(sourceSelectBox!.width).toBeCloseTo(exportBox!.width, 0);
   await expectNoPageHorizontalOverflow(page);
 
   await page.setViewportSize({ width: 1440, height: 900 });

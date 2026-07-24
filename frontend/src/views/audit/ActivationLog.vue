@@ -264,11 +264,11 @@ onMounted(() => {
                 <Search class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
                 <Input id="activation-search" aria-label="搜索激活记录" v-model="searchQuery" placeholder="搜索卡密、用户名或用户ID..." class="h-9 pl-9" :disabled="!appStore.currentAppId" />
             </div>
-            <div class="flex w-auto shrink-0 items-center gap-2 sm:w-auto sm:rounded-lg sm:border sm:p-1">
+            <div class="flex w-auto shrink-0 items-center gap-2 xl:w-auto xl:rounded-lg xl:border xl:p-1">
                 <Select :model-value="sourceFilter" @update:model-value="value => sourceFilter = value as string">
                     <SelectTrigger
                         data-testid="activation-source-filter-select"
-                        class="h-9 w-24 shrink-0 border-muted/70 bg-muted/30 px-3 text-xs shadow-none hover:border-primary/30 hover:bg-muted/40 xl:hidden"
+                        class="h-9 w-24 shrink-0 border-muted/70 bg-muted/30 px-3 text-xs shadow-none hover:border-primary/30 hover:bg-muted/40 sm:w-20 xl:hidden"
                         aria-label="筛选激活来源"
                         :disabled="!appStore.currentAppId"
                     >
