@@ -270,7 +270,7 @@ describe('ActivationLog', () => {
     expect(secondCard.text()).toContain('点数 0 点')
   })
 
-  it('adapts activation toolbar actions and filters for mobile only', async () => {
+  it('adapts activation toolbar actions and source filters by viewport', async () => {
     setupCurrentApp()
     const wrapper = await mountActivationLog()
 
@@ -286,10 +286,21 @@ describe('ActivationLog', () => {
     expect(mobileExportButton.classList.contains('w-8')).toBe(true)
     expect(mobileExportButton.textContent?.trim()).toBe('')
 
-    expect(wrapper.get('[data-testid="activation-source-filter-select"]').classes()).toEqual(expect.arrayContaining(['sm:hidden', 'w-24']))
-    expect(wrapper.get('[data-testid="activation-source-filter-chip-client"]').classes()).toEqual(expect.arrayContaining(['hidden', 'sm:inline-flex']))
+    expect(wrapper.get('[data-testid="activation-source-filter-select"]').classes()).toEqual(expect.arrayContaining(['xl:hidden', 'w-24']))
+    expect(wrapper.get('[data-testid="activation-source-filter-chip-client"]').classes()).toEqual(expect.arrayContaining(['hidden', 'xl:inline-flex']))
     expect(wrapper.get('[data-testid="activation-source-filter-content"]').classes()).toContain('min-w-32')
     expect(wrapper.get('[data-testid="activation-source-filter-option-payment_callback"]').classes()).toContain('whitespace-nowrap')
+  })
+
+  it('keeps search and source filter on one row for compact desktop', async () => {
+    setListViewport(true, 640, 990)
+    setupCurrentApp()
+    const wrapper = await mountActivationLog()
+
+    const toolbar = wrapper.get('#activation-search').element.parentElement?.parentElement
+    expect(toolbar?.classList.contains('sm:flex-nowrap')).toBe(true)
+    expect(wrapper.get('[data-testid="activation-source-filter-select"]').classes()).toContain('xl:hidden')
+    expect(wrapper.get('[data-testid="activation-source-filter-chip-client"]').classes()).toContain('xl:inline-flex')
   })
 
   it('reloads records with keyword and source filters', async () => {

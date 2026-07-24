@@ -45,6 +45,18 @@ test.beforeEach(async ({ page }) => {
       return;
     }
 
+    if (path === '/api/v1/logs/activation') {
+      await route.fulfill({ json: { items: [], total: 0 } });
+      return;
+    }
+
+    if (path === '/api/v1/logs/activation/stats') {
+      await route.fulfill({
+        json: { total_count: 0, total_time: 0, total_points: 0, today_count: 0 },
+      });
+      return;
+    }
+
     if (path === '/api/v1/cloud/functions') {
       await route.fulfill({
         json: {
@@ -336,5 +348,35 @@ test('moves compact desktop about refresh before the theme controls', async ({ p
   await page.goto('/system/about');
   await expect(headerRefresh).toHaveCount(0);
   await expect(heroRefresh).toBeVisible();
+  await expectNoPageHorizontalOverflow(page);
+});
+
+test('keeps activation log search and source filter aligned on compact desktop', async ({ page }) => {
+  await page.setViewportSize({ width: 990, height: 1560 });
+  await page.goto('/audit/activations');
+
+  const search = page.getByLabel('搜索激活记录');
+  const sourceSelect = page.getByTestId('activation-source-filter-select');
+  const sourceChip = page.getByTestId('activation-source-filter-chip-client');
+  await expect(page.getByTestId('activation-log-page')).toBeVisible();
+  await expect(search).toBeVisible();
+  await expect(sourceSelect).toBeVisible();
+  await expect(sourceChip).toBeHidden();
+
+  const [searchBox, sourceSelectBox] = await Promise.all([
+    search.boundingBox(),
+    sourceSelect.boundingBox(),
+  ]);
+  expect(searchBox).not.toBeNull();
+  expect(sourceSelectBox).not.toBeNull();
+  expect(Math.abs(
+    searchBox!.y + searchBox!.height / 2 - (sourceSelectBox!.y + sourceSelectBox!.height / 2),
+  )).toBeLessThanOrEqual(1);
+  expect(sourceSelectBox!.x).toBeGreaterThanOrEqual(searchBox!.x + searchBox!.width);
+  await expectNoPageHorizontalOverflow(page);
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(sourceSelect).toBeHidden();
+  await expect(sourceChip).toBeVisible();
   await expectNoPageHorizontalOverflow(page);
 });

@@ -259,7 +259,7 @@ onMounted(() => {
             </Button>
         </CompactDesktopRefreshButton>
 
-        <div class="flex flex-wrap items-stretch gap-2 sm:items-center" :class="{ 'opacity-50 pointer-events-none': !appStore.currentAppId }">
+        <div class="flex flex-wrap items-stretch gap-2 sm:flex-nowrap sm:items-center xl:flex-wrap" :class="{ 'opacity-50 pointer-events-none': !appStore.currentAppId }">
             <div class="relative min-w-0 flex-1 sm:min-w-[220px] sm:flex-1">
                 <Search class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
                 <Input id="activation-search" aria-label="搜索激活记录" v-model="searchQuery" placeholder="搜索卡密、用户名或用户ID..." class="h-9 pl-9" :disabled="!appStore.currentAppId" />
@@ -268,7 +268,7 @@ onMounted(() => {
                 <Select :model-value="sourceFilter" @update:model-value="value => sourceFilter = value as string">
                     <SelectTrigger
                         data-testid="activation-source-filter-select"
-                        class="h-9 w-24 shrink-0 border-muted/70 bg-muted/30 px-3 text-xs shadow-none hover:border-primary/30 hover:bg-muted/40 sm:hidden"
+                        class="h-9 w-24 shrink-0 border-muted/70 bg-muted/30 px-3 text-xs shadow-none hover:border-primary/30 hover:bg-muted/40 xl:hidden"
                         aria-label="筛选激活来源"
                         :disabled="!appStore.currentAppId"
                     >
@@ -282,7 +282,7 @@ onMounted(() => {
                 </Select>
                 <button v-for="opt in sourceOptions"
                     :key="opt.v" :data-testid="`activation-source-filter-chip-${opt.v}`" @click="sourceFilter = opt.v"
-                    :class="cn('hidden shrink-0 rounded px-3 py-1 text-xs font-medium transition-colors sm:inline-flex sm:items-center', sourceFilter === opt.v ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')">
+                    :class="cn('hidden shrink-0 rounded px-3 py-1 text-xs font-medium transition-colors xl:inline-flex xl:items-center', sourceFilter === opt.v ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')">
                     {{ opt.l }}
                 </button>
             </div>
