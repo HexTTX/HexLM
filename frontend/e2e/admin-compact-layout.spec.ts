@@ -581,7 +581,7 @@ test('aligns compact push details to the message grid', async ({ page }) => {
   await expectNoPageHorizontalOverflow(page);
 });
 
-test('uses stable compact columns for sales records', async ({ page }) => {
+test('uses aligned compact cards for sales records', async ({ page }) => {
   await page.setViewportSize({ width: 990, height: 1560 });
   await page.route('**/api/v1/sales*', route => route.fulfill({
     json: {
@@ -606,32 +606,27 @@ test('uses stable compact columns for sales records', async ({ page }) => {
   }));
   await page.goto('/audit/sales');
 
-  const table = page.getByTestId('sales-flow-desktop-table');
-  const row = table.locator('tbody tr').first();
-  const cells = row.locator('td');
-  await expect(row).toBeVisible();
-  expect(await table.evaluate(element => getComputedStyle(element).tableLayout)).toBe('fixed');
-  await expect(cells.nth(5).getByText('已完成')).toBeVisible();
+  const cards = page.getByTestId('sales-flow-compact-admin-card');
+  const amountRow = page.getByTestId('sales-flow-compact-admin-amount-row');
+  await expect(cards).toHaveCount(1);
+  await expect(cards).toContainText('买家');
+  await expect(page.getByTestId('sales-flow-desktop-table')).toHaveCount(0);
 
-  const [tableBox, recordCellBox, statusCellBox, actionCellBox, actionButtonBox] = await Promise.all([
-    table.boundingBox(),
-    cells.nth(0).boundingBox(),
-    cells.nth(5).boundingBox(),
-    cells.nth(7).boundingBox(),
-    cells.nth(7).getByRole('button', { name: '更多操作' }).boundingBox(),
+  const [amountRowBox, amountLabelBox, amountValueBox] = await Promise.all([
+    amountRow.boundingBox(),
+    amountRow.locator('span').first().boundingBox(),
+    amountRow.locator('span').last().boundingBox(),
   ]);
-  expect(tableBox).not.toBeNull();
-  expect(recordCellBox).not.toBeNull();
-  expect(statusCellBox).not.toBeNull();
-  expect(actionCellBox).not.toBeNull();
-  expect(actionButtonBox).not.toBeNull();
-  expect(recordCellBox!.width / tableBox!.width).toBeCloseTo(0.19, 1);
-  expect(statusCellBox!.width / tableBox!.width).toBeCloseTo(0.08, 1);
-  expect(actionButtonBox!.x + actionButtonBox!.width).toBeLessThanOrEqual(actionCellBox!.x + actionCellBox!.width);
+  expect(amountRowBox).not.toBeNull();
+  expect(amountLabelBox).not.toBeNull();
+  expect(amountValueBox).not.toBeNull();
+  expect(amountLabelBox!.x).toBeLessThan(amountValueBox!.x);
+  expect(amountValueBox!.x + amountValueBox!.width).toBeCloseTo(amountRowBox!.x + amountRowBox!.width, 0);
   await expectNoPageHorizontalOverflow(page);
 
   await page.setViewportSize({ width: 1440, height: 900 });
-  expect(await table.evaluate(element => getComputedStyle(element).tableLayout)).toBe('auto');
+  await expect(cards).toHaveCount(0);
+  await expect(page.getByTestId('sales-flow-desktop-table')).toBeVisible();
   await expectNoPageHorizontalOverflow(page);
 });
 

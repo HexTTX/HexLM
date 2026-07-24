@@ -313,22 +313,33 @@ describe('SalesFlow', () => {
     expect(headers.indexOf('支付')).toBe(headers.indexOf('金额') - 1)
   })
 
-  it('uses fixed compact desktop columns for admin sales records', async () => {
+  it('uses aligned compact cards for sales records while retaining the wide table', async () => {
     setListViewport(true, 640, 990)
     setupUser('admin')
     setupCurrentApp()
-    const wrapper = await mountSalesFlow()
+    const compactAdminWrapper = await mountSalesFlow()
 
-    const table = wrapper.get('[data-testid="sales-flow-desktop-table"]')
-    const compactColumns = wrapper.get('[data-testid="sales-flow-compact-admin-columns"]')
-    const row = recordRow(wrapper, 'ORD-001')
+    const adminCards = compactAdminWrapper.findAll('[data-testid="sales-flow-compact-admin-card"]')
+    expect(adminCards).toHaveLength(adminRecords.length)
+    expect(adminCards[0]!.classes()).toEqual(expect.arrayContaining(['hidden', 'sm:block', 'xl:hidden']))
+    expect(adminCards[0]!.text()).toContain('买家')
+    expect(compactAdminWrapper.find('[data-testid="sales-flow-desktop-table"]').exists()).toBe(false)
+    compactAdminWrapper.unmount()
 
-    expect(table.classes()).toEqual(expect.arrayContaining(['table-fixed', 'xl:table-auto']))
-    expect(compactColumns.findAll('col')).toHaveLength(8)
-    expect(row.findAll('td')[0]!.classes()).toEqual(expect.arrayContaining(['px-2', 'xl:px-4']))
-    expect(row.findAll('td')[1]!.get('p').classes()).toContain('truncate')
-    expect(row.findAll('td')[2]!.get('p').classes()).toContain('truncate')
-    expect(row.findAll('td')[5]!.find('.whitespace-nowrap').exists()).toBe(true)
+    setupUser('agent')
+    setupCurrentApp()
+    const compactAgentWrapper = await mountSalesFlow()
+
+    expect(compactAgentWrapper.findAll('[data-testid="sales-flow-compact-agent-card"]')).toHaveLength(agentRecords.length)
+    compactAgentWrapper.unmount()
+
+    setListViewport(true, 640, 1280)
+    setupUser('admin')
+    setupCurrentApp()
+    const wideWrapper = await mountSalesFlow()
+
+    expect(wideWrapper.find('[data-testid="sales-flow-desktop-table"]').exists()).toBe(true)
+    expect(wideWrapper.findAll('[data-testid="sales-flow-compact-admin-card"]')).toHaveLength(0)
   })
 
   it('renders mobile admin sales cards with transaction details on demand', async () => {
@@ -340,7 +351,7 @@ describe('SalesFlow', () => {
     const cards = wrapper.findAll('[data-testid="sales-flow-mobile-card"]')
     expect(cards).toHaveLength(2)
     const firstCard = cards[0]!
-    expect(firstCard.classes()).toContain('sm:hidden')
+    expect(firstCard.classes()).toContain('xl:hidden')
     expect(firstCard.text()).toContain('商品')
     expect(firstCard.text()).toContain('月卡套餐')
     expect(firstCard.text()).toContain('wxpay')

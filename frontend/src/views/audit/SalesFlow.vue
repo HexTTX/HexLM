@@ -108,18 +108,19 @@
 
     <ListEmptyState v-if="!appStore.currentAppId" :icon="Wallet" message="暂无销售记录，请先创建应用" compact />
 
-    <div v-else-if="records.length > 0 && !isDesktopListViewport" class="space-y-2 sm:hidden">
+    <div v-else-if="records.length > 0 && !isWideDesktopViewport" class="space-y-2 xl:hidden">
       <div
         v-for="record in records"
         :key="getRecordKey(record)"
         data-testid="sales-flow-mobile-card"
         role="button"
         tabindex="0"
-        class="overflow-hidden rounded-lg border border-border bg-card p-3 text-left transition-colors hover:bg-muted/30 sm:hidden"
+        class="overflow-hidden rounded-lg border border-border bg-card p-3 text-left transition-colors hover:bg-muted/30 xl:hidden"
         @click="toggleRecordDetail(record)"
         @keydown.enter.prevent="toggleRecordDetail(record)"
         @keydown.space.prevent="toggleRecordDetail(record)"
       >
+        <div class="sm:hidden">
         <template v-if="isAgent">
           <div class="flex min-w-0 items-start gap-2">
             <div class="min-w-0 flex-1">
@@ -198,31 +199,61 @@
             </div>
           </div>
         </template>
+        </div>
+
+        <template v-if="isAgent">
+          <div data-testid="sales-flow-compact-agent-card" class="hidden sm:block xl:hidden">
+            <div class="flex min-w-0 items-center gap-2">
+              <p class="min-w-0 flex-1 truncate font-mono text-sm font-medium text-foreground">{{ record.order_no || '-' }}</p>
+              <Badge class="shrink-0 whitespace-nowrap" :class="getStatusStyle(record.status)">{{ getStatusLabel(record.status) }}</Badge>
+              <TooltipButton label="查看完整详情" variant="ghost" size="icon" class="h-6 w-6 shrink-0" @click.stop="viewDetail(record)">
+                <Eye class="h-3.5 w-3.5" />
+              </TooltipButton>
+              <ChevronDown class="h-4 w-4 shrink-0 text-muted-foreground transition-transform" :class="{ 'rotate-180': expandedRecordKey === getRecordKey(record) }" />
+            </div>
+            <div class="mt-2 grid grid-cols-2 gap-x-6 gap-y-1.5 text-xs">
+              <div class="flex min-w-0 items-center gap-2"><span class="shrink-0 text-muted-foreground">商品</span><span class="min-w-0 flex-1 truncate text-right">{{ record.product_name || '-' }}</span></div>
+              <div class="flex min-w-0 items-center gap-2"><span class="shrink-0 text-muted-foreground">类型</span><span class="min-w-0 flex-1 truncate text-right">{{ getProductTypeLabel(record.product_type) }}</span></div>
+              <div class="flex min-w-0 items-center gap-2"><span class="shrink-0 text-muted-foreground">数量</span><span class="min-w-0 flex-1 truncate text-right">{{ record.quantity || 0 }}</span></div>
+              <div class="flex min-w-0 items-center gap-2"><span class="shrink-0 text-muted-foreground">金额</span><span class="min-w-0 flex-1 truncate text-right font-medium text-red-500">-¥{{ Number(record.total_price || 0).toFixed(2) }}</span></div>
+              <div class="col-span-2 flex min-w-0 items-center gap-2"><span class="shrink-0 text-muted-foreground">时间</span><span class="min-w-0 flex-1 truncate text-right">{{ formatDateTime(record.created_at) }}</span></div>
+            </div>
+            <div v-if="expandedRecordKey === getRecordKey(record)" class="mt-2 grid grid-cols-2 gap-x-6 gap-y-1.5 border-t pt-2 text-xs">
+              <div class="col-span-2 flex min-w-0 items-center gap-2"><span class="shrink-0 text-muted-foreground">备注</span><span class="min-w-0 flex-1 truncate text-right">{{ record.remark || record.admin_remark || '-' }}</span></div>
+              <div class="col-span-2 flex min-w-0 items-center gap-2"><span class="shrink-0 text-muted-foreground">完成时间</span><span class="min-w-0 flex-1 truncate text-right">{{ record.completed_at ? formatDateTime(record.completed_at) : '-' }}</span></div>
+            </div>
+          </div>
+        </template>
+
+        <template v-else>
+          <div data-testid="sales-flow-compact-admin-card" class="hidden sm:block xl:hidden">
+            <div class="flex min-w-0 items-center gap-2">
+              <p class="min-w-0 flex-1 truncate font-mono text-sm font-medium text-foreground">{{ record.order_no || '-' }}</p>
+              <Badge class="shrink-0 whitespace-nowrap" :class="getStatusStyle(record.status)">{{ getStatusLabel(record.status) }}</Badge>
+              <TooltipButton label="查看完整详情" variant="ghost" size="icon" class="h-6 w-6 shrink-0" @click.stop="viewDetail(record)">
+                <Eye class="h-3.5 w-3.5" />
+              </TooltipButton>
+              <ChevronDown class="h-4 w-4 shrink-0 text-muted-foreground transition-transform" :class="{ 'rotate-180': expandedRecordKey === getRecordKey(record) }" />
+            </div>
+            <div class="mt-2 grid grid-cols-2 gap-x-6 gap-y-1.5 text-xs">
+              <div class="flex min-w-0 items-center gap-2"><span class="shrink-0 text-muted-foreground">商品</span><span class="min-w-0 flex-1 truncate text-right">{{ getOrderTypeLabel(record.order_type) }} · {{ record.product_name || '-' }}</span></div>
+              <div class="flex min-w-0 items-center gap-2"><span class="shrink-0 text-muted-foreground">买家</span><span class="min-w-0 flex-1 truncate text-right">{{ record.buyer_name || '-' }}</span></div>
+              <div class="flex min-w-0 items-center gap-2"><span class="shrink-0 text-muted-foreground">支付</span><span class="min-w-0 flex-1 truncate text-right">{{ getPaymentLabel(record.payment_method, record.payment_channel) }}</span></div>
+              <div data-testid="sales-flow-compact-admin-amount-row" class="flex min-w-0 items-center gap-2"><span class="shrink-0 text-muted-foreground">金额</span><span class="min-w-0 flex-1 truncate text-right font-medium text-green-500">¥{{ Number(record.amount || 0).toFixed(2) }}</span></div>
+              <div class="col-span-2 flex min-w-0 items-center gap-2"><span class="shrink-0 text-muted-foreground">时间</span><span class="min-w-0 flex-1 truncate text-right">{{ formatDateTime(record.paid_at || record.created_at) }}</span></div>
+            </div>
+            <div v-if="expandedRecordKey === getRecordKey(record)" class="mt-2 grid grid-cols-2 gap-x-6 gap-y-1.5 border-t pt-2 text-xs">
+              <div class="flex min-w-0 items-center gap-2"><span class="shrink-0 text-muted-foreground">记录 ID</span><span class="min-w-0 flex-1 truncate text-right font-mono">{{ record.record_id || '-' }}</span></div>
+              <div class="flex min-w-0 items-center gap-2"><span class="shrink-0 text-muted-foreground">买家 ID</span><span class="min-w-0 flex-1 truncate text-right font-mono">{{ record.buyer_id || '-' }}</span></div>
+            </div>
+          </div>
+        </template>
       </div>
     </div>
-    <div v-else-if="!loading && !loadError" class="py-12 text-center text-sm text-muted-foreground sm:hidden">暂无销售记录<br /><span class="text-xs">当前筛选条件下没有销售记录</span></div>
-    <div v-if="isDesktopListViewport && (records.length > 0 || loading || loadError)" class="hidden bg-card border border-border rounded-xl overflow-hidden sm:block">
+    <div v-else-if="!loading && !loadError" class="py-12 text-center text-sm text-muted-foreground xl:hidden">暂无销售记录<br /><span class="text-xs">当前筛选条件下没有销售记录</span></div>
+    <div v-if="isWideDesktopViewport && (records.length > 0 || loading || loadError)" class="hidden bg-card border border-border rounded-xl overflow-hidden xl:block">
       <div class="overflow-x-auto">
-        <table data-testid="sales-flow-desktop-table" class="w-full table-fixed xl:table-auto">
-          <colgroup v-if="isAgent" data-testid="sales-flow-compact-agent-columns" class="xl:hidden">
-            <col class="w-[19%]" />
-            <col class="w-[18%]" />
-            <col class="w-[18%]" />
-            <col class="w-[10%]" />
-            <col class="w-[17%]" />
-            <col class="w-[12%]" />
-            <col class="w-[6%]" />
-          </colgroup>
-          <colgroup v-else data-testid="sales-flow-compact-admin-columns" class="xl:hidden">
-            <col class="w-[19%]" />
-            <col class="w-[16%]" />
-            <col class="w-[15%]" />
-            <col class="w-[10%]" />
-            <col class="w-[14%]" />
-            <col class="w-[8%]" />
-            <col class="w-[12%]" />
-            <col class="w-[6%]" />
-          </colgroup>
+        <table data-testid="sales-flow-desktop-table" class="w-full table-auto">
           <thead class="bg-muted/50">
             <tr v-if="isAgent">
               <th class="px-2 py-2.5 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider xl:px-4 xl:py-3">订单号</th>
@@ -586,7 +617,7 @@ import StaleDataAlert from '@/components/StaleDataAlert.vue';
 import TableStatusRow from '@/components/TableStatusRow.vue';
 import { cn } from '@/lib/utils';
 import { useAppStore } from '@/stores/app';
-import { useListViewport } from '@/composables/useListViewport';
+import { useAdminViewport } from '@/composables/useAdminViewport';
 import { useUserStore } from '@/stores/user';
 import { useToast } from '@/composables/useToast';
 import api from '@/lib/axios';
@@ -675,7 +706,7 @@ interface OrderTypeStyle {
 
 const toast = useToast();
 const appStore = useAppStore();
-const { isDesktopListViewport } = useListViewport();
+const { isWideDesktopViewport } = useAdminViewport();
 const userStore = useUserStore();
 const hasAppHeaderActions = typeof document !== 'undefined' && document.getElementById('app-header-actions') !== null;
 const hasAppFilterActions = typeof document !== 'undefined' && document.getElementById('app-filter-actions') !== null;
